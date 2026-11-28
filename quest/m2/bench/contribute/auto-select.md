@@ -9,7 +9,8 @@ runner interruption.
 ## Plan
 
 - Use Quest ranking, dependency state and claims. Select only ready quests
-  in the authorized repository and the contributor's chosen scope. Honor
+  in the authorized repository, the contributor’s chosen scope, and the
+  available hosts’ validation capabilities. Honor
   holds and decisions. Acquire claims atomically and skip races.
 - Choose from explicitly authorized providers with available allocation.
   Pause on provider limits, missing consent or maintainer decisions. Preserve

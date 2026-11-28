@@ -2,8 +2,9 @@
 
 ## Goal
 
-App and web show the same per-provider usage and let a contributor enforce a
-monthly allocation, using percentages wherever the provider's metering permits.
+A runner API reports per-provider usage and enforces a monthly contributor
+allocation, using percentages wherever the provider’s metering permits. Both
+clients consume that API. Verify its behavior before either client ships.
 
 ## Plan
 
