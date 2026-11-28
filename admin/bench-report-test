@@ -533,7 +533,7 @@ class Verified(unittest.TestCase):
         table = br.load_verified()
         cases = [
             ("macOS", {}, True),
-            ("Linux", {"wide_mul": 1}, True),
+            ("Linux", {"wide_mul": 1}, False),
             ("Linux", {"wide_mul": 0, "p256_vg": 1}, True),
             ("Linux", {"wide_mul": 0, "p256_vg": 0}, False),
             ("Linux", {"wide_mul": 0}, False),

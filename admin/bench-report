@@ -1854,11 +1854,10 @@ def proof_for(verified, library, row, host, any_os=False):
     or with `any_os`, on the same CPU under any OS."""
     cpuid = host.get("rind_cpu", {}).get("cpuid", {})
     arch = host_arch(host)
-    if arch == "aarch64" and "p256_vg" not in cpuid:
-        # Older reports do not identify the P-256 path. macOS always uses
-        # VG, and wide-multiplier hosts also use it.
-        if host_os(host) == "macos" or cpuid.get("wide_mul") == 1:
-            cpuid = {**cpuid, "p256_vg": 1}
+    if arch == "aarch64" and "p256_vg" not in cpuid and host_os(host) == "macos":
+        # macOS always uses VG for these operations. An old Linux probe
+        # only read one core, which cannot identify a mixed host's path.
+        cpuid = {**cpuid, "p256_vg": 1}
     for e in verified:
         if e["library"] != library or e.get("arch", arch) != arch:
             continue

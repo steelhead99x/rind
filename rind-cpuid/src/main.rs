@@ -113,47 +113,73 @@ fn main() {
     );
 }
 
-/// Reports the wide-multiplier schedule and VG's P-256 key derivation
-/// and ECDH selection for a standard build. The narrow s2n-bignum
-/// schedules run only on Linux, when the kernel emulates EL0 reads of `MIDR_EL1`
-/// (`HWCAP_CPUID`) and the register names Cortex-A72, Cortex-A76, or
-/// Neoverse N1. P-256 key derivation and ECDH stay on VG on Neoverse N1;
-/// Cortex-A72 and A76 use the narrow s2n-bignum routines.
-///
-/// This repeats `read_midr`, `wide_from_midr`, and `p256_narrow_from_midr`
-/// in `rind/src/low/aarch64/cpu.rs`; keep the part lists in step. It reports the core, so it does not see the debug-only
-/// `RIND_CPU_DISABLE_wide_mul` and `RIND_CPU_FORCE_wide_mul`, which a release
-/// build compiles out, or the portable backend, which has no `_alt` schedule.
+/// Reports the current wide-multiplier schedule and whether all CPUs this
+/// probe can run on choose VG for P-256 key derivation and ECDH. Benchmark
+/// pinning can select a subset of those CPUs after the probe.
 #[cfg(target_arch = "aarch64")]
 fn scalar_mul_backends() -> (bool, bool) {
     #[cfg(target_os = "linux")]
     {
-        // SAFETY: `getauxval` reads the auxiliary vector the kernel passed at
-        // exec. It makes no system call.
+        // SAFETY: getauxval reads the auxiliary vector passed at exec.
         let hwcap = unsafe { libc::getauxval(libc::AT_HWCAP) };
         if hwcap & libc::HWCAP_CPUID == 0 {
             return (true, true);
         }
-        let midr: u64;
-        // SAFETY: with `HWCAP_CPUID` set, Linux traps and emulates an EL0
-        // read of `MIDR_EL1` (Documentation/arch/arm64/cpu-feature-registers.rst),
-        // so this does not fault.
-        unsafe {
-            core::arch::asm!(
-                "mrs {}, midr_el1",
-                out(reg) midr,
-                options(nomem, nostack, preserves_flags)
-            );
-        }
-        // Implementer is bits 31:24 and part number bits 15:4; Arm is 0x41.
-        let implementer = (midr >> 24) & 0xff;
-        let part = (midr >> 4) & 0xfff;
-        let narrow_p256 = implementer == 0x41 && matches!(part, 0xd08 | 0xd0b);
-        let narrow = narrow_p256 || (implementer == 0x41 && part == 0xd0c);
-        (!narrow, !narrow_p256)
+        // Linux announced EL0 access to MIDR_EL1 through HWCAP_CPUID.
+        let arm_part = || {
+            let midr: u64;
+            // SAFETY: Linux emulates the EL0 read when HWCAP_CPUID is set.
+            unsafe {
+                core::arch::asm!(
+                    "mrs {}, midr_el1",
+                    out(reg) midr,
+                    options(nomem, nostack, preserves_flags)
+                );
+            }
+            let implementer = (midr >> 24) & 0xff;
+            (implementer == 0x41).then_some((midr >> 4) & 0xfff)
+        };
+
+        // Keep the lists in sync with low/aarch64/cpu.rs. Neoverse N1 uses
+        // narrow multiplication, but still selects VG for P-256.
+        let wide = !matches!(arm_part(), Some(0xd08 | 0xd0b | 0xd0c));
+        let all_p256_vg = all_eligible_cpus(|| !matches!(arm_part(), Some(0xd08 | 0xd0b)));
+        (wide, all_p256_vg)
     }
     #[cfg(not(target_os = "linux"))]
     (true, true)
+}
+
+/// Check each eligible CPU by pinning this probe thread to it. The probe
+/// exits after reporting its features. If an affinity query or pin fails,
+/// withhold the proof badge because the eligible CPU set is unverified.
+#[cfg(all(target_arch = "aarch64", target_os = "linux"))]
+fn all_eligible_cpus(mut check: impl FnMut() -> bool) -> bool {
+    // SAFETY: cpu_set_t is a bitset with a valid all-zero representation.
+    let mut eligible: libc::cpu_set_t = unsafe { core::mem::zeroed() };
+    let size = core::mem::size_of_val(&eligible);
+    // SAFETY: eligible names an allocated bitset of the stated size.
+    if unsafe { libc::sched_getaffinity(0, size, &mut eligible) } != 0 {
+        return false;
+    }
+    let mut checked = false;
+    for cpu in 0..libc::CPU_SETSIZE as usize {
+        // SAFETY: cpu lies within the bitset.
+        if !unsafe { libc::CPU_ISSET(cpu, &eligible) } {
+            continue;
+        }
+        // SAFETY: the mask is valid, and cpu lies within it.
+        let pinned = unsafe {
+            let mut one: libc::cpu_set_t = core::mem::zeroed();
+            libc::CPU_SET(cpu, &mut one);
+            libc::sched_setaffinity(0, size, &one)
+        };
+        if pinned != 0 || !check() {
+            return false;
+        }
+        checked = true;
+    }
+    checked
 }
 
 /// 32-bit ARM Linux and Android: the features the kernel reports to a 32-bit
