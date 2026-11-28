@@ -96,11 +96,11 @@ fn main() {
     let sha2 = is_aarch64_feature_detected!("sha2");
     let sha3 = is_aarch64_feature_detected!("sha3");
     let sve2 = is_aarch64_feature_detected!("sve2");
-    let wide_mul = wide_multiplier();
+    let (wide_mul, p256_vg) = scalar_mul_backends();
 
     println!(
         "{{ \"cpuid\": {{ \"aes\": {}, \"dit\": {}, \"neon\": {}, \"pmull\": {}, \
-        \"sha2\": {}, \"sha3\": {}, \"sve2\": {}, \"wide_mul\": {} }} }}",
+        \"sha2\": {}, \"sha3\": {}, \"sve2\": {}, \"wide_mul\": {}, \"p256_vg\": {} }} }}",
         aes as u8,
         dit as u8,
         neon as u8,
@@ -109,29 +109,30 @@ fn main() {
         sha3 as u8,
         sve2 as u8,
         wide_mul as u8,
+        p256_vg as u8,
     );
 }
 
-/// Whether rind's aarch64 backend runs s2n-bignum's `_alt` (wide-multiplier)
-/// schedules on this core, as a release build of rind picks them: the narrow
-/// ones run only on Linux, when the kernel emulates EL0 reads of `MIDR_EL1`
+/// Reports the wide-multiplier schedule and VG's P-256 key derivation
+/// and ECDH selection for a standard build. The narrow s2n-bignum
+/// schedules run only on Linux, when the kernel emulates EL0 reads of `MIDR_EL1`
 /// (`HWCAP_CPUID`) and the register names Cortex-A72, Cortex-A76, or
-/// Neoverse N1. Every other core and OS keeps `_alt`.
+/// Neoverse N1. P-256 key derivation and ECDH stay on VG on Neoverse N1;
+/// Cortex-A72 and A76 use the narrow s2n-bignum routines.
 ///
-/// This repeats `read_midr` and `narrow_part` in
-/// `rind/src/low/aarch64/cpu.rs`; keep the part list in step with
-/// `narrow_part`. It reports the core, so it does not see the debug-only
+/// This repeats `read_midr`, `wide_from_midr`, and `p256_narrow_from_midr`
+/// in `rind/src/low/aarch64/cpu.rs`; keep the part lists in step. It reports the core, so it does not see the debug-only
 /// `RIND_CPU_DISABLE_wide_mul` and `RIND_CPU_FORCE_wide_mul`, which a release
 /// build compiles out, or the portable backend, which has no `_alt` schedule.
 #[cfg(target_arch = "aarch64")]
-fn wide_multiplier() -> bool {
+fn scalar_mul_backends() -> (bool, bool) {
     #[cfg(target_os = "linux")]
     {
         // SAFETY: `getauxval` reads the auxiliary vector the kernel passed at
         // exec. It makes no system call.
         let hwcap = unsafe { libc::getauxval(libc::AT_HWCAP) };
         if hwcap & libc::HWCAP_CPUID == 0 {
-            return true;
+            return (true, true);
         }
         let midr: u64;
         // SAFETY: with `HWCAP_CPUID` set, Linux traps and emulates an EL0
@@ -147,10 +148,12 @@ fn wide_multiplier() -> bool {
         // Implementer is bits 31:24 and part number bits 15:4; Arm is 0x41.
         let implementer = (midr >> 24) & 0xff;
         let part = (midr >> 4) & 0xfff;
-        !(implementer == 0x41 && matches!(part, 0xd08 | 0xd0b | 0xd0c))
+        let narrow_p256 = implementer == 0x41 && matches!(part, 0xd08 | 0xd0b);
+        let narrow = narrow_p256 || (implementer == 0x41 && part == 0xd0c);
+        (!narrow, !narrow_p256)
     }
     #[cfg(not(target_os = "linux"))]
-    true
+    (true, true)
 }
 
 /// 32-bit ARM Linux and Android: the features the kernel reports to a 32-bit

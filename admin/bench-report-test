@@ -529,6 +529,22 @@ class Verified(unittest.TestCase):
     def test_checked_in_table_loads(self):
         br.load_verified()
 
+    def test_aarch64_p256_credits_the_vg_backend(self):
+        table = br.load_verified()
+        cases = [
+            ("macOS", {}, True),
+            ("Linux", {"wide_mul": 1}, True),
+            ("Linux", {"wide_mul": 0, "p256_vg": 1}, True),
+            ("Linux", {"wide_mul": 0, "p256_vg": 0}, False),
+            ("Linux", {"wide_mul": 0}, False),
+        ]
+        for os_name, cpuid, proven in cases:
+            h = {"cpu": {"arch": "aarch64"}, "os": os_name, "rind_cpu": {"cpuid": cpuid}}
+            with self.subTest(os=os_name, cpuid=cpuid):
+                for row in ("p256-ecdh", "p256-ecdsa-sign"):
+                    self.assertEqual(br.proof_for(table, "rind", row, h) is not None, proven)
+                self.assertIsNotNone(br.proof_for(table, "rind", "p256-ecdsa-verify", h))
+
     def test_zen4_earns_the_chacha20poly1305_tick_only_from_800_bytes(self):
         ifma = {"avx": 1, "avx2": 1, "avx512f": 1, "avx512vl": 1, "avx512ifma": 1}
         table = br.load_verified()

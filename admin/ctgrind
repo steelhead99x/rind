@@ -241,11 +241,12 @@ echo "ctgrind: narrow multiplier (RIND_CPU_DISABLE_wide_mul=1), Keccak-f _alt2" 
     set -e
     # shellcheck disable=SC2031 # as above
     export RIND_CPU_DISABLE_wide_mul=1 RIND_TEST_ARM_WIDE_MUL=0
-    # Valgrind hides the core, so this pass names a Cortex-A76 (the debug
-    # fixture, live under `rind_cpu_disable`): the `_alt` override above sets
-    # only the schedule, and P-256's key generation, signing nonce, and ECDH
-    # take rind's own routines only where the core is one of the narrow ones.
-    export RIND_TEST_MIDR=narrow
+    # Valgrind hides MIDR, so the ordinary suite names a Cortex-A76 to
+    # cover P-256's narrow key derivation and ECDH paths. The FIPS module
+    # compiles out this fixture.
+    if [ "$suite" != fips ]; then
+        export RIND_TEST_MIDR=narrow
+    fi
     if [ "$suite" != fips ] && [ -z "$keccak_requested" ]; then
         # shellcheck disable=SC2031 # as above
         export RIND_CPU_FORCE_keccak_alt2=1 RIND_TEST_ARM_KECCAK_ALT2=1

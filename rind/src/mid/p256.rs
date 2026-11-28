@@ -1637,12 +1637,15 @@ mod tests {
         println!("keygen_split (ns/call, median of 9 rounds x {CALLS} calls)");
         println!("  rng fill 32 bytes        {rng:8.1}");
         println!("  PrivateKey::generate     {generate:8.1}  (rng + range check)");
-        println!("  base_multiply            {multiply:8.1}");
-        println!("  on_curve                 {on_curve:8.1}");
-        println!("  as_bytes_uncompressed    {encode:8.1}");
-        println!(
-            "  public key, end to end   {public_key:8.1}  (multiply + as_mont + on_curve + encode)"
-        );
+        println!("  rind-only base_multiply  {multiply:8.1}");
+        println!("  rind-only on_curve       {on_curve:8.1}");
+        println!("  rind-only encode         {encode:8.1}");
+        let backend = if low::p256_vg::P256::check_public_key().is_some() {
+            "VG"
+        } else {
+            "rind"
+        };
+        println!("  public key, end to end   {public_key:8.1}  ({backend})");
     }
 
     #[test]
