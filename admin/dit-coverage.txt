@@ -119,6 +119,14 @@ high/oaep::EncryptingKey::from_spki delegates to rsa::VerifyingKey::from_spki_de
 high/oaep::EncryptingKey::max_message_len public computes on public parameters only
 high/oaep::EncryptingKey::new delegates to rsa::VerifyingKey::from_pkcs1_der, which enter
 high/oaep::EncryptingKey::to_spki delegates to to_spki_der, which enter
+high/opaque::$name::suite accessor returns the message's suite
+high/opaque::ClientLogin::suite accessor returns the client's suite
+high/opaque::ClientRegistration::suite accessor returns the client's suite
+high/opaque::RegistrationRecord::suite accessor returns the record's suite
+high/opaque::ServerLogin::suite accessor returns the server's suite
+high/opaque::ServerSetup::public_key accessor borrows the stored public key
+high/opaque::ServerSetup::suite accessor returns the setup's suite
+high/opaque::ServerSetup::to_bytes accessor copies the stored setup bytes
 high/oprf/voprf::Blind::finalize delegates to Self::finalize_batch, which enter
 high/oprf/voprf::Blind::suite delegates to suite, which enter
 high/oprf/voprf::PublicKey::suite delegates to suite, which enter
