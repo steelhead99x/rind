@@ -822,6 +822,9 @@ mod tests {
         if let Some(expected) = std::env::var_os("RIND_TEST_ARM_WIDE_MUL") {
             assert_eq!(wide_multiplier(), expected == "1");
         }
+        if let Some(expected) = std::env::var_os("RIND_TEST_ARM_NARROW_P256") {
+            assert_eq!(narrow_p256_core(), expected == "1");
+        }
         if let Some(expected) = std::env::var_os("RIND_TEST_ARM_KECCAK_ALT2") {
             assert_eq!(keccak_alt2(), expected == "1");
         }

@@ -25,8 +25,10 @@ namespace rind.x86_64
 for verification, `check_public_key`, for the public key's derivation, and
 `check_ecdh`, for ECDH. Where one passes, P-256 runs VG's routine, whose
 contract `Rind.X86_64.VgP256` states, and otherwise rind's own; the theorems
-cover both. On 64-bit Arm, `check_ecdh` and `check_public_key` fail on a
-Cortex-A72 or Cortex-A76, where rind's own routines are faster. -/
+cover both modeled cases. On 64-bit Arm the scalar-multiplication model
+uses s2n-bignum's `_alt` schedules. Cortex-A72 and Cortex-A76 select the
+narrow schedules for ECDH and key derivation, which have upstream routine
+proofs but lack rind's end-to-end composition. -/
 def RunsP256 : Prop :=
   (∃ t, low.x86_64.p256_vg.P256.check = ok t) ∧
     (∃ t, low.x86_64.p256_vg.P256.check_public_key = ok t) ∧
