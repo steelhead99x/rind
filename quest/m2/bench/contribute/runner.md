@@ -10,11 +10,19 @@ Linux runner, cancel or resume it, and see progress, validation and a draft PR.
 - Install a pinned steelhead99x/quest release on the runner. Use explicit fork
   scope for claims and PR creation. Prove against a fixture that a fork whose
   parent uses Quest cannot publish to the parent by default.
-- Use GitHub App authorization with per-repository consent. Use a dedicated
-  worktree or sandbox per run and broker GitHub writes outside model execution.
+- Use GitHub App authorization with per-repository consent. Use an
+  isolated sandbox or disposable runner for each job. Create its worktree
+  inside that boundary. Exclude other runs’ files, shared writable Git state,
+  and broker credentials, including during validation.
+- Check the quest’s declared hosts and validation prerequisites against
+  available runner capabilities before taking a claim. Report the missing
+  capability to the contributor when it cannot run.
 - Bind each run to the chosen quest, revision and provider connection. Persist
   claims, checkpoints and status across retries. Require independent review
   before marking a draft ready and leave merge policy with the maintainer.
+  Broker all GitHub writes outside model execution. Where repository policy
+  requires per-draft approval, hold the branch and draft locally until the
+  maintainer authorizes publication. Apply that requirement in the pilot.
 - Ship the end-to-end pilot with a test contributor and one selected quest.
   Verify one successful draft, cancellation, and refusal at the budget cap.
 

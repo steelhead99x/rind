@@ -23,3 +23,4 @@ start or track the same jobs as on the web.
 ## Required
 
 - [Runner pilot](/quest/m2/bench/contribute/runner.md) - supplies shared quest actions and status
+- [iOS tab navigation](/quest/m2/bench/contribute/ios-navigation.md) - provides Bench, Learn, and Contender on iOS

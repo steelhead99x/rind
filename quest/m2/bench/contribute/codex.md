@@ -2,8 +2,10 @@
 
 ## Goal
 
-A contributor can connect an eligible ChatGPT account from Contribute and run
-a bounded Codex turn on their own runner.
+The provider adapter can connect an eligible ChatGPT account with the
+runner’s authorization flow and run a bounded Codex turn on a self-hosted
+runner. Verify the flow with an integration client before the app and web
+clients ship.
 
 ## Plan
 
@@ -16,3 +18,7 @@ a bounded Codex turn on their own runner.
 - A remotely hosted subscription integration needs applicable OpenAI access.
   Keep the self-hosted pilot and API path usable independently.
 - Reference: https://developers.openai.com/siwc/token-sharing-open-source
+
+## Required
+
+- [Budget enforcement](/quest/m2/bench/contribute/budget.md) - bounds and meters each pilot call
