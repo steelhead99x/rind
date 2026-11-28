@@ -39,6 +39,17 @@ def catalog(repository, checkout):
     if output(*git, "status", "--porcelain", "--untracked-files=all"):
         raise ValueError("catalog requires a clean checkout")
 
+    tracked = {
+        name for name in output(*git, "ls-tree", "-r", "-z", "--name-only", revision, "--", "quest").split("\0")
+        if name.endswith(".md")
+    }
+    documents = {
+        path.relative_to(checkout).as_posix(): path
+        for path in (checkout / "quest").rglob("*.md")
+    }
+    if tracked != documents.keys() or any(path.is_symlink() or not path.is_file() for path in documents.values()):
+        raise ValueError("catalog requires the complete quest document tree")
+
     ranked = json.loads(output("quest", "--root", str(checkout), "unblocked", "--json"))
     pulls = f"{endpoint}/pulls"
     open_prs = {}
@@ -67,7 +78,7 @@ def catalog(repository, checkout):
                 claim = {"kind": "branch", "ref": claim_branch}
         quests.append({
             "path": path,
-            "title": re.sub(r"^# (?:\[[A-Z]+\] )?", "", document[0]),
+            "title": re.sub(r"^# (?:\[[A-Z]+\] )?", "", next(line for line in document if line.startswith("# "))),
             "waiting": "## Waiting" in document,
             "dependents": entry["dependents"],
             "hosts": entry["hosts"],
