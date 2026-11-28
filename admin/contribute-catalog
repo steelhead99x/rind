@@ -55,7 +55,7 @@ def catalog(repository, checkout):
     quests = []
     for entry in ranked:
         path = entry["path"]
-        title = output(*git, "show", f"{revision}:{path}").splitlines()[0]
+        document = output(*git, "show", f"{revision}:{path}").splitlines()
         claim_branch = path.removesuffix(".md")
         pr_url = open_prs.get(claim_branch)
         claim = None
@@ -67,7 +67,8 @@ def catalog(repository, checkout):
                 claim = {"kind": "branch", "ref": claim_branch}
         quests.append({
             "path": path,
-            "title": re.sub(r"^# (?:\[[A-Z]+\] )?", "", title),
+            "title": re.sub(r"^# (?:\[[A-Z]+\] )?", "", document[0]),
+            "waiting": "## Waiting" in document,
             "dependents": entry["dependents"],
             "hosts": entry["hosts"],
             "claim": claim,
