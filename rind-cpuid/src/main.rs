@@ -113,9 +113,9 @@ fn main() {
     );
 }
 
-/// Reports the current wide-multiplier schedule and whether all CPUs this
-/// probe can run on choose VG for P-256 key derivation and ECDH. Benchmark
-/// pinning can select a subset of those CPUs after the probe.
+/// Reports the current wide-multiplier schedule and whether all online CPUs
+/// choose VG for P-256 key derivation and ECDH. Benchmark pinning and core
+/// reservation can change the CPU set after the probe.
 #[cfg(target_arch = "aarch64")]
 fn scalar_mul_backends() -> (bool, bool) {
     #[cfg(target_os = "linux")]
@@ -143,18 +143,21 @@ fn scalar_mul_backends() -> (bool, bool) {
         // Keep the lists in sync with low/aarch64/cpu.rs. Neoverse N1 uses
         // narrow multiplication, but still selects VG for P-256.
         let wide = !matches!(arm_part(), Some(0xd08 | 0xd0b | 0xd0c));
-        let all_p256_vg = all_eligible_cpus(|| !matches!(arm_part(), Some(0xd08 | 0xd0b)));
+        let all_p256_vg = all_online_cpus(|| !matches!(arm_part(), Some(0xd08 | 0xd0b)));
         (wide, all_p256_vg)
     }
     #[cfg(not(target_os = "linux"))]
     (true, true)
 }
 
-/// Check each eligible CPU by pinning this probe thread to it. The probe
-/// exits after reporting its features. If an affinity query or pin fails,
-/// withhold the proof badge because the eligible CPU set is unverified.
+/// Pin the probe thread to each online CPU and check it. Withhold the
+/// badge if any online CPU cannot be inspected, including under a restricted
+/// affinity mask. The benchmark may widen its affinity after the probe.
 #[cfg(all(target_arch = "aarch64", target_os = "linux"))]
-fn all_eligible_cpus(mut check: impl FnMut() -> bool) -> bool {
+fn all_online_cpus(mut check: impl FnMut() -> bool) -> bool {
+    let Ok(online) = std::fs::read_to_string("/sys/devices/system/cpu/online") else {
+        return false;
+    };
     // SAFETY: cpu_set_t is a bitset with a valid all-zero representation.
     let mut eligible: libc::cpu_set_t = unsafe { core::mem::zeroed() };
     let size = core::mem::size_of_val(&eligible);
@@ -162,24 +165,30 @@ fn all_eligible_cpus(mut check: impl FnMut() -> bool) -> bool {
     if unsafe { libc::sched_getaffinity(0, size, &mut eligible) } != 0 {
         return false;
     }
-    let mut checked = false;
-    for cpu in 0..libc::CPU_SETSIZE as usize {
-        // SAFETY: cpu lies within the bitset.
-        if !unsafe { libc::CPU_ISSET(cpu, &eligible) } {
-            continue;
-        }
-        // SAFETY: the mask is valid, and cpu lies within it.
-        let pinned = unsafe {
-            let mut one: libc::cpu_set_t = core::mem::zeroed();
-            libc::CPU_SET(cpu, &mut one);
-            libc::sched_setaffinity(0, size, &one)
+    for range in online.trim().split(',') {
+        let (first, last) = range.split_once('-').unwrap_or((range, range));
+        let (Ok(first), Ok(last)) = (first.parse::<usize>(), last.parse::<usize>()) else {
+            return false;
         };
-        if pinned != 0 || !check() {
+        if first > last || last >= libc::CPU_SETSIZE as usize {
             return false;
         }
-        checked = true;
+        for cpu in first..=last {
+            // SAFETY: cpu lies within both bitsets.
+            let pinned = unsafe {
+                if !libc::CPU_ISSET(cpu, &eligible) {
+                    return false;
+                }
+                let mut one: libc::cpu_set_t = core::mem::zeroed();
+                libc::CPU_SET(cpu, &mut one);
+                libc::sched_setaffinity(0, size, &one)
+            };
+            if pinned != 0 || !check() {
+                return false;
+            }
+        }
     }
-    checked
+    true
 }
 
 /// 32-bit ARM Linux and Android: the features the kernel reports to a 32-bit
