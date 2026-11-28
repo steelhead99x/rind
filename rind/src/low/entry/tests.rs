@@ -13,9 +13,11 @@ use std::panic;
 
 use super::model;
 use crate::cpu::Dit;
+#[cfg(feature = "ml-dsa")]
+use crate::ml_dsa;
 use crate::{
-    aead, agreement, cipher, constant_time, digest, ecdsa, ed25519, hkdf, hmac, hpke, kem, ml_dsa,
-    oprf, pbkdf2, spake2plus, vrf,
+    aead, agreement, cipher, constant_time, digest, ecdsa, ed25519, hkdf, hmac, hpke, kem, oprf,
+    pbkdf2, spake2plus, vrf,
 };
 
 /// Marks for `admin/dit-qemu-plugin.c`, no-ops anywhere else: `hint #84`
@@ -436,9 +438,11 @@ fn calls() -> Vec<Call> {
             });
             key.decapsulate(&ciphertext)
         }),
+        #[cfg(feature = "ml-dsa")]
         call!("ml_dsa::KeyPair::from_seed ML-DSA-44", 1, || {
             ml_dsa::KeyPair::<ml_dsa::MlDsa44>::from_seed(&[12; 32]).unwrap()
         }),
+        #[cfg(feature = "ml-dsa")]
         call!("ml_dsa::KeyPair::sign ML-DSA-44", 1, || {
             untimed(|| ml_dsa::KeyPair::<ml_dsa::MlDsa44>::from_seed(&[12; 32]).unwrap())
                 .sign(&[], b"message")
