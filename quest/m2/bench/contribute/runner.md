@@ -20,9 +20,14 @@ Linux runner, cancel or resume it, and see progress, validation and a draft PR.
 - Bind each run to the chosen quest, revision and provider connection. Persist
   claims, checkpoints and status across retries. Require independent review
   before marking a draft ready and leave merge policy with the maintainer.
-  Broker all GitHub writes outside model execution. Where repository policy
-  requires per-draft approval, hold the branch and draft locally until the
-  maintainer authorizes publication. Apply that requirement in the pilot.
+  Broker all GitHub writes outside model execution. Before any billable model
+  call, atomically create the canonical quest branch in the authorized fork
+  with an empty claim commit from the selected base. Only one writer may
+  create that ref. The catalog shows the reservation as a branch claim.
+  Require explicit maintainer authorization for these reservation pushes.
+  Keep implementation commits and the draft local until the maintainer
+  separately approves publication, as required for the pilot. Release a
+  canceled reservation only if its fork ref still matches the claim commit.
 - Ship the end-to-end pilot with a test contributor and one selected quest.
   Verify one successful draft, cancellation, and refusal at the budget cap.
 
