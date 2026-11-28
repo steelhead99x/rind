@@ -624,7 +624,7 @@ def dump(exe, name, target, tmp, env):
     cmd += ["--ignored", "--exact", name, "--test-threads=1", "-q"]
     # The tests that force a routine in `CONTRACTS` refuse to run without
     # this, since only the stubs keep them off a CPU without its features.
-    env = dict(env, RIND_CT_BINSEC="1")
+    env = dict(os.environ if env is None else env, RIND_CT_BINSEC="1")
     out = subprocess.run(
         cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding="utf-8", env=env
     ).stdout
