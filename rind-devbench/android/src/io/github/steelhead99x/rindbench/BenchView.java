@@ -687,11 +687,57 @@ final class BenchView extends LinearLayout {
         final QueuedRun run = new QueuedRun(l, libs, secs);
         autostart = run;
         final List<String[]> targets = l.targets();
-        new Thread(() -> {
-            String[] hit = probe(targets);
-            ui.post(() -> run.probed(hit != null ? hit : targets.get(targets.size() - 1)));
-        }, "launch-probe").start();
+        requestLaunchProbe(run, targets);
         ui.postDelayed(run, 3000);
+    }
+
+    /**
+     * Asks the one launch-probe worker for {@code targets}. A probe already running finishes, and its
+     * result is discarded when a later request replaced it. No second thread is started.
+     */
+    private void requestLaunchProbe(QueuedRun run, List<String[]> targets) {
+        synchronized (launchProbeLock) {
+            launchProbeTargets = targets;
+            launchProbeRun = run;
+            launchProbeTicket++;
+            if (launchProbeWorker == null) {
+                launchProbeWorker = new Thread(this::launchProbeLoop, "launch-probe");
+                launchProbeWorker.start();
+            } else {
+                launchProbeLock.notifyAll();
+            }
+        }
+    }
+
+    private void launchProbeLoop() {
+        while (true) {
+            final List<String[]> targets;
+            final QueuedRun run;
+            final int ticket;
+            synchronized (launchProbeLock) {
+                while (launchProbeTargets == null) {
+                    try {
+                        launchProbeLock.wait();
+                    } catch (InterruptedException e) {
+                        return;
+                    }
+                }
+                targets = launchProbeTargets;
+                run = launchProbeRun;
+                ticket = launchProbeTicket;
+                launchProbeTargets = null;
+            }
+            String[] hit = probe(targets);
+            final String[] answer = hit != null ? hit : targets.get(targets.size() - 1);
+            ui.post(() -> {
+                int current;
+                synchronized (launchProbeLock) {
+                    current = launchProbeTicket;
+                }
+                if (ticket != current || autostart != run) return;
+                run.probed(answer);
+            });
+        }
     }
 
     /** The pending launch's run, queued: it starts once its 3 s are up and its own collector probe has answered. */
@@ -742,6 +788,11 @@ final class BenchView extends LinearLayout {
         if (autostart != null) {
             ui.removeCallbacks(autostart);
             autostart = null;
+        }
+        synchronized (launchProbeLock) {
+            launchProbeTargets = null;
+            launchProbeRun = null;
+            launchProbeTicket++;
         }
     }
 
@@ -840,6 +891,17 @@ final class BenchView extends LinearLayout {
     /** Counts probes, so a slow one that finishes after a newer one started can't overwrite its answer. */
     private int probeGen;
 
+    /** One worker for runner-launch probes. A replacement overwrites its pending request; an older result is dropped. */
+    private final Object launchProbeLock = new Object();
+    private Thread launchProbeWorker;
+    private List<String[]> launchProbeTargets;
+    private QueuedRun launchProbeRun;
+    private int launchProbeTicket;
+
+    /** The collector an accepted run is sending to, while that run is active. Null when none is. */
+    private String activeHost;
+    private int activePort;
+
     /** The screen's latest collector probe is still out; a run by hand tapped meanwhile waits for it. */
     private boolean discovering;
     /** A run by hand tapped while the probe was out: the picker and preset as they were at the tap. */
@@ -847,6 +909,9 @@ final class BenchView extends LinearLayout {
     private boolean deferredFull;
 
     private void findCollector() {
+        // A run already chose its collector. Probing now would replace the screen's collector, which the
+        // next run by hand still uses.
+        if (running) return;
         // The targets as of now: an intent or Retry since may have changed them.
         final int gen = ++probeGen;
         discovering = true;
@@ -854,7 +919,10 @@ final class BenchView extends LinearLayout {
         new Thread(() -> {
             final String[] h = probe(targets);
             ui.post(() -> {
-                if (gen != probeGen) return;
+                if (gen != probeGen || running) {
+                    if (gen == probeGen) discovering = false;
+                    return;
+                }
                 discovering = false;
                 applyCollector(h);
                 if (deferredLibs != null) {
@@ -879,6 +947,18 @@ final class BenchView extends LinearLayout {
         collector.view.setContentDescription(title + (sub.isEmpty() ? "" : ". " + sub));
     }
 
+    /** The collector the screen keeps for the next run by hand, after a run that sent somewhere else. */
+    private void showScreenCollector() {
+        if (colHost == null || colHost.isEmpty()) return;
+        if (collectorOK) {
+            showCollector("ic_cloud_done", Theme.primary, "Collector connected",
+                    colHost + ":" + colPort + ("over USB".equals(colHow) ? " over USB" : ""), false);
+        } else {
+            showCollector("ic_cloud_off", Theme.onSurfaceVariant, "Collector not connected",
+                    "Results save on this phone", true);
+        }
+    }
+
     private void applyCollector(String[] h) {
         if (h != null) {
             colHost = h[0]; colPort = Integer.parseInt(h[1]); colHow = h[2];
@@ -898,6 +978,18 @@ final class BenchView extends LinearLayout {
 
     private void updateCollectorFromSink(String sink) {
         if (sink == null || sink.isEmpty()) return;
+        if (activeHost != null) {
+            // The run's own endpoint, not whatever the screen last probed. The screen's collector is kept
+            // for the next run by hand.
+            if ("connected".equals(sink)) {
+                showCollector("ic_cloud_upload", Theme.primary, "Sending to collector",
+                        activeHost + ":" + activePort, false);
+            } else if ("unreachable".equals(sink)) {
+                showCollector("ic_cloud_off", Theme.onSurfaceVariant, "Collector not connected",
+                        activeHost + ":" + activePort, false);
+            }
+            return;
+        }
         if ("connected".equals(sink)) {
             collectorOK = true;
             showCollector("ic_cloud_upload", Theme.primary, "Sending to collector",
@@ -1027,6 +1119,12 @@ final class BenchView extends LinearLayout {
             final String runHost = wantTarget != null ? wantTarget[0] : colHost;
             final int runPort = wantTarget != null ? Integer.parseInt(wantTarget[1]) : colPort;
             cfg.put("host", runHost); cfg.put("port", runPort);
+            // Shown while this run is active. colHost stays the screen's collector, so a manual run after
+            // this one still uses the collector the operator selected, not the autostart's.
+            activeHost = runHost;
+            activePort = runPort;
+            showCollector("ic_cloud_upload", Theme.primary, "Sending to collector",
+                    runHost + ":" + runPort, false);
             JSONObject env = new JSONObject();
             env.put("RIND_BENCH_KEYS_DIR", keysDir);
             cfg.put("env", env);
@@ -1249,6 +1347,8 @@ final class BenchView extends LinearLayout {
             setBody(err);
         }
         host.getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        activeHost = null;
+        showScreenCollector();
         startBtn.setVisibility(VISIBLE);
         stopBtn.setVisibility(GONE);
         clearBtn.setVisibility(VISIBLE);
