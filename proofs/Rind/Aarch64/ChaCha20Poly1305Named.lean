@@ -1,4 +1,5 @@
 import Rind.Aarch64.ChaCha20Poly1305Ad
+import Rind.Aarch64.ChaCha20Poly1305Round
 
 open VG VG.AArch64 rind.aarch64.asm Rind.AArch64.ChaCha20Poly1305
 
@@ -27,43 +28,6 @@ Poly1305 blocks among them.
 -/
 
 namespace rind.aarch64.chacha20poly1305asm
-
-/-- ChaCha20's double round over one block: `v0`, `v5`, `v10`, `v15`. -/
-def doubleRound1 : List Ins :=
-  [vop (.add .s4 .v0 .v0 .v5),
-   vop (.logic .eor .v15 .v15 .v0),
-   vop (.rev .rev32h .v15 .v15),
-   vop (.add .s4 .v10 .v10 .v15),
-   vop (.logic .eor .v5 .v5 .v10),
-   vop (.shift .ushr .s4 .v20 .v5 20),
-   vop (.shift .sli .s4 .v20 .v5 12),
-   vop (.add .s4 .v0 .v0 .v20),
-   vop (.logic .eor .v15 .v15 .v0),
-   vop (.tbl .v15 .v15 .v26),
-   vop (.add .s4 .v10 .v10 .v15),
-   vop (.logic .eor .v20 .v20 .v10),
-   vop (.shift .ushr .s4 .v5 .v20 25),
-   vop (.shift .sli .s4 .v5 .v20 7),
-   vop (.ext .v5 .v5 .v5 4),
-   vop (.ext .v10 .v10 .v10 8),
-   vop (.ext .v15 .v15 .v15 12),
-   vop (.add .s4 .v0 .v0 .v5),
-   vop (.logic .eor .v15 .v15 .v0),
-   vop (.rev .rev32h .v15 .v15),
-   vop (.add .s4 .v10 .v10 .v15),
-   vop (.logic .eor .v5 .v5 .v10),
-   vop (.shift .ushr .s4 .v20 .v5 20),
-   vop (.shift .sli .s4 .v20 .v5 12),
-   vop (.add .s4 .v0 .v0 .v20),
-   vop (.logic .eor .v15 .v15 .v0),
-   vop (.tbl .v15 .v15 .v26),
-   vop (.add .s4 .v10 .v10 .v15),
-   vop (.logic .eor .v20 .v20 .v10),
-   vop (.shift .ushr .s4 .v5 .v20 25),
-   vop (.shift .sli .s4 .v5 .v20 7),
-   vop (.ext .v5 .v5 .v5 12),
-   vop (.ext .v10 .v10 .v10 8),
-   vop (.ext .v15 .v15 .v15 4)]
 
 /-- ChaCha20's double round over two blocks. -/
 def doubleRound2 : List Ins :=
