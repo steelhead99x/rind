@@ -895,7 +895,9 @@ impl ClientRegistration {
     /// that overcommits memory can grant it and still kill the process when
     /// the pages are touched, so size the process's limit for it. The
     /// session's identities are bound into the record, so every login must
-    /// pass the same ones. A response for another suite is refused with
+    /// pass the same ones. A response whose evaluated element is the blinded
+    /// element from the request fails with [`Error::BadSignature`] before
+    /// Argon2id. A response for another suite is refused with
     /// [`Error::Unsupported`], and identities that are too long with
     /// [`Error::WrongLength`].
     pub fn finish(
@@ -937,7 +939,16 @@ fn store<G: Ake>(
 ) -> Result<(RegistrationRecord, ExportKey), Error> {
     let l = G::LENS;
     let (evaluated, server_public_key) = response.as_ref().split_at(l.npk);
-    let oprf_output = state.finalize(&decode::<G>(evaluated)?);
+    // RFC 9807 and RFC 9497 do not name this case. A reflected evaluation
+    // unblinds to HashToGroup(password), so the client would stretch and
+    // store a record that never used the server's OPRF key. Refuse it with
+    // the same error a login uses for a server it will not accept, and do
+    // it before Argon2id.
+    let evaluated = decode::<G>(evaluated)?;
+    if state.reflects(&evaluated) {
+        return Err(Error::BadSignature);
+    }
+    let oprf_output = state.finalize(&evaluated);
     let randomized_password = randomized_password::<G>(suite.stretch, oprf_output.as_ref())?;
     let mut nonce = [0u8; NN];
     rng.fill(&mut nonce)?;
@@ -1052,11 +1063,13 @@ impl ClientLogin {
     /// that overcommits memory can grant it and still kill the process when
     /// the pages are touched, so size the process's limit for it. A wrong
     /// password, other identities than registration bound, an unknown
-    /// account, or a server that does not hold the record fails with
-    /// [`Error::BadSignature`]; the server learns of it only when no valid
-    /// KE3 arrives. A KE2 for another suite is refused with
-    /// [`Error::Unsupported`], and a session whose context or identities
-    /// are too long with [`Error::WrongLength`].
+    /// account, a server that does not hold the record, or a KE2 whose
+    /// evaluated element is the blinded element from KE1, fails with
+    /// [`Error::BadSignature`]; the reflection is refused before Argon2id.
+    /// The server learns of a failure only when no valid KE3 arrives. A KE2
+    /// for another suite is refused with [`Error::Unsupported`], and a
+    /// session whose context or identities are too long with
+    /// [`Error::WrongLength`].
     pub fn finish(
         self,
         ke2: &Ke2,
@@ -1094,7 +1107,11 @@ impl<G: Ake> LoginState<G> {
         let server_keyshare = &rest[NN..NN + l.npk];
         let server_mac = &rest[NN + l.npk..];
 
-        let oprf_output = self.oprf.finalize(&decode::<G>(evaluated)?);
+        let evaluated = decode::<G>(evaluated)?;
+        if self.oprf.reflects(&evaluated) {
+            return Err(Error::BadSignature);
+        }
+        let oprf_output = self.oprf.finalize(&evaluated);
         let randomized_password = randomized_password::<G>(suite.stretch, oprf_output.as_ref())?;
         let masking_key = masking_key::<G>(&randomized_password)?;
         let mut unmasked: Bytes<MAX_MASKED> = concat(&[masked]);

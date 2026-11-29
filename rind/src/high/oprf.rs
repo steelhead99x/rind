@@ -624,6 +624,8 @@ pub(super) struct ClientState<G: Group> {
     blind: G::Scalar,
     /// `Finalize`'s hash, past `I2OSP(len(input), 2) || input`.
     hash: G::Hash,
+    /// The blinded element sent to the server, encoded.
+    blinded: Bytes<MAX_ELEMENT>,
 }
 
 impl<G: Group> ClientState<G> {
@@ -645,7 +647,27 @@ impl<G: Group> ClientState<G> {
         let mut hash = G::Hash::new();
         hash.update(&len_prefix(input));
         hash.update(input);
-        Ok((Self { blind, hash }, blinded, encoded))
+        Ok((
+            Self {
+                blind,
+                hash,
+                // Kept so OPAQUE can refuse a server that returns this element
+                // unchanged, before the client stretches the password.
+                blinded: encoded.clone(),
+            },
+            blinded,
+            encoded,
+        ))
+    }
+
+    /// Whether `evaluated` is the blinded element this client sent.
+    ///
+    /// A server that returns it unchanged lets the client derive the OPRF
+    /// output without the account's key. Both elements are public. The
+    /// compare does not branch on their bytes.
+    pub(super) fn reflects(&self, evaluated: &G::Element) -> bool {
+        let encoded = encode::<G>(evaluated);
+        ct::into_public(ct_equal(encoded.as_ref(), self.blinded.as_ref()))
     }
 
     /// `Finalize`, for an encoded evaluated element.

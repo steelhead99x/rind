@@ -324,6 +324,45 @@ impl Run<'_> {
 }
 
 #[test]
+fn refuses_reflected_evaluation() {
+    // Identity stretch, so a check that failed to return first would still
+    // not reserve Argon2's memory. Both groups, registration and login.
+    for suite in [&RISTRETTO255_IDENTITY, &P256_IDENTITY] {
+        let server = ServerSetup::generate(suite).unwrap();
+        let (client, request) = ClientRegistration::start(suite, b"password").unwrap();
+        let response = server.register(&request, b"alice").unwrap();
+        let mut reflected = response.as_ref().to_vec();
+        let n = request.as_ref().len();
+        reflected[..n].copy_from_slice(request.as_ref());
+        let response = RegistrationResponse::new(suite, &reflected).unwrap();
+        assert_eq!(
+            client.finish(&response, &Session::default()).unwrap_err(),
+            Error::BadSignature
+        );
+
+        let (record, _) = Run::new(suite).register(&server);
+        let (client, ke1) = ClientLogin::start(suite, b"password").unwrap();
+        let (_, ke2) = server
+            .login(
+                &ke1,
+                &Credential {
+                    identifier: b"alice",
+                    record: Some(&record),
+                },
+                &Session::default(),
+            )
+            .unwrap();
+        let mut reflected = ke2.as_ref().to_vec();
+        reflected[..n].copy_from_slice(&ke1.as_ref()[..n]);
+        let ke2 = Ke2::new(suite, &reflected).unwrap();
+        assert_eq!(
+            client.finish(&ke2, &Session::default()).unwrap_err(),
+            Error::BadSignature
+        );
+    }
+}
+
+#[test]
 fn round_trip() {
     for suite in SUITES {
         Run::new(suite).run().unwrap();
