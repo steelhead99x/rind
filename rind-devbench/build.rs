@@ -21,8 +21,21 @@ fn main() {
     println!("cargo:rustc-env=DEVBENCH_DENY_IDS={}", ids.join(","));
     let out = |c: &mut Command| c.output().ok().filter(|o| o.status.success()).map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string());
     let mut commit = out(Command::new("git").args(["-C", "..", "rev-parse", "HEAD"])).unwrap_or_else(|| "unknown".into());
-    // rind or the bench files changed from the commit: say so.
-    if Command::new("git").args(["-C", "..", "diff", "--quiet", "HEAD", "--", "rind", "rind-bench", "rind-devbench/criterion-benches", "rind-devbench/src", "rind-rustls", "rind-jsonwebtoken"]).status().map(|s| !s.success()).unwrap_or(true) {
+    let sources = [
+        "rind",
+        "rind-bench",
+        "rind-devbench/criterion-benches",
+        "rind-devbench/src",
+        "rind-rustls",
+        "rind-jsonwebtoken",
+    ];
+    // Recompute the dirty marker when any input it describes changes.
+    for path in sources {
+        println!("cargo:rerun-if-changed=../{path}");
+    }
+    if Command::new("git").args(["-C", "..", "diff", "--quiet", "HEAD", "--"])
+        .args(sources).status().map(|s| !s.success()).unwrap_or(true)
+    {
         commit.push_str("-dirty");
     }
     println!("cargo:rustc-env=DEVBENCH_RIND_COMMIT={commit}");
@@ -67,7 +80,5 @@ fn main() {
             }
         }
     }
-    // The app compiles these bench sources, so an edit to one rebuilds it and marks its commit dirty.
-    println!("cargo:rerun-if-changed=criterion-benches");
     let _ = (OPERATIONS, LIBRARIES, REQUIRED, deny_ids);
 }

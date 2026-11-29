@@ -28,8 +28,9 @@ rows still need to be copied into this snapshot until the
 The Rust core validates the requested combination against the catalog for
 the same configuration, acknowledges the selection, starts a background
 worker, and exposes progress and results to the caller. Both apps show an
-on-device comparison and a full results view. Android records a runner's
-selection and uses separate workers for the collector card and for each
+on-device comparison. Android opens detailed results in a sheet. iOS exposes
+the full report through Files. Android records a runner's selection and uses
+separate workers for the collector card and for each
 manual or unattended start. The start worker gives Rust the numeric endpoint
 that answered. If no endpoint answers, or if a runner launch reaches its
 six-second probe deadline, the run saves locally. Withdrawing consent or
