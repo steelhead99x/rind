@@ -57,7 +57,7 @@ final class BenchView extends LinearLayout {
     private ImageButton shareBtn;
     private Button startBtn, stopBtn, clearBtn, retryBtn, resultsBtn;
     private ProgressBar progress;
-    private boolean running, collectorOK, catalogReady;
+    private boolean running, collectorOK, catalogReady, localOnlyRun;
     private JSONObject catalog;
     private final Map<String, CompoundButton> libSw = new LinkedHashMap<>();
     private final Map<String, CompoundButton> secSw = new LinkedHashMap<>();
@@ -152,7 +152,7 @@ final class BenchView extends LinearLayout {
      * outcome; a newer launch replaces it whole. {@link #autostart} is its run, once queued.
      */
     private Launch pending;
-    private Runnable autostart;
+    private QueuedRun autostart;
     /** Whether the Bench tab is the one shown, as MainActivity's tab selection sets it. */
     private boolean tabShown = true;
     /** Set once the list of tests has loaded, so a launch before then waits for it. */
@@ -575,6 +575,7 @@ final class BenchView extends LinearLayout {
         // The run lives in the native library, past this activity: after a recreation, such as a
         // dark mode switch, pick up a run that's going, or show the results of one that finished.
         if (st.optBoolean("running")) {
+            localOnlyRun = "none".equals(st.optString("sink"));
             enterRunning();
             scheduleAutostart();
             return;
@@ -752,11 +753,11 @@ final class BenchView extends LinearLayout {
         }
     }
 
-    /** The pending launch's run, queued: it starts once its 3 s are up and its own collector probe has answered. */
+    /** The pending launch starts after 3 s and its probe answer, or saves results locally after the deadline. */
     private final class QueuedRun implements Runnable {
         private final Launch l;
         private final List<String> libs, secs;
-        /** The collector that answered its probe, or, with none, its own host or the last default. */
+        /** The probe's collector, or an empty host and zero port when the probe times out. */
         private String[] target;
         private boolean due;
         // DNS resolution and any stale worker request must not leave this launch queued indefinitely.
@@ -769,7 +770,10 @@ final class BenchView extends LinearLayout {
         }
 
         private void probeTimedOut() {
-            if (autostart == this) dropLaunch("the collector probe timed out");
+            if (autostart == this) {
+                clearLaunchProbe();
+                probed(new String[]{"", "0"});
+            }
         }
 
         void probed(String[] t) {
@@ -809,6 +813,10 @@ final class BenchView extends LinearLayout {
             ui.removeCallbacks(autostart.probeDeadline);
             autostart = null;
         }
+        clearLaunchProbe();
+    }
+
+    private void clearLaunchProbe() {
         synchronized (launchProbeLock) {
             launchProbeTargets = null;
             launchProbeRun = null;
@@ -967,22 +975,29 @@ final class BenchView extends LinearLayout {
         if (h != null) {
             colHost = h[0]; colPort = Integer.parseInt(h[1]); colHow = h[2];
             collectorOK = true;
-            showCollector("ic_cloud_done", Theme.primary, "Collector connected",
-                    colHost + ":" + colPort + ("over USB".equals(colHow) ? " over USB" : ""), false);
+            if (!localOnlyRun) {
+                showCollector("ic_cloud_done", Theme.primary, "Collector connected",
+                        colHost + ":" + colPort + ("over USB".equals(colHow) ? " over USB" : ""), false);
+            }
         } else {
             collectorOK = false;
             // A runner's own collector stays the target while it's down; otherwise the last place tried.
             List<String[]> all = candidates();
             String[] d = runnerHost != null && !runnerHost.isEmpty() ? all.get(0) : all.get(all.size() - 1);
             colHost = d[0]; colPort = Integer.parseInt(d[1]); colHow = "not reachable now";
-            showCollector("ic_cloud_off", Theme.onSurfaceVariant, "Collector not connected",
-                    "Results save on this phone", true);
+            if (!localOnlyRun) {
+                showCollector("ic_cloud_off", Theme.onSurfaceVariant, "Collector not connected",
+                        "Results save on this phone", true);
+            }
         }
     }
 
     private void updateCollectorFromSink(String sink) {
         if (sink == null || sink.isEmpty()) return;
-        if ("connected".equals(sink)) {
+        if ("none".equals(sink)) {
+            localOnlyRun = true;
+            showCollector("ic_cloud_off", Theme.onSurfaceVariant, "Local results only", "", false);
+        } else if ("connected".equals(sink)) {
             collectorOK = true;
             showCollector("ic_cloud_upload", Theme.primary, "Sending to collector",
                     "Results also save on this phone", false);
@@ -1110,7 +1125,10 @@ final class BenchView extends LinearLayout {
             if (wantTarget == null && (colHost == null || colHost.isEmpty())) { String[] d = candidates().get(0); colHost = d[0]; colPort = Integer.parseInt(d[1]); }
             final String runHost = wantTarget != null ? wantTarget[0] : colHost;
             final int runPort = wantTarget != null ? Integer.parseInt(wantTarget[1]) : colPort;
-            cfg.put("host", runHost); cfg.put("port", runPort);
+            if (!runHost.isEmpty()) {
+                cfg.put("host", runHost);
+                cfg.put("port", runPort);
+            }
             if (Native.start(cfg.toString()) != 0) {
                 String why = new JSONObject(Native.status()).optString("start_error");
                 notStarted("the native start refused it: " + why);
@@ -1118,6 +1136,7 @@ final class BenchView extends LinearLayout {
                 setBody(why);
                 return;
             }
+            localOnlyRun = runHost.isEmpty();
             // What the run takes, for a device runner checking a launch's selection without a person, from the
             // rows the library picked as it accepted the start:
             //   RINDBENCH_RUN {"started":true,"start":N,"preset":"quick","libraries":[...],"libraries_missing":[...],
@@ -1167,7 +1186,8 @@ final class BenchView extends LinearLayout {
         progress.setVisibility(VISIBLE);
         setStatus("Starting", Status.OK);
         setBody("Warming up…");
-        findCollector();
+        if (localOnlyRun) updateCollectorFromSink("none");
+        else findCollector();
         agreeChanged();
         ui.post(poll);
         reportLayout("run");
@@ -1188,6 +1208,7 @@ final class BenchView extends LinearLayout {
     /** Clears a finished run's results, as Clear does; {@code probe} also probes the collector again. */
     private void clearResults(boolean probe) {
         if (running) return;
+        localOnlyRun = false;
         JSONObject cleared = nativeStatus();
         clearedRun = cleared.optString("run_id", "");
         agree.setChecked(false);
@@ -1313,6 +1334,7 @@ final class BenchView extends LinearLayout {
     /** A finished run's state: as poll sees it end, or as a recreated view finds it. */
     private void showFinished(JSONObject s, boolean justEnded) {
         running = false;
+        if ("none".equals(s.optString("sink"))) updateCollectorFromSink("none");
         boolean stopped = s.optBoolean("stopped");
         if (justEnded) Theme.haptic(statusCard, !stopped);
         setStatus(stopped ? "Stopped" : "Done", stopped ? Status.NEUTRAL : Status.OK);
