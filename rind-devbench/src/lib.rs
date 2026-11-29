@@ -58,8 +58,8 @@ fn listing_env() -> ListingEnv {
 }
 
 /// Catalogs listed so far, by the environment each was listed with, so a catalog never answers for a
-/// different setting. Its lock is held while a catalog is listed and while start() or devbench_setenv
-/// writes the environment, so a listing reads the settings its key names.
+/// different setting. Its lock is held while a catalog is listed and while
+/// `devbench_setenv` writes the environment. `start` does not write it.
 static CATALOGS: Mutex<Vec<(ListingEnv, Arc<Value>)>> = Mutex::new(Vec::new());
 
 fn catalogs() -> MutexGuard<'static, Vec<(ListingEnv, Arc<Value>)>> {
@@ -455,18 +455,6 @@ fn select(cfg: &Config, rows: &[Value]) -> Vec<(String, String)> {
     selected
 }
 
-/// Puts back the environment entries a start set; the caller holds the catalog lock.
-fn restore_env(before: &[(String, Option<std::ffi::OsString>)]) {
-    for (k, v) in before {
-        // SAFETY: the run slot is the caller's, so no bench thread reads the environment, and the catalog
-        // lock keeps listings out.
-        match v {
-            Some(v) => unsafe { std::env::set_var(k, v) },
-            None => unsafe { std::env::remove_var(k) },
-        }
-    }
-}
-
 /// A catalog's rows, borrowed.
 fn rows_of(c: &Value) -> &[Value] {
     c["rows"].as_array().map_or(&[][..], |r| r.as_slice())
@@ -735,6 +723,17 @@ pub fn start(config_json: &str) -> Result<(), String> {
             "environment entry {k:?} has an empty name, or a name with '=' or NUL, or a value with NUL"
         ));
     }
+    // The requested settings have to already be the process's. The run reads
+    // the process, not this map, and a refused start must not call set_var
+    // while a collector probe may be inside getaddrinfo. The app sets the
+    // fixture path with devbench_setenv before it lists, and leaves it.
+    for (k, v) in &cfg.env {
+        if std::env::var(k).ok().as_ref() != Some(v) {
+            return Err(format!(
+                "the start's settings aren't the process's: {k} differs from the environment the run will use"
+            ));
+        }
+    }
     {
         // The slot and its STOP in one step: a stop() once the run shows as running stops this run.
         let _slot = RUN_SLOT.lock().unwrap_or_else(|e| e.into_inner());
@@ -743,25 +742,14 @@ pub fn start(config_json: &str) -> Result<(), String> {
         }
         STOP.store(false, Ordering::SeqCst);
     }
-    // No catalog is listed while the environment holds this start's settings unchecked, or put back.
     let cache = catalogs();
-    // The configured environment goes in before the catalog is listed, since rind-bench's rustls rows read
-    // RIND_BENCH_KEYS_DIR while listing. A refused start puts back what was there.
-    let before: Vec<(String, Option<std::ffi::OsString>)> = cfg
-        .env
-        .keys()
-        .map(|k| (k.clone(), std::env::var_os(k)))
-        .collect();
+    // The process env is the catalog key. The check above already required
+    // the start's env to be that process.
+    let want = listing_env();
     let refuse = |e: String| {
-        restore_env(&before);
         RUNNING.store(false, Ordering::SeqCst);
         e
     };
-    for (k, v) in &cfg.env {
-        // SAFETY: no run is going (RUNNING was false), so no bench thread reads the environment; the app
-        // does not read it concurrently, and the catalog lock keeps listings out.
-        unsafe { std::env::set_var(k, v) };
-    }
     // start() runs on the apps' UI thread, so it never lists: it decides on the spot from the catalog the host
     // listed for these settings (`catalog()`, which the apps call off their UI thread before Start is
     // enabled, and which lists a catalog that failed in part again). A selection that matches no row would
@@ -769,7 +757,7 @@ pub fn start(config_json: &str) -> Result<(), String> {
     // valid alone and still select nothing together, as ring with ML-KEM does.
     let Some(cat) = cache
         .iter()
-        .find(|(k, _)| *k == listing_env())
+        .find(|(k, _)| *k == want)
         .map(|(_, c)| c.clone())
     else {
         return Err(refuse(
@@ -1034,15 +1022,17 @@ mod tests {
         let refused = |env: &str| -> String {
             let e = start(&format!(r#"{{{none}, "env": {env}}}"#)).unwrap_err();
             assert!(!RUNNING.load(Ordering::SeqCst));
-            // The refused start put the environment back as it found it.
+            // A refused start does not write the process environment.
             assert_eq!(std::env::var_os("RIND_BENCH_KEYS_DIR"), keys_before);
             assert_eq!(std::env::var_os("RIND_BENCH_LOW_MEMORY"), low_before);
             e
         };
-        // Settings never listed: start() never lists (the apps call it on their UI thread), so it refuses.
-        assert_eq!(
-            refused(&env),
-            "the list of tests for these settings hasn't been loaded"
+        // The process doesn't have these settings, so the start is refused
+        // before it looks at a catalog, and it does not write them in.
+        assert!(
+            refused(&env).contains("aren't the process's"),
+            "{}",
+            refused(&env)
         );
         // The host lists with those settings, as an app's background load does before Start is enabled.
         let listed = |k: &str, low: &str| -> Arc<Value> {
@@ -1067,10 +1057,39 @@ mod tests {
             }
             c
         };
+        // The host has listed with these settings and left them in the process,
+        // which is what an app does with devbench_setenv. start() must see the
+        // same values it will run with.
+        let refused_listed = |env_json: &str, k: &str, low: &str| -> String {
+            {
+                let _hold = catalogs();
+                unsafe {
+                    std::env::set_var("RIND_BENCH_KEYS_DIR", k);
+                    std::env::set_var("RIND_BENCH_LOW_MEMORY", low);
+                }
+            }
+            let e = start(&format!(r#"{{{none}, "env": {env_json}}}"#)).unwrap_err();
+            assert!(!RUNNING.load(Ordering::SeqCst));
+            assert_eq!(std::env::var("RIND_BENCH_KEYS_DIR").as_deref(), Ok(k));
+            assert_eq!(std::env::var("RIND_BENCH_LOW_MEMORY").as_deref(), Ok(low));
+            {
+                let _hold = catalogs();
+                for (key, v) in [
+                    ("RIND_BENCH_KEYS_DIR", &keys_before),
+                    ("RIND_BENCH_LOW_MEMORY", &low_before),
+                ] {
+                    match v {
+                        Some(v) => unsafe { std::env::set_var(key, v) },
+                        None => unsafe { std::env::remove_var(key) },
+                    }
+                }
+            }
+            e
+        };
         let partial = listed(keys, "1");
         assert!(listing_failure(&partial).is_some());
         // A catalog that failed in part decides on the spot, naming what failed.
-        let e = refused(&env);
+        let e = refused_listed(&env, keys, "1");
         assert!(
             e.contains("no test matches") && e.contains("rustls failed to list"),
             "{e}"
@@ -1091,7 +1110,7 @@ mod tests {
         assert!(!Arc::ptr_eq(&partial, &relisted));
         assert_eq!(listing_failure(&relisted), None);
         assert_eq!(
-            refused(&env),
+            refused_listed(&env, keys, "1"),
             "no test matches the libraries and groups picked"
         );
         let _ = std::fs::remove_dir_all(&dir);
