@@ -1,0 +1,46 @@
+name: render weekly bench
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  render:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: quest/m2/bench/rustcrypto-weekly-gaps
+          persist-credentials: true
+
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.11"
+
+      - name: Assemble the weekly tiers and render
+        run: |
+          set -euo pipefail
+          cat benchmarks/data/tiers.json.part* > benchmarks/data/tiers.json
+          rm -f benchmarks/data/tiers.json.part*
+          python3 - << 'PY'
+          from pathlib import Path
+          p = Path("benchmarks/gaps.toml")
+          b = p.read_bytes()
+          if not b.endswith(b"\n"):
+              p.write_bytes(b + b"\n")
+          PY
+          echo "a86568a5078fd8391ccee70eab4a2d4285226ae67c52271c75710d3ff2249e11  benchmarks/gaps.toml" | sha256sum -c
+          echo "d0c5dc9f0ea8b6fa27941a8aa826ee697b791bf922acea216103bf1275c2d056  benchmarks/data/tiers.json" | sha256sum -c
+          echo "2c23c04e9187affde22f922dff8bd8889b58b4fddc9a2cc01448bf8ab8ed240e  benchmarks/data/binary-size.json" | sha256sum -c
+          python3 admin/bench-report render
+          git rm -f quest/m2/bench/rustcrypto-weekly-gaps.md .github/workflows/render-weekly-bench.yml
+          git add -A BENCHMARKS.md benchmarks README.md
+          git config user.name "steelhead99x"
+          git config user.email "224322244+steelhead99x@users.noreply.github.com"
+          git commit -m "bench: render scheduled run 46185734689
+
+          (Written by Grok)"
+          git push origin HEAD:quest/m2/bench/rustcrypto-weekly-gaps
