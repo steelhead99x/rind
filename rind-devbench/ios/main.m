@@ -57,6 +57,7 @@ static BOOL Reachable(NSString *host, int port, int ms) {
   NSDictionary *catalog;
   NSMutableDictionary<NSString *, UISwitch *> *libSw, *secSw;
   NSTimer *timer;
+  NSUInteger pollN;
 }
 
 - (UILabel *)label:(NSString *)t size:(CGFloat)s weight:(UIFontWeight)w color:(UIColor *)c {
@@ -196,12 +197,14 @@ static BOOL Reachable(NSString *host, int port, int ms) {
   startBtn.hidden = YES; clearBtn.hidden = YES; stopBtn.hidden = NO; stopBtn.enabled = YES; agree.enabled = NO; running = YES;
   [self findCollector];
   [timer invalidate];
+  pollN = 0;
   timer = [NSTimer scheduledTimerWithTimeInterval:1.0 repeats:YES block:^(NSTimer *t) { [self poll]; }];
 }
 
 - (void)stopTapped { devbench_stop(); stopBtn.enabled = NO; statusLbl.text = @"Stopping after the current row…"; }
 
 - (void)poll {
+  @autoreleasepool {
   NSDictionary *s = JSON(devbench_status_json());
   running = [s[@"running"] boolValue];
   NSString *thermal = @[@"nominal", @"fair", @"serious", @"critical"][MIN(3, (NSInteger)NSProcessInfo.processInfo.thermalState)];
@@ -211,6 +214,13 @@ static BOOL Reachable(NSString *host, int port, int ms) {
   else
     statusLbl.text = [NSString stringWithFormat:@"%@ · %@ rows in %.0f s · errors %@ · sent %@ lines (%@) · thermal %@",
       [s[@"stopped"] boolValue] ? @"Stopped" : @"Finished", s[@"done"], [s[@"elapsed_s"] doubleValue], s[@"errors"], s[@"lines"], s[@"sink"], thermal];
+  // The full results table is complete after round 1 and is expensive for
+  // UIKit to relayout in the scroll view every second; refresh it every 10 s
+  // during a run, and always when the run ends.
+  pollN++;
+  if (running && (pollN % 10) != 1) {
+    return;
+  }
   // Per operation: each library's median and rind's time as a share of it.
   NSMutableDictionary<NSString *, NSMutableDictionary *> *byOp = [NSMutableDictionary new];
   NSMutableArray *errs = [NSMutableArray new];
@@ -238,6 +248,7 @@ static BOOL Reachable(NSString *host, int port, int ms) {
   if (!running) {
     [timer invalidate]; timer = nil; UIApplication.sharedApplication.idleTimerDisabled = NO;
     startBtn.hidden = NO; [startBtn setTitle:@"Run again" forState:UIControlStateNormal]; stopBtn.hidden = YES; clearBtn.hidden = NO; agree.enabled = YES;
+  }
   }
 }
 @end

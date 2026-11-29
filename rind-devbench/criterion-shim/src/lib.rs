@@ -215,6 +215,15 @@ fn measure(f: &mut dyn FnMut(&mut Bencher<'_, WallTime>), warm_ms: u64, sample_m
     Ok((out, target))
 }
 
+
+fn batch_len(size: BatchSize) -> u64 {
+    match size {
+        BatchSize::PerIteration | BatchSize::LargeInput => 1,
+        BatchSize::NumBatches(n) | BatchSize::NumIterations(n) => n.max(1),
+        BatchSize::SmallInput => 64,
+    }
+}
+
 pub struct Bencher<'a, M: Measurement = WallTime> {
     iters: u64,
     elapsed: Duration,
@@ -238,13 +247,16 @@ impl<M: Measurement> Bencher<'_, M> {
         self.ran = true;
         self.elapsed = routine(self.iters);
     }
-    pub fn iter_batched<I, O, S: FnMut() -> I, R: FnMut(I) -> O>(&mut self, mut setup: S, mut routine: R, _size: BatchSize) {
+    pub fn iter_batched<I, O, S: FnMut() -> I, R: FnMut(I) -> O>(&mut self, mut setup: S, mut routine: R, size: BatchSize) {
         self.ran = true;
         let mut total = Duration::ZERO;
-        // Batches of up to 64 inputs, set up untimed, as criterion's SmallInput does.
+        // SmallInput matches criterion (up to 64). LargeInput and PerIteration
+        // keep only one setup at a time, so a 64 MiB Argon2 (or similar) setup
+        // cannot be multiplied into a multi-gigabyte batch.
+        let batch = batch_len(size);
         let mut left = self.iters;
         while left > 0 {
-            let n = left.min(64);
+            let n = left.min(batch);
             let inputs: Vec<I> = (0..n).map(|_| setup()).collect();
             let mut outs = Vec::with_capacity(n as usize);
             let t = Instant::now();
@@ -257,12 +269,13 @@ impl<M: Measurement> Bencher<'_, M> {
         }
         self.elapsed = total;
     }
-    pub fn iter_batched_ref<I, O, S: FnMut() -> I, R: FnMut(&mut I) -> O>(&mut self, mut setup: S, mut routine: R, _size: BatchSize) {
+    pub fn iter_batched_ref<I, O, S: FnMut() -> I, R: FnMut(&mut I) -> O>(&mut self, mut setup: S, mut routine: R, size: BatchSize) {
         self.ran = true;
         let mut total = Duration::ZERO;
+        let batch = batch_len(size);
         let mut left = self.iters;
         while left > 0 {
-            let n = left.min(64);
+            let n = left.min(batch);
             let mut inputs: Vec<I> = (0..n).map(|_| setup()).collect();
             let mut outs = Vec::with_capacity(n as usize);
             let t = Instant::now();
@@ -373,4 +386,17 @@ macro_rules! criterion_main {
             $( $group(); )+
         }
     };
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn large_input_batches_one_at_a_time() {
+        assert_eq!(batch_len(BatchSize::LargeInput), 1);
+        assert_eq!(batch_len(BatchSize::PerIteration), 1);
+        assert_eq!(batch_len(BatchSize::SmallInput), 64);
+        assert_eq!(batch_len(BatchSize::NumIterations(8)), 8);
+    }
 }

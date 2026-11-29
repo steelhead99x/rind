@@ -239,6 +239,38 @@ impl Sink {
     }
 }
 
+
+/// The UI only needs the latest median (and errors) per row. The collector
+/// already got the full line, including `samples_ns`; keeping those arrays in
+/// `STATUS` would retain a growing JSON tree the iOS/Android poll deserializes
+/// every second.
+fn status_row(id: &str, line: &Value) -> Value {
+    let mut v = json!({"t": line["t"], "id": id, "op": line["op"], "library": line["library"]});
+    if line["t"] == "error" {
+        v["error"] = line["error"].clone();
+    } else {
+        v["ns"] = line["ns"].clone();
+    }
+    v
+}
+
+/// Ask the allocator to return unused pages, so a 64 MiB Argon2 row (or a
+/// 64-wide batched setup) does not pin the process near iOS jetsam's cap
+/// for the rest of a Full run.
+fn relieve_allocator() {
+    #[cfg(any(target_os = "ios", target_os = "macos"))]
+    unsafe {
+        unsafe extern "C" {
+            fn malloc_zone_pressure_relief(zone: *mut libc::c_void, goal: libc::size_t) -> libc::size_t;
+        }
+        malloc_zone_pressure_relief(std::ptr::null_mut(), 0);
+    }
+    #[cfg(all(unix, not(any(target_os = "ios", target_os = "macos", target_os = "android"))))]
+    unsafe {
+        libc::malloc_trim(0);
+    }
+}
+
 fn set_status(f: impl FnOnce(&mut Value)) {
     let mut s = STATUS.lock().unwrap();
     let v = s.get_or_insert_with(|| json!({}));
@@ -321,7 +353,7 @@ fn run(cfg: Config) {
         "crates": serde_json::from_str::<Value>(CRATE_VERSIONS).unwrap_or(Value::Null)}));
     let t0 = Instant::now();
     let select: HashSet<String> = selected.iter().map(|(i, _)| i.clone()).collect();
-    let mut per_id: HashMap<String, (Vec<f64>, Vec<f64>, Value)> = HashMap::new(); // medians per round, all samples, throughput
+    let mut per_id: HashMap<String, (Vec<f64>, Value)> = HashMap::new(); // per-round medians, throughput
     let mut errors: Vec<Value> = vec![];
     let sink = std::rc::Rc::new(std::cell::RefCell::new(sink));
     'rounds: for round in 1..=rounds {
@@ -360,7 +392,7 @@ fn run(cfg: Config) {
                         if line["t"] == "error" {
                             st["errors"] = json!(st["errors"].as_u64().unwrap_or(0) + 1);
                         }
-                        st["results"][id] = line.clone();
+                        st["results"][id] = status_row(id, &line);
                     });
                 }
             });
@@ -377,9 +409,8 @@ fn run(cfg: Config) {
                             continue;
                         }
                         let mut v = s.samples_ns.clone();
-                        let e = per_id.entry(s.id.clone()).or_insert_with(|| (vec![], vec![], throughput_json(s.throughput)));
+                        let e = per_id.entry(s.id.clone()).or_insert_with(|| (vec![], throughput_json(s.throughput)));
                         e.0.push(median(&mut v));
-                        e.1.extend(s.samples_ns);
                     }
                 }
                 Err(_) => {
@@ -388,6 +419,7 @@ fn run(cfg: Config) {
                     errors.push(line);
                 }
             }
+            relieve_allocator();
         }
         sink.borrow_mut().send(&json!({"t": "round", "round": round, "elapsed_s": t0.elapsed().as_secs_f64()}));
     }
@@ -396,7 +428,7 @@ fn run(cfg: Config) {
     // ns_low/ns_high are the lowest/highest per-round medians (not criterion CIs).
     let mut results = vec![];
     for (id, _) in &selected {
-        if let Some((meds, _all, tp)) = per_id.get(id) {
+        if let Some((meds, tp)) = per_id.get(id) {
             let mut m = meds.clone();
             let med = median(&mut m);
             let (op, lib) = row_meta(id);
@@ -527,5 +559,42 @@ pub extern "C" fn devbench_stop() {
 pub unsafe extern "C" fn devbench_free(p: *mut c_char) {
     if !p.is_null() {
         drop(unsafe { CString::from_raw(p) });
+    }
+}
+
+#[cfg(test)]
+mod memory_tests {
+    use super::*;
+
+    #[test]
+    fn status_row_drops_sample_arrays() {
+        let line = json!({
+            "t": "row",
+            "round": 1,
+            "id": "aes128-gcm/rind/16KB",
+            "ns": 123.0,
+            "ns_low": 120.0,
+            "ns_high": 130.0,
+            "samples_ns": [120.0, 121.0, 123.0, 125.0, 130.0],
+            "iters": 4000,
+            "op": "aes128-gcm/{lib}/16KB",
+            "library": "rind",
+        });
+        let v = status_row("aes128-gcm/rind/16KB", &line);
+        assert_eq!(v["t"], "row");
+        assert_eq!(v["library"], "rind");
+        assert_eq!(v["ns"], 123.0);
+        assert!(v.get("samples_ns").is_none() || v["samples_ns"].is_null());
+        assert!(v.get("iters").is_none() || v["iters"].is_null());
+        let s = v.to_string();
+        assert!(!s.contains("samples_ns"), "{s}");
+    }
+
+    #[test]
+    fn status_row_keeps_errors() {
+        let line = json!({"t": "error", "id": "x", "error": "stopped", "op": "op", "library": "rind"});
+        let v = status_row("x", &line);
+        assert_eq!(v["error"], "stopped");
+        assert!(v.get("ns").is_none() || v["ns"].is_null());
     }
 }
