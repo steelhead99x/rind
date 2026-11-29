@@ -134,6 +134,16 @@ static NSArray<NSString *> *ArgNames(NSString *k) {
   return out.array;
 }
 static NSSet<NSString *> *ArgList(NSString *k) { return [NSSet setWithArray:ArgNames(k)]; }
+// Battle codes use the same ASCII alphabet as the public Battle service.
+static NSString *BattleCode(NSString *raw) {
+  NSString *code = [raw stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+  if (!code.length) return @"";
+  if (code.length != 6 || ![code canBeConvertedToEncoding:NSASCIIStringEncoding]) return nil;
+  code = code.uppercaseString;
+  NSCharacterSet *valid = [NSCharacterSet characterSetWithCharactersInString:@"ABCDEFGHJKMNPQRSTUVWXYZ23456789"];
+  return [code rangeOfCharacterFromSet:valid.invertedSet].location == NSNotFound ? code : nil;
+}
+
 // One RINDBENCH_RUN line on stderr, which `devicectl ... --console` shows, for a runner watching an
 // autostart without seeing the screen.
 static void RunLine(NSDictionary *d) {
@@ -201,7 +211,7 @@ static NSString *const kConsent = @"The run keeps the CPU busy (minutes on Quick
 @end
 
 @implementation VC {
-  UIStackView *body, *leftCol, *pickCard, *runCard, *resultsCard;
+  UIStackView *body, *leftCol, *pickCard, *runCard, *resultsCard, *collectorCard;
   UILabel *picksLbl;
   UIScrollView *pickScroll;
   CGFloat flashedFor;
@@ -210,7 +220,7 @@ static NSString *const kConsent = @"The run keeps the CPU busy (minutes on Quick
   UILabel *deviceLbl, *collectorLbl, *statusLbl, *currentLbl, *scoreLbl, *behindLbl;
   UIProgressView *progress;
   UISwitch *agree; UISegmentedControl *preset;
-  UIButton *startBtn, *stopBtn, *clearBtn;
+  UIButton *startBtn, *stopBtn, *clearBtn, *contenderBtn;
   BOOL running;
   BOOL launchBackgrounded;
   BOOL autostartQueued;  // -autostart's delayed start, until it fires or a start by hand takes its place
@@ -314,7 +324,7 @@ static void SetTitle(UIButton *b, NSString *t) {
   self.view.backgroundColor = C_BG;
   libChips = [NSMutableDictionary new]; secChips = [NSMutableDictionary new];
 
-  // Header: name, device, where results go.
+  // App bar and device summary.
   UILabel *title = [self label:@"RindBench" size:26 weight:UIFontWeightBold color:nil];
   title.accessibilityTraits |= UIAccessibilityTraitHeader;
   UILabel *tag = [self label:@"by kixel.ai" size:13 weight:UIFontWeightSemibold color:C_AMBER];
@@ -328,13 +338,23 @@ static void SetTitle(UIButton *b, NSString *t) {
   UIStackView *name = [[UIStackView alloc] initWithArrangedSubviews:@[title, tag]];
   name.axis = UILayoutConstraintAxisVertical;
   name.spacing = 1; name.alignment = UIStackViewAlignmentLeading;
-  UIStackView *titleRow = [[UIStackView alloc] initWithArrangedSubviews:@[mark, name, [UIView new]]];
+  contenderBtn = [self button:@"Contender" action:@selector(showContender) primary:NO];
+  contenderBtn.accessibilityHint = @"Find a battle and open it in Safari";
+  contenderBtn.enabled = NO;
+  [contenderBtn setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+  UIButton *details = [UIButton buttonWithType:UIButtonTypeInfoLight];
+  details.tintColor = C_MUTED;
+  details.accessibilityLabel = @"Details";
+  [details addTarget:self action:@selector(showDetails) forControlEvents:UIControlEventTouchUpInside];
+  [details.widthAnchor constraintGreaterThanOrEqualToConstant:44].active = YES;
+  [details.heightAnchor constraintGreaterThanOrEqualToConstant:44].active = YES;
+  UIStackView *titleRow = [[UIStackView alloc] initWithArrangedSubviews:@[mark, name, [UIView new], contenderBtn, details]];
   titleRow.spacing = 6; titleRow.alignment = UIStackViewAlignmentCenter;
   deviceLbl = [self label:@"Reading the list of tests…" size:13 weight:UIFontWeightMedium color:C_MUTED];
   deviceLbl.numberOfLines = 2;
-  collectorLbl = [self label:@"Results: looking for the computer that installed this app…" size:13 weight:UIFontWeightRegular color:C_MUTED];
+  collectorLbl = [self label:@"Checking results delivery…" size:13 weight:UIFontWeightRegular color:C_MUTED];
   collectorLbl.numberOfLines = 2;
-  UIStackView *header = [[UIStackView alloc] initWithArrangedSubviews:@[titleRow, deviceLbl, collectorLbl]];
+  UIStackView *header = [[UIStackView alloc] initWithArrangedSubviews:@[titleRow, deviceLbl]];
   header.axis = UILayoutConstraintAxisVertical; header.spacing = 4;
 
   // Left column: what to run, and how.
@@ -374,9 +394,12 @@ static void SetTitle(UIButton *b, NSString *t) {
   UIButton *info = [UIButton buttonWithType:UIButtonTypeInfoLight]; info.tintColor = C_ACCENT;
   info.accessibilityLabel = @"Benchmark duration and data sharing";
   [info addTarget:self action:@selector(showConsent) forControlEvents:UIControlEventTouchUpInside];
-  UIStackView *agreeRow = [[UIStackView alloc] initWithArrangedSubviews:@[agree, agreeL, info]];
+  [agreeL setContentHuggingPriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
+  [info.widthAnchor constraintGreaterThanOrEqualToConstant:44].active = YES;
+  [info.heightAnchor constraintGreaterThanOrEqualToConstant:44].active = YES;
+  UIStackView *agreeRow = [[UIStackView alloc] initWithArrangedSubviews:@[agreeL, info, agree]];
   agreeRow.spacing = 10; agreeRow.alignment = UIStackViewAlignmentCenter;
-  startBtn = [self button:@"Start test" action:@selector(startTapped) primary:YES]; startBtn.enabled = NO; startBtn.alpha = 0.4;
+  startBtn = [self button:@"Start" action:@selector(startTapped) primary:YES]; startBtn.enabled = NO; startBtn.alpha = 0.4;
   stopBtn = [self button:@"Stop" action:@selector(stopTapped) primary:NO]; stopBtn.hidden = YES;
   clearBtn = [self button:@"Clear" action:@selector(clearTapped) primary:NO]; clearBtn.hidden = YES;
   UIStackView *btns = [[UIStackView alloc] initWithArrangedSubviews:@[startBtn, stopBtn, clearBtn]];
@@ -387,7 +410,20 @@ static void SetTitle(UIButton *b, NSString *t) {
 
   UIView *leftSpring = [UIView new];
   [leftSpring setContentHuggingPriority:UILayoutPriorityDefaultLow - 1 forAxis:UILayoutConstraintAxisVertical];
-  leftCol = [[UIStackView alloc] initWithArrangedSubviews:@[preset, pick, leftSpring]];
+  UIImageView *cloud = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"icloud"]];
+  cloud.tintColor = C_ACCENT;
+  cloud.contentMode = UIViewContentModeScaleAspectFit;
+  cloud.isAccessibilityElement = NO;
+  [cloud.widthAnchor constraintEqualToConstant:24].active = YES;
+  UILabel *collectorHeading = [self label:@"Results delivery" size:14 weight:UIFontWeightSemibold color:nil];
+  UIStackView *collectorText = [[UIStackView alloc] initWithArrangedSubviews:@[collectorHeading, collectorLbl]];
+  collectorText.axis = UILayoutConstraintAxisVertical;
+  collectorText.spacing = 3;
+  UIStackView *collectorRow = [[UIStackView alloc] initWithArrangedSubviews:@[cloud, collectorText]];
+  collectorRow.alignment = UIStackViewAlignmentCenter;
+  collectorRow.spacing = 10;
+  collectorCard = [self card:@[collectorRow]];
+  leftCol = [[UIStackView alloc] initWithArrangedSubviews:@[preset, pick, collectorCard, leftSpring]];
   leftCol.axis = UILayoutConstraintAxisVertical; leftCol.spacing = 12;
 
   // Right column: the run, summarised to fit. Every row's full timings go to
@@ -454,7 +490,7 @@ static void SetTitle(UIButton *b, NSString *t) {
 - (void)traitCollectionDidChange:(UITraitCollection *)previous {
   [super traitCollectionDidChange:previous];
   if (!resultsCard || ![self.traitCollection hasDifferentColorAppearanceComparedToTraitCollection:previous]) return;
-  for (UIView *card in @[pickCard, runCard, resultsCard])
+  for (UIView *card in @[pickCard, runCard, resultsCard, collectorCard])
     card.layer.borderColor = [C_LINE resolvedColorWithTraitCollection:self.traitCollection].CGColor;
   for (UIButton *chip in libChips.allValues) [self paintChip:chip];
   for (UIButton *chip in secChips.allValues) [self paintChip:chip];
@@ -480,6 +516,8 @@ static void SetTitle(UIButton *b, NSString *t) {
 - (void)foldPicker {
   BOOL fold = showingRun && !isWide;
   pickCard.hidden = fold; picksLbl.hidden = !fold;
+  // Compact run results need the whole panel. Delivery stays accessible in Details.
+  collectorCard.hidden = fold;
 }
 - (BOOL)compact { return self.view.bounds.size.width < 500; }
 
@@ -600,6 +638,7 @@ static void SetTitle(UIButton *b, NSString *t) {
 }
 
 - (void)ready {
+  [self updateStartButton];
   statusLbl.text = @"Ready";
   statusLbl.textColor = C_ACCENT;
   progress.progress = 0;
@@ -612,6 +651,54 @@ static void SetTitle(UIButton *b, NSString *t) {
   b.selected = !b.selected; [self paintChip:b];
   lastLibs = nil; lastSecs = nil;  // a picked selection, even one back where it was, runs as the picker shows it
   pickedSinceQueued = YES;
+}
+
+- (void)showDetails {
+  NSString *message = [NSString stringWithFormat:@"%@\n\nBenchmark suite: rind-bench\n%@",
+                       deviceLbl.text, collectorLbl.text];
+  UIAlertController *details = [UIAlertController alertControllerWithTitle:@"Details" message:message
+                                                           preferredStyle:UIAlertControllerStyleAlert];
+  [details addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:nil]];
+  [self presentViewController:details animated:YES completion:nil];
+}
+
+- (void)openBattlePage:(NSString *)code {
+  if (running || collectorPending) return;
+  NSString *root = @"https://moq-bench.dev/bench/battle/";
+  NSURL *url = [NSURL URLWithString:code.length ? [NSString stringWithFormat:@"%@%@/", root, code] : root];
+  [UIApplication.sharedApplication openURL:url options:@{} completionHandler:nil];
+}
+
+- (void)showContender {
+  if (running || collectorPending) return;
+  if (autostartQueued) {
+    autostartQueued = NO;
+    RunLine(@{@"started": @NO, @"reason": @"Contender was opened"});
+  }
+  UIAlertController *battle = [UIAlertController alertControllerWithTitle:@"Contender"
+      message:@"Enter a six-character battle code to join or watch in Safari. Leave it blank to start a new battle."
+      preferredStyle:UIAlertControllerStyleAlert];
+  [battle addTextFieldWithConfigurationHandler:^(UITextField *field) {
+    field.placeholder = @"Battle code";
+    field.accessibilityLabel = @"Battle code";
+    field.autocapitalizationType = UITextAutocapitalizationTypeAllCharacters;
+    field.autocorrectionType = UITextAutocorrectionTypeNo;
+    field.spellCheckingType = UITextSpellCheckingTypeNo;
+  }];
+  [battle addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
+  UITextField *field = battle.textFields.firstObject;
+  __weak UITextField *codeField = field;
+  UIAlertAction *open = [UIAlertAction actionWithTitle:@"Open in Safari" style:UIAlertActionStyleDefault
+      handler:^(UIAlertAction *action) {
+    NSString *code = BattleCode(codeField.text);
+    if (code != nil) [self openBattlePage:code];
+  }];
+  [field addAction:[UIAction actionWithHandler:^(__kindof UIAction *action) {
+    UITextField *sender = (UITextField *)action.sender;
+    open.enabled = BattleCode(sender.text) != nil;
+  }] forControlEvents:UIControlEventEditingChanged];
+  [battle addAction:open];
+  [self presentViewController:battle animated:YES completion:nil];
 }
 
 - (void)showConsent {
@@ -641,14 +728,15 @@ static void SetTitle(UIButton *b, NSString *t) {
   NSString *host = [self colHost];
   NSNumber *port = [self colPort];
   collectorLbl.text = host.length && port
-      ? [NSString stringWithFormat:@"Results: %@:%@ checked at Start; also saved on this device", host, port]
-      : @"Results: saved on this device (no collector in this build)";
+      ? [NSString stringWithFormat:@"%@:%@ checked at Start; also saved on this device", host, port]
+      : @"Saved on this device (no collector in this build)";
   collectorLbl.textColor = C_MUTED;
 }
 
 #pragma mark - run
 
 - (void)updateStartButton {
+  contenderBtn.enabled = !collectorPending && !running;
   startBtn.enabled = agree.on && catalog && !collectorPending && !running;
   startBtn.alpha = startBtn.enabled ? 1 : 0.4;
 }
@@ -695,7 +783,7 @@ static void SetTitle(UIButton *b, NSString *t) {
   [self cancelCollectorProbe];
   agree.on = NO; clearBtn.hidden = YES;
   lastPicker = nil; lastLibs = nil; lastSecs = nil;  // back at the picker: only Run again reuses the last names
-  SetTitle(startBtn, @"Start test"); startBtn.hidden = NO;
+  SetTitle(startBtn, @"Start"); startBtn.hidden = NO;
   showingRun = NO; [self foldPicker];
   [self setPicking:YES]; [self agreeChanged]; [self ready]; [self findCollector];
 }
@@ -808,6 +896,7 @@ static void SetTitle(UIButton *b, NSString *t) {
   else { lastPicker = picker; lastLibs = [libs copy]; lastSecs = [secs copy]; }
   UIApplication.sharedApplication.idleTimerDisabled = YES;
   startBtn.hidden = YES; clearBtn.hidden = YES; stopBtn.hidden = NO; stopBtn.enabled = YES; running = YES;
+  [self updateStartButton];
   [self setPicking:NO];
   // What the library picked as it accepted the start, not what was asked for.
   NSDictionary *acked = JSON(devbench_status_json());
@@ -816,9 +905,9 @@ static void SetTitle(UIButton *b, NSString *t) {
   showingRun = YES; [self foldPicker];
   statusLbl.text = @"Starting…"; scoreLbl.text = @""; behindLbl.text = @"";
   statusLbl.textColor = C_ACCENT;
-  collectorLbl.text = fd >= 0 ? @"Results: sending to collector and saved on this device"
-                               : configured ? @"Results: collector unavailable; saving on this device"
-                                            : @"Results: saved on this device";
+  collectorLbl.text = fd >= 0 ? @"Sending to collector and saved on this device"
+                               : configured ? @"Collector unavailable; saving on this device"
+                                            : @"Saved on this device";
   collectorLbl.textColor = fd >= 0 ? C_GOOD : C_MUTED;
   [timer invalidate];
   timer = [NSTimer scheduledTimerWithTimeInterval:1.0 repeats:YES block:^(NSTimer *t) { [self poll]; }];
@@ -843,7 +932,7 @@ static void SetTitle(UIButton *b, NSString *t) {
   progress.progress = done / total;
   NSString *sink = s[@"sink"];
   if ([sink isEqual:@"lost"] || [sink isEqual:@"unreachable"]) {
-    collectorLbl.text = @"Results: collector unavailable; saving on this device";
+    collectorLbl.text = @"Collector unavailable; saving on this device";
     collectorLbl.textColor = C_MUTED;
   }
   if (running && !s[@"run_start"]) {

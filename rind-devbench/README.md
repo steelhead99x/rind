@@ -75,13 +75,18 @@ can fail independently of the local files.
   `xcrun devicectl device process launch --console --device UDID ai.kixel.rindbench -preset quick -libraries rind,ring -sections AEADs -autostart YES [-host H -port P]`.
   `-host`/`-port` override the collector baked in at build time.
 
-### Contender on Android
+### Contender
 
 Enable Contender and consent to the lookup, then enter a six-character
 RindBench Battle code or scan the battle’s QR link. RindBench reads the
 battle from `moq-bench.dev`. **Open in browser** takes you to the live
 battle page, which shows the current phase and offers Join while the lobby
 is open. Looking up a battle sends no native benchmark results.
+
+On iPhone and iPad, tap **Contender** in the app bar and enter the battle’s
+code. **Open in Safari** opens the same live battle page. Leave the code
+blank to start a new battle in Safari. The iOS Bench page puts results
+delivery beside the run setup and keeps sharing consent in the footer.
 
 ## Device runners
 Both apps support an unattended run with no one looking at the screen (on Android, only a `DEVICE_RUNNER=1` build):
