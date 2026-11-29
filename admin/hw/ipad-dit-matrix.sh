@@ -79,8 +79,11 @@ for label in "${labels[@]}"; do
             hw_die "the $label build for $d failed"
         suffix="v14.1-$(port_of "$d")$tag.ipa"
         artifact="$wt/rind-devbench/ios/out/RindBench-$suffix"
-        if grep -q RindBenchAll "$wt/rind-devbench/ios/build-ipa.sh"; then
-            artifact="$wt/rind-devbench/ios/out/RindBenchAll-$suffix"
+        if [[ ! -f "$artifact" ]]; then
+            # Older revisions can emit a different product name for the same matrix build.
+            artifacts=("$wt/rind-devbench/ios/out"/RindBench*-"$suffix")
+            [[ ${#artifacts[@]} -eq 1 && -f "${artifacts[0]}" ]] || hw_die "could not identify the IPA for $d-$label"
+            artifact=${artifacts[0]}
         fi
         cp "$artifact" "$HW_RUN/ipa/$d-$label.ipa"
     done
@@ -103,7 +106,7 @@ cat <<EOF
 Now, on each iPad in turn, for each IPA in $HW_RUN/ipa/ in the order
 ${order[*]} (the last A is the same IPA again):
   sign and install <device>-<label>.ipa. Open the app from the IPA you just
-  installed (RindBench All on older builds). Pick Full, the same libraries
+  installed. Pick Full, the same libraries
   every time, sections Hashes, MACs and KDFs, AEADs, PAKE,
   Signatures, KEMs and "More: dit_toggle", agree, and Start. Keep the iPad
   plugged in and awake. The script tells you when each run has arrived.
