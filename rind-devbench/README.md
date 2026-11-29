@@ -84,8 +84,8 @@ battle page, which shows the current phase and offers Join while the lobby
 is open. Looking up a battle sends no native benchmark results.
 
 On iPhone and iPad, tap **Contender** in the app bar and enter the battle’s
-code. **Open in Safari** opens the same live battle page. Leave the code
-blank to start a new battle in Safari. The iOS Bench page puts results
+code. **Open in browser** opens the same live battle page. Leave the code
+blank to start a new battle. The iOS Bench page puts results
 delivery beside the run setup and keeps sharing consent in the footer.
 
 ## Device runners

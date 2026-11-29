@@ -18,7 +18,7 @@ It reads the battle and its phase through the public API. Joining and
 watching use the browser. The lookup is separate from the native benchmark
 runner and its reports. iOS offers the same public battle page from its
 Contender button, which validates a typed code and hands navigation to
-Safari. The iOS Bench header and footer keep the Details, delivery, and
+the default browser. The iOS Bench header and footer keep the Details, delivery, and
 consent controls in the same roles as Android.
 
 ## Catalog and execution

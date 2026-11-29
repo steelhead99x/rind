@@ -215,7 +215,7 @@ static NSString *const kConsent = @"The run keeps the CPU busy (minutes on Quick
   UILabel *picksLbl;
   UIScrollView *pickScroll;
   CGFloat flashedFor;
-  BOOL isWide, showingRun;
+  BOOL isWide, isShort, showingRun;
   Flow *libFlow, *secFlow;
   UILabel *deviceLbl, *collectorLbl, *statusLbl, *currentLbl, *scoreLbl, *behindLbl;
   UIProgressView *progress;
@@ -339,7 +339,7 @@ static void SetTitle(UIButton *b, NSString *t) {
   name.axis = UILayoutConstraintAxisVertical;
   name.spacing = 1; name.alignment = UIStackViewAlignmentLeading;
   contenderBtn = [self button:@"Contender" action:@selector(showContender) primary:NO];
-  contenderBtn.accessibilityHint = @"Find a battle and open it in Safari";
+  contenderBtn.accessibilityHint = @"Find a battle and open it in your browser";
   contenderBtn.enabled = NO;
   [contenderBtn setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
   UIButton *details = [UIButton buttonWithType:UIButtonTypeInfoLight];
@@ -379,6 +379,8 @@ static void SetTitle(UIButton *b, NSString *t) {
   // The scroller wants the chips' whole height, and gives it up before the run controls do.
   NSLayoutConstraint *natural = [pickScroll.heightAnchor constraintEqualToAnchor:chips.heightAnchor];
   natural.priority = UILayoutPriorityDefaultHigh - 10; natural.active = YES;
+  NSLayoutConstraint *reachable = [pickScroll.heightAnchor constraintGreaterThanOrEqualToConstant:56];
+  reachable.priority = UILayoutPriorityRequired - 1; reachable.active = YES;
   UIStackView *pick = [self card:@[pickScroll]];
   pickCard = pick;
 
@@ -479,6 +481,8 @@ static void SetTitle(UIButton *b, NSString *t) {
 // Like Android, wide screens put setup beside results; compact screens show status first.
 - (void)arrange:(CGSize)size {
   isWide = size.width >= 600;
+  isShort = size.height < 500;
+  deviceLbl.hidden = isShort;
   [body removeArrangedSubview:resultsCard];
   [body insertArrangedSubview:resultsCard atIndex:isWide ? 1 : 0];
   [self foldPicker];
@@ -516,8 +520,8 @@ static void SetTitle(UIButton *b, NSString *t) {
 - (void)foldPicker {
   BOOL fold = showingRun && !isWide;
   pickCard.hidden = fold; picksLbl.hidden = !fold;
-  // Compact run results need the whole panel. Delivery stays accessible in Details.
-  collectorCard.hidden = fold;
+  // Keep the picker reachable on short screens. Delivery stays accessible in Details.
+  collectorCard.hidden = fold || isShort;
 }
 - (BOOL)compact { return self.view.bounds.size.width < 500; }
 
@@ -622,7 +626,8 @@ static void SetTitle(UIButton *b, NSString *t) {
     NSMutableArray *clipped = [NSMutableArray new];
     if (!whole(self->runCard) || maxY(self->runCard) > bottom) [clipped addObject:@"run controls"];
     UIScrollView *ps = self->pickScroll;
-    if (!self->pickCard.hidden && (!whole(self->pickCard) || ps.contentSize.height > ps.bounds.size.height + 1)) [clipped addObject:@"picker"];
+    if (!self->pickCard.hidden && ps.bounds.size.height < 44) [clipped addObject:@"picker access"];
+    else if (!self->pickCard.hidden && (!whole(self->pickCard) || ps.contentSize.height > ps.bounds.size.height + 1)) [clipped addObject:@"picker"];
     if (self->statusLbl.text.length && !shown(self->statusLbl)) [clipped addObject:@"status"];
     if (self->scoreLbl.text.length && !shown(self->scoreLbl)) [clipped addObject:@"score"];
     BOOL fits = YES;
@@ -676,7 +681,7 @@ static void SetTitle(UIButton *b, NSString *t) {
     RunLine(@{@"started": @NO, @"reason": @"Contender was opened"});
   }
   UIAlertController *battle = [UIAlertController alertControllerWithTitle:@"Contender"
-      message:@"Enter a six-character battle code to join or watch in Safari. Leave it blank to start a new battle."
+      message:@"Enter a six-character battle code to join or watch in your browser. Leave it blank to start a new battle."
       preferredStyle:UIAlertControllerStyleAlert];
   [battle addTextFieldWithConfigurationHandler:^(UITextField *field) {
     field.placeholder = @"Battle code";
@@ -688,7 +693,7 @@ static void SetTitle(UIButton *b, NSString *t) {
   [battle addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
   UITextField *field = battle.textFields.firstObject;
   __weak UITextField *codeField = field;
-  UIAlertAction *open = [UIAlertAction actionWithTitle:@"Open in Safari" style:UIAlertActionStyleDefault
+  UIAlertAction *open = [UIAlertAction actionWithTitle:@"Open in browser" style:UIAlertActionStyleDefault
       handler:^(UIAlertAction *action) {
     NSString *code = BattleCode(codeField.text);
     if (code != nil) [self openBattlePage:code];
