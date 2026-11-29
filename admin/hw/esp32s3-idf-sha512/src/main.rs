@@ -81,7 +81,10 @@ fn now_us() -> i64 {
 fn main() {
     esp_idf_sys::link_patches();
     let label = option_env!("RIND_FW_LABEL").unwrap_or("unlabelled");
-    let mhz = option_env!("RIND_FW_MHZ").unwrap_or("?");
+    // The image is built for RIND_FW_MHZ, but a saved sdkconfig can leave the
+    // chip at another clock. Print the clock the board is actually running;
+    // the host rejects a round whose mhz is not the one in the image name.
+    let mhz = unsafe { esp_idf_sys::esp_clk_cpu_freq() } / 1_000_000;
     let input: Vec<u8> = (0..16384usize).map(|i| (i * 31 + 7) as u8).collect();
     let mut round = 0u64;
     loop {

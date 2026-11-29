@@ -207,6 +207,8 @@ else:
                 continue
             elif m := re.match(r"^KAT sha512 (\S+) (\S+)$", line):
                 cur["kat"].append((m.group(1), m.group(2)))
+                if m.group(2) != "PASS":
+                    why = why or f"round {cur['n']}: {m.group(1)} {m.group(2)}"
             elif m := re.match(r"^BENCH sha512 (\d+)B ([0-9.]+) us$", line):
                 cur["bench"][int(m.group(1))] = float(m.group(2))
                 cur["nbench"] += 1
