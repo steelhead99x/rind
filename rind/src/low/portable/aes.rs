@@ -3,8 +3,11 @@
 //! AES for the portable backend and armv7 without the crypto extension:
 //! aws-lc's bitsliced AES, several blocks a pass, with the round keys held
 //! bitsliced so each call skips that step: eight blocks in SSE2 words where
-//! the target enables SSE2 at compile time, whose 1.9 KiB of round keys is
-//! twice the 64-bit words' and four times the 32-bit words'.
+//! the target enables SSE2 at compile time, or in NEON words when
+//! `--cfg rind_aes_neon` selects them on little-endian aarch64. Either
+//! eight-block schedule is 1.9 KiB of round keys, twice the 64-bit words'
+//! and four times the 32-bit words'. Without that cfg, aarch64 keeps four
+//! blocks.
 
 use super::aes_nohw::{NohwKey, Schedule};
 use crate::low;
