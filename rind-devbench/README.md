@@ -53,7 +53,10 @@ CAPTURE --out DIR` splits a collector capture into one JSON per run.
   uninstalling an old build, use Files on iOS to copy its saved `.json` and
   `.jsonl` reports out of the app's folder. On Android, copy the old package's
   reports from `/sdcard/Android/data/io.github.steelhead99x.rindbench/files/` with
-  `adb pull`. The new app starts with its own results directory.
+  `adb pull`. Check that the copied reports open and cover the expected run IDs
+  before uninstalling. If the old iOS build does not expose its reports in Files,
+  keep it installed until you can export them. The new app starts with its own
+  results directory.
   OpenSSL is vendored (built from source) by default; `CARGO_FEATURES= ios/build-ipa.sh` leaves it out.
 - Android (Linux, SDK build-tools 35 + platform 35 + NDK, JDK 17+, rustup aarch64-linux-android):
   `JAVA_HOME=… CARGO_FEATURES="--features __bench_openssl" [COLLECTOR_HOST=<LAN address>] android/build-apk.sh` →

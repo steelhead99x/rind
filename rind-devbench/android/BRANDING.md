@@ -42,3 +42,8 @@ iOS uses the night column (`../ios/main.m`, `C_*`).
 ## Identifiers
 
 The Android package and the iOS bundle id are both `ai.kixel.rindbench`.
+
+## Approval
+
+Kixel must approve the name and marks before this fork distributes a branded
+build. See [the original approval request](https://github.com/steelhead99x/rind/pull/344).
