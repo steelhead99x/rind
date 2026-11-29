@@ -50,7 +50,7 @@ final class BenchView extends LinearLayout {
     private final ScrollView scrollA, scrollB;
     private TextView timingHint, statusTitle, statusLbl, resultsTeaser;
     private Theme.Row collector, libsRow, groupsRow, consentRow;
-    private LinearLayout statusCard;
+    private LinearLayout statusCard, statusHeader;
     private Button quickBtn, fullBtn;
     private boolean fullPreset;
     private Switch agree;
@@ -268,20 +268,20 @@ final class BenchView extends LinearLayout {
         clearBtn.setVisibility(GONE);
         // Header: state and summary on the left, View results on the right so it
         // stays in view on short screens (phone landscape) without scrolling.
-        LinearLayout head = new LinearLayout(host);
-        head.setOrientation(HORIZONTAL);
-        head.setGravity(Gravity.CENTER_VERTICAL);
+        statusHeader = new LinearLayout(host);
+        statusHeader.setOrientation(HORIZONTAL);
+        statusHeader.setGravity(Gravity.CENTER_VERTICAL);
         LinearLayout headText = new LinearLayout(host);
         headText.setOrientation(VERTICAL);
         headText.addView(statusTitle);
         LayoutParams sl = new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
         sl.topMargin = Theme.dpi(host, 4);
         headText.addView(statusLbl, sl);
-        head.addView(headText, new LayoutParams(0, LayoutParams.WRAP_CONTENT, 1));
+        statusHeader.addView(headText, new LayoutParams(0, LayoutParams.WRAP_CONTENT, 1));
         LayoutParams rb = new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
         rb.setMarginStart(s2);
-        head.addView(resultsBtn, rb);
-        statusCard.addView(head);
+        statusHeader.addView(resultsBtn, rb);
+        statusCard.addView(statusHeader);
         LayoutParams pl = new LayoutParams(LayoutParams.MATCH_PARENT, Theme.dpi(host, 4));
         pl.topMargin = Theme.dpi(host, 12);
         statusCard.addView(progress, pl);
@@ -749,7 +749,7 @@ final class BenchView extends LinearLayout {
      * One machine-readable line per screen state, for a device runner checking the screen without a person:
      *   RINDBENCH_LAYOUT {"phase":"ready","w":411,"h":914,"wide":false,"folded":true,"fits":true,"clipped":[]}
      * w and h are dp. The library and group pickers open in sheets, so "folded" is true. "clipped" names the
-     * run controls, the status card, the results preview ("score"), and the app bar with the app's name
+     * run controls, the status summary and View results button, the results preview ("score"), and the app bar
      * ("title") when one is cut off or out of view; fits is false when any is.
      */
     private void reportLayout(String phase) {
@@ -757,7 +757,7 @@ final class BenchView extends LinearLayout {
             try {
                 List<String> clipped = new ArrayList<>();
                 if (!onView(footer) || !whole(footer)) clipped.add("run controls");
-                if (!onView(statusCard)) clipped.add("status");
+                if (!onView(statusHeader)) clipped.add("status");
                 if (resultsTeaser.getVisibility() == VISIBLE && !onView(resultsTeaser)) clipped.add("score");
                 View bar = host instanceof MainActivity ? ((MainActivity) host).appBar() : null;
                 if (bar != null && (!onView(bar) || !whole(bar))) clipped.add("title");
