@@ -1,3 +1,4 @@
+import Rind.Aarch64.Asm
 import Rind.Aarch64.ChaCha20Poly1305Vec
 import RindIsa.AArch64
 import Rind.ChaCha20Spec
@@ -850,16 +851,19 @@ theorem doubleState_rows (s : Rind.AArch64.State) :
 
 /-- `doubleRound1` on the model is RFC 8439's `inner_block` on the one block in
 `v0`, `v5`, `v10`, and `v15`. `v26` must be the rotate-left-8 table. The block
-writes those four registers and the scratch `v20`, and it reads no memory. -/
+writes those four registers and the scratch `v20`, and it reads no memory.
+The frame is what a later hash step needs: read and write permission, and
+every register but those five, stay put. -/
 theorem doubleRound1_inner (s : Rind.AArch64.State) (hv : s.vg.v .v26 = rol8Idx) :
     ∃ s', VG.execBlock Rind.AArch64.isa doubleRound1 s = some (s', []) ∧
       wordsOf (s'.vg.v .v0) (s'.vg.v .v5) (s'.vg.v .v10) (s'.vg.v .v15) =
         innerBlock (wordsOf (s.vg.v .v0) (s.vg.v .v5) (s.vg.v .v10) (s.vg.v .v15)) ∧
+      rind.aarch64.asm.Frame s s' [.v0, .v5, .v10, .v15, .v20] [] ∧
       (∀ r, r ≠ .v0 → r ≠ .v5 → r ≠ .v10 → r ≠ .v15 → r ≠ .v20 →
         s'.vg.v r = s.vg.v r) ∧
       s'.vg.gpr = s.vg.gpr ∧ s'.vg.mem = s.vg.mem ∧ s'.vg.sp = s.vg.sp ∧
       s'.x29 = s.x29 := by
-  refine ⟨doubleState s, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨doubleState s, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · have h := exec_runOps doubleRound1Ops s
     unfold doubleRound1 at h
     rw [runOps_double s hv, Option.map_some] at h
@@ -867,6 +871,18 @@ theorem doubleRound1_inner (s : Rind.AArch64.State) (hv : s.vg.v .v26 = rol8Idx)
   · have hr := doubleState_rows s
     rw [hr.1, hr.2.1, hr.2.2.1, hr.2.2.2]
     exact doubleVec_inner _ _ _ _
+  · refine ⟨?_, ?_, ?_, ?_, ?_⟩
+    · intro r _
+      rw [doubleState, (diagTail_frame (colHead s)).1, (colHead_frame s).1]
+    · intro r hr
+      simp only [List.mem_cons, List.mem_singleton, not_or] at hr
+      obtain ⟨h0, h5, h10, h15, h20⟩ := hr
+      rw [doubleState, diagTail_keep (colHead s) r h0 h5 h10 h15 h20,
+        colHead_keep s r h0 h5 h10 h15 h20]
+    · rw [doubleState, (diagTail_frame (colHead s)).2.2.1, (colHead_frame s).2.2.1]
+    · simp only [doubleState, diagTail, colHead, putV, VG.AArch64.State.setV,
+        rind.aarch64.asm.others]
+    · rw [doubleState, (diagTail_frame (colHead s)).2.2.2, (colHead_frame s).2.2.2]
   · intro r h0 h5 h10 h15 h20
     rw [doubleState, diagTail_keep _ _ h0 h5 h10 h15 h20, colHead_keep _ _ h0 h5 h10 h15 h20]
   · rw [doubleState, (diagTail_frame (colHead s)).1, (colHead_frame s).1]
