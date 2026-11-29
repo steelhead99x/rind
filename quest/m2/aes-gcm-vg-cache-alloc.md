@@ -1,12 +1,14 @@
-# [S] Zen 5 AES-GCM falls back when its optional cache cannot allocate
+# [XS] Offer the Zen 5 AES-GCM fallible cache upstream
 
 ## Goal
 
-On Zen 5, the optional AES-GCM cache `rind/src/low/x86_64/aes_gcm_vg.rs` allocates for records of 6 KiB and more is allocated fallibly, and a failed allocation runs the existing BoringSSL kernel instead of aborting the process, including for a record whose tag turns out invalid.
+The fallible Zen 5 AES-GCM cache allocation is offered upstream with rind's other fork changes, not as its own GitHub issue.
 
 ## Plan
 
-- Found by the full review of steelhead99x/rind#349, which brought this file in unchanged from kixel-ai/rind (kixel-ai/rind#1139). The owner decided (2026-11-28) to land the sync as is and plan this here.
-- Replace the `Box::new` with a fallible allocation (`Box::try_new` where stable, else `alloc` with a null check) and take the BoringSSL path on failure, deciding it once per key rather than per record.
-- A test with an allocator that refuses the cache's size checks the fallback seals and opens correctly.
-- Report it upstream through [upstream-reports](/quest/m2/upstream-reports.md) once the fix exists.
+- The fork no longer aborts when the optional cache in `rind/src/low/x86_64/aes_gcm_vg.rs` cannot be allocated. A failed allocation runs BoringSSL's kernel for that key, including a record whose tag is invalid. The decision is once per key.
+- Offer that fix in the batch [upstream-reports](/quest/m2/upstream-reports.md) already plans. Do not file a separate issue first.
+
+## Required
+
+- [Upstream reports](/quest/m2/upstream-reports.md) - the batch that offers rind's fork changes upstream, which includes this fix
