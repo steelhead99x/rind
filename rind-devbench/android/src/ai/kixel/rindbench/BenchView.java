@@ -697,12 +697,59 @@ final class BenchView extends LinearLayout {
         // where its run sends results.
         final QueuedRun run = new QueuedRun(l, libs, secs);
         autostart = run;
-        final List<String[]> targets = l.targets();
-        new Thread(() -> {
-            String[] hit = probe(targets);
-            ui.post(() -> run.probed(hit != null ? hit : targets.get(targets.size() - 1)));
-        }, "launch-probe").start();
+        requestLaunchProbe(run, l.targets());
         ui.postDelayed(run, 3000);
+    }
+
+    /**
+     * Asks the one launch-probe worker for {@code targets}. A probe already running finishes, and its
+     * result is discarded when a later request replaced it. No second thread is started.
+     */
+    private void requestLaunchProbe(QueuedRun run, List<String[]> targets) {
+        synchronized (launchProbeLock) {
+            launchProbeTargets = targets;
+            launchProbeRun = run;
+            launchProbeTicket++;
+            if (launchProbeWorker == null) {
+                launchProbeWorker = new Thread(this::launchProbeLoop, "launch-probe");
+                launchProbeWorker.start();
+            } else {
+                launchProbeLock.notifyAll();
+            }
+        }
+    }
+
+    private void launchProbeLoop() {
+        while (true) {
+            final List<String[]> targets;
+            final QueuedRun run;
+            final int ticket;
+            synchronized (launchProbeLock) {
+                while (launchProbeTargets == null && !launchProbeStop) {
+                    try {
+                        launchProbeLock.wait();
+                    } catch (InterruptedException e) {
+                        return;
+                    }
+                }
+                if (launchProbeStop && launchProbeTargets == null) return;
+                targets = launchProbeTargets;
+                run = launchProbeRun;
+                ticket = launchProbeTicket;
+                launchProbeTargets = null;
+            }
+            String[] hit = probe(targets);
+            final String[] answer = hit != null ? hit : targets.get(targets.size() - 1);
+            ui.post(() -> {
+                if (disposed) return;
+                int current;
+                synchronized (launchProbeLock) {
+                    current = launchProbeTicket;
+                }
+                if (ticket != current || autostart != run) return;
+                run.probed(answer);
+            });
+        }
     }
 
     /** The pending launch's run, queued: it starts once its 3 s are up and its own collector probe has answered. */
@@ -753,6 +800,11 @@ final class BenchView extends LinearLayout {
         if (autostart != null) {
             ui.removeCallbacks(autostart);
             autostart = null;
+        }
+        synchronized (launchProbeLock) {
+            launchProbeTargets = null;
+            launchProbeRun = null;
+            launchProbeTicket++;
         }
     }
 
@@ -854,6 +906,15 @@ final class BenchView extends LinearLayout {
 
     /** Counts probes, so a slow one that finishes after a newer one started can't overwrite its answer. */
     private int probeGen;
+
+    /** One worker for runner-launch probes. A replacement overwrites its pending request; an older result is dropped. */
+    private final Object launchProbeLock = new Object();
+    private Thread launchProbeWorker;
+    private List<String[]> launchProbeTargets;
+    private QueuedRun launchProbeRun;
+    private int launchProbeTicket;
+    private boolean launchProbeStop;
+    private boolean disposed;
 
     /** The screen's latest collector probe is still out; a run by hand tapped meanwhile waits for it. */
     private boolean discovering;
@@ -1199,7 +1260,13 @@ final class BenchView extends LinearLayout {
 
     /** Stops polling, for the activity's onDestroy: a recreated activity's new view picks the run up. */
     void dispose() {
+        disposed = true;
         ui.removeCallbacksAndMessages(null);
+        synchronized (launchProbeLock) {
+            launchProbeStop = true;
+            launchProbeTargets = null;
+            launchProbeLock.notifyAll();
+        }
     }
 
     private boolean isWarm() {
