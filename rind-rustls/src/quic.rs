@@ -105,7 +105,10 @@ impl quic::Algorithm for Algorithm {
 /// the packet number, and seals each packet number once under a key, in any
 /// order, so concurrent sealing of packet `n + 1` before `n`, or of any packet
 /// number not sealed yet, works as in rustls's aws-lc-rs provider. Only a
-/// packet number sealed already is refused: a nonce is never reused.
+/// packet number sealed already, or one below the key's retirement floor, is
+/// refused: a nonce is never reused. The sealer is this handle. Replacing it
+/// for the same traffic key and IV would forget which packet numbers were
+/// sealed, so a connection keeps the handle until it installs a new key.
 #[cfg(feature = "fips")]
 struct ModulePacketKey {
     sealer: Mutex<module_quic::PacketSealingKey>,

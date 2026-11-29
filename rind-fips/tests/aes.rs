@@ -916,8 +916,9 @@ fn quic_packet_sealing_key_window_slides() {
 }
 
 /// Sparse packet numbers below the window become one retired range each.
-/// Once the key holds [`SEAL_RANGE_LIMIT`] of them, a seal that would add
-/// another fails and leaves that packet number unused.
+/// Once the key holds [`SEAL_RANGE_LIMIT`] of them, a fresh packet number
+/// still seals: the oldest range is dropped and every packet number below
+/// that floor is refused. A number still in the table is a repeat.
 #[test]
 fn quic_packet_sealing_key_bounds_retired_ranges() {
     use aead::quic::{PacketSealingKey, SEAL_RANGE_LIMIT, SEAL_WINDOW};
@@ -933,24 +934,31 @@ fn quic_packet_sealing_key_bounds_retired_ranges() {
     for i in 0..=SEAL_RANGE_LIMIT as u64 {
         seal(&mut key, i * SEAL_WINDOW).unwrap();
     }
-    let refused = (SEAL_RANGE_LIMIT as u64 + 1) * SEAL_WINDOW;
-    assert_eq!(seal(&mut key, refused), Err(Error::MessageLimitReached));
-    // Still unused: the same call fails the same way, and the number in the
-    // window is still a repeat.
-    assert_eq!(seal(&mut key, refused), Err(Error::MessageLimitReached));
+    let next = (SEAL_RANGE_LIMIT as u64 + 1) * SEAL_WINDOW;
+    seal(&mut key, next).unwrap();
+    // Packet number 0 was the oldest range. It is below the floor now, and
+    // stays refused. The number just retired into the table is a repeat.
+    assert_eq!(seal(&mut key, 0), Err(Error::MessageLimitReached));
     let top = SEAL_RANGE_LIMIT as u64 * SEAL_WINDOW;
     assert_eq!(seal(&mut key, top), Err(Error::MessageLimitReached));
-    // Extending an existing range does not need a new slot.
-    assert_eq!(seal(&mut key, 1), Ok(()));
-    assert_eq!(seal(&mut key, 1), Err(Error::MessageLimitReached));
-    assert_eq!(seal(&mut key, refused), Err(Error::MessageLimitReached));
-    // Filling the gap between the first two ranges frees one slot. The
-    // refused number then seals, and only then is a repeat refused.
-    for pn in 2..SEAL_WINDOW {
-        seal(&mut key, pn).unwrap();
+    assert_eq!(seal(&mut key, next), Err(Error::MessageLimitReached));
+    assert_eq!(seal(&mut key, SEAL_WINDOW), Err(Error::MessageLimitReached));
+    // A sender that skips every 128th packet number, as optimistic-ACK
+    // detection does, fills 1024 ranges after about 2^17 packets. Sealing
+    // the next fresh packet number still works.
+    let mut key = PacketSealingKey::new(&aead::AES_128_GCM, &[3; 16], &[5; 12]).unwrap();
+    let skip = 128u64;
+    let limit = 131_072u64;
+    let mut n = 0u64;
+    while n < limit {
+        if n % skip != skip - 1 {
+            seal(&mut key, n).unwrap();
+        }
+        n += 1;
     }
-    seal(&mut key, refused).unwrap();
-    assert_eq!(seal(&mut key, refused), Err(Error::MessageLimitReached));
+    seal(&mut key, limit).unwrap();
+    assert_eq!(seal(&mut key, 0), Err(Error::MessageLimitReached));
+    assert_eq!(seal(&mut key, limit), Err(Error::MessageLimitReached));
 }
 
 /// Against a set of every packet number sealed: runs in order, jumps of a
@@ -992,9 +1000,9 @@ fn quic_packet_sealing_key_refuses_exactly_the_repeats() {
             assert!(fresh, "step {i}, pn {pn} was already sealed");
             sealed.insert(pn);
         } else {
-            // A repeat, or a fresh number the key will not remember because
-            // it already holds `SEAL_RANGE_LIMIT` retired ranges. The fresh
-            // number is not recorded: a later call still sees it as unused.
+            // A repeat, a number below the key's retirement floor, or a fresh
+            // number below the window that the key will not remember because
+            // it already holds `SEAL_RANGE_LIMIT` retired ranges.
             assert_eq!(
                 result.err(),
                 Some(Error::MessageLimitReached),

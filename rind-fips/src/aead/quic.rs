@@ -154,8 +154,9 @@ pub const SEAL_WINDOW: u64 = 1024;
 
 /// How many retired ranges one key remembers below [`SEAL_WINDOW`].
 ///
-/// A seal that would add another fails with [`super::Error::MessageLimitReached`]
-/// and changes nothing, so that packet number's nonce stays unused.
+/// A seal that would remember one more drops the oldest ranges and refuses
+/// every packet number below that floor for the rest of the key's life, so a
+/// fresh packet number still seals and a nonce already used stays unused.
 /// Same number as the module's `QuicSealingKey::MAX_RANGES`.
 pub const SEAL_RANGE_LIMIT: usize = 1024;
 
@@ -171,8 +172,12 @@ pub const SEAL_RANGE_LIMIT: usize = 1024;
 /// number. It holds the last [`SEAL_WINDOW`] in a bitmap and those below as
 /// ranges: one while packets are sealed in order, and one more, 16 bytes,
 /// for each packet number skipped and left unsealed below the window, up to
-/// [`SEAL_RANGE_LIMIT`]. A seal that would remember one more fails and does
-/// not use that nonce. Any `u64` is a packet number, though QUIC's are below
+/// [`SEAL_RANGE_LIMIT`]. Past that, the oldest ranges are dropped and every
+/// packet number below the new floor is refused, so sealing continues for a
+/// fresh packet number. The history belongs to this handle: a caller must
+/// keep one [`PacketSealingKey`] for the life of a traffic key and install a
+/// new traffic key and IV before building another handle. Any `u64` is a
+/// packet number, though QUIC's are below
 /// 2^62 (RFC 9000 section 17.1), since the XOR with the IV is one-to-one on
 /// all of them. So no nonce is used twice under a key, in whatever order the
 /// calls come (SP 800-38D section 8.2.1). Open packets with a [`super::Key`].

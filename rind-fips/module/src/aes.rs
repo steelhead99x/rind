@@ -719,8 +719,10 @@ free!(rind_fips_tls13_sealing_key_free, Tls13SealingKey);
 /// as sorted, disjoint ranges. A sender that seals in order keeps one range;
 /// each packet number it skips (RFC 9000 section 21.4) and leaves unsealed
 /// as the window passes adds one, 16 bytes. A key keeps at most 1024 of
-/// those (`MAX_RANGES`). A seal that would add another is refused before the
-/// key changes, so that packet number's nonce stays unused. Under one key a
+/// those (`MAX_RANGES`). When another would not fit, the oldest ranges are
+/// dropped and every packet number below the new floor is refused for the
+/// rest of the key's life, so a fresh packet number still seals and a nonce
+/// already used stays unused. Under one key a
 /// nonce is therefore never used twice, whatever the order of calls: SP
 /// 800-38D section 8.2.1 requires the invocation field to be unique, which
 /// holds for any one-to-one mapping from packet number to nonce, as XOR with
@@ -737,6 +739,10 @@ pub struct QuicSealingKey {
     /// below `top`), as sorted, disjoint, non-adjacent inclusive ranges.
     /// Freed with the key, whose allocator zeroes the block.
     below: Vec<(u64, u64)>,
+    /// Packet numbers below this were dropped to keep [`Self::MAX_RANGES`].
+    /// Each is refused for the life of the key, so a nonce retired with them
+    /// is never used again.
+    floor: u64,
 }
 
 impl QuicSealingKey {
@@ -745,8 +751,10 @@ impl QuicSealingKey {
     const WINDOW: usize = 1024;
 
     /// Retired ranges kept below the bitmap. Same number as
-    /// `rind_fips::aead::quic::SEAL_RANGE_LIMIT`. A seal that needs one more
-    /// fails and leaves the key unchanged.
+    /// `rind_fips::aead::quic::SEAL_RANGE_LIMIT`. A slide that needs more
+    /// drops the oldest ranges and raises [`Self::floor`] instead of refusing
+    /// the fresh packet number. A number below the floor is refused, and the
+    /// key is left unchanged.
     const MAX_RANGES: usize = 1024;
 
     fn bit(pn: u64) -> (usize, u64) {
@@ -789,10 +797,38 @@ impl QuicSealingKey {
         }
     }
 
-    /// Takes packet number `pn`, refusing one sealed before. Changes nothing
-    /// when it refuses, including when the module cannot allocate the room
-    /// to remember `pn` or remembering it would pass [`Self::MAX_RANGES`].
+    /// Drops the oldest retired ranges until `extra` new ones fit under
+    /// [`Self::MAX_RANGES`], raising the floor to just past the last dropped
+    /// range. Checks that this is possible before changing the key. A floor
+    /// that cannot be represented, or more new ranges than the key can hold
+    /// even with nothing remembered, refuses and changes nothing.
+    fn retire_for(&mut self, extra: usize) -> Result<(), Error> {
+        if extra > Self::MAX_RANGES {
+            return Err(Error::MessageLimitReached);
+        }
+        let mut len = self.below.len();
+        let mut drop_n = 0;
+        while len.saturating_add(extra) > Self::MAX_RANGES {
+            if self.below[drop_n].1 == u64::MAX {
+                return Err(Error::MessageLimitReached);
+            }
+            drop_n += 1;
+            len -= 1;
+        }
+        if drop_n > 0 {
+            self.floor = self.below[drop_n - 1].1 + 1;
+            self.below.drain(..drop_n);
+        }
+        Ok(())
+    }
+
+    /// Takes packet number `pn`, refusing one sealed before or one below the
+    /// retirement floor. Changes nothing when it refuses, including when the
+    /// module cannot allocate the room to remember `pn`.
     fn take(&mut self, pn: u64) -> Result<(), Error> {
+        if pn < self.floor {
+            return Err(Error::MessageLimitReached);
+        }
         let window = Self::WINDOW as u64;
         match self.top {
             None => {
@@ -802,28 +838,33 @@ impl QuicSealingKey {
             Some(top) if pn > top => {
                 // Slide the window: the packet numbers it leaves, from the
                 // old bottom up to the new bottom or the old top, move to
-                // `below` if they were sealed. Count the new ranges first, so
-                // a failed allocation refuses before anything changes.
+                // `below` if they were sealed. Count ranges as if they do not
+                // join a range already held, so dropping that range cannot
+                // make the slide need one more than was reserved.
                 let leaving =
                     top.saturating_sub(window - 1)..pn.saturating_sub(window - 1).min(top + 1);
-                let mut last = self.below.last().map(|&(_, hi)| hi);
+                let mut last = None;
                 let mut new_ranges = 0usize;
                 for old in leaving.clone() {
+                    if old < self.floor {
+                        continue;
+                    }
                     if self.sealed_in_window(old) {
-                        if last.and_then(|hi| hi.checked_add(1)) != Some(old) {
+                        if last.and_then(|hi: u64| hi.checked_add(1)) != Some(old) {
                             new_ranges += 1;
                         }
                         last = Some(old);
                     }
                 }
-                if self.below.len().saturating_add(new_ranges) > Self::MAX_RANGES {
+                if new_ranges > Self::MAX_RANGES {
                     return Err(Error::MessageLimitReached);
                 }
                 self.below
                     .try_reserve(new_ranges)
                     .map_err(|_| Error::MessageLimitReached)?;
+                self.retire_for(new_ranges)?;
                 for old in leaving {
-                    if self.sealed_in_window(old) {
+                    if old >= self.floor && self.sealed_in_window(old) {
                         match self.below.last_mut() {
                             Some((_, hi)) if hi.checked_add(1) == Some(old) => *hi = old,
                             _ => self.below.push((old, old)),
@@ -843,8 +884,10 @@ impl QuicSealingKey {
                 }
             }
             Some(_) => {
-                // Below the window: refuse a repeat. Recording a new range
-                // past the bound refuses before the key changes.
+                // Below the window: refuse a repeat. A new range past the
+                // bound is an old packet number, not a fresh one, so it is
+                // refused before the key changes. Fresh numbers take the
+                // slide path, which retires old ranges instead.
                 let at = match self.find_below(pn) {
                     Ok(_) => return Err(Error::MessageLimitReached),
                     Err(at) => at,
@@ -902,6 +945,7 @@ pub unsafe extern "C" fn rind_fips_quic_sealing_key_new(
                 top: None,
                 seen: [0; QuicSealingKey::WINDOW / 64],
                 below: Vec::new(),
+                floor: 0,
             })
         })
     }
