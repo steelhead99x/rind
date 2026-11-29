@@ -1,0 +1,118 @@
+#!/usr/bin/env python3
+"""Print the ranked Quest catalog for a clean checkout of a GitHub repository."""
+
+import argparse
+import json
+from pathlib import Path
+import re
+import subprocess
+import sys
+from urllib.parse import quote
+
+
+def output(*args):
+    return subprocess.check_output(args, text=True)
+
+
+def github(endpoint, **filters):
+    fields = [arg for key, value in filters.items() for arg in ("-f", f"{key}={value}")]
+    return json.loads(output("gh", "api", "--hostname", "github.com", "--method", "GET", endpoint, *fields))
+
+
+def github_pages(endpoint, **filters):
+    fields = [arg for key, value in filters.items() for arg in ("-f", f"{key}={value}")]
+    pages = json.loads(output(
+        "gh", "api", "--hostname", "github.com", "--method", "GET",
+        "--paginate", "--slurp", endpoint, "-f", "per_page=100", *fields,
+    ))
+    return [entry for page in pages for entry in page]
+
+
+def from_repository(pr, repository):
+    """True when the PR's head commit is on `repository`, not another fork."""
+    repo = (pr.get("head") or {}).get("repo") or {}
+    return repo.get("full_name") == repository
+
+
+def catalog(repository, checkout):
+    endpoint = f"repos/{repository}"
+    branch = github(endpoint)["default_branch"]
+    ref = f"{endpoint}/git/ref/heads/{quote(branch, safe='/')}"
+    revision = github(ref)["object"]["sha"]
+    git = ("git", "-C", str(checkout))
+    if output(*git, "rev-parse", "HEAD").strip() != revision:
+        raise ValueError(f"checkout must be at {repository}:{branch} ({revision})")
+    if output(*git, "status", "--porcelain", "--untracked-files=all"):
+        raise ValueError("catalog requires a clean checkout")
+
+    tracked = {
+        name for name in output(*git, "ls-tree", "-r", "-z", "--name-only", revision, "--", "quest").split("\0")
+        if name.endswith(".md")
+    }
+    documents = {
+        path.relative_to(checkout).as_posix(): path
+        for path in (checkout / "quest").rglob("*.md")
+    }
+    if tracked != documents.keys() or any(path.is_symlink() or not path.is_file() for path in documents.values()):
+        raise ValueError("catalog requires the complete quest document tree")
+
+    ranked = json.loads(output("quest", "--root", str(checkout), "unblocked", "--json"))
+    pulls = f"{endpoint}/pulls"
+    open_prs = {}
+    for pr in sorted(github_pages(pulls, state="open"), key=lambda pr: pr["number"]):
+        # Branch names are not unique across forks. A PR opened from somewhere
+        # else with the same head ref does not claim this repository's quest.
+        if not from_repository(pr, repository):
+            continue
+        open_prs.setdefault(pr["head"]["ref"], pr["html_url"])
+
+    branches = {
+        branch["name"]: branch["commit"]["sha"]
+        for branch in github_pages(f"{endpoint}/branches")
+        if branch["name"].startswith("quest/")
+    }
+    owner = repository.split("/")[0]
+
+    quests = []
+    for entry in ranked:
+        path = entry["path"]
+        document = output(*git, "show", f"{revision}:{path}").splitlines()
+        claim_branch = path.removesuffix(".md")
+        pr_url = open_prs.get(claim_branch)
+        claim = None
+        if pr_url:
+            claim = {"kind": "pull_request", "url": pr_url}
+        elif claim_branch in branches:
+            closed = [
+                pr for pr in github_pages(pulls, state="closed", head=f"{owner}:{claim_branch}")
+                if from_repository(pr, repository)
+            ]
+            if not any(pr["merged_at"] and pr["head"]["sha"] == branches[claim_branch] for pr in closed):
+                claim = {"kind": "branch", "ref": claim_branch}
+        quests.append({
+            "path": path,
+            "title": re.sub(r"^# (?:\[[A-Z]+\] )?", "", next(line for line in document if line.startswith("# "))),
+            "waiting": "## Waiting" in document,
+            "dependents": entry["dependents"],
+            "hosts": entry["hosts"],
+            "claim": claim,
+        })
+
+    return {"repository": repository, "branch": branch, "revision": revision, "quests": quests}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--repo", required=True, metavar="OWNER/NAME")
+    parser.add_argument("--checkout", type=Path, required=True)
+    args = parser.parse_args()
+    if not re.fullmatch(r"[A-Za-z0-9-]+/[A-Za-z0-9_.-]+", args.repo):
+        parser.error("--repo must be a GitHub OWNER/NAME")
+    try:
+        print(json.dumps(catalog(args.repo, args.checkout.resolve()), indent=2))
+    except (OSError, subprocess.CalledProcessError, ValueError, KeyError) as error:
+        sys.exit(f"contribute-catalog: {error}")
+
+
+if __name__ == "__main__":
+    main()
