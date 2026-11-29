@@ -33,6 +33,6 @@ Linux runner, cancel or resume it, and see progress, validation and a draft PR.
 
 ## Required
 
-- [Fork catalog](/quest/m2/bench/rindbench-by-kixel/contribute/catalog.md) - provides selectable work
+- [Fork catalog](/quest/m2/bench/contribute/catalog.md) - provides selectable work
 - [Budget enforcement](/quest/m2/bench/rindbench-by-kixel/contribute/budget.md) - gates execution
 - [Codex connection](/quest/m2/bench/rindbench-by-kixel/contribute/codex.md) - supplies pilot inference

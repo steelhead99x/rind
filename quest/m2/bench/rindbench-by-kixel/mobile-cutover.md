@@ -10,9 +10,13 @@ and switch to RindBench by kixel.ai with one launcher on each device.
 - Build and sign the canonical iOS and Android packages. Update build artifacts,
   install instructions, JNI exports, and runner commands together. Retain legacy
   names only where they identify old builds or data for migration.
-- Export both JSON and JSONL from each old package before removing it. Confirm
-  run IDs, contents, and readability through the report tooling. Provide a
-  documented recovery path using the exported data.
+- Before removing an old package, export its JSON and JSONL, and archive every
+  v13 text capture as a byte-for-byte copy of the original file. `tools/import-device.py`
+  skips lines that are not rind-devbench JSON, including RindBench v13's text
+  lines, so those captures are not checked by an import. Verify each archived
+  copy against its original, and use the importer only for JSON and JSONL.
+  Confirm run IDs and contents of those formats, and keep a documented recovery
+  path that includes the archived text.
 - Test on iPad, iPhone, and Android. Verify Quick and Full, library and section
   pickers, local and collector output, USB and remote runners, refusals and
   restored state, the iOS Run again title, Android Learn, and Contender lookup
