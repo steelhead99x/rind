@@ -4,6 +4,7 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.ByteArrayOutputStream;
+import java.io.IOException;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
@@ -20,6 +21,7 @@ import java.util.regex.Pattern;
 final class ContenderClient {
     static final int AVAILABLE = 0, UNAVAILABLE = 1, UNREACHABLE = 2;
     static final String DEFAULT_BASE = "https://moq-bench.dev";
+    private static final int MAX_RESPONSE_BYTES = 256 * 1024;
 
     final String baseURL;
 
@@ -76,13 +78,20 @@ final class ContenderClient {
                 r.code = c.getResponseCode();
                 String loc = c.getHeaderField("Location");
                 if (loc != null) r.location = loc;
-                InputStream in = r.code >= 400 ? c.getErrorStream() : c.getInputStream();
-                if (in != null) {
-                    ByteArrayOutputStream out = new ByteArrayOutputStream();
-                    byte[] buf = new byte[4096];
-                    int n;
-                    while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
-                    r.raw = out.toByteArray();
+                if (c.getContentLengthLong() > MAX_RESPONSE_BYTES)
+                    throw new IOException("Contender response exceeds the size limit");
+                try (InputStream in = r.code >= 400 ? c.getErrorStream() : c.getInputStream()) {
+                    if (in != null) {
+                        ByteArrayOutputStream out = new ByteArrayOutputStream();
+                        byte[] buf = new byte[4096];
+                        int n;
+                        while ((n = in.read(buf)) != -1) {
+                            if (n > MAX_RESPONSE_BYTES - out.size())
+                                throw new IOException("Contender response exceeds the size limit");
+                            out.write(buf, 0, n);
+                        }
+                        r.raw = out.toByteArray();
+                    }
                 }
             } catch (Exception e) {
                 r.err = e;

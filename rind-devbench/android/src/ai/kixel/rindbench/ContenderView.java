@@ -211,12 +211,17 @@ final class ContenderView extends LinearLayout {
         agreeRow.setEnabled(enable.isChecked());
         enabledOn = enable.isChecked() && agree.isChecked();
         // Turning Contender or I agree off drops any probe or lookup still out.
-        if (!enabledOn) { probeSeq++; lookupSeq++; lookingUp = false; }
+        if (!enabledOn) {
+            probeSeq++;
+            lookupSeq++;
+            lookingUp = false;
+            sessionCard.setVisibility(GONE);
+            sessionName.setText("");
+        }
         joinCard.setVisibility((enabledOn && sessionCard.getVisibility() != VISIBLE) ? VISIBLE : GONE);
         if (!enable.isChecked()) {
             setStatus("Contender is off", OFF, "Nothing connects while this is off.", false);
             joinCard.setVisibility(GONE);
-            sessionCard.setVisibility(GONE);
         } else if (!agree.isChecked()) {
             setStatus("Turn on I agree", ASK, "Nothing connects until you agree.", false);
             joinCard.setVisibility(GONE);
@@ -265,13 +270,13 @@ final class ContenderView extends LinearLayout {
     }
 
     void onPermissionResult(int code, int[] grant) {
-        if (code != REQ_CAMERA) return;
+        if (code != REQ_CAMERA || !enabledOn) return;
         if (grant != null && grant.length > 0 && grant[0] == PackageManager.PERMISSION_GRANTED) openScanner();
         else cameraDenied();
     }
 
     void onScanResult(int result, Intent data) {
-        if (result != Activity.RESULT_OK || data == null) return;
+        if (!enabledOn || result != Activity.RESULT_OK || data == null) return;
         String code = data.getStringExtra(QrScannerActivity.EXTRA_CODE);
         if (code != null) {
             codeField.setText(code);
