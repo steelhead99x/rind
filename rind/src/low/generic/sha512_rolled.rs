@@ -12,6 +12,8 @@
 //!
 //! Its sums go through [`Sum64`](sum64.rs), which on Xtensa adds in `u32`
 //! lanes: LLVM adds a plain `u64` there with a branch on the carry.
+//! `proofs/Rind/Mcu/Sha512Rolled.lean` proves these rounds against FIPS 180-4
+//! for the `wrapping_add` body this one replaced with `Sum64`.
 
 use super::sha512::K;
 use super::sum64::Sum64;
@@ -53,6 +55,32 @@ macro_rules! SSIG1 {
     };
 }
 
+/// Round `t`'s schedule word, written into window slot `t mod 16`: the
+/// block's word `t` for the first sixteen rounds, and after them
+///
+/// W[t] = SSIG1(W[t - 2]) + W[t - 7] + SSIG0(W[t - 15]) + W[t - 16]
+///
+/// with every index reduced mod 16 into the window.
+#[inline(always)]
+fn schedule(w: &mut [u64; 16], words: &[[u8; 8]], t: usize) -> u64 {
+    if t < 16 {
+        let w_t = u64::from_be_bytes(words[t]);
+        w[t] = w_t;
+        w_t
+    } else {
+        let w_t = Sum64::of(SSIG1!(w[(t - 2) % 16]))
+            .add(w[(t - 7) % 16])
+            .add(SSIG0!(w[(t - 15) % 16]))
+            .add(w[(t - 16) % 16])
+            .value();
+        w[t % 16] = w_t;
+        w_t
+    }
+}
+
+// The round index also picks the schedule word, so the loop is over it
+// rather than over `K`.
+#[allow(clippy::needless_range_loop)]
 #[inline(never)]
 fn sha512_compress_block(state: &mut [u64; 8], block: &[u8; 128]) {
     // Sixteen big-endian words. The caller already holds a whole block, so
@@ -73,25 +101,7 @@ fn sha512_compress_block(state: &mut [u64; 8], block: &[u8; 128]) {
     let mut w: [u64; 16] = [0; 16];
 
     for t in 0..80 {
-        // W[0..16] comes from the block; W[16..80] is
-        //
-        // W[t] = SSIG1(W[t - 2]) + W[t - 7] + SSIG0(W[t - 15]) + W[t - 16]
-        //
-        // with every index reduced mod 16 into the window.
-        let w_t = if t < 16 {
-            let w_t = u64::from_be_bytes(words[t]);
-            w[t] = w_t;
-            w_t
-        } else {
-            let w_t = Sum64::of(SSIG1!(w[(t - 2) % 16]))
-                .add(w[(t - 7) % 16])
-                .add(SSIG0!(w[(t - 15) % 16]))
-                .add(w[(t - 16) % 16])
-                .value();
-            w[t % 16] = w_t;
-            w_t
-        };
-
+        let w_t = schedule(&mut w, words, t);
         // T1, unfolded, is shared by `e` and `a`; T2 is Σ0(a) + Maj(a, b, c).
         let t1 = Sum64::of(h)
             .add(BSIG1!(e))
@@ -122,9 +132,11 @@ fn sha512_compress_block(state: &mut [u64; 8], block: &[u8; 128]) {
 pub(crate) fn sha512_compress_blocks(state: &mut [u64; 8], blocks: &[u8]) {
     assert!(blocks.len().is_multiple_of(128));
 
-    let (chunks, _) = blocks.as_chunks::<128>();
-    for block in chunks {
+    // Not a `for` over `as_chunks`, whose loop Aeneas cannot translate.
+    let mut rest = blocks;
+    while let Some((block, tail)) = rest.split_first_chunk::<128>() {
         sha512_compress_block(state, block);
+        rest = tail;
     }
 }
 
