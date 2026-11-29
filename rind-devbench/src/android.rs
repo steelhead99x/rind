@@ -1,4 +1,4 @@
-//! JNI entry points for io.github.steelhead99x.rindbench.Native.
+//! JNI entry points for ai.kixel.rindbench.Native.
 use jni::JNIEnv;
 use jni::objects::{JClass, JString};
 use jni::sys::{jint, jstring};
@@ -10,7 +10,7 @@ fn s(env: &mut JNIEnv, v: String) -> jstring {
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_io_github_steelhead99x_rindbench_Native_catalog(
+pub extern "system" fn Java_ai_kixel_rindbench_Native_catalog(
     mut env: JNIEnv,
     _c: JClass,
 ) -> jstring {
@@ -19,7 +19,7 @@ pub extern "system" fn Java_io_github_steelhead99x_rindbench_Native_catalog(
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_io_github_steelhead99x_rindbench_Native_device(
+pub extern "system" fn Java_ai_kixel_rindbench_Native_device(
     mut env: JNIEnv,
     _c: JClass,
 ) -> jstring {
@@ -28,7 +28,7 @@ pub extern "system" fn Java_io_github_steelhead99x_rindbench_Native_device(
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_io_github_steelhead99x_rindbench_Native_start(
+pub extern "system" fn Java_ai_kixel_rindbench_Native_start(
     mut env: JNIEnv,
     _c: JClass,
     cfg: JString,
@@ -47,7 +47,7 @@ pub extern "system" fn Java_io_github_steelhead99x_rindbench_Native_start(
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_io_github_steelhead99x_rindbench_Native_status(
+pub extern "system" fn Java_ai_kixel_rindbench_Native_status(
     mut env: JNIEnv,
     _c: JClass,
 ) -> jstring {
@@ -56,7 +56,7 @@ pub extern "system" fn Java_io_github_steelhead99x_rindbench_Native_status(
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_io_github_steelhead99x_rindbench_Native_setenv(
+pub extern "system" fn Java_ai_kixel_rindbench_Native_setenv(
     mut env: JNIEnv,
     _c: JClass,
     k: JString,
@@ -76,6 +76,6 @@ pub extern "system" fn Java_io_github_steelhead99x_rindbench_Native_setenv(
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_io_github_steelhead99x_rindbench_Native_stop(_env: JNIEnv, _c: JClass) {
+pub extern "system" fn Java_ai_kixel_rindbench_Native_stop(_env: JNIEnv, _c: JClass) {
     crate::stop()
 }

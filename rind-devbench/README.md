@@ -1,4 +1,4 @@
-# rind-devbench — RindBench "All" for iPad/iPhone and Android
+# rind-devbench — RindBench by kixel.ai for iPad/iPhone and Android
 
 A standalone crate (own `[workspace]`), not a member of rind's workspace.
 
@@ -48,7 +48,12 @@ CAPTURE --out DIR` splits a collector capture into one JSON per run.
 - iOS (Mac, Xcode, rustup 1.98.1 + aarch64-apple-ios): `ios/build-ipa.sh PORT [HOST]`
   (e.g. 9101 for one iPad, 9102 for another; HOST is the collector's LAN address, left out = results stay on the iPad)
   → `ios/out/RindBenchAll-v15.0-<port>.ipa`, **unsigned**.
-  Bundle id `io.github.steelhead99x.rindbench.all` (installs next to v13, not over it).
+  Bundle ID `ai.kixel.rindbench`, the same as the Android package. Earlier builds
+  use separate app IDs and can stay installed beside the new one. Before
+  uninstalling an old build, use Files on iOS to copy its saved `.json` and
+  `.jsonl` reports out of the app's folder. On Android, copy the old package's
+  reports from `/sdcard/Android/data/io.github.steelhead99x.rindbench/files/` with
+  `adb pull`. The new app starts with its own results directory.
   OpenSSL is vendored (built from source) by default; `CARGO_FEATURES= ios/build-ipa.sh` leaves it out.
 - Android (Linux, SDK build-tools 35 + platform 35 + NDK, JDK 17+, rustup aarch64-linux-android):
   `JAVA_HOME=… CARGO_FEATURES="--features __bench_openssl" [COLLECTOR_HOST=<LAN address>] android/build-apk.sh` →
@@ -57,14 +62,14 @@ CAPTURE --out DIR` splits a collector capture into one JSON per run.
 
 ## Run
 - iPad: sign + install with your own Apple developer account (e.g. plumesign), start `tools/listen-devbench.sh`
-  on the collector computer, open "RindBench All", agree, Start.
+  on the collector computer, open "RindBench", agree, Start.
 - Android: `adb install -r RindBench-android.apk`;
   the collector fills itself in (127.0.0.1:9103 via `adb reverse`, else the LAN address given to build-apk.sh as `COLLECTOR_HOST`); headless, from an APK built with
   `DEVICE_RUNNER=1 android/build-apk.sh` (a normal build ignores `autostart`, `host` and `port`, since any app on the phone can start the launcher):
-  `adb shell am start --activity-single-top -n io.github.steelhead99x.rindbench/.MainActivity --es preset quick --es libraries rind,ring --es sections AEADs --ez autostart true`;
-  results also in `/sdcard/Android/data/io.github.steelhead99x.rindbench/files/`.
+  `adb shell am start --activity-single-top -n ai.kixel.rindbench/.MainActivity --es preset quick --es libraries rind,ring --es sections AEADs --ez autostart true`;
+  results also in `/sdcard/Android/data/ai.kixel.rindbench/files/`.
 - iPad/iPhone headless (the same choices as Android's extras, as launch arguments):
-  `xcrun devicectl device process launch --console --device UDID io.github.steelhead99x.rindbench.all -preset quick -libraries rind,ring -sections AEADs -autostart YES [-host H -port P]`.
+  `xcrun devicectl device process launch --console --device UDID ai.kixel.rindbench -preset quick -libraries rind,ring -sections AEADs -autostart YES [-host H -port P]`.
   `-host`/`-port` override the collector baked in at build time.
 
 ## Device runners
@@ -77,7 +82,7 @@ Both apps support an unattended run with no one looking at the screen (on Androi
   On Android it goes to logcat with tag `RindBench`. On iOS it goes to stderr (seen with `devicectl … --console`) and the device log.
   `w` and `h` are in points (iOS) or dp (Android).
 - `fits` is false when the run controls are cut off or off screen, or when the run panel can't show its status or score. `"picker"` in `clipped` means some chips are out of view (they scroll inside the picker), which a short screen allows.
-  On Android the library and group pickers open in sheets, so `folded` is always true and `clipped` never names `"picker"`; `"score"` there is the results preview, and `"status"` the status card, either out of view in its scrolling pane.
+  On Android the library and group pickers open in sheets, so `folded` is always true and `clipped` never names `"picker"`; `"score"` there is the results preview, and `"status"` the status card, either out of view in its scrolling pane. The `"title"` entry reports an app bar title that does not fit.
 - On Android, each run that starts logs `RINDBENCH_RUN {"started":true,"start":N,"preset":…,"libraries":[…],"libraries_missing":[…],"sections":[…],"sections_missing":[…],"host":…,"port":…}` on tag `RindBench` as the start is accepted, so a runner can check that a launch ran its own selection: the library picks the run's rows then, so `libraries` and `sections` are the ones the run takes rows from, and the `_missing` ones those asked for that it takes no row from, either because the list has none (a misspelt name, or TLS after a keys copy that failed) or because the libraries and groups picked share none. The native status carries the same as `libraries_run`, `libraries_missing`, `sections_run` and `sections_missing`, and each status a start writes carries its number as `acked_start` (and `run_start` once the run begins). A launch that doesn't start logs `RINDBENCH_RUN {"started":false,"reason":…}` instead, so each autostart launch gets exactly one outcome: the native start refused it, with its reason (as when it names no library or group that exists, or ones that share no test); the list of tests couldn't be read; a run is going; the Bench tab isn't shown, or the app or the tab was left before the run started; or a later launch or a start by hand replaced it while it waited.
   `--activity-single-top` delivers a launch to the app when it is already open; without it Android only brings the app forward and the launch is lost. A launch without `host` sends to the USB or built-in collector, not an earlier launch's `host`; one whose `host` is blank or not a string keeps the collector as it is. A runner launch's collector applies as it arrives (and again when the activity is restored), so runs by hand go there too; its own run takes the collector as resolved then, probed on its own, whatever arrives during the wait. A launch without `autostart` only preselects what a run by hand takes, each of `libraries`, `sections` and `preset` keeping its latest value.
   The native start decides on the spot, from the list of tests the app loaded with the same settings before Start was enabled; it never lists itself, so a start whose settings were never listed is refused ("the list of tests for these settings hasn't been loaded"). Android copies the rustls keys once per process, so a list that failed for want of them stays failed until the app restarts. An autostart passes its launch's names to the native start as given, not as the picker shows them (the picker and preset show the launch while it waits), and waits for its collector's probe to answer before it starts.
