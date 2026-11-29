@@ -57,11 +57,9 @@ flags=$(awk -F': ' '/^Features/ { print $2; exit }' /proc/cpuinfo)
 has() { [[ " $flags " == *" $1 "* ]] && echo yes || echo no; }
 dit=$(has dit)
 sb=$(has sb)
-if [[ $implementer == 0x61 ]]; then
-    expect="Apple's barrier ($([[ $sb == yes ]] && echo sb || echo 'dsb nsh; isb sy'))"
-else
-    expect="no barrier"
-fi
+# Linux always runs Apple's barrier. A branch on the implementer can be
+# mispredicted on Apple silicon.
+expect="Apple's barrier ($([[ $sb == yes ]] && echo sb || echo 'dsb nsh; isb sy'))"
 hw_say "MIDR_EL1 $midr: implementer $implementer, part $part; DIT $dit, SB $sb; expect $expect"
 
 # Step 2, and 3 with HW_FULL=1.
@@ -100,7 +98,7 @@ fi
     echo "- \`admin/dit-disasm\`: $disasm"
     if [[ $implementer == 0x61 ]]; then
         echo
-        echo "On this Apple core \`detected_value_matches_midr\` asserts the cached pick is the barrier."
+        echo "On this Apple core \`detected_value_matches_midr\` asserts detection still names an Apple part. The barrier itself does not branch on that."
     fi
 } >"$HW_RUN/summary.md"
 cat "$HW_RUN/summary.md"

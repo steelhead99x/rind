@@ -491,12 +491,11 @@ fn narrow_part(implementer: u64, part: u64) -> bool {
 /// call ran on decides for all of them. Under a hypervisor the guest sees
 /// whatever `MIDR_EL1` the VMM presents; Apple's Hypervisor.framework
 /// presents the host's by default, which QEMU (UTM) and OrbStack keep.
-/// An unreadable part runs the barrier, since its cost is one `sb` or a
-/// `dsb nsh; isb sy` per DIT entry and the alternative is guessing.
+/// An unreadable part is reported as Apple. The Linux barrier does not
+/// consult this: it always runs. The detector remains for tests.
 ///
-/// Compiled only where the barrier is not already fixed at compile time:
-/// not on Apple's targets or in the FIPS module, which always run it, and
-/// not under a measuring `rind_dit_barrier` cfg.
+/// Compiled only where a measuring `rind_dit_barrier` cfg is not set, and
+/// not on Apple's targets or in the FIPS module.
 #[cfg(all(
     not(any(
         rind_dit_barrier = "apple",
@@ -506,13 +505,16 @@ fn narrow_part(implementer: u64, part: u64) -> bool {
     not(target_vendor = "apple"),
     not(rind_fips)
 ))]
+#[allow(dead_code)]
 mod by_part {
+    #![allow(dead_code)] // Linux no longer calls `apple_core`; tests still read the part.
     use super::{AtomicU8, Ordering, PICK_OFF, PICK_ON, PICK_UNSET};
 
     /// [`apple_core`]'s choice, cached as [`super::WIDE`] is.
     static APPLE_CORE: AtomicU8 = AtomicU8::new(PICK_UNSET);
 
     #[inline]
+    #[allow(dead_code)] // Linux no longer branches on this; other targets and tests do.
     pub(super) fn apple_core() -> bool {
         match APPLE_CORE.load(Ordering::Relaxed) {
             PICK_UNSET => detect_apple_core_once(),
@@ -551,7 +553,8 @@ mod by_part {
         rind_dit_barrier = "none"
     )),
     not(target_vendor = "apple"),
-    not(rind_fips)
+    not(rind_fips),
+    not(target_os = "linux")
 ))]
 use by_part::apple_core;
 
@@ -655,9 +658,10 @@ mod dit {
     /// 0487 M.d, C5.1.3.3), and "Instructions speculatively executed between
     /// the change of PSTATE.DIT from 0 to 1 and the change of PSTATE.DIT from
     /// 1 to 0 are considered part of the data-independent-time sequence of
-    /// code" (B1.5.6). So on a core that is not Apple's, rind relies on that
-    /// architectural rule alone. No core other than Apple's has been tested
-    /// for it here. The sources are in benchmarks/apple-dit-barrier.md.
+    /// code" (B1.5.6). On Linux the barrier runs anyway: the branch that would
+    /// select Apple's cores can be mispredicted. No core other than Apple's
+    /// has been tested for the architectural rule here. The sources are in
+    /// benchmarks/apple-dit-barrier.md.
     ///
     /// Apple asks for a speculation barrier after setting DIT: "To ensure
     /// that subsequent instruction timing reflects the updated DIT processor
@@ -690,12 +694,13 @@ mod dit {
             rind_dit_barrier = "apple",
             all(
                 not(any(rind_dit_barrier = "isb", rind_dit_barrier = "none")),
-                any(target_vendor = "apple", rind_fips)
+                any(target_vendor = "apple", rind_fips, target_os = "linux")
             )
         ))]
         apple_barrier();
-        // Any other target: Apple's sequence only where `MIDR_EL1` names
-        // Apple's cores, such as Linux on Apple silicon.
+        // Not Linux, and not an Apple target: `apple_core` is always false,
+        // and no barrier runs. Linux does not branch. A mispredicted branch
+        // would skip the barrier.
         #[cfg(all(
             not(any(
                 rind_dit_barrier = "apple",
@@ -703,7 +708,8 @@ mod dit {
                 rind_dit_barrier = "none"
             )),
             not(target_vendor = "apple"),
-            not(rind_fips)
+            not(rind_fips),
+            not(target_os = "linux")
         ))]
         if super::apple_core() {
             apple_barrier();
@@ -1285,7 +1291,8 @@ mod tests {
 
     /// `a72` is Cortex-A72, `narrow` is Cortex-A76, `wide` is Neoverse V1,
     /// `apple` is an M1 core, `none` has no `HWCAP_CPUID`. Only `a72` runs
-    /// `_alt2`; `apple` and `none` run Apple's DIT barrier.
+    /// `_alt2`. `detect_apple_core` is true for `apple` and `none`. The
+    /// barrier itself runs on every Linux target and does not branch on this.
     #[cfg(all(
         target_os = "linux",
         any(debug_assertions, rind_cpu_disable),
