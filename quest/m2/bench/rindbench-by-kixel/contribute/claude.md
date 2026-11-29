@@ -16,4 +16,4 @@ see usage, and enforce a monthly contribution limit.
 
 ## Required
 
-- [Runner pilot](/quest/m2/bench/contribute/runner.md) - defines the provider adapter surface
+- [Runner pilot](/quest/m2/bench/rindbench-by-kixel/contribute/runner.md) - defines the provider adapter surface

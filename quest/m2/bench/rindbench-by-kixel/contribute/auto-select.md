@@ -18,6 +18,6 @@ runner interruption.
 
 ## Required
 
-- [Runner pilot](/quest/m2/bench/contribute/runner.md) - supplies the single-run lifecycle
-- [Web Contribute](/quest/m2/bench/contribute/web.md) - exposes opt-in and pause
-- [Mobile Contribute](/quest/m2/bench/contribute/mobile.md) - exposes the same controls
+- [Runner pilot](/quest/m2/bench/rindbench-by-kixel/contribute/runner.md) - supplies the single-run lifecycle
+- [Web Contribute](/quest/m2/bench/rindbench-by-kixel/contribute/web.md) - exposes opt-in and pause
+- [Mobile Contribute](/quest/m2/bench/rindbench-by-kixel/contribute/mobile.md) - exposes the same controls

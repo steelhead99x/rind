@@ -15,4 +15,4 @@ a quest and track it through its draft PR.
 
 ## Required
 
-- [Runner pilot](/quest/m2/bench/contribute/runner.md) - supplies quest actions and status
+- [Runner pilot](/quest/m2/bench/rindbench-by-kixel/contribute/runner.md) - supplies quest actions and status

@@ -21,4 +21,4 @@ clients ship.
 
 ## Required
 
-- [Budget enforcement](/quest/m2/bench/contribute/budget.md) - bounds and meters each pilot call
+- [Budget enforcement](/quest/m2/bench/rindbench-by-kixel/contribute/budget.md) - bounds and meters each pilot call
