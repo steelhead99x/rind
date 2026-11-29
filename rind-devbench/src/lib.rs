@@ -824,7 +824,6 @@ pub fn start(config_json: &str) -> Result<(), String> {
             RUNNING.store(false, Ordering::SeqCst);
         })
         .map_err(|e| {
-            let _listing = catalogs(); // the environment goes back with listings kept out
             // The last run's status back before the slot is released, so its results still show.
             *STATUS.lock().unwrap_or_else(|e| e.into_inner()) = previous;
             refuse(e.to_string())
