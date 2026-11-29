@@ -189,6 +189,7 @@ static NSString *const kConsent = @"The run keeps the CPU busy (minutes on Quick
   UISwitch *agree; UISegmentedControl *preset;
   UIButton *startBtn, *stopBtn, *clearBtn;
   BOOL running;
+  BOOL launchBackgrounded;
   BOOL autostartQueued;  // -autostart's delayed start, until it fires or a start by hand takes its place
   NSUInteger collectorTicket;
   BOOL collectorPending, collectorWorkerBusy;
@@ -507,6 +508,10 @@ static void SetTitle(UIButton *b, NSString *t) {
   [self reportLayout:@"ready"];
   // -autostart waits a moment, so a runner can capture the picker before the run.
   if (ArgOn(@"autostart")) {
+    if (launchBackgrounded) {
+      RunLine(@{@"started": @NO, @"reason": @"the app left the foreground"});
+      return;
+    }
     autostartQueued = YES; pickedSinceQueued = NO;
     autostartDeadline = Uptime() + 6;
     // The launch's own -libraries, -sections and -preset, fixed now: what it leaves out is the list's
@@ -643,6 +648,7 @@ static void SetTitle(UIButton *b, NSString *t) {
 }
 
 - (void)didEnterBackground:(NSNotification *)notification {
+  launchBackgrounded = YES;
   if (autostartQueued) {
     autostartQueued = NO;
     RunLine(@{@"started": @NO, @"reason": @"the app left the foreground"});
