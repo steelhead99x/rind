@@ -19,3 +19,8 @@ and switch to RindBench by kixel.ai with one launcher on each device.
   by QR and manual code, including consent before network access.
 - Compare the catalog against the old app and preserve supported feature and
   hardware variants, including OpenSSL and the DIT/SHA-3 matrix.
+
+## Hosts
+
+- macos - build and sign for iOS, then verify the cutover on iPhone and iPad
+- linux - build the Android APK and verify the cutover on an Android device
