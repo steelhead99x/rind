@@ -1,5 +1,5 @@
 #!/bin/bash
-# usage: [RIND_DEVBENCH_DENY=sha3,dit] [RIND_DEVBENCH_DIT=sticky|nobarrier|isb|both] build-ipa.sh PORT [HOST]  -> out/RindBenchAll-v${VER:-15.0}-<PORT>[-deny-<ids>][-dit-<build>].ipa (unsigned; sign it yourself, e.g. with plumesign)
+# usage: [RIND_DEVBENCH_DENY=sha3,dit] [RIND_DEVBENCH_DIT=sticky|nobarrier|isb|both] build-ipa.sh PORT [HOST]  -> out/RindBench-v${VER:-15.0}-<PORT>[-deny-<ids>][-dit-<build>].ipa (unsigned; sign it yourself, e.g. with plumesign)
 # Ports: 9101 for the iPad Pro M4, 9102 for the iPad mini A17 Pro (new listeners, so v13's 9099/9100 logs stay clean).
 set -eu
 # A relative CARGO_TARGET_DIR is the caller's: resolve it before the cd below,
@@ -20,11 +20,11 @@ BENCH_HOST=$HOST BENCH_PORT=$PORT xcodegen generate -q
 # BenchPort as an integer, as v13 reads it.
 /usr/libexec/PlistBuddy -c "Delete :BenchPort" -c "Add :BenchPort integer $PORT" Info.plist
 rm -rf build
-nice -n 19 xcodebuild -project RindBenchAll.xcodeproj -target RindBenchAll -configuration Release -sdk iphoneos \
+nice -n 19 xcodebuild -project RindBench.xcodeproj -target RindBench -configuration Release -sdk iphoneos \
   SYMROOT="$PWD/build" OBJROOT="$PWD/build/obj" ARCHS=arm64 IPHONEOS_DEPLOYMENT_TARGET=17.0 \
   CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY= RIND_DEVBENCH_LIB="$LIB" build -quiet
-APP=build/Release-iphoneos/RindBenchAll.app
+APP=build/Release-iphoneos/RindBench.app
 mkdir -p out && rm -rf out/Payload && mkdir out/Payload && cp -R "$APP" out/Payload/
-IPA="RindBenchAll-v${VER:-15.0}-$PORT$TAG.ipa"
+IPA="RindBench-v${VER:-15.0}-$PORT$TAG.ipa"
 (cd out && rm -f "$IPA" && zip -q -r "$IPA" Payload && rm -rf Payload)
 ls -la "out/$IPA"

@@ -220,7 +220,10 @@ static UIButtonConfiguration *ButtonConfig(NSString *title, UIFont *font, NSDire
 }
 // A configured button's title lives in its configuration.
 static void SetTitle(UIButton *b, NSString *t) {
+  BOOL updates = b.automaticallyUpdatesConfiguration;
+  b.automaticallyUpdatesConfiguration = YES;
   UIButtonConfiguration *c = b.configuration; c.title = t; b.configuration = c;
+  b.automaticallyUpdatesConfiguration = updates;
 }
 
 #pragma mark - layout
@@ -232,6 +235,7 @@ static void SetTitle(UIButton *b, NSString *t) {
 
   // Header: name, device, where results go.
   UILabel *title = [self label:@"RindBench" size:28 weight:UIFontWeightHeavy color:nil];
+  title.accessibilityTraits |= UIAccessibilityTraitHeader;
   UILabel *tag = [self label:@"by kixel.ai" size:15 weight:UIFontWeightSemibold color:C_MUTED];
   UIImageView *mark = [[UIImageView alloc] initWithImage:[UIImage imageNamed:@"rindbench-mark"]];
   mark.contentMode = UIViewContentModeScaleAspectFit;

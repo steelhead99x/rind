@@ -77,7 +77,12 @@ for label in "${labels[@]}"; do
         hw_say "building $label (${ids:-no deny}) for $d"
         (cd "$wt/rind-devbench" && VER=14.1 RIND_DEVBENCH_DENY=$ids hw_gate ios/build-ipa.sh "$(port_of "$d")" "$host") ||
             hw_die "the $label build for $d failed"
-        cp "$wt/rind-devbench/ios/out/RindBenchAll-v14.1-$(port_of "$d")$tag.ipa" "$HW_RUN/ipa/$d-$label.ipa"
+        suffix="v14.1-$(port_of "$d")$tag.ipa"
+        artifact="$wt/rind-devbench/ios/out/RindBench-$suffix"
+        if grep -q RindBenchAll "$wt/rind-devbench/ios/build-ipa.sh"; then
+            artifact="$wt/rind-devbench/ios/out/RindBenchAll-$suffix"
+        fi
+        cp "$artifact" "$HW_RUN/ipa/$d-$label.ipa"
     done
 done
 

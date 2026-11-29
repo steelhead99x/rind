@@ -1,9 +1,9 @@
-name: RindBenchAll
+name: RindBench
 options:
   bundleIdPrefix: ai.kixel
   projectFormat: xcode15_3
 targets:
-  RindBenchAll:
+  RindBench:
     type: application
     platform: iOS
     deploymentTarget: "17.0"

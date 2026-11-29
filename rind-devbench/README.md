@@ -47,7 +47,7 @@ CAPTURE --out DIR` splits a collector capture into one JSON per run.
 ## Build
 - iOS (Mac, Xcode, rustup 1.98.1 + aarch64-apple-ios): `ios/build-ipa.sh PORT [HOST]`
   (e.g. 9101 for one iPad, 9102 for another; HOST is the collector's LAN address, left out = results stay on the iPad)
-  → `ios/out/RindBenchAll-v15.0-<port>.ipa`, **unsigned**.
+  → `ios/out/RindBench-v15.0-<port>.ipa`, **unsigned**.
   Bundle ID `ai.kixel.rindbench`, the same as the Android package. Earlier builds
   use separate app IDs and can stay installed beside the new one. Before
   uninstalling an old build, use Files on iOS to copy its saved `.json` and
@@ -113,7 +113,7 @@ malformed entry, an id rind does not read there, or any build without
 may ignore `RIND_CPU_DISABLE_<id>` (it reads it otherwise only with debug
 assertions on, which a profile can turn off for rind alone), and the app
 sets those variables before its first rind call, from `main` before `UIApplicationMain` starts any thread (`devbench_apply_denies`), because changing the environment is not safe once other threads may read it. A build that denies features and skips that call refuses to list or run. Android has no such point, since its process is multi-threaded before any app code runs, so `android/build-apk.sh` refuses to build with `RIND_DEVBENCH_DENY` set. Each set has its own cargo
-target directory and its own `out/RindBenchAll-v..-PORT-deny-<ids>.ipa`. The
+target directory and its own `out/RindBench-v..-PORT-deny-<ids>.ipa`. The
 report records the denied ids as `cpu_denied`, and every run's `device`
 features include `FEAT_DIT` and `FEAT_SB`. Nothing here was built or run on
 Apple hardware when it was written.
