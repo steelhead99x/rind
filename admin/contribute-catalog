@@ -38,15 +38,67 @@ def from_repository(pr, repo_id):
     return repo.get("id") == repo_id
 
 
+def merged_tip_shas(endpoint):
+    """Head SHAs of pull requests merged into this repository."""
+    shas = set()
+    for pr in github_pages(f"{endpoint}/pulls", state="closed"):
+        if not pr.get("merged_at"):
+            continue
+        sha = (pr.get("head") or {}).get("sha")
+        if sha:
+            shas.add(sha)
+    return shas
+
+
+def fence(line):
+    """A CommonMark opening fence: its marker and length, or none.
+
+    Backtick and tilde fences both count. Quest treats either as a code block,
+    so an example heading inside one is not a real `## Waiting`.
+    """
+    indent = len(line) - len(line.lstrip(" "))
+    if indent > 3:
+        return None
+    body = line[indent:]
+    marker = body[:1]
+    if marker not in ("`", "~"):
+        return None
+    length = 0
+    for char in body:
+        if char != marker:
+            break
+        length += 1
+    if length < 3:
+        return None
+    if marker == "`" and "`" in body[length:]:
+        return None
+    return marker, length
+
+
+def closes_fence(line, marker, length):
+    indent = len(line) - len(line.lstrip(" "))
+    if indent > 3:
+        return False
+    body = line[indent:]
+    count = 0
+    for char in body:
+        if char != marker:
+            break
+        count += 1
+    return count >= length and body[count:].strip() == ""
+
+
 def waiting(lines):
     """True when a real `## Waiting` heading is present, not one inside a fence."""
-    fenced = False
+    open_fence = None
     for line in lines:
-        if line.startswith("```"):
-            fenced = not fenced
+        if open_fence is None:
+            open_fence = fence(line)
+            if open_fence is None and line == "## Waiting":
+                return True
             continue
-        if not fenced and line == "## Waiting":
-            return True
+        if closes_fence(line, *open_fence):
+            open_fence = None
     return False
 
 
@@ -84,6 +136,7 @@ def catalog(repository, checkout):
             continue
         open_prs.setdefault(pr["head"]["ref"], pr["html_url"])
 
+    merged = merged_tip_shas(endpoint)
     branches = {
         branch["name"]: branch["commit"]["sha"]
         for branch in github_pages(f"{endpoint}/branches")
@@ -99,10 +152,9 @@ def catalog(repository, checkout):
         claim = None
         if pr_url:
             claim = {"kind": "pull_request", "url": pr_url}
-        elif claim_branch in branches:
-            # The ref is still there, so a runner cannot reserve it, whether or
-            # not a pull request for it has merged. It stays unavailable until
-            # that ref is removed.
+        elif claim_branch in branches and branches[claim_branch] not in merged:
+            # A tip that is only the head of a merged pull request is finished
+            # work. Quest can replace that ref with a lease, so it is not a claim.
             claim = {"kind": "branch", "ref": claim_branch}
         quests.append({
             "path": path,
