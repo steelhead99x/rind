@@ -1,1 +1,104 @@
-PLACEHOLDER
+# The decision on every gap: each operation where another library beats rind
+# by more than 10%, on a host in benchmarks/data or a CPU tier of the weekly
+# bench. BENCHMARKS.md lists them under Known gaps. `admin/bench-report
+# render` refuses a gap without an entry, and an entry that covers no gap, so
+# a refresh that opens or closes one must update this file.
+#
+# Each entry:
+#   operations  report rows on a host, as admin/bench-report's OPERATIONS
+#               without the library; weekly benchmark IDs on a tier, as the
+#               report's tier table shows them. Either may be a glob, where
+#               `*` also matches the library's own `*`
+#   on          hosts, or CPU tiers as the report's tier columns name them;
+#               the entry must cover some gap where the report's data
+#               measures any of them
+#
+# The weekly bench's `gate` job fails on a gap over 10% that two scheduled
+# runs in a row show without an entry here.
+#   quest       the quest that closes it, or
+#   reason      why it stays
+
+[[gap]]
+operations = ["chacha20poly1305/*/16KB", "chacha20poly1305-open/*/16KB", "xchacha20poly1305/*/16KB"]
+on = ["no AES-NI", "SSE2"]
+quest = "/quest/m2/speed/sse2-poly1305.md"
+
+[[gap]]
+operations = ["sha1/*", "hmac-sha1/*"]
+on = ["portable"]
+quest = "/quest/m2/speed/portable-sha1.md"
+
+[[gap]]
+operations = ["aes*-kw-unwrap/*/16B", "aes*-kw-unwrap/*/32B", "aes*-kwp-unwrap/*/16B"]
+on = ["x86_64", "no AVX2"]
+reason = "Unwrapping a short AES key pays a fixed cost that still shows at 16 B, and on `no AVX2` at 32 B. In scheduled [run 46185734689](https://github.com/kixel-ai/rind/actions/runs/46185734689), AES-128 unwrap of 16 B took 1.14× aws-lc-rs on the `x86_64` tier (365 against 321 ns, EPYC 7763) and 1.19× on `no AVX2` (259 against 218 ns, EPYC 9V45); AES-128 and AES-256 unwrap of 32 B took 1.105× and 1.108× there (430 against 389 ns, 555 against 501). Wrapping and the other tiers stay within 10%, and aarch64 unwraps a 16 B AES-128 key in 0.71×. Key wrap runs once per stored key, so the fixed cost stays without a quest."
+
+[[gap]]
+operations = ["mlkem768-keygen"]
+on = ["nixos", "desktop", "ovh-iad", "ovh-sea", "kixtop"]
+reason = "Decided in [kixel-ai/rind#812](https://github.com/kixel-ai/rind/pull/812): on x86_64 without AVX-512, ML-KEM-768 key generation stays on rind's arithmetic though pyca/verified-garbage's is faster, since a key pair decapsulates on the arithmetic that generated it and VG's decapsulation was 1.17 to 1.25× slower there when it decided, and decapsulation is the hot path. `desktop`'s Arrow Lake narrows that: VG generated keys in 4.83 µs against rind's 6.51 and decapsulated in 4.74 against 4.51 (1.05×). aarch64 holds for the same reason: on `kixtop`'s Apple M4 VG generated keys in 5.22 µs against rind's 6.36 but decapsulated in 4.79 against 4.21 (1.14×), and `ovh-iad` and `ovh-sea` decapsulated at 1.16 and 1.21× rind's time."
+
+[[gap]]
+operations = ["oprf-ristretto255-blind"]
+on = ["ovh-iad", "ovh-sea"]
+reason = "Re-measured with the symmetric encode and decode rows ([kixel-ai/rind#1009](https://github.com/kixel-ai/rind/pull/1009)) in scheduled [run 46185734689](https://github.com/kixel-ai/rind/actions/runs/46185734689): the `x86_64` tier blinds in 57.3 µs against RustCrypto's 59.1 (0.97×) and evaluates in 42.0 against 47.0 (0.89×), and `nixos` blinds in 41.7 against 38.3 µs (1.09×), so both leave this entry. `ovh-iad` and `ovh-sea` still show blind at 1.10× and 1.18× (82.3 against 74.6 µs, 75.4 against 63.9) on host data that predates curve25519-dalek's AVX2 formulas ([steelhead99x/rind#256](https://github.com/steelhead99x/rind/pull/256)); evaluate is within 10% on both, and the next host refresh rechecks blind."
+
+[[gap]]
+operations = ["aes256-gcm/1350B"]
+on = ["fedora"]
+quest = "/quest/m2/speed/zen5-aes-gcm-short-kernel.md"
+
+[[gap]]
+operations = ["aes*-gcm*/16KB"]
+on = ["fedora"]
+reason = "Measured before [kixel-ai/rind#1139](https://github.com/kixel-ai/rind/pull/1139), which runs pyca/verified-garbage's AVX-512 seal and open on Zen 5 from 6 KB: under rind's API on `fedora` it took 16 KB seals to 0.90 to 0.94 of the time before and opens to 0.88 to 0.94, which brings these rows within 10% of VG's own API by this data's times. The next refresh rechecks them."
+
+[[gap]]
+operations = ["aes*-gcm*/16KB"]
+on = ["desktop"]
+quest = "/quest/m2/speed/arrow-lake-vg-aes-gcm.md"
+
+[[gap]]
+operations = ["chacha20poly1305/32B"]
+on = ["fedora"]
+reason = "Noise: 1.11× pyca/verified-garbage's time on `fedora` (160 against 145 ns) in its first run on two reserved cores, with the other 28 of 32 CPUs busy, but 1.06× in a recheck of the same commit (153 ns) and 1.03× in its quiet run of 2026-11-24, and rind runs the same code at every size, where 1350 B and 16 KB stayed within 10%."
+
+[[gap]]
+operations = ["mlkem768-decaps"]
+on = ["fedora"]
+reason = "1.13× graviola's time on `fedora` (5.06 against 4.44 µs) in its first run on two reserved cores, and 1.13× in a recheck, against 1.03× in its quiet run of 2026-11-24 (4.24 against 4.12). rind runs pyca/verified-garbage's AVX-512 decapsulation here, whose own row took 4.71 µs (1.07× rind's glue, against 1.01× then), and no change to that path's code landed between the runs. Every library slowed with the other 28 of 32 CPUs busy, graviola's AVX2 code least (8%, against VG's 13% and rind's 19%), so the host's shared power budget is the likely cause; the next refresh rechecks it, and a second run at this margin gets a quest."
+
+[[gap]]
+operations = ["p384-ecdsa-sign"]
+on = ["ovh-iad", "desktop", "nixos"]
+reason = "1.11× pyca/verified-garbage's time on `ovh-iad` (66.2 against 59.5 µs), and 1.08× in its other quiet run of the same commit, 1.17× on `desktop` (19.7 against 16.9 µs; aws-lc-rs 46.7) on two reserved cores, as in its quiet run before, and 1.08× on `nixos` (29.7 against 27.4 µs; 1.11× and 1.08× in its last two quiet runs), while `ovh-sea` measured 1.06× and `fedora` 1.09× (19.1 against 17.4 µs). rind already runs VG's `d·G` for each signature's `k·G` ([#847](https://github.com/kixel-ai/rind/pull/847)), so the difference is in rind's other steps, among them its hedged nonce: fresh randomness for each signature, as aws-lc-rs draws, where VG derives its nonce deterministically by RFC 6979. That behavior is deliberate, so it stays; the next refresh rechecks the margin."
+
+[[gap]]
+operations = ["sha3-256/64B"]
+on = ["ovh-iad"]
+reason = "Noise: other tenants share `ovh-iad`'s VPS, whose load the report cannot see. rind took 539 ns against pyca/verified-garbage's 482 (1.12×), where its previous refresh measured 498 against the same 482 (1.03×) on the same SHA-3 code, and `ovh-sea` measured 1.03× (472 against 457), with SHA3-512 at 64 B 1.05× on both. The next refresh rechecks it."
+
+[[gap]]
+operations = ["chacha20poly1305/16KB"]
+on = ["desktop"]
+reason = "Fixed, pending `desktop`'s next refresh: rind now seals and opens with pyca/verified-garbage's AVX2 ChaCha20-Poly1305 on Arrow Lake from 1024 bytes. Measured on `desktop` pinned to CPUs 2 and 3 as its refreshes are, median of 5, rind took 7453 ns against verified-garbage's 7401 (1.01x) and aws-lc-rs's 8428 to seal 16 KB, and 7381 against 7392 and 8334 to open it."
+
+[[gap]]
+operations = ["sha512/*"]
+on = ["desktop"]
+reason = "Deliberate: pyca/verified-garbage runs the SHA512 instructions on `desktop`'s Arrow Lake, taking 0.24 to 0.66 of rind's time, and rind does not, since Intel's data-independent-timing list omits `VSHA512RNDS2`, `VSHA512MSG1`, and `VSHA512MSG2` (PLATFORMS.md). rind's AVX2 routine still beats every other library there, at 0.87 to 0.99 of the next fastest's time."
+
+[[gap]]
+operations = ["dit-per-call/*"]
+on = ["kixtop"]
+reason = "Deliberate: these rows time rind without a `rind::cpu::Dit::hold()` guard, so it sets DIT around each call, which took 33 to 43 ns a call on `kixtop`'s Apple M4 (52.3 against 9.33 ns to seal 32 B with AES-128-GCM while holding it, 187 against 154 with ChaCha20-Poly1305). The other libraries leave DIT off, so their times buy no data-independent timing. A caller making many short calls holds the guard, as MoQ does, and rind's own rows show that cost gone."
+
+[[gap]]
+operations = ["aes128-cbc-decrypt/*/32B", "aes192-cbc-decrypt/*/32B", "aes256-cbc-decrypt/*/32B"]
+on = ["x86_64", "no AVX2", "no AVX"]
+reason = "One AES block, on this run's EPYC tiers that have AES-NI. Scheduled [run 46185734689](https://github.com/kixel-ai/rind/actions/runs/46185734689) decrypts 32 B at 1.25× and 1.10× aws-lc-rs for AES-128 and AES-256 on `x86_64` (54.1 against 43.4 ns, 52.6 against 47.7; EPYC 7763; AES-192 is 1.097×), 1.29×, 1.28×, and 1.25× on `no AVX2` (32.6 against 25.2 ns, 36.1 against 28.2, 37.3 against 29.9; EPYC 9V45), and 1.11× and 1.11× for AES-128 and AES-192 on `no AVX` (42.8 against 38.6 ns, 45.2 against 40.6; EPYC 9V74; AES-256 is 1.08×). The same rows led on the scheduled run before: 0.51× to 0.75× on a Xeon 6975P-C (`x86_64`) and an EPYC 7763 (`no AVX2`). 1350 B and 16 KB stay within 10% here, and aarch64, armv7, and the tiers without AES-NI lead. The runner CPU changed, so this run does not open a quest; the next scheduled run rechecks the one-block rows, and a second run over 10% gets one."
+
+[[gap]]
+operations = ["rustls-full-handshake-threads/x25519/*"]
+on = ["aarch64", "no crypto"]
+reason = "First time over 10%, and the row is scheduler-sensitive: its time is wall time for full X25519 handshakes spread across every logical CPU, which the bench leaves out of the instruction count. On Neoverse-N2, scheduled [run 46185734689](https://github.com/kixel-ai/rind/actions/runs/46185734689) took 151 µs against aws-lc-rs's 98.2 (1.54×) on `aarch64` and 167 against 108 µs (1.55×) on `no crypto`. The single-thread full handshake on the same `aarch64` tier stayed at 0.80× (273 against 340 µs). The scheduled run before, [run 44941104585](https://github.com/kixel-ai/rind/actions/runs/44941104585), measured this row at 0.81× and 0.79× on the same CPU (70.2 against 86.6 µs, 79.9 against 100.9). x86_64 and armv7 still lead. One run does not open a quest; the next scheduled run rechecks it, and a second run at this margin gets one."
