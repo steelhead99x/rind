@@ -599,6 +599,9 @@ final class BenchView extends LinearLayout {
                 notStarted("a run is going");
                 return;
             }
+            // An older Start tap, waiting on the collector probe, must not resume
+            // and cancel this launch. Drop it before the launch is installed.
+            cancelDeferredStart();
             // Its collector applies now, for the screen and for runs by hand; its own run takes it as resolved here.
             Launch l = new Launch(it, runnerHost, runnerPort);
             if (l.setsCollector) useCollector(l.host, l.port);
@@ -856,9 +859,13 @@ final class BenchView extends LinearLayout {
                 applyCollector(h);
                 if (deferredLibs != null) {
                     List<String> libs = deferredLibs, secs = deferredSecs;
+                    boolean full = deferredFull;
                     deferredLibs = null;
                     deferredSecs = null;
-                    if (onScreen && tabShown && !running) start(libs, secs, deferredFull, null);
+                    // A runner launch that arrived after the tap owns the next run.
+                    // start() would drop that launch, so don't call it.
+                    if (pending == null && onScreen && tabShown && !running)
+                        start(libs, secs, full, null);
                 }
             });
         }, "collector-probe").start();
