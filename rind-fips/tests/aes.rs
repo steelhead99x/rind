@@ -936,29 +936,27 @@ fn quic_packet_sealing_key_bounds_retired_ranges() {
     }
     let next = (SEAL_RANGE_LIMIT as u64 + 1) * SEAL_WINDOW;
     seal(&mut key, next).unwrap();
-    // Packet number 0 was the oldest range. It is below the floor now, and
-    // stays refused. The number just retired into the table is a repeat.
+    // The table is full again here, so packet 0 would be refused even
+    // without the floor. The next block is the one that leaves a free slot.
     assert_eq!(seal(&mut key, 0), Err(Error::MessageLimitReached));
     let top = SEAL_RANGE_LIMIT as u64 * SEAL_WINDOW;
     assert_eq!(seal(&mut key, top), Err(Error::MessageLimitReached));
     assert_eq!(seal(&mut key, next), Err(Error::MessageLimitReached));
     assert_eq!(seal(&mut key, SEAL_WINDOW), Err(Error::MessageLimitReached));
-    // A sender that skips every 128th packet number, as optimistic-ACK
-    // detection does, fills 1024 ranges after about 2^17 packets. Sealing
-    // the next fresh packet number still works.
+    // The slide that retires packet 0 joins its leaving packet onto the
+    // range already held, so the table has a free slot afterwards. Packet 0
+    // is gone from the table and could be recorded again. The floor must
+    // still refuse it: that nonce was used.
     let mut key = PacketSealingKey::new(&aead::AES_128_GCM, &[3; 16], &[5; 12]).unwrap();
-    let skip = 128u64;
-    let limit = 131_072u64;
-    let mut n = 0u64;
-    while n < limit {
-        if n % skip != skip - 1 {
-            seal(&mut key, n).unwrap();
-        }
-        n += 1;
+    for i in 0..=SEAL_RANGE_LIMIT as u64 {
+        seal(&mut key, i * SEAL_WINDOW).unwrap();
     }
-    seal(&mut key, limit).unwrap();
+    let top = SEAL_RANGE_LIMIT as u64 * SEAL_WINDOW;
+    seal(&mut key, top - SEAL_WINDOW + 1).unwrap();
+    seal(&mut key, top + 1).unwrap();
     assert_eq!(seal(&mut key, 0), Err(Error::MessageLimitReached));
-    assert_eq!(seal(&mut key, limit), Err(Error::MessageLimitReached));
+    seal(&mut key, top + 2).unwrap();
+    assert_eq!(seal(&mut key, top + 2), Err(Error::MessageLimitReached));
 }
 
 /// Against a set of every packet number sealed: runs in order, jumps of a

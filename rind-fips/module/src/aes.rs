@@ -859,9 +859,19 @@ impl QuicSealingKey {
                 if new_ranges > Self::MAX_RANGES {
                     return Err(Error::MessageLimitReached);
                 }
-                self.below
-                    .try_reserve(new_ranges)
-                    .map_err(|_| Error::MessageLimitReached)?;
+                // Reserve only the slots this slide can still hold. Reserving
+                // `new_ranges` on a full table would double its capacity, and
+                // the key would keep that allocation until drop.
+                let have = self.below.len();
+                let grow = have
+                    .saturating_add(new_ranges)
+                    .min(Self::MAX_RANGES)
+                    .saturating_sub(have);
+                if grow > 0 {
+                    self.below
+                        .try_reserve(grow)
+                        .map_err(|_| Error::MessageLimitReached)?;
+                }
                 self.retire_for(new_ranges)?;
                 for old in leaving {
                     if old >= self.floor && self.sealed_in_window(old) {

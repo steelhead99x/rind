@@ -154,9 +154,12 @@ pub const SEAL_WINDOW: u64 = 1024;
 
 /// How many retired ranges one key remembers below [`SEAL_WINDOW`].
 ///
-/// A seal that would remember one more drops the oldest ranges and refuses
-/// every packet number below that floor for the rest of the key's life, so a
-/// fresh packet number still seals and a nonce already used stays unused.
+/// When the window advances and the packet numbers it leaves would be one
+/// range too many, the oldest ranges are dropped and every packet number
+/// below that floor is refused for the rest of the key's life. A fresh
+/// packet number still seals, and a nonce already used stays unused. A late
+/// packet number above the floor can still be refused: the table is full and
+/// it joins no range already held. Eviction is not what refuses that packet.
 /// Same number as the module's `QuicSealingKey::MAX_RANGES`.
 pub const SEAL_RANGE_LIMIT: usize = 1024;
 

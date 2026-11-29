@@ -42,10 +42,11 @@ lab to test.
   `quic::PacketSealingKey` is QUIC's: the module builds each nonce from the
   packet protection IV and the packet number, and seals each packet number
   once, in any order (QUIC senders may seal packet `n + 1` before `n`). It
-  refuses a repeat. Once it holds 1024 retired ranges, a further skipped
-  packet number drops the oldest ranges and refuses every packet number
-  below that floor, so a fresh packet number still seals. One handle tracks
-  that history for the life of a traffic key. Keys live
+  refuses a repeat. When the window advances past 1024 retired ranges, the
+  oldest are dropped and every packet number below that floor is refused, so
+  a fresh packet number still seals. A late packet number above the floor is
+  refused too when the table is full and it joins no range already held.
+  One handle tracks that history for the life of a traffic key. Keys live
   only in memory, so after a restart a new key is established, as IG C.H
   requires. A seal that fails zeroes its buffer, as aws-lc's does.
 
