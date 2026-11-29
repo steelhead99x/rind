@@ -1826,7 +1826,13 @@ which restate VG's theorems and from which `seal_ifma_spec` and
 length, so the theorems earn the ✓ there. VG's open leaves zeros where the
 tag is wrong and aws-lc's the plaintext; the `mid` glue zeroes it either way.
 CPUs that fail the check and lack SSE4.1 run the separate ChaCha20 and
-Poly1305 passes, which no theorem here covers. `AeadDispatch` models
+Poly1305 passes. `Rind/X86_64/ChaCha20Poly1305Separate.lean` proves that glue:
+the 32-byte Poly1305 key through `cipher_short_spec` (the counter
+`cipher_all_spec` drops), the message through `cipher_all_spec`, and the
+Poly1305 calls as the hypothesis `Poly1305Mac`, so it does not earn a ✓.
+`seals_separate` and `opens_separate` are `Seals` and `Opens`, and the AEAD
+API, XChaCha included, follows. Scalar `add`/`mul`/`full_reduce` and
+`poly1305_sse2::blocks` are not proved. `AeadDispatch` models
 `RandomizedNonceKey`, which reaches the system's random source, and
 `Rind/ChaCha20Poly1305Test.lean` checks `Rind/Spec.lean`'s transliterations
 against RFC 8439's and draft-irtf-cfrg-xchacha-03's test vectors.
@@ -2095,7 +2101,11 @@ these quests prove its code, whose proofs then run on this translation:
   [the construction](/quest/m4/verified/mlkem-construction.md), and
   [the portable arithmetic](/quest/m4/verified/mlkem-portable.md);
 - ChaCha20-Poly1305:
-  [Graviola's Poly1305 and the separate-pass glue](/quest/m5/verified/chacha20-poly1305-portable.md);
+  [Graviola's Poly1305 and the separate-pass glue](/quest/m5/verified/chacha20-poly1305-portable.md).
+  On x86_64 the glue is `Rind/X86_64/ChaCha20Poly1305Separate.lean`: ChaCha20
+  of both calls is `cipher_short_spec` and `cipher_all_spec`, and Poly1305 is
+  the hypothesis `Poly1305Mac`, so there is no ✓. `poly1305_sse2::blocks`
+  stays opaque.
 - AES and AES-GCM: rind's `aes_nohw.c` and `gcm_nohw.c` ports, in
   [x86_64 without AES-NI](/quest/m5/verified/x86-no-aesni.md), whose source
   `Rind/Armv7/` proves in 32-bit words;

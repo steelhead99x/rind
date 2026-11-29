@@ -197,7 +197,11 @@ seal and open, behind one wrapper each, whose contracts
 `Rind.X86_64.VgChaCha20Poly1305` restates; aws-lc's
 one-pass seal and open, behind their Rust wrapper, whose contract
 `Rind.X86_64.ChaCha20Poly1305`'s `OnePass` states as a hypothesis; and the
-separate passes CPUs without SSE4.1 run, which no theorem is about. -/
+separate passes CPUs without SSE4.1 run. Those are translated.
+`Rind.X86_64.ChaCha20Poly1305Separate` proves their glue from
+`cipher_all_spec` and `cipher_short_spec`, assuming `Poly1305Mac` for
+Graviola's Poly1305, scalar limbs and `poly1305_sse2::blocks` included.
+Nothing states what `blocks` itself computes. -/
 
 opaque low.x86_64.cpu.HaveVgChaCha20Poly1305.check_seal
   : Std.Usize → Result (Option low.x86_64.cpu.HaveVgChaCha20Poly1305)
@@ -220,13 +224,14 @@ opaque low.x86_64.chacha20poly1305.one_pass
     Std.Array Std.U8 12#usize → Slice Std.U8 → Slice Std.U8 → Bool →
     Result ((Std.Array Std.U8 16#usize) × (Slice Std.U8))
 
-opaque low.generic.chacha20poly1305.seal
-  : Std.Array Std.U8 32#usize → Std.Array Std.U8 12#usize → Slice Std.U8 → Slice Std.U8 →
-    Result ((Std.Array Std.U8 16#usize) × (Slice Std.U8))
-
-opaque low.generic.chacha20poly1305.open
-  : Std.Array Std.U8 32#usize → Std.Array Std.U8 12#usize → Slice Std.U8 → Slice Std.U8 →
-    Std.Array Std.U8 16#usize → Result (Bool × (Slice Std.U8))
+/-- `poly1305_sse2::blocks`: the SSE2 lanes, two at a time from eight blocks.
+Below that it returns its blocks and leaves the accumulator, which the
+scalar loop then takes. No theorem states it. -/
+opaque low.x86_64.poly1305_sse2.blocks
+  : Std.Array Std.U64 3#usize → Std.Array Std.U64 2#usize → Option low.x86_64.poly1305_sse2.Powers →
+    Slice (Std.Array Std.U8 16#usize) →
+    Result ((Slice (Std.Array Std.U8 16#usize)) × (Std.Array Std.U64 3#usize) ×
+      (Option low.x86_64.poly1305_sse2.Powers))
 
 /-! `cipher::ChaCha20`'s routines: pyca/verified-garbage's, behind one
 wrapper each, whose contracts `Rind.X86_64.VgChaCha20` restates, and aws-lc's

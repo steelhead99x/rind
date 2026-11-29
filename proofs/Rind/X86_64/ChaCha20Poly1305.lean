@@ -23,7 +23,10 @@ structured copy of aws-lc's, which the theorems take as the hypothesis
 `Rind.X86_64.ChaCha20Poly1305Asm` proves the copy constant-time, but no
 proof covers what any of them computes yet, so on those CPUs no theorem here
 earns the ✓. CPUs that
-fail both run the separate passes, which no theorem here covers yet.
+fail both run the separate passes. `Rind.X86_64.ChaCha20Poly1305Separate`
+proves those from `cipher_short_spec`, `cipher_all_spec`, and `Poly1305Mac`,
+which stands in for Graviola's Poly1305, so that proof does not earn a ✓
+either. This file does not import it: `VgChaCha20` already imports this one.
 -/
 
 namespace rind.x86_64

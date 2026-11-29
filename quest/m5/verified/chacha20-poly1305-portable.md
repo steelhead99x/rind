@@ -1,5 +1,11 @@
 # [L] ChaCha20-Poly1305 is proven on x86_64 without SSE4.1
 
+## Done / Left
+
+Done: x86_64 `admin/prove` extracts Graviola's scalar Poly1305 and the separate-pass glue; SSE2 `poly1305_sse2::blocks` and `Powers` stay opaque. `FunsExternal` no longer opaques `low::generic::chacha20poly1305::{seal,open}`. `cipher_short_spec` records the block counter `cipher_all_spec` drops, for buffers shorter than 65 bytes, which the 32-byte Poly1305 key is. `Rind/X86_64/ChaCha20Poly1305Separate.lean` reduces seal and open to that, `cipher_all_spec`, and `Poly1305Mac`, and `seals_separate` / `opens_separate` are `Seals` / `Opens` under `RunsSeparateSeal` / `RunsSeparateOpen`, so the AEAD API, XChaCha included, applies. The Linux SSSE3 object only; Apple's copy is left out. No `benchmarks/verified.toml` row: a `[[verified]]` row is treated as a ✓, and `Poly1305Mac` is a hypothesis. `cipher_short_spec` and the glue were typechecked against a focused Charon/Aeneas extract, not a lake build of the full `Funs.lean`.
+
+Left: scalar `add` / `mul` / `full_reduce` / `read64` / the blockwise loop against RFC 8439 (the debug `massert`s included); `poly1305_sse2::blocks` (eight blocks and up) is unproved, so long messages are not covered; `Poly1305Mac` is a hypothesis, therefore no ✓. The glue was not lake-checked against a full x86_64 `Funs.lean`. fork/main still calls generic HACL* ChaCha20, not `cipher_nohw`.
+
 ## Goal
 
 ChaCha20-Poly1305 and XChaCha20-Poly1305 earn the ✓ on x86_64 CPUs without SSE4.1 (Core 2, Nehalem, and SSE2-only virtual CPUs), where rind runs ChaCha20 and Poly1305 in separate passes, in rind's `x86_64-unknown-linux-gnu` build: the SSSE3 ChaCha20 an x86_64 Mac assembles is Apple's copy, which the proof does not cover and this quest leaves out.

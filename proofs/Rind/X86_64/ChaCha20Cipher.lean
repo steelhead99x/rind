@@ -252,6 +252,59 @@ theorem cipher_all_spec (hu : ∃ s, VgState.uninit = ok s)
     · exact avx2.kernel _ _ _ hl
     · exact generic.cipher_spec _ _ _
 
+/-- A buffer shorter than one block and the 65-byte kernel threshold, which the
+Poly1305 key is: every arm is HACL*'s rounds, and the block counter is the
+wrapping add `cipher_all_spec` drops. From counter 0, 32 bytes advance it to
+1. -/
+theorem cipher_short_spec (c : low.x86_64.chacha20.ChaCha20) (buffer : Slice U8)
+    (hshort : buffer.length < 65) :
+    low.x86_64.chacha20.ChaCha20.cipher c buffer ⦃ c' r =>
+      bvs r.val = chacha20.encrypt (wordBytes c.key.val) c.counter_nonce.val[0]!.bv
+        (wordBytes (c.counter_nonce.val.drop 1)) (bvs buffer.val) ∧
+      c'.key = c.key ∧ c'.vg = c.vg ∧ c'.ssse3 = c.ssse3 ∧
+      c'.counter_nonce = c.counter_nonce.set 0#usize
+        ⟨c.counter_nonce.val[0]!.bv + BitVec.ofNat 32 ((buffer.length + 63) / 64)⟩ ⦄ := by
+  unfold low.x86_64.chacha20.ChaCha20.cipher
+  refine WP.spec_bind (Pₘ := fun b1 : Slice U8 => bvs b1.val = chacha20.encrypt (wordBytes c.key.val)
+    c.counter_nonce.val[0]!.bv (wordBytes (c.counter_nonce.val.drop 1)) (bvs buffer.val)) ?_ ?_
+  rotate_left
+  · intro b1 hb1
+    have hk : (wordBytes c.key.val).length = 32 := by simp [length_wordBytes]
+    have hn : (wordBytes (c.counter_nonce.val.drop 1)).length = 12 := by simp [length_wordBytes]
+    have hlen1 : b1.length = buffer.length := by
+      have h := congrArg List.length hb1
+      simp only [bvs, List.length_map] at h
+      rw [vg.length_encrypt _ _ _ _ hk hn] at h
+      simpa [Slice.length] using h
+    simp only [core.num.Usize.div_ceil, lift, show ¬ (64#usize : Usize).val = 0 by decide, ↓reduceDIte,
+      bind_ok]
+    step*
+    refine ⟨hb1, ?_⟩
+    have hi : i = c.counter_nonce.val[0]! := by
+      rw [i_post]; exact (getElem!_pos _ _ _).symm
+    have hdiv : ((b1.len.val + 64 - 1) / 64) = (buffer.length + 63) / 64 := by
+      have hlenv : b1.len.val = b1.length := by simp [Slice.length]
+      omega
+    rw [counter_nonce_post, hi]
+    apply congrArg (fun x => c.counter_nonce.set 0#usize x)
+    simp only [hdiv, core.num.U32.wrapping_add, UScalar.wrapping_add, UScalar.cast_bv_eq]
+    apply UScalar.eq_of_val_eq
+    simp only [UScalar.val, BitVec.toNat_add, BitVec.toNat_setWidth, UScalar.ofNatCore,
+      BitVec.toNat_ofFin, BitVec.toNat_ofNat, UScalarTy.U32_numBits_eq]
+  rcases hvg : c.vg with _ | v
+  · rcases hss : c.ssse3 with _ | t
+    · exact generic.cipher_spec _ _ _
+    · simp only
+      split
+      · exfalso; scalar_tac
+      · exact generic.cipher_spec _ _ _
+  · simp only
+    split
+    · exfalso; scalar_tac
+    split
+    · exfalso; scalar_tac
+    · exact generic.cipher_spec _ _ _
+
 /-! ## The API, `mid::chacha20` -/
 
 /-- rind runs ChaCha20 on this CPU: the entry guard admits the call, a VG state
