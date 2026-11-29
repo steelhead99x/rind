@@ -13,7 +13,7 @@ capability, Android Learn and Contender feature, and saved report.
   builds. Use the site and accessibility improvements that fit that identity
   from [#350](https://github.com/steelhead99x/rind/pull/350) and preserve the
   Android asset handling from [#344](https://github.com/steelhead99x/rind/pull/344).
-- Preserve the runner and launch fixes from [#347](https://github.com/steelhead99x/rind/pull/347)
+- Preserve the runner and launch fixes from [#371](https://github.com/steelhead99x/rind/pull/371)
   and the iOS Run again fix from [#362](https://github.com/steelhead99x/rind/pull/362).
 - Carry the full Contribute epic from [#368](https://github.com/steelhead99x/rind/pull/368)
   and the current catalog implementation from [#369](https://github.com/steelhead99x/rind/pull/369).
