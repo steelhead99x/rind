@@ -1075,8 +1075,12 @@ bound, for 96-bit IVs and full tags, with AES-128 and AES-256. Every 256- and 51
 dependency. There is also an optional AVX-512 by-16 AES-CTR
 and GHASH.  It uses dynamic CPU feature detection, so AVX-512 is not required at runtime.
 On cores with VAES, BoringSSL's kernels, which interleave AES-CTR and GHASH, take
-long messages: its 512-bit kernel from 2 KB where the CPU has AVX-512 (the by-16
-path is quicker below that), and its 256-bit kernel from 256 bytes otherwise.
+long messages: its 512-bit kernel from 2 KB on Intel and on Zen 4, and from
+512 bytes on Zen 5 (family 1Ah), where a Ryzen 9 9950X
+([#1139](https://github.com/kixel-ai/rind/pull/1139)) ran AES-128 slower at
+256 bytes (1.04×) and all three key sizes faster from 512 bytes. The by-16
+path is quicker below that threshold, which is fixed when the key is built.
+Its 256-bit kernel runs from 256 bytes on cores without AVX-512.
 On Zen 5, messages of 6 KB or more with a 96-bit nonce run [verified-garbage]'s
 AVX-512 seal and open instead, which took 0.85-1.01x the 512-bit kernel's
 time there from 6 to 64 KB, but 1.02-1.25x at 2 to 5 KB. Their key context

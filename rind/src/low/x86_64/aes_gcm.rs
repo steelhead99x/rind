@@ -169,9 +169,9 @@ fn cipher<const ENC: bool>(
         return composed::<ENC>(key, ghash, initial_counter, aad, cipher_inout);
     };
     let table = match ghash.table {
-        GhashTable::Avx512(GhashTableAvx512 { vaes, .. })
-            if len >= AVX512_KERNEL_MINIMUM_CIPHER_LEN =>
-        {
+        GhashTable::Avx512(GhashTableAvx512 {
+            vaes, kernel_from, ..
+        }) if len >= *kernel_from => {
             ghash.add(aad);
             return vaes.cipher::<ENC>(hw_key, initial_counter, ghash, cipher_inout);
         }
@@ -546,8 +546,11 @@ fn _cipher_avx512<const ENC: bool>(
 const AVX512_MINIMUM_CIPHER_LEN: usize = 16 * 16;
 
 /// How many message bytes BoringSSL's 512-bit kernel needs to beat the AVX512
-/// by-16 impl: its interleaved AES and GHASH win on long messages, but its
-/// setup costs more on short ones.
+/// by-16 impl on Intel and on Zen 4. Zen 5 stores 512 on
+/// [`GhashTableAvx512::kernel_from`] instead: at 256 bytes AES-128 was slower
+/// there, and from 512 bytes AES-128, AES-192, and AES-256 won
+/// ([kixel-ai/rind#1139](https://github.com/kixel-ai/rind/pull/1139)).
+/// The proofs of the by-16 tier still name this constant.
 const AVX512_KERNEL_MINIMUM_CIPHER_LEN: usize = 2048;
 
 /// The message length from which pyca/verified-garbage's AES-GCM seals and
