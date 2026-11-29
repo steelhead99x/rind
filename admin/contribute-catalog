@@ -28,15 +28,33 @@ def github_pages(endpoint, **filters):
     return [entry for page in pages for entry in page]
 
 
-def from_repository(pr, repository):
-    """True when the PR's head commit is on `repository`, not another fork."""
+def from_repository(pr, repo_id):
+    """True when the PR's head commit is on this repository, not another fork.
+
+    GitHub's API accepts any capitalization of OWNER/NAME and returns the
+    repository's canonical name, so the head is matched by repository id.
+    """
     repo = (pr.get("head") or {}).get("repo") or {}
-    return repo.get("full_name") == repository
+    return repo.get("id") == repo_id
+
+
+def waiting(lines):
+    """True when a real `## Waiting` heading is present, not one inside a fence."""
+    fenced = False
+    for line in lines:
+        if line.startswith("```"):
+            fenced = not fenced
+            continue
+        if not fenced and line == "## Waiting":
+            return True
+    return False
 
 
 def catalog(repository, checkout):
     endpoint = f"repos/{repository}"
-    branch = github(endpoint)["default_branch"]
+    meta = github(endpoint)
+    repo_id = meta["id"]
+    branch = meta["default_branch"]
     ref = f"{endpoint}/git/ref/heads/{quote(branch, safe='/')}"
     revision = github(ref)["object"]["sha"]
     git = ("git", "-C", str(checkout))
@@ -62,7 +80,7 @@ def catalog(repository, checkout):
     for pr in sorted(github_pages(pulls, state="open"), key=lambda pr: pr["number"]):
         # Branch names are not unique across forks. A PR opened from somewhere
         # else with the same head ref does not claim this repository's quest.
-        if not from_repository(pr, repository):
+        if not from_repository(pr, repo_id):
             continue
         open_prs.setdefault(pr["head"]["ref"], pr["html_url"])
 
@@ -71,7 +89,6 @@ def catalog(repository, checkout):
         for branch in github_pages(f"{endpoint}/branches")
         if branch["name"].startswith("quest/")
     }
-    owner = repository.split("/")[0]
 
     quests = []
     for entry in ranked:
@@ -83,16 +100,14 @@ def catalog(repository, checkout):
         if pr_url:
             claim = {"kind": "pull_request", "url": pr_url}
         elif claim_branch in branches:
-            closed = [
-                pr for pr in github_pages(pulls, state="closed", head=f"{owner}:{claim_branch}")
-                if from_repository(pr, repository)
-            ]
-            if not any(pr["merged_at"] and pr["head"]["sha"] == branches[claim_branch] for pr in closed):
-                claim = {"kind": "branch", "ref": claim_branch}
+            # The ref is still there, so a runner cannot reserve it, whether or
+            # not a pull request for it has merged. It stays unavailable until
+            # that ref is removed.
+            claim = {"kind": "branch", "ref": claim_branch}
         quests.append({
             "path": path,
             "title": re.sub(r"^# (?:\[[A-Z]+\] )?", "", next(line for line in document if line.startswith("# "))),
-            "waiting": "## Waiting" in document,
+            "waiting": waiting(document),
             "dependents": entry["dependents"],
             "hosts": entry["hosts"],
             "claim": claim,
