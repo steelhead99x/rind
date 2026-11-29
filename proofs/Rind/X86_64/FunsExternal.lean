@@ -178,7 +178,8 @@ opaque low.x86_64.aes_gcm_vg.LazyVgKey.wipe
   : low.x86_64.aes_gcm_vg.LazyVgKey → Result low.x86_64.aes_gcm_vg.LazyVgKey
 
 opaque low.x86_64.aes_gcm_vg.LazyVgKey.get
-  : low.x86_64.aes_gcm_vg.LazyVgKey → low.x86_64.aes.HwKey → Result low.x86_64.aes_gcm_vg.VgKey
+  : low.x86_64.aes_gcm_vg.LazyVgKey → low.x86_64.aes.HwKey →
+    Result (Option low.x86_64.aes_gcm_vg.VgKey)
 
 opaque low.x86_64.aes_gcm_vg.VgKey.seal
   : low.x86_64.aes_gcm_vg.VgKey → Std.Array U8 12#usize → Slice U8 → Slice U8 →
