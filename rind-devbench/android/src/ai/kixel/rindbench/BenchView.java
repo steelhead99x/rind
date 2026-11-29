@@ -28,13 +28,17 @@ import android.widget.TextView;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
+import android.system.ErrnoException;
+import android.system.Os;
+import android.system.OsConstants;
+import android.system.StructPollfd;
+
+import java.io.FileDescriptor;
 import java.io.File;
 import java.net.Inet6Address;
 import java.net.InetAddress;
 import java.net.NetworkInterface;
 import java.net.SocketException;
-import java.net.InetSocketAddress;
-import java.net.Socket;
 import java.net.UnknownHostException;
 import java.util.ArrayList;
 import java.util.Iterator;
@@ -1133,7 +1137,7 @@ final class BenchView extends LinearLayout {
     private QueuedRun launchProbeRun;
     private int launchProbeTicket;
     private boolean launchProbeStop;
-    private Socket launchSocket;
+    private FileDescriptor launchSocket;
     private CancellationSignal launchDns;
     private int launchManualTicket;
     private List<String> launchManualLibs, launchManualSecs;
@@ -1192,8 +1196,8 @@ final class BenchView extends LinearLayout {
 
     private static final class CollectorResult {
         final String[] endpoint;
-        final Socket socket;
-        CollectorResult(String[] endpoint, Socket socket) {
+        final FileDescriptor socket;
+        CollectorResult(String[] endpoint, FileDescriptor socket) {
             this.endpoint = endpoint;
             this.socket = socket;
         }
@@ -1223,14 +1227,20 @@ final class BenchView extends LinearLayout {
             if (!ticketLive(launch, ticket)) return null;
             if (addr == null) continue;
             if (!launch) return new CollectorResult(c, null);
-            Socket s = new Socket();
+            FileDescriptor s;
+            try {
+                int family = addr instanceof Inet6Address ? OsConstants.AF_INET6 : OsConstants.AF_INET;
+                s = Os.socket(family, OsConstants.SOCK_STREAM, 0);
+            } catch (ErrnoException e) {
+                continue;
+            }
             if (!armLaunchSocket(ticket, s)) {
-                try { s.close(); } catch (Exception ignored) {}
+                closeSocket(s);
                 return null;
             }
             boolean keep = false;
             try {
-                s.connect(new InetSocketAddress(addr, port), 2000);
+                if (!connect(s, addr, port, ticket)) continue;
                 if (!ticketLive(launch, ticket)) return null;
                 String address = addr.getHostAddress();
                 if (addr instanceof Inet6Address && ((Inet6Address) addr).getScopeId() > 0) {
@@ -1241,12 +1251,38 @@ final class BenchView extends LinearLayout {
                 CollectorResult result = new CollectorResult(new String[]{address, c[1]}, s);
                 keep = true;
                 return result;
-            } catch (Exception ignored) {
+            } catch (ErrnoException ignored) {
             } finally {
                 if (!keep) disarmLaunchSocket(s);
             }
         }
         return ticketLive(launch, ticket) ? LOCAL_COLLECTOR : null;
+    }
+
+    private boolean connect(FileDescriptor fd, InetAddress address, int port, int ticket)
+            throws ErrnoException {
+        Os.fcntlInt(fd, OsConstants.F_SETFL, OsConstants.O_NONBLOCK);
+        try {
+            Os.connect(fd, address, port);
+            return true;
+        } catch (ErrnoException e) {
+            if (e.errno != OsConstants.EINPROGRESS) throw e;
+        }
+        StructPollfd poll = new StructPollfd();
+        poll.fd = fd;
+        poll.events = (short) OsConstants.POLLOUT;
+        long end = android.os.SystemClock.elapsedRealtime() + 2000;
+        while (ticketLive(true, ticket)) {
+            long left = end - android.os.SystemClock.elapsedRealtime();
+            if (left <= 0) break;
+            if (Os.poll(new StructPollfd[]{poll}, (int) Math.min(50, left)) == 0) continue;
+            return Os.getsockoptInt(fd, OsConstants.SOL_SOCKET, OsConstants.SO_ERROR) == 0;
+        }
+        return false;
+    }
+
+    private static void closeSocket(FileDescriptor fd) {
+        if (fd != null && fd.valid()) try { Os.close(fd); } catch (ErrnoException ignored) {}
     }
 
     private boolean ticketLive(boolean launch, int ticket) {
@@ -1256,7 +1292,7 @@ final class BenchView extends LinearLayout {
         synchronized (screenProbeLock) { return ticket == screenProbeTicket && !screenProbeStop; }
     }
 
-    private boolean armLaunchSocket(int ticket, Socket s) {
+    private boolean armLaunchSocket(int ticket, FileDescriptor s) {
         synchronized (launchProbeLock) {
             if (ticket != launchProbeTicket) return false;
             launchSocket = s;
@@ -1264,17 +1300,20 @@ final class BenchView extends LinearLayout {
         }
     }
 
-    private void disarmLaunchSocket(Socket s) {
-        synchronized (launchProbeLock) { if (launchSocket == s) launchSocket = null; }
-        try { s.close(); } catch (java.io.IOException ignored) {}
+    private void disarmLaunchSocket(FileDescriptor s) {
+        synchronized (launchProbeLock) {
+            if (launchSocket != s) return;  // cancellation already closed it
+            launchSocket = null;
+            closeSocket(s);
+        }
     }
 
     private void cancelLaunchIo() {
         if (launchDns != null) launchDns.cancel();
         launchDns = null;
-        Socket s = launchSocket;
+        FileDescriptor s = launchSocket;
         launchSocket = null;
-        if (s != null) try { s.close(); } catch (Exception ignored) {}
+        closeSocket(s);
     }
 
     private void cancelScreenIo() {
@@ -1506,10 +1545,7 @@ final class BenchView extends LinearLayout {
             int collectorFd = -1;
             if (target.socket != null) {
                 try {
-                    ParcelFileDescriptor pfd = ParcelFileDescriptor.fromSocket(target.socket);
-                    // API 26–28 wrap the Socket's descriptor; detach only a true duplicate.
-                    if (Build.VERSION.SDK_INT < 29) pfd = pfd.dup();
-                    try (ParcelFileDescriptor owned = pfd) {
+                    try (ParcelFileDescriptor owned = ParcelFileDescriptor.dup(target.socket)) {
                         collectorFd = owned.detachFd();
                     }
                 } catch (java.io.IOException | java.io.UncheckedIOException e) {
