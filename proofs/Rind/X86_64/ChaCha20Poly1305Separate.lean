@@ -83,25 +83,25 @@ theorem bvs_nonce_at (nonce : List U8) (hn : nonce.length = 12) :
     List.take_of_length_le (by simp [hn])
   simp [htake, List.append_nil]
 
-def leBytes (len : Usize) : Result (Slice U8) := do
+def lenLeBytes (len : Usize) : Result (Slice U8) := do
   let i ← lift (UScalar.cast .U64 len)
   let a ← lift (core.num.U64.to_le_bytes i)
   lift (Array.to_slice a)
 
-theorem bind_leBytes {α} (p : low.generic.poly1305.Poly1305) (len : Usize)
+theorem bind_lenLeBytes {α} (p : low.generic.poly1305.Poly1305) (len : Usize)
     (k : low.generic.poly1305.Poly1305 → Result α) :
     Aeneas.Std.bind (lift (UScalar.cast .U64 len)) (fun i =>
       Aeneas.Std.bind (lift (core.num.U64.to_le_bytes i)) (fun a =>
         Aeneas.Std.bind (lift (Array.to_slice a)) (fun s =>
           Aeneas.Std.bind (p.add_bytes s) (fun p' => k p')))) =
-      Aeneas.Std.bind (leBytes len) (fun s =>
+      Aeneas.Std.bind (lenLeBytes len) (fun s =>
         Aeneas.Std.bind (p.add_bytes s) k) := by
-  unfold leBytes
+  unfold lenLeBytes
   simp only [Aeneas.Std.bind_assoc]
 
-theorem leBytes_spec (len : Usize) :
-    leBytes len ⦃ s => bvs s.val = (BitVec.ofNat 64 len.val).toLEBytes ⦄ := by
-  unfold leBytes
+theorem lenLeBytes_spec (len : Usize) :
+    lenLeBytes len ⦃ s => bvs s.val = (BitVec.ofNat 64 len.val).toLEBytes ⦄ := by
+  unfold lenLeBytes
   step*
   rw [s_post, Array.to_slice, Slice.from_val, a_post, bvs, List.map_map]
   simp only [Function.comp_def, show ∀ x : BitVec 8, (UScalar.mk x : U8).bv = x from fun _ => rfl]
@@ -352,10 +352,10 @@ theorem generic_cipher_spec
     UScalar.eq_of_val_eq (by simp [Slice.length, hctlen])
   obtain ⟨padA, hpadA, hpadAp⟩ := wp_spec_eq_ok _ _ (padBytes_spec aad.len)
   rcases hpadAp with ⟨hpadAb, -⟩
-  obtain ⟨lenA, hlenA, hlenAb⟩ := wp_spec_eq_ok _ _ (leBytes_spec aad.len)
+  obtain ⟨lenA, hlenA, hlenAb⟩ := wp_spec_eq_ok _ _ (lenLeBytes_spec aad.len)
   obtain ⟨padC, hpadC, hpadCp⟩ := wp_spec_eq_ok _ _ (padBytes_spec ct.len)
   rcases hpadCp with ⟨hpadCb, -⟩
-  obtain ⟨lenC, hlenC, hlenCb⟩ := wp_spec_eq_ok _ _ (leBytes_spec ct.len)
+  obtain ⟨lenC, hlenC, hlenCb⟩ := wp_spec_eq_ok _ _ (lenLeBytes_spec ct.len)
   have hA16 := pad_is_pad16 aad padA hpadAb
   have hC16 := pad_is_pad16 ct padC hpadCb
   have hAlen := le_is_len aad lenA hlenAb
@@ -365,7 +365,7 @@ theorem generic_cipher_spec
   have hCleni := le_is_len inout lenC (by rw [hlenCb, hlenEq])
   cases «seal» with
   | true =>
-    simp only [eq_self, ite_true, hcipher, hpadA, bind_leBytes, hlenA, bind_ok, uncurry_apply_pair,
+    simp only [eq_self, ite_true, hcipher, hpadA, bind_lenLeBytes, hlenA, bind_ok, uncurry_apply_pair,
       Aeneas.Std.bind_assoc, hpadC, hlenC]
     rw [macRun_ok]
     change ((do
@@ -380,7 +380,7 @@ theorem generic_cipher_spec
     refine (WP.spec_ok _).2 ⟨hct', hctlen, ?_⟩
     rw [htag, hpk]
   | false =>
-    simp only [Bool.false_eq_true, ite_false, hcipher, hpadA, bind_leBytes, hlenA, bind_ok,
+    simp only [Bool.false_eq_true, ite_false, hcipher, hpadA, bind_lenLeBytes, hlenA, bind_ok,
       uncurry_apply_pair, Aeneas.Std.bind_assoc, hpadC, hlenC]
     rw [macRun_ok]
     change ((do
