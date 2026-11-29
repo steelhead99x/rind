@@ -42,22 +42,82 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
+      # Only main's merge queue writes the runner's persistent mbx store: a
+      # maintainer picked each group's PR, so nothing unreviewed writes it.
+      # The job already admits only merge_group; this also pins the caller
+      # and main's queue, as moq's rust-cache action does.
+      - name: Require main's merge queue
+        if: ${{ !(github.workflow == 'Queue' && startsWith(github.ref, 'refs/heads/gh-readonly-queue/main/')) }}
+        run: |
+          echo "::error::The persistent mbx store requires Queue on main's merge queue." >&2
+          exit 1
+      # mbx keys every compilation on its compiler, target, and inputs, so the
+      # runner's store serves the next group without a cache key of ours. The
+      # host's ci-runners.nix supplies the store and collects it at job
+      # boundaries. 1.31.0, not 1.30.0: 1.30 bypasses a target crate whose
+      # rustflags it did not model (jdx/mr-boxington#1003), and before 1.31.0
+      # target seeding recreated a nested target directory without the
+      # CACHEDIR.TAG `cargo clean` needs (jdx/mr-boxington#993). rust2's queue
+      # pins the same action and version. The action downloads it.
+      - uses: jdx/mr-boxington-action@b3ef673bd77c5426927fe8836c6185cdae04c2dd # v1.7.4
+        id: mbx
+        with:
+          version: 1.31.0
+          backend: local
+      # The runner keeps managed targets across jobs, and Cargo trusts the
+      # outputs it finds there. State another mbx version left is not trusted,
+      # so it goes before the first build on a new version; the shared store
+      # stays.
+      - name: Drop another mbx version's private state
+        env:
+          VERSION: ${{ steps.mbx.outputs.mbx-version }}
+        run: |
+          : "${VERSION:?the mbx action reported no version}"
+          stamp="$HOME/.cache/rind-mbx-versions$RUNNER_WORKSPACE"
+          if [ "$(cat "$stamp" 2>/dev/null)" != "$VERSION" ]; then
+            mbx clean --under "$RUNNER_WORKSPACE"
+            mkdir -p "${stamp%/*}"
+            printf '%s\n' "$VERSION" > "$stamp"
+          fi
+      # The shim is how mbx reaches Cargo; the action only puts `mbx` on PATH.
+      # flake.nix finds the shim through `mbx setup --status` and puts it
+      # ahead of the dev shell's toolchain. The shim existing is the
+      # assertion: a setup that did nothing would build cold and still pass.
+      - name: Cargo shim
+        run: |
+          mbx setup --yes
+          shim=$(mbx setup --status 2>/dev/null | sed -n '1s/.*: //p' || true)
+          if [ ! -e "$shim" ]; then
+            echo "::error::mbx setup installed no Cargo shim: $(mbx setup --status 2>&1)"
+            exit 1
+          fi
       - name: Check and test the merge group
         # Every group waits on this build, so it waits only for memory, never
-        # behind the host's agent load.
+        # behind the host's agent load. A cancel or timeout signals only the
+        # step's own process, so exec hands the TERM to the build.
         env:
           QUEST_GATE_PRIORITY: 1
-        run: nix develop --command quest gate just ci "$BASE"
+        run: exec nix develop --command quest gate just ci "$BASE"
       # Cargo's per-crate timings of the group's build, so a compile-time
       # regression shows without profiling by hand. A diagnostic, so a failed
-      # upload never fails the group.
+      # upload never fails the group. mbx's managed target is a symlink to a
+      # store outside the workspace, which the upload refuses, so copy the
+      # files in first. Without a managed target the same path is a real
+      # directory and the copy still works.
+      - name: Stage build timings
+        if: ${{ !cancelled() }}
+        run: |
+          mkdir -p cargo-timings
+          if compgen -G 'target/cargo-timings/cargo-timing-*.html' >/dev/null; then
+            cp -L target/cargo-timings/cargo-timing-*.html cargo-timings/
+          fi
       - name: Upload build timings
         if: ${{ !cancelled() }}
         continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: cargo-timings
-          path: target/cargo-timings/cargo-timing-*.html
+          path: cargo-timings/cargo-timing-*.html
           if-no-files-found: ignore
           retention-days: 14
 
