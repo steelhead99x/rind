@@ -950,6 +950,11 @@ theorem avx512_kernel_len : low.x86_64.aes_gcm.AVX512_KERNEL_MINIMUM_CIPHER_LEN 
   unfold low.x86_64.aes_gcm.AVX512_KERNEL_MINIMUM_CIPHER_LEN
   rfl
 
+/- Zen 5 does not use that constant. `GhashTableAvx512.kernel_from` is 512
+there and 2048 on Intel and Zen 4, chosen when the key is built. This file
+still proves the by-16 tier below 2048. The split below 512 on Zen 5, and the
+VAES kernel above the table's threshold, belong to the VAES proof. -/
+
 /-- `cipher` on the AVX-512 tier, below the 2048 bytes from which it runs the
 VAES kernel: `_cipher_avx512` from 256 bytes and `by8` below, each Vale's GCTR
 from the counter after `j0` and GHASH over the AAD's and the ciphertext's

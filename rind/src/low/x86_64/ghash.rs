@@ -245,6 +245,9 @@ pub(crate) struct GhashTableAvx512 {
     /// BoringSSL's 512-bit kernel, for long messages, whose table also holds
     /// the powers the 512-bit multiplies here take.
     pub(crate) vaes: VaesKernel,
+    /// Message bytes from which `vaes` beats the by-16 path. Set once, from
+    /// the CPU, when the key is built.
+    pub(crate) kernel_from: usize,
     /// pyca/verified-garbage's key context, made on first use, for the
     /// messages its AES-GCM is faster at, on the CPUs where it is.
     pub(crate) vg: Option<LazyVgKey>,
@@ -259,6 +262,7 @@ impl GhashTableAvx512 {
         Self {
             clmul,
             vaes,
+            kernel_from: token.kernel_minimum(),
             vg,
             token,
         }

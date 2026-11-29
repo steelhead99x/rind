@@ -186,6 +186,17 @@ impl HaveAvx512ForAesGcm {
         has(FAMILY_1AH).then(|| self.vg_anywhere())
     }
 
+    /// BoringSSL's 512-bit AES-GCM kernel, from this many message bytes.
+    /// Chosen once, at key setup, the way [`Self::vg`] picks a CPU.
+    ///
+    /// Zen 5 (family 1Ah) measured faster from 512 bytes for AES-128, AES-192,
+    /// and AES-256 on a Ryzen 9 9950X; at 256 bytes AES-128 was slower
+    /// (1.04×). Intel and Zen 4 stay at 2048. Zen 4 was not re-measured.
+    pub(crate) fn kernel_minimum(self) -> usize {
+        let _ = self;
+        avx512_aes_gcm_kernel_from(features())
+    }
+
     /// pyca/verified-garbage's AVX-512 AES-GCM, which runs on every CPU this
     /// token is for, whether or not it is faster there.
     pub(crate) fn vg_anywhere(self) -> HaveAvx512ForVgAesGcm {
@@ -196,6 +207,16 @@ impl HaveAvx512ForAesGcm {
             )
         };
         HaveAvx512ForVgAesGcm(())
+    }
+}
+
+/// Message bytes from which BoringSSL's 512-bit AES-GCM kernel beats the
+/// AVX-512 by-16 path, for a `features()` bitset. Zen 5 is family 1Ah.
+pub(crate) fn avx512_aes_gcm_kernel_from(detected: u32) -> usize {
+    if detected & FAMILY_1AH == FAMILY_1AH {
+        512
+    } else {
+        2048
     }
 }
 
@@ -1095,6 +1116,32 @@ mod tests {
         for eax1 in [0x0086_0f01, 0x0000_0f11, 0x0000_1911, 0x0010_0f11] {
             assert_eq!(decode(Registers { eax1, ..zen4 }), 0, "{eax1:#x}");
         }
+    }
+
+    /// Zen 5's AES-GCM 512-bit kernel starts at 512 bytes. Zen 4 and Intel
+    /// stay at 2048. AES-128 was slower at 256 bytes on the Zen 5 measurement.
+    #[test]
+    fn zen5_aes_gcm_kernel_starts_at_512_bytes() {
+        let zen5 = decode(Registers {
+            amd: true,
+            eax1: 0x00b4_0f41,
+            ..Registers::default()
+        });
+        assert_eq!(avx512_aes_gcm_kernel_from(zen5), 512);
+        let zen4 = decode(Registers {
+            amd: true,
+            eax1: 0x00a1_0f11,
+            ..Registers::default()
+        });
+        assert_eq!(avx512_aes_gcm_kernel_from(zen4), 2048);
+        let intel = decode(Registers {
+            intel: true,
+            eax1: 0x000c_0662,
+            ..Registers::default()
+        });
+        assert_eq!(avx512_aes_gcm_kernel_from(intel), 2048);
+        assert_eq!(avx512_aes_gcm_kernel_from(zen5 | AVX512F | VAES), 512);
+        assert_eq!(avx512_aes_gcm_kernel_from(0), 2048);
     }
 
     /// Intel's family 6, models 0xC5 and 0xC6, is Arrow Lake: leaf 1's model
