@@ -51,39 +51,48 @@ def merged_tip_shas(endpoint):
 
 
 def fence(line):
-    """A CommonMark opening fence: its marker and length, or none.
+    """A CommonMark opening fence: its marker, length, and column, or none.
 
     Backtick and tilde fences both count, including one that starts a list
-    item (`- ~~~text`). Quest treats either as a code block, so an example
-    heading inside one is not a real `## Waiting`. The matching close may be
-    indented under that item.
+    item (`- ~~~text` or a nested `  - ~~~text`). Quest treats either as a
+    code block, so an example heading inside one is not a real `## Waiting`.
+    The column is where the fence marker starts, so a close indented under
+    that item still matches.
     """
-    indent = len(line) - len(line.lstrip(" "))
-    if indent > 3:
+    i = 0
+    while i < len(line) and line[i] == " ":
+        i += 1
+    # Four or more spaces with no list marker is an indented code block.
+    if i > 3 and not (i + 1 < len(line) and line[i] in "-+*" and line[i + 1] == " "):
         return None
-    body = line[indent:]
-    if body[:1] in "-+*" and body[1:2] == " ":
-        body = body[2:]
-    marker = body[:1]
+    if i + 1 < len(line) and line[i] in "-+*" and line[i + 1] == " ":
+        i += 2
+    if i >= len(line):
+        return None
+    marker = line[i]
     if marker not in ("`", "~"):
         return None
     length = 0
-    for char in body:
-        if char != marker:
-            break
+    j = i
+    while j < len(line) and line[j] == marker:
         length += 1
+        j += 1
     if length < 3:
         return None
-    if marker == "`" and "`" in body[length:]:
+    if marker == "`" and "`" in line[j:]:
         return None
-    return marker, length
+    return marker, length, i
 
 
-def closes_fence(line, marker, length):
-    indent = len(line) - len(line.lstrip(" "))
-    if indent > 3:
+def closes_fence(line, marker, length, column):
+    """A close whose marker sits at the opening column, plus at most 3 spaces."""
+    if len(line) < column or line[:column].strip() != "":
         return False
-    body = line[indent:]
+    rest = line[column:]
+    extra = len(rest) - len(rest.lstrip(" "))
+    if extra > 3:
+        return False
+    body = rest[extra:]
     count = 0
     for char in body:
         if char != marker:
