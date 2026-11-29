@@ -915,6 +915,44 @@ fn quic_packet_sealing_key_window_slides() {
     }
 }
 
+/// Sparse packet numbers below the window become one retired range each.
+/// Once the key holds [`SEAL_RANGE_LIMIT`] of them, a seal that would add
+/// another fails and leaves that packet number unused.
+#[test]
+fn quic_packet_sealing_key_bounds_retired_ranges() {
+    use aead::quic::{PacketSealingKey, SEAL_RANGE_LIMIT, SEAL_WINDOW};
+
+    let mut key = PacketSealingKey::new(&aead::AES_128_GCM, &[3; 16], &[5; 12]).unwrap();
+    let seal = |key: &mut PacketSealingKey, pn| {
+        key.seal_in_place_separate_tag(pn, b"", &mut [0u8; 4])
+            .map(|_| ())
+    };
+    // Each step is one window above the last, so the previous packet number
+    // falls out of the bitmap as its own range. After `SEAL_RANGE_LIMIT`
+    // such steps the key holds that many ranges and the latest number.
+    for i in 0..=SEAL_RANGE_LIMIT as u64 {
+        seal(&mut key, i * SEAL_WINDOW).unwrap();
+    }
+    let refused = (SEAL_RANGE_LIMIT as u64 + 1) * SEAL_WINDOW;
+    assert_eq!(seal(&mut key, refused), Err(Error::MessageLimitReached));
+    // Still unused: the same call fails the same way, and the number in the
+    // window is still a repeat.
+    assert_eq!(seal(&mut key, refused), Err(Error::MessageLimitReached));
+    let top = SEAL_RANGE_LIMIT as u64 * SEAL_WINDOW;
+    assert_eq!(seal(&mut key, top), Err(Error::MessageLimitReached));
+    // Extending an existing range does not need a new slot.
+    assert_eq!(seal(&mut key, 1), Ok(()));
+    assert_eq!(seal(&mut key, 1), Err(Error::MessageLimitReached));
+    assert_eq!(seal(&mut key, refused), Err(Error::MessageLimitReached));
+    // Filling the gap between the first two ranges frees one slot. The
+    // refused number then seals, and only then is a repeat refused.
+    for pn in 2..SEAL_WINDOW {
+        seal(&mut key, pn).unwrap();
+    }
+    seal(&mut key, refused).unwrap();
+    assert_eq!(seal(&mut key, refused), Err(Error::MessageLimitReached));
+}
+
 /// Against a set of every packet number sealed: runs in order, jumps of a
 /// window or more, revisits inside the window and far below it, and the
 /// ends of `u64`, in a seeded order. A packet number seals exactly when it
@@ -948,11 +986,20 @@ fn quic_packet_sealing_key_refuses_exactly_the_repeats() {
             _ if (r >> 8) % 64 == 0 => u64::MAX - (r >> 16) % 3,
             _ => top.saturating_add(SEAL_WINDOW + (r >> 8) % (3 * SEAL_WINDOW)),
         };
-        let fresh = sealed.insert(pn);
+        let fresh = !sealed.contains(&pn);
         let result = key.seal_in_place_separate_tag(pn, b"", &mut [0u8; 1]);
-        assert_eq!(result.is_ok(), fresh, "step {i}, pn {pn}");
-        if !fresh {
-            assert_eq!(result.err(), Some(Error::MessageLimitReached));
+        if result.is_ok() {
+            assert!(fresh, "step {i}, pn {pn} was already sealed");
+            sealed.insert(pn);
+        } else {
+            // A repeat, or a fresh number the key will not remember because
+            // it already holds `SEAL_RANGE_LIMIT` retired ranges. The fresh
+            // number is not recorded: a later call still sees it as unused.
+            assert_eq!(
+                result.err(),
+                Some(Error::MessageLimitReached),
+                "step {i}, pn {pn}"
+            );
         }
         top = top.max(pn);
         if top > u64::MAX - 8 {

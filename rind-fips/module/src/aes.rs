@@ -713,16 +713,18 @@ free!(rind_fips_tls13_sealing_key_free, Tls13SealingKey);
 /// QUIC may seal packets out of order (a sender seals packet `n + 1` while
 /// another thread still seals `n`), so the module does not demand increasing
 /// packet numbers, as [`Tls13SealingKey`] does. It remembers instead every
-/// packet number it has sealed under the key and refuses only a repeat, as
+/// packet number it has sealed under the key and refuses a repeat, as
 /// rustls's aws-lc-rs provider seals any packet number: the last
 /// [`Self::WINDOW`], the highest included, as a bitmap, and those below them
 /// as sorted, disjoint ranges. A sender that seals in order keeps one range;
 /// each packet number it skips (RFC 9000 section 21.4) and leaves unsealed
-/// as the window passes adds one, 16 bytes, until the key is updated. Under one key a nonce is
-/// therefore never used twice, whatever the order of calls: SP 800-38D
-/// section 8.2.1 requires the invocation field to be unique, which holds for
-/// any one-to-one mapping from packet number to nonce, as XOR with a fixed IV
-/// is.
+/// as the window passes adds one, 16 bytes. A key keeps at most 1024 of
+/// those (`MAX_RANGES`). A seal that would add another is refused before the
+/// key changes, so that packet number's nonce stays unused. Under one key a
+/// nonce is therefore never used twice, whatever the order of calls: SP
+/// 800-38D section 8.2.1 requires the invocation field to be unique, which
+/// holds for any one-to-one mapping from packet number to nonce, as XOR with
+/// a fixed IV is.
 pub struct QuicSealingKey {
     key: aead::Key,
     iv: [u8; 12],
@@ -741,6 +743,11 @@ impl QuicSealingKey {
     /// How many packet numbers the bitmap tracks: `top` and the `WINDOW - 1`
     /// below it.
     const WINDOW: usize = 1024;
+
+    /// Retired ranges kept below the bitmap. Same number as
+    /// `rind_fips::aead::quic::SEAL_RANGE_LIMIT`. A seal that needs one more
+    /// fails and leaves the key unchanged.
+    const MAX_RANGES: usize = 1024;
 
     fn bit(pn: u64) -> (usize, u64) {
         let slot = (pn % Self::WINDOW as u64) as usize;
@@ -783,8 +790,8 @@ impl QuicSealingKey {
     }
 
     /// Takes packet number `pn`, refusing one sealed before. Changes nothing
-    /// when it refuses, including when the module cannot allocate the room
-    /// to remember `pn`.
+    /// when it refuses: the module cannot allocate the room to remember `pn`,
+    /// or remembering it would pass [`Self::MAX_RANGES`].
     fn take(&mut self, pn: u64) -> Result<(), Error> {
         let window = Self::WINDOW as u64;
         match self.top {
@@ -808,6 +815,9 @@ impl QuicSealingKey {
                         }
                         last = Some(old);
                     }
+                }
+                if self.below.len().saturating_add(new_ranges) > Self::MAX_RANGES {
+                    return Err(Error::MessageLimitReached);
                 }
                 self.below
                     .try_reserve(new_ranges)
@@ -833,14 +843,23 @@ impl QuicSealingKey {
                 }
             }
             Some(_) => {
-                // Below the window: refuse a repeat, record anything else.
+                // Below the window: refuse a repeat. Recording a new range
+                // past the bound refuses before the key changes.
                 let at = match self.find_below(pn) {
                     Ok(_) => return Err(Error::MessageLimitReached),
                     Err(at) => at,
                 };
-                self.below
-                    .try_reserve(1)
-                    .map_err(|_| Error::MessageLimitReached)?;
+                let joins_left = at > 0 && self.below[at - 1].1.checked_add(1) == Some(pn);
+                let joins_right =
+                    at < self.below.len() && pn.checked_add(1) == Some(self.below[at].0);
+                if !joins_left && !joins_right && self.below.len() >= Self::MAX_RANGES {
+                    return Err(Error::MessageLimitReached);
+                }
+                if !joins_left && !joins_right {
+                    self.below
+                        .try_reserve(1)
+                        .map_err(|_| Error::MessageLimitReached)?;
+                }
                 self.insert_below(at, pn);
                 return Ok(());
             }

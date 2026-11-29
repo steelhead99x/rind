@@ -149,8 +149,15 @@ impl From<hkdf::Okm<'_, &'static Algorithm>> for HeaderProtectionKey {
 
 /// How many packet numbers a [`PacketSealingKey`] tracks in its bitmap: the
 /// highest sealed and the `SEAL_WINDOW - 1` below it. It keeps those it
-/// sealed further below as ranges, so it refuses none of them but a repeat.
+/// sealed further below as ranges.
 pub const SEAL_WINDOW: u64 = 1024;
+
+/// How many retired ranges one key remembers below [`SEAL_WINDOW`].
+///
+/// A seal that would add another fails with [`super::Error::MessageLimitReached`]
+/// and changes nothing, so that packet number's nonce stays unused.
+/// Same number as the module's `QuicSealingKey::MAX_RANGES`.
+pub const SEAL_RANGE_LIMIT: usize = 1024;
 
 /// An AES-GCM key that seals QUIC packets (RFC 9001 section 5.3), each
 /// packet number once; held in the module, which wipes it on drop.
@@ -160,14 +167,15 @@ pub const SEAL_WINDOW: u64 = 1024;
 /// [`super::TlsRecordSealingKey`], it does not need packet numbers in
 /// increasing order, since QUIC senders may seal packet `n + 1` before `n`:
 /// the module remembers every packet number it has sealed under the key and
-/// refuses only a repeat, as rustls's aws-lc-rs provider seals any packet
+/// refuses a repeat, as rustls's aws-lc-rs provider seals any packet
 /// number. It holds the last [`SEAL_WINDOW`] in a bitmap and those below as
 /// ranges: one while packets are sealed in order, and one more, 16 bytes,
-/// for each packet number skipped and left unsealed below the window. Any `u64` is a
-/// packet number, though QUIC's are below 2^62 (RFC 9000 section 17.1),
-/// since the XOR with the IV is one-to-one on all of them. So no nonce is
-/// used twice under a key, in whatever order the calls come (SP 800-38D
-/// section 8.2.1). Open packets with a [`super::Key`].
+/// for each packet number skipped and left unsealed below the window, up to
+/// [`SEAL_RANGE_LIMIT`]. A seal that would remember one more fails and does
+/// not use that nonce. Any `u64` is a packet number, though QUIC's are below
+/// 2^62 (RFC 9000 section 17.1), since the XOR with the IV is one-to-one on
+/// all of them. So no nonce is used twice under a key, in whatever order the
+/// calls come (SP 800-38D section 8.2.1). Open packets with a [`super::Key`].
 ///
 /// ```
 /// use rind_fips::aead::quic::*;
