@@ -807,6 +807,45 @@ mod tests {
         }
     }
 
+    /// Zen 5's 512-byte cutoff, forced onto an AVX-512 table. The host's own
+    /// cutoff and the Intel SDE rows never cross 512 bytes on that path.
+    #[test]
+    fn zen5_cutoff_matches_the_reference() {
+        let Some(token) = HaveAvx512ForAesGcm::check() else {
+            return;
+        };
+        let Some(hw) = HaveAesHardware::check() else {
+            return;
+        };
+        let key = [0x11u8; 16];
+        let fast = AesKey::new(&key);
+        let h = fast.encrypt_block(&[0; 16]);
+        let fast_table = GhashTable::new(u128::from_be_bytes(h));
+        let mut table = GhashTableAvx512::new(u128::from_be_bytes(h), hw, token);
+        table.kernel_from = 512;
+        table.vg = None;
+        let slow_key = AesKey::new(&key);
+        let slow_table = GhashTable::Avx512(table);
+        for msg_len in [511, 512, 513] {
+            let mut nonce = [0u8; 12];
+            nonce[11] = msg_len as u8;
+            let aad = [7u8; 13];
+            let plain = vec![9u8; msg_len];
+            let mut want = plain.clone();
+            let want_tag = ct::into_public(seal(&fast, &fast_table, &nonce, &aad, &mut want));
+            ct::public_slice(&want);
+            let mut got = plain.clone();
+            let tag = ct::into_public(seal(&slow_key, &slow_table, &nonce, &aad, &mut got));
+            ct::public_slice(&got);
+            assert_eq!(got, want, "{msg_len}");
+            assert_eq!(tag, want_tag, "{msg_len}");
+            let valid = open(&slow_key, &slow_table, &nonce, &aad, &mut got, &want_tag);
+            ct::public_slice(&got);
+            assert!(ct::into_public(valid), "{msg_len}");
+            assert_eq!(got, plain, "{msg_len}");
+        }
+    }
+
     // An IV other than 96 bits hashes to a counter block whose 32-bit
     // counter may wrap within one message, as GCM's increment does mod 2^32
     // without carrying into the rest of the block: on every path, at lengths
