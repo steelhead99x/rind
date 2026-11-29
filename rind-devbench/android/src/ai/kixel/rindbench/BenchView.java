@@ -754,6 +754,8 @@ final class BenchView extends LinearLayout {
      */
     private void reportLayout(String phase) {
         ui.postDelayed(() -> {
+            // A different app or tab can take the window before the delayed layout sample.
+            if (!onScreen || !tabShown || !hasWindowFocus()) return;
             try {
                 List<String> clipped = new ArrayList<>();
                 if (!onView(footer) || !whole(footer)) clipped.add("run controls");
