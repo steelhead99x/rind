@@ -13,10 +13,12 @@ and switch to RindBench by kixel.ai with one launcher on each device.
 - Before removing an old package, export its JSON and JSONL, and archive every
   v13 text capture as a byte-for-byte copy of the original file. `tools/import-device.py`
   skips lines that are not rind-devbench JSON, including RindBench v13's text
-  lines, so those captures are not checked by an import. Verify each archived
-  copy against its original, and use the importer only for JSON and JSONL.
-  Confirm run IDs and contents of those formats, and keep a documented recovery
-  path that includes the archived text.
+  lines, and it only opens a run when it sees a JSONL `start` event, so a
+  standalone `<run_id>.json` can make it exit without writing a report.
+  Verify each archived text copy against its original. Parse each standalone
+  JSON report directly and compare its filename's run ID and its contents
+  against the original. Use the importer only for JSONL captures. Keep a
+  documented recovery path that includes the archived text and the JSON.
 - Test on iPad, iPhone, and Android. Verify Quick and Full, library and section
   pickers, local and collector output, USB and remote runners, refusals and
   restored state, the iOS Run again title, Android Learn, and Contender lookup
