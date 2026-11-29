@@ -1100,7 +1100,8 @@ message: Vale's opens measured 0.95-1.44x its time on Zen 5 (median 1.03x),
 1.00x), and its seals lost on all three.
 Vale's proof covers those short opens' kernel, but not the choice of it,
 which [`proofs/`](proofs/README.md) proves only without VAES. On AVX-512
-cores, `proofs/` proves the by-16 and by-8 paths below 2 KB, given the key
+cores, `proofs/` proves the by-16 and by-8 paths below the key's cutoff
+(`kernel_from`: 2 KB on Intel and Zen 4, 512 bytes on Zen 5), given the key
 powers BoringSSL's setup computes, which nothing proves yet.
 The key picks its kernel once, when it is made.
 
