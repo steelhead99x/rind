@@ -1251,7 +1251,7 @@ final class BenchView extends LinearLayout {
                 CollectorResult result = new CollectorResult(new String[]{address, c[1]}, s);
                 keep = true;
                 return result;
-            } catch (ErrnoException ignored) {
+            } catch (ErrnoException | SocketException ignored) {
             } finally {
                 if (!keep) disarmLaunchSocket(s);
             }
@@ -1260,7 +1260,7 @@ final class BenchView extends LinearLayout {
     }
 
     private boolean connect(FileDescriptor fd, InetAddress address, int port, int ticket)
-            throws ErrnoException {
+            throws ErrnoException, SocketException {
         Os.fcntlInt(fd, OsConstants.F_SETFL, OsConstants.O_NONBLOCK);
         try {
             Os.connect(fd, address, port);
@@ -1276,7 +1276,9 @@ final class BenchView extends LinearLayout {
             long left = end - android.os.SystemClock.elapsedRealtime();
             if (left <= 0) break;
             if (Os.poll(new StructPollfd[]{poll}, (int) Math.min(50, left)) == 0) continue;
-            return Os.getsockoptInt(fd, OsConstants.SOL_SOCKET, OsConstants.SO_ERROR) == 0;
+            // getpeername rejects failed connects, including POLLERR/POLLHUP.
+            Os.getpeername(fd);
+            return true;
         }
         return false;
     }
