@@ -11,6 +11,7 @@ import Rind.X86_64.AesGcm
 import Rind.X86_64.ChaCha20Poly1305
 import Rind.X86_64.VgChaCha20Poly1305
 import Rind.X86_64.ChaCha20Cipher
+import Rind.X86_64.ChaCha20Poly1305Separate
 import Rind.X86_64.GcmKey
 import Rind.X86_64.Ed25519
 import Rind.X86_64.Ed25519Ifma
@@ -67,7 +68,11 @@ multi-scalar multiplication over s2n-bignum's point routines rather than the
 AVX2 port. ChaCha20-Poly1305's one pass also takes aws-lc's routines and rind's copy of
 its AVX2 seal as the hypotheses `RunsSeal` and `RunsOpen`, which no axiom states, whose `OnePass`
 takes them on CPUs without IFMA, and on Zen 4 for short messages, and the AEAD API above it takes the one pass
-as the hypotheses `Seals` and `Opens`. None of these hypotheses states an axiom.
+as the hypotheses `Seals` and `Opens`. CPUs without that one pass take
+`RunsSeparateSeal` and `RunsSeparateOpen`, which assume `Poly1305Mac` and state
+no axiom; `seals_separate` and `opens_separate` rest on the ChaCha20 cipher's
+axioms, and an open also on the constant-time compares. None of these
+hypotheses states an axiom.
 RSA's Montgomery squares at the widths aws-lc's `bn_sqr8x_mont` takes, on
 CPUs without BMI2 and ADX, take it as the hypothesis `AwsLcMont`,
 which no axiom states either. ChaCha20's
@@ -498,6 +503,28 @@ change to the trust base.
  vg_chacha20_poly1305_open_spec] -/
 #guard_msgs in
 #print axioms opens
+
+/-- info: 'rind.x86_64.seals_separate' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound,
+ chacha20_ctr32_ssse3_4x_spec,
+ vg_chacha20_apply_avx2_spec,
+ vg_chacha20_apply_avx512vl_spec,
+ vg_chacha20_init_spec] -/
+#guard_msgs in
+#print axioms seals_separate
+
+/-- info: 'rind.x86_64.opens_separate' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound,
+ chacha20_ctr32_ssse3_4x_spec,
+ ct_compare_16_spec,
+ ct_compare_bytes_spec,
+ vg_chacha20_apply_avx2_spec,
+ vg_chacha20_apply_avx512vl_spec,
+ vg_chacha20_init_spec] -/
+#guard_msgs in
+#print axioms opens_separate
 
 /-- info: 'rind.x86_64.aes_new' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in

@@ -4,7 +4,7 @@ import Rind.X86_64.AesKey
 open Aeneas Aeneas.Std Result rind.spec
 
 /-!
-# ChaCha20-Poly1305 and XChaCha20-Poly1305, from the AEAD API to the one pass
+# ChaCha20-Poly1305 and XChaCha20-Poly1305, from the AEAD API to the dispatch
 
 The `chacha20_poly1305_*` theorems state what the AEAD API's
 `CHACHA20_POLY1305` keys return, and the `randomized_nonce_key_*` ones what
@@ -14,11 +14,14 @@ dispatch `Rind.X86_64.AeadDispatch` models. HChaCha20 runs HACL*'s rounds,
 which are Rust, so it is proven here too.
 
 Below rind's Rust, each theorem takes `Seals` or `Opens` of the message's
-length: that the target's one pass, `low::<target>::chacha20poly1305`'s `seal`
-or `open`, computes RFC 8439's AEAD for a message that long. Each target's
-`ChaCha20Poly1305` proves them on the CPUs, and at the lengths, whose one pass
-a proof covers. `admin/prove` writes the aarch64 copy of this file from the
-x86_64 one, as it does the other proofs both targets share.
+length: that the target's `seal` or `open` dispatch,
+`low::<target>::chacha20poly1305`'s `seal` or `open`, computes RFC 8439's AEAD
+for a message that long, whether that dispatch runs one pass or separate
+ChaCha20 and Poly1305 passes. Each target's `ChaCha20Poly1305` proves them
+where a proof covers the one pass. A target whose dispatch also runs the
+separate passes proves those in `ChaCha20Poly1305Separate`. `admin/prove`
+writes the aarch64 copy of this file from the x86_64 one, as it does the
+other proofs both targets share.
 -/
 
 namespace rind.x86_64
@@ -31,10 +34,10 @@ theorem bvs_inj (x y : List U8) : bvs x = bvs y ↔ x = y := by
 
 theorem bvs_length (x : List U8) : (bvs x).length = x.length := by simp [bvs]
 
-/-- The entry guard passes, and the one pass seals a message of `len` bytes,
-as many as the 32-bit block counter covers from block 1, as RFC 8439 does,
-under any key, nonce, and AAD: it leaves the ChaCha20 ciphertext in place and
-returns the Poly1305 tag over the AAD and it. -/
+/-- The entry guard passes, and the target's `seal` dispatch seals a message of
+`len` bytes, as many as the 32-bit block counter covers from block 1, as RFC
+8439 does, under any key, nonce, and AAD: it leaves the ChaCha20 ciphertext in
+place and returns the Poly1305 tag over the AAD and it. -/
 def Seals (len : Nat) : Prop :=
   (∃ e, low.entry.Entry.new_secret = ok e) ∧
   ∀ (key : Std.Array U8 32#usize) (nonce : Std.Array U8 12#usize) (aad inout : Slice U8),
@@ -44,11 +47,11 @@ def Seals (len : Nat) : Prop :=
       (bvs r.2.val, bvs r.1.val) =
         chacha20poly1305.seal (bvs key.val) (bvs nonce.val) (bvs aad.val) (bvs inout.val) ⦄
 
-/-- The entry guard passes, and the one pass opens a message of `len` bytes,
-as many as the 32-bit block counter covers from block 1, as RFC 8439 does,
-under any key, nonce, AAD, and tag: it returns whether RFC 8439's tag over
-the AAD and the ciphertext is `tag`, and if it is leaves the plaintext in
-place. -/
+/-- The entry guard passes, and the target's `open` dispatch opens a message of
+`len` bytes, as many as the 32-bit block counter covers from block 1, as RFC
+8439 does, under any key, nonce, AAD, and tag: it returns whether RFC 8439's
+tag over the AAD and the ciphertext is `tag`, and if it is leaves the plaintext
+in place. -/
 def Opens (len : Nat) : Prop :=
   (∃ e, low.entry.Entry.new_secret = ok e) ∧
   ∀ (key : Std.Array U8 32#usize) (nonce : Std.Array U8 12#usize) (aad inout : Slice U8)

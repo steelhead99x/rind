@@ -30,36 +30,6 @@ theorem wp_spec_eq_ok {α} (m : Result α) (p : α → Prop) (h : m ⦃ p ⦄) :
   | div => exact False.elim (WP.spec_div.mp h)
 
 
-theorem length_flatMap_toLEBytes (ws : List (BitVec 32)) :
-    (ws.flatMap BitVec.toLEBytes).length = 4 * ws.length := by
-  induction ws with
-  | nil => simp
-  | cons _ ws ih =>
-    simp only [List.flatMap_cons, List.length_append, BitVec.toLEBytes_length, List.length_cons, ih]
-    omega
-
-theorem length_innerBlock (s : List chacha20.Word) :
-    (chacha20.innerBlock s).length = s.length := by
-  simp [chacha20.innerBlock, chacha20.quarterRound, List.length_set]
-
-theorem length_inner_iter (n : Nat) (s : List chacha20.Word) :
-    (chacha20.innerBlock^[n] s).length = s.length := by
-  induction n generalizing s with
-  | zero => simp
-  | succ n ih => rw [Function.iterate_succ_apply', length_innerBlock, ih]
-
-theorem length_block (key nonce : List (BitVec 8)) (c : BitVec 32)
-    (hk : key.length = 32) (hn : nonce.length = 12) :
-    (chacha20.block key c nonce).length = 64 := by
-  have hk' : (chacha20.words key).length = 8 := by simp [chacha20.words, hk]
-  have hn' : (chacha20.words nonce).length = 3 := by simp [chacha20.words, hn]
-  unfold chacha20.block
-  generalize hstate : [0x61707865, 0x3320646e, 0x79622d32, 0x6b206574] ++ chacha20.words key ++ [c] ++
-      chacha20.words nonce = state
-  rw [length_flatMap_toLEBytes, List.length_zipWith, length_inner_iter]
-  have hs : state.length = 16 := by rw [← hstate]; simp [hk', hn']
-  simp [hs]
-
 theorem zipWith_xor_zero_left (n : Nat) (xs : List (BitVec 8)) :
     List.zipWith (fun a b => a ^^^ b) (List.replicate n (0 : BitVec 8)) xs = xs.take n := by
   induction n generalizing xs with
@@ -72,12 +42,10 @@ theorem zipWith_xor_zero_left (n : Nat) (xs : List (BitVec 8)) :
       change (0#8 ^^^ x) :: List.take n xs = x :: List.take n xs
       rw [BitVec.zero_xor]
 
-theorem encrypt_zeros_otk (key nonce : List (BitVec 8))
-    (hk : key.length = 32) (hn : nonce.length = 12) :
+theorem encrypt_zeros_otk (key nonce : List (BitVec 8)) :
     chacha20.encrypt key 0 nonce (List.replicate 32 (0 : BitVec 8)) =
       chacha20poly1305.otk key nonce := by
   rw [chacha20.encrypt, chacha20poly1305.otk]
-  have _ := length_block key nonce 0 hk hn
   simp only [List.length_replicate]
   have hdiv : (32 + 63) / 64 = 1 := by decide
   simp only [hdiv]
@@ -315,7 +283,7 @@ theorem generic_cipher_spec
     have hzeros : bvs s3.val = List.replicate 32 (0 : BitVec 8) := by
       rw [s3_post, Array.repeat_val, bvs, List.map_replicate]; rfl
     rw [hzeros]
-    exact encrypt_zeros_otk _ _ (by simp [bvs]) (by simp [bvs])
+    exact encrypt_zeros_otk _ _
   -- `uncurry` of the key-cipher pair, without unfolding `Aeneas.Std.bind`
   -- into `ITree.bind` (`whnf` would, and then `macRun_ok` no longer matches).
   simp only [uncurry_apply_pair]

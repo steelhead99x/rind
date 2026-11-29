@@ -1804,9 +1804,11 @@ HChaCha20, which derives XChaCha20's subkey, runs HACL*'s rounds, which
 `low/generic/chacha20.rs`, which this proof does not cover; the output loop
 stays inside the unrolled `hchacha20` so Aeneas still extracts
 `hchacha20_loop`. The theorems assume `Seals` or `Opens` of the message's
-length: that the one pass seals or opens a message that long as RFC 8439
-does. Each target's `ChaCha20Poly1305.lean` proves those where a proof covers
-the one pass.
+length: that the target's `seal` or `open` dispatch computes RFC 8439's AEAD
+for a message that long. Each target's `ChaCha20Poly1305.lean` proves those
+where a proof covers the one pass, and
+`Rind/X86_64/ChaCha20Poly1305Separate.lean` proves them where x86_64 runs the
+separate ChaCha20 and Poly1305 passes.
 
 On x86_64, `Rind/X86_64/ChaCha20Poly1305.lean`'s `seals` and `opens` prove
 them at every length, assuming `RunsSeal` or `RunsOpen` of that length: rind's
