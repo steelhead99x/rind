@@ -53,13 +53,17 @@ def merged_tip_shas(endpoint):
 def fence(line):
     """A CommonMark opening fence: its marker and length, or none.
 
-    Backtick and tilde fences both count. Quest treats either as a code block,
-    so an example heading inside one is not a real `## Waiting`.
+    Backtick and tilde fences both count, including one that starts a list
+    item (`- ~~~text`). Quest treats either as a code block, so an example
+    heading inside one is not a real `## Waiting`. The matching close may be
+    indented under that item.
     """
     indent = len(line) - len(line.lstrip(" "))
     if indent > 3:
         return None
     body = line[indent:]
+    if body[:1] in "-+*" and body[1:2] == " ":
+        body = body[2:]
     marker = body[:1]
     if marker not in ("`", "~"):
         return None
