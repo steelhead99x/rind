@@ -506,7 +506,7 @@ final class BenchView extends LinearLayout {
         libsRow.setSupporting(libs);
         groupsRow.setSupporting(groups);
         libsRow.view.setContentDescription("Libraries" + (libs.isEmpty() ? "" : ", " + libs));
-        groupsRow.view.setContentDescription("Groups" + (groups.isEmpty() ? "" : ", " + groups));
+        groupsRow.view.setContentDescription("Operations" + (groups.isEmpty() ? "" : ", " + groups));
         agreeChanged();
     }
 
@@ -1350,7 +1350,7 @@ final class BenchView extends LinearLayout {
         s.setOrientation(VERTICAL);
         s.addView(listSection("Default groups", groupRows, "None."));
         s.addView(listSection("More groups, off by default", moreRows, "None."));
-        Sheet.show(host, "Groups", s);
+        Sheet.show(host, "Operations", s);
     }
 
     private void openShare() {
