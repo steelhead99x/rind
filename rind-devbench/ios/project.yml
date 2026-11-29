@@ -18,9 +18,8 @@ targets:
       properties:
         CFBundleDisplayName: RindBench
         CFBundleShortVersionString: "15.0"
-        CFBundleVersion: "18"
+        CFBundleVersion: "19"
         UILaunchScreen: {}
-        UIUserInterfaceStyle: Dark
         UIFileSharingEnabled: true
         LSSupportsOpeningDocumentsInPlace: true
         CFBundleIcons:

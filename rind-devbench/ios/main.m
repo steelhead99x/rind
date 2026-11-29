@@ -76,20 +76,27 @@ static void RunLine(NSDictionary *d) {
   fflush(stderr);
 }
 
-#define RGB(r, g, b) [UIColor colorWithRed:(r) / 255.0 green:(g) / 255.0 blue:(b) / 255.0 alpha:1]
-// Rind green controls, graphite surfaces and amber timing readouts (android/BRANDING.md).
-#define C_BG RGB(7, 9, 13)
-#define C_CARD RGB(13, 17, 24)
-#define C_LINE RGB(42, 51, 64)
-#define C_CHIP RGB(27, 36, 48)
-#define C_MUTED RGB(139, 150, 165)
-#define C_TEXT RGB(231, 236, 242)
-#define C_ACCENT RGB(173, 213, 0)
-#define C_AMBER RGB(255, 176, 32)
-#define C_SELECTED RGB(43, 54, 19)
-#define C_ON_SELECTED RGB(218, 238, 154)
-#define C_GOOD RGB(84, 214, 146)
-#define C_BAD RGB(255, 120, 110)
+// Match the light and dark Android instrument palettes (Theme.instrumentColors).
+static UIColor *PaletteColor(unsigned int light, unsigned int dark) {
+  return [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *traits) {
+    unsigned int rgb = traits.userInterfaceStyle == UIUserInterfaceStyleDark ? dark : light;
+    return [UIColor colorWithRed:((rgb >> 16) & 255) / 255.0 green:((rgb >> 8) & 255) / 255.0
+                            blue:(rgb & 255) / 255.0 alpha:1];
+  }];
+}
+#define C_BG PaletteColor(0xF5F6F8, 0x07090D)
+#define C_CARD PaletteColor(0xEBEEF2, 0x121820)
+#define C_LINE PaletteColor(0x9FAFC1, 0x2A3340)
+#define C_CHIP PaletteColor(0xE1E6ED, 0x1B2430)
+#define C_MUTED PaletteColor(0x425064, 0xB5C0CE)
+#define C_TEXT PaletteColor(0x161C24, 0xE7ECF2)
+#define C_ACCENT PaletteColor(0x4F6A00, 0xADD500)
+#define C_ON_ACCENT PaletteColor(0xFFFFFF, 0x192400)
+#define C_AMBER PaletteColor(0x704400, 0xFFB020)
+#define C_SELECTED PaletteColor(0xDFE9BE, 0x2B3613)
+#define C_ON_SELECTED PaletteColor(0x334700, 0xDAEE9A)
+#define C_GOOD C_ACCENT
+#define C_BAD PaletteColor(0xBA1A1A, 0xFFB4AB)
 
 static NSString *const kConsent = @"The run keeps the CPU busy (minutes on Quick, longer on Full) and warms the device. "
   "It sends only timings and the model, chip, OS version and CPU features to the computer that installed this app. "
@@ -214,7 +221,7 @@ static UIButtonConfiguration *ButtonConfig(NSString *title, UIFont *font, NSDire
   UIButtonConfiguration *c = ButtonConfig(t, [UIFont systemFontOfSize:17 weight:UIFontWeightBold],
       NSDirectionalEdgeInsetsMake(11, 22, 11, 22), 12);
   c.background.backgroundColor = primary ? C_ACCENT : C_CHIP;
-  c.baseForegroundColor = primary ? UIColor.blackColor : C_TEXT;
+  c.baseForegroundColor = primary ? C_ON_ACCENT : C_TEXT;
   UIButton *b = [UIButton buttonWithConfiguration:c primaryAction:nil];
   b.automaticallyUpdatesConfiguration = NO;
   [b addTarget:self action:a forControlEvents:UIControlEventTouchUpInside]; return b;
@@ -246,7 +253,8 @@ static void SetTitle(UIButton *b, NSString *t) {
     [mark.heightAnchor constraintEqualToConstant:30],
   ]];
   UIStackView *name = [[UIStackView alloc] initWithArrangedSubviews:@[title, tag]];
-  name.spacing = 6; name.alignment = UIStackViewAlignmentLastBaseline;
+  name.axis = UILayoutConstraintAxisVertical;
+  name.spacing = 1; name.alignment = UIStackViewAlignmentLeading;
   UIStackView *titleRow = [[UIStackView alloc] initWithArrangedSubviews:@[mark, name, [UIView new]]];
   titleRow.spacing = 6; titleRow.alignment = UIStackViewAlignmentCenter;
   deviceLbl = [self label:@"Reading the list of tests…" size:13 weight:UIFontWeightMedium color:C_MUTED];
@@ -266,7 +274,7 @@ static void SetTitle(UIButton *b, NSString *t) {
   chips.axis = UILayoutConstraintAxisVertical; chips.spacing = 10; [chips setCustomSpacing:16 afterView:libFlow];
   chips.translatesAutoresizingMaskIntoConstraints = NO;
   pickScroll = [UIScrollView new]; pickScroll.alwaysBounceVertical = NO; pickScroll.showsHorizontalScrollIndicator = NO;
-  pickScroll.indicatorStyle = UIScrollViewIndicatorStyleWhite;
+  pickScroll.indicatorStyle = UIScrollViewIndicatorStyleDefault;
   [pickScroll addSubview:chips];
   [NSLayoutConstraint activateConstraints:@[
     [chips.topAnchor constraintEqualToAnchor:pickScroll.contentLayoutGuide.topAnchor],
@@ -284,7 +292,7 @@ static void SetTitle(UIButton *b, NSString *t) {
   preset = [[UISegmentedControl alloc] initWithItems:@[@"Quick", @"Full"]];
   preset.accessibilityLabel = @"Benchmark duration";
   preset.selectedSegmentIndex = 0; preset.selectedSegmentTintColor = C_ACCENT;
-  [preset setTitleTextAttributes:@{NSForegroundColorAttributeName: UIColor.blackColor} forState:UIControlStateSelected];
+  [preset setTitleTextAttributes:@{NSForegroundColorAttributeName: C_ON_ACCENT} forState:UIControlStateSelected];
   [preset setTitleTextAttributes:@{NSForegroundColorAttributeName: C_TEXT} forState:UIControlStateNormal];
   agree = [UISwitch new]; agree.onTintColor = C_ACCENT;
   [agree addTarget:self action:@selector(agreeChanged) forControlEvents:UIControlEventValueChanged];
@@ -300,18 +308,18 @@ static void SetTitle(UIButton *b, NSString *t) {
   clearBtn = [self button:@"Clear" action:@selector(clearTapped) primary:NO]; clearBtn.hidden = YES;
   UIStackView *btns = [[UIStackView alloc] initWithArrangedSubviews:@[startBtn, stopBtn, clearBtn]];
   btns.spacing = 10; btns.distribution = UIStackViewDistributionFillEqually;
-  UIStackView *run = [self card:@[preset, agreeRow, btns]];
+  UIStackView *run = [self card:@[agreeRow, btns]];
   runCard = run;
   if ([Arg(@"preset") isEqual:@"full"]) preset.selectedSegmentIndex = 1;
 
   UIView *leftSpring = [UIView new];
   [leftSpring setContentHuggingPriority:UILayoutPriorityDefaultLow - 1 forAxis:UILayoutConstraintAxisVertical];
-  leftCol = [[UIStackView alloc] initWithArrangedSubviews:@[pick, run, leftSpring]];
+  leftCol = [[UIStackView alloc] initWithArrangedSubviews:@[preset, pick, leftSpring]];
   leftCol.axis = UILayoutConstraintAxisVertical; leftCol.spacing = 12;
 
   // Right column: the run, summarised to fit. Every row's full timings go to
   // the collector and to this device's files.
-  statusLbl = [self label:@"" size:16 weight:UIFontWeightBold color:nil];
+  statusLbl = [self label:@"" size:16 weight:UIFontWeightBold color:C_ACCENT];
   // On a narrow screen the picker folds away during and after a run, and this line stands in for it.
   picksLbl = [self label:@"" size:13 weight:UIFontWeightMedium color:C_ACCENT]; picksLbl.hidden = YES;
   progress = [[UIProgressView alloc] initWithProgressViewStyle:UIProgressViewStyleDefault];
@@ -326,7 +334,7 @@ static void SetTitle(UIButton *b, NSString *t) {
   UIView *spring = [UIView new];
   [spring setContentHuggingPriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisVertical];
   UILabel *foot = [self label:@"Published by kixel.ai. Results are community measurements, not official rind benchmarks." size:11 weight:UIFontWeightRegular color:C_MUTED];
-  UIStackView *results = [self card:@[[self heading:@"Run"], picksLbl, statusLbl, progress, currentLbl, scoreLbl, behindLbl, spring, foot]];
+  UIStackView *results = [self card:@[statusLbl, picksLbl, progress, currentLbl, scoreLbl, behindLbl, spring, foot]];
   [results setContentHuggingPriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisVertical];
   [results setContentCompressionResistancePriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisVertical];
   resultsCard = results;
@@ -338,7 +346,7 @@ static void SetTitle(UIButton *b, NSString *t) {
   // When a short screen can't fit everything, the run panel gives way first,
   // then the picker (its chips scroll inside it), and never the run controls.
   [run setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisVertical];
-  UIStackView *root = [[UIStackView alloc] initWithArrangedSubviews:@[header, body]];
+  UIStackView *root = [[UIStackView alloc] initWithArrangedSubviews:@[header, body, run]];
   root.axis = UILayoutConstraintAxisVertical; root.spacing = 10; root.translatesAutoresizingMaskIntoConstraints = NO;
   [self.view addSubview:root];
   UILayoutGuide *g = self.view.safeAreaLayoutGuide;
@@ -357,13 +365,25 @@ static void SetTitle(UIButton *b, NSString *t) {
   });
 }
 
-// Wide screens put the picker and the run side by side; narrow ones stack them.
+// Like Android, wide screens put setup beside results; compact screens show status first.
 - (void)arrange:(CGSize)size {
-  isWide = size.width > size.height && size.width >= 700;
+  isWide = size.width >= 600;
+  [body removeArrangedSubview:resultsCard];
+  [body insertArrangedSubview:resultsCard atIndex:isWide ? 1 : 0];
   [self foldPicker];
   body.axis = isWide ? UILayoutConstraintAxisHorizontal : UILayoutConstraintAxisVertical;
   body.distribution = isWide ? UIStackViewDistributionFillEqually : UIStackViewDistributionFill;
   body.alignment = UIStackViewAlignmentFill;
+}
+
+- (void)traitCollectionDidChange:(UITraitCollection *)previous {
+  [super traitCollectionDidChange:previous];
+  if (!resultsCard || ![self.traitCollection hasDifferentColorAppearanceComparedToTraitCollection:previous]) return;
+  for (UIView *card in @[pickCard, runCard, resultsCard])
+    card.layer.borderColor = [C_LINE resolvedColorWithTraitCollection:self.traitCollection].CGColor;
+  for (UIButton *chip in libChips.allValues) [self paintChip:chip];
+  for (UIButton *chip in secChips.allValues) [self paintChip:chip];
+  if (moreChip) [self paintChip:moreChip];
 }
 - (void)viewWillTransitionToSize:(CGSize)size withTransitionCoordinator:(id<UIViewControllerTransitionCoordinator>)c {
   [super viewWillTransitionToSize:size withTransitionCoordinator:c];
@@ -395,6 +415,7 @@ static void SetTitle(UIButton *b, NSString *t) {
     catalog = nil;
     deviceLbl.text = @"Could not read the list of tests.";
     statusLbl.text = @"Could not load tests";
+    statusLbl.textColor = C_BAD;
     if (ArgOn(@"autostart")) RunLine(@{@"started": @NO, @"reason": @"the list of tests couldn't be read"});
     return;
   }
@@ -500,6 +521,7 @@ static void SetTitle(UIButton *b, NSString *t) {
 
 - (void)ready {
   statusLbl.text = @"Ready";
+  statusLbl.textColor = C_ACCENT;
   progress.progress = 0;
   currentLbl.text = [NSString stringWithFormat:@"%lu report operations have no row on this platform.", (unsigned long)[catalog[@"operations_without_rows"] count]];
   scoreLbl.text = @""; behindLbl.text = @"";
@@ -595,6 +617,7 @@ static void SetTitle(UIButton *b, NSString *t) {
   if (devbench_start(s.UTF8String) != 0) {
     NSDictionary *st = JSON(devbench_status_json());
     statusLbl.text = [NSString stringWithFormat:@"Could not start: %@", st[@"start_error"]];
+    statusLbl.textColor = C_BAD;
     if (autostartRun) RunLine(@{@"started": @NO, @"reason": [NSString stringWithFormat:@"the native start refused it: %@", st[@"start_error"] ?: @""]});
     autostartRun = NO;
     return;
@@ -623,6 +646,7 @@ static void SetTitle(UIButton *b, NSString *t) {
       (unsigned long)[acked[@"libraries_run"] count], (unsigned long)[acked[@"sections_run"] count]];
   showingRun = YES; [self foldPicker];
   statusLbl.text = @"Starting…"; scoreLbl.text = @""; behindLbl.text = @"";
+  statusLbl.textColor = C_ACCENT;
   [self findCollector];
   [timer invalidate];
   timer = [NSTimer scheduledTimerWithTimeInterval:1.0 repeats:YES block:^(NSTimer *t) { [self poll]; }];
@@ -645,6 +669,7 @@ static void SetTitle(UIButton *b, NSString *t) {
   } else if ([s[@"error"] length]) {
     // A run that failed, as one whose thread panicked, says so rather than Finished.
     statusLbl.text = [NSString stringWithFormat:@"Run failed: %@", s[@"error"]];
+    statusLbl.textColor = C_BAD;
     currentLbl.text = @"";
   } else {
     statusLbl.text = [NSString stringWithFormat:@"%@ · %@ rows in %.0f s", [s[@"stopped"] boolValue] ? @"Stopped" : @"Finished", s[@"done"], [s[@"elapsed_s"] doubleValue]];
@@ -710,7 +735,6 @@ static void SetTitle(UIButton *b, NSString *t) {
 @implementation AppDelegate
 - (BOOL)application:(UIApplication *)app didFinishLaunchingWithOptions:(NSDictionary *)o {
   self.window = [[UIWindow alloc] initWithFrame:UIScreen.mainScreen.bounds];
-  self.window.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
   self.window.rootViewController = [VC new];
   [self.window makeKeyAndVisible];
   return YES;
