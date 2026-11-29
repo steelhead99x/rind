@@ -820,8 +820,9 @@ mod tests {
         }
     }
 
-    /// Zen 5's 512-byte cutoff, forced onto an AVX-512 table. The host's own
-    /// cutoff and the Intel SDE rows never cross 512 bytes on that path.
+    /// Zen 5's 512-byte cutoff, forced onto an AVX-512 table and checked
+    /// against the independent GCM model. The host's own cutoff and the
+    /// Intel SDE rows never cross 512 bytes on that path.
     #[test]
     fn zen5_cutoff_matches_the_reference() {
         let Some(token) = HaveAvx512ForAesGcm::check() else {
@@ -831,28 +832,26 @@ mod tests {
             return;
         };
         let key = [0x11u8; 16];
-        let fast = AesKey::new(&key);
-        let h = fast.encrypt_block(&[0; 16]);
-        let fast_table = GhashTable::new(u128::from_be_bytes(h));
+        let aes = AesKey::new(&key);
+        let h = aes.encrypt_block(&[0; 16]);
         let mut table = GhashTableAvx512::new(u128::from_be_bytes(h), hw, token);
         table.kernel_from = 512;
         table.vg = None;
-        let slow_key = AesKey::new(&key);
         let slow_table = GhashTable::Avx512(table);
         for msg_len in [511, 512, 513] {
             let mut nonce = [0u8; 12];
             nonce[11] = msg_len as u8;
             let aad = [7u8; 13];
             let plain = vec![9u8; msg_len];
-            let mut want = plain.clone();
-            let want_tag = ct::into_public(seal(&fast, &fast_table, &nonce, &aad, &mut want));
+            let y0 = counter_block(&nonce);
+            let (want, want_tag) = gcm_model(|b| aes.encrypt_block(b), &y0, &aad, &plain);
             ct::public_slice(&want);
             let mut got = plain.clone();
-            let tag = ct::into_public(seal(&slow_key, &slow_table, &nonce, &aad, &mut got));
+            let tag = ct::into_public(seal(&aes, &slow_table, &nonce, &aad, &mut got));
             ct::public_slice(&got);
             assert_eq!(got, want, "{msg_len}");
             assert_eq!(tag, want_tag, "{msg_len}");
-            let valid = open(&slow_key, &slow_table, &nonce, &aad, &mut got, &want_tag);
+            let valid = open(&aes, &slow_table, &nonce, &aad, &mut got, &want_tag);
             ct::public_slice(&got);
             assert!(ct::into_public(valid), "{msg_len}");
             assert_eq!(got, plain, "{msg_len}");
