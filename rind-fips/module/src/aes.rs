@@ -790,8 +790,8 @@ impl QuicSealingKey {
     }
 
     /// Takes packet number `pn`, refusing one sealed before. Changes nothing
-    /// when it refuses: the module cannot allocate the room to remember `pn`,
-    /// or remembering it would pass [`Self::MAX_RANGES`].
+    /// when it refuses, including when the module cannot allocate the room
+    /// to remember `pn` or remembering it would pass [`Self::MAX_RANGES`].
     fn take(&mut self, pn: u64) -> Result<(), Error> {
         let window = Self::WINDOW as u64;
         match self.top {
