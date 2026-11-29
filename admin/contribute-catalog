@@ -28,6 +28,12 @@ def github_pages(endpoint, **filters):
     return [entry for page in pages for entry in page]
 
 
+def from_repository(pr, repository):
+    """True when the PR's head commit is on `repository`, not another fork."""
+    repo = (pr.get("head") or {}).get("repo") or {}
+    return repo.get("full_name") == repository
+
+
 def catalog(repository, checkout):
     endpoint = f"repos/{repository}"
     branch = github(endpoint)["default_branch"]
@@ -54,6 +60,10 @@ def catalog(repository, checkout):
     pulls = f"{endpoint}/pulls"
     open_prs = {}
     for pr in sorted(github_pages(pulls, state="open"), key=lambda pr: pr["number"]):
+        # Branch names are not unique across forks. A PR opened from somewhere
+        # else with the same head ref does not claim this repository's quest.
+        if not from_repository(pr, repository):
+            continue
         open_prs.setdefault(pr["head"]["ref"], pr["html_url"])
 
     branches = {
@@ -73,7 +83,10 @@ def catalog(repository, checkout):
         if pr_url:
             claim = {"kind": "pull_request", "url": pr_url}
         elif claim_branch in branches:
-            closed = github_pages(pulls, state="closed", head=f"{owner}:{claim_branch}")
+            closed = [
+                pr for pr in github_pages(pulls, state="closed", head=f"{owner}:{claim_branch}")
+                if from_repository(pr, repository)
+            ]
             if not any(pr["merged_at"] and pr["head"]["sha"] == branches[claim_branch] for pr in closed):
                 claim = {"kind": "branch", "ref": claim_branch}
         quests.append({
