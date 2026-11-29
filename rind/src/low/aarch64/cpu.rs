@@ -507,14 +507,12 @@ fn narrow_part(implementer: u64, part: u64) -> bool {
 ))]
 #[allow(dead_code)]
 mod by_part {
-    #![allow(dead_code)] // Linux no longer calls `apple_core`; tests still read the part.
     use super::{AtomicU8, Ordering, PICK_OFF, PICK_ON, PICK_UNSET};
 
     /// [`apple_core`]'s choice, cached as [`super::WIDE`] is.
     static APPLE_CORE: AtomicU8 = AtomicU8::new(PICK_UNSET);
 
     #[inline]
-    #[allow(dead_code)] // Linux no longer branches on this; other targets and tests do.
     pub(super) fn apple_core() -> bool {
         match APPLE_CORE.load(Ordering::Relaxed) {
             PICK_UNSET => detect_apple_core_once(),
