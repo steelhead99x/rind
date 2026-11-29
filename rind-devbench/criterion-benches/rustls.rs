@@ -145,8 +145,9 @@ fn configs(
     // `RIND_BENCH_KEYS_DIR`, read at run time, names a copy of
     // `rind-rustls/tests/keys`, for a binary run on a device where the
     // build-time checkout path does not exist.
-    let keys = std::env::var("RIND_BENCH_KEYS_DIR")
-        .unwrap_or_else(|_| format!("{}/../rind-rustls/tests/keys", env!("CARGO_MANIFEST_DIR")));
+    let keys = crate::BENCHMARK_KEYS_DIR.get().cloned()
+        .or_else(|| std::env::var("RIND_BENCH_KEYS_DIR").ok())
+        .unwrap_or_else(|| format!("{}/../rind-rustls/tests/keys", env!("CARGO_MANIFEST_DIR")));
     let dir = format!("{keys}/{key}");
     let chain = CertificateDer::pem_file_iter(format!("{dir}/end.fullchain"))
         .unwrap()

@@ -56,23 +56,14 @@ pub extern "system" fn Java_ai_kixel_rindbench_Native_status(
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_ai_kixel_rindbench_Native_setenv(
+pub extern "system" fn Java_ai_kixel_rindbench_Native_setKeysDir(
     mut env: JNIEnv,
     _c: JClass,
-    k: JString,
-    v: JString,
+    path: JString,
 ) {
-    let k: String = match env.get_string(&k) {
-        Ok(s) => s.into(),
-        Err(_) => return,
-    };
-    let v: String = match env.get_string(&v) {
-        Ok(s) => s.into(),
-        Err(_) => return,
-    };
-    let _listing = crate::catalogs(); // not while a catalog is listed
-    // SAFETY: called once at launch, before the catalog or any run reads the environment.
-    unsafe { std::env::set_var(k, v) };
+    if let Ok(path) = env.get_string(&path) {
+        crate::set_benchmark_keys_dir(path.into());
+    }
 }
 
 #[unsafe(no_mangle)]

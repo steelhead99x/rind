@@ -17,7 +17,7 @@ extern int devbench_start(const char *config);
 extern char *devbench_status_json(void);
 extern void devbench_stop(void);
 extern void devbench_free(char *p);
-extern void devbench_setenv(const char *key, const char *value);
+extern void devbench_set_keys_dir(const char *path);
 extern void devbench_apply_denies(void);
 
 static id JSON(char *p) {
@@ -351,8 +351,6 @@ static void SetTitle(UIButton *b, NSString *t) {
   [self arrange:self.view.bounds.size];
 
   [self findCollector];
-  // rind-bench's rustls rows read their certificates while the list is made, not only when timed.
-  devbench_setenv("RIND_BENCH_KEYS_DIR", [NSBundle.mainBundle.resourcePath stringByAppendingPathComponent:@"keys"].UTF8String);
   dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
     NSDictionary *cat = JSON(devbench_catalog_json());
     dispatch_async(dispatch_get_main_queue(), ^{ [self loaded:cat]; });
@@ -585,11 +583,9 @@ static void SetTitle(UIButton *b, NSString *t) {
   }
   BOOL full = wantFull ? wantFull.boolValue : preset.selectedSegmentIndex == 1;
   NSString *docs = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES).firstObject;
-  NSString *keys = [NSBundle.mainBundle.resourcePath stringByAppendingPathComponent:@"keys"];
   NSMutableDictionary *cfg = [@{
     @"libraries": libs, @"sections": secs, @"rounds": @(full ? 3 : 1), @"samples": @(full ? 10 : 5),
     @"sample_ms": @(full ? 100 : 50), @"warm_ms": @(full ? 300 : 150), @"out_dir": docs, @"label": @"ipad",
-    @"env": @{@"RIND_BENCH_KEYS_DIR": keys},
   } mutableCopy];
   NSString *host = [self colHost];
   NSNumber *port = [self colPort];
@@ -724,5 +720,9 @@ static void SetTitle(UIButton *b, NSString *t) {
 int main(int argc, char *argv[]) {
   // Before UIApplicationMain starts any thread: setenv is not thread safe.
   devbench_apply_denies();
-  @autoreleasepool { return UIApplicationMain(argc, argv, nil, NSStringFromClass([AppDelegate class])); }
+  @autoreleasepool {
+    NSString *keys = [NSBundle.mainBundle.resourcePath stringByAppendingPathComponent:@"keys"];
+    devbench_set_keys_dir(keys.UTF8String);
+    return UIApplicationMain(argc, argv, nil, NSStringFromClass([AppDelegate class]));
+  }
 }

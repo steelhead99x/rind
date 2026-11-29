@@ -64,7 +64,7 @@ final class BenchView extends LinearLayout {
     private final List<View> libRows = new ArrayList<>(), groupRows = new ArrayList<>(), moreRows = new ArrayList<>();
     private String resultsText = "";
     private String detailsText = "Loading device and build details...";
-    private String keysDir, colHost;
+    private String colHost;
     private int colPort = Collector.PORT;
     private String colHow = "";
     /** The key fixtures, copied and exported once per process; see the constructor. */
@@ -340,13 +340,12 @@ final class BenchView extends LinearLayout {
         ui.postDelayed(() -> { if (!running && !collectorOK) findCollector(); }, 4000);
         new Thread(() -> {
             // Once per process: a run outlives its activity, and a recreated view must not rewrite the
-            // key files that run reads, nor call setenv while its threads read the environment.
+            // key files that run reads.
             synchronized (BenchView.class) {
                 if (sharedKeysDir == null) {
                     sharedKeysDir = copyKeys();
-                    Native.setenv("RIND_BENCH_KEYS_DIR", sharedKeysDir);
+                    Native.setKeysDir(sharedKeysDir);
                 }
-                keysDir = sharedKeysDir;
             }
             String cat = Native.catalog();
             ui.post(() -> loaded(cat));
@@ -699,6 +698,7 @@ final class BenchView extends LinearLayout {
         autostart = run;
         requestLaunchProbe(run, l.targets());
         ui.postDelayed(run, 3000);
+        ui.postDelayed(run.probeDeadline, 6000);
     }
 
     /**
@@ -759,6 +759,8 @@ final class BenchView extends LinearLayout {
         /** The collector that answered its probe, or, with none, its own host or the last default. */
         private String[] target;
         private boolean due;
+        // DNS resolution and any stale worker request must not leave this launch queued indefinitely.
+        private final Runnable probeDeadline = this::probeTimedOut;
 
         QueuedRun(Launch l, List<String> libs, List<String> secs) {
             this.l = l;
@@ -766,7 +768,12 @@ final class BenchView extends LinearLayout {
             this.secs = secs;
         }
 
+        private void probeTimedOut() {
+            if (autostart == this) dropLaunch("the collector probe timed out");
+        }
+
         void probed(String[] t) {
+            ui.removeCallbacks(probeDeadline);
             target = t;
             if (due && autostart == this) run();
         }
@@ -799,6 +806,7 @@ final class BenchView extends LinearLayout {
     private void cancelAutostart() {
         if (autostart != null) {
             ui.removeCallbacks(autostart);
+            ui.removeCallbacks(autostart.probeDeadline);
             autostart = null;
         }
         synchronized (launchProbeLock) {
@@ -1103,9 +1111,6 @@ final class BenchView extends LinearLayout {
             final String runHost = wantTarget != null ? wantTarget[0] : colHost;
             final int runPort = wantTarget != null ? Integer.parseInt(wantTarget[1]) : colPort;
             cfg.put("host", runHost); cfg.put("port", runPort);
-            JSONObject env = new JSONObject();
-            env.put("RIND_BENCH_KEYS_DIR", keysDir);
-            cfg.put("env", env);
             if (Native.start(cfg.toString()) != 0) {
                 String why = new JSONObject(Native.status()).optString("start_error");
                 notStarted("the native start refused it: " + why);

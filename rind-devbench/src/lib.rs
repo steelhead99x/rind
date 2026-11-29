@@ -28,7 +28,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ffi::{CStr, CString, c_char};
 use std::io::Write;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, Once};
+use std::sync::{Arc, Mutex, MutexGuard, Once, OnceLock};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 pub const SCHEMA: &str = "rind-devbench/1";
@@ -49,17 +49,29 @@ static STATUS: Mutex<Option<Value>> = Mutex::new(None);
 /// rind offers, and `NOISY_BENCHMARKS` adds the RSA key-generation rows (`rind-bench/benches/rsa_gen.rs`).
 type ListingEnv = Vec<(std::ffi::OsString, std::ffi::OsString)>;
 
+// Mobile bundles supply their TLS fixtures directly rather than changing the
+// process environment after platform threads may already be using it.
+static BENCHMARK_KEYS_DIR: OnceLock<String> = OnceLock::new();
+
+fn set_benchmark_keys_dir(path: String) {
+    let _listing = catalogs();
+    let _ = BENCHMARK_KEYS_DIR.set(path);
+}
+
 fn listing_env() -> ListingEnv {
     let mut v: ListingEnv = std::env::vars_os()
         .filter(|(k, _)| k.to_string_lossy().starts_with("RIND_") || k == "NOISY_BENCHMARKS")
         .collect();
+    if let Some(path) = BENCHMARK_KEYS_DIR.get() {
+        v.retain(|(k, _)| k != "RIND_BENCH_KEYS_DIR");
+        v.push(("RIND_BENCH_KEYS_DIR".into(), path.into()));
+    }
     v.sort();
     v
 }
 
 /// Catalogs listed so far, by the environment each was listed with, so a catalog never answers for a
-/// different setting. Its lock is held while a catalog is listed and while
-/// `devbench_setenv` writes the environment. `start` does not write it.
+/// different setting. Its lock is held while listing and initializing the mobile fixture path.
 static CATALOGS: Mutex<Vec<(ListingEnv, Arc<Value>)>> = Mutex::new(Vec::new());
 
 fn catalogs() -> MutexGuard<'static, Vec<(ListingEnv, Arc<Value>)>> {
@@ -726,7 +738,7 @@ pub fn start(config_json: &str) -> Result<(), String> {
     // The requested settings have to already be the process's. The run reads
     // the process, not this map, and a refused start must not call set_var
     // while a collector probe may be inside getaddrinfo. The app sets the
-    // fixture path with devbench_setenv before it lists, and leaves it.
+    // TLS fixture path separately before it lists.
     for (k, v) in &cfg.env {
         if std::env::var(k).ok().as_ref() != Some(v) {
             return Err(format!(
@@ -882,21 +894,14 @@ pub unsafe extern "C" fn devbench_apply_denies() {
     unsafe { apply_build_denies() };
 }
 
-/// Set an environment variable before the catalog is read (rind-bench's
-/// rustls rows read RIND_BENCH_KEYS_DIR while listing, not only when timed).
+/// Set the bundled TLS fixture directory before listing the mobile catalog.
 ///
 /// # Safety
-/// NUL-terminated UTF-8 strings; call before any run starts.
+/// `path` points to a valid NUL-terminated string for the duration of this call.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn devbench_setenv(key: *const c_char, value: *const c_char) {
-    let k = unsafe { CStr::from_ptr(key) }
-        .to_string_lossy()
-        .into_owned();
-    let v = unsafe { CStr::from_ptr(value) }
-        .to_string_lossy()
-        .into_owned();
-    let _listing = catalogs(); // not while a catalog is listed
-    unsafe { std::env::set_var(k, v) };
+pub unsafe extern "C" fn devbench_set_keys_dir(path: *const c_char) {
+    let path = unsafe { CStr::from_ptr(path) }.to_string_lossy().into_owned();
+    set_benchmark_keys_dir(path);
 }
 
 #[unsafe(no_mangle)]
@@ -1058,7 +1063,7 @@ mod tests {
             c
         };
         // The host has listed with these settings and left them in the process,
-        // which is what an app does with devbench_setenv. start() must see the
+        // as a host CLI would. start() must see the
         // same values it will run with.
         let refused_listed = |env_json: &str, k: &str, low: &str| -> String {
             {
