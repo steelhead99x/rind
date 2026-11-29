@@ -4,6 +4,7 @@ import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
 import android.graphics.Typeface;
+import android.os.ParcelFileDescriptor;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.CancellationSignal;
@@ -452,8 +453,19 @@ final class BenchView extends LinearLayout {
             // key files that run reads.
             synchronized (BenchView.class) {
                 if (sharedKeysDir == null) {
-                    sharedKeysDir = copyKeys();
-                    Native.setKeysDir(sharedKeysDir);
+                    try {
+                        String keys = copyKeys();
+                        Native.setKeysDir(keys);
+                        sharedKeysDir = keys;
+                    } catch (java.io.IOException e) {
+                        ui.post(() -> {
+                            if (disposed) return;
+                            catalogFailed();
+                            setBody("Could not prepare the bundled TLS fixtures.");
+                        });
+                        android.util.Log.e("RindBench", "Could not copy the bundled TLS fixtures", e);
+                        return;
+                    }
                 }
             }
             String cat = Native.catalog();
@@ -804,7 +816,7 @@ final class BenchView extends LinearLayout {
         autostart = run;
         requestLaunchProbe(run, l.targets());
         ui.postDelayed(run, 3000);
-        ui.postDelayed(run.probeDeadline, 6000);
+        ui.postDelayed(run.probeDeadline, PROBE_DEADLINE_MS);
     }
 
     /**
@@ -837,6 +849,9 @@ final class BenchView extends LinearLayout {
     }
 
     /** A Start tap's own probe of the targets captured at the tap. The screen worker is not consulted. */
+    private static final long PROBE_DEADLINE_MS = 6000;
+    private Runnable launchManualDeadline;
+
     private void requestManualProbe(List<String> libs, List<String> secs, boolean full, List<String[]> targets) {
         synchronized (launchProbeLock) {
             launchProbeTicket++;
@@ -844,6 +859,9 @@ final class BenchView extends LinearLayout {
             launchProbeTargets = targets;
             launchProbeRun = null;
             launchManualTicket = launchProbeTicket;
+            int ticket = launchManualTicket;
+            launchManualDeadline = () -> finishManualProbe(ticket, libs, secs, full, LOCAL_COLLECTOR);
+            ui.postDelayed(launchManualDeadline, PROBE_DEADLINE_MS);
             launchManualLibs = libs;
             launchManualSecs = secs;
             launchManualFull = full;
@@ -855,6 +873,15 @@ final class BenchView extends LinearLayout {
                 launchProbeLock.notifyAll();
             }
         }
+    }
+
+    private void finishManualProbe(int ticket, List<String> libs, List<String> secs, boolean full,
+                                   CollectorResult collector) {
+        if (disposed) return;
+        synchronized (launchProbeLock) {
+            if (ticket != launchManualTicket || ticket != launchProbeTicket) return;
+        }
+        start(libs, secs, full, collector);
     }
 
     private void launchProbeLoop() {
@@ -885,9 +912,8 @@ final class BenchView extends LinearLayout {
                 launchProbeTargets = null;
                 launchProbeRun = null;
             }
-            String[] hit = probeAlive(targets, true, ticket);
-            if (hit == null) continue;
-            final String[] answer = hit.length == 0 ? new String[]{"", "0"} : hit;
+            CollectorResult answer = probeCollector(targets, true, ticket);
+            if (answer == null) continue;
             ui.post(() -> {
                 if (disposed) return;
                 synchronized (launchProbeLock) {
@@ -896,9 +922,7 @@ final class BenchView extends LinearLayout {
                 if (run != null) {
                     if (autostart == run) run.probed(answer);
                 } else if (manualTicket == ticket) {
-                    synchronized (launchProbeLock) { launchManualTicket = 0; }
-                    agreeChanged();
-                    start(libs, secs, full, answer);
+                    finishManualProbe(ticket, libs, secs, full, answer);
                 }
             });
         }
@@ -909,7 +933,7 @@ final class BenchView extends LinearLayout {
         private final Launch l;
         private final List<String> libs, secs;
         /** The probe's collector, or an empty host and zero port when the probe times out. */
-        private String[] target;
+        private CollectorResult target;
         private boolean due;
         // DNS resolution and any stale worker request must not leave this launch queued indefinitely.
         private final Runnable probeDeadline = this::probeTimedOut;
@@ -923,11 +947,11 @@ final class BenchView extends LinearLayout {
         private void probeTimedOut() {
             if (autostart == this) {
                 clearLaunchProbe();
-                probed(new String[]{"", "0"});
+                probed(LOCAL_COLLECTOR);
             }
         }
 
-        void probed(String[] t) {
+        void probed(CollectorResult t) {
             ui.removeCallbacks(probeDeadline);
             target = t;
             if (due && autostart == this) run();
@@ -968,6 +992,10 @@ final class BenchView extends LinearLayout {
     }
 
     private void clearLaunchProbe() {
+        if (launchManualDeadline != null) {
+            ui.removeCallbacks(launchManualDeadline);
+            launchManualDeadline = null;
+        }
         boolean wasManual;
         synchronized (launchProbeLock) {
             wasManual = launchManualTicket != 0;
@@ -1096,7 +1124,6 @@ final class BenchView extends LinearLayout {
     private int screenProbeTicket;
     private boolean screenProbeStop;
     private boolean screenProbesOn;
-    private Socket screenSocket;
     private CancellationSignal screenDns;
 
     /** One worker for launch and manual-start probes. It never reads the screen worker's result. */
@@ -1150,9 +1177,9 @@ final class BenchView extends LinearLayout {
                 ticket = screenProbeTicket;
                 screenProbeTargets = null;
             }
-            String[] hit = probeAlive(targets, false, ticket);
+            CollectorResult hit = probeCollector(targets, false, ticket);
             if (hit == null) continue;
-            final String[] answer = hit.length == 0 ? null : hit;
+            final String[] answer = hit == LOCAL_COLLECTOR ? null : hit.endpoint;
             ui.post(() -> {
                 if (disposed) return;
                 synchronized (screenProbeLock) {
@@ -1163,13 +1190,22 @@ final class BenchView extends LinearLayout {
         }
     }
 
+    private static final class CollectorResult {
+        final String[] endpoint;
+        final Socket socket;
+        CollectorResult(String[] endpoint, Socket socket) {
+            this.endpoint = endpoint;
+            this.socket = socket;
+        }
+    }
+
+    private static final CollectorResult LOCAL_COLLECTOR = new CollectorResult(new String[]{"", "0"}, null);
+
     /**
-     * The first target that accepts a connection, a zero-length array when none do, or null when
-     * {@code ticket} was replaced. Literals never touch DNS. A name lookup stops waiting when the
-     * ticket changes, so a replacement does not sit behind the name it replaced.
+     * The card only resolves addresses. A run opens one connection and keeps it live until Start
+     * takes it or cancellation closes it. A replaced ticket returns null.
      */
-    private String[] probeAlive(List<String[]> targets, boolean launch, int ticket) {
-        if (targets == null) return new String[0];
+    private CollectorResult probeCollector(List<String[]> targets, boolean launch, int ticket) {
         for (String[] c : targets) {
             if (!ticketLive(launch, ticket)) return null;
             int port;
@@ -1186,28 +1222,31 @@ final class BenchView extends LinearLayout {
             }
             if (!ticketLive(launch, ticket)) return null;
             if (addr == null) continue;
+            if (!launch) return new CollectorResult(c, null);
             Socket s = new Socket();
-            if (!armSocket(launch, ticket, s)) {
+            if (!armLaunchSocket(ticket, s)) {
                 try { s.close(); } catch (Exception ignored) {}
                 return null;
             }
+            boolean keep = false;
             try {
                 s.connect(new InetSocketAddress(addr, port), 2000);
                 if (!ticketLive(launch, ticket)) return null;
-                if (!launch) return c;
                 String address = addr.getHostAddress();
                 if (addr instanceof Inet6Address && ((Inet6Address) addr).getScopeId() > 0) {
                     int zone = address.indexOf('%');
                     if (zone >= 0) address = address.substring(0, zone);
                     address += "%" + ((Inet6Address) addr).getScopeId();
                 }
-                return new String[]{address, c[1]};
+                CollectorResult result = new CollectorResult(new String[]{address, c[1]}, s);
+                keep = true;
+                return result;
             } catch (Exception ignored) {
             } finally {
-                disarmSocket(launch, s);
+                if (!keep) disarmLaunchSocket(s);
             }
         }
-        return ticketLive(launch, ticket) ? new String[0] : null;
+        return ticketLive(launch, ticket) ? LOCAL_COLLECTOR : null;
     }
 
     private boolean ticketLive(boolean launch, int ticket) {
@@ -1217,28 +1256,17 @@ final class BenchView extends LinearLayout {
         synchronized (screenProbeLock) { return ticket == screenProbeTicket && !screenProbeStop; }
     }
 
-    private boolean armSocket(boolean launch, int ticket, Socket s) {
-        if (launch) {
-            synchronized (launchProbeLock) {
-                if (ticket != launchProbeTicket) return false;
-                launchSocket = s;
-                return true;
-            }
-        }
-        synchronized (screenProbeLock) {
-            if (ticket != screenProbeTicket) return false;
-            screenSocket = s;
+    private boolean armLaunchSocket(int ticket, Socket s) {
+        synchronized (launchProbeLock) {
+            if (ticket != launchProbeTicket) return false;
+            launchSocket = s;
             return true;
         }
     }
 
-    private void disarmSocket(boolean launch, Socket s) {
-        if (launch) {
-            synchronized (launchProbeLock) { if (launchSocket == s) launchSocket = null; }
-        } else {
-            synchronized (screenProbeLock) { if (screenSocket == s) screenSocket = null; }
-        }
-        try { s.close(); } catch (Exception ignored) {}
+    private void disarmLaunchSocket(Socket s) {
+        synchronized (launchProbeLock) { if (launchSocket == s) launchSocket = null; }
+        try { s.close(); } catch (java.io.IOException ignored) {}
     }
 
     private void cancelLaunchIo() {
@@ -1252,9 +1280,6 @@ final class BenchView extends LinearLayout {
     private void cancelScreenIo() {
         if (screenDns != null) screenDns.cancel();
         screenDns = null;
-        Socket s = screenSocket;
-        screenSocket = null;
-        if (s != null) try { s.close(); } catch (Exception ignored) {}
     }
 
     private InetAddress resolveName(String host, boolean launch, int ticket, int budgetMs) {
@@ -1346,10 +1371,9 @@ final class BenchView extends LinearLayout {
     private void applyCollector(String[] h) {
         if (h != null) {
             colHost = h[0]; colPort = Integer.parseInt(h[1]); colHow = h[2];
-            collectorOK = true;
-            if (!localOnlyRun) {
-                showCollector("ic_cloud_done", Theme.primary, "Collector connected",
-                        colHost + ":" + colPort + ("over USB".equals(colHow) ? " over USB" : ""), false);
+            if (!localOnlyRun && !running) {
+                showCollector("ic_cloud_done", Theme.onSurfaceVariant, "Collector configured",
+                        "Checks the connection at Start", false);
             }
         } else {
             collectorOK = false;
@@ -1357,7 +1381,7 @@ final class BenchView extends LinearLayout {
             List<String[]> all = candidates();
             String[] d = runnerHost != null && !runnerHost.isEmpty() ? all.get(0) : all.get(all.size() - 1);
             colHost = d[0]; colPort = Integer.parseInt(d[1]); colHow = "not reachable now";
-            if (!localOnlyRun) {
+            if (!localOnlyRun && !running) {
                 showCollector("ic_cloud_off", Theme.onSurfaceVariant, "Collector not connected",
                         "Results save on this phone", true);
             }
@@ -1449,11 +1473,11 @@ final class BenchView extends LinearLayout {
         return on;
     }
 
-    /** Starts the selection captured at the tap or launch, with its own probe's target. */
-    private void start(List<String> libs, List<String> secs, boolean full, String[] target) {
-        // A start by hand takes the place of a launch still waiting, which says so; the launch's own start
-        // has already taken it out of the slot.
-        dropLaunch("a start by hand took its place");
+    /** Starts the selection captured at the tap or launch. */
+    private void start(List<String> libs, List<String> secs, boolean full, CollectorResult target) {
+        if (running || !agree.isChecked() || !catalogReady || libs.isEmpty() || secs.isEmpty()) {
+            dropLaunch("a start by hand took its place");
+        }
         if (running) return;
         if (!agree.isChecked() || !catalogReady) {
             notStarted(!catalogReady ? "the list of tests hasn't loaded" : "consent isn't given");
@@ -1478,13 +1502,24 @@ final class BenchView extends LinearLayout {
             if (out == null) out = host.getFilesDir();
             cfg.put("out_dir", out.getAbsolutePath());
             cfg.put("label", "android");
-            final String runHost = target[0];
-            final int runPort = Integer.parseInt(target[1]);
-            if (!runHost.isEmpty()) {
-                cfg.put("host", runHost);
-                cfg.put("port", runPort);
+            String config = cfg.toString();
+            int collectorFd = -1;
+            if (target.socket != null) {
+                try {
+                    ParcelFileDescriptor pfd = ParcelFileDescriptor.fromSocket(target.socket);
+                    // API 26–28 wrap the Socket's descriptor; detach only a true duplicate.
+                    if (Build.VERSION.SDK_INT < 29) pfd = pfd.dup();
+                    try (ParcelFileDescriptor owned = pfd) {
+                        collectorFd = owned.detachFd();
+                    }
+                } catch (java.io.IOException | java.io.UncheckedIOException e) {
+                    android.util.Log.w("RindBench", "Collector handoff failed; saving locally", e);
+                }
             }
-            if (Native.start(cfg.toString()) != 0) {
+            dropLaunch("a start by hand took its place");
+            final String runHost = collectorFd < 0 ? "" : target.endpoint[0];
+            final int runPort = collectorFd < 0 ? 0 : Integer.parseInt(target.endpoint[1]);
+            if (Native.start(config, collectorFd) != 0) {
                 String why = new JSONObject(Native.status()).optString("start_error");
                 notStarted("the native start refused it: " + why);
                 setStatus("Could not start", Status.ERROR);
@@ -1515,6 +1550,7 @@ final class BenchView extends LinearLayout {
             }
         } catch (Exception e) {
             // A start that threw before the library took it still gets its outcome.
+            dropLaunch("a start by hand took its place");
             notStarted("could not start: " + e);
             setStatus("Could not start", Status.ERROR);
             setBody(String.valueOf(e));
@@ -1764,27 +1800,31 @@ final class BenchView extends LinearLayout {
         return String.format(Locale.US, "%.1f ns", ns);
     }
 
-    private String copyKeys() {
-        File dst = new File(host.getFilesDir(), "keys");
-        try {
-            String[] dirs = host.getAssets().list("keys");
-            if (dirs == null) return dst.getAbsolutePath();
-            for (String dir : dirs) {
-                File d = new File(dst, dir);
-                d.mkdirs();
-                String[] files = host.getAssets().list("keys/" + dir);
-                if (files == null) continue;
-                for (String f : files) {
-                    try (java.io.InputStream in = host.getAssets().open("keys/" + dir + "/" + f);
-                         java.io.OutputStream out = new java.io.FileOutputStream(new File(d, f))) {
-                        byte[] buf = new byte[8192];
-                        int n;
-                        while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
-                    }
+    private String copyKeys() throws java.io.IOException {
+        java.nio.file.Path dst = host.getFilesDir().toPath().resolve("bench-tls-fixtures");
+        // This private directory belongs to the catalog. A failed copy is never published,
+        // and a subsequent load clears the partial files before trying again.
+        if (java.nio.file.Files.exists(dst)) {
+            try (java.util.stream.Stream<java.nio.file.Path> paths = java.nio.file.Files.walk(dst)) {
+                for (java.nio.file.Path file : paths.sorted(java.util.Comparator.reverseOrder())
+                        .toArray(java.nio.file.Path[]::new)) {
+                    java.nio.file.Files.delete(file);
                 }
             }
-        } catch (Exception ignored) {}
-        return dst.getAbsolutePath();
+        }
+        String[] dirs = host.getAssets().list("keys");
+        if (dirs == null || dirs.length == 0) throw new java.io.IOException("Missing TLS fixture directories");
+        for (String dir : dirs) {
+            java.nio.file.Path d = java.nio.file.Files.createDirectories(dst.resolve(dir));
+            String[] files = host.getAssets().list("keys/" + dir);
+            if (files == null || files.length == 0) throw new java.io.IOException("Missing TLS fixtures in " + dir);
+            for (String file : files) {
+                try (java.io.InputStream in = host.getAssets().open("keys/" + dir + "/" + file)) {
+                    java.nio.file.Files.copy(in, d.resolve(file));
+                }
+            }
+        }
+        return dst.toString();
     }
 
     private LinearLayout listSection(String title, List<View> rows, String empty) {

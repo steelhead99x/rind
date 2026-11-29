@@ -24,6 +24,9 @@ export ANDROID_NDK_HOME=$NDK ANDROID_NDK_ROOT=$NDK
 export CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-$HOME/rind-devbench/target}
 export PATH=$TC:$PATH
 OUT=$HERE/out; rm -rf $OUT; mkdir -p $OUT/classes $OUT/apk/lib/arm64-v8a $OUT/apk/assets $OUT/gen
+# Trigger Cargo's provenance check for new files outside the known source paths.
+RIND_DEVBENCH_MOBILE_SOURCE_STATUS=$(git -C ../.. status --porcelain --untracked-files=normal -- rind-devbench 2>/dev/null || printf unknown)
+export RIND_DEVBENCH_MOBILE_SOURCE_STATUS
 (cd .. && nice -n 19 cargo +1.98.1 build --release --lib --target aarch64-linux-android -j ${JOBS:-6} ${CARGO_FEATURES---features __bench_openssl})
 cp $CARGO_TARGET_DIR/aarch64-linux-android/release/librind_devbench.so $OUT/apk/lib/arm64-v8a/
 $TC/llvm-strip --strip-debug $OUT/apk/lib/arm64-v8a/librind_devbench.so

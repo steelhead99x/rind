@@ -21,21 +21,26 @@ fn main() {
     println!("cargo:rustc-env=DEVBENCH_DENY_IDS={}", ids.join(","));
     let out = |c: &mut Command| c.output().ok().filter(|o| o.status.success()).map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string());
     let mut commit = out(Command::new("git").args(["-C", "..", "rev-parse", "HEAD"])).unwrap_or_else(|| "unknown".into());
-    let sources = [
-        "rind",
-        "rind-bench",
-        "rind-devbench/criterion-benches",
-        "rind-devbench/src",
-        "rind-rustls",
-        "rind-jsonwebtoken",
-    ];
-    // Recompute the dirty marker when any input it describes changes.
-    for path in sources {
+    let sources = ["rind", "rind-bench", "rind-devbench", "rind-rustls", "rind-jsonwebtoken"];
+    // Watch source directories and mobile build inputs, excluding generated app bundles.
+    for path in [
+        "rind", "rind-bench", "rind-rustls", "rind-jsonwebtoken",
+        "rind-devbench/src", "rind-devbench/criterion-benches", "rind-devbench/criterion-shim",
+        "rind-devbench/examples", "rind-devbench/android/src", "rind-devbench/android/res",
+        "rind-devbench/android/libs", "rind-devbench/android/AndroidManifest.xml",
+        "rind-devbench/android/build-apk.sh", "rind-devbench/build-ios.sh",
+        "rind-devbench/ios/main.m",
+        "rind-devbench/ios/project.yml", "rind-devbench/ios/build-ipa.sh",
+    ] {
         println!("cargo:rerun-if-changed=../{path}");
     }
-    if Command::new("git").args(["-C", "..", "diff", "--quiet", "HEAD", "--"])
-        .args(sources).status().map(|s| !s.success()).unwrap_or(true)
-    {
+    // The mobile build scripts also watch the Git status of their entire source tree,
+    // including new files outside the known input directories.
+    println!("cargo:rerun-if-env-changed=RIND_DEVBENCH_MOBILE_SOURCE_STATUS");
+    let status = out(Command::new("git").args([
+        "-C", "..", "status", "--porcelain", "--untracked-files=normal", "--",
+    ]).args(sources));
+    if status.is_none_or(|s| !s.is_empty()) {
         commit.push_str("-dirty");
     }
     println!("cargo:rustc-env=DEVBENCH_RIND_COMMIT={commit}");

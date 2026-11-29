@@ -29,12 +29,13 @@ The Rust core validates the requested combination against the catalog for
 the same configuration, acknowledges the selection, starts a background
 worker, and exposes progress and results to the caller. Both apps show an
 on-device comparison. Android opens detailed results in a sheet. iOS exposes
-the full report through Files. Android records a runner's selection and uses
-separate workers for the collector card and for each
-manual or unattended start. The start worker gives Rust the numeric endpoint
-that answered. If no endpoint answers, or if a runner launch reaches its
-six-second probe deadline, the run saves locally. Withdrawing consent or
-changing the collector cancels a pending manual Start.
+the full report through Files. Android records the runner's selection and keeps its collector
+card's address lookup separate from the run's connection. On both platforms,
+manual and automatic starts have a six-second deadline. The platform hands
+Rust the connection that succeeded, so a one-shot listener receives the run
+without a second connection. If no collector connects in time, reports stay
+local. Withdrawing consent cancels a pending manual Start. Changing the
+collector on Android or tapping Stop on iOS also cancels it.
 
 ```mermaid
 flowchart LR
@@ -43,8 +44,9 @@ flowchart LR
     Android["Android Bench UI"] <-->|"JNI: catalog, run and status"| Core["Rust runner"]
     iOS["iPhone and iPad Bench UI"] <-->|"C ABI: catalog, run and status"| Core
     CLI["Desktop CLI"] <-->|"Rust API: catalog, run and status"| Core
-    Android --> Probe["Independent start probe"]
-    Probe -->|"Numeric endpoint or local only"| Core
+    Android --> Probe["Bounded collector connection at Start"]
+    iOS --> Probe
+    Probe -->|"Connected TCP socket or local only"| Core
     Core --> DB["Local JSONL and JSON"]
     Core -->|"Optional plain TCP"| Listener["Operator's collector"]
     Listener -->|"import-device.py"| Imported["Per-run schema-1 JSON"]

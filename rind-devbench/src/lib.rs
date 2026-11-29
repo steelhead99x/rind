@@ -27,6 +27,7 @@ use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ffi::{CStr, CString, c_char};
 use std::io::Write;
+use std::net::TcpStream;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, Once, OnceLock};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
@@ -520,9 +521,66 @@ fn libraries_run(
     taken(cfg, rows, selected, "library", &cfg.libraries)
 }
 
+/// Host CLI connection setup. One resolver may be outstanding; after Stop or the
+/// deadline a late result is dropped. Mobile apps supply an already connected socket.
+fn connect_collector(host: &str, port: u16, timeout: std::time::Duration) -> Option<TcpStream> {
+    use std::net::{SocketAddr, ToSocketAddrs};
+    use std::sync::mpsc::{RecvTimeoutError, sync_channel};
+    static CONNECTING: AtomicBool = AtomicBool::new(false);
+    if CONNECTING.swap(true, Ordering::AcqRel) {
+        return None;
+    }
+    let start = Instant::now();
+    let (tx, rx) = sync_channel(0);
+    let canceled = Arc::new(AtomicBool::new(false));
+    let worker_canceled = canceled.clone();
+    let host = host.to_owned();
+    if std::thread::Builder::new()
+        .name("devbench-collector".into())
+        .spawn(move || {
+            let numeric = if host.contains(':') {
+                format!("[{host}]:{port}").parse::<SocketAddr>().ok()
+            } else {
+                host.parse::<std::net::IpAddr>()
+                    .ok()
+                    .map(|ip| SocketAddr::new(ip, port))
+            };
+            let address = numeric.or_else(|| (host.as_str(), port).to_socket_addrs().ok()?.next());
+            let stream = address.and_then(|addr| {
+                let remaining = timeout.checked_sub(start.elapsed())?;
+                if remaining.is_zero() || worker_canceled.load(Ordering::Acquire) || stop_flag() {
+                    return None;
+                }
+                TcpStream::connect_timeout(&addr, remaining).ok()
+            });
+            CONNECTING.store(false, Ordering::Release);
+            let _ = tx.send(stream);
+        })
+        .is_err()
+    {
+        CONNECTING.store(false, Ordering::Release);
+        return None;
+    }
+    let result = loop {
+        let Some(remaining) = timeout.checked_sub(start.elapsed()) else {
+            break None;
+        };
+        if stop_flag() {
+            break None;
+        }
+        match rx.recv_timeout(remaining.min(std::time::Duration::from_millis(25))) {
+            Ok(stream) => break stream,
+            Err(RecvTimeoutError::Timeout) => {}
+            Err(RecvTimeoutError::Disconnected) => break None,
+        }
+    };
+    canceled.store(true, Ordering::Release);
+    result
+}
+
 /// `cat` is the catalog `start()` checked the selection against. `start_no` is the start's number, as
 /// `acked_start`.
-fn run(cfg: Config, cat: Arc<Value>, start_no: u64) {
+fn run(cfg: Config, cat: Arc<Value>, start_no: u64, collector: Option<TcpStream>) {
     let selected = select(&cfg, cat["rows"].as_array().unwrap());
     let (sections_run, sections_missing) = groups_run(&cfg, rows_of(&cat), &selected);
     let (libraries_run, libraries_missing) = libraries_run(&cfg, rows_of(&cat), &selected);
@@ -553,28 +611,21 @@ fn run(cfg: Config, cat: Arc<Value>, start_no: u64) {
             }
         }
     }
-    if let (Some(h), Some(p)) = (&cfg.host, cfg.port) {
-        use std::net::{SocketAddr, TcpStream, ToSocketAddrs};
-        let timeout = std::time::Duration::from_secs(10);
-        sink.state = "unreachable";
-        // Android hands back the address it actually probed. A numeric IPv6 zone
-        // belongs to SocketAddrV6 and must not go through a second name lookup.
-        let numeric = if h.contains(':') {
-            format!("[{h}]:{p}").parse::<SocketAddr>().ok()
-        } else {
-            h.parse::<std::net::IpAddr>()
-                .ok()
-                .map(|ip| SocketAddr::new(ip, p))
-        };
-        let address = numeric.or_else(|| (h.as_str(), p).to_socket_addrs().ok()?.next());
-        if let Some(a) = address {
-            if let Ok(t) = TcpStream::connect_timeout(&a, timeout) {
-                if t.set_write_timeout(Some(timeout)).is_ok() {
-                    sink.tcp = Some(t);
-                    sink.state = "connected";
-                }
-            }
+    let timeout = std::time::Duration::from_secs(2);
+    let offered = collector.is_some() || (cfg.host.is_some() && cfg.port.is_some());
+    let tcp = collector.or_else(|| {
+        if stop_flag() {
+            return None;
         }
+        connect_collector(cfg.host.as_deref()?, cfg.port?, timeout)
+    });
+    if let Some(tcp) = tcp
+        .filter(|t| t.set_nonblocking(false).is_ok() && t.set_write_timeout(Some(timeout)).is_ok())
+    {
+        sink.tcp = Some(tcp);
+        sink.state = "connected";
+    } else if offered {
+        sink.state = "unreachable";
     }
     let files: Vec<String> = {
         let mut v: Vec<String> = selected.iter().map(|(_, f)| f.clone()).collect();
@@ -729,8 +780,6 @@ fn run(cfg: Config, cat: Arc<Value>, start_no: u64) {
         }
     }
     set_status(|s| {
-        s["running"] = json!(false);
-        s["finished"] = json!(true);
         s["stopped"] = json!(stopped);
         s["sink"] = json!(k.state);
         s["lines"] = json!(k.lines);
@@ -744,6 +793,10 @@ fn run(cfg: Config, cat: Arc<Value>, start_no: u64) {
 
 /// Start a run (JSON config); false if one is already running or the JSON is bad.
 pub fn start(config_json: &str) -> Result<(), String> {
+    start_with_collector(config_json, None)
+}
+
+fn start_with_collector(config_json: &str, collector: Option<TcpStream>) -> Result<(), String> {
     let cfg: Config = serde_json::from_str(config_json).map_err(|e| e.to_string())?;
     if denies_missing() {
         return Err(DENIES_MISSING.into());
@@ -830,12 +883,16 @@ pub fn start(config_json: &str) -> Result<(), String> {
         .name("devbench".into())
         .stack_size(64 << 20)
         .spawn(move || {
-            let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run(cfg, cat, start_no)));
+            let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run(cfg, cat, start_no, collector)));
             // The final status and the run slot's release in one step under the status lock, which status()
             // reads both under: a poll sees either the run going or its final status, never a mix.
             let mut st = STATUS.lock().unwrap_or_else(|e| e.into_inner());
             match r {
-                Ok(()) => {}
+                Ok(()) => {
+                    let v = st.as_mut().expect("run publishes its status");
+                    v["running"] = json!(false);
+                    v["finished"] = json!(true);
+                }
                 // A panic once run() wrote this start's status keeps its partial results; one before then
                 // replaces the status, so the last run's results can't stand in for it.
                 Err(_) if st.as_ref().is_some_and(|v| v["run_start"] == start_no) => {
@@ -856,12 +913,11 @@ pub fn start(config_json: &str) -> Result<(), String> {
 }
 
 pub fn status() -> Value {
-    // RUNNING under the status lock: the run's thread writes its final status, then releases the slot
-    // under the same lock.
-    let st = STATUS.lock().unwrap_or_else(|e| e.into_inner());
-    let mut v = st.clone().unwrap_or_else(|| json!({"running": false}));
-    v["running"] = json!(RUNNING.load(Ordering::SeqCst));
-    v
+    STATUS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone()
+        .unwrap_or_else(|| json!({"running": false}))
 }
 
 /// A refused start: its reason in `start_error`, leaving the last run's status as it is.
@@ -898,6 +954,32 @@ pub unsafe extern "C" fn devbench_start(config: *const c_char) -> i32 {
         .to_string_lossy()
         .into_owned();
     match start(&s) {
+        Ok(()) => 0,
+        Err(e) => {
+            refused_now(&e);
+            1
+        }
+    }
+}
+
+/// Start with an already connected mobile collector. Takes ownership even on refusal.
+#[cfg(any(target_os = "android", target_os = "ios"))]
+unsafe fn take_collector(fd: std::os::fd::RawFd) -> Option<TcpStream> {
+    use std::os::fd::FromRawFd;
+    (fd >= 0).then(|| unsafe { TcpStream::from_raw_fd(fd) })
+}
+
+/// Like `devbench_start`, with a connected TCP descriptor, or -1 for local only.
+///
+/// # Safety
+/// `config` is a NUL-terminated UTF-8 string. A nonnegative `fd` is an owned TCP
+/// descriptor transferred by the caller, which must not use it after this call.
+#[cfg(target_os = "ios")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn devbench_start_with_collector(config: *const c_char, fd: i32) -> i32 {
+    let collector = unsafe { take_collector(fd) };
+    let config = unsafe { CStr::from_ptr(config) }.to_string_lossy();
+    match start_with_collector(&config, collector) {
         Ok(()) => 0,
         Err(e) => {
             refused_now(&e);

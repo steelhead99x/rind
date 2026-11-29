@@ -174,4 +174,5 @@ pub const CRATES: &[(&str, &[&str])] = &[
     ("openssl", &["openssl", "openssl-sys", "rustls-openssl"]),
     ("verified-garbage", &["verified-garbage"]),
     ("tls", &["rustls"]),
+    ("fips205", &["fips205"]),
 ];

@@ -32,7 +32,8 @@ for lib, arches in br.REQUIRED.items():
 out += ["];", "", "/// Library -> crates whose versions a result records. build.rs reads it",
         "/// through this file; the library does not.", "#[allow(dead_code)]",
         "pub const CRATES: &[(&str, &[&str])] = &["]
-for lib, crates in br.CRATES.items():
+# The mobile snapshot still times this Criterion-only comparison row.
+for lib, crates in (br.CRATES | {"fips205": ["fips205"]}).items():
     out.append(f"    ({s(lib)}, &[{', '.join(s(c) for c in crates)}]),")
 out += ["];", ""]
 text = "\n".join(out)

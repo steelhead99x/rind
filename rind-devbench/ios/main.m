@@ -9,11 +9,12 @@
 #include <fcntl.h>
 #include <unistd.h>
 #include <poll.h>
+#include <errno.h>
 #include <float.h>
 #include <stdio.h>
 
 extern char *devbench_catalog_json(void);
-extern int devbench_start(const char *config);
+extern int devbench_start_with_collector(const char *config, int fd);
 extern char *devbench_status_json(void);
 extern void devbench_stop(void);
 extern void devbench_free(char *p);
@@ -31,18 +32,61 @@ static NSString *Fmt(double ns) {
   if (ns >= 1e3) return [NSString stringWithFormat:@"%.2f µs", ns / 1e3];
   return [NSString stringWithFormat:@"%.0f ns", ns];
 }
-// TCP connect with a timeout: is the collector listening? (The run connects again itself.)
-static BOOL Reachable(NSString *host, int port, int ms) {
-  struct addrinfo hints = {0}, *res = NULL; hints.ai_socktype = SOCK_STREAM;
-  if (getaddrinfo(host.UTF8String, [NSString stringWithFormat:@"%d", port].UTF8String, &hints, &res) != 0 || !res) return NO;
-  int fd = socket(res->ai_family, SOCK_STREAM, 0); BOOL ok = NO;
-  if (fd >= 0) {
-    fcntl(fd, F_SETFL, O_NONBLOCK);
-    if (connect(fd, res->ai_addr, res->ai_addrlen) == 0) ok = YES;
-    else { struct pollfd p = {fd, POLLOUT, 0}; if (poll(&p, 1, ms) == 1) { int e = 0; socklen_t l = sizeof e; getsockopt(fd, SOL_SOCKET, SO_ERROR, &e, &l); ok = e == 0; } }
+static NSTimeInterval Uptime(void) {
+  return NSProcessInfo.processInfo.systemUptime;
+}
+
+@interface CollectorProbe : NSObject
+@property (atomic) BOOL canceled;
+@end
+@implementation CollectorProbe
+@end
+
+// This runs on the bounded collector worker. The UI also enforces the same
+// deadline independently, since getaddrinfo itself can outlive a deadline.
+static int ConnectCollector(NSString *host, NSNumber *port, NSTimeInterval deadline, CollectorProbe *probe) {
+  struct addrinfo hints = {0}, *res = NULL;
+  hints.ai_socktype = SOCK_STREAM;
+  hints.ai_flags = AI_NUMERICSERV | AI_NUMERICHOST;
+  if ([host hasPrefix:@"["] && [host hasSuffix:@"]"])
+    host = [host substringWithRange:NSMakeRange(1, host.length - 2)];
+  NSString *portText = port.stringValue;
+  if (probe.canceled || Uptime() >= deadline) return -1;
+  int error = getaddrinfo(host.UTF8String, portText.UTF8String, &hints, &res);
+  if (error && ![host containsString:@":"] && !probe.canceled && Uptime() < deadline) {
+    hints.ai_flags = AI_NUMERICSERV;
+    error = getaddrinfo(host.UTF8String, portText.UTF8String, &hints, &res);
+  }
+  if (error) return -1;
+  int connected = -1;
+  for (struct addrinfo *a = res; a && !probe.canceled && Uptime() < deadline; a = a->ai_next) {
+    int fd = socket(a->ai_family, a->ai_socktype, a->ai_protocol);
+    if (fd < 0) continue;
+    int one = 1;
+    BOOL ok = NO;
+    if (setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof one) == 0 &&
+        fcntl(fd, F_SETFL, O_NONBLOCK) == 0) {
+      if (connect(fd, a->ai_addr, a->ai_addrlen) == 0) ok = YES;
+      else if (errno == EINPROGRESS) {
+        NSTimeInterval attempt = MIN(deadline, Uptime() + 2);
+        struct pollfd p = {fd, POLLOUT, 0};
+        while (!probe.canceled && Uptime() < attempt) {
+          int ms = (int)(1000 * MAX(0, MIN(0.05, attempt - Uptime())));
+          if (ms == 0) break;
+          int polled = poll(&p, 1, ms);
+          if (polled == 0 || (polled < 0 && errno == EINTR)) continue;
+          int error = 0;
+          socklen_t len = sizeof error;
+          ok = polled == 1 && getsockopt(fd, SOL_SOCKET, SO_ERROR, &error, &len) == 0 && error == 0;
+          break;
+        }
+      }
+    }
+    if (ok && !probe.canceled && Uptime() < deadline) { connected = fd; break; }
     close(fd);
   }
-  freeaddrinfo(res); return ok;
+  if (res) freeaddrinfo(res);
+  return connected;
 }
 // Launch arguments, the iOS twin of Android's adb extras, for a device runner:
 //   xcrun devicectl device process launch --device UDID ai.kixel.rindbench \
@@ -146,6 +190,11 @@ static NSString *const kConsent = @"The run keeps the CPU busy (minutes on Quick
   UIButton *startBtn, *stopBtn, *clearBtn;
   BOOL running;
   BOOL autostartQueued;  // -autostart's delayed start, until it fires or a start by hand takes its place
+  NSUInteger collectorTicket;
+  BOOL collectorPending, collectorWorkerBusy;
+  NSTimeInterval autostartDeadline;
+  NSString *startTitleBeforeProbe;
+  CollectorProbe *collectorProbe;
   BOOL autostartRun;     // the current start is -autostart's: its outcome goes to stderr
   // The last run's picker selection, as sets of library and group names, and what that run sent: a run
   // started by hand with the picker untouched since sends the same, so rerunning an autostart doesn't widen
@@ -358,6 +407,8 @@ static void SetTitle(UIButton *b, NSString *t) {
   ]];
   [self arrange:self.view.bounds.size];
 
+  [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(didEnterBackground:)
+                                             name:UIApplicationDidEnterBackgroundNotification object:nil];
   [self findCollector];
   dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
     NSDictionary *cat = JSON(devbench_catalog_json());
@@ -457,6 +508,7 @@ static void SetTitle(UIButton *b, NSString *t) {
   // -autostart waits a moment, so a runner can capture the picker before the run.
   if (ArgOn(@"autostart")) {
     autostartQueued = YES; pickedSinceQueued = NO;
+    autostartDeadline = Uptime() + 6;
     // The launch's own -libraries, -sections and -preset, fixed now: what it leaves out is the list's
     // defaults (every library; every group with rows but the More ones), as the picker's first load has it,
     // so a chip or preset tapped during the wait changes only a run started by hand.
@@ -544,27 +596,64 @@ static void SetTitle(UIButton *b, NSString *t) {
 // or from -host/-port at launch; shown, never typed.
 - (NSString *)colHost { NSString *h = Arg(@"host"); return h.length ? h : [NSBundle.mainBundle objectForInfoDictionaryKey:@"BenchHost"]; }
 - (NSNumber *)colPort {
-  if (Arg(@"port").intValue > 0) return @(Arg(@"port").intValue);
-  id p = [NSBundle.mainBundle objectForInfoDictionaryKey:@"BenchPort"];
-  return [p respondsToSelector:@selector(intValue)] && [p intValue] > 0 ? @([p intValue]) : nil;
+  NSString *argument = Arg(@"port");
+  id value = argument ?: [NSBundle.mainBundle objectForInfoDictionaryKey:@"BenchPort"];
+  NSString *text = [value isKindOfClass:NSString.class] ? value
+      : [value respondsToSelector:@selector(stringValue)] ? [value stringValue] : nil;
+  if (!text.length || text.length > 5) return nil;
+  int port = 0;
+  for (NSUInteger i = 0; i < text.length; i++) {
+    unichar digit = [text characterAtIndex:i];
+    if (digit < '0' || digit > '9') return nil;
+    port = port * 10 + digit - '0';
+  }
+  return port > 0 && port <= 65535 ? @(port) : nil;
 }
 - (void)findCollector {
   NSString *host = [self colHost];
   NSNumber *port = [self colPort];
-  if (!host.length || !port) { collectorLbl.text = @"Results: saved on this device (no collector in this build)"; return; }
-  dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
-    BOOL ok = Reachable(host, port.intValue, 800);
-    dispatch_async(dispatch_get_main_queue(), ^{
-      self->collectorLbl.text = ok ? [NSString stringWithFormat:@"● Results: %@:%@ over the network, and saved on this device", host, port]
-                                   : [NSString stringWithFormat:@"○ Results: %@:%@ not reachable yet (tries again at Start); saved on this device", host, port];
-      self->collectorLbl.textColor = ok ? C_GOOD : C_MUTED;
-    });
-  });
+  collectorLbl.text = host.length && port
+      ? [NSString stringWithFormat:@"Results: %@:%@ checked at Start; also saved on this device", host, port]
+      : @"Results: saved on this device (no collector in this build)";
+  collectorLbl.textColor = C_MUTED;
 }
 
 #pragma mark - run
 
-- (void)agreeChanged { startBtn.enabled = agree.on && catalog; startBtn.alpha = startBtn.enabled ? 1 : 0.4; }
+- (void)updateStartButton {
+  startBtn.enabled = agree.on && catalog && !collectorPending && !running;
+  startBtn.alpha = startBtn.enabled ? 1 : 0.4;
+}
+
+- (void)endCollectorProbe {
+  collectorPending = NO;
+  collectorProbe.canceled = YES;
+  collectorProbe = nil;
+  collectorTicket++;
+  SetTitle(startBtn, startTitleBeforeProbe);
+  stopBtn.hidden = YES;
+  [self updateStartButton];
+}
+
+- (void)cancelCollectorProbe {
+  if (!collectorPending) return;
+  [self endCollectorProbe];
+  if (autostartRun) RunLine(@{@"started": @NO, @"reason": @"collector wait canceled"});
+  autostartRun = NO;
+}
+
+- (void)didEnterBackground:(NSNotification *)notification {
+  if (autostartQueued) {
+    autostartQueued = NO;
+    RunLine(@{@"started": @NO, @"reason": @"the app left the foreground"});
+  }
+  [self cancelCollectorProbe];
+}
+
+- (void)agreeChanged {
+  if (!agree.on) [self cancelCollectorProbe];
+  [self updateStartButton];
+}
 
 - (void)setPicking:(BOOL)en {
   for (UIButton *b in libFlow.subviews) b.userInteractionEnabled = en;
@@ -574,6 +663,7 @@ static void SetTitle(UIButton *b, NSString *t) {
 
 - (void)clearTapped {
   if (running) return;
+  [self cancelCollectorProbe];
   agree.on = NO; clearBtn.hidden = YES;
   lastPicker = nil; lastLibs = nil; lastSecs = nil;  // back at the picker: only Run again reuses the last names
   SetTitle(startBtn, @"Start test"); startBtn.hidden = NO;
@@ -586,7 +676,11 @@ static void SetTitle(UIButton *b, NSString *t) {
 // Starts a run of the picker's selection and preset, or, for an autostart, of its launch's (nil keeps the
 // picker's, or the preset control's).
 - (void)startWithLibs:(NSArray<NSString *> *)wantLibs secs:(NSArray<NSString *> *)wantSecs full:(NSNumber *)wantFull {
-  if (!agree.on || !catalog) return;
+  if (!agree.on || !catalog || collectorPending || running) return;
+  if (autostartQueued) {
+    RunLine(@{@"started": @NO, @"reason": @"a start by hand took its place"});
+    autostartQueued = NO;
+  }
   NSMutableArray *libs = [NSMutableArray new], *secs = [NSMutableArray new];
   for (NSString *k in libChips) if (libChips[k].selected) [libs addObject:k];
   for (NSString *k in secChips) if (secChips[k].selected) [secs addObject:k];
@@ -605,16 +699,65 @@ static void SetTitle(UIButton *b, NSString *t) {
   }
   BOOL full = wantFull ? wantFull.boolValue : preset.selectedSegmentIndex == 1;
   NSString *docs = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES).firstObject;
-  NSMutableDictionary *cfg = [@{
+  NSDictionary *cfg = @{
     @"libraries": libs, @"sections": secs, @"rounds": @(full ? 3 : 1), @"samples": @(full ? 10 : 5),
     @"sample_ms": @(full ? 100 : 50), @"warm_ms": @(full ? 300 : 150), @"out_dir": docs, @"label": @"ipad",
-  } mutableCopy];
+  };
   NSString *host = [self colHost];
   NSNumber *port = [self colPort];
-  if (host.length && port) { cfg[@"host"] = host; cfg[@"port"] = port; }
   NSData *js = [NSJSONSerialization dataWithJSONObject:cfg options:0 error:nil];
-  NSString *s = [[NSString alloc] initWithData:js encoding:NSUTF8StringEncoding];
-  if (devbench_start(s.UTF8String) != 0) {
+  NSString *config = [[NSString alloc] initWithData:js encoding:NSUTF8StringEncoding];
+  BOOL collectorConfigured = host.length && port;
+  void (^start)(int) = ^(int fd) {
+    [self startConfig:config collector:fd configured:collectorConfigured picker:picker
+                 libs:libs secs:secs full:full launchSelection:wantLibs != nil];
+  };
+  NSTimeInterval deadline = autostartRun ? autostartDeadline : Uptime() + 6;
+  if (!host.length || !port || collectorWorkerBusy || Uptime() >= deadline) {
+    start(-1);
+    return;
+  }
+  collectorPending = YES;
+  collectorWorkerBusy = YES;
+  NSUInteger ticket = ++collectorTicket;
+  CollectorProbe *probe = [CollectorProbe new];
+  collectorProbe = probe;
+  startTitleBeforeProbe = startBtn.configuration.title;
+  SetTitle(startBtn, @"Finding collector…");
+  stopBtn.hidden = NO;
+  stopBtn.enabled = YES;
+  [self updateStartButton];
+  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(MAX(0, deadline - Uptime()) * NSEC_PER_SEC)),
+                 dispatch_get_main_queue(), ^{
+    if (self->collectorTicket != ticket) return;
+    [self endCollectorProbe];
+    start(-1);
+  });
+  dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+    int fd = ConnectCollector(host, port, deadline, probe);
+    dispatch_async(dispatch_get_main_queue(), ^{
+      self->collectorWorkerBusy = NO;
+      if (self->collectorTicket != ticket) {
+        if (fd >= 0) close(fd);
+        return;
+      }
+      [self endCollectorProbe];
+      if (fd >= 0 && Uptime() >= deadline) {
+        close(fd);
+        start(-1);
+      } else {
+        start(fd);
+      }
+    });
+  });
+}
+
+- (void)startConfig:(NSString *)config collector:(int)fd configured:(BOOL)configured
+              picker:(NSArray<NSSet *> *)picker
+               libs:(NSArray<NSString *> *)libs secs:(NSArray<NSString *> *)secs
+               full:(BOOL)full launchSelection:(BOOL)launchSelection {
+  if (!config || devbench_start_with_collector(config.UTF8String, fd) != 0) {
+    if (!config && fd >= 0) close(fd);
     NSDictionary *st = JSON(devbench_status_json());
     statusLbl.text = [NSString stringWithFormat:@"Could not start: %@", st[@"start_error"]];
     statusLbl.textColor = C_BAD;
@@ -631,11 +774,8 @@ static void SetTitle(UIButton *b, NSString *t) {
               @"sections": st[@"sections_run"] ?: @[], @"sections_missing": st[@"sections_missing"] ?: @[]});
     autostartRun = NO;
   }
-  // A start by hand consumes the queued -autostart, even once this run stops; the launch gets its outcome.
-  if (autostartQueued && !autostartRun) RunLine(@{@"started": @NO, @"reason": @"a start by hand took its place"});
-  autostartQueued = NO;
   // An autostart's names stand for the picker in a rerun only if nobody touched a chip while it waited.
-  if (wantLibs && pickedSinceQueued) { lastPicker = nil; lastLibs = nil; lastSecs = nil; }
+  if (launchSelection && pickedSinceQueued) { lastPicker = nil; lastLibs = nil; lastSecs = nil; }
   else { lastPicker = picker; lastLibs = [libs copy]; lastSecs = [secs copy]; }
   UIApplication.sharedApplication.idleTimerDisabled = YES;
   startBtn.hidden = YES; clearBtn.hidden = YES; stopBtn.hidden = NO; stopBtn.enabled = YES; running = YES;
@@ -647,13 +787,24 @@ static void SetTitle(UIButton *b, NSString *t) {
   showingRun = YES; [self foldPicker];
   statusLbl.text = @"Starting…"; scoreLbl.text = @""; behindLbl.text = @"";
   statusLbl.textColor = C_ACCENT;
-  [self findCollector];
+  collectorLbl.text = fd >= 0 ? @"Results: sending to collector and saved on this device"
+                               : configured ? @"Results: collector unavailable; saving on this device"
+                                            : @"Results: saved on this device";
+  collectorLbl.textColor = fd >= 0 ? C_GOOD : C_MUTED;
   [timer invalidate];
   timer = [NSTimer scheduledTimerWithTimeInterval:1.0 repeats:YES block:^(NSTimer *t) { [self poll]; }];
   [self reportLayout:@"run"];
 }
 
-- (void)stopTapped { devbench_stop(); stopBtn.enabled = NO; statusLbl.text = @"Stopping after the current row…"; }
+- (void)stopTapped {
+  if (collectorPending) {
+    [self cancelCollectorProbe];
+    return;
+  }
+  devbench_stop();
+  stopBtn.enabled = NO;
+  statusLbl.text = @"Stopping after the current row…";
+}
 
 - (void)poll {
   NSDictionary *s = JSON(devbench_status_json());
@@ -661,8 +812,13 @@ static void SetTitle(UIButton *b, NSString *t) {
   NSString *thermal = @[@"nominal", @"fair", @"serious", @"critical"][MIN(3, (NSInteger)NSProcessInfo.processInfo.thermalState)];
   double done = [s[@"done"] doubleValue], total = MAX(1, [s[@"total"] doubleValue]);
   progress.progress = done / total;
+  NSString *sink = s[@"sink"];
+  if ([sink isEqual:@"lost"] || [sink isEqual:@"unreachable"]) {
+    collectorLbl.text = @"Results: collector unavailable; saving on this device";
+    collectorLbl.textColor = C_MUTED;
+  }
   if (running && !s[@"run_start"]) {
-    statusLbl.text = @"Starting…";  // accepted, still reaching the collector: no counters yet
+    statusLbl.text = @"Starting…";  // accepted, no counters yet
   } else if (running) {
     statusLbl.text = [NSString stringWithFormat:@"Running %@ of %@ · round %@ of %@", s[@"done"], s[@"total"], s[@"round"], s[@"rounds"]];
     currentLbl.text = [NSString stringWithFormat:@"%@\nerrors %@ · sent %@ lines (%@) · thermal %@", s[@"current"] ?: @"", s[@"errors"], s[@"lines"], s[@"sink"], thermal];
@@ -685,6 +841,7 @@ static void SetTitle(UIButton *b, NSString *t) {
     [timer invalidate]; timer = nil; UIApplication.sharedApplication.idleTimerDisabled = NO;
     startBtn.hidden = NO; SetTitle(startBtn, @"Run again"); stopBtn.hidden = YES; clearBtn.hidden = NO;
     [self setPicking:YES];
+    [self updateStartButton];
     [self reportLayout:@"done"];
   }
 }

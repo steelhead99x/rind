@@ -32,12 +32,15 @@ pub extern "system" fn Java_ai_kixel_rindbench_Native_start(
     mut env: JNIEnv,
     _c: JClass,
     cfg: JString,
+    fd: jint,
 ) -> jint {
+    // The Java caller detached an owned connected descriptor, or passed -1.
+    let collector = unsafe { crate::take_collector(fd) };
     let cfg: String = match env.get_string(&cfg) {
         Ok(v) => v.into(),
         Err(_) => return 2,
     };
-    match crate::start(&cfg) {
+    match crate::start_with_collector(&cfg, collector) {
         Ok(()) => 0,
         Err(e) => {
             crate::refused_now(&e);

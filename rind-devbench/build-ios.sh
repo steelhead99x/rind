@@ -36,4 +36,7 @@ esac
 TAG=$TAG${RIND_DEVBENCH_DIT:+-dit-$RIND_DEVBENCH_DIT}
 # A runner may set CARGO_TARGET_DIR; each deny/DIT set still gets its own.
 export CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-$HOME/rind-devbench/target}$TAG
+# Trigger Cargo's provenance check for new files outside the known source paths.
+RIND_DEVBENCH_MOBILE_SOURCE_STATUS=$(git -C .. status --porcelain --untracked-files=normal -- rind-devbench 2>/dev/null || printf unknown)
+export RIND_DEVBENCH_MOBILE_SOURCE_STATUS
 exec nice -n 19 cargo +1.98.1 build --release --lib --target aarch64-apple-ios -j 6 "$@"
