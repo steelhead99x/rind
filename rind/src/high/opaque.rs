@@ -107,6 +107,11 @@ enum Stretch {
     /// may reach.
     #[cfg(test)]
     Identity,
+    /// Fails as soon as stretching runs. Tests use it to tell a refusal
+    /// that returned before `Stretch` from one that stretched and then
+    /// failed a later check.
+    #[cfg(test)]
+    Bomb,
 }
 
 impl PartialEq for Suite {
@@ -352,6 +357,8 @@ impl Stretch {
                 out.copy_from_slice(msg);
                 Ok(())
             }
+            #[cfg(test)]
+            Self::Bomb => Err(Error::OutOfMemory),
         }
     }
 }
@@ -841,6 +848,8 @@ pub struct Credential<'a> {
 pub struct ClientRegistration {
     suite: ZeroableRef<Suite>,
     inner: RegistrationInner,
+    /// The registration request: the blinded element, encoded.
+    request: Bytes<MAX_ELEMENT>,
 }
 
 grouped!(
@@ -876,6 +885,7 @@ impl ClientRegistration {
             Self {
                 suite: ZeroableRef::new(suite),
                 inner: state.into(),
+                request: blinded.clone(),
             },
             RegistrationRequest(Message::new(suite, &[blinded.as_ref()])),
         ))
@@ -920,7 +930,14 @@ impl ClientRegistration {
             return Err(Error::Unsupported);
         }
         session.check()?;
-        dispatch!(RegistrationInner, &self.inner, state => store(suite, state, response, session, rng))
+        dispatch!(RegistrationInner, &self.inner, state => store(
+            suite,
+            state,
+            self.request.as_ref(),
+            response,
+            session,
+            rng,
+        ))
     }
 
     /// Returns the registration's suite.
@@ -933,19 +950,21 @@ impl ClientRegistration {
 fn store<G: Ake>(
     suite: &'static Suite,
     state: &ClientState<G>,
+    request: &[u8],
     response: &RegistrationResponse,
     session: &Session<'_>,
     rng: &mut dyn RandomSource,
 ) -> Result<(RegistrationRecord, ExportKey), Error> {
     let l = G::LENS;
-    let (evaluated, server_public_key) = response.as_ref().split_at(l.npk);
+    let (evaluated_bytes, server_public_key) = response.as_ref().split_at(l.npk);
     // RFC 9807 and RFC 9497 do not name this case. A reflected evaluation
     // unblinds to HashToGroup(password), so the client would stretch and
     // store a record that never used the server's OPRF key. Refuse it with
     // the same error a login uses for a server it will not accept, and do
-    // it before Argon2id.
-    let evaluated = decode::<G>(evaluated)?;
-    if state.reflects(&evaluated) {
+    // it before Argon2id. `decode` has accepted the response element, so
+    // both sides are canonical encodings of public elements.
+    let evaluated = decode::<G>(evaluated_bytes)?;
+    if reflected(request, evaluated_bytes) {
         return Err(Error::BadSignature);
     }
     let oprf_output = state.finalize(&evaluated);
@@ -975,6 +994,13 @@ fn store<G: Ake>(
         },
         keys.export_key,
     ))
+}
+
+/// Whether `evaluated` is the blinded element the client sent.
+///
+/// Both encodings are public. `ct_equal` does not branch on their bytes.
+fn reflected(blinded: &[u8], evaluated: &[u8]) -> bool {
+    ct::into_public(ct_equal(blinded, evaluated))
 }
 
 impl Drop for ClientRegistration {
@@ -1101,14 +1127,16 @@ impl<G: Ake> LoginState<G> {
     ) -> Result<(Ke3, SessionKey, ExportKey), Error> {
         let l = G::LENS;
         let ke2 = ke2.as_ref();
-        let (evaluated, rest) = ke2.split_at(l.npk);
+        let (evaluated_bytes, rest) = ke2.split_at(l.npk);
         let (masking_nonce, rest) = rest.split_at(NN);
         let (masked, rest) = rest.split_at(l.masked());
         let server_keyshare = &rest[NN..NN + l.npk];
         let server_mac = &rest[NN + l.npk..];
 
-        let evaluated = decode::<G>(evaluated)?;
-        if self.oprf.reflects(&evaluated) {
+        let evaluated = decode::<G>(evaluated_bytes)?;
+        // KE1 is `blinded_element || nonce || keyshare`. The same refusal as
+        // registration, on the bytes the client sent and the server returned.
+        if reflected(&self.ke1.as_ref()[..l.npk], evaluated_bytes) {
             return Err(Error::BadSignature);
         }
         let oprf_output = self.oprf.finalize(&evaluated);

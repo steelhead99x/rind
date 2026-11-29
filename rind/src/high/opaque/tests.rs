@@ -18,6 +18,19 @@ static P256_IDENTITY: Suite = Suite {
     name: "OPAQUE-3DH(P256-SHA256, Identity)",
 };
 
+/// Stretching fails, so a refusal that returns `BadSignature` did not stretch.
+static RISTRETTO255_BOMB: Suite = Suite {
+    group: GroupId::Ristretto255,
+    stretch: Stretch::Bomb,
+    name: "OPAQUE-3DH(ristretto255-SHA512, bomb)",
+};
+
+static P256_BOMB: Suite = Suite {
+    group: GroupId::P256,
+    stretch: Stretch::Bomb,
+    name: "OPAQUE-3DH(P256-SHA256, bomb)",
+};
+
 /// RFC 9807's Argon2id shape, one pass over four lanes, in 256 KiB rather
 /// than 2 GiB, so the tests reach the stretch the shipped suites run.
 const SMALL_ARGON2ID: Cost = Cost {
@@ -325,9 +338,9 @@ impl Run<'_> {
 
 #[test]
 fn refuses_reflected_evaluation() {
-    // Identity stretch, so a check that failed to return first would still
-    // not reserve Argon2's memory. Both groups, registration and login.
-    for suite in [&RISTRETTO255_IDENTITY, &P256_IDENTITY] {
+    // Bomb returns OutOfMemory from Stretch, so BadSignature means the
+    // client returned before Argon2id. Both groups, registration and login.
+    for suite in [&RISTRETTO255_BOMB, &P256_BOMB] {
         let server = ServerSetup::generate(suite).unwrap();
         let (client, request) = ClientRegistration::start(suite, b"password").unwrap();
         let response = server.register(&request, b"alice").unwrap();
@@ -340,14 +353,13 @@ fn refuses_reflected_evaluation() {
             Error::BadSignature
         );
 
-        let (record, _) = Run::new(suite).register(&server);
         let (client, ke1) = ClientLogin::start(suite, b"password").unwrap();
         let (_, ke2) = server
             .login(
                 &ke1,
                 &Credential {
                     identifier: b"alice",
-                    record: Some(&record),
+                    record: None,
                 },
                 &Session::default(),
             )
