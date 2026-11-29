@@ -715,13 +715,14 @@ final class BenchView extends LinearLayout {
             final QueuedRun run;
             final int ticket;
             synchronized (launchProbeLock) {
-                while (launchProbeTargets == null) {
+                while (launchProbeTargets == null && !launchProbeStop) {
                     try {
                         launchProbeLock.wait();
                     } catch (InterruptedException e) {
                         return;
                     }
                 }
+                if (launchProbeStop && launchProbeTargets == null) return;
                 targets = launchProbeTargets;
                 run = launchProbeRun;
                 ticket = launchProbeTicket;
@@ -730,6 +731,7 @@ final class BenchView extends LinearLayout {
             String[] hit = probe(targets);
             final String[] answer = hit != null ? hit : targets.get(targets.size() - 1);
             ui.post(() -> {
+                if (disposed) return;
                 int current;
                 synchronized (launchProbeLock) {
                     current = launchProbeTicket;
@@ -897,6 +899,18 @@ final class BenchView extends LinearLayout {
     private List<String[]> launchProbeTargets;
     private QueuedRun launchProbeRun;
     private int launchProbeTicket;
+    private boolean launchProbeStop;
+
+    /** One worker for the screen's collector probe. A replacement overwrites the pending request. */
+    private final Object screenProbeLock = new Object();
+    private Thread screenProbeWorker;
+    private List<String[]> screenProbeTargets;
+    private int screenProbeTicket;
+    private boolean screenProbeStop;
+    /** A screen probe that finished during a run. Applied when the run ends, so its answer isn't dropped. */
+    private boolean pendingScreenKnown;
+    private String[] pendingScreenAnswer;
+    private boolean disposed;
 
     /** The collector an accepted run is sending to, while that run is active. Null when none is. */
     private String activeHost;
@@ -909,21 +923,54 @@ final class BenchView extends LinearLayout {
     private boolean deferredFull;
 
     private void findCollector() {
-        // A run already chose its collector. Probing now would replace the screen's collector, which the
-        // next run by hand still uses.
-        if (running) return;
-        // The targets as of now: an intent or Retry since may have changed them.
-        final int gen = ++probeGen;
-        discovering = true;
+        // A run already chose its collector. The screen's probe still runs, and its answer is kept for
+        // when the run ends, but it must not replace the card while the run is showing its own endpoint.
         final List<String[]> targets = candidates();
-        new Thread(() -> {
+        synchronized (screenProbeLock) {
+            screenProbeTargets = targets;
+            screenProbeTicket++;
+            probeGen++;
+            discovering = true;
+            if (screenProbeWorker == null) {
+                screenProbeWorker = new Thread(this::screenProbeLoop, "collector-probe");
+                screenProbeWorker.start();
+            } else {
+                screenProbeLock.notifyAll();
+            }
+        }
+    }
+
+    private void screenProbeLoop() {
+        while (true) {
+            final List<String[]> targets;
+            final int ticket;
+            synchronized (screenProbeLock) {
+                while (screenProbeTargets == null && !screenProbeStop) {
+                    try {
+                        screenProbeLock.wait();
+                    } catch (InterruptedException e) {
+                        return;
+                    }
+                }
+                if (screenProbeStop && screenProbeTargets == null) return;
+                targets = screenProbeTargets;
+                ticket = screenProbeTicket;
+                screenProbeTargets = null;
+            }
             final String[] h = probe(targets);
             ui.post(() -> {
-                if (gen != probeGen || running) {
-                    if (gen == probeGen) discovering = false;
+                if (disposed) return;
+                int current;
+                synchronized (screenProbeLock) {
+                    current = screenProbeTicket;
+                }
+                if (ticket != current) return;
+                discovering = false;
+                if (running) {
+                    pendingScreenKnown = true;
+                    pendingScreenAnswer = h;
                     return;
                 }
-                discovering = false;
                 applyCollector(h);
                 if (deferredLibs != null) {
                     List<String> libs = deferredLibs, secs = deferredSecs;
@@ -936,7 +983,7 @@ final class BenchView extends LinearLayout {
                         start(libs, secs, full, null);
                 }
             });
-        }, "collector-probe").start();
+        }
     }
 
     private void showCollector(String icon, int tint, String title, String sub, boolean retry) {
@@ -1119,12 +1166,6 @@ final class BenchView extends LinearLayout {
             final String runHost = wantTarget != null ? wantTarget[0] : colHost;
             final int runPort = wantTarget != null ? Integer.parseInt(wantTarget[1]) : colPort;
             cfg.put("host", runHost); cfg.put("port", runPort);
-            // Shown while this run is active. colHost stays the screen's collector, so a manual run after
-            // this one still uses the collector the operator selected, not the autostart's.
-            activeHost = runHost;
-            activePort = runPort;
-            showCollector("ic_cloud_upload", Theme.primary, "Sending to collector",
-                    runHost + ":" + runPort, false);
             JSONObject env = new JSONObject();
             env.put("RIND_BENCH_KEYS_DIR", keysDir);
             cfg.put("env", env);
@@ -1135,6 +1176,11 @@ final class BenchView extends LinearLayout {
                 setBody(why);
                 return;
             }
+            // Shown only once the library accepted the run. colHost stays the screen's collector.
+            activeHost = runHost;
+            activePort = runPort;
+            showCollector("ic_cloud_upload", Theme.primary, "Sending to collector",
+                    runHost + ":" + runPort, false);
             // What the run takes, for a device runner checking a launch's selection without a person, from the
             // rows the library picked as it accepted the start:
             //   RINDBENCH_RUN {"started":true,"start":N,"preset":"quick","libraries":[...],"libraries_missing":[...],
@@ -1282,7 +1328,18 @@ final class BenchView extends LinearLayout {
 
     /** Stops polling, for the activity's onDestroy: a recreated activity's new view picks the run up. */
     void dispose() {
+        disposed = true;
         ui.removeCallbacksAndMessages(null);
+        synchronized (launchProbeLock) {
+            launchProbeStop = true;
+            launchProbeTargets = null;
+            launchProbeLock.notifyAll();
+        }
+        synchronized (screenProbeLock) {
+            screenProbeStop = true;
+            screenProbeTargets = null;
+            screenProbeLock.notifyAll();
+        }
     }
 
     private boolean isWarm() {
@@ -1348,7 +1405,14 @@ final class BenchView extends LinearLayout {
         }
         host.getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         activeHost = null;
-        showScreenCollector();
+        if (pendingScreenKnown) {
+            String[] held = pendingScreenAnswer;
+            pendingScreenKnown = false;
+            pendingScreenAnswer = null;
+            applyCollector(held);
+        } else {
+            showScreenCollector();
+        }
         startBtn.setVisibility(VISIBLE);
         stopBtn.setVisibility(GONE);
         clearBtn.setVisibility(VISIBLE);
@@ -1459,7 +1523,10 @@ final class BenchView extends LinearLayout {
     }
 
     void openDetails() {
-        String col = (colHost == null || colHost.isEmpty()) ? "None" : (colHost + ":" + colPort + " (" + colHow + ")");
+        String col;
+        if (activeHost != null) col = activeHost + ":" + activePort;
+        else if (colHost == null || colHost.isEmpty()) col = "None";
+        else col = colHost + ":" + colPort + " (" + colHow + ")";
         LinearLayout panel = new LinearLayout(host);
         panel.setOrientation(VERTICAL);
         LinearLayout publisher = new LinearLayout(host);

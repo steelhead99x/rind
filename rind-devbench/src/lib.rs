@@ -740,6 +740,16 @@ pub fn start(config_json: &str) -> Result<(), String> {
             "environment entry {k:?} has an empty name, or a name with '=' or NUL, or a value with NUL"
         ));
     }
+    // The requested settings have to already be the process's. The run reads
+    // the process, not this overlay, and a refused start must not call set_var
+    // while a collector probe may be inside getaddrinfo.
+    for (k, v) in &cfg.env {
+        if std::env::var(k).ok().as_ref() != Some(v) {
+            return Err(format!(
+                "the start's settings aren't the process's: {k} differs from the environment the run will use"
+            ));
+        }
+    }
     {
         // The slot and its STOP in one step: a stop() once the run shows as running stops this run.
         let _slot = RUN_SLOT.lock().unwrap_or_else(|e| e.into_inner());
@@ -749,11 +759,9 @@ pub fn start(config_json: &str) -> Result<(), String> {
         STOP.store(false, Ordering::SeqCst);
     }
     let cache = catalogs();
-    // The start's env is configuration, matched against the catalog's key. It
-    // is not written into the process here: a refused start must not call
-    // set_var while a collector probe may be inside getaddrinfo. The app sets
-    // the fixture path with devbench_setenv before it lists, and leaves it.
-    let want = listing_env_with(&cfg.env);
+    // The process env is the catalog key. The check above already required
+    // the start's env to be that process.
+    let want = listing_env();
     let refuse = |e: String| {
         RUNNING.store(false, Ordering::SeqCst);
         e
@@ -1030,10 +1038,12 @@ mod tests {
             assert_eq!(std::env::var_os("RIND_BENCH_LOW_MEMORY"), low_before);
             e
         };
-        // Settings never listed: start() never lists (the apps call it on their UI thread), so it refuses.
-        assert_eq!(
-            refused(&env),
-            "the list of tests for these settings hasn't been loaded"
+        // The process doesn't have these settings, so the start is refused
+        // before it looks at a catalog, and it does not write them in.
+        assert!(
+            refused(&env).contains("aren't the process's"),
+            "{}",
+            refused(&env)
         );
         // The host lists with those settings, as an app's background load does before Start is enabled.
         let listed = |k: &str, low: &str| -> Arc<Value> {
@@ -1058,10 +1068,39 @@ mod tests {
             }
             c
         };
+        // The host has listed with these settings and left them in the process,
+        // which is what an app does with devbench_setenv. start() must see the
+        // same values it will run with.
+        let refused_listed = |env_json: &str, k: &str, low: &str| -> String {
+            {
+                let _hold = catalogs();
+                unsafe {
+                    std::env::set_var("RIND_BENCH_KEYS_DIR", k);
+                    std::env::set_var("RIND_BENCH_LOW_MEMORY", low);
+                }
+            }
+            let e = start(&format!(r#"{{{none}, "env": {env_json}}}"#)).unwrap_err();
+            assert!(!RUNNING.load(Ordering::SeqCst));
+            assert_eq!(std::env::var("RIND_BENCH_KEYS_DIR").as_deref(), Ok(k));
+            assert_eq!(std::env::var("RIND_BENCH_LOW_MEMORY").as_deref(), Ok(low));
+            {
+                let _hold = catalogs();
+                for (key, v) in [
+                    ("RIND_BENCH_KEYS_DIR", &keys_before),
+                    ("RIND_BENCH_LOW_MEMORY", &low_before),
+                ] {
+                    match v {
+                        Some(v) => unsafe { std::env::set_var(key, v) },
+                        None => unsafe { std::env::remove_var(key) },
+                    }
+                }
+            }
+            e
+        };
         let partial = listed(keys, "1");
         assert!(listing_failure(&partial).is_some());
         // A catalog that failed in part decides on the spot, naming what failed.
-        let e = refused(&env);
+        let e = refused_listed(&env, keys, "1");
         assert!(
             e.contains("no test matches") && e.contains("rustls failed to list"),
             "{e}"
@@ -1082,7 +1121,7 @@ mod tests {
         assert!(!Arc::ptr_eq(&partial, &relisted));
         assert_eq!(listing_failure(&relisted), None);
         assert_eq!(
-            refused(&env),
+            refused_listed(&env, keys, "1"),
             "no test matches the libraries and groups picked"
         );
         let _ = std::fs::remove_dir_all(&dir);
