@@ -1377,7 +1377,7 @@ final class BenchView extends LinearLayout {
         publisherSize.setMarginStart(Theme.dpi(host, 24));
         publisherSize.bottomMargin = inset;
         panel.addView(publisher, publisherSize);
-        panel.addView(Sheet.body(host, detailsText + "\nCollector: " + col, true));
+        panel.addView(Sheet.body(host, detailsText + "\nBenchmark suite: rind-bench\nCollector: " + col, true));
         Sheet.show(host, "Details", panel);
     }
 

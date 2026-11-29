@@ -16,7 +16,7 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 
 /**
- * Root chrome: a top app bar with the RindBench mark, name, and "by kixel.ai", then
+ * Root chrome: a top app bar with the rind peel mark, name, and "by kixel.ai", then
  * Bench / Learn / Contender. Window size class picks the navigation:
  * compact width (under 600dp) gets a bottom navigation bar, medium and
  * expanded width (phone landscape, tablets) get a navigation rail.
@@ -106,7 +106,7 @@ public class MainActivity extends Activity {
         h.setGravity(Gravity.CENTER_VERTICAL);
         h.setBackgroundColor(Theme.surface);
         h.setMinimumHeight(Theme.dpi(this, 56));
-        ImageView mark = Theme.brandImage(this, "rindbench_mark");
+        ImageView mark = Theme.brandImage(this, "rindlogo");
         LinearLayout.LayoutParams markSize = new LinearLayout.LayoutParams(
                 Theme.dpi(this, 32), Theme.dpi(this, 32));
         markSize.setMarginEnd(Theme.dpi(this, 12));
@@ -118,7 +118,7 @@ public class MainActivity extends Activity {
         title.setSingleLine(false);
         title.setTypeface(android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.BOLD));
         name.addView(title);
-        name.addView(Theme.text(this, "by kixel.ai", Theme.Type.LABEL_MEDIUM, Theme.primary));
+        name.addView(Theme.text(this, "by kixel.ai", Theme.Type.LABEL_MEDIUM, Theme.onPrimaryContainer));
         LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1);
         tl.topMargin = tl.bottomMargin = Theme.dpi(this, 8);
         h.addView(name, tl);

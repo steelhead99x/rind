@@ -77,16 +77,17 @@ static void RunLine(NSDictionary *d) {
 }
 
 #define RGB(r, g, b) [UIColor colorWithRed:(r) / 255.0 green:(g) / 255.0 blue:(b) / 255.0 alpha:1]
-// Kixel's palette: graphite surfaces and Kixel amber (android/BRANDING.md).
+// Rind green controls, graphite surfaces and amber timing readouts (android/BRANDING.md).
 #define C_BG RGB(7, 9, 13)
 #define C_CARD RGB(13, 17, 24)
 #define C_LINE RGB(42, 51, 64)
 #define C_CHIP RGB(27, 36, 48)
 #define C_MUTED RGB(139, 150, 165)
 #define C_TEXT RGB(231, 236, 242)
-#define C_ACCENT RGB(255, 176, 32)
-#define C_SELECTED RGB(58, 44, 16)
-#define C_ON_SELECTED RGB(255, 221, 160)
+#define C_ACCENT RGB(173, 213, 0)
+#define C_AMBER RGB(255, 176, 32)
+#define C_SELECTED RGB(43, 54, 19)
+#define C_ON_SELECTED RGB(218, 238, 154)
 #define C_GOOD RGB(84, 214, 146)
 #define C_BAD RGB(255, 120, 110)
 
@@ -236,8 +237,8 @@ static void SetTitle(UIButton *b, NSString *t) {
   // Header: name, device, where results go.
   UILabel *title = [self label:@"RindBench" size:26 weight:UIFontWeightBold color:nil];
   title.accessibilityTraits |= UIAccessibilityTraitHeader;
-  UILabel *tag = [self label:@"by kixel.ai" size:13 weight:UIFontWeightSemibold color:C_ACCENT];
-  UIImageView *mark = [[UIImageView alloc] initWithImage:[UIImage imageNamed:@"rindbench-mark"]];
+  UILabel *tag = [self label:@"by kixel.ai" size:13 weight:UIFontWeightSemibold color:C_AMBER];
+  UIImageView *mark = [[UIImageView alloc] initWithImage:[UIImage imageNamed:@"rind-mark"]];
   mark.contentMode = UIViewContentModeScaleAspectFit;
   mark.isAccessibilityElement = NO;
   [NSLayoutConstraint activateConstraints:@[
@@ -508,7 +509,7 @@ static void SetTitle(UIButton *b, NSString *t) {
 }
 
 - (void)showConsent {
-  UIAlertController *a = [UIAlertController alertControllerWithTitle:@"Before you start" message:kConsent preferredStyle:UIAlertControllerStyleAlert];
+  UIAlertController *a = [UIAlertController alertControllerWithTitle:@"Before you start" message:[@"Benchmark suite: rind-bench.\n\n" stringByAppendingString:kConsent] preferredStyle:UIAlertControllerStyleAlert];
   [a addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:nil]];
   [self presentViewController:a animated:YES completion:nil];
 }
@@ -682,7 +683,7 @@ static void SetTitle(UIButton *b, NSString *t) {
   }
   if (!compared) { scoreLbl.text = @""; behindLbl.text = errors ? [NSString stringWithFormat:@"%d rows failed so far", errors] : @""; return; }
   scoreLbl.text = [NSString stringWithFormat:@"rind fastest on %d of %d", wins, compared];
-  scoreLbl.textColor = wins * 2 >= compared ? C_GOOD : C_ACCENT;
+  scoreLbl.textColor = wins * 2 >= compared ? C_GOOD : C_AMBER;
   [behind sortUsingComparator:^NSComparisonResult(NSDictionary *a, NSDictionary *b) { return [b[@"ratio"] compare:a[@"ratio"]]; }];
   NSMutableAttributedString *out = [NSMutableAttributedString new];
   UIFont *mono = [UIFont monospacedSystemFontOfSize:13 weight:UIFontWeightRegular];
