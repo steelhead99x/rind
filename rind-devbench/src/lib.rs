@@ -14,13 +14,13 @@
 //! final `report` line and `<run_id>.json` are a bench-report host result
 //! (schema 1: host, commit, cpu, os, libraries, results[{operation, library,
 //! id, ns, ns_low, ns_high, throughput}]) so rind-results' tooling can read it.
+#[cfg(target_os = "android")]
+mod android;
 mod benches;
 #[cfg_attr(not(test), allow(dead_code))]
 mod deny;
 mod device;
 mod ops;
-#[cfg(target_os = "android")]
-mod android;
 
 use criterion::{Mode, Plan, Sample, Throughput};
 use serde_json::{Value, json};
@@ -50,7 +50,9 @@ static STATUS: Mutex<Option<Value>> = Mutex::new(None);
 type ListingEnv = Vec<(std::ffi::OsString, std::ffi::OsString)>;
 
 fn listing_env() -> ListingEnv {
-    let mut v: ListingEnv = std::env::vars_os().filter(|(k, _)| k.to_string_lossy().starts_with("RIND_") || k == "NOISY_BENCHMARKS").collect();
+    let mut v: ListingEnv = std::env::vars_os()
+        .filter(|(k, _)| k.to_string_lossy().starts_with("RIND_") || k == "NOISY_BENCHMARKS")
+        .collect();
     v.sort();
     v
 }
@@ -140,11 +142,15 @@ fn row_meta(cat: &Value, id: &str) -> (Value, Value) {
 }
 
 fn libs_has(rows: &[Value], lib: &str) -> bool {
-    rows.iter().any(|r| r["extra"] != true && r["library"] == lib)
+    rows.iter()
+        .any(|r| r["extra"] != true && r["library"] == lib)
 }
 
 fn report_library(row: &str) -> Option<&'static str> {
-    ops::LIBRARIES.iter().find(|(r, _)| *r == row).map(|(_, n)| *n)
+    ops::LIBRARIES
+        .iter()
+        .find(|(r, _)| *r == row)
+        .map(|(_, n)| *n)
 }
 
 fn throughput_json(t: Option<Throughput>) -> Value {
@@ -152,13 +158,18 @@ fn throughput_json(t: Option<Throughput>) -> Value {
         Some(Throughput::Bytes(n)) => json!({"Bytes": n}),
         Some(Throughput::BytesDecimal(n)) => json!({"BytesDecimal": n}),
         Some(Throughput::Elements(n)) => json!({"Elements": n}),
-        Some(Throughput::ElementsAndBytes { elements, bytes }) => json!({"Elements": elements, "Bytes": bytes}),
+        Some(Throughput::ElementsAndBytes { elements, bytes }) => {
+            json!({"Elements": elements, "Bytes": bytes})
+        }
         None => Value::Null,
     }
 }
 
 fn now_rfc3339() -> String {
-    let s = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs() as i64;
+    let s = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_secs() as i64;
     let (days, rem) = (s.div_euclid(86400), s.rem_euclid(86400));
     // civil-from-days (Howard Hinnant)
     let z = days + 719468;
@@ -171,7 +182,12 @@ fn now_rfc3339() -> String {
     let d = doy - (153 * mp + 2) / 5 + 1;
     let m = if mp < 10 { mp + 3 } else { mp - 9 };
     let y = if m <= 2 { y + 1 } else { y };
-    format!("{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}+00:00", rem / 3600, rem % 3600 / 60, rem % 60)
+    format!(
+        "{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}+00:00",
+        rem / 3600,
+        rem % 3600 / 60,
+        rem % 60
+    )
 }
 
 /// Lists every row of every bench file (setup code runs; nothing is timed).
@@ -188,8 +204,16 @@ fn listing_failure(c: &Value) -> Option<String> {
     if let Some(e) = c.get("error") {
         return Some(e.as_str().unwrap_or("listing failed").to_string());
     }
-    let f = c["files_failed_to_list"].as_array().filter(|f| !f.is_empty())?;
-    Some(format!("{} failed to list", f.iter().filter_map(|v| v.as_str()).collect::<Vec<_>>().join(", ")))
+    let f = c["files_failed_to_list"]
+        .as_array()
+        .filter(|f| !f.is_empty())?;
+    Some(format!(
+        "{} failed to list",
+        f.iter()
+            .filter_map(|v| v.as_str())
+            .collect::<Vec<_>>()
+            .join(", ")
+    ))
 }
 
 /// [`catalog`], with the cache's lock already held. `retry_failed`: list a cached catalog that failed in
@@ -238,27 +262,40 @@ fn build_catalog() -> Value {
         let mut extra = Vec::new();
         let mut failed = Vec::new();
         for (file, main) in benches::FILES {
-            let plan = Plan { mode: Mode::List, listed: vec![], results: vec![], on_row: None, stop: None };
-            let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| criterion::with_plan(plan, || main())));
+            let plan = Plan {
+                mode: Mode::List,
+                listed: vec![],
+                results: vec![],
+                on_row: None,
+                stop: None,
+            };
+            let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                criterion::with_plan(plan, || main())
+            }));
             match r {
                 Ok(plan) => {
                     for (id, _t) in plan.listed {
                         match operation_of(&id) {
                             Some((section, op, row)) => {
                                 let library = report_library(&row);
-                                rows.push(json!({"id": id, "op": op, "section": section, "row": row,
-                                    "library": library.unwrap_or("?"), "file": file}));
+                                rows.push(
+                                    json!({"id": id, "op": op, "section": section, "row": row,
+                                    "library": library.unwrap_or("?"), "file": file}),
+                                );
                             }
                             None => {
                                 // Not a report operation: rind-bench's other rows (SLH-DSA, PBKDF2,
                                 // AES-KW, AES-CBC/CTR, JWT, larger RSA, more sizes, ...), offered
                                 // as "More: <file>" groups, off by default.
                                 let segs: Vec<&str> = id.split('/').collect();
-                                let pos = segs.iter().position(|s| report_library(s).is_some())
+                                let pos = segs
+                                    .iter()
+                                    .position(|s| report_library(s).is_some())
                                     .or_else(|| segs.iter().position(|s| s.starts_with("rind")))
                                     .unwrap_or(segs.len() - 1);
                                 let row = segs[pos];
-                                let library = report_library(row).unwrap_or(if row.starts_with("rind") { "rind" } else { row });
+                                let library = report_library(row)
+                                    .unwrap_or(if row.starts_with("rind") { "rind" } else { row });
                                 let mut op_segs: Vec<&str> = segs.clone();
                                 op_segs[pos] = "{lib}";
                                 let section = format!("More: {file}");
@@ -272,8 +309,17 @@ fn build_catalog() -> Value {
                 Err(_) => failed.push(json!(file)),
             }
         }
-        let mut libs: Vec<&str> = rows.iter().filter(|r| r["extra"] != true).filter_map(|r| r["library"].as_str()).collect();
-        let mut more_libs: Vec<&str> = rows.iter().filter(|r| r["extra"] == true).filter_map(|r| r["library"].as_str()).filter(|l| !libs_has(&rows, l)).collect();
+        let mut libs: Vec<&str> = rows
+            .iter()
+            .filter(|r| r["extra"] != true)
+            .filter_map(|r| r["library"].as_str())
+            .collect();
+        let mut more_libs: Vec<&str> = rows
+            .iter()
+            .filter(|r| r["extra"] == true)
+            .filter_map(|r| r["library"].as_str())
+            .filter(|l| !libs_has(&rows, l))
+            .collect();
         more_libs.sort();
         more_libs.dedup();
         libs.sort();
@@ -364,7 +410,11 @@ fn set_status(f: impl FnOnce(&mut Value)) {
 fn median(v: &mut [f64]) -> f64 {
     v.sort_by(|a, b| a.partial_cmp(b).unwrap());
     let n = v.len();
-    if n % 2 == 1 { v[n / 2] } else { (v[n / 2 - 1] + v[n / 2]) / 2.0 }
+    if n % 2 == 1 {
+        v[n / 2]
+    } else {
+        (v[n / 2 - 1] + v[n / 2]) / 2.0
+    }
 }
 
 /// The rows a run takes, as (id, file): by id when it names ids, otherwise by library and group.
@@ -373,7 +423,13 @@ fn select(cfg: &Config, rows: &[Value]) -> Vec<(String, String)> {
     let want_ids: HashSet<&str> = cfg.ids.iter().map(|s| s.as_str()).collect();
     // A library filter that names no library the catalog has selects nothing, before the "More" fallback
     // below could take rows for it, as it would for a misspelt name beside a More group.
-    if want_ids.is_empty() && !cfg.libraries.is_empty() && !cfg.libraries.iter().any(|l| rows.iter().any(|r| r["library"] == l.as_str())) {
+    if want_ids.is_empty()
+        && !cfg.libraries.is_empty()
+        && !cfg
+            .libraries
+            .iter()
+            .any(|l| rows.iter().any(|r| r["library"] == l.as_str()))
+    {
         return selected;
     }
     for r in rows {
@@ -382,7 +438,9 @@ fn select(cfg: &Config, rows: &[Value]) -> Vec<(String, String)> {
         let lib_ok = cfg.libraries.is_empty() || r["library"].as_str().is_some_and(|l| cfg.libraries.iter().any(|x| x == l))
             // "More" groups may name libraries the report does not (fips205): take them when their group is picked.
             || (extra && r["library"].as_str().is_some_and(|l| !libs_has(rows, l)));
-        let sec_named = r["section"].as_str().is_some_and(|s| cfg.sections.iter().any(|x| x == s));
+        let sec_named = r["section"]
+            .as_str()
+            .is_some_and(|s| cfg.sections.iter().any(|x| x == s));
         let ok = if !want_ids.is_empty() {
             want_ids.contains(id)
         } else if extra {
@@ -416,7 +474,13 @@ fn rows_of(c: &Value) -> &[Value] {
 
 /// The values of `field` (`"section"` or `"library"`) that `selected` takes rows from, in catalog order, and
 /// the ones `named` lists that it takes none from (none when `cfg` selects by ids, which ignore both).
-fn taken(cfg: &Config, rows: &[Value], selected: &[(String, String)], field: &str, named: &[String]) -> (Vec<String>, Vec<String>) {
+fn taken(
+    cfg: &Config,
+    rows: &[Value],
+    selected: &[(String, String)],
+    field: &str,
+    named: &[String],
+) -> (Vec<String>, Vec<String>) {
     let ids: HashSet<&str> = selected.iter().map(|(i, _)| i.as_str()).collect();
     let mut ran: Vec<String> = Vec::new();
     for r in rows {
@@ -426,17 +490,29 @@ fn taken(cfg: &Config, rows: &[Value], selected: &[(String, String)], field: &st
             }
         }
     }
-    let missing = if cfg.ids.is_empty() { named.iter().filter(|s| !ran.contains(s)).cloned().collect() } else { vec![] };
+    let missing = if cfg.ids.is_empty() {
+        named.iter().filter(|s| !ran.contains(s)).cloned().collect()
+    } else {
+        vec![]
+    };
     (ran, missing)
 }
 
 /// [`taken`] for groups.
-fn groups_run(cfg: &Config, rows: &[Value], selected: &[(String, String)]) -> (Vec<String>, Vec<String>) {
+fn groups_run(
+    cfg: &Config,
+    rows: &[Value],
+    selected: &[(String, String)],
+) -> (Vec<String>, Vec<String>) {
     taken(cfg, rows, selected, "section", &cfg.sections)
 }
 
 /// [`taken`] for libraries.
-fn libraries_run(cfg: &Config, rows: &[Value], selected: &[(String, String)]) -> (Vec<String>, Vec<String>) {
+fn libraries_run(
+    cfg: &Config,
+    rows: &[Value],
+    selected: &[(String, String)],
+) -> (Vec<String>, Vec<String>) {
     taken(cfg, rows, selected, "library", &cfg.libraries)
 }
 
@@ -451,8 +527,17 @@ fn run(cfg: Config, cat: Arc<Value>, start_no: u64) {
     let sample_ms = cfg.sample_ms.unwrap_or(100);
     let samples = cfg.samples.unwrap_or(10).max(1);
     let started = now_rfc3339();
-    let run_id = format!("{}-{}", cfg.label.clone().unwrap_or_else(|| "run".into()), started.replace([':', '+'], ""));
-    let mut sink = Sink { tcp: None, file: None, state: "none", lines: 0 };
+    let run_id = format!(
+        "{}-{}",
+        cfg.label.clone().unwrap_or_else(|| "run".into()),
+        started.replace([':', '+'], "")
+    );
+    let mut sink = Sink {
+        tcp: None,
+        file: None,
+        state: "none",
+        lines: 0,
+    };
     if let Some(dir) = &cfg.out_dir {
         let _ = std::fs::create_dir_all(dir);
         sink.file = std::fs::File::create(format!("{dir}/{run_id}.jsonl")).ok();
@@ -462,7 +547,9 @@ fn run(cfg: Config, cat: Arc<Value>, start_no: u64) {
         sink.state = "unreachable";
         if let Ok(mut addrs) = (h.as_str(), p).to_socket_addrs() {
             if let Some(a) = addrs.next() {
-                if let Ok(t) = std::net::TcpStream::connect_timeout(&a, std::time::Duration::from_secs(10)) {
+                if let Ok(t) =
+                    std::net::TcpStream::connect_timeout(&a, std::time::Duration::from_secs(10))
+                {
                     sink.tcp = Some(t);
                     sink.state = "connected";
                 }
@@ -498,7 +585,11 @@ fn run(cfg: Config, cat: Arc<Value>, start_no: u64) {
     'rounds: for round in 1..=rounds {
         set_status(|s| s["round"] = json!(round));
         // Alternate the file order each round, so no library always runs first or last.
-        let order: Vec<&String> = if round % 2 == 0 { files.iter().rev().collect() } else { files.iter().collect() };
+        let order: Vec<&String> = if round % 2 == 0 {
+            files.iter().rev().collect()
+        } else {
+            files.iter().collect()
+        };
         for file in order {
             if stop_flag() {
                 break 'rounds;
@@ -537,10 +628,20 @@ fn run(cfg: Config, cat: Arc<Value>, start_no: u64) {
                 }
             });
             let plan = Plan {
-                mode: Mode::Run { select: Some(select.clone()), warm_ms, sample_ms, samples },
-                listed: vec![], results: vec![], on_row: Some(on_row), stop: Some(stop_flag),
+                mode: Mode::Run {
+                    select: Some(select.clone()),
+                    warm_ms,
+                    sample_ms,
+                    samples,
+                },
+                listed: vec![],
+                results: vec![],
+                on_row: Some(on_row),
+                stop: Some(stop_flag),
             };
-            let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| criterion::with_plan(plan, || main())));
+            let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                criterion::with_plan(plan, || main())
+            }));
             match r {
                 Ok(plan) => {
                     for s in plan.results {
@@ -549,7 +650,9 @@ fn run(cfg: Config, cat: Arc<Value>, start_no: u64) {
                             continue;
                         }
                         let mut v = s.samples_ns.clone();
-                        let e = per_id.entry(s.id.clone()).or_insert_with(|| (vec![], vec![], throughput_json(s.throughput)));
+                        let e = per_id
+                            .entry(s.id.clone())
+                            .or_insert_with(|| (vec![], vec![], throughput_json(s.throughput)));
                         e.0.push(median(&mut v));
                         e.1.extend(s.samples_ns);
                     }
@@ -561,7 +664,8 @@ fn run(cfg: Config, cat: Arc<Value>, start_no: u64) {
                 }
             }
         }
-        sink.borrow_mut().send(&json!({"t": "round", "round": round, "elapsed_s": t0.elapsed().as_secs_f64()}));
+        sink.borrow_mut()
+            .send(&json!({"t": "round", "round": round, "elapsed_s": t0.elapsed().as_secs_f64()}));
     }
     let stopped = stop_flag();
     // bench-report-shaped result: per row, the median of the per-round medians;
@@ -594,9 +698,15 @@ fn run(cfg: Config, cat: Arc<Value>, start_no: u64) {
         k.send(&json!({"t": "report", "report": report}));
     }
     if let Some(dir) = &cfg.out_dir {
-        let _ = std::fs::write(format!("{dir}/{run_id}.json"), serde_json::to_vec_pretty(&report).unwrap());
+        let _ = std::fs::write(
+            format!("{dir}/{run_id}.json"),
+            serde_json::to_vec_pretty(&report).unwrap(),
+        );
     }
-    let (state, lines) = { let k = sink.borrow(); (k.state, k.lines) };
+    let (state, lines) = {
+        let k = sink.borrow();
+        (k.state, k.lines)
+    };
     set_status(|s| {
         s["running"] = json!(false);
         s["finished"] = json!(true);
@@ -615,8 +725,15 @@ pub fn start(config_json: &str) -> Result<(), String> {
         return Err(DENIES_MISSING.into());
     }
     // set_var panics on these, and a panic here would escape the C boundary holding the run slot.
-    if let Some(k) = cfg.env.iter().find(|(k, v)| k.is_empty() || k.contains(['=', '\0']) || v.contains('\0')).map(|(k, _)| k) {
-        return Err(format!("environment entry {k:?} has an empty name, or a name with '=' or NUL, or a value with NUL"));
+    if let Some(k) = cfg
+        .env
+        .iter()
+        .find(|(k, v)| k.is_empty() || k.contains(['=', '\0']) || v.contains('\0'))
+        .map(|(k, _)| k)
+    {
+        return Err(format!(
+            "environment entry {k:?} has an empty name, or a name with '=' or NUL, or a value with NUL"
+        ));
     }
     {
         // The slot and its STOP in one step: a stop() once the run shows as running stops this run.
@@ -630,7 +747,11 @@ pub fn start(config_json: &str) -> Result<(), String> {
     let cache = catalogs();
     // The configured environment goes in before the catalog is listed, since rind-bench's rustls rows read
     // RIND_BENCH_KEYS_DIR while listing. A refused start puts back what was there.
-    let before: Vec<(String, Option<std::ffi::OsString>)> = cfg.env.keys().map(|k| (k.clone(), std::env::var_os(k))).collect();
+    let before: Vec<(String, Option<std::ffi::OsString>)> = cfg
+        .env
+        .keys()
+        .map(|k| (k.clone(), std::env::var_os(k)))
+        .collect();
     let refuse = |e: String| {
         restore_env(&before);
         RUNNING.store(false, Ordering::SeqCst);
@@ -646,8 +767,14 @@ pub fn start(config_json: &str) -> Result<(), String> {
     // enabled, and which lists a catalog that failed in part again). A selection that matches no row would
     // run nothing yet end "done", with status "ok", so it is refused here. Each library and group can be
     // valid alone and still select nothing together, as ring with ML-KEM does.
-    let Some(cat) = cache.iter().find(|(k, _)| *k == listing_env()).map(|(_, c)| c.clone()) else {
-        return Err(refuse("the list of tests for these settings hasn't been loaded".into()));
+    let Some(cat) = cache
+        .iter()
+        .find(|(k, _)| *k == listing_env())
+        .map(|(_, c)| c.clone())
+    else {
+        return Err(refuse(
+            "the list of tests for these settings hasn't been loaded".into(),
+        ));
     };
     let selected = select(&cfg, rows_of(&cat));
     if selected.is_empty() {
@@ -744,7 +871,9 @@ pub extern "C" fn devbench_device_json() -> *mut c_char {
 /// `config` is a NUL-terminated UTF-8 string.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn devbench_start(config: *const c_char) -> i32 {
-    let s = unsafe { CStr::from_ptr(config) }.to_string_lossy().into_owned();
+    let s = unsafe { CStr::from_ptr(config) }
+        .to_string_lossy()
+        .into_owned();
     match start(&s) {
         Ok(()) => 0,
         Err(e) => {
@@ -772,8 +901,12 @@ pub unsafe extern "C" fn devbench_apply_denies() {
 /// NUL-terminated UTF-8 strings; call before any run starts.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn devbench_setenv(key: *const c_char, value: *const c_char) {
-    let k = unsafe { CStr::from_ptr(key) }.to_string_lossy().into_owned();
-    let v = unsafe { CStr::from_ptr(value) }.to_string_lossy().into_owned();
+    let k = unsafe { CStr::from_ptr(key) }
+        .to_string_lossy()
+        .into_owned();
+    let v = unsafe { CStr::from_ptr(value) }
+        .to_string_lossy()
+        .into_owned();
     let _listing = catalogs(); // not while a catalog is listed
     unsafe { std::env::set_var(k, v) };
 }
@@ -816,9 +949,25 @@ mod tests {
     #[test]
     fn a_library_and_group_valid_alone_can_select_nothing_together() {
         // ring has AEADs and ML-KEM is rind's: each is a valid pick, together they match no row.
-        assert!(select(&cfg(json!({"libraries": ["ring"], "sections": ["ML-KEM"]})), &rows()).is_empty());
-        assert_eq!(select(&cfg(json!({"libraries": ["ring"], "sections": ["AEADs"]})), &rows()).len(), 1);
-        assert_eq!(select(&cfg(json!({"libraries": ["rind"]})), &rows()).len(), 2);
+        assert!(
+            select(
+                &cfg(json!({"libraries": ["ring"], "sections": ["ML-KEM"]})),
+                &rows()
+            )
+            .is_empty()
+        );
+        assert_eq!(
+            select(
+                &cfg(json!({"libraries": ["ring"], "sections": ["AEADs"]})),
+                &rows()
+            )
+            .len(),
+            1
+        );
+        assert_eq!(
+            select(&cfg(json!({"libraries": ["rind"]})), &rows()).len(),
+            2
+        );
     }
 
     #[test]
@@ -826,7 +975,12 @@ mod tests {
         let mut rows = rows();
         // A More group's row whose library the report doesn't list, which its group alone selects.
         rows.push(json!({"id": "s", "file": "g", "library": "fips205", "section": "More: slhdsa", "extra": true}));
-        let more = |libs: Value| select(&cfg(json!({"libraries": libs, "sections": ["More: slhdsa"]})), &rows);
+        let more = |libs: Value| {
+            select(
+                &cfg(json!({"libraries": libs, "sections": ["More: slhdsa"]})),
+                &rows,
+            )
+        };
         // A misspelt library beside the More group: refused, not run as fips205.
         assert!(more(json!(["rign"])).is_empty());
         // A known library keeps the More fallback, and the More row's own library selects it.
@@ -839,15 +993,27 @@ mod tests {
     fn a_run_reports_the_groups_and_libraries_it_takes_and_the_named_ones_it_cannot() {
         let c = cfg(json!({"libraries": ["rind"], "sections": ["AEADs", "TLS 1.3 with rustls"]}));
         let sel = select(&c, &rows());
-        assert_eq!(groups_run(&c, &rows(), &sel), (vec!["AEADs".to_string()], vec!["TLS 1.3 with rustls".to_string()]));
+        assert_eq!(
+            groups_run(&c, &rows(), &sel),
+            (
+                vec!["AEADs".to_string()],
+                vec!["TLS 1.3 with rustls".to_string()]
+            )
+        );
         // A library named beside one that runs, which takes no row: reported, not dropped silently.
         let c = cfg(json!({"libraries": ["rind", "rign"], "sections": ["AEADs"]}));
         let sel = select(&c, &rows());
         assert_eq!(sel.len(), 1);
-        assert_eq!(libraries_run(&c, &rows(), &sel), (vec!["rind".to_string()], vec!["rign".to_string()]));
+        assert_eq!(
+            libraries_run(&c, &rows(), &sel),
+            (vec!["rind".to_string()], vec!["rign".to_string()])
+        );
         // By ids, groups don't select, so none is missing.
         let c = cfg(json!({"ids": ["a"], "sections": ["TLS"]}));
-        assert_eq!(groups_run(&c, &rows(), &select(&c, &rows())), (vec!["ML-KEM".to_string()], vec![]));
+        assert_eq!(
+            groups_run(&c, &rows(), &select(&c, &rows())),
+            (vec!["ML-KEM".to_string()], vec![])
+        );
     }
 
     #[test]
@@ -859,7 +1025,8 @@ mod tests {
         let low_before = std::env::var_os("RIND_BENCH_LOW_MEMORY");
         let none = r#""libraries": ["no-such-library"], "sections": ["no-such-group"]"#;
         // An empty keys directory, as before the app copies its certificates in: rustls can't list.
-        let dir = std::env::temp_dir().join(format!("rind-devbench-test-keys-{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("rind-devbench-test-keys-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let keys = dir.to_str().unwrap();
@@ -873,18 +1040,30 @@ mod tests {
             e
         };
         // Settings never listed: start() never lists (the apps call it on their UI thread), so it refuses.
-        assert_eq!(refused(&env), "the list of tests for these settings hasn't been loaded");
+        assert_eq!(
+            refused(&env),
+            "the list of tests for these settings hasn't been loaded"
+        );
         // The host lists with those settings, as an app's background load does before Start is enabled.
         let listed = |k: &str, low: &str| -> Arc<Value> {
             let _l = catalogs();
             // SAFETY: tests that touch the environment run here only, with the catalog lock held.
-            unsafe { std::env::set_var("RIND_BENCH_KEYS_DIR", k); std::env::set_var("RIND_BENCH_LOW_MEMORY", low) };
+            unsafe {
+                std::env::set_var("RIND_BENCH_KEYS_DIR", k);
+                std::env::set_var("RIND_BENCH_LOW_MEMORY", low)
+            };
             drop(_l);
             let c = catalog();
             let _l = catalogs();
-            for (key, v) in [("RIND_BENCH_KEYS_DIR", &keys_before), ("RIND_BENCH_LOW_MEMORY", &low_before)] {
+            for (key, v) in [
+                ("RIND_BENCH_KEYS_DIR", &keys_before),
+                ("RIND_BENCH_LOW_MEMORY", &low_before),
+            ] {
                 // SAFETY: as above.
-                match v { Some(v) => unsafe { std::env::set_var(key, v) }, None => unsafe { std::env::remove_var(key) } }
+                match v {
+                    Some(v) => unsafe { std::env::set_var(key, v) },
+                    None => unsafe { std::env::remove_var(key) },
+                }
             }
             c
         };
@@ -892,10 +1071,14 @@ mod tests {
         assert!(listing_failure(&partial).is_some());
         // A catalog that failed in part decides on the spot, naming what failed.
         let e = refused(&env);
-        assert!(e.contains("no test matches") && e.contains("rustls failed to list"), "{e}");
+        assert!(
+            e.contains("no test matches") && e.contains("rustls failed to list"),
+            "{e}"
+        );
         // Once the certificates are in the same directory, the next background load lists again and finds the
         // rustls rows, and the start is refused for its selection alone.
-        let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../rind-rustls/tests/keys");
+        let src =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../rind-rustls/tests/keys");
         for d in std::fs::read_dir(&src).unwrap() {
             let d = d.unwrap();
             std::fs::create_dir_all(dir.join(d.file_name())).unwrap();
@@ -907,7 +1090,10 @@ mod tests {
         let relisted = listed(keys, "1");
         assert!(!Arc::ptr_eq(&partial, &relisted));
         assert_eq!(listing_failure(&relisted), None);
-        assert_eq!(refused(&env), "no test matches the libraries and groups picked");
+        assert_eq!(
+            refused(&env),
+            "no test matches the libraries and groups picked"
+        );
         let _ = std::fs::remove_dir_all(&dir);
         for bad in [r#"{"": "1"}"#, r#"{"A=B": "1"}"#, r#"{"A": "x\u0000"}"#] {
             let e = start(&format!(r#"{{"env": {bad}}}"#)).unwrap_err();

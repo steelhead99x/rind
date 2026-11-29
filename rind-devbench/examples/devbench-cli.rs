@@ -12,7 +12,10 @@ fn main() {
             // config's `env` goes in first, so the listing reads it.
             if let Ok(v) = serde_json::from_str::<serde_json::Value>(cfg) {
                 for (k, val) in v["env"].as_object().into_iter().flatten() {
-                    if let Some(val) = val.as_str().filter(|x| !k.is_empty() && !k.contains(['=', '\0']) && !x.contains('\0')) {
+                    if let Some(val) = val
+                        .as_str()
+                        .filter(|x| !k.is_empty() && !k.contains(['=', '\0']) && !x.contains('\0'))
+                    {
                         // SAFETY: no other thread exists yet (the catalog is listed next).
                         unsafe { std::env::set_var(k, val) };
                     }
