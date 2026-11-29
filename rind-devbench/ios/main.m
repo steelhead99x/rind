@@ -59,32 +59,41 @@ static int ConnectCollector(NSString *host, NSNumber *port, NSTimeInterval deadl
   }
   if (error) return -1;
   int connected = -1;
-  for (struct addrinfo *a = res; a && !probe.canceled && Uptime() < deadline; a = a->ai_next) {
-    int fd = socket(a->ai_family, a->ai_socktype, a->ai_protocol);
-    if (fd < 0) continue;
-    int one = 1;
-    BOOL ok = NO;
-    if (setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof one) == 0 &&
-        fcntl(fd, F_SETFL, O_NONBLOCK) == 0) {
-      if (connect(fd, a->ai_addr, a->ai_addrlen) == 0) ok = YES;
-      else if (errno == EINPROGRESS) {
-        NSTimeInterval attempt = MIN(deadline, Uptime() + 2);
-        struct pollfd p = {fd, POLLOUT, 0};
-        while (!probe.canceled && Uptime() < attempt) {
-          int ms = (int)(1000 * MAX(0, MIN(0.05, attempt - Uptime())));
-          if (ms == 0) break;
-          int polled = poll(&p, 1, ms);
-          if (polled == 0 || (polled < 0 && errno == EINTR)) continue;
-          int error = 0;
-          socklen_t len = sizeof error;
-          ok = polled == 1 && getsockopt(fd, SOL_SOCKET, SO_ERROR, &error, &len) == 0 && error == 0;
-          break;
+  do {
+    BOOL waitingForNetwork = NO;
+    for (struct addrinfo *a = res; a && !probe.canceled && Uptime() < deadline; a = a->ai_next) {
+      int fd = socket(a->ai_family, a->ai_socktype, a->ai_protocol);
+      if (fd < 0) continue;
+      int one = 1;
+      int failure = 0;
+      BOOL ok = NO;
+      if (setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof one) == 0 &&
+          fcntl(fd, F_SETFL, O_NONBLOCK) == 0) {
+        if (connect(fd, a->ai_addr, a->ai_addrlen) == 0) ok = YES;
+        else if ((failure = errno) == EINPROGRESS) {
+          NSTimeInterval attempt = MIN(deadline, Uptime() + 2);
+          struct pollfd p = {fd, POLLOUT, 0};
+          while (!probe.canceled && Uptime() < attempt) {
+            int ms = (int)(1000 * MAX(0, MIN(0.05, attempt - Uptime())));
+            if (ms == 0) break;
+            int polled = poll(&p, 1, ms);
+            if (polled == 0 || (polled < 0 && errno == EINTR)) continue;
+            socklen_t len = sizeof failure;
+            ok = polled == 1 && getsockopt(fd, SOL_SOCKET, SO_ERROR, &failure, &len) == 0 && failure == 0;
+            break;
+          }
         }
       }
+      if (ok && !probe.canceled && Uptime() < deadline) { connected = fd; break; }
+      close(fd);
+      // TN3179: BSD connects can fail while the Local Network alert is up.
+      // A refusal by a reachable peer, including an unused local port, is final.
+      waitingForNetwork |= failure == EACCES || failure == EPERM ||
+                           failure == ENETUNREACH || failure == EHOSTUNREACH || failure == ENETDOWN;
     }
-    if (ok && !probe.canceled && Uptime() < deadline) { connected = fd; break; }
-    close(fd);
-  }
+    if (connected >= 0 || !waitingForNetwork || probe.canceled || Uptime() >= deadline) break;
+    usleep((useconds_t)(1e6 * MAX(0, MIN(0.2, deadline - Uptime()))));
+  } while (!probe.canceled && Uptime() < deadline);
   if (res) freeaddrinfo(res);
   return connected;
 }
@@ -827,7 +836,7 @@ static void SetTitle(UIButton *b, NSString *t) {
     statusLbl.text = @"Starting…";  // accepted, no counters yet
   } else if (running) {
     statusLbl.text = [NSString stringWithFormat:@"Running %@ of %@ · round %@ of %@", s[@"done"], s[@"total"], s[@"round"], s[@"rounds"]];
-    currentLbl.text = [NSString stringWithFormat:@"%@\nerrors %@ · sent %@ lines (%@) · thermal %@", s[@"current"] ?: @"", s[@"errors"], s[@"lines"], s[@"sink"], thermal];
+    currentLbl.text = [NSString stringWithFormat:@"%@\nerrors %@ · %@ report events (%@) · thermal %@", s[@"current"] ?: @"", s[@"errors"], s[@"lines"], s[@"sink"], thermal];
   } else if ([s[@"error"] length]) {
     // A run that failed, as one whose thread panicked, says so rather than Finished.
     statusLbl.text = [NSString stringWithFormat:@"Run failed: %@", s[@"error"]];
@@ -840,7 +849,7 @@ static void SetTitle(UIButton *b, NSString *t) {
       statusLbl.text = @"Could not save full results";
       statusLbl.textColor = C_BAD;
     }
-    currentLbl.text = localError ?: [NSString stringWithFormat:@"errors %@ · sent %@ lines (%@) · thermal %@ · full timings saved on this device", s[@"errors"], s[@"lines"], s[@"sink"], thermal];
+    currentLbl.text = localError ?: [NSString stringWithFormat:@"errors %@ · %@ report events (%@) · thermal %@ · full timings saved on this device", s[@"errors"], s[@"lines"], s[@"sink"], thermal];
   }
   [self summarize:s[@"results"]];
   if (!running) {

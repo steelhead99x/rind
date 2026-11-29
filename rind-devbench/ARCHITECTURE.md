@@ -12,9 +12,11 @@ build commands and report migration.
 | iPhone and iPad arm64 | Objective-C Bench UI, C ABI into Rust | Native catalog, Quick/Full controls and polled status | App Documents exposed through Files; optional configured TCP collector |
 | Desktop | `devbench-cli` example | Rust catalog and JSON run configuration | Explicit output directory, optional TCP collector and final status on stdout |
 
-Android also has Learn and Contender tabs. Contender looks up an existing
-session from an entered or scanned code after consent. This is separate from
-the benchmark runner and report path.
+Android also has Learn and Contender tabs. After consent, Contender accepts
+a six-character code or a QR link from the public RindBench Battle service.
+It reads the battle and its phase through the public API. Joining and
+watching use the browser. The lookup is separate from the native benchmark
+runner and its reports.
 
 ## Catalog and execution
 

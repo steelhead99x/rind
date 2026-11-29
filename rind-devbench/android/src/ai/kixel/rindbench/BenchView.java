@@ -80,9 +80,8 @@ final class BenchView extends LinearLayout {
     private final List<View> libRows = new ArrayList<>(), groupRows = new ArrayList<>(), moreRows = new ArrayList<>();
     private String resultsText = "";
     private String detailsText = "Loading device and build details...";
-    private String colHost;
-    private int colPort = Collector.PORT;
-    private String colHow = "";
+    /** Null before Start, empty for a local-only run, or the endpoint handed to Rust. */
+    private String runCollector;
     /** The key fixtures, copied and exported once per process; see the constructor. */
     private static String sharedKeysDir;
     /** The native run whose results the person cleared, so a recreated view doesn't bring them back. */
@@ -585,9 +584,7 @@ final class BenchView extends LinearLayout {
         cancelManualStart();
         runnerHost = h;
         runnerPort = h == null ? Collector.PORT : p;
-        colHost = h;
-        colPort = runnerPort;
-        colHow = h == null ? "" : "set by adb";
+        runCollector = null;
         // After setup, probe the new target; a probe of the old one still out is then ignored.
         if (changed && screenProbesOn) findCollector();
         return changed;
@@ -1411,22 +1408,25 @@ final class BenchView extends LinearLayout {
 
     private void applyCollector(String[] h) {
         if (h != null) {
-            colHost = h[0]; colPort = Integer.parseInt(h[1]); colHow = h[2];
             if (!localOnlyRun && !running) {
                 showCollector("ic_cloud_done", Theme.onSurfaceVariant, "Collector configured",
                         "Checks the connection at Start", false);
             }
         } else {
             collectorOK = false;
-            // A runner's own collector stays the target while it's down; otherwise the last place tried.
-            List<String[]> all = candidates();
-            String[] d = runnerHost != null && !runnerHost.isEmpty() ? all.get(0) : all.get(all.size() - 1);
-            colHost = d[0]; colPort = Integer.parseInt(d[1]); colHow = "not reachable now";
             if (!localOnlyRun && !running) {
                 showCollector("ic_cloud_off", Theme.onSurfaceVariant, "Collector not connected",
                         "Results save on this phone", true);
             }
         }
+    }
+
+    private void updateCollectorFromStatus(JSONObject status) {
+        String peer = status.optString("collector_peer", "");
+        String sink = status.optString("sink");
+        if (!peer.isEmpty() && !"null".equals(peer)) runCollector = peer;
+        else if ("none".equals(sink) || "unreachable".equals(sink)) runCollector = "";
+        updateCollectorFromSink(sink);
     }
 
     private void updateCollectorFromSink(String sink) {
@@ -1565,6 +1565,7 @@ final class BenchView extends LinearLayout {
                 return;
             }
             localOnlyRun = runHost.isEmpty();
+            runCollector = localOnlyRun ? "" : collectorAddress(runHost, runPort);
             // What the run takes, for a device runner checking a launch's selection without a person, from the
             // rows the library picked as it accepted the start:
             //   RINDBENCH_RUN {"started":true,"start":N,"preset":"quick","libraries":[...],"libraries_missing":[...],
@@ -1638,6 +1639,7 @@ final class BenchView extends LinearLayout {
     private void clearResults(boolean probe) {
         if (running) return;
         localOnlyRun = false;
+        runCollector = null;
         JSONObject cleared = nativeStatus();
         clearedRun = cleared.optString("run_id", "");
         agree.setChecked(false);
@@ -1731,7 +1733,7 @@ final class BenchView extends LinearLayout {
             progress.setMax(total);
             progress.setProgress(still ? done : (done > 0 ? total : 0));
             progress.setContentDescription("Run progress, " + (still ? done : (done > 0 ? total : 0)) + " of " + total);
-            updateCollectorFromSink(s.optString("sink"));
+            updateCollectorFromStatus(s);
             if (still && !s.has("run_start")) {
                 // Accepted, still reaching the collector: no counters yet, so it stays "Starting".
                 setStatus("Starting", Status.OK);
@@ -1754,7 +1756,7 @@ final class BenchView extends LinearLayout {
     /** A finished run's state: as poll sees it end, or as a recreated view finds it. */
     private void showFinished(JSONObject s, boolean justEnded) {
         running = false;
-        if ("none".equals(s.optString("sink"))) updateCollectorFromSink("none");
+        updateCollectorFromStatus(s);
         boolean stopped = s.optBoolean("stopped");
         if (justEnded) Theme.haptic(statusCard, !stopped);
         setStatus(stopped ? "Stopped" : "Done", stopped ? Status.NEUTRAL : Status.OK);
@@ -1896,8 +1898,21 @@ final class BenchView extends LinearLayout {
                 + "Results always save on this phone too, and you can tap Stop anytime.", false));
     }
 
+    private static String collectorAddress(String host, int port) {
+        return (host.contains(":") && !host.startsWith("[") ? "[" + host + "]" : host) + ":" + port;
+    }
+
     void openDetails() {
-        String col = (colHost == null || colHost.isEmpty()) ? "None" : (colHost + ":" + colPort + " (" + colHow + ")");
+        String col;
+        if (runCollector != null) {
+            col = runCollector.isEmpty() ? "This run saved locally" : "This run connected to " + runCollector;
+        } else {
+            List<String> configured = new ArrayList<>();
+            for (String[] target : candidates()) {
+                configured.add(collectorAddress(target[0], Integer.parseInt(target[1])) + " (" + target[2] + ")");
+            }
+            col = "Start tries " + String.join(", then ", configured);
+        }
         LinearLayout panel = new LinearLayout(host);
         panel.setOrientation(VERTICAL);
         LinearLayout publisher = new LinearLayout(host);

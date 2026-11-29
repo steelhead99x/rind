@@ -21,10 +21,11 @@ fn main() {
     println!("cargo:rustc-env=DEVBENCH_DENY_IDS={}", ids.join(","));
     let out = |c: &mut Command| c.output().ok().filter(|o| o.status.success()).map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string());
     let mut commit = out(Command::new("git").args(["-C", "..", "rev-parse", "HEAD"])).unwrap_or_else(|| "unknown".into());
-    let sources = ["rind", "rind-bench", "rind-devbench", "rind-rustls", "rind-jsonwebtoken"];
+    let sources = ["rind", "rind-bench", "rind-devbench", "rind-rustls", "rind-jsonwebtoken",
+        "thirdparty/blind-rsa-signatures"];
     // Watch source directories and mobile build inputs, excluding generated app bundles.
     for path in [
-        "rind", "rind-bench", "rind-rustls", "rind-jsonwebtoken",
+        "rind", "rind-bench", "rind-rustls", "rind-jsonwebtoken", "thirdparty/blind-rsa-signatures",
         "rind-devbench/src", "rind-devbench/criterion-benches", "rind-devbench/criterion-shim",
         "rind-devbench/examples", "rind-devbench/android/src", "rind-devbench/android/res",
         "rind-devbench/android/libs", "rind-devbench/android/AndroidManifest.xml",

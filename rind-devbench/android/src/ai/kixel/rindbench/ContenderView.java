@@ -3,7 +3,6 @@ package ai.kixel.rindbench;
 import android.app.Activity;
 import android.content.Intent;
 import android.content.pm.PackageManager;
-import android.graphics.Typeface;
 import android.os.Handler;
 import android.os.Looper;
 import android.view.Gravity;
@@ -25,12 +24,14 @@ final class ContenderView extends LinearLayout {
     private final Activity host;
     private final ContenderClient client;
     private Switch enable, agree;
-    private TextView statusTitle, statusBody, endpointsBody;
-    private LinearLayout statusCard, joinCard, sessionCard;
+    private TextView statusTitle, statusBody;
+    private LinearLayout statusCard, joinCard, battleCard;
     private Theme.Row enableRow, agreeRow;
     private android.widget.ImageView statusIcon;
     private EditText codeField;
-    private TextView sessionName, sessionPresenter, rankBody;
+    private TextView battleName, battleState;
+    private Button openBattleBtn;
+    private ContenderClient.Battle currentBattle;
     private boolean enabledOn;
 
     ContenderView(Activity host) {
@@ -47,7 +48,7 @@ final class ContenderView extends LinearLayout {
         LinearLayout root = Theme.readable(host, 720);
         root.setPadding(0, s2, 0, Theme.dpi(host, 24));
 
-        TextView lead = Theme.text(host, "Join a live talk demo. Nothing connects until both switches are on.",
+        TextView lead = Theme.text(host, "Find a live RindBench battle by code or QR. Nothing connects until both switches are on.",
                 Theme.Type.BODY_MEDIUM, Theme.onSurfaceVariant);
         lead.setPadding(s4, s2, s4, s2);
         root.addView(lead);
@@ -58,10 +59,10 @@ final class ContenderView extends LinearLayout {
         Theme.toggleRow(enableRow.view, enable, "Turn on Contender", Switch.class);
         root.addView(enableRow.view);
 
-        agree = Theme.switchM3(host, "I agree to share timings");
+        agree = Theme.switchM3(host, "I agree to look up a battle");
         agree.setOnCheckedChangeListener((v, on) -> agreeChanged());
-        agreeRow = Theme.row(host, "I agree to share timings", "Model and chip only. No name, ID, or IP.", null, agree);
-        Theme.toggleRow(agreeRow.view, agree, "I agree to share timings. Model and chip only. No name, ID, or IP.", Switch.class);
+        agreeRow = Theme.row(host, "I agree to look up a battle", "The lookup sends the battle code to moq-bench.dev.", null, agree);
+        Theme.toggleRow(agreeRow.view, agree, "I agree to look up a battle. No benchmark results are sent from this tab.", Switch.class);
         root.addView(agreeRow.view);
         agree.setEnabled(false);
         agreeRow.setEnabled(false);
@@ -78,25 +79,19 @@ final class ContenderView extends LinearLayout {
         statusTitle = Theme.text(host, "Contender is off", Theme.Type.TITLE_MEDIUM, Theme.onSurface);
         statusTitle.setAccessibilityLiveRegion(ACCESSIBILITY_LIVE_REGION_POLITE);
         statusBody = Theme.text(host, "Nothing connects while this is off.", Theme.Type.BODY_MEDIUM, Theme.onSurfaceVariant);
-        endpointsBody = Theme.text(host, ContenderClient.neededEndpointsText(), Theme.Type.BODY_SMALL, Theme.onSurfaceVariant);
-        endpointsBody.setTypeface(Typeface.MONOSPACE);
-        endpointsBody.setVisibility(GONE);
         sCol.addView(statusTitle);
         LinearLayout.LayoutParams bl = new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
         bl.topMargin = Theme.dpi(host, 4);
         sCol.addView(statusBody, bl);
-        LinearLayout.LayoutParams el = new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
-        el.topMargin = s2;
-        sCol.addView(endpointsBody, el);
         sRow.addView(sCol, new LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1));
         statusCard.addView(sRow);
         root.addView(statusCard, cardLp());
 
-        TextView joinHead = Theme.heading(host, "Join a session", Theme.Type.TITLE_MEDIUM, Theme.onSurface);
-        TextView hint = Theme.text(host, "Type the session code or scan its QR code.", Theme.Type.BODY_MEDIUM, Theme.onSurfaceVariant);
+        TextView joinHead = Theme.heading(host, "Find a battle", Theme.Type.TITLE_MEDIUM, Theme.onSurface);
+        TextView hint = Theme.text(host, "Type the six-character battle code or scan its QR code.", Theme.Type.BODY_MEDIUM, Theme.onSurfaceVariant);
         codeField = new EditText(host);
-        codeField.setHint("Session code");
-        codeField.setContentDescription("Session code");
+        codeField.setHint("Battle code");
+        codeField.setContentDescription("Battle code");
         Theme.type(codeField, Theme.Type.BODY_LARGE);
         codeField.setTextColor(Theme.onSurface);
         codeField.setHintTextColor(Theme.onSurfaceVariant);
@@ -110,8 +105,8 @@ final class ContenderView extends LinearLayout {
 
         Button scanBtn = Theme.button(host, "Scan QR code", Theme.Btn.OUTLINED, "ic_camera");
         scanBtn.setOnClickListener(v -> scanTapped());
-        Button joinBtn = Theme.button(host, "Join", Theme.Btn.FILLED, null);
-        joinBtn.setContentDescription("Join session");
+        Button joinBtn = Theme.button(host, "Find", Theme.Btn.FILLED, null);
+        joinBtn.setContentDescription("Find battle");
         joinBtn.setOnClickListener(v -> joinTapped());
         LinearLayout joinBtns = new LinearLayout(host);
         joinBtns.setOrientation(HORIZONTAL);
@@ -136,28 +131,32 @@ final class ContenderView extends LinearLayout {
         joinCard.setVisibility(GONE);
         root.addView(joinCard);
 
-        sessionName = Theme.heading(host, "", Theme.Type.TITLE_LARGE, Theme.onSurface);
-        sessionPresenter = Theme.text(host, "", Theme.Type.BODY_MEDIUM, Theme.onSurfaceVariant);
-        rankBody = Theme.text(host, "", Theme.Type.BODY_MEDIUM, Theme.onSurface);
-        Button leaveBtn = Theme.button(host, "Leave", Theme.Btn.OUTLINED, null);
-        leaveBtn.setContentDescription("Leave session");
+        battleName = Theme.heading(host, "", Theme.Type.TITLE_LARGE, Theme.onSurface);
+        battleState = Theme.text(host, "", Theme.Type.BODY_MEDIUM, Theme.onSurfaceVariant);
+        openBattleBtn = Theme.button(host, "Open in browser", Theme.Btn.FILLED, null);
+        openBattleBtn.setOnClickListener(v -> openBattle());
+        Button leaveBtn = Theme.button(host, "Back", Theme.Btn.OUTLINED, null);
+        leaveBtn.setContentDescription("Back to battle code");
         leaveBtn.setOnClickListener(v -> leaveTapped());
-        sessionCard = Theme.card(host);
-        sessionCard.addView(sessionName);
+        battleCard = Theme.card(host);
+        battleCard.addView(battleName);
         LinearLayout.LayoutParams pl = new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
         pl.topMargin = Theme.dpi(host, 4);
-        sessionCard.addView(sessionPresenter, pl);
-        LinearLayout.LayoutParams rl = new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
-        rl.topMargin = s2;
-        sessionCard.addView(rankBody, rl);
-        LinearLayout.LayoutParams ll = new LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
-        ll.topMargin = s2;
-        ll.gravity = Gravity.END;
-        sessionCard.addView(leaveBtn, ll);
-        sessionCard.setVisibility(GONE);
-        root.addView(sessionCard, cardLp());
+        battleCard.addView(battleState, pl);
+        LinearLayout actions = new LinearLayout(host);
+        actions.setOrientation(HORIZONTAL);
+        actions.setGravity(Gravity.END);
+        actions.addView(leaveBtn);
+        LinearLayout.LayoutParams open = new LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
+        open.setMarginStart(s2);
+        actions.addView(openBattleBtn, open);
+        LinearLayout.LayoutParams buttons = new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
+        buttons.topMargin = s2;
+        battleCard.addView(actions, buttons);
+        battleCard.setVisibility(GONE);
+        root.addView(battleCard, cardLp());
 
-        TextView foot = Theme.text(host, "Uses moq-bench.dev on moq.pro. Off by default.",
+        TextView foot = Theme.text(host, "Battles use moq-bench.dev. Joining and watching happen in your browser.",
                 Theme.Type.BODY_SMALL, Theme.onSurfaceVariant);
         foot.setPadding(s4, Theme.dpi(host, 24), s4, 0);
         root.addView(foot);
@@ -200,10 +199,6 @@ final class ContenderView extends LinearLayout {
     private void agreeChanged() {
         refreshGate();
         if (enable.isChecked() && agree.isChecked()) probe();
-        else if (enable.isChecked() && !agree.isChecked()) {
-            setStatus("Turn on I agree", ASK, "Nothing connects until you agree.", false);
-            joinCard.setVisibility(GONE);
-        }
     }
 
     private void refreshGate() {
@@ -215,26 +210,26 @@ final class ContenderView extends LinearLayout {
             probeSeq++;
             lookupSeq++;
             lookingUp = false;
-            sessionCard.setVisibility(GONE);
-            sessionName.setText("");
+            battleCard.setVisibility(GONE);
+            currentBattle = null;
+            battleName.setText("");
         }
-        joinCard.setVisibility((enabledOn && sessionCard.getVisibility() != VISIBLE) ? VISIBLE : GONE);
+        joinCard.setVisibility((enabledOn && battleCard.getVisibility() != VISIBLE) ? VISIBLE : GONE);
         if (!enable.isChecked()) {
-            setStatus("Contender is off", OFF, "Nothing connects while this is off.", false);
+            setStatus("Contender is off", OFF, "Nothing connects while this is off.");
             joinCard.setVisibility(GONE);
         } else if (!agree.isChecked()) {
-            setStatus("Turn on I agree", ASK, "Nothing connects until you agree.", false);
+            setStatus("Turn on I agree", ASK, "Nothing connects until you agree.");
             joinCard.setVisibility(GONE);
         }
     }
 
     private static final int OFF = 0, BUSY = 1, OK = 2, BAD = 3, ASK = 4;
 
-    private void setStatus(String title, int kind, String body, boolean showEndpoints) {
+    private void setStatus(String title, int kind, String body) {
         statusTitle.setText(title);
         statusTitle.setTextColor(kind == BAD ? Theme.error : Theme.onSurface);
         statusBody.setText(body);
-        endpointsBody.setVisibility(showEndpoints ? VISIBLE : GONE);
         String icon = kind == OFF ? "ic_power" : kind == BUSY ? "ic_refresh" : kind == OK ? "ic_check_circle"
                 : kind == BAD ? "ic_error" : "ic_info";
         int tint = kind == OK ? Theme.primary : kind == BAD ? Theme.error : Theme.onSurfaceVariant;
@@ -242,21 +237,13 @@ final class ContenderView extends LinearLayout {
     }
 
     private void probe() {
-        setStatus("Checking moq-bench.dev…", BUSY, "Looking for the live session service.", false);
+        setStatus("Checking moq-bench.dev…", BUSY, "Looking for the battle service.");
         final int seq = ++probeSeq;
-        client.probeHealth(h -> ui.post(() -> {
+        client.probeAvailability(ready -> ui.post(() -> {
             if (!enabledOn || seq != probeSeq) return;
-            if (h.status == ContenderClient.AVAILABLE) {
-                setStatus(h.isLabReferee ? "Lab referee ready" : "Session service ready",
-                        OK, client.baseURL, false);
-                joinCard.setVisibility(sessionCard.getVisibility() == VISIBLE ? GONE : VISIBLE);
-            } else {
-                String body = h.status == ContenderClient.UNREACHABLE
-                        ? "Could not reach moq-bench.dev."
-                        : "moq-bench.dev is not ready for live sessions yet.";
-                setStatus("Session service not available yet", BAD, body, true);
-                joinCard.setVisibility(VISIBLE);
-            }
+            if (ready) setStatus("Battle site reachable", OK, "Enter a battle code to continue.");
+            else setStatus("Battle service unavailable", BAD, "Could not verify moq-bench.dev.");
+            joinCard.setVisibility(battleCard.getVisibility() == VISIBLE ? GONE : VISIBLE);
         }));
     }
 
@@ -290,7 +277,7 @@ final class ContenderView extends LinearLayout {
 
     private void cameraDenied() {
         setStatus("Camera is off", ASK,
-                "Type the session code instead, or allow the camera in Settings.", false);
+                "Type the session code instead, or allow the camera in Settings.");
     }
 
     /** Count health probes and session lookups: a lookup supersedes a probe and earlier lookups, and Leave
@@ -302,55 +289,59 @@ final class ContenderView extends LinearLayout {
     private void joinTapped() {
         if (!enabledOn) return;
         String code = ContenderClient.codeFromQRString(codeField.getText() == null ? "" : codeField.getText().toString());
-        // Lookups can overlap each other or the health probe, a second Join or scan before the first
-        // answers: only the newest may change the screen, so an older, slower answer can't replace it.
-        // Every Join counts, one with no code too, so neither a lookup nor a health probe still out can
-        // replace what this one shows, or open a code since cleared.
         probeSeq++;
         final int seq = ++lookupSeq;
-        if (code == null || code.isEmpty()) {
+        if (code == null) {
             lookingUp = false;
-            setStatus("Enter a code", ASK, "Type the session code or scan its QR code.", false);
+            setStatus("Enter a battle code", ASK, "Type the six-character code or scan the battle’s QR code.");
             return;
         }
-        setStatus("Looking up session…", BUSY, "Checking code " + code + ".", false);
+        setStatus("Looking up battle…", BUSY, "Checking code " + code + ".");
         lookingUp = true;
-        client.lookupSession(code, (session, error) -> ui.post(() -> {
+        client.lookupBattle(code, (battle, error) -> ui.post(() -> {
             if (!enabledOn || seq != lookupSeq) return;
             lookingUp = false;
-            if (error != null || session == null) {
-                boolean unavail = error != null && error.contains("not available");
-                String title = unavail ? "Session service not available yet" : (error != null ? error : "Could not join");
-                String body = unavail ? "moq-bench.dev is not ready for live sessions yet." : (error != null ? error : "Could not open that session.");
-                setStatus(title, BAD, body, unavail);
-                sessionCard.setVisibility(GONE);
+            if (battle == null) {
+                setStatus(error != null ? error : "Could not find battle", BAD, "Check the code and try again.");
+                currentBattle = null;
+                battleCard.setVisibility(GONE);
                 joinCard.setVisibility(VISIBLE);
                 return;
             }
-            sessionName.setText(session.name);
-            sessionPresenter.setText(session.presenter != null && !session.presenter.isEmpty()
-                    ? "Presenter: " + session.presenter : "Waiting for presenter.");
-            if ("running".equals(session.state))
-                rankBody.setText("Running. Live rank appears here.");
-            else if ("finished".equals(session.state))
-                rankBody.setText("Session finished.");
-            else
-                rankBody.setText("Waiting for the presenter to start.");
-            sessionCard.setVisibility(VISIBLE);
+            currentBattle = battle;
+            battleName.setText(battle.label);
+            String description;
+            switch (battle.phase) {
+                case "lobby": description = "Waiting for players to get ready."; break;
+                case "countdown": description = "The battle is about to start."; break;
+                case "running": description = "The battle is running."; break;
+                default: description = "The battle is complete."; break;
+            }
+            battleState.setText(description);
+            openBattleBtn.setText("lobby".equals(battle.phase) ? "Join in browser" : "Watch in browser");
+            battleCard.setVisibility(VISIBLE);
             joinCard.setVisibility(GONE);
-            // The lookup only finds the session: "Joined" waits for a join the service confirms,
-            // which this app doesn't send yet.
-            setStatus("Session found", OK,
-                    "Not joined yet: the app only looks a session up for now. Only scrubbed results are ever shared.", false);
+            setStatus("Battle found", OK, "Code " + battle.code);
         }));
+    }
+
+    private void openBattle() {
+        if (!enabledOn || currentBattle == null) return;
+        try {
+            host.startActivity(new Intent(Intent.ACTION_VIEW,
+                    android.net.Uri.parse(ContenderClient.battleUrl(currentBattle))));
+        } catch (android.content.ActivityNotFoundException e) {
+            setStatus("No browser available", BAD, "Open moq-bench.dev in a browser on this device.");
+        }
     }
 
     private void leaveTapped() {
         lookupSeq++; // a lookup still out can't bring the session back; a probe still finishes
         // A lookup cut off here showed "Looking up session…", which nothing else would replace.
         if (lookingUp) { lookingUp = false; if (enabledOn) probe(); }
-        sessionCard.setVisibility(GONE);
-        sessionName.setText("");
+        battleCard.setVisibility(GONE);
+        currentBattle = null;
+        battleName.setText("");
         if (enabledOn) joinCard.setVisibility(VISIBLE);
     }
 }

@@ -634,12 +634,17 @@ fn run(cfg: Config, cat: Arc<Value>, start_no: u64, collector: Option<TcpStream>
         v.retain(|f| seen.insert(f.clone()));
         v
     };
+    let collector_peer = sink
+        .tcp
+        .as_ref()
+        .and_then(|tcp| tcp.peer_addr().ok())
+        .map(|peer| peer.to_string());
     let total = selected.len() * rounds as usize;
     set_status(|s| {
         // `run_start` and the groups once the rows are picked, so an app can report what this start runs.
         *s = json!({"running": true, "run_id": run_id, "started": started, "total": total, "done": 0,
             "round": 0, "rounds": rounds, "current": null, "sink": sink.state, "lines": 0, "errors": 0,
-            "results": {}, "rind_commit": RIND_COMMIT, "acked_start": start_no, "run_start": start_no,
+            "results": {}, "collector_peer": collector_peer, "rind_commit": RIND_COMMIT, "acked_start": start_no, "run_start": start_no,
             "sections_run": sections_run, "sections_missing": sections_missing,
             "libraries_run": libraries_run, "libraries_missing": libraries_missing});
     });

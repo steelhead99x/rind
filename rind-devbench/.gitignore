@@ -2,5 +2,6 @@ ios/out/
 ios/build/
 ios/Resources/keys/
 ios/RindBench.xcodeproj/
+ios/RindBenchAll.xcodeproj/
 ios/Info.plist
 android/out/
