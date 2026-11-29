@@ -8,7 +8,7 @@ import { blocks, definitions, link, rebase, spans } from "./markdown";
 import { picker } from "./routes";
 import * as verified from "./verified";
 
-export const origin = "https://rind.kixel.ai";
+export const origin = "https://rind.moq-bench.dev";
 
 export interface Page {
 	// The page's path, without a trailing slash.

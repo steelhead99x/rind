@@ -11,7 +11,7 @@
 </p>
 
 <p align="center">
-  <a href="https://rind.kixel.ai"><img alt="Website" src="https://img.shields.io/badge/website-rind.kixel.ai-719500"></a>
+  <a href="https://rind.moq-bench.dev"><img alt="Website" src="https://img.shields.io/badge/website-rind.moq-bench.dev-719500"></a>
   <a href="https://crates.io/crates/rind"><img alt="Latest release" src="https://img.shields.io/crates/v/rind"></a>
   <a href="https://docs.rs/rind/"><img alt="Documentation" src="https://img.shields.io/docsrs/rind"></a>
   <a href="https://github.com/kixel-ai/rind/actions/workflows/build.yml?query=branch%3Amain"><img alt="Build Status" src="https://img.shields.io/github/actions/workflow/status/kixel-ai/rind/build.yml"></a>
@@ -46,7 +46,7 @@ closes it. [BENCHMARKS.md][benchmarks] has every time, build time, and
 binary size.
 
 The [launch post][launch-post] tells why rind exists and what building it
-cost in AI tokens, and [rind.kixel.ai](https://rind.kixel.ai) lets you pick a
+cost in AI tokens, and [rind.moq-bench.dev](https://rind.moq-bench.dev) lets you pick a
 CPU, maps each operation to the CPUs where a proof covers it, and has a page
 per library on how to move it to rind.
 

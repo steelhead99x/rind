@@ -1,7 +1,8 @@
 name: Site deploy
 
-# Builds site/ from main and deploys it to rind.kixel.ai, the Worker
-# site/deploy/wrangler.jsonc describes. Every merge deploys, since the site
+# Builds site/ from main and deploys it to rind.moq-bench.dev, the Worker
+# site/deploy/wrangler.jsonc describes. Kixel moves this to rind.kixel.ai
+# when that zone is ready. Every merge deploys, since the site
 # reads and links files across the repository. A release deploys again once it
 # finishes, because its version bump merges before the crates publish, so the
 # merge's own deploy can print versions crates.io does not hold yet.
@@ -40,7 +41,7 @@ jobs:
     # that names it.
     environment:
       name: site
-      url: https://rind.kixel.ai
+      url: https://rind.moq-bench.dev
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         timeout-minutes: 1

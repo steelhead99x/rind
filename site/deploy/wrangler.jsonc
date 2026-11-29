@@ -1,7 +1,9 @@
-// The Worker that serves rind.kixel.ai: site/'s build as static assets, with
+// The Worker that serves the demo site as static assets, with
 // no script of its own, so no request runs code and none sets a cookie.
 // .github/workflows/site-deploy.yml's deploy job runs `wrangler deploy` from here,
 // with the account ID and token from the `site` environment.
+// Signoff is on rind.moq-bench.dev (this fork's zone). Kixel moves the
+// production name to rind.kixel.ai when that zone is ready.
 {
 	"$schema": "./node_modules/wrangler/config-schema.json",
 	"name": "rind-site",
@@ -12,8 +14,8 @@
 		"directory": "../dist"
 	},
 	// Cloudflare creates the DNS record for a custom domain itself.
-	"routes": [{ "pattern": "rind.kixel.ai", "custom_domain": true }],
-	// Only rind.kixel.ai serves it: no *.workers.dev name or preview URLs.
+	"routes": [{ "pattern": "rind.moq-bench.dev", "custom_domain": true }],
+	// Only that name serves it: no *.workers.dev name or preview URLs.
 	"workers_dev": false,
 	"preview_urls": false
 }
