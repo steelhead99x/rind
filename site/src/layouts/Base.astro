@@ -45,7 +45,7 @@ const { page, title = page.title } = Astro.props;
 					<img src="/rind-mark.svg" width="29" height="29" alt="" />
 					<span>rind</span>
 				</a>
-				<a href={builtBy.href}>
+				<a href={builtBy.href} class="site-brand-publisher">
 					<img src="/kixel-mark.png" width="22" height="22" alt="" />
 					<span>{builtBy.label}</span>
 				</a>
@@ -123,6 +123,10 @@ const { page, title = page.title } = Astro.props;
 	}
 	.site-brand-home span {
 		font-size: 1.1rem;
+		font-weight: 750;
+	}
+	.site-brand-inner .site-brand-publisher {
+		color: var(--readout);
 	}
 	code,
 	pre {

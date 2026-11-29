@@ -166,8 +166,8 @@ static NSString *const kConsent = @"The run keeps the CPU busy (minutes on Quick
 }
 - (UIStackView *)card:(NSArray<UIView *> *)views {
   UIStackView *s = [[UIStackView alloc] initWithArrangedSubviews:views];
-  s.axis = UILayoutConstraintAxisVertical; s.spacing = 10; s.layoutMarginsRelativeArrangement = YES;
-  s.layoutMargins = UIEdgeInsetsMake(14, 16, 14, 16); s.backgroundColor = C_CARD; s.layer.cornerRadius = 16;
+  s.axis = UILayoutConstraintAxisVertical; s.spacing = 8; s.layoutMarginsRelativeArrangement = YES;
+  s.layoutMargins = UIEdgeInsetsMake(12, 14, 12, 14); s.backgroundColor = C_CARD; s.layer.cornerRadius = 16;
   s.layer.borderWidth = 1; s.layer.borderColor = C_LINE.CGColor; s.clipsToBounds = YES; return s;
 }
 // Buttons are drawn from a UIButtonConfiguration (contentEdgeInsets and the
@@ -234,9 +234,9 @@ static void SetTitle(UIButton *b, NSString *t) {
   libChips = [NSMutableDictionary new]; secChips = [NSMutableDictionary new];
 
   // Header: name, device, where results go.
-  UILabel *title = [self label:@"RindBench" size:28 weight:UIFontWeightHeavy color:nil];
+  UILabel *title = [self label:@"RindBench" size:26 weight:UIFontWeightBold color:nil];
   title.accessibilityTraits |= UIAccessibilityTraitHeader;
-  UILabel *tag = [self label:@"by kixel.ai" size:15 weight:UIFontWeightSemibold color:C_MUTED];
+  UILabel *tag = [self label:@"by kixel.ai" size:13 weight:UIFontWeightSemibold color:C_ACCENT];
   UIImageView *mark = [[UIImageView alloc] initWithImage:[UIImage imageNamed:@"rindbench-mark"]];
   mark.contentMode = UIViewContentModeScaleAspectFit;
   mark.isAccessibilityElement = NO;
@@ -245,7 +245,7 @@ static void SetTitle(UIButton *b, NSString *t) {
     [mark.heightAnchor constraintEqualToConstant:30],
   ]];
   UIStackView *name = [[UIStackView alloc] initWithArrangedSubviews:@[title, tag]];
-  name.spacing = 8; name.alignment = UIStackViewAlignmentLastBaseline;
+  name.spacing = 6; name.alignment = UIStackViewAlignmentLastBaseline;
   UIStackView *titleRow = [[UIStackView alloc] initWithArrangedSubviews:@[mark, name, [UIView new]]];
   titleRow.spacing = 6; titleRow.alignment = UIStackViewAlignmentCenter;
   deviceLbl = [self label:@"Reading the list of tests…" size:13 weight:UIFontWeightMedium color:C_MUTED];
@@ -280,14 +280,17 @@ static void SetTitle(UIButton *b, NSString *t) {
   UIStackView *pick = [self card:@[pickScroll]];
   pickCard = pick;
 
-  preset = [[UISegmentedControl alloc] initWithItems:@[@"Quick · 1 round", @"Full · 3 rounds"]];
+  preset = [[UISegmentedControl alloc] initWithItems:@[@"Quick", @"Full"]];
+  preset.accessibilityLabel = @"Benchmark duration";
   preset.selectedSegmentIndex = 0; preset.selectedSegmentTintColor = C_ACCENT;
   [preset setTitleTextAttributes:@{NSForegroundColorAttributeName: UIColor.blackColor} forState:UIControlStateSelected];
   [preset setTitleTextAttributes:@{NSForegroundColorAttributeName: C_TEXT} forState:UIControlStateNormal];
   agree = [UISwitch new]; agree.onTintColor = C_ACCENT;
   [agree addTarget:self action:@selector(agreeChanged) forControlEvents:UIControlEventValueChanged];
-  UILabel *agreeL = [self label:@"I agree: busy CPU for minutes; sends only timings and device model." size:14 weight:UIFontWeightRegular color:nil];
+  agree.accessibilityLabel = @"Share timings and device info";
+  UILabel *agreeL = [self label:@"Share timings and device info" size:14 weight:UIFontWeightRegular color:nil];
   UIButton *info = [UIButton buttonWithType:UIButtonTypeInfoLight]; info.tintColor = C_ACCENT;
+  info.accessibilityLabel = @"Benchmark duration and data sharing";
   [info addTarget:self action:@selector(showConsent) forControlEvents:UIControlEventTouchUpInside];
   UIStackView *agreeRow = [[UIStackView alloc] initWithArrangedSubviews:@[agree, agreeL, info]];
   agreeRow.spacing = 10; agreeRow.alignment = UIStackViewAlignmentCenter;
@@ -335,12 +338,12 @@ static void SetTitle(UIButton *b, NSString *t) {
   // then the picker (its chips scroll inside it), and never the run controls.
   [run setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisVertical];
   UIStackView *root = [[UIStackView alloc] initWithArrangedSubviews:@[header, body]];
-  root.axis = UILayoutConstraintAxisVertical; root.spacing = 14; root.translatesAutoresizingMaskIntoConstraints = NO;
+  root.axis = UILayoutConstraintAxisVertical; root.spacing = 10; root.translatesAutoresizingMaskIntoConstraints = NO;
   [self.view addSubview:root];
   UILayoutGuide *g = self.view.safeAreaLayoutGuide;
   [NSLayoutConstraint activateConstraints:@[
-    [root.topAnchor constraintEqualToAnchor:g.topAnchor constant:16],
-    [root.bottomAnchor constraintEqualToAnchor:g.bottomAnchor constant:-16],
+    [root.topAnchor constraintEqualToAnchor:g.topAnchor constant:12],
+    [root.bottomAnchor constraintEqualToAnchor:g.bottomAnchor constant:-12],
     [root.leadingAnchor constraintEqualToAnchor:g.leadingAnchor constant:20],
     [root.trailingAnchor constraintEqualToAnchor:g.trailingAnchor constant:-20],
   ]];

@@ -108,6 +108,10 @@ async function picks(base: string) {
 	await view.navigate(`${base}?cpu=${first}&libs=${shown.join(",")}`);
 	await view.evaluate(hydrated);
 	await expect({ views: [`view-${first}`], libs: shown, search: `?cpu=${first}&libs=${shown.join(",")}` });
+	if (await view.evaluate('document.querySelector("details.filters").open')) {
+		throw new Error("benchmark filters should start collapsed");
+	}
+	await view.click("details.filters > summary", { timeout: 5000 });
 	// Back within the page restores the controls with the address: an in-page
 	// link pushes an entry, a pick rewrites that entry, and Back returns to the
 	// earlier one.
@@ -163,6 +167,7 @@ async function picks(base: string) {
 	try {
 		await view.navigate(base);
 		await press(place);
+		await press("details.filters > summary");
 		await press("#lib-ring");
 		const libs = (target.kind === "host" ? target.host : target.tier).libraries.filter((l) => l !== "ring");
 		await expect({ views: [`view-${target.id}`], libs, search: "" });

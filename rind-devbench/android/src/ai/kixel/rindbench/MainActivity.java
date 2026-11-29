@@ -105,10 +105,10 @@ public class MainActivity extends Activity {
         h.setOrientation(LinearLayout.HORIZONTAL);
         h.setGravity(Gravity.CENTER_VERTICAL);
         h.setBackgroundColor(Theme.surface);
-        h.setMinimumHeight(Theme.dpi(this, 64));
+        h.setMinimumHeight(Theme.dpi(this, 56));
         ImageView mark = Theme.brandImage(this, "rindbench_mark");
         LinearLayout.LayoutParams markSize = new LinearLayout.LayoutParams(
-                Theme.dpi(this, 40), Theme.dpi(this, 40));
+                Theme.dpi(this, 32), Theme.dpi(this, 32));
         markSize.setMarginEnd(Theme.dpi(this, 12));
         h.addView(mark, markSize);
         // The name, with its publisher under it: RindBench, by kixel.ai.
@@ -118,7 +118,7 @@ public class MainActivity extends Activity {
         title.setSingleLine(false);
         title.setTypeface(android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.BOLD));
         name.addView(title);
-        name.addView(Theme.text(this, "by kixel.ai", Theme.Type.LABEL_MEDIUM, Theme.onSurfaceVariant));
+        name.addView(Theme.text(this, "by kixel.ai", Theme.Type.LABEL_MEDIUM, Theme.primary));
         LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1);
         tl.topMargin = tl.bottomMargin = Theme.dpi(this, 8);
         h.addView(name, tl);

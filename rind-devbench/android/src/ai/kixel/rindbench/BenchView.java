@@ -221,13 +221,12 @@ final class BenchView extends LinearLayout {
         // Test setup.
         testsBlock = new LinearLayout(host);
         testsBlock.setOrientation(VERTICAL);
-        testsBlock.addView(Theme.subheader(host, "Tests"));
         LinearLayout seg = new LinearLayout(host);
         seg.setOrientation(HORIZONTAL);
         seg.setPadding(s4, 0, s4, 0);
         seg.setContentDescription("Test length");
-        quickBtn = Theme.segment(host, "Quick test", 0, 2);
-        fullBtn = Theme.segment(host, "Full test", 1, 2);
+        quickBtn = Theme.segment(host, "Quick", 0, 2);
+        fullBtn = Theme.segment(host, "Full", 1, 2);
         quickBtn.setOnClickListener(v -> { if (!running) { fullPreset = false; presetChanged(); } });
         fullBtn.setOnClickListener(v -> { if (!running) { fullPreset = true; presetChanged(); } });
         // MATCH_PARENT height keeps both halves the same height when one wraps or carries the check icon.
@@ -239,7 +238,7 @@ final class BenchView extends LinearLayout {
         testsBlock.addView(timingHint);
         libsRow = Theme.row(host, "Libraries", null, null, chevron());
         Theme.clickable(libsRow.view, v -> openLibraries());
-        groupsRow = Theme.row(host, "Groups", null, null, chevron());
+        groupsRow = Theme.row(host, "Operations", null, null, chevron());
         Theme.clickable(groupsRow.view, v -> openGroups());
         testsBlock.addView(libsRow.view);
         testsBlock.addView(groupsRow.view);
@@ -305,10 +304,10 @@ final class BenchView extends LinearLayout {
         shareBtn = Theme.iconButton(host, "ic_info", "What's shared");
         shareBtn.setTooltipText("What's shared");
         shareBtn.setOnClickListener(v -> openShare());
-        agree = Theme.switchM3(host, "I agree to share timings");
+        agree = Theme.switchM3(host, "Share timings and device info");
         agree.setOnCheckedChangeListener((v, on) -> agreeChanged());
-        consentRow = Theme.row(host, "I agree to share timings", "Timings and device info only", null, shareBtn, agree);
-        Theme.toggleRow(consentRow.view, agree, "I agree to share timings. Timings and device info only.", Switch.class);
+        consentRow = Theme.row(host, "Share timings and device info", null, null, shareBtn, agree);
+        Theme.toggleRow(consentRow.view, agree, "Share timings and device info", Switch.class);
         footer.addView(consentRow.view);
         startBtn = Theme.button(host, "Start", Theme.Btn.FILLED, "ic_play");
         startBtn.setEnabled(false);
@@ -404,8 +403,8 @@ final class BenchView extends LinearLayout {
             addView(rightPane, new LayoutParams(0, LayoutParams.MATCH_PARENT, 1));
         } else {
             setOrientation(VERTICAL);
-            colA.addView(testsBlock);
             colA.addView(statusCard, card);
+            colA.addView(testsBlock);
             colA.addView(collector.view);
             leftPane.addView(footer, foot);
             addView(leftPane, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
@@ -919,7 +918,7 @@ final class BenchView extends LinearLayout {
         boolean on = agree.isChecked() && catalogReady && !running;
         startBtn.setEnabled(on);
         if (!catalogReady) startBtn.setContentDescription("Start, loading tests");
-        else if (!agree.isChecked()) startBtn.setContentDescription("Start, turn on I agree to share timings first");
+        else if (!agree.isChecked()) startBtn.setContentDescription("Start, turn on Share timings and device info first");
         else startBtn.setContentDescription("Start");
     }
 

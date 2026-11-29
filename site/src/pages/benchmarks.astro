@@ -54,7 +54,6 @@ const list = new Intl.ListFormat("en");
 <Base page={benchmarks} title={`rind: ${title}`}>
 	<style is:inline set:html={css} />
 	<header>
-		<p class="crumb"><a href="/">rind</a></p>
 		<h1>{title}</h1>
 		<p>{lead}</p>
 		<p class="standing">{standingLine}</p>
@@ -62,7 +61,10 @@ const list = new Intl.ListFormat("en");
 
 	<main>
 		<section class="bench" id="times" aria-label="Times">
-			<Picker client:load groups={groups.map((g) => ({ label: g.label, cpus: g.cpus.map(({ id, label, detail }) => ({ id, label, detail })) }))} libraries={libraries.map((l) => ({ id: l.id, name: l.name }))} />
+			<details class="filters">
+				<summary>Filter by CPU and library</summary>
+				<Picker client:load groups={groups.map((g) => ({ label: g.label, cpus: g.cpus.map(({ id, label, detail }) => ({ id, label, detail })) }))} libraries={libraries.map((l) => ({ id: l.id, name: l.name }))} />
+			</details>
 
 			<ul class="legend" aria-label="Time over the fastest library's">
 				{report.bins.map((b, i) => <li><i class={`b${i}`} />{b.label}</li>)}
@@ -263,9 +265,6 @@ const list = new Intl.ListFormat("en");
 	header {
 		padding-top: 1.5rem;
 	}
-	.crumb {
-		margin: 0;
-	}
 	h1 {
 		font-size: clamp(1.5rem, 4vw, 2.25rem);
 		margin: 0.5rem 0;
@@ -276,6 +275,22 @@ const list = new Intl.ListFormat("en");
 	}
 	main > section {
 		margin-top: 2.5rem;
+	}
+	main > .bench {
+		margin-top: 1.25rem;
+	}
+	.filters {
+		padding: 0.65rem 1rem;
+		border: 1px solid var(--border);
+		border-radius: 0.75rem;
+		background: var(--surface);
+	}
+	.filters summary {
+		cursor: pointer;
+		font-weight: 600;
+	}
+	.filters[open] summary {
+		margin-bottom: 0.75rem;
 	}
 	.view {
 		display: none;
