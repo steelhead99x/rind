@@ -146,7 +146,8 @@ final class ContenderClient {
     }
 
     static String battleUrl(Battle battle) {
-        return DEFAULT_BASE + "/bench/battle/" + battle.code
-                + ("lobby".equals(battle.phase) ? "/join/" : "/");
+        // The canonical battle page displays the current phase and offers Join while
+        // the lobby is open, even if the app's lookup predates a phase change.
+        return DEFAULT_BASE + "/bench/battle/" + battle.code + "/";
     }
 }

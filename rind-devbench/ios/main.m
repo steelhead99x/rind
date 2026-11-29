@@ -42,6 +42,13 @@ static NSTimeInterval Uptime(void) {
 @implementation CollectorProbe
 @end
 
+static BOOL WaitForCollectorNetwork(NSTimeInterval deadline, CollectorProbe *probe) {
+  NSTimeInterval remaining = deadline - Uptime();
+  if (probe.canceled || remaining <= 0) return NO;
+  usleep((useconds_t)(1e6 * MIN(0.2, remaining)));
+  return !probe.canceled && Uptime() < deadline;
+}
+
 // This runs on the bounded collector worker. The UI also enforces the same
 // deadline independently, since getaddrinfo itself can outlive a deadline.
 static int ConnectCollector(NSString *host, NSNumber *port, NSTimeInterval deadline, CollectorProbe *probe) {
@@ -55,7 +62,15 @@ static int ConnectCollector(NSString *host, NSNumber *port, NSTimeInterval deadl
   int error = getaddrinfo(host.UTF8String, portText.UTF8String, &hints, &res);
   if (error && ![host containsString:@":"] && !probe.canceled && Uptime() < deadline) {
     hints.ai_flags = AI_NUMERICSERV;
-    error = getaddrinfo(host.UTF8String, portText.UTF8String, &hints, &res);
+    NSString *name = host.lowercaseString;
+    BOOL local = [name hasSuffix:@".local"] || [name hasSuffix:@".local."];
+    do {
+      error = getaddrinfo(host.UTF8String, portText.UTF8String, &hints, &res);
+      // Local Network permission also applies to multicast DNS for .local.
+      // The resolver may report a temporary failure or no records during the alert.
+    } while (local && (error == EAI_AGAIN || error == EAI_NONAME || error == EAI_NODATA || error == EAI_FAIL
+                       || (error == EAI_SYSTEM && (errno == EACCES || errno == EPERM)))
+             && WaitForCollectorNetwork(deadline, probe));
   }
   if (error) return -1;
   int connected = -1;
@@ -91,9 +106,8 @@ static int ConnectCollector(NSString *host, NSNumber *port, NSTimeInterval deadl
       waitingForNetwork |= failure == EACCES || failure == EPERM ||
                            failure == ENETUNREACH || failure == EHOSTUNREACH || failure == ENETDOWN;
     }
-    if (connected >= 0 || !waitingForNetwork || probe.canceled || Uptime() >= deadline) break;
-    usleep((useconds_t)(1e6 * MAX(0, MIN(0.2, deadline - Uptime()))));
-  } while (!probe.canceled && Uptime() < deadline);
+    if (connected >= 0 || !waitingForNetwork) break;
+  } while (WaitForCollectorNetwork(deadline, probe));
   if (res) freeaddrinfo(res);
   return connected;
 }

@@ -30,7 +30,6 @@ final class ContenderView extends LinearLayout {
     private android.widget.ImageView statusIcon;
     private EditText codeField;
     private TextView battleName, battleState;
-    private Button openBattleBtn;
     private ContenderClient.Battle currentBattle;
     private boolean enabledOn;
 
@@ -133,7 +132,7 @@ final class ContenderView extends LinearLayout {
 
         battleName = Theme.heading(host, "", Theme.Type.TITLE_LARGE, Theme.onSurface);
         battleState = Theme.text(host, "", Theme.Type.BODY_MEDIUM, Theme.onSurfaceVariant);
-        openBattleBtn = Theme.button(host, "Open in browser", Theme.Btn.FILLED, null);
+        Button openBattleBtn = Theme.button(host, "Open in browser", Theme.Btn.FILLED, null);
         openBattleBtn.setOnClickListener(v -> openBattle());
         Button leaveBtn = Theme.button(host, "Back", Theme.Btn.OUTLINED, null);
         leaveBtn.setContentDescription("Back to battle code");
@@ -318,7 +317,6 @@ final class ContenderView extends LinearLayout {
                 default: description = "The battle is complete."; break;
             }
             battleState.setText(description);
-            openBattleBtn.setText("lobby".equals(battle.phase) ? "Join in browser" : "Watch in browser");
             battleCard.setVisibility(VISIBLE);
             joinCard.setVisibility(GONE);
             setStatus("Battle found", OK, "Code " + battle.code);

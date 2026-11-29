@@ -79,9 +79,9 @@ can fail independently of the local files.
 
 Enable Contender and consent to the lookup, then enter a six-character
 RindBench Battle code or scan the battle’s QR link. RindBench reads the
-battle from `moq-bench.dev`. Use **Join in browser** for a lobby or **Watch
-in browser** after the battle starts. Looking up a battle sends no native
-benchmark results.
+battle from `moq-bench.dev`. **Open in browser** takes you to the live
+battle page, which shows the current phase and offers Join while the lobby
+is open. Looking up a battle sends no native benchmark results.
 
 ## Device runners
 Both apps support an unattended run with no one looking at the screen (on Android, only a `DEVICE_RUNNER=1` build):
