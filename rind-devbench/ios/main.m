@@ -673,7 +673,12 @@ static void SetTitle(UIButton *b, NSString *t) {
     currentLbl.text = @"";
   } else {
     statusLbl.text = [NSString stringWithFormat:@"%@ · %@ rows in %.0f s", [s[@"stopped"] boolValue] ? @"Stopped" : @"Finished", s[@"done"], [s[@"elapsed_s"] doubleValue]];
-    currentLbl.text = [NSString stringWithFormat:@"errors %@ · sent %@ lines (%@) · thermal %@ · full timings saved on this device", s[@"errors"], s[@"lines"], s[@"sink"], thermal];
+    NSString *localError = [s[@"local_error"] isKindOfClass:NSString.class] ? s[@"local_error"] : nil;
+    if (localError) {
+      statusLbl.text = @"Could not save full results";
+      statusLbl.textColor = C_BAD;
+    }
+    currentLbl.text = localError ?: [NSString stringWithFormat:@"errors %@ · sent %@ lines (%@) · thermal %@ · full timings saved on this device", s[@"errors"], s[@"lines"], s[@"sink"], thermal];
   }
   [self summarize:s[@"results"]];
   if (!running) {

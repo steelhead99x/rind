@@ -292,7 +292,7 @@ fn build_catalog() -> Value {
                                 let library = report_library(&row);
                                 rows.push(
                                     json!({"id": id, "op": op, "section": section, "row": row,
-                                    "library": library.unwrap_or("?"), "file": file}),
+                                    "library": library.unwrap_or(&row), "file": file}),
                                 );
                             }
                             None => {
@@ -392,6 +392,7 @@ struct Config {
 struct Sink {
     tcp: Option<std::net::TcpStream>,
     file: Option<std::fs::File>,
+    local_error: Option<String>,
     state: &'static str,
     lines: u64,
 }
@@ -401,7 +402,10 @@ impl Sink {
         let mut line = serde_json::to_string(v).unwrap();
         line.push('\n');
         if let Some(f) = self.file.as_mut() {
-            let _ = f.write_all(line.as_bytes());
+            if let Err(err) = f.write_all(line.as_bytes()) {
+                self.file = None;
+                self.local_error = Some(format!("Could not write the local event log: {err}"));
+            }
         }
         if let Some(t) = self.tcp.as_mut() {
             if t.write_all(line.as_bytes()).is_err() {
@@ -535,21 +539,37 @@ fn run(cfg: Config, cat: Arc<Value>, start_no: u64) {
     let mut sink = Sink {
         tcp: None,
         file: None,
+        local_error: None,
         state: "none",
         lines: 0,
     };
     if let Some(dir) = &cfg.out_dir {
-        let _ = std::fs::create_dir_all(dir);
-        sink.file = std::fs::File::create(format!("{dir}/{run_id}.jsonl")).ok();
+        match std::fs::create_dir_all(dir)
+            .and_then(|()| std::fs::File::create(format!("{dir}/{run_id}.jsonl")))
+        {
+            Ok(file) => sink.file = Some(file),
+            Err(err) => {
+                sink.local_error = Some(format!("Could not open the local event log: {err}"));
+            }
+        }
     }
     if let (Some(h), Some(p)) = (&cfg.host, cfg.port) {
-        use std::net::ToSocketAddrs;
+        use std::net::{SocketAddr, TcpStream, ToSocketAddrs};
+        let timeout = std::time::Duration::from_secs(10);
         sink.state = "unreachable";
-        if let Ok(mut addrs) = (h.as_str(), p).to_socket_addrs() {
-            if let Some(a) = addrs.next() {
-                if let Ok(t) =
-                    std::net::TcpStream::connect_timeout(&a, std::time::Duration::from_secs(10))
-                {
+        // Android hands back the address it actually probed. A numeric IPv6 zone
+        // belongs to SocketAddrV6 and must not go through a second name lookup.
+        let numeric = if h.contains(':') {
+            format!("[{h}]:{p}").parse::<SocketAddr>().ok()
+        } else {
+            h.parse::<std::net::IpAddr>()
+                .ok()
+                .map(|ip| SocketAddr::new(ip, p))
+        };
+        let address = numeric.or_else(|| (h.as_str(), p).to_socket_addrs().ok()?.next());
+        if let Some(a) = address {
+            if let Ok(t) = TcpStream::connect_timeout(&a, timeout) {
+                if t.set_write_timeout(Some(timeout)).is_ok() {
                     sink.tcp = Some(t);
                     sink.state = "connected";
                 }
@@ -697,22 +717,26 @@ fn run(cfg: Config, cat: Arc<Value>, start_no: u64) {
         k.send(&json!({"t": if stopped { "stopped" } else { "done" }, "elapsed_s": t0.elapsed().as_secs_f64(), "rows": results.len()}));
         k.send(&json!({"t": "report", "report": report}));
     }
+    let mut k = sink.borrow_mut();
     if let Some(dir) = &cfg.out_dir {
-        let _ = std::fs::write(
+        if let Err(err) = std::fs::write(
             format!("{dir}/{run_id}.json"),
             serde_json::to_vec_pretty(&report).unwrap(),
-        );
+        ) {
+            if k.local_error.is_none() {
+                k.local_error = Some(format!("Could not write the local report: {err}"));
+            }
+        }
     }
-    let (state, lines) = {
-        let k = sink.borrow();
-        (k.state, k.lines)
-    };
     set_status(|s| {
         s["running"] = json!(false);
         s["finished"] = json!(true);
         s["stopped"] = json!(stopped);
-        s["sink"] = json!(state);
-        s["lines"] = json!(lines);
+        s["sink"] = json!(k.state);
+        s["lines"] = json!(k.lines);
+        if let Some(err) = &k.local_error {
+            s["local_error"] = json!(err);
+        }
         s["elapsed_s"] = json!(t0.elapsed().as_secs_f64());
         s["current"] = Value::Null;
     });
@@ -899,7 +923,9 @@ pub unsafe extern "C" fn devbench_apply_denies() {
 /// `path` points to a valid NUL-terminated string for the duration of this call.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn devbench_set_keys_dir(path: *const c_char) {
-    let path = unsafe { CStr::from_ptr(path) }.to_string_lossy().into_owned();
+    let path = unsafe { CStr::from_ptr(path) }
+        .to_string_lossy()
+        .into_owned();
     set_benchmark_keys_dir(path);
 }
 

@@ -136,3 +136,11 @@ rind_portable` forces it. Code outside `low` gates on `rind_backend`, never
 aws-lc's assembly.
 
 [migrating]: MIGRATING.md
+
+
+## Device benchmark application
+
+[RindBench by kixel.ai](rind-devbench/ARCHITECTURE.md) shares one Rust
+benchmark runner across Android, iOS and the desktop CLI. Its guide traces
+catalog and run state, report storage, optional collection, and the production
+site's separate build and publish path.

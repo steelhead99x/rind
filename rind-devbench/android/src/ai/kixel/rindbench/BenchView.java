@@ -28,7 +28,10 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.File;
+import java.net.Inet6Address;
 import java.net.InetAddress;
+import java.net.NetworkInterface;
+import java.net.SocketException;
 import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.net.UnknownHostException;
@@ -144,25 +147,31 @@ final class BenchView extends LinearLayout {
      * An IPv6 literal's hex letters are not a hostname.
      */
     private static InetAddress literalAddress(String host) {
-        byte[] raw = literalBytes(host);
+        if (host == null) return null;
+        String literal = host.trim();
+        if (literal.startsWith("[") && literal.endsWith("]"))
+            literal = literal.substring(1, literal.length() - 1);
+        int zone = literal.indexOf('%');
+        if (zone >= 0 && literal.indexOf(':') < 0) return null;
+        String address = zone < 0 ? literal : literal.substring(0, zone);
+        byte[] raw = address.indexOf(':') < 0 ? parseV4(address) : parseV6(address);
         if (raw == null) return null;
         try {
-            return InetAddress.getByAddress(raw);
-        } catch (UnknownHostException e) {
+            if (zone < 0) return InetAddress.getByAddress(raw);
+            String scope = literal.substring(zone + 1);
+            if (scope.isEmpty()) return null;
+            int index;
+            try {
+                index = Integer.parseInt(scope);
+            } catch (NumberFormatException e) {
+                NetworkInterface iface = NetworkInterface.getByName(scope);
+                if (iface == null) return null;
+                index = iface.getIndex();
+            }
+            return index > 0 ? Inet6Address.getByAddress(null, raw, index) : null;
+        } catch (UnknownHostException | SocketException e) {
             return null;
         }
-    }
-
-    private static byte[] literalBytes(String host) {
-        if (host == null) return null;
-        String s = host.trim();
-        if (s.startsWith("[") && s.endsWith("]") && s.length() > 2) s = s.substring(1, s.length() - 1);
-        int zone = s.indexOf('%');
-        if (zone >= 0) s = s.substring(0, zone);
-        byte[] v4 = parseV4(s);
-        if (v4 != null) return v4;
-        if (s.indexOf(':') < 0) return null;
-        return parseV6(s);
     }
 
     private static byte[] parseV4(String host) {
@@ -402,7 +411,10 @@ final class BenchView extends LinearLayout {
         shareBtn.setTooltipText("What's shared");
         shareBtn.setOnClickListener(v -> openShare());
         agree = Theme.switchM3(host, "Share timings and device info");
-        agree.setOnCheckedChangeListener((v, on) -> agreeChanged());
+        agree.setOnCheckedChangeListener((v, on) -> {
+            if (!on) cancelManualStart();
+            agreeChanged();
+        });
         consentRow = Theme.row(host, "Share timings and device info", null, null, shareBtn, agree);
         Theme.toggleRow(consentRow.view, agree, "Share timings and device info", Switch.class);
         footer.addView(consentRow.view);
@@ -554,6 +566,7 @@ final class BenchView extends LinearLayout {
     private boolean useCollector(String h, int p) {
         boolean changed = h == null ? runnerHost != null : !h.equals(runnerHost) || p != runnerPort;
         if (!changed) return false;
+        cancelManualStart();
         runnerHost = h;
         runnerPort = h == null ? Collector.PORT : p;
         colHost = h;
@@ -815,6 +828,14 @@ final class BenchView extends LinearLayout {
         }
     }
 
+    /** Cancel a queued manual Start when consent or collector settings change. */
+    private void cancelManualStart() {
+        synchronized (launchProbeLock) {
+            if (launchManualTicket == 0) return;
+        }
+        clearLaunchProbe();
+    }
+
     /** A Start tap's own probe of the targets captured at the tap. The screen worker is not consulted. */
     private void requestManualProbe(List<String> libs, List<String> secs, boolean full, List<String[]> targets) {
         synchronized (launchProbeLock) {
@@ -866,9 +887,7 @@ final class BenchView extends LinearLayout {
             }
             String[] hit = probeAlive(targets, true, ticket);
             if (hit == null) continue;
-            final String[] answer = hit.length == 0
-                    ? (targets.isEmpty() ? new String[]{"", "0"} : targets.get(targets.size() - 1))
-                    : hit;
+            final String[] answer = hit.length == 0 ? new String[]{"", "0"} : hit;
             ui.post(() -> {
                 if (disposed) return;
                 synchronized (launchProbeLock) {
@@ -878,6 +897,7 @@ final class BenchView extends LinearLayout {
                     if (autostart == run) run.probed(answer);
                 } else if (manualTicket == ticket) {
                     synchronized (launchProbeLock) { launchManualTicket = 0; }
+                    agreeChanged();
                     start(libs, secs, full, answer);
                 }
             });
@@ -948,13 +968,16 @@ final class BenchView extends LinearLayout {
     }
 
     private void clearLaunchProbe() {
+        boolean wasManual;
         synchronized (launchProbeLock) {
+            wasManual = launchManualTicket != 0;
             launchProbeTargets = null;
             launchProbeRun = null;
             launchManualTicket = 0;
             launchProbeTicket++;
             cancelLaunchIo();
         }
+        if (wasManual) agreeChanged();
     }
 
     /**
@@ -1072,7 +1095,6 @@ final class BenchView extends LinearLayout {
     private List<String[]> screenProbeTargets;
     private int screenProbeTicket;
     private boolean screenProbeStop;
-    private boolean screenBusy;
     private boolean screenProbesOn;
     private Socket screenSocket;
     private CancellationSignal screenDns;
@@ -1101,7 +1123,6 @@ final class BenchView extends LinearLayout {
             screenProbeTicket++;
             cancelScreenIo();
             screenProbeTargets = targets;
-            screenBusy = true;
             if (screenProbeWorker == null) {
                 screenProbeStop = false;
                 screenProbeWorker = new Thread(this::screenProbeLoop, "collector-probe");
@@ -1110,10 +1131,6 @@ final class BenchView extends LinearLayout {
                 screenProbeLock.notifyAll();
             }
         }
-    }
-
-    private boolean screenProbeInFlight() {
-        synchronized (screenProbeLock) { return screenBusy; }
     }
 
     private void screenProbeLoop() {
@@ -1140,7 +1157,6 @@ final class BenchView extends LinearLayout {
                 if (disposed) return;
                 synchronized (screenProbeLock) {
                     if (ticket != screenProbeTicket) return;
-                    screenBusy = false;
                 }
                 applyCollector(answer);
             });
@@ -1178,7 +1194,14 @@ final class BenchView extends LinearLayout {
             try {
                 s.connect(new InetSocketAddress(addr, port), 2000);
                 if (!ticketLive(launch, ticket)) return null;
-                return c;
+                if (!launch) return c;
+                String address = addr.getHostAddress();
+                if (addr instanceof Inet6Address && ((Inet6Address) addr).getScopeId() > 0) {
+                    int zone = address.indexOf('%');
+                    if (zone >= 0) address = address.substring(0, zone);
+                    address += "%" + ((Inet6Address) addr).getScopeId();
+                }
+                return new String[]{address, c[1]};
             } catch (Exception ignored) {
             } finally {
                 disarmSocket(launch, s);
@@ -1261,8 +1284,8 @@ final class BenchView extends LinearLayout {
         }, "probe-dns");
         t.setDaemon(true);
         t.start();
-        long end = System.currentTimeMillis() + budgetMs;
-        while (System.currentTimeMillis() < end) {
+        long end = android.os.SystemClock.elapsedRealtime() + budgetMs;
+        while (android.os.SystemClock.elapsedRealtime() < end) {
             if (!ticketLive(launch, ticket)) return null;
             try {
                 if (done.await(50, TimeUnit.MILLISECONDS)) break;
@@ -1297,8 +1320,8 @@ final class BenchView extends LinearLayout {
             } catch (Exception e) {
                 done.countDown();
             }
-            long end = System.currentTimeMillis() + budgetMs;
-            while (System.currentTimeMillis() < end) {
+            long end = android.os.SystemClock.elapsedRealtime() + budgetMs;
+            while (android.os.SystemClock.elapsedRealtime() < end) {
                 if (!live.getAsBoolean()) { signal.cancel(); return null; }
                 try {
                     if (done.await(50, TimeUnit.MILLISECONDS)) break;
@@ -1358,9 +1381,13 @@ final class BenchView extends LinearLayout {
     }
 
     private void agreeChanged() {
-        boolean on = agree.isChecked() && catalogReady && !running;
+        boolean waiting;
+        synchronized (launchProbeLock) { waiting = launchManualTicket != 0; }
+        boolean on = agree.isChecked() && catalogReady && !running && !waiting;
         startBtn.setEnabled(on);
-        if (!catalogReady) startBtn.setContentDescription(loadedOnce ? "Start, could not load tests" : "Start, loading tests");
+        startBtn.setText(waiting ? "Finding collector…" : "Start");
+        if (waiting) startBtn.setContentDescription("Finding the collector");
+        else if (!catalogReady) startBtn.setContentDescription(loadedOnce ? "Start, could not load tests" : "Start, loading tests");
         else if (!agree.isChecked()) startBtn.setContentDescription("Start, turn on Share timings and device info first");
         else startBtn.setContentDescription("Start");
     }
@@ -1380,16 +1407,9 @@ final class BenchView extends LinearLayout {
     }
 
     private void startTapped() {
-        // The tap takes the place of a launch still waiting. If the card's probe is still out, this start
-        // probes the targets as they are now, on the launch worker, and does not subscribe to the card.
         dropLaunch("a start by hand took its place");
-        if (screenProbeInFlight()) {
-            setStatus("Finding the collector", Status.NEUTRAL);
-            setBody("Starts once it answers or times out.");
-            requestManualProbe(checked(libSw), checked(secSw), fullPreset, candidates());
-            return;
-        }
-        start(null, null, null, null);
+        requestManualProbe(checked(libSw), checked(secSw), fullPreset, candidates());
+        agreeChanged();
     }
 
     /** Every library the catalog lists: a launch's default, as the picker's first load has it. */
@@ -1429,13 +1449,8 @@ final class BenchView extends LinearLayout {
         return on;
     }
 
-    /**
-     * Starts a run of the picker's selection; an autostart passes its launch's selection, fixed when it
-     * was queued, in {@code wantLibs}, {@code wantSecs} and {@code wantFull}, which go to the native start
-     * as given, in place of the picker's and the preset buttons', so the library judges names the picker
-     * doesn't list. A run by hand passes nulls.
-     */
-    private void start(List<String> wantLibs, List<String> wantSecs, Boolean wantFull, String[] wantTarget) {
+    /** Starts the selection captured at the tap or launch, with its own probe's target. */
+    private void start(List<String> libs, List<String> secs, boolean full, String[] target) {
         // A start by hand takes the place of a launch still waiting, which says so; the launch's own start
         // has already taken it out of the slot.
         dropLaunch("a start by hand took its place");
@@ -1444,8 +1459,6 @@ final class BenchView extends LinearLayout {
             notStarted(!catalogReady ? "the list of tests hasn't loaded" : "consent isn't given");
             return;
         }
-        List<String> libs = wantLibs != null ? wantLibs : checked(libSw);
-        List<String> secs = wantSecs != null ? wantSecs : checked(secSw);
         if (libs.isEmpty() || secs.isEmpty()) {
             setStatus("Nothing picked", Status.NEUTRAL);
             setBody("Turn on at least one library and group.");
@@ -1454,7 +1467,6 @@ final class BenchView extends LinearLayout {
             return;
         }
         try {
-            boolean full = wantFull != null ? wantFull : fullPreset;
             JSONObject cfg = new JSONObject();
             cfg.put("libraries", new JSONArray(libs));
             cfg.put("sections", new JSONArray(secs));
@@ -1466,10 +1478,8 @@ final class BenchView extends LinearLayout {
             if (out == null) out = host.getFilesDir();
             cfg.put("out_dir", out.getAbsolutePath());
             cfg.put("label", "android");
-            // An autostart's own collector, as its probe found it; a run by hand, the one the screen shows.
-            if (wantTarget == null && (colHost == null || colHost.isEmpty())) { String[] d = candidates().get(0); colHost = d[0]; colPort = Integer.parseInt(d[1]); }
-            final String runHost = wantTarget != null ? wantTarget[0] : colHost;
-            final int runPort = wantTarget != null ? Integer.parseInt(wantTarget[1]) : colPort;
+            final String runHost = target[0];
+            final int runPort = Integer.parseInt(target[1]);
             if (!runHost.isEmpty()) {
                 cfg.put("host", runHost);
                 cfg.put("port", runPort);
@@ -1686,6 +1696,11 @@ final class BenchView extends LinearLayout {
             renderResults(s.optJSONObject("results"));
         } catch (Exception e) {
             setBody("Status error.");
+        }
+        String localError = s.optString("local_error", "");
+        if (!localError.isEmpty()) {
+            setStatus("Could not save full results", Status.ERROR);
+            setBody(localError);
         }
         // A run that failed, as one whose thread panicked, says so rather than Done.
         String err = s.optString("error", "");

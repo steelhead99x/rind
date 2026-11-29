@@ -32,6 +32,10 @@ fn main() {
             }
             let st = rind_devbench::status();
             println!("{st}");
+            if let Some(why) = st["local_error"].as_str() {
+                eprintln!("devbench-cli: {why}");
+                std::process::exit(1);
+            }
             // No run, or a run that failed: an error for scripts.
             if st.get("run_id").is_none() || st.get("error").is_some() {
                 let why = st["error"].as_str().unwrap_or("no run");

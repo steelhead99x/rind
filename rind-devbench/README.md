@@ -1,6 +1,10 @@
-# rind-devbench — RindBench by kixel.ai for iPad/iPhone and Android
+# RindBench by kixel.ai
 
-A standalone crate (own `[workspace]`), not a member of rind's workspace.
+One benchmark app for Android, iPad and iPhone, with the same runner available
+as a desktop CLI. The standalone `rind-devbench` crate has its own workspace.
+`rind-bench` is the upstream benchmark crate and catalog source. See the
+[architecture and data flow](ARCHITECTURE.md) for the platform boundaries,
+report contract, and the production site.
 
 rind-bench's bench files as they were written for criterion, compiled
 unchanged as modules of one library, with `criterion` replaced by a tiny shim
@@ -17,21 +21,13 @@ same row IDs. Until the app runs swole's benches itself, a row rind-bench adds
 reaches the app only by being copied here. The op list (`src/ops.rs`) is
 generated from `admin/bench-report` by `tools/gen-ops.py` (`--check` reports drift; not wired into CI yet).
 
-Data-driven: the app asks the core for its catalog (rows → op, section,
-library), shows libraries and sections as chips, and passes the picks back
-as JSON. Report operations are on by default; rind-bench's other rows
-(SLH-DSA, PBKDF2, AES-KW/KWP, AES-CBC/CTR, JWT, RSA 3072–8192 loads, extra
-sizes, …) are its "More: <file>" groups, which share one "+ N more groups"
-chip, off by default.
-
-One screen, no scrolling, on both platforms: a header (device, rind commit,
-where results go), the picker and run controls, and a run panel with a
-progress bar, "rind fastest on X of Y" and the operations where another
-library is faster, worst first, as many as fit. Wide screens put the picker
-and the run panel side by side. On a phone too short for every chip, iOS or
-Android, the picker's chips scroll inside its card, so none is out of reach;
-the rest of the screen stays put. Every row's full timings still go to the
-collector and to the device's files.
+The app lists tests and timing libraries from the Rust catalog. Quick and Full
+presets control the sample schedule. The Bench page keeps the run controls,
+progress, and result summary together, and uses two columns at wider sizes.
+Android opens library, group, and detailed result pickers in sheets. iOS uses
+chips and scrolls within the picker on compact screens. Extra benchmark groups
+are off by default. The report contains full timings independently of what fits
+on screen.
 
 ## Output
 JSON lines (`start`, `row` per row per round with all samples, `error`,
@@ -41,8 +37,11 @@ The `report` line / `<run_id>.json` is a bench-report host result (schema 1:
 host, commit, cpu, os, libraries, results[{operation, library, id, ns, ns_low,
 ns_high, throughput}]) plus `device` (model, chip, OS, P/E cores, CPU
 features) and `timing`. `ns` = median of per-round medians; `ns_low/high` =
-min/max per-round median (not criterion's CI). `tools/import-device.py
+min/max per-round median. These are descriptive bounds across rounds. `tools/import-device.py
 CAPTURE --out DIR` splits a collector capture into one JSON per run.
+If a requested local file cannot be created or written, the mobile app shows a
+save error and the CLI returns a nonzero exit status. A collector connection
+can fail independently of the local files.
 
 ## Build
 - iOS (Mac, Xcode, rustup 1.98.1 + aarch64-apple-ios): `ios/build-ipa.sh PORT [HOST]`
@@ -67,7 +66,8 @@ CAPTURE --out DIR` splits a collector capture into one JSON per run.
 - iPad: sign + install with your own Apple developer account (e.g. plumesign), start `tools/listen-devbench.sh`
   on the collector computer, open "RindBench", agree, Start.
 - Android: `adb install -r RindBench-android.apk`;
-  the collector fills itself in (127.0.0.1:9103 via `adb reverse`, else the LAN address given to build-apk.sh as `COLLECTOR_HOST`); headless, from an APK built with
+  the collector card tries `127.0.0.1:9103` via `adb reverse`, then the optional
+  `COLLECTOR_HOST` supplied at build time. Headless runs use an APK built with
   `DEVICE_RUNNER=1 android/build-apk.sh` (a normal build ignores `autostart`, `host` and `port`, since any app on the phone can start the launcher):
   `adb shell am start --activity-single-top -n ai.kixel.rindbench/.MainActivity --es preset quick --es libraries rind,ring --es sections AEADs --ez autostart true`;
   results also in `/sdcard/Android/data/ai.kixel.rindbench/files/`.
@@ -88,7 +88,7 @@ Both apps support an unattended run with no one looking at the screen (on Androi
   On Android the library and group pickers open in sheets, so `folded` is always true and `clipped` never names `"picker"`; `"score"` there is the results preview, and `"status"` the status summary and View results button, either out of view in its scrolling pane. The `"title"` entry reports an app bar title that does not fit.
 - On Android, each run that starts logs `RINDBENCH_RUN {"started":true,"start":N,"preset":…,"libraries":[…],"libraries_missing":[…],"sections":[…],"sections_missing":[…],"host":…,"port":…}` on tag `RindBench` as the start is accepted, so a runner can check that a launch ran its own selection: the library picks the run's rows then, so `libraries` and `sections` are the ones the run takes rows from, and the `_missing` ones those asked for that it takes no row from, either because the list has none (a misspelt name, or TLS after a keys copy that failed) or because the libraries and groups picked share none. The native status carries the same as `libraries_run`, `libraries_missing`, `sections_run` and `sections_missing`, and each status a start writes carries its number as `acked_start` (and `run_start` once the run begins). A launch that doesn't start logs `RINDBENCH_RUN {"started":false,"reason":…}` instead, so each autostart launch gets exactly one outcome: the native start refused it, with its reason (as when it names no library or group that exists, or ones that share no test); the list of tests couldn't be read; a run is going; the Bench tab isn't shown, or the app or the tab was left before the run started; or a later launch or a start by hand replaced it while it waited.
   `--activity-single-top` delivers a launch to the app when it is already open; without it Android only brings the app forward and the launch is lost. A launch without `host` sends to the USB or built-in collector, not an earlier launch's `host`; one whose `host` is blank or not a string keeps the collector as it is. A runner launch's collector applies as it arrives (and again when the activity is restored), so runs by hand go there too; its own run takes the collector as resolved then, probed on its own, whatever arrives during the wait. A launch without `autostart` only preselects what a run by hand takes, each of `libraries`, `sections` and `preset` keeping its latest value.
-  The native start decides on the spot, from the list of tests the app loaded with the same settings before Start was enabled; it never lists itself, so a start whose settings were never listed is refused ("the list of tests for these settings hasn't been loaded"). Android copies the rustls keys once per process, so a list that failed for want of them stays failed until the app restarts. An autostart passes its launch's names to the native start as given, not as the picker shows them (the picker and preset show the launch while it waits), and waits for its collector's probe to answer before it starts. If the probe is still pending after six seconds, the run starts with local reports only, with an empty host and zero port in its start record.
+  The native start decides on the spot, from the list of tests the app loaded with the same settings before Start was enabled; it never lists itself, so a start whose settings were never listed is refused ("the list of tests for these settings hasn't been loaded"). Android copies the rustls keys once per process, so a list that failed for want of them stays failed until the app restarts. An autostart passes its launch's names to the native start as given, not as the picker shows them (the picker and preset show the launch while it waits), and waits for its collector's probe to answer before it starts. If no collector answers or the probe is still pending after six seconds, the run starts with local reports only, with an empty host and zero port in its start record. A successful probe passes the address it connected to directly to Rust. Manual Start also probes its own targets, and changing the collector or withdrawing consent while it waits cancels that tap.
 - The run itself ends with a `done` or `stopped` line at the collector.
 
 ## DIT and SHA-3: the A/B/C/D matrix for an iPad
@@ -118,8 +118,8 @@ assertions on, which a profile can turn off for rind alone), and the app
 sets those variables before its first rind call, from `main` before `UIApplicationMain` starts any thread (`devbench_apply_denies`), because changing the environment is not safe once other threads may read it. A build that denies features and skips that call refuses to list or run. Android has no such point, since its process is multi-threaded before any app code runs, so `android/build-apk.sh` refuses to build with `RIND_DEVBENCH_DENY` set. Each set has its own cargo
 target directory and its own `out/RindBench-v..-PORT-deny-<ids>.ipa`. The
 report records the denied ids as `cpu_denied`, and every run's `device`
-features include `FEAT_DIT` and `FEAT_SB`. Nothing here was built or run on
-Apple hardware when it was written.
+features include `FEAT_DIT` and `FEAT_SB`. Run all four builds for a comparable
+hardware measurement.
 
 What to compare, with the same rounds and sample settings in all four:
 
