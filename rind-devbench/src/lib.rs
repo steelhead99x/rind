@@ -521,10 +521,29 @@ fn libraries_run(
     taken(cfg, rows, selected, "library", &cfg.libraries)
 }
 
+/// A collector host as a socket address. Accepts IPv4, bare or already-bracketed
+/// IPv6, or a hostname. Surrounding brackets are stripped so a pre-bracketed
+/// IPv6 host is formatted once, not as `[[host]]:port`.
+fn collector_addr(host: &str, port: u16) -> Option<std::net::SocketAddr> {
+    use std::net::{SocketAddr, ToSocketAddrs};
+    let host = host.trim();
+    let host = host
+        .strip_prefix('[')
+        .and_then(|h| h.strip_suffix(']'))
+        .unwrap_or(host);
+    let numeric = if host.contains(':') {
+        format!("[{host}]:{port}").parse::<SocketAddr>().ok()
+    } else {
+        host.parse::<std::net::IpAddr>()
+            .ok()
+            .map(|ip| SocketAddr::new(ip, port))
+    };
+    numeric.or_else(|| (host, port).to_socket_addrs().ok()?.next())
+}
+
 /// Host CLI connection setup. One resolver may be outstanding; after Stop or the
 /// deadline a late result is dropped. Mobile apps supply an already connected socket.
 fn connect_collector(host: &str, port: u16, timeout: std::time::Duration) -> Option<TcpStream> {
-    use std::net::{SocketAddr, ToSocketAddrs};
     use std::sync::mpsc::{RecvTimeoutError, sync_channel};
     static CONNECTING: AtomicBool = AtomicBool::new(false);
     if CONNECTING.swap(true, Ordering::AcqRel) {
@@ -538,14 +557,7 @@ fn connect_collector(host: &str, port: u16, timeout: std::time::Duration) -> Opt
     if std::thread::Builder::new()
         .name("devbench-collector".into())
         .spawn(move || {
-            let numeric = if host.contains(':') {
-                format!("[{host}]:{port}").parse::<SocketAddr>().ok()
-            } else {
-                host.parse::<std::net::IpAddr>()
-                    .ok()
-                    .map(|ip| SocketAddr::new(ip, port))
-            };
-            let address = numeric.or_else(|| (host.as_str(), port).to_socket_addrs().ok()?.next());
+            let address = collector_addr(&host, port);
             let stream = address.and_then(|addr| {
                 let remaining = timeout.checked_sub(start.elapsed())?;
                 if remaining.is_zero() || worker_canceled.load(Ordering::Acquire) || stop_flag() {
@@ -1114,6 +1126,28 @@ mod tests {
             groups_run(&c, &rows(), &select(&c, &rows())),
             (vec!["ML-KEM".to_string()], vec![])
         );
+    }
+
+    #[test]
+    fn collector_addr_accepts_bare_and_bracketed_hosts() {
+        use std::net::SocketAddr;
+        let port = 9103;
+        let v6 = collector_addr("2001:db8::1", port).expect("bare IPv6");
+        assert_eq!(
+            v6,
+            SocketAddr::from(([0x2001, 0xdb8, 0, 0, 0, 0, 0, 1], port))
+        );
+        assert_eq!(
+            collector_addr("[2001:db8::1]", port).expect("bracketed IPv6"),
+            v6
+        );
+        assert_eq!(
+            collector_addr("192.0.2.1", port).expect("IPv4"),
+            SocketAddr::from(([192, 0, 2, 1], port))
+        );
+        let host = collector_addr("localhost", port).expect("hostname");
+        assert_eq!(host.port(), port);
+        assert!(host.ip().is_loopback());
     }
 
     #[test]

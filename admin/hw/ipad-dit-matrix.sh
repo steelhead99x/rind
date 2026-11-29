@@ -28,6 +28,7 @@
 #
 # Usage: HW_COLLECTOR_HOST=<this Mac's LAN address> admin/hw/ipad-dit-matrix.sh [--preflight]
 # HW_DEVICES="m4" or "a17" runs one iPad; HW_PR_REV pins an earlier head.
+# VER overrides the IPA version label; without it, the script uses ios/build-ipa.sh's default.
 set -euo pipefail
 # shellcheck source=admin/hw/lib.sh
 source "$(dirname "$0")/lib.sh"
@@ -59,7 +60,13 @@ hw_preflight_done
 hw_setup
 pr=$(hw_rev refs/pull/277/head "${HW_PR_REV:-}")
 wt=$(hw_worktree pr "$pr")
-hw_say "PR $pr; collector $host"
+# IPA filename version: build-ipa.sh's default, overridable with VER=.
+if [[ -z ${VER:-} ]]; then
+    # shellcheck disable=SC2016 # the ${VER:-...} is a literal pattern in build-ipa.sh
+    VER=$(sed -n 's/.*\${VER:-\([^}]*\)}.*/\1/p' "$wt/rind-devbench/ios/build-ipa.sh" | head -n 1)
+    [[ -n $VER ]] || hw_die "could not read the default VER from ios/build-ipa.sh"
+fi
+hw_say "PR $pr; collector $host; VER $VER"
 labels=(A B C D)
 deny_of() {
     case $1 in
@@ -75,9 +82,9 @@ for label in "${labels[@]}"; do
     tag=${ids:+-deny-${ids//,/_}}
     for d in "${devices[@]}"; do
         hw_say "building $label (${ids:-no deny}) for $d"
-        (cd "$wt/rind-devbench" && VER=14.1 RIND_DEVBENCH_DENY=$ids hw_gate ios/build-ipa.sh "$(port_of "$d")" "$host") ||
+        (cd "$wt/rind-devbench" && VER=$VER RIND_DEVBENCH_DENY=$ids hw_gate ios/build-ipa.sh "$(port_of "$d")" "$host") ||
             hw_die "the $label build for $d failed"
-        suffix="v14.1-$(port_of "$d")$tag.ipa"
+        suffix="v$VER-$(port_of "$d")$tag.ipa"
         artifact="$wt/rind-devbench/ios/out/RindBench-$suffix"
         if [[ ! -f "$artifact" ]]; then
             # Older revisions can emit a different product name for the same matrix build.
