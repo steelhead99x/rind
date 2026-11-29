@@ -393,8 +393,14 @@ static void SetTitle(UIButton *b, NSString *t) {
 #pragma mark - catalog
 
 - (void)loaded:(NSDictionary *)cat {
+  if (![cat isKindOfClass:NSDictionary.class] || cat[@"error"]) {
+    catalog = nil;
+    deviceLbl.text = @"Could not read the list of tests.";
+    statusLbl.text = @"Could not load tests";
+    if (ArgOn(@"autostart")) RunLine(@{@"started": @NO, @"reason": @"the list of tests couldn't be read"});
+    return;
+  }
   catalog = cat;
-  if (!cat) { deviceLbl.text = @"Could not read the list of tests."; return; }
   NSDictionary *d = cat[@"device"];
   NSString *sha = [cat[@"rind_commit"] length] > 12 ? [cat[@"rind_commit"] substringToIndex:12] : cat[@"rind_commit"];
   // Only the fields this device reports.

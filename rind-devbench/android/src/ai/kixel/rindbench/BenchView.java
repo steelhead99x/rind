@@ -510,19 +510,25 @@ final class BenchView extends LinearLayout {
         agreeChanged();
     }
 
+    private static final String CATALOG_FAILURE = "the list of tests couldn't be read";
+
+    private void catalogFailed() {
+        catalog = null;
+        catalogReady = false;
+        loadedOnce = true;
+        detailsText = "Could not load test list.";
+        setStatus("Could not load tests", Status.ERROR);
+        agreeChanged();
+        dropLaunch(CATALOG_FAILURE);
+    }
+
     private void loaded(String cat) {
-        try { catalog = new JSONObject(cat); catalogReady = true; }
-        catch (Exception e) {
-            catalog = null; catalogReady = false;
-            detailsText = "Could not load test list.";
-            agreeChanged();
-            // A later launch is then scheduled, not left waiting on a list that won't come, and refused.
-            loadedOnce = true;
-            // A runner's launch waiting on the list gets an outcome too, not silence.
-            dropLaunch("the list of tests couldn't be read");
-            return;
-        }
         try {
+            catalog = new JSONObject(cat);
+            if (catalog.has("error")) {
+                catalogFailed();
+                return;
+            }
             JSONObject d = catalog.getJSONObject("device");
             String sha = catalog.optString("rind_commit");
             if (sha.length() > 12) sha = sha.substring(0, 12);
@@ -554,12 +560,14 @@ final class BenchView extends LinearLayout {
                 View row = checkRow(s.startsWith("More: ") ? s.substring(6) : s, n, on, n > 0, secSw, s);
                 if (s.startsWith("More: ")) moreRows.add(row); else groupRows.add(row);
             }
+            catalogReady = true;
             if (!running && resultsText.isEmpty()) {
                 setStatus("Ready", Status.OK);
                 setBody("");
             }
         } catch (Exception e) {
-            setStatus("Could not load tests", Status.ERROR);
+            catalogFailed();
+            return;
         }
         countsChanged();
         agreeChanged();
@@ -669,7 +677,11 @@ final class BenchView extends LinearLayout {
      * or the Bench tab isn't shown. Its run takes the launch as it arrived; the picker and preset show it.
      */
     private void scheduleAutostart() {
-        if (pending == null || autostart != null || !onScreen) return;
+        if (pending == null || autostart != null || !onScreen || !loadedOnce) return;
+        if (!catalogReady) {
+            dropLaunch(CATALOG_FAILURE);
+            return;
+        }
         if (running) {
             dropLaunch("a run is going");
             return;
@@ -917,7 +929,7 @@ final class BenchView extends LinearLayout {
         if (!agree.isChecked()) cancelDeferredStart();
         boolean on = agree.isChecked() && catalogReady && !running;
         startBtn.setEnabled(on);
-        if (!catalogReady) startBtn.setContentDescription("Start, loading tests");
+        if (!catalogReady) startBtn.setContentDescription(loadedOnce ? "Start, could not load tests" : "Start, loading tests");
         else if (!agree.isChecked()) startBtn.setContentDescription("Start, turn on Share timings and device info first");
         else startBtn.setContentDescription("Start");
     }
