@@ -90,7 +90,7 @@ for entry in "${commands[@]}"; do
         first_error=$(printf '%s' "$first_error" | tr '|`' "/'")
     fi
     rows+=("| \`nix develop .#$shell --command $cmd\` | $status | ${minutes} min | ${first_error:+\`$first_error\`} |")
-    done
+done
 
 flake_rev=$(git -C "$wt" rev-parse HEAD)
 {
