@@ -42,6 +42,11 @@ fn main() {
                 eprintln!("devbench-cli: not run: {why}");
                 std::process::exit(1);
             }
+            let errors = st["errors"].as_u64().unwrap_or(0);
+            if errors > 0 {
+                eprintln!("devbench-cli: {errors} benchmark row errors");
+                std::process::exit(1);
+            }
         }
         _ => eprintln!("usage: devbench-cli catalog|run CONFIG"),
     }

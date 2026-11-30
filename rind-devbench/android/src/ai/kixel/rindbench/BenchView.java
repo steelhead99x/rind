@@ -1439,6 +1439,10 @@ final class BenchView extends LinearLayout {
             showCollector(running ? "ic_cloud_upload" : "ic_cloud_done", Theme.primary,
                     running ? "Sending to collector" : "Collector stream finished",
                     "Results also save on this phone", false);
+        } else if ("lost".equals(sink)) {
+            collectorOK = false;
+            showCollector("ic_cloud_off", Theme.onSurfaceVariant, "Collector upload interrupted",
+                    running ? "Saving results on this phone" : "Check local results on this phone", false);
         } else if ("unreachable".equals(sink)) {
             collectorOK = false;
             showCollector("ic_cloud_off", Theme.onSurfaceVariant, "Collector not connected",
