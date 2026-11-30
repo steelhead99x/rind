@@ -836,7 +836,7 @@ fn decode(r: Registers) -> u32 {
     set(r.amd && family == 0x1a, FAMILY_1AH);
     // The model is leaf 1's EAX bits 7:4 plus bits 19:16 above them, as
     // families 6 and 0xf read it; only family 6 is matched.
-    let model = (r.eax1 >> 4 & 0xf) + (r.eax1 >> 12 & 0xf0);
+    let model = (r.eax1 >> 4 & 0xf) | (r.eax1 >> 12 & 0xf0);
     set(
         r.intel && family == 6 && matches!(model, 0xc5 | 0xc6),
         ARROW_LAKE,
