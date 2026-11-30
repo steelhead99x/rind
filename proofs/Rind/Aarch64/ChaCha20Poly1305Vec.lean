@@ -16,6 +16,11 @@ def rol8Idx : BitVec 128 :=
   let words := Rind.AArch64.ChaCha20Poly1305.consts
   ofVWords words[8]! words[9]! words[10]! words[11]!
 
+-- Keep the lane proofs on a literal vector. This equality fails when the
+-- byte-checked data changes without a matching update to the lane proofs.
+private theorem rol8Idx_eq :
+    rol8Idx = ofVWords 0x02010003 0x06050407 0x0a09080b 0x0e0d0c0f := rfl
+
 def add4 (x y : BitVec 128) : BitVec 128 :=
   VArr.s4.map2 (fun _ a b => a + b) x y
 
@@ -103,10 +108,10 @@ theorem map2_add (x y : BitVec 128) :
 @[simp] theorem vword_rot8 (x : BitVec 128) (i : Nat) (hi : i < 4) :
     vword (rot8 x) i = (vword x i).rotateLeft 8 := by
   match i with
-  | 0 => simp only [rot8, rol8Idx, vword, ofVBytes, ofVWords, vbyte, BitVec.rotateLeft_def]; bv_decide
-  | 1 => simp only [rot8, rol8Idx, vword, ofVBytes, ofVWords, vbyte, BitVec.rotateLeft_def]; bv_decide
-  | 2 => simp only [rot8, rol8Idx, vword, ofVBytes, ofVWords, vbyte, BitVec.rotateLeft_def]; bv_decide
-  | 3 => simp only [rot8, rol8Idx, vword, ofVBytes, ofVWords, vbyte, BitVec.rotateLeft_def]; bv_decide
+  | 0 => simp only [rot8, rol8Idx_eq, vword, ofVBytes, ofVWords, vbyte, BitVec.rotateLeft_def]; bv_decide
+  | 1 => simp only [rot8, rol8Idx_eq, vword, ofVBytes, ofVWords, vbyte, BitVec.rotateLeft_def]; bv_decide
+  | 2 => simp only [rot8, rol8Idx_eq, vword, ofVBytes, ofVWords, vbyte, BitVec.rotateLeft_def]; bv_decide
+  | 3 => simp only [rot8, rol8Idx_eq, vword, ofVBytes, ofVWords, vbyte, BitVec.rotateLeft_def]; bv_decide
   | _ + 4 => omega
 
 @[simp] theorem vword_ext4 (x : BitVec 128) (i : Nat) (hi : i < 4) :
