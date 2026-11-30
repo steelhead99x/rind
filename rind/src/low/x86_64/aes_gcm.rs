@@ -918,6 +918,33 @@ mod tests {
         ] {
             traced_seal_open(&mut rng, &key, &table, len + 200);
         }
+        traced_first_open_without_cache(&mut rng, key_len);
+    }
+
+    fn traced_first_open_without_cache(rng: &mut Rng, key_len: usize) {
+        let (key, mut table) = traced_key(rng, key_len);
+        let GhashTable::Avx512(avx512) = &mut table else {
+            panic!("AVX-512 VAES");
+        };
+        let token = avx512.token.vg_anywhere();
+        avx512.vg = None;
+
+        let nonce = bytes(rng, 12).try_into().unwrap();
+        let aad = bytes(rng, 300);
+        let mut msg = bytes(rng, VG_FROM + 200);
+        let mut tag = ct::into_public(ct_sde::traced(|| {
+            seal(&key, &table, &nonce, &aad, &mut msg)
+        }));
+        tag[15] ^= 1;
+
+        let GhashTable::Avx512(avx512) = &mut table else {
+            unreachable!();
+        };
+        avx512.vg = Some(LazyVgKey::with(token));
+        let _refuse = RefuseGuard::arm();
+        let valid = ct_sde::traced(|| open(&key, &table, &nonce, &aad, &mut msg, &tag));
+        assert!(!ct::into_public(valid));
+        assert_eq!(RefuseGuard::refused(), 1);
     }
 
     // The VAES-AVX2 key setup and BoringSSL's 256-bit kernel, both ways, for
