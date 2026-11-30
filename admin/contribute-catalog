@@ -38,81 +38,16 @@ def from_repository(pr, repo_id):
     return repo.get("id") == repo_id
 
 
-def merged_tip_shas(endpoint):
-    """Head SHAs of pull requests merged into this repository."""
-    shas = set()
+def merged_tips(endpoint, repo_id):
+    """Ref and SHA pairs of this repository's merged PR heads."""
+    tips = set()
     for pr in github_pages(f"{endpoint}/pulls", state="closed"):
-        if not pr.get("merged_at"):
+        if not pr.get("merged_at") or not from_repository(pr, repo_id):
             continue
-        sha = (pr.get("head") or {}).get("sha")
-        if sha:
-            shas.add(sha)
-    return shas
-
-
-def fence(line):
-    """A CommonMark opening fence: its marker, length, and column, or none.
-
-    Backtick and tilde fences both count, including one that starts a list
-    item (`- ~~~text` or a nested `  - ~~~text`). Quest treats either as a
-    code block, so an example heading inside one is not a real `## Waiting`.
-    The column is where the fence marker starts, so a close indented under
-    that item still matches.
-    """
-    i = 0
-    while i < len(line) and line[i] == " ":
-        i += 1
-    # Four or more spaces with no list marker is an indented code block.
-    if i > 3 and not (i + 1 < len(line) and line[i] in "-+*" and line[i + 1] == " "):
-        return None
-    if i + 1 < len(line) and line[i] in "-+*" and line[i + 1] == " ":
-        i += 2
-    if i >= len(line):
-        return None
-    marker = line[i]
-    if marker not in ("`", "~"):
-        return None
-    length = 0
-    j = i
-    while j < len(line) and line[j] == marker:
-        length += 1
-        j += 1
-    if length < 3:
-        return None
-    if marker == "`" and "`" in line[j:]:
-        return None
-    return marker, length, i
-
-
-def closes_fence(line, marker, length, column):
-    """A close whose marker sits at the opening column, plus at most 3 spaces."""
-    if len(line) < column or line[:column].strip() != "":
-        return False
-    rest = line[column:]
-    extra = len(rest) - len(rest.lstrip(" "))
-    if extra > 3:
-        return False
-    body = rest[extra:]
-    count = 0
-    for char in body:
-        if char != marker:
-            break
-        count += 1
-    return count >= length and body[count:].strip() == ""
-
-
-def waiting(lines):
-    """True when a real `## Waiting` heading is present, not one inside a fence."""
-    open_fence = None
-    for line in lines:
-        if open_fence is None:
-            open_fence = fence(line)
-            if open_fence is None and line == "## Waiting":
-                return True
-            continue
-        if closes_fence(line, *open_fence):
-            open_fence = None
-    return False
+        head = pr["head"]
+        if head.get("ref") and head.get("sha"):
+            tips.add((head["ref"], head["sha"]))
+    return tips
 
 
 def catalog(repository, checkout):
@@ -140,6 +75,10 @@ def catalog(repository, checkout):
         raise ValueError("catalog requires the complete quest document tree")
 
     ranked = json.loads(output("quest", "--root", str(checkout), "unblocked", "--json"))
+    # The empty remote asks Quest for checkout documents without looking up
+    # drafts. Claims below come from the selected fork's exact GitHub repo.
+    waits = json.loads(output("quest", "--root", str(checkout), "waiting", "--remote", "", "--json"))
+    waiting_paths = {entry["path"] for entry in waits if entry["pr"] is None}
     pulls = f"{endpoint}/pulls"
     open_prs = {}
     for pr in sorted(github_pages(pulls, state="open"), key=lambda pr: pr["number"]):
@@ -149,7 +88,7 @@ def catalog(repository, checkout):
             continue
         open_prs.setdefault(pr["head"]["ref"], pr["html_url"])
 
-    merged = merged_tip_shas(endpoint)
+    merged = merged_tips(endpoint, repo_id)
     branches = {
         branch["name"]: branch["commit"]["sha"]
         for branch in github_pages(f"{endpoint}/branches")
@@ -165,14 +104,14 @@ def catalog(repository, checkout):
         claim = None
         if pr_url:
             claim = {"kind": "pull_request", "url": pr_url}
-        elif claim_branch in branches and branches[claim_branch] not in merged:
+        elif claim_branch in branches and (claim_branch, branches[claim_branch]) not in merged:
             # A tip that is only the head of a merged pull request is finished
             # work. Quest can replace that ref with a lease, so it is not a claim.
             claim = {"kind": "branch", "ref": claim_branch}
         quests.append({
             "path": path,
             "title": re.sub(r"^# (?:\[[A-Z]+\] )?", "", next(line for line in document if line.startswith("# "))),
-            "waiting": waiting(document),
+            "waiting": path in waiting_paths,
             "dependents": entry["dependents"],
             "hosts": entry["hosts"],
             "claim": claim,
