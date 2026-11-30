@@ -1325,39 +1325,28 @@ final class BenchView extends LinearLayout {
     private InetAddress resolveName(String host, boolean launch, int ticket, int budgetMs) {
         if (host == null || host.isEmpty()) return null;
         long end = android.os.SystemClock.elapsedRealtime() + budgetMs;
-        // Keep unicast DNS for private .local zones. Give the platform
-        // resolver time to try mDNS if unicast does not return an address.
         String name = host.toLowerCase(Locale.ROOT);
         boolean localName = name.endsWith(".local") || name.endsWith(".local.");
-        if (Build.VERSION.SDK_INT >= 29) {
-            InetAddress address = Dns29.query(host, signal -> {
-                if (launch) {
-                    synchronized (launchProbeLock) { launchDns = signal; }
-                } else {
-                    synchronized (screenProbeLock) { screenDns = signal; }
-                }
-            }, () -> ticketLive(launch, ticket), localName ? budgetMs / 2 : budgetMs);
-            if (address != null || !localName) return address;
-        }
-        if (!ticketLive(launch, ticket) || android.os.SystemClock.elapsedRealtime() >= end) return null;
-        while (true) {
-            int n = dnsSlots.get();
-            if (n <= 0) return null;
-            if (dnsSlots.compareAndSet(n, n - 1)) break;
-        }
-        AtomicReference<InetAddress> got = new AtomicReference<>();
-        CountDownLatch done = new CountDownLatch(1);
-        Thread t = new Thread(() -> {
-            try {
-                got.set(InetAddress.getByName(host));
-            } catch (Exception ignored) {
-            } finally {
-                dnsSlots.incrementAndGet();
-                done.countDown();
+        boolean directDns = Build.VERSION.SDK_INT >= 29;
+        // Private .local zones use unicast, while the platform resolver can
+        // use mDNS. Start the platform lookup before waiting for unicast so
+        // both have the same budget. Prefer a successful unicast answer.
+        AtomicReference<InetAddress> platform = new AtomicReference<>();
+        CountDownLatch done = !directDns || localName ? startPlatformLookup(host, end, platform) : null;
+        if (directDns) {
+            long left = end - android.os.SystemClock.elapsedRealtime();
+            if (left > 0 && ticketLive(launch, ticket)) {
+                InetAddress address = Dns29.query(host, signal -> {
+                    if (launch) {
+                        synchronized (launchProbeLock) { launchDns = signal; }
+                    } else {
+                        synchronized (screenProbeLock) { screenDns = signal; }
+                    }
+                }, () -> ticketLive(launch, ticket), (int) left);
+                if (address != null) return address;
             }
-        }, "probe-dns");
-        t.setDaemon(true);
-        t.start();
+        }
+        if (done == null) return null;
         while (ticketLive(launch, ticket)) {
             long left = end - android.os.SystemClock.elapsedRealtime();
             if (left <= 0) break;
@@ -1367,8 +1356,29 @@ final class BenchView extends LinearLayout {
                 return null;
             }
         }
-        if (!ticketLive(launch, ticket)) return null;
-        return done.getCount() == 0 ? got.get() : null;
+        return ticketLive(launch, ticket) ? platform.get() : null;
+    }
+
+    private CountDownLatch startPlatformLookup(String host, long end, AtomicReference<InetAddress> address) {
+        while (true) {
+            int n = dnsSlots.get();
+            if (n <= 0) return null;
+            if (dnsSlots.compareAndSet(n, n - 1)) break;
+        }
+        CountDownLatch done = new CountDownLatch(1);
+        Thread t = new Thread(() -> {
+            try {
+                InetAddress found = InetAddress.getByName(host);
+                if (android.os.SystemClock.elapsedRealtime() <= end) address.set(found);
+            } catch (Exception ignored) {
+            } finally {
+                dnsSlots.incrementAndGet();
+                done.countDown();
+            }
+        }, "probe-dns");
+        t.setDaemon(true);
+        t.start();
+        return done;
     }
 
     /** Loaded only on API 29+, where {@code DnsResolver} exists. */
