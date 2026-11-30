@@ -2,6 +2,7 @@
 """Measure what each crypto library costs to build, on this host.
 
 Usage: admin/build-cost [--runs N] [BUILD...]
+       admin/build-cost --vendor DIRECTORY
 
 For each build of a fixture in admin/build-cost-fixtures, prints JSON with the
 cold `cargo build --release` wall and CPU time of each run (empty target
@@ -10,6 +11,11 @@ compiles, and which build tools it needed.
 Run it in the dev shell (`nix develop`) so the toolchain matches CI. It uses
 cargo's default job count unless CARGO_BUILD_JOBS is set, and refuses to start
 on a busy host, since either would skew the times.
+
+For an offline host, run --vendor on a connected host at the same source
+revision. Transfer the vendor directory and each fixture's generated Cargo.lock.
+Use the printed Cargo source configuration on the offline host, adjusting the
+directory path there.
 
 A tool is needed when the build invokes it and fails with it denied. The C
 compiler counts only when it compiles: rustc links through it on every build.
@@ -275,9 +281,19 @@ def measure(name, runs, env):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--runs", type=int, default=3)
+    parser.add_argument("--runs", type=int)
+    parser.add_argument("--vendor", type=Path, metavar="DIRECTORY", help="vendor the workspace and build fixtures")
     parser.add_argument("builds", nargs="*", metavar="BUILD", help=", ".join(BUILDS))
     args = parser.parse_args()
+    if args.vendor is not None:
+        if args.builds or args.runs is not None:
+            parser.error("--vendor prepares every fixture and takes no measurement arguments")
+        manifests = sorted(FIXTURES.glob("*/Cargo.toml"))
+        sync = [arg for manifest in manifests for arg in ("--sync", str(manifest))]
+        subprocess.run(["cargo", "vendor", *sync, str(args.vendor.resolve())], cwd=ROOT, check=True)
+        return
+    if args.runs is None:
+        args.runs = 3
     if args.runs < 1:
         parser.error("--runs must be at least 1")
     args.builds = args.builds or list(BUILDS)
@@ -294,9 +310,10 @@ def main():
 
     # Resolve and download now, so that no build waits on the network.
     for fixture in sorted({BUILDS[name][0] for name in args.builds}):
-        manifest = str(FIXTURES / fixture / "Cargo.toml")
-        subprocess.run(["cargo", "generate-lockfile", "--manifest-path", manifest], env=env, check=True)
-        subprocess.run(["cargo", "fetch", "--manifest-path", manifest], env=env, check=True)
+        manifest = FIXTURES / fixture / "Cargo.toml"
+        if not manifest.with_name("Cargo.lock").exists():
+            subprocess.run(["cargo", "generate-lockfile", "--manifest-path", manifest], env=env, check=True)
+        subprocess.run(["cargo", "fetch", "--locked", "--manifest-path", manifest], env=env, check=True)
 
     builds = [measure(name, args.runs, env) for name in args.builds]
     json.dump({"host": host, "runs": args.runs, "builds": builds}, sys.stdout, indent=2)
