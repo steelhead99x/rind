@@ -146,9 +146,12 @@ fn handshake(
         seal_open(&*server_next.local, &*client_next.remote);
     }
 
-    // Multipath nonces (draft-ietf-quic-multipath-11), which noq uses for every packet.
-    seal_open_for_path(&*client_1rtt.local.packet, &*server_1rtt.remote.packet);
-    seal_open_for_path(&*server_1rtt.local.packet, &*client_1rtt.remote.packet);
+    // The regular provider supports multipath. The module-backed AES
+    // suites perform the single-path handshake and key update above.
+    if !suite.tls13().unwrap().quic_suite().unwrap().quic.fips() {
+        seal_open_for_path(&*client_1rtt.local.packet, &*server_1rtt.remote.packet);
+        seal_open_for_path(&*server_1rtt.local.packet, &*client_1rtt.remote.packet);
+    }
 }
 
 /// Drives `send` until it changes keys or runs dry, and feeds its output to `recv`.
