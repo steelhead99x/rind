@@ -1544,7 +1544,22 @@ Measured 2026-11-30 at [`958b6dd9`](https://github.com/kixel-ai/rind/commit/958b
 
 ### `jetson-orin-nano`
 
-Not measured: subprocess.CalledProcessError: Command '['cargo', 'generate-lockfile', '--manifest-path', '<bench-dir>']' returned non-zero exit status 101.
+Measured 2026-11-30 at [`958b6dd9`](https://github.com/kixel-ai/rind/commit/958b6dd92fbb118ac6c25df42d1c0052dd1771e1), with rustc 1.98.1 (48a229cea 2026-09-01), cc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0, and 4 jobs.
+
+| Build | Wall s (range) | CPU s | Stripped MB | Tools needed | Crates |
+|---|---|---|---|---|---|
+| rind | 29.0 (29.0 to 29.0) | 65 | 0.86 | none | 5 |
+| aws-lc-rs | 52.6 (52.5 to 52.6) | 125 | 1.97 | cc | 14 |
+| ring | 17.9 (17.9 to 18.0) | 26 | 0.66 | cc | 9 |
+| RustCrypto + dalek | 16.6 (16.5 to 16.6) | 59 | 0.49 | none | 52 |
+| graviola | 9.8 (9.8 to 9.8) | 20 | 0.86 | none | 5 |
+| libcrux | 24.3 (24.2 to 24.4) | 53 | 0.59 | none | 27 |
+| verified-garbage | 7.5 (7.5 to 7.6) | 19 | 0.92 | none | 7 |
+| OpenSSL, the system's, linked dynamically | 15.4 (15.4 to 15.5) | 34 | 0.40 | cc | 18 |
+| OpenSSL, vendored | 124.7 (124.7 to 124.9) | 411 | 4.55 | cc, make, perl | 19 |
+| rustls + rind-rustls | 35.4 (35.0 to 35.8) | 119 | 3.41 | none | 14 |
+| rustls + aws-lc-rs | 71.4 (70.6 to 71.4) | 184 | 2.95 | cc | 20 |
+| rustls + ring | 36.5 (36.3 to 36.6) | 83 | 1.64 | cc | 16 |
 
 ## CPU tiers
 
