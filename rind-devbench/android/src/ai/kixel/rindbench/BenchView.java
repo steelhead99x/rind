@@ -1324,17 +1324,22 @@ final class BenchView extends LinearLayout {
 
     private InetAddress resolveName(String host, boolean launch, int ticket, int budgetMs) {
         if (host == null || host.isEmpty()) return null;
-        // The platform hostname lookup can route .local to mDNS. Use the
-        // bounded fallback worker below instead of a raw unicast DNS query.
+        long end = android.os.SystemClock.elapsedRealtime() + budgetMs;
+        // Keep unicast DNS for private .local zones. Give the platform
+        // resolver time to try mDNS if unicast does not return an address.
         String name = host.toLowerCase(Locale.ROOT);
         boolean localName = name.endsWith(".local") || name.endsWith(".local.");
-        if (Build.VERSION.SDK_INT >= 29 && !localName) return Dns29.query(host, signal -> {
-            if (launch) {
-                synchronized (launchProbeLock) { launchDns = signal; }
-            } else {
-                synchronized (screenProbeLock) { screenDns = signal; }
-            }
-        }, () -> ticketLive(launch, ticket), budgetMs);
+        if (Build.VERSION.SDK_INT >= 29) {
+            InetAddress address = Dns29.query(host, signal -> {
+                if (launch) {
+                    synchronized (launchProbeLock) { launchDns = signal; }
+                } else {
+                    synchronized (screenProbeLock) { screenDns = signal; }
+                }
+            }, () -> ticketLive(launch, ticket), localName ? budgetMs / 2 : budgetMs);
+            if (address != null || !localName) return address;
+        }
+        if (!ticketLive(launch, ticket) || android.os.SystemClock.elapsedRealtime() >= end) return null;
         while (true) {
             int n = dnsSlots.get();
             if (n <= 0) return null;
@@ -1353,11 +1358,11 @@ final class BenchView extends LinearLayout {
         }, "probe-dns");
         t.setDaemon(true);
         t.start();
-        long end = android.os.SystemClock.elapsedRealtime() + budgetMs;
-        while (android.os.SystemClock.elapsedRealtime() < end) {
-            if (!ticketLive(launch, ticket)) return null;
+        while (ticketLive(launch, ticket)) {
+            long left = end - android.os.SystemClock.elapsedRealtime();
+            if (left <= 0) break;
             try {
-                if (done.await(50, TimeUnit.MILLISECONDS)) break;
+                if (done.await(Math.min(50, left), TimeUnit.MILLISECONDS)) break;
             } catch (InterruptedException e) {
                 return null;
             }
