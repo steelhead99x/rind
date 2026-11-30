@@ -683,6 +683,12 @@ const BYTESWAP_512_EPI64: __m512i = unsafe {
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
+    use core::alloc::{GlobalAlloc, Layout};
+    use core::cell::Cell;
+    use core::mem::{align_of, size_of};
+    use core::ptr;
+    use std::alloc::System;
+
     use super::*;
     use crate::low::ct;
     use crate::low::generic::ghash::gcm_model;
@@ -694,11 +700,6 @@ mod tests {
     use crate::low::x86_64::ghash_nohw::NohwTable;
     use crate::low::x86_64::ghash_ssse3_x86_64::Ssse3Table;
     use crate::low::x86_64::vpaes_x86_64::VpaesKey;
-    use core::alloc::{GlobalAlloc, Layout};
-    use core::cell::Cell;
-    use core::mem::{align_of, size_of};
-    use core::ptr;
-    use std::alloc::System;
 
     // Every other test sees only the path the CPU picks, so the slower ones
     // are checked against it here, under a key `admin/ctgrind` keeps secret:
