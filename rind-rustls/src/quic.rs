@@ -568,11 +568,13 @@ mod tests {
                 // The module handles single-path AES-GCM. Its multipath
                 // methods use rustls's default errors.
                 assert!(matches!(
-                    keys.packet.encrypt_in_place_for_path(3, 8, b"header", &mut []),
+                    keys.packet
+                        .encrypt_in_place_for_path(3, 8, b"header", &mut []),
                     Err(Error::EncryptError)
                 ));
                 assert!(matches!(
-                    keys.packet.decrypt_in_place_for_path(0, 7, b"header", &mut sealed),
+                    keys.packet
+                        .decrypt_in_place_for_path(0, 7, b"header", &mut sealed),
                     Err(Error::DecryptError)
                 ));
                 continue;
