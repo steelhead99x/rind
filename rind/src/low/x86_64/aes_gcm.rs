@@ -532,14 +532,6 @@ fn _cipher_avx512<const ENC: bool>(
 /// `cipher_avx512` _works_ for shorter lengths, but is not worth it.
 const AVX512_MINIMUM_CIPHER_LEN: usize = 16 * 16;
 
-/// How many message bytes BoringSSL's 512-bit kernel needs to beat the AVX512
-/// by-16 impl on Intel and on Zen 4. Zen 5 stores 512 on
-/// [`GhashTableAvx512::kernel_from`] instead: at 256 bytes AES-128 was slower
-/// there, and from 512 bytes AES-128, AES-192, and AES-256 won
-/// ([kixel-ai/rind#1139](https://github.com/kixel-ai/rind/pull/1139)).
-/// The proofs of the by-16 tier still name this constant.
-const AVX512_KERNEL_MINIMUM_CIPHER_LEN: usize = 2048;
-
 /// The message length from which pyca/verified-garbage's AES-GCM seals and
 /// opens on the AVX-512 tier, where it runs. On Zen 5 (a Ryzen 9 9950X),
 /// under rind's glue and a 32-byte AAD, its seals took 1.05-1.10x the time of
@@ -946,11 +938,8 @@ mod tests {
         };
         // VG's, from its length, as on Zen 5, whichever CPU SDE emulates.
         avx512.vg = Some(LazyVgKey::with(avx512.token.vg_anywhere()));
-        for len in [
-            AVX512_MINIMUM_CIPHER_LEN,
-            AVX512_KERNEL_MINIMUM_CIPHER_LEN,
-            VG_FROM,
-        ] {
+        let kernel_from = avx512.kernel_from;
+        for len in [AVX512_MINIMUM_CIPHER_LEN, kernel_from, VG_FROM] {
             traced_seal_open(&mut rng, &key, &table, len + 200);
         }
     }

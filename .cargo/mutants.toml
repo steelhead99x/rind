@@ -81,7 +81,7 @@ exclude_re = [
   'rind/src/low/x86_64/poly1305_sse2\.rs:\d+:\d+: replace \| with \^ in to_limbs$',
   # Pinned to its line: a `const` has no name to match, and only `AES`'s
   # `1 << 0` survives.
-  'rind/src/low/x86_64/cpu\.rs:589:\d+: replace << with >>$',
+  'rind/src/low/x86_64/cpu\.rs:610:\d+: replace << with >>$',
   'rind/src/low/x86_64/cpu\.rs:\d+:\d+: replace \| with \^$',
   'rind/src/low/x86_64/cpu\.rs:\d+:\d+: replace \| with \^ in (HaveAdxForVg::check|HaveAesHardware::check|HaveAvx::check|HaveAvx512ForVgMlKem::check|HaveAvxMovbeForAesGcm::check|HaveBmi2Adx::check|HaveIfmaForCurve25519::check|HaveVgChaCha20Poly1305::avx2|HaveVgChaCha20Poly1305::ifma|HaveIfmaForVgP256::check|HaveSha1::check|HaveSha256::check|HaveSse41::check|HaveVaesAvx2ForAesGcm::check|detect|detect_once)$',
   'rind/src/low/x86_64/edwards25519_msm_avx2\.rs:\d+:\d+: replace \| with \^$',
@@ -227,7 +227,7 @@ exclude_re = [
   'rind/src/low/x86_64/aes_gcm\.rs:\d+:\d+: replace >= with < in (cipher|vale)$',
   'rind/src/low/x86_64/aes_gcm\.rs:\d+:\d+: replace match guard len < vaes_avx2_below with false in vale$',
   'rind/src/low/x86_64/aes_gcm\.rs:\d+:\d+: replace match guard len < vaes_avx2_below with true in vale$',
-  'rind/src/low/x86_64/aes_gcm\.rs:\d+:\d+: replace match guard len >= (AVX512_KERNEL_MINIMUM_CIPHER_LEN|AVX512_MINIMUM_CIPHER_LEN|VAES_AVX2_MINIMUM_CIPHER_LEN) with (false|true) in cipher$',
+  'rind/src/low/x86_64/aes_gcm\.rs:\d+:\d+: replace match guard len >= (AVX512_MINIMUM_CIPHER_LEN|VAES_AVX2_MINIMUM_CIPHER_LEN) with (false|true) in cipher$',
   'rind/src/low/x86_64/aes_gcm\.rs:\d+:48: replace \* with (/|\+)$',
   'rind/src/low/x86_64/aes_gcm\.rs:\d+:\d+: replace match guard len >= avx_from with false in vale$',
   'rind/src/low/x86_64/aes_gcm\.rs:\d+:\d+: replace match guard len >= avx_from with true in vale$',
@@ -307,7 +307,7 @@ exclude_re = [
   'rind/src/low/x86_64/cpu\.rs:\d+:45: replace \| with &$',
   'rind/src/low/x86_64/cpu\.rs:\d+:52: replace \| with &$',
   # Pinned to its line: `AVX2_KERNELS`'s `|` at the same column is caught.
-  'rind/src/low/x86_64/cpu\.rs:626:31: replace \| with &$',
+  'rind/src/low/x86_64/cpu\.rs:647:31: replace \| with &$',
   'rind/src/low/x86_64/cpu\.rs:\d+:72: replace \| with &$',
   'rind/src/low/x86_64/cpu\.rs:\d+:17: replace \| with & in HaveAvxMovbeForAesGcm::check$',
   'rind/src/low/x86_64/cpu\.rs:\d+:17: replace \| with & in HaveAesHardware::check$',

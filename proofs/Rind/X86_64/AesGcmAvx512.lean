@@ -946,10 +946,6 @@ theorem avx512_min_len : ∃ i, low.x86_64.aes_gcm.AVX512_MINIMUM_CIPHER_LEN = o
   intro h
   cases r <;> simp_all
 
-theorem avx512_kernel_len : low.x86_64.aes_gcm.AVX512_KERNEL_MINIMUM_CIPHER_LEN = 2048#usize := by
-  unfold low.x86_64.aes_gcm.AVX512_KERNEL_MINIMUM_CIPHER_LEN
-  rfl
-
 /- Zen 5 does not use that constant. `GhashTableAvx512.kernel_from` is 512
 there and 2048 on Intel and Zen 4, chosen when the key is built. The by-16
 tier below is everything under `kernel_from`, not a fixed 2048. The VAES
