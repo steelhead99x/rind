@@ -25,8 +25,6 @@
 - Then restate the theorems in `Rind/Aarch64/` as axioms about `seal_aws_lc` and `open_aws_lc` that give `AwsLc`, as `Rind/Aarch64/Sha256Hw.lean` restates SHA-256's, and record them in `Axioms.lean`. Add the `verified.toml` entry for `chacha20poly1305/*` and `xchacha20poly1305/*` on aarch64 without SVE2 (`cpu = ["!sve2"]`), replacing the epic's 1350 B and 16 KB one if it has landed. Until `kixtop` is measured at a revision with [kixel-ai/rind#1023](https://github.com/kixel-ai/rind/pull/1023), which moved those two rows to VG's NEON routine, the entry leaves them out, as the epic's README and `benchmarks/verified.toml` say.
 - Seal and open are 1,172 and 1,813 instruction words with the inlined helper and alignment.
 
-## Done / Left
-
 - Done: the one-block double round. `doubleRound1_inner` in
   `proofs/Rind/Aarch64/ChaCha20Poly1305Round.lean` runs `doubleRound1` on the
   model. With `v26` the rotate-left-8 table from `CHACHA20_CONSTS`, `v0`,

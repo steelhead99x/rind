@@ -1,4 +1,4 @@
-import RindIsa.AArch64
+import RindIsa.AArch64.ChaCha20Poly1305
 import Rind.ChaCha20Spec
 import Std.Tactic.BVDecide
 
@@ -13,7 +13,8 @@ namespace rind.aarch64.chacha20poly1305asm
 
 /-- The rotate-left-8 table, the third vector of `CHACHA20_CONSTS` (`v26`). -/
 def rol8Idx : BitVec 128 :=
-  ofVWords 0x02010003 0x06050407 0x0a09080b 0x0e0d0c0f
+  let words := Rind.AArch64.ChaCha20Poly1305.consts
+  ofVWords words[8]! words[9]! words[10]! words[11]!
 
 def add4 (x y : BitVec 128) : BitVec 128 :=
   VArr.s4.map2 (fun _ a b => a + b) x y

@@ -2427,8 +2427,9 @@ Beyond Lean's kernel:
   and `Rind/S2nChaCha20Poly1305.lean` rind's HOL Light ChaCha20-Poly1305 spec.
 - That `Rind/Rsa.lean` transliterates RFC 8017's RSASSA-PKCS1-v1_5 and
   RSASSA-PSS verification.
-- That `Rind/Spec.lean`'s ChaCha20, Poly1305, and ChaCha20-Poly1305
-  transliterate RFC 8439 and RFC 9001, its HChaCha20 and XChaCha20-Poly1305
+- That the ChaCha20 definitions in `Rind/ChaCha20Spec.lean` and the Poly1305
+  and ChaCha20-Poly1305 definitions in `Rind/Spec.lean` transliterate RFC
+  8439 and RFC 9001, its HChaCha20 and XChaCha20-Poly1305
   draft-irtf-cfrg-xchacha-03, its ECDSA FIPS 186-5, and
   `Rind/Ed25519.lean` RFC 8032 and s2n-bignum's encoding and decoding of
   edwards25519 points, whose `ed25519_decode` picks by Hilbert's choice as
