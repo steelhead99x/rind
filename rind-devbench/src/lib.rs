@@ -1217,7 +1217,7 @@ mod tests {
         // The host has listed with these settings and left them in the process,
         // as a host CLI would. start() must see the
         // same values it will run with.
-        let refused_listed = |env_json: &str, k: &str, low: &str| -> String {
+        let refused_listed = |config: &str, k: &str, low: &str| -> String {
             {
                 let _hold = catalogs();
                 unsafe {
@@ -1225,7 +1225,7 @@ mod tests {
                     std::env::set_var("RIND_BENCH_LOW_MEMORY", low);
                 }
             }
-            let e = start(&format!(r#"{{{none}, "env": {env_json}}}"#)).unwrap_err();
+            let e = start(config).unwrap_err();
             assert!(!RUNNING.load(Ordering::SeqCst));
             assert_eq!(std::env::var("RIND_BENCH_KEYS_DIR").as_deref(), Ok(k));
             assert_eq!(std::env::var("RIND_BENCH_LOW_MEMORY").as_deref(), Ok(low));
@@ -1245,12 +1245,13 @@ mod tests {
         };
         let partial = listed(keys, "1");
         assert!(listing_failure(&partial).is_some());
-        // A catalog that failed in part decides on the spot, naming what failed.
-        let e = refused_listed(&env, keys, "1");
-        assert!(
-            e.contains("no test matches") && e.contains("rustls failed to list"),
-            "{e}"
-        );
+        // A partial catalog is refused even when the default selection matches other files.
+        let default_run = format!(r#"{{"env": {env}}}"#);
+        let empty_run = format!(r#"{{{none}, "env": {env}}}"#);
+        for config in [&default_run, &empty_run] {
+            let e = refused_listed(config, keys, "1");
+            assert!(e.contains("rustls failed to list"), "{e}");
+        }
         // Once the certificates are in the same directory, the next background load lists again and finds the
         // rustls rows, and the start is refused for its selection alone.
         let src =
@@ -1267,7 +1268,7 @@ mod tests {
         assert!(!Arc::ptr_eq(&partial, &relisted));
         assert_eq!(listing_failure(&relisted), None);
         assert_eq!(
-            refused_listed(&env, keys, "1"),
+            refused_listed(&empty_run, keys, "1"),
             "no test matches the libraries and groups picked"
         );
         let _ = std::fs::remove_dir_all(&dir);
