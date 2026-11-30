@@ -114,3 +114,8 @@ reason = "Not yet re-measured: the weekly data predates verification adding firs
 operations = ["aes192-gcm/*/key"]
 on = ["x86_64"]
 reason = "[kixel-ai/rind#1035](https://github.com/kixel-ai/rind/pull/1035) copies the key in constant-size moves, which removed a store-forwarding stall that AES-192 alone paid, 10 ns of its 112; the next refresh rechecks it."
+
+[[gap]]
+operations = ["rsa2048-pkcs1-sha256-verify", "rsa2048-pss-sha256-verify"]
+on = ["amd-ryzen-7-255"]
+quest = "/quest/m2/speed/amd-ryzen-7-255-rsa2048-verify.md"

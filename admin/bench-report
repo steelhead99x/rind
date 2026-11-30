@@ -283,6 +283,14 @@ SECTIONS = [
         ],
     ),
     (
+        "X-Wing",
+        [
+            "xwing-keygen/{lib}",
+            "xwing-encaps/{lib}",
+            "xwing-decaps/{lib}",
+        ],
+    ),
+    (
         "ML-DSA",
         [
             "mldsa65-keygen/{lib}",
@@ -1520,6 +1528,9 @@ NAMES = {
     "mlkem1024-keygen": "ML-KEM-1024 key generation",
     "mlkem1024-encaps": "ML-KEM-1024 encapsulate",
     "mlkem1024-decaps": "ML-KEM-1024 decapsulate",
+    "xwing-keygen": "X-Wing key generation",
+    "xwing-encaps": "X-Wing encapsulate",
+    "xwing-decaps": "X-Wing decapsulate",
     "mldsa65-keygen": "ML-DSA-65 key generation",
     "mldsa65-sign": "ML-DSA-65 sign",
     "mldsa65-verify": "ML-DSA-65 verify",
@@ -1612,6 +1623,7 @@ ALGORITHMS = [
     ("P-521", r"p521-"),
     ("RSA", r"rsa\d+-"),
     ("ML-KEM", r"mlkem\d+-"),
+    ("X-Wing", r"xwing-"),
     ("ML-DSA", r"mldsa65-"),
     ("HPKE", r"hpke-"),
     ("Blind RSA", r"blind-rsa\d+-"),
@@ -1715,6 +1727,7 @@ TIER_ROWS = [
     ("P-384 ECDH, ECDSA", r"p384-"),
     ("P-521 ECDH, ECDSA", r"p521-"),
     ("ML-KEM", r"mlkem\d+-"),
+    ("X-Wing", r"xwing-"),
     ("ML-DSA", r"mldsa(44|65|87)-"),
     ("RSA signatures", r"rsa\d+-(pkcs1|pss|load)"),
     ("RSA-OAEP", r"rsa\d+-oaep-"),
