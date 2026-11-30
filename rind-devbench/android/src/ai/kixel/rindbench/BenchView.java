@@ -1324,7 +1324,11 @@ final class BenchView extends LinearLayout {
 
     private InetAddress resolveName(String host, boolean launch, int ticket, int budgetMs) {
         if (host == null || host.isEmpty()) return null;
-        if (Build.VERSION.SDK_INT >= 29) return Dns29.query(host, signal -> {
+        // The platform hostname lookup can route .local to mDNS. Use the
+        // bounded fallback worker below instead of a raw unicast DNS query.
+        String name = host.toLowerCase(Locale.ROOT);
+        boolean localName = name.endsWith(".local") || name.endsWith(".local.");
+        if (Build.VERSION.SDK_INT >= 29 && !localName) return Dns29.query(host, signal -> {
             if (launch) {
                 synchronized (launchProbeLock) { launchDns = signal; }
             } else {

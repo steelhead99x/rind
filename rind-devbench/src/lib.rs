@@ -880,10 +880,15 @@ fn start_with_collector(config_json: &str, collector: Option<TcpStream>) -> Resu
             "the list of tests for these settings hasn't been loaded".into(),
         ));
     };
-    if let Some(failure) = listing_failure(&cat) {
-        return Err(refuse(failure));
-    }
     let selected = select(&cfg, rows_of(&cat));
+    if let Some(failure) = listing_failure(&cat) {
+        // An explicit request is complete when every ID was listed, even if
+        // a setup failure hid unrelated benchmarks from the catalog.
+        let listed: HashSet<&str> = selected.iter().map(|(id, _)| id.as_str()).collect();
+        if cfg.ids.is_empty() || cfg.ids.iter().any(|id| !listed.contains(id.as_str())) {
+            return Err(refuse(failure));
+        }
+    }
     if selected.is_empty() {
         return Err(refuse("no test matches the libraries and groups picked".into()));
     }
