@@ -520,9 +520,9 @@ fn parses_as_other_private_key(pkcs8: &[u8]) -> bool {
     match oid {
         // RFC 8410 Ed25519.
         [0x2b, 0x65, 0x70] => rind::ed25519::KeyPair::from_pkcs8(document).is_ok(),
-        // RFC 8410 X25519.
+        // RFC 8410 X25519 uses the regular provider in both builds.
         [0x2b, 0x65, 0x6e] => {
-            rind::agreement::PrivateKey::from_pkcs8(&rind::agreement::X25519, document).is_ok()
+            ::rind::agreement::PrivateKey::from_pkcs8(&::rind::agreement::X25519, document).is_ok()
         }
         // RFC 5480 `id-ecPublicKey`.
         [0x2a, 0x86, 0x48, 0xce, 0x3d, 0x02, 0x01] => ec_private_key(document),
