@@ -209,7 +209,7 @@ class Static:
     __slots__ = ("section", "size", "data", "relocs", "paths", "path")
 
 
-def data_symbols(obj, keep=lambda path: True):
+def data_symbols(obj, keep=lambda path: True, unique=False):
     """Each data symbol of `obj` that `keep` takes by its demangled path,
     by the path's last component, as a `Static`. Fails if two share a last
     component, since a relocation names a static by it, or if a static does
@@ -225,7 +225,7 @@ def data_symbols(obj, keep=lambda path: True):
                 fail(f"{obj}: {m.group(4)} does not start its section {m.group(2)}")
             continue
         if m.group(2) in by_section:
-            if keep(m.group(4)) and keep(by_section[m.group(2)].path):
+            if unique or (keep(m.group(4)) and keep(by_section[m.group(2)].path)):
                 fail(f"{obj}: section {m.group(2)} starts two statics")
             if not keep(m.group(4)):
                 continue
@@ -237,12 +237,12 @@ def data_symbols(obj, keep=lambda path: True):
     sections = {sec for sec, st in by_section.items() if keep(st.path)}
     if sections:
         cur = None
-        for line in run(["llvm-objdump", "-r", str(obj)]).splitlines():
+        for line in run(["llvm-objdump", "-r", "-C", str(obj)]).splitlines():
             m = re.match(r"^RELOCATION RECORDS FOR \[(.*)\]:$", line)
             if m:
                 cur = by_section.get(m.group(1)) if m.group(1) in sections else None
                 continue
-            m = re.match(r"^([0-9a-f]+)\s+(R_\S+)\s+(\S+)$", line)
+            m = re.match(r"^([0-9a-f]+)\s+(R_\S+)\s+(.+)$", line)
             if m and cur is not None:
                 target, addend = relocation_target(m.group(3), names)
                 cur.relocs.append((int(m.group(1), 16), m.group(2), target.split("::")[-1], addend))
@@ -271,7 +271,7 @@ def section_statics(obj):
     name. A relocation of a static local to its object may name the static's
     section instead, as LLVM's aarch64 backend does, and each static has a
     section of its own, so that section's start is the static."""
-    return data_symbols(obj, lambda path: False)[1]
+    return data_symbols(obj, lambda path: False, unique=True)[1]
 
 
 def relocation_target(sym, statics):
@@ -733,7 +733,6 @@ def main():
                      f"and {st.path}")
             rind_statics[name] = st
     bound = set()
-    rind_names = set()
     # rind's copies must be VG's compiled code byte for byte, the bytes the
     # cosimulation runs, so an encoding of the same instruction that differs
     # from VG's, which may need another CPU feature, fails here. A routine
@@ -750,6 +749,7 @@ def main():
             if name in checked:
                 fail(f"rind's build has two routines named {name}: {checked[name]} and {path}")
             checked[name] = path
+    rind_names = set()
     for vendored in vendored_by_obj:
         for name, insns in vendored.items():
             if name not in text:
