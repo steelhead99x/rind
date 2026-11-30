@@ -564,6 +564,20 @@ mod tests {
             assert!(open(7, b"headex", &sealed).is_err());
             assert!(open(7, b"header", &sealed[..TAG_LEN - 1]).is_err());
 
+            if suite.tls13().unwrap().quic_suite().unwrap().quic.fips() {
+                // The module handles single-path AES-GCM. Its multipath
+                // methods use rustls's default errors.
+                assert!(matches!(
+                    keys.packet.encrypt_in_place_for_path(3, 8, b"header", &mut []),
+                    Err(Error::EncryptError)
+                ));
+                assert!(matches!(
+                    keys.packet.decrypt_in_place_for_path(0, 7, b"header", &mut sealed),
+                    Err(Error::DecryptError)
+                ));
+                continue;
+            }
+
             // Path id 0 is the single-path nonce. Any other id, packet
             // number, header, or a short tag does not open.
             let mut on_path = b"payload".to_vec();
@@ -573,7 +587,7 @@ mod tests {
                 .unwrap();
             on_path.extend_from_slice(path_tag.as_ref());
             // Compare with the original single-path seal using a fresh key
-            // instance. The FIPS module rejects packet-number reuse per key.
+            // instance, so the equality check cannot depend on key state.
             let fresh = initial_keys(suite, Side::Client).local;
             let mut path_zero = b"payload".to_vec();
             let zero_tag = fresh
