@@ -70,7 +70,7 @@ vrf = ['vrf']
 "high::opaque::tests::rfc9807_vectors" = ["oprf", "argon2", "hash", "curve25519", "p256"]
 "high::opaque::tests::round_trip" = ["oprf", "argon2", "hash", "curve25519", "p256"]
 "high::opaque::tests::matches_opaque_ke" = ["oprf", "argon2", "hash", "curve25519", "p256"]
-"high::opaque::tests::refuses_reflected_evaluation" = ["oprf"]
+"high::opaque::tests::refuses_reflected_evaluation" = ["oprf", "hash", "curve25519", "p256"]
 
 [tests.aws_lc]
 aead = ["aes", "chacha"]
