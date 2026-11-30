@@ -593,6 +593,11 @@ class Gaps(unittest.TestCase):
         self.assertEqual(nixos["proofs"]["x25519-ecdh"], {"rind": 0, "ring": 2})
         tier = data["tiers"]["columns"][0]
         self.assertEqual(tier["gaps"], {"sha256/*/64B": 1})
+        self.assertIn({"name": "nixos", "host": True, "view": "nixos"}, data["gaps"][0]["on"])
+        self.assertIn(
+            {"name": tier["tier"], "host": False, "view": tier["tier"]},
+            data["gaps"][1]["on"],
+        )
         self.assertEqual([g["quest"] and g["quest"]["path"] for g in data["gaps"]], ["/quest/m3/README.md", None])
         self.assertEqual(data["gaps"][1]["reason"], "r")
 

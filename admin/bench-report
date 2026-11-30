@@ -2950,7 +2950,7 @@ def site_data(hosts, tiers, verified, gaps):
         data["gaps"].append(
             {
                 "operations": [{"id": op, "label": label(op) if op in rows else None} for op in e["operations"]],
-                "on": [{"name": p, "host": p in hosts} for p in e["on"]],
+                "on": [{"name": p, "host": p in hosts, "view": p} for p in e["on"]],
                 "low": round(min(ratios), 2),
                 "high": round(max(ratios), 2),
                 "fastest": sorted({COLUMNS[lib] for _, lib in covered.values()}),
