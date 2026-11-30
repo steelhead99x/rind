@@ -747,7 +747,13 @@ fn run(cfg: Config, cat: Arc<Value>, start_no: u64, collector: Option<TcpStream>
                 }
                 Err(_) => {
                     let line = json!({"t": "error", "round": round, "file": file, "error": "bench file setup panicked"});
-                    sink.borrow_mut().send(&line);
+                    let mut k = sink.borrow_mut();
+                    k.send(&line);
+                    set_status(|st| {
+                        st["sink"] = json!(k.state);
+                        st["lines"] = json!(k.lines);
+                        st["errors"] = json!(st["errors"].as_u64().unwrap_or(0) + 1);
+                    });
                     errors.push(line);
                 }
             }
@@ -870,12 +876,12 @@ fn start_with_collector(config_json: &str, collector: Option<TcpStream>) -> Resu
             "the list of tests for these settings hasn't been loaded".into(),
         ));
     };
+    if let Some(failure) = listing_failure(&cat) {
+        return Err(refuse(failure));
+    }
     let selected = select(&cfg, rows_of(&cat));
     if selected.is_empty() {
-        return Err(refuse(match listing_failure(&cat) {
-            Some(f) => format!("no test matches the libraries and groups picked ({f})"),
-            None => "no test matches the libraries and groups picked".into(),
-        }));
+        return Err(refuse("no test matches the libraries and groups picked".into()));
     }
     drop(cache);
     let start_no = STARTS.fetch_add(1, Ordering::SeqCst) + 1;

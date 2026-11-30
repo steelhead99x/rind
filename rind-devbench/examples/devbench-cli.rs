@@ -44,7 +44,7 @@ fn main() {
             }
             let errors = st["errors"].as_u64().unwrap_or(0);
             if errors > 0 {
-                eprintln!("devbench-cli: {errors} benchmark row errors");
+                eprintln!("devbench-cli: {errors} benchmark errors");
                 std::process::exit(1);
             }
         }
