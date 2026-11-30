@@ -646,7 +646,9 @@ final class BenchView extends LinearLayout {
         try {
             catalog = new JSONObject(cat);
             if (catalog.has("error")) {
+                String failure = catalog.optString("error");
                 catalogFailed();
+                setBody(failure);
                 return;
             }
             JSONObject d = catalog.getJSONObject("device");

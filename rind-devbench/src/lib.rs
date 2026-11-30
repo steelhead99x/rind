@@ -358,13 +358,17 @@ fn build_catalog() -> Value {
             .filter(|(_, op)| !rows.iter().any(|r| r["extra"] != true && r["op"] == *op))
             .map(|(_, op)| op.to_string())
             .collect();
-        json!({
+        let mut catalog = json!({
             "schema": SCHEMA, "rind_commit": RIND_COMMIT, "target": TARGET,
             "openssl": cfg!(feature = "__bench_openssl"),
             "device": device::capabilities(),
             "sections": sections, "libraries": libs, "more_libraries": more_libs, "rows": rows, "extra_count": extra.len(),
             "operations_without_rows": missing, "files_failed_to_list": failed,
-        })
+        });
+        if let Some(failure) = listing_failure(&catalog) {
+            catalog["error"] = json!(failure);
+        }
+        catalog
     }
 }
 
@@ -1244,7 +1248,7 @@ mod tests {
             e
         };
         let partial = listed(keys, "1");
-        assert!(listing_failure(&partial).is_some());
+        assert_eq!(partial["error"], "rustls failed to list");
         // A partial catalog is refused even when the default selection matches other files.
         let default_run = format!(r#"{{"env": {env}}}"#);
         let empty_run = format!(r#"{{{none}, "env": {env}}}"#);

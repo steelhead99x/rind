@@ -533,6 +533,8 @@ static void SetTitle(UIButton *b, NSString *t) {
     deviceLbl.text = @"Could not read the list of tests.";
     statusLbl.text = @"Could not load tests";
     statusLbl.textColor = C_BAD;
+    id failure = [cat isKindOfClass:NSDictionary.class] ? cat[@"error"] : nil;
+    if ([failure isKindOfClass:NSString.class]) currentLbl.text = failure;
     if (ArgOn(@"autostart")) RunLine(@{@"started": @NO, @"reason": @"the list of tests couldn't be read"});
     return;
   }
