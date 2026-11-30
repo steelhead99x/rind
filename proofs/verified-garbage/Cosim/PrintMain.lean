@@ -1,12 +1,13 @@
 import Cosim.Progs.AArch64
 import Cosim.Progs.X86_64
+import Cosim.ProgsX86_64
 import VerifiedGarbage.TCB.AArch64.Print
 import VerifiedGarbage.TCB.X86_64.Print
 
 /-!
 # `vg-print`
 
-`vg-print <arch>` prints, for each routine of `Cosim.Progs` and each
+`vg-print <arch>` prints, for each routine registered for that target and each
 function it calls (`Code.call`, `Code.icall`, whose callee's code is part of
 the `Prog` the proofs are about, though its caller's printed text only names
 it), VG's printer's text of that function, as VG's assembly file
@@ -56,12 +57,24 @@ def printAll {M : ISA} [Emitter M] (routines : List (String × Prog M)) : IO Boo
         IO.println s!"\t{l}"
   return ok
 
+def x86_64MlKemRoutines : List (String × Prog X86_64.isa) :=
+  [("vg_mlkem768_keygen_avx512", Cosim.ProgsX86_64.keygenAvx512),
+   ("vg_mlkem768_encaps_h_avx512", Cosim.ProgsX86_64.encapsHAvx512),
+   ("vg_mlkem768_encaps_avx512", Cosim.ProgsX86_64.encapsAvx512),
+   ("vg_mlkem768_decaps_avx512", Cosim.ProgsX86_64.decapsAvx512),
+   ("vg_mlkem768_encaps_avx2", Cosim.ProgsX86_64.encapsAvx2),
+   ("vg_mlkem768_encaps_h_avx2", Cosim.ProgsX86_64.encapsHAvx2),
+   ("vg_mlkem768_encaps_avx", Cosim.ProgsX86_64.encapsAvx),
+   ("vg_mlkem768_encaps_h_avx", Cosim.ProgsX86_64.encapsHAvx),
+   ("vg_mlkem768_encaps", Cosim.ProgsX86_64.encapsBase),
+   ("vg_mlkem768_encaps_h", Cosim.ProgsX86_64.encapsHBase)]
+
 def main (args : List String) : IO UInt32 := do
   let ok ← match args with
     | ["aarch64"] =>
       printAll [("vg_chacha20_poly1305_seal_sve2", Cosim.Progs.chacha20Poly1305SealSve2),
         ("vg_chacha20_poly1305_open_sve2", Cosim.Progs.chacha20Poly1305OpenSve2)]
-    | ["x86_64"] => printAll [("vg_ecdh_p256_ifma", Cosim.Progs.ecdhP256Ifma)]
+    | ["x86_64"] => printAll (("vg_ecdh_p256_ifma", Cosim.Progs.ecdhP256Ifma) :: x86_64MlKemRoutines)
     | _ =>
       IO.eprintln "usage: vg-print <aarch64 | x86_64>"
       return 2
