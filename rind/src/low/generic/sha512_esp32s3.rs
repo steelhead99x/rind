@@ -175,6 +175,10 @@ mod unrolled {
 
     #[cfg(not(target_arch = "xtensa"))]
     #[inline(always)]
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "message rounds supply multiples of eight from 0 to 120"
+    )]
     pub(super) fn message_word<const BYTE: usize>(block: &[u8; 128]) -> u64 {
         let (words, _) = block.as_chunks::<8>();
         u64::from_be_bytes(words[BYTE / 8])
@@ -183,6 +187,10 @@ mod unrolled {
     // `W[t] = σ1(W[t-2]) + W[t-7] + σ0(W[t-15]) + W[t-16]`, `SLOT = t mod 16`.
     // The slot is the round number, not the message.
     #[inline(always)]
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "each round has a slot below 16 and masks all other indices with 15"
+    )]
     fn schedule<const SLOT: usize>(w: &mut [core::mem::MaybeUninit<u64>; 16]) -> u64 {
         // SAFETY: the message rounds write every slot before the first call.
         // `SLOT` is `0..16`. A slot already written in this group is the new
@@ -494,6 +502,10 @@ mod tests {
 
     // A constant, not a buffer zeroed at run time, so the probe needs no
     // `memset` from the QEMU image, as `message_load_failures` needs none.
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "the two starts are 0 and 129, and the largest offset is 127"
+    )]
     static ABC_BLOCKS: AbcBlocks = {
         // FIPS 180-4 §5.1.2: "abc", the 0x80 terminator, zeros, and the
         // 128-bit length, 24.
@@ -510,6 +522,10 @@ mod tests {
         AbcBlocks(b)
     };
 
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "the callers supply 0 or 1, selecting one of two 128-byte blocks"
+    )]
     fn abc_failures_at(start: usize) -> u32 {
         let at = start * 129;
         let mut state = IV;
@@ -517,6 +533,10 @@ mod tests {
         first_difference(&state, &ABC, start)
     }
 
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "the loop visits only indices 0 through 7"
+    )]
     fn first_difference(got: &[u64; 8], want: &[u64; 8], start: usize) -> u32 {
         let mut i = 0;
         while i < 8 {
