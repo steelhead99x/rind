@@ -938,10 +938,10 @@ class AnyHost(unittest.TestCase):
             self.assertEqual(sorted(os.listdir(dst)), [f"{RYZEN}.json", f"{ALIEN}.json"])
 
     def test_published_data_still_loads_in_report_order(self):
-        self.assertEqual(
-            list(br.load_hosts(br.DATA_DIR)),
-            ["nixos", "desktop", "fedora", "kixtop", "ovh-iad", "ovh-sea"],
-        )
+        collect_hosts = ["nixos", "desktop", "fedora", "kixtop", "ovh-iad", "ovh-sea"]
+        published = {os.path.splitext(name)[0] for name in os.listdir(br.DATA_DIR) if name.endswith(".json")}
+        extra_hosts = sorted(published.difference(collect_hosts, {"tiers"}))
+        self.assertEqual(list(br.load_hosts(br.DATA_DIR)), collect_hosts + extra_hosts)
 
     def test_run_accepts_any_host_and_collect_keeps_its_list(self):
         script = os.path.join(HERE, "bench-report")
