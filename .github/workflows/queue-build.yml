@@ -2,13 +2,15 @@ name: Queue build
 
 # The merge queue's build of a group, on the host's self-hosted runner, and
 # rind's tests on aarch64 Linux, on the Mac mini's runner (a VM
-# admin/mac-mini-runners sets up). Only queue.yml calls it. Once queue.yml
-# calls it at main and the rind-queue runner group, which holds both runners,
-# admits only this workflow at refs/heads/main, no other workflow can
-# reach the runners, an approved fork run's included; a PR's edit to this file
-# then runs only after it lands. For the same reason it uses no local action:
-# main's copy runs against every group's tree, so a PR that moved or deleted one
-# could not land. The tree's own setup belongs in `just ci`.
+# admin/mac-mini-runners sets up). Only queue.yml and queue-pr.yml call it,
+# both at main. The rind-queue runner group, which holds both runners, admits
+# only this workflow at refs/heads/main, so no other workflow can reach the
+# runners, and a PR's edit to this file runs only after it lands.
+# queue-pr.yml's call runs on every pull request, a fork's included, so the
+# group admits those calls too: each job's `if` on the merge group is all that
+# keeps them off the runners. It uses no local action, since main's copy runs
+# against every group's tree, so a PR that moved or deleted one could not
+# land. The tree's own setup belongs in `just ci`.
 on:
   workflow_call:
 
@@ -21,9 +23,9 @@ jobs:
   # build fails the group with no job after it waiting on a hosted runner.
   build:
     name: Build
-    # A caller's own event decides this. On a pull request the job skips
-    # without a runner, which reports the required context as passed so GitHub
-    # admits the PR to the queue.
+    # On a pull request queue-pr.yml's call reports this job's context as
+    # skipped, without a runner, which satisfies the requirement there; only
+    # a merge group builds.
     if: github.event_name == 'merge_group'
     runs-on: [self-hosted, rind-queue]
     # Below the queue's 90-minute response window, so a hung build reports

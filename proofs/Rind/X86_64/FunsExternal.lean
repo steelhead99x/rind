@@ -95,6 +95,9 @@ opaque low.x86_64.cpu.ct_compare_bytes : Slice Std.U8 → Slice Std.U8 → Resul
 opaque low.x86_64.vpaes_x86_64.VpaesKey.new
   : Slice Std.U8 → low.x86_64.cpu.HaveSsse3 → Result low.x86_64.vpaes_x86_64.VpaesKey
 
+opaque low.x86_64.vpaes_x86_64.VpaesKey.Insts.CoreCloneClone.clone
+  : low.x86_64.vpaes_x86_64.VpaesKey → Result low.x86_64.vpaes_x86_64.VpaesKey
+
 opaque low.x86_64.vpaes_x86_64.VpaesKey.encrypt_block
   : low.x86_64.vpaes_x86_64.VpaesKey → Std.Array Std.U8 16#usize → Result (Std.Array Std.U8 16#usize)
 
@@ -105,6 +108,9 @@ opaque low.x86_64.vpaes_x86_64.VpaesDecKey.decrypt_block
   : low.x86_64.vpaes_x86_64.VpaesDecKey → Std.Array Std.U8 16#usize → Result (Std.Array Std.U8 16#usize)
 
 opaque low.x86_64.aes_nohw.NohwKey.new : Slice Std.U8 → Result low.x86_64.aes_nohw.NohwKey
+
+opaque low.x86_64.aes_nohw.NohwKey.Insts.CoreCloneClone.clone
+  : low.x86_64.aes_nohw.NohwKey → Result low.x86_64.aes_nohw.NohwKey
 
 opaque low.x86_64.aes_nohw.NohwKey.decrypt_block
   : low.x86_64.aes_nohw.NohwKey → Std.Array Std.U8 16#usize → Result (Std.Array Std.U8 16#usize)
@@ -157,8 +163,14 @@ opaque low.x86_64.aes_cbc.hw_decrypt
 opaque low.x86_64.ghash_ssse3_x86_64.Ssse3Table.new
   : Std.Array Std.U8 16#usize → low.x86_64.cpu.HaveSsse3 → Result low.x86_64.ghash_ssse3_x86_64.Ssse3Table
 
+opaque low.x86_64.ghash_ssse3_x86_64.Ssse3Table.Insts.CoreCloneClone.clone
+  : low.x86_64.ghash_ssse3_x86_64.Ssse3Table → Result low.x86_64.ghash_ssse3_x86_64.Ssse3Table
+
 opaque low.x86_64.ghash_nohw.NohwTable.new
   : Std.Array Std.U8 16#usize → Result low.x86_64.ghash_nohw.NohwTable
+
+opaque low.x86_64.ghash_nohw.NohwTable.Insts.CoreCloneClone.clone
+  : low.x86_64.ghash_nohw.NohwTable → Result low.x86_64.ghash_nohw.NohwTable
 
 opaque low.x86_64.ghash.ClmulTable.from_powers
   : Slice core.core_arch.x86.__m128i → low.x86_64.cpu.HaveAesHardware → Result low.x86_64.ghash.ClmulTable
@@ -169,9 +181,16 @@ opaque low.x86_64.aes_gcm_vaes.VaesKernel.avx512
 opaque low.x86_64.aes_gcm_vaes.VaesKernel.avx2
   : Std.U128 → low.x86_64.cpu.HaveVaesAvx2ForAesGcm → Result low.x86_64.aes_gcm_vaes.VaesKernel
 
+opaque low.x86_64.aes_gcm_vaes.VaesKernel.Insts.CoreCloneClone.clone
+  : low.x86_64.aes_gcm_vaes.VaesKernel → Result low.x86_64.aes_gcm_vaes.VaesKernel
+
 /-- The empty cell for VG's AES-GCM context, on the CPUs that run it. -/
 opaque low.x86_64.aes_gcm_vg.LazyVgKey.new
   : low.x86_64.cpu.HaveAvx512ForAesGcm → Result (Option low.x86_64.aes_gcm_vg.LazyVgKey)
+
+/-- A copy of the cell, holding its own copy of VG's context if one was made. -/
+opaque low.x86_64.aes_gcm_vg.LazyVgKey.Insts.CoreCloneClone.clone
+  : low.x86_64.aes_gcm_vg.LazyVgKey → Result low.x86_64.aes_gcm_vg.LazyVgKey
 
 /-- Wiping and freeing VG's AES-GCM context, which no proof observes. -/
 opaque low.x86_64.aes_gcm_vg.LazyVgKey.wipe
@@ -474,11 +493,17 @@ opaque low.x86_64.cpu.HaveAesHardware.check : Result (Option low.x86_64.cpu.Have
 opaque low.x86_64.cpu.HaveAvxMovbeForAesGcm.check
   : Result (Option low.x86_64.cpu.HaveAvxMovbeForAesGcm)
 
+opaque low.x86_64.cpu.HaveAvxMovbeForAesGcm.Insts.CoreCloneClone.clone
+  : low.x86_64.cpu.HaveAvxMovbeForAesGcm → Result low.x86_64.cpu.HaveAvxMovbeForAesGcm
+
 opaque low.x86_64.cpu.HaveVaesAvx2ForAesGcm.check
   : Result (Option low.x86_64.cpu.HaveVaesAvx2ForAesGcm)
 
 opaque low.x86_64.cpu.HaveAvx512ForAesGcm.check
   : Result (Option low.x86_64.cpu.HaveAvx512ForAesGcm)
+
+opaque low.x86_64.cpu.HaveAvx512ForAesGcm.Insts.CoreCloneClone.clone
+  : low.x86_64.cpu.HaveAvx512ForAesGcm → Result low.x86_64.cpu.HaveAvx512ForAesGcm
 
 opaque low.x86_64.cpu.HaveVaesAvx2ForAesGcm.avx_movbe
   : low.x86_64.cpu.HaveVaesAvx2ForAesGcm → Result low.x86_64.cpu.HaveAvxMovbeForAesGcm

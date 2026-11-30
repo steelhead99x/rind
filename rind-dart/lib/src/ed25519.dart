@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0 OR ISC OR MIT-0
 
-// Natives resolve against the one code asset `hook/build.dart` registers.
-// The default would be this library's URI, which is not registered.
+// Its own library, so its names match rind's `ed25519` module's.
 @DefaultAsset(nativeAssetId)
 library;
 
@@ -9,23 +8,21 @@ import 'dart:ffi';
 import 'dart:typed_data';
 
 import 'error.dart';
-import 'handle.dart';
-import 'status.dart';
+import 'native.dart';
 
 /// An Ed25519 public key.
-final class PublicKey extends Handle {
-  PublicKey._(Pointer<Void> pointer)
-    : super(pointer, _ed25519PublicKeyFinalizer);
+final class PublicKey extends _Handle {
+  PublicKey._(Pointer<Void> pointer) : super(pointer, _publicKeyFinalizer);
 
-  PublicKey._parse(int spki, Uint8List bytes)
+  PublicKey._parse(int source, Uint8List bytes)
     : this._(
         newHandle(
-          (out) => _ed25519PublicKeyNew(spki, bytes.address, bytes.length, out),
+          (out) => _publicKeyNew(source, bytes.address, bytes.length, out),
         ),
       );
 
-  /// Parses a key's 32 [bytes], throwing [RindError.keyRejected] for
-  /// another length, a point off the curve, or one of small order.
+  /// Parses a public key from its 32 bytes, throwing
+  /// [RindError.keyRejected] for a malformed one.
   PublicKey(Uint8List bytes) : this._parse(0, bytes);
 
   /// Parses a `SubjectPublicKeyInfo`, throwing [RindError.keyRejected] for a
@@ -36,8 +33,8 @@ final class PublicKey extends Handle {
   /// [RindError.badSignature] if not.
   void verify(Uint8List message, Uint8List signature) {
     check(
-      _ed25519PublicKeyVerify(
-        pointer,
+      _publicKeyVerify(
+        _pointer,
         message.address,
         message.length,
         signature.address,
@@ -53,22 +50,19 @@ final class PublicKey extends Handle {
   Uint8List toSpki() => _export(1);
 
   Uint8List _export(int spki) => output(
-    spki == 0 ? _rawPublicKeyLength : _spkiLength,
-    (out) => _ed25519PublicKeyExport(pointer, spki, out.address, out.length),
+    exportLength,
+    (out) => _publicKeyExport(_pointer, spki, out.address, out.length),
   );
 }
 
 /// An Ed25519 key pair.
-final class KeyPair extends Handle {
+final class KeyPair extends _Handle {
   KeyPair._(int source, Uint8List bytes, [Uint8List? publicKey])
-    : super(
-        _new(source, bytes, publicKey ?? Uint8List(0)),
-        _ed25519KeyPairFinalizer,
-      );
+    : super(_new(source, bytes, publicKey ?? Uint8List(0)), _keyPairFinalizer);
 
   static Pointer<Void> _new(int source, Uint8List bytes, Uint8List publicKey) =>
       newHandle(
-        (out) => _ed25519KeyPairNew(
+        (out) => _keyPairNew(
           source,
           bytes.address,
           bytes.length,
@@ -81,8 +75,7 @@ final class KeyPair extends Handle {
   /// Generates a random key pair.
   KeyPair.generate() : this._(0, Uint8List(0));
 
-  /// Parses a PKCS#8 v1 or v2 private key, throwing [RindError.keyRejected]
-  /// for a malformed one.
+  /// Parses a PKCS#8 v1 or v2 private key.
   KeyPair.fromPkcs8(Uint8List der) : this._(1, der);
 
   /// Loads a key pair from its 32-byte seed.
@@ -95,14 +88,14 @@ final class KeyPair extends Handle {
 
   /// The public key, which verifies the key pair's signatures.
   late final PublicKey publicKey = PublicKey._(
-    newHandle((out) => _ed25519KeyPairPublicKey(pointer, out)),
+    newHandle((out) => _keyPairPublicKey(_pointer, out)),
   );
 
   /// Signs [message].
   Uint8List sign(Uint8List message) => output(
     64,
-    (out) => _ed25519Sign(
-      pointer,
+    (out) => _sign(
+      _pointer,
       message.address,
       message.length,
       out.address,
@@ -112,7 +105,7 @@ final class KeyPair extends Handle {
 
   Uint8List _export(int what) => output(
     exportLength,
-    (out) => _ed25519KeyPairExport(pointer, what, out.address, out.length),
+    (out) => _keyPairExport(_pointer, what, out.address, out.length),
   );
 
   /// Encodes the private key as PKCS#8 v2, with its public key.
@@ -125,13 +118,18 @@ final class KeyPair extends Handle {
   Uint8List toSeed() => _export(3);
 }
 
-// --- Native functions ---
+// A native object, freed with [finalizer] when this is collected.
+abstract base class _Handle implements Finalizable {
+  _Handle(this._pointer, NativeFinalizer finalizer) {
+    finalizer.attach(this, _pointer, detach: this);
+  }
+
+  final Pointer<Void> _pointer;
+}
 
 @Native<HandleFree>(symbol: 'rind_dart_ed25519_key_pair_free')
-external void _ed25519KeyPairFree(Pointer<Void> pair);
-final _ed25519KeyPairFinalizer = finalizer(
-  Native.addressOf(_ed25519KeyPairFree),
-);
+external void _keyPairFree(Pointer<Void> pair);
+final _keyPairFinalizer = finalizer(Native.addressOf(_keyPairFree));
 
 @Native<
   IntPtr Function(
@@ -143,7 +141,7 @@ final _ed25519KeyPairFinalizer = finalizer(
     Pointer<Pointer<Void>>,
   )
 >(symbol: 'rind_dart_ed25519_key_pair_new', isLeaf: true)
-external int _ed25519KeyPairNew(
+external int _keyPairNew(
   int source,
   Pointer<Uint8> bytes,
   int bytesLen,
@@ -155,7 +153,7 @@ external int _ed25519KeyPairNew(
 @Native<
   IntPtr Function(Pointer<Void>, Pointer<Uint8>, Size, Pointer<Uint8>, Size)
 >(symbol: 'rind_dart_ed25519_sign', isLeaf: true)
-external int _ed25519Sign(
+external int _sign(
   Pointer<Void> pair,
   Pointer<Uint8> message,
   int messageLen,
@@ -167,7 +165,7 @@ external int _ed25519Sign(
   symbol: 'rind_dart_ed25519_key_pair_export',
   isLeaf: true,
 )
-external int _ed25519KeyPairExport(
+external int _keyPairExport(
   Pointer<Void> pair,
   int what,
   Pointer<Uint8> out,
@@ -178,23 +176,18 @@ external int _ed25519KeyPairExport(
   symbol: 'rind_dart_ed25519_key_pair_public_key',
   isLeaf: true,
 )
-external int _ed25519KeyPairPublicKey(
-  Pointer<Void> pair,
-  Pointer<Pointer<Void>> out,
-);
+external int _keyPairPublicKey(Pointer<Void> pair, Pointer<Pointer<Void>> out);
 
 @Native<HandleFree>(symbol: 'rind_dart_ed25519_public_key_free')
-external void _ed25519PublicKeyFree(Pointer<Void> key);
-final _ed25519PublicKeyFinalizer = finalizer(
-  Native.addressOf(_ed25519PublicKeyFree),
-);
+external void _publicKeyFree(Pointer<Void> key);
+final _publicKeyFinalizer = finalizer(Native.addressOf(_publicKeyFree));
 
 @Native<IntPtr Function(Uint32, Pointer<Uint8>, Size, Pointer<Pointer<Void>>)>(
   symbol: 'rind_dart_ed25519_public_key_new',
   isLeaf: true,
 )
-external int _ed25519PublicKeyNew(
-  int spki,
+external int _publicKeyNew(
+  int source,
   Pointer<Uint8> bytes,
   int bytesLen,
   Pointer<Pointer<Void>> out,
@@ -203,7 +196,7 @@ external int _ed25519PublicKeyNew(
 @Native<
   IntPtr Function(Pointer<Void>, Pointer<Uint8>, Size, Pointer<Uint8>, Size)
 >(symbol: 'rind_dart_ed25519_public_key_verify', isLeaf: true)
-external int _ed25519PublicKeyVerify(
+external int _publicKeyVerify(
   Pointer<Void> key,
   Pointer<Uint8> message,
   int messageLen,
@@ -215,15 +208,9 @@ external int _ed25519PublicKeyVerify(
   symbol: 'rind_dart_ed25519_public_key_export',
   isLeaf: true,
 )
-external int _ed25519PublicKeyExport(
+external int _publicKeyExport(
   Pointer<Void> key,
   int spki,
   Pointer<Uint8> out,
   int outLen,
 );
-
-// Ed25519's public key is 32 bytes. Its SubjectPublicKeyInfo is 44: a
-// 12-byte AlgorithmIdentifier for id-Ed25519 and a BIT STRING of those
-// 32 bytes.
-const _rawPublicKeyLength = 32;
-const _spkiLength = 44;

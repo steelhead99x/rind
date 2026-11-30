@@ -11,7 +11,7 @@ use core::marker::PhantomData;
 use std::sync::Arc;
 
 use rind::kem::{
-    Algorithm, Ciphertext, DecapsulationKey, EncapsulationKey, MlKem512, MlKem768, MlKem1024,
+    self, Ciphertext, DecapsulationKey, EncapsulationKey, MlKem512, MlKem768, MlKem1024,
 };
 use zeroize::Zeroizing;
 
@@ -32,7 +32,7 @@ const SECRET_LEN: usize = 32;
 pub(crate) struct MlKem<A>(PhantomData<A>);
 
 /// What tells the parameter sets apart, beyond rind's own types.
-pub(crate) trait Set: Algorithm + Send + Sync + 'static {
+pub(crate) trait Set: kem::MlKem + Send + Sync + 'static {
     const NAME: &'static str;
     const TAG: u8;
     const PRIVATE_LEN: usize;

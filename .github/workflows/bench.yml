@@ -164,7 +164,7 @@ jobs:
             personality: linux64
             portable: true
             cpu: no-sha3
-            benches: --bench aes_gcm --bench chacha20poly1305 --bench xchacha20poly1305 --bench sha2 --bench sha3 --bench hmac --bench hkdf --bench mlkem --bench mldsa
+            benches: --bench aes_gcm --bench chacha20poly1305 --bench xchacha20poly1305 --bench sha2 --bench sha3 --bench hmac --bench hkdf --bench mlkem --bench xwing --bench mldsa
           - target: armv7-unknown-linux-gnueabihf
             runner: ubuntu-24.04-arm
             personality: linux32
@@ -277,7 +277,10 @@ jobs:
       # Hosted hardware can change under the same label. The personality
       # makes the kernel list the features the target's code sees, such as
       # the crypto instructions aws-lc-rs uses. Arm kernels call that list
-      # `Features`, and x86 ones `flags`.
+      # `Features`, and x86 ones `flags`. On an arm64 runner whose CPU lacks
+      # AArch32, `setarch linux32` fails here, failing an armv7 row before it
+      # builds, as qemu's times would mean nothing: see UPSTREAM.md, "Some
+      # GitHub arm64 runners lack AArch32".
       - name: Record the CPU
         if: steps.select.outputs.skip != 'true'
         shell: bash
@@ -413,14 +416,15 @@ jobs:
           fi
           filter="(^|/)($libs)(/|\$)"
           # RustCrypto, where aws-lc-rs and ring offer nothing to time rind
-          # against: Argon2id, SLH-DSA, and the protocols. These are the
-          # operations of the bench targets in RUSTCRYPTO_ONLY: change both.
+          # against: Argon2id, SLH-DSA, the protocols, and X-Wing. All but
+          # X-Wing, whose bench target also times rind, are the operations of
+          # the bench targets in RUSTCRYPTO_ONLY: change both.
           if [ "${{ matrix.portable }}" != true ]; then
-            filter+='|^(argon2id|slhdsa|blind-rsa\d+|v?oprf|vrf|spake2plus)-[^/]+/rustcrypto$'
+            filter+='|^(argon2id|slhdsa|blind-rsa\d+|v?oprf|vrf|spake2plus|xwing)-[^/]+/rustcrypto$'
           fi
           read -ra args <<<"${{ steps.select.outputs.args }}"
           cargo=("${config[@]}" "${args[@]}" --target ${{ matrix.target }})
-          admin/bench-report names --match "$filter" "${cargo[@]}" >"$RUNNER_TEMP/benchmarks"
+          admin/bench-report names --timed --match "$filter" "${cargo[@]}" >"$RUNNER_TEMP/benchmarks"
           swole bench --benchmarks "$RUNNER_TEMP/benchmarks" --out "$RUNNER_TEMP/times.json" -- -p rind-bench "${cargo[@]}"
         env:
           CARGO_TARGET_ARMV7_UNKNOWN_LINUX_GNUEABIHF_LINKER: arm-linux-gnueabihf-gcc

@@ -4,7 +4,7 @@ use core::fmt;
 use core::mem::ManuallyDrop;
 
 use crate::Error;
-use crate::low::{Zeroable, ZeroableRef, zeroise_value};
+use crate::low::{Entry, Zeroable, ZeroableRef, zeroise_value};
 use crate::mid::aes_gcm::AesGcm;
 use crate::mid::chacha20poly1305::ChaCha20Poly1305;
 use crate::mid::rng::{RandomSource, SystemRandom};
@@ -127,7 +127,19 @@ pub static CHACHA20_POLY1305: Algorithm = Algorithm {
 /// key loses confidentiality and lets anyone forge messages. Derive nonces
 /// from protocol state that never repeats, such as a record sequence number,
 /// or use [`RandomizedNonceKey`].
+///
+/// A clone copies the expanded key, without expanding it again, and wipes its
+/// copy on its own drop.
 pub struct Key(Inner);
+
+impl Clone for Key {
+    fn clone(&self) -> Self {
+        // The copy loads the expanded key, so it runs with the CPU's
+        // secret-data protections on, as every other use of the key does.
+        let _entry = Entry::new_secret();
+        Self(self.0.clone())
+    }
+}
 
 impl Key {
     /// Expands `key` for `algorithm`, failing with [`Error::WrongLength`] if
@@ -222,7 +234,11 @@ impl Key {
 // Boxing the AES-GCM table would allocate for every key to save space only on
 // ChaCha20-Poly1305 keys; the 32-bit arm table is small, so the lint is allowed
 // rather than expected.
-#[allow(clippy::large_enum_variant)]
+#[allow(
+    clippy::large_enum_variant,
+    reason = "fires only where the AES-GCM table is large, and boxing it would allocate per key"
+)]
+#[derive(Clone)]
 #[repr(u8)]
 enum Inner {
     AesGcm(Sealer<AesGcm>),
@@ -231,6 +247,7 @@ enum Inner {
 
 /// An expanded key with its cipher's code, which it reaches only through
 /// `ops`: matching on [`Inner`] then names no cipher's code.
+#[derive(Clone)]
 struct Sealer<C: Cipher> {
     key: ManuallyDrop<C>,
     ops: ZeroableRef<Ops<C>>,
@@ -248,7 +265,10 @@ struct Ops<C> {
 }
 
 /// A cipher's key, as an [`Inner`] variant holds it.
-trait Cipher: Sized + 'static {
+///
+/// A clone copies the expanded key, and makes its own copy of anything the
+/// key keeps on the heap, which [`Self::release`] wipes and frees.
+trait Cipher: Clone + 'static {
     /// Expands `key`, which the caller has checked is the algorithm's length.
     fn new(key: &[u8]) -> Self;
 
@@ -353,6 +373,10 @@ impl Cipher for AesGcm {
 }
 
 impl Cipher for ChaCha20Poly1305 {
+    #[expect(
+        clippy::unwrap_used,
+        reason = "Key::new checked the key is CHACHA20_POLY1305's 32 bytes"
+    )]
     fn new(key: &[u8]) -> Self {
         Self::new(key.try_into().unwrap())
     }
@@ -593,9 +617,12 @@ mod tests {
                 .unwrap();
             assert_eq!([&separate[..], tag.as_ref()].concat(), sealed);
 
+            // A clone opens what the key sealed.
             let mut opened = sealed.clone();
             assert_eq!(
-                key.open_in_place(nonce(), b"aad", &mut opened).unwrap(),
+                key.clone()
+                    .open_in_place(nonce(), b"aad", &mut opened)
+                    .unwrap(),
                 b"hello"
             );
             assert_eq!(

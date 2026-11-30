@@ -238,6 +238,9 @@ opaque mid.p521.PrivateKey.diffie_hellman
 /-! ChaCha20-Poly1305, which `aead::Key` holds and whose armv7 code no proof
 covers yet. -/
 
+opaque mid.chacha20poly1305.ChaCha20Poly1305.Insts.CoreCloneClone.clone
+  : mid.chacha20poly1305.ChaCha20Poly1305 → Result mid.chacha20poly1305.ChaCha20Poly1305
+
 opaque mid.chacha20poly1305.ChaCha20Poly1305.new
   : Array Std.U8 32#usize → Result mid.chacha20poly1305.ChaCha20Poly1305
 
@@ -268,6 +271,9 @@ opaque low.arm.cpu.ct_compare_bytes : Slice Std.U8 → Slice Std.U8 → Result S
 /-! aws-lc's AES and GHASH assembly for the crypto extension, and its AES
 for NEON, which no proof covers. -/
 
+opaque low.arm.aesv8_armx.AesHwKey.Insts.CoreCloneClone.clone
+  : low.arm.aesv8_armx.AesHwKey → Result low.arm.aesv8_armx.AesHwKey
+
 opaque low.arm.aesv8_armx.AesHwKey.new
   : Slice Std.U8 → low.arm.cpu.HaveCryptoExt → Result low.arm.aesv8_armx.AesHwKey
 
@@ -278,12 +284,18 @@ opaque low.arm.aesv8_armx.AesHwKey.ctr32
   : low.arm.aesv8_armx.AesHwKey → Array Std.U8 16#usize → Slice (Array Std.U8 16#usize) →
     Result (Slice (Array Std.U8 16#usize))
 
+opaque low.arm.ghashv8_armx.GhashTable.Insts.CoreCloneClone.clone
+  : low.arm.ghashv8_armx.GhashTable → Result low.arm.ghashv8_armx.GhashTable
+
 opaque low.arm.ghashv8_armx.GhashTable.new
   : Array Std.U8 16#usize → low.arm.cpu.HaveCryptoExt → Result low.arm.ghashv8_armx.GhashTable
 
 opaque low.arm.ghashv8_armx.GhashTable.ghash
   : low.arm.ghashv8_armx.GhashTable → Array Std.U8 16#usize → Slice (Array Std.U8 16#usize) →
     Result (Array Std.U8 16#usize)
+
+opaque low.arm.vpaes_armv7.NeonKey.Insts.CoreCloneClone.clone
+  : low.arm.vpaes_armv7.NeonKey → Result low.arm.vpaes_armv7.NeonKey
 
 opaque low.arm.vpaes_armv7.NeonKey.new
   : Slice Std.U8 → low.arm.cpu.HaveNeon → Result low.arm.vpaes_armv7.NeonKey
@@ -297,6 +309,9 @@ opaque low.arm.vpaes_armv7.NeonKey.ctr32
 
 /-! aws-lc's GHASH for NEON, whose HOL Light proofs `Rind.Armv7.GhashNeon`
 restates. -/
+
+opaque low.arm.ghash_armv4.NeonTable.Insts.CoreCloneClone.clone
+  : low.arm.ghash_armv4.NeonTable → Result low.arm.ghash_armv4.NeonTable
 
 opaque low.arm.ghash_armv4.NeonTable.new
   : Array Std.U8 16#usize → low.arm.cpu.HaveNeon → Result low.arm.ghash_armv4.NeonTable

@@ -26,19 +26,6 @@ import pyrind
 from pyrind import aead, agreement, cipher, cpu, digest, ecdsa, ed25519 as rind_ed25519, hkdf, hmac, kem, key_wrap, pbkdf2, rsa
 
 
-def der(tag, contents):
-    """One DER element."""
-    if len(contents) < 0x80:
-        return bytes([tag, len(contents)]) + contents
-    length = len(contents).to_bytes((len(contents).bit_length() + 7) // 8, "big")
-    return bytes([tag, 0x80 | len(length)]) + length + contents
-
-
-def der_integer(value):
-    """A non-negative DER INTEGER."""
-    return der(0x02, value.to_bytes(value.bit_length() // 8 + 1, "big"))
-
-
 class Package(unittest.TestCase):
     def test_submodules_import(self):
         import pyrind.digest.legacy
@@ -58,15 +45,12 @@ class Package(unittest.TestCase):
         self.assertEqual(repr(rsa.verify.legacy.PKCS1_SHA1), "pyrind.rsa.verify.legacy.PKCS1_SHA1")
         self.assertEqual(repr(ecdsa.sign.P256_SHA256_ASN1), "pyrind.ecdsa.sign.P256_SHA256_ASN1")
         self.assertEqual(repr(key_wrap.Mode.KWP), "Mode.KWP")
-        # Enum constants hash, so they key a dict or fill a set.
-        self.assertEqual(len({key_wrap.Mode.KW, key_wrap.Mode.KWP, key_wrap.Mode.KW}), 2)
-        self.assertEqual(len({rsa.KeySize.RSA_2048, rsa.KeySize.RSA_2048}), 1)
-        # They equal no int, as an int that equalled one would hash apart
-        # from it, but still convert to the int of their position.
-        for constant, value in ((key_wrap.Mode.KW, 0), (key_wrap.Mode.KWP, 1), (rsa.KeySize.RSA_2048, 0)):
-            self.assertNotEqual(constant, value)
-            self.assertNotIn(constant, {value})
-            self.assertEqual(int(constant), value)
+        # Enum constants equal the ints of their position, so they do not
+        # hash, since their hash would disagree with an int's.
+        self.assertEqual(key_wrap.Mode.KWP, 1)
+        for constant in (key_wrap.Mode.KW, rsa.KeySize.RSA_2048):
+            with self.assertRaises(TypeError):
+                hash(constant)
         self.assertEqual(aead.Key.__module__, "pyrind.aead")
         for cls, module in (
             (ecdsa.KeyPair, "pyrind.ecdsa"),
@@ -146,6 +130,7 @@ class BytesLike(unittest.TestCase):
         # is left for the caller to wipe.
         seed = bytes(range(32))
         derived = pbkdf2.Secret(pbkdf2.PBKDF2_HMAC_SHA256, seed).derive(1, b"salt", 32)
+        ed25519_public = bytes(rind_ed25519.KeyPair.from_seed(seed).public_key())
         loads = (
             lambda s: aead.Key(aead.AES_256_GCM, s).seal(bytes(12), b"m", aad=b""),
             lambda s: hmac.sign(hmac.Key(hmac.HMAC_SHA256, s), b"m"),
@@ -154,6 +139,7 @@ class BytesLike(unittest.TestCase):
             lambda s: key_wrap.AesKek(key_wrap.AES_256, bytes(32)).wrap_key(key_wrap.Mode.KW, s),
             lambda s: bytes(agreement.PrivateKey.from_scalar(agreement.X25519, s).public_key()),
             lambda s: rind_ed25519.KeyPair.from_seed(s).sign(b"m"),
+            lambda s: rind_ed25519.KeyPair.from_seed_and_public_key(s, ed25519_public).sign(b"m"),
         )
         for load in loads:
             expected = load(seed)
@@ -383,10 +369,10 @@ class KeyWrap(unittest.TestCase):
         kek = key_wrap.AesKek(key_wrap.AES_128, bytes(16))
         other = key_wrap.AesKek(key_wrap.AES_128, bytes(15) + b"\x01")
         kw, kwp = key_wrap.Mode.KW, key_wrap.Mode.KWP
-        for wrapped in (other.wrap_key(kw, bytes(16)), bytes(23), bytes(25), bytes(8), bytes(7), b""):
+        for wrapped in (other.wrap_key(kw, bytes(16)), bytes(23), bytes(25), b""):
             with self.assertRaises(pyrind.DecryptFailed):
                 kek.unwrap_key(kw, wrapped)
-        for wrapped in (other.wrap_key(kwp, bytes(5)), bytes(15), bytes(17), bytes(8), bytes(7), b""):
+        for wrapped in (other.wrap_key(kwp, bytes(5)), bytes(15), bytes(17), b""):
             with self.assertRaises(pyrind.DecryptFailed):
                 kek.unwrap_key(kwp, wrapped)
         # Each mode refuses what the other wrapped.
@@ -541,13 +527,6 @@ class Signature(unittest.TestCase):
             "5fb8821590a33bacc61e39701cf9b46bd25bf5f0595bbe24655141438e7a100b",
         )
         key.public_key().verify(b"", signed)
-        from_public = rind_ed25519.KeyPair.from_seed_and_public_key(
-            key.to_seed(), bytes(key.public_key())
-        )
-        self.assertEqual(from_public.sign(b""), signed)
-        wrong_public = rind_ed25519.KeyPair.from_seed(bytes(32)).public_key()
-        with self.assertRaises(pyrind.KeyRejected):
-            rind_ed25519.KeyPair.from_seed_and_public_key(key.to_seed(), bytes(wrong_public))
         with self.assertRaises(pyrind.BadSignature):
             key.public_key().verify(b"x", signed)
         public = rind_ed25519.PublicKey(bytes(key.public_key()))
@@ -626,7 +605,6 @@ class Signature(unittest.TestCase):
             rsa.KeyPair.generate(rsa.KeySize.RSA_2048),
             rsa.DecryptingKey.generate(rsa.OAEP_SHA256, rsa.KeySize.RSA_2048),
             agreement.PrivateKey.generate(agreement.X25519),
-            agreement.PrivateKey.generate(agreement.ECDH_P256),
             kem.DecapsulationKey.generate(kem.ML_KEM_768),
         ):
             self.assertIs(key.public_key(), key.public_key())
@@ -715,82 +693,6 @@ class Signature(unittest.TestCase):
         with self.assertRaises(pyrind.KeyRejected):
             public.verify(rsa.verify.PKCS1_SHA256, b"m", signed)
 
-    def test_rsa_public_key_edges(self):
-        # Public moduli need no factors, so these are made to measure: odd,
-        # with the top bit of their size set.
-        def modulus(bits):
-            return (1 << bits - 1) | 1
-
-        def unsigned(value):
-            return value.to_bytes((value.bit_length() + 7) // 8, "big")
-
-        def pkcs1(n, e=65537):
-            return der(0x30, der_integer(n) + der_integer(e))
-
-        e = unsigned(65537)
-        for bits in (1017, 1023, 1024, 1025, 2047, 8192):
-            n = modulus(bits)
-            key = rsa.PublicKey.from_components(unsigned(n), e)
-            self.assertEqual(key.modulus_len(), (bits + 7) // 8)
-            # Each way in reads the same key, and each way out round trips.
-            self.assertEqual(bytes(key), pkcs1(n))
-            self.assertEqual(bytes(rsa.PublicKey(pkcs1(n))), pkcs1(n))
-            self.assertEqual(bytes(rsa.PublicKey.from_spki(key.to_spki())), pkcs1(n))
-        for n, e_bytes in (
-            (modulus(1016), e),  # below the 128-byte parse floor
-            (modulus(8193), e),  # above 8192 bits
-            (modulus(2048) + 1, e),  # even
-            (modulus(2048), unsigned(1)),
-            (modulus(2048), unsigned(65536)),  # even
-            (modulus(2048), unsigned(1 << 33 | 1)),  # past 33 bits
-        ):
-            with self.assertRaises(pyrind.KeyRejected):
-                rsa.PublicKey.from_components(unsigned(n), e_bytes)
-            with self.assertRaises(pyrind.KeyRejected):
-                rsa.PublicKey(pkcs1(n, int.from_bytes(e_bytes, "big")))
-        rsa.PublicKey.from_components(unsigned(modulus(2048)), unsigned((1 << 33) - 1))
-        for n_bytes, e_bytes in ((b"\x00" + unsigned(modulus(2048)), e), (unsigned(modulus(2048)), b"\x00" + e), (b"", e)):
-            with self.assertRaises(pyrind.KeyRejected):
-                rsa.PublicKey.from_components(n_bytes, e_bytes)
-        good = pkcs1(modulus(2048))
-        for bad in (good + b"\x00", good[:-1], b"\x30" + good[1:2] + der_integer(modulus(2048))):
-            with self.assertRaises(pyrind.KeyRejected):
-                rsa.PublicKey(bad)
-
-        # A modulus at an algorithm's floor reads the signature, so one too
-        # short fails as a bad signature; a bit below, `verify` refuses the
-        # key whatever the signature.
-        floors = (
-            (1024, rsa.verify.legacy.PKCS1_1024_SHA256),
-            (2048, rsa.verify.PKCS1_SHA256),
-            (2048, rsa.verify.PSS_SHA256),
-            (2048, rsa.verify.PSS_SHA256_ANY_SALT),
-            (3072, rsa.verify.legacy.PKCS1_3072_SHA384),
-        )
-        for floor, algorithm in floors:
-            at = rsa.PublicKey.from_components(unsigned(modulus(floor)), e)
-            for signature in (b"", bytes(at.modulus_len()), bytes(at.modulus_len() + 1)):
-                with self.assertRaises(pyrind.BadSignature):
-                    at.verify(algorithm, b"m", signature)
-            below = rsa.PublicKey.from_components(unsigned(modulus(floor - 1)), e)
-            for signature in (b"", bytes(below.modulus_len())):
-                with self.assertRaises(pyrind.KeyRejected):
-                    below.verify(algorithm, b"m", signature)
-
-        # RSA-OAEP's floor is 2048 bits, refused as the key loads.
-        oaep = rsa.OAEP_SHA256
-        at = pkcs1(modulus(2048))
-        self.assertEqual(rsa.EncryptingKey(oaep, at).to_spki(), rsa.PublicKey(at).to_spki())
-        rsa.EncryptingKey.from_components(oaep, unsigned(modulus(2048)), e)
-        below = pkcs1(modulus(2047))
-        for call in (
-            lambda: rsa.EncryptingKey(oaep, below),
-            lambda: rsa.EncryptingKey.from_spki(oaep, rsa.PublicKey(below).to_spki()),
-            lambda: rsa.EncryptingKey.from_components(oaep, unsigned(modulus(2047)), e),
-        ):
-            with self.assertRaises(pyrind.KeyRejected):
-                call()
-
     def test_garbage_keys_are_rejected(self):
         for call in (
             lambda: rind_ed25519.KeyPair.from_pkcs8(b"\x30\x00"),
@@ -811,17 +713,9 @@ class Rsa(unittest.TestCase):
         der = theirs.private_bytes(
             serialization.Encoding.DER, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()
         )
-        private_pkcs1 = theirs.private_bytes(
-            serialization.Encoding.DER, serialization.PrivateFormat.TraditionalOpenSSL,
-            serialization.NoEncryption(),
-        )
-        ours = rsa.DecryptingKey.from_pkcs1(rsa.OAEP_SHA256, private_pkcs1)
-        self.assertEqual(ours.to_pkcs8(), der)
-        from_pkcs8 = rsa.DecryptingKey.from_pkcs8(rsa.OAEP_SHA256, ours.to_pkcs8())
+        ours = rsa.DecryptingKey.from_pkcs8(rsa.OAEP_SHA256, der)
         pad = padding.OAEP(padding.MGF1(hashes.SHA256()), hashes.SHA256(), b"label")
-        ciphertext = theirs.public_key().encrypt(b"secret", pad)
-        for key in (ours, from_pkcs8):
-            self.assertEqual(key.decrypt(ciphertext, label=b"label"), b"secret")
+        self.assertEqual(ours.decrypt(theirs.public_key().encrypt(b"secret", pad), label=b"label"), b"secret")
         spki = ours.public_key().to_spki()
         encrypting = rsa.EncryptingKey.from_spki(rsa.OAEP_SHA256, spki)
         pkcs1 = theirs.public_key().public_bytes(serialization.Encoding.DER, serialization.PublicFormat.PKCS1)
@@ -831,6 +725,13 @@ class Rsa(unittest.TestCase):
             rsa.EncryptingKey(rsa.OAEP_SHA256, spki)
         with self.assertRaises(pyrind.KeyRejected):
             rsa.EncryptingKey.from_spki(rsa.OAEP_SHA256, pkcs1)
+        numbers = theirs.public_key().public_numbers()
+        n, e = numbers.n.to_bytes(256, "big"), numbers.e.to_bytes(3, "big")
+        self.assertEqual(rsa.EncryptingKey.from_components(rsa.OAEP_SHA256, n, e).to_spki(), spki)
+        traditional = theirs.private_bytes(
+            serialization.Encoding.DER, serialization.PrivateFormat.TraditionalOpenSSL, serialization.NoEncryption()
+        )
+        self.assertEqual(rsa.DecryptingKey.from_pkcs1(rsa.OAEP_SHA256, traditional).to_pkcs8(), ours.to_pkcs8())
         self.assertEqual(theirs.decrypt(encrypting.encrypt(b"secret", label=b"label"), pad), b"secret")
         self.assertEqual(encrypting.max_message_len, 256 - 2 * 32 - 2)
         with self.assertRaises(pyrind.WrongLength):

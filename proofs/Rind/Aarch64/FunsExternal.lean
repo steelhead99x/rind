@@ -167,13 +167,18 @@ opaque low.aarch64.bignum_cmp_lt.bignum_cmp_lt
   : Slice Std.U64 → Slice Std.U64 → Result Std.U64
 
 /-! Ed25519 verification's half-size check, which no theorem covers yet:
-the multi-scalar multiplication it needs. -/
+the multi-scalar multiplication and the field product it needs. -/
 
 opaque low.generic.edwards25519_msm.edwards25519_msm
   :
   Array Std.U64 12#usize → Array Std.U64 4#usize → Array (Array Std.U64
     4#usize) 2#usize → Array (Array Std.U64 16#usize) 2#usize → Result
     (Array Std.U64 12#usize)
+
+opaque low.aarch64.bignum_mul_p25519.bignum_mul_p25519
+  :
+  Array Std.U64 4#usize → Array Std.U64 4#usize → Array Std.U64 4#usize →
+    Result (Array Std.U64 4#usize)
 
 /-! P-256's ECDSA key generation, which the signing theorems model, and its
 PKCS#8 OID, which none states. -/
@@ -257,7 +262,10 @@ opaque low.entry.Entry.assert_held : Result Unit
 
 opaque low.aarch64.cpu.HaveSha3.check : Result (Option low.aarch64.cpu.HaveSha3)
 
-opaque low.aarch64.cpu.HaveSha3.check_keccak : Result (Option low.aarch64.cpu.HaveSha3)
+opaque low.aarch64.cpu.HaveSha3.check_fast : Result (Option low.aarch64.cpu.HaveSha3)
+
+opaque low.aarch64.cpu.HaveSha3.Insts.CoreCloneClone.clone
+  : low.aarch64.cpu.HaveSha3 → Result low.aarch64.cpu.HaveSha3
 
 /-- Whether single-state Keccak-f runs `_alt2`, from `MIDR_EL1`. -/
 opaque low.aarch64.cpu.keccak_alt2 : Result Bool
@@ -421,6 +429,9 @@ opaque mid.p521.PublicKey.from_x962_uncompressed
 
 opaque low.aarch64.vpaes_armv8.VpaesKey.new
   : Slice Std.U8 → Result low.aarch64.vpaes_armv8.VpaesKey
+
+opaque low.aarch64.vpaes_armv8.VpaesKey.Insts.CoreCloneClone.clone
+  : low.aarch64.vpaes_armv8.VpaesKey → Result low.aarch64.vpaes_armv8.VpaesKey
 
 opaque low.aarch64.vpaes_armv8.VpaesKey.encrypt_block
   : low.aarch64.vpaes_armv8.VpaesKey → Array Std.U8 16#usize → Result (Array Std.U8 16#usize)
@@ -762,6 +773,9 @@ abbrev low.aarch64.wide_mux.p521_jscalarmul := @low.aarch64.p521_jscalarmul.p521
 
 opaque low.aarch64.ghash_neon_armv8.NeonTable.new
   : Array Std.U8 16#usize → Result low.aarch64.ghash_neon_armv8.NeonTable
+
+opaque low.aarch64.ghash_neon_armv8.NeonTable.Insts.CoreCloneClone.clone
+  : low.aarch64.ghash_neon_armv8.NeonTable → Result low.aarch64.ghash_neon_armv8.NeonTable
 
 /-- x86_64's AVX-512 IFMA X25519 and Ed25519, which no aarch64 CPU runs, and
 which the proofs here take as not running. -/

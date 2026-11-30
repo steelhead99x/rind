@@ -111,34 +111,45 @@ theorem GcmReady.cases {alg : Algorithm} {kw : List (BitVec 32)} {g : mid.aes_gc
         rw [hkey, hgt]
         exact vale_avx_none enc alg kw hk hhk t kernel aad inout hv
 
-/-- `AesGcm::encrypt` on either tier, for AAD under 2^61 bytes and messages
-rind takes: the ciphertext in place and the tag are AES-GCM's. -/
+/-- `AesGcm::encrypt` on either tier: AAD of 2^61 bytes or more, or a message
+past 2^36 - 32 bytes, is refused, the buffer and tag left as they were;
+otherwise the ciphertext in place and the tag are AES-GCM's. -/
 theorem aes_gcm_encrypt_spec (he : ∃ e, low.entry.Entry.new_secret = ok e) (alg : Algorithm)
     (kw : List (BitVec 32)) (g : mid.aes_gcm.AesGcm) (hg : GcmReady alg kw g)
-    (nonce : Std.Array U8 12#usize) (aad inout : Slice U8) (tag : Std.Array U8 16#usize)
-    (haad : aad.length < 2 ^ 61) (hin : inout.length ≤ 2 ^ 36 - 32) :
+    (nonce : Std.Array U8 12#usize) (aad inout : Slice U8) (tag : Std.Array U8 16#usize) :
     mid.aes_gcm.AesGcm.encrypt g nonce aad inout tag ⦃ r =>
-      r.1 = .Ok () ∧ r.2.1.length = inout.length ∧ (bvs r.2.1.val, bvs r.2.2.val) =
-        gcmEncrypt alg (seqNat32ToSeqNat8LE kw) (bvs nonce.val) (bvs inout.val) (bvs aad.val) ⦄ := by
+      if 2 ^ 61 ≤ aad.length ∨ 2 ^ 36 - 32 < inout.length then
+        r.1 = .Err .WrongLength ∧ r.2.1 = inout ∧ r.2.2 = tag
+      else
+        r.1 = .Ok () ∧ r.2.1.length = inout.length ∧ (bvs r.2.1.val, bvs r.2.2.val) =
+          gcmEncrypt alg (seqNat32ToSeqNat8LE kw) (bvs nonce.val) (bvs inout.val) (bvs aad.val) ⦄ := by
   rcases hg.cases true aad inout with ⟨hr, h1, h2, h3⟩ | ⟨hk, t, hkey, hhk, hgt, ht, hv⟩
-  · exact aes_gcm_encrypt_vale he alg kw g hr nonce aad inout tag h1 h2 (h3 rfl)
-  · exact aes_gcm_encrypt_by8 he alg kw g hk t hkey hhk hgt ht nonce aad inout tag hv haad hin
+  · apply WP.spec_mono (aes_gcm_encrypt_vale he alg kw g hr nonce aad inout tag h1 h2 (h3 rfl))
+    intro r hr'
+    rw [ite_eq_right (by omega)]
+    exact hr'
+  · exact aes_gcm_encrypt_by8 he alg kw g hk t hkey hhk hgt ht nonce aad inout tag hv
 
-/-- `AesGcm::decrypt` on either tier, for AAD under 2^61 bytes and messages
-rind takes: it succeeds exactly when the tag is AES-GCM's, leaving the
-plaintext in place, and otherwise fails, leaving zeros. -/
+/-- `AesGcm::decrypt` on either tier: refused as `encrypt` is, the buffer left
+as it was; otherwise it succeeds exactly when the tag is AES-GCM's, leaving
+the plaintext in place, and otherwise fails, leaving zeros. -/
 theorem aes_gcm_decrypt_spec (he : ∃ e, low.entry.Entry.new_secret = ok e)
     (hheld : low.entry.Entry.assert_held = ok ()) (alg : Algorithm)
     (kw : List (BitVec 32)) (g : mid.aes_gcm.AesGcm) (hg : GcmReady alg kw g)
-    (nonce : Std.Array U8 12#usize) (aad inout : Slice U8) (tag : Std.Array U8 16#usize)
-    (haad : aad.length < 2 ^ 61) (hin : inout.length ≤ 2 ^ 36 - 32) :
+    (nonce : Std.Array U8 12#usize) (aad inout : Slice U8) (tag : Std.Array U8 16#usize) :
     mid.aes_gcm.AesGcm.decrypt g nonce aad inout tag ⦃ r =>
-      let out := gcmDecrypt alg (seqNat32ToSeqNat8LE kw) (bvs nonce.val) (bvs inout.val) (bvs aad.val)
-        (bvs tag.val)
-      if out.2 then r.1 = .Ok () ∧ bvs r.2.val = out.1
-      else r.1 = .Err .DecryptFailed ∧ r.2.val = List.replicate inout.length 0#u8 ⦄ := by
+      if 2 ^ 61 ≤ aad.length ∨ 2 ^ 36 - 32 < inout.length then
+        r.1 = .Err .WrongLength ∧ r.2 = inout
+      else
+        let out := gcmDecrypt alg (seqNat32ToSeqNat8LE kw) (bvs nonce.val) (bvs inout.val) (bvs aad.val)
+          (bvs tag.val)
+        if out.2 then r.1 = .Ok () ∧ bvs r.2.val = out.1
+        else r.1 = .Err .DecryptFailed ∧ r.2.val = List.replicate inout.length 0#u8 ⦄ := by
   rcases hg.cases false aad inout with ⟨hr, h1, h2, -⟩ | ⟨hk, t, hkey, hhk, hgt, ht, hv⟩
-  · exact aes_gcm_decrypt_vale he alg kw g hr nonce aad inout tag h1 h2
-  · exact aes_gcm_decrypt_by8 he hheld alg kw g hk t hkey hhk hgt ht nonce aad inout tag hv haad hin
+  · apply WP.spec_mono (aes_gcm_decrypt_vale he alg kw g hr nonce aad inout tag h1 h2)
+    intro r hr'
+    rw [ite_eq_right (by omega)]
+    exact hr'
+  · exact aes_gcm_decrypt_by8 he hheld alg kw g hk t hkey hhk hgt ht nonce aad inout tag hv
 
 end rind.x86_64

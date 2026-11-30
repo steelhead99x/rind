@@ -30,10 +30,10 @@ shape the second.
   bindings (`rind-python`, `rind-dart`, `rind-openssl`), which add `unsafe`
   and a C ABI. `rind-fips` is in it only once it is published.
 
-The ML-DSA and SLH-DSA PKCS#8 loaders are in Phase 1: `rind-rustls` loads
-every PKCS#8 key through rind, so when any crate in the build enables rind's
-`ml-dsa` or `slh-dsa` feature, Cargo feature unification lets a hostile key
-reach them. The loaders sit inside `high/signature/ml_dsa.rs` and `slh_dsa.rs`
+The ML-DSA and SLH-DSA PKCS#8 loaders are in Phase 1: `rind-rustls` enables
+rind's `ml-dsa` feature and loads every PKCS#8 key through rind, so a hostile
+key reaches the ML-DSA loader, and the SLH-DSA one when any crate in the build
+enables rind's `slh-dsa` feature, by Cargo feature unification. The loaders sit inside `high/signature/ml_dsa.rs` and `slh_dsa.rs`
 and call the key expansion in `mid/mldsa.rs` and `slhdsa.rs`, so those four
 files count whole, signing and verifying code included, with the `low` ML-DSA
 kernels that loading reaches (the transform, reduction, norm check, and

@@ -976,9 +976,9 @@ void main() {
     test('PSS signs and verifies with its salt length', () async {
       final message = _bytes(100);
       for (final (hash, verification) in [
-        (_rind.sha256(), rsa.PssVerificationAlgorithm.sha256),
-        (_rind.sha384(), rsa.PssVerificationAlgorithm.sha384),
-        (_rind.sha512(), rsa.PssVerificationAlgorithm.sha512),
+        (_rind.sha256(), rsa.VerificationAlgorithm.pssSha256Salt),
+        (_rind.sha384(), rsa.VerificationAlgorithm.pssSha384Salt),
+        (_rind.sha512(), rsa.VerificationAlgorithm.pssSha512Salt),
       ]) {
         for (final salt in [0, 16, hash.hashLengthInBytes]) {
           final pss = _rind.rsaPss(hash, nonceLengthInBytes: salt);

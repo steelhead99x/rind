@@ -3,11 +3,11 @@
 //! AES-GCM on VAES and VPCLMULQDQ, with BoringSSL's `aes-gcm-avx2-x86_64` and
 //! `aes-gcm-avx512-x86_64` kernels, imported by `admin/import-boringssl`.
 //!
-//! Only the AVX2 key setup, `gcm_init_vpclmulqdq_avx2`, is formally verified
-//! (`proofs/Rind/X86_64/GcmInitAvx2.lean`). The rest's correctness rests on
-//! its use and testing in BoringSSL and Linux, and on rind's tests of it
-//! against the portable GHASH, Wycheproof, and aws-lc-rs. Both kernels
-//! support in-place use.
+//! Only the key setups, `gcm_init_vpclmulqdq_avx2` and `_avx512`, are formally
+//! verified (`proofs/Rind/X86_64/GcmInitAvx2.lean`, `GcmInitAvx512.lean`). The
+//! kernels' correctness rests on their use and testing in BoringSSL and Linux,
+//! and on rind's tests of them against the portable GHASH, Wycheproof, and
+//! aws-lc-rs. Both kernels support in-place use.
 
 use core::arch::x86_64::*;
 
@@ -27,9 +27,11 @@ enum Width {
 /// Powers of a GHASH key: BoringSSL's `u128 Htable[16]`, as its kernel lays
 /// them out.
 #[repr(C, align(64))]
+#[derive(Clone)]
 struct Htable([[u64; 2]; 16]);
 
 /// A BoringSSL AES-GCM kernel, with the GHASH key it was made for.
+#[derive(Clone)]
 pub(crate) struct VaesKernel {
     htable: Htable,
     width: Width,
@@ -68,14 +70,13 @@ impl VaesKernel {
     /// 256-bit kernel, after which its table holds their Karatsuba terms,
     /// and H^16 for the 512-bit one.
     pub(crate) fn powers(&self) -> &[__m128i] {
-        let n = match self.width {
-            Width::Avx2(_) => 8,
-            Width::Avx512(_) => 16,
-        };
         // SAFETY: an `Htable` is 16 blocks of 16 bytes, aligned for
         // `__m128i`, and every bit pattern is a valid `__m128i`.
         let blocks: &[__m128i; 16] = unsafe { &*(&raw const self.htable).cast() };
-        &blocks[..n]
+        match self.width {
+            Width::Avx2(_) => &blocks[..8],
+            Width::Avx512(_) => blocks,
+        }
     }
 
     /// Encrypts (if `ENC`) or decrypts `inout` in place, from the counter

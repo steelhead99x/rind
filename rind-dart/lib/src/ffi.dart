@@ -1,11 +1,21 @@
 // SPDX-License-Identifier: Apache-2.0 OR ISC OR MIT-0
 
-// The native functions the rest of `package:rind/rind.dart` calls, in
-// `rind-dart/src/lib.rs`.
+// The native functions in `rind-dart/src/lib.rs` this library calls, which
+// `hook/build.dart` builds into this library's code asset. The signature
+// and RSA libraries declare their own.
 
 part of 'bindings.dart';
 
-// --- CPU, randomness, comparison ---
+// A native object, freed with [finalizer] when this is collected.
+abstract base class _Handle implements Finalizable {
+  _Handle(this._pointer, NativeFinalizer finalizer) {
+    finalizer.attach(this, _pointer, detach: this);
+  }
+
+  final Pointer<Void> _pointer;
+}
+
+// --- Errors, CPU, randomness, comparison ---
 
 @Native<IntPtr Function()>(symbol: 'rind_dart_has_aes_hardware', isLeaf: true)
 external int _hasAesHardware();

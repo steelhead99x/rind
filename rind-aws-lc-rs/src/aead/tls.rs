@@ -4,19 +4,8 @@
 use core::fmt;
 use core::ops::RangeFrom;
 
-use super::{Aad, Algorithm, LessSafeKey, NONCE_LEN, Nonce, Tag, UnboundKey};
+use super::{Aad, Algorithm, LessSafeKey, NONCE_LEN, Nonce, Tag, TlsProtocolId, UnboundKey};
 use crate::error::Unspecified;
-
-/// The TLS version whose nonce construction a key checks.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[non_exhaustive]
-pub enum TlsProtocolId {
-    /// TLS 1.2 (RFC 5288), whose explicit nonce must increase.
-    TLS12,
-    /// TLS 1.3 (RFC 8446), whose sequence number, the nonce XOR the first
-    /// nonce, must increase.
-    TLS13,
-}
 
 /// A TLS record sealing key, for AES-128-GCM or AES-256-GCM.
 pub struct TlsRecordSealingKey {
@@ -52,11 +41,13 @@ impl TlsRecordSealingKey {
             TlsProtocolId::TLS12 => given,
             TlsProtocolId::TLS13 => given ^ *self.mask.get_or_insert(given),
         };
-        if given == u64::MAX || given < self.min_next {
-            return Err(Unspecified);
+        match given.checked_add(1) {
+            Some(next) if given >= self.min_next => {
+                self.min_next = next;
+                Ok(())
+            }
+            _ => Err(Unspecified),
         }
-        self.min_next = given + 1;
-        Ok(())
     }
 
     /// Seals `in_out` in place and appends the tag to it.

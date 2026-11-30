@@ -20,9 +20,12 @@
 # Usage: admin/prove [bytes | hol-light [<arch>] | cosim | vg | dalek | lean | spec-tests | session <arch> [<file>] | key <check>]
 #
 # An argument checks only those proofs, `bytes` only that the assembly rind
-# imports is the object code its upstream's proofs checked, and declares
-# each register they let it change. `hol-light <arch>` checks only that
-# target's HOL Light proofs, so CI runs each target in its own job.
+# imports is the object code its upstream's proofs checked, declares
+# each register they let it change, and that rind's Apple build holds the same
+# bytes as its Linux build for each proven routine, whatever its layout, or its
+# row says `os = "linux"`, which `admin/apple-bytes` describes. `hol-light <arch>`
+# checks only that target's HOL Light proofs, so CI runs each target in its
+# own job.
 # `cosim`, which no other run includes
 # since it needs an x86_64 CPU with AVX2, checks the AArch32 model against
 # qemu-arm and the instructions rind adds to s2n-bignum's x86 model against
@@ -1476,6 +1479,7 @@ bytes() {
         relocation_data "${found%% *}" "$dir/$arch/$name.bin.relocs" "$dir/$arch/$name.bin.data" "$arch"
     done <"$dir/routines"
     admin/prove-bytes check "$dir"
+    admin/apple-bytes check
     release scratch
 }
 if [[ -z $only || $only == bytes ]]; then
@@ -1791,11 +1795,28 @@ only_quoted rind/src/aead.rs "$out/AeadDispatch.rs" '= Algorithm \{'
 # impls are not translated, so the translation takes a set's impl as a
 # parameter: see UPSTREAM.md, "Aeneas cannot translate an auto trait's
 # built-in impl". x86_64's eight-way matrix sampler, which only ML-KEM-1024
-# runs and which passes function pointers, is opaque.
+# runs and which passes function pointers, is opaque. Rind's construction
+# proof starts at key generation on aarch64. The x86_64 keygen proof
+# starts at the VG wrapper. The AVX2 keygen schedule nests borrows that
+# Aeneas cannot translate.
 # See UPSTREAM.md, "Aeneas cannot translate several kinds of Rust".
+# The SHA-3 sponge, which x86_64, aarch64, and the portable backend translate;
+# the MCU pass leaves it opaque.
+sha3=(
+    --start-from crate::mid::sha3::shake256_batch
+    --start-from 'crate::mid::sha3::SqueezingSponge4xShake128::_'
+    --start-from crate::mid::sha3::SqueezingSponge::new
+    --start-from crate::mid::sha3::SqueezingSponge::squeeze
+    --start-from crate::mid::sha3::Sponge::new
+    --start-from crate::mid::sha3::Sponge::absorb
+    --start-from crate::mid::sha3::Sponge::finish
+    --start-from 'crate::mid::sha3::Sha3Context::_'
+    --start-from 'crate::mid::sha3::Shake::_'
+    --start-from 'crate::mid::sha3::Shake8x::_'
+)
 # The hash, HMAC, and header-protection paths, which every target translates,
-# and the curves', signatures', SHA-3 sponge's, and AES modes', which only the
-# assembly targets do.
+# and the curves', signatures', and AES modes', which only the assembly targets
+# do.
 hashes=(
     --start-from '{impl crate::high::digest::Variant for _}'
     --start-from '{impl crate::high::hash::Hash for _}'
@@ -1874,16 +1895,7 @@ assembly=(
     --start-from crate::high::signature::Buffer::new
     --start-from crate::high::ecdsa::EncodedPoint::copy_from
     --start-from '{impl core::convert::AsRef for crate::high::signature::ecdsa::Signature}'
-    --start-from crate::mid::sha3::shake256_batch
-    --start-from 'crate::mid::sha3::SqueezingSponge4xShake128::_'
-    --start-from crate::mid::sha3::SqueezingSponge::new
-    --start-from crate::mid::sha3::SqueezingSponge::squeeze
-    --start-from crate::mid::sha3::Sponge::new
-    --start-from crate::mid::sha3::Sponge::absorb
-    --start-from crate::mid::sha3::Sponge::finish
-    --start-from 'crate::mid::sha3::Sha3Context::_'
-    --start-from 'crate::mid::sha3::Shake::_'
-    --start-from 'crate::mid::sha3::Shake8x::_'
+    "${sha3[@]}"
     --start-from crate::mid::aes::AesCtr::new
     --start-from crate::mid::aes::AesCtr::apply_keystream
     --start-from crate::mid::aes_cbc::AesCbcEncryptingKey::new
@@ -1914,7 +1926,6 @@ assembly=(
     --start-from crate::mid::mlkem::decompress
     --start-from 'crate::mid::mlkem::_::from_message_bits'
     --start-from 'crate::mid::mlkem::_::to_message_bits'
-    --start-from crate::mid::mlkem::DecapKey::keygen_mitigated
     --start-from crate::mid::mlkem::DecapKey::decaps_mitigated
     --start-from crate::mid::mlkem::DecapKey::encapsulation_key
     --start-from crate::mid::mlkem::EncapKey::parse_mitigated
@@ -2294,6 +2305,7 @@ extract x86_64 X86_64 "${hashes[@]}" "${assembly[@]}" \
     --start-from crate::low::x86_64::mlkem768_vg::KeyPair::decaps \
     --opaque crate::mid::mlkem::sample_ntt::sample_ntt_8x
 extract aarch64 Aarch64 "${hashes[@]}" "${assembly[@]}" \
+    --start-from crate::mid::mlkem::DecapKey::keygen_mitigated \
     --include crate::low::aarch64::sha512::sha512_compress_blocks \
     --start-from crate::mid::p256::PrivateKey::from_bytes \
     --start-from crate::high::ecdsa::VerifyingKey::from_x962_uncompressed \
@@ -2426,7 +2438,7 @@ CARGO_TARGET_DIR=$portable_target RUSTFLAGS=$portable_cfg extract x86_64 Portabl
     --start-from crate::low::portable::keccak::sha3_keccak4_f1600 \
     --start-from crate::low::portable::keccak::sha3_keccak_nof4_f1600 \
     --include crate::low::portable::keccak \
-    --opaque crate::mid::sha3 \
+    "${sha3[@]}" --include crate::low::generic::keccak8 \
     "${rsa[@]}" \
     --start-from crate::high::signature::Buffer::new \
     --start-from '{impl core::convert::AsRef for crate::high::signature::Buffer<_>}' \
@@ -2500,7 +2512,7 @@ fi
 # `CtEqual.lean`.
 mkdir -p proofs/Rind/Portable/Kdf
 for file in QuicDispatch DigestAlgorithm DigestDispatch Sha512Context Sha512 ChaCha20 Blockwise Sha Hmac HmacDispatch \
-    HkdfExpand Kdf/TypesExternal Kdf/FunsExternal HmacApi DigestApi Hkdf Pbkdf2; do
+    HkdfExpand Kdf/TypesExternal Kdf/FunsExternal HmacApi DigestApi Hkdf Pbkdf2 Sha3; do
     sed 's/X86_64/Portable/g; s/x86_64/portable/g; s/Rind\.Portable\.AwsLc/Rind.Portable.Sha512Entry/' \
         "proofs/Rind/X86_64/$file.lean" >"proofs/Rind/Portable/$file.lean"
 done

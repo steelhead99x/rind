@@ -76,7 +76,8 @@ export interface Tier extends Times {
 export interface Gap {
 	// A host's row, with its label, or a weekly benchmark ID, with none.
 	operations: { id: string; label: string | null }[];
-	on: { name: string; host: boolean }[];
+	// `view` names the host or tier whose table shows the place, or null for one the page has no table for, such as a hybrid host's E-cores.
+	on: { name: string; host: boolean; view: string | null }[];
 	low: number;
 	high: number;
 	fastest: string[];
@@ -170,7 +171,7 @@ if (new Set(cpus.map((c) => c.id)).size !== cpus.length) throw new Error("two CP
 
 // The CPU a gap's place names, if the page shows it.
 export const placeCpu = (place: Gap["on"][number]) =>
-	cpus.find((c) => (place.host ? c.kind === "host" && c.host.name === place.name : c.kind === "tier" && c.tier.tier === place.name));
+	cpus.find((c) => (place.host ? c.kind === "host" && c.host.name === place.view : c.kind === "tier" && c.tier.tier === place.view));
 
 export const commitUrl = (sha: string) => `${repoUrl}/commit/${sha}`;
 export const questUrl = (path: string) => `${repoUrl}/blob/main${path}`;

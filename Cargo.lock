@@ -33,6 +33,8 @@ version = "0.6.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1973cfbc1a2daf9cf550e74e1f088c28e7f7d8c1e1418fb6c9dc5184b7e84c99"
 dependencies = [
+ "arrayvec",
+ "bytes",
  "crypto-common 0.2.2",
  "inout 0.2.6",
 ]
@@ -443,7 +445,7 @@ dependencies = [
 
 [[package]]
 name = "blind-rsa-signatures"
-version = "0.18.0"
+version = "0.19.0"
 dependencies = [
  "crypto-bigint 0.7.11",
  "crypto-primes",
@@ -453,7 +455,7 @@ dependencies = [
  "digest 0.11.3",
  "hmac-sha256",
  "hmac-sha512",
- "rand 0.10.3",
+ "rand 0.10.4",
  "rand_core 0.10.1",
  "rsa",
  "serde",
@@ -766,7 +768,7 @@ checksum = "ee3344d349528f449816cfa85e558c439bdca5a6d8a738cfb21e69f0b2b1952f"
 dependencies = [
  "hax-lib 0.3.7",
  "pastey",
- "rand 0.10.3",
+ "rand 0.10.4",
 ]
 
 [[package]]
@@ -946,12 +948,11 @@ dependencies = [
 
 [[package]]
 name = "crypto-primes"
-version = "0.7.0"
+version = "0.7.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "21f41f23de7d24cdbda7f0c4d9c0351f99a4ceb258ef30e5c1927af8987ffe5a"
+checksum = "3633a51a39c69ebbaa4feaa694bd83d241e4093901c84a0963b19d9bb3f0cf8f"
 dependencies = [
  "crypto-bigint 0.7.11",
- "libm",
  "rand_core 0.10.1",
 ]
 
@@ -1008,9 +1009,9 @@ dependencies = [
 
 [[package]]
 name = "curve25519-dalek"
-version = "5.0.0"
+version = "5.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b5eed333089e2e1c1ac8c6c0398e5e2497b4c9926ca6d0365ed1e099afa5bc23"
+checksum = "94c1aa5a9b7626ed65ac0cf5ea9d4f1547af89017fbac20bd4de40022fff516f"
 dependencies = [
  "cfg-if",
  "cpufeatures 0.3.1",
@@ -1203,7 +1204,7 @@ dependencies = [
  "nom 8.0.0",
  "once_cell",
  "pkcs8 0.11.0",
- "rand 0.10.3",
+ "rand 0.10.4",
  "rcgen",
  "sec1 0.8.1",
  "signature 3.0.0",
@@ -1310,7 +1311,7 @@ version = "3.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6ebaa1a2bf1290ab3bfe5a7b771d050ebffab2711c19a81691c683a5144a25de"
 dependencies = [
- "curve25519-dalek 5.0.0",
+ "curve25519-dalek 5.1.0",
  "ed25519 3.0.0",
  "rand_core 0.10.1",
  "serde",
@@ -1951,7 +1952,7 @@ dependencies = [
  "aead 0.6.1",
  "aes-gcm 0.11.1",
  "chacha20poly1305 0.11.0",
- "curve25519-dalek 5.0.0",
+ "curve25519-dalek 5.1.0",
  "getrandom 0.4.3",
  "hkdf 0.13.0",
  "hybrid-array",
@@ -2005,7 +2006,7 @@ version = "0.7.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d2c461da2e0c9c93d875b597f0c78214fb0d2d5c57834b2ef2a2fa057fa20e24"
 dependencies = [
- "rand 0.10.3",
+ "rand 0.10.4",
  "zeroize",
 ]
 
@@ -2015,7 +2016,7 @@ version = "0.8.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "72ae5655535eadbe2c8091ccc4c1913768b795dc04d1b85c821d5c41fe49d828"
 dependencies = [
- "rand 0.10.3",
+ "rand 0.10.4",
  "zeroize",
 ]
 
@@ -2031,7 +2032,7 @@ dependencies = [
  "libcrux-hkdf 0.0.8",
  "libcrux-kem 0.0.9",
  "libcrux-traits 0.0.8",
- "rand 0.10.3",
+ "rand 0.10.4",
  "rand_chacha 0.10.0",
  "rand_core 0.10.1",
  "zeroize",
@@ -2052,7 +2053,7 @@ dependencies = [
  "libcrux-p384",
  "libcrux-sha3 0.0.11",
  "libcrux-traits 0.0.9",
- "rand 0.10.3",
+ "rand 0.10.4",
 ]
 
 [[package]]
@@ -2069,7 +2070,7 @@ dependencies = [
  "ml-kem",
  "p256 0.13.2",
  "p384 0.13.1",
- "rand 0.10.3",
+ "rand 0.10.4",
  "rand_chacha 0.10.0",
  "rand_core 0.10.1",
  "sha2 0.11.1",
@@ -2093,7 +2094,7 @@ dependencies = [
  "k256 0.14.0",
  "p256 0.14.0",
  "p384 0.14.0",
- "rand 0.10.3",
+ "rand 0.10.4",
  "rand_chacha 0.10.0",
  "rand_core 0.10.1",
  "sha2 0.11.1",
@@ -2695,7 +2696,7 @@ checksum = "4a227590b89ff55ce7cd97b5a7468c82d231db8f3b890bb4d4fb6d271e7524d7"
 dependencies = [
  "libcrux-curve25519 0.0.8",
  "libcrux-p256 0.0.8",
- "rand 0.10.3",
+ "rand 0.10.4",
  "tls_codec",
 ]
 
@@ -2707,7 +2708,7 @@ checksum = "50abafa35c0caade2f358504b7da0a438a7382dc1262f855aa479e89578301b6"
 dependencies = [
  "libcrux-curve25519 0.0.9",
  "libcrux-p256 0.0.9",
- "rand 0.10.3",
+ "rand 0.10.4",
  "tls_codec",
 ]
 
@@ -2719,7 +2720,7 @@ checksum = "71554ed1831885ed1c972993cd022ef17dcb5eeb0560610326a6a268c0ed02b9"
 dependencies = [
  "libcrux-p256 0.0.9",
  "libcrux-sha2 0.0.9",
- "rand 0.10.3",
+ "rand 0.10.4",
 ]
 
 [[package]]
@@ -2826,7 +2827,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "bd26835f801ddd057dac83e3bf677b4755b3015ad0e5efeac22f6e519b5e1393"
 dependencies = [
  "libcrux-hmac 0.0.9",
- "rand 0.10.3",
+ "rand 0.10.4",
 ]
 
 [[package]]
@@ -2861,7 +2862,7 @@ dependencies = [
  "libcrux-p256 0.0.8",
  "libcrux-sha3 0.0.10",
  "libcrux-traits 0.0.8",
- "rand 0.10.3",
+ "rand 0.10.4",
 ]
 
 [[package]]
@@ -2876,7 +2877,7 @@ dependencies = [
  "libcrux-p256 0.0.9",
  "libcrux-sha3 0.0.11",
  "libcrux-traits 0.0.9",
- "rand 0.10.3",
+ "rand 0.10.4",
 ]
 
 [[package]]
@@ -2927,7 +2928,7 @@ dependencies = [
  "libcrux-secrets 0.0.6",
  "libcrux-sha3 0.0.10",
  "libcrux-traits 0.0.8",
- "rand 0.10.3",
+ "rand 0.10.4",
  "tls_codec",
 ]
 
@@ -2943,7 +2944,7 @@ dependencies = [
  "libcrux-secrets 0.0.7",
  "libcrux-sha3 0.0.11",
  "libcrux-traits 0.0.9",
- "rand 0.10.3",
+ "rand 0.10.4",
  "tls_codec",
 ]
 
@@ -2992,7 +2993,7 @@ version = "0.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "80a58427aecd30b179aeb0e542cadbe198c2050aeb09de8fdef973b7862c1027"
 dependencies = [
- "rand 0.10.3",
+ "rand 0.10.4",
 ]
 
 [[package]]
@@ -3149,7 +3150,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3fa7a21e8c2e8baa8b40f0b176740f2ca4baadd79d1b00e48d6b1e363c42085a"
 dependencies = [
  "libcrux-secrets 0.0.6",
- "rand 0.10.3",
+ "rand 0.10.4",
 ]
 
 [[package]]
@@ -3159,7 +3160,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8958bb5c3780eb7c3355aeeb051629b830e47bfefd36befed93c81b53366bbc4"
 dependencies = [
  "libcrux-secrets 0.0.7",
- "rand 0.10.3",
+ "rand 0.10.4",
 ]
 
 [[package]]
@@ -3169,7 +3170,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "14512aa663bde41efb5ec4a709f768530441ec25b7159d3bb8fe4145081c6b3d"
 dependencies = [
  "libcrux-secrets 0.0.8",
- "rand 0.10.3",
+ "rand 0.10.4",
 ]
 
 [[package]]
@@ -3480,7 +3481,7 @@ dependencies = [
  "parking_lot",
  "percent-encoding",
  "quick-xml",
- "rand 0.10.3",
+ "rand 0.10.4",
  "serde",
  "serde_json",
  "serde_urlencoded",
@@ -3562,7 +3563,7 @@ dependencies = [
  "openmls_serialization_helpers",
  "openmls_test",
  "openmls_traits",
- "rand 0.10.3",
+ "rand 0.10.4",
  "rayon",
  "serde",
  "serde_bytes",
@@ -4157,7 +4158,7 @@ dependencies = [
  "chacha20 0.10.2",
  "core_detect",
  "num-traits",
- "rand 0.10.3",
+ "rand 0.10.4",
  "rand_xorshift",
  "regex-syntax",
  "rusty-fork",
@@ -4331,9 +4332,9 @@ dependencies = [
 
 [[package]]
 name = "rand"
-version = "0.10.3"
+version = "0.10.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "65c9fb96cbc91e3478eaae79a69fcd3f1ae4ad052e471fe6732fff548984b4af"
+checksum = "8f6fa277c67e6ea590466f04c3fe82cb509f0864fe470643e5570de9514a9b11"
 dependencies = [
  "chacha20 0.10.2",
  "getrandom 0.4.3",
@@ -4497,7 +4498,7 @@ dependencies = [
 
 [[package]]
 name = "rind"
-version = "0.3.2"
+version = "0.4.0"
 dependencies = [
  "aes 0.9.4",
  "aes-gcm 0.11.1",
@@ -4514,7 +4515,7 @@ dependencies = [
  "chacha20poly1305 0.11.0",
  "crabgrind 0.4.0",
  "ctr 0.10.1",
- "curve25519-dalek 5.0.0",
+ "curve25519-dalek 5.1.0",
  "fiat-crypto 0.3.0",
  "fips205",
  "flate2",
@@ -4531,6 +4532,7 @@ dependencies = [
  "libcrux-curve25519 0.0.10",
  "libcrux-ed25519 0.0.11",
  "libcrux-hacl-rs 0.0.7",
+ "libcrux-kem 0.0.10",
  "libcrux-macros 0.0.4",
  "libcrux-p256 0.0.10",
  "libcrux-poly1305 0.0.8",
@@ -4562,6 +4564,7 @@ dependencies = [
  "slh-dsa",
  "voprf 0.5.0",
  "vrf-rfc9381",
+ "x-wing",
  "zeroize",
 ]
 
@@ -4571,9 +4574,20 @@ version = "0.1.0"
 dependencies = [
  "aws-lc-rs",
  "hex",
- "num-bigint 0.4.8",
+ "num-bigint 0.5.1",
  "rind-fips",
  "serde_json",
+]
+
+[[package]]
+name = "rind-aead"
+version = "0.6.0"
+dependencies = [
+ "aead 0.6.1",
+ "aes-gcm 0.11.1",
+ "chacha20poly1305 0.11.0",
+ "crabgrind 0.4.0",
+ "rind",
 ]
 
 [[package]]
@@ -4586,6 +4600,7 @@ dependencies = [
  "once_cell",
  "proptest",
  "rind",
+ "rind-fips",
  "serde",
  "serde_json",
  "untrusted 0.7.1",
@@ -4620,6 +4635,7 @@ dependencies = [
  "libcrux-ed25519 0.0.10",
  "libcrux-hkdf 0.0.9",
  "libcrux-hmac 0.0.9",
+ "libcrux-kem 0.0.10",
  "libcrux-ml-dsa",
  "libcrux-ml-kem 0.0.11",
  "libcrux-rsa",
@@ -4653,6 +4669,7 @@ dependencies = [
  "verified-garbage",
  "voprf 0.6.0-pre.2",
  "vrf-rfc9381",
+ "x-wing",
  "x25519-dalek 3.0.0",
 ]
 
@@ -4672,16 +4689,31 @@ dependencies = [
 ]
 
 [[package]]
+name = "rind-digest"
+version = "0.11.0"
+dependencies = [
+ "crabgrind 0.4.0",
+ "digest 0.11.3",
+ "hmac 0.13.0",
+ "rind",
+ "sha2 0.11.1",
+ "sha3 0.12.0",
+]
+
+[[package]]
 name = "rind-dimpl"
 version = "0.9.4"
 dependencies = [
  "aws-lc-rs",
  "crabgrind 0.4.0",
  "dimpl",
+ "p256 0.14.0",
+ "p384 0.14.0",
  "pem",
  "rcgen",
  "rind",
  "rustls-pki-types",
+ "serde_json",
  "x509-cert",
 ]
 
@@ -4721,7 +4753,7 @@ dependencies = [
  "chacha20 0.10.2",
  "chacha20poly1305 0.11.0",
  "ctr 0.10.1",
- "curve25519-dalek 5.0.0",
+ "curve25519-dalek 5.1.0",
  "dimpl",
  "frost-ed25519",
  "frost-p256",
@@ -4772,6 +4804,7 @@ dependencies = [
  "str0m-aws-lc-rs",
  "voprf 0.5.0",
  "vrf-rfc9381",
+ "x-wing",
 ]
 
 [[package]]
@@ -4821,6 +4854,7 @@ dependencies = [
  "crabgrind 0.4.0",
  "openssl-sys",
  "rind",
+ "serde_json",
  "zeroize",
 ]
 
@@ -4835,7 +4869,7 @@ dependencies = [
 
 [[package]]
 name = "rind-rand-core"
-version = "0.10.0"
+version = "0.10.1"
 dependencies = [
  "p256 0.14.0",
  "rand_core 0.10.1",
@@ -4878,6 +4912,7 @@ dependencies = [
 name = "rind-rustls"
 version = "0.23.4"
 dependencies = [
+ "aws-lc-rs",
  "crabgrind 0.4.0",
  "env_logger",
  "getrandom 0.4.3",
@@ -4888,11 +4923,33 @@ dependencies = [
  "hyper-rustls",
  "hyper-util",
  "rind",
+ "rind-fips",
  "rustls",
  "rustls-pki-types",
  "tokio",
  "tokio-rustls",
  "wasm-bindgen-test",
+]
+
+[[package]]
+name = "rind-signature"
+version = "3.0.0"
+dependencies = [
+ "crabgrind 0.4.0",
+ "crypto-common 0.2.2",
+ "ecdsa 0.17.0",
+ "ed25519 3.0.0",
+ "ed25519-dalek 3.0.0",
+ "ml-dsa",
+ "p256 0.14.0",
+ "p384 0.14.0",
+ "p521 0.14.0",
+ "rind",
+ "rind-digest",
+ "rsa",
+ "sha2 0.11.1",
+ "signature 3.0.0",
+ "zeroize",
 ]
 
 [[package]]
@@ -5554,7 +5611,7 @@ checksum = "13c2bddecc57b384dee18652358fb23172facb8a2c51ccc10d74c157bdea3292"
 [[package]]
 name = "swole"
 version = "0.0.0"
-source = "git+https://github.com/kixel-ai/swole?rev=8486c8e51ea20c81d76a6848fdb2d88d86783d99#8486c8e51ea20c81d76a6848fdb2d88d86783d99"
+source = "git+https://github.com/kixel-ai/swole?rev=b031d30e870b4925e5dd44deece539e0ebad8f75#b031d30e870b4925e5dd44deece539e0ebad8f75"
 dependencies = [
  "inventory",
  "swole-macros",
@@ -5563,7 +5620,7 @@ dependencies = [
 [[package]]
 name = "swole-macros"
 version = "0.0.0"
-source = "git+https://github.com/kixel-ai/swole?rev=8486c8e51ea20c81d76a6848fdb2d88d86783d99#8486c8e51ea20c81d76a6848fdb2d88d86783d99"
+source = "git+https://github.com/kixel-ai/swole?rev=b031d30e870b4925e5dd44deece539e0ebad8f75#b031d30e870b4925e5dd44deece539e0ebad8f75"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -5627,7 +5684,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.4.3",
+ "getrandom 0.3.4",
  "once_cell",
  "rustix 1.1.6",
  "windows-sys 0.61.2",
@@ -6091,7 +6148,7 @@ version = "0.6.0-pre.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0bdbec5804fff4ed1fbbf7ca7aaa433b6f105d4622e3b134186fdad2be6e6392"
 dependencies = [
- "curve25519-dalek 5.0.0",
+ "curve25519-dalek 5.1.0",
  "derive-where",
  "digest 0.11.3",
  "displaydoc",
@@ -6110,7 +6167,7 @@ version = "0.0.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ca0491d13f5be35d0c97ba64619908993b9165f0cfa1f2575f47623a2b2f5642"
 dependencies = [
- "curve25519-dalek 5.0.0",
+ "curve25519-dalek 5.1.0",
  "digest 0.11.3",
  "getrandom 0.4.3",
  "hash2curve",
@@ -6505,7 +6562,7 @@ version = "3.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e7e8131a03190127fb2263afc72b322ecadae46b6ff8c6f399ff5d02f5559af6"
 dependencies = [
- "curve25519-dalek 5.0.0",
+ "curve25519-dalek 5.1.0",
  "getrandom 0.4.3",
  "rand_core 0.10.1",
  "zeroize",

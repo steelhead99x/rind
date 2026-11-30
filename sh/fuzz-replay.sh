@@ -9,9 +9,10 @@
 #
 # Usage: sh/fuzz-replay.sh ARCH TARGET CORPUS [ARGS...]
 #
-# ARCH is the target's: x86_64, aarch64, or armv7, which an arm64 runner runs
-# natively; or x86_64-sde and x86_64-sde-vaes, which run it under Intel SDE,
-# each its own tier so that fuzz.yml gives each its own job.
+# ARCH is the target's: x86_64, aarch64, or armv7, which an aarch64 host whose
+# CPU has AArch32 runs natively and any other host under qemu-arm; or
+# x86_64-sde and x86_64-sde-vaes, which run it under Intel SDE, each its own
+# tier so that fuzz.yml gives each its own job.
 set -euo pipefail
 
 usage="usage: sh/fuzz-replay.sh ARCH TARGET CORPUS [ARGS...]"
@@ -61,8 +62,21 @@ case "$arch" in
             "aes pmull sha2"
         )
         ;;
-    # The crypto extension, NEON alone, and neither.
+    # The crypto extension, NEON alone, and neither. arm64 Linux refuses the
+    # 32-bit personality on a CPU without AArch32, as sh/armv7-tiers.sh
+    # explains; there qemu's `max` CPU, which has the extension, runs it, with
+    # `keys` signing once per SLH-DSA set, as under SDE, since emulation runs
+    # about eight times slower than the native replay. See UPSTREAM.md, "Some
+    # GitHub arm64 runners lack AArch32".
     armv7)
+        if [[ $(uname -m) != aarch64 ]] || ! setarch linux32 true 2>/dev/null; then
+            if ! command -v qemu-arm >/dev/null; then
+                echo "error: this host cannot run armv7 natively and has no qemu-arm" >&2
+                exit 1
+            fi
+            echo "==> $(uname -m) host without AArch32 ($(lscpu | sed -n 's/^Model name: *//p' | head -n1)): replaying under qemu-arm" >&2
+            runner=(env RIND_FUZZ_SIGN_ONCE=1 qemu-arm -cpu max)
+        fi
         tiers=(
             ""
             "aes pmull sha1 sha2"

@@ -42,6 +42,11 @@ def core.core_arch.arm_shared.neon.uint8x16_t.Insts.CoreCloneClone.clone
     (x : core.core_arch.arm_shared.neon.uint8x16_t) : Result core.core_arch.arm_shared.neon.uint8x16_t :=
   ok x
 
+/-- `uint64x2_t`'s `Clone`. -/
+def core.core_arch.arm_shared.neon.uint64x2_t.Insts.CoreCloneClone.clone
+    (x : core.core_arch.arm_shared.neon.uint64x2_t) : Result core.core_arch.arm_shared.neon.uint64x2_t :=
+  ok x
+
 /-- `vdupq_n_u8`, `DUP`: `a` in each byte lane. -/
 def core.core_arch.arm_shared.neon.generated.vdupq_n_u8 (a : Std.U8) :
     Result core.core_arch.arm_shared.neon.uint8x16_t :=

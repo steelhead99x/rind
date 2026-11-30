@@ -375,17 +375,29 @@ fn mlkem() {
             .unwrap()
             .decapsulate(&ciphertext);
         check_zeroed_on_drop(Box::pin(decapsulated));
-        check_zeroed_on_drop(Box::pin(key.to_seed().unwrap()));
-        let bytes = key.to_bytes();
+        let seed = key.to_seed().unwrap();
         check_zeroed_on_drop(Box::pin(
-            DecapsulationKey::<A>::new(bytes.as_ref()).unwrap(),
+            DecapsulationKey::<A>::from_seed(seed.as_ref()).unwrap(),
         ));
-        check_zeroed_on_drop(Box::pin(bytes));
+        check_zeroed_on_drop(Box::pin(seed));
         check_zeroed_on_drop(Box::pin(key));
     }
     check::<MlKem512>();
     check::<MlKem768>();
     check::<MlKem1024>();
+    check::<XWing>();
+
+    // FIPS 203's expanded form, which only ML-KEM has.
+    macro_rules! expanded {
+        ($($set:ty),*) => {$(
+            let bytes = DecapsulationKey::<$set>::generate().unwrap().to_bytes();
+            check_zeroed_on_drop(Box::pin(
+                DecapsulationKey::<$set>::new(bytes.as_ref()).unwrap(),
+            ));
+            check_zeroed_on_drop(Box::pin(bytes));
+        )*};
+    }
+    expanded!(MlKem512, MlKem768, MlKem1024);
 }
 
 #[test]
@@ -561,14 +573,17 @@ fn aead() {
 
     for algorithm in [&AES_128_GCM, &AES_192_GCM, &AES_256_GCM, &CHACHA20_POLY1305] {
         let key = Key::new(algorithm, &[0xffu8; 32][..algorithm.key_len()]).unwrap();
+        check_zeroed_on_drop(Box::pin(key.clone()));
         check_zeroed_on_drop(Box::pin(key));
         // A long message makes the state some CPUs keep for long messages,
-        // such as Zen 5's verified-garbage key context.
+        // such as Zen 5's verified-garbage key context, which a clone copies
+        // into a block of its own.
         check_heap_wiped(|| {
             let key = Key::new(algorithm, &[0xffu8; 32][..algorithm.key_len()]).unwrap();
             let nonce = Nonce::assume_unique_for_key([0; 12]);
             key.seal_in_place_separate_tag(nonce, b"", &mut [0u8; 16384])
                 .unwrap();
+            check_zeroed_on_drop(Box::pin(key.clone()));
             check_zeroed_on_drop(Box::pin(key));
         });
     }

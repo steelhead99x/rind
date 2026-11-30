@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1330" height="754" viewBox="0 0 1330 754" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" role="img">
+<svg xmlns="http://www.w3.org/2000/svg" width="1330" height="774" viewBox="0 0 1330 774" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" role="img">
 <title>rind's time over the fastest of aws-lc-rs, ring, RustCrypto, and verified-garbage, by CPU tier</title>
 <rect x="12.0" y="8.0" width="12.0" height="12.0" rx="2" fill="#6da7ec"/>
 <text x="28.0" y="18.0" font-size="11" text-anchor="start" font-weight="normal" fill="#c3c2b7">under 0.8</text>
@@ -402,130 +402,131 @@
 <text x="1207.4" y="456.0" font-size="11" text-anchor="middle" font-weight="normal" fill="#0b0b0b">0.69</text>
 <rect x="1246.4" y="443.0" width="70.0" height="18.0" rx="2" fill="#6da7ec"><title>ML-KEM on portable: mlkem1024-keygen/* takes 54.24 µs with rind, 75.83 µs with aws-lc-rs</title></rect>
 <text x="1281.4" y="456.0" font-size="11" text-anchor="middle" font-weight="normal" fill="#0b0b0b">0.72</text>
-<text x="12.0" y="476.0" font-size="12" text-anchor="start" font-weight="normal" fill="#f0efec">ML-DSA</text>
-<rect x="284.4" y="463.0" width="70.0" height="18.0" rx="2" fill="#184f95"><title>ML-DSA on x86_64 AVX-512: mldsa87-keygen/* takes 59.89 µs with rind, 64.18 µs with aws-lc-rs</title></rect>
-<text x="319.4" y="476.0" font-size="11" text-anchor="middle" font-weight="normal" fill="#ffffff">0.93</text>
-<rect x="580.4" y="463.0" width="70.0" height="18.0" rx="2" fill="#c4452c"><title>ML-DSA on no AVX2: mldsa44-keygen/* takes 72.50 µs with rind, 62.56 µs with verified-garbage</title></rect>
-<text x="615.4" y="476.0" font-size="11" text-anchor="middle" font-weight="normal" fill="#ffffff">1.16</text>
-<rect x="876.4" y="463.0" width="70.0" height="18.0" rx="2" fill="#6da7ec"><title>ML-DSA on aarch64: mldsa65-keygen/* takes 47.61 µs with rind, 65.87 µs with verified-garbage</title></rect>
-<text x="911.4" y="476.0" font-size="11" text-anchor="middle" font-weight="normal" fill="#0b0b0b">0.72</text>
-<rect x="950.4" y="463.0" width="70.0" height="18.0" rx="2" fill="#2a78d6"><title>ML-DSA on no SHA-3: mldsa44-keygen/* takes 32.23 µs with rind, 37.47 µs with aws-lc-rs</title></rect>
-<text x="985.4" y="476.0" font-size="11" text-anchor="middle" font-weight="normal" fill="#0b0b0b">0.86</text>
-<rect x="1024.4" y="463.0" width="70.0" height="18.0" rx="2" fill="#2a78d6"><title>ML-DSA on no crypto: mldsa44-keygen/* takes 32.20 µs with rind, 37.96 µs with aws-lc-rs</title></rect>
-<text x="1059.4" y="476.0" font-size="11" text-anchor="middle" font-weight="normal" fill="#0b0b0b">0.85</text>
-<rect x="1098.4" y="463.0" width="70.0" height="18.0" rx="2" fill="#2a78d6"><title>ML-DSA on armv7: mldsa44-keygen/* takes 135.50 µs with rind, 164.10 µs with aws-lc-rs</title></rect>
-<text x="1133.4" y="476.0" font-size="11" text-anchor="middle" font-weight="normal" fill="#0b0b0b">0.83</text>
-<rect x="1172.4" y="463.0" width="70.0" height="18.0" rx="2" fill="#2a78d6"><title>ML-DSA on armv7 NEON: mldsa44-keygen/* takes 135.30 µs with rind, 161.20 µs with aws-lc-rs</title></rect>
-<text x="1207.4" y="476.0" font-size="11" text-anchor="middle" font-weight="normal" fill="#0b0b0b">0.84</text>
-<rect x="1246.4" y="463.0" width="70.0" height="18.0" rx="2" fill="#8a2f1f"><title>ML-DSA on portable: mldsa44-keygen/* takes 84.17 µs with rind, 82.20 µs with aws-lc-rs</title></rect>
-<text x="1281.4" y="476.0" font-size="11" text-anchor="middle" font-weight="normal" fill="#ffffff">1.02</text>
-<text x="12.0" y="496.0" font-size="12" text-anchor="start" font-weight="normal" fill="#f0efec">RSA signatures</text>
-<rect x="284.4" y="483.0" width="70.0" height="18.0" rx="2" fill="#ec7a63"><title>RSA signatures on x86_64 AVX-512: rsa8192-load/* takes 1.04 ms with rind, 121.80 µs with verified-garbage</title></rect>
-<text x="319.4" y="496.0" font-size="11" text-anchor="middle" font-weight="normal" fill="#0b0b0b">8.51</text>
-<rect x="358.4" y="483.0" width="70.0" height="18.0" rx="2" fill="#ec7a63"><title>RSA signatures on no IFMA: rsa8192-load/* takes 1.03 ms with rind, 121.70 µs with verified-garbage</title></rect>
-<text x="393.4" y="496.0" font-size="11" text-anchor="middle" font-weight="normal" fill="#0b0b0b">8.50</text>
-<rect x="432.4" y="483.0" width="70.0" height="18.0" rx="2" fill="#ec7a63"><title>RSA signatures on no AVX-512: rsa8192-load/* takes 1.04 ms with rind, 121.70 µs with verified-garbage</title></rect>
-<text x="467.4" y="496.0" font-size="11" text-anchor="middle" font-weight="normal" fill="#0b0b0b">8.55</text>
-<rect x="506.4" y="483.0" width="70.0" height="18.0" rx="2" fill="#ec7a63"><title>RSA signatures on no ADX: rsa8192-load/* takes 1.04 ms with rind, 158.20 µs with verified-garbage</title></rect>
-<text x="541.4" y="496.0" font-size="11" text-anchor="middle" font-weight="normal" fill="#0b0b0b">6.56</text>
-<rect x="580.4" y="483.0" width="70.0" height="18.0" rx="2" fill="#ec7a63"><title>RSA signatures on no AVX2: rsa8192-load/* takes 1.02 ms with rind, 223.40 µs with verified-garbage</title></rect>
-<text x="615.4" y="496.0" font-size="11" text-anchor="middle" font-weight="normal" fill="#0b0b0b">4.56</text>
-<rect x="876.4" y="483.0" width="70.0" height="18.0" rx="2" fill="#ec7a63"><title>RSA signatures on aarch64: rsa8192-load/* takes 854.00 µs with rind, 132.30 µs with verified-garbage</title></rect>
-<text x="911.4" y="496.0" font-size="11" text-anchor="middle" font-weight="normal" fill="#0b0b0b">6.46</text>
-<rect x="1024.4" y="483.0" width="70.0" height="18.0" rx="2" fill="#ec7a63"><title>RSA signatures on no crypto: rsa8192-load/* takes 864.10 µs with rind, 132.40 µs with verified-garbage</title></rect>
-<text x="1059.4" y="496.0" font-size="11" text-anchor="middle" font-weight="normal" fill="#0b0b0b">6.53</text>
-<rect x="1098.4" y="483.0" width="70.0" height="18.0" rx="2" fill="#ec7a63"><title>RSA signatures on armv7: rsa2048-load/* takes 314.50 µs with rind, 73.54 µs with verified-garbage</title></rect>
-<text x="1133.4" y="496.0" font-size="11" text-anchor="middle" font-weight="normal" fill="#0b0b0b">4.28</text>
-<rect x="1172.4" y="483.0" width="70.0" height="18.0" rx="2" fill="#ec7a63"><title>RSA signatures on armv7 NEON: rsa2048-load/* takes 314.50 µs with rind, 73.50 µs with verified-garbage</title></rect>
-<text x="1207.4" y="496.0" font-size="11" text-anchor="middle" font-weight="normal" fill="#0b0b0b">4.28</text>
-<rect x="1246.4" y="483.0" width="70.0" height="18.0" rx="2" fill="#2a78d6"><title>RSA signatures on portable: rsa3072-pkcs1-sha256-verify/* takes 64.46 µs with rind, 71.84 µs with aws-lc-rs</title></rect>
-<text x="1281.4" y="496.0" font-size="11" text-anchor="middle" font-weight="normal" fill="#0b0b0b">0.90</text>
-<text x="12.0" y="516.0" font-size="12" text-anchor="start" font-weight="normal" fill="#f0efec">RSA-OAEP</text>
-<rect x="284.4" y="503.0" width="70.0" height="18.0" rx="2" fill="#8a2f1f"><title>RSA-OAEP on x86_64 AVX-512: rsa2048-oaep-sha256-encrypt/* takes 7.02 µs with rind, 6.88 µs with verified-garbage</title></rect>
-<text x="319.4" y="516.0" font-size="11" text-anchor="middle" font-weight="normal" fill="#ffffff">1.02</text>
-<rect x="358.4" y="503.0" width="70.0" height="18.0" rx="2" fill="#8a2f1f"><title>RSA-OAEP on no IFMA: rsa2048-oaep-sha256-decrypt/* takes 526.20 µs with rind, 497.30 µs with verified-garbage</title></rect>
-<text x="393.4" y="516.0" font-size="11" text-anchor="middle" font-weight="normal" fill="#ffffff">1.06</text>
-<rect x="432.4" y="503.0" width="70.0" height="18.0" rx="2" fill="#8a2f1f"><title>RSA-OAEP on no AVX-512: rsa2048-oaep-sha256-decrypt/* takes 526.90 µs with rind, 497.80 µs with aws-lc-rs</title></rect>
-<text x="467.4" y="516.0" font-size="11" text-anchor="middle" font-weight="normal" fill="#ffffff">1.06</text>
-<rect x="506.4" y="503.0" width="70.0" height="18.0" rx="2" fill="#184f95"><title>RSA-OAEP on no ADX: rsa2048-oaep-sha256-decrypt/* takes 488.80 µs with rind, 503.40 µs with aws-lc-rs</title></rect>
-<text x="541.4" y="516.0" font-size="11" text-anchor="middle" font-weight="normal" fill="#ffffff">0.97</text>
-<rect x="580.4" y="503.0" width="70.0" height="18.0" rx="2" fill="#383835"><title>RSA-OAEP on no AVX2: rsa2048-oaep-sha256-decrypt/* takes 889.60 µs with rind, 901.50 µs with aws-lc-rs</title></rect>
-<text x="615.4" y="516.0" font-size="11" text-anchor="middle" font-weight="normal" fill="#ffffff">0.99</text>
-<rect x="876.4" y="503.0" width="70.0" height="18.0" rx="2" fill="#184f95"><title>RSA-OAEP on aarch64: rsa2048-oaep-sha256-encrypt/* takes 16.92 µs with rind, 17.60 µs with verified-garbage</title></rect>
-<text x="911.4" y="516.0" font-size="11" text-anchor="middle" font-weight="normal" fill="#ffffff">0.96</text>
-<rect x="1024.4" y="503.0" width="70.0" height="18.0" rx="2" fill="#184f95"><title>RSA-OAEP on no crypto: rsa2048-oaep-sha256-encrypt/* takes 18.32 µs with rind, 19.22 µs with verified-garbage</title></rect>
-<text x="1059.4" y="516.0" font-size="11" text-anchor="middle" font-weight="normal" fill="#ffffff">0.95</text>
-<rect x="1098.4" y="503.0" width="70.0" height="18.0" rx="2" fill="#184f95"><title>RSA-OAEP on armv7: rsa2048-oaep-sha256-decrypt/* takes 2.54 ms with rind, 2.71 ms with aws-lc-rs</title></rect>
-<text x="1133.4" y="516.0" font-size="11" text-anchor="middle" font-weight="normal" fill="#ffffff">0.94</text>
-<rect x="1172.4" y="503.0" width="70.0" height="18.0" rx="2" fill="#184f95"><title>RSA-OAEP on armv7 NEON: rsa2048-oaep-sha256-decrypt/* takes 2.53 ms with rind, 2.71 ms with aws-lc-rs</title></rect>
-<text x="1207.4" y="516.0" font-size="11" text-anchor="middle" font-weight="normal" fill="#ffffff">0.93</text>
-<rect x="1246.4" y="503.0" width="70.0" height="18.0" rx="2" fill="#2a78d6"><title>RSA-OAEP on portable: rsa2048-oaep-sha256-decrypt/* takes 1.25 ms with rind, 1.53 ms with aws-lc-rs</title></rect>
-<text x="1281.4" y="516.0" font-size="11" text-anchor="middle" font-weight="normal" fill="#0b0b0b">0.82</text>
-<text x="12.0" y="536.0" font-size="12" text-anchor="start" font-weight="normal" fill="#f0efec">HPKE</text>
-<rect x="284.4" y="523.0" width="70.0" height="18.0" rx="2" fill="#6da7ec"><title>HPKE on x86_64 AVX-512: hpke-x25519-setup-sender/* takes 20.37 µs with rind, 30.83 µs with aws-lc-rs</title></rect>
-<text x="319.4" y="536.0" font-size="11" text-anchor="middle" font-weight="normal" fill="#0b0b0b">0.66</text>
-<rect x="580.4" y="523.0" width="70.0" height="18.0" rx="2" fill="#184f95"><title>HPKE on no AVX2: hpke-x25519-setup-sender/* takes 50.16 µs with rind, 53.55 µs with aws-lc-rs</title></rect>
-<text x="615.4" y="536.0" font-size="11" text-anchor="middle" font-weight="normal" fill="#ffffff">0.94</text>
-<rect x="876.4" y="523.0" width="70.0" height="18.0" rx="2" fill="#6da7ec"><title>HPKE on aarch64: hpke-x25519-setup-sender/* takes 36.13 µs with rind, 47.20 µs with aws-lc-rs</title></rect>
-<text x="911.4" y="536.0" font-size="11" text-anchor="middle" font-weight="normal" fill="#0b0b0b">0.77</text>
-<rect x="1024.4" y="523.0" width="70.0" height="18.0" rx="2" fill="#184f95"><title>HPKE on no crypto: hpke-x25519-aes128-gcm-seal/*/1350B takes 6.17 µs with rind, 6.51 µs with aws-lc-rs</title></rect>
+<text x="12.0" y="476.0" font-size="12" text-anchor="start" font-weight="normal" fill="#f0efec">X-Wing</text>
+<text x="12.0" y="496.0" font-size="12" text-anchor="start" font-weight="normal" fill="#f0efec">ML-DSA</text>
+<rect x="284.4" y="483.0" width="70.0" height="18.0" rx="2" fill="#184f95"><title>ML-DSA on x86_64 AVX-512: mldsa87-keygen/* takes 59.89 µs with rind, 64.18 µs with aws-lc-rs</title></rect>
+<text x="319.4" y="496.0" font-size="11" text-anchor="middle" font-weight="normal" fill="#ffffff">0.93</text>
+<rect x="580.4" y="483.0" width="70.0" height="18.0" rx="2" fill="#c4452c"><title>ML-DSA on no AVX2: mldsa44-keygen/* takes 72.50 µs with rind, 62.56 µs with verified-garbage</title></rect>
+<text x="615.4" y="496.0" font-size="11" text-anchor="middle" font-weight="normal" fill="#ffffff">1.16</text>
+<rect x="876.4" y="483.0" width="70.0" height="18.0" rx="2" fill="#6da7ec"><title>ML-DSA on aarch64: mldsa65-keygen/* takes 47.61 µs with rind, 65.87 µs with verified-garbage</title></rect>
+<text x="911.4" y="496.0" font-size="11" text-anchor="middle" font-weight="normal" fill="#0b0b0b">0.72</text>
+<rect x="950.4" y="483.0" width="70.0" height="18.0" rx="2" fill="#2a78d6"><title>ML-DSA on no SHA-3: mldsa44-keygen/* takes 32.23 µs with rind, 37.47 µs with aws-lc-rs</title></rect>
+<text x="985.4" y="496.0" font-size="11" text-anchor="middle" font-weight="normal" fill="#0b0b0b">0.86</text>
+<rect x="1024.4" y="483.0" width="70.0" height="18.0" rx="2" fill="#2a78d6"><title>ML-DSA on no crypto: mldsa44-keygen/* takes 32.20 µs with rind, 37.96 µs with aws-lc-rs</title></rect>
+<text x="1059.4" y="496.0" font-size="11" text-anchor="middle" font-weight="normal" fill="#0b0b0b">0.85</text>
+<rect x="1098.4" y="483.0" width="70.0" height="18.0" rx="2" fill="#2a78d6"><title>ML-DSA on armv7: mldsa44-keygen/* takes 135.50 µs with rind, 164.10 µs with aws-lc-rs</title></rect>
+<text x="1133.4" y="496.0" font-size="11" text-anchor="middle" font-weight="normal" fill="#0b0b0b">0.83</text>
+<rect x="1172.4" y="483.0" width="70.0" height="18.0" rx="2" fill="#2a78d6"><title>ML-DSA on armv7 NEON: mldsa44-keygen/* takes 135.30 µs with rind, 161.20 µs with aws-lc-rs</title></rect>
+<text x="1207.4" y="496.0" font-size="11" text-anchor="middle" font-weight="normal" fill="#0b0b0b">0.84</text>
+<rect x="1246.4" y="483.0" width="70.0" height="18.0" rx="2" fill="#8a2f1f"><title>ML-DSA on portable: mldsa44-keygen/* takes 84.17 µs with rind, 82.20 µs with aws-lc-rs</title></rect>
+<text x="1281.4" y="496.0" font-size="11" text-anchor="middle" font-weight="normal" fill="#ffffff">1.02</text>
+<text x="12.0" y="516.0" font-size="12" text-anchor="start" font-weight="normal" fill="#f0efec">RSA signatures</text>
+<rect x="284.4" y="503.0" width="70.0" height="18.0" rx="2" fill="#ec7a63"><title>RSA signatures on x86_64 AVX-512: rsa8192-load/* takes 1.04 ms with rind, 121.80 µs with verified-garbage</title></rect>
+<text x="319.4" y="516.0" font-size="11" text-anchor="middle" font-weight="normal" fill="#0b0b0b">8.51</text>
+<rect x="358.4" y="503.0" width="70.0" height="18.0" rx="2" fill="#ec7a63"><title>RSA signatures on no IFMA: rsa8192-load/* takes 1.03 ms with rind, 121.70 µs with verified-garbage</title></rect>
+<text x="393.4" y="516.0" font-size="11" text-anchor="middle" font-weight="normal" fill="#0b0b0b">8.50</text>
+<rect x="432.4" y="503.0" width="70.0" height="18.0" rx="2" fill="#ec7a63"><title>RSA signatures on no AVX-512: rsa8192-load/* takes 1.04 ms with rind, 121.70 µs with verified-garbage</title></rect>
+<text x="467.4" y="516.0" font-size="11" text-anchor="middle" font-weight="normal" fill="#0b0b0b">8.55</text>
+<rect x="506.4" y="503.0" width="70.0" height="18.0" rx="2" fill="#ec7a63"><title>RSA signatures on no ADX: rsa8192-load/* takes 1.04 ms with rind, 158.20 µs with verified-garbage</title></rect>
+<text x="541.4" y="516.0" font-size="11" text-anchor="middle" font-weight="normal" fill="#0b0b0b">6.56</text>
+<rect x="580.4" y="503.0" width="70.0" height="18.0" rx="2" fill="#ec7a63"><title>RSA signatures on no AVX2: rsa8192-load/* takes 1.02 ms with rind, 223.40 µs with verified-garbage</title></rect>
+<text x="615.4" y="516.0" font-size="11" text-anchor="middle" font-weight="normal" fill="#0b0b0b">4.56</text>
+<rect x="876.4" y="503.0" width="70.0" height="18.0" rx="2" fill="#ec7a63"><title>RSA signatures on aarch64: rsa8192-load/* takes 854.00 µs with rind, 132.30 µs with verified-garbage</title></rect>
+<text x="911.4" y="516.0" font-size="11" text-anchor="middle" font-weight="normal" fill="#0b0b0b">6.46</text>
+<rect x="1024.4" y="503.0" width="70.0" height="18.0" rx="2" fill="#ec7a63"><title>RSA signatures on no crypto: rsa8192-load/* takes 864.10 µs with rind, 132.40 µs with verified-garbage</title></rect>
+<text x="1059.4" y="516.0" font-size="11" text-anchor="middle" font-weight="normal" fill="#0b0b0b">6.53</text>
+<rect x="1098.4" y="503.0" width="70.0" height="18.0" rx="2" fill="#ec7a63"><title>RSA signatures on armv7: rsa2048-load/* takes 314.50 µs with rind, 73.54 µs with verified-garbage</title></rect>
+<text x="1133.4" y="516.0" font-size="11" text-anchor="middle" font-weight="normal" fill="#0b0b0b">4.28</text>
+<rect x="1172.4" y="503.0" width="70.0" height="18.0" rx="2" fill="#ec7a63"><title>RSA signatures on armv7 NEON: rsa2048-load/* takes 314.50 µs with rind, 73.50 µs with verified-garbage</title></rect>
+<text x="1207.4" y="516.0" font-size="11" text-anchor="middle" font-weight="normal" fill="#0b0b0b">4.28</text>
+<rect x="1246.4" y="503.0" width="70.0" height="18.0" rx="2" fill="#2a78d6"><title>RSA signatures on portable: rsa3072-pkcs1-sha256-verify/* takes 64.46 µs with rind, 71.84 µs with aws-lc-rs</title></rect>
+<text x="1281.4" y="516.0" font-size="11" text-anchor="middle" font-weight="normal" fill="#0b0b0b">0.90</text>
+<text x="12.0" y="536.0" font-size="12" text-anchor="start" font-weight="normal" fill="#f0efec">RSA-OAEP</text>
+<rect x="284.4" y="523.0" width="70.0" height="18.0" rx="2" fill="#8a2f1f"><title>RSA-OAEP on x86_64 AVX-512: rsa2048-oaep-sha256-encrypt/* takes 7.02 µs with rind, 6.88 µs with verified-garbage</title></rect>
+<text x="319.4" y="536.0" font-size="11" text-anchor="middle" font-weight="normal" fill="#ffffff">1.02</text>
+<rect x="358.4" y="523.0" width="70.0" height="18.0" rx="2" fill="#8a2f1f"><title>RSA-OAEP on no IFMA: rsa2048-oaep-sha256-decrypt/* takes 526.20 µs with rind, 497.30 µs with verified-garbage</title></rect>
+<text x="393.4" y="536.0" font-size="11" text-anchor="middle" font-weight="normal" fill="#ffffff">1.06</text>
+<rect x="432.4" y="523.0" width="70.0" height="18.0" rx="2" fill="#8a2f1f"><title>RSA-OAEP on no AVX-512: rsa2048-oaep-sha256-decrypt/* takes 526.90 µs with rind, 497.80 µs with aws-lc-rs</title></rect>
+<text x="467.4" y="536.0" font-size="11" text-anchor="middle" font-weight="normal" fill="#ffffff">1.06</text>
+<rect x="506.4" y="523.0" width="70.0" height="18.0" rx="2" fill="#184f95"><title>RSA-OAEP on no ADX: rsa2048-oaep-sha256-decrypt/* takes 488.80 µs with rind, 503.40 µs with aws-lc-rs</title></rect>
+<text x="541.4" y="536.0" font-size="11" text-anchor="middle" font-weight="normal" fill="#ffffff">0.97</text>
+<rect x="580.4" y="523.0" width="70.0" height="18.0" rx="2" fill="#383835"><title>RSA-OAEP on no AVX2: rsa2048-oaep-sha256-decrypt/* takes 889.60 µs with rind, 901.50 µs with aws-lc-rs</title></rect>
+<text x="615.4" y="536.0" font-size="11" text-anchor="middle" font-weight="normal" fill="#ffffff">0.99</text>
+<rect x="876.4" y="523.0" width="70.0" height="18.0" rx="2" fill="#184f95"><title>RSA-OAEP on aarch64: rsa2048-oaep-sha256-encrypt/* takes 16.92 µs with rind, 17.60 µs with verified-garbage</title></rect>
+<text x="911.4" y="536.0" font-size="11" text-anchor="middle" font-weight="normal" fill="#ffffff">0.96</text>
+<rect x="1024.4" y="523.0" width="70.0" height="18.0" rx="2" fill="#184f95"><title>RSA-OAEP on no crypto: rsa2048-oaep-sha256-encrypt/* takes 18.32 µs with rind, 19.22 µs with verified-garbage</title></rect>
 <text x="1059.4" y="536.0" font-size="11" text-anchor="middle" font-weight="normal" fill="#ffffff">0.95</text>
-<rect x="1098.4" y="523.0" width="70.0" height="18.0" rx="2" fill="#6da7ec"><title>HPKE on armv7: hpke-x25519-aes128-gcm-seal/*/1350B takes 785 ns with rind, 1.23 µs with aws-lc-rs</title></rect>
-<text x="1133.4" y="536.0" font-size="11" text-anchor="middle" font-weight="normal" fill="#0b0b0b">0.64</text>
-<rect x="1172.4" y="523.0" width="70.0" height="18.0" rx="2" fill="#184f95"><title>HPKE on armv7 NEON: hpke-x25519-aes128-gcm-seal/*/1350B takes 7.10 µs with rind, 7.66 µs with aws-lc-rs</title></rect>
+<rect x="1098.4" y="523.0" width="70.0" height="18.0" rx="2" fill="#184f95"><title>RSA-OAEP on armv7: rsa2048-oaep-sha256-decrypt/* takes 2.54 ms with rind, 2.71 ms with aws-lc-rs</title></rect>
+<text x="1133.4" y="536.0" font-size="11" text-anchor="middle" font-weight="normal" fill="#ffffff">0.94</text>
+<rect x="1172.4" y="523.0" width="70.0" height="18.0" rx="2" fill="#184f95"><title>RSA-OAEP on armv7 NEON: rsa2048-oaep-sha256-decrypt/* takes 2.53 ms with rind, 2.71 ms with aws-lc-rs</title></rect>
 <text x="1207.4" y="536.0" font-size="11" text-anchor="middle" font-weight="normal" fill="#ffffff">0.93</text>
-<rect x="1246.4" y="523.0" width="70.0" height="18.0" rx="2" fill="#2a78d6"><title>HPKE on portable: hpke-x25519-aes128-gcm-seal/*/1350B takes 10.77 µs with rind, 12.22 µs with aws-lc-rs</title></rect>
-<text x="1281.4" y="536.0" font-size="11" text-anchor="middle" font-weight="normal" fill="#0b0b0b">0.88</text>
-<text x="12.0" y="556.0" font-size="12" text-anchor="start" font-weight="normal" fill="#f0efec">JSON Web Tokens</text>
-<rect x="284.4" y="543.0" width="70.0" height="18.0" rx="2" fill="#6da7ec"><title>JSON Web Tokens on x86_64 AVX-512: jwt-eddsa-verify/*/token takes 23.23 µs with rind, 31.11 µs with aws-lc-rs</title></rect>
-<text x="319.4" y="556.0" font-size="11" text-anchor="middle" font-weight="normal" fill="#0b0b0b">0.75</text>
-<rect x="580.4" y="543.0" width="70.0" height="18.0" rx="2" fill="#8a2f1f"><title>JSON Web Tokens on no AVX2: jwt-es256-verify/*/token takes 66.89 µs with rind, 64.15 µs with aws-lc-rs</title></rect>
-<text x="615.4" y="556.0" font-size="11" text-anchor="middle" font-weight="normal" fill="#ffffff">1.04</text>
-<rect x="876.4" y="543.0" width="70.0" height="18.0" rx="2" fill="#2a78d6"><title>JSON Web Tokens on aarch64: jwt-es256-verify/*/token takes 45.91 µs with rind, 53.18 µs with aws-lc-rs</title></rect>
-<text x="911.4" y="556.0" font-size="11" text-anchor="middle" font-weight="normal" fill="#0b0b0b">0.86</text>
-<rect x="1024.4" y="543.0" width="70.0" height="18.0" rx="2" fill="#184f95"><title>JSON Web Tokens on no crypto: jwt-es256-sign/*/token takes 26.58 µs with rind, 28.58 µs with aws-lc-rs</title></rect>
-<text x="1059.4" y="556.0" font-size="11" text-anchor="middle" font-weight="normal" fill="#ffffff">0.93</text>
-<rect x="1098.4" y="543.0" width="70.0" height="18.0" rx="2" fill="#184f95"><title>JSON Web Tokens on armv7: jwt-rs256-verify/*/token takes 70.85 µs with rind, 74.83 µs with aws-lc-rs</title></rect>
-<text x="1133.4" y="556.0" font-size="11" text-anchor="middle" font-weight="normal" fill="#ffffff">0.95</text>
-<rect x="1172.4" y="543.0" width="70.0" height="18.0" rx="2" fill="#184f95"><title>JSON Web Tokens on armv7 NEON: jwt-rs256-verify/*/token takes 71.21 µs with rind, 75.63 µs with aws-lc-rs</title></rect>
-<text x="1207.4" y="556.0" font-size="11" text-anchor="middle" font-weight="normal" fill="#ffffff">0.94</text>
-<rect x="1246.4" y="543.0" width="70.0" height="18.0" rx="2" fill="#2a78d6"><title>JSON Web Tokens on portable: jwt-rs256-verify/*/token takes 32.30 µs with rind, 38.71 µs with aws-lc-rs</title></rect>
-<text x="1281.4" y="556.0" font-size="11" text-anchor="middle" font-weight="normal" fill="#0b0b0b">0.83</text>
-<text x="12.0" y="576.0" font-size="12" text-anchor="start" font-weight="normal" fill="#f0efec">rind-rustls handshakes</text>
-<rect x="284.4" y="563.0" width="70.0" height="18.0" rx="2" fill="#2a78d6"><title>rind-rustls handshakes on x86_64 AVX-512: rustls-full-handshake-key/rsa-4096/* takes 1.50 ms with rind, 1.76 ms with aws-lc-rs</title></rect>
-<text x="319.4" y="576.0" font-size="11" text-anchor="middle" font-weight="normal" fill="#0b0b0b">0.85</text>
-<rect x="580.4" y="563.0" width="70.0" height="18.0" rx="2" fill="#383835"><title>rind-rustls handshakes on no AVX2: rustls-full-handshake-key/rsa-4096/* takes 6.90 ms with rind, 7.03 ms with aws-lc-rs</title></rect>
-<text x="615.4" y="576.0" font-size="11" text-anchor="middle" font-weight="normal" fill="#ffffff">0.98</text>
-<rect x="876.4" y="563.0" width="70.0" height="18.0" rx="2" fill="#184f95"><title>rind-rustls handshakes on aarch64: rustls-full-handshake-key/rsa-4096/* takes 4.91 ms with rind, 5.41 ms with ring</title></rect>
-<text x="911.4" y="576.0" font-size="11" text-anchor="middle" font-weight="normal" fill="#ffffff">0.91</text>
-<rect x="1024.4" y="563.0" width="70.0" height="18.0" rx="2" fill="#6da7ec"><title>rind-rustls handshakes on no crypto: rustls-full-handshake-group/x25519mlkem768/* takes 364.60 µs with rind, 458.50 µs with aws-lc-rs</title></rect>
-<text x="1059.4" y="576.0" font-size="11" text-anchor="middle" font-weight="normal" fill="#0b0b0b">0.80</text>
-<rect x="1098.4" y="563.0" width="70.0" height="18.0" rx="2" fill="#184f95"><title>rind-rustls handshakes on armv7: rustls-full-handshake-key/rsa-4096/* takes 16.96 ms with rind, 18.00 ms with ring</title></rect>
-<text x="1133.4" y="576.0" font-size="11" text-anchor="middle" font-weight="normal" fill="#ffffff">0.94</text>
-<rect x="1172.4" y="563.0" width="70.0" height="18.0" rx="2" fill="#184f95"><title>rind-rustls handshakes on armv7 NEON: rustls-full-handshake-key/rsa-4096/* takes 17.01 ms with rind, 18.13 ms with aws-lc-rs</title></rect>
+<rect x="1246.4" y="523.0" width="70.0" height="18.0" rx="2" fill="#2a78d6"><title>RSA-OAEP on portable: rsa2048-oaep-sha256-decrypt/* takes 1.25 ms with rind, 1.53 ms with aws-lc-rs</title></rect>
+<text x="1281.4" y="536.0" font-size="11" text-anchor="middle" font-weight="normal" fill="#0b0b0b">0.82</text>
+<text x="12.0" y="556.0" font-size="12" text-anchor="start" font-weight="normal" fill="#f0efec">HPKE</text>
+<rect x="284.4" y="543.0" width="70.0" height="18.0" rx="2" fill="#6da7ec"><title>HPKE on x86_64 AVX-512: hpke-x25519-setup-sender/* takes 20.37 µs with rind, 30.83 µs with aws-lc-rs</title></rect>
+<text x="319.4" y="556.0" font-size="11" text-anchor="middle" font-weight="normal" fill="#0b0b0b">0.66</text>
+<rect x="580.4" y="543.0" width="70.0" height="18.0" rx="2" fill="#184f95"><title>HPKE on no AVX2: hpke-x25519-setup-sender/* takes 50.16 µs with rind, 53.55 µs with aws-lc-rs</title></rect>
+<text x="615.4" y="556.0" font-size="11" text-anchor="middle" font-weight="normal" fill="#ffffff">0.94</text>
+<rect x="876.4" y="543.0" width="70.0" height="18.0" rx="2" fill="#6da7ec"><title>HPKE on aarch64: hpke-x25519-setup-sender/* takes 36.13 µs with rind, 47.20 µs with aws-lc-rs</title></rect>
+<text x="911.4" y="556.0" font-size="11" text-anchor="middle" font-weight="normal" fill="#0b0b0b">0.77</text>
+<rect x="1024.4" y="543.0" width="70.0" height="18.0" rx="2" fill="#184f95"><title>HPKE on no crypto: hpke-x25519-aes128-gcm-seal/*/1350B takes 6.17 µs with rind, 6.51 µs with aws-lc-rs</title></rect>
+<text x="1059.4" y="556.0" font-size="11" text-anchor="middle" font-weight="normal" fill="#ffffff">0.95</text>
+<rect x="1098.4" y="543.0" width="70.0" height="18.0" rx="2" fill="#6da7ec"><title>HPKE on armv7: hpke-x25519-aes128-gcm-seal/*/1350B takes 785 ns with rind, 1.23 µs with aws-lc-rs</title></rect>
+<text x="1133.4" y="556.0" font-size="11" text-anchor="middle" font-weight="normal" fill="#0b0b0b">0.64</text>
+<rect x="1172.4" y="543.0" width="70.0" height="18.0" rx="2" fill="#184f95"><title>HPKE on armv7 NEON: hpke-x25519-aes128-gcm-seal/*/1350B takes 7.10 µs with rind, 7.66 µs with aws-lc-rs</title></rect>
+<text x="1207.4" y="556.0" font-size="11" text-anchor="middle" font-weight="normal" fill="#ffffff">0.93</text>
+<rect x="1246.4" y="543.0" width="70.0" height="18.0" rx="2" fill="#2a78d6"><title>HPKE on portable: hpke-x25519-aes128-gcm-seal/*/1350B takes 10.77 µs with rind, 12.22 µs with aws-lc-rs</title></rect>
+<text x="1281.4" y="556.0" font-size="11" text-anchor="middle" font-weight="normal" fill="#0b0b0b">0.88</text>
+<text x="12.0" y="576.0" font-size="12" text-anchor="start" font-weight="normal" fill="#f0efec">JSON Web Tokens</text>
+<rect x="284.4" y="563.0" width="70.0" height="18.0" rx="2" fill="#6da7ec"><title>JSON Web Tokens on x86_64 AVX-512: jwt-eddsa-verify/*/token takes 23.23 µs with rind, 31.11 µs with aws-lc-rs</title></rect>
+<text x="319.4" y="576.0" font-size="11" text-anchor="middle" font-weight="normal" fill="#0b0b0b">0.75</text>
+<rect x="580.4" y="563.0" width="70.0" height="18.0" rx="2" fill="#8a2f1f"><title>JSON Web Tokens on no AVX2: jwt-es256-verify/*/token takes 66.89 µs with rind, 64.15 µs with aws-lc-rs</title></rect>
+<text x="615.4" y="576.0" font-size="11" text-anchor="middle" font-weight="normal" fill="#ffffff">1.04</text>
+<rect x="876.4" y="563.0" width="70.0" height="18.0" rx="2" fill="#2a78d6"><title>JSON Web Tokens on aarch64: jwt-es256-verify/*/token takes 45.91 µs with rind, 53.18 µs with aws-lc-rs</title></rect>
+<text x="911.4" y="576.0" font-size="11" text-anchor="middle" font-weight="normal" fill="#0b0b0b">0.86</text>
+<rect x="1024.4" y="563.0" width="70.0" height="18.0" rx="2" fill="#184f95"><title>JSON Web Tokens on no crypto: jwt-es256-sign/*/token takes 26.58 µs with rind, 28.58 µs with aws-lc-rs</title></rect>
+<text x="1059.4" y="576.0" font-size="11" text-anchor="middle" font-weight="normal" fill="#ffffff">0.93</text>
+<rect x="1098.4" y="563.0" width="70.0" height="18.0" rx="2" fill="#184f95"><title>JSON Web Tokens on armv7: jwt-rs256-verify/*/token takes 70.85 µs with rind, 74.83 µs with aws-lc-rs</title></rect>
+<text x="1133.4" y="576.0" font-size="11" text-anchor="middle" font-weight="normal" fill="#ffffff">0.95</text>
+<rect x="1172.4" y="563.0" width="70.0" height="18.0" rx="2" fill="#184f95"><title>JSON Web Tokens on armv7 NEON: jwt-rs256-verify/*/token takes 71.21 µs with rind, 75.63 µs with aws-lc-rs</title></rect>
 <text x="1207.4" y="576.0" font-size="11" text-anchor="middle" font-weight="normal" fill="#ffffff">0.94</text>
-<rect x="1246.4" y="563.0" width="70.0" height="18.0" rx="2" fill="#2a78d6"><title>rind-rustls handshakes on portable: rustls-full-handshake-key/ecdsa-p521/* takes 2.06 ms with rind, 2.34 ms with aws-lc-rs</title></rect>
-<text x="1281.4" y="576.0" font-size="11" text-anchor="middle" font-weight="normal" fill="#0b0b0b">0.88</text>
-<text x="12.0" y="596.0" font-size="12" text-anchor="start" font-weight="normal" fill="#f0efec">rind-rustls 1 MB transfer</text>
-<rect x="284.4" y="583.0" width="70.0" height="18.0" rx="2" fill="#383835"><title>rind-rustls 1 MB transfer on x86_64 AVX-512: rustls-bulk/chacha20poly1305/* takes 976.60 µs with rind, 969.00 µs with ring</title></rect>
-<text x="319.4" y="596.0" font-size="11" text-anchor="middle" font-weight="normal" fill="#ffffff">1.01</text>
-<rect x="580.4" y="583.0" width="70.0" height="18.0" rx="2" fill="#383835"><title>rind-rustls 1 MB transfer on no AVX2: rustls-bulk/aes256-gcm/* takes 714.60 µs with rind, 710.00 µs with aws-lc-rs</title></rect>
-<text x="615.4" y="596.0" font-size="11" text-anchor="middle" font-weight="normal" fill="#ffffff">1.01</text>
-<rect x="876.4" y="583.0" width="70.0" height="18.0" rx="2" fill="#2a78d6"><title>rind-rustls 1 MB transfer on aarch64: rustls-bulk/chacha20poly1305/* takes 1.61 ms with rind, 1.94 ms with ring</title></rect>
-<text x="911.4" y="596.0" font-size="11" text-anchor="middle" font-weight="normal" fill="#0b0b0b">0.83</text>
-<rect x="1024.4" y="583.0" width="70.0" height="18.0" rx="2" fill="#383835"><title>rind-rustls 1 MB transfer on no crypto: rustls-bulk/chacha20poly1305/* takes 1.94 ms with rind, 1.95 ms with aws-lc-rs</title></rect>
-<text x="1059.4" y="596.0" font-size="11" text-anchor="middle" font-weight="normal" fill="#ffffff">1.00</text>
-<rect x="1098.4" y="583.0" width="70.0" height="18.0" rx="2" fill="#383835"><title>rind-rustls 1 MB transfer on armv7: rustls-bulk/chacha20poly1305/* takes 3.28 ms with rind, 3.29 ms with aws-lc-rs</title></rect>
-<text x="1133.4" y="596.0" font-size="11" text-anchor="middle" font-weight="normal" fill="#ffffff">1.00</text>
-<rect x="1172.4" y="583.0" width="70.0" height="18.0" rx="2" fill="#383835"><title>rind-rustls 1 MB transfer on armv7 NEON: rustls-bulk/aes128-gcm/* takes 10.07 ms with rind, 10.06 ms with aws-lc-rs</title></rect>
-<text x="1207.4" y="596.0" font-size="11" text-anchor="middle" font-weight="normal" fill="#ffffff">1.00</text>
-<rect x="1246.4" y="583.0" width="70.0" height="18.0" rx="2" fill="#8a2f1f"><title>rind-rustls 1 MB transfer on portable: rustls-bulk/aes256-gcm/* takes 19.42 ms with rind, 17.81 ms with aws-lc-rs</title></rect>
-<text x="1281.4" y="596.0" font-size="11" text-anchor="middle" font-weight="normal" fill="#ffffff">1.09</text>
-<text x="12.0" y="616.0" font-size="12" text-anchor="start" font-weight="normal" fill="#f0efec">rind-rustls small records</text>
-<text x="12.0" y="636.0" font-size="12" text-anchor="start" font-weight="normal" fill="#f0efec">Blind RSA</text>
-<text x="12.0" y="656.0" font-size="12" text-anchor="start" font-weight="normal" fill="#f0efec">OPRF, VOPRF</text>
-<text x="12.0" y="676.0" font-size="12" text-anchor="start" font-weight="normal" fill="#f0efec">ECVRF</text>
-<text x="12.0" y="696.0" font-size="12" text-anchor="start" font-weight="normal" fill="#f0efec">SPAKE2+</text>
-<text x="12.0" y="716.0" font-size="12" text-anchor="start" font-weight="normal" fill="#f0efec">Argon2id</text>
-<text x="12.0" y="736.0" font-size="12" text-anchor="start" font-weight="normal" fill="#f0efec">SLH-DSA</text>
+<rect x="1246.4" y="563.0" width="70.0" height="18.0" rx="2" fill="#2a78d6"><title>JSON Web Tokens on portable: jwt-rs256-verify/*/token takes 32.30 µs with rind, 38.71 µs with aws-lc-rs</title></rect>
+<text x="1281.4" y="576.0" font-size="11" text-anchor="middle" font-weight="normal" fill="#0b0b0b">0.83</text>
+<text x="12.0" y="596.0" font-size="12" text-anchor="start" font-weight="normal" fill="#f0efec">rind-rustls handshakes</text>
+<rect x="284.4" y="583.0" width="70.0" height="18.0" rx="2" fill="#2a78d6"><title>rind-rustls handshakes on x86_64 AVX-512: rustls-full-handshake-key/rsa-4096/* takes 1.50 ms with rind, 1.76 ms with aws-lc-rs</title></rect>
+<text x="319.4" y="596.0" font-size="11" text-anchor="middle" font-weight="normal" fill="#0b0b0b">0.85</text>
+<rect x="580.4" y="583.0" width="70.0" height="18.0" rx="2" fill="#383835"><title>rind-rustls handshakes on no AVX2: rustls-full-handshake-key/rsa-4096/* takes 6.90 ms with rind, 7.03 ms with aws-lc-rs</title></rect>
+<text x="615.4" y="596.0" font-size="11" text-anchor="middle" font-weight="normal" fill="#ffffff">0.98</text>
+<rect x="876.4" y="583.0" width="70.0" height="18.0" rx="2" fill="#184f95"><title>rind-rustls handshakes on aarch64: rustls-full-handshake-key/rsa-4096/* takes 4.91 ms with rind, 5.41 ms with ring</title></rect>
+<text x="911.4" y="596.0" font-size="11" text-anchor="middle" font-weight="normal" fill="#ffffff">0.91</text>
+<rect x="1024.4" y="583.0" width="70.0" height="18.0" rx="2" fill="#6da7ec"><title>rind-rustls handshakes on no crypto: rustls-full-handshake-group/x25519mlkem768/* takes 364.60 µs with rind, 458.50 µs with aws-lc-rs</title></rect>
+<text x="1059.4" y="596.0" font-size="11" text-anchor="middle" font-weight="normal" fill="#0b0b0b">0.80</text>
+<rect x="1098.4" y="583.0" width="70.0" height="18.0" rx="2" fill="#184f95"><title>rind-rustls handshakes on armv7: rustls-full-handshake-key/rsa-4096/* takes 16.96 ms with rind, 18.00 ms with ring</title></rect>
+<text x="1133.4" y="596.0" font-size="11" text-anchor="middle" font-weight="normal" fill="#ffffff">0.94</text>
+<rect x="1172.4" y="583.0" width="70.0" height="18.0" rx="2" fill="#184f95"><title>rind-rustls handshakes on armv7 NEON: rustls-full-handshake-key/rsa-4096/* takes 17.01 ms with rind, 18.13 ms with aws-lc-rs</title></rect>
+<text x="1207.4" y="596.0" font-size="11" text-anchor="middle" font-weight="normal" fill="#ffffff">0.94</text>
+<rect x="1246.4" y="583.0" width="70.0" height="18.0" rx="2" fill="#2a78d6"><title>rind-rustls handshakes on portable: rustls-full-handshake-key/ecdsa-p521/* takes 2.06 ms with rind, 2.34 ms with aws-lc-rs</title></rect>
+<text x="1281.4" y="596.0" font-size="11" text-anchor="middle" font-weight="normal" fill="#0b0b0b">0.88</text>
+<text x="12.0" y="616.0" font-size="12" text-anchor="start" font-weight="normal" fill="#f0efec">rind-rustls 1 MB transfer</text>
+<rect x="284.4" y="603.0" width="70.0" height="18.0" rx="2" fill="#383835"><title>rind-rustls 1 MB transfer on x86_64 AVX-512: rustls-bulk/chacha20poly1305/* takes 976.60 µs with rind, 969.00 µs with ring</title></rect>
+<text x="319.4" y="616.0" font-size="11" text-anchor="middle" font-weight="normal" fill="#ffffff">1.01</text>
+<rect x="580.4" y="603.0" width="70.0" height="18.0" rx="2" fill="#383835"><title>rind-rustls 1 MB transfer on no AVX2: rustls-bulk/aes256-gcm/* takes 714.60 µs with rind, 710.00 µs with aws-lc-rs</title></rect>
+<text x="615.4" y="616.0" font-size="11" text-anchor="middle" font-weight="normal" fill="#ffffff">1.01</text>
+<rect x="876.4" y="603.0" width="70.0" height="18.0" rx="2" fill="#2a78d6"><title>rind-rustls 1 MB transfer on aarch64: rustls-bulk/chacha20poly1305/* takes 1.61 ms with rind, 1.94 ms with ring</title></rect>
+<text x="911.4" y="616.0" font-size="11" text-anchor="middle" font-weight="normal" fill="#0b0b0b">0.83</text>
+<rect x="1024.4" y="603.0" width="70.0" height="18.0" rx="2" fill="#383835"><title>rind-rustls 1 MB transfer on no crypto: rustls-bulk/chacha20poly1305/* takes 1.94 ms with rind, 1.95 ms with aws-lc-rs</title></rect>
+<text x="1059.4" y="616.0" font-size="11" text-anchor="middle" font-weight="normal" fill="#ffffff">1.00</text>
+<rect x="1098.4" y="603.0" width="70.0" height="18.0" rx="2" fill="#383835"><title>rind-rustls 1 MB transfer on armv7: rustls-bulk/chacha20poly1305/* takes 3.28 ms with rind, 3.29 ms with aws-lc-rs</title></rect>
+<text x="1133.4" y="616.0" font-size="11" text-anchor="middle" font-weight="normal" fill="#ffffff">1.00</text>
+<rect x="1172.4" y="603.0" width="70.0" height="18.0" rx="2" fill="#383835"><title>rind-rustls 1 MB transfer on armv7 NEON: rustls-bulk/aes128-gcm/* takes 10.07 ms with rind, 10.06 ms with aws-lc-rs</title></rect>
+<text x="1207.4" y="616.0" font-size="11" text-anchor="middle" font-weight="normal" fill="#ffffff">1.00</text>
+<rect x="1246.4" y="603.0" width="70.0" height="18.0" rx="2" fill="#8a2f1f"><title>rind-rustls 1 MB transfer on portable: rustls-bulk/aes256-gcm/* takes 19.42 ms with rind, 17.81 ms with aws-lc-rs</title></rect>
+<text x="1281.4" y="616.0" font-size="11" text-anchor="middle" font-weight="normal" fill="#ffffff">1.09</text>
+<text x="12.0" y="636.0" font-size="12" text-anchor="start" font-weight="normal" fill="#f0efec">rind-rustls small records</text>
+<text x="12.0" y="656.0" font-size="12" text-anchor="start" font-weight="normal" fill="#f0efec">Blind RSA</text>
+<text x="12.0" y="676.0" font-size="12" text-anchor="start" font-weight="normal" fill="#f0efec">OPRF, VOPRF</text>
+<text x="12.0" y="696.0" font-size="12" text-anchor="start" font-weight="normal" fill="#f0efec">ECVRF</text>
+<text x="12.0" y="716.0" font-size="12" text-anchor="start" font-weight="normal" fill="#f0efec">SPAKE2+</text>
+<text x="12.0" y="736.0" font-size="12" text-anchor="start" font-weight="normal" fill="#f0efec">Argon2id</text>
+<text x="12.0" y="756.0" font-size="12" text-anchor="start" font-weight="normal" fill="#f0efec">SLH-DSA</text>
 </svg>

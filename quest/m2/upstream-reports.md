@@ -16,7 +16,11 @@ Extended with the maintainer on 2026-11-13: ✅ once rind is complete enough, fi
 - Recheck each bug against the upstream's current release first, and search for an existing report, before drafting.
 - For each fork, drop from the offer what upstream has merged since, and group the rest the way upstream would review it, such as s2n-bignum's model additions apart from rind's specs. The issue offers PRs; it does not open them.
 - Decided 2026-11-18 (maintainer, /quest-complete): ✅ not yet (rejected: start reporting now); ask again once rind 0.4 ships, so reports cite a released version. The benchmark report refresh, the other condition, landed in [kixel-ai/rind#619](https://github.com/kixel-ai/rind/pull/619).
+- Decided 2026-11-29 (maintainer, after 0.4.0 shipped, on [kixel-ai/rind#897](https://github.com/kixel-ai/rind/pull/897)): ✅ still not yet (rejected: start reporting now). Ask again once rind 0.5 ships (agent's choice, since the maintainer named no trigger).
+- The drafts, and the triage of every entry, are in [`admin/upstream-report-drafts.md`](/admin/upstream-report-drafts.md), from steelhead99x's research ([steelhead99x/rind#161](https://github.com/steelhead99x/rind/pull/161)), rechecked on 2026-11-29. Recheck each draft against upstream on the day it is posted, link the issue from its entry, and delete the file once every draft is posted or dropped.
 
 ## Waiting
 
-- Maintainer: say rind is mature enough to start reporting upstream. An agent can't judge this; it is the maintainer's view of rind's standing. Not yet, as of 2026-11-18: ask again once [rind 0.4 ships](/quest/m2/api/release-0.4.md). Clear it by removing this item.
+- Maintainer: is rind mature enough to start reporting upstream? An agent can't judge this; it is the maintainer's view of rind's standing. It was not yet on 2026-11-18 and again on 2026-11-29, after 0.4.0 shipped; ask again once rind 0.5 ships. The Tier 1 drafts in `admin/upstream-report-drafts.md` (Valgrind, cpufeatures, aws-lc's acvptool, BINSEC, rust-lang/rust) are ready for the maintainer to read.
+  - Not yet (Recommended) - the latest answer; the drafts wait in the tree and get rechecked when this is asked again
+  - Start with Tier 1 - approve each of the five Tier 1 drafts' text, then post them

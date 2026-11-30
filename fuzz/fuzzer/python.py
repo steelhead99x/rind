@@ -20,8 +20,7 @@ import _rind
 
 ALLOWED = (_rind.Error, TypeError, ValueError, OverflowError)
 
-# RSA key generation takes seconds, so it is left out. The names carry their
-# module, since `ecdsa`, `ed25519`, and `rsa` each have a `KeyPair`.
+# RSA key generation takes seconds, so it is left out.
 SLOW = {"pyrind.rsa.KeyPair.generate", "pyrind.rsa.DecryptingKey.generate"}
 
 

@@ -361,6 +361,18 @@ impl HaveSha256 {
     }
 }
 
+/// Proof that the CPU has AVX-512F, all Argon2's AVX-512 fill uses, and what
+/// `HaveAvx2` proves, which every such CPU has, so that denying AVX2 or SSSE3
+/// denies it too, as it does rind's other AVX-512 paths.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct HaveAvx512ForArgon2(());
+
+impl HaveAvx512ForArgon2 {
+    pub(crate) fn check() -> Option<Self> {
+        has(AVX2_KERNELS | AVX512F).then_some(Self(()))
+    }
+}
+
 /// Proof that the CPU has AVX2, and the BMI1, BMI2, POPCNT, and SSSE3 that
 /// rind's AVX2 kernels also use: ChaCha20, SHA-1, SHA-2, ML-KEM, the 4-way
 /// Keccak-f, and the constant-time table selects.
@@ -374,6 +386,17 @@ pub(crate) struct HaveAvx2(());
 impl HaveAvx2 {
     pub(crate) fn check() -> Option<Self> {
         has(AVX2_KERNELS).then_some(Self(()))
+    }
+
+    /// As [`check`](Self::check), but only where curve25519-dalek's AVX2
+    /// formulas multiply an edwards25519 point in constant time faster than
+    /// s2n-bignum's routines: without ADX, and on AMD's family 19h without
+    /// AVX-512, which is Zen 3, or a Zen 4 whose hypervisor hides AVX-512,
+    /// which nobody has measured. With ADX they measured slower on Zen 5 and
+    /// Arrow Lake.
+    pub(crate) fn check_edwards25519_mul() -> Option<Self> {
+        let fastest = !has(BMI2 | ADX) || (has(FAMILY_19H) && !has(AVX512F));
+        fastest.then(Self::check).flatten()
     }
 }
 
@@ -747,7 +770,10 @@ struct Registers {
 }
 
 /// Reads the registers `decode` reads.
-#[allow(unused_unsafe)]
+#[allow(
+    unused_unsafe,
+    reason = "`__cpuid` is safe from Rust 1.94 but `unsafe` on the 1.90 MSRV"
+)]
 fn registers() -> Registers {
     let mut found = Registers::default();
     // An SGX enclave cannot trust `cpuid`, so `std` reports nothing there.
@@ -796,6 +822,10 @@ fn decode(r: Registers) -> u32 {
     };
     set(r.intel, INTEL);
     // The family is leaf 1's EAX bits 11:8, plus bits 27:20 where those are 0xf.
+    #[expect(
+        clippy::arithmetic_side_effects,
+        reason = "a 4-bit and an 8-bit field sum below 2^9"
+    )]
     let family = (r.eax1 >> 8 & 0xf)
         + if r.eax1 >> 8 & 0xf == 0xf {
             r.eax1 >> 20 & 0xff
@@ -862,8 +892,10 @@ fn decode(r: Registers) -> u32 {
 #[target_feature(enable = "sse")]
 #[inline]
 pub(crate) fn prefetch<T>(table: &[T], stride: usize) {
-    // `_mm_prefetch` is safe on newer Rust but `unsafe` on the 1.90 MSRV.
-    #[allow(unused_unsafe)]
+    #[allow(
+        unused_unsafe,
+        reason = "`_mm_prefetch` is safe on newer Rust but `unsafe` on the 1.90 MSRV"
+    )]
     // SAFETY: a prefetch never faults and is not architecturally visible.
     unsafe {
         _mm_prefetch(table.as_ptr().cast(), _MM_HINT_T0);
@@ -1331,6 +1363,10 @@ mod tests {
                 HaveAesHardware::check().is_some(),
                 available!("aes", "pclmulqdq", "ssse3", "sse4.1"),
             ),
+            (
+                HaveAvx512ForArgon2::check().is_some(),
+                available!("avx", "avx2", "bmi1", "bmi2", "popcnt", "ssse3", "avx512f"),
+            ),
             (HaveAvx::check().is_some(), available!("avx", "ssse3")),
             (HaveSsse3::check().is_some(), available!("ssse3")),
             (HaveSse41::check().is_some(), available!("ssse3", "sse4.1")),
@@ -1357,8 +1393,11 @@ mod tests {
             assert_eq!(check, expected, "check {i}");
         }
 
+        #[allow(
+            unused_unsafe,
+            reason = "`__cpuid` is safe from Rust 1.94 but `unsafe` on the 1.90 MSRV"
+        )]
         // SAFETY: every x86_64 CPU has `cpuid`.
-        #[allow(unused_unsafe)]
         let id = unsafe { __cpuid(0) };
         let vendor = [id.ebx, id.edx, id.ecx].map(u32::to_le_bytes);
         assert_eq!(

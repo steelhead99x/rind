@@ -7,8 +7,9 @@
 //! Each field and point routine is HOL Light-proven in s2n-bignum. What this
 //! module composes from them (the ladder, the square root of a ratio, the
 //! inversion, and the signed recoding) is rind's own, covered by tests only.
-//! On x86_64 CPUs with AVX2 but without ADX the multiplication instead runs a
-//! port of curve25519-dalek's AVX2 formulas, which nothing proves.
+//! On x86_64 CPUs with AVX2 but without ADX, and on Zen 3, the multiplication
+//! instead runs a port of curve25519-dalek's AVX2 formulas, which nothing
+//! proves.
 
 use crate::error::Error;
 use crate::low;
@@ -195,6 +196,12 @@ impl Point {
     }
 
     /// `(X, Y, Z, T)`.
+    #[expect(
+        clippy::arithmetic_side_effects,
+        clippy::indexing_slicing,
+        clippy::unwrap_used,
+        reason = "i < 4, so each slice is 4 of the 16 limbs"
+    )]
     pub(crate) fn coordinates(&self) -> [Fe; 4] {
         let c = |i: usize| Fe(self.0[4 * i..4 * i + 4].try_into().unwrap());
         [c(0), c(1), c(2), c(3)]
@@ -205,6 +212,10 @@ impl Point {
     /// set.
     ///
     /// Only public encodings are decoded: whether one decodes is public.
+    #[expect(
+        clippy::unwrap_used,
+        reason = "0..4 and 4..8 are 4-limb slices of the 8-limb point"
+    )]
     pub(crate) fn from_bytes(bytes: &[u8; 32]) -> Option<Self> {
         let mut xy = [0u64; 8];
         if !low::edwards25519_decode(&mut xy, bytes) {
@@ -244,6 +255,10 @@ impl Point {
     }
 
     /// `[scalar]B`, for the curve's base point `B`.
+    #[expect(
+        clippy::unwrap_used,
+        reason = "0..4 and 4..8 are 4-limb slices of the 8-limb point"
+    )]
     pub(crate) fn mul_base(scalar: &Scalar) -> Self {
         let mut affine = [0u64; 8];
         low::edwards25519_scalarmulbase(&mut affine, &scalar.0);
@@ -279,13 +294,17 @@ impl Point {
     }
 
     /// `(X, Y, Z)`.
+    #[expect(
+        clippy::unwrap_used,
+        reason = "the first 12 of the 16 limbs convert to [u64; 12]"
+    )]
     fn projective(&self) -> &[u64; 12] {
         self.0[..12].try_into().unwrap()
     }
 
-    /// `[scalar]self`, in constant time: on x86_64 CPUs with AVX2 but without
-    /// ADX, curve25519-dalek's AVX2 formulas, which measured faster there (and
-    /// slower with ADX), and elsewhere `mul_s2n_bignum`.
+    /// `[scalar]self`, in constant time: curve25519-dalek's AVX2 formulas
+    /// where they measured faster (`low::edwards25519_mul_avx2`), and
+    /// elsewhere `mul_s2n_bignum`.
     pub(crate) fn mul(&self, scalar: &Scalar) -> Self {
         #[cfg(rind_backend = "x86_64")]
         if let Some(r) = low::edwards25519_mul_avx2(&scalar.signed_radix_16(), &self.0) {
@@ -302,6 +321,11 @@ impl Point {
     /// negated for a negative digit. It does the work of s2n-bignum's
     /// `edwards25519_scalarmuldouble` without the base point's half, and
     /// stays in extended coordinates, so ristretto255 never inverts `Z`.
+    #[expect(
+        clippy::arithmetic_side_effects,
+        clippy::indexing_slicing,
+        reason = "i is in 2..9, the table length, so i / 2 and i - 1 are earlier entries"
+    )]
     fn mul_s2n_bignum(&self, scalar: &Scalar) -> Self {
         let mut table = [Self::IDENTITY.0; 9];
         table[1] = self.0;
@@ -388,7 +412,10 @@ impl Scalar {
 
     /// `self * other mod L`.
     // Only tests multiply scalars alone until FROST does.
-    #[cfg_attr(not(test), allow(dead_code))]
+    #[cfg_attr(
+        not(test),
+        allow(dead_code, reason = "only the tests multiply two scalars")
+    )]
     pub(crate) fn mul(&self, other: &Self) -> Self {
         self.mul_add(other, &Self([0; 4]))
     }
@@ -447,6 +474,11 @@ impl Scalar {
     ///
     /// Each digit takes the low nibble's carry into the next, so the top
     /// digit, under `L < 2^253`, ends at most 2.
+    #[expect(
+        clippy::arithmetic_side_effects,
+        clippy::indexing_slicing,
+        reason = "i < 32 bytes gives digits 2 * i + 1 < 64, and the carry loop's i < 63 keeps i + 1 < 64"
+    )]
     fn signed_radix_16(&self) -> [i8; 64] {
         let bytes = self.to_bytes();
         let mut digits = [0i8; 64];
@@ -559,13 +591,12 @@ mod tests {
         for p in &points {
             for s in &scalars {
                 assert_eq!(p.mul(s).to_bytes(), p.mul_s2n_bignum(s).to_bytes());
-                // `mul` runs s2n-bignum's on a CPU with ADX, so run AVX2's too.
+                // `mul` may run s2n-bignum's, so run AVX2's too.
                 #[cfg(rind_backend = "x86_64")]
                 {
                     // The digits and the point are secret to ctgrind, which
-                    // then checks AVX2's multiplication on a runner with ADX,
-                    // where `mul` runs s2n-bignum's; the product is
-                    // declassified, as a public key is.
+                    // so checks AVX2's multiplication on any runner with AVX2;
+                    // the product is declassified, as a public key is.
                     let digits = low::ct::into_secret(s.signed_radix_16());
                     let point = low::ct::into_secret(p.0);
                     if let Some(r) = low::edwards25519_mul_avx2_any(&digits, &point) {

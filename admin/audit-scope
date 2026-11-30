@@ -128,7 +128,7 @@ def classify(f):
                 layer, tail = "`low` shared files", "/".join(rest[1:])
             if PQ.search(tail) and not PQ_SIGN_ONLY.search(tail):
                 return "1", f"{layer}: ML-DSA kernels key loading reaches"
-            if PQ.search(tail) or re.search(r"(^|/)argon2\.rs$", tail):
+            if PQ.search(tail) or re.search(r"(^|/)argon2(_\w+)?\.rs$", tail):
                 return "2", f"{layer}: ML-DSA signing and verifying, and Argon2, kernels"
             return "1", f"{layer}"
         if rest[0] == "mid":

@@ -65,17 +65,22 @@ fn aead_keys_report_what_they_were_made_for() {
             theirs::aead::TlsProtocolId::TLS13,
         ),
     ] {
-        let sealing =
-            ours::aead::TlsRecordSealingKey::new(&ours::aead::AES_128_GCM, version, &key).unwrap();
+        let sealing = ours::aead::TlsRecordSealingKey::new(&ours::aead::AES_128_GCM, version, &key);
         let reference = theirs::aead::TlsRecordSealingKey::new(
             &theirs::aead::AES_128_GCM,
             theirs_version,
             &key,
         )
         .unwrap();
-        assert_eq!(sealing.algorithm(), &ours::aead::AES_128_GCM);
-        debug_eq!(sealing.tls_protocol_id(), reference.tls_protocol_id());
-        debug_eq!(sealing, reference);
+        // With `fips` the module seals only TLS 1.3 records (tests/fips.rs).
+        if cfg!(feature = "fips") && version == ours::aead::TlsProtocolId::TLS12 {
+            assert!(sealing.is_err());
+        } else {
+            let sealing = sealing.unwrap();
+            assert_eq!(sealing.algorithm(), &ours::aead::AES_128_GCM);
+            debug_eq!(sealing.tls_protocol_id(), reference.tls_protocol_id());
+            debug_eq!(sealing, reference);
+        }
 
         let opening =
             ours::aead::TlsRecordOpeningKey::new(&ours::aead::AES_128_GCM, version, &key).unwrap();

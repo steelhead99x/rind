@@ -27,7 +27,7 @@ aws-lc-sys = { version = "0.47", default-features = false }
 # Argon2id, which aws-lc-rs does not have.
 argon2 = { version = "0.6", default-features = false, features = ["alloc"] }
 # Tells which Ed25519 keys are of small order, which rind refuses.
-curve25519-dalek = { version = "5", default-features = false }
+curve25519-dalek = { version = "5.1", default-features = false }
 # The adapters, each compared with its upstream's aws-lc-rs provider.
 arrayvec = "0.7"
 dimpl = { version = "0.9", default-features = false, features = ["aws-lc-rs", "_crypto-common"] }
@@ -73,7 +73,7 @@ p521 = { version = "0.14", default-features = false, features = ["ecdh", "ecdsa"
 # and the portable backend where every crate covering a curve runs rind's.
 num-bigint = "0.5"
 hpke-rs = { version = "0.8", default-features = false, features = ["hazmat", "rustcrypto", "std"] }
-# rind's fork: UPSTREAM.md's "blind-rsa-signatures 0.18 does not build on rsa 0.10.0".
+# rind's fork: UPSTREAM.md's Forks, "blind-rsa-signatures".
 blind-rsa-signatures = { path = "../thirdparty/blind-rsa-signatures", default-features = false }
 akd_core = { version = "0.13", default-features = false, features = ["vrf"] }
 vrf-rfc9381 = { version = "0.0.7", default-features = false, features = ["p256"] }
@@ -94,6 +94,8 @@ pakery-spake2plus = { version = "0.6.2", default-features = false, features = ["
 frost-ed25519 = { version = "3", default-features = false }
 frost-ristretto255 = { version = "3", default-features = false }
 frost-p256 = { version = "3", default-features = false }
+# X-Wing, which aws-lc-rs lacks.
+x-wing = { version = "0.1.1", default-features = false }
 
 [dependencies.rind]
 path = "../rind"
@@ -220,6 +222,13 @@ bench = false
 [[bin]]
 name = "kem"
 path = "fuzzer/kem.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "xwing"
+path = "fuzzer/xwing.rs"
 test = false
 doc = false
 bench = false
