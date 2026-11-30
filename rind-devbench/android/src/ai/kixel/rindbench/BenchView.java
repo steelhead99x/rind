@@ -1328,23 +1328,24 @@ final class BenchView extends LinearLayout {
         String name = host.toLowerCase(Locale.ROOT);
         boolean localName = name.endsWith(".local") || name.endsWith(".local.");
         boolean directDns = Build.VERSION.SDK_INT >= 29;
-        // Private .local zones use unicast, while the platform resolver can
-        // use mDNS. Start the platform lookup before waiting for unicast so
-        // both have the same budget. Prefer a successful unicast answer.
+        // Give fast unicast answers in private .local zones a brief head
+        // start, then try mDNS without extending the existing deadline.
         AtomicReference<InetAddress> platform = new AtomicReference<>();
-        CountDownLatch done = !directDns || localName ? startPlatformLookup(host, end, platform) : null;
-        if (directDns) {
-            long left = end - android.os.SystemClock.elapsedRealtime();
-            if (left > 0 && ticketLive(launch, ticket)) {
-                InetAddress address = Dns29.query(host, signal -> {
-                    if (launch) {
-                        synchronized (launchProbeLock) { launchDns = signal; }
-                    } else {
-                        synchronized (screenProbeLock) { screenDns = signal; }
-                    }
-                }, () -> ticketLive(launch, ticket), (int) left);
-                if (address != null) return address;
-            }
+        AtomicReference<CountDownLatch> platformDone = new AtomicReference<>();
+        Runnable tryPlatform = () -> platformDone.set(startPlatformLookup(host, end, platform));
+        if (directDns && ticketLive(launch, ticket)) {
+            InetAddress address = Dns29.query(host, signal -> {
+                if (launch) {
+                    synchronized (launchProbeLock) { launchDns = signal; }
+                } else {
+                    synchronized (screenProbeLock) { screenDns = signal; }
+                }
+            }, () -> ticketLive(launch, ticket), end, localName ? tryPlatform : null);
+            if (address != null || !localName) return address;
+        }
+        CountDownLatch done = platformDone.get();
+        if (done == null && ticketLive(launch, ticket) && android.os.SystemClock.elapsedRealtime() < end) {
+            done = startPlatformLookup(host, end, platform);
         }
         if (done == null) return null;
         while (ticketLive(launch, ticket)) {
@@ -1385,16 +1386,19 @@ final class BenchView extends LinearLayout {
     private static final class Dns29 {
         interface Arm { void arm(CancellationSignal signal); }
 
-        static InetAddress query(String host, Arm arm, java.util.function.BooleanSupplier live, int budgetMs) {
+        static InetAddress query(String host, Arm arm, java.util.function.BooleanSupplier live,
+                                 long end, Runnable delayedFallback) {
             CancellationSignal signal = new CancellationSignal();
             arm.arm(signal);
+            long fallbackAt = android.os.SystemClock.elapsedRealtime() + 75;
             AtomicReference<InetAddress> got = new AtomicReference<>();
             CountDownLatch done = new CountDownLatch(1);
             try {
                 android.net.DnsResolver.getInstance().query(null, host, android.net.DnsResolver.FLAG_NO_RETRY,
                         command -> command.run(), signal, new android.net.DnsResolver.Callback<List<InetAddress>>() {
                             @Override public void onAnswer(List<InetAddress> answer, int rcode) {
-                                if (answer != null && !answer.isEmpty()) got.set(answer.get(0));
+                                if (answer != null && !answer.isEmpty()
+                                        && android.os.SystemClock.elapsedRealtime() <= end) got.set(answer.get(0));
                                 done.countDown();
                             }
                             @Override public void onError(android.net.DnsResolver.DnsException error) {
@@ -1404,11 +1408,21 @@ final class BenchView extends LinearLayout {
             } catch (Exception e) {
                 done.countDown();
             }
-            long end = android.os.SystemClock.elapsedRealtime() + budgetMs;
-            while (android.os.SystemClock.elapsedRealtime() < end) {
-                if (!live.getAsBoolean()) { signal.cancel(); return null; }
+            while (live.getAsBoolean() && done.getCount() != 0) {
+                long now = android.os.SystemClock.elapsedRealtime();
+                long left = end - now;
+                if (left <= 0) break;
+                if (delayedFallback != null) {
+                    long untilFallback = fallbackAt - now;
+                    if (untilFallback <= 0) {
+                        delayedFallback.run();
+                        delayedFallback = null;
+                    } else {
+                        left = Math.min(left, untilFallback);
+                    }
+                }
                 try {
-                    if (done.await(50, TimeUnit.MILLISECONDS)) break;
+                    if (done.await(Math.min(50, left), TimeUnit.MILLISECONDS)) break;
                 } catch (InterruptedException e) {
                     signal.cancel();
                     return null;
