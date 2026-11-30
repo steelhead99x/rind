@@ -28,6 +28,18 @@ def github_pages(endpoint, **filters):
     return [entry for page in pages for entry in page]
 
 
+REPOSITORY = r"[A-Za-z0-9-]+/[A-Za-z0-9_.-]+"
+
+
+def github_repository(url):
+    """The OWNER/REPO named by a GitHub fetch URL, or None."""
+    for prefix in ("https://github.com/", "git@github.com:", "ssh://git@github.com/"):
+        if url.startswith(prefix):
+            name = url[len(prefix):].rstrip("/").removesuffix(".git")
+            return name if re.fullmatch(REPOSITORY, name) else None
+    return None
+
+
 def from_repository(pr, repo_id):
     """True when the PR's head commit is on this repository, not another fork.
 
@@ -58,6 +70,9 @@ def catalog(repository, checkout):
     ref = f"{endpoint}/git/ref/heads/{quote(branch, safe='/')}"
     revision = github(ref)["object"]["sha"]
     git = ("git", "-C", str(checkout))
+    actual_repo = github_repository(output(*git, "remote", "get-url", "origin").strip())
+    if actual_repo is None or github(f"repos/{actual_repo}")["id"] != repo_id:
+        raise ValueError(f"checkout origin must be {repository}")
     if output(*git, "rev-parse", "HEAD").strip() != revision:
         raise ValueError(f"checkout must be at {repository}:{branch} ({revision})")
     if output(*git, "status", "--porcelain", "--untracked-files=all"):
@@ -125,7 +140,7 @@ def main():
     parser.add_argument("--repo", required=True, metavar="OWNER/NAME")
     parser.add_argument("--checkout", type=Path, required=True)
     args = parser.parse_args()
-    if not re.fullmatch(r"[A-Za-z0-9-]+/[A-Za-z0-9_.-]+", args.repo):
+    if not re.fullmatch(REPOSITORY, args.repo):
         parser.error("--repo must be a GitHub OWNER/NAME")
     try:
         print(json.dumps(catalog(args.repo, args.checkout.resolve()), indent=2))
