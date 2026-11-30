@@ -10,8 +10,7 @@
 /// into a branch, nor fuse the halves back into one long multiply.
 #[inline(always)]
 #[cfg(all(rind_reg_asm, not(miri)))]
-// The operand appears only in a comment, so no register width is printed.
-#[allow(asm_sub_register)]
+#[allow(asm_sub_register, reason = "the operand appears only in a comment")]
 pub(crate) fn hide(mut v: u32) -> u32 {
     // SAFETY: the assembly is empty, so it reads, writes, and clobbers
     // nothing but returns `v` in the register it took it in.
