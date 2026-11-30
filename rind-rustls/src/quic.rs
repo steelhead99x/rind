@@ -572,20 +572,17 @@ mod tests {
                 .encrypt_in_place_for_path(3, 7, b"header", &mut on_path)
                 .unwrap();
             on_path.extend_from_slice(path_tag.as_ref());
-            let mut single = b"payload".to_vec();
-            let single_tag = keys
-                .packet
-                .encrypt_in_place(7, b"header", &mut single)
-                .unwrap();
-            single.extend_from_slice(single_tag.as_ref());
+            // Compare with the original single-path seal using a fresh key
+            // instance. The FIPS module rejects packet-number reuse per key.
+            let fresh = initial_keys(suite, Side::Client).local;
             let mut path_zero = b"payload".to_vec();
-            let zero_tag = keys
+            let zero_tag = fresh
                 .packet
                 .encrypt_in_place_for_path(0, 7, b"header", &mut path_zero)
                 .unwrap();
             path_zero.extend_from_slice(zero_tag.as_ref());
-            assert_eq!(path_zero, single);
-            assert_ne!(on_path, single);
+            assert_eq!(path_zero, sealed);
+            assert_ne!(on_path, sealed);
             let open_path = |path_id, packet_number, header: &[u8], sealed: &[u8]| {
                 let mut sealed = sealed.to_vec();
                 let plain = keys.packet.decrypt_in_place_for_path(
@@ -600,10 +597,10 @@ mod tests {
             let mut empty = Vec::new();
             let empty_tag = keys
                 .packet
-                .encrypt_in_place_for_path(3, 1, b"header", &mut empty)
+                .encrypt_in_place_for_path(3, 8, b"header", &mut empty)
                 .unwrap();
             empty.extend_from_slice(empty_tag.as_ref());
-            assert_eq!(open_path(3, 1, b"header", &empty).unwrap(), b"");
+            assert_eq!(open_path(3, 8, b"header", &empty).unwrap(), b"");
             assert!(open_path(0, 7, b"header", &on_path).is_err());
             assert!(open_path(4, 7, b"header", &on_path).is_err());
             assert!(open_path(3, 8, b"header", &on_path).is_err());
