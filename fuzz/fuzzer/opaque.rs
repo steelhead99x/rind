@@ -169,9 +169,13 @@ macro_rules! run {
         let (Ok(theirs_ke1), Ok(ours_ke1)) = (theirs_ke1, ours_ke1) else {
             return;
         };
+        let fake = ours.fake_record();
         let credential = Credential {
             identifier,
-            record: input.registered.then_some(&ours_record),
+            record: match input.registered {
+                true => &ours_record,
+                false => &fake,
+            },
         };
         let ours_login = ours.login(&ours_ke1, &credential, &session);
         if session_refused(&session) {

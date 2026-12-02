@@ -787,9 +787,9 @@ pub mod spake2plus {
 /// with the server's setup allows an offline guessing attack, each guess
 /// paced by Argon2id; a record alone does not, but it does let its holder
 /// tell the account exists. A [`opaque::ServerSetup`] answers an unknown
-/// account indistinguishably from a registered one, if the caller's lookup
-/// does not reveal whether the account exists (see
-/// [`opaque::ServerSetup::login`]). Each side's state is a
+/// account, given its [`opaque::ServerSetup::fake_record`],
+/// indistinguishably from a registered one, if the caller's lookup does not
+/// reveal whether the account exists (see [`opaque::ServerSetup::login`]). Each side's state is a
 /// type its next step consumes, so no step runs twice or out of order, but
 /// nothing stops a client from sending the same KE1 again, or from stopping
 /// after KE2 so that [`opaque::ServerLogin::finish`] never runs: rate-limit
@@ -826,7 +826,7 @@ pub mod spake2plus {
 /// let (client, ke1) = ClientLogin::start(suite, b"password")?;
 /// let credential = Credential {
 ///     identifier: b"alice",
-///     record: Some(&record),
+///     record: &record,
 /// };
 /// let (server_login, ke2) = server.login(&ke1, &credential, &session)?;
 /// let (ke3, client_key, _export_key) = client.finish(&ke2, &session)?;
