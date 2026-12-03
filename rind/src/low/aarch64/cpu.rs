@@ -1101,9 +1101,9 @@ mod tests {
 
     /// The register and `detect_wide_multiplier` name the same schedule,
     /// `detect_keccak_alt2` the same Keccak-f kernel, and the register is one
-    /// of the cores Linux lists. A mutant that returns a
-    /// constant survives on a host with that answer;
-    /// [`midr_fixture_selects_the_schedule`] has both answers.
+    /// of the cores Linux lists. A detector that returns a constant passes
+    /// on a host with that answer; [`midr_fixture_selects_the_schedule`] has
+    /// both answers.
     #[cfg(target_os = "linux")]
     #[test]
     fn detected_value_matches_midr() {
