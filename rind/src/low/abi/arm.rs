@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0 OR ISC OR MIT-0
 
-//! `abi`'s armv7 registers and trampoline, in a file of their own so that
-//! `.cargo/mutants.toml` can exclude them: no mutation campaign runs armv7.
+//! `abi`'s armv7 registers and trampoline.
 
 use super::{Convention, STATE, Word, canary, compare, offset_of};
 use crate::low::arm::cpu::HaveNeon;

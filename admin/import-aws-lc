@@ -63,7 +63,7 @@ import re
 import subprocess
 import sys
 
-REV = "5ed12cce0fd4453f2f63300d44325ed14f845d6f"
+REV = "d313cb9ce0014174205d54dce2fbd70b694afb8f"
 
 ROOT = os.path.join(os.path.dirname(__file__), "..", "rind", "src", "low")
 
@@ -381,12 +381,9 @@ IMPORTS_64 = [
         "tables": ["zero", "rot16"],
         "routines": ["ChaCha20_ctr32_ssse3_4x"],
     },
-    # The routines aws-lc's `bn_mul_mont` picks from, by width and CPU.
-    # `bn_sqrx8x_internal` loads the two scratch words after the 2n-word
-    # product, which `bn_sqr8x_mont` and `bn_powerx5` never write. They reach
-    # only the overflow flag before it is cleared, so results and timing do
-    # not depend on them, but memcheck carries them into every result and
-    # fails `admin/ctgrind`; rind's copies of both zero them first.
+    # The routines aws-lc's `bn_mul_mont` picks from, by width and CPU, but
+    # its `bn_sqr8x_mont`, which rind replaces with its structured copies,
+    # `rind/src/low/x86_64/sqr8x_mont.s` and `sqrx8x_mont.s`.
     {
         "arch": "x86_64",
         "source": "x86_64-mont.S",
@@ -394,9 +391,7 @@ IMPORTS_64 = [
         "perlasm": "crypto/fipsmodule/bn/asm/x86_64-mont.pl",
         "copyright": "Copyright 2005-2016 The OpenSSL Project Authors. All Rights Reserved.",
         "tables": [],
-        "routines": ["bn_mul_mont_nohw", "bn_mul4x_mont", "bn_mulx4x_mont", "bn_sqr8x_mont"],
-        "calls": ["bn_sqr8x_internal", "bn_sqrx8x_internal"],
-        "inserts": {"bn_sqr8x_mont": [("call", "bn_sqrx8x_internal", "movdqu\t%xmm0,48(%rsp,%r9,2)")]},
+        "routines": ["bn_mul_mont_nohw", "bn_mul4x_mont", "bn_mulx4x_mont"],
     },
     # And the exponentiation's: five squarings and a multiplication by a
     # gathered table entry in one call, for a multiple of eight words, where
@@ -411,18 +406,23 @@ IMPORTS_64 = [
         "perlasm": "crypto/fipsmodule/bn/asm/x86_64-mont5.pl",
         "copyright": "Copyright 2011-2016 The OpenSSL Project Authors. All Rights Reserved.",
         "tables": ["inc"],
-        "routines": ["bn_sqr8x_internal", "bn_powerx5"],
-        # rind's structured copy, which `proofs/Rind/X86_64/Sqrx8xInternal.lean`
-        # proves, in `rind/src/low/x86_64/sqrx8x_internal.s`.
-        "owned": ["bn_sqrx8x_internal"],
+        "routines": ["bn_powerx5"],
+        # rind's structured copies, which `proofs/Rind/X86_64/Sqr8xInternal.lean`
+        # and `Sqrx8xInternal.lean` prove, in `rind/src/low/x86_64/sqr8x_internal.s`
+        # and `sqrx8x_internal.s`.
+        "owned": ["bn_sqr8x_internal", "bn_sqrx8x_internal"],
         "inner": [
-            "__bn_sqr8x_internal",
-            "__bn_sqr8x_reduction",
             "__bn_sqrx8x_internal",
             "__bn_sqrx8x_reduction",
         ],
         "carries": {"bn_powerx5": ["mulx4x_internal", "__bn_postx4x_internal"]},
         "aliases": {"__bn_sqrx8x_internal": "bn_sqrx8x_internal"},
+        # `bn_sqrx8x_internal` loads the two scratch words after the 2n-word
+        # product, which `bn_powerx5` never writes. They reach only the
+        # overflow flag before it is cleared, so results and timing do not
+        # depend on them, but memcheck carries them into every result and
+        # fails `admin/ctgrind`; rind's copy zeroes them first, as rind's
+        # `bn_sqrx8x_mont` does.
         "inserts": {"bn_powerx5": [("call", "__bn_sqrx8x_internal", "movdqu\t%xmm0,48(%rsp,%r9,2)")]},
     },
     {
@@ -548,9 +548,10 @@ IMPORTS_64 = [
     # ChaCha20-Poly1305 in one pass, with SSE4.1 or AVX2. The routine picks
     # its AVX2 half from aws-lc's `OPENSSL_ia32cap_P`, which rind does not
     # have, so rind's copy reads the same bits from the data block rind
-    # passes it instead, as rind picks each path once per process. rind seals
-    # with AVX2 through its structured copy, which
-    # `admin/chacha20poly1305-x86/generate` writes from the seal's text here.
+    # passes it instead. rind seals and opens with AVX2 through its
+    # structured copies, which `admin/chacha20poly1305-x86/generate` writes
+    # from the AVX2 halves here, and always passes those bits clear, so the
+    # AVX2 halves here are only `generate`'s input and never run.
     {
         "arch": "x86_64",
         "source": "chacha20_poly1305_x86_64.S",

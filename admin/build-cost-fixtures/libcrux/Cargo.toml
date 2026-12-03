@@ -10,9 +10,9 @@ publish = false
 [dependencies]
 getrandom = { version = "0.4", features = ["sys_rng"] }
 libcrux-aesgcm = "0.0.8"
-libcrux-ecdh = "0.0.9"
-libcrux-ecdsa = "0.0.9"
-libcrux-sha2 = "0.0.9"
+libcrux-ecdh = "0.0.10"
+libcrux-ecdsa = "0.0.10"
+libcrux-sha2 = "0.0.10"
 
 # The AES-NI and NEON implementations, which runtime detection picks over the portable one.
 [target.'cfg(target_arch = "x86_64")'.dependencies]

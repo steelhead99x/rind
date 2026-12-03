@@ -51,7 +51,7 @@ The modules:
   load from a scalar, PKCS#8, or SEC1, and export as a scalar or PKCS#8, and
   peer keys parsed from a point, compressed or not, or a
   `SubjectPublicKeyInfo`.
-- `kem`: ML-KEM-512, ML-KEM-768, and ML-KEM-1024.
+- `kem`: ML-KEM-512, ML-KEM-768, ML-KEM-1024, and X-Wing.
 - `hpke`: RFC 9180's base mode and secret export, over DHKEM with X25519,
   P-256, P-384, and P-521, HKDF, and the AEADs: a recipient's keys, and
   sender, recipient, and export-only contexts.

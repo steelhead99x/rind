@@ -14,7 +14,7 @@ cfg_if::cfg_if! {
                     size_of_val(v),
                     memcheck::MemState::Undefined,
                 )
-                .unwrap();
+                .expect("it fails only outside valgrind, which the mode check rules out");
             }
         }
 
@@ -26,7 +26,7 @@ cfg_if::cfg_if! {
                     size_of_val(v),
                     memcheck::MemState::Defined,
                 )
-                .unwrap();
+                .expect("it fails only outside valgrind, which the mode check rules out");
             }
         }
 
@@ -39,7 +39,7 @@ cfg_if::cfg_if! {
                     size_of_val(&v),
                     memcheck::MemState::Undefined,
                 )
-                .unwrap();
+                .expect("it fails only outside valgrind, which the mode check rules out");
             }
             v
         }
@@ -53,7 +53,7 @@ cfg_if::cfg_if! {
                     size_of_val(&v),
                     memcheck::MemState::Defined,
                 )
-                .unwrap();
+                .expect("it fails only outside valgrind, which the mode check rules out");
             }
             v
         }

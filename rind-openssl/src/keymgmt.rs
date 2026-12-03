@@ -6,14 +6,14 @@
 //! OpenSSL moves a key between providers: to use rind with a key its default
 //! provider decoded, or to encode a key rind generated.
 
-use core::ffi::{CStr, c_int, c_void};
+use core::ffi::{c_int, c_void};
 use std::sync::Arc;
 
 use zeroize::Zeroizing;
 
 use crate::ffi::{
     Callback, OCTET_STRING, Param, SELECT_KEYPAIR, SELECT_PRIVATE_KEY, SELECT_PUBLIC_KEY,
-    UNMODIFIED, UTF8_STRING,
+    UTF8_STRING,
 };
 use crate::params::{Params, ParamsMut};
 use crate::provider::{Failure, Provider};
@@ -368,7 +368,7 @@ pub(crate) unsafe extern "C" fn import<K: Kind>(
 /// any public key beside it is its own, or a public key alone.
 fn load<K: Kind>(selection: c_int, params: Params<'_>) -> Result<Held<K>, Failure> {
     fn bytes<'a>(param: &'a Param, what: &str) -> Result<&'a [u8], Failure> {
-        match param.octets() {
+        match param.key_octets() {
             Some(bytes) if bytes.len() == LEN => Ok(bytes),
             _ => Err(Failure::invalid(&format!(
                 "{what} must be a {LEN}-byte octet string"
@@ -429,25 +429,25 @@ pub(crate) unsafe extern "C" fn export<K: Kind>(
     if selection & SELECT_KEYPAIR == 0 {
         return 0;
     }
-    // The secret wipes itself once the callback has copied it.
-    let secret = match selection & SELECT_PRIVATE_KEY {
-        0 => None,
-        _ => key.private().map(K::private_bytes),
+    let public = key.public();
+    let mut params = vec![Param::value(
+        c"pub",
+        OCTET_STRING,
+        public.as_ptr().cast(),
+        public.len(),
+    )];
+    let _private = if selection & SELECT_PRIVATE_KEY != 0
+        && let Some(key) = key.private()
+    {
+        let secret = K::private_bytes(key);
+        let Some(private) = data.provider.secure_copy(secret.as_ref()) else {
+            return 0;
+        };
+        params.push(private.param(c"priv", OCTET_STRING));
+        Some(private)
+    } else {
+        None
     };
-    let octets = |key: &'static CStr, bytes: &[u8]| Param {
-        key: key.as_ptr(),
-        data_type: OCTET_STRING,
-        // The callback only reads it.
-        data: bytes.as_ptr().cast_mut().cast(),
-        data_size: bytes.len(),
-        return_size: UNMODIFIED,
-    };
-    let mut params = vec![octets(c"pub", key.public())];
-    params.extend(
-        secret
-            .as_ref()
-            .map(|secret| octets(c"priv", secret.as_ref())),
-    );
     params.push(Param::END);
     // SAFETY: the callback is OpenSSL's, and takes the terminated array.
     unsafe { callback(params.as_ptr(), arg) }

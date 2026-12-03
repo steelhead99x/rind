@@ -10,14 +10,15 @@ default:
 
 # check and ci cover only the crates the branch changed plus everything
 # depending on them, and `--all` the whole workspace; check also narrows rind's
-# tests to the primitives it changed (admin/test-scope). BASE defaults to the
-# PR base, then a main upstream, then origin/main.
+# tests to the primitives it changed (admin/test-scope), leaving out rind's
+# dependents for such a change. BASE defaults to the PR base, then a main
+# upstream, then origin/main.
 
 # Format, lint, and test what the branch changed since BASE, plus its dependents, and run the quick repository lints.
 check $BASE="":
     sh/dispatch.sh check "$BASE"
 
-# Run the PR check's gate over the branch diff against BASE; missing tools fail.
+# Run the pre-PR gate over the branch diff against BASE; missing tools fail.
 ci $BASE="":
     CI_STRICT=1 sh/dispatch.sh ci "$BASE"
 

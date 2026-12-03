@@ -100,6 +100,7 @@
    "avx512f": 0,
    "avx512dq": 0,
    "avx512ifma": 0,
+   "avxifma": 0,
    "avx512bw": 0,
    "avx512vl": 0,
    "avx512vbmi": 0,
@@ -2672,9 +2673,9 @@
    }
   },
   {
-   "operation": "p256-ecdsa-verify/{lib}",
+   "operation": "p256-ecdsa-verify-der/{lib}",
    "library": "openssl",
-   "id": "p256-ecdsa-verify/openssl",
+   "id": "p256-ecdsa-verify-der/openssl",
    "ns": 119635.8639095611,
    "ns_low": 117022.7822593111,
    "ns_high": 122516.33686591074,
@@ -4877,9 +4878,9 @@
    }
   },
   {
-   "operation": "p384-ecdsa-verify/{lib}",
+   "operation": "p384-ecdsa-verify-der/{lib}",
    "library": "openssl",
-   "id": "p384-ecdsa-verify/openssl",
+   "id": "p384-ecdsa-verify-der/openssl",
    "ns": 704446.2431712723,
    "ns_low": 682216.2544515823,
    "ns_high": 728872.297418947,
@@ -5053,9 +5054,9 @@
    }
   },
   {
-   "operation": "p521-ecdsa-verify/{lib}",
+   "operation": "p521-ecdsa-verify-der/{lib}",
    "library": "openssl",
-   "id": "p521-ecdsa-verify/openssl",
+   "id": "p521-ecdsa-verify-der/openssl",
    "ns": 767998.2191931432,
    "ns_low": 746041.9946392654,
    "ns_high": 793222.9833608742,

@@ -45,8 +45,10 @@ pub(crate) fn hash_to_scalar(msg: &[&[u8]], dst: &[u8]) -> Result<Scalar, Error>
     // `hi * 2^576 + lo`, where `hi * R^2 / R` is `hi * 2^576` mod n, and
     // `reduce_mod_n` reduces any nine words.
     let (hi, lo) = uniform.split_at(26);
-    let lo = Scalar(util::big_endian_slice_to_u64x9(lo).unwrap()).reduce_mod_n();
-    let hi = Scalar(util::big_endian_slice_any_size_to_u64x9(hi).unwrap());
+    let lo = Scalar(util::big_endian_slice_to_u64x9(lo).expect("lo is the last 72 of 98 bytes"))
+        .reduce_mod_n();
+    let hi =
+        Scalar(util::big_endian_slice_any_size_to_u64x9(hi).expect("hi is 26 bytes, under 72"));
     Ok(lo.add(&hi.mont_mul(&Scalar(CURVE_ORDER_MM))))
 }
 
@@ -85,8 +87,10 @@ impl Curve for FieldElement {
     fn from_wide(bytes: &[u8]) -> Self {
         const TWO_520: FieldElement = FieldElement([0, 0, 0, 0, 0, 0, 0, 0, 1 << 8]);
         let (hi, lo) = bytes.split_at(33);
-        let lo = Self(util::big_endian_slice_any_size_to_u64x9(lo).unwrap());
-        let hi = Self(util::big_endian_slice_any_size_to_u64x9(hi).unwrap());
+        let lo =
+            Self(util::big_endian_slice_any_size_to_u64x9(lo).expect("lo is 65 bytes, under 72"));
+        let hi =
+            Self(util::big_endian_slice_any_size_to_u64x9(hi).expect("hi is 33 bytes, under 72"));
         hi.mul(&TWO_520).add(&lo)
     }
 
@@ -153,13 +157,12 @@ fn coordinates(p: &JacobianPoint) -> [FieldElement; 3] {
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
     use p521::NistP521;
-    use p521::elliptic_curve::array::typenum::U98;
-    use p521::elliptic_curve::sec1::ToSec1Point;
-    use p521::hash2curve::{self as rustcrypto, GroupDigest};
+    use p521::hash2curve::GroupDigest;
 
     use super::*;
     use crate::error::KeyFormatError;
     use crate::mid::hash_to_curve::tests;
+    use crate::test::replay;
 
     fn affine(p: &[FieldElement; 3]) -> Vec<u8> {
         jacobian(p).as_affine().as_bytes_uncompressed().to_vec()
@@ -216,47 +219,64 @@ mod tests {
         low::ct::public_slice(&point.point.as_bytes_uncompressed());
     }
 
+    /// The cases Miri replays from the native run (`crate::test::replay`),
+    /// as RustCrypto's hashes would take most of its time.
+    const CROSSCHECK: &str = concat!(module_path!(), "::crosscheck");
+
+    /// The public functions' point and scalar for `msg` and `dst` against
+    /// `point` and `scalar`.
+    fn check(msg: &[u8], dst: &[u8], point: &[u8], scalar: &[u8]) {
+        let ours = hash_to_curve(msg, dst).unwrap();
+        assert_eq!(ours.point.as_bytes_uncompressed()[..], point[..]);
+        let ours = hash_to_scalar(&[msg], dst).unwrap();
+        assert_eq!(ours.as_bytes()[..], scalar[..]);
+    }
+
     /// The public functions, against RustCrypto's, as aws-lc has no
     /// P-521 suite.
+    #[cfg(not(miri))]
     #[test]
     fn crosscheck() {
-        for (msg, dst) in crate::test::hash_to_curve_inputs() {
-            let ours = hash_to_curve(&msg, &dst).unwrap();
-            let theirs = NistP521::hash_from_bytes(&[&msg], &[&dst]).unwrap();
-            assert_eq!(
-                ours.point.as_bytes_uncompressed()[..],
-                theirs.to_affine().to_sec1_point(false).as_bytes()[..]
-            );
+        use p521::elliptic_curve::array::typenum::U98;
+        use p521::elliptic_curve::sec1::ToSec1Point;
+        use p521::hash2curve as rustcrypto;
 
-            let ours = hash_to_scalar(&[&msg], &dst).unwrap();
-            let theirs = rustcrypto::hash_to_scalar::<
+        for (msg, dst) in crate::test::hash_to_curve_inputs() {
+            let point = NistP521::hash_from_bytes(&[&msg], &[&dst]).unwrap();
+            let point = point.to_affine().to_sec1_point(false).as_bytes().to_vec();
+            let scalar = rustcrypto::hash_to_scalar::<
                 NistP521,
                 <NistP521 as GroupDigest>::ExpandMsg,
                 U98,
             >(&[&msg], &[&dst])
             .unwrap();
-            assert_eq!(ours.as_bytes()[..], theirs.to_bytes()[..]);
+            let scalar = scalar.to_bytes().to_vec();
+            check(&msg, &dst, &point, &scalar);
 
             // armv7 and the portable backend run fiat-crypto's field
             // arithmetic, as RustCrypto and aws-lc do there, so the
             // independent oracle is the textbook reference.
             #[cfg(all(
                 any(rind_backend = "arm", rind_backend = "portable"),
-                not(any(miri, target_family = "wasm"))
+                not(target_family = "wasm")
             ))]
             {
                 let reference = crate::test::reference::p521();
-                let point = hash_to_curve(&msg, &dst).unwrap();
-                assert_eq!(
-                    point.point.as_bytes_uncompressed()[..],
-                    reference.hash_to_curve(&msg, &dst).unwrap()[..]
-                );
-                let scalar = hash_to_scalar(&[&msg], &dst).unwrap();
-                assert_eq!(
-                    scalar.as_bytes()[..],
-                    reference.hash_to_scalar(&msg, &dst).unwrap()[..]
-                );
+                assert_eq!(point, reference.hash_to_curve(&msg, &dst).unwrap());
+                assert_eq!(scalar, reference.hash_to_scalar(&msg, &dst).unwrap());
             }
+
+            replay::record(CROSSCHECK, &(msg, dst, point, scalar));
+        }
+    }
+
+    #[cfg(miri)]
+    #[test]
+    fn crosscheck() {
+        for (msg, dst, point, scalar) in
+            replay::cases::<(Vec<u8>, Vec<u8>, Vec<u8>, Vec<u8>)>(CROSSCHECK)
+        {
+            check(&msg, &dst, &point, &scalar);
         }
     }
 

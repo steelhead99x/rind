@@ -442,11 +442,11 @@ def step (names : List String) : Rind.X86_64.Instr → Taint → Option Taint
     some ((a.flags p p).set d p)
   | .cmov c d r, a => some (a.set d (a.pub d && a.pub r && condPub a c))
   | .movdqaLoad _ m, a | .movdqaStore m _, a | .vmovdqaStore _ m _, a | .pinsrb _ m _, a
-  | .pextrb m _ _, a => if memPub a m then some a else none
+  | .pextrb m _ _, a | .prefetcht0 m, a => if memPub a m then some a else none
   | .xload _ _ m, a | .vmovdqaLoad _ _ m, a => if memPubR names a m then some a else none
   | .vbinSym _ _ _ _ m, a => if names.contains m.name then some a else none
   | .pextrq d _ _, a => some (a.set d false)
-  | .align _, a => some a
+  | .rip .., a | .align _, a => some a
   | _, _ => none
 
 /-- A loop invariant: from `inv`, meet it with what the body `f` leaves
@@ -929,6 +929,24 @@ theorem step_sound {names : List String} {a a' : Taint} {i : Rind.X86_64.Instr}
     simp only [Rind.X86_64.exec] at h₁ h₂
     obtain ⟨-, rfl⟩ := ite_some h₁; obtain ⟨-, rfl⟩ := ite_some h₂
     exact ⟨rfl, hA.setReg d fun h => by simp at h⟩
+  case prefetcht0 m =>
+    simp only [step] at h; obtain ⟨hm, rfl⟩ := ite_some h
+    simp only [Rind.X86_64.exec, Option.some.injEq] at h₁ h₂; subst h₁ h₂
+    exact ⟨by simp only [Rind.X86_64.addrs, hA.ea hm], hA⟩
+  case rip op n ws =>
+    simp only [step, Option.some.injEq] at h; subst h
+    refine ⟨rfl, ?_⟩
+    -- Each form writes only a vector register.
+    have e : ∀ {s s' : Rind.X86_64.State}, Rind.X86_64.exec (.rip op n ws) s = some s' →
+        Same s.vg s'.vg := fun {s s'} h => by
+      cases op with
+      | vbin o l d x | vmovdqu l d =>
+        cases l <;> simp only [Rind.X86_64.exec, Option.map_eq_some_iff] at h <;>
+          obtain ⟨v, -, rfl⟩ := h <;> exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
+      | _ =>
+        simp only [Rind.X86_64.exec, Option.map_eq_some_iff] at h
+        obtain ⟨v, -, rfl⟩ := h; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
+    exact hA.same (e h₁) (e h₂)
   case align n =>
     simp only [step, Option.some.injEq] at h; subst h
     simp only [Rind.X86_64.exec, Option.some.injEq] at h₁ h₂; subst h₁ h₂

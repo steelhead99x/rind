@@ -7,6 +7,7 @@ use core::fmt;
 
 use rind::ecdsa::{KeyPair as EcdsaKeyPair, SigningAlgorithm as EcdsaSigningAlgorithm};
 use rind::ed25519::KeyPair as Ed25519KeyPair;
+use rind::ml_dsa::{KeyPair as MlDsaKeyPair, ParameterSet};
 use rind::rsa::{KeyPair as RsaKeyPair, SigningAlgorithm as RsaSigningAlgorithm};
 use rind::{ecdsa, rsa};
 use rustls::SignatureScheme;
@@ -20,6 +21,12 @@ pub fn any_supported_type(der: &PrivateKeyDer<'_>) -> Result<Arc<dyn SigningKey>
         PrivateKeyDer::Pkcs8(pkcs8) => match load_pkcs8(der, pkcs8)? {
             rind::KeyPair::Ed25519(key) => Ok(Arc::new(Ed25519(Arc::new(key)))),
             rind::KeyPair::Rsa(key) => Ok(Arc::new(RsaSigningKey::checked(der, key)?)),
+            // Each ML-DSA parameter set's one scheme, which only a PKCS#8 key
+            // (RFC 9881) comes in. Like aws-lc-rs's provider, only
+            // `any_supported_type` loads them.
+            rind::KeyPair::MlDsa44(key) => Ok(ml_dsa(key, SignatureScheme::ML_DSA_44)),
+            rind::KeyPair::MlDsa65(key) => Ok(ml_dsa(key, SignatureScheme::ML_DSA_65)),
+            rind::KeyPair::MlDsa87(key) => Ok(ml_dsa(key, SignatureScheme::ML_DSA_87)),
             key => ecdsa_key(der, key, "which rind-rustls does not sign with"),
         },
         PrivateKeyDer::Pkcs1(_) => Ok(Arc::new(RsaSigningKey::new(der)?)),
@@ -93,6 +100,14 @@ fn unsupported(der: &PrivateKeyDer<'_>, reason: &str) -> rustls::Error {
         _ => "private",
     };
     rustls::Error::General(format!("unsupported {encoding} key: {reason}"))
+}
+
+/// Wraps an ML-DSA key with its parameter set's one scheme.
+fn ml_dsa<P: ParameterSet>(key: MlDsaKeyPair<P>, scheme: SignatureScheme) -> Arc<dyn SigningKey> {
+    Arc::new(MlDsa {
+        key: Arc::new(key),
+        scheme,
+    })
 }
 
 /// Each curve's one scheme, since TLS 1.3 binds the hash to the curve.
@@ -324,10 +339,67 @@ impl fmt::Debug for Ed25519 {
     }
 }
 
+/// An ML-DSA key, which signs only with its parameter set's scheme.
+struct MlDsa<P: ParameterSet> {
+    key: Arc<MlDsaKeyPair<P>>,
+    scheme: SignatureScheme,
+}
+
+impl<P: ParameterSet> sign::SigningKey for MlDsa<P> {
+    fn choose_scheme(
+        &self,
+        schemes: &[SignatureScheme],
+    ) -> Option<Box<dyn sign::Signer + 'static>> {
+        if schemes.contains(&self.scheme) {
+            Some(Box::new(Self {
+                key: Arc::clone(&self.key),
+                scheme: self.scheme,
+            }))
+        } else {
+            None
+        }
+    }
+
+    // As aws-lc-rs's provider answers: TLS has no `SignatureAlgorithm` for ML-DSA.
+    fn algorithm(&self) -> rustls::SignatureAlgorithm {
+        rustls::SignatureAlgorithm::Unknown(0)
+    }
+
+    fn public_key(&self) -> Option<SubjectPublicKeyInfoDer<'static>> {
+        Some(SubjectPublicKeyInfoDer::from(
+            self.key.public_key().to_spki().as_ref().to_vec(),
+        ))
+    }
+}
+
+impl<P: ParameterSet> sign::Signer for MlDsa<P> {
+    fn sign(&self, message: &[u8]) -> Result<Vec<u8>, rustls::Error> {
+        let sig = self
+            .key
+            .sign(b"", message)
+            .map_err(|err| rustls::Error::General(format!("signing failed: {err}")))?;
+
+        Ok(sig.as_ref().to_vec())
+    }
+
+    fn scheme(&self) -> SignatureScheme {
+        self.scheme
+    }
+}
+
+impl<P: ParameterSet> fmt::Debug for MlDsa<P> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> Result<(), fmt::Error> {
+        f.debug_struct("MlDsa")
+            .field("scheme", &self.scheme)
+            .finish_non_exhaustive()
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use std::{println, vec};
+    use std::{format, println, vec};
 
+    use rind::ml_dsa::{MlDsa44, MlDsa65, MlDsa87};
     use rustls::pki_types;
     use rustls::pki_types::pem::PemObject;
     #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
@@ -421,30 +493,6 @@ mod tests {
             let err = load(pki_types::PrivateKeyDer::Pkcs8(pkcs8.into())).unwrap_err();
             assert_eq!(err, rustls::Error::General(reason.into()));
         }
-
-        // An ML-DSA-65 key in RFC 9881's seed form, which rind-rustls does
-        // not sign with. It builds rind without ML-DSA, so rind refuses the
-        // key unless another crate in the build turns ML-DSA on, and then
-        // this crate refuses the key rind loads.
-        let ml_dsa = [
-            &[0x30, 0x34, 0x02, 0x01, 0x00, 0x30, 0x0b, 0x06, 0x09][..],
-            &[0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x03, 0x12],
-            &[0x04, 0x22, 0x80, 0x20],
-            &[0x42; 32],
-        ]
-        .concat();
-        let err = load(pki_types::PrivateKeyDer::Pkcs8(ml_dsa.into())).unwrap_err();
-        assert!(
-            [
-                "unsupported PKCS#8 key: a key was rejected: a key of an algorithm this build \
-                 leaves out, rind's `ml-dsa` feature",
-                "unsupported PKCS#8 key: MlDsa65(KeyPair { algorithm: ML-DSA-65, .. }), which \
-                 rind-rustls does not sign with",
-            ]
-            .map(|reason| rustls::Error::General(reason.into()))
-            .contains(&err),
-            "{err}"
-        );
     }
 
     // Each key type's loader loads its own type in each encoding it comes in,
@@ -631,6 +679,355 @@ mod tests {
             // TLS carries ECDSA signatures ASN.1-encoded.
             let signer = ecdsa.choose_scheme(&[scheme]).unwrap();
             assert!(signer.sign(b"hello").unwrap().starts_with(&[0x30]));
+        }
+    }
+
+    /// Each ML-DSA parameter set's scheme, public key and signature lengths,
+    /// and its `tests/keys/ml-dsa-*` files. pyca/cryptography 50.0.1 over
+    /// OpenSSL 4.0.2 made those keys and certificates.
+    fn ml_dsa_test_keys() -> [(SignatureScheme, usize, usize, PrivateKeyDer<'static>); 3] {
+        let pem = |pem: &[u8]| PrivateKeyDer::from_pem_slice(pem).unwrap();
+        [
+            (
+                SignatureScheme::ML_DSA_44,
+                1312,
+                2420,
+                pem(include_bytes!("../tests/keys/ml-dsa-44/end.key")),
+            ),
+            (
+                SignatureScheme::ML_DSA_65,
+                1952,
+                3309,
+                pem(include_bytes!("../tests/keys/ml-dsa-65/end.key")),
+            ),
+            (
+                SignatureScheme::ML_DSA_87,
+                2592,
+                4627,
+                pem(include_bytes!("../tests/keys/ml-dsa-87/end.key")),
+            ),
+        ]
+    }
+
+    // Every scheme TLS names, which a key chooses only if it is its own.
+    const ALL_SCHEMES: [SignatureScheme; 15] = [
+        SignatureScheme::RSA_PKCS1_SHA1,
+        SignatureScheme::ECDSA_SHA1_Legacy,
+        SignatureScheme::RSA_PKCS1_SHA256,
+        SignatureScheme::ECDSA_NISTP256_SHA256,
+        SignatureScheme::RSA_PKCS1_SHA384,
+        SignatureScheme::ECDSA_NISTP384_SHA384,
+        SignatureScheme::RSA_PKCS1_SHA512,
+        SignatureScheme::ECDSA_NISTP521_SHA512,
+        SignatureScheme::RSA_PSS_SHA256,
+        SignatureScheme::RSA_PSS_SHA384,
+        SignatureScheme::RSA_PSS_SHA512,
+        SignatureScheme::ED25519,
+        SignatureScheme::ML_DSA_44,
+        SignatureScheme::ML_DSA_65,
+        SignatureScheme::ML_DSA_87,
+    ];
+
+    #[test]
+    fn test_ml_dsa_signing_key() {
+        fn check<P: ParameterSet>(
+            scheme: SignatureScheme,
+            signature_len: usize,
+            der: &PrivateKeyDer<'_>,
+            pair: &MlDsaKeyPair<P>,
+        ) {
+            let key = any_supported_type(der).unwrap();
+            assert_eq!(
+                format!("{key:?}"),
+                format!("MlDsa {{ scheme: {scheme:?}, .. }}")
+            );
+            assert_eq!(key.algorithm(), rustls::SignatureAlgorithm::Unknown(0));
+            assert_eq!(
+                key.public_key().unwrap().as_ref(),
+                pair.public_key().to_spki().as_ref()
+            );
+
+            // Choose only its own scheme.
+            assert!(key.choose_scheme(&[]).is_none());
+            let others = ALL_SCHEMES
+                .into_iter()
+                .filter(|other| *other != scheme)
+                .collect::<Vec<_>>();
+            assert!(key.choose_scheme(&others).is_none());
+            for offered in [
+                &[scheme][..],
+                &[
+                    SignatureScheme::RSA_PSS_SHA256,
+                    scheme,
+                    SignatureScheme::ED25519,
+                ],
+                &ALL_SCHEMES,
+            ] {
+                let signer = key.choose_scheme(offered).unwrap();
+                assert_eq!(signer.scheme(), scheme);
+                assert_eq!(
+                    format!("{signer:?}"),
+                    format!("MlDsa {{ scheme: {scheme:?}, .. }}")
+                );
+
+                // The signature is the parameter set's size, and its key
+                // verifies it.
+                let signature = signer.sign(b"hello").unwrap();
+                assert_eq!(signature.len(), signature_len);
+                pair.public_key().verify(b"", b"hello", &signature).unwrap();
+                assert!(pair.public_key().verify(b"", b"hullo", &signature).is_err());
+            }
+        }
+
+        for (scheme, _, signature_len, der) in ml_dsa_test_keys() {
+            let PrivateKeyDer::Pkcs8(pkcs8) = &der else {
+                unreachable!("a PKCS#8 PEM")
+            };
+            let pkcs8 = pkcs8.secret_pkcs8_der();
+            match scheme {
+                SignatureScheme::ML_DSA_44 => check(
+                    scheme,
+                    signature_len,
+                    &der,
+                    &MlDsaKeyPair::<MlDsa44>::from_pkcs8(pkcs8).unwrap(),
+                ),
+                SignatureScheme::ML_DSA_65 => check(
+                    scheme,
+                    signature_len,
+                    &der,
+                    &MlDsaKeyPair::<MlDsa65>::from_pkcs8(pkcs8).unwrap(),
+                ),
+                _ => check(
+                    scheme,
+                    signature_len,
+                    &der,
+                    &MlDsaKeyPair::<MlDsa87>::from_pkcs8(pkcs8).unwrap(),
+                ),
+            }
+        }
+
+        // A key rind made loads too.
+        let pair = MlDsaKeyPair::<MlDsa65>::generate().unwrap();
+        let der = PrivateKeyDer::Pkcs8(pair.to_pkcs8().as_ref().to_vec().into());
+        check(SignatureScheme::ML_DSA_65, 3309, &der, &pair);
+    }
+
+    // Like aws-lc-rs's provider, only `any_supported_type` loads an ML-DSA
+    // key, and only from PKCS#8.
+    #[test]
+    fn test_ml_dsa_key_loading() {
+        for (_, _, _, der) in ml_dsa_test_keys() {
+            let PrivateKeyDer::Pkcs8(pkcs8) = &der else {
+                unreachable!("a PKCS#8 PEM")
+            };
+            assert!(any_supported_type(&der).is_ok());
+            assert!(any_ecdsa_type(&der).is_err());
+            assert!(any_eddsa_type(pkcs8).is_err());
+            assert!(RsaSigningKey::new(&der).is_err());
+
+            // No other encoding carries one.
+            let bytes = pkcs8.secret_pkcs8_der().to_vec();
+            for other in [
+                PrivateKeyDer::Pkcs1(bytes.clone().into()),
+                PrivateKeyDer::Sec1(bytes.clone().into()),
+            ] {
+                assert!(any_supported_type(&other).is_err());
+            }
+
+            // A refused key keeps rind's reason.
+            let mut truncated = bytes.clone();
+            truncated.pop();
+            let err = any_supported_type(&PrivateKeyDer::Pkcs8(truncated.into())).unwrap_err();
+            let err = err.to_string();
+            assert!(err.contains("unsupported PKCS#8 key: "), "{err}");
+        }
+    }
+
+    // Each key loads, names its scheme, signs, and verifies as aws-lc-rs's
+    // provider's does, with its signatures and by its public key.
+    // aws-lc-rs does not build for wasm.
+    #[cfg(not(target_family = "wasm"))]
+    #[test]
+    fn test_ml_dsa_signing_key_matches_aws_lc_rs() {
+        use rustls::crypto::aws_lc_rs;
+
+        let provider = aws_lc_rs::default_provider();
+        let theirs_verify = |scheme| {
+            let (_, algorithms) = provider
+                .signature_verification_algorithms
+                .mapping
+                .iter()
+                .find(|(theirs, _)| *theirs == scheme)
+                .unwrap();
+            algorithms[0]
+        };
+        let ours_verify = |scheme| {
+            let (_, algorithms) = crate::SUPPORTED_SIG_ALGS
+                .mapping
+                .iter()
+                .find(|(ours, _)| *ours == scheme)
+                .unwrap();
+            algorithms[0]
+        };
+
+        for (scheme, key_len, signature_len, der) in ml_dsa_test_keys() {
+            let ours = any_supported_type(&der).unwrap();
+            let theirs = aws_lc_rs::sign::any_supported_type(&der).unwrap();
+            assert_eq!(ours.algorithm(), theirs.algorithm());
+            let (ours_spki, theirs_spki) =
+                (ours.public_key().unwrap(), theirs.public_key().unwrap());
+            assert_eq!(ours_spki.as_ref(), theirs_spki.as_ref());
+
+            for offered in [
+                &[][..],
+                &[scheme],
+                &ALL_SCHEMES,
+                &[SignatureScheme::ED25519, scheme],
+                &[SignatureScheme::ED25519],
+            ] {
+                assert_eq!(
+                    ours.choose_scheme(offered).map(|signer| signer.scheme()),
+                    theirs.choose_scheme(offered).map(|signer| signer.scheme()),
+                    "{offered:?}"
+                );
+            }
+
+            // The key's raw bytes, which end its `SubjectPublicKeyInfo`.
+            let public_key = &ours_spki.as_ref()[ours_spki.as_ref().len() - key_len..];
+            let message = b"hello world";
+            let ours_signature = ours
+                .choose_scheme(&[scheme])
+                .unwrap()
+                .sign(message)
+                .unwrap();
+            let theirs_signature = theirs
+                .choose_scheme(&[scheme])
+                .unwrap()
+                .sign(message)
+                .unwrap();
+            assert_eq!(ours_signature.len(), signature_len);
+            assert_eq!(theirs_signature.len(), signature_len);
+            for verify in [ours_verify(scheme), theirs_verify(scheme)] {
+                for signature in [&ours_signature, &theirs_signature] {
+                    verify
+                        .verify_signature(public_key, message, signature)
+                        .unwrap();
+                    assert!(
+                        verify
+                            .verify_signature(public_key, b"other", signature)
+                            .is_err()
+                    );
+                }
+            }
+        }
+    }
+
+    // RFC 9881's three private key forms (the seed, the expanded key, and both),
+    // and their mismatches, load or fail as aws-lc-rs's loader does, and a key
+    // that loads has the same public key. The expanded key comes from aws-lc-rs
+    // expanding each fixture's seed.
+    // aws-lc-rs does not build for wasm.
+    #[cfg(not(target_family = "wasm"))]
+    #[test]
+    fn test_ml_dsa_key_forms_match_aws_lc_rs() {
+        use ::aws_lc_rs::encoding::AsRawBytes;
+        use ::aws_lc_rs::signature::{
+            ML_DSA_44_SIGNING, ML_DSA_65_SIGNING, ML_DSA_87_SIGNING, PqdsaKeyPair,
+        };
+        use rustls::crypto::aws_lc_rs as theirs_provider;
+
+        fn tlv(tag: u8, content: &[u8]) -> Vec<u8> {
+            let mut out = vec![tag];
+            match content.len() {
+                len @ 0..=0x7f => out.push(len as u8),
+                len @ 0x80..=0xff => out.extend([0x81, len as u8]),
+                len => out.extend([0x82, (len >> 8) as u8, len as u8]),
+            }
+            out.extend_from_slice(content);
+            out
+        }
+
+        let signing = [&ML_DSA_44_SIGNING, &ML_DSA_65_SIGNING, &ML_DSA_87_SIGNING];
+        for ((_, _, _, der), algorithm) in ml_dsa_test_keys().into_iter().zip(signing) {
+            let PrivateKeyDer::Pkcs8(pkcs8) = &der else {
+                unreachable!()
+            };
+            let pkcs8 = pkcs8.secret_pkcs8_der();
+            // `SEQUENCE { INTEGER 0, AlgorithmIdentifier, OCTET STRING { [0] seed } }`.
+            assert_eq!(
+                (pkcs8.len(), &pkcs8[18..22]),
+                (54, &[0x04, 0x22, 0x80, 0x20][..])
+            );
+            let (algorithm_id, seed) = (&pkcs8[5..18], &pkcs8[22..]);
+            let expanded = PqdsaKeyPair::from_seed(algorithm, seed)
+                .unwrap()
+                .private_key()
+                .as_raw_bytes()
+                .unwrap();
+            let expanded = expanded.as_ref();
+
+            let key = |private_key: Vec<u8>| {
+                let mut body = vec![0x02, 0x01, 0x00];
+                body.extend_from_slice(algorithm_id);
+                body.extend(tlv(0x04, &private_key));
+                PrivateKeyDer::Pkcs8(tlv(0x30, &body).into())
+            };
+            let both = |seed: &[u8], expanded: &[u8]| {
+                let mut inner = tlv(0x04, seed);
+                inner.extend(tlv(0x04, expanded));
+                tlv(0x30, &inner)
+            };
+            let flipped = |bytes: &[u8], at: usize| {
+                let mut bytes = bytes.to_vec();
+                bytes[at] ^= 1;
+                bytes
+            };
+
+            let cases = [
+                ("seed", key(tlv(0x80, seed)), true),
+                ("expanded", key(tlv(0x04, expanded)), true),
+                ("both", key(both(seed, expanded)), true),
+                (
+                    "both, other seed",
+                    key(both(&flipped(seed, 0), expanded)),
+                    false,
+                ),
+                (
+                    "both, other expanded key",
+                    key(both(seed, &flipped(expanded, expanded.len() - 1))),
+                    false,
+                ),
+                (
+                    "expanded, flipped first byte",
+                    key(tlv(0x04, &flipped(expanded, 0))),
+                    false,
+                ),
+                (
+                    "expanded, flipped last byte",
+                    key(tlv(0x04, &flipped(expanded, expanded.len() - 1))),
+                    false,
+                ),
+                (
+                    "expanded, one byte short",
+                    key(tlv(0x04, &expanded[..expanded.len() - 1])),
+                    false,
+                ),
+                ("seed, one byte short", key(tlv(0x80, &seed[..31])), false),
+            ];
+            for (name, der, loads) in cases {
+                let ours = any_supported_type(&der);
+                let theirs = theirs_provider::sign::any_supported_type(&der);
+                assert_eq!(ours.is_ok(), theirs.is_ok(), "{algorithm:?}: {name}");
+                if loads {
+                    let (ours, theirs) = (ours.unwrap(), theirs.unwrap());
+                    assert_eq!(ours.algorithm(), theirs.algorithm(), "{name}");
+                    assert_eq!(
+                        ours.public_key().unwrap().as_ref(),
+                        theirs.public_key().unwrap().as_ref(),
+                        "{name}"
+                    );
+                }
+            }
         }
     }
 

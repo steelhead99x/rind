@@ -285,3 +285,16 @@
    fun:ossl_namemap_name2num
    fun:evp_generic_fetch_from_prov
 }
+
+# pyca/verified-garbage's AES-GCM open, which decrypts only once the tag
+# matches, so it branches on whether it did. Its contract
+# (`VG.Spec.Gcm.openContract`, "constant time but for the result") allows
+# exactly that and nothing else of the key context, nonce, AAD, data, or tag
+# to affect timing, and whether an open authenticated is public as an AEAD
+# API's result: `mid::aes_gcm` declassifies it and branches on it too. The
+# routine's timing is its Lean contract's to prove, not memcheck's to check.
+{
+   vg-aes-gcm-open-result
+   Memcheck:Cond
+   fun:*vg_aes_gcm_open_with_powers_aes*
+}

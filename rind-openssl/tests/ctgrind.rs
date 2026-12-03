@@ -10,7 +10,7 @@
 #![cfg(unix)]
 #![allow(clippy::undocumented_unsafe_blocks)]
 
-use std::ffi::{CStr, CString, c_char, c_int};
+use std::ffi::{CStr, CString, c_char, c_int, c_void};
 use std::ptr::{null, null_mut};
 use std::sync::OnceLock;
 
@@ -21,6 +21,12 @@ use openssl_sys::*;
 mod common;
 
 unsafe extern "C" {
+    fn CRYPTO_secure_malloc_init(size: usize, min_size: usize) -> c_int;
+    fn OSSL_PARAM_construct_octet_ptr(
+        key: *const c_char,
+        value: *mut *mut c_void,
+        len: usize,
+    ) -> OSSL_PARAM;
     fn OSSL_LIB_CTX_load_config(ctx: *mut OSSL_LIB_CTX, file: *const c_char) -> c_int;
     fn OSSL_PROVIDER_get0_name(provider: *const OSSL_PROVIDER) -> *const c_char;
     fn EVP_PKEY_get0_provider(pkey: *const EVP_PKEY) -> *const OSSL_PROVIDER;
@@ -36,6 +42,20 @@ unsafe extern "C" {
         pkey: *mut EVP_PKEY,
         propq: *const c_char,
     ) -> *mut EVP_PKEY_CTX;
+    fn EVP_PKEY_fromdata_init(ctx: *mut EVP_PKEY_CTX) -> c_int;
+    fn EVP_PKEY_fromdata(
+        ctx: *mut EVP_PKEY_CTX,
+        pkey: *mut *mut EVP_PKEY,
+        selection: c_int,
+        params: *mut OSSL_PARAM,
+    ) -> c_int;
+    fn OSSL_PARAM_construct_BN(key: *const c_char, buf: *mut u8, len: usize) -> OSSL_PARAM;
+    fn OSSL_PARAM_construct_utf8_string(
+        key: *const c_char,
+        buf: *mut c_char,
+        len: usize,
+    ) -> OSSL_PARAM;
+    fn EVP_PKEY_CTX_set_params(ctx: *mut EVP_PKEY_CTX, params: *const OSSL_PARAM) -> c_int;
     fn EVP_DigestSignInit_ex(
         ctx: *mut EVP_MD_CTX,
         pctx: *mut *mut EVP_PKEY_CTX,
@@ -85,9 +105,18 @@ fn assert_rind(provider: *const OSSL_PROVIDER) {
 /// A library context with the README's configuration, activating the
 /// provider this test binary links.
 fn context() -> *mut OSSL_LIB_CTX {
+    static SECURE_HEAP: OnceLock<()> = OnceLock::new();
+    SECURE_HEAP.get_or_init(|| {
+        assert_ne!(unsafe { CRYPTO_secure_malloc_init(1 << 20, 32) }, 0);
+    });
     static CONFIG: OnceLock<CString> = OnceLock::new();
     let path = CONFIG.get_or_init(|| {
-        CString::new(common::config(None).into_os_string().into_encoded_bytes()).unwrap()
+        CString::new(
+            common::config_with(None, "ec = 1")
+                .into_os_string()
+                .into_encoded_bytes(),
+        )
+        .unwrap()
     });
     unsafe {
         let ctx = OSSL_LIB_CTX_new();
@@ -251,17 +280,35 @@ fn from_seed(ctx: *mut OSSL_LIB_CTX, algorithm: &CStr, seed: &mut [u8]) -> *mut 
     }
 }
 
-/// A key of `algorithm` from its octet string parameters, which the caller
-/// marks.
+#[derive(Clone, Copy)]
+enum Octets {
+    Inline,
+    Pointer,
+}
+
+/// A key of `algorithm` from octet parameters whose bytes the caller marks.
 fn from_data(
     ctx: *mut OSSL_LIB_CTX,
     algorithm: &CStr,
     params: &mut [(&CStr, &mut [u8])],
+    form: Octets,
 ) -> *mut EVP_PKEY {
-    let mut list: Vec<OSSL_PARAM> = params
+    let mut pointers: Vec<*mut c_void> = params
         .iter_mut()
-        .map(|(name, value)| unsafe {
-            OSSL_PARAM_construct_octet_string(name.as_ptr(), value.as_mut_ptr().cast(), value.len())
+        .map(|(_, value)| value.as_mut_ptr().cast())
+        .collect();
+    let mut list: Vec<OSSL_PARAM> = params
+        .iter()
+        .zip(&mut pointers)
+        .map(|((name, value), pointer)| unsafe {
+            match form {
+                Octets::Inline => {
+                    OSSL_PARAM_construct_octet_string(name.as_ptr(), *pointer, value.len())
+                }
+                Octets::Pointer => {
+                    OSSL_PARAM_construct_octet_ptr(name.as_ptr(), pointer, value.len())
+                }
+            }
         })
         .collect();
     list.push(unsafe { OSSL_PARAM_construct_end() });
@@ -359,17 +406,20 @@ fn ml_kem() {
         let (mut seed, mut expanded) = (octets(key, c"seed"), octets(key, c"priv"));
         secret(&seed[..]);
         secret(&expanded[..]);
-        let loaded = [
-            from_data(
-                ctx,
-                algorithm,
-                &mut [(c"seed", &mut seed[..]), (c"priv", &mut expanded[..])],
-            ),
-            from_data(ctx, algorithm, &mut [(c"priv", &mut expanded[..])]),
-        ];
-        for loaded in loaded {
-            assert_eq!(decapsulate(ctx, loaded, &ct), shared);
-            unsafe { EVP_PKEY_free(loaded) };
+        for form in [Octets::Inline, Octets::Pointer] {
+            let loaded = [
+                from_data(
+                    ctx,
+                    algorithm,
+                    &mut [(c"seed", &mut seed[..]), (c"priv", &mut expanded[..])],
+                    form,
+                ),
+                from_data(ctx, algorithm, &mut [(c"priv", &mut expanded[..])], form),
+            ];
+            for loaded in loaded {
+                assert_eq!(decapsulate(ctx, loaded, &ct), shared);
+                unsafe { EVP_PKEY_free(loaded) };
+            }
         }
         unsafe { EVP_PKEY_free(key) };
     }
@@ -378,6 +428,9 @@ fn ml_kem() {
 
 #[test]
 fn ml_dsa() {
+    if !common::openssl_3_5("ml_dsa") {
+        return;
+    }
     let ctx = context();
     let message = b"rind as an OpenSSL provider";
     for algorithm in [c"ML-DSA-44", c"ML-DSA-65", c"ML-DSA-87"] {
@@ -436,8 +489,33 @@ fn ml_dsa() {
         export(key);
         let mut seed = octets(key, c"seed");
         secret(&seed[..]);
-        let loaded = from_data(ctx, algorithm, &mut [(c"seed", &mut seed[..])]);
-        sign(loaded);
+        for form in [Octets::Inline, Octets::Pointer] {
+            let loaded = from_data(ctx, algorithm, &mut [(c"seed", &mut seed)], form);
+            sign(loaded);
+            unsafe { EVP_PKEY_free(loaded) };
+        }
+        // Rind only exports a seed for a generated key. Take an expanded
+        // private key from OpenSSL to exercise rind's expanded-only path.
+        let mut expanded = unsafe {
+            let gen_ctx =
+                EVP_PKEY_CTX_new_from_name(ctx, algorithm.as_ptr(), c"provider=default".as_ptr());
+            assert!(!gen_ctx.is_null());
+            assert_eq!(EVP_PKEY_keygen_init(gen_ctx), 1);
+            let mut reference = null_mut();
+            assert_eq!(EVP_PKEY_generate(gen_ctx, &mut reference), 1);
+            EVP_PKEY_CTX_free(gen_ctx);
+            let expanded = octets(reference, c"priv");
+            EVP_PKEY_free(reference);
+            expanded
+        };
+        secret(&expanded[..]);
+        let loaded = from_data(
+            ctx,
+            algorithm,
+            &mut [(c"priv", &mut expanded)],
+            Octets::Pointer,
+        );
+        export(loaded);
         unsafe {
             EVP_PKEY_free(loaded);
             EVP_PKEY_free(key);
@@ -449,7 +527,7 @@ fn ml_dsa() {
 #[test]
 fn ed25519() {
     let ctx = context();
-    let seed = [0x9du8; 32];
+    let mut seed = [0x9du8; 32];
     secret(&seed);
     let key = private_key(ctx, c"ED25519", &seed);
     let message = b"rind as an OpenSSL provider";
@@ -490,7 +568,12 @@ fn ed25519() {
         EVP_MD_CTX_free(md);
     }
     // Two keys from the same secret seed match.
-    let again = private_key(ctx, c"ED25519", &seed);
+    let again = from_data(
+        ctx,
+        c"ED25519",
+        &mut [(c"priv", &mut seed)],
+        Octets::Pointer,
+    );
     assert_eq!(unsafe { EVP_PKEY_eq(key, again) }, 1);
     export(key);
     let back = raw_private(key);
@@ -501,4 +584,171 @@ fn ed25519() {
         EVP_PKEY_free(key);
         OSSL_LIB_CTX_free(ctx);
     }
+}
+
+/// ECDSA and ECDH on each curve, from a private key handed in as OpenSSL
+/// moves one between providers: a bignum, in the native byte order.
+#[test]
+fn nist_curves() {
+    let ctx = context();
+    for (group, len, md) in [
+        (c"prime256v1", 32usize, c"SHA256"),
+        (c"secp384r1", 48, c"SHA384"),
+        (c"secp521r1", 66, c"SHA512"),
+    ] {
+        // Once as long as the curve's scalar, and once with four leading zero
+        // bytes, which `priv` takes off without branching on a secret.
+        for pad in [0usize, 4] {
+            // A scalar below every curve's order, whatever its other bytes are.
+            let mut scalar = vec![0x2bu8; len];
+            scalar[0] = 0x01;
+            let mut scalar = [vec![0u8; pad], scalar].concat();
+            if cfg!(target_endian = "little") {
+                scalar.reverse();
+            }
+            secret(&scalar[..]);
+            let mut name = group.to_bytes_with_nul().to_vec();
+            let mut params = unsafe {
+                [
+                    OSSL_PARAM_construct_utf8_string(
+                        c"group".as_ptr(),
+                        name.as_mut_ptr().cast(),
+                        0,
+                    ),
+                    OSSL_PARAM_construct_BN(c"priv".as_ptr(), scalar.as_mut_ptr(), scalar.len()),
+                    OSSL_PARAM_construct_end(),
+                ]
+            };
+            let (key, peer) = unsafe {
+                let from = EVP_PKEY_CTX_new_from_name(ctx, c"EC".as_ptr(), null());
+                assert!(!from.is_null());
+                assert_eq!(EVP_PKEY_fromdata_init(from), 1);
+                let mut key = null_mut();
+                assert_eq!(
+                    EVP_PKEY_fromdata(from, &mut key, 0x87, params.as_mut_ptr()),
+                    1
+                );
+                assert_rind(EVP_PKEY_get0_provider(key));
+                EVP_PKEY_CTX_free(from);
+
+                // A peer rind generates, which rind marks secret itself.
+                let gen_ctx = EVP_PKEY_CTX_new_from_name(ctx, c"EC".as_ptr(), null());
+                assert_eq!(EVP_PKEY_keygen_init(gen_ctx), 1);
+                let group_params = [
+                    OSSL_PARAM_construct_utf8_string(
+                        c"group".as_ptr(),
+                        name.as_mut_ptr().cast(),
+                        0,
+                    ),
+                    OSSL_PARAM_construct_end(),
+                ];
+                assert_eq!(EVP_PKEY_CTX_set_params(gen_ctx, group_params.as_ptr()), 1);
+                let mut peer = null_mut();
+                assert_eq!(EVP_PKEY_generate(gen_ctx, &mut peer), 1);
+                EVP_PKEY_CTX_free(gen_ctx);
+                assert_rind(EVP_PKEY_get0_provider(peer));
+                (key, peer)
+            };
+            // RFC 9180's DeriveKeyPair, from secret input keying material.
+            if pad == 0 {
+                let mut ikm = vec![0x5au8; len];
+                secret(&ikm[..]);
+                unsafe {
+                    let params = [
+                        OSSL_PARAM_construct_utf8_string(
+                            c"group".as_ptr(),
+                            name.as_mut_ptr().cast(),
+                            0,
+                        ),
+                        OSSL_PARAM_construct_octet_string(
+                            c"dhkem-ikm".as_ptr(),
+                            ikm.as_mut_ptr().cast(),
+                            ikm.len(),
+                        ),
+                        OSSL_PARAM_construct_end(),
+                    ];
+                    let gen_ctx = EVP_PKEY_CTX_new_from_name(ctx, c"EC".as_ptr(), null());
+                    assert_eq!(EVP_PKEY_keygen_init(gen_ctx), 1);
+                    assert_eq!(EVP_PKEY_CTX_set_params(gen_ctx, params.as_ptr()), 1);
+                    let mut derived = null_mut();
+                    assert_eq!(EVP_PKEY_generate(gen_ctx, &mut derived), 1);
+                    EVP_PKEY_CTX_free(gen_ctx);
+                    assert_rind(EVP_PKEY_get0_provider(derived));
+                    export(derived);
+                    EVP_PKEY_free(derived);
+                }
+            }
+            let message = b"rind as an OpenSSL provider";
+            unsafe {
+                let md_ctx = EVP_MD_CTX_new();
+                let mut pctx = null_mut();
+                assert_eq!(
+                    EVP_DigestSignInit_ex(md_ctx, &mut pctx, md.as_ptr(), ctx, null(), key, null()),
+                    1
+                );
+                assert_rind(EVP_PKEY_CTX_get0_provider(pctx));
+                let mut signature = [0u8; 160];
+                let mut sig_len = signature.len();
+                assert_eq!(
+                    EVP_DigestSign(
+                        md_ctx,
+                        signature.as_mut_ptr(),
+                        &mut sig_len,
+                        message.as_ptr(),
+                        message.len()
+                    ),
+                    1
+                );
+                public(&signature);
+                EVP_MD_CTX_free(md_ctx);
+
+                let md_ctx = EVP_MD_CTX_new();
+                let mut pctx = null_mut();
+                assert_eq!(
+                    EVP_DigestVerifyInit_ex(
+                        md_ctx,
+                        &mut pctx,
+                        md.as_ptr(),
+                        ctx,
+                        null(),
+                        key,
+                        null()
+                    ),
+                    1
+                );
+                assert_eq!(
+                    EVP_DigestVerify(
+                        md_ctx,
+                        signature.as_ptr(),
+                        sig_len,
+                        message.as_ptr(),
+                        message.len()
+                    ),
+                    1
+                );
+                EVP_MD_CTX_free(md_ctx);
+
+                let pctx = EVP_PKEY_CTX_new_from_pkey(ctx, key, null());
+                assert_eq!(EVP_PKEY_derive_init(pctx), 1);
+                assert_rind(EVP_PKEY_CTX_get0_provider(pctx));
+                assert_eq!(EVP_PKEY_derive_set_peer(pctx, peer), 1);
+                let mut shared = [0u8; 66];
+                let mut shared_len = shared.len();
+                assert_eq!(
+                    EVP_PKEY_derive(pctx, shared.as_mut_ptr(), &mut shared_len,),
+                    1
+                );
+                public(&shared);
+                assert_eq!(shared_len, len);
+                EVP_PKEY_CTX_free(pctx);
+            }
+            // Two keys from the same secret match, and the key exports.
+            export(key);
+            unsafe {
+                EVP_PKEY_free(peer);
+                EVP_PKEY_free(key);
+            }
+        }
+    }
+    unsafe { OSSL_LIB_CTX_free(ctx) };
 }

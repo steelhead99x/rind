@@ -11,7 +11,7 @@ import Rind.S2nGcm
 
 s2n-bignum's SP 800-38D in `common/gcm.ml`, `inc32`, `gctr`, `gcm_ae`, and
 `gcm_ad`, and its FIPS 197 key schedules in `common/fips197.ml` over
-`common/aes.ml`'s `aes_subword`, at rind's pin (`3f01260f`), transliterated
+`common/aes.ml`'s `aes_subword`, at rind's pin (`ff331f43`), transliterated
 as `Rind/S2nGcm.lean` transliterates the ciphers and GHASH they run, with
 `word_add` as `+`, `word_rol` as `rotateLeft`, and `word n` as
 `BitVec.ofNat`. They are Vale's, each block's bytes reversed:

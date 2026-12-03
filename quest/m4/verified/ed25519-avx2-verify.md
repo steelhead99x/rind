@@ -1,8 +1,8 @@
-# [L] Ed25519 verification on AVX2 without ADX is proven
+# [L] Ed25519 verification's AVX2 backend is proven
 
 ## Goal
 
-Ed25519 verification on x86_64 CPUs with AVX2 but without ADX (Haswell, and virtual CPUs that hide ADX) is proven: rind's port of curve25519-dalek's AVX2 backend, which computes the half-size check's four-point multiplication there, is proven to compute `[b]B + [s0]P0 + [s1]P1`, so `ed25519-verify` earns the ✓ on the no-ADX tier.
+Rind's port of curve25519-dalek's AVX2 backend is proven to compute the half-size check's four-point multiplication `[b]B + [s0]P0 + [s1]P1`. `ed25519-verify` earns the ✓ where `HaveAvx2::check_ed25519_verify` selects that backend: x86_64 CPUs with AVX2 without ADX, AMD family 19h without AVX-512, and Intel Coffee Lake U0.
 
 ## Plan
 

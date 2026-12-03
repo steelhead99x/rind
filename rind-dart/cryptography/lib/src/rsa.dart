@@ -157,15 +157,15 @@ final class _RsaPss extends RsaPss {
         'nonceLengthInBytes',
       ),
       _signing = switch (hashAlgorithm) {
-        Sha256() => rsa.PssSigningAlgorithm.sha256(nonceLengthInBytes),
-        Sha384() => rsa.PssSigningAlgorithm.sha384(nonceLengthInBytes),
-        Sha512() => rsa.PssSigningAlgorithm.sha512(nonceLengthInBytes),
+        Sha256() => rsa.SigningAlgorithm.pssSha256Salt(nonceLengthInBytes),
+        Sha384() => rsa.SigningAlgorithm.pssSha384Salt(nonceLengthInBytes),
+        Sha512() => rsa.SigningAlgorithm.pssSha512Salt(nonceLengthInBytes),
         _ => throw _unsupported('RSA-PSS with $hashAlgorithm'),
       },
       _verification = switch (hashAlgorithm) {
-        Sha256() => rsa.PssVerificationAlgorithm.sha256(nonceLengthInBytes),
-        Sha384() => rsa.PssVerificationAlgorithm.sha384(nonceLengthInBytes),
-        _ => rsa.PssVerificationAlgorithm.sha512(nonceLengthInBytes),
+        Sha256() => rsa.VerificationAlgorithm.pssSha256Salt(nonceLengthInBytes),
+        Sha384() => rsa.VerificationAlgorithm.pssSha384Salt(nonceLengthInBytes),
+        _ => rsa.VerificationAlgorithm.pssSha512Salt(nonceLengthInBytes),
       },
       super.constructor();
 
@@ -175,7 +175,7 @@ final class _RsaPss extends RsaPss {
   @override
   final int nonceLengthInBytes;
 
-  final rsa.PssSigningAlgorithm _signing;
+  final rsa.SigningAlgorithm _signing;
   final rsa.VerificationAlgorithm _verification;
 
   @override
