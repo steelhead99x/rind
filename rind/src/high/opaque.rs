@@ -649,16 +649,22 @@ impl ServerSetup {
     /// RFC 9807 6.3.2.2's fake record, with this setup's fake public key and
     /// a zero envelope. Each login draws its masking key afresh.
     ///
-    /// Look it up the same way as a stored record, so that the lookup does
-    /// not reveal whether the account exists. Never store it: its bytes hold
-    /// no masking key, and [`RegistrationRecord::new`] would load them as a
-    /// registered account's.
+    /// It decodes its public key as [`RegistrationRecord::new`] decodes a
+    /// stored record's, so building it takes the same work as loading one.
+    /// Fetch the stored record so that the fetch itself does not reveal
+    /// whether the account exists, such as by the same query and cache path
+    /// for both. Never store this record: its bytes hold no masking key, and
+    /// [`RegistrationRecord::new`] would load them as a registered
+    /// account's.
     pub fn fake_record(&self) -> RegistrationRecord {
+        let _entry = Entry::new_secret();
         let suite = self.suite();
         with_ake!(suite, G => {
             let l = G::LENS;
             let mut bytes: Bytes<MAX_RECORD> = Bytes::zeroed(l.record());
             bytes.as_mut()[..l.npk].copy_from_slice(self.fake_public_key(l));
+            // The setup's fake key always decodes; this matches `new`'s work.
+            check_record::<G>(bytes.as_ref()).expect("the setup's fake public key decodes");
             RegistrationRecord::with(suite, bytes, 0)
         })
     }

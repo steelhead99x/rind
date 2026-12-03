@@ -71,6 +71,7 @@ slow=(
     high::oaep::tests::every_failure_is_the_same
     high::oaep::tests::round_trip
     high::oaep::tests::stays_secret
+    high::opaque::tests::account_presence_stays_secret
     high::opaque::tests::context_mismatch_fails_both_sides
     high::opaque::tests::refuses_bad_sessions_and_passwords
     high::opaque::tests::refuses_other_suites
