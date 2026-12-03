@@ -123,6 +123,19 @@ fuzz_target!(|data: &[u8]| {
         // The other ten SLH-DSA sets, after the loaders above, so the
         // corpus keeps their numbers.
         62..=91 => slh_dsa_rest(loader - 62, input),
+        // Signing under a fuzzer-chosen message and, for ML-DSA, context,
+        // after the loaders above so that the corpus keeps their numbers.
+        92 => ml_dsa_sign::<MlDsa44>(&MLDSA_44, input),
+        93 => ml_dsa_sign::<MlDsa65>(&MLDSA_65, input),
+        94 => ml_dsa_sign::<MlDsa87>(&MLDSA_87, input),
+        // Only the fast `f` sets: a signature in one of the `s` sets takes
+        // seconds.
+        95 => slh_dsa_sign::<SlhDsaSha2_128f, slh_dsa::Sha2_128f, 16>(input),
+        96 => slh_dsa_sign::<SlhDsaSha2_192f, slh_dsa::Sha2_192f, 24>(input),
+        97 => slh_dsa_sign::<SlhDsaSha2_256f, slh_dsa::Sha2_256f, 32>(input),
+        98 => slh_dsa_sign::<SlhDsaShake128f, slh_dsa::Shake128f, 16>(input),
+        99 => slh_dsa_sign::<SlhDsaShake192f, slh_dsa::Shake192f, 24>(input),
+        100 => slh_dsa_sign::<SlhDsaShake256f, slh_dsa::Shake256f, 32>(input),
         _ => {}
     }
 });
@@ -353,28 +366,38 @@ struct MlDsa {
 /// RustCrypto's ML-DSA in one parameter set.
 trait RustCryptoMlDsa: Sync {
     /// The public key of a seed, and its deterministic signature over a
-    /// message.
-    fn sign_with_seed(&self, seed: &[u8; 32], message: &[u8]) -> (Vec<u8>, Vec<u8>);
-    /// Whether a signature verifies over a message.
-    fn verify(&self, public_key: &[u8], message: &[u8], signature: &[u8]) -> bool;
+    /// message and context, or `None` for a context over 255 bytes.
+    fn sign_with_seed(
+        &self,
+        seed: &[u8; 32],
+        context: &[u8],
+        message: &[u8],
+    ) -> Option<(Vec<u8>, Vec<u8>)>;
+    /// Whether a signature verifies over a message and context.
+    fn verify(&self, public_key: &[u8], context: &[u8], message: &[u8], signature: &[u8]) -> bool;
 }
 
 impl<P: ::ml_dsa::MlDsaParams> RustCryptoMlDsa for PhantomData<fn() -> P> {
-    fn sign_with_seed(&self, seed: &[u8; 32], message: &[u8]) -> (Vec<u8>, Vec<u8>) {
+    fn sign_with_seed(
+        &self,
+        seed: &[u8; 32],
+        context: &[u8],
+        message: &[u8],
+    ) -> Option<(Vec<u8>, Vec<u8>)> {
         let key = ::ml_dsa::ExpandedSigningKey::<P>::from_seed(&(*seed).into());
         let public = key.verifying_key().encode().to_vec();
-        let signature = key.sign_deterministic(message, &[]).unwrap();
-        (public, signature.encode().to_vec())
+        let signature = key.sign_deterministic(message, context).ok()?;
+        Some((public, signature.encode().to_vec()))
     }
 
-    fn verify(&self, public_key: &[u8], message: &[u8], signature: &[u8]) -> bool {
+    fn verify(&self, public_key: &[u8], context: &[u8], message: &[u8], signature: &[u8]) -> bool {
         let (Ok(key), Ok(signature)) = (
             public_key.try_into(),
             ::ml_dsa::Signature::<P>::try_from(signature),
         ) else {
             return false;
         };
-        ::ml_dsa::VerifyingKey::<P>::decode(key).verify_with_context(message, &[], &signature)
+        ::ml_dsa::VerifyingKey::<P>::decode(key).verify_with_context(message, context, &signature)
     }
 }
 
@@ -1218,7 +1241,7 @@ fn agree_ml_dsa<P: ParameterSet>(
         .verify(message, signature.as_ref())
         .unwrap();
     let independent = set.independent;
-    assert!(independent.verify(public.as_ref(), message, signature.as_ref()));
+    assert!(independent.verify(public.as_ref(), &[], message, signature.as_ref()));
     let mut signature = [0; 4627];
     let len = theirs.sign(message, &mut signature).unwrap();
     public.verify(&[], message, &signature[..len]).unwrap();
@@ -1227,13 +1250,120 @@ fn agree_ml_dsa<P: ParameterSet>(
     // rind verifies what it signs.
     if let Some(seed) = ours.to_seed() {
         let seed = seed.as_ref().try_into().unwrap();
-        let (independent_public, signature) = independent.sign_with_seed(seed, message);
+        let (independent_public, signature) =
+            independent.sign_with_seed(seed, &[], message).unwrap();
         assert_eq!(public.as_ref(), independent_public);
         public.verify(&[], message, &signature).unwrap();
     }
 
     ml_dsa_public::<P>(set, public.as_ref());
     ml_dsa_spki::<P>(set, public.to_spki().as_ref());
+}
+
+/// `seed || context length || context || message`, the length two bytes
+/// little endian and clamped to what remains: a key from the seed signs the
+/// message under the context, as RustCrypto and aws-lc-rs verify, and
+/// verifies what they sign. FIPS 204 limits a context to 255 bytes, which
+/// rind and RustCrypto both enforce; aws-lc-rs signs only the empty one.
+fn ml_dsa_sign<P: ParameterSet>(set: &MlDsa, input: &[u8]) {
+    let Some((seed, rest)) = input.split_first_chunk::<32>() else {
+        return;
+    };
+    let Some((len, rest)) = rest.split_first_chunk::<2>() else {
+        return;
+    };
+    let (context, message) = rest.split_at(usize::from(u16::from_le_bytes(*len)).min(rest.len()));
+    let independent = set.independent;
+
+    let ours = ml_dsa::KeyPair::<P>::from_seed(seed).unwrap();
+    let public = ours.public_key();
+    let signature = ours.sign(context, message);
+    let theirs = independent.sign_with_seed(seed, context, message);
+    if context.len() > 255 {
+        assert_eq!(signature.err(), Some(rind::Error::WrongLength));
+        assert!(theirs.is_none());
+        // A valid signature under a short context is still refused under the
+        // over-long one.
+        let short = ours.sign(&context[..255], message).unwrap();
+        assert!(public.verify(context, message, short.as_ref()).is_err());
+        return;
+    }
+    let signature = signature.unwrap();
+    let (theirs_public, theirs_signature) = theirs.unwrap();
+    assert_eq!(public.as_ref(), theirs_public);
+
+    // Each verifies what the other signs, under the context.
+    public.verify(context, message, signature.as_ref()).unwrap();
+    assert!(independent.verify(public.as_ref(), context, message, signature.as_ref()));
+    public.verify(context, message, &theirs_signature).unwrap();
+    if context.is_empty() {
+        theirs::UnparsedPublicKey::new(set.theirs_verify, public.as_ref())
+            .verify(message, signature.as_ref())
+            .unwrap();
+        let aws = theirs::PqdsaKeyPair::from_seed(set.theirs, seed).unwrap();
+        let mut aws_signature = [0; 4627];
+        let len = aws.sign(message, &mut aws_signature).unwrap();
+        public.verify(&[], message, &aws_signature[..len]).unwrap();
+    }
+
+    // A signature binds its message, its context, and every byte of itself.
+    let mut flipped = signature.as_ref().to_vec();
+    let at = (message.len() + 31 * context.len()) % flipped.len();
+    flipped[at] ^= 1 << (message.len() % 8);
+    let longer = [message, &[0]].concat();
+    let other_context = [context, &[0]].concat();
+    for (context, message, signature) in [
+        (context, message, &flipped[..]),
+        (context, &longer[..], signature.as_ref()),
+        (&other_context[..], message, signature.as_ref()),
+    ] {
+        assert!(public.verify(context, message, signature).is_err());
+        assert!(!independent.verify(public.as_ref(), context, message, signature));
+    }
+}
+
+/// `SK.seed || SK.prf || PK.seed || message`, each seed the parameter set's
+/// `N` bytes: RustCrypto derives a key from them, which rind loads as the
+/// same key, and each verifies what the other signs, as in
+/// [`slh_dsa_pkcs8`]. rind's API signs only the empty context, so only the
+/// message varies.
+fn slh_dsa_sign<P: our_slh_dsa::ParameterSet, R: slh_dsa::ParameterSet, const N: usize>(
+    input: &[u8],
+) {
+    use pkcs8::EncodePrivateKey;
+    use slh_dsa::signature::Verifier;
+    let Some((seeds, message)) = input.split_at_checked(3 * N) else {
+        return;
+    };
+    // After the length check, so a short input does not spend the set's one
+    // signature in a replay.
+    if !sign_once::<P>("message") {
+        return;
+    }
+    let (sk_seed, rest) = seeds.split_at(N);
+    let (sk_prf, pk_seed) = rest.split_at(N);
+    let theirs = slh_dsa::SigningKey::<R>::slh_keygen_internal(sk_seed, sk_prf, pk_seed);
+    let ours =
+        our_slh_dsa::KeyPair::<P>::from_pkcs8(theirs.to_pkcs8_der().unwrap().as_bytes()).unwrap();
+    let public = ours.public_key();
+    assert_eq!(public.as_ref(), theirs.as_ref().to_bytes().as_slice());
+
+    let signature = ours.sign(message).unwrap();
+    let their_view = slh_dsa::Signature::<R>::try_from(signature.as_ref()).unwrap();
+    theirs.as_ref().verify(message, &their_view).unwrap();
+    let signature = theirs.try_sign_with_context(message, b"", None).unwrap();
+    public.verify(message, &signature.to_bytes()).unwrap();
+
+    // A signature binds its message and every byte of itself.
+    let mut flipped = signature.to_bytes().to_vec();
+    let at = message.len() % flipped.len();
+    flipped[at] ^= 1;
+    assert!(public.verify(message, &flipped).is_err());
+    assert!(
+        public
+            .verify(&[message, &[0]].concat(), &signature.to_bytes())
+            .is_err()
+    );
 }
 
 fn ml_dsa_public<P: ParameterSet>(set: &MlDsa, input: &[u8]) {
@@ -1305,8 +1435,9 @@ fn slh_dsa_pkcs8<P: our_slh_dsa::ParameterSet, R: slh_dsa::ParameterSet>(input: 
 
     // Each verifies what the other signs. A signature costs seconds natively
     // and most of a minute under SDE, and the corpus keeps dozens of keys of
-    // one set, so each tier of fuzz.yml's SDE replay spent its hour signing. sh/fuzz-replay.sh asks that replay to
-    // sign only the first key of each set; the other runs sign every key.
+    // one set, so each tier of fuzz.yml's SDE replay spent its hour signing.
+    // sh/fuzz-replay.sh asks every replay to sign only the first key of each
+    // set; the fuzzing runs sign every key.
     if sign::<P>() {
         let message = b"rind";
         let signature = ours.sign(message).unwrap();
@@ -1323,11 +1454,17 @@ fn slh_dsa_pkcs8<P: our_slh_dsa::ParameterSet, R: slh_dsa::ParameterSet>(input: 
 /// Whether to sign with this key: always, unless `RIND_FUZZ_SIGN_ONCE` limits
 /// the process to the first key of each parameter set `P`.
 fn sign<P>() -> bool {
-    static SEEN: Mutex<Vec<&str>> = Mutex::new(Vec::new());
+    sign_once::<P>("pkcs8")
+}
+
+/// [`sign`] for one `kind` of arm, so that an arm that signs a fuzzer-chosen
+/// message does not spend the once the PKCS#8 arm of the same set took.
+fn sign_once<P>(kind: &'static str) -> bool {
+    static SEEN: Mutex<Vec<(&str, &str)>> = Mutex::new(Vec::new());
     if std::env::var_os("RIND_FUZZ_SIGN_ONCE").is_none() {
         return true;
     }
-    let name = std::any::type_name::<P>();
+    let name = (kind, std::any::type_name::<P>());
     let mut seen = SEEN.lock().unwrap();
     let first = !seen.contains(&name);
     if first {

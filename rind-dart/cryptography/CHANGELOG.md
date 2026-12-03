@@ -1,7 +1,7 @@
-## Unreleased
+## 0.1.1
 
-- Depends on rind 0.2.0, whose signature keys it moves to; its own API is
-  unchanged.
+- Requires rind 0.2.0, whose signature and RSA libraries it calls; its own
+  API is unchanged.
 
 ## 0.1.0
 

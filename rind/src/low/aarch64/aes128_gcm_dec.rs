@@ -1,5 +1,10 @@
 // generated source. do not edit.
-#![allow(non_upper_case_globals, unused_macros, unused_imports)]
+#![allow(
+    non_upper_case_globals,
+    unused_macros,
+    unused_imports,
+    reason = "generated from assembly: constants keep their assembly names, and a routine uses only some of the shared macros"
+)]
 use crate::low::macros::*;
 
 // Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
@@ -71,6 +76,10 @@ use crate::low::macros::*;
 // s2n-bignum house style.
 // Proofs: arm/proofs/aes128_gcm_dec.ml.
 
+// This leaf routine leaves the frame pointer x29 and return address x30
+// untouched. After loading the round keys, x5 is free for scratch;
+// the otherwise unused x9 replaces x29 scratch. The IV pointer stays in x4.
+
 // Transliterated from s2n-bignum's arm/aes_gcm/aes128_gcm_dec.S.
 /// AES-128-GCM bulk decryption: counter-mode decryption of whole blocks with
 /// the GHASH tag update
@@ -119,6 +128,10 @@ use crate::low::macros::*;
 /// ensure the cumulative message length does not exceed 2^36 - 32 bytes
 /// (2^39 - 256 bits).
 #[inline(never)]
+#[expect(
+    clippy::arithmetic_side_effects,
+    reason = "callers cap the message at 2^36 - 32 bytes, so blocks * 128 bits fits in usize"
+)]
 #[target_feature(enable = "aes")]
 pub(crate) unsafe fn aes128_gcm_dec(
     inout: *mut [u8; 16],
@@ -139,7 +152,6 @@ pub(crate) unsafe fn aes128_gcm_dec(
         Q!("    stp             " "x23, x24, [sp, #32]"),
         Q!("    stp             " "x25, x26, [sp, #48]"),
         Q!("    stp             " "x27, x28, [sp, #64]"),
-        Q!("    stp             " "x29, x30, [sp, #80]"),
         Q!("    stp             " "d8, d9, [sp, #96]"),
         Q!("    stp             " "d10, d11, [sp, #112]"),
         Q!("    stp             " "d12, d13, [sp, #128]"),
@@ -182,15 +194,15 @@ pub(crate) unsafe fn aes128_gcm_dec(
         Q!("    add             " "w26, w13, #0x3"),
         Q!("    rev             " "w17, w10"),
         Q!("    orr             " "x21, x12, x17, lsl #32"),
-        Q!("    add             " "w30, w13, #0x1"),
-        Q!("    rev             " "w14, w30"),
+        Q!("    add             " "w5, w13, #0x1"),
+        Q!("    rev             " "w14, w5"),
         Q!("    orr             " "x24, x12, x14, lsl #32"),
         Q!("    stp             " "x11, x21, [sp, #160]"),
         Q!("    rev             " "w23, w26"),
         Q!("    stp             " "x11, x24, [sp, #176]"),
-        Q!("    orr             " "x29, x12, x23, lsl #32"),
+        Q!("    orr             " "x9, x12, x23, lsl #32"),
         Q!("    add             " "w7, w13, #0x2"),
-        Q!("    stp             " "x11, x29, [sp, #208]"),
+        Q!("    stp             " "x11, x9, [sp, #208]"),
         Q!("    add             " "w13, w13, #0x4"),
         Q!("    rev             " "w25, w7"),
         Q!("    ldr             " "q31, [sp, #208]"),
@@ -210,10 +222,10 @@ pub(crate) unsafe fn aes128_gcm_dec(
         Q!("    ldr             " "q4, [sp, #192]"),
         Q!("    aese            " "v31.16b, v21.16b"),
         Q!("    aesmc           " "v31.16b, v31.16b"),
-        Q!("    add             " "w30, w13, #0x1"),
+        Q!("    add             " "w5, w13, #0x1"),
         Q!("    aese            " "v5.16b, v18.16b"),
         Q!("    aesmc           " "v5.16b, v5.16b"),
-        Q!("    rev             " "w14, w30"),
+        Q!("    rev             " "w14, w5"),
         Q!("    aese            " "v31.16b, v22.16b"),
         Q!("    aesmc           " "v31.16b, v31.16b"),
         Q!("    orr             " "x24, x12, x14, lsl #32"),
@@ -309,12 +321,12 @@ pub(crate) unsafe fn aes128_gcm_dec(
         Q!("    stp             " "x11, x24, [sp, #176]"),
         Q!("    eor             " "v3.16b, v9.16b, v3.16b"),
         Q!("    pmull           " "v9.1q, v0.1d, v15.1d"),
-        Q!("    orr             " "x29, x12, x23, lsl #32"),
+        Q!("    orr             " "x9, x12, x23, lsl #32"),
         Q!("    add             " "w7, w13, #0x2"),
         Q!("    eor             " "v5.16b, v5.16b, v10.16b"),
         Q!("    aese            " "v30.16b, v21.16b"),
         Q!("    aesmc           " "v30.16b, v30.16b"),
-        Q!("    stp             " "x11, x29, [sp, #208]"),
+        Q!("    stp             " "x11, x9, [sp, #208]"),
         Q!("    add             " "w13, w13, #0x4"),
         Q!("    pmull           " "v10.1q, v11.1d, v16.1d"),
         Q!("    eor             " "v11.16b, v31.16b, v9.16b"),
@@ -360,11 +372,11 @@ pub(crate) unsafe fn aes128_gcm_dec(
         Q!("    aese            " "v31.16b, v21.16b"),
         Q!("    aesmc           " "v31.16b, v31.16b"),
         Q!("    eor             " "v9.16b, v0.16b, v9.16b"),
-        Q!("    add             " "w30, w13, #0x1"),
+        Q!("    add             " "w5, w13, #0x1"),
         Q!("    aese            " "v5.16b, v18.16b"),
         Q!("    aesmc           " "v5.16b, v5.16b"),
         Q!("    eor             " "v6.16b, v6.16b, v8.16b"),
-        Q!("    rev             " "w14, w30"),
+        Q!("    rev             " "w14, w5"),
         Q!("    aese            " "v31.16b, v22.16b"),
         Q!("    aesmc           " "v31.16b, v31.16b"),
         Q!("    eor             " "v8.16b, v9.16b, v3.16b"),
@@ -471,12 +483,12 @@ pub(crate) unsafe fn aes128_gcm_dec(
         Q!("    stp             " "x11, x24, [sp, #176]"),
         Q!("    eor             " "v3.16b, v9.16b, v3.16b"),
         Q!("    pmull           " "v9.1q, v0.1d, v15.1d"),
-        Q!("    orr             " "x29, x12, x23, lsl #32"),
+        Q!("    orr             " "x9, x12, x23, lsl #32"),
         Q!("    add             " "w7, w13, #0x2"),
         Q!("    eor             " "v5.16b, v5.16b, v10.16b"),
         Q!("    aese            " "v30.16b, v21.16b"),
         Q!("    aesmc           " "v30.16b, v30.16b"),
-        Q!("    stp             " "x11, x29, [sp, #208]"),
+        Q!("    stp             " "x11, x9, [sp, #208]"),
         Q!("    add             " "w13, w13, #0x4"),
         Q!("    pmull           " "v10.1q, v11.1d, v16.1d"),
         Q!("    eor             " "v11.16b, v31.16b, v9.16b"),
@@ -664,7 +676,7 @@ pub(crate) unsafe fn aes128_gcm_dec(
 
         Q!(Label!("Laes128_gcm_dec_loop_unrolled_start_iter_1", 5) ":"),
         Q!("    ldr             " "q10, [x0, #16]"),
-        Q!("    add             " "w30, w13, #0x1"),
+        Q!("    add             " "w5, w13, #0x1"),
         Q!("    add             " "w23, w13, #0x0"),
         Q!("    add             " "w26, w13, #0x3"),
         Q!("    ldr             " "q4, [x0, #48]"),
@@ -674,15 +686,15 @@ pub(crate) unsafe fn aes128_gcm_dec(
         Q!("    ldr             " "q2, [x0, #32]"),
         Q!("    orr             " "x7, x12, x24, lsl #32"),
         Q!("    rev             " "w10, w21"),
-        Q!("    rev             " "w14, w30"),
+        Q!("    rev             " "w14, w5"),
         Q!("    stp             " "x11, x7, [sp, #208]"),
         Q!("    orr             " "x17, x12, x10, lsl #32"),
-        Q!("    orr             " "x29, x12, x14, lsl #32"),
+        Q!("    orr             " "x9, x12, x14, lsl #32"),
         Q!("    rev64           " "v8.16b, v10.16b"),
         Q!("    rev             " "w25, w23"),
         Q!("    rev64           " "v11.16b, v4.16b"),
         Q!("    ldr             " "q5, [sp, #208]"),
-        Q!("    stp             " "x11, x29, [sp, #176]"),
+        Q!("    stp             " "x11, x9, [sp, #176]"),
         Q!("    orr             " "x27, x12, x25, lsl #32"),
         Q!("    pmull2          " "v3.1q, v8.2d, v15.2d"),
         Q!("    rev64           " "v0.16b, v2.16b"),
@@ -891,7 +903,6 @@ pub(crate) unsafe fn aes128_gcm_dec(
         Q!("    ldp             " "x23, x24, [sp, #32]"),
         Q!("    ldp             " "x25, x26, [sp, #48]"),
         Q!("    ldp             " "x27, x28, [sp, #64]"),
-        Q!("    ldp             " "x29, x30, [sp, #80]"),
 
         Q!(Label!("Laes128_gcm_dec_postamble_end", 12) ":"),
         Q!("    add             " "sp, sp, #0xe0"),
@@ -952,8 +963,8 @@ pub(crate) unsafe fn aes128_gcm_dec(
         out("x26") _,
         out("x27") _,
         out("x28") _,
-        out("x30") _,
         out("x7") _,
+        out("x9") _,
             )
     };
 }

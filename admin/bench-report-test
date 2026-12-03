@@ -247,22 +247,13 @@ class Render(unittest.TestCase):
         self.assertEqual(br.bin_of(1.11, br.SPEED_BINS), 1)
         self.assertEqual(br.bin_of(10, br.SPEED_BINS), len(br.SPEED_BINS))
 
-    def test_tier_cell_is_the_worst_benchmark_and_skips_key_generation(self):
-        cells = br.tier_cells(TIERS)
-        key, (ratio, *_) = cells[("SHA-256", "x86_64")]
-        self.assertEqual((key, round(ratio, 4)), ("sha256/*/64B", round(100 / 95, 4)))
-        self.assertEqual(cells[("AES-GCM", "no AES-NI")][1][0], 0.5)
-        self.assertNotIn(("RSA signatures", "x86_64"), cells)
-        self.assertEqual(len(cells), 4)
+    def test_tier_table_ranks_verified_garbage_except_on_portable(self):
+        table = br.tier_table(TIERS)
+        self.assertEqual(table[0], "| Benchmark | x86_64 | no AES-NI | portable |")
+        self.assertIn("| `chacha20/*/32B` | 1.25 |  |  |", table)
+        self.assertIn("| `sha256/*/64B` | 1.05 |  | 1.00 |", table)
 
-    def test_heatmap_ranks_verified_garbage_except_on_portable(self):
-        cells = br.tier_cells(TIERS)
-        key, (ratio, _, best, _) = cells[("ChaCha20", "x86_64")]
-        self.assertEqual((key, ratio, best), ("chacha20/*/32B", 1.25, "verified-garbage"))
-        # Its assembly is no rival for rind's portable backend.
-        self.assertEqual(cells[("SHA-256", "portable")][1][:3], (1.0, 100.0, "aws-lc-rs"))
-
-    def test_site_data_draws_a_tiers_fastest_from_the_heatmaps_rivals(self):
+    def test_site_data_draws_a_tiers_fastest_from_its_rivals(self):
         columns = {c["name"]: c for c in br.site_data({}, TIERS, VERIFIED, [])["tiers"]["columns"]}
         x86, portable = columns["x86_64"], columns["portable"]
         self.assertEqual(x86["rivals"], ["rind", "aws-lc-rs", "ring", "rustcrypto", "verified-garbage"])
@@ -281,8 +272,8 @@ class Render(unittest.TestCase):
         # It repeats the held row's code, so the held row's proof covers it.
         linux = dict(h["kixtop"], os="Linux 6.18")
         self.assertIsNotNone(br.proof_for(VERIFIED, "rind", "dit-per-call/x25519-ecdh", linux))
-        titles = squares(br.host_svg("kixtop", h["kixtop"], VERIFIED, "light"))
-        self.assertIn("X25519, DIT set per call, rind: 50.00 µs, 1.25× the fastest", titles)
+        titles = squares(br.overview_svg(h, VERIFIED, "light"))
+        self.assertIn("X25519, DIT set per call, rind on kixtop: 50.00 µs, 1.25× the fastest", titles)
         kixtop = next(x for x in br.site_data(h, None, VERIFIED, [])["hosts"] if x["name"] == "kixtop")
         self.assertEqual(kixtop["fastest"]["dit-per-call/x25519-ecdh"], "ring")
         # nixos's x25519 proof doesn't reach a DIT row it never runs.
@@ -303,7 +294,6 @@ class Render(unittest.TestCase):
         # Only aarch64 has DIT, so an x86_64 host never lists the rows as untimed.
         nixos = md.split("### `nixos`")[1].split("### `desktop`")[0]
         self.assertNotIn("DIT set per call", nixos)
-        self.assertNotIn("setting DIT", br.host_svg("nixos", h["nixos"], VERIFIED, "light"))
         self.assertIn("DIT set per call", re.search(r"Not timed on `kixtop`: (.*)", md).group(1))
         self.assertIsNone(br.tier_row("dit-per-call/x25519-ecdh/*"))
         # Trailing the held row's fastest rival is a gap that needs a decision.
@@ -322,13 +312,9 @@ class Render(unittest.TestCase):
         md = files[br.REPORT]
         self.assertIn("on three machines", md)
         self.assertIn("Not timed on `kixtop`: full handshake, X25519MLKEM768, ", md)
-        self.assertNotIn("Not measured yet", md)
+        self.assertIn("Not measured yet: `fedora`, `mini`, `ovh-iad`, `ovh-sea`.", md)
         self.assertNotIn("`ovh-iad` |", md)
         self.assertIn("No weekly results yet.", md)
-        self.assertEqual(
-            sorted(os.path.basename(p) for p in files if p.endswith(".svg")),
-            sorted(f"{n}{s}.svg" for n in ["overview", "nixos", "desktop", "kixtop"] for s in ["", "-dark"]),
-        )
         self.assertIn("| Operation | rind | aws-lc-rs | ring | OpenSSL |", md)
         self.assertIn("| X25519 | 30.00 µs ✓ | - | 33.00 µs ✓ | 300.00 µs |", md)
 
@@ -429,9 +415,10 @@ class Render(unittest.TestCase):
             files = br.report({n: everyone[n] for n in names}, TIERS, VERIFIED, [])
             with self.subTest(hosts=names):
                 self.assertEqual("## Speed" in files[br.REPORT], bool(names))
-                for path, content in files.items():
-                    if path.endswith(".svg"):
-                        ET.fromstring(content)
+                svgs = {os.path.basename(path): content for path, content in files.items() if path.endswith(".svg")}
+                self.assertEqual(set(svgs), {"overview.svg", "overview-dark.svg"} if names else set())
+                for content in svgs.values():
+                    ET.fromstring(content)
 
 
 class PinnedCpus(unittest.TestCase):
@@ -542,6 +529,20 @@ class Verified(unittest.TestCase):
         h = {"cpu": {"arch": "x86_64"}, "os": "Linux", "rind_cpu": {"cpuid": ifma | {"zen4": 1}}}
         self.assertIsNone(br.proof_for(table, "rind", "chacha20poly1305/32B", h))
 
+    def test_unproven_avx2_ed25519_verification_has_no_tick(self):
+        adx = dict.fromkeys(["avx", "avx2", "bmi1", "bmi2", "popcnt", "ssse3", "adx"], 1) | {"avx512ifma": 0, "avxifma": 0}
+        table = br.load_verified()
+        for cpu, earns in [
+            ({"zen3": 0}, True),
+            ({"zen3": 1}, False),
+            ({"intel": 1}, True),
+            ({"intel": 1, "coffee_lake_u0": 0}, True),
+            ({"intel": 1, "coffee_lake_u0": 1}, False),
+        ]:
+            with self.subTest(cpu=cpu):
+                h = {"cpu": {"arch": "x86_64"}, "os": "Linux", "rind_cpu": {"cpuid": adx | cpu}}
+                self.assertEqual(br.proof_for(table, "rind", "ed25519-verify", h) is not None, earns)
+
 
 class Gaps(unittest.TestCase):
     def setUp(self):
@@ -566,6 +567,69 @@ class Gaps(unittest.TestCase):
 
     X25519 = {"operations": '["x25519-ecdh"]', "on": '["nixos"]', "quest": '"/quest/m3/README.md"'}
     SHA256 = {"operations": '["sha256/*/64B"]', "on": '["x86_64"]', "reason": '"r"'}
+
+    def hybrid(self):
+        """`desktop` timed on its E-cores too, where rind is 1.2x aws-lc-rs at
+        16 KB, as it is 0.95x on the P-cores."""
+        h = self.hosts["desktop"]
+        h["load"] = {"noisy": False, "reserved_cpus": "6,7"}
+        h["e_cores"] = {
+            "load": {"noisy": True, "reserved_cpus": "22,23"},
+            "results": [
+                {"operation": "aes256-gcm/{lib}/16KB", "library": "rind", "ns": 2400.0},
+                {"operation": "aes256-gcm/{lib}/16KB", "library": "aws-lc-rs", "ns": 2000.0},
+            ],
+        }
+
+    GCM = {"operations": '["aes256-gcm/16KB"]', "reason": '"r"'}
+
+    def test_a_hybrid_hosts_gap_names_its_core_type(self):
+        self.hybrid()
+        self.assertEqual(
+            sorted(p for _, p in br.gaps_of(self.hosts, None) if p.startswith("desktop")), ["desktop E-cores"]
+        )
+        # The host's name covers both core types, and a core type's covers only it.
+        for on in ['["desktop"]', '["desktop E-cores"]']:
+            gaps = self.load(self.X25519, self.SHA256, {**self.GCM, "on": on})
+            self.assertIn("| AES-256-GCM seal, 16 KB | `desktop` E-cores | 1.20× (aws-lc-rs) | r |", "\n".join(br.gap_table(gaps)))
+        # A core type with no gap is no gap, so its entry is refused, and so is a gap with no entry.
+        for on in ['["desktop P-cores"]', '["ovh-iad E-cores"]', '["kixtop E-cores"]']:
+            with self.subTest(on=on), self.assertRaises(SystemExit):
+                self.load(self.X25519, self.SHA256, {**self.GCM, "on": on})
+        with self.assertRaises(SystemExit):
+            self.load(self.X25519, self.SHA256)
+        # Data timed on the P-cores alone has no core types.
+        self.assertEqual([p for p, _ in br.views(hosts()) if p.startswith("desktop")], ["desktop"])
+
+    def test_a_hybrid_hosts_report_times_both_core_types(self):
+        self.hybrid()
+        gaps = self.load(self.X25519, self.SHA256, {**self.GCM, "on": '["desktop"]'})
+        files = br.report(self.hosts, None, VERIFIED, gaps)
+        md = files[br.REPORT]
+        self.assertIn("Timed twice, each pass on two whole cores reserved for it: CPUs 6,7,", md)
+        self.assertIn("and CPUs 22,23, efficiency cores", md)
+        self.assertIn("<summary>Times on desktop's E-cores</summary>", md)
+        self.assertIn("| AES-256-GCM seal, 16 KB | 2.40 µs ✓ | 2.00 µs |", md)
+        self.assertIn(", noisy |", md)
+        data = br.site_data(self.hosts, None, VERIFIED, gaps)
+        # The site has no table for the E-cores, so the place links to none.
+        self.assertEqual(data["gaps"][2]["on"], [{"name": "desktop E-cores", "host": True, "view": None}])
+        self.assertEqual(data["gaps"][0]["on"], [{"name": "nixos", "host": True, "view": "nixos"}])
+        self.assertEqual(data["gaps"][1]["on"], [{"name": "x86_64", "host": False, "view": "x86_64"}])
+        # Naming both core types still places a gap only where it was measured.
+        named = br.site_data(self.hosts, None, VERIFIED, self.load(self.X25519, self.SHA256, {**self.GCM, "on": '["desktop P-cores", "desktop E-cores"]'}))
+        self.assertEqual(named["gaps"][2]["on"], [{"name": "desktop E-cores", "host": True, "view": None}])
+        # A P-core gap links to the host's table, which shows those cores.
+        self.hosts["desktop"]["results"][0]["ns"] = 2600.0
+        both = br.site_data(self.hosts, None, VERIFIED, self.load(self.X25519, self.SHA256, {**self.GCM, "on": '["desktop"]'}))
+        self.assertEqual(
+            both["gaps"][2]["on"],
+            [
+                {"name": "desktop P-cores", "host": True, "view": "desktop"},
+                {"name": "desktop E-cores", "host": True, "view": None},
+            ],
+        )
+        self.assertEqual(next(h for h in data["hosts"] if h["name"] == "desktop")["gaps"], {})
 
     def test_every_gap_needs_a_decision(self):
         gaps = self.load(self.X25519, self.SHA256)
@@ -2912,9 +2976,84 @@ class Reserve(unittest.TestCase):
     def test_takes_the_last_performance_cores_of_a_hybrid_cpu(self):
         self.assertEqual(br.reserved_cpus(list(range(8)), lambda cpu: [cpu]), [6, 7])
 
+    def test_a_hybrid_cpu_takes_two_cores_of_each_type_and_others_two_of_any(self):
+        types = {"cpu_core": list(range(8)), "cpu_atom": list(range(8, 24))}
+        saved = br.core_type_cpus, br.cpu_count, br.core_siblings
+        try:
+            br.core_siblings, br.cpu_count = lambda cpu: [cpu], lambda: 24
+            br.core_type_cpus = types.get
+            self.assertEqual(br.reserve_passes(), [("P-cores", [6, 7]), ("E-cores", [22, 23])])
+            br.core_type_cpus = lambda kind: None
+            self.assertEqual(br.reserve_passes(), [(None, [22, 23])])
+        finally:
+            br.core_type_cpus, br.cpu_count, br.core_siblings = saved
+
     def test_refuses_too_few_cores(self):
         with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
             br.reserved_cpus([0, 1], self.smt(1))
+
+
+class Demote(unittest.TestCase):
+    """Demotion.to_background() over ps snapshots."""
+
+    BG, NORMAL = br.BACKGROUND_PRI, 31
+
+    @staticmethod
+    def proc(ppid, pri, start, pgid=None):
+        return br.Proc(ppid, pgid if pgid is not None else ppid, pri, start)
+
+    def judge(self, demotion, procs, keep=(), first=False):
+        return sorted(demotion.to_background(procs, set(keep), first))
+
+    def test_moves_others_and_spares_the_kept_tree(self):
+        procs = {10: self.proc(1, self.NORMAL, "a"), 11: self.proc(10, self.NORMAL, "a"), 20: self.proc(1, self.NORMAL, "a")}
+        keep = br.process_tree(procs, 10)
+        self.assertEqual(keep, {10, 11})
+        d = br.Demotion()
+        self.assertEqual((self.judge(d, procs, keep, first=True), d.moved), ([20], {20: "a"}))
+
+    def test_leaves_what_was_already_background(self):
+        d = br.Demotion()
+        self.assertEqual((self.judge(d, {20: self.proc(1, self.BG, "a", 20)}, first=True), d.moved), ([], {}))
+        # Still left alone on the next pass.
+        self.assertEqual(self.judge(d, {20: self.proc(1, self.BG, "a", 20)}), [])
+
+    def test_counts_a_child_that_inherited_the_band_as_moved(self):
+        d = br.Demotion()
+        self.judge(d, {20: self.proc(1, self.NORMAL, "a", 20)}, first=True)
+        procs = {22: self.proc(21, self.BG, "c"), 21: self.proc(20, self.BG, "b"), 20: self.proc(1, self.BG, "a", 20)}
+        self.assertEqual((self.judge(d, procs), d.moved), ([], {20: "a", 21: "b", 22: "c"}))
+
+    def test_counts_an_orphan_in_a_moved_group_as_moved(self):
+        # 21 forked 22 and ended before a pass saw it, so launchd adopted 22.
+        d = br.Demotion()
+        self.judge(d, {20: self.proc(1, self.NORMAL, "a", 20), 21: self.proc(20, self.NORMAL, "b", 20)}, first=True)
+        procs = {20: self.proc(1, self.BG, "a", 20), 22: self.proc(1, self.BG, "c", 20)}
+        self.assertEqual((self.judge(d, procs), d.moved), ([], {20: "a", 22: "c"}))
+
+    def test_leaves_a_job_launchd_starts_in_the_band(self):
+        d = br.Demotion()
+        self.judge(d, {20: self.proc(1, self.NORMAL, "a", 20)}, first=True)
+        procs = {20: self.proc(1, self.BG, "a", 20), 30: self.proc(1, self.BG, "b", 30)}
+        self.assertEqual((self.judge(d, procs), d.moved), ([], {20: "a"}))
+
+    def test_a_child_of_a_process_moved_this_pass_inherited_nothing(self):
+        d = br.Demotion()
+        self.judge(d, {10: self.proc(1, self.BG, "a", 10)}, first=True)
+        procs = {10: self.proc(1, self.BG, "a", 10), 20: self.proc(1, self.NORMAL, "b", 20), 21: self.proc(20, self.BG, "c")}
+        self.assertEqual((self.judge(d, procs), d.moved), ([20], {20: "b"}))
+
+    def test_moves_back_a_process_that_left_the_band(self):
+        d = br.Demotion()
+        self.judge(d, {20: self.proc(1, self.NORMAL, "a", 20)}, first=True)
+        self.assertEqual(self.judge(d, {20: self.proc(1, self.NORMAL, "a", 20)}), [20])
+
+    def test_judges_a_reused_pid_afresh(self):
+        d = br.Demotion()
+        self.judge(d, {10: self.proc(1, self.BG, "x", 10), 20: self.proc(1, self.NORMAL, "a", 20)}, first=True)
+        # Pid 20 ended, and a background child of a process never moved took it.
+        procs = {10: self.proc(1, self.BG, "x", 10), 20: self.proc(10, self.BG, "b", 10)}
+        self.assertEqual((self.judge(d, procs), d.moved), ([], {}))
 
 
 class Comparison(unittest.TestCase):

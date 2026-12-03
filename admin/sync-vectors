@@ -1,25 +1,26 @@
 #!/usr/bin/env bash
 # Copy the vector files rind's tests read from aws-lc, BoringSSL,
 # Wycheproof, CAVP, and CCTV, and RFC 9180's HPKE, RFC 9380's hash-to-curve,
-# RFC 9474's blind RSA, RFC 9497's OPRF, RFC 9591's FROST, and RFC 9807's
-# OPAQUE vectors, into thirdparty/vectors, from the revisions pinned here.
+# RFC 9474's blind RSA, RFC 9497's OPRF, RFC 9591's FROST, RFC 9807's
+# OPAQUE, and the X-Wing and HPKE post-quantum drafts' vectors, into
+# thirdparty/vectors, from the revisions pinned here.
 # The tests read a small part of each repository, so rind keeps copies of
 # those files rather than submodules. Bump a revision and rerun to update
 # them; each test opens its files by name and fails on a missing one, so a
 # file a test newly reads goes in its list here.
 set -euo pipefail
 
-AWS_LC=5ed12cce0fd4453f2f63300d44325ed14f845d6f
-BORINGSSL=8f2554dc344d403fd6d628773d39637c323eb801
+AWS_LC=d313cb9ce0014174205d54dce2fbd70b694afb8f
+BORINGSSL=a003590712db258f80de823b660ee788589c98cf
 # RFC 9180's repository. hpkewg/hpke's revision of it repeats these vectors
 # unchanged; its edge-case appendix, Markdown only, is copied by hand into
 # rind/src/high/hpke.rs's tests.
 HPKE=b1f7cb0cdeab6906c61b3d6574e8bdfdbe1cd3fb
 # RFC 9380's repository, whose `poc/vectors` are its Appendix J and K.
 HASH_TO_CURVE=664b13592116cecc9e52fb192dcde0ade36f904e
-# blind-rsa-signatures 0.18.0, whose JSON holds all four of RFC 9474's
+# blind-rsa-signatures 0.19.0, whose JSON holds all four of RFC 9474's
 # vectors; the CFRG draft's repository holds stale ones.
-BLIND_RSA=45d0abfa829c3623389daae30bc35e9b2f3b550c
+BLIND_RSA=910a4d905ba27267e7b6be96022fac830ea532a2
 WYCHEPROOF=65ca494727a52944c204441c860b039e6786b99b
 # ctz/cavp mirrors NIST's CAVP sample responses.
 CAVP=0220357e399badc6e9b87e237c428463a00d0992
@@ -30,6 +31,11 @@ VOPRF=5d7d94c8dc7589dc3baa116c1b9c169a7c33ac4e
 FROST=127452b93acb3094a6f659d059550df5618c2714
 # RFC 9807's repository, whose `poc/vectors/vectors.json` is its Appendix C.
 OPAQUE=78597fc81b7947470eccadedbd5469f8350e52d1
+# draft-connolly-cfrg-xwing-kem's repository, whose `spec/test-vectors.json`
+# is the draft's Appendix C.
+XWING=984c2f7a93b8f8d8f8073ebb53f9f4ce50b5babd
+# draft-ietf-hpke-pq's repository, whose `test-vectors.json` is its Appendix A.
+HPKE_PQ=6433c8fce0b8b749dfc86c1095081a88698ccfab
 
 # aws-lc's copy of each file BoringSSL also has holds every BoringSSL vector
 # for rind's algorithms, so BoringSSL contributes only its own files.
@@ -333,3 +339,13 @@ curl --fail --silent --show-error --location \
     "https://raw.githubusercontent.com/cfrg/draft-irtf-cfrg-opaque/$OPAQUE/poc/vectors/vectors.json" |
     jq '[.[] | select(.config.Group != "curve25519")]' >rfc9807.new/vectors.json
 swap rfc9807
+# X-Wing's three vectors, as the draft's repository holds them.
+fetch dconnolly/draft-connolly-cfrg-xwing-kem "$XWING" xwing spec/test-vectors.json
+
+# draft-ietf-hpke-pq's vectors for MLKEM768-X25519 (KEM 0x647A, X-Wing) in the
+# base mode, one per line: the only KEM of that draft that `rind::kem` offers.
+stage hpke-pq
+curl --fail --silent --show-error --location \
+    "https://raw.githubusercontent.com/hpkewg/hpke-pq/$HPKE_PQ/test-vectors.json" |
+    jq -c '.[] | select(.mode == 0 and .kem_id == 25722)' >hpke-pq.new/test-vectors.json
+swap hpke-pq

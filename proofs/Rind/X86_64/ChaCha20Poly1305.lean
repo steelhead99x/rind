@@ -14,13 +14,13 @@ which `RunsSeal` and `RunsOpen` state. CPUs that pass
 message's length run pyca/verified-garbage's IFMA or AVX2 one pass, whose
 theorems `Rind.X86_64.VgChaCha20Poly1305` imports as axioms, so on them the
 theorems here earn the ✓: with AVX-512 IFMA every length, but on Zen 4 a
-seal of fewer than 800 bytes and an open of fewer than 512, and on Intel's
-CPUs with AVX2 but no AVX-512 from the lengths `cpu::INTEL_AVX2_SEAL_FROM`
-and `INTEL_AVX2_OPEN_FROM` name. CPUs that fail the check and pass
-`HaveSse41`'s run aws-lc's one-pass routines, but for the AVX2 seal, rind's
-structured copy of aws-lc's, which the theorems take as the hypothesis
-`OnePass`: that they compute RFC 8439's ciphertext and tag.
-`Rind.X86_64.ChaCha20Poly1305Asm` proves the copy constant-time, but no
+seal of fewer than 800 bytes and an open of fewer than 512, and on Arrow Lake
+from the lengths `cpu::INTEL_AVX2_SEAL_FROM` and `INTEL_AVX2_OPEN_FROM` name.
+CPUs that fail the check and pass `HaveSse41`'s run aws-lc's one-pass
+routines, but for their AVX2 halves, rind's structured copies of aws-lc's
+seal and open, which the theorems take as the hypothesis `OnePass`: that they
+compute RFC 8439's ciphertext and tag.
+`Rind.X86_64.ChaCha20Poly1305Asm` proves the copies constant-time, but no
 proof covers what any of them computes yet, so on those CPUs no theorem here
 earns the ✓. CPUs that
 fail both run the separate passes, which no theorem here covers yet.
@@ -29,7 +29,7 @@ fail both run the separate passes, which no theorem here covers yet.
 namespace rind.x86_64
 
 /-- The one-pass routines behind `one_pass`, aws-lc's and rind's structured
-copy of aws-lc's AVX2 seal, compute RFC 8439's AEAD for a message of at most
+copies of aws-lc's AVX2 seal and open, compute RFC 8439's AEAD for a message of at most
 2^38 - 64 bytes, as many as its 32-bit block counter covers from block 1:
 sealing leaves the ChaCha20 ciphertext in place and returns the Poly1305 tag
 over the AAD and it, and opening leaves the plaintext and returns the tag

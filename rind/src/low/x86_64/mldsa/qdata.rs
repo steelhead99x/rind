@@ -1,8 +1,7 @@
 // Copyright (c) The mldsa-native project authors
 // SPDX-License-Identifier: Apache-2.0 OR ISC OR MIT
 
-//! The AVX2 routines' twiddle table, in a file of its own so that
-//! `.cargo/mutants.toml`'s line pins into it move only when it changes.
+//! The AVX2 routines' twiddle table.
 
 use super::Coeffs;
 

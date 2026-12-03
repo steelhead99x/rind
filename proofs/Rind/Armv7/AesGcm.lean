@@ -754,15 +754,18 @@ theorem gcmEncrypt_eq (alg : Algorithm) (key iv plain auth c t : List (BitVec 8)
     (c, t) = gcmEncrypt alg key iv plain auth := by
   subst hc ht; rfl
 
-/-- `AesGcm::encrypt` on a `GcmReady` key, for AAD under 2^61 bytes and
-messages rind takes: the ciphertext in place and the tag are AES-GCM's. -/
+/-- `AesGcm::encrypt` on a `GcmReady` key: AAD of 2^61 bytes or more, or a
+message past 2^36 - 32 bytes, is refused, the buffer and tag left as they
+were; otherwise the ciphertext in place and the tag are AES-GCM's. -/
 theorem aes_gcm_encrypt_spec (he : ∃ e, low.entry.Entry.new_secret = ok e) (alg : Algorithm)
     (kw : List (BitVec 32)) (g : mid.aes_gcm.AesGcm) (hg : GcmReady alg kw g)
-    (nonce : Std.Array U8 12#usize) (aad inout : Slice U8) (tag : Std.Array U8 16#usize)
-    (haad : aad.length < 2 ^ 61) (hin : inout.length ≤ 2 ^ 36 - 32) :
+    (nonce : Std.Array U8 12#usize) (aad inout : Slice U8) (tag : Std.Array U8 16#usize) :
     mid.aes_gcm.AesGcm.encrypt g nonce aad inout tag ⦃ r =>
-      r.1 = .Ok () ∧ r.2.1.length = inout.length ∧ (bvs r.2.1.val, bvs r.2.2.val) =
-        gcmEncrypt alg (seqNat32ToSeqNat8LE kw) (bvs nonce.val) (bvs inout.val) (bvs aad.val) ⦄ := by
+      if 2 ^ 61 ≤ aad.length ∨ 2 ^ 36 - 32 < inout.length then
+        r.1 = .Err .WrongLength ∧ r.2.1 = inout ∧ r.2.2 = tag
+      else
+        r.1 = .Ok () ∧ r.2.1.length = inout.length ∧ (bvs r.2.1.val, bvs r.2.2.val) =
+          gcmEncrypt alg (seqNat32ToSeqNat8LE kw) (bvs nonce.val) (bvs inout.val) (bvs aad.val) ⦄ := by
   simp only [bvs]
   obtain ⟨e, he⟩ := he
   cases g
@@ -772,8 +775,14 @@ theorem aes_gcm_encrypt_spec (he : ∃ e, low.entry.Entry.new_secret = ok e) (al
     rw [he, bind_ok]
     apply WP.spec_bind (check_gcm_lengths_eq _ _)
     rintro r rfl
-    rw [Slice.len_val, Slice.len_val, ite_eq_right (by omega)]
-    simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, lift]
+    rw [Slice.len_val, Slice.len_val]
+    by_cases hrf : 2 ^ 61 ≤ aad.length ∨ 2 ^ 36 - 32 < inout.length
+    · simp only [hrf, ite_true, core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+        core.result.Result.Insts.CoreOpsTry.branch, core.convert.FromSame.from, bind_ok, bind_tc_ok]
+      exact (WP.spec_ok _).2 (by simp_all)
+    have haad : aad.length < 2 ^ 61 := by omega
+    have hin : inout.length ≤ 2 ^ 36 - 32 := by omega
+    simp only [hrf, ite_false, core.result.Result.Insts.CoreOpsTry.branch, bind_ok, lift]
     step with parts_tagged_spec true alg kw _ _ hg nonce.to_slice aad inout
       (by rw [Array.length_to_slice]; simp) haad hin as ⟨res, hl, hout, htag⟩
     obtain ⟨tg, out⟩ := res
@@ -782,19 +791,21 @@ theorem aes_gcm_encrypt_spec (he : ∃ e, low.entry.Entry.new_secret = ok e) (al
     step*
     exact ⟨hl, gcmEncrypt_eq _ _ _ _ _ _ _ hout htag⟩
 
-/-- `AesGcm::decrypt` on a `GcmReady` key, for AAD under 2^61 bytes and
-messages rind takes: it succeeds exactly when the tag is AES-GCM's, leaving
-the plaintext in place, and otherwise fails, leaving zeros. -/
+/-- `AesGcm::decrypt` on a `GcmReady` key: refused as `encrypt` is, the buffer
+left as it was; otherwise it succeeds exactly when the tag is AES-GCM's,
+leaving the plaintext in place, and otherwise fails, leaving zeros. -/
 theorem aes_gcm_decrypt_spec (he : ∃ e, low.entry.Entry.new_secret = ok e)
     (hheld : low.entry.Entry.assert_held = ok ()) (alg : Algorithm)
     (kw : List (BitVec 32)) (g : mid.aes_gcm.AesGcm) (hg : GcmReady alg kw g)
-    (nonce : Std.Array U8 12#usize) (aad inout : Slice U8) (tag : Std.Array U8 16#usize)
-    (haad : aad.length < 2 ^ 61) (hin : inout.length ≤ 2 ^ 36 - 32) :
+    (nonce : Std.Array U8 12#usize) (aad inout : Slice U8) (tag : Std.Array U8 16#usize) :
     mid.aes_gcm.AesGcm.decrypt g nonce aad inout tag ⦃ r =>
-      let out := gcmDecrypt alg (seqNat32ToSeqNat8LE kw) (bvs nonce.val) (bvs inout.val)
-        (bvs aad.val) (bvs tag.val)
-      if out.2 then r.1 = .Ok () ∧ bvs r.2.val = out.1
-      else r.1 = .Err .DecryptFailed ∧ r.2.val = List.replicate inout.length 0#u8 ⦄ := by
+      if 2 ^ 61 ≤ aad.length ∨ 2 ^ 36 - 32 < inout.length then
+        r.1 = .Err .WrongLength ∧ r.2 = inout
+      else
+        let out := gcmDecrypt alg (seqNat32ToSeqNat8LE kw) (bvs nonce.val) (bvs inout.val)
+          (bvs aad.val) (bvs tag.val)
+        if out.2 then r.1 = .Ok () ∧ bvs r.2.val = out.1
+        else r.1 = .Err .DecryptFailed ∧ r.2.val = List.replicate inout.length 0#u8 ⦄ := by
   simp only [bvs]
   obtain ⟨e, he⟩ := he
   cases g
@@ -804,8 +815,14 @@ theorem aes_gcm_decrypt_spec (he : ∃ e, low.entry.Entry.new_secret = ok e)
     rw [he, bind_ok]
     apply WP.spec_bind (check_gcm_lengths_eq _ _)
     rintro r rfl
-    rw [Slice.len_val, Slice.len_val, ite_eq_right (by omega)]
-    simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, lift]
+    rw [Slice.len_val, Slice.len_val]
+    by_cases hrf : 2 ^ 61 ≤ aad.length ∨ 2 ^ 36 - 32 < inout.length
+    · simp only [hrf, ite_true, core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+        core.result.Result.Insts.CoreOpsTry.branch, core.convert.FromSame.from, bind_ok, bind_tc_ok]
+      exact (WP.spec_ok _).2 (by simp_all)
+    have haad : aad.length < 2 ^ 61 := by omega
+    have hin : inout.length ≤ 2 ^ 36 - 32 := by omega
+    simp only [hrf, ite_false, core.result.Result.Insts.CoreOpsTry.branch, bind_ok, lift]
     step with parts_tagged_spec false alg kw _ _ hg nonce.to_slice aad inout
       (by rw [Array.length_to_slice]; simp) haad hin as ⟨res, hl, hout, htag⟩
     obtain ⟨want, out⟩ := res

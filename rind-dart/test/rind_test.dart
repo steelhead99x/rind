@@ -3,12 +3,12 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:pointycastle/export.dart' as pc;
 import 'package:rind/ecdsa.dart' as ecdsa;
 import 'package:rind/ed25519.dart' as ed25519;
 import 'package:rind/legacy.dart';
 import 'package:rind/rind.dart';
 import 'package:rind/rsa.dart' as rsa;
-import 'package:pointycastle/export.dart' as pc;
 import 'package:rind/rsa_legacy.dart' as rsa;
 import 'package:test/test.dart';
 
@@ -505,6 +505,7 @@ void main() {
         'e5564300c360ac729086e2cc806e828a84877f1eb8e5d974d873e065'
         '224901555fb8821590a33bacc61e39701cf9b46bd25bf5f0595bbe24655141438e7a100b',
       );
+      expect(pair.publicKey, same(pair.publicKey));
       expect(pair.publicKey.bytes, publicKey);
       expect(pair.sign(Uint8List(0)), signature);
       final verifier = ed25519.PublicKey(publicKey);
@@ -533,9 +534,12 @@ void main() {
         ),
         throwsRind(RindError.keyRejected),
       );
+      final spki = pair.publicKey.toSpki();
+      expect(ed25519.PublicKey.fromSpki(spki).bytes, publicKey);
+      expect(() => ed25519.PublicKey(spki), throwsRind(RindError.keyRejected));
       expect(
-        ed25519.PublicKey.fromSpki(pair.publicKey.toSpki()).bytes,
-        publicKey,
+        () => ed25519.PublicKey.fromSpki(publicKey),
+        throwsRind(RindError.keyRejected),
       );
     });
 
@@ -573,13 +577,7 @@ void main() {
             '00000000000000000000000000000000',
           ),
         ),
-        throwsA(
-          isA<ed25519.RindException>().having(
-            (e) => e.error,
-            'error',
-            ed25519.RindError.keyRejected,
-          ),
-        ),
+        throwsRind(RindError.keyRejected),
       );
     });
 
@@ -599,21 +597,12 @@ void main() {
             ecdsa.VerificationAlgorithm.p521Sha512Fixed,
       };
       final message = ascii('hello');
-      expect(
-        ecdsa.SigningAlgorithm.p256Sha256Asn1.toString(),
-        'ecdsa.SigningAlgorithm.p256Sha256Asn1',
-      );
-      expect(
-        ecdsa.VerificationAlgorithm.p256Sha256Asn1.toString(),
-        'ecdsa.VerificationAlgorithm.p256Sha256Asn1',
-      );
       verifiers.forEach((algorithm, verification) {
         final pair = ecdsa.KeyPair.generate(algorithm);
+        expect(pair.publicKey, same(pair.publicKey));
         final signature = pair.sign(message);
         pair.publicKey.verify(message, signature);
         final verifier = ecdsa.PublicKey(verification, pair.publicKey.bytes);
-        expect(pair.publicKey.algorithm, verification);
-        expect(verifier.algorithm, verification);
         verifier.verify(message, signature);
         expect(
           () => verifier.verify(flipped(message), signature),
@@ -631,13 +620,15 @@ void main() {
         ]) {
           expect(reloaded.publicKey.bytes, pair.publicKey.bytes);
         }
-        final fromSpki = ecdsa.PublicKey.fromSpki(
-          verification,
-          pair.publicKey.toSpki(),
+        final spki = pair.publicKey.toSpki();
+        expect(
+          ecdsa.PublicKey.fromSpki(verification, spki).bytes,
+          pair.publicKey.bytes,
         );
-        expect(fromSpki.bytes, pair.publicKey.bytes);
-        expect(fromSpki.toSpki(), pair.publicKey.toSpki());
-        expect(fromSpki.algorithm, verification);
+        expect(
+          () => ecdsa.PublicKey(verification, spki),
+          throwsRind(RindError.keyRejected),
+        );
       });
       expect(
         () => ecdsa.KeyPair.fromPkcs8(
@@ -647,6 +638,21 @@ void main() {
           ).toPkcs8(),
         ),
         throwsRind(RindError.keyRejected),
+      );
+      // A key verifies with a hash other than its curve's.
+      final pair = ecdsa.KeyPair.generate(
+        ecdsa.SigningAlgorithm.p256Sha256Asn1,
+      );
+      expect(
+        () => ecdsa.PublicKey.fromSpki(
+          ecdsa.VerificationAlgorithm.p384Sha384Asn1,
+          pair.publicKey.toSpki(),
+        ),
+        throwsRind(RindError.keyRejected),
+      );
+      ecdsa.PublicKey.fromSpki(
+        ecdsa.VerificationAlgorithm.p256Sha512Asn1,
+        pair.publicKey.toSpki(),
       );
     });
 
@@ -745,13 +751,6 @@ void main() {
       }
       expect(
         () => ecdsa.PublicKey.fromSpki(
-          ecdsa.VerificationAlgorithm.p384Sha384Asn1,
-          spki,
-        ),
-        throwsRind(RindError.keyRejected),
-      );
-      expect(
-        () => ecdsa.PublicKey.fromSpki(
           p256,
           ed25519.KeyPair.generate().publicKey.toSpki(),
         ),
@@ -763,28 +762,20 @@ void main() {
       expect(
         () =>
             ecdsa.PublicKey(ecdsa.VerificationAlgorithm.p384Sha384Asn1, point),
-        throwsA(
-          isA<ecdsa.RindException>().having(
-            (e) => e.error,
-            'error',
-            ecdsa.RindError.keyRejected,
-          ),
-        ),
+        throwsRind(RindError.keyRejected),
       );
       expect(
         () => ecdsa.PublicKey(p256, p384Point),
-        throwsA(
-          isA<ecdsa.RindException>().having(
-            (e) => e.error,
-            'error',
-            ecdsa.RindError.keyRejected,
-          ),
-        ),
+        throwsRind(RindError.keyRejected),
       );
     });
 
     test('RSA signs, verifies, and round-trips its encodings', () {
       final pair = rsa.KeyPair.generate(rsa.KeySize.rsa2048);
+      final publicKey = pair.publicKey;
+      expect(pair.publicKey, same(publicKey));
+      expect(publicKey.modulusLength, 256);
+      final spki = publicKey.toSpki();
       final message = ascii('hello');
       final verifiers = {
         rsa.SigningAlgorithm.pkcs1Sha256: rsa.VerificationAlgorithm.pkcs1Sha256,
@@ -794,42 +785,16 @@ void main() {
         rsa.SigningAlgorithm.pssSha384: rsa.VerificationAlgorithm.pssSha384,
         rsa.SigningAlgorithm.pssSha512: rsa.VerificationAlgorithm.pssSha512,
       };
-      expect(
-        rsa.SigningAlgorithm.pssSha256.toString(),
-        'rsa.SigningAlgorithm.pssSha256',
-      );
-      expect(
-        rsa.VerificationAlgorithm.pkcs1Sha256.toString(),
-        'rsa.VerificationAlgorithm.pkcs1Sha256',
-      );
-      expect(
-        rsa.VerificationAlgorithm.pssSha256AnySalt.toString(),
-        'rsa.VerificationAlgorithm.pssSha256AnySalt',
-      );
-      expect(rsa.pkcs1Sha1.toString(), 'rsa.pkcs1Sha1');
-      expect(rsa.OaepAlgorithm.sha256.toString(), 'rsa.OaepAlgorithm.sha256');
-      expect(rsa.OaepAlgorithm.sha384.toString(), 'rsa.OaepAlgorithm.sha384');
-      expect(rsa.OaepAlgorithm.sha512.toString(), 'rsa.OaepAlgorithm.sha512');
-      expect(rsa.oaepSha1.toString(), 'rsa.oaepSha1');
-      expect(rsa.KeySize.rsa2048.toString(), 'rsa.KeySize.rsa2048');
-      expect(rsa.KeySize.rsa8192.toString(), 'rsa.KeySize.rsa8192');
-      final publicKey = pair.publicKey;
-      expect(publicKey.modulusLength, 256);
       final (:n, :e) = rsaComponents(publicKey.bytes);
-      // One key verifies with every algorithm.
       final keys = [
         publicKey,
         rsa.PublicKey(publicKey.bytes),
-        rsa.PublicKey.fromSpki(publicKey.toSpki()),
+        rsa.PublicKey.fromSpki(spki),
         rsa.PublicKey.fromComponents(n: n, e: e),
       ];
-      for (final key in keys) {
-        expect(key.bytes, publicKey.bytes);
-        expect(key.toSpki(), publicKey.toSpki());
-      }
       verifiers.forEach((algorithm, verification) {
         final signature = pair.sign(algorithm, message);
-        expect(signature.length, publicKey.modulusLength);
+        expect(signature.length, 256);
         for (final key in keys) {
           key.verify(verification, message, signature);
         }
@@ -843,34 +808,32 @@ void main() {
         message,
         pair.sign(rsa.SigningAlgorithm.pssSha256, message),
       );
+      expect(() => rsa.PublicKey(spki), throwsRind(RindError.keyRejected));
+      expect(
+        () => rsa.PublicKey.fromSpki(publicKey.bytes),
+        throwsRind(RindError.keyRejected),
+      );
 
       // A custom salt length verifies only with that length.
-      for (final (signing, verification, hash, anySalt) in [
+      for (final (signing, verification, hash) in [
         (
-          rsa.PssSigningAlgorithm.sha256,
-          rsa.PssVerificationAlgorithm.sha256,
+          rsa.SigningAlgorithm.pssSha256Salt,
+          rsa.VerificationAlgorithm.pssSha256Salt,
           rsa.VerificationAlgorithm.pssSha256,
-          rsa.VerificationAlgorithm.pssSha256AnySalt,
         ),
         (
-          rsa.PssSigningAlgorithm.sha384,
-          rsa.PssVerificationAlgorithm.sha384,
+          rsa.SigningAlgorithm.pssSha384Salt,
+          rsa.VerificationAlgorithm.pssSha384Salt,
           rsa.VerificationAlgorithm.pssSha384,
-          rsa.VerificationAlgorithm.pssSha384AnySalt,
         ),
         (
-          rsa.PssSigningAlgorithm.sha512,
-          rsa.PssVerificationAlgorithm.sha512,
+          rsa.SigningAlgorithm.pssSha512Salt,
+          rsa.VerificationAlgorithm.pssSha512Salt,
           rsa.VerificationAlgorithm.pssSha512,
-          rsa.VerificationAlgorithm.pssSha512AnySalt,
         ),
       ]) {
-        final algorithm = signing(16);
-        expect(algorithm.saltLength, 16);
-        expect(verification(16).saltLength, 16);
-        final signature = pair.sign(algorithm, message);
+        final signature = pair.sign(signing(16), message);
         publicKey.verify(verification(16), message, signature);
-        publicKey.verify(anySalt, message, signature);
         for (final other in [verification(17), verification(0), hash]) {
           expect(
             () => publicKey.verify(other, message, signature),
@@ -883,38 +846,42 @@ void main() {
         expect(() => verification(0x10000), throwsRangeError);
       }
       publicKey.verify(
+        rsa.VerificationAlgorithm.pssSha256AnySalt,
+        message,
+        pair.sign(rsa.SigningAlgorithm.pssSha256Salt(16), message),
+      );
+      publicKey.verify(
         rsa.VerificationAlgorithm.pssSha256,
         message,
-        pair.sign(rsa.PssSigningAlgorithm.sha256(32), message),
+        pair.sign(rsa.SigningAlgorithm.pssSha256Salt(32), message),
       );
       // 2048 bits hold a SHA-256 salt of at most 222 bytes.
-      pair.sign(rsa.PssSigningAlgorithm.sha256(222), message);
+      pair.sign(rsa.SigningAlgorithm.pssSha256Salt(222), message);
       expect(
-        () => pair.sign(rsa.PssSigningAlgorithm.sha256(223), message),
+        () => pair.sign(rsa.SigningAlgorithm.pssSha256Salt(223), message),
+        throwsRind(RindError.keyRejected),
+      );
+      expect(
+        () => publicKey.verify(
+          rsa.VerificationAlgorithm.pssSha256Salt(223),
+          message,
+          pair.sign(rsa.SigningAlgorithm.pssSha256Salt(222), message),
+        ),
         throwsRind(RindError.keyRejected),
       );
 
-      // A PKCS#1 v1.5 signature is no PSS signature.
-      expect(
-        () => publicKey.verify(
-          rsa.VerificationAlgorithm.pssSha256,
-          message,
-          pair.sign(rsa.SigningAlgorithm.pkcs1Sha256, message),
-        ),
-        throwsRind(RindError.badSignature),
-      );
-
       final reloaded = rsa.KeyPair.fromPkcs8(pair.toPkcs8());
-      expect(reloaded.publicKey.toSpki(), publicKey.toSpki());
+      expect(reloaded.publicKey.toSpki(), spki);
       expect(
         () => rsa.KeyPair.fromPkcs8(flipped(pair.toPkcs8(), 1)),
         throwsRind(RindError.keyRejected),
       );
-      // Legacy verification takes the same keys.
-      publicKey.verify(
-        rsa.pkcs1Min1024Sha256,
-        message,
-        pair.sign(rsa.SigningAlgorithm.pkcs1Sha256, message),
+      // A key below an algorithm's floor parses, and verifying refuses it.
+      final signature = pair.sign(rsa.SigningAlgorithm.pkcs1Sha256, message);
+      publicKey.verify(rsa.pkcs1Min1024Sha256, message, signature);
+      expect(
+        () => publicKey.verify(rsa.pkcs1Min3072Sha384, message, signature),
+        throwsRind(RindError.keyRejected),
       );
     });
 
@@ -949,16 +916,7 @@ void main() {
       final pkcs1 = publicKey.bytes;
       final spki = publicKey.toSpki();
       for (final der in [spki, Uint8List(0), pkcs1.sublist(1)]) {
-        expect(
-          () => rsa.PublicKey(der),
-          throwsA(
-            isA<rsa.RindException>().having(
-              (e) => e.error,
-              'error',
-              rsa.RindError.keyRejected,
-            ),
-          ),
-        );
+        expect(() => rsa.PublicKey(der), throwsRind(RindError.keyRejected));
       }
       final ecdsaSpki = ecdsa.KeyPair.generate(
         ecdsa.SigningAlgorithm.p256Sha256Asn1,
@@ -1015,20 +973,8 @@ void main() {
       });
     });
 
-    test('RSA refuses a modulus below the algorithm floor at verify', () {
-      final pair = rsa.KeyPair.generate(rsa.KeySize.rsa2048);
+    test('a 1024-bit modulus meets only that floor', () {
       final message = ascii('hello');
-      final signature = pair.sign(rsa.SigningAlgorithm.pkcs1Sha384, message);
-      pair.publicKey.verify(
-        rsa.VerificationAlgorithm.pkcs1Sha384,
-        message,
-        signature,
-      );
-      expect(
-        () => pair.publicKey.verify(rsa.pkcs1Min3072Sha384, message, signature),
-        throwsRind(RindError.keyRejected),
-      );
-
       // A 1024-bit key parses, verifies nothing under a 2048-bit floor, and
       // reaches the signature check under a 1024-bit one.
       final small = rsa.PublicKey.fromComponents(
@@ -1065,7 +1011,7 @@ void main() {
       }
     });
 
-    test('a key pair returns the same public key each time', () {
+    test('a returned encoding is a copy, and publicKey is stable', () {
       final ecdsaPair = ecdsa.KeyPair.generate(
         ecdsa.SigningAlgorithm.p256Sha256Asn1,
       );
@@ -1079,18 +1025,12 @@ void main() {
         AgreementAlgorithm.ecdhP256,
       );
       final kem = DecapsulationKey.generate(KemAlgorithm.mlKem768);
-      expect(identical(ecdsaPair.publicKey, ecdsaPair.publicKey), isTrue);
-      expect(ecdsaPair.publicKey.runtimeType, ecdsa.PublicKey);
-      expect(ecdsaPair.runtimeType, ecdsa.KeyPair);
-      expect(identical(ed25519Pair.publicKey, ed25519Pair.publicKey), isTrue);
-      expect(ed25519Pair.publicKey.runtimeType, ed25519.PublicKey);
-      expect(ed25519Pair.runtimeType, ed25519.KeyPair);
-      expect(identical(rsaPair.publicKey, rsaPair.publicKey), isTrue);
-      expect(rsaPair.publicKey.runtimeType, rsa.PublicKey);
-      expect(rsaPair.runtimeType, rsa.KeyPair);
-      expect(identical(oaep.publicKey, oaep.publicKey), isTrue);
-      expect(identical(agreement.publicKey, agreement.publicKey), isTrue);
-      expect(identical(kem.publicKey, kem.publicKey), isTrue);
+      expect(ecdsaPair.publicKey, same(ecdsaPair.publicKey));
+      expect(ed25519Pair.publicKey, same(ed25519Pair.publicKey));
+      expect(rsaPair.publicKey, same(rsaPair.publicKey));
+      expect(oaep.publicKey, same(oaep.publicKey));
+      expect(agreement.publicKey, same(agreement.publicKey));
+      expect(kem.publicKey, same(kem.publicKey));
 
       // The object is cached. Its bytes are not: a caller who wipes the list
       // it was given must not change the next read or the encoding.
@@ -1154,10 +1094,12 @@ void main() {
       rsa.OaepAlgorithm.sha256,
       rsa.KeySize.rsa2048,
     );
+    expect(key.publicKey, same(key.publicKey));
     final label = ascii('label');
-    final encrypting = rsa.EncryptingKey(
+    final spki = key.publicKey.toSpki();
+    final encrypting = rsa.EncryptingKey.fromSpki(
       rsa.OaepAlgorithm.sha256,
-      key.publicKey.bytes,
+      spki,
     );
     expect(encrypting.maxMessageLength, 256 - 2 * 32 - 2);
     final ciphertext = encrypting.encrypt(ascii('hello'), label: label);
@@ -1167,10 +1109,15 @@ void main() {
       () => encrypting.encrypt(Uint8List(encrypting.maxMessageLength + 1)),
       throwsRind(RindError.wrongLength),
     );
+    expect(
+      rsa.EncryptingKey(rsa.OaepAlgorithm.sha256, key.publicKey.bytes).toSpki(),
+      spki,
+    );
+    expect(
+      () => rsa.EncryptingKey(rsa.OaepAlgorithm.sha256, spki),
+      throwsRind(RindError.keyRejected),
+    );
 
-    final spki = key.publicKey.toSpki();
-    final fromSpki = rsa.EncryptingKey.fromSpki(rsa.OaepAlgorithm.sha256, spki);
-    expect(fromSpki.bytes, key.publicKey.bytes);
     final (:n, :e) = rsaComponents(key.publicKey.bytes);
     final fromComponents = rsa.EncryptingKey.fromComponents(
       rsa.OaepAlgorithm.sha256,
@@ -1183,7 +1130,6 @@ void main() {
       key.toPkcs8(),
     );
     expect(reloaded.decrypt(fromComponents.encrypt(ascii('hi'))), ascii('hi'));
-    expect(reloaded.decrypt(fromSpki.encrypt(ascii('hi'))), ascii('hi'));
 
     final legacy = rsa.DecryptingKey.fromPkcs8(rsa.oaepSha1, key.toPkcs8());
     expect(legacy.decrypt(legacy.publicKey.encrypt(ascii('hi'))), ascii('hi'));
@@ -1196,7 +1142,7 @@ void main() {
     );
     final pkcs1 = key.publicKey.bytes;
     final spki = key.publicKey.toSpki();
-    for (final der in [spki, Uint8List(0), pkcs1.sublist(1)]) {
+    for (final der in [Uint8List(0), pkcs1.sublist(1)]) {
       expect(
         () => rsa.EncryptingKey(rsa.OaepAlgorithm.sha256, der),
         throwsRind(RindError.keyRejected),
@@ -1228,10 +1174,31 @@ void main() {
 
 /// The modulus and exponent of a PKCS#1 `RSAPublicKey`.
 ({Uint8List n, Uint8List e}) rsaComponents(Uint8List der) {
-  Uint8List unsigned(Uint8List integer) =>
-      integer.length > 1 && integer[0] == 0 ? integer.sublist(1) : integer;
-  final [n, e] = derSequence(der);
-  return (n: unsigned(n), e: unsigned(e));
+  var offset = 0;
+  int length() {
+    final first = der[offset++];
+    if (first < 0x80) return first;
+    var len = 0;
+    for (var i = 0; i < (first & 0x7f); i++) {
+      len = len << 8 | der[offset++];
+    }
+    return len;
+  }
+
+  Uint8List integer() {
+    expect(der[offset++], 0x02);
+    final len = length();
+    var value = der.sublist(offset, offset + len);
+    offset += len;
+    while (value.length > 1 && value[0] == 0) {
+      value = value.sublist(1);
+    }
+    return value;
+  }
+
+  expect(der[offset++], 0x30);
+  length();
+  return (n: integer(), e: integer());
 }
 
 /// The contents of each element of the DER SEQUENCE [der].

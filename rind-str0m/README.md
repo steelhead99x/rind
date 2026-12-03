@@ -10,8 +10,8 @@ Build str0m with `default-features = false`, since its default features compile 
 
 ```toml
 [dependencies]
-str0m = { version = "0.25", default-features = false }
-rind-str0m = "0.25"
+str0m = { version = "0.26", default-features = false }
+rind-str0m = "0.26"
 ```
 
 Then hand the provider to each connection, where `str0m_aws_lc_rs::default_provider()` went:

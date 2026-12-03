@@ -13,7 +13,7 @@ runs:
   using: composite
   steps:
     # On a push to main, another run may have saved a HOL Light job's key
-    # since `keys` looked; `lean` looks its key up only here.
+    # since `keys` looked; `lean` and `cosim` look their keys up only here.
     - name: Look up
       id: cache
       if: github.event_name == 'push' && inputs.key != ''

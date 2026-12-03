@@ -13,13 +13,11 @@ they run aws-lc's `bn_mul4x_mont`, or with BMI2 and ADX its
 `bn_mulx4x_mont`, whose Lean proofs `mul4x_spec` and `mulx4x_spec` restate,
 and squaring at a multiple of eight, with BMI2 and ADX rind's copy of its
 `bn_sqr8x_mont` over `bn_sqrx8x_internal`, whose Lean proof `sqrx8x_spec`
-restates, and without them its `bn_sqr8x_mont` over `bn_sqr8x_internal`,
-which no proof covers: `AwsLcMont` states what it computes. Every other
-width runs aws-lc's `bn_mul_mont_nohw`, whose HOL Light proof `nohw_spec`
-restates, so `mont_products` proves every width with BMI2 and ADX, and every
-width without them but the multiples of eight `bn_sqr8x_mont` squares at,
-which it takes given `AwsLcMont`. `MontArgs`
-bounds every width below `2^29` words, the most `bn_mulx4x_mont` takes.
+restates, and without them rind's copy over `bn_sqr8x_internal`, whose Lean
+proof `sqr8x_spec` restates. Every other width runs aws-lc's
+`bn_mul_mont_nohw`, whose HOL Light proof `nohw_spec` restates, so
+`mont_products` proves every width on every CPU. `MontArgs` bounds every
+width below `2^29` words, the most `bn_mulx4x_mont` takes.
 
 rind's HOL Light proof `BN_MUL_MONT_NOHW_SUBROUTINE_CORRECT`, in
 `proofs/hol-light/x86_64/bn_mul_mont_nohw.ml` at rind's commit, is of the
@@ -58,14 +56,6 @@ def MontProducts (k : Nat) : Prop :=
     low.x86_64.mont.mont_mul z x y m n0 ⦃ r => MontResult x.val y.val m.val r.val ⦄) ∧
   (∀ z x m : Slice U64, ∀ n0 : U64, m.length = k → z.length = k → MontArgs x.val x.val m.val n0 →
     low.x86_64.mont.mont_sqr z x m n0 ⦃ r => MontResult x.val x.val m.val r.val ⦄)
-
-/-- aws-lc's unproven 8x Montgomery square without BMI2 and ADX,
-`bn_sqr8x_mont` over `bn_sqr8x_internal`, returns its result at every width
-it takes, a multiple of eight from eight. No proof covers it. -/
-def AwsLcMont : Prop :=
-  (∀ z x m : Slice U64, ∀ n0 : U64, z.length = m.length → 8 ≤ m.length →
-    m.length % 8 = 0 → MontArgs x.val x.val m.val n0 →
-    low.x86_64.mont.sqr8x z x m n0 none ⦃ r => MontResult x.val x.val m.val r.val ⦄)
 
 /-! ## aws-lc's `bn_mul_mont_nohw` -/
 
@@ -190,7 +180,7 @@ theorem mul4x_result (z x y m : Slice U64) (n0 : U64) (adx : Option low.x86_64.c
   | none => exact mul4x_spec z x y m n0 hz hx hy h8 h4 (lt_trans hbig (by norm_num)) hn0 hxm
   | some t => exact mulx4x_spec z x y m n0 t hz hx hy h8 h4 hbig hn0 hxm
 
-/-! ## rind's `bn_sqrx8x_mont` -/
+/-! ## rind's `bn_sqrx8x_mont` and `bn_sqr8x_mont` -/
 
 /-- `bn_sqrx8x_mont_correct`, rind's Lean theorem in
 `Rind/X86_64/Sqrx8xInternal.lean`, which the same build checks: the naked
@@ -217,15 +207,37 @@ axiom sqrx8x_spec (z x m : Slice U64) (n0 : U64) (t : low.x86_64.cpu.HaveBmi2Adx
     (hxm : wordsNat x.val < wordsNat m.val) :
     low.x86_64.mont.sqr8x z x m n0 (some t) ⦃ r => MontResult x.val x.val m.val r.val ⦄
 
+/-- `bn_sqr8x_mont_correct`, rind's Lean theorem in
+`Rind/X86_64/Sqr8xInternal.lean`, which the same build checks: the naked
+function `bn_sqr8x_mont`, rind's copy of aws-lc's `bn_sqr8x_mont` that always
+squares by `bn_sqr8x_internal`, and rind's copy of that routine, as rind's
+Linux release build emits them, run in rind's extension of
+pyca/verified-garbage's x86_64 model, write to `z` the Montgomery square of
+`k`-word `x` modulo `m`, below `m`, under `sqrx8x_spec`'s hypotheses.
+`sqr8x` runs it without BMI2 and ADX. Its hypotheses hold for every such call
+`sqr8x` makes, as `sqrx8x_spec`'s do, but for the same trusted frame and stack
+bounds, and that `m` ends below the top of the address space, as no Rust
+slice's end is null.
+`admin/prove lean` checks that the theorems' programs are the Linux build's
+objects; Apple's build assembles the same source, which no check compares.
+The restatement, and that the wrapper passes the pointers and width the
+theorem names, are trusted. -/
+@[step]
+axiom sqr8x_spec (z x m : Slice U64) (n0 : U64)
+    (hz : z.length = m.length) (hx : x.length = m.length) (h8 : 8 ≤ m.length)
+    (h8m : m.length % 8 = 0) (hbig : m.length < 2 ^ 29) (hn0 : (wordsNat m.val * n0.val + 1) % 2 ^ 64 = 0)
+    (hxm : wordsNat x.val < wordsNat m.val) :
+    low.x86_64.mont.sqr8x z x m n0 none ⦃ r => MontResult x.val x.val m.val r.val ⦄
+
 /-- `sqr8x` returns the Montgomery square of its argument: by `sqrx8x_spec`
-with BMI2 and ADX, and without them given `AwsLcMont`. -/
+with BMI2 and ADX, and by `sqr8x_spec` without them. -/
 theorem sqr8x_result (z x m : Slice U64) (n0 : U64) (adx : Option low.x86_64.cpu.HaveBmi2Adx)
-    (h8x : AwsLcMont ∨ adx.isSome) (hz : z.length = m.length) (h8 : 8 ≤ m.length) (h8m : m.length % 8 = 0)
+    (hz : z.length = m.length) (h8 : 8 ≤ m.length) (h8m : m.length % 8 = 0)
     (hargs : MontArgs x.val x.val m.val n0) :
     low.x86_64.mont.sqr8x z x m n0 adx ⦃ r => MontResult x.val x.val m.val r.val ⦄ := by
   obtain ⟨hx, -, -, hbig, -, hn0, hxm, -⟩ := id hargs
   cases adx with
-  | none => exact (h8x.resolve_right (by simp)) z x m n0 hz h8 h8m hargs
+  | none => exact sqr8x_spec z x m n0 hz hx h8 h8m hbig hn0 hxm
   | some t => exact sqrx8x_spec z x m n0 t hz hx h8 h8m hbig hn0 hxm
 
 /-! ## s2n-bignum's 8n reduction, `redc_8n` -/
@@ -322,25 +334,37 @@ theorem karatsuba_sqr_spec (z x m : Slice U64) (n0 : U64) (hk : m.length = 16 �
 
 /-! ## The dispatch -/
 
-/-- A dispatch branch's `is_multiple_of` test, as `AwsLcMont` states it. -/
+/-- A dispatch branch's `is_multiple_of` test, as the routines' theorems state it. -/
 theorem of_multiple {b : Bool} {k : Usize} {d : Nat} {m : Slice U64} (hk : k.val = m.length)
     (h1 : (b = true) = (k.val % d = 0)) (h2 : b = true) : m.length % d = 0 := by
   rw [← hk, ← h1]; exact h2
 
-/-- Splits `mont_mul`'s or `mont_sqr`'s dispatch, and closes each branch by
-the routine it runs, given `h8x`, `AwsLcMont` or BMI2 and ADX, for the 8x one, or
-refutes it, as it refutes that routine's branches given `hnarrow`, a width
-it does not take. -/
+/-- Splits `mont_mul`'s dispatch, and closes each branch by the routine it
+runs, or refutes it. -/
 local syntax "mont_awslc" : tactic
+
+/-- `mont_awslc` for `mont_sqr`'s dispatch, which also squares by the 8x
+routine. A separate tactic, since trying `sqr8x_result` on `mont_mul`'s branches
+unfolds both sides past the heartbeat limit before it fails. -/
+local syntax "mont_awslc_sqr" : tactic
 
 set_option hygiene false in
 macro_rules
   | `(tactic| mont_awslc) => `(tactic| first
-    | (have _h := h8x; exact sqr8x_result _ _ _ _ _ h8x hz (by scalar_tac) (of_multiple hlen ‹_› ‹_›) hargs)
     | exact mul4x_result _ _ _ _ _ _ hz (by scalar_tac) (of_multiple hlen ‹_› ‹_›) hargs
     | exact nohw_result _ _ _ _ _ hz hargs
     | (split <;> mont_awslc)
     | (step with core.num.Usize.is_multiple_of.spec; mont_awslc)
+    | (exfalso; scalar_tac))
+
+set_option hygiene false in
+macro_rules
+  | `(tactic| mont_awslc_sqr) => `(tactic| first
+    | exact sqr8x_result _ _ _ _ _ hz (by scalar_tac) (of_multiple hlen ‹_› ‹_›) hargs
+    | exact mul4x_result _ _ _ _ _ _ hz (by scalar_tac) (of_multiple hlen ‹_› ‹_›) hargs
+    | exact nohw_result _ _ _ _ _ hz hargs
+    | (split <;> mont_awslc_sqr)
+    | (step with core.num.Usize.is_multiple_of.spec; mont_awslc_sqr)
     | (exfalso; scalar_tac))
 
 set_option maxHeartbeats 1000000 in
@@ -364,7 +388,6 @@ theorem mont_mul_spec (z x y m : Slice U64) (n0 : U64) (o : Option low.x86_64.cp
 set_option maxHeartbeats 1000000 in
 theorem mont_sqr_spec (z x m : Slice U64) (n0 : U64) (o : Option low.x86_64.cpu.HaveBmi2Adx)
     (hcheck : low.x86_64.cpu.HaveBmi2Adx.check = ok o)
-    (hroutines : (AwsLcMont ∨ o.isSome) ∨ m.length < 8 ∨ m.length % 8 ≠ 0)
     (hz : z.length = m.length) (hargs : MontArgs x.val x.val m.val n0) :
     low.x86_64.mont.mont_sqr z x m n0 ⦃ r => MontResult x.val x.val m.val r.val ⦄ := by
   obtain ⟨hx, -, hk2, -⟩ := id hargs
@@ -373,19 +396,12 @@ theorem mont_sqr_spec (z x m : Slice U64) (n0 : U64) (o : Option low.x86_64.cpu.
   rw [hcheck]
   simp only [bind_ok]
   have hlen : m.len.val = m.length := by simp
-  rcases hroutines with h8x | hnarrow
-  · cases o <;> dsimp only
-    · mont_awslc
-    · split
-      · exact karatsuba_sqr_spec z x m n0 (by omega) hz hargs
-      · exact karatsuba_sqr_spec z x m n0 (by omega) hz hargs
-      · mont_awslc
-  · cases o <;> dsimp only
-    · mont_awslc
-    · split
-      · exact karatsuba_sqr_spec z x m n0 (by omega) hz hargs
-      · exact karatsuba_sqr_spec z x m n0 (by omega) hz hargs
-      · mont_awslc
+  cases o <;> dsimp only
+  · mont_awslc_sqr
+  · split
+    · exact karatsuba_sqr_spec z x m n0 (by omega) hz hargs
+    · exact karatsuba_sqr_spec z x m n0 (by omega) hz hargs
+    · mont_awslc_sqr
 
 /-- With BMI2 and ADX, rind's Montgomery products at 16 and 32 words run
 s2n-bignum's routines, whose theorems prove them. -/
@@ -411,14 +427,12 @@ theorem karatsuba_products {k : Nat} (o : Option low.x86_64.cpu.HaveBmi2Adx)
     rcases hk with hk | hk <;> simp only [hlen, hm, hk] <;>
       exact karatsuba_sqr_spec z x m n0 (by omega) (by omega) hargs
 
-/-- rind's Montgomery products at width `k` return their results: with BMI2
-and ADX at every width, on any CPU at a width aws-lc's `bn_sqr8x_mont` does
-not take, and at any other width given `AwsLcMont`. -/
+/-- rind's Montgomery products at width `k` return their results for every
+call whose arguments meet `MontArgs`, at every width, whichever `o` the CPU
+check returns. -/
 theorem mont_products {k : Nat} (o : Option low.x86_64.cpu.HaveBmi2Adx)
-    (hcheck : low.x86_64.cpu.HaveBmi2Adx.check = ok o)
-    (hroutines : (AwsLcMont ∨ o.isSome) ∨ k < 8 ∨ k % 8 ≠ 0) : MontProducts k :=
+    (hcheck : low.x86_64.cpu.HaveBmi2Adx.check = ok o) : MontProducts k :=
   ⟨fun z x y m n0 hm hz hargs => mont_mul_spec z x y m n0 o hcheck (by rw [hm, hz]) hargs,
-    fun z x m n0 hm hz hargs => mont_sqr_spec z x m n0 o hcheck (by rw [hm]; exact hroutines)
-      (by rw [hm, hz]) hargs⟩
+    fun z x m n0 hm hz hargs => mont_sqr_spec z x m n0 o hcheck (by rw [hm, hz]) hargs⟩
 
 end rind.x86_64

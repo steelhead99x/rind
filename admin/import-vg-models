@@ -43,6 +43,9 @@ ROOTS = [
     "VerifiedGarbage.Spec.ChaCha20Poly1305",
     "VerifiedGarbage.Spec.MlKem",
     "VerifiedGarbage.Spec.Rsa.PrivatePrecompute",
+    # FIPS 204, which admin/spec-tests runs and rind's ML-DSA theorems are
+    # to state, though rind runs none of VG's ML-DSA routines.
+    "VerifiedGarbage.Spec.MlDsa",
     # ChaCha20's contracts, which proofs/Rind/X86_64/VgChaCha20.lean's
     # axioms restate over the spec they import: a pin that changes the
     # contracts shows the change in its diff, against which that re-pin must

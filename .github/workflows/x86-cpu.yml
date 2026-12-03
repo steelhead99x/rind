@@ -41,10 +41,6 @@ jobs:
 
       - uses: ./.github/actions/nix
 
-      - uses: ./.github/actions/rust-cache
-        with:
-          shell: .#sde
-
       - name: Build (release)
         run: nix develop .#sde --command admin/x86-cpu archive
 
@@ -113,10 +109,6 @@ jobs:
 
       - name: Allow user namespaces
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-
-      - uses: ./.github/actions/rust-cache
-        with:
-          shell: .#sde
 
       - name: Check Diamond Rapids
         run: nix develop .#sde --command cargo nextest run --profile emulated --release -p rind-acvp --features module --locked
