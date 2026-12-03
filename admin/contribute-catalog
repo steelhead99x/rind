@@ -1,0 +1,164 @@
+#!/usr/bin/env python3
+"""Print the ranked Quest catalog for a clean checkout of a GitHub repository."""
+
+import argparse
+import json
+from pathlib import Path
+import re
+import subprocess
+import sys
+from urllib.parse import quote
+
+
+def output(*args):
+    return subprocess.check_output(args, text=True)
+
+
+def github(endpoint, **filters):
+    fields = [arg for key, value in filters.items() for arg in ("-f", f"{key}={value}")]
+    return json.loads(output("gh", "api", "--hostname", "github.com", "--method", "GET", endpoint, *fields))
+
+
+def github_pages(endpoint, **filters):
+    fields = [arg for key, value in filters.items() for arg in ("-f", f"{key}={value}")]
+    pages = json.loads(output(
+        "gh", "api", "--hostname", "github.com", "--method", "GET",
+        "--paginate", "--slurp", endpoint, "-f", "per_page=100", *fields,
+    ))
+    return [entry for page in pages for entry in page]
+
+
+REPOSITORY = r"[A-Za-z0-9-]+/[A-Za-z0-9_.-]+"
+
+
+def github_repository(url):
+    """The OWNER/REPO named by a GitHub fetch URL, or None."""
+    for prefix in ("https://github.com/", "git@github.com:", "ssh://git@github.com/"):
+        if url.startswith(prefix):
+            name = url[len(prefix):].rstrip("/").removesuffix(".git")
+            return name if re.fullmatch(REPOSITORY, name) else None
+    return None
+
+
+def from_repository(pr, repo_id):
+    """True when the PR's head commit is on this repository, not another fork.
+
+    GitHub's API accepts any capitalization of OWNER/NAME and returns the
+    repository's canonical name, so the head is matched by repository id.
+    """
+    repo = (pr.get("head") or {}).get("repo") or {}
+    return repo.get("id") == repo_id
+
+
+def merged_tips(endpoint, repo_id):
+    """Ref and SHA pairs of this repository's merged PR heads."""
+    tips = set()
+    for pr in github_pages(f"{endpoint}/pulls", state="closed"):
+        if not pr.get("merged_at") or not from_repository(pr, repo_id):
+            continue
+        head = pr["head"]
+        if head.get("ref") and head.get("sha"):
+            tips.add((head["ref"], head["sha"]))
+    return tips
+
+
+def catalog(repository, checkout):
+    endpoint = f"repos/{repository}"
+    meta = github(endpoint)
+    repo_id = meta["id"]
+    branch = meta["default_branch"]
+    ref = f"{endpoint}/git/ref/heads/{quote(branch, safe='/')}"
+    revision = github(ref)["object"]["sha"]
+    git = ("git", "-C", str(checkout))
+    actual_repo = github_repository(output(*git, "remote", "get-url", "origin").strip())
+    if actual_repo is None or github(f"repos/{actual_repo}")["id"] != repo_id:
+        raise ValueError(f"checkout origin must be {repository}")
+    if output(*git, "rev-parse", "HEAD").strip() != revision:
+        raise ValueError(f"checkout must be at {repository}:{branch} ({revision})")
+    if output(*git, "status", "--porcelain", "--untracked-files=all"):
+        raise ValueError("catalog requires a clean checkout")
+
+    tracked = {}
+    for entry in output(*git, "ls-tree", "-r", "-z", revision, "--", "quest").split("\0"):
+        if entry.endswith(".md"):
+            meta, name = entry.split("\t", 1)
+            tracked[name] = meta.split()[2]
+    documents = {
+        path.relative_to(checkout).as_posix(): path
+        for path in (checkout / "quest").rglob("*.md")
+    }
+    if tracked.keys() != documents.keys() or any(path.is_symlink() or not path.is_file() for path in documents.values()):
+        raise ValueError("catalog requires the complete quest document tree")
+    # A clean status does not prove the content: skip-worktree and
+    # assume-unchanged entries hide edits from it. Quest ranks the files on
+    # disk, so each must hash to the revision's blob.
+    names = sorted(tracked)
+    if any("\n" in name for name in names):
+        raise ValueError("catalog requires the complete quest document tree")
+    hashes = subprocess.run(
+        (*git, "hash-object", "--stdin-paths"), input="".join(f"{name}\n" for name in names),
+        capture_output=True, text=True, check=True,
+    ).stdout.split()
+    if hashes != [tracked[name] for name in names]:
+        raise ValueError(f"quest documents must match {repository}:{branch} ({revision})")
+
+    ranked = json.loads(output("quest", "--root", str(checkout), "unblocked", "--json"))
+    # The empty remote asks Quest for checkout documents without looking up
+    # drafts. Claims below come from the selected fork's exact GitHub repo.
+    waits = json.loads(output("quest", "--root", str(checkout), "waiting", "--remote", "", "--json"))
+    waiting_paths = {entry["path"] for entry in waits if entry["pr"] is None}
+    pulls = f"{endpoint}/pulls"
+    open_prs = {}
+    for pr in sorted(github_pages(pulls, state="open"), key=lambda pr: pr["number"]):
+        # As in Quest, an open PR from a quest branch in any repository claims
+        # it: a contributor's fork pushes the branch to itself and opens the PR
+        # here. The earliest open PR per branch wins.
+        open_prs.setdefault(pr["head"]["ref"], pr["html_url"])
+
+    merged = merged_tips(endpoint, repo_id)
+    branches = {
+        branch["name"]: branch["commit"]["sha"]
+        for branch in github_pages(f"{endpoint}/branches")
+        if branch["name"].startswith("quest/")
+    }
+
+    quests = []
+    for entry in ranked:
+        path = entry["path"]
+        document = output(*git, "show", f"{revision}:{path}").splitlines()
+        claim_branch = path.removesuffix(".md")
+        pr_url = open_prs.get(claim_branch)
+        claim = None
+        if pr_url:
+            claim = {"kind": "pull_request", "url": pr_url}
+        elif claim_branch in branches and (claim_branch, branches[claim_branch]) not in merged:
+            # A tip that is only the head of a merged pull request is finished
+            # work. Quest can replace that ref with a lease, so it is not a claim.
+            claim = {"kind": "branch", "ref": claim_branch}
+        quests.append({
+            "path": path,
+            "title": re.sub(r"^# (?:\[[A-Z]+\] )?", "", next(line for line in document if line.startswith("# "))),
+            "waiting": path in waiting_paths,
+            "dependents": entry["dependents"],
+            "hosts": entry["hosts"],
+            "claim": claim,
+        })
+
+    return {"repository": repository, "branch": branch, "revision": revision, "quests": quests}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--repo", required=True, metavar="OWNER/NAME")
+    parser.add_argument("--checkout", type=Path, required=True)
+    args = parser.parse_args()
+    if not re.fullmatch(REPOSITORY, args.repo):
+        parser.error("--repo must be a GitHub OWNER/NAME")
+    try:
+        print(json.dumps(catalog(args.repo, args.checkout.resolve()), indent=2))
+    except (OSError, subprocess.CalledProcessError, ValueError, KeyError) as error:
+        sys.exit(f"contribute-catalog: {error}")
+
+
+if __name__ == "__main__":
+    main()
