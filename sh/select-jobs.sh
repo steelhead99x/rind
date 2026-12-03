@@ -71,7 +71,9 @@ yq -o=json . "$1" | jq -r --arg entries "$2" '
     def fail($msg): "sh/select-jobs.sh: \($msg)\n" | halt_error(1);
     (.jobs | keys_unsorted - ["select"]) as $ids
     | .jobs as $jobs
-    | (.concurrency.group // "" | tostring | contains("inputs.jobs")) as $ordered
+    # `concurrency` may be a group string or an object, on the workflow or a job.
+    | ([.concurrency, $jobs[].concurrency]
+        | any(if type == "object" then .group else . end | tostring | contains("inputs.jobs"))) as $ordered
     | ($entries | [splits("\\s+") | select(. != "")]) as $split
     | if $split == [] then fail("names no job")
       elif $split | join(" ") != $entries then fail("separate entries with single spaces, as the concurrency group reads them")
