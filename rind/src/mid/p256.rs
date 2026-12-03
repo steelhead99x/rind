@@ -498,7 +498,10 @@ impl AffineMontPoint {
             None => return Err(KeyFormatError::WrongLength.into()),
         };
         let x = util::big_endian_slice_to_u64x4(x).ok_or(KeyFormatError::WrongLength)?;
-        if !public_below_p(&x) {
+        // Compared in constant time, so a valid key whose top limbs match p's
+        // takes as long as any other: OPAQUE's server decodes a real and a
+        // fake record's key alike.
+        if low::bignum_cmp_lt(&x, &CURVE_PRIME) == 0 {
             return Err(KeyFormatError::NotOnCurve.into());
         }
 
