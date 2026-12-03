@@ -166,8 +166,8 @@ Leads:
 ## 5. Suggested measurement order
 
 1. Rule out section 0 (QoS, rounds, routine-taken log).
-2. Micro-time one `sha3_keccak_f1600_alt`, one `sha3_keccak2_f1600`, and `sha512_block_data_order_hw`
-   per block, vs `_nohw`/scalar, on both iPads and on a macOS M4 with the same build.
+2. Micro-time one `sha3_keccak_f1600_alt`, one `sha3_keccak2_f1600`, and `vg_sha512_compress_sha512`
+   (since kixel-ai/rind#1024) per block, vs `_nohw`/scalar, on both iPads and on a macOS M4 with the same build.
 3. Count one-way vs two-way Keccak calls per ML-KEM/ML-DSA operation (instrumented build) to size
    leads 3.1, 4.5 and 4.6 before writing code.
 4. Then one at a time: double-save removal, unrolled `_alt`/keccak2, hybrid four-way on Apple, lazy key
