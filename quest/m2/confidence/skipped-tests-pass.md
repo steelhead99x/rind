@@ -14,8 +14,4 @@ Found by the `tests` audit's run on `main` at `253c93f6`. Verified by reading ea
 
 Decided by the owner on 2026-11-21: one shared helper, `crate::test::skipped(why)`, prints `skipped: <why>` to stdout and returns, so a nextest log names what did not run; the SLOW_TESTS sites and the CPU early returns call it (rejected: `#[ignore]`, which would need `--include-ignored` in every job that now sets `SLOW_TESTS`; asserting on tiers, which breaks every runner without AVX2 or SHA-3). The 43 sites are too many for the audit's PR.
 
-For the two fork tests, recommended: block in `waitpid` and let nextest's per-test `slow-timeout` (a `.config/nextest.toml` with `terminate-after`) kill a hang (rejected: a longer deadline, which only moves the flake).
-
-## Waiting
-
-- Maintainer: decide whether nextest's `slow-timeout` may stand in for the fork tests' deadline (recommended: yes; the alternative keeps the deadline and accepts the flake).
+Maintainer: decided by the owner on 2026-12-03, for the two fork tests: ✅ block in `waitpid` and let nextest's per-test `slow-timeout` (`terminate-after` in `.config/nextest.toml`, which kixel-ai/rind#1137 added) kill a real hang (rejected: the 10 s wall-clock deadline, kept or lengthened, which only moves the flake).
