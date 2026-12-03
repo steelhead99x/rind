@@ -13,7 +13,7 @@
 
 ## Hosts
 
-- macos - builds RindBench for iOS; the owner runs each A/B on the iPad Pro M4 and the iPad mini A17 Pro
+- macos - builds RindBench (steelhead99x/moq-bench-game's `rindbench/`, with `RIND_DIR` set to the branch) for iOS; the owner runs each A/B on the iPad Pro M4 and the iPad mini A17 Pro
 
 ## Required
 

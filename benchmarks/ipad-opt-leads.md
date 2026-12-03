@@ -15,7 +15,7 @@ Every lead is a hypothesis to measure on the iPad Pro M4 and the iPad mini A17 P
   reads `is_aarch64_feature_detected!("sha3")` (`cpu.rs:250`); `check_keccak()` (`cpu.rs:151`) keys on
   `target_vendor = "apple"`, which includes iOS.
 - Measurement-side items to rule out first (not code changes):
-  - A Quick run is one round; `rind-devbench/src/lib.rs:374` alternates file order only between rounds,
+  - A Quick run is one round; `rind-devbench/src/lib.rs:374` (RindBench, now `rindbench/` in steelhead99x/moq-bench-game) alternates file order only between rounds,
     so rind's rows sit at a fixed point of a one-round run (thermal state, P vs E core placement).
   - The run thread is a plain `std::thread` (`rind-devbench/src/lib.rs:493`) with no QoS class; the
     catalog runs at `QOS_CLASS_USER_INITIATED` (`rind-devbench/ios/main.m:126`).

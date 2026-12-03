@@ -25,9 +25,10 @@ clean rounds, or --max-rounds is reached, when it exits 3. DIR gets ab.md
 (the PR comment), ab.json, rounds.json, meta.json, and per variant a
 schema-1 host JSON (admin/bench-report's shape, median of its rounds).
 
-`devbench` checks and compares one iPad's rind-devbench runs of the
-A/B/C/D DIT and SHA-3 matrix (rind-devbench/README.md), read from a
-tools/listen-devbench.sh capture.
+`devbench` checks and compares one iPad's RindBench runs of the A/B/C/D
+DIT and SHA-3 matrix, read from a capture of RindBench's
+tools/listen-devbench.sh. RindBench and its matrix script,
+rindbench/tools/ipad-dit-matrix.sh, live in steelhead99x/moq-bench-game.
 
 Nothing here edits a measured number: every figure it prints is read from
 criterion's or the app's output.
