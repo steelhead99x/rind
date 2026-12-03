@@ -715,9 +715,10 @@ free!(rind_fips_tls13_sealing_key_free, Tls13SealingKey);
 /// packet numbers, as [`Tls13SealingKey`] does. It remembers instead which of
 /// the last [`Self::WINDOW`] packet numbers, the highest included, it has
 /// sealed and refuses a repeat, and any packet number `WINDOW` or more below
-/// the highest, which it can no longer vouch for. Its state is fixed, 136
-/// bytes beside the key, and a seal allocates nothing. Under one key a nonce
-/// is therefore never used twice, whatever the order of calls: SP 800-38D
+/// the highest, which it can no longer vouch for. Its state is fixed, the
+/// 128-byte bitmap and the highest packet number (144 bytes beside the key
+/// and IV), and a seal allocates nothing. Under one handle a nonce is
+/// therefore never used twice, whatever the order of calls: SP 800-38D
 /// section 8.2.1 requires the invocation field to be unique, which holds for
 /// any one-to-one mapping from packet number to nonce, as XOR with a fixed IV
 /// is.

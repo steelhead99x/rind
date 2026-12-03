@@ -89,7 +89,11 @@ impl quic::Algorithm for Algorithm {
     }
 
     /// The AES-GCM suites' packet and header protection run in the module
-    /// under `fips`.
+    /// under `fips`. Whether a CMVP lab accepts the module's QUIC packet
+    /// sealing, a window of sealed packet numbers rather than IG C.H
+    /// scenario 5's TLS 1.3 counter, as module-managed IV uniqueness is not
+    /// yet confirmed (see rind-fips's README); `rind-fips` is unreleased
+    /// until then.
     fn fips(&self) -> bool {
         #[cfg(feature = "fips")]
         return self.module.is_some();
@@ -107,11 +111,14 @@ impl quic::Algorithm for Algorithm {
 /// concurrent sealing of packet `n + 1` before `n` works as in rustls's
 /// aws-lc-rs provider. A packet number sealed already is refused, and so is
 /// one 1024 or more below the highest sealed, even if never sealed, which
-/// rustls's aws-lc-rs provider seals (its `encrypt_in_place` then returns
-/// `EncryptError`). A nonce is never reused. The sealer is this handle.
-/// Replacing it for the same traffic key and IV would forget which packet
-/// numbers were sealed, so a connection keeps the handle until it installs
-/// a new key.
+/// rustls's aws-lc-rs provider seals; this key's `encrypt_in_place` returns
+/// `EncryptError` instead. A nonce is never reused under this handle. The
+/// sealer is this handle. Replacing it for the same traffic key and IV
+/// would forget which packet numbers were sealed, so a connection keeps the
+/// handle until it installs a new key. The module cannot see a second
+/// handle: Initial keys, which anyone derives from the client's connection
+/// ID, can be built again for the same connection ID (as a stateless reply
+/// does) and seal the same packet number, as with rustls's other providers.
 #[cfg(feature = "fips")]
 struct ModulePacketKey {
     sealer: Mutex<module_quic::PacketSealingKey>,

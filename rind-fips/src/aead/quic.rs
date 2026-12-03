@@ -165,8 +165,12 @@ pub const SEAL_WINDOW: u64 = 1024;
 /// bitmap, and refuses a repeat, or one `SEAL_WINDOW` or more below the
 /// highest, which rustls's aws-lc-rs provider seals. QUIC senders take
 /// packet numbers from one counter per packet number space, so a late seal
-/// trails the highest by the number of seals in flight, far below that. The
-/// record belongs to this handle: a caller must keep one
+/// trails the highest by the number of seals in flight, far below that; but
+/// a sender with several sealing threads must still keep the highest packet
+/// number sealed within `SEAL_WINDOW - 1` of the oldest one not yet sealed,
+/// since a thread that stalls on packet `n` while others seal through
+/// `n + SEAL_WINDOW` gets `n` refused. The record belongs to this handle: a
+/// caller must keep one
 /// [`PacketSealingKey`] for the life of a traffic key and install a new
 /// traffic key and IV before building another handle. Any `u64` is a packet
 /// number, though QUIC's are below 2^62 (RFC 9000 section 17.1), since the

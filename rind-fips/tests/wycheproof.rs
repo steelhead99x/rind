@@ -12,6 +12,7 @@ use std::fs::File;
 use std::io::BufReader;
 use std::num::NonZeroU32;
 
+use rind_fips::aead::quic::PacketSealingKey;
 use rind_fips::aead::{
     AES_128_GCM, AES_192_GCM, AES_256_GCM, Key, Nonce, Tag, TlsProtocolId, TlsRecordSealingKey, gcm,
 };
@@ -573,7 +574,8 @@ fn aes_gmac() {
 
 /// Opens a file of AES-GCM tests, or of GMAC's if `gmac`, whose message is
 /// the AAD of an empty one, through `gcm::Key`, and those with 96-bit IVs
-/// through `aead::Key` too, and seals the valid ones a TLS record key takes.
+/// through `aead::Key` too, and seals the valid ones a TLS record key or a
+/// QUIC packet key takes.
 fn aes_gcm_file(file: &'static str, gmac: bool) {
     let mut summary = Summary::new(file);
     for group in read::<TestFile>(file).groups {
@@ -641,6 +643,14 @@ fn aes_gcm_file(file: &'static str, gmac: bool) {
                             &mut sealed,
                         )
                         .unwrap();
+                    assert_eq!(sealed, ct, "{file} {}", test.id);
+                    assert_eq!(tag.as_ref(), &test.tag[..], "{file} {}", test.id);
+
+                    // A QUIC packet key seals packet number 0 under its IV
+                    // unchanged, so it seals the same tests.
+                    let mut key = PacketSealingKey::new(algorithm, &test.key, &iv).unwrap();
+                    let mut sealed = msg.to_vec();
+                    let tag = key.seal_in_place_separate_tag(0, aad, &mut sealed).unwrap();
                     assert_eq!(sealed, ct, "{file} {}", test.id);
                     assert_eq!(tag.as_ref(), &test.tag[..], "{file} {}", test.id);
                 }
