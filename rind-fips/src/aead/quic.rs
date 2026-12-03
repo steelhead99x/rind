@@ -147,21 +147,11 @@ impl From<hkdf::Okm<'_, &'static Algorithm>> for HeaderProtectionKey {
     }
 }
 
-/// How many packet numbers a [`PacketSealingKey`] tracks in its bitmap: the
-/// highest sealed and the `SEAL_WINDOW - 1` below it. It keeps those it
-/// sealed further below as ranges.
+/// How many packet numbers a [`PacketSealingKey`] tracks: the highest sealed
+/// and the `SEAL_WINDOW - 1` below it. A packet number `SEAL_WINDOW` or more
+/// below the highest sealed is refused, even if it was never sealed. Same
+/// number as the module's `QuicSealingKey::WINDOW`.
 pub const SEAL_WINDOW: u64 = 1024;
-
-/// How many retired ranges one key remembers below [`SEAL_WINDOW`].
-///
-/// When the window advances and the packet numbers it leaves would be one
-/// range too many, the oldest ranges are dropped and every packet number
-/// below that floor is refused for the rest of the key's life. A fresh
-/// packet number still seals, and a nonce already used stays unused. A late
-/// packet number above the floor can still be refused: the table is full and
-/// it joins no range already held. Eviction is not what refuses that packet.
-/// Same number as the module's `QuicSealingKey::MAX_RANGES`.
-pub const SEAL_RANGE_LIMIT: usize = 1024;
 
 /// An AES-GCM key that seals QUIC packets (RFC 9001 section 5.3), each
 /// packet number once; held in the module, which wipes it on drop.
@@ -170,20 +160,19 @@ pub const SEAL_RANGE_LIMIT: usize = 1024;
 /// XORed with the packet number, so the caller never picks one. Unlike a
 /// [`super::TlsRecordSealingKey`], it does not need packet numbers in
 /// increasing order, since QUIC senders may seal packet `n + 1` before `n`:
-/// the module remembers every packet number it has sealed under the key and
-/// refuses a repeat, as rustls's aws-lc-rs provider seals any packet
-/// number. It holds the last [`SEAL_WINDOW`] in a bitmap and those below as
-/// ranges: one while packets are sealed in order, and one more, 16 bytes,
-/// for each packet number skipped and left unsealed below the window, up to
-/// [`SEAL_RANGE_LIMIT`]. Past that, the oldest ranges are dropped and every
-/// packet number below the new floor is refused, so sealing continues for a
-/// fresh packet number. The history belongs to this handle: a caller must
-/// keep one [`PacketSealingKey`] for the life of a traffic key and install a
-/// new traffic key and IV before building another handle. Any `u64` is a
-/// packet number, though QUIC's are below
-/// 2^62 (RFC 9000 section 17.1), since the XOR with the IV is one-to-one on
-/// all of them. So no nonce is used twice under a key, in whatever order the
-/// calls come (SP 800-38D section 8.2.1). Open packets with a [`super::Key`].
+/// the module remembers which packet numbers it has sealed among the highest
+/// and the `SEAL_WINDOW - 1` below it (see [`SEAL_WINDOW`]), in a fixed
+/// bitmap, and refuses a repeat, or one `SEAL_WINDOW` or more below the
+/// highest, which rustls's aws-lc-rs provider seals. QUIC senders take
+/// packet numbers from one counter per packet number space, so a late seal
+/// trails the highest by the number of seals in flight, far below that. The
+/// record belongs to this handle: a caller must keep one
+/// [`PacketSealingKey`] for the life of a traffic key and install a new
+/// traffic key and IV before building another handle. Any `u64` is a packet
+/// number, though QUIC's are below 2^62 (RFC 9000 section 17.1), since the
+/// XOR with the IV is one-to-one on all of them. So no nonce is used twice
+/// under a key, in whatever order the calls come (SP 800-38D section
+/// 8.2.1). Open packets with a [`super::Key`].
 ///
 /// ```
 /// use rind_fips::aead::quic::*;
@@ -245,13 +234,10 @@ impl PacketSealingKey {
     /// tag.
     ///
     /// Fails with [`Error::MessageLimitReached`] if `packet_number` was
-    /// sealed under the key already, is below the floor the key raised to
-    /// stay within [`SEAL_RANGE_LIMIT`], or is more than [`SEAL_WINDOW`] - 1
-    /// below the highest sealed and would need a new retired range while the
-    /// key already holds `SEAL_RANGE_LIMIT` (or, in place of aborting, the
-    /// module cannot allocate the room to remember it), and with
-    /// [`Error::WrongLength`] past the sealing limits, zeroing `in_out` in
-    /// every case. The latter still spends the packet number.
+    /// sealed under the key already or is [`SEAL_WINDOW`] or more below the
+    /// highest sealed, and with [`Error::WrongLength`] past the sealing
+    /// limits, zeroing `in_out` in either case. The latter still spends the
+    /// packet number.
     pub fn seal_in_place_separate_tag(
         &mut self,
         packet_number: u64,

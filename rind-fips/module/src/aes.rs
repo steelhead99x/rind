@@ -712,21 +712,15 @@ free!(rind_fips_tls13_sealing_key_free, Tls13SealingKey);
 ///
 /// QUIC may seal packets out of order (a sender seals packet `n + 1` while
 /// another thread still seals `n`), so the module does not demand increasing
-/// packet numbers, as [`Tls13SealingKey`] does. It remembers instead every
-/// packet number it has sealed under the key and refuses a repeat, as
-/// rustls's aws-lc-rs provider seals any packet number: the last
-/// [`Self::WINDOW`], the highest included, as a bitmap, and those below them
-/// as sorted, disjoint ranges. A sender that seals in order keeps one range;
-/// each packet number it skips (RFC 9000 section 21.4) and leaves unsealed
-/// as the window passes adds one, 16 bytes. A key keeps at most 1024 of
-/// those (`MAX_RANGES`). When another would not fit, the oldest ranges are
-/// dropped and every packet number below the new floor is refused for the
-/// rest of the key's life, so a fresh packet number still seals and a nonce
-/// already used stays unused. Under one key a
-/// nonce is therefore never used twice, whatever the order of calls: SP
-/// 800-38D section 8.2.1 requires the invocation field to be unique, which
-/// holds for any one-to-one mapping from packet number to nonce, as XOR with
-/// a fixed IV is.
+/// packet numbers, as [`Tls13SealingKey`] does. It remembers instead which of
+/// the last [`Self::WINDOW`] packet numbers, the highest included, it has
+/// sealed and refuses a repeat, and any packet number `WINDOW` or more below
+/// the highest, which it can no longer vouch for. Its state is fixed, 136
+/// bytes beside the key, and a seal allocates nothing. Under one key a nonce
+/// is therefore never used twice, whatever the order of calls: SP 800-38D
+/// section 8.2.1 requires the invocation field to be unique, which holds for
+/// any one-to-one mapping from packet number to nonce, as XOR with a fixed IV
+/// is.
 pub struct QuicSealingKey {
     key: aead::Key,
     iv: [u8; 12],
@@ -735,203 +729,45 @@ pub struct QuicSealingKey {
     /// Bit `n % WINDOW` is set if packet number `n`, at most `WINDOW - 1`
     /// below `top`, was sealed.
     seen: [u64; Self::WINDOW / 64],
-    /// The packet numbers sealed below the window (more than `WINDOW - 1`
-    /// below `top`), as sorted, disjoint, non-adjacent inclusive ranges.
-    /// Freed with the key, whose allocator zeroes the block.
-    below: Vec<(u64, u64)>,
-    /// Packet numbers below this were dropped to keep [`Self::MAX_RANGES`].
-    /// Each is refused for the life of the key, so a nonce retired with them
-    /// is never used again.
-    floor: u64,
 }
 
 impl QuicSealingKey {
-    /// How many packet numbers the bitmap tracks: `top` and the `WINDOW - 1`
-    /// below it.
+    /// How many packet numbers are tracked: `top` and the `WINDOW - 1` below
+    /// it. Same number as `rind_fips::aead::quic::SEAL_WINDOW`.
     const WINDOW: usize = 1024;
-
-    /// Retired ranges kept below the bitmap. Same number as
-    /// `rind_fips::aead::quic::SEAL_RANGE_LIMIT`. A slide that needs more
-    /// drops the oldest ranges and raises [`Self::floor`] instead of refusing
-    /// the fresh packet number. A number below the floor is refused, and the
-    /// key is left unchanged.
-    const MAX_RANGES: usize = 1024;
 
     fn bit(pn: u64) -> (usize, u64) {
         let slot = (pn % Self::WINDOW as u64) as usize;
         (slot / 64, 1u64 << (slot % 64))
     }
 
-    fn sealed_in_window(&self, pn: u64) -> bool {
-        let (word, bit) = Self::bit(pn);
-        self.seen[word] & bit != 0
-    }
-
-    /// The index of the range in `below` that holds `pn`, or where a range
-    /// holding it would go.
-    fn find_below(&self, pn: u64) -> Result<usize, usize> {
-        self.below.binary_search_by(|&(lo, hi)| {
-            if hi < pn {
-                core::cmp::Ordering::Less
-            } else if lo > pn {
-                core::cmp::Ordering::Greater
-            } else {
-                core::cmp::Ordering::Equal
-            }
-        })
-    }
-
-    /// Records `pn` in `below`, merging it with the ranges beside it. Room
-    /// for one more range is reserved already.
-    fn insert_below(&mut self, at: usize, pn: u64) {
-        let joins_left = at > 0 && self.below[at - 1].1.checked_add(1) == Some(pn);
-        let joins_right = at < self.below.len() && pn.checked_add(1) == Some(self.below[at].0);
-        match (joins_left, joins_right) {
-            (true, true) => {
-                self.below[at - 1].1 = self.below[at].1;
-                self.below.remove(at);
-            }
-            (true, false) => self.below[at - 1].1 = pn,
-            (false, true) => self.below[at].0 = pn,
-            (false, false) => self.below.insert(at, (pn, pn)),
-        }
-    }
-
-    /// Makes room for `need` ranges in `below`, at most [`Self::MAX_RANGES`],
-    /// growing its capacity geometrically but never past that bound, so a key
-    /// never holds more than `MAX_RANGES` slots until drop.
-    fn reserve_below(&mut self, need: usize) -> Result<(), Error> {
-        let need = need.min(Self::MAX_RANGES);
-        if need <= self.below.capacity() {
-            return Ok(());
-        }
-        let target = self
-            .below
-            .capacity()
-            .saturating_mul(2)
-            .clamp(need, Self::MAX_RANGES);
-        self.below
-            .try_reserve_exact(target - self.below.len())
-            .map_err(|_| Error::MessageLimitReached)
-    }
-
-    /// Drops the oldest retired ranges until `extra` new ones fit under
-    /// [`Self::MAX_RANGES`], raising the floor to just past the last dropped
-    /// range. Checks that this is possible before changing the key. A floor
-    /// that cannot be represented, or more new ranges than the key can hold
-    /// even with nothing remembered, refuses and changes nothing.
-    fn retire_for(&mut self, extra: usize) -> Result<(), Error> {
-        if extra > Self::MAX_RANGES {
-            return Err(Error::MessageLimitReached);
-        }
-        let mut len = self.below.len();
-        let mut drop_n = 0;
-        while len.saturating_add(extra) > Self::MAX_RANGES {
-            if self.below[drop_n].1 == u64::MAX {
-                return Err(Error::MessageLimitReached);
-            }
-            drop_n += 1;
-            len -= 1;
-        }
-        if drop_n > 0 {
-            self.floor = self.below[drop_n - 1].1 + 1;
-            self.below.drain(..drop_n);
-        }
-        Ok(())
-    }
-
-    /// Takes packet number `pn`, refusing one sealed before or one below the
-    /// retirement floor. Changes nothing when it refuses, including when the
-    /// module cannot allocate the room to remember `pn`.
+    /// Takes packet number `pn`, refusing one sealed before or one `WINDOW`
+    /// or more below the highest. Changes nothing when it refuses.
     fn take(&mut self, pn: u64) -> Result<(), Error> {
-        if pn < self.floor {
-            return Err(Error::MessageLimitReached);
-        }
         let window = Self::WINDOW as u64;
+        let (word, bit) = Self::bit(pn);
         match self.top {
             None => {
                 self.seen = [0; Self::WINDOW / 64];
                 self.top = Some(pn);
             }
             Some(top) if pn > top => {
-                // Slide the window: the packet numbers it leaves, from the
-                // old bottom up to the new bottom or the old top, move to
-                // `below` if they were sealed. Every leaving number is above
-                // every retired one, so the first can join only the newest
-                // retired range. Seeding `last` with that range's end counts
-                // only the ranges the slide adds. Retiring then drops at most
-                // `len + new_ranges - MAX_RANGES` ranges, which leaves the
-                // newest one held whenever the first leaving number joins it
-                // (`new_ranges` is then at most `MAX_RANGES - 1`).
-                let leaving =
-                    top.saturating_sub(window - 1)..pn.saturating_sub(window - 1).min(top + 1);
-                let mut last = self.below.last().map(|&(_, hi)| hi);
-                let mut new_ranges = 0usize;
-                for old in leaving.clone() {
-                    if old < self.floor {
-                        continue;
-                    }
-                    if self.sealed_in_window(old) {
-                        if last.and_then(|hi: u64| hi.checked_add(1)) != Some(old) {
-                            new_ranges += 1;
-                        }
-                        last = Some(old);
-                    }
-                }
-                if new_ranges > Self::MAX_RANGES {
-                    return Err(Error::MessageLimitReached);
-                }
-                // Reserve only the slots this slide can still hold.
-                let need = self
-                    .below
-                    .len()
-                    .saturating_add(new_ranges)
-                    .min(Self::MAX_RANGES);
-                self.reserve_below(need)?;
-                self.retire_for(new_ranges)?;
-                for old in leaving {
-                    if old >= self.floor && self.sealed_in_window(old) {
-                        match self.below.last_mut() {
-                            Some((_, hi)) if hi.checked_add(1) == Some(old) => *hi = old,
-                            _ => self.below.push((old, old)),
-                        }
-                    }
-                    let (word, bit) = Self::bit(old);
+                // Slide the window: the slots of the numbers entering above
+                // the old top are those of the numbers leaving at the bottom,
+                // or, after a jump of a whole window or more, all of them.
+                let entering = (pn - top).min(window);
+                for new in (top + 1)..=(top + entering) {
+                    let (word, bit) = Self::bit(new);
                     self.seen[word] &= !bit;
                 }
-                // The slots of the numbers entering above the old top are
-                // those the leaving numbers freed, or, after a jump of a whole
-                // window or more, all of them.
                 self.top = Some(pn);
             }
-            Some(top) if top - pn < window => {
-                if self.sealed_in_window(pn) {
+            Some(top) => {
+                if top - pn >= window || self.seen[word] & bit != 0 {
                     return Err(Error::MessageLimitReached);
                 }
-            }
-            Some(_) => {
-                // Below the window: refuse a repeat. A new range past the
-                // bound is an old packet number, not a fresh one, so it is
-                // refused before the key changes. Fresh numbers take the
-                // slide path, which retires old ranges instead.
-                let at = match self.find_below(pn) {
-                    Ok(_) => return Err(Error::MessageLimitReached),
-                    Err(at) => at,
-                };
-                let joins_left = at > 0 && self.below[at - 1].1.checked_add(1) == Some(pn);
-                let joins_right =
-                    at < self.below.len() && pn.checked_add(1) == Some(self.below[at].0);
-                if !joins_left && !joins_right && self.below.len() >= Self::MAX_RANGES {
-                    return Err(Error::MessageLimitReached);
-                }
-                if !joins_left && !joins_right {
-                    self.reserve_below(self.below.len() + 1)?;
-                }
-                self.insert_below(at, pn);
-                return Ok(());
             }
         }
-        let (word, bit) = Self::bit(pn);
         self.seen[word] |= bit;
         Ok(())
     }
@@ -970,8 +806,6 @@ pub unsafe extern "C" fn rind_fips_quic_sealing_key_new(
                 iv: *iv,
                 top: None,
                 seen: [0; QuicSealingKey::WINDOW / 64],
-                below: Vec::new(),
-                floor: 0,
             })
         })
     }
@@ -979,7 +813,8 @@ pub unsafe extern "C" fn rind_fips_quic_sealing_key_new(
 
 /// Encrypts the `len` bytes at `in_out` in place for packet number `pn`
 /// and the `aad_len` bytes at `aad`, writing the tag to `tag`, if no
-/// packet of `pn` was sealed under the key.
+/// packet of `pn` was sealed under the key and `pn` is less than 1024 below
+/// the highest sealed.
 ///
 /// # Safety
 /// `key` must be live and in no other call, `aad` valid for `aad_len`

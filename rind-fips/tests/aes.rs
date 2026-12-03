@@ -811,8 +811,8 @@ fn quic_packet_sealing_key_seals_out_of_order_as_rind_does() {
         assert!(format!("{key:?}").starts_with("PacketSealingKey { algorithm: Aes"));
 
         // The first packet number is anything; later ones come in any
-        // order, each sealed once, however far below the highest. Each is
-        // sealed as rind's key seals it.
+        // order, each sealed once, and none 1024 or more below the highest.
+        // Each is sealed as rind's key seals it.
         let base = 1u64 << 40;
         let steps = [
             (base + 1, true),
@@ -825,12 +825,11 @@ fn quic_packet_sealing_key_seals_out_of_order_as_rind_does() {
             (base + 3, false),
             (base + 6, true),
             (base + SEAL_WINDOW + 6, true),
-            // Just inside the window below the highest, and below it: a
-            // number never sealed seals, a repeat does not.
+            // Just inside the window below the highest, and just below it:
+            // a repeat is refused, and so is a number never sealed.
             (base + 7, true),
             (base + 6, false),
             (base + 5, false),
-            (base + 2, true),
             (base + 2, false),
             ((1 << 62) - 1, true),
             ((1 << 62) - 1, false),
@@ -839,7 +838,6 @@ fn quic_packet_sealing_key_seals_out_of_order_as_rind_does() {
             (u64::MAX, true),
             (u64::MAX, false),
             (base + SEAL_WINDOW + 6, false),
-            (0, true),
             (0, false),
             (base + 1, false),
         ];
@@ -895,101 +893,31 @@ fn quic_packet_sealing_key_window_slides() {
         seal(&mut key, pn).unwrap();
     }
     let top = 3 * SEAL_WINDOW;
-    for pn in 1..=top {
+    // Packet number 0 was never sealed, but it is far below the window, so
+    // it is refused with the repeats.
+    for pn in 0..=top {
         assert_eq!(seal(&mut key, pn), Err(Error::MessageLimitReached), "{pn}");
     }
-    // Packet number 0 was never sealed, though far below the window.
-    seal(&mut key, 0).unwrap();
-    assert_eq!(seal(&mut key, 0), Err(Error::MessageLimitReached));
     // A jump past the whole window forgets nothing it should remember.
     let jump = top + 10 * SEAL_WINDOW + 3;
     seal(&mut key, jump).unwrap();
     assert_eq!(seal(&mut key, jump), Err(Error::MessageLimitReached));
     seal(&mut key, jump - 1).unwrap();
     seal(&mut key, jump - SEAL_WINDOW + 1).unwrap();
-    // Just below the window, and the gap the jump skipped, were never sealed.
-    seal(&mut key, jump - SEAL_WINDOW).unwrap();
-    seal(&mut key, top + 1).unwrap();
+    // Just below the window, and the gap the jump skipped, were never
+    // sealed, but they are 1024 or more below the highest, so refused.
     for pn in [jump - SEAL_WINDOW, top + 1, top, jump - 1] {
         assert_eq!(seal(&mut key, pn), Err(Error::MessageLimitReached), "{pn}");
     }
 }
 
-/// Sparse packet numbers below the window become one retired range each.
-/// Once the key holds [`SEAL_RANGE_LIMIT`] of them, a fresh packet number
-/// still seals: the oldest range is dropped and every packet number below
-/// that floor is refused. A number still in the table is a repeat.
-#[test]
-fn quic_packet_sealing_key_bounds_retired_ranges() {
-    use aead::quic::{PacketSealingKey, SEAL_RANGE_LIMIT, SEAL_WINDOW};
-
-    let mut key = PacketSealingKey::new(&aead::AES_128_GCM, &[3; 16], &[5; 12]).unwrap();
-    let seal = |key: &mut PacketSealingKey, pn| {
-        key.seal_in_place_separate_tag(pn, b"", &mut [0u8; 4])
-            .map(|_| ())
-    };
-    // Each step is one window above the last, so the previous packet number
-    // falls out of the bitmap as its own range. After `SEAL_RANGE_LIMIT`
-    // such steps the key holds that many ranges and the latest number.
-    for i in 0..=SEAL_RANGE_LIMIT as u64 {
-        seal(&mut key, i * SEAL_WINDOW).unwrap();
-    }
-    let next = (SEAL_RANGE_LIMIT as u64 + 1) * SEAL_WINDOW;
-    seal(&mut key, next).unwrap();
-    // The table is full again here, so packet 0 would be refused even
-    // without the floor.
-    assert_eq!(seal(&mut key, 0), Err(Error::MessageLimitReached));
-    let top = SEAL_RANGE_LIMIT as u64 * SEAL_WINDOW;
-    assert_eq!(seal(&mut key, top), Err(Error::MessageLimitReached));
-    assert_eq!(seal(&mut key, next), Err(Error::MessageLimitReached));
-    assert_eq!(seal(&mut key, SEAL_WINDOW), Err(Error::MessageLimitReached));
-    // Filling the gap between the two oldest held ranges merges them and
-    // frees a slot, so only the floor can refuse packet 0 now: a fresh
-    // isolated number above the floor takes that slot.
-    for pn in SEAL_WINDOW + 1..2 * SEAL_WINDOW {
-        seal(&mut key, pn).unwrap();
-    }
-    assert_eq!(seal(&mut key, 0), Err(Error::MessageLimitReached));
-    seal(&mut key, 2).unwrap();
-    assert_eq!(seal(&mut key, 4), Err(Error::MessageLimitReached));
-    // A slide whose leaving packet extends the newest range on a full
-    // table adds no range, so it drops none: packet 0 is still held, and
-    // refused as a repeat.
-    let mut key = PacketSealingKey::new(&aead::AES_128_GCM, &[3; 16], &[5; 12]).unwrap();
-    for i in 0..=SEAL_RANGE_LIMIT as u64 {
-        seal(&mut key, i * SEAL_WINDOW).unwrap();
-    }
-    let top = SEAL_RANGE_LIMIT as u64 * SEAL_WINDOW;
-    seal(&mut key, top - SEAL_WINDOW + 1).unwrap();
-    seal(&mut key, top + 1).unwrap();
-    assert_eq!(seal(&mut key, 0), Err(Error::MessageLimitReached));
-    seal(&mut key, top + 2).unwrap();
-    assert_eq!(seal(&mut key, top + 2), Err(Error::MessageLimitReached));
-    // So the oldest range survives such a slide, and a delayed first seal
-    // that extends it still seals: here the oldest range starts at 1 and
-    // packet 0 was never sealed.
-    let mut key = PacketSealingKey::new(&aead::AES_128_GCM, &[3; 16], &[5; 12]).unwrap();
-    for i in 0..=SEAL_RANGE_LIMIT as u64 {
-        seal(&mut key, i * SEAL_WINDOW + 1).unwrap();
-    }
-    let top = SEAL_RANGE_LIMIT as u64 * SEAL_WINDOW + 1;
-    seal(&mut key, top - SEAL_WINDOW + 1).unwrap();
-    seal(&mut key, top + 1).unwrap();
-    seal(&mut key, 0).unwrap();
-    for pn in [0, 1, SEAL_WINDOW + 1] {
-        assert_eq!(seal(&mut key, pn), Err(Error::MessageLimitReached), "{pn}");
-    }
-    // A packet number above the floor that joins no held range is refused
-    // while the table is full.
-    assert_eq!(seal(&mut key, 3), Err(Error::MessageLimitReached));
-}
-
 /// Against a set of every packet number sealed: runs in order, jumps of a
 /// window or more, revisits inside the window and far below it, and the
 /// ends of `u64`, in a seeded order. A packet number seals exactly when it
-/// was never sealed under the key.
+/// was never sealed under the key and is less than [`SEAL_WINDOW`] below the
+/// highest sealed.
 #[test]
-fn quic_packet_sealing_key_refuses_exactly_the_repeats() {
+fn quic_packet_sealing_key_refuses_exactly_repeats_and_far_below() {
     use aead::quic::{PacketSealingKey, SEAL_WINDOW};
     use std::collections::BTreeSet;
 
@@ -1018,23 +946,19 @@ fn quic_packet_sealing_key_refuses_exactly_the_repeats() {
             _ => top.saturating_add(SEAL_WINDOW + (r >> 8) % (3 * SEAL_WINDOW)),
         };
         let fresh = !sealed.contains(&pn);
-        // A fresh number above the highest sealed or inside the window
-        // never depends on retired history, so it must seal.
-        let must_seal = fresh && (pn > top || top - pn < SEAL_WINDOW);
+        // The first seal, a fresh number above the highest sealed, or one
+        // inside the window seals; every other number is refused.
+        let seals = fresh && (sealed.is_empty() || pn > top || top - pn < SEAL_WINDOW);
         let result = key.seal_in_place_separate_tag(pn, b"", &mut [0u8; 1]);
-        if result.is_ok() {
-            assert!(fresh, "step {i}, pn {pn} was already sealed");
+        if seals {
+            assert!(result.is_ok(), "step {i}, fresh pn {pn} near top {top}");
             sealed.insert(pn);
             top = top.max(pn);
         } else {
-            assert!(!must_seal, "step {i}, fresh pn {pn} near top {top} refused");
-            // A repeat, a number below the key's retirement floor, or a fresh
-            // number below the window that the key will not remember because
-            // it already holds `SEAL_RANGE_LIMIT` retired ranges.
             assert_eq!(
                 result.err(),
                 Some(Error::MessageLimitReached),
-                "step {i}, pn {pn}"
+                "step {i}, pn {pn}, top {top}, fresh {fresh}"
             );
         }
         if top > u64::MAX - 8 {

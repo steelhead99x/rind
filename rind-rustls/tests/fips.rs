@@ -290,7 +290,8 @@ fn quic_packets_agree_with_aws_lc_rs_from_any_packet_number() {
 /// Packets sealed out of order under one key, as concurrent `&self` sealing
 /// does, seal as rustls's aws-lc-rs provider does: pn + 1 before pn, and a
 /// few reversed, each equal byte for byte, while under `fips` a packet number
-/// sealed twice is refused (rind's own AES-GCM does not track them).
+/// sealed twice, or one never sealed but 1024 or more below the highest, is
+/// refused (rind's own AES-GCM does not track them).
 #[cfg(not(target_family = "wasm"))]
 #[test]
 fn quic_packets_seal_out_of_order_as_aws_lc_rs_does() {
@@ -337,6 +338,15 @@ fn quic_packets_seal_out_of_order_as_aws_lc_rs_does() {
                 let mut again = b"quic payload".to_vec();
                 let refused = here.encrypt_in_place(pn, header, &mut again);
                 assert_eq!(refused.is_err(), FIPS, "pn {pn}");
+            }
+            // One never sealed, 1023 below the highest, seals; 1024 below
+            // does not under `fips`.
+            let top = start + 14 + 1023;
+            for (pn, refused_under_fips) in [(top, false), (top - 1023, false), (top - 1024, true)]
+            {
+                let mut payload = b"quic payload".to_vec();
+                let result = here.encrypt_in_place(pn, header, &mut payload);
+                assert_eq!(result.is_err(), FIPS && refused_under_fips, "pn {pn}");
             }
         }
     }
