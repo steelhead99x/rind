@@ -34,3 +34,7 @@ timeline, against aws-lc's validated module
   certificate, as the maintainer decided on 2026-11-12;
   [kixel-ai/rind#638](https://github.com/kixel-ai/rind/pull/638)'s body keeps
   their cost (about $70k to $100k) and timeline (about 18 to 24 months).
+
+## Parked
+
+- until a consumer needs or funds FIPS 140-3 validation - decided 2026-12-02 (maintainer, `/quest-import`) to punt FIPS work so agents stop spending cycles on it; resume only when a consumer requires or funds a validated module

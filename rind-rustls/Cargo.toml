@@ -15,14 +15,14 @@ readme = "README.md"
 crate = "rustls"
 module = "crypto::aws_lc_rs"
 features = ["aws_lc_rs"]
-skip = { fips = "builds AWS-LC's FIPS module, which rind does not offer" }
-# Items rind cannot back, which the README names.
-omitted = [
-  "kx_group::MLKEM1024",
-]
+skip = { fips = "rustls's own fips feature builds AWS-LC's FIPS module; rind's `fips` is built and tested on its own" }
 
 [dependencies]
-rind = { version = "0.3.2", path = "../rind", default-features = false }
+rind = { version = "0.4.0", path = "../rind", default-features = false, features = ["ml-dsa"] }
+# The module behind the `fips` feature, on glibc Linux x86_64 and aarch64. It
+# is unpublished, so rind-rustls cannot be published with this dependency until
+# it is.
+rind-fips = { version = "0.1.0", path = "../rind-fips", optional = true }
 # 0.23.33 added the QUIC multipath packet-key methods and `Nonce::for_path`
 # that `quic.rs` implements and calls.
 rustls = { version = "0.23.33", default-features = false }
@@ -30,14 +30,17 @@ rustls = { version = "0.23.33", default-features = false }
 [dev-dependencies]
 env_logger = "0.11"
 hex = "0.4"
+# Requests reach valgrind only once `rind/__ctgrind` turns on crabgrind's default
+# features, as `admin/ctgrind` does. Without that feature the calls are no-ops,
+# and they compile on wasm, where the ML-KEM unit tests still name the crate.
+crabgrind = { version = "0.4", default-features = false }
 
 # aws-lc-rs does not build for wasm and ring needs a C compiler targeting it,
 # so wasm leaves out the differential tests, and the examples, whose tokio
 # needs the threads and sockets wasm lacks.
 [target.'cfg(not(target_family = "wasm"))'.dev-dependencies]
-# Requests reach valgrind only once `rind/__ctgrind` turns on crabgrind's default
-# features, as `admin/ctgrind` does; otherwise they build as no-ops.
-crabgrind = { version = "0.4", default-features = false }
+# The ML-DSA differential tests need aws-lc-rs's own key API, to expand a seed.
+aws-lc-rs = { version = "1.19", default-features = false, features = ["alloc", "prebuilt-nasm", "non-fips"] }
 http = "1"
 http-body-util = "0.1"
 hyper = { version = "1", default-features = false }
@@ -59,3 +62,7 @@ wasm-bindgen-test = "0.3"
 default = ["std", "tls12"]
 std = ["rustls/std"]
 tls12 = ["rustls/tls12"]
+# Runs the TLS 1.3 key schedule and AES-GCM in rind-fips's module, and offers
+# only what runs there by default. See the README, "FIPS". The module needs
+# `std`, as its target (glibc Linux) has.
+fips = ["std", "dep:rind-fips"]

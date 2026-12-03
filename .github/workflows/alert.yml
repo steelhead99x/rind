@@ -27,7 +27,7 @@ on:
       - ctgrind
       - fuzz
       - miri
-      - mutants
+      - openssl-libraries
       - prove
       - python
       - quality lints

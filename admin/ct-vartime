@@ -25,7 +25,8 @@
 # that can run outside Intel's MXCSR mitigation, `rind::low::Mcdt`. In a
 # function that calls MITIGATION, it follows the control flow, through
 # every target of a jump table where it dispatches through one whose start
-# every path there loads, and fails at an indirect jump it cannot bound. So an
+# every path there loads, and where no branch joins between the entry's load
+# and the jump, and fails at an indirect jump it cannot bound. So an
 # instruction, and whatever a call there reaches, counts as mitigated only
 # where every path from the function's start calls MITIGATION with no call
 # in RELEASE since: the mitigation must dominate it. Nothing in `admin/ct-vartime.toml`
@@ -669,12 +670,26 @@ def mitigated(objects, node):
                 sys.exit("ct-vartime: a jump table in {} points at {:#x}, outside an instruction".format(
                     objects.section_name(node), target))
     switched = set()
+    named = collections.defaultdict(list)
+    for offset, target in objects.relocs.get(node, ()):
+        named[bisect.bisect_right(offsets, offset) - 1].append(objects.target_name(node[0], target))
+
+    # Where control may enter other than from the instruction before: a
+    # function's start, or the target of a jump table, a branch, or a call.
+    joins = {index[start] for start, _ in objects.labels.get(node, ()) if start in index}
+    joins |= {index[t] for targets in tables.values() for t in targets}
+    for i, (_, mnemonic, operands) in enumerate(insns):
+        to = TARGET.match(operands)
+        if to and not named.get(i) and (mnemonic in ("call", "jmp") or BRANCH.fullmatch(mnemonic)):
+            joins.add(index.get(int(to[1], 16)))
 
     def dispatch(i):
         """The register holding the table's start if the `jmp` at `i` adds
         a table's entry to it, as LLVM dispatches, else None. LLVM may
         schedule other instructions among the three, so the walk back passes
-        any that neither names their registers nor branches."""
+        any that neither names their registers nor branches. Control must
+        enter the sequence only through the entry's load, or the entry
+        added may come from elsewhere."""
         to = insns[i][2]
         add = earlier(i, to)
         if add is None or insns[add][1] != "add" or not insns[add][2].startswith(to + ", "):
@@ -682,6 +697,8 @@ def mitigated(objects, node):
         table = insns[add][2][len(to) + 2:]
         load = earlier(add, to, table)
         if earlier(i, to, table) != add or load is None or insns[load][1] != "movsxd":
+            return None
+        if joins.intersection(range(load + 1, i + 1)):
             return None
         m = re.fullmatch(r"(r\w+), dword ptr \[(r\w+) \+ 4\*r\w+\]", insns[load][2])
         return table if m and m[1] == to and m[2] == table else None
@@ -696,10 +713,6 @@ def mitigated(objects, node):
             if names & set(re.findall(r"\w+", operands)):
                 return j
         return None
-
-    named = collections.defaultdict(list)
-    for offset, target in objects.relocs.get(node, ()):
-        named[bisect.bisect_right(offsets, offset) - 1].append(objects.target_name(node[0], target))
 
     def successors(i, regs):
         _, mnemonic, operands = insns[i]
@@ -1754,4 +1767,5 @@ def main():
     sys.exit(failed)
 
 
-main()
+if __name__ == "__main__":
+    main()

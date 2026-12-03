@@ -152,7 +152,10 @@ impl<P: ParameterSet> KeyPair<P> {
     /// loads, unless the key was loaded from its expanded form, which has
     /// none.
     pub fn to_seed(&self) -> Option<Seed> {
-        self.pair.seed().map(|seed| Seed(*seed))
+        let seed = self.pair.seed()?;
+        let _entry = low::Entry::new_secret();
+        low::Entry::assert_secret_held();
+        Some(Seed(*seed))
     }
 
     /// Whether the key pair has its seed, which it lacks when loaded from its
@@ -209,14 +212,13 @@ impl<P: ParameterSet> KeyPair<P> {
         let len = private_key
             .encode(&mut asn1::Encoder::new(&mut private_key_buf))
             .expect("sized for the largest key");
+        #[expect(
+            clippy::indexing_slicing,
+            reason = "encode returns the bytes it wrote into private_key_buf"
+        )]
+        let private_key = &private_key_buf[..len];
         let pkcs8 = Pkcs8(Buffer::encode(|output| {
-            pkcs8::Key::construct(
-                &private_key_buf[..len],
-                None,
-                P::ALGORITHM.oid.clone(),
-                None,
-            )
-            .encode(output)
+            pkcs8::Key::construct(private_key, None, P::ALGORITHM.oid.clone(), None).encode(output)
         }));
         low::ct::public_slice(pkcs8.as_ref());
         pkcs8

@@ -16,6 +16,10 @@ members = [
   "rind-rand-core",
   "rind-rcgen",
   "rind-ring",
+  "rind-digest",
+  "rind-aead",
+  "rind-kem",
+  "rind-signature",
   "rind-rustls",
   "rind-str0m",
   "rind-jsonwebtoken",
@@ -45,6 +49,8 @@ debug = "line-tables-only"
 [profile.test-fast]
 inherits = "test"
 opt-level = 1
+# mbx cannot safely reuse incremental state with rustc's local ThinLTO.
+lto = "off"
 
 # `edwards25519_msm_avx2`'s field arithmetic is thousands of SIMD operations
 # per scalar, which opt-level 1 does not inline, so VOPRF's 65536-element
@@ -71,11 +77,17 @@ debug = true
 # each `Choice` is 0 or 1. dalek's X25519 ladder also loops over the scalar's
 # bits as an iterator of `bool`, testing each secret bit against `None`'s
 # niche, which a bit never equals, until optimization folds the test away:
-# `opt-level = 1` does not, so dalek takes release's level.
+# `opt-level = 1` does not, so dalek takes release's level. crypto-bigint's
+# word arithmetic, which rind-signature's RSA import runs to take `q⁻¹ mod p`
+# out of Montgomery form, checks double-word sums its comments prove cannot
+# overflow.
 [profile.dev.package.fiat-crypto]
 overflow-checks = false
 
 [profile.dev.package.base64ct]
+overflow-checks = false
+
+[profile.dev.package.crypto-bigint]
 overflow-checks = false
 
 [profile.dev.package.curve25519-dalek]

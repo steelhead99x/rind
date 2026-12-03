@@ -31,7 +31,11 @@ proofs/Rind/Aarch64/Sha.lean
 proofs/Rind/Aarch64/Hmac.lean
 proofs/Rind/Aarch64/SignatureBuffer.lean
 proofs/Rind/Aarch64/Ed25519.lean
+proofs/Rind/Aarch64/HalfSize.lean
+proofs/Rind/Aarch64/Ed25519Msm.lean
+proofs/Rind/Aarch64/Ed25519Verify.lean
 proofs/Rind/Aarch64/HmacDispatch.lean
+proofs/Rind/Aarch64/VgHmac.lean
 proofs/Rind/Aarch64/HkdfExpand.lean
 proofs/Rind/Aarch64/Kdf/TypesExternal.lean
 proofs/Rind/Aarch64/Kdf/FunsExternal.lean
@@ -53,8 +57,10 @@ proofs/Rind/Portable/Sha512.lean
 proofs/Rind/Portable/ChaCha20.lean
 proofs/Rind/Portable/Blockwise.lean
 proofs/Rind/Portable/Sha.lean
+proofs/Rind/Portable/Sha3.lean
 proofs/Rind/Portable/Hmac.lean
 proofs/Rind/Portable/HmacDispatch.lean
+proofs/Rind/Portable/VgHmac.lean
 proofs/Rind/Portable/HkdfExpand.lean
 proofs/Rind/Portable/Kdf/TypesExternal.lean
 proofs/Rind/Portable/Kdf/FunsExternal.lean
@@ -80,6 +86,7 @@ proofs/Rind/Mcu/Blockwise.lean
 proofs/Rind/Mcu/Sha.lean
 proofs/Rind/Mcu/Hmac.lean
 proofs/Rind/Mcu/HmacDispatch.lean
+proofs/Rind/Mcu/VgHmac.lean
 proofs/Rind/Mcu/HmacApi.lean
 proofs/Rind/Mcu/DigestApi.lean
 proofs/Rind/Mcu/Compare.lean
@@ -119,3 +126,6 @@ site/dist/
 site/.astro/
 site/deploy/node_modules/
 site/deploy/.wrangler/
+# LLVM coverage dumps a run with `-C instrument-coverage` writes into the
+# crate it tests.
+*.profraw

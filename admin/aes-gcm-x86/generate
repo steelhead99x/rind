@@ -1,0 +1,406 @@
+#!/usr/bin/env python3
+"""Writes rind's structured copies of BoringSSL's AVX2 AES-GCM update
+kernels, `aes_gcm_enc_update_vaes_avx2` and `aes_gcm_dec_update_vaes_avx2`,
+from BoringSSL's text as `admin/import-boringssl` writes it: their `.s`
+files, `rind/src/low/x86_64/aes_gcm_vaes/`, and the Lean programs `admin/prove
+lean` checks they assemble to, `proofs/verified-garbage/RindIsa/X86_64/AesGcmAvx2.lean`,
+each from one tree of BoringSSL's blocks laid out as `Code`'s `ite` and
+`loop`.
+
+Usage: admin/aes-gcm-x86/generate
+
+`admin/regenerate` runs it after `admin/import-boringssl`, and fails if either
+output differs from the committed one. The tree restates BoringSSL's jumps
+and compares, so it fails too if the text it copies changes: a changed
+kernel needs its tree re-derived.
+
+It shares `admin/chacha20poly1305-x86`'s parser and translator, which
+`admin/chacha20poly1305-x86/generate` uses for aws-lc's ChaCha20-Poly1305.
+"""
+import hashlib
+import os
+import re
+import sys
+
+ADMIN = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ADMIN, 'chacha20poly1305-x86'))
+sys.dont_write_bytecode = True
+from blocks import parse  # noqa: E402
+from translate import COND, ident, normalize, tr  # noqa: E402
+
+ROOT = os.path.dirname(ADMIN)
+BORINGSSL = os.path.join(ROOT, 'rind/src/low/x86_64/boringssl')
+ASM_DIR = os.path.join(ROOT, 'rind/src/low/x86_64/aes_gcm_vaes')
+LEAN_PATH = os.path.join(ROOT, 'proofs/verified-garbage/RindIsa/X86_64/AesGcmAvx2.lean')
+
+# BoringSSL's statics the kernels read, in the order the Lean file defines them.
+STATICS = ['bswap_mask', 'gfpoly', 'ctr_pattern', 'inc_2blocks']
+
+
+def label(name):
+    """BoringSSL's label without its prefix and the function number its
+    perlasm appends: `.Lvaes_avx2_reduce__func1` is `reduce`."""
+    m = re.fullmatch(r'\.Lvaes_avx2_(\w+?)__func\d', name)
+    return m.group(1) if m else name
+
+
+# -- the tree ---------------------------------------------------------------
+
+
+class Ins:
+    """Straight-line instructions, each BoringSSL's text (or an `.align`),
+    with a comment naming where they come from."""
+
+    def __init__(s, lines, note=None):
+        s.lines, s.note = lines, note
+
+
+class Seq:
+    def __init__(s, *xs):
+        s.xs = list(xs)
+
+
+class Ite:
+    """`if c then t else e`: a jump on `c` to `t`, after `e`."""
+
+    def __init__(s, c, t, e):
+        s.c, s.t, s.e = c, t, e
+
+
+class Loop:
+    """A do-while loop: `body`, then a jump back to it on `c`."""
+
+    def __init__(s, body, c):
+        s.body, s.c = body, c
+
+
+def X(*lines):
+    return Ins(list(lines))
+
+
+class Routine:
+    def __init__(s, path, digest):
+        """BoringSSL's routine in `path`. The tree restates its jumps, so
+        generation fails unless its text, labels and jumps included, and its
+        alignment, still hashes to the `digest` the tree was written for."""
+        blocks = parse(path, label)
+        s.blocks = {b.name: b for b in blocks}
+        text = ''.join(f'{b.name} {b.term}\n' + ''.join(a + '\n' for a in b.aligns)
+                       + ''.join(t + '\n' for _, t in b.lines) for b in blocks)
+        got = hashlib.sha256(text.encode()).hexdigest()
+        assert got == digest, f'BoringSSL changed {path}: re-derive its tree, then take digest {got}'
+        s.used = set()
+
+    def done(s):
+        """Fails unless the tree took every block that holds an instruction."""
+        left = {n for n, b in s.blocks.items() if b.lines} - s.used
+        assert not left, sorted(left)
+
+    def blk(s, name, sub=None, tail=()):
+        """The instructions of BoringSSL's block `name`, each of `sub`'s
+        keys replaced by its value, without the `tail` it ends with."""
+        b = s.blocks[name]
+        assert not b.aligns, name
+        s.used.add(name)
+        lines = [normalize(t) for _, t in b.lines]
+        if tail:
+            assert lines[-len(tail):] == list(tail), (name, lines[-len(tail):])
+            lines = lines[:-len(tail)]
+        for a, c in (sub or {}).items():
+            assert a in lines, (name, a)
+            lines[lines.index(a)] = c
+        return Ins(lines, name)
+
+
+# -- the kernels ------------------------------------------------------------
+
+# rind's entry: BoringSSL's, but for where it finds its last argument, the key
+# length, and the output.
+ENTRY_SUB = {
+    'movq\t16(%rsp),%r12': 'leaq\t16(%r8),%r12',
+    'movl\t240(%rcx),%r10d': 'movq\t%rsi,%r10',
+    'leal\t-20(,%r10,4),%r10d': 'movq\t%rdi,%rsi',
+}
+ENTRY_NOTE = ("rind's entry: BoringSSL's, but taking `xi` after the counter block at `r8`, "
+              "the key's length in bytes in `rsi`, and the output at the input")
+
+
+def entry(r):
+    e = r.blk('entry', sub=ENTRY_SUB)
+    e.note = 'entry'
+    return e
+
+
+def rounds(r):
+    """The 128-byte loop's body: BoringSSL's AES-256 and AES-192 rounds run
+    for the key lengths that have them, then the rest."""
+    return Seq(
+        X('.align 16'),
+        r.blk('crypt_loop_4x'),
+        Ite('l', X(), Seq(Ite('e', X(), r.blk('crypt_loop_4x+2')), r.blk('aes192'))),
+        r.blk('aes128'))
+
+
+def tail(r):
+    """Fewer than 128 bytes left: two blocks of counters for 64 bytes or
+    more, then two more for what remains of them, GHASH reduced once.
+
+    BoringSSL jumps to the reduction past the second pair's code when the
+    first pair leaves nothing, and to that code itself from its test for
+    fewer than 64 bytes. Here both paths fall to one test of ZF, which
+    the first pair's `subq` sets and the test's `cmpq` leaves clear, as at
+    most 48 bytes are left. Its last one to three blocks share their GHASH
+    multiply, which BoringSSL's two-block and three-block paths jump to; here
+    each `if` falls to it."""
+    return Seq(
+        r.blk('crypt_loop_4x_done+1'),
+        Ite('b', X(), Seq(
+            r.blk('crypt_loop_4x_done+2'),
+            Loop(r.blk('vaesenc_loop_tail_1'), 'ne'),
+            r.blk('vaesenc_loop_tail_1+1'),
+            Ite('e', X(), r.blk('vaesenc_loop_tail_1+2')))),
+        Ite('e', X(), Seq(
+            r.blk('lessthan64bytes'),
+            Loop(r.blk('vaesenc_loop_tail_2'), 'ne'),
+            r.blk('vaesenc_loop_tail_2+1'),
+            Ite('b', r.blk('xor_one_block'),
+                Ite('e', r.blk('xor_two_blocks'), r.blk('xor_three_blocks'))),
+            r.blk('ghash_mul_one_vec_unreduced'))),
+        r.blk('reduce'))
+
+
+def finish(r):
+    return Seq(
+        r.blk('crypt_loop_4x_done'),
+        Ite('e', X(), tail(r)),
+        r.blk('done', tail=['ret']))
+
+
+def enc():
+    r = Routine(os.path.join(BORINGSSL, 'aes_gcm_enc_update_vaes_avx2.linux.s'),
+                '57e8c8d0f04d6f80400d5493289ff76bae6a4b1034fa5b72b5432f42cfd7c2b3')
+    first = Seq(
+        r.blk('entry+1'),
+        Loop(r.blk('vaesenc_loop_first_4_vecs'), 'ne'),
+        r.blk('vaesenc_loop_first_4_vecs+1'),
+        Ite('be', X(), Loop(rounds(r), 'a')),
+        r.blk('ghash_last_ciphertext_4x'))
+    body = Seq(entry(r), Ite('be', X(), first), finish(r))
+    r.done()
+    return body
+
+
+def dec():
+    r = Routine(os.path.join(BORINGSSL, 'aes_gcm_dec_update_vaes_avx2.linux.s'),
+                'fa911cd2abd8fa44533554253199b27fbd36ecb78bb2a397aa2902270588a2fc')
+    body = Seq(
+        entry(r),
+        Ite('be', X(), Seq(r.blk('entry+1'), Loop(rounds(r), 'a'))),
+        finish(r))
+    r.done()
+    return body
+
+
+# (Lean name, function, tree, what it is)
+ROUTINES = [
+    ('encUpdate', 'aes_gcm_enc_update_vaes_avx2', enc, "BoringSSL's `aes_gcm_enc_update_vaes_avx2`"),
+    ('decUpdate', 'aes_gcm_dec_update_vaes_avx2', dec, "BoringSSL's `aes_gcm_dec_update_vaes_avx2`"),
+]
+
+# -- emitting ---------------------------------------------------------------
+
+
+def jname(c):
+    return {'e': 'je', 'ne': 'jne'}.get(c, 'j' + c)
+
+
+def is_empty(n):
+    if isinstance(n, Ins):
+        return not n.lines
+    if isinstance(n, Seq):
+        return all(is_empty(x) for x in n.xs)
+    return False
+
+
+def split_align(lines):
+    """The `.p2align` a program begins with, which its label follows."""
+    for i, line in enumerate(lines):
+        if line.startswith('#'):
+            continue
+        if line.startswith('.p2align'):
+            return lines[:i + 1], lines[i + 1:]
+        break
+    return [], lines
+
+
+def cfi_for(t):
+    """BoringSSL's CFI for the push and pop of `r12`, which the Linux flavor
+    keeps."""
+    if t == 'pushq\t%r12':
+        return ['.cfi_adjust_cfa_offset\t8', '.cfi_offset\t%r12,-16']
+    if t == 'popq\t%r12':
+        return ['.cfi_adjust_cfa_offset\t-8', '.cfi_restore\t%r12']
+    return []
+
+
+def lean_name(note):
+    """A block's Lean name, from BoringSSL's label: `crypt_loop_4x_done+1` is
+    `cryptLoop4xDone_1`; `entry`, `done`, and `reduce`, which Lean or the model
+    names, are `begin`, `store`, and `reduction`."""
+    lbl, _, k = note.partition('+')
+    lbl = {'entry': 'begin', 'done': 'store', 'reduce': 'reduction'}.get(lbl, lbl)
+    return ident(lbl) + (f'_{k}' if k else '')
+
+
+class Emit:
+    def __init__(s, fn, prefix):
+        s.fn, s.n, s.prefix = fn, 0, prefix
+        s.defs = []  # (lean name, note, [lines], [terms])
+
+    def label(s):
+        s.n += 1
+        return f'{s.prefix}{s.fn}_{s.n}'
+
+    def doc(s, note):
+        """Where a block comes from: BoringSSL's label, or for its first
+        block and those after it to the first label, its function's."""
+        if note == 'entry':
+            return ENTRY_NOTE
+        return f"BoringSSL's `{re.sub(r'^entry', s.fn, note)}`"
+
+    def asm(s, node, cfi):
+        """The `.s` lines of `node`."""
+        if isinstance(node, Ins):
+            out = []
+            if node.note:
+                out.append(f'# {s.doc(node.note)}')
+            for t in node.lines:
+                if t.startswith('.align '):
+                    n = int(t.split()[1])
+                    out.append(f'.p2align\t{n.bit_length() - 1}')
+                    continue
+                out.append('\t' + t)
+                if cfi:
+                    out += cfi_for(t)
+            return out
+        if isinstance(node, Seq):
+            return [line for x in node.xs for line in s.asm(x, cfi)]
+        if isinstance(node, Ite):
+            j = jname(node.c)
+            if is_empty(node.t):
+                end = s.label()
+                return [f'\t{j}\t{end}'] + s.asm(node.e, cfi) + [f'{end}:']
+            lt, end = s.label(), s.label()
+            lead, rest = split_align(s.asm(node.t, cfi))
+            return ([f'\t{j}\t{lt}'] + s.asm(node.e, cfi) + [f'\tjmp\t{end}'] + lead +
+                    [f'{lt}:'] + rest + [f'{end}:'])
+        if isinstance(node, Loop):
+            lbl = s.label()
+            lead, rest = split_align(s.asm(node.body, cfi))
+            return lead + [f'{lbl}:'] + rest + [f'\t{jname(node.c)}\t{lbl}']
+        raise TypeError(node)
+
+    def block_def(s, ins):
+        terms = [f'.align {int(t.split()[1])}' if t.startswith('.align ') else tr(t) for t in ins.lines]
+        if ins.note is None:
+            return None, terms
+        name = lean_name(ins.note)
+        assert all(n != name for n, *_ in s.defs), name
+        s.defs.append((name, ins.note, ins.lines, terms))
+        return name, terms
+
+    def lean(s, node, ind):
+        """The Lean term of `node`, a `Prog isa`."""
+        pad = ' ' * ind
+        if isinstance(node, Ins):
+            name, terms = s.block_def(node)
+            if name:
+                return f'.block {name}'
+            return '.block [' + ', '.join(terms) + ']'
+        if isinstance(node, Seq):
+            items = [s.lean(x, ind + 2) for x in node.xs]
+            if len(items) == 1:
+                return items[0]
+            sep = ',\n' + pad + '  '
+            return 'seqs\n' + pad + '  [' + sep.join(items) + ']'
+        if isinstance(node, Ite):
+            return (f'.ite ({COND[jname(node.c)]})\n{pad}  ({s.lean(node.t, ind + 3)})\n'
+                    f'{pad}  ({s.lean(node.e, ind + 3)})')
+        if isinstance(node, Loop):
+            return f'.loop\n{pad}  ({s.lean(node.body, ind + 3)})\n{pad}  ({COND[jname(node.c)]})'
+        raise TypeError(node)
+
+
+S_HEADER = """# Copyright 2024 The BoringSSL Authors
+# SPDX-License-Identifier: Apache-2.0
+#
+# rind's structured copy of {what}, from
+# gen/bcm/aes-gcm-avx2-x86_64-linux.S at BoringSSL {rev}:
+# BoringSSL's instructions, in the structure of `{lean}` in
+# `proofs/verified-garbage/RindIsa/X86_64/AesGcmAvx2.lean`, whose bytes
+# `admin/prove lean` checks rind's Linux build against. Each comment names the
+# BoringSSL block the instructions after it come from.
+# Generated by admin/aes-gcm-x86/generate. Do not edit by hand.
+"""
+
+
+def boringssl_rev():
+    text = open(os.path.join(ROOT, 'admin/import-boringssl')).read()
+    return re.search(r'^REV = "([0-9a-f]+)"', text, re.M).group(1)
+
+
+def static_words(name):
+    """The words of BoringSSL's static `name`, as `admin/import-boringssl`
+    writes them."""
+    text = open(os.path.join(BORINGSSL, f'aes-gcm-avx2-x86_64.{name}.rs')).read()
+    text = '\n'.join(line for line in text.splitlines() if not line.lstrip().startswith('//'))
+    return [int(w, 0) for w in re.findall(r'0x[0-9a-fA-F]+|\d+', text)]
+
+
+def main():
+    os.makedirs(ASM_DIR, exist_ok=True)
+    rev = boringssl_rev()
+    progs = []
+    for lean_name_, fn, build, what in ROUTINES:
+        tree = build()
+        for flavor, prefix, cfi in (('linux', '.L', True), ('apple', 'L$', False)):
+            lines = Emit(fn, prefix).asm(tree, cfi) + ['\tret']
+            if cfi:
+                lines = ['.cfi_startproc'] + lines + ['.cfi_endproc']
+            with open(os.path.join(ASM_DIR, f'{fn}.{flavor}.s'), 'w') as f:
+                f.write(S_HEADER.format(what=what, rev=rev, lean=lean_name_) + '\n'.join(lines) + '\n')
+        e = Emit(fn, '.L')
+        term = e.lean(tree, 2)
+        ns = lean_name_[0].upper() + lean_name_[1:]
+        out = [f'namespace {ns}\n']
+        for name, note, _, terms in e.defs:
+            out.append(f'/-- {e.doc(note)}. -/')
+            out.append(f'def {name} : List Instr :=\n  [' + ',\n   '.join(terms) + ']\n')
+        out.append(f'end {ns}\n')
+        out.append(f'/-- rind\'s copy of {what}, but for its `ret`. -/')
+        out.append(f'def {lean_name_} : Prog isa :=\n  open {ns} in\n  {term}\n')
+        progs.append('\n'.join(out))
+    statics = []
+    for name in STATICS:
+        ws = ', '.join(f'0x{w:016x}' for w in static_words(name))
+        statics.append(f'/-- The name of BoringSSL\'s `{name}`. -/\n'
+                       f'def {ident(name)}Name : String := "{name}"\n\n'
+                       f'/-- `{name}`\'s words. -/\n'
+                       f'def {ident(name)} : List (BitVec 64) := [{ws}]\n')
+    rows = ',\n   '.join(f'({ident(n)}Name, "rind::low::x86_64::aes_gcm_vaes::AVX2_{n.upper()}", {ident(n)})'
+                          for n in STATICS)
+    statics.append('/-- The statics the kernels read: each its name in the programs, its Rust\n'
+                   'path, and its words. -/\n'
+                   f'def statics : List (String × String × List (BitVec 64)) :=\n  [{rows}]\n')
+    header = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'header.lean')).read()
+    with open(LEAN_PATH, 'w') as f:
+        f.write(header.replace('{rev}', rev))
+        f.write('\n'.join(statics) + '\n')
+        f.write('\n'.join(progs))
+        f.write('\nend Rind.X86_64.AesGcmAvx2\n')
+
+
+if __name__ == '__main__':
+    if len(sys.argv) != 1:
+        sys.exit(__doc__.split('\n\n')[1])
+    main()

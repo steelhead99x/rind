@@ -44,7 +44,9 @@
 #
 # rind-object-store and rind-rand-core are excluded: object_store defines a
 # provider trait, and rand_core RNG traits, and neither ships a provider whose
-# shape the adapter could copy.
+# shape the adapter could copy. rind-digest, rind-aead, rind-kem, and
+# rind-signature adapt RustCrypto's trait crates under the names of separate
+# provider crates. Each builds its providers' examples in `tests/upstream.rs`.
 #
 # The rustdoc JSON format is unstable, so this runs on the flake's pinned
 # stable toolchain, with RUSTC_BOOTSTRAP to unlock the flag.

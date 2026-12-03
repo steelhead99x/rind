@@ -83,7 +83,7 @@ impl Kind for X25519 {
         // TLS gives a peer's key this way, into an empty key.
         if let Some(param) = params.find(c"encoded-pub-key") {
             let Some(public) = param
-                .octets()
+                .key_octets()
                 .and_then(|bytes| <[u8; LEN]>::try_from(bytes).ok())
             else {
                 return false;

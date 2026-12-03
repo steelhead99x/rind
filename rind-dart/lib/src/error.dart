@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0 OR ISC OR MIT-0
 
+// Its own library, so every native library shares one exception type.
 library;
 
 /// Why a rind call failed, one kind per kind of call, as rind's `Error`.

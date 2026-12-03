@@ -78,7 +78,7 @@ impl SigningKey {
                 &self.verifying_key.bytes,
                 msg,
             )),
-            Path::Rind(_) => self.sign_rind(msg),
+            Path::Rind(_) | Path::AvxIfma(_) => self.sign_rind(msg),
         }
     }
 
@@ -146,8 +146,10 @@ pub(crate) struct VerifyingKey {
 
 /// What a key verifies and signs on, picked once from the CPU: on x86_64
 /// with AVX-512 IFMA, pyca/verified-garbage's whole operations, which take
-/// the encoded key; otherwise rind's own arithmetic, on the decoded point.
-/// aarch64 has the variant too, which it never builds, so the two targets'
+/// the encoded key; with AVX-IFMA alone, its verification re-encoded for
+/// that, for a key loaded from its bytes, since a signing key holds `Rind`
+/// there; otherwise rind's own arithmetic, on the decoded point.
+/// aarch64 has the variants too, which it never builds, so the two targets'
 /// code, and the proofs `admin/prove` writes from one for the other, match.
 ///
 /// `repr(u8)` puts `Rind` at tag zero, so all-bits-zero is a valid value,
@@ -157,6 +159,7 @@ pub(crate) struct VerifyingKey {
 enum Path {
     Rind(EdwardsPoint) = 0,
     Ifma(low::Curve25519Ifma),
+    AvxIfma(low::Curve25519AvxIfma),
 }
 
 impl VerifyingKey {
@@ -175,6 +178,12 @@ impl VerifyingKey {
                 path: Path::Ifma(ifma),
             });
         }
+        if let Some(avx_ifma) = low::Curve25519AvxIfma::check() {
+            return Ok(Self {
+                bytes: *bytes,
+                path: Path::AvxIfma(avx_ifma),
+            });
+        }
         Ok(Self {
             bytes: *bytes,
             path: Path::Rind(point),
@@ -185,6 +194,7 @@ impl VerifyingKey {
     pub(crate) fn verify(&self, sig: &[u8; 64], msg: &[u8]) -> Result<(), Error> {
         let ok = match &self.path {
             Path::Ifma(ifma) => ifma.ed25519_verify(&self.bytes, msg, sig),
+            Path::AvxIfma(avx_ifma) => avx_ifma.ed25519_verify(&self.bytes, msg, sig),
             Path::Rind(point) => self.verify_rind(point, sig, msg),
         };
         match ok {
@@ -194,6 +204,10 @@ impl VerifyingKey {
     }
 
     /// [`Self::verify`] on rind's own arithmetic, for the key's `point`.
+    #[expect(
+        clippy::unwrap_used,
+        reason = "sig is 64 bytes, so its split at 32 gives two 32-byte halves"
+    )]
     fn verify_rind(&self, point: &EdwardsPoint, sig: &[u8; 64], msg: &[u8]) -> bool {
         // Step: rfc8032 5.1.7.1 (A' := A is an invariant for `self`)
         let (r_sig, s) = sig.split_at(32);
@@ -298,6 +312,10 @@ impl EdwardsPoint {
     ]);
 
     /// `(x, y, 1, x y)`, the point in extended coordinates.
+    #[expect(
+        clippy::unwrap_used,
+        reason = "the 8-limb point splits into two 4-limb halves"
+    )]
     fn extended(&self) -> [u64; 16] {
         let mut t = [0u64; 4];
         low::bignum_mul_p25519(
@@ -315,6 +333,10 @@ impl EdwardsPoint {
     /// Compute `B := -A` for this curve point.
     ///
     /// In our affine representation, this is simply (x, y) := (-x, y).
+    #[expect(
+        clippy::unwrap_used,
+        reason = "the first 4 of the 8 limbs convert to [u64; 4]"
+    )]
     fn negate(&self) -> Self {
         let x = self.0[..4].try_into().unwrap();
         let mut x_neg = [0u64; 4];
@@ -374,6 +396,7 @@ struct UnreducedScalar([u64; 4]);
 impl UnreducedScalar {
     /// The secret scalar of a seed's SHA-512 digest: its first 32 bytes,
     /// clamped (RFC 8032 section 5.1.5, steps 2 and 3).
+    #[expect(clippy::unwrap_used, reason = "bytes 0..32 of 64 convert to [u8; 32]")]
     fn from_expanded(expanded: &[u8; 64]) -> Self {
         Self::clamp_from_le_bytes(expanded[0..32].try_into().unwrap())
     }
@@ -657,6 +680,50 @@ mod test {
             }
             assert!(vk.verify(&sigs[0], &msg).is_ok());
 
+            msg.push(rng.next::<1>()[0]);
+        }
+    }
+
+    /// On a CPU with AVX-IFMA and no AVX-512, the re-encoded VG verdicts
+    /// against rind's own, for the same signatures as `ifma_matches_rind`.
+    #[test]
+    fn avx_ifma_matches_rind() {
+        let _entry = low::Entry::new_public();
+        if low::Curve25519Ifma::check().is_some() || low::Curve25519AvxIfma::check().is_none() {
+            return;
+        }
+        let mut rng = TestRng::new(202611181);
+        let mut msg = vec![];
+        for round in 0..300 {
+            let seed = rng.next::<32>();
+            let rind = SigningKey::from_seed_rind(&seed);
+            let sig = rind.sign_rind(&msg);
+            let vk = VerifyingKey::from_bytes(&rind.verifying_key.bytes).unwrap();
+            assert!(matches!(vk.path, Path::AvxIfma(_)));
+            let Path::Rind(point) = &rind.verifying_key.path else {
+                unreachable!()
+            };
+            let mut sigs = vec![sig];
+            let bit = round * 37 % 512;
+            let mut flipped = sig;
+            flipped[bit / 8] ^= 1 << (bit % 8);
+            sigs.push(flipped);
+            let mut non_canonical = sig;
+            non_canonical[..31].fill(0xff);
+            non_canonical[0] = 0xed + (round % 19) as u8;
+            non_canonical[31] = 0x7f;
+            sigs.push(non_canonical);
+            let mut ones = sig;
+            ones[32..].fill(0xff);
+            sigs.push(ones);
+            for (i, sig) in sigs.iter().enumerate() {
+                assert_eq!(
+                    vk.verify(sig, &msg).is_ok(),
+                    vk.verify_rind(point, sig, &msg),
+                    "{round} {i} {sig:x?}"
+                );
+            }
+            assert!(vk.verify(&sigs[0], &msg).is_ok());
             msg.push(rng.next::<1>()[0]);
         }
     }

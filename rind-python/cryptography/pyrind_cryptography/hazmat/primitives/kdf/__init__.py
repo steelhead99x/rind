@@ -35,6 +35,8 @@ class _OneShot(KeyDerivationFunction):
 
     def derive_into(self, key_material, buffer):
         view = memoryview(buffer).cast("B")
+        if view.readonly:
+            raise TypeError("buffer must be writable")
         if len(view) != self._length:
             raise ValueError(f"buffer must be {self._length} bytes")
         view[:] = self.derive(key_material)

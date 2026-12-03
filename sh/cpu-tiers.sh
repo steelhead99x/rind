@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
 # Run COMMAND once for each slower CPU tier this host can be denied down to,
 # with the `RIND_CPU_DISABLE_*` variables that hide its features and the
-# `RIND_TEST_*` variables that fail the run that lands on the wrong path, as
-# `build.yml`'s tier tests and `sanitizers.yml`'s AddressSanitizer run it. A
+# `RIND_TEST_*` variables that fail the run that lands on the wrong path. A
 # release build honours the denials only with `--cfg rind_cpu_disable`.
 #
 # Usage: sh/cpu-tiers.sh COMMAND [ARGS...]
+#        sh/cpu-tiers.sh --build-tests
 set -euo pipefail
 
-if (($# == 0)); then
-    echo "usage: sh/cpu-tiers.sh COMMAND [ARGS...]" >&2
+if (($# == 0)) || [[ $1 == --build-tests && $# != 1 ]]; then
+    echo "usage: sh/cpu-tiers.sh COMMAND [ARGS...] | --build-tests" >&2
     exit 1
 fi
 
@@ -24,8 +24,13 @@ case "${host%%-*}" in
             "RIND_CPU_DISABLE_sha=1 RIND_CPU_DISABLE_intel=1"
             # Vale's aes-gcm and avx2 ML-KEM without avx512 or vaes, and
             # RSA's CRT one exponentiation at a time on a runner with AVX-512
-            # IFMA
-            "RIND_CPU_DISABLE_avx512bw=1 RIND_CPU_DISABLE_avx512f=1 RIND_CPU_DISABLE_vaes=1 RIND_TEST_X86_AVX512_RSA=0"
+            # IFMA, and HMAC-SHA384's and HMAC-SHA512's keys through rind's
+            # one-block compressions on a runner with AVX-512 FP16
+            "RIND_CPU_DISABLE_avx512bw=1 RIND_CPU_DISABLE_avx512f=1 RIND_CPU_DISABLE_vaes=1 RIND_TEST_X86_AVX512_RSA=0 RIND_TEST_X86_FP16_VG_HMAC=0"
+            # s2n-bignum's mulx X25519 and the Ed25519 verification that
+            # follows, on a CPU with AVX-IFMA, which runs the re-encoded
+            # AVX-512 IFMA routines instead
+            "RIND_CPU_DISABLE_avxifma=1 RIND_TEST_X86_AVX_IFMA_CURVE25519=0"
             # s2n-bignum's _alt routines, and aws-lc's Montgomery
             # multiplication and RSAZ exponentiation, for CPUs with AVX2 but
             # without BMI2 and ADX, such as Haswell
@@ -72,9 +77,34 @@ case "${host%%-*}" in
         ;;
 esac
 
+if [[ $1 == --build-tests ]]; then
+    # Share the set of passed million-case implementations across nextest
+    # processes, starting with the unmasked CPU.
+    cctv_dir=$(mktemp -d)
+    trap 'rm -f -- "$cctv_dir"/*; rmdir -- "$cctv_dir"' EXIT
+    release_tests=(env RIND_TEST_MLKEM_CCTV_DIR="$cctv_dir" SLOW_TESTS=1
+        RUSTFLAGS='--cfg rind_cpu_disable' cargo nextest run --release -p rind --lib
+        --success-output=immediate cctv_accumulated detects_the_expected_cpu)
+    "${release_tests[@]}"
+fi
+
 for tier in "${tiers[@]}"; do
     echo "sh/cpu-tiers.sh: $tier" >&2
     # Each tier is a list of assignments, split into words on purpose.
-    # shellcheck disable=SC2086
-    env $tier "$@"
+    read -r -a mask <<<"$tier"
+    if [[ $1 == --build-tests ]]; then
+        # Keep the core tests on every mask. Only the TLS and DTLS adapters
+        # choose their cipher suite order themselves based on the CPU.
+        tests='package(=rind)'
+        if [[ $tier == *RIND_CPU_DISABLE_aes=1* ]]; then
+            tests+=' | package(=rind-rustls) | package(=rind-dimpl) | package(=rind-str0m)'
+        fi
+        # test-fast builds rind at opt-level 2, so VOPRF's full batch on the
+        # no-ADX tier runs in seconds; dev and test stay unoptimized.
+        env "${mask[@]}" cargo nextest run --workspace --exclude rind-fips \
+            --cargo-profile test-fast -E "$tests"
+        env "${mask[@]}" "${release_tests[@]}"
+    else
+        env "${mask[@]}" "$@"
+    fi
 done

@@ -104,9 +104,9 @@ class _CbcContext(CipherContext):
     def finalize(self):
         if self._done:
             raise AlreadyFinalized("Context was already finalized.")
-        self._done = True
         if self._buffer:
             raise ValueError("The length of the provided data is not a multiple of the block length.")
+        self._done = True
         return b""
 
 
@@ -136,7 +136,11 @@ class _GcmEncryptor(AEADEncryptionContext):
         if self._done:
             raise AlreadyFinalized("Context was already finalized.")
         self._done = True
-        sealed = self._key.seal(self._iv, b"".join(self._data), aad=b"".join(self._aad))
+        try:
+            sealed = self._key.seal(self._iv, b"".join(self._data), aad=b"".join(self._aad))
+        finally:
+            self._data.clear()
+            self._aad.clear()
         self._tag = sealed[-16:]
         return sealed[:-16]
 
@@ -181,12 +185,15 @@ class _GcmDecryptor(AEADDecryptionContext):
         if len(tag) < self._min_tag_length:
             raise ValueError(f"Authentication tag must be {self._min_tag_length} bytes or longer.")
         self._done = True
-        if len(tag) != 16:
-            raise unsupported("GCM tags shorter than 16 bytes", _Reasons.UNSUPPORTED_CIPHER)
         try:
+            if len(tag) != 16:
+                raise unsupported("GCM tags shorter than 16 bytes", _Reasons.UNSUPPORTED_CIPHER)
             return self._key.open(self._iv, b"".join(self._data) + bytes(tag), aad=b"".join(self._aad))
         except pyrind.DecryptFailed:
             raise InvalidTag from None
+        finally:
+            self._data.clear()
+            self._aad.clear()
 
 
 class Cipher:

@@ -81,15 +81,16 @@ fn vale<'a, const ENC: bool>(
     }
 }
 
-/// pyca/verified-garbage's AES-GCM, where the CPU is one it is faster on
-/// and the message is long enough, with its key context, made on the first
-/// such message.
+/// pyca/verified-garbage's AES-GCM, where the CPU is one it is faster on,
+/// the message is long enough, and its key context was allocated. A context
+/// that could not be allocated is remembered on the key, and this returns
+/// `None` so the caller runs BoringSSL's kernel.
 fn vg<'a>(key: &'a AesKey, table: &'a GhashTable, len: usize) -> Option<&'a VgKey> {
     match (key, table) {
         (AesKey::Hw(hw_key), GhashTable::Avx512(GhashTableAvx512 { vg: Some(vg), .. }))
             if len >= VG_FROM =>
         {
-            Some(vg.get(hw_key))
+            vg.get(hw_key)
         }
         _ => None,
     }
@@ -139,6 +140,10 @@ pub(crate) fn tagged_from<const ENC: bool>(
 }
 
 /// GCM's first counter block for a 96-bit nonce: the nonce, then 1.
+#[expect(
+    clippy::unwrap_used,
+    reason = "the 12-byte nonce splits into 8 and 4 bytes"
+)]
 fn counter_block(nonce: &[u8; 12]) -> [u8; 16] {
     let lo = u64::from_le_bytes(nonce[..8].try_into().unwrap());
     let hi = u64::from(u32::from_le_bytes(nonce[8..].try_into().unwrap())) | 1 << 56;
@@ -165,9 +170,9 @@ fn cipher<const ENC: bool>(
         return composed::<ENC>(key, ghash, initial_counter, aad, cipher_inout);
     };
     let table = match ghash.table {
-        GhashTable::Avx512(GhashTableAvx512 { vaes, .. })
-            if len >= AVX512_KERNEL_MINIMUM_CIPHER_LEN =>
-        {
+        GhashTable::Avx512(GhashTableAvx512 {
+            vaes, kernel_from, ..
+        }) if len >= *kernel_from => {
             ghash.add(aad);
             return vaes.cipher::<ENC>(hw_key, initial_counter, ghash, cipher_inout);
         }
@@ -199,6 +204,11 @@ fn cipher<const ENC: bool>(
 /// composes vpaes and SSSE3 GHASH, or its SSE2 AES and integer GHASH: they
 /// take turns over 3 KB at a time, as aws-lc's `GHASH_CHUNK`, which stays in
 /// L1 and spreads each routine's setup.
+#[expect(
+    clippy::arithmetic_side_effects,
+    clippy::unwrap_used,
+    reason = "the 16-byte counter splits into 12 and 4 bytes, and a group holds at most 24 chunks, so 8 * 24 fits in u32"
+)]
 fn composed<const ENC: bool>(
     key: &AesKey,
     ghash: &mut Ghash<'_>,
@@ -402,6 +412,10 @@ fn by8<const ENC: bool>(
 #[target_feature(
     enable = "aes,avx,avx2,avx512bw,avx512f,avx512vl,sse3,ssse3,pclmulqdq,vaes,vpclmulqdq"
 )]
+#[expect(
+    clippy::arithmetic_side_effects,
+    reason = "a tail chunk holds 1 to 64 bytes, so 64 - chunk.len() is a shift below 64"
+)]
 fn _cipher_avx512<const ENC: bool>(
     key: &HwKey,
     ghash: &mut Ghash<'_>,
@@ -420,7 +434,7 @@ fn _cipher_avx512<const ENC: bool>(
 
     let ghash_avx512 = match ghash.table {
         GhashTable::Avx512(ghash_avx512) => ghash_avx512,
-        _ => panic!("unexpected ghash table variant"),
+        _ => unreachable!("cipher calls this only with an AVX-512 GHASH table"),
     };
 
     for blocks in by16_iter {
@@ -532,11 +546,6 @@ fn _cipher_avx512<const ENC: bool>(
 /// `cipher_avx512` _works_ for shorter lengths, but is not worth it.
 const AVX512_MINIMUM_CIPHER_LEN: usize = 16 * 16;
 
-/// How many message bytes BoringSSL's 512-bit kernel needs to beat the AVX512
-/// by-16 impl: its interleaved AES and GHASH win on long messages, but its
-/// setup costs more on short ones.
-const AVX512_KERNEL_MINIMUM_CIPHER_LEN: usize = 2048;
-
 /// The message length from which pyca/verified-garbage's AES-GCM seals and
 /// opens on the AVX-512 tier, where it runs. On Zen 5 (a Ryzen 9 9950X),
 /// under rind's glue and a 32-byte AAD, its seals took 1.05-1.10x the time of
@@ -550,7 +559,7 @@ const AVX512_KERNEL_MINIMUM_CIPHER_LEN: usize = 2048;
 /// other CPU.
 const VG_FROM: usize = 6144;
 
-/// How many message bytes BoringSSL's 256-bit kernel needs to beat the AVX
+/// How many message bytes rind's copies of BoringSSL's 256-bit kernels need to beat the AVX
 /// path, whose single blocks are quicker for short messages.
 const VAES_AVX2_MINIMUM_CIPHER_LEN: usize = 16 * 16;
 
@@ -682,11 +691,17 @@ const BYTESWAP_512_EPI64: __m512i = unsafe {
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
+    use core::alloc::{GlobalAlloc, Layout};
+    use core::cell::Cell;
+    use core::mem::{align_of, size_of};
+    use core::ptr;
+    use std::alloc::System;
+
     use super::*;
     use crate::low::ct;
     use crate::low::generic::ghash::gcm_model;
     use crate::low::x86_64::adx_mux::tests::Rng;
-    use crate::low::x86_64::aes_gcm_vg::LazyVgKey;
+    use crate::low::x86_64::aes_gcm_vg::{LazyVgKey, VgKey};
     use crate::low::x86_64::aes_nohw::NohwKey;
     use crate::low::x86_64::cpu::{HaveAesHardware, HaveAvxMovbeForAesGcm, HaveSsse3};
     use crate::low::x86_64::ct_sde;
@@ -703,7 +718,9 @@ mod tests {
     // the block, six-, eight-, and sixteen-block boundaries, the minimums of
     // Vale's six-block loop, and where the AVX and VAES-AVX2 tiers hand over
     // between Vale and by-8, both ways, with a tag wrong in either half, and
-    // one long enough to carry out of the counter's low byte.
+    // one long enough to carry out of the counter's low byte. From 256 bytes,
+    // each count of the 1 to 7 blocks the VAES-AVX2 kernels' tail takes after
+    // their 128-byte loop, or none.
     #[test]
     fn paths_match() {
         let bytes = |n: usize, seed: u32| -> Vec<u8> {
@@ -760,7 +777,7 @@ mod tests {
             .flat_map(|n| [n.saturating_sub(1), n, n + 1]);
             let mut msg_lens = vec![
                 0, 1, 15, 16, 17, 95, 96, 97, 112, 127, 128, 129, 255, 256, 257, 287, 288, 289,
-                1000, 5000,
+                304, 320, 336, 368, 1000, 5000,
             ];
             // A TLS record's 16 KB, and a partial block, on VG's side.
             msg_lens.push(16384 + 17);
@@ -801,6 +818,49 @@ mod tests {
                     }
                 }
             }
+        }
+    }
+
+    /// Zen 5's 512-byte cutoff, forced onto an AVX-512 table and checked
+    /// against the independent GCM model, for every key size, around the
+    /// cutoff and through the kernel's main loop and tails below 2 KB. The
+    /// host's own cutoff and the Intel SDE rows never cross 512 bytes on
+    /// that path.
+    #[test]
+    fn zen5_cutoff_matches_the_reference() {
+        let Some(token) = HaveAvx512ForAesGcm::check() else {
+            return;
+        };
+        let Some(hw) = HaveAesHardware::check() else {
+            return;
+        };
+        for (key_len, msg_len) in [16, 24, 32]
+            .into_iter()
+            .flat_map(|k| [511, 512, 513, 767, 768, 1350, 2047].map(|m| (k, m)))
+        {
+            let key = vec![0x11u8; key_len];
+            let aes = AesKey::new(&key);
+            let h = aes.encrypt_block(&[0; 16]);
+            let mut table = GhashTableAvx512::new(u128::from_be_bytes(h), hw, token);
+            table.kernel_from = 512;
+            table.vg = None;
+            let slow_table = GhashTable::Avx512(table);
+            let mut nonce = [0u8; 12];
+            nonce[11] = msg_len as u8;
+            let aad = [7u8; 13];
+            let plain = vec![9u8; msg_len];
+            let y0 = counter_block(&nonce);
+            let (want, want_tag) = gcm_model(|b| aes.encrypt_block(b), &y0, &aad, &plain);
+            ct::public_slice(&want);
+            let mut got = plain.clone();
+            let tag = ct::into_public(seal(&aes, &slow_table, &nonce, &aad, &mut got));
+            ct::public_slice(&got);
+            assert_eq!(got, want, "{key_len} {msg_len}");
+            assert_eq!(tag, want_tag, "{key_len} {msg_len}");
+            let valid = open(&aes, &slow_table, &nonce, &aad, &mut got, &want_tag);
+            ct::public_slice(&got);
+            assert!(ct::into_public(valid), "{key_len} {msg_len}");
+            assert_eq!(got, plain, "{key_len} {msg_len}");
         }
     }
 
@@ -875,8 +935,9 @@ mod tests {
     }
 
     // The AVX-512 key setup, by-16 loop, BoringSSL kernel, and VG's AES-GCM
-    // with its key preparation, both ways, with a secret key, nonce, AAD, and
-    // message, for `admin/ct-sde`. Each message takes its path's 16-block
+    // with its key preparation, both ways, then through a clone of the key
+    // and its prepared context, with a secret key, nonce, AAD, and message,
+    // for `admin/ct-sde`. Each message takes its path's 16-block
     // loop and a masked tail of 12 blocks and 8 bytes, and the AAD the 512-bit
     // GHASH and then a partial block.
     #[test]
@@ -905,16 +966,43 @@ mod tests {
         };
         // VG's, from its length, as on Zen 5, whichever CPU SDE emulates.
         avx512.vg = Some(LazyVgKey::with(avx512.token.vg_anywhere()));
-        for len in [
-            AVX512_MINIMUM_CIPHER_LEN,
-            AVX512_KERNEL_MINIMUM_CIPHER_LEN,
-            VG_FROM,
-        ] {
+        let kernel_from = avx512.kernel_from;
+        for len in [AVX512_MINIMUM_CIPHER_LEN, kernel_from, VG_FROM] {
             traced_seal_open(&mut rng, &key, &table, len + 200);
         }
+        // A clone seals and opens with its copy of VG's context.
+        let (key, table) = ct_sde::traced(|| (key.clone(), table.clone()));
+        traced_seal_open(&mut rng, &key, &table, VG_FROM + 200);
+        traced_first_open_without_cache(&mut rng, key_len);
     }
 
-    // The VAES-AVX2 key setup and BoringSSL's 256-bit kernel, both ways, for
+    fn traced_first_open_without_cache(rng: &mut Rng, key_len: usize) {
+        let (key, mut table) = traced_key(rng, key_len);
+        let GhashTable::Avx512(avx512) = &mut table else {
+            panic!("AVX-512 VAES");
+        };
+        let token = avx512.token.vg_anywhere();
+        avx512.vg = None;
+
+        let nonce = bytes(rng, 12).try_into().unwrap();
+        let aad = bytes(rng, 300);
+        let mut msg = bytes(rng, VG_FROM + 200);
+        let mut tag = ct::into_public(ct_sde::traced(|| {
+            seal(&key, &table, &nonce, &aad, &mut msg)
+        }));
+        tag[15] ^= 1;
+
+        let GhashTable::Avx512(avx512) = &mut table else {
+            unreachable!();
+        };
+        avx512.vg = Some(LazyVgKey::with(token));
+        let _refuse = RefuseGuard::arm();
+        let valid = ct_sde::traced(|| open(&key, &table, &nonce, &aad, &mut msg, &tag));
+        assert!(!ct::into_public(valid));
+        assert_eq!(RefuseGuard::refused(), 1);
+    }
+
+    // The VAES-AVX2 key setup and rind's copies of BoringSSL's 256-bit kernels, both ways, for
     // each key size, as `trace_avx512`. The message takes the kernel's 8-block
     // loop and a tail of 7 blocks, then a partial block of 8 bytes.
     #[test]
@@ -951,5 +1039,177 @@ mod tests {
         let mut msg = bytes(rng, len);
         let tag = ct_sde::traced(|| seal(key, table, &nonce, &aad, &mut msg));
         ct_sde::traced(|| open(key, table, &nonce, &aad, &mut msg, &tag));
+    }
+
+    // The cache is one `VgKey`. Refusing that layout forces the fallible
+    // path. Other tests share this allocator, so only this thread, and only
+    // while a `RefuseGuard` is armed, sees the refusal.
+    thread_local! {
+        static REFUSE_VG: Cell<bool> = const { Cell::new(false) };
+        static REFUSED_VG: Cell<usize> = const { Cell::new(0) };
+    }
+
+    struct RefuseVgCache;
+
+    // SAFETY: every call goes to `System`, except a refused cache allocation,
+    // which returns null instead of aborting.
+    unsafe impl GlobalAlloc for RefuseVgCache {
+        unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+            if layout.size() == size_of::<VgKey>() && layout.align() == align_of::<VgKey>() {
+                let refuse = REFUSE_VG.with(|refuse| refuse.get());
+                if refuse {
+                    REFUSED_VG.with(|refused| refused.set(refused.get() + 1));
+                    return ptr::null_mut();
+                }
+            }
+            // SAFETY: `layout` is the caller's, as `GlobalAlloc::alloc` requires.
+            unsafe { System.alloc(layout) }
+        }
+
+        unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
+            // SAFETY: `ptr` and `layout` are the caller's, as `dealloc` requires.
+            unsafe { System.dealloc(ptr, layout) }
+        }
+    }
+
+    #[global_allocator]
+    static REFUSE_VG_CACHE: RefuseVgCache = RefuseVgCache;
+
+    /// Arms the refusal for this thread, and counts how many times the cache's
+    /// layout was refused.
+    struct RefuseGuard;
+
+    impl RefuseGuard {
+        fn arm() -> Self {
+            REFUSE_VG.with(|refuse| refuse.set(true));
+            REFUSED_VG.with(|refused| refused.set(0));
+            Self
+        }
+
+        fn refused() -> usize {
+            REFUSED_VG.with(|refused| refused.get())
+        }
+    }
+
+    impl Drop for RefuseGuard {
+        fn drop(&mut self) {
+            REFUSE_VG.with(|refuse| refuse.set(false));
+        }
+    }
+
+    // When the cache cannot be allocated, seal and open run BoringSSL's
+    // kernel, including a tag that does not match, and the key does not try
+    // to allocate the cache again.
+    #[test]
+    fn failed_cache_allocation_falls_back() {
+        let Some(token) = HaveAvx512ForAesGcm::check() else {
+            return;
+        };
+        let Some(hw) = HaveAesHardware::check() else {
+            unreachable!("AVX-512 CPUs have AES-NI");
+        };
+        let key = AesKey::new(&[7; 16]);
+        let h = u128::from_be_bytes(key.encrypt_block(&[0; 16]));
+        let boring = avx512_table(h, hw, token, false);
+        let fallback = avx512_table(h, hw, token, true);
+
+        let nonce = [9u8; 12];
+        let aad = [1u8, 2, 3, 4, 5];
+        let plain = vec![6u8; VG_FROM];
+        let mut want = plain.clone();
+        let want_tag = ct::into_public(seal(&key, &boring, &nonce, &aad, &mut want));
+        ct::public_slice(&want);
+
+        let _refuse = RefuseGuard::arm();
+        let mut got = plain.clone();
+        let tag = ct::into_public(seal(&key, &fallback, &nonce, &aad, &mut got));
+        ct::public_slice(&got);
+        assert_eq!(got, want);
+        assert_eq!(tag, want_tag);
+        assert_eq!(RefuseGuard::refused(), 1);
+
+        let mut opened = got.clone();
+        let valid = open(&key, &fallback, &nonce, &aad, &mut opened, &tag);
+        ct::public_slice(&opened);
+        assert!(ct::into_public(valid));
+        assert_eq!(opened, plain);
+
+        for byte in [0, 15] {
+            let mut wrong = tag;
+            wrong[byte] ^= 1;
+            let mut bad = got.clone();
+            let valid = open(&key, &fallback, &nonce, &aad, &mut bad, &wrong);
+            assert!(!ct::into_public(valid), "byte {byte}");
+        }
+        assert_eq!(RefuseGuard::refused(), 1, "the key decides once");
+    }
+
+    // Cloning a key whose cache is made copies the cache with the same
+    // fallible allocation. Refused, the clone does not abort: it holds the
+    // failure, seals and opens with BoringSSL's kernel, and does not try to
+    // allocate the cache again.
+    #[test]
+    fn failed_clone_allocation_falls_back() {
+        let Some(token) = HaveAvx512ForAesGcm::check() else {
+            return;
+        };
+        let Some(hw) = HaveAesHardware::check() else {
+            unreachable!("AVX-512 CPUs have AES-NI");
+        };
+        let key = AesKey::new(&[7; 16]);
+        let h = u128::from_be_bytes(key.encrypt_block(&[0; 16]));
+        let boring = avx512_table(h, hw, token, false);
+        let made = avx512_table(h, hw, token, true);
+
+        let nonce = [9u8; 12];
+        let aad = [1u8, 2, 3, 4, 5];
+        let plain = vec![6u8; VG_FROM];
+        let mut want = plain.clone();
+        let want_tag = ct::into_public(seal(&key, &boring, &nonce, &aad, &mut want));
+        ct::public_slice(&want);
+        // Fills the cache.
+        let mut got = plain.clone();
+        let tag = ct::into_public(seal(&key, &made, &nonce, &aad, &mut got));
+        assert_eq!(tag, want_tag);
+
+        let refuse = RefuseGuard::arm();
+        let clone = made.clone();
+        assert_eq!(RefuseGuard::refused(), 1, "the clone copies the cache");
+        let mut got = plain.clone();
+        let tag = ct::into_public(seal(&key, &clone, &nonce, &aad, &mut got));
+        ct::public_slice(&got);
+        assert_eq!(got, want);
+        assert_eq!(tag, want_tag);
+
+        let mut opened = got.clone();
+        let valid = open(&key, &clone, &nonce, &aad, &mut opened, &tag);
+        ct::public_slice(&opened);
+        assert!(ct::into_public(valid));
+        assert_eq!(opened, plain);
+
+        let mut wrong = tag;
+        wrong[0] ^= 1;
+        let mut bad = got.clone();
+        let valid = open(&key, &clone, &nonce, &aad, &mut bad, &wrong);
+        assert!(!ct::into_public(valid));
+        assert_eq!(RefuseGuard::refused(), 1, "the clone decides once");
+        drop(refuse);
+
+        // The original keeps its cache.
+        let mut again = plain.clone();
+        let tag = ct::into_public(seal(&key, &made, &nonce, &aad, &mut again));
+        assert_eq!(tag, want_tag);
+        assert_eq!(again, want);
+    }
+
+    fn avx512_table(
+        h: u128,
+        hw: HaveAesHardware,
+        token: HaveAvx512ForAesGcm,
+        vg: bool,
+    ) -> GhashTable {
+        let mut table = GhashTableAvx512::new(h, hw, token);
+        table.vg = vg.then(|| LazyVgKey::with(token.vg_anywhere()));
+        GhashTable::Avx512(table)
     }
 }

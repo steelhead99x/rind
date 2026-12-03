@@ -316,6 +316,25 @@ proptest! {
             .unwrap();
         prop_assert_eq!(theirs_secret.as_ref(), secret.as_ref());
 
+        // rind-aws-lc-rs: with `fips` the module generates its decapsulation
+        // keys and neither saves nor loads one (tests/fips.rs); the lengths
+        // are still refused as aws-lc-rs refuses them.
+        if cfg!(feature = "fips") {
+            prop_assert!(ours_key.key_bytes().is_err());
+            let theirs_bytes = theirs_key.key_bytes().unwrap();
+            prop_assert!(ours::kem::DecapsulationKey::new(ours_alg, theirs_bytes.as_ref()).is_err());
+            for len in [0, theirs_bytes.as_ref().len() - 1, theirs_bytes.as_ref().len() + 1] {
+                let bytes = vec![0; len];
+                let ours_err = ours::kem::DecapsulationKey::new(ours_alg, &bytes).err().unwrap();
+                let theirs_err = theirs::kem::DecapsulationKey::new(theirs_alg, &bytes).err().unwrap();
+                prop_assert_eq!(ours_err.to_string(), theirs_err.to_string());
+            }
+            use ours::kem::AlgorithmIdentifier as _;
+            use theirs::kem::AlgorithmIdentifier as _;
+            prop_assert_eq!(ours_alg.id().nid(), theirs_alg.id().nid());
+            return Ok(());
+        }
+
         // Each library loads the other's saved key, and saves it back unchanged.
         let ours_bytes = ours_key.key_bytes().unwrap();
         let theirs_bytes = theirs_key.key_bytes().unwrap();
@@ -429,6 +448,12 @@ proptest! {
             (&OURS_PSS_MAX, &THEIRS_PSS_MAX),
         ] {
             let mut sig = vec![0; len];
+            // With `fips`, the module signs PSS only with a salt the hash's
+            // length, and the key cannot leave it.
+            if cfg!(feature = "fips") && format!("{ours_enc:?}").contains("salt length") {
+                prop_assert!(ours_pair.sign(ours_enc, &ours_rng, &msg, &mut sig).is_err());
+                continue;
+            }
             ours_pair.sign(ours_enc, &ours_rng, &msg, &mut sig).unwrap();
             let key = theirs::signature::UnparsedPublicKey::new(theirs_params, public);
             prop_assert!(key.verify(&msg, &sig).is_ok());

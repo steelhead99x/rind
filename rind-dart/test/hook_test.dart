@@ -65,8 +65,17 @@ void main() {
       ),
       check: (input, output) {
         expect(
-          output.assets.code.single.file!.toFilePath(),
-          startsWith(base.uri.resolve('target/').toFilePath()),
+          output.assets.code.single.file,
+          input.outputDirectory.resolve(OS.current.dylibFileName('rind_dart')),
+        );
+        // Cargo built it in the shared target directory, and the hook
+        // published a copy for this configuration.
+        expect(
+          Directory.fromUri(base.uri.resolve('target/'))
+              .listSync(recursive: true)
+              .whereType<File>()
+              .map((file) => file.uri.pathSegments.last),
+          contains(OS.current.dylibFileName('rind_dart')),
         );
         expect(
           output.dependencies,

@@ -19,11 +19,23 @@ ignore = [
     # published crate depends on it.
     "RUSTSEC-2026-0387",
 
+    # curve25519-dalek's AVX-512 backend miscomputes some scalar
+    # multiplications. rind ships 5.1, which fixes it, and its manifests
+    # require 5.1. 4.1.3 stays in the lock only for crates that test
+    # against it and for rind-fuzz, which nothing publishes; 4.x picks its
+    # AVX-512 backend only on nightly, and nothing fixes 4.x.
+    "RUSTSEC-2026-0620",
+
     # chrono and humantime are unmaintained, with no safe upgrade. They ship in
     # rind-object-store through object_store's gcp-base backend; an unmaintained
     # crate is no vulnerability, so the waiver stands until object_store drops them.
     "RUSTSEC-2026-0542",
     "RUSTSEC-2026-0543",
+
+    # paste is unmaintained (proc-macro, build-time only). rs-matter-sc's
+    # pinned-init reaches it; rind's SPAKE2+ test against rs-matter's engine is
+    # the only user, as a dev-dependency.
+    "RUSTSEC-2024-0436",
 ]
 
 [licenses]

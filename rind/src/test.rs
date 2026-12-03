@@ -236,6 +236,7 @@ pub(crate) const CTGRIND_DEBUG: bool = cfg!(all(feature = "__ctgrind", debug_ass
 pub(crate) mod bignum;
 mod binsec;
 pub(crate) mod file_test;
+pub(crate) mod replay;
 
 #[cfg(all(
     any(rind_backend = "arm", rind_backend = "portable"),

@@ -216,15 +216,23 @@ fn calls() -> Vec<Call> {
             &untimed(|| hmac::Key::new(&hmac::legacy::HMAC_SHA1, &[1; 20])),
             &[5; 1350]
         )),
+        call!("hmac::Context::with_key", 1, || {
+            hmac::Context::with_key(&hmac_key_untimed())
+        }),
         call!("hmac::Context::update", 1, || {
             let key = hmac_key_untimed();
-            let mut ctx = hmac::Context::with_key(&key);
+            let mut ctx = untimed(|| hmac::Context::with_key(&key));
             ctx.update(&[5; 1350]);
         }),
         call!("hmac::Context::sign", 1, || {
             let key = hmac_key_untimed();
-            hmac::Context::with_key(&key).sign()
+            untimed(|| hmac::Context::with_key(&key)).sign()
         }),
+        call!("hmac::Context::clone", 1, || {
+            let key = hmac_key_untimed();
+            untimed(|| hmac::Context::with_key(&key)).clone()
+        }),
+        call!("hmac::Key::clone", 1, || hmac_key_untimed().clone()),
         call!("hkdf Okm into aead::Key AES-256-GCM", 1, || {
             aead::Key::from(prk_untimed().expand(&[b"key"], &aead::AES_256_GCM).unwrap())
         }),
@@ -429,6 +437,9 @@ fn calls() -> Vec<Call> {
             })
             .encapsulate()
             .unwrap()
+        }),
+        call!("kem::Message::from_random_bytes", 1, || {
+            kem::Message::from_random_bytes(&mut [7; 32])
         }),
         call!("kem::DecapsulationKey::decapsulate ML-KEM-768", 1, || {
             let (key, ciphertext) = untimed(|| {
@@ -1066,4 +1077,21 @@ fn autohold_batches_until_a_public_call_or_its_limit() {
         "rind cleared the caller's DIT"
     );
     crate::low::leave_cpu_state(1);
+}
+
+#[cfg(debug_assertions)]
+#[test]
+fn public_entry_does_not_cover_secret_copies() {
+    use super::Entry;
+
+    let _public = Entry::new_public();
+    {
+        let _outer = Entry::new_secret();
+        {
+            let _inner = Entry::new_secret();
+            Entry::assert_secret_held();
+        }
+        Entry::assert_secret_held();
+    }
+    assert!(panic::catch_unwind(Entry::assert_secret_held).is_err());
 }
