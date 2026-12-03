@@ -290,7 +290,14 @@ class Render(unittest.TestCase):
         # Where the OS hides DIT, rind sets none, and the difference is noise.
         hidden = copy.deepcopy(h)
         hidden["kixtop"]["rind_cpu"]["cpuid"]["dit"] = 0
-        self.assertNotIn("more a call than holding it", br.report(hidden, None, VERIFIED, [])[br.REPORT])
+        hidden_md = br.report(hidden, None, VERIFIED, [])[br.REPORT]
+        self.assertNotIn("more a call than holding it", hidden_md)
+        # Nor does it show, count, or list as untimed rows that repeat the held ones.
+        self.assertEqual(br.standing(hidden), (lead, timed))
+        hidden_kixtop = hidden_md.split("### `kixtop`")[1].split("### ")[0]
+        self.assertNotRegex(hidden_kixtop, r"\| [^|\n]*DIT set per call \|")
+        self.assertNotIn("DIT set per call", re.search(r"Not timed on `kixtop`: (.*)", hidden_md).group(1))
+        self.assertIn("shows no *DIT set per call* rows, since there rind never sets it", hidden_md)
         # Only aarch64 has DIT, so an x86_64 host never lists the rows as untimed.
         nixos = md.split("### `nixos`")[1].split("### `desktop`")[0]
         self.assertNotIn("DIT set per call", nixos)

@@ -292,11 +292,12 @@ def main():
     if args.vendor is not None:
         if args.builds or args.runs is not None or args.locked:
             parser.error("--vendor prepares every fixture and takes no measurement arguments")
-        if args.vendor.exists() and (not args.vendor.is_dir() or any(args.vendor.iterdir())):
-            parser.error(f"--vendor needs a new or empty directory, and {args.vendor} is not")
+        vendor = args.vendor.resolve()
+        if vendor.exists() and (not vendor.is_dir() or any(vendor.iterdir())):
+            parser.error(f"--vendor needs a new or empty directory, and {vendor} is not")
         manifests = sorted(FIXTURES.glob("*/Cargo.toml"))
         sync = [arg for manifest in manifests for arg in ("--sync", str(manifest))]
-        subprocess.run(["cargo", "vendor", *sync, str(args.vendor.resolve())], cwd=ROOT, check=True)
+        subprocess.run(["cargo", "vendor", *sync, str(vendor)], cwd=ROOT, check=True)
         print("Transfer these fixture locks with the vendor directory:", file=sys.stderr)
         for manifest in manifests:
             print(f"  {manifest.with_name('Cargo.lock').relative_to(ROOT)}", file=sys.stderr)

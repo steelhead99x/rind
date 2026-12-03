@@ -2180,8 +2180,10 @@ def host_arch(host):
 
 def applies(host, op):
     """Whether a host can time an operation: only aarch64 has DIT, so only it
-    times the DIT-per-call rows."""
-    return host_arch(host) == "aarch64" or not op.startswith(DIT_PER_CALL)
+    times the DIT-per-call rows, and not where its OS reports no DIT."""
+    if not op.startswith(DIT_PER_CALL):
+        return True
+    return host_arch(host) == "aarch64" and not lacks_dit(host)
 
 
 def host_os(host):
@@ -2455,10 +2457,19 @@ def site_places(entry, covered):
     ]
 
 
+def lacks_dit(host):
+    """Whether the host's OS reported no DIT to rind. There rind never sets
+    it, so its DIT-per-call rows run the same code as the held rows."""
+    return host.get("rind_cpu", {}).get("cpuid", {}).get("dit") == 0
+
+
 def times(host):
-    """Each operation's time by library on a host, by row name."""
+    """Each operation's time by library on a host, by row name. A host that
+    lacks DIT shows no DIT-per-call rows: they would repeat the held rows."""
     out = {}
     for r in host["results"]:
+        if lacks_dit(host) and r["operation"].startswith(DIT_PER_CALL):
+            continue
         out.setdefault(row_name(r["operation"]), {})[r["library"]] = r["ns"]
     return out
 
@@ -3352,6 +3363,17 @@ def methodology(hosts, shown):
         "a caller holding the guard around a batch of calls does. A caller holding none pays it on every call: "
         "the rows marked *DIT set per call* time rind that way. On x86_64 the guard does nothing, and no other "
         "library sets DIT.",
+        *(
+            [
+                "",
+                "An aarch64 host whose OS reports no DIT shows no *DIT set per call* rows, since there rind never "
+                "sets it and they would repeat the held rows: "
+                + ", ".join(f"`{n}`" for n in shown if host_arch(hosts[n]) == "aarch64" and lacks_dit(hosts[n]))
+                + ".",
+            ]
+            if any(host_arch(hosts[n]) == "aarch64" and lacks_dit(hosts[n]) for n in shown)
+            else []
+        ),
         "",
         "To time rows without Nix, install the pinned toolchain and swole, and time a bench target, here "
         "AES-GCM's rows, or name rows in a file given by `--benchmarks`. aws-lc-rs and ring need a C compiler, "

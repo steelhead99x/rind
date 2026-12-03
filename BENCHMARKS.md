@@ -28,6 +28,8 @@ A host whose record holds `criterion_args` instead was timed with criterion, bef
 
 On aarch64, every rind row except those marked *DIT set per call* holds a `rind::cpu::Dit::hold()` guard across its calls (`Dit` in `rind-bench/benches/common/mod.rs`), so it pays for turning DIT on and off once, as a caller holding the guard around a batch of calls does. A caller holding none pays it on every call: the rows marked *DIT set per call* time rind that way. On x86_64 the guard does nothing, and no other library sets DIT.
 
+An aarch64 host whose OS reports no DIT shows no *DIT set per call* rows, since there rind never sets it and they would repeat the held rows: `jetson-orin-nano`.
+
 To time rows without Nix, install the pinned toolchain and swole, and time a bench target, here AES-GCM's rows, or name rows in a file given by `--benchmarks`. aws-lc-rs and ring need a C compiler, and on Unix the OpenSSL column needs OpenSSL 3's headers and pkg-config, and OpenSSL 3.5 for its post-quantum rows.
 
 ```sh
@@ -1507,16 +1509,6 @@ rind-rustls on all 6 logical CPUs runs full handshakes at 3.9 times and resumed 
 | SLH-DSA-SHAKE-128f key generation | 2.01 ms | - | - | 6.09 ms | - | - | 3.26 ms | - |
 | SLH-DSA-SHAKE-128f sign | 47.03 ms | - | - | 141.68 ms | - | - | 75.79 ms | - |
 | SLH-DSA-SHAKE-128f verify | 2.92 ms | - | - | 8.42 ms | - | - | 4.57 ms | - |
-| AES-128-GCM seal, 32 B, DIT set per call | 84 ns ✓ | - | - | - | - | - | - | - |
-| AES-128-GCM seal, 1350 B, DIT set per call | 860 ns ✓ | - | - | - | - | - | - | - |
-| ChaCha20-Poly1305 seal, 32 B, DIT set per call | 534 ns | - | - | - | - | - | - | - |
-| ChaCha20-Poly1305 seal, 1350 B, DIT set per call | 3.18 µs | - | - | - | - | - | - | - |
-| X25519, DIT set per call | 75.92 µs | - | - | - | - | - | - | - |
-| Ed25519 sign, DIT set per call | 17.55 µs | - | - | - | - | - | - | - |
-| Ed25519 verify, DIT set per call | 59.60 µs | - | - | - | - | - | - | - |
-| P-256 ECDSA sign, DIT set per call | 28.50 µs ✓ | - | - | - | - | - | - | - |
-| P-256 ECDSA verify, DIT set per call | 103.35 µs ✓ | - | - | - | - | - | - | - |
-| one record, AES-128-GCM, 64 B, DIT set per call | 762 ns | - | - | - | - | - | - | - |
 
 </details>
 
