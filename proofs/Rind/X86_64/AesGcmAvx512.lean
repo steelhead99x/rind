@@ -946,11 +946,6 @@ theorem avx512_min_len : ∃ i, low.x86_64.aes_gcm.AVX512_MINIMUM_CIPHER_LEN = o
   intro h
   cases r <;> simp_all
 
-/- Zen 5 does not use that constant. `GhashTableAvx512.kernel_from` is 512
-there and 2048 on Intel and Zen 4, chosen when the key is built. The by-16
-tier below is everything under `kernel_from`, not a fixed 2048. The VAES
-kernel from that cutoff belongs to the VAES proof. -/
-
 /-- `cipher` on the AVX-512 tier, below the key's `kernel_from` bytes, from
 which it runs the VAES kernel: `_cipher_avx512` from 256 bytes and `by8`
 below, each Vale's GCTR from the counter after `j0` and GHASH over the AAD's
@@ -991,7 +986,7 @@ theorem tagged_from_avx512_spec (ENC : Bool) (hk : low.x86_64.aes.HwKey) (alg : 
     (ht : Avx512Powers (polyLE (aesEncrypt alg kw (mkfour 0 0 0 0))) t)
     (htc : TableFor (polyLE (aesEncrypt alg kw (mkfour 0 0 0 0))) t.clmul) (j0 : Quad32)
     (y0 : Std.Array U8 16#usize) (hy : loadBytes y0.val = reverseBytesQuad32 j0) (aad inout : Slice U8)
-    (hin : inout.length < t.kernel_from.val) :
+    (hin : inout.length < t.kernel_from.val) (hm : inout.length < 2 ^ 61) :
     low.x86_64.aes_gcm.tagged_from ENC (.Hw hk) (.Avx512 t) y0 aad inout ⦃ r =>
       r.2.length = inout.length ∧
       bvs r.2.val = gctrEncrypt (inc32 j0 1) (bvs inout.val) alg kw ∧
@@ -1012,7 +1007,7 @@ theorem tagged_from_avx512_spec (ENC : Bool) (hk : low.x86_64.aes.HwKey) (alg : 
   simp only [low.x86_64.ghash.Ghash.new, low.x86_64.ghash.zero, core.core_arch.x86.sse2._mm_setzero_si128,
     bind_ok, h8, uncurry_apply_pair]
   apply WP.spec_bind (add_lengths_spec g t.clmul (polyLE hLE) (small_toPoly _) htc (.inr ⟨t, hgt, rfl⟩) _ _
-    (by rw [Slice.len_val, hlen]; omega))
+    (by rw [Slice.len_val, hlen]; exact hm))
   rintro g' ⟨-, hg'⟩
   simp only [hw_encrypt_block hk alg kw hkey, bind_ok, low.x86_64.ghash.Ghash.tag, byte_reverse_eq,
     core.core_arch.x86.sse2._mm_xor_si128, load_store, WP.spec_ok]

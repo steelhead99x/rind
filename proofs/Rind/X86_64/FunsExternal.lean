@@ -483,6 +483,11 @@ opaque low.x86_64.cpu.HaveAvx512ForAesGcm.check
 opaque low.x86_64.cpu.HaveVaesAvx2ForAesGcm.avx_movbe
   : low.x86_64.cpu.HaveVaesAvx2ForAesGcm → Result low.x86_64.cpu.HaveAvxMovbeForAesGcm
 
+/-- The message length from which `GhashTableAvx512::new`'s key runs
+BoringSSL's 512-bit kernel, read from the CPU. -/
+opaque low.x86_64.cpu.HaveAvx512ForAesGcm.kernel_minimum
+  : low.x86_64.cpu.HaveAvx512ForAesGcm → Result Std.Usize
+
 opaque low.x86_64.cpu.HaveSsse3.check : Result (Option low.x86_64.cpu.HaveSsse3)
 
 opaque low.x86_64.cpu.HaveSse41.check : Result (Option low.x86_64.cpu.HaveSse41)

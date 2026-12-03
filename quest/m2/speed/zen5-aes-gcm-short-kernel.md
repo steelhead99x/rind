@@ -14,7 +14,7 @@ Found by [kixel-ai/rind#1139](https://github.com/kixel-ai/rind/pull/1139), which
 
 ## Waiting
 
-- Maintainer (PC): on `fedora` (Ryzen 9 9950X, Zen 5), time the shipped 512-byte cutoff against the base and aws-lc-rs, seal and open for AES-128, AES-192, and AES-256, from 256 to 2048 bytes (at least 384, 511, 512, 1024, 1350, and 1536), as #1139's interleaved timing did, or with those sizes in `rind-bench`'s `aes_gcm` target. Below 512 bytes head and base both run by-16, so also time the experimental 256-byte cutoff at 256, 384, and 511 bytes: the numbers above favor the kernel there for AES-192 and AES-256. Done when no size from 512 bytes is slower than the by-16 path by more than noise, and the cutoff moves per key size if the sub-512 timings show a consistent win.
+- Maintainer (PC): on `fedora` (Ryzen 9 9950X, Zen 5), time the shipped 512-byte cutoff against the base and aws-lc-rs, seal and open for AES-128, AES-192, and AES-256, from 256 to 2048 bytes (at least 384, 511, 512, 1024, 1350, and 1536), as #1139's interleaved timing did, or with those sizes in `rind-bench`'s `aes_gcm` target. Below 512 bytes head and base both run by-16, so also time the experimental 256-byte cutoff at 256, 384, and 511 bytes: the numbers above favor the kernel there for AES-192 and AES-256. Done when no size from 512 bytes is slower than the by-16 path by more than noise, and the cutoff moves per key size if the sub-512 timings show a consistent win. The cutoff covers all of AMD family 1Ah, but only the desktop 9950X was measured: if a mobile Zen 5 (Strix Point, Krackan, whose 512-bit datapath is double-pumped), Zen 5c, or a later family-1Ah core is available, time it too and narrow the gate if it loses.
 
 ## Related
 

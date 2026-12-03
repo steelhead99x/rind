@@ -189,7 +189,7 @@ impl HaveAvx512ForAesGcm {
     /// BoringSSL's 512-bit AES-GCM kernel, from this many message bytes.
     /// Chosen once, at key setup, the way [`Self::vg`] picks a CPU.
     ///
-    /// On Zen 5 (family 1Ah), a Ryzen 9 9950X took 0.70-1.00× the by-16 time
+    /// On Zen 5 (family 1Ah), a Ryzen 9 9950X took 0.67-1.00× the by-16 time
     /// from 512 to 1536 bytes for every key size; at 256 bytes AES-128 was
     /// slower (1.04×). Intel and Zen 4 stay at 2048. Zen 4 was not re-measured.
     pub(crate) fn kernel_minimum(self) -> usize {
