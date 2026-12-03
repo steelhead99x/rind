@@ -449,6 +449,13 @@ exclude_re = [
   # Refusing VG's ChaCha20-Poly1305 runs aws-lc's, which computes the same
   # result, as `paths_match` checks; only the time differs.
   'rind/src/low/x86_64/cpu\.rs:\d+:\d+: replace HaveVgChaCha20Poly1305::(ifma|avx2) -> Option<Self> with None$',
+  # BoringSSL's 512-bit kernel and rind's by-16 path compute the same result
+  # at any length, as `zen5_cutoff_matches_the_reference` and `paths_match`
+  # check, so moving or skipping the per-key cutoff changes only the time;
+  # no campaign runs the AVX-512 tier, and the cutoff's choice is tested
+  # through `avx512_aes_gcm_kernel_from`.
+  'rind/src/low/x86_64/aes_gcm\.rs:\d+:\d+: replace match guard len >= \*kernel_from with (false|true) in cipher$',
+  'rind/src/low/x86_64/cpu\.rs:\d+:\d+: replace HaveAvx512ForAesGcm::kernel_minimum -> usize with (0|1)$',
   # Refusing VG's AES-GCM, or running it below its length, runs BoringSSL's
   # kernel or rind's by-16 path, which compute the same result, as
   # `paths_match` checks; only the time differs.

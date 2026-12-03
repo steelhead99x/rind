@@ -1156,8 +1156,10 @@ long messages: its 512-bit kernel from 2 KB on Intel and on Zen 4, and from
 512 bytes on Zen 5 (family 1Ah), where a Ryzen 9 9950X
 ([#1139](https://github.com/kixel-ai/rind/pull/1139)) ran AES-128 slower at
 256 bytes (1.04×) and every key size in 0.70-1.00× the by-16 path's time
-from 512 to 1536 bytes, opens up to 1.00× and seals up to 0.90×. The by-16
-path is quicker below that threshold, which is fixed when the key is built.
+from 512 to 1536 bytes, opens up to 1.00× and seals up to 0.90×. At 256
+bytes AES-192 and AES-256 took 0.85-0.96×, but every key size shares the
+512-byte cutoff, which avoids AES-128's slowdown. The cutoff is fixed when
+the key is built.
 Its 256-bit kernel runs from 256 bytes on cores without AVX-512.
 On Zen 5, messages of 6 KB or more with a 96-bit nonce run [verified-garbage]'s
 AVX-512 seal and open instead, which took 0.85-1.01x the 512-bit kernel's
