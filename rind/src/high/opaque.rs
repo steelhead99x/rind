@@ -655,7 +655,8 @@ impl ServerSetup {
     /// whether the account exists, such as by the same query and cache path
     /// for both. Never store this record: its bytes hold no masking key, and
     /// [`RegistrationRecord::new`] would load them as a registered
-    /// account's.
+    /// account's. A lookup that returns bytes on a miss too can load either
+    /// record through [`Self::load_record`] instead.
     pub fn fake_record(&self) -> RegistrationRecord {
         let _entry = Entry::new_secret();
         let suite = self.suite();
@@ -666,6 +667,42 @@ impl ServerSetup {
             // The setup's fake key always decodes; this matches `new`'s work.
             check_record::<G>(bytes.as_ref()).expect("the setup's fake public key decodes");
             RegistrationRecord::with(suite, bytes, 0)
+        })
+    }
+
+    /// Loads the record to pass [`Self::login`] from a lookup that returns
+    /// `bytes` of a record's length whether or not the account exists, and
+    /// `registered`, whether it does, without branching on `registered`.
+    ///
+    /// For a registered account it is [`RegistrationRecord::new`]'s record
+    /// from `bytes`; otherwise it is [`Self::fake_record`], and `bytes`, such
+    /// as a placeholder row the same lookup returns on a miss, is ignored.
+    /// Both take the same steps, so a server whose lookup hides presence can
+    /// load either through this one call, keeping `registered` secret.
+    ///
+    /// `bytes` of the wrong length is refused with [`Error::KeyRejected`],
+    /// as is a registered record whose client public key does not decode.
+    /// The selected client public key is treated as public, as
+    /// [`Self::login`] treats it: decoding a valid key takes the same steps
+    /// whichever key it is.
+    pub fn load_record(&self, bytes: &[u8], registered: bool) -> Result<RegistrationRecord, Error> {
+        let _entry = Entry::new_secret();
+        let suite = self.suite();
+        with_ake!(suite, G => {
+            let l = G::LENS;
+            check_len(bytes, l.record())?;
+            let registered = ct::into_secret(u8::from(registered));
+            let mut selected = [0u8; MAX_RECORD];
+            selected[..l.record()].copy_from_slice(bytes);
+            let mut fake = [0u8; MAX_RECORD];
+            fake[..l.npk].copy_from_slice(self.fake_public_key(l));
+            ct_copy(registered != 0, &mut selected, &fake);
+            // Which key was selected is not secret, only whether the account
+            // exists; `respond` decodes the key as public data too.
+            ct::public_slice(&selected[..l.npk]);
+            let selected: Bytes<MAX_RECORD> = concat(&[&selected[..l.record()]]);
+            check_record::<G>(selected.as_ref())?;
+            Ok(RegistrationRecord::with(suite, selected, registered))
         })
     }
 
@@ -854,7 +891,8 @@ pub struct Credential<'a> {
     /// user name.
     pub identifier: &'a [u8],
     /// The account's record, or [`ServerSetup::fake_record`] for an unknown
-    /// account, which gets a fake response.
+    /// account, which gets a fake response. [`ServerSetup::load_record`]
+    /// loads either from one lookup without branching on which.
     pub record: &'a RegistrationRecord,
 }
 

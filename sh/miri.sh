@@ -73,6 +73,8 @@ slow=(
     high::oaep::tests::stays_secret
     high::opaque::tests::account_presence_stays_secret
     high::opaque::tests::context_mismatch_fails_both_sides
+    high::opaque::tests::load_record_selects_stored_or_fake
+    high::opaque::tests::loaded_presence_stays_secret
     high::opaque::tests::refuses_bad_sessions_and_passwords
     high::opaque::tests::refuses_other_suites
     high::opaque::tests::refuses_tampered_messages
