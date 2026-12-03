@@ -8,7 +8,7 @@ set_option linter.style.nameCheck false
 open Aeneas Aeneas.Std Result
 
 /-!
-# aarch64's 128-bit vectors and the NEON intrinsics rind's AES and point select call
+# aarch64's 128-bit vectors and the NEON intrinsics rind's AES, point select, and ChaCha20 call
 
 `core::arch` implements each intrinsic with an LLVM builtin, which Aeneas
 cannot translate, so these model them by hand, each as the Arm Architecture
@@ -241,3 +241,69 @@ the same. -/
 def core.core_arch.arm_shared.neon.generated.vshrq_n_s32 (N : Std.I32)
     (a : core.core_arch.arm_shared.neon.int32x4_t) : Result core.core_arch.arm_shared.neon.int32x4_t :=
   ok (ofLanes32 fun i => (lane32 a i).sshiftRight (min N.bv.toNat 31))
+
+/-! ## The intrinsics rind's NEON ChaCha20 calls -/
+
+/-- `uint16x8_t`: 128 bits, halfword lane 0 lowest. -/
+@[reducible] def core.core_arch.arm_shared.neon.uint16x8_t : Type := BitVec 128
+
+/-- `vorrq_u32`, `ORR`. -/
+def core.core_arch.arm_shared.neon.generated.vorrq_u32 (a b : core.core_arch.arm_shared.neon.uint32x4_t) :
+    Result core.core_arch.arm_shared.neon.uint32x4_t :=
+  ok (a ||| b)
+
+/-- `vshlq_n_u32::<N>`, `SHL`: each word lane shifted left by `N`, of the five
+bits of `N` the instruction reads. -/
+def core.core_arch.arm_shared.neon.generated.vshlq_n_u32 (N : Std.I32)
+    (a : core.core_arch.arm_shared.neon.uint32x4_t) : Result core.core_arch.arm_shared.neon.uint32x4_t :=
+  ok (ofLanes32 fun i => lane32 a i <<< (N.bv.toNat % 32))
+
+/-- `vshrq_n_u32::<N>`, `USHR`: each word lane shifted right by `N`, from 1
+to 32, filling with zeros; `core::arch` returns zero for 32, as the
+instruction does. -/
+def core.core_arch.arm_shared.neon.generated.vshrq_n_u32 (N : Std.I32)
+    (a : core.core_arch.arm_shared.neon.uint32x4_t) : Result core.core_arch.arm_shared.neon.uint32x4_t :=
+  ok (ofLanes32 fun i => lane32 a i >>> N.bv.toNat)
+
+/-- `vrev32q_u16`, `REV32` of halfwords: the two halfwords of each word lane
+swapped. -/
+def core.core_arch.arm_shared.neon.generated.vrev32q_u16 (a : core.core_arch.arm_shared.neon.uint16x8_t) :
+    Result core.core_arch.arm_shared.neon.uint16x8_t :=
+  ok (ofLanes16 fun i => lane16 a (2 * (i / 2) + (1 - i % 2)))
+
+/-- `vzip1q_u32`, `ZIP1`: the low two word lanes of `a` and `b`, interleaved,
+`a`'s lowest. -/
+def core.core_arch.aarch64.neon.generated.vzip1q_u32 (a b : core.core_arch.arm_shared.neon.uint32x4_t) :
+    Result core.core_arch.arm_shared.neon.uint32x4_t :=
+  ok (ofLanes32 fun i => lane32 (if i % 2 = 0 then a else b) (i / 2))
+
+/-- `vzip2q_u32`, `ZIP2`: the high two word lanes of `a` and `b`,
+interleaved, `a`'s lowest. -/
+def core.core_arch.aarch64.neon.generated.vzip2q_u32 (a b : core.core_arch.arm_shared.neon.uint32x4_t) :
+    Result core.core_arch.arm_shared.neon.uint32x4_t :=
+  ok (ofLanes32 fun i => lane32 (if i % 2 = 0 then a else b) (2 + i / 2))
+
+/-- `vzip2q_u64`, `ZIP2`: the high doublewords of `a` then `b`, `a`'s lowest. -/
+def core.core_arch.aarch64.neon.generated.vzip2q_u64 (a b : core.core_arch.arm_shared.neon.uint64x2_t) :
+    Result core.core_arch.arm_shared.neon.uint64x2_t :=
+  ok (lane64 b 1 ++ lane64 a 1)
+
+/-- `vreinterpretq_u16_u32`: the same bits. -/
+def core.core_arch.arm_shared.neon.generated.vreinterpretq_u16_u32
+    (a : core.core_arch.arm_shared.neon.uint32x4_t) : Result core.core_arch.arm_shared.neon.uint16x8_t :=
+  ok a
+
+/-- `vreinterpretq_u32_u16`: the same bits. -/
+def core.core_arch.arm_shared.neon.generated.vreinterpretq_u32_u16
+    (a : core.core_arch.arm_shared.neon.uint16x8_t) : Result core.core_arch.arm_shared.neon.uint32x4_t :=
+  ok a
+
+/-- `vreinterpretq_u64_u32`: the same bits. -/
+def core.core_arch.arm_shared.neon.generated.vreinterpretq_u64_u32
+    (a : core.core_arch.arm_shared.neon.uint32x4_t) : Result core.core_arch.arm_shared.neon.uint64x2_t :=
+  ok a
+
+/-- `vreinterpretq_u32_u64`: the same bits. -/
+def core.core_arch.arm_shared.neon.generated.vreinterpretq_u32_u64
+    (a : core.core_arch.arm_shared.neon.uint64x2_t) : Result core.core_arch.arm_shared.neon.uint32x4_t :=
+  ok a

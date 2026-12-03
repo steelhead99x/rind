@@ -1,4 +1,5 @@
 import Rind.Aarch64.AesGcmLong
+import Rind.Aarch64.VgAesGcm
 import Rind.Aarch64.CtEqual
 import Rind.Aarch64.AeadVec
 open Aeneas Aeneas.Std Result rind.vale rind.simd
@@ -11,7 +12,9 @@ PMULL table, and `tagged` is AES-GCM at every length, which
 `Rind.Aarch64.AesGcm` and `Rind.Aarch64.AesGcmLong` prove. This file states
 it for `AesGcm` and its AEAD API. One case stays outside: on cores with SHA3
 an AES-192 key runs aws-lc's unproven eight-way kernels, so `RunsAesGcm`
-holds for AES-192 only on cores without SHA3.
+holds for AES-192 only on cores without SHA3. There, an AES-192 key's
+messages past the short path run pyca/verified-garbage's routines instead of
+`tagged`, whose theorems `Rind.Aarch64.VgAesGcm` restates as axioms.
 -/
 
 namespace rind.aarch64
@@ -20,9 +23,11 @@ open rind.aarch64.long
 
 /-- rind runs proven AES-GCM for `alg` on this CPU: its entry guard passes,
 its CPU-feature checks find the crypto extension, and, if they find SHA3, the
-key is not AES-192, whose eight-way kernels no proof covers. None reads an input. -/
+key is not AES-192, whose eight-way kernels no proof covers, and making
+pyca/verified-garbage's empty key cell succeeds. None reads an input. -/
 def RunsAesGcm (alg : Algorithm) : Prop :=
-  RunsAesHw ∧ ∃ o, low.aarch64.cpu.HaveSha3.check = ok o ∧ (o.isSome → alg ≠ .AES_192)
+  RunsAesHw ∧ ∃ o, low.aarch64.cpu.HaveSha3.check = ok o ∧ (o.isSome → alg ≠ .AES_192) ∧
+    ∀ tok, ∃ c, low.aarch64.aes_gcm_vg.LazyVgKey.new tok = ok c
 
 /-- An AES-GCM key for the AES key `kw` and `alg`: FIPS 197's round keys on
 the crypto extension, and the PMULL table of the GHASH key's powers, which
@@ -40,7 +45,7 @@ GHASH key's powers. -/
 theorem aes_gcm_new_spec (alg : Algorithm) (h : RunsAesGcm alg) (key : Slice U8)
     (hk : KeyLen alg key.length) :
     mid.aes_gcm.AesGcm.new key ⦃ g => GcmReady alg (seqNat8ToSeqNat32LE (bvs key.val)) g ⦄ := by
-  obtain ⟨hhw, o, ho, hsha⟩ := h
+  obtain ⟨hhw, o, ho, hsha, hvg⟩ := h
   have hhw' := hhw
   obtain ⟨⟨e, he⟩, ⟨tok, htok⟩⟩ := hhw'
   set kw := seqNat8ToSeqNat32LE (bvs key.val)
@@ -56,7 +61,7 @@ theorem aes_gcm_new_spec (alg : Algorithm) (h : RunsAesGcm alg) (key : Slice U8)
   dsimp only
   rw [hw_encrypt_block hwk alg kw hwk_is, bind_ok, load_zero]
   obtain ⟨t, ht, htf, hte⟩ := pmull.ghash_table_new_spec
-    (core.num.U128.from_be_bytes (storeBytes (aesEncrypt alg kw (mkfour 0 0 0 0)))) tok htok o ho
+    (core.num.U128.from_be_bytes (storeBytes (aesEncrypt alg kw (mkfour 0 0 0 0)))) tok htok o ho (hvg tok)
   simp only [lift, bind_ok, ht, WP.spec_ok]
   refine ⟨hwk, t, rfl, hwk_is, rfl, ?_, by rw [hte]; exact hsha⟩
   rw [from_be_eq, load_store] at htf
@@ -129,6 +134,149 @@ theorem check_gcm_lengths_eq (aad msg : Usize) :
     · rw [ite_eq_left hm, ite_eq_right (by scalar_tac)]
     · rw [ite_eq_right hm, ite_eq_left (Or.inr (by omega))]
 
+/-! ## `seal` and `open`
+
+An AES-192 key's message past the short path's blocks, on a core without
+SHA3, runs pyca/verified-garbage's routines, through `vg`: the key context it
+makes, and VG's `seal` and `open` on it. -/
+
+theorem long_aes192_spec (key : low.aarch64.aes.AesKey) (a l : Usize) :
+    low.aarch64.aes_gcm.long_aes192 key a l ⦃ _ => True ⦄ := by
+  unfold low.aarch64.aes_gcm.long_aes192
+  simp only [low.aarch64.aes_gcm.SHORT_SEAL_BLOCKS, lift, bind_ok]
+  step*
+
+/-- `vg` takes no key but an AES-192 one, and then returns the context of its
+key. -/
+theorem vg_spec (hk : low.aarch64.aes.HwKey) (alg : Algorithm) (kw : List (BitVec 32))
+    (hkey : HwKeyIs alg kw hk) (t : low.aarch64.ghash.PmullTable) (a l sb : Usize) :
+    low.aarch64.aes_gcm.vg (.Hw hk) (.Pmull t) a l sb ⦃ o =>
+      o = none ∨ ∃ vk, o = some vk ∧ alg = .AES_192 ∧ vgKeyRepr vk (seqNat32ToSeqNat8LE kw) ⦄ := by
+  cases hk with
+  | Aes128 k => simp [low.aarch64.aes_gcm.vg, WP.spec_ok]
+  | Aes256 k => simp [low.aarch64.aes_gcm.vg, WP.spec_ok]
+  | Aes192 k =>
+    obtain rfl : alg = .AES_192 := hkey.1
+    unfold low.aarch64.aes_gcm.vg
+    rcases he : t.eight_way with _ | o
+    · simp only [he, core.num.Usize.div_ceil, lift, bind_ok, show ¬ (16#usize : Usize).val = 0 by decide,
+        ↓reduceDIte]
+      step*
+      all_goals first
+        | simp [WP.spec_ok]
+        | (step with vg_aes_gcm_store_powers_aes_spec t.vg k kw hkey as ⟨vk, hr⟩
+           simp [hr])
+    · simp [he, WP.spec_ok]
+
+/-- `seal_aes192` is Vale's `gcm_encrypt_LE`, whichever of its two paths it
+takes. -/
+theorem seal_aes192_spec (hk : low.aarch64.aes.HwKey) (alg : Algorithm) (kw : List (BitVec 32))
+    (hkey : HwKeyIs alg kw hk) (t : low.aarch64.ghash.PmullTable)
+    (ht : pmull.TableFor (polyLE (aesEncrypt alg kw (mkfour 0 0 0 0))) t)
+    (h192 : t.eight_way.isSome → alg ≠ .AES_192) (nonce : Std.Array U8 12#usize)
+    (aad inout : Slice U8) (hin : inout.length < 2 ^ 61) :
+    low.aarch64.aes_gcm.seal_aes192 (.Hw hk) (.Pmull t) nonce aad inout ⦃ r =>
+      r.2.length = inout.length ∧ (bvs r.2.val, bvs r.1.val) =
+        gcmEncrypt alg (seqNat32ToSeqNat8LE kw) (bvs nonce.val) (bvs inout.val) (bvs aad.val) ⦄ := by
+  unfold low.aarch64.aes_gcm.seal_aes192
+  apply WP.spec_bind (vg_spec hk alg kw hkey t _ _ _)
+  rintro o (rfl | ⟨vk, rfl, rfl, hr⟩)
+  · exact long.tagged_seal_spec hk _ kw hkey t ht h192 nonce aad inout hin
+  · exact vg_aes_gcm_seal_with_powers_aes_spec vk _ hr nonce aad inout
+
+/-- `seal` is Vale's `gcm_encrypt_LE`. -/
+theorem seal_spec (hk : low.aarch64.aes.HwKey) (alg : Algorithm) (kw : List (BitVec 32))
+    (hkey : HwKeyIs alg kw hk) (t : low.aarch64.ghash.PmullTable)
+    (ht : pmull.TableFor (polyLE (aesEncrypt alg kw (mkfour 0 0 0 0))) t)
+    (h192 : t.eight_way.isSome → alg ≠ .AES_192) (nonce : Std.Array U8 12#usize)
+    (aad inout : Slice U8) (hin : inout.length < 2 ^ 61) :
+    low.aarch64.aes_gcm.seal (.Hw hk) (.Pmull t) nonce aad inout ⦃ r =>
+      r.2.length = inout.length ∧ (bvs r.2.val, bvs r.1.val) =
+        gcmEncrypt alg (seqNat32ToSeqNat8LE kw) (bvs nonce.val) (bvs inout.val) (bvs aad.val) ⦄ := by
+  unfold low.aarch64.aes_gcm.seal
+  apply WP.spec_bind (long_aes192_spec _ _ _)
+  intro b _
+  cases b
+  · exact long.tagged_seal_spec hk alg kw hkey t ht h192 nonce aad inout hin
+  · exact seal_aes192_spec hk alg kw hkey t ht h192 nonce aad inout hin
+
+/-- What `open` returns: whether the tag is AES-GCM's, and the plaintext if it
+is. -/
+def OpensTo (alg : Algorithm) (kw : List (BitVec 32)) (nonce : Std.Array U8 12#usize)
+    (aad inout : Slice U8) (tag : Std.Array U8 16#usize) (r : Bool × Slice U8) : Prop :=
+  r.2.length = inout.length ∧
+    let out := gcmDecrypt alg (seqNat32ToSeqNat8LE kw) (bvs nonce.val) (bvs inout.val) (bvs aad.val)
+      (bvs tag.val)
+    r.1 = out.2 ∧ (out.2 = true → bvs r.2.val = out.1)
+
+/-- The path of `open` that is `tagged` and `ct_equal`. -/
+theorem open_tagged_spec (hheld : low.entry.Entry.assert_held = ok ()) (hk : low.aarch64.aes.HwKey)
+    (alg : Algorithm) (kw : List (BitVec 32))
+    (hkey : HwKeyIs alg kw hk) (t : low.aarch64.ghash.PmullTable)
+    (ht : pmull.TableFor (polyLE (aesEncrypt alg kw (mkfour 0 0 0 0))) t)
+    (h192 : t.eight_way.isSome → alg ≠ .AES_192) (nonce : Std.Array U8 12#usize)
+    (aad inout : Slice U8) (tag : Std.Array U8 16#usize) (hin : inout.length < 2 ^ 61) :
+    (do
+      let (a, cipher_inout1) ←
+        low.aarch64.aes_gcm.tagged false (.Hw hk) (.Pmull t) nonce aad inout
+      let s ← lift (Std.Array.to_slice a)
+      let s1 ← lift (Std.Array.to_slice tag)
+      let b1 ← low.generic.ct_equal.ct_equal s s1
+      ok (b1, cipher_inout1)) ⦃ OpensTo alg kw nonce aad inout tag ⦄ := by
+  apply WP.spec_bind (long.tagged_open_spec hk _ kw hkey t ht h192 nonce aad inout hin)
+  rintro ⟨tg, out⟩ ⟨hl, h⟩
+  simp only [lift, bind_ok]
+  step with ct_equal_spec hheld as ⟨b, hb⟩
+  have hb' : (bvs tg.val == bvs tag.val) = b := by
+    rw [hb, bvs_beq]; simp [Std.Array.to_slice, Slice.from_val]
+  refine ⟨hl, ?_⟩
+  have h2 := h (bvs tag.val)
+  rw [h2]
+  exact ⟨hb'.symm, fun _ => rfl⟩
+
+/-- `open_aes192` is Vale's `gcm_decrypt_LE`, whichever of its two paths it
+takes. -/
+theorem open_aes192_spec (hheld : low.entry.Entry.assert_held = ok ()) (hk : low.aarch64.aes.HwKey)
+    (alg : Algorithm) (kw : List (BitVec 32))
+    (hkey : HwKeyIs alg kw hk) (t : low.aarch64.ghash.PmullTable)
+    (ht : pmull.TableFor (polyLE (aesEncrypt alg kw (mkfour 0 0 0 0))) t)
+    (h192 : t.eight_way.isSome → alg ≠ .AES_192) (nonce : Std.Array U8 12#usize)
+    (aad inout : Slice U8) (tag : Std.Array U8 16#usize) (hin : inout.length < 2 ^ 61) :
+    low.aarch64.aes_gcm.open_aes192 (.Hw hk) (.Pmull t) nonce aad inout tag ⦃
+      OpensTo alg kw nonce aad inout tag ⦄ := by
+  unfold low.aarch64.aes_gcm.open_aes192
+  apply WP.spec_bind (vg_spec hk alg kw hkey t _ _ _)
+  rintro o (rfl | ⟨vk, rfl, rfl, hr⟩)
+  · exact open_tagged_spec hheld hk _ kw hkey t ht h192 nonce aad inout tag hin
+  · apply WP.spec_mono (vg_aes_gcm_open_with_powers_aes_spec vk _ hr nonce aad inout tag)
+    rintro r ⟨hl, hr'⟩
+    refine ⟨hl, ?_⟩
+    dsimp only at hr' ⊢
+    split at hr'
+    · rename_i hv
+      obtain ⟨h1, h2⟩ := hr'
+      exact ⟨h1.trans hv.symm, fun _ => h2⟩
+    · rename_i hv
+      obtain ⟨h1, -⟩ := hr'
+      exact ⟨h1.trans (Bool.eq_false_iff.mpr hv).symm, fun hh => absurd hh hv⟩
+
+/-- `open` is Vale's `gcm_decrypt_LE`. -/
+theorem open_spec (hheld : low.entry.Entry.assert_held = ok ()) (hk : low.aarch64.aes.HwKey)
+    (alg : Algorithm) (kw : List (BitVec 32))
+    (hkey : HwKeyIs alg kw hk) (t : low.aarch64.ghash.PmullTable)
+    (ht : pmull.TableFor (polyLE (aesEncrypt alg kw (mkfour 0 0 0 0))) t)
+    (h192 : t.eight_way.isSome → alg ≠ .AES_192) (nonce : Std.Array U8 12#usize)
+    (aad inout : Slice U8) (tag : Std.Array U8 16#usize) (hin : inout.length < 2 ^ 61) :
+    low.aarch64.aes_gcm.open (.Hw hk) (.Pmull t) nonce aad inout tag ⦃
+      OpensTo alg kw nonce aad inout tag ⦄ := by
+  unfold low.aarch64.aes_gcm.open
+  apply WP.spec_bind (long_aes192_spec _ _ _)
+  intro b _
+  cases b
+  · simp only [Bool.false_eq_true, ite_false]
+    exact open_tagged_spec hheld hk alg kw hkey t ht h192 nonce aad inout tag hin
+  · exact open_aes192_spec hheld hk alg kw hkey t ht h192 nonce aad inout tag hin
+
 /-- `AesGcm::encrypt`: AAD of 2^61 bytes or more, or a message past
 2^36 - 32 bytes, is refused, the buffer and tag left as they were; otherwise
 the ciphertext in place and the tag are AES-GCM's. -/
@@ -146,7 +294,7 @@ theorem aes_gcm_encrypt_spec (he : ∃ e, low.entry.Entry.new_secret = ok e) (al
   obtain ⟨key, gh⟩ := g
   simp only at hkey hgt
   subst hkey hgt
-  unfold mid.aes_gcm.AesGcm.encrypt low.aarch64.aes_gcm.seal
+  unfold mid.aes_gcm.AesGcm.encrypt
   rw [he, bind_ok]
   apply WP.spec_bind (check_gcm_lengths_eq _ _)
   rintro r rfl
@@ -158,8 +306,7 @@ theorem aes_gcm_encrypt_spec (he : ∃ e, low.entry.Entry.new_secret = ok e) (al
   simp only [hrf, ite_false, core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
   have haad : aad.length < 2 ^ 61 := by omega
   have hin : inout.length ≤ 2 ^ 36 - 32 := by omega
-  apply WP.spec_bind (tagged_seal_spec hk alg kw hhk t ht hsha nonce
-    aad inout (by omega))
+  apply WP.spec_bind (seal_spec hk alg kw hhk t ht hsha nonce aad inout (by omega))
   rintro ⟨tg, out⟩ ⟨hl, h⟩
   step*
 
@@ -183,7 +330,7 @@ theorem aes_gcm_decrypt_spec (he : ∃ e, low.entry.Entry.new_secret = ok e)
   obtain ⟨key, gh⟩ := g
   simp only at hkey hgt
   subst hkey hgt
-  unfold mid.aes_gcm.AesGcm.decrypt low.aarch64.aes_gcm.open
+  unfold mid.aes_gcm.AesGcm.decrypt
   rw [he, bind_ok]
   apply WP.spec_bind (check_gcm_lengths_eq _ _)
   rintro r rfl
@@ -196,22 +343,19 @@ theorem aes_gcm_decrypt_spec (he : ∃ e, low.entry.Entry.new_secret = ok e)
   have haad : aad.length < 2 ^ 61 := by omega
   have hin : inout.length ≤ 2 ^ 36 - 32 := by omega
   step*
-  step with tagged_open_spec hk alg kw hhk t ht hsha nonce aad inout
-    (by omega) as ⟨res, hl, h⟩
-  obtain ⟨tg, out⟩ := res
-  simp only at hl h
-  rw [h (bvs tag.val)]
-  dsimp only
-  simp only [lift, bind_ok]
-  step with ct_equal_spec hheld as ⟨b, hb⟩
-  have hb' : (bvs tg.val == bvs tag.val) = b := by
-    rw [hb, bvs_beq]; simp [Std.Array.to_slice, Slice.from_val]
-  rw [hb']
-  simp only [low.ct.into_public, bind_ok]
-  cases b
-  · simp only [Bool.false_eq_true, ite_false]
+  apply WP.spec_bind (open_spec hheld hk alg kw hhk t ht hsha nonce aad inout tag (by omega))
+  rintro ⟨valid, out⟩ ⟨hl, hv, hp⟩
+  dsimp only at hl hv hp ⊢
+  cases hb : (gcmDecrypt alg (seqNat32ToSeqNat8LE kw) (bvs nonce.val) (bvs inout.val) (bvs aad.val)
+    (bvs tag.val)).2
+  · rw [hb] at hv
+    subst hv
+    simp only [hb, low.ct.into_public, bind_ok, Bool.false_eq_true, ite_false]
     step*
-  · simp only [ite_true]
+  · rw [hb] at hv hp
+    subst hv
+    have hp := hp rfl
+    simp only [hb, low.ct.into_public, bind_ok, ite_true]
     step*
 
 /-! ## The AEAD API -/

@@ -218,6 +218,11 @@ UNSAFE = [
         "`VerifyingKey`, so `KeypairRef`'s `AsRef` borrows the copy the pair wipes on drop",
         "`SAFETY:` comments, and `rind-signature/tests/zeroing.rs`",
     ),
+    (
+        "rind-kem/src/",
+        "a cast that lends rind's encapsulation key as its `repr(transparent)` wrapper",
+        "`SAFETY:` comment and `rind-kem/tests/zeroing.rs`",
+    ),
     ("rind-dart/", "the C ABI Dart's FFI calls", "`SAFETY:` comments, `dart test`, and ctgrind over its exports"),
     ("rind-python/", "Python's buffer protocol", "`SAFETY:` comments"),
     (

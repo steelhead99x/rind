@@ -143,7 +143,7 @@ opaque low.x86_64.vpaes_x86_64.VpaesDecKey.cbc_decrypt
     Result (Slice (Std.Array Std.U8 16#usize))
 
 /-- aws-lc's AES-NI CTR32 routine on whole blocks; `Rind.X86_64.AesModesLow`
-assumes its pending HOL Light theorem. -/
+restates its HOL Light theorem. -/
 opaque low.x86_64.aes_ctr.hw_ctr32
   : low.x86_64.aes.HwKey → Std.Array Std.U8 16#usize → Slice (Std.Array Std.U8 16#usize) →
     Result (Slice (Std.Array Std.U8 16#usize))
@@ -154,8 +154,8 @@ opaque low.x86_64.aes_cbc.hw_encrypt
   : low.x86_64.aes.HwKey → Std.Array Std.U8 16#usize → Slice (Std.Array Std.U8 16#usize) →
     Result (Slice (Std.Array Std.U8 16#usize))
 
-/-- aws-lc's AES-NI CBC routine, decrypting; `Rind.X86_64.AesModesLow` assumes
-its pending HOL Light theorem. -/
+/-- aws-lc's AES-NI CBC routine, decrypting; `Rind.X86_64.AesModesLow` restates
+its HOL Light theorem. -/
 opaque low.x86_64.aes_cbc.hw_decrypt
   : low.x86_64.aes.HwDecKey → Std.Array Std.U8 16#usize → Slice (Std.Array Std.U8 16#usize) →
     Result (Slice (Std.Array Std.U8 16#usize))
@@ -197,7 +197,8 @@ opaque low.x86_64.aes_gcm_vg.LazyVgKey.wipe
   : low.x86_64.aes_gcm_vg.LazyVgKey → Result low.x86_64.aes_gcm_vg.LazyVgKey
 
 opaque low.x86_64.aes_gcm_vg.LazyVgKey.get
-  : low.x86_64.aes_gcm_vg.LazyVgKey → low.x86_64.aes.HwKey → Result low.x86_64.aes_gcm_vg.VgKey
+  : low.x86_64.aes_gcm_vg.LazyVgKey → low.x86_64.aes.HwKey →
+    Result (Option low.x86_64.aes_gcm_vg.VgKey)
 
 opaque low.x86_64.aes_gcm_vg.VgKey.seal
   : low.x86_64.aes_gcm_vg.VgKey → Std.Array U8 12#usize → Slice U8 → Slice U8 →
@@ -461,6 +462,8 @@ opaque low.x86_64.rsa_ifma.IfmaCrt.crt
 
 opaque low.x86_64.cpu.HaveAvx2.check : Result (Option low.x86_64.cpu.HaveAvx2)
 
+opaque low.x86_64.cpu.HaveAvx2.check_ed25519_verify : Result (Option low.x86_64.cpu.HaveAvx2)
+
 /-! The table selects, over `Rind.X86_64.PointSelectModel`'s model of
 `select_avx2` and `select_sse2`, which quotes them. -/
 
@@ -507,6 +510,11 @@ opaque low.x86_64.cpu.HaveAvx512ForAesGcm.Insts.CoreCloneClone.clone
 
 opaque low.x86_64.cpu.HaveVaesAvx2ForAesGcm.avx_movbe
   : low.x86_64.cpu.HaveVaesAvx2ForAesGcm → Result low.x86_64.cpu.HaveAvxMovbeForAesGcm
+
+/-- The message length from which `GhashTableAvx512::new`'s key runs
+BoringSSL's 512-bit kernel, read from the CPU. -/
+opaque low.x86_64.cpu.HaveAvx512ForAesGcm.kernel_minimum
+  : low.x86_64.cpu.HaveAvx512ForAesGcm → Result Std.Usize
 
 opaque low.x86_64.cpu.HaveSsse3.check : Result (Option low.x86_64.cpu.HaveSsse3)
 
@@ -1011,9 +1019,8 @@ opaque low.x86_64.bignum_copy_row_from_table.bignum_copy_row_from_table
 /-! aws-lc's Montgomery products, behind their Rust wrappers, which
 `Rind.X86_64.RsaMont` states: `nohw_spec` restates rind's HOL Light proof of
 `bn_mul_mont_nohw`, `mul4x_spec` and `mulx4x_spec` its Lean proofs of
-`bn_mul4x_mont` and `bn_mulx4x_mont`, `sqrx8x_spec` its Lean proof of
-`bn_sqrx8x_mont`, and `AwsLcMont` `bn_sqr8x_mont` without BMI2 and ADX for
-the theorems that need it. -/
+`bn_mul4x_mont` and `bn_mulx4x_mont`, and `sqrx8x_spec` and `sqr8x_spec`
+its Lean proofs of `bn_sqrx8x_mont` and `bn_sqr8x_mont`. -/
 
 opaque low.x86_64.mont.nohw
   :
@@ -1182,5 +1189,23 @@ opaque low.x86_64.curve25519_ifma.Curve25519Ifma.ed25519_sign
 
 opaque low.x86_64.curve25519_ifma.Curve25519Ifma.ed25519_verify
   : low.x86_64.curve25519_ifma.Curve25519Ifma → Array Std.U8 32#usize → Slice Std.U8 → Array Std.U8 64#usize → Result Bool
+
+/-- Whether the CPU runs the AVX-IFMA re-encoding of pyca/verified-garbage's
+X25519 and Ed25519 verification, and those routines, which the proofs here take
+as not running. -/
+opaque low.x86_64.curve25519_avx_ifma.Curve25519AvxIfma.check : Result (Option low.x86_64.curve25519_avx_ifma.Curve25519AvxIfma)
+
+opaque low.x86_64.curve25519_avx_ifma.Curve25519AvxIfma.x25519
+  : low.x86_64.curve25519_avx_ifma.Curve25519AvxIfma → Array Std.U64 4#usize → Array Std.U64 4#usize → Array Std.U64 4#usize →
+    Result (Array Std.U64 4#usize)
+
+opaque low.x86_64.curve25519_avx_ifma.Curve25519AvxIfma.ed25519_verify
+  : low.x86_64.curve25519_avx_ifma.Curve25519AvxIfma → Array Std.U8 32#usize → Slice Std.U8 → Array Std.U8 64#usize → Result Bool
+
+/-- `high::ecdsa::der_to_fixed`, DER ECDSA signatures' decoding, which every
+target runs as the same Rust and so translates once, in `Rind.Der`, where
+`Rind.Der.EcdsaSig` proves it. -/
+def high.ecdsa.der_to_fixed : Slice Std.U8 → Slice Std.U8 → Result (Bool × Slice Std.U8) :=
+  rind.der.high.ecdsa.der_to_fixed
 
 end rind.x86_64

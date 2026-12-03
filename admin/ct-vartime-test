@@ -1,0 +1,86 @@
+#!/usr/bin/env python3
+"""Tests admin/ct-vartime's MXCSR control-flow scan on synthetic x86 code.
+
+Usage: admin/ct-vartime-test
+"""
+
+import collections
+import importlib.machinery
+import importlib.util
+import os
+import sys
+import unittest
+
+# The script has no .py name to cache bytecode under.
+sys.dont_write_bytecode = True
+HERE = os.path.dirname(os.path.abspath(__file__))
+loader = importlib.machinery.SourceFileLoader("ct_vartime", os.path.join(HERE, "ct-vartime"))
+spec = importlib.util.spec_from_loader("ct_vartime", loader)
+cv = importlib.util.module_from_spec(spec)
+loader.exec_module(cv)
+
+MEMBER = "m.o"
+TEXT = (MEMBER, ".text.f")
+DATA = (MEMBER, ".rodata.f")
+
+
+def objects(code, lea, entries):
+    """One function `f` in TEXT whose `code` is [(offset, mnemonic,
+    operands)], calling MITIGATION at offset 0, with a `lea` at `lea` loading
+    a jump table at the start of DATA whose entries point at `entries`."""
+    o = object.__new__(cv.Objects)
+    o.names, o.local, o.defined, o.entries = {}, {}, {}, {}
+    o.labels = {TEXT: [(0, "f")]}
+    o.insns = {TEXT: code}
+    o.relocs = collections.defaultdict(list, {TEXT: [(1, cv.MITIGATION)]})
+    # The `lea`'s relocation is its last four bytes, four before its end.
+    o.pcrel = collections.defaultdict(list, {
+        TEXT: [(lea + 3, DATA[1], -4)],
+        DATA: [(4 * n, TEXT[1], target + 4 * n) for n, target in enumerate(entries)],
+    })
+    return o
+
+
+def dispatch(join):
+    """A `match` under the mitigation on edi, whose arms at 0x20 and 0x30
+    multiply. With `join`, a branch reaches the dispatch's `add` with rax
+    computed elsewhere."""
+    code = [
+        (0x00, "call", "0x5 <f+0x5>"),
+        (0x05, "lea", "rcx, [rip]"),
+        (0x0c, "test", "esi, esi"),
+        (0x0e, "jne", "0x18 <f+0x18>" if join else "0x10 <f+0x10>"),
+        (0x10, "movsxd", "rax, dword ptr [rcx + 4*rdi]"),
+        (0x14, "mov", "edx, 1"),
+        (0x18, "add", "rax, rcx"),
+        (0x1b, "jmp", "rax"),
+        (0x20, "mulsd", "xmm0, xmm1"),
+        (0x24, "ret", ""),
+        (0x30, "mulsd", "xmm0, xmm2"),
+        (0x34, "ret", ""),
+    ]
+    return objects(code, 0x05, [0x20, 0x30])
+
+
+class Dispatch(unittest.TestCase):
+    def test_single_entry_follows_table(self):
+        covered, switched = cv.mitigated(dispatch(False), TEXT)
+        self.assertTrue(covered(0x20) and covered(0x30))
+        self.assertEqual(switched, {"f"})
+
+    def test_branch_joining_dispatch_fails(self):
+        with self.assertRaises(SystemExit) as e:
+            cv.mitigated(dispatch(True), TEXT)
+        self.assertIn("cannot follow", str(e.exception))
+
+    def test_table_entry_joining_dispatch_fails(self):
+        o = dispatch(False)
+        # A second entry lands on the `add`, where rax holds the first's.
+        o.pcrel[DATA].append((8, TEXT[1], 0x18 + 8))
+        with self.assertRaises(SystemExit) as e:
+            cv.mitigated(o, TEXT)
+        self.assertIn("cannot follow", str(e.exception))
+
+
+if __name__ == "__main__":
+    unittest.main()

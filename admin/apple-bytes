@@ -327,6 +327,12 @@ def relocations(obj, sym, lo, hi):
             pending[off] = int(m.group(3), 0)
             continue
         target, addend = m.group(3), pending.pop(off, None)
+        if n := signed_n(m.group(2)):
+            # llvm-objdump writes the n immediate bytes after the field as
+            # `sym-n`: a mark of the type, not an addend.
+            if not target.endswith(f"-{n}"):
+                sys.exit(f"admin/apple-bytes: an {m.group(2)} relocation reads {target}, not <symbol>-{n}")
+            target = target[:-len(f"-{n}")]
         e = re.fullmatch(r"(.*?)([+-]0x[0-9a-f]+)", target)
         if e:
             target, addend = e.group(1), int(e.group(2), 16)
@@ -334,17 +340,27 @@ def relocations(obj, sym, lo, hi):
     return found
 
 
+def signed_n(kind):
+    """The n of Mach-O's `X86_64_RELOC_SIGNED_<n>`, else 0."""
+    m = re.fullmatch(r"X86_64_RELOC_SIGNED_([124])", kind)
+    return int(m.group(1)) if m else 0
+
+
 def effective(arch, apple, kind, addend, field, to_end):
     """The offset into its target a relocation reaches. An aarch64 record
     states it. An x86-64 ELF record states it less the bytes from the field
     to the instruction's end, which the CPU adds; a Mach-O one keeps it in
-    the field. A type this does not read stops the check."""
-    known = {"x86_64": ("X86_64_RELOC_SIGNED", "X86_64_RELOC_BRANCH") if apple else ("R_X86_64_PC32", "R_X86_64_PLT32")}
+    the field, less the bytes from the field's end to the instruction's.
+    `X86_64_RELOC_SIGNED_<n>` names n of those bytes, but ld64 and lld add n
+    to both the field and the address they subtract, so the reading is the
+    same as `X86_64_RELOC_SIGNED`'s. A type this does not read stops the
+    check."""
+    known = {"x86_64": ("X86_64_RELOC_SIGNED", "X86_64_RELOC_SIGNED_1", "X86_64_RELOC_SIGNED_2", "X86_64_RELOC_SIGNED_4", "X86_64_RELOC_BRANCH") if apple else ("R_X86_64_PC32", "R_X86_64_PLT32")}
     if arch not in known:
         return addend or 0
     if kind not in known[arch]:
         sys.exit(f"admin/apple-bytes: no reading of an x86_64 {kind} relocation")
-    return field if apple else (addend or 0) + to_end
+    return field + to_end - 4 if apple else (addend or 0) + to_end
 
 
 def resolve(obj, target, offset):
@@ -601,10 +617,15 @@ UNCHECKED = {
     ("aarch64", "chacha20_poly1305_open"): "aws-lc's ChaCha20-Poly1305, which runs without SVE2, where no row covers it",
     ("aarch64", "chacha20_poly1305_seal"): "aws-lc's ChaCha20-Poly1305, which runs without SVE2, where no row covers it",
     ("aarch64", "vg_sha256_compress_sha2"): "PBKDF2-HMAC-SHA256's block function, which no row covers",
+    ("x86_64", "aes_gcm_dec_update_vaes_avx2"): "AES-GCM with VAES, which no row covers",
+    ("x86_64", "aes_gcm_enc_update_vaes_avx2"): "AES-GCM with VAES, which no row covers",
     ("x86_64", "aes_hw_cbc_encrypt"): "AES-CBC, which no row covers",
+    ("x86_64", "aes_hw_ctr32_encrypt_blocks"): "AES-CTR, which no row covers",
     ("x86_64", "bn_mul4x_mont"): "RSA's Montgomery products outside the Karatsuba ones the RSA rows name",
     ("x86_64", "bn_mul_mont_nohw"): "RSA's Montgomery products outside the Karatsuba ones the RSA rows name",
     ("x86_64", "bn_mulx4x_mont"): "RSA's Montgomery products outside the Karatsuba ones the RSA rows name",
+    ("x86_64", "bn_sqr8x_internal"): "RSA's Montgomery products outside the Karatsuba ones the RSA rows name",
+    ("x86_64", "bn_sqr8x_mont"): "RSA's Montgomery products outside the Karatsuba ones the RSA rows name",
     ("x86_64", "bn_sqrx8x_internal"): "RSA's Montgomery products outside the Karatsuba ones the RSA rows name",
     ("x86_64", "bn_sqrx8x_mont"): "RSA's Montgomery products outside the Karatsuba ones the RSA rows name",
     ("x86_64", "chacha20_ctr32_ssse3_4x"): "ChaCha20 without AVX2, which no row covers",

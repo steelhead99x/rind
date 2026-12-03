@@ -4,6 +4,7 @@ public import Rind.Aarch64.Types
 public import Rind.Aarch64.Neon
 public import Rind.Aarch64.PointSelectModel
 public import Rind.Aarch64.AesGcmModel
+public import Rind.Aarch64.ChaCha20NeonModel
 @[expose] public section
 open Aeneas Aeneas.Std Result
 set_option linter.dupNamespace false
@@ -166,19 +167,29 @@ opaque low.aarch64.bignum_neg_p25519.bignum_neg_p25519
 opaque low.aarch64.bignum_cmp_lt.bignum_cmp_lt
   : Slice Std.U64 → Slice Std.U64 → Result Std.U64
 
-/-! Ed25519 verification's half-size check, which no theorem covers yet:
-the multi-scalar multiplication and the field product it needs. -/
-
-opaque low.generic.edwards25519_msm.edwards25519_msm
-  :
-  Array Std.U64 12#usize → Array Std.U64 4#usize → Array (Array Std.U64
-    4#usize) 2#usize → Array (Array Std.U64 16#usize) 2#usize → Result
-    (Array Std.U64 12#usize)
+/-! The point routines and field product Ed25519 verification's half-size
+check runs. Wide cores run these `_alt` routines, which the aarch64
+verification proof composes; `low::aarch64::wide_mux` names them below. -/
 
 opaque low.aarch64.bignum_mul_p25519.bignum_mul_p25519
   :
   Array Std.U64 4#usize → Array Std.U64 4#usize → Array Std.U64 4#usize →
     Result (Array Std.U64 4#usize)
+
+opaque low.aarch64.edwards25519_epadd.edwards25519_epadd
+  :
+  Array Std.U64 16#usize → Array Std.U64 16#usize → Array Std.U64 16#usize
+    → Result (Array Std.U64 16#usize)
+
+opaque low.aarch64.edwards25519_epdouble.edwards25519_epdouble
+  :
+  Array Std.U64 16#usize → Array Std.U64 12#usize → Result (Array Std.U64
+    16#usize)
+
+opaque low.aarch64.edwards25519_pdouble.edwards25519_pdouble
+  :
+  Array Std.U64 12#usize → Array Std.U64 12#usize → Result (Array Std.U64
+    12#usize)
 
 /-! P-256's ECDSA key generation, which the signing theorems model, and its
 PKCS#8 OID, which none states. -/
@@ -595,9 +606,8 @@ opaque low.aarch64.chacha20poly1305.open_aws_lc
   : Std.Array Std.U8 32#usize → Std.Array Std.U8 12#usize → Slice Std.U8 → Slice Std.U8 →
     Result ((Std.Array Std.U8 16#usize) × (Slice Std.U8))
 
-/-! `cipher::ChaCha20`'s routines: pyca/verified-garbage's, behind one
-wrapper each, whose contracts `Rind.Aarch64.VgChaCha20` restates, and rind's
-NEON code, whose contract it takes as the hypothesis `Neon`. -/
+/-! `cipher::ChaCha20`'s pyca/verified-garbage routines, behind one wrapper
+each, whose contracts `Rind.Aarch64.VgChaCha20` restates. -/
 
 opaque low.aarch64.chacha20.VgState.uninit : Result low.aarch64.chacha20.VgState
 
@@ -612,9 +622,6 @@ opaque low.aarch64.chacha20.VgState.apply_neon
 opaque low.aarch64.chacha20.VgState.apply_sve2
   : low.aarch64.chacha20.VgState → low.aarch64.cpu.HaveSve2 → Slice Std.U8 →
     Result (Std.U32 × low.aarch64.chacha20.VgState × (Slice Std.U8))
-
-opaque low.aarch64.chacha20.cipher_neon
-  : Std.Array Std.U32 8#usize → Std.Array Std.U32 4#usize → Slice Std.U8 → Result (Slice Std.U8)
 
 /-! MD5, which no proof covers. -/
 
@@ -700,28 +707,8 @@ opaque low.aarch64.bignum_invsqrt_p25519.bignum_invsqrt_p25519
   Array Std.U64 4#usize → Array Std.U64 4#usize → Result (Std.U64 × (Array
     Std.U64 4#usize))
 
-opaque low.aarch64.bignum_mul_p25519.bignum_mul_p25519
-  :
-  Array Std.U64 4#usize → Array Std.U64 4#usize → Array Std.U64 4#usize →
-    Result (Array Std.U64 4#usize)
-
 opaque low.aarch64.bignum_sqr_p25519.bignum_sqr_p25519
   : Array Std.U64 4#usize → Array Std.U64 4#usize → Result (Array Std.U64 4#usize)
-
-opaque low.aarch64.edwards25519_epadd.edwards25519_epadd
-  :
-  Array Std.U64 16#usize → Array Std.U64 16#usize → Array Std.U64 16#usize →
-    Result (Array Std.U64 16#usize)
-
-opaque low.aarch64.edwards25519_epdouble.edwards25519_epdouble
-  :
-  Array Std.U64 16#usize → Array Std.U64 12#usize → Result (Array Std.U64
-    16#usize)
-
-opaque low.aarch64.edwards25519_pdouble.edwards25519_pdouble
-  :
-  Array Std.U64 12#usize → Array Std.U64 12#usize → Result (Array Std.U64
-    12#usize)
 
 opaque low.aarch64.p521_jadd.p521_jadd
   :
@@ -777,6 +764,33 @@ opaque low.aarch64.ghash_neon_armv8.NeonTable.new
 opaque low.aarch64.ghash_neon_armv8.NeonTable.Insts.CoreCloneClone.clone
   : low.aarch64.ghash_neon_armv8.NeonTable → Result low.aarch64.ghash_neon_armv8.NeonTable
 
+/-! pyca/verified-garbage's AES-192-GCM on cores without SHA-3, whose cell
+`Rind.Aarch64.VgAesGcm`'s axioms give their results. -/
+
+/-- The empty cell for VG's key context. -/
+opaque low.aarch64.aes_gcm_vg.LazyVgKey.new
+  : low.aarch64.cpu.HaveCryptoExt → Result low.aarch64.aes_gcm_vg.LazyVgKey
+
+/-- A copy of the cell, holding its own copy of VG's context if one was made. -/
+opaque low.aarch64.aes_gcm_vg.LazyVgKey.Insts.CoreCloneClone.clone
+  : low.aarch64.aes_gcm_vg.LazyVgKey → Result low.aarch64.aes_gcm_vg.LazyVgKey
+
+/-- Wiping and freeing VG's context, which no proof observes. -/
+opaque low.aarch64.aes_gcm_vg.LazyVgKey.wipe
+  : low.aarch64.aes_gcm_vg.LazyVgKey → Result low.aarch64.aes_gcm_vg.LazyVgKey
+
+opaque low.aarch64.aes_gcm_vg.LazyVgKey.get
+  : low.aarch64.aes_gcm_vg.LazyVgKey → low.aarch64.aes.AesKey192 →
+    Result low.aarch64.aes_gcm_vg.VgKey
+
+opaque low.aarch64.aes_gcm_vg.VgKey.seal
+  : low.aarch64.aes_gcm_vg.VgKey → Std.Array Std.U8 12#usize → Slice Std.U8 → Slice Std.U8 →
+    Result ((Std.Array Std.U8 16#usize) × (Slice Std.U8))
+
+opaque low.aarch64.aes_gcm_vg.VgKey.open
+  : low.aarch64.aes_gcm_vg.VgKey → Std.Array Std.U8 12#usize → Slice Std.U8 → Slice Std.U8 →
+    Std.Array Std.U8 16#usize → Result (Bool × (Slice Std.U8))
+
 /-- x86_64's AVX-512 IFMA X25519 and Ed25519, which no aarch64 CPU runs, and
 which the proofs here take as not running. -/
 opaque low.aarch64.curve25519_ifma.Curve25519Ifma.check : Result (Option low.aarch64.curve25519_ifma.Curve25519Ifma)
@@ -792,5 +806,20 @@ opaque low.aarch64.curve25519_ifma.Curve25519Ifma.ed25519_verify
   : low.aarch64.curve25519_ifma.Curve25519Ifma → Array Std.U8 32#usize → Slice Std.U8 → Array Std.U8 64#usize → Result Bool
 
 opaque low.aarch64.curve25519_ifma.Curve25519Ifma.Insts.CoreCloneClone.clone : low.aarch64.curve25519_ifma.Curve25519Ifma → Result low.aarch64.curve25519_ifma.Curve25519Ifma
+
+/-- x86_64's AVX-IFMA X25519 and Ed25519 verification, which no aarch64 CPU
+runs, and which the proofs here take as not running. -/
+opaque low.aarch64.curve25519_avx_ifma.Curve25519AvxIfma.check : Result (Option low.aarch64.curve25519_avx_ifma.Curve25519AvxIfma)
+
+opaque low.aarch64.curve25519_avx_ifma.Curve25519AvxIfma.ed25519_verify
+  : low.aarch64.curve25519_avx_ifma.Curve25519AvxIfma → Array Std.U8 32#usize → Slice Std.U8 → Array Std.U8 64#usize → Result Bool
+
+opaque low.aarch64.curve25519_avx_ifma.Curve25519AvxIfma.Insts.CoreCloneClone.clone : low.aarch64.curve25519_avx_ifma.Curve25519AvxIfma → Result low.aarch64.curve25519_avx_ifma.Curve25519AvxIfma
+
+/-- `high::ecdsa::der_to_fixed`, DER ECDSA signatures' decoding, which every
+target runs as the same Rust and so translates once, in `Rind.Der`, where
+`Rind.Der.EcdsaSig` proves it. -/
+def high.ecdsa.der_to_fixed : Slice Std.U8 → Slice Std.U8 → Result (Bool × Slice Std.U8) :=
+  rind.der.high.ecdsa.der_to_fixed
 
 end rind.aarch64

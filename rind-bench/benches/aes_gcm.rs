@@ -11,7 +11,7 @@ mod ossl_aead;
 use std::hint::black_box;
 
 #[cfg(not(target_arch = "xtensa"))]
-use common::{AEAD_ROWS, Aead, Dit, QUIC_AAD, dit};
+use common::{AEAD_ROWS, Aead, Buf, Dit, QUIC_AAD, dit};
 
 #[cfg(not(target_arch = "xtensa"))]
 const NONCE: [u8; 12] = [0; 12];
@@ -82,7 +82,7 @@ fn test_rind_aes_gcm(key: &rind::aead::Key, nonce: &[u8; 12], aad: &[u8], buf: &
 struct Seal<K> {
     key: K,
     aad: &'static [u8],
-    buf: Vec<u8>,
+    buf: Buf,
 }
 
 #[cfg(not(target_arch = "xtensa"))]
@@ -106,7 +106,7 @@ impl<K> Seal<K> {
 struct Open<K> {
     key: K,
     aad: &'static [u8],
-    buf: Vec<u8>,
+    buf: Buf,
     stride: usize,
 }
 
@@ -121,7 +121,7 @@ impl<K> Open<K> {
         make: impl FnOnce([u8; 16]) -> K,
     ) -> Self {
         let stride = row.len().next_multiple_of(4096);
-        let mut buf = vec![0; stride + row.len()];
+        let mut buf = Buf::zeros(stride + row.len());
         let tag = rind::aead::Key::new(alg, key)
             .unwrap()
             .seal_in_place_separate_tag(
@@ -351,7 +351,7 @@ macro_rules! seal {
             ::libcrux_aes::$libcrux,
             ::libcrux_aes::$libcrux_nonce,
             ::libcrux_aes::$libcrux_tag,
-            Vec<u8>,
+            Buf,
         );
 
         /// libcrux seals out of place, into a ciphertext buffer of its own.

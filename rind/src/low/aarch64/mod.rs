@@ -13,6 +13,7 @@ pub(crate) mod aes256_gcm_enc_alt;
 pub(crate) mod aes_cbc;
 pub(crate) mod aes_ctr;
 pub(crate) mod aes_gcm;
+pub(crate) mod aes_gcm_vg;
 pub(crate) mod argon2;
 pub(crate) mod bignum_add;
 pub(crate) mod bignum_add_p25519;
@@ -85,6 +86,7 @@ pub(crate) mod cpu;
 #[cfg_attr(coverage_nightly, coverage(off))]
 #[path = "../arm/ct_qemu.rs"]
 pub(crate) mod ct_qemu;
+pub(crate) mod curve25519_avx_ifma;
 pub(crate) mod curve25519_ifma;
 pub(crate) mod curve25519_x25519;
 pub(crate) mod curve25519_x25519_narrow;

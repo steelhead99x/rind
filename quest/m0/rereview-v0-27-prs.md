@@ -74,6 +74,4 @@ Steps:
    merged PR that lands a fix (both direct fixes and fixes for follow-up
    quests), where Quest's breakage tracker reads it.
 
-## Waiting
-
-- kixel-ai/quest: `v0.30.0` (the 7-rung reviewer ladder from https://github.com/kixel-ai/quest/pull/957) is published, this repository has merged `chore: bump quest to v0.30.0`, and every reviewer host's installed `quest` binary is confirmed at `>= v0.30.0`. Check `flake.lock` and `quest --version` on each reviewer host.
+Settled 2026-12-02 (/quest-run): the window's upper bound is met. `flake.lock` pins quest `a54b3b0`, which is ahead of `v0.30.0`, and every reviewer host (desktop, fedora, nixos, mini, kixtop) runs `a54b3b0`, with windows on `0.32.1`.

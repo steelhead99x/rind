@@ -795,6 +795,8 @@ impl<G: Group> Key<G> {
     }
 
     fn to_scalar(&self) -> Scalar {
+        let _entry = Entry::new_secret();
+        Entry::assert_secret_held();
         Scalar(scalar_bytes::<G>(&self.k))
     }
 

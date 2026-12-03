@@ -94,6 +94,8 @@ fn test_rind_chacha(
 /// call times the cipher alone, without an allocation or a copy of the
 /// input. Its room for rind's appended tag keeps sealing from reallocating.
 #[cfg(not(target_arch = "xtensa"))]
+/// A `Vec`, which rind appends to, so unlike a `common::Buf` it starts wherever
+/// the allocator puts it.
 struct Seal<K> {
     key: K,
     aad: &'static [u8],

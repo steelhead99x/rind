@@ -8,9 +8,10 @@ open Aeneas Aeneas.Std Result rind.vale rind.simd rind.modes
 The public CTR and CBC APIs, from `Rind.X86_64.AesModesLow`'s theorems about
 the low-level modes alone: `expand_key_mode_spec`, `dec_key_new_mode_spec`,
 `aes_ctr_apply_spec`, `aes_cbc_encrypt_spec`, and `aes_cbc_decrypt_spec`, and
-the predicates `ModeKeyIs` and `ModeDecKeyIs`. `admin/prove` writes the
-aarch64 copy of this file, whose `Rind.Aarch64.AesModesLow` proves the same
-names on that target.
+the predicates `ModeKeyIs` and `ModeDecKeyIs`, and `AesModesBuild`, which
+the theorems that run a mode take. `admin/prove` writes the aarch64 copy of
+this file, whose `Rind.Aarch64.AesModesLow` proves the same names on that
+target, where `AesModesBuild` is `True`.
 -/
 
 namespace rind.x86_64
@@ -69,14 +70,14 @@ routine needs the blocks' byte count to fit a `usize` and on aarch64 it does
 not, so the first form applies on one target and the second on the other. -/
 theorem cbc_encrypt_low (alg : Algorithm) (key : List (BitVec 8)) (k : low.x86_64.aes.AesKey)
     (hk : ModeKeyIs alg key k) (iv : Std.Array U8 16#usize) (blocks : Slice (Std.Array U8 16#usize))
-    (hn : 16 * blocks.length ≤ Usize.max) :
+    (hn : 16 * blocks.length ≤ Usize.max) (hbuild : AesModesBuild) :
     low.x86_64.aes_cbc.encrypt k iv blocks ⦃ r => r.length = blocks.length ∧
       bvs (r.val.flatMap (·.val)) = cbcEncrypt alg key (bvs iv.val) (bvs (blocks.val.flatMap (·.val))) ⦄ := by
   have h : low.x86_64.aes_cbc.encrypt k iv blocks ⦃ r =>
       r.val.flatMap (fun b => bvs b.val) =
         cbcEncrypt alg key (bvs iv.val) (blocks.val.flatMap fun b => bvs b.val) ⦄ := by
     first
-    | exact aes_cbc_encrypt_spec alg key k hk iv blocks hn
+    | exact aes_cbc_encrypt_spec alg key k hk iv blocks hn hbuild
     | exact aes_cbc_encrypt_spec alg key k hk iv blocks
   apply WP.spec_mono h
   intro r hr
@@ -92,14 +93,14 @@ theorem cbc_encrypt_low (alg : Algorithm) (key : List (BitVec 8)) (k : low.x86_6
 `cbc_encrypt_low`. -/
 theorem cbc_decrypt_low (alg : Algorithm) (key : List (BitVec 8)) (k : low.x86_64.aes.AesDecKey)
     (hk : ModeDecKeyIs alg key k) (iv : Std.Array U8 16#usize) (blocks : Slice (Std.Array U8 16#usize))
-    (hn : 16 * blocks.length ≤ Usize.max) :
+    (hn : 16 * blocks.length ≤ Usize.max) (hbuild : AesModesBuild) :
     low.x86_64.aes_cbc.decrypt k iv blocks ⦃ r => r.length = blocks.length ∧
       bvs (r.val.flatMap (·.val)) = cbcDecrypt alg key (bvs iv.val) (bvs (blocks.val.flatMap (·.val))) ⦄ := by
   have h : low.x86_64.aes_cbc.decrypt k iv blocks ⦃ r =>
       r.val.flatMap (fun b => bvs b.val) =
         cbcDecrypt alg key (bvs iv.val) (blocks.val.flatMap fun b => bvs b.val) ⦄ := by
     first
-    | exact aes_cbc_decrypt_spec alg key k hk iv blocks hn
+    | exact aes_cbc_decrypt_spec alg key k hk iv blocks hn hbuild
     | exact aes_cbc_decrypt_spec alg key k hk iv blocks
   apply WP.spec_mono h
   intro r hr
@@ -208,7 +209,7 @@ theorem as_chunks16 (N : Usize) (hN : N.val = 16) (s : Slice U8) :
 
 /-- CBC encryption of whole blocks: refused unless the buffer is whole
 blocks, and otherwise SP 800-38A's CBC encryption of it. -/
-theorem aes_cbc_encrypt_blocks_spec (h : RunsAesHw) (alg : Algorithm) (key : List (BitVec 8))
+theorem aes_cbc_encrypt_blocks_spec (h : RunsAesHw) (hbuild : AesModesBuild) (alg : Algorithm) (key : List (BitVec 8))
     (k : mid.aes_cbc.AesCbcEncryptingKey) (hk : ModeKeyIs alg key k.key) (iv : mid.aes_cbc.CbcIv)
     (in_out : Slice U8) :
     k.encrypt_blocks iv in_out ⦃ r =>
@@ -231,7 +232,7 @@ theorem aes_cbc_encrypt_blocks_spec (h : RunsAesHw) (alg : Algorithm) (key : Lis
     have hd : decide (rest.val.length = 0) = true := decide_eq_true (by omega)
     simp only [hd, h16, ↓reduceIte]
     refine WP.spec_bind (WP.spec_bind (cbc_encrypt_low alg key k.key hk iv blocks
-      (by show 16 * blocks.val.length ≤ Usize.max; omega)) (fun b hb => (WP.spec_ok _).2 hb)) ?_
+      (by show 16 * blocks.val.length ≤ Usize.max; omega) hbuild) (fun b hb => (WP.spec_ok _).2 hb)) ?_
     rintro blocks1 ⟨hl1, henc⟩
     have hl1' : blocks1.val.length = blocks.val.length := hl1
     refine (WP.spec_ok _).2 ⟨rfl, ?_⟩
@@ -244,7 +245,7 @@ theorem aes_cbc_encrypt_blocks_spec (h : RunsAesHw) (alg : Algorithm) (key : Lis
 
 /-- CBC decryption of whole blocks: refused unless the buffer is whole
 blocks, and otherwise SP 800-38A's CBC decryption of it. -/
-theorem aes_cbc_decrypt_blocks_spec (h : RunsAesHw) (alg : Algorithm) (key : List (BitVec 8))
+theorem aes_cbc_decrypt_blocks_spec (h : RunsAesHw) (hbuild : AesModesBuild) (alg : Algorithm) (key : List (BitVec 8))
     (k : mid.aes_cbc.AesCbcDecryptingKey) (hk : ModeDecKeyIs alg key k.key) (iv : Std.Array U8 16#usize)
     (in_out : Slice U8) :
     k.decrypt_blocks iv in_out ⦃ r =>
@@ -267,7 +268,7 @@ theorem aes_cbc_decrypt_blocks_spec (h : RunsAesHw) (alg : Algorithm) (key : Lis
     have hd : decide (rest.val.length = 0) = true := decide_eq_true (by omega)
     simp only [hd, h16, ↓reduceIte]
     apply WP.spec_bind (cbc_decrypt_low alg key k.key hk iv blocks
-      (by show 16 * blocks.val.length ≤ Usize.max; omega))
+      (by show 16 * blocks.val.length ≤ Usize.max; omega) hbuild)
     rintro blocks1 ⟨hl1, hdec⟩
     have hl1' : blocks1.val.length = blocks.val.length := hl1
     refine (WP.spec_ok _).2 ⟨rfl, ?_⟩
@@ -279,11 +280,6 @@ theorem aes_cbc_decrypt_blocks_spec (h : RunsAesHw) (alg : Algorithm) (key : Lis
     simp only [hd, h16, Bool.false_eq_true, ↓reduceIte, WP.spec_ok, hid']
 
 /-! ## The PKCS#7 check -/
-
-theorem setSlice!_zero {α : Type _} (s s' : List α) (h : s'.length ≤ s.length) :
-    s.setSlice! 0 s' = s' ++ s.drop s'.length := by
-  simp only [List.setSlice!, List.take_zero, List.nil_append, Nat.sub_zero, Nat.min_eq_left h,
-    List.take_length, Nat.zero_add]
 
 /-- PKCS#7 unpadding of bytes ending in a 16-byte block reads only that block. -/
 theorem pkcs7Unpad_last (pre l : List (BitVec 8)) (h16 : l.length = 16) :
@@ -436,7 +432,7 @@ theorem decrypt_loop_spec (last : Std.Array U8 16#usize) (pad bad : U8) :
 one, decrypts; if its padding is good, the result is the message, and the
 buffer holds the decryption with the message part written back; if not,
 decryption fails and the buffer is zeroed. Any other buffer fails unchanged. -/
-theorem aes_cbc_decrypting_key_decrypt_spec (h : RunsAesHw) (alg : Algorithm) (key : List (BitVec 8))
+theorem aes_cbc_decrypting_key_decrypt_spec (h : RunsAesHw) (hbuild : AesModesBuild) (alg : Algorithm) (key : List (BitVec 8))
     (k : mid.aes_cbc.AesCbcDecryptingKey) (hk : ModeDecKeyIs alg key k.key) (iv : Std.Array U8 16#usize)
     (in_out : Slice U8) :
     k.decrypt iv in_out ⦃ r back =>
@@ -475,7 +471,7 @@ theorem aes_cbc_decrypting_key_decrypt_spec (h : RunsAesHw) (alg : Algorithm) (k
   have hd0 : decide (blocks.val.length = 0) = false := decide_eq_false (by omega)
   simp only [hd0, Bool.false_eq_true, ↓reduceIte]
   apply WP.spec_bind (cbc_decrypt_low alg key k.key hk iv blocks
-    (by show 16 * blocks.val.length ≤ Usize.max; omega))
+    (by show 16 * blocks.val.length ≤ Usize.max; omega) hbuild)
   rintro blocks1 ⟨hl1, hdec⟩
   have hl1' : blocks1.val.length = blocks.val.length := hl1
   rw [hf', List.take_of_length_le (by omega)] at hdec
@@ -552,7 +548,7 @@ theorem aes_cbc_decrypting_key_decrypt_spec (h : RunsAesHw) (alg : Algorithm) (k
         length_flatMap16]
     · simp only [Slice.length] at hs'
       show bvs (imb s').val = _
-      rw [himb, setSlice!_zero _ _ (by rw [hol, hs', hsl]; show len.val ≤ _; omega), ← hbo]
+      rw [himb, spec.setSlice!_zero _ _ (by rw [hol, hs', hsl]; show len.val ≤ _; omega), ← hbo]
       simp only [bvs, List.map_append, List.map_drop, List.length_take, List.length_map,
         length_flatMap16]
       congr 2
@@ -683,7 +679,7 @@ theorem cbc_vec_extend_spec (v : alloc.vec.Vec U8) (s : Slice U8) (h : v.val.len
 /-- CBC encryption of a `Vec<u8>`: it always succeeds, since padding grows a
 vector to whole blocks, and the vector becomes SP 800-38A's CBC encryption
 of its PKCS#7 padding. -/
-theorem aes_cbc_encrypt_vec_spec (h : RunsAesHw) (alg : Algorithm) (key : List (BitVec 8))
+theorem aes_cbc_encrypt_vec_spec (h : RunsAesHw) (hbuild : AesModesBuild) (alg : Algorithm) (key : List (BitVec 8))
     (k : mid.aes_cbc.AesCbcEncryptingKey) (hk : ModeKeyIs alg key k.key) (iv : mid.aes_cbc.CbcIv)
     (in_out : alloc.vec.Vec U8) (hroom : in_out.val.length + 16 ≤ Usize.max) :
     k.encrypt (alloc.vec.Vec.Insts.CoreConvertAsMutSlice U8 alloc.alloc.Global)
@@ -718,7 +714,7 @@ theorem aes_cbc_encrypt_vec_spec (h : RunsAesHw) (alg : Algorithm) (key : List (
   have hwl : w.slice.val.length = in_out.val.length + (16 - in_out.val.length % 16) := by
     rw [hwv, List.length_append, List.length_replicate, hpad']
   have hw16 : w.slice.val.length % 16 = 0 := by rw [hwl]; omega
-  apply WP.spec_bind (aes_cbc_encrypt_blocks_spec h alg key k hk iv w.slice)
+  apply WP.spec_bind (aes_cbc_encrypt_blocks_spec h hbuild alg key k hk iv w.slice)
   rintro ⟨r, s3⟩ hr
   have hw16' : w.slice.length % 16 = 0 := hw16
   simp only [hw16', ↓reduceIte] at hr
@@ -974,7 +970,7 @@ theorem sat_cast_val (x : Usize) :
 counter covers without carrying: each XORs CTR's keystream for its offset
 into the buffer, which `back` writes after what came before. -/
 theorem apply_keystream_loop_spec (alg : Algorithm) (key : List (BitVec 8)) (m : Nat) (hm : m ≤ 128)
-    (ak : low.x86_64.aes.AesKey) (hak : ModeKeyIs alg key ak) (counter_mask word_mask : U128)
+    (ak : low.x86_64.aes.AesKey) (hak : ModeKeyIs alg key ak) (hbuild : AesModesBuild) (counter_mask word_mask : U128)
     (hcm : counter_mask.val = 2 ^ m - 1) (hwm : word_mask.val = 2 ^ min m 32 - 1)
     (t0 data : List (BitVec 8)) (N : Nat) (hN : data.length = N)
     (back : Slice U8 → Slice U8) (block : U128) (rest : Slice U8)
@@ -1083,7 +1079,9 @@ theorem apply_keystream_loop_spec (alg : Algorithm) (key : List (BitVec 8)) (m :
     refine WP.spec_bind (try_from4_spec _ (by rfl) cs (by rw [hcs, List.length_drop, hsl16, hbl])) ?_
     rintro r1 ⟨a, rfl, hav⟩
     simp only [core.result.Result.unwrap, bind_ok]
-    apply WP.spec_bind (aes_ctr_apply_spec alg key ak hak nonce _ segment)
+    first
+    | apply WP.spec_bind (aes_ctr_apply_spec alg key ak hak nonce _ segment hbuild)
+    | apply WP.spec_bind (aes_ctr_apply_spec alg key ak hak nonce _ segment)
     intro segment1 hseg1v
     simp only [core.convert.IntoFrom.into, core.convert.FromU128U64, bind_ok, lift]
     refine (WP.spec_ok _).2 ?_
@@ -1147,7 +1145,7 @@ theorem apply_keystream_loop_spec (alg : Algorithm) (key : List (BitVec 8)) (m :
 unchanged, when the buffer has more blocks than the counter's `m` bits can
 count; otherwise the buffer becomes SP 800-38A's CTR mode of it, from the
 counter block, counting over its low `m` bits. -/
-theorem aes_ctr_apply_keystream_spec (h : RunsAesHw) (alg : Algorithm) (key : List (BitVec 8)) (m : Nat)
+theorem aes_ctr_apply_keystream_spec (h : RunsAesHw) (hbuild : AesModesBuild) (alg : Algorithm) (key : List (BitVec 8)) (m : Nat)
     (c : mid.aes.AesCtr) (hc : AesCtrIs alg key m c) (counter_block : Std.Array U8 16#usize)
     (inout : Slice U8) :
     c.apply_keystream counter_block inout ⦃ r =>
@@ -1184,7 +1182,7 @@ theorem aes_ctr_apply_keystream_spec (h : RunsAesHw) (alg : Algorithm) (key : Li
         core.convert.num.FromU128U32.from_val_eq, show (core.num.U32.MAX).val = 2 ^ 32 - 1 by decide,
         Nat.and_two_pow_sub_one_eq_mod, show c.counter_mask.bv.toNat = c.counter_mask.val from rfl, hcm,
         word_mask_eq]
-    refine WP.spec_bind (apply_keystream_loop_spec alg key m hm c.key hk c.counter_mask _ hcm hwm
+    refine WP.spec_bind (apply_keystream_loop_spec alg key m hm c.key hk hbuild c.counter_mask _ hcm hwm
       (bvs counter_block.val) (bvs inout.val) inout.val.length (by simp [bvs]) (fun s => s)
       (core.num.U128.from_be_bytes counter_block) inout (by simp [bvs]) (le_refl _) ?_ ?_) ?_
     · intro _

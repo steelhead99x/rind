@@ -3,12 +3,14 @@
 //! registers, and the errors it raises on OpenSSL's queue.
 
 use core::ffi::{CStr, c_char, c_int, c_uint, c_void};
+use core::ptr::NonNull;
 use std::ffi::CString;
 use std::sync::Arc;
 
 use crate::ffi::{
-    Algorithm, CORE_GET_PARAMS, CORE_NEW_ERROR, CORE_VSET_ERROR, Callback, CoreGetParams,
-    CoreHandle, CoreNewError, CoreVsetError, Dispatch, INTEGER, Item, OP_KEM, OP_KEYEXCH,
+    Algorithm, CORE_GET_PARAMS, CORE_NEW_ERROR, CORE_VSET_ERROR, CRYPTO_SECURE_CLEAR_FREE,
+    CRYPTO_SECURE_MALLOC, Callback, CoreGetParams, CoreHandle, CoreNewError, CoreVsetError,
+    CryptoSecureClearFree, CryptoSecureMalloc, Dispatch, INTEGER, Item, OP_KEM, OP_KEYEXCH,
     OP_KEYMGMT, OP_SIGNATURE, PROVIDER_GET_CAPABILITIES, PROVIDER_GET_PARAMS,
     PROVIDER_GET_REASON_STRINGS, PROVIDER_GETTABLE_PARAMS, PROVIDER_QUERY_OPERATION,
     PROVIDER_TEARDOWN, Param, ProviderGetCapabilities, ProviderGetParams, ProviderGetReasonStrings,
@@ -18,11 +20,13 @@ use crate::params::ParamsMut;
 use crate::{ec, ecdh, ecdsa, ed25519, ml_dsa, ml_kem, x25519};
 
 /// One activation of the provider, in one OpenSSL library context: the
-/// core's handle and the functions that raise errors through it.
+/// core's handle and the functions it calls.
 pub(crate) struct Provider {
     handle: *const CoreHandle,
     new_error: CoreNewError,
     vset_error: CoreVsetError,
+    secure_malloc: CryptoSecureMalloc,
+    secure_clear_free: CryptoSecureClearFree,
     /// Whether the configuration section sets `ec = 1`, which registers the
     /// `EC` key type, ECDSA, and ECDH.
     ec: bool,
@@ -47,16 +51,46 @@ impl Provider {
             _: *mut c_void,
         ) {
         }
+        unsafe extern "C" fn secure_malloc(_: usize, _: *const c_char, _: c_int) -> *mut c_void {
+            core::ptr::null_mut()
+        }
+        unsafe extern "C" fn secure_clear_free(
+            _: *mut c_void,
+            _: usize,
+            _: *const c_char,
+            _: c_int,
+        ) {
+        }
         Arc::new(Self {
             handle: core::ptr::null(),
             new_error,
             vset_error,
+            secure_malloc,
+            secure_clear_free,
             ec: true,
         })
     }
 }
 
 impl Provider {
+    /// Copies private bytes into the heap OpenSSL uses for secure parameters.
+    pub(crate) fn secure_copy(&self, bytes: &[u8]) -> Option<SecureBytes> {
+        let len = bytes.len();
+        // SAFETY: this is OpenSSL's allocator. A non-null result owns len bytes.
+        let ptr = unsafe { (self.secure_malloc)(len, c"rind-openssl".as_ptr(), 0) };
+        let Some(ptr) = NonNull::new(ptr.cast::<u8>()) else {
+            self.raise(Reason::Failed, "cannot allocate private key export");
+            return None;
+        };
+        // SAFETY: ptr is a fresh allocation of len bytes, disjoint from bytes.
+        unsafe { core::ptr::copy_nonoverlapping(bytes.as_ptr(), ptr.as_ptr(), len) };
+        Some(SecureBytes {
+            ptr,
+            len,
+            clear_free: self.secure_clear_free,
+        })
+    }
+
     /// Raises `reason` on the calling thread's error queue, with `detail`.
     pub(crate) fn raise(&self, reason: Reason, detail: &str) {
         raise(self.handle, self.new_error, self.vset_error, reason, detail);
@@ -89,6 +123,41 @@ impl Provider {
             }
             Err(Failure::Quiet) => 0,
         }
+    }
+}
+
+/// Private export bytes that OpenSSL wipes and frees when the callback returns.
+pub(crate) struct SecureBytes {
+    ptr: NonNull<u8>,
+    len: usize,
+    clear_free: CryptoSecureClearFree,
+}
+
+impl SecureBytes {
+    /// The owned bytes, which EC exports in native byte order.
+    pub(crate) fn as_mut_slice(&mut self) -> &mut [u8] {
+        // SAFETY: secure_copy initialized len bytes, owned exclusively by self.
+        unsafe { core::slice::from_raw_parts_mut(self.ptr.as_ptr(), self.len) }
+    }
+
+    /// A read-only parameter whose data stays valid until this allocation drops.
+    pub(crate) fn param(&self, name: &'static CStr, data_type: c_uint) -> Param {
+        Param::value(name, data_type, self.ptr.as_ptr().cast(), self.len)
+    }
+}
+
+impl Drop for SecureBytes {
+    fn drop(&mut self) {
+        // SAFETY: ptr is the allocation from the paired secure_malloc. This
+        // also wipes it when OpenSSL is using its ordinary heap.
+        unsafe {
+            (self.clear_free)(
+                self.ptr.as_ptr().cast(),
+                self.len,
+                c"rind-openssl".as_ptr(),
+                0,
+            )
+        };
     }
 }
 
@@ -195,6 +264,7 @@ pub(crate) unsafe fn init(
     provctx: *mut *mut c_void,
 ) -> c_int {
     let (mut new_error, mut vset_error, mut get_params) = (None, None, None);
+    let (mut secure_malloc, mut secure_clear_free) = (None, None);
     let mut at = core;
     while !at.is_null() {
         // SAFETY: the core's table runs to an entry with id 0.
@@ -220,14 +290,28 @@ pub(crate) unsafe fn init(
                         core::mem::transmute::<unsafe extern "C" fn(), CoreGetParams>(function),
                     )
                 }
+                (CRYPTO_SECURE_MALLOC, Some(function)) => {
+                    secure_malloc = Some(core::mem::transmute::<
+                        unsafe extern "C" fn(),
+                        CryptoSecureMalloc,
+                    >(function))
+                }
+                (CRYPTO_SECURE_CLEAR_FREE, Some(function)) => {
+                    secure_clear_free = Some(core::mem::transmute::<
+                        unsafe extern "C" fn(),
+                        CryptoSecureClearFree,
+                    >(function))
+                }
                 _ => {}
             }
         }
         // SAFETY: the table has not ended.
         at = unsafe { at.add(1) };
     }
-    // Every OpenSSL 3 core offers both.
-    let (Some(new_error), Some(vset_error)) = (new_error, vset_error) else {
+    // Every OpenSSL 3 core offers these functions.
+    let (Some(new_error), Some(vset_error), Some(secure_malloc), Some(secure_clear_free)) =
+        (new_error, vset_error, secure_malloc, secure_clear_free)
+    else {
         return 0;
     };
     let ec = match config_flag(handle, get_params, c"ec") {
@@ -247,6 +331,8 @@ pub(crate) unsafe fn init(
         handle,
         new_error,
         vset_error,
+        secure_malloc,
+        secure_clear_free,
         ec,
     });
     // SAFETY: the core passes both outputs to write.

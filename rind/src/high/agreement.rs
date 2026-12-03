@@ -335,6 +335,7 @@ impl<K: Agree> Keyed<K> {
     }
 
     fn to_scalar<'a>(&self, output: &'a mut [u8]) -> Result<&'a [u8], Error> {
+        low::Entry::assert_secret_held();
         (self.ops.get().to_scalar)(&self.key, output)
     }
 }

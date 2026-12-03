@@ -12,6 +12,9 @@ name: Queue (pull request)
 # adds a suite of the workflow a merge group is judged by, so none can hide a
 # group's contexts.
 # It runs nothing from the PR, and only a maintainer's pick enters the queue.
+# Accepted risk: a fork PR whose head is a live group's public commit reports
+# these skipped contexts on it and can pass the group unbuilt, but a group holds
+# only picked PRs, so that lands them untested: griefing, not injection.
 on:
   # Not `pull_request`: GitHub holds a fork's `pull_request` runs for approval
   # on every push and starts none on a PR with a merge conflict, so the head
@@ -33,39 +36,10 @@ permissions:
 # group without cancel-in-progress cancels a pending run.
 
 jobs:
-  # A merge group's commit is public on its gh-readonly-queue/ branch while the
-  # group builds, so anyone can push it as a fork PR's head. Both workflows
-  # report the same contexts, so the skipped ones that PR's run reports would
-  # pass the group unbuilt. The queue reads a group's checks only while that
-  # branch exists. This fails on such a head, so the build call below skips and
-  # reports neither context.
-  guard:
-    name: Queue guard
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      # Takes nothing from the PR but its head SHA, through the environment.
-      - name: Refuse a merge group's commit
-        env:
-          GH_TOKEN: ${{ github.token }}
-          REPO: ${{ github.repository }}
-          SHA: ${{ github.event.pull_request.head.sha }}
-        run: |
-          set -euo pipefail
-          heads=$(gh api "repos/$REPO/commits/$SHA/branches-where-head" --jq '.[].name') || {
-            echo "::error::could not read which branches $SHA heads; re-run this job, or edit the PR, to report the required contexts" >&2
-            exit 1
-          }
-          if grep -q '^gh-readonly-queue/' <<<"$heads"; then
-            echo "::error::$SHA heads a merge queue branch; refusing to report its required contexts" >&2
-            exit 1
-          fi
-
   # Named as queue.yml's call, so its jobs report the same contexts. Its jobs
   # skip on a pull request without a runner, so the call checks out and runs
   # nothing from the PR, and holds only read access. It calls main's copy, as
   # queue.yml does; see queue-build.yml.
   build:
     name: Queue build
-    needs: guard
     uses: kixel-ai/rind/.github/workflows/queue-build.yml@main

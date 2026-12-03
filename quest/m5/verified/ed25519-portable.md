@@ -14,5 +14,5 @@ Planned with the maintainer on 2026-11-27 (`/quest-run`), from [kixel-ai/rind#11
 
 ## Related
 
-- [armv7's Curve25519](/quest/m5/verified-armv7/curve25519.md) - the armv7 Ed25519 proof this reuses
+- [armv7's Ed25519](/quest/m5/verified-armv7/curve25519.md) - the armv7 Ed25519 proof this reuses
 - [The portable backend's X25519](/quest/m5/verified/x25519-portable.md) - the same reuse for X25519

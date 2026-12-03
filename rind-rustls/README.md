@@ -82,6 +82,8 @@ What does not yet run in the module, so `CryptoProvider::fips()` is `false`:
 - Signature verification, and the signing keys `KeyProvider` loads.
 - The TLS 1.2 suites, which report `fips() == false` and are not offered by default: the module seals only TLS 1.3 records. They stay available when named, running outside the module, as the ChaCha20-Poly1305 suites do. rustls's aws-lc-rs provider counts its TLS 1.2 AES-GCM suites as FIPS.
 
+QUIC multipath (draft-ietf-quic-multipath) under `fips`: the AES-GCM suites' packet keys seal on path 0 only, since the module's TLS 1.3 IV construction cannot form another path's nonce, and refuse to seal on any other path. They open on any path. Without `fips`, and for ChaCha20-Poly1305, every path seals. [A rind-fips quest](../quest/m4/fips/quic-multipath-sealing.md) plans sealing on every path inside the module.
+
 ## WebAssembly
 
 rind-rustls builds for `wasm32-wasip2`, where CI runs its tests under

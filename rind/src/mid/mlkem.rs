@@ -450,16 +450,23 @@ impl<P: Params> DecapKey<P> {
         // The encapsulation key and its hash are public.
         low::ct::public_slice(&rest[..64]);
         low::ct::public_slice(t_hat);
-        let reduced = |bytes: &[u8]| {
-            let mut encoded = Encoded::<P>::filled([0; 384]);
-            encoded.as_mut().as_flattened_mut().copy_from_slice(bytes);
-            let decoded = Coeffs::<P::Vector, Ntt>::from_bytes(&encoded);
-            ct_equal(decoded.to_bytes().as_ref().as_flattened(), bytes)
-        };
-        if !(reduced(t_hat) && low::ct::into_public(reduced(dk_pke))) {
+        if !(Self::reduced(t_hat) && low::ct::into_public(Self::reduced(dk_pke))) {
             return Err(KeyFormatError::MlKemModulus.into());
         }
-        Self::from_bytes_mitigated(dk).ok_or_else(|| KeyFormatError::MismatchedPublicKey.into())
+        match Self::from_bytes_mitigated(dk) {
+            Some(key) => Ok(key),
+            None => Err(KeyFormatError::MismatchedPublicKey.into()),
+        }
+    }
+
+    /// Whether every coefficient of the vector whose 12-bit encoding is
+    /// `bytes` is below q, so that `ByteEncode_12(ByteDecode_12(bytes))` is
+    /// `bytes`, compared in constant time since `bytes` may be secret.
+    fn reduced(bytes: &[u8]) -> bool {
+        let mut encoded = Encoded::<P>::filled([0; 384]);
+        encoded.as_mut().as_flattened_mut().copy_from_slice(bytes);
+        let decoded = Coeffs::<P::Vector, Ntt>::from_bytes(&encoded);
+        ct_equal(decoded.to_bytes().as_ref().as_flattened(), bytes)
     }
 
     pub(crate) fn keygen_internal(seed: &[u8; 64]) -> Self {
@@ -1847,12 +1854,6 @@ mod tests {
                 };
                 let ciphertext = || Ciphertext::<P>::from_slice(&test.hex("c")).unwrap();
                 match (group.str("function"), group.str("keyFormat")) {
-                    ("encapsulation", "none") => {
-                        let m = Message(test.hex("m").try_into().unwrap());
-                        let (k, c) = ek().unwrap().encaps_internal(m);
-                        assert_eq!(low::ct::into_public(*k.as_ref()), &test.hex("k")[..]);
-                        assert_eq!(c.as_ref(), &test.hex("c")[..]);
-                    }
                     ("decapsulation", "seed") => {
                         let dk = DecapKey::<P>::keygen_internal(&acvp_seed(test));
                         assert_eq!(
@@ -1891,6 +1892,11 @@ mod tests {
 
         let mut sets = Vec::new();
         for group in acvp("ML-KEM-encapDecap-FIPS203-tr1") {
+            // `high::kem::acvp_encapsulation_through_the_public_message`
+            // replays the encapsulation groups through `kem::Message`.
+            if group.str("function") == "encapsulation" {
+                continue;
+            }
             let set = group.str("parameterSet");
             match set {
                 "ML-KEM-512" => check::<MlKem512>(&group),

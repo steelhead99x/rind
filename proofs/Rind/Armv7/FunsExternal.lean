@@ -34,6 +34,18 @@ def low.generic.zeroise.zeroise {T : Type _} (_ZeroableInst : low.generic.zerois
     (v : Slice T) : Result (Slice T) :=
   ok (low.generic.zeroise.wiped v)
 
+/-! aws-lc's SHA-256 routines, behind their Rust wrappers, which
+`Rind.Armv7.Sha256Entry` states. -/
+
+opaque low.arm.sha_armv4.sha256_compress_hw
+  : low.arm.cpu.HaveCryptoExt → Array Std.U32 8#usize → Slice Std.U8 → Result (Array Std.U32 8#usize)
+
+opaque low.arm.sha_armv4.sha256_compress_neon
+  : low.arm.cpu.HaveNeon → Array Std.U32 8#usize → Slice Std.U8 → Result (Array Std.U32 8#usize)
+
+opaque low.arm.sha_armv4.sha256_compress_nohw
+  : Array Std.U32 8#usize → Slice Std.U8 → Result (Array Std.U32 8#usize)
+
 /-! aws-lc's `sha512-armv4` routines, behind their Rust wrappers, which
 `Rind.Armv7.Sha512Entry` states. -/
 
@@ -58,9 +70,8 @@ opaque mid.aes.Aes.header_protection_mask
   : mid.aes.Aes → Array Std.U8 16#usize → Result (Array Std.U8 5#usize)
 
 /-! curve25519-dalek's X25519, whose Beneficial AI Foundation theorems
-`Rind.Armv7.Dalek` restates, and BoringSSL's NEON ladder, which no proof
-covers: `Rind.Armv7.X25519`'s shared-secret theorems are about a CPU without
-NEON. -/
+`Rind.Armv7.Dalek` restates, and BoringSSL's NEON ladder, `ladder_neon` below,
+whose HOL Light theorem `Rind.Armv7.Curve25519` restates. -/
 
 opaque curve25519_dalek.montgomery.MontgomeryPoint.mul_clamped
   : curve25519_dalek.montgomery.MontgomeryPoint → Array Std.U8 32#usize →

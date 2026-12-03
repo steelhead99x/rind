@@ -18,6 +18,7 @@ members = [
   "rind-ring",
   "rind-digest",
   "rind-aead",
+  "rind-kem",
   "rind-signature",
   "rind-rustls",
   "rind-str0m",
@@ -48,6 +49,8 @@ debug = "line-tables-only"
 [profile.test-fast]
 inherits = "test"
 opt-level = 1
+# mbx cannot safely reuse incremental state with rustc's local ThinLTO.
+lto = "off"
 
 # `edwards25519_msm_avx2`'s field arithmetic is thousands of SIMD operations
 # per scalar, which opt-level 1 does not inline, so VOPRF's 65536-element

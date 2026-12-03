@@ -520,9 +520,9 @@ fn parses_as_other_private_key(pkcs8: &[u8]) -> bool {
     match oid {
         // RFC 8410 Ed25519.
         [0x2b, 0x65, 0x70] => rind::ed25519::KeyPair::from_pkcs8(document).is_ok(),
-        // RFC 8410 X25519 uses the regular provider in both builds.
+        // RFC 8410 X25519.
         [0x2b, 0x65, 0x6e] => {
-            ::rind::agreement::PrivateKey::from_pkcs8(&::rind::agreement::X25519, document).is_ok()
+            rind::agreement::PrivateKey::from_pkcs8(&rind::agreement::X25519, document).is_ok()
         }
         // RFC 5480 `id-ecPublicKey`.
         [0x2a, 0x86, 0x48, 0xce, 0x3d, 0x02, 0x01] => ec_private_key(document),
@@ -618,17 +618,15 @@ fn rsa_private_key(pkcs8: &[u8]) -> bool {
     rind::rsa::KeyPair::from_pkcs8(pkcs8).is_ok() || unbacked_rsa_size(parts.private_key)
 }
 
-/// Whether a two-prime PKCS#1 `RSAPrivateKey` is outside the provider's
-/// signing sizes and still parses in aws-lc: its framing, and
+/// Whether a two-prime PKCS#1 `RSAPrivateKey` is outside the 2048 to 8192
+/// bits rind signs with and still parses in aws-lc: its framing, and
 /// `RSA_check_key`'s relations between its private components, checked in
 /// constant time by [`rsa_check::consistent`]. rind cannot back such a key,
 /// so a consistent one is another algorithm and an inconsistent one does not
 /// parse.
 fn unbacked_rsa_size(pkcs1: &[u8]) -> bool {
     der::rsa_private_key_parts(pkcs1).is_some_and(|parts| {
-        let bits = der::bits(parts.n);
-        let supported = (2048..=8192).contains(&bits) && (!cfg!(feature = "fips") || bits & 1 == 0);
-        !supported && rsa_check::consistent(&parts)
+        !(2048..=8192).contains(&der::bits(parts.n)) && rsa_check::consistent(&parts)
     })
 }
 
@@ -749,7 +747,7 @@ fn padded_ec_scalar(pkcs8: &[u8]) -> Option<Wiped<Vec<u8>>> {
         return None;
     }
     // Every buffer that holds the scalar is wiped on drop and never grows.
-    let zeros = alloc::vec![0u8; field.checked_sub(scalar.len())?];
+    let zeros = alloc::vec![0u8; field - scalar.len()];
     let tail = rest.get(scalar_enc.len()..)?;
     let padded = der::secret_tlv(0x04, &[&zeros, scalar])?;
     let sec1 = der::secret_tlv(0x30, &[version, &padded, tail])?;
@@ -825,7 +823,7 @@ fn explicit_field(body: &[u8], tag: u8) -> Option<(&[u8], &[u8])> {
     }
     let enc = der::leading_element(body)?;
     let (_, inner) = der::first_element(body)?;
-    Some((inner, body.get(enc.len()..)?))
+    Some((inner, &body[enc.len()..]))
 }
 
 fn one_way_hash(explicit: &[u8]) -> bool {
@@ -854,10 +852,8 @@ fn one_way_hash(explicit: &[u8]) -> bool {
             | [0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x02, 0x02]
             | [0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x02, 0x03]
     );
-    known
-        && ident
-            .get(oid_enc.len()..)
-            .is_some_and(|rest| rest.is_empty() || rest == [0x05, 0x00])
+    let rest = &ident[oid_enc.len()..];
+    known && (rest.is_empty() || rest == [0x05, 0x00])
 }
 
 /// MGF1 with a hash `decode_mask_gen` accepts. The OID is
@@ -879,7 +875,7 @@ fn mgf1(explicit: &[u8]) -> bool {
         return false;
     };
     oid == [0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x08]
-        && body.get(oid_enc.len()..).is_some_and(one_way_hash)
+        && one_way_hash(&body[oid_enc.len()..])
 }
 
 fn nonnegative_int(body: &[u8]) -> bool {
@@ -901,7 +897,7 @@ fn der_int_value(body: &[u8]) -> Option<u64> {
         [0, next, ..] => *next >= 0x80,
         _ => true,
     };
-    if !minimal || *bytes.first()? >= 0x80 || bytes.len() > 8 {
+    if !minimal || bytes[0] >= 0x80 || bytes.len() > 8 {
         return None;
     }
     let mut value = 0u64;

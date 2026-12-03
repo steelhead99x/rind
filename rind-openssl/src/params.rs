@@ -2,9 +2,9 @@
 //! Reading and writing the `OSSL_PARAM` arrays OpenSSL passes, as its
 //! `params.c` does for the types this provider takes and gives.
 //!
-//! OpenSSL vouches for an array's shape: each parameter's data is valid for
-//! its size, and a null key ends it. Its values are the caller's, and are
-//! checked as hostile.
+//! OpenSSL vouches for an array's shape: a null key ends it, and each value
+//! is readable for its size, directly or through a pointer as its type
+//! specifies. The values themselves are checked as hostile.
 
 use core::ffi::{CStr, c_int, c_uint};
 use core::marker::PhantomData;
@@ -12,7 +12,9 @@ use core::slice;
 
 use zeroize::Zeroizing;
 
-use crate::ffi::{INTEGER, OCTET_STRING, Param, REAL, UNSIGNED_INTEGER, UTF8_PTR, UTF8_STRING};
+use crate::ffi::{
+    INTEGER, OCTET_PTR, OCTET_STRING, Param, REAL, UNSIGNED_INTEGER, UTF8_PTR, UTF8_STRING,
+};
 
 /// A parameter array OpenSSL passes in, or none.
 #[derive(Clone, Copy)]
@@ -92,11 +94,32 @@ impl Param {
     /// The bytes of an `OSSL_PARAM_OCTET_STRING`, refused as another type or
     /// without data, as `OSSL_PARAM_get_octet_string` does.
     pub(crate) fn octets(&self) -> Option<&[u8]> {
-        if self.data_type != OCTET_STRING || self.data.is_null() {
+        if self.data_type != OCTET_STRING
+            || self.data.is_null()
+            || self.data_size > isize::MAX as usize
+        {
             return None;
         }
         // SAFETY: a parameter's data is valid for its size.
         Some(unsafe { slice::from_raw_parts(self.data.cast::<u8>(), self.data_size) })
+    }
+
+    /// Reads inline or referenced key bytes, like `OSSL_PARAM_get_octet_string_ptr`.
+    pub(crate) fn key_octets(&self) -> Option<&[u8]> {
+        if self.data_type != OCTET_PTR {
+            return self.octets();
+        }
+        if self.data.is_null() || self.data_size > isize::MAX as usize {
+            return None;
+        }
+        // SAFETY: OCTET_PTR data holds a pointer. Its data_size describes
+        // the referenced bytes, which remain valid while the parameter lives.
+        let bytes = unsafe { self.data.cast::<*const u8>().read_unaligned() };
+        if bytes.is_null() {
+            return (self.data_size == 0).then_some(&[]);
+        }
+        // SAFETY: the non-null pointer is valid for data_size bytes, as above.
+        Some(unsafe { slice::from_raw_parts(bytes, self.data_size) })
     }
 
     /// The bytes of an `OSSL_PARAM_UTF8_STRING` up to its first NUL, refused

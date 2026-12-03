@@ -136,6 +136,10 @@ mod generic {
     pub(crate) mod p384_vg;
     #[cfg(not(any(rind_backend = "x86_64", rind_backend = "aarch64")))]
     pub(crate) mod rsa_vg;
+    // pyca/verified-garbage's HMAC key setup where it does not run: every
+    // backend but x86_64.
+    #[cfg(not(rind_backend = "x86_64"))]
+    pub(crate) mod hmac_vg;
     // pyca/verified-garbage's PBKDF2 where it does not run: every backend
     // but aarch64's.
     #[cfg(not(rind_backend = "aarch64"))]
@@ -240,13 +244,15 @@ mod generic {
     #[cfg(any(rind_backend = "portable", test))]
     pub(super) mod sha512;
     // Rolled SHA-512 on 32-bit microcontrollers (ESP-IDF or no OS), whose
-    // small instruction cache the unrolled body would crowd. Tests compile
+    // small instruction cache the unrolled body would crowd, unless the
+    // ESP32-S3 asks for its unrolled body. Tests compile
     // it everywhere and check it against FIPS 180-4.
     #[cfg(any(
         all(
             rind_backend = "portable",
             not(target_pointer_width = "64"),
-            any(target_os = "espidf", target_os = "none")
+            any(target_os = "espidf", target_os = "none"),
+            not(all(rind_esp32s3, feature = "esp32s3-sha512-unrolled"))
         ),
         test
     ))]
@@ -541,6 +547,7 @@ cfg_if::cfg_if! {
         pub(crate) use x86_64::adx_mux::bignum_tomont_p384;
         pub(crate) use x86_64::adx_mux::curve25519_x25519;
         pub(crate) use x86_64::adx_mux::curve25519_x25519base;
+        pub(crate) use x86_64::curve25519_avx_ifma::Curve25519AvxIfma;
         pub(crate) use x86_64::curve25519_ifma::Curve25519Ifma;
         pub(crate) use x86_64::adx_mux::edwards25519_decode;
         pub(crate) use x86_64::adx_mux::edwards25519_epadd;
@@ -563,6 +570,7 @@ cfg_if::cfg_if! {
         pub(crate) use x86_64::mlkem768_vg;
         pub(crate) use x86_64::p256_vg;
         pub(crate) use generic::pbkdf2_vg;
+        pub(crate) use x86_64::hmac_vg;
         pub(crate) use x86_64::p384_vg;
         pub(crate) use x86_64::rsa_vg;
         pub(crate) use x86_64::mlkem::{
@@ -627,6 +635,8 @@ cfg_if::cfg_if! {
         #[cfg(test)]
         pub(crate) use aarch64::ct_qemu;
         pub(crate) use aarch64::aes_gcm;
+        #[cfg(test)]
+        pub(crate) use aarch64::ghash_neon_armv8;
         pub(crate) use aarch64::bignum_add::bignum_add;
         pub(crate) use aarch64::bignum_add_p25519::bignum_add_p25519;
         pub(crate) use aarch64::bignum_add_p256::bignum_add_p256;
@@ -679,6 +689,7 @@ cfg_if::cfg_if! {
         pub(crate) use aarch64::bignum_tomont_p384::bignum_tomont_p384;
         pub(crate) use aarch64::wide_mux::curve25519_x25519;
         pub(crate) use aarch64::wide_mux::curve25519_x25519base;
+        pub(crate) use aarch64::curve25519_avx_ifma::Curve25519AvxIfma;
         pub(crate) use aarch64::curve25519_ifma::Curve25519Ifma;
         pub(crate) use aarch64::wide_mux::edwards25519_decode;
         pub(crate) use aarch64::wide_mux::edwards25519_epadd;
@@ -697,6 +708,7 @@ cfg_if::cfg_if! {
         pub(crate) use aarch64::mlkem768_vg;
         pub(crate) use aarch64::p256_vg;
         pub(crate) use aarch64::pbkdf2_vg;
+        pub(crate) use generic::hmac_vg;
         pub(crate) use aarch64::p384_vg;
         pub(crate) use aarch64::rsa_vg;
         pub(crate) use aarch64::mlkem::{
@@ -770,6 +782,7 @@ cfg_if::cfg_if! {
         pub(crate) use generic::p256_vg;
         pub(crate) use generic::p384_vg;
         pub(crate) use generic::pbkdf2_vg;
+        pub(crate) use generic::hmac_vg;
         pub(crate) use generic::rsa_vg;
         #[cfg(feature = "slh-dsa")]
         pub(crate) use generic::sha256x8::sha256_finish_x8;
@@ -793,6 +806,7 @@ cfg_if::cfg_if! {
         pub(crate) use generic::p256_vg;
         pub(crate) use generic::p384_vg;
         pub(crate) use generic::pbkdf2_vg;
+        pub(crate) use generic::hmac_vg;
         pub(crate) use generic::rsa_vg;
         #[cfg(feature = "slh-dsa")]
         pub(crate) use generic::sha256x8::sha256_finish_x8;

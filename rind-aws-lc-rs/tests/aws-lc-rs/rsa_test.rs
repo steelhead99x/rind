@@ -121,7 +121,7 @@ fn rsa_key_pair_clone() {
 
 #[test]
 fn rsa_from_pkcs8_test() {
-    let mut refused = 0;
+    let mut odd_keys = 0;
     test::run(
         test_file!("data/rsa_from_pkcs8_tests.txt"),
         |section, test_case| {
@@ -130,12 +130,16 @@ fn rsa_from_pkcs8_test() {
             let input = test_case.consume_bytes("Input");
             let error = test_case.consume_optional_string("Error");
 
+            // rind-aws-lc-rs: with `fips`, the module holds only keys of an
+            // even number of bits, from 2048 to 8192: the vectors of 2049 and
+            // 2303 bits are refused, and every other valid one loads.
+            // Only valid vectors parse, so only they are measured.
+            let odd = error.is_none() && pkcs8_modulus_bits(&input) % 2 == 1;
+            odd_keys += usize::from(odd);
+            let module_refuses = cfg!(feature = "fips") && odd;
             match (RsaKeyPair::from_pkcs8(&input), error) {
-                (Ok(_), None) => (),
-                // rind-aws-lc-rs: with `fips`, the module holds only keys of an
-                // even number of bits, from 2048 to 8192: the vectors of 2049
-                // and 2303 bits are refused.
-                (Err(_), None) if cfg!(feature = "fips") => refused += 1,
+                (Ok(_), None) => assert!(!module_refuses, "loaded an odd-length key under fips"),
+                (Err(_), None) if module_refuses => (),
                 (Err(e), None) => panic!("Failed with error \"{e}\", but expected to succeed"),
                 (Ok(_), Some(e)) => panic!("Succeeded, but expected error \"{e}\""),
                 // rind-aws-lc-rs: only that the key is refused, since a
@@ -146,9 +150,36 @@ fn rsa_from_pkcs8_test() {
             Ok(())
         },
     );
-    if cfg!(feature = "fips") {
-        assert_eq!(refused, 2);
+    assert_eq!(odd_keys, 2, "the 2049-bit and 2303-bit vectors");
+}
+
+/// The bit length of the modulus of a PKCS#8 RSA private key.
+fn pkcs8_modulus_bits(pkcs8: &[u8]) -> usize {
+    // One DER element: its tag, its contents, and what follows it.
+    fn element(der: &[u8]) -> (u8, &[u8], &[u8]) {
+        let (len, header) = match der[1] {
+            n if n < 0x80 => (usize::from(n), 2),
+            n => {
+                let count = usize::from(n & 0x7f);
+                let len = der[2..2 + count]
+                    .iter()
+                    .fold(0, |len, &b| len << 8 | usize::from(b));
+                (len, 2 + count)
+            }
+        };
+        (der[0], &der[header..header + len], &der[header + len..])
     }
+    let (_, info, _) = element(pkcs8);
+    let (_, _, info) = element(info); // version
+    let (_, _, info) = element(info); // algorithm
+    let (tag, key, _) = element(info);
+    assert_eq!(tag, 0x04, "privateKey is an OCTET STRING");
+    let (_, key, _) = element(key);
+    let (_, _, key) = element(key); // version
+    let (tag, modulus, _) = element(key);
+    assert_eq!(tag, 0x02, "the modulus is an INTEGER");
+    let modulus = &modulus[modulus.iter().take_while(|&&b| b == 0).count()..];
+    modulus.len() * 8 - modulus[0].leading_zeros() as usize
 }
 
 #[test]

@@ -1,7 +1,7 @@
 //! ECDSA on each curve against RustCrypto's own: the same public key for the
 //! same scalar, each verifying the other's signatures in both encodings, the
-//! same key from a compressed point, and the malformed scalars, points, and
-//! signatures both refuse.
+//! same key from a compressed or compact point, and the malformed scalars,
+//! points, and signatures both refuse.
 
 use signature::{MultipartSigner, MultipartVerifier, Signer, Verifier};
 
@@ -277,6 +277,31 @@ macro_rules! curve_tests {
                 // x = 2^(8 * len) - 1 is at or above every curve's prime.
                 let mut too_big = vec![0xffu8; 1 + SCALAR_LEN];
                 too_big[0] = 0x02;
+                assert!(rind::VerifyingKey::from_sec1_bytes(&too_big).is_err());
+                assert!(rc::VerifyingKey::from_sec1_bytes(&too_big).is_err());
+            }
+
+            /// A compact SEC1 point, `0x05 || x`, loads as RustCrypto's
+            /// `from_sec1_bytes` loads it: the point at x with the smaller y,
+            /// which over these keys is sometimes the key's own point and
+            /// sometimes its negation.
+            #[test]
+            fn compact_points_load_as_rustcrypto_does() {
+                let mut rng = Xorshift(0x0c0f_fee5);
+                for _ in 0..16 {
+                    let theirs = rc::SigningKey::from_slice(&scalar(&mut rng)).unwrap();
+                    let uncompressed = theirs.verifying_key().to_sec1_point(false);
+                    let x = &uncompressed.as_bytes()[1..1 + SCALAR_LEN];
+                    let compact = [&[0x05], x].concat();
+                    let expected = rc::VerifyingKey::from_sec1_bytes(&compact).unwrap();
+                    let ours = rind::VerifyingKey::from_sec1_bytes(&compact).unwrap();
+                    assert_eq!(
+                        ours.to_sec1_bytes().as_ref(),
+                        expected.to_sec1_point(false).as_bytes()
+                    );
+                }
+                let mut too_big = vec![0xffu8; 1 + SCALAR_LEN];
+                too_big[0] = 0x05;
                 assert!(rind::VerifyingKey::from_sec1_bytes(&too_big).is_err());
                 assert!(rc::VerifyingKey::from_sec1_bytes(&too_big).is_err());
             }

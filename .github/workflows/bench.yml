@@ -434,8 +434,7 @@ jobs:
           ARMV7_UNKNOWN_LINUX_GNUEABIHF_OPENSSL_LIB_DIR: /usr/lib/arm-linux-gnueabihf
 
       # Every benchmark's time by ID, which the gate job checks and
-      # `admin/bench-report weekly` turns into BENCHMARKS.md's CPU-tier
-      # heatmap.
+      # `admin/bench-report weekly` saves for BENCHMARKS.md's CPU-tier table.
       - name: Save results
         if: steps.select.outputs.skip != 'true'
         shell: bash

@@ -31,6 +31,11 @@ ignore = [
     # crate is no vulnerability, so the waiver stands until object_store drops them.
     "RUSTSEC-2026-0542",
     "RUSTSEC-2026-0543",
+
+    # paste is unmaintained (proc-macro, build-time only). rs-matter-sc's
+    # pinned-init reaches it; rind's SPAKE2+ test against rs-matter's engine is
+    # the only user, as a dev-dependency.
+    "RUSTSEC-2024-0436",
 ]
 
 [licenses]

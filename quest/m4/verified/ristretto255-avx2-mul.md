@@ -2,7 +2,7 @@
 
 ## Goal
 
-`edwards25519_mul` in `low/x86_64/edwards25519_msm_avx2.rs`, which ristretto255's and edwards25519's constant-time `[s]P` (OPRF, VOPRF, ECVRF, FROST) run on x86_64 CPUs with AVX2 but without ADX and on Zen 3 (`HaveAvx2::check_edwards25519_mul`), is proven to compute `[s]P` for every reduced scalar and point, and to leak nothing about either through its branches or memory addresses, so those protocols earn their ✓ where they run it.
+`edwards25519_mul` in `low/x86_64/edwards25519_msm_avx2.rs`, which ristretto255's and edwards25519's constant-time `[s]P` (OPRF, VOPRF, ECVRF, FROST) run on x86_64 CPUs with AVX2 but without ADX and on Zen 3 (`HaveAvx2::check_edwards25519`), is proven to compute `[s]P` for every reduced scalar and point, and to leak nothing about either through its branches or memory addresses, so those protocols earn their ✓ where they run it.
 
 ## Plan
 
@@ -12,4 +12,4 @@
 
 ## Required
 
-- [Ed25519 verification on AVX2 without ADX is proven](/quest/m4/verified/ed25519-avx2-verify.md) - the field and point lemmas and intrinsic models this reuses
+- [Ed25519 verification's AVX2 backend is proven](/quest/m4/verified/ed25519-avx2-verify.md) - the field and point lemmas and intrinsic models this reuses

@@ -862,7 +862,7 @@ fn load(
         .find(c"pub")
         .map(|param| {
             param
-                .octets()
+                .key_octets()
                 .ok_or_else(|| Failure::invalid("pub must be an octet string"))
         })
         .transpose()?;
@@ -977,42 +977,29 @@ unsafe extern "C" fn export(
         .filter(|_| selection & SELECT_PUBLIC_KEY != 0)
         .map(|key| data.encode(key.point()));
     if let Some(public) = &public {
-        params.push(Param {
-            key: c"pub".as_ptr(),
-            data_type: OCTET_STRING,
-            // The callback only reads it.
-            data: public.as_ptr().cast_mut().cast(),
-            data_size: public.len(),
-            return_size: UNMODIFIED,
-        });
+        params.push(Param::value(
+            c"pub",
+            OCTET_STRING,
+            public.as_ptr().cast(),
+            public.len(),
+        ));
     }
-    // The scalar, and the native-endian bytes of the bignum that holds it,
-    // wipe themselves once the callback has copied them.
-    let scalar = match (
-        selection & SELECT_PRIVATE_KEY != 0,
-        key.and_then(Key::private),
-    ) {
-        (true, Some(private)) => Some(private.scalar()),
-        // A public key moves without the private half it lacks, as OpenSSL's
-        // default provider exports one.
-        (true, None) | (false, _) => None,
-    };
-    let mut native = scalar.as_ref().map(|scalar| {
-        let mut native = Zeroizing::new(scalar.as_ref().to_vec());
+    // A public key moves without the private half it lacks.
+    let _private = if selection & SELECT_PRIVATE_KEY != 0
+        && let Some(key) = key.and_then(Key::private)
+    {
+        let scalar = key.scalar();
+        let Some(mut native) = data.provider.secure_copy(scalar.as_ref()) else {
+            return 0;
+        };
         if cfg!(target_endian = "little") {
-            native.reverse();
+            native.as_mut_slice().reverse();
         }
-        native
-    });
-    if let Some(native) = native.as_mut() {
-        params.push(Param {
-            key: c"priv".as_ptr(),
-            data_type: UNSIGNED_INTEGER,
-            data: native.as_mut_ptr().cast(),
-            data_size: native.len(),
-            return_size: UNMODIFIED,
-        });
-    }
+        params.push(native.param(c"priv", UNSIGNED_INTEGER));
+        Some(native)
+    } else {
+        None
+    };
     params.push(Param::END);
     // SAFETY: the callback is OpenSSL's, and takes the terminated array.
     unsafe { callback(params.as_ptr(), arg) }
@@ -1146,7 +1133,7 @@ unsafe extern "C" fn set_params(keydata: *mut c_void, params: *const Param) -> c
                 return Err(Failure::invalid("the key already has a private key"));
             }
             let encoded = param
-                .octets()
+                .key_octets()
                 .ok_or_else(|| Failure::invalid("encoded-pub-key must be an octet string"))?;
             let public = Public::new(curve, encoded)?;
             data.held = Held::Key(Arc::new(Key {

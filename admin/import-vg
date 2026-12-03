@@ -98,6 +98,11 @@ ROOTS = {
         "vg_ecdsa_p384_verify_adx",
         # RSA's R² mod n for a public modulus, with BMI2 and ADX.
         "vg_rsa_public_precompute_adx",
+        # HMAC-SHA384's and HMAC-SHA512's key setup with AVX-512 VL, which
+        # hashes both pads' blocks together: VG's dispatcher picks it on
+        # CPUs with AVX-512 FP16.
+        "vg_hmac_sha384_init_avx512",
+        "vg_hmac_sha512_init_avx512",
     ],
     "aarch64": [
         # cipher::ChaCha20 with NEON, and with SVE2.
@@ -109,6 +114,11 @@ ROOTS = {
         "vg_chacha20_poly1305_open_sve2",
         "vg_chacha20_poly1305_seal_neon",
         "vg_chacha20_poly1305_open_neon",
+        # AES-GCM without the SHA-3 instructions, with the key context's
+        # eight powers of H stored once per key.
+        "vg_aes_gcm_store_powers_aes",
+        "vg_aes_gcm_seal_with_powers_aes",
+        "vg_aes_gcm_open_with_powers_aes",
         # ML-KEM-768's encapsulation key check, and encapsulation with the
         # SHA-3 instructions: Apple's cores take VG's variant that also runs
         # Keccak on them, as VG's dispatcher picks.

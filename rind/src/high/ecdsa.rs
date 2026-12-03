@@ -504,17 +504,36 @@ impl<C: Curve> VerifyingKey<C> {
         reason = "callers pass fixed of 2 MAX_SCALAR_LEN bytes, and LEN_BYTES <= MAX_SCALAR_LEN = 66"
     )]
     fn asn1_to_fixed<'a>(signature: &[u8], fixed: &'a mut [u8]) -> Result<&'a [u8], Error> {
-        let sig =
-            asn1::pkix::EcdsaSigValue::from_bytes(signature).map_err(|_| Error::BadSignature)?;
-        if sig.r.is_negative() || sig.s.is_negative() {
+        let fixed = &mut fixed[..C::Scalar::LEN_BYTES * 2];
+        if !der_to_fixed(signature, fixed) {
             return Err(Error::BadSignature);
         }
-
-        let fixed = &mut fixed[..C::Scalar::LEN_BYTES * 2];
-        write_fixed(&mut fixed[..C::Scalar::LEN_BYTES], sig.r.as_ref())?;
-        write_fixed(&mut fixed[C::Scalar::LEN_BYTES..], sig.s.as_ref())?;
         Ok(fixed)
     }
+}
+
+/// Writes DER `Ecdsa-Sig-Value` `signature`'s r and s, big-endian, into the
+/// two halves of `fixed`; false, leaving `fixed` unspecified, unless
+/// `signature` is exactly that encoding of two nonnegative integers that each
+/// fit a half.
+///
+/// Generic over no curve and returning only `bool`, so `proofs/Rind/Der/`
+/// proves it once, in a translation of its own that every target's links.
+#[expect(
+    clippy::indexing_slicing,
+    reason = "half is fixed.len() / 2, so both halves are in bounds"
+)]
+fn der_to_fixed(signature: &[u8], fixed: &mut [u8]) -> bool {
+    let Ok(sig) = asn1::pkix::EcdsaSigValue::from_bytes(signature) else {
+        return false;
+    };
+    if sig.r.is_negative() || sig.s.is_negative() {
+        return false;
+    }
+
+    let half = fixed.len() / 2;
+    write_fixed(&mut fixed[..half], sig.r.as_ref()).is_ok()
+        && write_fixed(&mut fixed[half..], sig.s.as_ref()).is_ok()
 }
 
 /// FIPS 186-5's `e`: `hash`'s leftmost bits, as many as the order has,

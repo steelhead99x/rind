@@ -32,7 +32,7 @@ are what remains.
   `acvptool` drives through `HKDF/<hash>/extract` and
   `HKDFExpandLabel/<hash>`, as [the scope](/quest/m4/fips/README.md) asked.
 - Decided 2026-11-29 (maintainer, /quest-run): once the module seals the TLS 1.2 AES-GCM suites, `CryptoProvider::fips()` counts them, matching aws-lc-rs, so add a module service that seals TLS 1.2 records and make those suites report `fips()`. Until then they run outside the module and the `fips` default provider leaves them out.
-- Publish `rind-fips`, then delete the `release = false` entries for `rind-aws-lc-rs` and `rind-rustls` from `.release-plz.toml`: crates.io refuses a package whose optional dependency is unpublished, so both adapters stay unreleased until then (decided 2026-11-29).
+- Reversed 2026-12-02 (maintainer, `/quest-import`, settling [kixel-ai/rind#1333](https://github.com/kixel-ai/rind/issues/1333)): [drop-adapter-fips-feature](/quest/m0/drop-adapter-fips-feature.md) removes the `fips` feature and unpublished `rind-fips` dependency from `rind-rustls` and `rind-aws-lc-rs` on `main` so both adapters publish to crates.io again, while [the FIPS epic](/quest/m4/fips/README.md) is parked until a consumer needs or funds validation (replacing the 2026-11-29 decision to hold both adapters off crates.io until `rind-fips` publishes). If FIPS resumes, restore the adapter `fips` wiring from git history and publish `rind-fips` before re-enabling the optional dependency.
 - Deno's FIPS build ([denoland/deno#36906](https://github.com/denoland/deno/pull/36906))
   swaps aws-lc-rs for its FIPS module through these same features, so it is
   the first test of the swap.

@@ -24,7 +24,7 @@ What is not settled is FIPS honesty. IG C.H's scenario 5 names TLS 1.3's monoton
 
 Once the lab answers:
 
-- Take it if the lab accepts the bounded replay window as a reading of IG C.H for QUIC, and the FIPS build of rind-rustls ([kixel-ai/rind#873](https://github.com/kixel-ai/rind/pull/873)) has landed: out-of-order sealing is what rustls's aws-lc-rs FIPS provider does, so a provider that refuses it is not a swap.
+- Take it if the lab accepts the bounded replay window as a reading of IG C.H for QUIC, and `rind-rustls`'s adapter `fips` wiring (`ModulePacketKey`, `tests/fips.rs`, dropped from `main` by [drop-adapter-fips-feature](/quest/m0/drop-adapter-fips-feature.md) while FIPS is parked) has been restored on the target branch: out-of-order sealing is what rustls's aws-lc-rs FIPS provider does, so a provider that refuses it is not a swap.
 - Refuse it, and have rind-rustls's FIPS provider document that QUIC packets must be sealed in increasing order, if the lab holds that only a counter satisfies scenario 5: the window's extra state is then a compliance risk that outweighs the ordering failure.
 - Either way, `TlsRecordSealingKey` and the TLS path stay as they are.
 

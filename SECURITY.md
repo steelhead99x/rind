@@ -98,10 +98,12 @@ Below 1.0, only the latest release of each package rind publishes gets fixes:
 the `rind` crate and its `rind-<consumer>` adapter crates on crates.io, and its
 packages on pub.dev and PyPI. A fix lands on `main` and ships as a new release
 of each package it affects, through the release PR that release-plz opens from
-`main`. rind keeps no release branch below 1.0, so a fix is not backported: a
-user on an earlier minor, such as 0.3 once 0.4 is out, takes the fix by moving
-to the latest minor, which its changelog and [MIGRATING.md](MIGRATING.md)
-describe.
+`main`. rind keeps no release branch below 1.0 except `rustcrypto-prev`, which
+backports fixes to `rind-digest` 0.10, `rind-aead` 0.5, and `rind-signature` 2
+(the RustCrypto trait majors `main` has left). Otherwise a fix is not
+backported: a user on an earlier minor, such as 0.3 once 0.4 is out, takes the
+fix by moving to the latest minor, which its changelog and
+[MIGRATING.md](MIGRATING.md) describe.
 
 From 1.0, the last minor of the previous major also gets security fixes for 6
 months after the new major's first release, on a `release/<major>.<minor>`

@@ -117,7 +117,10 @@ impl TlsRecordSealingKey {
         check_scatter(in_plaintext, out_ciphertext, extra_in, extra_out_and_tag)?;
         // The module seals one buffer: the plaintext, then the extra bytes.
         let split = in_plaintext.len();
-        let mut message = alloc::vec::Vec::with_capacity(split.saturating_add(extra_in.len()));
+        let mut message = alloc::vec::Vec::new();
+        message
+            .try_reserve_exact(split.checked_add(extra_in.len()).ok_or(Unspecified)?)
+            .map_err(|_| Unspecified)?;
         message.extend_from_slice(in_plaintext);
         message.extend_from_slice(extra_in);
         let sealed =

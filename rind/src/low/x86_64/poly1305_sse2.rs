@@ -68,14 +68,6 @@ impl Powers {
 }
 
 impl Power {
-    #[expect(
-        clippy::indexing_slicing,
-        reason = "from_fn produces indices 0..5 and 0..4 respectively"
-    )]
-    #[expect(
-        clippy::arithmetic_side_effects,
-        reason = "i is at most 3, so i + 1 is at most 4"
-    )]
     fn new(first: &[u64; 5], second: &[u64; 5]) -> Self {
         // SAFETY: SSE2 is part of x86_64.
         let lanes = |a: u64, b: u64| unsafe { _mm_set_epi64x(b as i64, a as i64) };
@@ -155,12 +147,6 @@ fn hash(h: &mut [u64; 3], powers: &Powers, pairs: &[[[u8; 16]; 2]]) {
 /// Two blocks, the first in the first lane, as five 26-bit limbs, each with
 /// its 2^128 pad bit.
 #[inline(always)]
-#[expect(
-    clippy::indexing_slicing,
-    reason = "half is only called for pair indices 0 and 1 and byte offsets 0 and 8"
-)]
-#[expect(clippy::arithmetic_side_effects, reason = "the byte offset is 0 or 8")]
-#[expect(clippy::unwrap_used, reason = "the slice contains exactly eight bytes")]
 fn load(pair: &[[u8; 16]; 2]) -> [__m128i; 5] {
     // SAFETY: SSE2 is part of x86_64.
     unsafe {
@@ -185,10 +171,6 @@ fn load(pair: &[[u8; 16]; 2]) -> [__m128i; 5] {
 /// sums is under 5 · 2^28 · 5 · 2^26.1 < 2^58.7, and with a block's limbs
 /// times r² and the block after added, under 2^60.
 #[inline(always)]
-#[expect(
-    clippy::unwrap_used,
-    reason = "the array of terms has exactly five elements"
-)]
 fn mul(a: &[__m128i; 5], p: &Power) -> [__m128i; 5] {
     // SAFETY: SSE2 is part of x86_64.
     unsafe {
@@ -275,10 +257,6 @@ fn add(t: &mut [__m128i; 5], x: &[__m128i; 5]) {
 /// BoringSSL's order, with its two chains interleaved, and five times the
 /// carry past 2^130 as a shift and an add rather than its `pmuludq`.
 #[inline(always)]
-#[expect(
-    clippy::indexing_slicing,
-    reason = "carry is only called with indices 0 through 4"
-)]
 fn reduce(mut t: [__m128i; 5]) -> [__m128i; 5] {
     // SAFETY: SSE2 is part of x86_64.
     unsafe {
@@ -317,10 +295,6 @@ fn to_limbs(h: &[u64; 3]) -> [u64; 5] {
 
 /// Limbs with the first and the last three under 2^26 and the second at
 /// most 2^26, back into 64-bit limbs.
-#[expect(
-    clippy::indexing_slicing,
-    reason = "wide is only called with indices 0 through 3"
-)]
 fn from_limbs(l: &[Wrapping<u64>; 5]) -> [u64; 3] {
     let wide = |i: usize, shift: u32| Wrapping((l[i].0 as u128) << shift);
     let low = wide(0, 0) + wide(1, 26) + wide(2, 52) + wide(3, 78);
@@ -336,14 +310,6 @@ fn from_limbs(l: &[Wrapping<u64>; 5]) -> [u64; 3] {
 
 /// Carries `d`, five limbs under 2^63, down to 26 bits each, but the second,
 /// which takes the last carry: poly1305-donna-32's carry.
-#[expect(
-    clippy::indexing_slicing,
-    reason = "the loop indexes limbs 0 through 3 and their successors"
-)]
-#[expect(
-    clippy::arithmetic_side_effects,
-    reason = "i + 1 is at most 4 and the limbs use Wrapping arithmetic"
-)]
 fn carry_scalar(d: &mut [Wrapping<u64>; 5]) {
     for i in 0..4 {
         d[i + 1] += d[i] >> 26;

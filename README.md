@@ -55,11 +55,11 @@ per library on how to move it to rind.
 <!-- comparison: `admin/bench-report render` writes this table -->
 | Library | Build tools beyond rustc | Lacks, of the 24 algorithms benchmarked | Formally verified | Fastest, or within 10% |
 |---|---|---|---|---|
-| rind | [none](https://github.com/kixel-ai/rind/blob/main/BENCHMARKS.md#build-cost) | none | [aarch64: AES-GCM (some CPUs), ChaCha20-Poly1305 (some CPUs), XChaCha20-Poly1305 (some CPUs), SHA-256 (some CPUs), SHA-512, SHA-3, HMAC (some CPUs), HKDF (some CPUs), X25519, Ed25519 (some operations), P-256, P-384; portable: SHA-256, SHA-512, SHA-3, HMAC, HKDF; x86_64: AES-GCM (some CPUs), ChaCha20-Poly1305 (some CPUs), XChaCha20-Poly1305 (some CPUs), SHA-256 (some CPUs), SHA-512 (some CPUs), SHA-3, HMAC (some CPUs), HKDF (some CPUs), X25519, Ed25519 (some CPUs), P-256 (some CPUs), P-384, RSA (some CPUs, some operations)](https://github.com/kixel-ai/rind/blob/main/BENCHMARKS.md#verified-code) | [1041 of its 1072 times](https://github.com/kixel-ai/rind/blob/main/BENCHMARKS.md#speed) |
+| rind | [none](https://github.com/kixel-ai/rind/blob/main/BENCHMARKS.md#build-cost) | none | [aarch64: AES-GCM (some CPUs), ChaCha20-Poly1305 (some CPUs), XChaCha20-Poly1305 (some CPUs), SHA-256 (some CPUs), SHA-512, SHA-3, HMAC (some CPUs), HKDF (some CPUs), X25519 (some CPUs), Ed25519 (some CPUs), P-256, P-384; armv7: X25519; portable: SHA-256, SHA-512, SHA-3, HMAC, HKDF; x86_64: AES-GCM (some CPUs), ChaCha20-Poly1305 (some CPUs), XChaCha20-Poly1305 (some CPUs), SHA-256 (some CPUs), SHA-512 (some CPUs), SHA-3, HMAC (some CPUs), HKDF (some CPUs), X25519 (some CPUs), Ed25519 (some CPUs), P-256 (some CPUs), P-384, RSA (some CPUs, some operations)](https://github.com/kixel-ai/rind/blob/main/BENCHMARKS.md#verified-code) | [1041 of its 1072 times](https://github.com/kixel-ai/rind/blob/main/BENCHMARKS.md#speed) |
 | [aws-lc-rs](https://github.com/aws/aws-lc-rs) | [cc](https://github.com/kixel-ai/rind/blob/main/BENCHMARKS.md#build-cost) | XChaCha20-Poly1305 (aws-lc has it, through aws-lc-sys), X-Wing, Blind RSA, OPRF, VRF, SPAKE2+, Argon2id, SLH-DSA | [x86_64: SHA-512 (some CPUs)](https://github.com/kixel-ai/rind/blob/main/BENCHMARKS.md#verified-code) | [190 of its 775 times](https://github.com/kixel-ai/rind/blob/main/BENCHMARKS.md#speed) |
 | [ring](https://github.com/briansmith/ring) | [cc](https://github.com/kixel-ai/rind/blob/main/BENCHMARKS.md#build-cost) | XChaCha20-Poly1305, SHA-3, P-521, ML-KEM, X-Wing, ML-DSA, HPKE, Blind RSA, OPRF, VRF, SPAKE2+, Argon2id, SLH-DSA | [none](https://github.com/kixel-ai/rind/blob/main/BENCHMARKS.md#verified-code) | [117 of its 505 times](https://github.com/kixel-ai/rind/blob/main/BENCHMARKS.md#speed) |
 | [RustCrypto + dalek](https://github.com/RustCrypto) | [none](https://github.com/kixel-ai/rind/blob/main/BENCHMARKS.md#build-cost) | none | [none](https://github.com/kixel-ai/rind/blob/main/BENCHMARKS.md#verified-code) | [60 of its 816 times](https://github.com/kixel-ai/rind/blob/main/BENCHMARKS.md#speed) |
-| [OpenSSL](https://github.com/sfackler/rust-openssl) | [cc, pkg-config](https://github.com/kixel-ai/rind/blob/main/BENCHMARKS.md#build-cost) | XChaCha20-Poly1305, X-Wing, HPKE (OpenSSL has it, but the openssl crate does not), Blind RSA, OPRF, VRF, SPAKE2+ | [none](https://github.com/kixel-ai/rind/blob/main/BENCHMARKS.md#verified-code) | [57 of its 712 times](https://github.com/kixel-ai/rind/blob/main/BENCHMARKS.md#speed) |
+| [OpenSSL](https://github.com/sfackler/rust-openssl) | [cc, pkg-config](https://github.com/kixel-ai/rind/blob/main/BENCHMARKS.md#build-cost) | XChaCha20-Poly1305, X-Wing, HPKE (OpenSSL has it, but the openssl crate does not), Blind RSA, OPRF, VRF, SPAKE2+ | [none](https://github.com/kixel-ai/rind/blob/main/BENCHMARKS.md#verified-code) | [57 of its 691 times](https://github.com/kixel-ai/rind/blob/main/BENCHMARKS.md#speed) |
 <!-- end comparison -->
 
 Build tools are what a minimal binary needs, algorithms count only what
@@ -175,7 +175,8 @@ Each crate's README shows its setup.
 | [rind-object-store][] | S3, Azure, and GCS request signing through [object_store](https://github.com/apache/arrow-rs-object-store) |
 | [rind-rcgen][] | certificates through [rcgen](https://github.com/rustls/rcgen) |
 | [rind-rand-core][] | rind's random source as a [rand_core](https://github.com/rust-random/rand) RNG, such as RustCrypto's crates take |
-| [rind-digest][], [rind-aead][], [rind-signature][] | [RustCrypto](https://github.com/RustCrypto)'s `digest`, `aead`, and `signature` traits (`Digest`, `Mac`, `Aead`, `Signer`, `Verifier`), one crate per trait crate; not yet published |
+| [rind-digest][], [rind-aead][], [rind-signature][] | [RustCrypto](https://github.com/RustCrypto)'s `digest`, `aead`, and `signature` traits (`Digest`, `Mac`, `Aead`, `Signer`, `Verifier`), one crate per trait crate, on the newest majors (not yet published) and on the previous majors (`digest` 0.10, `aead` 0.5, `signature` 2) from the [`rustcrypto-prev`](https://github.com/kixel-ai/rind/tree/rustcrypto-prev) branch (not yet published) |
+| [rind-kem][] | RustCrypto's `kem` 0.3 traits for ML-KEM-512, ML-KEM-768, and ML-KEM-1024 (not yet published) |
 | [rind-openssl][] | X25519, Ed25519, ML-KEM, and ML-DSA, and with `ec = 1` ECDSA and ECDH on P-256, P-384, and P-521, for whatever links OpenSSL 3, as a provider its configuration loads; built from source |
 | [rind-dart][] | Dart and Flutter, through FFI, as the `rind` package on [pub.dev](https://pub.dev/packages/rind) |
 | [rind_cryptography][] | Dart and Flutter, as the `rind_cryptography` package, with the `cryptography` package's API on rind |
@@ -232,6 +233,22 @@ let _dit = rind::cpu::Dit::hold();
 
 The guard covers every rind call its thread makes, including those through
 rind-rustls and the other adapters, and does nothing off aarch64.
+`rind::cpu::Dit::with(|| ...)` holds one over a closure, and
+`rind::cpu::Dit::batch(packets, |packet| ...)` over one batch of datagrams,
+releasing it when the closure returns or unwinds. Each rind call already
+toggles DIT at most once, however much it computes inside.
+
+After setting DIT, rind runs the speculation barrier Apple asks for on
+Apple's platforms: `sb` where the core has it, else `dsb nsh; isb sy`. On
+any other aarch64 core it runs none, which is what the Arm architecture
+requires (Arm ARM DDI 0487 M.d, sections C5.1.3.3 and B1.5.6): a write to
+PSTATE.DIT takes effect in program order, and instructions run
+speculatively after it count as running with DIT set. There, the guarantee
+rests on that architectural rule alone; we have not tested it on any core
+but Apple's, and Apple's cores are a separate case. The FIPS module's code
+keeps Apple's barrier on every target, its glibc Linux cores included.
+[The sources][dit-barrier] are collected for this split. Key wipes on drop
+run without DIT: a wipe stores zeros and loads nothing secret.
 
 ## Platforms
 
@@ -271,7 +288,7 @@ exporting, and naming things the same way, and no breaking change is planned.
   an adapter's patch release may move it to rind's next minor, and to that
   minor's `rust-version`. An adapter whose upstream needs a newer Rust than
   rind declares that one, as rind-openmls declares OpenMLS's 1.91, and CI
-  does not yet check such a crate on its own `rust-version`.
+  checks such a crate on its own `rust-version`.
 - [SECURITY.md][supported-versions] says which releases get security fixes,
   and [PLATFORMS.md][platforms] which targets and CPUs rind supports.
 
@@ -359,6 +376,7 @@ from other projects keeps its source's license, which [LICENSE] lists.
 [rind-rand-core]: https://github.com/kixel-ai/rind/tree/main/rind-rand-core
 [rind-digest]: https://github.com/kixel-ai/rind/tree/main/rind-digest
 [rind-aead]: https://github.com/kixel-ai/rind/tree/main/rind-aead
+[rind-kem]: https://github.com/kixel-ai/rind/tree/main/rind-kem
 [rind-signature]: https://github.com/kixel-ai/rind/tree/main/rind-signature
 [rind-dart]: https://github.com/kixel-ai/rind/tree/main/rind-dart
 [rind_cryptography]: https://github.com/kixel-ai/rind/tree/main/rind-dart/cryptography
@@ -383,4 +401,5 @@ from other projects keeps its source's license, which [LICENSE] lists.
 [platforms]: https://github.com/kixel-ai/rind/blob/main/PLATFORMS.md
 [architecture]: https://github.com/kixel-ai/rind/blob/main/ARCHITECTURE.md
 [audit]: https://github.com/kixel-ai/rind/blob/main/AUDIT.md
+[dit-barrier]: https://github.com/kixel-ai/rind/blob/main/benchmarks/apple-dit-barrier.md
 [stability]: https://github.com/kixel-ai/rind/blob/main/STABILITY.md

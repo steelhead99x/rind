@@ -23,7 +23,9 @@ code reaches only through a register `lea` loads; the AVX-512 key setup
 also uses `vpternlogd` and `vbroadcasti32x4` of a static, the EVEX forms
 `vpxord` of `ymm` registers, `vshufi64x2`, and `vmovdqu8` to memory, which
 VG's code writes in their `vpxor`, `vshufi32x4`, and `vmovdqu32` forms, and
-a 32-bit `dec`. This model is VG's with
+a 32-bit `dec`; the AVX2 update kernels also load a static by `vmovdqu`, and
+prefetch the input ahead of the loads (`prefetcht0`), which may lie past it.
+This model is VG's with
 those added: its state is VG's with the
 lowest address the stack may reach, its instructions are VG's, run by VG's
 semantics, and those below, each transcribing the pseudocode of the Intel
@@ -148,6 +150,10 @@ inductive RipOp
   | vpternlogd (dst src1 : XReg) (imm : BitVec 8)
   /-- `vbroadcasti32x4 zmm, XMMWORD PTR [rip + name]` (`EVEX.512.66.0F38.W0 5A /r`) -/
   | vbroadcasti32x4 (dst : XReg)
+  /-- `vmovdqu xmm, XMMWORD PTR [rip + name]` or `vmovdqu ymm, YMMWORD PTR
+  [rip + name]` (`VEX.128/256.F3.0F.WIG 6F /r`): VG's `vmovdquLoad len dst`
+  of the static. -/
+  | vmovdqu (len : VLen) (dst : XReg)
   deriving DecidableEq, Repr
 
 /-- The bytes a `RipOp` encodes after its `disp32`: its immediate's. -/
@@ -225,6 +231,8 @@ inductive Instr
   | vmovdqu8Store (m : MemOp) (s : XReg)
   /-- `dec r32` (`FF /1`) -/
   | dec32 (d : Reg)
+  /-- `prefetcht0 BYTE PTR m` (`0F 18 /1`) -/
+  | prefetcht0 (m : MemOp)
   /-- `op`, its memory operand the start of the static `name`, whose words
   are `words`, by RIP-relative addressing. -/
   | rip (op : RipOp) (name : String) (words : List (BitVec 64))
@@ -361,8 +369,15 @@ def static256 (ws : List (BitVec 64)) : Option (BitVec 256) :=
 * "DEC" (`FF /1`, 32-bit operand): `DEST := DEST – 1` on the low 32 bits,
   zero-extended to 64 (SDM Vol. 1 §3.4.1.1); the CF flag is not affected,
   and OF, SF, and ZF are those of the 32-bit subtraction.
-* `rip`: VG's `vbinLoad`, `vbroadcasti128`, `vpternlogd`, and
-  `vbroadcasti32x4`, their memory operand the first 16 or 32 bytes of the
+* "PREFETCHh" (`0F 18 /1`, PREFETCHT0): no change. "Fetches the line of data
+  from memory that contains the byte specified with the source operand to a
+  location in the cache hierarchy"; "a PREFETCHh instruction is merely a
+  hint and does not affect program behavior", and it does not fault, so the
+  model reads no memory, but it leaks the address as an access does
+  (`addrs`), since the line it fetches depends on it.
+* `rip`: VG's `vbinLoad`, `vbroadcasti128`, `vpternlogd`,
+  `vbroadcasti32x4`, and `vmovdquLoad`, their memory operand the first 16
+  or 32 bytes of the
   static (`static128`, `static256`); it faults if the static has fewer. An
   immediate follows the displacement (`RipOp.tail`), and RIP is the address
   of the instruction's end, past it. In 64-bit mode ModR/M `mod = 00`, `r/m = 101`
@@ -482,6 +497,9 @@ def exec : Instr → State → Option State
   | .rip (.vpternlogd d a n) _ ws, s =>
     (static128 ws).map fun v => { s with vg := s.vg.setV .l128 d (ternlog (s.vg.lane d 0) (s.vg.lane a 0) v n) 0 }
   | .rip (.vbroadcasti32x4 d) _ ws, s => (static128 ws).map fun v => { s with vg := s.vg.setZ d v v v v }
+  | .rip (.vmovdqu .l128 d) _ ws, s => (static128 ws).map fun v => { s with vg := s.vg.setV .l128 d v 0 }
+  | .rip (.vmovdqu .l256 d) _ ws, s =>
+    (static256 ws).map fun v => { s with vg := s.vg.setV .l256 d (v.extractLsb' 0 128) (v.extractLsb' 128 128) }
   | .vpxordY d a b, s => (VG.X86_64.exec (.vop (.vbin .vpxor .l256 d a b)) s.vg).map fun g => { s with vg := g }
   | .vshufi64x2 d a b n, s => (VG.X86_64.exec (.zop (.vshufi32x4 d a b n)) s.vg).map fun g => { s with vg := g }
   | .vmovdqu8Store m r, s => (VG.X86_64.exec (.vmovdqu32Store m r) s.vg).map fun g => { s with vg := g }
@@ -489,12 +507,13 @@ def exec : Instr → State → Option State
     let a := (s.vg.gpr d).setWidth 32
     let r := a - 1
     some { s with vg := ({ arithFlags s.vg r false (subOverflow a 1 r) with cf := s.vg.cf }).setReg32 d r }
-  | .align _, s | .jmpAlign _, s => some s
+  | .prefetcht0 _, s | .align _, s | .jmpAlign _, s => some s
 
 /-- The addresses an instruction accesses: VG's for its own, and for the
 others the quadword a push stores or a pop loads, the bytes a `movdqa`,
-`vmovdqa`, `vmovdqu8`, `vpshufd`, `pinsrb`, or `pextrb` moves, or the memory operand an
-`imul`, a `mulx`, or an SSE or AVX instruction reads, each at its start, as
+`vmovdqa`, `vmovdqu8`, `vpshufd`, `pinsrb`, or `pextrb` moves, the memory operand an
+`imul`, a `mulx`, or an SSE or AVX instruction reads, or the byte a
+`prefetcht0` names, each at its start, as
 VG's; and a `rip` static's offset, 0, as VG's table instructions leak: the
 static's address does not depend on the data. -/
 def addrs : Instr → State → List Addr
@@ -503,7 +522,7 @@ def addrs : Instr → State → List Addr
   | .pop _, s => [s.vg.gpr .rsp]
   | .movdqaLoad _ m, s | .movdqaStore m _, s | .vpshufdLoad _ m _, s | .imulMem _ m, s
   | .mulxD32 _ _ m, s | .vmovdqaStore _ m _, s | .pinsrb _ m _, s | .pextrb m _ _, s
-  | .vmovdqu8Store m _, s => [s.vg.ea m]
+  | .vmovdqu8Store m _, s | .prefetcht0 m, s => [s.vg.ea m]
   | .xload _ _ m, s | .vmovdqaLoad _ _ m, s => [m.ea s.vg]
   | .vbinSym _ _ _ _ m, s => [(Mem.sym m).ea s.vg]
   | .rip .., _ => [0]
@@ -516,7 +535,7 @@ forms of VG's instructions here and those `rip` reads a static by, SSE4.1
 for `pinsrb`, `pextrb`, and `pextrq`, AVX for `vmovdqa` and `vpshufd`,
 `mulx`'s for `mulxD32`, AVX-512 F and VL for `vpxord` of `ymm` registers, F
 for `vshufi64x2`, BW for `vmovdqu8`, and none for the others, which are
-x86-64 and SSE2 baseline instructions. -/
+x86-64 and SSE baseline instructions. -/
 def Instr.requires : Instr → List String
   | .vg i => i.requires
   | .vpshufdLoad .. => ["avx"]
@@ -529,6 +548,7 @@ def Instr.requires : Instr → List String
   | .rip (.vbroadcasti128 d) .. => (VG.X86_64.Instr.vbroadcasti128 d { base := .rax }).requires
   | .rip (.vpternlogd d a n) .. => (VG.X86_64.Instr.vop (.vpternlogd .l128 d a a n)).requires
   | .rip (.vbroadcasti32x4 d) .. => (VG.X86_64.Instr.vbroadcasti32x4 d { base := .rax }).requires
+  | .rip (.vmovdqu l d) .. => (VG.X86_64.Instr.vmovdquLoad l d { base := .rax }).requires
   | .vpxordY .. => ["avx512f", "avx512vl"]
   | .vshufi64x2 .. => ["avx512f"]
   | .vmovdqu8Store .. => ["avx512bw"]
@@ -684,9 +704,11 @@ encoding of its instruction with a memory operand, in VG's encoder's forms,
 a RIP-relative operand's displacement 0 (`ripModRM`); `movPad` as `n` bytes
 `67` then VG's `mov`; `mulxD32`'s; `rip`'s as the register forms' VG
 encodes (`VBinOp.opc`, "VBROADCAST" `VEX.256.66.0F38.W0 5A /r` and
-`EVEX.512.66.0F38.W0 5A /r`, "VPTERNLOGD" `EVEX.128.66.0F3A.W0 25 /r ib`)
-with a RIP-relative operand; and the padding, `none` unless `n` is a power of two
-up to 64 and the jump's reach (`EB cb`, at most 127) covers it. -/
+`EVEX.512.66.0F38.W0 5A /r`, "VPTERNLOGD" `EVEX.128.66.0F3A.W0 25 /r ib`,
+"MOVDQU" `VEX.128/256.F3.0F.WIG 6F /r`) with a RIP-relative operand;
+`prefetcht0` as "PREFETCHh" gives, in VG's encoder's form; and the
+padding, `none` unless `n` is a power of two up to 64 and the jump's reach
+(`EB cb`, at most 127) covers it. -/
 def Instr.encode (o : Nat) : Instr → Option (List Nat)
   | .vg i => i.encode.map List.flatten
   | .push r => some (Enc.plusReg false [] 0x50 (Enc.reg r))
@@ -720,6 +742,8 @@ def Instr.encode (o : Nat) : Instr → Option (List Nat)
   | .rip (.vbroadcasti128 d) .. => some (vexRip 1 2 1 0 0x5A (Enc.xreg d))
   | .rip (.vpternlogd d a n) .. => some (ripEvex 1 3 false 0 (Enc.xreg a) 0x25 (Enc.xreg d) ++ [n.toNat])
   | .rip (.vbroadcasti32x4 d) .. => some (ripEvex 1 2 false 2 0 0x5A (Enc.xreg d))
+  | .rip (.vmovdqu l d) .. => some (vexRip 2 1 (Enc.len l) 0 0x6F (Enc.xreg d))
+  | .prefetcht0 m => Enc.legacy [] false [0x0F, 0x18] 1 (Enc.RM.mem m)
   | .vpxordY d a b => Enc.evex 1 1 false 1 (Enc.xreg a) 0xEF (Enc.xreg d) (.reg (Enc.xreg b))
   | .vshufi64x2 d a b n => Enc.evex 1 3 true 2 (Enc.xreg a) 0x43 (Enc.xreg d) (.reg (Enc.xreg b)) (imm := [n.toNat])
   | .vmovdqu8Store m r => Enc.evex 3 1 false 2 0 0x7F (Enc.xreg r) (.mem m) 64

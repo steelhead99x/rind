@@ -25,7 +25,8 @@ use std::sync::{Mutex, PoisonError};
 type Word = usize;
 
 /// More words than any routine takes. x86_64 passes those past its argument
-/// registers on the stack; aarch64 and armv7 routines need none there.
+/// registers on the stack, and aarch64 those past its eight; armv7 routines need
+/// none there.
 const MAX_WORDS: usize = 20;
 
 /// The words of a call's arguments, in order.
@@ -769,7 +770,7 @@ mod arch {
     /// The harness's own tests' plain Rust functions, whose compiled code
     /// Linux lets use x18, as rustc's does under AddressSanitizer. The x18
     /// rule is for rind's assembly, which no compiler checks.
-    const COMPILED: &[&str] = &["c_words", "rust_words"];
+    const COMPILED: &[&str] = &["c_words", "rust_words", "c_stack_words"];
 
     /// What a routine leaves in `x0`.
     pub(super) type Returned = Word;
@@ -811,14 +812,15 @@ mod arch {
         };
     }
 
-    // Saves what the ABI preserves, records the stack pointer, loads the
-    // arguments, which all fit in registers, and the canaries, calls,
+    // Saves what the ABI preserves, records the frame, loads the arguments,
+    // the words past eight onto the stack, and the canaries, records the
+    // stack pointer, calls,
     // records the registers and stack pointer, restores the stack pointer
     // from `STATE`, and returns what the routine did.
     #[unsafe(naked)]
     unsafe extern "C" fn c(f: Word, args: *const Word, len: Word) -> Word {
         core::arch::naked_asm!(
-            "cmp x2, #8",
+            "cmp x2, #20",
             "b.hi 9f",
             "stp x29, x30, [sp, #-176]!",
             "mov x29, sp",
@@ -835,9 +837,28 @@ mod arch {
             state_address!(),
             "mov x9, sp",
             "str x9, [x16, #{frame}]",
-            "str x9, [x16, #{sp_before}]",
             "mov x10, x0",
             "mov x11, x1",
+            // The words past the eighth go on the stack, in the 8-byte slots
+            // that both the AAPCS64 and Apple's layout give a pointer or a
+            // 64-bit integer, `sp` kept 16-byte aligned. Apple packs a
+            // narrower argument at its own size, so no routine here may take
+            // one past the eighth word.
+            "subs x12, x2, #8",
+            "b.ls 7f",
+            "add x13, x12, #1",
+            "and x13, x13, #-2",
+            "sub sp, sp, x13, lsl #3",
+            "add x14, x11, #64",
+            "mov x15, sp",
+            "6:",
+            "ldr x9, [x14], #8",
+            "str x9, [x15], #8",
+            "subs x12, x12, #1",
+            "b.ne 6b",
+            "7:",
+            "mov x9, sp",
+            "str x9, [x16, #{sp_before}]",
             "ldp x19, x20, [x16, #({x} + 0)]",
             "ldp x21, x22, [x16, #({x} + 16)]",
             "ldp x23, x24, [x16, #({x} + 32)]",
@@ -882,8 +903,7 @@ mod arch {
             "ldp x19, x20, [sp, #16]",
             "ldp x29, x30, [sp], #176",
             "ret",
-            // More than eight words would go on the stack, which no routine
-            // needs and Apple lays out differently.
+            // More words than `MAX_WORDS`.
             "9:",
             "brk #1",
             state = sym STATE,
@@ -916,7 +936,7 @@ mod tests {
 
     #[allow(
         clippy::too_many_arguments,
-        reason = "eight words, the most an aarch64 routine takes, to check every argument arrives"
+        reason = "eight words, the most an aarch64 routine takes in registers, to check every argument arrives"
     )]
     extern "C" fn c_words(
         a: usize,
@@ -934,7 +954,7 @@ mod tests {
             .fold(0, |acc, (i, w)| acc ^ w.rotate_left(i as u32 * 7))
     }
 
-    // Eight words, the most an aarch64 routine takes, with the last slice
+    // Eight words, the most an aarch64 routine takes in registers, with the last slice
     // straddling x86_64's argument registers and the stack.
     #[inline(never)]
     fn rust_words(z: &mut [usize; 2], p: usize, x: &[u32], y: &[u32], m: &[u32]) -> bool {
@@ -950,6 +970,43 @@ mod tests {
         // SAFETY: `c_words` is safe to call.
         let called = unsafe { call!(unsafe extern "C" c_words, a, b, c, d, e, f, g, h) };
         assert_eq!(called, c_words(a, b, c, d, e, f, g, h));
+    }
+
+    #[cfg(target_arch = "aarch64")]
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "eleven words, the most an aarch64 routine takes with three on the stack"
+    )]
+    extern "C" fn c_stack_words(
+        a: usize,
+        b: usize,
+        c: usize,
+        d: usize,
+        e: usize,
+        f: usize,
+        g: usize,
+        h: usize,
+        i: usize,
+        j: usize,
+        k: usize,
+    ) -> usize {
+        [a, b, c, d, e, f, g, h, i, j, k]
+            .iter()
+            .enumerate()
+            .fold(0, |acc, (n, w)| acc ^ w.rotate_left(n as u32 * 5))
+    }
+
+    // The words past the eighth, which an aarch64 routine reads from the stack,
+    // arrive in order, with an even count and an odd one.
+    #[cfg(target_arch = "aarch64")]
+    #[test]
+    fn c_abi_stack_arguments_arrive() {
+        let [a, b, c, d, e, f, g, h, i, j, k] =
+            [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map(|w: usize| w.wrapping_mul(0x0101_0101));
+        // SAFETY: `c_stack_words` is safe to call.
+        let called =
+            unsafe { call!(unsafe extern "C" c_stack_words, a, b, c, d, e, f, g, h, i, j, k) };
+        assert_eq!(called, c_stack_words(a, b, c, d, e, f, g, h, i, j, k));
     }
 
     #[test]

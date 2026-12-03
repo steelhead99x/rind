@@ -520,7 +520,8 @@ mod tests {
         let info: [&[u8]; 1] = [b"info"];
         let derive = |algorithm: &'static Algorithm, ikm: &[u8]| {
             let prk = Salt::new(algorithm, b"salt").extract(ikm).unwrap();
-            let chained = Prk::from(prk.expand(&info, algorithm).unwrap());
+            let copy = prk.clone();
+            let chained = Prk::from(copy.expand(&info, algorithm).unwrap());
             let mut bytes = [0u8; 100];
             chained.fill(&info, &mut bytes).unwrap();
             let mut loaded = [0u8; 100];

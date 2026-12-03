@@ -13,7 +13,29 @@ A crate on aws-lc-rs swaps it in by renaming its dependency, with no code change
 aws-lc-rs = { package = "rind-aws-lc-rs", version = "1" }
 ```
 
-The rename reaches only the crate that makes it, not dependencies that use aws-lc-rs themselves.
+The rename reaches only the crate that makes it. A binary moves every crate
+in its tree on aws-lc-rs 1.x to rind, including dependencies that name
+aws-lc-rs such as s2n-quic-crypto, by patching aws-lc-rs in its workspace's
+root `Cargo.toml` and then running `cargo update -p aws-lc-rs`:
+
+```toml
+[patch.crates-io]
+aws-lc-rs = { git = "https://github.com/kixel-ai/rind-patch" }
+```
+
+Cargo builds the crate named `aws-lc-rs` in
+[rind-patch](https://github.com/kixel-ai/rind-patch), which re-exports
+rind-aws-lc-rs and accepts every aws-lc-rs feature except `fips`.
+crates.io has the name, so that crate is never published. Its version,
+1.999.0, meets every aws-lc-rs 1.x requirement. Where the patch is not used,
+such as for an exact requirement, a tree that enables `fips`, or before the
+lockfile is updated, Cargo builds crates.io's aws-lc-rs and only warns that
+the patch was not used, so check that `cargo tree -i aws-lc-rs` prints
+`aws-lc-rs v1.999.0` from rind-patch alone. rustls's `aws_lc_rs` provider
+with its `tls12` feature, a rustls default, does not build on the patch,
+since it calls `tls_prf` (see [What rind cannot back](#what-rind-cannot-back)).
+A library cannot patch for the binaries that use it, since Cargo applies a
+patch only in the workspace that declares it.
 
 It panics wherever aws-lc-rs panics, such as `pbkdf2::derive` asked for more than PBKDF2 allows, so its signatures stay aws-lc-rs's, as rind-ring's stay ring's.
 

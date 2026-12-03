@@ -1048,3 +1048,273 @@ fn debug_names_objects_without_their_keys() {
     let cipher = suite.create_cipher(&vec![7; suite.key_len()]).unwrap();
     assert_eq!(format!("{cipher:?}"), "Aead");
 }
+
+/// Applies the dimpl fuzzer's `Edit` to `share`: XOR, then cut from the end.
+fn edit_share(share: &mut Vec<u8>, flips: &[(u16, u8)], cut: u8) {
+    if !share.is_empty() {
+        for &(index, xor) in flips {
+            let index = usize::from(index) % share.len();
+            share[index] ^= xor;
+        }
+    }
+    share.truncate(share.len().saturating_sub(usize::from(cut)));
+}
+/// A fresh aws-lc public key, edited as the fuzzer does, whose hybrid prefix
+/// matches `y`. aws-lc accepts that point and refuses the other parity.
+fn matching_hybrid(group: NamedGroup, flips: &[(u16, u8)]) -> Vec<u8> {
+    for _ in 0..64 {
+        let mut share = aws_share(group);
+        assert_eq!(share[0], 0x04, "{group:?} publishes an uncompressed point");
+        edit_share(&mut share, flips, 0);
+        if (share[0] & 1) == (share[share.len() - 1] & 1) {
+            return share;
+        }
+    }
+    panic!("{group:?} produced no parity-matching hybrid share");
+}
+/// The dimpl fuzzer inputs `02ff696910a40079fffff70000ff0000020a` (P-256) and
+/// `09a0ff97fbffffff970100000340002b01db0d250c0c06` (P-384) are `KeyShare`
+/// edits of a fresh uncompressed point: P-256 XORs index 247 with 0 and index
+/// 0 with 2, and P-384 XORs index 0 with 3. Neither cuts. The prefix becomes
+/// SEC1 hybrid `0x06` or `0x07`, and the coordinates stay. aws-lc-rs accepts
+/// that point when the prefix's low bit matches `y`, and accepts the same
+/// point compressed. Both refuse a hybrid prefix whose parity does not match,
+/// and the point at infinity.
+#[test]
+fn nist_hybrid_key_shares_match_aws_lc() {
+    let aws = aws_lc_rs::default_provider();
+    let rind = rind();
+    let cases = [
+        (NamedGroup::Secp256r1, &[(247u16, 0u8), (0, 2)][..]),
+        (NamedGroup::Secp384r1, &[(0, 3)][..]),
+    ];
+    for (group, flips) in cases {
+        let share = matching_hybrid(group, flips);
+        assert_eq!(
+            accepts(&rind, group, &share),
+            accepts(&aws, group, &share),
+            "{group:?} hybrid {:02x}",
+            share[0]
+        );
+
+        // Flip only the prefix (`0x06` / `0x07`). `y` stays on the curve, and
+        // its parity no longer matches the prefix.
+        let mut mismatched = share.clone();
+        mismatched[0] ^= 1;
+        assert_eq!(
+            accepts(&rind, group, &mismatched),
+            accepts(&aws, group, &mismatched),
+            "{group:?} hybrid prefix parity"
+        );
+        assert!(
+            !accepts(&aws, group, &mismatched),
+            "{group:?} aws-lc-rs accepted a hybrid point whose prefix parity does not match y"
+        );
+
+        let mut uncompressed = share.clone();
+        uncompressed[0] = 0x04;
+        let compressed = compress(&uncompressed);
+        assert_eq!(
+            accepts(&rind, group, &compressed),
+            accepts(&aws, group, &compressed),
+            "{group:?} compressed"
+        );
+        assert!(
+            accepts(&aws, group, &compressed),
+            "{group:?} aws-lc-rs refused a compressed point"
+        );
+
+        for peer in [&[0u8][..], &compressed[..compressed.len() - 1]] {
+            assert_eq!(
+                accepts(&rind, group, peer),
+                accepts(&aws, group, peer),
+                "{group:?} {peer:?}"
+            );
+            assert!(!accepts(&aws, group, peer), "{group:?} {peer:?}");
+        }
+    }
+}
+/// A fresh uncompressed public key from dimpl's aws-lc-rs provider.
+fn aws_share(group: NamedGroup) -> Vec<u8> {
+    let aws = aws_lc_rs::default_provider();
+    let kx = aws.kx_groups.iter().find(|kx| kx.name() == group).unwrap();
+    kx.start_exchange(Buf::new()).unwrap().pub_key().to_vec()
+}
+
+/// Asserts rind-dimpl and dimpl's aws-lc-rs provider give `share` the same
+/// verdict, naming the share if rind-dimpl panics instead.
+fn assert_same_verdict(group: NamedGroup, share: &[u8]) {
+    let ours = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        accepts(&rind(), group, share)
+    }))
+    .unwrap_or_else(|_| panic!("{group:?} panicked on {share:02x?}"));
+    let theirs = accepts(&aws_lc_rs::default_provider(), group, share);
+    assert_eq!(ours, theirs, "{group:?} {share:02x?}");
+}
+
+/// `a + b` for big-endian numbers of the same length, which must not overflow.
+fn add_be(a: &[u8], b: &[u8]) -> Vec<u8> {
+    let mut sum = a.to_vec();
+    let mut carry = 0u16;
+    for (digit, &b) in sum.iter_mut().zip(b).rev() {
+        let total = u16::from(*digit) + u16::from(b) + carry;
+        *digit = total as u8;
+        carry = total >> 8;
+    }
+    assert_eq!(carry, 0, "the sum overflows");
+    sum
+}
+fn hex(digits: &str) -> Vec<u8> {
+    (0..digits.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(&digits[i..i + 2], 16).unwrap())
+        .collect()
+}
+
+/// Every form and length a peer can send a NIST group, valid or hostile, gets
+/// the same verdict from rind-dimpl as from dimpl's aws-lc-rs provider: each
+/// SEC1 prefix from the point at infinity's `0x00` past hybrid `0x07`, and
+/// `0xff`, at every NIST curve's compressed and uncompressed length and one
+/// byte either side; the point at infinity; empty and oversized shares; and,
+/// in each of the uncompressed, compressed, and hybrid forms, `x` or `y` all
+/// ones, `x` equal to the field prime, `x + p` for a valid small `x`, an `x`
+/// with a flipped bit, the other `y`, an off-curve `y`, and one byte short or
+/// long.
+#[test]
+fn nist_share_field_edges_match_aws_lc() {
+    for (group, algorithm, prime) in [
+        (
+            NamedGroup::Secp256r1,
+            &rind::agreement::ECDH_P256,
+            "ffffffff00000001000000000000000000000000ffffffffffffffffffffffff",
+        ),
+        (
+            NamedGroup::Secp384r1,
+            &rind::agreement::ECDH_P384,
+            "fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffe\
+             ffffffff0000000000000000ffffffff",
+        ),
+    ] {
+        let prime = hex(prime);
+        let field = prime.len();
+        let point = aws_share(group);
+        assert_eq!(point.len(), 1 + 2 * field);
+
+        // The smallest `x` on the curve, found by aws-lc-rs, so that `x + p`
+        // fits the field and only a reduction mod `p` would accept it.
+        let small = (0u8..=255)
+            .map(|x| {
+                let mut share = vec![0x02; 1 + field];
+                share[1..].fill(0);
+                share[field] = x;
+                share
+            })
+            .find(|share| accepts(&aws_lc_rs::default_provider(), group, share))
+            .expect("a small x on the curve");
+        let small_point = rind::agreement::PublicKey::new(algorithm, &small)
+            .unwrap()
+            .as_ref()
+            .to_vec();
+
+        let mut shares = vec![vec![], vec![0], vec![0; point.len()], vec![0xff; 4096]];
+        for prefix in [0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0xff] {
+            for len in [33, 49, 65, 67, 97, 133] {
+                for len in [len - 1, len, len + 1] {
+                    let mut share: Vec<u8> = point.iter().copied().cycle().take(len).collect();
+                    share[0] = prefix;
+                    shares.push(share);
+                }
+            }
+        }
+
+        let mut bases = Vec::new();
+        for (uncompressed, small_x) in [(&point, false), (&small_point, true)] {
+            bases.push((uncompressed.clone(), small_x));
+            bases.push((compress(uncompressed), small_x));
+            for prefix in [0x06, 0x07] {
+                let mut hybrid = uncompressed.clone();
+                hybrid[0] = prefix;
+                bases.push((hybrid, small_x));
+            }
+        }
+        for (share, small_x) in &bases {
+            let x = 1..=field;
+            let mut x_max = share.clone();
+            x_max[x.clone()].fill(0xff);
+            let mut x_prime = share.clone();
+            x_prime[x.clone()].copy_from_slice(&prime);
+            let mut x_flip = share.clone();
+            x_flip[field] ^= 1;
+            let mut other_y = share.clone();
+            other_y[0] ^= 1;
+            let mut long = share.clone();
+            long.push(0);
+            shares.extend([
+                x_max,
+                x_prime,
+                x_flip,
+                other_y,
+                long,
+                share[..share.len() - 1].to_vec(),
+            ]);
+            if *small_x {
+                let mut x_plus_p = share.clone();
+                x_plus_p[x.clone()].copy_from_slice(&add_be(&share[x], &prime));
+                shares.push(x_plus_p);
+            }
+            if share.len() == point.len() {
+                let mut y_max = share.clone();
+                y_max[1 + field..].fill(0xff);
+                let mut off_curve = share.clone();
+                off_curve[share.len() - 2] ^= 1;
+                shares.extend([y_max, off_curve]);
+            }
+        }
+        shares.extend(bases.into_iter().map(|(share, _)| share));
+        for share in shares {
+            assert_same_verdict(group, &share);
+        }
+    }
+}
+/// Every truncation of `share`, and each byte with its low or high bit
+/// flipped, gets the same verdict from both providers and no panic.
+fn assert_mutations_match(group: NamedGroup, share: &[u8]) {
+    for len in 0..share.len() {
+        assert_same_verdict(group, &share[..len]);
+    }
+    for i in 0..share.len() {
+        for bit in [0x01, 0x80] {
+            let mut mutated = share.to_vec();
+            mutated[i] ^= bit;
+            assert_same_verdict(group, &mutated);
+        }
+    }
+}
+
+/// Every truncation of a valid share, and each byte of it with its low or
+/// high bit flipped, gets an error or a secret from rind-dimpl, never a
+/// panic, and the same verdict as from dimpl's aws-lc-rs provider: X25519's
+/// share, and a NIST group's in the uncompressed, compressed, and both hybrid
+/// forms.
+#[test]
+fn mutated_key_shares_match_aws_lc() {
+    for group in [
+        NamedGroup::X25519,
+        NamedGroup::Secp256r1,
+        NamedGroup::Secp384r1,
+    ] {
+        let point = aws_share(group);
+        let mut bases = vec![point.clone()];
+        if group != NamedGroup::X25519 {
+            bases.push(compress(&point));
+            for prefix in [0x06, 0x07] {
+                let mut hybrid = point.clone();
+                hybrid[0] = prefix;
+                bases.push(hybrid);
+            }
+        }
+        for share in bases {
+            assert_mutations_match(group, &share);
+        }
+    }
+}

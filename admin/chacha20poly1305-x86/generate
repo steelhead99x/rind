@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
-"""Writes rind's structured copy of the AVX2 half of aws-lc's x86_64
-ChaCha20-Poly1305 seal, from aws-lc's text as `admin/import-aws-lc` writes
-it: its `.s` files, `rind/src/low/x86_64/chacha20poly1305/`, and the Lean
-program `admin/prove lean` checks they assemble to,
-`proofs/verified-garbage/RindIsa/X86_64/ChaCha20Poly1305.lean`, from one
-tree of aws-lc's blocks laid out as `Code`'s `ite` and `loop`.
+"""Writes rind's structured copies of the AVX2 halves of aws-lc's x86_64
+ChaCha20-Poly1305 seal and open, from aws-lc's text as `admin/import-aws-lc`
+writes it: their `.s` files, `rind/src/low/x86_64/chacha20poly1305/`, and
+the Lean programs `admin/prove lean` checks they assemble to,
+`proofs/verified-garbage/RindIsa/X86_64/ChaCha20Poly1305.lean`, each from
+one tree of aws-lc's blocks laid out as `Code`'s `ite` and `loop`.
 
 Usage: admin/chacha20poly1305-x86/generate
 
-`admin/regenerate` runs it after `admin/import-aws-lc`, and fails if either
-output differs from the committed one. The tree restates aws-lc's jumps and
+`admin/regenerate` runs it after `admin/import-aws-lc`, and fails if any
+output differs from the committed one. Each tree restates aws-lc's jumps and
 compares, so it fails too if the aws-lc text it copies changes: a changed
 routine needs its tree re-derived.
 """
@@ -62,11 +62,13 @@ class Routine:
         """aws-lc's routine in `path`: the blocks from `first` to `last` and
         the `shared` ones it jumps to. The tree restates their jumps and
         compares, so generation fails unless their text, labels and jumps
-        included, and their alignment, still hashes to the `digest` the tree was written for."""
+        included, and their alignment, still hashes to the `digest` the tree
+        was written for. The text includes aws-lc's `entry`, which
+        `PROLOGUE` restates."""
         blocks = parse(path)
         s.blocks = {b.name: b for b in blocks}
         names = [b.name for b in blocks]
-        s.text = names[names.index(first):names.index(last) + 1] + list(shared)
+        s.text = ['entry'] + names[names.index(first):names.index(last) + 1] + list(shared)
         text = ''.join(f'{n} {s.blocks[n].term}\n' + ''.join(a + '\n' for a in s.blocks[n].aligns)
                        + ''.join(t + '\n' for _, t in s.blocks[n].lines) for n in s.text)
         got = hashlib.sha256(text.encode()).hexdigest()
@@ -77,11 +79,12 @@ class Routine:
         """Fails unless the tree took every block of the routine that holds
         an instruction but those it `restates`."""
         left = {n for n in s.text if s.blocks[n].lines} - s.used
-        assert left == set(restates), sorted(left ^ set(restates))
+        assert left == {'entry', *restates}, sorted(left ^ {'entry', *restates})
 
     def blk(s, name, drop=(), sub=None, tail=()):
         """The instructions of aws-lc's block `name`, but its `rep ret`, those
-        `drop` names, and the `tail` it ends with, the `call` inlined."""
+        `drop` names, and the `tail` it ends with, each `sub` key replaced by
+        its value, an instruction or a list of them, the `call` inlined."""
         b = s.blocks[name]
         s.used.add(name)
         lines = [normalize(t) for _, t in b.lines if t != '.byte\t0xf3,0xc3']
@@ -94,7 +97,8 @@ class Routine:
         if sub:
             for a, c in sub.items():
                 assert a in lines, (name, a)
-                lines[lines.index(a)] = c
+                i = lines.index(a)
+                lines[i:i + 1] = c if isinstance(c, list) else [c]
         out = []
         cur = []
         for t in lines:
@@ -232,6 +236,9 @@ def lean_name(note):
     label, _, k = note.partition('+')
     label = re.sub(r'^chacha20_poly1305_(seal|open)_(avx2|sse)$', 'begin', label)
     label = re.sub(r'^(seal|open)_(avx2|sse)_', '', label)
+    # aws-lc's `open_avx2_384_tail_hash` is the 384-byte tail's hash loop,
+    # as `open_avx2_tail_256_hash` is the 256-byte tail's.
+    label = re.sub(r'^(\d+)_tail_', r'tail_\1_', label)
     if label[0].isdigit():
         label = 'up_to_' + label
     return ident(label) + ('AfterAd' if after else '') + (f'_{k}' if k else '')
@@ -290,11 +297,18 @@ PROLOGUE = X('pushq\t%rbp', 'pushq\t%rbx', 'pushq\t%r12', 'pushq\t%r13', 'pushq\
              'movq\t%rdx,%rbx', 'movq\t%r8,0+0+32(%rbp)', 'movq\t%rbx,8+0+32(%rbp)')
 PROLOGUE.note = 'prologue'
 
-# The notes of rind's frame, which names no aws-lc block.
-FRAME = {
+# The notes of rind's frame, which names no aws-lc block, and each
+# routine's docs of them.
+FRAME = {'prologue', 'epilogue'}
+EPILOGUE_DOC = "rind's epilogue: aws-lc's, but returning the tag in `rax` and `rdx`"
+SEAL_FRAME = {
     'prologue': "rind's prologue: aws-lc's entry, but for saving `r9`, adding `extra_in`'s length, and "
                 "testing `ia32cap`",
-    'epilogue': "rind's epilogue: aws-lc's, but returning the tag in `rax` and `rdx`",
+    'epilogue': EPILOGUE_DOC,
+}
+OPEN_FRAME = {
+    'prologue': "rind's prologue: aws-lc's entry, but for saving `r9` and testing `ia32cap`",
+    'epilogue': EPILOGUE_DOC,
 }
 
 EPILOGUE_OLD = ['addq\t$288 + 0 + 32,%rsp', 'popq\t%r9', 'movq\t%r10,(%r9)', 'movq\t%r11,8(%r9)',
@@ -335,7 +349,7 @@ def seal_avx2():
                 ['seal_sse_tail_16', 'seal_sse_tail_16+1', 'seal_sse_tail_16_compose',
                  'seal_sse_tail_16_compose+1', 'seal_sse_tail_16_extract', 'process_partial_block',
                  'do_length_block'],
-                '37fddb6b3008caa3cd0c0c3ebf856c5833c598dad55b9d35eeb4d300d5f51b2a')
+                '21ca04bd99172f239da5e99ace087676750f7b11add63afd9bd3bf0517543768')
     t = lambda n: f'seal_avx2_tail_{n}'
     rnd = lambda n, k: f'seal_avx2_tail_{n}_rounds_and_{k}xhash'
     tails = {n: Seq(x3x2(r, t(n), rnd(n, 3), rnd(n, 2), t(n)), r.blk(rnd(n, 2) + '+2'))
@@ -398,8 +412,152 @@ def seal_avx2():
     return body
 
 
-ROUTINES = [('sealAvx2', 'seal_avx2', seal_avx2,
-             "the AVX2 half of aws-lc's `chacha20_poly1305_seal`")]
+def open_tail(r):
+    """The open's last partial block, length block, and tag: aws-lc's
+    `open_sse_tail_16` on."""
+    return Seq(
+        r.blk('open_sse_tail_16'),
+        Ite('e', X(), Seq(
+            r.blk('open_sse_tail_16+1'),
+            Loop(r.blk('open_sse_tail_16_compose'), 'ne'),
+            r.blk('open_sse_tail_16_compose+1'),
+            Loop(r.blk('open_sse_tail_16_extract'), 'ne'),
+            r.blk('open_sse_tail_16_extract+1'))),
+        r.blk('open_sse_finalize', tail=EPILOGUE_OLD),
+        Ins(EPILOGUE, 'epilogue'))
+
+
+def hash_while(r, name, c):
+    """aws-lc's hash loop that tests at its top, `name: T; j<c> done; H;
+    jmp name`, as a test and a do-while loop."""
+    return Seq(r.blk(name), Ite(c, X(), Loop(Seq(r.blk(name + '+1'), r.blk(name)), NOT[c])))
+
+
+NOT = {'g': 'le', 'e': 'ne', 'b': 'ae'}
+
+
+def rounds_hash(r, test, hash_, rounds, cmp, note):
+    """aws-lc's tail rounds loop `hash_: H; rounds: R; cmp; jb hash_; cmpq
+    $10; jne rounds`, which hashes one more block each round while `cmp`
+    says so, then runs the rest of the rounds alone. Here as one do-while
+    loop that runs `H` where `test`, the same `cmp`, re-tested at the loop's
+    top, says so: aws-lc enters each at `hash_` with the test true."""
+    return Loop(Seq(X(test[0]), Ite(test[1], X(), r.blk(hash_)), r.blk(rounds, tail=[cmp]),
+                    r.blk(rounds + '+1')), 'ne', note)
+
+
+def open_avx2():
+    r = Routine(os.path.join(AWS, 'chacha20_poly1305_open.linux.s'),
+                'chacha20_poly1305_open_avx2', 'open_avx2_320_rounds+1',
+                ['open_sse_tail_16', 'open_sse_tail_16+1', 'open_sse_tail_16_compose',
+                 'open_sse_tail_16_compose+1', 'open_sse_tail_16_extract', 'open_sse_tail_16_extract+1',
+                 'open_sse_finalize'],
+                '848eb8ebb7bb2e40fb7fb85a318608cb1267f7e33ae908a04f17c07ff55f61e8')
+    t = lambda n: f'open_avx2_{n}'
+    below = ('cmpq\t%rcx,%r8', 'ae')
+    tail128 = Seq(
+        r.blk(t('main_loop_done+4'), tail=['testq\t%rcx,%rcx']),
+        rounds_hash(r, below, t('tail_128_rounds_and_x1hash'), t('tail_128_rounds'), 'cmpq\t%rcx,%r8',
+                    t('tail_128_rounds')),
+        r.blk(t('tail_128_rounds+2')))
+    # The 256- and 384-byte tails hash from `rbx` during their rounds, and
+    # aws-lc keeps the length left, `rbx` before them, on the frame at
+    # `0+128(%rbp)` meanwhile. The copy keeps it in `rsi`, which their
+    # rounds leave alone, so the length stays in a register a constant-time
+    # check can follow: `carry` swaps the two as the hash pointer starts at
+    # `rsi`, and `restore` takes the length back and puts `rsi` back at the
+    # input, the hash pointer less the bytes the loop hashed. The 256-byte
+    # tail's loop hashes 16 bytes in each of its first `rcx` rounds, the
+    # 384-byte tail's 16 bytes in each of its ten and 16 more in each of its
+    # first `rcx`.
+    carry = {'movq\t%rsi,%rbx': ['movq\t%rsi,%r8', 'movq\t%rbx,%rsi', 'movq\t%r8,%rbx']}
+    spill = ['movq\t%rbx,0+128(%rbp)']
+    restore = lambda *count: dict(
+        drop=['movq\t%rbx,%rcx', 'movq\t0+128(%rbp),%rbx'],
+        sub={'subq\t%rsi,%rbx': [*count, 'shlq\t$4,%rcx', 'movq\t%rsi,%rbx', 'movq\t%r8,%rsi',
+                                  'subq\t%rcx,%rsi']})
+    # aws-lc hashes a block in the first round even where 129 to 143 bytes
+    # are left and its count of blocks to hash is 0, so the count is raised
+    # to 1 there, which `restore` counts on.
+    tail256 = Seq(
+        r.blk(t('tail_256'), drop=spill, sub=carry),
+        X('cmpq\t$1,%rcx', 'adcq\t$0,%rcx'),
+        rounds_hash(r, below, t('tail_256_rounds_and_x1hash'), t('tail_256_rounds'), 'cmpq\t%rcx,%r8',
+                    t('tail_256_rounds')),
+        r.blk(t('tail_256_rounds+2'), **restore()),
+        hash_while(r, t('tail_256_hash'), 'g'),
+        r.blk(t('tail_256_done')))
+    tail384 = Seq(
+        r.blk(t('tail_384'), drop=spill, sub=carry),
+        rounds_hash(r, below, t('tail_384_rounds_and_x2hash'), t('tail_384_rounds_and_x1hash'),
+                    'cmpq\t%rcx,%r8', t('tail_384_rounds_and_x1hash')),
+        r.blk(t('tail_384_rounds_and_x1hash+2'), **restore('addq\t$10,%rcx')),
+        hash_while(r, t('384_tail_hash'), 'g'),
+        r.blk(t('384_tail_done')))
+    tail512 = Seq(
+        r.blk(t('tail_512')),
+        rounds_hash(r, ('cmpq\t$4,%rcx', 'ge'), t('tail_512_rounds_and_x2hash'), t('tail_512_rounds_and_x1hash'),
+                    'cmpq\t$4,%rcx', t('tail_512_rounds_and_x1hash')),
+        r.blk(t('tail_512_rounds_and_x1hash+2')),
+        hash_while(r, t('tail_512_hash'), 'e'),
+        r.blk(t('tail_512_done')))
+    tails = Seq(
+        r.blk(t('main_loop_done+1')),
+        Ite('a', tail512, Seq(
+            r.blk(t('main_loop_done+2')),
+            Ite('a', tail384, Seq(
+                r.blk(t('main_loop_done+3')),
+                Ite('a', tail256, tail128))))),
+        hash_while(r, t('tail_128_xor'), 'b'),
+        r.blk(t('tail_32_xor')),
+        Ite('b', X(), r.blk(t('tail_32_xor+1'))),
+        r.blk(t('exit')))
+    main_loop = Seq(
+        r.blk(t('main_loop')),
+        Ite('b', X(), Loop(Seq(
+            r.blk(t('main_loop+1')),
+            Loop(r.blk(t('main_loop_rounds')), 'ne', t('main_loop_rounds')),
+            r.blk(t('main_loop_rounds+1')),
+            r.blk(t('main_loop'))), 'ae', t('main_loop'))))
+    long = Seq(
+        r.blk('chacha20_poly1305_open_avx2+2'),
+        Loop(r.blk(t('init_rounds')), 'ne'),
+        r.blk(t('init_rounds+1')),
+        Loop(r.blk(t('init_hash')), 'ne'),
+        r.blk(t('init_hash+1')),
+        main_loop,
+        r.blk(t('main_loop_done')),
+        # aws-lc jumps from here to `open_sse_finalize` where nothing is
+        # left, past `open_sse_tail_16`, whose own test of `rbx` this path
+        # runs instead.
+        Ite('e', X(), tails))
+    short = Seq(
+        X('cmpq\t$192,%rbx'),
+        Ite('be',
+            Seq(r.blk(t('192')), Loop(r.blk(t('192_rounds')), 'ne'), r.blk(t('192_rounds+1'))),
+            Seq(r.blk(t('320')), Loop(r.blk(t('320_rounds')), 'ne'), r.blk(t('320_rounds+1'))),
+            t('192')),
+        r.blk(t('short')),
+        hash_while(r, t('short_hash_and_xor_loop'), 'b'),
+        r.blk(t('short_tail_32')),
+        Ite('b', X(), r.blk(t('short_tail_32+1'))),
+        r.blk(t('short_tail_32_exit')))
+    body = Seq(
+        PROLOGUE,
+        r.blk('chacha20_poly1305_open_avx2', tail=['cmpq\t$192,%rbx']),
+        X('cmpq\t$320,%rbx'),
+        Ite('be', short, long, t('320')),
+        open_tail(r))
+    # The compare of aws-lc's dispatch, which `cmpq` restates in the order
+    # the tree tests it.
+    r.done(['chacha20_poly1305_open_avx2+1'])
+    return body
+
+
+ROUTINES = [('sealAvx2', 'seal_avx2', seal_avx2, SEAL_FRAME,
+             "the AVX2 half of aws-lc's `chacha20_poly1305_seal`"),
+            ('openAvx2', 'open_avx2', open_avx2, OPEN_FRAME,
+             "the AVX2 half of aws-lc's `chacha20_poly1305_open`")]
 
 S_HEADER = """# Copyright (c) 2015, CloudFlare Ltd.
 # SPDX-License-Identifier: ISC
@@ -427,7 +585,7 @@ def consts_bytes():
 def main(asm_dir, lean_path):
     os.makedirs(asm_dir, exist_ok=True)
     lean_defs, lean_progs = [], []
-    for lean_name, fn, build, what in ROUTINES:
+    for lean_name, fn, build, frame, what in ROUTINES:
         tree = build()
         for flavor, prefix, cfi in (('linux', '.L', True), ('apple', 'L$', False)):
             PUSH_OFF.clear()
@@ -439,7 +597,7 @@ def main(asm_dir, lean_path):
         ns = lean_name[0].upper() + lean_name[1:]
         out = [f'namespace {ns}\n']
         for name, note, lines, terms in e.defs:
-            doc = FRAME.get(note, "aws-lc's `" + str(note) + "`")
+            doc = frame.get(note, "aws-lc's `" + str(note) + "`")
             out.append(f'/-- {doc}. -/' if note else '')
             out.append(f'def {name} : List Instr :=\n  [' + ',\n   '.join(terms) + ']\n')
         out.append(f'end {ns}\n')

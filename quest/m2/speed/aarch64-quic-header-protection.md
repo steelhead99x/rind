@@ -15,7 +15,3 @@ A gap of half a nanosecond is a few cycles, so first find which change it follow
 - `Masker` reaches the cipher through a function pointer (`rind/src/aead/quic.rs`) so that matching on `Key` names no cipher's code. Measure a direct call, since an indirect one costs a few cycles.
 
 Keep whatever closes it to the API as is: [the QUIC path quest](/quest/m3/quic-path.md) refused a new public QUIC API without an end-to-end win.
-
-## Related
-
-- [MoQ workloads](/quest/m2/speed/moq-workloads.md) - profiles the QUIC packet path that calls this mask

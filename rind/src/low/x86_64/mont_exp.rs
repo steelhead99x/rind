@@ -6,17 +6,19 @@
 //!
 //! This ports the `OPENSSL_BN_ASM_MONT5` branch of aws-lc's
 //! `BN_mod_exp_mont_consttime`, from `exponentiation.c` at the commit
-//! `admin/import-aws-lc` names, over its `x86_64-mont5` assembly, where it
-//! displaces no verified code. Per width in words, from GitHub bench runs
+//! `admin/import-aws-lc` names, over its `x86_64-mont5` assembly. Per width
+//! in words, from GitHub bench runs
 //! 41401212831 and 41401209714, RSA signing on the same CPU before and
 //! after:
 //!
 //! - A multiple of eight but 16 and 32 with BMI2 and ADX: `bn_power5` squares
 //!   five times and multiplies by the gathered entry in one call, whose
 //!   products skip the full reduction and copy that each `bn_sqr8x_mont`
-//!   makes. It displaces only unverified code: aws-lc's `bn_sqr8x_mont` and
-//!   `bn_mul4x_mont` and Graviola's gather. It saved 7-8% on Zen 3 without
-//!   ADX or AVX2, and 0.2-2% with them on Zen 5.
+//!   makes. It runs in place of Graviola's gather and rind's proven
+//!   `bn_sqr8x_mont`, `bn_sqrx8x_mont`, `bn_mul4x_mont`, and `bn_mulx4x_mont`,
+//!   though it squares through the same proven `bn_sqr8x_internal` and
+//!   `bn_sqrx8x_internal`. It saved 7-8% on Zen 3 without ADX or AVX2, and
+//!   0.2-2% with them on Zen 5.
 //! - Otherwise: s2n-bignum's verified products, Karatsuba at 16 and 32 words
 //!   with BMI2 and ADX, by rind's `mont_sqr` and `mont_mul`. `bn_powerx5`
 //!   trailed Karatsuba by 13% at 16 words on Zen 5 and 1% at 32 on an
@@ -29,7 +31,8 @@
 //!   17 and 20 words, and its `bn_mul_mont_gather5` jumps into its routine
 //!   for a multiple of eight, so it can't be carried alone.
 //!
-//! aws-lc's routines are not formally verified: their correctness rests on
+//! `bn_power5`'s and `bn_powerx5`'s own multiplications, reductions, and
+//! gathers are not formally verified: their correctness rests on
 //! their use in OpenSSL and aws-lc, and on rind's tests of them against
 //! s2n-bignum's `bignum_montmul`, Wycheproof, and aws-lc-rs. rind's AVX2
 //! gather returns the row it picks by `gather_avx2_spec` in

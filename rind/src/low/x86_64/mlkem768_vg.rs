@@ -92,6 +92,25 @@ impl Width {
     }
 }
 
+/// Identifies the ML-KEM-768 arithmetic and Keccak paths exercised by CCTV.
+#[cfg(test)]
+#[cfg_attr(coverage_nightly, coverage(off))]
+pub(crate) fn cctv_tier() -> &'static str {
+    use super::cpu::HaveAvx512Vl;
+
+    match Width::best() {
+        // All three operations use VG here. Denying SSSE3 can still change
+        // rind's wipe, which the short vector and zeroing tests exercise.
+        Width::Avx512(_) => "avx512",
+        // Rind does keygen and decapsulation with AVX2 arithmetic. Its Keccak
+        // can use AVX-512 F and VL even if VG lacks AVX-512 BW.
+        Width::Avx2(_) if HaveAvx512Vl::check().is_some() => "avx2-vl",
+        Width::Avx2(_) => "avx2",
+        Width::Avx(_) => "avx",
+        Width::Base => "base",
+    }
+}
+
 /// [`Encaps::check_ek`], on VG's AVX2 variant given proof the CPU has it.
 fn check_ek(avx2: Option<HaveAvx2>, ek: &[u8; 1184]) -> bool {
     // SAFETY: `ek` is valid for reads of its size, and a Rust object, so it

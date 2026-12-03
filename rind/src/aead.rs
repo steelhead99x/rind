@@ -346,7 +346,7 @@ impl Cipher for AesGcm {
         Inner::AesGcm(sealer)
     }
 
-    #[cfg(rind_backend = "x86_64")]
+    #[cfg(any(rind_backend = "x86_64", rind_backend = "aarch64"))]
     fn release(&mut self) {
         Self::release(self);
     }

@@ -330,8 +330,9 @@ jobs:
       # takes about 1 s natively takes 44 s here, or 81 s on a runner without
       # AVX-512, and more with AVX-512 denied. The per-input timeout is
       # several times that, and libFuzzer stops at the first hang, which costs
-      # at most 300 s more. `keys` signs once per SLH-DSA set under SDE, so a
-      # tier costs at most twelve signatures however large the corpus grows.
+      # at most 300 s more. A replay has `keys` sign once per SLH-DSA set and
+      # kind of input, so a tier costs at most eighteen SLH-DSA signatures
+      # however large the corpus grows; ML-DSA's cheap arms sign every input.
       # The other replays keep -timeout=30: they run natively, or armv7's under
       # qemu-arm, whose slowest `keys` input took 14 s.
       - name: Replay the corpus

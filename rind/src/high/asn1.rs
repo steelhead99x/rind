@@ -553,7 +553,9 @@ impl<'a> Integer<'a> {
         // That is, the first octet is not bit 8 of the second, extended. A
         // private key's integers are secret, so only the verdict is
         // revealed.
-        if let [first, second, ..] = *twos_complement {
+        if let Some((&first, rest)) = twos_complement.split_first()
+            && let Some(&second) = rest.first()
+        {
             let extended = 0u8.wrapping_sub(second >> 7);
             if ct::into_public(first == extended) {
                 return Err(Error::IntegerOutOfRange);

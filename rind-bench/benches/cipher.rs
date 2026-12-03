@@ -8,7 +8,7 @@ mod common;
 use std::hint::black_box;
 
 #[cfg(not(target_arch = "xtensa"))]
-use common::{Dit, SIZES, Size, dit};
+use common::{Buf, Dit, SIZES, Size, dit};
 
 #[cfg(not(target_arch = "xtensa"))]
 const IV: [u8; 16] = [0; 16];
@@ -38,7 +38,7 @@ fn aws_aes(key_len: usize) -> &'static aws_lc_rs::cipher::Algorithm {
 #[cfg(not(target_arch = "xtensa"))]
 struct Cipher<K> {
     key: K,
-    buf: Vec<u8>,
+    buf: Buf,
 }
 
 macro_rules! ctr {
@@ -79,7 +79,7 @@ macro_rules! ctr {
 
         /// The buffer, after checking verified-garbage's keystream matches
         /// rind's.
-        fn vg_ctr(size: Size) -> Vec<u8> {
+        fn vg_ctr(size: Size) -> Buf {
             use verified_garbage::cipher::aes::AesCtr;
             let mut expect = size.zeros();
             rind::cipher::AesCtr::new(rind_aes($len), &KEY, 128)
@@ -130,7 +130,9 @@ mod aes256_ctr {
 
 /// A key, the input each call copies into a buffer of kept capacity, since
 /// both directions work in place and decryption consumes its ciphertext, and
-/// that buffer: the copy is the same for every library.
+/// that buffer: the copy is the same for every library. Both are `Vec`s, which
+/// the libraries pad into, so unlike a [`Buf`] they start wherever the
+/// allocator puts them.
 #[cfg(not(target_arch = "xtensa"))]
 struct Cbc<K> {
     key: K,
@@ -144,14 +146,14 @@ impl<K> Cbc<K> {
     /// decrypting.
     fn new(key: K, key_bytes: &[u8], encrypt: bool, size: Size) -> Self {
         use rind::cipher::{AesCbcEncryptingKey, CbcIv};
-        let mut ct = size.zeros();
+        let mut ct = vec![0; size.len];
         AesCbcEncryptingKey::new(rind_aes(key_bytes.len()), key_bytes)
             .unwrap()
             .encrypt(CbcIv::assume_unpredictable(IV), &mut ct)
             .unwrap();
         Self {
             key,
-            input: if encrypt { size.zeros() } else { ct },
+            input: if encrypt { vec![0; size.len] } else { ct },
             buf: Vec::with_capacity(size.len + 16),
         }
     }

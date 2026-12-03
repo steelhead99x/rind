@@ -10,8 +10,9 @@ finalizes to over-long values for a modulus whose size is not a multiple of 64 b
 Base: `910a4d905ba27267e7b6be96022fac830ea532a2`
 
 Every file here is upstream's at that commit, its tag `0.19.0`, unchanged, except this one,
-`.rustfmt.toml`, and those listed under "Changed files", so each change can be offered upstream.
-`.rustfmt.toml` keeps `cargo fmt --all`, which formats the members' path dependencies too, from restyling upstream's code.
+`.rustfmt.toml`, and those listed under "Changed files", so each change can be
+offered upstream. `.rustfmt.toml` keeps `cargo fmt --all`, which formats the
+members' path dependencies too, from restyling upstream's code.
 
 ## Moving the base
 

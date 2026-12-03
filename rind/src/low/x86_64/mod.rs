@@ -14,6 +14,7 @@ pub(crate) mod aes_nohw;
 pub(crate) mod argon2;
 pub(crate) mod argon2_avx512;
 pub(crate) mod argon2_ssse3;
+pub(crate) mod avx_ifma;
 pub(crate) mod bignum_add;
 pub(crate) mod bignum_add_p25519;
 pub(crate) mod bignum_add_p256;
@@ -90,6 +91,7 @@ pub(crate) mod cpu;
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 pub(crate) mod ct_sde;
+pub(crate) mod curve25519_avx_ifma;
 pub(crate) mod curve25519_ifma;
 pub(crate) mod curve25519_x25519;
 pub(crate) mod curve25519_x25519_alt;
@@ -111,6 +113,7 @@ pub(crate) mod ghash;
 #[path = "../generic/ghash_nohw.rs"]
 pub(crate) mod ghash_nohw;
 pub(crate) mod ghash_ssse3_x86_64;
+pub(crate) mod hmac_vg;
 #[cfg(feature = "ml-dsa")]
 pub(crate) mod mldsa;
 #[cfg(feature = "ml-dsa")]

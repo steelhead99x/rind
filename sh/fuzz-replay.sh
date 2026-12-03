@@ -9,6 +9,12 @@
 #
 # Usage: sh/fuzz-replay.sh ARCH TARGET CORPUS [ARGS...]
 #
+# Every replay has `keys` sign once per SLH-DSA set and kind of input (ML-DSA's
+# cheap arms sign every input), since an SLH-DSA signature costs seconds
+# natively and most of a minute under SDE or qemu, while the corpus holds
+# hundreds of keys and messages that sign; a tier's code runs with the first,
+# and the fuzzing runs sign every one.
+#
 # ARCH is the target's: x86_64, aarch64, or armv7, which an aarch64 host whose
 # CPU has AArch32 runs natively and any other host under qemu-arm; or
 # x86_64-sde and x86_64-sde-vaes, which run it under Intel SDE, each its own
@@ -44,15 +50,13 @@ case "$arch" in
     # to run, so Diamond Rapids, which selects every path, runs them all, and
     # VAES without AVX-512 runs the next. The x86_64 replay covers the tiers
     # below. LeakSanitizer is off under SDE: see UPSTREAM.md,
-    # "LeakSanitizer deadlocks under Intel SDE". RIND_FUZZ_SIGN_ONCE has
-    # `keys` sign once per SLH-DSA set, as a signature costs most of a minute
-    # here and the corpus holds dozens of keys.
+    # "LeakSanitizer deadlocks under Intel SDE".
     x86_64-sde)
-        runner=(env ASAN_OPTIONS=detect_leaks=0 RIND_FUZZ_SIGN_ONCE=1 sde -dmr --)
+        runner=(env ASAN_OPTIONS=detect_leaks=0 sde -dmr --)
         tiers=("")
         ;;
     x86_64-sde-vaes)
-        runner=(env ASAN_OPTIONS=detect_leaks=0 RIND_FUZZ_SIGN_ONCE=1 sde -dmr --)
+        runner=(env ASAN_OPTIONS=detect_leaks=0 sde -dmr --)
         tiers=("avx512f avx512bw")
         ;;
     aarch64)
@@ -64,10 +68,8 @@ case "$arch" in
         ;;
     # The crypto extension, NEON alone, and neither. arm64 Linux refuses the
     # 32-bit personality on a CPU without AArch32, as sh/armv7-tiers.sh
-    # explains; there qemu's `max` CPU, which has the extension, runs it, with
-    # `keys` signing once per SLH-DSA set, as under SDE, since emulation runs
-    # about eight times slower than the native replay. See UPSTREAM.md, "Some
-    # GitHub arm64 runners lack AArch32".
+    # explains; there qemu's `max` CPU, which has the extension, runs it. See
+    # UPSTREAM.md, "Some GitHub arm64 runners lack AArch32".
     armv7)
         if [[ $(uname -m) != aarch64 ]] || ! setarch linux32 true 2>/dev/null; then
             if ! command -v qemu-arm >/dev/null; then
@@ -75,7 +77,7 @@ case "$arch" in
                 exit 1
             fi
             echo "==> $(uname -m) host without AArch32 ($(lscpu | sed -n 's/^Model name: *//p' | head -n1)): replaying under qemu-arm" >&2
-            runner=(env RIND_FUZZ_SIGN_ONCE=1 qemu-arm -cpu max)
+            runner=(qemu-arm -cpu max)
         fi
         tiers=(
             ""
@@ -119,5 +121,5 @@ for tier in "${tiers[@]}"; do
         deny+=("RIND_CPU_DISABLE_$feature=1")
     done
     echo "==> replaying $corpus on $arch denying: ${deny[*]:-nothing}" >&2
-    env "${deny[@]}" "${runner[@]}" "$target" -runs=0 "$@" "$corpus"
+    env RIND_FUZZ_SIGN_ONCE=1 "${deny[@]}" "${runner[@]}" "$target" -runs=0 "$@" "$corpus"
 done

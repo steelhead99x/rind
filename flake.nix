@@ -358,14 +358,15 @@
             };
 
           # `admin/parse-asm` calls cpp, as, and objdump by their Debian names,
-          # as s2n-bignum's Makefiles do. Each maps to the target's tools,
+          # as s2n-bignum's Makefiles do, and `admin/avx-ifma` calls as,
+          # objdump, and nm by them. Each maps to the target's tools,
           # native where the host matches, so the disassembly it reads can't
           # change unless nixpkgs does.
           debian-cross-tools =
             let
               link = arch: cross: ''
                 ln -s ${cross.stdenv.cc.cc}/bin/${cross.stdenv.cc.targetPrefix}cpp $out/bin/${arch}-linux-gnu-cpp
-                for tool in as objdump; do
+                for tool in as objdump nm; do
                   ln -s ${cross.stdenv.cc.bintools.bintools}/bin/${cross.stdenv.cc.targetPrefix}$tool $out/bin/${arch}-linux-gnu-$tool
                 done
               '';
@@ -499,17 +500,18 @@
               aeneas-linux;
 
           # HOL Light at the commit s2n-bignum's CI checks the fork's base
-          # with, `HOLLIGHT_COMMIT` in its `.github/workflows/ci.yml`: the
+          # with, `HOLLIGHT_COMMIT` in its
+          # `.github/actions/setup-hol-light/action.yml`: the
           # fork's GHASH and POLYVAL specs need the algebra libraries it
           # revamped, `Library/finite_fields.ml` among them, which nixpkgs'
           # older commit lacks.
           hol-light-pkg = pkgs.hol_light.overrideAttrs (old: {
-            version = "0-unstable-2026-11-10";
+            version = "0-unstable-2026-11-24";
             src = pkgs.fetchFromGitHub {
               owner = "jrh13";
               repo = "hol-light";
-              rev = "e5236a5839b4d08dc2536b325cea0af855e6c379";
-              hash = "sha256-cHXMXEs144IcEEbr+7HrbnwkUnTT+72+7yZVopCj7Q0=";
+              rev = "096417cac706ff0818f739bbc19f2ed499e43283";
+              hash = "sha256-IWcFxgQPeoPd5nr+u+KNYA0RMlKm3aVjy9HmOYh6IT0=";
             };
             # nixpkgs' patch, which links findlib into the toplevel, as an
             # edit: the Makefile's lines moved since its commit.

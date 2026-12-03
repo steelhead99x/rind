@@ -34,16 +34,42 @@ macro_rules! curve {
                 }
 
                 impl VerifyingKey {
-                    /// A public key from its SEC1 encoding, compressed or not, refused
-                    /// as rind refuses one that is not a point on the curve.
+                    /// A public key from its SEC1 encoding, uncompressed, compressed,
+                    /// or compact, refused as rind refuses one that is not a point
+                    /// on the curve.
                     ///
                     /// rind's ECDSA key takes only the uncompressed point, so a
                     /// compressed one is decompressed by rind's key agreement public
-                    /// key on the same curve, which checks it is on the curve.
+                    /// key on the same curve, which checks it is on the curve. A
+                    /// compact one, `0x05 || x`, which `sec1` parses and RustCrypto's
+                    /// curves load, is the point at x whose y is the smaller of its
+                    /// two roots.
                     pub fn from_sec1_bytes(bytes: &[u8]) -> Result<Self, Error> {
-                        let point =
+                        let decode = |bytes: &[u8]| {
                             ::rind::agreement::PublicKey::new(&::rind::agreement::$ecdh, bytes)
-                                .map_err(|_| Error::new())?;
+                                .map_err(|_| Error::new())
+                        };
+                        let point = match bytes {
+                            [0x05, x @ ..] => {
+                                if x.len() != core::mem::size_of::<$field>() {
+                                    return Err(Error::new());
+                                }
+                                let root = |tag: u8| {
+                                    let bytes: Box<[u8]> =
+                                        core::iter::once(tag).chain(x.iter().copied()).collect();
+                                    decode(&bytes)
+                                };
+                                // Both are `0x04 || x || y` with the same x, so the
+                                // smaller encoding has the smaller y.
+                                let (even, odd) = (root(0x02)?, root(0x03)?);
+                                if even.as_ref() <= odd.as_ref() {
+                                    even
+                                } else {
+                                    odd
+                                }
+                            }
+                            _ => decode(bytes)?,
+                        };
                         ::rind::ecdsa::PublicKey::new(
                             &::rind::ecdsa::verify::$verify,
                             point.as_ref(),

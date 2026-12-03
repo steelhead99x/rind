@@ -5,7 +5,7 @@ This directory is rind's fork of
 proofs build, from which `admin/parse-asm` transliterates rind's s2n-bignum
 routines, and whose proofs `admin/prove bytes` checks rind's code against.
 
-Base: `3f01260ff1bd2577abf0117ce45aa008bc243a80`
+Base: `ff331f43baabebaf6512620b2834db6b4739826a`
 
 Every file here is upstream's at that commit, unchanged, except this one and
 those listed under "Changed files", so each change can be offered upstream.
@@ -50,8 +50,13 @@ Each bullet names one file.
   `proofs/Rind/Spec.lean`'s.
 - `x86/proofs/rind_cosim.ml`: rind's. It cosimulates both sets of
   instructions below against the CPU, as s2n-bignum checks its own, the SHA
-  extensions only where the CPU has them: `nix develop .#hol-light --command
-  admin/prove cosim`, which the `prove` workflow runs. For those it evaluates
+  extensions only where the CPU has them, and upstream's `VPSHUFD`, `PSLLDQ`,
+  and `PSRLDQ` from
+  [awslabs/s2n-bignum#439](https://github.com/awslabs/s2n-bignum/pull/439),
+  which rind's proofs run and which `admin/prove cosim` would otherwise reach
+  only if s2n-bignum's own campaign, limited to one case, drew them: `nix
+  develop .#hol-light --command admin/prove cosim`, which the `prove`
+  workflow runs. For those it evaluates
   #450's SHA-256 operations on constants, which the simulator's
   simplification leaves folded. Offered upstream, its encodings would join
   `x86/proofs/simulator.ml`'s, as s2n-bignum's own additions do.
@@ -102,7 +107,7 @@ AES-CTR and AES-CBC routines, `aes_hw_ctr32_encrypt_blocks` and
 `ecp_nistz256_point_add_affine` and `ecp_nistz256_point_add_affinex`, and
 what OpenSSL's `sha512_block_data_order_avx2` and
 `sha256_block_data_order_avx2` add to them: BMI1's `ANDN`, BMI2's `RORX`,
-`PUSH m64`, and VEX `VPSHUFD`. With them every instruction of those
+and `PUSH m64`. With them every instruction of those
 routines, as rind's release build emits them,
 decodes. Posting them to awslabs/s2n-bignum needs the maintainer's approval
 ([kixel-ai/rind#448](https://github.com/kixel-ai/rind/pull/448)).
@@ -110,11 +115,8 @@ decodes. Posting them to awslabs/s2n-bignum needs the maintainer's approval
 | Instruction | Encoding | Note |
 | --- | --- | --- |
 | `VPALIGNR xmm/ymm, xmm/ymm, xmm/ymm/m, imm8` | VEX.128/256.66.0F3A.WIG 0F /r ib | `PALIGNR` in each 128-bit lane |
-| `VPSHUFD xmm/ymm, xmm/ymm/m, imm8` | VEX.128/256.66.0F.WIG 70 /r ib | `PSHUFD` in each 128-bit lane |
 | `PSLLD xmm, imm8` | 66 0F 72 /6 ib | |
 | `PSRLD xmm, imm8` | 66 0F 72 /2 ib | |
-| `PSLLDQ xmm, imm8` | 66 0F 73 /7 ib | semantics as in [awslabs/s2n-bignum#439](https://github.com/awslabs/s2n-bignum/pull/439) |
-| `PSRLDQ xmm, imm8` | 66 0F 73 /3 ib | semantics as in #439 |
 | `PINSRB xmm, r32/m8, imm8` | 66 0F 3A 20 /r ib | REX.W refused |
 | `PEXTRB r32/m8, xmm, imm8` | 66 0F 3A 14 /r ib | REX.W refused |
 | `PEXTRQ r/m64, xmm, imm8` | 66 REX.W 0F 3A 16 /r ib | |
@@ -136,9 +138,8 @@ decodes. Posting them to awslabs/s2n-bignum needs the maintainer's approval
 
 The legacy SSE forms write only the low 128 bits of their register, as the
 model's other legacy SSE instructions do, decode only with the 66 prefix
-and no other (`XORPS` only with none), where #439 also takes the MMX form
-without it, and, as
-upstream's own since `64e533b`, take a 16-byte memory source only aligned.
+and no other (`XORPS` only with none), and, as upstream's own since
+`64e533b`, take a 16-byte memory source only aligned.
 `OPERAND_SIZE_CASES` gains the 32-or-8-bit operand case `PINSRB` and
 `PEXTRB` dispatch on. `rind_cosim.ml` checks every row but `RET` and `STOSB`.
 

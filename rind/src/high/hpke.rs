@@ -896,6 +896,7 @@ mod tests {
         info: &[u8],
     ) -> Result<(EncapsulatedKey, Sender), Error> {
         let ephemeral = PrivateKey::derive(public_key.kem(), ikm_e)?;
+        let _entry = low::Entry::new_secret();
         let (enc, secret) = public_key.encapsulate(&ephemeral.key)?;
         Ok((enc, Sender::schedule(suite, &secret, info)))
     }
@@ -979,9 +980,13 @@ mod tests {
             let Some(aead) = aead(v.aead_id) else {
                 assert_eq!(v.aead_id, EXPORT_ONLY);
                 let ephemeral = PrivateKey::derive(kem, &v.ikm_e).unwrap();
-                let (enc, secret) = public_key.encapsulate(&ephemeral.key).unwrap();
+                let (enc, exporter) = {
+                    let _entry = low::Entry::new_secret();
+                    let (enc, secret) = public_key.encapsulate(&ephemeral.key).unwrap();
+                    (enc, Exporter::schedule(kdf, &secret, &v.info))
+                };
                 assert_eq!(enc.as_ref(), v.enc);
-                exports(&|c, out| Exporter::schedule(kdf, &secret, &v.info).export(c, out));
+                exports(&|c, out| exporter.export(c, out));
                 let recipient = Exporter::recipient(kdf, &loaded, &v.enc, &v.info).unwrap();
                 exports(&|c, out| recipient.export(c, out));
                 continue;
@@ -1220,16 +1225,22 @@ mod tests {
 
             let public_key = PublicKey::new(kem, &h(v.pk_rm)).unwrap();
             let ephemeral = PrivateKey::derive(kem, &ikm_e).unwrap();
-            let (sent, secret) = public_key.encapsulate(&ephemeral.key).unwrap();
+            let (sent, secret, received) = {
+                let _entry = low::Entry::new_secret();
+                let (sent, secret) = public_key.encapsulate(&ephemeral.key).unwrap();
+                (sent, secret, loaded.decapsulate(&enc).unwrap())
+            };
             assert_eq!(sent.as_ref(), enc, "{}", v.name);
             assert_eq!(public(secret.as_ref()), h(v.shared_secret), "{}", v.name);
-            let received = loaded.decapsulate(&enc).unwrap();
             assert_eq!(public(received.as_ref()), h(v.shared_secret), "{}", v.name);
             let Some(base_nonce) = v.base_nonce else {
                 continue;
             };
 
-            let mut sender = Sender::schedule(suite, &secret, &info);
+            let mut sender = {
+                let _entry = low::Entry::new_secret();
+                Sender::schedule(suite, &secret, &info)
+            };
             assert_eq!(
                 public(&sender.sealing.base_nonce),
                 h(base_nonce),
@@ -1266,7 +1277,10 @@ mod tests {
         assert_eq!(kem.id, DHKEM_P256_HKDF_SHA256.id);
         let ikm = hex::decode(v.ikm_r).unwrap();
         let labels = Labels::kem(kem);
-        let dkp_prk = labels.extract_prk(b"", b"dkp_prk", &ikm);
+        let dkp_prk = {
+            let _entry = low::Entry::new_secret();
+            labels.extract_prk(b"", b"dkp_prk", &ikm)
+        };
         let mut candidate = [0u8; 32];
         for (counter, wanted, in_range) in [
             (
@@ -1550,8 +1564,11 @@ mod tests {
             let ephemeral = PrivateKey::generate(kem).unwrap();
             let enc = compressed(ephemeral.public_key().as_ref());
             let dh = ephemeral.key.agree(pk_rm.as_ref()).unwrap();
-            let secret = SharedSecret::new(kem, dh.as_ref(), &enc, pk_rm.as_ref());
-            let mut sender = Sender::schedule(suite, &secret, b"info");
+            let mut sender = {
+                let _entry = low::Entry::new_secret();
+                let secret = SharedSecret::new(kem, dh.as_ref(), &enc, pk_rm.as_ref());
+                Sender::schedule(suite, &secret, b"info")
+            };
             let mut sealed = b"message".to_vec();
             sender.seal_in_place_append_tag(b"", &mut sealed).unwrap();
 

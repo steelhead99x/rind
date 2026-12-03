@@ -15,7 +15,11 @@ Found by the 2026-11-28 [upstream-updates](/quest/m2/upstream-updates.md) run, 1
 What it takes:
 
 - `admin/import-vg` exits 0 at VG's main but writes broken aarch64 output: `fb54a817` made `vg_p256_comb` and `vg_p384_comb` internal functions, which `module_of` maps to the files of the tables `VG_P256_COMB` and `VG_P384_COMB`, so `mod.rs` declares each module twice. Fix the mapping (and `admin/vg-bytes` if it shares it). All 41 VG names rind's Rust calls still exist; the closures grow from 128 to 143 files on x86_64 and 89 to 101 on aarch64. `admin/import-vg-models` reruns cleanly (32 of 143 modules change, none of the functional contracts rind's axioms restate).
-- VG's main is on Lean 4.36.0 and Mathlib v4.36, which the copied models need, so `proofs/` moves from Lean 4.35.0 with its Mathlib and Aeneas; split that toolchain bump into its own quest if it grows past M.
+- VG's main is on Lean 4.36.0 and Mathlib v4.36, which the copied models need; [lean-4-36](/quest/m2/lean-4-36.md) moves `proofs/` there first.
 - Proofs likely to break: `proofs/Rind/VgNist.lean`'s `fe_inv` (VG writes `inv` as `x ^ (p-2)` since `4607f424`), `proofs/verified-garbage/Cosim/ProgsX86_64.lean` and `Rind/X86_64/VgMlKem768Ct.lean` (`Impl/Scrub/X86_64` changed), `Cosim/Progs.lean` and `Rind/Aarch64/VgChaCha20Poly1305Ct.lean` (aarch64 ChaCha20-Poly1305 is now scrubbed whole), the ML-KEM contract's new `publicOut` argument (`2d73738f`), and possibly `RindIsa/*` and the proofs over `Isa`, which gained `ptrEq` fields.
 - `admin/prove vg`'s cosimulation meets new x86_64 forms in rind's closure: `kxorw`, masked `vpaddq {k1}`, and `vpcmpequq`/`vpcmpnleuq` (`c448a508`), which `Cosim/X86_64.lean` parses by hand.
 - Coordinate with any open PR that imports VG routines at the old pin: it reruns its import on the new one.
+
+## Required
+
+- [Lean 4.36](/quest/m2/lean-4-36.md) - VG's models at the new pin need Lean 4.36.0

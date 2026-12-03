@@ -133,7 +133,7 @@ export const libraries = report.libraries.filter((l) =>
 );
 
 // A CPU a visitor picks: every host at once, one host, or one weekly tier.
-export type Cpu = { id: string; label: string; detail: string } & (
+export type Cpu = { id: string; label: string; detail: string; aliases?: string[] } & (
 	| { kind: "all" }
 	| { kind: "host"; host: Host }
 	| { kind: "tier"; tier: Tier }
@@ -160,7 +160,10 @@ export const cpus: Cpu[] = [
 	all,
 	...report.hosts.map((host): Cpu => ({ id: host.name, label: host.name, detail: cpuName(host.cpu), kind: "host", host })),
 	...tiers.columns.map((tier): Cpu => ({
-		id: `ci-${slug(tier.name)}`,
+		// Keyed by the tier, not its label, which names the AES-GCM tier the
+		// runner drew; the aliases are the label-keyed ids links may still hold.
+		id: `ci-${slug(tier.tier)}`,
+		aliases: tier.tier === "x86_64" ? ["ci-x86-64-avx-512", "ci-x86-64-vaes-avx2"] : [],
 		label: tier.name,
 		detail: cpuName(tier.cpu),
 		kind: "tier",
@@ -197,14 +200,11 @@ export function untimed(host: Host): string[] {
 const tierLibraries = tiers.rivals.map(libraryName);
 const tierNames = `${tierLibraries.slice(0, -1).join(", ")}, and ${tierLibraries.at(-1)}`;
 
-// The report's paragraph on what each weekly tier denies, quoted up to where
-// it turns to its own heatmap, which the page draws as a table per tier instead.
+// The report's first CPU tiers paragraph describes what each tier denies.
 const benchmarksMd = lex(read("BENCHMARKS.md"));
 const tierIntro = section(benchmarksMd, "CPU tiers").find((t) => t.type === "paragraph");
 if (!tierIntro) throw new Error("BENCHMARKS.md's CPU tiers section has no paragraph");
-const heatmapStart = tierIntro.raw.indexOf(" Each cell is ");
-if (heatmapStart < 0) throw new Error("BENCHMARKS.md's CPU tiers paragraph no longer says where its cells begin");
-export const tierMarkdown = `${tierIntro.raw.slice(0, heatmapStart).trim()} Each tier's table gives every benchmark it runs, each time with its time over the fastest of ${tierNames}; ring sits out a tier that denies a feature, since it can't be denied one; a benchmark a tier lacks runs the same code as the tier before it, so it isn't timed.`;
+export const tierMarkdown = `${tierIntro.raw.trim()} Each tier's table gives every benchmark it runs, each time with its time over the fastest of ${tierNames}. Ring sits out a tier that denies a feature, since it can't be denied one.`;
 
 export const reportUrl = `${repoUrl}/blob/main/BENCHMARKS.md`;
 

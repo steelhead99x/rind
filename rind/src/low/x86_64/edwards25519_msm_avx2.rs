@@ -2,11 +2,11 @@
 // Copyright (c) 2016-2019 Henry de Valence
 // SPDX-License-Identifier: BSD-3-Clause
 
-//! Ed25519 verification's `[b]B + [s0]P0 + [s1]P1` on CPUs with AVX2 but
-//! without ADX, ported from curve25519-dalek 5.0.0's AVX2 backend: its field
-//! arithmetic (`backend/vector/avx2/field.rs`), its parallel point formulas
-//! (`backend/vector/avx2/edwards.rs`), and its table of the base point's odd
-//! multiples, with a second for `[2^128]B`. The loop is
+//! Ed25519 verification's `[b]B + [s0]P0 + [s1]P1` on CPUs selected by
+//! `HaveAvx2::check_ed25519_verify`, ported from curve25519-dalek 5.0.0's
+//! AVX2 field arithmetic (`backend/vector/avx2/field.rs`), parallel point
+//! formulas (`backend/vector/avx2/edwards.rs`), and table of the base point's
+//! odd multiples, with a second for `[2^128]B`. The loop is
 //! `low::generic::edwards25519_msm`'s, over the same non-adjacent forms.
 //!
 //! The scalars and the points are public, so that runs in variable time.

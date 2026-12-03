@@ -1,17 +1,14 @@
 import Rind.X86_64.ValeAesGcm
 import Rind.X86_64.PartialBlock
 import Rind.ValeBytes
+import Rind.Bytes
 open Aeneas Aeneas.Std Result rind.vale
 
 namespace rind.x86_64
 
-theorem setSlice!_zero {α : Type} (l l' : List α) (h : l'.length ≤ l.length) :
-    l.setSlice! 0 l' = l' ++ l.drop l'.length := by
-  simp [List.setSlice!, Nat.min_eq_left h]
-
 theorem take12_nonce (nonce : List U8) (h : nonce.length = 12) :
     (bvs ((List.replicate 16 0#u8).setSlice! 0 nonce)).take 12 = bvs nonce := by
-  rw [setSlice!_zero _ _ (by simp [h])]
+  rw [spec.setSlice!_zero _ _ (by simp [h])]
   simp only [bvs, ← List.map_take, List.take_append_of_le_length (show 12 ≤ nonce.length by omega),
     List.take_of_length_le (show nonce.length ≤ 12 by omega)]
 

@@ -1038,7 +1038,7 @@ impl PublicEncryptingKey {
             return Err(KeyRejected::invalid_encoding());
         }
         check_bits(der::bits(n))?;
-        let key = ::rind::rsa::EncryptingKey::new(&::rind::rsa::OAEP_SHA256, spki.key)
+        let key = rind::rsa::EncryptingKey::new(&rind::rsa::OAEP_SHA256, spki.key)
             .map_err(KeyRejected::rind)?;
         Self::new(key.as_ref())
     }

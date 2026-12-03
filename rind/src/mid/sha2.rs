@@ -271,6 +271,34 @@ impl Sha512State {
         Self { h, nblocks: 0 }
     }
 
+    /// HMAC-SHA-384's inner and outer states for `key`, of any length, on a
+    /// routine that hashes both pads together, if this CPU runs one.
+    pub(crate) fn hmac_sha384(key: &[u8]) -> Option<(Self, Self)> {
+        Entry::assert_held();
+        crate::low::hmac_vg::sha384(key).map(Self::after_pads)
+    }
+
+    /// As [`hmac_sha384`](Self::hmac_sha384), for HMAC-SHA-512.
+    pub(crate) fn hmac_sha512(key: &[u8]) -> Option<(Self, Self)> {
+        Entry::assert_held();
+        crate::low::hmac_vg::sha512(key).map(Self::after_pads)
+    }
+
+    /// The states whose hash values are `h`, each after the one block of
+    /// HMAC's pad.
+    fn after_pads((inner, outer): ([u64; 8], [u64; 8])) -> (Self, Self) {
+        (
+            Self {
+                h: inner,
+                nblocks: 1,
+            },
+            Self {
+                h: outer,
+                nblocks: 1,
+            },
+        )
+    }
+
     fn compress(h: &mut [u64; 8], blocks: &[u8]) {
         Entry::assert_held();
         crate::low::sha512_compress_blocks(h, blocks);

@@ -1,6 +1,6 @@
 [package]
 name = "rind-str0m"
-version = "0.25.3"
+version = "0.26.0"
 edition = "2024"
 repository = "https://github.com/kixel-ai/rind"
 homepage = "https://rind.kixel.ai"
@@ -22,7 +22,7 @@ rind = { version = "0.4.0", path = "../rind", default-features = false }
 rind-dimpl = { version = "0.9.4", path = "../rind-dimpl" }
 rind-rcgen = { version = "0.14.4", path = "../rind-rcgen" }
 # Its default features compile aws-lc-rs.
-str0m = { version = "0.25", default-features = false }
+str0m = { version = "0.26", default-features = false }
 time = { version = "0.3", default-features = false, features = ["std"] }
 
 [dev-dependencies]

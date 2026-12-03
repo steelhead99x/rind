@@ -359,36 +359,73 @@ mod tests {
 
     use super::*;
     use crate::low::ct::{into_public, public_slice, secret_slice};
-    use crate::test::file_test;
+    use crate::test::{file_test, replay};
 
-    /// A word: random, or one where a carry or sign goes wrong.
-    fn any_word() -> impl Strategy<Value = u64> {
-        prop_oneof![
-            4 => any::<u64>(),
-            1 => Just(0),
-            1 => Just(1),
-            1 => Just(u64::MAX),
-            1 => Just(1 << 63),
-        ]
-    }
+    /// Miri on a 64-bit target replays the cases the native run drew and
+    /// recorded with num-bigint's answers (`crate::test::replay`), as the
+    /// oracle would take nearly all its time. The native run draws none for
+    /// 32-bit limbs, so there Miri draws its own.
+    const INVERSE: &str = concat!(module_path!(), "::inverse");
+    const GCD_ONE: &str = concat!(module_path!(), "::gcd_one");
 
-    /// An odd modulus above one of up to `max` words, its top words possibly
-    /// zero, and a value as wide, possibly above it.
-    fn modulus(max: usize) -> impl Strategy<Value = (Vec<u64>, Vec<u64>)> {
-        (1..=max).prop_flat_map(|k| {
-            let m = prop::collection::vec(any_word(), k).prop_map(|mut m| {
-                m[0] |= 1;
-                if m[1..].iter().all(|w| *w == 0) && m[0] == 1 {
-                    m[0] = 3;
-                }
-                m
-            });
-            (m, prop::collection::vec(any_word(), k))
-        })
-    }
+    #[cfg(not(all(miri, target_pointer_width = "64")))]
+    use draw::*;
 
-    fn big(x: &[u64]) -> BigUint {
-        BigUint::from_bytes_le(&x.iter().flat_map(|w| w.to_le_bytes()).collect::<Vec<_>>())
+    /// The proptests' strategies and num-bigint oracle, which a replaying
+    /// Miri leaves out.
+    #[cfg(not(all(miri, target_pointer_width = "64")))]
+    mod draw {
+        use num_bigint::BigUint;
+        use proptest::prelude::*;
+
+        /// A word: random, or one where a carry or sign goes wrong.
+        fn any_word() -> impl Strategy<Value = u64> {
+            prop_oneof![
+                4 => any::<u64>(),
+                1 => Just(0),
+                1 => Just(1),
+                1 => Just(u64::MAX),
+                1 => Just(1 << 63),
+            ]
+        }
+
+        /// Up to `max` words.
+        pub(super) fn any_words(max: usize) -> impl Strategy<Value = Vec<u64>> {
+            prop::collection::vec(any_word(), 0..max)
+        }
+
+        /// An odd modulus above one of up to `max` words, its top words possibly
+        /// zero, and a value as wide, possibly above it.
+        pub(super) fn modulus(max: usize) -> impl Strategy<Value = (Vec<u64>, Vec<u64>)> {
+            (1..=max).prop_flat_map(|k| {
+                let m = prop::collection::vec(any_word(), k).prop_map(|mut m| {
+                    m[0] |= 1;
+                    if m[1..].iter().all(|w| *w == 0) && m[0] == 1 {
+                        m[0] = 3;
+                    }
+                    m
+                });
+                (m, prop::collection::vec(any_word(), k))
+            })
+        }
+
+        fn big(x: &[u64]) -> BigUint {
+            BigUint::from_bytes_le(&x.iter().flat_map(|w| w.to_le_bytes()).collect::<Vec<_>>())
+        }
+
+        /// `a`'s inverse modulo `m`, in as many words, if there is one.
+        pub(super) fn inverse(a: &[u64], m: &[u64]) -> Option<Vec<u64>> {
+            big(a).modinv(&big(m)).map(|z| super::words(&z, m.len()))
+        }
+
+        /// Whether `x` and `y` are coprime.
+        pub(super) fn coprime(x: &[u64], y: &[u64]) -> bool {
+            let (mut a, mut b) = (big(x), big(y));
+            while b != BigUint::ZERO {
+                (a, b) = (b.clone(), a % b);
+            }
+            a == BigUint::from(1u8)
+        }
     }
 
     /// `x` in `k` words.
@@ -396,13 +433,6 @@ mod tests {
         let mut words = x.to_u64_digits();
         words.resize(k, 0);
         words
-    }
-
-    fn gcd(mut a: BigUint, mut b: BigUint) -> BigUint {
-        while b != BigUint::ZERO {
-            (a, b) = (b.clone(), a % b);
-        }
-        a
     }
 
     /// `x` marked secret.
@@ -424,12 +454,24 @@ mod tests {
         into_public(bignum_coprime(&secret(x), &secret(y), &mut []))
     }
 
+    /// rind's inverse of `a` modulo `m` against `want`, the inverse if there
+    /// is one.
+    fn check_inverse(m: &[u64], a: &[u64], want: Option<Vec<u64>>) -> Result<(), TestCaseError> {
+        prop_assert_eq!(coprime(a, m), want.is_some());
+        if let Some(want) = want {
+            prop_assert_eq!(modinv(a, m), want);
+        }
+        Ok(())
+    }
+
     /// Miri on a 32-bit target runs the proptests below for hours and then
     /// runs out of address space, so there they take fewer, narrower cases:
     /// enough to check the 32-bit limbs for undefined behavior, which the
     /// native runs check over the full range.
+    #[cfg(not(all(miri, target_pointer_width = "64")))]
     const MIRI_32: bool = cfg!(all(miri, target_pointer_width = "32"));
 
+    #[cfg(not(all(miri, target_pointer_width = "64")))]
     proptest! {
         #![proptest_config(ProptestConfig {
             cases: if MIRI_32 { 16 } else { ProptestConfig::default().cases },
@@ -438,17 +480,32 @@ mod tests {
 
         #[test]
         fn inverse((m, a) in modulus(if MIRI_32 { 6 } else { 20 })) {
-            let (bm, ba) = (big(&m), big(&a));
-            let want = ba.modinv(&bm);
-            prop_assert_eq!(coprime(&a, &m), want.is_some());
-            if let Some(want) = want {
-                prop_assert_eq!(modinv(&a, &m), words(&want, m.len()));
-            }
+            let want = draw::inverse(&a, &m);
+            replay::record(INVERSE, &(m.clone(), a.clone(), want.clone()));
+            check_inverse(&m, &a, want)?;
         }
 
         #[test]
-        fn gcd_one(x in prop::collection::vec(any_word(), 0..6), y in prop::collection::vec(any_word(), 0..6)) {
-            prop_assert_eq!(coprime(&x, &y), gcd(big(&x), big(&y)) == BigUint::from(1u8));
+        fn gcd_one(x in any_words(6), y in any_words(6)) {
+            let want = draw::coprime(&x, &y);
+            replay::record(GCD_ONE, &(x.clone(), y.clone(), want));
+            prop_assert_eq!(coprime(&x, &y), want);
+        }
+    }
+
+    #[cfg(all(miri, target_pointer_width = "64"))]
+    #[test]
+    fn inverse() {
+        for (m, a, want) in replay::cases::<(Vec<u64>, Vec<u64>, Option<Vec<u64>>)>(INVERSE) {
+            check_inverse(&m, &a, want).unwrap();
+        }
+    }
+
+    #[cfg(all(miri, target_pointer_width = "64"))]
+    #[test]
+    fn gcd_one() {
+        for (x, y, want) in replay::cases::<(Vec<u64>, Vec<u64>, bool)>(GCD_ONE) {
+            assert_eq!(coprime(&x, &y), want, "{x:x?}, {y:x?}");
         }
     }
 

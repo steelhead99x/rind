@@ -9,7 +9,8 @@ name: Queue
 # its aarch64 job's, `Queue build / Build aarch64 Linux`. queue-pr.yml reports
 # both as skipped on each pull request, which admits it to the queue; this
 # workflow runs only for a merge group, so its suite on a group's commit is
-# the one the group is judged by.
+# the one the group is judged by, unless a fork PR pushed at that commit
+# reports the skipped ones too, a risk queue-pr.yml accepts.
 on:
   merge_group:
     types: [checks_requested]

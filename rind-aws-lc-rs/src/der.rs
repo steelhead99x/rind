@@ -1,6 +1,7 @@
 //! The little DER that aws-lc-rs's API needs rind-aws-lc-rs to read itself:
-//! a PKCS#1 RSA public key's fields, which rind keeps to itself. rind parses
-//! and encodes the keys; every byte read here is public.
+//! a PKCS#1 RSA public key's fields, which rind keeps to itself, and the
+//! algorithm a PKCS#8 document names. rind parses and encodes the keys; every
+//! byte read here is public.
 
 use alloc::vec::Vec;
 
@@ -61,25 +62,6 @@ pub(crate) fn rsa_public_key(der: &[u8]) -> Result<(&[u8], &[u8]), Unspecified> 
             Ok((positive_integer(input)?, positive_integer(input)?))
         })
     })
-}
-
-/// Whether `der` is a `SubjectPublicKeyInfo` rather than PKCS#1: its first
-/// field is a `SEQUENCE`, where PKCS#1's is an `INTEGER`.
-pub(crate) fn is_spki(der: &[u8]) -> bool {
-    let mut input = untrusted::Reader::new(untrusted::Input::from(der));
-    read(&mut input, SEQUENCE)
-        .map(|body| body.as_slice_less_safe().first() == Some(&SEQUENCE))
-        .unwrap_or(false)
-}
-
-/// The bit length of a big-endian magnitude without leading zero bytes.
-pub(crate) fn bits(magnitude: &[u8]) -> usize {
-    // Saturating, so an empty magnitude has no bits.
-    magnitude.len().saturating_mul(8).saturating_sub(
-        magnitude
-            .first()
-            .map_or(8, |top| top.leading_zeros() as usize),
-    )
 }
 
 /// The contents of the object identifier in a PKCS#8 document's
@@ -168,12 +150,22 @@ fn element_encoding(der: &[u8], tag: u8) -> Option<&[u8]> {
     let mut reader = untrusted::Reader::new(untrusted::Input::from(der));
     let body = read(&mut reader, tag).ok()?;
     let len = body.as_slice_less_safe().len();
-    let header: usize = match len {
+    let header = match len {
         0..=0x7f => 2,
         0x80..=0xff => 3,
         _ => 4,
     };
-    der.get(..header.checked_add(len)?)
+    der.get(..header + len)
+}
+
+/// The first DER element in `der`: its tag, its contents, and the bytes
+/// after it.
+pub(crate) fn split(der: &[u8]) -> Option<(u8, &[u8], &[u8])> {
+    let tag = *der.first()?;
+    let mut input = untrusted::Reader::new(untrusted::Input::from(der));
+    let body = read(&mut input, tag).ok()?;
+    let rest = input.read_bytes_to_end();
+    Some((tag, body.as_slice_less_safe(), rest.as_slice_less_safe()))
 }
 
 /// The tag and body of the first DER element in `der`. Bytes after it are
@@ -183,6 +175,15 @@ pub(crate) fn first_element(der: &[u8]) -> Option<(u8, &[u8])> {
     let mut input = untrusted::Reader::new(untrusted::Input::from(der));
     let body = read(&mut input, tag).ok()?;
     Some((tag, body.as_slice_less_safe()))
+}
+
+/// Whether `der` is a `SubjectPublicKeyInfo` rather than PKCS#1: its first
+/// field is a `SEQUENCE`, where PKCS#1's is an `INTEGER`.
+pub(crate) fn is_spki(der: &[u8]) -> bool {
+    let mut input = untrusted::Reader::new(untrusted::Input::from(der));
+    read(&mut input, SEQUENCE)
+        .map(|body| body.as_slice_less_safe().first() == Some(&SEQUENCE))
+        .unwrap_or(false)
 }
 
 /// A `SubjectPublicKeyInfo`'s algorithm and key.
@@ -218,14 +219,14 @@ pub(crate) fn spki_parts(der: &[u8]) -> Option<SpkiParts<'_>> {
     })
 }
 
-/// The first DER element in `der`: its tag, its contents, and the bytes
-/// after it.
-pub(crate) fn split(der: &[u8]) -> Option<(u8, &[u8], &[u8])> {
-    let tag = *der.first()?;
-    let mut input = untrusted::Reader::new(untrusted::Input::from(der));
-    let body = read(&mut input, tag).ok()?;
-    let rest = input.read_bytes_to_end();
-    Some((tag, body.as_slice_less_safe(), rest.as_slice_less_safe()))
+/// The bit length of a big-endian magnitude without leading zero bytes.
+pub(crate) fn bits(magnitude: &[u8]) -> usize {
+    // Saturating, so an empty magnitude has no bits.
+    magnitude.len().saturating_mul(8).saturating_sub(
+        magnitude
+            .first()
+            .map_or(8, |top| top.leading_zeros() as usize),
+    )
 }
 
 /// A two-prime PKCS#1 `RSAPrivateKey`'s fields.
@@ -275,11 +276,9 @@ pub(crate) fn rsa_private_key_parts(der: &[u8]) -> Option<RsaPrivateParts<'_>> {
 /// stale copy behind. `None` for contents over 0xffff bytes, which no key
 /// here reaches.
 pub(crate) fn secret_tlv(tag: u8, parts: &[&[u8]]) -> Option<Wiped<Vec<u8>>> {
-    let len = parts
-        .iter()
-        .try_fold(0usize, |len, part| len.checked_add(part.len()))?;
+    let len: usize = parts.iter().map(|part| part.len()).sum();
     let mut header = [tag, 0, 0, 0];
-    let header_len: usize = match len {
+    let header_len = match len {
         0..=0x7f => {
             header[1] = len as u8;
             2
@@ -296,8 +295,8 @@ pub(crate) fn secret_tlv(tag: u8, parts: &[&[u8]]) -> Option<Wiped<Vec<u8>>> {
             4
         }
     };
-    let mut out = Wiped::new(Vec::with_capacity(header_len.checked_add(len)?));
-    out.extend_from_slice(header.get(..header_len)?);
+    let mut out = Wiped::new(Vec::with_capacity(header_len + len));
+    out.extend_from_slice(&header[..header_len]);
     for part in parts {
         out.extend_from_slice(part);
     }

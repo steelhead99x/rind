@@ -83,6 +83,11 @@ pub fn ml_kem_key_gen<P: MlKemSet>(
 /// FIPS 203's `ML-KEM.Encaps_internal` of message `m` to encapsulation key
 /// `ek` of parameter set `P`, after its input checks: the ciphertext and the
 /// shared secret.
+///
+/// It stays on the internal call, as the ACVP harness hands it `m` on `mid`
+/// types: `kem::Message::encapsulate` would make the FIPS module depend on the
+/// public API it underlies. `high::kem::acvp_encapsulation_through_the_public_message`
+/// replays the same vectors through that API.
 pub fn ml_kem_encap<P: MlKemSet>(
     ek: &[u8],
     m: &[u8; 32],
@@ -116,7 +121,8 @@ pub fn ml_kem_check_encapsulation_key<P: MlKemSet>(ek: &[u8]) -> Result<(), Erro
 /// The check is the hash's alone: an embedded encapsulation key that fails
 /// its own modulus check still passes, as section 7.3 has it.
 pub fn ml_kem_check_decapsulation_key<P: MlKemSet>(dk: &[u8]) -> Result<(), Error> {
-    let _entry = Entry::new_public();
+    // The key is copied whole, secret part included, so under DIT.
+    let _entry = Entry::new_secret();
     let dk =
         P::DecapKeyBytes::from_slice(dk).ok_or_else(|| Error::from(KeyFormatError::WrongLength))?;
     #[expect(

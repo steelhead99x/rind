@@ -157,6 +157,7 @@ fn sqr_row<const I: usize>(t: &mut [u32; 16], x: &[u32; 8]) {
 /// three additions and one subtraction of a word, and a carry of -2 to 4
 /// from column k - 1, so it stays within (-2^33, 2^35) and carries -2 to 4
 /// itself.  The result is below 2p < 2^257.
+#[cfg_attr(rind_backend = "arm", cfg(test))]
 #[expect(
     clippy::arithmetic_side_effects,
     clippy::indexing_slicing,

@@ -76,6 +76,9 @@ use crate::low::macros::*;
 // s2n-bignum house style.
 // Proofs: arm/proofs/aes256_gcm_dec.ml.
 
+// This leaf routine leaves the frame pointer x29 and return address x30
+// untouched. After loading the round keys, x5 is free for scratch.
+
 // Transliterated from s2n-bignum's arm/aes_gcm/aes256_gcm_dec.S.
 /// AES-256-GCM bulk decryption: counter-mode decryption of whole blocks with
 /// the GHASH tag update
@@ -148,7 +151,6 @@ pub(crate) unsafe fn aes256_gcm_dec(
         Q!("    stp             " "x23, x24, [sp, #32]"),
         Q!("    stp             " "x25, x26, [sp, #48]"),
         Q!("    stp             " "x27, x28, [sp, #64]"),
-        Q!("    stp             " "x29, x30, [sp, #80]"),
         Q!("    stp             " "d8, d9, [sp, #96]"),
         Q!("    stp             " "d10, d11, [sp, #112]"),
         Q!("    stp             " "d12, d13, [sp, #128]"),
@@ -194,10 +196,10 @@ pub(crate) unsafe fn aes256_gcm_dec(
         Q!("    ldr             " "q31, [x6, #48]"),
         Q!("    ldr             " "q29, [x0, #32]"),
         Q!("    rev             " "w12, w27"),
-        Q!("    rev             " "w30, w11"),
+        Q!("    rev             " "w5, w11"),
         Q!("    ldr             " "q13, [x6, #64]"),
         Q!("    add             " "w27, w13, #0x3"),
-        Q!("    str             " "w30, [sp, #188]"),
+        Q!("    str             " "w5, [sp, #188]"),
         Q!("    add             " "w25, w13, #0x0"),
         Q!("    ldr             " "q1, [x0, #16]"),
         Q!("    rev             " "w17, w25"),
@@ -325,7 +327,7 @@ pub(crate) unsafe fn aes256_gcm_dec(
         Q!("    aese            " "v31.16b, v20.16b"),
         Q!("    aesmc           " "v31.16b, v31.16b"),
         Q!("    ldr             " "q30, [sp, #192]"),
-        Q!("    rev             " "w30, w7"),
+        Q!("    rev             " "w5, w7"),
         Q!("    eor             " "v5.16b, v6.16b, v5.16b"),
         Q!("    pmull           " "v11.1q, v10.1d, v29.1d"),
         Q!("    rev             " "w8, w27"),
@@ -335,7 +337,7 @@ pub(crate) unsafe fn aes256_gcm_dec(
         Q!("    str             " "w8, [sp, #220]"),
         Q!("    eor             " "v4.16b, v4.16b, v11.16b"),
         Q!("    pmull2          " "v11.1q, v10.2d, v29.2d"),
-        Q!("    str             " "w30, [sp, #172]"),
+        Q!("    str             " "w5, [sp, #172]"),
         Q!("    aese            " "v30.16b, v18.16b"),
         Q!("    aesmc           " "v30.16b, v30.16b"),
         Q!("    aese            " "v31.16b, v22.16b"),
@@ -660,7 +662,6 @@ pub(crate) unsafe fn aes256_gcm_dec(
         Q!("    ldp             " "x23, x24, [sp, #32]"),
         Q!("    ldp             " "x25, x26, [sp, #48]"),
         Q!("    ldp             " "x27, x28, [sp, #64]"),
-        Q!("    ldp             " "x29, x30, [sp, #80]"),
 
         Q!(Label!("Laes256_gcm_dec_postamble_end", 9) ":"),
         Q!("    add             " "sp, sp, #0xe0"),
@@ -719,7 +720,6 @@ pub(crate) unsafe fn aes256_gcm_dec(
         out("x26") _,
         out("x27") _,
         out("x28") _,
-        out("x30") _,
         out("x7") _,
         out("x8") _,
         out("x9") _,

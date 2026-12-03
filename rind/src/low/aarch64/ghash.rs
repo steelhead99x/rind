@@ -9,6 +9,7 @@
 use core::arch::aarch64::*;
 use core::mem;
 
+use super::aes_gcm_vg::LazyVgKey;
 use super::cpu::{HaveCryptoExt, HaveSha3};
 use super::ghash_neon_armv8::NeonTable;
 use crate::low;
@@ -41,6 +42,11 @@ pub(crate) struct PmullTable {
     pub(crate) htable: [uint64x2_t; 12],
     /// Whether AES-GCM runs the eight-way kernels, which need SHA3's `EOR3`.
     pub(crate) eight_way: Option<HaveSha3>,
+    /// pyca/verified-garbage's AES-GCM key context, made on first use, for the
+    /// AES-192 messages it is faster at, which only a core without the
+    /// eight-way kernels runs it for. Not an `Option`: the table would then
+    /// grow a vector's width.
+    pub(crate) vg: LazyVgKey,
 }
 
 impl PmullTable {
@@ -75,9 +81,22 @@ impl PmullTable {
             ]
         };
 
+        let eight_way = HaveSha3::check();
         Self {
             htable,
-            eight_way: HaveSha3::check(),
+            eight_way,
+            vg: LazyVgKey::new(token),
+        }
+    }
+}
+
+impl GhashTable {
+    /// Wipes and frees what the table keeps on the heap, VG's key context:
+    /// a whole-value wipe of a key holding this table, which skips its drop,
+    /// must call this first.
+    pub(crate) fn release(&mut self) {
+        if let Self::Pmull(PmullTable { vg, .. }) = self {
+            vg.wipe();
         }
     }
 }

@@ -50,15 +50,28 @@ fn bit(k: &[u64], i: usize) -> i32 {
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
+    #[cfg(not(miri))]
     use proptest::prelude::*;
 
     use super::*;
+    use crate::test::replay;
 
-    /// The digits sum back to `k`, as 257-bit two's complement, and each
-    /// `W` in a row hold at most one nonzero digit, odd and below 2^(W - 1).
-    fn check<const W: u32>(k: [u64; 4]) -> Result<(), TestCaseError> {
+    /// The cases Miri replays from the native run (`crate::test::replay`),
+    /// as checking each digit string would take nearly all its time.
+    const NAF: &str = concat!(module_path!(), "::naf");
+
+    fn naf_of<const W: u32>(k: &[u64; 4]) -> [i8; 257] {
         let mut digits = [0i8; 257];
-        public_naf::<W>(&k, &mut digits);
+        public_naf::<W>(k, &mut digits);
+        digits
+    }
+
+    /// `k`'s width-`W` digits sum back to `k`, as 257-bit two's complement,
+    /// and each `W` in a row hold at most one nonzero digit, odd and below
+    /// 2^(W - 1).
+    #[cfg(not(miri))]
+    fn check<const W: u32>(k: &[u64; 4]) -> Result<[i8; 257], TestCaseError> {
+        let digits = naf_of::<W>(k);
 
         let mut sum = [0u64; 5];
         for &d in digits.iter().rev() {
@@ -88,16 +101,26 @@ mod tests {
         for d in digits {
             prop_assert!(d == 0 || (d % 2 != 0 && i32::from(d).abs() < 1 << (W - 1)));
         }
-        Ok(())
+        Ok(digits)
     }
 
+    // Ed25519 verification takes widths 5 and 8, the NIST curves 5 and 6.
+    #[cfg(not(miri))]
     proptest! {
-        // Ed25519 verification takes widths 5 and 8, the NIST curves 5 and 6.
         #[test]
         fn naf(k: [u64; 4]) {
-            check::<5>(k)?;
-            check::<6>(k)?;
-            check::<8>(k)?;
+            let digits = (check::<5>(&k)?, check::<6>(&k)?, check::<8>(&k)?);
+            replay::record(NAF, &(k, digits.0, digits.1, digits.2));
+        }
+    }
+
+    #[cfg(miri)]
+    #[test]
+    fn naf() {
+        for (k, d5, d6, d8) in replay::cases::<([u64; 4], [i8; 257], [i8; 257], [i8; 257])>(NAF) {
+            assert_eq!(naf_of::<5>(&k), d5, "{k:x?}");
+            assert_eq!(naf_of::<6>(&k), d6, "{k:x?}");
+            assert_eq!(naf_of::<8>(&k), d8, "{k:x?}");
         }
     }
 }

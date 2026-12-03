@@ -2011,6 +2011,175 @@ mod tests {
         assert_eq!(key.as_ref(), their_key.ke.as_slice());
     }
 
+    /// Matter PASE, through rs-matter's own engine, which Rust Matter devices
+    /// commission with. Its ephemeral scalars come from a fixed generator, so
+    /// both engines run the same handshake and every message must match.
+    #[test]
+    #[cfg(not(any(miri, target_family = "wasm")))]
+    fn matches_rs_matter() {
+        use core::{convert::Infallible, num::NonZeroU32};
+
+        use rand_core::{TryCryptoRng, TryRng};
+        use rs_matter_crypto::{Crypto, default_crypto};
+        use rs_matter_sc::pase::spake2p::{
+            Spake2P, Spake2pVerifierData, Spake2pVerifierPasswordRef, Spake2pVerifierSalt,
+            Spake2pVerifierSaltRef, Spake2pVerifierStr,
+        };
+
+        /// Yields one 32-byte scalar, as `Scalar::random` draws it.
+        struct Fixed([u8; 32]);
+        impl TryRng for Fixed {
+            type Error = Infallible;
+            fn try_next_u32(&mut self) -> Result<u32, Infallible> {
+                unreachable!("a P-256 scalar is drawn as bytes")
+            }
+            fn try_next_u64(&mut self) -> Result<u64, Infallible> {
+                unreachable!("a P-256 scalar is drawn as bytes")
+            }
+            fn try_fill_bytes(&mut self, dest: &mut [u8]) -> Result<(), Infallible> {
+                assert_eq!(dest.len(), 32);
+                dest.copy_from_slice(&self.0);
+                Ok(())
+            }
+        }
+        impl TryCryptoRng for Fixed {}
+
+        fn context_of<C: Crypto>(
+            engine: &mut Spake2P,
+            crypto: &C,
+            local: u16,
+            peer: u16,
+            request: &[u8],
+            response: &[u8],
+        ) {
+            let started = engine.start_context(crypto, local, peer, request).unwrap();
+            engine.finish_context::<C>(started, response).unwrap();
+        }
+
+        let pin = 202_021u32;
+        let salt: [u8; 32] = core::array::from_fn(|i| 0x40 + i as u8);
+        let iterations = 1000u32;
+        let request = b"PBKDFParamRequest";
+        let response = b"PBKDFParamResponse";
+
+        let mut x_bytes = [0u8; 32];
+        x_bytes[31] = 7;
+        let mut y_bytes = [0u8; 32];
+        y_bytes[31] = 11;
+        // The device key is unused by SPAKE2+.
+        let device_key = [1u8; 32];
+
+        let mut stretched = [0u8; 80];
+        crate::pbkdf2::Secret::new(&crate::pbkdf2::PBKDF2_HMAC_SHA256, &pin.to_le_bytes())
+            .derive(NonZeroU32::new(iterations).unwrap(), &salt, &mut stretched)
+            .unwrap();
+        let (w0, w1) = stretched.split_at(40);
+
+        // The context is SHA-256 of the prefix, the request, then the response.
+        let mut ctx = digest::Context::new(&digest::SHA256);
+        ctx.update(b"CHIP PAKE V1 Commissioning");
+        ctx.update(request);
+        ctx.update(response);
+        let context = ctx.finish();
+
+        // rs-matter: prover, then verifier from the passcode.
+        let pin_bytes = pin.to_le_bytes();
+        let password = Spake2pVerifierPasswordRef::new(&pin_bytes);
+        let prover_crypto = default_crypto(Fixed(x_bytes), (&device_key).into());
+        let verifier_crypto = default_crypto(Fixed(y_bytes), (&device_key).into());
+
+        let mut their_prover = Spake2P::new();
+        context_of(&mut their_prover, &prover_crypto, 1, 2, request, response);
+        let mut their_share_p = rs_matter_crypto::CanonEcPoint::new();
+        let prover_ctx = their_prover
+            .setup_prover(
+                &prover_crypto,
+                password,
+                &salt,
+                iterations,
+                &mut their_share_p,
+            )
+            .unwrap();
+
+        let mut their_verifier = Spake2P::new();
+        context_of(
+            &mut their_verifier,
+            &verifier_crypto,
+            2,
+            1,
+            request,
+            response,
+        );
+        let mut salt_field = Spake2pVerifierSalt::new();
+        salt_field.load(Spake2pVerifierSaltRef::new(&salt));
+        let verifier_data = Spake2pVerifierData {
+            password: Some(password.into()),
+            verifier: Spake2pVerifierStr::new(),
+            salt: salt_field,
+            salt_len: salt.len() as u8,
+            count: iterations,
+        };
+        let mut their_share_v = rs_matter_crypto::CanonEcPoint::new();
+        let mut their_confirm_v = rs_matter_crypto::HmacHash::new();
+        their_verifier
+            .setup_verifier(
+                &verifier_crypto,
+                &verifier_data,
+                their_share_p.reference(),
+                &mut their_share_v,
+                &mut their_confirm_v,
+            )
+            .unwrap();
+        let mut their_confirm_p = rs_matter_crypto::HmacHash::new();
+        their_prover
+            .complete_prover(
+                &prover_crypto,
+                &prover_ctx,
+                their_share_p.reference(),
+                their_share_v.reference(),
+                their_confirm_v.reference(),
+                &mut their_confirm_p,
+            )
+            .unwrap();
+        let (_, _, their_ke) = their_verifier.verify(their_confirm_p.reference()).unwrap();
+        assert_eq!(their_prover.ke().access(), their_ke.access());
+
+        // rind, with the same scalars.
+        let prover = ProverSecrets::new(w0, w1).unwrap();
+        let verifier = VerifierRecord::from_w1(w0, w1).unwrap();
+        let session = Session {
+            context: context.as_ref(),
+            id_prover: b"",
+            id_verifier: b"",
+        };
+        let (share_p, prover) = prover
+            .start_at(
+                &MATTER_PASE,
+                &session,
+                Some(Scalar::from_be_reduced(&x_bytes).unwrap()),
+            )
+            .unwrap();
+        let (share_v, confirm_v, verifier) = verifier
+            .start_at(
+                &MATTER_PASE,
+                &session,
+                &share_p,
+                Some(Scalar::from_be_reduced(&y_bytes).unwrap()),
+            )
+            .unwrap();
+        let (confirm_p, key) = prover.finish(&share_v, &confirm_v).unwrap();
+        let key_v = verifier.finish(&confirm_p).unwrap();
+        ct::public_slice(key.as_ref());
+        ct::public_slice(key_v.as_ref());
+        assert_eq!(key.as_ref(), key_v.as_ref());
+
+        assert_eq!(share_p.as_ref(), their_share_p.access());
+        assert_eq!(share_v.as_ref(), their_share_v.access());
+        assert_eq!(confirm_v.as_ref(), their_confirm_v.access());
+        assert_eq!(confirm_p.as_ref(), their_confirm_p.access());
+        assert_eq!(key.as_ref(), their_prover.ke().access());
+    }
+
     #[test]
     fn secrets_stay_secret() {
         // Under `admin/ctgrind`, nothing may branch on w0, w1, or the

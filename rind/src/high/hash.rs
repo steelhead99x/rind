@@ -270,6 +270,15 @@ impl Hash for Sha384 {
 
 impl SignatureHash for Sha384 {}
 
+impl Sha384 {
+    /// HMAC's inner and outer states for `key`, if this CPU runs a routine
+    /// that sets them up faster than compressing each pad's block.
+    pub(super) fn hmac_states(key: &[u8]) -> Option<(Sha384State, Sha384State)> {
+        sha2::Sha512State::hmac_sha384(key)
+            .map(|(inner, outer)| (Sha384State(inner), Sha384State(outer)))
+    }
+}
+
 #[derive(Clone, Copy)]
 pub(crate) struct Sha384Context(pub(super) sha2::Sha384Context);
 
@@ -331,6 +340,14 @@ impl Hash for Sha512 {
 }
 
 impl SignatureHash for Sha512 {}
+
+impl Sha512 {
+    /// As [`Sha384::hmac_states`].
+    pub(super) fn hmac_states(key: &[u8]) -> Option<(Sha512State, Sha512State)> {
+        sha2::Sha512State::hmac_sha512(key)
+            .map(|(inner, outer)| (Sha512State(inner), Sha512State(outer)))
+    }
+}
 
 #[derive(Clone, Copy)]
 pub(crate) struct Sha512Context(pub(super) sha2::Sha512Context);

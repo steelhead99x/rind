@@ -525,6 +525,10 @@ mod kat {
         let public_key = hex("d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a");
         let signature = input("ed25519_verify", signature);
         let verified = PublicKey::new(&public_key).and_then(|k| k.verify(b"", &signature));
+        check("ed25519_verify", verified.is_ok())?;
+        // A key pair's own public key verifies on rind's arithmetic even
+        // where a loaded key takes the AVX-IFMA tier, so test that too.
+        let verified = key.public_key().verify(b"", &signature);
         check("ed25519_verify", verified.is_ok())
     }
 

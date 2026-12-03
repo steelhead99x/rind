@@ -65,9 +65,7 @@ impl AesKey {
     /// `Debug`.
     pub(crate) fn key_len(&self) -> usize {
         match self {
-            Self::Hw(HwKey::Aes128(_)) => 16,
-            Self::Hw(HwKey::Aes192(_)) => 24,
-            Self::Hw(HwKey::Aes256(_)) => 32,
+            Self::Hw(key) => key.key_len(),
             Self::Vpaes(key) => key.key_len(),
             Self::Nohw(key) => key.key_len(),
         }
@@ -165,6 +163,15 @@ pub(crate) enum HwKey {
 }
 
 impl HwKey {
+    /// The key's length in bytes, 16, 24, or 32.
+    pub(crate) fn key_len(&self) -> usize {
+        match self {
+            Self::Aes128(_) => 16,
+            Self::Aes192(_) => 24,
+            Self::Aes256(_) => 32,
+        }
+    }
+
     #[must_use]
     pub(crate) fn encrypt_block(&self, block: &[u8; 16]) -> [u8; 16] {
         match self {

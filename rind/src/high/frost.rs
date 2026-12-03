@@ -1040,6 +1040,8 @@ impl SigningShare {
 
     /// Encodes the share as [`Self::from_scalar`] loads it.
     pub fn to_scalar(&self) -> Scalar {
+        let _entry = Entry::new_secret();
+        Entry::assert_secret_held();
         Scalar(self.secret)
     }
 

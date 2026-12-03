@@ -11,6 +11,12 @@ std::thread_local! {
     static HELD: core::cell::Cell<usize> = const { core::cell::Cell::new(0) };
 }
 
+#[cfg(all(test, debug_assertions))]
+std::thread_local! {
+    // Count secret entries independently of the integration-test entry check.
+    static SECRET_HELD: core::cell::Cell<usize> = const { core::cell::Cell::new(0) };
+}
+
 #[cfg(all(debug_assertions, rind_dit))]
 std::thread_local! {
     // This thread's live secret `Entry`s, unit tests included: while one is
@@ -97,6 +103,8 @@ impl Entry {
         #[cfg(all(rind_dit_autohold, rind_dit))]
         autohold::enter();
         let cpu_state = enter_cpu_state();
+        #[cfg(all(test, debug_assertions))]
+        SECRET_HELD.set(SECRET_HELD.get() + 1);
         #[cfg(all(debug_assertions, not(test), rind_std))]
         #[expect(
             clippy::arithmetic_side_effects,
@@ -138,6 +146,14 @@ impl Entry {
         #[cfg(all(debug_assertions, rind_dit))]
         check_dit();
     }
+
+    /// In debug test builds, checks that a secret entry spans the copy.
+    #[inline]
+    #[track_caller]
+    pub(crate) fn assert_secret_held() {
+        #[cfg(all(test, debug_assertions))]
+        assert!(SECRET_HELD.get() > 0, "copying outside a secret entry");
+    }
 }
 
 impl Drop for Entry {
@@ -149,6 +165,8 @@ impl Drop for Entry {
         )]
         HELD.set(HELD.get() - 1);
         if self.secret {
+            #[cfg(all(test, debug_assertions))]
+            SECRET_HELD.set(SECRET_HELD.get() - 1);
             #[cfg(all(debug_assertions, rind_dit))]
             {
                 check_dit();

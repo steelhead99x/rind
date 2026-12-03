@@ -11,6 +11,8 @@ pub(crate) struct Blockwise<const N: usize> {
     buffer: [u8; N],
 }
 
+impl<const N: usize> crate::low::Zeroable for Blockwise<N> {}
+
 impl<const N: usize> Blockwise<N> {
     pub(crate) const fn new() -> Self {
         Self {
@@ -69,7 +71,7 @@ impl<const N: usize> Blockwise<N> {
     // Only Poly1305 uses it.
     #[cfg(any(
         rind_backend = "x86_64",
-        all(rind_backend = "portable", target_pointer_width = "64"),
+        rind_backend = "portable",
         all(rind_backend = "aarch64", test)
     ))]
     #[expect(
@@ -90,11 +92,7 @@ impl<const N: usize> Blockwise<N> {
     }
 
     // Only Poly1305 uses it.
-    #[cfg(any(
-        rind_backend = "x86_64",
-        all(rind_backend = "portable", target_pointer_width = "64"),
-        all(rind_backend = "aarch64", test)
-    ))]
+    #[cfg(any(rind_backend = "x86_64", rind_backend = "portable", test))]
     pub(crate) fn take(&mut self) -> Option<[u8; N]> {
         if self.used == N {
             self.used = 0;
@@ -105,11 +103,7 @@ impl<const N: usize> Blockwise<N> {
     }
 
     // Only Poly1305's tail reads it.
-    #[cfg(any(
-        rind_backend = "x86_64",
-        all(rind_backend = "portable", target_pointer_width = "64"),
-        all(rind_backend = "aarch64", test)
-    ))]
+    #[cfg(any(rind_backend = "x86_64", rind_backend = "portable", test))]
     pub(crate) fn peek_remaining(&self) -> Option<&[u8]> {
         if self.used > 0 {
             Some(&self.buffer[..self.used])
@@ -126,7 +120,7 @@ impl<const N: usize> Blockwise<N> {
     // Only Poly1305 uses it.
     #[cfg(any(
         rind_backend = "x86_64",
-        all(rind_backend = "portable", target_pointer_width = "64"),
+        rind_backend = "portable",
         all(rind_backend = "aarch64", test)
     ))]
     #[expect(

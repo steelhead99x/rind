@@ -36,7 +36,7 @@ p521 = ['[\w-]*[pn]521[\w-]*', 'ecdsa', 'curve', 'sec1', 'agreement']
 curve25519 = ['[\w-]*25519[\w-]*', 'ristretto255\w*', 'half_size', 'agreement']
 rsa = [
     'rsa[\w-]*', 'vg_rsa\w*', 'blind_rsa', 'oaep', 'pkcs1', 'posint', 'mont', 'mont_exp', 'x86_64-mont5', 'armv4-mont',
-    'bn_\w+', 'bignum_(kmul|ksqr|emontredc)\w*', 'extract_multiplier\w*',
+    'bn_\w+', 'sqrx?8x_\w+', 'bignum_(kmul|ksqr|emontredc)\w*', 'extract_multiplier\w*',
 ]
 mlkem = ['mlkem[\w-]*', 'vg_mlkem\w*', 'kem']
 mldsa = ['mldsa[\w-]*', 'ml_dsa']
@@ -78,6 +78,9 @@ vrf = ['vrf']
 "high::vrf::tests::ed25519_signature_on_h_string_reveals_the_scalar" = ["curve25519"]
 "high::spake2plus::tests::rfc9383" = ["p256"]
 "high::opaque::tests::shipped_suites_stretch_with_rfc9807_argon2id" = ["argon2"]
+"high::opaque::tests::account_presence_stays_secret" = ["oprf", "hash", "curve25519", "p256"]
+"high::opaque::tests::loaded_presence_stays_secret" = ["oprf", "hash", "curve25519", "p256"]
+"high::opaque::tests::load_record_selects_stored_or_fake" = ["oprf", "hash", "curve25519", "p256"]
 "high::opaque::tests::rfc9807_vectors" = ["oprf", "argon2", "hash", "curve25519", "p256"]
 "high::opaque::tests::round_trip" = ["oprf", "argon2", "hash", "curve25519", "p256"]
 "high::opaque::tests::matches_opaque_ke" = ["oprf", "argon2", "hash", "curve25519", "p256"]
