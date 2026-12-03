@@ -827,8 +827,11 @@ which rind proves in HOL Light:
 - `p256_shared_secret`: the secret's bytes are those.
 
 Every P-256 theorem, ECDSA's below included, covers pyca/verified-garbage's
-P-256 too, which rind takes on x86_64 with BMI2, ADX, AVX, and AVX2 and on
-every aarch64 CPU: each assumes `RunsP256`, that VG's checks return, which
+P-256 too, which rind takes on x86_64 with BMI2, ADX, AVX, and AVX2 and for
+verification on every aarch64 CPU. For aarch64 key derivation, ECDH, and
+signing's nonce point, Cortex-A72 and Cortex-A76 use the narrow s2n-bignum
+routines. Their upstream routine proofs stand, while rind's end-to-end Lean
+models use the `_alt` schedules. Each theorem assumes `RunsP256`, that VG's checks return, which
 read no input, and proves both what rind's own code and what VG's routine
 computes, the latter from `Rind/<Arch>/VgP256.lean`'s axioms, which restate
 VG's theorems, and `Rind/VgP256.lean`, which proves VG's spec of P-256 is

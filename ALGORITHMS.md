@@ -768,9 +768,10 @@ P-256 runs [verified-garbage]'s routines instead where they measured faster
 than rind's at every size, each a whole operation on encoded keys under
 rind's key types and glue: ECDH, which validates the peer's point again, and
 ECDSA verification of the hash's leftmost 256 bits, on x86_64 with BMI2 and
-ADX (and AVX and AVX2), over 52-bit limbs with AVX-512 IFMA, and on every
-aarch64 CPU; and a public key's derivation on aarch64, on Intel, and with
-AVX-512 IFMA. In CI, rind's time over aws-lc-rs's fell to 0.87 of what it
+ADX (and AVX and AVX2), over 52-bit limbs with AVX-512 IFMA. On aarch64,
+verification always uses VG. ECDH and public-key derivation use VG on
+aarch64 unless a Cortex-A72 or A76 selects the narrow schedules. On x86_64,
+public-key derivation uses VG on Intel and with AVX-512 IFMA. In CI, rind's time over aws-lc-rs's fell to 0.87 of what it
 was for ECDH and to 0.66 to 0.80 for verification on x86_64 with IFMA, and
 to 0.85 to 0.97 for every P-256 row on Neoverse N2. On an Arrow Lake core a public key's derivation took 0.88 of rind's time and
 0.92 on Zen 5, but 1.02 to 1.06 on Zen 3, so AMD CPUs without IFMA keep
@@ -779,6 +780,12 @@ nonce and arithmetic and takes VG's derivation only for the nonce's point.
 Without ADX VG measured slower, so rind's code runs there. rind's P-256
 proofs cover both: they compose VG's theorems about its routines with
 rind's proof of the glue around them, as `proofs/README.md` describes.
+
+On Cortex-A72 and Cortex-A76, the narrow s2n-bignum routines handle ECDH,
+public-key derivation, and signing's nonce point. Their routine proofs do
+not yet compose with rind's end-to-end Lean proof. On the A76, VG took
+1.05 to 1.32× aws-lc-rs's time for these operations. On the A72, its ECDH
+took 1.05×. Neoverse N1 keeps VG because P-256 was not timed there.
 
 P384 base point multiplication uses a comb of 20 tables of 16 affine points
 (a 30KB constant table) over 5-bit Booth windows, as aws-lc does. Variable

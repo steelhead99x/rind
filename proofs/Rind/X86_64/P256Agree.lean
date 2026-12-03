@@ -22,12 +22,17 @@ namespace rind.x86_64
 /-! ## What the theorems state -/
 
 /-- pyca/verified-garbage's P-256 checks return, reading no input: `check`,
-for ECDH and verification, and `check_public_key`, for the public key's
-derivation. Where one passes, P-256 runs VG's routine, whose contract
-`Rind.X86_64.VgP256` states, and otherwise rind's own; the theorems cover
-both. -/
+for verification, `check_public_key`, for the public key's derivation, and
+`check_ecdh`, for ECDH. Where one passes, P-256 runs VG's routine, whose
+contract `Rind.X86_64.VgP256` states, and otherwise rind's own; the theorems
+cover both modeled cases. On 64-bit Arm the scalar-multiplication model
+uses s2n-bignum's `_alt` schedules. Cortex-A72 and Cortex-A76 select the
+narrow schedules for ECDH and key derivation, which have upstream routine
+proofs but lack rind's end-to-end composition. -/
 def RunsP256 : Prop :=
-  (∃ t, low.x86_64.p256_vg.P256.check = ok t) ∧ ∃ t, low.x86_64.p256_vg.P256.check_public_key = ok t
+  (∃ t, low.x86_64.p256_vg.P256.check = ok t) ∧
+    (∃ t, low.x86_64.p256_vg.P256.check_public_key = ok t) ∧
+    ∃ t, low.x86_64.p256_vg.P256.check_ecdh = ok t
 
 /-- The coordinates an encoded point names, read big-endian after its tag byte. -/
 def x962Coords (bytes : List U8) : Nat × Nat :=
@@ -704,7 +709,7 @@ theorem diffie_hellman_spec (h : Runs) (hvg : RunsP256) (k : mid.p256.PrivateKey
       | none => r = .Err .Fault ⦄ := by
   unfold mid.p256.PrivateKey.diffie_hellman low.ct.into_public
   step
-  obtain ⟨⟨t, ht⟩, -⟩ := hvg
+  obtain ⟨-, -, t, ht⟩ := hvg
   simp only [ht, bind_ok]
   rcases t with _ | vg
   swap

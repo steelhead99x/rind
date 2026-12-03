@@ -1659,7 +1659,7 @@ CPU_FEATURES = {
         "avx", "avx2", "avx512f", "avx512dq", "avx512ifma", "avx512bw", "avx512vl", "avx512vbmi", "avx512vbmi2",
         "sha", "sha512",
     },
-    "aarch64": {"aes", "dit", "neon", "pmull", "sha2", "sha3", "sve2", "wide_mul"},
+    "aarch64": {"aes", "dit", "neon", "p256_vg", "pmull", "sha2", "sha3", "sve2", "wide_mul"},
     "armv7": {"neon", "aes", "pmull", "sha1", "sha2", "crc32"},
 }
 
@@ -1853,8 +1853,13 @@ def proof_for(verified, library, row, host, any_os=False):
     """The entry that verifies a library's code for an operation on a host,
     or with `any_os`, on the same CPU under any OS."""
     cpuid = host.get("rind_cpu", {}).get("cpuid", {})
+    arch = host_arch(host)
+    if arch == "aarch64" and "p256_vg" not in cpuid and host_os(host) == "macos":
+        # macOS always uses VG for these operations. An old Linux probe
+        # only read one core, which cannot identify a mixed host's path.
+        cpuid = {**cpuid, "p256_vg": 1}
     for e in verified:
-        if e["library"] != library or e.get("arch", host_arch(host)) != host_arch(host):
+        if e["library"] != library or e.get("arch", arch) != arch:
             continue
         if not any_os and e.get("os", host_os(host)) != host_os(host):
             continue
