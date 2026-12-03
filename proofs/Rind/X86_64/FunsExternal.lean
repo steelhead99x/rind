@@ -178,7 +178,8 @@ opaque low.x86_64.aes_gcm_vg.LazyVgKey.wipe
   : low.x86_64.aes_gcm_vg.LazyVgKey → Result low.x86_64.aes_gcm_vg.LazyVgKey
 
 opaque low.x86_64.aes_gcm_vg.LazyVgKey.get
-  : low.x86_64.aes_gcm_vg.LazyVgKey → low.x86_64.aes.HwKey → Result low.x86_64.aes_gcm_vg.VgKey
+  : low.x86_64.aes_gcm_vg.LazyVgKey → low.x86_64.aes.HwKey →
+    Result (Option low.x86_64.aes_gcm_vg.VgKey)
 
 opaque low.x86_64.aes_gcm_vg.VgKey.seal
   : low.x86_64.aes_gcm_vg.VgKey → Std.Array U8 12#usize → Slice U8 → Slice U8 →
@@ -482,6 +483,11 @@ opaque low.x86_64.cpu.HaveAvx512ForAesGcm.check
 
 opaque low.x86_64.cpu.HaveVaesAvx2ForAesGcm.avx_movbe
   : low.x86_64.cpu.HaveVaesAvx2ForAesGcm → Result low.x86_64.cpu.HaveAvxMovbeForAesGcm
+
+/-- The message length from which `GhashTableAvx512::new`'s key runs
+BoringSSL's 512-bit kernel, read from the CPU. -/
+opaque low.x86_64.cpu.HaveAvx512ForAesGcm.kernel_minimum
+  : low.x86_64.cpu.HaveAvx512ForAesGcm → Result Std.Usize
 
 opaque low.x86_64.cpu.HaveSsse3.check : Result (Option low.x86_64.cpu.HaveSsse3)
 

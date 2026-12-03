@@ -888,9 +888,11 @@ the same groups' constant-time multiplications for its 3DH key exchange,
 with HKDF, HMAC, and the transcript over the suite's SHA-2, and the client's
 Argon2id below. Registration, login, and the fake response to an unknown
 account run in constant time in the OPRF seed, the server's and client's
-private keys, and the masking key. The client's Argon2id stretch is not
-constant time in the password: after the first half of its first pass, its
-memory addresses depend on password-derived data. The client declassifies the
+private keys, and the masking key, and the server's login in whether the
+account exists (`account_presence_stays_secret`). The client's Argon2id
+stretch is not constant time in the password: after the first half of its
+first pass, its memory addresses depend on password-derived data. The
+client declassifies the
 server's public key it unmasks only once the envelope's tag has
 authenticated it. RFC 9807's vectors and the `opaque-ke` crate cover the
 composition; nothing in it is proven.
@@ -1152,14 +1154,22 @@ bound, for 96-bit IVs and full tags, with AES-128 and AES-256. Every 256- and 51
 dependency. There is also an optional AVX-512 by-16 AES-CTR
 and GHASH.  It uses dynamic CPU feature detection, so AVX-512 is not required at runtime.
 On cores with VAES, BoringSSL's kernels, which interleave AES-CTR and GHASH, take
-long messages: its 512-bit kernel from 2 KB where the CPU has AVX-512 (the by-16
-path is quicker below that), and its 256-bit kernel from 256 bytes otherwise.
+long messages: its 512-bit kernel from 2 KB on Intel and on Zen 4, and from
+512 bytes on Zen 5 (family 1Ah), where a Ryzen 9 9950X
+([#1139](https://github.com/kixel-ai/rind/pull/1139)) ran AES-128 slower at
+256 bytes (1.04×) and every key size in 0.67-1.00× the by-16 path's time
+from 512 to 1536 bytes, opens 0.75-1.00× and seals 0.67-0.90×. At 256
+bytes AES-192 and AES-256 took 0.85-0.96×, but every key size shares the
+512-byte cutoff, which avoids AES-128's slowdown. The cutoff is fixed when
+the key is built.
+Its 256-bit kernel runs from 256 bytes on cores without AVX-512.
 On Zen 5, messages of 6 KB or more with a 96-bit nonce run [verified-garbage]'s
 AVX-512 seal and open instead, which took 0.85-1.01x the 512-bit kernel's
 time there from 6 to 64 KB, but 1.02-1.25x at 2 to 5 KB. Their key context
 holds 48 powers of the hash key, whose preparation doubled key setup's time
 (75-95 to 160-190 ns), so a key makes it on its first message that long, and
-a key that never sees one never does. On Granite Rapids
+a key that never sees one never does. If allocation fails, the key uses
+BoringSSL for its remaining lifetime. On Granite Rapids
 ([#955](https://github.com/kixel-ai/rind/pull/955)) they lost below 12 KB
 and won above only with AES-128 and AES-192, so other CPUs keep BoringSSL's.
 Below 256 bytes, Vale's AES-GCM opens on VAES cores without AVX-512, where it
@@ -1173,7 +1183,8 @@ message: Vale's opens measured 0.95-1.44x its time on Zen 5 (median 1.03x),
 1.00x), and its seals lost on all three.
 Vale's proof covers those short opens' kernel, but not the choice of it,
 which [`proofs/`](proofs/README.md) proves only without VAES. On AVX-512
-cores, `proofs/` proves the by-16 and by-8 paths below 2 KB, given the key
+cores, `proofs/` proves the by-16 and by-8 paths below the key's cutoff
+(`kernel_from`: 2 KB on Intel and Zen 4, 512 bytes on Zen 5), given the key
 powers BoringSSL's setup computes, which nothing proves yet.
 The key picks its kernel once, when it is made.
 

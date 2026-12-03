@@ -331,9 +331,10 @@ fn opaque() {
         let (client, ke1) = ClientLogin::start(suite, b"password").unwrap();
         let credential = Credential {
             identifier: b"user",
-            record: Some(&record),
+            record: &record,
         };
         let (server, _) = setup.login(&ke1, &credential, &Session::default()).unwrap();
+        check_zeroed_on_drop(Box::pin(setup.fake_record()));
         check_zeroed_on_drop(Box::pin(client));
         check_zeroed_on_drop(Box::pin(server));
         check_zeroed_on_drop(Box::pin(record));

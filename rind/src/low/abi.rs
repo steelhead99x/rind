@@ -965,6 +965,11 @@ mod tests {
         ("x86_64/rsa_ifma.rs", "crt_vg", DISPATCHED),
         ("x86_64/rsa_ifma.rs", "crt_vg512", DISPATCHED),
         (
+            "x86_64/poly1305_sse2.rs",
+            "pmuludq",
+            "one inlined multiply on compiler-allocated registers, which no ABI governs",
+        ),
+        (
             "x86_64/rsaz_avx512.rs",
             "rsaz_amm52x20_x2_ifma256",
             DISPATCHED,

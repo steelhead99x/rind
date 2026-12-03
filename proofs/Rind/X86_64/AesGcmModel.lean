@@ -401,6 +401,7 @@ impl GhashTableAvx512 {
         Self {
             clmul,
             vaes,
+            kernel_from: token.kernel_minimum(),
             vg,
             token,
         }

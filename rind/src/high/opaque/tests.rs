@@ -154,7 +154,7 @@ where
     .concat();
     let credential = Credential {
         identifier: &identifier,
-        record: Some(&record),
+        record: &record,
     };
     let (server_login, ke2) = server
         .login_with(
@@ -203,7 +203,7 @@ fn fake_vector<G: Ake>(suite: &'static Suite, v: &Value) {
     let ke1 = Ke1::new(suite, &input("KE1")).unwrap();
     let credential = Credential {
         identifier: &input("credential_identifier"),
-        record: None,
+        record: &server.fake_record(),
     };
     let (_, ke2) = server
         .login_with(
@@ -304,7 +304,7 @@ impl Run<'_> {
         let (client, ke1) = ClientLogin::start(self.suite, self.guess)?;
         let credential = Credential {
             identifier: b"alice",
-            record: Some(&record),
+            record: &record,
         };
         let (server_login, ke2) = server.login(&ke1, &credential, &self.login)?;
         let (ke3, client_key, export_key) = client.finish(&ke2, &self.login)?;
@@ -423,7 +423,7 @@ fn context_mismatch_fails_both_sides() {
         let (record, _) = run.register(&server);
         let credential = Credential {
             identifier: b"alice",
-            record: Some(&record),
+            record: &record,
         };
         let client_session = Session {
             context: b"client",
@@ -448,7 +448,7 @@ fn unknown_account_is_refused() {
         let (client, ke1) = ClientLogin::start(suite, b"password").unwrap();
         let credential = Credential {
             identifier: b"nobody",
-            record: None,
+            record: &server.fake_record(),
         };
         let (server_login, ke2) = server.login(&ke1, &credential, &session).unwrap();
         assert_eq!(ke2.as_ref().len(), with_ake!(suite, G => G::LENS.ke2()));
@@ -471,7 +471,7 @@ fn unknown_account_never_gets_a_session_key() {
         let (_, ke1) = ClientLogin::start(suite, b"password").unwrap();
         let credential = Credential {
             identifier: b"nobody",
-            record: None,
+            record: &server.fake_record(),
         };
         let (server_login, _) = server
             .login(&ke1, &credential, &Session::default())
@@ -492,7 +492,7 @@ fn refuses_tampered_messages() {
         let (record, _) = Run::new(suite).register(&server);
         let credential = Credential {
             identifier: b"alice",
-            record: Some(&record),
+            record: &record,
         };
 
         // Every byte of KE2 is bound into the client's checks.
@@ -589,7 +589,7 @@ fn refuses_other_suites() {
     let (client, ke1) = ClientLogin::start(&RISTRETTO255_IDENTITY, b"password").unwrap();
     let credential = Credential {
         identifier: b"alice",
-        record: Some(&record),
+        record: &record,
     };
     assert_eq!(
         server.login(&ke1, &credential, &session).err(),
@@ -597,10 +597,18 @@ fn refuses_other_suites() {
     );
     let no_record = Credential {
         identifier: b"alice",
-        record: None,
+        record: &server.fake_record(),
     };
     assert_eq!(
         other.login(&ke1, &no_record, &session).err(),
+        Some(Error::Unsupported)
+    );
+    let other_record = Credential {
+        identifier: b"alice",
+        record: &other.fake_record(),
+    };
+    assert_eq!(
+        server.login(&ke1, &other_record, &session).err(),
         Some(Error::Unsupported)
     );
     let (server_login, ke2) = server.login(&ke1, &no_record, &session).unwrap();
@@ -668,7 +676,7 @@ fn refuses_bad_sessions_and_passwords() {
             let (client, ke1) = ClientLogin::start(suite, b"password").unwrap();
             let credential = Credential {
                 identifier: b"alice",
-                record: None,
+                record: &server.fake_record(),
             };
             assert_eq!(
                 server.login(&ke1, &credential, &bad).err(),
@@ -776,7 +784,7 @@ fn setup_encoding() {
         let (client, ke1) = ClientLogin::start(suite, b"password").unwrap();
         let credential = Credential {
             identifier: b"alice",
-            record: Some(&record),
+            record: &record,
         };
         let session = Session::default();
         let (server_login, ke2) = loaded.login(&ke1, &credential, &session).unwrap();
@@ -850,7 +858,7 @@ fn debug_shows_no_secret() {
     );
     let credential = Credential {
         identifier: b"alice",
-        record: Some(&record),
+        record: &record,
     };
     let (server_login, ke2) = server
         .login(&ke1, &credential, &Session::default())
@@ -915,7 +923,7 @@ fn stays_secret() {
         let (client, ke1) = ClientLogin::start(suite, &password).unwrap();
         let credential = Credential {
             identifier: b"alice",
-            record: Some(&record),
+            record: &record,
         };
         let (server_login, ke2) = server.login(&ke1, &credential, &session).unwrap();
         let (ke3, client_key, login_export_key) = client.finish(&ke2, &session).unwrap();
@@ -940,13 +948,151 @@ fn stays_secret() {
         let (client, ke1) = ClientLogin::start(suite, &password).unwrap();
         let unknown = Credential {
             identifier: b"bob",
-            record: None,
+            record: &server.fake_record(),
         };
         let (_, ke2) = server.login(&ke1, &unknown, &session).unwrap();
         assert_eq!(
             client.finish(&ke2, &session).err(),
             Some(Error::BadSignature)
         );
+    }
+}
+
+#[test]
+fn account_presence_stays_secret() {
+    // Under `admin/ctgrind`, a login may not branch on or index by whether
+    // its account exists until `ServerLogin::finish` declassifies its
+    // verdict. Each record's constructor marks the flag secret; this marks
+    // it again, so the test holds whatever the constructors do.
+    for suite in [&RISTRETTO255_IDENTITY, &P256_IDENTITY] {
+        let server = ServerSetup::generate(suite).unwrap();
+        let session = Session::default();
+        let (client, request) = ClientRegistration::start(suite, b"password").unwrap();
+        let response = server.register(&request, b"alice").unwrap();
+        let (record, _) = client.finish(&response, &session).unwrap();
+        for (registered, record) in [(true, record), (false, server.fake_record())] {
+            ct::secret_slice(core::slice::from_ref(&record.registered));
+            let (client, ke1) = ClientLogin::start(suite, b"password").unwrap();
+            let credential = Credential {
+                identifier: b"alice",
+                record: &record,
+            };
+            let (server_login, ke2) = server.login(&ke1, &credential, &session).unwrap();
+            let client = client.finish(&ke2, &session);
+            assert_eq!(client.is_ok(), registered);
+            // A fake record's KE3 is forged from the server's own state, so
+            // its MAC verifies and only the flag refuses it.
+            let ke3 = match client {
+                Ok((ke3, _, _)) => ke3,
+                Err(_) => Ke3::new(suite, server_login.expected_client_mac.as_ref()).unwrap(),
+            };
+            match server_login.finish(&ke3) {
+                Ok(key) => {
+                    ct::public_slice(key.as_ref());
+                    assert!(registered);
+                }
+                Err(e) => {
+                    assert!(!registered);
+                    assert_eq!(e, Error::BadSignature);
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn loaded_presence_stays_secret() {
+    // Under `admin/ctgrind`, loading a record through `load_record` and
+    // logging in with it may not branch on or index by `registered`, which
+    // this marks secret before the call, until `ServerLogin::finish`
+    // declassifies its verdict.
+    for suite in [&RISTRETTO255_IDENTITY, &P256_IDENTITY] {
+        let server = ServerSetup::generate(suite).unwrap();
+        let session = Session::default();
+        let (client, request) = ClientRegistration::start(suite, b"password").unwrap();
+        let response = server.register(&request, b"alice").unwrap();
+        let (record, _) = client.finish(&response, &session).unwrap();
+        let stored = record.as_ref().to_vec();
+        // A miss's placeholder row: any bytes of a record's length.
+        let placeholder = vec![0xa5; stored.len()];
+        for (registered, bytes) in [(true, &stored), (false, &placeholder)] {
+            let mut flag = registered;
+            ct::secret_slice(core::slice::from_mut(&mut flag));
+            let record = server.load_record(bytes, flag).unwrap();
+            let (client, ke1) = ClientLogin::start(suite, b"password").unwrap();
+            let credential = Credential {
+                identifier: b"alice",
+                record: &record,
+            };
+            let (server_login, ke2) = server.login(&ke1, &credential, &session).unwrap();
+            let client = client.finish(&ke2, &session);
+            assert_eq!(client.is_ok(), registered);
+            // A fake record's KE3 is forged from the server's own state, so
+            // its MAC verifies and only the flag refuses it.
+            let ke3 = match client {
+                Ok((ke3, _, _)) => ke3,
+                Err(_) => Ke3::new(suite, server_login.expected_client_mac.as_ref()).unwrap(),
+            };
+            match server_login.finish(&ke3) {
+                Ok(key) => {
+                    ct::public_slice(key.as_ref());
+                    assert!(registered);
+                }
+                Err(e) => {
+                    assert!(!registered);
+                    assert_eq!(e, Error::BadSignature);
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn load_record_selects_stored_or_fake() {
+    for suite in [&RISTRETTO255_IDENTITY, &P256_IDENTITY] {
+        let server = ServerSetup::generate(suite).unwrap();
+        let session = Session::default();
+        let (client, request) = ClientRegistration::start(suite, b"password").unwrap();
+        let response = server.register(&request, b"alice").unwrap();
+        let (record, _) = client.finish(&response, &session).unwrap();
+        let stored = record.as_ref().to_vec();
+
+        // Under `admin/ctgrind` the loaded bytes and flag are secret; these
+        // checks read them, so declassify them first.
+        let loaded = server.load_record(&stored, true).unwrap();
+        ct::public_slice(loaded.as_ref());
+        ct::public_slice(record.as_ref());
+        assert_eq!(loaded.as_ref(), record.as_ref());
+        assert_eq!(ct::into_public(loaded.registered), 1);
+        assert_eq!(loaded.suite().name, suite.name);
+
+        // A miss ignores its bytes, even ones that do not decode.
+        let fake = server.fake_record();
+        for placeholder in [
+            vec![0; stored.len()],
+            vec![0xff; stored.len()],
+            stored.clone(),
+        ] {
+            let loaded = server.load_record(&placeholder, false).unwrap();
+            ct::public_slice(loaded.as_ref());
+            ct::public_slice(fake.as_ref());
+            assert_eq!(loaded.as_ref(), fake.as_ref());
+            assert_eq!(ct::into_public(loaded.registered), 0);
+        }
+
+        // A stored record is checked as `RegistrationRecord::new` checks it.
+        let mut bad = stored.clone();
+        let npk = with_ake!(suite, G => G::LENS.npk);
+        bad[..npk].fill(0);
+        assert_eq!(
+            server.load_record(&bad, true).err(),
+            RegistrationRecord::new(suite, &bad).err()
+        );
+        assert!(server.load_record(&bad, true).is_err());
+        for registered in [true, false] {
+            let e = server.load_record(&stored[1..], registered).err();
+            assert!(matches!(e, Some(Error::KeyRejected(_))));
+        }
     }
 }
 
@@ -1116,10 +1262,7 @@ macro_rules! matches_opaque_ke {
                     // opaque-ke's client, rind's server.
                     let start = opaque_ke::ClientLogin::<Cs>::start(&mut OsRng, password).unwrap();
                     let ke1 = Ke1::new(suite, &start.message.serialize()).unwrap();
-                    let credential = Credential {
-                        identifier,
-                        record: Some(record),
-                    };
+                    let credential = Credential { identifier, record };
                     let (server_login, ke2) = ours.login(&ke1, &credential, &session).unwrap();
                     let finish = start
                         .state
@@ -1158,7 +1301,7 @@ macro_rules! matches_opaque_ke {
                 let ke1 = Ke1::new(suite, &start.message.serialize()).unwrap();
                 let unknown = Credential {
                     identifier,
-                    record: None,
+                    record: &ours.fake_record(),
                 };
                 let (_, ke2) = ours.login(&ke1, &unknown, &session).unwrap();
                 assert!(
