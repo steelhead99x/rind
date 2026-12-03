@@ -28,7 +28,9 @@ schema-1 host JSON (admin/bench-report's shape, median of its rounds).
 `devbench` checks and compares one iPad's RindBench runs of the A/B/C/D
 DIT and SHA-3 matrix, read from a capture of RindBench's
 tools/listen-devbench.sh. RindBench and its matrix script,
-rindbench/tools/ipad-dit-matrix.sh, live in steelhead99x/moq-bench-game.
+rindbench/tools/ipad-dit-matrix.sh, live in steelhead99x/moq-bench-game; the
+script calls this from the rind checkout it is given, so that checkout's
+`devbench` must read the app's rows.
 
 Nothing here edits a measured number: every figure it prints is read from
 criterion's or the app's output.
