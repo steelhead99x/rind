@@ -6,7 +6,8 @@
 #
 # Without an argument it fails when one tool is pinned to two versions, or when
 # the `just` pin differs from the just in the nixpkgs flake.lock locks, which
-# the dev shell and the self-hosted runners use. It reads nixpkgs from the
+# the dev shell uses. (Self-hosted runners take just from their own NixOS
+# configuration, outside this repository.) It reads nixpkgs from the
 # store when the dev shell has fetched it, and from GitHub otherwise.
 #
 # --latest also prints each pin beside its newest release on crates.io, PyPI,
@@ -33,11 +34,11 @@ esac
 pins() {
     local file line text
     while IFS=: read -r file line text; do
-        [[ "$text" =~ tool:[[:space:]]*([A-Za-z0-9_-]+)@([0-9][^[:space:]]*) ]] &&
+        [[ "$text" =~ tool:[[:space:]]*[\"\']?([A-Za-z0-9_-]+)@([0-9][^[:space:]\"\']*) ]] &&
             echo "crates ${BASH_REMATCH[1]} ${BASH_REMATCH[2]} $file:$line"
-        [[ "$text" =~ MATURIN_VERSION:[[:space:]]*\"([^\"]+)\" ]] &&
+        [[ "$text" =~ MATURIN_VERSION:[[:space:]]*[\"\']?([^[:space:]\"\']+) ]] &&
             echo "pypi maturin ${BASH_REMATCH[1]} $file:$line"
-        [[ "$text" =~ CARGO_ZIGBUILD_VERSION:[[:space:]]*\"([^\"]+)\" ]] &&
+        [[ "$text" =~ CARGO_ZIGBUILD_VERSION:[[:space:]]*[\"\']?([^[:space:]\"\']+) ]] &&
             echo "pypi cargo-zigbuild ${BASH_REMATCH[1]} $file:$line"
         [[ "$text" =~ pip\ install\ build==([^[:space:]]+) ]] &&
             echo "pypi build ${BASH_REMATCH[1]} $file:$line"
@@ -111,14 +112,18 @@ if [[ -n "$latest" ]]; then
                     .info.version as $v | "\($v) \(.releases[$v][0].upload_time // "unknown")"')
                 ;;
             github)
-                newest="$(git ls-remote "https://github.com/$name" HEAD | cut -f1) HEAD"
+                newest="$(git ls-remote "https://github.com/$name" HEAD | cut -f1) unreleased"
                 ;;
         esac
         read -r newest_version published <<<"$newest"
         if [[ "$version" == "$newest_version" ]]; then
             echo "$name $version is current ($where)"
         else
-            echo "$name $version is behind $newest_version, published $published ($where)"
+            if [[ "$published" == unreleased ]]; then
+                echo "$name $version is behind the default branch's $newest_version, which no release names ($where)"
+            else
+                echo "$name $version is behind $newest_version, published $published ($where)"
+            fi
             status=1
         fi
     done < <(awk '!seen[$1 " " $2 " " $3]++' <<<"$all")

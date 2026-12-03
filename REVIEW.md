@@ -11,4 +11,4 @@ Repository-specific review rules for `rind` (extends Quest's shared review rules
 
 # Dependabot
 
-A Dependabot PR's lockfile update can take a crate release younger than `.github/dependabot.yml`'s cooldown. Run `sh/cooldown.sh <base>` on its head: any listed release is a finding until 7 days old.
+A Dependabot PR's lockfile update can take a crate release younger than `.github/dependabot.yml`'s cooldown. Run `sh/cooldown.sh <base>` on its head: any listed release is a finding until 7 days old. Its Bun lockfile updates (`site/bun.lock`, `site/deploy/bun.lock`) resolve under each directory's `bunfig.toml` `minimumReleaseAge`, which holds every package to the same 7 days.
