@@ -144,7 +144,7 @@ COLLECT_HOSTS = {
     "fedora": {
         "jobs": 16,
         "reserve": True,
-        "note": "The maintainer's Fedora workstation and the report's only AVX-512 host, so the one whose table "
+        "note": "The maintainer's Fedora workstation, a Zen 5 AVX-512 host, so its table "
         "times rind's AVX-512 AES-GCM, IFMA RSA, and 8-way ML-KEM sampler against every library. Zen 5 keeps its "
         "clock with 512-bit vectors, so this host cannot show what they cost on the Intel cores that slow down.",
     },

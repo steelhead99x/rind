@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Measure what each crypto library costs to build, on this host.
 
-Usage: admin/build-cost [--runs N] [BUILD...]
+Usage: admin/build-cost [--runs N] [--locked] [BUILD...]
        admin/build-cost --vendor DIRECTORY
 
 For each build of a fixture in admin/build-cost-fixtures, prints JSON with the
@@ -12,10 +12,13 @@ Run it in the dev shell (`nix develop`) so the toolchain matches CI. It uses
 cargo's default job count unless CARGO_BUILD_JOBS is set, and refuses to start
 on a busy host, since either would skew the times.
 
+Each run resolves every fixture afresh, so it measures the newest releases.
 For an offline host, run --vendor on a connected host at the same source
-revision. Transfer the vendor directory and each fixture's generated Cargo.lock.
-Use the printed Cargo source configuration on the offline host, adjusting the
-directory path there.
+revision, into a new or empty directory. It vendors the workspace (from its
+Cargo.lock) and every fixture, and prints each fixture's generated Cargo.lock.
+Transfer the vendor directory and those locks, overwriting any older ones, use
+the printed Cargo source configuration there, adjusting the directory path, and
+measure with --locked, which keeps the transferred locks instead of resolving.
 
 A tool is needed when the build invokes it and fails with it denied. The C
 compiler counts only when it compiles: rustc links through it on every build.
@@ -282,15 +285,21 @@ def measure(name, runs, env):
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--runs", type=int)
+    parser.add_argument("--locked", action="store_true", help="build from the fixtures' existing Cargo.lock files")
     parser.add_argument("--vendor", type=Path, metavar="DIRECTORY", help="vendor the workspace and build fixtures")
     parser.add_argument("builds", nargs="*", metavar="BUILD", help=", ".join(BUILDS))
     args = parser.parse_args()
     if args.vendor is not None:
-        if args.builds or args.runs is not None:
+        if args.builds or args.runs is not None or args.locked:
             parser.error("--vendor prepares every fixture and takes no measurement arguments")
+        if args.vendor.exists() and (not args.vendor.is_dir() or any(args.vendor.iterdir())):
+            parser.error(f"--vendor needs a new or empty directory, and {args.vendor} is not")
         manifests = sorted(FIXTURES.glob("*/Cargo.toml"))
         sync = [arg for manifest in manifests for arg in ("--sync", str(manifest))]
         subprocess.run(["cargo", "vendor", *sync, str(args.vendor.resolve())], cwd=ROOT, check=True)
+        print("Transfer these fixture locks with the vendor directory:", file=sys.stderr)
+        for manifest in manifests:
+            print(f"  {manifest.with_name('Cargo.lock').relative_to(ROOT)}", file=sys.stderr)
         return
     if args.runs is None:
         args.runs = 3
@@ -311,9 +320,13 @@ def main():
     # Resolve and download now, so that no build waits on the network.
     for fixture in sorted({BUILDS[name][0] for name in args.builds}):
         manifest = FIXTURES / fixture / "Cargo.toml"
-        if not manifest.with_name("Cargo.lock").exists():
+        if args.locked:
+            if not manifest.with_name("Cargo.lock").exists():
+                sys.exit(f"error: --locked needs {manifest.with_name('Cargo.lock').relative_to(ROOT)}")
+            subprocess.run(["cargo", "fetch", "--locked", "--manifest-path", manifest], env=env, check=True)
+        else:
             subprocess.run(["cargo", "generate-lockfile", "--manifest-path", manifest], env=env, check=True)
-        subprocess.run(["cargo", "fetch", "--locked", "--manifest-path", manifest], env=env, check=True)
+            subprocess.run(["cargo", "fetch", "--manifest-path", manifest], env=env, check=True)
 
     builds = [measure(name, args.runs, env) for name in args.builds]
     json.dump({"host": host, "runs": args.runs, "builds": builds}, sys.stdout, indent=2)
