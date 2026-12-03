@@ -943,10 +943,9 @@ fn quic_packet_sealing_key_bounds_retired_ranges() {
     assert_eq!(seal(&mut key, top), Err(Error::MessageLimitReached));
     assert_eq!(seal(&mut key, next), Err(Error::MessageLimitReached));
     assert_eq!(seal(&mut key, SEAL_WINDOW), Err(Error::MessageLimitReached));
-    // The slide that retires packet 0 joins its leaving packet onto the
-    // range already held, so the table has a free slot afterwards. Packet 0
-    // is gone from the table and could be recorded again. The floor must
-    // still refuse it: that nonce was used.
+    // A slide whose leaving packet extends the newest range on a full
+    // table adds no range, so it drops none: packet 0 is still held, and
+    // refused as a repeat.
     let mut key = PacketSealingKey::new(&aead::AES_128_GCM, &[3; 16], &[5; 12]).unwrap();
     for i in 0..=SEAL_RANGE_LIMIT as u64 {
         seal(&mut key, i * SEAL_WINDOW).unwrap();
@@ -957,6 +956,23 @@ fn quic_packet_sealing_key_bounds_retired_ranges() {
     assert_eq!(seal(&mut key, 0), Err(Error::MessageLimitReached));
     seal(&mut key, top + 2).unwrap();
     assert_eq!(seal(&mut key, top + 2), Err(Error::MessageLimitReached));
+    // So the oldest range survives such a slide, and a delayed first seal
+    // that extends it still seals: here the oldest range starts at 1 and
+    // packet 0 was never sealed.
+    let mut key = PacketSealingKey::new(&aead::AES_128_GCM, &[3; 16], &[5; 12]).unwrap();
+    for i in 0..=SEAL_RANGE_LIMIT as u64 {
+        seal(&mut key, i * SEAL_WINDOW + 1).unwrap();
+    }
+    let top = SEAL_RANGE_LIMIT as u64 * SEAL_WINDOW + 1;
+    seal(&mut key, top - SEAL_WINDOW + 1).unwrap();
+    seal(&mut key, top + 1).unwrap();
+    seal(&mut key, 0).unwrap();
+    for pn in [0, 1, SEAL_WINDOW + 1] {
+        assert_eq!(seal(&mut key, pn), Err(Error::MessageLimitReached), "{pn}");
+    }
+    // A packet number above the floor that joins no held range is refused
+    // while the table is full.
+    assert_eq!(seal(&mut key, 3), Err(Error::MessageLimitReached));
 }
 
 /// Against a set of every packet number sealed: runs in order, jumps of a
@@ -993,11 +1009,16 @@ fn quic_packet_sealing_key_refuses_exactly_the_repeats() {
             _ => top.saturating_add(SEAL_WINDOW + (r >> 8) % (3 * SEAL_WINDOW)),
         };
         let fresh = !sealed.contains(&pn);
+        // A fresh number above the highest sealed or inside the window
+        // never depends on retired history, so it must seal.
+        let must_seal = fresh && (pn > top || top - pn < SEAL_WINDOW);
         let result = key.seal_in_place_separate_tag(pn, b"", &mut [0u8; 1]);
         if result.is_ok() {
             assert!(fresh, "step {i}, pn {pn} was already sealed");
             sealed.insert(pn);
+            top = top.max(pn);
         } else {
+            assert!(!must_seal, "step {i}, fresh pn {pn} near top {top} refused");
             // A repeat, a number below the key's retirement floor, or a fresh
             // number below the window that the key will not remember because
             // it already holds `SEAL_RANGE_LIMIT` retired ranges.
@@ -1007,7 +1028,6 @@ fn quic_packet_sealing_key_refuses_exactly_the_repeats() {
                 "step {i}, pn {pn}"
             );
         }
-        top = top.max(pn);
         if top > u64::MAX - 8 {
             // Start the next stretch on a fresh key, from low numbers.
             key = PacketSealingKey::new(&aead::AES_128_GCM, &[2; 16], &[4; 12]).unwrap();

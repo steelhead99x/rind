@@ -245,10 +245,13 @@ impl PacketSealingKey {
     /// tag.
     ///
     /// Fails with [`Error::MessageLimitReached`] if `packet_number` was
-    /// sealed under the key already (or, in place of aborting, the module
-    /// cannot allocate the room to remember it), and with [`Error::WrongLength`] past the sealing
-    /// limits, zeroing `in_out` in either case. The latter still spends the
-    /// packet number.
+    /// sealed under the key already, is below the floor the key raised to
+    /// stay within [`SEAL_RANGE_LIMIT`], or is more than [`SEAL_WINDOW`] - 1
+    /// below the highest sealed and would need a new retired range while the
+    /// key already holds `SEAL_RANGE_LIMIT` (or, in place of aborting, the
+    /// module cannot allocate the room to remember it), and with
+    /// [`Error::WrongLength`] past the sealing limits, zeroing `in_out` in
+    /// every case. The latter still spends the packet number.
     pub fn seal_in_place_separate_tag(
         &mut self,
         packet_number: u64,

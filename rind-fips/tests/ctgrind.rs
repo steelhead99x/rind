@@ -164,8 +164,11 @@ fn aes() {
     }
 
     // QUIC packets, sealed out of order: the packet number is public, and
-    // the window the module keeps depends only on it.
-    let mut quic = aead::quic::PacketSealingKey::new(&aead::AES_256_GCM, &key, &[1; 12]).unwrap();
+    // the window the module keeps depends only on it. The packet protection
+    // IV comes from the traffic secret, so it is secret too.
+    let quic_iv = [1u8; 12];
+    secret(&quic_iv);
+    let mut quic = aead::quic::PacketSealingKey::new(&aead::AES_256_GCM, &key, &quic_iv).unwrap();
     for pn in [1u64, 0, 3, 2] {
         let mut message = MESSAGE.to_vec();
         secret(&message[..]);

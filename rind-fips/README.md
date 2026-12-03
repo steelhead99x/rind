@@ -46,7 +46,10 @@ lab to test.
   oldest are dropped and every packet number below that floor is refused, so
   a fresh packet number still seals. A late packet number above the floor is
   refused too when the table is full and it joins no range already held.
-  One handle tracks that history for the life of a traffic key. Keys live
+  One handle tracks that history for the life of a traffic key. IG C.H's
+  scenario 5 names TLS 1.3's monotonic counter, not QUIC: whether this
+  exact record of sealed packet numbers counts as module-managed
+  uniqueness enforcement is still to be confirmed with a CMVP lab. Keys live
   only in memory, so after a restart a new key is established, as IG C.H
   requires. A seal that fails zeroes its buffer, as aws-lc's does.
 
@@ -85,8 +88,9 @@ These are in `rind` but not here, since FIPS 140-3 does not approve them:
 - AES-GCM sealing with a caller's nonce (`aead::Key` and `aead::gcm::Key`
   only open): FIPS 140-3 approves sealing only under an IV the module
   generates, so `aead::RandomizedNonceKey` seals under random 96-bit nonces
-  from the DRBG, rather than XChaCha20-Poly1305 as rind's does, and
-  `aead::TlsRecordSealingKey` seals TLS 1.3 records
+  from the DRBG, rather than XChaCha20-Poly1305 as rind's does,
+  `aead::TlsRecordSealingKey` seals TLS 1.3 records, and
+  `aead::quic::PacketSealingKey` seals QUIC packets
 
 Nor is there a `TlsRecordOpeningKey`, as aws-lc-rs has: opening a TLS 1.3
 record checks nothing that opening any AES-GCM message doesn't, so

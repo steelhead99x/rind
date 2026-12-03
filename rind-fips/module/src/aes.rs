@@ -797,6 +797,24 @@ impl QuicSealingKey {
         }
     }
 
+    /// Makes room for `need` ranges in `below`, at most [`Self::MAX_RANGES`],
+    /// growing its capacity geometrically but never past that bound, so a key
+    /// never holds more than `MAX_RANGES` slots until drop.
+    fn reserve_below(&mut self, need: usize) -> Result<(), Error> {
+        let need = need.min(Self::MAX_RANGES);
+        if need <= self.below.capacity() {
+            return Ok(());
+        }
+        let target = self
+            .below
+            .capacity()
+            .saturating_mul(2)
+            .clamp(need, Self::MAX_RANGES);
+        self.below
+            .try_reserve_exact(target - self.below.len())
+            .map_err(|_| Error::MessageLimitReached)
+    }
+
     /// Drops the oldest retired ranges until `extra` new ones fit under
     /// [`Self::MAX_RANGES`], raising the floor to just past the last dropped
     /// range. Checks that this is possible before changing the key. A floor
@@ -838,12 +856,16 @@ impl QuicSealingKey {
             Some(top) if pn > top => {
                 // Slide the window: the packet numbers it leaves, from the
                 // old bottom up to the new bottom or the old top, move to
-                // `below` if they were sealed. Count ranges as if they do not
-                // join a range already held, so dropping that range cannot
-                // make the slide need one more than was reserved.
+                // `below` if they were sealed. Every leaving number is above
+                // every retired one, so the first can join only the newest
+                // retired range. Seeding `last` with that range's end counts
+                // only the ranges the slide adds. Retiring then drops at most
+                // `len + new_ranges - MAX_RANGES` ranges, which leaves the
+                // newest one held whenever the first leaving number joins it
+                // (`new_ranges` is then at most `MAX_RANGES - 1`).
                 let leaving =
                     top.saturating_sub(window - 1)..pn.saturating_sub(window - 1).min(top + 1);
-                let mut last = None;
+                let mut last = self.below.last().map(|&(_, hi)| hi);
                 let mut new_ranges = 0usize;
                 for old in leaving.clone() {
                     if old < self.floor {
@@ -859,19 +881,13 @@ impl QuicSealingKey {
                 if new_ranges > Self::MAX_RANGES {
                     return Err(Error::MessageLimitReached);
                 }
-                // Reserve only the slots this slide can still hold. Reserving
-                // `new_ranges` on a full table would double its capacity, and
-                // the key would keep that allocation until drop.
-                let have = self.below.len();
-                let grow = have
+                // Reserve only the slots this slide can still hold.
+                let need = self
+                    .below
+                    .len()
                     .saturating_add(new_ranges)
-                    .min(Self::MAX_RANGES)
-                    .saturating_sub(have);
-                if grow > 0 {
-                    self.below
-                        .try_reserve(grow)
-                        .map_err(|_| Error::MessageLimitReached)?;
-                }
+                    .min(Self::MAX_RANGES);
+                self.reserve_below(need)?;
                 self.retire_for(new_ranges)?;
                 for old in leaving {
                     if old >= self.floor && self.sealed_in_window(old) {
@@ -909,9 +925,7 @@ impl QuicSealingKey {
                     return Err(Error::MessageLimitReached);
                 }
                 if !joins_left && !joins_right {
-                    self.below
-                        .try_reserve(1)
-                        .map_err(|_| Error::MessageLimitReached)?;
+                    self.reserve_below(self.below.len() + 1)?;
                 }
                 self.insert_below(at, pn);
                 return Ok(());
@@ -945,13 +959,16 @@ pub unsafe extern "C" fn rind_fips_quic_sealing_key_new(
         return status(Err(Error::Unsupported));
     };
     // SAFETY: the caller's contract.
-    let (key, iv) = unsafe { (bytes(key, len), *iv) };
+    let key = unsafe { bytes(key, len) };
     // SAFETY: the caller's contract.
     unsafe {
         new_handle(out, || {
             Ok(QuicSealingKey {
                 key: aead::Key::new(algorithm, key)?,
-                iv,
+                // Read inside the scrubbed frame, so no copy of the IV, which
+                // is derived from the traffic secret, outlives the call.
+                // SAFETY: the caller's contract.
+                iv: unsafe { *iv },
                 top: None,
                 seen: [0; QuicSealingKey::WINDOW / 64],
                 below: Vec::new(),
