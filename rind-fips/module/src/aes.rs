@@ -967,8 +967,7 @@ pub unsafe extern "C" fn rind_fips_quic_sealing_key_new(
                 key: aead::Key::new(algorithm, key)?,
                 // Read inside the scrubbed frame, so no copy of the IV, which
                 // is derived from the traffic secret, outlives the call.
-                // SAFETY: the caller's contract.
-                iv: unsafe { *iv },
+                iv: *iv,
                 top: None,
                 seen: [0; QuicSealingKey::WINDOW / 64],
                 below: Vec::new(),

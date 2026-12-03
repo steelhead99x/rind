@@ -937,12 +937,21 @@ fn quic_packet_sealing_key_bounds_retired_ranges() {
     let next = (SEAL_RANGE_LIMIT as u64 + 1) * SEAL_WINDOW;
     seal(&mut key, next).unwrap();
     // The table is full again here, so packet 0 would be refused even
-    // without the floor. The next block is the one that leaves a free slot.
+    // without the floor.
     assert_eq!(seal(&mut key, 0), Err(Error::MessageLimitReached));
     let top = SEAL_RANGE_LIMIT as u64 * SEAL_WINDOW;
     assert_eq!(seal(&mut key, top), Err(Error::MessageLimitReached));
     assert_eq!(seal(&mut key, next), Err(Error::MessageLimitReached));
     assert_eq!(seal(&mut key, SEAL_WINDOW), Err(Error::MessageLimitReached));
+    // Filling the gap between the two oldest held ranges merges them and
+    // frees a slot, so only the floor can refuse packet 0 now: a fresh
+    // isolated number above the floor takes that slot.
+    for pn in SEAL_WINDOW + 1..2 * SEAL_WINDOW {
+        seal(&mut key, pn).unwrap();
+    }
+    assert_eq!(seal(&mut key, 0), Err(Error::MessageLimitReached));
+    seal(&mut key, 2).unwrap();
+    assert_eq!(seal(&mut key, 4), Err(Error::MessageLimitReached));
     // A slide whose leaving packet extends the newest range on a full
     // table adds no range, so it drops none: packet 0 is still held, and
     // refused as a repeat.
