@@ -415,7 +415,7 @@ def resolve(side, name, n, path, statics, routines):
 
 
 def bind_statics(name, got, got_statics, want, want_statics, bound, text, checked,
-                 want_routines=None, shared=None):
+                 want_routines=None, shared=None, shared_statics=None):
     """Fails unless every static the routine `got` reaches, through its
     relocations and then those of the statics it reaches, is `want`'s, the
     compiled routine's, in size, bytes, and relocations (each a target and
@@ -437,12 +437,14 @@ def bind_statics(name, got, got_statics, want, want_statics, bound, text, checke
     symbol that only shares a static's or routine's last component. A
     relocation of rind's to a static `shared` maps to a table of VG's, by its
     whole path, pairs only with a relocation of VG's to that table, by its
-    name, which must be VG's static of that name by its whole path: rind's
-    tests hold its bytes to VG's, so neither side's is followed.
+    name, which must be VG's static of that name by its whole path; rind's
+    static, which `shared_statics` has by its whole path, must then be that
+    one in size, bytes, and relocations, as any other static.
     Adds each static to `bound`."""
     if want_routines is None:
         want_routines = {n: n for n in text}
     shared = shared or {}
+    shared_statics = shared_statics or {}
     tables = set(shared.values())
 
     def resolved_got(relocs, paths):
@@ -489,20 +491,30 @@ def bind_statics(name, got, got_statics, want, want_statics, bound, text, checke
             if gk != wk:
                 fail(f"{name}: {what} relocates {r[2]} to the {gk} {gp} in rind's build but "
                      f"to the {wk} {wp} in VG's")
-        return [(r[2], gp) for r, gk, gp in g if gk == "static"]
+        return [(gk, r[2], gp) for r, gk, gp in g if gk in ("static", "shared")]
 
     todo = pair("the routine",
                 resolved_got([r for i in got for r in i.relocs], [p for i in got for p in i.paths]),
                 resolved_want([r for i in want for r in i.relocs], [p for i in want for p in i.paths]))
     seen = set()
     while todo:
-        n, path = todo.pop()
+        kind, n, path = todo.pop()
         if (n, path) in seen:
             continue
         seen.add((n, path))
+        if kind == "shared":
+            # rind's static for VG's table, by its whole path, against VG's
+            # static of the table's name, which `resolved_want` resolved.
+            if path not in shared_statics:
+                fail(f"{name}: reaches {path}, VG's table {shared[path]} in rind's build, which "
+                     f"rind's build does not define as a static")
+            n = shared[path]
+            g = shared_statics[path]
+        else:
+            g = got_statics[n]
         if n not in want_statics:
             fail(f"{name}: rind's build reaches the static {n}, which VG's does not define")
-        g, w = got_statics[n], want_statics[n]
+        w = want_statics[n]
         if (g.size, g.data) != (w.size, w.data):
             fail(f"{name}: rind's static {g.path} ({g.size} bytes) is not VG's {w.path} "
                  f"({w.size} bytes): its bytes differ")
@@ -566,9 +578,21 @@ def self_test():
         i.paths.append(path)
         return [i]
     k_vg_t = dict(k_vg, VG_T=static("verified_garbage::consts::VG_T"))
+    table = {"rind::mid::p::TABLE": static("rind::mid::p::TABLE")}
     bind_statics("vg_a", to_table("rind::mid::p::TABLE", "VG_T"), {},
                  to_table("verified_garbage::consts::VG_T", "VG_T"), k_vg_t, set(), text, rind, vg,
-                 shared)
+                 shared, table)
+    # rind's table with other bytes than VG's, or missing from rind's build,
+    # fails.
+    for statics in ({"rind::mid::p::TABLE": static("rind::mid::p::TABLE", "01")}, {}):
+        try:
+            bind_statics("vg_a", to_table("rind::mid::p::TABLE", "VG_T"), {},
+                         to_table("verified_garbage::consts::VG_T", "VG_T"), k_vg_t, set(), text,
+                         rind, vg, shared, statics)
+        except SystemExit as e:
+            if "rind::mid::p::TABLE" in str(e):
+                continue
+        fail(f"self-test: rind's table {statics} passed against VG's VG_T")
     # rind's own `vg` static that only shares the table's name; SHARED's
     # static where VG's routine reaches a routine of that name; or where it
     # reaches another symbol, by its whole path, of the table's name: each fails.
@@ -732,6 +756,16 @@ def main():
                 fail(f"rind's build has two statics named {name}: {rind_statics[name].path} "
                      f"and {st.path}")
             rind_statics[name] = st
+    # rind's statics that stand for a table of VG's, by their whole paths.
+    shared_statics = {}
+    for obj in a.rind:
+        for st in data_symbols(obj, lambda path: path in SHARED[a.arch])[0].values():
+            if st.path in shared_statics:
+                fail(f"rind's build has two statics {st.path}")
+            shared_statics[st.path] = st
+    for path in SHARED[a.arch]:
+        if a.rind and path not in shared_statics:
+            fail(f"rind's build has no static {path}, which stands for VG's {SHARED[a.arch][path]}")
     bound = set()
     # rind's copies must be VG's compiled code byte for byte, the bytes the
     # cosimulation runs, so an encoding of the same instruction that differs
@@ -761,7 +795,7 @@ def main():
                 fail(f"rind's {name} is not a routine of VG's text at this commit")
             compare(a.arch, name, text[name], insns, compiled[name], "rind's build", exact=True)
             bind_statics(name, insns, rind_statics, compiled[name], vg_statics, bound, text, checked,
-                         vg_routines, SHARED[a.arch])
+                         vg_routines, SHARED[a.arch], shared_statics)
             rind_checked += 1
             rind_names.add(name)
     for name in printed:
