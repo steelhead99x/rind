@@ -110,10 +110,9 @@ def catalog(repository, checkout):
     pulls = f"{endpoint}/pulls"
     open_prs = {}
     for pr in sorted(github_pages(pulls, state="open"), key=lambda pr: pr["number"]):
-        # Branch names are not unique across forks. A PR opened from somewhere
-        # else with the same head ref does not claim this repository's quest.
-        if not from_repository(pr, repo_id):
-            continue
+        # As in Quest, an open PR from a quest branch in any repository claims
+        # it: a contributor's fork pushes the branch to itself and opens the PR
+        # here. The earliest open PR per branch wins.
         open_prs.setdefault(pr["head"]["ref"], pr["html_url"])
 
     merged = merged_tips(endpoint, repo_id)
