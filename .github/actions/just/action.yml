@@ -5,7 +5,8 @@ runs:
   using: composite
   steps:
     # A checksum-verified prebuilt, so it costs seconds rather than a
-    # `cargo install`. Keep the version in step with nixpkgs' just in flake.lock.
+    # `cargo install`. It must equal nixpkgs' just in flake.lock,
+    # which sh/tool-pins.sh checks.
     - name: Use the NixOS runner toolchain
       if: runner.environment == 'self-hosted'
       shell: bash

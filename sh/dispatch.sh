@@ -266,6 +266,11 @@ module quest '^(quest/|flake\.lock$)' \
 # `jobs` must honor it.
 module gh '^(\.github/|sh/(alert|pins|release-check|select-jobs)\.sh$)' \
     tools='actionlint yq jq' check
+# The tool versions CI installs by hand agree with themselves, and just's with
+# the nixpkgs flake.lock locks (sh/tool-pins.sh); a flake.lock bump that moves
+# nixpkgs' just fails here until the action follows.
+module toolpins '^(\.github/(workflows|actions)/|flake\.lock$|sh/tool-pins\.sh$)' \
+    tools='jq nix' pr
 module shell '' \
     tools='shellcheck' check
 # The check above that Cargo's fmt and clippy are the shell's toolchain.
@@ -873,6 +878,7 @@ step() {
             run sh/release-check.sh --check >/dev/null
             run sh/select-jobs.sh --check
             ;;
+        check:toolpins) run sh/tool-pins.sh ;;
         check:shell)
             files 'sh/*.sh' 'admin/hw/*.sh'
             run xargs -0 shellcheck <"$listed"
