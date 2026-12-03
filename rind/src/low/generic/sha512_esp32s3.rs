@@ -339,9 +339,7 @@ pub(crate) fn sha512_compress_blocks(state: &mut [u64; 8], blocks: &[u8]) {
     }
 }
 
-// Also compiled for the layout probe, which links its exports. A `tests`
-// module, so cargo-mutants skips it under this compound `cfg`: see
-// UPSTREAM.md, "cargo-mutants misses compound `cfg(test)`s".
+// Also compiled for the layout probe, which links its exports.
 #[cfg(any(test, rind_sha512_load_probe))]
 mod tests {
     use super::sha512_compress_blocks;
