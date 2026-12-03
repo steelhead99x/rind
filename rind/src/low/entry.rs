@@ -68,6 +68,10 @@ impl Entry {
     #[must_use]
     pub(crate) fn new_public() -> Self {
         #[cfg(all(debug_assertions, not(test), rind_std))]
+        #[expect(
+            clippy::arithmetic_side_effects,
+            reason = "one count per live Entry, which the stack bounds far below usize::MAX"
+        )]
         HELD.set(HELD.get() + 1);
         #[cfg(all(rind_dit_autohold, rind_dit))]
         autohold::public_call();
@@ -94,6 +98,10 @@ impl Entry {
         autohold::enter();
         let cpu_state = enter_cpu_state();
         #[cfg(all(debug_assertions, not(test), rind_std))]
+        #[expect(
+            clippy::arithmetic_side_effects,
+            reason = "one count per live Entry, which the stack bounds far below usize::MAX"
+        )]
         HELD.set(HELD.get() + 1);
         #[cfg(all(debug_assertions, rind_dit))]
         {
@@ -135,6 +143,10 @@ impl Entry {
 impl Drop for Entry {
     fn drop(&mut self) {
         #[cfg(all(debug_assertions, not(test), rind_std))]
+        #[expect(
+            clippy::arithmetic_side_effects,
+            reason = "this Entry's constructor counted it, so the count is at least one"
+        )]
         HELD.set(HELD.get() - 1);
         if self.secret {
             #[cfg(all(debug_assertions, rind_dit))]

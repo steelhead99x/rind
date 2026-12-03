@@ -15,16 +15,14 @@ use crate::low;
 /// A GHASH key, twisted as the routines read it: the first entry of aws-lc's
 /// `u128 Htable[16]`, the only one they use.
 #[repr(C, align(16))]
+#[derive(Clone)]
 pub(crate) struct NeonTable([u64; 2]);
 
 impl NeonTable {
     /// Precomputes for the GHASH key `h`, AES's encryption of the zero block.
     pub(crate) fn new(h: &[u8; 16]) -> Self {
-        let (hi, lo) = h.split_at(8);
-        let h = [
-            u64::from_be_bytes(hi.try_into().unwrap()),
-            u64::from_be_bytes(lo.try_into().unwrap()),
-        ];
+        let h = u128::from_be_bytes(*h);
+        let h = [(h >> 64) as u64, h as u64];
         let mut r = Self([0; 2]);
         // SAFETY: `r` is one `u128` of `Htable` and `h` two words. The
         // routine needs only NEON, which rind requires.

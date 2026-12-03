@@ -55,7 +55,9 @@ OUT = (
 # by name, from proofs/README.md's Layout; the ledger there is authoritative.
 LEAN_MODEL = re.compile(
     # Hand models and instruction models, in any directory.
-    r"(Model|External|Dispatch|Compare|DigestAlgorithm|Simd|Neon|NeonVectors|Avx512Vectors|Lanes512)\.lean$"
+    r"(Model|External|Dispatch|Compare|DigestAlgorithm|Simd|Avx512Vectors|Lanes512)\.lean$"
+    # The NEON models by exact name, so a proof such as `ChaCha20Neon.lean` stays out.
+    r"|/(Neon|NeonVectors)\.lean$"
     r"|^proofs/Rind/(SymCrypt/|Portable/Keccak\.lean)"
     # The specs `proofs/Rind` states its theorems against, at its top level.
     r"|^proofs/Rind/(Core|Spec|Bytes|HashSpec|GhashSpec|Gf128|Vale|ValeBytes|Lanes|Keccak|Sha2|AesInverse|Aes|AesModes"
@@ -74,9 +76,17 @@ FORK = "thirdparty/s2n-bignum/"
 HOL_OWN = "HOL Light: rind-authored models and specs in its s2n-bignum fork"
 
 GEN = re.compile(r"generated source|[Gg]enerated by `?admin/")
-# rind's structured copy of aws-lc's AArch64 ChaCha20-Poly1305, which no
-# importer writes: `admin/prove lean` holds it to the Lean programs instead.
-HAND_ASM = ("rind/src/low/aarch64/chacha20poly1305/",)
+# rind's structured copies of aws-lc's AArch64 ChaCha20-Poly1305 and of its
+# x86_64 `poly_hash_ad_internal` and 8x square, which no importer writes:
+# `admin/prove lean` holds them to the Lean programs instead.
+HAND_ASM = (
+    "rind/src/low/aarch64/chacha20poly1305/",
+    "rind/src/low/x86_64/poly_hash_ad.s",
+    "rind/src/low/x86_64/sqr8x_internal.s",
+    "rind/src/low/x86_64/sqr8x_mont.s",
+    "rind/src/low/x86_64/sqrx8x_internal.s",
+    "rind/src/low/x86_64/sqrx8x_mont.s",
+)
 
 
 def tracked():
@@ -128,7 +138,7 @@ def classify(f):
                 layer, tail = "`low` shared files", "/".join(rest[1:])
             if PQ.search(tail) and not PQ_SIGN_ONLY.search(tail):
                 return "1", f"{layer}: ML-DSA kernels key loading reaches"
-            if PQ.search(tail) or re.search(r"(^|/)argon2\.rs$", tail):
+            if PQ.search(tail) or re.search(r"(^|/)argon2(_\w+)?\.rs$", tail):
                 return "2", f"{layer}: ML-DSA signing and verifying, and Argon2, kernels"
             return "1", f"{layer}"
         if rest[0] == "mid":

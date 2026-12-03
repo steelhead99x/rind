@@ -9,7 +9,10 @@
 //! structure is public, goes in unmarked.
 
 // Each unsafe block calls the C ABI with live buffers and handles.
-#![allow(clippy::undocumented_unsafe_blocks)]
+#![allow(
+    clippy::undocumented_unsafe_blocks,
+    reason = "each unsafe block calls the C ABI with live buffers and handles, as the comment above says"
+)]
 
 use core::ptr;
 
@@ -404,12 +407,12 @@ fn signatures() {
         let pkcs8 = out(|o, n| rind_dart_rsa_key_pair_export(pair, 1, o, n));
         let reloaded =
             new(|out| rind_dart_rsa_key_pair_new(1, 0, pkcs8.as_ptr(), pkcs8.len(), out));
+        let public_key = new(|out| rind_dart_rsa_key_pair_public_key(reloaded, out));
         // PKCS#1 v1.5, PSS with the hash's salt, and PSS with a 16-byte
         // salt, as the Dart side packs it.
         for algorithm in [0, 3, 1 << 24 | 16 << 8 | 3] {
             let signature =
                 out(|o, n| rind_dart_rsa_sign(reloaded, algorithm, b"msg".as_ptr(), 3, o, n));
-            let public_key = new(|out| rind_dart_rsa_key_pair_public_key(reloaded, out));
             ok(rind_dart_rsa_public_key_verify(
                 public_key,
                 algorithm,
@@ -418,8 +421,8 @@ fn signatures() {
                 signature.as_ptr(),
                 signature.len(),
             ));
-            rind_dart_rsa_public_key_free(public_key);
         }
+        rind_dart_rsa_public_key_free(public_key);
         rind_dart_rsa_key_pair_free(reloaded);
         rind_dart_rsa_key_pair_free(pair);
     }

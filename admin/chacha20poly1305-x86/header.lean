@@ -1,32 +1,40 @@
 import RindIsa.X86_64.PolyHashAd
 
 /-!
-# ChaCha20-Poly1305's AVX2 seal
+# ChaCha20-Poly1305's AVX2 seal and open
 
-rind's naked function `low::x86_64::chacha20poly1305::seal_avx2`, its
-structured copy of the AVX2 half of aws-lc's `chacha20_poly1305_seal`
+rind's naked functions `low::x86_64::chacha20poly1305::seal_avx2` and
+`open_avx2`, its structured copies of the AVX2 halves of aws-lc's
+`chacha20_poly1305_seal` and `chacha20_poly1305_open`
 (`crypto/cipher_extra/asm/chacha20_poly1305_x86_64.pl`), in rind's model of
 x86_64: `(out = rdi, in = rsi, len = rdx, aad = rcx, aad_len = r8, data =
-r9)`, `data` the key, the counter, and the nonce. It interleaves AVX2
+r9)`, `data` the key, the counter, and the nonce. Each interleaves AVX2
 ChaCha20, two blocks to a `ymm` register, with scalar Poly1305 on `mulx`,
 whose accumulator stays in `r10`–`r12` and whose clamped `r` stays on the
-stack frame at `rbp`, and returns the tag in `rax` (its first eight bytes)
+stack frame at `rbp`, and returns the tag over the ciphertext, the one it
+writes when sealing and reads when opening, in `rax` (its first eight bytes)
 and `rdx`.
 
-The copy keeps aws-lc's instructions but lays its control flow out as
-`Code`'s `ite` and `loop`, so the program is one structured term. Where
+The copies keep aws-lc's instructions but lay their control flow out as
+`Code`'s `ite` and `loop`, so each program is one structured term. Where
 aws-lc's text jumps into the middle of a loop or shares a tail between
-paths, the copy re-tests a flag (`testq`, `cmpq`) or clears a count (`xorl
+paths, a copy re-tests a flag (`testq`, `cmpq`) or clears a count (`xorl
 %ecx,%ecx`) so that each path takes the same instructions in the same
-order; it inlines `poly_hash_ad_internal` (`PolyHashAd.prog`); it drops
-`extra_in`, which rind never passes; it returns the tag in registers rather
-than through `data`, so it no longer saves `r9`; and its last partial block
-copies `xmm15` with `movdqa` rather than `movdqu`, the same move. ALGORITHMS.md
-lists it as a deliberate change.
+order; each inlines `poly_hash_ad_internal` (`PolyHashAd.prog`); and each
+returns the tag in registers rather than through `data`, so it no longer
+saves `r9`. The seal drops `extra_in`, which rind never passes, and its last
+partial block copies `xmm15` with `movdqa` rather than `movdqu`, the same
+move. The open's 256-byte tail raises a count of 0 blocks to hash in its
+rounds to the one block aws-lc hashes there anyway, and its 256- and
+384-byte tails keep the length left in `rsi`, which their rounds leave
+alone, where aws-lc keeps it on the stack frame, so that
+`Rind/X86_64/Taint.lean`'s check, which treats memory as secret, can follow
+it, then put `rsi` back at the input. ALGORITHMS.md lists these as
+deliberate changes.
 
-`admin/prove lean` checks that `function sealAvx2 repRet` is the function's
-bytes and relocations as rind's build emits them, and that the static
-`CONSTS` begins with `consts`' words.
+`admin/prove lean` checks that `function sealAvx2 repRet` and `function
+openAvx2 repRet` are the functions' bytes and relocations as rind's build
+emits them, and that the static `CONSTS` begins with `consts`' words.
 -/
 
 namespace Rind.X86_64.ChaCha20Poly1305

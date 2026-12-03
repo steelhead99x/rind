@@ -5,7 +5,13 @@
 //! pyca/verified-garbage's verified routines that rind runs, and the
 //! routines and tables they reach: see admin/import-vg.
 
-#![allow(dead_code, unreachable_pub, unused_macros, clippy::all)]
+#![allow(
+    dead_code,
+    unreachable_pub,
+    unused_macros,
+    clippy::all,
+    reason = "imported verbatim: rind runs only some of the routines, tables and macros, and lints none of their text"
+)]
 
 /// A table of constants, aligned to a cache line.
 #[repr(C, align(64))]
@@ -111,6 +117,14 @@ pub(crate) mod vg_gcm_consts;
 pub(crate) mod vg_gf25519_r64_invert;
 #[rustfmt::skip]
 pub(crate) mod vg_ghash_vpclmul;
+#[rustfmt::skip]
+pub(crate) mod vg_hmac_sha384_init_avx512;
+#[rustfmt::skip]
+pub(crate) mod vg_hmac_sha384_init_scratch_avx512;
+#[rustfmt::skip]
+pub(crate) mod vg_hmac_sha512_init_avx512;
+#[rustfmt::skip]
+pub(crate) mod vg_hmac_sha512_init_scratch_avx512;
 #[rustfmt::skip]
 pub(crate) mod vg_keccak_absorb_scratch;
 #[rustfmt::skip]
@@ -253,6 +267,10 @@ pub(crate) mod vg_rsa_public_precompute_adx;
 #[rustfmt::skip]
 pub(crate) mod vg_rsa_public_precomputed_checked_ifma;
 #[rustfmt::skip]
+pub(crate) mod vg_sha384_init_core;
+#[rustfmt::skip]
+pub(crate) mod vg_sha512_compress2_avx512;
+#[rustfmt::skip]
 pub(crate) mod vg_sha512_compress_avx2;
 #[rustfmt::skip]
 pub(crate) mod vg_sha512_digest_avx2_core;
@@ -262,6 +280,8 @@ pub(crate) mod vg_sha512_finalize_scratch_avx2;
 pub(crate) mod vg_sha512_init_core;
 #[rustfmt::skip]
 pub(crate) mod vg_sha512_k;
+#[rustfmt::skip]
+pub(crate) mod vg_sha512_k2;
 #[rustfmt::skip]
 pub(crate) mod vg_sha512_update_scratch_avx2;
 #[rustfmt::skip]

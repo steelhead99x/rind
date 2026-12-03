@@ -8,15 +8,15 @@ fn main() {}
 mod common;
 
 #[cfg(not(target_arch = "xtensa"))]
-use common::{Dit, HASH_SIZES, Size};
+use common::{Buf, Dit, HASH_SIZES, Size};
 
 #[cfg(not(target_arch = "xtensa"))]
-fn input(size: Size) -> Vec<u8> {
+fn input(size: Size) -> Buf {
     size.zeros()
 }
 
 #[cfg(not(target_arch = "xtensa"))]
-fn rind_input(size: Size) -> Dit<Vec<u8>> {
+fn rind_input(size: Size) -> Dit<Buf> {
     Dit::hold(size.zeros())
 }
 
@@ -53,13 +53,13 @@ macro_rules! rows {
         }
 
         #[bench(args = HASH_SIZES, setup = rind_input)]
-        fn rind(input: &Dit<Vec<u8>>) -> ::rind::hmac::Tag {
+        fn rind(input: &Dit<Buf>) -> ::rind::hmac::Tag {
             ::rind::hmac::sign(&::rind::hmac::Key::new(&$rind, &KEY), input)
         }
 
         /// The message, after checking verified-garbage's MAC of it matches
         /// rind's.
-        fn vg_input(size: Size) -> Vec<u8> {
+        fn vg_input(size: Size) -> Buf {
             let input = size.zeros();
             assert_eq!(
                 ::verified_garbage::hmac::Hmac::<$vg>::mac(&KEY, &input).as_ref(),
@@ -89,7 +89,7 @@ macro_rules! rows {
 
             use super::*;
 
-            fn keyed(size: Size) -> (::ring::hmac::Key, Vec<u8>) {
+            fn keyed(size: Size) -> (::ring::hmac::Key, Buf) {
                 (
                     ::ring::hmac::Key::new(::ring::hmac::$ring, &KEY),
                     size.zeros(),
@@ -97,7 +97,7 @@ macro_rules! rows {
             }
 
             #[bench(args = HASH_SIZES, setup = keyed)]
-            fn reused_key((key, input): &(::ring::hmac::Key, Vec<u8>)) -> ::ring::hmac::Tag {
+            fn reused_key((key, input): &(::ring::hmac::Key, Buf)) -> ::ring::hmac::Tag {
                 ::ring::hmac::sign(key, input)
             }
         }
@@ -107,7 +107,7 @@ macro_rules! rows {
 
             use super::*;
 
-            fn keyed(size: Size) -> (::aws_lc_rs::hmac::Key, Vec<u8>) {
+            fn keyed(size: Size) -> (::aws_lc_rs::hmac::Key, Buf) {
                 (
                     ::aws_lc_rs::hmac::Key::new(::aws_lc_rs::hmac::$ring, &KEY),
                     size.zeros(),
@@ -115,9 +115,7 @@ macro_rules! rows {
             }
 
             #[bench(args = HASH_SIZES, setup = keyed)]
-            fn reused_key(
-                (key, input): &(::aws_lc_rs::hmac::Key, Vec<u8>),
-            ) -> ::aws_lc_rs::hmac::Tag {
+            fn reused_key((key, input): &(::aws_lc_rs::hmac::Key, Buf)) -> ::aws_lc_rs::hmac::Tag {
                 ::aws_lc_rs::hmac::sign(key, input)
             }
         }
@@ -127,12 +125,12 @@ macro_rules! rows {
 
             use super::*;
 
-            fn keyed(size: Size) -> Dit<(::rind::hmac::Key, Vec<u8>)> {
+            fn keyed(size: Size) -> Dit<(::rind::hmac::Key, Buf)> {
                 Dit::hold((::rind::hmac::Key::new(&$rind, &KEY), size.zeros()))
             }
 
             #[bench(args = HASH_SIZES, setup = keyed)]
-            fn reused_key(keyed: &Dit<(::rind::hmac::Key, Vec<u8>)>) -> ::rind::hmac::Tag {
+            fn reused_key(keyed: &Dit<(::rind::hmac::Key, Buf)>) -> ::rind::hmac::Tag {
                 let (key, input) = &**keyed;
                 ::rind::hmac::sign(key, input)
             }
@@ -144,7 +142,7 @@ macro_rules! rows {
 
             use super::*;
 
-            fn keyed(size: Size) -> (::verified_garbage::hmac::Hmac<$vg>, Vec<u8>) {
+            fn keyed(size: Size) -> (::verified_garbage::hmac::Hmac<$vg>, Buf) {
                 (
                     ::verified_garbage::hmac::Hmac::<$vg>::new(&KEY),
                     size.zeros(),
@@ -153,7 +151,7 @@ macro_rules! rows {
 
             #[bench(args = HASH_SIZES, setup = keyed)]
             fn reused_key(
-                (key, input): &(::verified_garbage::hmac::Hmac<$vg>, Vec<u8>),
+                (key, input): &(::verified_garbage::hmac::Hmac<$vg>, Buf),
             ) -> impl AsRef<[u8]> + use<> {
                 let mut ctx = key.clone();
                 ctx.update(input);
@@ -261,6 +259,25 @@ mod hmac_sha384 {
 }
 
 #[cfg(not(target_arch = "xtensa"))]
+mod hmac_sha512 {
+    use swole::bench;
+
+    use super::*;
+
+    rows!(
+        HMAC_SHA512,
+        ::rind::hmac::HMAC_SHA512,
+        ::hmac::Hmac<::sha2::Sha512>,
+        ::verified_garbage::hashes::sha512::Sha512,
+        64
+    );
+    libcrux!(hmac_sha2_512, 64);
+    #[cfg(graviola)]
+    graviola!(Sha512);
+    #[cfg(all(feature = "__bench_openssl", target_family = "unix"))]
+    openssl!(sha512);
+}
+
 fn main() {
     swole::main();
 }

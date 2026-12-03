@@ -320,6 +320,7 @@ fn rind_verify() {
 }
 
 #[cfg(not(target_arch = "xtensa"))]
+// OpenSSL takes only DER signatures, so its verify is timed in the DER rows alone.
 mod p256_ecdsa_verify {
     use swole::bench;
 
@@ -397,12 +398,80 @@ mod p256_ecdsa_verify {
 
         let public_key = PublicKey(uncompressed_to_coordinates(VERIFY_KEY).unwrap());
         verify(
-            libcrux_sha2::Algorithm::Sha256,
+            libcrux_ecdsa::DigestAlgorithm::Sha256,
             MESSAGE,
             signature,
             &public_key,
         )
         .unwrap();
+    }
+}
+
+// The same signature as DER, as X.509 and TLS carry it.
+mod p256_ecdsa_verify_der {
+    use swole::bench;
+
+    use super::*;
+
+    type RingKey = ring::signature::UnparsedPublicKey<&'static [u8]>;
+
+    fn ring_input() -> (RingKey, Vec<u8>) {
+        let public_key = ring::signature::UnparsedPublicKey::new(
+            &ring::signature::ECDSA_P256_SHA256_ASN1,
+            VERIFY_KEY.as_slice(),
+        );
+        (public_key, common::der_signature(SIGNATURE))
+    }
+
+    #[bench(setup = ring_input)]
+    fn ring((public_key, signature): &(RingKey, Vec<u8>)) {
+        public_key.verify(MESSAGE, signature).unwrap();
+    }
+
+    type AwsKey = aws_lc_rs::signature::UnparsedPublicKey<&'static [u8]>;
+
+    fn aws_input() -> (AwsKey, Vec<u8>) {
+        let public_key = aws_lc_rs::signature::UnparsedPublicKey::new(
+            &aws_lc_rs::signature::ECDSA_P256_SHA256_ASN1,
+            VERIFY_KEY.as_slice(),
+        );
+        (public_key, common::der_signature(SIGNATURE))
+    }
+
+    #[bench(setup = aws_input)]
+    fn aws_lc_rs((public_key, signature): &(AwsKey, Vec<u8>)) {
+        public_key.verify(MESSAGE, signature).unwrap();
+    }
+
+    fn rustcrypto_input() -> (p256::ecdsa::VerifyingKey, Vec<u8>) {
+        (
+            p256::ecdsa::VerifyingKey::from_sec1_bytes(VERIFY_KEY).unwrap(),
+            common::der_signature(SIGNATURE),
+        )
+    }
+
+    #[bench(setup = rustcrypto_input)]
+    fn rustcrypto((verifying_key, signature): &(p256::ecdsa::VerifyingKey, Vec<u8>)) {
+        use p256::ecdsa::{Signature, signature::Verifier};
+
+        verifying_key
+            .verify(MESSAGE, &Signature::from_der(signature).unwrap())
+            .unwrap();
+    }
+
+    fn rind_input() -> Dit<Vec<u8>> {
+        Dit::hold(common::der_signature(SIGNATURE))
+    }
+
+    // Parsing the key each call, as the fixed-length row does.
+    #[bench(setup = rind_input)]
+    fn rind(signature: &Dit<Vec<u8>>) {
+        use rind::ecdsa::{PublicKey, verify};
+
+        PublicKey::new(&verify::P256_SHA256_ASN1, VERIFY_KEY)
+            .unwrap()
+            .verify(MESSAGE, signature)
+            .unwrap();
     }
 
     #[cfg(all(feature = "__bench_openssl", target_family = "unix"))]
@@ -632,7 +701,7 @@ mod p256_ecdsa_sign {
 
         black_box(
             sign(
-                libcrux_sha2::Algorithm::Sha256,
+                libcrux_ecdsa::DigestAlgorithm::Sha256,
                 MESSAGE,
                 signing_key,
                 &mut getrandom::SysRng,

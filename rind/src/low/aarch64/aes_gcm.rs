@@ -5,6 +5,7 @@ use core::arch::aarch64::*;
 use core::mem;
 
 use super::aes::HwKey;
+use super::aes_gcm_vg::VgKey;
 use super::aes128_gcm_dec::aes128_gcm_dec;
 use super::aes128_gcm_dec_alt::aes128_gcm_dec_alt;
 use super::aes128_gcm_enc::aes128_gcm_enc;
@@ -25,11 +26,15 @@ pub(crate) fn seal(
     aad: &[u8],
     cipher_inout: &mut [u8],
 ) -> [u8; 16] {
+    if long_aes192(key, aad.len(), cipher_inout.len()) {
+        return seal_aes192(key, table, nonce, aad, cipher_inout);
+    }
     tagged::<true>(key, table, nonce, aad, cipher_inout)
 }
 
 /// Decrypts `cipher_inout` in place under `nonce`, and returns whether `tag`
-/// is its tag, a secret.
+/// is its tag, a secret. When it is not, `cipher_inout` holds either the
+/// ciphertext or the plaintext.
 pub(crate) fn open(
     key: &AesKey,
     table: &GhashTable,
@@ -38,7 +43,84 @@ pub(crate) fn open(
     cipher_inout: &mut [u8],
     tag: &[u8; 16],
 ) -> bool {
+    if long_aes192(key, aad.len(), cipher_inout.len()) {
+        return open_aes192(key, table, nonce, aad, cipher_inout, tag);
+    }
     ct_equal(&tagged::<false>(key, table, nonce, aad, cipher_inout), tag)
+}
+
+/// Whether `key` is an AES-192 one on the AES instructions, the only kind
+/// [`vg`] may take, and the message may be past a short path's blocks. The
+/// length goes first: it is the one compare a short message of any key takes,
+/// so it keeps `seal` and `open` as they were before this branch, to a tail
+/// call into [`tagged`]; the short messages of AES-128 and AES-256 keys, which
+/// QUIC seals most, measured 2 to 3 ns slower once `seal` and `open` held
+/// VG's call themselves. `vg` makes the exact test.
+#[inline(always)]
+fn long_aes192(key: &AesKey, aad_len: usize, len: usize) -> bool {
+    // Each of `aad` and the message rounds up to a block, so more than
+    // `SHORT_SEAL_BLOCKS` blocks together is more than two blocks fewer in
+    // bytes, and `SHORT_SEAL_BLOCKS` is the smaller of the two thresholds.
+    aad_len.saturating_add(len) > 16 * (SHORT_SEAL_BLOCKS - 2)
+        && matches!(key, AesKey::Hw(HwKey::Aes192(_)))
+}
+
+/// `seal` for an AES-192 key.
+#[inline(never)]
+fn seal_aes192(
+    key: &AesKey,
+    table: &GhashTable,
+    nonce: &[u8; 12],
+    aad: &[u8],
+    cipher_inout: &mut [u8],
+) -> [u8; 16] {
+    if let Some(vg) = vg(key, table, aad.len(), cipher_inout.len(), SHORT_SEAL_BLOCKS) {
+        return vg.seal(nonce, aad, cipher_inout);
+    }
+    tagged::<true>(key, table, nonce, aad, cipher_inout)
+}
+
+/// `open` for an AES-192 key.
+#[inline(never)]
+fn open_aes192(
+    key: &AesKey,
+    table: &GhashTable,
+    nonce: &[u8; 12],
+    aad: &[u8],
+    cipher_inout: &mut [u8],
+    tag: &[u8; 16],
+) -> bool {
+    if let Some(vg) = vg(key, table, aad.len(), cipher_inout.len(), SHORT_OPEN_BLOCKS) {
+        return vg.open(nonce, aad, cipher_inout, tag);
+    }
+    ct_equal(&tagged::<false>(key, table, nonce, aad, cipher_inout), tag)
+}
+
+/// pyca/verified-garbage's AES-GCM, for an AES-192 key on a core without the
+/// eight-way kernels' `EOR3`, where the message is past the one-pass short
+/// path's `short_blocks`, with its key context, made on the first such
+/// message.
+#[inline(always)]
+fn vg<'a>(
+    key: &'a AesKey,
+    table: &'a GhashTable,
+    aad_len: usize,
+    len: usize,
+    short_blocks: usize,
+) -> Option<&'a VgKey> {
+    match (key, table) {
+        (
+            AesKey::Hw(HwKey::Aes192(hw_key)),
+            GhashTable::Pmull(PmullTable {
+                eight_way: None,
+                vg,
+                ..
+            }),
+        ) if aad_len.div_ceil(16).saturating_add(len.div_ceil(16)) > short_blocks => {
+            Some(vg.get(hw_key))
+        }
+        _ => None,
+    }
 }
 
 fn tagged<const ENC: bool>(
@@ -81,6 +163,11 @@ fn lengths(aad: usize, msg: usize) -> [u8; 16] {
 ///
 /// Inlined, as is `cipher`, so `tagged` compiles as when it was the only
 /// caller.
+#[expect(
+    clippy::arithmetic_side_effects,
+    reason = "callers cap aad below 2^61 and the message at 2^36 - 32 bytes, so their block counts sum far below \
+              usize::MAX"
+)]
 #[inline(always)]
 pub(crate) fn tagged_from<const ENC: bool>(
     key: &AesKey,
@@ -122,11 +209,18 @@ pub(crate) fn tagged_from<const ENC: bool>(
 /// only once its AES is done.
 const SHORT_SEAL_BLOCKS: usize = 15;
 const SHORT_OPEN_BLOCKS: usize = 31;
+const _: () = assert!(2 <= SHORT_SEAL_BLOCKS && SHORT_SEAL_BLOCKS <= SHORT_OPEN_BLOCKS);
 
 /// Encrypts (if `ENC`) or decrypts a short message in one pass, and returns
 /// its tag: its counter blocks and `y0` encrypt together, and one GHASH
 /// reduction per eight blocks hashes the AAD, the message, and the lengths
 /// block, where the kernels' path hashes each of them in a separate call.
+#[expect(
+    clippy::arithmetic_side_effects,
+    clippy::indexing_slicing,
+    reason = "callers cap aad below 2^61 and the message at 2^36 - 32 bytes, so blocks fits in usize; a chunk of \
+              chunks_mut(16) is 1 to 16 bytes, so 16 - chunk.len() is 0 to 15 and 16 more bytes fit in KEEP's 32"
+)]
 #[target_feature(enable = "aes")]
 fn short<const ENC: bool, const ROUND_KEYS: usize>(
     round_keys: &[uint8x16_t; ROUND_KEYS],
@@ -169,6 +263,7 @@ fn short<const ENC: bool, const ROUND_KEYS: usize>(
 
 /// Sixteen ones then sixteen zeros: the 16 bytes from `16 - n` keep the
 /// first `n` bytes of a block.
+#[expect(clippy::indexing_slicing, reason = "i < 16 < 32 = keep.len()")]
 static KEEP: [u8; 32] = {
     let mut keep = [0; 32];
     let mut i = 0;
@@ -193,6 +288,12 @@ fn encrypt<const N: usize>(round_keys: &[uint8x16_t; N], mut block: uint8x16_t) 
 }
 
 /// Loads up to 16 bytes, zero-padded.
+#[expect(
+    clippy::indexing_slicing,
+    clippy::arithmetic_side_effects,
+    reason = "a short bytes is under 16 long and each size is a distinct bit of its length, so at + size <= \
+              bytes.len() < 16, size <= 8 = part.len(), and 8 * at < 128"
+)]
 #[target_feature(enable = "neon")]
 #[inline]
 fn load(bytes: &[u8]) -> uint8x16_t {
@@ -220,6 +321,11 @@ fn load(bytes: &[u8]) -> uint8x16_t {
 }
 
 /// Stores the first `bytes.len()` bytes of `block`, up to 16.
+#[expect(
+    clippy::indexing_slicing,
+    clippy::arithmetic_side_effects,
+    reason = "as in load: at + size <= bytes.len() < 16, size <= 8 = part.len(), and 8 * at < 128"
+)]
 #[target_feature(enable = "neon")]
 #[inline]
 fn store(bytes: &mut [u8], block: uint8x16_t) {
@@ -295,6 +401,10 @@ fn partial<const ENC: bool>(
     let keystream = key.encrypt_block(counter);
     // By index: Aeneas translates no loop that writes through an iterator's
     // references.
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "remainder is as_chunks_mut::<16>'s, so i < remainder.len() < 16 = keystream.len()"
+    )]
     for i in 0..remainder.len() {
         remainder[i] ^= keystream[i];
     }
@@ -309,6 +419,11 @@ fn partial<const ENC: bool>(
 /// `Ghash::state`'s byte order, and advances both past them. Checking for no
 /// blocks here, not in `cipher`, keeps that `if` out of `cipher`, as
 /// `partial` says.
+#[expect(
+    clippy::arithmetic_side_effects,
+    reason = "a slice is at most isize::MAX bytes, so (1 << 63) - size_of_val(blocks) can't wrap, and callers cap \
+              the message at 2^36 - 32 bytes, so len * 128 bits fits in usize"
+)]
 #[inline(always)]
 fn stitched<const ENC: bool>(
     key: &HwKey,
@@ -419,7 +534,15 @@ gcm_8x!(aesv8_gcm_8x_dec_192);
 
 /// AES-CTR and GHASH in separate passes over each eight blocks, for keys
 /// without the stitched kernels, as aws-lc composes vpaes and NEON GHASH.
-#[allow(clippy::needless_range_loop)]
+#[allow(
+    clippy::needless_range_loop,
+    reason = "Aeneas translates no loop that writes through an iterator"
+)]
+#[expect(
+    clippy::unwrap_used,
+    clippy::indexing_slicing,
+    reason = "split_at(12) of a 16-byte counter gives 12 and 4 bytes, and i < chunks.len()"
+)]
 fn composed<const ENC: bool>(
     key: &AesKey,
     ghash: &mut Ghash<'_>,

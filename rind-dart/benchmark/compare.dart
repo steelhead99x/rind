@@ -90,15 +90,15 @@ Future<void> main() async {
     ),
   });
 
-  final ed25519Pair = ed25519.KeyPair.generate();
+  final edPair = ed25519.KeyPair.generate();
   final cryptoEd25519 = cr.DartEd25519();
   final cryptoEdPair = await cryptoEd25519.newKeyPair();
   await bench('Ed25519 sign 64 B', {
-    'rind': () => ed25519Pair.sign(message),
+    'rind': () => edPair.sign(message),
     'cryptography': () => cryptoEd25519.sign(message, keyPair: cryptoEdPair),
   });
-  final edVerifier = ed25519Pair.publicKey;
-  final edSignature = ed25519Pair.sign(message);
+  final edVerifier = edPair.publicKey;
+  final edSignature = edPair.sign(message);
   final cryptoEdSignature = await cryptoEd25519.sign(
     message,
     keyPair: cryptoEdPair,

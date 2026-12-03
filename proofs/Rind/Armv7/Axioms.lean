@@ -4,15 +4,19 @@ import Rind.Armv7.Ed25519
 import Rind.Armv7.AesNohwKey
 import Rind.Armv7.GcmKey
 import Rind.Armv7.GhashNeon
+import Rind.Armv7.Sha256Entry
 open rind.armv7
 
 /-!
 The axioms each theorem rests on, beyond Lean's own. X25519's and
 Ed25519's rest on `Rind.Armv7.Dalek`'s restatements of Beneficial AI
-Foundation's theorems about the curve25519-dalek functions they call, and
-Ed25519's on `Rind.Armv7.Sha512Entry`'s restatement of the HOL Light proof of
-aws-lc's NEON SHA-512 routine too; the AES and GHASH theorems' are below. A
-change here is a change to the trust base.
+Foundation's theorems about the curve25519-dalek functions they call,
+X25519's agreement on `Rind.Armv7.Curve25519`'s restatement of the HOL Light
+proof of BoringSSL's NEON ladder too, and Ed25519's on
+`Rind.Armv7.Sha512Entry`'s of aws-lc's NEON SHA-512 routine. The SHA-256
+dispatch rests on `Rind.Armv7.Sha256Entry`'s restatements of
+`SHA256_BLOCK_DATA_ORDER_HW_SUBROUTINE_CORRECT`, `_NEON_`, and `_NOHW_`. The AES and GHASH axioms
+are below. A change here is a change to the trust base.
 -/
 
 /-- info: 'rind.armv7.chacha20_new' depends on axioms: [propext, Classical.choice, Quot.sound] -/
@@ -22,6 +26,15 @@ change here is a change to the trust base.
 /-- info: 'rind.armv7.chacha20_mask' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in
 #print axioms chacha20_mask
+
+/-- info: 'rind.armv7.sha256_compress_blocks_spec' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound,
+ sha256_block_data_order_hw_spec,
+ sha256_block_data_order_neon_spec,
+ sha256_block_data_order_nohw_spec] -/
+#guard_msgs in
+#print axioms sha256_compress_blocks_spec
 
 /-- info: 'rind.armv7.x25519_generate' depends on axioms: [propext, Classical.choice, Quot.sound, dalek_mul_base_clamped_spec] -/
 #guard_msgs in
@@ -35,7 +48,11 @@ change here is a change to the trust base.
 #guard_msgs in
 #print axioms x25519_public_key
 
-/-- info: 'rind.armv7.x25519_agree' depends on axioms: [propext, Classical.choice, Quot.sound, dalek_mul_clamped_spec] -/
+/-- info: 'rind.armv7.x25519_agree' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound,
+ dalek_mul_clamped_spec,
+ ladder_neon_spec] -/
 #guard_msgs in
 #print axioms x25519_agree
 

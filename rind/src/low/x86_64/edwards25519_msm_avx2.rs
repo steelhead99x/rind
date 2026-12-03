@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 
 //! Ed25519 verification's `[b]B + [s0]P0 + [s1]P1` on CPUs with AVX2 but
-//! without ADX, ported from curve25519-dalek 5.0.0's AVX2 backend: its field
+//! without ADX, and on Zen 3 (`HaveAvx2::check_edwards25519`), ported from curve25519-dalek 5.0.0's AVX2 backend: its field
 //! arithmetic (`backend/vector/avx2/field.rs`), its parallel point formulas
 //! (`backend/vector/avx2/edwards.rs`), and its table of the base point's odd
 //! multiples, with a second for `[2^128]B`. The loop is
@@ -28,6 +28,12 @@ use crate::low::generic::edwards25519_msm::{non_adjacent_forms, top};
 
 /// Computes `res := [base]B + [scalars[0]]points[0] + [scalars[1]]points[1]`
 /// as `low::generic::edwards25519_msm` does.
+#[expect(
+    clippy::arithmetic_side_effects,
+    clippy::indexing_slicing,
+    clippy::unwrap_used,
+    reason = "i < 4, so each coordinate's four words 4 * i..4 * i + 4 lie within the point's 16"
+)]
 pub(crate) fn edwards25519_msm(
     res: &mut [u64; 12],
     base: &[u64; 4],
@@ -50,6 +56,12 @@ pub(crate) fn edwards25519_msm(
 /// Computes `[base]B + [s0]P0 + [s1]P1` from the points' extended
 /// coordinates `(X, Y, Z, T)`, returning the result's `(X, Y, Z)`, each
 /// reduced.
+#[expect(
+    clippy::arithmetic_side_effects,
+    clippy::indexing_slicing,
+    reason = "i < top(&nafs) <= 257, the forms' length; j < 4, so j - 2 < 2 where taken; and a width-8 \
+              digit's |d| / 2 < 64 and a width-5 one's < 8, the tables' lengths"
+)]
 #[target_feature(enable = "avx,avx2")]
 fn msm(base: &[u64; 4], scalars: &[[u64; 4]; 2], points: &[[[u64; 4]; 4]; 2]) -> [[u64; 4]; 3] {
     // Its operands are public, but `admin/ct-vartime` holds every `vpmuludq`
@@ -84,6 +96,12 @@ fn msm(base: &[u64; 4], scalars: &[[u64; 4]; 2], points: &[[[u64; 4]; 4]; 2]) ->
 /// radix-16 digits (each in `-8..=8`, least significant first) and the
 /// point's reduced extended coordinates `(X, Y, Z, T)`, as reduced extended
 /// coordinates.
+#[expect(
+    clippy::arithmetic_side_effects,
+    clippy::indexing_slicing,
+    clippy::unwrap_used,
+    reason = "i < 4, so point[4 * i..4 * i + 4] is four of its sixteen words"
+)]
 pub(crate) fn edwards25519_mul(
     res: &mut [u64; 16],
     digits: &[i8; 64],
@@ -102,6 +120,11 @@ pub(crate) fn edwards25519_mul(
 /// `[scalar]P`: the table of `P ..= 8P`, then for each digit from the top,
 /// sixteen times the sum so far plus the digit's entry.
 #[target_feature(enable = "avx,avx2")]
+#[expect(
+    clippy::arithmetic_side_effects,
+    clippy::indexing_slicing,
+    reason = "i is in 1..8, the table length, so i / 2 and i - 1 are earlier entries"
+)]
 fn mul(digits: &[i8; 64], point: &[[u64; 4]; 4]) -> [[u64; 4]; 4] {
     // The operands are secret: `vpmuludq` runs under Intel's MXCSR
     // mitigation, as in `msm`.
@@ -131,6 +154,10 @@ fn mul(digits: &[i8; 64], point: &[[u64; 4]; 4]) -> [[u64; 4]; 4] {
 /// `[digit]P` as a [`Cached`] point, from `table`'s `P ..= 8P`, for
 /// `-8 <= digit <= 8`, in constant time.
 #[target_feature(enable = "avx,avx2")]
+#[expect(
+    clippy::arithmetic_side_effects,
+    reason = "i < 8, so i + 1 fits in i32"
+)]
 fn select(table: &[Cached; 8], digit: i8) -> Cached {
     // 0 or -1, by an arithmetic shift, so no branch reads the digit.
     let sign = (digit >> 7) as i32;
@@ -153,6 +180,11 @@ fn select(table: &[Cached; 8], digit: i8) -> Cached {
 }
 
 /// `[P, 3P, 5P, ..., 15P]`, the odd multiples a width-5 form's digits take.
+#[expect(
+    clippy::arithmetic_side_effects,
+    clippy::indexing_slicing,
+    reason = "i < 7, so i + 1 < 8 = table.len()"
+)]
 #[target_feature(enable = "avx,avx2")]
 fn odd_multiples(point: &[[u64; 4]; 4]) -> [Cached; 8] {
     let p1 = Extended(Fe4::new(point));
@@ -339,6 +371,12 @@ const LIMB_OFFSETS: [u32; 10] = [0, 26, 51, 77, 102, 128, 153, 179, 204, 230];
 
 impl Fe4 {
     /// Packs four field elements below 2^255.
+    #[expect(
+        clippy::arithmetic_side_effects,
+        clippy::indexing_slicing,
+        reason = "i < 10 = LIMB_OFFSETS.len(); a limb crossing a word has offset at most 230, so word + 1 < 4; \
+                  and every shift is under 64"
+    )]
     #[target_feature(enable = "avx,avx2")]
     fn new(x: &[[u64; 4]; 4]) -> Self {
         let limb = |x: &[u64; 4], i: usize| -> i32 {
@@ -369,6 +407,12 @@ impl Fe4 {
     }
 
     /// Unpacks the four field elements, each reduced.
+    #[expect(
+        clippy::arithmetic_side_effects,
+        clippy::indexing_slicing,
+        reason = "i < 4 indexes the limb rows; 26- and 25-bit limbs join below 2^52, and dalek's bounds keep \
+                  each limb below 2^51 + 2^13 through the carries"
+    )]
     #[target_feature(enable = "avx,avx2")]
     fn split(&self) -> [[u64; 4]; 4] {
         let mut lanes = [[0u32; 8]; 5];
@@ -539,6 +583,11 @@ impl Fe4 {
     }
 
     /// Reduces ten 64-bit lanes of products to a `Fe4`.
+    #[expect(
+        clippy::arithmetic_side_effects,
+        clippy::indexing_slicing,
+        reason = "the carry chains take limbs i <= 8, so i + 1 < 10 = z.len()"
+    )]
     #[target_feature(enable = "avx,avx2")]
     fn reduce64(mut z: [__m256i; 10]) -> Self {
         let low_25_bits = _mm256_set1_epi64x((1 << 25) - 1);
@@ -596,6 +645,11 @@ impl Fe4 {
     }
 
     /// Splits `self` into its ten limbs, each in the low half of a 64-bit lane.
+    #[expect(
+        clippy::arithmetic_side_effects,
+        clippy::indexing_slicing,
+        reason = "i < 5, so 2 * i + 1 < 10 = out.len()"
+    )]
     #[target_feature(enable = "avx,avx2")]
     fn unpack(&self) -> [__m256i; 10] {
         let zero = _mm256_setzero_si256();
@@ -639,7 +693,13 @@ impl Fe4 {
         let x8_19 = m(v19, x8);
         let x9_19 = m(v19, x9);
 
-        let sum = |terms: &[__m256i]| terms.iter().copied().reduce(add).unwrap();
+        let sum = |terms: &[__m256i]| {
+            terms
+                .iter()
+                .copied()
+                .reduce(add)
+                .expect("each sum has terms")
+        };
 
         let z0 = sum(&[
             m(x0, x0),
@@ -758,7 +818,7 @@ impl Fe4 {
         let x7_2 = _mm256_add_epi32(x7, x7);
         let x9_2 = _mm256_add_epi32(x9, x9);
 
-        let sum = |terms: [__m256i; 10]| terms.into_iter().reduce(|x, y| _mm256_add_epi64(x, y)).unwrap();
+        let sum = |terms: [__m256i; 10]| terms.into_iter().reduce(|x, y| _mm256_add_epi64(x, y)).expect("ten terms");
 
         Self::reduce64([
             sum([m(x0, y0), m(x1_2, y9_19), m(x2, y8_19), m(x3_2, y7_19), m(x4, y6_19), m(x5_2, y5_19), m(x6, y4_19), m(x7_2, y3_19), m(x8, y2_19), m(x9_2, y1_19)]),
@@ -776,6 +836,10 @@ impl Fe4 {
 }
 
 /// `[B, 3B, 5B, ..., 127B]` as [`Cached`] points, B the base point.
+#[expect(
+    clippy::indexing_slicing,
+    reason = "const-evaluated, where an index out of bounds fails to compile"
+)]
 static BASE_ODD_MULTIPLES: [[__m256i; 5]; 64] = {
     let mut out = [ZERO; 64];
     let mut i = 0;
@@ -791,6 +855,10 @@ static BASE_ODD_MULTIPLES: [[__m256i; 5]; 64] = {
 };
 
 /// `[B', 3B', 5B', ..., 127B']` as [`Cached`] points, for `B' = [2^128]B`.
+#[expect(
+    clippy::indexing_slicing,
+    reason = "const-evaluated, where an index out of bounds fails to compile"
+)]
 static BASE128_ODD_MULTIPLES: [[__m256i; 5]; 64] = {
     let mut out = [ZERO; 64];
     let mut i = 0;
@@ -1951,7 +2019,11 @@ mod tests {
         let token = HaveAvx2::check().expect("AVX2");
         let point = base_mul(&rng.words(253));
         let digits: [i8; 64] = core::array::from_fn(|_| (rng.next() % 17) as i8 - 8);
-        let mut res = [0; 16];
-        super::super::ct_sde::traced(|| edwards25519_mul(&mut res, &digits, &point, token));
+        // Returned, so `traced`'s `black_box` keeps the multiplication.
+        super::super::ct_sde::traced(|| {
+            let mut res = [0; 16];
+            edwards25519_mul(&mut res, &digits, &point, token);
+            res
+        });
     }
 }

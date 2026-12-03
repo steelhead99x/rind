@@ -1,6 +1,10 @@
 use alloc::boxed::Box;
+#[cfg(feature = "fips")]
+use std::sync::Mutex;
 
 use rind::aead::{self, quic::SAMPLE_LEN};
+#[cfg(feature = "fips")]
+use rind_fips::aead::{self as module, quic as module_quic};
 use rustls::Error;
 use rustls::crypto::cipher::{AeadKey, Iv, Nonce};
 use rustls::quic;
@@ -9,6 +13,10 @@ use rustls::quic;
 pub(crate) struct Algorithm {
     packet: &'static aead::Algorithm,
     header: &'static aead::quic::Algorithm,
+    /// The module's packet and header algorithms, for the AES-GCM suites,
+    /// which run there under `fips`.
+    #[cfg(feature = "fips")]
+    module: Option<(&'static module::Algorithm, &'static module_quic::Algorithm)>,
     // RFC 9001 section 6.6
     confidentiality_limit: u64,
     integrity_limit: u64,
@@ -18,6 +26,8 @@ pub(crate) struct Algorithm {
 pub(crate) static AES_128_GCM: Algorithm = Algorithm {
     packet: &aead::AES_128_GCM,
     header: &aead::quic::AES_128,
+    #[cfg(feature = "fips")]
+    module: Some((&module::AES_128_GCM, &module_quic::AES_128)),
     confidentiality_limit: 1 << 23,
     integrity_limit: 1 << 52,
 };
@@ -26,6 +36,8 @@ pub(crate) static AES_128_GCM: Algorithm = Algorithm {
 pub(crate) static AES_256_GCM: Algorithm = Algorithm {
     packet: &aead::AES_256_GCM,
     header: &aead::quic::AES_256,
+    #[cfg(feature = "fips")]
+    module: Some((&module::AES_256_GCM, &module_quic::AES_256)),
     confidentiality_limit: 1 << 23,
     integrity_limit: 1 << 52,
 };
@@ -34,14 +46,28 @@ pub(crate) static AES_256_GCM: Algorithm = Algorithm {
 pub(crate) static CHACHA20_POLY1305: Algorithm = Algorithm {
     packet: &aead::CHACHA20_POLY1305,
     header: &aead::quic::CHACHA20,
+    #[cfg(feature = "fips")]
+    module: None,
     confidentiality_limit: u64::MAX,
     integrity_limit: 1 << 36,
 };
 
 impl quic::Algorithm for Algorithm {
     fn packet_key(&self, key: AeadKey, iv: Iv) -> Box<dyn quic::PacketKey> {
+        #[cfg(feature = "fips")]
+        if let Some((algorithm, _)) = self.module {
+            // rustls derives `key` at the algorithm's key length.
+            return Box::new(ModulePacketKey::new(
+                algorithm,
+                key.as_ref(),
+                iv,
+                self.confidentiality_limit,
+                self.integrity_limit,
+            ));
+        }
         Box::new(PacketKey {
-            key: aead::Key::new(self.packet, key.as_ref()).unwrap(),
+            key: aead::Key::new(self.packet, key.as_ref())
+                .expect("rustls derives the key at aead_key_len"),
             iv,
             confidentiality_limit: self.confidentiality_limit,
             integrity_limit: self.integrity_limit,
@@ -49,13 +75,128 @@ impl quic::Algorithm for Algorithm {
     }
 
     fn header_protection_key(&self, key: AeadKey) -> Box<dyn quic::HeaderProtectionKey> {
-        Box::new(HeaderProtectionKey(
-            aead::quic::HeaderProtectionKey::new(self.header, key.as_ref()).unwrap(),
-        ))
+        #[cfg(feature = "fips")]
+        if let Some((_, header)) = self.module {
+            return Box::new(HeaderProtectionKey(Mask::Module(
+                module_quic::HeaderProtectionKey::new(header, key.as_ref())
+                    .expect("rustls derives the key at aead_key_len, the header key's too"),
+            )));
+        }
+        Box::new(HeaderProtectionKey(Mask::Rind(
+            aead::quic::HeaderProtectionKey::new(self.header, key.as_ref())
+                .expect("rustls derives the key at aead_key_len, the header key's too"),
+        )))
     }
 
     fn aead_key_len(&self) -> usize {
         self.packet.key_len()
+    }
+
+    /// The AES-GCM suites' packet and header protection run in the module
+    /// under `fips`.
+    fn fips(&self) -> bool {
+        #[cfg(feature = "fips")]
+        return self.module.is_some();
+        #[cfg(not(feature = "fips"))]
+        false
+    }
+}
+
+/// A QUIC packet key held in the module: sealing through its TLS 1.3 IV
+/// construction, opening through its AES-GCM key.
+///
+/// The module takes the first nonce it seals under as sequence number 0 and
+/// wants each later sequence number above the last. QUIC's packet numbers
+/// start anywhere and carry on across key updates (RFC 9001 section 6.2), so
+/// the key first seals an empty message under the nonce of packet number
+/// 2^63, which no packet uses (QUIC's are below 2^62), and discards it. The
+/// module then counts packet number `n` as sequence `2^63 | n`, above that
+/// and increasing with `n`. A packet number at or below one already sealed
+/// under the key is refused, as the module refuses a repeated nonce.
+#[cfg(feature = "fips")]
+struct ModulePacketKey {
+    sealer: Mutex<module::TlsRecordSealingKey>,
+    opener: module::Key,
+    iv: Iv,
+    confidentiality_limit: u64,
+    integrity_limit: u64,
+}
+
+#[cfg(feature = "fips")]
+impl ModulePacketKey {
+    /// No QUIC packet number reaches this (RFC 9000 section 17.1: below 2^62).
+    const UNUSED_PACKET_NUMBER: u64 = 1 << 63;
+
+    fn new(
+        algorithm: &'static module::Algorithm,
+        key: &[u8],
+        iv: Iv,
+        confidentiality_limit: u64,
+        integrity_limit: u64,
+    ) -> Self {
+        let mut sealer =
+            module::TlsRecordSealingKey::new(algorithm, module::TlsProtocolId::TLS13, key)
+                .expect("rustls derives the key at the algorithm's key length");
+        let nonce =
+            module::Nonce::assume_unique_for_key(Nonce::new(&iv, Self::UNUSED_PACKET_NUMBER).0);
+        // The ciphertext of nothing, which is discarded: only its tag is
+        // computed, and the nonce is never used for a packet.
+        sealer
+            .seal_in_place_separate_tag(nonce, &[], &mut [])
+            .expect("the first nonce under a fresh key seals");
+        Self {
+            sealer: Mutex::new(sealer),
+            opener: module::Key::new(algorithm, key)
+                .expect("rustls derives the key at the algorithm's key length"),
+            iv,
+            confidentiality_limit,
+            integrity_limit,
+        }
+    }
+}
+
+#[cfg(feature = "fips")]
+impl quic::PacketKey for ModulePacketKey {
+    fn encrypt_in_place(
+        &self,
+        packet_number: u64,
+        header: &[u8],
+        payload: &mut [u8],
+    ) -> Result<quic::Tag, Error> {
+        let nonce = module::Nonce::assume_unique_for_key(Nonce::new(&self.iv, packet_number).0);
+        let tag = self
+            .sealer
+            .lock()
+            .map_err(|_| Error::EncryptError)?
+            .seal_in_place_separate_tag(nonce, header, payload)
+            .map_err(|_| Error::EncryptError)?;
+        Ok(quic::Tag::from(tag.as_ref()))
+    }
+
+    fn decrypt_in_place<'a>(
+        &self,
+        packet_number: u64,
+        header: &[u8],
+        payload: &'a mut [u8],
+    ) -> Result<&'a [u8], Error> {
+        let nonce = module::Nonce::assume_unique_for_key(Nonce::new(&self.iv, packet_number).0);
+        let plain = self
+            .opener
+            .open_in_place(nonce, header, payload)
+            .map_err(|_| Error::DecryptError)?;
+        Ok(plain)
+    }
+
+    fn tag_len(&self) -> usize {
+        TAG_LEN
+    }
+
+    fn confidentiality_limit(&self) -> u64 {
+        self.confidentiality_limit
+    }
+
+    fn integrity_limit(&self) -> u64 {
+        self.integrity_limit
     }
 }
 
@@ -143,7 +284,33 @@ impl quic::PacketKey for PacketKey {
     }
 }
 
-struct HeaderProtectionKey(aead::quic::HeaderProtectionKey);
+struct HeaderProtectionKey(Mask);
+
+/// A header-protection key held by rind, or in the module under `fips`.
+// rind's expanded AES key is the large variant, and one lives per QUIC key
+// phase, so boxing it would cost an allocation for a few hundred bytes.
+#[cfg_attr(
+    feature = "fips",
+    allow(
+        clippy::large_enum_variant,
+        reason = "one key lives per QUIC key phase, so boxing it costs an allocation each"
+    )
+)]
+enum Mask {
+    Rind(aead::quic::HeaderProtectionKey),
+    #[cfg(feature = "fips")]
+    Module(module_quic::HeaderProtectionKey),
+}
+
+impl Mask {
+    fn mask(&self, sample: &[u8; SAMPLE_LEN]) -> [u8; 5] {
+        match self {
+            Self::Rind(key) => key.mask(sample),
+            #[cfg(feature = "fips")]
+            Self::Module(key) => key.mask(sample),
+        }
+    }
+}
 
 impl HeaderProtectionKey {
     /// RFC 9001 section 5.4.1, leaving `first` and `packet_number` unchanged on error.
@@ -281,7 +448,7 @@ mod tests {
 
     #[test]
     fn aes128_limits_match_aes256() {
-        // Both AES suites use the same bounds. A mutant of one suite's shift
+        // Both AES suites use the same bounds. A change to one suite's shift
         // no longer matches the other, and the public test checks AES-256
         // against rustls's aws-lc-rs provider.
         assert_eq!(

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0 OR ISC OR MIT-0
 //! What the provider and ctgrind tests share: loading rind with the README's
-//! configuration.
+//! configuration, and telling whether the linked OpenSSL can use its ML-DSA.
 //!
 //! The tests link rind's provider into the test binary and register it with
 //! OpenSSL as a built-in, so they always check the build under test, with its
@@ -32,6 +32,20 @@ unsafe extern "C" {
     ) -> c_int;
 }
 
+/// Whether the linked OpenSSL is 3.5 or later, which a test of ML-DSA
+/// signatures needs, saying when it cannot run: OpenSSL 3.0 refuses rind's
+/// signature functions for ML-DSA, which follow 3.5's default provider in
+/// offering message and digest initialisation but no `sign_init`. 3.5's
+/// default provider is also the first with ML-KEM and ML-DSA of its own to
+/// check rind's against.
+pub fn openssl_3_5(test: &str) -> bool {
+    let has = unsafe { openssl_sys::OpenSSL_version_num() } >= 0x3050_0000;
+    if !has {
+        eprintln!("{test}: skipped, as it needs OpenSSL 3.5 or later");
+    }
+    has
+}
+
 /// Makes rind's provider, linked into this binary, the one `ctx` activates
 /// for the `rind` section of its configuration. A null `ctx` is OpenSSL's
 /// default library context.
@@ -46,18 +60,24 @@ pub fn add_builtin(ctx: *mut OSSL_LIB_CTX) {
 /// its `module =` line names; `None` drops the line, so the section
 /// activates the built-in that [`add_builtin`] registered.
 pub fn config(module: Option<&Path>) -> PathBuf {
+    config_with(module, "")
+}
+
+/// As [`config`], with `extra` lines added to the `rind` section, such as
+/// `ec = 1`.
+pub fn config_with(module: Option<&Path>, extra: &str) -> PathBuf {
     let mut found = false;
     let config: String = include_str!("../../openssl.cnf")
         .lines()
-        .filter_map(|line| match (line.starts_with("module = "), module) {
-            (false, _) => Some(format!("{line}\n")),
+        .map(|line| match (line.starts_with("module = "), module) {
+            (false, _) => format!("{line}\n"),
             (true, None) => {
                 found = true;
-                None
+                extra_lines(extra)
             }
             (true, Some(path)) => {
                 found = true;
-                Some(format!("module = {}\n", conf_value(path)))
+                format!("module = {}\n{}", conf_value(path), extra_lines(extra))
             }
         })
         .collect();
@@ -71,6 +91,10 @@ pub fn config(module: Option<&Path>) -> PathBuf {
     ));
     std::fs::write(&path, config).unwrap();
     path
+}
+
+fn extra_lines(extra: &str) -> String {
+    extra.lines().map(|line| format!("{line}\n")).collect()
 }
 
 /// `path` as an `openssl.cnf` value: each ASCII character but a letter,

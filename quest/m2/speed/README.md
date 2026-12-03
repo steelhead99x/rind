@@ -2,9 +2,15 @@
 
 ## Goal
 
-On the tiers rind already runs assembly for, each speedup the 2026-11-12 audit found that the fastest library does not have, or that rind's own structure hides, is taken or measured and refused: AVX-512 cores that downclock stop paying for 512-bit vectors, Ed25519 verification does about half the doublings, and an ML-DSA key expands once instead of on every call.
+On the tiers rind already runs assembly for, each speedup the 2026-11-12 audit found that the fastest library does not have, or that rind's own structure hides, is taken or measured and refused: Ed25519 verification does about half the doublings, and an ML-DSA key expands once instead of on every call.
+
+Also measure the cost of existing private-key operations and the rind calls that MoQ pays for end to end. Ship improvements that hold up at the caller or record the measured reason to stop.
 
 ## Plan
+
+Decided 2026-11-28 (maintainer, /quest-plan): ✅ include MoQ alongside existing APIs. Re-profile packet protection and connection authorization on a compatible MoQ revision. The Zen 2 comparison stays with its existing owner. Revisit a public batch API only if a caller and new end-to-end evidence justify it. Done 2026-11-29 ([kixel-ai/rind#1244](https://github.com/kixel-ai/rind/pull/1244)), a measured absence (✅ delete the quest; rejected: keep it for an AMD profile): on `desktop`'s P-cores rind is 16% of each `echo_quic` endpoint, 1.7-2.2x faster than aws-lc-rs at QUIC packet sizes, and `moq-auth`'s verifies run 1.24-1.39x faster than aws-lc-rs's, so neither shows a cost worth a change. Don't repeat the profiling without a new MoQ workload.
+
+Decided 2026-11-28 (maintainer, /quest-plan): ✅ pair the remaining hot-tier algorithm speedups with their formal verification routes across TLS 1.3/QUIC, PQ, symmetric modes, and protocols: one-shot HMAC-SHA384/512 and single-block HKDF-Expand overhead, ML-KEM-768 lazy-decode keygen on non-AVX-512 x86_64 and Apple M4 (✅ optimize `kpke_keygen` and decode/transpose `A^T` lazily; rejected: switching keygen to VG and accepting VG's slower decaps, or keeping `gaps.toml` as is), constant-time RSA private-key load and IFMA one-shot verify glue, SLH-DSA 8-way AVX-512 Keccak-f, x86_64 VAES AES-CTR/CBC decrypt via VG's proven kernels, aarch64 AES-192-GCM without SHA-3, and variable-time MSM for VOPRF/ECVRF/FROST. Revised 2026-11-28 after review to match existing repo rules and baselines: aarch64 AES-192-GCM targets VG's already-proven AArch64 kernels per the VG-only-cell rule; RSA key load targets `PosInt::reduce_even` against rind's own baseline (since rind already beats `aws-lc-rs`); HMAC/HKDF-SHA384/512 targets VG's AVX-512 baseline; and MSM is scoped to `public_mul_sum` (including two arbitrary bases) and Edwards/ristretto255 verification paths.
 
 Decided 2026-11-12 (maintainer, /quest-audit). None of the three shows as a gap in BENCHMARKS.md: no report host has the cores the first is about, the second is past what aws-lc-rs does, and the report times ML-DSA on no host. The cold tiers' speed was m3's, and has landed; measuring is [the bench epic's](/quest/m2/bench/README.md).
 
@@ -14,7 +20,7 @@ Decided 2026-11-12 (maintainer, /quest-audit). None of the three shows as a gap 
 
 Considered and left out, so don't raise them again without new evidence:
 
-- An RSA tier on AVX-IFMA, the VEX encoding Alder Lake and Zen 5 have without AVX-512. The evidence on `desktop` points against it, and the way to find out is an A/B with `OPENSSL_ia32cap` on OpenSSL, which has that tier, before any rind code.
+- An RSA tier on AVX-IFMA, the VEX encoding Arrow Lake, `desktop`'s CPU, has without AVX-512. The evidence on `desktop` points against it, and the way to find out is an A/B with `OPENSSL_ia32cap` on OpenSSL, which has that tier, before any rind code.
 - A batch API for Ed25519, as above.
 - RSA key generation on armv7, 1.34 to 1.93 times aws-lc-rs's time in BENCHMARKS.md: nobody generates RSA keys on a 32-bit board often enough to care.
 - SVE2 and riscv64's vector crypto: no consumer on either, and no host to measure them. wasm's simd128 was here too until the owner, on 2026-11-28, asked for it for portable AES ([its quest](/quest/m2/speed/portable-aes-vectors/wasm-simd128.md)).

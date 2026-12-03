@@ -196,7 +196,8 @@ fn configs(
     if !resumption {
         client.resumption = Resumption::disabled();
     }
-    Some((client.into(), server.into()))
+    let (client, server) = (Arc::new(client), Arc::new(server));
+    can_handshake(&client, &server).then_some((client, server))
 }
 
 /// Moves every record `from` has queued into `to`.
@@ -211,6 +212,21 @@ fn transfer(from: &mut Connection, to: &mut Connection, buf: &mut Vec<u8>) {
             to.process_new_packets().unwrap();
         }
     }
+}
+
+/// Whether a handshake between the configs gets as far as the server's first
+/// flight, as one fails when the client offers no signature scheme the server's
+/// key signs with: rustls-openssl loads an ML-DSA key through OpenSSL, and so
+/// builds a server config around it, but selects no ML-DSA signature scheme.
+fn can_handshake(client: &Arc<ClientConfig>, server: &Arc<ServerConfig>) -> bool {
+    let mut client = Connection::Client(
+        ClientConnection::new(client.clone(), "localhost".try_into().unwrap()).unwrap(),
+    );
+    let mut server = Connection::Server(ServerConnection::new(server.clone()).unwrap());
+    let mut buf = Vec::new();
+    client.write_tls(&mut buf).unwrap();
+    server.read_tls(&mut &buf[..]).unwrap();
+    server.process_new_packets().is_ok()
 }
 
 /// Runs a handshake to completion, including the server's session tickets.
@@ -274,7 +290,7 @@ const GROUPS: [(&str, NamedGroup); 5] = [
 ];
 
 #[cfg(not(target_arch = "xtensa"))]
-const KEYS: [&str; 7] = [
+const KEYS: [&str; 10] = [
     "ecdsa-p256",
     "ecdsa-p384",
     "ecdsa-p521",
@@ -282,6 +298,9 @@ const KEYS: [&str; 7] = [
     "rsa-2048",
     "rsa-3072",
     "rsa-4096",
+    "ml-dsa-44",
+    "ml-dsa-65",
+    "ml-dsa-87",
 ];
 
 #[cfg(not(target_arch = "xtensa"))]

@@ -176,6 +176,13 @@ async function picks(base: string) {
 	const host = cpus.find((c) => c.id === first);
 	if (host?.kind !== "host") throw new Error(`${first} is not a host`);
 	await expect({ views: [`view-${first}`], libs: host.host.libraries, search: `?cpu=${first}` });
+
+	// An id a CPU had before, such as a tier keyed by its label, opens it now.
+	const renamed = cpus.find((c) => c.aliases?.length);
+	if (!renamed || renamed.kind !== "tier") throw new Error("the benchmarks page has no tier with an earlier id");
+	await view.navigate(`${base}?cpu=${renamed.aliases?.[0]}`);
+	await view.evaluate(hydrated);
+	await expect({ views: [`view-${renamed.id}`], libs: renamed.tier.libraries, search: `?cpu=${renamed.id}` });
 }
 
 try {

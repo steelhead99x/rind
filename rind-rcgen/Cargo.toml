@@ -34,13 +34,13 @@ zeroize = []
 [dependencies]
 base64ct = { version = "1.8", optional = true, features = ["alloc"] }
 rcgen = { version = "0.14", default-features = false }
-rind = { version = "0.3.2", path = "../rind", default-features = false }
+rind = { version = "0.4.0", path = "../rind", default-features = false }
 rustls-pki-types = "1.12"
 zeroize = "1.9"
 
 [dev-dependencies]
-# Tests see `zeroize`, so `zeroing.rs` runs in every test build, cargo-mutants'
-# included, while normal builds keep only the requested features.
+# Tests see `zeroize`, so `zeroing.rs` runs in every test build, while normal
+# builds keep only the requested features.
 rind-rcgen = { path = ".", features = ["zeroize"] }
 # Requests reach valgrind only once `rind/__ctgrind` turns on crabgrind's default
 # features, as `admin/ctgrind` does; otherwise they build as no-ops.

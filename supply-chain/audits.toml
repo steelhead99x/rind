@@ -1,7 +1,21 @@
 
 # cargo-vet audits file
 
-[audits]
+[[audits.curve25519-dalek]]
+who = "Claude Opus 5.5 <noreply@anthropic.com>"
+criteria = "safe-to-deploy"
+delta = "5.0.0 -> 5.1.0"
+notes = """
+Agent review for kixel-ai/rind#1223. The delta fixes the AVX-512 IFMA backend's negate_lazy bias (RUSTSEC-2026-0620, now 32p). It factors the NAF-digit step into add_naf_digit! and serial squaring into square_limbs, both moving existing code. It adds vartime_triple_scalar_mul_basepoint (serial and vector), HalfWidthScalar, decompress_rfc8032 and decompress_nist_full, precomputed tables, docs and tests. There is no new unsafe beyond the crate's existing unsafe_target_feature_specialize attribute on the new vector routine. There is no build script change, and no I/O, network, process or environment access. The new dev-dependency is hex-literal.
+"""
+
+[[audits.zeroize]]
+who = "Claude Opus 5.5 <noreply@anthropic.com>"
+criteria = "safe-to-deploy"
+delta = "1.9.1 -> 1.9.2"
+notes = """
+Agent review for kixel-ai/rind#1283's replacement. The delta replaces the per-element volatile_set loop with a new bulk module. On targets with stable asm! (aarch64, arm, arm64ec, loongarch64, riscv32/64, s390x, x86, x86_64) slice, Option, MaybeUninit-slice and flat-type zeroization is now a plain fill or ptr::write_bytes followed by optimization_barrier, whose asm! takes the pointer without nomem, so the compiler must keep the writes. Elsewhere it stays volatile writes, now chunked into 16-byte arrays through a copy of core's as_chunks_mut. Every new unsafe block has a correct safety argument: callers pass non-null, exclusively borrowed ranges (zeroize_flat_type now returns early for ZSTs, which may be null), from_raw_parts is built only after write_bytes initialised the bytes, and the removed length asserts and checked_mul were redundant for valid slices. It adds the safe zeroize_bytes. optimization_barrier on targets without asm! drops its extra read_volatile and is now core::hint::black_box alone, a best-effort hint; the crate's own Zeroize impls do not rely on it there. There is no build script, and no I/O, network, process or environment access. The new dev-dependency is criterion, for a benchmark.
+"""
 
 [[trusted.aho-corasick]]
 criteria = "safe-to-deploy"

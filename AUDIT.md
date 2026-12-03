@@ -113,28 +113,30 @@ The pins, as `admin/audit` renders them from the files that hold them, so
 <!-- admin/audit pins: begin -->
 | Upstream | Pin | Pinned in | What rind takes at it |
 |---|---|---|---|
-| aws-lc | `5ed12cce0fd4` | `admin/import-aws-lc` | copied and ported code |
-| BoringSSL | `8f2554dc344d` | `admin/import-boringssl` | copied code |
+| aws-lc | `d313cb9ce001` | `admin/import-aws-lc` | copied and ported code |
+| BoringSSL | `a003590712db` | `admin/import-boringssl` | copied code |
 | OpenSSL | `2f4e3a5fec05` | `admin/import-openssl` | copied code |
 | HACL\* | `f557259007db` | `admin/import-hacl` | Vale's x86_64 AES-GCM |
 | pyca/verified-garbage | `0aa40d6c21fd` | `admin/import-vg` | copied code and the Lean ISA models its proofs rest on |
-| mlkem-native | `58721ebde4b6` | `admin/import-mlkem-native` | aarch64 ML-KEM ciphertext compression, and the HOL Light proofs of it and of x86_64's |
-| s2n-bignum | `3f01260ff1bd` | `thirdparty/s2n-bignum/RIND.md` | assembly and the HOL Light proofs of it |
+| mlkem-native | `4d69d6b0358e` | `admin/import-mlkem-native` | aarch64 ML-KEM ciphertext compression, and the HOL Light proofs of it and of x86_64's |
+| s2n-bignum | `ff331f43baab` | `thirdparty/s2n-bignum/RIND.md` | assembly and the HOL Light proofs of it |
 | aws-lc | `c21d40da4bbe` | `admin/prove-bytes` | the routines aws-lc-verification's SHA-384/512 proofs are about |
 | ACVP-Server | `975de31eb83d` | `admin/sync-acvp` | test vectors |
-| aws-lc | `5ed12cce0fd4` | `admin/sync-vectors` | test vectors |
-| BoringSSL | `8f2554dc344d` | `admin/sync-vectors` | test vectors |
+| aws-lc | `d313cb9ce001` | `admin/sync-vectors` | test vectors |
+| BoringSSL | `a003590712db` | `admin/sync-vectors` | test vectors |
 | Wycheproof | `65ca494727a5` | `admin/sync-vectors` | test vectors |
 | CAVP | `0220357e399b` | `admin/sync-vectors` | test vectors |
 | CCTV | `b88c4b206254` | `admin/sync-vectors` | test vectors |
 | RFC 9180 | `b1f7cb0cdeab` | `admin/sync-vectors` | HPKE test vectors |
 | RFC 9380 | `664b13592116` | `admin/sync-vectors` | hash-to-curve test vectors |
-| blind-rsa-signatures | `45d0abfa829c` | `admin/sync-vectors` | RFC 9474 test vectors |
+| blind-rsa-signatures | `910a4d905ba2` | `admin/sync-vectors` | RFC 9474 test vectors |
 | RFC 9497 | `5d7d94c8dc75` | `admin/sync-vectors` | OPRF test vectors |
 | RFC 9591 | `127452b93acb` | `admin/sync-vectors` | FROST test vectors |
 | RFC 9807 | `78597fc81b79` | `admin/sync-vectors` | OPAQUE test vectors |
+| draft-connolly-cfrg-xwing-kem | `984c2f7a93b8` | `admin/sync-vectors` | X-Wing test vectors |
+| draft-ietf-hpke-pq | `6433c8fce0b8` | `admin/sync-vectors` | MLKEM768-X25519 test vectors |
 | cfg-if | 1.0.5 | `Cargo.lock` | a macro for `cfg` blocks |
-| curve25519-dalek | 5.0.0 | `Cargo.lock` | X25519, Ed25519, and ristretto255 on armv7 and the portable backend |
+| curve25519-dalek | 5.1.0 | `Cargo.lock` | X25519, Ed25519, and ristretto255 on armv7 and the portable backend |
 | fiat-crypto | 0.3.0 | `Cargo.lock` | the NIST curves' field arithmetic on armv7 and the portable backend |
 | getrandom | 0.4.3 | `Cargo.lock` | the operating system's random source |
 | libc | 0.2.191 | `Cargo.lock` | `getauxval`, for armv7's crypto extension bits |
@@ -192,7 +194,10 @@ establishes, and what it does not:
   exponentiation, aws-lc-rs compares that routine with itself, so it checks
   rind's glue around it, and the oracle checks the routine. On aarch64 rind
   runs its own structured copy of aws-lc's ChaCha20-Poly1305, and on x86_64
-  with AVX2 its copy of aws-lc's seal, which aws-lc-rs's originals check. wasm runs none, since aws-lc does not build
+  with AVX2 its copies of aws-lc's seal and open, which aws-lc-rs's originals
+  check. On x86_64 with VAES and no AVX-512, AES-GCM's long messages run
+  rind's copies of BoringSSL's AVX2 update kernels, which aws-lc-rs checks.
+  wasm runs none, since aws-lc does not build
   for it.
 - **Fuzz targets**, weekly for twenty minutes each against aws-lc-rs,
   replayed on every tier and against the portable backend. The ECVRF, OPRF,
@@ -261,11 +266,6 @@ establishes, and what it does not:
 - **Sanitizers**, nightly in `sanitizers`: AddressSanitizer and
   ThreadSanitizer run the native backends' tests and rind-fips's module,
   failing on an out-of-bounds or freed access or a data race in Rust code.
-- **Mutation testing** (`admin/mutants`) fails on a mutant of rind's Rust
-  that no test catches. Weekly, on native x86_64 and aarch64 Linux runners
-  and the portable backend, it mutates only the Rust that changed in the
-  last week; a campaign over the whole workspace runs only when dispatched.
-  It skips generated assembly, which proofs and differential tests own.
 - **Coverage** (`admin/coverage`, nightly on x86_64 and aarch64 Linux,
   macOS, the portable backend, and armv7) fails on a published function no
   test runs on any tier, under `cargo test`, `dart test`, and pyrind's tests,
@@ -292,14 +292,15 @@ still reaches each.
 Hand-written arithmetic no proof covers, by where it came from:
 
 - **aws-lc's, BoringSSL's, and OpenSSL's assembly** that rind runs without a
-  ✓, such as ChaCha20-Poly1305 on x86_64, RSAZ, Montgomery multiplication
-  off ADX, the AVX2 and SHA512-instruction SHA-2, VAES AES-GCM, and all of
-  armv7's but its NEON GHASH, its SHA-256 with the crypto extension, and its
-  NEON SHA-384/512. Vectors and fuzzing reach each on its tier; aws-lc-rs, which runs
+  ✓, such as ChaCha20-Poly1305 on x86_64, RSAZ, the exponentiation's
+  `bn_power5` and `bn_powerx5`, the AVX2 and SHA512-instruction SHA-2, VAES AES-GCM, and all of
+  armv7's but its NEON GHASH, its SHA-256 (proven correct on every tier, not
+  yet constant-time), its NEON SHA-384/512, and BoringSSL's NEON X25519. Vectors and fuzzing reach each on its tier; aws-lc-rs, which runs
   that code too, checks only the glue, and the independent oracle checks the
   routine. rind's structured copies of aws-lc's aarch64 ChaCha20-Poly1305
-  and its x86_64 AVX2 seal are proven constant-time but not correct, and
-  aws-lc-rs's originals check them.
+  and its x86_64 AVX2 seal and open are proven constant-time but not correct, and
+  aws-lc-rs's originals check them; so are its copies of BoringSSL's AVX2
+  AES-GCM update kernels, which aws-lc-rs checks.
 - **Graviola's** code under AES, GHASH, SHA-256, HMAC, P-256, P-384,
   ML-KEM, and RSA, wherever ALGORITHMS.md names it. Vectors, differential
   tests independent of it, and fuzzing reach each.
@@ -313,17 +314,18 @@ Hand-written arithmetic no proof covers, by where it came from:
   portable arithmetic on edge-case limbs, as
   [TESTING.md](TESTING.md#vector-suites) describes.
 - **Ports to Rust**: mlkem-native's and mldsa-native's C, outside their CBMC
-  proofs; curve25519-dalek's AVX2 backend, for Ed25519 verification on
-  x86_64 without ADX; and aws-lc's constant-time SSE2 AES and integer GHASH.
+  proofs; curve25519-dalek's AVX2 backend, for Ed25519 verification and
+  edwards25519's constant-time multiplication on x86_64 without ADX and on
+  Zen 3; and aws-lc's constant-time SSE2 AES and integer GHASH.
   `low::generic::mldsa_poly::backend_matches_port` checks the ML-DSA port
   against the AVX2 and Neon routines.
-- **curve25519-dalek's serial backend**, X25519, Ed25519, and ristretto255
-  on armv7 and the portable backend. Beneficial AI Foundation's Lean proofs,
-  which `proofs/` restates as axioms, cover the functions armv7's X25519
-  and Ed25519 call, but neither earns a ✓ yet: X25519's shared secret runs
-  BoringSSL's unproven NEON ladder on every armv7 CPU the benchmarks run,
-  and Ed25519's proof covers only CPUs with NEON, since a CPU without it
-  hashes with aws-lc's unproven integer 32-bit ARM SHA-512. Nothing
+- **curve25519-dalek's serial backend**, Ed25519 and ristretto255 on armv7
+  and the portable backend, and X25519 on the portable backend; armv7's
+  X25519, with BoringSSL's NEON ladder, which rind's HOL Light proof covers,
+  earns its ✓. Beneficial AI Foundation's Lean proofs, which `proofs/`
+  restates as axioms, cover the functions armv7's X25519 and Ed25519 call,
+  but Ed25519 earns no ✓ yet: its proof covers only CPUs with NEON, since a
+  CPU without it hashes with aws-lc's unproven integer 32-bit ARM SHA-512. Nothing
   checks that the portable backend's 64-bit build is the code those proofs
   are about. On both, ristretto255's differential test compares dalek with
   itself, so beside RFC 9496's and RFC 9497's vectors only the textbook
@@ -333,10 +335,20 @@ Hand-written arithmetic no proof covers, by where it came from:
   routines' helpers at other offsets.
 
 Primitives whose reference is weak: ECVRF, OPRF, VOPRF, blind RSA, SPAKE2+,
-FROST, and HPKE have no aws-lc-rs counterpart, so their differential tests
-compare with other Rust crates, and their fuzz targets with rind itself,
-except HPKE's, against rustls's aws-lc-rs provider. SPAKE2+ and FROST have no
-fuzz target.
+FROST, OPAQUE, and HPKE have no aws-lc-rs counterpart, so their differential
+tests and fuzz targets compare with other Rust crates, HPKE's fuzz target with
+rustls's aws-lc-rs provider: `akd_core` and `vrf-rfc9381` for ECVRF, `voprf`,
+`blind-rsa-signatures`, `pakery-spake2plus` for RFC 9383's SPAKE2+ suite only
+(Matter's differs in its key schedule, which its vectors check), the Zcash
+Foundation's `frost-*`, which share no code with rind on x86_64 and aarch64,
+and `opaque-ke`. Where such a crate runs rind's own arithmetic, as `voprf`'s
+group operations do on armv7 and the portable backend, only the textbook
+reference in `rind/src/test/reference.rs` checks it. The OPAQUE fuzz target
+runs rind's client with the identity function in place of Argon2id, as the
+shipped suites' 2 GiB makes a call take seconds (`rind::opaque::fuzzing_suite`,
+built only under `cfg(fuzzing)`), so its Argon2id is checked by
+`high::opaque::tests::matches_opaque_ke`'s small one and the Argon2id row's
+own fuzz target.
 
 Constant time is checked by no tool on:
 
@@ -344,8 +356,9 @@ Constant time is checked by no tool on:
 - builds for macOS, iOS, Windows, and Android, and any toolchain but CI's:
   every constant-time check runs on CI's Linux builds, so what carries over
   is the assembly those builds share and the proofs about its instructions;
-- AES-GCM and ML-DSA on aarch64 under BINSEC, which cannot finish them in a
-  scheduled run's time, and the paths whose instructions BINSEC cannot decode,
+- AES-GCM's GHASH on aarch64 under BINSEC, which cannot finish one block of
+  aws-lc's NEON routine, so only the key setup, AES, and CTR are checked there,
+  and the paths whose instructions BINSEC cannot decode,
   which ctgrind, `admin/ct-sde`, and `admin/ct-qemu` cover for one or two
   secrets.
 
@@ -353,7 +366,8 @@ Functions no test runs: the nightly `coverage` workflow fails on a
 published function that no tier runs, unless `admin/coverage.allow` gives
 a reason. It allows the unpublished rind-fips and rind-openssl and rind's
 FIPS code, which only rind-fips runs; the decryption keys' wipes that drop
-glue never reaches; and error arms for failures no test can cause.
+glue never reaches; error arms for failures no test can cause; and
+rind-rustls's error builder for a rustls without `std`, which no test builds.
 
 ## `unsafe`
 
@@ -380,6 +394,7 @@ counts out, since nearly every change to `low` moves them:
 | `rind/src/fips_rng.rs` | the FIPS build's DRBG handle and its test's `fork` | `SAFETY:` comments |
 | `rind/src/test.rs` | a test helper | `SAFETY:` comments |
 | `rind-aws-lc-rs/src` | `Send` and `Sync` for the KEM keys, bounded as aws-lc-rs bounds them | `SAFETY:` comments, and a compile-time check that what the keys hold is `Send` and `Sync` |
+| `rind-signature/src` | a cast that lends rind's public key, inside its key pair, as the `repr(transparent)` wrapper `VerifyingKey`, so `KeypairRef`'s `AsRef` borrows the copy the pair wipes on drop | `SAFETY:` comments, and `rind-signature/tests/zeroing.rs` |
 | `rind-dart` | the C ABI Dart's FFI calls | `SAFETY:` comments, `dart test`, and ctgrind over its exports |
 | `rind-python` | Python's buffer protocol | `SAFETY:` comments |
 | `rind-openssl` | the C ABI OpenSSL's core calls, and the `OSSL_PARAM` arrays it passes | `SAFETY:` comments, `fuzz::openssl`, and OpenSSL's own tests with it loaded |

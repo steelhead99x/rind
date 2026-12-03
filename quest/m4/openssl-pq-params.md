@@ -18,9 +18,10 @@ secure-heap setting for rind's keys as it does for the default provider's.
 - `Param::octets` in `rind-openssl/src/params.rs` takes only
   `OSSL_PARAM_OCTET_STRING`, so `pub`, `seed`, `priv`, and `encoded-pub-key`
   given as `OSSL_PARAM_OCTET_PTR` are refused, for ML-KEM, ML-DSA, X25519,
-  and Ed25519 alike. Read both forms, dereferencing the pointer form, and
+  and Ed25519 alike, and `pub` and `encoded-pub-key` for EC under `ec = 1`.
+  Read both forms, dereferencing the pointer form, and
   keep each caller's exact-length check after it.
-- `pq_keymgmt::export` (and the X25519 and Ed25519 exports) passes `seed`
+- `pq_keymgmt::export` (and the X25519, Ed25519, and EC exports) passes `seed`
   and `priv` from ordinary Rust allocations. `OSSL_PARAM_dup`, which
   `EVP_PKEY_todata` uses, copies by where its source lives, so with the
   secure heap on, the copy sits in ordinary memory and is freed unwiped.
@@ -29,7 +30,3 @@ secure-heap setting for rind's keys as it does for the default provider's.
 - Test both against the default provider: a key loaded by pointer, and an
   export with `CRYPTO_secure_malloc_init` on whose copy lands in the secure
   heap (`CRYPTO_secure_allocated`).
-
-## Required
-
-- [The NIST curves in rind's OpenSSL provider](/quest/m4/openssl-provider.md) - kixel-ai/rind#868's edits to the shared parameter and export code, which this builds on

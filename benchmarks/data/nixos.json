@@ -84,7 +84,7 @@
  "rind_cpu": {
   "cpuid": {
    "intel": 0,
-   "zen4": 0,
+   "zen3": 1, "zen4": 0,
    "adx": 1,
    "aes": 1,
    "vaes": 1,
@@ -101,6 +101,7 @@
    "avx512f": 0,
    "avx512dq": 0,
    "avx512ifma": 0,
+   "avxifma": 0,
    "avx512bw": 0,
    "avx512vl": 0,
    "avx512vbmi": 0,
@@ -1714,9 +1715,9 @@
    "ns": 224950.0
   },
   {
-   "operation": "p256-ecdsa-verify/{lib}",
+   "operation": "p256-ecdsa-verify-der/{lib}",
    "library": "openssl",
-   "id": "p256-ecdsa-verify/openssl",
+   "id": "p256-ecdsa-verify-der/openssl",
    "ns": 61630.0
   },
   {
@@ -3076,9 +3077,9 @@
    "ns": 236230.0
   },
   {
-   "operation": "p384-ecdsa-verify/{lib}",
+   "operation": "p384-ecdsa-verify-der/{lib}",
    "library": "openssl",
-   "id": "p384-ecdsa-verify/openssl",
+   "id": "p384-ecdsa-verify-der/openssl",
    "ns": 426710.0
   },
   {
@@ -3172,9 +3173,9 @@
    "ns": 299860.0
   },
   {
-   "operation": "p521-ecdsa-verify/{lib}",
+   "operation": "p521-ecdsa-verify-der/{lib}",
    "library": "openssl",
-   "id": "p521-ecdsa-verify/openssl",
+   "id": "p521-ecdsa-verify-der/openssl",
    "ns": 432810.0
   },
   {

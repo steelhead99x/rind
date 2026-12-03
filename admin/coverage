@@ -91,7 +91,7 @@ tests=(--workspace --exclude rind-bench --exclude rind-cpuid --exclude rind-fuzz
 # rind-fips's module refuses a CPU masked below its baseline.
 denied=("${tests[@]}" --exclude rind-fips)
 # The adapters sh/portable.sh and sh/armv7.sh test on those backends.
-portable=(-p rind -p rind-rustls -p rind-jsonwebtoken -p rind-object-store -p rind-rcgen -p rind-rand-core -p rind-ring -p rind-dimpl -p rind-openmls)
+portable=(-p rind -p rind-rustls -p rind-jsonwebtoken -p rind-object-store -p rind-rcgen -p rind-rand-core -p rind-ring -p rind-digest -p rind-aead -p rind-signature -p rind-dimpl -p rind-openmls)
 armv7=("${portable[@]}" -p rind-aws-lc-rs -p rind-str0m)
 
 case $tier in
@@ -144,12 +144,20 @@ EOF
     # The hook caches its build, which must be this instrumented one, and no
     # later `dart test` may reuse it.
     dart_build() {
-        rm -rf rind-dart/.dart_tool/hooks_runner rind-dart/.dart_tool/lib
+        rm -rf rind-dart/.dart_tool/hooks_runner
     }
     dart_build
     trap dart_build EXIT
     (cd rind-dart && dart pub get && PATH="$out/bin:$PATH" dart test)
-    install -m 755 rind-dart/.dart_tool/lib/librind_dart.* "$objects/"
+    # `dart test` loads a copy it deletes afterwards, so take the library from
+    # the one build output the hook just recorded.
+    hook_outputs=(rind-dart/.dart_tool/hooks_runner/rind/*/output.json)
+    if [[ ${#hook_outputs[@]} -ne 1 || ! -f ${hook_outputs[0]} ]]; then
+        echo "expected one rind build hook output, found: ${hook_outputs[*]}" >&2
+        exit 1
+    fi
+    dart_library=$(jq -er '[.assets[] | select(.type == "code_assets/code") | .encoding.file] | if length == 1 then .[0] else error("expected one code asset, found \(length)") end' "${hook_outputs[0]}")
+    install -m 755 "$dart_library" "$objects/"
 
     sh/python.sh test
     install -m 755 "$target"/pyrind/site/pyrind/_rind.*.so "$objects/"

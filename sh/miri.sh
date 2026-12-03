@@ -23,6 +23,7 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.."
 slow=(
     aead::gcm::tests::cavp
     aead::tests::from_sequence_rfc9180
+    fips::tests::ml_kem_and_ml_dsa_keys_match_acvp
     high::agreement::tests::agrees
     high::agreement::tests::cavp_ecdh
     high::agreement::tests::decompresses_points
@@ -179,6 +180,10 @@ filter="not (${filter}test(/::acvp/))"
 # Debug tests run.
 export RUSTFLAGS='--cfg rind_portable --cfg curve25519_dalek_backend="serial"'
 export MIRIFLAGS=-Zmiri-disable-isolation
+# Where the replayed tests below record their cases: a path fixed for the
+# target, since cargo-miri runs a test with the environment it was built in,
+# which wins over the run's.
+export RIND_REPLAY=$PWD/target/miri-replay/$target
 args=(-p rind --locked --target "$target" --lib --test cpu --test debug)
 
 # A 32-bit target checks what its width changes: the arithmetic on 32-bit
@@ -211,5 +216,29 @@ done
 if ((stale)); then
     exit 1
 fi
+
+# Tests whose oracle or checks Miri would spend nearly all their time on.
+# Each runs natively first, drawing its cases, checking them, and recording
+# them with the answers in `RIND_REPLAY`; under Miri it checks rind's answers
+# against those (rind/src/test/replay.rs). Their values are the same on every
+# target, so the host records for each. A test missing here fails under Miri
+# for want of a recording.
+replayed=(
+    low::generic::limb64::safegcd::tests::gcd_one
+    low::generic::limb64::safegcd::tests::inverse
+    low::generic::naf::tests::naf
+    mid::p521::hash_to_curve::tests::crosscheck
+)
+rm -rf "$RIND_REPLAY"
+mkdir -p "$RIND_REPLAY"
+cargo nextest run -p rind --locked --lib -E "$(printf 'test(=%s) | ' "${replayed[@]}")none()"
+# A name that matches no test records nothing, so it fails here rather than
+# letting Miri skip what it replaced.
+for name in "${replayed[@]}"; do
+    if [[ ! -s "$RIND_REPLAY/rind::$name" ]]; then
+        echo "miri: replayed test recorded no cases: $name" >&2
+        exit 1
+    fi
+done
 
 cargo miri nextest run "${args[@]}" --no-fail-fast -E "$filter"

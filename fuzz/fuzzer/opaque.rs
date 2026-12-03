@@ -3,7 +3,8 @@
 //! OPAQUE's server in both suites, the side that takes hostile input
 //! without knowing the password, under a setup, account, and session the
 //! fuzzer writes, with the setup, registration request, record, KE1, and
-//! KE3 tampered with.
+//! KE3 tampered with, and its client, which takes a hostile server's
+//! registration response and KE2.
 //!
 //! No reference implements RFC 9807 on aws-lc, so this checks rind against
 //! opaque-ke, which shares no code with it: both load or refuse the same
@@ -15,6 +16,18 @@
 //! or one to an account with no record, fails rather than panicking or
 //! agreeing, on the client if its KE2 was wrong and on the server if only
 //! its KE3 was.
+//!
+//! Under cargo fuzz's `--cfg fuzzing`, rind's client runs against an
+//! opaque-ke server too, in suites that stretch with the identity function,
+//! as the shipped ones' 2 GiB of Argon2id would take seconds a call:
+//! `rind::opaque::fuzzing_suite` is the one place such a suite is built, and
+//! only under that cfg. Its registration response and KE2 are tampered with.
+//! Both load or refuse the same ones, but for the P-256 elements in SEC1's
+//! compact form that only opaque-ke decodes. Untampered, registration gives
+//! a record opaque-ke loads, and login agrees with its server on the session
+//! key and with registration on the export key. A tampered response gives a
+//! record whose login fails, as does a tampered KE2, or an account the server
+//! holds no record of, and none gives a session key.
 
 use libfuzzer_sys::{arbitrary, arbitrary::Arbitrary, fuzz_target};
 use opaque_ke::ksf::Identity;
@@ -61,9 +74,21 @@ struct Input {
     record: edit::Edit,
     ke1: edit::Edit,
     ke3: edit::Edit,
+    /// The server's registration response and KE2 to rind's client, which
+    /// runs only under `--cfg fuzzing`.
+    #[cfg_attr(not(fuzzing), allow(dead_code))]
+    response: edit::Edit,
+    #[cfg_attr(not(fuzzing), allow(dead_code))]
+    ke2: edit::Edit,
 }
 
 fuzz_target!(|input: Input| {
+    // A closure, so the client's early returns do not skip the server half.
+    #[cfg(fuzzing)]
+    (|| match input.p256 {
+        false => client!(Ristretto255Sha512, &input),
+        true => client!(P256Sha256, &input),
+    })();
     match input.p256 {
         false => run!(Ristretto255Sha512, &RISTRETTO255_SHA512_ARGON2ID, input),
         true => run!(P256Sha256, &P256_SHA256_ARGON2ID, input),
@@ -87,7 +112,7 @@ macro_rules! run {
         let ours = ServerSetup::from_bytes(suite, &setup);
         assert_eq!(
             ours.is_ok(),
-            theirs.is_ok() && !compact(suite, &setup, &[64])
+            theirs.is_ok() && !compact(input.p256, &setup, &[64])
         );
         let (Ok(theirs), Ok(ours)) = (theirs, ours) else {
             return;
@@ -124,7 +149,7 @@ macro_rules! run {
         let ours_request = RegistrationRequest::new(suite, &request);
         assert_eq!(
             ours_request.is_ok(),
-            theirs_request.is_ok() && !compact(suite, &request, &[0])
+            theirs_request.is_ok() && !compact(input.p256, &request, &[0])
         );
         let (Ok(theirs_request), Ok(ours_request)) = (theirs_request, ours_request) else {
             return;
@@ -150,7 +175,7 @@ macro_rules! run {
         let ours_record = RegistrationRecord::new(suite, &record);
         assert_eq!(
             ours_record.is_ok(),
-            theirs_record.is_ok() && !compact(suite, &record, &[0])
+            theirs_record.is_ok() && !compact(input.p256, &record, &[0])
         );
         let (Ok(theirs_record), Ok(ours_record)) = (theirs_record, ours_record) else {
             return;
@@ -164,7 +189,7 @@ macro_rules! run {
         let ours_ke1 = Ke1::new(suite, &ke1);
         assert_eq!(
             ours_ke1.is_ok(),
-            theirs_ke1.is_ok() && !compact(suite, &ke1, &[0, 33 + 32])
+            theirs_ke1.is_ok() && !compact(input.p256, &ke1, &[0, 33 + 32])
         );
         let (Ok(theirs_ke1), Ok(ours_ke1)) = (theirs_ke1, ours_ke1) else {
             return;
@@ -229,11 +254,148 @@ macro_rules! run {
 }
 use run;
 
+/// Runs `input` against rind's client in the identity-stretch suite of `$cs`
+/// and opaque-ke's server.
+#[cfg(fuzzing)]
+macro_rules! client {
+    ($cs:ty, $input:expr) => {{
+        type Cs = $cs;
+        let input: &Input = $input;
+        let p256 = input.p256;
+        let suite = rind::opaque::fuzzing_suite(p256);
+        let mut rng = Rng::new(&input.seed);
+        let theirs = opaque_ke::ServerSetup::<Cs>::new(&mut rng);
+        let session = Session {
+            context: &input.context,
+            client_identity: input.client_identity.as_deref(),
+            server_identity: input.server_identity.as_deref(),
+        };
+        let identifiers = Identifiers {
+            client: session.client_identity,
+            server: session.server_identity,
+        };
+        let context = (!input.context.is_empty()).then_some(&input.context[..]);
+        let password = &input.password[..];
+        let identifier = &input.credential_identifier[..];
+        // rind refuses a password of 2^16-1 bytes or more, RFC 9807's `blind`
+        // limit; opaque-ke takes 65535, so only rind's refusal is checked.
+        if password.len() >= usize::from(u16::MAX) {
+            assert_eq!(
+                ClientRegistration::start(suite, password).err(),
+                Some(Error::WrongLength)
+            );
+            return;
+        }
+
+        // The client registers with a server whose response we tamper with.
+        let (client, request) = ClientRegistration::start(suite, password).unwrap();
+        let theirs_request = TheirRequest::<Cs>::deserialize(request.as_ref()).unwrap();
+        let mut response = ServerRegistration::<Cs>::start(&theirs, theirs_request, identifier)
+            .unwrap()
+            .message
+            .serialize()
+            .to_vec();
+        let tampered_response = input.response.apply(&mut response);
+        let theirs_response = TheirResponse::<Cs>::deserialize(&response);
+        let ours_response = RegistrationResponse::new(suite, &response);
+        // The server's public key follows its evaluated element.
+        assert_eq!(
+            ours_response.is_ok(),
+            theirs_response.is_ok() && !compact(input.p256, &response, &[0, element_len(p256)])
+        );
+        let (Ok(_), Ok(ours_response)) = (theirs_response, ours_response) else {
+            return;
+        };
+        let finish = client.finish(&ours_response, &session);
+        if session_refused(&session) {
+            assert_eq!(finish.err(), Some(Error::WrongLength));
+            return;
+        }
+        let Ok((record, export_key)) = finish else {
+            // A tampered element can be one rind refuses to register with.
+            assert!(tampered_response);
+            return;
+        };
+        // The record is well formed whatever the response held.
+        let record = ServerRegistration::<Cs>::finish(
+            opaque_ke::RegistrationUpload::deserialize(record.as_ref()).unwrap(),
+        );
+
+        // The client logs in, to a KE2 we tamper with.
+        let (client, ke1) = ClientLogin::start(suite, password).unwrap();
+        let server = opaque_ke::ServerLogin::<Cs>::start(
+            &mut rng,
+            &theirs,
+            input.registered.then_some(record),
+            CredentialRequest::deserialize(ke1.as_ref()).unwrap(),
+            identifier,
+            ServerLoginParameters {
+                context,
+                identifiers,
+            },
+        )
+        .unwrap();
+        let mut ke2 = server.message.serialize().to_vec();
+        let tampered_ke2 = input.ke2.apply(&mut ke2);
+        let theirs_ke2 = CredentialResponse::<Cs>::deserialize(&ke2);
+        let ours_ke2 = Ke2::new(suite, &ke2);
+        // The server's key share follows its masked credential response and
+        // nonces: the nonce, the masked response (a public key, a nonce, and
+        // a MAC), and the server's nonce.
+        let (nonce, hash) = (32, if p256 { 32 } else { 64 });
+        let keyshare = element_len(p256) + nonce + (element_len(p256) + nonce + hash) + nonce;
+        assert_eq!(
+            ours_ke2.is_ok(),
+            theirs_ke2.is_ok() && !compact(input.p256, &ke2, &[0, keyshare])
+        );
+        let (Ok(_), Ok(ours_ke2)) = (theirs_ke2, ours_ke2) else {
+            return;
+        };
+        let tampered = tampered_response | tampered_ke2;
+        match client.finish(&ours_ke2, &session) {
+            Ok((ke3, session_key, login_export_key)) => {
+                assert!(
+                    input.registered && !tampered,
+                    "a client logged in to a tampered account"
+                );
+                assert_eq!(login_export_key.as_ref(), export_key.as_ref());
+                let theirs_key = server
+                    .state
+                    .finish(
+                        opaque_ke::CredentialFinalization::deserialize(ke3.as_ref()).unwrap(),
+                        ServerLoginParameters {
+                            context,
+                            identifiers,
+                        },
+                    )
+                    .unwrap()
+                    .session_key;
+                assert_eq!(session_key.as_ref(), &theirs_key[..]);
+            }
+            Err(e) => {
+                assert!(tampered || !input.registered, "{e}");
+                assert!(
+                    matches!(e, Error::BadSignature | Error::KeyRejected(_)),
+                    "{e}"
+                );
+            }
+        }
+    }};
+}
+#[cfg(fuzzing)]
+use client;
+
+/// An encoded element's length in `p256`'s suite or ristretto255's.
+#[cfg(fuzzing)]
+fn element_len(p256: bool) -> usize {
+    if p256 { 33 } else { 32 }
+}
+
 /// Whether a P-256 element at one of `at` in `bytes` takes SEC1's compact
 /// form, tag 5, which opaque-ke's P-256 decodes but RFC 9497's
 /// `DeserializeElement`, and so rind, refuses.
-fn compact(suite: &'static Suite, bytes: &[u8], at: &[usize]) -> bool {
-    core::ptr::eq(suite, &P256_SHA256_ARGON2ID) && at.iter().any(|&i| bytes.get(i) == Some(&5))
+fn compact(p256: bool, bytes: &[u8], at: &[usize]) -> bool {
+    p256 && at.iter().any(|&i| bytes.get(i) == Some(&5))
 }
 
 /// Whether rind refuses `session`: an empty identity, which RFC 9807's

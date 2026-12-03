@@ -1,4 +1,5 @@
 import Rind.X86_64.Hmac
+import Rind.X86_64.VgHmac
 import Rind.X86_64.Sha512
 import Rind.X86_64.CtEqual
 open Aeneas Aeneas.Std Result rind.spec
@@ -102,8 +103,8 @@ theorem key_new_spec (a : high.hmac.Algorithm) (hr : RunsHmac a) (key : Slice U8
   cases a <;> simp only [high.hmac.Algorithm.key]
   · exact spec_bind_ok (hmac_key_new_spec (sha1_hashSpec hc) key hk) fun _ h => ⟨rfl, h⟩
   · exact spec_bind_ok (hmac_key_new_spec (sha256_hashSpec hc) key hk) fun _ h => ⟨rfl, h⟩
-  · exact spec_bind_ok (hmac_key_new_spec (sha384_hashSpec hc) key hk) fun _ h => ⟨rfl, h⟩
-  · exact spec_bind_ok (hmac_key_new_spec (sha512_hashSpec hc) key hk) fun _ h => ⟨rfl, h⟩
+  · exact spec_bind_ok (key_sha384_spec hc key hk) fun _ h => ⟨rfl, h⟩
+  · exact spec_bind_ok (key_sha512_spec hc key hk) fun _ h => ⟨rfl, h⟩
 
 /-- `Key::algorithm` is the algorithm the key was made with. -/
 theorem key_algorithm_eq {a : high.hmac.Algorithm} {key : List Byte} {k : high.hmac.Key}

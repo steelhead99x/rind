@@ -13,12 +13,20 @@ x86_64 checks Ed25519 signatures with half-size scalars: `commits` checks that
 `Rind.Ed25519Group`'s `half_size_iff` proves that the check accepts exactly
 what `ed25519Verifies` does: RFC 8032's cofactorless equation, with the
 challenge reduced mod L. `Rind.X86_64.Ed25519Msm` proves the multi-scalar
-multiplication `commits` runs, `low::x86_64::adx_mux::edwards25519_msm`, over
-s2n-bignum's point routines, where the CPU runs them: `MsmS2n`. The rest run
-its AVX2 port, which `quest/m4/verified/ed25519-avx2-verify.md` proves.
+multiplication `commits` runs, over s2n-bignum's point routines.
 -/
 
 namespace rind.x86_64
+
+-- BEGIN mux
+/-! On x86_64 the multiplication is `low::x86_64::adx_mux::edwards25519_msm`,
+which runs it over s2n-bignum's point routines where
+`HaveAvx2::check_edwards25519` finds none, `MsmS2n`: the CPU lacks AVX2, or
+has ADX and is not Zen 3. The rest run its AVX2 port, which
+`quest/m4/verified/ed25519-avx2-verify.md` proves. `admin/prove` writes the
+aarch64 proof from this file by renaming the target and dropping `MsmS2n`,
+since aarch64 runs the multiplication on every CPU. -/
+-- END mux
 
 theorem int_prime_p : Prime (p25519 : Int) := Nat.prime_iff_prime_int.mp p25519_prime
 
@@ -163,7 +171,7 @@ theorem neg_encode (A : EdPoint) (hA : edOnCurve A) :
 
 /-- The point `commits` multiplies by `u`: `A` if `u` is negative, `-A`
 otherwise. -/
-theorem select_spec (h : Runs) (b : Bool) (pt : Std.Array U64 8#usize) (A : EdPoint) (hA : edOnCurve A)
+theorem select_key_spec (h : Runs) (b : Bool) (pt : Std.Array U64 8#usize) (A : EdPoint) (hA : edOnCurve A)
     (hp : pairNat pt.val = edModEncodePair A) :
     (if b then mid.ed25519.EdwardsPoint.extended pt
       else do
@@ -179,7 +187,7 @@ theorem select_spec (h : Runs) (b : Bool) (pt : Std.Array U64 8#usize) (A : EdPo
 open Classical in
 /-- `commits` accepts exactly when `r` encodes `[s]B - [k]A`, for a point `A`
 of the group and `k` below `L`. -/
-theorem commits_spec (h : Runs) (hm : Msm.MsmS2n) (pt : Std.Array U64 8#usize) (A : EdPoint) (hA : edOnCurve A)
+theorem commits_spec (h : Runs) (hmsm : Msm.MsmS2n) (pt : Std.Array U64 8#usize) (A : EdPoint) (hA : edOnCurve A)
     (hp : pairNat pt.val = edModEncodePair A) (r : Std.Array U8 32#usize) (k s : Std.Array U64 4#usize)
     (hk : wordsNat k.val < n25519) :
     mid.ed25519.commits pt r k s ⦃ b =>
@@ -202,7 +210,7 @@ theorem commits_spec (h : Runs) (hm : Msm.MsmS2n) (pt : Std.Array U64 8#usize) (
   simp only
   step with HalfSize.split_spec k (lt_trans hk (by decide)) as ⟨sp, hsu, hsv, hsv128, _⟩
   step with madd_spec h sp.v s _ as ⟨vs, hvs⟩
-  step with select_spec h sp.u_negative pt A hA hp as ⟨a1, ha1⟩
+  step with select_key_spec h sp.u_negative pt A hA hp as ⟨a1, ha1⟩
   step with negate_spec r2 (by rw [hr2]; exact (edModEncode_lt _).le) as ⟨ep, hep⟩
   have hn : pairNat ep.val = edModEncodePair (edNeg R) := by rw [hep, hr2, neg_encode R hR]; rfl
   step with extended_spec h ep _ (edOnCurve_neg R hR) hn as ⟨a2, ha2⟩
@@ -212,7 +220,7 @@ theorem commits_spec (h : Runs) (hm : Msm.MsmS2n) (pt : Std.Array U64 8#usize) (
     · exact edOnCurve_neg A hA
   have hz : wordsNat (Std.Array.repeat 4#usize 0#u64).val = 0 := by decide
   rw [hz, add_zero] at hvs
-  step with Msm.msm_spec h hm (Std.Array.repeat 12#usize 0#u64) vs (Std.Array.make 2#usize [sp.v, sp.u])
+  step with Msm.msm_spec h hmsm (Std.Array.repeat 12#usize 0#u64) vs (Std.Array.make 2#usize [sp.v, sp.u])
     (Std.Array.make 2#usize [a2, a1]) (edNeg R) _ (edOnCurve_neg R hR) hsel (by simpa using ha2)
     (by simpa using ha1) as ⟨q1, hq1⟩
   simp only [Std.Array.make] at hq1
@@ -338,7 +346,7 @@ bytes, refused if its y-coordinate is one of libsodium's small-order list,
 refused unless it encodes a point of the group, and otherwise its
 verification is `ed25519Verifies`, rind's cofactorless check with the
 challenge reduced mod L, with that point, for messages under 2⁶⁴ - 64 bytes. -/
-theorem ed25519_public_key_new (h : Runs) (hmsm : Msm.MsmS2n) (hs : RunsSha512) (hi : NoCurveIfma) (key : Slice U8) :
+theorem ed25519_public_key_new (h : Runs) (hmsm : Msm.MsmS2n) (hs : RunsSha512) (hi : NoCurveIfma) (ha : NoAvxIfma) (key : Slice U8) :
     high.signature.ed25519.PublicKey.new key ⦃ r =>
       if key.length ≠ 32 then r = .Err (.KeyRejected .WrongLength)
       else if leNat key.val % 2 ^ 255 ∈ edSmallOrderY then r = .Err (.KeyRejected .SmallOrder)
@@ -349,7 +357,7 @@ theorem ed25519_public_key_new (h : Runs) (hmsm : Msm.MsmS2n) (hs : RunsSha512) 
               (.Ok () : core.result.Result Unit error.Error) else .Err .BadSignature ⦄
       else r = .Err (.KeyRejected .NotOnCurve) ⦄ := by
   unfold high.signature.ed25519.PublicKey.new
-  step with high_from_bytes_spec h hs hi key as ⟨r, hr⟩
+  step with high_from_bytes_spec h hs hi ha key as ⟨r, hr⟩
   split_ifs at hr ⊢ with hl hso hv
   · subst hr; simp [core.result.Result.map]
   · subst hr; simp [core.result.Result.map]

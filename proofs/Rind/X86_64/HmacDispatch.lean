@@ -213,15 +213,22 @@ impl Streaming {
 trait HmacHash: Hash + Sized + 'static {
     const HMAC: &'static Algorithm;
 
+    /// Keys HMAC with `key`, which may be any length.
+    fn key(key: &[u8]) -> HmacKey<Self>;
+
     fn keyed(key: Keying<Self>) -> Keyed;
 
     fn tagged(hmac: Tagging<Self>) -> Tagged;
 }
 
 macro_rules! hmac_hash {
-    ($hash:ident, $variant:ident, $algorithm:ident) => {
+    ($hash:ident, $variant:ident, $algorithm:ident, $key:path) => {
         impl HmacHash for $hash {
             const HMAC: &'static Algorithm = &$algorithm;
+
+            fn key(key: &[u8]) -> HmacKey<Self> {
+                $key(key)
+            }
 
             fn keyed(key: Keying<Self>) -> Keyed {
                 Keyed::$variant(key)
@@ -234,13 +241,27 @@ macro_rules! hmac_hash {
     };
 }
 
-hmac_hash!(LegacySha1, Sha1, HMAC_SHA1);
+hmac_hash!(LegacySha1, Sha1, HMAC_SHA1, HmacKey::new);
 
-hmac_hash!(Sha256, Sha256, HMAC_SHA256);
+hmac_hash!(Sha256, Sha256, HMAC_SHA256, HmacKey::new);
 
-hmac_hash!(Sha384, Sha384, HMAC_SHA384);
+hmac_hash!(Sha384, Sha384, HMAC_SHA384, key_sha384);
 
-hmac_hash!(Sha512, Sha512, HMAC_SHA512);
+hmac_hash!(Sha512, Sha512, HMAC_SHA512, key_sha512);
+
+fn key_sha384(key: &[u8]) -> HmacKey<Sha384> {
+    match Sha384::hmac_states(key) {
+        Some((inner, outer)) => HmacKey { inner, outer },
+        None => HmacKey::new(key),
+    }
+}
+
+fn key_sha512(key: &[u8]) -> HmacKey<Sha512> {
+    match Sha512::hmac_states(key) {
+        Some((inner, outer)) => HmacKey { inner, outer },
+        None => HmacKey::new(key),
+    }
+}
 
 struct Keying<H: HmacHash> {
     key: HmacKey<H>,
@@ -265,7 +286,7 @@ impl<H: HmacHash> Clone for Keying<H> {
 impl<H: HmacHash> Keying<H> {
     fn with_key(key: &[u8]) -> Keyed {
         H::keyed(Self {
-            key: HmacKey::new(key),
+            key: H::key(key),
             ops: ZeroableRef::new(
                 const {
                     &KeyOps {
@@ -338,7 +359,11 @@ impl<H: HmacHash> Tagging<H> {
 
 ```
 
-The model departs from the Rust in three ways, and adds no axiom:
+The model departs from the Rust in four ways, and adds no axiom:
+
+- `Sha384::hmac_states` and `Sha512::hmac_states`, which reach
+  pyca/verified-garbage's routine through `mid` and `low`, are opaque constants;
+  `Rind.X86_64.VgHmac` restates VG's theorem about what they return.
 
 - `Keying<H>` is its key and `Tagging<H>` its `Hmac`: their `ops` are always
   the one `KeyOps` or `TagOps` of `H`'s own functions that `with_key` and
@@ -426,7 +451,44 @@ inductive high.hmac.Tagged where
 def high.hmac.sliceAsRef : core.convert.AsRef (Slice Std.U8) (Slice Std.U8) :=
   { as_ref := ok }
 
-/-- The function each static holds as `key`: `Keying::<H>::with_key`. -/
+-- BEGIN x86_64
+/-- `Sha384::hmac_states`: HMAC-SHA-384's inner and outer states for `key`
+from pyca/verified-garbage's routine, where this CPU runs it, else none. Opaque
+here; `Rind.X86_64.VgHmac` states what the routine computes. -/
+opaque high.hash.Sha384.hmac_states (key : Slice Std.U8) :
+    Result (Option (high.hash.Sha384State × high.hash.Sha384State))
+
+/-- `Sha512::hmac_states`, as `Sha384::hmac_states`. -/
+opaque high.hash.Sha512.hmac_states (key : Slice Std.U8) :
+    Result (Option (high.hash.Sha512State × high.hash.Sha512State))
+-- END x86_64
+-- other: /-- No routine runs here: `Sha384::hmac_states` is none. -/
+-- other: def high.hash.Sha384.hmac_states (_key : Slice Std.U8) :
+-- other:     Result (Option (high.hash.Sha384State × high.hash.Sha384State)) := ok none
+-- other:
+-- other: /-- `Sha512::hmac_states`, as `Sha384::hmac_states`. -/
+-- other: def high.hash.Sha512.hmac_states (_key : Slice Std.U8) :
+-- other:     Result (Option (high.hash.Sha512State × high.hash.Sha512State)) := ok none
+
+/-- `key_sha384`. -/
+def high.hmac.key_sha384 (key : Slice Std.U8) :
+    Result (high.hmac.HmacKey high.hash.Sha384 high.hash.Sha384Context high.hash.Sha384State) := do
+  let states ← high.hash.Sha384.hmac_states key
+  match states with
+  | some (inner, outer) => ok { inner := inner, outer := outer }
+  | none => high.hmac.HmacKey.new Sha384Hash key
+
+/-- `key_sha512`. -/
+def high.hmac.key_sha512 (key : Slice Std.U8) :
+    Result (high.hmac.HmacKey high.hash.Sha512 high.hash.Sha512Context high.hash.Sha512State) := do
+  let states ← high.hash.Sha512.hmac_states key
+  match states with
+  | some (inner, outer) => ok { inner := inner, outer := outer }
+  | none => high.hmac.HmacKey.new Sha512Hash key
+
+/-- The function each static holds as `key`: `Keying::<H>::with_key`, whose
+`H::key` is `HmacKey::new` for SHA-1 and SHA-256, and `key_sha384` and
+`key_sha512` for the others. -/
 def high.hmac.Algorithm.key :
     high.hmac.Algorithm → Slice Std.U8 → Result high.hmac.Keyed
   | .HMAC_SHA1, key => do
@@ -436,10 +498,10 @@ def high.hmac.Algorithm.key :
     let key ← high.hmac.HmacKey.new Sha256Hash key
     ok (.Sha256 key)
   | .HMAC_SHA384, key => do
-    let key ← high.hmac.HmacKey.new Sha384Hash key
+    let key ← high.hmac.key_sha384 key
     ok (.Sha384 key)
   | .HMAC_SHA512, key => do
-    let key ← high.hmac.HmacKey.new Sha512Hash key
+    let key ← high.hmac.key_sha512 key
     ok (.Sha512 key)
 
 /-- `Keyed::sign`, through `Keying::sign`'s `ops.sign`, `HmacKey::sign`. -/

@@ -101,6 +101,7 @@ fn aead() {
     let mut aad = Guarded::new();
     for algorithm in [
         &aead::AES_128_GCM,
+        &aead::AES_192_GCM,
         &aead::AES_256_GCM,
         &aead::CHACHA20_POLY1305,
     ] {

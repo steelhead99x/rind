@@ -8,6 +8,7 @@ use crate::low::{self, Entry, zeroise};
 /// A ChaCha20Poly1305 key.
 ///
 /// See [RFC7539](https://datatracker.ietf.org/doc/html/rfc7539).
+#[derive(Clone)]
 pub(crate) struct ChaCha20Poly1305 {
     key: [u8; 32],
 }

@@ -1,14 +1,373 @@
-pyrind-cryptography is distributed under the following three licenses:
+rind, a fork of Graviola, is distributed under the following three licenses:
 
 - Apache License version 2.0.
 - ISC license.
 - MIT-0 license.
 
 You may use this software under the terms of any of these licenses,
-at your option. It copies no third-party code; the rind it runs on
-through pyrind carries pyrind's own licenses.
+at your option, except for the third-party code listed below, which
+keeps the license given for it.
 
 Contributions are made under these licenses.
+
+--
+
+Third-party code
+
+rind copies code from the projects below. Each copied file keeps its
+source's copyright lines and names its license in an
+SPDX-License-Identifier comment. The license texts follow this list.
+ALGORITHMS.md's Sources table names the same projects: a change that copies
+code from a new project updates both.
+
+Graviola <https://github.com/ctz/graviola>
+
+  What: rind began as a copy of Graviola, and rind-rustls as a copy of
+  its rustls-graviola. Files Graviola wrote carry a "Written for
+  Graviola by ..." header. Its aarch64 ChaCha20 and its Poly1305 began
+  as cifra <https://github.com/ctz/cifra>, by the same author under
+  CC0-1.0.
+  rind/src/low/portable/sha256_iram.rs is rind's own ESP-IDF Xtensa
+  SHA-256 compression. Its 16-word window follows Graviola's portable
+  SHA-256, and its round constants are generic/sha256_k.rs. Joe
+  Birr-Pixton wrote both for Graviola; the rotates and the block load do
+  not.
+  Copyright 2024 Joe Birr-Pixton
+  License: Apache-2.0 OR ISC OR MIT-0, the same choice as rind's own code.
+  Graviola has no NOTICE file.
+
+Argon2's reference implementation <https://github.com/P-H-C/phc-winner-argon2>
+
+  What: rind/src/low/x86_64/argon2.rs, argon2_avx512.rs, and
+  argon2_ssse3.rs, Rust ports of its AVX2, AVX-512F, and SSSE3 BlaMka
+  rounds, blamka-round-opt.h.
+  Copyright 2015 Daniel Dinu, Dmitry Khovratovich, Jean-Philippe
+  Aumasson, and Samuel Neves
+  License: CC0-1.0 OR Apache-2.0, taken under CC0-1.0, so the port
+  carries rind's own license.
+
+libsodium <https://github.com/jedisct1/libsodium>
+
+  What: rind/src/low/aarch64/argon2.rs, a Rust port of its NEON Argon2
+  fill, blamka-round-neon.h and argon2-fill-block-neon.c, which port the
+  reference implementation's SSSE3 rounds.
+  Copyright (c) 2013-2026 Frank Denis
+  License: ISC; argon2-fill-block-neon.c is CC0-1.0, as the reference's
+  code is. libsodium has no NOTICE file.
+
+s2n-bignum <https://github.com/awslabs/s2n-bignum>
+
+  What: the files under rind/src/low/x86_64 and rind/src/low/aarch64
+  that begin "generated source. do not edit.", which admin/parse-asm
+  transliterates from s2n-bignum's assembly, and proofs/Rind/S2nGcm.lean
+  and proofs/Rind/S2nGcmAe.lean, Lean transliterations of its AES-GCM and
+  AES key-schedule specs in HOL Light.
+  Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
+  License: Apache-2.0 OR ISC OR MIT-0, except for:
+
+  - The ML-KEM routines (mlkem_*.rs) and the aarch64 Keccak-f routines
+    (sha3_keccak_f1600.rs, sha3_keccak_f1600_alt.rs,
+    sha3_keccak2_f1600.rs), which s2n-bignum takes from mlkem-native
+    <https://github.com/pq-code-package/mlkem-native>.
+    License: Apache-2.0 OR ISC OR MIT. Further copyright lines:
+      Copyright (c) 2024 The mlkem-native project authors
+      Copyright (c) 2021-2022 Arm Limited
+      Copyright (c) 2022 Arm Limited
+      Copyright (c) 2022 Hanno Becker
+      Copyright (c) 2022 Matthias Kannwischer
+      Copyright (c) 2023 Amin Abdulrahman, Matthias Kannwischer
+
+  - The x86_64 Keccak-f routine (x86_64/sha3_keccak_f1600.rs), which
+    s2n-bignum takes from OpenSSL <https://github.com/openssl/openssl>,
+    written by Andy Polyakov.
+    License: Apache-2.0. Further copyright line:
+      Copyright (c) 2017-2024 The OpenSSL Project Authors
+
+  s2n-bignum's NOTICE file reads:
+    Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
+
+libcrux <https://github.com/cryspen/libcrux>
+
+  What: rind/src/low/arm/aes.rs, the bitsliced AES block cipher and key
+  expansion from libcrux-aes 0.0.10.
+  Copyright 2023 Cryspen Sarl
+  License: Apache-2.0. libcrux has no NOTICE file.
+
+HACL* <https://github.com/hacl-star/hacl-star>, through libcrux
+
+  What: rind/src/low/arm/chacha20.rs, the ChaCha20 block function that
+  libcrux-chacha20poly1305 0.0.10 compiles from HACL*'s Hacl_Chacha20.
+  Copyright (c) 2016-2022 INRIA, CMU and Microsoft Corporation
+  Copyright (c) 2022-2023 HACL* Contributors
+  Copyright 2023 Cryspen Sarl
+  License: Apache-2.0. Neither project has a NOTICE file.
+
+HACL* <https://github.com/hacl-star/hacl-star>, Vale
+
+  What: the files under rind/src/low/x86_64/hacl, Vale's x86_64 AES-GCM,
+  which admin/import-hacl takes from HACL*'s dist/vale at commit
+  f557259007db9933442dde10aa995c1b00bd3446. Its gcm*_opt routines port
+  OpenSSL's aesni-gcm-x86_64, which OpenSSL releases under Apache-2.0.
+  Copyright (c) 2016-2022 INRIA, CMU and Microsoft Corporation
+  Copyright (c) 2022-2023 HACL* Contributors
+  Copyright 2013-2016 The OpenSSL Project Authors
+  License: Apache-2.0. HACL* has no NOTICE file.
+
+aws-lc <https://github.com/aws/aws-lc>, from OpenSSL and BoringSSL
+
+  What: the files under rind/src/low/{arm,aarch64,x86_64}/aws_lc but
+  the mlkem_* ones (see mlkem-native), which
+  admin/import-aws-lc takes from aws-lc's assembly at commit
+  d313cb9ce0014174205d54dce2fbd70b694afb8f,
+  rind/src/low/arm/poly1305_arm.rs, rind/src/low/x86_64/poly1305_sse2.rs,
+  rind/src/low/x86_64/ghash_ssse3_x86_64.rs,
+  rind/src/low/x86_64/rsaz.rs, rind/src/low/x86_64/aes_nohw.rs,
+  rind/src/low/generic/ghash_nohw.rs, rind/src/low/generic/sha256.rs, and
+  rind/src/low/generic/sha512.rs:
+
+  - For 32-bit ARM, aesv8-armx.s (AES), ghashv8-armx.s (GHASH),
+    vpaes-armv7.s and bsaes-armv7.s (AES on NEON), ghash-armv4.s
+    (GHASH on NEON), sha1-armv4-large.s (SHA1), sha256-armv4.s
+    (SHA256), sha512-armv4.s (SHA512), and chacha-armv4.s (ChaCha20); for aarch64 and x86_64, the
+    sha512_block_data_order_* routines and the K512 tables of
+    sha512-armv8 and sha512-x86_64 (SHA512); for x86_64, the
+    sha256_block_data_order_avx, _ssse3, and _nohw routines and the K256
+    table of sha256-x86_64 (SHA256), the sha1_block_data_order_avx,
+    _ssse3, and _nohw routines and the K_XX_XX table of sha1-x86_64
+    (SHA1), and the
+    ChaCha20_ctr32_nohw and _ssse3_4x routines and tables of chacha-x86_64
+    (ChaCha20); the bn_mul_mont_nohw, bn_mul4x_mont, bn_mulx4x_mont, and
+    bn_sqr8x_mont routines of x86_64-mont and bn_sqr8x_internal and
+    bn_sqrx8x_internal of x86_64-mont5, and the rsaz_1024_*
+    routines and tables of rsaz-avx2 (RSA); the
+    aes_hw_ctr32_encrypt_blocks and aes_hw_cbc_encrypt routines of
+    aesni-x86_64 (AES-CTR and AES-CBC), the
+    vpaes_* routines and table of vpaes-x86_64 (AES), and the
+    ecp_nistz256_* routines and tables of p256-x86_64-asm (P-256); for
+    aarch64, the bn_mul_mont routine of armv8-mont (RSA), the vpaes_*
+    routines and table of vpaes-armv8 (AES), the gcm_*_neon routines and
+    table of ghash-neon-armv8 (GHASH), and the *_block_data_order_nohw
+    routines and table of sha1-armv8 (SHA1) and sha256-armv8 (SHA256). All
+    are pregenerated from Perl scripts written for OpenSSL by Andy Polyakov,
+    or for rsaz-avx2 and p256-x86_64-asm by Shay Gueron and Vlad Krasnov
+    of Intel, which Andy Polyakov extended for p256-x86_64-asm;
+    vpaes-armv8 and vpaes-x86_64 adapt the public domain vector permutation
+    AES by Mike Hamburg. ghash_ssse3_x86_64.rs ports aws-lc's
+    gcm_init_ssse3, from crypto/fipsmodule/modes/gcm.c, to Rust, and
+    rsaz.rs its RSAZ_1024_mod_exp_avx2, from crypto/fipsmodule/bn/rsaz_exp.c.
+    Copyright (c) 2008 The OpenSSL Project. All rights reserved.
+    Copyright 2005-2016 The OpenSSL Project Authors. All Rights Reserved.
+    Copyright 2006-2016 The OpenSSL Project Authors. All Rights Reserved.
+    Copyright 2007-2016 The OpenSSL Project Authors. All Rights Reserved.
+    Copyright 2009-2016 The OpenSSL Project Authors. All Rights Reserved.
+    Copyright 2010-2016 The OpenSSL Project Authors. All Rights Reserved.
+    Copyright 2011-2016 The OpenSSL Project Authors. All Rights Reserved.
+    Copyright 2013-2016 The OpenSSL Project Authors. All Rights Reserved.
+    Copyright 2014-2016 The OpenSSL Project Authors. All Rights Reserved.
+    Copyright 2014-2020 The OpenSSL Project Authors. All Rights Reserved.
+    Copyright 2015-2016 The OpenSSL Project Authors. All Rights Reserved.
+    Copyright 2016 The OpenSSL Project Authors. All Rights Reserved.
+    Copyright (c) 2012, Intel Corporation. All Rights Reserved.
+    Copyright (c) 2014, Intel Corporation. All Rights Reserved.
+    Copyright (c) 2015 CloudFlare, Inc.
+    License: Apache-2.0.
+
+  - generic/sha256.rs and generic/sha512.rs, which port aws-lc's
+    sha256_block_data_order_nohw and its 64-bit
+    sha512_block_data_order_nohw, from crypto/fipsmodule/sha/sha256.c and
+    sha512.c, to Rust.
+    Copyright (C) 1995-1998 Eric Young (eay@cryptsoft.com) All rights reserved.
+    License: Apache-2.0.
+
+  - poly1305_arm_asm.s (Poly1305 with NEON), and poly1305_arm.rs, which
+    ports aws-lc's crypto/poly1305/poly1305_arm.c to Rust. BoringSSL took
+    both from the public domain neon2 version in SUPERCOP by D. J.
+    Bernstein and Peter Schwabe.
+    Copyright (c) 2014, Google Inc.
+    License: ISC.
+
+  - poly1305_sse2.rs, which ports aws-lc's crypto/poly1305/poly1305_vec.c
+    (Poly1305 in SSE2 lanes) to Rust. BoringSSL wrote it from Andrew Moon's
+    public domain poly1305-donna.
+    Copyright (c) 2014, Google Inc.
+    License: ISC.
+
+  - For x86_64, the chacha20_poly1305_open and _seal routines, the
+    poly_hash_ad_internal helper, the tables of chacha20_poly1305_x86_64,
+    and chacha20poly1305/, rind's structured copies of the AVX2 halves of
+    its _seal and _open routines with poly_hash_ad_internal inlined, and
+    for aarch64 the table of chacha20_poly1305_armv8 and chacha20poly1305/,
+    rind's structured copy of its chacha20_poly1305_open and _seal routines
+    with poly_hash_ad_internal inlined (ChaCha20-Poly1305), which aws-lc takes
+    from BoringSSL. Both are pregenerated from Perl scripts written by
+    Vlad Krasnov.
+    Copyright (c) 2015, CloudFlare Ltd.
+    Copyright (c) 2020, CloudFlare Ltd.
+    License: ISC.
+
+  - For x86_64, the gcm_ghash_ssse3 routine and tables of
+    ghash-ssse3-x86_64 (GHASH), which aws-lc takes from BoringSSL;
+    aes_nohw.rs, which ports aws-lc's crypto/fipsmodule/aes/aes_nohw.c
+    (AES), in its SSE2 configuration, to Rust; and, for x86_64 and 32-bit ARM, ghash_nohw.rs, which ports aws-lc's
+    crypto/fipsmodule/modes/gcm_nohw.c (GHASH) to Rust. aws-lc takes both
+    C files from BoringSSL.
+    Copyright (c) 2019, Google Inc.
+    License: ISC.
+
+  aws-lc's NOTICE file reads:
+    AWS-LC
+    Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
+
+mlkem-native <https://github.com/pq-code-package/mlkem-native>
+
+  What: rind/src/low/generic/mlkem_poly.rs, which ports mlkem-native's
+  portable C polynomial arithmetic (mlkem/poly.c, poly_k.c, compress.c,
+  sampling.c, and zetas.inc, as aws-lc vendors them at commit
+  d313cb9ce0014174205d54dce2fbd70b694afb8f) to Rust; and
+  rind/src/low/x86_64/aws_lc/mlkem_*, which admin/import-aws-lc takes from
+  mlkem-native's x86_64 AVX2 assembly as aws-lc vendors it at that commit,
+  with the tables of its compress_consts.c in
+  rind/src/low/x86_64/mlkem_compress.rs; and
+  rind/src/low/aarch64/mlkem_native, which admin/import-mlkem-native takes
+  from mlkem-native's aarch64 compression assembly and its table at commit
+  4d69d6b0358e678e3a694ea1bb8404a41770f68e.
+  Copyright (c) The mlkem-native project authors
+  License: Apache-2.0 OR ISC OR MIT.
+
+BoringSSL <https://boringssl.googlesource.com/boringssl>
+
+  What: the files under rind/src/low/{x86_64,arm}/boringssl, which
+  admin/import-boringssl takes from BoringSSL at commit
+  a003590712db258f80de823b660ee788589c98cf: for x86_64, AES-GCM on VAES
+  from its pregenerated gen/bcm/aes-gcm-avx2-x86_64 and
+  aes-gcm-avx512-x86_64, the AVX-512 one based on aes-gcm-avx10-x86_64.S
+  from Linux, and rind/src/low/x86_64/aes_gcm_vaes/, rind's structured
+  copies of the former's aes_gcm_enc_update_vaes_avx2 and
+  aes_gcm_dec_update_vaes_avx2; for 32-bit ARM, X25519 on NEON from
+  crypto/curve25519/asm/x25519-asm-arm.S, which BoringSSL took from
+  crypto_scalarmult/curve25519/neon2/scalarmult.s in SUPERCOP 20141124
+  <https://bench.cr.yp.to/supercop.html>, which is public domain.
+  Copyright 2015 The BoringSSL Authors
+  Copyright 2024 The BoringSSL Authors
+  License: Apache-2.0. BoringSSL has no NOTICE file.
+
+OpenSSL <https://github.com/openssl/openssl>
+
+  What: the files under rind/src/low/{x86_64,arm}/openssl, which
+  admin/import-openssl takes from OpenSSL at commit
+  2f4e3a5fec05394068cfa7379890ab552483a8a6: for x86_64, SHA-256 and
+  SHA-512 on AVX2, generated from crypto/sha/asm/sha512-x86_64.pl,
+  written by Andy Polyakov; for 32-bit ARM, Keccak-f[1600] in integer code
+  and on NEON, generated from crypto/sha/asm/keccak1600-armv4.pl, and P-256's
+  field multiplication, squaring, addition, and subtraction, generated from
+  crypto/ec/asm/ecp_nistz256-armv4.pl, both written by Andy Polyakov.
+  Copyright 2005-2026 The OpenSSL Project Authors. All Rights Reserved.
+  Copyright 2017-2026 The OpenSSL Project Authors. All Rights Reserved.
+  Copyright 2015-2025 The OpenSSL Project Authors. All Rights Reserved.
+  License: Apache-2.0. OpenSSL has no NOTICE file.
+
+curve25519-dalek <https://github.com/dalek-cryptography/curve25519-dalek>
+
+  What: rind/src/low/x86_64/edwards25519_msm_avx2.rs, a port of
+  curve25519-dalek 5.0.0's AVX2 backend (its field arithmetic, point
+  formulas, and table of the base point's odd multiples), for Ed25519
+  verification and constant-time variable-base multiplication for
+  ristretto255 and edwards25519 on x86_64 CPUs with AVX2 but without ADX,
+  and on Zen 3. Builds for armv7 and the portable
+  backend also link curve25519-dalek 5.1 itself, whose license adds the
+  Beneficial AI Foundation's line below.
+  Copyright (c) 2016-2021 isis agora lovecruft. All rights reserved.
+  Copyright (c) 2016-2021 Henry de Valence. All rights reserved.
+  Copyright (c) 2025-2026 The Beneficial AI Foundation. All rights reserved.
+  License: BSD-3-Clause.
+
+pyca/verified-garbage <https://github.com/pyca/verified-garbage>
+
+  What: the files under rind/src/low/*/vg and rind/src/low/x86_64/avx_ifma,
+  which admin/import-vg takes from the Rust that verified-garbage
+  generates from its Lean sources (admin/avx-ifma/generate then
+  re-encodes the four X25519 and Ed25519 files in avx_ifma from AVX-512
+  IFMA to VEX AVX-IFMA), at commit 0aa40d6c21fd02943fe5b38a5b69b6213d07764d:
+  ChaCha20-Poly1305 on aarch64 with SVE2 and on x86_64 with AVX-512
+  IFMA, and the ChaCha20 and Poly1305 routines it calls; ChaCha20 on x86_64 with AVX2 and with
+  AVX-512 VL, and on aarch64 with NEON and with SVE2; X25519 and
+  Ed25519 on x86_64 with AVX-512 IFMA, and the
+  SHA-512 and field and point routines they call; RSA's public
+  operation and CRT on x86_64 with AVX-512 IFMA, and the Montgomery
+  product they call; RSA's R² mod n for a public modulus on x86_64
+  with BMI2 and ADX and on aarch64; ML-KEM-768's encapsulation key check and
+  encapsulation on x86_64 and on aarch64 with the SHA-3 instructions,
+  and its key generation and decapsulation on x86_64 with AVX-512;
+  PBKDF2 on aarch64 over HMAC-SHA1 and HMAC-SHA256 with the crypto
+  extension and over HMAC-SHA384 and HMAC-SHA512 with the SHA-512
+  instructions; P-256's public key derivation, ECDH, and ECDSA
+  verification on x86_64 with BMI2 and ADX, ECDH and verification
+  also with AVX-512 IFMA, and on aarch64; P-384's d·G on x86_64 and
+  aarch64, and its ECDSA verification on x86_64 with BMI2 and ADX and
+  on aarch64; AES-GCM's seal and open on x86_64 with AVX-512, VAES,
+  and VPCLMULQDQ, over the key context its preparation routine makes;
+  and the Keccak, hash, arithmetic, field, scalar, AES, GHASH, and
+  point routines and tables they call.
+  Copyright (c) Individual contributors.
+  License: Apache-2.0 OR BSD-3-Clause, which the files keep.
+  At that commit, verified-garbage adapts some of its aarch64 code
+  from other sources, whose notices its Lean sources keep: P-256's
+  Montgomery square from p256-armv8-asm.pl (see OpenSSL; Copyright
+  2015-2020 The OpenSSL Project Authors, Apache-2.0 OR ISC); P-384's
+  Montgomery product and square from s2n-bignum's
+  bignum_montmul_p384_alt and bignum_montsqr_p384_alt (see s2n-bignum;
+  Copyright Amazon.com, Inc. or its affiliates, Apache-2.0 OR ISC OR
+  MIT-0); ML-KEM's NTT and inverse NTT from mlkem-native's (see
+  mlkem-native; Copyright (c) 2022 Arm Limited, Copyright (c) 2022
+  Hanno Becker, Copyright (c) 2023 Amin Abdulrahman, Matthias
+  Kannwischer, Copyright (c) The mlkem-native project authors,
+  Apache-2.0 OR ISC OR MIT); and its scalar Keccak-f's schedule
+  follows OpenSSL's keccak1600-armv8.pl.
+
+  What: the Lean ISA models, the ML-KEM, SHA-3, SHA-512, X25519, Poly1305, and
+  ChaCha20-Poly1305 specs, and the RSA, ChaCha20, Ed25519, P-256, P-384, and
+  PBKDF2 specs and contracts rind's proofs import or restate, with the MD5, SHA-1,
+  SHA-2, and HMAC specs PBKDF2's import, and, for rind's leakage axioms, the
+  ML-KEM and ChaCha20-Poly1305 contracts and the implementation code (Impl/)
+  of the aarch64 SVE2 ChaCha20-Poly1305 and x86_64 ML-KEM-768 routines, with
+  the Impl/ and proof framework (Proof/Framework/) modules it imports,
+  under proofs/verified-garbage/VerifiedGarbage, which admin/import-vg-models
+  copies byte for byte from verified-garbage
+  at the same commit, so they carry no SPDX comment; this entry names
+  their license.
+  Copyright (c) Individual contributors.
+  License: Apache-2.0 OR BSD-3-Clause, taken under Apache-2.0.
+  verified-garbage has no NOTICE file.
+
+libsecp256k1 <https://github.com/bitcoin-core/secp256k1>
+
+  What: rind/src/low/generic/safegcd.rs, a Rust port of its
+  constant-time safegcd inversion, secp256k1_modinv32 and
+  secp256k1_modinv64 (src/modinv32_impl.h and src/modinv64_impl.h),
+  generalised to any length, for inversion and coprimality on armv7 and
+  the portable backend.
+  Copyright (c) 2020 Peter Dettman
+  Copyright (c) 2013 Pieter Wuille
+  License: MIT. libsecp256k1 has no NOTICE file.
+
+SPHINCS+ <https://github.com/sphincs/sphincsplus>
+
+  What: rind/src/mid/slhdsa.rs, a port of the SPHINCS+ team's FIPS 205
+  code on its bas/fips205 branch (sign.c, fors.c, wots.c, merkle.c, and
+  its AVX2 builds' treehashx4 and treehashx8), and
+  rind/src/low/x86_64/sha256x8.rs, a port of its sha2-avx2 sha256avx.c.
+  License: public domain, or at your option CC0-1.0, 0BSD, or MIT-0. The
+  ports are under rind's own license.
+
+XKCP <https://github.com/XKCP/XKCP>
+
+  What: rind/src/low/x86_64/sha3_keccak4x_avx2.rs, a port of the Keccak
+  team's four-way Keccak-f[1600] for AVX2,
+  KeccakP1600times4_PermuteAll_24rounds in KeccakP-1600-times4-SIMD256.c, to
+  Rust intrinsics, again with AVX-512 VL rotations.
+  Copyright (c) The Keccak team (Guido Bertoni, Joan Daemen, Michael
+  Peeters, Gilles Van Assche, and Ronny Van Keer).
+  License: CC0-1.0. The port is under rind's own license.
 
 --
 
@@ -199,7 +558,15 @@ Apache 2.0 license
 ISC license
 -------------------------------------
 
-Copyright 2026 The rind authors
+Copyright 2024 Joe Birr-Pixton
+Copyright Amazon.com, Inc. or its affiliates.
+Copyright (c) 2024 The mlkem-native project authors
+Copyright (c) 2021-2022 Arm Limited
+Copyright (c) 2022 Arm Limited
+Copyright (c) 2022 Hanno Becker
+Copyright (c) 2022 Matthias Kannwischer
+Copyright (c) 2023 Amin Abdulrahman, Matthias Kannwischer
+Copyright (c) 2014, Google Inc.
 
 Permission to use, copy, modify, and/or distribute this software for any
 purpose with or without fee is hereby granted, provided that the above
@@ -217,7 +584,8 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 MIT-0 license
 -------------------------------------
 
-Copyright 2026 The rind authors
+Copyright 2024 Joe Birr-Pixton
+Copyright 2021-2024 Amazon.com, Inc. or its affiliates.
 
 Permission is hereby granted, free of charge, to any person obtaining a
 copy of this software and associated documentation files (the "Software"),
@@ -234,3 +602,69 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
 FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
+
+MIT license
+-------------------------------------
+
+Copyright Amazon.com, Inc. or its affiliates.
+Copyright (c) 2024 The mlkem-native project authors
+Copyright (c) 2021-2022 Arm Limited
+Copyright (c) 2022 Arm Limited
+Copyright (c) 2022 Hanno Becker
+Copyright (c) 2022 Matthias Kannwischer
+Copyright (c) 2023 Amin Abdulrahman, Matthias Kannwischer
+Copyright (c) 2020 Peter Dettman
+Copyright (c) 2013 Pieter Wuille
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+
+BSD 3-Clause license
+-------------------------------------
+
+Copyright (c) 2016-2021 isis agora lovecruft. All rights reserved.
+Copyright (c) 2016-2021 Henry de Valence. All rights reserved.
+Copyright (c) 2025-2026 The Beneficial AI Foundation. All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are
+met:
+
+1. Redistributions of source code must retain the above copyright
+notice, this list of conditions and the following disclaimer.
+
+2. Redistributions in binary form must reproduce the above copyright
+notice, this list of conditions and the following disclaimer in the
+documentation and/or other materials provided with the distribution.
+
+3. Neither the name of the copyright holder nor the names of its
+contributors may be used to endorse or promote products derived from
+this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS
+IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED
+TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A
+PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED
+TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR
+PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF
+LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
+NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.

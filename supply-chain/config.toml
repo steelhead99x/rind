@@ -28,6 +28,10 @@ dev-criteria = []
 criteria = []
 dev-criteria = []
 
+[policy.rind-aead]
+criteria = []
+dev-criteria = []
+
 [policy.rind-aws-lc-rs]
 audit-as-crates-io = false
 criteria = []
@@ -42,6 +46,10 @@ criteria = []
 dev-criteria = []
 
 [policy.rind-dart]
+criteria = []
+dev-criteria = []
+
+[policy.rind-digest]
 criteria = []
 dev-criteria = []
 
@@ -100,6 +108,10 @@ dev-criteria = []
 
 [policy.rind-rustls]
 audit-as-crates-io = false
+criteria = []
+dev-criteria = []
+
+[policy.rind-signature]
 criteria = []
 dev-criteria = []
 
@@ -209,7 +221,7 @@ version = "0.2.191"
 criteria = "safe-to-deploy"
 
 [[exemptions.libcrux-hacl-rs]]
-version = "0.0.6"
+version = "0.0.7"
 criteria = "safe-to-deploy"
 
 [[exemptions.libcrux-hacl-rs]]
@@ -221,7 +233,7 @@ version = "0.0.4"
 criteria = "safe-to-deploy"
 
 [[exemptions.libcrux-poly1305]]
-version = "0.0.7"
+version = "0.0.8"
 criteria = "safe-to-deploy"
 
 [[exemptions.libcrux-poly1305]]

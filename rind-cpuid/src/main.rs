@@ -34,6 +34,10 @@ fn main() {
         };
     let amd = (id.ebx, id.edx, id.ecx) == (0x6874_7541, 0x6974_6e65, 0x444d_4163);
     let zen4 = amd && family == 0x19 && is_x86_feature_detected!("avx512ifma");
+    // Family 19h without AVX-512 is Zen 3's, or a Zen 4 whose hypervisor
+    // hides AVX-512, where Ed25519 verification runs curve25519-dalek's AVX2
+    // port: rind's `HaveAvx2::check_edwards25519`.
+    let zen3 = amd && family == 0x19 && !is_x86_feature_detected!("avx512f");
     // Family 1Ah is Zen 5's, whose AES-GCM runs verified-garbage's AVX-512
     // code for long messages.
     let zen5 = amd && family == 0x1a;
@@ -43,6 +47,7 @@ fn main() {
     // and does not dispatch on.
     let cpuid = [
         ("intel", intel),
+        ("zen3", zen3),
         ("zen4", zen4),
         ("zen5", zen5),
         ("adx", is_x86_feature_detected!("adx")),
@@ -61,10 +66,12 @@ fn main() {
         ("avx512f", is_x86_feature_detected!("avx512f")),
         ("avx512dq", is_x86_feature_detected!("avx512dq")),
         ("avx512ifma", is_x86_feature_detected!("avx512ifma")),
+        ("avxifma", is_x86_feature_detected!("avxifma")),
         ("avx512bw", is_x86_feature_detected!("avx512bw")),
         ("avx512vl", is_x86_feature_detected!("avx512vl")),
         ("avx512vbmi", is_x86_feature_detected!("avx512vbmi")),
         ("avx512vbmi2", is_x86_feature_detected!("avx512vbmi2")),
+        ("avx512fp16", is_x86_feature_detected!("avx512fp16")),
         ("sha", is_x86_feature_detected!("sha")),
         ("sha512", is_x86_feature_detected!("sha512")),
     ];

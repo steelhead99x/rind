@@ -16,7 +16,10 @@ rind = { path = "../rind" }
 [target.'cfg(not(target_arch = "xtensa"))'.dev-dependencies]
 aes-gcm = "0.11"
 argon2 = { version = "0.6", default-features = false, features = ["alloc"] }
-# rind's fork: UPSTREAM.md's "blind-rsa-signatures 0.18 does not build on rsa 0.10.0".
+aws-lc-rs = { version = "1.19", features = ["non-fips"], default-features = false }
+# For XChaCha20-Poly1305, which aws-lc-rs does not expose.
+aws-lc-sys = { version = "0.47", default-features = false }
+# rind's fork: UPSTREAM.md's Forks, "blind-rsa-signatures".
 blind-rsa-signatures = { path = "../thirdparty/blind-rsa-signatures" }
 chacha20poly1305 = "0.11"
 ed25519-dalek = { version = "3", features = ["alloc", "pkcs8", "rand_core"] }
@@ -31,10 +34,11 @@ jsonwebtoken = { version = "12", default-features = false }
 libcrux-aes = "0.0.10"
 libcrux-chacha20poly1305 = "0.0.10"
 libcrux-ecdh = "0.0.9"
-libcrux-ecdsa = "0.0.9"
+libcrux-ecdsa = "0.0.10"
 libcrux-ed25519 = { version = "0.0.10", features = ["rand"] }
 libcrux-hkdf = "0.0.9"
 libcrux-hmac = "0.0.9"
+libcrux-kem = { version = "0.0.10", default-features = false }
 libcrux-ml-dsa = "0.0.11"
 libcrux-ml-kem = { version = "0.0.11", default-features = false, features = ["mlkem512", "mlkem768", "mlkem1024", "alloc"] }
 libcrux-rsa = "0.0.9"
@@ -59,7 +63,7 @@ slh-dsa = "=0.2.0-rc.5"
 spake2plus = "0.1"
 # The harness every bench target is written in, from git until its first
 # release: pinned to the runner flake.lock pins, since the two move together.
-swole = { git = "https://github.com/kixel-ai/swole", rev = "8486c8e51ea20c81d76a6848fdb2d88d86783d99" }
+swole = { git = "https://github.com/kixel-ai/swole", rev = "b031d30e870b4925e5dd44deece539e0ebad8f75" }
 # The release on RustCrypto's current curves; 0.5 is on the previous ones.
 voprf = { version = "=0.6.0-pre.2", default-features = false, features = ["ristretto255-ciphersuite"] }
 vrf-rfc9381 = { version = "0.0.7", features = ["edwards25519", "p256"] }
@@ -67,6 +71,7 @@ vrf-rfc9381 = { version = "0.0.7", features = ["edwards25519", "p256"] }
 # its generated assembly is checked in. `cpu-features-env` lets the weekly bench's
 # tiers deny it what they deny rind, through `VG_CPU_FEATURES`.
 verified-garbage = { git = "https://github.com/pyca/verified-garbage", rev = "0aa40d6c21fd02943fe5b38a5b69b6213d07764d", features = ["cpu-features-env"] }
+x-wing = { version = "0.1.1", features = ["getrandom"] }
 x25519-dalek = { version = "3", features = ["getrandom"] }
 ring = "0.17"
 rustls = { version = "0.23.36", default-features = false, features = ["ring", "std"] }
@@ -103,6 +108,10 @@ harness = false
 
 [[bench]]
 name = "x25519"
+harness = false
+
+[[bench]]
+name = "xwing"
 harness = false
 
 [[bench]]

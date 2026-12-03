@@ -57,17 +57,9 @@ def definitions(directory):
 
 # Definitions whose two texts were read and found to be one function, each
 # pinned by the SHA-256 of BAIF's texts and the release's, each joined by a
-# blank line. The fork's `vartime_double_base` binds each NAF digit through
-# its `add_naf_digit!` macro where release 5.0.0 reads `a_naf[i]` twice, so
-# Aeneas names the loop body's locals `digit`, `digit1`, and `i1` in BAIF's
-# translation and `i1` to `i4` in the release's; every other token is the
-# same. A change to either text fails the check until someone reads it again.
-REVIEWED = {
-    "backend.serial.scalar_mul.vartime_double_base.mul.«32bit-tables_loop1».body": (
-        "eda67fd46a53801dec2bd120c101742e4b78ddc29f4880c15beebaad75426adb",
-        "db463135a7866d7060dfaf614c8e7f3d212c04392a56c8f259255368577b39c5",
-    ),
-}
+# blank line. A change to either text fails the check until someone reads it
+# again.
+REVIEWED = {}
 
 
 def digest(texts):
