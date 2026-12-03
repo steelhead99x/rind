@@ -353,19 +353,17 @@ fn refuses_reflected_evaluation() {
             Error::BadSignature
         );
 
+        // Before it refuses, the client reads only the evaluated element, so
+        // the rest of this KE2 only has to parse: its keyshare is the
+        // client's own. No server login, so the test does not depend on
+        // `Credential`'s shape.
         let (client, ke1) = ClientLogin::start(suite, b"password").unwrap();
-        let (_, ke2) = server
-            .login(
-                &ke1,
-                &Credential {
-                    identifier: b"alice",
-                    record: None,
-                },
-                &Session::default(),
-            )
-            .unwrap();
-        let mut reflected = ke2.as_ref().to_vec();
-        reflected[..n].copy_from_slice(&ke1.as_ref()[..n]);
+        let ke1 = ke1.as_ref();
+        let l = with_ake!(suite, G => G::LENS);
+        let keyshare = l.npk + NN + l.masked() + NN;
+        let mut reflected = vec![0; l.ke2()];
+        reflected[..n].copy_from_slice(&ke1[..n]);
+        reflected[keyshare..keyshare + n].copy_from_slice(&ke1[n + NN..]);
         let ke2 = Ke2::new(suite, &reflected).unwrap();
         assert_eq!(
             client.finish(&ke2, &Session::default()).unwrap_err(),
