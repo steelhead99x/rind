@@ -219,12 +219,14 @@ pub(crate) fn spki_parts(der: &[u8]) -> Option<SpkiParts<'_>> {
     })
 }
 
-/// The bit length of a big-endian magnitude without leading zero bytes; 0
-/// for an empty one.
+/// The bit length of a big-endian magnitude without leading zero bytes.
 pub(crate) fn bits(magnitude: &[u8]) -> usize {
-    magnitude
-        .first()
-        .map_or(0, |top| 8 * magnitude.len() - top.leading_zeros() as usize)
+    // Saturating, so an empty magnitude has no bits.
+    magnitude.len().saturating_mul(8).saturating_sub(
+        magnitude
+            .first()
+            .map_or(8, |top| top.leading_zeros() as usize),
+    )
 }
 
 /// A two-prime PKCS#1 `RSAPrivateKey`'s fields.

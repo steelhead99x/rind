@@ -1,10 +1,11 @@
-"""Translate one AT&T instruction of aws-lc's x86_64 ChaCha20-Poly1305 text
-into a term of rind's x86_64 model (`RindIsa/X86_64.lean`)."""
+"""Translate one AT&T instruction of aws-lc's x86_64 ChaCha20-Poly1305 text,
+or of BoringSSL's AVX2 AES-GCM text, into a term of rind's x86_64 model
+(`RindIsa/X86_64.lean`)."""
 import re
 
 GPR = {'rax', 'rcx', 'rdx', 'rbx', 'rsp', 'rbp', 'rsi', 'rdi',
        'r8', 'r9', 'r10', 'r11', 'r12', 'r13', 'r14', 'r15'}
-GPR32 = {'eax': 'rax', 'ecx': 'rcx', 'edx': 'rdx', 'ebx': 'rbx'}
+GPR32 = {'eax': 'rax', 'ecx': 'rcx', 'edx': 'rdx', 'ebx': 'rbx', 'r10d': 'r10'}
 
 
 def split_ops(s):
@@ -35,9 +36,22 @@ def lean_int(v):
     return f'({v})' if v < 0 else str(v)
 
 
+def ident(name):
+    """`name` in lower camel case: `inc_2blocks` is `inc2blocks`."""
+    s = re.sub(r'[^A-Za-z0-9]+', '_', name).strip('_')
+    parts = s.split('_')
+    return parts[0] + ''.join(p[:1].upper() + p[1:] for p in parts[1:])
+
+
+def static(name):
+    """A BoringSSL static's name and words, as the Lean file defines them."""
+    return f'{ident(name)}Name {ident(name)}'
+
+
 class Op:
     """An operand: kind is 'r' (gpr), 'r32', 'x' (xmm), 'y' (ymm), 'imm',
-    'mem' (base, index, disp), 'sym' (static, disp)."""
+    'mem' (base, index, scale, disp), 'sym' (aws-lc's static, disp), 'rip'
+    (the start of one of BoringSSL's statics, by name)."""
 
     def __init__(s, text):
         s.text = text
@@ -52,6 +66,8 @@ class Op:
             s.kind, s.v = 'r', t[1:]
         elif t.startswith('%') and t[1:] in GPR32:
             s.kind, s.v = 'r32', GPR32[t[1:]]
+        elif re.fullmatch(r'\{(bswap_mask|gfpoly|ctr_pattern|inc_2blocks)\}\(%rip\)', t):
+            s.kind, s.v = 'rip', t[1:t.index('}')]
         elif t.endswith('(%rip)'):
             m = re.fullmatch(r'\{(chacha20_consts|and_masks)\}([-+0-9 ]*)\(%rip\)', t)
             if not m:
@@ -68,8 +84,8 @@ class Op:
             base = m.group(2)[1:]
             idx = m.group(3)[1:] if m.group(3) else None
             sc = int(m.group(4)) if m.group(4) else 1
-            assert base in GPR and (idx is None or idx in GPR) and sc == 1, t
-            s.kind, s.v = 'mem', (base, idx, d)
+            assert base in GPR and (idx is None or idx in GPR) and sc in (1, 2, 4, 8), t
+            s.kind, s.v = 'mem', (base, idx, sc, d)
 
     def reg(s):
         assert s.kind in ('r', 'r32'), s.text
@@ -81,9 +97,11 @@ class Op:
 
     def memop(s):
         assert s.kind == 'mem', s.text
-        b, i, d = s.v
+        b, i, sc, d = s.v
         if i is None:
             return f'(m .{b} {lean_int(d)})'
+        if sc != 1:
+            return f'(ms .{b} .{i} {sc} {lean_int(d)})'
         return f'(mi .{b} .{i} {lean_int(d)})'
 
     def mem(s):
@@ -107,7 +125,8 @@ ALU = {'addq': 'add', 'adcq': 'adc', 'subq': 'sub', 'sbbq': 'sbb', 'andq': 'and'
 XBIN = {'paddd': 'paddd', 'pxor': 'pxor', 'pand': 'pand', 'pshufb': 'pshufb', 'por': 'por',
         'movdqa': 'movdqa'}
 XSHIFT = {'pslld', 'psrld', 'pslldq', 'psrldq'}
-VBIN = {'vpaddd': 'vpaddd', 'vpxor': 'vpxor', 'vpshufb': 'vpshufb', 'vpand': 'vpand'}
+VBIN = {'vpaddd': 'vpaddd', 'vpxor': 'vpxor', 'vpshufb': 'vpshufb', 'vpand': 'vpand',
+        'vaesenc': 'vaesenc', 'vaesenclast': 'vaesenclast', 'vpunpckhqdq': 'vpunpckhqdq'}
 VSHIFT = {'vpslld': 'pslld', 'vpsrld': 'psrld'}
 
 
@@ -173,6 +192,10 @@ def tr(s):
             return f'.vg (.store {b.memop()} {a.reg()})'
     if mn == 'xorl' and n == 2 and ops[0].kind == 'r32' and ops[1].kind == 'r32':
         return f'.vg (.alu32 .xor {ops[1].reg()} (.reg {ops[0].reg()}))'
+    if mn == 'cmpl' and n == 2 and ops[0].kind == 'imm' and ops[1].kind == 'r32':
+        return f'.vg (.alu32 .cmp {ops[1].reg()} {ops[0].src()})'
+    if mn == 'prefetcht0' and n == 1:
+        return f'.prefetcht0 {ops[0].memop()}'
     if mn in ALU and n == 2:
         a, b = ops
         if b.kind == 'r' and b.v == 'rsp' and a.kind == 'imm' and mn in ('addq', 'subq'):
@@ -217,11 +240,15 @@ def tr(s):
             return f'.vmovdqaLoad {vlen(b)} {b.xr()} {a.mem()}'
         if mn == 'vmovdqa' and a.kind in 'xy':
             return f'.vmovdqaStore {vlen(a)} {b.memop()} {a.xr()}'
+        if mn == 'vmovdqu' and b.kind in 'xy' and a.kind == 'rip':
+            return f'.rip (.vmovdqu {vlen(b)} {b.xr()}) {static(a.v)}'
         if mn == 'vmovdqu' and b.kind in 'xy' and a.kind == 'mem':
             return f'.vg (.vmovdquLoad {vlen(b)} {b.xr()} {a.memop()})'
         if mn == 'vmovdqu' and a.kind in 'xy' and b.kind == 'mem':
             return f'.vg (.vmovdquStore {vlen(a)} {b.memop()} {a.xr()})'
     if mn == 'vbroadcasti128' and n == 2:
+        if ops[0].kind == 'rip':
+            return f'.rip (.vbroadcasti128 {ops[1].xr()}) {static(ops[0].v)}'
         return f'.vg (.vbroadcasti128 {ops[1].xr()} {ops[0].memop()})'
     if mn in VBIN and n == 3:
         a, b, d = ops
@@ -232,6 +259,8 @@ def tr(s):
             return f'.vg (.vbinLoad .{op} {vlen(d)} {d.xr()} {b.xr()} {a.memop()})'
         if a.kind == 'sym':
             return f'.vbinSym .{op} {vlen(d)} {d.xr()} {b.xr()} (k {lean_int(a.v)})'
+        if a.kind == 'rip':
+            return f'.rip (.vbin .{op} {vlen(d)} {d.xr()} {b.xr()}) {static(a.v)}'
     if mn in VSHIFT and n == 3:
         a, b, d = ops
         return f'v (.vshift .{VSHIFT[mn]} {vlen(d)} {d.xr()} {b.xr()} {a.v})'
@@ -241,6 +270,12 @@ def tr(s):
     if mn == 'vperm2i128' and n == 4:
         i, a, b, d = ops
         return f'v (.vperm2i128 {d.xr()} {b.xr()} {a.xr()} {i.v})'
+    if mn == 'vpclmulqdq' and n == 4:
+        i, a, b, d = ops
+        return f'v (.vpclmulqdq {vlen(d)} {d.xr()} {b.xr()} {a.xr()} {i.v})'
+    if mn == 'vpshufd' and n == 3:
+        i, a, d = ops
+        return f'v (.vpshufd {vlen(d)} {d.xr()} {a.xr()} {i.v})'
     if mn == 'vextracti128' and n == 3:
         i, a, d = ops
         return f'v (.vextracti128 {d.xr()} {a.xr()} {i.v})'

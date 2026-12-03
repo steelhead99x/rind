@@ -4,14 +4,18 @@
 
 (* ========================================================================= *)
 (* Random-instruction cosimulation of the instructions rind's fork adds to   *)
-(* s2n-bignum's x86 model, against this CPU.                                 *)
+(* s2n-bignum's x86 model, and of upstream's that rind's proofs run, against *)
+(* this CPU.                                                                 *)
 (* ========================================================================= *)
 
 (* s2n-bignum's simulator checks each case: it runs the instruction on a
    random state on the CPU and proves, in the model, that the model reaches
-   the state the CPU did, all of every YMM register included. Loading it runs
-   s2n-bignum's own campaign, which admin/prove limits to one case. The cases
-   here are 20 rounds of a random encoding of each form of each added
+   the state the CPU did, all of every YMM register included, or of every
+   ZMM and opmask register where the CPU has AVX-512F and AVX-512BW. Loading
+   it runs s2n-bignum's own campaign, which admin/prove limits to one case,
+   so the cases here also cover VPSHUFD, PSLLDQ, and PSRLDQ, which
+   upstream's #439 models and rind's proofs run. The cases are 20 rounds of
+   a random encoding of each form of each such
    instruction: random registers, extended ones included, immediates, VEX
    widths and ignored W bits, and the memory forms on [rsp + disp8], 16-byte
    aligned for the legacy SSE forms that require it, the SHA extensions'

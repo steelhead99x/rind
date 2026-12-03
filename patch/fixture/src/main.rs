@@ -1,5 +1,4 @@
-//! A QUIC handshake through quinn-proto, rustls, and rcgen on their `ring`
-//! features, which a `[patch.crates-io]` of ring moves onto rind.
+//! Consumers of ring and aws-lc-rs moved onto rind by `[patch.crates-io]`.
 
 use std::error::Error;
 use std::net::{Ipv6Addr, SocketAddr};
@@ -18,6 +17,137 @@ const SERVER: SocketAddr = SocketAddr::new(std::net::IpAddr::V6(Ipv6Addr::LOCALH
 const CLIENT: SocketAddr = SocketAddr::new(std::net::IpAddr::V6(Ipv6Addr::LOCALHOST), 4434);
 
 fn main() -> Result<(), Box<dyn Error>> {
+    s2n_packets()?;
+    jwt()?;
+    tls_handshake()?;
+    quic_handshake()
+}
+
+fn s2n_packets() -> Result<(), Box<dyn Error>> {
+    use s2n_codec::{Encoder, EncoderBuffer};
+    use s2n_quic_core::crypto::{HeaderKey, InitialKey as _, Key, RetryKey as _, scatter};
+    use s2n_quic_crypto::{initial::InitialKey, retry::RetryKey};
+
+    let (mut client, client_header) = InitialKey::new_client(b"connection id");
+    let (server, server_header) = InitialKey::new_server(b"connection id");
+    let message = b"initial payload";
+    let header = b"initial header";
+    let mut packet = vec![0; message.len() + client.tag_len()];
+    let mut encoder = EncoderBuffer::new(&mut packet);
+    encoder.write_slice(message);
+    client
+        .encrypt(0, header, &mut scatter::Buffer::new(encoder))
+        .map_err(|e| format!("s2n encrypt: {e:?}"))?;
+    let sample = &packet[..client_header.sealing_sample_len()];
+    assert_eq!(
+        client_header.sealing_header_protection_mask(sample),
+        server_header.opening_header_protection_mask(sample)
+    );
+    let mut tampered = packet.clone();
+    tampered[0] ^= 1;
+    assert!(server.decrypt(0, header, &mut tampered).is_err());
+    server
+        .decrypt(0, header, &mut packet)
+        .map_err(|e| format!("s2n decrypt: {e:?}"))?;
+    assert_eq!(&packet[..message.len()], message);
+
+    let tag = RetryKey::generate_tag(header);
+    RetryKey::validate(header, tag).map_err(|e| format!("s2n retry: {e:?}"))?;
+    assert!(RetryKey::validate(b"altered header", tag).is_err());
+    println!("s2n-quic Initial packet and Retry authenticated on rind");
+    Ok(())
+}
+
+fn jwt() -> Result<(), Box<dyn Error>> {
+    use aws_lc_rs::signature::{ECDSA_P256_SHA256_FIXED_SIGNING, EcdsaKeyPair, KeyPair};
+    use jsonwebtoken::{Algorithm, DecodingKey, EncodingKey, Header, Validation, decode, encode};
+
+    let alg = &ECDSA_P256_SHA256_FIXED_SIGNING;
+    let pkcs8 = EcdsaKeyPair::generate_pkcs8(alg, &aws_lc_rs::rand::SystemRandom::new())?;
+    let key = EcdsaKeyPair::from_pkcs8(alg, pkcs8.as_ref())?;
+    let claims = serde_json::json!({"sub": "patch fixture"});
+    let token = encode(
+        &Header::new(Algorithm::ES256),
+        &claims,
+        &EncodingKey::from_ec_der(pkcs8.as_ref()),
+    )?;
+    // Test the signature without depending on the wall clock.
+    let mut validation = Validation::new(Algorithm::ES256);
+    validation.required_spec_claims.clear();
+    validation.validate_exp = false;
+    let public = DecodingKey::from_ec_der(key.public_key().as_ref());
+    assert_eq!(
+        decode::<serde_json::Value>(&token, &public, &validation)?.claims,
+        claims
+    );
+    let altered = token.replacen(
+        token.split('.').nth(1).ok_or("missing JWT claims")?,
+        "e30",
+        1,
+    );
+    assert!(decode::<serde_json::Value>(&altered, &public, &validation).is_err());
+    println!("jsonwebtoken ES256 signed and verified on rind");
+    Ok(())
+}
+
+/// rustls's aws-lc-rs provider, with rustls-webpki's aws-lc-rs verifier, over X25519MLKEM768.
+fn tls_handshake() -> Result<(), Box<dyn Error>> {
+    use std::io::{Read, Write};
+
+    use rustls::crypto::CryptoProvider;
+    use rustls::crypto::aws_lc_rs::{default_provider, kx_group::X25519MLKEM768};
+    use rustls::{ClientConnection, ServerConnection};
+
+    let provider = Arc::new(CryptoProvider {
+        kx_groups: vec![X25519MLKEM768],
+        ..default_provider()
+    });
+    let cert = rcgen::generate_simple_self_signed(["localhost".to_owned()])?;
+    let key = PrivatePkcs8KeyDer::from(cert.signing_key.serialize_der());
+    let mut roots = RootCertStore::empty();
+    roots.add(cert.cert.der().clone())?;
+    let client_config = rustls::ClientConfig::builder_with_provider(provider.clone())
+        .with_safe_default_protocol_versions()?
+        .with_root_certificates(roots)
+        .with_no_client_auth();
+    let server_config = rustls::ServerConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()?
+        .with_no_client_auth()
+        .with_single_cert(vec![cert.cert.der().clone()], key.into())?;
+    let mut client = ClientConnection::new(Arc::new(client_config), "localhost".try_into()?)?;
+    let mut server = ServerConnection::new(Arc::new(server_config))?;
+
+    client.writer().write_all(b"ping")?;
+    let mut wire = Vec::new();
+    for _ in 0..8 {
+        wire.clear();
+        client.write_tls(&mut wire)?;
+        server.read_tls(&mut wire.as_slice())?;
+        server.process_new_packets()?;
+        wire.clear();
+        server.write_tls(&mut wire)?;
+        client.read_tls(&mut wire.as_slice())?;
+        client.process_new_packets()?;
+    }
+    if client.is_handshaking() || server.is_handshaking() {
+        return Err("TLS handshake did not complete".into());
+    }
+    let group = client
+        .negotiated_key_exchange_group()
+        .ok_or("no key exchange")?;
+    if group.name() != X25519MLKEM768.name() {
+        return Err(format!("negotiated {:?}", group.name()).into());
+    }
+    let mut received = [0; 4];
+    server.reader().read_exact(&mut received)?;
+    if &received != b"ping" {
+        return Err("TLS application data changed in transit".into());
+    }
+    println!("rustls aws-lc-rs provider handshake over X25519MLKEM768 completed on rind");
+    Ok(())
+}
+
+fn quic_handshake() -> Result<(), Box<dyn Error>> {
     let cert = rcgen::generate_simple_self_signed(["localhost".to_owned()])?;
     let key = PrivatePkcs8KeyDer::from(cert.signing_key.serialize_der());
     let server_config = ServerConfig::with_single_cert(vec![cert.cert.der().clone()], key.into())?;

@@ -27,6 +27,13 @@ on:
       - ".release-plz.toml"
       - ".github/workflows/release.yml"
   workflow_dispatch:
+    inputs:
+      # Where `main` stood before a release whose crates still need attesting,
+      # such as after a fix to this workflow; empty covers only main's head.
+      before:
+        description: Commit of main to release and attest the commits after
+        required: false
+        default: ""
 
 jobs:
   # The proofs gate no merge but gate a release: before a release PR's commit
@@ -57,7 +64,7 @@ jobs:
       - name: Wait for the proofs
         run: sh/release-proved.sh "$BEFORE"
         env:
-          BEFORE: ${{ github.event.before }}
+          BEFORE: ${{ github.event.before || inputs.before }}
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
 
@@ -84,7 +91,7 @@ jobs:
       # A GitHub App token, since the repository does not let GITHUB_TOKEN open
       # pull requests.
       - name: Generate GitHub token
-        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3
         id: generate-token
         with:
           client-id: ${{ secrets.APP_CLIENT_ID }}
@@ -102,8 +109,8 @@ jobs:
         run: nix develop --command just release "$BEFORE"
         env:
           # `main` before this push, so a release PR that landed mid-batch still
-          # publishes; empty when dispatched.
-          BEFORE: ${{ github.event.before }}
+          # publishes; a dispatch's `before`, empty by default.
+          BEFORE: ${{ github.event.before || inputs.before }}
           GITHUB_TOKEN: ${{ steps.generate-token.outputs.token }}
 
       # release-plz tags pyrind's version rather than publishing it, and does
@@ -123,6 +130,37 @@ jobs:
               echo "pyrind-commit=$commit" >>"$GITHUB_OUTPUT"
             fi
           done
+
+  # release-plz tags rind-openssl and creates its release, without the
+  # libraries, which build from the commit the tag names. Its own job, outside
+  # `release`, so a failed lookup holds back only rind-openssl's libraries.
+  openssl:
+    name: Find an unattached rind-openssl release
+    needs: release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      tag: ${{ steps.openssl.outputs.tag }}
+      commit: ${{ steps.openssl.outputs.commit }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/nix
+
+      - name: Find the release
+        id: openssl
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=$(nix develop --command sh/openssl-unreleased.sh)
+          echo "tag=$tag" >>"$GITHUB_OUTPUT"
+          if [[ -n "$tag" ]]; then
+            git fetch --quiet origin "refs/tags/$tag:refs/tags/$tag"
+            echo "commit=$(git rev-parse --verify "refs/tags/$tag^{commit}")" >>"$GITHUB_OUTPUT"
+          fi
 
   # crates.io keeps no provenance, so GitHub holds an attestation for each
   # .crate a release published, which `gh attestation verify` checks against
@@ -152,7 +190,7 @@ jobs:
           crates=$(nix develop --command sh/released-crates.sh "$BEFORE")
           echo "crates=$crates" >>"$GITHUB_OUTPUT"
         env:
-          BEFORE: ${{ github.event.before }}
+          BEFORE: ${{ github.event.before || inputs.before }}
 
   crates-attest:
     name: Attest crates
@@ -229,7 +267,8 @@ jobs:
           persist-credentials: false
           path: source
 
-      # The wheels come from pyrind's tag, which can predate this run's commit.
+      # The wheels come from pyrind's tag, which can predate this run's commit,
+      # so the provenance names the tag after the run's own ref.
       - name: Describe the build
         env:
           COMMIT: ${{ needs.release.outputs.pyrind-commit }}
@@ -314,3 +353,79 @@ jobs:
       - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
         with:
           skip-existing: true
+
+  openssl-libraries:
+    name: rind-openssl libraries
+    needs: openssl
+    if: needs.openssl.outputs.tag != ''
+    permissions:
+      contents: read
+    uses: ./.github/workflows/openssl-libraries.yml
+    with:
+      # The tag's commit, which a branch of the same name cannot shadow.
+      ref: ${{ needs.openssl.outputs.commit }}
+
+  # Attests and attaches the libraries the job above built, tested, and
+  # rebuilt bit for bit, with their SHA-256 sums, to the release release-plz
+  # created. SHA256SUMS goes last, which is how sh/openssl-unreleased.sh tells
+  # a complete release; a rerun after a partial one replaces what it holds.
+  openssl-release:
+    name: rind-openssl release
+    needs: [openssl, openssl-libraries]
+    runs-on: ubuntu-latest
+    environment: publish
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - name: Generate GitHub token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3
+        id: generate-token
+        with:
+          client-id: ${{ secrets.APP_CLIENT_ID }}
+          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+          permission-contents: write
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          path: source
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: rind-openssl-library-*
+          path: libraries
+          merge-multiple: true
+
+      - name: Check every library is here
+        working-directory: libraries
+        run: |
+          for library in rind_openssl-x86_64-unknown-linux-gnu.so \
+              rind_openssl-aarch64-unknown-linux-gnu.so rind_openssl-aarch64-apple-darwin.dylib; do
+            [[ -f "$library" ]] || { echo "::error::missing $library"; exit 1; }
+          done
+          sha256sum rind_openssl-* >../SHA256SUMS
+          cat ../SHA256SUMS
+
+      # The libraries come from rind-openssl's tag, which can predate this
+      # run's commit, so the provenance names the tag after the run's own ref.
+      - name: Describe the build
+        env:
+          COMMIT: ${{ needs.openssl.outputs.commit }}
+          REF: refs/tags/${{ needs.openssl.outputs.tag }}
+        run: source/sh/provenance.sh "$COMMIT" "$REF" >"$RUNNER_TEMP/provenance.json"
+
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: libraries/rind_openssl-*
+          predicate-type: https://slsa.dev/provenance/v1
+          predicate-path: ${{ runner.temp }}/provenance.json
+
+      - name: Attach the libraries
+        env:
+          GH_TOKEN: ${{ steps.generate-token.outputs.token }}
+          TAG: ${{ needs.openssl.outputs.tag }}
+        run: |
+          gh release upload "$TAG" libraries/rind_openssl-* --clobber --repo "$GITHUB_REPOSITORY"
+          gh release upload "$TAG" SHA256SUMS --clobber --repo "$GITHUB_REPOSITORY"

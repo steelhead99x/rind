@@ -1,6 +1,11 @@
 module
 public import Aeneas
 public import Rind.Core
+-- `FunsExternal` defines `der_to_fixed` as `Rind.Der`'s. Imported here, before
+-- this translation's types, since `@[discriminant]` names its instances
+-- outside any namespace, by the type's last component, and Lean numbers a
+-- name an import already holds, but not one two imports both define.
+public import Rind.Der.Funs
 public import Rind.X86_64.DigestAlgorithm
 public import Rind.X86_64.Simd
 @[expose] public section
@@ -32,6 +37,10 @@ opaque low.x86_64.p384_vg.MulBase : Type
 /-- The token proving the CPU runs pyca/verified-garbage's P-384 ECDSA
 verification, which no proof here covers. -/
 opaque low.x86_64.p384_vg.Verify : Type
+
+/-- The token proving the CPU runs the AVX-IFMA re-encoding of
+pyca/verified-garbage's X25519 and Ed25519, which no proof here covers. -/
+opaque low.x86_64.curve25519_avx_ifma.Curve25519AvxIfma : Type
 
 /-- The token proving the CPU has BMI2 and ADX. -/
 opaque low.x86_64.cpu.HaveBmi2Adx : Type

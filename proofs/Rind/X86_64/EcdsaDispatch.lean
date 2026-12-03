@@ -9,7 +9,7 @@ key's parser and verifier, through function pointers, and P-256's and
 P-384's key generation draws through a `dyn RandomSource`, none of which
 Aeneas can translate, so the translation stops below them and this file models
 the Rust above them for ECDSA on P-256 with SHA-256 and on P-384 with SHA-384,
-each with fixed-length signatures.
+each with fixed-length signatures, and verification with DER ones.
 `admin/prove` fails unless these quotes are still that Rust, so a change to
 it is a change to this model:
 
@@ -169,6 +169,40 @@ trait Encoding {
         output: &'a mut [u8],
         digest: &[u8],
     ) -> Result<&'a [u8], Error>;
+}
+
+impl Encoding for Asn1 {
+    fn verify<C: Curve, H: SignatureHash>(
+        key: &ecdsa::VerifyingKey<C>,
+        signature: &[u8],
+        message: &[u8],
+    ) -> Result<(), Error> {
+        key.verify_asn1::<H>(message, signature)
+    }
+
+    fn sign<'a, C: Curve, H: SignatureHash>(
+        key: &ecdsa::SigningKey<C>,
+        output: &'a mut [u8],
+        message: &[u8],
+    ) -> Result<&'a [u8], Error> {
+        key.sign_asn1::<H>(message, output)
+    }
+
+    fn verify_digest<C: Curve>(
+        key: &ecdsa::VerifyingKey<C>,
+        signature: &[u8],
+        digest: &[u8],
+    ) -> Result<(), Error> {
+        key.verify_asn1_digest(digest, signature)
+    }
+
+    fn sign_digest<'a, C: Curve, H: SignatureHash>(
+        key: &ecdsa::SigningKey<C>,
+        output: &'a mut [u8],
+        digest: &[u8],
+    ) -> Result<&'a [u8], Error> {
+        key.sign_asn1_digest::<H>(digest, output)
+    }
 }
 
 impl Encoding for Fixed {
@@ -632,6 +666,12 @@ impl KeyPair {
 
     pub static P384_SHA384_FIXED: SigningAlgorithm = ecdsa_signing(&verify::P384_SHA384_FIXED);
 
+    pub static P256_SHA256_ASN1: VerificationAlgorithm =
+        ecdsa_verification(CurveId::P256, HashId::Sha256, EcdsaEncoding::Asn1);
+
+    pub static P384_SHA384_ASN1: VerificationAlgorithm =
+        ecdsa_verification(CurveId::P384, HashId::Sha384, EcdsaEncoding::Asn1);
+
     pub static P256_SHA256_FIXED: VerificationAlgorithm =
         ecdsa_verification(CurveId::P256, HashId::Sha256, EcdsaEncoding::Fixed);
 
@@ -649,8 +689,10 @@ The model departs from the Rust in these ways, and adds no axiom:
   `Curve` impls for `P256` and `P384` with `generate_random_key` replaced by
   this model, so the translated ECDSA code over them runs the model.
 - A `VerificationAlgorithm` is its `parse`; `with_ecdsa!` gives
-  `verify::P256_SHA256_FIXED` `parse_ecdsa::<P256, Sha256, Fixed>`, and
-  `verify::P384_SHA384_FIXED` `parse_ecdsa::<P384, Sha384, Fixed>`. Its
+  `verify::P256_SHA256_FIXED` `parse_ecdsa::<P256, Sha256, Fixed>`,
+  `verify::P384_SHA384_FIXED` `parse_ecdsa::<P384, Sha384, Fixed>`,
+  `verify::P256_SHA256_ASN1` `parse_ecdsa::<P256, Sha256, Asn1>`, and
+  `verify::P384_SHA384_ASN1` `parse_ecdsa::<P384, Sha384, Asn1>`. Its
   `ecdsa`, which `PublicKey::new` copies into the key's `algorithm`, and its
   `decompress`, read only by `PublicKey::from_spki`, are left out.
 - A `Key::P256` whose `EcdsaVerifier`'s ops `parse::<Sha256, Fixed>` built is
@@ -658,7 +700,10 @@ The model departs from the Rust in these ways, and adds no axiom:
   calls those ops' `verify`, `Fixed::verify::<P256, Sha256>`, which is
   `VerifyingKey::verify::<Sha256>`, directly; likewise a `Key::P384` whose
   ops `parse::<Sha384, Fixed>` built is `Key.P384Sha384Fixed`, verified by
-  `VerifyingKey::verify::<Sha384>`: `parse` builds every
+  `VerifyingKey::verify::<Sha384>`. A key whose ops `parse::<Sha256, Asn1>`
+  or `parse::<Sha384, Asn1>` built is `Key.P256Sha256Asn1` or
+  `Key.P384Sha384Asn1`, verified by `Asn1::verify`, which is
+  `VerifyingKey::verify_asn1`: `parse` builds every
   `VerifyOps`, a clone keeps its ops, and they are read only through
   `ops.get()`. Every other key is `Other`, holding what `verify` does for it,
   and `ZeroableRef`, which holds the ops, is left out.
@@ -681,7 +726,8 @@ The model departs from the Rust in these ways, and adds no axiom:
   `Key` a clone builds, and every read of an `ops`.
 - `verify_digest`, `sign_digest`, `from_spki`, `to_spki`, and the `to_*`
   encoders, which no theorem here is about, are quoted only because they
-  share their `impl`, and are not modelled, nor are the ops they read.
+  share their `impl`, and are not modelled, nor are the ops they read. So
+  are `Asn1`'s `sign` and `sign_digest`: no `SigningAlgorithm` here signs DER.
   Neither are the clones, which compute no result here.
 - `.map(Signature)` is the identity: the translation's `Signature` is its
   `Buffer`. `Buffer::write` is `Rind.X86_64.SignatureBuffer`'s.
@@ -779,10 +825,12 @@ abbrev P384VerifyingKey :=
 
 /-- `Key`, whose P-256 verifier `parse::<Sha256, Fixed>` built is
 `P256Sha256Fixed`, and whose P-384 verifier `parse::<Sha384, Fixed>` built is
-`P384Sha384Fixed`. -/
+`P384Sha384Fixed`, and likewise for `Asn1`'s. -/
 inductive high.signature.ecdsa.Key where
   | P256Sha256Fixed (key : P256VerifyingKey)
   | P384Sha384Fixed (key : P384VerifyingKey)
+  | P256Sha256Asn1 (key : P256VerifyingKey)
+  | P384Sha384Asn1 (key : P384VerifyingKey)
   | Other (verify : Slice Std.U8 → Slice Std.U8 → Result (core.result.Result Unit error.Error))
 
 /-- `PublicKey`. -/
@@ -838,6 +886,50 @@ def high.signature.ecdsa.parse_ecdsa_p384_sha384_fixed (point : Slice Std.U8) :
 def high.signature.ecdsa.verify.P384_SHA384_FIXED : high.signature.ecdsa.VerificationAlgorithm :=
   ⟨high.signature.ecdsa.parse_ecdsa_p384_sha384_fixed⟩
 
+/-- `EcdsaVerifier::<P256>::parse::<Sha256, Asn1>`, whose ops' `verify` is
+`VerifyingKey::verify_asn1::<Sha256>`, as the `VerifyingKey` it holds. -/
+def high.signature.ecdsa.EcdsaVerifier.parse_p256_sha256_asn1 (point : Slice Std.U8) :
+    Result (core.result.Result P256VerifyingKey error.Error) := do
+  let r ← high.ecdsa.VerifyingKey.from_x962_uncompressed P256C point
+  match r with
+  | .Ok key => ok (.Ok key)
+  | .Err e => ok (.Err e)
+
+/-- `parse_ecdsa::<P256, Sha256, Asn1>`. -/
+def high.signature.ecdsa.parse_ecdsa_p256_sha256_asn1 (point : Slice Std.U8) :
+    Result (core.result.Result high.signature.ecdsa.Key error.Error) := do
+  let r ← high.signature.ecdsa.EcdsaVerifier.parse_p256_sha256_asn1 point
+  match r with
+  | .Ok key => ok (.Ok (.P256Sha256Asn1 key))
+  | .Err e => ok (.Err e)
+
+/-- The `verify::P256_SHA256_ASN1` static, whose parser is
+`parse_ecdsa::<P256, Sha256, Asn1>`. -/
+def high.signature.ecdsa.verify.P256_SHA256_ASN1 : high.signature.ecdsa.VerificationAlgorithm :=
+  ⟨high.signature.ecdsa.parse_ecdsa_p256_sha256_asn1⟩
+
+/-- `EcdsaVerifier::<P384>::parse::<Sha384, Asn1>`, whose ops' `verify` is
+`VerifyingKey::verify_asn1::<Sha384>`, as the `VerifyingKey` it holds. -/
+def high.signature.ecdsa.EcdsaVerifier.parse_p384_sha384_asn1 (point : Slice Std.U8) :
+    Result (core.result.Result P384VerifyingKey error.Error) := do
+  let r ← high.ecdsa.VerifyingKey.from_x962_uncompressed P384C point
+  match r with
+  | .Ok key => ok (.Ok key)
+  | .Err e => ok (.Err e)
+
+/-- `parse_ecdsa::<P384, Sha384, Asn1>`. -/
+def high.signature.ecdsa.parse_ecdsa_p384_sha384_asn1 (point : Slice Std.U8) :
+    Result (core.result.Result high.signature.ecdsa.Key error.Error) := do
+  let r ← high.signature.ecdsa.EcdsaVerifier.parse_p384_sha384_asn1 point
+  match r with
+  | .Ok key => ok (.Ok (.P384Sha384Asn1 key))
+  | .Err e => ok (.Err e)
+
+/-- The `verify::P384_SHA384_ASN1` static, whose parser is
+`parse_ecdsa::<P384, Sha384, Asn1>`. -/
+def high.signature.ecdsa.verify.P384_SHA384_ASN1 : high.signature.ecdsa.VerificationAlgorithm :=
+  ⟨high.signature.ecdsa.parse_ecdsa_p384_sha384_asn1⟩
+
 /-- `PublicKey::new`. -/
 def high.signature.ecdsa.PublicKey.new (algorithm : high.signature.ecdsa.VerificationAlgorithm)
     (point : Slice Std.U8) :
@@ -853,12 +945,14 @@ def high.signature.ecdsa.PublicKey.new (algorithm : high.signature.ecdsa.Verific
 
 /-- `PublicKey::verify`, whose P-256 verifier's `verify` is
 `VerifyingKey::verify::<Sha256>`, and P-384 verifier's
-`VerifyingKey::verify::<Sha384>`. -/
+`VerifyingKey::verify::<Sha384>`, or for `Asn1`, `verify_asn1`. -/
 def high.signature.ecdsa.PublicKey.verify (self : high.signature.ecdsa.PublicKey)
     (message signature : Slice Std.U8) : Result (core.result.Result Unit error.Error) :=
   match self.key with
   | .P256Sha256Fixed key => high.ecdsa.VerifyingKey.verify P256C Sha256Sig key message signature
   | .P384Sha384Fixed key => high.ecdsa.VerifyingKey.verify P384C Sha384Sig key message signature
+  | .P256Sha256Asn1 key => high.ecdsa.VerifyingKey.verify_asn1 P256C Sha256Sig key message signature
+  | .P384Sha384Asn1 key => high.ecdsa.VerifyingKey.verify_asn1 P384C Sha384Sig key message signature
   | .Other verify => verify message signature
 
 /-- `PublicKey`'s `AsRef<[u8]>`. -/

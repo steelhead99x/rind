@@ -45,13 +45,17 @@ on:
       - .cargo/config.toml
       - proofs/**
       - admin/prove
+      - admin/kernel-replay.lean
       - admin/prove-bytes
+      - admin/apple-bytes
+      - benchmarks/verified.toml
       - admin/simd-vectors.rs
       - admin/neon-vectors.rs
       - admin/avx512-vectors.rs
       - admin/upstream
       - admin/import-dalek
       - admin/dalek-closure
+      - admin/dalek-test
       - admin/import-mlkem-native
       - admin/import-vg
       - admin/import-vg-models
@@ -73,7 +77,7 @@ permissions:
 
 jobs:
   # Checks a dispatch's `jobs` and hands each job its part, which its `if:`
-  # reads; every other job needs it, so a run without `jobs` skips it and
+  # and its matrix's `exclude` read; every other job needs it, so a run without `jobs` skips it and
   # runs them all. A release takes any passing run on main
   # (sh/release-proved.sh), so `jobs` there fails the run.
   select:
@@ -81,6 +85,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       jobs: ${{ steps.select.outputs.jobs }}
+      exclude: ${{ steps.select.outputs.exclude }}
     steps:
       - if: github.ref == 'refs/heads/main'
         run: |
@@ -104,9 +109,11 @@ jobs:
 
   # Checks the bytes, which nothing caches, on every run: a release relies on
   # them as on the proofs (sh/release-proved.sh). On a push to main it also
-  # computes the key of each cached HOL Light check and the cosimulation,
-  # looking each up without downloading anything. The jobs below skip a check
-  # whose key main saved. The Lean proofs compute their own key in their job.
+  # computes the key of each cached HOL Light check, looking each up without
+  # downloading anything. The jobs below skip a check whose key main saved.
+  # The Lean proofs and the cosimulation compute their own key in their job:
+  # the cosimulation's depends on the runner's CPU, which checks the SHA
+  # extensions and, with AVX-512, the whole ZMM and opmask registers.
   keys:
     needs: select
     if: ${{ !cancelled() && (!inputs.jobs || contains(fromJSON(needs.select.outputs.jobs || '[]'), 'keys')) }}
@@ -116,11 +123,9 @@ jobs:
       hol-light-aarch64: ${{ steps.keys.outputs.hol-light-aarch64 }}
       hol-light-x86_64: ${{ steps.keys.outputs.hol-light-x86_64 }}
       hol-light-armv7: ${{ steps.keys.outputs.hol-light-armv7 }}
-      cosim: ${{ steps.keys.outputs.cosim }}
       hit-hol-light-aarch64: ${{ steps.hol-light-aarch64.outputs.cache-hit }}
       hit-hol-light-x86_64: ${{ steps.hol-light-x86_64.outputs.cache-hit }}
       hit-hol-light-armv7: ${{ steps.hol-light-armv7.outputs.cache-hit }}
-      hit-cosim: ${{ steps.cosim.outputs.cache-hit }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -138,9 +143,8 @@ jobs:
           nix develop .#hol-light --command bash -euo pipefail -c '
             admin/prove key hol-light aarch64
             admin/prove key hol-light x86_64
-            admin/prove key hol-light armv7
-            admin/prove key cosim'
-          for check in hol-light-aarch64 hol-light-x86_64 hol-light-armv7 cosim; do
+            admin/prove key hol-light armv7'
+          for check in hol-light-aarch64 hol-light-x86_64 hol-light-armv7; do
             key=$(<".tmp/prove/keys/$check")
             echo "$check=$key" >>"$GITHUB_OUTPUT"
           done
@@ -170,15 +174,6 @@ jobs:
         with:
           path: .tmp/prove/keys
           key: ${{ steps.keys.outputs.hol-light-armv7 }}
-          lookup-only: true
-
-      - name: Look up cosim
-        id: cosim
-        if: ${{ !cancelled() && steps.keys.outcome == 'success' }}
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: .tmp/prove/keys
-          key: ${{ steps.keys.outputs.cosim }}
           lookup-only: true
 
   # Each target's HOL Light proofs run in their own job, so the wall time is
@@ -234,13 +229,15 @@ jobs:
           check: hol-light x86_64
           key: ${{ needs.keys.outputs.hol-light-x86_64 }}
 
-  # armv7's proofs took 465 s on GitHub's runner, 245 s of them in the NEON
-  # SHA-512, after 12 minutes of build, so the job ran about 20 minutes.
+  # armv7's proofs took 1279 s on GitHub's runner, 629 s of them in the NEON
+  # X25519 and 255 s in the NEON SHA-512, after 12 minutes of build, so the
+  # job ran about 34 minutes. Its runs spread up to 1.65 times the median, so
+  # a slow runner takes about 56.
   hol-light-armv7:
     needs: [select, keys]
     if: ${{ !cancelled() && (!inputs.jobs || contains(fromJSON(needs.select.outputs.jobs || '[]'), 'hol-light-armv7')) && needs.keys.outputs.hit-hol-light-armv7 != 'true' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -254,8 +251,8 @@ jobs:
           key: ${{ needs.keys.outputs.hol-light-armv7 }}
 
   cosim:
-    needs: [select, keys]
-    if: ${{ !cancelled() && (!inputs.jobs || contains(fromJSON(needs.select.outputs.jobs || '[]'), 'cosim')) && needs.keys.outputs.hit-cosim != 'true' }}
+    needs: select
+    if: ${{ !cancelled() && (!inputs.jobs || contains(fromJSON(needs.select.outputs.jobs || '[]'), 'cosim')) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -265,10 +262,17 @@ jobs:
 
       - uses: ./.github/actions/nix
 
+      - name: Key
+        id: key
+        if: github.event_name == 'push'
+        run: |
+          key=$(nix develop .#hol-light --command admin/prove key cosim)
+          echo "key=$key" >>"$GITHUB_OUTPUT"
+
       - uses: ./.github/actions/prove
         with:
           check: cosim
-          key: ${{ needs.keys.outputs.cosim }}
+          key: ${{ steps.key.outputs.key }}
 
   # pyca/verified-garbage's code for each target against VG's Lean models,
   # on the runner's CPU and, for what it lacks, Intel SDE or qemu-aarch64.
@@ -337,10 +341,15 @@ jobs:
 
       - uses: ./.github/actions/nix
 
+      - name: Test the dalek proof checks
+        run: nix develop .#prove --command python3 admin/dalek-test
+
       - name: Key
         id: key
         if: github.event_name == 'push'
-        run: echo "key=$(nix develop .#prove --command admin/prove key lean)" >>"$GITHUB_OUTPUT"
+        run: |
+          key=$(nix develop .#prove --command admin/prove key lean)
+          echo "key=$key" >>"$GITHUB_OUTPUT"
 
       - uses: ./.github/actions/prove
         with:
@@ -360,16 +369,23 @@ jobs:
   # the 17 to 27-minute build plus the group's sections over four cores, 10 to
   # 22 minutes on the runners measured, and each group checks its family's
   # specs. ML-KEM's sections filled one runner's four cores for 28 minutes, so
-  # three groups share them. The slowest row took 50 minutes of the 90, which
-  # the runners' speed, up to 1.6 times as much between runs, makes room for.
-  # The driver prints each section's time.
+  # three groups share them. ML-DSA's are two groups, `mldsa.a`, ML-DSA-87's
+  # four sections, and `mldsa.b`, ML-DSA-65's three and ML-DSA-44's two, whose
+  # rows took 37 and 32 minutes on the runners (2026-12-02): the build, then
+  # about 7 minutes of sections, each at most 7.3. SLH-DSA's sets are two
+  # groups of three `f` and three `s` sets, whose rows took 35 and 40 minutes
+  # on the runners (2026-12-01): the build, then 16 to 17 minutes of sections,
+  # the slowest SHAKE-256f's at 15. The slowest row took 50 minutes of the 90,
+  # which the runners' speed, up to 1.6 times as much between runs, makes room
+  # for. The driver prints each section's time.
   spec-tests:
     needs: select
     if: ${{ !cancelled() && (!inputs.jobs || contains(fromJSON(needs.select.outputs.jobs || '[]'), 'spec-tests')) && github.event_name != 'push' }}
     strategy:
       fail-fast: false
       matrix:
-        group: [mlkem.a, mlkem.b, mlkem.c, digests, rest]
+        group: [mlkem.a, mlkem.b, mlkem.c, mldsa.a, mldsa.b, slhdsa.a, slhdsa.b, digests, rest]
+        exclude: ${{ fromJSON(needs.select.outputs.exclude || '{}')['spec-tests'] || fromJSON('[]') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:

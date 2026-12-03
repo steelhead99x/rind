@@ -9,6 +9,7 @@
 		id: string;
 		label: string;
 		detail: string;
+		aliases?: string[];
 	}
 	interface Props {
 		groups: { label: string; cpus: Option[] }[];
@@ -17,6 +18,8 @@
 	const { groups, libraries }: Props = $props();
 
 	const cpuIds = groups.flatMap((g) => g.cpus.map((c) => c.id));
+	// An earlier id an address may still hold, mapped to the CPU it names now.
+	const renamed = new Map(groups.flatMap((g) => g.cpus.flatMap((c) => (c.aliases ?? []).map((a) => [a, c.id] as const))));
 	const libIds = libraries.map((l) => l.id);
 	let cpu = $state(cpuIds[0]);
 	let libs = $state([...libIds]);
@@ -26,7 +29,8 @@
 	// Sets the view from the address, with the defaults for what it omits.
 	const read = () => {
 		const query = new URLSearchParams(location.search);
-		const picked = query.get("cpu");
+		const asked = query.get("cpu");
+		const picked = asked === null ? null : (renamed.get(asked) ?? asked);
 		cpu = picked !== null && cpuIds.includes(picked) ? picked : cpuIds[0];
 		// An empty list shows none; one naming no library this page has, such as
 		// a renamed one, shows them all rather than an empty table.

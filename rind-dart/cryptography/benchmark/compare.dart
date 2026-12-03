@@ -77,16 +77,16 @@ Future<void> main() async {
   });
 
   final edPair = await dart.ed25519().newKeyPair();
-  final ed25519Pair = ed25519.KeyPair.generate();
+  final edRind = ed25519.KeyPair.generate();
   await bench('Ed25519 sign 64 B', {
     for (final MapEntry(:key, :value) in backends.entries)
       key: () => value.ed25519().sign(message, keyPair: edPair),
-    'rind': () => ed25519Pair.sign(message),
+    'rind': () => edRind.sign(message),
   });
 
   final edSignature = await dart.ed25519().sign(message, keyPair: edPair);
-  final edVerifier = ed25519Pair.publicKey;
-  final edRindSignature = ed25519Pair.sign(message);
+  final edVerifier = edRind.publicKey;
+  final edRindSignature = edRind.sign(message);
   await bench('Ed25519 verify 64 B', {
     for (final MapEntry(:key, :value) in backends.entries)
       key: () => value.ed25519().verify(message, signature: edSignature),
@@ -94,22 +94,21 @@ Future<void> main() async {
   });
 
   // The Dart implementation has no ECDSA.
-  final ecdsaAlgorithm = rindCryptography.ecdsaP256(rindCryptography.sha256());
-  final ecdsaPair = await ecdsaAlgorithm.newKeyPair();
+  final p256 = rindCryptography.ecdsaP256(rindCryptography.sha256());
+  final ecdsaPair = await p256.newKeyPair();
   final ecdsaRind = ecdsa.KeyPair.generate(
     ecdsa.SigningAlgorithm.p256Sha256Fixed,
   );
   await bench('ECDSA P-256 sign 64 B', {
-    'rind_cryptography': () => ecdsaAlgorithm.sign(message, keyPair: ecdsaPair),
+    'rind_cryptography': () => p256.sign(message, keyPair: ecdsaPair),
     'rind': () => ecdsaRind.sign(message),
   });
 
-  final ecdsaSignature = await ecdsaAlgorithm.sign(message, keyPair: ecdsaPair);
+  final ecdsaSignature = await p256.sign(message, keyPair: ecdsaPair);
   final ecdsaVerifier = ecdsaRind.publicKey;
   final ecdsaRindSignature = ecdsaRind.sign(message);
   await bench('ECDSA P-256 verify 64 B', {
-    'rind_cryptography': () =>
-        ecdsaAlgorithm.verify(message, signature: ecdsaSignature),
+    'rind_cryptography': () => p256.verify(message, signature: ecdsaSignature),
     'rind': () => ecdsaVerifier.verify(message, ecdsaRindSignature),
   });
 }

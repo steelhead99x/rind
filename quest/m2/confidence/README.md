@@ -2,7 +2,7 @@
 
 ## Goal
 
-Every primitive, on every backend and CPU tier, has published test vectors, a differential fuzz target, a differential test, and a constant-time check that also catches variable-time instructions. Mutation testing shows the tests catch changes to rind's Rust. Mechanical checks guard what those cannot see: the assembly boundary, wiping, the portable backend, and the adapters' promises.
+Every primitive, on every backend and CPU tier, has published test vectors, a differential fuzz target, a differential test, and a constant-time check that also catches variable-time instructions. Mechanical checks guard what those cannot see: the assembly boundary, wiping, the portable backend, and the adapters' promises.
 
 ## Plan
 

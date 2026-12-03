@@ -6,7 +6,7 @@
 (* AES-CBC on AES-NI on x86_64, both directions, as rind's build emits it.   *)
 (* ========================================================================= *)
 
-needs "x86_64/aes_hw_spec.ml";;
+needs "x86_64/aes_hw_lib.ml";;
 
 (* admin/prove writes the function's object, as rind's release build emits
    it, to x86_64/aes_hw_cbc_encrypt.o: its whole section as .text, which has
@@ -1059,222 +1059,12 @@ let aes_hw_cbc_encrypt_mc = define_assert_from_elf
 
 let AES_HW_CBC_ENCRYPT_EXEC = X86_MK_EXEC_RULE aes_hw_cbc_encrypt_mc;;
 
-(* ------------------------------------------------------------------------- *)
-(* Blocks in memory.                                                         *)
-(* ------------------------------------------------------------------------- *)
-
-(* cbc_num f j m is the 16m bytes of the blocks f j, ..., f (j + m - 1) read
-   as a little-endian number, as memory holds them one after another. *)
-let cbc_num = define
- `(!f j. cbc_num (f:num->int128) j 0 = 0) /\
-  (!f j m. cbc_num f j (SUC m) = val(f j) + 2 EXP 128 * cbc_num f (j + 1) m)`;;
-
-let aes_key_num = new_definition
- `aes_key_num (ks:int128 list) = cbc_num (\i. EL i ks) 0 (LENGTH ks)`;;
-
-let ADD_MULT_EXP_EQ = prove
- (`!e x y x' y'. x < e /\ x' < e
-                 ==> (x + e * y = x' + e * y' <=> x = x' /\ y = y')`,
-  REPEAT STRIP_TAC THEN EQ_TAC THEN SIMP_TAC[] THEN DISCH_TAC THEN
-  SUBGOAL_THEN `(x + e * y) MOD e = (x' + e * y') MOD e /\
-                (x + e * y) DIV e = (x' + e * y') DIV e` MP_TAC THENL
-   [ASM_REWRITE_TAC[]; ALL_TAC] THEN
-  SUBGOAL_THEN `~(e = 0)` ASSUME_TAC THENL [ASM_ARITH_TAC; ALL_TAC] THEN
-  ONCE_REWRITE_TAC[ADD_SYM] THEN
-  ASM_SIMP_TAC[MOD_MULT_ADD; DIV_MULT_ADD; MOD_LT; DIV_LT; ADD_CLAUSES]);;
-
-let FORALL_LT_SUC_SPLIT = prove
- (`!P m. (!i. i < SUC m ==> P i) <=> P 0 /\ (!i. i < m ==> P(SUC i))`,
-  REPEAT GEN_TAC THEN EQ_TAC THENL
-   [REPEAT STRIP_TAC THEN FIRST_X_ASSUM MATCH_MP_TAC THEN ASM_ARITH_TAC;
-    STRIP_TAC THEN INDUCT_TAC THEN ASM_SIMP_TAC[LT_SUC; LT_0]]);;
-
-let READ_BYTES128_VAL = prove
- (`!(a:int64) s x. read (memory :> bytes128 a) s = x <=>
-                   read (memory :> bytes(a,16)) s = val(x:int128)`,
-  REPEAT GEN_TAC THEN REWRITE_TAC[READ_COMPONENT_COMPOSE; BYTES128_WBYTES] THEN
-  REWRITE_TAC[GSYM VAL_EQ; VAL_READ_WBYTES] THEN
-  CONV_TAC(ONCE_DEPTH_CONV DIMINDEX_CONV) THEN CONV_TAC NUM_REDUCE_CONV);;
-
-let READ_BLOCKS = prove
- (`!m (f:num->int128) j (a:int64) s.
-        read (memory :> bytes(a,16 * m)) s = cbc_num f j m <=>
-        !i. i < m ==> read (memory :> bytes128(word_add a (word(16 * i)))) s =
-                      f(j + i)`,
-  INDUCT_TAC THEN REWRITE_TAC[cbc_num; CONJUNCT1 LT; MULT_CLAUSES] THEN
-  REWRITE_TAC[READ_COMPONENT_COMPOSE; READ_BYTES_TRIVIAL] THEN
-  REPEAT GEN_TAC THEN
-  REWRITE_TAC[ARITH_RULE `16 * m + 16 = 16 + 16 * m`; READ_BYTES_COMBINE] THEN
-  REWRITE_TAC[ARITH_RULE `8 * 16 = 128`] THEN
-  W(MP_TAC o PART_MATCH (lhand o rand) ADD_MULT_EXP_EQ o lhand o snd) THEN
-  ANTS_TAC THENL
-   [MP_TAC(ISPEC `(f:num->int128) j` VAL_BOUND) THEN
-    MP_TAC(ISPECL [`a:int64`; `16`] READ_BYTES_BOUND) THEN
-    REWRITE_TAC[DIMINDEX_128] THEN CONV_TAC NUM_REDUCE_CONV THEN SIMP_TAC[];
-    DISCH_THEN SUBST1_TAC] THEN
-  REWRITE_TAC[GSYM READ_COMPONENT_COMPOSE] THEN
-  FIRST_X_ASSUM(fun th -> REWRITE_TAC[th]) THEN
-  REWRITE_TAC[GSYM READ_BYTES128_VAL] THEN
-  REWRITE_TAC[FORALL_LT_SUC_SPLIT] THEN
-  REWRITE_TAC[MULT_CLAUSES; ADD_CLAUSES; WORD_ADD_0] THEN
-  REWRITE_TAC[GSYM WORD_ADD_ASSOC; GSYM WORD_ADD;
-              ARITH_RULE `(j + 1) + i = SUC(j + i)`]);;
-let READ_KEY = prove
- (`!ks (a:int64) s.
-     read (memory :> bytes(a,16 * LENGTH ks)) s = aes_key_num ks <=>
-     !i. i < LENGTH ks
-         ==> read (memory :> bytes128(word_add a (word(16 * i)))) s = EL i ks`,
-  REWRITE_TAC[aes_key_num; READ_BLOCKS; ADD_CLAUSES]);;
-
-let rec SUCS_CONV tm = TRY_CONV (num_CONV THENC RAND_CONV SUCS_CONV) tm;;
-
-(* AES_EXPAND n: a key schedule of n round keys, as its elements. *)
-let aes_expand n =
-  let ks = `ks:int128 list` in
-  let lst = mk_list(map (fun i -> mk_comb(mk_comb(`EL:num->int128 list->int128`,
-                       mk_small_numeral i), ks)) (0--(n-1)), `:int128`) in
-  let len = mk_eq(`LENGTH(ks:int128 list)`, mk_small_numeral n) in
-  let eqth = prove(mk_imp(len, mk_eq(ks, lst)),
-    SPEC_TAC(ks,ks) THEN
-    GEN_TAC THEN CONV_TAC(LAND_CONV(RAND_CONV SUCS_CONV)) THEN
-    REWRITE_TAC[LENGTH_EQ_CONS; LENGTH_EQ_NIL] THEN
-    REWRITE_TAC[LEFT_IMP_EXISTS_THM; IMP_CONJ] THEN
-    REPEAT(REPEAT GEN_TAC THEN DISCH_THEN SUBST1_TAC) THEN
-    CONV_TAC(ONCE_DEPTH_CONV EL_CONV) THEN REFL_TAC) in
-  let th = UNDISCH eqth in
-  let dth = REWRITE_CONV[aes_hw_decrypt; HD; TL; BUTLAST; LAST; NOT_CONS_NIL;
-                         aes_hw_dec_rounds]
-              (list_mk_comb(`aes_hw_decrypt`, [lst; `x:int128`]))
-  and eth = REWRITE_CONV[aes_hw_encrypt; HD; TL; BUTLAST; LAST; NOT_CONS_NIL;
-                         aes_hw_rounds]
-              (list_mk_comb(`aes_hw_encrypt`, [lst; `x:int128`])) in
-  let d = TRANS (AP_THM (AP_TERM `aes_hw_decrypt` th) `x:int128`) dth
-  and e = TRANS (AP_THM (AP_TERM `aes_hw_encrypt` th) `x:int128`) eth in
-  GEN ks (DISCH len (CONJ (GEN `x:int128` d) (GEN `x:int128` e)));;
-
-let AES_EXPAND_11 = aes_expand 11;;
-let AES_EXPAND_13 = aes_expand 13;;
-let AES_EXPAND_15 = aes_expand 15;;
-
-let AES_EXPAND_TAC =
-  FIRST_ASSUM(fun th ->
-    FIRST(map (fun eth g -> REWRITE_TAC[MATCH_MP eth th] g)
-              [AES_EXPAND_11; AES_EXPAND_13; AES_EXPAND_15]));;
-
-(* With r IN {9,11,13} and LENGTH ks = r + 2 among the assumptions, splits
-   the goal into the three key sizes, with the key schedule read as its round
-   keys EL i ks and AES as its rounds. *)
-let KEY_CASES_TAC =
-  FIRST_X_ASSUM(fun th ->
-    if is_eq(concl th) && lhand(concl th) = `LENGTH(ks:int128 list)`
-    then REWRITE_TAC[GSYM th] THEN ASSUME_TAC th else failwith "") THEN
-  REWRITE_TAC[READ_KEY] THEN
-  FIRST_X_ASSUM(MP_TAC o check (can (term_match [] `(r:num) IN s`) o concl)) THEN
-  REWRITE_TAC[IN_INSERT; NOT_IN_EMPTY] THEN
-  DISCH_THEN(REPEAT_TCL DISJ_CASES_THEN SUBST_ALL_TAC) THEN
-  RULE_ASSUM_TAC(CONV_RULE NUM_REDUCE_CONV) THEN
-  ASM_REWRITE_TAC[] THEN
-  CONV_TAC(ONCE_DEPTH_CONV EXPAND_CASES_CONV) THEN
-  CONV_TAC NUM_REDUCE_CONV THEN REWRITE_TAC[WORD_ADD_0] THEN
-  AES_EXPAND_TAC;;
-
-(* Steps from state s(n-1) until the program counter is pc + target, naming
-   the states sn, s(n+1), ... *)
-let current_offset (asl,w) =
-  let s = rand w in
-  let pat = mk_eq(mk_comb(`read RIP`, s), `word(pc + k):int64`) in
-  let th = snd(find (fun (_,th) -> can (term_match [] pat) (concl th)) asl) in
-  dest_small_numeral(rand(rand(rand(concl th))));;
-
-let rec X86_STEPS_UNTIL_TAC execth target n (asl,w as g) =
-  if current_offset g = target then ALL_TAC g
-  else (X86_STEPS_TAC execth [n] THEN
-        X86_STEPS_UNTIL_TAC execth target (n + 1)) g;;
-(* SSE instructions write an XMM register's low 128 bits and keep the rest of
-   its YMM register, so the simulation tracks each YMM register whole, as an
-   unknown high half joined to the XMM value. *)
-let WORD_SUBWORD_JOIN_128 = prove
- (`(!(h:int128) (l:int128). word_subword (word_join h l:256 word) (0,128):int128 = l) /\
-   (!(h:int128) (l:int128). word_subword (word_join h l:256 word) (128,128):int128 = h)`,
-  CONV_TAC WORD_BLAST);;
-
-let XMM_YMMS =
-  [XMM0; XMM1; XMM2; XMM3; XMM4; XMM5; XMM6; XMM7;
-   XMM8; XMM9; XMM10; XMM11; XMM12; XMM13; XMM14; XMM15];;
-
-let YMM_OF_XMM = prove
- (`!(c:(x86state,256 word)component) s x.
-     read (c :> zerotop_128) s = x ==> ?h. read c s = word_join (h:int128) x`,
-  REPEAT GEN_TAC THEN
-  REWRITE_TAC[READ_COMPONENT_COMPOSE; zerotop_128; through; read] THEN
-  DISCH_THEN(SUBST1_TAC o SYM) THEN
-  EXISTS_TAC `word_subword (read (c:(x86state,256 word)component) (s:x86state)) (128,128):int128` THEN
-  CONV_TAC WORD_BLAST);;
-
-let XMM_OF_YMM = prove
- (`!(c:(x86state,256 word)component) s h x.
-     read c s = word_join (h:int128) x ==> read (c :> zerotop_128) s = x`,
-  REPEAT GEN_TAC THEN
-  REWRITE_TAC[READ_COMPONENT_COMPOSE; zerotop_128; through; read] THEN
-  DISCH_THEN SUBST1_TAC THEN CONV_TAC WORD_BLAST);;
-
-let ymm_regs =
-  [`YMM0`; `YMM1`; `YMM2`; `YMM3`; `YMM4`; `YMM5`; `YMM6`; `YMM7`;
-   `YMM8`; `YMM9`; `YMM10`; `YMM11`; `YMM12`; `YMM13`; `YMM14`; `YMM15`];;
-
-(* For the current state s, each YMM register gets an equation: its known XMM
-   value joined to a fresh high half, or a fresh value. *)
-let GHOST_YMMS_TAC (asl,w as g) =
-  let s = rand w in
-  let tac k ymm =
-    let xmm = List.nth [`XMM0`; `XMM1`; `XMM2`; `XMM3`; `XMM4`; `XMM5`; `XMM6`;
-                        `XMM7`; `XMM8`; `XMM9`; `XMM10`; `XMM11`; `XMM12`;
-                        `XMM13`; `XMM14`; `XMM15`] k in
-    let pat = mk_eq(mk_comb(mk_comb(`read:(x86state,int128)component->x86state->int128`, xmm), s),
-                    `x:int128`) in
-    let hv = mk_var("ymmh"^string_of_int k, `:int128`) in
-    let yv = mk_var("ymmv"^string_of_int k, `:256 word`) in
-    fun (asl,w as g) ->
-      try let th = snd(find (fun (_,th) -> can (term_match [] pat) (concl th)) asl) in
-          let th' = MATCH_MP YMM_OF_XMM (REWRITE_RULE XMM_YMMS th) in
-          X_CHOOSE_THEN (variant (freesl(w::map (concl o snd) asl)) hv) ASSUME_TAC th' g
-      with Failure _ ->
-        let ex = mk_exists(yv, mk_eq(list_mk_comb(`read:(x86state,256 word)component->x86state->256 word`, [ymm; s]), yv)) in
-        (SUBGOAL_THEN ex (X_CHOOSE_THEN (variant (freesl(w::map (concl o snd) asl)) yv) ASSUME_TAC)
-         THENL [MESON_TAC[]; ALL_TAC]) g in
-  EVERY (List.mapi tac ymm_regs) g;;
-
-(* The XMM values of the current state from its YMM equations. *)
-let XMMS_OF_YMMS_TAC (asl,w as g) =
-  let s = rand w in
-  let pat = mk_eq(mk_comb(`read (c:(x86state,256 word)component)`, s),
-                  `word_join (h:int128) (x:int128):256 word`) in
-  let ths = mapfilter (fun (_,th) ->
-     if can (term_match [] pat) (concl th)
-     then let c = rand(rator(lhs(concl th))) in
-          if mem c ymm_regs then MATCH_MP XMM_OF_YMM th else fail()
-     else fail()) asl in
-  MAP_EVERY (ASSUME_TAC o REWRITE_RULE(map SYM XMM_YMMS)) ths g;;
-
-let X86_XSTEPS_TAC execth snums =
-  MAP_EVERY (fun n ->
-    X86_STEPS_TAC execth [n] THEN
-    RULE_ASSUM_TAC(REWRITE_RULE[WORD_SUBWORD_JOIN_128])) snums;;
-
-let rec X86_XSTEPS_UNTIL_TAC execth target n (asl,w as g) =
-  if current_offset g = target then ALL_TAC g
-  else (X86_XSTEPS_TAC execth [n] THEN
-        X86_XSTEPS_UNTIL_TAC execth target (n + 1)) g;;
 (* Runs the code from the lemma's start to pc + target, for each key size. *)
 let STRAIGHT_TAC target =
   REWRITE_TAC[SOME_FLAGS] THEN REPEAT GEN_TAC THEN STRIP_TAC THEN
   KEY_CASES_TAC THEN ENSURES_INIT_TAC "s0" THEN GHOST_YMMS_TAC THEN
   X86_XSTEPS_UNTIL_TAC AES_HW_CBC_ENCRYPT_EXEC target 1 THEN
   XMMS_OF_YMMS_TAC THEN ENSURES_FINAL_STATE_TAC THEN ASM_REWRITE_TAC[];;
-
-let xmm_reg i = mk_const("XMM"^string_of_int i,[]);;
-let zmm_reg i = mk_const("ZMM"^string_of_int i,[]);;
-let read_s c = mk_comb(mk_icomb(`read:(x86state,A)component->x86state->A`, c), `s:x86state`);;
 
 (* The helpers that decrypt 2, 3, 4, 6 and 8 blocks in xmm2 to xmm9 under the
    key schedule at rcx, with eax its rounds, and return. *)
@@ -1305,25 +1095,6 @@ let DEC3 = time prove(helper_goal 0x8e0 0x94e 3, STRAIGHT_TAC 0x94e);;
 let DEC4 = time prove(helper_goal 0x950 0x9d8 4, STRAIGHT_TAC 0x9d8);;
 let DEC6 = time prove(helper_goal 0x9e0 0xab7 6, STRAIGHT_TAC 0xab7);;
 let DEC8 = time prove(helper_goal 0xac0 0xbc7 8, STRAIGHT_TAC 0xbc7);;
-let READ_BLOCKS_CONS = prove
- (`!m (f:num->int128) j (a:int64) s.
-        read (memory :> bytes(a,16 * (m + 1))) s = cbc_num f j (m + 1) <=>
-        read (memory :> bytes128 a) s = f j /\
-        read (memory :> bytes(word_add a (word 16),16 * m)) s =
-        cbc_num f (j + 1) m`,
-  REWRITE_TAC[READ_BLOCKS; GSYM ADD1; FORALL_LT_SUC_SPLIT] THEN
-  REWRITE_TAC[MULT_CLAUSES; ADD_CLAUSES; WORD_ADD_0] THEN
-  REWRITE_TAC[GSYM WORD_ADD_ASSOC; GSYM WORD_ADD;
-              ARITH_RULE `16 * i + 16 = 16 + 16 * i`;
-              ARITH_RULE `SUC(j + i) = (j + 1) + i`]);;
-
-let READ_BLOCKS_SNOC = prove
- (`!m (f:num->int128) j (a:int64) s.
-        read (memory :> bytes(a,16 * (m + 1))) s = cbc_num f j (m + 1) <=>
-        read (memory :> bytes(a,16 * m)) s = cbc_num f j m /\
-        read (memory :> bytes128 (word_add a (word(16 * m)))) s = f(j + m)`,
-  REWRITE_TAC[READ_BLOCKS; ARITH_RULE `i < m + 1 <=> i < m \/ i = m`] THEN
-  MESON_TAC[]);;
 
 (* SP 800-38A's CBC encryption of the blocks inp 0, inp 1, ... chained from
    iv: cbc_enc ks iv inp i is the ith ciphertext block. *)
@@ -1361,16 +1132,6 @@ let WORD_SUB_BLOCK = prove
                  word_sub x (word(16 * (i + 1)))`,
   REWRITE_TAC[ARITH_RULE `16 * (i + 1) = 16 * i + 16`; WORD_ADD] THEN
   CONV_TAC WORD_RULE);;
-(* ARITH_TAC over just the assumptions about numbers. *)
-let NUM_ASM_ARITH_TAC =
-  POP_ASSUM_LIST(fun ths ->
-    let ok th =
-      let c = concl th in
-      let c = if is_neg c then rand c else c in
-      frees c <> [] && forall (fun v -> type_of v = `:num`) (frees c) &&
-      (is_eq c || is_binary "<" c || is_binary "<=" c) &&
-      type_of(lhand c) = `:num` in
-    MAP_EVERY MP_TAC (filter ok ths)) THEN ARITH_TAC;;
 let ENC_LOOP_GOAL = `!key ks r buf n iv inp pc.
   r IN {9,11,13} /\ LENGTH ks = r + 2 /\ ~(n = 0) /\ 16 * n < 2 EXP 64 /\
   nonoverlapping (buf,16 * n) (key,16 * (r + 2)) /\
@@ -1384,11 +1145,11 @@ let ENC_LOOP_GOAL = `!key ks r buf n iv inp pc.
         read RAX s = word r /\ read R10 s = word r /\
         read (memory :> bytes(key,16 * (r + 2))) s = aes_key_num ks /\
         read XMM2 s = iv /\
-        read (memory :> bytes(buf,16 * n)) s = cbc_num inp 0 n)
+        read (memory :> bytes(buf,16 * n)) s = blocks_num inp 0 n)
    (\s. read RIP s = word(pc + 0x70) /\
         read RDX s = word 18446744073709551600 /\
         read XMM2 s = cbc_enc ks iv inp (n - 1) /\
-        read (memory :> bytes(buf,16 * n)) s = cbc_num (cbc_enc ks iv inp) 0 n)
+        read (memory :> bytes(buf,16 * n)) s = blocks_num (cbc_enc ks iv inp) 0 n)
    (MAYCHANGE [RIP; RAX; RCX; RDX; RSI; RDI] ,,
     MAYCHANGE [ZMM0; ZMM1; ZMM2; ZMM3] ,,
     MAYCHANGE SOME_FLAGS ,, MAYCHANGE [memory :> bytes(buf,16 * n)] ,,
@@ -1402,20 +1163,10 @@ let ENC_INV = `\i s.
         read RAX s = word r /\ read R10 s = word r /\
         read (memory :> bytes(key,16 * (r + 2))) s = aes_key_num ks /\
         read XMM2 s = (if i = 0 then iv else cbc_enc ks iv inp (i - 1)) /\
-        read (memory :> bytes(buf,16 * i)) s = cbc_num (cbc_enc ks iv inp) 0 i /\
+        read (memory :> bytes(buf,16 * i)) s = blocks_num (cbc_enc ks iv inp) 0 i /\
         read (memory :> bytes(word_add buf (word(16 * i)),16 * (n - i))) s =
-        cbc_num inp i (n - i)) /\
+        blocks_num inp i (n - i)) /\
        (read CF s <=> i = n)`;;
-(* The proofs below are scripts of tactics, each applied to the first goal
-   still open, as HOL Light's interactive e applies them. *)
-let prove_steps (tm,tacs) =
-  match rev_itlist (fun tac gs -> by (VALID tac) gs) tacs
-          (mk_goalstate([],tm)) with
-    (_,[],just) ->
-      let th = just null_inst [] in
-      if hyp th = [] && aconv (concl th) tm then th
-      else failwith "prove_steps: wrong theorem"
-  | _ -> failwith "prove_steps: unsolved goals";;
 
 (* SP 800-38A's CBC decryption of the blocks inp 0, inp 1, ... chained from
    iv: cbc_dec ks iv inp i is the ith plaintext block. *)
@@ -1429,47 +1180,6 @@ let AESDECLAST_XOR = prove
   REWRITE_TAC[aesdeclast] THEN CONV_TAC(TOP_DEPTH_CONV let_CONV) THEN
   REPEAT GEN_TAC THEN CONV_TAC WORD_BITWISE_RULE);;
 
-let READ_KEY_R = prove
- (`!ks (a:int64) s r.
-     LENGTH ks = r + 2 /\
-     read (memory :> bytes(a,16 * (r + 2))) s = aes_key_num ks
-     ==> !i. i < r + 2
-             ==> read (memory :> bytes128(word_add a (word(16 * i)))) s =
-                 EL i ks`,
-  MESON_TAC[READ_KEY]);;
-
-let read_value c s asl =
-  rhs(concl(snd(find (fun (_,th) ->
-    let t = concl th in
-    is_eq t && (let l = lhs t in
-                is_comb l && rand l = s && is_comb(rator l) &&
-                rand(rator l) = c)) asl)));;
-
-(* Splits on the key size and expands AES into rounds, keeping the key
-   schedule's region as it is, for proofs that call the helpers. *)
-let KEY_CASES_KEEP_TAC =
-  FIRST_X_ASSUM(MP_TAC o check (can (term_match [] `(r:num) IN s`) o concl)) THEN
-  REWRITE_TAC[IN_INSERT; NOT_IN_EMPTY] THEN
-  DISCH_THEN(REPEAT_TCL DISJ_CASES_THEN SUBST_ALL_TAC) THEN
-  FIRST_ASSUM(fun th ->
-    if is_eq(concl th) && lhand(concl th) = `LENGTH(ks:int128 list)`
-    then ASSUME_TAC(CONV_RULE(RAND_CONV NUM_REDUCE_CONV) th)
-    else failwith "") THEN
-  AES_EXPAND_TAC;;
-
-(* In the current state, the round keys from the key schedule's region. *)
-let KEY_READS_TAC (asl,w as g) =
-  let s = rand w in
-  let th = snd(find (fun (_,th) ->
-    can (term_match [] (subst [s,`s:x86state`]
-      `read (memory :> bytes (key,16 * (r + 2))) s = aes_key_num ks`)) (concl th)) asl) in
-  let r = lhand(rand(rand(rand(rand(lhand(lhs(concl th))))))) in
-  let lth = snd(find (fun (_,th) -> concl th =
-     mk_eq(`LENGTH(ks:int128 list)`, mk_binop `(+):num->num->num` r `2`)) asl) in
-  (MP_TAC(MATCH_MP READ_KEY_R (CONJ lth th)) THEN
-   CONV_TAC(LAND_CONV(NUM_REDUCE_CONV THENC EXPAND_CASES_CONV THENC
-                      NUM_REDUCE_CONV)) THEN
-   REWRITE_TAC[WORD_ADD_0] THEN STRIP_TAC) g;;
 let WORD_SUB_BLOCKS_END = prove
  (`!n. word_sub (word(16 * n)) (word(16 * (n + 1))):int64 =
        word 18446744073709551600`,
@@ -1484,7 +1194,7 @@ let ENC_LOOP = time prove_steps
    ENSURES_WHILE_PUP_TAC `n:num` `pc + 0x30` `pc + 0x6e` ENC_INV THEN
    ASM_REWRITE_TAC[] THEN REPEAT CONJ_TAC);
   (* Into the loop. *)
-  (REWRITE_TAC[MULT_CLAUSES; ADD_CLAUSES; SUB_0; WORD_ADD_0; cbc_num] THEN
+  (REWRITE_TAC[MULT_CLAUSES; ADD_CLAUSES; SUB_0; WORD_ADD_0; blocks_num] THEN
    REWRITE_TAC[READ_COMPONENT_COMPOSE; READ_BYTES_TRIVIAL] THEN
    ENSURES_INIT_TAC "s0" THEN ENSURES_FINAL_STATE_TAC THEN ASM_REWRITE_TAC[]);
   (* Block i. *)
@@ -1512,24 +1222,6 @@ let ENC_LOOP = time prove_steps
   (ENSURES_INIT_TAC "s0" THEN X86_STEPS_TAC AES_HW_CBC_ENCRYPT_EXEC [1] THEN
    ENSURES_FINAL_STATE_TAC THEN ASM_REWRITE_TAC[WORD_SUB_BLOCKS_END])
  ]);;
-let WORD_ZX_ROUNDS = prove
- (`!r. r IN {9,11,13}
-       ==> word_zx(word r:int32):int64 = word r /\
-           word_zx(word_zx(word r:int32):int64):int32 = word r /\
-           word_zx(word r:int32):int32 = word r`,
-  REWRITE_TAC[IN_INSERT; NOT_IN_EMPTY] THEN REPEAT STRIP_TAC THEN
-  ASM_REWRITE_TAC[] THEN CONV_TAC WORD_REDUCE_CONV);;
-
-let NONOVERLAPPING_KEY = prove
- (`!r (key:int64) x l.
-     r IN {9,11,13} /\ nonoverlapping (x,l) (key,256)
-     ==> nonoverlapping (x,l) (key,16 * (r + 2))`,
-  REWRITE_TAC[IN_INSERT; NOT_IN_EMPTY] THEN REPEAT STRIP_TAC THEN
-  ASM_REWRITE_TAC[] THEN CONV_TAC NUM_REDUCE_CONV THEN NONOVERLAPPING_TAC);;
-
-let VAL_WORD_BLOCKS = prove
- (`!n. 16 * n < 2 EXP 64 ==> val(word(16 * n):int64) = 16 * n`,
-  SIMP_TAC[VAL_WORD; DIMINDEX_64; MOD_LT]);;
 
 let ENC_CORE_GOAL = `!key ks r buf n iv inp ivec enc pc.
   r IN {9,11,13} /\ LENGTH ks = r + 2 /\ 16 * n < 2 EXP 64 /\
@@ -1547,9 +1239,9 @@ let ENC_CORE_GOAL = `!key ks r buf n iv inp ivec enc pc.
         read (memory :> bytes32(word_add key (word 240))) s = word r /\
         read (memory :> bytes(key,16 * (r + 2))) s = aes_key_num ks /\
         read (memory :> bytes128 ivec) s = iv /\
-        read (memory :> bytes(buf,16 * n)) s = cbc_num inp 0 n)
+        read (memory :> bytes(buf,16 * n)) s = blocks_num inp 0 n)
    (\s. read RIP s = word(pc + 0x870) /\
-        read (memory :> bytes(buf,16 * n)) s = cbc_num (cbc_enc ks iv inp) 0 n /\
+        read (memory :> bytes(buf,16 * n)) s = blocks_num (cbc_enc ks iv inp) 0 n /\
         read (memory :> bytes128 ivec) s =
           (if n = 0 then iv else cbc_enc ks iv inp (n - 1)))
    (MAYCHANGE [RIP; RAX; RCX; RDX; RSI; RDI; R10; R11] ,,
@@ -1557,46 +1249,9 @@ let ENC_CORE_GOAL = `!key ks r buf n iv inp ivec enc pc.
     MAYCHANGE SOME_FLAGS ,,
     MAYCHANGE [memory :> bytes(buf,16 * n); memory :> bytes(ivec,16)] ,,
     MAYCHANGE [events])`;;
-let READ_BYTES_0 = prove
- (`!(a:int64) s. read (memory :> bytes(a,0)) s = 0`,
-  REWRITE_TAC[READ_COMPONENT_COMPOSE; READ_BYTES_TRIVIAL]);;
-
-(* Ghosts the YMM registers that have no YMM equation in the current state,
-   as after a call whose lemma speaks of their XMM values. *)
-let REGHOST_YMMS_TAC (asl,w as g) =
-  let s = rand w in
-  let has_ymm ymm =
-    exists (fun (_,th) ->
-      let c = concl th in
-      is_eq c && (let l = lhs c in
-                  is_comb l && rand l = s && is_comb(rator l) &&
-                  rand(rator l) = ymm)) asl in
-  let tac k ymm =
-    let xmm = List.nth [`XMM0`; `XMM1`; `XMM2`; `XMM3`; `XMM4`; `XMM5`; `XMM6`;
-                        `XMM7`; `XMM8`; `XMM9`; `XMM10`; `XMM11`; `XMM12`;
-                        `XMM13`; `XMM14`; `XMM15`] k in
-    let pat = mk_eq(mk_comb(mk_comb(`read:(x86state,int128)component->x86state->int128`, xmm), s),
-                    `x:int128`) in
-    let hv = mk_var("ymmh"^string_of_int k, `:int128`) in
-    let yv = mk_var("ymmv"^string_of_int k, `:256 word`) in
-    fun (asl,w as g) ->
-      if has_ymm ymm then ALL_TAC g else
-      try let th = snd(find (fun (_,th) -> can (term_match [] pat) (concl th)) asl) in
-          let th' = MATCH_MP YMM_OF_XMM (REWRITE_RULE XMM_YMMS th) in
-          X_CHOOSE_THEN (variant (freesl(w::map (concl o snd) asl)) hv) ASSUME_TAC th' g
-      with Failure _ ->
-        let ex = mk_exists(yv, mk_eq(list_mk_comb(`read:(x86state,256 word)component->x86state->256 word`, [ymm; s]), yv)) in
-        (SUBGOAL_THEN ex (X_CHOOSE_THEN (variant (freesl(w::map (concl o snd) asl)) yv) ASSUME_TAC)
-         THENL [MESON_TAC[]; ALL_TAC]) g in
-  EVERY (List.mapi tac ymm_regs) g;;
 
 (* The one-block path of the decryption tail, 0x704 to 0x727. *)
 let DEC1 = time prove(helper_goal 0x704 0x727 1, STRAIGHT_TAC 0x727);;
-let READ_BLOCKS_0 = prove
- (`!m (f:num->int128) (a:int64) s.
-        read (memory :> bytes(a,16 * m)) s = cbc_num f 0 m <=>
-        !i. i < m ==> read (memory :> bytes128(word_add a (word(16 * i)))) s = f i`,
-  REWRITE_TAC[READ_BLOCKS; ADD_CLAUSES]);;
 
 let ENC_SUB_GOAL = `!buf n key ks r ivec iv inp enc pc stackpointer returnaddress.
   r IN {9,11,13} /\ LENGTH ks = r + 2 /\ 16 * n < 2 EXP 64 /\
@@ -1630,7 +1285,7 @@ let ENC_CORE = time prove
  (ENC_CORE_GOAL,
   REWRITE_TAC[SOME_FLAGS] THEN REPEAT GEN_TAC THEN STRIP_TAC THEN
   ASM_CASES_TAC `n = 0` THENL
-   [FIRST_X_ASSUM SUBST_ALL_TAC THEN REWRITE_TAC[MULT_CLAUSES; cbc_num; READ_BYTES_0] THEN
+   [FIRST_X_ASSUM SUBST_ALL_TAC THEN REWRITE_TAC[MULT_CLAUSES; blocks_num; READ_BYTES_0] THEN
     ENSURES_INIT_TAC "s0" THEN X86_STEPS_TAC AES_HW_CBC_ENCRYPT_EXEC (1--2) THEN
     ENSURES_FINAL_STATE_TAC THEN ASM_REWRITE_TAC[];
     ALL_TAC] THEN
@@ -1656,7 +1311,7 @@ let AES_HW_CBC_ENCRYPT_ENCRYPT_SUBROUTINE_CORRECT = time prove
   REWRITE_TAC[ALL; C_ARGUMENTS; MAYCHANGE_REGS_AND_FLAGS_PERMITTED_BY_ABI] THEN
   REPEAT GEN_TAC THEN STRIP_TAC THEN
   ENSURES_INIT_TAC "s0" THEN
-  SUBGOAL_THEN `read (memory :> bytes(buf,16 * n)) s0 = cbc_num inp 0 n /\
+  SUBGOAL_THEN `read (memory :> bytes(buf,16 * n)) s0 = blocks_num inp 0 n /\
                 read (memory :> bytes(key,16 * (r + 2))) s0 = aes_key_num ks`
    STRIP_ASSUME_TAC THENL
    [REWRITE_TAC[READ_BLOCKS_0] THEN CONJ_TAC THENL
@@ -1671,27 +1326,6 @@ let AES_HW_CBC_ENCRYPT_ENCRYPT_SUBROUTINE_CORRECT = time prove
   X86_BIGSTEP_TAC AES_HW_CBC_ENCRYPT_EXEC "s1" THEN
   X86_STEPS_TAC AES_HW_CBC_ENCRYPT_EXEC [2] THEN
   ENSURES_FINAL_STATE_TAC THEN ASM_REWRITE_TAC[GSYM READ_BLOCKS_0; ETA_AX]);;
-(* The decryption's frame: rsp aligned down to 16 below the saved rbp, whose
-   call slot lies in the 48 bytes below the return address. *)
-let WORD_AND_NOT_SUB_16 = prove
- (`!x m:int64. word_and x (word_not m) = word_sub x (word_and x m)`,
-  BITBLAST_TAC);;
-
-let VAL_ALIGN_16 = prove
- (`!x:int64. val(word_and x (word 18446744073709551600)) = val x - val x MOD 16`,
-  GEN_TAC THEN
-  SUBGOAL_THEN `word 18446744073709551600:int64 = word_not(word(2 EXP 4 - 1))` SUBST1_TAC THENL
-   [CONV_TAC NUM_REDUCE_CONV THEN CONV_TAC WORD_REDUCE_CONV;
-    REWRITE_TAC[WORD_AND_NOT_SUB_16; VAL_WORD_SUB_CASES; VAL_WORD_AND_MASK_WORD] THEN
-    CONV_TAC NUM_REDUCE_CONV THEN REWRITE_TAC[MOD_LE]]);;
-
-let WORD_ALIGN_16 = prove
- (`!x:int64. word_and x (word 18446744073709551600) = word_sub x (word(val x MOD 16))`,
-  GEN_TAC THEN
-  REWRITE_TAC[GSYM VAL_EQ; VAL_ALIGN_16; VAL_WORD_SUB_CASES; VAL_WORD; DIMINDEX_64] THEN
-  SUBGOAL_THEN `val(x:int64) MOD 16 MOD 2 EXP 64 = val x MOD 16` SUBST1_TAC THENL
-   [MATCH_MP_TAC MOD_LT THEN MP_TAC(SPECL [`val(x:int64)`; `16`] MOD_LT_EQ) THEN ARITH_TAC;
-    REWRITE_TAC[MOD_LE]]);;
 
 let ALIGN_SLOT = prove
  (`!stackpointer:int64. ?t. t < 16 /\
@@ -1705,22 +1339,6 @@ let ALIGN_SLOT = prove
    [EXPAND_TAC "t" THEN REWRITE_TAC[MOD_LT_EQ] THEN ARITH_TAC; ALL_TAC] THEN
   ASM_REWRITE_TAC[] THEN
   ASM_SIMP_TAC[WORD_SUB; LT_IMP_LE] THEN CONV_TAC WORD_RULE);;
-(* The decryption's state after its frame is set up, at 0x654 (the tails of
-   one to five blocks) and 0x566 (six or seven): blocks 0 to j - 1 are done,
-   m blocks remain from j, and xmm10 holds the block that chains into j. *)
-let READ_BLOCKS_SPLIT = prove
- (`!j m (f:num->int128) (a:int64) s.
-     read (memory :> bytes(a,16 * (j + m))) s = cbc_num f 0 (j + m) <=>
-     read (memory :> bytes(a,16 * j)) s = cbc_num f 0 j /\
-     read (memory :> bytes(word_add a (word(16 * j)),16 * m)) s = cbc_num f j m`,
-  REWRITE_TAC[READ_BLOCKS; ADD_CLAUSES] THEN
-  REWRITE_TAC[GSYM WORD_ADD_ASSOC; GSYM WORD_ADD; GSYM LEFT_ADD_DISTRIB] THEN
-  REPEAT GEN_TAC THEN EQ_TAC THEN REPEAT STRIP_TAC THENL
-   [FIRST_X_ASSUM MATCH_MP_TAC THEN ASM_ARITH_TAC;
-    FIRST_X_ASSUM MATCH_MP_TAC THEN ASM_ARITH_TAC;
-    ASM_CASES_TAC `i < j` THEN ASM_SIMP_TAC[] THEN
-    FIRST_X_ASSUM(MP_TAC o SPEC `i - j:num`) THEN
-    ANTS_TAC THENL [ASM_ARITH_TAC; ASM_SIMP_TAC[ARITH_RULE `~(i < j) ==> j + i - j = i`]]]);;
 
 let DFRAME = `MAYCHANGE [RIP; RSP; RAX; RCX; RDX; RSI; RDI; RBP; R10; R11] ,,
     MAYCHANGE [ZMM0; ZMM1; ZMM2; ZMM3; ZMM4; ZMM5; ZMM6; ZMM7;
@@ -1744,7 +1362,7 @@ let DHYP = `r IN {9,11,13} /\ LENGTH (ks:int128 list) = r + 2 /\ 16 * n < 2 EXP 
 
 let DFIN = `\s. read RIP s = word(pc + 0x870) /\
     read RSP s = stackpointer /\ read RBP s = rbp0 /\
-    read (memory :> bytes(buf,16 * n)) s = cbc_num (cbc_dec ks iv inp) 0 n /\
+    read (memory :> bytes(buf,16 * n)) s = blocks_num (cbc_dec ks iv inp) 0 n /\
     read (memory :> bytes128 ivec) s = inp(n - 1)`;;
 
 let dgoal hyp pre =
@@ -1769,8 +1387,8 @@ let TAIL_A_GOAL = dgoal
   read RSI s = word_add buf (word(16 * j)) /\
   read RDX s = word(16 * m) /\
   read XMM10 s = (if j = 0 then iv else inp(j - 1)) /\
-  read (memory :> bytes(buf,16 * j)) s = cbc_num (cbc_dec ks iv inp) 0 j /\
-  read (memory :> bytes(word_add buf (word(16 * j)),16 * m)) s = cbc_num inp j m`;;
+  read (memory :> bytes(buf,16 * j)) s = blocks_num (cbc_dec ks iv inp) 0 j /\
+  read (memory :> bytes(word_add buf (word(16 * j)),16 * m)) s = blocks_num inp j m`;;
 
 let TAIL_B_GOAL = dgoal
  `j + m = n /\ 6 <= m /\ m <= 7`
@@ -1784,19 +1402,13 @@ let TAIL_B_GOAL = dgoal
   read XMM5 s = inp(j + 3) /\ read XMM6 s = inp(j + 4) /\ read XMM7 s = inp(j + 5) /\
   read XMM11 s = inp j /\ read XMM12 s = inp(j + 1) /\ read XMM13 s = inp(j + 2) /\
   read XMM14 s = inp(j + 3) /\ read XMM15 s = inp(j + 4) /\
-  read (memory :> bytes(buf,16 * j)) s = cbc_num (cbc_dec ks iv inp) 0 j /\
-  read (memory :> bytes(word_add buf (word(16 * j)),16 * m)) s = cbc_num inp j m`;;
-(* For the tails: the m remaining blocks from j as single blocks at the
-   addresses the simulation forms, and the reverse for the written ones. *)
-let BLOCKS_EXPAND_CONV =
-  REWRITE_CONV[READ_BLOCKS] THENC
-  ONCE_DEPTH_CONV EXPAND_CASES_CONV THENC NUM_REDUCE_CONV THENC
-  REWRITE_CONV[WORD_ADD_0; GSYM WORD_ADD_ASSOC; GSYM WORD_ADD; ADD_CLAUSES];;
+  read (memory :> bytes(buf,16 * j)) s = blocks_num (cbc_dec ks iv inp) 0 j /\
+  read (memory :> bytes(word_add buf (word(16 * j)),16 * m)) s = blocks_num inp j m`;;
 
 let TAIL_BLOCKS_TAC =
   FIRST_X_ASSUM(MP_TAC o check (fun th -> can (term_match []
     `read (memory :> bytes(word_add buf (word(16 * j)),16 * m)) s =
-     cbc_num inp j m`) (concl th))) THEN
+     blocks_num inp j m`) (concl th))) THEN
   CONV_TAC(LAND_CONV BLOCKS_EXPAND_CONV) THEN STRIP_TAC;;
 
 let PRED_ADD = ARITH_RULE
@@ -1820,13 +1432,9 @@ let TAIL_FINAL_TAC =
   REWRITE_TAC[READ_BLOCKS_SPLIT; PRED_ADD] THEN
   CONV_TAC(ONCE_DEPTH_CONV(fun t ->
     if can (term_match [] `read (memory :> bytes(word_add buf (word(16 * j)),16 * m)) s =
-                            cbc_num f j m`) t
+                            blocks_num f j m`) t
     then BLOCKS_EXPAND_CONV t else failwith "")) THEN
   ASM_REWRITE_TAC[cbc_dec; ADD_EQ_0; ARITH_EQ; ADD_SUB; PRED_ADD];;
-
-let next_index (asl,w) =
-  let s = fst(dest_var(rand w)) in
-  int_of_string(String.sub s 1 (String.length s - 1)) + 1;;
 
 let TAIL_PATH_TAC callpc lemma nb =
   ENSURES_INIT_TAC "s0" THEN TAIL_BLOCKS_TAC THEN GHOST_YMMS_TAC THEN
@@ -1834,11 +1442,6 @@ let TAIL_PATH_TAC callpc lemma nb =
   (fun g -> CALL_TAC lemma nb ("s"^string_of_int(next_index g)) g) THEN
   (fun g -> X86_XSTEPS_UNTIL_TAC AES_HW_CBC_ENCRYPT_EXEC 0x870 (next_index g) g) THEN
   TAIL_FINAL_TAC;;
-let WORD_NUM_REDUCE_CONV =
-  DEPTH_CONV(fun t ->
-    if is_comb t && is_const(rator t) && fst(dest_const(rator t)) = "word" &&
-       is_binary "*" (rand t) && is_numeral(lhand(rand t)) && is_numeral(rand(rand t))
-    then RAND_CONV NUM_REDUCE_CONV t else failwith "");;
 
 let TAIL_A = time prove
  (TAIL_A_GOAL,
@@ -1881,8 +1484,8 @@ let GROUP_PRE = `\s. bytes_loaded s (word pc) aes_hw_cbc_encrypt_mc /\
     read XMM11 s = inp j /\ read XMM12 s = inp(j + 1) /\ read XMM13 s = inp(j + 2) /\
     read XMM14 s = inp(j + 3) /\ read XMM15 s = inp(j + 4) /\
     read XMM10 s = (if j = 0 then iv else inp(j - 1)) /\
-    read (memory :> bytes(buf,16 * j)) s = cbc_num (cbc_dec ks iv inp) 0 j /\
-    read (memory :> bytes(word_add buf (word(16 * j)),16 * m)) s = cbc_num inp j m`;;
+    read (memory :> bytes(buf,16 * j)) s = blocks_num (cbc_dec ks iv inp) 0 j /\
+    read (memory :> bytes(word_add buf (word(16 * j)),16 * m)) s = blocks_num inp j m`;;
 
 let GROUP_GOAL = list_mk_forall
  ([`key:int64`; `ks:int128 list`; `r:num`; `buf:int64`; `n:num`; `j:num`; `m:num`;
@@ -1913,36 +1516,10 @@ let GROUP_GOAL = list_mk_forall
           read XMM14 s = inp((if 14 <= m then j + 8 else j) + 3) /\
           read XMM15 s = inp((if 14 <= m then j + 8 else j) + 4) /\
           read (memory :> bytes(buf,16 * (j + 7))) s =
-            cbc_num (cbc_dec ks iv inp) 0 (j + 7) /\
+            blocks_num (cbc_dec ks iv inp) 0 (j + 7) /\
           read (memory :> bytes(word_add buf (word(16 * (j + 7))),16 * (m - 7))) s =
-            cbc_num inp (j + 7) (m - 7)`;
+            blocks_num inp (j + 7) (m - 7)`;
      GFRAME]));;
-
-let READ_BLOCKS_SPLIT_GEN = prove
- (`!k l (f:num->int128) j (a:int64) s.
-     read (memory :> bytes(a,16 * (k + l))) s = cbc_num f j (k + l) <=>
-     read (memory :> bytes(a,16 * k)) s = cbc_num f j k /\
-     read (memory :> bytes(word_add a (word(16 * k)),16 * l)) s = cbc_num f (j + k) l`,
-  REWRITE_TAC[READ_BLOCKS] THEN
-  REWRITE_TAC[GSYM WORD_ADD_ASSOC; GSYM WORD_ADD; GSYM LEFT_ADD_DISTRIB; GSYM ADD_ASSOC] THEN
-  REPEAT GEN_TAC THEN EQ_TAC THEN REPEAT STRIP_TAC THENL
-   [FIRST_X_ASSUM MATCH_MP_TAC THEN ASM_ARITH_TAC;
-    FIRST_X_ASSUM MATCH_MP_TAC THEN ASM_ARITH_TAC;
-    ASM_CASES_TAC `i < k` THEN ASM_SIMP_TAC[] THEN
-    FIRST_X_ASSUM(MP_TAC o SPEC `i - k:num`) THEN
-    ANTS_TAC THENL [ASM_ARITH_TAC; ASM_SIMP_TAC[ARITH_RULE `~(i < k) ==> k + i - k = i`]]]);;
-
-let BLOCK_AT = prove
- (`!(a:int64) (f:num->int128) j m s q k.
-     read (memory :> bytes(word_add a (word(16 * j)),16 * m)) s = cbc_num f j m /\
-     j <= q /\ q + k < j + m
-     ==> read (memory :> bytes128(word_add a (word(16 * q + 16 * k)))) s = f(q + k)`,
-  REPEAT GEN_TAC THEN REWRITE_TAC[READ_BLOCKS] THEN STRIP_TAC THEN
-  FIRST_X_ASSUM(MP_TAC o SPEC `(q + k) - j:num`) THEN
-  ANTS_TAC THENL [ASM_ARITH_TAC; ALL_TAC] THEN
-  REWRITE_TAC[GSYM WORD_ADD_ASSOC; GSYM WORD_ADD] THEN
-  ASM_SIMP_TAC[ARITH_RULE `j <= q ==> 16 * j + 16 * ((q + k) - j) = 16 * q + 16 * k`;
-               ARITH_RULE `j <= q ==> j + ((q + k) - j) = q + k`]);;
 
 let VAL_GROUP_RDX = prove
  (`!m. 16 * m < 2 EXP 64 ==> val(word(16 * m - 112):int64) = 16 * m - 112`,
@@ -1972,7 +1549,7 @@ let PREFETCH = prove
 let GROUP_MEM_TAC =
   FIRST_X_ASSUM(MP_TAC o check (fun th -> can (term_match []
     `read (memory :> bytes(word_add buf (word(16 * j)),16 * m)) s =
-     cbc_num inp j m`) (concl th))) THEN
+     blocks_num inp j m`) (concl th))) THEN
   SUBGOAL_THEN `m = 8 + (m - 8)` (fun th -> GEN_REWRITE_TAC (LAND_CONV o ONCE_DEPTH_CONV) [th]) THENL
    [UNDISCH_TAC `8 <= m` THEN ARITH_TAC; ALL_TAC] THEN
   REWRITE_TAC[READ_BLOCKS_SPLIT_GEN] THEN
@@ -1986,7 +1563,7 @@ let GROUP_Q_TAC =
   MAP_EVERY (fun k ->
     FIRST_ASSUM(fun th ->
       if can (term_match [] `read (memory :> bytes(word_add buf (word(16 * j)),16 * m)) s =
-                             cbc_num inp j m`) (concl th)
+                             blocks_num inp j m`) (concl th)
       then MP_TAC(SPECL [`q:num`; mk_small_numeral k]
               (MATCH_MP (REWRITE_RULE[IMP_CONJ] BLOCK_AT) th))
       else failwith "") THEN
@@ -2004,7 +1581,7 @@ let RBP_Q_TAC =
 
 let BLOCKS7_CONV t =
   if can (term_match [] `read (memory :> bytes(word_add buf (word(16 * j)),16 * 7)) s =
-                          cbc_num f j 7`) t
+                          blocks_num f j 7`) t
   then BLOCKS_EXPAND_CONV t else failwith "";;
 
 let GROUP_FINAL_TAC =
@@ -2052,9 +1629,9 @@ let LOOP_POST = `\s. read RIP s = word(pc + 0x53e) /\
          read XMM11 s = inp(p + 1) /\ read XMM12 s = inp(p + 2) /\
          read XMM13 s = inp(p + 3) /\ read XMM14 s = inp(p + 4) /\
          read XMM15 s = inp(p + 5)) /\
-    read (memory :> bytes(buf,16 * p)) s = cbc_num (cbc_dec ks iv inp) 0 p /\
+    read (memory :> bytes(buf,16 * p)) s = blocks_num (cbc_dec ks iv inp) 0 p /\
     read (memory :> bytes(word_add buf (word(16 * p)),16 * (e + 1))) s =
-      cbc_num inp p (e + 1)`;;
+      blocks_num inp p (e + 1)`;;
 
 let LOOP_GOAL = list_mk_forall
  ([`key:int64`; `ks:int128 list`; `r:num`; `buf:int64`; `n:num`;
@@ -2075,16 +1652,6 @@ let RDX_NEXT = prove
   SUBGOAL_THEN `16 * (m - 8) - 112 = (16 * m - 112) - 128` SUBST1_TAC THENL
    [ASM_ARITH_TAC; ALL_TAC] THEN
   ASM_SIMP_TAC[WORD_SUB; ARITH_RULE `16 <= m ==> 128 <= 16 * m - 112`]);;
-
-let MOD8_LAST = prove
- (`!m. 8 <= m /\ m < 16 ==> m MOD 8 = m - 8`,
-  REPEAT STRIP_TAC THEN MATCH_MP_TAC MOD_UNIQ THEN EXISTS_TAC `1` THEN ASM_ARITH_TAC);;
-
-let MOD8_NEXT = prove
- (`!m. 16 <= m ==> (m - 8) MOD 8 = m MOD 8`,
-  REPEAT STRIP_TAC THEN
-  SUBGOAL_THEN `m = (m - 8) + 1 * 8` (fun th -> GEN_REWRITE_TAC (RAND_CONV o LAND_CONV) [th]) THENL
-   [ASM_ARITH_TAC; REWRITE_TAC[MOD_MULT_ADD]]);;
 
 let LOOP = time prove
  (LOOP_GOAL,
@@ -2134,7 +1701,7 @@ let LOOP = time prove
   RULE_ASSUM_TAC(REWRITE_RULE[GSYM WORD_ADD_ASSOC; GSYM WORD_ADD;
               ARITH_RULE `16 * (j + 7) + 16 = 16 * (j + 8)`]) THEN
   SUBGOAL_THEN `read (memory :> bytes(buf,16 * (j + 8))) s4 =
-                cbc_num (cbc_dec ks iv inp) 0 (j + 8)` ASSUME_TAC THENL
+                blocks_num (cbc_dec ks iv inp) 0 (j + 8)` ASSUME_TAC THENL
    [REWRITE_TAC[ARITH_RULE `j + 8 = (j + 7) + 1`; READ_BLOCKS_SNOC] THEN
     ASM_REWRITE_TAC[ADD_CLAUSES];
     ALL_TAC] THEN
@@ -2162,9 +1729,9 @@ let EXIT_GOAL = dgoal
        read XMM11 s = inp(p + 1) /\ read XMM12 s = inp(p + 2) /\
        read XMM13 s = inp(p + 3) /\ read XMM14 s = inp(p + 4) /\
        read XMM15 s = inp(p + 5)) /\
-  read (memory :> bytes(buf,16 * p)) s = cbc_num (cbc_dec ks iv inp) 0 p /\
+  read (memory :> bytes(buf,16 * p)) s = blocks_num (cbc_dec ks iv inp) 0 p /\
   read (memory :> bytes(word_add buf (word(16 * p)),16 * (e + 1))) s =
-    cbc_num inp p (e + 1)`;;
+    blocks_num inp p (e + 1)`;;
 
 let WORD_CLOSED_REDUCE_CONV =
   DEPTH_CONV(fun t ->
@@ -2194,7 +1761,7 @@ let P1_ADD = ARITH_RULE
 let EXIT_TAIL_TAC target lemma m (asl,w as g) =
   let s = rand w in
   (SUBGOAL_THEN (subst [s,`s:x86state`]
-     `read (memory :> bytes(buf,16 * (p + 1))) s = cbc_num (cbc_dec ks iv inp) 0 (p + 1)`)
+     `read (memory :> bytes(buf,16 * (p + 1))) s = blocks_num (cbc_dec ks iv inp) 0 (p + 1)`)
      ASSUME_TAC THENL
     [REWRITE_TAC[READ_BLOCKS_SNOC] THEN ASM_REWRITE_TAC[ADD_CLAUSES]; ALL_TAC] THEN
    MP_TAC(REWRITE_RULE[P1_ADD]
@@ -2206,7 +1773,6 @@ let EXIT_TAIL_TAC target lemma m (asl,w as g) =
    TRY(ANTS_TAC THENL [ASM_ARITH_TAC; ALL_TAC]) THEN
    X86_BIGSTEP_TAC AES_HW_CBC_ENCRYPT_EXEC ("s"^string_of_int(next_index g)) THEN
    ENSURES_FINAL_STATE_TAC THEN ASM_REWRITE_TAC[]) g;;
-
 
 let EXIT = prove(EXIT_GOAL,
   REWRITE_TAC[ALL; SOME_FLAGS] THEN REPEAT GEN_TAC THEN STRIP_TAC THEN
@@ -2228,3 +1794,464 @@ let EXIT = prove(EXIT_GOAL,
     EXIT_STEP_TAC 0x566 THEN EXIT_TAIL_TAC 0x566 TAIL_B 6;
     REWRITE_TAC[ARITH_RULE `(6 <= 6 <=> T) /\ (6 <= 7 <=> T)`] THEN
     EXIT_STEP_TAC 0x566 THEN EXIT_TAIL_TAC 0x566 TAIL_B 7]);;
+
+(* ------------------------------------------------------------------------- *)
+(* The decryption, whole: its frame, the one-block path, and the subroutine. *)
+(* ------------------------------------------------------------------------- *)
+
+(* The one-block decryption, from 0xc0 to the return at 0x870. *)
+let DEC_ONE_GOAL = `!key ks r buf iv x ivec pc.
+  r IN {9,11,13} /\ LENGTH (ks:int128 list) = r + 2 /\
+  nonoverlapping (buf:int64,16) (key:int64,16 * (r + 2)) /\
+  nonoverlapping (buf,16) (word pc,0xbc9) /\
+  nonoverlapping (buf,16) (ivec:int64,16) /\
+  nonoverlapping (ivec,16) (key,16 * (r + 2)) /\
+  nonoverlapping (ivec,16) (word pc,0xbc9)
+  ==> ensures x86
+   (\s. bytes_loaded s (word pc) aes_hw_cbc_encrypt_mc /\
+        read RIP s = word(pc + 0xc0) /\
+        read RDI s = buf /\ read RSI s = buf /\ read RDX s = word 16 /\
+        read RCX s = key /\ read R8 s = ivec /\ read R10 s = word r /\
+        read (memory :> bytes(key,16 * (r + 2))) s = aes_key_num ks /\
+        read (memory :> bytes128 ivec) s = iv /\
+        read (memory :> bytes128 buf) s = x)
+   (\s. read RIP s = word(pc + 0x870) /\
+        read (memory :> bytes128 buf) s = word_xor (aes_hw_decrypt ks x) iv /\
+        read (memory :> bytes128 ivec) s = x)
+   (MAYCHANGE [RIP; RCX; R10] ,,
+    MAYCHANGE [ZMM0; ZMM1; ZMM2; ZMM3; ZMM4] ,,
+    MAYCHANGE SOME_FLAGS ,,
+    MAYCHANGE [memory :> bytes(buf,16); memory :> bytes(ivec,16)] ,,
+    MAYCHANGE [events])`;;
+
+let DEC_ONE = time prove(DEC_ONE_GOAL,
+  REWRITE_TAC[SOME_FLAGS] THEN REPEAT GEN_TAC THEN STRIP_TAC THEN
+  KEY_CASES_TAC THEN ENSURES_INIT_TAC "s0" THEN GHOST_YMMS_TAC THEN
+  X86_XSTEPS_UNTIL_TAC AES_HW_CBC_ENCRYPT_EXEC 0x870 1 THEN
+  XMMS_OF_YMMS_TAC THEN ENSURES_FINAL_STATE_TAC THEN ASM_REWRITE_TAC[]);;
+
+(* The frame's slot below the saved rbp lies in the 48 bytes under the stack
+   pointer, as does the saved rbp itself. *)
+let FP_SLOT = prove
+ (`!stk:int64.
+     contained (word_sub (word_and (word_sub (word_sub stk (word 8)) (word 16))
+                                   (word 18446744073709551600)) (word 8),8)
+               (word_sub stk (word 48),48) /\
+     contained (word_add stk (word 18446744073709551608),8)
+               (word_sub stk (word 48),48)`,
+  GEN_TAC THEN CONJ_TAC THEN MATCH_MP_TAC SUB_CONTAINED THENL
+   [X_CHOOSE_THEN `t:num` STRIP_ASSUME_TAC (SPEC `stk:int64` ALIGN_SLOT) THEN
+    EXISTS_TAC `16 - t` THEN ASM_REWRITE_TAC[] THEN
+    CONJ_TAC THENL [CONV_TAC WORD_RULE; ASM_ARITH_TAC];
+    EXISTS_TAC `40` THEN CONV_TAC NUM_REDUCE_CONV THEN
+    SUBGOAL_THEN `word 18446744073709551608:int64 = word_neg(word 8)` SUBST1_TAC THENL
+     [CONV_TAC WORD_REDUCE_CONV; CONV_TAC WORD_RULE]]);;
+
+(* The two stack slots the frame writes are disjoint. *)
+let FP_SLOTS = prove
+ (`!stk:int64.
+     nonoverlapping
+       (word_sub (word_and (word_sub (word_sub stk (word 8)) (word 16))
+                           (word 18446744073709551600)) (word 8),8)
+       (word_add stk (word 18446744073709551608),8)`,
+  GEN_TAC THEN X_CHOOSE_THEN `t:num` STRIP_ASSUME_TAC (SPEC `stk:int64` ALIGN_SLOT) THEN
+  ASM_REWRITE_TAC[NONOVERLAPPING_QFREE; DIMINDEX_64] THEN
+  SUBGOAL_THEN `word_sub (word_add (word_sub stk (word 48)) (word(16 - t)))
+                         (word_add stk (word 18446744073709551608)):int64 =
+                word_sub (word(16 - t)) (word 40)` SUBST1_TAC THENL
+   [SUBGOAL_THEN `word 18446744073709551608:int64 = word_neg(word 8)` SUBST1_TAC THENL
+     [CONV_TAC WORD_REDUCE_CONV; CONV_TAC WORD_RULE];
+    ALL_TAC] THEN
+  REWRITE_TAC[VAL_WORD_SUB_CASES; VAL_WORD; DIMINDEX_64] THEN
+  SUBGOAL_THEN `(16 - t) MOD 2 EXP 64 = 16 - t /\ 40 MOD 2 EXP 64 = 40` STRIP_ASSUME_TAC THENL
+   [CONJ_TAC THEN MATCH_MP_TAC MOD_LT THEN ASM_ARITH_TAC; ALL_TAC] THEN
+  ASM_REWRITE_TAC[] THEN ASM_ARITH_TAC);;
+
+(* The disjointness the tails of the decryption assume, from the stack region. *)
+let DHYP_LEMMA = prove
+ (list_mk_forall([`key:int64`; `r:num`; `buf:int64`; `n:num`; `ivec:int64`;
+                  `fp:int64`; `stackpointer:int64`; `pc:num`],
+   mk_imp(`fp = word_and (word_sub (word_sub stackpointer (word 8)) (word 16))
+                   (word 18446744073709551600) /\
+     ALL (nonoverlapping (buf:int64,16 * n))
+      [(key:int64,16 * (r + 2)); (word pc,0xbc9); (ivec:int64,16);
+       (word_sub stackpointer (word 48),48)] /\
+     ALL (nonoverlapping (ivec,16))
+      [(key,16 * (r + 2)); (word pc,0xbc9); (word_sub stackpointer (word 48),48)] /\
+     ALL (nonoverlapping (word_sub stackpointer (word 48),48))
+      [(key,16 * (r + 2)); (word pc,0xbc9)]`,
+   `ALL (nonoverlapping (buf:int64,16 * n))
+        [(key:int64,16 * (r + 2)); (word pc,0xbc9); (ivec:int64,16);
+         (word_add (stackpointer:int64) (word 18446744073709551608),8)] /\
+    ALL (nonoverlapping (ivec,16))
+        [(key,16 * (r + 2)); (word pc,0xbc9);
+         (word_add stackpointer (word 18446744073709551608),8)] /\
+    ALL (nonoverlapping (word_sub (fp:int64) (word 8),8))
+        [(buf,16 * n); (ivec,16); (key,16 * (r + 2)); (word pc,0xbc9);
+         (word_add stackpointer (word 18446744073709551608),8)]`)),
+  REWRITE_TAC[ALL] THEN REPEAT GEN_TAC THEN STRIP_TAC THEN
+  MP_TAC(SPEC `stackpointer:int64` FP_SLOT) THEN
+  MP_TAC(SPEC `stackpointer:int64` FP_SLOTS) THEN
+  FIRST_X_ASSUM(SUBST_ALL_TAC) THEN STRIP_TAC THEN STRIP_TAC THEN
+  REPEAT CONJ_TAC THEN
+  ASM_MESON_TAC[NO_SLOT; NONOVERLAPPING_SYM]);;
+
+(* A region outside the 48 bytes under the stack pointer is outside the slot
+   the push writes, the saved rbp, which lies in them. *)
+let STACK_SLOT = prove
+ (`!(x:int64) l stk.
+     nonoverlapping (x,l) (word_sub stk (word 48),48)
+     ==> nonoverlapping (x,l) (word_add stk (word 18446744073709551608),8) /\
+         nonoverlapping (word_add stk (word 18446744073709551608),8) (x,l)`,
+  REPEAT GEN_TAC THEN DISCH_TAC THEN
+  MP_TAC(SPECL [`x:int64`; `l:num`; `word_sub (stk:int64) (word 48)`; `48`;
+                `word_add (stk:int64) (word 18446744073709551608)`; `8`] NO_SLOT) THEN
+  ASM_REWRITE_TAC[FP_SLOT]);;
+
+(* The whole of the decryption, from the entry to its return at 0x870 with the
+   stack pointer, and rbp, restored. fp is the aligned rsp the frame leaves. *)
+let DEC_FRAME_GOAL = `!key ks r buf n iv inp ivec enc pc stackpointer rbp0 fp.
+  r IN {9,11,13} /\ LENGTH (ks:int128 list) = r + 2 /\ 16 * n < 2 EXP 64 /\
+  val(word_zx enc:int32) = 0 /\
+  fp = word_and (word_sub (word_sub stackpointer (word 8)) (word 16))
+                (word 18446744073709551600) /\
+  ALL (nonoverlapping (buf:int64,16 * n))
+      [(key:int64,16 * (r + 2)); (word pc,0xbc9); (ivec:int64,16);
+       (word_sub stackpointer (word 48),48)] /\
+  ALL (nonoverlapping (ivec,16))
+      [(key,16 * (r + 2)); (word pc,0xbc9); (word_sub stackpointer (word 48),48)] /\
+  ALL (nonoverlapping (word_sub stackpointer (word 48),48))
+      [(key,16 * (r + 2)); (word pc,0xbc9)]
+  ==> ensures x86
+   (\s. bytes_loaded s (word pc) aes_hw_cbc_encrypt_mc /\
+        read RIP s = word pc /\ read RSP s = stackpointer /\ read RBP s = rbp0 /\
+        read RDI s = buf /\ read RSI s = buf /\ read RDX s = word(16 * n) /\
+        read RCX s = key /\ read R8 s = ivec /\ read R9 s = enc /\
+        read (memory :> bytes32(word_add key (word 240))) s = word r /\
+        read (memory :> bytes(key,16 * (r + 2))) s = aes_key_num ks /\
+        read (memory :> bytes128 ivec) s = iv /\
+        read (memory :> bytes(buf,16 * n)) s = blocks_num inp 0 n)
+   (\s. read RIP s = word(pc + 0x870) /\
+        read RSP s = stackpointer /\ read RBP s = rbp0 /\
+        read (memory :> bytes(buf,16 * n)) s = blocks_num (cbc_dec ks iv inp) 0 n /\
+        read (memory :> bytes128 ivec) s = (if n = 0 then iv else inp(n - 1)))
+   (MAYCHANGE [RIP; RSP; RAX; RCX; RDX; RSI; RDI; RBP; R10; R11] ,,
+    MAYCHANGE [ZMM0; ZMM1; ZMM2; ZMM3; ZMM4; ZMM5; ZMM6; ZMM7;
+               ZMM8; ZMM9; ZMM10; ZMM11; ZMM12; ZMM13; ZMM14; ZMM15] ,,
+    MAYCHANGE SOME_FLAGS ,,
+    MAYCHANGE [memory :> bytes(buf,16 * n); memory :> bytes(ivec,16);
+               memory :> bytes(word_add stackpointer (word 18446744073709551608),8);
+               memory :> bytes(word_sub fp (word 8),8)] ,,
+    MAYCHANGE [events])`;;
+
+(* The blocks 0 to 5 as single blocks, kept beside the whole region. *)
+let MEM6_TAC =
+  FIRST_ASSUM(MP_TAC o check (fun th -> can (term_match []
+    `read (memory :> bytes(buf,16 * n)) s = blocks_num inp 0 n`) (concl th))) THEN
+  SUBGOAL_THEN `n = 6 + (n - 6)`
+    (fun th -> GEN_REWRITE_TAC (LAND_CONV o ONCE_DEPTH_CONV) [th]) THENL
+   [ASM_ARITH_TAC; ALL_TAC] THEN
+  REWRITE_TAC[READ_BLOCKS_SPLIT_GEN] THEN
+  CONV_TAC(LAND_CONV(LAND_CONV BLOCKS_EXPAND_CONV)) THEN
+  CONV_TAC(LAND_CONV NUM_REDUCE_CONV) THEN
+  REWRITE_TAC[GSYM WORD_ADD_ASSOC; GSYM WORD_ADD] THEN STRIP_TAC;;
+
+(* The first round key, as the code loads it. *)
+let KEY0_TAC =
+  FIRST_ASSUM(fun th ->
+    if can (term_match [] `read (memory :> bytes(key,16 * (r + 2))) s0 = aes_key_num ks`) (concl th)
+    then MP_TAC(SPEC `0` (MATCH_MP READ_KEY_R
+           (CONJ (ASSUME `LENGTH(ks:int128 list) = r + 2`) th)))
+    else failwith "") THEN
+  ANTS_TAC THENL [ARITH_TAC; REWRITE_TAC[MULT_CLAUSES; WORD_ADD_0] THEN DISCH_TAC];;
+
+let STACK_FACTS = `nonoverlapping (ivec:int64,16) (word_add stackpointer (word 18446744073709551608),8) /\
+                    nonoverlapping (word pc:int64,3017) (word_add stackpointer (word 18446744073709551608),8) /\
+                    nonoverlapping (word_add stackpointer (word 18446744073709551608),8) (word pc:int64,3017) /\
+                    nonoverlapping (key:int64,16 * (r + 2)) (word_add stackpointer (word 18446744073709551608),8) /\
+                    nonoverlapping (word_add stackpointer (word 18446744073709551608),8) (key:int64,16 * (r + 2))`;;
+
+let FRAME_ARGS = [`key:int64`; `r:num`; `buf:int64`; `n:num`; `ivec:int64`;
+                  `fp:int64`; `stackpointer:int64`; `pc:num`];;
+
+let SLOT_TAC =
+  RULE_ASSUM_TAC(REWRITE_RULE[MATCH_MP WORD_ZX_ROUNDS (ASSUME `r IN {9,11,13}`)]) THEN
+  RULE_ASSUM_TAC(fun th -> if can (term_match [] `read (memory :> bytes64 (word_sub (stackpointer:int64) (word 8))) s = rbp0`) (concl th) then REWRITE_RULE[SUB8] th else th) THEN
+  RULE_ASSUM_TAC(fun th -> if can (find_term (fun t -> is_const t && fst(dest_const t) = "MAYCHANGE")) (concl th) then REWRITE_RULE[SUB8] th else th);;
+
+let DEC_FRAME = time prove
+ (DEC_FRAME_GOAL,
+  REWRITE_TAC[ALL; SOME_FLAGS] THEN REPEAT GEN_TAC THEN STRIP_TAC THEN
+  SUBGOAL_THEN `word_zx (enc:int64):int32 = word 0` ASSUME_TAC THENL
+   [ASM_REWRITE_TAC[GSYM VAL_EQ_0] THEN ASM_REWRITE_TAC[VAL_WORD_0]; ALL_TAC] THEN
+  ASM_CASES_TAC `n = 0` THENL
+   [FIRST_X_ASSUM(SUBST_ALL_TAC o check (fun th -> concl th = `n = 0`)) THEN REWRITE_TAC[MULT_CLAUSES; blocks_num; READ_BYTES_0] THEN
+    ENSURES_INIT_TAC "s0" THEN X86_STEPS_TAC AES_HW_CBC_ENCRYPT_EXEC (1--2) THEN
+    ENSURES_FINAL_STATE_TAC THEN ASM_REWRITE_TAC[];
+    ALL_TAC] THEN
+  SUBGOAL_THEN `val(word(16 * n):int64) = 16 * n /\ ~(16 * n = 0)`
+   STRIP_ASSUME_TAC THENL
+   [ASM_SIMP_TAC[VAL_WORD_BLOCKS] THEN UNDISCH_TAC `~(n = 0)` THEN ARITH_TAC;
+    ALL_TAC] THEN
+  ASM_CASES_TAC `n = 1` THENL
+   [FIRST_X_ASSUM(SUBST_ALL_TAC o check (fun th -> concl th = `n = 1`)) THEN
+    REWRITE_TAC[MULT_CLAUSES] THEN
+    ENSURES_INIT_TAC "s0" THEN
+    RULE_ASSUM_TAC(REWRITE_RULE[READ_ONE; READ_ONE16]) THEN
+    RULE_ASSUM_TAC(REWRITE_RULE[MULT_CLAUSES]) THEN GHOST_YMMS_TAC THEN
+    X86_XSTEPS_TAC AES_HW_CBC_ENCRYPT_EXEC (1--6) THEN XMMS_OF_YMMS_TAC THEN
+    RULE_ASSUM_TAC(REWRITE_RULE[MATCH_MP WORD_ZX_ROUNDS (ASSUME `r IN {9,11,13}`)]) THEN
+    MP_TAC(SPECL [`key:int64`; `ks:int128 list`; `r:num`; `buf:int64`; `iv:int128`;
+                  `(inp:num->int128) 0`; `ivec:int64`; `pc:num`] DEC_ONE) THEN
+    ASM_REWRITE_TAC[SOME_FLAGS] THEN
+    X86_BIGSTEP_TAC AES_HW_CBC_ENCRYPT_EXEC "s7" THEN
+    ENSURES_FINAL_STATE_TAC THEN ASM_REWRITE_TAC[READ_ONE; READ_ONE16; cbc_dec; SUB_REFL];
+    SUBGOAL_THEN `~(val(word_sub (word(16 * n)) (word 16):int64) = 0)` ASSUME_TAC THENL
+     [SUBGOAL_THEN `word_sub (word(16 * n)) (word 16):int64 = word(16 * n - 16)` SUBST1_TAC THENL
+       [SUBGOAL_THEN `16 <= 16 * n` (fun th -> REWRITE_TAC[WORD_SUB; th]) THEN ASM_ARITH_TAC; ALL_TAC] THEN
+      SUBGOAL_THEN `val(word(16 * n - 16):int64) = 16 * n - 16` SUBST1_TAC THENL
+       [MATCH_MP_TAC VAL_WORD_EQ THEN REWRITE_TAC[DIMINDEX_64] THEN ASM_ARITH_TAC;
+        ASM_ARITH_TAC];
+      ALL_TAC] THEN
+    ASM_CASES_TAC `n <= 5` THENL
+     [SUBGOAL_THEN `1 <= n /\ ~(n = 1) /\ n <= 5` STRIP_ASSUME_TAC THENL
+       [ASM_ARITH_TAC; ALL_TAC] THEN
+      SUBGOAL_THEN `nonoverlapping (ivec:int64,16) (word_add stackpointer (word 18446744073709551608),8) /\
+                    nonoverlapping (word pc:int64,3017) (word_add stackpointer (word 18446744073709551608),8) /\
+                    nonoverlapping (word_add stackpointer (word 18446744073709551608),8) (word pc:int64,3017) /\
+                    nonoverlapping (key:int64,16 * (r + 2)) (word_add stackpointer (word 18446744073709551608),8) /\
+                    nonoverlapping (word_add stackpointer (word 18446744073709551608),8) (key:int64,16 * (r + 2))`
+        STRIP_ASSUME_TAC THENL
+       [ASM_MESON_TAC[STACK_SLOT; NONOVERLAPPING_SYM]; ALL_TAC] THEN
+      SUBGOAL_THEN `16 * n < 80 \/ val(word_sub (word(16 * n)) (word 80):int64) = 0` ASSUME_TAC THENL
+       [ASM_CASES_TAC `n = 5` THENL
+         [ASM_REWRITE_TAC[] THEN DISJ2_TAC THEN CONV_TAC(ONCE_DEPTH_CONV NUM_MULT_CONV) THEN
+          REWRITE_TAC[WORD_SUB_REFL; VAL_WORD_0];
+          DISJ1_TAC THEN ASM_ARITH_TAC];
+        ALL_TAC] THEN
+      ENSURES_INIT_TAC "s0" THEN GHOST_YMMS_TAC THEN
+      X86_XSTEPS_TAC AES_HW_CBC_ENCRYPT_EXEC (1--17) THEN XMMS_OF_YMMS_TAC THEN
+      RULE_ASSUM_TAC(REWRITE_RULE[MATCH_MP WORD_ZX_ROUNDS (ASSUME `r IN {9,11,13}`)]) THEN
+      RULE_ASSUM_TAC(fun th -> if can (term_match [] `read (memory :> bytes64 (word_sub (stackpointer:int64) (word 8))) s = rbp0`) (concl th) then REWRITE_RULE[SUB8] th else th) THEN
+      RULE_ASSUM_TAC(fun th -> if can (find_term (fun t -> is_const t && fst(dest_const t) = "MAYCHANGE")) (concl th) then REWRITE_RULE[SUB8] th else th) THEN
+      MP_TAC(SPECL [`key:int64`; `r:num`; `buf:int64`; `n:num`; `ivec:int64`;
+                    `fp:int64`; `stackpointer:int64`; `pc:num`] DHYP_LEMMA) THEN
+      ASM_REWRITE_TAC[ALL] THEN STRIP_TAC THEN
+      MP_TAC(SPECL [`key:int64`; `ks:int128 list`; `r:num`; `buf:int64`; `n:num`;
+                    `0`; `n:num`; `iv:int128`; `inp:num->int128`; `ivec:int64`;
+                    `fp:int64`; `stackpointer:int64`; `rbp0:int64`; `pc:num`] TAIL_A) THEN
+      REWRITE_TAC[MULT_CLAUSES; ADD_CLAUSES; WORD_ADD_0; blocks_num; READ_BYTES_0] THEN
+      ASM_REWRITE_TAC[ALL; SOME_FLAGS] THEN
+      X86_BIGSTEP_TAC AES_HW_CBC_ENCRYPT_EXEC "s18" THEN
+      ENSURES_FINAL_STATE_TAC THEN ASM_REWRITE_TAC[];
+      SUBGOAL_THEN `6 <= n` ASSUME_TAC THENL [ASM_ARITH_TAC; ALL_TAC] THEN
+      SUBGOAL_THEN `~(16 * n < 80 \/ val(word_sub (word(16 * n)) (word 80):int64) = 0)` ASSUME_TAC THENL
+       [SUBGOAL_THEN `word_sub (word(16 * n)) (word 80):int64 = word(16 * n - 80)` SUBST1_TAC THENL
+         [SUBGOAL_THEN `80 <= 16 * n` (fun th -> REWRITE_TAC[WORD_SUB; th]) THEN ASM_ARITH_TAC; ALL_TAC] THEN
+        SUBGOAL_THEN `val(word(16 * n - 80):int64) = 16 * n - 80` SUBST1_TAC THENL
+         [MATCH_MP_TAC VAL_WORD_EQ THEN REWRITE_TAC[DIMINDEX_64] THEN ASM_ARITH_TAC;
+          ASM_ARITH_TAC];
+        ALL_TAC] THEN
+      SUBGOAL_THEN STACK_FACTS STRIP_ASSUME_TAC THENL
+       [ASM_MESON_TAC[STACK_SLOT; NONOVERLAPPING_SYM]; ALL_TAC] THEN
+      ASM_CASES_TAC `n <= 7` THENL
+       [SUBGOAL_THEN `16 * n < 112 \/ val(word_sub (word(16 * n)) (word 112):int64) = 0` ASSUME_TAC THENL
+         [ASM_CASES_TAC `n = 7` THENL
+           [ASM_REWRITE_TAC[] THEN DISJ2_TAC THEN CONV_TAC(ONCE_DEPTH_CONV NUM_MULT_CONV) THEN
+            REWRITE_TAC[WORD_SUB_REFL; VAL_WORD_0];
+            DISJ1_TAC THEN ASM_ARITH_TAC];
+          ALL_TAC] THEN
+        ENSURES_INIT_TAC "s0" THEN MEM6_TAC THEN KEY0_TAC THEN GHOST_YMMS_TAC THEN
+        X86_XSTEPS_TAC AES_HW_CBC_ENCRYPT_EXEC (1--13) THEN
+        X86_XSTEPS_TAC AES_HW_CBC_ENCRYPT_EXEC (14--31) THEN XMMS_OF_YMMS_TAC THEN
+        SLOT_TAC THEN
+        MP_TAC(SPECL FRAME_ARGS DHYP_LEMMA) THEN
+        ASM_REWRITE_TAC[ALL] THEN STRIP_TAC THEN
+        MP_TAC(SPECL [`key:int64`; `ks:int128 list`; `r:num`; `buf:int64`; `n:num`;
+                      `0`; `n:num`; `iv:int128`; `inp:num->int128`; `ivec:int64`;
+                      `fp:int64`; `stackpointer:int64`; `rbp0:int64`; `pc:num`] TAIL_B) THEN
+        REWRITE_TAC[MULT_CLAUSES; ADD_CLAUSES; WORD_ADD_0; blocks_num; READ_BYTES_0] THEN
+        ASM_REWRITE_TAC[ALL; SOME_FLAGS] THEN
+        X86_BIGSTEP_TAC AES_HW_CBC_ENCRYPT_EXEC "s32" THEN
+        ENSURES_FINAL_STATE_TAC THEN ASM_REWRITE_TAC[];
+        SUBGOAL_THEN `8 <= n` ASSUME_TAC THENL [ASM_ARITH_TAC; ALL_TAC] THEN
+        SUBGOAL_THEN `~(16 * n < 112 \/ val(word_sub (word(16 * n)) (word 112):int64) = 0)` ASSUME_TAC THENL
+         [SUBGOAL_THEN `word_sub (word(16 * n)) (word 112):int64 = word(16 * n - 112)` SUBST1_TAC THENL
+           [SUBGOAL_THEN `112 <= 16 * n` (fun th -> REWRITE_TAC[WORD_SUB; th]) THEN ASM_ARITH_TAC; ALL_TAC] THEN
+          SUBGOAL_THEN `val(word(16 * n - 112):int64) = 16 * n - 112` SUBST1_TAC THENL
+           [MATCH_MP_TAC VAL_WORD_EQ THEN REWRITE_TAC[DIMINDEX_64] THEN ASM_ARITH_TAC;
+            ASM_ARITH_TAC];
+          ALL_TAC] THEN
+        ENSURES_INIT_TAC "s0" THEN MEM6_TAC THEN KEY0_TAC THEN GHOST_YMMS_TAC THEN
+        X86_XSTEPS_TAC AES_HW_CBC_ENCRYPT_EXEC (1--13) THEN
+        X86_XSTEPS_TAC AES_HW_CBC_ENCRYPT_EXEC (14--34) THEN XMMS_OF_YMMS_TAC THEN
+        SLOT_TAC THEN
+        SUBGOAL_THEN `word_sub (word(16 * n)) (word 112):int64 = word(16 * n - 112)` (fun th -> RULE_ASSUM_TAC(REWRITE_RULE[th])) THENL
+         [SUBGOAL_THEN `112 <= 16 * n` (fun th -> REWRITE_TAC[WORD_SUB; th]) THEN
+          UNDISCH_TAC `8 <= n` THEN ARITH_TAC; ALL_TAC] THEN
+        MP_TAC(SPECL FRAME_ARGS DHYP_LEMMA) THEN
+        ASM_REWRITE_TAC[ALL] THEN STRIP_TAC THEN
+        SUBGOAL_THEN `?p e. p + 1 + e = n /\ e < 8 /\ n MOD 8 = e` STRIP_ASSUME_TAC THENL
+         [MAP_EVERY EXISTS_TAC [`n - 1 - n MOD 8`; `n MOD 8`] THEN UNDISCH_TAC `8 <= n` THEN ARITH_TAC; ALL_TAC] THEN
+        MP_TAC(SPECL [`key:int64`; `ks:int128 list`; `r:num`; `buf:int64`; `n:num`;
+                      `iv:int128`; `inp:num->int128`; `pc:num`; `p:num`; `e:num`] LOOP) THEN
+        ANTS_TAC THENL [ASM_REWRITE_TAC[]; ALL_TAC] THEN
+        DISCH_THEN(MP_TAC o SPECL [`n:num`; `0`]) THEN
+        REWRITE_TAC[MULT_CLAUSES; ADD_CLAUSES; WORD_ADD_0; blocks_num; READ_BYTES_0] THEN
+        ASM_REWRITE_TAC[ALL; SOME_FLAGS] THEN
+        X86_BIGSTEP_TAC AES_HW_CBC_ENCRYPT_EXEC "s35" THEN
+        MP_TAC(SPECL [`key:int64`; `ks:int128 list`; `r:num`; `buf:int64`; `n:num`; `p:num`; `e:num`;
+                      `iv:int128`; `inp:num->int128`; `ivec:int64`;
+                      `fp:int64`; `stackpointer:int64`; `rbp0:int64`; `pc:num`] EXIT) THEN
+        ASM_REWRITE_TAC[ALL; SOME_FLAGS] THEN
+        ANTS_TAC THENL
+         [FIRST_X_ASSUM(MP_TAC o check (fun th -> concl th = `p + 1 + e = n`)) THEN ARITH_TAC;
+          ALL_TAC] THEN
+        X86_BIGSTEP_TAC AES_HW_CBC_ENCRYPT_EXEC "s36" THEN
+        ENSURES_FINAL_STATE_TAC THEN ASM_REWRITE_TAC[]]]]);;
+
+let SLOT1_EQ = prove
+ (`!stk:int64. word_add stk (word 18446744073709551608) =
+               word_add (word_sub stk (word 48)) (word 40)`,
+  GEN_TAC THEN
+  SUBGOAL_THEN `word 18446744073709551608:int64 = word_neg(word 8)` SUBST1_TAC THENL
+   [CONV_TAC WORD_REDUCE_CONV; ALL_TAC] THEN
+  SUBGOAL_THEN `word 40:int64 = word_sub (word 48) (word 8)` SUBST1_TAC THENL
+   [CONV_TAC WORD_REDUCE_CONV; CONV_TAC WORD_RULE]);;
+
+(* The same, with the frame's two stack slots as the 48 bytes under the stack
+   pointer. *)
+let DEC_CORE_GOAL = `!key ks r buf n iv inp ivec enc pc stackpointer rbp0.
+  r IN {9,11,13} /\ LENGTH (ks:int128 list) = r + 2 /\ 16 * n < 2 EXP 64 /\
+  val(word_zx enc:int32) = 0 /\
+  ALL (nonoverlapping (buf:int64,16 * n))
+      [(key:int64,16 * (r + 2)); (word pc,0xbc9); (ivec:int64,16);
+       (word_sub stackpointer (word 48),48)] /\
+  ALL (nonoverlapping (ivec,16))
+      [(key,16 * (r + 2)); (word pc,0xbc9); (word_sub stackpointer (word 48),48)] /\
+  ALL (nonoverlapping (word_sub stackpointer (word 48),48))
+      [(key,16 * (r + 2)); (word pc,0xbc9)]
+  ==> ensures x86
+   (\s. bytes_loaded s (word pc) aes_hw_cbc_encrypt_mc /\
+        read RIP s = word pc /\ read RSP s = stackpointer /\ read RBP s = rbp0 /\
+        read RDI s = buf /\ read RSI s = buf /\ read RDX s = word(16 * n) /\
+        read RCX s = key /\ read R8 s = ivec /\ read R9 s = enc /\
+        read (memory :> bytes32(word_add key (word 240))) s = word r /\
+        read (memory :> bytes(key,16 * (r + 2))) s = aes_key_num ks /\
+        read (memory :> bytes128 ivec) s = iv /\
+        read (memory :> bytes(buf,16 * n)) s = blocks_num inp 0 n)
+   (\s. read RIP s = word(pc + 0x870) /\
+        read RSP s = stackpointer /\ read RBP s = rbp0 /\
+        read (memory :> bytes(buf,16 * n)) s = blocks_num (cbc_dec ks iv inp) 0 n /\
+        read (memory :> bytes128 ivec) s = (if n = 0 then iv else inp(n - 1)))
+   (MAYCHANGE [RIP; RSP; RAX; RCX; RDX; RSI; RDI; RBP; R10; R11] ,,
+    MAYCHANGE [ZMM0; ZMM1; ZMM2; ZMM3; ZMM4; ZMM5; ZMM6; ZMM7;
+               ZMM8; ZMM9; ZMM10; ZMM11; ZMM12; ZMM13; ZMM14; ZMM15] ,,
+    MAYCHANGE SOME_FLAGS ,,
+    MAYCHANGE [memory :> bytes(buf,16 * n); memory :> bytes(ivec,16);
+               memory :> bytes(word_sub stackpointer (word 48),48)] ,,
+    MAYCHANGE [events])`;;
+
+let DEC_CORE = time prove
+ (DEC_CORE_GOAL,
+  REPEAT GEN_TAC THEN STRIP_TAC THEN
+  MP_TAC(SPECL [`key:int64`; `ks:int128 list`; `r:num`; `buf:int64`; `n:num`;
+                `iv:int128`; `inp:num->int128`; `ivec:int64`; `enc:int64`; `pc:num`;
+                `stackpointer:int64`; `rbp0:int64`;
+                `word_and (word_sub (word_sub stackpointer (word 8)) (word 16))
+                          (word 18446744073709551600):int64`] DEC_FRAME) THEN
+  ASM_REWRITE_TAC[] THEN
+  DISCH_THEN(fun th ->
+    fun (asl,w as g) ->
+      let c1 = rand(concl th) in
+      let sub = prove(list_mk_icomb "subsumed" [c1; rand w],
+        X_CHOOSE_THEN `t:num` STRIP_ASSUME_TAC (SPEC `stackpointer:int64` ALIGN_SLOT) THEN
+        REWRITE_TAC[SOME_FLAGS] THEN ASM_REWRITE_TAC[SLOT1_EQ] THEN SUBSUMED_MAYCHANGE_TAC) in
+      ACCEPT_TAC (MATCH_MP ENSURES_FRAME_SUBSUMED (CONJ sub th)) g));;
+
+(* The same without rbp in the frame, as the code saves it and restores it. *)
+let DEC_CORE3_GOAL =
+  subst [`MAYCHANGE [RIP; RSP; RAX; RCX; RDX; RSI; RDI; R10; R11]`,
+         `MAYCHANGE [RIP; RSP; RAX; RCX; RDX; RSI; RDI; RBP; R10; R11]`]
+        DEC_CORE_GOAL;;
+
+let DEC_CORE3 = time prove
+ (DEC_CORE3_GOAL,
+  REWRITE_TAC[SOME_FLAGS] THEN REPEAT GEN_TAC THEN STRIP_TAC THEN PRESERVE_RBP_TAC THEN
+  MP_TAC(SPECL [`key:int64`; `ks:int128 list`; `r:num`; `buf:int64`; `n:num`;
+                `iv:int128`; `inp:num->int128`; `ivec:int64`; `enc:int64`; `pc:num`;
+                `stackpointer:int64`; `rbp0:int64`] DEC_CORE) THEN
+  ASM_REWRITE_TAC[] THEN
+  DISCH_THEN(fun th ->
+    fun (asl,w as g) ->
+      let th = REWRITE_RULE[SOME_FLAGS] th in
+      let c1 = rand(concl th) and q1 = rand(rator(concl th)) in
+      let c2 = rand w and q2 = rand(rator w) in
+      let s = `s:x86state` in
+      let qimp = prove(mk_forall(s, mk_imp(mk_comb(q1,s), mk_comb(q2,s))),
+        GEN_TAC THEN BETA_TAC THEN STRIP_TAC THEN ASM_REWRITE_TAC[]) in
+      let sub = prove(list_mk_icomb "subsumed" [c1; c2], SUBSUMED_MAYCHANGE_TAC) in
+      ACCEPT_TAC (MATCH_MP ENSURES_WEAKEN (CONJ qimp (CONJ sub th))) g));;
+
+(* Decryption goal. C_ARGUMENTS [buf; buf; ...] specializes inp == out, since
+   the sole caller in rind (AesHwDecKey::cbc_decrypt) decrypts in place. *)
+let DEC_SUB_GOAL = `!buf n key ks r ivec iv inp enc pc stackpointer returnaddress.
+  r IN {9,11,13} /\ LENGTH (ks:int128 list) = r + 2 /\ 16 * n < 2 EXP 64 /\
+  val(word_zx enc:int32) = 0 /\
+  ALL (nonoverlapping (buf:int64,16 * n))
+      [(key:int64,256); (ivec:int64,16); (word pc,0xbc9);
+       (word_sub stackpointer (word 48),48); (stackpointer,8)] /\
+  ALL (nonoverlapping (ivec,16))
+      [(key,256); (word pc,0xbc9); (word_sub stackpointer (word 48),48);
+       (stackpointer,8)] /\
+  ALL (nonoverlapping (word_sub stackpointer (word 48),48))
+      [(key,256); (word pc,0xbc9)]
+  ==> ensures x86
+   (\s. bytes_loaded s (word pc) aes_hw_cbc_encrypt_mc /\
+        read RIP s = word pc /\
+        read RSP s = stackpointer /\
+        read (memory :> bytes64 stackpointer) s = returnaddress /\
+        C_ARGUMENTS [buf; buf; word(16 * n); key; ivec; enc] s /\
+        read (memory :> bytes32(word_add key (word 240))) s = word r /\
+        (!i. i < r + 2
+             ==> read (memory :> bytes128(word_add key (word(16 * i)))) s = EL i ks) /\
+        read (memory :> bytes128 ivec) s = iv /\
+        (!i. i < n
+             ==> read (memory :> bytes128(word_add buf (word(16 * i)))) s = inp i))
+   (\s. read RIP s = returnaddress /\
+        read RSP s = word_add stackpointer (word 8) /\
+        (!i. i < n
+             ==> read (memory :> bytes128(word_add buf (word(16 * i)))) s =
+                 cbc_dec ks iv inp i) /\
+        read (memory :> bytes128 ivec) s = (if n = 0 then iv else inp(n - 1)))
+   (MAYCHANGE [RSP] ,, MAYCHANGE_REGS_AND_FLAGS_PERMITTED_BY_ABI ,,
+    MAYCHANGE [memory :> bytes(buf,16 * n); memory :> bytes(ivec,16);
+               memory :> bytes(word_sub stackpointer (word 48),48)] ,,
+    MAYCHANGE [events])`;;
+
+let AES_HW_CBC_ENCRYPT_DECRYPT_SUBROUTINE_CORRECT = time prove
+ (DEC_SUB_GOAL,
+  REWRITE_TAC[ALL; C_ARGUMENTS; MAYCHANGE_REGS_AND_FLAGS_PERMITTED_BY_ABI] THEN
+  REPEAT GEN_TAC THEN STRIP_TAC THEN
+  SUBGOAL_THEN `nonoverlapping (buf:int64,16 * n) (key:int64,16 * (r + 2)) /\
+                nonoverlapping (ivec:int64,16) (key,16 * (r + 2)) /\
+                nonoverlapping (word_sub stackpointer (word 48),48) (key,16 * (r + 2))`
+    STRIP_ASSUME_TAC THENL
+   [REPEAT CONJ_TAC THEN MATCH_MP_TAC NONOVERLAPPING_KEY THEN ASM_REWRITE_TAC[];
+    ALL_TAC] THEN
+  ENSURES_INIT_TAC "s0" THEN
+  SUBGOAL_THEN `read (memory :> bytes(buf,16 * n)) s0 = blocks_num inp 0 n /\
+                read (memory :> bytes(key,16 * (r + 2))) s0 = aes_key_num ks`
+   STRIP_ASSUME_TAC THENL
+   [REWRITE_TAC[READ_BLOCKS_0] THEN CONJ_TAC THENL
+     [FIRST_ASSUM ACCEPT_TAC;
+      REWRITE_TAC[GSYM(ASSUME `LENGTH(ks:int128 list) = r + 2`); READ_KEY] THEN
+      ASM_REWRITE_TAC[]];
+    ALL_TAC] THEN
+  MP_TAC(SPECL [`key:int64`; `ks:int128 list`; `r:num`; `buf:int64`; `n:num`;
+                `iv:int128`; `inp:num->int128`; `ivec:int64`; `enc:int64`; `pc:num`;
+                `stackpointer:int64`; `read RBP s0`] DEC_CORE3) THEN
+  ASM_REWRITE_TAC[ALL; SOME_FLAGS] THEN
+  X86_BIGSTEP_TAC AES_HW_CBC_ENCRYPT_EXEC "s1" THEN
+  X86_STEPS_TAC AES_HW_CBC_ENCRYPT_EXEC [2] THEN
+  ENSURES_FINAL_STATE_TAC THEN ASM_REWRITE_TAC[GSYM READ_BLOCKS_0; ETA_AX]);;

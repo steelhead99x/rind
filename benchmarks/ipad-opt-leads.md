@@ -24,6 +24,10 @@ Every lead is a hypothesis to measure on the iPad Pro M4 and the iPad mini A17 P
 
 ## 1. SHA-512 (#260)
 
+Stale since kixel-ai/rind#1024 (2026-11-25): on the SHA-512 instructions rind now runs pyca/verified-garbage's
+`vg_sha512_compress_sha512`, and the aws-lc `_hw` routine and its Apple `.s` below are gone, so leads 1 and 2
+no longer apply. [The SHA-512 quest](/quest/m2/speed/ipad/sha512.md) re-measures on `main` first.
+
 What runs today on Apple:
 - `sha512_compress_blocks` (`rind/src/low/aarch64/sha512.rs:15`) checks `HaveSha3::check()` (`:22`)
   and calls `compress_hw` (`:36`), i.e. aws-lc's `sha512_block_data_order_hw` (`:82`), body in
@@ -162,8 +166,8 @@ Leads:
 ## 5. Suggested measurement order
 
 1. Rule out section 0 (QoS, rounds, routine-taken log).
-2. Micro-time one `sha3_keccak_f1600_alt`, one `sha3_keccak2_f1600`, and `sha512_block_data_order_hw`
-   per block, vs `_nohw`/scalar, on both iPads and on a macOS M4 with the same build.
+2. Micro-time one `sha3_keccak_f1600_alt`, one `sha3_keccak2_f1600`, and `vg_sha512_compress_sha512`
+   (since kixel-ai/rind#1024) per block, vs `_nohw`/scalar, on both iPads and on a macOS M4 with the same build.
 3. Count one-way vs two-way Keccak calls per ML-KEM/ML-DSA operation (instrumented build) to size
    leads 3.1, 4.5 and 4.6 before writing code.
 4. Then one at a time: double-save removal, unrolled `_alt`/keccak2, hybrid four-way on Apple, lazy key

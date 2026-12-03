@@ -20,7 +20,10 @@ qemu. iOS devices' code is only built.
   SVE2, as Armv9 cores from Neoverse N2 and Cortex-A710 on do,
   ChaCha20-Poly1305 runs [verified-garbage]'s SVE2 assembly; otherwise it
   runs verified-garbage's NEON assembly or aws-lc's, whichever is faster at
-  the message's length (see [ALGORITHMS.md](ALGORITHMS.md)). Where the CPU has DIT, as Armv8.4 cores and
+  the message's length (see [ALGORITHMS.md](ALGORITHMS.md)). With the crypto
+  extension but without `sha3`, as on the Raspberry Pi 5,
+  AES-192-GCM seals and opens of more than a few hundred bytes run
+  verified-garbage's assembly. Where the CPU has DIT, as Armv8.4 cores and
   Apple's do, secret-dependent code runs with data-independent timing, set
   and cleared in each call unless `rind::cpu::Dit::hold()` holds it across a
   batch of calls, as Arm
@@ -65,11 +68,14 @@ qemu. iOS devices' code is only built.
   [verified-garbage]'s baseline routine and its ECDSA verification rind's own,
   and [aws-lc]'s Montgomery multiplication replaces its Karatsuba routines
   for RSA; with `avx2` there, as on Haswell, RSA-2048 signing runs aws-lc's
-  RSAZ exponentiation, and Ed25519 verification's multiplication a port of
-  [curve25519-dalek]'s AVX2 backend. With `avx2` but without `sha`, as on
+  RSAZ exponentiation. Ed25519 verification's multiplication runs a port
+  of [curve25519-dalek]'s AVX2 backend with `avx2` on CPUs without `adx`,
+  on Zen 3, and on Coffee Lake U0. With `avx2` but without `sha`, as on
   Intel's cores before Ice Lake and AMD's before Zen, SLH-DSA's SHA-2
   parameter sets hash eight SHA-256 inputs at once with a port of the
-  SPHINCS+ team's AVX2 code. With `avx512ifma`, as on Ice Lake,
+  SPHINCS+ team's AVX2 code. With `avxifma` but without `avx512ifma`, as on
+  Arrow Lake, X25519 and Ed25519 verification with a public key loaded from
+  its bytes run [verified-garbage]'s AVX-512 IFMA routines re-encoded for it. With `avx512ifma`, as on Ice Lake,
   Sapphire Rapids, and AMD's Zen 4 and 5, ChaCha20-Poly1305 runs
   [verified-garbage]'s assembly (on Zen 4 from 800 bytes sealing and 512 opening, below which aws-lc's is faster), RSA-2048 and 4096 signing and
   the public operation of 2048-, 3072-, and 4096-bit moduli with
@@ -77,7 +83,13 @@ qemu. iOS devices' code is only built.
   since Sapphire Rapids, and aws-lc's dual AVX-512 RSAZ without it, as
   for the 3969- to 4032-bit keys VG's CRT does not take. On AMD's Zen 5,
   AES-GCM seals and opens of 6 KB or more run [verified-garbage]'s AVX-512
-  assembly, which is slower on Intel's cores and for shorter messages.
+  assembly, which is slower on Intel's cores and for shorter messages. With
+  `avx512fp16` and `avx512vl`, HMAC-SHA384 and HMAC-SHA512 key setup runs
+  [verified-garbage]'s routine, as on Intel's cores since Sapphire Rapids.
+  Intel's cores from Skylake-SP to Tiger Lake lower their clock while
+  512-bit registers are in use. rind still runs a 512-bit kernel there
+  wherever the core has the features it needs, without having measured
+  whether that slows other work sharing the core.
 - 32-bit `arm` from ARMv7 on (tested on `armv7-unknown-linux-gnueabihf` and
   `armv7-linux-androideabi`) runs portable Rust instead, mostly from
   [libcrux] (see [ALGORITHMS.md](ALGORITHMS.md)), and needs no CPU features. RSA's
@@ -404,7 +416,8 @@ Intel guarantees the timing of the instructions it lists as data-independent
   vector integer multiplies, such as `vpmuludq` and `vpmullw`, may take a cycle
   longer for some values ([Intel MCDT]), and SGX enclaves are no exception.
   rind loads `0x1FBF` around its x86_64 ML-KEM, ML-DSA, RSA exponentiation
-  with AVX2 or AVX-512, and Ed25519 verification with AVX2 but without ADX,
+  with AVX2 or AVX-512, and the curve25519-dalek AVX2 routines for Ed25519
+  verification and edwards25519's constant-time multiplication,
   and around every call on 32-bit `x86`, whose compiled arithmetic may use
   them anywhere, then
   restores the caller's MXCSR. On the x86_64 backend, `admin/ct-vartime`

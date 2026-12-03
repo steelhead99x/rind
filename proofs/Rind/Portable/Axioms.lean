@@ -1,6 +1,7 @@
 import Rind.Portable.Sha512
 import Rind.Portable.Pbkdf2
 import Rind.Portable.ChaCha20
+import Rind.Portable.Sha3
 open rind.portable
 
 /-!
@@ -8,10 +9,10 @@ The axioms each theorem rests on: Lean's own, and nothing else. The SHA-2
 block functions are proven here; `RunsSha512` and `Sha256Blocks`, hypotheses
 of the SHA-512 family's theorems and of HMAC's, HKDF's, and PBKDF2's, state
 only their entry checks. The compares behind HMAC's and PBKDF2's `verify`
-and ChaCha20's rounds are proven here too. RSA verification's theorems are
-parked in `proofs/parked/` until
-quest/m4/verified/rsa-verify-portable-four-product.md reproves them over the
-four-product `mul_add`. A change here is a change to the trust base.
+and ChaCha20's rounds are proven here too, as is the SHA-3 sponge down to
+its Keccak-f. RSA verification's word routines and Montgomery products stay
+parked in `proofs/parked/Rind/Portable/` until the four-product `mul_add` is
+proved. A change here is a change to the trust base.
 -/
 
 /-- info: 'rind.portable.sha512_family_digest' depends on axioms: [propext, Classical.choice, Quot.sound] -/
@@ -77,3 +78,43 @@ four-product `mul_add`. A change here is a change to the trust base.
 /-- info: 'rind.portable.chacha20_mask' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in
 #print axioms chacha20_mask
+
+/-- info: 'rind.portable.sha3_family_digest' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms sha3_family_digest
+
+/-- info: 'rind.portable.sha3_family_context' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms sha3_family_context
+
+/-- info: 'rind.portable.sha3Family_fips202' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms sha3Family_fips202
+
+/-- info: 'rind.portable.sponge_new_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms sponge_new_spec
+
+/-- info: 'rind.portable.sponge_absorb_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms sponge_absorb_spec
+
+/-- info: 'rind.portable.sponge_finish_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms sponge_finish_spec
+
+/-- info: 'rind.portable.squeezing_squeeze_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms squeezing_squeeze_spec
+
+/-- info: 'rind.portable.shake128x4_new_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms shake128x4_new_spec
+
+/-- info: 'rind.portable.shake128x4_squeeze_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms shake128x4_squeeze_spec
+
+/-- info: 'rind.portable.shake256_batch_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms shake256_batch_spec

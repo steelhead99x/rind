@@ -83,17 +83,16 @@ impl AesCbcDecryptingKey {
 }
 
 /// A key-wrap mode: AES-KW (RFC 3394), for keys a multiple of 8 bytes from
-/// 16, or AES-KWP (RFC 5649), for keys of any length from 1 byte; equal
-/// only to itself, never to an int, so its hash agrees with its equality.
+/// 16, or AES-KWP (RFC 5649), for keys of any length from 1 byte.
 #[pyclass(
     frozen,
     eq,
-    hash,
+    eq_int,
     from_py_object,
     module = "pyrind.key_wrap",
     name = "Mode"
 )]
-#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 enum KeyWrapMode {
     #[pyo3(name = "KW")]
     Kw,
@@ -134,8 +133,14 @@ impl Kek {
         mode: KeyWrapMode,
         key: Secret<'_>,
     ) -> PyResult<Bound<'py, PyBytes>> {
-        // Both modes' wrapped length, as KW takes only a multiple of 8.
-        let len = key.len().next_multiple_of(8) + 8;
+        // Both modes' wrapped length, as KW takes only a multiple of 8;
+        // `usize::MAX` on overflow, which `bytes_with` refuses as past
+        // `isize::MAX`.
+        let len = key
+            .len()
+            .checked_next_multiple_of(8)
+            .and_then(|len| len.checked_add(8))
+            .unwrap_or(usize::MAX);
         bytes_with(py, &[], len, |out| {
             self.0.wrap_key(mode.into(), &key, out).map_err(error)
         })
@@ -149,16 +154,34 @@ impl Kek {
         mode: KeyWrapMode,
         wrapped: Bytes<'_>,
     ) -> PyResult<Bound<'py, PyBytes>> {
-        // rind refuses a `wrapped` too short for `mode` before it reads the
-        // buffer, and KWP's key may be shorter than it, so it is copied out,
-        // to scratch that is wiped before it is freed.
-        let mut key = Zeroizing::new(vec![0; wrapped.len().saturating_sub(8)]);
-        let len = self
-            .0
-            .unwrap_key(mode.into(), &wrapped, &mut key)
-            .map_err(error)?
-            .len();
-        Ok(bytes(py, &key[..len]))
+        // Refused before anything is allocated for it: the unwrapped
+        // length's least.
+        let min = match mode {
+            KeyWrapMode::Kw => 16,
+            KeyWrapMode::Kwp => 8,
+        };
+        let len = match wrapped.len().checked_sub(8) {
+            Some(len) if len >= min && len.is_multiple_of(8) => len,
+            _ => return Err(error(rind::Error::DecryptFailed)),
+        };
+        match mode {
+            KeyWrapMode::Kw => bytes_with(py, &[], len, |out| {
+                self.0
+                    .unwrap_key(Mode::Kw, &wrapped, out)
+                    .map(|_| ())
+                    .map_err(error)
+            }),
+            // The unwrapped key's length is known only once unwrapped, so it
+            // lands in scratch first, wiped before it is freed.
+            KeyWrapMode::Kwp => {
+                let mut key = Zeroizing::new(vec![0; len]);
+                let unwrapped = self
+                    .0
+                    .unwrap_key(Mode::Kwp, &wrapped, &mut key)
+                    .map_err(error)?;
+                Ok(bytes(py, unwrapped))
+            }
+        }
     }
 }
 

@@ -6,7 +6,11 @@ use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::fmt;
 
+// With `fips`, the approved services run in rind-fips's module, whose API is
+// rind's less what FIPS 140-3 does not approve.
 use rind::ml_dsa::{self, MlDsa44, MlDsa65, MlDsa87};
+#[cfg(feature = "fips")]
+use rind_fips as rind;
 
 use crate::digest::Digest;
 use crate::encoding::{AsDer, Pkcs8V1Der, PublicKeyX509Der};
@@ -16,7 +20,10 @@ use crate::wipe::Wiped;
 use crate::{Hex, der, evp, pkcs8, rsa_check};
 
 /// An ML-DSA parameter set.
-#[allow(non_camel_case_types)]
+#[allow(
+    non_camel_case_types,
+    reason = "named as aws-lc-rs names its algorithms"
+)]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum AlgorithmID {
     ML_DSA_44,
@@ -387,6 +394,10 @@ impl fmt::Debug for PqdsaKeyPair {
 }
 
 /// Wraps an expanded private key in PKCS#8 v1, as RFC 9881's `expandedKey`.
+#[expect(
+    clippy::arithmetic_side_effects,
+    reason = "ML-DSA's expanded keys are under 5 KiB, so the DER lengths stay far below usize::MAX"
+)]
 fn expanded_pkcs8(id: &AlgorithmID, key: &[u8]) -> Vec<u8> {
     /// A DER header with a two-byte length, which every ML-DSA key needs.
     fn header(out: &mut Vec<u8>, tag: u8, len: usize) {
@@ -457,7 +468,7 @@ impl AsRef<[u8]> for PqdsaPublicKey {
 impl AsDer<PublicKeyX509Der<'static>> for PqdsaPublicKey {
     fn as_der(&self) -> Result<PublicKeyX509Der<'static>, Unspecified> {
         let key = self.id.parse_raw(&self.bytes).map_err(unspecified)?;
-        Ok(PublicKeyX509Der::new(key.to_spki().as_ref().to_vec()))
+        Ok(PublicKeyX509Der::new(key.to_spki()))
     }
 }
 

@@ -10,7 +10,9 @@ line.
 
 x86_64: BoringSSL's VAES AES-GCM kernels, from its pregenerated `gen/bcm`. One
 file per routine and flavor holds its body for `naked_asm!`, and each table is
-bound to a Rust static.
+bound to a Rust static. Of the routines rind runs its own structured copies of
+(`copied`), only the Linux text is written, which `admin/aes-gcm-x86/generate`
+copies.
 
 32-bit ARM: BoringSSL's NEON X25519, which is hand-written rather than
 generated. cpp runs for ARM mode, the file is kept whole for `global_asm!`
@@ -24,7 +26,7 @@ import os
 import subprocess
 import sys
 
-REV = "8f2554dc344d403fd6d628773d39637c323eb801"
+REV = "a003590712db258f80de823b660ee788589c98cf"
 
 ADMIN = os.path.dirname(os.path.abspath(__file__))
 sys.dont_write_bytecode = True
@@ -42,6 +44,7 @@ IMPORTS_X86_64 = [
             "aes_gcm_enc_update_vaes_avx2",
             "aes_gcm_dec_update_vaes_avx2",
         ],
+        "copied": ["aes_gcm_enc_update_vaes_avx2", "aes_gcm_dec_update_vaes_avx2"],
     },
     {
         "source": "aes-gcm-avx512-x86_64",
@@ -91,6 +94,8 @@ def import_x86_64(boringssl):
 
             operands = {local + name: (name, 0) for name in spec["tables"]}
             for name in spec["routines"]:
+                if flavor != "linux" and name in spec.get("copied", []):
+                    continue
                 body = aws_lc.body(lines, f"{prefix}{name}:", local)
                 text = aws_lc.escape(body, operands, local, spec["tag"], arch["comment"])
                 out = os.path.join(out_dir, f"{name}.{flavor}.s")

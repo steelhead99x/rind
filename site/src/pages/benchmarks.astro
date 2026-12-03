@@ -63,7 +63,7 @@ const list = new Intl.ListFormat("en");
 
 	<main>
 		<section class="bench" id="times" aria-label="Times">
-			<Picker client:load groups={groups.map((g) => ({ label: g.label, cpus: g.cpus.map(({ id, label, detail }) => ({ id, label, detail })) }))} libraries={libraries.map((l) => ({ id: l.id, name: l.name }))} />
+			<Picker client:load groups={groups.map((g) => ({ label: g.label, cpus: g.cpus.map(({ id, label, detail, aliases }) => ({ id, label, detail, aliases })) }))} libraries={libraries.map((l) => ({ id: l.id, name: l.name }))} />
 
 			<ul class="legend" aria-label="Time over the fastest library's">
 				{report.bins.map((b, i) => <li><i class={`b${i}`} />{b.label}</li>)}
