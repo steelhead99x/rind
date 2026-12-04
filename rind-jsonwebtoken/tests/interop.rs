@@ -251,3 +251,110 @@ fn key_utils_match_aws_lc() {
         );
     }
 }
+
+/// A DER element: `tag`, a length, and `contents`.
+fn der(tag: u8, contents: &[u8]) -> Vec<u8> {
+    let len = contents.len();
+    let mut out = vec![tag];
+    match len {
+        0..0x80 => out.push(len as u8),
+        0x80..0x100 => out.extend([0x81, len as u8]),
+        _ => out.extend([0x82, (len >> 8) as u8, len as u8]),
+    }
+    out.extend_from_slice(contents);
+    out
+}
+
+/// An EC `SubjectPublicKeyInfo` holding `point`, with the algorithm
+/// identifier of the SPKI `template`.
+fn spki_with(template: &[u8], point: &[u8]) -> Vec<u8> {
+    // rind's P-256 and P-384 SPKIs use short-form lengths.
+    assert!(template[1] < 0x80 && template[3] < 0x80);
+    let algorithm = &template[2..4 + usize::from(template[3])];
+    let key = der(0x03, &[&[0][..], point].concat());
+    der(0x30, &[algorithm, &key[..]].concat())
+}
+
+/// Every form of an EC key aws-lc-rs's verifier reads, a point
+/// uncompressed, compressed, or hybrid, bare or in an SPKI, and malformed
+/// neighbours, gets the same verdict from both providers.
+#[test]
+fn ec_key_forms_match_aws_lc() {
+    for (algorithm, signing, other) in [
+        (
+            Algorithm::ES256,
+            &rind::ecdsa::sign::P256_SHA256_FIXED,
+            &rind::ecdsa::sign::P384_SHA384_FIXED,
+        ),
+        (
+            Algorithm::ES384,
+            &rind::ecdsa::sign::P384_SHA384_FIXED,
+            &rind::ecdsa::sign::P256_SHA256_FIXED,
+        ),
+    ] {
+        let pair = rind::ecdsa::KeyPair::generate(signing).unwrap();
+        let signature = pair.sign(MESSAGE).unwrap().as_ref().to_vec();
+        let point = pair.public_key().as_ref();
+        let template = pair.public_key().to_spki();
+        let template = template.as_ref();
+        let parity = point[point.len() - 1] & 1;
+        let with_prefix = |bytes: &[u8], prefix: u8| [&[prefix][..], &bytes[1..]].concat();
+        let compressed = with_prefix(&point[..point.len().div_ceil(2)], 2 | parity);
+        let hybrid = with_prefix(point, 6 | parity);
+        let mut off_curve = point.to_vec();
+        *off_curve.last_mut().unwrap() ^= 1;
+        let other_curve = rind::ecdsa::KeyPair::generate(other).unwrap();
+        let spki = |point: &[u8]| spki_with(template, point);
+
+        let forms: [(&str, Vec<u8>, bool); 19] = [
+            ("uncompressed", point.to_vec(), true),
+            ("compressed", compressed.clone(), true),
+            ("hybrid", hybrid.clone(), true),
+            (
+                "compressed, other y",
+                with_prefix(&compressed, 5 - compressed[0]),
+                false,
+            ),
+            ("compressed, long", [&compressed[..], &[0]].concat(), false),
+            (
+                "hybrid, wrong parity",
+                with_prefix(point, 7 - parity),
+                false,
+            ),
+            ("hybrid, short", hybrid[..hybrid.len() - 1].to_vec(), false),
+            ("prefix 5", with_prefix(point, 5), false),
+            ("off the curve", off_curve.clone(), false),
+            ("uncompressed, long", [point, &[0]].concat(), false),
+            ("infinity", vec![0], false),
+            ("empty", Vec::new(), false),
+            (
+                "other curve",
+                other_curve.public_key().as_ref().to_vec(),
+                false,
+            ),
+            ("SPKI", spki(point), true),
+            ("SPKI, compressed", spki(&compressed), true),
+            ("SPKI, hybrid", spki(&hybrid), true),
+            (
+                "SPKI, hybrid, wrong parity",
+                spki(&with_prefix(point, 7 - parity)),
+                false,
+            ),
+            ("SPKI, off the curve", spki(&off_curve), false),
+            (
+                "SPKI, other curve",
+                other_curve.public_key().to_spki().as_ref().to_vec(),
+                false,
+            ),
+        ];
+        for (form, der, expected) in forms {
+            let key = DecodingKey::from_ec_der(&der);
+            let verdict = |provider: &CryptoProvider| {
+                (provider.verifier_factory)(&algorithm, &key)
+                    .is_ok_and(|verifier| verifier.verify(MESSAGE, &signature).is_ok())
+            };
+            assert_eq!(verdict(AWS_LC), expected, "aws-lc-rs: {algorithm:?} {form}");
+            assert_eq!(verdict(rind()), expected, "rind: {algorithm:?} {form}");
+        }
+    }
+}
