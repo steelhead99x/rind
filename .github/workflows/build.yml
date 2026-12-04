@@ -46,13 +46,10 @@ jobs:
             rustc: stable
           - os: ubuntu-latest
             rustc: nightly
-          # macos-latest is aarch64; macos-15-intel is the x86_64 runner. The
-          # Mac mini runs this row's tests about 1.8 times as fast, but the
-          # nightly's wall time is macos-15-intel's, and the mini has no third
+          # macos-latest is aarch64; no row runs x86_64 macOS. The Mac mini
+          # runs this row's tests about 1.8 times as fast, but it has no third
           # macOS VM slot (see admin/mac-mini-runners), so the row stays hosted.
           - os: macos-latest
-            rustc: stable
-          - os: macos-15-intel
             rustc: stable
           - os: windows-latest
             rustc: stable
@@ -252,7 +249,6 @@ jobs:
           - os: macos-latest
             targets: aarch64-apple-ios,aarch64-apple-ios-sim,x86_64-apple-ios
             cross: ios-arm64-iphoneos,ios-arm64-iphonesimulator,ios-x64-iphonesimulator
-          - os: macos-15-intel
           - os: windows-latest
           - os: windows-11-arm
 

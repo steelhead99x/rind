@@ -70,8 +70,9 @@ commit_preprocessors = [
   # release-plz's default: a PR number becomes its link.
   { pattern = '\(#([0-9]+)\)', replace = '([#${1}](https://github.com/kixel-ai/rind/pull/${1}))' },
 ]
-# release-plz's default body, with pyrind 0.2.0's migration table after the
-# heading.
+# release-plz's default body, with pyrind 0.2.0's migration table and the
+# x86_64 macOS drop's notes for rind's next release (0.4.1 or 0.5.0, whichever
+# release-plz proposes) and pyrind 0.2.0 after the heading.
 body = '''
 
 ## [{{ version }}]{%- if release_link -%}({{ release_link }}){% endif %} - {{ timestamp | date(format="%Y-%m-%d") }}
@@ -108,6 +109,11 @@ pyrind takes the shape rind 0.4 did: `pyrind.signature` is gone, and `pyrind.ecd
 | `rsa.EncryptingKey(algorithm, der)`, PKCS#1 or SPKI | `rsa.EncryptingKey(algorithm, der)`, PKCS#1 only, or `rsa.EncryptingKey.from_spki(algorithm, der)` |
 | `key_wrap.AesKek.wrap(key)`, `unwrap(wrapped)` | `wrap_key(key_wrap.Mode.KW, key)`, `unwrap_key(key_wrap.Mode.KW, wrapped)` |
 | `key_wrap.AesKek.wrap_padded(key)`, `unwrap_padded(wrapped)` | `wrap_key(key_wrap.Mode.KWP, key)`, `unwrap_key(key_wrap.Mode.KWP, wrapped)` |
+{% endif -%}
+{% if package == "rind" and version in ["0.4.1", "0.5.0"] %}
+x86_64 macOS (`x86_64-apple-darwin`) is no longer tested: CI runs macOS on Apple silicon only. rind still builds for it, and its x86_64 Apple assembly still serves the x86_64 iOS simulator.
+{% elif package == "rind-python" and version == "0.2.0" %}
+pyrind no longer ships a wheel for x86_64 macOS (`x86_64-apple-darwin`), which CI no longer tests: on an Intel Mac, pip builds the sdist, which needs a Rust toolchain.
 {% endif -%}
 {% for group, commits in commits | group_by(attribute="group") %}
 ### {{ group | upper_first }}

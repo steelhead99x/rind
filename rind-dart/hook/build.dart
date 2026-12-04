@@ -44,6 +44,10 @@ void main(List<String> args) async {
   });
 }
 
+const _buildFromSource =
+    'build it from source by setting '
+    'hooks.user_defines.rind.build_from_source to true in your pubspec.yaml';
+
 /// Downloads [target]'s pinned library into the hook's shared output
 /// directory, where later builds reuse it.
 Future<Uri> _download(
@@ -56,17 +60,17 @@ Future<Uri> _download(
   );
   if (!manifest.existsSync()) {
     throw UnsupportedError(
-      'only a released rind pins prebuilt libraries; build this one from '
-      'source by setting hooks.user_defines.rind.build_from_source to true in '
-      'your pubspec.yaml',
+      'only a released rind pins prebuilt libraries; $_buildFromSource',
     );
   }
   output.dependencies.add(manifest.uri);
   final pin = (jsonDecode(manifest.readAsStringSync()) as Map)[target];
   if (pin is! Map) {
-    throw UnsupportedError(
-      'this rind release pins no prebuilt library for $target',
-    );
+    // x86_64 macOS is untested, so no release ships its library.
+    final why = target == 'x86_64-apple-darwin'
+        ? 'rind no longer tests or ships a prebuilt library for x86_64 macOS'
+        : 'this rind release pins no prebuilt library for $target';
+    throw UnsupportedError('$why; $_buildFromSource');
   }
   final sha256 = pin['sha256'] as String;
   final library = input.outputDirectoryShared.resolve(

@@ -3,8 +3,8 @@
 # killed and fails. Each bound is about twice the slowest healthy test its
 # profile's runs measured, so a slow runner passes and a deadlock ends.
 # NEXTEST_PROFILE picks the profile. Doc tests, which nextest does not run,
-# are bounded at 5 minutes where they run, against 28 s at their slowest
-# (macos-15-intel), which leaves room for rebuilding the libraries.
+# are bounded at 5 minutes where they run, against under 28 s on every
+# runner, which leaves room for rebuilding the libraries.
 
 # Native runs: `just check` and `just ci` (test-fast), build.yml's debug and
 # release rows, and the sanitizers. The slowest measured: SLH-DSA's ACVP

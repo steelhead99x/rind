@@ -78,9 +78,10 @@ to that `pubspec.yaml`.
 
 ## Platforms
 
-Android on arm64, armv7, and x86_64; iOS on devices and the simulator;
-macOS, Linux, and Windows on arm64 and x86_64; and Linux on armv7. The build
-fails for any other target, such as Android's 32-bit x86, rather than falling
+Android on arm64, armv7, and x86_64; iOS on devices and the simulator; macOS
+on arm64; Linux and Windows on arm64 and x86_64; and Linux on armv7. x86_64
+macOS, which rind no longer tests, has no prebuilt library: it builds from
+source with `build_from_source`. The build fails for any other target, such as Android's 32-bit x86, rather than falling
 back to slower code. There is no web build: the package calls rind through
 `dart:ffi`, which Dart's web compilers lack, though rind itself builds for
 WebAssembly.

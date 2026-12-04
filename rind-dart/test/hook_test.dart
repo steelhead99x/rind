@@ -28,8 +28,9 @@ final fromSource = PackageUserDefines(
 // stage it, pins prebuilt libraries.
 final released = File.fromUri(_root.resolve('hook/prebuilt.json')).existsSync();
 
-/// Every target rind supports, as `os-arch[-iossdk]`.
-const supported = [
+/// Every target a release pins a prebuilt library for, as
+/// `os-arch[-iossdk]`.
+const prebuilt = [
   'android-arm64',
   'android-arm',
   'android-x64',
@@ -37,7 +38,6 @@ const supported = [
   'ios-arm64-iphonesimulator',
   'ios-x64-iphonesimulator',
   'macos-arm64',
-  'macos-x64',
   'linux-arm64',
   'linux-arm',
   'linux-x64',
@@ -45,8 +45,8 @@ const supported = [
   'windows-x64',
 ];
 
-// A cold build on a slow runner, such as macos-15-intel, or a cross build,
-// outlasts the default 30 seconds.
+// A cold build on a slow runner, or a cross build, outlasts the default 30
+// seconds.
 const _coldBuild = Timeout(Duration(minutes: 5));
 
 void main() {
@@ -100,13 +100,31 @@ void main() {
   }, skip: released ? 'this copy is released' : false);
 
   // testCodeBuildHook checks each library is for its target's architecture.
-  for (final target in supported) {
+  for (final target in prebuilt) {
     test(
       'downloads the library for $target',
       () => _testTarget(target),
       skip: released ? false : 'only a released copy pins libraries',
     );
   }
+
+  test('names the platform drop for x86_64 macOS', () async {
+    await expectLater(
+      testCodeBuildHook(
+        mainMethod: hook.main,
+        targetOS: OS.macOS,
+        targetArchitecture: Architecture.x64,
+        check: (_, _) {},
+      ),
+      throwsA(
+        isA<UnsupportedError>().having(
+          (error) => error.message,
+          'message',
+          allOf(contains('x86_64 macOS'), contains('build_from_source')),
+        ),
+      ),
+    );
+  }, skip: released ? false : 'only a released copy pins libraries');
 
   final refused = {
     'Android on ia32': (OS.android, Architecture.ia32),

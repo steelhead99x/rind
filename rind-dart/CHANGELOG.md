@@ -1,3 +1,11 @@
+## Unreleased
+
+- No release ships a prebuilt library for x86_64 macOS
+  (`x86_64-apple-darwin`), which rind's CI no longer tests. Building for it
+  fails with a message saying so unless the app sets
+  `hooks.user_defines.rind.build_from_source` to `true`, which builds rind
+  from source, untested.
+
 ## 0.2.0
 
 - Breaking: ECDSA, Ed25519, and RSA each have a library,

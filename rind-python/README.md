@@ -130,8 +130,9 @@ that copy before the call returns.
 
 Wheels cover CPython 3.11 and later through the stable ABI, on Linux (glibc
 2.17 and later on x86_64, aarch64, and armv7; musl on x86_64 and aarch64),
-macOS on x86_64 and Apple silicon, and Windows on x86_64 and aarch64. PyPy,
-free-threaded CPython, and other platforms build the sdist, which needs a
+macOS on Apple silicon, and Windows on x86_64 and aarch64. PyPy,
+free-threaded CPython, x86_64 macOS (untested), and other platforms build the
+sdist, which needs a
 Rust toolchain. On an architecture rind has no assembly for, such as
 riscv64 or s390x, that build runs rind's portable Rust backend
 ([PLATFORMS.md](https://github.com/kixel-ai/rind/blob/main/PLATFORMS.md));

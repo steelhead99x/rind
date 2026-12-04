@@ -1,12 +1,14 @@
 # Platforms
 
 rind has assembly for `aarch64`, `x86_64`, and 32-bit `arm` from ARMv7 on, and
-a portable Rust backend for every other architecture. CI tests Linux (glibc and musl), macOS, and Windows on `x86_64` and `aarch64`, Linux and Windows on
+a portable Rust backend for every other architecture. CI tests Linux (glibc and musl) and Windows on `x86_64` and `aarch64`, macOS on `aarch64`, Linux and Windows on
 32-bit `x86`, iOS in the simulator on `aarch64`, Android on `aarch64`,
 `armv7`, ARMv5TE, `x86_64`, and 32-bit `x86`, all but `x86_64` under qemu, and
 Linux on `armv7`, ARMv6, big-endian `s390x`, `riscv64gc` (glibc and musl),
 `loongarch64`, `powerpc64le`, and big-endian `powerpc64` and `powerpc` under
-qemu. iOS devices' code is only built.
+qemu. iOS devices' code is only built. `x86_64` macOS is untested and no
+release ships a pyrind wheel or rind-dart library for it; its assembly, which
+the `x86_64` iOS simulator shares, still builds.
 
 - The `aarch64` assembly backend requires NEON, which every aarch64 target
   with `std` enables at compile time; a build without it uses the portable
