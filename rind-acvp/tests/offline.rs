@@ -424,7 +424,7 @@ fn sets() -> Vec<Set> {
     if !slow {
         std::io::Write::write_all(
             &mut std::io::stdout(),
-            b"skipped: the SHA large-message tests, which need SLOW_TESTS\n",
+            b"skipped: every_cpu_path_answers_every_set: the SHA large-message tests, which need SLOW_TESTS\n",
         )
         .unwrap();
     }

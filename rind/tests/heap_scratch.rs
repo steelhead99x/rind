@@ -314,7 +314,11 @@ fn rsa_generate() {
     use rind::rsa::KeyPair as RsaKeyPair;
     use rind::rsa::KeySize;
     if std::env::var_os("SLOW_TESTS").is_none() {
-        std::io::Write::write_all(&mut std::io::stdout(), b"skipped: needs SLOW_TESTS\n").unwrap();
+        std::io::Write::write_all(
+            &mut std::io::stdout(),
+            b"skipped: rsa_generate: needs SLOW_TESTS\n",
+        )
+        .unwrap();
         return;
     }
     // Under wasmtime, where `just wasm` sets SLOW_TESTS, the portable

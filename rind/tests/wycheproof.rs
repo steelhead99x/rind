@@ -273,7 +273,11 @@ fn pbkdf2_tests() {
     // in a debug build, so only the release run takes them. The gate's
     // differential tests against aws-lc-rs use few iterations instead.
     if std::env::var_os("SLOW_TESTS").is_none() {
-        std::io::Write::write_all(&mut std::io::stdout(), b"skipped: needs SLOW_TESTS\n").unwrap();
+        std::io::Write::write_all(
+            &mut std::io::stdout(),
+            b"skipped: pbkdf2_tests: needs SLOW_TESTS\n",
+        )
+        .unwrap();
         return;
     }
 
