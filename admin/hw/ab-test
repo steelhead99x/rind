@@ -115,8 +115,16 @@ class Devbench(unittest.TestCase):
         reports[4] = report("A", default_rows("A"))
         proc, out = self.run_ab(order, reports)
         self.assertEqual(proc.returncode, 1)
-        self.assertIn("so the S run is not the sticky-DIT build or A's is", proc.stderr)
+        self.assertIn("run 1 (A) pays 48.0 ns a per-call toggle and run 5 (S) 48.0 ns", proc.stderr)
         self.assertFalse(os.path.exists(out))
+
+    def test_refuses_a_sticky_build_as_the_control(self):
+        order = ["A", "B", "C", "D", "S", "A"]
+        reports = [report(x, default_rows(x)) for x in order]
+        reports[5] = report("S", default_rows("S"))
+        proc, _ = self.run_ab(order, reports)
+        self.assertEqual(proc.returncode, 1)
+        self.assertIn("run 6 (A) pays 0.0 ns a per-call toggle", proc.stderr)
 
     def test_instruction_cost_reads_held_rows_only(self):
         reports = [report(x, default_rows(x)) for x in "ABCDA"]
@@ -182,7 +190,10 @@ class Devbench(unittest.TestCase):
         self.assertIn("--order names S", proc.stderr)
         proc, _ = self.run_ab(list("ABCD"), reports[:4])
         self.assertEqual(proc.returncode, 1)
-        self.assertIn("--order launches A once", proc.stderr)
+        self.assertIn("--order ends with D", proc.stderr)
+        proc, _ = self.run_ab(list("AABCD"), reports)
+        self.assertEqual(proc.returncode, 1)
+        self.assertIn("--order ends with D", proc.stderr)
 
 
 if __name__ == "__main__":
