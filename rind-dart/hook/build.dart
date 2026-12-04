@@ -44,7 +44,7 @@ void main(List<String> args) async {
   });
 }
 
-const _buildFromSource =
+const _buildFromSourceHint =
     'build it from source by setting '
     'hooks.user_defines.rind.build_from_source to true in your pubspec.yaml';
 
@@ -60,7 +60,7 @@ Future<Uri> _download(
   );
   if (!manifest.existsSync()) {
     throw UnsupportedError(
-      'only a released rind pins prebuilt libraries; $_buildFromSource',
+      'only a released rind pins prebuilt libraries; $_buildFromSourceHint',
     );
   }
   output.dependencies.add(manifest.uri);
@@ -70,7 +70,7 @@ Future<Uri> _download(
     final why = target == 'x86_64-apple-darwin'
         ? 'rind no longer tests or ships a prebuilt library for x86_64 macOS'
         : 'this rind release pins no prebuilt library for $target';
-    throw UnsupportedError('$why; $_buildFromSource');
+    throw UnsupportedError('$why; $_buildFromSourceHint');
   }
   final sha256 = pin['sha256'] as String;
   final library = input.outputDirectoryShared.resolve(

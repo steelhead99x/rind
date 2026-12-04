@@ -72,7 +72,8 @@ commit_preprocessors = [
 ]
 # release-plz's default body, with pyrind 0.2.0's migration table and the
 # x86_64 macOS drop's notes for rind's next release (0.4.1 or 0.5.0, whichever
-# release-plz proposes) and pyrind 0.2.0 after the heading.
+# release-plz proposes; delete it once either ships) and pyrind 0.2.0 after
+# the heading.
 body = '''
 
 ## [{{ version }}]{%- if release_link -%}({{ release_link }}){% endif %} - {{ timestamp | date(format="%Y-%m-%d") }}

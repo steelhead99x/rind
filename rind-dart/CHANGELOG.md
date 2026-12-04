@@ -4,7 +4,8 @@
   (`x86_64-apple-darwin`), which rind's CI no longer tests. Building for it
   fails with a message saying so unless the app sets
   `hooks.user_defines.rind.build_from_source` to `true`, which builds rind
-  from source, untested.
+  from source, untested. A universal macOS app, which Flutter's release
+  builds are by default, needs `build_from_source` too.
 
 ## 0.2.0
 
