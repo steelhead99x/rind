@@ -1110,10 +1110,12 @@ fn their_ecdh_public(
 /// itself.
 fn ecdh_reencode(ecdh: &Ecdh, key: &ours_ecdh::PublicKey, point: &[u8]) {
     same_peer(ecdh, key.as_ref(), point);
-    assert_eq!(
-        (ecdh.point)(&rustcrypto_point(point)).as_deref(),
-        Some(key.as_ref())
-    );
+    // An X25519 key may start with any byte.
+    let rustcrypto = match ecdh.nist() {
+        true => rustcrypto_point(point),
+        false => point.to_vec(),
+    };
+    assert_eq!((ecdh.point)(&rustcrypto).as_deref(), Some(key.as_ref()));
     let again = ours_ecdh::PublicKey::new(ecdh.ours, key.as_ref()).unwrap();
     assert_eq!(again.as_ref(), key.as_ref());
     let spki = key.to_spki();
