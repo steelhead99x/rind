@@ -31,7 +31,10 @@ crates.io has the name, so that crate is never published. Its version,
 such as for an exact requirement, a tree that enables `fips`, or before the
 lockfile is updated, Cargo builds crates.io's aws-lc-rs and only warns that
 the patch was not used, so check that `cargo tree -i aws-lc-rs` prints
-`aws-lc-rs v1.999.0` from rind-patch alone.
+`aws-lc-rs v1.999.0` from rind-patch alone. rind-patch resolves the released
+rind-aws-lc-rs, and 1.0.3 lacks `tls_prf`, so until a later release rustls's
+`aws_lc_rs` provider with its default `tls12` feature does not build on the
+patch.
 A library cannot patch for the binaries that use it, since Cargo applies a
 patch only in the workspace that declares it.
 
