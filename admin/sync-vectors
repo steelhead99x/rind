@@ -275,22 +275,37 @@ swap() {
     mv "$1.new" "$1"
 }
 
-fetch() {
+# Copies `files...` of `repo` at `rev` into the staged `dir`.
+download() {
     local repo=$1 rev=$2 dir=$3
     shift 3
-    stage "$dir"
     for file in "$@"; do
         mkdir -p "$dir.new/$(dirname "$file")"
         curl --fail --silent --show-error --location --output "$dir.new/$file" \
             "https://raw.githubusercontent.com/$repo/$rev/$file"
     done
     echo "https://github.com/$repo/tree/$rev" >"$dir.new/REVISION"
-    swap "$dir"
+}
+fetch() {
+    stage "$3"
+    download "$@"
+    swap "$3"
 }
 
 fetch aws/aws-lc "$AWS_LC" aws-lc "${aws_lc_files[@]}"
 fetch google/boringssl "$BORINGSSL" boringssl "${boringssl_files[@]}"
-fetch C2SP/wycheproof "$WYCHEPROOF" wycheproof "${wycheproof_files[@]}"
+# rind's tests fail on a Wycheproof file whose `tcId`s are not each of its
+# `numberOfTests` once, so refuse one here.
+stage wycheproof
+download C2SP/wycheproof "$WYCHEPROOF" wycheproof "${wycheproof_files[@]}"
+for file in wycheproof.new/testvectors_v1/*.json; do
+    jq -e '.numberOfTests as $n | [.testGroups[].tests[].tcId] | length == $n and (unique | length) == $n' \
+        "$file" >/dev/null || {
+        echo "$file: its tcIds are not each of its numberOfTests once" >&2
+        exit 1
+    }
+done
+swap wycheproof
 fetch ctz/cavp "$CAVP" cavp "${cavp_files[@]}"
 fetch C2SP/CCTV "$CCTV" cctv "${cctv_files[@]}"
 

@@ -83,12 +83,15 @@ pub(crate) fn wycheproof<T: serde::de::DeserializeOwned>(name: &str) -> Vec<T> {
 }
 
 /// Reads every test group from the Wycheproof vector file `name`, for tests
-/// that need a group's fields.
+/// that need a group's fields, failing unless the groups hold the file's
+/// `numberOfTests`.
 pub(crate) fn wycheproof_groups<G: serde::de::DeserializeOwned>(name: &str) -> Vec<G> {
     #[derive(serde::Deserialize)]
-    struct TestFile<G> {
+    struct TestFile {
+        #[serde(rename = "numberOfTests")]
+        number_of_tests: usize,
         #[serde(rename = "testGroups")]
-        groups: Vec<G>,
+        groups: Vec<serde_json::Value>,
     }
 
     let path = format!(
@@ -96,10 +99,22 @@ pub(crate) fn wycheproof_groups<G: serde::de::DeserializeOwned>(name: &str) -> V
         env!("CARGO_MANIFEST_DIR")
     );
     let file = File::open(&path).unwrap_or_else(|_| panic!("cannot open {path}"));
-    let file: TestFile<G> =
-        serde_json::from_reader(BufReader::new(file)).expect("invalid test JSON");
+    let file: TestFile = serde_json::from_reader(BufReader::new(file)).expect("invalid test JSON");
     assert!(!file.groups.is_empty(), "{path} has no test groups");
+    // `G` may leave the tests out, so count them before it reads the group.
+    let tests: usize = file
+        .groups
+        .iter()
+        .map(|group| group["tests"].as_array().map_or(0, Vec::len))
+        .sum();
+    assert_eq!(
+        tests, file.number_of_tests,
+        "{path} holds the wrong number of tests"
+    );
     file.groups
+        .into_iter()
+        .map(|group| serde_json::from_value(group).expect("invalid test group"))
+        .collect()
 }
 
 /// Reads the test groups of the ACVP vector set `name`, which
