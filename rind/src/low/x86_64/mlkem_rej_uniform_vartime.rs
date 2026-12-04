@@ -165,7 +165,7 @@ fn abi() {
         && std::arch::is_x86_feature_detected!("sse4.1")
         && std::arch::is_x86_feature_detected!("ssse3"))
     {
-        crate::test::skipped("needs bmi2 and popcnt and ssse3");
+        crate::test::skipped("needs bmi2 and popcnt and sse4.1 and ssse3");
         return;
     }
     crate::low::abi::call!(

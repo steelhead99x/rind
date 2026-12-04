@@ -373,18 +373,18 @@ mod tests {
             })
     }
 
-    proptest! {
-        #![proptest_config(ProptestConfig::with_cases(32))]
-
-        // Only CPUs without ADX run RSAZ, so on any with AVX2 this checks it
-        // against the exponentiation the others run.
-        #[test]
-        fn matches_mont_exp((m, x, e) in operands()) {
-            if let Some(token) = HaveAvx2::check() {
-                let [got, want] = both(token, &x, &e, &m);
-                prop_assert_eq!(got, want);
-            }
-        }
+    // Only CPUs without ADX run RSAZ, so on any with AVX2 this checks it
+    // against the exponentiation the others run.
+    #[test]
+    fn matches_mont_exp() {
+        let Some(token) = HaveAvx2::check() else {
+            crate::test::skipped("needs HaveAvx2");
+            return;
+        };
+        proptest!(ProptestConfig::with_cases(32), |((m, x, e) in operands())| {
+            let [got, want] = both(token, &x, &e, &m);
+            prop_assert_eq!(got, want);
+        });
     }
 
     #[test]

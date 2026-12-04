@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: Apache-2.0 OR ISC OR MIT-0
+
 //! Every test that reports a skip, through [`super::skipped`] or, outside
 //! this crate, a `skipped: ...` line of its own, is one `.config/nextest.toml`
 //! shows the passing output of, since nextest hides it otherwise. A skip in
