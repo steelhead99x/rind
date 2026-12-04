@@ -59,12 +59,12 @@ def pyca_format(value):
 
 
 def vectors(name):
+    """Each group and test of Wycheproof's `name`, and its `numberOfTests`."""
     path = VECTORS / f"{name}_test.json"
     if not path.exists():
         raise FileNotFoundError(f"{path} is missing; run: admin/sync-vectors")
-    for group in json.loads(path.read_text())["testGroups"]:
-        for test in group["tests"]:
-            yield group, test
+    file = json.loads(path.read_text())
+    return [(group, test) for group in file["testGroups"] for test in group["tests"]], file["numberOfTests"]
 
 
 def chunks(data, sizes=(1, 7, 16, 33)):
@@ -157,7 +157,10 @@ class Kdfs(unittest.TestCase):
 
     def test_hkdf_wycheproof(self):
         for size in (1, 256, 384, 512):
-            for group, test in vectors(f"hkdf_sha{size}"):
+            tests, number_of_tests = vectors(f"hkdf_sha{size}")
+            ran = 0
+            for group, test in tests:
+                ran += 1
                 name = f"SHA{size}"
                 ikm, salt, info = (bytes.fromhex(test[k]) for k in ("ikm", "salt", "info"))
                 with self.subTest(size=size, tcId=test["tcId"]):
@@ -167,6 +170,7 @@ class Kdfs(unittest.TestCase):
                         self.assertEqual(test["result"], "invalid")
                     else:
                         self.assertEqual(okm.hex(), test["okm"])
+            self.assertEqual(ran, number_of_tests, f"hkdf_sha{size}")
 
     def test_pbkdf2(self):
         for name in HMAC_HASHES:
@@ -360,7 +364,10 @@ class Ciphers(unittest.TestCase):
             Cipher(algorithms.AES(bytes(16)), modes.CBC(bytes(8)))
 
     def test_cbc_pkcs7_wycheproof(self):
-        for _, test in vectors("aes_cbc_pkcs5"):
+        tests, number_of_tests = vectors("aes_cbc_pkcs5")
+        ran = 0
+        for _, test in tests:
+            ran += 1
             key, iv, ct, msg = (bytes.fromhex(test[k]) for k in ("key", "iv", "ct", "msg"))
             with self.subTest(tcId=test["tcId"]):
                 decryptor = Cipher(algorithms.AES(key), modes.CBC(iv)).decryptor()
@@ -373,6 +380,7 @@ class Ciphers(unittest.TestCase):
                 else:
                     self.assertEqual(test["result"], "valid", test["comment"])
                     self.assertEqual(plain, msg)
+        self.assertEqual(ran, number_of_tests, "aes_cbc_pkcs5")
 
 
 class Padding(unittest.TestCase):

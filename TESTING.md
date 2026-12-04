@@ -9,7 +9,10 @@ A primitive is checked five ways:
 - **Vectors**: published known-answer tests, from [Wycheproof] (each file's
   name below, in `thirdparty/vectors/wycheproof/testvectors_v1/`), NIST's CAVP
   (`thirdparty/vectors/cavp/`) and [ACVP](thirdparty/acvp/README.md) samples, the RFCs, [CCTV], and the [aws-lc and BoringSSL
-  files](thirdparty/vectors/README.md), run by `cargo nextest run`.
+  files](thirdparty/vectors/README.md), run by `cargo nextest run`. Each
+  Wycheproof loader fails on a file that does not hold its `numberOfTests`,
+  and each reader outside `rind`'s unit tests also fails unless every one of
+  them ran or was skipped for a stated reason, sampled-out tests included.
 - **Fuzz target**: a `fuzz/fuzzer/` target that compares rind with aws-lc-rs
   and with the row's independent oracle on fuzzed input, and fails on any
   disagreement. aws-lc-rs decides what to accept, and the oracle checks the

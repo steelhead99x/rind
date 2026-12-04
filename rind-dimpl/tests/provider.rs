@@ -716,6 +716,7 @@ fn wycheproof_public_keys_match_aws_lc() {
     ] {
         let json = std::fs::read_to_string(format!("{dir}{file}")).unwrap();
         let json: serde_json::Value = serde_json::from_str(&json).unwrap();
+        let mut ran = 0;
         for test in json["testGroups"]
             .as_array()
             .unwrap()
@@ -733,7 +734,13 @@ fn wycheproof_public_keys_match_aws_lc() {
                 "{file} tcId {}",
                 test["tcId"]
             );
+            ran += 1;
         }
+        assert_eq!(
+            Some(ran),
+            json["numberOfTests"].as_u64(),
+            "{file}: ran the wrong number of tests"
+        );
     }
 }
 

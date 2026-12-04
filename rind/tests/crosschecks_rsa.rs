@@ -717,6 +717,7 @@ mod rsa {
             );
             let tests: serde_json::Value =
                 serde_json::from_reader(std::fs::File::open(path).unwrap()).unwrap();
+            let mut ran = 0;
             for group in tests["testGroups"].as_array().unwrap() {
                 let hex = |value: &serde_json::Value| hex::decode(value.as_str().unwrap()).unwrap();
                 let der = hex(&group["keyAsn"]);
@@ -760,8 +761,14 @@ mod rsa {
                             assert_eq!(ours.is_ok(), oracle, "{case} {ours:?}, RustCrypto");
                         }
                     }
+                    ran += 1;
                 }
             }
+            assert_eq!(
+                Some(ran),
+                tests["numberOfTests"].as_u64(),
+                "{file}: ran the wrong number of tests"
+            );
         }
     }
 

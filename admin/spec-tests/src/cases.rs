@@ -7,7 +7,7 @@ use std::num::NonZeroU32;
 use serde_json::Value;
 
 use crate::From::{Rind, Vector};
-use crate::{Run, hex, trim, unhex};
+use crate::{Run, SAMPLE, hex, trim, unhex};
 
 /// A section's name, the group of specs it runs, and its tests.
 pub type Section = (&'static str, &'static str, fn(&mut Run));
@@ -284,13 +284,19 @@ fn records(run: &mut Run, rel: &str) -> Vec<Record> {
     run.sample(out)
 }
 
-/// The groups and tests of a Wycheproof file, sampled.
+/// The groups and tests of a Wycheproof file, sampled. Each test returned
+/// must then be counted run (`Run::ran`) or skipped (`Run::skip`): the file
+/// fails unless every one of its `numberOfTests` is, those sampled out
+/// counting as skipped.
 fn wycheproof(run: &mut Run, name: &str) -> Vec<(Value, Value)> {
-    run.source(&format!("wycheproof/{name}"));
     let path = run.path(&format!("wycheproof/testvectors_v1/{name}.json"));
     let text = std::fs::read_to_string(&path)
         .unwrap_or_else(|e| panic!("spec-tests: {}: {e}", path.display()));
     let json: Value = serde_json::from_str(&text).unwrap();
+    run.wycheproof(
+        &format!("wycheproof/{name}"),
+        jn(&json, "numberOfTests") as usize,
+    );
     let mut out = Vec::new();
     for group in json["testGroups"].as_array().unwrap() {
         let mut g = group.clone();
@@ -299,7 +305,42 @@ fn wycheproof(run: &mut Run, name: &str) -> Vec<(Value, Value)> {
             out.push((g.clone(), test.clone()));
         }
     }
-    run.sample(out)
+    sample(run, out, SAMPLE)
+}
+
+/// Wycheproof `cases` sampled as `Run::sample_n` does, counting those left
+/// out as skipped.
+fn sample(run: &mut Run, cases: Vec<(Value, Value)>, n: usize) -> Vec<(Value, Value)> {
+    let kept = run.sample_n((0..cases.len()).collect(), n);
+    let mut kept = kept.into_iter().peekable();
+    let mut out = Vec::new();
+    for (i, case) in cases.into_iter().enumerate() {
+        if kept.next_if_eq(&i).is_some() {
+            out.push(case);
+        } else {
+            run.skip(&case.1, "sampled out");
+        }
+    }
+    out
+}
+
+/// The Wycheproof `cases` of a section's `part` of `parts`, as `part_of`
+/// gives them, counting the other parts' as skipped.
+fn wycheproof_part(
+    run: &mut Run,
+    cases: Vec<(Value, Value)>,
+    part: usize,
+    parts: usize,
+) -> Vec<(Value, Value)> {
+    let mut out = Vec::new();
+    for (i, case) in cases.into_iter().enumerate() {
+        if i % parts == part {
+            out.push(case);
+        } else {
+            run.skip(&case.1, "in another part");
+        }
+    }
+    out
 }
 
 fn js<'a>(v: &'a Value, key: &str) -> &'a str {
@@ -547,6 +588,7 @@ fn macs(run: &mut Run) {
         for (g, t) in wycheproof(run, &file) {
             let size = jn(&g, "tagSize") as usize / 8;
             let (k, m) = (jh(&t, "key"), jh(&t, "msg"));
+            run.ran(&t);
             let got = run.ask(Vector, &["hmac", op, &k, &m]);
             let tag = jh(&t, "tag");
             let matches =
@@ -599,6 +641,7 @@ fn kdfs(run: &mut Run) {
             // An invalid case asks for more than 255 blocks, which the spec
             // does not bound and the server refuses.
             let size = jn(&t, "size").to_string();
+            run.ran(&t);
             run.check(
                 Vector,
                 &label(&file, &t),
@@ -649,12 +692,19 @@ fn pbkdf2(run: &mut Run, op: &str) {
     // Without `full`, each file runs four of them, and with it every vector but
     // RFC 6070's 2^24 iterations, which would take hours.
     let file = format!("pbkdf2_hmac{op}_test");
-    let cases: Vec<_> = wycheproof(run, &file)
-        .into_iter()
-        .filter(|(_, t)| valid(t) && jn(t, "iterationCount") <= 100_000)
-        .collect();
-    for (_, t) in run.sample_n(cases, 4) {
+    let mut cases = Vec::new();
+    for (g, t) in wycheproof(run, &file) {
+        if !valid(&t) {
+            run.skip(&t, "invalid, which the spec does not refuse");
+        } else if jn(&t, "iterationCount") > 100_000 {
+            run.skip(&t, "over 100000 iterations");
+        } else {
+            cases.push((g, t));
+        }
+    }
+    for (_, t) in sample(run, cases, 4) {
         let c = jn(&t, "iterationCount");
+        run.ran(&t);
         run.check(
             Vector,
             &label(&file, &t),
@@ -770,8 +820,10 @@ fn chacha(run: &mut Run) {
     let file = "chacha20_counter_test";
     for (g, t) in wycheproof(run, file) {
         if js(&g, "algorithm") != "ChaCha20-IETF" {
+            run.skip(&t, "not IETF ChaCha20");
             continue;
         }
+        run.ran(&t);
         let ctr =
             u32::from_le_bytes(unhex(js(&t, "initialCounter")).try_into().unwrap()).to_string();
         let words = [jh(&t, "key"), ctr, jh(&t, "iv"), jh(&t, "msg")];
@@ -814,8 +866,10 @@ fn chacha(run: &mut Run) {
         for (_, t) in wycheproof(run, file) {
             // The specs take only the nonce length the AEAD fixes.
             if unhex(js(&t, "iv")).len() != nonce || unhex(js(&t, "tag")).len() != 16 {
+                run.skip(&t, "another nonce or tag length");
                 continue;
             }
+            run.ran(&t);
             let ok = valid(&t);
             aead_vector(
                 run,
@@ -1095,8 +1149,10 @@ fn gcm(run: &mut Run) {
     let file = "aes_gcm_test";
     for (g, t) in wycheproof(run, file) {
         if jn(&g, "tagSize") != 128 || unhex(js(&t, "iv")).is_empty() {
+            run.skip(&t, "a short tag or an empty IV");
             continue;
         }
+        run.ran(&t);
         let ok = valid(&t);
         aead_vector(
             run,
@@ -1280,8 +1336,10 @@ fn aes_modes(run: &mut Run) {
         let (k, iv, m, c) = (jh(&t, "key"), jh(&t, "iv"), jh(&t, "msg"), jh(&t, "ct"));
         let ct = unhex(js(&t, "ct"));
         if unhex(js(&t, "iv")).len() != 16 || !ct.len().is_multiple_of(16) {
+            run.skip(&t, "another IV length or a partial block");
             continue;
         }
+        run.ran(&t);
         if valid(&t) {
             run.check(
                 Vector,
@@ -1369,6 +1427,7 @@ fn aes_modes(run: &mut Run) {
         for (_, t) in wycheproof(run, file) {
             let (k, m, c) = (jh(&t, "key"), jh(&t, "msg"), jh(&t, "ct"));
             let ml = unhex(js(&t, "msg")).len();
+            run.ran(&t);
             let wrappable =
                 ml >= wraps && (mode == rind::key_wrap::Mode::Kwp || ml.is_multiple_of(8));
             if !wrappable {
@@ -1593,8 +1652,10 @@ fn nist(run: &mut Run) {
         let file = format!("ecdh_{}_ecpoint_test", c.wycheproof);
         for (_, t) in wycheproof(run, &file) {
             let Some((x, y)) = point(&unhex(js(&t, "public")), c.len) else {
+                run.skip(&t, "not an uncompressed point");
                 continue;
             };
+            run.ran(&t);
             let got = run.ask(Vector, &["ec-mul", c.name, &jh(&t, "private"), &x, &y]);
             let ok = match js(&t, "result") {
                 "valid" => pair(&got, c.len).map(|(x, _)| x) == Some(&jh(&t, "shared")),
@@ -1673,8 +1734,10 @@ fn ecdsa(run: &mut Run) {
         for (g, t) in wycheproof(run, &file) {
             let sig = unhex(js(&t, "sig"));
             if sig.len() != 2 * c.len {
+                run.skip(&t, "a signature of another length");
                 continue;
             }
+            run.ran(&t);
             let key = &g["publicKey"];
             let words = w(&[
                 &"ecdsa-verify".to_owned(),
@@ -1778,8 +1841,10 @@ fn x25519(run: &mut Run) {
     let file = "x25519_test";
     for (_, t) in wycheproof(run, file) {
         if unhex(js(&t, "public")).len() != 32 || unhex(js(&t, "private")).len() != 32 {
+            run.skip(&t, "a key of another length");
             continue;
         }
+        run.ran(&t);
         run.check(
             Vector,
             &label(file, &t),
@@ -1821,6 +1886,7 @@ fn ed25519(run: &mut Run) {
     let file = "ed25519_test";
     for (g, t) in wycheproof(run, file) {
         let key = jh(&g["publicKey"], "pk");
+        run.ran(&t);
         verdict(
             run,
             &label(file, &t),
@@ -1957,6 +2023,7 @@ fn rsa(run: &mut Run) {
     for (file, scheme) in files {
         for (g, t) in wycheproof(run, &file) {
             let Some(op) = hash_name(js(&g, "sha")) else {
+                run.skip(&t, "a hash the spec lacks");
                 continue;
             };
             let key = if g["publicKey"].is_object() {
@@ -1968,6 +2035,7 @@ fn rsa(run: &mut Run) {
             let (m, s) = (jh(&t, "msg"), jh(&t, "sig"));
             let label = label(&file, &t);
             if scheme == "pkcs1" {
+                run.ran(&t);
                 verdict(
                     run,
                     &label,
@@ -1978,8 +2046,10 @@ fn rsa(run: &mut Run) {
             } else {
                 // The spec's MGF1 hashes with the message's hash.
                 if g["mgf"] != "MGF1" || hash_name(js(&g, "mgfSha")) != Some(op) {
+                    run.skip(&t, "MGF1 on another hash");
                     continue;
                 }
+                run.ran(&t);
                 let slen = jn(&g, "sLen").to_string();
                 verdict(
                     run,
@@ -2086,8 +2156,10 @@ fn mlkem<A: rind::kem::Algorithm>(run: &mut Run, set: &str, part: usize, parts: 
     let k = set.parse::<usize>().unwrap() / 256;
     let file = format!("mlkem_{set}_keygen_seed_test");
     let cases = wycheproof(run, &file);
-    for (_, t) in part_of(run.sample_n(cases, MLKEM_SAMPLE), part, parts) {
+    let cases = sample(run, cases, MLKEM_SAMPLE);
+    for (_, t) in wycheproof_part(run, cases, part, parts) {
         let seed = unhex(js(&t, "seed"));
+        run.ran(&t);
         run.check(
             Vector,
             &label(&file, &t),
@@ -2097,11 +2169,14 @@ fn mlkem<A: rind::kem::Algorithm>(run: &mut Run, set: &str, part: usize, parts: 
     }
     let file = format!("mlkem_{set}_encaps_test");
     let cases = wycheproof(run, &file);
-    for (_, t) in part_of(run.sample_n(cases, MLKEM_SAMPLE), part, parts) {
+    let cases = sample(run, cases, MLKEM_SAMPLE);
+    for (_, t) in wycheproof_part(run, cases, part, parts) {
         // The spec takes keys only of the set's length.
         if unhex(js(&t, "ek")).len() != 384 * k + 32 {
+            run.skip(&t, "a key of another length");
             continue;
         }
+        run.ran(&t);
         let want = if valid(&t) {
             format!("{} {}", jh(&t, "K"), jh(&t, "c"))
         } else {
@@ -2126,8 +2201,10 @@ fn mlkem<A: rind::kem::Algorithm>(run: &mut Run, set: &str, part: usize, parts: 
         // Nor decapsulation keys and ciphertexts of other lengths.
         if unhex(js(&t, "dk")).len() != 768 * k + 96 || unhex(js(&t, "c")).len() != expected_c(set)
         {
+            run.skip(&t, "a key or ciphertext of another length");
             continue;
         }
+        run.ran(&t);
         let want = if valid(&t) {
             jh(&t, "K")
         } else {
@@ -2143,19 +2220,23 @@ fn mlkem<A: rind::kem::Algorithm>(run: &mut Run, set: &str, part: usize, parts: 
     // Key generation from a seed, then decapsulation: CCTV's strcmp,
     // FIPS 203's, and implicit rejection's.
     let file = format!("mlkem_{set}_test");
-    let cases: Vec<_> = wycheproof(run, &file)
-        .into_iter()
-        .filter(|(g, t)| {
-            // A seed or ciphertext of another length is an invalid case: the
-            // spec takes two seeds of 32 bytes, and the set's ciphertexts.
-            js(g, "type") == "MLKEMTest"
-                && unhex(js(t, "seed")).len() == 64
-                && unhex(js(t, "c")).len() == expected_c(set)
-        })
-        .collect();
-    for (_, t) in part_of(run.sample_n(cases, MLKEM_SAMPLE), part, parts) {
+    let mut cases = Vec::new();
+    for (g, t) in wycheproof(run, &file) {
+        // A seed or ciphertext of another length is an invalid case: the
+        // spec takes two seeds of 32 bytes, and the set's ciphertexts.
+        if js(&g, "type") != "MLKEMTest" {
+            run.skip(&t, "another test type");
+        } else if unhex(js(&t, "seed")).len() != 64 || unhex(js(&t, "c")).len() != expected_c(set) {
+            run.skip(&t, "a seed or ciphertext of another length");
+        } else {
+            cases.push((g, t));
+        }
+    }
+    let cases = sample(run, cases, MLKEM_SAMPLE);
+    for (_, t) in wycheproof_part(run, cases, part, parts) {
         let seed = unhex(js(&t, "seed"));
         let label = label(&file, &t);
+        run.ran(&t);
         let got = run.ask(
             Vector,
             &["mlkem-keygen", set, &hex(&seed[..32]), &hex(&seed[32..])],
@@ -2403,17 +2484,20 @@ fn mldsa<P: rind::ml_dsa::ParameterSet>(run: &mut Run, set: &str, part: usize, p
             false => format!("mldsa_{set}_sign_noseed_test"),
         };
         let cases = wycheproof(run, &file);
-        for (g, t) in part_of(run.sample_n(cases, MLDSA_SAMPLE), part, parts) {
+        let cases = sample(run, cases, MLDSA_SAMPLE);
+        for (g, t) in wycheproof_part(run, cases, part, parts) {
             let flags = t["flags"].as_array().unwrap();
             // FIPS 204 signs with any private key of the set's length: the
             // ranges of `s1` and `s2`, which rind checks as it loads a key,
             // are outside it.
             if flags.iter().any(|f| f == "InvalidPrivateKey") {
+                run.skip(&t, "an invalid private key, which the spec signs with");
                 continue;
             }
             let label = label(&file, &t);
             // Key generation takes only a 32-byte seed.
             if seeded && jh(&g, "privateSeed").len() != 64 {
+                run.skip(&t, "a seed of another length");
                 continue;
             }
             let sk = if seeded {
@@ -2434,8 +2518,10 @@ fn mldsa<P: rind::ml_dsa::ParameterSet>(run: &mut Run, set: &str, part: usize, p
                 jh(&g, "privateKey")
             };
             if sk.len() != 2 * sk_len {
+                run.skip(&t, "a private key of another length");
                 continue;
             }
+            run.ran(&t);
             let rnd = t.get("rnd").map_or(hex(&[0; 32]), |_| jh(&t, "rnd"));
             let mut words = w(&[&"mldsa-sign".into(), &set.into(), &sk, &rnd]);
             words.extend(mldsa_wycheproof_message(&t));
@@ -2450,11 +2536,14 @@ fn mldsa<P: rind::ml_dsa::ParameterSet>(run: &mut Run, set: &str, part: usize, p
     }
     let file = format!("mldsa_{set}_verify_test");
     let cases = wycheproof(run, &file);
-    for (g, t) in part_of(run.sample_n(cases, MLDSA_SAMPLE), part, parts) {
+    let cases = sample(run, cases, MLDSA_SAMPLE);
+    for (g, t) in wycheproof_part(run, cases, part, parts) {
         let (pk, sig) = (jh(&g, "publicKey"), jh(&t, "sig"));
         if pk.len() != 2 * pk_len || sig.len() != 2 * sig_len {
+            run.skip(&t, "a key or signature of another length");
             continue;
         }
+        run.ran(&t);
         let ctx = t.get("ctx").map_or("-".into(), |_| jh(&t, "ctx"));
         let words = [
             "mldsa-verify",

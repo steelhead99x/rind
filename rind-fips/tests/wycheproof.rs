@@ -8,6 +8,7 @@
 //! 1536-bit RSA modulus, the refusal is checked instead.
 #![cfg(rind_fips_module)]
 
+use std::collections::{BTreeMap, HashSet};
 use std::fs::File;
 use std::io::BufReader;
 use std::num::NonZeroU32;
@@ -22,6 +23,7 @@ use rind_fips::key_wrap::{AesKek, Mode};
 use rind_fips::rsa::verify::legacy;
 use rind_fips::{Error, agreement, digest, ecdsa, ed25519, hkdf, hmac, kem, ml_dsa, pbkdf2, rsa};
 use serde::Deserialize;
+use serde::de::DeserializeOwned;
 
 /// The path of the Wycheproof vector file `name`.
 fn vectors(name: &str) -> String {
@@ -29,15 +31,20 @@ fn vectors(name: &str) -> String {
     format!("{dir}/../thirdparty/vectors/wycheproof/testvectors_v1/{name}")
 }
 
-fn read<T: for<'de> Deserialize<'de>>(name: &str) -> T {
+/// The test groups of the Wycheproof vector file `name`, and a summary
+/// that fails unless each of its tests is counted.
+fn read<G: DeserializeOwned>(name: &'static str) -> (Vec<G>, Summary) {
+    #[derive(Deserialize)]
+    struct TestFile<G> {
+        #[serde(rename(deserialize = "numberOfTests"))]
+        number_of_tests: usize,
+        #[serde(rename(deserialize = "testGroups"))]
+        groups: Vec<G>,
+    }
     let file = File::open(vectors(name)).unwrap_or_else(|_| panic!("failed to open {name}"));
-    serde_json::from_reader(BufReader::new(file)).expect("invalid test JSON")
-}
-
-#[derive(Deserialize, Debug)]
-struct TestFile {
-    #[serde(rename(deserialize = "testGroups"))]
-    groups: Vec<TestGroup>,
+    let file: TestFile<G> =
+        serde_json::from_reader(BufReader::new(file)).expect("invalid test JSON");
+    (file.groups, Summary::new(name, file.number_of_tests))
 }
 
 #[derive(Deserialize, Debug)]
@@ -141,51 +148,94 @@ enum ExpectedResult {
     Acceptable,
 }
 
-/// Counts a file's tests, failing if every one was skipped.
+/// A test of a Wycheproof file, whose `tcId` is unique in it.
+trait Vector {
+    fn id(&self) -> usize;
+}
+
+macro_rules! vector {
+    ($($test:ty),*) => {$(
+        impl Vector for $test {
+            fn id(&self) -> usize {
+                self.id
+            }
+        }
+    )*};
+}
+
+vector!(Test, MlDsaTest, EcdhTest, KemTest);
+
+impl<T: Vector> Vector for &T {
+    fn id(&self) -> usize {
+        (*self).id()
+    }
+}
+
+/// Counts a file's tests, failing on drop if every one was skipped or unless
+/// each of its `numberOfTests` was run, refused, or skipped. A test run
+/// under more than one algorithm counts once.
 struct Summary {
     file: &'static str,
+    tests: usize,
+    seen: HashSet<usize>,
     started: usize,
-    skipped: usize,
+    skipped: BTreeMap<&'static str, usize>,
 }
 
 impl Summary {
-    fn new(file: &'static str) -> Self {
+    fn new(file: &'static str, tests: usize) -> Self {
         Self {
             file,
+            tests,
+            seen: HashSet::new(),
             started: 0,
-            skipped: 0,
+            skipped: BTreeMap::new(),
         }
     }
 
-    fn start(&mut self) {
+    fn start(&mut self, test: &impl Vector) {
         self.started += 1;
+        self.seen.insert(test.id());
     }
 
-    fn skip(&mut self, count: usize) {
-        self.started += count;
-        self.skipped += count;
+    /// Skips `tests`, which the module cannot run, saying `why`.
+    fn skip(&mut self, tests: &[impl Vector], why: &'static str) {
+        if tests.is_empty() {
+            return;
+        }
+        self.started += tests.len();
+        *self.skipped.entry(why).or_default() += tests.len();
+        self.seen.extend(tests.iter().map(Vector::id));
     }
 
-    /// Counts `count` tests the module refused as a group, as it must: each
-    /// is checked, not skipped.
-    fn refused(&mut self, count: usize) {
-        self.started += count;
+    /// Counts `tests` the module refused as a group, as it must: each is
+    /// checked, not skipped.
+    fn refused(&mut self, tests: &[impl Vector]) {
+        self.started += tests.len();
+        self.seen.extend(tests.iter().map(Vector::id));
     }
 }
 
 impl Drop for Summary {
     fn drop(&mut self) {
+        let skipped: usize = self.skipped.values().sum();
         println!(
-            "{}: started {} skipped {}",
+            "{}: started {} skipped {skipped} {:?}",
             self.file, self.started, self.skipped
         );
-        if !std::thread::panicking() {
-            assert_ne!(
-                self.started, self.skipped,
-                "{}: every test skipped",
-                self.file
-            );
+        // A test already failing left the file part read.
+        if std::thread::panicking() {
+            return;
         }
+        assert_ne!(self.started, skipped, "{}: every test skipped", self.file);
+        assert_eq!(
+            self.seen.len(),
+            self.tests,
+            "{}: saw {} of its {} tests",
+            self.file,
+            self.seen.len(),
+            self.tests
+        );
     }
 }
 
@@ -207,10 +257,10 @@ fn hmac() {
         ("hmac_sha384_test.json", &hmac::HMAC_SHA384),
         ("hmac_sha512_test.json", &hmac::HMAC_SHA512),
     ] {
-        let mut summary = Summary::new(file);
-        for group in read::<TestFile>(file).groups {
+        let (groups, mut summary) = read::<TestGroup>(file);
+        for group in groups {
             for test in group.tests {
-                summary.start();
+                summary.start(&test);
                 let key = hmac::Key::new(algorithm, &test.key);
                 // The module compares only whole tags; these vectors also
                 // truncate them.
@@ -254,10 +304,10 @@ fn hkdf() {
         ("hkdf_sha384_test.json", &hkdf::HKDF_SHA384),
         ("hkdf_sha512_test.json", &hkdf::HKDF_SHA512),
     ] {
-        let mut summary = Summary::new(file);
-        for group in read::<TestFile>(file).groups {
+        let (groups, mut summary) = read::<TestGroup>(file);
+        for group in groups {
             for test in group.tests {
-                summary.start();
+                summary.start(&test);
                 let mut okm = vec![0u8; test.size];
                 let info = [test.info.as_slice()];
                 let result = hkdf::Salt::new(algorithm, &test.salt)
@@ -307,8 +357,8 @@ fn pbkdf2() {
             64,
         ),
     ] {
-        let mut summary = Summary::new(file);
-        for group in read::<TestFile>(file).groups {
+        let (groups, mut summary) = read::<TestGroup>(file);
+        for group in groups {
             for test in group.tests {
                 // Every vector is valid: none has a zero count or empty key.
                 assert_eq!(test.result, ExpectedResult::Valid);
@@ -323,7 +373,7 @@ fn pbkdf2() {
                     && test.iteration_count >= 1000
                     && test.dk.len() >= 14;
                 if !approved {
-                    summary.start();
+                    summary.start(&test);
                     assert_eq!(result, Err(Error::WrongLength), "{file} {}", test.id);
                     assert!(dk.iter().all(|b| *b == 0), "{file} {}", test.id);
                     assert_eq!(
@@ -334,7 +384,7 @@ fn pbkdf2() {
                     );
                     continue;
                 }
-                summary.start();
+                summary.start(&test);
                 result.unwrap();
                 assert_eq!(dk, test.dk, "{file} {}", test.id);
                 // The module verifies only keys at least as long as the HMAC
@@ -395,14 +445,14 @@ fn ecdsa_verify() {
             &ecdsa::verify::P521_SHA512_ASN1,
         ),
     ] {
-        let mut summary = Summary::new(file);
-        for group in read::<TestFile>(file).groups {
+        let (groups, mut summary) = read::<TestGroup>(file);
+        for group in groups {
             let public_key =
                 ecdsa::PublicKey::new(algorithm, &group.public_key.uncompressed).unwrap();
             check_ecdsa_spki(algorithm, &group, &public_key);
 
             for test in group.tests {
-                summary.start();
+                summary.start(&test);
                 let result = public_key.verify(&test.msg, &test.sig);
                 match (test.result, result) {
                     (ExpectedResult::Valid, Ok(())) => {}
@@ -534,12 +584,12 @@ fn ecdsa_verify_digest() {
             &SHA512,
         ),
     ] {
-        let mut summary = Summary::new(file);
-        for group in read::<TestFile>(file).groups {
+        let (groups, mut summary) = read::<TestGroup>(file);
+        for group in groups {
             let public_key =
                 ecdsa::PublicKey::new(algorithm, &group.public_key.uncompressed).unwrap();
             for test in group.tests {
-                summary.start();
+                summary.start(&test);
                 let digest = digest::digest(hash, &test.msg);
                 let result = public_key.verify_digest(&digest, &test.sig);
                 match (test.result, result) {
@@ -569,10 +619,10 @@ fn aes_gmac() {
 /// the AAD of an empty one, through `gcm::Key`, and those with 96-bit IVs
 /// through `aead::Key` too, and seals the valid ones a TLS record key takes.
 fn aes_gcm_file(file: &'static str, gmac: bool) {
-    let mut summary = Summary::new(file);
-    for group in read::<TestFile>(file).groups {
+    let (groups, mut summary) = read::<TestGroup>(file);
+    for group in groups {
         for test in group.tests {
-            summary.start();
+            summary.start(&test);
             let (algorithm, aes) = match test.key.len() {
                 16 => (&AES_128_GCM, &AES_128),
                 24 => (&AES_192_GCM, &AES_192),
@@ -666,10 +716,10 @@ fn check_open(file: &str, id: usize, valid: bool, malformed: bool, result: Resul
 #[test]
 fn aes_cbc_pkcs7() {
     let file = "aes_cbc_pkcs5_test.json";
-    let mut summary = Summary::new(file);
-    for group in read::<TestFile>(file).groups {
+    let (groups, mut summary) = read::<TestGroup>(file);
+    for group in groups {
         for test in group.tests {
-            summary.start();
+            summary.start(&test);
             let algorithm = match test.key.len() {
                 16 => &AES_128,
                 24 => &AES_192,
@@ -725,10 +775,10 @@ fn kek(key: &[u8]) -> AesKek {
 #[test]
 fn aes_wrap() {
     let file = "aes_wrap_test.json";
-    let mut summary = Summary::new(file);
-    for group in read::<TestFile>(file).groups {
+    let (groups, mut summary) = read::<TestGroup>(file);
+    for group in groups {
         for test in group.tests {
-            summary.start();
+            summary.start(&test);
             let kek = kek(&test.key);
 
             let mut key = vec![0xaa; test.ct.len().saturating_sub(8)];
@@ -772,10 +822,10 @@ fn aes_wrap() {
 #[test]
 fn aes_kwp() {
     let file = "aes_kwp_test.json";
-    let mut summary = Summary::new(file);
-    for group in read::<TestFile>(file).groups {
+    let (groups, mut summary) = read::<TestGroup>(file);
+    for group in groups {
         for test in group.tests {
-            summary.start();
+            summary.start(&test);
             let kek = kek(&test.key);
 
             let mut key = vec![0xaa; test.ct.len().saturating_sub(8)];
@@ -835,7 +885,7 @@ fn refused_to_verify(
     for test in tests {
         rejected(key.verify(algorithm, &test.msg, &test.sig), "RSA modulus");
     }
-    summary.refused(tests.len());
+    summary.refused(tests);
 }
 
 #[test]
@@ -854,8 +904,8 @@ fn rsa_pkcs1_verify() {
         "rsa_signature_8192_sha384_test.json",
         "rsa_signature_8192_sha512_test.json",
     ] {
-        let mut summary = Summary::new(file);
-        for group in read::<TestFile>(file).groups {
+        let (groups, mut summary) = read::<TestGroup>(file);
+        for group in groups {
             // Each algorithm for this hash, with the smallest modulus it takes.
             let algorithms: &[(&'static rsa::VerificationAlgorithm, usize)] =
                 match group.sha.as_ref() {
@@ -883,7 +933,7 @@ fn rsa_pkcs1_verify() {
             if !rsa_key_approved(group.key_size) {
                 rejected(key, "RSA modulus");
                 rejected(rsa::PublicKey::from_components(&components), "RSA modulus");
-                summary.refused(group.tests.len() * algorithms.len());
+                summary.refused(&group.tests);
                 continue;
             }
             let key = key.unwrap();
@@ -913,7 +963,7 @@ fn rsa_pkcs1_verify() {
                     continue;
                 }
                 for test in &group.tests {
-                    summary.start();
+                    summary.start(&test);
                     let result = key.verify(algorithm, &test.msg, &test.sig);
                     match (test.result, result) {
                         (ExpectedResult::Valid, Ok(())) => {}
@@ -947,8 +997,8 @@ fn rsa_pkcs1_legacy_verify() {
         "rsa_pkcs1_1536_sig_gen_test.json",
         "rsa_pkcs1_2048_sig_gen_test.json",
     ] {
-        let mut summary = Summary::new(file);
-        for group in read::<TestFile>(file).groups {
+        let (groups, mut summary) = read::<TestGroup>(file);
+        for group in groups {
             // Each algorithm for this hash, with the smallest modulus it takes.
             let algorithms: &[(&'static rsa::VerificationAlgorithm, usize)] =
                 match group.sha.as_ref() {
@@ -971,7 +1021,7 @@ fn rsa_pkcs1_legacy_verify() {
                     // SHA-224 and SHA-512/224 and /256, which the module has
                     // no RSA algorithm for.
                     _ => {
-                        summary.skip(group.tests.len());
+                        summary.skip(&group.tests, "a hash with no RSA algorithm");
                         continue;
                     }
                 };
@@ -979,7 +1029,7 @@ fn rsa_pkcs1_legacy_verify() {
             let key = rsa::PublicKey::new(&group.key_asn);
             if !rsa_key_approved(group.key_size) {
                 rejected(key, "RSA modulus");
-                summary.refused(group.tests.len() * algorithms.len());
+                summary.refused(&group.tests);
                 continue;
             }
             let key = key.unwrap();
@@ -989,7 +1039,7 @@ fn rsa_pkcs1_legacy_verify() {
                     continue;
                 }
                 for test in &group.tests {
-                    summary.start();
+                    summary.start(&test);
                     // Every case is valid or acceptable (a small modulus or
                     // a weak hash), and binds its message.
                     key.verify(algorithm, &test.msg, &test.sig)
@@ -1013,14 +1063,14 @@ fn rsa_pkcs1_sign() {
         "rsa_pkcs1_3072_sig_gen_test.json",
         "rsa_pkcs1_4096_sig_gen_test.json",
     ] {
-        let mut summary = Summary::new(file);
-        for group in read::<TestFile>(file).groups {
+        let (groups, mut summary) = read::<TestGroup>(file);
+        for group in groups {
             // FIPS 186-5 signs with no modulus under 2048 bits, nor of an
             // odd length.
             let key = rsa::KeyPair::from_pkcs8(&group.private_key_pkcs8);
             if !rsa_size_approved(group.key_size, 2048) {
                 rejected(key, "RSA modulus");
-                summary.refused(group.tests.len());
+                summary.refused(&group.tests);
                 continue;
             }
             let key = key.unwrap();
@@ -1032,13 +1082,13 @@ fn rsa_pkcs1_sign() {
                 // SHA-1 signing, which SP 800-131A disallows, and hashes the
                 // module has no RSA algorithm for.
                 _ => {
-                    summary.skip(group.tests.len());
+                    summary.skip(&group.tests, "a hash the module does not sign with");
                     continue;
                 }
             };
 
             for test in group.tests {
-                summary.start();
+                summary.start(&test);
                 let signature = key.sign(algorithm, &test.msg).unwrap();
                 // Every case is valid or acceptable (a small public
                 // exponent), and PKCS#1 v1.5 signing is deterministic.
@@ -1061,15 +1111,15 @@ fn rsa_pss_verify() {
         "rsa_pss_4096_sha512_mgf1_64_test.json",
         "rsa_pss_misc_test.json",
     ] {
-        let mut summary = Summary::new(file);
-        for group in read::<TestFile>(file).groups {
+        let (groups, mut summary) = read::<TestGroup>(file);
+        for group in groups {
             let (algorithm, hash_len) = match (group.sha.as_ref(), group.mgf_sha.as_ref()) {
                 ("SHA-256", "SHA-256") => (&rsa::verify::PSS_SHA256, 32),
                 ("SHA-384", "SHA-384") => (&rsa::verify::PSS_SHA384, 48),
                 ("SHA-512", "SHA-512") => (&rsa::verify::PSS_SHA512, 64),
                 // Another hash, or MGF1 on another hash.
                 _ => {
-                    summary.skip(group.tests.len());
+                    summary.skip(&group.tests, "another hash, or MGF1 on another");
                     continue;
                 }
             };
@@ -1077,7 +1127,7 @@ fn rsa_pss_verify() {
             let key = rsa::PublicKey::from_spki(spki).unwrap();
 
             for test in group.tests {
-                summary.start();
+                summary.start(&test);
                 let result = key.verify(algorithm, &test.msg, &test.sig);
                 // The module verifies only salts as long as the hash, so a
                 // signature with another salt length fails, however valid,
@@ -1113,8 +1163,8 @@ fn rsa_pss_verify() {
 #[test]
 fn ed25519_verify() {
     let file = "ed25519_test.json";
-    let mut summary = Summary::new(file);
-    for group in read::<TestFile>(file).groups {
+    let (groups, mut summary) = read::<TestGroup>(file);
+    for group in groups {
         let key = ed25519::PublicKey::new(&group.public_key.pk);
         let from_spki = ed25519::PublicKey::from_spki(&group.public_key_der);
         match (&key, from_spki) {
@@ -1127,7 +1177,7 @@ fn ed25519_verify() {
         }
 
         for test in group.tests {
-            summary.start();
+            summary.start(&test);
             // The module refuses a small-order key, which verifies forgeries.
             if test.has_flag("SmallOrderPublicKey") {
                 assert_eq!(test.result, ExpectedResult::Acceptable);
@@ -1150,12 +1200,6 @@ fn ed25519_verify() {
             }
         }
     }
-}
-
-#[derive(Deserialize)]
-struct MlDsaFile {
-    #[serde(rename(deserialize = "testGroups"))]
-    groups: Vec<MlDsaGroup>,
 }
 
 #[derive(Deserialize)]
@@ -1212,9 +1256,9 @@ fn ml_dsa_pkcs8(arc: u8, private_key: &[u8]) -> Vec<u8> {
 
 /// One parameter set's files: its seed and expanded signing keys, and its
 /// verification tests.
-fn check_ml_dsa<P: ml_dsa::ParameterSet>([seed, noseed, verify]: [&str; 3], arc: u8) {
-    let mut verified = 0;
-    for group in read::<MlDsaFile>(verify).groups {
+fn check_ml_dsa<P: ml_dsa::ParameterSet>([seed, noseed, verify]: [&'static str; 3], arc: u8) {
+    let (groups, mut summary) = read::<MlDsaGroup>(verify);
+    for group in groups {
         let public_key = hex::decode(group.public_key.unwrap()).unwrap();
         let key = ml_dsa::PublicKey::<P>::new(&public_key);
         let from_spki = ml_dsa::PublicKey::<P>::from_spki(&group.public_key_der);
@@ -1227,7 +1271,10 @@ fn check_ml_dsa<P: ml_dsa::ParameterSet>([seed, noseed, verify]: [&str; 3], arc:
             (key, from_spki) => panic!("{key:?} but from SPKI {from_spki:?}"),
         }
 
-        for test in group.tests.iter().filter(|test| test.pure()) {
+        let (tests, internal) = pure(&group.tests);
+        summary.skip(&internal, INTERNAL);
+        for test in tests {
+            summary.start(test);
             let result = match &key {
                 Ok(key) => key.verify(&test.ctx, &test.msg, &test.sig),
                 Err(e) => Err(*e),
@@ -1239,13 +1286,12 @@ fn check_ml_dsa<P: ml_dsa::ParameterSet>([seed, noseed, verify]: [&str; 3], arc:
                     panic!("{verify} {}: expected {expected:?} got {result:?}", test.id)
                 }
             }
-            verified += 1;
         }
     }
-    assert_ne!(verified, 0);
+    drop(summary);
 
-    let mut signed = 0;
-    for group in read::<MlDsaFile>(seed).groups {
+    let (groups, mut summary) = read::<MlDsaGroup>(seed);
+    for group in groups {
         let key = ml_dsa::KeyPair::<P>::from_seed(&group.private_seed);
         let from_pkcs8 = match group.private_key_pkcs8.is_empty() {
             true => None,
@@ -1254,6 +1300,7 @@ fn check_ml_dsa<P: ml_dsa::ParameterSet>([seed, noseed, verify]: [&str; 3], arc:
         let Some(public_key) = group.public_key else {
             assert!(key.is_err());
             assert!(from_pkcs8.is_none_or(|key| key.is_err()));
+            summary.refused(&group.tests);
             continue;
         };
         let key = key.unwrap();
@@ -1268,7 +1315,10 @@ fn check_ml_dsa<P: ml_dsa::ParameterSet>([seed, noseed, verify]: [&str; 3], arc:
         }
 
         let verifier = ml_dsa::PublicKey::<P>::new(&public_key).unwrap();
-        for test in group.tests.iter().filter(|test| test.pure()) {
+        let (tests, internal) = pure(&group.tests);
+        summary.skip(&internal, INTERNAL);
+        for test in tests {
+            summary.start(test);
             // Signing is hedged, so check that the signature verifies rather
             // than its bytes.
             if test.has("InvalidContext") {
@@ -1290,19 +1340,19 @@ fn check_ml_dsa<P: ml_dsa::ParameterSet>([seed, noseed, verify]: [&str; 3], arc:
                 "{seed} {}",
                 test.id
             );
-            signed += 1;
         }
     }
-    assert_ne!(signed, 0);
+    drop(summary);
 
-    let mut expanded = 0;
-    for group in read::<MlDsaFile>(noseed).groups {
+    let (groups, mut summary) = read::<MlDsaGroup>(noseed);
+    for group in groups {
         let der = ml_dsa_pkcs8(arc, &der(0x04, &group.private_key));
         let Ok(key) = ml_dsa::KeyPair::<P>::from_pkcs8(&der) else {
             // An inconsistent or misshapen key.
             for test in &group.tests {
                 assert_eq!(test.result, ExpectedResult::Invalid, "{noseed} {}", test.id);
             }
+            summary.refused(&group.tests);
             continue;
         };
         let public_key = hex::decode(group.public_key.unwrap()).unwrap();
@@ -1314,7 +1364,10 @@ fn check_ml_dsa<P: ml_dsa::ParameterSet>([seed, noseed, verify]: [&str; 3], arc:
 
         // It signs from that form what its public key verifies.
         let verifier = ml_dsa::PublicKey::<P>::new(&public_key).unwrap();
-        for test in group.tests.iter().filter(|test| test.pure()) {
+        let (tests, internal) = pure(&group.tests);
+        summary.skip(&internal, INTERNAL);
+        for test in tests {
+            summary.start(test);
             if test.has("InvalidContext") {
                 assert_eq!(
                     key.sign(&test.ctx, &test.msg).err(),
@@ -1334,10 +1387,17 @@ fn check_ml_dsa<P: ml_dsa::ParameterSet>([seed, noseed, verify]: [&str; 3], arc:
                 "{noseed} {}",
                 test.id
             );
-            expanded += 1;
         }
     }
-    assert_ne!(expanded, 0);
+}
+
+/// Why a test of only `mu` is skipped.
+const INTERNAL: &str = "signs or verifies only mu, which the module's API does not take";
+
+/// `tests` split into those that sign a message and context, and those of
+/// only `mu`.
+fn pure(tests: &[MlDsaTest]) -> (Vec<&MlDsaTest>, Vec<&MlDsaTest>) {
+    tests.iter().partition(|test| test.pure())
 }
 
 #[test]
@@ -1374,12 +1434,6 @@ fn ml_dsa_87() {
         ],
         19,
     );
-}
-
-#[derive(Deserialize)]
-struct EcdhFile {
-    #[serde(rename(deserialize = "testGroups"))]
-    groups: Vec<EcdhGroup>,
 }
 
 #[derive(Deserialize)]
@@ -1421,13 +1475,9 @@ fn fixed_scalar(private: &[u8], len: usize) -> Vec<u8> {
 /// Wycheproof's X9.62 points, which `agree` takes uncompressed and
 /// `PublicKey::new` compressed too.
 fn ecdh_points(file: &'static str, algorithm: &'static agreement::Algorithm, len: usize) {
-    let mut summary = Summary::new(file);
-    for test in read::<EcdhFile>(file)
-        .groups
-        .into_iter()
-        .flat_map(|g| g.tests)
-    {
-        summary.start();
+    let (groups, mut summary) = read::<EcdhGroup>(file);
+    for test in groups.into_iter().flat_map(|g| g.tests) {
+        summary.start(&test);
         let private =
             agreement::PrivateKey::from_scalar(algorithm, &fixed_scalar(&test.private, len))
                 .unwrap();
@@ -1475,13 +1525,9 @@ fn ecdh_points(file: &'static str, algorithm: &'static agreement::Algorithm, len
 
 /// Wycheproof's `SubjectPublicKeyInfo` public keys.
 fn ecdh_spki(file: &'static str, algorithm: &'static agreement::Algorithm, len: usize) {
-    let mut summary = Summary::new(file);
-    for test in read::<EcdhFile>(file)
-        .groups
-        .into_iter()
-        .flat_map(|g| g.tests)
-    {
-        summary.start();
+    let (groups, mut summary) = read::<EcdhGroup>(file);
+    for test in groups.into_iter().flat_map(|g| g.tests) {
+        summary.start(&test);
         let private =
             agreement::PrivateKey::from_scalar(algorithm, &fixed_scalar(&test.private, len))
                 .unwrap();
@@ -1547,12 +1593,6 @@ fn ecdh_p521() {
 }
 
 #[derive(Deserialize)]
-struct KemFile {
-    #[serde(rename(deserialize = "testGroups"))]
-    groups: Vec<KemGroup>,
-}
-
-#[derive(Deserialize)]
 struct KemGroup {
     tests: Vec<KemTest>,
 }
@@ -1584,13 +1624,9 @@ fn ml_kem() {
 /// Checks set `A` against its `[encapsulation, decapsulation]` files.
 fn ml_kem_set<A: kem::Algorithm>(files: [&'static str; 2], ciphertext_len: usize) {
     let [file, decaps] = files;
-    let mut summary = Summary::new(file);
-    for test in read::<KemFile>(file)
-        .groups
-        .into_iter()
-        .flat_map(|g| g.tests)
-    {
-        summary.start();
+    let (groups, mut summary) = read::<KemGroup>(file);
+    for test in groups.into_iter().flat_map(|g| g.tests) {
+        summary.start(&test);
         let key = kem::EncapsulationKey::<A>::new(&test.ek);
         match (test.result, key) {
             (ExpectedResult::Valid, Ok(key)) => {
@@ -1603,18 +1639,14 @@ fn ml_kem_set<A: kem::Algorithm>(files: [&'static str; 2], ciphertext_len: usize
     }
 
     let file = decaps;
-    let mut summary = Summary::new(file);
-    for test in read::<KemFile>(file)
-        .groups
-        .into_iter()
-        .flat_map(|g| g.tests)
-    {
+    let (groups, mut summary) = read::<KemGroup>(file);
+    for test in groups.into_iter().flat_map(|g| g.tests) {
         // A key of the vector's own, which only its seed makes.
         if test.c.len() == ciphertext_len {
-            summary.skip(1);
+            summary.skip(std::slice::from_ref(&test), "a key only its seed makes");
             continue;
         }
-        summary.start();
+        summary.start(&test);
         assert_eq!(test.result, ExpectedResult::Invalid, "{file} {}", test.id);
         assert_eq!(
             kem::Ciphertext::<A>::new(&test.c).map(|_| ()),
