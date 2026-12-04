@@ -68,6 +68,9 @@ macro_rules! curve {
                                     odd
                                 }
                             }
+                            // A hybrid point, which rind's parser takes,
+                            // RustCrypto's SEC1 decoder has no tag for.
+                            [0x06 | 0x07, ..] => return Err(Error::new()),
                             _ => decode(bytes)?,
                         };
                         ::rind::ecdsa::PublicKey::new(

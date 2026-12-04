@@ -307,6 +307,27 @@ fn hpke() {
                     .unwrap();
                 assert_eq!(&*secret, &*ours);
 
+                // Both refuse a hybrid NIST `enc`, which RustCrypto cannot
+                // decode.
+                if kem != HpkeKemType::DhKem25519 {
+                    let mut hybrid = enc.clone();
+                    hybrid[0] = 6 | (enc[enc.len() - 1] & 1);
+                    let setup = |provider: &dyn OpenMlsCrypto| {
+                        provider
+                            .hpke_setup_receiver_and_export(
+                                config(),
+                                &hybrid,
+                                &key.private,
+                                b"info",
+                                b"context",
+                                40,
+                            )
+                            .map(|_| ())
+                    };
+                    assert_eq!(setup(&rind()), Err(CryptoError::ReceiverSetupError));
+                    assert_eq!(setup(&reference()), Err(CryptoError::ReceiverSetupError));
+                }
+
                 if aead == HpkeAeadType::Export {
                     assert!(
                         rind()
@@ -337,6 +358,18 @@ fn hpke() {
                     rind().hpke_open(config(), &sealed, &key.private, b"other", b"aad"),
                     Err(CryptoError::HpkeDecryptionError)
                 );
+                if kem != HpkeKemType::DhKem25519 {
+                    let enc = sealed.kem_output.as_slice();
+                    let mut hybrid = sealed.clone();
+                    hybrid.kem_output =
+                        [&[6 | (enc[enc.len() - 1] & 1)], &enc[1..]].concat().into();
+                    for provider in [&rind() as &dyn OpenMlsCrypto, &reference()] {
+                        assert_eq!(
+                            provider.hpke_open(config(), &hybrid, &key.private, b"info", b"aad"),
+                            Err(CryptoError::HpkeDecryptionError)
+                        );
+                    }
+                }
                 assert_eq!(
                     rind().hpke_open(config(), &sealed, &key.private[1..], b"info", b"aad"),
                     Err(CryptoError::HpkeDecryptionError)

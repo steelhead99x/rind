@@ -442,8 +442,8 @@ fn x25519_to_pkcs8<'a>(key: &x25519::PrivateKey, output: &'a mut [u8]) -> Result
 }
 
 /// Implements [`Agree`] for a NIST curve, and defines
-/// `$public_key`, which parses a peer's X9.62 point, uncompressed or
-/// compressed, as its uncompressed encoding.
+/// `$public_key`, which parses a peer's X9.62 point, uncompressed,
+/// compressed, or hybrid, as its uncompressed encoding.
 macro_rules! nist_curve {
     ($curve:ident, $variant:ident, $curve_type:ty, $public_key:ident) => {
         fn $public_key(algorithm: &'static Algorithm, bytes: &[u8]) -> Result<PublicKey, Error> {

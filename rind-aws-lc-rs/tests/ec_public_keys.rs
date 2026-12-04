@@ -246,11 +246,16 @@ fn spki_framing_matches_aws_lc() {
         let mut padded = curve.spki.clone();
         let bit_string = curve.spki.len() - curve.point.len() - 1;
         padded[bit_string] = 1;
-        let mut inner = curve.spki.clone();
-        inner[1] += 1;
-        inner.push(0);
-        let mut long_form = vec![0x30, 0x81];
-        long_form.extend_from_slice(&curve.spki[1..]);
+        let body = [
+            tlv(0x30, &algorithm),
+            tlv(0x03, &[&[0][..], &curve.point].concat()),
+        ]
+        .concat();
+        assert_eq!(tlv(0x30, &body), curve.spki, "{name}");
+        let inner = tlv(0x30, &[&body[..], &[0]].concat());
+        // Every body here is under 256 bytes, so two length bytes are one
+        // too many.
+        let long_form = [&[0x30, 0x82, 0][..], &[body.len() as u8], &body].concat();
         let mut cases = vec![
             (curve.spki.clone(), true),
             (ecdh, false),
