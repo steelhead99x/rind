@@ -372,8 +372,8 @@ enum EcdsaSignatureFormat {
 /// An ECDSA verification algorithm: a curve, a hash, and a signature
 /// encoding.
 ///
-/// It takes a public key as an X9.62 point, uncompressed or compressed, or
-/// as a `SubjectPublicKeyInfo`, as aws-lc-rs does.
+/// It takes a public key as an X9.62 point, uncompressed, compressed, or
+/// hybrid, or as a `SubjectPublicKeyInfo`, as aws-lc-rs does.
 #[derive(Debug, Eq, PartialEq)]
 pub struct EcdsaVerificationAlgorithm {
     id: EcdsaCurve,
@@ -410,7 +410,29 @@ impl EcdsaVerificationAlgorithm {
         }
     }
 
-    /// ECDH on the same curve, whose parser decompresses a point.
+    /// The curve's name.
+    fn curve(&self) -> &'static [u8] {
+        match self.id {
+            EcdsaCurve::ECDSA_P256 => crate::evp::P256,
+            EcdsaCurve::ECDSA_P384 => crate::evp::P384,
+            EcdsaCurve::ECDSA_P521 => crate::evp::P521,
+        }
+    }
+
+    /// An X9.62 point in any form, uncompressed first by ECDH's parser if
+    /// it is not already.
+    fn parse_point(&self, point: &[u8]) -> Result<rind::ecdsa::PublicKey, rind::Error> {
+        let algorithm = self.rind();
+        match point.first() {
+            Some(0x02 | 0x03 | 0x06 | 0x07) => {
+                let point = rind::agreement::PublicKey::new(self.ecdh(), point)?;
+                rind::ecdsa::PublicKey::new(algorithm, point.as_ref())
+            }
+            _ => rind::ecdsa::PublicKey::new(algorithm, point),
+        }
+    }
+
+    /// ECDH on the same curve, whose parser uncompresses a point.
     fn ecdh(&self) -> &'static rind::agreement::Algorithm {
         match self.id {
             EcdsaCurve::ECDSA_P256 => &rind::agreement::ECDH_P256,
@@ -422,17 +444,13 @@ impl EcdsaVerificationAlgorithm {
 
 impl private::Verify for EcdsaVerificationAlgorithm {
     fn parse(&self, public_key: &[u8]) -> Result<ParsedKey, KeyRejected> {
-        let algorithm = self.rind();
-        if let Ok(key) = rind::ecdsa::PublicKey::from_spki(algorithm, public_key) {
-            return Ok(ParsedKey::Ecdsa(key));
-        }
-        match public_key.first() {
-            Some(0x02 | 0x03) => {
-                let point = rind::agreement::PublicKey::new(self.ecdh(), public_key)
-                    .map_err(KeyRejected::rind)?;
-                rind::ecdsa::PublicKey::new(algorithm, point.as_ref())
-            }
-            _ => rind::ecdsa::PublicKey::new(algorithm, public_key),
+        // aws-lc-rs tries a `SubjectPublicKeyInfo` first, as aws-lc reads
+        // one, then the raw point.
+        let spki = crate::evp::ec_spki_point(public_key, self.curve())
+            .and_then(|point| self.parse_point(point).ok());
+        match spki {
+            Some(key) => Ok(key),
+            None => self.parse_point(public_key),
         }
         .map(ParsedKey::Ecdsa)
         .map_err(KeyRejected::rind)

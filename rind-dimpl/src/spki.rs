@@ -1,6 +1,9 @@
 //! A key share wrapped in a `SubjectPublicKeyInfo` (RFC 5280), read as dimpl's
 //! aws-lc-rs provider reads it: aws-lc-rs's `ParsedPublicKey::new` tries
 //! aws-lc's `EVP_parse_public_key` before the raw key.
+//!
+//! rind-aws-lc-rs reads one the same way; sharing its reader would make this
+//! crate depend on that one.
 
 /// How a `SubjectPublicKeyInfo` names a key exchange group.
 #[derive(Clone, Copy, Debug)]

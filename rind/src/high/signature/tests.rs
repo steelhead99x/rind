@@ -1014,17 +1014,24 @@ fn ecdsa_spki_decompresses() {
         let signature = pair.sign(b"message").unwrap();
         parsed.verify(b"message", signature.as_ref()).unwrap();
 
-        // `new` takes it uncompressed only, and a hybrid point is refused
-        // either way.
+        // So may a hybrid one, as aws-lc takes it, if its prefix's low bit
+        // is `y`'s.
+        let hybrid = [&[6 | (y[y.len() - 1] & 1)][..], &point[1..]].concat();
+        let parsed = PublicKey::from_spki(verification, &spki(&hybrid)).unwrap();
+        assert_eq!(parsed.as_ref(), point);
+        parsed.verify(b"message", signature.as_ref()).unwrap();
+        let wrong_parity = [&[hybrid[0] ^ 1][..], &point[1..]].concat();
+        assert_eq!(
+            rejected(PublicKey::from_spki(verification, &spki(&wrong_parity))),
+            KeyFormatError::PointEncoding.into()
+        );
+
+        // `new` takes it uncompressed only.
         assert_eq!(
             rejected(PublicKey::new(verification, &compressed)),
             KeyFormatError::Compressed.into()
         );
-        let hybrid = [&[6 | (y[y.len() - 1] & 1)][..], &point[1..]].concat();
-        assert_eq!(
-            rejected(PublicKey::from_spki(verification, &spki(&hybrid))),
-            KeyFormatError::PointEncoding.into()
-        );
+        assert!(PublicKey::new(verification, &hybrid).is_err());
 
         // `id-ecDH` names an ECDH key, not an ECDSA one.
         let mut der = [0; 256];

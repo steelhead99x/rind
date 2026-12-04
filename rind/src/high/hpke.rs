@@ -245,9 +245,9 @@ impl PrivateKey {
     /// `Decap` (RFC 9180 section 4.1): the shared secret `enc` encapsulates.
     fn decapsulate(&self, enc: &[u8]) -> Result<SharedSecret, Error> {
         let kem = self.kem();
-        // RFC 9180 serializes a point uncompressed, but a compressed one is
-        // taken too, as aws-lc-rs takes it; `kem_context` hashes `enc` as
-        // sent.
+        // RFC 9180 serializes a point uncompressed, but a compressed or
+        // hybrid one is taken too, as aws-lc-rs takes it; `kem_context`
+        // hashes `enc` as sent.
         let peer = agreement::PublicKey::new(kem.agreement, enc)?;
         let dh = self.key.agree(peer.as_ref())?;
         Ok(SharedSecret::new(
@@ -288,13 +288,23 @@ impl PublicKey {
     /// Parses a public key for `kem` from its serialization (RFC 9180
     /// section 7.1.1): X25519's 32 bytes, any value, or a NIST curve's
     /// uncompressed point, refused off the curve.
+    ///
+    /// A NIST point in another form is refused: `Encap` hashes the key as
+    /// its recipient serializes it, uncompressed, so a sender hashing the
+    /// form it was given seals what no recipient opens.
     pub fn new(kem: &'static Kem, bytes: &[u8]) -> Result<Self, Error> {
         if bytes.len() != kem.public_len {
             return Err(KeyFormatError::WrongLength.into());
         }
+        // A hybrid point is as long as an uncompressed one, and parses as
+        // its uncompressed form.
+        let key = agreement::PublicKey::new(kem.agreement, bytes)?;
+        if key.as_ref() != bytes {
+            return Err(KeyFormatError::PointEncoding.into());
+        }
         Ok(Self {
             kem: low::ZeroableRef::new(kem),
-            key: agreement::PublicKey::new(kem.agreement, bytes)?,
+            key,
         })
     }
 
@@ -448,8 +458,9 @@ impl Recipient {
     ///
     /// Fails with [`Error::KeyRejected`] when `enc` is not a public key of
     /// the key's KEM, or X25519 agreement with it gives all zeroes. Beside
-    /// what [`PublicKey::new`] parses, `enc` may be a compressed NIST point,
-    /// as aws-lc-rs takes one, which the key schedule hashes as sent.
+    /// what [`PublicKey::new`] parses, `enc` may be a compressed or hybrid
+    /// NIST point, as aws-lc-rs takes one, which the key schedule hashes as
+    /// sent.
     pub fn new(
         suite: Suite,
         private_key: &PrivateKey,
@@ -1536,8 +1547,15 @@ mod tests {
         compressed
     }
 
-    // aws-lc-rs takes a compressed `enc`, hashing it as sent, so a sender
-    // that sends one hashes it so too.
+    /// `point`, an uncompressed NIST point, in hybrid form.
+    fn hybrid(point: &[u8]) -> Vec<u8> {
+        let mut hybrid = point.to_vec();
+        hybrid[0] = 6 | (point[point.len() - 1] & 1);
+        hybrid
+    }
+
+    // aws-lc-rs takes a compressed or hybrid `enc`, hashing it as sent, so
+    // a sender that sends one hashes it so too.
     #[test]
     fn opens_compressed_enc() {
         let suite = Suite {
@@ -1548,25 +1566,27 @@ mod tests {
             let private_key = PrivateKey::generate(kem).unwrap();
             let pk_rm = private_key.public_key();
             let ephemeral = PrivateKey::generate(kem).unwrap();
-            let enc = compressed(ephemeral.public_key().as_ref());
-            let dh = ephemeral.key.agree(pk_rm.as_ref()).unwrap();
-            let mut sender = {
-                let _entry = low::Entry::new_secret();
-                let secret = SharedSecret::new(kem, dh.as_ref(), &enc, pk_rm.as_ref());
-                Sender::schedule(suite, &secret, b"info")
-            };
-            let mut sealed = b"message".to_vec();
-            sender.seal_in_place_append_tag(b"", &mut sealed).unwrap();
+            for enc in [compressed, hybrid].map(|form| form(ephemeral.public_key().as_ref())) {
+                let dh = ephemeral.key.agree(pk_rm.as_ref()).unwrap();
+                let mut sender = {
+                    let _entry = low::Entry::new_secret();
+                    let secret = SharedSecret::new(kem, dh.as_ref(), &enc, pk_rm.as_ref());
+                    Sender::schedule(suite, &secret, b"info")
+                };
+                let mut sealed = b"message".to_vec();
+                sender.seal_in_place_append_tag(b"", &mut sealed).unwrap();
 
-            let mut recipient = Recipient::new(suite, &private_key, &enc, b"info").unwrap();
-            assert_eq!(opened(&mut recipient, b"", &sealed).unwrap(), b"message");
-            // Its uncompressed form is another `enc`.
-            let enc = ephemeral.public_key();
-            let mut recipient = Recipient::new(suite, &private_key, enc.as_ref(), b"info").unwrap();
-            assert_eq!(
-                opened(&mut recipient, b"", &sealed),
-                Err(Error::DecryptFailed)
-            );
+                let mut recipient = Recipient::new(suite, &private_key, &enc, b"info").unwrap();
+                assert_eq!(opened(&mut recipient, b"", &sealed).unwrap(), b"message");
+                // Its uncompressed form is another `enc`.
+                let enc = ephemeral.public_key();
+                let mut recipient =
+                    Recipient::new(suite, &private_key, enc.as_ref(), b"info").unwrap();
+                assert_eq!(
+                    opened(&mut recipient, b"", &sealed),
+                    Err(Error::DecryptFailed)
+                );
+            }
         }
     }
 
@@ -1593,9 +1613,10 @@ mod tests {
             }
             if kem.candidate_mask.is_some() {
                 // RFC 9180 serializes a point uncompressed, and no
-                // recipient opens what is sealed to a compressed one (see
-                // `opens_compressed_enc`).
+                // recipient opens what is sealed to a compressed or hybrid
+                // one (see `opens_compressed_enc`).
                 rejected(PublicKey::new(kem, &compressed(bytes)).map(|_| ()));
+                rejected(PublicKey::new(kem, &hybrid(bytes)).map(|_| ()));
 
                 let mut off_curve = bytes.to_vec();
                 off_curve[kem.public_len - 1] ^= 1;

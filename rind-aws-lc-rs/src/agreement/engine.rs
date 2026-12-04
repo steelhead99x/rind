@@ -138,18 +138,6 @@ pub(super) enum PublicEngine {
 }
 
 impl PublicEngine {
-    pub(super) fn from_spki(alg: &Algorithm, der: &[u8]) -> Option<Self> {
-        #[cfg(feature = "fips")]
-        if let Some(module) = alg.module() {
-            return rind_fips::agreement::PublicKey::from_spki(module, der)
-                .ok()
-                .map(Self::Module);
-        }
-        rind::agreement::PublicKey::from_spki(alg.rind(), der)
-            .ok()
-            .map(Self::Rind)
-    }
-
     pub(super) fn new(alg: &Algorithm, bytes: &[u8]) -> Option<Self> {
         #[cfg(feature = "fips")]
         if let Some(module) = alg.module() {
