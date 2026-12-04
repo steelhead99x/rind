@@ -92,6 +92,7 @@ class Devbench(unittest.TestCase):
         self.assertEqual(proc.returncode, 0, proc.stderr)
         with open(os.path.join(out, "matrix.md")) as f:
             md = f.read()
+        self.assertIn("last over first: median 1.000", md)
         self.assertIn("within 1.02", md)
         # The per-call toggle: 150 ns per call against 100 ns held, and C's
         # twin equal to its held row.
@@ -125,6 +126,29 @@ class Devbench(unittest.TestCase):
         proc, _ = self.run_ab(order, reports)
         self.assertEqual(proc.returncode, 1)
         self.assertIn("run 6 (A) pays 0.0 ns a per-call toggle", proc.stderr)
+
+    def test_refuses_a_sticky_control_with_a_small_toggle(self):
+        # The sticky control's noise (0.3 ns) tops C's and D's (0.0 ns), but
+        # is far under the genuine A and B runs' 48 ns.
+        order = ["A", "B", "C", "D", "S", "A"]
+        reports = [report(x, default_rows(x)) for x in order]
+        rows = default_rows("S")
+        rows["dit-per-call/dit-toggle/verify-empty/rind"] = rows["dit-toggle/verify-empty/rind"] + 0.3
+        reports[5] = report("A", rows)
+        proc, out = self.run_ab(order, reports)
+        self.assertEqual(proc.returncode, 1)
+        self.assertIn("run 6 (A) pays 0.3 ns a per-call toggle and run 1 (A) 48.0 ns, under half", proc.stderr)
+        self.assertFalse(os.path.exists(out))
+
+    def test_refuses_denies_with_no_comparison_group(self):
+        reports = [report(x, default_rows(x)) for x in "ABCDA"]
+        proc, _ = self.run_ab(list("ABCDA"), reports, ["A=", "B=sha3", "C=", "D=sha3"])
+        self.assertEqual(proc.returncode, 1)
+        self.assertIn("no build in --order denies dit or is S", proc.stderr)
+        self.assertNotIn("Traceback", proc.stderr)
+        proc, _ = self.run_ab(list("ABCDA"), reports, ["A=dit", "B=dit", "C=dit", "D=sha3+dit"])
+        self.assertEqual(proc.returncode, 1)
+        self.assertIn("no build in --order toggles DIT per call", proc.stderr)
 
     def test_instruction_cost_reads_held_rows_only(self):
         reports = [report(x, default_rows(x)) for x in "ABCDA"]

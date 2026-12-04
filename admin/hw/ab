@@ -594,6 +594,12 @@ def cmd_devbench(args):
     for label in MATRIX:
         if label not in order:
             fail(f"--order has no {label}: the matrix reads {', '.join(MATRIX)}")
+    # The DIT-mode check compares builds that toggle DIT per call with those
+    # that do not (C and D set none, S leaves it on), so both must be there.
+    toggles_per_call = {x for x in order if x != "S" and "dit" not in want[x]}
+    if not toggles_per_call or toggles_per_call == set(order):
+        side = "denies dit or is S" if toggles_per_call else "toggles DIT per call"
+        fail(f"--denies {' '.join(args.denies)}: no build in --order {side}, so no run's DIT mode can be checked")
     if len(order) < 2 or order[-1] != order[0]:
         fail(f"--order ends with {order[-1]}: launch the first build, {order[0]}, again last, as the control")
     runs = [r for r in split_capture(args.capture) if r["report"] is not None]
@@ -664,7 +670,7 @@ def cmd_devbench(args):
     med = statistics.median(ratios)
     clean = within(med, args.bound)
     ctl_lines.append(
-        f"- Control: {base} launched again, other libraries' rows, second over first: median {med:.3f} "
+        f"- Control: {base} launched again last, other libraries' rows, last over first: median {med:.3f} "
         f"(range {ratios[0]:.3f} to {ratios[-1]:.3f}, {len(ratios)} rows), "
         + ("within" if clean else "**outside**")
         + f" {args.bound}."
@@ -685,7 +691,7 @@ def cmd_devbench(args):
     # A (both deny nothing): a build that toggles per call (A, B) pays the
     # whole toggle on the empty per-call row, and one that sets no DIT (C, D)
     # or leaves it on (S) almost none. Each toggling run must pay over twice
-    # what any other run does.
+    # what any other run does, and at least half what the others toggling pay.
     pc, held = DIT_PER_CALL + "dit-toggle/verify-empty/rind", "dit-toggle/verify-empty/rind"
     toggle = {}
     for i, (label, rep, _) in enumerate(reports):
@@ -697,6 +703,15 @@ def cmd_devbench(args):
     quiet = [i for i in toggle if i not in toggling]
     least = min(toggling, key=toggle.get)
     most = max(quiet, key=toggle.get)
+    # And toggling runs pay alike: a sticky build in an A slot whose noise
+    # tops C's and D's is still far under the genuine runs' toggle.
+    largest = max(toggling, key=toggle.get)
+    if not toggle[least] >= toggle[largest] / 2:
+        fail(
+            f"{args.device}: run {least + 1} ({order[least]}) pays {fmt_ns(toggle[least])} a per-call toggle and "
+            f"run {largest + 1} ({order[largest]}) {fmt_ns(toggle[largest])}, under half: run {least + 1} is not "
+            f"the build its label names (S leaves DIT on): install the builds in the order {args.order}"
+        )
     if not toggle[most] < toggle[least] / 2:
         fail(
             f"{args.device}: run {least + 1} ({order[least]}) pays {fmt_ns(toggle[least])} a per-call toggle and "
