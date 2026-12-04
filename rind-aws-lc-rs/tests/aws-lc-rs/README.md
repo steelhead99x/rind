@@ -27,8 +27,8 @@ or skip those cases where a test covers more:
 
 - `basic_openssh_test.rs`, `src/aead/chacha20_poly1305_openssh.rs`, and the
   OpenSSH ChaCha20-Poly1305 AEAD test.
-- `cmac_tests.rs` and `src/cmac.rs` (CMAC), `kdf_test.rs` and `src/kdf.rs`
-  (KBKDF and SSKDF), and `src/tls_prf.rs` (the TLS 1.2 PRF).
+- `cmac_tests.rs` and `src/cmac.rs` (CMAC), and `kdf_test.rs` and
+  `src/kdf.rs` (KBKDF and SSKDF).
 - ML-DSA's `PqdsaPrivateKey::as_raw_bytes`, and the tests that need it:
   `test_mldsa_seed_functional_equivalence`, and `src/pqdsa/key_pair.rs`'s
   `test_private_key_serialization`, `test_from_seed_raw_private_key_roundtrip`,

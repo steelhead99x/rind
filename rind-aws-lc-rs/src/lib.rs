@@ -44,6 +44,7 @@ pub mod pkcs8;
 pub mod rand;
 pub mod rsa;
 pub mod signature;
+pub mod tls_prf;
 
 mod buffer;
 mod der;

@@ -31,9 +31,7 @@ crates.io has the name, so that crate is never published. Its version,
 such as for an exact requirement, a tree that enables `fips`, or before the
 lockfile is updated, Cargo builds crates.io's aws-lc-rs and only warns that
 the patch was not used, so check that `cargo tree -i aws-lc-rs` prints
-`aws-lc-rs v1.999.0` from rind-patch alone. rustls's `aws_lc_rs` provider
-with its `tls12` feature, a rustls default, does not build on the patch,
-since it calls `tls_prf` (see [What rind cannot back](#what-rind-cannot-back)).
+`aws-lc-rs v1.999.0` from rind-patch alone.
 A library cannot patch for the binaries that use it, since Cargo applies a
 patch only in the workspace that declares it.
 
@@ -54,6 +52,7 @@ Without it, `try_fips_mode()` fails with "FIPS mode not enabled!" and every key 
 - `rsa::KeyPair::from_components` is refused: the module takes a private key only as an encoding it parses in constant time, and rind's checks of the integers are not constant time, so rind never loads components that way. Load the key from PKCS#8 or PKCS#1 instead.
 - Digests run in the module for every hash it approves; SHA-1 runs in rind, and a SHA-1 digest cannot be signed or verified over. X25519 runs in rind, as the module has no X25519; ChaCha20 header protection, ChaCha20-Poly1305, and SHA-1 do likewise.
 - Where the module approves only some shapes of a call, the adapter chooses from the arguments, never by trying the module and falling back: PBKDF2 runs in the module for a secret of at least 14 bytes, a salt of at least 16, at least 1000 rounds, and an output of at least 14 bytes, and in rind otherwise. HKDF keeps every key in the module, SHA-1 through its legacy algorithm, and an absent or empty salt is a hash output of zeros (RFC 5869 section 2.2), which the module takes. aws-lc-rs's FIPS build derives an empty `info` too, and this follows it, though the module refuses one: a module-held key also keeps a copy in rind, wiped on drop, and derives an empty `info` there, and every other `info` derives in the module. That copy means such a key is not held only inside the module, and an empty-`info` derivation is not a module service. PBKDF2 and HKDF run SHA-1 in the module's legacy algorithms. X25519, ChaCha20-Poly1305, and the other algorithms the module leaves out stay callable, as in aws-lc-rs's FIPS build.
+- The TLS 1.2 PRF (`tls_prf`) is built on `hmac`, so each HMAC it computes runs in the module, but the PRF is not a module service.
 - `fips_version()` is `None`: the module has no AWS-LC module number to return. `try_fips_cpu_jitter_entropy()` fails, since the module takes OS entropy. `awslc_version` and `try_fips_self_test` are not offered; the module's self-test aborts instead of returning a `Result`.
 - rind-fips is unpublished, so rind-aws-lc-rs is not released until it is (`release = false` in `.release-plz.toml`): crates.io refuses a package that depends on an unpublished crate, even optionally.
 
@@ -67,7 +66,7 @@ These items are left out, so code using them fails to build:
 
 - `signature::PqdsaPrivateKey::as_raw_bytes` and `encoding::PqdsaPrivateKeyRaw`: rind does not export an ML-DSA key's expanded form. `to_pkcs8v1` encodes its seed.
 - SHA-224 (`digest::SHA224*`, `hmac::HMAC_SHA224`, `signature::ECDSA_P521_SHA224_*`), ECDSA with SHA-1 or SHA-3 (`signature::ECDSA_*_SHA1_*`, `signature::ECDSA_*_SHA3_*`), and ECDSA on secp256k1 (`signature::ECDSA_P256K1_*`).
-- AES-GCM-SIV (`aead::AES_*_GCM_SIV`); AES in ECB, CFB, or OFB mode (`cipher::*::ecb`, `cipher::*::ecb_pkcs7`, `cipher::*::cfb*`, `cipher::*::ofb`, `cipher::OperatingMode::ECB`, `cipher::OperatingMode::CFB*`, `cipher::OperatingMode::OFB`, `cipher::AES_CFB_IV_LEN`, `cipher::AES_OFB_IV_LEN`); ISO 10126 padding (`cipher::PaddedBlockDecryptingKey::cbc_iso10126`); DES under `legacy-des` (`cipher::DES_*`, `cipher::AlgorithmId::Des*`, `cipher::*Context::Iv64`); CMAC (`cmac`); the KBKDF and SSKDF key derivations (`kdf`); the TLS 1.2 PRF (`tls_prf`); and the streaming cipher contexts (`cipher::Streaming*`, `cipher::BufferUpdate`).
+- AES-GCM-SIV (`aead::AES_*_GCM_SIV`); AES in ECB, CFB, or OFB mode (`cipher::*::ecb`, `cipher::*::ecb_pkcs7`, `cipher::*::cfb*`, `cipher::*::ofb`, `cipher::OperatingMode::ECB`, `cipher::OperatingMode::CFB*`, `cipher::OperatingMode::OFB`, `cipher::AES_CFB_IV_LEN`, `cipher::AES_OFB_IV_LEN`); ISO 10126 padding (`cipher::PaddedBlockDecryptingKey::cbc_iso10126`); DES under `legacy-des` (`cipher::DES_*`, `cipher::AlgorithmId::Des*`, `cipher::*Context::Iv64`); CMAC (`cmac`); the KBKDF and SSKDF key derivations (`kdf`); and the streaming cipher contexts (`cipher::Streaming*`, `cipher::BufferUpdate`).
 - `aead::chacha20_poly1305_openssh`: rind has no SSH consumer.
 - `rsa::KeyPair::sign_digest`, `signature::RsaKeyPair::sign_digest`, `digest::Digest::import_less_safe`, and the PKCS#1 v1.5 encryption keys (`rsa::Pkcs1*`): rind signs only digests it computed, and refuses PKCS#1 v1.5 encryption, which invites padding-oracle attacks.
 - `test`, `test_file`, `unstable`, `awslc_version`, `try_fips_self_test`, the FIPS-only functions it cannot back (see FIPS above), and the items aws-lc-rs's `dev-tests-only` feature exposes to supply a key or randomness (`agreement::*::generate_for_test`, `rand::unsealed`), since rind draws its own; under that feature rind-aws-lc-rs adds only `rand::SecureRandom::mut_fill`.

@@ -5116,6 +5116,7 @@ dependencies = [
  "aws-lc-rs",
  "crabgrind 0.4.0",
  "hex",
+ "hmac 0.13.0",
  "once_cell",
  "proptest",
  "rind",
@@ -5123,6 +5124,7 @@ dependencies = [
  "rind-fips",
  "serde",
  "serde_json",
+ "sha2 0.11.1",
  "untrusted 0.7.1",
  "zeroize",
 ]
