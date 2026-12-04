@@ -71,6 +71,7 @@ fn hkdf() {
             }
             count += 1;
         }
+        assert!(count > 0, "{file} has no tests");
         assert_eq!(
             count, number_of_tests,
             "{file}: ran the wrong number of tests"

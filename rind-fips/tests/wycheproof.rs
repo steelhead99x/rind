@@ -219,10 +219,10 @@ impl Summary {
 impl Drop for Summary {
     fn drop(&mut self) {
         let skipped: usize = self.skipped.values().sum();
-        println!(
-            "{}: started {} skipped {skipped} {:?}",
-            self.file, self.started, self.skipped
-        );
+        println!("{}: started {} skipped {skipped}", self.file, self.started);
+        for (why, n) in &self.skipped {
+            println!("{}: skipped {n}: {why}", self.file);
+        }
         // A test already failing left the file part read.
         if std::thread::panicking() {
             return;

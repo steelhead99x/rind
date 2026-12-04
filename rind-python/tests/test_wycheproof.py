@@ -25,10 +25,11 @@ def load(name):
 class Wycheproof(unittest.TestCase):
     def assert_counted(self, name, file, ran, skipped, why):
         """Fails unless `name`'s tests, `file`, were each run or skipped for
-        `why`, and some ran."""
+        `why`, and some ran, and reports the skips."""
         self.assertGreater(ran, 0, name)
-        message = f"{name}: ran {ran}, skipped {skipped}" + (f" ({why})" if skipped else "")
-        self.assertEqual(ran + skipped, file["numberOfTests"], message)
+        if skipped:
+            print(f"skipped: {name}: {skipped} tests: {why}")
+        self.assertEqual(ran + skipped, file["numberOfTests"], f"{name}: ran {ran}, skipped {skipped}")
 
     def run_vectors(self, name, check, select=lambda group: True, why=None):
         """Runs `check` on each test of `name` in a group `select` takes,

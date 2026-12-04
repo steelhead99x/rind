@@ -73,6 +73,7 @@ fn hkdf() {
             }
             count += 1;
         }
+        assert!(count > 0, "{file} has no tests");
         assert_eq!(
             count, number_of_tests,
             "{file}: ran the wrong number of tests"
@@ -153,7 +154,8 @@ fn ml_dsa_sign() {
 /// Reports a signing file's tests skipped with their groups, which sign
 /// under each group's key, and fails unless they are its `numberOfTests`.
 fn signatures_skipped(file: &str, skipped: usize, number_of_tests: usize) {
-    println!("{file}: skipped {skipped}: the adapter signs with fresh randomness");
+    assert!(skipped > 0, "{file} has no tests");
+    println!("skipped: {file}: {skipped} tests: the adapter signs with fresh randomness");
     assert_eq!(
         skipped, number_of_tests,
         "{file}: skipped the wrong number of tests"
