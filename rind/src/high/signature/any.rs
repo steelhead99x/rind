@@ -419,7 +419,7 @@ mod tests {
         let ml_dsa = ml_dsa::KeyPair::<MlDsa44>::generate().unwrap();
         let ml_dsa_pkcs8 = ml_dsa.to_pkcs8();
         let ml_dsa_seed = ml_dsa.to_seed().unwrap();
-        for (der, secret) in [
+        for (der, mut secret) in [
             (
                 &include_bytes!("../ecdsa/secp256r1.pkcs8.der")[..],
                 hex::decode("c5a5d2ad8c56caf961268432dff55f66e4da0beb4924587870cda834bf6c6456")
@@ -433,13 +433,13 @@ mod tests {
         ] {
             // ML-DSA's encodings come out secret, so this finds the seed in
             // public copies, then marks it alone.
-            let der = der.to_vec();
-            low::ct::public_slice(&der);
-            low::ct::public_slice(&secret);
+            let mut der = der.to_vec();
+            low::ct::public_slice(&mut der);
+            low::ct::public_slice(&mut secret);
             let at = der.windows(secret.len()).position(|w| w == secret).unwrap();
-            low::ct::secret_slice(&der[at..at + secret.len()]);
+            low::ct::secret_slice(&mut der[at..at + secret.len()]);
             let key = KeyPair::from_pkcs8(&der).unwrap();
-            low::ct::public_slice(&der);
+            low::ct::public_slice(&mut der);
             drop(key);
         }
     }

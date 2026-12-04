@@ -574,12 +574,12 @@ mod tests {
 
     #[cfg(test)]
     fn hash_with(body: Body, message: &[u8]) -> [u8; 64] {
-        let padded = padded(message);
+        let mut padded = padded(message);
         let mut state = IV;
         // The block is the secret (a message, or an HMAC key block). Mark it
         // before these bodies, which 64-bit builds compile only in tests, so
         // ctgrind sees them. The state is public again before a comparison.
-        crate::low::ct::secret_slice(&padded);
+        crate::low::ct::secret_slice(&mut padded);
         for block in padded.as_chunks::<128>().0 {
             body(&mut state, block);
         }
@@ -589,9 +589,9 @@ mod tests {
     /// Through the driver, and so the body this target ships.
     #[cfg(test)]
     fn hash(message: &[u8]) -> [u8; 64] {
-        let padded = padded(message);
+        let mut padded = padded(message);
         let mut state = IV;
-        crate::low::ct::secret_slice(&padded);
+        crate::low::ct::secret_slice(&mut padded);
         sha512_compress_blocks(&mut state, &padded);
         encode(crate::low::ct::into_public(state))
     }
@@ -628,7 +628,7 @@ mod tests {
             for word in block.as_chunks_mut::<8>().0 {
                 *word = next().to_be_bytes();
             }
-            crate::low::ct::secret_slice(&block);
+            crate::low::ct::secret_slice(&mut block);
             let mut rolled_state = state;
             let mut unrolled_state = state;
             rolled_block(&mut rolled_state, &block);

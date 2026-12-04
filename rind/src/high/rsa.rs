@@ -793,6 +793,7 @@ impl SigningKey {
             Some(asn1::Any::Null(asn1::Null)),
         )
         .encode(output)
+        .map(|encoded| &*encoded)
     }
 
     /// Decodes an RSA signing key from PKCS#8 DER format.
@@ -1942,18 +1943,24 @@ mod tests {
     /// and checking them branches on and indexes by none.
     #[test]
     fn loads_secret_integers_in_constant_time() {
-        /// Marks secret the private integers of the PKCS#1 key `pkcs1`.
-        fn mark(pkcs1: &[u8]) {
+        /// Marks secret the private integers of the PKCS#1 key `pkcs1`, in
+        /// place, where the key loaded from it reads them.
+        fn mark(pkcs1: &mut [u8]) {
             let key = pkix::RSAPrivateKey::from_bytes(pkcs1).unwrap();
-            for x in [
+            let ranges = [
                 key.privateExponent,
                 key.prime1,
                 key.prime2,
                 key.exponent1,
                 key.exponent2,
                 key.coefficient,
-            ] {
-                ct::secret_slice(x.as_ref());
+            ]
+            .map(|x| {
+                let start = x.as_ref().as_ptr().addr() - pkcs1.as_ptr().addr();
+                start..start + x.as_ref().len()
+            });
+            for range in ranges {
+                ct::secret_slice(&mut pkcs1[range]);
             }
         }
 
@@ -1967,8 +1974,8 @@ mod tests {
             // Its primes take every word, so their sign bytes lie above.
             include_bytes!("rsa/rsa8192.der"),
         ] {
-            let der = pkcs1.to_vec();
-            mark(&der);
+            let mut der = pkcs1.to_vec();
+            mark(&mut der);
             let key = SigningKey::from_pkcs1_der(&der).unwrap();
             let mut buffer = [0u8; SigningKey::MAX_PKCS1_BUFFER_LEN];
             assert_eq!(key.to_pkcs1_der(&mut buffer).unwrap(), pkcs1);
@@ -1981,7 +1988,7 @@ mod tests {
                 bytes.strip_prefix(&[0]).unwrap_or(bytes).to_vec()
             };
             for pad in [0, 1, 2, 9] {
-                let private = [
+                let mut private = [
                     &ints.privateExponent,
                     &ints.prime1,
                     &ints.prime2,
@@ -1990,7 +1997,7 @@ mod tests {
                     &ints.coefficient,
                 ]
                 .map(|x| [vec![0; pad], unsigned(x)].concat());
-                for x in &private {
+                for x in &mut private {
                     ct::secret_slice(x);
                 }
                 let [d, p, q, dp, dq, qi] = &private;
@@ -2010,12 +2017,13 @@ mod tests {
         }
 
         let pkcs8 = include_bytes!("rsa/rsa2048.pkcs8.der");
-        let der = pkcs8.to_vec();
-        mark(
-            pkcs8::Key::decode(&der, &KEY_ALGORITHMS, Some(asn1::Any::Null(asn1::Null)))
-                .unwrap()
-                .private_key(),
-        );
+        let mut der = pkcs8.to_vec();
+        let pkcs1 = pkcs8::Key::decode(&der, &KEY_ALGORITHMS, Some(asn1::Any::Null(asn1::Null)))
+            .unwrap()
+            .private_key();
+        let start = pkcs1.as_ptr().addr() - der.as_ptr().addr();
+        let pkcs1 = start..start + pkcs1.len();
+        mark(&mut der[pkcs1]);
         let key = SigningKey::from_pkcs8_der(&der).unwrap();
         let mut buffer = [0u8; SigningKey::MAX_PKCS1_BUFFER_LEN + 32];
         assert_eq!(key.to_pkcs8_der(&mut buffer).unwrap(), pkcs8);

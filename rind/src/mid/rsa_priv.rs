@@ -200,7 +200,7 @@ impl RsaPrivateKey {
         let (dq, buffer) = buffer.split_at_mut(MAX_PRIVATE_MODULUS_BYTES + 1);
         let (iqmp, _) = buffer.split_at_mut(MAX_PRIVATE_MODULUS_BYTES + 1);
 
-        let public_modulus = self.public.n.to_bytes_asn1(public_modulus)?;
+        let public_modulus = &*self.public.n.to_bytes_asn1(public_modulus)?;
         public_exponent.copy_from_slice(&self.public.e.to_be_bytes());
 
         let p = self.p.to_bytes_asn1(p)?;
@@ -480,7 +480,7 @@ mod tests {
         let output = key.private_op(&input).ok()?;
         let mut bytes = vec![0; key.modulus_len_bytes()];
         output.to_bytes(&mut bytes).unwrap();
-        low::ct::public_slice(&bytes);
+        low::ct::public_slice(&mut bytes);
         Some(bytes)
     }
 

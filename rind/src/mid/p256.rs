@@ -229,7 +229,7 @@ impl PrivateKey {
         for _ in 0..64 {
             let mut r = [0u8; Scalar::BYTES];
             rng.fill(&mut r)?;
-            low::ct::secret_slice(&r);
+            low::ct::secret_slice(&mut r);
             if let Ok(p) = Self::from_bytes(&r) {
                 return Ok(p);
             }
@@ -1957,8 +1957,8 @@ mod tests {
     /// `from_be_reduced` keeps the scalar secret. These tests check it
     /// against public values, so they declassify the encoding first.
     fn public_bytes(scalar: &Scalar) -> [u8; Scalar::BYTES] {
-        let bytes = scalar.as_bytes();
-        low::ct::public_slice(&bytes);
+        let mut bytes = scalar.as_bytes();
+        low::ct::public_slice(&mut bytes);
         bytes
     }
 

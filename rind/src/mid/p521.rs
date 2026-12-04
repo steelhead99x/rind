@@ -193,7 +193,7 @@ impl PrivateKey {
         for _ in 0..64 {
             let mut r = [0u8; Scalar::BYTES];
             rng.fill(&mut r)?;
-            low::ct::secret_slice(&r);
+            low::ct::secret_slice(&mut r);
             let words = util::big_endian_slice_any_size_to_u64x9(&r).unwrap();
             let words = core::array::from_fn(|i| {
                 let above = words

@@ -560,8 +560,8 @@ mod tests {
     fn paths_match() {
         // The reference's own copy, which ctgrind does not mark.
         let public_key = core::array::from_fn(|i| i as u8);
-        let key = public_key;
-        ct::secret_slice(&key);
+        let mut key = public_key;
+        ct::secret_slice(&mut key);
         let nonce: [u8; 16] = core::array::from_fn(|i| (i * 7) as u8);
         let base = ChaCha20::new(&key, &nonce);
         for len in 0..=1700 {
@@ -575,18 +575,18 @@ mod tests {
 
             let mut c = ChaCha20::new(&key, &nonce);
             let mut got = vec![0x5a; len + 200];
-            ct::secret_slice(&got);
+            ct::secret_slice(&mut got);
             let (first, second) = got.split_at_mut(len);
             c.cipher(first);
             c.cipher(second);
-            ct::public_slice(&got);
+            ct::public_slice(&mut got);
             assert_eq!(got, want, "{len} bytes, then 200");
 
             for (name, path) in paths() {
                 let mut got = vec![0x5a; len];
-                ct::secret_slice(&got);
+                ct::secret_slice(&mut got);
                 path(&base, &mut got);
-                ct::public_slice(&got);
+                ct::public_slice(&mut got);
                 assert_eq!(got, want[..len], "{name}, {len} bytes");
             }
         }

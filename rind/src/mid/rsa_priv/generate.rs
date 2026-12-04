@@ -119,8 +119,8 @@ fn random_prime_one(
     buffer[bytes - 1] |= 0b0000_0001;
 
     // The top byte is nonzero, so this is `bytes` wide.
-    let candidate = PosInt::from_bytes(&buffer[..bytes])?;
-    ct::secret_slice(candidate.as_words());
+    let mut candidate = PosInt::from_bytes(&buffer[..bytes])?;
+    ct::secret_slice(candidate.as_mut_words());
 
     if is_prime(&candidate, size, checks_random)? {
         Ok(Some(candidate))

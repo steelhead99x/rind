@@ -14,8 +14,8 @@ use crate::low::ct_binsec::{checked, length};
 
 /// `N` bytes of `fill`, marked secret.
 fn secret<const N: usize>(fill: u8) -> [u8; N] {
-    let bytes = [fill; N];
-    ct::secret_slice(&bytes);
+    let mut bytes = [fill; N];
+    ct::secret_slice(&mut bytes);
     bytes
 }
 
@@ -414,11 +414,11 @@ fn ct_binsec_mont16() {
     use crate::low::{mont_mul, mont_sqr};
 
     checked(|| {
-        let (x, mut y, mut z) = ([1u64; 16], [2u64; 16], [0u64; 16]);
-        let m = [u64::MAX; 16];
-        ct::secret_slice(&x);
-        ct::secret_slice(&y);
-        ct::secret_slice(&m);
+        let (mut x, mut y, mut z) = ([1u64; 16], [2u64; 16], [0u64; 16]);
+        let mut m = [u64::MAX; 16];
+        ct::secret_slice(&mut x);
+        ct::secret_slice(&mut y);
+        ct::secret_slice(&mut m);
         let n0 = ct::into_secret(1u64);
         mont_mul(&mut z, &x, &y, &m, n0);
         mont_sqr(&mut y, &z, &m, n0);
@@ -442,13 +442,13 @@ fn ct_binsec_mont_mul() {
     use crate::low::{mont_mul, mont_sqr};
 
     checked(|| {
-        let (x, mut y, mut z) = ([1u64; 32], [2u64; 32], [0u64; 32]);
+        let (mut x, mut y, mut z) = ([1u64; 32], [2u64; 32], [0u64; 32]);
         // CRT's modulus is a private prime, and its `-m^-1 mod 2^64` with
         // it; the concrete values are an odd modulus and its 1.
-        let m = [u64::MAX; 32];
-        ct::secret_slice(&x);
-        ct::secret_slice(&y);
-        ct::secret_slice(&m);
+        let mut m = [u64::MAX; 32];
+        ct::secret_slice(&mut x);
+        ct::secret_slice(&mut y);
+        ct::secret_slice(&mut m);
         let n0 = ct::into_secret(1u64);
         mont_mul(&mut z, &x, &y, &m, n0);
         mont_sqr(&mut y, &z, &m, n0);

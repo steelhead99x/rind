@@ -641,8 +641,8 @@ pub(crate) mod tests {
     pub(crate) fn hashes_in_constant_time<C: Curve, H: Xmd>(public: impl Fn(&[C; 3]) -> Vec<u8>) {
         let _entry = low::Entry::new_secret();
         for msg in [&b""[..], b"abc", &[0xff; 200]] {
-            let msg = msg.to_vec();
-            low::ct::secret_slice(&msg);
+            let mut msg = msg.to_vec();
+            low::ct::secret_slice(&mut msg);
             let p = hash_to_curve::<C, H>(&msg, b"QUUX-V01-CS02").unwrap();
             public(&p);
         }

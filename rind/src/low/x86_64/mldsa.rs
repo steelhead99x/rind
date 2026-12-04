@@ -143,11 +143,11 @@ macro_rules! rej_eta {
             clippy::indexing_slicing,
             reason = "the routine writes at most 256 = r.len() coefficients and returns how many"
         )]
-        pub(crate) fn $name(r: &mut [i32; 256], offset: usize, buf: &[u8]) -> usize {
-            if let (Some(_), 0, Ok(buf)) = (HaveAvx2::check(), offset, <&[u8; $len]>::try_from(buf)) {
+        pub(crate) fn $name(r: &mut [i32; 256], offset: usize, buf: &mut [u8]) -> usize {
+            if let (Some(_), 0, Ok(buf)) = (HaveAvx2::check(), offset, <&mut [u8; $len]>::try_from(&mut *buf)) {
                 low::ct::public_slice(buf);
                 let n = super::$name::$name(r, buf, &MLDSA_REJ_UNIFORM_TABLE) as usize;
-                low::ct::secret_slice(&r[..n]);
+                low::ct::secret_slice(&mut r[..n]);
                 return n;
             }
             portable::$name(r, offset, buf)

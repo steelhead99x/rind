@@ -383,7 +383,7 @@ fn generate_dh<G: Ake>(
 ) -> Result<(G::Scalar, Bytes<MAX_ELEMENT>), Error> {
     let mut seed = [0u8; NSEED];
     rng.fill(&mut seed)?;
-    ct::secret_slice(&seed);
+    ct::secret_slice(&mut seed);
     let (private, public) = derive_dh::<G>(&seed)?;
     Ok((private, ct::into_public(public)))
 }
@@ -648,7 +648,7 @@ impl ServerSetup {
     ) -> Result<Self, Error> {
         let mut oprf_seed = [0u8; MAX_HASH];
         rng.fill(first_nh_mut::<G>(&mut oprf_seed))?;
-        ct::secret_slice(&oprf_seed);
+        ct::secret_slice(&mut oprf_seed);
         let private = G::random_scalar()?;
         let fake = ct::into_public(encode::<G>(&G::mul_base(&G::random_scalar()?)));
         let mut private_bytes = [0u8; NSK];
@@ -681,10 +681,16 @@ impl ServerSetup {
 
     /// Checks `bytes`, of the suite's setup length, and derives the public
     /// key. Marks the seed and private key secret.
-    fn new<G: Ake>(suite: &'static Suite, bytes: Bytes<MAX_SETUP>) -> Result<Self, Error> {
-        let (seed, private, fake) = Self::split(bytes.as_ref(), G::LENS)?;
+    fn new<G: Ake>(suite: &'static Suite, mut bytes: Bytes<MAX_SETUP>) -> Result<Self, Error> {
+        // The seed, then the private key, marked where `Self` keeps them.
+        let wrong_length = || KeyFormatError::WrongLength;
+        let (seed, rest) = bytes
+            .as_mut()
+            .split_at_mut_checked(G::LENS.nh)
+            .ok_or_else(wrong_length)?;
         ct::secret_slice(seed);
-        ct::secret_slice(private);
+        ct::secret_slice(rest.split_at_mut_checked(NSK).ok_or_else(wrong_length)?.0);
+        let (_, private, fake) = Self::split(bytes.as_ref(), G::LENS)?;
         let private = scalar_from_key::<G>(private)?;
         decode::<G>(fake)?;
         let public = ct::into_public(encode::<G>(&G::mul_base(&private)));
@@ -791,7 +797,7 @@ impl ServerSetup {
             ct_copy(registered != 0, &mut selected, &fake);
             // Which key was selected is not secret, only whether the account
             // exists; `respond` decodes the key as public data too.
-            ct::public_slice(selected.split_at(l.npk).0);
+            ct::public_slice(selected.split_at_mut(l.npk).0);
             let selected: Bytes<MAX_RECORD> = concat(&[selected.split_at(l.record()).0]);
             check_record::<G>(selected.as_ref())?;
             Ok(RegistrationRecord::with(suite, selected, registered))
@@ -898,7 +904,7 @@ impl ServerSetup {
         first_nh_mut::<G>(&mut masking_key).copy_from_slice(stored_masking_key);
         ct_copy(record.registered != 0, &mut masking_key, &fake_masking_key);
         // The masking key hides whether the account exists.
-        ct::secret_slice(&masking_key);
+        ct::secret_slice(&mut masking_key);
         let masking_key = first_nh::<G>(&masking_key);
 
         // RFC 9807 6.3.2.2's `CreateCredentialResponse`.

@@ -486,8 +486,8 @@ mod tests {
     #[test]
     fn paths_match() {
         let public_key: [u8; 32] = core::array::from_fn(|i| i as u8);
-        let key = public_key;
-        ct::secret_slice(&key);
+        let mut key = public_key;
+        ct::secret_slice(&mut key);
         let nonce = core::array::from_fn(|i| (i * 7) as u8);
         let input: Vec<u8> = (0..16384 + 15).map(|i| (i * 13 + 5) as u8).collect();
         let lens = (0..=1472)
@@ -499,19 +499,19 @@ mod tests {
             let aad = &input[..aad_len];
             let mut sealed = input[..len].to_vec();
             let tag = ct::into_public(separate::seal(&key, &nonce, aad, &mut sealed));
-            ct::public_slice(&sealed);
+            ct::public_slice(&mut sealed);
             for (path, seal, open, open_branches) in paths() {
                 let open_key = if open_branches { &public_key } else { &key };
                 let mut ours = input[..len].to_vec();
                 let ours_tag = ct::into_public(seal(&key, &nonce, aad, &mut ours));
-                ct::public_slice(&ours);
+                ct::public_slice(&mut ours);
                 assert_eq!(
                     ours_tag, tag,
                     "{path} seal tag, {len} bytes, {aad_len} of AAD"
                 );
                 assert_eq!(ours, sealed, "{path} seal, {len} bytes, {aad_len} of AAD");
                 let valid = ct::into_public(open(open_key, &nonce, aad, &mut ours, &tag));
-                ct::public_slice(&ours);
+                ct::public_slice(&mut ours);
                 assert!(valid, "{path} open, {len} bytes, {aad_len} of AAD");
                 assert_eq!(
                     ours,

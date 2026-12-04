@@ -96,12 +96,12 @@ mod tests {
             crate::test::skipped("needs HaveNeon");
             return;
         }
-        let key: [u32; 8] = core::array::from_fn(|i| 0x0101_0101u32.wrapping_mul(i as u32 + 1));
-        let input: Vec<u8> = (0..1100u32)
+        let mut key: [u32; 8] = core::array::from_fn(|i| 0x0101_0101u32.wrapping_mul(i as u32 + 1));
+        let mut input: Vec<u8> = (0..1100u32)
             .map(|i| (i.wrapping_mul(0x9e3779b9) >> 24) as u8)
             .collect();
-        ct::secret_slice(&key);
-        ct::secret_slice(&input);
+        ct::secret_slice(&mut key);
+        ct::secret_slice(&mut input);
         for counter in [0, 1, u32::MAX - 16] {
             let counter_nonce = [counter, 0x4a00_0000, 0x0900_0000, 0x0700_0000];
             for len in (1..=320).chain([511, 512, 513, 1023, 1024, 1025, 1088]) {
@@ -124,8 +124,8 @@ mod tests {
                         counter_nonce.as_ptr(),
                     ));
                 }
-                ct::public_slice(&want);
-                ct::public_slice(&got);
+                ct::public_slice(&mut want);
+                ct::public_slice(&mut got);
                 assert_eq!(got, want, "counter {counter}, {len} bytes");
             }
         }

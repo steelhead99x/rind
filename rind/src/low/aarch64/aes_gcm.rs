@@ -611,8 +611,8 @@ mod tests {
                 .collect()
         };
         for key_len in [16, 24, 32] {
-            let key = bytes(key_len, 1);
-            ct::secret_slice(&key);
+            let mut key = bytes(key_len, 1);
+            ct::secret_slice(&mut key);
             let hw = AesKey::new(&key);
             let vpaes = AesKey::Vpaes(VpaesKey::new(&key));
             let h = vpaes.encrypt_block(&[0; 16]);
@@ -631,15 +631,15 @@ mod tests {
 
                     let mut want = plain.clone();
                     let want_tag = ct::into_public(seal(&vpaes, &neon, &nonce, &aad, &mut want));
-                    ct::public_slice(&want);
+                    ct::public_slice(&mut want);
                     let mut got = plain.clone();
                     let tag = ct::into_public(seal(&hw, &pmull, &nonce, &aad, &mut got));
-                    ct::public_slice(&got);
+                    ct::public_slice(&mut got);
                     assert_eq!(got, want, "{what}");
                     assert_eq!(tag, want_tag, "{what}");
 
                     let valid = open(&hw, &pmull, &nonce, &aad, &mut got, &want_tag);
-                    ct::public_slice(&got);
+                    ct::public_slice(&mut got);
                     assert!(ct::into_public(valid), "{what}");
                     assert_eq!(got, plain, "{what}");
 

@@ -40,7 +40,7 @@ fn refuses_identity_hash<G: Group>() {
     let input = b"identity";
     let mut key = vec![0; G::SCALAR_LEN];
     key[G::SCALAR_LEN - 1] = 2;
-    ct::secret_slice(&key);
+    ct::secret_slice(&mut key);
     for mode in [Mode::Oprf, Mode::Voprf] {
         assert_eq!(
             ClientState::<G>::blind(mode, input, scalar::<G>(&key)).err(),
@@ -236,10 +236,9 @@ fn round_trips() {
             // `as_ref` is the output's bytes. Compare them with the direct
             // evaluation, which a replaced `as_ref` does not return. Both
             // copies are declassified before `assert_eq` reads them.
+            let output = ct::into_public(output);
             let got = output.as_ref();
             let expect = ct::into_public(direct.0.clone());
-            ct::public_slice(got);
-            ct::public_slice(expect.as_ref());
             assert_eq!(got, expect.as_ref());
             assert_eq!(format!("{output:?}"), "Output(..)");
         }
@@ -396,13 +395,13 @@ fn stays_secret() {
             KeyInner: From<Key<G>>,
             BlindInner: From<ClientState<G>>,
         {
-            let seed = str_field(suite, "seed");
-            ct::secret_slice(&seed);
+            let mut seed = str_field(suite, "seed");
+            ct::secret_slice(&mut seed);
             let server =
                 ServerKey::derive(G::suite(), &seed, &str_field(suite, "keyInfo")).unwrap();
             for v in suite["vectors"].as_array().unwrap() {
-                let input = str_field(v, "Input");
-                ct::secret_slice(&input);
+                let mut input = str_field(v, "Input");
+                ct::secret_slice(&mut input);
                 let (blind, blinded) = Blind::new(G::suite(), &input).unwrap();
                 let evaluated = server.blind_evaluate(blinded.as_ref()).unwrap();
                 let output = blind.finalize(evaluated.as_ref()).unwrap();

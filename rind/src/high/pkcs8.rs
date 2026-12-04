@@ -77,13 +77,13 @@ impl<'a> Key<'a> {
     }
 
     /// Writes the encoding into `output`, returning the used prefix.
-    pub(crate) fn encode<'b>(&self, output: &'b mut [u8]) -> Result<&'b [u8], Error> {
+    pub(crate) fn encode<'b>(&self, output: &'b mut [u8]) -> Result<&'b mut [u8], Error> {
         let len = self
             .0
             .encode(&mut asn1::Encoder::new(output))
             .map_err(|_| Error::WrongLength)?;
 
-        output.get(..len).ok_or(Error::WrongLength)
+        output.get_mut(..len).ok_or(Error::WrongLength)
     }
 
     /// Returns the `privateKey` body of a document without a public key.

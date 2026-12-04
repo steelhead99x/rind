@@ -217,10 +217,10 @@ mod tests {
         };
         let _entry = crate::low::Entry::new_secret();
         let state = core::array::from_fn(|i| (i as u32).wrapping_mul(0x9e3779b9));
-        let messages: [[u8; 200]; 8] =
+        let mut messages: [[u8; 200]; 8] =
             core::array::from_fn(|j| core::array::from_fn(|i| (j * 64 + i * 7) as u8));
         // Under ctgrind, the messages are secret, as SLH-DSA's are.
-        crate::low::ct::secret_slice(&messages);
+        crate::low::ct::secret_slice(&mut messages);
         for len in [0, 1, 54, 55, 56, 63, 64, 65, 119, 120, 128, 200] {
             for lanes in 1..=8 {
                 let messages: Vec<&[u8]> = messages[..lanes].iter().map(|m| &m[..len]).collect();

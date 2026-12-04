@@ -729,8 +729,8 @@ mod tests {
                 .collect()
         };
         for key_len in [16, 24, 32] {
-            let key = bytes(key_len, 1);
-            ct::secret_slice(&key);
+            let mut key = bytes(key_len, 1);
+            ct::secret_slice(&mut key);
             let fast = AesKey::new(&key);
             let h = fast.encrypt_block(&[0; 16]);
             let fast_table = GhashTable::new(u128::from_be_bytes(h));
@@ -794,17 +794,17 @@ mod tests {
                     let mut want = plain.clone();
                     let want_tag =
                         ct::into_public(seal(&fast, &fast_table, &nonce, &aad, &mut want));
-                    ct::public_slice(&want);
+                    ct::public_slice(&mut want);
                     for (key, table) in &slow {
                         let mut got = plain.clone();
                         let tag = ct::into_public(seal(key, table, &nonce, &aad, &mut got));
-                        ct::public_slice(&got);
+                        ct::public_slice(&mut got);
                         let what = format!("{key_len} {aad_len} {msg_len}");
                         assert_eq!(got, want, "{what}");
                         assert_eq!(tag, want_tag, "{what}");
 
                         let valid = open(key, table, &nonce, &aad, &mut got, &want_tag);
-                        ct::public_slice(&got);
+                        ct::public_slice(&mut got);
                         assert!(ct::into_public(valid), "{what}");
                         assert_eq!(got, plain, "{what}");
 
@@ -852,15 +852,15 @@ mod tests {
             let aad = [7u8; 13];
             let plain = vec![9u8; msg_len];
             let y0 = counter_block(&nonce);
-            let (want, want_tag) = gcm_model(|b| aes.encrypt_block(b), &y0, &aad, &plain);
-            ct::public_slice(&want);
+            let (mut want, want_tag) = gcm_model(|b| aes.encrypt_block(b), &y0, &aad, &plain);
+            ct::public_slice(&mut want);
             let mut got = plain.clone();
             let tag = ct::into_public(seal(&aes, &slow_table, &nonce, &aad, &mut got));
-            ct::public_slice(&got);
+            ct::public_slice(&mut got);
             assert_eq!(got, want, "{key_len} {msg_len}");
             assert_eq!(tag, want_tag, "{key_len} {msg_len}");
             let valid = open(&aes, &slow_table, &nonce, &aad, &mut got, &want_tag);
-            ct::public_slice(&got);
+            ct::public_slice(&mut got);
             assert!(ct::into_public(valid), "{key_len} {msg_len}");
             assert_eq!(got, plain, "{key_len} {msg_len}");
         }
@@ -880,8 +880,8 @@ mod tests {
                 .collect()
         };
         for key_len in [16, 24, 32] {
-            let key = bytes(key_len, 1);
-            ct::secret_slice(&key);
+            let mut key = bytes(key_len, 1);
+            ct::secret_slice(&mut key);
             let fast = AesKey::new(&key);
             let h = fast.encrypt_block(&[0; 16]);
             let mut paths = vec![(
@@ -916,18 +916,18 @@ mod tests {
                         let aad = bytes(17, 2);
                         let plain = bytes(msg_len, 3);
                         let what = format!("{key_len} {start:x?} {msg_len}");
-                        let (want, want_tag) =
+                        let (mut want, want_tag) =
                             gcm_model(|b| key.encrypt_block(b), &y0, &aad, &plain);
-                        ct::public_slice(&want);
+                        ct::public_slice(&mut want);
 
                         let mut got = plain.clone();
                         let tag = tagged_from::<true>(key, table, y0, &aad, &mut got);
-                        ct::public_slice(&got);
+                        ct::public_slice(&mut got);
                         assert_eq!(got, want, "{what}");
                         assert_eq!(ct::into_public(tag), ct::into_public(want_tag), "{what}");
 
                         let tag = tagged_from::<false>(key, table, y0, &aad, &mut got);
-                        ct::public_slice(&got);
+                        ct::public_slice(&mut got);
                         assert_eq!(got, plain, "{what}");
                         assert_eq!(ct::into_public(tag), ct::into_public(want_tag), "{what}");
                     }
@@ -1121,19 +1121,19 @@ mod tests {
         let plain = vec![6u8; VG_FROM];
         let mut want = plain.clone();
         let want_tag = ct::into_public(seal(&key, &boring, &nonce, &aad, &mut want));
-        ct::public_slice(&want);
+        ct::public_slice(&mut want);
 
         let _refuse = RefuseGuard::arm();
         let mut got = plain.clone();
         let tag = ct::into_public(seal(&key, &fallback, &nonce, &aad, &mut got));
-        ct::public_slice(&got);
+        ct::public_slice(&mut got);
         assert_eq!(got, want);
         assert_eq!(tag, want_tag);
         assert_eq!(RefuseGuard::refused(), 1);
 
         let mut opened = got.clone();
         let valid = open(&key, &fallback, &nonce, &aad, &mut opened, &tag);
-        ct::public_slice(&opened);
+        ct::public_slice(&mut opened);
         assert!(ct::into_public(valid));
         assert_eq!(opened, plain);
 
@@ -1170,7 +1170,7 @@ mod tests {
         let plain = vec![6u8; VG_FROM];
         let mut want = plain.clone();
         let want_tag = ct::into_public(seal(&key, &boring, &nonce, &aad, &mut want));
-        ct::public_slice(&want);
+        ct::public_slice(&mut want);
         // Fills the cache.
         let mut got = plain.clone();
         let tag = ct::into_public(seal(&key, &made, &nonce, &aad, &mut got));
@@ -1181,13 +1181,13 @@ mod tests {
         assert_eq!(RefuseGuard::refused(), 1, "the clone copies the cache");
         let mut got = plain.clone();
         let tag = ct::into_public(seal(&key, &clone, &nonce, &aad, &mut got));
-        ct::public_slice(&got);
+        ct::public_slice(&mut got);
         assert_eq!(got, want);
         assert_eq!(tag, want_tag);
 
         let mut opened = got.clone();
         let valid = open(&key, &clone, &nonce, &aad, &mut opened, &tag);
-        ct::public_slice(&opened);
+        ct::public_slice(&mut opened);
         assert!(ct::into_public(valid));
         assert_eq!(opened, plain);
 

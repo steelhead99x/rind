@@ -264,7 +264,7 @@ impl PrivateKey {
         for _ in 0..64 {
             let mut r = [0u8; Scalar::BYTES];
             rng.fill(&mut r)?;
-            low::ct::secret_slice(&r);
+            low::ct::secret_slice(&mut r);
             if let Ok(p) = Self::from_bytes(&r) {
                 return Ok(p);
             }

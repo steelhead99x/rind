@@ -420,12 +420,12 @@ mod tests {
                 p[w - 1] |= 1 << 63;
                 p
             };
-            let (p, q) = (prime(), prime());
+            let (mut p, mut q) = (prime(), prime());
             let pi = low::PosInt::<MAX_PRIME_WORDS>::from_words(&p[..w]).unwrap();
             let qi = low::PosInt::<MAX_PRIME_WORDS>::from_words(&q[..w]).unwrap();
             let n: low::PosInt<{ 2 * MAX_PRIME_WORDS }> = low::PosInt::mul(&pi, &qi);
-            low::ct::secret_slice(&p);
-            low::ct::secret_slice(&q);
+            low::ct::secret_slice(&mut p);
+            low::ct::secret_slice(&mut q);
             let montifier = n.pub_montifier();
             let ifma =
                 IfmaCrt::precompute(n.as_words(), montifier.as_words(), &p[..w], &q[..w]).unwrap();

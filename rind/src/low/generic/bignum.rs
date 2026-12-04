@@ -266,15 +266,16 @@ pub(super) mod tests {
 
     /// A copy of `x` whose words, but not length, are secret.
     pub(in super::super) fn secret(x: &[u64]) -> Vec<u64> {
-        let x = x.to_vec();
-        secret_slice(&x);
+        let mut x = x.to_vec();
+        secret_slice(&mut x);
         x
     }
 
     /// `x`'s words, made public to compare.
     pub(in super::super) fn public(x: &[u64]) -> Vec<u64> {
-        public_slice(x);
-        x.to_vec()
+        let mut x = x.to_vec();
+        public_slice(&mut x);
+        x
     }
 
     // The reference results are public but marked so anyway: memcheck can

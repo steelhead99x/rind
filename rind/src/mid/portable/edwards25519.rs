@@ -195,7 +195,7 @@ impl Scalar {
         for _ in 0..64 {
             let mut bytes = [0u8; 64];
             SystemRandom.fill(&mut bytes)?;
-            low::ct::secret_slice(&bytes);
+            low::ct::secret_slice(&mut bytes);
             let scalar = Self::from_uniform_bytes(&bytes);
             if !low::ct::into_public(scalar.is_zero()) {
                 return Ok(scalar);

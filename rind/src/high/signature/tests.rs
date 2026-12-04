@@ -179,8 +179,8 @@ fn ecdsa_signs_and_verifies_any_digest() {
         for algorithm in [&SHA256, &SHA384, &SHA512] {
             // Under `admin/ctgrind`, nothing may branch on or index by the
             // digest, nor the key, which its hooks mark secret.
-            let message = [0xa5; 100];
-            ct::secret_slice(&message);
+            let mut message = [0xa5; 100];
+            ct::secret_slice(&mut message);
             let digest = digest::digest(algorithm, &message);
             let signature = ct::into_public(pair.sign_digest(&digest).unwrap());
             let digest = ct::into_public(digest);
@@ -321,7 +321,7 @@ fn ecdsa_p256_refuses_the_negated_point() {
     let pair = ecdsa::KeyPair::generate(signing).unwrap();
     // The subtraction below branches on the scalar in a debug build.
     let scalar = pair.to_scalar();
-    low::ct::public_slice(scalar.as_ref());
+    let scalar = low::ct::into_public(scalar);
     let mut negated = [0u8; 32];
     let mut borrow = 0;
     for i in (0..32).rev() {

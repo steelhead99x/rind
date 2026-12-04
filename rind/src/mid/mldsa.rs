@@ -374,7 +374,9 @@ impl<P: Params> KeyPair<P> {
             expanded: ManuallyDrop::new(Polys::new(secret_expansion_len::<P>())),
         };
         key.secret_key.as_mut().copy_from_slice(sk);
-        low::ct::secret_slice(key.secret_key.as_ref());
+        low::ct::secret_slice(key.secret_key.as_mut());
+        // `rho`, which starts the key, is public.
+        low::ct::public_slice(key.secret_key.as_mut().split_at_mut(SEED_LEN).0);
         let mut public_key = P::PublicKey::zeroed();
         match P::public_key_from_secret(
             Internal(()),
@@ -413,7 +415,7 @@ impl<P: Params> KeyPair<P> {
         let mu = self.mu(context, message)?;
         let mut rnd = [0u8; RND_LEN];
         SystemRandom.fill(&mut rnd)?;
-        low::ct::secret_slice(&rnd);
+        low::ct::secret_slice(&mut rnd);
         P::sign(
             Internal(()),
             self.secret_key.as_ref(),
@@ -603,12 +605,13 @@ fn keygen<P: Params>(seed: &[u8; SEED_LEN], pk: &mut [u8], sk: &mut [u8], expand
     h.absorb(&[P::K as u8, P::L as u8]);
     Shake256::new(&h).read(&mut seeds);
     let (rho, rest) = seeds
-        .split_first_chunk::<SEED_LEN>()
+        .split_first_chunk_mut::<SEED_LEN>()
         .expect("seeds holds rho, rho' and K");
+    low::ct::public_slice(rho);
+    let rho = &*rho;
     let (rho_prime, key) = rest
         .split_first_chunk::<64>()
         .expect("seeds holds rho, rho' and K");
-    low::ct::public_slice(rho);
 
     let (a, rest) = expanded.split_at_mut(const { P::K * P::L });
     let (s, t0) = rest.split_at_mut(const { P::L + P::K });
@@ -742,7 +745,7 @@ fn compute_t<P: Params>(
 /// mldsa-native's `mld_sign_pk_from_sk`: writes the public key expanded
 /// private key `sk` computes into `pk`, and the key pair's expansion into
 /// `expanded`, returning whether `sk` is consistent. Its time does not
-/// depend on `sk`.
+/// depend on `sk` but for its `rho`, which the caller marks public.
 #[inline(never)]
 fn public_key_from_secret<P: Params>(sk: &[u8], pk: &mut [u8], expanded: &mut [Poly]) -> bool {
     // Its arithmetic runs multiplies Intel's MXCSR mitigation covers.
@@ -754,7 +757,6 @@ fn public_key_from_secret<P: Params>(sk: &[u8], pk: &mut [u8], expanded: &mut [P
         t0: sk_t0,
         ..
     } = SecretKeyParts::new::<P>(sk);
-    low::ct::public_slice(rho);
 
     let (a, rest) = expanded.split_at_mut(const { P::K * P::L });
     let (s1, rest) = rest.split_at_mut(P::L);
@@ -925,7 +927,7 @@ fn sign_internal<P: Params>(
 
         let (sig_c_tilde, _) = signature.as_mut().split_at_mut(P::CTILDE_LEN);
         sig_c_tilde.copy_from_slice(c_tilde);
-        low::ct::public_slice(signature.as_ref());
+        low::ct::public_slice(signature.as_mut());
         accepted = true;
         break;
     }
@@ -1244,7 +1246,7 @@ fn expand_s<P: Params>(rho_prime: &[u8; 64], s: &mut [Poly]) {
     // expect.
     const BLOCK: usize = SHAKE_256_R_BYTES;
     let first = const { if P::ETA == 2 { BLOCK } else { 2 * BLOCK } };
-    let sample = |poly: &mut Poly, offset: usize, buf: &[u8]| match P::ETA {
+    let sample = |poly: &mut Poly, offset: usize, buf: &mut [u8]| match P::ETA {
         2 => low::mldsa_rej_uniform_eta2_vartime(&mut poly.0, offset, buf),
         _ => low::mldsa_rej_uniform_eta4_vartime(&mut poly.0, offset, buf),
     };
@@ -1268,8 +1270,8 @@ fn expand_s<P: Params>(rho_prime: &[u8; 64], s: &mut [Poly]) {
         let mut buf = [[0u8; 2 * BLOCK]; 8];
         xof.squeeze(&mut buf);
         let mut filled = [0; 8];
-        for ((poly, buf), filled) in polys.iter_mut().zip(&buf).zip(&mut filled) {
-            let (first, _) = buf.split_at(first);
+        for ((poly, buf), filled) in polys.iter_mut().zip(&mut buf).zip(&mut filled) {
+            let (first, _) = buf.split_at_mut(first);
             *filled = sample(poly, 0, first);
         }
         #[expect(
@@ -1289,7 +1291,7 @@ fn expand_s<P: Params>(rho_prime: &[u8; 64], s: &mut [Poly]) {
                 }
                 None => xof.squeeze(&mut block),
             }
-            for ((poly, block), filled) in polys.iter_mut().zip(&block).zip(filled.iter_mut()) {
+            for ((poly, block), filled) in polys.iter_mut().zip(&mut block).zip(filled.iter_mut()) {
                 if *filled < N {
                     *filled = sample(poly, *filled, block);
                 }

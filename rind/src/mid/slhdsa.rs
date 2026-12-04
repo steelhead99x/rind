@@ -294,7 +294,7 @@ impl<P: Params> KeyPair<P> {
             addrnd,
             &mut signature,
         );
-        low::ct::public_slice(&signature);
+        low::ct::public_slice(&mut signature);
         signature
     }
 }
@@ -1485,8 +1485,8 @@ mod tests {
             let key = KeyPair::<P>::from_secret_key(sk.as_ref()).unwrap();
             // As `KeyPair::sign` holds one.
             let _entry = Entry::new_secret();
-            let addrnd = [3u8; P::N];
-            low::ct::secret_slice(&addrnd);
+            let mut addrnd = [3u8; P::N];
+            low::ct::secret_slice(&mut addrnd);
             // Room for one layer, so `sign_internal` signs no further.
             let mut signature = alloc::vec![0u8; P::N + P::FORS_LEN + P::XMSS_LEN];
             sign_internal::<P>(

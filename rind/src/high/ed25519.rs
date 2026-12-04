@@ -207,7 +207,7 @@ impl Ed25519SigningKey {
         {
             Ok(bytes) => {
                 ct::public_slice(bytes);
-                Ok(bytes)
+                Ok(&*bytes)
             }
             Err(e) => Err(e),
         }

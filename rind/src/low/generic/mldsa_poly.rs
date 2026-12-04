@@ -379,11 +379,12 @@ fn rej_eta(
     ctr
 }
 
-/// [`rej_eta`] for `eta = 2`.
+/// [`rej_eta`] for `eta = 2`; `buf` is mutable as the assembly backends'
+/// is, which they mark public in place.
 pub(crate) fn mldsa_rej_uniform_eta2_vartime(
     r: &mut [i32; 256],
     offset: usize,
-    buf: &[u8],
+    buf: &mut [u8],
 ) -> usize {
     rej_eta(r, offset, buf, 15, |t| {
         // t mod 5, for t < 15
@@ -392,11 +393,11 @@ pub(crate) fn mldsa_rej_uniform_eta2_vartime(
     })
 }
 
-/// [`rej_eta`] for `eta = 4`.
+/// [`rej_eta`] for `eta = 4`, with `buf` mutable as for `eta = 2`.
 pub(crate) fn mldsa_rej_uniform_eta4_vartime(
     r: &mut [i32; 256],
     offset: usize,
-    buf: &[u8],
+    buf: &mut [u8],
 ) -> usize {
     rej_eta(r, offset, buf, 9, |t| 4i32.wrapping_sub(t as i32))
 }
@@ -613,18 +614,18 @@ mod tests {
             low::mldsa_polyz_unpack_19(&mut got.0, &b);
             assert_eq!(got.0, want.0, "polyz_unpack_19, round {round}");
 
-            type Sample = fn(&mut [i32; 256], usize, &[u8]) -> usize;
+            type Sample = fn(&mut [i32; 256], usize, &mut [u8]) -> usize;
             let ops: [(&str, Sample, Sample, usize); 4] = [
                 (
                     "uniform",
-                    low::mldsa_rej_uniform_vartime,
-                    mldsa_rej_uniform_vartime,
+                    |r, offset, buf| low::mldsa_rej_uniform_vartime(r, offset, buf),
+                    |r, offset, buf| mldsa_rej_uniform_vartime(r, offset, buf),
                     840,
                 ),
                 (
                     "uniform block",
-                    low::mldsa_rej_uniform_vartime,
-                    mldsa_rej_uniform_vartime,
+                    |r, offset, buf| low::mldsa_rej_uniform_vartime(r, offset, buf),
+                    |r, offset, buf| mldsa_rej_uniform_vartime(r, offset, buf),
                     168,
                 ),
                 (
@@ -640,13 +641,13 @@ mod tests {
                     272,
                 ),
             ];
-            let buf = rng.bytes::<840>();
+            let mut buf = rng.bytes::<840>();
             for (name, sample, sample_port, len) in ops {
                 let (mut want, mut got) = (Poly([0; 256]), Poly([0; 256]));
-                let n_want = sample_port(&mut want.0, 0, &buf[..len]);
-                let n_got = sample(&mut got.0, 0, &buf[..len]);
+                let n_want = sample_port(&mut want.0, 0, &mut buf[..len]);
+                let n_got = sample(&mut got.0, 0, &mut buf[..len]);
                 // The eta samplers return secret coefficients.
-                low::ct::public_slice(&got.0);
+                low::ct::public_slice(&mut got.0);
                 assert_eq!(
                     (n_got, &got.0[..n_got]),
                     (n_want, &want.0[..n_want]),
@@ -655,9 +656,9 @@ mod tests {
 
                 // Continuing from an offset, as when the first squeeze falls
                 // short.
-                let n_want = sample_port(&mut want.0, n_want, &buf[..len]);
-                let n_got = sample(&mut got.0, n_got, &buf[..len]);
-                low::ct::public_slice(&got.0);
+                let n_want = sample_port(&mut want.0, n_want, &mut buf[..len]);
+                let n_got = sample(&mut got.0, n_got, &mut buf[..len]);
+                low::ct::public_slice(&mut got.0);
                 assert_eq!(
                     (n_got, got.0),
                     (n_want, want.0),

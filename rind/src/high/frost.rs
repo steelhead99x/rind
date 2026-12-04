@@ -1017,7 +1017,7 @@ impl SigningShare {
             .try_into()
             .map_err(|_| Error::from(KeyFormatError::WrongLength))?;
         // The share's bytes are secret; their length is not.
-        ct::secret_slice(&secret);
+        let secret = ct::into_secret(secret);
         with_group!(commitment.suite(), G => {
             let sk = match G::scalar_from_bytes(&secret) {
                 Some(sk) if !ct::into_public(G::is_zero(&sk)) => sk,

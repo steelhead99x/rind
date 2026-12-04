@@ -306,8 +306,8 @@ impl<A: MlKem> DecapsulationKey<A> {
     /// (FIPS 203's decapsulation input check). Prefer [`Self::from_seed`]:
     /// a key loaded so has no seed to give back.
     pub fn new(bytes: &[u8]) -> Result<Self, Error> {
-        let bytes = A::DecapKeyBytes::from_slice(bytes).ok_or(KeyFormatError::WrongLength)?;
-        mlkem::DecapKey::parse(&bytes).map(|key| Self::from_parts(key, None))
+        let mut bytes = A::DecapKeyBytes::from_slice(bytes).ok_or(KeyFormatError::WrongLength)?;
+        mlkem::DecapKey::parse(&mut bytes).map(|key| Self::from_parts(key, None))
     }
 
     /// Encodes the key as FIPS 203's expanded form, which [`Self::new`]
@@ -594,8 +594,8 @@ mod tests {
     }
 
     fn secret_bytes<A: Algorithm>(secret: &SharedSecret<A>) -> Vec<u8> {
-        let bytes = secret.as_ref().to_vec();
-        low::ct::public_slice(&bytes);
+        let mut bytes = secret.as_ref().to_vec();
+        low::ct::public_slice(&mut bytes);
         bytes
     }
 
@@ -641,15 +641,15 @@ mod tests {
     #[test]
     fn keys_load_in_constant_time() {
         fn check<A: Params>() {
-            let seed = [0x5a; 64];
-            low::ct::secret_slice(&seed);
+            let mut seed = [0x5a; 64];
+            low::ct::secret_slice(&mut seed);
             let key = DecapsulationKey::<A>::from_seed(&seed).unwrap();
             assert_eq!(
                 low::ct::into_public(key.to_seed().unwrap()).as_ref(),
                 &[0x5a; 64]
             );
-            let expanded = key.to_bytes().as_ref().to_vec();
-            low::ct::secret_slice(&expanded);
+            let mut expanded = key.to_bytes().as_ref().to_vec();
+            low::ct::secret_slice(&mut expanded);
             let loaded = DecapsulationKey::<A>::new(&expanded).unwrap();
             let (ciphertext, secret) = key.public_key().encapsulate().unwrap();
             assert_eq!(
@@ -1146,8 +1146,8 @@ mod tests {
 
     /// The bytes of the seed `key` exports.
     fn seed_bytes(key: &DecapsulationKey<XWing>) -> Vec<u8> {
-        let bytes = key.to_seed().unwrap().as_ref().to_vec();
-        low::ct::public_slice(&bytes);
+        let mut bytes = key.to_seed().unwrap().as_ref().to_vec();
+        low::ct::public_slice(&mut bytes);
         bytes
     }
 
@@ -1349,7 +1349,7 @@ mod tests {
                     .unwrap();
                 chunk.copy_from_slice(&seed.as_ref()[..chunk.len()]);
             }
-            low::ct::public_slice(&bytes);
+            low::ct::public_slice(&mut bytes);
             bytes
         }
 

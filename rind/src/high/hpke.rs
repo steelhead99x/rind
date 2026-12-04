@@ -870,8 +870,8 @@ mod tests {
 
     /// Bytes derived from a secret, released for comparing.
     fn public(bytes: &[u8]) -> Vec<u8> {
-        let bytes = bytes.to_vec();
-        low::ct::public_slice(&bytes);
+        let mut bytes = bytes.to_vec();
+        low::ct::public_slice(&mut bytes);
         bytes
     }
 
@@ -1768,10 +1768,10 @@ mod tests {
         // Under `admin/ctgrind`, nothing may branch on or index by `ikm` but
         // whether a NIST curve's candidate is in range, which is public.
         for kem in KEMS {
-            let ikm = [0x5a; 66];
+            let mut ikm = [0x5a; 66];
             let wanted = PrivateKey::derive(kem, &ikm).unwrap().public_key().clone();
 
-            low::ct::secret_slice(&ikm);
+            low::ct::secret_slice(&mut ikm);
             let key = PrivateKey::derive(kem, &ikm).unwrap();
             let scalar = public(key.to_scalar().as_ref());
             assert_eq!(key.public_key().as_ref(), wanted.as_ref());

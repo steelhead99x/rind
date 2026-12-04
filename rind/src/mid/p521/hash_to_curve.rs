@@ -209,14 +209,14 @@ mod tests {
     #[test]
     fn hashes_in_constant_time() {
         tests::hashes_in_constant_time::<FieldElement, Sha512Context>(|p| {
-            let p = affine(p);
-            low::ct::public_slice(&p);
+            let mut p = affine(p);
+            low::ct::public_slice(&mut p);
             p
         });
         // The wrapper, so a branch on Z is under taint.
         let msg = low::ct::into_secret(*b"password");
         let point = hash_to_curve(&msg, b"QUUX-V01-CS02").unwrap();
-        low::ct::public_slice(&point.point.as_bytes_uncompressed());
+        low::ct::public_slice(&mut point.point.as_bytes_uncompressed());
     }
 
     /// The cases Miri replays from the native run (`crate::test::replay`),
@@ -294,8 +294,8 @@ mod tests {
     #[test]
     fn scalar_in_constant_time() {
         let msg = low::ct::into_secret(*b"password");
-        let scalar = hash_to_scalar(&[&msg], b"QUUX-V01-CS02").unwrap();
-        low::ct::public_slice(&scalar.0);
+        let mut scalar = hash_to_scalar(&[&msg], b"QUUX-V01-CS02").unwrap();
+        low::ct::public_slice(&mut scalar.0);
         // The message is hashed whole, however it is split.
         let again = hash_to_scalar(&[b"pass", b"word"], b"QUUX-V01-CS02").unwrap();
         assert_eq!(scalar.0, again.0);

@@ -557,8 +557,9 @@ mod tests {
             em[0] = y;
             let result = decode_oaep::<hash::Sha256>(&mut em, label, &mut out).map(|m| {
                 // Only the test compares the plaintext.
-                ct::public_slice(m);
-                m.to_vec()
+                let mut m = m.to_vec();
+                ct::public_slice(&mut m);
+                m
             });
             match (y, label) {
                 (0, b"label") => assert_eq!(result, Ok(b"hi".to_vec())),

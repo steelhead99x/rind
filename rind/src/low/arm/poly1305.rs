@@ -59,12 +59,12 @@ mod tests {
             crate::test::skipped("needs HaveNeon");
             return;
         };
-        let key: [u8; 32] = core::array::from_fn(|i| 0xa5 ^ (i as u8).wrapping_mul(29));
-        let msg: Vec<u8> = (0..1100u32)
+        let mut key: [u8; 32] = core::array::from_fn(|i| 0xa5 ^ (i as u8).wrapping_mul(29));
+        let mut msg: Vec<u8> = (0..1100u32)
             .map(|i| (i.wrapping_mul(0x9e3779b9) >> 24) as u8)
             .collect();
-        ct::secret_slice(&key);
-        ct::secret_slice(&msg);
+        ct::secret_slice(&mut key);
+        ct::secret_slice(&mut msg);
         for len in (0..=200).chain([255, 256, 257, 1023, 1024, 1025, 1100]) {
             let msg = &msg[..len];
             let mut want = Hacl::new(&key);

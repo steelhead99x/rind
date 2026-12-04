@@ -16,8 +16,9 @@ pub(crate) struct ChaCha20Poly1305 {
 impl ChaCha20Poly1305 {
     /// Create a new [`ChaCha20Poly1305`] from 32 bytes of key material.
     pub(crate) fn new(key: [u8; 32]) -> Self {
-        low::ct::secret_slice(&key);
-        Self { key }
+        Self {
+            key: low::ct::into_secret(key),
+        }
     }
 
     /// Encrypt the given message.

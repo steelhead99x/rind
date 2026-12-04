@@ -521,8 +521,8 @@ mod tests {
     // of blocks leaves contiguous.
     #[test]
     fn paths_match() {
-        let key = core::array::from_fn(|i| i as u8);
-        ct::secret_slice(&key);
+        let mut key = core::array::from_fn(|i| i as u8);
+        ct::secret_slice(&mut key);
         let nonce = core::array::from_fn(|i| (i * 7) as u8);
         let base = ChaCha20::new(&key, &nonce);
         let vgs = [
@@ -581,7 +581,7 @@ mod tests {
             chacha20::cipher(&base.key, &counter_nonce, first);
             counter_nonce[0] += len.div_ceil(64) as u32;
             chacha20::cipher(&base.key, &counter_nonce, second);
-            ct::public_slice(&want);
+            ct::public_slice(&mut want);
 
             for (i, path) in paths.iter().enumerate() {
                 let mut c = ChaCha20 { ..*path };
@@ -589,20 +589,20 @@ mod tests {
                 let (first, second) = got.split_at_mut(len);
                 c.cipher(first);
                 c.cipher(second);
-                ct::public_slice(&got);
+                ct::public_slice(&mut got);
                 assert_eq!(got, want, "path {i}, {len} bytes, then 200");
 
                 if len % 64 == 0 {
                     let mut whole = vec![0x5a; len + 200];
                     ChaCha20 { ..*path }.cipher(&mut whole);
-                    ct::public_slice(&whole);
+                    ct::public_slice(&mut whole);
                     assert_eq!(whole, want, "path {i}, {len} bytes, then 200, at once");
                 }
             }
             for (name, f) in &alone {
                 let mut got = vec![0x5a; len];
                 f(&base, &mut got);
-                ct::public_slice(&got);
+                ct::public_slice(&mut got);
                 assert_eq!(got, want[..len], "{name}, {len} bytes");
             }
         }

@@ -413,14 +413,14 @@ fn modes_differ() {
 fn stays_secret() {
     for suite in suites(1) {
         let s = suite_of(suite["identifier"].as_str().unwrap());
-        let seed = str_field(&suite, "seed");
-        ct::secret_slice(&seed);
+        let mut seed = str_field(&suite, "seed");
+        ct::secret_slice(&mut seed);
         let server = ServerKey::derive(s, &seed, &str_field(&suite, "keyInfo")).unwrap();
         for v in suite["vectors"].as_array().unwrap() {
             let mut blinds = Vec::new();
             let mut blinded = Vec::new();
-            for input in field(v, "Input") {
-                ct::secret_slice(&input);
+            for mut input in field(v, "Input") {
+                ct::secret_slice(&mut input);
                 let (blind, element) = Blind::new(s, &input).unwrap();
                 blinds.push(blind);
                 blinded.extend_from_slice(element.as_ref());

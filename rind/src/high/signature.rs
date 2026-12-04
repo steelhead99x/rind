@@ -120,6 +120,12 @@ impl<const N: usize> AsRef<[u8]> for Buffer<N> {
     }
 }
 
+impl<const N: usize> AsMut<[u8]> for Buffer<N> {
+    fn as_mut(&mut self) -> &mut [u8] {
+        &mut self.bytes[..self.len]
+    }
+}
+
 // Bytes and a length, both valid at zero.
 impl<const N: usize> Zeroable for Buffer<N> {}
 

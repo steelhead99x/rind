@@ -99,9 +99,9 @@ pub(crate) fn encode<'a>(
         .map_err(|_| Error::WrongLength)?;
 
     // The caller owns the encoding, as with the key's `as_bytes`.
-    let output = output.get(..used).ok_or(Error::WrongLength)?;
+    let output = output.get_mut(..used).ok_or(Error::WrongLength)?;
     ct::public_slice(output);
-    Ok(output)
+    Ok(&*output)
 }
 
 /// Encodes a key as [`encode`] does, in PKCS#8 v1 on `curve`.
@@ -121,6 +121,7 @@ pub(crate) fn encode_pkcs8<'a>(
         Some(asn1::Any::ObjectId(curve)),
     )
     .encode(output)
+    .map(|encoded| &*encoded)
 }
 
 /// Whether `encoded`, an X9.62 uncompressed or compressed point, is

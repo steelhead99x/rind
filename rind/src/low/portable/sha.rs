@@ -156,8 +156,8 @@ mod tests {
             ),
         ];
         for (message, hex_digest) in cases {
-            let secret = message.to_vec();
-            ct::secret_slice(&secret);
+            let mut secret = message.to_vec();
+            ct::secret_slice(&mut secret);
             let got = ct::into_public(iram_digest(&secret));
             let expected = hex::decode(hex_digest).unwrap();
             assert_eq!(got.as_slice(), expected.as_slice(), "{}", secret.len());
@@ -177,13 +177,13 @@ mod tests {
             if case < 2 {
                 state.fill(if case == 0 { 0 } else { u32::MAX });
             }
-            let blocks: [u8; 64 * 17] = core::array::from_fn(|i| match case {
+            let mut blocks: [u8; 64 * 17] = core::array::from_fn(|i| match case {
                 0 => 0,
                 1 => 0xff,
                 _ => (i as u32).wrapping_mul(197).wrapping_add(case) as u8,
             });
-            ct::secret_slice(&state);
-            ct::secret_slice(&blocks);
+            ct::secret_slice(&mut state);
+            ct::secret_slice(&mut blocks);
             for count in [0, 1, 2, 3, 8, 17] {
                 let input = &blocks[..count * 64];
                 let mut got = state;
@@ -221,8 +221,8 @@ mod tests {
         // IRAM body, with a secret message. Off Xtensa the production
         // finish runs `generic::sha256`, so this calls the IRAM driver by
         // name.
-        let message: [u8; 1200] = core::array::from_fn(|i| i.wrapping_mul(197) as u8);
-        ct::secret_slice(&message);
+        let mut message: [u8; 1200] = core::array::from_fn(|i| i.wrapping_mul(197) as u8);
+        ct::secret_slice(&mut message);
         for len in [
             0, 1, 31, 32, 55, 56, 63, 64, 65, 119, 120, 127, 128, 129, 1200,
         ] {

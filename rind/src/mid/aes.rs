@@ -42,9 +42,7 @@ impl Aes {
     pub(crate) fn header_protection_mask(&self, sample: &[u8; 16]) -> [u8; 5] {
         let _entry = Entry::new_secret();
         let block = self.0.encrypt_block(sample);
-        let mask = [block[0], block[1], block[2], block[3], block[4]];
-        low::ct::public_slice(&mask);
-        mask
+        low::ct::into_public([block[0], block[1], block[2], block[3], block[4]])
     }
 }
 

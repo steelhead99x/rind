@@ -383,17 +383,17 @@ mod tests {
         let iterations = NonZeroU32::new(3).unwrap();
         for algorithm in ALGORITHMS {
             for password_len in [16, 200] {
-                let password = vec![0x5a; password_len];
+                let mut password = vec![0x5a; password_len];
                 let mut wanted = [0u8; 100];
                 Secret::new(algorithm, &password)
                     .derive(iterations, b"salt", &mut wanted)
                     .unwrap();
 
-                ct::secret_slice(&password);
+                ct::secret_slice(&mut password);
                 for secret in secrets(algorithm, &password) {
                     let mut got = [0u8; 100];
                     secret.derive(iterations, b"salt", &mut got).unwrap();
-                    ct::public_slice(&got);
+                    ct::public_slice(&mut got);
                     assert_eq!(got, wanted);
                     assert_eq!(secret.verify(iterations, b"salt", &wanted), Ok(()));
                 }

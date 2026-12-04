@@ -727,9 +727,10 @@ mod tests {
             let start = buf.as_ptr().addr().wrapping_neg() % 4 + i % 4;
             let msg = &mut buf[start..start + msg.len()];
             msg.copy_from_slice(&cases[i].1);
-            let msg = &*msg;
-            ct::secret_slice(key);
+            let mut key = *key;
+            ct::secret_slice(&mut key);
             ct::secret_slice(msg);
+            let (key, msg) = (&key, &*msg);
             let mut want = crate::low::generic::poly1305::Poly1305::new(key);
             want.add_bytes(msg);
             let want = ct::into_public(want.finish());

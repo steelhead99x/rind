@@ -53,7 +53,7 @@ impl AesKek {
         // Mark a copy: the caller's buffer may be shared, or a promoted constant.
         let mut copy = [0u8; 32];
         copy[..key.len()].copy_from_slice(key);
-        low::ct::secret_slice(&copy);
+        low::ct::secret_slice(&mut copy);
         Ok(Self {
             key: copy,
             key_len: key.len(),

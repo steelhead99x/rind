@@ -236,7 +236,7 @@ impl<const N: usize> PosInt<N> {
         clippy::arithmetic_side_effects,
         reason = "used <= N words fit in memory, so 8 * used + 1 does not overflow, and out is that many bytes, at least one"
     )]
-    pub(crate) fn to_bytes_asn1<'a>(&self, out: &'a mut [u8]) -> Result<&'a [u8], Error> {
+    pub(crate) fn to_bytes_asn1<'a>(&self, out: &'a mut [u8]) -> Result<&'a mut [u8], Error> {
         let required_bytes = self.used * 8 + 1;
         let out = out.get_mut(..required_bytes).ok_or(Error::WrongLength)?;
 
@@ -287,7 +287,7 @@ impl<const N: usize> PosInt<N> {
         &self.words[..self.used]
     }
 
-    fn as_mut_words(&mut self) -> &mut [u64] {
+    pub(crate) fn as_mut_words(&mut self) -> &mut [u64] {
         &mut self.words[..self.used]
     }
 
@@ -1219,7 +1219,7 @@ mod tests {
                     };
                 }
                 let want = PosInt::<2>::from_bytes(&bytes);
-                low::ct::secret_slice(&bytes);
+                low::ct::secret_slice(&mut bytes);
                 let got = PosInt::<2>::from_secret_bytes(&bytes);
                 let (want, mut got) = match (want, got) {
                     (Ok(want), Ok(got)) => (want, got),
