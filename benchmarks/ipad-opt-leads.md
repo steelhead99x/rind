@@ -20,7 +20,9 @@ Every lead is a hypothesis to measure on the iPad Pro M4 and the iPad mini A17 P
   - The run thread is a plain `std::thread` (`rind-devbench/src/lib.rs:493`) with no QoS class; the
     catalog runs at `QOS_CLASS_USER_INITIATED` (`rind-devbench/ios/main.m:126`).
   - Hypothesis: a high QoS run thread plus rounds > 1 changes the rind/competitor ratio.
-- Log `HaveSha3::check().is_some()` and `check_keccak().is_some()` once in the iPad build.
+- Log `HaveSha3::check().is_some()` and `check_keccak().is_some()` once in the iPad build. On `main` that
+  probe is `rind::cpu::routines()` in a build with `--cfg rind_cpu_disable`, and `check_keccak()` is
+  `HaveSha3::check_fast()`.
 
 ## 1. SHA-512 (#260)
 

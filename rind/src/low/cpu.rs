@@ -16,6 +16,41 @@ pub fn has_aes_hardware() -> bool {
     return false;
 }
 
+/// Which routines on the Arm SHA-3 extension rind picked in this process.
+///
+/// A measuring probe, for a benchmark report to say which routine its rows
+/// timed: only a build with `--cfg rind_cpu_disable` has it, never rind's
+/// public API. It reads the same detection the routines do, so a feature
+/// denied with `RIND_CPU_DISABLE_sha3` reads false. Off aarch64 both are
+/// false.
+#[cfg(rind_cpu_disable)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct Routines {
+    /// SHA-384/512 compression, the eight-way GHASH, and verified-garbage's
+    /// ML-KEM-768 encaps and PBKDF2 run on the SHA-3 instructions.
+    pub sha3: bool,
+    /// Keccak-f (SHA-3, SHAKE, and ML-KEM's and ML-DSA's two-way batches)
+    /// and Argon2 run on them too, which rind allows only on Apple targets.
+    pub keccak_sha3: bool,
+}
+
+/// Reports which routines on the Arm SHA-3 extension rind picked; see [`Routines`].
+#[cfg(rind_cpu_disable)]
+#[must_use]
+pub fn routines() -> Routines {
+    #[cfg(rind_backend = "aarch64")]
+    return Routines {
+        sha3: super::aarch64::cpu::HaveSha3::check().is_some(),
+        keccak_sha3: super::aarch64::cpu::HaveSha3::check_fast().is_some(),
+    };
+    #[cfg(not(rind_backend = "aarch64"))]
+    return Routines {
+        sha3: false,
+        keccak_sha3: false,
+    };
+}
+
 /// Holds data-independent timing (DIT) on for this thread until dropped.
 ///
 /// On an aarch64 CPU with DIT, every rind call that handles a secret runs

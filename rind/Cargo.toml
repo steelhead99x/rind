@@ -259,7 +259,8 @@ unexpected_cfgs = { level = "warn", check-cfg = [
   # Set by cargo fuzz and OSS-Fuzz: builds the harness entry points the fuzz
   # targets drive, such as OPAQUE's identity-stretch suites. Never a feature.
   "cfg(fuzzing)",
-  # Lets an optimised build honour `RIND_CPU_DISABLE_*`, for benches and ctgrind.
+  # Lets an optimised build honour `RIND_CPU_DISABLE_*`, for benches and ctgrind,
+  # and exports `rind::cpu::routines()`, which says which routines rind picked.
   "cfg(rind_cpu_disable)",
   # Leaves DIT on once rind sets it, to measure the toggle's cost (see
   # src/low/entry.rs, `leave_secret`).

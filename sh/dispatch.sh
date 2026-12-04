@@ -238,7 +238,8 @@ module compat '^(COMPATIBILITY\.md$|admin/x86-cpus?(/|$))' \
 # the verified-code table, and the gap decisions, which link the quests that
 # close them. Its reproduction command names flake.nix's pinned toolchain.
 # admin/apple-bytes's policy test runs here, since it reads that table.
-module bench '^(BENCHMARKS\.md$|README\.md$|benchmarks/|admin/(bench-report|apple-bytes(-test)?$)|quest/|flake\.nix$)' \
+# admin/hw/ab's devbench test rides along, as the other benchmark tooling's.
+module bench '^(BENCHMARKS\.md$|README\.md$|benchmarks/|admin/(bench-report|apple-bytes(-test)?$|hw/ab(-test)?$)|quest/|flake\.nix$)' \
     tools='python3' check
 # The landing page, on a diff to its own code, the shell and CI setup it builds
 # in, or a repository file site/inputs.txt lists, which it reads or links with
@@ -896,6 +897,7 @@ step() {
         check:bench)
             run python3 admin/bench-report-test
             run python3 admin/apple-bytes-test
+            run python3 admin/hw/ab-test
             run python3 admin/bench-report render --check
             ;;
         # Each fixture is its own workspace and resolves its own lockfile.

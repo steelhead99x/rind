@@ -1005,6 +1005,8 @@ pub mod key_wrap {
 /// CPU support.
 pub mod cpu {
     pub use crate::low::cpu::{Dit, has_aes_hardware};
+    #[cfg(rind_cpu_disable)]
+    pub use crate::low::cpu::{Routines, routines};
 }
 
 /// Random bytes from the system's secure random source.
