@@ -25,7 +25,7 @@
 use core::arch::x86_64::*;
 use core::num::Wrapping;
 
-use crate::low::Mcdt;
+use crate::low::{Mcdt, Zeroable};
 
 /// The fewest whole blocks `blocks` hashes in SSE2. aws-lc's lanes start
 /// at three; rind keeps shorter runs on the scalar blocks, where the lanes'
@@ -38,7 +38,7 @@ const MASK26: u64 = (1 << 26) - 1;
 
 /// r, r², and r⁴ in 26-bit limbs, each lane's multipliers.
 #[derive(Clone, Copy)]
-pub(crate) struct Powers {
+struct Powers {
     r4: Power,
     r2: Power,
     /// r² in the first lane and r in the second, for the last multiply.
@@ -55,7 +55,7 @@ struct Power {
 
 impl Powers {
     /// The powers of the clamped `r`, as `low::generic::poly1305` holds it.
-    pub(crate) fn new(r: &[u64; 2]) -> Self {
+    fn new(r: &[u64; 2]) -> Self {
         let r1 = to_limbs(&[r[0], r[1], 0]);
         let r2 = mul_scalar(&r1, &r1);
         let r4 = mul_scalar(&r2, &r2);
@@ -66,6 +66,54 @@ impl Powers {
         }
     }
 }
+
+/// The [`Powers`] of a key once a run long enough needs them. Its empty form
+/// is all-zero bytes, as an `Option`'s need not be, so the Poly1305 state
+/// holding it is [`Zeroable`] and wipes it on drop.
+pub(crate) struct PowerCache {
+    powers: Powers,
+    /// Whether `powers` holds the key's: it depends only on the lengths
+    /// hashed, which are public.
+    set: bool,
+}
+
+impl PowerCache {
+    /// The empty cache, all-zero bytes.
+    pub(crate) fn new() -> Self {
+        let zero = Power {
+            // SAFETY: SSE2 is part of x86_64.
+            r: [unsafe { _mm_setzero_si128() }; 5],
+            // SAFETY: as above.
+            s: [unsafe { _mm_setzero_si128() }; 4],
+        };
+        Self {
+            powers: Powers {
+                r4: zero,
+                r2: zero,
+                r2_r: zero,
+            },
+            set: false,
+        }
+    }
+
+    /// The powers of the clamped `r`, computed on first use.
+    fn get(&mut self, r: &[u64; 2]) -> &Powers {
+        if !self.set {
+            self.powers = Powers::new(r);
+            self.set = true;
+        }
+        &self.powers
+    }
+
+    /// Whether the powers are cached, for the wipe test to cover both forms.
+    #[cfg(test)]
+    pub(crate) fn is_set(&self) -> bool {
+        self.set
+    }
+}
+
+// All-zero bytes are the empty cache: zero vectors and `set` false.
+impl Zeroable for PowerCache {}
 
 impl Power {
     fn new(first: &[u64; 5], second: &[u64; 5]) -> Self {
@@ -89,15 +137,14 @@ impl Power {
 pub(crate) fn blocks<'a>(
     h: &mut [u64; 3],
     r: &[u64; 2],
-    powers: &mut Option<Powers>,
+    powers: &mut PowerCache,
     blocks: &'a [[u8; 16]],
 ) -> &'a [[u8; 16]] {
     if blocks.len() < MIN_BLOCKS {
         return blocks;
     }
     let (pairs, rest) = blocks.as_chunks::<2>();
-    let powers = powers.get_or_insert_with(|| Powers::new(r));
-    hash(h, powers, pairs);
+    hash(h, powers.get(r), pairs);
     rest
 }
 
