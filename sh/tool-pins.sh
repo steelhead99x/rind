@@ -43,15 +43,17 @@ pins() {
         [[ "$text" =~ CARGO_ZIGBUILD_VERSION:[[:space:]]*[\"\']?([^[:space:]\"\']+) ]] &&
             echo "pypi cargo-zigbuild ${BASH_REMATCH[1]} $file:$line"
         if [[ "$text" =~ pip\ install\  ]]; then
-            local req
-            for req in $text; do
+            local req words
+            read -ra words <<<"$text"
+            for req in "${words[@]}"; do
                 [[ "$req" =~ ^([A-Za-z0-9_.-]+)==([0-9][^[:space:]\"\']*)$ ]] &&
                     echo "pypi ${BASH_REMATCH[1]} ${BASH_REMATCH[2]} $file:$line"
             done
         fi
-        [[ "$text" =~ cargo\ install\ ([A-Za-z0-9_-]+)\ .*--version\ ([0-9][^[:space:]]*) ]] &&
+        [[ "$text" =~ cargo\ install\ ([A-Za-z0-9][A-Za-z0-9_-]*)\ .*--version\ ([0-9][^[:space:]]*) ]] &&
             echo "crates ${BASH_REMATCH[1]} ${BASH_REMATCH[2]} $file:$line"
-        [[ "$text" =~ container:[[:space:]]*([^[:space:]@]+:[^[:space:]@]+)@(sha256:[0-9a-f]{64}) ]] &&
+        # Official images only, the ones docker-library/repo-info records.
+        [[ "$text" =~ container:[[:space:]]*([^[:space:]@/]+:[^[:space:]@]+)@(sha256:[0-9a-f]{64}) ]] &&
             echo "docker ${BASH_REMATCH[1]} ${BASH_REMATCH[2]} $file:$line"
         [[ "$text" =~ cargo\ install\ cross\ .*--git\ https://github\.com/([^[:space:]]+)\ --rev\ ([0-9a-f]{40}) ]] &&
             echo "github ${BASH_REMATCH[1]} ${BASH_REMATCH[2]} $file:$line"
