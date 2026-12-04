@@ -233,10 +233,19 @@ pub(crate) fn cctv_value<'a>(record: &'a [(String, Vec<u8>)], name: &str) -> &'a
 #[cfg(feature = "slh-dsa")]
 pub(crate) const CTGRIND_DEBUG: bool = cfg!(all(feature = "__ctgrind", debug_assertions));
 
+/// Prints `skipped: <why>` for a test that leaves out what `why` names, such
+/// as a kernel the CPU lacks or vectors only `SLOW_TESTS` runs, so a passing
+/// run's log says what did not run (`.config/nextest.toml` shows it).
+pub(crate) fn skipped(why: &str) {
+    println!("skipped: {why}");
+}
+
 pub(crate) mod bignum;
 mod binsec;
 pub(crate) mod file_test;
 pub(crate) mod replay;
+#[cfg(not(any(miri, target_family = "wasm")))]
+mod skips;
 
 #[cfg(all(
     any(rind_backend = "arm", rind_backend = "portable"),

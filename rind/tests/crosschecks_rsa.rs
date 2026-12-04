@@ -105,6 +105,8 @@ mod rsa {
             for _ in 0..512 {
                 check_key_generation(rind::rsa::KeySize::Rsa2048);
             }
+        } else {
+            println!("skipped: needs SLOW_TESTS");
         }
     }
 
@@ -117,6 +119,8 @@ mod rsa {
     fn key_generation_4096() {
         if std::env::var_os("SLOW_TESTS").is_some() {
             check_key_generation(rind::rsa::KeySize::Rsa4096);
+        } else {
+            println!("skipped: needs SLOW_TESTS");
         }
     }
 
@@ -124,6 +128,8 @@ mod rsa {
     fn key_generation_6144() {
         if std::env::var_os("SLOW_TESTS").is_some() {
             check_key_generation(rind::rsa::KeySize::Rsa6144);
+        } else {
+            println!("skipped: needs SLOW_TESTS");
         }
     }
 
@@ -131,6 +137,8 @@ mod rsa {
     fn key_generation_8192() {
         if std::env::var_os("SLOW_TESTS").is_some() {
             check_key_generation(rind::rsa::KeySize::Rsa8192);
+        } else {
+            println!("skipped: needs SLOW_TESTS");
         }
     }
 

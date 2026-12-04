@@ -305,6 +305,7 @@ mod tests {
     #[test]
     fn loser_returns_the_winners_context() {
         let Some(token) = HaveAvx512ForAesGcm::check() else {
+            crate::test::skipped("needs HaveAvx512ForAesGcm");
             return;
         };
         let key = AesKey::new(&[7; 16]);
@@ -322,6 +323,7 @@ mod tests {
     #[test]
     fn clone_copies_the_context() {
         let Some(token) = HaveAvx512ForAesGcm::check() else {
+            crate::test::skipped("needs HaveAvx512ForAesGcm");
             return;
         };
         let key = AesKey::new(&[7; 16]);
@@ -344,6 +346,7 @@ mod tests {
     #[test]
     fn wipe_empties_the_cell() {
         let Some(token) = HaveAvx512ForAesGcm::check() else {
+            crate::test::skipped("needs HaveAvx512ForAesGcm");
             return;
         };
         let key = AesKey::new(&[7; 16]);

@@ -337,6 +337,7 @@ fn pbkdf2() {
                 // One SHA-1 vector runs 16,777,216 iterations: seconds even
                 // in the module's optimized build.
                 if test.iteration_count > 100_000 && std::env::var_os("SLOW_TESTS").is_none() {
+                    println!("skipped: {file} {} needs SLOW_TESTS", test.id);
                     summary.skip(1);
                     continue;
                 }

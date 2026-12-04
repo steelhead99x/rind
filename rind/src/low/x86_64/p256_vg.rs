@@ -190,6 +190,7 @@ mod tests {
     #[test]
     fn widths_match_wycheproof() {
         let Some(vg) = P256::check() else {
+            crate::test::skipped("needs P256");
             return;
         };
         let widths = [Some(Width::Adx(vg.adx)), vg.ifma.map(Width::Ifma)];
@@ -206,6 +207,7 @@ mod tests {
     #[test]
     fn public_key_matches_ecdh() {
         let Some(vg) = P256::check() else {
+            crate::test::skipped("needs P256");
             return;
         };
         let mut one = [0u8; 32];

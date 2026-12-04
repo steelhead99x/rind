@@ -961,6 +961,11 @@ mod tests {
         if slow && let Some((_, passed)) = tier {
             std::fs::write(passed, []).unwrap();
         }
+        if !slow {
+            crate::test::skipped(
+                "the million-case run, without SLOW_TESTS or after it passed on this tier",
+            );
+        }
     }
 
     // BoringSSL's key generation, encapsulation, and decapsulation vectors,

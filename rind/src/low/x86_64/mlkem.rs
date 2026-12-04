@@ -483,6 +483,7 @@ mod tests {
     #[test]
     fn compress_matches_portable() {
         if HaveAvx2::check().is_none() {
+            crate::test::skipped("needs HaveAvx2");
             return;
         }
         // Every coefficient value in [0, Q).
@@ -518,6 +519,7 @@ mod tests {
     #[test]
     fn portable_matches_avx2() {
         if HaveAvx2::check().is_none() {
+            crate::test::skipped("needs HaveAvx2");
             return;
         }
         let mut seed = 0x9e37_79b9_7f4a_7c15u64;

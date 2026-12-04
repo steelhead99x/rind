@@ -16,6 +16,11 @@ revisions it pins, so a plain clone runs every test. `SLOW_TESTS=1` adds
 the large sets, such as CCTV's million ML-KEM vectors, which the nightly
 `build` workflow runs on every CPU tier.
 
+A test that leaves part of itself out, for a CPU feature the machine lacks or
+a set only `SLOW_TESTS` runs, calls `crate::test::skipped(why)` (outside
+`rind`, prints `skipped: <why>`) and is listed in `.config/nextest.toml`'s
+success-output override, so a passing run's log names what did not run.
+
 `cargo bench` runs each benchmark once, as a check. The benchmarks are
 [swole](https://github.com/kixel-ai/swole) `#[bench]` functions, and the swole
 that `flake.nix` pins times them. From the dev shell, time a change's

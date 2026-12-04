@@ -628,6 +628,7 @@ mod tests {
     #[test]
     fn padded_matches_generic() {
         let Some(token) = HaveSha1::check() else {
+            crate::test::skipped("needs HaveSha1");
             return;
         };
         let bytes: Vec<u8> = (0..4 * 64u32)

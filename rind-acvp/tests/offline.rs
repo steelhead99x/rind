@@ -421,6 +421,9 @@ fn read(path: &str) -> Value {
 fn sets() -> Vec<Set> {
     let mut sets = Vec::new();
     let slow = std::env::var_os("SLOW_TESTS").is_some();
+    if !slow {
+        println!("skipped: the SHA large-message tests, which need SLOW_TESTS");
+    }
     for name in [
         "SHA2-256-1.0",
         "SHA2-384-1.0",

@@ -829,9 +829,11 @@ mod tests {
     #[test]
     fn zen5_cutoff_matches_the_reference() {
         let Some(token) = HaveAvx512ForAesGcm::check() else {
+            crate::test::skipped("needs HaveAvx512ForAesGcm");
             return;
         };
         let Some(hw) = HaveAesHardware::check() else {
+            crate::test::skipped("needs HaveAesHardware");
             return;
         };
         for (key_len, msg_len) in [16, 24, 32]
@@ -1103,6 +1105,7 @@ mod tests {
     #[test]
     fn failed_cache_allocation_falls_back() {
         let Some(token) = HaveAvx512ForAesGcm::check() else {
+            crate::test::skipped("needs HaveAvx512ForAesGcm");
             return;
         };
         let Some(hw) = HaveAesHardware::check() else {
@@ -1151,6 +1154,7 @@ mod tests {
     #[test]
     fn failed_clone_allocation_falls_back() {
         let Some(token) = HaveAvx512ForAesGcm::check() else {
+            crate::test::skipped("needs HaveAvx512ForAesGcm");
             return;
         };
         let Some(hw) = HaveAesHardware::check() else {

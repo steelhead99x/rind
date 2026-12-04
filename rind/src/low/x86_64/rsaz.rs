@@ -390,6 +390,7 @@ mod tests {
     #[test]
     fn aws_lc_mod_exp() {
         let Some(token) = HaveAvx2::check() else {
+            crate::test::skipped("needs HaveAvx2");
             return;
         };
         let mut ran = 0;

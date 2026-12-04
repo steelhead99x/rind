@@ -178,6 +178,7 @@ pub(crate) fn mlkem_tomont(a: &mut [i16; 256]) {
 #[test]
 fn abi() {
     if !std::arch::is_x86_feature_detected!("avx2") {
+        crate::test::skipped("needs avx2");
         return;
     }
     crate::low::abi::call!(mlkem_tomont, &mut crate::low::abi::Aligned([0; 256]).0);

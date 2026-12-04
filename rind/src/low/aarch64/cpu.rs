@@ -1046,6 +1046,7 @@ mod tests {
         if features() & DIT == 0 {
             // Nothing to hold, and nothing to read DIT with.
             drop(crate::cpu::Dit::hold());
+            crate::test::skipped("needs DIT");
             return;
         }
         // SAFETY: this core has DIT. Cleared, so only the guard can set it.

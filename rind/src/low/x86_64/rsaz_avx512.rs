@@ -461,6 +461,7 @@ mod tests {
     #[test]
     fn aws_lc_mod_exp() {
         if HaveAvx512ForRsa::check().is_none() {
+            crate::test::skipped("needs HaveAvx512ForRsa");
             return;
         }
         let mut ran = 0;

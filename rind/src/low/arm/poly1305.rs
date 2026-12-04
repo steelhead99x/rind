@@ -56,6 +56,7 @@ mod tests {
     #[test]
     fn neon_matches_portable() {
         let Some(token) = HaveNeon::check() else {
+            crate::test::skipped("needs HaveNeon");
             return;
         };
         let key: [u8; 32] = core::array::from_fn(|i| 0xa5 ^ (i as u8).wrapping_mul(29));

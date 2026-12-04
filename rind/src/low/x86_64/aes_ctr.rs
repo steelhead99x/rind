@@ -92,6 +92,7 @@ mod tests {
     #[test]
     fn paths_match() {
         let (Some(_), Some(ssse3)) = (HaveAesHardware::check(), HaveSsse3::check()) else {
+            crate::test::skipped("needs HaveAesHardware and HaveSsse3");
             return;
         };
         let bytes = |n: usize, seed: u32| -> Vec<u8> {

@@ -335,6 +335,7 @@ mod tests {
     #[test]
     fn avx2_gather_matches_scalar() {
         let Some(token) = HaveAvx2::check() else {
+            crate::test::skipped("needs HaveAvx2");
             return;
         };
         let mut rng = Rng(0x3c6e_f372_fe94_f82b);

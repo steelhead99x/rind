@@ -121,6 +121,7 @@ mod tests {
     #[test]
     fn hw_matches_nohw() {
         if HaveSha3::check().is_none() {
+            crate::test::skipped("needs HaveSha3");
             return;
         }
         let blocks: Vec<u8> = (0..5 * 128u32)
