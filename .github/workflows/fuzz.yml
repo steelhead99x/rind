@@ -74,7 +74,7 @@ jobs:
           targets: ${{ matrix.target }}
 
       - name: Install cargo fuzz
-        run: cargo install cargo-fuzz
+        run: cargo install cargo-fuzz --version 0.13.2 --locked
 
       # CPython, which the python target links, on the rows it builds for.
       - name: Install Python
