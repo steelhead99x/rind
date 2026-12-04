@@ -212,7 +212,10 @@ mod tests {
 
     #[test]
     fn matches_portable() {
-        let Some(_) = HaveAvx2::check() else { return };
+        let Some(_) = HaveAvx2::check() else {
+            crate::test::skipped("needs HaveAvx2");
+            return;
+        };
         // SAFETY: AVX2 checked above.
         assert_matches_portable(|x, y, out| unsafe { compress_avx2(x, y, out) });
     }

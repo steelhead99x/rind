@@ -106,7 +106,8 @@ mod rsa {
                 check_key_generation(rind::rsa::KeySize::Rsa2048);
             }
         } else {
-            println!("skipped: needs SLOW_TESTS");
+            std::io::Write::write_all(&mut std::io::stdout(), b"skipped: needs SLOW_TESTS\n")
+                .unwrap();
         }
     }
 
@@ -120,7 +121,8 @@ mod rsa {
         if std::env::var_os("SLOW_TESTS").is_some() {
             check_key_generation(rind::rsa::KeySize::Rsa4096);
         } else {
-            println!("skipped: needs SLOW_TESTS");
+            std::io::Write::write_all(&mut std::io::stdout(), b"skipped: needs SLOW_TESTS\n")
+                .unwrap();
         }
     }
 
@@ -129,7 +131,8 @@ mod rsa {
         if std::env::var_os("SLOW_TESTS").is_some() {
             check_key_generation(rind::rsa::KeySize::Rsa6144);
         } else {
-            println!("skipped: needs SLOW_TESTS");
+            std::io::Write::write_all(&mut std::io::stdout(), b"skipped: needs SLOW_TESTS\n")
+                .unwrap();
         }
     }
 
@@ -138,7 +141,8 @@ mod rsa {
         if std::env::var_os("SLOW_TESTS").is_some() {
             check_key_generation(rind::rsa::KeySize::Rsa8192);
         } else {
-            println!("skipped: needs SLOW_TESTS");
+            std::io::Write::write_all(&mut std::io::stdout(), b"skipped: needs SLOW_TESTS\n")
+                .unwrap();
         }
     }
 

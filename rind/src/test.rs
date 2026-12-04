@@ -236,8 +236,17 @@ pub(crate) const CTGRIND_DEBUG: bool = cfg!(all(feature = "__ctgrind", debug_ass
 /// Prints `skipped: <why>` for a test that leaves out what `why` names, such
 /// as a kernel the CPU lacks or vectors only `SLOW_TESTS` runs, so a passing
 /// run's log says what did not run (`.config/nextest.toml` shows it).
+///
+/// It writes to stdout directly, past the capture `println!` goes through,
+/// so a plain libtest run (coverage, SDE, iOS, Android) shows it inline,
+/// named by libtest's thread for the test; nextest captures the process.
 pub(crate) fn skipped(why: &str) {
-    println!("skipped: {why}");
+    use std::io::Write;
+    let line = match std::thread::current().name() {
+        Some(test) if test != "main" => format!("skipped: {test}: {why}\n"),
+        _ => format!("skipped: {why}\n"),
+    };
+    std::io::stdout().write_all(line.as_bytes()).unwrap();
 }
 
 pub(crate) mod bignum;

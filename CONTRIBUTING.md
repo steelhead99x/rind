@@ -18,8 +18,10 @@ the large sets, such as CCTV's million ML-KEM vectors, which the nightly
 
 A test that leaves part of itself out, for a CPU feature the machine lacks or
 a set only `SLOW_TESTS` runs, calls `crate::test::skipped(why)` (outside
-`rind`, prints `skipped: <why>`) and is listed in `.config/nextest.toml`'s
-success-output override, so a passing run's log names what did not run.
+`rind`, writes `skipped: <why>` to stdout past libtest's capture) and is
+listed in `.config/nextest.toml`'s success-output override, so a passing
+run's log names what did not run; `test::skips::every_skip_is_shown` checks
+both.
 
 `cargo bench` runs each benchmark once, as a check. The benchmarks are
 [swole](https://github.com/kixel-ai/swole) `#[bench]` functions, and the swole
