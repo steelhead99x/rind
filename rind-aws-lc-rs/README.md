@@ -34,7 +34,8 @@ the patch was not used, so check that `cargo tree -i aws-lc-rs` prints
 `aws-lc-rs v1.999.0` from rind-patch alone. rind-patch resolves the released
 rind-aws-lc-rs, and 1.0.3 lacks `tls_prf`, so until a later release rustls's
 `aws_lc_rs` provider with its default `tls12` feature does not build on the
-patch.
+patch. Releases wait for the `fips` feature's unpublished rind-fips dependency
+to go ([drop-adapter-fips-feature](../quest/m0/drop-adapter-fips-feature.md)).
 A library cannot patch for the binaries that use it, since Cargo applies a
 patch only in the workspace that declares it.
 
