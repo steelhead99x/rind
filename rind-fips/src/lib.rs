@@ -164,7 +164,8 @@ pub mod pbkdf2;
 /// generates, so the caller never picks a nonce to seal under. A
 /// [`aead::RandomizedNonceKey`] draws each from the module's DRBG, and a
 /// [`aead::TlsRecordSealingKey`] seals TLS 1.3 records, whose sequence
-/// numbers it checks. An [`aead::Key`] opens what a peer sealed under its
+/// numbers it checks, and an [`aead::quic::PacketSealingKey`] seals QUIC
+/// packets, each packet number once. An [`aead::Key`] opens what a peer sealed under its
 /// nonces, TLS 1.3 records included: opening one checks nothing more, so
 /// there is no `TlsRecordOpeningKey`.
 ///

@@ -164,8 +164,8 @@ pub static AES_256_GCM: Algorithm = Algorithm {
 /// held in the module, which wipes it on drop.
 ///
 /// It does not seal: FIPS 140-3 approves AES-GCM encryption only under an
-/// IV the module generates (IG C.H), so a [`RandomizedNonceKey`] or a
-/// [`TlsRecordSealingKey`] seals instead.
+/// IV the module generates (IG C.H), so a [`RandomizedNonceKey`], a
+/// [`TlsRecordSealingKey`], or a [`quic::PacketSealingKey`] seals instead.
 pub struct Key {
     algorithm: &'static Algorithm,
     handle: Handle<AeadKey>,

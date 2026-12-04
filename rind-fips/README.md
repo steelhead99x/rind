@@ -38,7 +38,21 @@ lab to test.
   (scenario 2) and seals at most 2^32 messages. A `TlsRecordSealingKey`
   is TLS 1.3's (scenario 5, RFC 8446): it seals a record only if its
   sequence number, the nonce XORed with the first nonce, is above the last
-  and below 2^64 - 1, so the caller must rekey before it wraps. Keys live
+  and below 2^64 - 1, so the caller must rekey before it wraps. A
+  `quic::PacketSealingKey` is QUIC's: the module builds each nonce from the
+  packet protection IV and the packet number, and seals each packet number
+  once, in any order, up to 1023 below the highest (QUIC senders may seal
+  packet `n + 1` before `n`). It refuses a repeat, and any packet number
+  1024 or more below the highest sealed, even one never sealed, which
+  rustls's aws-lc-rs provider seals. Its record is a fixed 1024-bit window
+  and the highest packet number, 144 bytes per key beside the key and IV,
+  and a seal allocates nothing. One handle tracks that window for the life
+  of a traffic key, and the module cannot see a second handle built from the
+  same key and IV, as for QUIC's Initial keys, which anyone derives from the
+  client's connection ID. IG C.H's scenario 5 names TLS 1.3's monotonic
+  counter, not QUIC: whether this bounded window of sealed packet numbers
+  counts as module-managed uniqueness enforcement is still to be confirmed
+  with a CMVP lab. Keys live
   only in memory, so after a restart a new key is established, as IG C.H
   requires. A seal that fails zeroes its buffer, as aws-lc's does.
 
@@ -77,8 +91,9 @@ These are in `rind` but not here, since FIPS 140-3 does not approve them:
 - AES-GCM sealing with a caller's nonce (`aead::Key` and `aead::gcm::Key`
   only open): FIPS 140-3 approves sealing only under an IV the module
   generates, so `aead::RandomizedNonceKey` seals under random 96-bit nonces
-  from the DRBG, rather than XChaCha20-Poly1305 as rind's does, and
-  `aead::TlsRecordSealingKey` seals TLS 1.3 records
+  from the DRBG, rather than XChaCha20-Poly1305 as rind's does,
+  `aead::TlsRecordSealingKey` seals TLS 1.3 records, and
+  `aead::quic::PacketSealingKey` seals QUIC packets
 
 Nor is there a `TlsRecordOpeningKey`, as aws-lc-rs has: opening a TLS 1.3
 record checks nothing that opening any AES-GCM message doesn't, so

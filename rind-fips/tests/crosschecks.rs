@@ -553,6 +553,70 @@ fn tls13_records() {
     }
 }
 
+/// A QUIC packet key seals as aws-lc-rs seals under the IV XORed with the
+/// packet number, for both AES key sizes, in any order, and refuses a repeat
+/// or a packet number 1024 or more below the highest sealed.
+#[test]
+fn quic_packets() {
+    use aws_lc_rs::aead::{Aad, LessSafeKey, Nonce, UnboundKey};
+
+    for (ours, theirs_algorithm) in [
+        (&aead::AES_128_GCM, &aws_lc_rs::aead::AES_128_GCM),
+        (&aead::AES_256_GCM, &aws_lc_rs::aead::AES_256_GCM),
+    ] {
+        let key = random(ours.key_len());
+        let iv: [u8; 12] = random(12).try_into().unwrap();
+        let mut ours_key = aead::quic::PacketSealingKey::new(ours, &key, &iv).unwrap();
+        let theirs_key = LessSafeKey::new(UnboundKey::new(theirs_algorithm, &key).unwrap());
+        let base = u64::from_be_bytes(random(8).try_into().unwrap()) >> 3;
+        let steps = [
+            (base + 1, true),
+            (base, true),
+            (base + 1, false),
+            (base + 7, true),
+            (base + 3, true),
+            (base + 3, false),
+            (base + 1031, true),
+            (base + 8, true),
+            (base + 7, false),
+            (base + 6, false),
+            (base + 2, false),
+            (u64::MAX, true),
+            (u64::MAX - 1023, true),
+            (u64::MAX - 1024, false),
+        ];
+        for (i, (pn, seals)) in steps.into_iter().enumerate() {
+            let mut nonce = iv;
+            for (n, p) in nonce[4..].iter_mut().zip(pn.to_be_bytes()) {
+                *n ^= p;
+            }
+            let (aad, message) = (random(13), random(i * 5));
+            let mut ours_out = message.clone();
+            let ours_result = ours_key.seal_in_place_separate_tag(pn, &aad, &mut ours_out);
+            if !seals {
+                assert_eq!(
+                    ours_result.err(),
+                    Some(rind_fips::Error::MessageLimitReached),
+                    "step {i}, pn {pn}"
+                );
+                assert!(ours_out.iter().all(|&b| b == 0));
+                continue;
+            }
+            let tag = ours_result.unwrap();
+            let mut theirs_out = message.clone();
+            theirs_key
+                .seal_in_place_append_tag(
+                    Nonce::assume_unique_for_key(nonce),
+                    Aad::from(&aad),
+                    &mut theirs_out,
+                )
+                .unwrap();
+            ours_out.extend_from_slice(tag.as_ref());
+            assert_eq!(ours_out, theirs_out, "step {i}, pn {pn}");
+        }
+    }
+}
+
 #[test]
 fn digest() {
     use aws_lc_rs::digest as theirs;
