@@ -36,6 +36,8 @@ use rind::rsa::{
 };
 use rind::{agreement, digest, ecdsa, ed25519, hmac, rsa};
 
+mod spki;
+
 /// The jsonwebtoken [`CryptoProvider`] that signs and verifies every algorithm
 /// with rind.
 pub static DEFAULT_PROVIDER: CryptoProvider = CryptoProvider {
@@ -121,16 +123,17 @@ fn new_verifier(algorithm: &Algorithm, key: &DecodingKey) -> Result<Box<dyn JwtV
     // Parsing here refuses a malformed key before any token arrives.
     let algorithm = *algorithm;
     let ecdsa = |verification: &'static ecdsa::VerificationAlgorithm,
-                 ecdh: &'static agreement::Algorithm| {
+                 ecdh: &'static agreement::Algorithm,
+                 curve: &spki::Curve| {
         let der = key.try_get_as_bytes()?;
-        // The SPKI or the point, as aws-lc-rs's verifier takes either. A
-        // compressed or hybrid point goes through ECDH's parser, which
-        // uncompresses it.
-        let key = match der.first() {
-            Some(0x02 | 0x03 | 0x06 | 0x07) => agreement::PublicKey::new(ecdh, der)
+        // The point in an SPKI, or the bare point, as aws-lc-rs's verifier
+        // takes either. A compressed or hybrid point goes through ECDH's
+        // parser, which uncompresses it.
+        let point = curve.point(der).unwrap_or(der);
+        let key = match point.first() {
+            Some(0x02 | 0x03 | 0x06 | 0x07) => agreement::PublicKey::new(ecdh, point)
                 .and_then(|point| ecdsa::PublicKey::new(verification, point.as_ref())),
-            Some(0x04) => ecdsa::PublicKey::new(verification, der),
-            _ => ecdsa::PublicKey::from_spki(verification, der),
+            _ => ecdsa::PublicKey::new(verification, point),
         }
         .map_err(|_| ErrorKind::InvalidEcdsaKey)?;
         Ok::<_, Error>(verifier(algorithm, key))
@@ -160,8 +163,16 @@ fn new_verifier(algorithm: &Algorithm, key: &DecodingKey) -> Result<Box<dyn JwtV
         Algorithm::HS256 => hmac(&hmac::HMAC_SHA256)?,
         Algorithm::HS384 => hmac(&hmac::HMAC_SHA384)?,
         Algorithm::HS512 => hmac(&hmac::HMAC_SHA512)?,
-        Algorithm::ES256 => ecdsa(&ecdsa::verify::P256_SHA256_FIXED, &agreement::ECDH_P256)?,
-        Algorithm::ES384 => ecdsa(&ecdsa::verify::P384_SHA384_FIXED, &agreement::ECDH_P384)?,
+        Algorithm::ES256 => ecdsa(
+            &ecdsa::verify::P256_SHA256_FIXED,
+            &agreement::ECDH_P256,
+            &spki::P256,
+        )?,
+        Algorithm::ES384 => ecdsa(
+            &ecdsa::verify::P384_SHA384_FIXED,
+            &agreement::ECDH_P384,
+            &spki::P384,
+        )?,
         Algorithm::EdDSA => {
             // The raw key or SPKI, as aws-lc-rs's verifier takes either.
             let der = key.try_get_as_bytes()?;
