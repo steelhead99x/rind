@@ -536,8 +536,9 @@ impl PublicKey {
     const MAX_LEN: usize = p521::PublicKey::BYTES;
 
     /// Parses a peer's public key for `algorithm`: X25519's 32 bytes, any
-    /// value, or a NIST curve's X9.62 point, uncompressed or compressed,
-    /// refused off the curve.
+    /// value, or a NIST curve's X9.62 point, uncompressed, compressed, or
+    /// hybrid with its prefix's low bit `y`'s, as aws-lc takes it, refused
+    /// off the curve.
     ///
     /// Its bytes are then what [`PrivateKey::agree`] takes, a NIST curve's
     /// point uncompressed.
@@ -1246,17 +1247,35 @@ mod tests {
                 }
             }
 
-            // A hybrid point, an unknown tag, an empty key, the wrong
-            // length, and `x` at or above p are refused.
+            // A hybrid point is taken, as aws-lc takes it, when its prefix's
+            // low bit is `y`'s, and is then uncompressed.
             let ours = PrivateKey::generate(algorithm)
                 .unwrap()
                 .public_key()
                 .clone();
+            let parity = ours.as_ref()[ours.as_ref().len() - 1] & 1;
             let mut hybrid = ours.as_ref().to_vec();
-            hybrid[0] = 6 | (hybrid[hybrid.len() - 1] & 1);
+            hybrid[0] = 6 | parity;
+            let parsed = PublicKey::new(algorithm, &hybrid).unwrap();
+            assert_eq!(parsed.as_ref(), ours.as_ref());
+            let mut wrong_parity = hybrid.clone();
+            wrong_parity[0] ^= 1;
+            let mut off_curve = hybrid.clone();
+            *off_curve.last_mut().unwrap() ^= 2;
+            // Each with the parity of its own last byte.
+            let long_hybrid = [&hybrid[..], &[0, parity]].concat();
+            let mut short_hybrid = hybrid[..hybrid.len() - 2].to_vec();
+            short_hybrid[0] = 6 | (short_hybrid[short_hybrid.len() - 1] & 1);
+
+            // A hybrid point of the wrong parity, length, or off the curve,
+            // an unknown tag, an empty key, the wrong length, and `x` at or
+            // above p are refused.
             let compressed = compress(ours.as_ref());
-            let refusals: [(&[u8], KeyFormatError); 5] = [
-                (&hybrid, KeyFormatError::PointEncoding),
+            let refusals: [(&[u8], KeyFormatError); 8] = [
+                (&wrong_parity, KeyFormatError::PointEncoding),
+                (&long_hybrid, KeyFormatError::WrongLength),
+                (&short_hybrid, KeyFormatError::WrongLength),
+                (&off_curve, KeyFormatError::NotOnCurve),
                 (
                     &[&[5][..], &compressed[1..]].concat(),
                     KeyFormatError::PointEncoding,

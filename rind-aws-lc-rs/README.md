@@ -79,9 +79,8 @@ These items are left out, so code using them fails to build:
 - A [`error::KeyRejected`] from rind's own checks gives rind's reason in its `Display`, and `"InvalidEncoding"` from `description_()`.
 - `VerificationAlgorithm::verify_digest_sig` and `verify_digest` fail for RSA, as they do for Ed25519: rind verifies RSA only over a message it hashes itself.
 - An Ed25519 public key of small order verifies no signature, and a PKCS#8 v2 Ed25519 key whose public key does not match is refused.
-- ECDSA and ECDH public keys in the X9.62 hybrid form are refused, and so are
-  ECDSA private keys whose curve is given by explicit parameters rather than
-  its name, which AWS-LC loads when they match a curve it knows.
+- ECDSA private keys whose curve is given by explicit parameters rather than
+  its name are refused, which AWS-LC loads when they match a curve it knows.
 - rind cannot back EC keys on P-224, secp256k1, or the brainpool curves, DSA and DH keys, or RSA and RSASSA-PSS private keys outside the 2048 to 8192 bits it signs with. A loader refusing one as another algorithm checks it as AWS-LC parses it, and names AWS-LC's reason (for an RSA key it checks `RSA_check_key`'s relations in constant time), but for one case: a PKCS#8 EC key on such a curve whose public key is on the curve but not its scalar's. rind has no constant-time arithmetic on those curves to compute the scalar's point, so `signature::PqdsaKeyPair::from_pkcs8` refuses that key as `WrongAlgorithm` where aws-lc-rs reports `InvalidEncoding`.
 - An RSA public key, from `rsa::PublicKey::from_der` or elsewhere, must have a modulus of 1024 to 8192 bits, the range rind verifies with.
 - `try_fips_cpu_jitter_entropy()` fails, where aws-lc-rs's default build answers `Ok`: rind seeds from the operating system, not from CPU jitter.

@@ -277,7 +277,8 @@ impl PublicKey {
     }
 
     /// Parses a peer's public key for `algorithm`: an X9.62 point,
-    /// uncompressed or compressed, refused off the curve.
+    /// uncompressed, compressed, or hybrid with its prefix's low bit `y`'s,
+    /// refused off the curve.
     ///
     /// Its bytes are then what [`PrivateKey::agree`] takes, the point
     /// uncompressed.

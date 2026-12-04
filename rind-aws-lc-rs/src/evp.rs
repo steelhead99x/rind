@@ -259,6 +259,38 @@ pub(crate) fn ec_public_key(parameters: &[u8], key: &[u8]) -> bool {
     ec_group(parameters).is_some_and(|(curve, rest)| rest.is_empty() && curve.has_point(key))
 }
 
+/// 1.2.840.10045.2.1, `id-ecPublicKey`.
+const ID_EC_PUBLIC_KEY: &[u8] = &[0x2a, 0x86, 0x48, 0xce, 0x3d, 0x02, 0x01];
+/// 1.3.101.110, `id-X25519`.
+const ID_X25519: &[u8] = &[0x2b, 0x65, 0x6e];
+
+/// The names of P-256, P-384, and P-521.
+pub(crate) const P256: &[u8] = &[0x2a, 0x86, 0x48, 0xce, 0x3d, 0x03, 0x01, 0x07];
+pub(crate) const P384: &[u8] = &[0x2b, 0x81, 0x04, 0x00, 0x22];
+pub(crate) const P521: &[u8] = &[0x2b, 0x81, 0x04, 0x00, 0x23];
+
+/// The point in the `SubjectPublicKeyInfo` at the start of `der` if it is
+/// an EC key on the curve named `curve`, as `EVP_parse_public_key` reads
+/// one: bytes after it ignored, and `id-ecPublicKey` with the curve's name
+/// or its explicit parameters. `id-ecDH`, which names no key type aws-lc
+/// has, is refused. The point is left for rind to check.
+pub(crate) fn ec_spki_point<'a>(der: &'a [u8], curve: &[u8]) -> Option<&'a [u8]> {
+    let spki = der::spki_parts(der)?;
+    let (named, []) = ec_group(spki.parameters)? else {
+        return None;
+    };
+    (spki.oid == ID_EC_PUBLIC_KEY && named.oid == curve).then_some(spki.key)
+}
+
+/// The key in the `SubjectPublicKeyInfo` at the start of `der` if it is an
+/// X25519 key, as `EVP_parse_public_key` reads one: bytes after it ignored,
+/// `id-X25519` with no parameters, and a 32-byte key.
+pub(crate) fn x25519_spki_key(der: &[u8]) -> Option<&[u8]> {
+    let spki = der::spki_parts(der)?;
+    (spki.oid == ID_X25519 && spki.parameters.is_empty() && spki.key.len() == 32)
+        .then_some(spki.key)
+}
+
 /// An RFC 5915 `ECPrivateKey`'s fields.
 pub(crate) struct Sec1<'a> {
     /// The private key's bytes, secret.

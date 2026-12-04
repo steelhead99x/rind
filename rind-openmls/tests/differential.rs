@@ -215,6 +215,17 @@ fn signatures() {
             reference()
                 .verify_signature(scheme, b"data", &compressed, &signature)
                 .unwrap();
+
+            // Both refuse the hybrid point.
+            let hybrid = [&[6 | (y[y.len() - 1] & 1)], &rind_public[1..]].concat();
+            assert_eq!(
+                rind().verify_signature(scheme, b"data", &hybrid, &signature),
+                Err(CryptoError::CryptoLibraryError)
+            );
+            assert_eq!(
+                reference().verify_signature(scheme, b"data", &hybrid, &signature),
+                Err(CryptoError::CryptoLibraryError)
+            );
         }
     }
     for scheme in [

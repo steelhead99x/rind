@@ -155,7 +155,9 @@ impl OpenMlsCrypto for RustCrypto {
                 // openmls_rust_crypto takes a compressed point too, which rind
                 // decompresses only inside a `SubjectPublicKeyInfo`:
                 // SEQUENCE { SEQUENCE { id-ecPublicKey, curve }, BIT STRING point }.
-                if pk.len() > MAX_POINT_LEN {
+                // A hybrid point, which rind takes there too, RustCrypto's
+                // SEC1 decoder refuses.
+                if pk.len() > MAX_POINT_LEN || matches!(pk.first(), Some(0x06 | 0x07)) {
                     return Err(CryptoError::CryptoLibraryError);
                 }
                 #[expect(

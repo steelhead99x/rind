@@ -11,6 +11,7 @@ use crate::encoding::{
     EcPublicKeyCompressedBin, EcPublicKeyUncompressedBin, Pkcs8V1Der, PublicKeyX509Der,
 };
 use crate::error::{KeyRejected, Unspecified};
+use crate::evp;
 use crate::rand::SecureRandom;
 
 mod engine;
@@ -315,7 +316,7 @@ pub enum ParsedPublicKeyFormat {
     Uncompressed,
     /// A compressed X9.62 point.
     Compressed,
-    /// A hybrid X9.62 point, which rind refuses.
+    /// A hybrid X9.62 point.
     Hybrid,
     /// X25519's raw 32 bytes.
     Raw,
@@ -328,7 +329,15 @@ impl ParsedPublicKey {
         let Some(&first) = bytes.first() else {
             return Err(KeyRejected::unspecified());
         };
-        let (format, key) = match PublicEngine::from_spki(algorithm, bytes) {
+        // aws-lc-rs tries a `SubjectPublicKeyInfo` first, as aws-lc reads
+        // one, then the raw key.
+        let spki = match algorithm.id {
+            AlgorithmId::X25519 => evp::x25519_spki_key(bytes),
+            AlgorithmId::EcdhP256 => evp::ec_spki_point(bytes, evp::P256),
+            AlgorithmId::EcdhP384 => evp::ec_spki_point(bytes, evp::P384),
+            AlgorithmId::EcdhP521 => evp::ec_spki_point(bytes, evp::P521),
+        };
+        let (format, key) = match spki.and_then(|key| PublicEngine::new(algorithm, key)) {
             Some(key) => (ParsedPublicKeyFormat::X509, key),
             None => {
                 let key = PublicEngine::new(algorithm, bytes)
@@ -337,6 +346,7 @@ impl ParsedPublicKey {
                     (AlgorithmId::X25519, _) => ParsedPublicKeyFormat::Raw,
                     (_, 0x02 | 0x03) => ParsedPublicKeyFormat::Compressed,
                     (_, 0x04) => ParsedPublicKeyFormat::Uncompressed,
+                    (_, 0x06 | 0x07) => ParsedPublicKeyFormat::Hybrid,
                     _ => ParsedPublicKeyFormat::Unknown,
                 };
                 (format, key)

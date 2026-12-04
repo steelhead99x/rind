@@ -17,17 +17,33 @@ pub(crate) const MAX_LEN: usize = MAX_SCALAR_LEN + MAX_UNCOMPRESSED_PUBLIC_KEY_L
 /// encoding, written to the start of the output.
 pub(crate) type Decompress = for<'a> fn(&[u8], &'a mut [u8]) -> Result<&'a [u8], Error>;
 
-/// `encoded`, an X9.62 point, as its uncompressed encoding: itself, for the
-/// curve's parser to check, or the compressed point `decompress` checks and
-/// decompresses into `output`. A hybrid point is refused, as BoringSSL does.
+/// `encoded`, an X9.62 point, as its uncompressed encoding for the curve's
+/// parser to check: itself; the compressed point `decompress` checks and
+/// decompresses into `output`; or a hybrid point (prefix `0x06` or `0x07`,
+/// then both coordinates) rewritten uncompressed into `output`, refused
+/// unless the prefix's low bit is `y`'s, as aws-lc's `EC_POINT_oct2point`
+/// decodes it.
 pub(crate) fn uncompressed<'a>(
     encoded: &'a [u8],
     decompress: Decompress,
     output: &'a mut [u8],
 ) -> Result<&'a [u8], Error> {
-    match encoded.first() {
-        Some(0x04) => Ok(encoded),
-        Some(0x02 | 0x03) => decompress(encoded, output),
+    match encoded.split_first() {
+        Some((0x04, _)) => Ok(encoded),
+        Some((0x02 | 0x03, _)) => decompress(encoded, output),
+        Some((&prefix @ (0x06 | 0x07), xy)) => {
+            if xy.last().is_none_or(|y| y & 1 != prefix & 1) {
+                return Err(KeyFormatError::PointEncoding.into());
+            }
+            let output = output
+                .get_mut(..encoded.len())
+                .ok_or(Error::from(KeyFormatError::WrongLength))?;
+            if let [tag, coordinates @ ..] = &mut *output {
+                *tag = 0x04;
+                coordinates.copy_from_slice(xy);
+            }
+            Ok(output)
+        }
         Some(_) => Err(KeyFormatError::PointEncoding.into()),
         None => Err(KeyFormatError::WrongLength.into()),
     }
