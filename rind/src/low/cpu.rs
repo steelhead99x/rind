@@ -27,11 +27,14 @@ pub fn has_aes_hardware() -> bool {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct Routines {
-    /// SHA-384/512 compression, the eight-way GHASH, and verified-garbage's
-    /// ML-KEM-768 encaps and PBKDF2 run on the SHA-3 instructions.
+    /// The gate `HaveSha3::check()`: SHA-384/512 compression, the eight-way
+    /// GHASH, verified-garbage's ML-KEM-768 encaps and PBKDF2-HMAC-SHA384
+    /// and -SHA512, and, where `keccak_sha3` is false, the four-state Keccak
+    /// hybrid, run on the SHA-3 instructions.
     pub sha3: bool,
-    /// Keccak-f (SHA-3, SHAKE, and ML-KEM's and ML-DSA's two-way batches)
-    /// and Argon2 run on them too, which rind allows only on Apple targets.
+    /// The gate `HaveSha3::check_fast()`, which rind opens only on Apple
+    /// targets: Keccak-f on one state and the two- and four-state batches
+    /// (SHA-3, SHAKE, ML-KEM, ML-DSA), and Argon2, run on them too.
     pub keccak_sha3: bool,
 }
 

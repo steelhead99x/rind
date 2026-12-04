@@ -37,7 +37,9 @@ def report(label, rows, control=1.0):
     for row, ns in sorted(rows.items()):
         if "/rind" not in row:
             ns *= control
-        elif "dit" in DENIES[label] and row.startswith("dit-per-call/"):
+        elif (label == "S" or "dit" in DENIES[label]) and row.startswith("dit-per-call/"):
+            # Sticky DIT finds DIT on at each entry, and no DIT sets none: the
+            # per-call twin costs what its held row does.
             ns = rows[row[len("dit-per-call/") :]]
         results.append({"id": row, "ns": ns})
     return {
@@ -105,7 +107,27 @@ class Devbench(unittest.TestCase):
         with open(os.path.join(out, "matrix.md")) as f:
             md = f.read()
         self.assertIn("S per call / A held", md)
-        self.assertIn("| `sha256/rind/64B` | 100.0 ns | 150.0 ns | 50.0 ns | 1.000 | 150.0 ns | 1.500 |", md)
+        self.assertIn("| `sha256/rind/64B` | 100.0 ns | 150.0 ns | 50.0 ns | 1.000 | 100.0 ns | 1.000 |", md)
+
+    def test_refuses_a_default_build_as_sticky(self):
+        order = ["A", "B", "C", "D", "S", "A"]
+        reports = [report(x, default_rows(x)) for x in order]
+        reports[4] = report("A", default_rows("A"))
+        proc, out = self.run_ab(order, reports)
+        self.assertEqual(proc.returncode, 1)
+        self.assertIn("so the S run is not the sticky-DIT build or A's is", proc.stderr)
+        self.assertFalse(os.path.exists(out))
+
+    def test_instruction_cost_reads_held_rows_only(self):
+        reports = [report(x, default_rows(x)) for x in "ABCDA"]
+        capture_args = ["A=", "B=sha3", "C=dit", "D=sha3+dit"]
+        proc, out = self.run_ab(list("ABCDA"), reports, capture_args + ["--rows", "."])
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        with open(os.path.join(out, "matrix.md")) as f:
+            cost = f.read().split("DIT's own cost")[1].split("A against B")[0]
+        self.assertIn("`sha256/rind/64B`", cost)
+        self.assertNotIn("dit-per-call/", cost)
+        self.assertNotIn("dit-toggle/", cost)
 
     def test_refuses_another_row_missing(self):
         def rows_of(label):
@@ -158,6 +180,9 @@ class Devbench(unittest.TestCase):
         proc, _ = self.run_ab(list("ABCDSA"), reports, ["A=", "B=sha3", "C=dit", "D=sha3+dit"])
         self.assertEqual(proc.returncode, 1)
         self.assertIn("--order names S", proc.stderr)
+        proc, _ = self.run_ab(list("ABCD"), reports[:4])
+        self.assertEqual(proc.returncode, 1)
+        self.assertIn("--order launches A once", proc.stderr)
 
 
 if __name__ == "__main__":

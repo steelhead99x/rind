@@ -30,7 +30,9 @@ SHA-3 matrix (A, B, C, D, and optionally S, sticky DIT), read from a capture
 of RindBench's tools/listen-devbench.sh. Its `rind` rows hold DIT and its
 `dit-per-call/*` rows repeat some without the guard; every run must time the
 same rows, except that a build denying dit makes no dit-toggle/hold-drop/rind
-row and every other build must. RindBench and its matrix script,
+row and every other build must. The first build is launched again last, as
+the control, and S is told from A by its per-call toggle, since both deny
+nothing. RindBench and its matrix script,
 rindbench/tools/ipad-dit-matrix.sh, live in steelhead99x/moq-bench-game; the
 script calls this from the rind checkout it is given, so that checkout's
 `devbench` must read the app's rows.
@@ -592,6 +594,8 @@ def cmd_devbench(args):
     for label in MATRIX:
         if label not in order:
             fail(f"--order has no {label}: the matrix reads {', '.join(MATRIX)}")
+    if order.count(order[0]) < 2:
+        fail(f"--order launches {order[0]} once: launch the first build again last, as the control")
     runs = [r for r in split_capture(args.capture) if r["report"] is not None]
     if args.wait_for is not None:
         # How many runs have finished, for the shell's wait loop.
@@ -640,16 +644,6 @@ def cmd_devbench(args):
                 f"{args.device} run {i + 1} ({label}) lacks rows other runs timed ({shown}): pick the same sections and libraries in every run"
             )
 
-    out = os.path.abspath(args.out)
-    os.makedirs(out, exist_ok=True)
-    for i, ((_, rep, _), run) in enumerate(zip(reports, runs, strict=True)):
-        name = f"{rep.get('host') or args.device}-{run['start'].get('run_id', i)}"
-        with open(os.path.join(out, f"{name}.json"), "w") as f:
-            json.dump(rep, f, indent=1)
-            f.write("\n")
-        with open(os.path.join(out, f"{name}.jsonl"), "w") as f:
-            f.write("\n".join(run["lines"]) + "\n")
-
     def table(rep):
         return {r["id"]: r["ns"] for r in rep["results"] if r.get("ns")}
 
@@ -663,25 +657,54 @@ def cmd_devbench(args):
     base = order[0]
     ctl_lines = []
     clean = True
-    if len(by[base]) > 1:
-        a, a2 = by[base][0], by[base][1]
-        ratios = sorted(a2[i] / a[i] for i in a if i in a2 and not is_rind(i))
-        if not ratios:
-            fail(f"{args.device}: no other library's rows to control with")
-        med = statistics.median(ratios)
-        clean = within(med, args.bound)
-        ctl_lines.append(
-            f"- Control: {base} launched again, other libraries' rows, second over first: median {med:.3f} "
-            f"(range {ratios[0]:.3f} to {ratios[-1]:.3f}, {len(ratios)} rows), "
-            + ("within" if clean else "**outside**")
-            + f" {args.bound}."
-        )
+    a, a2 = by[base][0], by[base][1]
+    ratios = sorted(a2[i] / a[i] for i in a if i in a2 and not is_rind(i))
+    if not ratios:
+        fail(f"{args.device}: no other library's rows to control with")
+    med = statistics.median(ratios)
+    clean = within(med, args.bound)
+    ctl_lines.append(
+        f"- Control: {base} launched again, other libraries' rows, second over first: median {med:.3f} "
+        f"(range {ratios[0]:.3f} to {ratios[-1]:.3f}, {len(ratios)} rows), "
+        + ("within" if clean else "**outside**")
+        + f" {args.bound}."
+    )
 
     def rind_ids(pattern):
-        return [i for i in sorted(first[base]) if re.search(pattern, i) and is_rind(i)]
+        # Held rows only: a per-call twin or a toggle row would count the
+        # toggle as the instructions' cost.
+        return [
+            i
+            for i in sorted(first[base])
+            if re.search(pattern, i) and is_rind(i) and not i.startswith((DIT_PER_CALL, "dit-toggle/"))
+        ]
 
     a, b, c, d = (first[x] for x in MATRIX)
     s = first.get("S")
+    if s is not None:
+        # S and A both deny nothing, so cpu_denied cannot tell them apart; the
+        # toggle can. Sticky DIT leaves DIT on, so S's per-call entry finds it
+        # on and pays almost nothing, where A pays the whole toggle.
+        pc, held = DIT_PER_CALL + "dit-toggle/verify-empty/rind", "dit-toggle/verify-empty/rind"
+        for label, t in (("A", a), ("S", s)):
+            if pc not in t or held not in t:
+                fail(f"{args.device}: {label} has no {pc} and {held} rows to tell S from A by")
+        a_toggle, s_toggle = a[pc] - a[held], s[pc] - s[held]
+        if not s_toggle < a_toggle / 2:
+            fail(
+                f"{args.device}: S's per-call toggle ({fmt_ns(s_toggle)}) is not under half A's ({fmt_ns(a_toggle)}), "
+                "so the S run is not the sticky-DIT build or A's is: install them in the order given"
+            )
+    out = os.path.abspath(args.out)
+    os.makedirs(out, exist_ok=True)
+    for i, ((_, rep, _), run) in enumerate(zip(reports, runs, strict=True)):
+        name = f"{rep.get('host') or args.device}-{run['start'].get('run_id', i)}"
+        with open(os.path.join(out, f"{name}.json"), "w") as f:
+            json.dump(rep, f, indent=1)
+            f.write("\n")
+        with open(os.path.join(out, f"{name}.jsonl"), "w") as f:
+            f.write("\n".join(run["lines"]) + "\n")
+
     lines = [f"### {args.device}", ""]
     dev = reports[0][1].get("device", {})
     lines.append(
@@ -725,7 +748,7 @@ def cmd_devbench(args):
         "|---|---:|---:|---:|---:|---:|---:|---:|",
     ]
     for i in rind_ids(args.rows):
-        if all(i in t for t in (b, c, d)):
+        if all(i in t for t in (a, b, c, d)):
             lines.append(
                 f"| `{i}` | {fmt_ns(a[i])} | {fmt_ns(c[i])} | {fmt_diff(a[i], c[i])} | {a[i] / c[i]:.3f} | "
                 f"{fmt_ns(b[i])} | {fmt_ns(d[i])} | {b[i] / d[i]:.3f} |"
@@ -738,7 +761,7 @@ def cmd_devbench(args):
         "|---|---:|---:|---:|---:|---:|---:|",
     ]
     for i in rind_ids(r"^(sha3-|shake|sha512|sha384|hmac-sha512|mldsa|mlkem|slhdsa)"):
-        if all(i in t for t in (b, c, d)):
+        if all(i in t for t in (a, b, c, d)):
             lines.append(
                 f"| `{i}` | {fmt_ns(a[i])} | {fmt_ns(b[i])} | {b[i] / a[i]:.3f} | {fmt_ns(c[i])} | {fmt_ns(d[i])} | {d[i] / c[i]:.3f} |"
             )
@@ -810,7 +833,7 @@ def main():
     p.add_argument(
         "--rows",
         default=r"^(sha1|sha256|sha512|hmac|sha3|spake2plus|chacha20|xchacha20|md5)",
-        help="held rind rows to read A against C and B against D on",
+        help="held rind rows to read A against C and B against D on (dit-per-call and dit-toggle rows never are)",
     )
     p.add_argument("--bound", type=float, default=1.02)
     p.add_argument("--wait-for", type=int, help="print how many runs have finished and exit")
