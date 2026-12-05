@@ -14,7 +14,7 @@ Decided 2026-11-28 (maintainer, `/quest-plan`): ✅ group ECVRF, OPRF/VOPRF, and
   - Translate `high/oprf/` via Aeneas and prove `DeriveKeyPair`, `Blind`, `Evaluate`, `Finalize`, and VOPRF single/batch DLEQ `GenerateProof` and `VerifyProof` against RFC 9497 across all four suites (`ristretto255`, P-256, P-384, P-521).
 - **FROST (`rind/src/high/frost.rs` and `high/frost/`)**:
   - Translate `high/frost/` via Aeneas and prove trusted dealer splitting, VSS share verification, binding factor computation, group commitment, round-2 signature share generation, share verification, aggregation, and group signature verification against RFC 9591 for `ED25519-SHA512`, `RISTRETTO255-SHA512`, and `P256-SHA256`.
-- Compose with `/quest/m2/speed/public-msm-protocols.md`'s Lean proofs of the variable-time public sums (the NIST curves' Straus `public_mul_sum`, and edwards25519/ristretto255's pairs of `low::edwards25519_msm` calls).
+- Compose with `/quest/m4/verified/public-msm-protocols.md`'s Lean proofs of the variable-time public sums (the NIST curves' Straus `public_mul_sum`, and edwards25519/ristretto255's pairs of `low::edwards25519_msm` calls).
 - Pin top-level theorems in `proofs/Rind/{X86_64,Aarch64}/Axioms.lean`, document all three protocols in `proofs/README.md`, and add `benchmarks/verified.toml` entries for the existing ECVRF and OPRF/VOPRF `admin/bench-report` `OPERATIONS` rows (only adding FROST `verified.toml` entries if FROST benchmarks and `OPERATIONS` rows are registered first).
 
 ## Required
@@ -23,5 +23,5 @@ Decided 2026-11-28 (maintainer, `/quest-plan`): ✅ group ECVRF, OPRF/VOPRF, and
 
 ## Related
 
-- [Prove and measure the variable-time public multi-scalar sums](/quest/m2/speed/public-msm-protocols.md) - supplies the proofs of the variable-time MSM paths for public verification
+- [Prove and measure the variable-time public multi-scalar sums](/quest/m4/verified/public-msm-protocols.md) - supplies the proofs of the variable-time MSM paths for public verification
 - [P-521 is proven](/quest/m4/verified/p521.md) - extends OPRF/VOPRF `✓` to `P521-SHA512`
