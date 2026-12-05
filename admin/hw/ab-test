@@ -14,6 +14,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 AB = os.path.join(HERE, "ab")
@@ -283,7 +284,7 @@ class Swole(unittest.TestCase):
         # RIND_BENCH_NO_GRAVIOLA itself, its base gets it from detection.
         repo = os.path.join(self.tmp.name, "repo")
         os.makedirs(repo)
-        for cmd in (["init", "-q"], ["commit", "-q", "--allow-empty", "-m", "x"]):
+        for cmd in (["init", "-q"], ["commit", "-q", "--allow-empty", "--no-gpg-sign", "-m", "x"]):
             subprocess.run(
                 ["git", "-C", repo, "-c", "user.name=t", "-c", "user.email=t@t", *cmd], check=True, capture_output=True
             )
@@ -302,14 +303,15 @@ class Swole(unittest.TestCase):
         self.br.bench_names = bench_names
         self.ab.bench_report = lambda: self.br
         argv = ["ab", "rounds", "--out", os.path.join(self.tmp.name, "out"), "--pin", "1", "--label", "x"]
-        argv += ["--swole", "/bin/true", "--base", "HEAD", "--filter", "."]
+        argv += ["--swole", sys.executable, "--base", "HEAD", "--filter", "."]
         argv += ["--variant", "a", "HEAD", repo, "md5", "--variant", "ctl", "HEAD", repo, "md5"]
         argv += ["--env", "ctl", "RIND_BENCH_NO_GRAVIOLA=1", "--compare", "ctl:rind/a:rind"]
         argv += ["--control-variant", "ctl=a", "--control-base"]
-        sys.argv = argv
-        self.addCleanup(setattr, sys, "argv", sys.argv[:1])
-        with self.assertRaises(Listed):
-            self.ab.main()
+        # An inherited flag would give both variants the same environment.
+        env = {k: v for k, v in os.environ.items() if k != "RIND_BENCH_NO_GRAVIOLA"}
+        with mock.patch.object(sys, "argv", argv), mock.patch.dict(os.environ, env, clear=True):
+            with self.assertRaises(Listed):
+                self.ab.main()
         self.assertEqual(self.ab.split_swole(self.br, "md5/aws-lc-rs/64B"), ("md5/{lib}/64B", "aws-lc-rs"))
 
     def test_a_moved_base_is_not_clean(self):
