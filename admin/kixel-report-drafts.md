@@ -44,7 +44,7 @@ Route: private advisory. Rule: SECURITY.md's "Correct results" clause: derive su
 
 Checked: 5b877a5bb77a, `ecdh.rs:124-130` and `params.rs:138-145` unchanged.
 
-Reproduced: a test in `rind-openssl/tests/ec.rs`, run against the system's OpenSSL 3.0.13, sets `kdf-type = "X963KDF"` on a P-256 derive context with `EVP_PKEY_CTX_set_params`. As `OSSL_PARAM_UTF8_PTR`, rind's `set_params` returns 1, and derive returns 32 bytes equal to the raw ECDH secret; the default provider returns 0. As `UTF8_STRING`, rind refuses and the default provider accepts. `EVP_PKEY_CTX_set_ecdh_kdf_type(X9_63)` is refused by rind, and a `UTF8_PTR` `kdf-type` sent with `kdf-outlen`, as any working X9.63 request is, is refused by both.
+Reproduced: an integration test against OpenSSL 3.0.13: with `kdf-type` as `UTF8_PTR`, rind's `set_params` succeeds and derive returns the raw ECDH secret, where the default provider refuses the parameter. OpenSSL's own `EVP_PKEY_CTX_set_ecdh_kdf_type`, and a `UTF8_PTR` `kdf-type` sent with `kdf-outlen`, are refused by rind.
 
 Verdict: valid bug, low. Only a caller that hand-builds a `UTF8_PTR` `kdf-type` with no other KDF parameter reaches it: OpenSSL's default provider refuses that parameter, OpenSSL's own setter sends `UTF8_STRING`, and no attacker chooses a parameter's type. It is a validation gap, not a wrong computation under "Correct results". Recommend a public issue.
 
@@ -66,7 +66,7 @@ Route: private advisory. Rule: SECURITY.md's "Hostile input" clause (an aborting
 
 Checked: 5b877a5bb77a, `params.rs:187-197` and `ec.rs:878-895` unchanged.
 
-Reproduced: a test in `rind-openssl/tests/ec.rs` imports a P-256 key pair with `EVP_PKEY_fromdata`, its `priv` a 256 MiB native `UNSIGNED_INTEGER` (the scalar, then zeros), each provider in a child process. The default provider imports the same key with no rise in peak RSS. rind imports it too, but peak RSS rises by 256 MiB. With the address space capped at 64 MiB above its size before the import, the default provider still imports it, and rind's process aborts (SIGABRT, "memory allocation of 268435456 bytes failed").
+Reproduced: an integration test against OpenSSL 3.0.13 imports a padded `priv` through each provider and measures peak memory: the default provider imports it without a copy of the padding, and rind copies all of it, aborting when the copy does not fit.
 
 Verdict: valid, low. The size is the caller's own `OSSL_PARAM` buffer, copied once, so the cost grows only with what the caller already holds. OpenSSL's decoders export a key's `priv` padded only to the order's width (read from OpenSSL's source, not tested here), so a hostile key file does not reach this copy. That is weaker than SECURITY.md's "a cost the input can make unbounded". Recommend a public issue.
 
@@ -88,7 +88,7 @@ Route: private advisory. Rule: SECURITY.md's "Hostile input" clause (a panic, an
 
 Checked: 5b877a5bb77a, all twelve `concat()` sites at the lines below unchanged.
 
-Reproduced: a program against rind-signature (`p256`) holds one 16 MiB buffer and calls `multipart_sign`, then `multipart_verify`, on 16 references to it. Peak RSS rises by 255 MiB, and with the address space capped at 64 MiB above its size the process aborts in `alloc::slice::concat` (`Vec::with_capacity`) under `ecdsa.rs:277`. No 32-bit target is installed here, so the 32-bit case was simulated: 2048 references to one 1 MiB buffer sum to 2^31, past a 32-bit `isize::MAX`, and `Vec::with_capacity` past `isize::MAX` panics with "capacity overflow" on the same `raw_vec::handle_error` path the abort took. 4096 references overflow a 32-bit `usize`.
+Reproduced: P-256 multipart signing over repeated references to one buffer allocates the whole described length, and aborts in `concat` (`ecdsa.rs:277`) when that does not fit. The 32-bit panic was simulated (no 32-bit target here): past a 32-bit `isize::MAX`, `Vec::with_capacity` panics with "capacity overflow", on the path the abort took.
 
 Verdict: valid, low. The memory grows with the length the parts describe, not with what the caller holds, and RustCrypto's `ecdsa` streams instead, so the adapter diverges from its upstream. But the message is the caller's data, not a key, signature, ciphertext, or encoding under SECURITY.md's "Hostile input", and only a list of parts the caller builds repeats a buffer. Recommend a public issue.
 
@@ -106,9 +106,9 @@ Route: private advisory. Rule: SECURITY.md's "Hostile input" clause; the maintai
 
 Checked: 5b877a5bb77a, `spki.rs:21-33`, `agreement.rs:356` and `signature.rs:302` unchanged; `UnparsedPublicKey::parse` (`agreement.rs:293-295`) reaches the same copy, so `agree_ephemeral` (`agreement.rs:463`) makes it for every peer key.
 
-Reproduced: a program against rind-aws-lc-rs passes a 91-byte P-256 SPKI followed by 256 MiB of trailing bytes to `ParsedPublicKey::try_from(&UnparsedPublicKey::new(&ECDH_P256, ..))`. It parses (format `X509`), and peak RSS rises by 256 MiB. With the address space capped at 64 MiB above its size, the process aborts (SIGABRT) in `Box<[u8]>::from` at `agreement.rs:356`.
+Reproduced: a P-256 SPKI with trailing bytes parses through `UnparsedPublicKey`, its whole input is copied, and the process aborts in that copy (`agreement.rs:356`) when it does not fit.
 
-Verdict: valid, low. The input is hostile (a peer's key), but the cost is one copy of bytes the caller already holds, so it never grows faster than the input. aws-lc-rs 1.19.0 makes the same copy before it even parses (`agreement.rs:748`), and AGENTS.md says to follow aws-lc-rs when in doubt. Recommend a public issue, as hardening beyond aws-lc-rs, or dropping it.
+Verdict: valid, low. The input is hostile (a peer's key), but the cost is one copy of bytes the caller already holds, so it never grows faster than the input. aws-lc-rs 1.19.0 makes the same copy before it even parses (`agreement.rs:748`), and AGENTS.md says to follow aws-lc-rs when in doubt. The other reading, which the review of steelhead99x/rind#435 took, is that an infallible copy with no cap on its size is a cost the input leaves unbounded, which would keep it private. Recommend a public issue, as hardening beyond aws-lc-rs, or dropping it.
 
 Title: rind-aws-lc-rs: a valid SPKI with any amount of trailing data is copied whole with an aborting allocation
 
@@ -126,9 +126,9 @@ Route: private advisory. Rule: SECURITY.md's "Constant time" clause (a branch on
 
 Checked: 5b877a5bb77a, `opaque.rs:872-880` unchanged; `login_with` also branches on presence at `opaque.rs:853` (`credential.record.is_some_and(..)`).
 
-Reproduced: a program against rind (ristretto255 suite) marks the 8 bytes of `Credential::record` undefined with valgrind's `VALGRIND_MAKE_MEM_UNDEFINED`, treating presence as secret, and calls `ServerSetup::login`. Memcheck reports "Conditional jump or move depends on uninitialised value(s)" at `opaque.rs:853` for both a known and an unknown account, and at `opaque.rs:872` (`respond`). Timing 20,000 interleaved logins of each kind, pinned to one core, three runs, found no difference: the means of the fastest 90% differed by +365, -125 and +97 ns, about 165 µs per login.
+Reproduced: with `Credential::record` marked secret (undefined) for valgrind's memcheck, `ServerSetup::login` is flagged for a branch on it at `opaque.rs:853` and `opaque.rs:872`. Timing interleaved logins of each kind found no difference above noise (under 0.25% of a ~165 µs login, sign varying across runs).
 
-Verdict: the branch is real, but upstream already decided to keep it. [kixel-ai/rind#1054](https://github.com/kixel-ai/rind/pull/1054)'s Decisions: "`respond` keeps branching on the caller's `Some`/`None` record", because it is the caller's own `Option`, copies at most 129 bytes before identical work, and opaque-ke 4.0.1 branches the same way. `login`'s docs make the caller's lookup responsible for hiding presence. With no measurable difference, this is a known, accepted design and not a new vulnerability. Recommend dropping the advisory and offering steelhead99x/rind#380 as a fork change through [upstream-reports](/quest/m5/upstream-reports.md) (CONTRIBUTING.md#upstream routes offers there).
+Verdict: the branch is real, but upstream already decided to keep it. [kixel-ai/rind#1054](https://github.com/kixel-ai/rind/pull/1054)'s Decisions: "`respond` keeps branching on the caller's `Some`/`None` record", because it is the caller's own `Option`, copies at most 129 bytes before identical work, and opaque-ke 4.0.1 branches the same way. `login`'s docs make the caller's lookup responsible for hiding presence. #1054 names only `respond`'s branch. `login_with`'s suite check at `opaque.rs:853` is the same kind of branch and was not named; the timing above covers it too, since it times all of `login`. With no measurable difference, this is a known, accepted design and not a new vulnerability, unless the maintainer reads #1054 as not covering line 853. Recommend dropping the advisory and offering steelhead99x/rind#380 as a fork change through [upstream-reports](/quest/m5/upstream-reports.md) (CONTRIBUTING.md#upstream routes offers there).
 
 Title: OPAQUE: the server's KE2 takes a different path for an unknown account
 
