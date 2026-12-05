@@ -167,9 +167,13 @@ def split_id(full_id):
 
 def split_swole(br, full_id):
     """(operation, library) of a swole row ID, whose library may sit mid-ID
-    (`rustls-full-handshake-group/x25519/rind`), by admin/bench-report's
-    operations, else as split_id reads it."""
-    return br.operation_of(full_id) or split_id(full_id)
+    (`rustls-full-handshake-group/secp384r1/rind`): its first component after
+    the group that names one of admin/bench-report's libraries."""
+    parts = full_id.split("/")
+    for i, part in enumerate(parts[1:], 1):
+        if part in br.LIBRARIES:
+            return "/".join(parts[:i] + ["{lib}"] + parts[i + 1 :]), part
+    return None
 
 
 def read_estimates(directory):
@@ -231,18 +235,21 @@ def check_checkout(name, commit, cwd):
 
 
 def timing_env(v):
-    """A variant's environment, less where it builds, which times nothing."""
-    return {k: val for k, val in v["env"].items() if k != "CARGO_TARGET_DIR"}
+    """The environment a variant runs under, less where it builds, which times nothing."""
+    return {k: val for k, val in dict(os.environ, **v["env"]).items() if k != "CARGO_TARGET_DIR"}
 
 
 def no_graviola(br, first, variants):
     """Leaves Graviola's rows out of every swole variant where this CPU lacks a
     feature Graviola requires, as admin/bench-report does: listing runs each
     row of a bench once, and Graviola's would panic. rind-cpuid reads the CPU
-    in the first variant's checkout, under no variant's denials."""
-    env = dict(os.environ)
-    if "CARGO_TARGET_DIR" in first["env"]:
-        env["CARGO_TARGET_DIR"] = first["env"]["CARGO_TARGET_DIR"]
+    in the first variant's checkout and environment, less rind's denials."""
+    denials = ("RUSTFLAGS", "CARGO_ENCODED_RUSTFLAGS")
+    env = {
+        k: val
+        for k, val in dict(os.environ, **first["env"]).items()
+        if k not in denials and not k.startswith("RIND_CPU_DISABLE_")
+    }
     out = subprocess.run(
         ["cargo", "run", "-q", "--release", "-p", "rind-cpuid"],
         cwd=first["cwd"],
@@ -497,6 +504,8 @@ def evaluate(rounds, b, a, args, controls):
                 mine[split[0]] = ns
         if ops is None:
             ops = sorted(mine)
+            if not ops:
+                fail(f"round {rnd['round']}: {av} timed no {al} row to compare")
         for op in ops:
             a_ns = runs[av]["ns"].get(op.replace("{lib}", al))
             b_ns = runs[bv]["ns"].get(op.replace("{lib}", bl))

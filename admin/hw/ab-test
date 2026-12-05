@@ -271,8 +271,9 @@ class Swole(unittest.TestCase):
             self.ab.read_swole(self.br, path)
 
     def test_places_a_library_mid_id(self):
-        split = self.ab.split_swole(self.br, "rustls-full-handshake-group/x25519/rind")
-        self.assertEqual(split, ("rustls-full-handshake-group/x25519/{lib}", "rind"))
+        split = self.ab.split_swole(self.br, "rustls-full-handshake-group/secp384r1/rind")
+        self.assertEqual(split, ("rustls-full-handshake-group/secp384r1/{lib}", "rind"))
+        self.assertIsNone(self.ab.split_swole(self.br, "dit-toggle/no-entry"))
         self.assertEqual(self.ab.split_swole(self.br, "md5/aws-lc-rs/64B"), ("md5/{lib}/64B", "aws-lc-rs"))
 
     def test_a_moved_base_is_not_clean(self):
