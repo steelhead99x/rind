@@ -83,12 +83,15 @@ pub(crate) fn wycheproof<T: serde::de::DeserializeOwned>(name: &str) -> Vec<T> {
 }
 
 /// Reads every test group from the Wycheproof vector file `name`, for tests
-/// that need a group's fields.
+/// that need a group's fields, failing unless the groups hold the file's
+/// `numberOfTests`.
 pub(crate) fn wycheproof_groups<G: serde::de::DeserializeOwned>(name: &str) -> Vec<G> {
     #[derive(serde::Deserialize)]
-    struct TestFile<G> {
+    struct TestFile {
+        #[serde(rename = "numberOfTests")]
+        number_of_tests: usize,
         #[serde(rename = "testGroups")]
-        groups: Vec<G>,
+        groups: Vec<serde_json::Value>,
     }
 
     let path = format!(
@@ -96,10 +99,22 @@ pub(crate) fn wycheproof_groups<G: serde::de::DeserializeOwned>(name: &str) -> V
         env!("CARGO_MANIFEST_DIR")
     );
     let file = File::open(&path).unwrap_or_else(|_| panic!("cannot open {path}"));
-    let file: TestFile<G> =
-        serde_json::from_reader(BufReader::new(file)).expect("invalid test JSON");
+    let file: TestFile = serde_json::from_reader(BufReader::new(file)).expect("invalid test JSON");
     assert!(!file.groups.is_empty(), "{path} has no test groups");
+    // `G` may leave the tests out, so count them before it reads the group.
+    let tests: usize = file
+        .groups
+        .iter()
+        .map(|group| group["tests"].as_array().map_or(0, Vec::len))
+        .sum();
+    assert_eq!(
+        tests, file.number_of_tests,
+        "{path} holds the wrong number of tests"
+    );
     file.groups
+        .into_iter()
+        .map(|group| serde_json::from_value(group).expect("invalid test group"))
+        .collect()
 }
 
 /// Reads the test groups of the ACVP vector set `name`, which
@@ -233,10 +248,28 @@ pub(crate) fn cctv_value<'a>(record: &'a [(String, Vec<u8>)], name: &str) -> &'a
 #[cfg(feature = "slh-dsa")]
 pub(crate) const CTGRIND_DEBUG: bool = cfg!(all(feature = "__ctgrind", debug_assertions));
 
+/// Prints `skipped: <why>` for a test that leaves out what `why` names, such
+/// as a kernel the CPU lacks or vectors only `SLOW_TESTS` runs, so a passing
+/// run's log says what did not run (`.config/nextest.toml` shows it).
+///
+/// It writes to stdout directly, past the capture `println!` goes through,
+/// so a plain libtest run (coverage, SDE, iOS, Android) shows it inline,
+/// named by libtest's thread for the test; nextest captures the process.
+pub(crate) fn skipped(why: &str) {
+    use std::io::Write;
+    let line = match std::thread::current().name() {
+        Some(test) if test != "main" => format!("skipped: {test}: {why}\n"),
+        _ => format!("skipped: {why}\n"),
+    };
+    std::io::stdout().write_all(line.as_bytes()).unwrap();
+}
+
 pub(crate) mod bignum;
 mod binsec;
 pub(crate) mod file_test;
 pub(crate) mod replay;
+#[cfg(not(any(miri, target_family = "wasm")))]
+mod skips;
 
 #[cfg(all(
     any(rind_backend = "arm", rind_backend = "portable"),

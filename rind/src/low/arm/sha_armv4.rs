@@ -272,6 +272,7 @@ mod tests {
     #[test]
     fn sha512_neon_matches_nohw() {
         if HaveNeon::check().is_none() {
+            crate::test::skipped("needs HaveNeon");
             return;
         }
         let blocks: Vec<u8> = (0..5 * 128u32)

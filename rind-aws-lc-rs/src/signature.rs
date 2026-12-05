@@ -11,7 +11,12 @@ use core::fmt;
 use core::marker::PhantomData;
 use core::ops::Deref;
 
+#[cfg(feature = "fips")]
+use rind_fips as rind;
+
 use crate::digest::{self, Digest};
+// With `fips`, the approved services run in rind-fips's module, whose API is
+// rind's less what FIPS 140-3 does not approve.
 use crate::encoding::{
     AsBigEndian, AsDer, Curve25519SeedBin, EcPrivateKeyBin, EcPrivateKeyRfc5915Der,
     EcPublicKeyCompressedBin, EcPublicKeyUncompressedBin, Pkcs8V1Der, Pkcs8V2Der, PublicKeyX509Der,
@@ -73,6 +78,8 @@ pub(crate) use private::ParsedKey;
 
 pub(crate) mod private {
     use rind::ml_dsa::{MlDsa44, MlDsa65, MlDsa87};
+    #[cfg(feature = "fips")]
+    use rind_fips as rind;
 
     use crate::digest::Digest;
     use crate::error::{KeyRejected, Unspecified};
@@ -454,7 +461,7 @@ impl private::Verify for EcdsaVerificationAlgorithm {
             return Err(Unspecified);
         };
         let digest = digest::digest(self.digest, msg);
-        let digest = digest.signing();
+        let digest = digest.signing().ok_or(Unspecified)?;
         key.verify_digest(digest, signature).map_err(unspecified)
     }
 
@@ -470,7 +477,7 @@ impl private::Verify for EcdsaVerificationAlgorithm {
         if digest.algorithm() != self.digest {
             return Err(Unspecified);
         }
-        key.verify_digest(digest.signing(), signature)
+        key.verify_digest(digest.signing().ok_or(Unspecified)?, signature)
             .map_err(unspecified)
     }
 }
@@ -716,7 +723,7 @@ impl EcdsaKeyPair {
         let _ = rng;
         let digest = digest::digest(self.algorithm.digest, message);
         self.key
-            .sign_digest(digest.signing())
+            .sign_digest(digest.signing().ok_or(Unspecified)?)
             .map(|signature| Signature(SignatureBytes::Ecdsa(signature)))
             .map_err(unspecified)
     }
@@ -727,7 +734,7 @@ impl EcdsaKeyPair {
             return Err(Unspecified);
         }
         self.key
-            .sign_digest(digest.signing())
+            .sign_digest(digest.signing().ok_or(Unspecified)?)
             .map(|signature| Signature(SignatureBytes::Ecdsa(signature)))
             .map_err(unspecified)
     }
@@ -1052,3 +1059,17 @@ pub const ML_DSA_65_SIGNING: PqdsaSigningAlgorithm = PqdsaSigningAlgorithm(&ML_D
 
 /// ML-DSA-87 signing.
 pub const ML_DSA_87_SIGNING: PqdsaSigningAlgorithm = PqdsaSigningAlgorithm(&ML_DSA_87);
+
+/// With `fips`, the key pairs are the module's: the types say so.
+#[cfg(all(test, feature = "fips"))]
+mod fips_tests {
+    use super::*;
+
+    #[test]
+    fn ecdsa_and_ed25519_keys_are_the_modules() {
+        let ecdsa = EcdsaKeyPair::generate(&ECDSA_P256_SHA256_ASN1_SIGNING).unwrap();
+        let _: &rind_fips::ecdsa::KeyPair = &ecdsa.key;
+        let ed25519 = Ed25519KeyPair::generate().unwrap();
+        let _: &rind_fips::ed25519::KeyPair = &ed25519.key;
+    }
+}

@@ -105,7 +105,9 @@ The modules:
 - `constant_time`: comparing secrets such as MACs without a timing leak.
 - `rand`: random bytes from the system.
 - `cpu`: whether AES runs in hardware, and `Dit`, which holds
-  data-independent timing on across a batch of calls.
+  data-independent timing on across a batch of calls. A build with
+  `--cfg rind_cpu_disable` adds `routines()`, which reports the routines on
+  the Arm SHA-3 extension rind picked, for a benchmark report.
 
 The public modules wrap three private layers:
 

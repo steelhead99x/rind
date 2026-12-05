@@ -232,6 +232,7 @@ pub(super) mod tests {
     #[test]
     fn x25519_matches_s2n_bignum() {
         let Some(ifma) = Curve25519Ifma::check() else {
+            crate::test::skipped("needs Curve25519Ifma");
             return;
         };
         let mut rng = Rng(0x2551_9000_0000_0001);

@@ -410,7 +410,8 @@ impl<P: Params> DecapKey<P> {
     /// outside rind goes through [`Self::parse`].
     #[cfg(any(test, rind_fips))]
     pub(crate) fn from_bytes(dk: &P::DecapKeyBytes) -> Option<Self> {
-        let _entry = low::Entry::new_public();
+        // Decoding reads the secret polynomials, so under DIT.
+        let _entry = low::Entry::new_secret();
         // Its arithmetic runs multiplies Intel's MXCSR mitigation covers.
         let _mcdt = low::Mcdt::enter();
         Self::from_bytes_mitigated(dk)

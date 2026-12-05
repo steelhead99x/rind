@@ -91,6 +91,7 @@ mod tests {
     #[test]
     fn matches_pub_montifier() {
         let Some(token) = HaveBmi2Adx::check() else {
+            crate::test::skipped("needs HaveBmi2Adx");
             return;
         };
         let vg = Precompute(token);

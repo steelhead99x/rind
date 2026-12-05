@@ -304,6 +304,7 @@ pub(crate) fn sha3_keccak2_f1600(a: &mut [[u64; 25]; 2], rc: &[u64; 24]) {
 #[test]
 fn abi() {
     if !std::arch::is_aarch64_feature_detected!("sha3") {
+        crate::test::skipped("needs sha3");
         return;
     }
     // SAFETY: the CPU has the features checked above.

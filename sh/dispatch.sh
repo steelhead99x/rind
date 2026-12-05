@@ -43,6 +43,12 @@ fi
 
 cd "$(git rev-parse --show-toplevel)"
 
+# Inside the dev shell, Cargo can still run a host's rustup rustfmt and clippy
+# from $CARGO_HOME/bin; sh/toolchain.sh stops before any check runs with them.
+if [[ -z "$query" && -n "${IN_RIND_DEV_SHELL:-}" && -z "${ALLOW_HOST_TOOLCHAIN:-}" ]]; then
+    sh/toolchain.sh
+fi
+
 changed=$(mktemp)
 trap 'rm -f "$changed"' EXIT
 
@@ -123,7 +129,10 @@ module scope '^(admin/test-scope(\.toml)?$|rind/tests/)' \
 # armv7 builds run in nix's cross shells.
 cross_tools=cargo
 [[ $(uname -s) != Linux ]] || cross_tools='cargo nix'
-module cross '^(rind/(src/|tests/|Cargo\.toml$|build\.rs$)|Cargo\.(toml|lock)$|flake\.(nix|lock)$)' \
+# `sh/bare-metal.sh`, `sh/bare-metal-rustc` and `sh/build-target-test.sh`
+# are this module's scripts. They are not under `rind/src/`, so `reach`
+# treats a change to them as every backend.
+module cross '^(rind/(src/|tests/|Cargo\.toml$|build\.rs$)|rind-bench/Cargo\.toml$|sh/(bare-metal((-test)?\.sh|-rustc)|build-target-test\.sh)$|Cargo\.(toml|lock)$|flake\.(nix|lock)$)' \
     tools="$cross_tools"
 # The published adapters' wasm32 builds, and the tests the nightly runs there.
 # rind's manifest picks the random source rind-ring's browser feature reaches.
@@ -164,6 +173,14 @@ module patch '^(patch/|rind-ring/|rind-aws-lc-rs/|(rind/)?Cargo\.toml$|sh/patch\
 # rind's low, mid, and high layers reference only the layers below them.
 module structure '^(rind/(src/|Cargo\.toml$)|admin/structure$)' \
     tools='cargo cargo-modules'
+# Every public function of rind's either makes an `Entry`, which sets DIT on
+# aarch64 for a secret, or admin/dit-coverage.txt says how it needs none.
+module dit '^(rind/src/|admin/dit-coverage(\.txt)?$)' \
+    tools='python3' check
+# The barrier after `msr DIT, #1` in rind's release builds: Apple's sequence
+# on Apple's targets, none on other aarch64 targets (admin/dit-disasm).
+module ditbarrier '^(rind/(src/low/(aarch64/|entry)|build\.rs$|Cargo\.toml$)|admin/dit-disasm$|flake\.(nix|lock)$)' \
+    tools='nix'
 # Prebuilt artifacts need fresh versions when their resolved dependencies
 # change. See UPSTREAM.md, "release-plz misses lockfile-only library updates".
 module prebuilt '^(Cargo\.lock|admin/prebuilt-deps)$' \
@@ -215,7 +232,8 @@ module compat '^(COMPATIBILITY\.md$|admin/x86-cpus?(/|$))' \
 # the verified-code table, and the gap decisions, which link the quests that
 # close them. Its reproduction command names flake.nix's pinned toolchain.
 # admin/apple-bytes's policy test runs here, since it reads that table.
-module bench '^(BENCHMARKS\.md$|README\.md$|benchmarks/|admin/(bench-report|apple-bytes(-test)?$)|quest/|flake\.nix$)' \
+# admin/hw/ab's devbench test rides along, as the other benchmark tooling's.
+module bench '^(BENCHMARKS\.md$|README\.md$|benchmarks/|admin/(bench-report|apple-bytes(-test)?$|hw/ab(-test)?$)|quest/|flake\.nix$)' \
     tools='python3' check
 # The landing page, on a diff to its own code, the shell and CI setup it builds
 # in, or a repository file site/inputs.txt lists, which it reads or links with
@@ -239,11 +257,20 @@ module quest '^(quest/|flake\.lock$)' \
 # alert.yml must watch every workflow that runs outside a pull request, every
 # third-party action must be pinned, every scheduled workflow must run whole
 # when the release check dispatches it, and every job of a workflow that takes
-# `jobs` must honor it.
-module gh '^(\.github/|sh/(alert|pins|release-check|select-jobs)\.sh$)' \
+# `jobs` must honor it. The release check also runs the Release workflow's
+# attestation steps against fixtures, so the scripts they call select it.
+module gh '^(\.github/|sh/(alert|attest-existing-crate|cargo-publish|crate-provenance|crate-subject|pins|provenance|release|release-check|select-jobs|test-release-attestation)\.sh$)' \
     tools='actionlint yq jq' check
+# The tool versions CI installs by hand agree with themselves, and just's with
+# the nixpkgs flake.lock locks (sh/tool-pins.sh); a flake.lock bump that moves
+# nixpkgs' just fails here until the action follows.
+module toolpins '^(\.github/(workflows|actions)/|flake\.lock$|sh/tool-pins\.sh$)' \
+    tools='jq nix' pr
 module shell '' \
     tools='shellcheck' check
+# The check above that Cargo's fmt and clippy are the shell's toolchain.
+module toolchain '^sh/toolchain\.sh$' \
+    tools='bash grep' check
 module nix '' \
     tools='nixfmt' check fix
 
@@ -569,6 +596,21 @@ step() {
                 # targets.
                 run cargo nextest run -p rind-acvp --features module --tests --locked --cargo-profile test-fast
             fi
+            # rind-aws-lc-rs's `fips` feature backs its services with rind-fips's
+            # module, so it builds and tests only where that module exists. Its
+            # `skip` list keeps the feature out of admin/adapter-api.
+            if names rind-aws-lc-rs "${packages[@]}" &&
+                [[ "$(rustc -vV | sed -n 's/^host: //p')" =~ ^(x86_64|aarch64)-unknown-linux-gnu$ ]]; then
+                run cargo clippy -p rind-aws-lc-rs --features fips --all-targets --locked -- --deny warnings
+                run cargo nextest run -p rind-aws-lc-rs --features fips --locked --no-tests=warn --cargo-profile test-fast
+            fi
+            # rind-rustls's `fips` feature does the same for the TLS provider,
+            # and its `skip` list keeps it out of admin/adapter-api too.
+            if names rind-rustls "${packages[@]}" &&
+                [[ "$(rustc -vV | sed -n 's/^host: //p')" =~ ^(x86_64|aarch64)-unknown-linux-gnu$ ]]; then
+                run cargo clippy -p rind-rustls --features fips --all-targets --locked -- --deny warnings
+                run cargo nextest run -p rind-rustls --features fips --locked --no-tests=warn --cargo-profile test-fast
+            fi
             [[ "$action" == ci ]] || return 0
             # Doc tests need a library. No packages at all means the workspace.
             mapfile -t libs < <(sh/select.sh "$changed" "$all" --lib)
@@ -704,25 +746,19 @@ step() {
                 run cargo clippy -p rind --test heap_scratch --test cctv --locked \
                     --target wasm32-wasip2 -- --deny warnings
             fi
-            # A target with no `std` for each architecture rind has assembly
-            # for; x86_64's, which disables SSE2, runs the portable backend.
-            # Without an OS getrandom has no source but the one its caller
-            # supplies, which a library build need not link. Built as well as
-            # linted, since codegen can fail where a check passes: on
-            # x86_64-unknown-none, curve25519-dalek compiles its AVX2 backend,
-            # which crashes LLVM there, unless the caller picks `serial`.
-            # See UPSTREAM.md, "curve25519-dalek cannot compile without SSE".
-            local rustflags
-            for target in aarch64:aarch64-unknown-none arm:armv7a-none-eabi portable:x86_64-unknown-none; do
-                if reaches "$backends" "${target%%:*}"; then
-                    rustflags='--cfg getrandom_backend="custom"'
-                    [[ $target != *x86_64* ]] || rustflags+=' --cfg curve25519_dalek_backend="serial"'
-                    RUSTFLAGS="$rustflags" \
-                        run cargo clippy -p rind --lib --locked --target "${target#*:}" -- --deny warnings
-                    RUSTFLAGS="$rustflags --deny warnings" \
-                        run cargo build -p rind --lib --locked --target "${target#*:}"
-                fi
-            done
+            # And without std, on bare metal, which builds only the portable
+            # backend and, on `x86_64-unknown-none` with SSE2, the x86_64 one
+            # (see rind/build.rs). A change that reaches neither skips the
+            # script. `run` keeps the lane's INT/QUIT trap, which a bare
+            # script would not. The harness needs no toolchain. Xtensa is
+            # `just xtensa`: its compiler is not in this shell.
+            if reaches "$backends" x86_64 portable; then
+                run sh/bare-metal-test.sh
+                run sh/bare-metal.sh
+            fi
+            # rind/build.rs's ARM backend and Poly1305 multiply choice, for
+            # built-in triples and custom specifications under any file name.
+            run sh/build-target-test.sh
             ;;
         check:wasm)
             # Each published adapter, as sh/adapter-versions.sh finds them.
@@ -785,12 +821,18 @@ step() {
                     i686-unknown-linux-gnu arm-unknown-linux-gnueabihf loongarch64-unknown-linux-gnu
                     powerpc-unknown-linux-gnu powerpc64-unknown-linux-gnu powerpc64le-unknown-linux-gnu
                     riscv64gc-unknown-linux-gnu s390x-unknown-linux-gnu
+                    armv7-unknown-linux-gnueabihf+mul16 thumbv6m-none-eabi+mul16
+                    thumbv7m-none-eabi+mul16 thumbv8m.base-none-eabi+mul16
+                    armv5te-unknown-linux-gnueabi+mul16 riscv32i-unknown-none-elf+mul16
+                    riscv32imac-unknown-none-elf+branch
                 )
             fi
             run nix develop .#ct-vartime --command admin/ct-vartime-test
             run nix develop .#ct-vartime --command admin/ct-vartime "${targets[@]}"
             ;;
         check:structure) run admin/structure ;;
+        check:dit) run python3 admin/dit-coverage ;;
+        check:ditbarrier) run nix develop .#dit-disasm --command admin/dit-disasm ;;
         check:prebuilt)
             # The guard compares against the branch base even when --all selects it.
             local prebuilt_base
@@ -826,6 +868,7 @@ step() {
         check:bench)
             run python3 admin/bench-report-test
             run python3 admin/apple-bytes-test
+            run python3 admin/hw/ab-test
             run python3 admin/bench-report render --check
             ;;
         # Each fixture is its own workspace and resolves its own lockfile.
@@ -852,11 +895,13 @@ step() {
             run sh/release-check.sh --check >/dev/null
             run sh/select-jobs.sh --check
             ;;
+        check:toolpins) run sh/tool-pins.sh ;;
         check:shell)
-            files 'sh/*.sh'
+            files 'sh/*.sh' 'admin/hw/*.sh'
             run xargs -0 shellcheck <"$listed"
             run bash sh/test-dispatch.sh
             ;;
+        check:toolchain) run sh/toolchain.sh --self-test ;;
         check:nix)
             files '*.nix'
             run xargs -0 nixfmt --check <"$listed"

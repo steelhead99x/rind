@@ -599,6 +599,7 @@ mod tests {
     #[test]
     fn kernels_match_composed() {
         let Some(token) = HaveCryptoExt::check() else {
+            crate::test::skipped("needs HaveCryptoExt");
             return;
         };
         let bytes = |n: usize, seed: u32| -> Vec<u8> {

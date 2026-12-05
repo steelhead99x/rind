@@ -847,7 +847,7 @@ mod tests {
     use serde::Deserialize;
 
     use super::*;
-    use crate::test::Expected;
+    use crate::test::{Expected, wycheproof_groups};
 
     const KEMS: [&Kem; 4] = [
         &DHKEM_X25519_HKDF_SHA256,
@@ -1361,21 +1361,7 @@ mod tests {
 
     /// Each test of a Wycheproof HPKE file with its group's suite.
     fn wycheproof_hpke(name: &str) -> Vec<(Suite, WycheproofTest)> {
-        // `crate::test::wycheproof` reads tests alone; these need their
-        // group's suite.
-        let path = format!(
-            "{}/../thirdparty/vectors/wycheproof/testvectors_v1/{name}",
-            env!("CARGO_MANIFEST_DIR")
-        );
-        #[derive(Deserialize)]
-        struct TestFile {
-            #[serde(rename = "testGroups")]
-            groups: Vec<WycheproofGroup>,
-        }
-        let file: TestFile =
-            serde_json::from_reader(BufReader::new(File::open(&path).unwrap())).unwrap();
-        let tests: Vec<_> = file
-            .groups
+        let tests: Vec<_> = wycheproof_groups::<WycheproofGroup>(name)
             .into_iter()
             .flat_map(|group| {
                 let suite = Suite {

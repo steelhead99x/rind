@@ -442,25 +442,25 @@ mod tests {
         prop::sample::select(&[24, 32][..]).prop_flat_map(|k| [operand(k), operand(k)])
     }
 
-    proptest! {
-        #![proptest_config(ProptestConfig::with_cases(48))]
-
-        // Only CPUs with AVX-512 IFMA run it, so on those this checks it
-        // against the exponentiation the others run, at each width it
-        // takes.
-        #[test]
-        fn matches_mont_exp(ops in pair()) {
-            if HaveAvx512ForRsa::check().is_some() {
-                let [got, want] = both(&ops);
-                prop_assert_eq!(got, want);
-            }
+    // Only CPUs with AVX-512 IFMA run it, so on those this checks it
+    // against the exponentiation the others run, at each width it takes.
+    #[test]
+    fn matches_mont_exp() {
+        if HaveAvx512ForRsa::check().is_none() {
+            crate::test::skipped("needs HaveAvx512ForRsa");
+            return;
         }
+        proptest!(ProptestConfig::with_cases(48), |(ops in pair())| {
+            let [got, want] = both(&ops);
+            prop_assert_eq!(got, want);
+        });
     }
 
     // Each vector of a width it takes, paired with the next of that width.
     #[test]
     fn aws_lc_mod_exp() {
         if HaveAvx512ForRsa::check().is_none() {
+            crate::test::skipped("needs HaveAvx512ForRsa");
             return;
         }
         let mut ran = 0;

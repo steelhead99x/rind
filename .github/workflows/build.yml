@@ -68,7 +68,7 @@ jobs:
 
       - uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
         with:
-          tool: cargo-nextest@0.9.149
+          tool: cargo-nextest@0.9.152
 
       - name: Build (debug)
         run: cargo build -p rind
@@ -134,7 +134,7 @@ jobs:
 
       - uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
         with:
-          tool: cargo-nextest@0.9.149
+          tool: cargo-nextest@0.9.152
 
       - name: Run tests (debug)
         run: cargo nextest run -p rind -p rind-rustls -p rind-jsonwebtoken -p rind-object-store -p rind-rcgen -p rind-rand-core -p rind-ring -p rind-digest -p rind-aead -p rind-signature -p rind-aws-lc-rs -p rind-dimpl -p rind-openmls -p rind-str0m
@@ -166,7 +166,7 @@ jobs:
 
       - uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
         with:
-          tool: cargo-nextest@0.9.149
+          tool: cargo-nextest@0.9.152
 
       - name: Run tests (debug)
         run: cargo nextest run -p rind -p rind-rustls -p rind-jsonwebtoken -p rind-object-store -p rind-rcgen -p rind-rand-core -p rind-ring -p rind-digest -p rind-aead -p rind-kem -p rind-signature -p rind-aws-lc-rs -p rind-dimpl -p rind-openmls -p rind-str0m --locked

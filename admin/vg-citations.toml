@@ -30,6 +30,16 @@ vg_chacha20_poly1305_open_ifma = [
     "Artifacts/ChaCha20Poly1305/X86_64.lean:Spec.ChaCha20Poly1305.openZeroApi.artifact X86_64.target {\nsuffix := v.suffix\ncode := Impl.ChaCha20Poly1305.X86_64.Fn.open (ScrubFn.cpLevel v) v.callee v.poly\nverified := Proof.ChaCha20Poly1305.X86_64.ScrubFn.open_scrubbed v",
     "Proof/Variants/ChaCha20Xor/X86_64.lean:def ifma :",
 ]
+vg_chacha20_poly1305_seal_avx2 = [
+    "Proof/ChaCha20Poly1305/X86_64/ScrubFn.lean:theorem seal_scrubbed (",
+    "Artifacts/ChaCha20Poly1305/X86_64.lean:Spec.ChaCha20Poly1305.sealApi.artifact X86_64.target {\nsuffix := v.suffix\ncode := Impl.ChaCha20Poly1305.X86_64.Fn.seal (ScrubFn.cpLevel v) v.callee v.poly\nverified := Proof.ChaCha20Poly1305.X86_64.ScrubFn.seal_scrubbed v",
+    "Proof/Variants/ChaCha20Xor/X86_64.lean:def avx2 :",
+]
+vg_chacha20_poly1305_open_avx2 = [
+    "Proof/ChaCha20Poly1305/X86_64/ScrubFn.lean:theorem open_scrubbed (",
+    "Artifacts/ChaCha20Poly1305/X86_64.lean:Spec.ChaCha20Poly1305.openZeroApi.artifact X86_64.target {\nsuffix := v.suffix\ncode := Impl.ChaCha20Poly1305.X86_64.Fn.open (ScrubFn.cpLevel v) v.callee v.poly\nverified := Proof.ChaCha20Poly1305.X86_64.ScrubFn.open_scrubbed v",
+    "Proof/Variants/ChaCha20Xor/X86_64.lean:def avx2 :",
+]
 vg_x25519_exchange_ifma = [
     "Proof/X25519/X86_64/Scrub.lean:theorem exchangeIfma_scrubbed [",
     "Artifacts/X25519/X86_64.lean:Spec.X25519.exchangeApi.artifact X86_64.target\n{ suffix := \"_ifma\"\ncode := Impl.Xdh.X86_64.Fn.exchangeEvex \"vg_x25519_ifma\" Impl.X25519.X86_64.x25519Ifma 32\nverified := Proof.X25519.X86_64.Scrub.exchangeIfma_scrubbed",

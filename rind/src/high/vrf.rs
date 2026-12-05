@@ -187,6 +187,7 @@ impl KeyPair {
 
     /// Returns the seed [`Self::from_seed`] loads.
     pub fn to_seed(&self) -> Seed {
+        // P-256's secret scalar is converted from limbs to bytes.
         let _entry = Entry::new_secret();
         Entry::assert_secret_held();
         Seed(match &self.secret {

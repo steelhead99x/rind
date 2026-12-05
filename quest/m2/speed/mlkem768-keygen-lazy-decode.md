@@ -64,6 +64,10 @@ Arrow Lake's rustls X25519MLKEM768 full handshake went from 153.93 to 153.25 µs
 
 A separate Arrow Lake `perf stat` run pinned 250,000 keygens per binary to CPU 0. In a scratch copy of the checkpoint binary, encoding two scalar-to-vector moves as VEX `vmovd` in s2n-bignum's `mlkem_reduce` cut AVX/SSE transition assists from 2,999,998 to zero and reduced total core cycles by 9.0%. CPU time per key was 6.249 µs for the checkpoint, 5.610 µs for the scratch binary and 4.950 µs for verified-garbage. The substitution accounts for part of the gap, with a 13% residual in that run. Shipping it would require an upstream change to the proved routine and a refresh of rind's proof bindings.
 
+### Diagnostic evidence on Ryzen 9 3900X, 2026-11-29
+
+A quiet three-round diagnostic at steelhead99x/rind `81531498` (pull request 371), published in [steelhead99x/rind-results#111](https://github.com/steelhead99x/rind-results/pull/111) as `results/diag/amd-ryzen-9-3900x-81531498-2026-11-29`, measured `mlkem768-keygen` at 1.563× vs verified-garbage in the median and in all three runs (1.563×, 1.562×, 1.563×). The 3900X is Zen 2 and has no AVX-512, so it is the same class this quest already targets on `nixos`, `desktop`, `ovh-iad`, and `ovh-sea`. The host is not official, so it is not named in `benchmarks/gaps.toml`. Recheck this board when it has an official `<host>.json`, and expect the same work that closes the non-AVX-512 official hosts to close this gap too.
+
 ## Related
 
 - [ML-KEM-768 earns the ✓ from pyca/verified-garbage's proof](/quest/m4/verified/mlkem-vg.md) - composes the VG and rind paths

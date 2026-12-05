@@ -5,6 +5,9 @@ use alloc::boxed::Box;
 use core::fmt;
 
 use rind::kem::{MlKem512, MlKem768, MlKem1024};
+// With `fips`, ML-KEM runs in rind-fips's module, whose API is rind's.
+#[cfg(feature = "fips")]
+use rind_fips as rind;
 
 use crate::buffer::generated_encodings;
 use crate::error::{KeyRejected, Unspecified, unspecified};
@@ -185,24 +188,34 @@ impl<Id: AlgorithmIdentifier> DecapsulationKey<Id> {
     /// writes, FIPS 203's expanded form.
     ///
     /// Unlike aws-lc-rs, which checks only the length, this refuses bytes
-    /// that are not a well-formed key.
+    /// that are not a well-formed key. With `fips` it refuses every key: the
+    /// module generates its decapsulation keys and takes none in.
     pub fn new(alg: &'static Algorithm<Id>, bytes: &[u8]) -> Result<Self, KeyRejected> {
         match bytes.len().cmp(&alg.decapsulate_key_size) {
             core::cmp::Ordering::Less => return Err(KeyRejected::too_small()),
             core::cmp::Ordering::Greater => return Err(KeyRejected::too_large()),
             core::cmp::Ordering::Equal => {}
         }
-        let key = for_set!(alg, Set => {
-            rind::kem::DecapsulationKey::<Set>::new(bytes).map_err(KeyRejected::rind)?
-        });
-        Ok(Self {
-            algorithm: alg,
-            key,
-        })
+        #[cfg(feature = "fips")]
+        return Err(KeyRejected::unspecified());
+        #[cfg(not(feature = "fips"))]
+        {
+            let key = for_set!(alg, Set => {
+                rind::kem::DecapsulationKey::<Set>::new(bytes).map_err(KeyRejected::rind)?
+            });
+            Ok(Self {
+                algorithm: alg,
+                key,
+            })
+        }
     }
 
     /// The key's bytes, FIPS 203's expanded form, which [`Self::new`] loads.
+    /// With `fips` it fails: a key the module holds cannot leave it.
     pub fn key_bytes(&self) -> Result<DecapsulationKeyBytes<'static>, Unspecified> {
+        #[cfg(feature = "fips")]
+        return Err(Unspecified);
+        #[cfg(not(feature = "fips"))]
         Ok(DecapsulationKeyBytes::new(
             each!(&self.key, key => key.to_bytes().as_ref().to_vec()),
         ))

@@ -294,6 +294,7 @@ mod tests {
     #[test]
     fn matches_portable() {
         let Some(_) = HaveAvx512ForArgon2::check() else {
+            crate::test::skipped("needs HaveAvx512ForArgon2");
             return;
         };
         // SAFETY: AVX-512F checked above.

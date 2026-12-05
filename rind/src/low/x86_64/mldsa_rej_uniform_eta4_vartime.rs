@@ -206,6 +206,7 @@ fn abi() {
     if !(std::arch::is_x86_feature_detected!("avx2")
         && std::arch::is_x86_feature_detected!("popcnt"))
     {
+        crate::test::skipped("needs avx2 and popcnt");
         return;
     }
     crate::low::abi::call!(

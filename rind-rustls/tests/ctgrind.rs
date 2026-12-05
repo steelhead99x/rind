@@ -216,12 +216,23 @@ fn quic_protection() {
     use rustls::Side;
     use rustls::quic::{Keys, Version};
 
-    for suite in [
-        rind_rustls::cipher_suite::TLS13_AES_128_GCM_SHA256,
-        rind_rustls::cipher_suite::TLS13_AES_256_GCM_SHA384,
-        rind_rustls::cipher_suite::TLS13_CHACHA20_POLY1305_SHA256,
+    for (suite, reference) in [
+        (
+            rind_rustls::cipher_suite::TLS13_AES_128_GCM_SHA256,
+            aws_lc_rs::cipher_suite::TLS13_AES_128_GCM_SHA256,
+        ),
+        (
+            rind_rustls::cipher_suite::TLS13_AES_256_GCM_SHA384,
+            aws_lc_rs::cipher_suite::TLS13_AES_256_GCM_SHA384,
+        ),
+        (
+            rind_rustls::cipher_suite::TLS13_CHACHA20_POLY1305_SHA256,
+            aws_lc_rs::cipher_suite::TLS13_CHACHA20_POLY1305_SHA256,
+        ),
     ] {
-        let SupportedCipherSuite::Tls13(suite) = suite else {
+        let (SupportedCipherSuite::Tls13(suite), SupportedCipherSuite::Tls13(reference)) =
+            (suite, reference)
+        else {
             unreachable!()
         };
         let label = suite.common.suite;
@@ -229,19 +240,35 @@ fn quic_protection() {
 
         // Initial keys come from a public connection ID, but deriving them from
         // a secret one is the only public path to packet and header keys at
-        // each suite's own key length.
+        // each suite's own key length. The reference's keys come from the
+        // same bytes before they are marked, so only rind handles a secret.
         let secret_id = [0x42; 20];
+        let reference = Keys::initial(
+            Version::V1,
+            reference,
+            reference.quic.unwrap(),
+            &secret_id,
+            Side::Client,
+        )
+        .local;
         secret(&secret_id);
         let client = Keys::initial(Version::V1, suite, quic, &secret_id, Side::Client);
         let server = Keys::initial(Version::V1, suite, quic, &secret_id, Side::Server);
         let (send, recv) = (client.local, server.remote);
 
+        // The module's sealing key branches on each nonce's packet number,
+        // which memcheck cannot tell apart from the IV the secret connection
+        // ID derives, so under `fips` the reference seals and rind only
+        // opens. rind-fips's own ctgrind test checks that seal with a public
+        // IV.
+        let sealer = match quic.fips() {
+            true => &reference.packet,
+            false => &send.packet,
+        };
+
         let header = b"header";
         let mut packet = *b"payload";
-        let tag = send
-            .packet
-            .encrypt_in_place(7, header, &mut packet)
-            .unwrap();
+        let tag = sealer.encrypt_in_place(7, header, &mut packet).unwrap();
         public(&packet);
         public(tag.as_ref());
 
@@ -255,8 +282,7 @@ fn quic_protection() {
 
         // Multipath QUIC's per-path nonce, on a path other than 0.
         let mut packet = *b"payload";
-        let tag = send
-            .packet
+        let tag = sealer
             .encrypt_in_place_for_path(3, 7, header, &mut packet)
             .unwrap();
         public(&packet);

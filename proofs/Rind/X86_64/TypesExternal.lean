@@ -27,6 +27,10 @@ opaque low.entry.Entry : Type
 changes no value. -/
 opaque low.mcdt.Mcdt : Type
 
+/-- The SSE2 Poly1305's cache of a key's powers, which `low::generic::poly1305`
+holds for runs of eight or more blocks. -/
+opaque low.x86_64.poly1305_sse2.PowerCache : Type
+
 /-- The token proving the CPU runs pyca/verified-garbage's P-256, which no
 proof here covers. -/
 opaque low.x86_64.p256_vg.P256 : Type
@@ -63,9 +67,9 @@ opaque low.x86_64.cpu.HaveAvx2 : Type
 opaque low.x86_64.cpu.HaveSsse3 : Type
 opaque low.x86_64.cpu.HaveSse41 : Type
 
-/-- The token proving pyca/verified-garbage's AVX-512 IFMA ChaCha20-Poly1305
-runs here. -/
-opaque low.x86_64.cpu.HaveIfmaForVgChaCha20Poly1305 : Type
+/-- The token proving one of pyca/verified-garbage's one-pass
+ChaCha20-Poly1305 pairs, AVX-512 IFMA or AVX2, runs here. -/
+opaque low.x86_64.cpu.HaveVgChaCha20Poly1305 : Type
 
 /-- The tokens proving pyca/verified-garbage's ML-KEM-768 encapsulation, and
 its key generation and decapsulation, run here. -/

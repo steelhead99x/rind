@@ -108,6 +108,12 @@ mod rsa {
     fn key_generation_8192() {
         if std::env::var_os("SLOW_TESTS").is_some() {
             check_key_generation(rind::rsa::KeySize::Rsa8192);
+        } else {
+            std::io::Write::write_all(
+                &mut std::io::stdout(),
+                b"skipped: rsa::key_generation_8192: needs SLOW_TESTS\n",
+            )
+            .unwrap();
         }
     }
 
@@ -670,6 +676,7 @@ mod rsa {
             );
             let tests: serde_json::Value =
                 serde_json::from_reader(std::fs::File::open(path).unwrap()).unwrap();
+            let mut ran = 0;
             for group in tests["testGroups"].as_array().unwrap() {
                 let hex = |value: &serde_json::Value| hex::decode(value.as_str().unwrap()).unwrap();
                 let der = hex(&group["keyAsn"]);
@@ -713,8 +720,14 @@ mod rsa {
                             assert_eq!(ours.is_ok(), oracle, "{case} {ours:?}, RustCrypto");
                         }
                     }
+                    ran += 1;
                 }
             }
+            assert_eq!(
+                Some(ran),
+                tests["numberOfTests"].as_u64(),
+                "{file}: ran the wrong number of tests"
+            );
         }
     }
 
