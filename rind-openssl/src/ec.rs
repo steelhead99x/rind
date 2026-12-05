@@ -102,7 +102,7 @@ impl Hash {
 }
 
 impl Curve {
-    /// The curve named by `group`, by its short name, NIST name, or OID.
+    /// The curve named by `group`, by its short name or NIST name.
     pub(crate) fn from_name(name: &[u8]) -> Option<Self> {
         // The names OpenSSL's default provider resolves (`ossl_ec_curve_name2nid`
         // in `crypto/evp/ec_support.c`): it folds case for its short names, and
