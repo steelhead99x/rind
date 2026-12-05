@@ -274,6 +274,42 @@ class Swole(unittest.TestCase):
         split = self.ab.split_swole(self.br, "rustls-full-handshake-group/secp384r1/rind")
         self.assertEqual(split, ("rustls-full-handshake-group/secp384r1/{lib}", "rind"))
         self.assertIsNone(self.ab.split_swole(self.br, "dit-toggle/no-entry"))
+        # bench-report leaves fips205 out of its report, but an A/B compares it.
+        split = self.ab.split_swole(self.br, "slhdsa-sha2-128s-keygen/fips205")
+        self.assertEqual(split, ("slhdsa-sha2-128s-keygen/{lib}", "fips205"))
+
+    def test_detected_graviola_drop_matches_an_explicit_one(self):
+        # One clean checkout both variants time; the control sets
+        # RIND_BENCH_NO_GRAVIOLA itself, its base gets it from detection.
+        repo = os.path.join(self.tmp.name, "repo")
+        os.makedirs(repo)
+        for cmd in (["init", "-q"], ["commit", "-q", "--allow-empty", "-m", "x"]):
+            subprocess.run(
+                ["git", "-C", repo, "-c", "user.name=t", "-c", "user.email=t@t", *cmd], check=True, capture_output=True
+            )
+
+        class Listed(Exception):
+            pass
+
+        def no_graviola(br, first, variants):
+            for v in variants.values():
+                v["env"]["RIND_BENCH_NO_GRAVIOLA"] = "1"
+
+        def bench_names(*args, **kwargs):
+            raise Listed
+
+        self.ab.no_graviola = no_graviola
+        self.br.bench_names = bench_names
+        self.ab.bench_report = lambda: self.br
+        argv = ["ab", "rounds", "--out", os.path.join(self.tmp.name, "out"), "--pin", "1", "--label", "x"]
+        argv += ["--swole", "/bin/true", "--base", "HEAD", "--filter", "."]
+        argv += ["--variant", "a", "HEAD", repo, "md5", "--variant", "ctl", "HEAD", repo, "md5"]
+        argv += ["--env", "ctl", "RIND_BENCH_NO_GRAVIOLA=1", "--compare", "ctl:rind/a:rind"]
+        argv += ["--control-variant", "ctl=a", "--control-base"]
+        sys.argv = argv
+        self.addCleanup(setattr, sys, "argv", sys.argv[:1])
+        with self.assertRaises(Listed):
+            self.ab.main()
         self.assertEqual(self.ab.split_swole(self.br, "md5/aws-lc-rs/64B"), ("md5/{lib}/64B", "aws-lc-rs"))
 
     def test_a_moved_base_is_not_clean(self):

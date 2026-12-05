@@ -165,13 +165,20 @@ def split_id(full_id):
     return "/".join([parts[0], "{lib}"] + parts[2:]), lib
 
 
+# Libraries rind-bench times that admin/bench-report leaves out of its report,
+# so its LIBRARIES lacks them: slhdsa's `fips205` rows, which an A/B may still
+# compare against.
+UNREPORTED_LIBRARIES = {"fips205"}
+
+
 def split_swole(br, full_id):
     """(operation, library) of a swole row ID, whose library may sit mid-ID
     (`rustls-full-handshake-group/secp384r1/rind`): its first component after
-    the group that names one of admin/bench-report's libraries."""
+    the group that names one of admin/bench-report's libraries or of
+    UNREPORTED_LIBRARIES."""
     parts = full_id.split("/")
     for i, part in enumerate(parts[1:], 1):
-        if part in br.LIBRARIES:
+        if part in br.LIBRARIES or part in UNREPORTED_LIBRARIES:
             return "/".join(parts[:i] + ["{lib}"] + parts[i + 1 :]), part
     return None
 
@@ -332,6 +339,10 @@ def cmd_rounds(args):
             fail(f"variant {v['name']} has no filter")
         if not swole:
             v["sha256"] = [sha256(p) for p in v["bins"]]
+    if swole:
+        # Before the control checks, so a variant that sets it itself matches
+        # one that gets it here.
+        no_graviola(br, next(iter(variants.values())), variants)
 
     compares = []
     for text in args.compare:
@@ -385,7 +396,6 @@ def cmd_rounds(args):
         # The benchmarks each variant times, by running its benches once
         # natively, built as `swole bench` builds them, so swole reuses the build.
         os.makedirs(os.path.join(out, "benchmarks"), exist_ok=True)
-        no_graviola(br, next(iter(variants.values())), variants)
         for v in variants.values():
             keep = re.compile(v["filter"]).search
             env = dict(os.environ, **v["env"])
