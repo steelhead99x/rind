@@ -7,11 +7,10 @@ Every release candidate packages and verifies the entire set of publishable work
 ## Plan
 
 - Today `sh/release.sh` calls `release-plz release` directly without prior whole-set `cargo package` verification. Workspace CI resolves path dependencies locally, so a manifest/packaging error or missing build input in an adapter late in the batch can fail only after `rind` or earlier crates are irreversibly published.
-- [package-preflight-script](/quest/m0/release-checks/package-preflight-script.md) builds and tests the local script (reading `.release-plz.toml`, packaging the eligible set together, verifying with sibling archives available). This quest runs it in `release-checks.yml` (after `release-gate` lands) on every release candidate, needing no crates.io credentials there either.
+- `sh/package-preflight.sh` is the local script (reading `.release-plz.toml`, packaging the eligible set together, verifying with sibling archives available; tested by `sh/test-package-preflight.sh`). This quest runs it in `release-checks.yml` (after `release-gate` lands) on every release candidate, needing no crates.io credentials there either. A clean checkout needs no arguments; the script refuses flags that would skip verification.
 
 ## Required
 
-- [package-preflight-script](/quest/m0/release-checks/package-preflight-script.md) - the local preflight script and its test
 - [release-gate](/quest/m0/release-checks/release-gate.md) - establishes `release-checks.yml` where this preflight runs on release candidates
 
 ## Closes
