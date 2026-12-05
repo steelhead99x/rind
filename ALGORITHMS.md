@@ -45,9 +45,9 @@ verified-garbage's routines re-encoded for it ⚡.
 | Algorithm | x86_64 | no AVX2 | no AVX | no AES-NI | SSE2 |
 |---|---|---|---|---|---|
 | AES-GCM | BoringSSL ⚡ + HACL* ✓ + Graviola | aws-lc + rind | Graviola | aws-lc + rind |  |
-| AES block, AES-CTR | verified-garbage ✓ + Graviola + aws-lc ✓ (x86_64-unknown-linux-gnu only) | Graviola + aws-lc ✓ (x86_64-unknown-linux-gnu only) |  | aws-lc |  |
+| AES block, AES-CTR | verified-garbage ✓ (AES-CTR from 16 blocks with VAES) + Graviola + aws-lc ✓ (x86_64-unknown-linux-gnu only) | Graviola + aws-lc ✓ (x86_64-unknown-linux-gnu only) |  | aws-lc |  |
 | AES-KW, AES-KWP | Graviola + rind |  |  | aws-lc + rind |  |
-| AES-CBC | verified-garbage ✓ + Graviola + aws-lc ✓ (x86_64-unknown-linux-gnu only) + rind | Graviola + aws-lc ✓ (x86_64-unknown-linux-gnu only) + rind |  | aws-lc + rind |  |
+| AES-CBC | verified-garbage ✓ (decryption from 16 blocks with VAES) + Graviola + aws-lc ✓ (x86_64-unknown-linux-gnu only) + rind | Graviola + aws-lc ✓ (x86_64-unknown-linux-gnu only) + rind |  | aws-lc + rind |  |
 | ChaCha20 | verified-garbage ✓ + Graviola ✓ + HACL* ✓ | aws-lc ✓ (x86_64-unknown-linux-gnu only) + HACL* ✓ |  |  | HACL* ✓ |
 | ChaCha20 (header protection) | HACL* ✓ + rind |  |  |  |  |
 | ChaCha20-Poly1305, XChaCha20-Poly1305 | verified-garbage ✓ + HACL* ✓ (+ aws-lc ⚡ on Zen 4 below 800 bytes sealing, 512 opening) | aws-lc ⚡ |  | HACL* ✓ + aws-lc ⚡ + Graviola ⚡ | HACL* ✓ + aws-lc ⚡ + Graviola ⚡ |

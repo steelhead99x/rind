@@ -460,7 +460,9 @@ theorem dec_key_new_mode_spec (h : RunsAesHw) (alg : Algorithm) (key : Slice U8)
 
 /-! ## Dispatching to pyca/verified-garbage's VAES routines -/
 
-theorem toNat_fromLEBytes : ∀ l : List (BitVec 8), (BitVec.fromLEBytes l).toNat = ofBe l.reverse
+-- Private copies of `Rind.X86_64.AesModesApi`'s lemmas, which `admin/prove`
+-- also copies to aarch64's API proof, so they stay there.
+private theorem toNat_fromLEBytes : ∀ l : List (BitVec 8), (BitVec.fromLEBytes l).toNat = ofBe l.reverse
   | [] => by simp [BitVec.fromLEBytes, ofBe]
   | b :: l => by
     have hy := rind.modes.ofBe_lt l.reverse
@@ -482,10 +484,10 @@ theorem toNat_fromLEBytes : ∀ l : List (BitVec 8), (BitVec.fromLEBytes l).toNa
       Nat.lor_comm, show y * 2 ^ 8 = 2 ^ 8 * y by ring, ← Nat.two_pow_add_eq_or_of_lt hb]
     ring
 
-theorem toNat_fromBEBytes (l : List (BitVec 8)) : (BitVec.fromBEBytes l).toNat = ofBe l := by
+private theorem toNat_fromBEBytes (l : List (BitVec 8)) : (BitVec.fromBEBytes l).toNat = ofBe l := by
   rw [BitVec.fromBEBytes, BitVec.toNat_cast, toNat_fromLEBytes, List.reverse_reverse]
 
-theorem from_be_bytes128 (a : Std.Array U8 16#usize) :
+private theorem from_be_bytes128 (a : Std.Array U8 16#usize) :
     (core.num.U128.from_be_bytes a).val = ofBe (bvs a.val) := by
   unfold core.num.U128.from_be_bytes
   simp only [UScalar.val, BitVec.toNat_cast]
