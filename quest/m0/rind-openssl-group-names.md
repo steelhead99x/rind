@@ -14,6 +14,4 @@ Decided 2026-12-05 (owner, multiple choice): ✅ drop them for parity under the 
 - Extend `rind-openssl/tests/ec.rs`'s default-provider cross-check to the refused names, so each one fails the same way under both providers.
 - Run `cargo nextest run -p rind-openssl` on OpenSSL 3.0 and on 3.5+ (the owner's Alienware nix shell).
 
-## Required
-
-- [EC parity PR](https://github.com/steelhead99x/rind/pull/407) lands first; this edits the same `Curve::from_name`.
+- Start after the EC parity PR (steelhead99x/rind#407) lands; this edits the same `Curve::from_name`.
