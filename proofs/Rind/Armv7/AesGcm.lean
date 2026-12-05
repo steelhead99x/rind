@@ -787,9 +787,19 @@ theorem aes_gcm_encrypt_spec (he : ∃ e, low.entry.Entry.new_secret = ok e) (al
       (by rw [Array.length_to_slice]; simp) haad hin as ⟨res, hl, hout, htag⟩
     obtain ⟨tg, out⟩ := res
     simp only [ite_true, Array.val_to_slice] at hl hout htag
-    simp only [low.ct.public_slice, bind_ok]
-    step*
-    exact ⟨hl, gcmEncrypt_eq _ _ _ _ _ _ _ hout htag⟩
+    simp only [low.ct.public_slice, bind_ok, Std.Array.to_slice_mut]
+    change (do
+      let (ciphertext, tag) ← ok (out, tg)
+      ok ((.Ok () : core.result.Result Unit error.Error), ciphertext, tag.from_slice tag.to_slice))
+      ⦃ r => r.1 = .Ok () ∧ r.2.1.length = inout.length ∧
+        (bvs r.2.1.val, bvs r.2.2.val) =
+          gcmEncrypt alg (seqNat32ToSeqNat8LE kw) (bvs nonce.val) (bvs inout.val) (bvs aad.val) ⦄
+    simp only [bind_ok]
+    have hv : (tg.from_slice tg.to_slice).val = tg.val := by
+      simpa only [Std.Array.val_to_slice] using
+        Std.Array.from_slice_val tg tg.to_slice (by simp)
+    exact (WP.spec_ok _).2 ⟨rfl, hl,
+      by simpa only [hv] using gcmEncrypt_eq _ _ _ _ _ _ _ hout htag⟩
 
 /-- `AesGcm::decrypt` on a `GcmReady` key: refused as `encrypt` is, the buffer
 left as it was; otherwise it succeeds exactly when the tag is AES-GCM's,
