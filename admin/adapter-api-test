@@ -113,6 +113,20 @@ class Features(unittest.TestCase):
 
     TABLE = {"default": ["std"], "std": ["alloc"], "alloc": [], "extra": []}
 
+    def test_baseline_inside_a_workspace(self):
+        # cargo metadata lists every member; only the baseline's features count.
+        root = Path(SCRATCH.name) / "checkout"
+        (root / "Cargo.toml").parent.mkdir(parents=True)
+        (root / "Cargo.toml").write_text('[workspace]\nmembers = ["rind-x", "other"]\nresolver = "2"\n')
+        for name, features in (("rind-x", "mine = []"), ("other", "theirs = []")):
+            (root / name / "src").mkdir(parents=True)
+            (root / name / "Cargo.toml").write_text(
+                f'[package]\nname = "{name}"\nversion = "1.0.0"\nedition = "2021"\n[features]\n{features}\n'
+            )
+            (root / name / "src" / "lib.rs").write_text("")
+        self.assertEqual(api.declared_features(root / "rind-x"), {"mine"})
+        self.assertEqual(api.declared_features(root / "other" / "src" / ".."), {"theirs"})
+
     def test_each_side_its_own_declared_features(self):
         # `extra` exists only on the newer side.
         self.assertEqual(api.side_features({"std", "alloc", "extra"}, self.TABLE, ["extra"], False), ["extra"])

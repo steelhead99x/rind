@@ -889,8 +889,14 @@ def removed(adapter, cfg, mirror, upstream_features, label, default, features, b
 
 def declared_features(path):
     """The features the package at `path` declares, an optional dependency's implicit one included."""
-    (package,) = cargo_metadata("--no-deps", "--manifest-path", str(path / "Cargo.toml"))["packages"]
-    return set(package["features"])
+    # A package inside a workspace, such as an old checkout's, comes with
+    # every member's metadata.
+    manifest = (path / "Cargo.toml").resolve()
+    packages = cargo_metadata("--no-deps", "--manifest-path", str(manifest))["packages"]
+    matches = [p for p in packages if Path(p["manifest_path"]).resolve() == manifest]
+    if len(matches) != 1:
+        sys.exit(f"error: cargo metadata lists no package at {manifest}")
+    return set(matches[0]["features"])
 
 
 def side_features(declared, upstream_features, up_features, default):
