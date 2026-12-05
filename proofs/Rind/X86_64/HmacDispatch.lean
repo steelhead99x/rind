@@ -77,6 +77,13 @@ impl Key {
         self.0.sign(data)
     }
 
+    /// PBKDF2's `rounds` rounds after a block's first, from its `u`,
+    /// returning `u` XORed with each round's HMAC, on a routine of the
+    /// hash's own where this CPU runs one; `None` keeps the caller's loop.
+    pub(super) fn pbkdf2_rounds(&self, u: &Digest, rounds: NonZeroU32) -> Option<Digest> {
+        self.0.pbkdf2_rounds(u, rounds)
+    }
+
     /// Starts a tag computation, for callers that will not keep it.
     pub(super) fn start(&self) -> Streaming {
         self.0.start()
@@ -159,6 +166,15 @@ impl Keyed {
         }
     }
 
+    fn pbkdf2_rounds(&self, u: &Digest, rounds: NonZeroU32) -> Option<Digest> {
+        match self {
+            Self::Sha1(key) => key.pbkdf2_rounds(u, rounds),
+            Self::Sha256(key) => key.pbkdf2_rounds(u, rounds),
+            Self::Sha384(key) => key.pbkdf2_rounds(u, rounds),
+            Self::Sha512(key) => key.pbkdf2_rounds(u, rounds),
+        }
+    }
+
     fn start(&self) -> Streaming {
         Streaming(match self {
             Self::Sha1(key) => key.start(),
@@ -220,10 +236,13 @@ trait HmacHash: Hash + Sized + 'static {
     fn keyed(key: Keying<Self>) -> Keyed;
 
     fn tagged(hmac: Tagging<Self>) -> Tagged;
+
+    /// `Key::pbkdf2_rounds` on this hash's keyed states.
+    fn pbkdf2_rounds(key: &HmacKey<Self>, u: &Digest, rounds: NonZeroU32) -> Option<Digest>;
 }
 
 macro_rules! hmac_hash {
-    ($hash:ident, $variant:ident, $algorithm:ident, $key:path) => {
+    ($hash:ident, $variant:ident, $algorithm:ident, $key:path, $rounds:path) => {
         impl HmacHash for $hash {
             const HMAC: &'static Algorithm = &$algorithm;
 
@@ -238,17 +257,42 @@ macro_rules! hmac_hash {
             fn tagged(hmac: Tagging<Self>) -> Tagged {
                 Tagged::$variant(hmac)
             }
+
+            fn pbkdf2_rounds(
+                key: &HmacKey<Self>,
+                u: &Digest,
+                rounds: NonZeroU32,
+            ) -> Option<Digest> {
+                $rounds(key, u, rounds)
+            }
         }
     };
 }
 
-hmac_hash!(LegacySha1, Sha1, HMAC_SHA1, HmacKey::new);
+hmac_hash!(LegacySha1, Sha1, HMAC_SHA1, HmacKey::new, no_pbkdf2_rounds);
 
-hmac_hash!(Sha256, Sha256, HMAC_SHA256, HmacKey::new);
+hmac_hash!(
+    Sha256,
+    Sha256,
+    HMAC_SHA256,
+    HmacKey::new,
+    sha256_pbkdf2_rounds
+);
 
-hmac_hash!(Sha384, Sha384, HMAC_SHA384, key_sha384);
+hmac_hash!(Sha384, Sha384, HMAC_SHA384, key_sha384, no_pbkdf2_rounds);
 
-hmac_hash!(Sha512, Sha512, HMAC_SHA512, key_sha512);
+hmac_hash!(Sha512, Sha512, HMAC_SHA512, key_sha512, no_pbkdf2_rounds);
+
+fn no_pbkdf2_rounds<H: Hash>(_: &HmacKey<H>, _: &Digest, _: NonZeroU32) -> Option<Digest> {
+    None
+}
+
+fn sha256_pbkdf2_rounds(key: &HmacKey<Sha256>, u: &Digest, rounds: NonZeroU32) -> Option<Digest> {
+    let routine = Sha256Pbkdf2::new()?;
+    Some(Sha256State::pbkdf2_rounds(
+        routine, &key.inner, &key.outer, u, rounds,
+    ))
+}
 
 fn key_sha384(key: &[u8]) -> HmacKey<Sha384> {
     match Sha384::hmac_states(key) {
@@ -273,6 +317,7 @@ struct KeyOps<H: HmacHash> {
     algorithm: &'static Algorithm,
     sign: fn(&HmacKey<H>, &[u8]) -> Digest,
     start: fn(&HmacKey<H>) -> Tagged,
+    pbkdf2_rounds: fn(&HmacKey<H>, &Digest, NonZeroU32) -> Option<Digest>,
 }
 
 impl<H: HmacHash> Clone for Keying<H> {
@@ -295,6 +340,7 @@ impl<H: HmacHash> Keying<H> {
                         algorithm: H::HMAC,
                         sign: HmacKey::sign,
                         start: Tagging::start,
+                        pbkdf2_rounds: H::pbkdf2_rounds,
                     }
                 },
             ),
@@ -307,6 +353,10 @@ impl<H: HmacHash> Keying<H> {
 
     fn start(&self) -> Tagged {
         (self.ops.get().start)(&self.key)
+    }
+
+    fn pbkdf2_rounds(&self, u: &Digest, rounds: NonZeroU32) -> Option<Digest> {
+        (self.ops.get().pbkdf2_rounds)(&self.key, u, rounds)
     }
 }
 
@@ -368,6 +418,8 @@ The model departs from the Rust in five ways, and adds no axiom:
 - `Sha384::hmac_states` and `Sha512::hmac_states`, which reach
   pyca/verified-garbage's routine through `mid` and `low`, are opaque constants;
   `Rind.X86_64.VgHmac` restates VG's theorem about what they return.
+  `sha256_pbkdf2_rounds` is also opaque on x86_64. The PBKDF2 proof states
+  its contract until the SHA-extension routine has its object-code proof.
 
 - `Keying<H>` is its key and `Tagging<H>` its `Hmac`: their `ops` are always
   the one `KeyOps` or `TagOps` of `H`'s own functions that `with_key` and
@@ -467,7 +519,17 @@ opaque high.hash.Sha384.hmac_states (key : Slice Std.U8) :
 /-- `Sha512::hmac_states`, as `Sha384::hmac_states`. -/
 opaque high.hash.Sha512.hmac_states (key : Slice Std.U8) :
     Result (Option (high.hash.Sha512State × high.hash.Sha512State))
+/-- The HMAC-SHA256 key ops' PBKDF2 rounds on a CPU with the SHA extensions.
+The PBKDF2 proof supplies the temporary contract for this wrapper. -/
+opaque high.hmac.sha256_pbkdf2_rounds
+    (key : high.hmac.HmacKey high.hash.Sha256 high.hash.Sha256Context high.hash.Sha256State)
+    (u : high.digest.Digest) (rounds : Std.U32) : Result (Option high.digest.Digest)
 -- END x86_64
+-- other: /-- SHA-extension PBKDF2 rounds are unavailable, so the key ops return none. -/
+-- other: def high.hmac.sha256_pbkdf2_rounds
+-- other:     (_key : high.hmac.HmacKey high.hash.Sha256 high.hash.Sha256Context high.hash.Sha256State)
+-- other:     (_u : high.digest.Digest) (_rounds : Std.U32) : Result (Option high.digest.Digest) := ok none
+-- other:
 -- other: /-- No routine runs here: `Sha384::hmac_states` is none. -/
 -- other: def high.hash.Sha384.hmac_states (_key : Slice Std.U8) :
 -- other:     Result (Option (high.hash.Sha384State × high.hash.Sha384State)) := ok none
@@ -547,6 +609,14 @@ def high.hmac.Key.tag (self : high.hmac.Key) (data : Slice Std.U8) : Result high
 /-- `Key::start`. -/
 def high.hmac.Key.start (self : high.hmac.Key) : Result high.hmac.Streaming :=
   high.hmac.Keyed.start self
+
+/-- `Key::pbkdf2_rounds`, through `Keyed` and each key's `ops.pbkdf2_rounds`.
+SHA-1, SHA-384, and SHA-512 use `no_pbkdf2_rounds`. -/
+def high.hmac.Key.pbkdf2_rounds (self : high.hmac.Key)
+    (u : high.digest.Digest) (rounds : Std.U32) : Result (Option high.digest.Digest) :=
+  match self with
+  | .Sha256 key => high.hmac.sha256_pbkdf2_rounds key u rounds
+  | _ => ok none
 
 /-- `Key::algorithm`: each variant's `ops.algorithm` is its hash's `HMAC`. -/
 def high.hmac.Key.algorithm : high.hmac.Key → Result high.hmac.Algorithm

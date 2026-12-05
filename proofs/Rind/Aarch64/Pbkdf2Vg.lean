@@ -488,7 +488,7 @@ theorem secret_derive_spec (a : high.hmac.Algorithm) (hr : RunsHmac a) (P : List
           bv r.2.val = pbkdf2 (hmacOf a) (tagLen a) P (bv salt.val) iterations.val out.length
       else r = (.Err .WrongLength, out) ⦄ := by
   cases s with
-  | Rind k => exact derive_spec a hr P k hs iterations salt out hm
+  | Rind k => exact derive_spec a hr P k hs iterations hi salt out hm
   | Vg alg key =>
     unfold high.pbkdf2.Secret.derive
     exact vg_key_derive_spec a hr P key hs.2 iterations hi salt out
@@ -507,7 +507,7 @@ theorem secret_verify_spec (a : high.hmac.Algorithm) (hr : RunsHmac a) (hz : Zer
           prev.length then .Ok ()
       else .Err .BadSignature ⦄ := by
   cases s with
-  | Rind k => exact verify_spec a hr P k hs iterations salt prev hm
+  | Rind k => exact verify_spec a hr P k hs iterations hi salt prev hm
   | Vg alg key =>
     unfold high.pbkdf2.Secret.verify
     exact vg_key_verify_spec a hr hz P key hs.2 iterations hi salt prev

@@ -7,4 +7,4 @@
 ## Plan
 
 - The block runs `rounds!` twice per round, the inner then the outer keyed state loaded in ABEF/CDGH order from a stack array, the digest's last two lanes from the static `PAD`, and accumulates the XOR in xmm5 and xmm6, so `x86_64/sha256_shaext_rounds.ml`'s `SHA256_SHAEXT_ROUNDS_CORRECT` covers each compression. State it against s2n-bignum's FIPS 180-4 spec as HMAC over a 32-byte message after one key block, iterated `rounds` times with the XOR sum, and add the block and `PAD` to `admin/prove`'s `hol_light_proofs` and `hol_light_data`.
-- Restate the theorem as an axiom about the Rust wrapper, as `Rind/X86_64/Sha256Shaext.lean` restates the finish's, and prove `Rind::block`'s SHA-256 branch, `Pbkdf2.lean`'s `pbIter` over HMAC-SHA256, from it, replacing whatever contract the PR that added the routine left there.
+- Restate the theorem as an axiom about the Rust wrapper, as `Rind/X86_64/Sha256Shaext.lean` restates the finish's, and prove `Rind::block`'s SHA-256 branch, `Pbkdf2.lean`'s `pbIter` over HMAC-SHA256, from it, replacing the temporary `rind.x86_64.kdf.sha256_pbkdf2_rounds_spec` contract.

@@ -492,22 +492,30 @@ mod tests {
     #[test]
     #[ignore = "admin/ct-sde runs it under Intel SDE"]
     fn ct_sde_pbkdf2_hmac_sha256() {
-        use crate::low::{Sha256Pbkdf2, ct_sde};
+        use crate::low::ct_sde;
 
-        assert!(
-            Sha256Pbkdf2::new().is_some(),
-            "PBKDF2-HMAC-SHA256's own rounds"
-        );
         let seed = ct_sde::seed().to_le_bytes();
         let bytes = |n| seed.iter().cycle().take(n).copied().collect::<Vec<u8>>();
         let iterations = NonZeroU32::new(3).unwrap();
         for password_len in [16, 200] {
             let password = bytes(password_len);
             let secret = ct_sde::traced(|| Secret::new(&PBKDF2_HMAC_SHA256, &password));
-            assert!(matches!(&secret.0, Keyed::Rind(_)), "rind's loop");
+            let Keyed::Rind(rind) = &secret.0 else {
+                panic!("expected rind's loop");
+            };
+            let salt = b"salt";
+            {
+                let _entry = Entry::new_secret();
+                let mut first = rind.salted(salt);
+                first.update(&1u32.to_be_bytes());
+                assert!(
+                    rind.rounds(&first.finish(), iterations).is_some(),
+                    "expected the SHA-extension rounds"
+                );
+            }
             let mut key = [0u8; 40];
-            ct_sde::traced(|| secret.derive(iterations, b"salt", &mut key)).unwrap();
-            ct_sde::traced(|| secret.verify(iterations, b"salt", &key)).unwrap();
+            ct_sde::traced(|| secret.derive(iterations, salt, &mut key)).unwrap();
+            ct_sde::traced(|| secret.verify(iterations, salt, &key)).unwrap();
         }
     }
 

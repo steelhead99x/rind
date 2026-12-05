@@ -418,7 +418,8 @@ change to the trust base.
  finish_padded_spec,
  sha256_compress_blocks_avx2_spec,
  sha256_compress_blocks_shaext_spec,
- sha512_block_data_order_avx2_spec] -/
+ sha512_block_data_order_avx2_spec,
+ kdf.sha256_pbkdf2_rounds_spec] -/
 #guard_msgs in
 #print axioms kdf.derive_spec
 
@@ -431,7 +432,8 @@ change to the trust base.
  finish_padded_spec,
  sha256_compress_blocks_avx2_spec,
  sha256_compress_blocks_shaext_spec,
- sha512_block_data_order_avx2_spec] -/
+ sha512_block_data_order_avx2_spec,
+ kdf.sha256_pbkdf2_rounds_spec] -/
 #guard_msgs in
 #print axioms kdf.verify_spec
 

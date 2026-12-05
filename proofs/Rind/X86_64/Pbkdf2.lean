@@ -59,6 +59,42 @@ end
 
 /-! ## `Rind::block` -/
 
+private def RoundsResult (a : high.hmac.Algorithm) (P : List Byte)
+    (u : high.digest.Digest) (n : Nat) : Option high.digest.Digest → Prop
+  | none => True
+  | some t => outLen t.algorithm = tagLen a ∧
+      digestBytes t = (pbIter (hmacOf a) P n (digestBytes u, digestBytes u)).2
+
+private def Sha256RoundsCorrect : Prop :=
+  ∀ (P : List Byte) key (u : high.digest.Digest) (rounds : U32),
+    KeyOf .HMAC_SHA256 P (.Sha256 key) → outLen u.algorithm = tagLen .HMAC_SHA256 →
+    0 < rounds.val →
+    high.hmac.sha256_pbkdf2_rounds key u rounds ⦃ result =>
+      RoundsResult .HMAC_SHA256 P u rounds.val result ⦄
+
+-- BEGIN x86_64
+/-- Temporary contract for the SHA-extension PBKDF2 rounds wrapper. If
+available on this CPU, it returns the RFC 8018 XOR sum starting from the
+given 32-byte HMAC digest. The object-code proof remains in the quest. -/
+axiom sha256_pbkdf2_rounds_spec : Sha256RoundsCorrect
+-- END x86_64
+-- other: private theorem sha256_pbkdf2_rounds_spec : Sha256RoundsCorrect := by
+-- other:   intro P key u rounds _ _ _
+-- other:   simp [high.hmac.sha256_pbkdf2_rounds, RoundsResult]
+
+private theorem key_rounds_spec (a : high.hmac.Algorithm) (P : List Byte)
+    (k : high.hmac.Key) (hk : KeyOf a P k) (u : high.digest.Digest)
+    (hu : outLen u.algorithm = tagLen a) (rounds : U32) (hr : 0 < rounds.val) :
+    rind.x86_64.high.hmac.Key.pbkdf2_rounds k u rounds ⦃ result => RoundsResult a P u rounds.val result ⦄ := by
+  cases k with
+  | Sha256 key =>
+    have ha : a = .HMAC_SHA256 := hk.1
+    subst a
+    exact sha256_pbkdf2_rounds_spec P key u rounds hk hu hr
+  | Sha1 _ | Sha384 _ | Sha512 _ =>
+    simp [rind.x86_64.high.hmac.Key.pbkdf2_rounds, RoundsResult]
+
+
 /-- `S` with its bytes before `k` XORed with `N`'s. -/
 def xorUpTo (S N : List U8) (k : Nat) : List U8 :=
   S.mapIdx fun j x => if j < k then x ^^^ N[j]! else x
@@ -150,6 +186,37 @@ theorem digest_as_mut_spec (d : high.digest.Digest) :
     simp only [Slice.length] at hs'
     rw [← hs', this]
 
+private theorem rounds_spec (a : high.hmac.Algorithm) (P : List Byte)
+    (k : high.hmac.Key) (hk : KeyOf a P k) (u : high.digest.Digest)
+    (hu : outLen u.algorithm = tagLen a) (iterations : U32) (hi : 0 < iterations.val) :
+    high.pbkdf2.Rind.rounds k u iterations ⦃ result =>
+      RoundsResult a P u (iterations.val - 1) result ⦄ := by
+  let more := core.num.U32.wrapping_sub iterations 1#u32
+  have hn : more.val = iterations.val - 1 := by
+    rw [show more = core.num.U32.wrapping_sub iterations 1#u32 from rfl,
+      core.num.U32.wrapping_sub_val_eq]
+    have hlt : iterations.val < UScalar.size .U32 := by scalar_tac
+    have hs : 0 < UScalar.size .U32 := by scalar_tac
+    rw [show (1#u32 : U32).val = 1 from rfl,
+      show iterations.val + (UScalar.size .U32 - 1) =
+        (iterations.val - 1) + UScalar.size .U32 by omega, Nat.add_mod_right]
+    exact Nat.mod_eq_of_lt (by omega)
+  unfold high.pbkdf2.Rind.rounds
+  simp only [core.num.nonzero.NonZero.get, lift, bind_ok, core.num.nonzero.NonZero.new,
+    ← show more = core.num.U32.wrapping_sub iterations 1#u32 from rfl]
+  by_cases hz : more = 0#u32
+  · simp [hz, core.option.Option.Insts.CoreOpsTry_traitTry.branch,
+      core.option.Option.Insts.CoreOpsTry_traitFromResidualOptionNever.from_residual, RoundsResult]
+  · have hp : 0 < more.val := by
+      apply Nat.pos_of_ne_zero
+      intro he
+      apply hz
+      apply UScalar.eq_of_val_eq
+      simpa using he
+    simp only [hz, ite_false, bind_ok, core.option.Option.Insts.CoreOpsTry_traitTry.branch]
+    rw [← hn]
+    exact key_rounds_spec a P k hk u hu more hp
+
 /-- The iterations after `U_1`: `u` is the last `U_j` and `t` their sum. -/
 theorem block_loop_spec (a : high.hmac.Algorithm) (hr : RunsHmac a) (P : List Byte)
     (k : high.hmac.Key) (hk : KeyOf a P k) (c : Nat) (acc : List Byte × List Byte) :
@@ -226,7 +293,7 @@ theorem bv_toBEBytes (x : U32) :
 theorem block_spec (a : high.hmac.Algorithm) (hr : RunsHmac a) (P : List Byte)
     (k : high.hmac.Key) (hk : KeyOf a P k) (salt : List U8) (salted : high.hmac.Streaming)
     (hs : StreamOf a P salt salted) (hm : hmacBlock a + salt.length + 4 ≤ maxInput)
-    (iterations : core.num.nonzero.NonZero U32 core.num.niche_types.NonZeroU32Inner)
+    (iterations : core.num.nonzero.NonZero U32 core.num.niche_types.NonZeroU32Inner) (hi : 0 < iterations.val)
     (index : U32) :
     high.pbkdf2.Rind.block k salted iterations index ⦃ r =>
       outLen r.algorithm = tagLen a ∧
@@ -244,14 +311,18 @@ theorem block_spec (a : high.hmac.Algorithm) (hr : RunsHmac a) (P : List Byte)
     have : sl.val.length = 4 := by simp [hsl]
     simp only [List.length_append, this]; omega))
   rintro u ⟨hul, hub⟩
-  simp only [core.num.nonzero.NonZero.get, bind_ok]
   have hU1 : digestBytes u = pbU1 (hmacOf a) P (bv salt) index.val := by
     rw [hub, pbU1, bv_append, hsl, Array.val_to_slice, harr, bv_toBEBytes]
-  apply WP.spec_mono (block_loop_spec a hr P k hk iterations.val
-    (pbU1 (hmacOf a) P (bv salt) index.val, pbU1 (hmacOf a) P (bv salt) index.val) _ u u rfl
-    (by simp) (by simp) hul hul (by simp [pbIter, hU1]) (by simp [pbIter, hU1]))
-  rintro r ⟨hrl, hrb⟩
-  exact ⟨hrl, hrb⟩
+  apply WP.spec_bind (rounds_spec a P k hk u hul iterations hi)
+  intro result hresult
+  cases result with
+  | none =>
+    simp only [core.num.nonzero.NonZero.get, bind_ok]
+    exact block_loop_spec a hr P k hk iterations.val
+      (pbU1 (hmacOf a) P (bv salt) index.val, pbU1 (hmacOf a) P (bv salt) index.val) _ u u rfl
+      (by simp) (by simp) hul hul (by simp [pbIter, hU1]) (by simp [pbIter, hU1])
+  | some t =>
+    simpa [RoundsResult, hU1, pbT, WP.spec_ok] using hresult
 
 /-! ## The block iterator, `(1..=u32::MAX).zip((0..len).step_by(hash_len))` -/
 
@@ -348,7 +419,7 @@ theorem salted_spec (a : high.hmac.Algorithm) (hr : RunsHmac a) (P : List Byte)
 theorem derive_loop_spec (a : high.hmac.Algorithm) (hr : RunsHmac a) (P : List Byte)
     (k : high.hmac.Key) (hk : KeyOf a P k) (salt : List U8) (salted : high.hmac.Streaming)
     (hs : StreamOf a P salt salted) (hm : hmacBlock a + salt.length + 4 ≤ maxInput)
-    (iterations : core.num.nonzero.NonZero U32 core.num.niche_types.NonZeroU32Inner)
+    (iterations : core.num.nonzero.NonZero U32 core.num.niche_types.NonZeroU32Inner) (hi : 0 < iterations.val)
     (hash_len : Usize) (hhl : hash_len.val = tagLen a) (L : Nat)
     (hK : (L + tagLen a - 1) / tagLen a ≤ U32.max) (it : BlockIter) (out : Slice U8) (i' : Nat)
     (hz : ZipAt (tagLen a) L i' it) (hl : out.length = L)
@@ -382,7 +453,7 @@ theorem derive_loop_spec (a : high.hmac.Algorithm) (hr : RunsHmac a) (P : List B
     · simp only [WP.uncurry'] at ho
       obtain ⟨hidx, hoff, hlt, hz'⟩ := ho
       dsimp only
-      apply WP.spec_bind (block_spec a hr P k hk salt salted hs hm iterations idx)
+      apply WP.spec_bind (block_spec a hr P k hk salt salted hs hm iterations hi idx)
       rintro blk ⟨hbl, hbb⟩
       have hol : (Slice.len out).val = L := by rw [Slice.len_val]; exact hl
       step as ⟨i1, hi1⟩
@@ -475,7 +546,7 @@ theorem zipAt_start (L : Nat) (n : Usize) (len : Usize) (hl : len.val = L) :
 and at most `u32::MAX` blocks, and refuses any other. -/
 theorem rind_derive_spec (a : high.hmac.Algorithm) (hr : RunsHmac a) (P : List Byte)
     (k : high.hmac.Key) (hk : KeyOf a P k)
-    (iterations : core.num.nonzero.NonZero U32 core.num.niche_types.NonZeroU32Inner)
+    (iterations : core.num.nonzero.NonZero U32 core.num.niche_types.NonZeroU32Inner) (hi : 0 < iterations.val)
     (salt out : Slice U8) (hm : hmacBlock a + salt.length + 4 ≤ maxInput) :
     high.pbkdf2.Rind.derive k iterations salt out ⦃ r =>
       if 0 < out.length ∧ (out.length + tagLen a - 1) / tagLen a ≤ U32.max then
@@ -506,7 +577,7 @@ theorem rind_derive_spec (a : high.hmac.Algorithm) (hr : RunsHmac a) (P : List B
     simp only [h0, ↓reduceIte, bind_ok]
     have hz := zipAt_start out.length n (Slice.len out) (Slice.len_val out)
     rw [hnv] at hz
-    apply WP.spec_bind (derive_loop_spec a hr P k hk salt.val salted hs hm iterations n hnv
+    apply WP.spec_bind (derive_loop_spec a hr P k hk salt.val salted hs hm iterations hi n hnv
       out.length hc.2 _ out 0 hz rfl (by simp [blocksOut]))
     rintro r ⟨hrl, hrb⟩
     simp only [WP.spec_ok]
@@ -571,7 +642,7 @@ theorem verify_loop_spec (a : high.hmac.Algorithm) (hr : RunsHmac a)
     (P : List Byte) (k : high.hmac.Key) (hk : KeyOf a P k) (salt : List U8)
     (salted : high.hmac.Streaming) (hs : StreamOf a P salt salted)
     (hm : hmacBlock a + salt.length + 4 ≤ maxInput)
-    (iterations : core.num.nonzero.NonZero U32 core.num.niche_types.NonZeroU32Inner)
+    (iterations : core.num.nonzero.NonZero U32 core.num.niche_types.NonZeroU32Inner) (hi : 0 < iterations.val)
     (hash_len : Usize) (hhl : hash_len.val = tagLen a) (prev : Slice U8)
     (hK : (prev.length + tagLen a - 1) / tagLen a ≤ U32.max) (it : BlockIter) (i' : Nat)
     (equal : Bool) (hz : ZipAt (tagLen a) prev.length i' it)
@@ -603,7 +674,7 @@ theorem verify_loop_spec (a : high.hmac.Algorithm) (hr : RunsHmac a)
     · simp only [WP.uncurry'] at ho
       obtain ⟨hidx, hoff, hlt, hz'⟩ := ho
       dsimp only
-      apply WP.spec_bind (block_spec a hr P k hk salt salted hs hm iterations idx)
+      apply WP.spec_bind (block_spec a hr P k hk salt salted hs hm iterations hi idx)
       rintro blk ⟨hbl, hbb⟩
       have hol : (Slice.len prev).val = prev.length := Slice.len_val prev
       step as ⟨i1, hi1⟩
@@ -632,7 +703,7 @@ theorem verify_loop_spec (a : high.hmac.Algorithm) (hr : RunsHmac a)
 
 theorem rind_verify_spec (a : high.hmac.Algorithm) (hr : RunsHmac a)
     (P : List Byte) (k : high.hmac.Key) (hk : KeyOf a P k)
-    (iterations : core.num.nonzero.NonZero U32 core.num.niche_types.NonZeroU32Inner)
+    (iterations : core.num.nonzero.NonZero U32 core.num.niche_types.NonZeroU32Inner) (hi : 0 < iterations.val)
     (salt prev : Slice U8) (hm : hmacBlock a + salt.length + 4 ≤ maxInput) :
     high.pbkdf2.Rind.verify k iterations salt prev ⦃ r =>
       r = if prev.length < tagLen a ∨ ¬ (prev.length + tagLen a - 1) / tagLen a ≤ U32.max then
@@ -670,7 +741,7 @@ theorem rind_verify_spec (a : high.hmac.Algorithm) (hr : RunsHmac a)
     simp only [h0, ↓reduceIte, bind_ok]
     have hz := zipAt_start prev.length n (Slice.len prev) hlv
     rw [hnv] at hz
-    apply WP.spec_bind (verify_loop_spec a hr P k hk salt.val salted hsd hm iterations n hnv
+    apply WP.spec_bind (verify_loop_spec a hr P k hk salt.val salted hsd hm iterations hi n hnv
       prev hc _ 0 true hz (by simp [blocksOut]))
     intro eq heq
     simp only [low.ct.into_public, bind_ok, ← pbkdf2_eq] at heq ⊢
@@ -691,7 +762,7 @@ theorem rind_verify_spec (a : high.hmac.Algorithm) (hr : RunsHmac a)
 least one and at most `u32::MAX` blocks, and refuses any other. -/
 theorem derive_spec (a : high.hmac.Algorithm) (hr : RunsHmac a) (P : List Byte)
     (k : high.hmac.Key) (hk : KeyOf a P k)
-    (iterations : core.num.nonzero.NonZero U32 core.num.niche_types.NonZeroU32Inner)
+    (iterations : core.num.nonzero.NonZero U32 core.num.niche_types.NonZeroU32Inner) (hi : 0 < iterations.val)
     (salt out : Slice U8) (hm : hmacBlock a + salt.length + 4 ≤ maxInput) :
     high.pbkdf2.Secret.derive (.Rind k) iterations salt out ⦃ r =>
       if 0 < out.length ∧ (out.length + tagLen a - 1) / tagLen a ≤ U32.max then
@@ -699,13 +770,13 @@ theorem derive_spec (a : high.hmac.Algorithm) (hr : RunsHmac a) (P : List Byte)
           bv r.2.val = pbkdf2 (hmacOf a) (tagLen a) P (bv salt.val) iterations.val out.length
       else r = (.Err .WrongLength, out) ⦄ := by
   unfold high.pbkdf2.Secret.derive
-  exact rind_derive_spec a hr P k hk iterations salt out hm
+  exact rind_derive_spec a hr P k hk iterations hi salt out hm
 
 /-- `Secret::verify` on rind's loop accepts exactly PBKDF2's output, of at
 least the tag's length and at most `u32::MAX` blocks. -/
 theorem verify_spec (a : high.hmac.Algorithm) (hr : RunsHmac a)
     (P : List Byte) (k : high.hmac.Key) (hk : KeyOf a P k)
-    (iterations : core.num.nonzero.NonZero U32 core.num.niche_types.NonZeroU32Inner)
+    (iterations : core.num.nonzero.NonZero U32 core.num.niche_types.NonZeroU32Inner) (hi : 0 < iterations.val)
     (salt prev : Slice U8) (hm : hmacBlock a + salt.length + 4 ≤ maxInput) :
     high.pbkdf2.Secret.verify (.Rind k) iterations salt prev ⦃ r =>
       r = if prev.length < tagLen a ∨ ¬ (prev.length + tagLen a - 1) / tagLen a ≤ U32.max then
@@ -714,6 +785,6 @@ theorem verify_spec (a : high.hmac.Algorithm) (hr : RunsHmac a)
           prev.length then .Ok ()
       else .Err .BadSignature ⦄ := by
   unfold high.pbkdf2.Secret.verify
-  exact rind_verify_spec a hr P k hk iterations salt prev hm
+  exact rind_verify_spec a hr P k hk iterations hi salt prev hm
 
 end rind.x86_64.kdf

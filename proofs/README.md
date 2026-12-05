@@ -68,6 +68,7 @@ Every Lean file that declares an `axiom`, by the source it restates; no file hol
 
 | Restates | Files under `proofs/Rind/` | Checked |
 |---|---|---|
+| temporary correctness contract for the x86_64 PBKDF2-HMAC-SHA256 SHA-extension rounds | `X86_64/Pbkdf2` | Rust dispatch is quote-checked and the routine is tested differentially and with Intel SDE; its HOL Light proof and object-code binding remain in the PBKDF2 rounds quest |
 | s2n-bignum's HOL Light theorems of its assembly, and rind's own of code it runs | `Aarch64/S2nBignum`, `X86_64/S2nBignum` | published proofs, and rind's in `proofs/hol-light/`, which `admin/prove hol-light` checks; `admin/prove bytes` checks rind's build emits the code they are about |
 | s2n-bignum's HOL Light theorems of its ML-KEM routines, and mlkem-native's of its compression routines | `Aarch64/MlKemRoutines` | published proofs; `admin/prove bytes` checks rind's build emits the code they are about, and `admin/prove` that the tables rind passes are s2n-bignum's |
 | pyca/verified-garbage's Lean theorems of its assembly | `Aarch64/VgAesGcm`, `Aarch64/VgChaCha20`, `Aarch64/VgChaCha20Poly1305`, `Aarch64/VgChaCha20Poly1305Ct`, `Aarch64/VgMlKem`, `Aarch64/VgP256`, `Aarch64/VgP384`, `Aarch64/VgPbkdf2`, `Aarch64/VgSha512`, `X86_64/VgChaCha20`, `X86_64/VgChaCha20Poly1305`, `X86_64/VgCurve25519`, `X86_64/VgHmac`, `X86_64/VgMlKem`, `X86_64/VgMlKem768Ct`, `X86_64/VgP256`, `X86_64/VgP384`, `X86_64/VgRsa` | published proofs; `admin/vg-binding` checks each axiom cites the theorem of its routine, and `admin/vg-bytes` that rind runs that routine's bytes |
@@ -1323,9 +1324,12 @@ and RFC 8018 as `Rind/HashSpec.lean` transliterates them:
   `kdf.prk_new_fill` (`Rind/X86_64/Hkdf.lean`): HKDF's extract and expand,
   and expand from a PRK loaded from bytes;
 - `kdf.derive_spec`, `kdf.verify_spec` (`Rind/X86_64/Pbkdf2.lean`): PBKDF2's
-  `Secret::derive` and `Secret::verify` on rind's loop, but not yet
-  PBKDF2-HMAC-SHA256's own rounds on the SHA extensions
-  (`low::x86_64::sha256::sha256_pbkdf2_rounds_shaext`);
+  `Secret::derive` and `Secret::verify` through rind's dispatch. On x86_64
+  the SHA-extension path uses the temporary RFC 8018 contract
+  `kdf.sha256_pbkdf2_rounds_spec`; the object-code proof remains in the
+  [PBKDF2 rounds quest](/quest/m2/speed/pbkdf2-sha256-x86-rounds.md). The proof
+  takes the positive iteration count that Rust's `NonZeroU32` guarantees and
+  the translation erases;
 - `kdf.secret_new_spec`, `kdf.secret_derive_spec`, `kdf.secret_verify_spec`
   (`Rind/Aarch64/Pbkdf2Vg.lean`, aarch64 only): `Secret::new`, which keys
   pyca/verified-garbage's routine through `mid::pbkdf2_vg`, keeping HMAC's

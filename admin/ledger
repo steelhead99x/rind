@@ -38,6 +38,11 @@ LINK = "proofs/README.md#tcb--axiom-ledger"
 # The first group that matches a file takes it.
 GROUPS = [
     (
+        r"X86_64/Pbkdf2\.lean",
+        "temporary correctness contract for the x86_64 PBKDF2-HMAC-SHA256 SHA-extension rounds",
+        "Rust dispatch is quote-checked and the routine is tested differentially and with Intel SDE; its HOL Light proof and object-code binding remain in the PBKDF2 rounds quest",
+    ),
+    (
         r"(X86_64|Aarch64)/S2nBignum\.lean",
         "s2n-bignum's HOL Light theorems of its assembly, and rind's own of code it runs",
         "published proofs, and rind's in `proofs/hol-light/`, which `admin/prove hol-light` checks; `admin/prove bytes` checks rind's build emits the code they are about",

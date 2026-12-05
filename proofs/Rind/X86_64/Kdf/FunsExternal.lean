@@ -16,6 +16,16 @@ def core.num.niche_types.NonZeroU32Inner.Insts.CoreCloneClone.clone
     (x : core.num.niche_types.NonZeroU32Inner) : Result core.num.niche_types.NonZeroU32Inner :=
   ok x
 
+/-- `NonZeroU32::new` returns the argument exactly when it is nonzero. -/
+def core.num.nonzero.NonZero.new
+    (_ : core.num.nonzero.ZeroablePrimitive Std.U32 core.num.niche_types.NonZeroU32Inner)
+    (x : Std.U32) : Result (Option (core.num.nonzero.NonZero Std.U32
+      core.num.niche_types.NonZeroU32Inner)) :=
+  ok (if x = 0#u32 then none else some x)
+
+/-- PBKDF2 calls HMAC's hand-modelled rounds dispatch. -/
+abbrev high.hmac.Key.pbkdf2_rounds := rind.x86_64.high.hmac.Key.pbkdf2_rounds
+
 /-- `NonZero::get`. -/
 def core.num.nonzero.NonZero.get {T Inner : Type}
     (_ : core.num.nonzero.ZeroablePrimitive T Inner) (x : core.num.nonzero.NonZero T Inner) :
