@@ -384,7 +384,7 @@ fn config_flag(
         b"1" | b"yes" | b"YES" | b"true" | b"TRUE" | b"on" | b"ON" => Ok(true),
         b"0" | b"no" | b"NO" | b"false" | b"FALSE" | b"off" | b"OFF" => Ok(false),
         other => Err(format!(
-            "{name:?} must be 1, yes, true, or on, or 0, no, false, or off, in the rind section, not {:?}",
+            "{name:?} must be 1, yes, true, or on, or 0, no, false, or off, each in lower or upper case, in the rind section, not {:?}",
             String::from_utf8_lossy(other)
         )),
     }
