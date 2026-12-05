@@ -900,6 +900,7 @@ step() {
             files 'sh/*.sh' 'admin/hw/*.sh'
             run xargs -0 shellcheck <"$listed"
             run bash sh/test-dispatch.sh
+            run bash sh/test-armv7-tiers.sh
             ;;
         check:toolchain) run sh/toolchain.sh --self-test ;;
         check:nix)
