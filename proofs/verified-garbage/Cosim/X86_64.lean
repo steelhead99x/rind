@@ -153,6 +153,7 @@ def single (line : String) : List Instr := Id.run do
     c := c ++ [.lfence, .vop .vzeroupper]
   | [o] =>
     c := c ++ (r32 o).map .bswap32 ++ (r64 o).map .bswap ++ (r64 o).map .mul ++ (r64 o).map .callr
+    c := c ++ (mem "QWORD" o).map .callm
     c := c ++ (mem "DWORD" o).map .stmxcsr ++ (mem "DWORD" o).map .ldmxcsr
     c := c ++ (r64 o).map (.push [·]) ++ (r64 o).map (.pop · 1)
   | [d, s] =>
@@ -299,7 +300,9 @@ def single (line : String) : List Instr := Id.run do
 
 /-- The instructions a group of lines can be: a single line's, or a masked
 move with the `kmov` before it, or `vpcmpuw` with the `kmovd` after it, or
-a frame's pushes or pops. -/
+a masked `vpaddq` with the `kmovw` before it, or `vpcmpuq` with the `kmovw`
+after it, each of these two with the `kxorw` that clears `k1` last, or a
+frame's pushes or pops. -/
 def candidates (lines : List String) : List Instr :=
   let raw : List Instr := match lines with
     | [l] => single l
@@ -331,6 +334,23 @@ def candidates (lines : List String) : List Instr :=
           | _ => []
         | _ => []
       masked ++ cmp ++ frames lines
+    | [a, b, "kxorw k1, k1, k1"] =>
+      let vy := named vregs VReg.yname
+      let three : List Instr := match a.splitOn ", ", b.splitOn ", " with
+        -- `vpcmpuq k1, ymm1, ymm2, 6`, `kmovw edx, k1`.
+        | ["vpcmpuq k1", s1, s2, _], [d, "k1"] => do
+          let s1 ← vy s1; let s2 ← vy s2
+          let d ← named regs Reg.name32 ((d.drop "kmovw ".length).toString)
+          let gt ← bools
+          [.evCmpUq gt d s1 s2]
+        -- `kmovw k1, edx`, `vpaddq ymm1 {k1}, ymm2, ymm3`.
+        | ["kmovw k1", r], [d, s1, s2] => do
+          let r ← named regs Reg.name32 r
+          let d ← vy (((d.drop "vpaddq ".length).toString.dropEnd " {k1}".length).toString)
+          let s1 ← vy s1; let s2 ← vy s2
+          [.evMaskAddQ r d s1 s2]
+        | _, _ => []
+      three ++ frames lines
     | _ => frames lines
   raw.filter (·.asm == lines)
 where
@@ -346,7 +366,8 @@ where
 /-! ## States -/
 
 /-- What the runner loads and stores: the general-purpose registers (in
-`regs`' order), CF, ZF, SF and OF, MXCSR, `zmm0`–`zmm31`, and the data. -/
+`regs`' order), CF, ZF, SF and OF, MXCSR, `zmm0`–`zmm31`, `k0`–`k7`, which
+VG's model lacks and only rind's compares, and the data. -/
 structure Img where
   gpr : Array (BitVec 64)
   cf : Bool
@@ -355,9 +376,10 @@ structure Img where
   of : Bool
   mxcsr : BitVec 32
   zmm : Array (BitVec 512)
+  k : Array (BitVec 64)
   data : ByteArray
 
-def stateLen : Nat := 16 * 8 + 4 + 4 + 32 * 64 + dataLen
+def stateLen : Nat := 16 * 8 + 4 + 4 + 32 * 64 + 8 * 8 + dataLen
 
 def Img.encode (i : Img) : ByteArray := Id.run do
   let mut b := ByteArray.emptyWithCapacity stateLen
@@ -367,6 +389,8 @@ def Img.encode (i : Img) : ByteArray := Id.run do
   b := pushLE b fl 4
   b := pushBV b i.mxcsr
   for v in i.zmm do
+    b := pushBV b v
+  for v in i.k do
     b := pushBV b v
   return b ++ i.data
 
@@ -392,7 +416,8 @@ def Img.state (i : Img) (ret : Nat := 0) : State :=
     syms := fun _ => 0 }
 
 /-- The image of the model's state `s`, and which of its flags are defined
-(bit 0 CF, 1 ZF, 2 SF, 3 OF). -/
+(bit 0 CF, 1 ZF, 2 SF, 3 OF); the opmask registers 0, as the model has none,
+and the runner compares them only where bit 4 says. -/
 def ofState (s : State) : Img × Nat :=
   let flag (f : Option Bool) := f.getD false
   let mask := (if s.cf.isSome then 1 else 0) + (if s.zf.isSome then 2 else 0) +
@@ -406,6 +431,7 @@ def ofState (s : State) : Img × Nat :=
      cf := flag s.cf, zf := flag s.zf, sf := flag s.sf, of := flag s.of
      mxcsr := s.mxcsr
      zmm := xregs.toArray.map s.zmm ++ hregs.toArray.map fun r => s.zmmHiH r ++ s.ymmH r
+     k := Array.replicate 8 0
      data }, mask)
 
 def randomImg : Gen Img := do
@@ -415,11 +441,14 @@ def randomImg : Gen Img := do
   let mut zmm := #[]
   for _ in [0:32] do
     zmm := zmm.push (← bits 512)
+  let mut k := #[]
+  for _ in [0:8] do
+    k := k.push (← val64)
   -- Within the window, so a push, a call or a stack access stays in it.
   gpr := gpr.set! (Reg.idx .rsp) (BitVec.ofNat 64 (windowBase + windowLen / 2 + 8 * (← below 16) - 64))
   return { gpr, cf := ← bool, zf := ← bool, sf := ← bool, of := ← bool
            mxcsr := BitVec.ofNat 32 ((← below 65536))
-           zmm, data := ← bytes dataLen }
+           zmm, k, data := ← bytes dataLen }
 
 def Img.setReg (i : Img) (r : Reg) (v : Nat) : Img := { i with gpr := i.gpr.set! r.idx (BitVec.ofNat 64 v) }
 
@@ -541,14 +570,22 @@ def branchCase (c : Cond) : Gen (Option (Img × Bool)) := do
   return (eval c img.state).map (img, ·)
 
 /-- A case of a call, from `code` at `insnAddr` to `targetAddr`, where a
-`ret` returns; `r` holds the target of an indirect call. -/
-def callCase (code : ByteArray) (r : Option Reg) : Gen (Option (Img × Img)) := do
+`ret` returns; `i`, an indirect call, reads the target from a register
+(`callr`) or from memory (`callm`). -/
+def callCase (code : ByteArray) (i : Option Instr) : Gen (Option (Img × Img)) := do
   let mut img ← randomImg
-  if let some r := r then
-    img := img.setReg r targetAddr
+  match i with
+  | some (.callr r) => img := img.setReg r targetAddr
+  | some (.callm m) =>
+    -- An operand at `rsp` keeps `randomImg`'s stack pointer, inside the
+    -- window with room for the return address the call pushes.
+    if m.base != .rsp || m.index.isSome then
+      img ← placeMem img m
+    img := img.poke (img.state.ea m).toNat targetAddr 8
+  | _ => pure ()
   let s := img.state (insnAddr + code.size)
-  if let some r := r then
-    if icall (.callr r) s != some (BitVec.ofNat 64 targetAddr) then return none
+  if let some i := i then
+    if icall i s != some (BitVec.ofNat 64 targetAddr) then return none
   let some s₁ := call s | return none
   let some s' := ret s₁ s₁ | return none
   return some (img, (ofState s').1)
@@ -594,10 +631,10 @@ def blocks (kind : String) (lines : List String) (code : ByteArray) (n : Nat) :
     if cs.isEmpty then return .error s!"{text}: no instruction of the model prints as this"
     let mut out := []
     for i in cs do
-      if let .callr r := i then
+      if i matches .callr _ | .callm _ then
         let mut cases := #[]
         for _ in [0:n] do
-          let some (img, o) ← callCase code r | return .error s!"{text}: the model's call faults"
+          let some (img, o) ← callCase code i | return .error s!"{text}: the model's call faults"
           cases := cases.push (caseBytes img o false 15)
         out := out ++ [({ text := text ++ "; ret", kind := .call, code, cases }, [])]
         continue

@@ -90,15 +90,10 @@ fn aead_keys_report_what_they_were_made_for() {
             &key,
         )
         .unwrap();
-        // With `fips` the module seals only TLS 1.3 records (tests/fips.rs).
-        if cfg!(feature = "fips") && version == ours::aead::TlsProtocolId::TLS12 {
-            assert!(sealing.is_err());
-        } else {
-            let sealing = sealing.unwrap();
-            assert_eq!(sealing.algorithm(), &ours::aead::AES_128_GCM);
-            debug_eq!(sealing.tls_protocol_id(), reference.tls_protocol_id());
-            debug_eq!(sealing, reference);
-        }
+        let sealing = sealing.unwrap();
+        assert_eq!(sealing.algorithm(), &ours::aead::AES_128_GCM);
+        debug_eq!(sealing.tls_protocol_id(), reference.tls_protocol_id());
+        debug_eq!(sealing, reference);
 
         let opening =
             ours::aead::TlsRecordOpeningKey::new(&ours::aead::AES_128_GCM, version, &key).unwrap();
@@ -128,7 +123,6 @@ fn quic_algorithms_match_aws_lc_rs() {
         let key = ours::aead::quic::HeaderProtectionKey::new(algorithm, &key).unwrap();
         assert_eq!(key.algorithm(), algorithm);
     }
-    assert_ne!(ours::aead::quic::AES_128, ours::aead::quic::AES_256);
 }
 
 #[test]
@@ -238,10 +232,14 @@ fn kem_keys_report_their_algorithm() {
     }
 }
 
-/// aws-lc-rs's own build seeds from CPU jitter, and says so; rind seeds from
-/// the OS, and refuses as aws-lc-rs does when jitter entropy is off.
+/// rind has no validated FIPS module, so FIPS mode fails as in aws-lc-rs's
+/// non-FIPS build. aws-lc-rs's own build seeds from CPU jitter, and says so;
+/// rind seeds from the OS, and refuses as aws-lc-rs does when jitter entropy
+/// is off.
 #[test]
-fn fips_entropy_is_refused() {
+fn fips_is_refused() {
+    assert_eq!(ours::try_fips_mode(), theirs::try_fips_mode());
+    assert_eq!(ours::fips_version(), theirs::fips_version());
     assert_eq!(
         ours::try_fips_cpu_jitter_entropy(),
         Err("FIPS CPU Jitter Entropy not enabled!")

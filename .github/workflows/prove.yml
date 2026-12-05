@@ -187,16 +187,16 @@ jobs:
   # sh/release-proved.sh reads. Two pushes that overlap and both lack a key
   # both check it, rare now that keys change only with the proven code.
   #
-  # aarch64's proofs took 2799 s on an Intel Core Ultra 7 270K, 2602 s of
-  # them in `bn_mul_mont`, whose 4x path's two column-step lemmas take 930 s
-  # each. GitHub's runners took 1.2 to 2.1 times as long as that machine on
-  # the other aarch64 proofs, so the job can run about 100 minutes with the
-  # build.
+  # aarch64's proofs took 4505 s on an AMD Ryzen 9 9950X shared with other
+  # work, 3559 s of them in the three ML-DSA multiply-accumulate blocks. The
+  # rest took 946 s there and 1078 s on GitHub's runner. The runners took up
+  # to 1.8 times as long as that machine on x86_64's proofs, so the job can
+  # run about 150 minutes with the build.
   hol-light-aarch64:
     needs: [select, keys]
     if: ${{ !cancelled() && (!inputs.jobs || contains(fromJSON(needs.select.outputs.jobs || '[]'), 'hol-light-aarch64')) && needs.keys.outputs.hit-hol-light-aarch64 != 'true' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 150
+    timeout-minutes: 210
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -209,14 +209,17 @@ jobs:
           check: hol-light aarch64
           key: ${{ needs.keys.outputs.hol-light-aarch64 }}
 
-  # x86_64's proofs took 2227 s on an Intel Core Ultra 7 270K Plus, 734 s of
-  # them in the AVX2 SHA-256, so at up to 2.1 times as long the job can run
-  # about 80 minutes with the build.
+  # x86_64's proofs took 6652 s on an AMD Ryzen 9 9950X shared with other
+  # work, 4112 s of them in the three ML-DSA multiply-accumulate blocks. The
+  # rest took 2540 s there and 3363 s and 4541 s on GitHub's runners. The
+  # ML-DSA pointwise product, added since, took 392 s alone on that machine,
+  # so at up to 1.8 times as long the job can run about 230 minutes with the
+  # build.
   hol-light-x86_64:
     needs: [select, keys]
     if: ${{ !cancelled() && (!inputs.jobs || contains(fromJSON(needs.select.outputs.jobs || '[]'), 'hol-light-x86_64')) && needs.keys.outputs.hit-hol-light-x86_64 != 'true' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 300
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -334,6 +337,10 @@ jobs:
     if: ${{ !cancelled() && (!inputs.jobs || contains(fromJSON(needs.select.outputs.jobs || '[]'), 'lean')) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 90
+    env:
+      # Three Lake workers saved 1.7 GiB at the peak of the module build.
+      # Kernel replay fits admin/prove's four-worker default.
+      RIND_PROVE_BUILD_THREADS: "3"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

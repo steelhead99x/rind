@@ -42,8 +42,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: ./.github/actions/just
       - uses: ./.github/actions/nix
 
       - name: clippy
-        run: just powerset
+        run: nix develop --command sh/powerset.sh

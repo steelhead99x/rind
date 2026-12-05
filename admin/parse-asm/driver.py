@@ -570,7 +570,6 @@ class RustDriver:
         return_map=[],
         return_value=None,
         assertions=[],
-        allow_inline=False,
         func_attrs="",
         hoist=None,
         several_exits=False,
@@ -584,7 +583,6 @@ class RustDriver:
             return_map=return_map,
             return_value=return_value,
             assertions=assertions,
-            allow_inline=allow_inline,
             func_attrs=func_attrs,
             hoist=hoist,
             several_exits=several_exits,
@@ -673,7 +671,6 @@ class RustFormatter(Dispatcher):
         return_map=[],
         return_value=None,
         assertions=[],
-        allow_inline=False,
         func_attrs="",
         hoist=None,
         several_exits=False,
@@ -688,7 +685,6 @@ class RustFormatter(Dispatcher):
             return_map,
             rust_decl,
             return_value,
-            allow_inline,
             hoist,
             assertions,
             func_attrs,
@@ -911,7 +907,6 @@ use crate::low::macros::*;
                     return_map,
                     rust_decl,
                     return_value,
-                    allow_inline,
                     hoist,
                     assertions,
                     func_attrs,
@@ -946,10 +941,7 @@ use crate::low::macros::*;
 
                 # LLVM costs inline assembly as free, so it would copy a
                 # routine of thousands of instructions into every caller.
-                # `allow_inline` is for a routine called in a hot loop whose
-                # call costs more than its copies.
-                if not allow_inline:
-                    print("#[inline(never)]", file=self.output)
+                print("#[inline(never)]", file=self.output)
 
                 # A precondition that adds or multiplies slice lengths.
                 if any(re.search(r" [-+*] ", a) for a in assertions):
@@ -1352,11 +1344,6 @@ ABI_ARGS = {
     "bignum_mux": ["1", "&mut [0; 4]", "&[1; 4]", "&[2; 4]"],
     "bignum_negmodinv": ["&mut [0; 4]", "&[u64::MAX; 4]"],
     "bignum_optsub": ["&mut [0; 4]", "&[1; 4]", "&[2; 4]", "1"],
-    "mlkem_rej_uniform_vartime": [
-        None,
-        "&[0x55; 168]",
-        "&super::mlkem::MLKEM_REJ_UNIFORM_TABLE",
-    ],
     "mldsa_rej_uniform_vartime": [
         None,
         "&[0x55; 840]",

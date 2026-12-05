@@ -285,8 +285,8 @@ mod tests {
 
     /// The digest of a secret `message`, padded as `Sha512State` pads it.
     fn hash(message: &[u8]) -> [u8; 64] {
-        let message = message.to_vec();
-        ct::secret_slice(&message);
+        let mut message = message.to_vec();
+        ct::secret_slice(&mut message);
         let bits = (message.len() as u128).checked_mul(8).unwrap();
         let (blocks, rest) = crate::low::split_tail::<128, 16>(&message);
         let mut state = IV;
@@ -353,7 +353,7 @@ mod tests {
         // all-zero and all-one states and blocks, against the rolled loop and
         // the backend's own compression. A run's split must not matter.
         for case in 0..16u64 {
-            let state: [u64; 8] = core::array::from_fn(|i| match case {
+            let mut state: [u64; 8] = core::array::from_fn(|i| match case {
                 0 => 0,
                 1 => u64::MAX,
                 _ => {
@@ -362,13 +362,13 @@ mod tests {
                         ^ i as u64
                 }
             });
-            let blocks: [u8; 128 * 5] = core::array::from_fn(|i| match case {
+            let mut blocks: [u8; 128 * 5] = core::array::from_fn(|i| match case {
                 0 => 0,
                 1 => 0xff,
                 _ => (i as u64).wrapping_mul(197).wrapping_add(case) as u8,
             });
-            ct::secret_slice(&state);
-            ct::secret_slice(&blocks);
+            ct::secret_slice(&mut state);
+            ct::secret_slice(&mut blocks);
             let mut whole = state;
             sha512::sha512_compress_blocks(&mut whole, &blocks);
             let mut split = state;

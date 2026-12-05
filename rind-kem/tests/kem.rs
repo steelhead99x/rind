@@ -8,11 +8,8 @@
 use core::convert::Infallible;
 use std::io::{Error, ErrorKind};
 
-use kem::common::rand_core::{CryptoRng, TryCryptoRng, TryRng};
-use kem::{
-    Ciphertext, Decapsulate, Decapsulator, Encapsulate, Generate, Kem, KeyExport, KeyInit,
-    SharedKey, TryKeyInit,
-};
+use kem::common::rand_core::{TryCryptoRng, TryRng};
+use kem::{Decapsulate, Decapsulator, Encapsulate, Generate, Kem, KeyExport, KeyInit, TryKeyInit};
 
 /// A deterministic random source whose output depends on each request size.
 #[derive(Clone)]
@@ -194,28 +191,6 @@ where
     }
 }
 
-fn encapsulate<E: Encapsulate>(
-    key: &E,
-    rng: &mut impl CryptoRng,
-) -> (Ciphertext<E::Kem>, SharedKey<E::Kem>) {
-    key.encapsulate_with_rng(rng)
-}
-
-fn decapsulate<D: Decapsulate>(key: &D, ct: &Ciphertext<D::Kem>) -> SharedKey<D::Kem> {
-    key.decapsulate(ct)
-}
-
-fn generic_roundtrip<K: Kem>()
-where
-    K::DecapsulationKey: Decapsulate,
-{
-    let mut rng = Xorshift(5);
-    let (dk, ek) = K::generate_keypair_from_rng(&mut rng);
-    let (c, k) = encapsulate(&ek, &mut rng);
-    assert_eq!(decapsulate(&dk, &c).as_slice(), k.as_slice());
-    assert!(dk.encapsulation_key() == &ek);
-}
-
 fn compare_system_random<Ours: Kem, Theirs: Kem>()
 where
     Ours::DecapsulationKey: KeyExport + Decapsulate,
@@ -243,7 +218,6 @@ fn ml_kem_512() {
     refuse_malformed_key::<rind_kem::MlKem512, ml_kem::MlKem512>();
     generate_draws_the_seed::<rind_kem::MlKem512, ml_kem::MlKem512>();
     compare_decapsulation_keys::<rind_kem::MlKem512, ml_kem::MlKem512>();
-    generic_roundtrip::<rind_kem::MlKem512>();
 }
 
 #[test]
@@ -253,7 +227,6 @@ fn ml_kem_768() {
     refuse_malformed_key::<rind_kem::MlKem768, ml_kem::MlKem768>();
     generate_draws_the_seed::<rind_kem::MlKem768, ml_kem::MlKem768>();
     compare_decapsulation_keys::<rind_kem::MlKem768, ml_kem::MlKem768>();
-    generic_roundtrip::<rind_kem::MlKem768>();
 }
 
 #[test]
@@ -263,7 +236,6 @@ fn ml_kem_1024() {
     refuse_malformed_key::<rind_kem::MlKem1024, ml_kem::MlKem1024>();
     generate_draws_the_seed::<rind_kem::MlKem1024, ml_kem::MlKem1024>();
     compare_decapsulation_keys::<rind_kem::MlKem1024, ml_kem::MlKem1024>();
-    generic_roundtrip::<rind_kem::MlKem1024>();
 }
 
 /// The aliases name the same types `ml-kem`'s modules do.

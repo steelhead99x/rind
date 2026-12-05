@@ -1,6 +1,6 @@
 [package]
 name = "rind-dart"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2024"
 repository = "https://github.com/kixel-ai/rind"
 license = "Apache-2.0 OR ISC OR MIT-0"
@@ -19,7 +19,7 @@ name = "rind_dart"
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-rind = { version = "0.4.0", path = "../rind" }
+rind = { version = "0.5.0", path = "../rind" }
 
 [dev-dependencies]
 # Requests reach valgrind only once `rind/__ctgrind` turns on crabgrind's default

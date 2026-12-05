@@ -220,3 +220,4 @@ pub(crate) mod sha512;
 mod sha_tail;
 pub(crate) mod vg;
 pub(crate) mod vpaes_x86_64;
+pub(crate) mod word_recip;

@@ -397,12 +397,13 @@ impl GhashTableAvx512 {
     pub(crate) fn new(h: u128, hw: HaveAesHardware, token: HaveAvx512ForAesGcm) -> Self {
         let vaes = VaesKernel::avx512(h, token);
         let clmul = ClmulTable::from_powers(vaes.powers(), hw);
-        let vg = LazyVgKey::new(token);
+        let zen5 = token.is_zen5();
+        let vg = zen5.then(|| LazyVgKey::with(token.vg_anywhere()));
         Self {
             clmul,
             vaes,
-            kernel_from: token.kernel_minimum(),
             vg,
+            zen5,
             token,
         }
     }

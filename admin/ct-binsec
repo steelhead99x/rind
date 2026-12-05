@@ -159,6 +159,31 @@ CONTRACTS = {
     },
 }
 
+# The Linux release bytes of this naked function implement GhashNeon.prog
+# (admin/prove lean). GhashNeonCt proves its trace depends only on its
+# pointers, byte count, and public machine addresses. The Rust wrapper
+# supplies a positive whole-block count. Exercise the same input walk and
+# loop condition, then mark the whole accumulator secret. The remaining
+# written vector registers are caller-saved. gdb runs real GHASH to collect
+# the native declassifications. See UPSTREAM.md, "BINSEC stalls on aws-lc's
+# NEON GHASH".
+GHASH = "rind::low::aarch64::ghash_neon_armv8::gcm_ghash_neon"
+GHASH_STUB = """
+replace {addr:#x} (xi, htable, input, len) by
+  libc_i := uext64 @[htable]
+  ghash_byte<8> := @[input]
+  libc_i := 16
+  while libc_i <> len do
+    ghash_byte := @[input + libc_i]
+    libc_i := libc_i + 16
+  end
+  for i<64> in 0 to 15 do
+    @[xi + i] := secret
+  end
+  return
+end
+"""
+
 # glibc picks each of these for the runner's CPU, such as an EVEX one with
 # AVX-512, a TSX one that runs `xtest`, or aarch64's SVE one, which BINSEC
 # cannot decode, so the script replaces whichever it picked with a byte loop,
@@ -619,7 +644,8 @@ def dump(exe, name, target, tmp, env):
     core = os.path.join(tmp, "core")
     script = os.path.join(tmp, "dump.py")
     with open(script, "w") as f:
-        f.write("CORE = {!r}\nSYMBOLS = {!r}\nGOT = {!r}\nCONTRACTS = {!r}\n".format(core, SYMBOLS, got, contracts) + GDB)
+        native_stubs = {n: a for n, a in contracts.items() if n != GHASH}
+        f.write("CORE = {!r}\nSYMBOLS = {!r}\nGOT = {!r}\nCONTRACTS = {!r}\n".format(core, SYMBOLS, got, native_stubs) + GDB)
     cmd = ["gdb", "-batch", "-nx", "-x", script, "--args", exe]
     cmd += ["--ignored", "--exact", name, "--test-threads=1", "-q"]
     # The tests that force a routine in `CONTRACTS` refuse to run without
@@ -646,10 +672,13 @@ def dump(exe, name, target, tmp, env):
 
 
 def contract_stubs(target, addrs):
-    """The stub of each routine in `CONTRACTS`, at its address in `addrs`."""
+    """The leakage stubs at their addresses in the core."""
     word = WORD[arch(target)]
     out = ""
     for name, addr in sorted(addrs.items()):
+        if name == GHASH:
+            out += GHASH_STUB.format(addr=addr)
+            continue
         count, outputs, leaked = CONTRACTS[arch(target)][name]
         args = ["vg{}".format(i) for i in range(count)]
         out += "\nreplace {:#x} ({}) by\n".format(addr, ", ".join(args))
@@ -669,7 +698,7 @@ def contract_stubs(target, addrs):
 
 
 def contract_offsets(exe, target):
-    """The address in the test binary of each routine in `CONTRACTS`, by
+    """The address in the test binary of each routine with a leakage stub, by
     name: every one, or none in a build that holds none, such as the portable
     backend's. A build that holds only some has renamed the rest."""
     names = CONTRACTS.get(arch(target), {})
@@ -682,6 +711,12 @@ def contract_offsets(exe, target):
             found[m[2]] = int(m[1], 16)
     if found and len(found) != len(names):
         sys.exit("ct-binsec: the test binary holds no {}".format(", ".join(sorted(set(names) - set(found)))))
+    if arch(target) == "aarch64":
+        symbols = re.findall(r"^([0-9a-f]+) [tT] " + GHASH + r"(?:::h[0-9a-f]{16})?$", out, re.M)
+        if len(symbols) > 1:
+            sys.exit("ct-binsec: ambiguous " + GHASH)
+        if symbols:
+            found[GHASH] = int(symbols[0], 16)
     return found
 
 

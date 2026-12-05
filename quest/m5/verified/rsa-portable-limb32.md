@@ -2,7 +2,7 @@
 
 ## Goal
 
-RSA-2048 PKCS#1 v1.5 and PSS verification on the portable backend keep their ✓ on 32-bit targets too, wasm32 without `wide-arithmetic` and 32-bit microcontrollers, which run `low::generic::mont` over `low::generic::limb32`: `benchmarks/verified.toml`'s portable rows drop their "on 64-bit limbs" restriction.
+RSA-2048 PKCS#1 v1.5 and PSS verification on the portable backend earn the ✓ on 32-bit targets too, wasm32 without `wide-arithmetic` and 32-bit microcontrollers, which run `low::generic::mont` over `low::generic::limb32`: `benchmarks/verified.toml`'s portable rows drop their "on 64-bit limbs" restriction.
 
 ## Plan
 
@@ -14,6 +14,7 @@ Found by [the portable backend's RSA verification](https://github.com/kixel-ai/r
 
 ## Required
 
+- [RSA SPKI and PKCS#8 key loading are proven](/quest/m4/verified/der-keys-and-ecdsa-signatures.md) - restores the portable RSA verify rows, which wait on its proof of `to_pkcs1_der`
 - [The portable backend's RSA verification is proven over the four-product mul_add](/quest/m4/verified/rsa-verify-portable-four-product.md) - the 64-bit proof this generalises, back in the build
 
 ## Related

@@ -157,7 +157,6 @@ fn detect_once() -> bool {
 
 /// Whether `cpuid` names the vendor `GenuineIntel`.
 fn is_intel() -> bool {
-    // `__cpuid` is safe from Rust 1.94 but `unsafe` on the 1.90 MSRV.
     #[allow(
         unused_unsafe,
         reason = "`__cpuid` is safe from Rust 1.94 but `unsafe` on the 1.90 MSRV"
@@ -172,7 +171,6 @@ fn is_intel() -> bool {
 /// `RIND_CPU_DISABLE_mcdt_no` ignores it, so a CPU that reports it also runs
 /// and times the mitigation.
 fn reports_mcdt_no() -> bool {
-    // `__cpuid` is safe from Rust 1.94 but `unsafe` on the 1.90 MSRV.
     #[allow(
         unused_unsafe,
         reason = "`__cpuid` is safe from Rust 1.94 but `unsafe` on the 1.90 MSRV"
@@ -262,7 +260,6 @@ mod tests {
 
     #[test]
     fn reads_the_vendor() {
-        // `__cpuid` is safe from Rust 1.94 but `unsafe` on the 1.90 MSRV.
         #[allow(
             unused_unsafe,
             reason = "`__cpuid` is safe from Rust 1.94 but `unsafe` on the 1.90 MSRV"

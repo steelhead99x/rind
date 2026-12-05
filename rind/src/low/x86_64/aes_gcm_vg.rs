@@ -3,7 +3,7 @@
 //! AES-GCM on AVX-512, VAES, and VPCLMULQDQ with pyca/verified-garbage's
 //! `vg_aes_gcm_{seal,open}_prepared_vaes_vpclmul_avx512`, imported by
 //! `admin/import-vg`, for the CPUs and lengths where they are faster than
-//! BoringSSL's 512-bit kernel.
+//! rind's copies of BoringSSL's 512-bit kernels.
 
 use alloc::boxed::Box;
 use core::alloc::Layout;
@@ -11,7 +11,7 @@ use core::ptr;
 use core::sync::atomic::{AtomicPtr, Ordering};
 
 use super::aes::HwKey;
-use super::cpu::{HaveAvx512ForAesGcm, HaveAvx512ForVgAesGcm};
+use super::cpu::HaveAvx512ForVgAesGcm;
 use super::vg::vg_aes_gcm_open_prepared_vaes_vpclmul_avx512::vg_aes_gcm_open_prepared_vaes_vpclmul_avx512;
 use super::vg::vg_aes_gcm_prepare_vpclmul_avx512::vg_aes_gcm_prepare_vpclmul_avx512;
 use super::vg::vg_aes_gcm_seal_prepared_vaes_vpclmul_avx512::vg_aes_gcm_seal_prepared_vaes_vpclmul_avx512;
@@ -39,12 +39,6 @@ pub(crate) struct LazyVgKey {
 const FAILED: *mut VgKey = ptr::without_provenance_mut(usize::MAX);
 
 impl LazyVgKey {
-    /// An empty cell, on the CPUs where VG's AES-GCM is faster: see
-    /// [`HaveAvx512ForAesGcm::vg`].
-    pub(crate) fn new(token: HaveAvx512ForAesGcm) -> Option<Self> {
-        token.vg().map(Self::with)
-    }
-
     /// An empty cell, on any CPU VG's AES-GCM runs on.
     pub(crate) fn with(token: HaveAvx512ForVgAesGcm) -> Self {
         Self {
@@ -299,6 +293,7 @@ impl VgKey {
 mod tests {
     use super::*;
     use crate::low::x86_64::aes::AesKey;
+    use crate::low::x86_64::cpu::HaveAvx512ForAesGcm;
 
     // A thread that loses the race to make the context frees its own and
     // returns the winner's, which every later call returns too.

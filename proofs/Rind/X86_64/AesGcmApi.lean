@@ -134,6 +134,7 @@ theorem aes_gcm_seal_append_tag (he : ∃ e, low.entry.Entry.new_secret = ok e) 
   · obtain ⟨tag, rfl, hlen, henc⟩ := hr
     exact WP.spec_bind (hext ct tag.bytes (by assumption) hlen henc) fun out h => (WP.spec_ok _).2 h
 
+-- BEGIN vec seal
 /-- Sealing a `Vec<u8>` with room for the tag: the vector becomes the
 ciphertext followed by the tag, Vale's `gcm_encrypt_LE` of the message, or
 AAD of 2^61 bytes or more or a vector past 2^36 - 32 bytes is refused, the
@@ -178,6 +179,7 @@ theorem aes_gcm_seal_append_tag_vec (he : ∃ e, low.entry.Entry.new_secret = ok
   · rw [hv, List.take_left' hct, List.drop_left' hct]
     exact henc
 
+-- END vec seal
 /-- Opening against a separate tag: refused as sealing is, the message left as
 it is; otherwise the call succeeds exactly when Vale's `gcm_decrypt_LE`
 accepts the tag, leaving its plaintext in place, and otherwise fails, leaving

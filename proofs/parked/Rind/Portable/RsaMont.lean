@@ -208,8 +208,8 @@ theorem new_public_spec (h : Runs) : low.entry.Entry.new_public ⦃ _ => True �
 
 /-- `Precompute::check` never gives a token here: pyca/verified-garbage's
 routine needs x86_64 or aarch64. -/
-theorem precompute_check_spec (_ : Runs) (n : Slice U64) :
-    low.generic.rsa_vg.Precompute.check n ⦃ _ => True ⦄ := by
+theorem precompute_check_spec (_ : Runs) (bits : Usize) :
+    low.generic.rsa_vg.Precompute.check bits ⦃ _ => True ⦄ := by
   simp [low.generic.rsa_vg.Precompute.check]
 
 end rind.portable

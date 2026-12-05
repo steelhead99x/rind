@@ -45,18 +45,6 @@ release = false
 name = "rind-signature"
 release = false
 
-# rind-aws-lc-rs and rind-rustls, whose optional `fips` feature depends on the
-# unpublished rind-fips: crates.io refuses a package that depends on a crate it
-# lacks, even optionally. Their entries come out when rind-fips is published or
-# the feature moves to a published crate (quest/m4/fips/rustls-signatures.md).
-[[package]]
-name = "rind-aws-lc-rs"
-release = false
-
-[[package]]
-name = "rind-rustls"
-release = false
-
 # Corrections to a release's notes live here, on `main`, never as commits on
 # the release PR's branch: release-plz closes and reopens a PR that carries a
 # commit of its own, so each merge to `main` would drop them. Everything below
@@ -70,12 +58,16 @@ commit_preprocessors = [
   # release-plz's default: a PR number becomes its link.
   { pattern = '\(#([0-9]+)\)', replace = '([#${1}](https://github.com/kixel-ai/rind/pull/${1}))' },
 ]
-# release-plz's default body, with pyrind 0.2.0's migration table after the
-# heading.
+# release-plz's default body, with release-specific notes after the heading.
 body = '''
 
 ## [{{ version }}]{%- if release_link -%}({{ release_link }}){% endif %} - {{ timestamp | date(format="%Y-%m-%d") }}
+{% if package == "rind" and version == "0.5.0" %}
+x86_64 macOS builds are no longer tested. CI tests macOS on Apple silicon.
+{% endif -%}
 {% if package == "rind-python" and version == "0.2.0" %}
+x86_64 macOS wheels no longer ship and CI no longer tests Intel Macs. To install pyrind on an Intel Mac, build the source distribution with a Rust toolchain.
+
 pyrind takes the shape rind 0.4 did: `pyrind.signature` is gone, and `pyrind.ecdsa`, `pyrind.ed25519`, and `pyrind.rsa` each have a `KeyPair` and a `PublicKey`, with their algorithms under each module's `sign` and `verify`. A public key's constructor takes the algorithm's own encoding, `from_spki` a `SubjectPublicKeyInfo`, and `to_spki` is only on public keys. An RSA public key is bound to no algorithm: `verify` takes one, and raises `KeyRejected` for a modulus below its floor, where 0.1 refused the key as it loaded. Every `public_key()` returns the same object each call. pyrind-cryptography 0.1.1 moves to these calls and keeps pyca/cryptography's API.
 
 | pyrind 0.1 | pyrind 0.2 |

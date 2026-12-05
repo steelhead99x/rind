@@ -78,12 +78,10 @@ impl Exchange {
     }
 
     fn derive(&self, secret: *mut u8, secretlen: *mut usize, outlen: usize) -> Result<(), Failure> {
-        let (Some(key), Some(peer)) = (self.key.as_deref(), self.peer.as_deref()) else {
-            return Err(Failure::invalid(
-                "the key exchange needs a private key and a peer key",
-            ));
-        };
-        let Some(private) = key.private() else {
+        let key = self.key.as_deref();
+        let (Some(key), Some(private), Some(peer)) =
+            (key, key.and_then(Key::private), self.peer.as_deref())
+        else {
             return Err(Failure::invalid(
                 "the key exchange needs a private key and a peer key",
             ));
@@ -94,18 +92,21 @@ impl Exchange {
         if secretlen.is_null() {
             return Err(Failure::invalid("no length to write"));
         }
-        let len = key.curve.scalar_len();
-        if !secret.is_null() {
-            if outlen < len {
+        let len = if secret.is_null() {
+            key.curve.scalar_len()
+        } else {
+            // OpenSSL rejects zero capacity and truncates to any positive capacity.
+            if outlen == 0 {
                 return Err(Failure::invalid("the output buffer is too small"));
             }
             let shared = private.agree(key.curve)?.agree(peer.point())?;
             let shared = shared.as_ref();
-            debug_assert_eq!(shared.len(), len);
+            let len = outlen.min(shared.len());
             // SAFETY: OpenSSL passes `outlen` writable bytes at `secret`,
-            // and the secret is `len`.
-            unsafe { core::ptr::copy_nonoverlapping(shared.as_ptr(), secret, shared.len()) };
-        }
+            // and both buffers have at least `len` bytes.
+            unsafe { core::ptr::copy_nonoverlapping(shared.as_ptr(), secret, len) };
+            len
+        };
         // SAFETY: OpenSSL passes a length to write.
         unsafe { *secretlen = len };
         Ok(())
@@ -212,13 +213,8 @@ unsafe extern "C" fn dupctx(ctx: *mut c_void) -> *mut c_void {
     }
 }
 
-static SETTABLE_CTX: [Param; 3] = [
-    Param::describe(Some(c"ecdh-cofactor-mode"), INTEGER, size_of::<c_int>()),
-    Param::describe(Some(c"kdf-type"), UTF8_STRING, 0),
-    Param::END,
-];
-
-static GETTABLE_CTX: [Param; 3] = [
+/// The context parameters, settable and gettable alike.
+static CTX_PARAMS: [Param; 3] = [
     Param::describe(Some(c"ecdh-cofactor-mode"), INTEGER, size_of::<c_int>()),
     Param::describe(Some(c"kdf-type"), UTF8_STRING, 0),
     Param::END,
@@ -235,7 +231,7 @@ unsafe extern "C" fn set_ctx_params(ctx: *mut c_void, params: *const Param) -> c
 }
 
 unsafe extern "C" fn settable_ctx_params(_ctx: *mut c_void, _provctx: *mut c_void) -> *const Param {
-    SETTABLE_CTX.as_ptr()
+    CTX_PARAMS.as_ptr()
 }
 
 unsafe extern "C" fn get_ctx_params(ctx: *mut c_void, params: *mut Param) -> c_int {
@@ -262,5 +258,5 @@ unsafe extern "C" fn get_ctx_params(ctx: *mut c_void, params: *mut Param) -> c_i
 }
 
 unsafe extern "C" fn gettable_ctx_params(_ctx: *mut c_void, _provctx: *mut c_void) -> *const Param {
-    GETTABLE_CTX.as_ptr()
+    CTX_PARAMS.as_ptr()
 }

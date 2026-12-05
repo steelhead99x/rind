@@ -5,8 +5,9 @@
 # Usage: GH_TOKEN=... sh/openssl-unreleased.sh
 # release-plz tags rind-openssl and creates its release when a release PR
 # lands, since it never goes to crates.io. release.yml then attaches the
-# libraries, SHA256SUMS last, so a release with SHA256SUMS is complete and
-# one without it may be partly attached; release.yml replaces those files.
+# libraries, SHA256SUMS last, so a release whose SHA256SUMS finished
+# uploading is complete and any other may be partly attached; release.yml
+# replaces those files.
 set -euo pipefail
 
 cd "$(git rev-parse --show-toplevel)"
@@ -23,6 +24,7 @@ case "$tagged" in
     *) exit "$tagged" ;;
 esac
 
-# A tag without a release is an error: release-plz creates both.
-assets=$(gh release view "$tag" --json assets --jq '.assets[].name')
+# A tag without a release is an error: release-plz creates both. An upload
+# that failed partway leaves the asset in another state, or empty.
+assets=$(gh release view "$tag" --json assets --jq '.assets[] | select(.state == "uploaded" and .size > 0) | .name')
 grep -qxF SHA256SUMS <<<"$assets" || echo "$tag"

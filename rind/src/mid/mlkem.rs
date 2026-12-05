@@ -18,7 +18,7 @@ use core::panic::{RefUnwindSafe, UnwindSafe};
 use crate::error::{Error, KeyFormatError};
 use crate::low;
 use crate::{
-    low::{ct_copy, ct_equal, ct_select_i16},
+    low::{MlkemPoly as Poly, ct_copy, ct_equal, ct_select_i16},
     mid::{
         rng::{RandomSource, SystemRandom},
         sha3,
@@ -221,24 +221,24 @@ where
 pub trait Vector: FixedArray<Poly> {
     /// `K` mulcaches.
     #[doc(hidden)]
-    type MulCache: FixedArray<[i16; N / 2]>;
+    type MulCache: FixedArray<low::MlkemMulCache>;
     /// `K` encoded polynomials.
     #[doc(hidden)]
     type Encoded: FixedArray<[u8; 384]>;
 }
 
 impl Vector for [Poly; 2] {
-    type MulCache = [[i16; N / 2]; 2];
+    type MulCache = [low::MlkemMulCache; 2];
     type Encoded = [[u8; 384]; 2];
 }
 
 impl Vector for [Poly; 3] {
-    type MulCache = [[i16; N / 2]; 3];
+    type MulCache = [low::MlkemMulCache; 3];
     type Encoded = [[u8; 384]; 3];
 }
 
 impl Vector for [Poly; 4] {
-    type MulCache = [[i16; N / 2]; 4];
+    type MulCache = [low::MlkemMulCache; 4];
     type Encoded = [[u8; 384]; 4];
 }
 
@@ -440,16 +440,22 @@ impl<P: Params> DecapKey<P> {
         clippy::arithmetic_side_effects,
         reason = "K is 2, 3 or 4, so 384 * K fits in usize"
     )]
-    #[expect(
-        clippy::indexing_slicing,
-        reason = "dk is 768 * K + 96 bytes, so 96 follow its two 384 * K-byte vectors"
-    )]
     fn parse_mitigated(dk: &P::DecapKeyBytes) -> Result<Self, Error> {
+        // Only the harness needs a writable encoding. Keep the caller's
+        // decapsulation key borrowed in ordinary builds.
+        #[cfg(any(test, feature = "__ctgrind"))]
+        let dk = &{
+            let mut dk = dk.clone();
+            let (_, rest) = dk.as_mut().split_at_mut(P::K * 384);
+            #[expect(
+                clippy::indexing_slicing,
+                reason = "rest holds the public vector, rho, H(ek) and z"
+            )]
+            low::ct::public_slice(&mut rest[..P::K * 384 + 64]);
+            dk
+        };
         let (dk_pke, rest) = dk.as_ref().split_at(P::K * 384);
-        let (t_hat, rest) = rest.split_at(P::K * 384);
-        // The encapsulation key and its hash are public.
-        low::ct::public_slice(&rest[..64]);
-        low::ct::public_slice(t_hat);
+        let (t_hat, _) = rest.split_at(P::K * 384);
         if !(Self::reduced(t_hat) && low::ct::into_public(Self::reduced(dk_pke))) {
             return Err(KeyFormatError::MlKemModulus.into());
         }
@@ -480,7 +486,8 @@ impl<P: Params> DecapKey<P> {
     )]
     fn keygen_mitigated(seed: &[u8; 64]) -> Self {
         if let Some(vg) = vg_key_pair::<P>() {
-            low::ct::secret_slice(seed);
+            #[cfg(any(test, feature = "__ctgrind"))]
+            let seed = &low::ct::into_secret(*seed);
             // `None` with probability below 2^-261: rind's arithmetic then
             // computes the same key.
             if let Some(dk) = vg_ran(vg.keygen(seed)) {
@@ -646,24 +653,17 @@ impl<P: Params> DecapKey<P> {
         let mut a_hat = Coeffs::<P::Matrix, Ntt>::zero();
         let rows = a_hat.0.as_mut().as_chunks_mut::<3>().0;
         let mut noise = [[0; 128]; 2];
-        sample_ntt::keygen_row(
-            rho,
-            0,
-            sha3::KeygenLane::Noise {
-                seed: sigma,
-                samples: &mut noise,
-            },
-            &mut rows[0],
-        );
+        sample_ntt::keygen_row_noise(rho, 0, sigma, &mut noise, &mut rows[0]);
 
-        let [s2, e0, e1, e2] = sample_poly_cbd_4x(2, sigma, 2, 4);
+        // s_2, then e_0 to e_2, from nonces 2 to 5.
+        let polys = sample_poly_cbd_4x(2, sigma, 2, 4);
         let mut s = Coeffs::<P::Vector, Normal>::zero();
         let mut e = Coeffs::<P::Vector, Normal>::zero();
-        let [s0, s1, s_last]: &mut [Poly; 3] = s.0.as_mut().try_into().unwrap();
-        sample_cbd2(&noise[0], s0);
-        sample_cbd2(&noise[1], s1);
-        *s_last = s2;
-        e.0.as_mut().copy_from_slice(&[e0, e1, e2]);
+        let s_polys = s.0.as_mut();
+        sample_cbd2(&noise[0], &mut s_polys[0]);
+        sample_cbd2(&noise[1], &mut s_polys[1]);
+        s_polys[2] = polys[0];
+        e.0.as_mut().copy_from_slice(&polys[1..]);
         let mut s_hat = s.ntt();
         let mut t_hat = e.ntt();
         let s_cache = s_hat.mul_cache();
@@ -683,13 +683,11 @@ impl<P: Params> DecapKey<P> {
         // of 136 bytes. One completed row supplies two blocks, two rows
         // supply five, and the third row leaves four permutations to do.
         let mut hash = sha3::Sha3_256Context::new();
-        sample_ntt::keygen_row(
+        sample_ntt::keygen_row_hash(
             rho,
             1,
-            sha3::KeygenLane::Hash {
-                hash: &mut hash,
-                blocks: encoded[..272].as_chunks().0,
-            },
+            &mut hash,
+            encoded[..272].as_chunks().0,
             &mut rows[1],
         );
         Self::kpke_keygen_row(
@@ -700,13 +698,11 @@ impl<P: Params> DecapKey<P> {
             (&mut encoded[384..768]).try_into().unwrap(),
         );
 
-        sample_ntt::keygen_row(
+        sample_ntt::keygen_row_hash(
             rho,
             2,
-            sha3::KeygenLane::Hash {
-                hash: &mut hash,
-                blocks: encoded[272..680].as_chunks().0,
-            },
+            &mut hash,
+            encoded[272..680].as_chunks().0,
             &mut rows[2],
         );
         Self::kpke_keygen_row(
@@ -733,6 +729,10 @@ impl<P: Params> DecapKey<P> {
     }
 
     #[cfg(rind_backend = "x86_64")]
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "i < N, the length of each polynomial"
+    )]
     fn kpke_keygen_row(
         row: &[Poly; 3],
         s: &Coeffs<P::Vector, Ntt>,
@@ -743,8 +743,11 @@ impl<P: Params> DecapKey<P> {
         let mut term = Coeffs::<Poly, Ntt>::zero();
         basemul(&mut term.0, row, s.0.as_ref(), cache.0.as_ref());
         low::mlkem_tomont(&mut term.0);
-        for (result, term) in result.iter_mut().zip(term.0) {
-            *result = result.wrapping_add(term);
+        // Indexing the bare coefficients, not the polynomial, keeps `term` out
+        // of the state Aeneas's translation threads through the loop.
+        let term = &term.0.0;
+        for i in 0..N {
+            result.0[i] = result.0[i].wrapping_add(term[i]);
         }
         low::mlkem_reduce(result);
         *result = low::ct::into_public(*result);
@@ -883,7 +886,7 @@ impl<P: Params> Decoded<P> {
         // 13. - 16. e_1 <- SamplePolyCBD_eta2(PRF(r, N))
         // 17. e_2 <- SamplePolyCBD_eta2(PRF(r, N))
         let mut e_1 = Coeffs::<P::Vector, Normal>::zero();
-        let mut e_2 = [[0; N]; 1];
+        let mut e_2 = [Poly::ZERO; 1];
         sample_poly_cbd(ETA2, &r.0, P::K as u8, e_1.0.as_mut(), &mut e_2);
 
         // 18. y^ <- NTT(y)
@@ -938,8 +941,8 @@ impl<P: Params> EncapKey<P> {
     /// the rest of the key's value.
     pub(crate) fn free_decoded(&mut self) {
         if let Some(mut decoded) = self.decoded.take() {
-            low::zeroise(decoded.t_hat_coeffs.0.as_mut().as_flattened_mut());
-            low::zeroise(decoded.transpose_a_hat.0.as_mut().as_flattened_mut());
+            low::zeroise(decoded.t_hat_coeffs.0.as_mut());
+            low::zeroise(decoded.transpose_a_hat.0.as_mut());
         }
     }
 }
@@ -1033,8 +1036,8 @@ impl<P: Params> EncapKey<P> {
         clippy::unwrap_used,
         reason = "VG's 1088-byte ciphertext is ML-KEM-768's CiphertextBytes, the only set VG runs for"
     )]
-    fn encaps_mitigated(&self, m: Message) -> (SharedSecret, Ciphertext<P>) {
-        low::ct::secret_slice(&m.0);
+    fn encaps_mitigated(&self, mut m: Message) -> (SharedSecret, Ciphertext<P>) {
+        low::ct::secret_slice(&mut m.0);
 
         if let Some(decoded) = &self.decoded {
             return self.encaps_rind(decoded, m);
@@ -1144,9 +1147,6 @@ impl Drop for SharedSecret {
     }
 }
 
-/// One polynomial's coefficients.
-type Poly = [i16; N];
-
 /// Tracks what the values in a `Coeffs` mean.
 trait Domain {}
 
@@ -1162,13 +1162,11 @@ impl Domain for Ntt {}
 struct MulCache;
 impl Domain for MulCache {}
 
-/// Polynomial coefficients: one polynomial, or an array of them, aligned for
-/// the AVX2 routines' aligned loads.
+/// Polynomial coefficients: one polynomial, or an array of them.
 ///
 /// Arithmetic on coefficients, here and in the compression and sampling
 /// helpers, wraps: their bounds rule out overflow, and a debug build's
 /// overflow check would branch on secret values.
-#[repr(align(32))]
 struct Coeffs<V, D: Domain>(V, PhantomData<D>);
 
 impl<V: Clone, D: Domain> Clone for Coeffs<V, D> {
@@ -1179,7 +1177,7 @@ impl<V: Clone, D: Domain> Clone for Coeffs<V, D> {
 
 impl<V: FixedArray<Poly>, D: Domain> Coeffs<V, D> {
     fn zero() -> Self {
-        Self(V::filled([0; N]), PhantomData)
+        Self(V::filled(Poly::ZERO), PhantomData)
     }
 
     /// Reduce coefficients into [0, Q)
@@ -1194,7 +1192,7 @@ impl<V: FixedArray<Poly>, D: Domain> Coeffs<V, D> {
 
 impl<D: Domain> Coeffs<Poly, D> {
     fn zero() -> Self {
-        Self([0; N], PhantomData)
+        Self(Poly::ZERO, PhantomData)
     }
 }
 
@@ -1203,7 +1201,7 @@ impl<M: FixedArray<Poly>> Coeffs<M, Ntt> {
     /// transpose.
     #[expect(clippy::indexing_slicing, reason = "i < polys.len()")]
     fn sample(rho: &[u8; 32], transposed: bool) -> Self {
-        let mut r = Self(M::filled([0; N]), PhantomData);
+        let mut r = Self(M::filled(Poly::ZERO), PhantomData);
         let polys = r.0.as_mut();
         sample_ntt::sample_ntt(rho, transposed, polys);
         for i in 0..polys.len() {
@@ -1241,8 +1239,11 @@ impl<M: FixedArray<Poly>> Coeffs<M, Ntt> {
             low::mlkem_tomont(&mut term.0);
 
             let row = &mut rows[i];
+            // Indexing the bare coefficients, not the polynomial, keeps `term` out
+            // of the state Aeneas's translation threads through the loop.
+            let coeffs = &term.0.0;
             for c in 0..N {
-                row[c] = row[c].wrapping_add(term.0[c]);
+                row.0[c] = row.0[c].wrapping_add(coeffs[c]);
             }
         }
 
@@ -1356,7 +1357,7 @@ impl<V: Vector> Coeffs<V, Ntt> {
         reason = "i < out.len() = polys.len(), both K"
     )]
     fn mul_cache(&self) -> Coeffs<V::MulCache, MulCache> {
-        let mut r = Coeffs(V::MulCache::filled([0; N / 2]), PhantomData);
+        let mut r = Coeffs(V::MulCache::filled(low::MlkemMulCache::ZERO), PhantomData);
 
         let out = r.0.as_mut();
         let polys = self.0.as_ref();
@@ -1388,11 +1389,10 @@ impl Coeffs<Poly, Ntt> {
 /// in the NTT domain.
 #[expect(
     clippy::unwrap_used,
-    reason = "a and b hold k polynomials and bt k mulcaches, for the k = bt.len() / (N / 2) that picks the routine"
+    reason = "a and b hold k polynomials and bt k mulcaches, for the k = bt.len() that picks the routine"
 )]
-fn basemul(r: &mut Poly, a: &[Poly], b: &[Poly], bt: &[[i16; N / 2]]) {
-    let (a, b, bt) = (a.as_flattened(), b.as_flattened(), bt.as_flattened());
-    match bt.len() / (N / 2) {
+fn basemul(r: &mut Poly, a: &[Poly], b: &[Poly], bt: &[low::MlkemMulCache]) {
+    match bt.len() {
         2 => low::mlkem_basemul_k2(
             r,
             a.try_into().unwrap(),
@@ -1434,7 +1434,7 @@ fn decompress<const D: usize, const L: usize>(bytes: &[u8; L], out: &mut Poly) {
         let bits = u128::from_le_bytes(bits);
         for j in 0..8 {
             let y = ((bits >> (D * j)) as u32) & ((1 << D) - 1);
-            out[8 * i + j] = ((y * Q as u32 + (1 << (D - 1))) >> D) as i16;
+            out.0[8 * i + j] = ((y * Q as u32 + (1 << (D - 1))) >> D) as i16;
         }
     }
 }
@@ -1536,7 +1536,7 @@ impl Coeffs<Poly, Normal> {
 
         for i in 0..32 {
             for bit in 0..8 {
-                r.0[i * 8 + bit] = ct_select_i16(m.0[i] >> bit & 1, Q_HALF, 0);
+                r.0.0[i * 8 + bit] = ct_select_i16(m.0[i] >> bit & 1, Q_HALF, 0);
             }
         }
 
@@ -1558,7 +1558,7 @@ impl Coeffs<Poly, Normal> {
         for i in 0..32 {
             let mut byte = 0;
             for bit in 0..8 {
-                byte |= compress_1(self.0[i * 8 + bit]) << bit;
+                byte |= compress_1(self.0.0[i * 8 + bit]) << bit;
             }
             r.0[i] = byte;
         }
@@ -1571,8 +1571,11 @@ impl Coeffs<Poly, Normal> {
     /// Simple addition, leaving the sum unreduced
     #[expect(clippy::indexing_slicing, reason = "c < N, both polynomials' length")]
     fn add(mut self, term: &Poly) -> Self {
+        // Indexing the bare coefficients, not the polynomial, keeps `term` out
+        // of the state Aeneas's translation threads through the loop.
+        let term = &term.0;
         for c in 0..N {
-            self.0[c] = self.0[c].wrapping_add(term[c]);
+            self.0.0[c] = self.0.0[c].wrapping_add(term[c]);
         }
         self
     }
@@ -1580,8 +1583,11 @@ impl Coeffs<Poly, Normal> {
     /// Simple subtraction
     #[expect(clippy::indexing_slicing, reason = "c < N, both polynomials' length")]
     fn sub(mut self, term: &Self) -> Self {
+        // Indexing the bare coefficients, not the polynomial, keeps `term` out
+        // of the state Aeneas's translation threads through the loop.
+        let term = &term.0.0;
         for c in 0..N {
-            self.0[c] = self.0[c].wrapping_sub(term.0[c]);
+            self.0.0[c] = self.0.0[c].wrapping_sub(term[c]);
         }
         low::mlkem_reduce(&mut self.0);
         self
@@ -1599,7 +1605,7 @@ impl<V: FixedArray<Poly>> Coeffs<V, Normal> {
         let terms = term.0.as_ref();
         for i in 0..polys.len() {
             for c in 0..N {
-                polys[i][c] = polys[i][c].wrapping_add(terms[i][c]);
+                polys[i].0[c] = polys[i].0[c].wrapping_add(terms[i].0[c]);
             }
         }
         self
@@ -1649,7 +1655,7 @@ fn sample_poly_cbd(eta: usize, sigma: &[u8; 32], first: u8, a: &mut [Poly], b: &
     reason = "each arm's count is the length of the slices it takes, and each 272-byte sample holds 192"
 )]
 fn sample_poly_cbd_4x(eta: usize, sigma: &[u8; 32], n: u8, count: usize) -> [Poly; 4] {
-    let mut polys = [[0; N]; 4];
+    let mut polys = [Poly::ZERO; 4];
     match eta {
         2 => {
             let mut inputs = [[0; 40]; 4];
@@ -1716,7 +1722,7 @@ fn sample_cbd2(buf: &[u8; 128], out: &mut Poly) {
         for j in 0..8 {
             let a = ((d >> (4 * j)) & 0x3) as i16;
             let b = ((d >> (4 * j + 2)) & 0x3) as i16;
-            out[8 * i + j] = a.wrapping_sub(b);
+            out.0[8 * i + j] = a.wrapping_sub(b);
         }
     }
 }
@@ -1739,7 +1745,7 @@ fn sample_cbd3(buf: &[u8; 192], out: &mut Poly) {
         for j in 0..4 {
             let a = ((d >> (6 * j)) & 0x7) as i16;
             let b = ((d >> (6 * j + 3)) & 0x7) as i16;
-            out[4 * i + j] = a.wrapping_sub(b);
+            out.0[4 * i + j] = a.wrapping_sub(b);
         }
     }
 }
@@ -1962,7 +1968,7 @@ mod tests {
                 DecapKey::<P>::from_bytes(&P::DecapKeyBytes::from_slice(dk).unwrap()).unwrap();
             assert_eq!(key.ek_pke.h_ek, h);
             assert_eq!(
-                key.ek_pke.decoded.as_ref().unwrap().t_hat_coeffs.0.as_ref()[0][0],
+                key.ek_pke.decoded.as_ref().unwrap().t_hat_coeffs.0.as_ref()[0].0[0],
                 0
             );
         }
@@ -1977,18 +1983,15 @@ mod tests {
     fn decompress_inverts_compress() {
         fn check<const D: usize, const L: usize>(compress: fn(&mut [u8], &Poly)) {
             for start in (0..Q as usize + 7).step_by(N - 7) {
-                let poly = Coeffs::<Poly, Normal>(
-                    core::array::from_fn(|i| ((start + i) % Q as usize) as i16),
-                    PhantomData,
-                );
+                let poly = Poly(core::array::from_fn(|i| ((start + i) % Q as usize) as i16));
                 let mut bytes = [0; 32 * 11];
-                compress(&mut bytes[..32 * D], &poly.0);
-                let mut out = [0; N];
+                compress(&mut bytes[..32 * D], &poly);
+                let mut out = Poly::ZERO;
                 decompress::<D, L>(bytes[..32 * D].try_into().unwrap(), &mut out);
                 let mut again = [0; 32 * 11];
                 compress(&mut again[..32 * D], &out);
                 assert_eq!(bytes, again, "d{D}, from {start}");
-                for (x, y) in poly.0.iter().zip(out.iter()) {
+                for (x, y) in poly.0.iter().zip(out.0.iter()) {
                     let diff = (x - y).rem_euclid(Q);
                     let diff = diff.min(Q - diff);
                     assert!(
@@ -1998,14 +2001,10 @@ mod tests {
                 }
             }
         }
-        // `compress` wants an aligned input, which a copy into `Coeffs` gives.
-        fn aligned(poly: &Poly) -> Coeffs<Poly, Normal> {
-            Coeffs(*poly, PhantomData)
-        }
-        check::<4, 128>(|r, a| low::mlkem_compress_d4(r.try_into().unwrap(), &aligned(a).0));
-        check::<5, 160>(|r, a| low::mlkem_compress_d5(r.try_into().unwrap(), &aligned(a).0));
-        check::<10, 320>(|r, a| low::mlkem_compress_d10(r.try_into().unwrap(), &aligned(a).0));
-        check::<11, 352>(|r, a| low::mlkem_compress_d11(r.try_into().unwrap(), &aligned(a).0));
+        check::<4, 128>(|r, a| low::mlkem_compress_d4(r.try_into().unwrap(), a));
+        check::<5, 160>(|r, a| low::mlkem_compress_d5(r.try_into().unwrap(), a));
+        check::<10, 320>(|r, a| low::mlkem_compress_d10(r.try_into().unwrap(), a));
+        check::<11, 352>(|r, a| low::mlkem_compress_d11(r.try_into().unwrap(), a));
     }
 
     // The two-block noise of ML-KEM-512's `eta1 = 3` matches the bitwise
@@ -2013,10 +2012,10 @@ mod tests {
     #[test]
     fn cbd3_matches_definition() {
         let buf: [u8; 192] = core::array::from_fn(|i| (i as u8).wrapping_mul(167) ^ 0x5a);
-        let mut got = [0; N];
+        let mut got = Poly::ZERO;
         sample_cbd3(&buf, &mut got);
         let bit = |i: usize| ((buf[i / 8] >> (i % 8)) & 1) as i16;
-        for (i, coeff) in got.iter().enumerate() {
+        for (i, coeff) in got.0.iter().enumerate() {
             let x: i16 = (0..3).map(|j| bit(6 * i + j)).sum();
             let y: i16 = (0..3).map(|j| bit(6 * i + 3 + j)).sum();
             assert_eq!(*coeff, x - y, "{i}");

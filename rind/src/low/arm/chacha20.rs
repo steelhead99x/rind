@@ -73,11 +73,13 @@ impl ChaCha20 {
     /// `nonce` is the little-endian block counter followed by the 96-bit nonce.
     pub(crate) fn new(key: &[u8; 32], nonce: &[u8; 16]) -> Self {
         let mut ctx = [0u32; 16];
-        let [c0, c1, c2, c3, nonce @ ..] = nonce;
+        // The initializer takes a slice. Binding the array tail here hits
+        // "Aeneas cannot translate an array tail bound by a pattern" in UPSTREAM.md.
+        let [c0, c1, c2, c3, ..] = nonce;
         chacha20_init(
             &mut ctx,
             key,
-            nonce,
+            &nonce[4..],
             u32::from_le_bytes([*c0, *c1, *c2, *c3]),
         );
         Self {

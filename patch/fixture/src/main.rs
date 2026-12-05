@@ -3,7 +3,6 @@
 use std::error::Error;
 use std::net::{Ipv6Addr, SocketAddr};
 use std::sync::Arc;
-use std::time::Instant;
 
 use bytes::BytesMut;
 use quinn_proto::{
@@ -11,7 +10,10 @@ use quinn_proto::{
     ServerConfig,
 };
 use rustls::RootCertStore;
+use rustls::crypto::SupportedKxGroup;
+use rustls::crypto::aws_lc_rs::kx_group::{X25519, X25519MLKEM768};
 use rustls::pki_types::PrivatePkcs8KeyDer;
+use web_time::Instant;
 
 const SERVER: SocketAddr = SocketAddr::new(std::net::IpAddr::V6(Ipv6Addr::LOCALHOST), 4433);
 const CLIENT: SocketAddr = SocketAddr::new(std::net::IpAddr::V6(Ipv6Addr::LOCALHOST), 4434);
@@ -19,7 +21,8 @@ const CLIENT: SocketAddr = SocketAddr::new(std::net::IpAddr::V6(Ipv6Addr::LOCALH
 fn main() -> Result<(), Box<dyn Error>> {
     s2n_packets()?;
     jwt()?;
-    tls_handshake()?;
+    tls_handshake(&rustls::version::TLS13, X25519MLKEM768)?;
+    tls_handshake(&rustls::version::TLS12, X25519)?;
     quic_handshake()
 }
 
@@ -90,19 +93,10 @@ fn jwt() -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
-/// rustls's aws-lc-rs provider, with rustls-webpki's aws-lc-rs verifier, over X25519MLKEM768.
-fn tls_handshake() -> Result<(), Box<dyn Error>> {
-    use rustls::crypto::aws_lc_rs::kx_group::{X25519, X25519MLKEM768};
-
-    tls_handshake_with(&rustls::version::TLS13, X25519MLKEM768)?;
-    // TLS 1.2 derives its keys with `tls_prf`, through RFC 7627's extended
-    // master secret.
-    tls_handshake_with(&rustls::version::TLS12, X25519)
-}
-
-fn tls_handshake_with(
+/// rustls's aws-lc-rs provider and rustls-webpki's aws-lc-rs verifier.
+fn tls_handshake(
     version: &'static rustls::SupportedProtocolVersion,
-    group: &'static dyn rustls::crypto::SupportedKxGroup,
+    group: &'static dyn SupportedKxGroup,
 ) -> Result<(), Box<dyn Error>> {
     use std::io::{Read, Write};
 
@@ -147,11 +141,11 @@ fn tls_handshake_with(
     if client.protocol_version() != Some(version.version) {
         return Err(format!("negotiated {:?}", client.protocol_version()).into());
     }
-    let negotiated = client
+    let negotiated_group = client
         .negotiated_key_exchange_group()
         .ok_or("no key exchange")?;
-    if negotiated.name() != group.name() {
-        return Err(format!("negotiated {:?}", negotiated.name()).into());
+    if negotiated_group.name() != group.name() {
+        return Err(format!("negotiated {:?}", negotiated_group.name()).into());
     }
     let mut received = [0; 4];
     server.reader().read_exact(&mut received)?;
@@ -159,8 +153,8 @@ fn tls_handshake_with(
         return Err("TLS application data changed in transit".into());
     }
     println!(
-        "rustls aws-lc-rs provider {:?} handshake over {:?} completed on rind",
-        version.version,
+        "rustls aws-lc-rs provider handshake over {:?} and {:?} completed on rind",
+        client.protocol_version(),
         group.name()
     );
     Ok(())

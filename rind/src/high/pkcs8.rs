@@ -28,13 +28,13 @@ impl<'a> Key<'a> {
         algorithms: &[&asn1::ObjectId],
         parameters: Option<asn1::Any<'_>>,
     ) -> Result<Self, Error> {
-        let oak = pkix::OneAsymmetricKey::from_bytes(slice).map_err(KeyFormatError::Asn1)?;
+        let oak: pkix::OneAsymmetricKey<'_> = asn1::decode_key(slice)?;
 
-        if oak.version == pkix::Pkcs8Version::Pkcs8v1 && oak.publicKey.inner().is_some() {
+        if oak.version == pkix::Pkcs8Version::Pkcs8v1 && oak.publicKey.0.is_some() {
             return Err(KeyFormatError::UnsupportedPkcs8Version.into());
         }
 
-        if !algorithms.contains(&&oak.privateKeyAlgorithm.algorithm) {
+        if !oak.privateKeyAlgorithm.algorithm.is_one_of(algorithms) {
             return Err(KeyFormatError::MismatchedPkcs8Algorithm.into());
         }
 
@@ -77,13 +77,13 @@ impl<'a> Key<'a> {
     }
 
     /// Writes the encoding into `output`, returning the used prefix.
-    pub(crate) fn encode<'b>(&self, output: &'b mut [u8]) -> Result<&'b [u8], Error> {
+    pub(crate) fn encode<'b>(&self, output: &'b mut [u8]) -> Result<&'b mut [u8], Error> {
         let len = self
             .0
             .encode(&mut asn1::Encoder::new(output))
             .map_err(|_| Error::WrongLength)?;
 
-        output.get(..len).ok_or(Error::WrongLength)
+        output.get_mut(..len).ok_or(Error::WrongLength)
     }
 
     /// Returns the `privateKey` body of a document without a public key.
@@ -91,7 +91,10 @@ impl<'a> Key<'a> {
     /// For key types whose v2 public key the caller does not check, which
     /// aws-lc-rs refuses for ECDSA and RSA.
     pub(crate) fn v1_private_key(&self) -> Result<&'a [u8], Error> {
-        match self.public_key() {
+        // The field rather than `public_key`, whose borrow of what `self`
+        // borrows Aeneas cannot translate, so `proofs/` can prove key
+        // loading.
+        match self.0.publicKey.0 {
             Some(_) => Err(KeyFormatError::UnsupportedPkcs8Version.into()),
             None => Ok(self.private_key()),
         }
@@ -109,7 +112,7 @@ impl<'a> Key<'a> {
     /// This can be decoded by the caller as the correct asn1 type (or
     /// used raw, depending on the type)
     pub(crate) fn public_key(&self) -> Option<&'a [u8]> {
-        self.0.publicKey.inner().as_ref().map(|x| x.as_octets())
+        self.0.publicKey.0.as_ref().map(|x| x.as_octets())
     }
 }
 
@@ -118,19 +121,6 @@ impl<'a> Key<'a> {
 mod tests {
     use super::*;
     use crate::high::asn1::oid;
-
-    #[test]
-    fn round_trip_ed25519_v2() {
-        let bytes = include_bytes!("asn1/testdata/ed25519-p8v2.bin");
-        let k = Key::decode(bytes, &[&oid::id_ed25519], None).unwrap();
-
-        assert_eq!(k.private_key().len(), 34);
-        assert_eq!(k.public_key().unwrap().len(), 32);
-
-        let mut buffer = vec![0; bytes.len()];
-        let buffer = k.encode(&mut buffer).unwrap();
-        assert_eq!(buffer, bytes);
-    }
 
     #[test]
     fn construct_ed25519() {
@@ -152,6 +142,10 @@ mod tests {
         let mut buffer = vec![0; bytes.len()];
         let buffer = k.encode(&mut buffer).unwrap();
         assert_eq!(buffer, bytes);
+
+        let decoded = Key::decode(bytes, &[&oid::id_ed25519], None).unwrap();
+        assert_eq!(decoded.private_key(), private_key);
+        assert_eq!(decoded.public_key(), Some(public_key));
     }
 
     /// An Ed25519 PKCS#8 document of `version` whose fields after the

@@ -1,14 +1,18 @@
 # rind-fips
 
-rind's approved algorithms from a FIPS 140-3 Level 1 cryptographic module.
+**Not FIPS 140-3 validated.** The module has no CMVP certificate, so neither
+it nor anything built on it may claim FIPS 140-3 validation or compliance.
+It is built to pass validation, ready for an accredited lab to test;
+validation waits for a sponsor to fund that lab's testing and the CMVP
+submission.
+
+rind's approved algorithms from a cryptographic module built to FIPS 140-3
+Level 1's requirements.
 
 The module is a shared library, `librind_fips_module.so`, which this
 crate's build script builds from rind's source with pinned flags and links.
 Its API is rind's, less what FIPS 140-3 does not approve, so code that uses
 only approved algorithms switches with `use rind_fips as rind`.
-
-The module has no certificate: it is built to pass validation, ready for a
-lab to test.
 
 ## What the module does
 
@@ -84,5 +88,4 @@ These are in `rind` but not here, since FIPS 140-3 does not approve them:
 
 Nor is there a `TlsRecordOpeningKey`, as aws-lc-rs has: opening a TLS 1.3
 record checks nothing that opening any AES-GCM message doesn't, so
-`aead::Key` opens them, and a FIPS build of rind-aws-lc-rs wraps it to back
-aws-lc-rs's type.
+`aead::Key` opens them.

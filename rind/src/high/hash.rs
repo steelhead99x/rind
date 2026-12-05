@@ -62,6 +62,11 @@ pub(crate) trait Hash {
     /// The chaining value before any input.
     fn initial() -> Self::State;
 
+    /// HMAC's inner and outer states, when the backend can compute both together.
+    fn hmac_states(_key: &[u8]) -> Option<(Self::State, Self::State)> {
+        None
+    }
+
     /// Create a new hash context.
     fn new() -> Self::Context;
 
@@ -226,7 +231,7 @@ impl HashContext for Sha256Context {
 }
 
 #[derive(Clone)]
-pub(crate) struct Sha256State(sha2::Sha256State);
+pub(crate) struct Sha256State(pub(super) sha2::Sha256State);
 
 impl HashState for Sha256State {
     type Context = Sha256Context;
@@ -263,21 +268,17 @@ impl Hash for Sha384 {
         Sha384State(sha2::Sha384Context::INITIAL)
     }
 
+    fn hmac_states(key: &[u8]) -> Option<(Self::State, Self::State)> {
+        sha2::Sha512State::hmac_sha384(key)
+            .map(|(inner, outer)| (Sha384State(inner), Sha384State(outer)))
+    }
+
     fn zeroed_block() -> HashBlock {
         HashBlock::new(sha2::Sha512Context::BLOCK_SZ)
     }
 }
 
 impl SignatureHash for Sha384 {}
-
-impl Sha384 {
-    /// HMAC's inner and outer states for `key`, if this CPU runs a routine
-    /// that sets them up faster than compressing each pad's block.
-    pub(super) fn hmac_states(key: &[u8]) -> Option<(Sha384State, Sha384State)> {
-        sha2::Sha512State::hmac_sha384(key)
-            .map(|(inner, outer)| (Sha384State(inner), Sha384State(outer)))
-    }
-}
 
 #[derive(Clone, Copy)]
 pub(crate) struct Sha384Context(pub(super) sha2::Sha384Context);
@@ -334,20 +335,17 @@ impl Hash for Sha512 {
         Sha512State(sha2::Sha512State::new())
     }
 
+    fn hmac_states(key: &[u8]) -> Option<(Self::State, Self::State)> {
+        sha2::Sha512State::hmac_sha512(key)
+            .map(|(inner, outer)| (Sha512State(inner), Sha512State(outer)))
+    }
+
     fn zeroed_block() -> HashBlock {
         HashBlock::new(sha2::Sha512Context::BLOCK_SZ)
     }
 }
 
 impl SignatureHash for Sha512 {}
-
-impl Sha512 {
-    /// As [`Sha384::hmac_states`].
-    pub(super) fn hmac_states(key: &[u8]) -> Option<(Sha512State, Sha512State)> {
-        sha2::Sha512State::hmac_sha512(key)
-            .map(|(inner, outer)| (Sha512State(inner), Sha512State(outer)))
-    }
-}
 
 #[derive(Clone, Copy)]
 pub(crate) struct Sha512Context(pub(super) sha2::Sha512Context);

@@ -48,7 +48,6 @@ slow=(
     high::ecdsa::tests::digest_signing_matches_message_signing
     high::ecdsa::tests::rfc6979_p521_test_vectors
     high::ecdsa::tests::rfc6979_test_vectors
-    high::ecdsa::tests::smoke_test_ecdsa_sign
     high::ecdsa::tests::smoke_test_loading_keys
     high::frost::tests::any_threshold_signs
     high::frost::tests::bad_shares_are_identified
@@ -135,22 +134,15 @@ slow=(
     low::posint::tests::aws_lc_mod_mul
     low::posint::tests::mont_exp_matches_square_and_multiply
     low::posint::tests::pub_montifier
-    mid::aes::tests::cavp
     mid::argon2::tests::matches_rustcrypto
     mid::argon2::tests::reference_kat
     mid::blake2b::tests::matches_rustcrypto
     mid::aes::tests::srtp_aes_cm
     mid::mldsa::tests::wycheproof
     mid::p256::tests::base_point_precomp
-    mid::p256::tests::generate_key_1
-    mid::p256::tests::generate_key_2
     mid::p256::tests::multiply_matches_double_and_add
     mid::p256::tests::twin_multiply_exceptional
     mid::p384::tests::base_point_precomp_comb
-    mid::p384::tests::generate_key_1
-    mid::p384::tests::generate_key_2
-    mid::p384::tests::generate_key_3
-    mid::p384::tests::generate_key_99999999
     mid::p384::tests::multiply_matches_double_and_add
     mid::p384::tests::twin_multiply_exceptional
     mid::p521::tests::base_point_precomp_comb
@@ -162,12 +154,8 @@ slow=(
     mid::rsa_priv::generate::tests::test_p_q_close
     mid::rsa_priv::generate::tests::test_p_q_equal
     mid::rsa_priv::generate::tests::test_valid_primes
-    mid::sha2::tests::sha256_all_lengths
-    mid::sha2::tests::sha512_all_lengths
     mid::sha3::tests::cavp_shake
-    mid::sha3::tests::sha3_256_all_lengths
     low::portable::aes_nohw::tests::configurations_agree
-    mid::sha3::tests::sha3_512_all_lengths
     mid::slhdsa::tests::sign_verify_round_trip
     mid::x25519::tests::rfc7748_3
 )

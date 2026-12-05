@@ -7,6 +7,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.4](https://github.com/kixel-ai/rind/compare/rind-aws-lc-rs-v1.0.3...rind-aws-lc-rs-v1.0.4) - 2026-12-04
+
+### Added
+
+- *(rind)* EC public keys read in the forms aws-lc-rs reads, hybrid included ([#1230](https://github.com/kixel-ai/rind/pull/1230))
+- *(rind-aws-lc-rs)* add the TLS 1.2 PRF ([#1404](https://github.com/kixel-ai/rind/pull/1404))
+- exercise the aws-lc-rs patch across consumers ([#497](https://github.com/kixel-ai/rind/pull/497))
+
+### Fixed
+
+- *(rind-rustls,rind-aws-lc-rs)* [**breaking**] drop the adapters' fips feature ([#1477](https://github.com/kixel-ai/rind/pull/1477))
+- *(rind-aws-lc-rs)* the fips scatter seal reserves fallibly, and the RSA test checks which keys the module refuses ([#1257](https://github.com/kixel-ai/rind/pull/1257))
+- take upstream changes since the pins (2026-11-28 run) ([#1183](https://github.com/kixel-ai/rind/pull/1183))
+
+### Other
+
+- Re-review PRs merged under quest v0.27.0-v0.29.0 ([#1309](https://github.com/kixel-ai/rind/pull/1309))
+- Every LICENSE a package ships equals the root's, and scan-license checks it ([#1287](https://github.com/kixel-ai/rind/pull/1287))
+- rind's x86_64 AVX2 AES-GCM update kernels are structured copies proven constant-time ([#1275](https://github.com/kixel-ai/rind/pull/1275))
+- *(ed25519)* Zen 3 verifies on curve25519-dalek's AVX2 backend ([#1248](https://github.com/kixel-ai/rind/pull/1248))
+- FIPS builds of rind-rustls and rind-aws-lc-rs ([#873](https://github.com/kixel-ai/rind/pull/873))
+- Clippy forbids accidental panics in rind and non-ring adapters ([#1175](https://github.com/kixel-ai/rind/pull/1175))
+- Argon2id runs NEON on aarch64, and AVX-512F and SSSE3 on x86_64 ([#822](https://github.com/kixel-ai/rind/pull/822))
+
 ## [1.0.3](https://github.com/kixel-ai/rind/compare/rind-aws-lc-rs-v1.0.2...rind-aws-lc-rs-v1.0.3) - 2026-11-28
 
 Requires rind 0.4. This release matches aws-lc-rs 1.x's API item for item, but for what its README lists under "What rind cannot back": the `cpu` module (`cpu::check` and `cpu::MissingFeature`) and the `wipe` feature, which aws-lc-rs lacks, are gone, so drop any `cpu::check()` call and `wipe` feature; keys always wipe. A change that restores upstream's API is a bug fix, released as a patch (CONTRIBUTING.md's Releases section). The other entries marked breaking change rind's API or another crate's, which this crate does not expose.

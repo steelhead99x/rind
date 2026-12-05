@@ -17,6 +17,7 @@ namespace rind.x86_64
 namespace MlKemGeneric
 
 open MlKemCoding
+open low.generic.mlkem (MlkemPoly)
 
 /-- FIPS 203's `Compress_D(x)` of `x` in `[0, q)`, as `Compress_val` states it. -/
 def compVal (D x : ℕ) : ℕ := (2 * (2 ^ D * x) + 3329) / (2 * 3329) % 2 ^ D
@@ -152,7 +153,7 @@ below `D * n`, nothing above. -/
 def fieldBit (D n : ℕ) (cv : ℕ → ℕ) (t : ℕ) : Bool := decide (t < D * n) && (cv (t / D)).testBit (t % D)
 
 theorem compress_inner_spec (D : Usize) (hD : D.val = 4 ∨ D.val = 5 ∨ D.val = 10 ∨ D.val = 11)
-    (a : Array I16 256#usize) (i : Usize) (hi : i.val < 32)
+    (a : MlkemPoly) (i : Usize) (hi : i.val < 32)
     (ha : ∀ p < 256, 0 ≤ (a.val[p]!).val ∧ (a.val[p]!).val < 3329)
     (iter : core.ops.range.Range Usize) (he : iter.end.val = 8) (hs : iter.start.val = 0) :
     low.generic.mlkem.compress_loop0_loop0 D iter a i 0#u128 ⦃ bits =>
@@ -227,7 +228,7 @@ theorem compress_inner_spec (D : Usize) (hD : D.val = 4 ∨ D.val = 5 ∨ D.val 
       exact hinv
 
 theorem compress_loop_spec (D : Usize) (hD : D.val = 4 ∨ D.val = 5 ∨ D.val = 10 ∨ D.val = 11)
-    {L : Usize} (hL : L.val = 32 * D.val) (a : Array I16 256#usize)
+    {L : Usize} (hL : L.val = 32 * D.val) (a : MlkemPoly)
     (ha : ∀ p < 256, 0 ≤ (a.val[p]!).val ∧ (a.val[p]!).val < 3329)
     (iter : core.ops.range.Range Usize) (r : Array U8 L) (he : iter.end.val = 32) (hs : iter.start.val = 0) :
     low.generic.mlkem.compress_loop0 D iter r a ⦃ r' => ∀ k < 8 * (D.val * 32),
@@ -298,7 +299,7 @@ theorem compress_loop_spec (D : Usize) (hD : D.val = 4 ∨ D.val = 5 ∨ D.val =
 /-- `compress::<D, L>` writes FIPS 203's `ByteEncode_D(Compress_D(f))` of a
 polynomial `f` whose coefficients it holds in `[0, q)`. -/
 theorem compress_spec (D : Usize) (hD : D.val = 4 ∨ D.val = 5 ∨ D.val = 10 ∨ D.val = 11) {L : Usize}
-    (hL : L.val = 32 * D.val) (r : Array U8 L) (a : Array I16 256#usize) (f : Polynomial)
+    (hL : L.val = 32 * D.val) (r : Array U8 L) (a : MlkemPoly) (f : Polynomial)
     (ha : Holds 0 3328 256 a.val f) :
     low.generic.mlkem.compress D r a ⦃ r' =>
       toVec (32 * D.val) r'.val (by rw [← hL]; exact r'.property) =
@@ -334,28 +335,28 @@ theorem compress_spec (D : Usize) (hD : D.val = 4 ∨ D.val = 5 ∨ D.val = 10 �
   rw [hval, ZMod.val_natCast, hm, compVal, show q = 3329 from rfl]
 
 /-- `mlkem_compress_d4` is `ByteEncode_4(Compress_4(f))`. -/
-theorem mlkem_compress_d4_spec (r : Array U8 128#usize) (a : Array I16 256#usize) (f : Polynomial)
+theorem mlkem_compress_d4_spec (r : Array U8 128#usize) (a : MlkemPoly) (f : Polynomial)
     (ha : Holds 0 3328 256 a.val f) :
     low.generic.mlkem.mlkem_compress_d4 r a ⦃ r' =>
       toVec (32 * 4) r'.val r'.property = ByteEncode 4 (Polynomial.Compress 4 f) ⦄ :=
   compress_spec 4#usize (by decide) (by decide) r a f ha
 
 /-- `mlkem_compress_d5` is `ByteEncode_5(Compress_5(f))`. -/
-theorem mlkem_compress_d5_spec (r : Array U8 160#usize) (a : Array I16 256#usize) (f : Polynomial)
+theorem mlkem_compress_d5_spec (r : Array U8 160#usize) (a : MlkemPoly) (f : Polynomial)
     (ha : Holds 0 3328 256 a.val f) :
     low.generic.mlkem.mlkem_compress_d5 r a ⦃ r' =>
       toVec (32 * 5) r'.val r'.property = ByteEncode 5 (Polynomial.Compress 5 f) ⦄ :=
   compress_spec 5#usize (by decide) (by decide) r a f ha
 
 /-- `mlkem_compress_d10` is `ByteEncode_10(Compress_10(f))`. -/
-theorem mlkem_compress_d10_spec (r : Array U8 320#usize) (a : Array I16 256#usize) (f : Polynomial)
+theorem mlkem_compress_d10_spec (r : Array U8 320#usize) (a : MlkemPoly) (f : Polynomial)
     (ha : Holds 0 3328 256 a.val f) :
     low.generic.mlkem.mlkem_compress_d10 r a ⦃ r' =>
       toVec (32 * 10) r'.val r'.property = ByteEncode 10 (Polynomial.Compress 10 f) ⦄ :=
   compress_spec 10#usize (by decide) (by decide) r a f ha
 
 /-- `mlkem_compress_d11` is `ByteEncode_11(Compress_11(f))`. -/
-theorem mlkem_compress_d11_spec (r : Array U8 352#usize) (a : Array I16 256#usize) (f : Polynomial)
+theorem mlkem_compress_d11_spec (r : Array U8 352#usize) (a : MlkemPoly) (f : Polynomial)
     (ha : Holds 0 3328 256 a.val f) :
     low.generic.mlkem.mlkem_compress_d11 r a ⦃ r' =>
       toVec (32 * 11) r'.val r'.property = ByteEncode 11 (Polynomial.Compress 11 f) ⦄ :=

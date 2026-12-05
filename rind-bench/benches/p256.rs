@@ -877,6 +877,89 @@ mod dit_per_call {
     }
 }
 
+// The key-loading rows' key, rind's test key, as PKCS#8 v1 and as SEC 1's
+// `ECPrivateKey` naming its curve, each holding its public key.
+const PKCS8: &[u8] = include_bytes!("../../rind/src/high/ecdsa/secp256r1.pkcs8.der");
+const SEC1: &[u8] = include_bytes!("../../rind/src/high/ecdsa/secp256r1.der");
+
+// Loading a stored signing key: parsing the DER, checking the scalar, and
+// deriving the public key to check it against the one the key holds.
+// verified-garbage takes no DER, only a parsed scalar, so it has no row.
+mod p256_ecdsa_load_pkcs8 {
+    use swole::bench;
+
+    use super::*;
+
+    #[bench(setup = ring_rng)]
+    fn ring(rng: &ring::rand::SystemRandom) {
+        use ring::signature::{ECDSA_P256_SHA256_FIXED_SIGNING, EcdsaKeyPair};
+        black_box(
+            EcdsaKeyPair::from_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, black_box(PKCS8), rng)
+                .unwrap(),
+        );
+    }
+
+    #[bench]
+    fn aws_lc_rs() {
+        use aws_lc_rs::signature::{ECDSA_P256_SHA256_FIXED_SIGNING, EcdsaKeyPair};
+        black_box(
+            EcdsaKeyPair::from_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, black_box(PKCS8)).unwrap(),
+        );
+    }
+
+    #[bench]
+    fn rustcrypto() {
+        use p256::pkcs8::DecodePrivateKey;
+        black_box(p256::ecdsa::SigningKey::from_pkcs8_der(black_box(PKCS8)).unwrap());
+    }
+
+    #[bench(setup = dit)]
+    fn rind(_dit: &Dit<()>) {
+        use rind::ecdsa::{KeyPair, sign};
+        black_box(KeyPair::from_pkcs8(&sign::P256_SHA256_FIXED, black_box(PKCS8)).unwrap());
+    }
+
+    #[cfg(all(feature = "__bench_openssl", target_family = "unix"))]
+    #[bench(setup = openssl_curve)]
+    fn openssl(curve: &mut ossl_ec::Curve) {
+        black_box(curve.load_pkcs8(black_box(PKCS8)));
+    }
+}
+
+mod p256_ecdsa_load_sec1 {
+    use swole::bench;
+
+    use super::*;
+
+    // aws-lc-rs takes SEC 1 as the private key's own DER.
+    #[bench]
+    fn aws_lc_rs() {
+        use aws_lc_rs::signature::{ECDSA_P256_SHA256_FIXED_SIGNING, EcdsaKeyPair};
+        black_box(
+            EcdsaKeyPair::from_private_key_der(&ECDSA_P256_SHA256_FIXED_SIGNING, black_box(SEC1))
+                .unwrap(),
+        );
+    }
+
+    #[bench]
+    fn rustcrypto() {
+        let secret = p256::SecretKey::from_sec1_der(black_box(SEC1)).unwrap();
+        black_box(p256::ecdsa::SigningKey::from(secret));
+    }
+
+    #[bench(setup = dit)]
+    fn rind(_dit: &Dit<()>) {
+        use rind::ecdsa::{KeyPair, sign};
+        black_box(KeyPair::from_sec1(&sign::P256_SHA256_FIXED, black_box(SEC1)).unwrap());
+    }
+
+    #[cfg(all(feature = "__bench_openssl", target_family = "unix"))]
+    #[bench(setup = openssl_curve)]
+    fn openssl(curve: &mut ossl_ec::Curve) {
+        black_box(curve.load_sec1(black_box(SEC1)));
+    }
+}
+
 // Checks verified-garbage's public key and exchange against rind's, from a
 // fixed scalar, before any of its rows times them.
 #[cfg(not(target_arch = "xtensa"))]

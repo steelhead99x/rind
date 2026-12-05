@@ -1,7 +1,7 @@
 #!/bin/sh
 set -e
 
-# Usage: admin/ctgrind [unit|wycheproof|adapters|fips] [cargo nextest run args...]
+# Usage: admin/ctgrind [unit|adapters|fips] [cargo nextest run args...]
 # Runs every suite but fips unless one is named, so CI can run them in
 # parallel. fips checks the FIPS module, which refuses a CPU below its
 # baseline, so the CPU-masked runs leave it out.
@@ -65,7 +65,7 @@ fi
 
 suite=all
 case "$1" in
-    unit | wycheproof | adapters | fips)
+    unit | adapters | fips)
         suite=$1
         shift
         ;;

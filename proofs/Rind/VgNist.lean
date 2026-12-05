@@ -165,21 +165,15 @@ theorem fe_one : fe p (1 : Fin C.p) = 1 := by
   show fe p (Fin.ofNat C.p 1) = 1
   rw [fe_ofNat hM, Nat.cast_one]
 
-theorem fe_pow (a : Fin C.p) (e : Nat) : fe p (pow a e) = fe p a ^ e := by
-  induction e using Nat.strong_induction_on generalizing a with
-  | _ e ih =>
-    rw [pow]
-    split_ifs with h0 h2
-    · subst h0; rw [fe_one hM, _root_.pow_zero]
-    · rw [ih _ (by omega), fe_mul hM, ← sq, ← pow_mul]
-      congr 1; omega
-    · rw [fe_mul hM, ih _ (by omega), fe_mul hM, ← sq, ← pow_mul, ← pow_succ']
-      congr 1; omega
+/-- Lean core's power on `Fin`, which VG's `inv` takes, is `ZMod p`'s. -/
+theorem fe_npow (a : Fin C.p) (e : Nat) : fe p (Fin.npow a e) = fe p a ^ e := by
+  unfold fe
+  rw [show (Fin.npow a e).val = a.val ^ e % C.p from Nat.powMod_def _ _ _, natCast_mod_p hM, Nat.cast_pow]
 
 theorem fe_inv [Fact p.Prime] [Fact (3 < p)] (a : Fin C.p) : fe p (inv a) = (fe p a)⁻¹ := by
   have h3 : 3 < p := Fact.out
-  unfold inv
-  rw [fe_pow hM, show C.p - 2 = p - 2 by rw [hM.p_eq], pow_sub_two_eq_inv (by omega)]
+  rw [show inv a = Fin.npow a (C.p - 2) from rfl, fe_npow hM, show C.p - 2 = p - 2 by rw [hM.p_eq],
+    pow_sub_two_eq_inv (by omega)]
 
 theorem fe_a [Fact (3 < p)] : fe p (Fin.ofNat C.p C.a) = -3 := by
   have h3 : 3 ≤ p := (Fact.out : 3 < p).le

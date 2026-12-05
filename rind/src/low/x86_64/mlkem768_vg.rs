@@ -243,8 +243,8 @@ mod tests {
                 let ek: [u8; 1184] = test.hex("ek").try_into().unwrap();
                 match group.str("function") {
                     "encapsulation" => {
-                        let m: [u8; 32] = test.hex("m").try_into().unwrap();
-                        ct::secret_slice(&m);
+                        let mut m: [u8; 32] = test.hex("m").try_into().unwrap();
+                        ct::secret_slice(&mut m);
                         let mut h = Sha3_256Context::new();
                         h.update(&ek);
                         let h = h.finish();

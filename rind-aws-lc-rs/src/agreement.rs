@@ -12,6 +12,7 @@ use crate::encoding::{
 };
 use crate::error::{KeyRejected, Unspecified};
 use crate::rand::SecureRandom;
+use crate::spki::{self, Spki};
 
 mod engine;
 
@@ -39,15 +40,13 @@ impl Algorithm {
         }
     }
 
-    /// With `fips`, the module's algorithm, which approves ECDH alone:
-    /// X25519 stays in rind, as in aws-lc-rs's FIPS build.
-    #[cfg(feature = "fips")]
-    fn module(&self) -> Option<&'static rind_fips::agreement::Algorithm> {
+    /// How a `SubjectPublicKeyInfo` names this algorithm's keys.
+    fn spki(&self) -> Spki {
         match self.id {
-            AlgorithmId::EcdhP256 => Some(&rind_fips::agreement::ECDH_P256),
-            AlgorithmId::EcdhP384 => Some(&rind_fips::agreement::ECDH_P384),
-            AlgorithmId::EcdhP521 => Some(&rind_fips::agreement::ECDH_P521),
-            AlgorithmId::X25519 => None,
+            AlgorithmId::EcdhP256 => Spki::Curve(&spki::P256),
+            AlgorithmId::EcdhP384 => Spki::Curve(&spki::P384),
+            AlgorithmId::EcdhP521 => Spki::Curve(&spki::P521),
+            AlgorithmId::X25519 => Spki::X25519,
         }
     }
 
@@ -315,7 +314,7 @@ pub enum ParsedPublicKeyFormat {
     Uncompressed,
     /// A compressed X9.62 point.
     Compressed,
-    /// A hybrid X9.62 point, which rind refuses.
+    /// A hybrid X9.62 point.
     Hybrid,
     /// X25519's raw 32 bytes.
     Raw,
@@ -324,19 +323,27 @@ pub enum ParsedPublicKeyFormat {
 }
 
 impl ParsedPublicKey {
+    /// Parses `bytes` as aws-lc-rs does: a `SubjectPublicKeyInfo` that names
+    /// the algorithm, which [`Spki`] reads as aws-lc does, or else the raw
+    /// key. X25519 takes the raw key unless the structure's is 32 bytes.
     fn new(bytes: &[u8], algorithm: &'static Algorithm) -> Result<Self, KeyRejected> {
         let Some(&first) = bytes.first() else {
             return Err(KeyRejected::unspecified());
         };
-        let (format, key) = match PublicEngine::from_spki(algorithm, bytes) {
-            Some(key) => (ParsedPublicKeyFormat::X509, key),
-            None => {
+        let nist = algorithm.id != AlgorithmId::X25519;
+        let (format, key) = match algorithm.spki().key(bytes) {
+            Some(key) if nist || key.len() == 32 => (
+                ParsedPublicKeyFormat::X509,
+                PublicEngine::new(algorithm, key).ok_or_else(KeyRejected::invalid_encoding)?,
+            ),
+            _ => {
                 let key = PublicEngine::new(algorithm, bytes)
                     .ok_or_else(KeyRejected::invalid_encoding)?;
                 let format = match (algorithm.id, first) {
                     (AlgorithmId::X25519, _) => ParsedPublicKeyFormat::Raw,
                     (_, 0x02 | 0x03) => ParsedPublicKeyFormat::Compressed,
                     (_, 0x04) => ParsedPublicKeyFormat::Uncompressed,
+                    (_, 0x06 | 0x07) => ParsedPublicKeyFormat::Hybrid,
                     _ => ParsedPublicKeyFormat::Unknown,
                 };
                 (format, key)

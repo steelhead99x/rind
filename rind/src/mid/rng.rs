@@ -6,8 +6,7 @@ use core::mem;
 
 use crate::Error;
 
-/// The library's external and internal trait for all
-/// random consumption.
+/// The library's internal trait for all random consumption.
 pub(crate) trait RandomSource {
     fn fill(&mut self, out: &mut [u8]) -> Result<(), Error>;
 }

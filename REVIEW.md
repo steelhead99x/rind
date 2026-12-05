@@ -15,4 +15,4 @@ Each third-party provider adapter lives in its own crate, exactly matches its up
 
 # Dependabot
 
-Run `sh/cooldown.sh <base>` on a Dependabot PR's head: any listed release is a finding until it clears `.github/dependabot.yml`'s cooldown (7 days). Its Bun lockfile updates (`site/bun.lock`, `site/deploy/bun.lock`) resolve under each directory's `bunfig.toml` `minimumReleaseAge`, which holds every package to the same 7 days.
+Inspect the lockfile diff and confirm the review tools and their configuration are untouched before running them on a Dependabot PR's head. Each release `sh/cooldown.sh <base>` lists is a finding until it clears `.github/dependabot.yml`'s cooldown (7 days). Run `cargo vet --locked` for local review. [CONTRIBUTING.md](CONTRIBUTING.md#prs) explains when to run `just ci` in a disposable runner before picking the PR.

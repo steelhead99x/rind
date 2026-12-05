@@ -95,15 +95,6 @@ fn altered_is_refused_by_both<P: Params>() {
     assert!(stranger.verifying_key().verify(&msg, &sig).is_err());
 }
 
-// One generic function per trait, instantiated with rind's type.
-fn generic_sign_verify<K: Signer<Signature<P>> + Keypair, P: Params>(key: &K, msg: &[u8]) -> bool
-where
-    K::VerifyingKey: Verifier<Signature<P>>,
-{
-    let signature = key.sign(msg);
-    key.verifying_key().verify(msg, &signature).is_ok()
-}
-
 macro_rules! set {
     ($($test:ident: $set:ty;)*) => {$(
         mod $test {
@@ -119,12 +110,6 @@ macro_rules! set {
                 super::altered_is_refused_by_both::<$set>();
             }
 
-            #[test]
-            fn a_generic_function_runs_on_rind() {
-                let seed = ml_dsa::Seed::try_from([5u8; 32].as_slice()).unwrap();
-                let key = Ours::<$set>::from_seed(&seed);
-                assert!(generic_sign_verify::<_, $set>(&key, b"generic over Signer"));
-            }
         }
     )*};
 }

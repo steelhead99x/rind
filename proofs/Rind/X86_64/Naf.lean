@@ -6,7 +6,7 @@ open Aeneas Aeneas.Std Result rind.spec
 /-!
 # The non-adjacent form, `low::generic::naf::public_naf`
 
-`naf_spec` proves that `public_naf::<W>`, for a width of 5, 6, or 8, writes the
+`naf_spec` proves that `public_naf::<W>`, for a width of 2, 5, 6, or 8, writes the
 width-`W` NAF of a scalar of `L` 64-bit words into `64L + 1` digits: digits
 that name the scalar, each zero or odd and below 2^(W-1) in magnitude. P-256's
 and P-384's ECDSA verification read them, and x86_64's Ed25519 verification. `admin/prove` writes the aarch64
@@ -35,13 +35,34 @@ theorem nafVal_drop (l : List I8) (i : Nat) (hi : i < l.length) :
     nafVal (l.drop i) = (l[i]!).val + 2 * nafVal (l.drop (i + 1)) := by
   rw [List.drop_eq_getElem_cons hi, nafVal, getElem_eq_getElem! _ _ hi]
 
+/-- The contribution of the scalar prefixes at and above column `i`. -/
+def prefixes {G : Type*} [CommGroup G] (terms : List (G × List I8)) (i : Nat) : G :=
+  (terms.map fun (g, ds) => g ^ nafVal (ds.drop i)).prod
+
+/-- One shared doubling and the signed digits in the next column reconstruct
+the next prefix of the multi-scalar product for any number of terms. -/
+theorem prefixes_step {G : Type*} [CommGroup G] (terms : List (G × List I8)) (i : Nat)
+    (hi : ∀ t ∈ terms, i < t.2.length) :
+    prefixes terms i = prefixes terms (i + 1) ^ 2 *
+      (terms.map fun (g, ds) => g ^ ds[i]!.val).prod := by
+  induction terms with
+  | nil => simp [prefixes]
+  | cons t ts ih =>
+    obtain ⟨g, ds⟩ := t
+    have hds : i < ds.length := hi _ (List.mem_cons_self ..)
+    have hts := ih (fun t ht => hi t (List.mem_cons_of_mem _ ht))
+    simp only [prefixes, List.map_cons, List.prod_cons] at hts ⊢
+    rw [nafVal_drop ds i hds, zpow_add, hts, mul_comm (2 : ℤ), zpow_mul]
+    simp only [zpow_ofNat, pow_two]
+    ac_rfl
+
 /-- A digit of a width-`W` NAF: zero, or odd and below 2^(W-1) in magnitude. -/
 def nafDigit (A : Int) (d : Int) : Prop := d = 0 ∨ (d % 2 = 1 ∧ -A < d ∧ d < A)
 
 /-- One digit of the NAF, for `A` = 2^(W-1): the window `w` of the remainder
 `R` = w + 2A·H yields digit `d`, and the next window and remainder halve what
 is left, which stays within the halved bound `M`. -/
-theorem naf_step (A w H b H' M : Int) (hA : A = 16 ∨ A = 32 ∨ A = 128) (hw0 : 0 ≤ w) (hw : w ≤ 2 * A)
+theorem naf_step (A w H b H' M : Int) (hA : A = 2 ∨ A = 16 ∨ A = 32 ∨ A = 128) (hw0 : 0 ≤ w) (hw : w ≤ 2 * A)
     (hH : H = b + 2 * H') (hb : b = 0 ∨ b = 1) (hH' : 0 ≤ H')
     (hR : w + 2 * A * H ≤ M) (hM : (∃ t, M = 2 * A * t) ∨ M ≤ A) (hM2 : M % 2 = 0 ∨ M ≤ 1) :
     let d := if w % 2 = 1 then (if w < A then w else w - 2 * A) else 0
@@ -50,7 +71,7 @@ theorem naf_step (A w H b H' M : Int) (hA : A = 16 ∨ A = 32 ∨ A = 128) (hw0 
       w + 2 * A * H - d = 2 * (w'' + 2 * A * H') ∧ w'' + 2 * A * H' ≤ M / 2 := by
   intro d w''
   subst hH
-  obtain rfl | rfl | rfl := hA <;> obtain rfl | rfl := hb <;> rcases hM with ⟨t, rfl⟩ | hM <;>
+  obtain rfl | rfl | rfl | rfl := hA <;> obtain rfl | rfl := hb <;> rcases hM with ⟨t, rfl⟩ | hM <;>
     simp only [d, w'', nafDigit] <;> split_ifs <;> omega
 
 theorem div_split_hi (a X r : Nat) (ha : a < 2 ^ 64) : (a + 2 ^ 64 * X) / 2 ^ (64 + r) = X / 2 ^ r := by
@@ -122,7 +143,7 @@ theorem i32_and_one (x : I32) (hx0 : 0 ≤ x.val) (hx : x.val ≤ 256) : (x &&& 
   generalize x.val = v at hx0 hx ⊢
   interval_cases v <;> decide
 
-theorem M_facts (B i w : Nat) (hw : w = 5 ∨ w = 6 ∨ w = 8) (hi : i < B + 1) :
+theorem M_facts (B i w : Nat) (hw : w = 2 ∨ w = 5 ∨ w = 6 ∨ w = 8) (hi : i < B + 1) :
     ((∃ t, ((2 ^ B / 2 ^ i : Nat) : Int) = 2 * 2 ^ (w - 1) * t) ∨
         ((2 ^ B / 2 ^ i : Nat) : Int) ≤ 2 ^ (w - 1)) ∧
       (((2 ^ B / 2 ^ i : Nat) : Int) % 2 = 0 ∨ ((2 ^ B / 2 ^ i : Nat) : Int) ≤ 1) ∧
@@ -163,14 +184,14 @@ theorem nafVal_take_succ (l : List I8) (i : Nat) (hi : i < l.length) (d : I8) :
     List.length_take, Nat.min_eq_left (by omega)]
   simp [nafVal]
 
-theorem naf_inv_step (B w K i : Nat) (hw : w = 5 ∨ w = 6 ∨ w = 8) (hi : i < B + 1) (ds : List I8) (win : Int)
+theorem naf_inv_step (B w K i : Nat) (hw : w = 2 ∨ w = 5 ∨ w = 6 ∨ w = 8) (hi : i < B + 1) (ds : List I8) (win : Int)
     (hinv : nafInv B w K i ds win) (dd : I8)
     (hdd : dd.val = if win % 2 = 1 then (if win < 2 ^ (w - 1) then win else win - 2 * 2 ^ (w - 1)) else 0) :
     nafInv B w K (i + 1) (ds.set i dd)
       ((win - dd.val) / 2 + ((K / 2 ^ (i + w) % 2 : Nat) : Int) * 2 ^ (w - 1)) := by
   obtain ⟨hlen, hw0, hw2, hsum, hbound, hdig⟩ := hinv
-  have hA : (2 : Int) ^ (w - 1) = 16 ∨ (2 : Int) ^ (w - 1) = 32 ∨ (2 : Int) ^ (w - 1) = 128 := by
-    rcases hw with rfl | rfl | rfl <;> norm_num
+  have hA : (2 : Int) ^ (w - 1) = 2 ∨ (2 : Int) ^ (w - 1) = 16 ∨ (2 : Int) ^ (w - 1) = 32 ∨ (2 : Int) ^ (w - 1) = 128 := by
+    rcases hw with rfl | rfl | rfl | rfl <;> norm_num
   have hH : ((K / 2 ^ (i + w) : Nat) : Int) =
       ((K / 2 ^ (i + w) % 2 : Nat) : Int) + 2 * ((K / 2 ^ (i + 1 + w) : Nat) : Int) := by
     have : K / 2 ^ (i + 1 + w) = K / 2 ^ (i + w) / 2 := by
@@ -201,8 +222,8 @@ theorem naf_inv_step (B w K i : Nat) (hw : w = 5 ∨ w = 6 ∨ w = 8) (hi : i < 
       rw [this]; exact hdig j (by omega)
 
 set_option maxHeartbeats 1000000 in
-theorem naf_loop_spec (W : U32) (hW : W.val = 5 ∨ W.val = 6 ∨ W.val = 8) (k : Slice U64) (B : Nat)
-    (hk : 64 * k.length = B) (hB : B < 2 ^ 16) (iter : core.ops.range.Range Usize) (digits : Slice I8) (window : I32)
+theorem naf_loop_spec (W : U32) (hW : W.val = 2 ∨ W.val = 5 ∨ W.val = 6 ∨ W.val = 8) (k : Slice U64) (B : Nat)
+    (hK : wordsNat k.val < 2 ^ B) (hB : B < 2 ^ 16) (iter : core.ops.range.Range Usize) (digits : Slice I8) (window : I32)
     (he : iter.end.val = B + 1) (hs : iter.start.val ≤ B + 1)
     (hinv : nafInv B W.val (wordsNat k.val) iter.start.val digits.val window.val) :
     low.generic.naf.public_naf_loop W iter k digits window ⦃ r =>
@@ -223,10 +244,10 @@ theorem naf_loop_spec (W : U32) (hW : W.val = 5 ∨ W.val = 6 ∨ W.val = 8) (k 
       have hi : it.start.val < ds.length := by simp [Slice.length, hlen]; omega
       step with Slice.index_mut_usize_spec ds it.start hi as ⟨x, back, hx, hback⟩
       step as ⟨i1, hi1, _⟩
-      have hA : (2 : Int) ^ (W.val - 1) = 16 ∨ (2 : Int) ^ (W.val - 1) = 32 ∨ (2 : Int) ^ (W.val - 1) = 128 := by
-        rcases hW with h | h | h <;> rw [h] <;> norm_num
+      have hA : (2 : Int) ^ (W.val - 1) = 2 ∨ (2 : Int) ^ (W.val - 1) = 16 ∨ (2 : Int) ^ (W.val - 1) = 32 ∨ (2 : Int) ^ (W.val - 1) = 128 := by
+        rcases hW with h | h | h | h <;> rw [h] <;> norm_num
       rw [i32_and_one win hw0 (by omega)] at hi1
-      have hWv : (W.val : Int) = 5 ∨ (W.val : Int) = 6 ∨ (W.val : Int) = 8 := by omega
+      have hWv : (W.val : Int) = 2 ∨ (W.val : Int) = 5 ∨ (W.val : Int) = 6 ∨ (W.val : Int) = 8 := by omega
       have hA2 : (2 : Int) ^ W.val = 2 * 2 ^ (W.val - 1) := by
         rw [← pow_succ']; congr 1; omega
       apply WP.spec_bind (Pₘ := fun r : Slice I8 × I32 × core.ops.range.Range Usize =>
@@ -242,8 +263,8 @@ theorem naf_loop_spec (W : U32) (hW : W.val = 5 ∨ W.val = 6 ∨ W.val = 8) (k 
           have hi3v : i3.val = 2 ^ (W.val - 1) := by
             rw [hi3, hi2, Int.shiftLeft_eq, one_mul]
             rw [I32.size_def]
-            exact Int.bmod_eq_of_le (by rcases hA with h | h | h <;> rw [h] <;> norm_num [I32.numBits])
-              (by rcases hA with h | h | h <;> rw [h] <;> norm_num [I32.numBits])
+            exact Int.bmod_eq_of_le (by rcases hA with h | h | h | h <;> rw [h] <;> norm_num [I32.numBits])
+              (by rcases hA with h | h | h | h <;> rw [h] <;> norm_num [I32.numBits])
           have hset : ∀ (d : I8), ((back 0#i8).set it.start d).val = ds.val.set it.start.val d := by
             intro d; rw [hback, Slice.set_val_eq, Slice.set_val_eq, List.set_set]
           by_cases hlo : win.val < 2 ^ (W.val - 1)
@@ -264,8 +285,8 @@ theorem naf_loop_spec (W : U32) (hW : W.val = 5 ∨ W.val = 6 ∨ W.val = 8) (k 
             have hi5v : i5.val = 2 * 2 ^ (W.val - 1) := by
               rw [hi5, Int.shiftLeft_eq, one_mul]
               rw [I32.size_def]
-              exact Int.bmod_eq_of_le (by rcases hA with h | h | h <;> rw [hA2, h] <;> norm_num [I32.numBits])
-                (by rcases hA with h | h | h <;> rw [hA2, h] <;> norm_num [I32.numBits]) |>.trans hA2
+              exact Int.bmod_eq_of_le (by rcases hA with h | h | h | h <;> rw [hA2, h] <;> norm_num [I32.numBits])
+                (by rcases hA with h | h | h | h <;> rw [hA2, h] <;> norm_num [I32.numBits]) |>.trans hA2
             step as ⟨d, hd⟩
             step as ⟨w2, hw2⟩
             step as ⟨i4, hi4⟩
@@ -285,7 +306,7 @@ theorem naf_loop_spec (W : U32) (hW : W.val = 5 ∨ W.val = 6 ∨ W.val = 8) (k 
         have hnew := naf_inv_step B W.val (wordsNat k.val) it.start.val hW (by omega) ds.val win.val
           ⟨hlen, hw0, hw, hsum, hbound, hdig⟩ dd hdd
         have hw1r : 0 ≤ w1.val ∧ w1.val ≤ 2 * 2 ^ (W.val - 1) := by
-          rw [hw1, hdd]; rcases hA with h | h | h <;> rw [h] <;> split_ifs <;> omega
+          rw [hw1, hdd]; rcases hA with h | h | h | h <;> rw [h] <;> split_ifs <;> omega
         step as ⟨i2, hi2, _⟩
         step as ⟨i3, hi3⟩
         have hi3v : i3.val = W.val := by
@@ -306,9 +327,9 @@ theorem naf_loop_spec (W : U32) (hW : W.val = 5 ∨ W.val = 6 ∨ W.val = 8) (k 
         have hi7v : i7.val = i5.val * 2 ^ (W.val - 1) := by
           rw [hi7, Int.shiftLeft_eq, hi6, I32.size_def]
           apply Int.bmod_eq_of_le <;> rcases hb01 with h | h <;> rw [h] <;>
-            rcases hA with h' | h' | h' <;> rw [h'] <;> norm_num [I32.numBits]
+            rcases hA with h' | h' | h' | h' <;> rw [h'] <;> norm_num [I32.numBits]
         step as ⟨w3, hw3⟩
-        · rw [hi2v, hi7v]; rcases hb01 with h | h <;> rw [h] <;> rcases hA with h' | h' | h' <;> rw [h'] <;>
+        · rw [hi2v, hi7v]; rcases hb01 with h | h <;> rw [h] <;> rcases hA with h' | h' | h' | h' <;> rw [h'] <;>
             scalar_tac
         simp only at he1 hst
         refine ⟨by rw [he1]; exact he, by omega, ?_, by omega⟩
@@ -326,9 +347,7 @@ theorem naf_loop_spec (W : U32) (hW : W.val = 5 ∨ W.val = 6 ∨ W.val = 8) (k 
       have hz : (2 ^ B / 2 ^ (B + 1) : Nat) = 0 := Nat.div_eq_of_lt (Nat.pow_lt_pow_right (by norm_num) (by omega))
       rw [hz] at hbound
       have hK : wordsNat k.val / 2 ^ (B + 1 + W.val) = 0 := Nat.div_eq_of_lt (by
-        calc wordsNat k.val < 2 ^ B := by
-              have := rind.spec.rsa.wordsNat_lt' k.val
-              rwa [show 64 * k.val.length = B from hk] at this
+        calc wordsNat k.val < 2 ^ B := hK
           _ ≤ 2 ^ (B + 1 + W.val) := Nat.pow_le_pow_right (by norm_num) (by omega))
       rw [hK] at hsum hbound
       refine ⟨hlen, ?_, hdig⟩
@@ -338,10 +357,9 @@ theorem naf_loop_spec (W : U32) (hW : W.val = 5 ∨ W.val = 6 ∨ W.val = 8) (k 
       simp at hsum; omega
   · exact ⟨he, hs, hinv⟩
 
-/-- `public_naf::<W>` writes the width-`W` NAF of `k`, `B` = 64 times its
-length bits, into `B + 1` digits. -/
-theorem naf_spec (W : U32) (hW : W.val = 5 ∨ W.val = 6 ∨ W.val = 8) (k : Slice U64) (B : Nat)
-    (hk : 64 * k.length = B) (hB : B < 2 ^ 16) (hk0 : 0 < k.length) (digits : Slice I8) (hd : digits.length = B + 1) :
+/-- `public_naf::<W>` writes the width-`W` NAF of a scalar below `2^B` into `B + 1` digits. -/
+theorem naf_bounded_spec (W : U32) (hW : W.val = 2 ∨ W.val = 5 ∨ W.val = 6 ∨ W.val = 8) (k : Slice U64) (B : Nat)
+    (hK : wordsNat k.val < 2 ^ B) (hB : B < 2 ^ 16) (hk0 : 0 < k.length) (digits : Slice I8) (hd : digits.length = B + 1) :
     low.generic.naf.public_naf W k digits ⦃ r =>
       r.length = B + 1 ∧ nafVal r.val = wordsNat k.val ∧
         ∀ j < B + 1, nafDigit (2 ^ (W.val - 1)) (r.val[j]!).val ⦄ := by
@@ -352,14 +370,11 @@ theorem naf_spec (W : U32) (hW : W.val = 5 ∨ W.val = 6 ∨ W.val = 8) (k : Sli
   · omega
   have hi1v : i1.val = 2 ^ W.val := by
     rw [hi1, Nat.shiftLeft_eq, one_mul]; apply Nat.mod_eq_of_lt
-    rcases hW with h | h | h <;> rw [h] <;> norm_num [U64.size, U64.numBits]
+    rcases hW with h | h | h | h <;> rw [h] <;> norm_num [U64.size, U64.numBits]
   step as ⟨i2, hi2⟩
   · rw [hi1v]; (try simp)
   step as ⟨i3, hi3, _⟩
   step as ⟨win, hwin⟩
-  have hK : wordsNat k.val < 2 ^ B := by
-    have := rind.spec.rsa.wordsNat_lt' k.val
-    rwa [show 64 * k.val.length = B from hk] at this
   have hW64 : W.val ≤ 64 := by omega
   have hi3v : i3.val = wordsNat k.val % 2 ^ W.val := by
     rw [hi3, UScalar.val_and, hi2, hi1v, Nat.and_two_pow_sub_one_eq_mod, hi,
@@ -370,8 +385,8 @@ theorem naf_spec (W : U32) (hW : W.val = 5 ∨ W.val = 6 ∨ W.val = 8) (k : Sli
     rw [hwin, UScalar.hcast_val_eq, hi3v]
     apply Int.bmod_eq_of_le <;>
       · have := Nat.mod_lt (wordsNat k.val) (show 2 ^ W.val > 0 by positivity)
-        rcases hW with h | h | h <;> rw [h] at this ⊢ <;> norm_num [IScalarTy.numBits] at this ⊢ <;> omega
-  apply naf_loop_spec W hW k B hk hB _ digits win (by simp [Slice.len, hd]) (by simp)
+        rcases hW with h | h | h | h <;> rw [h] at this ⊢ <;> norm_num [IScalarTy.numBits] at this ⊢ <;> omega
+  apply naf_loop_spec W hW k B hK hB _ digits win (by simp [Slice.len, hd]) (by simp)
   have hA2' : (2 : Int) * 2 ^ (W.val - 1) = ((2 ^ W.val : Nat) : Int) := by
     rw [hA2]; push_cast; ring
   have h0 : (0#usize).val = 0 := rfl
@@ -385,6 +400,15 @@ theorem naf_spec (W : U32) (hW : W.val = 5 ∨ W.val = 6 ∨ W.val = 8) (k : Sli
   · rw [h0, Nat.zero_add, hwinv, hA2', pow_zero, Nat.div_one]
     exact_mod_cast (show wordsNat k.val % 2 ^ W.val + 2 ^ W.val * (wordsNat k.val / 2 ^ W.val) ≤ 2 ^ B by
       rw [Nat.mod_add_div]; omega)
+
+/-- A full-limb scalar fits the bound for its digit buffer. -/
+theorem naf_spec (W : U32) (hW : W.val = 2 ∨ W.val = 5 ∨ W.val = 6 ∨ W.val = 8) (k : Slice U64) (B : Nat)
+    (hk : 64 * k.length = B) (hB : B < 2 ^ 16) (hk0 : 0 < k.length) (digits : Slice I8) (hd : digits.length = B + 1) :
+    low.generic.naf.public_naf W k digits ⦃ r =>
+      r.length = B + 1 ∧ nafVal r.val = wordsNat k.val ∧
+        ∀ j < B + 1, nafDigit (2 ^ (W.val - 1)) (r.val[j]!).val ⦄ := by
+  apply naf_bounded_spec W hW k B _ hB hk0 digits hd
+  simpa only [← hk] using rind.spec.rsa.wordsNat_lt' k.val
 
 /-- `i8::unsigned_abs`, a digit's magnitude. -/
 @[step]

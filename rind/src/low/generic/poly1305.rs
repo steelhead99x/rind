@@ -300,12 +300,12 @@ mod tests {
     fn lanes_match_scalar() {
         let mut rng = super::super::splitmix::Rng(1305);
         let mut bytes = |n: usize| (0..n).map(|_| rng.next() as u8).collect::<Vec<u8>>();
-        let keys = [[0xff; 32], [0; 32], bytes(32).try_into().unwrap()];
-        let messages = [vec![0xff; 50 * 16], bytes(50 * 16)];
-        for key in &keys {
-            for message in &messages {
+        let mut keys = [[0xff; 32], [0; 32], bytes(32).try_into().unwrap()];
+        let mut messages = [vec![0xff; 50 * 16], bytes(50 * 16)];
+        for key in &mut keys {
+            for message in &mut messages {
                 for len in 0..=message.len() {
-                    let message = &message[..len];
+                    let message = &mut message[..len];
                     let want = scalar(key, message);
                     for split in [0, 1, 15, 16, 17, 33, 49, 129] {
                         let split = split.min(len);

@@ -1,12 +1,14 @@
 # Platforms
 
 rind has assembly for `aarch64`, `x86_64`, and 32-bit `arm` from ARMv7 on, and
-a portable Rust backend for every other architecture. CI tests Linux (glibc and musl), macOS, and Windows on `x86_64` and `aarch64`, Linux and Windows on
-32-bit `x86`, iOS in the simulator on `aarch64`, Android on `aarch64`,
+a portable Rust backend for every other architecture. CI tests Linux (glibc
+and musl) and Windows on `x86_64` and `aarch64`, macOS on `aarch64`, Linux and
+Windows on 32-bit `x86`, iOS in the simulator on `aarch64`, Android on `aarch64`,
 `armv7`, ARMv5TE, `x86_64`, and 32-bit `x86`, all but `x86_64` under qemu, and
 Linux on `armv7`, ARMv6, big-endian `s390x`, `riscv64gc` (glibc and musl),
 `loongarch64`, `powerpc64le`, and big-endian `powerpc64` and `powerpc` under
-qemu. iOS devices' code is only built.
+qemu. CI builds for iOS devices and the `x86_64` iOS simulator without running
+them. Builds for `x86_64` macOS are untested.
 
 - The `aarch64` assembly backend requires NEON, which every aarch64 target
   with `std` enables at compile time; a build without it uses the portable
@@ -49,8 +51,9 @@ qemu. iOS devices' code is only built.
   (see [ALGORITHMS.md](ALGORITHMS.md)), `rind::cpu::has_aes_hardware()` is false,
   and rind-rustls and rind-dimpl prefer ChaCha20-Poly1305. Without `avx2`, as
   on Sandy Bridge, Ivy Bridge, and AMD's Bulldozer and Jaguar cores,
-  ChaCha20-Poly1305 runs [aws-lc]'s SSE4.1 assembly, ChaCha20, SHA1, and
-  SHA256 its SSSE3 assembly, or for SHA its AVX assembly on Intel's cores,
+  ChaCha20-Poly1305 runs rind's copies of [aws-lc]'s SSE4.1 assembly,
+  ChaCha20, SHA1, and SHA256 aws-lc's SSSE3 assembly, or for SHA its AVX
+  assembly on Intel's cores,
   SHA-512 its scalar assembly on other vendors' cores,
   ML-KEM's and ML-DSA's arithmetic runs Rust ports of [mlkem-native]'s and
   [mldsa-native]'s portable C, but for ML-KEM-768's encapsulation, which runs
@@ -82,7 +85,7 @@ qemu. iOS devices' code is only built.
   e = 65537 run [verified-garbage]'s routines, and RSA-3072 signing too with `avx512fp16`, as on Intel's
   since Sapphire Rapids, and aws-lc's dual AVX-512 RSAZ without it, as
   for the 3969- to 4032-bit keys VG's CRT does not take. On AMD's Zen 5,
-  AES-GCM seals and opens of 6 KB or more run [verified-garbage]'s AVX-512
+  AES-GCM seals and opens of 9 KB or more run [verified-garbage]'s AVX-512
   assembly, which is slower on Intel's cores and for shorter messages. With
   `avx512fp16` and `avx512vl`, HMAC-SHA384 and HMAC-SHA512 key setup runs
   [verified-garbage]'s routine, as on Intel's cores since Sapphire Rapids.
@@ -181,7 +184,7 @@ qemu. iOS devices' code is only built.
   Raspberry Pi 1 and Zero), on `arm-linux-androideabi`, which Rust builds for
   ARMv5TE, on `powerpc64le` and big-endian `powerpc64` and `powerpc` Linux,
   and on `x86_64`,
-  where `--cfg rind_portable` forces it. `just gate`, nightly, also compiles the
+  where `--cfg rind_portable` forces it. `just ci --all`, nightly, also compiles the
   library for `wasm32-wasip2` and `wasm32-unknown-unknown` (its `cross`
   module), and every published adapter for both, with rind-rustls's and
   rind-ring's tests for each (`wasm`); `CHECK_MODULES='cross wasm' just ci`

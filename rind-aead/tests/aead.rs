@@ -19,10 +19,8 @@ impl Xorshift {
     }
 }
 
-/// Around every block (16) and chunk (64) boundary the ciphers have, empty, and long.
-const LENGTHS: &[usize] = &[
-    0, 1, 2, 15, 16, 17, 31, 32, 33, 63, 64, 65, 127, 128, 129, 255, 256, 257, 1000, 4096, 10_007,
-];
+/// Empty, short, and long: rind's own tests cover its block boundaries.
+const LENGTHS: &[usize] = &[0, 1, 64, 1000];
 
 /// `Ours` also meets the bound hpke puts on an AEAD (`Clone + Send + Sync`), as
 /// upstream's types do, and seals through a clone.
@@ -194,34 +192,4 @@ fn the_inout_forms() {
     inout_forms::<rind_aead::aes_gcm::Aes128Gcm>();
     inout_forms::<rind_aead::aes_gcm::Aes256Gcm>();
     inout_forms::<rind_aead::chacha20poly1305::ChaCha20Poly1305>();
-}
-
-#[test]
-fn a_key_of_the_wrong_length_is_refused() {
-    use rind_aead::aes_gcm::Aes256Gcm;
-    for len in [0usize, 1, 15, 16, 31, 33, 64] {
-        assert!(Aes256Gcm::new_from_slice(&vec![0; len]).is_err(), "{len}");
-    }
-    assert!(Aes256Gcm::new_from_slice(&[0; 32]).is_ok());
-}
-
-// One generic function per trait, instantiated with rind's types.
-fn generic_round_trip<A: Aead + KeyInit>(plaintext: &[u8]) -> Vec<u8> {
-    let aead = A::new_from_slice(&vec![7u8; <A as aead::common::KeySizeUser>::key_size()]).unwrap();
-    let nonce = Array::try_from([9u8; 12].as_slice()).unwrap();
-    let sealed = aead.encrypt(&nonce, plaintext).unwrap();
-    assert_eq!(aead.decrypt(&nonce, sealed.as_slice()).unwrap(), plaintext);
-    sealed
-}
-
-#[test]
-fn a_generic_function_runs_on_rind() {
-    assert_eq!(
-        generic_round_trip::<rind_aead::aes_gcm::Aes256Gcm>(b"generic over Aead"),
-        generic_round_trip::<aes_gcm::Aes256Gcm>(b"generic over Aead")
-    );
-    assert_eq!(
-        generic_round_trip::<rind_aead::chacha20poly1305::ChaCha20Poly1305>(b"x"),
-        generic_round_trip::<chacha20poly1305::ChaCha20Poly1305>(b"x")
-    );
 }

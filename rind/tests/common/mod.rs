@@ -1,4 +1,4 @@
-//! Helpers the crosschecks targets share.
+//! Helpers the crosschecks and Wycheproof targets share.
 
 /// A DER element of `tag` holding `body`.
 pub fn der(tag: u8, body: &[u8]) -> Vec<u8> {

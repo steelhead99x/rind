@@ -7,16 +7,16 @@
 //! 64-bit ones, as x86_64 runs without SSE4.1. Neither counts its input, so
 //! neither limits the AEADs' message length.
 //!
-//! HACL*'s verified streaming `Hacl_MAC_Poly1305`, as libcrux-poly1305
-//! ships it, is here for armv7 without NEON and for tests. It too uses
+//! HACL*'s verified streaming `Hacl_MAC_Poly1305`, rind's copy in
+//! `mac_poly1305`, is here for armv7 without NEON and for tests. It too uses
 //! 26-bit limbs, but keeps them in `u64`s, so a 32-bit core without NEON
 //! spends most of its time in 64-bit multiplies and adds, and it takes at
 //! most `u32::MAX` bytes.
 
 #[cfg(any(rind_backend = "arm", test))]
-use libcrux_hacl_rs::streaming_types::error_code;
+use super::mac_poly1305::{self, state_t};
 #[cfg(any(rind_backend = "arm", test))]
-use libcrux_poly1305::hacl::mac_poly1305::{self, state_t};
+use libcrux_hacl_rs::streaming_types::error_code;
 
 #[cfg(all(
     rind_backend = "portable",
@@ -53,7 +53,10 @@ impl Hacl {
         // most 46 bytes of padding and lengths.
         let len = u32::try_from(bytes.len()).expect("Poly1305 input fits 32 bits");
         let result = mac_poly1305::update(&mut self.0, bytes, len);
-        assert!(result == error_code::Success, "Poly1305 input fits 32 bits");
+        assert!(
+            matches!(result, error_code::Success),
+            "Poly1305 input fits 32 bits"
+        );
     }
 
     pub(crate) fn finish(self) -> [u8; 16] {
@@ -83,9 +86,9 @@ mod tests {
         let msg: Vec<u8> = (0..1100u32)
             .map(|i| (i.wrapping_mul(0x9e3779b9) >> 24) as u8)
             .collect();
-        for (key, msg) in [(key, msg), ([0xff; 32], vec![0xff; 1100])] {
-            ct::secret_slice(&key);
-            ct::secret_slice(&msg);
+        for (mut key, mut msg) in [(key, msg), ([0xff; 32], vec![0xff; 1100])] {
+            ct::secret_slice(&mut key);
+            ct::secret_slice(&mut msg);
             for len in (0..=200).chain([255, 256, 257, 1023, 1024, 1025, 1100]) {
                 let msg = &msg[..len];
                 let mut want = Poly1305::new(&key);

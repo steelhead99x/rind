@@ -17,8 +17,7 @@ classifiers = [
   "Topic :: Security :: Cryptography",
   "Typing :: Typed",
 ]
-# maturin takes the version from rind-python's Cargo.toml, which release-plz
-# bumps.
+# maturin takes the version from rind-python's Cargo.toml.
 dynamic = ["version"]
 
 [project.urls]

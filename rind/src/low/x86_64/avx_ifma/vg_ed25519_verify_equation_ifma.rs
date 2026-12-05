@@ -9391,7 +9391,7 @@ jmp .Led25519_verify_equation_ifma_6785
         vg_ed25519_point_decode_adx = sym super::super::vg::vg_ed25519_point_decode_adx::vg_ed25519_point_decode_adx,
         vg_ed25519_r64_double_ext_adx = sym super::super::vg::vg_ed25519_r64_double_ext_adx::vg_ed25519_r64_double_ext_adx,
         vg_ed25519_r64_add_cached_ext_adx = sym super::super::vg::vg_ed25519_r64_add_cached_ext_adx::vg_ed25519_r64_add_cached_ext_adx,
-        VG_ED25519_VERIFY_BASE = sym super::super::vg::vg_ed25519_verify_base::VG_ED25519_VERIFY_BASE,
+        VG_ED25519_VERIFY_BASE = sym super::super::vg::vg_ed25519_verify_base_table::VG_ED25519_VERIFY_BASE,
         options(att_syntax),
     )
 }

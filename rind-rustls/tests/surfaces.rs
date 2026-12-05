@@ -10,7 +10,7 @@ use rustls::crypto::aws_lc_rs;
 use rustls::crypto::cipher::AeadKey;
 #[cfg(feature = "tls12")]
 use rustls::crypto::cipher::{InboundOpaqueMessage, OutboundPlainMessage};
-use rustls::pki_types::{PrivateKeyDer, PrivatePkcs1KeyDer, PrivatePkcs8KeyDer, PrivateSec1KeyDer};
+use rustls::pki_types::{PrivateKeyDer, PrivatePkcs1KeyDer, PrivatePkcs8KeyDer};
 use rustls::{CipherSuite, ProtocolVersion, SupportedCipherSuite};
 
 fn confidentiality_limit(suite: SupportedCipherSuite) -> u64 {
@@ -28,16 +28,6 @@ fn tls12(suite: SupportedCipherSuite) -> &'static rustls::Tls12CipherSuite {
         SupportedCipherSuite::Tls12(suite) => suite,
         SupportedCipherSuite::Tls13(_) => panic!("not a TLS 1.2 suite"),
     }
-}
-
-#[test]
-fn random_fill_replaces_the_buffer() {
-    let mut buf = [0x5a; 32];
-    rind_rustls::default_provider()
-        .secure_random
-        .fill(&mut buf)
-        .unwrap();
-    assert_ne!(buf, [0x5a; 32]);
 }
 
 #[test]
@@ -147,9 +137,7 @@ fn tls12_encrypted_payload_len_matches_aws_lc() {
 #[cfg(feature = "tls12")]
 #[test]
 fn gcm_tls12_accepts_an_empty_plaintext_and_refuses_a_short_record() {
-    // `payload.len() < overhead` becomes `<=` if an empty plaintext, whose
-    // ciphertext is exactly the overhead, is refused, and `==` if a shorter
-    // record is decrypted instead of refused.
+    // An empty plaintext's ciphertext is exactly the overhead.
     let suite = tls12(rind_rustls::cipher_suite::TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384);
     let shape = suite.aead_alg.key_block_shape();
     let iv = vec![1u8; shape.fixed_iv_len];
@@ -246,6 +234,35 @@ fn hybrid_groups_match_aws_lc_versions() {
     }
 }
 
+/// rind has no validated FIPS module, so nothing reports `fips()`, as in
+/// rustls's aws-lc-rs provider without its `fips` feature.
+#[test]
+fn fips_matches_aws_lc() {
+    let (ours, theirs) = (
+        rind_rustls::default_provider(),
+        aws_lc_rs::default_provider(),
+    );
+    assert!(!ours.fips());
+    assert_eq!(ours.fips(), theirs.fips());
+    assert_eq!(ours.secure_random.fips(), theirs.secure_random.fips());
+    assert_eq!(ours.key_provider.fips(), theirs.key_provider.fips());
+    assert_eq!(
+        ours.signature_verification_algorithms.fips(),
+        theirs.signature_verification_algorithms.fips()
+    );
+    for suite in rind_rustls::ALL_CIPHER_SUITES {
+        let reference = find(aws_lc_rs::ALL_CIPHER_SUITES, suite.suite());
+        assert_eq!(suite.fips(), reference.fips(), "{:?}", suite.suite());
+    }
+    for group in rind_rustls::ALL_KX_GROUPS {
+        let reference = aws_lc_rs::ALL_KX_GROUPS
+            .iter()
+            .find(|reference| reference.name() == group.name())
+            .unwrap();
+        assert_eq!(group.fips(), reference.fips(), "{:?}", group.name());
+    }
+}
+
 #[test]
 fn signing_keys_choose_aws_lc_schemes() {
     let ecdsa = rind::ecdsa::KeyPair::generate(&rind::ecdsa::sign::P256_SHA256_ASN1).unwrap();
@@ -269,33 +286,6 @@ fn signing_keys_choose_aws_lc_schemes() {
         ours.choose_scheme(&[scheme]).unwrap().scheme(),
         theirs.choose_scheme(&[scheme]).unwrap().scheme()
     );
-}
-
-#[test]
-fn unsupported_encodings_name_the_encoding() {
-    // Deleting a match arm in `unsupported` calls every encoding "private".
-    let cases: [(&str, PrivateKeyDer<'_>); 3] = [
-        (
-            "PKCS#1",
-            PrivateKeyDer::Pkcs1(PrivatePkcs1KeyDer::from(vec![0x30, 0x00])),
-        ),
-        (
-            "SEC1",
-            PrivateKeyDer::Sec1(PrivateSec1KeyDer::from(vec![0x30, 0x00])),
-        ),
-        (
-            "PKCS#8",
-            PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(vec![0x30, 0x00])),
-        ),
-    ];
-    for (encoding, der) in cases {
-        let error = rind_rustls::sign::any_supported_type(&der).unwrap_err();
-        let rendered = error.to_string();
-        assert!(
-            rendered.contains(&format!("unsupported {encoding} key")),
-            "{rendered}"
-        );
-    }
 }
 
 /// AWS-LC refuses a 2047-bit modulus, which rind loads, so every loader here

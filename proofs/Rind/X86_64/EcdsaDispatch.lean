@@ -33,7 +33,7 @@ impl Curve for P256 {
         for _ in 0..64 {
             let mut r = [0u8; Scalar::BYTES];
             rng.fill(&mut r)?;
-            low::ct::secret_slice(&r);
+            low::ct::secret_slice(&mut r);
             if let Ok(p) = Self::from_bytes(&r) {
                 return Ok(p);
             }
@@ -65,7 +65,7 @@ impl Curve for P384 {
         for _ in 0..64 {
             let mut r = [0u8; Scalar::BYTES];
             rng.fill(&mut r)?;
-            low::ct::secret_slice(&r);
+            low::ct::secret_slice(&mut r);
             if let Ok(p) = Self::from_bytes(&r) {
                 return Ok(p);
             }
@@ -731,7 +731,6 @@ The model departs from the Rust in these ways, and adds no axiom:
   Neither are the clones, which compute no result here.
 - `.map(Signature)` is the identity: the translation's `Signature` is its
   `Buffer`. `Buffer::write` is `Rind.X86_64.SignatureBuffer`'s.
-- PKCS#8 and SEC1 loading, DER the ✓ leaves out, is opaque.
 - `?` is a `match`, since each error it passes on is already an `Error`.
 
 Drops are not modelled, as everywhere in the translation.
@@ -986,21 +985,13 @@ structure high.signature.ecdsa.SigningAlgorithm where
   load : high.signature.ecdsa.EcdsaSource →
     Result (core.result.Result high.signature.ecdsa.KeyPair error.Error)
 
-/-- `ecdsa::SigningKey::<P256>::from_pkcs8_der`, DER the ✓ leaves out. -/
-opaque high.ecdsa.SigningKey.from_pkcs8_der_p256 :
-    Slice Std.U8 → Result (core.result.Result P256SigningKey error.Error)
-
-/-- `ecdsa::SigningKey::<P256>::from_sec1_der`, DER the ✓ leaves out. -/
-opaque high.ecdsa.SigningKey.from_sec1_der_p256 :
-    Slice Std.U8 → Result (core.result.Result P256SigningKey error.Error)
-
 /-- `KeyPair::load::<P256, Sha256, Fixed>`. -/
 def high.signature.ecdsa.KeyPair.load_p256_sha256_fixed (source : high.signature.ecdsa.EcdsaSource) :
     Result (core.result.Result high.signature.ecdsa.KeyPair error.Error) := do
   let signing ← match source with
     | .Generate => high.ecdsa.SigningKey.generate P256C
-    | .Pkcs8 der => high.ecdsa.SigningKey.from_pkcs8_der_p256 der
-    | .Sec1 der => high.ecdsa.SigningKey.from_sec1_der_p256 der
+    | .Pkcs8 der => high.ecdsa.SigningKey.from_pkcs8_der P256C der
+    | .Sec1 der => high.ecdsa.SigningKey.from_sec1_der P256C der
     | .Scalar scalar public_key =>
       high.ecdsa.SigningKey.from_private_key_and_public_key P256C scalar public_key
   match signing with
@@ -1017,21 +1008,13 @@ def high.signature.ecdsa.KeyPair.load_p256_sha256_fixed (source : high.signature
 def high.signature.ecdsa.sign.P256_SHA256_FIXED : high.signature.ecdsa.SigningAlgorithm :=
   ⟨high.signature.ecdsa.KeyPair.load_p256_sha256_fixed⟩
 
-/-- `ecdsa::SigningKey::<P384>::from_pkcs8_der`, DER the ✓ leaves out. -/
-opaque high.ecdsa.SigningKey.from_pkcs8_der_p384 :
-    Slice Std.U8 → Result (core.result.Result P384SigningKey error.Error)
-
-/-- `ecdsa::SigningKey::<P384>::from_sec1_der`, DER the ✓ leaves out. -/
-opaque high.ecdsa.SigningKey.from_sec1_der_p384 :
-    Slice Std.U8 → Result (core.result.Result P384SigningKey error.Error)
-
 /-- `KeyPair::load::<P384, Sha384, Fixed>`. -/
 def high.signature.ecdsa.KeyPair.load_p384_sha384_fixed (source : high.signature.ecdsa.EcdsaSource) :
     Result (core.result.Result high.signature.ecdsa.KeyPair error.Error) := do
   let signing ← match source with
     | .Generate => high.ecdsa.SigningKey.generate P384C
-    | .Pkcs8 der => high.ecdsa.SigningKey.from_pkcs8_der_p384 der
-    | .Sec1 der => high.ecdsa.SigningKey.from_sec1_der_p384 der
+    | .Pkcs8 der => high.ecdsa.SigningKey.from_pkcs8_der P384C der
+    | .Sec1 der => high.ecdsa.SigningKey.from_sec1_der P384C der
     | .Scalar scalar public_key =>
       high.ecdsa.SigningKey.from_private_key_and_public_key P384C scalar public_key
   match signing with
@@ -1052,6 +1035,16 @@ def high.signature.ecdsa.sign.P384_SHA384_FIXED : high.signature.ecdsa.SigningAl
 def high.signature.ecdsa.KeyPair.generate (algorithm : high.signature.ecdsa.SigningAlgorithm) :
     Result (core.result.Result high.signature.ecdsa.KeyPair error.Error) :=
   algorithm.load .Generate
+
+/-- `KeyPair::from_pkcs8`. -/
+def high.signature.ecdsa.KeyPair.from_pkcs8 (algorithm : high.signature.ecdsa.SigningAlgorithm)
+    (der : Slice Std.U8) : Result (core.result.Result high.signature.ecdsa.KeyPair error.Error) :=
+  algorithm.load (.Pkcs8 der)
+
+/-- `KeyPair::from_sec1`. -/
+def high.signature.ecdsa.KeyPair.from_sec1 (algorithm : high.signature.ecdsa.SigningAlgorithm)
+    (der : Slice Std.U8) : Result (core.result.Result high.signature.ecdsa.KeyPair error.Error) :=
+  algorithm.load (.Sec1 der)
 
 /-- `KeyPair::from_scalar_and_public_key`. -/
 def high.signature.ecdsa.KeyPair.from_scalar_and_public_key

@@ -119,8 +119,8 @@ fn random_prime_one(
     buffer[bytes - 1] |= 0b0000_0001;
 
     // The top byte is nonzero, so this is `bytes` wide.
-    let candidate = PosInt::from_bytes(&buffer[..bytes])?;
-    ct::secret_slice(candidate.as_words());
+    let mut candidate = PosInt::from_bytes(&buffer[..bytes])?;
+    ct::secret_slice(candidate.as_mut_words());
 
     if is_prime(&candidate, size, checks_random)? {
         Ok(Some(candidate))
@@ -323,7 +323,6 @@ mod tests {
 
     fn read_hex_lines_from_file(data: &str) -> impl Iterator<Item = Vec<u8>> + '_ {
         data.lines()
-            .inspect(|line| println!("Processing line: {line}"))
             .filter(|line| !line.starts_with("#"))
             .map(|line| {
                 (0..line.len())

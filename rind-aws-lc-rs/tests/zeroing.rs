@@ -46,6 +46,20 @@ fn detects_a_leak() {
     assert_eq!(leaks(&secret, || drop(copy)), 1);
 }
 
+#[test]
+fn tls_prf() {
+    let premaster: [u8; 32] = distinct(11);
+    let secret = tls_prf::Secret::new(&tls_prf::P_SHA256, &premaster).unwrap();
+    let (derived, freed) = freed::freed(|| {
+        secret
+            .derive(b"extended master secret", &[7; 32], 48)
+            .unwrap()
+    });
+    assert!(freed.iter().any(|block| block.as_slice() == [0; 32]));
+    let ((), freed) = freed::freed(|| drop(derived));
+    assert!(freed.iter().any(|block| block.as_slice() == [0; 48]));
+}
+
 /// A decrypting key's PKCS#8 copy, with every algorithm's key cached and the
 /// last clone dropped.
 #[test]
@@ -133,30 +147,6 @@ fn cipher() {
     assert_eq!(leaked, 0);
 }
 
-/// A TLS 1.2 PRF secret's copy, and the outputs it derives, used and taken
-/// out as an array.
-#[test]
-fn tls_prf() {
-    let secret: [u8; 48] = distinct(11);
-    let derive = || {
-        tls_prf::Secret::new(&tls_prf::P_SHA384, &secret)
-            .unwrap()
-            .derive(b"master secret", b"seed", 100)
-            .unwrap()
-    };
-    let output: [u8; 100] = derive().try_into().unwrap();
-    for needle in [&secret[..], &output, &output[NEEDLE_LEN * 5..]] {
-        let leaked = leaks(needle, || {
-            drop(tls_prf::Secret::new(&tls_prf::P_SHA384, &secret).unwrap());
-            drop(derive());
-            let _array: [u8; 100] = derive().try_into().unwrap();
-            let derived = derive().derive_with_seed_concatination(b"key expansion", b"a", b"b", 64);
-            drop(derived.unwrap());
-        });
-        assert_eq!(leaked, 0);
-    }
-}
-
 /// An ML-KEM shared secret, on both sides.
 #[test]
 fn kem() {
@@ -174,8 +164,6 @@ fn kem() {
 }
 
 /// A decapsulation key's saved bytes, and the key loaded from them.
-// With `fips` the module saves and loads no decapsulation key.
-#[cfg(not(feature = "fips"))]
 #[test]
 fn kem_key_bytes() {
     let bytes = kem::DecapsulationKey::generate(&kem::ML_KEM_768)

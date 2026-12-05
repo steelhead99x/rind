@@ -48,6 +48,8 @@ final class Pbkdf2Secret extends Handle {
   /// PBKDF2 allows.
   Uint8List derive(int iterations, Uint8List salt, int length) {
     _checkIterations(iterations);
+    // Checked before allocating, which would throw a RangeError instead.
+    if (length < 0) throw const RindException(RindError.wrongLength);
     return nativeCopy(salt, (saltPointer) {
       return nativeCopy(Uint8List(length), (out) {
         check(

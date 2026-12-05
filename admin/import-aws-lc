@@ -55,7 +55,9 @@ its name unprefixed in Apple's flavor. A `vzeroupper` import
 gains that instruction before each return: mlkem-native's routines return
 with the upper halves of the ymm registers dirty, which costs the SSE code
 that runs next a transition on Intel's cores, so rind ends them as
-`admin/parse-asm` does s2n-bignum's.
+`admin/parse-asm` does s2n-bignum's. Of the routines rind runs its own
+structured copies of (`copied`), only the Linux text is written, which a
+generator copies.
 """
 
 import os
@@ -545,13 +547,12 @@ IMPORTS_64 = [
         "tables": ["reverse_bytes", "low4_mask"],
         "routines": ["gcm_ghash_ssse3"],
     },
-    # ChaCha20-Poly1305 in one pass, with SSE4.1 or AVX2. The routine picks
-    # its AVX2 half from aws-lc's `OPENSSL_ia32cap_P`, which rind does not
-    # have, so rind's copy reads the same bits from the data block rind
-    # passes it instead. rind seals and opens with AVX2 through its
-    # structured copies, which `admin/chacha20poly1305-x86/generate` writes
-    # from the AVX2 halves here, and always passes those bits clear, so the
-    # AVX2 halves here are only `generate`'s input and never run.
+    # ChaCha20-Poly1305 in one pass, with SSE4.1 or AVX2: the input of
+    # `admin/chacha20poly1305-x86/generate`, which writes rind's structured
+    # copies of each half, and which no build of rind includes. The routine
+    # picks its AVX2 half from aws-lc's `OPENSSL_ia32cap_P`, which rind does
+    # not have, so the text reads the same bits from the data block, which
+    # the copies, testing nothing, restate without.
     {
         "arch": "x86_64",
         "source": "chacha20_poly1305_x86_64.S",
@@ -562,8 +563,9 @@ IMPORTS_64 = [
         "tables": ["chacha20_consts", "and_masks"],
         "packed": ["chacha20_consts"],
         "routines": ["chacha20_poly1305_open", "chacha20_poly1305_seal"],
+        "copied": ["chacha20_poly1305_open", "chacha20_poly1305_seal"],
         # rind's structured copy, which `proofs/Rind/X86_64/PolyHashAdProof.lean`
-        # proves, in `rind/src/low/x86_64/poly_hash_ad.s`.
+        # proves, in `rind/src/low/x86_64/poly_hash_ad.s`, which the copies inline.
         "owned": ["poly_hash_ad_internal"],
         "labels": ["process_extra_in_trailer"],
         "carries": {
@@ -1023,6 +1025,8 @@ def import_64(aws_lc):
                 end = [line.split()[:1] for line in text].index([".cfi_endproc"])
                 joined.append(alignment(lines, other) + [f"{local}{other}:"] + text[: end + 1])
             for label, name in entries:
+                if flavor != "linux" and name in spec.get("copied", []):
+                    continue
                 text = [line for line in body(lines, label, local, inner + labels) if line.split() not in dropped]
                 # rustc aligns a naked function to only 4 bytes, but on ELF
                 # and COFF gives each its own section, so aws-lc's alignment

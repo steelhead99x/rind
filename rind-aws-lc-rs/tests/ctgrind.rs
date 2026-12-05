@@ -11,7 +11,6 @@ use std::num::NonZeroU32;
 use crabgrind::memcheck::{self, MemState};
 use crabgrind::valgrind::{self, RunningMode};
 use rind_aws_lc_rs::aead::{self, quic};
-#[cfg(not(feature = "fips"))]
 use rind_aws_lc_rs::kem;
 use rind_aws_lc_rs::{cipher, hkdf, hmac, iv, key_wrap, pbkdf2, tls_prf};
 
@@ -28,6 +27,27 @@ fn public<T: ?Sized>(value: &T) {
 fn mark<T: ?Sized>(value: &T, state: MemState) {
     if let RunningMode::Valgrind = valgrind::running_mode() {
         memcheck::mark_memory((value as *const T).cast(), size_of_val(value), state).unwrap();
+    }
+}
+
+#[test]
+fn tls_prf() {
+    for algorithm in [&tls_prf::P_SHA256, &tls_prf::P_SHA384, &tls_prf::P_SHA512] {
+        // The premaster exceeds every HMAC block size, and the output spans multiple tags.
+        let premaster = [0x42; 200];
+        let derive = |premaster: &[u8]| {
+            tls_prf::Secret::new(algorithm, premaster)
+                .unwrap()
+                .derive(b"extended master secret", &[7; 32], 48)
+                .unwrap()
+                .derive_with_seed_concatination(b"key expansion", &[1; 32], &[2; 32], 200)
+                .unwrap()
+        };
+        let expected = derive(&premaster);
+        secret(&premaster);
+        let actual = derive(&premaster);
+        public(actual.as_ref());
+        assert_eq!(actual.as_ref(), expected.as_ref(), "{algorithm:?}");
     }
 }
 
@@ -95,41 +115,7 @@ fn hkdf() {
     }
 }
 
-/// The TLS 1.2 PRF, built here on rind's HMAC, from a secret pre-master
-/// secret to a master secret and then a key block of several blocks and a
-/// partial one, as TLS 1.2 chains it. The seed is marked secret too, though
-/// TLS sends its randoms in the clear, so only the output length is public.
-#[test]
-fn tls_prf() {
-    for algorithm in [&tls_prf::P_SHA256, &tls_prf::P_SHA384, &tls_prf::P_SHA512] {
-        let pre_master = [0x0b; 48];
-        let seed = [0x5a; 64];
-        let derive = |pre_master: &[u8], seed: &[u8]| {
-            let master = tls_prf::Secret::new(algorithm, pre_master)
-                .unwrap()
-                .derive_with_seed_concatination(b"master secret", seed, b"server random", 48)
-                .unwrap();
-            let master = tls_prf::Secret::new(algorithm, master.as_ref()).unwrap();
-            let block: [u8; 200] = master
-                .derive(b"key expansion", seed, 200)
-                .unwrap()
-                .try_into()
-                .unwrap();
-            block
-        };
-        let expected = derive(&pre_master, &seed);
-
-        secret(&pre_master);
-        secret(&seed);
-        let block = derive(&pre_master, &seed);
-        public(&block);
-        assert_eq!(block, expected, "{algorithm:?}");
-    }
-}
-
 /// A decapsulation key loaded from secret bytes, and saved again.
-// With `fips` the module saves and loads no decapsulation key.
-#[cfg(not(feature = "fips"))]
 #[test]
 fn kem_key_bytes() {
     let key = kem::DecapsulationKey::generate(&kem::ML_KEM_768).unwrap();

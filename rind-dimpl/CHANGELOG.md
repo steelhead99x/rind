@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.5](https://github.com/kixel-ai/rind/compare/rind-dimpl-v0.9.4...rind-dimpl-v0.9.5) - 2026-12-04
+
+### Added
+
+- *(rind)* EC public keys read in the forms aws-lc-rs reads, hybrid included ([#1230](https://github.com/kixel-ai/rind/pull/1230))
+
+### Other
+
+- Clippy forbids accidental panics in rind and non-ring adapters ([#1175](https://github.com/kixel-ai/rind/pull/1175))
+- rind-dimpl accepts the NIST-curve key shares aws-lc-rs accepts ([#820](https://github.com/kixel-ai/rind/pull/820))
+
 ## [0.9.4](https://github.com/kixel-ai/rind/compare/rind-dimpl-v0.9.3...rind-dimpl-v0.9.4) - 2026-11-28
 
 Requires rind 0.4. This release matches dimpl's `crypto::aws_lc_rs` API, but for what its README lists under "What rind cannot back": `default_provider()` returns `CryptoProvider`, not a `Result`, and `MissingFeature` is gone, so drop the `?` or `.unwrap()`. A change that restores upstream's API is a bug fix, released as a patch (CONTRIBUTING.md's Releases section). The other entries marked breaking change rind's API or another crate's, which this crate does not expose.

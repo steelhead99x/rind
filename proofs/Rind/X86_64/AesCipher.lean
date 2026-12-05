@@ -1,3 +1,4 @@
+import Rind.Slice
 import Rind.X86_64.AesKey
 import Rind.X86_64.Dispatch
 open Aeneas Aeneas.Std Result rind.vale rind.simd
@@ -71,7 +72,8 @@ theorem aes_encrypt_block (he : ∃ e, low.entry.Entry.new_secret = ok e) (alg :
     mid.aes.Aes.encrypt_block k block ⦃ out => bvs out.val = aesBlock alg key (bvs block.val) ⦄ := by
   obtain ⟨e, he⟩ := he
   unfold mid.aes.Aes.encrypt_block
-  simp only [he, bind_ok, lift, low.ct.secret_slice, low.ct.public_slice, aes_encrypt alg key k hk,
+  simp only [he, bind_ok, lift, low.ct.secret_slice, low.ct.public_slice, Array.to_slice_mut,
+    uncurry_apply_pair, Array.from_slice_self, aes_encrypt alg key k hk,
     WP.spec_ok]
   rw [store_bytes, aesBlock]
 
@@ -125,7 +127,8 @@ theorem aes_header_mask (he : ∃ e, low.entry.Entry.new_secret = ok e) (alg : A
   unfold aead.quic.HeaderProtectionKey.mask aead.quic.Masker.mask
   simp only [mid.aes.Aes.Insts.RindAeadQuicMask.mask]
   unfold mid.aes.Aes.header_protection_mask low.ct.public_slice
-  simp only [he, bind_ok, aes_encrypt alg key k hk]
+  simp only [he, Array.to_slice_mut,
+    uncurry_apply_pair, Array.from_slice_self, lift, bind_ok, aes_encrypt alg key k hk]
   have hl : (storeBytes (aesEncrypt alg (seqNat8ToSeqNat32LE key)
       (leBytesToQuad32 (bvs sample.val)))).val.length = 16 := (storeBytes _).property
   step*

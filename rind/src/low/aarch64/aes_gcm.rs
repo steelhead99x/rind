@@ -52,10 +52,10 @@ pub(crate) fn open(
 /// Whether `key` is an AES-192 one on the AES instructions, the only kind
 /// [`vg`] may take, and the message may be past a short path's blocks. The
 /// length goes first: it is the one compare a short message of any key takes,
-/// so it keeps `seal` and `open` as they were before this branch, to a tail
-/// call into [`tagged`]; the short messages of AES-128 and AES-256 keys, which
-/// QUIC seals most, measured 2 to 3 ns slower once `seal` and `open` held
-/// VG's call themselves. `vg` makes the exact test.
+/// so `seal` and `open` stay a tail call into [`tagged`]; the short messages
+/// of AES-128 and AES-256 keys, which QUIC seals most, measured 2 to 3 ns
+/// slower once `seal` and `open` held VG's call themselves. `vg` makes the
+/// exact test.
 #[inline(always)]
 fn long_aes192(key: &AesKey, aad_len: usize, len: usize) -> bool {
     // Each of `aad` and the message rounds up to a block, so more than
@@ -160,9 +160,6 @@ fn lengths(aad: usize, msg: usize) -> [u8; 16] {
 
 /// Encrypts (if `ENC`) or decrypts `cipher_inout` in place from the counter
 /// block `y0`, and returns its tag.
-///
-/// Inlined, as is `cipher`, so `tagged` compiles as when it was the only
-/// caller.
 #[expect(
     clippy::arithmetic_side_effects,
     reason = "callers cap aad below 2^61 and the message at 2^36 - 32 bytes, so their block counts sum far below \
@@ -611,8 +608,8 @@ mod tests {
                 .collect()
         };
         for key_len in [16, 24, 32] {
-            let key = bytes(key_len, 1);
-            ct::secret_slice(&key);
+            let mut key = bytes(key_len, 1);
+            ct::secret_slice(&mut key);
             let hw = AesKey::new(&key);
             let vpaes = AesKey::Vpaes(VpaesKey::new(&key));
             let h = vpaes.encrypt_block(&[0; 16]);
@@ -631,15 +628,15 @@ mod tests {
 
                     let mut want = plain.clone();
                     let want_tag = ct::into_public(seal(&vpaes, &neon, &nonce, &aad, &mut want));
-                    ct::public_slice(&want);
+                    ct::public_slice(&mut want);
                     let mut got = plain.clone();
                     let tag = ct::into_public(seal(&hw, &pmull, &nonce, &aad, &mut got));
-                    ct::public_slice(&got);
+                    ct::public_slice(&mut got);
                     assert_eq!(got, want, "{what}");
                     assert_eq!(tag, want_tag, "{what}");
 
                     let valid = open(&hw, &pmull, &nonce, &aad, &mut got, &want_tag);
-                    ct::public_slice(&got);
+                    ct::public_slice(&mut got);
                     assert!(ct::into_public(valid), "{what}");
                     assert_eq!(got, plain, "{what}");
 

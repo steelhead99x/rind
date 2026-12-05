@@ -327,7 +327,7 @@ mod tests {
                         let ciphertext = public.encrypt(&message, label).unwrap();
                         assert_eq!(ciphertext.as_ref().len(), max + 2 * hash_len(algorithm) + 2);
                         let plaintext = key.decrypt(ciphertext.as_ref(), label).unwrap();
-                        ct::public_slice(plaintext.as_ref());
+                        let plaintext = ct::public_bytes(plaintext.as_ref());
                         assert_eq!(plaintext.as_ref(), message);
                     }
                     assert_eq!(
@@ -379,7 +379,7 @@ mod tests {
         );
 
         let plaintext = key.decrypt(ciphertext, b"label").unwrap();
-        ct::public_slice(plaintext.as_ref());
+        let plaintext = ct::public_bytes(plaintext.as_ref());
         assert_eq!(plaintext.as_ref(), b"message");
     }
 
@@ -409,12 +409,12 @@ mod tests {
         for algorithm in ALGORITHMS {
             let key = DecryptingKey::from_pkcs8(algorithm, include_bytes!("rsa/rsa2049.pkcs8.der"))
                 .unwrap();
-            let message = [0x5a; 32];
-            ct::secret_slice(&message);
+            let mut message = [0x5a; 32];
+            ct::secret_slice(&mut message);
             let ciphertext = key.public_key().encrypt(&message, b"label").unwrap();
 
             let plaintext = key.decrypt(ciphertext.as_ref(), b"label").unwrap();
-            ct::public_slice(plaintext.as_ref());
+            let plaintext = ct::public_bytes(plaintext.as_ref());
             assert_eq!(plaintext.as_ref(), [0x5a; 32]);
 
             // Bad padding from a wrong label, a tampered ciphertext, and a

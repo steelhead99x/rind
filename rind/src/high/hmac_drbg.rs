@@ -45,7 +45,7 @@ impl<H: Hash> HmacDrbg<H> {
 
     fn update(&mut self, additional_input: &[&[u8]]) {
         // 1. K = HMAC (K, V || 0x00 || provided_data).
-        let mut ctx = HmacKey::<H>::new(self.k.as_ref()).start();
+        let mut ctx = HmacKey::<H>::with_key(self.k.as_ref()).start();
         ctx.update(self.v.as_ref());
         ctx.update([0u8]);
 
@@ -56,7 +56,7 @@ impl<H: Hash> HmacDrbg<H> {
         self.k = ctx.finish();
 
         // 2. V = HMAC (K, V).
-        self.v = HmacKey::<H>::new(self.k.as_ref()).sign(self.v.as_ref());
+        self.v = HmacKey::<H>::with_key(self.k.as_ref()).sign(self.v.as_ref());
 
         // 3. If (provided_data = Null), then return K and V.
         if additional_input.is_empty() {
@@ -64,7 +64,7 @@ impl<H: Hash> HmacDrbg<H> {
         }
 
         // 4. K = HMAC (K, V || 0x01 || provided_data).
-        let mut ctx = HmacKey::<H>::new(self.k.as_ref()).start();
+        let mut ctx = HmacKey::<H>::with_key(self.k.as_ref()).start();
         ctx.update(self.v.as_ref());
         ctx.update([1u8]);
 
@@ -75,7 +75,7 @@ impl<H: Hash> HmacDrbg<H> {
         self.k = ctx.finish();
 
         // 5. V = HMAC (K, V).
-        self.v = HmacKey::<H>::new(self.k.as_ref()).sign(self.v.as_ref());
+        self.v = HmacKey::<H>::with_key(self.k.as_ref()).sign(self.v.as_ref());
     }
 
     /// SP 800-90A section 10.1.2.4's reseed.
@@ -114,7 +114,7 @@ impl<H: Hash> HmacDrbg<H> {
         // ends up with all `V` terms being written to `out`.
         for chunk in out.chunks_mut(hashlen) {
             // V = HMAC (Key, V).
-            self.v = HmacKey::<H>::new(self.k.as_ref()).sign(self.v.as_ref());
+            self.v = HmacKey::<H>::with_key(self.k.as_ref()).sign(self.v.as_ref());
             chunk.copy_from_slice(&self.v.as_ref()[..chunk.len()]);
         }
 
@@ -148,14 +148,13 @@ impl<H: Hash> RandomSource for HmacDrbg<H> {
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
     use super::*;
-    use crate::high::hash::Sha256;
+    use crate::high::hash::{Sha256, Sha384, Sha512};
 
     /// CAVP's HMAC_DRBG vectors for the hashes ECDSA's nonces and the FIPS
     /// module use: each instantiates, reseeds, and generates twice, checking
     /// the second output.
     #[test]
     fn cavp() {
-        use crate::high::hash::{Sha384, Sha512};
         use crate::test::{CavpSink, Value, process_cavp};
 
         #[derive(Default)]
@@ -217,27 +216,46 @@ mod tests {
         assert_eq!(state.tests, 3 * 16 * 15);
     }
 
+    fn draw<H: Hash>(entropy: &[u8], reseed: &[u8]) -> [u8; 100] {
+        let mut drbg = HmacDrbg::<H>::new(entropy, &[0xa5; 16], b"");
+        drbg.reseed(reseed, b"");
+        let mut out = [0u8; 100];
+        drbg.generate(&mut out, b"additional");
+        out
+    }
+
     #[test]
     fn secret_entropy_and_state() {
-        // Under `admin/ctgrind`, nothing may branch on or index by the
-        // entropy or the state derived from it, through instantiate, reseed,
-        // and a generate of a partial last block.
-        use crate::high::hash::Sha512;
+        // Check instantiate, reseed, and generate of a partial last block.
+        let mut entropy = [0x5a; 32];
+        let mut reseed = [0x3c; 32];
+        let wanted = draw::<Sha512>(&entropy, &reseed);
+        crate::low::ct::secret_slice(&mut entropy);
+        crate::low::ct::secret_slice(&mut reseed);
+        assert_eq!(
+            crate::low::ct::into_public(draw::<Sha512>(&entropy, &reseed)),
+            wanted
+        );
+    }
 
-        fn draw(entropy: &[u8], reseed: &[u8]) -> [u8; 100] {
-            let mut drbg = HmacDrbg::<Sha512>::new(entropy, &[0xa5; 16], b"");
-            drbg.reseed(reseed, b"");
-            let mut out = [0u8; 100];
-            drbg.generate(&mut out, b"additional");
-            out
-        }
+    #[cfg(rind_backend = "x86_64")]
+    #[test]
+    #[ignore = "admin/ct-sde runs it under Intel SDE"]
+    fn ct_sde_hmac_drbg_key_fp16() {
+        use crate::low::ct_sde;
 
-        let entropy = [0x5a; 32];
-        let reseed = [0x3c; 32];
-        let wanted = draw(&entropy, &reseed);
-        crate::low::ct::secret_slice(&entropy);
-        crate::low::ct::secret_slice(&reseed);
-        assert_eq!(crate::low::ct::into_public(draw(&entropy, &reseed)), wanted);
+        assert!(Sha384::hmac_states(b"key").is_some(), "AVX-512 FP16");
+        assert!(Sha512::hmac_states(b"key").is_some(), "AVX-512 FP16");
+        let seed = ct_sde::seed().to_le_bytes();
+        let entropy = [seed; 4];
+        let reseed = [seed.map(|byte| !byte); 4];
+        let (entropy, reseed) = (entropy.as_flattened(), reseed.as_flattened());
+        ct_sde::traced(|| {
+            (
+                draw::<Sha384>(entropy, reseed),
+                draw::<Sha512>(entropy, reseed),
+            )
+        });
     }
 
     #[test]

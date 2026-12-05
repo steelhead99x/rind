@@ -67,6 +67,8 @@ class DalekProof(unittest.TestCase):
         admin = self.work / "admin"
         admin.mkdir()
         shutil.copyfile(ROOT / "admin/prove", admin / "prove")
+        (self.work / "proofs/hol-light").mkdir(parents=True)
+        shutil.copyfile(ROOT / "proofs/hol-light/objects.txt", self.work / "proofs/hol-light/objects.txt")
         for name in ("upstream", "import-dalek"):
             script = admin / name
             script.write_text("#!/usr/bin/env bash\nexit 0\n", encoding="utf-8")
