@@ -199,9 +199,9 @@ impl PublicKey {
     }
 
     fn from_key(key: rsa::VerifyingKey) -> Result<Self, Error> {
-        #[cfg(target_has_atomic = "8")]
+        #[cfg(rind_lazy_der)]
         let encoding = low::WaitOnce::new(Buffer::new());
-        #[cfg(not(target_has_atomic = "8"))]
+        #[cfg(not(rind_lazy_der))]
         let encoding = Buffer::write(|output| key.to_pkcs1_der(output))?;
         Ok(Self {
             encoding: RsaPublicKeyDer(encoding, []),
@@ -211,12 +211,12 @@ impl PublicKey {
 
     /// The PKCS#1 DER, encoded now if no use has yet.
     fn pkcs1_der(&self) -> &Buffer<{ rsa::MAX_PUBLIC_KEY_LEN }> {
-        #[cfg(target_has_atomic = "8")]
+        #[cfg(rind_lazy_der)]
         let der = self
             .encoding
             .0
             .get_or_build(|| Buffer::encode(|output| self.key.to_pkcs1_der(output)));
-        #[cfg(not(target_has_atomic = "8"))]
+        #[cfg(not(rind_lazy_der))]
         let der = &self.encoding.0;
         der
     }
@@ -356,7 +356,8 @@ The model departs from the Rust in these ways, and adds no axiom:
   `verification(PSS_SHA256_SCHEME, 2048)`: `min_bits` 2048, above PSS's
   8 · (32 + 32 + 1) + 2 = 522, `verify` `VerifyingKey::verify_pss_sha256`,
   and salt `Some(PssSalt::Hash)`.
-- x86_64 has compare-and-swap, so `target_has_atomic = "8"` holds and
+- On x86_64 Linux, which has `std` and compare-and-swap, build.rs sets
+  `rind_lazy_der` (not in the FIPS module, which this does not model), so
   `Pkcs1Der` is the `WaitOnce` quoted: `from_key` makes it empty, writing
   nothing, and the `Buffer::write` of `to_pkcs1_der` under the other `cfg`
   is not compiled. A `PublicKey` is its `key`: its `encoding`, an empty
