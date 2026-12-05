@@ -489,7 +489,7 @@ impl<P: Params> DecapKey<P> {
             if let Some(dk) = vg_ran(vg.keygen(seed)) {
                 let mut key = Self::decode(&P::DecapKeyBytes::from_slice(&dk).unwrap(), false);
                 // The encapsulation key and its hash are public, marked by
-                // value in the key itself: see `low::ct_binsec`.
+                // value in the key itself: see `low::ct`.
                 key.ek_pke.bytes = low::ct::into_public(key.ek_pke.bytes.clone());
                 key.ek_pke.h_ek = low::ct::into_public(key.ek_pke.h_ek);
                 return key;

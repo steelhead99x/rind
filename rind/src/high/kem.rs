@@ -672,7 +672,8 @@ mod tests {
                 let key = DecapsulationKey::<A>::from_seed(&test.seed).unwrap();
                 assert_eq!(low::ct::into_public(key.to_bytes()).as_ref(), &test.dk);
                 assert_eq!(key.public_key().as_ref(), &test.ek);
-                assert_eq!(key.to_seed().unwrap().as_ref(), &test.seed);
+                let seed = low::ct::into_public(key.to_seed().unwrap());
+                assert_eq!(seed.as_ref(), &test.seed);
                 // The expanded key loads back to the same key, without its
                 // seed.
                 let loaded = DecapsulationKey::<A>::new(&test.dk).unwrap();
@@ -1646,7 +1647,7 @@ mod tests {
                 let (seed, m, (index, xor)): ([u8; 64], [u8; 32], (Index, u8)) =
                     ($seed, $m, $alter);
                 let ours = DecapsulationKey::<$ours>::from_seed(&seed).unwrap();
-                let ours_seed = ours.to_seed().unwrap();
+                let ours_seed = low::ct::into_public(ours.to_seed().unwrap());
                 prop_assert_eq!(ours_seed.as_ref(), &seed[..]);
                 let theirs = ml_kem::DecapsulationKey::<$theirs>::from_seed(seed.into());
                 let theirs_public = theirs.encapsulation_key();

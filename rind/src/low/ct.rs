@@ -47,10 +47,10 @@ cfg_if::cfg_if! {
 
         #[inline]
         #[must_use]
-        pub(crate) fn into_secret<T>(v: T) -> T {
+        pub(crate) fn into_secret<T>(mut v: T) -> T {
             if let valgrind::RunningMode::Valgrind = valgrind::running_mode() {
                 memcheck::mark_memory(
-                    (&v as *const T).cast(),
+                    (&raw mut v).cast_const().cast(),
                     size_of_val(&v),
                     memcheck::MemState::Undefined,
                 )
@@ -61,10 +61,10 @@ cfg_if::cfg_if! {
 
         #[inline]
         #[must_use]
-        pub(crate) fn into_public<T>(v: T) -> T {
+        pub(crate) fn into_public<T>(mut v: T) -> T {
             if let valgrind::RunningMode::Valgrind = valgrind::running_mode() {
                 memcheck::mark_memory(
-                    (&v as *const T).cast(),
+                    (&raw mut v).cast_const().cast(),
                     size_of_val(&v),
                     memcheck::MemState::Defined,
                 )
