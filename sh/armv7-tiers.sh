@@ -18,7 +18,8 @@
 # RIND_ARMV7_NATIVE_A15=1 runs the Cortex-A15 tier natively instead, with
 # the extension hidden behind rind's software mask, as the release checks'
 # Pi leg does. That mask holds only where rind's dispatch honours it, which
-# RIND_TEST_ARM_CRYPTO_EXT=0 checks, so the qemu run stays the stronger check
+# RIND_TEST_ARM_CRYPTO_EXT=0 checks (in the prefix, for `admin/coverage`,
+# which sets no RIND_TEST_* itself), so the qemu run stays the stronger check
 # and the default. Set, it fails here on a CPU whose AArch32 lacks the
 # extension rather than falling back to qemu, so a leg meant to run natively
 # never silently doesn't.

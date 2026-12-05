@@ -28,7 +28,7 @@ denied="${runner[*]} RIND_CPU_DISABLE_aes=1 RIND_CPU_DISABLE_pmull=1 RIND_CPU_DI
 # tier's prefix, or the script's exit status.
 tiers_for() {
     # shellcheck disable=SC2016 # expanded by the inner shell
-    env PATH="$stubs:$PATH" "$@" bash -c '
+    env -u RIND_ARMV7_NATIVE_A15 -u STUB_FEATURES PATH="$stubs:$PATH" "$@" bash -c '
         set -euo pipefail
         source "$1" 2>/dev/null
         printf "crypto=%s\ncortex_a15=%s\nno_neon=%s\n" "${crypto[*]}" "${cortex_a15[*]}" "${no_neon[*]}"
