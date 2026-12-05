@@ -3,8 +3,8 @@
 Each rind module is a submodule: `pyrind.aead`, `pyrind.agreement`,
 `pyrind.cipher`, `pyrind.cpu`, `pyrind.digest`, `pyrind.ecdsa`,
 `pyrind.ed25519`, `pyrind.hkdf`, `pyrind.hmac`, `pyrind.kem`,
-`pyrind.key_wrap`, `pyrind.pbkdf2`, and `pyrind.rsa`. Every failure raises
-a subclass of `pyrind.Error`.
+`pyrind.key_wrap`, `pyrind.pbkdf2`, and `pyrind.rsa`. Errors returned by
+rind raise a subclass of `pyrind.Error`.
 """
 
 from pyrind._rind import (

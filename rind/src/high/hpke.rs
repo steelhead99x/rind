@@ -245,9 +245,9 @@ impl PrivateKey {
     /// `Decap` (RFC 9180 section 4.1): the shared secret `enc` encapsulates.
     fn decapsulate(&self, enc: &[u8]) -> Result<SharedSecret, Error> {
         let kem = self.kem();
-        // RFC 9180 serializes a point uncompressed, but a compressed one is
-        // taken too, as aws-lc-rs takes it; `kem_context` hashes `enc` as
-        // sent.
+        // RFC 9180 serializes a point uncompressed, but a compressed or hybrid
+        // one is taken too, as aws-lc-rs takes it; `kem_context` hashes `enc`
+        // as sent.
         let peer = agreement::PublicKey::new(kem.agreement, enc)?;
         let dh = self.key.agree(peer.as_ref())?;
         Ok(SharedSecret::new(
@@ -291,6 +291,12 @@ impl PublicKey {
     pub fn new(kem: &'static Kem, bytes: &[u8]) -> Result<Self, Error> {
         if bytes.len() != kem.public_len {
             return Err(KeyFormatError::WrongLength.into());
+        }
+        // `agreement::PublicKey` takes a hybrid point and keeps it
+        // uncompressed, but RFC 9180 defines only the uncompressed one, and
+        // the key schedule hashes a key as serialized.
+        if kem.public_len != 32 && matches!(bytes.first(), Some(0x06 | 0x07)) {
+            return Err(KeyFormatError::PointEncoding.into());
         }
         Ok(Self {
             kem: low::ZeroableRef::new(kem),
@@ -448,8 +454,9 @@ impl Recipient {
     ///
     /// Fails with [`Error::KeyRejected`] when `enc` is not a public key of
     /// the key's KEM, or X25519 agreement with it gives all zeroes. Beside
-    /// what [`PublicKey::new`] parses, `enc` may be a compressed NIST point,
-    /// as aws-lc-rs takes one, which the key schedule hashes as sent.
+    /// what [`PublicKey::new`] parses, `enc` may be a compressed or hybrid
+    /// NIST point, as aws-lc-rs takes one, which the key schedule hashes as
+    /// sent.
     pub fn new(
         suite: Suite,
         private_key: &PrivateKey,
@@ -870,8 +877,8 @@ mod tests {
 
     /// Bytes derived from a secret, released for comparing.
     fn public(bytes: &[u8]) -> Vec<u8> {
-        let bytes = bytes.to_vec();
-        low::ct::public_slice(&bytes);
+        let mut bytes = bytes.to_vec();
+        low::ct::public_slice(&mut bytes);
         bytes
     }
 
@@ -1768,10 +1775,10 @@ mod tests {
         // Under `admin/ctgrind`, nothing may branch on or index by `ikm` but
         // whether a NIST curve's candidate is in range, which is public.
         for kem in KEMS {
-            let ikm = [0x5a; 66];
+            let mut ikm = [0x5a; 66];
             let wanted = PrivateKey::derive(kem, &ikm).unwrap().public_key().clone();
 
-            low::ct::secret_slice(&ikm);
+            low::ct::secret_slice(&mut ikm);
             let key = PrivateKey::derive(kem, &ikm).unwrap();
             let scalar = public(key.to_scalar().as_ref());
             assert_eq!(key.public_key().as_ref(), wanted.as_ref());

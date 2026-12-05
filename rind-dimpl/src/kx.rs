@@ -76,9 +76,8 @@ impl Exchange {
     /// provider reads it.
     ///
     /// A `SubjectPublicKeyInfo` naming the group gives its key; X25519 reads
-    /// the share raw unless that key is 32 bytes. A NIST point may then be compressed, or hybrid (prefix `0x06`
-    /// or `0x07`) if the prefix's low bit is `y`'s, and is rewritten
-    /// uncompressed.
+    /// the share raw unless that key is 32 bytes. A NIST point may then be
+    /// compressed or hybrid, and is rewritten uncompressed.
     fn peer<'a>(
         &self,
         share: &'a [u8],
@@ -89,24 +88,16 @@ impl Exchange {
             Some(key) if nist || key.len() == 32 => key,
             _ => share,
         };
-        match key.split_first() {
-            // `PublicKey::new` leaves an X25519 key as it is.
-            Some((0x02 | 0x03, _)) => {
+        match key.first() {
+            // `PublicKey::new` leaves an X25519 key as it is, and takes
+            // every form of a NIST point, so only the forms `agree` refuses
+            // are parsed.
+            Some(0x02 | 0x03 | 0x06 | 0x07) if nist => {
                 let public = PublicKey::new(self.key.algorithm(), key)?;
                 let out = point
                     .get_mut(..public.as_ref().len())
                     .ok_or(rind::Error::WrongLength)?;
                 out.copy_from_slice(public.as_ref());
-                Ok(out)
-            }
-            Some((&prefix @ (0x06 | 0x07), xy))
-                if nist && xy.last().is_some_and(|y| (y & 1) == (prefix & 1)) =>
-            {
-                let out = point.get_mut(..key.len()).ok_or(rind::Error::WrongLength)?;
-                if let [tag, coordinates @ ..] = &mut *out {
-                    *tag = 0x04;
-                    coordinates.copy_from_slice(xy);
-                }
                 Ok(out)
             }
             _ => Ok(key),

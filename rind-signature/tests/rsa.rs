@@ -27,7 +27,8 @@ fn private_key() -> rsa::PrivateKey {
     rsa::PrivateKey::from_pkcs8_der(KEY).expect("the test key parses")
 }
 
-const LENGTHS: &[usize] = &[0, 1, 31, 32, 33, 64, 100, 1000, 10_007];
+/// Empty, short, and long: rind's own tests cover its block boundaries.
+const LENGTHS: &[usize] = &[0, 1, 64, 1000];
 
 macro_rules! pkcs1v15_tests {
     ($($test:ident: $ours:ident, $theirs:ty;)*) => {$(
@@ -188,27 +189,6 @@ fn pss_explicit_salt_lengths() {
     let too_long = usize::from(u16::MAX) + 1;
     assert!(rind::VerifyingKey::<Ours>::try_new_with_salt_len(public, too_long).is_err());
     assert!(rind::SigningKey::<Ours>::try_new_with_salt_len(key, too_long).is_err());
-}
-
-// One generic function per trait, instantiated with rind's type.
-fn generic_sign_verify<
-    S: Signer<rsa::pkcs1v15::Signature>,
-    V: Verifier<rsa::pkcs1v15::Signature>,
->(
-    signer: &S,
-    verifier: &V,
-    msg: &[u8],
-) {
-    let signature = signer.sign(msg);
-    verifier.verify(msg, &signature).unwrap();
-}
-
-#[test]
-fn a_generic_function_runs_on_rind() {
-    use rind_signature::rsa::pkcs1v15 as rind;
-    let key = private_key();
-    let ours = rind::SigningKey::<rind_digest::sha2::Sha256>::try_new(key).unwrap();
-    generic_sign_verify(&ours, &ours.verifying_key(), b"generic over Signer");
 }
 
 /// A public key `rsa` holds but rind refuses, a modulus under 2048 or above

@@ -130,8 +130,8 @@ impl SharedSecret {
     /// Extract the bytes of this shared secret.
     #[cfg(test)]
     pub(crate) fn as_bytes(&self) -> [u8; 32] {
-        let bytes = self.0;
-        low::ct::public_slice(&bytes);
+        let mut bytes = self.0;
+        low::ct::public_slice(&mut bytes);
         bytes
     }
 }

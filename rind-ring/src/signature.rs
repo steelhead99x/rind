@@ -544,8 +544,7 @@ mod tests {
     fn signature_buffer_holds_105_bytes() {
         // ring's capacity, which allows a two-byte SEQUENCE length that P-384's
         // longest DER signature (104 bytes) never needs. `Signature::new`
-        // checks only capacity. Turning either `+` into `*` grows the buffer,
-        // so one byte past it must still be refused.
+        // checks only capacity.
         let longest = [0x30; 105];
         assert!(Signature::new(&longest).is_ok());
         let mut longer = longest.to_vec();

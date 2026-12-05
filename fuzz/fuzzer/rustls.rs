@@ -20,11 +20,11 @@ use rustls::crypto::cipher::{
 use rustls::crypto::{CryptoProvider, SupportedKxGroup, aws_lc_rs};
 use rustls::pki_types::pem::PemObject;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, SignatureVerificationAlgorithm};
-use rustls::quic::{Keys, Version};
+use rustls::quic::{Keys, PacketKey, Version};
 use rustls::server::WebPkiClientVerifier;
 use rustls::{
     ClientConfig, ClientConnection, Connection, ContentType, Error, ProtocolVersion, RootCertStore,
-    ServerConfig, ServerConnection, Side, SupportedCipherSuite,
+    ServerConfig, ServerConnection, Side, SupportedCipherSuite, Tls13CipherSuite,
 };
 
 mod edit;
@@ -40,15 +40,7 @@ fuzz_target!(|input: Input| match input {
         plain,
         edit,
     } => record(suite, key, iv, seq, typ, &plain, &edit),
-    Input::Packet {
-        suite,
-        version,
-        dcid,
-        packet_number,
-        header,
-        plain,
-        edit,
-    } => packet(suite, version, &dcid, packet_number, &header, &plain, &edit),
+    Input::Packet(packet) => packet.run(),
     Input::HeaderProtection {
         suite,
         dcid,
@@ -83,16 +75,7 @@ enum Input {
         plain: Vec<u8>,
         edit: Edit,
     },
-    /// A QUIC packet under the initial keys for `dcid`, then edited.
-    Packet {
-        suite: u8,
-        version: bool,
-        dcid: Vec<u8>,
-        packet_number: u64,
-        header: Vec<u8>,
-        plain: Vec<u8>,
-        edit: Edit,
-    },
+    Packet(Packet),
     /// A QUIC header to unprotect; a packet number is at most 4 bytes.
     HeaderProtection {
         suite: u8,
@@ -256,8 +239,8 @@ fn record(suite: u8, key: [u8; 32], iv: [u8; 12], seq: u64, typ: u8, plain: &[u8
     }
 }
 
-/// The QUIC suites, and each one's initial keys for `dcid` in both providers.
-fn quic_keys(suite: u8, version: Version, dcid: &[u8]) -> [Keys; 2] {
+/// The QUIC suite `suite` picks, in rind-rustls and in aws-lc-rs's provider.
+fn quic_suites(suite: u8) -> [&'static Tls13CipherSuite; 2] {
     let suites = rind_rustls::ALL_CIPHER_SUITES
         .iter()
         .filter_map(|suite| suite.tls13())
@@ -266,46 +249,100 @@ fn quic_keys(suite: u8, version: Version, dcid: &[u8]) -> [Keys; 2] {
     let theirs = baseline_suite(SupportedCipherSuite::Tls13(ours))
         .tls13()
         .unwrap();
-    [ours, theirs].map(|s| s.quic_suite().unwrap().keys(dcid, Side::Client, version))
+    [ours, theirs]
 }
 
-fn packet(
+/// The QUIC suites, and each one's initial keys for `dcid` in both providers.
+fn quic_keys(suite: u8, version: Version, dcid: &[u8]) -> [Keys; 2] {
+    quic_suites(suite).map(|s| s.quic_suite().unwrap().keys(dcid, Side::Client, version))
+}
+
+/// A QUIC packet under the initial keys for `dcid`, then edited.
+#[derive(Arbitrary, Debug)]
+struct Packet {
     suite: u8,
     version: bool,
-    dcid: &[u8],
+    dcid: Vec<u8>,
     packet_number: u64,
-    header: &[u8],
-    plain: &[u8],
-    edit: &Edit,
-) {
-    let version = if version { Version::V2 } else { Version::V1 };
-    let [ours, theirs] = quic_keys(suite, version, dcid);
+    header: Vec<u8>,
+    plain: Vec<u8>,
+    edit: Edit,
+    /// The multipath QUIC path the packet travels on, sealed and opened
+    /// under its per-path nonce; `None` takes the single-path methods. It
+    /// comes last, so saved inputs with no bytes left after `edit` decode it
+    /// as `None`.
+    path_id: Option<u32>,
+}
 
-    let mut sealed = plain.to_vec();
-    let tag = theirs
-        .local
-        .packet
-        .encrypt_in_place(packet_number, header, &mut sealed)
-        .unwrap();
-    sealed.extend_from_slice(tag.as_ref());
-    let edited = edit.apply(&mut sealed);
+impl Packet {
+    fn run(&self) {
+        let version = if self.version {
+            Version::V2
+        } else {
+            Version::V1
+        };
+        let [our_suite, _] = quic_suites(self.suite);
+        let [ours, theirs] = quic_keys(self.suite, version, &self.dcid);
+        let packet_number = self.packet_number;
+        let header = &self.header[..];
 
-    let open = |keys: &Keys| {
-        let mut payload = sealed.clone();
-        let opened = keys
-            .local
-            .packet
-            .decrypt_in_place(packet_number, header, &mut payload)
-            .map(<[u8]>::to_vec);
-        if opened.is_err() {
-            assert_no_plaintext(&sealed, &payload);
+        let seal = |key: &dyn PacketKey| {
+            let mut sealed = self.plain.clone();
+            let tag = match self.path_id {
+                Some(path_id) => {
+                    key.encrypt_in_place_for_path(path_id, packet_number, header, &mut sealed)
+                }
+                None => key.encrypt_in_place(packet_number, header, &mut sealed),
+            }?;
+            sealed.extend_from_slice(tag.as_ref());
+            Ok::<_, Error>(sealed)
+        };
+        let mut sealed = seal(&*theirs.local.packet).unwrap();
+        match seal(&*ours.local.packet) {
+            Ok(ours) => assert_eq!(ours, sealed),
+            // Reached only by a fuzz build with `rind-rustls/fips`; this crate
+            // builds without it. Under `fips`, the module seals multipath
+            // packets only on path 0.
+            // It also keys a FIPS AES-GCM suite with the nonce of packet
+            // number 2^63 already spent, so it may refuse numbers of 2^62 and
+            // up, which no QUIC sender uses (RFC 9000, section 17.1).
+            Err(error) => {
+                assert_eq!(error, Error::EncryptError);
+                assert!(
+                    our_suite.quic.unwrap().fips()
+                        && (self.path_id.is_some_and(|id| id != 0) || packet_number >= 1 << 62),
+                    "rind refused to seal packet {packet_number} on path {:?}",
+                    self.path_id
+                );
+            }
         }
-        opened
-    };
-    let opened = open(&ours);
-    assert_eq!(opened, open(&theirs));
-    if !edited {
-        assert_eq!(opened.expect("an unedited packet opens"), plain);
+        let edited = self.edit.apply(&mut sealed);
+
+        let open = |keys: &Keys| {
+            let mut payload = sealed.clone();
+            let opened = match self.path_id {
+                Some(path_id) => keys.local.packet.decrypt_in_place_for_path(
+                    path_id,
+                    packet_number,
+                    header,
+                    &mut payload,
+                ),
+                None => keys
+                    .local
+                    .packet
+                    .decrypt_in_place(packet_number, header, &mut payload),
+            }
+            .map(<[u8]>::to_vec);
+            if opened.is_err() {
+                assert_no_plaintext(&sealed, &payload);
+            }
+            opened
+        };
+        let opened = open(&ours);
+        assert_eq!(opened, open(&theirs));
+        if !edited {
+            assert_eq!(opened.expect("an unedited packet opens"), self.plain);
+        }
     }
 }
 

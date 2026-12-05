@@ -26,7 +26,7 @@ shape the second.
   proves).
 - **Phase 2** is the rest of what rind publishes: ML-DSA, SLH-DSA,
   Argon2id, ristretto255, hash-to-curve, the protocols (OPRF, FROST,
-  SPAKE2+, ECVRF, blind RSA), the other adapters, and the
+  SPAKE2+, OPAQUE, ECVRF, blind RSA), the other adapters, and the
   bindings (`rind-python`, `rind-dart`, `rind-openssl`), which add `unsafe`
   and a C ABI. `rind-fips` is in it only once it is published.
 
@@ -65,11 +65,11 @@ structured copy of aws-lc's aarch64 ChaCha20-Poly1305
 writes it. So are its x86_64 structured copies of aws-lc's
 `poly_hash_ad_internal` (`poly_hash_ad.s`) and 8x square
 (`sqr8x_mont.s`, `sqr8x_internal.s`, `sqrx8x_mont.s`, and
-`sqrx8x_internal.s`, in `rind/src/low/x86_64/`). rind's structured copies of aws-lc's x86_64 AVX2 seal and open
-(`rind/src/low/x86_64/chacha20poly1305/`) are generated, by
+`sqrx8x_internal.s`, in `rind/src/low/x86_64/`). rind's structured copies of aws-lc's x86_64 seal and open, AVX2 and SSE4.1
+(`rind/src/low/x86_64/chacha20poly1305/`), are generated, by
 `admin/chacha20poly1305-x86/generate`, which a reviewer reads with the Lean
 programs it also writes, and which fails if the aws-lc text it copies
-changes. So are rind's structured copies of BoringSSL's AVX2 AES-GCM update
+changes. So are rind's structured copies of BoringSSL's AVX2 and AVX-512 AES-GCM update
 kernels (`rind/src/low/x86_64/aes_gcm_vaes/`), by
 `admin/aes-gcm-x86/generate`. Hand-written lines include each file's inline unit tests. Tests under `rind/tests` and
 `rind/src/test`, vectors, fuzz targets, and tooling are not counted, since
@@ -173,12 +173,12 @@ says how to run them. The ones an auditor will want:
 | What | Command | Notes |
 |---|---|---|
 | Unit tests, vectors, differential tests | `nix develop --command cargo nextest run --workspace` | Wycheproof, CAVP, ACVP, CCTV, and RFC vectors, and aws-lc-rs as a differential oracle. `SLOW_TESTS=1` adds the large sets. |
-| CI's whole gate | `nix develop --command just gate` | CI's gate over every crate, with the lints, structure, license, adapter-API, and constant-time scans among them. `just ci` and `just check` pick checks from the branch's diff, so on a clean checkout of a tag they can skip the ones a source change would trigger. |
+| CI's whole gate | `nix develop --command just ci --all` | CI's gate over every crate, with the lints, structure, license, adapter-API, and constant-time scans among them. `just ci` and `just check` pick checks from the branch's diff, so on a clean checkout of a tag they can skip the ones a source change would trigger. |
 | Constant time under valgrind | `nix develop .#ctgrind --command admin/ctgrind` | Weekly in CI. Sees only the paths the tests take. |
 | Constant time, symbolically | `nix develop .#binsec --command admin/ct-binsec` | Checks each `ct_binsec_...` region for every secret. |
 | Constant time under SDE and qemu | `nix develop .#sde --command admin/ct-sde`; `nix develop .#ct-qemu --command admin/ct-qemu` | The AVX-512, VAES, SHA extension, and armv7 crypto paths valgrind cannot run. |
 | Variable-time instructions | `nix develop .#ct-vartime --command admin/ct-vartime` | Scans release builds for divisions and floating point. |
-| HOL Light and Lean proofs | `nix develop .#prove --command admin/prove`, on x86_64 Linux with AVX2 (aarch64 macOS runs only `admin/prove lean`, per [TESTING.md](TESTING.md)) | Also `admin/prove bytes`, which checks the release build holds the bytes each proof is about. |
+| HOL Light and Lean proofs | `nix develop .#prove --command admin/prove`, on x86_64 Linux with AVX2 (aarch64 macOS runs only `admin/prove lean`, per [TESTING.md](TESTING.md)) | Also `admin/prove bytes`, which checks the release build holds the bytes each proof is about. A full run leaves out two checks that need their own: `admin/prove cosim` (the AArch32 model against qemu-arm and rind's x86 model instructions against the CPU, on x86_64 with AVX2) and `nix develop .#vg --command admin/prove vg` (pyca/verified-garbage's code against its Lean models, for the host's target). |
 | Imported code matches its pin | `nix develop .#regenerate --command admin/regenerate` | Reruns every importer; fails on a difference. |
 | Zeroing and heap scratch | `nix develop --command cargo nextest run -p rind --test zeroing --test heap_scratch` | |
 
@@ -195,6 +195,9 @@ from the same host. rind's promises are the four in
 error, never a panic or an unbounded cost; secret-dependent code is constant
 time; results are correct; and keys, keyed state, and heap scratch derived
 from a private key are wiped. A finding against any of the four is a finding.
+The constant-time rule has one exception: Argon2id's data-dependent addressing
+after the first half of its first pass, which RFC 9106 and RFC 9807 accept.
+rind declassifies each such index, so ctgrind checks the rest of Argon2id.
 
 Outside it, as AUDIT.md lists: fault injection, power and electromagnetic
 analysis, speculative execution beyond the constant-time rule, a compromised
@@ -216,7 +219,7 @@ by property.
 | Functional correctness of rind's own assembly | rind's HOL Light proofs for the routines [`proofs/README.md`](proofs/README.md#hol-light-proofs) lists | Every hand-written routine without a proof (the ⚡ and "rind" cells of [ALGORITHMS.md](ALGORITHMS.md)), where vectors, differential tests, and fuzzing are the only checks. This is the largest Phase 1 item. |
 | Functional correctness of rind's Rust | Lean proofs over Charon and Aeneas's translation, for the operations [BENCHMARKS.md's verified code](BENCHMARKS.md#verified-code) lists | That the translation is faithful, that each hand model computes what the Rust it quotes does, that each restated upstream theorem is the upstream statement, and that each transliterated spec is the standard. These are the [trust base](proofs/README.md#trust-base). |
 | Correspondence of assembly to its call sites | `low::abi` (calling convention), `low::guard_pages` (bounds, on Unix), `admin/prove bytes` (clobbers and bytes) | The `asm!` operand constraints and `unsafe` contracts, which `low::inline_assembly_safety` argues; the `unsafe` blocks themselves ([AUDIT.md's table](AUDIT.md#unsafe)). |
-| Constant time | valgrind, SDE, qemu, BINSEC, and `ct-vartime` over the paths each can run; s2n-bignum's `_SAFE` theorems for the routines it proves | Whatever no tool reaches: wasm; macOS, iOS, Windows, and Android builds; AES-GCM's GHASH on aarch64 under BINSEC; every secret the tests do not mark; the `Mcdt` and DIT handling around the multiplier and the Apple speculation barrier. |
+| Constant time | valgrind, SDE, qemu, BINSEC, and `ct-vartime` over the paths each can run; s2n-bignum's `_SAFE` theorems for the routines it proves; a Lean trace proof for aarch64 NEON GHASH called from BINSEC | Whatever no tool reaches: wasm; macOS, iOS, Windows, and Android builds; every secret the tests do not mark; the `Mcdt` and DIT handling around the multiplier and the Apple speculation barrier. |
 | Memory safety | `unsafe` confined to `low` and the bindings; Miri and sanitizers on the portable backend and Rust code; guard pages on kernels | Assembly, which none of the dynamic tools instrument; the C ABIs of the bindings. |
 | Hostile input | Wycheproof and fuzzing against aws-lc-rs, adapter fuzz targets that edit handshakes in flight | Cost bounds "by design": that no parser, loop, or allocation scales with attacker-chosen length beyond what the API documents; the protocols whose only oracles are other Rust crates, not aws-lc (ECVRF, OPRF, blind RSA, SPAKE2+, FROST, OPAQUE). |
 | Wiping | `rind/tests/zeroing.rs` and `heap_scratch.rs` over the values they drop and the blocks they free | That every key type, and every heap scratch derived from a private key, is covered; that the wipe survives the optimizer in builds CI does not make. |
@@ -237,14 +240,22 @@ restated as a work list:
 2. Code ported by hand from C or from another Rust backend: aws-lc's
    constant-time SSE2 AES and integer GHASH, and curve25519-dalek's AVX2
    backend, ported to intrinsics.
-3. Imported assembly that runs without a proof: aws-lc's ChaCha20-Poly1305 on
-   x86_64, RSAZ, the exponentiation's `bn_power5` and `bn_powerx5`, the AVX2 SHA-2, VAES
-   AES-GCM, and all of armv7's but its NEON GHASH, its SHA-256 (proven
-   correct on every tier, not yet constant-time), its NEON SHA-384/512, and BoringSSL's NEON X25519;
-   rind's structured copy of aws-lc's aarch64 ChaCha20-Poly1305, read in its four `.s` files rather
-   than through the importer; its copies of aws-lc's x86_64 AVX2 seal and
-   open, read through `admin/chacha20poly1305-x86/generate`; and its copies of
-   BoringSSL's AVX2 AES-GCM update kernels, read through
+3. Imported assembly that runs without a proof: RSAZ, the exponentiation's
+   `bn_power5` and `bn_powerx5`, the AVX2 SHA-2, VAES
+   AES-GCM, and all of armv7's but its NEON GHASH, its NEON AES's
+   `vpaes_set_encrypt_key`, `vpaes_encrypt_key_to_bsaes`, `vpaes_encrypt`,
+   and `vpaes_ctr32_encrypt_blocks` (of bsaes only its eight-block cipher
+   core `_bsaes_encrypt8_alt` is proven; the rest of bsaes and decryption
+   remain unproven),
+   its SHA-256 (functional and constant-time proofs on every tier), its NEON
+   SHA-384/512, its AES and GHASH with the crypto extension, whose constant
+   time remains unproven, as does that its decryption's AESD and AESIMC
+   rounds invert the cipher, and BoringSSL's NEON X25519; rind's structured
+   copy of
+   aws-lc's aarch64 ChaCha20-Poly1305, read in its four `.s` files rather
+   than through the importer; its copies of aws-lc's x86_64 AVX2 and SSE4.1
+   seal and open, read through `admin/chacha20poly1305-x86/generate`; and its copies of
+   BoringSSL's AVX2 and AVX-512 AES-GCM update kernels, read through
    `admin/aes-gcm-x86/generate`. Lean proves the copies constant-time but not
    that they compute the AEAD or GCM.
 4. The Lean trust base: for each restated axiom, that it is the upstream

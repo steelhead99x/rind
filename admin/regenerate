@@ -41,12 +41,13 @@ find rind/src/low/*/aws_lc rind/src/low/*/boringssl rind/src/low/*/openssl rind/
 grep -rlxZ '// generated source. do not edit.' rind/src | xargs -0 rm --
 
 admin/import-aws-lc "$upstream/aws-lc"
-# rind's structured copies of aws-lc's x86_64 AVX2 ChaCha20-Poly1305 seal and
-# open and their Lean programs, from the text the importer just wrote.
+# rind's structured copies of aws-lc's x86_64 ChaCha20-Poly1305 seal and open,
+# AVX2 and SSE4.1, and their Lean programs, from the text the importer just
+# wrote.
 admin/chacha20poly1305-x86/generate
 admin/import-boringssl "$upstream/boringssl"
-# rind's structured copies of BoringSSL's x86_64 AVX2 AES-GCM update kernels and
-# their Lean program, from the text the importer just wrote.
+# rind's structured copies of BoringSSL's x86_64 AVX2 and AVX-512 AES-GCM update
+# kernels and their Lean programs, from the text the importer just wrote.
 admin/aes-gcm-x86/generate
 admin/import-openssl "$upstream/openssl"
 admin/import-hacl "$upstream/hacl-star"
@@ -62,7 +63,8 @@ admin/p256-precomp
 admin/p384-precomp
 admin/p521-precomp
 
-generated=(rind/src proofs/verified-garbage/RindIsa/X86_64/ChaCha20Poly1305.lean proofs/verified-garbage/RindIsa/X86_64/AesGcmAvx2.lean)
+generated=(rind/src proofs/verified-garbage/RindIsa/X86_64/ChaCha20Poly1305.lean
+    proofs/verified-garbage/RindIsa/X86_64/AesGcmAvx2.lean proofs/verified-garbage/RindIsa/X86_64/AesGcmAvx512.lean)
 if [[ -n "$(git status --porcelain -- "${generated[@]}")" ]]; then
     git status --short -- "${generated[@]}" >&2
     git --no-pager diff -- "${generated[@]}" >&2

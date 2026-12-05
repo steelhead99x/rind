@@ -894,15 +894,15 @@ mod tests {
                     let (x, y) = (mixed(&mut state, n), mixed(&mut state, n));
                     (x, y, mixed(&mut state, 3).try_into().unwrap())
                 };
-                let ys = y.clone();
-                secret_slice(&ys);
+                let mut ys = y.clone();
+                secret_slice(&mut ys);
 
                 let mut want = [&x[..], &[0]].concat();
                 add_row(&mut want, &y, u);
                 let mut got = x.clone();
-                secret_slice(&got);
+                secret_slice(&mut got);
                 let carry = into_public(mul_add(&mut got, &ys, into_secret(u)));
-                public_slice(&got);
+                public_slice(&mut got);
                 assert_eq!((&got[..], carry), (&want[..n], Wide::from(want[n])));
 
                 let mut want = [&x[..], &[0, 0]].concat();
@@ -910,10 +910,10 @@ mod tests {
                 add_row(&mut want, &y, u);
                 add_row(&mut want[1..], &y, v);
                 let mut got = x.clone();
-                secret_slice(&got);
+                secret_slice(&mut got);
                 let (u, v, c) = (into_secret(u), into_secret(v), into_secret(Wide::from(c)));
                 let above = into_public(mul_add2(&mut got, &ys, u, v, c));
-                public_slice(&got);
+                public_slice(&mut got);
                 let top = Wide::from(want[n]) | Wide::from(want[n + 1]) << Limb::BITS;
                 assert_eq!((&got[..], above), (&want[..n], top));
             }

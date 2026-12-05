@@ -61,15 +61,11 @@ use crate::low::macros::*;
 /// assumed to be as computed by mlkem_mulcache_compute.
 #[inline(never)]
 pub(crate) fn mlkem_basemul_k3(
-    r: &mut [i16; 256],
-    a: &[i16; 768],
-    b: &[i16; 768],
-    bt: &[i16; 384],
+    r: &mut crate::low::generic::mlkem::MlkemPoly,
+    a: &[crate::low::generic::mlkem::MlkemPoly; 3],
+    b: &[crate::low::generic::mlkem::MlkemPoly; 3],
+    bt: &[crate::low::generic::mlkem::MlkemMulCache; 3],
 ) {
-    assert!((r.as_mut_ptr() as usize).is_multiple_of(32));
-    assert!((a.as_ptr() as usize).is_multiple_of(32));
-    assert!((b.as_ptr() as usize).is_multiple_of(32));
-    assert!((bt.as_ptr() as usize).is_multiple_of(32));
     // SAFETY: inline assembly. see [crate::low::inline_assembly_safety] for safety info.
     unsafe {
         core::arch::asm!(
@@ -796,7 +792,7 @@ pub(crate) fn mlkem_basemul_k3(
         Q!("    vmovdqa         " "[480 + rdi], ymm9"),
 
         Q!("    vzeroupper      " ),
-        inout("rdi") r.as_mut_ptr() => _,
+        inout("rdi") r.0.as_mut_ptr() => _,
         inout("rsi") a.as_ptr() => _,
         inout("rdx") b.as_ptr() => _,
         inout("rcx") bt.as_ptr() => _,
@@ -832,9 +828,9 @@ fn abi() {
     }
     crate::low::abi::call!(
         mlkem_basemul_k3,
-        &mut crate::low::abi::Aligned([0; 256]).0,
-        &crate::low::abi::Aligned([0; 768]).0,
-        &crate::low::abi::Aligned([0; 768]).0,
-        &crate::low::abi::Aligned([0; 384]).0
+        &mut crate::low::generic::mlkem::MlkemPoly([0; 256]),
+        &[crate::low::generic::mlkem::MlkemPoly::ZERO; 3],
+        &[crate::low::generic::mlkem::MlkemPoly::ZERO; 3],
+        &[crate::low::generic::mlkem::MlkemMulCache::ZERO; 3]
     );
 }

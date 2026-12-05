@@ -31,10 +31,11 @@ crates.io has the name, so that crate is never published. Its version,
 such as for an exact requirement, a tree that enables `fips`, or before the
 lockfile is updated, Cargo builds crates.io's aws-lc-rs and only warns that
 the patch was not used, so check that `cargo tree -i aws-lc-rs` prints
-`aws-lc-rs v1.999.0` from rind-patch alone. rind-patch resolves the released
-rind-aws-lc-rs, and 1.0.3 lacks `tls_prf`, so until a later release rustls's
-`aws_lc_rs` provider with its default `tls12` feature does not build on the
-patch. Releases wait for the `fips` feature's unpublished rind-fips dependency
+`aws-lc-rs v1.999.0` from rind-patch alone. Rustls's default `tls12` feature
+requires `tls_prf`, which the published rind-aws-lc-rs 1.0.3 lacks. The
+patch fixture tests TLS 1.2 and TLS 1.3 with the adapter from this checkout
+([`sh/patch.sh`](../sh/patch.sh)).
+Releases wait for the `fips` feature's unpublished rind-fips dependency
 to go ([drop-adapter-fips-feature](../quest/m0/drop-adapter-fips-feature.md)).
 A library cannot patch for the binaries that use it, since Cargo applies a
 patch only in the workspace that declares it.
@@ -77,14 +78,16 @@ These items are left out, so code using them fails to build:
 
 ## Behaves differently
 
-- `kem::DecapsulationKey::new` refuses bytes that are not a well-formed key (FIPS 203's input check), where aws-lc-rs checks only their length.
+- `kem::DecapsulationKey::new` refuses bytes that are not a well-formed key (FIPS 203's input check), where aws-lc-rs checks only their length, and a key it loads gives its `encapsulation_key()`, where aws-lc-rs's fails.
 - Where aws-lc-rs takes a [`rand::SecureRandom`] to generate a key or sign, rind draws from the system random source itself, as [`rand::SystemRandom`], the only `SecureRandom`, does.
 - A [`error::KeyRejected`] from rind's own checks gives rind's reason in its `Display`, and `"InvalidEncoding"` from `description_()`.
 - `VerificationAlgorithm::verify_digest_sig` and `verify_digest` fail for RSA, as they do for Ed25519: rind verifies RSA only over a message it hashes itself.
 - An Ed25519 public key of small order verifies no signature, and a PKCS#8 v2 Ed25519 key whose public key does not match is refused.
-- ECDSA and ECDH public keys in the X9.62 hybrid form are refused, and so are
-  ECDSA private keys whose curve is given by explicit parameters rather than
-  its name, which AWS-LC loads when they match a curve it knows.
+- ECDSA and ECDH key pairs whose curve is given by explicit parameters rather
+  than its name are refused, which AWS-LC loads when they match a curve it knows.
+- ECDSA and ECDH key pairs whose public key is in the X9.62 hybrid form are
+  refused, which AWS-LC loads when the prefix's parity matches y.
+- An Ed25519, RSA, or ML-DSA `SubjectPublicKeyInfo` with bytes after it is refused, which aws-lc-rs ignores.
 - rind cannot back EC keys on P-224, secp256k1, or the brainpool curves, DSA and DH keys, or RSA and RSASSA-PSS private keys outside the 2048 to 8192 bits it signs with. A loader refusing one as another algorithm checks it as AWS-LC parses it, and names AWS-LC's reason (for an RSA key it checks `RSA_check_key`'s relations in constant time), but for one case: a PKCS#8 EC key on such a curve whose public key is on the curve but not its scalar's. rind has no constant-time arithmetic on those curves to compute the scalar's point, so `signature::PqdsaKeyPair::from_pkcs8` refuses that key as `WrongAlgorithm` where aws-lc-rs reports `InvalidEncoding`.
 - An RSA public key, from `rsa::PublicKey::from_der` or elsewhere, must have a modulus of 1024 to 8192 bits, the range rind verifies with.
 - `try_fips_cpu_jitter_entropy()` fails, where aws-lc-rs's default build answers `Ok`: rind seeds from the operating system, not from CPU jitter.

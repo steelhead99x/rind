@@ -541,15 +541,15 @@ mod tests {
         };
 
         for algorithm in ALGORITHMS {
-            let ikm = [0x5a; 48];
+            let mut ikm = [0x5a; 48];
             let wanted = derive(algorithm, &ikm);
 
-            crate::low::ct::secret_slice(&ikm);
-            let (bytes, loaded, aead_tag, hmac_tag) = derive(algorithm, &ikm);
-            crate::low::ct::public_slice(&bytes);
-            crate::low::ct::public_slice(&loaded);
-            crate::low::ct::public_slice(&aead_tag);
-            crate::low::ct::public_slice(&hmac_tag);
+            crate::low::ct::secret_slice(&mut ikm);
+            let (mut bytes, mut loaded, mut aead_tag, mut hmac_tag) = derive(algorithm, &ikm);
+            crate::low::ct::public_slice(&mut bytes);
+            crate::low::ct::public_slice(&mut loaded);
+            crate::low::ct::public_slice(&mut aead_tag);
+            crate::low::ct::public_slice(&mut hmac_tag);
             assert_eq!((bytes, loaded, aead_tag, hmac_tag), wanted);
         }
     }

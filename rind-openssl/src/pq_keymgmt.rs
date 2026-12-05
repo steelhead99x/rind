@@ -41,6 +41,9 @@ pub(crate) trait Scheme: Sized + 'static {
     const BITS: c_int;
     /// What `security-bits` reports.
     const SECURITY_BITS: c_int;
+    /// What `security-category` reports: FIPS 203's or FIPS 204's NIST
+    /// security category.
+    const SECURITY_CATEGORY: c_int;
     /// What `max-size` reports: the longest output an operation gives.
     const MAX_SIZE: c_int;
     /// Whether a key takes and gives `encoded-pub-key`, as TLS sets and reads
@@ -466,6 +469,7 @@ pub(crate) unsafe extern "C" fn get_params<S: Scheme>(
     let sizes = [
         (c"bits", S::BITS),
         (c"security-bits", S::SECURITY_BITS),
+        (c"security-category", S::SECURITY_CATEGORY),
         (c"max-size", S::MAX_SIZE),
     ];
     for (name, value) in sizes {
@@ -514,9 +518,10 @@ pub(crate) unsafe extern "C" fn get_params<S: Scheme>(
     1
 }
 
-static GETTABLE_ENCODED: [Param; 8] = [
+static GETTABLE_ENCODED: [Param; 9] = [
     Param::describe(Some(c"bits"), INTEGER, size_of::<c_int>()),
     Param::describe(Some(c"security-bits"), INTEGER, size_of::<c_int>()),
+    Param::describe(Some(c"security-category"), INTEGER, size_of::<c_int>()),
     Param::describe(Some(c"max-size"), INTEGER, size_of::<c_int>()),
     Param::describe(Some(c"seed"), OCTET_STRING, 0),
     Param::describe(Some(c"priv"), OCTET_STRING, 0),
@@ -525,9 +530,10 @@ static GETTABLE_ENCODED: [Param; 8] = [
     Param::END,
 ];
 
-static GETTABLE_DIGEST: [Param; 8] = [
+static GETTABLE_DIGEST: [Param; 9] = [
     Param::describe(Some(c"bits"), INTEGER, size_of::<c_int>()),
     Param::describe(Some(c"security-bits"), INTEGER, size_of::<c_int>()),
+    Param::describe(Some(c"security-category"), INTEGER, size_of::<c_int>()),
     Param::describe(Some(c"max-size"), INTEGER, size_of::<c_int>()),
     Param::describe(Some(c"mandatory-digest"), UTF8_STRING, 0),
     Param::describe(Some(c"seed"), OCTET_STRING, 0),

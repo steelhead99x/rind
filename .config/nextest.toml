@@ -3,8 +3,8 @@
 # killed and fails. Each bound is about twice the slowest healthy test its
 # profile's runs measured, so a slow runner passes and a deadlock ends.
 # NEXTEST_PROFILE picks the profile. Doc tests, which nextest does not run,
-# are bounded at 5 minutes where they run, against 28 s at their slowest
-# (macos-15-intel), which leaves room for rebuilding the libraries.
+# are bounded at 5 minutes where they run. The slowest step on the remaining
+# runners took 33 s (i686 Windows, November 28), including library builds.
 
 # Native runs: `just check` and `just ci` (test-fast), build.yml's debug and
 # release rows, and the sanitizers. The slowest measured: SLH-DSA's ACVP
@@ -28,6 +28,7 @@ slow-timeout = { period = "120s", terminate-after = 60 }
 [[profile.default.overrides]]
 filter = '''
 test(/::digest::tests::acvp_sha256$/)
+| test(/^wycheproof_ecdh_matches_aws_lc$/)
 | test(/::digest::tests::acvp_sha384$/)
 | test(/::digest::tests::acvp_sha512$/)
 | test(/::digest::tests::acvp_sha512_256$/)
@@ -36,7 +37,6 @@ test(/::digest::tests::acvp_sha256$/)
 | test(/::digest::tests::acvp_sha3_512$/)
 | test(/::digest::tests::cavp_monte_carlo$/)
 | test(/::ecdsa::tests::smoke_test_loading_keys$/)
-| test(/::ecdsa::tests::smoke_test_ecdsa_sign$/)
 | test(/::kem::tests::cctv_accumulated$/)
 | test(/::ed25519::test::ifma_matches_rind$/)
 | test(/::ed25519::test::avx_ifma_matches_rind$/)
@@ -88,7 +88,6 @@ test(/::digest::tests::acvp_sha256$/)
 | test(/::chacha20::tests::vg_counter_limit$/)
 | test(/::adx_mux::tests::alt_matches_bmi2_adx$/)
 | test(/::aes_ctr::tests::paths_match$/)
-| test(/::aes_gcm::tests::zen5_cutoff_matches_the_reference$/)
 | test(/::aes_gcm::tests::failed_cache_allocation_falls_back$/)
 | test(/::aes_gcm::tests::failed_clone_allocation_falls_back$/)
 | test(/::aes_gcm_avx::tests::setup_matches_vale$/)
@@ -176,7 +175,6 @@ test(/::digest::tests::acvp_sha256$/)
 | test(/::p521_jdouble::abi$/)
 | test(/::p521_jmixadd::abi$/)
 | test(/::p521_jscalarmul::abi$/)
-| test(/::rsa_vg::tests::check_takes_word_step_moduli$/)
 | test(/::rsa_vg::tests::matches_pub_montifier$/)
 | test(/::rsaz::tests::aws_lc_mod_exp$/)
 | test(/::rsaz::tests::matches_mont_exp$/)
@@ -191,9 +189,6 @@ test(/::digest::tests::acvp_sha256$/)
 | test(/::sha3_keccak4x_avx2::tests::matches_one_state_at_a_time$/)
 | test(/::sha3_keccak8_f1600::tests::shake256_matches_one_state_at_a_time$/)
 | test(/^upper_vector_state_left_clean$/)
-| test(/^rsa::key_generation_2048_soak$/)
-| test(/^rsa::key_generation_4096$/)
-| test(/^rsa::key_generation_6144$/)
 | test(/^rsa::key_generation_8192$/)
 | test(/^rsa_generate$/)
 | test(/^pbkdf2_tests$/)
@@ -216,10 +211,10 @@ success-output = "final"
 [profile.emulated]
 slow-timeout = { period = "120s", terminate-after = 10 }
 
-# valgrind, through admin/ctgrind. The slowest measured: Wycheproof's RSA-OAEP
-# decryption in the portable backend's 64-bit debug build, 2222 s.
+# valgrind, through admin/ctgrind. The slowest measured besides RSA-8192: the
+# VOPRF's largest batch in the portable backend's 64-bit debug build, 1362 s.
 [profile.ctgrind]
-slow-timeout = { period = "300s", terminate-after = 18 }
+slow-timeout = { period = "300s", terminate-after = 10 }
 
 # Miri, nextest's profile under `cargo miri nextest` (sh/miri.sh). The slowest
 # measured: the VOPRF round trip on x86_64, 6332 s.

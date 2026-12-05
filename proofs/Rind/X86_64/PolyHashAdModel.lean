@@ -10,7 +10,8 @@ open VG VG.X86_64 rind.x86_64.asm rind.spec.poly1305
 limbs, as rind's x86_64 model computes it, step by step; `limbs_mulOut`
 shows it is `reduce` of the accumulator times `r` (`Rind.Poly1305Limbs`),
 exactly, for an accumulator below `7 · 2^128` and halves of `r` below
-`2^60`, as clamping leaves them.
+`2^60`, as clamping leaves them. `limbs_reduceT` is the reduction alone,
+which aws-lc's `mulx` multiply (`Rind.X86_64.ChaCha20Poly1305Poly`) shares.
 -/
 
 namespace rind.x86_64.polyhashad
@@ -199,16 +200,14 @@ theorem mulT_toNat (h0 h1 h2 r0 r1 : BitVec 64) (hh2 : h2.toNat < 7) (hr0 : r0.t
   generalize carry (t2a + mulLo r1 h1) e = c7 at s7 k7 s8
   constructor <;> omega
 
-theorem limbs_mulOut (h0 h1 h2 r0 r1 : BitVec 64) (hh2 : h2.toNat < 7) (hr0 : r0.toNat < 2 ^ 60)
-    (hr1 : r1.toNat < 2 ^ 60) :
-    let o := mulOut h0 h1 h2 r0 r1
-    limbs o.1 o.2.1 o.2.2 = reduce (limbs h0 h1 h2 * (r0.toNat + 2 ^ 64 * r1.toNat)) := by
+/-- `reduceT` of four limbs, the top one below `2^63`, is `reduce` of their value. -/
+theorem limbs_reduceT (t : BitVec 64 × BitVec 64 × BitVec 64 × BitVec 64) (h3 : t.2.2.2.toNat < 2 ^ 63) :
+    let o := reduceT t
+    limbs o.1 o.2.1 o.2.2 =
+      reduce (t.1.toNat + 2 ^ 64 * t.2.1.toNat + 2 ^ 128 * t.2.2.1.toNat + 2 ^ 192 * t.2.2.2.toNat) := by
   intro o
-  obtain ⟨ht, h3⟩ := mulT_toNat h0 h1 h2 r0 r1 hh2 hr0 hr1
-  rw [← ht]
   revert h3
-  simp only [o, mulOut]
-  generalize mulT h0 h1 h2 r0 r1 = t
+  simp only [o]
   obtain ⟨t0, t1, t2, t3⟩ := t
   intro h3
   simp only at h3 ⊢
@@ -230,6 +229,14 @@ theorem limbs_mulOut (h0 h1 h2 r0 r1 : BitVec 64) (hh2 : h2.toNat < 7) (hr0 : r0
   have s5 := addBit_exact (t2 &&& (3 : BitVec 32).signExtend 64) (carry3 t1 q1 (carry t0 q0)) (by omega)
   rw [s5]
   omega
+
+theorem limbs_mulOut (h0 h1 h2 r0 r1 : BitVec 64) (hh2 : h2.toNat < 7) (hr0 : r0.toNat < 2 ^ 60)
+    (hr1 : r1.toNat < 2 ^ 60) :
+    let o := mulOut h0 h1 h2 r0 r1
+    limbs o.1 o.2.1 o.2.2 = reduce (limbs h0 h1 h2 * (r0.toNat + 2 ^ 64 * r1.toNat)) := by
+  obtain ⟨ht, h3⟩ := mulT_toNat h0 h1 h2 r0 r1 hh2 hr0 hr1
+  rw [← ht]
+  exact limbs_reduceT _ h3
 
 /-- An accumulator below `5 · 2^128` plus a block and the one bit above it
 is exact, and below `7 · 2^128`. -/

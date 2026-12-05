@@ -5,8 +5,10 @@
 //!
 //! The assembly is aws-lc's, imported by `admin/import-aws-lc`. It builds the
 //! 128-bit product from NEON's 8-bit polynomial multiplies, so its timing is
-//! independent of the key and data. It is not formally verified: its
-//! correctness rests on its use and testing in OpenSSL, BoringSSL, and aws-lc,
+//! independent of the key and data. `Rind/Aarch64/GhashNeonCt.lean` proves
+//! the branch and address trace of the emitted GHASH loop depends only on
+//! public arguments and machine addresses. Functional correctness rests
+//! on its use and testing in OpenSSL, BoringSSL, and aws-lc,
 //! and on rind's tests of it against PMULL, the portable model, Wycheproof,
 //! and aws-lc-rs.
 

@@ -50,26 +50,16 @@ theorem theta_ofLanes (f : Lanes) : VG.Spec.Sha3.theta (ofLanes f) = ofLanes (θ
   have : i < 25 := hi
   interval_cases i <;> simp only [BitVec.xor_assoc] <;> rfl
 
-/-- The `t` that VG's ρ finds for each lane, as `ρL.offset`: lane `(0, 0)`
-is the one it does not. -/
-theorem rho_find (i : Fin 25) :
-    (match (List.range 24).find? (fun t => VG.Spec.Sha3.rhoPos t == (i.val % 5, i.val / 5)) with
-      | some t => (t + 1) * (t + 2) / 2 % 64
-      | none => 0) = ρL.offset ⟨i.val % 5, by omega⟩ ⟨i.val / 5, by omega⟩ := by
+/-- VG's ρ offsets, which Algorithm 2's walk finds for each lane, are
+`ρL.offset`'s. -/
+theorem rhoOffsets_eq (i : Fin 25) :
+    VG.Spec.Sha3.rhoOffsets[i.val] = ρL.offset ⟨i.val % 5, by omega⟩ ⟨i.val / 5, by omega⟩ := by
   revert i; decide
-
-theorem rotateLeft_zero (x : BitVec 64) : x.rotateLeft 0 = x := by
-  simp [BitVec.rotateLeft, BitVec.rotateLeftAux, BitVec.ushiftRight_eq_zero]
 
 theorem rho_ofLanes (f : Lanes) : VG.Spec.Sha3.rho (ofLanes f) = ofLanes (ρL f) := by
   apply Vector.ext; intro i hi
-  simp only [VG.Spec.Sha3.rho, ofLanes, ρL, Vector.getElem_ofFn, Fin.getElem_fin]
-  have h := rho_find ⟨i, hi⟩
-  simp only at h
-  revert h
-  cases List.find? (fun t => VG.Spec.Sha3.rhoPos t == (i % 5, i / 5)) (List.range 24) with
-  | none => intro h; simp only at h ⊢; rw [← h, rotateLeft_zero]
-  | some t => intro h; simp only at h ⊢; rw [h]
+  simp only [VG.Spec.Sha3.rho, ofLanes, ρL, Vector.getElem_ofFn]
+  rw [rhoOffsets_eq ⟨i, hi⟩]
 
 theorem pi_ofLanes (f : Lanes) : VG.Spec.Sha3.pi (ofLanes f) = ofLanes (πL f) := by
   apply Vector.ext; intro i hi

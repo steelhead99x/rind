@@ -1147,3 +1147,108 @@ let VPAES_CTR32_FIPS197_SUBROUTINE_CORRECT = prove
     ALL_TAC] THEN
   ASM_SIMP_TAC[GSYM VPAES_CIPHER] THEN
   MATCH_MP_TAC VPAES_CTR32_SUBROUTINE_CORRECT THEN ASM_REWRITE_TAC[]);;
+
+(* A block reads and overwrites buf[i]. Between those accesses the cipher
+   core reads the key and code tables. The back edge tests the public count. *)
+let vpaes_ctr32_block_events = new_definition
+ `vpaes_ctr32_block_events nb (buf:int32) pc core i =
+    CONS (EventJump (word (pc+0xbd8),word (pc + if i+1 < nb then 0xbb4 else 0xbdc)))
+     (CONS (EventStore (word_add buf (word (16*i)),16))
+       (APPEND core [EventJump (word (pc+0xbbc),word (pc+0x1d0)); EventLoad (word_add buf (word (16*i)),16)]))`;;
+
+let VPAES_CTR_LOOP_SAFE = prove
+ (`!nb n pc buf key.
+    (n = 9 \/ n = 11 \/ n = 13) /\ 0 < nb /\ 16*nb < 2 EXP 32 /\ 128 divides pc /\
+    aarch32_nowrap (word pc) 0xbe4 /\ aarch32_nowrap key 244 /\ aarch32_nowrap buf (16*nb) /\
+    nonoverlapping (word pc,0xbe4) (buf,16*nb) /\ nonoverlapping (key,244) (buf,16*nb)
+    ==> ?delta. !e. ensures aarch32
+       (\s. aligned_bytes_loaded s (word pc) vpaes_ctr32_mc /\ read PC s = word (pc+0xbb4) /\
+            read R0 s = buf /\ read R1 s = buf /\ read R2 s = key /\ read R3 s = word nb /\
+            read (memory :> bytes32 (word_add key (word 240))) s = word n /\ read events s = e)
+       (\s. read PC s = word (pc+0xbdc) /\ read events s = APPEND delta e /\
+            memaccess_inbounds delta [word pc,0xbe4;key,244;buf,16*nb] [buf,16*nb])
+       (MAYCHANGE [PC; LR; R0; R1; R3; R7; R8; R9; R10; R11] ,,
+        MAYCHANGE [Q0; Q1; Q2; Q3; Q4; Q5; Q6; Q7] ,,
+        MAYCHANGE SOME_FLAGS ,, MAYCHANGE [memory :> bytes(buf,16*nb)] ,, MAYCHANGE [events])`,
+  REPEAT GEN_TAC THEN DISCH_THEN(REPEAT_TCL CONJUNCTS_THEN ASSUME_TAC) THEN
+  SUBGOAL_THEN `aarch32_nowrap (word pc) 0x320` ASSUME_TAC THENL
+   [MATCH_MP_TAC VPAES_NOWRAP_MONO THEN EXISTS_TAC `0xbe4` THEN ASM_REWRITE_TAC[] THEN ARITH_TAC; ALL_TAC] THEN
+  MP_TAC(SPEC `n:num` VPAES_ENCRYPT_CORE_SAFE) THEN ASM_REWRITE_TAC[] THEN
+  DISCH_THEN(X_CHOOSE_THEN `f:int32->num->int32->aarch32_uarch_event list` (LABEL_TAC "core")) THEN
+  let trace = `vpaes_ctr32_block_events nb buf pc (f (key:int32) pc (word (pc+0xbc0):int32)):num->aarch32_uarch_event list` in
+  EXISTS_TAC (list_mk_icomb "ENUMERATEL" [`nb:num`;trace]) THEN GEN_TAC THEN
+  REWRITE_TAC[SOME_FLAGS; fst VPAES_CTR32_EXEC] THEN
+  ENSURES_WHILE_UP2_TAC `nb:num` `pc+0xbb4` `pc+0xbdc`
+   (vsubst [trace,`tr:num->aarch32_uarch_event list`]
+    `\i s. read R0 s = word_add buf (word (16*i)) /\ read R1 s = word_add buf (word (16*i)) /\
+           read R2 s = key /\ read R3 s = word (nb-i) /\
+           read (memory :> bytes32 (word_add key (word 240))) s = word n /\
+           read events s = APPEND (ENUMERATEL i tr) e /\
+           memaccess_inbounds (ENUMERATEL i tr) [word pc,0xbe4;key,244;buf,16*nb] [buf,16*nb]`) THEN
+  ASM_REWRITE_TAC[MULT_CLAUSES; WORD_ADD_0; SUB_0; CONJUNCT1 ENUMERATEL; APPEND] THEN
+  REPEAT CONJ_TAC THENL
+   [ASM_ARITH_TAC;
+    ENSURES_INIT_TAC "s0" THEN ENSURES_FINAL_STATE_TAC THEN ASM_REWRITE_TAC[] THEN DISCHARGE_MEMACCESS_INBOUNDS_TAC;
+    X_GEN_TAC `i:num` THEN STRIP_TAC THEN
+    SUBGOAL_THEN `aarch32_nowrap (word_add buf (word (16*i))) 16` ASSUME_TAC THENL
+     [MATCH_MP_TAC AARCH32_NOWRAP_OFFSET THEN EXISTS_TAC `16*nb` THEN ASM_REWRITE_TAC[] THEN ASM_ARITH_TAC; ALL_TAC] THEN
+    ENSURES_INIT_TAC "s0" THEN CTR_STEPS_TAC (1--3) THEN
+    FIRST_ASSUM(ASSUME_TAC o MATCH_MP VPAES_CTR32_LOADS_ENCRYPT) THEN
+    REMOVE_THEN "core" (MP_TAC o SPECL [`read events s3`; `key:int32`; `pc:num`; `word (pc+0xbc0):int32`]) THEN
+    ASM_REWRITE_TAC[SOME_FLAGS; fst VPAES_ENCRYPT_EXEC] THEN ANTS_TAC THENL
+     [REWRITE_TAC[aarch32_bx_target; WORD_ADD] THEN DISJ1_TAC THEN
+      CONV_TAC(ONCE_DEPTH_CONV NORMALIZE_ALIGNED_WORD_CONV) THEN
+      ASM_MESON_TAC[aligned_bytes_loaded_aligned]; ALL_TAC] THEN
+    AARCH32_BIGSTEP_TAC VPAES_CTR32_EXEC "s4" THEN CTR_STEPS_TAC (5--10) THEN
+    SUBGOAL_THEN `val(word_sub (word(nb-i)) (word 1):int32) = 0 <=> ~(i+1 < nb)`
+      (fun th -> RULE_ASSUM_TAC(REWRITE_RULE[th])) THENL
+     [ASM_SIMP_TAC[VP_SUB1] THEN SUBGOAL_THEN `val (word(nb-(i+1)):int32) = nb-(i+1)` SUBST1_TAC THENL
+       [MATCH_MP_TAC VAL_WORD_EQ THEN REWRITE_TAC[DIMINDEX_32] THEN ASM_ARITH_TAC; ASM_ARITH_TAC]; ALL_TAC] THEN
+    DISJ_CASES_THEN (fun th -> RULE_ASSUM_TAC(REWRITE_RULE[th]) THEN ASSUME_TAC th)
+      (SPEC `i+1 < nb` EXCLUDED_MIDDLE) THEN CTR_STEPS_TAC [11] THEN
+    ENSURES_FINAL_STATE_TAC THEN ASM_SIMP_TAC[VP_SUB1; VP_ADD_ADD; LEFT_ADD_DISTRIB; MULT_CLAUSES;
+        ENUMERATEL_ADD1; vpaes_ctr32_block_events; APPEND; GSYM APPEND_ASSOC] THEN
+    REPEAT ((GEN_REWRITE_TAC I [MEMACCESS_INBOUNDS_APPEND] THEN CONJ_TAC) ORELSE
+      (GEN_REWRITE_TAC I [MEMACCESS_INBOUNDS_CONS] THEN CONJ_TAC THENL
+       [DISCHARGE_CONCRETE_MEMACCESS_INBOUNDS_TAC THEN
+        REPEAT (DISJ1_TAC THEN CONTAINED_ASM_TAC ORELSE DISJ2_TAC ORELSE CONTAINED_ASM_TAC) THEN NO_TAC;
+        ALL_TAC])) THEN
+    DISCHARGE_MEMACCESS_INBOUNDS_USING_ASM_TAC;
+    ENSURES_INIT_TAC "s0" THEN ENSURES_FINAL_STATE_TAC THEN ASM_REWRITE_TAC[]]);;
+
+let VPAES_CTR32_ENCRYPT_BLOCKS_SAFE = REWRITE_RULE[RIGHT_IMP_EXISTS_THM; SKOLEM_THM] (prove
+ (`!nb n buf key ivec pc ret sp.
+     (n = 9 \/ n = 11 \/ n = 13) /\ 16*nb < 2 EXP 32 /\ 128 divides pc /\
+     aarch32_nowrap (word pc) 0xbe4 /\ aarch32_nowrap key 244 /\
+     aarch32_nowrap buf (16*nb) /\ aarch32_nowrap ivec 16 /\
+     nonoverlapping (word pc,0xbe4) (buf,16*nb) /\ nonoverlapping (key,244) (buf,16*nb) /\
+     aarch32_bx_target ret /\ aligned 4 sp /\ aarch32_nowrap (word_sub sp (word 88)) 88 /\
+     ALL (nonoverlapping (word_sub sp (word 88),88)) [word pc,0xbe4;key,244;buf,16*nb;ivec,16;sp,4]
+     ==> ?delta. !e. ensures aarch32
+       (\s. aligned_bytes_loaded s (word pc) vpaes_ctr32_mc /\ read PC s = word (pc+0xb80) /\
+            read SP s = sp /\ read LR s = ret /\ C_ARGUMENTS [buf;buf;word nb;key] s /\
+            read (memory :> bytes32 sp) s = ivec /\
+            read (memory :> bytes32 (word_add key (word 240))) s = word n /\ read events s = e)
+       (\s. read PC s = ret /\ read events s = APPEND delta e /\
+            memaccess_inbounds delta [word pc,0xbe4;key,244;buf,16*nb;ivec,16;sp,4;word_sub sp (word 88),88]
+                                     [buf,16*nb;word_sub sp (word 88),88])
+       (\s s'. T)`,
+  let finish =
+    ENSURES_FINAL_STATE_TAC THEN ASM_REWRITE_TAC[] THEN
+    CONJ_TAC THENL [EXISTS_E2_TAC allowed_vars_e; DISCHARGE_MEMACCESS_INBOUNDS_TAC] in
+  REWRITE_TAC[C_ARGUMENTS; ALL; fst VPAES_CTR32_EXEC] THEN
+  MAP_EVERY X_GEN_TAC [`nb:num`; `n:num`; `buf:int32`; `key:int32`; `ivec:int32`; `pc:num`; `ret:int32`] THEN
+  WORD_FORALL_OFFSET_TAC 88 THEN X_GEN_TAC `stk:int32` THEN
+  DISCH_THEN(REPEAT_TCL CONJUNCTS_THEN ASSUME_TAC) THEN ASM_CASES_TAC `nb = 0` THENL
+   [ASM_REWRITE_TAC[] THEN SAFE_META_EXISTS_TAC allowed_vars_e THEN GEN_TAC THEN
+    ENSURES_INIT_TAC "s0" THEN CTR_STEPS_TAC (1--8) THEN finish;
+    MP_TAC(SPECL [`nb:num`; `n:num`; `pc:num`; `buf:int32`; `key:int32`] VPAES_CTR_LOOP_SAFE) THEN
+    ASM_REWRITE_TAC[ARITH_RULE `0 < n <=> ~(n = 0)`] THEN
+    DISCH_THEN(X_CHOOSE_THEN `f_events_callee:aarch32_uarch_event list` (LABEL_TAC "loop")) THEN
+    SAFE_META_EXISTS_TAC allowed_vars_e THEN GEN_TAC THEN ENSURES_INIT_TAC "s0" THEN CTR_STEPS_TAC (1--5) THEN
+    SUBGOAL_THEN `val (word nb:int32) = nb` ASSUME_TAC THENL
+     [MATCH_MP_TAC VAL_WORD_EQ THEN REWRITE_TAC[DIMINDEX_32] THEN ASM_ARITH_TAC; ALL_TAC] THEN
+    RULE_ASSUM_TAC(REWRITE_RULE[WORD_SUB_0; ASSUME `val (word nb:int32) = nb`; ASSUME `~(nb = 0)`]) THEN
+    CTR_STEPS_TAC (6--20) THEN REMOVE_THEN "loop" (MP_TAC o SPEC `read events s20`) THEN
+    ASM_REWRITE_TAC[SOME_FLAGS; fst VPAES_CTR32_EXEC] THEN AARCH32_BIGSTEP_TAC VPAES_CTR32_EXEC "s21" THEN
+    CTR_STEPS_TAC [22;23] THEN finish]));;

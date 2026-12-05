@@ -15,8 +15,9 @@
 # hundreds of keys and messages that sign; a tier's code runs with the first,
 # and the fuzzing runs sign every one.
 #
-# ARCH is the target's: x86_64, aarch64, or armv7, which an aarch64 host whose
-# CPU has AArch32 runs natively and any other host under qemu-arm; or
+# ARCH is the target's: x86_64, aarch64, or armv7, whose tiers a 32-bit ARM
+# host or an aarch64 host whose CPU has AArch32 runs natively where its CPU
+# has their features, and under qemu-arm otherwise; or
 # x86_64-sde and x86_64-sde-vaes, which run it under Intel SDE, each its own
 # tier so that fuzz.yml gives each its own job.
 set -euo pipefail
@@ -27,8 +28,10 @@ target=${2:?$usage}
 corpus=${3:?$usage}
 shift 3
 
-# The features each tier denies beyond the one before.
+# The features each tier denies beyond the one before, and whether each
+# runs under qemu-arm.
 runner=()
+emulate=()
 case "$arch" in
     # fuzz.yml fuzzes on x86_64 itself, so this list skips the runner's own
     # paths. The tiers are: VAES without AVX-512; AVX2 and ADX without VAES or
@@ -66,24 +69,35 @@ case "$arch" in
             "aes pmull sha2"
         )
         ;;
-    # The crypto extension, NEON alone, and neither. arm64 Linux refuses the
-    # 32-bit personality on a CPU without AArch32, as sh/armv7-tiers.sh
-    # explains; there qemu's `max` CPU, which has the extension, runs it. See
-    # UPSTREAM.md, "Some GitHub arm64 runners lack AArch32".
+    # The crypto extension, NEON alone, and neither. A 32-bit ARM host, or an
+    # aarch64 host whose CPU has AArch32, runs each tier natively whose
+    # features its CPU has, as a Raspberry Pi 4's lacks the extension, and
+    # the rest under qemu's `max` CPU, which has them all. arm64 Linux refuses
+    # the 32-bit personality on a CPU without AArch32, as sh/armv7-tiers.sh
+    # explains; there every tier runs under qemu. See UPSTREAM.md, "Some
+    # GitHub arm64 runners lack AArch32".
     armv7)
-        if [[ $(uname -m) != aarch64 ]] || ! setarch linux32 true 2>/dev/null; then
-            if ! command -v qemu-arm >/dev/null; then
-                echo "error: this host cannot run armv7 natively and has no qemu-arm" >&2
-                exit 1
-            fi
-            echo "==> $(uname -m) host without AArch32 ($(lscpu | sed -n 's/^Model name: *//p' | head -n1)): replaying under qemu-arm" >&2
-            runner=(qemu-arm -cpu max)
-        fi
         tiers=(
             ""
             "aes pmull sha1 sha2"
             "neon"
         )
+        needs=("neon aes pmull sha1 sha2" "neon" "")
+        features=
+        case $(uname -m) in
+            armv7l | armv8l) features=$(grep -m1 '^Features' /proc/cpuinfo || true) ;;
+            aarch64) features=$(setarch linux32 grep -m1 '^Features' /proc/cpuinfo 2>/dev/null || true) ;;
+        esac
+        for i in "${!tiers[@]}"; do
+            emulate[i]=$([[ -n $features ]] && echo false || echo true)
+            for feature in ${needs[i]}; do
+                [[ " ${features#*:} " == *" $feature "* ]] || emulate[i]=true
+            done
+        done
+        if [[ " ${emulate[*]} " == *" true "* ]] && ! command -v qemu-arm >/dev/null; then
+            echo "error: this host cannot run every armv7 tier natively and has no qemu-arm" >&2
+            exit 1
+        fi
         ;;
     *)
         echo "error: no CPU tiers for $arch" >&2
@@ -116,10 +130,16 @@ if [[ $(basename "$target") == fips ]]; then
 fi
 
 deny=()
-for tier in "${tiers[@]}"; do
-    for feature in $tier; do
+for i in "${!tiers[@]}"; do
+    for feature in ${tiers[i]}; do
         deny+=("RIND_CPU_DISABLE_$feature=1")
     done
-    echo "==> replaying $corpus on $arch denying: ${deny[*]:-nothing}" >&2
-    env RIND_FUZZ_SIGN_ONCE=1 "${deny[@]}" "${runner[@]}" "$target" -runs=0 "$@" "$corpus"
+    tier_runner=("${runner[@]}")
+    via=
+    if [[ ${emulate[i]:-false} == true ]]; then
+        tier_runner=(qemu-arm -cpu max)
+        via=" under qemu-arm"
+    fi
+    echo "==> replaying $corpus on $arch$via denying: ${deny[*]:-nothing}" >&2
+    env RIND_FUZZ_SIGN_ONCE=1 "${deny[@]}" "${tier_runner[@]}" "$target" -runs=0 "$@" "$corpus"
 done

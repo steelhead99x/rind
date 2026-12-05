@@ -380,3 +380,24 @@ pub(crate) type KemEncapsulate =
     unsafe extern "C" fn(*mut c_void, *mut u8, *mut usize, *mut u8, *mut usize) -> c_int;
 pub(crate) type KemDecapsulate =
     unsafe extern "C" fn(*mut c_void, *mut u8, *mut usize, *const u8, usize) -> c_int;
+
+/// The bytes at `data`, which may be null when there are none.
+///
+/// # Safety
+///
+/// `data` is valid for `len` bytes, unless `len` is 0.
+pub(crate) unsafe fn bytes<'a>(data: *const u8, len: usize) -> Option<&'a [u8]> {
+    match (data.is_null(), len) {
+        (_, 0) => Some(&[]),
+        (true, _) => None,
+        // SAFETY: per the caller.
+        (false, _) => Some(unsafe { core::slice::from_raw_parts(data, len) }),
+    }
+}
+
+/// The key type a signature takes, as `EVP_SIGNATURE_get0_key_types`
+/// answers it, null-terminated.
+pub(crate) struct KeyTypes(pub(crate) [*const c_char; 2]);
+
+// SAFETY: it points only at a static C string, and no one writes it.
+unsafe impl Sync for KeyTypes {}

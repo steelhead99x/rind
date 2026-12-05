@@ -5,8 +5,10 @@
 # crypto/cipher_extra/asm/chacha20_poly1305_x86_64.pl at aws-lc
 # 5ed12cce0fd4453f2f63300d44325ed14f845d6f: aws-lc's instructions, in the
 # structure of the program `proofs/verified-garbage/RindIsa/X86_64/PolyHashAd.lean`
-# proves, whose bytes `admin/prove lean` checks this assembles to. The 13-byte
-# path jumps to the one return, and the block loop tests again at its bottom.
+# proves, but its return: `admin/chacha20poly1305-x86/generate` inlines it in
+# rind's structured copies of aws-lc's seal and open, whose bytes `admin/prove
+# lean` checks. The 13-byte path jumps to its end, and the block loop tests
+# again at its bottom.
 	xorq	%r10,%r10
 	xorq	%r11,%r11
 	xorq	%r12,%r12
@@ -158,4 +160,3 @@
 	adcq	%r9,%r11
 	adcq	$0,%r12
 6:
-	.byte	0xf3,0xc3

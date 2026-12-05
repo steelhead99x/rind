@@ -113,7 +113,13 @@ impl Curve for FieldElement {
     /// `(p - 3) / 4` is `2^519 - 1`, so `xN = self^(2^N - 1)` builds it by
     /// doubling N to 512, then adding `x7`.
     fn pow_c1(&self) -> Self {
-        let sqr_n = |x: &Self, n| (0..n).fold(*x, |x, _| x.sqr());
+        fn sqr_n(x: &FieldElement, n: usize) -> FieldElement {
+            let mut r = *x;
+            for _ in 0..n {
+                r = r.sqr();
+            }
+            r
+        }
         let x2 = self.sqr().mul(self);
         let x3 = x2.sqr().mul(self);
         let x4 = sqr_n(&x2, 2).mul(&x2);
@@ -209,14 +215,12 @@ mod tests {
     #[test]
     fn hashes_in_constant_time() {
         tests::hashes_in_constant_time::<FieldElement, Sha512Context>(|p| {
-            let p = affine(p);
-            low::ct::public_slice(&p);
-            p
+            low::ct::into_public(affine(p))
         });
         // The wrapper, so a branch on Z is under taint.
         let msg = low::ct::into_secret(*b"password");
         let point = hash_to_curve(&msg, b"QUUX-V01-CS02").unwrap();
-        low::ct::public_slice(&point.point.as_bytes_uncompressed());
+        core::hint::black_box(point.point.as_bytes_uncompressed());
     }
 
     /// The cases Miri replays from the native run (`crate::test::replay`),
@@ -294,8 +298,8 @@ mod tests {
     #[test]
     fn scalar_in_constant_time() {
         let msg = low::ct::into_secret(*b"password");
-        let scalar = hash_to_scalar(&[&msg], b"QUUX-V01-CS02").unwrap();
-        low::ct::public_slice(&scalar.0);
+        let mut scalar = hash_to_scalar(&[&msg], b"QUUX-V01-CS02").unwrap();
+        low::ct::public_slice(&mut scalar.0);
         // The message is hashed whole, however it is split.
         let again = hash_to_scalar(&[b"pass", b"word"], b"QUUX-V01-CS02").unwrap();
         assert_eq!(scalar.0, again.0);

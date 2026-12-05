@@ -15,6 +15,8 @@ macro_rules! ecdsa {
             let again = SigningKey::from_bytes(&key.to_bytes()).unwrap();
             assert!(again == key);
             assert!(key.clone() == key);
+            scalar[1] ^= 1;
+            assert!(SigningKey::try_from(scalar.as_slice()).unwrap() != key);
             let public: &VerifyingKey = key.as_ref();
             assert_eq!(public, key.verifying_key());
             let encoded = public.to_sec1_bytes();

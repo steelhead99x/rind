@@ -8,8 +8,9 @@
 //! signing multiply by or combine secrets in constant time, and declassify
 //! only what they publish: the dealer's commitment, a participant's nonce
 //! commitments, and its signature share. Decoding, binding factors, the
-//! group commitment, and every verification handle public data, and the NIST
-//! curve's run its variable-time multiplications.
+//! group commitment, and every verification handle public data only, and
+//! every suite computes the group commitment and verifies with variable-time
+//! group sums.
 //!
 //! Distributed key generation, which RFC 9591 leaves out, waits for a
 //! consumer, as do the secp256k1 and Ed448 suites.
@@ -187,26 +188,6 @@ fn digest(bytes: &[u8]) -> Bytes<MAX_DIGEST> {
     digest
 }
 
-/// The sum of `scalar * element` over `terms`, for the edwards25519
-/// suites, whose only multiplication is constant-time: a term whose public
-/// scalar is one, such as a hiding commitment, is added without one.
-fn edwards_mul_sum<G: Group>(
-    terms: &[(G::Element, G::Scalar)],
-    mul: impl Fn(&G::Element, &G::Scalar) -> G::Element,
-    add: impl Fn(&G::Element, &G::Element) -> G::Element,
-) -> Option<G::Element> {
-    let one = G::scalar_to_bytes(&scalar_from_u16::<G>(1));
-    terms
-        .iter()
-        .map(
-            |(element, scalar)| match G::scalar_to_bytes(scalar) == one {
-                true => *element,
-                false => mul(element, scalar),
-            },
-        )
-        .reduce(|sum, product| add(&sum, &product))
-}
-
 /// FROST(Ed25519, SHA-512), over `mid`'s edwards25519.
 struct Ed25519;
 
@@ -305,8 +286,9 @@ impl Group for Ed25519 {
     }
 
     fn public_mul_sum(terms: &[(Self::Element, Self::Scalar)]) -> Option<Self::Element> {
-        edwards_mul_sum::<Self>(terms, |e, s| e.mul(s), |a, b| a.add(b))
-            .and_then(Self::not_identity)
+        Self::not_identity(Self::Element::public_mul_sum(
+            terms.iter().map(|(p, s)| (p, s)),
+        ))
     }
 
     fn public_mul_base_add(
@@ -314,7 +296,7 @@ impl Group for Ed25519 {
         element: &Self::Element,
         p: &Self::Scalar,
     ) -> Option<Self::Element> {
-        Self::not_identity(edwards25519::Point::mul_base(g).add(&element.mul(p)))
+        Self::not_identity(element.public_mul_base_add(g, p))
     }
 }
 
@@ -396,8 +378,9 @@ impl Group for Ristretto255 {
     }
 
     fn public_mul_sum(terms: &[(Self::Element, Self::Scalar)]) -> Option<Self::Element> {
-        edwards_mul_sum::<Self>(terms, |e, s| e.mul(s), |a, b| a.add(b))
-            .and_then(Self::not_identity)
+        Self::not_identity(Self::Element::public_mul_sum(
+            terms.iter().map(|(p, s)| (p, s)),
+        ))
     }
 
     fn public_mul_base_add(
@@ -405,7 +388,7 @@ impl Group for Ristretto255 {
         element: &Self::Element,
         p: &Self::Scalar,
     ) -> Option<Self::Element> {
-        Self::not_identity(ristretto255::Element::mul_base(g).add(&element.mul(p)))
+        Self::not_identity(element.public_mul_base_add(g, p))
     }
 }
 
@@ -1013,11 +996,11 @@ impl SigningShare {
         if identifier.suite() != commitment.suite() {
             return Err(Error::Unsupported);
         }
-        let secret: [u8; SCALAR_LEN] = scalar
+        let mut secret: [u8; SCALAR_LEN] = scalar
             .try_into()
             .map_err(|_| Error::from(KeyFormatError::WrongLength))?;
         // The share's bytes are secret; their length is not.
-        ct::secret_slice(&secret);
+        ct::secret_slice(&mut secret);
         with_group!(commitment.suite(), G => {
             let sk = match G::scalar_from_bytes(&secret) {
                 Some(sk) if !ct::into_public(G::is_zero(&sk)) => sk,

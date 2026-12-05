@@ -11,80 +11,80 @@ use crate::low::generic::mldsa_poly::{MldsaPoly, rows};
 pub(crate) use crate::low::generic::mldsa_poly::{mldsa_nttunpack, mldsa_reduce};
 
 /// Forward number-theoretic transform from ML-DSA
-pub(crate) fn mldsa_ntt(a: &mut [i32; 256]) {
-    super::mldsa_ntt::mldsa_ntt(a, &NTT_ZETAS_LAYER123456.0, &NTT_ZETAS_LAYER78.0);
+pub(crate) fn mldsa_ntt(a: &mut MldsaPoly) {
+    super::mldsa_ntt::mldsa_ntt(&mut a.0, &NTT_ZETAS_LAYER123456.0, &NTT_ZETAS_LAYER78.0);
 }
 
 /// Inverse number-theoretic transform from ML-DSA, multiplying by `2^32`
-pub(crate) fn mldsa_intt(a: &mut [i32; 256]) {
-    super::mldsa_intt::mldsa_intt(a, &INTT_ZETAS_LAYER78.0, &INTT_ZETAS_LAYER123456.0);
+pub(crate) fn mldsa_intt(a: &mut MldsaPoly) {
+    super::mldsa_intt::mldsa_intt(&mut a.0, &INTT_ZETAS_LAYER78.0, &INTT_ZETAS_LAYER123456.0);
 }
 
 /// Pointwise Montgomery multiplication in the NTT domain
-pub(crate) fn mldsa_pointwise(c: &mut [i32; 256], a: &[i32; 256], b: &[i32; 256]) {
-    super::mldsa_pointwise::mldsa_pointwise(c, a, b);
+pub(crate) fn mldsa_pointwise(c: &mut MldsaPoly, a: &MldsaPoly, b: &MldsaPoly) {
+    super::mldsa_pointwise::mldsa_pointwise(&mut c.0, &a.0, &b.0);
 }
 
 /// Pointwise Montgomery multiply-accumulate of two vectors in the NTT domain
-pub(crate) fn mldsa_pointwise_acc(c: &mut [i32; 256], a: &[MldsaPoly], b: &[MldsaPoly]) {
+pub(crate) fn mldsa_pointwise_acc(c: &mut MldsaPoly, a: &[MldsaPoly], b: &[MldsaPoly]) {
     assert_eq!(a.len(), b.len());
     match a.len() {
-        4 => super::mldsa_pointwise_acc_l4::mldsa_pointwise_acc_l4(c, rows(a), rows(b)),
-        5 => super::mldsa_pointwise_acc_l5::mldsa_pointwise_acc_l5(c, rows(a), rows(b)),
-        7 => super::mldsa_pointwise_acc_l7::mldsa_pointwise_acc_l7(c, rows(a), rows(b)),
+        4 => super::mldsa_pointwise_acc_l4::mldsa_pointwise_acc_l4(&mut c.0, rows(a), rows(b)),
+        5 => super::mldsa_pointwise_acc_l5::mldsa_pointwise_acc_l5(&mut c.0, rows(a), rows(b)),
+        7 => super::mldsa_pointwise_acc_l7::mldsa_pointwise_acc_l7(&mut c.0, rows(a), rows(b)),
         _ => low::generic::mldsa_poly::mldsa_pointwise_acc(c, a, b),
     }
 }
 
 /// Adds `q` to negative coefficients
-pub(crate) fn mldsa_caddq(a: &mut [i32; 256]) {
-    super::mldsa_caddq::mldsa_caddq(a);
+pub(crate) fn mldsa_caddq(a: &mut MldsaPoly) {
+    super::mldsa_caddq::mldsa_caddq(&mut a.0);
 }
 
 /// 1 if any coefficient's magnitude is at least `bound`, else 0
-pub(crate) fn mldsa_chknorm(a: &[i32; 256], bound: u64) -> u64 {
-    super::mldsa_chknorm::mldsa_chknorm(a, bound)
+pub(crate) fn mldsa_chknorm(a: &MldsaPoly, bound: u64) -> u64 {
+    super::mldsa_chknorm::mldsa_chknorm(&a.0, bound)
 }
 
 /// Splits coefficients into high and low parts for `gamma2 = (q - 1) / 32`
-pub(crate) fn mldsa_decompose_32(a1: &mut [i32; 256], a0: &mut [i32; 256]) {
-    super::mldsa_decompose_32::mldsa_decompose_32(a1, a0);
+pub(crate) fn mldsa_decompose_32(a1: &mut MldsaPoly, a0: &mut MldsaPoly) {
+    super::mldsa_decompose_32::mldsa_decompose_32(&mut a1.0, &mut a0.0);
 }
 
 /// Splits coefficients into high and low parts for `gamma2 = (q - 1) / 88`
-pub(crate) fn mldsa_decompose_88(a1: &mut [i32; 256], a0: &mut [i32; 256]) {
-    super::mldsa_decompose_88::mldsa_decompose_88(a1, a0);
+pub(crate) fn mldsa_decompose_88(a1: &mut MldsaPoly, a0: &mut MldsaPoly) {
+    super::mldsa_decompose_88::mldsa_decompose_88(&mut a1.0, &mut a0.0);
 }
 
 /// Corrects high parts by hints for `gamma2 = (q - 1) / 32`
-pub(crate) fn mldsa_poly_use_hint_32(a: &mut [i32; 256], h: &[i32; 256]) {
-    let input = *a;
-    super::mldsa_poly_use_hint_32::mldsa_poly_use_hint_32(a, &input, h);
+pub(crate) fn mldsa_poly_use_hint_32(a: &mut MldsaPoly, h: &MldsaPoly) {
+    let input = a.0;
+    super::mldsa_poly_use_hint_32::mldsa_poly_use_hint_32(&mut a.0, &input, &h.0);
 }
 
 /// Corrects high parts by hints for `gamma2 = (q - 1) / 88`
-pub(crate) fn mldsa_poly_use_hint_88(a: &mut [i32; 256], h: &[i32; 256]) {
-    let input = *a;
-    super::mldsa_poly_use_hint_88::mldsa_poly_use_hint_88(a, &input, h);
+pub(crate) fn mldsa_poly_use_hint_88(a: &mut MldsaPoly, h: &MldsaPoly) {
+    let input = a.0;
+    super::mldsa_poly_use_hint_88::mldsa_poly_use_hint_88(&mut a.0, &input, &h.0);
 }
 
 /// Unpacks a signature's `z` for `gamma1 = 2^17`
-pub(crate) fn mldsa_polyz_unpack_17(r: &mut [i32; 256], b: &[u8; 576]) {
-    super::mldsa_polyz_unpack_17::mldsa_polyz_unpack_17(r, b, &POLYZ_UNPACK_17_INDICES);
+pub(crate) fn mldsa_polyz_unpack_17(r: &mut MldsaPoly, b: &[u8; 576]) {
+    super::mldsa_polyz_unpack_17::mldsa_polyz_unpack_17(&mut r.0, b, &POLYZ_UNPACK_17_INDICES);
 }
 
 /// Unpacks a signature's `z` for `gamma1 = 2^19`
-pub(crate) fn mldsa_polyz_unpack_19(r: &mut [i32; 256], b: &[u8; 640]) {
-    super::mldsa_polyz_unpack_19::mldsa_polyz_unpack_19(r, b, &POLYZ_UNPACK_19_INDICES);
+pub(crate) fn mldsa_polyz_unpack_19(r: &mut MldsaPoly, b: &[u8; 640]) {
+    super::mldsa_polyz_unpack_19::mldsa_polyz_unpack_19(&mut r.0, b, &POLYZ_UNPACK_19_INDICES);
 }
 
 /// Rejection-samples coefficients below `q` from `buf` into `r[offset..]`,
 /// returning how many of `r` are now written. Its time depends on public
 /// values alone: `buf` expands the public seed `rho`.
-pub(crate) fn mldsa_rej_uniform_vartime(r: &mut [i32; 256], offset: usize, buf: &[u8]) -> usize {
+pub(crate) fn mldsa_rej_uniform_vartime(r: &mut MldsaPoly, offset: usize, buf: &[u8]) -> usize {
     if offset == 0 && buf.len().is_multiple_of(24) {
         return super::mldsa_rej_uniform_vartime::mldsa_rej_uniform_vartime(
-            r,
+            &mut r.0,
             buf,
             &MLDSA_REJ_UNIFORM_TABLE,
         ) as usize;
@@ -98,16 +98,17 @@ macro_rules! rej_eta {
         ///
         /// Which nibbles are rejected is public, as FIPS 204 allows: the
         /// accepted values are independent of it.
-        pub(crate) fn $name(r: &mut [i32; 256], offset: usize, buf: &[u8]) -> usize {
+        pub(crate) fn $name(r: &mut MldsaPoly, offset: usize, buf: &[u8]) -> usize {
             if let (0, Ok(buf)) = (offset, <&[u8; $len]>::try_from(buf)) {
-                low::ct::public_slice(buf);
+                #[cfg(any(test, feature = "__ctgrind"))]
+                let buf = &low::ct::into_public(*buf);
                 // ML-KEM's table: the byte offsets of the set bits' 16-bit lanes.
-                let n = super::$name::$name(r, buf, &super::mlkem::MLKEM_REJ_UNIFORM_TABLE) as usize;
+                let n = super::$name::$name(&mut r.0, buf, &super::mlkem::MLKEM_REJ_UNIFORM_TABLE) as usize;
                 #[expect(
                     clippy::indexing_slicing,
                     reason = "the routine returns how many of r's 256 coefficients it wrote"
                 )]
-                low::ct::secret_slice(&r[..n]);
+                low::ct::secret_slice(&mut r.0[..n]);
                 return n;
             }
             low::generic::mldsa_poly::$name(r, offset, buf)
@@ -123,36 +124,27 @@ rej_eta!(
 );
 
 /// For each 4-bit mask, the byte offsets of its set bits' 32-bit lanes,
-/// packed low first, then 255.
-#[cfg_attr(coverage_nightly, coverage(off))] // const-evaluated only
-#[expect(
-    clippy::indexing_slicing,
-    clippy::arithmetic_side_effects,
-    reason = "m < 16 and a mask has at most 4 set bits of 4 lanes each, so n < 16 and m * 16 + n < 256 = \
-              t.len(); i, b < 4"
-)]
-const fn rej_uniform_table() -> [u8; 256] {
-    let mut t = [255; 256];
-    let mut m = 0;
-    while m < 16 {
-        let (mut n, mut i) = (0, 0);
-        while i < 4 {
-            if (m >> i) & 1 == 1 {
-                let mut b = 0;
-                while b < 4 {
-                    t[m * 16 + n] = (4 * i + b) as u8;
-                    n += 1;
-                    b += 1;
-                }
-            }
-            i += 1;
-        }
-        m += 1;
-    }
-    t
-}
-
-pub(super) const MLDSA_REJ_UNIFORM_TABLE: [u8; 256] = rej_uniform_table();
+/// packed low first, then 255: s2n-bignum's `mldsa_rej_uniform_table`, which
+/// `proofs/Rind/Aarch64/MlDsaRoutines.lean` checks this is.
+#[rustfmt::skip]
+pub(super) const MLDSA_REJ_UNIFORM_TABLE: [u8; 256] = [
+    255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
+    0, 1, 2, 3, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
+    4, 5, 6, 7, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
+    0, 1, 2, 3, 4, 5, 6, 7, 255, 255, 255, 255, 255, 255, 255, 255,
+    8, 9, 10, 11, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
+    0, 1, 2, 3, 8, 9, 10, 11, 255, 255, 255, 255, 255, 255, 255, 255,
+    4, 5, 6, 7, 8, 9, 10, 11, 255, 255, 255, 255, 255, 255, 255, 255,
+    0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 255, 255, 255, 255,
+    12, 13, 14, 15, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
+    0, 1, 2, 3, 12, 13, 14, 15, 255, 255, 255, 255, 255, 255, 255, 255,
+    4, 5, 6, 7, 12, 13, 14, 15, 255, 255, 255, 255, 255, 255, 255, 255,
+    0, 1, 2, 3, 4, 5, 6, 7, 12, 13, 14, 15, 255, 255, 255, 255,
+    8, 9, 10, 11, 12, 13, 14, 15, 255, 255, 255, 255, 255, 255, 255, 255,
+    0, 1, 2, 3, 8, 9, 10, 11, 12, 13, 14, 15, 255, 255, 255, 255,
+    4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 255, 255, 255, 255,
+    0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15,
+];
 
 #[repr(align(32))]
 struct Coeffs<const N: usize>([i32; N]);

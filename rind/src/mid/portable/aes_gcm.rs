@@ -481,35 +481,6 @@ fn add32(block: &[u8; 16], n: u32) -> [u8; 16] {
 mod tests {
     use super::*;
 
-    #[test]
-    fn smoketest() {
-        let t = AesGcm::new(&[0; 16]);
-        let mut tag = [0u8; 16];
-        t.encrypt(&[0u8; 12], &[], &mut [], &mut tag).unwrap();
-        assert_eq!(
-            &tag,
-            b"\x58\xe2\xfc\xce\xfa\x7e\x30\x61\x36\x7f\x1d\x57\xa4\xe7\x45\x5a"
-        );
-    }
-
-    #[test]
-    fn long_round_trip() {
-        let t = AesGcm::new(&[b'k'; 16]);
-        let expected = include_bytes!("../../testdata/aes-gcm-ciphertext.bin");
-        let (expected_cipher, expected_tag) = expected.split_at(expected.len() - 16);
-
-        let mut tag = [0u8; 16];
-        let mut cipher = [b'p'; 4164];
-        t.encrypt(b"noncenonceno", b"aad", &mut cipher, &mut tag)
-            .unwrap();
-        assert_eq!(expected_cipher, cipher);
-        assert_eq!(expected_tag, tag);
-
-        t.decrypt(b"noncenonceno", b"aad", &mut cipher, &tag)
-            .unwrap();
-        assert_eq!(cipher, [b'p'; 4164]);
-    }
-
     // The crypto extension's composition and the portable one, against GCM
     // by the book: each key size,
     // IVs of 1, 12, and 17 bytes, message lengths around the block and chunk

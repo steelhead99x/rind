@@ -31,7 +31,7 @@ PQ_SIGN_ONLY = re.compile(r"mldsa_(decompose|poly_use_hint|polyz_unpack)|mldsa_p
 # Anything not listed here is Phase 1: a primitive or encoding a TLS stack
 # reaches. The Phase 2 ones are reached by no TLS handshake.
 MID_PHASE2 = re.compile(r"^(portable/)?(argon2|blake2b|pbkdf2_vg|ristretto255(_tests)?)\.rs$|(^|/)hash_to_curve")
-HIGH_PHASE2 = re.compile(r"^(argon2|pbkdf2|oprf|frost|spake2plus|vrf|blind_rsa|hmac_drbg)(\.rs|/)")
+HIGH_PHASE2 = re.compile(r"^(argon2|pbkdf2|oprf|frost|spake2plus|opaque|vrf|blind_rsa|hmac_drbg)(\.rs|/)")
 # The ML-DSA and SLH-DSA keys sit in Phase 1 whole, with the `mid` code that
 # expands and checks them, because their `from_pkcs8` loaders are methods inside
 # the files and `rind-rustls` reaches them when any crate in the build turns on
@@ -58,7 +58,7 @@ LEAN_MODEL = re.compile(
     r"(Model|External|Dispatch|Compare|DigestAlgorithm|Simd|Avx512Vectors|Lanes512)\.lean$"
     # The NEON models by exact name, so a proof such as `ChaCha20Neon.lean` stays out.
     r"|/(Neon|NeonVectors)\.lean$"
-    r"|^proofs/Rind/(SymCrypt/|Portable/Keccak\.lean)"
+    r"|^proofs/Rind/(SymCrypt/|Portable/Keccak\.lean|Xmd/Rfc\.lean$)"
     # The specs `proofs/Rind` states its theorems against, at its top level.
     r"|^proofs/Rind/(Core|Spec|Bytes|HashSpec|GhashSpec|Gf128|Vale|ValeBytes|Lanes|Keccak|Sha2|AesInverse|Aes|AesModes"
     r"|AesModesBytes|AesKw|Rsa|Ed25519|MlKem|MlKemPacking|S2nChaCha20Poly1305|S2nMlKem|S2nSha256|S2nSha512)\.lean$"
@@ -157,7 +157,7 @@ def classify(f):
             if name == "hpke.rs":
                 return "1", "`high`: HPKE, for `rind-rustls`'s Encrypted ClientHello"
             if HIGH_PHASE2.search(name):
-                return "2", "`high`: protocols (OPRF, FROST, SPAKE2+, VRF, blind RSA, KDFs)"
+                return "2", "`high`: protocols (OPRF, FROST, SPAKE2+, OPAQUE, VRF, blind RSA, KDFs)"
             return "1", "`high`: keys, signatures, encodings, and hashing"
         if rest[0] in ("fips", "fips.rs", "fips_rng.rs"):
             return "2", "`rind` FIPS build glue"

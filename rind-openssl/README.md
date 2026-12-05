@@ -41,7 +41,7 @@ It also sets `nodejs_conf`, since Node.js otherwise reads only its own section o
 | X25519 | key generation, key exchange, the encoded public key TLS sends, and RFC 9180's `DeriveKeyPair` from `dhkem-ikm` | 1.2-1.4x on exchange, 1.6-2.4x on generation and exchange |
 | Ed25519 | signing and verifying | 2.6-5.4x on signing, 2.2-4.7x on verifying |
 | ML-KEM-512, ML-KEM-768, ML-KEM-1024 | key generation, from a `seed` too, encapsulation, decapsulation, keys loaded from their seed or FIPS 203's expanded form, and the encoded public key TLS sends; OpenSSL's hybrid X25519MLKEM768 runs on rind's ML-KEM-768 and X25519 | 1.6-3.6x on generation, 2.6-8.8x on encapsulation, 2.6-6x on decapsulation |
-| ML-DSA-44, ML-DSA-65, ML-DSA-87 | key generation, from a `seed` too, signing and verifying pure ML-DSA, keys loaded from their seed or FIPS 204's expanded form, and their TLS 1.3 signature schemes | 2.8-6.4x on generation, 11-20x on signing, 17-38x on verifying |
+| ML-DSA-44, ML-DSA-65, ML-DSA-87 | key generation, from a `seed` too, signing and verifying pure ML-DSA, whole or, as OpenSSL 3.6 takes it, with the message in pieces in constant memory, keys loaded from their seed or FIPS 204's expanded form, and their TLS 1.3 signature schemes | 2.8-6.4x on generation, 11-20x on signing, 17-38x on verifying |
 | ECDSA and ECDH on P-256, P-384, and P-521, with `ec = 1` | key import and generation, RFC 9180's `DeriveKeyPair` from `dhkem-ikm`, signing and verifying through `EVP_DigestSign` and `EVP_DigestVerify`, ECDH, and the TLS 1.3 groups | P-256: 2.0x signing, 1.6x verifying, 1.3x ECDH, 1.3x generation. P-384: 4.5x, 2.3x, 1.9x, 4.1x. P-521: 3.0x, 1.8x, 1.3x, 1.9x |
 
 Measured against OpenSSL 3.5.9's default provider, under load: X25519 and Ed25519 on an AMD Ryzen 9 9950X with `openssl speed`, with Node.js 24, and with Python's `cryptography`, changing only `OPENSSL_CONF`; ML-KEM and ML-DSA on an Apple M5 Pro with `openssl speed`.
@@ -55,7 +55,7 @@ OpenSSL's `evp_test` passes on its X25519, Ed25519, ML-KEM, and ML-DSA data with
 
 ## The NIST curves
 
-They are off unless the provider's section of the configuration says `ec = 1`, because they change what already works: see the differences below.
+They are off by default. Enable them in the provider's configuration section after checking the differences below.
 
 ```ini
 [rind_sect]
@@ -64,7 +64,7 @@ activate = 1
 ec = 1
 ```
 
-Anything but `1`, `0`, or no `ec` line fails the provider's start with an error naming the value.
+Like OpenSSL's `activate`, `ec` accepts `1`, `yes`, `true`, and `on` to enable the curves, and `0`, `no`, `false`, and `off` to disable them. The words can be all lowercase or all uppercase. An unrecognized value fails provider startup with an error naming the value.
 
 ## What rind cannot back
 
@@ -85,7 +85,9 @@ Anything but `1`, `0`, or no `ec` line fails the provider's start with an error 
 - A key given with both halves whose public half is not its private half's fails each signature, exchange, and export with an error saying so, and holds neither half. That includes such a key the default provider made, which moves to rind before each use. Importing it still succeeds: were the move refused, OpenSSL would run the use on the default provider.
 - So does an ML-KEM or ML-DSA private key that fails FIPS 203's or FIPS 204's checks, or whose seed and expanded form disagree, with a `key rejected` error, for the same reason. The default provider refuses such a key when it is loaded or decoded instead.
 - An Ed25519 public key of small order verifies no signature, as rind refuses such keys.
+- On OpenSSL 3.5 too, ML-DSA signs and verifies a message given in pieces, and refuses a parameter array that names one of its parameters twice, as OpenSSL 3.6's default provider does. 3.5's default provider has neither streaming nor the refusal: it takes the first of a repeat.
 - With `ec = 1`, ECDSA signs with the curve's own digest, SHA-256, SHA-384, and SHA-512 for P-256, P-384, and P-521, and takes no other: a signature with a different digest fails rather than changes what it signs. Verifying takes SHA-256, SHA-384, and SHA-512 on each curve.
+- For P-384 and P-521, rind reports `SHA2-384` and `SHA2-512` as `default-digest`, respectively. OpenSSL's default provider reports SHA-256 for both curves. Signers that let the provider choose the digest, such as Node.js `crypto.sign(null, ...)` or `openssl pkeyutl -rawin` without `-digest`, therefore use the curve's digest under rind.
 - With `ec = 1`, the provider hashes the message as OpenSSL gives it, so a message of any length costs a constant amount of memory, and the digest cannot change once the message has begun.
 - With `ec = 1`, importing a private key costs a public-key computation, as rind checks the two halves agree.
 - It wipes every key it holds, and the key bytes it gives OpenSSL to move a key between providers, once it is done with them, as OpenSSL's own providers do.

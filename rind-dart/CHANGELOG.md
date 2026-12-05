@@ -1,3 +1,17 @@
+## 0.3.0
+
+- CI no longer tests x86_64 macOS, and the macOS prebuilt library is arm64 only.
+  For any macOS build targeting x86_64, including universal Flutter builds
+  on Apple silicon, set `build_from_source: true` and install the
+  `x86_64-apple-darwin` Rust target. For Apple silicon-only Flutter apps,
+  `flutter config --enable-macos-arm64-only` lets release and profile builds
+  use the prebuilt library. See [macOS builds](README.md#macos-builds).
+- Argon2id (`Argon2Params`, `Argon2Secret`).
+- Breaking: `RindError.outOfMemory`, for an Argon2id cost whose memory cannot
+  be allocated. An exhaustive `switch` over `RindError` needs a case for it.
+- `HkdfPrk.expand` and `Pbkdf2Secret.derive` throw `RindError.wrongLength`
+  for a negative length, rather than a `RangeError`.
+
 ## 0.2.0
 
 - Breaking: ECDSA, Ed25519, and RSA each have a library,

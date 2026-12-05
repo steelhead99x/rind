@@ -32,8 +32,7 @@ use crate::low::macros::*;
 /// This accepts an array of 384 bytes and unpacks them into 256 16-bit numbers
 /// in the range 0 <= a[i] < 2^12 (typically they will be < 3329, the ML-KEM prime).
 #[inline(never)]
-pub(crate) fn mlkem_frombytes(r: &mut [i16; 256], a: &[u8; 384]) {
-    assert!((r.as_mut_ptr() as usize).is_multiple_of(32));
+pub(crate) fn mlkem_frombytes(r: &mut crate::low::generic::mlkem::MlkemPoly, a: &[u8; 384]) {
     // SAFETY: inline assembly. see [crate::low::inline_assembly_safety] for safety info.
     unsafe {
         core::arch::asm!(
@@ -189,7 +188,7 @@ pub(crate) fn mlkem_frombytes(r: &mut [i16; 256], a: &[u8; 384]) {
         Q!("    vmovdqa         " "[480 + rdi], ymm1"),
 
         Q!("    vzeroupper      " ),
-        inout("rdi") r.as_mut_ptr() => _,
+        inout("rdi") r.0.as_mut_ptr() => _,
         inout("rsi") a.as_ptr() => _,
         // clobbers
         out("rax") _,
@@ -223,7 +222,7 @@ fn abi() {
     }
     crate::low::abi::call!(
         mlkem_frombytes,
-        &mut crate::low::abi::Aligned([0; 256]).0,
+        &mut crate::low::generic::mlkem::MlkemPoly([0; 256]),
         &crate::low::abi::Aligned([0; 384]).0
     );
 }

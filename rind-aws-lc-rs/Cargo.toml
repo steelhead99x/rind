@@ -1,6 +1,6 @@
 [package]
 name = "rind-aws-lc-rs"
-version = "1.0.3"
+version = "1.0.4"
 edition = "2024"
 repository = "https://github.com/kixel-ai/rind"
 homepage = "https://rind.kixel.ai"
@@ -95,7 +95,7 @@ test_logging = []
 unstable = []
 
 [dependencies]
-rind = { version = "0.4.0", path = "../rind", default-features = false, features = ["ml-dsa"] }
+rind = { version = "0.5.0", path = "../rind", default-features = false, features = ["ml-dsa"] }
 # rind-fips is unpublished, so a published rind-aws-lc-rs cannot yet carry
 # this dependency until rind-fips is published: see the README.
 rind-fips = { version = "0.1.0", path = "../rind-fips", optional = true }
@@ -114,12 +114,17 @@ aws-lc-rs = { version = "1.19", default-features = false, features = ["alloc", "
 # features, as `admin/ctgrind` does; otherwise they build as no-ops.
 crabgrind = { version = "0.4", default-features = false }
 hex = { version = "0.4", features = ["serde"] }
-# An HMAC sharing no code with rind, for the TLS 1.2 PRF's independent check.
+# RustCrypto's ECDH, the differential reference that shares no code with rind.
+p256 = { version = "0.14", default-features = false, features = ["alloc", "ecdh", "pkcs8"] }
+p384 = { version = "0.14", default-features = false, features = ["alloc", "ecdh", "pkcs8"] }
+p521 = { version = "0.14", default-features = false, features = ["alloc", "ecdh", "pkcs8"] }
+# RustCrypto's HMAC, sharing no code with rind, for the TLS 1.2 PRF's
+# independent check.
 hmac = "0.13"
 proptest = "1.5.0"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-sha2 = "0.11"
+sha2 = { version = "0.11", default-features = false }
 
 [lints.rust]
 unexpected_cfgs = { level = "warn", check-cfg = [

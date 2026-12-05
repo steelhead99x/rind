@@ -1,4 +1,5 @@
-#![no_main]
+#![cfg_attr(not(test), no_main)]
+#![cfg(any(not(test), fuzzing))]
 
 //! OPAQUE's server in both suites, the side that takes hostile input
 //! without knowing the password, under a setup, account, and session the
@@ -28,8 +29,12 @@
 //! key and with registration on the export key. A tampered response gives a
 //! record whose login fails, as does a tampered KE2, or an account the server
 //! holds no record of, and none gives a session key.
+//!
+//! Under that cfg, both implementations draw from the input seed. Run the
+//! transcript replay check with
+//! `RUSTFLAGS="--cfg fuzzing" cargo nextest run --cargo-profile test-fast -p rind-fuzz --bin opaque`.
 
-use libfuzzer_sys::{arbitrary, arbitrary::Arbitrary, fuzz_target};
+use libfuzzer_sys::{arbitrary, arbitrary::Arbitrary};
 use opaque_ke::ksf::Identity;
 use opaque_ke::{
     CipherSuite, ClientLoginFinishParameters, ClientRegistrationFinishParameters,
@@ -38,6 +43,8 @@ use opaque_ke::{
     TripleDh,
 };
 use p256_voprf::NistP256;
+#[cfg(fuzzing)]
+use rand_core_voprf::RngCore;
 use rind::Error;
 use rind::opaque::*;
 
@@ -60,7 +67,7 @@ impl CipherSuite for P256Sha256 {
 #[derive(Arbitrary, Debug)]
 struct Input {
     p256: bool,
-    /// Seeds opaque-ke's setup and client.
+    /// Seeds both implementations' draws under cargo fuzz.
     seed: [u8; 32],
     setup: edit::Edit,
     credential_identifier: Vec<u8>,
@@ -82,22 +89,30 @@ struct Input {
     ke2: edit::Edit,
 }
 
-fuzz_target!(|input: Input| {
+#[cfg(not(test))]
+libfuzzer_sys::fuzz_target!(|input: Input| run_input(input, |_| ()));
+
+fn run_input(input: Input, mut observe: impl FnMut(&[u8])) {
     // A closure, so the client's early returns do not skip the server half.
     #[cfg(fuzzing)]
     (|| match input.p256 {
-        false => client!(Ristretto255Sha512, &input),
-        true => client!(P256Sha256, &input),
+        false => client!(Ristretto255Sha512, &input, observe),
+        true => client!(P256Sha256, &input, observe),
     })();
     match input.p256 {
-        false => run!(Ristretto255Sha512, &RISTRETTO255_SHA512_ARGON2ID, input),
-        true => run!(P256Sha256, &P256_SHA256_ARGON2ID, input),
+        false => run!(
+            Ristretto255Sha512,
+            &RISTRETTO255_SHA512_ARGON2ID,
+            input,
+            observe
+        ),
+        true => run!(P256Sha256, &P256_SHA256_ARGON2ID, input, observe),
     }
-});
+}
 
 /// Runs `input` against rind's server in `$suite` and opaque-ke's in `$cs`.
 macro_rules! run {
-    ($cs:ty, $suite:expr, $input:expr) => {{
+    ($cs:ty, $suite:expr, $input:expr, $observe:ident) => {{
         type Cs = $cs;
         let suite: &'static Suite = $suite;
         let input: Input = $input;
@@ -145,6 +160,7 @@ macro_rules! run {
         let start = opaque_ke::ClientRegistration::<Cs>::start(&mut rng, password).unwrap();
         let mut request = start.message.serialize().to_vec();
         let mut tampered = input.request.apply(&mut request);
+        $observe(&request);
         let theirs_request = TheirRequest::<Cs>::deserialize(&request);
         let ours_request = RegistrationRequest::new(suite, &request);
         assert_eq!(
@@ -155,6 +171,7 @@ macro_rules! run {
             return;
         };
         let response = ours.register(&ours_request, identifier).unwrap();
+        $observe(response.as_ref());
         let theirs_response =
             ServerRegistration::<Cs>::start(&theirs, theirs_request, identifier).unwrap();
         assert_eq!(response.as_ref(), &theirs_response.message.serialize()[..]);
@@ -171,6 +188,7 @@ macro_rules! run {
         };
         let mut record = finish.message.serialize().to_vec();
         tampered |= input.record.apply(&mut record);
+        $observe(&record);
         let theirs_record = ServerRegistration::<Cs>::deserialize(&record);
         let ours_record = RegistrationRecord::new(suite, &record);
         assert_eq!(
@@ -185,6 +203,7 @@ macro_rules! run {
         let start = opaque_ke::ClientLogin::<Cs>::start(&mut rng, password).unwrap();
         let mut ke1 = start.message.serialize().to_vec();
         tampered |= input.ke1.apply(&mut ke1);
+        $observe(&ke1);
         let theirs_ke1 = CredentialRequest::<Cs>::deserialize(&ke1);
         let ours_ke1 = Ke1::new(suite, &ke1);
         assert_eq!(
@@ -207,12 +226,18 @@ macro_rules! run {
             identifier,
             record: &loaded,
         };
+        #[cfg(fuzzing)]
+        let ours_login = ours.fuzzing_login(&ours_ke1, &credential, &session, &mut |bytes| {
+            rng.fill_bytes(bytes);
+        });
+        #[cfg(not(fuzzing))]
         let ours_login = ours.login(&ours_ke1, &credential, &session);
         if session_refused(&session) {
             assert_eq!(ours_login.err(), Some(Error::WrongLength));
             return;
         }
         let (server, ke2) = ours_login.unwrap();
+        $observe(ke2.as_ref());
         // opaque-ke's server answers the same KE1 and record.
         opaque_ke::ServerLogin::<Cs>::start(
             &mut rng,
@@ -243,6 +268,7 @@ macro_rules! run {
         );
         let mut ke3 = finish.message.serialize().to_vec();
         let tampered = input.ke3.apply(&mut ke3);
+        $observe(&ke3);
         match Ke3::new(suite, &ke3) {
             Ok(ke3) => match server.finish(&ke3) {
                 Ok(key) => {
@@ -267,7 +293,7 @@ use run;
 /// and opaque-ke's server.
 #[cfg(fuzzing)]
 macro_rules! client {
-    ($cs:ty, $input:expr) => {{
+    ($cs:ty, $input:expr, $observe:ident) => {{
         type Cs = $cs;
         let input: &Input = $input;
         let p256 = input.p256;
@@ -290,14 +316,21 @@ macro_rules! client {
         // limit; opaque-ke takes 65535, so only rind's refusal is checked.
         if password.len() >= usize::from(u16::MAX) {
             assert_eq!(
-                ClientRegistration::start(suite, password).err(),
+                ClientRegistration::fuzzing_start(suite, password, &mut |bytes| {
+                    rng.fill_bytes(bytes);
+                })
+                .err(),
                 Some(Error::WrongLength)
             );
             return;
         }
 
         // The client registers with a server whose response we tamper with.
-        let (client, request) = ClientRegistration::start(suite, password).unwrap();
+        let (client, request) = ClientRegistration::fuzzing_start(suite, password, &mut |bytes| {
+            rng.fill_bytes(bytes);
+        })
+        .unwrap();
+        $observe(request.as_ref());
         let theirs_request = TheirRequest::<Cs>::deserialize(request.as_ref()).unwrap();
         let mut response = ServerRegistration::<Cs>::start(&theirs, theirs_request, identifier)
             .unwrap()
@@ -305,6 +338,7 @@ macro_rules! client {
             .serialize()
             .to_vec();
         let tampered_response = input.response.apply(&mut response);
+        $observe(&response);
         let theirs_response = TheirResponse::<Cs>::deserialize(&response);
         let ours_response = RegistrationResponse::new(suite, &response);
         // The server's public key follows its evaluated element.
@@ -315,7 +349,9 @@ macro_rules! client {
         let (Ok(_), Ok(ours_response)) = (theirs_response, ours_response) else {
             return;
         };
-        let finish = client.finish(&ours_response, &session);
+        let finish = client.fuzzing_finish(&ours_response, &session, &mut |bytes| {
+            rng.fill_bytes(bytes);
+        });
         if session_refused(&session) {
             assert_eq!(finish.err(), Some(Error::WrongLength));
             return;
@@ -326,12 +362,17 @@ macro_rules! client {
             return;
         };
         // The record is well formed whatever the response held.
+        $observe(record.as_ref());
         let record = ServerRegistration::<Cs>::finish(
             opaque_ke::RegistrationUpload::deserialize(record.as_ref()).unwrap(),
         );
 
         // The client logs in, to a KE2 we tamper with.
-        let (client, ke1) = ClientLogin::start(suite, password).unwrap();
+        let (client, ke1) = ClientLogin::fuzzing_start(suite, password, &mut |bytes| {
+            rng.fill_bytes(bytes);
+        })
+        .unwrap();
+        $observe(ke1.as_ref());
         let server = opaque_ke::ServerLogin::<Cs>::start(
             &mut rng,
             &theirs,
@@ -346,6 +387,7 @@ macro_rules! client {
         .unwrap();
         let mut ke2 = server.message.serialize().to_vec();
         let tampered_ke2 = input.ke2.apply(&mut ke2);
+        $observe(&ke2);
         let theirs_ke2 = CredentialResponse::<Cs>::deserialize(&ke2);
         let ours_ke2 = Ke2::new(suite, &ke2);
         // The server's key share follows its masked credential response and
@@ -363,6 +405,7 @@ macro_rules! client {
         let tampered = tampered_response | tampered_ke2;
         match client.finish(&ours_ke2, &session) {
             Ok((ke3, session_key, login_export_key)) => {
+                $observe(ke3.as_ref());
                 assert!(
                     input.registered && !tampered,
                     "a client logged in to a tampered account"
@@ -415,8 +458,7 @@ fn session_refused(session: &Session<'_>) -> bool {
     long(session.context) || bad(session.client_identity) || bad(session.server_identity)
 }
 
-/// SHA-256 of a seed and a counter, so opaque-ke's draws replay from the
-/// input.
+/// SHA-256 of a seed and a counter, so draws replay from the input.
 struct Rng {
     seed: [u8; 32],
     counter: u64,

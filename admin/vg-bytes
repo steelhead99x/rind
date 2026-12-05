@@ -493,8 +493,13 @@ def groups(arch, lines, insns):
             # A static's address, which the linker writes (x86-64 `lea`
             # RIP-relative, aarch64 `adrp` and `add`).
             kind = "sym"
-        elif arch == "x86_64" and (mnemonic.startswith("kmov") or mnemonic == "vpcmpuw"):
+        elif arch == "x86_64" and (mnemonic.startswith("kmov") or mnemonic in ("vpcmpuw", "vpcmpuq")):
+            # The mask's move and the instruction it masks or fills, and
+            # the clearing of k1 after them, which VG's model prints as one
+            # instruction (`evMaskAddQ`, `evCmpUq`).
             n = 2
+            if i + n < len(lines) and lines[i + n] == "kxorw k1, k1, k1":
+                n += 1
         elif mnemonic in ("push", "pop") and arch == "x86_64":
             while i + n < len(lines) and lines[i + n].split()[0] == mnemonic and \
                     (mnemonic == "push" or lines[i + n] == t):

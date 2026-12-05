@@ -74,6 +74,105 @@ fn all_suites() {
     }
 }
 
+/// Multipath QUIC's per-path packet protection seals the same bytes as the
+/// other providers' for each path ID and packet number, and each side opens
+/// what the other sealed.
+#[test]
+fn per_path_packets() {
+    const PATH_IDS: [u32; 5] = [0, 1, 2, 0xaead, u32::MAX];
+    const PACKET_NUMBERS: [u64; 4] = [0, 1, 12345, (1 << 62) - 1];
+    let (header, payload) = (b"header", b"multipath payload");
+
+    for suite in rind_rustls::ALL_CIPHER_SUITES {
+        let Some(ours) = suite.tls13() else {
+            continue;
+        };
+        // Under `fips` the module seals the AES-GCM suites, and only path 0.
+        let only_path_0 = ours.quic.unwrap().fips();
+        for other in others() {
+            let theirs = other
+                .cipher_suites
+                .iter()
+                .find(|theirs| theirs.suite() == suite.suite())
+                .and_then(SupportedCipherSuite::tls13)
+                .unwrap();
+            for path_id in PATH_IDS {
+                for packet_number in PACKET_NUMBERS {
+                    let context = format!("{:?} path {path_id} pn {packet_number}", suite.suite());
+                    // A fresh key each time, since the module refuses a
+                    // packet number below one it sealed.
+                    let key = |suite: &'static rustls::Tls13CipherSuite| {
+                        let keys = quic::Keys::initial(
+                            Version::V1,
+                            suite,
+                            suite.quic.unwrap(),
+                            b"per-path dcid",
+                            Side::Client,
+                        );
+                        keys.local.packet
+                    };
+                    let (here, there) = (key(ours), key(theirs));
+
+                    let mut expected = payload.to_vec();
+                    let tag = there
+                        .encrypt_in_place_for_path(path_id, packet_number, header, &mut expected)
+                        .unwrap();
+                    expected.extend_from_slice(tag.as_ref());
+                    if path_id == 0 {
+                        // Path 0's nonce is the single-path one.
+                        let mut single = payload.to_vec();
+                        let tag = there
+                            .encrypt_in_place(packet_number, header, &mut single)
+                            .unwrap();
+                        single.extend_from_slice(tag.as_ref());
+                        assert_eq!(single, expected, "{context}");
+                    }
+
+                    let mut sealed = payload.to_vec();
+                    match here.encrypt_in_place_for_path(
+                        path_id,
+                        packet_number,
+                        header,
+                        &mut sealed,
+                    ) {
+                        Ok(tag) => {
+                            sealed.extend_from_slice(tag.as_ref());
+                            assert_eq!(sealed, expected, "{context}");
+                            let plain = there
+                                .decrypt_in_place_for_path(
+                                    path_id,
+                                    packet_number,
+                                    header,
+                                    &mut sealed,
+                                )
+                                .unwrap();
+                            assert_eq!(plain, payload, "{context}");
+                        }
+                        Err(error) => {
+                            assert!(only_path_0 && path_id != 0, "{context}: {error:?}");
+                            assert_eq!(error, rustls::Error::EncryptError, "{context}");
+                        }
+                    }
+
+                    let open = |path_id, packet_number| {
+                        let mut sealed = expected.clone();
+                        let plain = here.decrypt_in_place_for_path(
+                            path_id,
+                            packet_number,
+                            header,
+                            &mut sealed,
+                        );
+                        plain.map(<[u8]>::to_vec)
+                    };
+                    assert_eq!(open(path_id, packet_number).unwrap(), payload, "{context}");
+                    assert!(open(path_id ^ 1, packet_number).is_err(), "{context}");
+                    assert!(open(path_id, packet_number ^ 1).is_err(), "{context}");
+                }
+            }
+        }
+    }
+}
+
 fn handshake(
     suite: SupportedCipherSuite,
     client_provider: Arc<CryptoProvider>,

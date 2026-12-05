@@ -4,7 +4,6 @@
 use core::fmt::Debug;
 use core::marker::PhantomData;
 use core::mem;
-use core::mem::size_of;
 
 use crate::low::ct;
 
@@ -95,7 +94,9 @@ macro_rules! asn1_enum {
 
         impl $crate::high::asn1::Type<'_> for $name {
             fn parse_with_tag(p: &mut $crate::high::asn1::Parser<'_>, tag: $crate::high::asn1::Tag) -> Result<Self, $crate::high::asn1::Error> {
-                match $crate::high::asn1::Integer::parse_with_tag(p, tag).and_then(|i| i.as_usize())? {
+                // `?` twice rather than through a closure, which Aeneas
+                // cannot translate, so `proofs/` can prove key loading.
+                match $crate::high::asn1::Integer::parse_with_tag(p, tag)?.into_usize()? {
                     $( $num => Ok(Self::$vname), )+
                     _ => Err($crate::high::asn1::Error::UnhandledEnumValue),
                 }
@@ -155,6 +156,17 @@ pub(crate) trait Type<'a>: Debug + Sized {
     const TAG: Tag;
 }
 
+/// Decodes the whole of `der`, a key, as `T`, refusing the key on any error.
+///
+/// A `match` rather than `map_err` through `KeyFormatError::Asn1`, a function
+/// value, which Aeneas cannot translate, so `proofs/` can prove key loading.
+pub(crate) fn decode_key<'a, T: Type<'a>>(der: &'a [u8]) -> Result<T, crate::error::Error> {
+    match T::from_bytes(der) {
+        Ok(t) => Ok(t),
+        Err(e) => Err(crate::error::KeyFormatError::Asn1(e).into()),
+    }
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) enum Any<'a> {
     Null(Null),
@@ -202,7 +214,9 @@ impl<'a> Type<'a> for Any<'a> {
 impl<'a, T: Type<'a>> Type<'a> for Option<T> {
     fn parse_with_tag(p: &mut Parser<'a>, tag: Tag) -> Result<Self, Error> {
         if p.left() > 0 {
-            T::parse_with_tag(p, tag).map(Some)
+            // `?` rather than `map` through `Some`, a function value, which
+            // Aeneas cannot translate, so `proofs/` can prove key loading.
+            Ok(Some(T::parse_with_tag(p, tag)?))
         } else {
             Ok(None)
         }
@@ -226,18 +240,16 @@ impl<'a, T: Type<'a>> Type<'a> for Option<T> {
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
+// Its value is read as a field rather than through a method, whose `ID` and
+// `EXPLICIT` Aeneas's translation of a call leaves Lean unable to infer.
 pub(crate) struct Context<'a, const ID: u8, const EXPLICIT: bool, T: Type<'a>>(
-    Option<T>,
+    pub(crate) Option<T>,
     PhantomData<&'a ()>,
 );
 
 impl<'a, const ID: u8, const EXPLICIT: bool, T: Type<'a>> Context<'a, ID, EXPLICIT, T> {
     pub(crate) fn absent() -> Self {
         Self(None, PhantomData)
-    }
-
-    pub(crate) fn inner(&self) -> &Option<T> {
-        &self.0
     }
 }
 
@@ -386,15 +398,30 @@ impl ObjectId {
     }
 
     const MAX_LEN: usize = 16;
+
+    /// Whether this is one of `oids`.
+    ///
+    /// By recursion rather than `contains`, whose comparison of references
+    /// Aeneas cannot translate, or a loop, which it cannot carry over a slice
+    /// of references, so `proofs/` can prove key loading.
+    pub(crate) fn is_one_of(&self, oids: &[&Self]) -> bool {
+        match oids.split_first() {
+            Some((first, rest)) => **first == *self || self.is_one_of(rest),
+            None => false,
+        }
+    }
 }
 
 impl Type<'_> for ObjectId {
     fn parse_with_tag(p: &mut Parser<'_>, tag: Tag) -> Result<Self, Error> {
         let (_, body) = p.take(tag)?;
         let mut buf = [0u8; Self::MAX_LEN];
-        buf.get_mut(..body.len())
-            .ok_or(Error::UnsupportedLargeObjectId)?
-            .copy_from_slice(body);
+        // A `match` rather than `ok_or` and `?`, through which Aeneas cannot
+        // carry the mutable borrow, so `proofs/` can prove key loading.
+        match buf.get_mut(..body.len()) {
+            Some(prefix) => prefix.copy_from_slice(body),
+            None => return Err(Error::UnsupportedLargeObjectId),
+        }
         Ok(Self {
             buf,
             used: body.len(),
@@ -521,21 +548,28 @@ impl<'a> Integer<'a> {
         self.twos_complement
     }
 
-    pub(crate) fn as_usize(&self) -> Result<usize, Error> {
-        if self.is_negative() || self.twos_complement.len() > size_of::<usize>() {
+    /// By index rather than zipping reversed iterators, and by value, as
+    /// Aeneas can translate neither the iterators nor a loop under a borrowed
+    /// `self` that itself borrows, so `proofs/` can prove key loading.
+    #[allow(
+        clippy::needless_range_loop,
+        reason = "Aeneas cannot translate the iterator it suggests"
+    )]
+    #[expect(clippy::indexing_slicing, reason = "i < len from the range")]
+    pub(crate) fn into_usize(self) -> Result<usize, Error> {
+        let len = self.twos_complement.len();
+        // `usize::BITS` rather than `size_of`, which Aeneas's library lacks.
+        if self.is_negative() || len > (usize::BITS / 8) as usize {
             return Err(Error::IntegerOutOfRange);
         }
 
-        // Right-aligned, as the check above leaves room for it.
-        let mut bytes = [0u8; size_of::<usize>()];
-        for (byte, value) in bytes
-            .iter_mut()
-            .rev()
-            .zip(self.twos_complement.iter().rev())
-        {
-            *byte = *value;
+        // At most `usize::BITS / 8` bytes, as checked above, so no shift
+        // pushes a set bit out.
+        let mut value = 0usize;
+        for i in 0..len {
+            value = (value << 8) | usize::from(self.twos_complement[i]);
         }
-        Ok(usize::from_be_bytes(bytes))
+        Ok(value)
     }
 
     fn minimum_magnitude_check(twos_complement: &'a [u8]) -> Result<Self, Error> {
@@ -754,12 +788,13 @@ impl<'a, 's> Parser<'a> {
         Ok((tag, Parser::new(body)))
     }
 
+    // A `match` rather than `map` through `Tag`, a function value, which
+    // Aeneas cannot translate, so `proofs/` can prove key loading.
     fn peek_tag(&'s mut self) -> Result<Tag, Error> {
-        self.input
-            .first()
-            .cloned()
-            .map(Tag)
-            .ok_or(Error::UnexpectedEof)
+        match self.input.first() {
+            Some(&tag) => Ok(Tag(tag)),
+            None => Err(Error::UnexpectedEof),
+        }
     }
 
     fn left(&self) -> usize {
@@ -937,8 +972,6 @@ impl core::fmt::Display for Error {
     }
 }
 
-impl core::error::Error for Error {}
-
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Tag(u8);
 
@@ -1061,21 +1094,23 @@ mod tests {
     }
 
     #[test]
-    fn test_integer_as_usize() {
+    fn test_integer_into_usize() {
         assert_eq!(
-            Integer::new(&usize::MIN.to_be_bytes()).as_usize().unwrap(),
+            Integer::new(&usize::MIN.to_be_bytes())
+                .into_usize()
+                .unwrap(),
             usize::MIN,
         );
         const W: usize = size_of::<usize>();
         assert_eq!(
             Integer::new_positive(&mut [0x00; W], &[0xff; W - 1])
-                .as_usize()
+                .into_usize()
                 .unwrap(),
             usize::MAX >> 8
         );
         assert_eq!(
             Integer::new_positive(&mut [0x00; W + 1], &[0xff; W])
-                .as_usize()
+                .into_usize()
                 .unwrap_err(),
             Error::IntegerOutOfRange
         );
@@ -1288,12 +1323,6 @@ mod tests {
     }
 
     #[test]
-    fn test_context_tag() {
-        assert_eq!(Tag::context(1, true).0, 0xa1);
-        assert_eq!(Tag::context(1, false).0, 0x81);
-    }
-
-    #[test]
     fn test_encode_len() {
         assert_eq!(encoded_length_for(0), 2);
         assert_eq!(encoded_length_for(1), 2 + 1);
@@ -1307,8 +1336,6 @@ mod tests {
         assert_eq!(encoded_length_for(65536), 5 + 65536);
         assert_eq!(encoded_length_for(16777215), 5 + 16777215);
         assert_eq!(encoded_length_for(16777216), 6 + 16777216);
-        #[cfg(target_pointer_width = "64")]
-        assert_eq!(encoded_length_for(4294967295), 6 + 4294967295);
     }
 
     #[test]

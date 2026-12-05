@@ -10,7 +10,7 @@ use super::ml_dsa;
 use super::slh_dsa;
 use super::{ecdsa, ed25519, rsa};
 use crate::error::{Error, KeyFormatError};
-use crate::high::asn1::{self, Type, oid, pkix};
+use crate::high::asn1::{self, oid, pkix};
 use crate::low;
 #[cfg(feature = "ml-dsa")]
 use crate::mid::mldsa::{MlDsa44, MlDsa65, MlDsa87};
@@ -138,7 +138,7 @@ impl KeyPair {
     /// `ml-dsa` and `slh-dsa` features.
     pub fn from_pkcs8(der: &[u8]) -> Result<Self, Error> {
         let _entry = low::Entry::new_secret();
-        let key = pkix::OneAsymmetricKey::from_bytes(der).map_err(KeyFormatError::Asn1)?;
+        let key: pkix::OneAsymmetricKey<'_> = asn1::decode_key(der)?;
         let algorithm = &key.privateKeyAlgorithm;
         let id = &algorithm.algorithm;
 
@@ -160,7 +160,7 @@ impl KeyPair {
         if *id == oid::id_ed25519 {
             return ed25519::KeyPair::from_pkcs8(der).map(Self::Ed25519);
         }
-        if crate::high::rsa::KEY_ALGORITHMS.contains(&id) {
+        if id.is_one_of(&crate::high::rsa::key_algorithms!()) {
             return rsa::KeyPair::from_pkcs8(der).map(Self::Rsa);
         }
         if let Some((_, load)) = POST_QUANTUM.iter().find(|(oid, _)| *oid == id) {
@@ -216,6 +216,22 @@ mod tests {
         fn ecdsa(signing: &'static ecdsa::SigningAlgorithm, der: &[u8]) -> Result<Vec<u8>, Error> {
             ecdsa::KeyPair::from_pkcs8(signing, der).map(|k| k.public_key().as_ref().to_vec())
         }
+        macro_rules! pq {
+            ($module:ident, $param:ident) => {
+                (
+                    $module::KeyPair::<$param>::generate()
+                        .unwrap()
+                        .to_pkcs8()
+                        .as_ref()
+                        .to_vec(),
+                    stringify!($param),
+                    |der| {
+                        $module::KeyPair::<$param>::from_pkcs8(der)
+                            .map(|k| k.public_key().as_ref().to_vec())
+                    },
+                )
+            };
+        }
         vec![
             (
                 include_bytes!("../ecdsa/secp256r1.pkcs8.der").to_vec(),
@@ -242,66 +258,11 @@ mod tests {
                 "Rsa",
                 |der| rsa::KeyPair::from_pkcs8(der).map(|k| k.public_key().as_ref().to_vec()),
             ),
-            (
-                ml_dsa::KeyPair::<MlDsa44>::generate()
-                    .unwrap()
-                    .to_pkcs8()
-                    .as_ref()
-                    .to_vec(),
-                "MlDsa44",
-                |der| {
-                    ml_dsa::KeyPair::<MlDsa44>::from_pkcs8(der)
-                        .map(|k| k.public_key().as_ref().to_vec())
-                },
-            ),
-            (
-                ml_dsa::KeyPair::<MlDsa65>::generate()
-                    .unwrap()
-                    .to_pkcs8()
-                    .as_ref()
-                    .to_vec(),
-                "MlDsa65",
-                |der| {
-                    ml_dsa::KeyPair::<MlDsa65>::from_pkcs8(der)
-                        .map(|k| k.public_key().as_ref().to_vec())
-                },
-            ),
-            (
-                ml_dsa::KeyPair::<MlDsa87>::generate()
-                    .unwrap()
-                    .to_pkcs8()
-                    .as_ref()
-                    .to_vec(),
-                "MlDsa87",
-                |der| {
-                    ml_dsa::KeyPair::<MlDsa87>::from_pkcs8(der)
-                        .map(|k| k.public_key().as_ref().to_vec())
-                },
-            ),
-            (
-                slh_dsa::KeyPair::<SlhDsaSha2_128f>::generate()
-                    .unwrap()
-                    .to_pkcs8()
-                    .as_ref()
-                    .to_vec(),
-                "SlhDsaSha2_128f",
-                |der| {
-                    slh_dsa::KeyPair::<SlhDsaSha2_128f>::from_pkcs8(der)
-                        .map(|k| k.public_key().as_ref().to_vec())
-                },
-            ),
-            (
-                slh_dsa::KeyPair::<SlhDsaShake128f>::generate()
-                    .unwrap()
-                    .to_pkcs8()
-                    .as_ref()
-                    .to_vec(),
-                "SlhDsaShake128f",
-                |der| {
-                    slh_dsa::KeyPair::<SlhDsaShake128f>::from_pkcs8(der)
-                        .map(|k| k.public_key().as_ref().to_vec())
-                },
-            ),
+            pq!(ml_dsa, MlDsa44),
+            pq!(ml_dsa, MlDsa65),
+            pq!(ml_dsa, MlDsa87),
+            pq!(slh_dsa, SlhDsaSha2_128f),
+            pq!(slh_dsa, SlhDsaShake128f),
         ]
     }
 
@@ -419,7 +380,7 @@ mod tests {
         let ml_dsa = ml_dsa::KeyPair::<MlDsa44>::generate().unwrap();
         let ml_dsa_pkcs8 = ml_dsa.to_pkcs8();
         let ml_dsa_seed = ml_dsa.to_seed().unwrap();
-        for (der, secret) in [
+        for (der, mut secret) in [
             (
                 &include_bytes!("../ecdsa/secp256r1.pkcs8.der")[..],
                 hex::decode("c5a5d2ad8c56caf961268432dff55f66e4da0beb4924587870cda834bf6c6456")
@@ -433,13 +394,13 @@ mod tests {
         ] {
             // ML-DSA's encodings come out secret, so this finds the seed in
             // public copies, then marks it alone.
-            let der = der.to_vec();
-            low::ct::public_slice(&der);
-            low::ct::public_slice(&secret);
+            let mut der = der.to_vec();
+            low::ct::public_slice(&mut der);
+            low::ct::public_slice(&mut secret);
             let at = der.windows(secret.len()).position(|w| w == secret).unwrap();
-            low::ct::secret_slice(&der[at..at + secret.len()]);
+            low::ct::secret_slice(&mut der[at..at + secret.len()]);
             let key = KeyPair::from_pkcs8(&der).unwrap();
-            low::ct::public_slice(&der);
+            low::ct::public_slice(&mut der);
             drop(key);
         }
     }

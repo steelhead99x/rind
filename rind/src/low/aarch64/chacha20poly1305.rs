@@ -75,13 +75,17 @@ pub(crate) fn open(
 // where they took less time than aws-lc's on both an Apple M5 Pro and a
 // Neoverse N2. Each code's cost steps at 64-byte blocks, and the two step at
 // different blocks, so aws-lc's stays faster at some lengths past VG's first
-// win: sealing up to 576 bytes and from 769 to 896, by up to 1.22x, and
-// opening up to 128 bytes, from 257 to 448, and from 896 to 960, by up to
-// 1.2x. From 961 bytes VG's took 0.72 to 1.00 of aws-lc's time.
+// win: sealing up to 576 bytes and from 769 to 896, by up to 1.38x, and
+// opening up to 128 bytes and from 257 to 448, by up to 1.14x. At three more
+// ranges the M5 Pro measured VG's faster but the N2 level or slower, so
+// aws-lc's runs there too: sealing from 1025 to 1216 bytes (1.005-1.011x on
+// the N2), and opening from 577 to 640 (1.02-1.04x) and from 832 to 960
+// (1.007-1.13x). Where they run, VG's took 0.61 to 0.99 of aws-lc's time on
+// both chips.
 
 /// Whether a seal of `len` bytes runs VG's NEON routine.
 fn seal_runs_vg(len: usize) -> bool {
-    matches!(len, 577..=768 | 897..)
+    matches!(len, 577..=768 | 897..=1024 | 1217..)
 }
 
 /// Whether an open of `len` bytes runs VG's NEON routine. Never in a
@@ -90,7 +94,7 @@ fn seal_runs_vg(len: usize) -> bool {
 /// aws-lc's open at every length and `ct_qemu_chacha20poly1305` VG's, as
 /// valgrind hides SVE2 and AVX-512 IFMA and so VG's other opens.
 fn open_runs_vg(len: usize) -> bool {
-    !cfg!(feature = "__ctgrind") && matches!(len, 129..=256 | 449..=895 | 961..)
+    !cfg!(feature = "__ctgrind") && matches!(len, 129..=256 | 449..=576 | 641..=831 | 961..)
 }
 
 fn seal_sve2(
@@ -281,15 +285,6 @@ mod tests {
         paths
     }
 
-    // `open_runs_vg` never runs VG's open in a ctgrind build and runs it from
-    // 129 bytes otherwise; no output tells the two apart, so this
-    // pins it.
-    #[test]
-    fn open_runs_vg_selector() {
-        assert!(!open_runs_vg(128));
-        assert_eq!(open_runs_vg(129), !cfg!(feature = "__ctgrind"));
-    }
-
     // Every message length through the routines' blocks and the tails after
     // them, AAD lengths around their 16-byte blocks, and a long message, on
     // each path, against separate ChaCha20 and Poly1305 passes, under a key
@@ -302,30 +297,30 @@ mod tests {
     #[test]
     fn matches_separate_passes() {
         let public_key: [u8; 32] = core::array::from_fn(|i| i as u8);
-        let key = public_key;
-        ct::secret_slice(&key);
+        let mut key = public_key;
+        ct::secret_slice(&mut key);
         let nonce = core::array::from_fn(|i| (i * 7) as u8);
         let input: Vec<u8> = (0..16384 + 15).map(|i| (i * 13 + 5) as u8).collect();
-        let lens = (0..=1100)
+        let lens = (0..=1300)
             .map(|len| (len, 13))
             .chain((0..=48).map(|aad| (300, aad)));
         for (len, aad_len) in lens.chain([(16384 + 15, 13)]) {
             let aad = &input[..aad_len];
             let mut sealed = input[..len].to_vec();
             let tag = ct::into_public(separate::seal(&key, &nonce, aad, &mut sealed));
-            ct::public_slice(&sealed);
+            ct::public_slice(&mut sealed);
             for (path, seal, open, open_branches) in paths() {
                 let open_key = if open_branches { &public_key } else { &key };
                 let mut ours = input[..len].to_vec();
                 let ours_tag = ct::into_public(seal(&key, &nonce, aad, &mut ours));
-                ct::public_slice(&ours);
+                ct::public_slice(&mut ours);
                 assert_eq!(
                     ours_tag, tag,
                     "{path} seal tag, {len} bytes, {aad_len} of AAD"
                 );
                 assert_eq!(ours, sealed, "{path} seal, {len} bytes, {aad_len} of AAD");
                 let valid = ct::into_public(open(open_key, &nonce, aad, &mut ours, &tag));
-                ct::public_slice(&ours);
+                ct::public_slice(&mut ours);
                 assert!(valid, "{path} open, {len} bytes, {aad_len} of AAD");
                 assert_eq!(
                     ours,

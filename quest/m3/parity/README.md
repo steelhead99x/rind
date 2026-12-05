@@ -27,7 +27,7 @@ Decided by the maintainer on 2026-10-30:
   is their consumer, and m3 could not finish while they sat in m4.
 - An OpenSSL provider, once out of reach, is planned in
   [m4](/quest/m4/README.md), and FIPS validation scoped there (maintainer,
-  2026-11-04).
+  2026-11-04); FIPS moved to [m5](/quest/m5/fips/README.md) on 2026-12-03.
 - Each new primitive follows `AGENTS.md`: the fastest permissively licensed
   source, a verified one only where it measures as fast at every size,
   Wycheproof vectors, differential tests against aws-lc-rs, ctgrind, and a

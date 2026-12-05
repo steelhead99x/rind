@@ -51,8 +51,7 @@ macro_rules! a {
 /// Bai, Ducas, Kiltz, Lepoint, Lyubashevsky, Schwabe, Seiler, Stehlé
 /// (https://github.com/pq-crystals/dilithium/tree/master/avx2)
 #[inline(never)]
-pub(crate) fn mldsa_nttunpack(a: &mut [i32; 256]) {
-    assert!((a.as_mut_ptr() as usize).is_multiple_of(32));
+pub(crate) fn mldsa_nttunpack(a: &mut crate::low::generic::mldsa_poly::MldsaPoly) {
     // SAFETY: inline assembly. see [crate::low::inline_assembly_safety] for safety info.
     unsafe {
         core::arch::asm!(
@@ -277,7 +276,7 @@ pub(crate) fn mldsa_nttunpack(a: &mut [i32; 256]) {
         Q!("    vmovdqa         " "[rdi + (768 + 224)], ymm11"),
 
         Q!("    vzeroupper      " ),
-        inout("rdi") a.as_mut_ptr() => _,
+        inout("rdi") a.0.as_mut_ptr() => _,
         // clobbers
         out("zmm0") _,
         out("zmm1") _,
@@ -307,5 +306,8 @@ fn abi() {
         crate::test::skipped("needs avx2");
         return;
     }
-    crate::low::abi::call!(mldsa_nttunpack, &mut crate::low::abi::Aligned([0; 256]).0);
+    crate::low::abi::call!(
+        mldsa_nttunpack,
+        &mut crate::low::generic::mldsa_poly::MldsaPoly([0; 256])
+    );
 }

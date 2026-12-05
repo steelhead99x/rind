@@ -7,33 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Changed
+## [0.2.0](https://github.com/kixel-ai/rind/compare/rind-python-v0.1.3...rind-python-v0.2.0) - 2026-12-04
 
-- **Breaking:** pyrind takes the shape rind 0.4 did
-  ([#781](https://github.com/kixel-ai/rind/pull/781)). `pyrind.signature` is
-  gone: `pyrind.ecdsa`, `pyrind.ed25519`, and `pyrind.rsa` each have a
-  `KeyPair` and a `PublicKey`, with their algorithms under each module's
-  `sign` and `verify`. A public key's constructor takes the algorithm's own
-  encoding, `from_spki` a `SubjectPublicKeyInfo`, and `to_spki` is only on the
-  public key. An RSA public key takes PKCS#1, is bound to no algorithm, and
-  verifies with any `rsa.verify` algorithm whose modulus floor it meets,
-  raising `KeyRejected` at `verify` for a smaller key rather than as it
-  loads. A key pair's `public_key()`, and `rsa.DecryptingKey`'s, returns
-  the same object each call, made on the first.
-- **Breaking:** `rsa.DecryptingKey.to_spki()` is gone, as `to_spki` is only
-  on public keys; call `public_key().to_spki()`.
-- **Breaking:** `rsa.EncryptingKey(algorithm, der)` takes only PKCS#1; load a
-  `SubjectPublicKeyInfo` with `rsa.EncryptingKey.from_spki`.
-- **Breaking:** `key_wrap.AesKek`'s four methods are two, each naming a
-  `key_wrap.Mode`, `KW` or `KWP`.
-- `agreement.PrivateKey.public_key()` and `kem.DecapsulationKey.public_key()`
-  return the same object each call, made on the first.
+x86_64 macOS wheels no longer ship and CI no longer tests Intel Macs. To install pyrind on an Intel Mac, build the source distribution with a Rust toolchain.
 
-### Added
-
-- `rsa.PublicKey.modulus_len()`.
-
-Each name in 0.1 and its replacement:
+pyrind takes the shape rind 0.4 did: `pyrind.signature` is gone, and `pyrind.ecdsa`, `pyrind.ed25519`, and `pyrind.rsa` each have a `KeyPair` and a `PublicKey`, with their algorithms under each module's `sign` and `verify`. A public key's constructor takes the algorithm's own encoding, `from_spki` a `SubjectPublicKeyInfo`, and `to_spki` is only on public keys. An RSA public key is bound to no algorithm: `verify` takes one, and raises `KeyRejected` for a modulus below its floor, where 0.1 refused the key as it loaded. Every `public_key()` returns the same object each call. pyrind-cryptography 0.1.1 moves to these calls and keeps pyca/cryptography's API.
 
 | pyrind 0.1 | pyrind 0.2 |
 |---|---|
@@ -65,6 +43,36 @@ Each name in 0.1 and its replacement:
 | `rsa.EncryptingKey(algorithm, der)`, PKCS#1 or SPKI | `rsa.EncryptingKey(algorithm, der)`, PKCS#1 only, or `rsa.EncryptingKey.from_spki(algorithm, der)` |
 | `key_wrap.AesKek.wrap(key)`, `unwrap(wrapped)` | `wrap_key(key_wrap.Mode.KW, key)`, `unwrap_key(key_wrap.Mode.KW, wrapped)` |
 | `key_wrap.AesKek.wrap_padded(key)`, `unwrap_padded(wrapped)` | `wrap_key(key_wrap.Mode.KWP, key)`, `unwrap_key(key_wrap.Mode.KWP, wrapped)` |
+
+### Added
+
+- *(vg)* re-pin pyca/verified-garbage to 7768cb5e ([#1253](https://github.com/kixel-ai/rind/pull/1253))
+- *(python)* [**breaking**] pyrind takes rind 0.4's shape ([#1213](https://github.com/kixel-ai/rind/pull/1213))
+
+### Fixed
+
+- *(pyrind-cryptography)* preserve retries and release GCM buffers ([#1395](https://github.com/kixel-ai/rind/pull/1395))
+- take upstream changes since the pins (2026-11-28 run) ([#1183](https://github.com/kixel-ai/rind/pull/1183))
+- *(deps)* curve25519-dalek 5.1.0 for RUSTSEC-2026-0620 ([#1223](https://github.com/kixel-ai/rind/pull/1223))
+
+### Other
+
+- rind's x86_64 SSE4.1 ChaCha20-Poly1305 seal and open are structured copies proven constant-time ([#1306](https://github.com/kixel-ai/rind/pull/1306))
+- rind's x86_64 AVX-512 AES-GCM update kernels are structured copies proven constant-time ([#1310](https://github.com/kixel-ai/rind/pull/1310))
+- *(python)* test the sdist on PyPy and free-threaded CPython ([#1406](https://github.com/kixel-ai/rind/pull/1406))
+- drop x86_64 macOS from CI and release artifacts ([#1397](https://github.com/kixel-ai/rind/pull/1397))
+- Re-review PRs merged under quest v0.27.0-v0.29.0 ([#1309](https://github.com/kixel-ai/rind/pull/1309))
+- rind's Lean proofs move to Lean 4.36.0 with its Mathlib and Aeneas ([#1298](https://github.com/kixel-ai/rind/pull/1298))
+- Speed up Ed25519 verification on Coffee Lake U0 ([#1427](https://github.com/kixel-ai/rind/pull/1427))
+- aarch64 AES-192-GCM without SHA-3 via pyca/verified-garbage ([#1262](https://github.com/kixel-ai/rind/pull/1262))
+- X25519 and Ed25519 verification run on AVX-IFMA without AVX-512 ([#1231](https://github.com/kixel-ai/rind/pull/1231))
+- rind's x86_64 AVX2 AES-GCM update kernels are structured copies proven constant-time ([#1275](https://github.com/kixel-ai/rind/pull/1275))
+- rind's x86_64 AVX2 ChaCha20-Poly1305 open is a structured copy proven constant-time ([#1273](https://github.com/kixel-ai/rind/pull/1273))
+- *(ed25519)* Zen 3 verifies on curve25519-dalek's AVX2 backend ([#1248](https://github.com/kixel-ai/rind/pull/1248))
+- Clippy forbids accidental panics in rind and non-ring adapters ([#1175](https://github.com/kixel-ai/rind/pull/1175))
+- ristretto255's variable-base multiplication runs curve25519-dalek's AVX2 formulas ([#943](https://github.com/kixel-ai/rind/pull/943))
+- SLH-DSA's SHAKE sets on x86_64 match the SPHINCS+ AVX2 C ([#872](https://github.com/kixel-ai/rind/pull/872))
+- Argon2id runs NEON on aarch64, and AVX-512F and SSSE3 on x86_64 ([#822](https://github.com/kixel-ai/rind/pull/822))
 
 ## [0.1.3](https://github.com/kixel-ai/rind/compare/rind-python-v0.1.2...rind-python-v0.1.3) - 2026-11-28
 

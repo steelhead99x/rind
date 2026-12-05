@@ -10,15 +10,14 @@
 //! and SHA-512.
 
 use core::ffi::{c_char, c_int, c_uint, c_void};
-use core::slice;
 use std::sync::Arc;
 
 use rind::digest;
 
 use crate::ec::{Curve, Hash, Key, KeyData};
 use crate::ffi::{
-    CtxDup, CtxFree, CtxGetParams, CtxParamList, CtxSetParams, Dispatch, OCTET_STRING, Param,
-    SIGNATURE_DIGEST_SIGN, SIGNATURE_DIGEST_SIGN_FINAL, SIGNATURE_DIGEST_SIGN_INIT,
+    CtxDup, CtxFree, CtxGetParams, CtxParamList, CtxSetParams, Dispatch, KeyTypes, OCTET_STRING,
+    Param, SIGNATURE_DIGEST_SIGN, SIGNATURE_DIGEST_SIGN_FINAL, SIGNATURE_DIGEST_SIGN_INIT,
     SIGNATURE_DIGEST_SIGN_UPDATE, SIGNATURE_DIGEST_VERIFY, SIGNATURE_DIGEST_VERIFY_FINAL,
     SIGNATURE_DIGEST_VERIFY_INIT, SIGNATURE_DIGEST_VERIFY_UPDATE, SIGNATURE_DUPCTX,
     SIGNATURE_FREECTX, SIGNATURE_GET_CTX_PARAMS, SIGNATURE_GETTABLE_CTX_PARAMS, SIGNATURE_NEWCTX,
@@ -28,7 +27,7 @@ use crate::ffi::{
     SIGNATURE_VERIFY_MESSAGE_FINAL, SIGNATURE_VERIFY_MESSAGE_INIT, SIGNATURE_VERIFY_MESSAGE_UPDATE,
     SignatureDigestInit, SignatureInit, SignatureNewctx, SignatureQueryKeyTypes, SignatureSign,
     SignatureSignFinal, SignatureUpdate, SignatureVerify, SignatureVerifyFinal,
-    SignatureVerifyMessageFinal, UNSIGNED_INTEGER, UTF8_STRING, entry,
+    SignatureVerifyMessageFinal, UNSIGNED_INTEGER, UTF8_STRING, bytes, entry,
 };
 use crate::params::{Params, ParamsMut};
 use crate::provider::{Failure, Provider};
@@ -389,20 +388,6 @@ fn hash(name: &[u8]) -> Result<Hash, Failure> {
     })
 }
 
-/// The bytes at `data`, which may be null when there are none.
-///
-/// # Safety
-///
-/// `data` is valid for `len` bytes, unless `len` is 0.
-unsafe fn bytes<'a>(data: *const u8, len: usize) -> Option<&'a [u8]> {
-    match (data.is_null(), len) {
-        (_, 0) => Some(&[]),
-        (true, _) => None,
-        // SAFETY: per the caller.
-        (false, _) => Some(unsafe { slice::from_raw_parts(data, len) }),
-    }
-}
-
 unsafe extern "C" fn newctx(provctx: *mut c_void, _propq: *const c_char) -> *mut c_void {
     // SAFETY: OpenSSL passes the provider's context.
     let provider = unsafe { Provider::from_context(provctx) };
@@ -604,13 +589,6 @@ unsafe extern "C" fn dupctx(ctx: *mut c_void) -> *mut c_void {
     }
 }
 
-/// The key type a signature takes, as `EVP_SIGNATURE_get0_key_types`
-/// answers it, null-terminated.
-struct KeyTypes([*const c_char; 2]);
-
-// SAFETY: it points only at a static C string, and no one writes it.
-unsafe impl Sync for KeyTypes {}
-
 static KEY_TYPES: KeyTypes = KeyTypes([c"EC".as_ptr(), core::ptr::null()]);
 
 unsafe extern "C" fn query_key_types() -> *const *const c_char {
@@ -687,7 +665,7 @@ unsafe extern "C" fn settable_ctx_params(_ctx: *mut c_void, _provctx: *mut c_voi
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ec::{free_test_key, test_key};
+    use crate::ec::{free, test_key};
 
     /// `EVP_PKEY_verify_message_final` takes only the context, and checks the
     /// signature the `signature` parameter set against the message the
@@ -759,6 +737,7 @@ mod tests {
             assert_eq!(set_signature(verifier, &mut long), 0);
             freectx(verifier);
         }
-        free_test_key(key);
+        // SAFETY: `test_key` made it, and this is its last use.
+        unsafe { free(key) };
     }
 }

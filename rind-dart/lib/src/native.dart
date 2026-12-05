@@ -6,8 +6,8 @@
 //
 // Calls that finish in microseconds are leaf calls, which read Dart's typed
 // data in place. Those that can run for milliseconds or more (RSA key
-// generation and private-key operations, and PBKDF2) are not, since a leaf
-// call holds up garbage collection; they take copies in native memory.
+// generation and private-key operations, PBKDF2, and Argon2id) are not, since
+// a leaf call holds up garbage collection; they take copies in native memory.
 @DefaultAsset(nativeAssetId)
 library;
 

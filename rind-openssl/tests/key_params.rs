@@ -3,7 +3,7 @@
 #![cfg(unix)]
 #![allow(clippy::undocumented_unsafe_blocks)]
 
-use std::ffi::{CStr, CString, c_char, c_int, c_void};
+use std::ffi::{CStr, c_char, c_int, c_void};
 use std::ptr::null_mut;
 use std::sync::Mutex;
 
@@ -11,10 +11,9 @@ use openssl_sys::*;
 
 mod common;
 
+use common::{Context, DEFAULT, Key, RIND};
+
 unsafe extern "C" {
-    fn OSSL_LIB_CTX_load_config(ctx: *mut OSSL_LIB_CTX, file: *const c_char) -> c_int;
-    fn OSSL_PROVIDER_get0_name(provider: *const OSSL_PROVIDER) -> *const c_char;
-    fn EVP_PKEY_get0_provider(key: *const EVP_PKEY) -> *const OSSL_PROVIDER;
     fn EVP_PKEY_CTX_set_group_name(ctx: *mut EVP_PKEY_CTX, group: *const c_char) -> c_int;
     fn OSSL_PARAM_construct_octet_ptr(
         name: *const c_char,
@@ -27,25 +26,10 @@ unsafe extern "C" {
     fn CRYPTO_secure_used() -> usize;
 }
 
-const DEFAULT: &CStr = c"provider=default";
-const RIND: &CStr = c"provider=rind";
-
 // OpenSSL's secure heap is process-wide.
 static OPENSSL: Mutex<()> = Mutex::new(());
 
-struct Context(*mut OSSL_LIB_CTX);
-
 impl Context {
-    fn new() -> Self {
-        let ctx = unsafe { OSSL_LIB_CTX_new() };
-        assert!(!ctx.is_null());
-        common::add_builtin(ctx);
-        let path = common::config_with(None, "ec = 1");
-        let path = CString::new(path.as_os_str().as_encoded_bytes()).unwrap();
-        assert_eq!(unsafe { OSSL_LIB_CTX_load_config(ctx, path.as_ptr()) }, 1);
-        Self(ctx)
-    }
-
     fn key_context(&self, algorithm: &CStr, provider: &CStr) -> *mut EVP_PKEY_CTX {
         let ctx =
             unsafe { EVP_PKEY_CTX_new_from_name(self.0, algorithm.as_ptr(), provider.as_ptr()) };
@@ -90,22 +74,11 @@ impl Context {
     }
 }
 
-impl Drop for Context {
-    fn drop(&mut self) {
-        unsafe { OSSL_LIB_CTX_free(self.0) };
-    }
-}
-
-struct Key(*mut EVP_PKEY);
-
 impl Key {
     fn assert_provider(&self, expected: &CStr) {
-        let provider = unsafe { EVP_PKEY_get0_provider(self.0) };
-        assert!(!provider.is_null());
-        let actual = unsafe { CStr::from_ptr(OSSL_PROVIDER_get0_name(provider)) };
         assert_eq!(
             expected.to_bytes().strip_prefix(b"provider="),
-            Some(actual.to_bytes())
+            Some(self.provider().as_bytes())
         );
     }
 
@@ -116,12 +89,6 @@ impl Key {
             1
         );
         Export(params)
-    }
-}
-
-impl Drop for Key {
-    fn drop(&mut self) {
-        unsafe { EVP_PKEY_free(self.0) };
     }
 }
 
@@ -148,7 +115,7 @@ impl Drop for Export {
 #[test]
 fn imports_octet_pointers() {
     let _lock = OPENSSL.lock().unwrap_or_else(|error| error.into_inner());
-    let ctx = Context::new();
+    let ctx = Context::try_new("ec = 1").unwrap();
     let mut cases = vec![];
     if common::openssl_3_5("PQ octet pointers") {
         for algorithm in [c"ML-KEM-768", c"ML-DSA-65"] {
@@ -231,7 +198,7 @@ fn imports_octet_pointers() {
 #[test]
 fn sets_encoded_public_key_by_pointer() {
     let _lock = OPENSSL.lock().unwrap_or_else(|error| error.into_inner());
-    let ctx = Context::new();
+    let ctx = Context::try_new("ec = 1").unwrap();
     for algorithm in [c"X25519", c"EC", c"ML-KEM-768"] {
         let reference = ctx.generate(algorithm, RIND, EVP_PKEY_KEYPAIR);
         let expected = reference.export(EVP_PKEY_PUBLIC_KEY);
@@ -265,7 +232,7 @@ fn exports_private_fields_in_the_secure_heap() {
     let _lock = OPENSSL.lock().unwrap_or_else(|error| error.into_inner());
     assert_ne!(unsafe { CRYPTO_secure_malloc_init(1 << 20, 32) }, 0);
     {
-        let ctx = Context::new();
+        let ctx = Context::try_new("ec = 1").unwrap();
         let mut cases = vec![];
         if common::openssl_3_5("PQ secure exports") {
             cases.extend([
@@ -308,7 +275,7 @@ fn exports_private_fields_in_the_secure_heap() {
 
     // The seed fits but the expanded ML-KEM private key does not. A failed
     // export frees the temporary seed and publishes no parameters.
-    let ctx = Context::new();
+    let ctx = Context::try_new("ec = 1").unwrap();
     let key = ctx.generate(c"ML-KEM-768", RIND, EVP_PKEY_KEYPAIR);
     assert_ne!(unsafe { CRYPTO_secure_malloc_init(2048, 32) }, 0);
     let mut params = null_mut();

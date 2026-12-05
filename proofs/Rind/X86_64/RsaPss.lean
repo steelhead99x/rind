@@ -746,14 +746,14 @@ variable {Self C S : Type} {inst : high.hash.Hash Self C S} {H : List Byte → L
 /-- `verify_pss_digest` reads `salt` as the salt length it names. -/
 theorem pss_salt_len_spec (salt : Option high.rsa.PssSalt) (em hash : Slice U8)
     (hh : hash.length = L) (hL : L ≤ 64) (hem : em.length ≤ 1024) :
-    core.option.Option.map (high.rsa.VerifyingKey.verify_pss_digest.closure_3.Insts.CoreOpsFunctionFnOnceTuplePssSaltUsize
+    core.option.Option.map (high.rsa.VerifyingKey.verify_pss_digest.closure_1.Insts.CoreOpsFunctionFnOnceTuplePssSaltUsize
       inst) salt (em, hash) ⦃ o => o.map (·.val) = salt.map (pssSaltLen em.length L) ∧
         ∀ s, o = some s → s.val ≤ 65535 ⦄ := by
   cases salt with
   | none => simp [core.option.Option.map]
   | some p =>
     simp only [core.option.Option.map]
-    simp only [high.rsa.VerifyingKey.verify_pss_digest.closure_3.Insts.CoreOpsFunctionFnOnceTuplePssSaltUsize.call_once]
+    simp only [high.rsa.VerifyingKey.verify_pss_digest.closure_1.Insts.CoreOpsFunctionFnOnceTuplePssSaltUsize.call_once]
     apply WP.spec_bind (Pₘ := fun x : Usize => x.val = pssSaltLen em.length L p ∧ x.val ≤ 65535)
     · unfold high.rsa.PssSalt.len
       cases p with
@@ -787,15 +787,15 @@ theorem pss_salt_len_spec (salt : Option high.rsa.PssSalt) (em hash : Slice U8)
 the salt length `salt` names or, for `None`, with any. -/
 theorem verify_pss_digest_spec (hs : HashSpec inst H B L max Abs CAbs) (hnew : inst.new ⦃ c => CAbs [] c ⦄)
     (hL : 0 < L) (hmax : 2048 ≤ max) (hheld : low.entry.Entry.assert_held = ok ())
-    (key : high.rsa.VerifyingKey) (hinv : PubKeyInv key) (hP : MontProducts key.n.used.val) (hifma : IfmaCheckReturns)
+    (key : high.rsa.VerifyingKey) (hinv : PubKeyInv key) (hP : MontProducts key.nInt.used.val) (hifma : IfmaCheckReturns)
     (salt : Option high.rsa.PssSalt) (signature hash : Slice U8) (M : List Byte)
     (hmh : bv hash.val = H M) :
     high.rsa.VerifyingKey.verify_pss_digest inst key salt signature hash ⦃ r =>
-      r = .Ok () ↔ RsassaPss (wordsNat (lowWords key.n key.n.used)) key.e.val H L M
+      r = .Ok () ↔ RsassaPss (wordsNat (lowWords key.nInt key.nInt.used)) key.e.val H L M
         (bv signature.val)
-        (salt.map (pssSaltLen (((wordsNat (lowWords key.n key.n.used)).size - 1 + 7) / 8) L)) ⦄ := by
+        (salt.map (pssSaltLen (((wordsNat (lowWords key.nInt key.nInt.used)).size - 1 + 7) / 8) L)) ⦄ := by
   have hinv' := hinv
-  obtain ⟨hk2, hk, hodd, hn0, hmont, he, he3, hs1, hs2, -⟩ := hinv'
+  obtain ⟨hk2, hk, hodd, hn0, hmont, he, he3, hs1, hs2, -, hbits⟩ := hinv'
   have hL64 : L ≤ 64 := hs.out.2.1
   have hhL : hash.length = L := by rw [← hs.out.2.2.2.2 M, ← hmh, bv_length]
   unfold high.rsa.VerifyingKey.verify_pss_digest
@@ -814,62 +814,102 @@ theorem verify_pss_digest_spec (hs : HashSpec inst H B L max Abs CAbs) (hnew : i
     simp [this] at hne
   · rename_i heq
     have hlen : signature.length = k.val := by simpa [UScalar.eq_equiv] using heq
-    step with posint_from_bytes_spec signature (beNat_lt_8192 _ (by omega)) as ⟨r, c, hr, hcu, hcz, hcv, _⟩
-    subst hr
-    simp only [core.result.Result.map_err, core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
-    have hC : wordsNat (lowWords c c.used) = beNat signature.val := hcv
-    step with public_op_spec key hinv hP hifma c hcu hcz as ⟨r2, hr2⟩
-    cases r2 with
+    step as ⟨m1, _b1, hm1, hm1l, _⟩
+    have hm1l' : m1.length = octetLen (wordsNat (lowWords key.nInt key.nInt.used)) := by
+      rw [hm1l, hkv]
+    step with public_op_bytes_spec key hinv hP hifma signature m1 hm1l' (by rw [hm1l', hlen, hkv])
+      as ⟨r, m2, hm2l, hr⟩
+    generalize hN : wordsNat (lowWords key.nInt key.nInt.used) = N at *
+    cases r with
     | Err e =>
-      simp only at hr2
-      rw [hC] at hr2
-      simp [high.rsa.VerifyingKey.verify_pss_digest.closure_1.Insts.CoreOpsFunctionFnOnceTupleErrorError.call_once,
+      simp only at hr
+      simp [core.result.Result.map_err,
+        high.rsa.VerifyingKey.verify_pss_digest.closure.Insts.CoreOpsFunctionFnOnceTupleErrorError.call_once,
+        core.result.Result.Insts.CoreOpsTry.branch,
         core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
         core.convert.FromSame.from]
-      exact rsassaPss_out_of_range _ _ _ _ _ _ hr2 _
-    | Ok m =>
-      obtain ⟨hCN, hmu, hmv⟩ := hr2
-      rw [hC] at hCN hmv
+      exact rsassaPss_out_of_range _ _ _ _ _ _ hr _
+    | Ok u =>
+      obtain ⟨hCN, hmv⟩ := hr
+      simp only [core.result.Result.map_err, core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
       unfold mid.rsa_pub.RsaPublicKey.modulus_len_bits
-      step with len_bits_spec key.n hk as ⟨b, hb⟩
+      simp only [bind_ok]
       step as ⟨em_bits, hemb⟩
-      have hemb' : em_bits.val = (wordsNat (lowWords key.n key.n.used)).size - 1 := by rw [hemb, hb]
-      unfold core.num.Usize.div_ceil
-      simp only [show ¬ (8#usize).val = 0 by decide, _root_.dite_false, bind_ok]
-      step as ⟨em1, _b, hem1, hem1l, _⟩
-      have hemL : em1.length = ((wordsNat (lowWords key.n key.n.used)).size - 1 + 7) / 8 := by
-        rw [hem1l, hemb']; omega
-      step with i2osp_spec m em1 (by rw [hmu]; exact hk) as ⟨r4, em2, hi, hi'⟩
-      rw [hmu, hmv] at hi hi'
-      by_cases hX : beNat signature.val ^ key.e.val % wordsNat (lowWords key.n key.n.used) < 256 ^ em1.length
-      · obtain ⟨rfl, hem2l, hem2v⟩ := hi hX
-        step with pss_salt_len_spec salt em2 hash hhL hL64 (by omega) as ⟨so, hso, hsob⟩
-        apply WP.spec_bind (verify_pss_sig_spec hs hnew hL hmax hheld em2 em_bits (by omega) (by omega) hash
-          M hmh so hsob)
+      have hemb' : em_bits.val = N.size - 1 := by rw [hemb, hbits]
+      step with div_ceil_spec em_bits 8#usize (by decide) as ⟨em_len, hel⟩
+      have hel' : em_len.val = (N.size - 1 + 7) / 8 := by rw [hel, hemb']; rfl
+      have hm2l' : m2.val.length = k.val := by rw [← hm1l, ← hm2l]
+      step as ⟨top, htop⟩
+      -- `EM` is the message representative's last `emLen` bytes, the one
+      -- before them zero where `emLen < k`.
+      have hkN : k.val = (N.size + 7) / 8 := by rw [hkv, octetLen]
+      have hemk : em_len.val + 1 = k.val ∨ em_len.val = k.val := by rw [hel', hkN]; omega
+      split
+      · rename_i hlt
+        have hlt' : em_len.val + 1 = k.val := by
+          rcases hemk with h | h
+          · exact h
+          · exfalso; exact absurd hlt (by scalar_tac)
+        split
+        · rename_i htop0
+          simp only [WP.spec_ok, reduceCtorEq, false_iff]
+          have h0 : m2.val[0]! ≠ 0#u8 := by
+            rw [getElem!_pos m2.val 0 (by omega), ← htop]; simpa using htop0
+          have hge := beNat_ge_of_head m2.val (by omega) h0
+          have hek : (N.size - 1 + 7) / 8 = m2.val.length - 1 := by omega
+          rw [← hek, hmv] at hge
+          exact rsassaPss_too_long _ _ _ _ _ _ hCN hge _
+        · rename_i htop0
+          have h0 : m2.val[0]! = 0#u8 := by
+            rw [getElem!_pos m2.val 0 (by omega), ← htop, UScalar.eq_equiv]; simpa using htop0
+          step as ⟨i2, hi2⟩
+          step as ⟨em, _b2, hem, hem1, _⟩
+          have hi2v : i2.val = 1 := by rw [hi2]; omega
+          have hemv : em.val = m2.val.tail := by rw [hem, hi2v, List.drop_one]
+          have hemL : em.length = (N.size - 1 + 7) / 8 := by
+            rw [Slice.length, hemv, List.length_tail, hm2l', ← hel']; omega
+          have hem2v : beNat em.val = beNat signature.val ^ key.e.val % N := by
+            rw [hemv, ← hmv, beNat_head m2.val (by omega), h0]; simp
+          step with pss_salt_len_spec salt em hash hhL hL64 (by omega) as ⟨so, hso, hsob⟩
+          apply WP.spec_bind (verify_pss_sig_spec hs hnew hL hmax hheld em em_bits (by rw [hemL, hemb'])
+            (by omega) hash M hmh so hsob)
+          rintro ⟨r6, x⟩ hr6
+          simp only [WP.uncurry'_pair] at hr6
+          refine (WP.spec_ok r6).mpr ?_
+          rw [hr6, rsassaPss_iff _ _ H L _ signature.val (by rw [← hsL, hlen, hkv]) hCN em.val
+            (by rw [← Slice.length, hemL]) hem2v, hso, hemL, hemb']
+      · rename_i hge
+        have hek : em_len.val = k.val := by
+          rcases hemk with h | h
+          · exfalso; exact hge (by scalar_tac)
+          · exact h
+        step as ⟨i2, hi2⟩
+        step as ⟨em, _b2, hem, hem1, _⟩
+        have hi2v : i2.val = 0 := by rw [hi2]; omega
+        have hemv : em.val = m2.val := by rw [hem, hi2v, List.drop_zero]
+        have hemL : em.length = (N.size - 1 + 7) / 8 := by
+          rw [Slice.length, hemv, hm2l', ← hel', hek]
+        have hem2v : beNat em.val = beNat signature.val ^ key.e.val % N := by rw [hemv, hmv]
+        step with pss_salt_len_spec salt em hash hhL hL64 (by omega) as ⟨so, hso, hsob⟩
+        apply WP.spec_bind (verify_pss_sig_spec hs hnew hL hmax hheld em em_bits (by rw [hemL, hemb'])
+          (by omega) hash M hmh so hsob)
         rintro ⟨r6, x⟩ hr6
         simp only [WP.uncurry'_pair] at hr6
         refine (WP.spec_ok r6).mpr ?_
-        rw [hr6, rsassaPss_iff _ _ H L _ signature.val (by rw [← hsL, hlen, hkv]) hCN em2.val
-          (by rw [← Slice.length, hem2l, hemL]) hem2v, hso, hem2l, hemL, hemb']
-      · have := hi' (Nat.le_of_not_lt hX)
-        rw [hemL] at hX
-        subst this
-        simp [high.rsa.VerifyingKey.verify_pss_digest.closure_2.Insts.CoreOpsFunctionFnOnceTupleErrorError.call_once,
-          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
-          core.convert.FromSame.from]
-        exact rsassaPss_too_long _ _ _ _ _ _ hCN (by omega) _
+        rw [hr6, rsassaPss_iff _ _ H L _ signature.val (by rw [← hsL, hlen, hkv]) hCN em.val
+          (by rw [← Slice.length, hemL]) hem2v, hso, hemL, hemb']
 
 /-- RSASSA-PSS-VERIFY over a hash meeting `HashSpec`: `_verify_pss` accepts
 exactly the signatures RFC 8017 does, with the salt length `salt` names or,
 for `None`, with any. -/
 theorem verify_pss_core_spec (hs : HashSpec inst H B L max Abs CAbs) (hnew : inst.new ⦃ c => CAbs [] c ⦄)
     (hL : 0 < L) (hmax : 2048 ≤ max) (hheld : low.entry.Entry.assert_held = ok ())
-    (key : high.rsa.VerifyingKey) (hinv : PubKeyInv key) (hP : MontProducts key.n.used.val) (hifma : IfmaCheckReturns)
+    (key : high.rsa.VerifyingKey) (hinv : PubKeyInv key) (hP : MontProducts key.nInt.used.val) (hifma : IfmaCheckReturns)
     (salt : Option high.rsa.PssSalt) (signature message : Slice U8) (hm : message.length ≤ max) :
     high.rsa.VerifyingKey._verify_pss inst key salt signature message ⦃ r =>
-      r = .Ok () ↔ RsassaPss (wordsNat (lowWords key.n key.n.used)) key.e.val H L (bv message.val)
+      r = .Ok () ↔ RsassaPss (wordsNat (lowWords key.nInt key.nInt.used)) key.e.val H L (bv message.val)
         (bv signature.val)
-        (salt.map (pssSaltLen (((wordsNat (lowWords key.n key.n.used)).size - 1 + 7) / 8) L)) ⦄ := by
+        (salt.map (pssSaltLen (((wordsNat (lowWords key.nInt key.nInt.used)).size - 1 + 7) / 8) L)) ⦄ := by
   unfold high.rsa.VerifyingKey._verify_pss
   step with hs.hash_spec message hm as ⟨d, _, hdv⟩
   step with digest_as_ref_spec d as ⟨sh, _, hshv⟩
@@ -906,12 +946,12 @@ theorem sha512_ctx_new_spec :
 
 /-- RSASSA-PSS-VERIFY with SHA-256 and MGF1 with SHA-256. -/
 theorem verify_pss_sha256_spec (h : Runs) (hb : Sha256Blocks) (key : high.rsa.VerifyingKey)
-    (hinv : PubKeyInv key) (hP : MontProducts key.n.used.val) (hifma : IfmaCheckReturns) (salt : Option high.rsa.PssSalt)
+    (hinv : PubKeyInv key) (hP : MontProducts key.nInt.used.val) (hifma : IfmaCheckReturns) (salt : Option high.rsa.PssSalt)
     (signature message : Slice U8) (hm : message.length ≤ maxInput) :
     high.rsa.VerifyingKey.verify_pss_sha256 key salt signature message ⦃ r =>
-      r = .Ok () ↔ RsassaPss (wordsNat (lowWords key.n key.n.used)) key.e.val sha256.hash 32
+      r = .Ok () ↔ RsassaPss (wordsNat (lowWords key.nInt key.nInt.used)) key.e.val sha256.hash 32
         (bv message.val) (bv signature.val)
-        (salt.map (pssSaltLen (((wordsNat (lowWords key.n key.n.used)).size - 1 + 7) / 8) 32)) ⦄ := by
+        (salt.map (pssSaltLen (((wordsNat (lowWords key.nInt key.nInt.used)).size - 1 + 7) / 8) 32)) ⦄ := by
   unfold high.rsa.VerifyingKey.verify_pss_sha256
   step with new_public_spec h
   exact verify_pss_core_spec (sha256_hashSpec hb) sha256_ctx_new_spec (by decide) maxInput_ge hb.held key
@@ -919,12 +959,12 @@ theorem verify_pss_sha256_spec (h : Runs) (hb : Sha256Blocks) (key : high.rsa.Ve
 
 /-- RSASSA-PSS-VERIFY with SHA-384 and MGF1 with SHA-384. -/
 theorem verify_pss_sha384_spec (h : Runs) (hs : RunsSha512) (key : high.rsa.VerifyingKey)
-    (hinv : PubKeyInv key) (hP : MontProducts key.n.used.val) (hifma : IfmaCheckReturns) (salt : Option high.rsa.PssSalt)
+    (hinv : PubKeyInv key) (hP : MontProducts key.nInt.used.val) (hifma : IfmaCheckReturns) (salt : Option high.rsa.PssSalt)
     (signature message : Slice U8) (hm : message.length ≤ maxInput) :
     high.rsa.VerifyingKey.verify_pss_sha384 key salt signature message ⦃ r =>
-      r = .Ok () ↔ RsassaPss (wordsNat (lowWords key.n key.n.used)) key.e.val sha384Bytes 48
+      r = .Ok () ↔ RsassaPss (wordsNat (lowWords key.nInt key.nInt.used)) key.e.val sha384Bytes 48
         (bv message.val) (bv signature.val)
-        (salt.map (pssSaltLen (((wordsNat (lowWords key.n key.n.used)).size - 1 + 7) / 8) 48)) ⦄ := by
+        (salt.map (pssSaltLen (((wordsNat (lowWords key.nInt key.nInt.used)).size - 1 + 7) / 8) 48)) ⦄ := by
   unfold high.rsa.VerifyingKey.verify_pss_sha384
   step with new_public_spec h
   exact verify_pss_core_spec (sha384_hashSpec hs) sha384_ctx_new_spec (by decide) maxInput_ge hs.held key
@@ -932,12 +972,12 @@ theorem verify_pss_sha384_spec (h : Runs) (hs : RunsSha512) (key : high.rsa.Veri
 
 /-- RSASSA-PSS-VERIFY with SHA-512 and MGF1 with SHA-512. -/
 theorem verify_pss_sha512_spec (h : Runs) (hs : RunsSha512) (key : high.rsa.VerifyingKey)
-    (hinv : PubKeyInv key) (hP : MontProducts key.n.used.val) (hifma : IfmaCheckReturns) (salt : Option high.rsa.PssSalt)
+    (hinv : PubKeyInv key) (hP : MontProducts key.nInt.used.val) (hifma : IfmaCheckReturns) (salt : Option high.rsa.PssSalt)
     (signature message : Slice U8) (hm : message.length ≤ maxInput) :
     high.rsa.VerifyingKey.verify_pss_sha512 key salt signature message ⦃ r =>
-      r = .Ok () ↔ RsassaPss (wordsNat (lowWords key.n key.n.used)) key.e.val sha512Bytes 64
+      r = .Ok () ↔ RsassaPss (wordsNat (lowWords key.nInt key.nInt.used)) key.e.val sha512Bytes 64
         (bv message.val) (bv signature.val)
-        (salt.map (pssSaltLen (((wordsNat (lowWords key.n key.n.used)).size - 1 + 7) / 8) 64)) ⦄ := by
+        (salt.map (pssSaltLen (((wordsNat (lowWords key.nInt key.nInt.used)).size - 1 + 7) / 8) 64)) ⦄ := by
   unfold high.rsa.VerifyingKey.verify_pss_sha512
   step with new_public_spec h
   exact verify_pss_core_spec (sha512_hashSpec hs) sha512_ctx_new_spec (by decide) maxInput_ge hs.held key

@@ -64,6 +64,28 @@ theorem trim_leading_zeroes_spec (bytes : Slice U8) :
       have : s.length = bytes.length - start.val := by scalar_tac
       omega
 
+/-- A big-endian number's parity is its last byte's. -/
+theorem beNat_mod_two (l : List U8) (hl : 0 < l.length) : beNat l % 2 = l[l.length - 1]!.val % 2 := by
+  induction l using List.reverseRecOn with
+  | nil => simp at hl
+  | append_singleton init x _ =>
+    rw [beNat_append]
+    have hx : (init ++ [x])[(init ++ [x]).length - 1]! = x := by simp
+    have h1 : beNat [x] = x.val := by simp [beNat, leNat]
+    rw [hx, h1, List.length_singleton, pow_one]
+    omega
+
+/-- A big-endian number is its first byte's times the rest's place value,
+plus the rest. -/
+theorem beNat_head (l : List U8) (hl : 0 < l.length) :
+    beNat l = l[0]!.val * 256 ^ (l.length - 1) + beNat l.tail := by
+  cases l with
+  | nil => simp at hl
+  | cons x t =>
+    have h := beNat_append [x] t
+    have h1 : beNat [x] = x.val := by simp [beNat, leNat]
+    simpa [h1] using h
+
 /-- A number whose first byte is nonzero is at least `256` to the rest's
 length. -/
 theorem beNat_ge_of_head (l : List U8) (h : 0 < l.length) (h0 : l[0]! ≠ 0#u8) :
@@ -292,107 +314,6 @@ theorem posint_from_bytes_spec (bytes : Slice U8) (hlen : beNat bytes.val < 2 ^ 
         calc 2 ^ (64 * (full.val - 1)) ≤ 2 ^ (8 * (b1.length - 1)) := Nat.pow_le_pow_right (by norm_num) (by omega)
           _ ≤ _ := this
 
-/-- `from_bytes` refuses a number of `2^8192` or more, too long for its
-words. -/
-theorem posint_from_bytes_long_spec (bytes : Slice U8) (hlen : 2 ^ 8192 ≤ beNat bytes.val) :
-    low.posint.PosInt.from_bytes 128#usize bytes ⦃ r => ∃ err, r = .Err err ⦄ := by
-  unfold low.posint.PosInt.from_bytes
-  step with trim_leading_zeroes_spec as ⟨b1, hb1v, hb1l, hb1h⟩
-  have : 1024 < b1.length := by
-    by_contra hc
-    have := beNat_lt_8192 b1.val (by have : b1.length = b1.val.length := rfl; omega)
-    omega
-  step*
-
-/-- `to_bytes`'s loop, with `i` words written at the back of `out`'s first
-`8 used` bytes: those bytes read as the low `i` words. -/
-theorem to_bytes_loop_spec {N : Usize} (words : Std.Array U64 N) (req : Usize) (out0 : Slice U8)
-    (iter : core.ops.range.Range Usize) (hreq : req.val = 8 * iter.end.val) (hlen : out0.length = req.val)
-    (hN : iter.end.val ≤ N.val) (hstart : iter.start.val ≤ iter.end.val) (out : Slice U8)
-    (hinv : out.length = req.val ∧ ∃ L : List U8, L.length = 8 * iter.start.val ∧
-      out.val = out0.val.take (req.val - 8 * iter.start.val) ++ L ∧
-      beNat L = wordsNat (words.val.take iter.start.val)) :
-    low.posint.PosInt.to_bytes_loop iter words req out ⦃ o =>
-      o.length = req.val ∧ beNat o.val = wordsNat (words.val.take iter.end.val) ⦄ := by
-  unfold low.posint.PosInt.to_bytes_loop
-  apply loop.spec_decr_nat (fun x => x.1.end.val - x.1.start.val)
-    (fun x : core.ops.range.Range Usize × Slice U8 => x.1.end = iter.end ∧ x.1.start.val ≤ x.1.end.val ∧
-      x.2.length = req.val ∧ ∃ L : List U8, L.length = 8 * x.1.start.val ∧
-      x.2.val = out0.val.take (req.val - 8 * x.1.start.val) ++ L ∧
-      beNat L = wordsNat (words.val.take x.1.start.val))
-  · rintro ⟨it, o⟩ ⟨he, hs, hol, L, hL, ho, hLv⟩
-    simp only at he hs hol hL ho hLv
-    have h2 : it.end.val = iter.end.val := by rw [he]
-    unfold low.posint.PosInt.to_bytes_loop.body
-    step as ⟨op, iter1, hop, hend1⟩
-    cases op with
-    | none =>
-      have : it.start.val = iter.end.val := by
-        split at hop
-        · simp at hop
-        · omega
-      rw [this] at hLv hL ho
-      simp only [WP.spec_ok]
-      refine ⟨hol, ?_⟩
-      rw [ho, show req.val - 8 * iter.end.val = 0 by omega]
-      simpa using hLv
-    | some i =>
-      have hlt : it.start.val < it.end.val := by
-        by_contra hc; simp [hc] at hop
-      simp only [hlt, ↓reduceIte, Option.some.injEq] at hop
-      obtain ⟨rfl, hst⟩ := hop
-      have h3 : iter1.end.val = it.end.val := by rw [hend1]
-      have hwl : words.val.length = N.val := by simp
-      have hoL : o.length = o.val.length := rfl
-      have h0L : out0.length = out0.val.length := rfl
-      step as ⟨i1, hi1⟩
-      step as ⟨e, he1⟩
-      step as ⟨i2, hi2⟩
-      step as ⟨s, back, hs1, hs2, hback⟩
-      step as ⟨w, hw⟩
-      step as ⟨a1, ha1⟩
-      step as ⟨s1, hs1v⟩
-      step as ⟨s2, hs2v⟩
-      have hbl : s1.val.length = 8 := by simp [hs1v, ha1]
-      have hs1' : s1.val = w.bv.toBEBytes.map (@UScalar.mk UScalarTy.U8) := by simp [hs1v, ha1]
-      refine ⟨by rw [hend1, he], by omega, by simp [hback, hs2v]; omega,
-        ⟨s1.val ++ L, by simp [hbl, hL, hst]; ring, ?_, ?_⟩, by omega⟩
-      · rw [hback, hs2v]
-        rw [Slice.setSlice!_val]
-        have hsplit := take_eq_take_append_slice out0.val i2.val e.val (by omega)
-        have hA : (out0.val.take i2.val).length = i2.val := by simp; omega
-        have hset := setSlice!_append (out0.val.take i2.val) (out0.val.slice i2.val e.val) L s1.val
-          (by rw [hbl, length_slice _ _ _ (by omega)]; omega)
-        rw [hA] at hset
-        rw [ho, show req.val - 8 * it.start.val = e.val by omega, hsplit, hset, hst,
-          show req.val - 8 * (it.start.val + 1) = i2.val by omega]
-        simp
-      · rw [beNat_append, hLv, hL, hst, List.take_add_one, wordsNat_append,
-          List.getElem?_eq_getElem (by omega)]
-        rw [hs1', beNat_toBEBytes, hw]
-        simp [wordsNat, List.length_take, hwl, show min it.start.val N.val = it.start.val by omega]
-        rw [show (256 : Nat) ^ (8 * it.start.val) = 2 ^ (64 * it.start.val) by
-          rw [show (256 : Nat) = 2 ^ 8 by norm_num, ← pow_mul]; ring_nf]
-        ring
-  · exact ⟨rfl, hstart, hinv⟩
-
-/-- `to_bytes` writes a number of at most `N` words as `8 used` big-endian
-bytes, given room for them. -/
-theorem to_bytes_spec {N : Usize} (p : low.posint.PosInt N) (out : Slice U8) (hN : p.used.val ≤ N.val)
-    (hlen : 8 * p.used.val ≤ out.length) :
-    low.posint.PosInt.to_bytes p out ⦃ r _ => ∃ s, r = .Ok s ∧ s.length = 8 * p.used.val ∧
-      beNat s.val = wordsNat (p.words.val.take p.used.val) ⦄ := by
-  unfold low.posint.PosInt.to_bytes
-  step as ⟨req, hreq⟩
-  have hle : req ≤ out.length := by scalar_tac
-  simp only [core.slice.Slice.get_mut, core.slice.index.SliceIndexRangeToUsizeSlice.get_mut, hle, ↓reduceIte]
-  have hl0 : (Slice.from (out.val.slice 0 req.val) (by scalar_tac) : Slice U8).length = req.val := by
-    simp [Slice.length]; scalar_tac
-  step with to_bytes_loop_spec p.words req _ { start := 0#usize, «end» := p.used } (by simp [hreq]; ring) hl0
-    (by simpa using hN) (by simp) _ ⟨hl0, [], by simp, by simp, by simp [beNat, leNat, wordsNat_nil]⟩
-    as ⟨o, hol, hov⟩
-  exact ⟨o, rfl, by omega, hov⟩
-
 theorem usize_saturating_sub_val (x y : Usize) :
     (core.num.Usize.saturating_sub x y).val = x.val - y.val := by
   have := x.hBounds
@@ -400,145 +321,6 @@ theorem usize_saturating_sub_val (x y : Usize) :
   apply Nat.mod_eq_of_lt
   simp only [UScalar.val] at this
   omega
-
-theorem beNat_pos (l : List U8) (h : ∃ x ∈ l, x ≠ 0#u8) : 0 < beNat l := by
-  induction l with
-  | nil => simp at h
-  | cons a t ih =>
-    rw [show a :: t = [a] ++ t from rfl, beNat_append]
-    by_cases ha : a = 0#u8
-    · have : ∃ x ∈ t, x ≠ 0#u8 := by
-        obtain ⟨x, hx, hx0⟩ := h
-        simp at hx; rcases hx with rfl | hx
-        · exact absurd ha hx0
-        · exact ⟨x, hx, hx0⟩
-      have := ih this; positivity
-    · have : 0 < a.val := by
-        rcases Nat.eq_zero_or_pos a.val with h0 | h0
-        · exact absurd (by simpa [UScalar.eq_equiv] using h0) ha
-        · exact h0
-      have : beNat [a] = a.val := by simp [beNat, leNat]
-      have : 0 < 256 ^ t.length := by positivity
-      nlinarith
-
-/-- `i2osp`'s loop: whether the excess bytes read so far are all zero. -/
-theorem i2osp_loop_spec (excess : Slice U8) (iter : core.ops.range.Range Usize)
-    (hend : iter.end.val = excess.length) (hstart : iter.start.val ≤ iter.end.val) (any : U8)
-    (hany : any.val = 0 ↔ ∀ x ∈ excess.val.take iter.start.val, x = 0#u8) :
-    high.rsa.i2osp_loop iter excess any ⦃ a => a.val = 0 ↔ ∀ x ∈ excess.val, x = 0#u8 ⦄ := by
-  unfold high.rsa.i2osp_loop
-  apply loop.spec_decr_nat (fun x => x.1.end.val - x.1.start.val)
-    (fun x : core.ops.range.Range Usize × U8 => x.1.end = iter.end ∧ x.1.start.val ≤ x.1.end.val ∧
-      (x.2.val = 0 ↔ ∀ y ∈ excess.val.take x.1.start.val, y = 0#u8))
-  · rintro ⟨it, a⟩ ⟨he, hs, ha⟩
-    simp only at he hs ha
-    have h2 : it.end.val = iter.end.val := by rw [he]
-    have hbL : excess.length = excess.val.length := rfl
-    unfold high.rsa.i2osp_loop.body
-    step as ⟨o, iter1, ho, hend1⟩
-    cases o with
-    | none =>
-      have : it.start.val = excess.length := by
-        split at ho
-        · simp at ho
-        · omega
-      simp only [WP.spec_ok]
-      rw [ha, this, hbL, List.take_length]
-    | some i =>
-      have hlt : it.start.val < it.end.val := by
-        by_contra hc; simp [hc] at ho
-      simp only [hlt, ↓reduceIte, Option.some.injEq] at ho
-      obtain ⟨rfl, hst⟩ := ho
-      have h3 : iter1.end.val = it.end.val := by rw [hend1]
-      step as ⟨b, hb⟩
-      step as ⟨a1, ha1⟩
-      refine ⟨by rw [hend1, he], by omega, ?_, by omega⟩
-      rw [ha1, UScalar.val_or, Nat.or_eq_zero_iff, ha, hst, List.take_add_one,
-        List.getElem?_eq_getElem (by omega)]
-      simp only [Option.toList_some, List.mem_append, List.mem_singleton]
-      constructor
-      · rintro ⟨h1, h2⟩ y (hy | rfl)
-        · exact h1 y hy
-        · rw [← hb]; simpa [UScalar.eq_equiv] using h2
-      · intro h
-        refine ⟨fun y hy => h y (Or.inl hy), ?_⟩
-        have := h _ (Or.inr rfl)
-        rw [← hb] at this
-        simpa [UScalar.eq_equiv] using this
-  · exact ⟨rfl, hstart, hany⟩
-
-/-- I2OSP: `i2osp` writes `x` to all of `out` if it fits in that many bytes,
-and refuses it otherwise. -/
-theorem i2osp_spec (x : RsaInt) (out : Slice U8) (hu : x.used.val ≤ 128) :
-    high.rsa.i2osp x out ⦃ r out' =>
-      (wordsNat (lowWords x x.used) < 256 ^ out.length →
-        r = .Ok () ∧ out'.length = out.length ∧ beNat out'.val = wordsNat (lowWords x x.used)) ∧
-      (256 ^ out.length ≤ wordsNat (lowWords x x.used) → r = .Err .WrongLength) ⦄ := by
-  unfold high.rsa.i2osp
-  step as ⟨s, _p, hs⟩
-  have hsl : s.length = 1024 := by
-    simp only [Slice.length, hs, Array.repeat_val, List.length_replicate]; rfl
-  step with to_bytes_spec x s (by simpa using hu) (by omega) as ⟨r, _q, val, hr, hvl, hvv⟩
-  subst hr
-  simp only [core.result.Result.Insts.CoreOpsTry.branch]
-  have hsat := usize_saturating_sub_val val.len out.len
-  have hvL : val.length = val.val.length := rfl
-  have hoL : out.length = out.val.length := rfl
-  simp only [lift]
-  step as ⟨excess, bytes1, hel, hbl, hev, hbv⟩
-  · rw [hsat]; simp
-  rw [hsat] at hel hbl hev hbv
-  simp only [Slice.len_val] at hel hbl hev hbv
-  step with i2osp_loop_spec excess { start := 0#usize, «end» := excess.len } (by simp) (by simp)
-    0#u8 (by simp) as ⟨any, hany⟩
-  simp only [low.ct.into_public, bind_ok]
-  have hX : wordsNat (lowWords x x.used) = beNat val.val := by rw [hvv]; rfl
-  rw [hX]
-  have hsplit : beNat val.val = beNat excess.val * 256 ^ bytes1.length + beNat bytes1.val := by
-    rw [← beNat_append, hev, hbv, List.take_append_drop]
-  have hbl' : bytes1.length = min val.length out.length := by rw [hbl]; omega
-  split
-  · rename_i hne
-    simp only [WP.spec_ok]
-    have hne' : any.val ≠ 0 := by
-      intro h0
-      have : any = 0#u8 := by rw [UScalar.eq_equiv]; simpa using h0
-      simp [this] at hne
-    have hnz : ∃ y ∈ excess.val, y ≠ 0#u8 := by
-      by_contra hc; push_neg at hc; exact hne' (hany.mpr hc)
-    have hpos := beNat_pos _ hnz
-    have hbo : bytes1.length = out.length := by
-      have : 0 < excess.val.length := by
-        obtain ⟨y, hy, _⟩ := hnz; exact List.length_pos_of_mem hy
-      have : excess.length = excess.val.length := rfl
-      omega
-    refine ⟨fun hlt => ?_, fun _ => rfl⟩
-    exfalso
-    rw [hsplit, hbo] at hlt
-    have := Nat.mul_le_mul_right (256 ^ out.length) hpos
-    omega
-  · rename_i heq
-    have hz : any.val = 0 := by simpa [UScalar.eq_equiv] using heq
-    have hall := hany.mp hz
-    have hex0 : beNat excess.val = 0 := beNat_zeros _ hall
-    have hlt : beNat val.val < 256 ^ out.length := by
-      rw [hsplit, hex0, zero_mul, zero_add]
-      calc beNat bytes1.val < 256 ^ bytes1.val.length := beNat_lt _
-        _ ≤ 256 ^ out.length := Nat.pow_le_pow_right (by norm_num) (by
-          have : bytes1.length = bytes1.val.length := rfl; omega)
-    step as ⟨i7, hi7⟩
-    step as ⟨zv, vs, bk, hz1, hz2, hz3, hz4, hback⟩
-    step as ⟨zeroes1, hzl, hzv⟩
-    · simp
-    have hb7 : bytes1.length = out.length - i7.val := by
-      have : bytes1.len.val = bytes1.length := rfl
-      have : out.len.val = out.length := rfl
-      omega
-    step as ⟨value1, hval1⟩
-    have hbk := hback zeroes1 value1 (by rw [hzl, hz1]) (by rw [hval1, hb7])
-    refine ⟨fun _ => ⟨hbk.2, ?_⟩, fun hge => absurd hlt (by omega)⟩
-    rw [hbk.1, hzv, hval1, beNat_append, beNat_zeros _ (by simp), zero_mul, zero_add, hsplit, hex0,
-      zero_mul, zero_add]
 
 /-- I2OSP writes a number as the bytes it was read from. -/
 theorem i2osp_beNat (L : List U8) : i2osp (beNat L) L.length = some (bv L) := by

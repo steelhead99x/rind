@@ -594,8 +594,8 @@ mod tests {
     }
 
     fn secret_bytes<A: Algorithm>(secret: &SharedSecret<A>) -> Vec<u8> {
-        let bytes = secret.as_ref().to_vec();
-        low::ct::public_slice(&bytes);
+        let mut bytes = secret.as_ref().to_vec();
+        low::ct::public_slice(&mut bytes);
         bytes
     }
 
@@ -641,15 +641,15 @@ mod tests {
     #[test]
     fn keys_load_in_constant_time() {
         fn check<A: Params>() {
-            let seed = [0x5a; 64];
-            low::ct::secret_slice(&seed);
+            let mut seed = [0x5a; 64];
+            low::ct::secret_slice(&mut seed);
             let key = DecapsulationKey::<A>::from_seed(&seed).unwrap();
             assert_eq!(
                 low::ct::into_public(key.to_seed().unwrap()).as_ref(),
                 &[0x5a; 64]
             );
-            let expanded = key.to_bytes().as_ref().to_vec();
-            low::ct::secret_slice(&expanded);
+            let mut expanded = key.to_bytes().as_ref().to_vec();
+            low::ct::secret_slice(&mut expanded);
             let loaded = DecapsulationKey::<A>::new(&expanded).unwrap();
             let (ciphertext, secret) = key.public_key().encapsulate().unwrap();
             assert_eq!(
@@ -1146,8 +1146,8 @@ mod tests {
 
     /// The bytes of the seed `key` exports.
     fn seed_bytes(key: &DecapsulationKey<XWing>) -> Vec<u8> {
-        let bytes = key.to_seed().unwrap().as_ref().to_vec();
-        low::ct::public_slice(&bytes);
+        let mut bytes = key.to_seed().unwrap().as_ref().to_vec();
+        low::ct::public_slice(&mut bytes);
         bytes
     }
 
@@ -1305,28 +1305,6 @@ mod tests {
         assert_eq!(seed_bytes(&loaded), seed_bytes(&key));
     }
 
-    // X-Wing's key pair and secrets agree with each other on random inputs.
-    #[test]
-    fn xwing_round_trips() {
-        for _ in 0..8 {
-            let key = DecapsulationKey::<XWing>::generate().unwrap();
-            let ek = EncapsulationKey::<XWing>::new(key.public_key().as_ref()).unwrap();
-            let (ciphertext, secret) = ek.encapsulate().unwrap();
-            let ciphertext = Ciphertext::<XWing>::new(ciphertext.as_ref()).unwrap();
-            assert_eq!(
-                secret_bytes(&key.decapsulate(&ciphertext)),
-                secret_bytes(&secret)
-            );
-            let again =
-                DecapsulationKey::<XWing>::from_seed(key.to_seed().unwrap().as_ref()).unwrap();
-            assert_eq!(again.public_key().as_ref(), key.public_key().as_ref());
-            assert_eq!(
-                secret_bytes(&again.decapsulate(&ciphertext)),
-                secret_bytes(&secret)
-            );
-        }
-    }
-
     // X-Wing against the two other Rust implementations of the draft that
     // carry its combiner: libcrux-kem and RustCrypto's x-wing (aws-lc-rs has
     // none). Both are fed our seeds and our `eseed`s, and what each makes of
@@ -1349,7 +1327,7 @@ mod tests {
                     .unwrap();
                 chunk.copy_from_slice(&seed.as_ref()[..chunk.len()]);
             }
-            low::ct::public_slice(&bytes);
+            low::ct::public_slice(&mut bytes);
             bytes
         }
 

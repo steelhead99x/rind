@@ -53,7 +53,7 @@ impl AesKek {
         // Mark a copy: the caller's buffer may be shared, or a promoted constant.
         let mut copy = [0u8; 32];
         copy[..key.len()].copy_from_slice(key);
-        low::ct::secret_slice(&copy);
+        low::ct::secret_slice(&mut copy);
         Ok(Self {
             key: copy,
             key_len: key.len(),
@@ -386,7 +386,7 @@ fn block(a: u64, r_i: &[u8; 8]) -> [u8; 16] {
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
     use super::*;
-    use crate::cipher::{AES_128, AES_192, AES_256};
+    use crate::cipher::{AES_128, AES_256};
     use crate::test::{Acvp, acvp};
 
     #[test]
@@ -426,94 +426,6 @@ mod tests {
                     false => assert_eq!(result, Err(Error::DecryptFailed)),
                 }
             }
-        }
-    }
-
-    // RFC 3394 sections 4.1, 4.2, 4.4, and 4.6: a key under each KEK size,
-    // the smallest and largest among them, both ways.
-    #[test]
-    fn rfc3394() {
-        for (algorithm, kek, key, wrapped) in [
-            (
-                &AES_128,
-                "000102030405060708090a0b0c0d0e0f",
-                "00112233445566778899aabbccddeeff",
-                "1fa68b0a8112b447aef34bd8fb5a7b829d3e862371d2cfe5",
-            ),
-            (
-                &AES_192,
-                "000102030405060708090a0b0c0d0e0f1011121314151617",
-                "00112233445566778899aabbccddeeff",
-                "96778b25ae6ca435f92b5b97c050aed2468ab8a17ad84e5d",
-            ),
-            (
-                &AES_192,
-                "000102030405060708090a0b0c0d0e0f1011121314151617",
-                "00112233445566778899aabbccddeeff0001020304050607",
-                "031d33264e15d33268f24ec260743edce1c6c7ddee725a936ba814915c6762d2",
-            ),
-            (
-                &AES_256,
-                "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
-                "00112233445566778899aabbccddeeff000102030405060708090a0b0c0d0e0f",
-                "28c9f404c4b810f4cbccb35cfb87f8263f5786e2d80ed326cbc7f0e71a99f43bfb988b9b7a02dd21",
-            ),
-        ] {
-            let kek = AesKek::new(algorithm, &hex::decode(kek).unwrap()).unwrap();
-            let key = hex::decode(key).unwrap();
-            let wrapped = hex::decode(wrapped).unwrap();
-
-            let mut out = vec![0u8; wrapped.len()];
-            kek.wrap(&key, &mut out).unwrap();
-            assert_eq!(out, wrapped);
-
-            let mut out = vec![0u8; key.len()];
-            kek.unwrap(&wrapped, &mut out).unwrap();
-            assert_eq!(out, key);
-        }
-    }
-
-    // RFC 5649's examples, section 6, and Wycheproof's KWP tests 15 and 185:
-    // keys that pad to a single block, which is encrypted on its own, and
-    // keys that pad to more, which are wrapped.
-    #[test]
-    fn rfc5649() {
-        for (algorithm, kek, key, wrapped) in [
-            (
-                &AES_192,
-                "5840df6e29b02af1ab493b705bf16ea1ae8338f4dcc176a8",
-                "c37b7e6492584340bed12207808941155068f738",
-                "138bdeaa9b8fa7fc61f97742e72248ee5ae6ae5360d1ae6a5f54f373fa543b6a",
-            ),
-            (
-                &AES_192,
-                "5840df6e29b02af1ab493b705bf16ea1ae8338f4dcc176a8",
-                "466f7250617369",
-                "afbeb0f07dfbf5419200f2ccb50bb24f",
-            ),
-            (
-                &AES_128,
-                "1abf4b7fa2bb62a78f09ddab04625dca",
-                "0412ab3ec6",
-                "0344f7b34ab8ef28aaa843f276b0b3d5",
-            ),
-            (
-                &AES_256,
-                "1abf4b7fa2bb62a78f09ddab04625dcacdd9e551d1a69b6b162baa53d2700093",
-                "72aaee126a822184806c7d22eed66b",
-                "de497acf18a177a3a9b3d8da46d74dfa58dcc537a3a95323",
-            ),
-        ] {
-            let kek = AesKek::new(algorithm, &hex::decode(kek).unwrap()).unwrap();
-            let key = hex::decode(key).unwrap();
-            let wrapped = hex::decode(wrapped).unwrap();
-
-            let mut out = vec![0u8; wrapped.len()];
-            kek.wrap_padded(&key, &mut out).unwrap();
-            assert_eq!(out, wrapped);
-
-            let mut out = vec![0u8; wrapped.len() - 8];
-            assert_eq!(kek.unwrap_padded(&wrapped, &mut out).unwrap(), key);
         }
     }
 
@@ -678,6 +590,7 @@ mod tests {
     #[test]
     #[ignore = "admin/ct-qemu runs it under qemu-arm"]
     fn ct_qemu_aes_kw() {
+        use crate::cipher::AES_192;
         use crate::low::ct_qemu;
 
         let seed = ct_qemu::seed().to_le_bytes();

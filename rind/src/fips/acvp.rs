@@ -17,7 +17,7 @@ use crate::low::Entry;
 use crate::mid::mldsa::{self, KeyPair};
 use crate::mid::mlkem::{Ciphertext, DecapKey, EncapKey, FixedArray, Message, Params};
 use crate::mid::sha3::Sha3_256Context;
-use crate::mid::util::Array as _;
+use crate::mid::util::ByteArray as _;
 
 /// An ML-KEM parameter set, [`crate::kem::MlKem512`], [`crate::kem::MlKem768`],
 /// or [`crate::kem::MlKem1024`]: the sets the ML-KEM functions below take.
@@ -199,7 +199,7 @@ pub fn ml_dsa_sign<P: ParameterSet>(
 ) -> Result<P::Signature, Error> {
     let _entry = Entry::new_secret();
     let (key, _) = KeyPair::<P>::from_secret_key(sk)?;
-    let mu = message.mu(key.tr())?;
+    let mu = message.mu(&key.tr())?;
     key.sign_internal(&mu, rnd)
 }
 

@@ -16,6 +16,6 @@ proofs. m2 holds work that
 follows that release: the API audit's fixes, adoption beyond MoQ, and the
 checks, measurements, and proof groundwork that keep rind correct and fast.
 m3 holds work deferred by priority or waiting on the outside world. m4 holds
-long-term work: C and regulated deployments, the other post-quantum and
+long-term work: C deployments, the other post-quantum and
 protocol building blocks, and a proof of every hot path. m5 holds the cold tiers'
-proofs.
+proofs, the parked FIPS 140-3 module, and offering rind's changes upstream.

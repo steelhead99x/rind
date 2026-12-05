@@ -196,7 +196,7 @@ pub(super) fn as_bytes_mut(words: &mut [u64; 4]) -> *mut [u8; 32] {
 
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
-mod tests {
+pub(super) mod tests {
     use super::super::adx_mux::tests::Rng;
     use super::super::ct_sde;
     use super::*;
@@ -216,7 +216,7 @@ mod tests {
 
     /// `2^255 - 19 + d`, the non-canonical encodings of `d`, and with the
     /// top bit, which X25519 masks, set too.
-    fn p_plus(d: u64, top: bool) -> [u64; 4] {
+    pub(in crate::low::x86_64) fn p_plus(d: u64, top: bool) -> [u64; 4] {
         [
             0xffff_ffff_ffff_ffed + d,
             !0,

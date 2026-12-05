@@ -96,7 +96,9 @@ libcrux <https://github.com/cryspen/libcrux>
 HACL* <https://github.com/hacl-star/hacl-star>, through libcrux
 
   What: rind/src/low/arm/chacha20.rs, the ChaCha20 block function that
-  libcrux-chacha20poly1305 0.0.10 compiles from HACL*'s Hacl_Chacha20.
+  libcrux-chacha20poly1305 0.0.10 compiles from HACL*'s Hacl_Chacha20, and
+  rind/src/low/portable/mac_poly1305.rs, the streaming Poly1305 that
+  libcrux-poly1305 0.0.8 compiles from HACL*'s Hacl_MAC_Poly1305.
   Copyright (c) 2016-2022 INRIA, CMU and Microsoft Corporation
   Copyright (c) 2022-2023 HACL* Contributors
   Copyright 2023 Cryspen Sarl
@@ -192,10 +194,11 @@ aws-lc <https://github.com/aws/aws-lc>, from OpenSSL and BoringSSL
     Copyright (c) 2014, Google Inc.
     License: ISC.
 
-  - For x86_64, the chacha20_poly1305_open and _seal routines, the
-    poly_hash_ad_internal helper, the tables of chacha20_poly1305_x86_64,
-    and chacha20poly1305/, rind's structured copies of the AVX2 halves of
-    its _seal and _open routines with poly_hash_ad_internal inlined, and
+  - For x86_64, the tables of chacha20_poly1305_x86_64, the Linux text of
+    its chacha20_poly1305_open and _seal routines, which
+    admin/chacha20poly1305-x86/generate reads, its poly_hash_ad_internal
+    helper, and chacha20poly1305/, rind's structured copies of the AVX2 and
+    SSE4.1 halves of those routines with poly_hash_ad_internal inlined, and
     for aarch64 the table of chacha20_poly1305_armv8 and chacha20poly1305/,
     rind's structured copy of its chacha20_poly1305_open and _seal routines
     with poly_hash_ad_internal inlined (ChaCha20-Poly1305), which aws-lc takes
@@ -242,8 +245,9 @@ BoringSSL <https://boringssl.googlesource.com/boringssl>
   from its pregenerated gen/bcm/aes-gcm-avx2-x86_64 and
   aes-gcm-avx512-x86_64, the AVX-512 one based on aes-gcm-avx10-x86_64.S
   from Linux, and rind/src/low/x86_64/aes_gcm_vaes/, rind's structured
-  copies of the former's aes_gcm_enc_update_vaes_avx2 and
-  aes_gcm_dec_update_vaes_avx2; for 32-bit ARM, X25519 on NEON from
+  copies of their aes_gcm_enc_update_vaes_avx2, aes_gcm_dec_update_vaes_avx2,
+  aes_gcm_enc_update_vaes_avx512, and aes_gcm_dec_update_vaes_avx512; for
+  32-bit ARM, X25519 on NEON from
   crypto/curve25519/asm/x25519-asm-arm.S, which BoringSSL took from
   crypto_scalarmult/curve25519/neon2/scalarmult.s in SUPERCOP 20141124
   <https://bench.cr.yp.to/supercop.html>, which is public domain.
@@ -281,13 +285,22 @@ curve25519-dalek <https://github.com/dalek-cryptography/curve25519-dalek>
   Copyright (c) 2025-2026 The Beneficial AI Foundation. All rights reserved.
   License: BSD-3-Clause.
 
+ref-impl-simulation <https://github.com/Beneficial-AI-Foundation/ref-impl-simulation>
+
+  What: proofs/Rind/Edwards.lean, the twisted Edwards group law from its
+  shared/dalek/lean/DalekSim/Edwards.lean at commit
+  b02b07f8e613b129a9da18962d6a9c57252a1f09, without its edwards25519
+  section, for the Ed25519 proofs.
+  Copyright (c) 2026 The Beneficial AI Foundation
+  License: MIT.
+
 pyca/verified-garbage <https://github.com/pyca/verified-garbage>
 
   What: the files under rind/src/low/*/vg and rind/src/low/x86_64/avx_ifma,
   which admin/import-vg takes from the Rust that verified-garbage
   generates from its Lean sources (admin/avx-ifma/generate then
   re-encodes the four X25519 and Ed25519 files in avx_ifma from AVX-512
-  IFMA to VEX AVX-IFMA), at commit 0aa40d6c21fd02943fe5b38a5b69b6213d07764d:
+  IFMA to VEX AVX-IFMA), at commit 7768cb5e97290ca61f29e75e8f22f4b267023554:
   ChaCha20-Poly1305 on aarch64 with SVE2 and on x86_64 with AVX-512
   IFMA, and the ChaCha20 and Poly1305 routines it calls; ChaCha20 on x86_64 with AVX2 and with
   AVX-512 VL, and on aarch64 with NEON and with SVE2; X25519 and
@@ -311,19 +324,9 @@ pyca/verified-garbage <https://github.com/pyca/verified-garbage>
   point routines and tables they call.
   Copyright (c) Individual contributors.
   License: Apache-2.0 OR BSD-3-Clause, which the files keep.
-  At that commit, verified-garbage adapts some of its aarch64 code
-  from other sources, whose notices its Lean sources keep: P-256's
-  Montgomery square from p256-armv8-asm.pl (see OpenSSL; Copyright
-  2015-2020 The OpenSSL Project Authors, Apache-2.0 OR ISC); P-384's
-  Montgomery product and square from s2n-bignum's
-  bignum_montmul_p384_alt and bignum_montsqr_p384_alt (see s2n-bignum;
-  Copyright Amazon.com, Inc. or its affiliates, Apache-2.0 OR ISC OR
-  MIT-0); ML-KEM's NTT and inverse NTT from mlkem-native's (see
-  mlkem-native; Copyright (c) 2022 Arm Limited, Copyright (c) 2022
-  Hanno Becker, Copyright (c) 2023 Amin Abdulrahman, Matthias
-  Kannwischer, Copyright (c) The mlkem-native project authors,
-  Apache-2.0 OR ISC OR MIT); and its scalar Keccak-f's schedule
-  follows OpenSSL's keccak1600-armv8.pl.
+  At that commit, its x86_64 Keccak-f's rounds follow OpenSSL's
+  keccak1600-x86_64.pl, written by Andy Polyakov for CRYPTOGAMS (see
+  OpenSSL), which its Lean sources note.
 
   What: the Lean ISA models, the ML-KEM, SHA-3, SHA-512, X25519, Poly1305, and
   ChaCha20-Poly1305 specs, and the RSA, ChaCha20, Ed25519, P-256, P-384, and
@@ -339,6 +342,18 @@ pyca/verified-garbage <https://github.com/pyca/verified-garbage>
   Copyright (c) Individual contributors.
   License: Apache-2.0 OR BSD-3-Clause, taken under Apache-2.0.
   verified-garbage has no NOTICE file.
+
+Beneficial AI Foundation's elliptic-curve
+<https://github.com/Beneficial-AI-Foundation/elliptic-curve>
+
+  What: proofs/elliptic-curve, rind's fork of its Lean library of
+  elliptic curves, which the curve25519-dalek specs in
+  proofs/curve25519-dalek state X25519 and edwards25519 over, at the
+  commit its RIND.md names. Its files carry upstream's own copyright
+  headers but no SPDX comment; this entry names their license. The files
+  RIND.md lists as changed say so in their headers.
+  Copyright (c) 2026 The Beneficial AI Foundation. All rights reserved.
+  License: Apache-2.0. elliptic-curve has no NOTICE file.
 
 libsecp256k1 <https://github.com/bitcoin-core/secp256k1>
 
@@ -616,6 +631,7 @@ Copyright (c) 2022 Matthias Kannwischer
 Copyright (c) 2023 Amin Abdulrahman, Matthias Kannwischer
 Copyright (c) 2020 Peter Dettman
 Copyright (c) 2013 Pieter Wuille
+Copyright (c) 2026 The Beneficial AI Foundation
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
