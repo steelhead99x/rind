@@ -1,7 +1,9 @@
 //! RFC 9383's SPAKE2+-P256-SHA256-HKDF-SHA256-HMAC-SHA256, one row per step
 //! of an exchange: the prover's share, the verifier's share and
 //! confirmation, the prover's confirmation and key, and the verifier's key.
-//! The steps before each run untimed.
+//! The steps before each run untimed. `spake2plus_p256_exchange` times a
+//! whole exchange, from the prover's password scalars and the verifier's
+//! stored record to both keys.
 #[cfg(target_arch = "xtensa")]
 fn main() {}
 
@@ -276,6 +278,65 @@ mod spake2plus_p256_verifier_finish {
     #[bench(setup = rustcrypto_input)]
     fn rustcrypto((verifier, confirm_p): RustCryptoInput) -> impl Sized + use<> {
         verifier.finish(&confirm_p).unwrap()
+    }
+}
+
+/// A whole exchange: the prover's secrets from the password stretch and the
+/// verifier's record loaded from its stored bytes, then every step through
+/// both confirmations.
+#[cfg(not(target_arch = "xtensa"))]
+mod spake2plus_p256_exchange {
+    use swole::bench;
+
+    use super::*;
+
+    /// The verifier's stored record: `w0` and `L`.
+    type Rind = Dit<[u8; 65]>;
+
+    fn rind_input() -> Rind {
+        check_interop();
+        Dit::hold(record().l())
+    }
+
+    #[bench(setup = rind_input)]
+    fn rind(l: &Rind) {
+        let (share_p, prover) = ProverSecrets::new(&W0S, &W1S)
+            .unwrap()
+            .start(&RFC9383, &SESSION)
+            .unwrap();
+        let record = VerifierRecord::from_record(&W0S, &**l).unwrap();
+        let (share_v, confirm_v, verifier) = record.start(&RFC9383, &SESSION, &share_p).unwrap();
+        let (confirm_p, prover_key) = prover.finish(&share_v, &confirm_v).unwrap();
+        black_box((prover_key, verifier.finish(&confirm_p).unwrap()));
+    }
+
+    type RustCryptoInput = (Context<'static>, Vec<u8>);
+
+    fn rustcrypto_input() -> RustCryptoInput {
+        check_interop();
+        (
+            context(),
+            rustcrypto_secret()
+                .verifier_record()
+                .to_bytes()
+                .as_ref()
+                .to_vec(),
+        )
+    }
+
+    #[bench(setup = rustcrypto_input)]
+    fn rustcrypto((context, record): &RustCryptoInput) {
+        let secret = rustcrypto_secret();
+        let record = spake2plus::VerifierRecord::<P256Sha256>::from_bytes(record).unwrap();
+        let (prover, share_p) = Prover::start(&secret, context, &mut rng());
+        let (verifier, share_v) = Verifier::start(&record, context, &mut rng());
+        let (verifier, confirm_v) = verifier.receive(&share_p).unwrap();
+        let (confirm_p, prover_key) = prover
+            .receive(&share_v)
+            .unwrap()
+            .finish(&confirm_v)
+            .unwrap();
+        black_box((prover_key, verifier.finish(&confirm_p).unwrap()));
     }
 }
 

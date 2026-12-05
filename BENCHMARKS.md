@@ -112,7 +112,7 @@ Measured 2026-11-27 at [`c23c1a7e`](https://github.com/kixel-ai/rind/commit/c23c
 
 Timed on CPUs 14,15,30,31, two whole cores reserved for the run.
 
-Not timed on `nixos`: full handshake, X25519, every logical CPU, resumed handshake, X25519, every logical CPU, SHA-1, 64 B, SHA-1, 1350 B, SHA-1, 16 KB, MD5, 64 B, MD5, 1350 B, MD5, 16 KB, HMAC-SHA384, 64 B, HMAC-SHA384, 1350 B, HMAC-SHA512, 64 B, HMAC-SHA512, 1350 B, HKDF-SHA384 extract and expand, HKDF-SHA384 expand, HKDF-SHA512 extract and expand, HKDF-SHA512 expand, X-Wing key generation, X-Wing encapsulate, X-Wing decapsulate.
+Not timed on `nixos`: full handshake, X25519, every logical CPU, resumed handshake, X25519, every logical CPU, SHA-1, 64 B, SHA-1, 1350 B, SHA-1, 16 KB, MD5, 64 B, MD5, 1350 B, MD5, 16 KB, HMAC-SHA384, 64 B, HMAC-SHA384, 1350 B, HMAC-SHA512, 64 B, HMAC-SHA512, 1350 B, HKDF-SHA384 extract and expand, HKDF-SHA384 expand, HKDF-SHA512 extract and expand, HKDF-SHA512 expand, X-Wing key generation, X-Wing encapsulate, X-Wing decapsulate, SPAKE2+ P-256 exchange.
 
 <details>
 <summary>Times on nixos</summary>
@@ -244,6 +244,7 @@ Not timed on `nixos`: full handshake, X25519, every logical CPU, resumed handsha
 | SPAKE2+ P-256 verifier share and confirmation | 151.63 µs | - | - | 1.10 ms | - | - | - | - |
 | SPAKE2+ P-256 prover confirmation and key | 107.13 µs | - | - | 656.56 µs | - | - | - | - |
 | SPAKE2+ P-256 verifier key | 58 ns | - | - | 81 ns | - | - | - | - |
+| SPAKE2+ P-256 exchange | - | - | - | - | - | - | - | - |
 | Argon2id 16 MiB t=1 p=1 | 2.85 ms | - | - | 4.48 ms | - | - | 6.15 ms | - |
 | Argon2id 64 MiB t=3 p=4 | 83.67 ms | - | - | 107.04 ms | - | - | 135.32 ms | - |
 | SLH-DSA-SHA2-128s key generation | 8.89 ms | - | - | 17.85 ms | - | - | 30.18 ms | - |
@@ -264,7 +265,7 @@ Measured 2026-11-27 at [`a91db19e`](https://github.com/kixel-ai/rind/commit/a91d
 
 Timed on CPUs 6,7, two whole cores reserved for the run.
 
-Not timed on `desktop`: full handshake, X25519, every logical CPU, resumed handshake, X25519, every logical CPU, SHA-1, 64 B, SHA-1, 1350 B, SHA-1, 16 KB, MD5, 64 B, MD5, 1350 B, MD5, 16 KB, HMAC-SHA384, 64 B, HMAC-SHA384, 1350 B, HMAC-SHA512, 64 B, HMAC-SHA512, 1350 B, HKDF-SHA384 extract and expand, HKDF-SHA384 expand, HKDF-SHA512 extract and expand, HKDF-SHA512 expand, X-Wing key generation, X-Wing encapsulate, X-Wing decapsulate.
+Not timed on `desktop`: full handshake, X25519, every logical CPU, resumed handshake, X25519, every logical CPU, SHA-1, 64 B, SHA-1, 1350 B, SHA-1, 16 KB, MD5, 64 B, MD5, 1350 B, MD5, 16 KB, HMAC-SHA384, 64 B, HMAC-SHA384, 1350 B, HMAC-SHA512, 64 B, HMAC-SHA512, 1350 B, HKDF-SHA384 extract and expand, HKDF-SHA384 expand, HKDF-SHA512 extract and expand, HKDF-SHA512 expand, X-Wing key generation, X-Wing encapsulate, X-Wing decapsulate, SPAKE2+ P-256 exchange.
 
 <details>
 <summary>Times on desktop</summary>
@@ -396,6 +397,7 @@ Not timed on `desktop`: full handshake, X25519, every logical CPU, resumed hands
 | SPAKE2+ P-256 verifier share and confirmation | 107.44 µs | - | - | 489.99 µs | - | - | - | - |
 | SPAKE2+ P-256 prover confirmation and key | 76.22 µs | - | - | 292.87 µs | - | - | - | - |
 | SPAKE2+ P-256 verifier key | 43 ns | - | - | 58 ns | - | - | - | - |
+| SPAKE2+ P-256 exchange | - | - | - | - | - | - | - | - |
 | Argon2id 16 MiB t=1 p=1 | 2.45 ms | - | - | 3.99 ms | - | - | 7.11 ms | - |
 | Argon2id 64 MiB t=3 p=4 | 87.95 ms | - | - | 116.12 ms | - | - | 159.69 ms | - |
 | SLH-DSA-SHA2-128s key generation | 4.79 ms | - | - | 12.81 ms | - | - | 18.18 ms | - |
@@ -418,7 +420,7 @@ The maintainer's Fedora workstation, a Zen 5 AVX-512 host, so its table times ri
 
 Timed on CPUs 14,15,30,31, two whole cores reserved for the run.
 
-Not timed on `fedora`: full handshake, X25519, every logical CPU, resumed handshake, X25519, every logical CPU, SHA-1, 64 B, SHA-1, 1350 B, SHA-1, 16 KB, MD5, 64 B, MD5, 1350 B, MD5, 16 KB, HMAC-SHA384, 64 B, HMAC-SHA384, 1350 B, HMAC-SHA512, 64 B, HMAC-SHA512, 1350 B, HKDF-SHA384 extract and expand, HKDF-SHA384 expand, HKDF-SHA512 extract and expand, HKDF-SHA512 expand, X-Wing key generation, X-Wing encapsulate, X-Wing decapsulate.
+Not timed on `fedora`: full handshake, X25519, every logical CPU, resumed handshake, X25519, every logical CPU, SHA-1, 64 B, SHA-1, 1350 B, SHA-1, 16 KB, MD5, 64 B, MD5, 1350 B, MD5, 16 KB, HMAC-SHA384, 64 B, HMAC-SHA384, 1350 B, HMAC-SHA512, 64 B, HMAC-SHA512, 1350 B, HKDF-SHA384 extract and expand, HKDF-SHA384 expand, HKDF-SHA512 extract and expand, HKDF-SHA512 expand, X-Wing key generation, X-Wing encapsulate, X-Wing decapsulate, SPAKE2+ P-256 exchange.
 
 <details>
 <summary>Times on fedora</summary>
@@ -550,6 +552,7 @@ Not timed on `fedora`: full handshake, X25519, every logical CPU, resumed handsh
 | SPAKE2+ P-256 verifier share and confirmation | 103.31 µs | - | - | 573.91 µs | - | - | - | - |
 | SPAKE2+ P-256 prover confirmation and key | 73.89 µs | - | - | 347.58 µs | - | - | - | - |
 | SPAKE2+ P-256 verifier key | 41 ns | - | - | 70 ns | - | - | - | - |
+| SPAKE2+ P-256 exchange | - | - | - | - | - | - | - | - |
 | Argon2id 16 MiB t=1 p=1 | 2.56 ms | - | - | 3.94 ms | - | - | 4.86 ms | - |
 | Argon2id 64 MiB t=3 p=4 | 62.40 ms | - | - | 77.98 ms | - | - | 92.66 ms | - |
 | SLH-DSA-SHA2-128s key generation | 7.34 ms | - | - | 15.91 ms | - | - | 24.97 ms | - |
@@ -570,7 +573,7 @@ Measured 2026-11-26 at [`8656d89b`](https://github.com/kixel-ai/rind/commit/8656
 
 The maintainer's MacBook Air, in daily use. Its cores have DIT, and every rind row holds `rind::cpu::Dit::hold()` across calls, as MoQ does, so the rustls rows run rustls' own code with DIT on too. On every logical CPU, rind-rustls's handshakes gain less than aws-lc-rs's from the 6 efficiency cores: more of their time is multiplication-heavy assembly, which those cores run at 34-45% of a performance core's speed. The Air has no fan, so its performance cores slow within a minute there, giving those cores a larger share.
 
-Not timed on `kixtop`: SHA-1, 64 B, SHA-1, 1350 B, SHA-1, 16 KB, MD5, 64 B, MD5, 1350 B, MD5, 16 KB, HMAC-SHA384, 64 B, HMAC-SHA384, 1350 B, HMAC-SHA512, 64 B, HMAC-SHA512, 1350 B, HKDF-SHA384 extract and expand, HKDF-SHA384 expand, HKDF-SHA512 extract and expand, HKDF-SHA512 expand, X-Wing key generation, X-Wing encapsulate, X-Wing decapsulate.
+Not timed on `kixtop`: SHA-1, 64 B, SHA-1, 1350 B, SHA-1, 16 KB, MD5, 64 B, MD5, 1350 B, MD5, 16 KB, HMAC-SHA384, 64 B, HMAC-SHA384, 1350 B, HMAC-SHA512, 64 B, HMAC-SHA512, 1350 B, HKDF-SHA384 extract and expand, HKDF-SHA384 expand, HKDF-SHA512 extract and expand, HKDF-SHA512 expand, X-Wing key generation, X-Wing encapsulate, X-Wing decapsulate, SPAKE2+ P-256 exchange.
 
 rind-rustls on all 10 logical CPUs runs full handshakes at 5.1 times and resumed handshakes at 4.8 times its one-thread rate.
 
@@ -706,6 +709,7 @@ Setting DIT around each call, as rind does for a caller holding no `rind::cpu::D
 | SPAKE2+ P-256 verifier share and confirmation | 92.14 µs | - | - | 671.86 µs | - | - | - | - |
 | SPAKE2+ P-256 prover confirmation and key | 64.39 µs | - | - | 398.36 µs | - | - | - | - |
 | SPAKE2+ P-256 verifier key | 20 ns | - | - | 46 ns | - | - | - | - |
+| SPAKE2+ P-256 exchange | - | - | - | - | - | - | - | - |
 | Argon2id 16 MiB t=1 p=1 | 4.21 ms | - | - | 4.26 ms | - | - | 5.81 ms | - |
 | Argon2id 64 MiB t=3 p=4 | 66.44 ms | - | - | 66.27 ms | - | - | 84.56 ms | - |
 | SLH-DSA-SHA2-128s key generation | 7.56 ms | - | - | 12.20 ms | - | - | 17.10 ms | - |
@@ -738,7 +742,7 @@ The maintainer's Mac mini, the report's desktop Apple-silicon host beside `kixto
 
 Timed on CPUs 10,11,12,13,14, the fastest cores, while every other process of its user ran in macOS's background band, which keeps them off those cores: 1384 processes over the run.
 
-Not timed on `mini`: full handshake, X25519, every logical CPU, resumed handshake, X25519, every logical CPU, SHA-1, 64 B, SHA-1, 1350 B, SHA-1, 16 KB, MD5, 64 B, MD5, 1350 B, MD5, 16 KB, HMAC-SHA384, 64 B, HMAC-SHA384, 1350 B, HMAC-SHA512, 64 B, HMAC-SHA512, 1350 B, HKDF-SHA384 extract and expand, HKDF-SHA384 expand, HKDF-SHA512 extract and expand, HKDF-SHA512 expand, X-Wing key generation, X-Wing encapsulate, X-Wing decapsulate.
+Not timed on `mini`: full handshake, X25519, every logical CPU, resumed handshake, X25519, every logical CPU, SHA-1, 64 B, SHA-1, 1350 B, SHA-1, 16 KB, MD5, 64 B, MD5, 1350 B, MD5, 16 KB, HMAC-SHA384, 64 B, HMAC-SHA384, 1350 B, HMAC-SHA512, 64 B, HMAC-SHA512, 1350 B, HKDF-SHA384 extract and expand, HKDF-SHA384 expand, HKDF-SHA512 extract and expand, HKDF-SHA512 expand, X-Wing key generation, X-Wing encapsulate, X-Wing decapsulate, SPAKE2+ P-256 exchange.
 
 Setting DIT around each call, as rind does for a caller holding no `rind::cpu::Dit::hold()` guard, takes rind 42 ns to 63 ns more a call than holding it, in the 3 rows timed both ways short enough to show it: 32 B AEAD calls and a 64 B rustls record.
 
@@ -872,6 +876,7 @@ Setting DIT around each call, as rind does for a caller holding no `rind::cpu::D
 | SPAKE2+ P-256 verifier share and confirmation | 85.08 µs | - | - | 476.22 µs | - | - | - | - |
 | SPAKE2+ P-256 prover confirmation and key | 59.94 µs | - | - | 288.13 µs | - | - | - | - |
 | SPAKE2+ P-256 verifier key | 25 ns | - | - | 38 ns | - | - | - | - |
+| SPAKE2+ P-256 exchange | - | - | - | - | - | - | - | - |
 | Argon2id 16 MiB t=1 p=1 | 3.93 ms | - | - | 4.06 ms | - | - | 4.73 ms | - |
 | Argon2id 64 MiB t=3 p=4 | 60.87 ms | - | - | 63.13 ms | - | - | 69.49 ms | - |
 | SLH-DSA-SHA2-128s key generation | 6.84 ms | - | - | 10.09 ms | - | - | 15.83 ms | - |
@@ -902,7 +907,7 @@ Measured 2026-11-27 at [`8656d89b`](https://github.com/kixel-ai/rind/commit/8656
 
 OVH VPS in Virginia, 4 shared vCPUs: other tenants add noise that a dedicated host's times lack.
 
-Not timed on `ovh-iad`: SHA-1, 64 B, SHA-1, 1350 B, SHA-1, 16 KB, MD5, 64 B, MD5, 1350 B, MD5, 16 KB, HMAC-SHA384, 64 B, HMAC-SHA384, 1350 B, HMAC-SHA512, 64 B, HMAC-SHA512, 1350 B, HKDF-SHA384 extract and expand, HKDF-SHA384 expand, HKDF-SHA512 extract and expand, HKDF-SHA512 expand, X-Wing key generation, X-Wing encapsulate, X-Wing decapsulate.
+Not timed on `ovh-iad`: SHA-1, 64 B, SHA-1, 1350 B, SHA-1, 16 KB, MD5, 64 B, MD5, 1350 B, MD5, 16 KB, HMAC-SHA384, 64 B, HMAC-SHA384, 1350 B, HMAC-SHA512, 64 B, HMAC-SHA512, 1350 B, HKDF-SHA384 extract and expand, HKDF-SHA384 expand, HKDF-SHA512 extract and expand, HKDF-SHA512 expand, X-Wing key generation, X-Wing encapsulate, X-Wing decapsulate, SPAKE2+ P-256 exchange.
 
 rind-rustls on all 4 logical CPUs runs full handshakes at 3.5 times and resumed handshakes at 3.4 times its one-thread rate.
 
@@ -1038,6 +1043,7 @@ graviola isn't timed on `ovh-iad`: it requires ADX, which this CPU lacks.
 | SPAKE2+ P-256 verifier share and confirmation | 313.08 µs | - | - | 1.53 ms | - | - | - |
 | SPAKE2+ P-256 prover confirmation and key | 224.14 µs | - | - | 913.00 µs | - | - | - |
 | SPAKE2+ P-256 verifier key | 174 ns | - | - | 178 ns | - | - | - |
+| SPAKE2+ P-256 exchange | - | - | - | - | - | - | - |
 | Argon2id 16 MiB t=1 p=1 | 9.39 ms | - | - | 13.07 ms | - | 17.93 ms | - |
 | Argon2id 64 MiB t=3 p=4 | 164.23 ms | - | - | 216.33 ms | - | 265.35 ms | - |
 | SLH-DSA-SHA2-128s key generation | 27.06 ms | - | - | 123.27 ms | - | 158.04 ms | - |
@@ -1058,7 +1064,7 @@ Measured 2026-11-27 at [`8656d89b`](https://github.com/kixel-ai/rind/commit/8656
 
 OVH VPS in Oregon, 4 shared vCPUs: other tenants add noise that a dedicated host's times lack.
 
-Not timed on `ovh-sea`: SHA-1, 64 B, SHA-1, 1350 B, SHA-1, 16 KB, MD5, 64 B, MD5, 1350 B, MD5, 16 KB, HMAC-SHA384, 64 B, HMAC-SHA384, 1350 B, HMAC-SHA512, 64 B, HMAC-SHA512, 1350 B, HKDF-SHA384 extract and expand, HKDF-SHA384 expand, HKDF-SHA512 extract and expand, HKDF-SHA512 expand, X-Wing key generation, X-Wing encapsulate, X-Wing decapsulate.
+Not timed on `ovh-sea`: SHA-1, 64 B, SHA-1, 1350 B, SHA-1, 16 KB, MD5, 64 B, MD5, 1350 B, MD5, 16 KB, HMAC-SHA384, 64 B, HMAC-SHA384, 1350 B, HMAC-SHA512, 64 B, HMAC-SHA512, 1350 B, HKDF-SHA384 extract and expand, HKDF-SHA384 expand, HKDF-SHA512 extract and expand, HKDF-SHA512 expand, X-Wing key generation, X-Wing encapsulate, X-Wing decapsulate, SPAKE2+ P-256 exchange.
 
 rind-rustls on all 4 logical CPUs runs full handshakes at 3.8 times and resumed handshakes at 3.7 times its one-thread rate.
 
@@ -1194,6 +1200,7 @@ graviola isn't timed on `ovh-sea`: it requires ADX, which this CPU lacks.
 | SPAKE2+ P-256 verifier share and confirmation | 282.54 µs | - | - | 1.41 ms | - | - | - |
 | SPAKE2+ P-256 prover confirmation and key | 203.24 µs | - | - | 868.41 µs | - | - | - |
 | SPAKE2+ P-256 verifier key | 74 ns | - | - | 143 ns | - | - | - |
+| SPAKE2+ P-256 exchange | - | - | - | - | - | - | - |
 | Argon2id 16 MiB t=1 p=1 | 8.46 ms | - | - | 11.80 ms | - | 17.53 ms | - |
 | Argon2id 64 MiB t=3 p=4 | 161.02 ms | - | - | 201.74 ms | - | 253.69 ms | - |
 | SLH-DSA-SHA2-128s key generation | 24.97 ms | - | - | 120.00 ms | - | 145.18 ms | - |
@@ -1212,7 +1219,7 @@ graviola isn't timed on `ovh-sea`: it requires ADX, which this CPU lacks.
 
 Measured 2026-11-30 at [`958b6dd9`](https://github.com/kixel-ai/rind/commit/958b6dd92fbb118ac6c25df42d1c0052dd1771e1), on Oracle Linux Server 10.1 (Linux 6.12.0-202.76.4.2.el10uek.x86_64) with rustc 1.98.1 (48a229cea 2026-09-01).
 
-Not timed on `amd-ryzen-7-255`: P-256 ECDSA verify, DER signature, SHA-1, 64 B, SHA-1, 1350 B, SHA-1, 16 KB, MD5, 64 B, MD5, 1350 B, MD5, 16 KB, HMAC-SHA384, 64 B, HMAC-SHA384, 1350 B, HMAC-SHA512, 64 B, HMAC-SHA512, 1350 B, HKDF-SHA384 extract and expand, HKDF-SHA384 expand, HKDF-SHA512 extract and expand, HKDF-SHA512 expand, P-384 ECDSA verify, DER signature, P-521 ECDSA verify, DER signature.
+Not timed on `amd-ryzen-7-255`: P-256 ECDSA verify, DER signature, SHA-1, 64 B, SHA-1, 1350 B, SHA-1, 16 KB, MD5, 64 B, MD5, 1350 B, MD5, 16 KB, HMAC-SHA384, 64 B, HMAC-SHA384, 1350 B, HMAC-SHA512, 64 B, HMAC-SHA512, 1350 B, HKDF-SHA384 extract and expand, HKDF-SHA384 expand, HKDF-SHA512 extract and expand, HKDF-SHA512 expand, P-384 ECDSA verify, DER signature, P-521 ECDSA verify, DER signature, SPAKE2+ P-256 exchange.
 
 rind-rustls on all 16 logical CPUs runs full handshakes at 8.4 times and resumed handshakes at 7.1 times its one-thread rate.
 
@@ -1346,6 +1353,7 @@ rind-rustls on all 16 logical CPUs runs full handshakes at 8.4 times and resumed
 | SPAKE2+ P-256 verifier share and confirmation | 136.15 µs | - | - | 943.51 µs | - | - | - | - |
 | SPAKE2+ P-256 prover confirmation and key | 97.11 µs | - | - | 567.85 µs | - | - | - | - |
 | SPAKE2+ P-256 verifier key | 44 ns | - | - | 66 ns | - | - | - | - |
+| SPAKE2+ P-256 exchange | - | - | - | - | - | - | - | - |
 | Argon2id 16 MiB t=1 p=1 | 2.23 ms | - | - | 3.78 ms | - | - | 5.67 ms | - |
 | Argon2id 64 MiB t=3 p=4 | 43.97 ms | - | - | 64.57 ms | - | - | 85.37 ms | - |
 | SLH-DSA-SHA2-128s key generation | 7.96 ms | - | - | 22.87 ms | - | - | 26.01 ms | - |
@@ -1364,7 +1372,7 @@ rind-rustls on all 16 logical CPUs runs full handshakes at 8.4 times and resumed
 
 Measured 2026-11-30 at [`958b6dd9`](https://github.com/kixel-ai/rind/commit/958b6dd92fbb118ac6c25df42d1c0052dd1771e1), on Ubuntu 24.04.5 LTS (Linux 6.8.12-1021-tegra) with rustc 1.98.1 (48a229cea 2026-09-01).
 
-Not timed on `jetson-orin-nano`: P-256 ECDSA verify, DER signature, SHA-1, 64 B, SHA-1, 1350 B, SHA-1, 16 KB, MD5, 64 B, MD5, 1350 B, MD5, 16 KB, HMAC-SHA384, 64 B, HMAC-SHA384, 1350 B, HMAC-SHA512, 64 B, HMAC-SHA512, 1350 B, HKDF-SHA384 extract and expand, HKDF-SHA384 expand, HKDF-SHA512 extract and expand, HKDF-SHA512 expand, P-384 ECDSA verify, DER signature, P-521 ECDSA verify, DER signature.
+Not timed on `jetson-orin-nano`: P-256 ECDSA verify, DER signature, SHA-1, 64 B, SHA-1, 1350 B, SHA-1, 16 KB, MD5, 64 B, MD5, 1350 B, MD5, 16 KB, HMAC-SHA384, 64 B, HMAC-SHA384, 1350 B, HMAC-SHA512, 64 B, HMAC-SHA512, 1350 B, HKDF-SHA384 extract and expand, HKDF-SHA384 expand, HKDF-SHA512 extract and expand, HKDF-SHA512 expand, P-384 ECDSA verify, DER signature, P-521 ECDSA verify, DER signature, SPAKE2+ P-256 exchange.
 
 rind-rustls on all 6 logical CPUs runs full handshakes at 3.9 times and resumed handshakes at 5.0 times its one-thread rate.
 
@@ -1498,6 +1506,7 @@ rind-rustls on all 6 logical CPUs runs full handshakes at 3.9 times and resumed 
 | SPAKE2+ P-256 verifier share and confirmation | 446.74 µs | - | - | 2.73 ms | - | - | - | - |
 | SPAKE2+ P-256 prover confirmation and key | 316.15 µs | - | - | 1.64 ms | - | - | - | - |
 | SPAKE2+ P-256 verifier key | 147 ns | - | - | 210 ns | - | - | - | - |
+| SPAKE2+ P-256 exchange | - | - | - | - | - | - | - | - |
 | Argon2id 16 MiB t=1 p=1 | 15.11 ms | - | - | 16.25 ms | - | - | 19.58 ms | - |
 | Argon2id 64 MiB t=3 p=4 | 216.90 ms | - | - | 236.23 ms | - | - | 260.78 ms | - |
 | SLH-DSA-SHA2-128s key generation | 23.70 ms | - | - | 49.61 ms | - | - | 75.58 ms | - |

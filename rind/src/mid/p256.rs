@@ -14,6 +14,7 @@ pub(crate) mod hash_to_curve;
 // Visible to `low`: on x86_64, pyca/verified-garbage's `d·G` reads this table
 // too (admin/import-vg, `SHARED`).
 pub(crate) mod precomp;
+mod spake2plus_precomp;
 
 /// A P-256 public key.
 #[derive(Clone, Debug)]
@@ -717,6 +718,27 @@ impl AffineMontPoint {
         Self::from_xy(x.as_mont(), y.as_mont())
     }
 
+    /// `scalar * P`, by s2n-bignum's `p256_scalarmulbase` over `table`, P's
+    /// 6-bit table, as [`Self::base_multiply`] runs it over G's.
+    #[cfg(not(rind_backend = "x86_64"))]
+    #[expect(
+        clippy::unwrap_used,
+        reason = "Self::X is 0..4 and Self::Y 4..8, so each slice of `xy` is 4 limbs"
+    )]
+    fn fixed_multiply(table: &BlockTable, scalar: &Scalar) -> Self {
+        let mut xy = [0; 8];
+        low::p256_scalarmulbase(&mut xy, &scalar.0, table);
+        let x = FieldElement(xy[Self::X].try_into().unwrap());
+        let y = FieldElement(xy[Self::Y].try_into().unwrap());
+        Self::from_xy(x.as_mont(), y.as_mont())
+    }
+
+    /// `scalar * P`, given `table`, P's 6-bit table.
+    #[cfg(rind_backend = "x86_64")]
+    fn fixed_multiply(table: &BlockTable, scalar: &Scalar) -> Self {
+        JacobianMontPoint::fixed_multiply(table, scalar).as_affine()
+    }
+
     /// Returns `row[index - 1]`, for a public `index` above zero.
     #[expect(
         clippy::arithmetic_side_effects,
@@ -727,6 +749,19 @@ impl AffineMontPoint {
         Self {
             xy: row.as_chunks::<8>().0[index as usize - 1],
         }
+    }
+
+    /// As [`Self::select_w7`], over a row of 32 points.
+    #[cfg(rind_backend = "x86_64")]
+    fn select_w6(&mut self, row: &[u64; 256], digit: u8, negate: u8) {
+        low::bignum_aff_point_select_p256(&mut self.xy, row, digit);
+        let y = self.y();
+        low::bignum_mux(
+            negate.into(),
+            &mut self.xy[Self::Y],
+            &y.negate_mod_p().0,
+            &y.0,
+        );
     }
 
     /// Becomes `row`'s point `digit - 1`, or zeros for a zero `digit`, with
@@ -780,6 +815,12 @@ impl Affine {
     pub(crate) fn mul_base(scalar: &Scalar) -> Self {
         low::Entry::assert_held();
         Self(AffineMontPoint::base_multiply(scalar))
+    }
+
+    /// `scalar * point`, for a scalar from 1 to n - 1, by `point`'s table.
+    pub(crate) fn mul_fixed(point: FixedPoint, scalar: &Scalar) -> Self {
+        low::Entry::assert_held();
+        Self(AffineMontPoint::fixed_multiply(point.table(), scalar))
     }
 
     /// `-self`.
@@ -935,6 +976,44 @@ impl JacobianMontPoint {
         for w in 1..37 {
             let (digit, sign) = windows[w];
             point.select_w7(&precomp::CURVE_GENERATOR_PRECOMP.0[w], digit, sign);
+            low::p256_point_add_affine(&mut result.xyz, &point.xy);
+        }
+        result
+    }
+
+    /// `scalar * P`, given `table`, P's 6-bit table, for a scalar below n.
+    ///
+    /// The windows and their sums are those of s2n-bignum's
+    /// `p256_scalarmulbase` with a block size of 6, which the other backends
+    /// run: each 6-bit window plus the carry from the one below picks an
+    /// entry, negated above 32 with a carry into the next, and the 43rd
+    /// window, bits 252 to 255, leaves none. The accumulator sums the windows
+    /// below, a smaller integer than the entry in magnitude, so no addition
+    /// doubles, which `p256_point_add_affine` cannot; it starts at infinity
+    /// and takes a zero digit's all-zero entry as infinity.
+    #[cfg(rind_backend = "x86_64")]
+    #[expect(
+        clippy::arithmetic_side_effects,
+        clippy::indexing_slicing,
+        reason = "i < 43 rows, so bit = 6 * i <= 252 and word <= 3, word + 1 is read only below 3, and shift > 58 keeps 64 - shift positive"
+    )]
+    fn fixed_multiply(table: &BlockTable, scalar: &Scalar) -> Self {
+        let mut result = Self::zero();
+        let mut point = AffineMontPoint::default();
+        let mut carry = 0u8;
+        for (i, row) in table.iter().enumerate() {
+            let bit = 6 * i;
+            let (word, shift) = (bit / 64, bit % 64);
+            let mut window = scalar.0[word] >> shift;
+            if shift > 58 && word < 3 {
+                window |= scalar.0[word + 1] << (64 - shift);
+            }
+            // At most 64: above 32, take 64 - bf negated and carry 64.
+            // Wrapping, so an overflow check does not branch on the scalar.
+            let bf = ((window & 0x3f) as u8).wrapping_add(carry);
+            carry = 32u8.wrapping_sub(bf) >> 7;
+            let digit = bf ^ ((bf ^ 64u8.wrapping_sub(bf)) & 0u8.wrapping_sub(carry));
+            point.select_w6(row, digit, carry);
             low::p256_point_add_affine(&mut result.xyz, &point.xy);
         }
         result
@@ -1593,10 +1672,34 @@ fn booth_recode_w7(v: u8) -> (u8, u8) {
 pub(crate) struct AffineMontPointTable(pub(crate) [[u64; 512]; 37]);
 
 /// 43 rows of the 32 multiples `i * 2^(6 * j) * G`, one row per 6-bit window.
+#[cfg(not(rind_backend = "x86_64"))]
+type AffineMontPointTable = BlockTable;
+
+/// 43 rows of a point P's 32 multiples `i * 2^(6 * j) * P`, one row per
+/// 6-bit window, each `x` then `y` in Montgomery form: s2n-bignum's
+/// `p256_scalarmulbase` table with a block size of 6.
 ///
 /// 43 := 256 / 6 + 1, as Booth recoding carries into a window above the top bit.
-#[cfg(not(rind_backend = "x86_64"))]
-type AffineMontPointTable = [[u64; 256]; 43];
+type BlockTable = [[u64; 256]; 43];
+
+/// A fixed point with a [`BlockTable`] of its multiples, which
+/// `admin/p256-precomp` writes from Python's integers.
+#[derive(Clone, Copy)]
+pub(crate) enum FixedPoint {
+    /// RFC 9383's M for P-256.
+    Spake2PlusM,
+    /// RFC 9383's N for P-256.
+    Spake2PlusN,
+}
+
+impl FixedPoint {
+    fn table(self) -> &'static BlockTable {
+        match self {
+            Self::Spake2PlusM => &spake2plus_precomp::SPAKE2PLUS_M,
+            Self::Spake2PlusN => &spake2plus_precomp::SPAKE2PLUS_N,
+        }
+    }
+}
 
 const CURVE_A_MONT: FieldElement = FieldElement([
     0xffff_ffff_ffff_fffc,
@@ -1762,6 +1865,22 @@ mod tests {
                 }
             }
             assert_eq!(CURVE_GENERATOR.multiply(&scalar).xy, expected);
+            for point in [FixedPoint::Spake2PlusM, FixedPoint::Spake2PlusN] {
+                let base = fixed_base(point);
+                let expected = base.slow_multiply(&scalar).xy;
+                assert_eq!(
+                    AffineMontPoint::fixed_multiply(point.table(), &scalar).xy,
+                    expected
+                );
+                assert_eq!(base.multiply(&scalar).xy, expected);
+            }
+        }
+    }
+
+    /// A fixed point's table's first entry: the point itself.
+    fn fixed_base(point: FixedPoint) -> AffineMontPoint {
+        AffineMontPoint {
+            xy: point.table()[0].as_chunks::<8>().0[0],
         }
     }
 
@@ -1937,8 +2056,24 @@ mod tests {
 
     #[test]
     fn base_point_precomp() {
-        let mut base = JacobianMontPoint::from_affine(&CURVE_GENERATOR);
-        for row in generator_rows() {
+        check_precomp(&CURVE_GENERATOR, generator_rows());
+    }
+
+    /// The SPAKE2+ tables, from their first entries, which
+    /// `high::spake2plus`'s tests check are RFC 9383's M and N.
+    #[test]
+    fn spake2plus_precomp() {
+        for point in [FixedPoint::Spake2PlusM, FixedPoint::Spake2PlusN] {
+            check_precomp(&fixed_base(point), point.table());
+        }
+    }
+
+    /// Checks that row j of `rows` holds `i * 2^(w * j) * point`, for each i
+    /// from 1 to the row's 2^(w - 1) points, by rind's Jacobian arithmetic.
+    fn check_precomp(point: &AffineMontPoint, rows: &[impl AsRef<[u64]>]) {
+        assert!(point.on_curve());
+        let mut base = JacobianMontPoint::from_affine(point);
+        for row in rows {
             let mut multiple = base;
             let row = row.as_ref();
             for (i, entry) in (1..).zip(row.as_chunks::<8>().0) {

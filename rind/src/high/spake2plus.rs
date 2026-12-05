@@ -8,7 +8,7 @@ use core::marker::PhantomData;
 use super::{digest, hkdf, hmac};
 use crate::error::{Error, KeyFormatError};
 use crate::low::{Entry, Zeroable, ct, ct_equal, zeroise_value};
-use crate::mid::p256::{Affine, Scalar};
+use crate::mid::p256::{Affine, FixedPoint, Scalar};
 use crate::mid::rng::{RandomSource, SystemRandom};
 
 /// How many bytes of context or identity one side may pass.
@@ -31,8 +31,8 @@ const N_COMPRESSED: [u8; 33] = [
     0x49,
 ];
 
-/// M, uncompressed. Decompression is a square root; the handshake should not
-/// repeat it.
+/// M, uncompressed, as the transcript holds it. The products of M and N
+/// read their tables in `mid::p256`, which a unit test checks against these.
 const M_UNCOMPRESSED: [u8; 65] = [
     0x04, 0x88, 0x6e, 0x2f, 0x97, 0xac, 0xe4, 0x6e, 0x55, 0xba, 0x9d, 0xd7, 0x24, 0x25, 0x79, 0xf2,
     0x99, 0x3b, 0x64, 0xe1, 0x6e, 0xf3, 0xdc, 0xab, 0x95, 0xaf, 0xd4, 0x97, 0x33, 0x3d, 0x8f, 0xa1,
@@ -314,10 +314,12 @@ impl ProverSecrets {
             Some(scalar) => scalar,
             None => random_scalar()?,
         };
-        let (m, _) = points()?;
         // `0 * M` is the identity, so the share is `x * G`. The multiplication
         // is only called on a scalar in `1..n-1`.
-        let share = publish(mul_or_identity(m, &self.w0, self.w0_zero).add(Affine::mul_base(&x)))?;
+        let share = publish(
+            fixed_or_identity(FixedPoint::Spake2PlusM, &self.w0, self.w0_zero)
+                .add(Affine::mul_base(&x)),
+        )?;
         let state = ProverAwaiting {
             schedule: suite.schedule,
             labels,
@@ -438,11 +440,13 @@ impl VerifierRecord {
             Some(scalar) => scalar,
             None => random_scalar()?,
         };
-        let (m, n) = points()?;
         let peer = Affine::from_uncompressed(prover.as_ref())?;
-        let share_v =
-            publish(mul_or_identity(n, &self.w0, self.w0_zero).add(Affine::mul_base(&y)))?;
-        let diff = peer.add(mul_or_identity(m, &self.w0, self.w0_zero).negate());
+        let share_v = publish(
+            fixed_or_identity(FixedPoint::Spake2PlusN, &self.w0, self.w0_zero)
+                .add(Affine::mul_base(&y)),
+        )?;
+        let diff =
+            peer.add(fixed_or_identity(FixedPoint::Spake2PlusM, &self.w0, self.w0_zero).negate());
         // X = w0*M makes the difference the identity. Its affine image is
         // (0, 0), which the scalar multiplication does not accept. Multiply
         // the generator instead, then reject. RFC 9383 allows that abort.
@@ -460,7 +464,7 @@ impl VerifierRecord {
                 z.as_slice(),
                 v.as_slice(),
                 &self.w0,
-            )?,
+            ),
         )?;
         let confirm_v: Confirm<S> = sent(mac(keys.verifier_key(), prover.as_ref()));
         let confirm_p: Confirm<S> = mac(keys.prover_key(), share_v.as_ref());
@@ -544,9 +548,9 @@ impl<S> ProverAwaiting<S> {
         verifier: &Share<S>,
         confirm: &Confirm<S>,
     ) -> Result<(Confirm<S>, SharedKey, u64), Error> {
-        let (_, n) = points()?;
         let peer = Affine::from_uncompressed(verifier.as_ref())?;
-        let diff = peer.add(mul_or_identity(n, &self.w0, self.w0_zero).negate());
+        let diff =
+            peer.add(fixed_or_identity(FixedPoint::Spake2PlusN, &self.w0, self.w0_zero).negate());
         let identity = diff.identity_mask();
         let base = diff.select(Affine::generator(), identity);
         let z = secret_point(base.mul(&self.x))?;
@@ -560,7 +564,7 @@ impl<S> ProverAwaiting<S> {
                 z.as_slice(),
                 v.as_slice(),
                 &self.w0,
-            )?,
+            ),
         )?;
         let expect: Confirm<S> = mac(keys.verifier_key(), &self.share_p);
         let confirm_p: Confirm<S> = mac(keys.prover_key(), verifier.as_ref());
@@ -705,6 +709,7 @@ impl Keys {
     }
 }
 
+#[cfg(test)]
 fn points() -> Result<(Affine, Affine), Error> {
     Ok((
         Affine::from_uncompressed(&M_UNCOMPRESSED)?,
@@ -756,6 +761,13 @@ fn mul_or_identity(point: Affine, scalar: &Scalar, zero: u64) -> Affine {
     safe_point
         .mul(&safe_scalar)
         .select(Affine::identity(), zero)
+}
+
+/// `scalar * point`, or the identity when `zero` is 1, as
+/// [`mul_or_identity`] for M or N, by its table.
+fn fixed_or_identity(point: FixedPoint, scalar: &Scalar, zero: u64) -> Affine {
+    let safe_scalar = scalar.select(&Scalar::one(), zero);
+    Affine::mul_fixed(point, &safe_scalar).select(Affine::identity(), zero)
 }
 
 /// Encodes `point`, which is the identity exactly when `identity_ok` is 1.
@@ -849,14 +861,13 @@ fn transcript(
     z: &[u8],
     v: &[u8],
     w0: &Scalar,
-) -> Result<[u8; 32], Error> {
+) -> [u8; 32] {
     let mut hash = digest::Context::new(&digest::SHA256);
     absorb(&mut hash, labels.context.as_slice());
     absorb(&mut hash, labels.id_prover.as_slice());
     absorb(&mut hash, labels.id_verifier.as_slice());
-    let (m, n) = points()?;
-    absorb(&mut hash, &m.to_uncompressed());
-    absorb(&mut hash, &n.to_uncompressed());
+    absorb(&mut hash, &M_UNCOMPRESSED);
+    absorb(&mut hash, &N_UNCOMPRESSED);
     absorb(&mut hash, share_p);
     absorb(&mut hash, share_v);
     absorb(&mut hash, z);
@@ -865,7 +876,7 @@ fn transcript(
     let digest = hash.finish();
     let mut out = [0u8; 32];
     out.copy_from_slice(digest.as_ref());
-    Ok(out)
+    out
 }
 
 fn expand(prk: &hkdf::Prk, info: &[u8], out: &mut [u8]) -> Result<(), Error> {
@@ -1651,7 +1662,7 @@ mod tests {
             id_verifier: b"b",
         })
         .unwrap();
-        let tt = transcript(&labels, share_p.as_ref(), share_v.as_ref(), z, v, &reduced).unwrap();
+        let tt = transcript(&labels, share_p.as_ref(), share_v.as_ref(), z, v, &reduced);
         let keys = schedule_keys(Schedule::Rfc9383, &tt).unwrap();
         let expect_v = mac::<Rfc9383>(keys.verifier_key(), share_p.as_ref());
         assert!(ct::into_public(ct_equal(
@@ -1732,8 +1743,7 @@ mod tests {
             &z.to_uncompressed(),
             &v.to_uncompressed(),
             &w0s,
-        )
-        .unwrap();
+        );
         let keys = schedule_keys(Schedule::Rfc9383, &tt).unwrap();
         let verifier = VerifierRecord::from_w1(&w0, &w1).unwrap();
         let (got_share, got_confirm, state) = verifier
@@ -1804,8 +1814,7 @@ mod tests {
             &z.to_uncompressed(),
             &v.to_uncompressed(),
             &w0s,
-        )
-        .unwrap();
+        );
         let keys = schedule_keys(Schedule::Rfc9383, &tt).unwrap();
         let (confirm_p, key) = prover
             .finish(
@@ -1844,7 +1853,7 @@ mod tests {
     }
 
     #[test]
-    fn m_and_n_match_their_compressed_form() {
+    fn m_and_n_match_their_compressed_form_and_tables() {
         let _entry = Entry::new_public();
         assert_eq!(
             Affine::from_compressed(&M_COMPRESSED)
@@ -1858,6 +1867,17 @@ mod tests {
                 .to_uncompressed(),
             N_UNCOMPRESSED
         );
+        // Each table starts at its point, and `mid::p256`'s tests check the
+        // rest of each table from there.
+        for (point, bytes) in [
+            (FixedPoint::Spake2PlusM, M_UNCOMPRESSED),
+            (FixedPoint::Spake2PlusN, N_UNCOMPRESSED),
+        ] {
+            assert_eq!(
+                Affine::mul_fixed(point, &Scalar::one()).to_uncompressed(),
+                bytes
+            );
+        }
     }
 
     fn point_share<S>(bytes: [u8; 65]) -> Share<S> {
