@@ -863,9 +863,9 @@ opaque low.aarch64.cpu.ct_compare_bytes : Slice Std.U8 → Slice Std.U8 → Resu
 
 /-! Curve routines `low::aarch64::wide_mux` also exports that nothing above
 names. The translation leaves `crate::low` opaque, so each is named here for
-the abbrev below; the others are declared above. The type is the one Aeneas gives the Rust signature: a `&mut` buffer
-is an argument and the result, and a returned word is the result's first
-component. -/
+the abbrev below; the others are declared above. The type is the one Aeneas
+gives the Rust signature: a `&mut` buffer is an argument and the result, and a
+returned word is the result's first component. -/
 
 opaque low.aarch64.p521_jmixadd.p521_jmixadd :
   Array Std.U64 27#usize → Array Std.U64 27#usize → Array Std.U64 18#usize → Result (Array Std.U64 27#usize)

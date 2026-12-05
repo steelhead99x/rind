@@ -145,7 +145,7 @@ theorem macRun_ok (key : Std.Array U8 32#usize) (aad padA data padC lenA lenC ou
   unfold macRun
   simp only [Aeneas.Std.bind_assoc]
 
-/-- The scalar Poly1305 calls compute RFC 8439's MAC when fed the padding and
+/-- The Poly1305 calls, scalar and `poly1305_sse2`'s lanes alike, compute RFC 8439's MAC when fed the padding and
 length blocks the glue builds. The glue never concatenates that buffer.
 The hypothesis includes successful completion of the translated calls,
 including the debug checks in `mul`. -/

@@ -304,7 +304,9 @@ pyca/verified-garbage's AVX-512 IFMA and AVX2 seal and open, behind one
 wrapper each. `Rind.X86_64.ChaCha20Poly1305` assumes `OnePass` for the
 wrapper around rind's copies of aws-lc's SSE4.1 and AVX2 routines.
 When dispatch selects neither VG nor SSE4.1, the separate passes use the
-translated glue and Graviola's scalar Poly1305.
+translated glue and `low::generic::poly1305`: Graviola's scalar Poly1305,
+with runs of eight or more blocks in `poly1305_sse2`'s SSE2 lanes, opaque
+below.
 `Rind.X86_64.ChaCha20Poly1305Separate` proves the glue from
 `cipher_all_spec` and `cipher_short_spec`, assuming `Poly1305Mac`. -/
 
