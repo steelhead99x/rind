@@ -632,7 +632,8 @@ impl SigningKey {
     /// Key generation is a slow process, especially for larger key sizes.  As an indication,
     /// an 2048-bit key takes about 30 milliseconds, while an 8192-bit key may take 15 seconds or more.
     /// The time required is non-deterministic, and does not have an upper bound.
-    /// It is constant in the primes, revealing only which candidates are discarded.
+    /// It is constant in the primes, revealing only which candidates are discarded and, for one
+    /// with a small factor, the first group of small primes that divides it.
     pub(crate) fn generate(size: RsaKeySize) -> Result<Self, Error> {
         let _entry = Entry::new_secret();
         rsa_priv::RsaPrivateKey::generate(size, &mut SystemRandom, &mut SystemRandom)
