@@ -933,17 +933,19 @@ NTT, and `MultiplyNTTs` SymCrypt's; `Rind/X86_64/MlKemVgSpec.lean` composes
 them into SymCrypt's `KeyGen_internal`, `Encaps_internal`, and
 `Decaps_internal` for ML-KEM-768 and its encapsulation key check, through the
 forms `keygen_eq` and `encrypt_eq` unroll SymCrypt's loops to.
-`Rind/X86_64/MlKemVg.lean` proves x86_64's glue in `mid/mlkem.rs` over them:
-`EncapKey::parse_mitigated` and `encaps_mitigated` where VG's encapsulation
-runs, which is every x86_64 CPU (`VgEncapsRuns`), `keygen_mitigated` and
+`Rind/X86_64/MlKemVgEncaps.lean`, which `admin/prove` also writes for
+aarch64, proves the glue in `mid/mlkem.rs` around VG's encapsulation over
+them: `EncapKey::parse_mitigated` and `encaps_mitigated` where VG's
+encapsulation runs (`VgEncapsRuns`), which is every x86_64 CPU and aarch64
+with the SHA-3 instructions, and the KEM API's `EncapsulationKey::new` and
+`encapsulate` (`encapsulation_key_new_vg_fips`, `encapsulate_vg_fips`).
+`Rind/X86_64/MlKemVg.lean` proves x86_64's `keygen_mitigated` and
 `decaps_mitigated` whichever routine `KeyPair::check` picks, encoding VG's key
 as FIPS 203's `dk` for its decapsulation, each with the fallback to rind's
 arithmetic where a routine reaches its `SampleNTT` bound, and the KEM API over
-them (`from_seed_vg_fips`, `generate_vg_fips`, `decapsulate_vg_fips`,
-`encapsulation_key_new_vg_fips`, `encapsulate_vg_fips`). A key VG generated
-holds no decoded form (`DkVg`), but carries `Halts` for its matrix from VG's
-key generation, which rind's fallback needs. aarch64's encapsulation on the
-SHA-3 instructions has no such proof yet. The ten axioms in
+them (`from_seed_vg_fips`, `generate_vg_fips`, `decapsulate_vg_fips`). A key
+VG generated holds no decoded form (`DkVg`), but carries `Halts` for its
+matrix from VG's key generation, which rind's fallback needs. The ten axioms in
 `Rind/X86_64/VgMlKem768Ct.lean` state `VG.ConstantTime` of x86_64's key
 generation and decapsulation with AVX-512 and of encapsulation, with `H(ek)`
 given or not, at each of its four widths, over `Cosim.ProgsX86_64`, VG's own

@@ -3001,7 +3001,8 @@ sed 's/X86_64/Aarch64/g; s/x86_64/aarch64/g
 # `MlKemLayout.lean` gives its routines and their NTT-domain layout; aarch64's
 # copies drop what only x86_64's translation needs, between `-- BEGIN x86_64`
 # and `-- END x86_64`.
-for file in MlKemPoly MlKemPke MlKemEncrypt MlKemSample MlKemKeygen MlKemKem MlKemDecapKey MlKemApi; do
+for file in MlKemPoly MlKemPke MlKemEncrypt MlKemSample MlKemKeygen MlKemKem MlKemDecapKey MlKemApi MlKemVgSpec \
+    MlKemVgEncaps; do
     sed '/-- BEGIN x86_64/,/-- END x86_64/d; s/X86_64/Aarch64/g; s/x86_64/aarch64/g' \
         "proofs/Rind/X86_64/$file.lean" >"proofs/Rind/Aarch64/$file.lean"
 done
