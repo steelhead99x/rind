@@ -1386,6 +1386,7 @@ mod tests {
         }
         // Before reading the vectors, which valgrind takes long over.
         if !runs(set) {
+            crate::test::skipped("every set but the 128f ones in ctgrind's debug build");
             return;
         }
         let mut groups = 0;
