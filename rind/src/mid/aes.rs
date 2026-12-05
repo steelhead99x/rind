@@ -458,9 +458,9 @@ mod tests {
         assert_eq!(check_gcm_lengths(max_aad + 1, 0), Err(Error::WrongLength));
     }
 
-    // armv7's AES block and AES-CTR, on the crypto extension under qemu's
-    // `max` CPU and on NEON (vpaes and bsaes) under the Cortex-A15, which
-    // valgrind hides, for each key size, with a secret key, block, and
+    // armv7's AES block and AES-CTR, on the crypto extension (hidden by
+    // valgrind) under qemu's `max` CPU and on NEON (vpaes and bsaes) under
+    // the Cortex-A15, for each key size, with a secret key, block, and
     // message, for `admin/ct-qemu`. A message of 11 blocks takes the NEON
     // CTR's 8-block bsaes batch and 3-block vpaes tail, and one of 14 bsaes
     // alone, a whole batch then a 6-block partial one; both take the crypto

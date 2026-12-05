@@ -452,8 +452,8 @@ mod tests {
         }
     }
 
-    // armv7's AES-CBC, on the crypto extension under qemu's `max` CPU and on
-    // NEON (vpaes and bsaes) under the Cortex-A15, which valgrind hides, for
+    // armv7's AES-CBC, on the crypto extension (hidden by valgrind) under
+    // qemu's `max` CPU and on NEON (vpaes and bsaes) under the Cortex-A15, for
     // each key size, with a secret key and message, for `admin/ct-qemu`. A
     // message of 11 padded blocks takes the NEON decryption's 8-block bsaes
     // batch and 3-block vpaes tail, and one of 14 bsaes alone, a whole batch

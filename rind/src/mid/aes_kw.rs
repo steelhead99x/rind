@@ -583,8 +583,8 @@ mod tests {
         assert!(AesKek::new(&AES_256, &[0; 16]).is_err());
     }
 
-    // armv7's AES-KW, on the crypto extension under qemu's `max` CPU and on
-    // NEON under the Cortex-A15, which valgrind hides, for each key size,
+    // armv7's AES-KW, on the crypto extension (hidden by valgrind) under
+    // qemu's `max` CPU and on NEON under the Cortex-A15, for each key size,
     // with a secret KEK and key, for `admin/ct-qemu`.
     #[cfg(rind_backend = "arm")]
     #[test]
