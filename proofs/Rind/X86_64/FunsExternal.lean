@@ -1,9 +1,12 @@
 module
+public import Rind.RistrettoSelect
 public import Aeneas
+public import Rind.Xmd.Model
 public import Rind.X86_64.Types
 public import Rind.X86_64.AesGcmModel
 public import Rind.X86_64.PointSelectModel
 public import Rind.X86_64.GatherModel
+public import Rind.X86_64.Sha256x8Model
 @[expose] public section
 open Aeneas Aeneas.Std Result
 set_option linter.dupNamespace false
@@ -11,8 +14,11 @@ set_option linter.dupNamespace false
 /-!
 The rind functions the x86_64 translation leaves opaque, beside those
 `Rind.X86_64.AesGcmModel`, `Rind.X86_64.PointSelectModel`, and
-`Rind.X86_64.GatherModel` model, and the eight-way Keccak-f's `set_row`,
-which this file models by hand, quoting its Rust. No proof assumes anything about them beyond what
+`Rind.X86_64.GatherModel` and `Rind.X86_64.Sha256x8Model` model, and the
+eight-way Keccak-f's `set_row`, SLH-DSA's four-way SHAKE256's pointer
+operations, and the eight-way ML-KEM sampler's `load`, `store`, and
+`store_low`, which this file models by hand, quoting their Rust. No proof
+assumes anything about them beyond what
 `Rind.X86_64.S2nBignum`, `Rind.X86_64.AwsLc`, `Rind.X86_64.ValeAesGcm`,
 `Rind.X86_64.VgRsa`, `Rind.X86_64.VgChaCha20`, and `Rind.X86_64.RsaMont`'s
 `nohw_spec` state for s2n-bignum's, aws-lc's, Vale's, and
@@ -22,6 +28,42 @@ takes as a hypothesis.
 -/
 
 namespace rind.x86_64
+
+-- Aeneas supplies the conversion functions but omits these two trait records.
+def core.convert.FromU64Bool : Aeneas.Std.core.convert.From U64 Bool :=
+  ⟨fun b => ok (Aeneas.Std.core.convert.num.FromU64Bool.from b)⟩
+
+def core.convert.FromU8Bool : Aeneas.Std.core.convert.From U8 Bool :=
+  ⟨fun b => ok (Aeneas.Std.core.convert.num.FromU8Bool.from b)⟩
+
+abbrev mid.edwards25519.merge_row := rind.ristretto.mergeRow
+
+/-- Adapt the translation's XMD trait to the shared, quote-checked loop. The
+three digest implementations write into a 64-byte buffer and return its prefix. -/
+def xmdTraitOps {C : Type} (inst : mid.hash_to_curve.Xmd C) (B L : Usize) : rind.xmd.Ops C where
+  blockSize := B.val
+  digestSize := L.val
+  new := inst.new
+  update := fun c b =>
+    let bytes := b.map (@UScalar.mk UScalarTy.U8)
+    if h : bytes.length ≤ Usize.max then inst.update c (Slice.from bytes h) else fail .panic
+  finish := fun c => do
+    let buf ← inst.finish_into c (Array.repeat 64#usize 0#u8)
+    ok ((buf.val.take L.val).map (·.bv))
+
+def mid.hash_to_curve.expand_message_xmd {C : Type} (inst : mid.hash_to_curve.Xmd C)
+    (msg : Slice (Slice U8)) (dst out : Slice U8) :
+    Result ((core.result.Result Unit error.Error) × Slice U8) := do
+  let b ← inst.BLOCK
+  let l ← inst.OUTPUT
+  let result ← rind.xmd.expandMessageXmd (xmdTraitOps inst b l)
+    (msg.val.map (fun part => part.val.map (·.bv))) (dst.val.map (·.bv)) (out.val.map (·.bv))
+  match result with
+  | .wrongLength _ => ok (.Err .WrongLength, out)
+  | .written bytes =>
+    let dst := bytes.map (@UScalar.mk UScalarTy.U8)
+    if h : dst.length ≤ Usize.max then ok (.Ok (), Slice.from dst h) else fail .panic
+
 
 /-! s2n-bignum's routines, transliterated to inline assembly. -/
 
@@ -41,6 +83,45 @@ opaque low.x86_64.sha3_keccak_f1600.sha3_keccak_f1600
 opaque low.x86_64.sha3_keccak4_f1600_alt.sha3_keccak4_f1600
   : Array (Array Std.U64 25#usize) 4#usize → Array Std.U64 24#usize → Array Std.U64 4#usize →
     Array Std.U64 4#usize → Result (Array (Array Std.U64 25#usize) 4#usize)
+
+opaque low.x86_64.bignum_add_p521.bignum_add_p521 :
+  Array Std.U64 9#usize → Array Std.U64 9#usize → Array Std.U64 9#usize → Result (Array Std.U64 9#usize)
+
+opaque low.x86_64.bignum_inv_p521.bignum_inv_p521 :
+  Array Std.U64 9#usize → Array Std.U64 9#usize → Result (Array Std.U64 9#usize)
+
+opaque low.x86_64.bignum_neg_p521.bignum_neg_p521 :
+  Array Std.U64 9#usize → Array Std.U64 9#usize → Result (Array Std.U64 9#usize)
+
+opaque low.x86_64.bignum_mod_n521.bignum_mod_n521 :
+  Array Std.U64 9#usize → Array Std.U64 9#usize → Result (Array Std.U64 9#usize)
+
+opaque low.x86_64.bignum_mod_n521_alt.bignum_mod_n521_alt :
+  Array Std.U64 9#usize → Array Std.U64 9#usize → Result (Array Std.U64 9#usize)
+
+opaque low.x86_64.bignum_mul_p521.bignum_mul_p521 :
+  Array Std.U64 9#usize → Array Std.U64 9#usize → Array Std.U64 9#usize → Result (Array Std.U64 9#usize)
+
+opaque low.x86_64.bignum_mul_p521_alt.bignum_mul_p521_alt :
+  Array Std.U64 9#usize → Array Std.U64 9#usize → Array Std.U64 9#usize → Result (Array Std.U64 9#usize)
+
+opaque low.x86_64.bignum_sqr_p521.bignum_sqr_p521 :
+  Array Std.U64 9#usize → Array Std.U64 9#usize → Result (Array Std.U64 9#usize)
+
+opaque low.x86_64.bignum_sqr_p521_alt.bignum_sqr_p521_alt :
+  Array Std.U64 9#usize → Array Std.U64 9#usize → Result (Array Std.U64 9#usize)
+
+opaque low.x86_64.p521_jadd.p521_jadd :
+  Array Std.U64 27#usize → Array Std.U64 27#usize → Array Std.U64 27#usize → Result (Array Std.U64 27#usize)
+
+opaque low.x86_64.p521_jadd_alt.p521_jadd_alt :
+  Array Std.U64 27#usize → Array Std.U64 27#usize → Array Std.U64 27#usize → Result (Array Std.U64 27#usize)
+
+opaque low.x86_64.p521_jdouble.p521_jdouble :
+  Array Std.U64 27#usize → Array Std.U64 27#usize → Result (Array Std.U64 27#usize)
+
+opaque low.x86_64.p521_jdouble_alt.p521_jdouble_alt :
+  Array Std.U64 27#usize → Array Std.U64 27#usize → Result (Array Std.U64 27#usize)
 
 opaque low.x86_64.bignum_eq.bignum_eq
   : Slice Std.U64 → Slice Std.U64 → Result Bool
@@ -69,6 +150,12 @@ opaque low.x86_64.sha512.compress_avx
 
 opaque low.x86_64.sha512.compress_nohw
   : Array Std.U64 8#usize → Slice Std.U8 → Result (Array Std.U64 8#usize)
+
+opaque low.x86_64.hmac_vg.sha384
+  : Slice Std.U8 → Result (Option (Array Std.U64 8#usize × Array Std.U64 8#usize))
+
+opaque low.x86_64.hmac_vg.sha512
+  : Slice Std.U8 → Result (Option (Array Std.U64 8#usize × Array Std.U64 8#usize))
 
 /-! Vale's AES-GCM routines, behind their Rust wrappers. -/
 
@@ -184,9 +271,9 @@ opaque low.x86_64.aes_gcm_vaes.VaesKernel.avx2
 opaque low.x86_64.aes_gcm_vaes.VaesKernel.Insts.CoreCloneClone.clone
   : low.x86_64.aes_gcm_vaes.VaesKernel → Result low.x86_64.aes_gcm_vaes.VaesKernel
 
-/-- The empty cell for VG's AES-GCM context, on the CPUs that run it. -/
-opaque low.x86_64.aes_gcm_vg.LazyVgKey.new
-  : low.x86_64.cpu.HaveAvx512ForAesGcm → Result (Option low.x86_64.aes_gcm_vg.LazyVgKey)
+/-- The empty cell for VG's AES-GCM context. -/
+opaque low.x86_64.aes_gcm_vg.LazyVgKey.with
+  : low.x86_64.cpu.HaveAvx512ForVgAesGcm → Result low.x86_64.aes_gcm_vg.LazyVgKey
 
 /-- A copy of the cell, holding its own copy of VG's context if one was made. -/
 opaque low.x86_64.aes_gcm_vg.LazyVgKey.Insts.CoreCloneClone.clone
@@ -212,12 +299,14 @@ opaque low.x86_64.aes_gcm_vg.VgKey.open
 opaque low.generic.zeroise.zeroise_value {T : Type} (ZeroableInst : low.generic.zeroise.Zeroable T) :
   T → Result T
 
-/-! ChaCha20-Poly1305's routines: pyca/verified-garbage's AVX-512 IFMA or AVX2
-seal and open, behind one wrapper each, whose contracts
-`Rind.X86_64.VgChaCha20Poly1305` restates; aws-lc's
-one-pass seal and open, behind their Rust wrapper, whose contract
-`Rind.X86_64.ChaCha20Poly1305`'s `OnePass` states as a hypothesis; and the
-separate passes CPUs without SSE4.1 run, which no theorem is about. -/
+/-! `Rind.X86_64.VgChaCha20Poly1305` restates the contracts of
+pyca/verified-garbage's AVX-512 IFMA and AVX2 seal and open, behind one
+wrapper each. `Rind.X86_64.ChaCha20Poly1305` assumes `OnePass` for the
+wrapper around rind's copies of aws-lc's SSE4.1 and AVX2 routines.
+When dispatch selects neither VG nor SSE4.1, the separate passes use the
+translated glue and Graviola's scalar Poly1305.
+`Rind.X86_64.ChaCha20Poly1305Separate` proves the glue from
+`cipher_all_spec` and `cipher_short_spec`, assuming `Poly1305Mac`. -/
 
 opaque low.x86_64.cpu.HaveVgChaCha20Poly1305.check_seal
   : Std.Usize → Result (Option low.x86_64.cpu.HaveVgChaCha20Poly1305)
@@ -239,14 +328,6 @@ opaque low.x86_64.chacha20poly1305.one_pass
   : low.x86_64.cpu.HaveSse41 → Option low.x86_64.cpu.HaveAvx2 → Std.Array Std.U8 32#usize →
     Std.Array Std.U8 12#usize → Slice Std.U8 → Slice Std.U8 → Bool →
     Result ((Std.Array Std.U8 16#usize) × (Slice Std.U8))
-
-opaque low.generic.chacha20poly1305.seal
-  : Std.Array Std.U8 32#usize → Std.Array Std.U8 12#usize → Slice Std.U8 → Slice Std.U8 →
-    Result ((Std.Array Std.U8 16#usize) × (Slice Std.U8))
-
-opaque low.generic.chacha20poly1305.open
-  : Std.Array Std.U8 32#usize → Std.Array Std.U8 12#usize → Slice Std.U8 → Slice Std.U8 →
-    Std.Array Std.U8 16#usize → Result (Bool × (Slice Std.U8))
 
 /-! `cipher::ChaCha20`'s routines: pyca/verified-garbage's, behind one
 wrapper each, whose contracts `Rind.X86_64.VgChaCha20` restates, and aws-lc's
@@ -296,6 +377,115 @@ def low.x86_64.sha3_keccak8_f1600.set_row (s : Array Std.U64 25#usize) (i : Std.
       s.val.drop (i.val + 8)) (by simp; omega))
   else fail .panic
 
+/-! SLH-DSA's four-way SHAKE256's pointer operations, modelled by hand: its
+check that the four lanes' words are one slice, its load of four words, and
+its store of a digest, which the eight-way SHAKE256 shares. `admin/prove`
+fails unless this quote is still that Rust:
+
+```rust
+fn shared(l0: &[[u8; 8]], l1: &[[u8; 8]], l2: &[[u8; 8]], l3: &[[u8; 8]]) -> bool {
+    core::ptr::eq(l1, l0) && core::ptr::eq(l2, l0) && core::ptr::eq(l3, l0)
+}
+
+fn row(words: &[[u8; 8]], k: usize) -> __m256i {
+    // SAFETY: the four words are 32 bytes, the width of one `__m256i`.
+    unsafe { _mm256_loadu_si256(words[k..k + 4].as_ptr().cast()) }
+}
+
+pub(super) fn store(out: &mut [u8; 32], v: __m256i) {
+    // SAFETY: `out` is 32 bytes, the width of one `__m256i`.
+    unsafe { _mm256_storeu_si256(out.as_mut_ptr().cast(), v) }
+}
+
+```
+
+`ptr::eq` of two slices compares their addresses and lengths, so two slices
+it finds equal hold the same words; where the words are equal it may answer
+either way, by addresses the translation does not see, which `sameAddress`
+stands for, so no proof can rely on its answer there. The slice
+`words[k..k + 4]` panics unless `k + 4` is at most the words' count, and an
+unaligned load reads its four words as 64-bit elements in order,
+little-endian, word `k` in element 0; an unaligned store writes the vector's
+32 bytes in order, least significant first. -/
+
+/-- Whether two slices share an address: what `ptr::eq` decides of two equal
+slices, which the translation does not model. -/
+opaque low.x86_64.sha3_keccak4x_avx2.sameAddress :
+  Slice (Array Std.U8 8#usize) → Slice (Array Std.U8 8#usize) → Bool
+
+/-- `shared`: true only where the four slices are equal. -/
+def low.x86_64.sha3_keccak4x_avx2.shared (l0 l1 l2 l3 : Slice (Array Std.U8 8#usize)) :
+    Result Bool :=
+  ok (decide (l1 = l0) && low.x86_64.sha3_keccak4x_avx2.sameAddress l1 l0 &&
+    (decide (l2 = l0) && low.x86_64.sha3_keccak4x_avx2.sameAddress l2 l0) &&
+    (decide (l3 = l0) && low.x86_64.sha3_keccak4x_avx2.sameAddress l3 l0))
+
+/-- `row`: words `k` to `k + 3`, little-endian, word `k` in element 0. -/
+def low.x86_64.sha3_keccak4x_avx2.row (words : Slice (Array Std.U8 8#usize)) (k : Std.Usize) :
+    Result core.core_arch.x86.__m256i :=
+  if k.val + 4 ≤ words.length then
+    ok (rind.simd.ofLanes64x4 fun i => (core.num.I64.from_le_bytes words.val[k.val + i]!).bv)
+  else fail .panic
+
+/-- `store`: the vector's 32 bytes, least significant first. -/
+def low.x86_64.sha3_keccak4x_avx2.store (out : Array Std.U8 32#usize) (v : core.core_arch.x86.__m256i) :
+    Result (Array Std.U8 32#usize) :=
+  ok (Array.make 32#usize ((List.range 32).map fun i => (⟨v.extractLsb' (8 * i) 8⟩ : Std.U8))
+    (by simp))
+
+/-- The check for what the eight-way ML-KEM sampler needs. -/
+opaque low.x86_64.cpu.HaveAvx512ForMlKem.check : Result (Option low.x86_64.cpu.HaveAvx512ForMlKem)
+
+/-! The eight-way ML-KEM sampler's load and stores, which go through raw
+pointers, modelled by hand. `admin/prove` fails unless this quote is still
+that Rust:
+
+```rust
+fn load(bytes: &[u8; 64]) -> __m512i {
+    // SAFETY: `bytes` is 64 bytes, exactly the width of one `__m512i`.
+    unsafe { _mm512_loadu_si512(bytes.as_ptr().cast()) }
+}
+
+fn store(v: __m512i) -> [u64; 8] {
+    let mut r = [0u64; 8];
+    // SAFETY: `r` is 8 * 8 = 64 bytes, exactly the width of one `__m512i`.
+    unsafe { _mm512_storeu_si512(r.as_mut_ptr().cast(), v) };
+    r
+}
+
+fn store_low(out: &mut [i16], v: __m512i) {
+    let mask = if out.len() < 32 {
+        (1u32 << out.len()) - 1
+    } else {
+        u32::MAX
+    };
+    // SAFETY: the mask writes only the first `out.len()` elements, up to 32.
+    unsafe { _mm512_mask_storeu_epi16(out.as_mut_ptr(), mask, v) }
+}
+
+```
+
+An unaligned load reads 64 bytes into a vector, byte 0 lowest, and an
+unaligned store writes a vector's elements in order, element 0 first; the
+masked one writes the elements whose bits of its mask are set: the first
+`out.len()`, up to 32. -/
+
+/-- `load`: the vector of `bytes`, byte 0 lowest. -/
+def low.x86_64.mlkem_sample_poly_ntt_8x.load (bytes : Array Std.U8 64#usize) :
+    Result core.core_arch.x86.__m512i :=
+  ok (rind.simd.ofBytes64 fun i => (bytes.val[i]!).bv)
+
+/-- `store`: `v`'s eight 64-bit elements. -/
+def low.x86_64.mlkem_sample_poly_ntt_8x.store (v : core.core_arch.x86.__m512i) :
+    Result (Array Std.U64 8#usize) :=
+  ok (Array.make 8#usize ((List.range 8).map fun k => ⟨rind.simd.lane64x8 v k⟩) (by simp))
+
+/-- `store_low`: `out`'s first 32 elements replaced by `v`'s 16-bit elements. -/
+def low.x86_64.mlkem_sample_poly_ntt_8x.store_low (out : Slice Std.I16)
+    (v : core.core_arch.x86.__m512i) : Result (Slice Std.I16) :=
+  ok (Slice.from (out.val.mapIdx fun k x => if k < 32 then ⟨rind.simd.lane16x32 v k⟩ else x) (by
+    rw [List.length_mapIdx]; exact out.property))
+
 /-! s2n-bignum's Ed25519 routines, transliterated to inline assembly. -/
 
 opaque low.x86_64.edwards25519_decode.edwards25519_decode
@@ -327,6 +517,24 @@ opaque low.x86_64.bignum_madd_n25519_alt.bignum_madd_n25519_alt
   :
   Array Std.U64 4#usize → Array Std.U64 4#usize → Array Std.U64 4#usize →
     Array Std.U64 4#usize → Result (Array Std.U64 4#usize)
+
+opaque low.x86_64.bignum_add_p25519.bignum_add_p25519
+  : Array Std.U64 4#usize → Array Std.U64 4#usize → Array Std.U64 4#usize → Result (Array Std.U64 4#usize)
+
+opaque low.x86_64.bignum_sub_p25519.bignum_sub_p25519
+  : Array Std.U64 4#usize → Array Std.U64 4#usize → Array Std.U64 4#usize → Result (Array Std.U64 4#usize)
+
+opaque low.x86_64.bignum_sqr_p25519.bignum_sqr_p25519
+  : Array Std.U64 4#usize → Array Std.U64 4#usize → Result (Array Std.U64 4#usize)
+
+opaque low.x86_64.bignum_sqr_p25519_alt.bignum_sqr_p25519_alt
+  : Array Std.U64 4#usize → Array Std.U64 4#usize → Result (Array Std.U64 4#usize)
+
+opaque low.x86_64.bignum_invsqrt_p25519.bignum_invsqrt_p25519
+  : Array Std.U64 4#usize → Array Std.U64 4#usize → Result (Std.U64 × Array Std.U64 4#usize)
+
+opaque low.x86_64.bignum_invsqrt_p25519_alt.bignum_invsqrt_p25519_alt
+  : Array Std.U64 4#usize → Array Std.U64 4#usize → Result (Std.U64 × Array Std.U64 4#usize)
 
 opaque low.x86_64.bignum_mod_n25519.bignum_mod_n25519
   : Array Std.U64 4#usize → Slice Std.U64 → Result (Array Std.U64 4#usize)
@@ -383,6 +591,11 @@ opaque low.x86_64.edwards25519_pdouble_alt.edwards25519_pdouble_alt
   Array Std.U64 12#usize → Array Std.U64 12#usize → Result (Array Std.U64
     12#usize)
 
+/-- The AVX2 variable-base multiplication used by the separately tracked AVX2 proof. -/
+opaque low.x86_64.edwards25519_msm_avx2.edwards25519_mul :
+  Array Std.U64 16#usize → Array Std.I8 64#usize → Array Std.U64 16#usize →
+    low.x86_64.cpu.HaveAvx2 → Result (Array Std.U64 16#usize)
+
 opaque low.x86_64.edwards25519_msm_avx2.edwards25519_msm
   :
   Array Std.U64 12#usize → Array Std.U64 4#usize → Array (Array Std.U64
@@ -419,7 +632,10 @@ def low.generic.zeroise.ZeroableRef.new {T : Type} (value : T) :
     Result (low.generic.zeroise.ZeroableRef T) :=
   ok value
 
-/-! The entry guard and CPU dispatch, which read no input. -/
+/-! The entry guard, the data-independent timing guard, and CPU dispatch,
+which read no input. -/
+
+opaque low.mcdt.Mcdt.enter : Result low.mcdt.Mcdt
 
 opaque low.entry.Entry.new_secret : Result low.entry.Entry
 
@@ -461,6 +677,8 @@ opaque low.x86_64.rsa_ifma.IfmaCrt.crt
     Slice Std.U8 → Result (Bool × Slice Std.U8)
 
 opaque low.x86_64.cpu.HaveAvx2.check : Result (Option low.x86_64.cpu.HaveAvx2)
+
+opaque low.x86_64.cpu.HaveAvx2.check_edwards25519 : Result (Option low.x86_64.cpu.HaveAvx2)
 
 opaque low.x86_64.cpu.HaveAvx2.check_ed25519_verify : Result (Option low.x86_64.cpu.HaveAvx2)
 
@@ -505,16 +723,17 @@ opaque low.x86_64.cpu.HaveVaesAvx2ForAesGcm.check
 opaque low.x86_64.cpu.HaveAvx512ForAesGcm.check
   : Result (Option low.x86_64.cpu.HaveAvx512ForAesGcm)
 
+opaque low.x86_64.cpu.HaveAvx512ForAesGcm.is_zen5
+  : low.x86_64.cpu.HaveAvx512ForAesGcm → Result Bool
+
+opaque low.x86_64.cpu.HaveAvx512ForAesGcm.vg_anywhere
+  : low.x86_64.cpu.HaveAvx512ForAesGcm → Result low.x86_64.cpu.HaveAvx512ForVgAesGcm
+
 opaque low.x86_64.cpu.HaveAvx512ForAesGcm.Insts.CoreCloneClone.clone
   : low.x86_64.cpu.HaveAvx512ForAesGcm → Result low.x86_64.cpu.HaveAvx512ForAesGcm
 
 opaque low.x86_64.cpu.HaveVaesAvx2ForAesGcm.avx_movbe
   : low.x86_64.cpu.HaveVaesAvx2ForAesGcm → Result low.x86_64.cpu.HaveAvxMovbeForAesGcm
-
-/-- The message length from which `GhashTableAvx512::new`'s key runs
-BoringSSL's 512-bit kernel, read from the CPU. -/
-opaque low.x86_64.cpu.HaveAvx512ForAesGcm.kernel_minimum
-  : low.x86_64.cpu.HaveAvx512ForAesGcm → Result Std.Usize
 
 opaque low.x86_64.cpu.HaveSsse3.check : Result (Option low.x86_64.cpu.HaveSsse3)
 
@@ -670,12 +889,6 @@ opaque low.x86_64.p384_montjscalarmul_alt.p384_montjscalarmul_alt
   Array Std.U64 18#usize → Array Std.U64 6#usize → Array Std.U64 18#usize
     → Result (Array Std.U64 18#usize)
 
-opaque high.sec1.decode
-  : Slice Std.U8 → high.asn1.ObjectId → Result (core.result.Result high.sec1.Decoded error.Error)
-
-opaque high.sec1.decode_pkcs8
-  : Slice Std.U8 → high.asn1.ObjectId → Result (core.result.Result high.sec1.Decoded error.Error)
-
 opaque low.x86_64.bignum_mod_n384.bignum_mod_n384
   :
   Array Std.U64 6#usize → Array Std.U64 6#usize → Result (Array Std.U64
@@ -691,16 +904,10 @@ opaque low.x86_64.p384_montjadd_alt.p384_montjadd_alt
   Array Std.U64 18#usize → Array Std.U64 18#usize → Array Std.U64 18#usize
     → Result (Array Std.U64 18#usize)
 
-opaque high.curve.P256.Insts.RindHighCurveCurveStaticPrivateKeyVerifyingKeyScalar.oid
-  : Result high.asn1.ObjectId
-
 /-- P-256's ECDSA key generation, which the signing theorems model. -/
 opaque high.curve.P256.Insts.RindHighCurveCurveStaticPrivateKeyVerifyingKeyScalar.generate_random_key
   {T0 : Type _} (midrngRandomSourceInst : mid.rng.RandomSource T0) :
   T0 → Result ((core.result.Result mid.p256.StaticPrivateKey error.Error) × T0)
-
-opaque high.curve.P384.Insts.RindHighCurveCurveStaticPrivateKeyVerifyingKeyScalar.oid
-  : Result high.asn1.ObjectId
 
 /-- P-384's ECDSA key generation, which the signing theorems model. -/
 opaque high.curve.P384.Insts.RindHighCurveCurveStaticPrivateKeyVerifyingKeyScalar.generate_random_key
@@ -957,6 +1164,8 @@ opaque high.curve.P521.Insts.RindHighAgreementAgreePrivateKey.load
 opaque low.x86_64.bignum_negmodinv.bignum_negmodinv
   : Slice Std.U64 → Slice Std.U64 → Result (Slice Std.U64)
 
+opaque low.x86_64.word_recip.word_recip : Std.U64 → Result Std.U64
+
 opaque low.x86_64.bignum_montifier.bignum_montifier
   : Slice Std.U64 → Slice Std.U64 → Slice Std.U64 → Result ((Slice Std.U64) × (Slice Std.U64))
 
@@ -1059,70 +1268,262 @@ opaque low.posint.PosInt.mod_exp_pair_rsaz {N : Std.Usize}
   : low.x86_64.rsaz_avx512.RsazAvx512 → low.posint.ModExp N → low.posint.ModExp N →
     Result ((low.posint.PosInt N) × (low.posint.PosInt N))
 
-/-! ML-KEM's polynomial routines, behind their Rust wrappers, which pick a
-path from the CPU: with AVX2, s2n-bignum's routines, mlkem-native's code
-with the AVX2 layout's tables, and mlkem-native's AVX2 compression;
-without it, `low::generic::mlkem_poly`, a port of mlkem-native's portable
-C, and for 12-bit unpacking and compression `low::generic::mlkem`'s Rust,
-whose unpacking `Rind/Aarch64/MlKemGeneric.lean` proves on aarch64; its
-reordering is a no-op, since that path keeps the natural order. -/
+/-! ML-KEM's polynomial routines, which the translated wrappers in
+`low::x86_64::mlkem` call after checking the CPU: with AVX2, s2n-bignum's
+routines, whose contracts `Rind.X86_64.MlKemRoutines` states, the NTTs and
+mulcache taking the wrappers' `Q_DATA`, and mlkem-native's AVX2 compression,
+behind wrappers that pass their tables themselves; without it,
+`low::generic::mlkem_poly`, a port of mlkem-native's portable C, and for
+12-bit unpacking and compression `low::generic::mlkem`'s Rust, whose
+unpacking `Rind/Aarch64/MlKemGeneric.lean` proves on aarch64; its
+reordering is a no-op, since that path keeps the natural order. No proof
+covers the path without AVX2. -/
 
-opaque low.x86_64.mlkem.mlkem_ntt
-  : Array Std.I16 256#usize → Result (Array Std.I16 256#usize)
+opaque low.x86_64.mlkem_ntt.mlkem_ntt
+  : low.generic.mlkem.MlkemPoly → low.x86_64.mlkem.QData → Result low.generic.mlkem.MlkemPoly
 
-opaque low.x86_64.mlkem.mlkem_intt
-  : Array Std.I16 256#usize → Result (Array Std.I16 256#usize)
+opaque low.x86_64.mlkem_intt.mlkem_intt
+  : low.generic.mlkem.MlkemPoly → low.x86_64.mlkem.QData → Result low.generic.mlkem.MlkemPoly
 
-opaque low.x86_64.mlkem.mlkem_mulcache_compute
-  : Array Std.I16 128#usize → Array Std.I16 256#usize → Result (Array Std.I16 128#usize)
+opaque low.x86_64.mlkem_mulcache_compute.mlkem_mulcache_compute
+  : low.generic.mlkem.MlkemMulCache → low.generic.mlkem.MlkemPoly → low.x86_64.mlkem.QData →
+    Result low.generic.mlkem.MlkemMulCache
 
+opaque low.x86_64.mlkem_basemul_k2.mlkem_basemul_k2
+  : low.generic.mlkem.MlkemPoly → Array low.generic.mlkem.MlkemPoly 2#usize →
+    Array low.generic.mlkem.MlkemPoly 2#usize → Array low.generic.mlkem.MlkemMulCache 2#usize → Result low.generic.mlkem.MlkemPoly
+
+opaque low.x86_64.mlkem_basemul_k3.mlkem_basemul_k3
+  : low.generic.mlkem.MlkemPoly → Array low.generic.mlkem.MlkemPoly 3#usize →
+    Array low.generic.mlkem.MlkemPoly 3#usize → Array low.generic.mlkem.MlkemMulCache 3#usize → Result low.generic.mlkem.MlkemPoly
+
+opaque low.x86_64.mlkem_basemul_k4.mlkem_basemul_k4
+  : low.generic.mlkem.MlkemPoly → Array low.generic.mlkem.MlkemPoly 4#usize →
+    Array low.generic.mlkem.MlkemPoly 4#usize → Array low.generic.mlkem.MlkemMulCache 4#usize → Result low.generic.mlkem.MlkemPoly
+
+opaque low.x86_64.mlkem_reduce.mlkem_reduce
+  : low.generic.mlkem.MlkemPoly → Result low.generic.mlkem.MlkemPoly
+
+opaque low.x86_64.mlkem_tomont.mlkem_tomont
+  : low.generic.mlkem.MlkemPoly → Result low.generic.mlkem.MlkemPoly
+
+opaque low.x86_64.mlkem_frombytes.mlkem_frombytes
+  : low.generic.mlkem.MlkemPoly → Array Std.U8 384#usize → Result low.generic.mlkem.MlkemPoly
+
+opaque low.x86_64.mlkem_tobytes.mlkem_tobytes
+  : Array Std.U8 384#usize → low.generic.mlkem.MlkemPoly → Result (Array Std.U8 384#usize)
+
+opaque low.x86_64.mlkem_unpack.mlkem_unpack
+  : low.generic.mlkem.MlkemPoly → Result low.generic.mlkem.MlkemPoly
+
+opaque low.x86_64.mlkem_compress.mlkem_compress_d4
+  : Array Std.U8 128#usize → low.generic.mlkem.MlkemPoly → Result (Array Std.U8 128#usize)
+
+opaque low.x86_64.mlkem_compress.mlkem_compress_d5
+  : Array Std.U8 160#usize → low.generic.mlkem.MlkemPoly → Result (Array Std.U8 160#usize)
+
+opaque low.x86_64.mlkem_compress.mlkem_compress_d10
+  : Array Std.U8 320#usize → low.generic.mlkem.MlkemPoly → Result (Array Std.U8 320#usize)
+
+opaque low.x86_64.mlkem_compress.mlkem_compress_d11
+  : Array Std.U8 352#usize → low.generic.mlkem.MlkemPoly → Result (Array Std.U8 352#usize)
+
+opaque low.generic.mlkem_poly.mlkem_ntt
+  : low.generic.mlkem.MlkemPoly → Result low.generic.mlkem.MlkemPoly
+
+opaque low.generic.mlkem_poly.mlkem_intt
+  : low.generic.mlkem.MlkemPoly → Result low.generic.mlkem.MlkemPoly
+
+opaque low.generic.mlkem_poly.mlkem_mulcache_compute
+  : low.generic.mlkem.MlkemMulCache → low.generic.mlkem.MlkemPoly → Result low.generic.mlkem.MlkemMulCache
+
+opaque low.generic.mlkem_poly.mlkem_basemul_k2
+  : low.generic.mlkem.MlkemPoly → Array low.generic.mlkem.MlkemPoly 2#usize →
+    Array low.generic.mlkem.MlkemPoly 2#usize → Array low.generic.mlkem.MlkemMulCache 2#usize → Result low.generic.mlkem.MlkemPoly
+
+opaque low.generic.mlkem_poly.mlkem_basemul_k3
+  : low.generic.mlkem.MlkemPoly → Array low.generic.mlkem.MlkemPoly 3#usize →
+    Array low.generic.mlkem.MlkemPoly 3#usize → Array low.generic.mlkem.MlkemMulCache 3#usize → Result low.generic.mlkem.MlkemPoly
+
+opaque low.generic.mlkem_poly.mlkem_basemul_k4
+  : low.generic.mlkem.MlkemPoly → Array low.generic.mlkem.MlkemPoly 4#usize →
+    Array low.generic.mlkem.MlkemPoly 4#usize → Array low.generic.mlkem.MlkemMulCache 4#usize → Result low.generic.mlkem.MlkemPoly
+
+opaque low.generic.mlkem_poly.mlkem_reduce
+  : low.generic.mlkem.MlkemPoly → Result low.generic.mlkem.MlkemPoly
+
+opaque low.generic.mlkem_poly.mlkem_tomont
+  : low.generic.mlkem.MlkemPoly → Result low.generic.mlkem.MlkemPoly
+
+opaque low.generic.mlkem_poly.mlkem_tobytes
+  : Array Std.U8 384#usize → low.generic.mlkem.MlkemPoly → Result (Array Std.U8 384#usize)
+
+/-- The rejection sampler's wrapper, whose 4096-byte table is too long a
+literal for Lean to elaborate, so the translation leaves it opaque.
+`admin/prove` checks the table is s2n-bignum's, and that the wrapper is this
+one, which passes it with AVX2:
+
+```rust
+pub(crate) fn mlkem_rej_uniform_vartime(r: &mut MlkemPoly, input: &[u8]) -> u64 {
+    match HaveAvx2::check() {
+        Some(_) => super::mlkem_rej_uniform_vartime::mlkem_rej_uniform_vartime(
+            r,
+            input,
+            &MLKEM_REJ_UNIFORM_TABLE,
+        ),
+        None => portable::mlkem_rej_uniform_vartime(r, input),
+    }
+}
+
+```
+-/
 opaque low.x86_64.mlkem.mlkem_rej_uniform_vartime
-  : Array Std.I16 256#usize → Slice Std.U8 → Result (Std.U64 × (Array Std.I16 256#usize))
+  : low.generic.mlkem.MlkemPoly → Slice Std.U8 → Result (Std.U64 × low.generic.mlkem.MlkemPoly)
 
-opaque low.x86_64.mlkem.mlkem_basemul_k2
-  : Array Std.I16 256#usize → Array Std.I16 512#usize → Array Std.I16 512#usize →
-    Array Std.I16 256#usize → Result (Array Std.I16 256#usize)
+/-- Whether ML-KEM-768's key generation interleaves its matrix sampling with
+its noise and public-key hash, a check of the CPU that reads no input,
+modelled by hand, since the translation leaves `crate::low` opaque.
+`admin/prove` fails unless this quote is still that Rust:
 
-opaque low.x86_64.mlkem.mlkem_basemul_k3
-  : Array Std.I16 256#usize → Array Std.I16 768#usize → Array Std.I16 768#usize →
-    Array Std.I16 384#usize → Result (Array Std.I16 256#usize)
+```rust
+pub(crate) fn mlkem_keygen_interleaves() -> bool {
+    use x86_64::cpu::{HaveAvx2, HaveAvx512Vl};
 
-opaque low.x86_64.mlkem.mlkem_basemul_k4
-  : Array Std.I16 256#usize → Array Std.I16 1024#usize → Array Std.I16 1024#usize →
-    Array Std.I16 512#usize → Result (Array Std.I16 256#usize)
+    HaveAvx2::check().is_some() && HaveAvx512Vl::check().is_none()
+}
 
-opaque low.x86_64.mlkem.mlkem_reduce
-  : Array Std.I16 256#usize → Result (Array Std.I16 256#usize)
+```
+-/
+def low.mlkem_keygen_interleaves : Result Bool := do
+  let a ← low.x86_64.cpu.HaveAvx2.check
+  if a.isSome then
+    let b ← low.x86_64.cpu.HaveAvx512Vl.check
+    ok b.isNone
+  else ok false
 
-opaque low.x86_64.mlkem.mlkem_tomont
-  : Array Std.I16 256#usize → Result (Array Std.I16 256#usize)
+/-! s2n-bignum's ML-DSA routines, transliterated to inline assembly, which
+`Rind.X86_64.MlDsaRoutines` states. -/
 
-opaque low.x86_64.mlkem.mlkem_frombytes
-  : Array Std.I16 256#usize → Array Std.U8 384#usize → Result (Array Std.I16 256#usize)
+opaque low.x86_64.mldsa_ntt.mldsa_ntt : Array I32 256#usize → Array I32 624#usize → Result (Array I32 256#usize)
 
-opaque low.x86_64.mlkem.mlkem_tobytes
-  : Array Std.U8 384#usize → Array Std.I16 256#usize → Result (Array Std.U8 384#usize)
+opaque low.x86_64.mldsa_intt.mldsa_intt : Array I32 256#usize → Array I32 624#usize → Result (Array I32 256#usize)
 
-opaque low.x86_64.mlkem.mlkem_compress_d4
-  : Array Std.U8 128#usize → Array Std.I16 256#usize → Result (Array Std.U8 128#usize)
+opaque low.x86_64.mldsa_nttunpack.mldsa_nttunpack : Array I32 256#usize → Result (Array I32 256#usize)
 
-opaque low.x86_64.mlkem.mlkem_compress_d5
-  : Array Std.U8 160#usize → Array Std.I16 256#usize → Result (Array Std.U8 160#usize)
+opaque low.x86_64.mldsa_pointwise.mldsa_pointwise :
+  Array I32 256#usize → Array I32 256#usize → Array I32 256#usize → Array I32 16#usize → Result (Array I32 256#usize)
 
-opaque low.x86_64.mlkem.mlkem_compress_d10
-  : Array Std.U8 320#usize → Array Std.I16 256#usize → Result (Array Std.U8 320#usize)
+opaque low.x86_64.mldsa_pointwise_acc_l4.mldsa_pointwise_acc_l4 :
+  Array I32 256#usize → Array low.generic.mldsa_poly.MldsaPoly 4#usize →
+    Array low.generic.mldsa_poly.MldsaPoly 4#usize → Array I32 624#usize → Result (Array I32 256#usize)
 
-opaque low.x86_64.mlkem.mlkem_compress_d11
-  : Array Std.U8 352#usize → Array Std.I16 256#usize → Result (Array Std.U8 352#usize)
+opaque low.x86_64.mldsa_pointwise_acc_l5.mldsa_pointwise_acc_l5 :
+  Array I32 256#usize → Array low.generic.mldsa_poly.MldsaPoly 5#usize →
+    Array low.generic.mldsa_poly.MldsaPoly 5#usize → Array I32 624#usize → Result (Array I32 256#usize)
 
-opaque low.x86_64.mlkem.mlkem_unpack
-  : Array Std.I16 256#usize → Result (Array Std.I16 256#usize)
+opaque low.x86_64.mldsa_pointwise_acc_l7.mldsa_pointwise_acc_l7 :
+  Array I32 256#usize → Array low.generic.mldsa_poly.MldsaPoly 7#usize →
+    Array low.generic.mldsa_poly.MldsaPoly 7#usize → Array I32 624#usize → Result (Array I32 256#usize)
 
-/-- ML-KEM-1024's eight-way matrix sampler, which hands the eight-way Keccak
-function pointers Aeneas cannot translate. No ✓ covers ML-KEM-1024. -/
-opaque mid.mlkem.sample_ntt.sample_ntt_8x
-  : Array Std.U8 32#usize → Bool → Slice (Array Std.I16 256#usize) →
-    Result (Slice (Array Std.I16 256#usize))
+opaque low.x86_64.mldsa_reduce.mldsa_reduce : Array I32 256#usize → Result (Array I32 256#usize)
+
+opaque low.x86_64.mldsa_caddq.mldsa_caddq : Array I32 256#usize → Result (Array I32 256#usize)
+
+opaque low.x86_64.mldsa_chknorm.mldsa_chknorm : Array I32 256#usize → U64 → Result U64
+
+opaque low.x86_64.mldsa_decompose_32.mldsa_decompose_32 :
+  Array I32 256#usize → Array I32 256#usize → Result (Array I32 256#usize × Array I32 256#usize)
+
+opaque low.x86_64.mldsa_decompose_88.mldsa_decompose_88 :
+  Array I32 256#usize → Array I32 256#usize → Result (Array I32 256#usize × Array I32 256#usize)
+
+opaque low.x86_64.mldsa_poly_use_hint_32.mldsa_poly_use_hint_32 :
+  Array I32 256#usize → Array I32 256#usize → Result (Array I32 256#usize)
+
+opaque low.x86_64.mldsa_poly_use_hint_88.mldsa_poly_use_hint_88 :
+  Array I32 256#usize → Array I32 256#usize → Result (Array I32 256#usize)
+
+opaque low.x86_64.mldsa_polyz_unpack_17.mldsa_polyz_unpack_17 :
+  Array I32 256#usize → Array U8 576#usize → Result (Array I32 256#usize)
+
+opaque low.x86_64.mldsa_polyz_unpack_19.mldsa_polyz_unpack_19 :
+  Array I32 256#usize → Array U8 640#usize → Result (Array I32 256#usize)
+
+opaque low.x86_64.mldsa_rej_uniform_vartime.mldsa_rej_uniform_vartime :
+  Array I32 256#usize → Array U8 840#usize → Array U8 2048#usize → Result (U64 × Array I32 256#usize)
+
+opaque low.x86_64.mldsa_rej_uniform_eta2_vartime.mldsa_rej_uniform_eta2_vartime :
+  Array I32 256#usize → Array U8 136#usize → Array U8 2048#usize → Result (U64 × Array I32 256#usize)
+
+opaque low.x86_64.mldsa_rej_uniform_eta4_vartime.mldsa_rej_uniform_eta4_vartime :
+  Array I32 256#usize → Array U8 272#usize → Array U8 2048#usize → Result (U64 × Array I32 256#usize)
+
+/-! ML-DSA's portable routines, which only a CPU without AVX2 runs, and which no
+theorem covers: each takes AVX2 as a hypothesis. -/
+
+opaque low.generic.mldsa_poly.mldsa_ntt : Array I32 256#usize → Result (Array I32 256#usize)
+
+opaque low.generic.mldsa_poly.mldsa_intt : Array I32 256#usize → Result (Array I32 256#usize)
+
+opaque low.generic.mldsa_poly.mldsa_nttunpack : Array I32 256#usize → Result (Array I32 256#usize)
+
+opaque low.generic.mldsa_poly.mldsa_reduce : Array I32 256#usize → Result (Array I32 256#usize)
+
+opaque low.generic.mldsa_poly.mldsa_caddq : Array I32 256#usize → Result (Array I32 256#usize)
+
+opaque low.generic.mldsa_poly.mldsa_pointwise : Array I32 256#usize → Array I32 256#usize → Array I32 256#usize → Result (Array I32 256#usize)
+
+opaque low.generic.mldsa_poly.mldsa_pointwise_acc :
+  Array I32 256#usize → Slice low.generic.mldsa_poly.MldsaPoly →
+    Slice low.generic.mldsa_poly.MldsaPoly → Result (Array I32 256#usize)
+
+/-- `u8::try_from(usize)`, which ML-DSA's context length takes, modelled as
+Aeneas's library models `u32::try_from(usize)`. -/
+def U8.Insts.CoreConvertTryFromUsizeTryFromIntError.try_from (i : Usize) :
+    Result (core.result.Result U8 core.num.error.TryFromIntError) :=
+  core.num.tryFromUScalar .U8 i
+
+/-- Which of ML-DSA's `Params` bounds on its three arrays is the one on `T`. -/
+class mid.mldsa.Params.ByteArrayOf (Self PK SK Sig T : Type _) where
+  /-- The bound on `T`. -/
+  get : mid.mldsa.Params Self PK SK Sig → mid.util.ByteArray T
+
+/-- The public key's bound. -/
+instance mid.mldsa.Params.ByteArrayOf.publicKey {Self PK SK Sig : Type _} :
+    mid.mldsa.Params.ByteArrayOf Self PK SK Sig PK := ⟨(·.utilByteArrayPublicKeyInst)⟩
+
+/-- The private key's bound. -/
+instance mid.mldsa.Params.ByteArrayOf.secretKey {Self PK SK Sig : Type _} :
+    mid.mldsa.Params.ByteArrayOf Self PK SK Sig SK := ⟨(·.utilByteArraySecretKeyInst)⟩
+
+/-- The signature's bound. -/
+instance mid.mldsa.Params.ByteArrayOf.signature {Self PK SK Sig : Type _} :
+    mid.mldsa.Params.ByteArrayOf Self PK SK Sig Sig := ⟨(·.utilByteArraySignatureInst)⟩
+
+/-- ML-DSA's `Params` bound on the array of type `T`, by the name Aeneas gives
+all three of its `ByteArray` bounds, which `admin/prove` renames apart in
+`Types.lean`. Rust picks the bound by the array's type, and so does this:
+the translation's functions take the three types as distinct variables, so
+exactly one instance of `ByteArrayOf` applies to each use. See UPSTREAM.md,
+"Aeneas emits duplicate trait-clause fields". -/
+abbrev mid.mldsa.Params.utilByteArrayInst {Self PK SK Sig T : Type _}
+    [b : mid.mldsa.Params.ByteArrayOf Self PK SK Sig T]
+    (self : mid.mldsa.Params Self PK SK Sig) : mid.util.ByteArray T :=
+  b.get self
+
+opaque low.generic.mldsa_poly.mldsa_chknorm : Array I32 256#usize → U64 → Result U64
+
+opaque low.generic.mldsa_poly.mldsa_decompose_32 : Array I32 256#usize → Array I32 256#usize → Result (Array I32 256#usize × Array I32 256#usize)
+
+opaque low.generic.mldsa_poly.mldsa_decompose_88 : Array I32 256#usize → Array I32 256#usize → Result (Array I32 256#usize × Array I32 256#usize)
+
+opaque low.generic.mldsa_poly.mldsa_poly_use_hint_32 : Array I32 256#usize → Array I32 256#usize → Result (Array I32 256#usize)
+
+opaque low.generic.mldsa_poly.mldsa_poly_use_hint_88 : Array I32 256#usize → Array I32 256#usize → Result (Array I32 256#usize)
+
+opaque low.generic.mldsa_poly.mldsa_polyz_unpack_17 : Array I32 256#usize → Array U8 576#usize → Result (Array I32 256#usize)
+
+opaque low.generic.mldsa_poly.mldsa_polyz_unpack_19 : Array I32 256#usize → Array U8 640#usize → Result (Array I32 256#usize)
 
 /-! pyca/verified-garbage's ML-KEM-768 routines, behind their Rust wrappers,
 whose contracts `Rind.X86_64.VgMlKem` states, and the checks for the CPU
@@ -1151,17 +1552,7 @@ opaque low.x86_64.mlkem768_vg.KeyPair.decaps
   low.x86_64.mlkem768_vg.KeyPair → Array Std.U8 2400#usize → Array Std.U8
     1088#usize → Result (Option (Array Std.U8 32#usize))
 
-/-! RSA's DER parsing and encoding, which the ✓ leaves out. -/
-
-opaque high.rsa.pkcs1_components
-  :
-  Slice Std.U8 → Result (core.result.Result ((Slice Std.U8) × (Slice
-    Std.U8)) error.Error)
-
-opaque high.rsa.spki_components
-  :
-  Slice Std.U8 → Result (core.result.Result ((Slice Std.U8) × (Slice
-    Std.U8)) error.Error)
+/-! RSA's PKCS#1 encoding, which a key keeps and no theorem reads. -/
 
 opaque high.rsa.VerifyingKey.to_pkcs1_der
   :
@@ -1207,5 +1598,146 @@ target runs as the same Rust and so translates once, in `Rind.Der`, where
 `Rind.Der.EcdsaSig` proves it. -/
 def high.ecdsa.der_to_fixed : Slice Std.U8 → Slice Std.U8 → Result (Bool × Slice Std.U8) :=
   rind.der.high.ecdsa.der_to_fixed
+
+/-! DER key containers' decoding, which every target runs as the same Rust
+and so translates once, in `Rind.Der`, where `Rind.Der.Keys` proves it, as
+`der_to_fixed` is. Its types are that translation's of the same Rust:
+an `ObjectId` and a `Decoded` hold the same fields, and its errors are the
+same enums, mapped variant to variant. `C::oid()` clones the curve's OID,
+which `Rind.Der.Oid` evaluates:
+
+```rust
+    fn oid() -> asn1::ObjectId {
+        asn1::oid::id_prime256v1.clone()
+    }
+
+    fn oid() -> asn1::ObjectId {
+        asn1::oid::secp384r1.clone()
+    }
+
+```
+-/
+
+/-- A `high::asn1::Error` of `Rind.Der`'s, as this translation's. -/
+def asn1ErrOfDer : rind.der.high.asn1.Error → high.asn1.Error
+  | .UnexpectedTag => .UnexpectedTag
+  | .UnexpectedEof => .UnexpectedEof
+  | .UnexpectedTrailingData => .UnexpectedTrailingData
+  | .NonCanonicalEncoding => .NonCanonicalEncoding
+  | .UnhandledEnumValue => .UnhandledEnumValue
+  | .IntegerOutOfRange => .IntegerOutOfRange
+  | .IllegalNull => .IllegalNull
+  | .UnsupportedLargeObjectId => .UnsupportedLargeObjectId
+  | .UnsupportedLargeObjectLength => .UnsupportedLargeObjectLength
+  | .UnhandledBitString => .UnhandledBitString
+
+/-- A `KeyFormatError` of `Rind.Der`'s, as this translation's. -/
+def keyErrOfDer : rind.der.error.KeyFormatError → error.KeyFormatError
+  | .Asn1 e => .Asn1 (asn1ErrOfDer e)
+  | .WrongLength => .WrongLength
+  | .LeadingZero => .LeadingZero
+  | .Compressed => .Compressed
+  | .PointEncoding => .PointEncoding
+  | .NotOnCurve => .NotOnCurve
+  | .SmallOrder => .SmallOrder
+  | .ScalarOutOfRange => .ScalarOutOfRange
+  | .RsaModulus => .RsaModulus
+  | .RsaExponent => .RsaExponent
+  | .RsaPrimes => .RsaPrimes
+  | .MultiPrimeRsa => .MultiPrimeRsa
+  | .MlKemModulus => .MlKemModulus
+  | .MlDsaSecretKey => .MlDsaSecretKey
+  | .MismatchedMlDsaSeed => .MismatchedMlDsaSeed
+  | .UnsupportedPkcs8Version => .UnsupportedPkcs8Version
+  | .MismatchedPkcs8Algorithm => .MismatchedPkcs8Algorithm
+  | .MismatchedPkcs8Parameters => .MismatchedPkcs8Parameters
+  | .MismatchedPkcs8PublicKey => .MismatchedPkcs8PublicKey
+  | .MismatchedPublicKey => .MismatchedPublicKey
+  | .MismatchedRsaComponents => .MismatchedRsaComponents
+  | .MismatchedSec1Curve => .MismatchedSec1Curve
+  | .MismatchedSec1PublicKey => .MismatchedSec1PublicKey
+  | .MismatchedSpkiAlgorithm => .MismatchedSpkiAlgorithm
+  | .DuplicateIdentifier => .DuplicateIdentifier
+  | .UnknownIdentifier => .UnknownIdentifier
+  | .MismatchedCommitments => .MismatchedCommitments
+  | .UnknownPkcs8Algorithm => .UnknownPkcs8Algorithm
+  | .UnsupportedCurve => .UnsupportedCurve
+  | .X25519CannotSign => .X25519CannotSign
+
+/-- An `Error` of `Rind.Der`'s, as this translation's. -/
+def errOfDer : rind.der.error.Error → error.Error
+  | .WrongLength => .WrongLength
+  | .KeyRejected e => .KeyRejected (keyErrOfDer e)
+  | .BadSignature => .BadSignature
+  | .DecryptFailed => .DecryptFailed
+  | .RngFailed => .RngFailed
+  | .NotEqual => .NotEqual
+  | .Fault => .Fault
+  | .MessageLimitReached => .MessageLimitReached
+  | .Unsupported => .Unsupported
+  | .OutOfMemory => .OutOfMemory
+
+/-- An `ObjectId` of `Rind.Der`'s, as this translation's. -/
+def oidOfDer (o : rind.der.high.asn1.ObjectId) : high.asn1.ObjectId := ⟨o.buf, o.used⟩
+
+/-- An `ObjectId`, as `Rind.Der`'s. -/
+def oidToDer (o : high.asn1.ObjectId) : rind.der.high.asn1.ObjectId := ⟨o.buf, o.used⟩
+
+/-- A `sec1::decode` or `decode_pkcs8` result of `Rind.Der`'s, as this
+translation's. -/
+def decodedOfDer : core.result.Result rind.der.high.sec1.Decoded rind.der.error.Error →
+    core.result.Result high.sec1.Decoded error.Error
+  | .Ok d => .Ok ⟨d.private_key, d.public_key⟩
+  | .Err e => .Err (errOfDer e)
+
+/-- `sec1::decode`, `Rind.Der`'s. -/
+def high.sec1.decode (der : Slice Std.U8) (curve : high.asn1.ObjectId) :
+    Result (core.result.Result high.sec1.Decoded error.Error) := do
+  let r ← rind.der.high.sec1.decode der (oidToDer curve)
+  ok (decodedOfDer r)
+
+/-- `sec1::decode_pkcs8`, `Rind.Der`'s. -/
+def high.sec1.decode_pkcs8 (der : Slice Std.U8) (curve : high.asn1.ObjectId) :
+    Result (core.result.Result high.sec1.Decoded error.Error) := do
+  let r ← rind.der.high.sec1.decode_pkcs8 der (oidToDer curve)
+  ok (decodedOfDer r)
+
+/-- An RSA modulus and exponent `Rind.Der` decoded, as this translation's
+result: the same slices. -/
+def componentsOfDer :
+    core.result.Result (Slice Std.U8 × Slice Std.U8) rind.der.error.Error →
+    core.result.Result (Slice Std.U8 × Slice Std.U8) error.Error
+  | .Ok p => .Ok p
+  | .Err e => .Err (errOfDer e)
+
+/-- `rsa::pkcs1_components`, `Rind.Der`'s. -/
+def high.rsa.pkcs1_components (der : Slice Std.U8) :
+    Result (core.result.Result (Slice Std.U8 × Slice Std.U8) error.Error) := do
+  let r ← rind.der.high.rsa.pkcs1_components der
+  ok (componentsOfDer r)
+
+/-- `rsa::spki_components`, `Rind.Der`'s. -/
+def high.rsa.spki_components (der : Slice Std.U8) :
+    Result (core.result.Result (Slice Std.U8 × Slice Std.U8) error.Error) := do
+  let r ← rind.der.high.rsa.spki_components der
+  ok (componentsOfDer r)
+
+/-- `P256::oid`, `Rind.Der`'s `id_prime256v1`; its clone is the identity. -/
+def high.curve.P256.Insts.RindHighCurveCurveStaticPrivateKeyVerifyingKeyScalar.oid :
+    Result high.asn1.ObjectId := do
+  let o ← rind.der.high.asn1.oid.id_prime256v1
+  ok (oidOfDer o)
+
+/-- `P384::oid`, `Rind.Der`'s `secp384r1`; its clone is the identity. -/
+def high.curve.P384.Insts.RindHighCurveCurveStaticPrivateKeyVerifyingKeyScalar.oid :
+    Result high.asn1.ObjectId := do
+  let o ← rind.der.high.asn1.oid.secp384r1
+  ok (oidOfDer o)
+
+opaque low.x86_64.p521_jmixadd.p521_jmixadd :
+  Array Std.U64 27#usize → Array Std.U64 27#usize → Array Std.U64 18#usize → Result (Array Std.U64 27#usize)
+
+opaque low.x86_64.p521_jmixadd_alt.p521_jmixadd_alt :
+  Array Std.U64 27#usize → Array Std.U64 27#usize → Array Std.U64 18#usize → Result (Array Std.U64 27#usize)
 
 end rind.x86_64

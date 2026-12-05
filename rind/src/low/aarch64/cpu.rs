@@ -232,9 +232,8 @@ const ENABLED: u8 = (if cfg!(all(target_feature = "aes", target_feature = "sha2"
 /// table-free AES. A build that can deny a feature still asks.
 #[inline]
 fn has(wanted: u8) -> bool {
-    use super::super::{CPU_DENIABLE, cpu_enabled};
-    cpu_enabled(CPU_DENIABLE, u32::from(ENABLED), u32::from(wanted))
-        || features() & wanted == wanted
+    use super::super::cpu_enabled;
+    cpu_enabled(u32::from(ENABLED), u32::from(wanted)) || features() & wanted == wanted
 }
 
 static FEATURES: AtomicU8 = AtomicU8::new(0);
@@ -396,8 +395,6 @@ fn detect_wide_multiplier() -> bool {
         // A debug build, or a release one with `--cfg rind_cpu_disable`, can
         // name a fixture instead of the host's register. Release builds and
         // the FIPS module, which builds with that cfg, compile this out.
-        // `admin/mutants` runs the debug tests, so a mutant that returns a
-        // constant fails the fixture whose answer is the other one.
         #[cfg(all(any(debug_assertions, rind_cpu_disable), not(rind_fips)))]
         if let Some(midr) = midr_fixture() {
             return midr.is_none_or(wide_from_midr);
@@ -773,6 +770,14 @@ mod tests {
         );
         assert_eq!(HaveSve2::check().is_some(), available!("sve2"));
         assert_eq!(features() & SB != 0, available!("sb"));
+        #[cfg(rind_cpu_disable)]
+        assert_eq!(
+            crate::cpu::routines(),
+            crate::cpu::Routines {
+                sha3: available!("sha3"),
+                keccak_sha3: cfg!(target_vendor = "apple") && available!("sha3"),
+            }
+        );
     }
 
     // CI runs the aarch64 suite on a CPU with the crypto extension, then
@@ -785,6 +790,8 @@ mod tests {
         }
         if let Some(expected) = std::env::var_os("RIND_TEST_ARM_SHA3") {
             assert_eq!(HaveSha3::check().is_some(), expected == "1");
+            #[cfg(rind_cpu_disable)]
+            assert_eq!(crate::cpu::routines().sha3, expected == "1");
         }
         if let Some(expected) = std::env::var_os("RIND_TEST_ARM_WIDE_MUL") {
             assert_eq!(wide_multiplier(), expected == "1");
@@ -1048,6 +1055,7 @@ mod tests {
         if features() & DIT == 0 {
             // Nothing to hold, and nothing to read DIT with.
             drop(crate::cpu::Dit::hold());
+            crate::test::skipped("needs DIT");
             return;
         }
         // SAFETY: this core has DIT. Cleared, so only the guard can set it.
@@ -1103,9 +1111,9 @@ mod tests {
 
     /// The register and `detect_wide_multiplier` name the same schedule,
     /// `detect_keccak_alt2` the same Keccak-f kernel, and the register is one
-    /// of the cores Linux lists. A mutant that returns a
-    /// constant survives on a host with that answer;
-    /// [`midr_fixture_selects_the_schedule`] has both answers.
+    /// of the cores Linux lists. A detector that returns a constant passes
+    /// on a host with that answer; [`midr_fixture_selects_the_schedule`] has
+    /// both answers.
     #[cfg(target_os = "linux")]
     #[test]
     fn detected_value_matches_midr() {

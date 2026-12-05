@@ -109,16 +109,18 @@ names to both, and [CHANGELOG.md](https://github.com/kixel-ai/rind/blob/main/rin
 0.2's. Algorithms only legacy protocols
 should use, such as SHA-1 and MD5, live in each module's `legacy` submodule.
 Keys load from and encode to PKCS#8, SEC1, PKCS#1, and
-`SubjectPublicKeyInfo` DER. The package ships type stubs, and
+`SubjectPublicKeyInfo` DER. Pickling a key or an HMAC context raises
+`TypeError`. The package ships type stubs, and
 [rind's documentation](https://docs.rs/rind/) describes each operation in
 depth.
 
-Every failure raises a subclass of `pyrind.Error`: `WrongLength`,
+Errors returned by rind raise a subclass of `pyrind.Error`: `WrongLength`,
 `KeyRejected` (whose message says why), `BadSignature`, `DecryptFailed`,
-`RngFailed`, `Unsupported`, or `Fault`. Arguments take any bytes-like object;
-anything but `bytes` is copied first, so no other thread can change it
-mid-call. RSA key generation, RSA signing and decryption, and PBKDF2 release
-the GIL while they run.
+`RngFailed`, `Unsupported`, or `Fault`. Arguments take any bytes-like object.
+pyrind borrows immutable `bytes` and copies other buffers before using them.
+Synchronize with threads that write to a buffer passed to pyrind, including
+through another view of the same storage. RSA key generation, RSA signing and
+decryption, and PBKDF2 release the GIL while they run.
 
 pyrind wipes keys and keyed state when Python frees them, as rind does.
 Nothing wipes the `bytes` a key was loaded from or exported to;
@@ -130,9 +132,10 @@ that copy before the call returns.
 
 Wheels cover CPython 3.11 and later through the stable ABI, on Linux (glibc
 2.17 and later on x86_64, aarch64, and armv7; musl on x86_64 and aarch64),
-macOS on x86_64 and Apple silicon, and Windows on x86_64 and aarch64. PyPy,
-free-threaded CPython, and other platforms build the sdist, which needs a
-Rust toolchain. On an architecture rind has no assembly for, such as
+macOS on Apple silicon, and Windows on x86_64 and aarch64. PyPy, free-threaded
+CPython, and other platforms build the sdist, which needs a Rust toolchain.
+Intel Macs build from the sdist as well. CI no longer tests them. On an
+architecture rind has no assembly for, such as
 riscv64 or s390x, that build runs rind's portable Rust backend
 ([PLATFORMS.md](https://github.com/kixel-ai/rind/blob/main/PLATFORMS.md));
 there is no pure-Python fallback.

@@ -40,7 +40,7 @@ namespace rind.aarch64
 /-- The key context and powers `LazyVgKey::get` made are VG's for the AES key
 bytes `key`: its `KeyRepr` (the key schedule from byte 0, and the hash subkey
 `CIPH_K(0¹²⁸)` at bytes 240 to 255) and the `Powers8Repr` of that subkey:
-https://github.com/pyca/verified-garbage/blob/0aa40d6c21fd02943fe5b38a5b69b6213d07764d/lean/VerifiedGarbage/Spec/Gcm.lean#L245
+https://github.com/pyca/verified-garbage/blob/7768cb5e97290ca61f29e75e8f22f4b267023554/lean/VerifiedGarbage/Spec/Gcm.lean#L245
 No proof assumes more about it than the three axioms below. -/
 opaque vgKeyRepr (vk : low.aarch64.aes_gcm_vg.VgKey) (key : List (BitVec 8)) : Prop
 
@@ -48,9 +48,10 @@ opaque vgKeyRepr (vk : low.aarch64.aes_gcm_vg.VgKey) (key : List (BitVec 8)) : P
 handed, which `vg_aes_gcm_store_powers_aes`'s `storePowersContract` writes
 the powers of (VG's `Powers8Repr` of the context's hash subkey), and whose
 key schedule and hash subkey rind writes before it:
-https://github.com/pyca/verified-garbage/blob/0aa40d6c21fd02943fe5b38a5b69b6213d07764d/lean/VerifiedGarbage/Artifacts/AesGcm/AArch64.lean#L175
+https://github.com/pyca/verified-garbage/blob/7768cb5e97290ca61f29e75e8f22f4b267023554/lean/VerifiedGarbage/Artifacts/AesGcm/AArch64.lean#L149
 (the `_aes` registration of `storePowersApi`, whose `Spec.Gcm.storePowersContract`
-is https://github.com/pyca/verified-garbage/blob/0aa40d6c21fd02943fe5b38a5b69b6213d07764d/lean/VerifiedGarbage/Spec/Gcm/Powers8.lean#L76). -/
+is https://github.com/pyca/verified-garbage/blob/7768cb5e97290ca61f29e75e8f22f4b267023554/lean/VerifiedGarbage/Spec/Gcm/Powers8.lean#L76). The pinned declarations also include
+https://github.com/pyca/verified-garbage/blob/7768cb5e97290ca61f29e75e8f22f4b267023554/lean/VerifiedGarbage/Proof/AesGcm/AArch64/GhashImpls.lean#L1930. -/
 axiom vg_aes_gcm_store_powers_aes_spec (c : low.aarch64.aes_gcm_vg.LazyVgKey)
     (k : low.aarch64.aes.AesKey192) (kw : List (BitVec 32))
     (hk : HwKeyIs .AES_192 kw (.Aes192 k)) :
@@ -58,13 +59,12 @@ axiom vg_aes_gcm_store_powers_aes_spec (c : low.aarch64.aes_gcm_vg.LazyVgKey)
 
 /-- `vg_aes_gcm_seal_with_powers_aes`'s `sealWithPowersContract`, whose
 ciphertext the wrapper leaves in `inout` and whose tag it returns:
-https://github.com/pyca/verified-garbage/blob/0aa40d6c21fd02943fe5b38a5b69b6213d07764d/lean/VerifiedGarbage/Spec/Gcm/Powers8.lean#L112
+https://github.com/pyca/verified-garbage/blob/7768cb5e97290ca61f29e75e8f22f4b267023554/lean/VerifiedGarbage/Spec/Gcm/Powers8.lean#L112
 (`sealApi`'s `sealPost`, which `sealWithPowersPost` restates, registered at
-https://github.com/pyca/verified-garbage/blob/0aa40d6c21fd02943fe5b38a5b69b6213d07764d/lean/VerifiedGarbage/Artifacts/AesGcm/AArch64.lean#L130
-and, for the variant without code that reads the powers,
-https://github.com/pyca/verified-garbage/blob/0aa40d6c21fd02943fe5b38a5b69b6213d07764d/lean/VerifiedGarbage/Artifacts/AesGcm/AArch64.lean#L147
-and proven by
-https://github.com/pyca/verified-garbage/blob/0aa40d6c21fd02943fe5b38a5b69b6213d07764d/lean/VerifiedGarbage/Proof/AesGcm/AArch64/BasePw.lean#L181 ). -/
+https://github.com/pyca/verified-garbage/blob/7768cb5e97290ca61f29e75e8f22f4b267023554/lean/VerifiedGarbage/Artifacts/AesGcm/AArch64.lean#L106
+with the `aes` variant, whose emitted code is proven by
+https://github.com/pyca/verified-garbage/blob/7768cb5e97290ca61f29e75e8f22f4b267023554/lean/VerifiedGarbage/Proof/AesGcm/AArch64/GhashImpls.lean#L1862 ). The pinned declarations also include
+https://github.com/pyca/verified-garbage/blob/7768cb5e97290ca61f29e75e8f22f4b267023554/lean/VerifiedGarbage/Proof/Variants/AesGcm/AArch64.lean#L12. -/
 axiom vg_aes_gcm_seal_with_powers_aes_spec (vk : low.aarch64.aes_gcm_vg.VgKey)
     (key : List (BitVec 8)) (hr : vgKeyRepr vk key) (nonce : Std.Array U8 12#usize)
     (aad inout : Slice U8) :
@@ -76,13 +76,12 @@ axiom vg_aes_gcm_seal_with_powers_aes_spec (vk : low.aarch64.aes_gcm_vg.VgKey)
 wrapper returns as `true`, leaving the plaintext in `inout`, and whose 0 as
 `false`, leaving the ciphertext (`openPost`, which `openWithPowersPost`
 restates; `openWithPowersLeak` lets it reveal which):
-https://github.com/pyca/verified-garbage/blob/0aa40d6c21fd02943fe5b38a5b69b6213d07764d/lean/VerifiedGarbage/Spec/Gcm/Powers8.lean#L150
+https://github.com/pyca/verified-garbage/blob/7768cb5e97290ca61f29e75e8f22f4b267023554/lean/VerifiedGarbage/Spec/Gcm/Powers8.lean#L150
 (registered at
-https://github.com/pyca/verified-garbage/blob/0aa40d6c21fd02943fe5b38a5b69b6213d07764d/lean/VerifiedGarbage/Artifacts/AesGcm/AArch64.lean#L134
-and, for the variant without code that reads the powers,
-https://github.com/pyca/verified-garbage/blob/0aa40d6c21fd02943fe5b38a5b69b6213d07764d/lean/VerifiedGarbage/Artifacts/AesGcm/AArch64.lean#L151
-and proven by
-https://github.com/pyca/verified-garbage/blob/0aa40d6c21fd02943fe5b38a5b69b6213d07764d/lean/VerifiedGarbage/Proof/AesGcm/AArch64/BasePw.lean#L189 ). -/
+https://github.com/pyca/verified-garbage/blob/7768cb5e97290ca61f29e75e8f22f4b267023554/lean/VerifiedGarbage/Artifacts/AesGcm/AArch64.lean#L110
+with the `aes` variant, whose emitted code is proven by
+https://github.com/pyca/verified-garbage/blob/7768cb5e97290ca61f29e75e8f22f4b267023554/lean/VerifiedGarbage/Proof/AesGcm/AArch64/GhashImpls.lean#L1872 ). The pinned declarations also include
+https://github.com/pyca/verified-garbage/blob/7768cb5e97290ca61f29e75e8f22f4b267023554/lean/VerifiedGarbage/Proof/Variants/AesGcm/AArch64.lean#L12. -/
 axiom vg_aes_gcm_open_with_powers_aes_spec (vk : low.aarch64.aes_gcm_vg.VgKey)
     (key : List (BitVec 8)) (hr : vgKeyRepr vk key) (nonce : Std.Array U8 12#usize)
     (aad inout : Slice U8) (tag : Std.Array U8 16#usize) :

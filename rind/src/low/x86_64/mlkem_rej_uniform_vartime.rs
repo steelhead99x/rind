@@ -66,7 +66,7 @@ use crate::low::macros::*;
 /// needed to provide the 256 entries for the output.
 #[inline(never)]
 pub(crate) fn mlkem_rej_uniform_vartime(
-    r: &mut [i16; 256],
+    r: &mut crate::low::generic::mlkem::MlkemPoly,
     input: &[u8],
     table: &[i8; 4096],
 ) -> u64 {
@@ -135,7 +135,7 @@ pub(crate) fn mlkem_rej_uniform_vartime(
         Q!(Label!("Lmlkem_rej_uniform_VARIABLE_TIME_end", 2) ":"),
         Q!("    add             " "rsp, 0x210"),
 
-        inout("rdi") r.as_mut_ptr() => _,
+        inout("rdi") r.0.as_mut_ptr() => _,
         inout("rsi") input.as_ptr() => _,
         inout("rdx") input.len() => _,
         inout("rcx") table.as_ptr() => _,
@@ -165,11 +165,12 @@ fn abi() {
         && std::arch::is_x86_feature_detected!("sse4.1")
         && std::arch::is_x86_feature_detected!("ssse3"))
     {
+        crate::test::skipped("needs bmi2 and popcnt and sse4.1 and ssse3");
         return;
     }
     crate::low::abi::call!(
         mlkem_rej_uniform_vartime,
-        &mut crate::low::abi::Aligned([0; 256]).0,
+        &mut crate::low::generic::mlkem::MlkemPoly([0; 256]),
         &[0x55; 168],
         &super::mlkem::MLKEM_REJ_UNIFORM_TABLE
     );

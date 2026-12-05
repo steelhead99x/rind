@@ -93,15 +93,11 @@ macro_rules! MLD_AVX2_BACKEND_DATA_OFFSET_8XQ {
 ///   - 8xQ: Eight copies of Q for the reduction step
 #[inline(never)]
 pub(crate) fn mldsa_pointwise(
-    c: &mut [i32; 256],
-    a: &[i32; 256],
-    b: &[i32; 256],
-    qdata: &[i32; 16],
+    c: &mut crate::low::generic::mldsa_poly::MldsaPoly,
+    a: &crate::low::generic::mldsa_poly::MldsaPoly,
+    b: &crate::low::generic::mldsa_poly::MldsaPoly,
+    qdata: &super::mldsa::Coeffs<16>,
 ) {
-    assert!((c.as_mut_ptr() as usize).is_multiple_of(32));
-    assert!((a.as_ptr() as usize).is_multiple_of(32));
-    assert!((b.as_ptr() as usize).is_multiple_of(32));
-    assert!((qdata.as_ptr() as usize).is_multiple_of(32));
     // SAFETY: inline assembly. see [crate::low::inline_assembly_safety] for safety info.
     unsafe {
         core::arch::asm!(
@@ -255,10 +251,10 @@ pub(crate) fn mldsa_pointwise(
         Q!("    vmovdqa         " "[" c!() "+ 32], ymm4"),
 
         Q!("    vzeroupper      " ),
-        inout("rdi") c.as_mut_ptr() => _,
-        inout("rsi") a.as_ptr() => _,
-        inout("rdx") b.as_ptr() => _,
-        inout("rcx") qdata.as_ptr() => _,
+        inout("rdi") c.0.as_mut_ptr() => _,
+        inout("rsi") a.0.as_ptr() => _,
+        inout("rdx") b.0.as_ptr() => _,
+        inout("rcx") qdata.0.as_ptr() => _,
         // clobbers
         out("rax") _,
         out("zmm0") _,
@@ -286,13 +282,14 @@ pub(crate) fn mldsa_pointwise(
 #[test]
 fn abi() {
     if !std::arch::is_x86_feature_detected!("avx2") {
+        crate::test::skipped("needs avx2");
         return;
     }
     crate::low::abi::call!(
         mldsa_pointwise,
-        &mut crate::low::abi::Aligned([0; 256]).0,
-        &crate::low::abi::Aligned([0; 256]).0,
-        &crate::low::abi::Aligned([0; 256]).0,
-        &crate::low::abi::Aligned([0; 16]).0
+        &mut crate::low::generic::mldsa_poly::MldsaPoly([0; 256]),
+        &crate::low::generic::mldsa_poly::MldsaPoly::ZERO,
+        &crate::low::generic::mldsa_poly::MldsaPoly::ZERO,
+        &super::mldsa::Coeffs([0; 16])
     );
 }

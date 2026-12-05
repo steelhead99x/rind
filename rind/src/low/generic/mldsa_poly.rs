@@ -24,16 +24,13 @@ impl MldsaPoly {
 
 impl low::Zeroable for MldsaPoly {}
 
-/// `polys` as the contiguous coefficient arrays s2n-bignum's routines read.
+/// `polys` as the `L` polynomials s2n-bignum's multiply-accumulate routines
+/// read back to back.
 #[cfg(any(rind_backend = "x86_64", rind_backend = "aarch64"))]
-pub(crate) fn rows<const L: usize>(polys: &[MldsaPoly]) -> &[[i32; 256]; L] {
-    let polys: &[MldsaPoly; L] = polys
+pub(crate) fn rows<const L: usize>(polys: &[MldsaPoly]) -> &[MldsaPoly; L] {
+    polys
         .try_into()
-        .expect("callers dispatch on polys.len(), passing it as L");
-    // SAFETY: `MldsaPoly` is `repr(C)` over `[i32; 256]`, whose 1024 bytes
-    // leave no padding at its 32-byte alignment, so `L` of them are laid
-    // out as `[[i32; 256]; L]`.
-    unsafe { &*(polys as *const [MldsaPoly; L]).cast::<[[i32; 256]; L]>() }
+        .expect("callers dispatch on polys.len(), passing it as L")
 }
 
 pub(crate) const Q: i32 = 8380417;
@@ -98,11 +95,11 @@ fn negative_mask(a: i32) -> i32 {
     clippy::arithmetic_side_effects,
     reason = "len is a power of two at most 128, so 2 * len <= 256, and k counts the 255 blocks of all levels from 1, ending at 255 < ZETAS.len()"
 )]
-pub(crate) fn mldsa_ntt(a: &mut [i32; 256]) {
+pub(crate) fn mldsa_ntt(a: &mut MldsaPoly) {
     let mut k = 1;
     let mut len = 128;
     while len >= 1 {
-        for block in a.chunks_exact_mut(2 * len) {
+        for block in a.0.chunks_exact_mut(2 * len) {
             let zeta = ZETAS[k];
             k += 1;
             let (lo, hi) = block.split_at_mut(len);
@@ -123,13 +120,13 @@ pub(crate) fn mldsa_ntt(a: &mut [i32; 256]) {
     clippy::arithmetic_side_effects,
     reason = "len is a power of two at most 128, so 2 * len <= 256, and k counts the 255 blocks of all levels down from 255, ending at 1"
 )]
-pub(crate) fn mldsa_intt(a: &mut [i32; 256]) {
+pub(crate) fn mldsa_intt(a: &mut MldsaPoly) {
     // mont^2 / 256
     const F: i32 = 41978;
     let mut k = 255;
     let mut len = 1;
     while len <= 128 {
-        for block in a.chunks_exact_mut(2 * len) {
+        for block in a.0.chunks_exact_mut(2 * len) {
             let zeta = ZETAS[k].wrapping_neg();
             k -= 1;
             let (lo, hi) = block.split_at_mut(len);
@@ -141,18 +138,18 @@ pub(crate) fn mldsa_intt(a: &mut [i32; 256]) {
         }
         len <<= 1;
     }
-    for c in a.iter_mut() {
+    for c in a.0.iter_mut() {
         *c = fqmul(*c, F);
     }
 }
 
 /// Permutes NTT-domain coefficients into the order the forward transform
 /// produces. Natural order needs nothing.
-pub(crate) fn mldsa_nttunpack(_a: &mut [i32; 256]) {}
+pub(crate) fn mldsa_nttunpack(_a: &mut MldsaPoly) {}
 
 /// `c = a * b * 2^-32` coefficient-wise, for `|a|, |b| < 9q`, giving `|c| < q`.
-pub(crate) fn mldsa_pointwise(c: &mut [i32; 256], a: &[i32; 256], b: &[i32; 256]) {
-    for ((c, a), b) in c.iter_mut().zip(a.iter()).zip(b.iter()) {
+pub(crate) fn mldsa_pointwise(c: &mut MldsaPoly, a: &MldsaPoly, b: &MldsaPoly) {
+    for ((c, a), b) in c.0.iter_mut().zip(a.0.iter()).zip(b.0.iter()) {
         *c = fqmul(*a, *b);
     }
 }
@@ -163,9 +160,9 @@ pub(crate) fn mldsa_pointwise(c: &mut [i32; 256], a: &[i32; 256], b: &[i32; 256]
     clippy::indexing_slicing,
     reason = "j < 256, the length of c and of each polynomial"
 )]
-pub(crate) fn mldsa_pointwise_acc(c: &mut [i32; 256], a: &[MldsaPoly], b: &[MldsaPoly]) {
+pub(crate) fn mldsa_pointwise_acc(c: &mut MldsaPoly, a: &[MldsaPoly], b: &[MldsaPoly]) {
     assert_eq!(a.len(), b.len());
-    for (j, c) in c.iter_mut().enumerate() {
+    for (j, c) in c.0.iter_mut().enumerate() {
         let mut t = 0i64;
         for (a, b) in a.iter().zip(b.iter()) {
             t = t.wrapping_add((a.0[j] as i64).wrapping_mul(b.0[j] as i64));
@@ -176,26 +173,32 @@ pub(crate) fn mldsa_pointwise_acc(c: &mut [i32; 256], a: &[MldsaPoly], b: &[Mlds
 
 /// Reduces each coefficient to `[-6283009, 6283008]`, for coefficients at most
 /// `2^31 - 2^22 - 1`.
-pub(crate) fn mldsa_reduce(a: &mut [i32; 256]) {
-    for c in a.iter_mut() {
-        let t = c.wrapping_add(1 << 22) >> 23;
-        *c = c.wrapping_sub(t.wrapping_mul(Q));
+// By index, as aarch64's proof of it, about Aeneas's translation, needs.
+#[allow(
+    clippy::needless_range_loop,
+    reason = "Aeneas translates no iterator adapter"
+)]
+#[expect(clippy::indexing_slicing, reason = "j < 256, the length of a")]
+pub(crate) fn mldsa_reduce(a: &mut MldsaPoly) {
+    for j in 0..a.0.len() {
+        let t = a.0[j].wrapping_add(1 << 22) >> 23;
+        a.0[j] = a.0[j].wrapping_sub(t.wrapping_mul(Q));
     }
 }
 
 /// Adds `q` to each negative coefficient, mapping `(-q, q)` to `[0, q)`.
-pub(crate) fn mldsa_caddq(a: &mut [i32; 256]) {
-    for c in a.iter_mut() {
+pub(crate) fn mldsa_caddq(a: &mut MldsaPoly) {
+    for c in a.0.iter_mut() {
         *c = c.wrapping_add(negative_mask(*c) & Q);
     }
 }
 
 /// 1 if any coefficient's magnitude is at least `bound`, else 0. Its time
 /// does not depend on the coefficients.
-pub(crate) fn mldsa_chknorm(a: &[i32; 256], bound: u64) -> u64 {
+pub(crate) fn mldsa_chknorm(a: &MldsaPoly, bound: u64) -> u64 {
     let bound = bound as i32;
     let mut t = 0;
-    for c in a.iter() {
+    for c in a.0.iter() {
         let m = negative_mask(*c);
         let abs = (*c ^ m).wrapping_sub(m);
         t |= negative_mask(bound.wrapping_sub(1).wrapping_sub(abs));
@@ -230,13 +233,13 @@ fn decompose<const GAMMA2: i32>(a1: &mut [i32; 256], a0: &mut [i32; 256]) {
 }
 
 /// [`decompose`] for `gamma2 = (q - 1) / 32`.
-pub(crate) fn mldsa_decompose_32(a1: &mut [i32; 256], a0: &mut [i32; 256]) {
-    decompose::<GAMMA2_32>(a1, a0);
+pub(crate) fn mldsa_decompose_32(a1: &mut MldsaPoly, a0: &mut MldsaPoly) {
+    decompose::<GAMMA2_32>(&mut a1.0, &mut a0.0);
 }
 
 /// [`decompose`] for `gamma2 = (q - 1) / 88`.
-pub(crate) fn mldsa_decompose_88(a1: &mut [i32; 256], a0: &mut [i32; 256]) {
-    decompose::<GAMMA2_88>(a1, a0);
+pub(crate) fn mldsa_decompose_88(a1: &mut MldsaPoly, a0: &mut MldsaPoly) {
+    decompose::<GAMMA2_88>(&mut a1.0, &mut a0.0);
 }
 
 /// Replaces each coefficient of `a`, in `[0, q)`, with its high part
@@ -274,23 +277,23 @@ fn use_hint<const GAMMA2: i32>(a: &mut [i32; 256], h: &[i32; 256]) {
 }
 
 /// [`use_hint`] for `gamma2 = (q - 1) / 32`.
-pub(crate) fn mldsa_poly_use_hint_32(a: &mut [i32; 256], h: &[i32; 256]) {
-    use_hint::<GAMMA2_32>(a, h);
+pub(crate) fn mldsa_poly_use_hint_32(a: &mut MldsaPoly, h: &MldsaPoly) {
+    use_hint::<GAMMA2_32>(&mut a.0, &h.0);
 }
 
 /// [`use_hint`] for `gamma2 = (q - 1) / 88`.
-pub(crate) fn mldsa_poly_use_hint_88(a: &mut [i32; 256], h: &[i32; 256]) {
-    use_hint::<GAMMA2_88>(a, h);
+pub(crate) fn mldsa_poly_use_hint_88(a: &mut MldsaPoly, h: &MldsaPoly) {
+    use_hint::<GAMMA2_88>(&mut a.0, &h.0);
 }
 
 /// Unpacks 18-bit fields `t` into `2^17 - t`.
-pub(crate) fn mldsa_polyz_unpack_17(r: &mut [i32; 256], b: &[u8; 576]) {
+pub(crate) fn mldsa_polyz_unpack_17(r: &mut MldsaPoly, b: &[u8; 576]) {
     const GAMMA1: i32 = 1 << 17;
-    for (r, b) in r
-        .as_chunks_mut::<4>()
-        .0
-        .iter_mut()
-        .zip(b.as_chunks::<9>().0)
+    for (r, b) in
+        r.0.as_chunks_mut::<4>()
+            .0
+            .iter_mut()
+            .zip(b.as_chunks::<9>().0)
     {
         let b = b.map(|b| b as i32);
         r[0] = (b[0] | (b[1] << 8) | (b[2] << 16)) & 0x3ffff;
@@ -304,13 +307,13 @@ pub(crate) fn mldsa_polyz_unpack_17(r: &mut [i32; 256], b: &[u8; 576]) {
 }
 
 /// Unpacks 20-bit fields `t` into `2^19 - t`.
-pub(crate) fn mldsa_polyz_unpack_19(r: &mut [i32; 256], b: &[u8; 640]) {
+pub(crate) fn mldsa_polyz_unpack_19(r: &mut MldsaPoly, b: &[u8; 640]) {
     const GAMMA1: i32 = 1 << 19;
-    for (r, b) in r
-        .as_chunks_mut::<2>()
-        .0
-        .iter_mut()
-        .zip(b.as_chunks::<5>().0)
+    for (r, b) in
+        r.0.as_chunks_mut::<2>()
+            .0
+            .iter_mut()
+            .zip(b.as_chunks::<5>().0)
     {
         let b = b.map(|b| b as i32);
         r[0] = (b[0] | (b[1] << 8) | (b[2] << 16)) & 0xfffff;
@@ -321,6 +324,9 @@ pub(crate) fn mldsa_polyz_unpack_19(r: &mut [i32; 256], b: &[u8; 640]) {
     }
 }
 
+// The rejection samplers loop by index, with no break, as their proofs,
+// about Aeneas's translation, need.
+
 /// Fills `r[offset..]` with the 23-bit candidates in `buf` that are below
 /// `q`, returning how many of `r` are now written. Its time depends on which
 /// candidates are rejected, which is public: the bytes expand the public
@@ -328,26 +334,26 @@ pub(crate) fn mldsa_polyz_unpack_19(r: &mut [i32; 256], b: &[u8; 640]) {
 #[expect(
     clippy::indexing_slicing,
     clippy::arithmetic_side_effects,
-    reason = "callers pass offset <= 256 = r.len(), and the loop stops once ctr reaches it, so ctr < 256 at each write"
+    reason = "i + 2 < buf.len() and ctr < 256 = r.len() at each read and write, and i and ctr stay below them"
 )]
-pub(crate) fn mldsa_rej_uniform_vartime(r: &mut [i32; 256], offset: usize, buf: &[u8]) -> usize {
+pub(crate) fn mldsa_rej_uniform_vartime(r: &mut MldsaPoly, offset: usize, buf: &[u8]) -> usize {
     let mut ctr = offset;
-    for b in buf.as_chunks::<3>().0 {
-        if ctr == r.len() {
-            break;
-        }
-        let t = (b[0] as i32 | ((b[1] as i32) << 8) | ((b[2] as i32) << 16)) & 0x7fffff;
+    let mut i = 0;
+    while ctr < r.0.len() && i + 3 <= buf.len() {
+        let t = (i32::from(buf[i]) | (i32::from(buf[i + 1]) << 8) | (i32::from(buf[i + 2]) << 16))
+            & 0x7fffff;
         if t < Q {
-            r[ctr] = t;
+            r.0[ctr] = t;
             ctr += 1;
         }
+        i += 3;
     }
     ctr
 }
 
 /// Fills `r[offset..]` from the nibbles of `buf`, accepting those below
-/// `bound` and mapping them by `map`, returning how many of `r` are now
-/// written.
+/// `2 * ETA + 1`, or 15 for `ETA = 2`, mapped by [`eta_map`], returning how
+/// many of `r` are now written.
 ///
 /// Which nibbles are rejected is public, as FIPS 204 allows: the accepted
 /// values are independent of it.
@@ -355,50 +361,63 @@ pub(crate) fn mldsa_rej_uniform_vartime(r: &mut [i32; 256], offset: usize, buf: 
 #[expect(
     clippy::indexing_slicing,
     clippy::arithmetic_side_effects,
-    reason = "each write is guarded by ctr < r.len() = 256, so ctr stays at most 256"
+    reason = "i < buf.len() at each read, and each write is guarded by ctr < r.len() = 256, so ctr stays at most 256"
 )]
-fn rej_eta(
-    r: &mut [i32; 256],
-    offset: usize,
-    buf: &[u8],
-    bound: u32,
-    map: impl Fn(u32) -> i32,
-) -> usize {
+fn rej_eta<const ETA: u32>(r: &mut [i32; 256], offset: usize, buf: &[u8]) -> usize {
+    let bound = if ETA == 2 { 15 } else { 9 };
     let mut ctr = offset;
-    for b in buf {
-        for t in [(*b & 0x0f) as u32, (*b >> 4) as u32] {
-            if ctr < r.len() && low::ct::into_public(t < bound) {
-                r[ctr] = map(t);
-                ctr += 1;
-            }
+    let mut i = 0;
+    while ctr < r.len() && i < buf.len() {
+        let (lo, hi) = (u32::from(buf[i] & 0x0f), u32::from(buf[i] >> 4));
+        if low::ct::into_public(below(lo, bound)) {
+            r[ctr] = eta_map::<ETA>(lo);
+            ctr += 1;
         }
-        if ctr == r.len() {
-            break;
+        if ctr < r.len() && low::ct::into_public(below(hi, bound)) {
+            r[ctr] = eta_map::<ETA>(hi);
+            ctr += 1;
         }
+        i += 1;
     }
     ctr
 }
 
-/// [`rej_eta`] for `eta = 2`.
-pub(crate) fn mldsa_rej_uniform_eta2_vartime(
-    r: &mut [i32; 256],
-    offset: usize,
-    buf: &[u8],
-) -> usize {
-    rej_eta(r, offset, buf, 15, |t| {
+/// Whether `t < bound`, as a `bool`: Aeneas writes a comparison passed
+/// straight to the generic `into_public` as a `Prop`, which Lean cannot branch
+/// on. See UPSTREAM.md, "Aeneas types a comparison by its use".
+#[inline(always)]
+fn below(t: u32, bound: u32) -> bool {
+    t < bound
+}
+
+/// `ETA - t`, or for `ETA = 2`, `2 - (t mod 5)`, for an accepted nibble `t`.
+#[inline(always)]
+fn eta_map<const ETA: u32>(t: u32) -> i32 {
+    if ETA == 2 {
         // t mod 5, for t < 15
         let t = t.wrapping_sub((205u32.wrapping_mul(t) >> 10).wrapping_mul(5));
         2i32.wrapping_sub(t as i32)
-    })
+    } else {
+        4i32.wrapping_sub(t as i32)
+    }
+}
+
+/// [`rej_eta`] for `eta = 2`.
+pub(crate) fn mldsa_rej_uniform_eta2_vartime(
+    r: &mut MldsaPoly,
+    offset: usize,
+    buf: &[u8],
+) -> usize {
+    rej_eta::<2>(&mut r.0, offset, buf)
 }
 
 /// [`rej_eta`] for `eta = 4`.
 pub(crate) fn mldsa_rej_uniform_eta4_vartime(
-    r: &mut [i32; 256],
+    r: &mut MldsaPoly,
     offset: usize,
     buf: &[u8],
 ) -> usize {
-    rej_eta(r, offset, buf, 9, |t| 4i32.wrapping_sub(t as i32))
+    rej_eta::<4>(&mut r.0, offset, buf)
 }
 
 // The tests call each routine through `low::`, so every backend checks the one
@@ -449,7 +468,7 @@ mod tests {
     /// The backend's order for natural-order NTT-domain `a`.
     fn unpacked(a: &Poly) -> Poly {
         let mut a = *a;
-        low::mldsa_nttunpack(&mut a.0);
+        low::mldsa_nttunpack(&mut a);
         a
     }
 
@@ -462,13 +481,13 @@ mod tests {
     #[test]
     fn port_meets_contracts() {
         let mut rng = Rng(0x0fed_cba9_8765_4321);
-        let mut a: [i32; 256] = core::array::from_fn(|_| (rng.next() as i32) >> 1);
-        a[0] = i32::MAX - (1 << 22);
-        a[1] = i32::MIN;
-        let want = canonical(&a);
+        let mut a = Poly(core::array::from_fn(|_| (rng.next() as i32) >> 1));
+        a.0[0] = i32::MAX - (1 << 22);
+        a.0[1] = i32::MIN;
+        let want = canonical(&a.0);
         mldsa_reduce(&mut a);
-        assert_eq!(canonical(&a), want);
-        assert!(a.iter().all(|c| (-6283009..=6283008).contains(c)));
+        assert_eq!(canonical(&a.0), want);
+        assert!(a.0.iter().all(|c| (-6283009..=6283008).contains(c)));
 
         for check in [mldsa_chknorm, low::mldsa_chknorm] {
             for bound in [1, 1 << 17, (Q - 1) / 2] {
@@ -476,7 +495,7 @@ mod tests {
                     let mut a = Poly::ZERO;
                     a.0[255] = c;
                     assert_eq!(
-                        check(&a.0, bound as u64),
+                        check(&a, bound as u64),
                         u64::from(c.abs() >= bound),
                         "chknorm {c} against {bound}"
                     );
@@ -492,9 +511,9 @@ mod tests {
             let x = rng.poly(Q);
 
             let mut want = x;
-            mldsa_ntt(&mut want.0);
+            mldsa_ntt(&mut want);
             let mut got = x;
-            low::mldsa_ntt(&mut got.0);
+            low::mldsa_ntt(&mut got);
             assert_eq!(
                 canonical(&got.0),
                 canonical(&unpacked(&want).0),
@@ -503,18 +522,18 @@ mod tests {
             assert!(bounded(&got.0, 9 * Q), "ntt bound, round {round}");
 
             let mut want = x;
-            mldsa_intt(&mut want.0);
+            mldsa_intt(&mut want);
             let mut got = unpacked(&x);
-            low::mldsa_intt(&mut got.0);
+            low::mldsa_intt(&mut got);
             assert_eq!(canonical(&got.0), canonical(&want.0), "intt, round {round}");
             assert!(bounded(&got.0, Q), "intt bound, round {round}");
 
             let a = rng.poly(9 * Q);
             let b = rng.poly(9 * Q);
             let mut want = Poly([0; 256]);
-            mldsa_pointwise(&mut want.0, &a.0, &b.0);
+            mldsa_pointwise(&mut want, &a, &b);
             let mut got = Poly([0; 256]);
-            low::mldsa_pointwise(&mut got.0, &a.0, &b.0);
+            low::mldsa_pointwise(&mut got, &a, &b);
             assert_eq!(
                 canonical(&got.0),
                 canonical(&want.0),
@@ -526,9 +545,9 @@ mod tests {
                 let a: [Poly; L] = core::array::from_fn(|_| rng.poly(Q));
                 let b: [Poly; L] = core::array::from_fn(|_| rng.poly(9 * Q));
                 let mut want = Poly([0; 256]);
-                mldsa_pointwise_acc(&mut want.0, &a, &b);
+                mldsa_pointwise_acc(&mut want, &a, &b);
                 let mut got = Poly([0; 256]);
-                low::mldsa_pointwise_acc(&mut got.0, &a, &b);
+                low::mldsa_pointwise_acc(&mut got, &a, &b);
                 assert_eq!(
                     canonical(&got.0),
                     canonical(&want.0),
@@ -543,30 +562,30 @@ mod tests {
             // Inputs within reduce's bound, and caddq's.
             let r = Poly(core::array::from_fn(|_| (rng.next() as i32) >> 1));
             let mut want = r;
-            mldsa_reduce(&mut want.0);
+            mldsa_reduce(&mut want);
             let mut got = r;
-            low::mldsa_reduce(&mut got.0);
+            low::mldsa_reduce(&mut got);
             assert_eq!(got.0, want.0, "reduce, round {round}");
 
             let mut want = x;
-            mldsa_caddq(&mut want.0);
+            mldsa_caddq(&mut want);
             let mut got = x;
-            low::mldsa_caddq(&mut got.0);
+            low::mldsa_caddq(&mut got);
             assert_eq!(got.0, want.0, "caddq, round {round}");
 
             let small = rng.poly(1 << 20);
             for bound in [1, 2, 1 << 17, (1 << 19) - 1, 1 << 20, (Q - 1) / 2] {
                 assert_eq!(
-                    low::mldsa_chknorm(&small.0, bound as u64),
-                    mldsa_chknorm(&small.0, bound as u64),
+                    low::mldsa_chknorm(&small, bound as u64),
+                    mldsa_chknorm(&small, bound as u64),
                     "chknorm {bound}, round {round}"
                 );
             }
 
             let canon = Poly(canonical(&x.0));
             let hints = Poly(core::array::from_fn(|_| (rng.next() & 1) as i32));
-            type Decompose = fn(&mut [i32; 256], &mut [i32; 256]);
-            type UseHint = fn(&mut [i32; 256], &[i32; 256]);
+            type Decompose = fn(&mut Poly, &mut Poly);
+            type UseHint = fn(&mut Poly, &Poly);
             let ops: [(&str, Decompose, Decompose, UseHint, UseHint); 2] = [
                 (
                     "32",
@@ -585,9 +604,9 @@ mod tests {
             ];
             for (name, decompose, decompose_port, use_hint, use_hint_port) in ops {
                 let (mut want1, mut want0) = (Poly([0; 256]), canon);
-                decompose_port(&mut want1.0, &mut want0.0);
+                decompose_port(&mut want1, &mut want0);
                 let (mut got1, mut got0) = (Poly([0; 256]), canon);
-                decompose(&mut got1.0, &mut got0.0);
+                decompose(&mut got1, &mut got0);
                 assert_eq!(
                     (got1.0, got0.0),
                     (want1.0, want0.0),
@@ -595,25 +614,25 @@ mod tests {
                 );
 
                 let mut want = canon;
-                use_hint_port(&mut want.0, &hints.0);
+                use_hint_port(&mut want, &hints);
                 let mut got = canon;
-                use_hint(&mut got.0, &hints.0);
+                use_hint(&mut got, &hints);
                 assert_eq!(got.0, want.0, "use_hint {name}, round {round}");
             }
 
             let b = rng.bytes::<576>();
             let (mut want, mut got) = (Poly([0; 256]), Poly([0; 256]));
-            mldsa_polyz_unpack_17(&mut want.0, &b);
-            low::mldsa_polyz_unpack_17(&mut got.0, &b);
+            mldsa_polyz_unpack_17(&mut want, &b);
+            low::mldsa_polyz_unpack_17(&mut got, &b);
             assert_eq!(got.0, want.0, "polyz_unpack_17, round {round}");
 
             let b = rng.bytes::<640>();
             let (mut want, mut got) = (Poly([0; 256]), Poly([0; 256]));
-            mldsa_polyz_unpack_19(&mut want.0, &b);
-            low::mldsa_polyz_unpack_19(&mut got.0, &b);
+            mldsa_polyz_unpack_19(&mut want, &b);
+            low::mldsa_polyz_unpack_19(&mut got, &b);
             assert_eq!(got.0, want.0, "polyz_unpack_19, round {round}");
 
-            type Sample = fn(&mut [i32; 256], usize, &[u8]) -> usize;
+            type Sample = fn(&mut Poly, usize, &[u8]) -> usize;
             let ops: [(&str, Sample, Sample, usize); 4] = [
                 (
                     "uniform",
@@ -643,10 +662,10 @@ mod tests {
             let buf = rng.bytes::<840>();
             for (name, sample, sample_port, len) in ops {
                 let (mut want, mut got) = (Poly([0; 256]), Poly([0; 256]));
-                let n_want = sample_port(&mut want.0, 0, &buf[..len]);
-                let n_got = sample(&mut got.0, 0, &buf[..len]);
+                let n_want = sample_port(&mut want, 0, &buf[..len]);
+                let n_got = sample(&mut got, 0, &buf[..len]);
                 // The eta samplers return secret coefficients.
-                low::ct::public_slice(&got.0);
+                low::ct::public_slice(&mut got.0);
                 assert_eq!(
                     (n_got, &got.0[..n_got]),
                     (n_want, &want.0[..n_want]),
@@ -655,9 +674,9 @@ mod tests {
 
                 // Continuing from an offset, as when the first squeeze falls
                 // short.
-                let n_want = sample_port(&mut want.0, n_want, &buf[..len]);
-                let n_got = sample(&mut got.0, n_got, &buf[..len]);
-                low::ct::public_slice(&got.0);
+                let n_want = sample_port(&mut want, n_want, &buf[..len]);
+                let n_got = sample(&mut got, n_got, &buf[..len]);
+                low::ct::public_slice(&mut got.0);
                 assert_eq!(
                     (n_got, got.0),
                     (n_want, want.0),

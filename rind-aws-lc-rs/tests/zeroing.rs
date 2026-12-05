@@ -14,7 +14,7 @@ use rind_aws_lc_rs::encoding::{
     Pkcs8V2Der,
 };
 use rind_aws_lc_rs::signature::KeyPair as _;
-use rind_aws_lc_rs::{agreement, cipher, kem, rsa, signature};
+use rind_aws_lc_rs::{agreement, cipher, kem, rsa, signature, tls_prf};
 
 #[global_allocator]
 static ALLOCATOR: freed::Record = freed::Record;
@@ -131,6 +131,46 @@ fn cipher() {
         drop(Box::new(cipher::EncryptingKey::ctr(key).unwrap()));
     });
     assert_eq!(leaked, 0);
+}
+
+/// The TLS 1.2 PRF wipes the whole of its secret's copy and of its output
+/// before freeing them, not just a needle's worth of each.
+#[test]
+fn tls_prf_frees_zeroed_buffers() {
+    let premaster: [u8; 48] = distinct(11);
+    let secret = tls_prf::Secret::new(&tls_prf::P_SHA256, &premaster).unwrap();
+    let (derived, freed) = freed::freed(|| {
+        secret
+            .derive(b"extended master secret", &[7; 32], 48)
+            .unwrap()
+    });
+    assert!(freed.iter().any(|block| block.as_slice() == [0; 48]));
+    let ((), freed) = freed::freed(|| drop(derived));
+    assert!(freed.iter().any(|block| block.as_slice() == [0; 48]));
+}
+
+/// A TLS 1.2 PRF secret's copy, and the outputs it derives, used and taken
+/// out as an array.
+#[test]
+fn tls_prf() {
+    let secret: [u8; 48] = distinct(11);
+    let derive = || {
+        tls_prf::Secret::new(&tls_prf::P_SHA384, &secret)
+            .unwrap()
+            .derive(b"master secret", b"seed", 100)
+            .unwrap()
+    };
+    let output: [u8; 100] = derive().try_into().unwrap();
+    for needle in [&secret[..], &output, &output[NEEDLE_LEN * 5..]] {
+        let leaked = leaks(needle, || {
+            drop(tls_prf::Secret::new(&tls_prf::P_SHA384, &secret).unwrap());
+            drop(derive());
+            let _array: [u8; 100] = derive().try_into().unwrap();
+            let derived = derive().derive_with_seed_concatination(b"key expansion", b"a", b"b", 64);
+            drop(derived.unwrap());
+        });
+        assert_eq!(leaked, 0);
+    }
 }
 
 /// An ML-KEM shared secret, on both sides.

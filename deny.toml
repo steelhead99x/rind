@@ -1,6 +1,6 @@
 # cargo-deny configuration. See https://embarkstudios.github.io/cargo-deny/
 #
-# Run `just audit` to validate; `just check` runs it when a manifest changes.
+# Run `cargo deny check` to validate; `just check` runs it when a manifest changes.
 
 [graph]
 all-features = true

@@ -283,17 +283,11 @@ mod kat {
     /// The SHA-256 of a self-test's output, which the test compares with
     /// the expected answer's.
     fn sha256_of(data: &[u8]) -> [u8; 32] {
-        known(Sha256::hash(data).as_ref())
+        let digest: [u8; 32] = Sha256::hash(data)
+            .as_ref()
             .try_into()
-            .expect("SHA-256's output is 32 bytes")
-    }
-
-    /// `value`, marked public for ctgrind: a self-test computes from fixed
-    /// inputs, so comparing its output reveals nothing, though rind marks
-    /// the keys and secrets it derives as secret.
-    fn known(value: &[u8]) -> &[u8] {
-        crate::low::ct::public_slice(value);
-        value
+            .expect("SHA-256's output is 32 bytes");
+        crate::low::ct::into_public(digest)
     }
 
     /// `input` with its first bit flipped if `test` is broken.
@@ -502,8 +496,12 @@ mod kat {
         check(
             "ecdh",
             secret.is_ok_and(|s| {
-                known(s.as_ref())
-                    == hex("46fc62106420ff012e54a434fbdd2d25ccc5852060561e68040dd7778997bd7b")
+                let bytes = s.as_ref();
+                #[cfg(any(test, feature = "__ctgrind"))]
+                let bytes = &crate::low::ct::into_public(
+                    <[u8; 32]>::try_from(bytes).expect("P-256 produces 32 bytes"),
+                )[..];
+                bytes == hex("46fc62106420ff012e54a434fbdd2d25ccc5852060561e68040dd7778997bd7b")
             }),
         )
     }

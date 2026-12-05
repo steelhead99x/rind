@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0 OR ISC OR MIT-0
 
 /// Compute Keccak-f1600 on one state: on the SHA3 instructions where
-/// `HaveSha3::check_keccak` allows, else in scalar code, which on Cortex-A72
+/// `HaveSha3::check_fast` allows, else in scalar code, which on Cortex-A72
 /// is s2n-bignum's `_alt2` (see `cpu::keccak_alt2`).
 #[inline]
 pub(crate) fn sha3_keccak_f1600(a: &mut [u64; 25], rc: &[u64; 24]) {

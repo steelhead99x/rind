@@ -594,7 +594,9 @@ pub mod ed25519 {
 /// signed and verified under a context string of up to 255 bytes.
 ///
 /// The parameter set is a type, so a key of one set fails to compile where
-/// another's is expected, and a signature is a fixed-size array.
+/// another's is expected, and a signature is a fixed-size array. An
+/// [`ml_dsa::Signer`] or [`ml_dsa::Verifier`] takes a message in pieces, so
+/// one of any length signs and verifies in constant memory.
 ///
 /// The `ml-dsa` Cargo feature, on by default, builds this module.
 ///
@@ -612,7 +614,9 @@ pub mod ed25519 {
 /// ```
 #[cfg(feature = "ml-dsa")]
 pub mod ml_dsa {
-    pub use crate::high::signature::ml_dsa::{KeyPair, ParameterSet, PublicKey, Seed, Signature};
+    pub use crate::high::signature::ml_dsa::{
+        KeyPair, ParameterSet, PublicKey, Seed, Signature, Signer, Verifier,
+    };
     pub use crate::mid::mldsa::{MlDsa44, MlDsa65, MlDsa87};
 }
 
@@ -1005,6 +1009,8 @@ pub mod key_wrap {
 /// CPU support.
 pub mod cpu {
     pub use crate::low::cpu::{Dit, has_aes_hardware};
+    #[cfg(rind_cpu_disable)]
+    pub use crate::low::cpu::{Routines, routines};
 }
 
 /// Random bytes from the system's secure random source.

@@ -6,27 +6,9 @@
 //! and ADX variant where the CPU has its features, as VG's own dispatcher
 //! does; verification only with BMI2 and ADX.
 
-use core::mem::MaybeUninit;
-
 use super::cpu::{HaveAdxForVg, HaveBmi2Adx};
+use super::curve25519_ifma::Scratch;
 use super::vg;
-
-/// The 8 KiB of working space each routine takes, aligned to a cache line as
-/// VG's own API aligns it. The routines accept any initial contents. Key
-/// derivation leaves secrets in it, which AGENTS.md's wipe rule leaves
-/// unwiped, as it is stack scratch.
-#[repr(C, align(64))]
-struct Scratch(MaybeUninit<[u64; 1024]>);
-
-impl Scratch {
-    fn new() -> Self {
-        Self(MaybeUninit::uninit())
-    }
-
-    fn as_mut_ptr(&mut self) -> *mut [u64; 1024] {
-        self.0.as_mut_ptr()
-    }
-}
 
 /// Proof that VG's `d·G` runs here, as it does on every x86_64 CPU, and
 /// whether the CPU has its BMI2 and ADX variant's features.
@@ -43,7 +25,7 @@ impl MulBase {
     pub(crate) fn public_key(self, d: &[u8; 48]) -> Option<[u8; 97]> {
         use vg::{vg_ec_p384_public_key::*, vg_ec_p384_public_key_adx::*};
         let mut out = [0u8; 97];
-        let mut scratch = Scratch::new();
+        let mut scratch = Scratch::<1024>::new();
         let (o, s) = (&mut out, scratch.as_mut_ptr());
         // SAFETY: every pointer is to a distinct Rust object valid for its
         // size, so none overlaps another, the stack, or the end of the
@@ -78,7 +60,7 @@ impl Verify {
     /// the curve or a coordinate not below p, and for `r` or `s` outside
     /// [1, n).
     pub(crate) fn ecdsa_verify(self, public: &[u8; 97], e: &[u8; 48], sig: &[u8; 96]) -> bool {
-        let mut scratch = Scratch::new();
+        let mut scratch = Scratch::<1024>::new();
         let (e, len, s) = (e.as_ptr(), e.len(), scratch.as_mut_ptr());
         // SAFETY: every pointer is to a distinct Rust object valid for its
         // size, `e` for `len` bytes, so none overlaps another, the stack, or
@@ -115,8 +97,10 @@ mod tests {
 
     #[test]
     fn verify_matches_wycheproof() {
-        if let Some(vg) = Verify::check() {
-            crate::test::vg_ec::check_verify_p384(|public, e, sig| vg.ecdsa_verify(public, e, sig));
-        }
+        let Some(vg) = Verify::check() else {
+            crate::test::skipped("needs HaveBmi2Adx");
+            return;
+        };
+        crate::test::vg_ec::check_verify_p384(|public, e, sig| vg.ecdsa_verify(public, e, sig));
     }
 }

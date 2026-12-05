@@ -29,17 +29,17 @@ mod tests {
     #[test]
     fn contents_stay_secret() {
         for len in [0, 1, 16, 32, 64, 255] {
-            let a = vec![0x5a; len];
-            ct::secret_slice(&a);
+            let mut a = vec![0x5a; len];
+            ct::secret_slice(&mut a);
 
-            let b = vec![0x5a; len];
-            ct::secret_slice(&b);
+            let mut b = vec![0x5a; len];
+            ct::secret_slice(&mut b);
             assert_eq!(verify(&a, &b), Ok(()));
 
             for i in 0..len {
                 let mut b = vec![0x5a; len];
                 b[i] = 0xa5;
-                ct::secret_slice(&b);
+                ct::secret_slice(&mut b);
                 assert_eq!(verify(&a, &b), Err(Error::NotEqual));
             }
         }

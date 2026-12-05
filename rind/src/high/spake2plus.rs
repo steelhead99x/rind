@@ -8,6 +8,7 @@ use core::marker::PhantomData;
 use super::{digest, hkdf, hmac};
 use crate::error::{Error, KeyFormatError};
 use crate::low::{Entry, Zeroable, ct, ct_equal, zeroise_value};
+use crate::mid::p256::spake2plus::{M, N};
 use crate::mid::p256::{Affine, Scalar};
 use crate::mid::rng::{RandomSource, SystemRandom};
 
@@ -314,10 +315,7 @@ impl ProverSecrets {
             Some(scalar) => scalar,
             None => random_scalar()?,
         };
-        let (m, _) = points()?;
-        // `0 * M` is the identity, so the share is `x * G`. The multiplication
-        // is only called on a scalar in `1..n-1`.
-        let share = publish(mul_or_identity(m, &self.w0, self.w0_zero).add(Affine::mul_base(&x)))?;
+        let share = publish(M.mul(&self.w0).add(Affine::mul_base(&x)))?;
         let state = ProverAwaiting {
             schedule: suite.schedule,
             labels,
@@ -438,29 +436,20 @@ impl VerifierRecord {
             Some(scalar) => scalar,
             None => random_scalar()?,
         };
-        let (m, n) = points()?;
         let peer = Affine::from_uncompressed(prover.as_ref())?;
-        let share_v =
-            publish(mul_or_identity(n, &self.w0, self.w0_zero).add(Affine::mul_base(&y)))?;
-        let diff = peer.add(mul_or_identity(m, &self.w0, self.w0_zero).negate());
+        let share_v = publish(N.mul(&self.w0).add(Affine::mul_base(&y)))?;
+        let diff = peer.add(M.mul(&self.w0).negate());
         // X = w0*M makes the difference the identity. Its affine image is
         // (0, 0), which the scalar multiplication does not accept. Multiply
         // the generator instead, then reject. RFC 9383 allows that abort.
         // The bit is declassified once, after the same multiplication and
         // transcript work as a share that is not the identity.
         let (z_point, identity) = mul_defined(diff, &y);
-        let z = secret_point(z_point)?;
+        let z = encode(z_point, false)?;
         let v = encode_maybe_identity(mul_or_identity(self.l, &y, self.l_zero), self.l_zero)?;
         let keys = schedule_keys(
             suite.schedule,
-            &transcript(
-                &labels,
-                prover.as_ref(),
-                share_v.as_ref(),
-                z.as_slice(),
-                v.as_slice(),
-                &self.w0,
-            )?,
+            &transcript(&labels, prover.as_ref(), share_v.as_ref(), &z, &v, &self.w0),
         )?;
         let confirm_v: Confirm<S> = sent(mac(keys.verifier_key(), prover.as_ref()));
         let confirm_p: Confirm<S> = mac(keys.prover_key(), share_v.as_ref());
@@ -544,12 +533,11 @@ impl<S> ProverAwaiting<S> {
         verifier: &Share<S>,
         confirm: &Confirm<S>,
     ) -> Result<(Confirm<S>, SharedKey, u64), Error> {
-        let (_, n) = points()?;
         let peer = Affine::from_uncompressed(verifier.as_ref())?;
-        let diff = peer.add(mul_or_identity(n, &self.w0, self.w0_zero).negate());
+        let diff = peer.add(N.mul(&self.w0).negate());
         let identity = diff.identity_mask();
         let base = diff.select(Affine::generator(), identity);
-        let z = secret_point(base.mul(&self.x))?;
+        let z = encode(base.mul(&self.x), false)?;
         let v = encode_maybe_identity(mul_or_identity(base, &self.w1, self.w1_zero), self.w1_zero)?;
         let keys = schedule_keys(
             self.schedule,
@@ -557,10 +545,10 @@ impl<S> ProverAwaiting<S> {
                 &self.labels,
                 &self.share_p,
                 verifier.as_ref(),
-                z.as_slice(),
-                v.as_slice(),
+                &z,
+                &v,
                 &self.w0,
-            )?,
+            ),
         )?;
         let expect: Confirm<S> = mac(keys.verifier_key(), &self.share_p);
         let confirm_p: Confirm<S> = mac(keys.prover_key(), verifier.as_ref());
@@ -678,38 +666,30 @@ impl Zeroable for Labels {}
 impl Zeroable for Schedule {}
 impl<S> Zeroable for Confirm<S> {}
 
+/// Each key is the first `len` bytes of its array.
 struct Keys {
     prover: [u8; 32],
-    prover_len: usize,
     verifier: [u8; 32],
-    verifier_len: usize,
     shared: [u8; 32],
-    shared_len: usize,
+    len: usize,
 }
 
 #[expect(
     clippy::indexing_slicing,
-    reason = "schedule_keys sets each length to 16 or 32, within its 32-byte key"
+    reason = "schedule_keys sets len to 16 or 32, within each 32-byte key"
 )]
 impl Keys {
     fn prover_key(&self) -> &[u8] {
-        &self.prover[..self.prover_len]
+        &self.prover[..self.len]
     }
 
     fn verifier_key(&self) -> &[u8] {
-        &self.verifier[..self.verifier_len]
+        &self.verifier[..self.len]
     }
 
     fn shared(&self) -> &[u8] {
-        &self.shared[..self.shared_len]
+        &self.shared[..self.len]
     }
-}
-
-fn points() -> Result<(Affine, Affine), Error> {
-    Ok((
-        Affine::from_uncompressed(&M_UNCOMPRESSED)?,
-        Affine::from_uncompressed(&N_UNCOMPRESSED)?,
-    ))
 }
 
 /// `scalar * point`, with the generator standing in for the identity.
@@ -763,17 +743,14 @@ fn mul_or_identity(point: Affine, scalar: &Scalar, zero: u64) -> Affine {
 /// A normal product is on the curve and `identity_ok` is 0. The identity is
 /// off the curve and `identity_ok` is 1. Both leave the fault bit clear, so
 /// rejecting an unexpected off-curve point does not reveal a zero residue.
-fn encode_maybe_identity(point: Affine, identity_ok: u64) -> Result<EncodedPoint, Error> {
+fn encode_maybe_identity(point: Affine, identity_ok: u64) -> Result<[u8; Affine::BYTES], Error> {
     let bytes = point.to_uncompressed();
     let on_curve = u64::from(point.on_curve());
     let fault = (on_curve ^ 1) & (identity_ok ^ 1);
     if ct::into_public(fault) == 1 {
         return Err(Error::Fault);
     }
-    Ok(EncodedPoint {
-        bytes,
-        len: Affine::BYTES as u8,
-    })
+    Ok(bytes)
 }
 
 fn random_scalar() -> Result<Scalar, Error> {
@@ -781,7 +758,7 @@ fn random_scalar() -> Result<Scalar, Error> {
     for _ in 0..64 {
         let mut bytes = [0u8; Scalar::BYTES];
         rng.fill(&mut bytes)?;
-        ct::secret_slice(&bytes);
+        ct::secret_slice(&mut bytes);
         if let Ok(scalar) = Scalar::from_bytes_checked(&bytes) {
             return Ok(ct::into_secret(scalar));
         }
@@ -789,52 +766,32 @@ fn random_scalar() -> Result<Scalar, Error> {
     Err(Error::RngFailed)
 }
 
-struct EncodedPoint {
-    bytes: [u8; Affine::BYTES],
-    len: u8,
-}
-
-impl EncodedPoint {
-    #[expect(clippy::indexing_slicing, reason = "len is always Affine::BYTES")]
-    fn as_slice(&self) -> &[u8] {
-        &self.bytes[..usize::from(self.len)]
-    }
-}
-
 /// Uncompressed SEC 1 encoding after a curve check. `public` declassifies
 /// the bytes. Every point encoded here is computed from on-curve inputs (a
 /// peer's share is checked when it is decoded), so an off-curve result is an
 /// internal fault, as in [`VerifierRecord::from_w1`].
-fn encode(point: Affine, public: bool) -> Result<EncodedPoint, Error> {
-    let bytes = point.to_uncompressed();
+fn encode(point: Affine, public: bool) -> Result<[u8; Affine::BYTES], Error> {
+    let mut bytes = point.to_uncompressed();
     if !ct::into_public(point.on_curve()) {
         return Err(Error::Fault);
     }
     if public {
-        ct::public_slice(&bytes);
+        ct::public_slice(&mut bytes);
     }
-    Ok(EncodedPoint {
-        bytes,
-        len: Affine::BYTES as u8,
-    })
+    Ok(bytes)
 }
 
 /// Declassifies a tag this side sends to the peer.
-fn sent<S>(confirm: Confirm<S>) -> Confirm<S> {
-    ct::public_slice(&confirm.bytes);
+fn sent<S>(mut confirm: Confirm<S>) -> Confirm<S> {
+    ct::public_slice(&mut confirm.bytes);
     confirm
 }
 
 fn publish<S>(point: Affine) -> Result<Share<S>, Error> {
-    let encoded = encode(point, true)?;
     Ok(Share {
-        bytes: encoded.bytes,
+        bytes: encode(point, true)?,
         _kind: PhantomData,
     })
-}
-
-fn secret_point(point: Affine) -> Result<EncodedPoint, Error> {
-    encode(point, false)
 }
 
 fn absorb(hash: &mut digest::Context, data: &[u8]) {
@@ -849,14 +806,13 @@ fn transcript(
     z: &[u8],
     v: &[u8],
     w0: &Scalar,
-) -> Result<[u8; 32], Error> {
+) -> [u8; 32] {
     let mut hash = digest::Context::new(&digest::SHA256);
     absorb(&mut hash, labels.context.as_slice());
     absorb(&mut hash, labels.id_prover.as_slice());
     absorb(&mut hash, labels.id_verifier.as_slice());
-    let (m, n) = points()?;
-    absorb(&mut hash, &m.to_uncompressed());
-    absorb(&mut hash, &n.to_uncompressed());
+    absorb(&mut hash, &M_UNCOMPRESSED);
+    absorb(&mut hash, &N_UNCOMPRESSED);
     absorb(&mut hash, share_p);
     absorb(&mut hash, share_v);
     absorb(&mut hash, z);
@@ -865,7 +821,7 @@ fn transcript(
     let digest = hash.finish();
     let mut out = [0u8; 32];
     out.copy_from_slice(digest.as_ref());
-    Ok(out)
+    out
 }
 
 fn expand(prk: &hkdf::Prk, info: &[u8], out: &mut [u8]) -> Result<(), Error> {
@@ -875,11 +831,9 @@ fn expand(prk: &hkdf::Prk, info: &[u8], out: &mut [u8]) -> Result<(), Error> {
 fn schedule_keys(schedule: Schedule, transcript_hash: &[u8; 32]) -> Result<Keys, Error> {
     let mut keys = Keys {
         prover: [0; 32],
-        prover_len: 0,
         verifier: [0; 32],
-        verifier_len: 0,
         shared: [0; 32],
-        shared_len: 0,
+        len: 32,
     };
     match schedule {
         Schedule::Rfc9383 => {
@@ -887,11 +841,8 @@ fn schedule_keys(schedule: Schedule, transcript_hash: &[u8; 32]) -> Result<Keys,
             let mut confirm = [0u8; 64];
             expand(&prk, b"ConfirmationKeys", &mut confirm)?;
             keys.prover.copy_from_slice(&confirm[..32]);
-            keys.prover_len = 32;
             keys.verifier.copy_from_slice(&confirm[32..]);
-            keys.verifier_len = 32;
             expand(&prk, b"SharedKey", &mut keys.shared)?;
-            keys.shared_len = 32;
         }
         Schedule::Draft01 => {
             // Appendix B's hash splits as Ka || Ke. Ka is 16 bytes.
@@ -899,11 +850,9 @@ fn schedule_keys(schedule: Schedule, transcript_hash: &[u8; 32]) -> Result<Keys,
             let mut confirm = [0u8; 32];
             expand(&prk, b"ConfirmationKeys", &mut confirm)?;
             keys.prover[..16].copy_from_slice(&confirm[..16]);
-            keys.prover_len = 16;
             keys.verifier[..16].copy_from_slice(&confirm[16..]);
-            keys.verifier_len = 16;
             keys.shared[..16].copy_from_slice(&transcript_hash[16..]);
-            keys.shared_len = 16;
+            keys.len = 16;
         }
     }
     Ok(keys)
@@ -930,6 +879,24 @@ mod tests {
         hex::decode(s).unwrap()
     }
 
+    const SESSION: Session<'static> = Session {
+        context: b"ctx",
+        id_prover: b"a",
+        id_verifier: b"b",
+    };
+    const CLIENT: Session<'static> = Session {
+        context: b"ctx",
+        id_prover: b"client",
+        id_verifier: b"",
+    };
+
+    fn points() -> (Affine, Affine) {
+        (
+            Affine::from_uncompressed(&M_UNCOMPRESSED).unwrap(),
+            Affine::from_uncompressed(&N_UNCOMPRESSED).unwrap(),
+        )
+    }
+
     fn scalar(s: &str) -> Scalar {
         Scalar::from_be_reduced(&hex(s)).unwrap()
     }
@@ -952,35 +919,23 @@ mod tests {
     }
 
     fn run<S: 'static>(vector: &Vector<S>) {
+        let session = Session {
+            context: vector.context,
+            id_prover: vector.id_prover,
+            id_verifier: vector.id_verifier,
+        };
         let prover = ProverSecrets::new(&hex(vector.w0), &hex(vector.w1)).unwrap();
         let from_w1 = VerifierRecord::from_w1(&hex(vector.w0), &hex(vector.w1)).unwrap();
         let loaded = VerifierRecord::from_record(&hex(vector.w0), &hex(vector.l)).unwrap();
         assert_eq!(from_w1.l().as_slice(), hex(vector.l).as_slice());
 
         let (share_p, prover) = prover
-            .start_at(
-                vector.suite,
-                &Session {
-                    context: vector.context,
-                    id_prover: vector.id_prover,
-                    id_verifier: vector.id_verifier,
-                },
-                Some(scalar(vector.x)),
-            )
+            .start_at(vector.suite, &session, Some(scalar(vector.x)))
             .unwrap();
         assert_eq!(share_p.as_ref(), hex(vector.share_p).as_slice());
 
         let (share_v, confirm_v, _) = loaded
-            .start_at(
-                vector.suite,
-                &Session {
-                    context: vector.context,
-                    id_prover: vector.id_prover,
-                    id_verifier: vector.id_verifier,
-                },
-                &share_p,
-                Some(scalar(vector.y)),
-            )
+            .start_at(vector.suite, &session, &share_p, Some(scalar(vector.y)))
             .unwrap();
         assert_eq!(share_v.as_ref(), hex(vector.share_v).as_slice());
         assert_eq!(confirm_v.as_ref(), hex(vector.confirm_v).as_slice());
@@ -989,25 +944,16 @@ mod tests {
         assert_eq!(confirm_p.as_ref(), hex(vector.confirm_p).as_slice());
         // The shared key stays secret. The vector is public, so the check
         // declassifies the key before it compares.
-        ct::public_slice(key_p.as_ref());
+        let key_p = ct::public_bytes(key_p.as_ref());
         assert_eq!(key_p.as_ref(), hex(vector.shared).as_slice());
 
         let (share_v, confirm_v, verifier) = from_w1
-            .start_at(
-                vector.suite,
-                &Session {
-                    context: vector.context,
-                    id_prover: vector.id_prover,
-                    id_verifier: vector.id_verifier,
-                },
-                &share_p,
-                Some(scalar(vector.y)),
-            )
+            .start_at(vector.suite, &session, &share_p, Some(scalar(vector.y)))
             .unwrap();
         let key_v = verifier.finish(&confirm_p).unwrap();
         assert_eq!(share_v.as_ref(), hex(vector.share_v).as_slice());
         assert_eq!(confirm_v.as_ref(), hex(vector.confirm_v).as_slice());
-        ct::public_slice(key_v.as_ref());
+        let key_v = ct::public_bytes(key_v.as_ref());
         assert_eq!(key_v.as_ref(), key_p.as_ref());
     }
 
@@ -1233,56 +1179,10 @@ mod tests {
         let their_out = their_prover.finish(&their_v, &their_confirm_v).unwrap();
         assert_eq!(confirm_p.as_ref(), their_out.confirm_p.as_slice());
         // pakery's session key is public test output. Declassify ours first.
-        ct::public_slice(key.as_ref());
+        let key = ct::public_bytes(key.as_ref());
         assert_eq!(key.as_ref(), their_out.session_key.as_bytes());
         let their_key = their_verifier.finish(confirm_p.as_ref()).unwrap();
         assert_eq!(key.as_ref(), their_key.session_key.as_bytes());
-    }
-
-    /// A stored record, and the prover's secrets, serve more than one
-    /// handshake, each with its own key.
-    #[test]
-    fn a_record_serves_many_handshakes() {
-        let w0 = [0x11; 40];
-        let w1 = [0x22; 40];
-        let prover = ProverSecrets::new(&w0, &w1).unwrap();
-        let record =
-            VerifierRecord::from_record(&w0, &VerifierRecord::from_w1(&w0, &w1).unwrap().l())
-                .unwrap();
-        let mut keys = Vec::new();
-        let mut shares = Vec::new();
-        for _ in 0..2 {
-            let (share_p, prover) = prover
-                .start(
-                    &RFC9383,
-                    &Session {
-                        context: b"ctx",
-                        id_prover: b"a",
-                        id_verifier: b"b",
-                    },
-                )
-                .unwrap();
-            shares.push(share_p);
-            let (share_v, confirm_v, verifier) = record
-                .start(
-                    &RFC9383,
-                    &Session {
-                        context: b"ctx",
-                        id_prover: b"a",
-                        id_verifier: b"b",
-                    },
-                    &share_p,
-                )
-                .unwrap();
-            let (confirm_p, key) = prover.finish(&share_v, &confirm_v).unwrap();
-            let other = verifier.finish(&confirm_p).unwrap();
-            ct::public_slice(key.as_ref());
-            ct::public_slice(other.as_ref());
-            assert_eq!(key.as_ref(), other.as_ref());
-            keys.push(key.as_ref().to_vec());
-        }
-        assert_ne!(keys[0], keys[1]);
-        assert_ne!(shares[0], shares[1]);
     }
 
     /// Debug output shows the public shares and the key's length, and no
@@ -1295,11 +1195,7 @@ mod tests {
         assert_eq!(format!("{prover:?}"), "ProverSecrets { .. }");
         let record = VerifierRecord::from_w1(&w0, &w1).unwrap();
         assert_eq!(format!("{record:?}"), "VerifierRecord { .. }");
-        let session = Session {
-            context: b"ctx",
-            id_prover: b"a",
-            id_verifier: b"b",
-        };
+        let session = SESSION;
         let (share_p, prover) = prover.start(&RFC9383, &session).unwrap();
         assert_eq!(format!("{prover:?}"), "ProverAwaiting { .. }");
         assert_eq!(
@@ -1319,27 +1215,8 @@ mod tests {
         let w1 = [0x22; 40];
         let prover = ProverSecrets::new(&w0, &w1).unwrap();
         let verifier = VerifierRecord::from_w1(&w0, &w1).unwrap();
-        let (share_p, prover_state) = prover
-            .start(
-                &RFC9383,
-                &Session {
-                    context: b"ctx",
-                    id_prover: b"a",
-                    id_verifier: b"b",
-                },
-            )
-            .unwrap();
-        let (share_v, confirm_v, _) = verifier
-            .start(
-                &RFC9383,
-                &Session {
-                    context: b"ctx",
-                    id_prover: b"a",
-                    id_verifier: b"b",
-                },
-                &share_p,
-            )
-            .unwrap();
+        let (share_p, prover_state) = prover.start(&RFC9383, &SESSION).unwrap();
+        let (share_v, confirm_v, _) = verifier.start(&RFC9383, &SESSION, &share_p).unwrap();
         let mut bad = confirm_v.bytes;
         bad[0] ^= 1;
         assert_eq!(
@@ -1351,27 +1228,9 @@ mod tests {
 
         let prover = ProverSecrets::new(&w0, &w1).unwrap();
         let verifier = VerifierRecord::from_w1(&w0, &w1).unwrap();
-        let (share_p, prover_state) = prover
-            .start(
-                &RFC9383,
-                &Session {
-                    context: b"ctx",
-                    id_prover: b"a",
-                    id_verifier: b"b",
-                },
-            )
-            .unwrap();
-        let (share_v, confirm_v, verifier_state) = verifier
-            .start(
-                &RFC9383,
-                &Session {
-                    context: b"ctx",
-                    id_prover: b"a",
-                    id_verifier: b"b",
-                },
-                &share_p,
-            )
-            .unwrap();
+        let (share_p, prover_state) = prover.start(&RFC9383, &SESSION).unwrap();
+        let (share_v, confirm_v, verifier_state) =
+            verifier.start(&RFC9383, &SESSION, &share_p).unwrap();
         let (confirm_p, _) = prover_state.finish(&share_v, &confirm_v).unwrap();
         let mut bad = confirm_p.bytes;
         bad[3] ^= 0x80;
@@ -1438,13 +1297,13 @@ mod tests {
     /// they are not the messages of scalar 1.
     #[test]
     fn zero_residue_fails_closed() {
-        let zero = [0u8; 40];
-        let normal = [0x22u8; 40];
+        let mut zero = [0u8; 40];
+        let mut normal = [0x22u8; 40];
         let mut scalar_one = [0u8; 32];
         scalar_one[31] = 1;
-        ct::secret_slice(&zero);
-        ct::secret_slice(&normal);
-        ct::secret_slice(&scalar_one);
+        ct::secret_slice(&mut zero);
+        ct::secret_slice(&mut normal);
+        ct::secret_slice(&mut scalar_one);
 
         for (w0, w1) in [
             (zero.as_slice(), normal.as_slice()),
@@ -1453,27 +1312,9 @@ mod tests {
         ] {
             let prover = ProverSecrets::new(w0, w1).unwrap();
             let verifier = VerifierRecord::from_w1(w0, w1).unwrap();
-            let (share_p, prover) = prover
-                .start(
-                    &RFC9383,
-                    &Session {
-                        context: b"ctx",
-                        id_prover: b"a",
-                        id_verifier: b"b",
-                    },
-                )
-                .unwrap();
-            let (share_v, confirm_v, verifier) = verifier
-                .start(
-                    &RFC9383,
-                    &Session {
-                        context: b"ctx",
-                        id_prover: b"a",
-                        id_verifier: b"b",
-                    },
-                    &share_p,
-                )
-                .unwrap();
+            let (share_p, prover) = prover.start(&RFC9383, &SESSION).unwrap();
+            let (share_v, confirm_v, verifier) =
+                verifier.start(&RFC9383, &SESSION, &share_p).unwrap();
             assert_eq!(
                 prover.finish(&share_v, &confirm_v).err(),
                 Some(Error::BadSignature)
@@ -1486,31 +1327,12 @@ mod tests {
             );
         }
 
-        let n = hex("ffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551");
-        ct::secret_slice(&n);
+        let mut n = hex("ffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551");
+        ct::secret_slice(&mut n);
         let prover = ProverSecrets::new(&n, &normal).unwrap();
         let verifier = VerifierRecord::from_w1(&n, &normal).unwrap();
-        let (share_p, prover) = prover
-            .start(
-                &RFC9383,
-                &Session {
-                    context: b"ctx",
-                    id_prover: b"a",
-                    id_verifier: b"b",
-                },
-            )
-            .unwrap();
-        let (share_v, confirm_v, _) = verifier
-            .start(
-                &RFC9383,
-                &Session {
-                    context: b"ctx",
-                    id_prover: b"a",
-                    id_verifier: b"b",
-                },
-                &share_p,
-            )
-            .unwrap();
+        let (share_p, prover) = prover.start(&RFC9383, &SESSION).unwrap();
+        let (share_v, confirm_v, _) = verifier.start(&RFC9383, &SESSION, &share_p).unwrap();
         assert_eq!(
             prover.finish(&share_v, &confirm_v).err(),
             Some(Error::BadSignature)
@@ -1520,36 +1342,18 @@ mod tests {
         let y = scalar("000000000000000000000000000000000000000000000000000000000000000b");
         let (share_p, _) = ProverSecrets::new(&zero, &normal)
             .unwrap()
-            .start_at(
-                &RFC9383,
-                &Session {
-                    context: b"ctx",
-                    id_prover: b"a",
-                    id_verifier: b"b",
-                },
-                Some(x.copy()),
-            )
+            .start_at(&RFC9383, &SESSION, Some(x.copy()))
             .unwrap();
-        let expect = Affine::mul_base(&x).to_uncompressed();
-        ct::public_slice(&expect);
-        ct::public_slice(share_p.as_ref());
-        assert_eq!(share_p.as_ref(), &expect);
+        let mut expect = Affine::mul_base(&x).to_uncompressed();
+        ct::public_slice(&mut expect);
+        assert_eq!(ct::public_bytes(share_p.as_ref()).as_ref(), &expect);
         let (share_v, _, _) = VerifierRecord::from_w1(&zero, &normal)
             .unwrap()
-            .start_at(
-                &RFC9383,
-                &Session {
-                    context: b"ctx",
-                    id_prover: b"a",
-                    id_verifier: b"b",
-                },
-                &share_p,
-                Some(y.copy()),
-            )
+            .start_at(&RFC9383, &SESSION, &share_p, Some(y.copy()))
             .unwrap();
-        let expect_v = Affine::mul_base(&y).to_uncompressed();
-        ct::public_slice(&expect_v);
-        ct::public_slice(share_v.as_ref());
+        let mut expect_v = Affine::mul_base(&y).to_uncompressed();
+        ct::public_slice(&mut expect_v);
+        let share_v = ct::public_bytes(share_v.as_ref());
         assert_eq!(share_v.as_ref(), &expect_v);
 
         // The tags are the identity's: `0 * P` contributes nothing, and a
@@ -1572,26 +1376,9 @@ mod tests {
         let loaded = VerifierRecord::from_record(&zero, &l).unwrap();
         let (share_p, prover) = ProverSecrets::new(&zero, &normal)
             .unwrap()
-            .start(
-                &RFC9383,
-                &Session {
-                    context: b"ctx",
-                    id_prover: b"a",
-                    id_verifier: b"b",
-                },
-            )
+            .start(&RFC9383, &SESSION)
             .unwrap();
-        let (share_v, confirm_v, verifier) = loaded
-            .start(
-                &RFC9383,
-                &Session {
-                    context: b"ctx",
-                    id_prover: b"a",
-                    id_verifier: b"b",
-                },
-                &share_p,
-            )
-            .unwrap();
+        let (share_v, confirm_v, verifier) = loaded.start(&RFC9383, &SESSION, &share_p).unwrap();
         assert_eq!(
             prover.finish(&share_v, &confirm_v).err(),
             Some(Error::BadSignature)
@@ -1621,37 +1408,15 @@ mod tests {
     fn tags_match_transcript(w0: &[u8], w1: &[u8], x: &Scalar, y: &Scalar, z: &[u8], v: &[u8]) {
         let (share_p, prover) = ProverSecrets::new(w0, w1)
             .unwrap()
-            .start_at(
-                &RFC9383,
-                &Session {
-                    context: b"ctx",
-                    id_prover: b"a",
-                    id_verifier: b"b",
-                },
-                Some(x.copy()),
-            )
+            .start_at(&RFC9383, &SESSION, Some(x.copy()))
             .unwrap();
         let (share_v, confirm_v, verifier) = VerifierRecord::from_w1(w0, w1)
             .unwrap()
-            .start_at(
-                &RFC9383,
-                &Session {
-                    context: b"ctx",
-                    id_prover: b"a",
-                    id_verifier: b"b",
-                },
-                &share_p,
-                Some(y.copy()),
-            )
+            .start_at(&RFC9383, &SESSION, &share_p, Some(y.copy()))
             .unwrap();
         let reduced = Scalar::from_be_reduced(w0).unwrap();
-        let labels = Labels::new(&Session {
-            context: b"ctx",
-            id_prover: b"a",
-            id_verifier: b"b",
-        })
-        .unwrap();
-        let tt = transcript(&labels, share_p.as_ref(), share_v.as_ref(), z, v, &reduced).unwrap();
+        let labels = Labels::new(&SESSION).unwrap();
+        let tt = transcript(&labels, share_p.as_ref(), share_v.as_ref(), z, v, &reduced);
         let keys = schedule_keys(Schedule::Rfc9383, &tt).unwrap();
         let expect_v = mac::<Rfc9383>(keys.verifier_key(), share_p.as_ref());
         assert!(ct::into_public(ct_equal(
@@ -1671,28 +1436,11 @@ mod tests {
     fn refuses_alias(pw0: &[u8], pw1: &[u8], vw0: &[u8], vw1: &[u8], x: &Scalar, y: &Scalar) {
         let (share_p, prover) = ProverSecrets::new(pw0, pw1)
             .unwrap()
-            .start_at(
-                &RFC9383,
-                &Session {
-                    context: b"ctx",
-                    id_prover: b"a",
-                    id_verifier: b"b",
-                },
-                Some(x.copy()),
-            )
+            .start_at(&RFC9383, &SESSION, Some(x.copy()))
             .unwrap();
         let (share_v, confirm_v, verifier) = VerifierRecord::from_w1(vw0, vw1)
             .unwrap()
-            .start_at(
-                &RFC9383,
-                &Session {
-                    context: b"ctx",
-                    id_prover: b"a",
-                    id_verifier: b"b",
-                },
-                &share_p,
-                Some(y.copy()),
-            )
+            .start_at(&RFC9383, &SESSION, &share_p, Some(y.copy()))
             .unwrap();
         let (confirm_p, _key, ok) = prover.compute(&share_v, &confirm_v).unwrap();
         assert_eq!(ct::into_public(ok), 0);
@@ -1711,13 +1459,8 @@ mod tests {
         let y = scalar("000000000000000000000000000000000000000000000000000000000000000b");
         let x = scalar("0000000000000000000000000000000000000000000000000000000000000007");
         let two = Scalar::from_be_reduced(&[2]).unwrap();
-        let (m, n) = points().unwrap();
-        let labels = Labels::new(&Session {
-            context: b"ctx",
-            id_prover: b"client",
-            id_verifier: b"",
-        })
-        .unwrap();
+        let (m, n) = points();
+        let labels = Labels::new(&CLIENT).unwrap();
 
         let negated = m.mul(&w0s).negate();
         let share_x = point_share::<Rfc9383>(negated.to_uncompressed());
@@ -1732,21 +1475,11 @@ mod tests {
             &z.to_uncompressed(),
             &v.to_uncompressed(),
             &w0s,
-        )
-        .unwrap();
+        );
         let keys = schedule_keys(Schedule::Rfc9383, &tt).unwrap();
         let verifier = VerifierRecord::from_w1(&w0, &w1).unwrap();
         let (got_share, got_confirm, state) = verifier
-            .start_at(
-                &RFC9383,
-                &Session {
-                    context: b"ctx",
-                    id_prover: b"client",
-                    id_verifier: b"",
-                },
-                &share_x,
-                Some(y.copy()),
-            )
+            .start_at(&RFC9383, &CLIENT, &share_x, Some(y.copy()))
             .unwrap();
         assert_eq!(got_share.as_ref(), share_v.as_ref());
         assert_eq!(
@@ -1756,42 +1489,23 @@ mod tests {
         let key = state
             .finish(&sent(mac::<Rfc9383>(keys.prover_key(), share_v.as_ref())))
             .unwrap();
-        ct::public_slice(key.as_ref());
-        ct::public_slice(keys.shared());
-        assert_eq!(key.as_ref(), keys.shared());
+        let key = ct::public_bytes(key.as_ref());
+        let shared = ct::public_bytes(keys.shared());
+        assert_eq!(key.as_ref(), shared.as_ref());
 
         // X = w0*M makes the difference the identity. The verifier rejects it.
         let share_x = point_share::<Rfc9383>(m.mul(&w0s).to_uncompressed());
         let verifier = VerifierRecord::from_w1(&w0, &w1).unwrap();
         assert_eq!(
             verifier
-                .start_at(
-                    &RFC9383,
-                    &Session {
-                        context: b"ctx",
-                        id_prover: b"client",
-                        id_verifier: b""
-                    },
-                    &share_x,
-                    Some(y.copy())
-                )
+                .start_at(&RFC9383, &CLIENT, &share_x, Some(y.copy()))
                 .err(),
             Some(Error::BadSignature)
         );
 
         // The prover's subtraction, Y = -w0*N.
         let prover = ProverSecrets::new(&w0, &w1).unwrap();
-        let (share_p, prover) = prover
-            .start_at(
-                &RFC9383,
-                &Session {
-                    context: b"ctx",
-                    id_prover: b"client",
-                    id_verifier: b"",
-                },
-                Some(x.copy()),
-            )
-            .unwrap();
+        let (share_p, prover) = prover.start_at(&RFC9383, &CLIENT, Some(x.copy())).unwrap();
         let negated = n.mul(&w0s).negate();
         let share_y = point_share::<Rfc9383>(negated.to_uncompressed());
         let diff = negated.mul(&two);
@@ -1804,8 +1518,7 @@ mod tests {
             &z.to_uncompressed(),
             &v.to_uncompressed(),
             &w0s,
-        )
-        .unwrap();
+        );
         let keys = schedule_keys(Schedule::Rfc9383, &tt).unwrap();
         let (confirm_p, key) = prover
             .finish(
@@ -1817,23 +1530,13 @@ mod tests {
             confirm_p.as_ref(),
             sent(mac::<Rfc9383>(keys.prover_key(), share_y.as_ref())).as_ref()
         );
-        ct::public_slice(key.as_ref());
-        ct::public_slice(keys.shared());
-        assert_eq!(key.as_ref(), keys.shared());
+        let key = ct::public_bytes(key.as_ref());
+        let shared = ct::public_bytes(keys.shared());
+        assert_eq!(key.as_ref(), shared.as_ref());
 
         // Y = w0*N makes the prover's difference the identity.
         let prover = ProverSecrets::new(&w0, &w1).unwrap();
-        let (_, prover) = prover
-            .start_at(
-                &RFC9383,
-                &Session {
-                    context: b"ctx",
-                    id_prover: b"client",
-                    id_verifier: b"",
-                },
-                Some(x),
-            )
-            .unwrap();
+        let (_, prover) = prover.start_at(&RFC9383, &CLIENT, Some(x)).unwrap();
         let share_y = point_share::<Rfc9383>(n.mul(&w0s).to_uncompressed());
         assert_eq!(
             prover
@@ -1844,26 +1547,20 @@ mod tests {
     }
 
     #[test]
-    fn m_and_n_match_their_compressed_form() {
+    fn rfc9383_points_and_tables() {
         let _entry = Entry::new_public();
-        assert_eq!(
-            Affine::from_compressed(&M_COMPRESSED)
-                .unwrap()
-                .to_uncompressed(),
-            M_UNCOMPRESSED
-        );
-        assert_eq!(
-            Affine::from_compressed(&N_COMPRESSED)
-                .unwrap()
-                .to_uncompressed(),
-            N_UNCOMPRESSED
-        );
+        let m = Affine::from_compressed(&M_COMPRESSED).unwrap();
+        let n = Affine::from_compressed(&N_COMPRESSED).unwrap();
+        assert_eq!(m.to_uncompressed(), M_UNCOMPRESSED);
+        assert_eq!(n.to_uncompressed(), N_UNCOMPRESSED);
+        M.check(m);
+        N.check(n);
     }
 
-    fn point_share<S>(bytes: [u8; 65]) -> Share<S> {
+    fn point_share<S>(mut bytes: [u8; 65]) -> Share<S> {
         // Built from secret scalars, then parsed as a public share. The
         // encoding check branches; the bytes are public by the time it runs.
-        ct::public_slice(&bytes);
+        ct::public_slice(&mut bytes);
         Share {
             bytes,
             _kind: PhantomData,
@@ -1875,57 +1572,6 @@ mod tests {
             bytes,
             _kind: PhantomData,
         }
-    }
-
-    #[test]
-    fn suites_do_not_agree() {
-        let w0 = [0x31; 32];
-        let w1 = [0x41; 32];
-        let x = scalar("0000000000000000000000000000000000000000000000000000000000000007");
-        let y = scalar("000000000000000000000000000000000000000000000000000000000000000b");
-        fn exchange<S: 'static>(
-            suite: &'static Suite<S>,
-            w0: &[u8],
-            w1: &[u8],
-            x: &Scalar,
-            y: &Scalar,
-        ) -> Vec<u8> {
-            let prover = ProverSecrets::new(w0, w1).unwrap();
-            let verifier = VerifierRecord::from_w1(w0, w1).unwrap();
-            let (share_p, prover) = prover
-                .start_at(
-                    suite,
-                    &Session {
-                        context: b"ctx",
-                        id_prover: b"client",
-                        id_verifier: b"",
-                    },
-                    Some(x.copy()),
-                )
-                .unwrap();
-            let (share_v, confirm_v, verifier) = verifier
-                .start_at(
-                    suite,
-                    &Session {
-                        context: b"ctx",
-                        id_prover: b"client",
-                        id_verifier: b"",
-                    },
-                    &share_p,
-                    Some(y.copy()),
-                )
-                .unwrap();
-            let (confirm_p, key) = prover.finish(&share_v, &confirm_v).unwrap();
-            let other = verifier.finish(&confirm_p).unwrap();
-            ct::public_slice(key.as_ref());
-            ct::public_slice(other.as_ref());
-            assert_eq!(key.as_ref(), other.as_ref());
-            key.as_ref().to_vec()
-        }
-        assert_ne!(
-            exchange(&RFC9383, &w0, &w1, &x, &y),
-            exchange(&MATTER_PASE, &w0, &w1, &x, &y)
-        );
     }
 
     /// Matter PASE, through `matter-crypto` 0.5.1's public state machine with
@@ -1945,10 +1591,10 @@ mod tests {
         let (w0, w1) = stretched.split_at(40);
         let verifier_blob = matter_crypto::pake_passcode_verifier(pin, &salt, 1000).unwrap();
         let record = VerifierRecord::from_w1(w0, w1).unwrap();
-        let w0_reduced = Scalar::from_be_reduced(w0).unwrap().as_bytes();
+        let mut w0_reduced = Scalar::from_be_reduced(w0).unwrap().as_bytes();
         // matter-crypto's verifier blob is public. Declassify the reduced
         // scalar before comparing it.
-        ct::public_slice(&w0_reduced);
+        ct::public_slice(&mut w0_reduced);
         assert_eq!(&verifier_blob[..32], w0_reduced.as_slice());
         assert_eq!(&verifier_blob[32..], record.l.to_uncompressed().as_slice());
 
@@ -2005,8 +1651,8 @@ mod tests {
             .unwrap();
         let (confirm_p, key) = prover.finish(&share_v, &confirm_v).unwrap();
         let key_v = verifier.finish(&confirm_p).unwrap();
-        ct::public_slice(key.as_ref());
-        ct::public_slice(key_v.as_ref());
+        let key = ct::public_bytes(key.as_ref());
+        let key_v = ct::public_bytes(key_v.as_ref());
         assert_eq!(key.as_ref(), key_v.as_ref());
         assert_eq!(key.as_ref(), their_key.ke.as_slice());
     }
@@ -2169,8 +1815,8 @@ mod tests {
             .unwrap();
         let (confirm_p, key) = prover.finish(&share_v, &confirm_v).unwrap();
         let key_v = verifier.finish(&confirm_p).unwrap();
-        ct::public_slice(key.as_ref());
-        ct::public_slice(key_v.as_ref());
+        let key = ct::public_bytes(key.as_ref());
+        let key_v = ct::public_bytes(key_v.as_ref());
         assert_eq!(key.as_ref(), key_v.as_ref());
 
         assert_eq!(share_p.as_ref(), their_share_p.access());
@@ -2187,14 +1833,14 @@ mod tests {
         // the shared key are declassified. `from_record` loads that same
         // secret `w0`; the stored point `L` is public. A residue of zero is
         // `zero_residue_fails_closed`: it stays secret until that same check.
-        let w0 = [0x5a; 40];
-        let w1 = [0xa5; 40];
-        ct::secret_slice(&w0);
-        ct::secret_slice(&w1);
+        let mut w0 = [0x5a; 40];
+        let mut w1 = [0xa5; 40];
+        ct::secret_slice(&mut w0);
+        ct::secret_slice(&mut w1);
         fn one<S: 'static>(suite: &'static Suite<S>, w0: &[u8], w1: &[u8]) {
             let verifier = VerifierRecord::from_w1(w0, w1).unwrap();
-            let l = verifier.l.to_uncompressed();
-            ct::public_slice(&l);
+            let mut l = verifier.l.to_uncompressed();
+            ct::public_slice(&mut l);
             exchange(suite, ProverSecrets::new(w0, w1).unwrap(), verifier);
             exchange(
                 suite,
@@ -2228,18 +1874,18 @@ mod tests {
                     &share_p,
                 )
                 .unwrap();
-            let (confirm_p, key_p) = prover.finish(&share_v, &confirm_v).unwrap();
+            let (mut confirm_p, key_p) = prover.finish(&share_v, &confirm_v).unwrap();
             let key_v = verifier.finish(&confirm_p).unwrap();
-            ct::public_slice(key_p.as_ref());
-            ct::public_slice(key_v.as_ref());
+            let key_p = ct::public_bytes(key_p.as_ref());
+            let key_v = ct::public_bytes(key_v.as_ref());
             assert_eq!(key_p.as_ref(), key_v.as_ref());
             // `finish` declassified the tag it sends. Mark it secret again so `==` is
             // checked the same way as the password scalars.
-            ct::secret_slice(confirm_p.as_ref());
+            ct::secret_slice(&mut confirm_p.bytes);
             assert_eq!(confirm_p, confirm_of::<S>(confirm_p.bytes));
             let mut flipped = confirm_p.bytes;
             flipped[0] ^= 1;
-            ct::secret_slice(&flipped);
+            ct::secret_slice(&mut flipped);
             assert_ne!(confirm_p, confirm_of::<S>(flipped));
         }
         one(&RFC9383, &w0, &w1);

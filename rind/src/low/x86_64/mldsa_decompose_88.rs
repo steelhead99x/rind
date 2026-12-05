@@ -44,9 +44,10 @@ use crate::low::macros::*;
 /// The high-bits array a1 receives the 256 high parts; the array a0 is both
 /// the input polynomial and the output low-part array (read/write).
 #[inline(never)]
-pub(crate) fn mldsa_decompose_88(a1: &mut [i32; 256], a0: &mut [i32; 256]) {
-    assert!((a1.as_mut_ptr() as usize).is_multiple_of(32));
-    assert!((a0.as_mut_ptr() as usize).is_multiple_of(32));
+pub(crate) fn mldsa_decompose_88(
+    a1: &mut crate::low::generic::mldsa_poly::MldsaPoly,
+    a0: &mut crate::low::generic::mldsa_poly::MldsaPoly,
+) {
     // SAFETY: inline assembly. see [crate::low::inline_assembly_safety] for safety info.
     unsafe {
         core::arch::asm!(
@@ -457,8 +458,8 @@ pub(crate) fn mldsa_decompose_88(a1: &mut [i32; 256], a0: &mut [i32; 256]) {
         Q!("    vmovdqa         " "[rsi + 0x3e0], ymm2"),
 
         Q!("    vzeroupper      " ),
-        inout("rdi") a1.as_mut_ptr() => _,
-        inout("rsi") a0.as_mut_ptr() => _,
+        inout("rdi") a1.0.as_mut_ptr() => _,
+        inout("rsi") a0.0.as_mut_ptr() => _,
         // clobbers
         out("rax") _,
         out("zmm0") _,
@@ -486,11 +487,12 @@ pub(crate) fn mldsa_decompose_88(a1: &mut [i32; 256], a0: &mut [i32; 256]) {
 #[test]
 fn abi() {
     if !std::arch::is_x86_feature_detected!("avx2") {
+        crate::test::skipped("needs avx2");
         return;
     }
     crate::low::abi::call!(
         mldsa_decompose_88,
-        &mut crate::low::abi::Aligned([0; 256]).0,
-        &mut crate::low::abi::Aligned([0; 256]).0
+        &mut crate::low::generic::mldsa_poly::MldsaPoly([0; 256]),
+        &mut crate::low::generic::mldsa_poly::MldsaPoly([0; 256])
     );
 }

@@ -1,25 +1,27 @@
 // SPDX-License-Identifier: Apache-2.0 OR ISC OR MIT-0
 
 //! AES-GCM on VAES and VPCLMULQDQ, with BoringSSL's `aes-gcm-avx2-x86_64` and
-//! `aes-gcm-avx512-x86_64` kernels, imported by `admin/import-boringssl`, but
-//! for the AVX2 update kernels, which are rind's structured copies of
-//! BoringSSL's, written by `admin/aes-gcm-x86/generate`: BoringSSL's
-//! instructions, laid out as the structured programs of
-//! `proofs/verified-garbage/RindIsa/X86_64/AesGcmAvx2.lean`, whose bytes
-//! `admin/prove lean` checks. They find in registers what BoringSSL's read
-//! from memory, so no branch depends on memory: the GHASH accumulator 16 bytes
-//! past the counter block (`State`), and the key's length as an argument, in
-//! place of the output's pointer, which is the input's.
+//! `aes-gcm-avx512-x86_64` kernels: their key setups as
+//! `admin/import-boringssl` imports them, and their update kernels as rind's
+//! structured copies of BoringSSL's, written by `admin/aes-gcm-x86/generate`:
+//! BoringSSL's instructions, laid out as the structured programs of
+//! `proofs/verified-garbage/RindIsa/X86_64/AesGcmAvx2.lean` and
+//! `AesGcmAvx512.lean`, whose bytes `admin/prove lean` checks. They find in
+//! registers what BoringSSL's read from memory, so no branch depends on
+//! memory: the GHASH accumulator 16 bytes past the counter block (`State`),
+//! and the key's length as an argument, in place of the output's pointer,
+//! which is the input's.
 //!
 //! Only the key setups, `gcm_init_vpclmulqdq_avx2` and `_avx512`, are formally
 //! verified (`proofs/Rind/X86_64/GcmInitAvx2.lean`, `GcmInitAvx512.lean`).
-//! `proofs/Rind/X86_64/AesGcmAvx2Asm.lean` proves that the AVX2 update copies
-//! take the same branches and addresses, in fault-free runs given the same
-//! key length, data length, and pointers, whatever the key's bytes, counter,
-//! accumulator, and data, but not yet that they compute GCM. The kernels' correctness rests on their
-//! use and testing in BoringSSL and Linux, the copies' on keeping BoringSSL's
-//! instructions, and on rind's tests of them against the portable GHASH,
-//! Wycheproof, and aws-lc-rs. All of them encrypt and decrypt in place.
+//! `proofs/Rind/X86_64/AesGcmAvx2Asm.lean` and `AesGcmAvx512Asm.lean` prove
+//! that the update copies take the same branches and addresses, and the
+//! AVX-512 ones the same masks, in fault-free runs given the same key length,
+//! data length, and pointers, whatever the key's bytes, counter, accumulator,
+//! and data, but not yet that they compute GCM. The kernels' correctness rests
+//! on their use and testing in BoringSSL and Linux, the copies' on keeping
+//! BoringSSL's instructions, and on rind's tests of them against the portable
+//! GHASH, Wycheproof, and aws-lc-rs. All of them encrypt and decrypt in place.
 
 use core::arch::x86_64::*;
 
@@ -116,13 +118,11 @@ impl VaesKernel {
                 key.as_aes_key(),
                 &self.htable,
             );
-            let [ivec, xi] = &mut state.0;
             // SAFETY: `inout` is `len` readable and writable bytes, which the
             // kernels support in place, `aes_key` is an `AES_KEY` of a
-            // `key.key_len()`-byte key, whose last round key the AVX2 kernels
-            // find from that length, and the token proves the CPU has the
-            // kernel's features. `len` is a multiple of 16 for the AVX2
-            // kernels.
+            // `key.key_len()`-byte key, whose last round key the kernels find
+            // from that length, and the token proves the CPU has the kernel's
+            // features. `len` is a multiple of 16 for the AVX2 kernels.
             unsafe {
                 match (self.width, ENC) {
                     (Width::Avx2(_), true) => {
@@ -137,12 +137,12 @@ impl VaesKernel {
                     }
                     (Width::Avx512(_), true) => {
                         asm_call!(unsafe extern "sysv64" aes_gcm_enc_update_vaes_avx512(
-                            inout, inout, len, aes_key, ivec, htable, xi,
+                            inout, key.key_len(), len, aes_key, &mut state, htable,
                         ))
                     }
                     (Width::Avx512(_), false) => {
                         asm_call!(unsafe extern "sysv64" aes_gcm_dec_update_vaes_avx512(
-                            inout, inout, len, aes_key, ivec, htable, xi,
+                            inout, key.key_len(), len, aes_key, &mut state, htable,
                         ))
                     }
                 }
@@ -171,8 +171,7 @@ impl VaesKernel {
 }
 
 /// The update kernels' counter block, then their GHASH accumulator, which
-/// the AVX2 kernels read 16 bytes past the counter block and the AVX-512 ones
-/// through a pointer of its own.
+/// they read 16 bytes past the counter block.
 #[repr(C)]
 struct State([[u8; 16]; 2]);
 
@@ -289,14 +288,13 @@ kernel! {
 }
 kernel! {
     fn aes_gcm_enc_update_vaes_avx512(
-        input: *const u8,
-        output: *mut u8,
+        inout: *mut u8,
+        key_len: usize,
         len: usize,
         key: *const u8,
-        ivec: *const [u8; 16],
+        state: *mut State,
         htable: *const Htable,
-        xi: *mut [u8; 16],
-    );
+    ) in "aes_gcm_vaes";
     bswap_mask = AVX512_BSWAP_MASK,
     ctr_pattern = AVX512_CTR_PATTERN,
     gfpoly = AVX512_GFPOLY,
@@ -304,14 +302,13 @@ kernel! {
 }
 kernel! {
     fn aes_gcm_dec_update_vaes_avx512(
-        input: *const u8,
-        output: *mut u8,
+        inout: *mut u8,
+        key_len: usize,
         len: usize,
         key: *const u8,
-        ivec: *const [u8; 16],
+        state: *mut State,
         htable: *const Htable,
-        xi: *mut [u8; 16],
-    );
+    ) in "aes_gcm_vaes";
     bswap_mask = AVX512_BSWAP_MASK,
     ctr_pattern = AVX512_CTR_PATTERN,
     gfpoly = AVX512_GFPOLY,

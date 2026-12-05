@@ -1,8 +1,8 @@
 # Upstream report drafts
 
-Drafts only. Nothing here has been posted, and nothing may be posted until the maintainer has said rind is mature enough to report upstream (the Waiting item of [the quest](/quest/m2/upstream-reports.md)) and has approved the text of each draft. Every project below is outside the orgs `AGENTS.md` lists.
+Drafts only. Nothing may be posted until the maintainer has approved the text of each draft, since every project below is outside the orgs `AGENTS.md` lists. Bug drafts go out as the maintainer approves them ([CONTRIBUTING.md](/CONTRIBUTING.md#upstream)); the fork offers also wait for the maintainer to say rind is mature enough to offer its changes (the Waiting item of [upstream-reports](/quest/m5/upstream-reports.md)). Link each posted draft from its `UPSTREAM.md` entry, then delete the draft and mark its triage row posted; delete this file once every draft is posted or dropped. Feature requests to unblock rind are not posted at all (AGENTS.md).
 
-Researched by steelhead99x on 2026-11-19 ([steelhead99x/rind#161](https://github.com/steelhead99x/rind/pull/161)) and rechecked on 2026-11-29 against each upstream's current release or main, with its tracker searched first, as the quest's Plan asks. A bug is marked "not rerun" where reproducing it needs a board, a cross shell, an emulator, or a long build, so that this file never claims a result nobody saw. "Searched" means a handful of keyword searches in the upstream's tracker, which is weaker evidence than a clean search; whoever posts a draft should repeat them, and recheck the upstream's state, first.
+Researched by steelhead99x on 2026-11-19 ([steelhead99x/rind#161](https://github.com/steelhead99x/rind/pull/161)) and rechecked on 2026-11-29 against each upstream's current release or main, with its tracker searched first. A bug is marked "not rerun" where reproducing it needs a board, a cross shell, an emulator, or a long build, so that this file never claims a result nobody saw. "Searched" means a handful of keyword searches in the upstream's tracker, which is weaker evidence than a clean search; whoever posts a draft should repeat them, and recheck the upstream's state, first.
 
 Each draft ends with a `(Written by …)` line naming the model that wrote it. Replace it with the posting session's own footer when posting.
 
@@ -13,6 +13,8 @@ Every `UPSTREAM.md` entry, in its order.
 | Entry | Status | Evidence | Tier |
 | --- | --- | --- | --- |
 | s2n-bignum (fork offer) | draft ready | #415, #420, #450 still open on `main` 67f472f3 (2026-11-30); #439 (merged 2026-11-17, in the fork's base `ff331f43`) added VEX VPSHUFD, PSLLDQ and PSRLDQ, which the offer drops; upstream's draft #515 (2026-11-24) overlaps POR, PSLLD, PSRLD, PUNPCKLDQ and PUNPCKHDQ; no aarch32 or ChaCha20 work upstream | 2 |
+| blind-rsa-signatures (fork's bug fix) | draft ready | 0.19.0 (2026-11-18) builds on `rsa` 0.10.0 and took the fork's test-vector fix, so the fork now carries only this; reproduced on 0.19.0 from crates.io (2026-11-29): a 2056-bit key blinds to 264 bytes and its own `blind_sign` refuses it; `main` 910a4d90 unchanged; no issue | 2 |
+| elliptic-curve (fork offer) | not drafted | added by kixel-ai/rind#1298: the `coeff` calls in `Weierstrass/Generic.lean` and `Weierstrass/Iso.lean` that Mathlib v4.36 broke; recheck upstream's newest revision on Mathlib v4.36 before drafting | 2 |
 | rust-lld cannot link ELFv1 | not rerun | needs the powerpc64 shell; `main`'s powerpc64 spec is still `ElfV1`, and bootstrap turns on self-contained lld per host (rust-lang/rust#155437, related); no existing report found | 3 |
 | lld links BSS-PLT objects into a crashing ppc32 binary | not rerun | needs nixpkgs' ppc32 gcc and qemu-ppc; lld's PPC.cpp has Secure PLT code only and no BSS-PLT diagnostic; no existing report found | 3 |
 | Build scripts cannot see ARM's v7 target feature | existing report | rust-lang/rust#150246, the tracking issue for `arm_target_feature` (open); now linked from the entry | - |
@@ -28,36 +30,35 @@ Every `UPSTREAM.md` entry, in its order.
 | Valgrind cannot unwind std's frame-pointer entries on armv7 | existing report (probably) | KDE 489143 (UNCONFIRMED): Rust armv7 binaries draw `ExtabEntryDecode` error -10 since Rust 1.79 turned on std's frame pointers (rust-lang/rust#122646); `readexidx.c` unchanged through master; now linked; a comment draft is below | 2 |
 | Memcheck flags OpenSSL's name map on aarch64 | not rerun | needs an aarch64 host with nixpkgs' OpenSSL 3.5.9; rind already suppresses it (kixel-ai/rind#842); the cause may be OpenSSL's or memcheck's | 3 |
 | Valgrind on ARM does not fault guard pages | not rerun | needs an ARM host; searches found only unrelated bugs | 3 |
-| BINSEC cannot decode much of what rind runs | draft ready | BINSEC 0.11.3 (2026-08-26) still current and `master` unchanged since; none of its 70 issues covers it; one coverage request covers this entry and the next two; not rerun | 2 |
-| BINSEC cannot decode instructions admin/ct-binsec stubs | draft ready | the same request, with the stubs added since (#969, #1033); not rerun | 2 |
-| BINSEC cannot decode glibc's string functions | draft ready | the same request; not rerun | 2 |
+| BINSEC cannot decode much of what rind runs | feature request, not posted | BINSEC 0.11.3 (2026-08-26) still current and `master` unchanged since; none of its 70 issues covers it; one coverage request covers this entry and the next two; not rerun | - |
+| BINSEC cannot decode instructions admin/ct-binsec stubs | feature request, not posted | the same request, with the stubs added since (#969, #1033); not rerun | - |
+| BINSEC cannot decode glibc's string functions | feature request, not posted | the same request; not rerun | - |
 | gdb dumps a guarded thread stack empty | not rerun | needs a kernel and glibc that install guard regions; one tracker search found nothing | 3 |
 | BINSEC stalls on s2n-bignum's P-384 arithmetic of a hashed value | draft ready | folded into the stall draft; kixel-ai/rind#969: timed out at 480 s after 18,711 instructions in `bignum_tomont_p384`, the portable path finishing in about 20 s; no debugger on it, so a cause shared with the ML-KEM stall is unconfirmed; no existing report | 1 |
 | BINSEC stalls on some ML-KEM ciphertexts | draft ready | kixel-ai/rind#841 (3 of 150 and 3 of 240 runs stalled; captured ciphertexts stall 12 of 12 replays, others finish 24 of 24); no existing report; not rerun here (needs about 100 runs) | 1 |
 | Aeneas cannot translate several kinds of Rust | existing report | reported per limitation in its own quest, as the entry says | - |
-| Aeneas cannot translate an auto trait's built-in impl | not rerun | Aeneas `main` b434e6e (2026-11-27) still raises for auto traits in `SymbolicToPureTypes.ml`; no existing report; #821 (marker traits) is related | 2 |
+| Aeneas cannot translate an auto trait's built-in impl | feature request, not posted | Aeneas `main` b434e6e (2026-11-27) still raises for auto traits in `SymbolicToPureTypes.ml`; no existing report; #821 (marker traits) is related | - |
 | Aeneas's Lean resolves a Rust item named Array to itself | not rerun | `main`'s `builtin_adts` still emits bare `Array`; no existing report; AeneasVerif/aeneas#1554 is the same capture for `ok` | 2 |
 | Aeneas emits a duplicate markerCopyInst field | existing report | AeneasVerif/aeneas#1051 (open since 2026-05-21), also #1245; the open #1142 would fix both; now linked | - |
-| Lean cannot compile P-384's comb as one literal | not rerun | Lean 4.36.0 is out, rind pins 4.35.0; needs the translation build; no existing report | 2 |
+| Lean cannot compile P-384's comb as one literal | not rerun | rind pins Lean 4.36.0 since kixel-ai/rind#1298; needs a rerun on the translation build; no existing report | 2 |
 | dmtcp_command fails a checkpoint that succeeds | not rerun | DMTCP 4.2.0 (2026-06-26) is out and rind uses 4.1.1; needs a recheck on 4.2.0 first | 2 |
 | Mathlib's cache unpacks a copy into each checkout | not rerun | no existing report; mathlib4#46262 and #46284 (open) would publish Lake's own cache, which removes the cause | 3 |
-| Lean's .olean differs between builds of the same inputs | not rerun | leanprover/lean4#16811 (open, `.olean` bytes that depend on the checkout's path, reproduces on 4.35.0) may be this, unconfirmed; now noted in the entry | 2 |
 | cross's i686 Android image cannot run its binaries natively | not rerun | cross's last release is v0.2.5 (2023-02-04); needs an Android image | 3 |
 | Flutter's iOS simulator test run hangs when its log stream attaches late | existing report | flutter/flutter#181771, fixed by #193142; in beta 3.51.0-0.2.pre, not in stable 3.50.1 (2026-11-20), so the beta workaround stays | - |
 | Flutter's debug JIT crashes under the Android emulator's ARM translation | not rerun | needs an emulator; one tracker search found nothing | 3 |
 | LeakSanitizer deadlocks under Intel SDE | no public tracker | as the entry says | - |
 | Intel SDE aborts Go's acvptool | no public tracker | as the entry says | - |
-| aws-lc cannot deny 32-bit ARM features at run time | draft ready | `main` d313cb9c's `cpu_arm_linux.c` last changed 2026-05-22 and reads no environment variable; #3792 (2026-11-20) fixed the override parsing for x86, aarch64 and ppc64le only; no existing report | 2 |
+| aws-lc cannot deny 32-bit ARM features at run time | feature request, not posted | `main` d313cb9c's `cpu_arm_linux.c` last changed 2026-05-22 and reads no environment variable; #3792 (2026-11-20) fixed the override parsing for x86, aarch64 and ppc64le only; no existing report | - |
 | aws-lc-sys targets the SDK's iOS version | not rerun | needs an iOS toolchain | 3 |
 | curve25519-dalek cannot compile without SSE | existing report | dalek-cryptography/curve25519-dalek#601, open since 2023-11-15 | - |
-| blind-rsa-signatures (fork offer) | draft ready | 0.19.0 (2026-11-18) builds on `rsa` 0.10.0 and took the fork's test-vector fix, so the fork now carries only this; reproduced on 0.19.0 from crates.io (2026-11-29): a 2056-bit key blinds to 264 bytes and its own `blind_sign` refuses it; `main` 910a4d90 unchanged; no issue | 2 |
-| nixpkgs' Lean cannot read Mathlib's cache | not rerun | nixpkgs' `lean4` 4.35.0 now ships leangz 0.1.19's `leantar` (both binary-cache outputs list `bin/leantar`), where Lean bundles 0.1.20; `lake exe cache get` with it is untried, and may make the workaround go | 2 |
+| nixpkgs' Lean cannot read Mathlib's cache | reproduced | 2026-12-02, x86_64 Linux and aarch64 macOS: nixpkgs' `leantar` 0.1.19 rejects the same Mathlib v4.35.0 archive with `bad .ltar file` that Lean's bundled 0.1.20 unpacks. The old decoder lacks the new module output descriptors. | 2 |
+| release-plz does not report the uploaded crate digest | not drafted | as the entry says | - |
 | acvptool sends ML-DSA's externalMu for the external interface | draft ready | v5.15.0 (still latest) and `main` d313cb9c: `ml_dsa.go` lines 156 and 222 unchanged, `modulewrapper.cc`'s comment unchanged; open #3451 regenerates the test files without touching `ml_dsa.go`; no existing report; not rerun end to end | 1 |
 | Dependabot's Cargo lockfile updates skip its cooldown | existing report (half) | dependabot/dependabot-core#16428 (open) covers declared `[workspace.dependencies]` crates only; #16936 (open) reworks Cargo lockfile resolution and may change it | 2 |
 | Some GitHub arm64 runners lack AArch32 | not rerun | no report in actions/runner-images or partner-runner-images; needs drawing such a runner | 3 |
 | Ubuntu's AppArmor denies Intel SDE's sandbox | not a bug | Ubuntu's intended hardening of unprivileged user namespaces | - |
 
-Tiers: 1 is a first batch with a clean reproduction or source reading and a clear upstream-side fix; 2 is worth doing but needs a recheck, a board, or a decision on shape; 3 is a niche tool quirk to skip or batch.
+Tiers are triage, not posting order: 1 has a clean reproduction or source reading and a clear upstream-side fix; 2 is worth doing but needs a recheck, a board, or a decision on shape; 3 is a niche tool quirk to skip or combine.
 
 ## 2. Recommendation by tier
 
@@ -71,9 +72,9 @@ Tiers: 1 is a first batch with a clean reproduction or source reading and a clea
 | BINSEC: stalls building terms | No standalone reproducer yet: the binaries, core dumps, scripts and a stalling ciphertext must be captured and attached first. One input in a hundred may be filed as a known performance limit. |
 | Rust: no ASan runtime for armv7 | Small, but may be answered "sanitizers are unstable, build std yourself"; the target spec change (rust-lang/rust#155571) suggests they mean it to work. |
 
-**Tier 2: hold for a second batch.** Drafts below for Valgrind MXCSR, Valgrind `stc`, the EXIDX comment on KDE 489143, BINSEC decoder coverage, aws-lc's 32-bit ARM override, the blind-rsa-signatures padding fix and the s2n-bignum offer. The rest need a recheck first.
+**Tier 2: post each once it has been rechecked and approved.** Drafts below for Valgrind MXCSR, Valgrind `stc`, the EXIDX comment on KDE 489143 and the blind-rsa-signatures padding bug. The rest need a recheck before drafting. The fork offers, s2n-bignum's, elliptic-curve's and blind-rsa-signatures' patch, wait for [upstream-reports](/quest/m5/upstream-reports.md).
 
-**Tier 3: skip, or batch into one issue per upstream later.**
+**Tier 3: skip, or combine into one issue per upstream.**
 
 ## 3. Reasons not to post at all
 
@@ -226,52 +227,9 @@ Suggested fix: add `Creg_ARM_R11` to `CfiReg` (`priv_storage.h`), map register 1
 
 (Written by claude-sonnet-5-5)
 
-#### BINSEC: instruction coverage
-
-Title: Decoder coverage for instructions that crypto code runs (AES-NI, VAES, EVEX, the Arm crypto extension, SVE, a few others)
-
-BINSEC 0.11.3 stops with an undecodable or `uninterpreted` result at the instructions below, which constant-time checks of crypto code reach. We stub the cheap ones and deny the CPU features of the rest, so a decoder for any of them would remove a workaround. Which are in scope, and in what order, is your call; we can test a build against our harnesses.
-
-| Architecture | Instructions |
-| --- | --- |
-| x86_64 | AES-NI, VAES, every EVEX encoding (glibc's AVX-512 string functions among them), and the `VSHA512` instructions, which we no longer run; `stc`, `clc`, `movmskps` and VEX `vmovmskps`, `vinsertf128` (VEX.256 0F3A 18), `vpermpd` (VEX.256.W1 0F3A 01) from a register or memory, `vmovshdup` (VEX F3 0F 16), `vbroadcastf128` (VEX.256 0F38 1A), `vextractps` to memory (VEX.128 0F3A 17), `vextractf128` to a register (VEX.256 0F3A 19), `stmxcsr` and `ldmxcsr` (0F AE /3 and /2), the `syscall` in glibc's `mprotect`, and `xtest` in glibc's TSX `memcpy` variants |
-| aarch64 | the crypto extension's AES, PMULL and SHA instructions, SHA3's, every SVE encoding (for example SVE2's `xar`, and glibc's SVE `memcpy`), the `msr` that sets DIT, `mrs xN, tpidr_el0`, `tbl` with one to four table registers (8B and 16B), `cnt` (8B and 16B) |
-| armv7 | NEON table lookups and the crypto extension |
-
-We stub `stc`, `clc` and the others through `replace opcode`, which matches exact bytes, so we generate one stub per encoding from the binary's disassembly; a mask form of `replace opcode` would let one stub cover every encoding of an instruction.
-
-(Written by claude-sonnet-5-5)
-
-#### aws-lc: 32-bit ARM feature override
-
-Title: Allow denying CPU features at run time on 32-bit ARM, as `OPENSSL_armcap` does on aarch64
-
-aws-lc reads `OPENSSL_armcap` to deny CPU features on aarch64 (`cpu_aarch64_*.c`), but the 32-bit ARM detection in `crypto/fipsmodule/cpucap/cpu_arm_linux.c` (on `main`) reads only `getauxval` and `/proc/cpuinfo`. To benchmark or test the NEON-only path on a CPU that has the ARMv8 crypto extension we have to rebuild aws-lc with `-DOPENSSL_STATIC_ARMCAP -DOPENSSL_STATIC_ARMCAP_NEON`. Reading the same variable on 32-bit ARM would let one build run both paths. I did not find an existing report.
-
-(Written by claude-sonnet-5-5)
-
-### 4.3 The fork offers
-
-#### awslabs/s2n-bignum
-
-s2n-bignum's CONTRIBUTING asks for an issue before significant work, so this is an offer, not a pull request. It was checked against `main` at `67f472f3` (2026-11-30). Its open pull requests #415, #420 and #450 are upstream's own and stay out of the offer. Draft #515 models several of the legacy SSE instructions below, so those rows go if it lands first. The maintainer has already filed awslabs/s2n-bignum#486 from rind's work, so this is not the first contact.
-
-Title: Offer: x86_64 instruction models for what aws-lc and OpenSSL's crypto routines run, a ChaCha20-Poly1305 spec, and an AArch32 model
-
-We use s2n-bignum's HOL Light models to prove assembly we ship, and we carry changes to it that we would be glad to offer, grouped the way we think you would review them. We would send each group as its own pull request if you want it, and drop any you do not.
-
-1. **x86_64 instruction models.** What aws-lc's ChaCha20-Poly1305, AES-CTR, AES-CBC and P-256 mixed-addition routines and OpenSSL's AVX2 SHA-256 and SHA-512 need, each with its decoder and semantics, and each but `rep ret` and `STOSB` / `REP STOSB` cosimulated against the CPU: `VPALIGNR`, `PSLLD` and `PSRLD` by an immediate, `PINSRB`, `PEXTRB`, `PEXTRQ`, `POR`, `PANDN`, `PCMPEQD`, `PUNPCKLDQ`, `PUNPCKHDQ`, `SHLX`, `SHRX`, `RORX`, `ANDN`, `VBROADCASTI128`, `PUSH r/m64` (memory form), `F3 C3` (`rep ret`), `XORPS`, `PREFETCHT0`, and `STOSB` / `REP STOSB` as a sound over-approximation (it decodes so that later code can be stepped; a proof that reaches it proves nothing). `PSLLDQ`, `PSRLDQ` and VEX `VPSHUFD` are already yours (#439) and are not part of the offer; `POR`, `PSLLD`, `PSRLD`, `PUNPCKLDQ` and `PUNPCKHDQ` overlap your draft #515, and we would defer to it.
-2. **A cosimulation of those models** (`x86/proofs/rind_cosim.ml`), whose encodings would join `x86/proofs/simulator.ml`'s, as your own additions do, and the CPU features `ANDN`, `RORX`, `SHLX` and `SHRX` need in the simulator so it skips them on CPUs without BMI1 and BMI2.
-3. **A ChaCha20-Poly1305 specification** (`common/chacha20poly1305.ml`): RFC 8439's ChaCha20, Poly1305 and AEAD on byte lists, with a conversion that evaluates them on literals and known-answer tests from the RFC's sections 2.4.2, 2.5.2 and 2.8.2 that run as it loads.
-4. **An AArch32 model** (`aarch32/proofs/`, new), on the 32-bit infrastructure of #452: the A32 state and the semantics of the instructions armv7's proofs need, Advanced SIMD and the crypto extension's AES, SHA-1 and SHA-256 among them, from the Arm Architecture Reference Manual's AArch32 pseudocode, with decoders for their encodings, a step relation and symbolic-execution tactics, the safety tactics specialised to the model, and a cosimulation against `qemu-arm`.
-
-Which of these, if any, would you like, and would you prefer them in this order?
-
-(Written by claude-sonnet-5-5)
-
 #### jedisct1/rust-blind-rsa-signatures
 
-The fork's only change since it moved to 0.19.0 is this fix, small and clear enough to send as a pull request with the issue's text as its description, if the maintainer prefers.
+The fork's only change since it moved to 0.19.0 is this fix. This is a bug report only: offering the fork's patch as a pull request belongs to [upstream-reports](/quest/m5/upstream-reports.md).
 
 Title: Blinded messages and signatures are longer than the modulus when its size is not a multiple of 64 bits
 
@@ -297,9 +255,28 @@ fn to_bytes_be_padded(n: &BoxedUint, len: usize) -> Vec<u8> {
 }
 ```
 
-With it, the same 2056-bit key blinds, signs and finalizes to 257 bytes, the signature verifies, and the RFC 9474 vectors still pass. We would be glad to send it as a pull request.
+With it, the same 2056-bit key blinds, signs and finalizes to 257 bytes, the signature verifies, and the RFC 9474 vectors still pass.
 
 (Written by Claude Opus 5.5)
+
+### 4.3 The fork offers
+
+#### awslabs/s2n-bignum
+
+s2n-bignum's CONTRIBUTING asks for an issue before significant work, so this is an offer, not a pull request. It was checked against `main` at `67f472f3` (2026-11-30). Its open pull requests #415, #420 and #450 are upstream's own and stay out of the offer. Draft #515 models several of the legacy SSE instructions below, so those rows go if it lands first. The maintainer has already filed awslabs/s2n-bignum#486 from rind's work, so this is not the first contact.
+
+Title: Offer: x86_64 instruction models for what aws-lc and OpenSSL's crypto routines run, a ChaCha20-Poly1305 spec, and an AArch32 model
+
+We use s2n-bignum's HOL Light models to prove assembly we ship, and we carry changes to it that we would be glad to offer, grouped the way we think you would review them. We would send each group as its own pull request if you want it, and drop any you do not.
+
+1. **x86_64 instruction models.** What aws-lc's ChaCha20-Poly1305, AES-CTR, AES-CBC and P-256 mixed-addition routines and OpenSSL's AVX2 SHA-256 and SHA-512 need, each with its decoder and semantics, and each but `rep ret` and `STOSB` / `REP STOSB` cosimulated against the CPU: `VPALIGNR`, `PSLLD` and `PSRLD` by an immediate, `PINSRB`, `PEXTRB`, `PEXTRQ`, `POR`, `PANDN`, `PCMPEQD`, `PUNPCKLDQ`, `PUNPCKHDQ`, `SHLX`, `SHRX`, `RORX`, `ANDN`, `VBROADCASTI128`, `PUSH r/m64` (memory form), `F3 C3` (`rep ret`), `XORPS`, `PREFETCHT0`, and `STOSB` / `REP STOSB` as a sound over-approximation (it decodes so that later code can be stepped; a proof that reaches it proves nothing). `PSLLDQ`, `PSRLDQ` and VEX `VPSHUFD` are already yours (#439) and are not part of the offer; `POR`, `PSLLD`, `PSRLD`, `PUNPCKLDQ` and `PUNPCKHDQ` overlap your draft #515, and we would defer to it.
+2. **A cosimulation of those models** (`x86/proofs/rind_cosim.ml`), whose encodings would join `x86/proofs/simulator.ml`'s, as your own additions do, and the CPU features `ANDN`, `RORX`, `SHLX` and `SHRX` need in the simulator so it skips them on CPUs without BMI1 and BMI2.
+3. **A ChaCha20-Poly1305 specification** (`common/chacha20poly1305.ml`): RFC 8439's ChaCha20, Poly1305 and AEAD on byte lists, with a conversion that evaluates them on literals and known-answer tests from the RFC's sections 2.4.2, 2.5.2 and 2.8.2 that run as it loads.
+4. **An AArch32 model** (`aarch32/proofs/`, new), on the 32-bit infrastructure of #452: the A32 state and the semantics of the instructions armv7's proofs need, Advanced SIMD and the crypto extension's AES, SHA-1 and SHA-256 among them, from the Arm Architecture Reference Manual's AArch32 pseudocode, with decoders for their encodings, a step relation and symbolic-execution tactics, the safety tactics specialised to the model, and a cosimulation against `qemu-arm`.
+
+Which of these, if any, would you like, and would you prefer them in this order?
+
+(Written by claude-sonnet-5-5)
 
 ## 5. Method and limits
 

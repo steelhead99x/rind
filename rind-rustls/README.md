@@ -46,15 +46,13 @@ Nothing: it backs every item of rustls's `crypto::aws_lc_rs` provider.
 
 ## Behaves differently
 
-
 - `default_provider()` puts ChaCha20-Poly1305 first on a CPU where rind runs
   AES without CPU instructions, for speed.
 - `DEFAULT_CIPHER_SUITES` and `ALL_CIPHER_SUITES` list AES-128-GCM before
   AES-256-GCM, for speed.
-- `hpke`'s NIST suites refuse a compressed public key, which RFC 9180 does
-  not define, where upstream seals to one a message no recipient opens.
-- `hpke`'s NIST suites refuse an X9.62 hybrid point (`0x06`/`0x07`) as a
-  public or encapsulated key, as rind does everywhere; upstream takes one.
+- `hpke`'s NIST suites refuse a compressed or X9.62 hybrid (`0x06`/`0x07`)
+  public key, which RFC 9180 does not define, where upstream seals to one a
+  message no recipient opens.
 - `Ticketer` seals tickets with XChaCha20-Poly1305, where upstream's uses
   RFC 5077's AES-256-CBC and HMAC-SHA256.
 - `sign::any_supported_type` refuses a PKCS#8 private key with bytes after its
@@ -82,7 +80,7 @@ What does not yet run in the module, so `CryptoProvider::fips()` is `false`:
 - Signature verification, and the signing keys `KeyProvider` loads.
 - The TLS 1.2 suites, which report `fips() == false` and are not offered by default: the module seals only TLS 1.3 records. They stay available when named, running outside the module, as the ChaCha20-Poly1305 suites do. rustls's aws-lc-rs provider counts its TLS 1.2 AES-GCM suites as FIPS.
 
-QUIC multipath (draft-ietf-quic-multipath) under `fips`: the AES-GCM suites' packet keys seal on path 0 only, since the module's TLS 1.3 IV construction cannot form another path's nonce, and refuse to seal on any other path. They open on any path. Without `fips`, and for ChaCha20-Poly1305, every path seals. [A rind-fips quest](../quest/m4/fips/quic-multipath-sealing.md) plans sealing on every path inside the module.
+QUIC multipath (draft-ietf-quic-multipath) under `fips`: the AES-GCM suites' packet keys seal on path 0 only, since the module's TLS 1.3 IV construction cannot form another path's nonce, and refuse to seal on any other path. They open on any path. Without `fips`, and for ChaCha20-Poly1305, every path seals. [A rind-fips quest](../quest/m5/fips/quic-multipath-sealing.md) plans sealing on every path inside the module.
 
 ## WebAssembly
 

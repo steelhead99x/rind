@@ -24,6 +24,10 @@ pub(crate) struct PublicKey(Box<ecdsa::PublicKey>);
 
 #[pymethods]
 impl PublicKey {
+    fn __reduce__(&self) -> PyResult<()> {
+        Err(crate::pickle_error())
+    }
+
     /// Parses an uncompressed SEC1 point for `algorithm`.
     #[new]
     fn new(algorithm: &Bound<'_, VerificationAlgorithm>, point: Bytes<'_>) -> PyResult<Self> {
@@ -78,6 +82,10 @@ impl KeyPair {
 
 #[pymethods]
 impl KeyPair {
+    fn __reduce__(&self) -> PyResult<()> {
+        Err(crate::pickle_error())
+    }
+
     /// Generates a key pair for `algorithm`.
     #[staticmethod]
     fn generate(algorithm: &Bound<'_, SigningAlgorithm>) -> PyResult<Self> {

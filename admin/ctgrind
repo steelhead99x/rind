@@ -1,7 +1,7 @@
 #!/bin/sh
 set -e
 
-# Usage: admin/ctgrind [unit|wycheproof|adapters|fips] [cargo nextest run args...]
+# Usage: admin/ctgrind [unit|adapters|fips] [cargo nextest run args...]
 # Runs every suite but fips unless one is named, so CI can run them in
 # parallel. fips checks the FIPS module, which refuses a CPU below its
 # baseline, so the CPU-masked runs leave it out.
@@ -65,7 +65,7 @@ fi
 
 suite=all
 case "$1" in
-    unit | wycheproof | adapters | fips)
+    unit | adapters | fips)
         suite=$1
         shift
         ;;
@@ -128,14 +128,11 @@ targets_aarch64() {
     return 1
 }
 
-# rind's unit tests mark its secrets through the `__ctgrind` hooks. Wycheproof
-# runs without them, since its harness compares secret outputs directly.
+# rind's unit tests mark its secrets through the `__ctgrind` hooks.
+# `tests/wycheproof.rs` stays out; TESTING.md says why, above "Tiers".
 run_suites() {
     if [ "$suite" = all ] || [ "$suite" = unit ]; then
         cargo nextest run -p rind --lib --features __ctgrind "$@"
-    fi
-    if [ "$suite" = all ] || [ "$suite" = wycheproof ]; then
-        cargo nextest run -p rind --test wycheproof "$@"
     fi
 
 # Each adapter's ctgrind test marks the secrets it hands rind, while rind's

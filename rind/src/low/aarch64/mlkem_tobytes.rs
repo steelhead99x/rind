@@ -33,7 +33,7 @@ use crate::low::macros::*;
 /// 0 <= a[i] < 2^12 (typically they will be < 3329, the ML-KEM prime).
 /// It packs them into the output array as 12-bit unsigned numbers.
 #[inline(never)]
-pub(crate) fn mlkem_tobytes(r: &mut [u8; 384], a: &[i16; 256]) {
+pub(crate) fn mlkem_tobytes(r: &mut [u8; 384], a: &crate::low::generic::mlkem::MlkemPoly) {
     // SAFETY: inline assembly. see [crate::low::inline_assembly_safety] for safety info.
     unsafe {
         core::arch::asm!(
@@ -129,7 +129,7 @@ pub(crate) fn mlkem_tobytes(r: &mut [u8; 384], a: &[i16; 256]) {
         Q!("    sli             " "v23.8b, v5.8b, #0x4"),
         Q!("    st3             " "{{ v22.8b, v23.8b, v24.8b }}, [x0], #24"),
         inout("x0") r.as_mut_ptr() => _,
-        inout("x1") a.as_ptr() => _,
+        inout("x1") a.0.as_ptr() => _,
         // clobbers
         out("v1") _,
         out("v17") _,
@@ -163,6 +163,6 @@ fn abi() {
     crate::low::abi::call!(
         mlkem_tobytes,
         &mut crate::low::abi::Aligned([0; 384]).0,
-        &crate::low::abi::Aligned([0; 256]).0
+        &crate::low::generic::mlkem::MlkemPoly::ZERO
     );
 }

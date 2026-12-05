@@ -1,4 +1,4 @@
-import Cosim.Progs.AArch64
+import Cosim.Progs
 import VerifiedGarbage.Spec.ChaCha20Poly1305.Contract
 import VerifiedGarbage.TCB.AArch64.Target
 
@@ -16,13 +16,15 @@ over the vendored `VerifiedGarbage/TCB/Artifact.lean`'s `Sig.contract`).
 Each says nothing about rind's Rust wrapper.
 
 The code is VG's own term, `VG.Impl.*` as `admin/import-vg-models` vendors
-it, written as `Cosim/Progs/AArch64.lean` writes the `Prog` VG registers: its `Artifacts/ChaCha20Poly1305/AArch64.lean`
-builds `seal` as `withStackScratchWiped 1280 .x7 96 (sealCode v.callee
-v.stitched)` and `open` as `withStackScratchWiped 1312 .x7 96 (openInPlace
-v.callee v.stitched)`, at the variant `Proof.ChaCha20.AArch64.XorImpl.sve2`,
-whose callee is `XorCallee.sve2` and which is stitched. The contracts are
-`Spec.ChaCha20Poly1305.sealContract` and `openZeroContract` for the stack
-that code uses, which VG's `seal_framed` and `open_framed` prove them for.
+it, written as `Cosim/Progs.lean` writes the `Prog` VG registers: its
+`Artifacts/ChaCha20Poly1305/AArch64.lean` registers `seal` as
+`Fn.sealWhole v.callee v.stitched` and `open` as `Fn.openZero v.callee
+v.stitched`, the functions as emitted with their cleanup, at the variant
+`Proof.ChaCha20.AArch64.XorImpl.sve2`, whose callee is `XorCallee.sve2` and
+which is stitched. The contracts are `Spec.ChaCha20Poly1305.sealContract`
+and `openZeroContract` for the stack that code uses, under which VG's
+`Fn.sealWhole` and `Fn.openZero` theorems prove `VerifiedScrubbed` of it,
+whose `verified` field is `Verified`.
 
 What these rest on: VG's Lean proof, and that rind's object code is that
 `Prog`. `admin/vg-bytes` checks rind's bytes against VG's printed assembly
@@ -37,16 +39,22 @@ namespace rind.aarch64
 open VG VG.Spec.ChaCha20Poly1305
 
 /-- `vg_chacha20_poly1305_seal_sve2` is constant time under `sealContract`:
-https://github.com/pyca/verified-garbage/blob/0aa40d6c21fd02943fe5b38a5b69b6213d07764d/lean/VerifiedGarbage/Proof/ChaCha20Poly1305/AArch64/Verified.lean#L2641
-(`seal_framed`, its second conjunct, at the SVE2 variant). -/
+https://github.com/pyca/verified-garbage/blob/7768cb5e97290ca61f29e75e8f22f4b267023554/lean/VerifiedGarbage/Proof/ChaCha20Poly1305/AArch64/Scrub.lean#L99
+(`Fn.sealWhole`, its `verified` field's second conjunct, at the SVE2 variant). The pinned declarations also include
+https://github.com/pyca/verified-garbage/blob/7768cb5e97290ca61f29e75e8f22f4b267023554/lean/VerifiedGarbage/Artifacts/ChaCha20Poly1305/AArch64.lean#L19 and
+https://github.com/pyca/verified-garbage/blob/7768cb5e97290ca61f29e75e8f22f4b267023554/lean/VerifiedGarbage/Proof/ChaCha20Poly1305/AArch64/Verified.lean#L2785 and
+https://github.com/pyca/verified-garbage/blob/7768cb5e97290ca61f29e75e8f22f4b267023554/lean/VerifiedGarbage/Proof/Variants/ChaCha20Xor/AArch64.lean#L15. -/
 axiom vg_chacha20_poly1305_seal_sve2_ct :
     ConstantTime AArch64.isa (sealContract AArch64.abi 1280).pre (sealContract AArch64.abi 1280).pub
       Cosim.Progs.chacha20Poly1305SealSve2
 
 /-- `vg_chacha20_poly1305_open_sve2` is constant time under `openZeroContract`,
 whose public data include whether it returns 1 (`openLeak`):
-https://github.com/pyca/verified-garbage/blob/0aa40d6c21fd02943fe5b38a5b69b6213d07764d/lean/VerifiedGarbage/Proof/ChaCha20Poly1305/AArch64/Verified.lean#L2658
-(`open_framed`, its second conjunct, at the SVE2 variant). -/
+https://github.com/pyca/verified-garbage/blob/7768cb5e97290ca61f29e75e8f22f4b267023554/lean/VerifiedGarbage/Proof/ChaCha20Poly1305/AArch64/Scrub.lean#L107
+(`Fn.openZero`, its `verified` field's second conjunct, at the SVE2 variant). The pinned declarations also include
+https://github.com/pyca/verified-garbage/blob/7768cb5e97290ca61f29e75e8f22f4b267023554/lean/VerifiedGarbage/Artifacts/ChaCha20Poly1305/AArch64.lean#L23 and
+https://github.com/pyca/verified-garbage/blob/7768cb5e97290ca61f29e75e8f22f4b267023554/lean/VerifiedGarbage/Proof/ChaCha20Poly1305/AArch64/Verified.lean#L2802 and
+https://github.com/pyca/verified-garbage/blob/7768cb5e97290ca61f29e75e8f22f4b267023554/lean/VerifiedGarbage/Proof/Variants/ChaCha20Xor/AArch64.lean#L15. -/
 axiom vg_chacha20_poly1305_open_sve2_ct :
     ConstantTime AArch64.isa (openZeroContract AArch64.abi 1312).pre (openZeroContract AArch64.abi 1312).pub
       Cosim.Progs.chacha20Poly1305OpenSve2

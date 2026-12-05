@@ -537,7 +537,6 @@ mod tests {
     // Checks both tables the CPU can build, not only the one it picks, in
     // one call and split at a block boundary.
     fn check(key: u128, input: &[u8]) {
-        println!("check: input={input:02x?}");
         let tb = model::GhashTable::new(key);
         let mut b = model::Ghash::new(&tb);
         b.add(input);

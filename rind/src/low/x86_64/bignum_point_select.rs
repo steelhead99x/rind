@@ -138,6 +138,7 @@ mod tests {
     #[test]
     fn sse2_matches_avx2() {
         let Some(token) = HaveAvx2::check() else {
+            crate::test::skipped("needs HaveAvx2");
             return;
         };
         let table: Vec<u64> = (0..18 * 16u64)

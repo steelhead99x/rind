@@ -16,12 +16,10 @@ What is already settled, so no child redoes it:
 - The gaps split in two by the held-DIT rows. The 32 B and 64 B rows, the 1350 B SHA-256, SHA-1, and HMAC rows, SPAKE2+ verifier finish, and ChaCha20-Poly1305 at 1350 B close when DIT is held, so they are the per-call toggle. SHA-512, SHA-3, ML-KEM keygen and encaps, and ML-DSA-65 keygen and load-verify stay behind with DIT held, and the macOS M4 (`kixtop`) and the M1 Pro proxy do not show them, so they are in the kernels or in how they run on iOS.
 - Code-reading leads for the second group, with `file:line`, are in `benchmarks/ipad-opt-leads.md` (steelhead99x/rind#304), read at `856e12f3e`. They are hypotheses to re-read against `main`; no child lands a kernel change without the owner's iPad A/B.
 
+RindBench, the app every child measures with, lives in steelhead99x/moq-bench-game (`rindbench/`, moved from this repository's `rind-devbench` on 2026-12-03). It takes rind at a pinned revision, and `RIND_DIR=<rind checkout>` builds it against a branch here for an A/B. It runs a criterion copy of rind-bench until its swole quest there lands, so a row added to rind-bench reaches the iPads only through that copy.
+
 Shared approach: the [iPad matrix](/quest/m2/speed/ipad/matrix.md) runs first and answers which rows are the toggle, which are harness effects, and whether the SHA-3 instructions or DIT itself slow the SHA-512 and Keccak kernels. Every later child is measured by the owner on both iPads (no agent host has an iPad), interleaved against the same build's other libraries, with the result recorded in its PR. Each child that closes its rows records the numbers in `benchmarks/ipad-opt-leads.md`, and the last one deletes that file's spent leads.
 
 ## Hosts
 
 - macos - builds and signs RindBench for iOS; the measurements run on the owner's iPad Pro M4 and iPad mini A17 Pro
-
-## Related
-
-- [rind-devbench times swole's benches](/quest/m2/bench/devbench-swole.md) - the iPad app runs a criterion copy of rind-bench until it lands; rows added to rind-bench reach the iPads only through that copy

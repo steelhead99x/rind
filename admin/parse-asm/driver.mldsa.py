@@ -129,8 +129,27 @@ def fix_docs(path):
         f.write("".join(lines))
 
 
-def aligned(*names):
-    return ["(%s as usize).is_multiple_of(32)" % n for n in names]
+# Each routine takes its polynomials as `MldsaPoly`, and x86_64's its tables
+# as `Coeffs`, whose types make them 32-byte aligned for the AVX2 routines'
+# aligned loads and stores, so no safe caller can pass a misaligned one. The
+# multiply-accumulate routines read `L` polynomials laid out back to back:
+# taking them as `[MldsaPoly; L]` leaves the caller's length check in safe
+# Rust and needs no cast.
+POLY = "crate::low::generic::mldsa_poly::MldsaPoly"
+COEFFS = "super::mldsa::Coeffs<%d>"
+
+# The harness's arguments: zero polynomials, made afresh where `&mut`, since a
+# `&mut` of a constant warns, and zero tables.
+POLY_MUT = "&mut %s([0; 256])" % POLY
+POLY_REF = "&%s::ZERO" % POLY
+
+
+def coeffs(n):
+    return "&super::mldsa::Coeffs([0; %d])" % n
+
+
+def polys(l):
+    return "&[%s; %d]" % (POLY, l)
 
 
 def emit(arch, source, output, symbol, rust_decl, parameter_map, **kwargs):
@@ -158,12 +177,12 @@ def x86_64():
             "mldsa_" + name,
             "mldsa_" + name,
             "mldsa_" + name,
-            "fn mldsa_%s(a: &mut [i32; 256], qdata: &[i32; 624])" % name,
+            "fn mldsa_%s(a: &mut %s, qdata: &%s)" % (name, POLY, COEFFS % 624),
             [
-                ("inout", "a.as_mut_ptr() => _"),
-                ("inout", "qdata.as_ptr() => _"),
+                ("inout", "a.0.as_mut_ptr() => _"),
+                ("inout", "qdata.0.as_ptr() => _"),
             ],
-            assertions=aligned("a.as_mut_ptr()", "qdata.as_ptr()"),
+            abi_args=[POLY_MUT, coeffs(624)],
         )
 
     for name in ("nttunpack", "caddq", "reduce"):
@@ -172,9 +191,9 @@ def x86_64():
             "mldsa_" + name,
             "mldsa_" + name,
             "mldsa_" + name,
-            "fn mldsa_%s(a: &mut [i32; 256])" % name,
-            [("inout", "a.as_mut_ptr() => _")],
-            assertions=aligned("a.as_mut_ptr()"),
+            "fn mldsa_%s(a: &mut %s)" % (name, POLY),
+            [("inout", "a.0.as_mut_ptr() => _")],
+            abi_args=[POLY_MUT],
         )
 
     emit(
@@ -182,16 +201,15 @@ def x86_64():
         "mldsa_pointwise",
         "mldsa_pointwise",
         "mldsa_pointwise_x86",
-        "fn mldsa_pointwise(c: &mut [i32; 256], a: &[i32; 256], b: &[i32; 256], qdata: &[i32; 16])",
+        "fn mldsa_pointwise(c: &mut %s, a: &%s, b: &%s, qdata: &%s)"
+        % (POLY, POLY, POLY, COEFFS % 16),
         [
-            ("inout", "c.as_mut_ptr() => _"),
-            ("inout", "a.as_ptr() => _"),
-            ("inout", "b.as_ptr() => _"),
-            ("inout", "qdata.as_ptr() => _"),
+            ("inout", "c.0.as_mut_ptr() => _"),
+            ("inout", "a.0.as_ptr() => _"),
+            ("inout", "b.0.as_ptr() => _"),
+            ("inout", "qdata.0.as_ptr() => _"),
         ],
-        assertions=aligned(
-            "c.as_mut_ptr()", "a.as_ptr()", "b.as_ptr()", "qdata.as_ptr()"
-        ),
+        abi_args=[POLY_MUT, POLY_REF, POLY_REF, coeffs(16)],
     )
 
     for l in (4, 5, 7):
@@ -200,17 +218,20 @@ def x86_64():
             "mldsa_pointwise_acc_l%d" % l,
             "mldsa_pointwise_acc_l%d" % l,
             "mldsa_pointwise_acc_l%d_x86" % l,
-            "fn mldsa_pointwise_acc_l%d(c: &mut [i32; 256], a: &[[i32; 256]; %d], b: &[[i32; 256]; %d], qdata: &[i32; 624])"
-            % (l, l, l),
+            "fn mldsa_pointwise_acc_l%d(c: &mut %s, a: %s, b: %s, qdata: &%s)"
+            % (l, POLY, polys(l), polys(l), COEFFS % 624),
             [
-                ("inout", "c.as_mut_ptr() => _"),
+                ("inout", "c.0.as_mut_ptr() => _"),
                 ("inout", "a.as_ptr() => _"),
                 ("inout", "b.as_ptr() => _"),
-                ("inout", "qdata.as_ptr() => _"),
+                ("inout", "qdata.0.as_ptr() => _"),
             ],
-            assertions=aligned(
-                "c.as_mut_ptr()", "a.as_ptr()", "b.as_ptr()", "qdata.as_ptr()"
-            ),
+            abi_args=[
+                POLY_MUT,
+                "&[%s::ZERO; %d]" % (POLY, l),
+                "&[%s::ZERO; %d]" % (POLY, l),
+                coeffs(624),
+            ],
         )
 
     emit(
@@ -218,14 +239,14 @@ def x86_64():
         "mldsa_chknorm",
         "mldsa_chknorm",
         "mldsa_chknorm",
-        "fn mldsa_chknorm(a: &[i32; 256], bound: u64) -> u64",
+        "fn mldsa_chknorm(a: &%s, bound: u64) -> u64" % POLY,
         [
-            ("inout", "a.as_ptr() => _"),
+            ("inout", "a.0.as_ptr() => _"),
             ("inout", "bound => _"),
         ],
         return_value=("u64", "ret", "ret"),
         return_map=("out", "ret"),
-        assertions=aligned("a.as_ptr()"),
+        abi_args=[POLY_REF, None],
     )
 
     for g in (32, 88):
@@ -234,24 +255,24 @@ def x86_64():
             "mldsa_decompose_%d" % g,
             "mldsa_decompose_%d" % g,
             "mldsa_decompose_%d" % g,
-            "fn mldsa_decompose_%d(a1: &mut [i32; 256], a0: &mut [i32; 256])" % g,
+            "fn mldsa_decompose_%d(a1: &mut %s, a0: &mut %s)" % (g, POLY, POLY),
             [
-                ("inout", "a1.as_mut_ptr() => _"),
-                ("inout", "a0.as_mut_ptr() => _"),
+                ("inout", "a1.0.as_mut_ptr() => _"),
+                ("inout", "a0.0.as_mut_ptr() => _"),
             ],
-            assertions=aligned("a1.as_mut_ptr()", "a0.as_mut_ptr()"),
+            abi_args=[POLY_MUT, POLY_MUT],
         )
         emit(
             "x86_64",
             "mldsa_poly_use_hint_%d" % g,
             "mldsa_poly_use_hint_%d" % g,
             "mldsa_poly_use_hint_%d" % g,
-            "fn mldsa_poly_use_hint_%d(a: &mut [i32; 256], h: &[i32; 256])" % g,
+            "fn mldsa_poly_use_hint_%d(a: &mut %s, h: &%s)" % (g, POLY, POLY),
             [
-                ("inout", "a.as_mut_ptr() => _"),
-                ("inout", "h.as_ptr() => _"),
+                ("inout", "a.0.as_mut_ptr() => _"),
+                ("inout", "h.0.as_ptr() => _"),
             ],
-            assertions=aligned("a.as_mut_ptr()", "h.as_ptr()"),
+            abi_args=[POLY_MUT, POLY_REF],
         )
 
     for bits, length in ((17, 576), (19, 640)):
@@ -260,13 +281,12 @@ def x86_64():
             "mldsa_polyz_unpack_%d" % bits,
             "mldsa_polyz_unpack_%d" % bits,
             "mldsa_polyz_unpack_%d_x86" % bits,
-            "fn mldsa_polyz_unpack_%d(r: &mut [i32; 256], b: &[u8; %d])"
-            % (bits, length),
+            "fn mldsa_polyz_unpack_%d(r: &mut %s, b: &[u8; %d])" % (bits, POLY, length),
             [
-                ("inout", "r.as_mut_ptr() => _"),
+                ("inout", "r.0.as_mut_ptr() => _"),
                 ("inout", "b.as_ptr() => _"),
             ],
-            assertions=aligned("r.as_mut_ptr()"),
+            abi_args=[POLY_MUT, None],
         )
 
     emit(
@@ -274,15 +294,16 @@ def x86_64():
         "mldsa_rej_uniform_VARIABLE_TIME",
         "mldsa_rej_uniform_vartime",
         "mldsa_rej_uniform_VARIABLE_TIME_x86",
-        "fn mldsa_rej_uniform_vartime(r: &mut [i32; 256], buf: &[u8; 840], table: &[u8; 2048]) -> u64",
+        "fn mldsa_rej_uniform_vartime(r: &mut %s, buf: &[u8; 840], table: &[u8; 2048]) -> u64"
+        % POLY,
         [
-            ("inout", "r.as_mut_ptr() => _"),
+            ("inout", "r.0.as_mut_ptr() => _"),
             ("inout", "buf.as_ptr() => _"),
             ("inout", "table.as_ptr() => _"),
         ],
         return_value=("u64", "ret", "ret"),
         return_map=("out", "ret"),
-        assertions=aligned("r.as_mut_ptr()"),
+        abi_args=[POLY_MUT, None, None],
     )
 
     for eta, length in ((2, 136), (4, 272)):
@@ -291,16 +312,16 @@ def x86_64():
             "mldsa_rej_uniform_eta%d_VARIABLE_TIME" % eta,
             "mldsa_rej_uniform_eta%d_vartime" % eta,
             "mldsa_rej_uniform_eta%d_VARIABLE_TIME_x86" % eta,
-            "fn mldsa_rej_uniform_eta%d_vartime(r: &mut [i32; 256], buf: &[u8; %d], table: &[u8; 2048]) -> u64"
-            % (eta, length),
+            "fn mldsa_rej_uniform_eta%d_vartime(r: &mut %s, buf: &[u8; %d], table: &[u8; 2048]) -> u64"
+            % (eta, POLY, length),
             [
-                ("inout", "r.as_mut_ptr() => _"),
+                ("inout", "r.0.as_mut_ptr() => _"),
                 ("inout", "buf.as_ptr() => _"),
                 ("inout", "table.as_ptr() => _"),
             ],
             return_value=("u64", "ret", "ret"),
             return_map=("out", "ret"),
-            assertions=aligned("r.as_mut_ptr()"),
+            abi_args=[POLY_MUT, None, None],
         )
 
 
@@ -359,13 +380,14 @@ def aarch64():
             "mldsa_pointwise_acc_l%d" % l,
             "mldsa_pointwise_acc_l%d" % l,
             "mldsa_pointwise_acc_l%d" % l,
-            "fn mldsa_pointwise_acc_l%d(c: &mut [i32; 256], a: &[[i32; 256]; %d], b: &[[i32; 256]; %d])"
-            % (l, l, l),
+            "fn mldsa_pointwise_acc_l%d(c: &mut [i32; 256], a: %s, b: %s)"
+            % (l, polys(l), polys(l)),
             [
                 ("inout", "c.as_mut_ptr() => _"),
                 ("inout", "a.as_ptr() => _"),
                 ("inout", "b.as_ptr() => _"),
             ],
+            abi_args=[None, "&[%s::ZERO; %d]" % (POLY, l), "&[%s::ZERO; %d]" % (POLY, l)],
         )
 
     emit(

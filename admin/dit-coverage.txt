@@ -165,10 +165,16 @@ high/signature/ml_dsa::KeyPair::generate delegates to mldsa::KeyPair::generate, 
 high/signature/ml_dsa::KeyPair::has_seed public computes on public parameters only
 high/signature/ml_dsa::KeyPair::public_key accessor returns what the value holds
 high/signature/ml_dsa::KeyPair::sign delegates to sign, which enter
+high/signature/ml_dsa::KeyPair::signer public hashes the public key's tr and the context, both public
 high/signature/ml_dsa::PublicKey::from_spki delegates to spki::decode, which enter
 high/signature/ml_dsa::PublicKey::new delegates to mldsa::PublicKey::from_bytes, which enter
 high/signature/ml_dsa::PublicKey::to_spki delegates to spki::encode, which enter
+high/signature/ml_dsa::PublicKey::verifier public hashes the public key's tr and the context, both public
 high/signature/ml_dsa::PublicKey::verify delegates to verify, which enter
+high/signature/ml_dsa::Signer::sign delegates to mldsa::KeyPair::sign_hashed, which enters
+high/signature/ml_dsa::Signer::update public hashes the message, which is public
+high/signature/ml_dsa::Verifier::update public hashes the message, which is public
+high/signature/ml_dsa::Verifier::verify delegates to mldsa::PublicKey::verify_hashed, which enters
 high/signature/rsa::KeyPair::from_components delegates to rsa::SigningKey::from_components, which enter
 high/signature/rsa::KeyPair::from_pkcs1 delegates to rsa::SigningKey::from_pkcs1_der, which enter
 high/signature/rsa::KeyPair::from_pkcs8 delegates to rsa::SigningKey::from_pkcs8_der, which enter
@@ -211,4 +217,3 @@ mid/aes_cbc::CbcIv::random delegates to crate::rand::fill, which enter
 mid/aes_kw::AesKek::unwrap_key delegates to unwrap_padded, which enter
 mid/aes_kw::AesKek::wrap_key delegates to wrap, wrap_padded, which enter
 mid/chacha20::ChaCha20::new accessor copies the key into the value
-

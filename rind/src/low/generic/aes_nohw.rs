@@ -1355,6 +1355,7 @@ mod tests {
         use crate::low::x86_64::vpaes_x86_64::VpaesKey;
 
         let Some(token) = HaveSsse3::check() else {
+            crate::test::skipped("needs HaveSsse3");
             return;
         };
         let bytes = |n: usize, seed: u32| -> Vec<u8> {

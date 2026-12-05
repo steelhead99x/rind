@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
-"""Writes rind's structured copies of BoringSSL's AVX2 AES-GCM update
-kernels, `aes_gcm_enc_update_vaes_avx2` and `aes_gcm_dec_update_vaes_avx2`,
-from BoringSSL's text as `admin/import-boringssl` writes it: their `.s`
-files, `rind/src/low/x86_64/aes_gcm_vaes/`, and the Lean programs `admin/prove
-lean` checks they assemble to, `proofs/verified-garbage/RindIsa/X86_64/AesGcmAvx2.lean`,
-each from one tree of BoringSSL's blocks laid out as `Code`'s `ite` and
-`loop`.
+"""Writes rind's structured copies of BoringSSL's AVX2 and AVX-512 AES-GCM
+update kernels, `aes_gcm_{enc,dec}_update_vaes_avx2` and `_avx512`, from
+BoringSSL's text as `admin/import-boringssl` writes it: their `.s` files,
+`rind/src/low/x86_64/aes_gcm_vaes/`, and the Lean programs `admin/prove lean`
+checks they assemble to, `proofs/verified-garbage/RindIsa/X86_64/AesGcmAvx2.lean`
+and `AesGcmAvx512.lean`, each from one tree of BoringSSL's blocks laid out as
+`Code`'s `ite` and `loop`.
 
 Usage: admin/aes-gcm-x86/generate
 
-`admin/regenerate` runs it after `admin/import-boringssl`, and fails if either
+`admin/regenerate` runs it after `admin/import-boringssl`, and fails if any
 output differs from the committed one. The tree restates BoringSSL's jumps
 and compares, so it fails too if the text it copies changes: a changed
 kernel needs its tree re-derived.
@@ -29,19 +29,19 @@ from blocks import parse  # noqa: E402
 from translate import COND, ident, normalize, tr  # noqa: E402
 
 ROOT = os.path.dirname(ADMIN)
+HERE = os.path.dirname(os.path.abspath(__file__))
 BORINGSSL = os.path.join(ROOT, 'rind/src/low/x86_64/boringssl')
 ASM_DIR = os.path.join(ROOT, 'rind/src/low/x86_64/aes_gcm_vaes')
-LEAN_PATH = os.path.join(ROOT, 'proofs/verified-garbage/RindIsa/X86_64/AesGcmAvx2.lean')
-
-# BoringSSL's statics the kernels read, in the order the Lean file defines them.
-STATICS = ['bswap_mask', 'gfpoly', 'ctr_pattern', 'inc_2blocks']
+LEAN_DIR = os.path.join(ROOT, 'proofs/verified-garbage/RindIsa/X86_64')
 
 
-def label(name):
-    """BoringSSL's label without its prefix and the function number its
-    perlasm appends: `.Lvaes_avx2_reduce__func1` is `reduce`."""
-    m = re.fullmatch(r'\.Lvaes_avx2_(\w+?)__func\d', name)
-    return m.group(1) if m else name
+def labeler(width):
+    def label(name):
+        """BoringSSL's label without its prefix and the function number its
+        perlasm appends: `.Lvaes_avx2_reduce__func1` is `reduce`."""
+        m = re.fullmatch(rf'\.Lvaes_{width}_(\w+?)__func\d', name)
+        return m.group(1) if m else name
+    return label
 
 
 # -- the tree ---------------------------------------------------------------
@@ -79,11 +79,12 @@ def X(*lines):
 
 
 class Routine:
-    def __init__(s, path, digest):
-        """BoringSSL's routine in `path`. The tree restates its jumps, so
-        generation fails unless its text, labels and jumps included, and its
-        alignment, still hashes to the `digest` the tree was written for."""
-        blocks = parse(path, label)
+    def __init__(s, path, width, digest):
+        """BoringSSL's routine in `path`, of the kernels of `width`. The tree
+        restates its jumps, so generation fails unless its text, labels and
+        jumps included, and its alignment, still hashes to the `digest` the
+        tree was written for."""
+        blocks = parse(path, labeler(width))
         s.blocks = {b.name: b for b in blocks}
         text = ''.join(f'{b.name} {b.term}\n' + ''.join(a + '\n' for a in b.aligns)
                        + ''.join(t + '\n' for _, t in b.lines) for b in blocks)
@@ -112,7 +113,7 @@ class Routine:
         return Ins(lines, name)
 
 
-# -- the kernels ------------------------------------------------------------
+# -- the AVX2 kernels -------------------------------------------------------
 
 # rind's entry: BoringSSL's, but for where it finds its last argument, the key
 # length, and the output.
@@ -177,7 +178,7 @@ def finish(r):
 
 
 def enc():
-    r = Routine(os.path.join(BORINGSSL, 'aes_gcm_enc_update_vaes_avx2.linux.s'),
+    r = Routine(os.path.join(BORINGSSL, 'aes_gcm_enc_update_vaes_avx2.linux.s'), 'avx2',
                 '57e8c8d0f04d6f80400d5493289ff76bae6a4b1034fa5b72b5432f42cfd7c2b3')
     first = Seq(
         r.blk('entry+1'),
@@ -191,7 +192,7 @@ def enc():
 
 
 def dec():
-    r = Routine(os.path.join(BORINGSSL, 'aes_gcm_dec_update_vaes_avx2.linux.s'),
+    r = Routine(os.path.join(BORINGSSL, 'aes_gcm_dec_update_vaes_avx2.linux.s'), 'avx2',
                 'fa911cd2abd8fa44533554253199b27fbd36ecb78bb2a397aa2902270588a2fc')
     body = Seq(
         entry(r),
@@ -201,10 +202,89 @@ def dec():
     return body
 
 
-# (Lean name, function, tree, what it is)
-ROUTINES = [
-    ('encUpdate', 'aes_gcm_enc_update_vaes_avx2', enc, "BoringSSL's `aes_gcm_enc_update_vaes_avx2`"),
-    ('decUpdate', 'aes_gcm_dec_update_vaes_avx2', dec, "BoringSSL's `aes_gcm_dec_update_vaes_avx2`"),
+# -- the AVX-512 kernels ----------------------------------------------------
+
+
+def rounds512(r):
+    """The 256-byte loop's body: BoringSSL's AES-256 and AES-192 rounds run
+    for the key lengths that have them, then the rest."""
+    return Seq(
+        r.blk('crypt_loop_4x'),
+        Ite('l', X(), Seq(Ite('e', X(), r.blk('crypt_loop_4x+2')), r.blk('aes192'))),
+        r.blk('aes128'))
+
+
+def tail512(r):
+    """Fewer than 256 bytes left: a 64-byte vector at a time, then a last
+    partial one under a mask, GHASH reduced once.
+
+    BoringSSL jumps to the reduction past the partial vector's code when the
+    whole vectors leave nothing, and to that code itself from its test for
+    fewer than 64 bytes. Here both paths fall to one test of ZF, which the
+    whole vectors' `testq` sets and the test's `cmpq` leaves clear, as at
+    least one byte and at most 63 are left."""
+    return Seq(
+        r.blk('crypt_loop_4x_done+1'),
+        Ite('b', X(), Seq(
+            Loop(Seq(r.blk('crypt_loop_1x'),
+                     Loop(r.blk('vaesenc_loop_tail_full_vec'), 'ne'),
+                     r.blk('vaesenc_loop_tail_full_vec+1')), 'ae'),
+            r.blk('vaesenc_loop_tail_full_vec+2'))),
+        Ite('e', X(), Seq(
+            r.blk('partial_vec'),
+            Loop(r.blk('vaesenc_loop_tail_partialvec'), 'ne'),
+            r.blk('vaesenc_loop_tail_partialvec+1'))),
+        r.blk('reduce'))
+
+
+def finish512(r):
+    return Seq(
+        r.blk('crypt_loop_4x_done'),
+        Ite('e', X(), tail512(r)),
+        r.blk('done', tail=['ret']))
+
+
+def enc512():
+    r = Routine(os.path.join(BORINGSSL, 'aes_gcm_enc_update_vaes_avx512.linux.s'), 'avx512',
+                '213005c4a5a2378117671330004dcaaf26e362bfc1543988cd3a0b98fd217108')
+    first = Seq(
+        r.blk('entry+1'),
+        Loop(r.blk('vaesenc_loop_first_4_vecs'), 'ne'),
+        r.blk('vaesenc_loop_first_4_vecs+1'),
+        Ite('b', X(), Seq(r.blk('vaesenc_loop_first_4_vecs+2'), Loop(rounds512(r), 'ae'))),
+        r.blk('ghash_last_ciphertext_4x'))
+    body = Seq(entry(r), Ite('b', X(), first), finish512(r))
+    r.done()
+    return body
+
+
+def dec512():
+    r = Routine(os.path.join(BORINGSSL, 'aes_gcm_dec_update_vaes_avx512.linux.s'), 'avx512',
+                '3c3c9f247c49695cefb0ff37688c020b5aabe0537aa81476e81223011ef77e17')
+    body = Seq(
+        entry(r),
+        Ite('b', X(), Seq(r.blk('entry+1'), Loop(rounds512(r), 'ae'))),
+        finish512(r))
+    r.done()
+    return body
+
+
+class Family:
+    """The kernels of one vector width: their Lean file, namespace, and header
+    (`header-<width>.lean`), the statics they read, in the order the Lean file
+    defines them, and each kernel as (Lean name, function, tree)."""
+
+    def __init__(s, width, lean, statics, routines):
+        s.width, s.lean, s.statics, s.routines = width, lean, statics, routines
+
+
+FAMILIES = [
+    Family('avx2', 'AesGcmAvx2', ['bswap_mask', 'gfpoly', 'ctr_pattern', 'inc_2blocks'],
+           [('encUpdate', 'aes_gcm_enc_update_vaes_avx2', enc),
+            ('decUpdate', 'aes_gcm_dec_update_vaes_avx2', dec)]),
+    Family('avx512', 'AesGcmAvx512', ['bswap_mask', 'gfpoly', 'ctr_pattern', 'inc_4blocks'],
+           [('encUpdate', 'aes_gcm_enc_update_vaes_avx512', enc512),
+            ('decUpdate', 'aes_gcm_dec_update_vaes_avx512', dec512)]),
 ]
 
 # -- emitting ---------------------------------------------------------------
@@ -335,9 +415,9 @@ S_HEADER = """# Copyright 2024 The BoringSSL Authors
 # SPDX-License-Identifier: Apache-2.0
 #
 # rind's structured copy of {what}, from
-# gen/bcm/aes-gcm-avx2-x86_64-linux.S at BoringSSL {rev}:
+# gen/bcm/aes-gcm-{width}-x86_64-linux.S at BoringSSL {rev}:
 # BoringSSL's instructions, in the structure of `{lean}` in
-# `proofs/verified-garbage/RindIsa/X86_64/AesGcmAvx2.lean`, whose bytes
+# `proofs/verified-garbage/RindIsa/X86_64/{file}.lean`, whose bytes
 # `admin/prove lean` checks rind's Linux build against. Each comment names the
 # BoringSSL block the instructions after it come from.
 # Generated by admin/aes-gcm-x86/generate. Do not edit by hand.
@@ -349,26 +429,26 @@ def boringssl_rev():
     return re.search(r'^REV = "([0-9a-f]+)"', text, re.M).group(1)
 
 
-def static_words(name):
-    """The words of BoringSSL's static `name`, as `admin/import-boringssl`
-    writes them."""
-    text = open(os.path.join(BORINGSSL, f'aes-gcm-avx2-x86_64.{name}.rs')).read()
+def static_words(width, name):
+    """The words of BoringSSL's static `name` of the kernels of `width`, as
+    `admin/import-boringssl` writes them."""
+    text = open(os.path.join(BORINGSSL, f'aes-gcm-{width}-x86_64.{name}.rs')).read()
     text = '\n'.join(line for line in text.splitlines() if not line.lstrip().startswith('//'))
     return [int(w, 0) for w in re.findall(r'0x[0-9a-fA-F]+|\d+', text)]
 
 
-def main():
-    os.makedirs(ASM_DIR, exist_ok=True)
-    rev = boringssl_rev()
+def generate(fam, rev):
     progs = []
-    for lean_name_, fn, build, what in ROUTINES:
+    for lean_name_, fn, build in fam.routines:
+        what = f"BoringSSL's `{fn}`"
         tree = build()
         for flavor, prefix, cfi in (('linux', '.L', True), ('apple', 'L$', False)):
             lines = Emit(fn, prefix).asm(tree, cfi) + ['\tret']
             if cfi:
                 lines = ['.cfi_startproc'] + lines + ['.cfi_endproc']
             with open(os.path.join(ASM_DIR, f'{fn}.{flavor}.s'), 'w') as f:
-                f.write(S_HEADER.format(what=what, rev=rev, lean=lean_name_) + '\n'.join(lines) + '\n')
+                f.write(S_HEADER.format(what=what, rev=rev, lean=lean_name_, width=fam.width, file=fam.lean) +
+                        '\n'.join(lines) + '\n')
         e = Emit(fn, '.L')
         term = e.lean(tree, 2)
         ns = lean_name_[0].upper() + lean_name_[1:]
@@ -381,23 +461,31 @@ def main():
         out.append(f'def {lean_name_} : Prog isa :=\n  open {ns} in\n  {term}\n')
         progs.append('\n'.join(out))
     statics = []
-    for name in STATICS:
-        ws = ', '.join(f'0x{w:016x}' for w in static_words(name))
+    for name in fam.statics:
+        ws = ', '.join(f'0x{w:016x}' for w in static_words(fam.width, name))
         statics.append(f'/-- The name of BoringSSL\'s `{name}`. -/\n'
                        f'def {ident(name)}Name : String := "{name}"\n\n'
                        f'/-- `{name}`\'s words. -/\n'
                        f'def {ident(name)} : List (BitVec 64) := [{ws}]\n')
-    rows = ',\n   '.join(f'({ident(n)}Name, "rind::low::x86_64::aes_gcm_vaes::AVX2_{n.upper()}", {ident(n)})'
-                          for n in STATICS)
+    rows = ',\n   '.join(
+        f'({ident(n)}Name, "rind::low::x86_64::aes_gcm_vaes::{fam.width.upper()}_{n.upper()}", {ident(n)})'
+        for n in fam.statics)
     statics.append('/-- The statics the kernels read: each its name in the programs, its Rust\n'
                    'path, and its words. -/\n'
                    f'def statics : List (String × String × List (BitVec 64)) :=\n  [{rows}]\n')
-    header = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'header.lean')).read()
-    with open(LEAN_PATH, 'w') as f:
+    header = open(os.path.join(HERE, f'header-{fam.width}.lean')).read()
+    with open(os.path.join(LEAN_DIR, f'{fam.lean}.lean'), 'w') as f:
         f.write(header.replace('{rev}', rev))
         f.write('\n'.join(statics) + '\n')
         f.write('\n'.join(progs))
-        f.write('\nend Rind.X86_64.AesGcmAvx2\n')
+        f.write(f'\nend Rind.X86_64.{fam.lean}\n')
+
+
+def main():
+    os.makedirs(ASM_DIR, exist_ok=True)
+    rev = boringssl_rev()
+    for fam in FAMILIES:
+        generate(fam, rev)
 
 
 if __name__ == '__main__':

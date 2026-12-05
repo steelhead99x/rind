@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Check the tool versions CI installs by hand, which no updater moves:
 # taiki-e/install-action's `tool: NAME@VERSION`, python.yml's MATURIN_VERSION,
-# dart-libraries.yml's CARGO_ZIGBUILD_VERSION, release.yml's `build==`, and
-# build.yml's `cross` revision.
+# dart-libraries.yml's CARGO_ZIGBUILD_VERSION, each `pip install NAME==VERSION`,
+# each `cargo install NAME --version VERSION`, build.yml's `cross` revision, and
+# each `container: IMAGE:TAG@sha256:DIGEST`.
 #
 # Without an argument it fails when one tool is pinned to two versions, or when
 # the `just` pin differs from the just in the nixpkgs flake.lock locks, which
@@ -11,7 +12,8 @@
 # store when the dev shell has fetched it, and from GitHub otherwise.
 #
 # --latest also prints each pin beside its newest release on crates.io, PyPI,
-# or GitHub, and fails when one is behind. Releases arrive any day, so the
+# or GitHub, or an official Docker image tag's current digest as
+# docker-library/repo-info records it, and fails when one is behind. Releases arrive any day, so the
 # dependency audit runs it, not CI; take a release once it is 7 days old, the
 # cooldown .github/dependabot.yml and sh/cooldown.sh keep.
 #
@@ -40,11 +42,22 @@ pins() {
             echo "pypi maturin ${BASH_REMATCH[1]} $file:$line"
         [[ "$text" =~ CARGO_ZIGBUILD_VERSION:[[:space:]]*[\"\']?([^[:space:]\"\']+) ]] &&
             echo "pypi cargo-zigbuild ${BASH_REMATCH[1]} $file:$line"
-        [[ "$text" =~ pip\ install\ build==([^[:space:]]+) ]] &&
-            echo "pypi build ${BASH_REMATCH[1]} $file:$line"
+        if [[ "$text" =~ pip\ install\  ]]; then
+            local req words
+            read -ra words <<<"$text"
+            for req in "${words[@]}"; do
+                [[ "$req" =~ ^([A-Za-z0-9_.-]+)==([0-9][^[:space:]\"\']*)$ ]] &&
+                    echo "pypi ${BASH_REMATCH[1]} ${BASH_REMATCH[2]} $file:$line"
+            done
+        fi
+        [[ "$text" =~ cargo\ install\ ([A-Za-z0-9][A-Za-z0-9_-]*)\ .*--version\ ([0-9][^[:space:]]*) ]] &&
+            echo "crates ${BASH_REMATCH[1]} ${BASH_REMATCH[2]} $file:$line"
+        # Official images only, the ones docker-library/repo-info records.
+        [[ "$text" =~ container:[[:space:]]*([^[:space:]@/]+:[^[:space:]@]+)@(sha256:[0-9a-f]{64}) ]] &&
+            echo "docker ${BASH_REMATCH[1]} ${BASH_REMATCH[2]} $file:$line"
         [[ "$text" =~ cargo\ install\ cross\ .*--git\ https://github\.com/([^[:space:]]+)\ --rev\ ([0-9a-f]{40}) ]] &&
             echo "github ${BASH_REMATCH[1]} ${BASH_REMATCH[2]} $file:$line"
-    done < <(grep -rnE 'tool:|MATURIN_VERSION:|CARGO_ZIGBUILD_VERSION:|pip install build==|cargo install cross ' \
+    done < <(grep -rnE 'tool:|MATURIN_VERSION:|CARGO_ZIGBUILD_VERSION:|pip install |cargo install |container:' \
         .github/workflows .github/actions)
     return 0
 }
@@ -114,6 +127,13 @@ if [[ -n "$latest" ]]; then
             github)
                 newest="$(git ls-remote "https://github.com/$name" HEAD | cut -f1) unreleased"
                 ;;
+            docker)
+                # The first digest under the tag's heading is its multi-platform index.
+                image=${name%%:*}
+                info=$(curl -fsS "https://raw.githubusercontent.com/docker-library/repo-info/master/repos/$image/remote/${name#*:}.md")
+                digest=$(grep -m1 -oE "$image@sha256:[0-9a-f]{64}" <<<"$info")
+                newest="${digest#*@} undated"
+                ;;
         esac
         read -r newest_version published <<<"$newest"
         if [[ "$version" == "$newest_version" ]]; then
@@ -121,6 +141,8 @@ if [[ -n "$latest" ]]; then
         else
             if [[ "$published" == unreleased ]]; then
                 echo "$name $version is behind the default branch's $newest_version, which no release names ($where)"
+            elif [[ "$published" == undated ]]; then
+                echo "$name $version is behind the tag's current $newest_version ($where)"
             else
                 echo "$name $version is behind $newest_version, published $published ($where)"
             fi

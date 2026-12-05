@@ -41,9 +41,8 @@ use crate::low::macros::*;
 /// otherwise returns 1 (i.e. returns 1 if any |coefficient| >= bound).
 /// The bound is assumed to be non-negative.
 #[inline(never)]
-pub(crate) fn mldsa_chknorm(a: &[i32; 256], bound: u64) -> u64 {
+pub(crate) fn mldsa_chknorm(a: &crate::low::generic::mldsa_poly::MldsaPoly, bound: u64) -> u64 {
     let ret: u64;
-    assert!((a.as_ptr() as usize).is_multiple_of(32));
     // SAFETY: inline assembly. see [crate::low::inline_assembly_safety] for safety info.
     unsafe {
         core::arch::asm!(
@@ -160,7 +159,7 @@ pub(crate) fn mldsa_chknorm(a: &[i32; 256], bound: u64) -> u64 {
         Q!("    setne           " "al"),
 
         Q!("    vzeroupper      " ),
-        inout("rdi") a.as_ptr() => _,
+        inout("rdi") a.0.as_ptr() => _,
         inout("rsi") bound => _,
         out("rax") ret,
         // clobbers
@@ -190,7 +189,12 @@ pub(crate) fn mldsa_chknorm(a: &[i32; 256], bound: u64) -> u64 {
 #[test]
 fn abi() {
     if !std::arch::is_x86_feature_detected!("avx2") {
+        crate::test::skipped("needs avx2");
         return;
     }
-    crate::low::abi::call!(mldsa_chknorm, &crate::low::abi::Aligned([0; 256]).0, 0);
+    crate::low::abi::call!(
+        mldsa_chknorm,
+        &crate::low::generic::mldsa_poly::MldsaPoly::ZERO,
+        0
+    );
 }

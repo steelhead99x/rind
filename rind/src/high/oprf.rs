@@ -6,8 +6,9 @@
 //! Each suite's group is a [`Group`] over `mid`'s arithmetic, and each step
 //! is RFC 9497's, written once over it. Everything holding the client's
 //! input, its blind, or the server's key runs in constant time. Decoding
-//! elements and verifying a DLEQ proof handle public data only, and the
-//! NIST curves' verification runs their variable-time multiplications.
+//! elements and verifying a DLEQ proof handle public data only, and every
+//! suite's verification, and the proof's composite `M`, run variable-time
+//! sums over that public data.
 //!
 //! The POPRF mode is left out until its first consumer, the public-metadata
 //! Privacy Pass token (draft-ietf-privacypass-public-metadata-issuance), is
@@ -142,6 +143,12 @@ pub(super) trait Group: Sized + 'static {
     /// `SerializeElement`, into `Ne` bytes, in constant time.
     fn element_to_bytes(element: &Self::Element, out: &mut [u8]);
 
+    /// A representative determined by the public encoding for variable-time MSM.
+    fn public_representative(
+        element: Self::Element,
+        encoded: &[u8],
+    ) -> Result<Self::Element, Error>;
+
     /// `scalar * element`, in constant time, for a nonzero scalar.
     fn mul(element: &Self::Element, scalar: &Self::Scalar) -> Self::Element;
 
@@ -237,6 +244,11 @@ impl Group for Ristretto255 {
         out.copy_from_slice(&element.to_bytes());
     }
 
+    fn public_representative(_: Self::Element, encoded: &[u8]) -> Result<Self::Element, Error> {
+        // The quotient encoding does not reveal the scalar product's projective coordinates.
+        decode::<Self>(encoded)
+    }
+
     fn mul(element: &Self::Element, scalar: &Self::Scalar) -> Self::Element {
         element.mul(scalar)
     }
@@ -252,18 +264,14 @@ impl Group for Ristretto255 {
         element: &Self::Element,
         p: &Self::Scalar,
     ) -> Option<Self::Element> {
-        not_identity(ristretto255::Element::mul_base(g).add(&element.mul(p)))
+        not_identity(element.public_mul_base_add(g, p))
     }
 
     /// `None` at the identity, or for no terms, as the NIST curves'.
     fn public_mul_sum<'a>(
         terms: impl IntoIterator<Item = (&'a Self::Element, &'a Self::Scalar)>,
     ) -> Option<Self::Element> {
-        terms
-            .into_iter()
-            .map(|(element, scalar)| element.mul(scalar))
-            .reduce(|sum, product| sum.add(&product))
-            .and_then(not_identity)
+        not_identity(ristretto255::Element::public_mul_sum(terms))
     }
 }
 
@@ -350,6 +358,14 @@ macro_rules! nist_group {
 
             fn element_to_bytes(element: &Self::Element, out: &mut [u8]) {
                 out.copy_from_slice(&element.to_compressed());
+            }
+
+            fn public_representative(
+                element: Self::Element,
+                _: &[u8],
+            ) -> Result<Self::Element, Error> {
+                // The compressed SEC1 encoding determines both normalized affine coordinates.
+                Ok(ct::into_public(element))
             }
 
             fn mul(element: &Self::Element, scalar: &Self::Scalar) -> Self::Element {
@@ -622,7 +638,7 @@ pub(super) fn scalar_from_key<G: Group>(bytes: &[u8]) -> Result<G::Scalar, Error
     let mut secret = Bytes::<MAX_SCALAR>::zeroed(bytes.len());
     secret.as_mut().copy_from_slice(bytes);
     // The key's bytes are secret; their length is not.
-    ct::secret_slice(secret.as_ref());
+    ct::secret_slice(secret.as_mut());
     match G::scalar_from_bytes(secret.as_ref()) {
         Some(scalar) if !ct::into_public(G::is_zero(&scalar)) => Ok(scalar),
         _ => Err(KeyFormatError::ScalarOutOfRange.into()),
@@ -642,7 +658,7 @@ impl<G: Group> ClientState<G> {
     }
 
     /// RFC 9497 3.3.1's `Blind(input)` with the scalar `blind`, returning
-    /// this state and the blinded element, made public.
+    /// this state, the product, and its public encoding.
     pub(super) fn blind(
         mode: Mode,
         input: &[u8],
@@ -650,8 +666,8 @@ impl<G: Group> ClientState<G> {
     ) -> Result<(Self, G::Element, Bytes<MAX_ELEMENT>), Error> {
         check_len(input)?;
         let dst = Dst::new::<G>(b"HashToGroup-", mode);
-        let blinded = ct::into_public(G::mul(&G::hash_to_group(input, dst.as_ref())?, &blind));
-        let encoded = encode::<G>(&blinded);
+        let blinded = G::mul(&G::hash_to_group(input, dst.as_ref())?, &blind);
+        let encoded = ct::into_public(encode::<G>(&blinded));
         let mut hash = G::Hash::new();
         hash.update(&len_prefix(input));
         hash.update(input);

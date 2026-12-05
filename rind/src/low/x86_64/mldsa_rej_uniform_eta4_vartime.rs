@@ -54,12 +54,11 @@ use crate::low::macros::*;
 /// taken depends on how many buffer elements pass the < 9 filter.
 #[inline(never)]
 pub(crate) fn mldsa_rej_uniform_eta4_vartime(
-    r: &mut [i32; 256],
+    r: &mut crate::low::generic::mldsa_poly::MldsaPoly,
     buf: &[u8; 272],
     table: &[u8; 2048],
 ) -> u64 {
     let ret: u64;
-    assert!((r.as_mut_ptr() as usize).is_multiple_of(32));
     // SAFETY: inline assembly. see [crate::low::inline_assembly_safety] for safety info.
     unsafe {
         core::arch::asm!(
@@ -169,7 +168,7 @@ pub(crate) fn mldsa_rej_uniform_eta4_vartime(
         Q!(Label!("Lmldsa_rej_uniform_eta4_x86_done", 4) ":"),
 
         Q!("    vzeroupper      " ),
-        inout("rdi") r.as_mut_ptr() => _,
+        inout("rdi") r.0.as_mut_ptr() => _,
         inout("rsi") buf.as_ptr() => _,
         inout("rdx") table.as_ptr() => _,
         out("rax") ret,
@@ -207,11 +206,12 @@ fn abi() {
     if !(std::arch::is_x86_feature_detected!("avx2")
         && std::arch::is_x86_feature_detected!("popcnt"))
     {
+        crate::test::skipped("needs avx2 and popcnt");
         return;
     }
     crate::low::abi::call!(
         mldsa_rej_uniform_eta4_vartime,
-        &mut crate::low::abi::Aligned([0; 256]).0,
+        &mut crate::low::generic::mldsa_poly::MldsaPoly([0; 256]),
         &crate::low::abi::Aligned([0; 272]).0,
         &crate::low::abi::Aligned([0; 2048]).0
     );

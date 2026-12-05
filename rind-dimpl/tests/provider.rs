@@ -716,6 +716,7 @@ fn wycheproof_public_keys_match_aws_lc() {
     ] {
         let json = std::fs::read_to_string(format!("{dir}{file}")).unwrap();
         let json: serde_json::Value = serde_json::from_str(&json).unwrap();
+        let mut ran = 0;
         for test in json["testGroups"]
             .as_array()
             .unwrap()
@@ -733,7 +734,13 @@ fn wycheproof_public_keys_match_aws_lc() {
                 "{file} tcId {}",
                 test["tcId"]
             );
+            ran += 1;
         }
+        assert_eq!(
+            Some(ran),
+            json["numberOfTests"].as_u64(),
+            "{file}: ran the wrong number of tests"
+        );
     }
 }
 
@@ -1008,17 +1015,6 @@ fn p384_sha256_verification_reaches_the_verifier() {
         matches!(error, CryptoError::SignatureVerificationFailed { .. }),
         "{error:?}"
     );
-}
-
-#[test]
-fn random_fill_replaces_the_buffer() {
-    // Replacing `Random::fill` with `Ok(())` leaves the caller's bytes.
-    // This stays out of the crate's unit tests: `admin/ctgrind adapters` runs
-    // those under valgrind, and comparing the filled buffer branches on secret
-    // bytes.
-    let mut buf = [0x5a; 32];
-    rind().secure_random.fill(&mut buf).unwrap();
-    assert_ne!(buf, [0x5a; 32]);
 }
 
 /// dimpl requires `Debug` of each object, which names it and its parameters

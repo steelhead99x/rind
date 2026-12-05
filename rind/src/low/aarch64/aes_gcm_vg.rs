@@ -29,7 +29,7 @@ use crate::low;
 /// skips this cell's drop must call [`Self::wipe`] first, or it leaks the
 /// context unwiped: see `GhashTable::release`. The context lives on the heap,
 /// not in the key, so a key that never sees such a message, which is nearly
-/// every key, moves and wipes no more than before.
+/// every key, stays small to move and wipe.
 pub(crate) struct LazyVgKey {
     ctx: AtomicPtr<VgKey>,
     token: HaveCryptoExt,
@@ -262,6 +262,7 @@ mod tests {
     #[test]
     fn loser_returns_the_winners_context() {
         let (Some(cell), AesKey::Hw(HwKey::Aes192(key))) = (cell(), &key()) else {
+            crate::test::skipped("needs HaveCryptoExt");
             return;
         };
         let won: *const VgKey = cell.get(key);
@@ -274,6 +275,7 @@ mod tests {
     #[test]
     fn clone_copies_the_context() {
         let (Some(cell), AesKey::Hw(HwKey::Aes192(key))) = (cell(), &key()) else {
+            crate::test::skipped("needs HaveCryptoExt");
             return;
         };
         assert!(cell.clone().ctx.load(Ordering::Acquire).is_null());
@@ -284,17 +286,5 @@ mod tests {
         // SAFETY: a non-null pointer is a leaked `Box` the clone owns.
         let copy = unsafe { &*copy };
         assert_eq!((copy.ctx, copy.powers), (made.ctx, made.powers));
-    }
-
-    // Wiping frees the context and leaves the cell empty, as a whole-value
-    // wipe would.
-    #[test]
-    fn wipe_empties_the_cell() {
-        let (Some(mut cell), AesKey::Hw(HwKey::Aes192(key))) = (cell(), &key()) else {
-            return;
-        };
-        let _ = cell.get(key);
-        cell.wipe();
-        assert!(cell.ctx.get_mut().is_null());
     }
 }

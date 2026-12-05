@@ -53,17 +53,17 @@ reason = "Measured before [kixel-ai/rind#943](https://github.com/kixel-ai/rind/p
 [[gap]]
 operations = ["aes256-gcm/1350B"]
 on = ["fedora"]
-quest = "/quest/m2/speed/zen5-aes-gcm-short-kernel.md"
+reason = "The Zen 5 dispatch brought the 1350-byte AES-256-GCM seal to about 0.9× verified-garbage's time on `fedora` with both 13-byte and 32-byte AAD. The next refresh rechecks the older data. [kixel-ai/rind#1429](https://github.com/kixel-ai/rind/pull/1429)"
 
 [[gap]]
 operations = ["aes*-gcm*/16KB"]
 on = ["fedora"]
-reason = "Measured before [kixel-ai/rind#1139](https://github.com/kixel-ai/rind/pull/1139), which runs pyca/verified-garbage's AVX-512 seal and open on Zen 5 from 6 KB: under rind's API on `fedora` it took 16 KB seals to 0.90 to 0.94 of the time before and opens to 0.88 to 0.94, which brings these rows within 10% of VG's own API by this data's times. The next refresh rechecks them."
+reason = "Measured before [kixel-ai/rind#1139](https://github.com/kixel-ai/rind/pull/1139), which runs pyca/verified-garbage's AVX-512 seal and open on Zen 5 (from 6 KB then, 9 KB since [kixel-ai/rind#1253](https://github.com/kixel-ai/rind/pull/1253)): under rind's API on `fedora` it took 16 KB seals to 0.90 to 0.94 of the time before and opens to 0.88 to 0.94, which brings these rows within 10% of VG's own API by this data's times. The next refresh rechecks them."
 
 [[gap]]
 operations = ["aes*-gcm*/16KB"]
 on = ["desktop"]
-quest = "/quest/m2/speed/arrow-lake-vg-aes-gcm.md"
+reason = "Decided in [kixel-ai/rind#1181](https://github.com/kixel-ai/rind/pull/1181#issuecomment-7255554277). The report gap compares public APIs. Under rind's glue at 16 KB, verified-garbage's 256-bit kernel took 0.93 to 0.96 of BoringSSL's seal time and 0.95 to 0.97 of its open time on Arrow Lake P-cores, and 1.00 to 1.04 and 1.02 to 1.05 on E-cores. The shared-host trial found no consistent E-core gain from 10 KB. Alder Lake, Raptor Lake, Meteor Lake, and Lunar Lake were unmeasured. rind keeps BoringSSL's VAES-AVX2 kernel on Intel CPUs with VAES and VPCLMULQDQ but no AVX-512. The E-core public API gap against aws-lc-rs remains open. At 16 KB, rind took 1.23 to 1.36 times aws-lc-rs's time in [kixel-ai/rind#1413](https://github.com/kixel-ai/rind/pull/1413). The kernel study tracked in [kixel-ai/rind#1469](https://github.com/kixel-ai/rind/issues/1469) is complete. It kept BoringSSL because switching to aws-lc's kernel would lose the P-core gains. [kixel-ai/rind#1520](https://github.com/kixel-ai/rind/pull/1520)"
 
 [[gap]]
 operations = ["chacha20poly1305/32B"]
@@ -104,3 +104,8 @@ reason = "Deliberate: these rows time rind without a `rind::cpu::Dit::hold()` gu
 operations = ["aes*-cbc-decrypt/*/32B"]
 on = ["x86_64", "no AVX2", "no AVX"]
 quest = "/quest/m2/speed/amd-cbc-decrypt-32b.md"
+
+[[gap]]
+operations = ["rsa2048-pkcs1-sha256-verify", "rsa2048-pss-sha256-verify"]
+on = ["amd-ryzen-7-255"]
+quest = "/quest/m2/speed/amd-ryzen-7-255-rsa2048-verify.md"

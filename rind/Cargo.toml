@@ -1,6 +1,6 @@
 [package]
 name = "rind"
-version = "0.4.0"
+version = "0.5.0"
 edition = "2024"
 repository = "https://github.com/kixel-ai/rind"
 homepage = "https://rind.kixel.ai"
@@ -74,7 +74,6 @@ curve25519-dalek = { version = "5.1", default-features = false, features = ["all
 fiat-crypto = { version = "0.3", default-features = false }
 libcrux-hacl-rs = { version = "0.0.7", features = ["alloc"] }
 libcrux-macros = "0.0.4"
-libcrux-poly1305 = { version = "0.0.8", features = ["expose-hacl"] }
 
 # Reads the AArch32 crypto extension's HWCAP2 bits.
 [target.'cfg(all(target_arch = "arm", target_endian = "little", not(rind_portable), any(target_os = "linux", target_os = "android")))'.dependencies]
@@ -91,11 +90,11 @@ libc = { version = "0.2", default-features = false }
 argon2 = { version = "0.6", default-features = false, features = ["alloc"] }
 # BLAKE2b's differential reference, since aws-lc-rs has no BLAKE2b.
 blake2 = { version = "0.11", default-features = false }
-# HACL*'s Poly1305, the differential reference for the 26-bit limbs. The
-# target block above links these only where the backend is not x86_64 or
-# aarch64, so a host test build needs them here.
+# The runtime of `portable::mac_poly1305`, rind's copy of HACL*'s Poly1305 and
+# the differential reference for the 26-bit limbs. The target block above
+# links it only where the backend is not x86_64 or aarch64, so a host test
+# build needs it here.
 libcrux-hacl-rs = { version = "0.0.7", features = ["alloc"] }
-libcrux-poly1305 = { version = "0.0.8", features = ["expose-hacl"] }
 # ristretto255's differential reference; aws-lc-rs has no ristretto255.
 curve25519-dalek = { version = "5.1", default-features = false, features = ["precomputed-tables"] }
 # Checks armv7's NIST curve arithmetic against s2n-bignum's on the other arches.
@@ -177,8 +176,11 @@ matter-crypto = { version = "0.5.1", default-features = false, features = ["test
 # generator that `rs-matter-crypto`'s RustCrypto backend draws on.
 rs-matter-sc = { version = "0.5.1", default-features = false }
 rs-matter-crypto = { version = "0.5.1", default-features = false, features = ["rustcrypto"] }
-# Like rs-matter-sc's own tests, link the host clock, critical section, and
-# a timer queue that works without the Embassy executor.
+# Only for their features, as rs-matter-sc's own tests take them: `os` turns
+# on embassy-time's std time driver and critical-section's std implementation,
+# which rs-matter's Embassy dependencies call through unmangled symbols, and
+# `generic-queue-64` gives that driver a timer queue without the Embassy
+# executor. Without them, linking rind's unit tests fails on those symbols.
 rs-matter-utils = { version = "0.5.1", default-features = false, features = ["os"] }
 embassy-time-queue-utils = { version = "0.3.2", default-features = false, features = ["generic-queue-64"] }
 rand_core = { version = "0.10", default-features = false }
@@ -259,7 +261,8 @@ unexpected_cfgs = { level = "warn", check-cfg = [
   # Set by cargo fuzz and OSS-Fuzz: builds the harness entry points the fuzz
   # targets drive, such as OPAQUE's identity-stretch suites. Never a feature.
   "cfg(fuzzing)",
-  # Lets an optimised build honour `RIND_CPU_DISABLE_*`, for benches and ctgrind.
+  # Lets an optimised build honour `RIND_CPU_DISABLE_*`, for benches and ctgrind,
+  # and exports `rind::cpu::routines()`, which says which routines rind picked.
   "cfg(rind_cpu_disable)",
   # Leaves DIT on once rind sets it, to measure the toggle's cost (see
   # src/low/entry.rs, `leave_secret`).

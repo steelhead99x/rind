@@ -4,7 +4,7 @@
 // multiplication layout from aws-lc.
 
 use super::blockwise::Blockwise;
-use crate::low::ct;
+use crate::low::{Zeroable, ct, zeroise_value};
 
 pub(crate) struct Poly1305 {
     /// Current accumulator, 131 bits split into limbs of 64, 64, and 3 bits
@@ -21,7 +21,7 @@ pub(crate) struct Poly1305 {
 
     /// r's powers for x86_64's SSE2 lanes, once a run long enough needs them.
     #[cfg(rind_backend = "x86_64")]
-    powers: Option<crate::low::x86_64::poly1305_sse2::Powers>,
+    powers: crate::low::x86_64::poly1305_sse2::PowerCache,
 }
 
 impl Poly1305 {
@@ -39,7 +39,7 @@ impl Poly1305 {
             s,
             bw: Blockwise::new(),
             #[cfg(rind_backend = "x86_64")]
-            powers: None,
+            powers: crate::low::x86_64::poly1305_sse2::PowerCache::new(),
         }
     }
 
@@ -107,6 +107,23 @@ impl Poly1305 {
         mul(&mut self.h, &self.r);
     }
 }
+
+impl Drop for Poly1305 {
+    fn drop(&mut self) {
+        // The clamped `r` and the pad `s` are the key, `h` and x86_64's
+        // cached powers of `r` are functions of it, and `bw` holds message
+        // bytes: one wipe of the whole value, as AGENTS.md has a key type do.
+        zeroise_value(self);
+    }
+}
+
+impl Zeroable for Poly1305 {}
+
+// Apart from `tests`, which has no `unsafe`: this file's `debug_assert!`s keep
+// it from sharing a file with any (`low::tests::no_debug_assert_beside_unsafe`).
+#[cfg(test)]
+#[path = "poly1305_zeroing.rs"]
+mod zeroing;
 
 fn read64(bytes: &[u8]) -> u64 {
     u64::from_le_bytes(bytes.try_into().expect("callers pass 8-byte ranges"))
@@ -292,14 +309,14 @@ mod tests {
                     let want = scalar(key, message);
                     for split in [0, 1, 15, 16, 17, 33, 49, 129] {
                         let split = split.min(len);
-                        ct::secret_slice(key);
-                        ct::secret_slice(message);
-                        let mut p = Poly1305::new(key);
+                        let mut key = *key;
+                        let mut message = message.to_vec();
+                        ct::secret_slice(&mut key);
+                        ct::secret_slice(&mut message);
+                        let mut p = Poly1305::new(&key);
                         p.add_bytes(&message[..split]);
                         p.add_bytes(&message[split..]);
                         let got = ct::into_public(p.finish());
-                        ct::public_slice(key);
-                        ct::public_slice(message);
                         assert_eq!(got, want, "{len} bytes split at {split}");
                     }
                 }

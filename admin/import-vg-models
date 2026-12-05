@@ -79,29 +79,27 @@ ROOTS = [
     # proofs/Rind/VgPbkdf2.lean proves rind's.
     "VerifiedGarbage.Spec.Pbkdf2.Generic",
     # aarch64 ChaCha20-Poly1305's seal and open: the code (`Prog`) of each
-    # as VG registers it, from VG's `Impl/` and not its proofs, and the
-    # contracts, which proofs/Rind/Aarch64/VgChaCha20Poly1305Ct.lean states
-    # `ConstantTime` of.
-    "VerifiedGarbage.Impl.ChaCha20Poly1305.AArch64.Stitched",
-    "VerifiedGarbage.Impl.StackScratch.AArch64",
+    # as VG registers it, the function as emitted with its cleanup, from
+    # VG's `Impl/` and not its proofs, and the contracts, which
+    # proofs/Rind/Aarch64/VgChaCha20Poly1305Ct.lean states `ConstantTime` of.
+    "VerifiedGarbage.Impl.ChaCha20Poly1305.AArch64.SealGather",
     "VerifiedGarbage.Spec.ChaCha20Poly1305.Contract",
-    # x86_64 ML-KEM-768's key generation, encapsulation, and decapsulation with
-    # AVX-512: the code (`Prog`) of each as VG registers it, from VG's `Impl/`
-    # (the wrappers that call the body and wipe the scratch, the zeroizer, and
-    # the scrub the registration appends), the contracts, and `ScrubChecks`,
-    # which holds `Taint.clobbers`, the one definition the scrub's registers
-    # need that is not in `Impl/`, and imports only the trusted base. The
-    # contracts are what proofs/Rind/X86_64/VgMlKem768Ct.lean states
+    # x86_64 ML-KEM-768's key generation, encapsulation, and decapsulation:
+    # the code (`Prog`) of each as VG registers it, the function as emitted
+    # with its cleanup, from VG's `Impl/`, the zeroizers it calls, and the
+    # contracts, which proofs/Rind/X86_64/VgMlKem768Ct.lean states
     # `ConstantTime` of.
-    "VerifiedGarbage.Impl.MlKem.X86_64.Wipe",
-    "VerifiedGarbage.Impl.Scrub.X86_64",
+    "VerifiedGarbage.Impl.MlKem.X86_64.Fn",
     "VerifiedGarbage.Impl.Zeroize.X86_64",
     "VerifiedGarbage.Spec.MlKem.Contract",
     "VerifiedGarbage.Spec.MlKem.EncapsH",
-    "VerifiedGarbage.Proof.Framework.X86_64.ScrubChecks",
-    # x86_64 P-256 ECDH with AVX512_IFMA: its code (`Prog`) as VG registers
-    # it, `exchangeP256Ifma` and the clearing its registration adds, which
-    # proofs/Rind/X86_64/VgP256Ct.lean states `ConstantTime` of.
+    # AES-CBC's contracts, whose decryption contract
+    # proofs/verified-garbage/RindIsa/Spec/Cbc.lean restates for a key
+    # schedule of the equivalent inverse cipher, as rind's AES-NI keys hold it.
+    "VerifiedGarbage.Spec.Cbc.Contract",
+    # x86_64 P-256 ECDH with AVX512_IFMA: the code (`Prog`) as VG registers
+    # it, the function as emitted with its cleanup (`Fn.exchangeP256Ifma`),
+    # which proofs/Rind/X86_64/VgP256Ct.lean states `ConstantTime` of.
     "VerifiedGarbage.Impl.Ecdh.P256.X86_64.Ifma",
 ]
 
@@ -156,6 +154,9 @@ public import VerifiedGarbage.Impl.NatPairs
 -/
 
 @[expose] public section
+
+-- The interpreter looks up each constant extracted from a table at every evaluation of it.
+set_option compiler.extract_closed false
 
 namespace VG.Impl.P256
 """

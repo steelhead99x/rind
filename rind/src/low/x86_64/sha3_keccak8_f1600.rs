@@ -7,6 +7,8 @@
 use core::arch::x86_64::*;
 
 use super::cpu::HaveAvx512Vl;
+#[cfg(feature = "slh-dsa")]
+use super::sha3_keccak4x_avx2::store;
 
 /// Computes Keccak-f1600 on the first `n` of the eight states in `a`, from
 /// one to eight. With AVX-512, two or more run all eight at once, which on
@@ -121,48 +123,18 @@ pub(crate) fn sha3_keccak8x_shake256<const P: usize>(
 
 /// `sha3_keccak8x_shake256`, each vector built from eight 64-bit loads of
 /// the inputs, so only the digests are transposed.
+//
+// Holds no loop, which the translation `proofs/` reads takes in no function
+// holding the inputs' borrowed slices.
 #[cfg(feature = "slh-dsa")]
 #[target_feature(enable = "avx512f")]
 #[expect(
-    clippy::arithmetic_side_effects,
     clippy::indexing_slicing,
-    reason = "the eight inputs' parts agree in length and total under the rate's 17 words, so w + k < 17 < 25, and j < 8"
+    reason = "the eight inputs' parts total under the rate's 17 words, so w < 17 < 25"
 )]
 fn shake256<const P: usize>(inputs: &[[&[u8]; P]; 8], rc: &[u64; 24], out: &mut [[u8; 32]; 8]) {
-    // No closures here: they would not inline into this function's target
-    // features.
     let mut v = [_mm512_setzero_si512(); 25];
-    let mut w = 0;
-    #[allow(
-        clippy::needless_range_loop,
-        reason = "`p` picks the same part of each of the eight inputs"
-    )]
-    for p in 0..P {
-        let n = inputs[0][p].len() / 8;
-        let l = [
-            &inputs[0][p].as_chunks::<8>().0[..n],
-            &inputs[1][p].as_chunks::<8>().0[..n],
-            &inputs[2][p].as_chunks::<8>().0[..n],
-            &inputs[3][p].as_chunks::<8>().0[..n],
-            &inputs[4][p].as_chunks::<8>().0[..n],
-            &inputs[5][p].as_chunks::<8>().0[..n],
-            &inputs[6][p].as_chunks::<8>().0[..n],
-            &inputs[7][p].as_chunks::<8>().0[..n],
-        ];
-        for k in 0..n {
-            v[w + k] = _mm512_setr_epi64(
-                i64::from_le_bytes(l[0][k]),
-                i64::from_le_bytes(l[1][k]),
-                i64::from_le_bytes(l[2][k]),
-                i64::from_le_bytes(l[3][k]),
-                i64::from_le_bytes(l[4][k]),
-                i64::from_le_bytes(l[5][k]),
-                i64::from_le_bytes(l[6][k]),
-                i64::from_le_bytes(l[7][k]),
-            );
-        }
-        w += n;
-    }
+    let w = absorb(inputs, 0, &mut v, 0);
     // SHAKE's padding: its domain bits and first 1 after the input, and the
     // last bit of the rate.
     v[w] = _mm512_set1_epi64(0x1F);
@@ -170,12 +142,106 @@ fn shake256<const P: usize>(inputs: &[[&[u8]; P]; 8], rc: &[u64; 24], out: &mut 
     keccak8_f1600(&mut v, rc);
     let zero = _mm512_setzero_si512();
     let t = transpose([v[0], v[1], v[2], v[3], zero, zero, zero, zero]);
-    for j in 0..8 {
-        // SAFETY: `out[j]` is 32 bytes, the width of one `__m256i`.
-        unsafe { _mm256_storeu_si256(out[j].as_mut_ptr().cast(), _mm512_castsi512_si256(t[j])) };
+    store(&mut out[0], _mm512_extracti64x4_epi64::<0>(t[0]));
+    store(&mut out[1], _mm512_extracti64x4_epi64::<0>(t[1]));
+    store(&mut out[2], _mm512_extracti64x4_epi64::<0>(t[2]));
+    store(&mut out[3], _mm512_extracti64x4_epi64::<0>(t[3]));
+    store(&mut out[4], _mm512_extracti64x4_epi64::<0>(t[4]));
+    store(&mut out[5], _mm512_extracti64x4_epi64::<0>(t[5]));
+    store(&mut out[6], _mm512_extracti64x4_epi64::<0>(t[6]));
+    store(&mut out[7], _mm512_extracti64x4_epi64::<0>(t[7]));
+}
+
+/// Absorbs parts `p` onward of the eight inputs into `v` from word `w`, and
+/// returns the word after them.
+//
+// Recursive rather than a loop, as `shake256` says; LLVM makes it a loop.
+#[cfg(feature = "slh-dsa")]
+#[target_feature(enable = "avx512f")]
+#[inline]
+#[expect(
+    clippy::arithmetic_side_effects,
+    clippy::indexing_slicing,
+    reason = "p < P, and p + 1 <= P"
+)]
+fn absorb<const P: usize>(
+    inputs: &[[&[u8]; P]; 8],
+    p: usize,
+    v: &mut [__m512i; 25],
+    w: usize,
+) -> usize {
+    if p < P {
+        let w = part(
+            v,
+            w,
+            inputs[0][p],
+            inputs[1][p],
+            inputs[2][p],
+            inputs[3][p],
+            inputs[4][p],
+            inputs[5][p],
+            inputs[6][p],
+            inputs[7][p],
+        );
+        absorb(inputs, p + 1, v, w)
+    } else {
+        w
     }
 }
 
+/// Writes one part of each of the eight inputs to `v` from word `w`, each
+/// word of the eight a vector, and returns the word after it.
+//
+// Eight slices rather than an array of them, which the translation `proofs/`
+// reads takes in no function with a loop. No closures here: they would not
+// inline into this function's target features.
+#[cfg(feature = "slh-dsa")]
+#[target_feature(enable = "avx512f")]
+#[inline]
+#[expect(
+    clippy::arithmetic_side_effects,
+    clippy::indexing_slicing,
+    reason = "the eight parts agree in length, and with those before them total under the rate's 17 words, so w + k < 17 < 25"
+)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "one part of each of the eight inputs"
+)]
+fn part(
+    v: &mut [__m512i; 25],
+    w: usize,
+    p0: &[u8],
+    p1: &[u8],
+    p2: &[u8],
+    p3: &[u8],
+    p4: &[u8],
+    p5: &[u8],
+    p6: &[u8],
+    p7: &[u8],
+) -> usize {
+    let n = p0.len() / 8;
+    let l0 = &p0.as_chunks::<8>().0[..n];
+    let l1 = &p1.as_chunks::<8>().0[..n];
+    let l2 = &p2.as_chunks::<8>().0[..n];
+    let l3 = &p3.as_chunks::<8>().0[..n];
+    let l4 = &p4.as_chunks::<8>().0[..n];
+    let l5 = &p5.as_chunks::<8>().0[..n];
+    let l6 = &p6.as_chunks::<8>().0[..n];
+    let l7 = &p7.as_chunks::<8>().0[..n];
+    for k in 0..n {
+        v[w + k] = _mm512_setr_epi64(
+            i64::from_le_bytes(l0[k]),
+            i64::from_le_bytes(l1[k]),
+            i64::from_le_bytes(l2[k]),
+            i64::from_le_bytes(l3[k]),
+            i64::from_le_bytes(l4[k]),
+            i64::from_le_bytes(l5[k]),
+            i64::from_le_bytes(l6[k]),
+            i64::from_le_bytes(l7[k]),
+        );
+    }
+    w + n
+}
 /// Lanes `i` to `i + 7` of each state, a vector each.
 #[inline]
 #[target_feature(enable = "avx512f")]
@@ -469,6 +535,7 @@ mod tests {
     #[test]
     fn shake256_matches_one_state_at_a_time() {
         let Some(vl) = HaveAvx512Vl::check() else {
+            crate::test::skipped("needs HaveAvx512Vl");
             return;
         };
         let bytes: [u8; 1200] = core::array::from_fn(|i| {

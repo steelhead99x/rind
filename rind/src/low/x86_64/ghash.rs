@@ -249,15 +249,14 @@ impl ClmulTable {
 pub(crate) struct GhashTableAvx512 {
     /// For inputs too short to fill the 512-bit vectors.
     pub(crate) clmul: ClmulTable,
-    /// BoringSSL's 512-bit kernel, for long messages, whose table also holds
-    /// the powers the 512-bit multiplies here take.
+    /// rind's copies of BoringSSL's 512-bit kernels, for long messages, whose
+    /// table also holds the powers the 512-bit multiplies here take.
     pub(crate) vaes: VaesKernel,
-    /// Message bytes from which `vaes` beats the by-16 path. Set once, from
-    /// the CPU, when the key is built.
-    pub(crate) kernel_from: usize,
     /// pyca/verified-garbage's key context, made on first use, for the
     /// messages its AES-GCM is faster at, on the CPUs where it is.
     pub(crate) vg: Option<LazyVgKey>,
+    /// Enables the short VAES dispatch and the long VG path.
+    pub(super) zen5: bool,
     pub(crate) token: HaveAvx512ForAesGcm,
 }
 
@@ -265,12 +264,13 @@ impl GhashTableAvx512 {
     pub(crate) fn new(h: u128, hw: HaveAesHardware, token: HaveAvx512ForAesGcm) -> Self {
         let vaes = VaesKernel::avx512(h, token);
         let clmul = ClmulTable::from_powers(vaes.powers(), hw);
-        let vg = LazyVgKey::new(token);
+        let zen5 = token.is_zen5();
+        let vg = zen5.then(|| LazyVgKey::with(token.vg_anywhere()));
         Self {
             clmul,
             vaes,
-            kernel_from: token.kernel_minimum(),
             vg,
+            zen5,
             token,
         }
     }

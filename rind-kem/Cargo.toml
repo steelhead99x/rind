@@ -19,7 +19,7 @@ hazmat = []
 zeroize = ["dep:zeroize", "hybrid-array/zeroize"]
 
 [dependencies]
-rind = { version = "0.4.0", path = "../rind", default-features = false }
+rind = { version = "0.5.0", path = "../rind", default-features = false }
 kem = { version = "0.3.0", default-features = false }
 # kem's arrays are hybrid-array's, which sizes ML-KEM's larger encodings only
 # with `extra-sizes`, as `ml-kem` builds it.

@@ -7,7 +7,7 @@ open Aeneas Aeneas.Std Result rind.spec
 # pyca/verified-garbage's RSA routines on x86_64
 
 Each axiom restates one of pyca/verified-garbage's (VG's) Lean theorems, at
-the revision `admin/import-vg` pins (0aa40d6c), about the opaque Rust wrapper
+the revision `admin/import-vg` pins (7768cb5e), about the opaque Rust wrapper
 in `low::x86_64::rsa_ifma` that sizes the routine's scratch and calls it.
 VG's theorem is about its model of the routine's machine code, which
 `admin/prove vg` cosimulates against the CPU, and the axiom states its
@@ -38,9 +38,9 @@ def Written (k : Nat) (r : Bool) (out : List U8) : Option (List VG.Byte) → Pro
 
 /-- `checked_correct`, VG's registration's `ok` for
 `vg_rsa_public_precomputed_checked_ifma`, against `pdChkContract`:
-https://github.com/pyca/verified-garbage/blob/0aa40d6c21fd02943fe5b38a5b69b6213d07764d/lean/VerifiedGarbage/Proof/Variants/RsaPublicPrecomputed/X86_64/Ifma.lean#L31
+https://github.com/pyca/verified-garbage/blob/7768cb5e97290ca61f29e75e8f22f4b267023554/lean/VerifiedGarbage/Proof/Variants/RsaPublicPrecomputed/X86_64/Ifma.lean#L30
 and
-https://github.com/pyca/verified-garbage/blob/0aa40d6c21fd02943fe5b38a5b69b6213d07764d/lean/VerifiedGarbage/Proof/Rsa/X86_64/PubChecked.lean#L42
+https://github.com/pyca/verified-garbage/blob/7768cb5e97290ca61f29e75e8f22f4b267023554/lean/VerifiedGarbage/Proof/Rsa/X86_64/PubChecked.lean#L209
 
 For the `k`-byte `out` and `x`, `pre`, and `e`, which `pdContract`'s
 precondition bounds: if `pre` holds `VG.Spec.Rsa.publicPrecompute`'s words
@@ -61,9 +61,9 @@ axiom rsa_ifma_public_spec (self : low.x86_64.rsa_ifma.RsaIfma) (out : Slice U8)
 /-- `codeP_inlined` through `crtP_call_ok`, VG's registrations' `okP` for
 `vg_rsa_private_crt_precomputed_ifma` and `vg_rsa_private_crt_precomputed_ifma512`,
 against `crtContractP`:
-https://github.com/pyca/verified-garbage/blob/0aa40d6c21fd02943fe5b38a5b69b6213d07764d/lean/VerifiedGarbage/Proof/Variants/RsaPrivateCrt/X86_64/Ifma.lean#L169
+https://github.com/pyca/verified-garbage/blob/7768cb5e97290ca61f29e75e8f22f4b267023554/lean/VerifiedGarbage/Proof/Variants/RsaPrivateCrt/X86_64/Ifma.lean#L145
 and
-https://github.com/pyca/verified-garbage/blob/0aa40d6c21fd02943fe5b38a5b69b6213d07764d/lean/VerifiedGarbage/Proof/Bignum/X86_64/CrtContract.lean#L88
+https://github.com/pyca/verified-garbage/blob/7768cb5e97290ca61f29e75e8f22f4b267023554/lean/VerifiedGarbage/Proof/Bignum/X86_64/CrtContract.lean#L88
 
 `IfmaCrt::crt` passes the routine the modulus `n`, its first `2w` words of
 `pre`, as its `k = ⌈n.size / 8⌉` big-endian bytes, `p` and `q`, its first
@@ -71,7 +71,9 @@ https://github.com/pyca/verified-garbage/blob/0aa40d6c21fd02943fe5b38a5b69b6213d
 `pre`, on a CPU whose check passes. If those words are
 `VG.Spec.Rsa.privatePrecompute`'s of `n`, `p`, and `q`, the routine returns 1
 and writes `VG.Spec.Rsa.privateCrt`, or returns 0 and writes zeros where that
-is `none`. -/
+is `none`. The pinned declarations also include
+https://github.com/pyca/verified-garbage/blob/7768cb5e97290ca61f29e75e8f22f4b267023554/lean/VerifiedGarbage/Proof/Variants/RsaPrivateCrt/X86_64/Ifma.lean#L160 and
+https://github.com/pyca/verified-garbage/blob/7768cb5e97290ca61f29e75e8f22f4b267023554/lean/VerifiedGarbage/Proof/Variants/RsaPrivateCrt/X86_64/Ifma.lean#L179. -/
 @[step]
 axiom ifma_crt_spec (self : low.x86_64.rsa_ifma.IfmaCrt) (out x dp dq qinv : Slice U8)
     (t : low.x86_64.cpu.HaveAvx512ForRsa) (hcpu : low.x86_64.cpu.HaveAvx512ForRsa.check = ok (some t))
@@ -95,9 +97,10 @@ axiom ifma_crt_spec (self : low.x86_64.rsa_ifma.IfmaCrt) (out x dp dq qinv : Sli
           (VG.Spec.Rsa.i2osp (wordsNat (self.q.val.take self.w.val)) (8 * self.w.val))
           (dp.val.map (·.bv)) (dq.val.map (·.bv)) (qinv.val.map (·.bv))) ⦄
 
-/-- `precomputeAdx_verified`, VG's registration's `verified` for
+/-- `publicPrecomputeAdx_scrubbed`, VG's registration's `verified` for
 `vg_rsa_public_precompute_adx`, against `VG.Spec.Rsa.publicPrecomputeContract`:
-https://github.com/pyca/verified-garbage/blob/0aa40d6c21fd02943fe5b38a5b69b6213d07764d/lean/VerifiedGarbage/Proof/Rsa/X86_64/Instances.lean#L294
+https://github.com/pyca/verified-garbage/blob/7768cb5e97290ca61f29e75e8f22f4b267023554/lean/VerifiedGarbage/Proof/Rsa/X86_64/Instances.lean#L353, registered at
+https://github.com/pyca/verified-garbage/blob/7768cb5e97290ca61f29e75e8f22f4b267023554/lean/VerifiedGarbage/Artifacts/Rsa/X86_64.lean#L20.
 
 `Precompute::precompute` passes the routine `pre` and the `k`-byte `n`,
 which the contract's precondition bounds, and scratch of `8w + 48` words for

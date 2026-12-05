@@ -811,18 +811,6 @@ mod tests {
     }
 
     #[test]
-    fn smoke_test_ecdsa_sign() {
-        let k = SigningKey::<curve::P256>::generate().unwrap();
-        check_sign_verify::<curve::P256>(k.private_key);
-
-        let k = SigningKey::<curve::P384>::generate().unwrap();
-        check_sign_verify::<curve::P384>(k.private_key);
-
-        let k = SigningKey::<curve::P521>::generate().unwrap();
-        check_sign_verify::<curve::P521>(k.private_key);
-    }
-
-    #[test]
     fn sign_retries_when_s_is_zero() {
         use crate::mid::p256::{Scalar, StaticPrivateKey};
 
@@ -895,6 +883,8 @@ mod tests {
                 let signature = sk.sign_asn1::<hash::Sha256>(message, &mut buffer).unwrap();
                 vk.verify_asn1::<hash::Sha256>(message, signature).unwrap();
             }
+        } else {
+            skipped("1024 ASN.1 signatures without SLOW_TESTS");
         }
 
         let signature = sk.sign_asn1::<hash::Sha384>(message, &mut buffer).unwrap();

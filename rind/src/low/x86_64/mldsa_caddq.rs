@@ -34,8 +34,7 @@ use crate::low::macros::*;
 /// For each coefficient x in (-Q, Q), computes x rem Q in [0, Q).
 /// If x < 0, adds Q = 8380417; otherwise leaves x unchanged.
 #[inline(never)]
-pub(crate) fn mldsa_caddq(a: &mut [i32; 256]) {
-    assert!((a.as_mut_ptr() as usize).is_multiple_of(32));
+pub(crate) fn mldsa_caddq(a: &mut crate::low::generic::mldsa_poly::MldsaPoly) {
     // SAFETY: inline assembly. see [crate::low::inline_assembly_safety] for safety info.
     unsafe {
         core::arch::asm!(
@@ -179,7 +178,7 @@ pub(crate) fn mldsa_caddq(a: &mut [i32; 256]) {
         Q!("    vmovdqa         " "[rdi + 992], ymm5"),
 
         Q!("    vzeroupper      " ),
-        inout("rdi") a.as_mut_ptr() => _,
+        inout("rdi") a.0.as_mut_ptr() => _,
         // clobbers
         out("rax") _,
         out("zmm0") _,
@@ -207,7 +206,11 @@ pub(crate) fn mldsa_caddq(a: &mut [i32; 256]) {
 #[test]
 fn abi() {
     if !std::arch::is_x86_feature_detected!("avx2") {
+        crate::test::skipped("needs avx2");
         return;
     }
-    crate::low::abi::call!(mldsa_caddq, &mut crate::low::abi::Aligned([0; 256]).0);
+    crate::low::abi::call!(
+        mldsa_caddq,
+        &mut crate::low::generic::mldsa_poly::MldsaPoly([0; 256])
+    );
 }

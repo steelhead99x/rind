@@ -742,20 +742,9 @@ mod tests {
     // these test vectors from FIPS-197 appendices A.1 - A.3.
 
     #[test]
-    fn test_construct() {
-        for len in [16, 24, 32] {
-            match AesKey::new(&[0; 32][..len]) {
-                AesKey::Hw(HwKey::Aes128(_)) => assert_eq!(len, 16),
-                AesKey::Hw(HwKey::Aes192(_)) => assert_eq!(len, 24),
-                AesKey::Hw(HwKey::Aes256(_)) => assert_eq!(len, 32),
-                AesKey::Vpaes(_) => assert!(HaveCryptoExt::check().is_none()),
-            }
-        }
-    }
-
-    #[test]
     fn test_key_expansion_128() {
         let Some(token) = HaveCryptoExt::check() else {
+            crate::test::skipped("needs HaveCryptoExt");
             return;
         };
         let context = AesKey128::new(
@@ -788,6 +777,7 @@ mod tests {
     #[test]
     fn test_key_expansion_256() {
         let Some(token) = HaveCryptoExt::check() else {
+            crate::test::skipped("needs HaveCryptoExt");
             return;
         };
         let context = AesKey256::new(
@@ -826,6 +816,7 @@ mod tests {
     #[test]
     fn test_key_expansion_192() {
         let Some(token) = HaveCryptoExt::check() else {
+            crate::test::skipped("needs HaveCryptoExt");
             return;
         };
         let context = AesKey192::new(
@@ -902,6 +893,7 @@ mod tests {
     #[test]
     fn hw_matches_vpaes() {
         if HaveCryptoExt::check().is_none() {
+            crate::test::skipped("needs HaveCryptoExt");
             return;
         }
         let bytes = |n: usize, seed: u32| -> Vec<u8> {

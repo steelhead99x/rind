@@ -100,6 +100,7 @@ mod tests {
     #[test]
     fn sha3_kernels_match_scalar() {
         let Some(_) = HaveSha3::check() else {
+            crate::test::skipped("needs HaveSha3");
             return;
         };
         for seed in 0..32 {

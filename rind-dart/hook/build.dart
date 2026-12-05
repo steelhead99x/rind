@@ -54,20 +54,32 @@ Future<Uri> _download(
   final manifest = File.fromUri(
     input.packageRoot.resolve('hook/prebuilt.json'),
   );
-  if (!manifest.existsSync()) {
-    throw UnsupportedError(
-      'only a released rind pins prebuilt libraries; build this one from '
-      'source by setting hooks.user_defines.rind.build_from_source to true in '
-      'your pubspec.yaml',
-    );
-  }
-  output.dependencies.add(manifest.uri);
-  final pin = (jsonDecode(manifest.readAsStringSync()) as Map)[target];
+  final hasManifest = manifest.existsSync();
+  final pin = hasManifest
+      ? (jsonDecode(manifest.readAsStringSync()) as Map)[target]
+      : null;
   if (pin is! Map) {
+    const sourceBuild =
+        'set hooks.user_defines.rind.build_from_source to '
+        'true in your pubspec.yaml';
+    if (target == 'x86_64-apple-darwin') {
+      throw UnsupportedError(
+        'rind no longer ships prebuilt libraries for x86_64 macOS. '
+        'To build from source, $sourceBuild and run '
+        '`rustup target add $target`.',
+      );
+    }
+    if (!hasManifest) {
+      throw UnsupportedError(
+        'only a released rind pins prebuilt libraries. '
+        'To build from source, $sourceBuild',
+      );
+    }
     throw UnsupportedError(
       'this rind release pins no prebuilt library for $target',
     );
   }
+  output.dependencies.add(manifest.uri);
   final sha256 = pin['sha256'] as String;
   final library = input.outputDirectoryShared.resolve(
     'prebuilt/$sha256/${input.config.code.targetOS.dylibFileName('rind_dart')}',

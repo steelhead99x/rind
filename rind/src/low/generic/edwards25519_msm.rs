@@ -1,16 +1,21 @@
 // SPDX-License-Identifier: Apache-2.0 OR ISC OR MIT-0
 
-//! Ed25519 verification's `[b]B + [s0]P0 + [s1]P1` over s2n-bignum's point
-//! routines, for scalars `s0` and `s1` of about 128 bits.
+//! Public multi-scalar multiplication over s2n-bignum's point routines:
+//! `[b]B + [s0]P0 + [s1]P1`, which Ed25519 verification runs with `s0` and
+//! `s1` of about 128 bits and public sums of one or two terms with full-width
+//! ones, and `edwards25519_sum`, any number of products, for scalars below
+//! 2^255.
 //!
-//! Straus's method over width-5 non-adjacent forms of `s0` and `s1`, with
-//! tables of each point's odd multiples, and width-8 forms of `b`'s two
-//! 128-bit halves, with static tables of `B`'s and `[2^128]B`'s, so the
-//! loop runs as many doublings as the longest scalar has bits.
+//! Both are Straus's method over width-5 non-adjacent forms, with tables of
+//! each point's odd multiples. The first also reads width-8 forms of `b`'s two
+//! 128-bit halves, with static tables of `B`'s and `[2^128]B`'s, so its loop
+//! runs as many doublings as the longest scalar has bits.
 //!
 //! Every input is public, so this runs in variable time. Each point
 //! routine is HOL Light-proven in s2n-bignum, and `proofs/`'s
 //! `Rind.X86_64.Ed25519Msm` proves this composition over them.
+
+use alloc::vec::Vec;
 
 use crate::low::{
     bignum_neg_p25519, edwards25519_epadd, edwards25519_epdouble, edwards25519_pdouble, public_naf,
@@ -54,6 +59,77 @@ pub(crate) fn edwards25519_msm(
         }
     }
     res.copy_from_slice(projective(&acc));
+}
+
+/// Straus's sum of public arbitrary-point products, with one doubling per
+/// digit column. After each column the accumulator represents all the signed
+/// prefixes read so far, including the torsion components of the points.
+pub(crate) fn edwards25519_sum(terms: &[([u64; 16], [u64; 4])]) -> [u64; 16] {
+    let mut columns = 0;
+    let mut tables = Vec::new();
+    for (point, scalar) in terms {
+        let mut digits = [0; 257];
+        scalar_naf(scalar, &mut digits);
+        let top = form_top(&digits);
+        columns = wider(columns, top);
+        if top != 0 {
+            tables.push((digits, term_table(point, &digits, top)));
+        }
+    }
+    sum_columns(&tables, columns)
+}
+
+fn wider(a: usize, b: usize) -> usize {
+    if a < b { b } else { a }
+}
+
+/// The odd multiples of `point` that a form with `top` digits reads: a unit
+/// scalar reads only the point itself.
+fn term_table(point: &[u64; 16], digits: &[i8; 257], top: usize) -> [[u64; 16]; 8] {
+    if top == 1 && digits[0] == 1 {
+        [*point; 8]
+    } else {
+        odd_multiples(point)
+    }
+}
+
+/// One past the highest nonzero digit of `digits`, or zero for none.
+#[expect(
+    clippy::indexing_slicing,
+    clippy::arithmetic_side_effects,
+    reason = "i < 257, the form's length"
+)]
+fn form_top(digits: &[i8; 257]) -> usize {
+    for i in (0..257).rev() {
+        if digits[i] != 0 {
+            return i + 1;
+        }
+    }
+    0
+}
+
+type Term = ([i8; 257], [[u64; 16]; 8]);
+
+/// Scan the public digit columns from the highest nonzero position.
+fn sum_columns(tables: &[Term], columns: usize) -> [u64; 16] {
+    let mut acc = IDENTITY;
+    for i in (0..columns).rev() {
+        let previous = acc;
+        edwards25519_epdouble(&mut acc, projective(&previous));
+        acc = add_column(acc, tables, i);
+    }
+    acc
+}
+
+#[expect(
+    clippy::indexing_slicing,
+    reason = "the column comes from a 257-digit form"
+)]
+fn add_column(mut acc: [u64; 16], terms: &[Term], i: usize) -> [u64; 16] {
+    for (digits, table) in terms {
+        add_digit(&mut acc, table, digits[i]);
+    }
+    acc
 }
 
 /// The width-8 non-adjacent forms of `base`'s two 128-bit halves and the

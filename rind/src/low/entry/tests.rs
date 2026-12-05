@@ -648,6 +648,7 @@ fn every_secret_call_runs_with_dit() {
         );
     }
     if dit_on().is_none() {
+        crate::test::skipped("needs DIT");
         return;
     }
     for call in calls() {
@@ -674,6 +675,7 @@ fn every_secret_call_runs_with_dit() {
 #[test]
 fn a_cleared_dit_under_an_entry_panics() {
     if dit_on().is_none() {
+        crate::test::skipped("needs DIT");
         return;
     }
     let entry = super::Entry::new_secret();
@@ -884,6 +886,7 @@ fn dit_qemu_every_secret_call() {
 #[test]
 fn a_caller_set_dit_survives_every_call_and_guard() {
     if dit_on().is_none() {
+        crate::test::skipped("needs DIT");
         return;
     }
     if LINGERS {
@@ -923,6 +926,7 @@ fn a_caller_set_dit_survives_every_call_and_guard() {
 #[test]
 fn dit_returns_to_what_the_first_guard_found() {
     if dit_on().is_none() || LINGERS {
+        crate::test::skipped("needs DIT, cleared after each call");
         return;
     }
     let dit = Dit::hold();
@@ -941,6 +945,7 @@ fn dit_returns_to_what_the_first_guard_found() {
 #[test]
 fn a_thread_spawned_under_a_guard_holds_nothing() {
     if dit_on().is_none() || LINGERS {
+        crate::test::skipped("needs DIT, cleared after each call");
         return;
     }
     let dit = Dit::hold();
@@ -989,6 +994,7 @@ extern "C" fn on_signal(_: libc::c_int) {
 #[test]
 fn a_signal_handler_leaves_the_interrupted_dit() {
     if dit_on().is_none() || LINGERS {
+        crate::test::skipped("needs DIT, cleared after each call");
         return;
     }
     // SAFETY: installs a handler for a signal nothing else in the tests
@@ -1023,6 +1029,7 @@ fn a_signal_handler_leaves_the_interrupted_dit() {
 fn autohold_batches_until_a_public_call_or_its_limit() {
     use super::autohold::{BATCH, in_batch};
     if dit_on().is_none() {
+        crate::test::skipped("needs DIT");
         return;
     }
     let secret = || drop(super::Entry::new_secret());

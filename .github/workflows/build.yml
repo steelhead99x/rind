@@ -46,13 +46,7 @@ jobs:
             rustc: stable
           - os: ubuntu-latest
             rustc: nightly
-          # macos-latest is aarch64; macos-15-intel is the x86_64 runner. The
-          # Mac mini runs this row's tests about 1.8 times as fast, but the
-          # nightly's wall time is macos-15-intel's, and the mini has no third
-          # macOS VM slot (see admin/mac-mini-runners), so the row stays hosted.
           - os: macos-latest
-            rustc: stable
-          - os: macos-15-intel
             rustc: stable
           - os: windows-latest
             rustc: stable
@@ -74,13 +68,16 @@ jobs:
 
       - uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
         with:
-          tool: cargo-nextest@0.9.149
+          tool: cargo-nextest@0.9.152
 
       - name: Build (debug)
         run: cargo build -p rind
+      # check.yml's nightly `just ci --all` runs these two on x86_64 Linux.
       - name: Run tests (debug)
+        if: matrix.os != 'ubuntu-latest' || matrix.rustc != 'stable'
         run: cargo nextest run
       - name: Run doc tests (debug)
+        if: matrix.os != 'ubuntu-latest' || matrix.rustc != 'stable'
         timeout-minutes: 5
         run: cargo test --doc
       - name: Run tests (debug, --no-default-features)
@@ -137,7 +134,7 @@ jobs:
 
       - uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
         with:
-          tool: cargo-nextest@0.9.149
+          tool: cargo-nextest@0.9.152
 
       - name: Run tests (debug)
         run: cargo nextest run -p rind -p rind-rustls -p rind-jsonwebtoken -p rind-object-store -p rind-rcgen -p rind-rand-core -p rind-ring -p rind-digest -p rind-aead -p rind-signature -p rind-aws-lc-rs -p rind-dimpl -p rind-openmls -p rind-str0m
@@ -169,7 +166,7 @@ jobs:
 
       - uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
         with:
-          tool: cargo-nextest@0.9.149
+          tool: cargo-nextest@0.9.152
 
       - name: Run tests (debug)
         run: cargo nextest run -p rind -p rind-rustls -p rind-jsonwebtoken -p rind-object-store -p rind-rcgen -p rind-rand-core -p rind-ring -p rind-digest -p rind-aead -p rind-kem -p rind-signature -p rind-aws-lc-rs -p rind-dimpl -p rind-openmls -p rind-str0m --locked
@@ -191,11 +188,10 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: ./.github/actions/just
       - uses: ./.github/actions/nix
 
       - name: Build, lint, and test
-        run: just armv7
+        run: nix develop .#armv7 --command sh/armv7.sh
 
   # wasm32-wasip2 on the portable backend, under wasmtime: rind's vector tests
   # and rind-rustls's and rind-ring's tests, without the differential ones,
@@ -208,11 +204,10 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: ./.github/actions/just
       - uses: ./.github/actions/nix
 
       - name: Build and test
-        run: just wasm
+        run: nix develop .#wasm --command sh/wasm.sh
 
   # Targets with no rind assembly, on the portable backend, under qemu-user
   # where the runner cannot run them natively. Each entry names the flake dev
@@ -231,11 +226,10 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: ./.github/actions/just
       - uses: ./.github/actions/nix
 
       - name: Build, lint, and test
-        run: just qemu ${{ matrix.shell }}
+        run: nix develop .#${{ matrix.shell }} --command sh/qemu.sh
 
   # rind-dart's Dart package on each host Dart and Flutter build on. Its tests
   # run natively, and its build hook cross-builds the mobile targets, whose
@@ -252,7 +246,6 @@ jobs:
           - os: macos-latest
             targets: aarch64-apple-ios,aarch64-apple-ios-sim,x86_64-apple-ios
             cross: ios-arm64-iphoneos,ios-arm64-iphonesimulator,ios-x64-iphonesimulator
-          - os: macos-15-intel
           - os: windows-latest
           - os: windows-11-arm
 
@@ -381,11 +374,10 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: ./.github/actions/just
       - uses: ./.github/actions/nix
 
       - name: Build, lint, and test
-        run: just portable
+        run: nix develop --command sh/portable.sh
 
   # openmls's own tests and vectors, run on rind-openmls in place of the
   # openmls_rust_crypto it mirrors.
@@ -396,11 +388,10 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: ./.github/actions/just
       - uses: ./.github/actions/nix
 
       - name: Test
-        run: just openmls --release
+        run: nix develop --command sh/openmls.sh --release
 
   # The simulator runs the iOS tests natively on the Apple silicon runner;
   # devices' code is only built, since GitHub has no iOS device to run it.

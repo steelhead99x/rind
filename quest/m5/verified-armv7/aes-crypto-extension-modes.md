@@ -15,12 +15,9 @@ Follow-up from [kixel-ai/rind#1294](https://github.com/kixel-ai/rind/pull/1294),
 - Compose `low::generic::ctr::blocks` over `aes_hw_ctr32_vale` (checking counter wrap and tail handling at the Rust boundary) and compose the CBC wrappers (checking in-place operation and next-IV writeback) reusing `Rind/AesModesBytes.lean`'s `cbc_encrypt_chain` and `cbc_decrypt_chain`.
 - Check extracted bytes, `#bv_axioms`, and fresh kernel replay. Mark rows in `benchmarks/verified.toml` only once every armv7 tier they represent (including NEON and constant-time proofs) is proven.
 
-## Required
-
-- [aes-crypto-extension](/quest/m5/verified-armv7/aes-crypto-extension.md) - lands the crypto-extension HOL Light routine proofs and `_SAFE` traces
-
 ## Related
 
+- [aes-crypto-extension](/quest/m5/verified-armv7/aes-crypto-extension.md) - the routines' `_SAFE` trace theorems, to restate here once landed
 - [neon-aes](/quest/m5/verified-armv7/neon-aes.md) - covers the NEON tier's AES block, CTR, and CBC modes
 
 ## Closes

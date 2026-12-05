@@ -410,10 +410,9 @@ fn established_connection_reports_graceful_close() {
 }
 
 /// The generated serial stays a positive INTEGER, and the certificate is valid
-/// for exactly 365 days. `clear_serial_high_bit_forces_a_positive_integer`
-/// checks the mask with a forced high bit. Branching on a serial from
-/// `rind::rand` stays here, out of the crate's unit tests, because
-/// `admin/ctgrind adapters` runs those under valgrind.
+/// for exactly 365 days. Branching on a serial from `rind::rand` stays here,
+/// out of the crate's unit tests, because `admin/ctgrind adapters` runs those
+/// under valgrind.
 #[test]
 fn certificate_serial_stays_positive_and_the_span_is_a_year() {
     let dtls = rind_str0m::default_provider().dtls_provider;

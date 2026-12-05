@@ -1,10 +1,11 @@
+import Rind.Slice
 import Rind.X86_64.ChaCha20
 import Rind.X86_64.AeadVec
 import Rind.X86_64.AesKey
 open Aeneas Aeneas.Std Result rind.spec
 
 /-!
-# ChaCha20-Poly1305 and XChaCha20-Poly1305, from the AEAD API to the one pass
+# ChaCha20-Poly1305 and XChaCha20-Poly1305, from the AEAD API to the dispatch
 
 The `chacha20_poly1305_*` theorems state what the AEAD API's
 `CHACHA20_POLY1305` keys return, and the `randomized_nonce_key_*` ones what
@@ -14,11 +15,14 @@ dispatch `Rind.X86_64.AeadDispatch` models. HChaCha20 runs HACL*'s rounds,
 which are Rust, so it is proven here too.
 
 Below rind's Rust, each theorem takes `Seals` or `Opens` of the message's
-length: that the target's one pass, `low::<target>::chacha20poly1305`'s `seal`
-or `open`, computes RFC 8439's AEAD for a message that long. Each target's
-`ChaCha20Poly1305` proves them on the CPUs, and at the lengths, whose one pass
-a proof covers. `admin/prove` writes the aarch64 copy of this file from the
-x86_64 one, as it does the other proofs both targets share.
+length: that the target's `seal` or `open` dispatch,
+`low::<target>::chacha20poly1305`'s `seal` or `open`, computes RFC 8439's AEAD
+for a message that long, whether that dispatch runs one pass or separate
+ChaCha20 and Poly1305 passes. Each target's `ChaCha20Poly1305` proves them
+where a proof covers the one pass. A target whose dispatch also runs the
+separate passes proves those in `ChaCha20Poly1305Separate`. `admin/prove`
+writes the aarch64 copy of this file from the x86_64 one, as it does the
+other proofs both targets share.
 -/
 
 namespace rind.x86_64
@@ -31,10 +35,10 @@ theorem bvs_inj (x y : List U8) : bvs x = bvs y ↔ x = y := by
 
 theorem bvs_length (x : List U8) : (bvs x).length = x.length := by simp [bvs]
 
-/-- The entry guard passes, and the one pass seals a message of `len` bytes,
-as many as the 32-bit block counter covers from block 1, as RFC 8439 does,
-under any key, nonce, and AAD: it leaves the ChaCha20 ciphertext in place and
-returns the Poly1305 tag over the AAD and it. -/
+/-- The entry guard passes, and the target's `seal` dispatch seals a message of
+`len` bytes, as many as the 32-bit block counter covers from block 1, as RFC
+8439 does, under any key, nonce, and AAD: it leaves the ChaCha20 ciphertext in
+place and returns the Poly1305 tag over the AAD and it. -/
 def Seals (len : Nat) : Prop :=
   (∃ e, low.entry.Entry.new_secret = ok e) ∧
   ∀ (key : Std.Array U8 32#usize) (nonce : Std.Array U8 12#usize) (aad inout : Slice U8),
@@ -44,11 +48,11 @@ def Seals (len : Nat) : Prop :=
       (bvs r.2.val, bvs r.1.val) =
         chacha20poly1305.seal (bvs key.val) (bvs nonce.val) (bvs aad.val) (bvs inout.val) ⦄
 
-/-- The entry guard passes, and the one pass opens a message of `len` bytes,
-as many as the 32-bit block counter covers from block 1, as RFC 8439 does,
-under any key, nonce, AAD, and tag: it returns whether RFC 8439's tag over
-the AAD and the ciphertext is `tag`, and if it is leaves the plaintext in
-place. -/
+/-- The entry guard passes, and the target's `open` dispatch opens a message of
+`len` bytes, as many as the 32-bit block counter covers from block 1, as RFC
+8439 does, under any key, nonce, AAD, and tag: it returns whether RFC 8439's
+tag over the AAD and the ciphertext is `tag`, and if it is leaves the plaintext
+in place. -/
 def Opens (len : Nat) : Prop :=
   (∃ e, low.entry.Entry.new_secret = ok e) ∧
   ∀ (key : Std.Array U8 32#usize) (nonce : Std.Array U8 12#usize) (aad inout : Slice U8)
@@ -93,16 +97,17 @@ theorem seal_tail_spec (key : Std.Array U8 32#usize)
     (hl : inout.length ≤ 2 ^ 38 - 64) :
     (do
       let (tag_out1, cipher_inout1) ← low.x86_64.chacha20poly1305.seal key nonce aad inout
-      low.ct.public_slice cipher_inout1
-      let s ← lift (Std.Array.to_slice tag_out1)
-      low.ct.public_slice s
-      ok ((core.result.Result.Ok () : core.result.Result Unit error.Error), cipher_inout1, tag_out1))
+      let cipher_inout1 ← low.ct.public_slice cipher_inout1
+      let (s, restore) ← lift (Std.Array.to_slice_mut tag_out1)
+      let s ← low.ct.public_slice s
+      ok ((core.result.Result.Ok () : core.result.Result Unit error.Error), cipher_inout1, restore s))
       ⦃ r => r.1 = .Ok () ∧ r.2.1.length = inout.length ∧
         (bvs r.2.1.val, bvs r.2.2.val) =
           chacha20poly1305.seal (bvs key.val) (bvs nonce.val) (bvs aad.val) (bvs inout.val) ⦄ := by
   apply WP.spec_bind (h.2 key nonce aad inout rfl hl)
   rintro ⟨tag, ct⟩ ⟨hlen, hseal⟩
-  simp only [low.ct.public_slice, lift, bind_ok]
+  simp only [low.ct.public_slice, Array.to_slice_mut,
+    uncurry_apply_pair, Array.from_slice_self, lift, bind_ok]
   exact (WP.spec_ok _).2 ⟨rfl, hlen, hseal⟩
 
 /-- The one-pass open's result as the `Continue` branch of both keys'
@@ -115,7 +120,7 @@ theorem open_tail_spec (key : Std.Array U8 32#usize)
       let b ← low.ct.into_public valid
       if b
       then
-        low.ct.public_slice cipher_inout1
+        let cipher_inout1 ← low.ct.public_slice cipher_inout1
         ok ((core.result.Result.Ok () : core.result.Result Unit error.Error), cipher_inout1)
       else
         let cipher_inout2 ← core.slice.Slice.fill core.clone.CloneU8 cipher_inout1 0#u8
@@ -397,7 +402,8 @@ theorem chacha20_poly1305_new (key : Slice U8) :
     step as ⟨x, hx⟩
     rcases x with a | e
     · obtain ⟨ha, -⟩ := hx
-      simp only [core.result.Result.unwrap, bind_ok, lift]
+      simp only [core.result.Result.unwrap, Array.to_slice_mut,
+        uncurry_apply_pair, Array.from_slice_self, bind_ok, lift]
       refine (WP.spec_ok _).2 ?_
       rw [ite_eq_left hk]
       exact ⟨_, rfl, _, rfl, by rw [ha]⟩
@@ -584,7 +590,8 @@ theorem chacha20_poly1305_open (key : List (BitVec 8)) (k : aead.Key)
 theorem randomized_nonce_key_new (key : Std.Array U8 32#usize) :
     aead.RandomizedNonceKey.new key ⦃ k => k.key.key = key ⦄ := by
   unfold aead.RandomizedNonceKey.new mid.xchacha20poly1305.XChaCha20Poly1305.new
-  simp [low.ct.secret_slice, lift, WP.spec_ok]
+  simp [low.ct.secret_slice, Array.to_slice_mut,
+    uncurry_apply_pair, Array.from_slice_self, lift, WP.spec_ok]
 
 /-- Sealing a `Vec<u8>` with room for the tag, when the system's random
 source fills the nonce with `nonce`: the call fails if the source does,

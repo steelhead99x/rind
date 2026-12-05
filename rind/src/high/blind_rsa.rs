@@ -207,8 +207,7 @@ impl PublicKey {
     /// RFC 9474 forbids `rsaEncryption` for these keys, so it is refused.
     pub fn from_spki(algorithm: &'static Algorithm, spki: &[u8]) -> Result<Self, Error> {
         let _entry = low::Entry::new_public();
-        let spki =
-            pkix::FixedAlgorithmPublicKeyInfo::from_bytes(spki).map_err(KeyFormatError::Asn1)?;
+        let spki: pkix::FixedAlgorithmPublicKeyInfo<'_> = asn1::decode_key(spki)?;
         if spki.algorithm.body() != algorithm.algorithm_id {
             return Err(KeyFormatError::MismatchedSpkiAlgorithm.into());
         }
@@ -849,17 +848,17 @@ mod tests {
             let key_pair =
                 KeyPair::from_pkcs8(algorithm, include_bytes!("rsa/rsa2049.pkcs8.der")).unwrap();
             let public_key = key_pair.public_key();
-            let message = [0x5a; 40];
-            ct::secret_slice(&message);
+            let mut message = [0x5a; 40];
+            ct::secret_slice(&mut message);
             // The blind's top byte is below the modulus's, so it is drawn
             // once.
-            let random = [
+            let mut random = [
                 &vec![0x6b; algorithm.prefix_len() + salt_len(algorithm)][..],
                 &[0],
                 &[0x6b; 256],
             ]
             .concat();
-            ct::secret_slice(&random);
+            ct::secret_slice(&mut random);
 
             let blind = || {
                 public_key

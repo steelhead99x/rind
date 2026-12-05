@@ -74,18 +74,8 @@ impl Curve25519AvxIfma {
 mod tests {
     use super::super::adx_mux::tests::Rng;
     use super::super::ct_sde;
+    use super::super::curve25519_ifma::tests::p_plus;
     use super::*;
-
-    /// `2^255 - 19 + d`, the non-canonical encodings of `d`, and with the
-    /// top bit, which X25519 masks, set too.
-    fn p_plus(d: u64, top: bool) -> [u64; 4] {
-        [
-            0xffff_ffff_ffff_ffed + d,
-            !0,
-            !0,
-            (!0 >> 1) | (u64::from(top) << 63),
-        ]
-    }
 
     // X25519 on the AVX-IFMA ladder against s2n-bignum's, on random points
     // and edge cases: `u` of `p` and above, with the top bit set, and 0 and
@@ -93,6 +83,7 @@ mod tests {
     #[test]
     fn x25519_matches_s2n_bignum() {
         let Some(avx_ifma) = Curve25519AvxIfma::check() else {
+            crate::test::skipped("needs Curve25519AvxIfma");
             return;
         };
         let mut rng = Rng(0x2551_9000_0000_0002);

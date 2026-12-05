@@ -87,29 +87,40 @@ theorem into_range_check_spec (sc : mid.p256.Scalar) :
     · have : ¬ wordsNat sc.val < n256 := fun h => hr ⟨by omega, h⟩
       simp [this, h0]
 
-theorem from_bytes_checked_spec (bytes : Slice U8) (hl : bytes.length = 32) :
+/-- `Scalar::from_bytes_checked` of big-endian bytes of any length: their
+value, if it is in [1, n). -/
+theorem from_bytes_checked_spec (bytes : Slice U8) :
     mid.p256.Scalar.from_bytes_checked bytes ⦃ r =>
       if 0 < beNat bytes.val ∧ beNat bytes.val < n256 then
         ∃ sc, r = .Ok sc ∧ wordsNat sc.val = beNat bytes.val
       else r = .Err (.KeyRejected .ScalarOutOfRange) ⦄ := by
   unfold mid.p256.Scalar.from_bytes_checked
-  apply WP.spec_bind (be_any_size_32_spec bytes hl)
-  rintro o ⟨w, rfl, hw⟩
-  simp only [core.option.Option.ok_or, core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
-  apply WP.spec_mono (into_range_check_spec w)
-  intro r hr
-  rw [hw] at hr
-  split_ifs at hr ⊢
-  · exact ⟨w, hr, hw⟩
-  · exact hr
+  step with be_any_size_4_spec bytes as ⟨o, ho⟩
+  by_cases hfit : beNat bytes.val < 2 ^ 256
+  · simp only [hfit, ↓reduceIte] at ho
+    obtain ⟨w, rfl, hw⟩ := ho
+    simp only [core.option.Option.ok_or, core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
+    apply WP.spec_mono (into_range_check_spec w)
+    intro r hr
+    rw [hw] at hr
+    split_ifs at hr ⊢
+    · exact ⟨w, hr, hw⟩
+    · exact hr
+  · simp only [hfit, ↓reduceIte] at ho
+    subst ho
+    have hn : n256 < 2 ^ 256 := by unfold n256; decide
+    have hout : ¬ (0 < beNat bytes.val ∧ beNat bytes.val < n256) := fun h => hfit (by omega)
+    simp [core.option.Option.ok_or, core.result.Result.Insts.CoreOpsTry.branch,
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+      error.Error.Insts.CoreConvertFromKeyFormatError.from, hout]
 
-theorem from_bytes_spec (bytes : Slice U8) (hl : bytes.length = 32) :
+theorem from_bytes_spec (bytes : Slice U8) :
     mid.p256.PrivateKey.from_bytes bytes ⦃ r =>
       if 0 < beNat bytes.val ∧ beNat bytes.val < n256 then
         ∃ k, r = .Ok k ∧ wordsNat k.scalar.val = beNat bytes.val
       else r = .Err (.KeyRejected .ScalarOutOfRange) ⦄ := by
   unfold mid.p256.PrivateKey.from_bytes
-  step with from_bytes_checked_spec bytes hl as ⟨r, hr⟩
+  step with from_bytes_checked_spec bytes as ⟨r, hr⟩
   split_ifs at hr ⊢
   · obtain ⟨sc, rfl, hsc⟩ := hr
     simp [core.result.Result.map,
@@ -287,7 +298,7 @@ theorem generate_loop_spec (draws : Nat → core.result.Result Unit getrandom.er
       simp only [Slice.length, hfrom]; simpa [Slice.length] using hout
     rcases r with _ | e
     · simp only
-      step with from_bytes_spec _ hl as ⟨p, hp⟩
+      step with from_bytes_spec _ as ⟨p, hp⟩
       rw [hfrom] at hp
       split_ifs at hp ⊢ with hr
       · obtain ⟨k, rfl, hk⟩ := hp
@@ -354,7 +365,7 @@ theorem load_scalar_spec (h : Runs) (hvg : RunsP256) (algorithm : high.agreement
       apply UScalar.eq_of_val_eq
       simpa [Slice.len, Slice.length, mid.p256.Scalar.BYTES] using hl
     simp only [hlen, ↓reduceIte, hl]
-    step with from_bytes_spec b hl as ⟨r, hr⟩
+    step with from_bytes_spec b as ⟨r, hr⟩
     split_ifs at hr ⊢ with hrange
     · obtain ⟨k, rfl, hk⟩ := hr
       step with core.result.Result.Insts.CoreOpsTry.branch_Ok.spec as ⟨cf, hcf⟩

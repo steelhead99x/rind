@@ -14,13 +14,16 @@ ML-KEM-768's is done: `mid::mlkem::ct_binsec_mlkem768_vg` checks its wrapper und
 Follow-up from the 2026-11-18 /quest-plan on independence and Lean, which settled with the maintainer: ✅ once a routine's leakage contract is proven in Lean, its dedicated trace harness is retired, and ctgrind keeps running every test (rejected: keep every harness). Kept as a follow-up by the maintainer on 2026-11-18, on [kixel-ai/rind#893](https://github.com/kixel-ai/rind/pull/893): ✅ keep (rejected: drop).
 
 - The P-256 IFMA closure writes the point tables byte for byte with
-  `admin/import-vg-models --tables`. It restates the scrub arguments in
-  `Cosim/Progs/X86_64.lean` and checks the program and its callees against
-  VG's assembly. The maintainer declined the larger `ScrubOr.lean`
-  closure and its Batteries dependency on 2026-11-28.
+  `admin/import-vg-models --tables`. Since VG `7768cb5e` its `Impl/` holds the
+  routine as emitted with its cleanup, `Impl.Ecdh.X86_64.Fn.exchangeP256Ifma`,
+  which `VgP256Ct.lean` names directly, so rind no longer restates the scrub
+  arguments (the maintainer had declined the larger `ScrubOr.lean` closure
+  and its Batteries dependency on 2026-11-28). Once
+  [vg-proofs/bridge-from-checked](/quest/m4/verified/vg-proofs/bridge-from-checked.md)
+  lands, it converts this axiom into a theorem with the others.
 
 - How each leakage axiom names the routine's code. Decided 2026-11-21 (maintainer, /quest-plan): ✅ VG's own `Prog`, from its vendored `Impl/` closure, with the link to rind's bytes resting on VG's vendored printer (rejected: rebuilding each `Prog` from VG's printed assembly with `Cosim/`'s parser; an opaque `Prog` constant per routine).
 - The retained trace check for each wrapper whose SDE or QEMU harness retires. Decided 2026-11-21 (maintainer, /quest-plan): ✅ a BINSEC region over each wrapper's Rust, with the VG routine stubbed by its contract (rejected: adding AVX-512 and SVE2 decoders to BINSEC; ctgrind alone for the part of each wrapper valgrind runs; never retiring the harnesses). BINSEC decodes the wrappers' Rust but not VG's AVX-512 or SVE2 code, which the axiom covers instead.
 - Retire a `ct_binsec_…` region only when it covers VG code alone.
-- A contract's declared leakage must be public in rind's call too. Checked at VG `0aa40d6c`: ML-KEM-768's `leakRho` is `ρ`, which is in the encapsulation key; P-256 ECDH's `leak` is the peer's public key bytes; ChaCha20-Poly1305 open's `openLeak` is whether it returns 1, which rind returns. Recheck when the VG pin moves.
+- A contract's declared leakage must be public in rind's call too. Checked at VG `0aa40d6c` and again at `7768cb5e`, where none of the three changed: ML-KEM-768's `leakRho` is `ρ`, which is in the encapsulation key; P-256 ECDH's `leak` is the peer's public key bytes; ChaCha20-Poly1305 open's `openLeak` is whether it returns 1, which rind returns. Recheck when the VG pin moves.
 - The axioms need the cosimulation `admin/prove vg` runs for these instructions. The stack-slot model gap recorded in [the epic](/quest/m2/verified-garbage/README.md) holds back only the routines it holds back there.

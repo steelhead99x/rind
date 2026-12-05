@@ -30,8 +30,7 @@ use crate::low::macros::*;
 ///
 /// This accepts an array of 256 16-bit numbers and reorders them.
 #[inline(never)]
-pub(crate) fn mlkem_unpack(a: &mut [i16; 256]) {
-    assert!((a.as_mut_ptr() as usize).is_multiple_of(32));
+pub(crate) fn mlkem_unpack(a: &mut crate::low::generic::mlkem::MlkemPoly) {
     // SAFETY: inline assembly. see [crate::low::inline_assembly_safety] for safety info.
     unsafe {
         core::arch::asm!(
@@ -168,7 +167,7 @@ pub(crate) fn mlkem_unpack(a: &mut [i16; 256]) {
         Q!("    vmovdqa         " "[480 + rdi], ymm11"),
 
         Q!("    vzeroupper      " ),
-        inout("rdi") a.as_mut_ptr() => _,
+        inout("rdi") a.0.as_mut_ptr() => _,
         // clobbers
         out("zmm0") _,
         out("zmm1") _,
@@ -195,7 +194,11 @@ pub(crate) fn mlkem_unpack(a: &mut [i16; 256]) {
 #[test]
 fn abi() {
     if !std::arch::is_x86_feature_detected!("avx2") {
+        crate::test::skipped("needs avx2");
         return;
     }
-    crate::low::abi::call!(mlkem_unpack, &mut crate::low::abi::Aligned([0; 256]).0);
+    crate::low::abi::call!(
+        mlkem_unpack,
+        &mut crate::low::generic::mlkem::MlkemPoly([0; 256])
+    );
 }

@@ -130,8 +130,8 @@ impl SharedSecret {
     /// Extract the bytes of this shared secret.
     #[cfg(test)]
     pub(crate) fn as_bytes(&self) -> [u8; 32] {
-        let bytes = self.0;
-        low::ct::public_slice(&bytes);
+        let mut bytes = self.0;
+        low::ct::public_slice(&mut bytes);
         bytes
     }
 }
@@ -215,6 +215,8 @@ mod tests {
                 &low::ct::into_public(k.secret_bytes()),
                 b"\x7c\x39\x11\xe0\xab\x25\x86\xfd\x86\x44\x97\x29\x7e\x57\x5e\x6f\x3b\xc6\x01\xc0\x88\x3c\x30\xdf\x5f\x4d\xd2\xd2\x4f\x66\x54\x24",
             );
+        } else {
+            crate::test::skipped("iterations past 1000 without SLOW_TESTS");
         }
     }
 

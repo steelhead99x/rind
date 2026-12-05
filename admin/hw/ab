@@ -25,9 +25,17 @@ clean rounds, or --max-rounds is reached, when it exits 3. DIR gets ab.md
 (the PR comment), ab.json, rounds.json, meta.json, and per variant a
 schema-1 host JSON (admin/bench-report's shape, median of its rounds).
 
-`devbench` checks and compares one iPad's rind-devbench runs of the
-A/B/C/D DIT and SHA-3 matrix (rind-devbench/README.md), read from a
-tools/listen-devbench.sh capture.
+`devbench` checks and compares one iPad's RindBench runs of the DIT and
+SHA-3 matrix (A, B, C, D, and optionally S, sticky DIT), read from a capture
+of RindBench's tools/listen-devbench.sh. Its `rind` rows hold DIT and its
+`dit-per-call/*` rows repeat some without the guard; every run must time the
+same rows, except that a build denying dit makes no dit-toggle/hold-drop/rind
+row and every other build must. The first build is launched again last, as
+the control, and each run's DIT mode is read from its per-call toggle, since S and A both deny
+nothing. RindBench and its matrix script,
+rindbench/tools/ipad-dit-matrix.sh, live in steelhead99x/moq-bench-game; the
+script calls this from the rind checkout it is given, so that checkout's
+`devbench` must read the app's rows.
 
 Nothing here edits a measured number: every figure it prints is read from
 criterion's or the app's output.
@@ -52,7 +60,6 @@ import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
-
 
 
 # Criterion's flags for the bench binaries `rounds` times. rind-bench's
@@ -552,11 +559,49 @@ def split_capture(path):
     return runs
 
 
+# The one row a build that denies DIT does not make: the guard turns nothing on
+# there, so RindBench leaves it out rather than time an empty call under its name.
+DIT_ONLY_ROW = "dit-toggle/hold-drop/rind"
+DIT_PER_CALL = "dit-per-call/"
+# The matrix's builds (rindbench/README.md, "DIT and SHA-3"): A default, B the
+# SHA-3 extension denied, C DIT denied, D both, and S, sticky DIT, which denies
+# nothing. S is optional until the matrix script builds it.
+MATRIX = ("A", "B", "C", "D")
+LABELS = MATRIX + ("S",)
+
+
+def is_rind(row):
+    return re.search(r"/rind(/|$)", row) is not None
+
+
+def fmt_diff(x, y):
+    return fmt_ns(x - y) if x >= y else "-" + fmt_ns(y - x)
+
+
 def cmd_devbench(args):
     """Checks one device's finished runs against the expected order and writes the matrix."""
     order = args.order.split(",")
-    labels = dict(x.split("=", 1) for x in args.denies)
+    labels = {}
+    for x in args.denies:
+        label, sep, ids = x.partition("=")
+        if not sep or label not in LABELS or label in labels:
+            fail(f"--denies {x!r}: each label once, as LABEL=ID+ID, with LABEL one of {', '.join(LABELS)}")
+        labels[label] = ids
     want = {k: sorted(filter(None, v.split("+"))) for k, v in labels.items()}
+    for label in order:
+        if label not in want:
+            fail(f"--order names {label}, which --denies does not give")
+    for label in MATRIX:
+        if label not in order:
+            fail(f"--order has no {label}: the matrix reads {', '.join(MATRIX)}")
+    # The DIT-mode check compares builds that toggle DIT per call with those
+    # that do not (C and D set none, S leaves it on), so both must be there.
+    toggles_per_call = {x for x in order if x != "S" and "dit" not in want[x]}
+    if not toggles_per_call or toggles_per_call == set(order):
+        side = "denies dit or is S" if toggles_per_call else "toggles DIT per call"
+        fail(f"--denies {' '.join(args.denies)}: no build in --order {side}, so no run's DIT mode can be checked")
+    if len(order) < 2 or order[-1] != order[0]:
+        fail(f"--order ends with {order[-1]}: launch the first build, {order[0]}, again last, as the control")
     runs = [r for r in split_capture(args.capture) if r["report"] is not None]
     if args.wait_for is not None:
         # How many runs have finished, for the shell's wait loop.
@@ -568,8 +613,6 @@ def cmd_devbench(args):
         fail(
             f"{args.device}: {len(runs)} finished runs in {args.capture}, more than the {len(order)} expected: start again with an empty capture"
         )
-    out = os.path.abspath(args.out)
-    os.makedirs(out, exist_ok=True)
     reports = []
     for i, (label, run) in enumerate(zip(order, runs, strict=True)):
         rep = run["report"]
@@ -589,25 +632,29 @@ def cmd_devbench(args):
             if need not in feats:
                 fail(f"{args.device} reports no {need}: the matrix measures nothing on it")
         ids = {r["id"] for r in rep["results"]}
-        if reports and ids != {r["id"] for r in reports[0][1]["results"]}:
-            fail(
-                f"{args.device} run {i + 1} ({label}) timed different rows from run 1: pick the same sections and libraries in every run"
-            )
         if not any(x.startswith("dit-toggle/") for x in ids):
             fail(f'{args.device} run {i + 1} ({label}) has no dit-toggle rows: turn on "More: dit_toggle"')
-        reports.append((label, rep))
-        name = f"{rep.get('host') or args.device}-{run['start'].get('run_id', i)}"
-        with open(os.path.join(out, f"{name}.json"), "w") as f:
-            json.dump(rep, f, indent=1)
-            f.write("\n")
-        with open(os.path.join(out, f"{name}.jsonl"), "w") as f:
-            f.write("\n".join(run["lines"]) + "\n")
+        reports.append((label, rep, ids))
+
+    # Every run times the same rows, but for the one a build without DIT does
+    # not make, which every other build must.
+    timed = set().union(*(ids for _, _, ids in reports)) - {DIT_ONLY_ROW}
+    for i, (label, _, ids) in enumerate(reports):
+        no_dit = "dit" in want[label]
+        if no_dit and DIT_ONLY_ROW in ids:
+            fail(f"{args.device} run {i + 1} ({label}) timed {DIT_ONLY_ROW}, though its build denies dit")
+        missing = sorted(timed - ids) + ([] if no_dit or DIT_ONLY_ROW in ids else [DIT_ONLY_ROW])
+        if missing:
+            shown = ", ".join(missing[:5]) + (f" and {len(missing) - 5} more" if len(missing) > 5 else "")
+            fail(
+                f"{args.device} run {i + 1} ({label}) lacks rows other runs timed ({shown}): pick the same sections and libraries in every run"
+            )
 
     def table(rep):
         return {r["id"]: r["ns"] for r in rep["results"] if r.get("ns")}
 
     by = {}
-    for label, rep in reports:
+    for label, rep, _ in reports:
         by.setdefault(label, []).append(table(rep))
     first = {label: runs_[0] for label, runs_ in by.items()}
 
@@ -616,26 +663,70 @@ def cmd_devbench(args):
     base = order[0]
     ctl_lines = []
     clean = True
-    if len(by[base]) > 1:
-        a, a2 = by[base][0], by[base][1]
-        ratios = sorted(a2[i] / a[i] for i in a if i in a2 and not re.search(r"/rind(-dit-held)?(/|$)", i))
-        if not ratios:
-            fail(f"{args.device}: no other library's rows to control with")
-        med = statistics.median(ratios)
-        clean = within(med, args.bound)
-        ctl_lines.append(
-            f"- Control: {base} launched again, other libraries' rows, second over first: median {med:.3f} "
-            f"(range {ratios[0]:.3f} to {ratios[-1]:.3f}, {len(ratios)} rows), "
-            + ("within" if clean else "**outside**")
-            + f" {args.bound}."
-        )
+    a, a2 = by[base][0], by[base][-1]
+    ratios = sorted(a2[i] / a[i] for i in a if i in a2 and not is_rind(i))
+    if not ratios:
+        fail(f"{args.device}: no other library's rows to control with")
+    med = statistics.median(ratios)
+    clean = within(med, args.bound)
+    ctl_lines.append(
+        f"- Control: {base} launched again last, other libraries' rows, last over first: median {med:.3f} "
+        f"(range {ratios[0]:.3f} to {ratios[-1]:.3f}, {len(ratios)} rows), "
+        + ("within" if clean else "**outside**")
+        + f" {args.bound}."
+    )
 
     def rind_ids(pattern):
-        ids = sorted(first[base])
-        return [i for i in ids if re.search(pattern, i) and re.search(r"/rind(/|$)", i)]
+        # Held rows only: a per-call twin or a toggle row would count the
+        # toggle as the instructions' cost.
+        return [
+            i
+            for i in sorted(first[base])
+            if re.search(pattern, i) and is_rind(i) and not i.startswith((DIT_PER_CALL, "dit-toggle/"))
+        ]
 
-    def held(i):
-        return re.sub(r"/rind(/|$)", r"/rind-dit-held\1", i, count=1)
+    a, b, c, d = (first[x] for x in MATRIX)
+    s = first.get("S")
+    # Every run's DIT mode, by its toggle, since cpu_denied cannot tell S from
+    # A (both deny nothing): a build that toggles per call (A, B) pays the
+    # whole toggle on the empty per-call row, and one that sets no DIT (C, D)
+    # or leaves it on (S) almost none. Each toggling run must pay over twice
+    # what any other run does, and at least half what the others toggling pay.
+    pc, held = DIT_PER_CALL + "dit-toggle/verify-empty/rind", "dit-toggle/verify-empty/rind"
+    toggle = {}
+    for i, (label, rep, _) in enumerate(reports):
+        t = table(rep)
+        if pc not in t or held not in t:
+            fail(f"{args.device} run {i + 1} ({label}) has no {pc} and {held} rows to read its DIT mode by")
+        toggle[i] = t[pc] - t[held]
+    toggling = [i for i, (label, _, _) in enumerate(reports) if label != "S" and "dit" not in want[label]]
+    quiet = [i for i in toggle if i not in toggling]
+    least = min(toggling, key=toggle.get)
+    most = max(quiet, key=toggle.get)
+    # And toggling runs pay alike: a sticky build in an A slot whose noise
+    # tops C's and D's is still far under the genuine runs' toggle.
+    largest = max(toggling, key=toggle.get)
+    if not toggle[least] >= toggle[largest] / 2:
+        fail(
+            f"{args.device}: run {least + 1} ({order[least]}) pays {fmt_ns(toggle[least])} a per-call toggle and "
+            f"run {largest + 1} ({order[largest]}) {fmt_ns(toggle[largest])}, under half: run {least + 1} is not "
+            f"the build its label names (S leaves DIT on): install the builds in the order {args.order}"
+        )
+    if not toggle[most] < toggle[least] / 2:
+        fail(
+            f"{args.device}: run {least + 1} ({order[least]}) pays {fmt_ns(toggle[least])} a per-call toggle and "
+            f"run {most + 1} ({order[most]}) {fmt_ns(toggle[most])}, not under half: one of them is not the build "
+            f"its label names (S leaves DIT on, C and D set none): install the builds in the order {args.order}"
+        )
+    out = os.path.abspath(args.out)
+    os.makedirs(out, exist_ok=True)
+    for i, ((_, rep, _), run) in enumerate(zip(reports, runs, strict=True)):
+        name = f"{rep.get('host') or args.device}-{run['start'].get('run_id', i)}"
+        with open(os.path.join(out, f"{name}.json"), "w") as f:
+            json.dump(rep, f, indent=1)
+            f.write("\n")
+        with open(os.path.join(out, f"{name}.jsonl"), "w") as f:
+            f.write("\n".join(run["lines"]) + "\n")
 
     lines = [f"### {args.device}", ""]
     dev = reports[0][1].get("device", {})
@@ -646,42 +737,70 @@ def cmd_devbench(args):
     lines += ctl_lines
     if not clean:
         lines.append("- **Not clean:** the control moved; rerun the matrix before reading it.")
+
+    # `rind` rows hold DIT; each `dit-per-call/` row repeats one without the
+    # guard, so it minus its held row in the same run is one toggle per call.
+    twins = [i for i in sorted(a) if i.startswith(DIT_PER_CALL) and is_rind(i) and i[len(DIT_PER_CALL) :] in a]
+    head = "| Row | A held | A per call | A per call - held | C per call / held |"
+    rule = "|---|---:|---:|---:|---:|"
+    if s is not None:
+        head += " S per call | S per call / A held |"
+        rule += "---:|---:|"
     lines += [
         "",
-        "A against C (per-call DIT toggle):",
+        "The per-call toggle (a `dit-per-call/` row against the held `rind` row it repeats; in C they should agree"
+        + ("; S's per-call row should meet A's held row" if s is not None else "")
+        + "):",
         "",
-        "| Row | A rind | A rind-dit-held | C rind | A - C | A held / C |",
-        "|---|---:|---:|---:|---:|---:|",
+        head,
+        rule,
     ]
-    a, c = first["A"], first["C"]
+    for twin in twins:
+        held = twin[len(DIT_PER_CALL) :]
+        row = f"| `{held}` | {fmt_ns(a[held])} | {fmt_ns(a[twin])} | {fmt_diff(a[twin], a[held])} | "
+        row += f"{c[twin] / c[held]:.3f} |" if twin in c and held in c else " |"
+        if s is not None:
+            row += f" {fmt_ns(s[twin])} | {s[twin] / a[held]:.3f} |" if twin in s else " | |"
+        lines.append(row)
+
+    lines += [
+        "",
+        "DIT's own cost on the instructions (held `rind` rows: A against C with the SHA-3 routines, B against D without):",
+        "",
+        "| Row | A | C | A - C | A / C | B | D | B / D |",
+        "|---|---:|---:|---:|---:|---:|---:|---:|",
+    ]
     for i in rind_ids(args.rows):
-        if i in c:
-            h = a.get(held(i))
+        if all(i in t for t in (a, b, c, d)):
             lines.append(
-                f"| `{i}` | {fmt_ns(a[i])} | {fmt_ns(h) if h else ''} | {fmt_ns(c[i])} | {fmt_ns(a[i] - c[i]) if a[i] >= c[i] else '-' + fmt_ns(c[i] - a[i])} | {f'{h / c[i]:.3f}' if h else ''} |"
+                f"| `{i}` | {fmt_ns(a[i])} | {fmt_ns(c[i])} | {fmt_diff(a[i], c[i])} | {a[i] / c[i]:.3f} | "
+                f"{fmt_ns(b[i])} | {fmt_ns(d[i])} | {b[i] / d[i]:.3f} |"
             )
     lines += [
         "",
-        "A against B, and C against D (the SHA-3 extension, with and without the toggle):",
+        "A against B, and C against D (the SHA-3 extension, with and without DIT):",
         "",
         "| Row | A | B | B / A | C | D | D / C |",
         "|---|---:|---:|---:|---:|---:|---:|",
     ]
-    b, d = first["B"], first["D"]
     for i in rind_ids(r"^(sha3-|shake|sha512|sha384|hmac-sha512|mldsa|mlkem|slhdsa)"):
-        if all(i in t for t in (b, c, d)):
+        if all(i in t for t in (a, b, c, d)):
             lines.append(
                 f"| `{i}` | {fmt_ns(a[i])} | {fmt_ns(b[i])} | {b[i] / a[i]:.3f} | {fmt_ns(c[i])} | {fmt_ns(d[i])} | {d[i] / c[i]:.3f} |"
             )
+    toggles = sorted(x for x in set(a) | set(c) if x.startswith(("dit-toggle/", DIT_PER_CALL + "dit-toggle/")))
     lines += [
         "",
-        "`dit-toggle/*` (one toggle with no work in A; in C they should agree):",
+        "`dit-toggle/*` (one toggle with no other work in A; in C, which makes no `hold-drop` row, the verify-empty rows should agree):",
         "",
-        "| Row | A | C |",
-        "|---|---:|---:|",
+        "| Row | A | C |" + (" S |" if s is not None else ""),
+        "|---|---:|---:|" + ("---:|" if s is not None else ""),
     ]
-    for i in sorted(x for x in a if x.startswith("dit-toggle/")):
-        lines.append(f"| `{i}` | {fmt_ns(a[i])} | {fmt_ns(c[i]) if i in c else ''} |")
+    for i in toggles:
+        row = f"| `{i}` | {fmt_ns(a[i]) if i in a else ''} | {fmt_ns(c[i]) if i in c else ''} |"
+        if s is not None:
+            row += f" {fmt_ns(s[i]) if i in s else ''} |"
+        lines.append(row)
     lines.append("")
     with open(os.path.join(out, "matrix.md"), "w") as f:
         f.write("\n".join(lines))
@@ -726,14 +845,18 @@ def main():
     p.add_argument("capture")
     p.add_argument("--out")
     p.add_argument("--device", required=True)
-    p.add_argument("--order", required=True, help="the builds in launch order, as A,B,C,D,A")
+    p.add_argument("--order", required=True, help="the builds in launch order, as A,B,C,D,S,A")
     p.add_argument(
-        "--denies", nargs="+", required=True, metavar="LABEL=ID+ID", help="each build's denied ids, as B=sha3"
+        "--denies",
+        nargs="+",
+        required=True,
+        metavar="LABEL=ID+ID",
+        help="each build's denied ids, as A= B=sha3 C=dit D=sha3+dit S= (S: sticky DIT)",
     )
     p.add_argument(
         "--rows",
         default=r"^(sha1|sha256|sha512|hmac|sha3|spake2plus|chacha20|xchacha20|md5)",
-        help="rind rows to read A against C on",
+        help="held rind rows to read A against C and B against D on (dit-per-call and dit-toggle rows never are)",
     )
     p.add_argument("--bound", type=float, default=1.02)
     p.add_argument("--wait-for", type=int, help="print how many runs have finished and exit")

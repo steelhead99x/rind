@@ -121,6 +121,7 @@ theorem kek_new_spec (h : RunsAesHw) (alg : Algorithm) (algorithm : cipher.Algor
     have ht := rind.spec.take_setSlice! (Std.Array.repeat 32#usize 0#u8).val key.val 0
       (by simp only [Slice.length] at hk; simp; omega)
     simp only [Nat.zero_add, List.take_zero, List.nil_append] at ht
+    rw [to_slice_mut_back_post, Array.from_slice_val _ _ (by rw [s2_post]; simp), s2_post]
     simp only [s_post2, s1_post, Slice.len_val, ht]
   · have hne : (Slice.len key != algorithm.key_len) = true := by
       simp only [bne_iff_ne, ne_eq]; intro he; apply hk; rw [← hlen, ← he]; simp

@@ -1,0 +1,176 @@
+#!/usr/bin/env python3
+"""Negative regressions for admin/vg-binding on the pinned VG checkout."""
+
+import pathlib
+import re
+import runpy
+import sys
+import tempfile
+import unittest
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+BINDING = runpy.run_path(str(ROOT / "admin/vg-binding"))
+IMPORTER = runpy.run_path(str(ROOT / "admin/import-vg"))
+
+
+class TestBinding(unittest.TestCase):
+    def test_unrelated_citation_same_contract(self):
+        filename = "VgP256.lean"
+        axiom = "vg_p256_verify_spec"
+        routine = "vg_ecdsa_p256_verify"
+        _, _, doc = next(a for a in BINDING["axioms"]("aarch64") if a[:2] == (axiom, filename))
+        required = BINDING["citation_locations"](VG)["aarch64"][routine]
+        where = f"Aarch64/{filename}'s {axiom}"
+        original = BINDING["links"](VG, IMPORTER["REV"], doc, where)
+        BINDING["check_citations"](where, routine, required, original)
+
+        wrong = doc.replace(
+            "Artifacts/EcdsaP256/AArch64.lean#L149",
+            "Artifacts/EcdsaP384/AArch64.lean#L84",
+        )
+        self.assertNotEqual(wrong, doc)
+        cited = BINDING["links"](VG, IMPORTER["REV"], wrong, where)
+        with self.assertRaisesRegex(SystemExit, "does not cite its registration or proof"):
+            BINDING["check_citations"](where, routine, required, cited)
+
+    def test_pcurve_variant_requires_its_own_artifact(self):
+        citations = BINDING["citation_locations"](VG)["x86_64"]
+        cases = (
+            ("vg_p256_public_key_spec", "vg_ec_p256_public_key_adx", "EcP256", 129, 125),
+            ("vg_p256_ecdh_spec", "vg_ecdh_p256_adx", "EcdhP256", 103, 99),
+            ("vg_p256_ecdh_spec", "vg_ecdh_p256_ifma", "EcdhP256", 94, 99),
+            ("vg_p256_verify_spec", "vg_ecdsa_p256_verify_adx", "EcdsaP256", 141, 137),
+            ("vg_p256_verify_spec", "vg_ecdsa_p256_verify_ifma", "EcdsaP256", 132, 137),
+            ("vg_p384_public_key_spec", "vg_ec_p384_public_key_adx", "EcP384", 129, 125),
+            ("vg_p384_verify_spec", "vg_ecdsa_p384_verify_adx", "EcdsaP384", 120, 116),
+        )
+        for axiom, routine, artifact, correct, baseline in cases:
+            with self.subTest(routine=routine):
+                _, file, doc = next(a for a in BINDING["axioms"]("x86_64") if a[0] == axiom)
+                where = f"{file}'s {axiom}"
+                path = f"Artifacts/{artifact}/X86_64.lean"
+                cited = BINDING["links"](VG, IMPORTER["REV"], doc, where)
+                BINDING["check_citations"](where, routine, citations[routine], cited)
+
+                wrong = doc.replace(f"{path}#L{correct}", f"{path}#L{baseline}")
+                self.assertNotEqual(wrong, doc)
+                cited = BINDING["links"](VG, IMPORTER["REV"], wrong, where)
+                with self.assertRaisesRegex(SystemExit, re.escape(f"{path}#L{correct}")):
+                    BINDING["check_citations"](where, routine, citations[routine], cited)
+
+    def test_encaps_h_citation_requires_the_h_wrapper(self):
+        routine = "vg_mlkem768_encaps_h_x2_sha3"
+        axiom = "vg_mlkem768_encaps_spec"
+        _, file, doc = next(a for a in BINDING["axioms"]("aarch64") if a[0] == axiom)
+        where = f"{file}'s {axiom}"
+        required = BINDING["citation_locations"](VG)["aarch64"][routine]
+        cited = BINDING["links"](VG, IMPORTER["REV"], doc, where)
+        BINDING["check_citations"](where, routine, required, cited)
+
+        path = "Proof/MlKem/AArch64/Scrub.lean"
+        wrong = doc.replace(f"{path}#L401", f"{path}#L361")
+        self.assertNotEqual(wrong, doc)
+        cited = BINDING["links"](VG, IMPORTER["REV"], wrong, where)
+        with self.assertRaisesRegex(SystemExit, re.escape(f"{path}#L401")):
+            BINDING["check_citations"](where, routine, required, cited)
+
+    def test_artifact_routine_requires_both_registration_and_proof_in_its_registry(self):
+        entries = BINDING["citation_locations"](VG)["x86_64"]
+        routine = "vg_x25519_exchange_ifma"
+        locations = entries[routine]
+        for path, line in locations:
+            with self.subTest(path=path):
+                with self.assertRaisesRegex(SystemExit, "registry entry needs an artifact and its proof"):
+                    BINDING["check_citations"]("X25519 exchange", routine, {(path, line)}, locations)
+
+    def test_generic_proof_or_backend_alone_cannot_bind_a_routine(self):
+        citations = BINDING["citation_locations"](VG)
+        cases = [
+            ("aarch64", "vg_pbkdf2_hmac_sha384_sha512", "vg_pbkdf2_hmac_sha384_sha512_spec",
+             "Proof/Variants/MdHash/AArch64.lean", "Artifacts/Pbkdf2Sha384/AArch64.lean"),
+            ("x86_64", "vg_chacha20_apply_avx2", "vg_chacha20_apply_avx2_spec",
+             "Proof/ChaCha20/X86_64/Scrub.lean", "Artifacts/ChaCha20/X86_64.lean"),
+            ("x86_64", "vg_mlkem768_keygen_avx512", "vg_mlkem768_keygen_avx512_ct",
+             "Proof/MlKem/X86_64/KemScrub.lean", "Artifacts/MlKem/X86_64.lean"),
+        ]
+        for arch, routine, axiom, only, missing in cases:
+            with self.subTest(routine=routine):
+                _, file, doc = next(a for a in BINDING["axioms"](arch) if a[0] == axiom)
+                where = f"{file}'s {axiom}"
+                required = citations[arch][routine]
+                cited = BINDING["links"](VG, IMPORTER["REV"], doc, where)
+                BINDING["check_citations"](where, routine, required, cited)
+                subset = {location for location in cited if location[0].endswith(only)}
+                self.assertTrue(subset)
+                with self.assertRaisesRegex(SystemExit, re.escape(missing)):
+                    BINDING["check_citations"](where, routine, required, subset)
+
+    def test_shared_registration_needs_the_right_variant(self):
+        routine = "vg_chacha20_apply_avx2"
+        axiom = routine + "_spec"
+        _, file, doc = next(a for a in BINDING["axioms"]("x86_64") if a[0] == axiom)
+        where = f"{file}'s {axiom}"
+        required = BINDING["citation_locations"](VG)["x86_64"][routine]
+        variant = "Proof/Variants/ChaCha20Xor/X86_64.lean"
+        wrong = doc.replace(variant + "#L11", variant + "#L15")
+        self.assertNotEqual(wrong, doc)
+        cited = BINDING["links"](VG, IMPORTER["REV"], wrong, where)
+        with self.assertRaisesRegex(SystemExit, re.escape(variant + "#L11")):
+            BINDING["check_citations"](where, routine, required, cited)
+
+    def test_leakage_doc_must_name_the_axioms_routine(self):
+        name = "vg_mlkem768_encaps_avx2_ct"
+        with self.assertRaisesRegex(SystemExit, "must have the form <routine>_ct"):
+            BINDING["leakage_binding"]("x86_64", name, ["vg_mlkem768_encaps_avx512"], name)
+
+    def test_printer_registration_needs_a_leakage_axiom(self):
+        registration = ("x86_64", "vg_mlkem768_encaps_avx2")
+        with self.assertRaisesRegex(SystemExit, "must have exactly one leakage axiom"):
+            BINDING["check_programs"]({}, {registration: "Cosim.ProgsX86_64.encapsAvx2"}, {})
+
+    def test_transitive_coverage_does_not_bind_root(self):
+        arch = "aarch64"
+        sha512 = "vg_sha512_compress_sha512"
+        roots = IMPORTER["ROOTS"][arch]
+        mine = BINDING["vendored"](arch)
+        calls = BINDING["vg_text"](VG, arch)
+        covered = set(roots) - BINDING["UNCOVERED"][arch].keys()
+        # The existing explicit exceptions are permitted without any binding.
+        BINDING["check_roots"](arch, roots, mine, covered)
+        covered.remove(sha512)
+        self.assertIn(sha512, BINDING["reach"](calls, covered))
+        with self.assertRaisesRegex(SystemExit, f"roots lack a direct binding: {sha512}"):
+            BINDING["check_roots"](arch, roots, mine, covered)
+
+    def test_swapped_compiled_programs(self):
+        path = pathlib.Path("Rind/Aarch64/VgChaCha20Poly1305Ct.lean")
+        module = ".".join(path.with_suffix("").parts)
+        seal = "vg_chacha20_poly1305_seal_sve2"
+        opened = "vg_chacha20_poly1305_open_sve2"
+        expected = {
+            (module, seal + "_ct"): ("aarch64", seal),
+            (module, opened + "_ct"): ("aarch64", opened),
+        }
+        proofs = ROOT / "proofs"
+        source = (proofs / path).read_text()
+        swapped, count = re.subn(
+            r"(?<=Cosim\.Progs\.chacha20Poly1305)(Seal|Open)(?=Sve2)",
+            lambda m: {"Seal": "Open", "Open": "Seal"}[m[0]],
+            source,
+        )
+        self.assertEqual(count, 2)
+        with tempfile.TemporaryDirectory(prefix="vg-swapped-", dir=ROOT / ".tmp") as tmp:
+            fixture = pathlib.Path(tmp)
+            target = fixture / path
+            target.parent.mkdir(parents=True)
+            target.write_text(swapped)
+            registrations, actual = BINDING["compiled_bindings"](fixture, [path])
+        with self.assertRaisesRegex(SystemExit, f"{seal}_ct asserts leakage of .*OpenSve2"):
+            BINDING["check_programs"](expected, registrations, actual)
+
+
+if __name__ == "__main__":
+    if len(sys.argv) != 2:
+        sys.exit("usage: admin/test-vg-binding <vg-checkout> (after admin/vg-binding)")
+    VG = pathlib.Path(sys.argv.pop()).resolve()
+    unittest.main()

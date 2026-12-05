@@ -101,6 +101,10 @@ fn unsigned(der: &[u8]) -> Option<(&[u8], &[u8])> {
 }
 
 /// `bytes` without its leading zeros.
+#[expect(
+    clippy::indexing_slicing,
+    reason = "the prefix length is counted from bytes itself"
+)]
 fn strip(bytes: &[u8]) -> &[u8] {
     let zeros = bytes.iter().take_while(|byte| **byte == 0).count();
     &bytes[zeros..]
@@ -221,6 +225,10 @@ impl Curve {
     /// uncompressed, compressed, or hybrid with a matching parity bit. aws-lc
     /// decodes infinity too, then refuses it as a key in
     /// `EC_KEY_set_public_key` and `EC_KEY_check_key`.
+    #[expect(
+        clippy::arithmetic_side_effects,
+        reason = "the built-in field width is at most 66 bytes"
+    )]
     pub(crate) fn has_point(&self, encoded: &[u8]) -> bool {
         let domain = self.domain();
         let len = domain.p.len();
@@ -228,7 +236,8 @@ impl Curve {
         match encoded {
             [form @ (0x04 | 0x06 | 0x07), coordinates @ ..] if coordinates.len() == 2 * len => {
                 let (x, y) = coordinates.split_at(len);
-                (*form == 0x04 || form & 1 == y[len - 1] & 1) && field.on_curve(x, y)
+                (*form == 0x04 || y.last().is_some_and(|last| form & 1 == last & 1))
+                    && field.on_curve(x, y)
             }
             [0x02 | 0x03, x @ ..] if x.len() == len => field.has_x(x),
             _ => false,
@@ -413,6 +422,14 @@ fn is_zero(byte: u8) -> u8 {
 /// 1 if `value`, big-endian of any length, is nonzero and below `bound`,
 /// else 0. Only the lengths pick what is read; no branch or index depends on
 /// `value`'s bytes.
+#[expect(
+    clippy::indexing_slicing,
+    reason = "successful subtraction of a positive offset gives an index strictly below the length"
+)]
+#[expect(
+    clippy::arithmetic_side_effects,
+    reason = "i is strictly below the maximum of two slice lengths"
+)]
 fn below(value: &[u8], bound: &[u8]) -> u8 {
     let byte = |bytes: &[u8], i: usize| bytes.len().checked_sub(i + 1).map_or(0, |at| bytes[at]);
     let mut borrow = 0u8;
@@ -440,6 +457,14 @@ const LIMBS: usize = 9;
 type Num = [u64; LIMBS];
 
 /// A big-endian value of at most `8 * LIMBS` significant bytes.
+#[expect(
+    clippy::indexing_slicing,
+    reason = "the input length check bounds i / 8 below LIMBS"
+)]
+#[expect(
+    clippy::arithmetic_side_effects,
+    reason = "the shift is at most 8 times 7"
+)]
 fn num(bytes: &[u8]) -> Option<Num> {
     let bytes = strip(bytes);
     if bytes.len() > 8 * LIMBS {
@@ -531,6 +556,14 @@ impl Field {
     }
 
     /// `a * b / R mod p`, for `a` and `b` below p.
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "j is in 1..LIMBS and both indexed arrays have at least LIMBS elements"
+    )]
+    #[expect(
+        clippy::arithmetic_side_effects,
+        reason = "one product plus two 64-bit addends fits u128 and each final carry is at most one"
+    )]
     fn mul(&self, a: &Num, b: &Num) -> Num {
         let mut t = [0u64; LIMBS + 2];
         for b in b {
@@ -589,6 +622,14 @@ impl Field {
     /// Whether some point has x-coordinate `x`: `x^3 + a x + b` is a square,
     /// by Euler's criterion. It is never zero, since these curves have prime
     /// order and so no point of order two, so either root's parity is there.
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "the bit bound keeps i / 64 below LIMBS"
+    )]
+    #[expect(
+        clippy::arithmetic_side_effects,
+        reason = "the built-in prime is odd and bit + 1 is at most 64 * LIMBS"
+    )]
     fn has_x(&self, x: &[u8]) -> bool {
         let Some(x) = self.element(x) else {
             return false;
@@ -639,8 +680,9 @@ pub(crate) fn canonical_ec_pkcs8(
             if hybrid && !curve.has_point(point) {
                 return None;
             }
-            let form = if hybrid { &[0x04][..] } else { &point[..1] };
-            let bits = der::secret_tlv(BIT_STRING, &[&[0], form, &point[1..]])?;
+            let (&form, coordinates) = point.split_first()?;
+            let form = [if hybrid { 0x04 } else { form }];
+            let bits = der::secret_tlv(BIT_STRING, &[&[0], &form, coordinates])?;
             Some(der::secret_tlv(0xa1, &[&bits])?)
         }
         None => None,

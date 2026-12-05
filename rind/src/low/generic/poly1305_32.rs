@@ -96,6 +96,10 @@ impl Poly1305 {
     /// The tag. Never inlined, so `admin/ct-vartime` can see that the only
     /// product here is five times a carry, not a widening multiply.
     #[inline(never)]
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "add_bytes retains only a partial block of fewer than 16 bytes"
+    )]
     pub(crate) fn finish(mut self) -> [u8; 16] {
         // The short last block's 1 goes after its bytes, not at bit 128.
         let mut block = [0u8; 16];
@@ -222,7 +226,7 @@ impl Blocks {
         Self {
             h: p.h,
             r,
-            s: [1, 2, 3, 4].map(|i| times5(r[i])),
+            s: [r[1], r[2], r[3], r[4]].map(times5),
             hibit,
         }
     }
@@ -486,6 +490,11 @@ fn times5(x: u32) -> u32 {
     }
 }
 
+#[expect(
+    clippy::indexing_slicing,
+    reason = "callers supply a 32-byte key at offsets up to 28 or a 16-byte block at offsets up to 12"
+)]
+#[expect(clippy::unwrap_used, reason = "the slice is exactly four bytes")]
 fn read32(bytes: &[u8], at: usize) -> u32 {
     u32::from_le_bytes(bytes[at..at + 4].try_into().unwrap())
 }
@@ -727,9 +736,10 @@ mod tests {
             let start = buf.as_ptr().addr().wrapping_neg() % 4 + i % 4;
             let msg = &mut buf[start..start + msg.len()];
             msg.copy_from_slice(&cases[i].1);
-            let msg = &*msg;
-            ct::secret_slice(key);
+            let mut key = *key;
+            ct::secret_slice(&mut key);
             ct::secret_slice(msg);
+            let (key, msg) = (&key, &*msg);
             let mut want = crate::low::generic::poly1305::Poly1305::new(key);
             want.add_bytes(msg);
             let want = ct::into_public(want.finish());

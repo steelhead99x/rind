@@ -133,9 +133,10 @@ macro_rules! MLD_AVX2_BACKEND_DATA_OFFSET_ZETAS {
 /// modulo Q = 8380417, maintaining constant-time execution for side-channel
 /// resistance. The transform operates in the ring R_Q = Z_Q[x]/(x^256 + 1).
 #[inline(never)]
-pub(crate) fn mldsa_intt(a: &mut [i32; 256], qdata: &[i32; 624]) {
-    assert!((a.as_mut_ptr() as usize).is_multiple_of(32));
-    assert!((qdata.as_ptr() as usize).is_multiple_of(32));
+pub(crate) fn mldsa_intt(
+    a: &mut crate::low::generic::mldsa_poly::MldsaPoly,
+    qdata: &super::mldsa::Coeffs<624>,
+) {
     // SAFETY: inline assembly. see [crate::low::inline_assembly_safety] for safety info.
     unsafe {
         core::arch::asm!(
@@ -3451,8 +3452,8 @@ pub(crate) fn mldsa_intt(a: &mut [i32; 256], qdata: &[i32; 624]) {
         Q!("    vmovdqa         " "[rdi + 384 + 32 * 3], ymm7"),
 
         Q!("    vzeroupper      " ),
-        inout("rdi") a.as_mut_ptr() => _,
-        inout("rsi") qdata.as_ptr() => _,
+        inout("rdi") a.0.as_mut_ptr() => _,
+        inout("rsi") qdata.0.as_ptr() => _,
         // clobbers
         out("zmm0") _,
         out("zmm1") _,
@@ -3479,11 +3480,12 @@ pub(crate) fn mldsa_intt(a: &mut [i32; 256], qdata: &[i32; 624]) {
 #[test]
 fn abi() {
     if !std::arch::is_x86_feature_detected!("avx2") {
+        crate::test::skipped("needs avx2");
         return;
     }
     crate::low::abi::call!(
         mldsa_intt,
-        &mut crate::low::abi::Aligned([0; 256]).0,
-        &crate::low::abi::Aligned([0; 624]).0
+        &mut crate::low::generic::mldsa_poly::MldsaPoly([0; 256]),
+        &super::mldsa::Coeffs([0; 624])
     );
 }

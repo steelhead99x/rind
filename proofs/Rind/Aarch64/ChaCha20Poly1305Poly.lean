@@ -276,8 +276,7 @@ theorem acc_step (h0 h1 h2 w0 w1 r0 r1 : BitVec 64) (a m : Nat) (hr0 : r0.toNat 
   rw [show limbs o'.1 o'.2.1 o'.2.2 = _ from limbs_mulOut o.1 o.2.1 o.2.2 r0 r1 b1 hr0 hr1]
   have e3 : limbs o.1 o.2.1 o.2.2 = limbs h0 h1 h2 + m + 2 ^ 128 := by rw [e1, ← hm]; ring
   rw [e3]
-  have hr : r0.toNat + 2 ^ 64 * r1.toNat < 2 ^ 124 := by omega
-  exact ⟨reduce_lt (by omega) hr, reduce_step _ _ _ _ ha⟩
+  exact reduce_block _ _ _ _ hlt (by have := w0.isLt; have := w1.isLt; omega) (by omega) ha
 
 /-! ## The blocks on rind's model -/
 

@@ -617,6 +617,33 @@ mod test {
         }
     }
 
+    /// `sig`, then it with a bit flipped, with a commitment that encodes no
+    /// point canonically, with `S + L` (which still fits in 256 bits), and
+    /// with `S` all ones.
+    fn mutations(sig: [u8; 64], round: usize) -> Vec<[u8; 64]> {
+        let bit = round * 37 % 512;
+        let mut flipped = sig;
+        flipped[bit / 8] ^= 1 << (bit % 8);
+        let mut non_canonical = sig;
+        non_canonical[..31].fill(0xff);
+        non_canonical[0] = 0xed + (round % 19) as u8;
+        non_canonical[31] = 0x7f;
+        let s = util::little_endian_to_u64x4(sig[32..].try_into().unwrap());
+        let mut sum = [0u64; 4];
+        let mut carry = false;
+        for i in 0..4 {
+            let (a, c1) = s[i].overflowing_add(ORDER[i]);
+            let (b, c2) = a.overflowing_add(carry as u64);
+            sum[i] = b;
+            carry = c1 | c2;
+        }
+        let mut s_plus_l = sig;
+        s_plus_l[32..].copy_from_slice(&util::u64x4_to_little_endian(&sum));
+        let mut ones = sig;
+        ones[32..].fill(0xff);
+        vec![sig, flipped, non_canonical, s_plus_l, ones]
+    }
+
     /// On a CPU with AVX-512 IFMA, VG's key pairs, signatures, and verdicts
     /// against rind's own, for seeds, messages across SHA-512's block
     /// boundaries, and signatures valid, with a bit flipped, with a
@@ -626,6 +653,7 @@ mod test {
     fn ifma_matches_rind() {
         let _entry = low::Entry::new_public();
         if low::Curve25519Ifma::check().is_none() {
+            crate::test::skipped("needs Curve25519Ifma");
             return;
         }
         let mut rng = TestRng::new(202611171);
@@ -645,32 +673,7 @@ mod test {
             let Path::Rind(point) = &rind.verifying_key.path else {
                 unreachable!()
             };
-            let mut sigs = vec![sig];
-            let bit = round * 37 % 512;
-            let mut flipped = sig;
-            flipped[bit / 8] ^= 1 << (bit % 8);
-            sigs.push(flipped);
-            let mut non_canonical = sig;
-            non_canonical[..31].fill(0xff);
-            non_canonical[0] = 0xed + (round % 19) as u8;
-            non_canonical[31] = 0x7f;
-            sigs.push(non_canonical);
-            // `S + L`, which still fits in 256 bits, and all ones.
-            let mut s_plus_l = sig;
-            let s = util::little_endian_to_u64x4(sig[32..].try_into().unwrap());
-            let mut sum = [0u64; 4];
-            let mut carry = false;
-            for i in 0..4 {
-                let (a, c1) = s[i].overflowing_add(ORDER[i]);
-                let (b, c2) = a.overflowing_add(carry as u64);
-                sum[i] = b;
-                carry = c1 | c2;
-            }
-            s_plus_l[32..].copy_from_slice(&util::u64x4_to_little_endian(&sum));
-            sigs.push(s_plus_l);
-            let mut ones = sig;
-            ones[32..].fill(0xff);
-            sigs.push(ones);
+            let sigs = mutations(sig, round);
             for (i, sig) in sigs.iter().enumerate() {
                 assert_eq!(
                     vk.verify(sig, &msg).is_ok(),
@@ -690,6 +693,7 @@ mod test {
     fn avx_ifma_matches_rind() {
         let _entry = low::Entry::new_public();
         if low::Curve25519Ifma::check().is_some() || low::Curve25519AvxIfma::check().is_none() {
+            crate::test::skipped("needs Curve25519AvxIfma without Curve25519Ifma");
             return;
         }
         let mut rng = TestRng::new(202611181);
@@ -703,19 +707,7 @@ mod test {
             let Path::Rind(point) = &rind.verifying_key.path else {
                 unreachable!()
             };
-            let mut sigs = vec![sig];
-            let bit = round * 37 % 512;
-            let mut flipped = sig;
-            flipped[bit / 8] ^= 1 << (bit % 8);
-            sigs.push(flipped);
-            let mut non_canonical = sig;
-            non_canonical[..31].fill(0xff);
-            non_canonical[0] = 0xed + (round % 19) as u8;
-            non_canonical[31] = 0x7f;
-            sigs.push(non_canonical);
-            let mut ones = sig;
-            ones[32..].fill(0xff);
-            sigs.push(ones);
+            let sigs = mutations(sig, round);
             for (i, sig) in sigs.iter().enumerate() {
                 assert_eq!(
                     vk.verify(sig, &msg).is_ok(),

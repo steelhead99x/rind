@@ -671,10 +671,10 @@ mod tests {
     fn paths_match_generic() {
         let (ssse3, avx, avx2) = (HaveSsse3::check(), HaveAvx::check(), HaveAvx2::check());
         let sha = HaveSha256::check();
-        let blocks: Vec<u8> = (0..5 * 64u32)
+        let mut blocks: Vec<u8> = (0..5 * 64u32)
             .map(|i| (i.wrapping_mul(0x9e3779b9) >> 24) as u8)
             .collect();
-        ct::secret_slice(&blocks);
+        ct::secret_slice(&mut blocks);
         for n in 0..=5 {
             let mut wanted = START;
             let blocks = &blocks[..n * 64];
@@ -713,6 +713,7 @@ mod tests {
     #[test]
     fn finish_matches_generic() {
         let Some(token) = HaveSha256::check() else {
+            crate::test::skipped("needs HaveSha256");
             return;
         };
         let bytes: Vec<u8> = (0..4 * 64u32)
@@ -738,6 +739,7 @@ mod tests {
     #[test]
     fn abi() {
         let Some(token) = HaveSha256::check() else {
+            crate::test::skipped("needs HaveSha256");
             return;
         };
         let message = [0x5a; 2 * 64 + 60];

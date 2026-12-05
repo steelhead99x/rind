@@ -344,6 +344,7 @@ mod tests {
     fn setup_matches_vale() {
         let (Some(token), Some(hw)) = (HaveAvxMovbeForAesGcm::check(), HaveAesHardware::check())
         else {
+            crate::test::skipped("needs HaveAvxMovbeForAesGcm and HaveAesHardware");
             return;
         };
         let mut rng = Rng(1);
