@@ -6,7 +6,7 @@ With `ec = 1`, `EVP_PKEY_fromdata` under `provider=rind` fails, as it does under
 
 ## Plan
 
-Decided 2026-12-05 (owner, multiple choice): ✅ turn [steelhead99x/rind#421](https://github.com/steelhead99x/rind/issues/421) into its own quest, failing the import for a name `Curve::from_name` does not resolve, matching the default provider's error behaviour. The default provider fails the import only for names outside its own table, so names it resolves but rind cannot back keep the deferred refusal `rind-openssl/src/ec.rs` documents at `import`.
+Decided 2026-12-05 (owner, multiple choice): ✅ turn [steelhead99x/rind#421](https://github.com/steelhead99x/rind/issues/421) into its own quest, failing the import for a name `Curve::from_name` does not resolve, matching the default provider's error behaviour. The default provider fails the import only for names outside its own table, so names it resolves but rind cannot back keep the deferred refusal `rind-openssl/src/ec.rs` documents at `import`. Decided 2026-12-05 (owner, multiple choice, on [steelhead99x/rind#422](https://github.com/steelhead99x/rind/pull/422)): ✅ match the default provider, failing only names outside OpenSSL's curve table (rejected: failing every name `Curve::from_name` does not resolve, which after #420 includes `secp256k1`, an import the default provider accepts).
 
 Start after [steelhead99x/rind#420](https://github.com/steelhead99x/rind/pull/420) lands: it narrows `Curve::from_name` to the names the default provider resolves for P-256, P-384, and P-521, and this edits the same `group` path.
 
