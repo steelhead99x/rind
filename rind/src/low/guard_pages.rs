@@ -13,8 +13,9 @@ use crate::{constant_time, digest, hmac};
 /// each short-message threshold below it.
 const MAX_LEN: usize = 1100;
 
-/// AES-GCM's 512-bit VAES kernel starts at 2048 bytes; these cover its
-/// threshold, a stride past it, and the tails.
+/// AES-GCM's 512-bit VAES kernel starts at 2048 bytes on Intel and Zen 4;
+/// these cover that threshold, a stride past it, and the tails. Zen 5's, at
+/// 512 bytes, and a 256-byte stride past it fall within `MAX_LEN`.
 const LONG_AEAD_LENS: core::ops::RangeInclusive<usize> = 2000..=2600;
 
 /// Start offsets for the placement just after the leading guard page. The

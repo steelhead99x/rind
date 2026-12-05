@@ -225,7 +225,10 @@ mod tests {
 
     #[test]
     fn matches_portable() {
-        let Some(_) = HaveSsse3::check() else { return };
+        let Some(_) = HaveSsse3::check() else {
+            crate::test::skipped("needs HaveSsse3");
+            return;
+        };
         // SAFETY: SSSE3 checked above.
         assert_matches_portable(|x, y, out| unsafe { compress(x, y, out) });
     }

@@ -127,6 +127,7 @@ pub(crate) fn mldsa_poly_use_hint_32(a: &mut [i32; 256], h: &[i32; 256]) {
 #[test]
 fn abi() {
     if !std::arch::is_x86_feature_detected!("avx2") {
+        crate::test::skipped("needs avx2");
         return;
     }
     crate::low::abi::call!(

@@ -187,6 +187,42 @@ impl quic::PacketKey for ModulePacketKey {
         Ok(plain)
     }
 
+    // draft-ietf-quic-multipath-11, whose methods noq calls for every packet.
+    // Path 0's nonce is the single-path one, so it seals through the module's
+    // TLS 1.3 IV construction as `encrypt_in_place` does. That construction
+    // counts a 64-bit sequence under the IV and cannot form another path's
+    // nonce, so sealing on any other path is refused rather than done with a
+    // nonce built outside the module. Opening takes any path's nonce.
+    fn encrypt_in_place_for_path(
+        &self,
+        path_id: u32,
+        packet_number: u64,
+        header: &[u8],
+        payload: &mut [u8],
+    ) -> Result<quic::Tag, Error> {
+        if path_id != 0 {
+            return Err(Error::EncryptError);
+        }
+        self.encrypt_in_place(packet_number, header, payload)
+    }
+
+    fn decrypt_in_place_for_path<'a>(
+        &self,
+        path_id: u32,
+        packet_number: u64,
+        header: &[u8],
+        payload: &'a mut [u8],
+    ) -> Result<&'a [u8], Error> {
+        let nonce = module::Nonce::assume_unique_for_key(
+            Nonce::for_path(path_id, &self.iv, packet_number).0,
+        );
+        let plain = self
+            .opener
+            .open_in_place(nonce, header, payload)
+            .map_err(|_| Error::DecryptError)?;
+        Ok(plain)
+    }
+
     fn tag_len(&self) -> usize {
         TAG_LEN
     }
@@ -229,6 +265,41 @@ impl quic::PacketKey for PacketKey {
         payload: &'a mut [u8],
     ) -> Result<&'a [u8], Error> {
         let nonce = aead::Nonce::assume_unique_for_key(Nonce::new(&self.iv, packet_number).0);
+        let plain = self
+            .key
+            .open_in_place(nonce, header, payload)
+            .map_err(|_| Error::DecryptError)?;
+        Ok(plain)
+    }
+
+    // draft-ietf-quic-multipath-11: the nonce is the IV XOR the big-endian
+    // path id and packet number. rustls's defaults return an error, and noq
+    // calls these on every packet.
+    fn encrypt_in_place_for_path(
+        &self,
+        path_id: u32,
+        packet_number: u64,
+        header: &[u8],
+        payload: &mut [u8],
+    ) -> Result<quic::Tag, Error> {
+        let nonce =
+            aead::Nonce::assume_unique_for_key(Nonce::for_path(path_id, &self.iv, packet_number).0);
+        let tag = self
+            .key
+            .seal_in_place_separate_tag(nonce, header, payload)
+            .map_err(|_| Error::EncryptError)?;
+        Ok(quic::Tag::from(tag.as_ref()))
+    }
+
+    fn decrypt_in_place_for_path<'a>(
+        &self,
+        path_id: u32,
+        packet_number: u64,
+        header: &[u8],
+        payload: &'a mut [u8],
+    ) -> Result<&'a [u8], Error> {
+        let nonce =
+            aead::Nonce::assume_unique_for_key(Nonce::for_path(path_id, &self.iv, packet_number).0);
         let plain = self
             .key
             .open_in_place(nonce, header, payload)
@@ -342,6 +413,8 @@ const TAG_LEN: usize = 16;
 
 #[cfg(test)]
 mod tests {
+    use alloc::vec::Vec;
+
     use rustls::Side;
     use rustls::SupportedCipherSuite;
     use rustls::quic::{Algorithm as _, DirectionalKeys, Keys, Version};
@@ -526,6 +599,74 @@ mod tests {
             assert!(open(8, b"header", &sealed).is_err());
             assert!(open(7, b"headex", &sealed).is_err());
             assert!(open(7, b"header", &sealed[..TAG_LEN - 1]).is_err());
+
+            // Under `fips` the AES-GCM suites seal in the module, on path 0
+            // only, and refuse a packet number already sealed.
+            if cfg!(feature = "fips")
+                && suite.suite() != rustls::CipherSuite::TLS13_CHACHA20_POLY1305_SHA256
+            {
+                let mut other_path = b"payload".to_vec();
+                assert!(
+                    keys.packet
+                        .encrypt_in_place_for_path(3, 8, b"header", &mut other_path)
+                        .is_err()
+                );
+                let mut path_zero = b"payload".to_vec();
+                let tag = keys
+                    .packet
+                    .encrypt_in_place_for_path(0, 8, b"header", &mut path_zero)
+                    .unwrap();
+                path_zero.extend_from_slice(tag.as_ref());
+                assert_eq!(open(8, b"header", &path_zero).unwrap(), b"payload");
+                continue;
+            }
+
+            // Path id 0 is the single-path nonce. Any other id, packet
+            // number, header, or a short tag does not open.
+            let mut on_path = b"payload".to_vec();
+            let path_tag = keys
+                .packet
+                .encrypt_in_place_for_path(3, 7, b"header", &mut on_path)
+                .unwrap();
+            on_path.extend_from_slice(path_tag.as_ref());
+            let mut single = b"payload".to_vec();
+            let single_tag = keys
+                .packet
+                .encrypt_in_place(7, b"header", &mut single)
+                .unwrap();
+            single.extend_from_slice(single_tag.as_ref());
+            let mut path_zero = b"payload".to_vec();
+            let zero_tag = keys
+                .packet
+                .encrypt_in_place_for_path(0, 7, b"header", &mut path_zero)
+                .unwrap();
+            path_zero.extend_from_slice(zero_tag.as_ref());
+            assert_eq!(path_zero, single);
+            assert_ne!(on_path, single);
+            let open_path = |path_id, packet_number, header: &[u8], sealed: &[u8]| {
+                let mut sealed = sealed.to_vec();
+                let plain = keys.packet.decrypt_in_place_for_path(
+                    path_id,
+                    packet_number,
+                    header,
+                    &mut sealed,
+                );
+                plain.map(<[u8]>::to_vec)
+            };
+            assert_eq!(open_path(3, 7, b"header", &on_path).unwrap(), b"payload");
+            let mut empty = Vec::new();
+            let empty_tag = keys
+                .packet
+                .encrypt_in_place_for_path(3, 1, b"header", &mut empty)
+                .unwrap();
+            empty.extend_from_slice(empty_tag.as_ref());
+            assert_eq!(open_path(3, 1, b"header", &empty).unwrap(), b"");
+            assert!(open_path(0, 7, b"header", &on_path).is_err());
+            assert!(open_path(4, 7, b"header", &on_path).is_err());
+            assert!(open_path(3, 8, b"header", &on_path).is_err());
+            assert!(open_path(3, 7, b"headex", &on_path).is_err());
+            assert!(open_path(3, 7, b"header", &on_path[..TAG_LEN - 1]).is_err());
+            assert!(open_path(3, 7, b"header", &[]).is_err());
         }
     }
 }

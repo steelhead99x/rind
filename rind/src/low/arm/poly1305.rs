@@ -17,6 +17,11 @@ impl Poly1305 {
     pub(crate) fn new(key: &[u8; 32]) -> Self {
         match HaveNeon::check() {
             Some(token) => Self::Neon(Poly1305Neon::new(key, token)),
+            // ARMv7-A and ARMv7-R without NEON keep HACL*. BearSSL records
+            // Cortex-A and Cortex-R 32-bit to 64-bit products as constant
+            // time. Whether 26-bit limbs in `u32`s would be faster here is
+            // not measured. ChaCha20's setup links libcrux-hacl-rs and
+            // libcrux-macros on this backend either way.
             None => Self::Portable(Hacl::new(key)),
         }
     }
@@ -51,6 +56,7 @@ mod tests {
     #[test]
     fn neon_matches_portable() {
         let Some(token) = HaveNeon::check() else {
+            crate::test::skipped("needs HaveNeon");
             return;
         };
         let key: [u8; 32] = core::array::from_fn(|i| 0xa5 ^ (i as u8).wrapping_mul(29));

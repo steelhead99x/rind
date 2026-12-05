@@ -92,14 +92,26 @@ fn jwt() -> Result<(), Box<dyn Error>> {
 
 /// rustls's aws-lc-rs provider, with rustls-webpki's aws-lc-rs verifier, over X25519MLKEM768.
 fn tls_handshake() -> Result<(), Box<dyn Error>> {
+    use rustls::crypto::aws_lc_rs::kx_group::{X25519, X25519MLKEM768};
+
+    tls_handshake_with(&rustls::version::TLS13, X25519MLKEM768)?;
+    // TLS 1.2 derives its keys with `tls_prf`, through RFC 7627's extended
+    // master secret.
+    tls_handshake_with(&rustls::version::TLS12, X25519)
+}
+
+fn tls_handshake_with(
+    version: &'static rustls::SupportedProtocolVersion,
+    group: &'static dyn rustls::crypto::SupportedKxGroup,
+) -> Result<(), Box<dyn Error>> {
     use std::io::{Read, Write};
 
     use rustls::crypto::CryptoProvider;
-    use rustls::crypto::aws_lc_rs::{default_provider, kx_group::X25519MLKEM768};
+    use rustls::crypto::aws_lc_rs::default_provider;
     use rustls::{ClientConnection, ServerConnection};
 
     let provider = Arc::new(CryptoProvider {
-        kx_groups: vec![X25519MLKEM768],
+        kx_groups: vec![group],
         ..default_provider()
     });
     let cert = rcgen::generate_simple_self_signed(["localhost".to_owned()])?;
@@ -107,11 +119,11 @@ fn tls_handshake() -> Result<(), Box<dyn Error>> {
     let mut roots = RootCertStore::empty();
     roots.add(cert.cert.der().clone())?;
     let client_config = rustls::ClientConfig::builder_with_provider(provider.clone())
-        .with_safe_default_protocol_versions()?
+        .with_protocol_versions(&[version])?
         .with_root_certificates(roots)
         .with_no_client_auth();
     let server_config = rustls::ServerConfig::builder_with_provider(provider)
-        .with_safe_default_protocol_versions()?
+        .with_protocol_versions(&[version])?
         .with_no_client_auth()
         .with_single_cert(vec![cert.cert.der().clone()], key.into())?;
     let mut client = ClientConnection::new(Arc::new(client_config), "localhost".try_into()?)?;
@@ -132,18 +144,25 @@ fn tls_handshake() -> Result<(), Box<dyn Error>> {
     if client.is_handshaking() || server.is_handshaking() {
         return Err("TLS handshake did not complete".into());
     }
-    let group = client
+    if client.protocol_version() != Some(version.version) {
+        return Err(format!("negotiated {:?}", client.protocol_version()).into());
+    }
+    let negotiated = client
         .negotiated_key_exchange_group()
         .ok_or("no key exchange")?;
-    if group.name() != X25519MLKEM768.name() {
-        return Err(format!("negotiated {:?}", group.name()).into());
+    if negotiated.name() != group.name() {
+        return Err(format!("negotiated {:?}", negotiated.name()).into());
     }
     let mut received = [0; 4];
     server.reader().read_exact(&mut received)?;
     if &received != b"ping" {
         return Err("TLS application data changed in transit".into());
     }
-    println!("rustls aws-lc-rs provider handshake over X25519MLKEM768 completed on rind");
+    println!(
+        "rustls aws-lc-rs provider {:?} handshake over {:?} completed on rind",
+        version.version,
+        group.name()
+    );
     Ok(())
 }
 

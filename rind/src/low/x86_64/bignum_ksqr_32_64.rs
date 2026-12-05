@@ -1095,6 +1095,7 @@ pub(crate) fn bignum_ksqr_32_64(z: &mut [u64], x: &[u64], t: &mut [u64; 72]) {
 fn abi() {
     if !(std::arch::is_x86_feature_detected!("adx") && std::arch::is_x86_feature_detected!("bmi2"))
     {
+        crate::test::skipped("needs adx and bmi2");
         return;
     }
     crate::low::abi::call!(

@@ -203,7 +203,8 @@ opaque low.x86_64.aes_gcm_vg.LazyVgKey.wipe
   : low.x86_64.aes_gcm_vg.LazyVgKey → Result low.x86_64.aes_gcm_vg.LazyVgKey
 
 opaque low.x86_64.aes_gcm_vg.LazyVgKey.get
-  : low.x86_64.aes_gcm_vg.LazyVgKey → low.x86_64.aes.HwKey → Result low.x86_64.aes_gcm_vg.VgKey
+  : low.x86_64.aes_gcm_vg.LazyVgKey → low.x86_64.aes.HwKey →
+    Result (Option low.x86_64.aes_gcm_vg.VgKey)
 
 opaque low.x86_64.aes_gcm_vg.VgKey.seal
   : low.x86_64.aes_gcm_vg.VgKey → Std.Array U8 12#usize → Slice U8 → Slice U8 →
@@ -217,26 +218,26 @@ opaque low.x86_64.aes_gcm_vg.VgKey.open
 opaque low.generic.zeroise.zeroise_value {T : Type} (ZeroableInst : low.generic.zeroise.Zeroable T) :
   T → Result T
 
-/-! ChaCha20-Poly1305's routines: pyca/verified-garbage's AVX-512 IFMA seal
-and open, behind one wrapper each, whose contracts
+/-! ChaCha20-Poly1305's routines: pyca/verified-garbage's AVX-512 IFMA or AVX2
+seal and open, behind one wrapper each, whose contracts
 `Rind.X86_64.VgChaCha20Poly1305` restates; aws-lc's
 one-pass seal and open, behind their Rust wrapper, whose contract
 `Rind.X86_64.ChaCha20Poly1305`'s `OnePass` states as a hypothesis; and the
 separate passes CPUs without SSE4.1 run, which no theorem is about. -/
 
-opaque low.x86_64.cpu.HaveIfmaForVgChaCha20Poly1305.check_seal
-  : Std.Usize → Result (Option low.x86_64.cpu.HaveIfmaForVgChaCha20Poly1305)
+opaque low.x86_64.cpu.HaveVgChaCha20Poly1305.check_seal
+  : Std.Usize → Result (Option low.x86_64.cpu.HaveVgChaCha20Poly1305)
 
-opaque low.x86_64.cpu.HaveIfmaForVgChaCha20Poly1305.check_open
-  : Std.Usize → Result (Option low.x86_64.cpu.HaveIfmaForVgChaCha20Poly1305)
+opaque low.x86_64.cpu.HaveVgChaCha20Poly1305.check_open
+  : Std.Usize → Result (Option low.x86_64.cpu.HaveVgChaCha20Poly1305)
 
-opaque low.x86_64.chacha20poly1305.seal_ifma
-  : low.x86_64.cpu.HaveIfmaForVgChaCha20Poly1305 → Std.Array Std.U8 32#usize →
+opaque low.x86_64.chacha20poly1305.seal_vg
+  : low.x86_64.cpu.HaveVgChaCha20Poly1305 → Std.Array Std.U8 32#usize →
     Std.Array Std.U8 12#usize → Slice Std.U8 → Slice Std.U8 →
     Result ((Std.Array Std.U8 16#usize) × (Slice Std.U8))
 
-opaque low.x86_64.chacha20poly1305.open_ifma
-  : low.x86_64.cpu.HaveIfmaForVgChaCha20Poly1305 → Std.Array Std.U8 32#usize →
+opaque low.x86_64.chacha20poly1305.open_vg
+  : low.x86_64.cpu.HaveVgChaCha20Poly1305 → Std.Array Std.U8 32#usize →
     Std.Array Std.U8 12#usize → Slice Std.U8 → Slice Std.U8 → Std.Array Std.U8 16#usize →
     Result (Bool × (Slice Std.U8))
 
@@ -515,6 +516,11 @@ opaque low.x86_64.cpu.HaveAvx512ForAesGcm.Insts.CoreCloneClone.clone
 
 opaque low.x86_64.cpu.HaveVaesAvx2ForAesGcm.avx_movbe
   : low.x86_64.cpu.HaveVaesAvx2ForAesGcm → Result low.x86_64.cpu.HaveAvxMovbeForAesGcm
+
+/-- The message length from which `GhashTableAvx512::new`'s key runs
+BoringSSL's 512-bit kernel, read from the CPU. -/
+opaque low.x86_64.cpu.HaveAvx512ForAesGcm.kernel_minimum
+  : low.x86_64.cpu.HaveAvx512ForAesGcm → Result Std.Usize
 
 opaque low.x86_64.cpu.HaveSsse3.check : Result (Option low.x86_64.cpu.HaveSsse3)
 

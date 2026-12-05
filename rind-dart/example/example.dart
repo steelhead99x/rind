@@ -4,7 +4,9 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:rind/ecdsa.dart' as ecdsa;
+import 'package:rind/ed25519.dart' as ed25519;
 import 'package:rind/rind.dart';
+import 'package:rind/rsa.dart' as rsa;
 
 void main() {
   final key = Uint8List(32);
@@ -16,11 +18,39 @@ void main() {
   final sealed = aead.seal(nonce, utf8.encode('hello'));
   print(utf8.decode(aead.open(nonce, sealed)));
 
-  final pair = ecdsa.KeyPair.generate(ecdsa.SigningAlgorithm.p256Sha256Asn1);
-  final signature = pair.sign(utf8.encode('hello'));
+  final message = utf8.encode('hello');
+
+  final ecdsaPair = ecdsa.KeyPair.generate(
+    ecdsa.SigningAlgorithm.p256Sha256Asn1,
+  );
+  final signature = ecdsaPair.sign(message);
   final verifier = ecdsa.PublicKey(
     ecdsa.VerificationAlgorithm.p256Sha256Asn1,
-    pair.publicKey.bytes,
+    ecdsaPair.publicKey.bytes,
   );
-  verifier.verify(utf8.encode('hello'), signature);
+  verifier.verify(message, signature);
+
+  final ed25519Pair = ed25519.KeyPair.generate();
+  ed25519.PublicKey(
+    ed25519Pair.publicKey.bytes,
+  ).verify(message, ed25519Pair.sign(message));
+
+  // An RSA public key verifies with any algorithm whose modulus floor it
+  // meets.
+  final rsaPair = rsa.KeyPair.generate(rsa.KeySize.rsa2048);
+  rsa.PublicKey(rsaPair.publicKey.bytes).verify(
+    rsa.VerificationAlgorithm.pssSha256,
+    message,
+    rsaPair.sign(rsa.SigningAlgorithm.pssSha256, message),
+  );
+
+  final oaep = rsa.DecryptingKey.generate(
+    rsa.OaepAlgorithm.sha256,
+    rsa.KeySize.rsa2048,
+  );
+  final ciphertext = rsa.EncryptingKey.fromSpki(
+    rsa.OaepAlgorithm.sha256,
+    oaep.publicKey.toSpki(),
+  ).encrypt(message);
+  print(utf8.decode(oaep.decrypt(ciphertext)));
 }

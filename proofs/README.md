@@ -1682,7 +1682,7 @@ equation with half-size scalars, both of which `admin/prove` also writes for
 aarch64. On x86_64 these assume `NoCurveIfma`, that the CPU lacks AVX-512
 IFMA, and `ed25519_public_key_new` also assumes `NoAvxIfma`, since a loaded
 public key verifies on the re-encoded AVX-IFMA routines where the CPU has
-them, which no proof covers yet:
+them, which no proof covers yet. On aarch64, wide cores run the proven `_alt` point routines and narrow cores (Cortex-A72, Cortex-A76, and Neoverse N1) run the `_narrow` schedules, which these theorems do not cover:
 
 - `ed25519_generate`: the key pair's seed is the 32 drawn bytes, and a failed
   draw is refused;
@@ -1693,14 +1693,14 @@ them, which no proof covers yet:
   of the message under the seed;
 - `ed25519_key_pair_public_key`: the public key's bytes are RFC 8032's public
   key of the seed;
-- `ed25519_public_key_new`: a public key is refused unless it is 32 bytes,
-  refused if its low 255 bits are one of libsodium's seven small-order
+- `ed25519_public_key_new` (x86_64): a public key is refused unless it is 32
+  bytes, refused if its low 255 bits are one of libsodium's seven small-order
   y-coordinates, refused unless it encodes a point of the group, and
   otherwise its `verify` accepts exactly the signatures `ed25519Verifies`
   accepts with that point: 64 bytes, S below L, and R the encoding of SB - kA,
   for k the hash reduced mod L, rind's cofactorless check;
-- `ed25519_key_pair_verify`: a key pair's public key verifies the same way,
-  with its point the base point times its secret scalar.
+- `ed25519_key_pair_verify` (x86_64): a key pair's public key verifies the
+  same way, with its point the base point times its secret scalar.
 
 The spec, in `Rind/Ed25519.lean`, is RFC 8032 over HOL Light's
 `edwards25519_group`, whose multiplication and power transliterate HOL Light's
@@ -2047,7 +2047,8 @@ tag's prefix is compared through `ct_equal`. They refuse an empty IV, one of
 `WrongLength`, leaving the buffer as it was (`check_gcm_iv_spec`,
 `check_gcm_lengths_eq`), and the 96-bit path's theorems and the `gcm::Key`
 theorems above both state the same refusal of AAD and messages.
-The AVX-512 tier's messages below 2 KB, which run rind's by-16 AES-CTR and
+The AVX-512 tier's messages below the key's `kernel_from` (2 KB on Intel and
+Zen 4, 512 bytes on Zen 5), which run rind's by-16 AES-CTR and
 GHASH from 256 bytes and by-8 below that, are proven in
 `Rind/X86_64/AesGcmAvx512.lean`, over `Rind/X86_64/AesGcmModel.lean`'s hand
 model of `_cipher_avx512`, `Counter512`, `GhashTableAvx512::add`, `_mul16`,
@@ -2061,10 +2062,10 @@ and `_mul_tail`:
   `_mul_tail`'s sum of descending key powers;
 - `avx512_add_spec` (`Rind/X86_64/GhashAvx512.lean`):
   `GhashTableAvx512::add` is the same Horner rule, 16 blocks a step;
-- `cipher_avx512_tier`: `cipher` on the tier, below 2 KB, is the same, by-16
+- `cipher_avx512_tier`: `cipher` on the tier, below `kernel_from`, is the same, by-16
   from 256 bytes and by-8 below (`by8_spec_of`, by-8 over any table whose
   `Ghash::add` is the Horner rule, `GhashOf`);
-- `tagged_from_avx512_spec`: `tagged_from` on the tier, below 2 KB, is
+- `tagged_from_avx512_spec`: `tagged_from` on the tier, below `kernel_from`, is
   `tagged_from_spec`'s ciphertext and tag.
 
 They take the tier's key powers as hypotheses: `Avx512Powers`, that
@@ -2072,7 +2073,7 @@ They take the tier's key powers as hypotheses: `Avx512Powers`, that
 PCLMULQDQ table `from_powers` builds from them. BoringSSL's
 `gcm_init_vpclmulqdq_avx512` sets both up, and
 [the VAES quest](/quest/m4/verified/aes-gcm-x86-vaes.md) proves it, the
-kernels the tier runs from 2 KB, and the tier's seals and opens. Toward it,
+kernels the tier runs from `kernel_from`, and the tier's seals and opens. Toward it,
 `Rind/S2nGcmAe.lean` proves s2n-bignum's SP 800-38D, `common/gcm.ml`, Vale's:
 GCTR from any counter block is `gctr_encrypt_LE`'s blocks (`gctr_eq`), and
 `gcm_ae` and `gcm_ad` with a 96-bit IV and whole blocks are `gcm_encrypt_LE`
@@ -2343,21 +2344,26 @@ statics are built wholly by quoted code.
 `admin/prove` translates the portable backend too, under `--cfg
 rind_portable`, the cfg CI's portable jobs build with, on x86_64, into
 `Rind/Portable/`: the hash, HMAC, KDF, and header-protection paths, down to
-the SHA-2 block functions, RSA verification, down to `low::generic`'s word
-routines and Montgomery products, and the SHA-3 sponge, down to the Keccak-f
-above. None of
-that Rust picks by CPU, and Aeneas's `usize` is either width, so the
-theorems hold on every target the backend builds for, but RSA's on 32-bit
-limbs, which most 32-bit targets run and the translation, on x86_64, leaves
-out, and the two SHA-2 bodies 32-bit microcontrollers run instead, which
+the SHA-2 block functions and the SHA-3 sponge, down to the Keccak-f
+above. None of that Rust picks by CPU, and Aeneas's `usize` is either width, so the theorems hold on
+every target the backend builds for, but the two SHA-2 bodies 32-bit
+microcontrollers run instead, which
 [the next section](#32-bit-microcontrollers) proves. The
 x86_64 proofs of SHA-256's padding, the SHA-512 family, HMAC's keyed states,
-the digest, HMAC, HKDF, and PBKDF2 APIs, ChaCha20 header protection, the
-SHA-3 sponge, and RSA verification are written for it with the target
-renamed, as for aarch64, over what differs. RSA's lose the sections marked as x86_64's
-alone, its AVX-512 IFMA public operation and pyca/verified-garbage's
-`R² mod n`, which this backend never runs, and gain the lines marked as the
-portable backend's in their place:
+the digest, HMAC, HKDF, and PBKDF2 APIs, ChaCha20 header protection, and the
+SHA-3 sponge are written for it with the target renamed, as for aarch64, over what differs.
+
+RSA verification has no proof here for now. Its Montgomery products' row
+`mul_add` issues four products a block before their carry chain, which
+measured portable RSA at 0.78 to 0.93 of aws-lc's C time against 0.85 to 0.97
+for the one-limb loop, and `Mont.lean`'s `mul_add_spec` covers only that
+loop. So `Mont.lean`, `Bignum.lean`, and `RsaMont.lean`, below, are parked in
+`proofs/parked/Rind/Portable/`, outside the `Rind` library's glob, which no
+build reads, and `admin/prove` no longer writes the x86_64 RSA verification
+proofs to `Rind/Portable/` (they lost the sections marked as x86_64's alone
+and gained the lines marked as the portable backend's).
+[Its quest](/quest/m4/verified/rsa-verify-portable-four-product.md) reproves
+`mul_add` over the blocks and brings them back:
 
 - `Rind/Portable/Sha256Compress.lean` and `Rind/Portable/Sha512Compress.lean`:
   SHA-256's and SHA-512's block functions, `low::generic::sha256` and
@@ -2376,16 +2382,16 @@ portable backend's in their place:
   constant-time compares behind `hmac::verify` and `pbkdf2::Secret::verify`,
   Rust here, read through raw pointers and `black_box`, so modelled by hand
   and proven, where x86_64 and aarch64 take HOL Light's theorems as axioms.
-- `Rind/Portable/Mont.lean`: `low::generic::mont`'s routines on 64-bit
+- `parked/Rind/Portable/Mont.lean`, parked: `low::generic::mont`'s routines on 64-bit
   limbs, each against `Nat` arithmetic: CIOS's interleaved loop, the
   schoolbook passes and Karatsuba's split of products and squares, with
   their scratch bounds as recursive functions checked at 128 limbs, and
   `redc`'s reduction with its final conditional subtraction.
-- `Rind/Portable/RsaMont.lean`: `mont_mul` and `mont_sqr` return
+- `parked/Rind/Portable/RsaMont.lean`, parked: `mont_mul` and `mont_sqr` return
   `MontResult` at every width to 128 words, so `mont_products` discharges
   the `MontProducts` hypothesis RSA's theorems take, and `Runs`, the entry
   checks, in place of x86_64's CPU checks.
-- `Rind/Portable/Bignum.lean`: `low::generic::bignum`'s comparison, bit
+- `parked/Rind/Portable/Bignum.lean`, parked: `low::generic::bignum`'s comparison, bit
   length, and `-n⁻¹ mod 2^64` by Newton's iteration, proven in the shapes of
   x86_64's s2n-bignum axioms.
 
@@ -2409,8 +2415,8 @@ these quests prove its code, whose proofs then run on this translation:
 - P-256, P-384, and P-521: [armv7's NIST curves](/quest/m5/verified-armv7/nist-curves.md),
   whose point arithmetic `low/generic/limb64.rs` builds again over
   fiat-crypto's 64-bit field and scalar arithmetic;
-- RSA: [signing](/quest/m4/verified/rsa-sign.md), over the products
-  verification's proof runs on here, and
+- RSA: [verification over the four-product `mul_add`](/quest/m4/verified/rsa-verify-portable-four-product.md),
+  [signing](/quest/m4/verified/rsa-sign.md), over the same products, and
   [verification on 32-bit limbs](/quest/m5/verified/rsa-portable-limb32.md);
 - SHA-1: `low::generic::sha1`, the block function `Sha1Blocks` stands for
   here, in [SHA-1's quest](/quest/m5/verified/sha1.md);
@@ -2642,11 +2648,14 @@ beyond Lean's own.
   transliterated, and its proof that it is `Rind/Spec.lean`'s.
 - `admin/prove` copies the other `Rind/X86_64/` models and proofs to
   `Rind/Aarch64/` with the target renamed, and the hash, KDF,
-  header-protection, SHA-3 and SHAKE, and RSA verification ones to
-  `Rind/Portable/`.
-- `Rind/Portable/{TypesExternal,FunsExternal,Compare,Sha256Compress,Sha512Compress,Sha512Entry,ShaBlocks,CtEqual,Mont,RsaMont,Bignum}.lean`:
+  header-protection, and SHA-3 and SHAKE ones to `Rind/Portable/`.
+- `Rind/Portable/{TypesExternal,FunsExternal,Compare,Sha256Compress,Sha512Compress,Sha512Entry,ShaBlocks,CtEqual}.lean`:
   the portable backend's opaque items, its compares' hand model, and its own
   proofs, which [the portable backend](#the-portable-backend) describes.
+- `parked/Rind/Portable/{Mont,RsaMont,Bignum}.lean`: the portable backend's
+  RSA verification proofs, which no build reads until
+  [their quest](/quest/m4/verified/rsa-verify-portable-four-product.md)
+  reproves them.
 - `admin/prove` copies the portable backend's hash, HMAC, and
   header-protection files to `Rind/Mcu/` with the namespace renamed.
   `Rind/Mcu/{TypesExternal,FunsExternal,Sha256IramModel,Sha256Iram,Sha512Rolled,Sha512Entry,ShaBlocks,HashAxioms,Axioms}.lean`:

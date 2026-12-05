@@ -30,8 +30,9 @@ env:
   # release can build a tag older than this workflow.
   CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: -Clink-arg=/Brepro
   CARGO_TARGET_AARCH64_PC_WINDOWS_MSVC_RUSTFLAGS: -Clink-arg=/Brepro
-  # The dev shell's, which the tests and `just ci` use.
-  MATURIN_VERSION: "1.15.0"
+  # Builds every wheel and the sdist. The dev shell's nixpkgs maturin, which
+  # the local tests use, can trail it.
+  MATURIN_VERSION: "1.16.0"
 
 jobs:
   wheel:
@@ -53,24 +54,27 @@ jobs:
             target: armv7-unknown-linux-gnueabihf
             manylinux: "2014"
             test: true
-            container: python:3.11-slim-bookworm
+            container: python:3.11-slim-bookworm@sha256:ef56ae98435cc40d8a27020b0b32a9941515acd5840f0fba34858bb34dd362d1
             platform: linux/arm/v7
             # Cortex-A15 has NEON but no ARMv8 crypto extension: rind uses
             # its NEON paths and portable AES, GHASH, SHA1, and SHA256.
             cpu: cortex-a15
-            # cryptography has an armv7 wheel, but its cffi dependency does not.
+            # cryptography has an armv7 wheel, but its cffi dependency does not,
+            # and neither do the mypy pin's librt and ast-serialize, so the
+            # other rows run stubtest.
             pyca: "0"
+            mypy: "0"
           - os: ubuntu-latest
             target: x86_64-unknown-linux-musl
             manylinux: musllinux_1_2
             test: true
-            container: python:3.11-alpine
+            container: python:3.11-alpine@sha256:7fbad8e4652eae0186429a6f26cf5b23e27e8c6fd7ac4d0cfd7a6988cdeea1e1
             platform: linux/amd64
           - os: ubuntu-24.04-arm
             target: aarch64-unknown-linux-musl
             manylinux: musllinux_1_2
             test: true
-            container: python:3.11-alpine
+            container: python:3.11-alpine@sha256:7fbad8e4652eae0186429a6f26cf5b23e27e8c6fd7ac4d0cfd7a6988cdeea1e1
             platform: linux/arm64
           - os: macos-latest
             target: aarch64-apple-darwin
@@ -81,9 +85,9 @@ jobs:
           - os: windows-11-arm
             target: aarch64-pc-windows-msvc
             test: true
-            # pyca/cryptography's last Windows on Arm wheel, 46.0.3, lacks
-            # ML-KEM, so the comparisons against it run on the other runners.
-            tests: "test_[rw]*.py"
+            # The cryptography pin has no Windows on Arm wheel, so the
+            # comparisons against it run on the other runners.
+            pyca: "0"
 
     runs-on: ${{ matrix.os }}
     steps:
@@ -150,11 +154,14 @@ jobs:
         if: matrix.test && !matrix.container
         shell: bash
         env:
-          TESTS: ${{ matrix.tests || 'test*.py' }}
+          PYRIND_TEST_PYCA: ${{ matrix.pyca || '1' }}
         run: |
-          python -m pip install --only-binary :all: cryptography mypy
+          python -m pip install --only-binary :all: mypy==2.4.1
+          if [ "$PYRIND_TEST_PYCA" != 0 ]; then
+            python -m pip install --only-binary :all: cryptography==50.0.2
+          fi
           python -m pip install --no-index --find-links dist pyrind
-          python -m unittest discover --start-directory rind-python/tests --pattern "$TESTS"
+          python -m unittest discover --start-directory rind-python/tests
           python -m mypy.stubtest pyrind
 
       - name: Install qemu-user's binfmt handlers
@@ -170,13 +177,16 @@ jobs:
           TEST_PLATFORM: ${{ matrix.platform }}
           QEMU_CPU: ${{ matrix.cpu }}
           PYRIND_TEST_PYCA: ${{ matrix.pyca || '1' }}
+          PYRIND_TEST_MYPY: ${{ matrix.mypy || '1' }}
         run: |
           docker run --rm --interactive --platform "$TEST_PLATFORM" \
-            --env QEMU_CPU --env PYRIND_TEST_PYCA \
+            --env QEMU_CPU --env PYRIND_TEST_PYCA --env PYRIND_TEST_MYPY \
             --volume "$PWD:/work" --workdir /work "$TEST_CONTAINER" sh -es <<'SH'
-          python -m pip install --only-binary :all: mypy
+          if [ "$PYRIND_TEST_MYPY" != 0 ]; then
+            python -m pip install --only-binary :all: mypy==2.4.1
+          fi
           if [ "$PYRIND_TEST_PYCA" != 0 ]; then
-            python -m pip install --only-binary :all: cryptography
+            python -m pip install --only-binary :all: cryptography==50.0.2
           fi
           python -m pip install --no-index --find-links dist pyrind
           if [ -n "$QEMU_CPU" ]; then
@@ -194,7 +204,9 @@ jobs:
           PY
           fi
           python -m unittest discover --start-directory rind-python/tests
-          python -m mypy.stubtest pyrind
+          if [ "$PYRIND_TEST_MYPY" != 0 ]; then
+            python -m mypy.stubtest pyrind
+          fi
           SH
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

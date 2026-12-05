@@ -63,13 +63,13 @@ the old backend's feature in otherwise the same command.
    cargo tree --target all -i rustls -f '{p} {f}' --depth 0
    ```
 
-   The patch cannot serve aws-lc-rs's `fips` feature, or rustls with both
-   `aws_lc_rs` (or its alias `aws-lc-rs`) and `tls12`, which needs
-   aws-lc-rs's TLS 1.2 PRF ([the TLS 1.2 PRF issue]). rustls enables both by
-   default, and Cargo never turns off a feature a dependency enables. Count
-   `tls12` as enabled where the project will move to rind-rustls, which
-   enables it by default as MIGRATING.md's rustls routes do, unless the
-   project drops TLS 1.2.
+   The patch cannot serve aws-lc-rs's `fips` feature, or, until a released
+   rind-aws-lc-rs offers aws-lc-rs's TLS 1.2 PRF (`tls_prf`; 1.0.3 does
+   not), rustls with both `aws_lc_rs` (or its alias `aws-lc-rs`) and
+   `tls12`. rustls enables both by default, and Cargo never turns off a
+   feature a dependency enables. Count `tls12` as enabled where the project
+   will move to rind-rustls, which enables it by default as MIGRATING.md's
+   rustls routes do, unless the project drops TLS 1.2.
 
 2. Find the release targets: the targets the project's CI, whatever runs it,
    builds for release, including Docker images' platforms, and any
@@ -96,7 +96,8 @@ Stop here, before changing anything, if a dependency in what ships hard-wires
 a ring older than 0.17, or in a library, which cannot patch for its users,
 any ring or aws-lc-rs; if MIGRATING.md lists a crate in the tree as
 Unsupported; if the tree needs the aws-lc-rs patch while it enables
-aws-lc-rs's `fips`, or both rustls's `aws_lc_rs` and `tls12`; or if the
+aws-lc-rs's `fips`, or, while no released rind-aws-lc-rs offers `tls_prf`,
+both rustls's `aws_lc_rs` and `tls12`; or if the
 project calls an item rind lacks: for ring's API, one [rind-ring's README]
 leaves out, and for aws-lc-rs's, one [rind-aws-lc-rs's README] leaves out.
 MIGRATING.md on `main` may name items not yet released, which count as
@@ -272,4 +273,3 @@ Ask the user, and do each only if they agree:
 [MIGRATING.md]: https://raw.githubusercontent.com/kixel-ai/rind/main/MIGRATING.md
 [rind-ring's README]: https://raw.githubusercontent.com/kixel-ai/rind/main/rind-ring/README.md
 [rind-aws-lc-rs's README]: https://raw.githubusercontent.com/kixel-ai/rind/main/rind-aws-lc-rs/README.md
-[the TLS 1.2 PRF issue]: https://github.com/kixel-ai/rind/issues/1363

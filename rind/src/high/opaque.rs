@@ -24,7 +24,7 @@ use super::oprf::{
 };
 use super::{digest, hkdf, hmac};
 use crate::error::{Error, KeyFormatError};
-use crate::low::{Entry, Zeroable, ZeroableRef, ct, ct_equal, zeroise_value};
+use crate::low::{Entry, Zeroable, ZeroableRef, ct, ct_copy, ct_equal, zeroise_value};
 use crate::mid::argon2::{Cost, argon2id};
 use crate::mid::hash_to_curve::Xmd;
 use crate::mid::rng::{RandomSource, SystemRandom};
@@ -737,6 +737,67 @@ impl ServerSetup {
         self.parts(l).2
     }
 
+    /// The record to pass [`Self::login`] for an account that has none:
+    /// RFC 9807 6.3.2.2's fake record, with this setup's fake public key and
+    /// a zero envelope. Each login draws its masking key afresh.
+    ///
+    /// It decodes its public key as [`RegistrationRecord::new`] decodes a
+    /// stored record's, so building it takes the same work as loading one.
+    /// Fetch the stored record so that the fetch itself does not reveal
+    /// whether the account exists, such as by the same query and cache path
+    /// for both. Never store this record: its bytes hold no masking key, and
+    /// [`RegistrationRecord::new`] would load them as a registered
+    /// account's. A lookup that returns bytes on a miss too can load either
+    /// record through [`Self::load_record`] instead.
+    pub fn fake_record(&self) -> RegistrationRecord {
+        let _entry = Entry::new_secret();
+        let suite = self.suite();
+        with_ake!(suite, G => {
+            let l = G::LENS;
+            let mut bytes: Bytes<MAX_RECORD> = Bytes::zeroed(l.record());
+            bytes.as_mut().split_at_mut(l.npk).0.copy_from_slice(self.fake_public_key(l));
+            // The setup's fake key always decodes; this matches `new`'s work.
+            check_record::<G>(bytes.as_ref()).expect("the setup's fake public key decodes");
+            RegistrationRecord::with(suite, bytes, 0)
+        })
+    }
+
+    /// Loads the record to pass [`Self::login`] from a lookup that returns
+    /// `bytes` of a record's length whether or not the account exists, and
+    /// `registered`, whether it does, without branching on `registered`.
+    ///
+    /// For a registered account it is [`RegistrationRecord::new`]'s record
+    /// from `bytes`; otherwise it is [`Self::fake_record`], and `bytes`, such
+    /// as a placeholder row the same lookup returns on a miss, is ignored.
+    /// Both take the same steps, so a server whose lookup hides presence can
+    /// load either through this one call, keeping `registered` secret.
+    ///
+    /// `bytes` of the wrong length is refused with [`Error::KeyRejected`],
+    /// as is a registered record whose client public key does not decode.
+    /// The selected client public key is treated as public, as
+    /// [`Self::login`] treats it: decoding a valid key takes the same steps
+    /// whichever key it is.
+    pub fn load_record(&self, bytes: &[u8], registered: bool) -> Result<RegistrationRecord, Error> {
+        let _entry = Entry::new_secret();
+        let suite = self.suite();
+        with_ake!(suite, G => {
+            let l = G::LENS;
+            check_len(bytes, l.record())?;
+            let registered = ct::into_secret(u8::from(registered));
+            let mut selected = [0u8; MAX_RECORD];
+            selected.split_at_mut(l.record()).0.copy_from_slice(bytes);
+            let mut fake = [0u8; MAX_RECORD];
+            fake.split_at_mut(l.npk).0.copy_from_slice(self.fake_public_key(l));
+            ct_copy(registered != 0, &mut selected, &fake);
+            // Which key was selected is not secret, only whether the account
+            // exists; `respond` decodes the key as public data too.
+            ct::public_slice(selected.split_at(l.npk).0);
+            let selected: Bytes<MAX_RECORD> = concat(&[selected.split_at(l.record()).0]);
+            check_record::<G>(selected.as_ref())?;
+            Ok(RegistrationRecord::with(suite, selected, registered))
+        })
+    }
+
     /// Answers a client's registration request for the account
     /// `credential_identifier`, by RFC 9807 5.2.2's
     /// `CreateRegistrationResponse`.
@@ -781,13 +842,14 @@ impl ServerSetup {
     /// `GenerateKE2`, returning the state that checks its KE3 and the KE2 to
     /// send it.
     ///
-    /// An unregistered account, whose [`Credential::record`] is `None`, gets
-    /// RFC 9807 6.3.2.2's fake record: this setup's fake public key, a random
-    /// masking key, and a zero envelope. Its KE2 takes the same steps as a
-    /// registered one's, and no client that cannot guess a password tells
-    /// the two apart; its login then fails at [`ServerLogin::finish`]. The
-    /// caller must look the record up in a way that does not reveal whether
-    /// the account has one, such as the same query and cache path for both.
+    /// An unregistered account takes [`Self::fake_record`], whose masking
+    /// key this login draws at random, as RFC 9807 6.3.2.2's fake record's
+    /// is. Its KE2 takes the same steps as a registered one's, branching on
+    /// nothing that tells them apart, and no client that cannot guess a
+    /// password tells the two apart; its login then fails at
+    /// [`ServerLogin::finish`]. The caller must look the record up in a way
+    /// that does not reveal whether the account has one, such as the same
+    /// query and cache path for both.
     ///
     /// A KE1 or record for another suite is refused with
     /// [`Error::Unsupported`], and a session whose context or identities are
@@ -810,7 +872,7 @@ impl ServerSetup {
         rng: &mut dyn RandomSource,
     ) -> Result<(ServerLogin, Ke2), Error> {
         let suite = self.suite();
-        if ke1.suite() != suite || credential.record.is_some_and(|r| r.suite() != suite) {
+        if ke1.suite() != suite || credential.record.suite() != suite {
             return Err(Error::Unsupported);
         }
         session.check()?;
@@ -825,23 +887,19 @@ impl ServerSetup {
         rng: &mut dyn RandomSource,
     ) -> Result<(ServerLogin, Ke2), Error> {
         let l = G::LENS;
-        // Both paths draw the fake masking key, so neither takes longer.
+        let record = credential.record;
+        let (client_public_key, rest) = record.as_ref().split_at(l.npk);
+        let (stored_masking_key, envelope) = rest.split_at(l.nh);
+        // Every login draws a fake masking key and keeps it only for a fake
+        // record, without a branch, so the two take the same steps.
         let mut fake_masking_key = [0u8; MAX_HASH];
         rng.fill(first_nh_mut::<G>(&mut fake_masking_key))?;
-        ct::secret_slice(&fake_masking_key);
-        let record: Bytes<MAX_RECORD> = match credential.record {
-            Some(record) => concat(&[record.as_ref()]),
-            None => concat(&[
-                self.fake_public_key(l),
-                first_nh::<G>(&fake_masking_key),
-                &[0; NN],
-                first_nh::<G>(&[0; MAX_HASH]),
-            ]),
-        };
-        let (client_public_key, rest) = record.as_ref().split_at(l.npk);
-        let (masking_key, envelope) = rest.split_at(l.nh);
-        // A stored record's masking key hides whether its account exists.
-        ct::secret_slice(masking_key);
+        let mut masking_key = [0u8; MAX_HASH];
+        first_nh_mut::<G>(&mut masking_key).copy_from_slice(stored_masking_key);
+        ct_copy(record.registered != 0, &mut masking_key, &fake_masking_key);
+        // The masking key hides whether the account exists.
+        ct::secret_slice(&masking_key);
+        let masking_key = first_nh::<G>(&masking_key);
 
         // RFC 9807 6.3.2.2's `CreateCredentialResponse`.
         let ke1 = ke1.as_ref();
@@ -897,7 +955,7 @@ impl ServerSetup {
                 suite: ZeroableRef::new(self.suite()),
                 expected_client_mac: concat(&[expected_client_mac.as_ref()]),
                 session_key: keys.session_key.0.clone(),
-                registered: credential.record.is_some(),
+                registered: record.registered,
             },
             Ke2(Message {
                 suite: self.suite(),
@@ -923,16 +981,17 @@ impl fmt::Debug for ServerSetup {
     }
 }
 
-/// The account a login is for: the identifier its registration used and, if
-/// it registered, its record.
+/// The account a login is for: the identifier its registration used and its
+/// record, or the setup's fake record if it has none.
 #[derive(Clone, Copy, Debug)]
 pub struct Credential<'a> {
     /// The account's `credential_identifier`, unique to it, such as its
     /// user name.
     pub identifier: &'a [u8],
-    /// The account's record, or `None` for an unknown account, which gets a
-    /// fake response.
-    pub record: Option<&'a RegistrationRecord>,
+    /// The account's record, or [`ServerSetup::fake_record`] for an unknown
+    /// account, which gets a fake response. [`ServerSetup::load_record`]
+    /// loads either from one lookup without branching on which.
+    pub record: &'a RegistrationRecord,
 }
 
 /// A client's state between its registration request and the server's
@@ -1056,13 +1115,7 @@ fn store<G: Ake>(
         &nonce,
         auth_tag.as_ref(),
     ]));
-    Ok((
-        RegistrationRecord {
-            suite: ZeroableRef::new(suite),
-            bytes: record,
-        },
-        keys.export_key,
-    ))
+    Ok((RegistrationRecord::with(suite, record, 1), keys.export_key))
 }
 
 impl Drop for ClientRegistration {
@@ -1276,11 +1329,11 @@ pub struct ServerLogin {
     suite: ZeroableRef<Suite>,
     expected_client_mac: Bytes<MAX_HASH>,
     session_key: Bytes<MAX_HASH>,
-    /// Whether the account had a record. A fake record's key is only secret
-    /// while the setup's fake public key has no known private part, which
-    /// [`ServerSetup::from_bytes`] cannot check, so an unknown account never
-    /// gets a session key whatever the KE3 says.
-    registered: bool,
+    /// [`RegistrationRecord`]'s `registered`. A fake record's key is only
+    /// secret while the setup's fake public key has no known private part,
+    /// which [`ServerSetup::from_bytes`] cannot check, so an unknown account
+    /// never gets a session key whatever the KE3 says.
+    registered: u8,
 }
 
 impl ServerLogin {
@@ -1298,11 +1351,12 @@ impl ServerLogin {
         if ke3.suite() != self.suite() {
             return Err(Error::Unsupported);
         }
-        // The MAC is compared on both paths, so an unknown account takes as long.
-        let mac_ok = ct::into_public(ct_equal(ke3.as_ref(), self.expected_client_mac.as_ref()));
-        match mac_ok && self.registered {
-            true => Ok(SessionKey(self.session_key.clone())),
-            false => Err(Error::BadSignature),
+        // Only the verdict is public: a KE3 that verifies for an unknown
+        // account fails as a wrong one does.
+        let mac_ok = ct_equal(ke3.as_ref(), self.expected_client_mac.as_ref());
+        match ct::into_public(u8::from(mac_ok) & self.registered) {
+            1 => Ok(SessionKey(self.session_key.clone())),
+            _ => Err(Error::BadSignature),
         }
     }
 
@@ -1485,6 +1539,10 @@ message!(
 pub struct RegistrationRecord {
     suite: ZeroableRef<Suite>,
     bytes: Bytes<MAX_RECORD>,
+    /// 1 if the account exists, and 0 for [`ServerSetup::fake_record`]'s.
+    /// Secret, so that no login branches on it, and a `u8` rather than a
+    /// `bool`, whose niche would carry it into an enclosing enum's tag.
+    registered: u8,
 }
 
 impl RegistrationRecord {
@@ -1494,10 +1552,15 @@ impl RegistrationRecord {
     pub fn new(suite: &'static Suite, bytes: &[u8]) -> Result<Self, Error> {
         let _entry = Entry::new_secret();
         with_ake!(suite, G => check_record::<G>(bytes))?;
-        Ok(Self {
+        Ok(Self::with(suite, concat(&[bytes]), 1))
+    }
+
+    fn with(suite: &'static Suite, bytes: Bytes<MAX_RECORD>, registered: u8) -> Self {
+        Self {
             suite: ZeroableRef::new(suite),
-            bytes: concat(&[bytes]),
-        })
+            bytes,
+            registered: ct::into_secret(registered),
+        }
     }
 
     /// Returns the record's suite.

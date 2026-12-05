@@ -48,7 +48,7 @@ Decision rule, by which the work is taken or refused: take the whole of it if st
 
 ## Waiting
 
-- steelhead99x: choose which hosts to measure first and which can read energy without root. Check with `ls /sys/class/powercap`, `powermetrics --samplers cpu_power` (needs sudo) and `vcgencmd pmic_read_adc`. For each host that cannot read energy: (A) leave energy out of that host's rows; (B) a one-time udev rule or sysctl relaxation on the host; (C) an external wall meter. Recommendation: A, since steps 1 to 3 need no energy and a missing column is recorded as such, with B only on the hosts where the measurement is most wanted.
+- steelhead99x: choose which hosts to measure first (the 24-core Arrow Lake laptop, a second x86 machine, an Apple-silicon Mac, a Raspberry Pi 5, and a Raspberry Pi 4 are available) and which can read energy without root. Check with `ls /sys/class/powercap`, `powermetrics --samplers cpu_power` (needs sudo) and `vcgencmd pmic_read_adc`. For each host that cannot read energy: (A) leave energy out of that host's rows; (B) a one-time udev rule or sysctl relaxation on the host; (C) an external wall meter. Recommendation: A, since steps 1 to 3 need no energy and a missing column is recorded as such, with B only on the hosts where the measurement is most wanted.
 - Maintainer: once step 6 has a recommendation from the measurements, whether the report may carry a row measured under `shared` load, and whether it gains an energy column.
   - Publish `shared` rows with their label (Recommended) - a `shared` row is published with its label and the host's recorded state, and energy is added only where measured; the contributor's lean, to be confirmed against the data
   - Publish only `quiet` rows - loaded runs stay diagnostic

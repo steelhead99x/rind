@@ -534,6 +534,7 @@ mod tests {
     /// Runs an ACVP hash set: its messages, its Monte Carlo test, and, under
     /// SLOW_TESTS, its messages of 1 to 8 GiB.
     fn acvp_hash(name: &str, algorithm: &'static Algorithm) {
+        let mut left_out = 0;
         for group in acvp(name) {
             for test in group.tests() {
                 let len = test.int("len") / 8;
@@ -558,10 +559,15 @@ mod tests {
                         }
                         assert_eq!(ctx.finish().as_ref(), test.hex("md"));
                     }
-                    "LDT" => {}
+                    "LDT" => left_out += 1,
                     other => panic!("unexpected test type {other}"),
                 }
             }
+        }
+        if left_out > 0 {
+            skipped(&format!(
+                "{name}'s {left_out} large-message tests without SLOW_TESTS"
+            ));
         }
     }
 
@@ -912,6 +918,8 @@ mod tests {
                     },
                 );
             }
+        } else {
+            skipped("the SHA-1, SHA-2, and SHA-3 Monte Carlo files without SLOW_TESTS");
         }
     }
 }

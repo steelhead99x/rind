@@ -30,6 +30,10 @@
 - Breaking: RSA's SHA-1 algorithms and modulus floors below 2048 bits move
   from `package:rind/legacy.dart` to `package:rind/rsa_legacy.dart`,
   imported `as rsa` beside `package:rind/rsa.dart`.
+- `AgreementPublicKey.bytes` and `EncapsulationKey.bytes` return a new copy
+  on each read, so changing a list one returned leaves the key as it was.
+  An agreement private key and an ML-KEM decapsulation key each return the
+  same `publicKey` every time it is read.
 
 | 0.1 | 0.2 |
 |---|---|

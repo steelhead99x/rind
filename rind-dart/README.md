@@ -73,6 +73,11 @@ rustup target add aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios
 rustup target add aarch64-apple-darwin x86_64-apple-darwin
 ```
 
+Each build hook output folder keeps its own cargo target directory. To share
+one between builds, such as several apps', name it with the
+`cargo_target_dir` user-define beside `build_from_source`, as a path relative
+to that `pubspec.yaml`.
+
 ### macOS builds
 
 Any macOS build that targets x86_64 needs `build_from_source: true` and the
@@ -139,6 +144,16 @@ void main() {
     message,
     rsaPair.sign(rsa.SigningAlgorithm.pssSha256, message),
   );
+
+  final oaep = rsa.DecryptingKey.generate(
+    rsa.OaepAlgorithm.sha256,
+    rsa.KeySize.rsa2048,
+  );
+  final ciphertext = rsa.EncryptingKey.fromSpki(
+    rsa.OaepAlgorithm.sha256,
+    oaep.publicKey.toSpki(),
+  ).encrypt(message);
+  print(utf8.decode(oaep.decrypt(ciphertext)));
 }
 ```
 

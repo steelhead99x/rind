@@ -194,9 +194,18 @@ macro_rules! run {
         let (Ok(theirs_ke1), Ok(ours_ke1)) = (theirs_ke1, ours_ke1) else {
             return;
         };
+        // `load_record` loads the same record from the same bytes as `new`
+        // or `fake_record` would.
+        let fake = ours.fake_record();
+        let loaded = ours.load_record(&record, input.registered).unwrap();
+        let expected = match input.registered {
+            true => &ours_record,
+            false => &fake,
+        };
+        assert_eq!(loaded.as_ref(), expected.as_ref());
         let credential = Credential {
             identifier,
-            record: input.registered.then_some(&ours_record),
+            record: &loaded,
         };
         let ours_login = ours.login(&ours_ke1, &credential, &session);
         if session_refused(&session) {
