@@ -203,7 +203,7 @@ Not timed on `nixos`: full handshake, X25519, every logical CPU, resumed handsha
 | RSA-2048 public key load, SPKI | - | - | - | - | - | - | - | - |
 | RSA-2048 key pair load, PKCS#8 | - | - | - | - | - | - | - | - |
 | ML-KEM-768 key generation | 9.15 µs ✓ | 10.32 µs | - | 65.46 µs | 9.76 µs | 19.49 µs | 28.62 µs | 7.16 µs |
-| ML-KEM-768 encapsulate | 6.56 µs | 10.30 µs | - | 75.78 µs | 11.60 µs | 17.00 µs | 30.10 µs | 6.48 µs |
+| ML-KEM-768 encapsulate | 6.56 µs ✓ | 10.30 µs | - | 75.78 µs | 11.60 µs | 17.00 µs | 30.10 µs | 6.48 µs |
 | ML-KEM-768 decapsulate | 6.54 µs ✓ | 12.34 µs | - | 98.53 µs | 7.98 µs | 17.77 µs | 25.30 µs | 6.85 µs |
 | ML-KEM-1024 key generation | 13.06 µs | 14.17 µs | - | - | - | 25.85 µs | - | - |
 | ML-KEM-1024 encapsulate | 12.87 µs | 14.65 µs | - | - | - | 23.25 µs | - | - |
@@ -369,7 +369,7 @@ Not timed on `desktop`: full handshake, X25519, every logical CPU, resumed hands
 | RSA-2048 public key load, SPKI | - | - | - | - | - | - | - | - |
 | RSA-2048 key pair load, PKCS#8 | - | - | - | - | - | - | - | - |
 | ML-KEM-768 key generation | 6.59 µs ✓ | 8.41 µs | - | 40.71 µs | 7.55 µs | 15.21 µs | 20.12 µs | 4.92 µs |
-| ML-KEM-768 encapsulate | 4.49 µs | 8.72 µs | - | 41.84 µs | 9.17 µs | 13.28 µs | 19.11 µs | 4.44 µs |
+| ML-KEM-768 encapsulate | 4.49 µs ✓ | 8.72 µs | - | 41.84 µs | 9.17 µs | 13.28 µs | 19.11 µs | 4.44 µs |
 | ML-KEM-768 decapsulate | 4.62 µs ✓ | 8.94 µs | - | 54.00 µs | 6.92 µs | 13.81 µs | 16.23 µs | 4.81 µs |
 | ML-KEM-1024 key generation | 9.78 µs | 11.41 µs | - | - | - | 20.30 µs | - | - |
 | ML-KEM-1024 encapsulate | 9.73 µs | 11.99 µs | - | - | - | 18.24 µs | - | - |
@@ -536,9 +536,9 @@ Not timed on `fedora`: full handshake, X25519, every logical CPU, resumed handsh
 | RSA-2048 PSS verify | 6.33 µs ✓ | 11.82 µs | 13.79 µs | 41.25 µs | 14.42 µs | 255.12 µs ✓ | 17.68 µs | 5.94 µs |
 | RSA-2048 public key load, SPKI | - | - | - | - | - | - | - | - |
 | RSA-2048 key pair load, PKCS#8 | - | - | - | - | - | - | - | - |
-| ML-KEM-768 key generation | 5.02 µs | 10.80 µs | - | 43.58 µs | 4.93 µs | 14.24 µs | 22.95 µs | 4.90 µs |
-| ML-KEM-768 encapsulate | 4.29 µs | 11.52 µs | - | 45.51 µs | 5.19 µs | 12.70 µs | 22.57 µs | 4.55 µs |
-| ML-KEM-768 decapsulate | 5.06 µs | 12.93 µs | - | 58.94 µs | 4.44 µs | 12.92 µs | 19.01 µs | 4.71 µs |
+| ML-KEM-768 key generation | 5.02 µs ✓ | 10.80 µs | - | 43.58 µs | 4.93 µs | 14.24 µs | 22.95 µs | 4.90 µs |
+| ML-KEM-768 encapsulate | 4.29 µs ✓ | 11.52 µs | - | 45.51 µs | 5.19 µs | 12.70 µs | 22.57 µs | 4.55 µs |
+| ML-KEM-768 decapsulate | 5.06 µs ✓ | 12.93 µs | - | 58.94 µs | 4.44 µs | 12.92 µs | 19.01 µs | 4.71 µs |
 | ML-KEM-1024 key generation | 7.10 µs | 15.75 µs | - | - | - | 19.55 µs | - | - |
 | ML-KEM-1024 encapsulate | 6.98 µs | 16.20 µs | - | - | - | 16.64 µs | - | - |
 | ML-KEM-1024 decapsulate | 5.95 µs | 18.86 µs | - | - | - | 18.15 µs | - | - |
@@ -707,7 +707,7 @@ Setting DIT around each call, as rind does for a caller holding no `rind::cpu::D
 | RSA-2048 public key load, SPKI | - | - | - | - | - | - | - | - |
 | RSA-2048 key pair load, PKCS#8 | - | - | - | - | - | - | - | - |
 | ML-KEM-768 key generation | 6.39 µs ✓ | 7.47 µs | - | 26.92 µs | 6.14 µs | 11.96 µs | 25.08 µs | 5.21 µs |
-| ML-KEM-768 encapsulate | 4.80 µs | 8.04 µs | - | 27.71 µs | 6.42 µs | 9.53 µs | 23.78 µs | 4.99 µs |
+| ML-KEM-768 encapsulate | 4.80 µs ✓ | 8.04 µs | - | 27.71 µs | 6.42 µs | 9.53 µs | 23.78 µs | 4.99 µs |
 | ML-KEM-768 decapsulate | 4.17 µs ✓ | 7.69 µs | - | 33.95 µs | 4.03 µs | 9.68 µs | 24.38 µs | 5.21 µs |
 | ML-KEM-1024 key generation | 9.78 µs | 9.98 µs | - | - | - | 17.96 µs | - | - |
 | ML-KEM-1024 encapsulate | 9.27 µs | 10.69 µs | - | - | - | 13.63 µs | - | - |
@@ -887,7 +887,7 @@ Setting DIT around each call, as rind does for a caller holding no `rind::cpu::D
 | RSA-2048 public key load, SPKI | - | - | - | - | - | - | - | - |
 | RSA-2048 key pair load, PKCS#8 | - | - | - | - | - | - | - | - |
 | ML-KEM-768 key generation | 6.38 µs ✓ | 7.54 µs | - | 25.52 µs | 5.99 µs | 11.72 µs | 16.52 µs | 5.10 µs |
-| ML-KEM-768 encapsulate | 4.68 µs | 7.99 µs | - | 26.47 µs | 6.20 µs | 9.11 µs | 16.45 µs | 4.85 µs |
+| ML-KEM-768 encapsulate | 4.68 µs ✓ | 7.99 µs | - | 26.47 µs | 6.20 µs | 9.11 µs | 16.45 µs | 4.85 µs |
 | ML-KEM-768 decapsulate | 3.88 µs ✓ | 7.13 µs | - | 32.05 µs | 3.83 µs | 9.04 µs | 13.47 µs | 4.36 µs |
 | ML-KEM-1024 key generation | 9.47 µs | 9.98 µs | - | - | - | 17.56 µs | - | - |
 | ML-KEM-1024 encapsulate | 9.36 µs | 10.56 µs | - | - | - | 12.83 µs | - | - |
@@ -1067,7 +1067,7 @@ graviola isn't timed on `ovh-iad`: it requires ADX, which this CPU lacks.
 | RSA-2048 public key load, SPKI | - | - | - | - | - | - | - |
 | RSA-2048 key pair load, PKCS#8 | - | - | - | - | - | - | - |
 | ML-KEM-768 key generation | 19.14 µs ✓ | 24.41 µs | - | 97.70 µs | 34.84 µs | 63.07 µs | 15.59 µs |
-| ML-KEM-768 encapsulate | 14.72 µs | 24.62 µs | - | 106.95 µs | 33.78 µs | 70.80 µs | 14.18 µs |
+| ML-KEM-768 encapsulate | 14.72 µs ✓ | 24.62 µs | - | 106.95 µs | 33.78 µs | 70.80 µs | 14.18 µs |
 | ML-KEM-768 decapsulate | 13.09 µs ✓ | 29.72 µs | - | 139.65 µs | 34.30 µs | 50.11 µs | 15.65 µs |
 | ML-KEM-1024 key generation | 26.53 µs | 34.43 µs | - | - | 46.88 µs | - | - |
 | ML-KEM-1024 encapsulate | 27.34 µs | 37.13 µs | - | - | 45.41 µs | - | - |
@@ -1237,7 +1237,7 @@ graviola isn't timed on `ovh-sea`: it requires ADX, which this CPU lacks.
 | RSA-2048 public key load, SPKI | - | - | - | - | - | - | - |
 | RSA-2048 key pair load, PKCS#8 | - | - | - | - | - | - | - |
 | ML-KEM-768 key generation | 18.02 µs ✓ | 23.34 µs | - | 92.86 µs | 33.52 µs | 62.77 µs | 15.02 µs |
-| ML-KEM-768 encapsulate | 13.71 µs | 23.54 µs | - | 101.68 µs | 31.50 µs | 62.62 µs | 13.43 µs |
+| ML-KEM-768 encapsulate | 13.71 µs ✓ | 23.54 µs | - | 101.68 µs | 31.50 µs | 62.62 µs | 13.43 µs |
 | ML-KEM-768 decapsulate | 12.49 µs ✓ | 27.53 µs | - | 127.66 µs | 33.07 µs | 48.16 µs | 14.52 µs |
 | ML-KEM-1024 key generation | 25.62 µs | 32.78 µs | - | - | 45.66 µs | - | - |
 | ML-KEM-1024 encapsulate | 25.20 µs | 34.30 µs | - | - | 43.75 µs | - | - |
@@ -1402,9 +1402,9 @@ rind-rustls on all 16 logical CPUs runs full handshakes at 8.4 times and resumed
 | RSA-2048 PSS verify | 7.23 µs ✓ | 13.58 µs | 15.90 µs | 53.69 µs | 17.82 µs | 319.94 µs ✓ | 19.99 µs | 6.55 µs |
 | RSA-2048 public key load, SPKI | - | - | - | - | - | - | - | - |
 | RSA-2048 key pair load, PKCS#8 | - | - | - | - | - | - | - | - |
-| ML-KEM-768 key generation | 5.34 µs | 10.19 µs | - | 51.70 µs | 5.71 µs | 16.99 µs | 24.65 µs | 5.09 µs |
-| ML-KEM-768 encapsulate | 4.42 µs | 10.44 µs | - | 59.25 µs | 5.97 µs | 14.54 µs | 25.38 µs | 4.33 µs |
-| ML-KEM-768 decapsulate | 4.87 µs | 12.24 µs | - | 76.59 µs | 4.90 µs | 15.13 µs | 20.87 µs | 4.77 µs |
+| ML-KEM-768 key generation | 5.34 µs ✓ | 10.19 µs | - | 51.70 µs | 5.71 µs | 16.99 µs | 24.65 µs | 5.09 µs |
+| ML-KEM-768 encapsulate | 4.42 µs ✓ | 10.44 µs | - | 59.25 µs | 5.97 µs | 14.54 µs | 25.38 µs | 4.33 µs |
+| ML-KEM-768 decapsulate | 4.87 µs ✓ | 12.24 µs | - | 76.59 µs | 4.90 µs | 15.13 µs | 20.87 µs | 4.77 µs |
 | ML-KEM-1024 key generation | 8.94 µs | 14.73 µs | - | - | - | 22.67 µs | - | - |
 | ML-KEM-1024 encapsulate | 8.90 µs | 15.22 µs | - | - | - | 19.89 µs | - | - |
 | ML-KEM-1024 decapsulate | 6.83 µs | 17.74 µs | - | - | - | 21.11 µs | - | - |
@@ -2246,6 +2246,9 @@ A ✓ means a published, machine-checked proof shows that all the code computing
 | rind | `mlkem768-keygen`, `mlkem768-decaps` | x86_64 with avx, avx2, bmi1, bmi2, popcnt, ssse3 without avx512bw | [rind's Lean proof, through Aeneas and a hand model of the KEM API and ML-KEM-768's parameter set, whose auto traits Aeneas cannot translate, of its KEM API's ML-KEM-768 key generation, from the system random source or a seed, and decapsulation, implicit rejection included, against FIPS 203 as SymCrypt's Lean spec states it, given that FIPS 203's SampleNTT finishes on each of the matrix's nine inputs, which no proof shows for every input, down to s2n-bignum's and mlkem-native's AVX2 routines and the SHA-3 sponge, which rind runs on CPUs with AVX2 where pyca/verified-garbage's key generation, which takes AVX-512 F, BW, and VL, does not, composed with s2n-bignum's HOL Light proofs of mlkem_ntt, mlkem_intt, mlkem_mulcache_compute, mlkem_basemul_k3, mlkem_reduce, mlkem_tomont, mlkem_frombytes, mlkem_tobytes, mlkem_unpack, mlkem_rej_uniform_VARIABLE_TIME, sha3_keccak_f1600, and sha3_keccak4_f1600_alt, of s2n-bignum's own object code, which rind transliterates, mlkem-native's HOL Light proofs of its 4- and 10-bit compression, of its own object code, which rind imports, and rind's HOL Light proofs of ct_compare_16 and ct_compare_bytes, of the object code rind's build emits](https://github.com/kixel-ai/rind/blob/main/proofs/Rind/X86_64/MlKemApi.lean) |
 | rind | `mlkem768-keygen`, `mlkem768-decaps` | aarch64 | [rind's Lean proof, through Aeneas and a hand model of the KEM API and ML-KEM-768's parameter set, whose auto traits Aeneas cannot translate, of its KEM API's ML-KEM-768 key generation, from the system random source or a seed, and decapsulation, implicit rejection included, against FIPS 203 as SymCrypt's Lean spec states it, given that FIPS 203's SampleNTT finishes on each of the matrix's nine inputs, which no proof shows for every input, down to s2n-bignum's routines, mlkem-native's NEON compression, and the SHA-3 sponge, composed with s2n-bignum's HOL Light proofs of mlkem_ntt, mlkem_intt, mlkem_mulcache_compute, mlkem_basemul_k3, mlkem_reduce, mlkem_tomont, mlkem_tobytes, mlkem_rej_uniform_VARIABLE_TIME, sha3_keccak_f1600, sha3_keccak_f1600_alt, sha3_keccak_f1600_alt2 (which rind runs on Cortex-A72), sha3_keccak2_f1600, sha3_keccak4_f1600, and sha3_keccak4_f1600_alt, of s2n-bignum's own object code, which rind transliterates, mlkem-native's HOL Light proofs of its 4- and 10-bit compression, of its own object code, which rind imports, and rind's HOL Light proofs of ct_compare_16 and ct_compare_bytes, of the object code rind's build emits](https://github.com/kixel-ai/rind/blob/main/proofs/Rind/X86_64/MlKemApi.lean) |
 | rind | `mlkem768-encaps` | aarch64 without sha3 | [rind's Lean proof, through Aeneas and a hand model of the KEM API and ML-KEM-768's parameter set, whose auto traits Aeneas cannot translate, of its KEM API's ML-KEM-768 encapsulation key parsing, FIPS 203's modulus check included, and encapsulation, from the system random source, against FIPS 203 as SymCrypt's Lean spec states it, given that FIPS 203's SampleNTT finishes on each of the matrix's nine inputs, which no proof shows for every input, down to s2n-bignum's routines, mlkem-native's NEON compression, and the SHA-3 sponge, which rind runs on CPUs without the SHA-3 instructions, where pyca/verified-garbage's encapsulation does not, composed with s2n-bignum's HOL Light proofs of mlkem_ntt, mlkem_intt, mlkem_mulcache_compute, mlkem_basemul_k3, mlkem_reduce, mlkem_tobytes, mlkem_rej_uniform_VARIABLE_TIME, sha3_keccak_f1600, sha3_keccak_f1600_alt, sha3_keccak_f1600_alt2 (which rind runs on Cortex-A72), sha3_keccak2_f1600, sha3_keccak4_f1600, and sha3_keccak4_f1600_alt, of s2n-bignum's own object code, which rind transliterates, and mlkem-native's HOL Light proofs of its 4- and 10-bit compression, of its own object code, which rind imports](https://github.com/kixel-ai/rind/blob/main/proofs/Rind/Aarch64/MlKemEncaps.lean) |
+| rind | `mlkem768-keygen`, `mlkem768-decaps` | x86_64 with avx, avx2, bmi1, bmi2, popcnt, ssse3, avx512f, avx512bw, avx512vl | [rind's Lean proof, through Aeneas and a hand model of the KEM API and ML-KEM-768's parameter set, whose auto traits Aeneas cannot translate, of its KEM API's ML-KEM-768 key generation, from the system random source or a seed, and decapsulation, implicit rejection included, against FIPS 203 as SymCrypt's Lean spec states it, down to pyca/verified-garbage's vg_mlkem768_keygen_avx512 and vg_mlkem768_decaps_avx512, which rind runs on CPUs with AVX-512 F, BW, and VL, with the encoding of VG's key as FIPS 203's decapsulation key, and to the AVX2 arithmetic and SHA-3 sponge rind falls back to where a VG routine reports that a SampleNTT reached VG's bound, given there that SampleNTT finishes on each of the matrix's nine inputs, which key generation assumes for every seed, as no proof shows it for every input, and which decapsulation of a key VG generated gets from VG's key generation, composed with pyca/verified-garbage's Lean proofs of its ML-KEM-768 routines, of the code VG prints at 7768cb5e, which rind imports, over VG's model of the instructions, which rind cosimulates against the CPU, against VG's FIPS 203 spec, which rind proves SymCrypt's, and s2n-bignum's HOL Light proofs of mlkem_ntt, mlkem_intt, mlkem_mulcache_compute, mlkem_basemul_k3, mlkem_reduce, mlkem_tomont, mlkem_frombytes, mlkem_tobytes, mlkem_unpack, mlkem_rej_uniform_VARIABLE_TIME, sha3_keccak_f1600, and sha3_keccak4_f1600_alt, of s2n-bignum's own object code, which rind transliterates, mlkem-native's HOL Light proofs of its 4- and 10-bit compression, of its own object code, which rind imports, and rind's HOL Light proofs of ct_compare_16 and ct_compare_bytes, of the object code rind's build emits](https://github.com/kixel-ai/rind/blob/main/proofs/Rind/X86_64/MlKemVg.lean) |
+| rind | `mlkem768-encaps` | x86_64 with avx, avx2, bmi1, bmi2, popcnt, ssse3 | [rind's Lean proof, through Aeneas and a hand model of the KEM API and ML-KEM-768's parameter set, whose auto traits Aeneas cannot translate, of its KEM API's ML-KEM-768 encapsulation key parsing, FIPS 203's modulus check included, and encapsulation, from the system random source, against FIPS 203 as SymCrypt's Lean spec states it, down to pyca/verified-garbage's vg_mlkem768_check_ek and vg_mlkem768_check_ek_avx2 and its encapsulation at each width with and without the key's hash, which rind runs on every x86_64 CPU, here on CPUs with AVX2, and to the AVX2 arithmetic and SHA-3 sponge rind falls back to where VG's routine reports that a SampleNTT reached VG's bound, given there that SampleNTT finishes on each of the matrix's nine inputs, which no proof shows for every input, composed with pyca/verified-garbage's Lean proofs of its ML-KEM-768 routines, of the code VG prints at 7768cb5e, which rind imports, over VG's model of the instructions, which rind cosimulates against the CPU, against VG's FIPS 203 spec, which rind proves SymCrypt's, and s2n-bignum's HOL Light proofs of mlkem_ntt, mlkem_intt, mlkem_mulcache_compute, mlkem_basemul_k3, mlkem_reduce, mlkem_frombytes, mlkem_unpack, mlkem_rej_uniform_VARIABLE_TIME, sha3_keccak_f1600, and sha3_keccak4_f1600_alt, of s2n-bignum's own object code, which rind transliterates, mlkem-native's HOL Light proofs of its 4- and 10-bit compression, of its own object code, which rind imports](https://github.com/kixel-ai/rind/blob/main/proofs/Rind/X86_64/MlKemVgEncaps.lean) |
+| rind | `mlkem768-encaps` | aarch64 with sha3 | [rind's Lean proof, through Aeneas and a hand model of the KEM API and ML-KEM-768's parameter set, whose auto traits Aeneas cannot translate, of its KEM API's ML-KEM-768 encapsulation key parsing, FIPS 203's modulus check included, and encapsulation, from the system random source, against FIPS 203 as SymCrypt's Lean spec states it, down to pyca/verified-garbage's vg_mlkem768_check_ek and its two-way encapsulation on the SHA-3 instructions, with and without the key's hash, on either Keccak, which rind runs on CPUs with the SHA-3 instructions, and to rind's arithmetic and SHA-3 sponge it falls back to where VG's routine reports that a SampleNTT reached VG's bound, given there that SampleNTT finishes on each of the matrix's nine inputs, which no proof shows for every input, composed with pyca/verified-garbage's Lean proofs of its ML-KEM-768 routines, of the code VG prints at 7768cb5e, which rind imports, over VG's model of the instructions, against VG's FIPS 203 spec, which rind proves SymCrypt's, and s2n-bignum's HOL Light proofs of mlkem_ntt, mlkem_intt, mlkem_mulcache_compute, mlkem_basemul_k3, mlkem_reduce, mlkem_rej_uniform_VARIABLE_TIME, sha3_keccak_f1600, sha3_keccak_f1600_alt, sha3_keccak_f1600_alt2 (which rind runs on Cortex-A72), sha3_keccak2_f1600, sha3_keccak4_f1600, and sha3_keccak4_f1600_alt, of s2n-bignum's own object code, which rind transliterates, and mlkem-native's HOL Light proofs of its 4- and 10-bit compression, of its own object code, which rind imports](https://github.com/kixel-ai/rind/blob/main/proofs/Rind/X86_64/MlKemVgEncaps.lean) |
 | rind | `quic-header-protection/chacha20` | x86_64 | [rind's Lean proof, through Aeneas and a hand model of the function-pointer dispatch Aeneas cannot translate, which assumes each key's mask is its own cipher's, the only one rind builds, of its header-protection API's ChaCha20 against RFC 9001 and RFC 8439, HACL*'s rounds included](https://github.com/kixel-ai/rind/blob/main/proofs/Rind/X86_64/ChaCha20.lean) |
 | rind | `quic-header-protection/chacha20` | aarch64 | [rind's Lean proof, through Aeneas and a hand model of the function-pointer dispatch Aeneas cannot translate, which assumes each key's mask is its own cipher's, the only one rind builds, of its header-protection API's ChaCha20 against RFC 9001 and RFC 8439, HACL*'s rounds included](https://github.com/kixel-ai/rind/blob/main/proofs/Rind/X86_64/ChaCha20.lean) |
 | rind | `quic-header-protection/chacha20` | armv7 | [rind's Lean proof, through Aeneas and a hand model of the function-pointer dispatch Aeneas cannot translate, which assumes each key's mask is its own cipher's, the only one rind builds, of its header-protection API's ChaCha20 against RFC 9001 and RFC 8439, HACL*'s rounds included](https://github.com/kixel-ai/rind/blob/main/proofs/Rind/X86_64/ChaCha20.lean) |
