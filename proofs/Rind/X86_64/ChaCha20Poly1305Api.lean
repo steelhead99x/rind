@@ -93,17 +93,21 @@ theorem seal_tail_spec (key : Std.Array U8 32#usize)
     (hl : inout.length ≤ 2 ^ 38 - 64) :
     (do
       let (tag_out1, cipher_inout1) ← low.x86_64.chacha20poly1305.seal key nonce aad inout
-      low.ct.public_slice cipher_inout1
-      let s ← lift (Std.Array.to_slice tag_out1)
-      low.ct.public_slice s
-      ok ((core.result.Result.Ok () : core.result.Result Unit error.Error), cipher_inout1, tag_out1))
+      let cipher_inout2 ← low.ct.public_slice cipher_inout1
+      let (s, to_slice_mut_back) ← lift (Std.Array.to_slice_mut tag_out1)
+      let s1 ← low.ct.public_slice s
+      ok ((core.result.Result.Ok () : core.result.Result Unit error.Error),
+        cipher_inout2, to_slice_mut_back s1))
       ⦃ r => r.1 = .Ok () ∧ r.2.1.length = inout.length ∧
         (bvs r.2.1.val, bvs r.2.2.val) =
           chacha20poly1305.seal (bvs key.val) (bvs nonce.val) (bvs aad.val) (bvs inout.val) ⦄ := by
   apply WP.spec_bind (h.2 key nonce aad inout rfl hl)
   rintro ⟨tag, ct⟩ ⟨hlen, hseal⟩
-  simp only [low.ct.public_slice, lift, bind_ok]
-  exact (WP.spec_ok _).2 ⟨rfl, hlen, hseal⟩
+  simp only [low.ct.public_slice, Std.Array.to_slice_mut, lift, bind_ok]
+  have htag : (Std.Array.from_slice tag tag.to_slice).val = tag.val := by
+    simpa only [Std.Array.val_to_slice] using
+      Std.Array.from_slice_val tag tag.to_slice (by simp)
+  exact (WP.spec_ok _).2 ⟨rfl, hlen, by simpa only [htag] using hseal⟩
 
 /-- The one-pass open's result as the `Continue` branch of both keys'
 `decrypt` returns it. -/
@@ -115,8 +119,8 @@ theorem open_tail_spec (key : Std.Array U8 32#usize)
       let b ← low.ct.into_public valid
       if b
       then
-        low.ct.public_slice cipher_inout1
-        ok ((core.result.Result.Ok () : core.result.Result Unit error.Error), cipher_inout1)
+        let cipher_inout2 ← low.ct.public_slice cipher_inout1
+        ok ((core.result.Result.Ok () : core.result.Result Unit error.Error), cipher_inout2)
       else
         let cipher_inout2 ← core.slice.Slice.fill core.clone.CloneU8 cipher_inout1 0#u8
         ok (core.result.Result.Err error.Error.DecryptFailed, cipher_inout2))
