@@ -141,7 +141,21 @@ check pass fx-adapter -- 'function_missing' 'adapter-api stub: fx-adapter' 'a pa
 ADAPTER_API_FAILS=1 check fail fx-adapter -- 'adapter-api stub: fx-adapter' 'is not the bump'
 workspace adapter-omits
 member fx-adapter 1.0.1 "$one" "${api/\"gone\"/\"gone\", \"dropped\"}"
-check fail fx-adapter -- 'changed since 1.0.0 beyond dropping omissions' 'is not the bump'
+check fail fx-adapter -- 'omits dropped, which 1.0.0 did not, and may name the removed dropped' 'is not the bump'
+# A baseline published before its adapter had a table: every omission counts
+# as new, and only one that could name a removed item refuses.
+publish fx-untabled 1.0.0 false "$two"
+workspace untabled
+member fx-untabled 1.0.1 "$one" "$api"
+check pass fx-untabled -- 'adapter-api stub: fx-untabled' 'a parity fix may ship as a patch'
+workspace untabled-glob
+member fx-untabled 1.0.1 "$one" "${api/\"gone\"/\"m::drop*\"}"
+check fail fx-untabled -- 'omits m::drop\*, which 1.0.0 did not' 'is not the bump'
+# Narrowing `items` would hide a removal from admin/adapter-api.
+workspace adapter-items
+member fx-adapter 1.0.1 "$one" "$api
+items = [\"kept\"]"
+check fail fx-adapter -- 'items changed since 1.0.0' 'is not the bump'
 # Not for a crate admin/adapter-api does not configure.
 publish fx-plain 1.0.0 false "$two"
 workspace plain
@@ -185,6 +199,18 @@ publish fx-live 1.0.1 true "$two"
 workspace live
 member fx-live 1.0.2 "$two"
 check pass fx-live -- 'fx-live 1.0.2 against 1.0.0$'
+
+# A stable release compares against its line's stable release, not a newer
+# pre-release, and against a pre-release only when the line has nothing else.
+publish fx-pre 0.5.0 false "$two"
+publish fx-pre 0.5.1-rc.1 false "$one"
+workspace pre
+member fx-pre 0.5.1 "$one"
+check fail fx-pre -- 'fx-pre 0.5.1 against 0.5.0$' 'function_missing'
+publish fx-rc 1.0.0-rc.1 false "$two"
+workspace rc
+member fx-rc 1.0.0 "$two"
+check pass fx-rc -- 'fx-rc 1.0.0 against 1.0.0-rc.1$' "$ran"
 
 # A crate crates.io lacks is skipped; an archive that does not match the
 # index's checksum fails.

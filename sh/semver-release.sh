@@ -14,7 +14,8 @@
 # the release line, its major version from 1.0 on and 0.<minor> below it; the
 # baseline is that line's newest non-yanked version below the manifest's, or,
 # when the maintainer has yanked every one, as when an adapter's only release
-# is pulled ahead of its parity fix, the newest yanked one. So 0.5.0 compares
+# is pulled ahead of its parity fix, the newest yanked one. A stable version
+# considers only the line's stable releases when it has any. So 0.5.0 compares
 # against 0.4.1, a maintenance line's 2.0.0 against nothing even with 3.0.0
 # published, and 2.0.1 against 2.0.0. Git tags play no part: a tag published
 # from main before a maintenance branch split is not merged into it.
@@ -32,12 +33,14 @@
 #   read an equal version as a minor release, under which a 0.x break passes.
 # - An adapter's parity fix (CONTRIBUTING.md, "Releases"): a patch release
 #   may remove items only an adapter that admin/adapter-api configures added
-#   beyond its upstream. It passes when every finding is a removal, the
-#   adapter's `[package.metadata.rind.api]` table matches the baseline's but
-#   for omissions it dropped, and admin/adapter-api passes at HEAD: then each
-#   removed item is absent from the upstream version Cargo.lock resolves,
-#   since admin/adapter-api reports any upstream item the adapter lacks that
-#   the table does not omit. Anything else removed still fails.
+#   beyond its upstream. It passes when every finding is a removal and
+#   admin/adapter-api passes at HEAD, which reports any upstream item the
+#   adapter lacks unless its `[package.metadata.rind.api]` table omits it or
+#   leaves it outside `items`: so it also needs `items` unchanged since the
+#   baseline, and no omission the baseline lacks (all of them, when its
+#   archive has no table) whose last segment could name a removed item.
+#   Then each removed item is absent from the upstream version Cargo.lock
+#   resolves. Anything else removed still fails.
 #
 # Tests point it elsewhere: SEMVER_RELEASE_INDEX replaces
 # https://index.crates.io and SEMVER_RELEASE_DOWNLOAD replaces
@@ -129,7 +132,7 @@ api_table() {
 
 # Whether the findings in $1 are an adapter parity fix, as the header says.
 parity_fix() {
-    local crate=$1 log=$2 base_version=$3 version=$4 root=$5 head_api base_api lints
+    local crate=$1 log=$2 base_version=$3 version=$4 root=$5 head_api base_api lints names pattern segment name
     head_api=$(api_table "$metadata" "$crate")
     [[ "$head_api" != null ]] || return 1
     patch_release "$base_version" "$version" || return 1
@@ -143,12 +146,41 @@ parity_fix() {
     fi
     base_api=$(api_table "$(cargo metadata --format-version 1 --no-deps --offline \
         --manifest-path "$root/Cargo.toml")" "$crate")
-    if ! jq -en --argjson h "$head_api" --argjson b "$base_api" '
-        $b != null and ($h | del(.omitted)) == ($b | del(.omitted))
-        and (($h.omitted // []) - ($b.omitted // []) | length) == 0' >/dev/null; then
-        echo "semver-release: $crate: [package.metadata.rind.api] changed since $base_version beyond dropping omissions" >&2
+    if ! jq -en --argjson h "$head_api" --argjson b "$base_api" \
+        '$h.items == null or $h.items == ($b // {}).items' >/dev/null; then
+        echo "semver-release: $crate: [package.metadata.rind.api] items changed since $base_version" >&2
         return 1
     fi
+    # The removed items' names, from each finding's "Failed in:" entries,
+    # which name an item as `function a::b`, `a::B::c`, `K in file`,
+    # `variant E::V`, or `field f of struct S`. An entry this reads no name
+    # from refuses the exception.
+    names=$(awk '
+        /^Failed in:$/ { on = 1; next }
+        /^[^ ]/ || /^$/ { on = 0 }
+        on && /^  [^ ]/ {
+            sub(/^  /, ""); sub(/(, previously| in file ).*/, "")
+            n = split($0, w, " ")
+            name = (n >= 4 && w[3] == "of") ? w[2] : w[n]
+            k = split(name, p, /::|\./); name = p[k]
+            print (name ~ /^[A-Za-z_][A-Za-z0-9_]*$/) ? name : "?"
+        }' "$log" | sort -u)
+    if [[ -z "$names" ]] || grep -qxF '?' <<<"$names"; then
+        echo "semver-release: $crate: cannot read every removed item's name" >&2
+        return 1
+    fi
+    jq -nr --argjson h "$head_api" --argjson b "$base_api" \
+        '($h.omitted // []) - (($b // {}).omitted // []) | .[]' >"$work/$crate.omits"
+    while IFS= read -r pattern; do
+        segment=${pattern##*::}
+        while IFS= read -r name; do
+            # shellcheck disable=SC2053 # the omission's `*` is a glob.
+            if [[ "$name" == $segment ]]; then
+                echo "semver-release: $crate: omits $pattern, which $base_version did not, and may name the removed $name" >&2
+                return 1
+            fi
+        done <<<"$names"
+    done <"$work/$crate.omits"
     echo "semver-release: $crate: checking the removals against its upstream with admin/adapter-api"
     python3 admin/adapter-api "$crate" || return 1
 }
@@ -176,7 +208,12 @@ for crate in "${crates[@]}"; do
         | map(select((.vers | key) < $head)) | sort_by(.vers | key)
         | if length == 0 then empty else
             (last.vers | line) as $line
-            | map(select((.vers | line) == $line)) as $same
+            | map(select((.vers | line) == $line)) as $same0
+            # A stable release compares against a stable one when its line
+            # has one: cargo-semver-checks reads a pre-release to its final
+            # release as a major change, which would let a break through.
+            | ($same0 | map(select(.vers | test("^[^+]*-") | not))) as $stable
+            | (if ($v | test("^[^+]*-") | not) and ($stable | length) > 0 then $stable else $same0 end) as $same
             | (($same | map(select(.yanked | not))) | last) // ($same | last)
             | "\(.vers) \(.cksum) \(.yanked)"
           end' "$entries")
