@@ -31,7 +31,7 @@ theorem encrypt_zero (hk : low.x86_64.aes.HwKey) (alg : Algorithm) (kw : List (B
   rw [hw_encrypt_block hk alg kw h, load_zero]
 
 @[step]
-theorem public_slice_spec {T : Type} (s : Slice T) : low.ct.public_slice s ⦃ _ => True ⦄ := by
+theorem public_slice_spec {T : Type} (s : Slice T) : low.ct.public_slice s ⦃ r => r = s ⦄ := by
   simp [low.ct.public_slice, WP.spec_ok]
 
 @[step]
@@ -130,6 +130,7 @@ theorem aes_gcm_encrypt_vale (he : ∃ e, low.entry.Entry.new_secret = ok e) (al
     step with cipher_encrypt_spec alg hk kw kernel hkk nonce aad inout _ haad hin as ⟨res, hres⟩
     obtain ⟨_, out, t⟩ := res
     step*
+    simp_all [Std.Array.from_slice]
 
 /-- `AesGcm::decrypt` on Vale's tier, for AAD and messages under 2^32 bytes:
 it succeeds exactly when the tag is AES-GCM's, leaving the plaintext in place,
