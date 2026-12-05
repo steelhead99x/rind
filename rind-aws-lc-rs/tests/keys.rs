@@ -1097,8 +1097,8 @@ fn rsa_surfaces() {
             &mut signature,
         )
         .unwrap();
-    let components: ours::rsa::PublicKeyComponents<Vec<u8>> = ours_pair.public_key().into();
-    let (n, e) = (components.n.clone(), components.e.clone());
+    // The oracle's dev dependency enables ring-io even when the adapter does not.
+    let theirs::rsa::PublicKeyComponents { n, e } = theirs_pair.public_key().into();
     let padded = |v: &[u8]| [&[0][..], v].concat();
     for (n, e, ok) in [
         (n.clone(), e.clone(), true),
