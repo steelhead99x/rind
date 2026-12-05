@@ -125,6 +125,7 @@ impl Element {
         Self(p1.add(&p2))
     }
 
+    #[cfg(test)]
     pub(crate) fn add(&self, other: &Self) -> Self {
         Self(self.0.add(&other.0))
     }
@@ -133,6 +134,21 @@ impl Element {
     pub(crate) fn mul(&self, scalar: &Scalar) -> Self {
         low::Entry::assert_held();
         Self(self.0.mul(scalar))
+    }
+
+    /// `[base]G`, without `base` none, plus the sum of `[scalar]element`
+    /// over `terms`, for public scalars and elements, in variable time.
+    pub(crate) fn public_mul_sum<'a>(
+        base: Option<&Scalar>,
+        terms: impl IntoIterator<Item = (&'a Self, &'a Scalar)>,
+    ) -> Self {
+        low::Entry::assert_held();
+        Self(Point::public_mul_sum(
+            base,
+            terms
+                .into_iter()
+                .map(|(element, scalar)| (&element.0, scalar)),
+        ))
     }
 }
 

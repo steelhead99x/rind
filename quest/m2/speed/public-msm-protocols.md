@@ -1,17 +1,15 @@
-# [M] Variable-time multi-scalar multiplication for VOPRF, ECVRF, and FROST
+# [M] Prove and measure the variable-time public multi-scalar sums
 
 ## Goal
 
-Public multi-scalar verification in `public_mul_sum` (`mid/p256.rs:399-412`, `mid/p384.rs`, `mid/p521.rs`, used by VOPRF batch DLEQ and FROST multi-term checks) and the Edwards/ristretto255 verification paths (`high/vrf.rs`, `high/oprf/voprf.rs`) runs measurably faster by replacing serial constant-time `Point::mul` calls and per-term field inversions with shared-doubling variable-time multi-scalar multiplication (reusing rind's existing variable-time `public_twin_multiply` and proven `low::edwards25519_msm` where applicable), proven in Lean via Aeneas over s2n-bignum's point routines.
+The variable-time multi-scalar sums that VOPRF, ECVRF, and FROST verification run are proven in Lean via Aeneas over s2n-bignum's point-operation axioms and measured on x86_64 and aarch64 report hosts, so `/quest/m4/verified/protocols-vrf-oprf-frost.md` composes on top of them.
 
 ## Plan
 
-- Audit which public multi-scalar paths already run variable-time multi-scalar code vs serial constant-time multiplication:
-  - NIST `public_mul_base_add` (`rind/src/mid/p256.rs:386-390`) already calls variable-time `public_twin_multiply` (used by P-256 ECVRF at `high/vrf.rs:425` and FROST at `high/frost.rs:489-495`), and `low::edwards25519_msm` (`proofs/Rind/X86_64/Ed25519Msm.lean`) already provides proven variable-time Edwards MSM. Do not duplicate those.
-  - Replace the serial constant-time loops that remain: `public_mul_sum` in `mid/p256.rs:399-412`, `mid/p384.rs`, and `mid/p521.rs` (which currently run constant-time `Point::mul` plus a field inversion per term), and Edwards25519/ristretto255 public verification in `high/vrf.rs` (including the 128-bit public challenge `c`) and `high/oprf/voprf.rs`.
-- Reuse `public_twin_multiply` strictly for generator-plus-point sums (`u1 * G + u2 * Q`, since `rind/src/mid/p256.rs:849` uses the precomputed generator table for its first term) and `low::edwards25519_msm` for Edwards/ristretto255. Handle two arbitrary non-generator bases (such as P-256 ECVRF's `s * H - c * Gamma` via `public_mul_sum` at `rind/src/high/vrf.rs:427`) and larger `k`-term `public_mul_sum` batches in the general variable-time Straus/Pippenger path over the existing proven s2n-bignum point addition and doubling routines with a single final inversion, gated strictly to public inputs (`low::ct::public_slice` / public verification paths only; never called on secret scalars).
-- Prove any new MSM routines in Lean via Aeneas over s2n-bignum's point-operation axioms, mirroring `proofs/Rind/X86_64/Ed25519Msm.lean`, so `/quest/m4/verified/protocols-vrf-oprf-frost.md` composes directly on top.
-- Benchmark ECVRF verify (Edwards25519 and P-256), VOPRF verify (single and batch across all suites), and FROST multi-term verification on x86_64 and aarch64, and check with `ctgrind` that no secret input ever enters the variable-time MSM paths.
+- The code landed: `Point::public_mul_sum` in `rind/src/mid/{p256,p384,p521}.rs` runs `public_straus` (width-5 NAFs over each term's `public_odd_multiples`, one chain of doublings, `public_add_affine` for every addition, one table inversion per term and a final one), and `edwards25519::Point::public_mul_sum` (`ristretto255::Element::public_mul_sum` over it) pairs terms into calls of the proven `low::edwards25519_msm`, converting each projective result to extended coordinates. curve25519-dalek's `vartime_multiscalar_mul` serves armv7 and portable.
+- Prove `public_straus` and the new `public_mul_sum` loops against the curve's group law, mirroring `proofs/Rind/X86_64/P256Ecdsa.lean`'s `public_twin_multiply` proof (which `public_straus` generalizes from two terms to `k`), and the Edwards pairing and projective-to-extended conversion over `proofs/Rind/X86_64/Ed25519Msm.lean`. Point `admin/prove`'s `--start-from` roots at them (the `Point` paths are not reached from today's ECDSA and agreement roots).
+- Re-measure ECVRF verify (Edwards25519 and P-256), VOPRF finalize and blind-evaluate (single and batch, every suite), and FROST package and share verification on the report hosts, x86_64 and aarch64, with swole.
+- Optional, if measurement shows it pays: normalize every term's odd multiples with one shared inversion instead of one per term (a slice form of `public_batch_as_affine`, which Lean models at eight points, so add it beside rather than change it).
 
 ## Related
 

@@ -273,6 +273,62 @@ impl Point {
         r
     }
 
+    /// `[base]B`, without `base` none, plus the sum of `[scalar]point` over
+    /// `terms`, for public scalars and points, in variable time.
+    ///
+    /// Each call of `low::edwards25519_msm` (Straus's method, proven in
+    /// `proofs/Rind/X86_64/Ed25519Msm.lean`) takes the base and two terms
+    /// over one chain of doublings, so a longer sum adds one call's result
+    /// per pair of terms. A point whose scalar is one, such as a FROST hiding
+    /// commitment, is added without a call.
+    pub(crate) fn public_mul_sum<'a>(
+        base: Option<&Scalar>,
+        terms: impl IntoIterator<Item = (&'a Self, &'a Scalar)>,
+    ) -> Self {
+        let mut base = base.map(|base| base.0);
+        let mut sum = Self::IDENTITY;
+        let mut pending = None;
+        for (point, scalar) in terms {
+            if scalar.0 == [1, 0, 0, 0] {
+                sum = sum.add(point);
+                continue;
+            }
+            match pending.take() {
+                None => pending = Some((point, scalar)),
+                Some(first) => {
+                    sum = sum.add(&Self::public_msm(base.take(), first, (point, scalar)));
+                }
+            }
+        }
+        if pending.is_some() || base.is_some() {
+            let zero = Scalar([0; 4]);
+            let none = (&Self::IDENTITY, &zero);
+            sum = sum.add(&Self::public_msm(base, pending.unwrap_or(none), none));
+        }
+        sum
+    }
+
+    /// `[base]B + [s0]p0 + [s1]p1`, for public scalars and points, by
+    /// `low::edwards25519_msm`, whose projective `(X, Y, Z)` result is the
+    /// extended `(X Z, Y Z, Z^2, X Y)`.
+    fn public_msm(
+        base: Option<[u64; 4]>,
+        (p0, s0): (&Self, &Scalar),
+        (p1, s1): (&Self, &Scalar),
+    ) -> Self {
+        let mut q = [0u64; 16];
+        let mut projective = [0u64; 12];
+        low::edwards25519_msm(
+            &mut projective,
+            &base.unwrap_or([0; 4]),
+            &[s0.0, s1.0],
+            &[p0.0, p1.0],
+        );
+        q[..12].copy_from_slice(&projective);
+        let [x, y, z, _] = Self(q).coordinates();
+        Self::from_coordinates(&x.mul(&z), &y.mul(&z), &z.square(), &x.mul(&y))
+    }
+
     /// `2 * self`, ignoring `T`.
     fn double(&self) -> Self {
         let mut r = Self::IDENTITY;
@@ -603,6 +659,52 @@ mod tests {
                         let r = low::ct::into_public(r);
                         assert_eq!(Point(r).to_bytes(), p.mul_s2n_bignum(s).to_bytes());
                     }
+                }
+            }
+        }
+    }
+
+    /// The variable-time sum agrees with constant-time products added one
+    /// by one, with and without the base, over sums of up to five terms
+    /// (so an odd one out and several pairs), scalars of zero, one, and
+    /// `L - 1`, and the identity, a point of order two, and a point and its
+    /// negation, whose products cancel.
+    #[test]
+    fn public_mul_sum_matches_products() {
+        let order_minus_one = Scalar([Scalar::ORDER[0] - 1, Scalar::ORDER[1], 0, Scalar::ORDER[3]]);
+        let scalars = [
+            Scalar([0; 4]),
+            Scalar([1, 0, 0, 0]),
+            order_minus_one,
+            Scalar([0xfedc_ba98_7654_3210, 0x0123_4567_89ab_cdef, 0, 1 << 59]),
+            Scalar([0x0f0f_f0f0_7777_8888, 0, 0, 0]),
+        ];
+        let b = Point::mul_base(&scalars[3]);
+        let order_two = Point::from_coordinates(&Fe::ZERO, &Fe::ONE.neg(), &Fe::ONE, &Fe::ZERO);
+        let points = [
+            Point::IDENTITY,
+            order_two,
+            b,
+            b.neg(),
+            Point::mul_base(&scalars[4]),
+        ];
+        for n in 0..=5 {
+            for shift in 0..scalars.len() {
+                let terms: Vec<_> = (0..n)
+                    .map(|i| {
+                        (
+                            &points[(i + shift) % points.len()],
+                            &scalars[(2 * i + shift) % scalars.len()],
+                        )
+                    })
+                    .collect();
+                for base in [None, Some(&scalars[(shift + 2) % scalars.len()])] {
+                    let mut want = base.map_or(Point::IDENTITY, Point::mul_base);
+                    for (point, scalar) in &terms {
+                        want = want.add(&point.mul(scalar));
+                    }
+                    let got = Point::public_mul_sum(base, terms.iter().copied());
+                    assert_eq!(got.to_bytes(), want.to_bytes(), "{n} {shift} {base:?}");
                 }
             }
         }

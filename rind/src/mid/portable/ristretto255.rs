@@ -3,8 +3,11 @@
 //! ristretto255 (RFC 9496) over curve25519-dalek's, whose operations run in
 //! constant time.
 
-use curve25519_dalek::constants::RISTRETTO_BASEPOINT_TABLE;
+use alloc::vec::Vec;
+
+use curve25519_dalek::constants::{RISTRETTO_BASEPOINT_POINT, RISTRETTO_BASEPOINT_TABLE};
 use curve25519_dalek::ristretto::{CompressedRistretto, RistrettoPoint};
+use curve25519_dalek::traits::VartimeMultiscalarMul;
 
 use crate::low;
 pub(crate) use crate::mid::edwards25519::Scalar;
@@ -46,6 +49,7 @@ impl Element {
         Self(RistrettoPoint::from_uniform_bytes(bytes))
     }
 
+    #[cfg(test)]
     #[expect(
         clippy::arithmetic_side_effects,
         reason = "dalek's point operators are group operations, which cannot overflow or panic"
@@ -62,5 +66,25 @@ impl Element {
     pub(crate) fn mul(&self, scalar: &Scalar) -> Self {
         low::Entry::assert_held();
         Self(self.0 * scalar.0)
+    }
+
+    /// `[base]G`, without `base` none, plus the sum of `[scalar]element`
+    /// over `terms`, for public scalars and elements, by dalek's
+    /// variable-time multi-scalar multiplication.
+    pub(crate) fn public_mul_sum<'a>(
+        base: Option<&Scalar>,
+        terms: impl IntoIterator<Item = (&'a Self, &'a Scalar)>,
+    ) -> Self {
+        low::Entry::assert_held();
+        let (scalars, points): (Vec<_>, Vec<_>) = base
+            .map(|base| (base.0, RISTRETTO_BASEPOINT_POINT))
+            .into_iter()
+            .chain(
+                terms
+                    .into_iter()
+                    .map(|(element, scalar)| (scalar.0, element.0)),
+            )
+            .unzip();
+        Self(RistrettoPoint::vartime_multiscalar_mul(scalars, points))
     }
 }

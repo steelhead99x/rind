@@ -1,6 +1,7 @@
 // Written for Graviola by Joe Birr-Pixton, 2024.
 // SPDX-License-Identifier: Apache-2.0 OR ISC OR MIT-0
 
+use alloc::vec::Vec;
 use core::fmt;
 use core::ops::Range;
 
@@ -418,19 +419,19 @@ impl Point {
     /// The sum of `scalar * point` over `terms`, for public scalars and
     /// points, or `None` at infinity.
     ///
-    /// A zero scalar's product, at infinity, is skipped, as the
-    /// multiplications take only points that are not; every other product
-    /// is not, as the group's order is prime.
+    /// Straus's method in variable time: one chain of doublings serves every
+    /// term, each a width-5 NAF over its point's odd multiples, so a sum of
+    /// `k` products costs about one multiplication's doublings and `k` of its
+    /// additions. A zero scalar's term is skipped.
     pub(crate) fn public_mul_sum<'a>(
         terms: impl IntoIterator<Item = (&'a Self, &'a Scalar)>,
     ) -> Option<Self> {
-        let mut sum = JacobianMontPoint::infinity();
-        for (point, scalar) in terms {
-            if !scalar.is_zero() {
-                let product = JacobianMontPoint::multiply(scalar, &point.0).as_affine();
-                sum = sum.public_add_affine(&product);
-            }
-        }
+        let nafs = terms
+            .into_iter()
+            .filter(|(_, scalar)| !scalar.is_zero())
+            .map(|(point, scalar)| (scalar.public_naf::<5>(), point.0.public_odd_multiples()))
+            .collect::<Vec<_>>();
+        let sum = JacobianMontPoint::public_straus(&nafs);
         (!sum.public_is_infinity()).then(|| Self(sum.as_affine()))
     }
 }
@@ -895,6 +896,32 @@ impl JacobianMontPoint {
                     tmp.negate_y();
                 }
                 result = result.public_add_affine(&tmp);
+            }
+        }
+        result
+    }
+
+    /// The sum of `digits * P` over `terms`, for public width-5 NAFs, each
+    /// with its P, 3P, ..., 15P, over one chain of doublings.
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "i < 385, each NAF's length, and a width-5 digit's magnitude is at most 15, so its half indexes the 8 odd multiples"
+    )]
+    fn public_straus(terms: &[([i8; 385], [AffineMontPoint; 8])]) -> Self {
+        let mut result = Self::infinity();
+        for i in (0..385).rev() {
+            if !result.public_is_infinity() {
+                result = result.double();
+            }
+            for (digits, odd_multiples) in terms {
+                let digit = digits[i];
+                if digit != 0 {
+                    let mut tmp = odd_multiples[usize::from(digit.unsigned_abs() / 2)];
+                    if digit < 0 {
+                        tmp.negate_y();
+                    }
+                    result = result.public_add_affine(&tmp);
+                }
             }
         }
         result
@@ -1681,6 +1708,49 @@ mod tests {
                     CURVE_GENERATOR.slow_multiply(&scalar).xy
                 );
             }
+        }
+    }
+
+    /// `Point::public_mul_sum` against the constant-time `mul_base` of the
+    /// summed scalar, over sums whose products meet the accumulator (equal,
+    /// which must double, or opposite), cancel to infinity, have a zero or
+    /// one scalar, or run long.
+    #[test]
+    fn mul_sum_exceptional() {
+        let s = Scalar::small_u64;
+        let minus = |k: u64| s(k).neg();
+        let big = || minus(3).mul_add(&minus(5), &s(7));
+        let mut cases = vec![
+            vec![],
+            vec![(s(1), s(1)), (s(1), minus(1))],
+            vec![(s(1), s(1)), (s(1), s(1))],
+            vec![(s(1), s(2)), (s(2), s(1))],
+            vec![(s(1), s(3)), (s(1), s(5)), (s(1), minus(8))],
+            vec![(s(2), s(3)), (s(3), minus(2))],
+            vec![(s(1), s(0)), (s(5), s(7))],
+            vec![(s(5), s(1)), (s(7), s(0))],
+            vec![(s(1), big()), (s(1), big().neg())],
+            vec![(s(1), minus(1)), (s(1), minus(1))],
+        ];
+        let mut k = big();
+        cases.push(
+            (1..13)
+                .map(|i| {
+                    k = k.mul_add(&big(), &s(i));
+                    // A copy, as a scalar is not `Clone`.
+                    (s(i), k.mul_add(&s(1), &s(0)))
+                })
+                .collect(),
+        );
+        for terms in cases {
+            let products: Vec<_> = terms.iter().map(|(k, x)| (Point::mul_base(k), x)).collect();
+            let total = terms.iter().fold(s(0), |acc, (k, x)| k.mul_add(x, &acc));
+            let got = Point::public_mul_sum(products.iter().map(|(p, x)| (p, *x)));
+            let want = (!total.is_zero()).then(|| Point::mul_base(&total));
+            assert_eq!(
+                got.map(|p| p.to_compressed()),
+                want.map(|p| p.to_compressed())
+            );
         }
     }
 

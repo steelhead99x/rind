@@ -252,18 +252,17 @@ impl Group for Ristretto255 {
         element: &Self::Element,
         p: &Self::Scalar,
     ) -> Option<Self::Element> {
-        not_identity(ristretto255::Element::mul_base(g).add(&element.mul(p)))
+        not_identity(ristretto255::Element::public_mul_sum(
+            Some(g),
+            [(element, p)],
+        ))
     }
 
     /// `None` at the identity, or for no terms, as the NIST curves'.
     fn public_mul_sum<'a>(
         terms: impl IntoIterator<Item = (&'a Self::Element, &'a Self::Scalar)>,
     ) -> Option<Self::Element> {
-        terms
-            .into_iter()
-            .map(|(element, scalar)| element.mul(scalar))
-            .reduce(|sum, product| sum.add(&product))
-            .and_then(not_identity)
+        not_identity(ristretto255::Element::public_mul_sum(None, terms))
     }
 }
 

@@ -3,7 +3,11 @@
 //! The edwards25519 group over curve25519-dalek's, whose operations run in
 //! constant time, for Ed25519, ristretto255, and ECVRF.
 
+use alloc::vec::Vec;
+
+use curve25519_dalek::constants::ED25519_BASEPOINT_POINT;
 use curve25519_dalek::edwards::{CompressedEdwardsY, EdwardsPoint};
+use curve25519_dalek::traits::VartimeMultiscalarMul;
 
 use crate::error::Error;
 use crate::low;
@@ -77,6 +81,21 @@ impl Point {
     )]
     pub(crate) fn mul(&self, scalar: &Scalar) -> Self {
         Self(self.0 * scalar.0)
+    }
+
+    /// `[base]B`, without `base` none, plus the sum of `[scalar]point` over
+    /// `terms`, for public scalars and points, by dalek's variable-time
+    /// multi-scalar multiplication.
+    pub(crate) fn public_mul_sum<'a>(
+        base: Option<&Scalar>,
+        terms: impl IntoIterator<Item = (&'a Self, &'a Scalar)>,
+    ) -> Self {
+        let (scalars, points): (Vec<_>, Vec<_>) = base
+            .map(|base| (base.0, ED25519_BASEPOINT_POINT))
+            .into_iter()
+            .chain(terms.into_iter().map(|(point, scalar)| (scalar.0, point.0)))
+            .unzip();
+        Self(EdwardsPoint::vartime_multiscalar_mul(scalars, points))
     }
 }
 

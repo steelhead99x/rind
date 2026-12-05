@@ -892,10 +892,11 @@ s2n-bignum's base point multiplication and decoding, or curve25519-dalek's on
 armv7 and portable; on P256, the ECDH and ECDSA multiplications, and RFC6979
 over the HMAC-DRBG for the nonce, with no added randomness, as the suite's
 test vectors require. Proving runs in constant time in the key and the nonce.
-Verification multiplies by the proof's scalars in constant time too on
-edwards25519, where it is public data, as no variable-time multiplication of
-an arbitrary point is there to reuse; P256's computes `s G - c Y` as ECDSA
-verification does. Try-and-increment's loop runs in time that depends on the
+Verification, over public data, runs in variable time: on edwards25519,
+`s B - c Y` and `s H - c Gamma` each by Ed25519 verification's multi-scalar
+multiplication (`low::edwards25519_msm`, or curve25519-dalek's variable-time
+one on armv7 and portable); P256's computes `s G - c Y` as ECDSA verification
+does, and `s H - c Gamma` by the NIST curves' public sums below. Try-and-increment's loop runs in time that depends on the
 input, as RFC 9381 notes.
 
 The OPRFs (RFC 9497) are rind's too, over the same code: ristretto255's
@@ -904,10 +905,12 @@ armv7 and portable, and the NIST curves' ECDH multiplications and RFC 9380
 hash-to-curve, with `expand_message_xmd` over the suite's SHA-2 for each
 hash to a scalar. Blinding, evaluation, proving, and finalization run in
 constant time in the input, the blind, the key, and the proof's nonce.
-Verifying a DLEQ proof handles public data only: ristretto255's still
-multiplies in constant time, as with ECVRF on edwards25519, and the NIST
-curves' compute `s G + c Y` as ECDSA verification does, and their other
-sums from constant-time products. The suites' vectors and the `voprf` crate
+Verifying a DLEQ proof, and the composite `M` the prover sums, handle public
+data only, in variable time: ristretto255's sums run Ed25519 verification's
+multi-scalar multiplication, as ECVRF on edwards25519 does, two terms a call;
+the NIST curves' compute `s G + c Y` as ECDSA verification does, and their
+other sums by Straus's method, every term's width-5 non-adjacent form over
+its point's odd multiples on one chain of s2n-bignum's doublings. The suites' vectors and the `voprf` crate
 cover the composition; nothing in it is proven.
 
 FROST (RFC 9591) is rind's as well, over the same code: edwards25519's and
@@ -916,8 +919,9 @@ and portable, and P-256's ECDH base point multiplication and RFC 9380
 `hash_to_field`. Dealing, nonce generation, and signing run in constant time
 in the dealer's polynomial, the shares, and the nonces. Binding factors, the
 group commitment, and verifying a share or a signature handle public data:
-edwards25519's and ristretto255's still multiply in constant time, and P-256
-computes its sums as ECDSA verification does. A FROST(Ed25519, SHA-512)
+edwards25519's and ristretto255's run the multi-scalar multiplication above
+in variable time, and P-256 computes `z G - c Y` as ECDSA verification does
+and its other sums by the NIST curves' Straus's method above. A FROST(Ed25519, SHA-512)
 signature verifies through rind's Ed25519. The suites' vectors and the Zcash
 Foundation's `frost-*` crates cover the composition; nothing in it is proven.
 
