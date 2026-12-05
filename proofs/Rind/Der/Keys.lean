@@ -1265,6 +1265,7 @@ theorem private_components_spec (bytes : Slice U8) :
     rcases hv : k.version <;>
       simp [hv, privateComponents, hd, rsaPrivV, componentsV, high.asn1.Integer.as_bytes,
         error.Error.Insts.CoreConvertFromKeyFormatError.from]
+    split_ifs <;> simp_all
   · have hd : readRsaPriv bytes.val = none := hr
     simp [privateComponents, hd]
 
