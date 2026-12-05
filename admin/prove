@@ -2432,8 +2432,9 @@ extract_kdf() {
 
 # DER decoding, in a translation of its own that every target's links: DER
 # ECDSA signatures' `high::ecdsa::der_to_fixed`; the key containers' decoders,
-# SEC 1's (`sec1::decode`, `decode_pkcs8`), SPKI's (`spki::decode`), and RSA's
-# public key's (`rsa::spki_components`, `pkcs1_components`), with the
+# SEC 1's (`sec1::decode`, `decode_pkcs8`), SPKI's (`spki::decode`), RSA's
+# public key's (`rsa::spki_components`, `pkcs1_components`), and RSA's private
+# key's (`rsa::private_components`, `pkcs8_private_components`), with the
 # `pkcs8::Key::decode` they call; the ASN.1 parsing all of them call; and the
 # OIDs of the curves rind's targets prove, which `C::oid()` returns. Each is
 # the same Rust on every target, generic over no curve, and returns only
@@ -2455,6 +2456,8 @@ extract_der() {
         --start-from crate::high::spki::decode \
         --start-from crate::high::rsa::spki_components \
         --start-from crate::high::rsa::pkcs1_components \
+        --start-from crate::high::rsa::private_components \
+        --start-from crate::high::rsa::pkcs8_private_components \
         --start-from crate::high::asn1::oid::id_prime256v1 \
         --start-from crate::high::asn1::oid::secp384r1 \
         --opaque crate::low \

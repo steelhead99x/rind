@@ -1457,21 +1457,27 @@ takes `low::ct::into_public` at `bool`, the identity, since Aeneas writes the
 `==` passed to it as a `Prop`.
 
 DER key containers' decoding is translated there too: `sec1::decode` and
-`decode_pkcs8`, which load EC keys from SEC 1 and PKCS#8, and
+`decode_pkcs8`, which load EC keys from SEC 1 and PKCS#8,
 `rsa::pkcs1_components` and `spki_components`, which read an RSA public key
 from PKCS#1 and `SubjectPublicKeyInfo`, each target's `FunsExternal.lean`
-linking them, with the curve OIDs `Rind/Der/Oid.lean` evaluates.
+linking them, with the curve OIDs `Rind/Der/Oid.lean` evaluates, and
+`rsa::private_components` and `pkcs8_private_components`, which read an RSA
+private key's integers from PKCS#1 and PKCS#8 for `SigningKey::from_pkcs1_der`
+and `from_pkcs8_der`, which no target's translation reaches yet.
 `Rind/Der/Keys.lean` states each as a pure reader over the input
-(`decodeSec1`, `decodeSec1Pkcs8`, `pkcs1Components`, `spkiComponents`) with
-a total-correctness spec (`sec1_decode_spec`, `sec1_decode_pkcs8_spec`,
-`pkcs1_components_spec`, `spki_components_spec`), so no input panics or
+(`decodeSec1`, `decodeSec1Pkcs8`, `pkcs1Components`, `spkiComponents`,
+`privateComponents`, `pkcs8PrivateComponents`) with a total-correctness spec
+(`sec1_decode_spec`, `sec1_decode_pkcs8_spec`, `pkcs1_components_spec`,
+`spki_components_spec`, `private_components_spec`,
+`pkcs8_private_components_spec`), so no input panics or
 diverges, and its work is a fixed number of steps over the input, the only
 loops `ObjectId::is_one_of`'s over the algorithms its caller names and
 `Integer::into_usize`'s over at most a usize's bytes. It then states DER of
 each container as an encoder and proves that whatever the readers accept is
 that encoding of the container they parse, whose fields hold what they return
 (`decodeSec1_der`, `decodeSec1Pkcs8_der`, `pkcs1Components_der`,
-`readSpki_der`): minimal lengths and INTEGERs, no trailing octets at any
+`readSpki_der`, `privateComponents_der`, `pkcs8PrivateComponents_der`):
+minimal lengths and INTEGERs, no trailing octets at any
 level, a BIT STRING with no unused bits, an empty NULL, and the algorithm,
 its parameters, and the curve compared whole. A PKCS#8 document's
 `attributes`, which rind skips as aws-lc does, are opaque octets under their
