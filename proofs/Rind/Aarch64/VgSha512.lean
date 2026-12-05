@@ -8,9 +8,9 @@ open Aeneas Aeneas.Std Result rind.spec
 On the SHA-512 instructions, `low::aarch64::sha512::compress_hw` calls VG's
 `vg_sha512_compress_sha512`, which `admin/import-vg` vendors. The axiom below
 restates VG's Lean theorem about it,
-[`compress_verified`](https://github.com/pyca/verified-garbage/blob/0aa40d6c21fd02943fe5b38a5b69b6213d07764d/lean/VerifiedGarbage/Proof/Sha512/AArch64/Sha3/Compress.lean#L658),
+[`compress_verified`](https://github.com/pyca/verified-garbage/blob/7768cb5e97290ca61f29e75e8f22f4b267023554/lean/VerifiedGarbage/Proof/Sha512/AArch64/Sha3/Compress.lean#L658),
 that the code meets `compressAArch64`
-([`Proof/Sha512/AArch64/Compress.lean`](https://github.com/pyca/verified-garbage/blob/0aa40d6c21fd02943fe5b38a5b69b6213d07764d/lean/VerifiedGarbage/Proof/Sha512/AArch64/Compress.lean#L405)),
+([`Proof/Sha512/AArch64/Compress.lean`](https://github.com/pyca/verified-garbage/blob/7768cb5e97290ca61f29e75e8f22f4b267023554/lean/VerifiedGarbage/Proof/Sha512/AArch64/Compress.lean#L405)),
 about that wrapper, over VG's spec, which `Rind.VgPbkdf2`'s
 `sha512_compressList` proves rind's.
 
@@ -37,7 +37,7 @@ namespace rind.aarch64
 /-- `vg_sha512_compress_sha512`, through the wrapper: the state's eight words,
 read as VG's hash value `H`, become `compressList` of `H` over `blocks`' whole
 blocks. VG's theorem is
-[`compress_verified`](https://github.com/pyca/verified-garbage/blob/0aa40d6c21fd02943fe5b38a5b69b6213d07764d/lean/VerifiedGarbage/Proof/Sha512/AArch64/Sha3/Compress.lean#L658). -/
+[`compress_verified`](https://github.com/pyca/verified-garbage/blob/7768cb5e97290ca61f29e75e8f22f4b267023554/lean/VerifiedGarbage/Proof/Sha512/AArch64/Sha3/Compress.lean#L658). -/
 axiom vg_sha512_compress_sha512_spec (c : low.aarch64.cpu.HaveSha3)
     (state : Std.Array U64 8#usize) (blocks : Slice U8) (H : VG.Spec.Sha512.HashValue)
     (hH : H.toList = state.val.map (·.bv)) (hm : blocks.length % 128 = 0) :

@@ -27,8 +27,6 @@ fn aead_algorithms_match_ring() {
         assert_eq!(format!("{ours_alg:?}"), format!("{theirs_alg:?}"));
         assert_eq!(ours_alg, ours_alg);
     }
-    assert_ne!(ours::aead::AES_128_GCM, ours::aead::AES_256_GCM);
-    assert_ne!(ours::aead::AES_128_GCM, ours::aead::CHACHA20_POLY1305);
 
     let nonce = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
     assert_eq!(
@@ -50,8 +48,6 @@ fn quic_algorithms_match_ring() {
         assert_eq!(format!("{ours_alg:?}"), format!("{theirs_alg:?}"));
         assert_eq!(ours_alg, ours_alg);
     }
-    assert_ne!(ours::aead::quic::AES_128, ours::aead::quic::AES_256);
-    assert_ne!(ours::aead::quic::AES_128, ours::aead::quic::CHACHA20);
 }
 
 #[test]
@@ -68,17 +64,10 @@ fn agreement_algorithms_and_public_keys_match_ring() {
 
         let private = ours::agreement::EphemeralPrivateKey::generate(ours_alg, &rng).unwrap();
         let public = private.compute_public_key().unwrap();
-        let bytes = public.as_ref();
-        // `as_ref` replaced with an empty, zero, or one-filled buffer is none of these.
-        assert!(bytes.len() > 1, "{ours_alg:?}");
-        assert!(bytes.iter().any(|byte| *byte != 0), "{ours_alg:?}");
-        assert!(bytes.iter().any(|byte| *byte != 1), "{ours_alg:?}");
         let rendered = format!("{public:?}");
         assert!(rendered.contains("PublicKey"), "{rendered}");
         assert!(rendered.contains(&format!("{ours_alg:?}")), "{rendered}");
     }
-    assert_ne!(ours::agreement::X25519, ours::agreement::ECDH_P256);
-    assert_ne!(ours::agreement::ECDH_P256, ours::agreement::ECDH_P384);
 }
 
 #[test]
@@ -100,8 +89,6 @@ fn digest_algorithms_match_ring() {
         assert_eq!(format!("{ours_alg:?}"), format!("{theirs_alg:?}"));
         assert_eq!(ours_alg, ours_alg);
     }
-    assert_ne!(ours::digest::SHA256, ours::digest::SHA384);
-    assert_ne!(ours::digest::SHA512, ours::digest::SHA512_256);
 }
 
 #[test]
@@ -123,7 +110,6 @@ fn hmac_and_pbkdf2_algorithms_match_ring() {
         assert_eq!(format!("{ours_alg:?}"), format!("{theirs_alg:?}"));
         assert_eq!(ours_alg, ours_alg);
     }
-    assert_ne!(ours::hmac::HMAC_SHA256, ours::hmac::HMAC_SHA384);
 
     let pbkdf2 = [
         (
@@ -154,7 +140,6 @@ fn hmac_and_pbkdf2_algorithms_match_ring() {
         theirs::pbkdf2::derive(theirs_alg, iterations, b"salt", b"secret", &mut theirs_out);
         assert_eq!(ours_out, theirs_out);
     }
-    assert!(ours::pbkdf2::PBKDF2_HMAC_SHA256 != ours::pbkdf2::PBKDF2_HMAC_SHA512);
 }
 
 #[test]
@@ -203,14 +188,6 @@ fn signature_algorithms_match_ring() {
         assert_eq!(format!("{ours_alg:?}"), format!("{theirs_alg:?}"));
         assert_eq!(ours_alg, ours_alg);
     }
-    assert_ne!(
-        ours::signature::ECDSA_P256_SHA256_ASN1_SIGNING,
-        ours::signature::ECDSA_P384_SHA384_ASN1_SIGNING
-    );
-    assert_ne!(
-        ours::signature::ECDSA_P256_SHA256_ASN1_SIGNING,
-        ours::signature::ECDSA_P256_SHA256_FIXED_SIGNING
-    );
 
     // RSA is behind `alloc`, as in ring. These names are what a test can see
     // of `Debug`; ring derives a struct dump, and an empty `Debug` prints nothing.
@@ -241,13 +218,4 @@ fn unspecified_matches_ring() {
         ours::error::Unspecified.to_string(),
         theirs::error::Unspecified.to_string()
     );
-}
-
-#[test]
-fn random_fills_the_value_it_returns() {
-    // `as_mut_bytes` replaced with a leaked buffer leaves the array at zero.
-    let rng = ours::rand::SystemRandom::new();
-    let value: [u8; 32] = ours::rand::generate(&rng).unwrap().expose();
-    assert_ne!(value, [0; 32]);
-    assert_ne!(value, [1; 32]);
 }

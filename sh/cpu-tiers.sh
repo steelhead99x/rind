@@ -35,8 +35,9 @@ case "${host%%-*}" in
             # multiplication and RSAZ exponentiation, for CPUs with AVX2 but
             # without BMI2 and ADX, such as Haswell
             "RIND_CPU_DISABLE_adx=1 RIND_TEST_X86_BMI2_ADX=0 RIND_TEST_X86_AVX2=1"
-            # aws-lc's SSE4.1 ChaCha20-Poly1305, its SSSE3 ChaCha20, SHA-1,
-            # and SHA-256, its scalar SHA-512, the portable ML-KEM arithmetic,
+            # rind's copies of aws-lc's SSE4.1 ChaCha20-Poly1305, aws-lc's
+            # SSSE3 ChaCha20, SHA-1, and SHA-256, its scalar SHA-512, the
+            # portable ML-KEM arithmetic,
             # and the SSE2 selects for CPUs without AVX2, such as AMD's
             # Bulldozer and Jaguar; x86-cpu's Sandy Bridge run covers aws-lc's
             # AVX SHA routines, which Intel's cores run there

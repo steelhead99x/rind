@@ -58,8 +58,8 @@ impl ChaCha20 {
     pub(crate) fn header_protection_mask(&self, sample: &[u8; 16]) -> [u8; 5] {
         let _entry = Entry::new_secret();
         let block = low::chacha20_block(&self.key, sample);
-        let mask = [block[0], block[1], block[2], block[3], block[4]];
-        low::ct::public_slice(&mask);
+        let mut mask = [block[0], block[1], block[2], block[3], block[4]];
+        low::ct::public_slice(&mut mask);
         mask
     }
 }

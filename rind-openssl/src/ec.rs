@@ -102,16 +102,16 @@ impl Hash {
 }
 
 impl Curve {
-    /// The curve OpenSSL's `group` names, by its short name (`prime256v1`),
-    /// its NIST name (`P-256`), a name it also takes (`NIST P-256`), or its
-    /// OID. Another is `None`.
+    /// The curve named by `group`, by its short name, NIST name, or OID.
     pub(crate) fn from_name(name: &[u8]) -> Option<Self> {
+        // OpenSSL folds case for its short names. It compares NIST names exactly.
         Some(match name {
-            b"prime256v1" | b"secp256r1" | b"P-256" | b"NIST P-256" | b"1.2.840.10045.3.1.7" => {
-                Self::P256
-            }
-            b"secp384r1" | b"P-384" | b"NIST P-384" | b"1.3.132.0.34" => Self::P384,
-            b"secp521r1" | b"P-521" | b"NIST P-521" | b"1.3.132.0.35" => Self::P521,
+            b"secp256r1" | b"P-256" | b"NIST P-256" | b"1.2.840.10045.3.1.7" => Self::P256,
+            b"P-384" | b"NIST P-384" | b"1.3.132.0.34" => Self::P384,
+            b"P-521" | b"NIST P-521" | b"1.3.132.0.35" => Self::P521,
+            _ if name.eq_ignore_ascii_case(b"prime256v1") => Self::P256,
+            _ if name.eq_ignore_ascii_case(b"secp384r1") => Self::P384,
+            _ if name.eq_ignore_ascii_case(b"secp521r1") => Self::P521,
             _ => return None,
         })
     }
@@ -204,9 +204,9 @@ impl Curve {
 ///
 /// # Safety
 ///
-/// `value` holds no live field that needs its destructor, and every field of
-/// it is valid with all bits zero.
-unsafe fn wipe<T>(value: &mut T) {
+/// `value` holds no live field that needs its destructor, and no field of it
+/// is read or dropped as a typed value after the wipe.
+pub(crate) unsafe fn wipe<T>(value: &mut T) {
     let bytes = (value as *mut T).cast::<u8>();
     for i in 0..size_of::<T>() {
         // SAFETY: `bytes` is `value`'s own memory.
@@ -317,9 +317,8 @@ impl Public {
     /// P-521's uncompressed point.
     const MAX_LEN: usize = 133;
 
-    /// Parses a peer's point, uncompressed, compressed, or hybrid (as
-    /// OpenSSL's `EC_POINT_oct2point` takes it), refusing one off
-    /// the curve.
+    /// Parses a peer's point, uncompressed, compressed, or hybrid as OpenSSL
+    /// reads it, refusing one off the curve.
     fn new(curve: Curve, encoded: &[u8]) -> Result<Self, rind::Error> {
         let parsed = agreement::PublicKey::new(curve.agreement(), encoded)?;
         let mut public = Self {
@@ -599,7 +598,7 @@ unsafe extern "C" fn new(provctx: *mut c_void) -> *mut c_void {
     KeyData::boxed(provider, None, Held::Empty, false)
 }
 
-unsafe extern "C" fn free(keydata: *mut c_void) {
+pub(crate) unsafe extern "C" fn free(keydata: *mut c_void) {
     // SAFETY: OpenSSL frees a key object it holds, which no one uses after.
     if unsafe { KeyData::from_ptr(keydata) }.is_some() {
         // SAFETY: as above; `new`, `generate`, or `dup` boxed it.
@@ -1342,13 +1341,6 @@ pub(crate) fn test_key(curve: Curve) -> *mut c_void {
     )
 }
 
-/// Frees a key object [`test_key`] made.
-#[cfg(test)]
-pub(crate) fn free_test_key(key: *mut c_void) {
-    // SAFETY: `test_key` made it, and this is its last use.
-    unsafe { free(key) };
-}
-
 #[cfg(test)]
 mod tests {
     use std::alloc::{Layout, dealloc};
@@ -1406,10 +1398,11 @@ mod tests {
     #[test]
     fn names_resolve_to_the_three_curves() {
         for (name, curve) in [
-            (&b"prime256v1"[..], Curve::P256),
+            (&b"PRIME256V1"[..], Curve::P256),
             (b"secp256r1", Curve::P256),
             (b"P-256", Curve::P256),
-            (b"secp384r1", Curve::P384),
+            (b"SeCp384R1", Curve::P384),
+            (b"SECP521R1", Curve::P521),
             (b"NIST P-521", Curve::P521),
             (b"1.3.132.0.35", Curve::P521),
         ] {

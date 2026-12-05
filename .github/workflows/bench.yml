@@ -125,7 +125,7 @@ jobs:
   # ARM detection has no variable to deny, so its build fixes its
   # capabilities to NEON alone with `OPENSSL_STATIC_ARMCAP`; on x86_64, what Sandy Bridge lacks: AVX2,
   # BMI1 and BMI2, ADX, the SHA extensions, AVX-512, VAES, and VPCLMULQDQ.
-  # One x86_64 row denies only AVX-512 IFMA, so RSA signing and
+  # One x86_64 row denies only AVX-512 IFMA, so RSA signing, verification and
   # ChaCha20-Poly1305 take the path of CPUs without it, such as Zen 3 and
   # Intel's client cores, whichever CPU the runner draws; an A/B of either
   # reads it. Another denies all of
@@ -188,7 +188,7 @@ jobs:
             # row: a runner may draw a CPU with IFMA, so only this row times
             # the same path every run.
             cpu: no-ifma
-            benches: --bench rsa_priv --bench chacha20poly1305 --bench xchacha20poly1305
+            benches: --bench rsa_priv --bench rsa_pub --bench chacha20poly1305 --bench xchacha20poly1305
           - target: x86_64-unknown-linux-gnu
             runner: ubuntu-24.04
             personality: linux64
@@ -391,7 +391,7 @@ jobs:
                 export OPENSSL_ia32cap='~0x0:~0x5e42f02b0128'
                 vg=(avx2 bmi1 bmi2 adx sha sha512 avx512f avx512ifma avx512vl avx512bw avx512fp16 vaes vpclmulqdq)
                 # And for these rows, CPUID leaf 1's ECX: AVX, then AES-NI,
-                # PCLMULQDQ, and SSE4.1, which aws-lc's one-pass
+                # PCLMULQDQ, and SSE4.1, which the one-pass
                 # ChaCha20-Poly1305 needs, then SSSE3.
                 case "${{ matrix.cpu }}" in
                   no-avx)

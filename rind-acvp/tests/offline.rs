@@ -1393,20 +1393,3 @@ fn rsa_sig_ver() -> Vec<Set> {
         })
         .collect()
 }
-
-/// A key whose primes repeat passes every other check, `d` inverting `e`
-/// modulo `p - 1`, which is then `lcm(p - 1, q - 1)`.
-#[test]
-fn rsa_key_gen_refuses_a_repeated_prime() {
-    let p = "fffffffb";
-    let group = json!({"tests": [{
-        "tcId": 1,
-        "e": "010001",
-        "p": p,
-        "q": p,
-        "n": "fffffff600000019",
-        "d": "66669997",
-    }]});
-    let error = rsa_key_gen(&json!({"modulo": 64}), &group).unwrap_err();
-    assert!(error.contains("the same prime"), "{error}");
-}

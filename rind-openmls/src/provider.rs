@@ -155,9 +155,12 @@ impl OpenMlsCrypto for RustCrypto {
                 // openmls_rust_crypto takes a compressed point too, which rind
                 // decompresses only inside a `SubjectPublicKeyInfo`:
                 // SEQUENCE { SEQUENCE { id-ecPublicKey, curve }, BIT STRING point }.
-                // A hybrid point, which rind takes there too, RustCrypto's
-                // SEC1 decoder refuses.
-                if pk.len() > MAX_POINT_LEN || matches!(pk.first(), Some(0x06 | 0x07)) {
+                if pk.len() > MAX_POINT_LEN {
+                    return Err(CryptoError::CryptoLibraryError);
+                }
+                // RustCrypto takes no hybrid point (`0x06`/`0x07`), which
+                // rind reads inside a `SubjectPublicKeyInfo`.
+                if matches!(pk.first(), Some(0x06 | 0x07)) {
                     return Err(CryptoError::CryptoLibraryError);
                 }
                 #[expect(
@@ -305,11 +308,11 @@ impl OpenMlsCrypto for RustCrypto {
         exporter_length: usize,
     ) -> Result<ExporterSecret, CryptoError> {
         let (kem, suite) = hpke_suite(&config)?;
-        let sk_r = hpke::PrivateKey::from_scalar(kem, sk_r)
-            .map_err(|_| CryptoError::ReceiverSetupError)?;
         if hybrid_enc(&config, enc) {
             return Err(CryptoError::ReceiverSetupError);
         }
+        let sk_r = hpke::PrivateKey::from_scalar(kem, sk_r)
+            .map_err(|_| CryptoError::ReceiverSetupError)?;
         let mut secret = exporter_buffer(&config, exporter_length)?;
         match suite {
             Some(suite) => hpke::Recipient::new(suite, &sk_r, enc, info)
@@ -476,12 +479,11 @@ fn hpke_kdf(kdf: HpkeKdfType) -> &'static hpke::Kdf {
     }
 }
 
-/// Whether `enc` is a NIST KEM's point in X9.62's hybrid form, which rind's
-/// HPKE takes, as aws-lc-rs does, and openmls_rust_crypto's RustCrypto
-/// decoder has no tag for.
+/// Whether `enc` is an X9.62 hybrid point (`0x06`/`0x07`) on a NIST KEM.
+/// rind's HPKE takes one as aws-lc-rs does, but RustCrypto, which
+/// openmls_rust_crypto uses, refuses it; X25519's `enc` has no tag byte.
 fn hybrid_enc(config: &HpkeConfig, enc: &[u8]) -> bool {
-    matches!(config.0, HpkeKemType::DhKemP256 | HpkeKemType::DhKemP384)
-        && matches!(enc.first(), Some(0x06 | 0x07))
+    config.0 != HpkeKemType::DhKem25519 && matches!(enc.first(), Some(0x06 | 0x07))
 }
 
 /// Returns `config`'s KEM, and its suite unless its AEAD is export-only.

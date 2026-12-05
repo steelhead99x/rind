@@ -14,7 +14,8 @@
 //! registers hold the state with few spills.
 //!
 //! It runs xors, and-nots, shifts, rotates, and byte shuffles, none of which
-//! take time that depends on their values. Its proof is planned in `ALGORITHMS.md`.
+//! take time that depends on their values. `proofs/Rind/X86_64/Shake4xAvx2.lean`
+//! proves both copies compute FIPS 202's SHAKE256.
 
 use core::arch::x86_64::*;
 
@@ -43,10 +44,15 @@ pub(crate) fn sha3_keccak4x_shake256<const P: usize>(
 /// `#[inline(always)]` is refused with `#[target_feature]`.
 macro_rules! rounds {
     ($round:ident, $a:ident, $rc:ident) => {{
-        let mut c = [_mm256_setzero_si256(); 5];
-        for x in 0..5 {
-            c[x] = x5($a[x], $a[x + 5], $a[x + 10], $a[x + 15], $a[x + 20]);
-        }
+        // Unrolled, as the translation `proofs/` reads takes no loop in a
+        // function holding borrowed slices.
+        let mut c = [
+            x5($a[0], $a[5], $a[10], $a[15], $a[20]),
+            x5($a[1], $a[6], $a[11], $a[16], $a[21]),
+            x5($a[2], $a[7], $a[12], $a[17], $a[22]),
+            x5($a[3], $a[8], $a[13], $a[18], $a[23]),
+            x5($a[4], $a[9], $a[14], $a[19], $a[24]),
+        ];
         let mut e = [_mm256_setzero_si256(); 25];
         $round(&$a, &mut e, &mut c, $rc[0]);
         $round(&e, &mut $a, &mut c, $rc[1]);
@@ -82,69 +88,18 @@ macro_rules! rounds {
 macro_rules! keccak4x {
     ($hash:ident, $round:ident, $rol:ident, $features:literal) => {
         /// `sha3_keccak4x_shake256`, building the vectors from the inputs'
-        /// words as XKCP's four-way SHAKE builds its states: a part all four
-        /// share, as SLH-DSA's `PK.seed`, broadcast, four words of four lanes
-        /// by a 4x4 transpose, and the rest by 64-bit loads. The digests
-        /// leave by a transpose too.
+        /// words as XKCP's four-way SHAKE builds its states, as `absorb`
+        /// says. The digests leave by a transpose too.
         #[target_feature(enable = $features)]
         #[expect(
-            clippy::arithmetic_side_effects,
             clippy::indexing_slicing,
-            reason = "the four inputs' parts agree in length and total under the rate, so w + k < RATE_WORDS, and x < 5, j < 4"
+            reason = "the four inputs' parts total under the rate, so w < RATE_WORDS"
         )]
         fn $hash<const P: usize>(inputs: &[[&[u8]; P]; 4], rc: &[u64; 24], out: &mut [[u8; 32]; 4]) {
-            // The rate's words, which the loop below indexes at run time:
-            // `a`, which the rounds index by constants only, then stays in
-            // registers.
+            // The rate's words, which `absorb` indexes at run time: `a`, which
+            // the rounds index by constants only, then stays in registers.
             let mut b = [_mm256_setzero_si256(); RATE_WORDS];
-            let mut w = 0;
-            // No closures or `copy_from_slice` here: they would not inline
-            // into this function's target features, or would call `memcpy`.
-            for p in 0..P {
-                let n = inputs[0][p].len() / 8;
-                let l = [
-                    &inputs[0][p].as_chunks::<8>().0[..n],
-                    &inputs[1][p].as_chunks::<8>().0[..n],
-                    &inputs[2][p].as_chunks::<8>().0[..n],
-                    &inputs[3][p].as_chunks::<8>().0[..n],
-                ];
-                let shared = core::ptr::eq(l[1], l[0])
-                    && core::ptr::eq(l[2], l[0])
-                    && core::ptr::eq(l[3], l[0]);
-                let mut k = 0;
-                if shared {
-                    while k < n {
-                        b[w + k] = _mm256_set1_epi64x(i64::from_le_bytes(l[0][k]));
-                        k += 1;
-                    }
-                }
-                while k + 4 <= n {
-                    // SAFETY: each lane has `n` words, and `k + 4 <= n`.
-                    let t = unsafe {
-                        transpose([
-                            _mm256_loadu_si256(l[0][k..].as_ptr().cast()),
-                            _mm256_loadu_si256(l[1][k..].as_ptr().cast()),
-                            _mm256_loadu_si256(l[2][k..].as_ptr().cast()),
-                            _mm256_loadu_si256(l[3][k..].as_ptr().cast()),
-                        ])
-                    };
-                    b[w + k] = t[0];
-                    b[w + k + 1] = t[1];
-                    b[w + k + 2] = t[2];
-                    b[w + k + 3] = t[3];
-                    k += 4;
-                }
-                while k < n {
-                    b[w + k] = _mm256_set_epi64x(
-                        i64::from_le_bytes(l[3][k]),
-                        i64::from_le_bytes(l[2][k]),
-                        i64::from_le_bytes(l[1][k]),
-                        i64::from_le_bytes(l[0][k]),
-                    );
-                    k += 1;
-                }
-                w += n;
-            }
+            let w = absorb(inputs, 0, &mut b, 0);
             // SHAKE's padding: its domain bits and first 1 after the input,
             // and the last bit of the rate.
             b[w] = _mm256_set1_epi64x(0x1F);
@@ -157,13 +112,13 @@ macro_rules! keccak4x {
             ];
             rounds!($round, a, rc);
             let t = transpose([a[0], a[1], a[2], a[3]]);
-            for j in 0..4 {
-                // SAFETY: `out[j]` is 32 bytes.
-                unsafe { _mm256_storeu_si256(out[j].as_mut_ptr().cast(), t[j]) };
-            }
+            store(&mut out[0], t[0]);
+            store(&mut out[1], t[1]);
+            store(&mut out[2], t[2]);
+            store(&mut out[3], t[3]);
         }
 
-/// One round from `a` into `e`, lane `x + 5y` at index `x + 5y`, given
+        /// One round from `a` into `e`, lane `x + 5y` at index `x + 5y`, given
         /// θ's column parities `c` of `a`, which it replaces with those of `e`.
         /// Written out one row of `e` at a time, as XKCP's
         /// `thetaRhoPiChiIotaPrepareTheta`, so few vectors are live at once: θ's
@@ -267,6 +222,121 @@ keccak4x!(shake256_vl, round_vl, rol_vl, "avx2,avx512f,avx512vl");
 
 /// SHAKE256's rate in 64-bit words.
 const RATE_WORDS: usize = 17;
+
+/// Absorbs parts `p` onward of the four inputs into `b` from word `w`, and
+/// returns the word after them.
+//
+// Recursive rather than a loop, which the translation `proofs/` reads takes
+// in no function holding the inputs' borrowed slices; LLVM makes it a loop.
+#[target_feature(enable = "avx2")]
+#[inline]
+#[expect(
+    clippy::arithmetic_side_effects,
+    clippy::indexing_slicing,
+    reason = "p < P, and p + 1 <= P"
+)]
+fn absorb<const P: usize>(
+    inputs: &[[&[u8]; P]; 4],
+    p: usize,
+    b: &mut [__m256i; RATE_WORDS],
+    w: usize,
+) -> usize {
+    if p < P {
+        let w = part(b, w, inputs[0][p], inputs[1][p], inputs[2][p], inputs[3][p]);
+        absorb(inputs, p + 1, b, w)
+    } else {
+        w
+    }
+}
+
+/// Writes one part of each of the four inputs to `b` from word `w`, as
+/// XKCP's four-way SHAKE builds its states: a part all four share, as
+/// SLH-DSA's `PK.seed`, broadcast, four words of four lanes by a 4x4
+/// transpose, and the rest by 64-bit loads; and returns the word after it.
+//
+// No closures or `copy_from_slice` here: they would not inline into the
+// hash's target features, or would call `memcpy`.
+#[target_feature(enable = "avx2")]
+#[inline]
+#[expect(
+    clippy::arithmetic_side_effects,
+    clippy::indexing_slicing,
+    reason = "the four parts agree in length, and with those before them total under the rate, so w + k < RATE_WORDS"
+)]
+fn part(
+    b: &mut [__m256i; RATE_WORDS],
+    w: usize,
+    p0: &[u8],
+    p1: &[u8],
+    p2: &[u8],
+    p3: &[u8],
+) -> usize {
+    let n = p0.len() / 8;
+    let l0 = &p0.as_chunks::<8>().0[..n];
+    let l1 = &p1.as_chunks::<8>().0[..n];
+    let l2 = &p2.as_chunks::<8>().0[..n];
+    let l3 = &p3.as_chunks::<8>().0[..n];
+    let mut k = 0;
+    if shared(l0, l1, l2, l3) {
+        while k < n {
+            b[w + k] = _mm256_set1_epi64x(i64::from_le_bytes(l0[k]));
+            k += 1;
+        }
+    }
+    while k + 4 <= n {
+        let t = transpose([row(l0, k), row(l1, k), row(l2, k), row(l3, k)]);
+        b[w + k] = t[0];
+        b[w + k + 1] = t[1];
+        b[w + k + 2] = t[2];
+        b[w + k + 3] = t[3];
+        k += 4;
+    }
+    while k < n {
+        b[w + k] = _mm256_set_epi64x(
+            i64::from_le_bytes(l3[k]),
+            i64::from_le_bytes(l2[k]),
+            i64::from_le_bytes(l1[k]),
+            i64::from_le_bytes(l0[k]),
+        );
+        k += 1;
+    }
+    w + n
+}
+
+/// Whether the four lanes are one slice, as `PK.seed` is, so its words can
+/// be broadcast.
+//
+// A pointer comparison, which `proofs/` models by hand.
+fn shared(l0: &[[u8; 8]], l1: &[[u8; 8]], l2: &[[u8; 8]], l3: &[[u8; 8]]) -> bool {
+    core::ptr::eq(l1, l0) && core::ptr::eq(l2, l0) && core::ptr::eq(l3, l0)
+}
+
+/// Words `k` to `k + 3` of `words`, word `k` in element 0.
+//
+// A load through a pointer, which `proofs/` models by hand: LLVM splits a
+// vector built from the four words into 128-bit loads and blends.
+#[expect(
+    clippy::arithmetic_side_effects,
+    clippy::indexing_slicing,
+    reason = "callers check k + 4 <= words.len()"
+)]
+#[target_feature(enable = "avx2")]
+#[inline]
+fn row(words: &[[u8; 8]], k: usize) -> __m256i {
+    // SAFETY: the four words are 32 bytes, the width of one `__m256i`.
+    unsafe { _mm256_loadu_si256(words[k..k + 4].as_ptr().cast()) }
+}
+
+/// Writes `v`'s four 64-bit elements to `out`, element 0 first.
+//
+// The one store through a pointer, which `proofs/` models by hand; the
+// eight-way `sha3_keccak8_f1600::shake256` stores its digests through it too.
+#[target_feature(enable = "avx2")]
+#[inline]
+pub(super) fn store(out: &mut [u8; 32], v: __m256i) {
+    // SAFETY: `out` is 32 bytes, the width of one `__m256i`.
+    unsafe { _mm256_storeu_si256(out.as_mut_ptr().cast(), v) }
+}
 
 /// The 4x4 transpose of 64-bit words: result `j` holds word `j` of each of
 /// `v`, in order.

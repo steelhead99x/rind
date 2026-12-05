@@ -36,8 +36,7 @@ use crate::low::macros::*;
 /// This is intended for use when that array represents polynomial
 /// coefficients for ML-KEM, but that is not relevant to its operation.
 #[inline(never)]
-pub(crate) fn mlkem_reduce(a: &mut [i16; 256]) {
-    assert!((a.as_mut_ptr() as usize).is_multiple_of(32));
+pub(crate) fn mlkem_reduce(a: &mut crate::low::generic::mlkem::MlkemPoly) {
     // SAFETY: inline assembly. see [crate::low::inline_assembly_safety] for safety info.
     unsafe {
         core::arch::asm!(
@@ -226,7 +225,7 @@ pub(crate) fn mlkem_reduce(a: &mut [i16; 256]) {
         Q!("    vmovdqa         " "[rdi + 0x1e0], ymm9"),
 
         Q!("    vzeroupper      " ),
-        inout("rdi") a.as_mut_ptr() => _,
+        inout("rdi") a.0.as_mut_ptr() => _,
         // clobbers
         out("rax") _,
         out("zmm0") _,
@@ -257,5 +256,8 @@ fn abi() {
         crate::test::skipped("needs avx2");
         return;
     }
-    crate::low::abi::call!(mlkem_reduce, &mut crate::low::abi::Aligned([0; 256]).0);
+    crate::low::abi::call!(
+        mlkem_reduce,
+        &mut crate::low::generic::mlkem::MlkemPoly([0; 256])
+    );
 }

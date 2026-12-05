@@ -16,6 +16,10 @@ struct Salt(Box<hkdf::Salt>);
 
 #[pymethods]
 impl Salt {
+    fn __reduce__(&self) -> PyResult<()> {
+        Err(crate::pickle_error())
+    }
+
     /// Makes a salt for `algorithm` from `value`, of any length.
     #[new]
     fn new(algorithm: &Bound<'_, Algorithm>, value: Bytes<'_>) -> Self {
@@ -43,6 +47,10 @@ struct Prk(Box<hkdf::Prk>);
 
 #[pymethods]
 impl Prk {
+    fn __reduce__(&self) -> PyResult<()> {
+        Err(crate::pickle_error())
+    }
+
     /// Expands the key with `info` into `key_type`: that many bytes for an
     /// `int`, or an `aead.Key` or `hmac.Key` for their algorithms, whose key
     /// bytes never leave rind.

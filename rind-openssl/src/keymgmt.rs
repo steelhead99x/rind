@@ -367,13 +367,11 @@ pub(crate) unsafe extern "C" fn import<K: Kind>(
 /// The key `params` hold for `selection`: a private key, `Mismatched` unless
 /// any public key beside it is its own, or a public key alone.
 fn load<K: Kind>(selection: c_int, params: Params<'_>) -> Result<Held<K>, Failure> {
-    fn bytes<'a>(param: &'a Param, what: &str) -> Result<&'a [u8], Failure> {
-        match param.key_octets() {
-            Some(bytes) if bytes.len() == LEN => Ok(bytes),
-            _ => Err(Failure::invalid(&format!(
-                "{what} must be a {LEN}-byte octet string"
-            ))),
-        }
+    fn bytes<'a>(param: &'a Param, what: &str) -> Result<&'a [u8; LEN], Failure> {
+        param
+            .key_octets()
+            .and_then(|bytes| bytes.try_into().ok())
+            .ok_or_else(|| Failure::invalid(&format!("{what} must be a {LEN}-byte octet string")))
     }
     let public = params
         .find(c"pub")
@@ -394,9 +392,7 @@ fn load<K: Kind>(selection: c_int, params: Params<'_>) -> Result<Held<K>, Failur
             }
             Key::Private(private)
         }
-        (None, Some(public)) => Key::Public(K::public(
-            public.try_into().expect("checked to be LEN bytes"),
-        )),
+        (None, Some(public)) => Key::Public(K::public(*public)),
         (None, None) => return Err(Failure::invalid("neither pub nor priv is given")),
     };
     Ok(Held::Key(Arc::new(key)))
@@ -467,6 +463,9 @@ pub(crate) unsafe extern "C" fn get_params<K: Kind>(
     let sizes = [
         (c"bits", K::BITS),
         (c"security-bits", K::SECURITY_BITS),
+        // OpenSSL 3.6's default provider reports 0 for every key not in a
+        // NIST post-quantum category.
+        (c"security-category", 0),
         (c"max-size", K::MAX_SIZE),
     ];
     for (name, value) in sizes {

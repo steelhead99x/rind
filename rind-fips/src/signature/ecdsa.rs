@@ -130,9 +130,7 @@ impl PublicKey {
     /// DER, naming `id-ecPublicKey` and the algorithm's curve, refusing one
     /// that names another.
     ///
-    /// Its point may be compressed (RFC 5480), which this decompresses, or
-    /// hybrid, as [`agreement::PublicKey::new`](crate::agreement::PublicKey::new)
-    /// takes it.
+    /// Its point may be compressed (RFC 5480), which this decompresses.
     pub fn from_spki(algorithm: &VerificationAlgorithm, der: &[u8]) -> Result<Self, Error> {
         Ok(Self {
             key: Key::from_spki(algorithm.id, der)?,

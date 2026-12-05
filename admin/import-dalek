@@ -39,6 +39,8 @@ LEAN = "curve25519-dalek/lean"
 ROOTS = [
     "ForHumans.Specs.X25519",
     "ForHumans.Specs.Edwards",
+    "Proofs.Helpers.RistrettoCompress",
+    "Proofs.Curve25519.Ristretto.Map",
     "ForHumans.Specs.Representation.Array",
     "Proofs.Curve25519.Edwards.Basepoint",
     "Proofs.Curve25519.Edwards.Encoding",

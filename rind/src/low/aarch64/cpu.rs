@@ -232,9 +232,8 @@ const ENABLED: u8 = (if cfg!(all(target_feature = "aes", target_feature = "sha2"
 /// table-free AES. A build that can deny a feature still asks.
 #[inline]
 fn has(wanted: u8) -> bool {
-    use super::super::{CPU_DENIABLE, cpu_enabled};
-    cpu_enabled(CPU_DENIABLE, u32::from(ENABLED), u32::from(wanted))
-        || features() & wanted == wanted
+    use super::super::cpu_enabled;
+    cpu_enabled(u32::from(ENABLED), u32::from(wanted)) || features() & wanted == wanted
 }
 
 static FEATURES: AtomicU8 = AtomicU8::new(0);

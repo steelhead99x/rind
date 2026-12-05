@@ -17,6 +17,9 @@ use rind::{ecdsa, ed25519, hkdf, hmac, ml_dsa, pbkdf2};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 
+mod common;
+use common::der;
+
 /// The path of the Wycheproof vector file `name`, from any directory, as the
 /// iOS simulator runs the tests.
 fn vectors(name: &str) -> String {
@@ -466,16 +469,6 @@ fn check_ecdsa_spki(
     let compressed_der = spki(algorithm_identifier(der), &compressed);
     let from_compressed = ecdsa::PublicKey::from_spki(algorithm, &compressed_der);
     assert_eq!(from_compressed.unwrap().as_ref(), key.as_ref());
-}
-
-/// A DER element: `tag`, the length of `body`, and `body`.
-fn der(tag: u8, body: &[u8]) -> Vec<u8> {
-    let length = match body.len() {
-        len @ 0..0x80 => vec![len as u8],
-        len @ 0x80..0x100 => vec![0x81, len as u8],
-        len => vec![0x82, (len >> 8) as u8, len as u8],
-    };
-    [&[tag][..], &length, body].concat()
 }
 
 /// A `SubjectPublicKeyInfo` of `algorithm`, an encoded

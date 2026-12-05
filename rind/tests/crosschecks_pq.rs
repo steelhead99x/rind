@@ -278,9 +278,28 @@ macro_rules! ml_dsa_crosschecks {
                 let verifier = ours.public_key();
                 verifier.verify(&context, &message, &signature).unwrap();
 
+                // The message given in pieces, split at `split`, signs a
+                // signature RustCrypto takes, and verifies RustCrypto's.
+                let split = flip.index(message.len() + 1);
+                let (head, tail) = message.split_at(split.min(message.len()));
+                let mut signer = ours.signer(&context).unwrap();
+                signer.update(head);
+                signer.update(tail);
+                let streamed_signature = signer.sign().unwrap();
+                let decoded = ml_dsa::Signature::try_from(streamed_signature.as_ref()).unwrap();
+                prop_assert!(their_public.verify_with_context(&message, &context, &decoded));
+                let streamed = || {
+                    let mut streamed = verifier.verifier(&context).unwrap();
+                    streamed.update(head);
+                    streamed.update(tail);
+                    streamed
+                };
+                streamed().verify(&signature).unwrap();
+
                 let bit = flip.index(signature.len() * 8);
                 signature[bit / 8] ^= 1 << (bit % 8);
                 prop_assert!(verifier.verify(&context, &message, &signature).is_err());
+                prop_assert!(streamed().verify(&signature).is_err());
                 let refused = ml_dsa::Signature::try_from(signature.as_slice())
                     .is_ok_and(|signature| their_public.verify_with_context(&message, &context, &signature));
                 prop_assert!(!refused);

@@ -15,7 +15,4 @@ RSA-2048 and RSA-4096 PKCS#1 v1.5 and PSS verification and signing (plus OAEP) e
 
 - [aarch64's RSA Montgomery theorems are imported into Lean](/quest/m4/verified/rsa-aarch64-mont-import.md) - provides aarch64's `MontProducts` axiom over `bn_mul_mont`
 - [RSA signing, decryption, and key generation are proven](/quest/m4/verified/rsa-sign.md) - completes the shared Aeneas proofs of PKCS#1 v1.5, PSS, OAEP, and RSA-4096 signing
-
-## Related
-
-- [Constant-time RSA private-key loading and one-shot IFMA verify glue](/quest/m2/speed/rsa-key-load-and-verify-glue.md) - optimizes the RSA key-load code proven by `RsaPrivKey.lean`
+- [RSA SPKI and PKCS#8 key loading are proven](/quest/m4/verified/der-keys-and-ecdsa-signatures.md) - proves `to_pkcs1_der`, which the verify rows' timed `PublicKey::new` runs, so they can earn the ✓

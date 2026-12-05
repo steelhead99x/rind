@@ -7,7 +7,10 @@ use super::Coeffs;
 
 /// mldsa-native's `mld_qdata`: `q` and `q^-1 mod 2^32` in eight lanes each,
 /// the inverse transform's scaling, and the twiddle factors.
-pub(super) const QDATA: Coeffs<624> = Coeffs([
+///
+/// A static rather than a const, so `admin/prove` finds the bytes the
+/// multiply-accumulate proofs read through the pointer to it.
+pub(super) static QDATA: Coeffs<624> = Coeffs([
     8380417,
     8380417,
     8380417,

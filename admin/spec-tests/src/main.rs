@@ -10,15 +10,16 @@
 //! `SPEC_TESTS_GROUP=<group>` runs only the sections of one of `GROUPS`, which
 //! `prove.yml` runs as the rows of its `spec-tests` job, each on its own
 //! runner, so that the job's time is the slowest group's, not the sum. A group
-//! checks that the specs of its family ran on enough cases, and fails a section
-//! that runs a spec of another family, so the groups together check every spec.
+//! checks that the specs of its family ran on enough cases (X-Wing's only in
+//! its section's group), and fails a section that runs a spec of another
+//! family, so the groups together check every spec.
 //!
 //! Each section of `cases` runs on its own thread with its own server, and
 //! its own random source, from the seed and the section's name, so a seed
 //! reproduces each section's inputs alone (`SPEC_TESTS_ONLY=<section>,...`
 //! runs only those). The exceptions, which no seed reproduces, are what rind
 //! offers no seeded API for and draws from its own generator: RSA and ML-KEM
-//! keys, rind's ML-KEM encapsulations, rind's ML-DSA signatures, ECDSA
+//! keys, rind's ML-KEM and X-Wing encapsulations, rind's ML-DSA signatures, ECDSA
 //! nonces, RSA-PSS salts, XChaCha20-Poly1305 nonces, and SLH-DSA keys and
 //! signatures. A failure prints its request, cut short past 400 characters.
 //! Without `full`, a vector
@@ -63,6 +64,8 @@ const SPECS: &[&str] = &[
     "shake128-symcrypt",
     "hmac",
     "hkdf",
+    "xmd",
+    "xmd-p384-field",
     "pbkdf2",
     "chacha20",
     "chacha20-s2n",
@@ -103,6 +106,9 @@ const SPECS: &[&str] = &[
     "mlkem-keygen",
     "mlkem-encaps",
     "mlkem-decaps",
+    "xwing-keygen",
+    "xwing-encaps",
+    "xwing-decaps",
     "mldsa-keygen",
     "mldsa-sign",
     "mldsa-verify",
@@ -124,10 +130,10 @@ fn family(group: &str) -> &str {
     group.split_once('.').map_or(group, |(family, _)| family)
 }
 
-/// The family whose sections run `spec`: ML-KEM's, ML-DSA's, SLH-DSA's, the
-/// digests', or the rest's.
+/// The family whose sections run `spec`: ML-KEM's (X-Wing's included),
+/// ML-DSA's, SLH-DSA's, the digests', or the rest's.
 fn family_of(spec: &str) -> &'static str {
-    if spec.starts_with("mlkem") {
+    if spec.starts_with("mlkem") || spec.starts_with("xwing") {
         "mlkem"
     } else if spec.starts_with("mldsa") {
         "mldsa"
@@ -140,6 +146,18 @@ fn family_of(spec: &str) -> &'static str {
     }
 }
 
+/// Whether a run of `group` must cover `spec`: X-Wing's specs run only in
+/// the `xwing` section's group, every other spec in each group of its family.
+fn covers(group: &str, spec: &str) -> bool {
+    if spec.starts_with("xwing") {
+        cases::SECTIONS
+            .iter()
+            .any(|(name, g, _)| *name == "xwing" && *g == group)
+    } else {
+        family_of(spec) == family(group)
+    }
+}
+
 /// The specs that run on no random inputs: rind offers no SHAKE or Poly1305
 /// alone, the SymCrypt sponge is proven the byte sponge `sha3_*` and
 /// `shake*` run, HChaCha20 runs inside XChaCha20-Poly1305, and the small-order
@@ -147,6 +165,9 @@ fn family_of(spec: &str) -> &'static str {
 /// hedged, from randomness no seed reproduces, so the spec verifies rind's
 /// signatures instead.
 const NO_RANDOM: &[&str] = &[
+    // Rind has no public API for raw XMD output or the P-384 field values.
+    "xmd",
+    "xmd-p384-field",
     "shake128",
     "shake256",
     "sha3_256-symcrypt",
@@ -713,10 +734,7 @@ fn main() -> ExitCode {
         "{:<28} {:>8} {:>8} {:>8}",
         "spec", "vectors", "rind", "seconds"
     );
-    for spec in SPECS
-        .iter()
-        .filter(|s| group.is_none_or(|g| family_of(s) == family(g)))
-    {
+    for spec in SPECS.iter().filter(|s| group.is_none_or(|g| covers(g, s))) {
         let [v, r] = counts.get(*spec).copied().unwrap_or_default();
         let t = times.get(*spec).copied().unwrap_or_default();
         println!("{spec:<28} {v:>8} {r:>8} {t:>8.1}");

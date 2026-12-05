@@ -14,9 +14,7 @@
 # CHECK_FAIL_FAST=1 stops every lane at the first failed module, for the merge
 # queue, which ejects a failing group either way and gains nothing from the
 # rest.
-# CHECK_TIMES=FILE also writes each module's wall seconds, CPU milliseconds,
-# and name there, one per line, ending with the whole run's.
-# `--query` prints the selection before CI installs its toolchain and caches.
+# `--query` prints the selected modules without running them.
 set -euo pipefail
 
 usage="usage: sh/dispatch.sh check|fix|ci [BASE|--all] [--query]"
@@ -80,12 +78,6 @@ fi
 #                      error, up front, because there a skip is
 #                      indistinguishable from a pass.
 #   check-tools='...'  More commands only its check needs.
-#   compiles           Its check builds Rust in target/, so CI restores the
-#                      Rust build cache when one is selected.
-#   lane=NAME          Modules that share mutable state run in one lane, in
-#                      module order; every other module is a lane of its own,
-#                      and lanes run concurrently. Cargo's build directory
-#                      lock already serializes builds sharing a target.
 #   check              `just check` runs it too, as do the merge queue and
 #                      `just ci` over a diff.
 #   pr                 `just ci` over a diff runs it too, but not the merge
@@ -94,7 +86,7 @@ fi
 #                      check.yml's nightly run catches. A module marked
 #                      neither `check` nor `pr` runs only there.
 #   fix                `just fix` runs it too.
-declare -A scope=() tools=() check_tools=() compiles=() lane=()
+declare -A scope=() tools=() check_tools=()
 cis=()
 checks=()
 prs=()
@@ -110,8 +102,6 @@ module() {
         case "$option" in
             tools=*) tools[$name]=${option#tools=} ;;
             check-tools=*) check_tools[$name]=${option#check-tools=} ;;
-            compiles) compiles[$name]=1 ;;
-            lane=*) lane[$name]=${option#lane=} ;;
             check) checks+=("$name") ;;
             pr) prs+=("$name") ;;
             fix) fixes+=("$name") ;;
@@ -125,13 +115,13 @@ module() {
 
 # sh/select.sh narrows this to the changed crates and their dependents.
 module rs '^(rind[^/]*/|admin/[^/]+/(src/|Cargo\.toml$)|fuzz/|thirdparty/|Cargo\.(toml|lock)$|\.rustfmt(\.unstable)?\.toml$|clippy\.toml$|\.config/nextest\.toml$|flake\.(nix|lock)$)' \
-    tools='cargo jq rustfmt-unstable' check-tools='cargo-nextest clippy-driver python3 timeout' compiles check fix
+    tools='cargo jq rustfmt-unstable' check-tools='cargo-nextest clippy-driver python3 timeout' check fix
 # The map admin/test-scope scopes `just check`'s rind tests by, against the
 # tests `cargo nextest list` finds: on a change to the map, its script, or a
 # test, or one adding or deleting a file under rind/src/{low,mid,high}/ (see
 # below), but not an edit there, which changes no mapping.
 module scope '^(admin/test-scope(\.toml)?$|rind/tests/)' \
-    tools='python3 cargo cargo-nextest clippy-driver' compiles check
+    tools='python3 cargo cargo-nextest clippy-driver' check
 # rind's aarch64, armv7, portable, and wasm32 builds, which the host's own
 # build skips, and which a toolchain bump can break. A change under one
 # backend's low/ directory checks only the builds of that backend (see
@@ -143,27 +133,27 @@ cross_tools=cargo
 # are this module's scripts. They are not under `rind/src/`, so `reach`
 # treats a change to them as every backend.
 module cross '^(rind/(src/|tests/|Cargo\.toml$|build\.rs$)|rind-bench/Cargo\.toml$|sh/(bare-metal((-test)?\.sh|-rustc)|build-target-test\.sh)$|Cargo\.(toml|lock)$|flake\.(nix|lock)$)' \
-    tools="$cross_tools" compiles
+    tools="$cross_tools"
 # The published adapters' wasm32 builds, and the tests the nightly runs there.
 # rind's manifest picks the random source rind-ring's browser feature reaches.
 module wasm '^(rind/Cargo\.toml$|rind-(aws-lc-rs|ring|digest|aead|kem|signature|rustls|rcgen|jsonwebtoken|dimpl|str0m|openmls|object-store|rand-core)/(src/|tests/|Cargo\.toml$)|admin/wasm-fixture/|Cargo\.(toml|lock)$|flake\.(nix|lock)$)' \
-    tools='cargo jq' compiles
+    tools='cargo jq'
 # The adapters that build without `std`, on a target with none: rind-ring and
 # rind-rustls, as ring 0.17 and rustls 0.23 build, and rind-aws-lc-rs, which
 # aws-lc-rs cannot.
 module nostd '^(rind/Cargo\.toml$|rind-(ring|rustls|aws-lc-rs|digest|aead|kem|signature)/(src/|Cargo\.toml$)|Cargo\.(toml|lock)$|flake\.(nix|lock)$)' \
-    tools='cargo' compiles
-# Dependents may build each crate with the rust-version it declares. Plain
+    tools='cargo'
+# Dependents may build with the workspace's declared rust-version. Plain
 # `cargo check` covers the lib and bin targets, all a dependent builds, so a
 # crate's tests, benches, and docs cannot break it. A Rust crate nested in
 # an adapter, such as rind-fips/module/, counts too.
 module msrv '^(rind[^/]*/(src/|build\.rs$|Cargo\.toml$)|rind[^/]*/([^/]+/)+(src/.*\.rs$|build\.rs$|Cargo\.toml$)|fuzz/|Cargo\.(toml|lock)$|flake\.(nix|lock)$)' \
-    tools='nix cargo jq' compiles
+    tools='nix cargo jq'
 # Variable-time instructions in rind's release builds, which a change to its
 # code, dependencies, toolchain, or the scan itself can bring. A change under
 # one backend's low/ directory scans only that backend's targets.
 module vartime '^(rind/(src/|Cargo\.toml$|build\.rs$)|Cargo\.(toml|lock)$|flake\.(nix|lock)$|admin/ct-vartime)' \
-    tools='nix' compiles
+    tools='nix'
 # rind-dart's Dart package, whose build hook compiles the crate into a target
 # directory of its own.
 module dart '^rind-dart/' \
@@ -172,14 +162,14 @@ module dart '^rind-dart/' \
 # pyrind-cryptography's, with pyjwt's and joserfc's suites, which the lock
 # pins. rind's own changes reach them in the nightly wheels workflow instead.
 module py '^(rind-python/|sh/python\.sh$|flake\.lock$)' \
-    tools='cargo jq maturin python3' compiles
+    tools='cargo jq maturin python3'
 # OpenSSL's own tests with rind-openssl loaded, against the OpenSSL the flake
 # pins. rind's own changes reach the provider through its tests.
 module openssl '^(rind-openssl/|sh/openssl\.sh$|flake\.(nix|lock)$)' \
-    tools='nix' compiles
+    tools='nix'
 # The fixture builds this checkout's adapters under the rind-patch shims.
 module patch '^(patch/|rind-ring/|rind-aws-lc-rs/|(rind/)?Cargo\.toml$|sh/patch\.sh$)' \
-    tools='cargo jq git' compiles fix
+    tools='cargo jq git' fix
 # rind's low, mid, and high layers reference only the layers below them.
 module structure '^(rind/(src/|Cargo\.toml$)|admin/structure$)' \
     tools='cargo cargo-modules'
@@ -190,12 +180,16 @@ module dit '^(rind/src/|admin/dit-coverage(\.txt)?$)' \
 # The barrier after `msr DIT, #1` in rind's release builds: Apple's sequence
 # on Apple's targets, none on other aarch64 targets (admin/dit-disasm).
 module ditbarrier '^(rind/(src/low/(aarch64/|entry)|build\.rs$|Cargo\.toml$)|admin/dit-disasm$|flake\.(nix|lock)$)' \
-    tools='nix' compiles
+    tools='nix'
+# Prebuilt artifacts need fresh versions when their resolved dependencies
+# change. See UPSTREAM.md, "release-plz misses lockfile-only library updates".
+module prebuilt '^(Cargo\.lock|admin/prebuilt-deps)$' \
+    tools='cargo git python3 tar yq' check
 # admin/build-cost builds these against rind's public API, and
 # admin/binary-size reports what the diff does to rind's size in each, which
 # any change to rind's code or the toolchain can move, passing whatever it is.
 module fixtures '^(rind/(src/|Cargo\.toml$|build\.rs$)|rind-rustls/(src/|Cargo\.toml$|build\.rs$)|Cargo\.toml$|flake\.(nix|lock)$|admin/build-cost-fixtures/(rind|rustls)/|admin/binary-size(-[a-z]+\.lock)?$)' \
-    tools='cargo git nm python3' compiles pr
+    tools='cargo git nm python3' pr
 # Advisories, licenses, and sources move with any manifest or the policy.
 module deny '(^|/)Cargo\.(toml|lock)$|^deny\.toml$' \
     tools='cargo-deny' check
@@ -214,13 +208,13 @@ module versions '^(rind-[^/]+/Cargo\.toml$|sh/adapter-versions\.sh$)' \
 # A published crate's public API against the merge-base's: a break needs a `!`
 # mark, and an adapter's one that names it (sh/semver.sh).
 module semver '^(rind[^/]*/(src/|Cargo\.toml$)|sh/semver\.sh$)' \
-    tools='cargo cargo-semver-checks jq' compiles pr
+    tools='cargo cargo-semver-checks jq' pr
 # Each adapter's API against its upstream's, which reaches rind only through a
 # lockfile change, as read by the flake's rustdoc. rind-object-store and
 # rind-rand-core have none to copy, and the RustCrypto trait adapters check
 # theirs in tests/upstream.rs (admin/adapter-api says why).
 module adapters '^(rind/(src/|Cargo\.toml$)|rind-(aws-lc-rs|ring|rustls|rcgen|jsonwebtoken|dimpl|str0m|openmls)/(src/|Cargo\.toml$|README\.md$)|Cargo\.lock$|flake\.(nix|lock)$|admin/adapter-api$)' \
-    tools='cargo python3' compiles
+    tools='cargo python3'
 module license '^(rind/src/|LICENSE$|rind[^/]*/((cryptography/)?LICENSE|Cargo\.toml)$|admin/scan-license$)' \
     tools='cmp find grep' check fix
 # TESTING.md's table names every export, test, and vector file.
@@ -263,14 +257,19 @@ module quest '^(quest/|flake\.lock$)' \
 # alert.yml must watch every workflow that runs outside a pull request, every
 # third-party action must be pinned, every scheduled workflow must run whole
 # when the release check dispatches it, and every job of a workflow that takes
-# `jobs` must honor it.
-module gh '^(\.github/|sh/(alert|pins|release-check|select-jobs)\.sh$)' \
+# `jobs` must honor it. The release check also runs the Release workflow's
+# attestation steps against fixtures, so the scripts they call select it.
+module gh '^(\.github/|sh/(alert|attest-existing-crate|cargo-publish|crate-provenance|crate-subject|pins|provenance|release|release-check|select-jobs|test-release-attestation)\.sh$)' \
     tools='actionlint yq jq' check
 # The tool versions CI installs by hand agree with themselves, and just's with
 # the nixpkgs flake.lock locks (sh/tool-pins.sh); a flake.lock bump that moves
 # nixpkgs' just fails here until the action follows.
 module toolpins '^(\.github/(workflows|actions)/|flake\.lock$|sh/tool-pins\.sh$)' \
     tools='jq nix' pr
+# sh/package-preflight.sh against a fixture workspace, offline: the crate set
+# it reads from .release-plz.toml, and the whole-batch verification.
+module preflight '^(sh/(test-)?package-preflight\.sh|\.release-plz\.toml)$' \
+    tools='cargo git python3' check
 module shell '' \
     tools='shellcheck' check
 # The check above that Cargo's fmt and clippy are the shell's toolchain.
@@ -405,14 +404,6 @@ done
 
 # A query runs on the host before Nix is installed.
 if [[ -n "$query" ]]; then
-    needed=false
-    rust=false
-    for module in "${selected[@]}"; do
-        needed=true
-        [[ ! -v "compiles[$module]" ]] || rust=true
-    done
-    echo "needed=$needed"
-    echo "rust=$rust"
     echo "modules=${selected[*]}"
     exit
 fi
@@ -471,23 +462,6 @@ names() {
     return 1
 }
 
-# Whether the Cargo arguments after WHICH, as sh/select.sh prints them, select
-# a target that `--tests` (WHICH is tests) or `--all-targets` builds: one
-# `cargo metadata` lists, with `test` set for the first, whose required
-# features are all on by default, which is none. A build of none compiles no
-# unit, so its `--timings` fails with "no timing data found in log".
-has_targets() {
-    local which=$1 arg crates=()
-    shift
-    (($#)) || return 0
-    for arg; do
-        [[ "$arg" != --workspace ]] || return 0
-        [[ "$arg" == -p ]] || crates+=("$arg")
-    done
-    cargo metadata --format-version 1 --no-deps --locked |
-        jq -e --arg which "$which" --args '[.packages[] | select(.name | IN($ARGS.positional[])) | .targets[] | select((.["required-features"] // []) == [] and (if $which == "tests" then .test else (.kind | index("custom-build") | not) end))] | length > 0' "${crates[@]}" >/dev/null
-}
-
 # One module's check or fix, run through `run`.
 step() {
     local listed=$logs/$2.files packages libs backends target targets
@@ -535,14 +509,6 @@ step() {
             local RUSTC_WORKSPACE_WRAPPER CARGO_BUILD_WARNINGS=deny
             RUSTC_WORKSPACE_WRAPPER=$(command -v clippy-driver)
             export RUSTC_WORKSPACE_WRAPPER CARGO_BUILD_WARNINGS
-            # CI keeps Cargo's per-crate build timings of the two main builds,
-            # which queue-build.yml uploads, so a compile regression shows
-            # without profiling by hand. The test build's is taken by whichever
-            # command builds the test binaries first. A build that selects no
-            # target has no timings to report, so it passes none.
-            local timings=() build_timings=()
-            ! github || ! has_targets tests "${packages[@]}" || timings=(--timings)
-            ! github || ! has_targets all "${packages[@]}" || build_timings=(--timings)
             # A unit test admin/test-scope.toml names may have been renamed by
             # an edit that selects no `scope` module. Listed with the package
             # and target arguments of the run that tests rind, so the two
@@ -554,7 +520,7 @@ step() {
                 mapfile -t scoped <<<"$filter"
                 run python3 admin/test-scope units -p rind "${scoped[@]:0:${#scoped[@]}-2}"
             elif [[ -n "$rind" || ${#packages[@]} -eq 0 || " ${packages[*]} " == *" --workspace "* ]]; then
-                run python3 admin/test-scope units "${packages[@]}" --tests "${timings[@]}"
+                run python3 admin/test-scope units "${packages[@]}" --tests
             fi
             # nextest runs the test binaries in parallel but not doc tests. Like
             # `cargo test`, it passes a selection with no tests.
@@ -566,7 +532,7 @@ step() {
                     run cargo nextest run "${rest[@]}" --tests --locked --no-tests=warn --cargo-profile test-fast
                 fi
             else
-                run cargo nextest run "${packages[@]}" --tests --locked --no-tests=warn --cargo-profile test-fast "${timings[@]}"
+                run cargo nextest run "${packages[@]}" --tests --locked --no-tests=warn --cargo-profile test-fast
             fi
             # The local loop stops at the tests but for the FIPS crates' own
             # changes, below; ci goes on.
@@ -574,7 +540,7 @@ step() {
                 # What --tests leaves unbuilt, and so unlinted: benches,
                 # examples, binaries that set `test = false`, such as the fuzz
                 # targets, and a library no test links.
-                run cargo build "${packages[@]}" --all-targets --locked --profile test-fast "${build_timings[@]}"
+                run cargo build "${packages[@]}" --all-targets --locked --profile test-fast
                 if names rind "${packages[@]}"; then
                     # rind's `zeroize` feature, whose impls the zeroing test
                     # holds to their claim: it requires `ZeroizeOnDrop` of
@@ -671,13 +637,11 @@ step() {
             ;;
         check:scope)
             # Under the wrapper and warnings `rs` builds rind's tests with,
-            # so the two share one build, and timed in CI as `rs` is, since
-            # whichever lane gets there first compiles the tests.
-            local RUSTC_WORKSPACE_WRAPPER CARGO_BUILD_WARNINGS=deny timings=()
+            # so the two share one build.
+            local RUSTC_WORKSPACE_WRAPPER CARGO_BUILD_WARNINGS=deny
             RUSTC_WORKSPACE_WRAPPER=$(command -v clippy-driver)
             export RUSTC_WORKSPACE_WRAPPER CARGO_BUILD_WARNINGS
-            ! github || timings=(--timings)
-            run python3 admin/test-scope check "${timings[@]}"
+            run python3 admin/test-scope check
             ;;
         fix:rs)
             mapfile -t packages < <(sh/select.sh "$changed" "$all")
@@ -873,12 +837,23 @@ step() {
         check:structure) run admin/structure ;;
         check:dit) run python3 admin/dit-coverage ;;
         check:ditbarrier) run nix develop .#dit-disasm --command admin/dit-disasm ;;
+        check:prebuilt)
+            # The guard compares against the branch base even when --all selects it.
+            local prebuilt_base
+            prebuilt_base=${merge_base:-$(sh/changed.sh --merge-base)} || return
+            run python3 admin/prebuilt-deps "$prebuilt_base"
+            ;;
         check:deny) run cargo deny --locked check ;;
         check:vet) run cargo vet --locked ;;
         check:versions) run sh/adapter-versions.sh ;;
         check:semver)
-            # An unscoped run compares with the default base, not `--all`.
-            if [[ -n "$all" ]]; then run sh/semver.sh; else run sh/semver.sh "$base"; fi
+            # Reuse the diff base so a second PR lookup cannot fall back to
+            # main and let a parent's `!` waive a child's break.
+            if [[ "$base" == --all ]]; then
+                run sh/semver.sh
+            else
+                run sh/semver.sh "$merge_base"
+            fi
             ;;
         check:adapters) run python3 admin/adapter-api ;;
         check:quest) run quest check ;;
@@ -925,6 +900,7 @@ step() {
             run sh/select-jobs.sh --check
             ;;
         check:toolpins) run sh/tool-pins.sh ;;
+        check:preflight) run bash sh/test-package-preflight.sh ;;
         check:shell)
             files 'sh/*.sh' 'admin/hw/*.sh'
             run xargs -0 shellcheck <"$listed"
@@ -959,86 +935,48 @@ fi
 stream=
 ((limit > 1)) || stream=1
 
-lanes=()
-declare -A members=()
-for module in "${selected[@]}"; do
-    name=${lane[$module]:-$module}
-    [[ -v "members[$name]" ]] || lanes+=("$name")
-    members[$name]+=" $module"
-done
+lanes=("${selected[@]}")
 
 github() {
     [[ -n "${GITHUB_ACTIONS:-}" ]]
 }
 
-# Sets cpu to the CPU milliseconds, user and system, of every child this shell
-# has waited for. `times` must run in this shell, not a command substitution's
-# fork, whose children are its own. Bash prints three decimals, with the
-# locale's decimal point.
-lane_cpu() {
-    local user system each minutes seconds
-    times >"$times.cpu"
-    { read -r _ _ && read -r user system; } <"$times.cpu"
-    cpu=0
-    for each in "$user" "$system"; do
-        minutes=${each%%m*}
-        seconds=${each#*m}
-        seconds=${seconds%s}
-        cpu=$((cpu + minutes * 60000 + 10#${seconds%[.,]*} * 1000 + 10#${seconds#*[.,]}))
-    done
-}
-
-# Run one lane's modules in order, appending each one's wall seconds and CPU
-# milliseconds to the lane's times file and announcing each one's start and
-# end on fd 3. A failed module leaves the lane's later ones to run, unless
-# CHECK_FAIL_FAST is set. A TERM stops the running module, waits for it, and
-# records the module it cut short. CPU counts only processes the module
-# waited for, so not the work of a daemon such as Nix's.
+# Run one module as a lane, appending its wall seconds to the lane's times
+# file and announcing its start and end on fd 3. A TERM stops the module,
+# waits for it, and records it as cancelled.
 run_lane() {
     times=$1
-    shift
-    current=
-    lane_status=0
+    current="$verb $2"
     trap 'stop; cancelled; exit 143' TERM
-    for module in "$@"; do
-        current="$verb $module"
-        began=$SECONDS
-        lane_cpu
-        cpu_began=$cpu
-        if github; then echo "::group::$current"; else echo "==> $current"; fi
-        echo "$action: $current started" >&3
-        # A job, as `run` explains; errexit stays on inside it. Untrapped, the
-        # module would die on TERM at once, orphaning its commands. Trapped,
-        # it exits once they do, so a cancel returns only after the whole
-        # tree has exited.
-        (
-            trap - INT QUIT
-            set -e
-            trap 'stop; exit 143' TERM
-            step "$verb" "$module"
-        ) &
-        set +e
-        wait "$!"
-        status=$?
+    began=$SECONDS
+    if github; then echo "::group::$current"; else echo "==> $current"; fi
+    echo "$action: $current started" >&3
+    # A job, as `run` explains; errexit stays on inside it. Untrapped, the
+    # module would die on TERM at once, orphaning its commands. Trapped, it
+    # exits once they do, so a cancel returns only after the whole tree has
+    # exited.
+    (
+        trap - INT QUIT
         set -e
-        ! github || echo "::endgroup::"
-        if ((status)); then
-            record failed
-            ((lane_status)) || lane_status=$status
-            current=
-            [[ -z "${CHECK_FAIL_FAST:-}" ]] || return "$lane_status"
-            continue
-        fi
-        record
-        current=
-    done
-    return "$lane_status"
+        trap 'stop; exit 143' TERM
+        step "$verb" "$2"
+    ) &
+    set +e
+    wait "$!"
+    status=$?
+    set -e
+    ! github || echo "::endgroup::"
+    if ((status)); then
+        record failed
+        return "$status"
+    fi
+    record
 }
 record() {
     local seconds=$((SECONDS - began))
-    lane_cpu
-    echo "$seconds $((cpu - cpu_began)) $current${1:+ ($1)}" >>"$times"
+    echo "$seconds $current${1:+ ($1)}" >>"$times"
     echo "$action: $current ${1:-passed} in ${seconds}s" >&3
+    current=
 }
 cancelled() {
     [[ -n "$current" ]] || return 0
@@ -1046,33 +984,28 @@ cancelled() {
     record cancelled
 }
 
-# Each module's wall and CPU time, printed when the run ends, pass or fail, so
-# the slow module of a check or a queue run is named without reading log
-# timestamps. GitHub Actions also gets it in the job summary, and CHECK_TIMES
-# in its file. Concurrent modules overlap, so the whole run comes last.
+# Each module's wall time, printed when the run ends, pass or fail, so the
+# slow module of a check or a queue run is named without reading log
+# timestamps. GitHub Actions also gets it in the job summary. Concurrent
+# modules overlap, so the whole run comes last.
 report() {
-    local name row seconds cpu label total=0 rows=()
+    local name row seconds label rows=()
     for name in "${lanes[@]:0:next}"; do
         [[ ! -f "$logs/$name.times" ]] || mapfile -t -O "${#rows[@]}" rows <"$logs/$name.times"
     done
     ((${#rows[@]})) || return 0
+    rows+=("$SECONDS whole run")
+    echo "$action: wall seconds per module" >&2
     for row in "${rows[@]}"; do
-        read -r seconds cpu label <<<"$row"
-        total=$((total + cpu))
-    done
-    rows+=("$SECONDS $total whole run")
-    [[ -z "${CHECK_TIMES:-}" ]] || printf '%s\n' "${rows[@]}" >"$CHECK_TIMES"
-    echo "$action: wall and CPU seconds per module" >&2
-    for row in "${rows[@]}"; do
-        read -r seconds cpu label <<<"$row"
-        printf '%6d %7d  %s\n' "$seconds" "$((cpu / 1000))" "$label" >&2
+        read -r seconds label <<<"$row"
+        printf '%6d  %s\n' "$seconds" "$label" >&2
     done
     [[ -n "${GITHUB_STEP_SUMMARY:-}" ]] || return 0
     {
-        printf '| %s module | Wall seconds | CPU seconds |\n| --- | ---: | ---: |\n' "$action"
+        printf '| %s module | Wall seconds |\n| --- | ---: |\n' "$action"
         for row in "${rows[@]}"; do
-            read -r seconds cpu label <<<"$row"
-            printf '| %s | %d | %d |\n' "$label" "$seconds" "$((cpu / 1000))"
+            read -r seconds label <<<"$row"
+            printf '| %s | %d |\n' "$label" "$seconds"
         done
     } >>"$GITHUB_STEP_SUMMARY"
 }
@@ -1099,10 +1032,10 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 
 # Each lane runs in its own process group, so a cancel reaches its whole tree;
-# a lane shell stops its running module and waits for it before it exits.
-# Concurrent lanes buffer their output and print it whole when they finish; a
-# serial run streams instead. A buffered lane still announces each module on
-# the run's stderr as it starts and ends, so a run cut off mid-module, such as
+# a lane shell stops its module and waits for it before it exits. Concurrent
+# lanes buffer their output and print it whole when they finish; a serial run
+# streams instead. A buffered lane still announces its module on the run's
+# stderr as it starts and ends, so a run cut off mid-module, such as
 # by a job timeout that never reaches this script, names the module it stopped
 # in. Every lane completes even when another fails, so one failing check
 # cannot hide unrelated failures; under CHECK_FAIL_FAST the first failure
@@ -1113,11 +1046,10 @@ while true; do
     while [[ -z "$stopping" ]] && ((next < ${#lanes[@]} && ${#running[@]} < limit)); do
         name=${lanes[next]}
         next=$((next + 1))
-        read -ra lane_modules <<<"${members[$name]}"
         if [[ -n "$stream" ]]; then
-            run_lane "$logs/$name.times" "${lane_modules[@]}" </dev/null 3>/dev/null &
+            run_lane "$logs/$name.times" "$name" </dev/null 3>/dev/null &
         else
-            run_lane "$logs/$name.times" "${lane_modules[@]}" </dev/null 3>&2 >"$logs/$name.log" 2>&1 &
+            run_lane "$logs/$name.times" "$name" </dev/null 3>&2 >"$logs/$name.log" 2>&1 &
         fi
         running[$!]=$name
     done
@@ -1141,13 +1073,7 @@ done
 # Name every failed module after all independent work has completed.
 if ((${#failed[@]})); then
     for name in "${failed[@]}"; do
-        # A lane killed before its first record leaves no times file.
-        failed_modules=
-        [[ ! -e "$logs/$name.times" ]] ||
-            failed_modules=$(sed -n 's/^[0-9]* [0-9]* \(.*\) (failed)$/\1/p' "$logs/$name.times")
-        while IFS= read -r module; do
-            if github; then echo "::error::$action: $module failed"; else echo "$action: $module failed" >&2; fi
-        done <<<"${failed_modules:-${members[$name]# }}"
+        if github; then echo "::error::$action: $verb $name failed"; else echo "$action: $verb $name failed" >&2; fi
     done
     exit "$failed_status"
 fi

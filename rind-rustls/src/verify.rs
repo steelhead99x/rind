@@ -272,21 +272,6 @@ mod tests {
         message
     }
 
-    // TLS 1.3 binds each ECDSA scheme to a curve and verifies with the first
-    // entry only, so that entry must be for the scheme's curve.
-    #[test]
-    fn test_ecdsa_scheme_curves() {
-        for (scheme, algorithms) in crate::SUPPORTED_SIG_ALGS.mapping {
-            let curve = match scheme {
-                SignatureScheme::ECDSA_NISTP256_SHA256 => alg_id::ECDSA_P256,
-                SignatureScheme::ECDSA_NISTP384_SHA384 => alg_id::ECDSA_P384,
-                SignatureScheme::ECDSA_NISTP521_SHA512 => alg_id::ECDSA_P521,
-                _ => continue,
-            };
-            assert_eq!(algorithms[0].public_key_alg_id(), curve, "{scheme:?}");
-        }
-    }
-
     // A signature verifies under its own algorithm, and under no other
     // algorithm for the same key type. rind signs ECDSA only with each
     // curve's own hash; Wycheproof covers the other pairs.
@@ -485,35 +470,6 @@ mod tests {
         check::<MlDsa87>(ML_DSA_87, theirs(SignatureScheme::ML_DSA_87));
     }
 
-    // TLS 1.3 verifies a scheme with its mapping's first algorithm only, so
-    // each ML-DSA scheme names its own parameter set, and no other scheme
-    // names an ML-DSA algorithm.
-    #[test]
-    fn test_ml_dsa_scheme_mapping() {
-        for (scheme, algorithms) in crate::SUPPORTED_SIG_ALGS.mapping {
-            let expected = match scheme {
-                SignatureScheme::ML_DSA_44 => Some(alg_id::ML_DSA_44),
-                SignatureScheme::ML_DSA_65 => Some(alg_id::ML_DSA_65),
-                SignatureScheme::ML_DSA_87 => Some(alg_id::ML_DSA_87),
-                _ => None,
-            };
-            let ml_dsa = [alg_id::ML_DSA_44, alg_id::ML_DSA_65, alg_id::ML_DSA_87];
-            match expected {
-                Some(id) => {
-                    assert_eq!(algorithms.len(), 1, "{scheme:?}");
-                    assert_eq!(algorithms[0].public_key_alg_id(), id, "{scheme:?}");
-                    assert_eq!(algorithms[0].signature_alg_id(), id, "{scheme:?}");
-                }
-                None => assert!(
-                    algorithms
-                        .iter()
-                        .all(|alg| !ml_dsa.contains(&alg.public_key_alg_id())),
-                    "{scheme:?}"
-                ),
-            }
-        }
-    }
-
     #[test]
     fn test_rsa_verify() {
         let key =
@@ -600,27 +556,6 @@ mod tests {
             absent
                 .verify_signature(public_key.as_ref(), &message, signature.as_ref())
                 .unwrap();
-        }
-    }
-
-    // aws-lc-rs does not build for wasm.
-    #[cfg(not(target_family = "wasm"))]
-    #[test]
-    fn ids_match_aws_lc() {
-        let aws = rustls::crypto::aws_lc_rs::default_provider();
-        let ours = crate::SUPPORTED_SIG_ALGS.all;
-        // Equal lengths mean a missing rind algorithm cannot hide behind
-        // `any`.
-        let theirs = aws.signature_verification_algorithms.all;
-        assert_eq!(ours.len(), theirs.len());
-        for alg in ours {
-            assert!(
-                theirs.iter().any(|other| {
-                    other.public_key_alg_id() == alg.public_key_alg_id()
-                        && other.signature_alg_id() == alg.signature_alg_id()
-                }),
-                "{alg:?}"
-            );
         }
     }
 

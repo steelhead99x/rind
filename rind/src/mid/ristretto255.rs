@@ -4,7 +4,7 @@
 //! s2n-bignum's field and point routines. RFC 9496's formulas are rind's
 //! own, covered by its vectors and by tests against curve25519-dalek.
 //!
-//! Every operation runs in constant time: the OPRF client maps and blinds its
+//! Secret operations run in constant time: the OPRF client maps and blinds its
 //! private input, and the server multiplies by its key.
 
 use crate::low;
@@ -49,6 +49,20 @@ const D_MINUS_ONE_SQ: Fe = Fe([
 pub(crate) struct Element(Point);
 
 impl Element {
+    /// Variable-time generator-plus-point sum for public inputs.
+    pub(crate) fn public_mul_base_add(&self, g: &Scalar, p: &Scalar) -> Self {
+        Self(self.0.public_mul_base_add(g, p))
+    }
+
+    /// Variable-time sum of public point products.
+    pub(crate) fn public_mul_sum<'a>(
+        terms: impl IntoIterator<Item = (&'a Self, &'a Scalar)>,
+    ) -> Self {
+        Self(Point::public_mul_sum(
+            terms.into_iter().map(|(p, s)| (&p.0, s)),
+        ))
+    }
+
     /// `[scalar]G`, for the generator `G`.
     pub(crate) fn mul_base(scalar: &Scalar) -> Self {
         low::Entry::assert_held();
@@ -125,6 +139,7 @@ impl Element {
         Self(p1.add(&p2))
     }
 
+    #[cfg(test)]
     pub(crate) fn add(&self, other: &Self) -> Self {
         Self(self.0.add(&other.0))
     }

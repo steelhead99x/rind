@@ -188,7 +188,7 @@ mod tests {
     #[test]
     fn shorter_ticket_decrypts_after_a_longer_one() {
         // `decrypt` refuses a ciphertext longer than any ticket this key has
-        // sealed. Replacing that `>` with `<` refuses the shorter one instead.
+        // sealed, but not a shorter one.
         let t = XChaCha20Ticketer::new().unwrap();
         let long = t.encrypt(&[0xab; 48]).unwrap();
         let short = t.encrypt(b"hello").unwrap();

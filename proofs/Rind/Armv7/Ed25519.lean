@@ -789,6 +789,7 @@ theorem mid_sign_spec (hs : RunsSha512) (sk : mid.ed25519.SigningKey) (seed : Li
   case hs => rw [r_post]; exact lt_trans (Nat.mod_lt _ L_pos) L_lt
   case ha => rw [s4_post]; exact Nat.mod_lt _ L_pos
   case hb => rw [r_post]; exact Nat.mod_lt _ L_pos
+  · rw [s9_post1, s10_post]; simp
   have hceyl : cey.val.length = 32 := cey.property
   have ha4l : s5.bytes.val.length = 32 := s5.bytes.property
   have hsig : (index_mut_back1 s11).val = cey.val ++ s5.bytes.val := by

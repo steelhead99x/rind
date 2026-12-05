@@ -389,16 +389,16 @@ def IfmaCrtInv (key : mid.rsa_priv.RsaPrivateKey) : Prop :=
   key.ifma.w = 0#usize ∨
     (key.ifma.w = key.p.used ∧ (∃ t, low.x86_64.cpu.HaveAvx512ForRsa.check = ok (some t)) ∧
       (key.ifma.w.val = 16 ∨ key.ifma.w.val = 24 ∨ key.ifma.w.val = 32) ∧
-      key.public.n.used.val = 2 * key.ifma.w.val ∧
+      key.public.nInt.used.val = 2 * key.ifma.w.val ∧
       wordsNat (key.ifma.pre.val.take (2 * key.ifma.w.val)) =
-        wordsNat (lowWords key.public.n key.public.n.used) ∧
+        wordsNat (lowWords key.public.nInt key.public.nInt.used) ∧
       wordsNat (key.ifma.p.val.take key.ifma.w.val) = wordsNat (lowWords key.p key.p.used) ∧
       wordsNat (key.ifma.q.val.take key.ifma.w.val) = wordsNat (lowWords key.q key.p.used) ∧
       wordsNat (lowWords key.dp key.p.used) = wordsNat (lowWords key.dp key.dp.used) ∧
       wordsNat (lowWords key.dq key.p.used) = wordsNat (lowWords key.dq key.dq.used) ∧
       VG.Spec.Rsa.privatePrecompute
-          (VG.Spec.Rsa.i2osp (wordsNat (lowWords key.public.n key.public.n.used))
-            (octetLen (wordsNat (lowWords key.public.n key.public.n.used))))
+          (VG.Spec.Rsa.i2osp (wordsNat (lowWords key.public.nInt key.public.nInt.used))
+            (octetLen (wordsNat (lowWords key.public.nInt key.public.nInt.used))))
           (VG.Spec.Rsa.i2osp (wordsNat (lowWords key.p key.p.used)) (8 * key.ifma.w.val))
           (VG.Spec.Rsa.i2osp (wordsNat (lowWords key.q key.p.used)) (8 * key.ifma.w.val)) =
         some ((key.ifma.pre.val.take (6 * key.ifma.w.val)).map (·.bv)))
@@ -414,7 +414,7 @@ def PrivKeyInv (key : mid.rsa_priv.RsaPrivateKey) : Prop :=
   PubKeyInv key.public ∧ key.q.used = key.p.used ∧ key.p.used.val ≤ 64 ∧ 2 ≤ key.p.used.val ∧
     wordsNat (lowWords key.p key.p.used) % 2 = 1 ∧ wordsNat (lowWords key.q key.p.used) % 2 = 1 ∧
     1 < wordsNat (lowWords key.p key.p.used) ∧ 1 < wordsNat (lowWords key.q key.p.used) ∧
-    wordsNat (lowWords key.public.n key.public.n.used) =
+    wordsNat (lowWords key.public.nInt key.public.nInt.used) =
       wordsNat (lowWords key.p key.p.used) * wordsNat (lowWords key.q key.p.used) ∧
     (wordsNat (lowWords key.p key.p.used) * key.p0.val + 1) % 2 ^ 64 = 0 ∧
     (wordsNat (lowWords key.q key.p.used) * key.q0.val + 1) % 2 ^ 64 = 0 ∧
@@ -443,10 +443,10 @@ theorem crt_spec (havx : ∃ t, low.x86_64.cpu.HaveAvx2.check = ok t)
     (key : mid.rsa_priv.RsaPrivateKey) (hinv : PrivKeyInv key) (hP : MontProducts key.p.used.val)
     (hk : key.p.used.val = 16 ∨ key.p.used.val = 32) (hpair : NoRsazPair key.p.used.val)
     (c : RsaInt) (hcu : c.used.val ≤ 128)
-    (hc : wordsNat (lowWords c c.used) < wordsNat (lowWords key.public.n key.public.n.used)) :
-    mid.rsa_priv.RsaPrivateKey.crt key c ⦃ m => m.used = key.public.n.used ∧
+    (hc : wordsNat (lowWords c c.used) < wordsNat (lowWords key.public.nInt key.public.nInt.used)) :
+    mid.rsa_priv.RsaPrivateKey.crt key c ⦃ m => m.used = key.public.nInt.used ∧
       wordsNat (lowWords m m.used) = keyRsasp1 key (wordsNat (lowWords c c.used)) ∧
-      wordsNat (lowWords m m.used) < wordsNat (lowWords key.public.n key.public.n.used) ∧
+      wordsNat (lowWords m m.used) < wordsNat (lowWords key.public.nInt key.public.nInt.used) ∧
       wordsNat (m.words.val.drop m.used.val) = 0 ⦄ := by
   obtain ⟨hpub, hqk, hk64, hk2, hpo, hqo, hp1, hq1, hn, hp0, hq0, hpm, hqm, hdp, hdq, hqi, hqim, -⟩ := hinv
   obtain ⟨hnk2, hnk, -⟩ := hpub
@@ -530,11 +530,11 @@ theorem crt_spec (havx : ∃ t, low.x86_64.cpu.HaveAvx2.check = ok t)
   step with posint_mul_spec 128#usize key.q h (by decide) hqu' hhu' as ⟨pi8, hpi8u, hpi8⟩
   have hH : wordsNat (lowWords h h.used) < wordsNat (lowWords key.p key.p.used) := by
     rw [hhu]; exact hh.2.1
-  have hNv : wordsNat (lowWords key.public.n key.public.n.used) < 2 ^ (64 * key.public.n.used.val) := by
-    have := wordsNat_lt' (lowWords key.public.n key.public.n.used)
+  have hNv : wordsNat (lowWords key.public.nInt key.public.nInt.used) < 2 ^ (64 * key.public.nInt.used.val) := by
+    have := wordsNat_lt' (lowWords key.public.nInt key.public.nInt.used)
     rwa [lowWords_length _ hnk] at this
   have hV : wordsNat (lowWords w2 w2.used) + wordsNat (lowWords pi8 pi8.used) <
-      wordsNat (lowWords key.public.n key.public.n.used) := by
+      wordsNat (lowWords key.public.nInt key.public.nInt.used) := by
     have hQq : wordsNat (lowWords key.q key.q.used) = wordsNat (lowWords key.q key.p.used) := by rw [hqk]
     rw [hpi8, hn, hQq]
     rw [hQq] at hm2Q
@@ -546,12 +546,14 @@ theorem crt_spec (havx : ∃ t, low.x86_64.cpu.HaveAvx2.check = ok t)
           Nat.mul_le_mul_left _ h1
       _ = _ := mul_comm _ _
   have hV' : wordsNat (lowWords w2 w2.used) + wordsNat (lowWords pi8 pi8.used) <
-      2 ^ (64 * key.public.n.used.val) := lt_trans hV hNv
+      2 ^ (64 * key.public.nInt.used.val) := lt_trans hV hNv
   step with posint_add_spec w2 pi8 (by omega) (by omega) (lt_of_lt_of_le hV'
     (Nat.pow_le_pow_right (by norm_num) (by omega))) as ⟨m, hm⟩
+  step with key_modulus_spec key.public hnk as ⟨n, hn'⟩
+  subst hn'
   unfold low.posint.PosInt.expand
   simp only [WP.spec_ok]
-  have htake : wordsNat (lowWords ({ m with used := key.public.n.used } : RsaInt) key.public.n.used) =
+  have htake : wordsNat (lowWords ({ m with used := key.public.nInt.used } : RsaInt) key.public.nInt.used) =
       wordsNat (lowWords w2 w2.used) + wordsNat (lowWords pi8 pi8.used) := by
     show wordsNat (List.take _ m.words.val) = _
     rw [wordsNat_take_mod, hm, Nat.mod_eq_of_lt hV']
@@ -574,13 +576,13 @@ theorem crt_spec (havx : ∃ t, low.x86_64.cpu.HaveAvx2.check = ok t)
       · exact hH
     rw [hw2v, hpi8, hHv, hQq]
     rfl
-  · have hsplit := wordsNat_take_drop m.words.val key.public.n.used.val
-    have ht : wordsNat (List.take key.public.n.used.val m.words.val) =
+  · have hsplit := wordsNat_take_drop m.words.val key.public.nInt.used.val
+    have ht : wordsNat (List.take key.public.nInt.used.val m.words.val) =
         wordsNat (lowWords w2 w2.used) + wordsNat (lowWords pi8 pi8.used) := htake
     rw [hm, ht] at hsplit
-    have hpos : 0 < 2 ^ (64 * (List.take key.public.n.used.val m.words.val).length) := by positivity
-    have h0 : 2 ^ (64 * (List.take key.public.n.used.val m.words.val).length) *
-        wordsNat (List.drop key.public.n.used.val m.words.val) = 0 := by omega
+    have hpos : 0 < 2 ^ (64 * (List.take key.public.nInt.used.val m.words.val).length) := by positivity
+    have h0 : 2 ^ (64 * (List.take key.public.nInt.used.val m.words.val).length) *
+        wordsNat (List.drop key.public.nInt.used.val m.words.val) = 0 := by omega
     rcases Nat.mul_eq_zero.mp h0 with h0 | h0
     · omega
     · exact h0
@@ -634,24 +636,24 @@ theorem rsasp1Crt_lt (P Q DP DQ QINV C : Nat) (hP : 0 < P) (hQ : 0 < Q) :
 it up: RSASP1 of `c`, below `n` and zero above its width, at `n`'s width. -/
 theorem crt_ifma_spec (key : mid.rsa_priv.RsaPrivateKey) (hinv : PrivKeyInv key) (hw : key.ifma.w ≠ 0#usize)
     (c : RsaInt) (hcz : wordsNat (c.words.val.drop c.used.val) = 0)
-    (hc : wordsNat (lowWords c c.used) < wordsNat (lowWords key.public.n key.public.n.used)) :
+    (hc : wordsNat (lowWords c c.used) < wordsNat (lowWords key.public.nInt key.public.nInt.used)) :
     mid.rsa_priv.RsaPrivateKey.crt_ifma key c ⦃ r => match r with
-      | .Ok m => m.used = key.public.n.used ∧ wordsNat m.words.val = keyRsasp1 key (wordsNat (lowWords c c.used))
+      | .Ok m => m.used = key.public.nInt.used ∧ wordsNat m.words.val = keyRsasp1 key (wordsNat (lowWords c c.used))
       | .Err _ => False ⦄ := by
   have hpub := hinv.1
   obtain ⟨-, hqk, hk64, hk2, hpo, hqo, hp1, hq1, hn, hp0, hq0, hpm, hqm, hdp, hdq, hqi, hqim, hifma⟩ := hinv
   rcases hifma with hw0 | ⟨hwp, ⟨t, ht⟩, hw3, hnw, hpre, hpw, hqw, hdpw, hdqw, hvg⟩
   · exact absurd hw0 hw
   have hpub' := hpub
-  obtain ⟨hnk2, hnk, hodd, -, -, -, -, hs1, hs2, htop⟩ := hpub'
+  obtain ⟨hnk2, hnk, hodd, -, -, -, -, hs1, hs2, htop, -⟩ := hpub'
   unfold mid.rsa_priv.RsaPrivateKey.crt_ifma mid.rsa_priv.RsaPrivateKey.modulus_len_bytes
     low.posint.SecretPosInt.Insts.CoreOpsDerefDerefPosInt.deref low.posint.PosInt.as_words
   step with modulus_len_bytes_spec key.public hpub as ⟨k, hkv⟩
   have hwv : key.ifma.w.val = key.p.used.val := by rw [hwp]
   -- The modulus `N` of `2w` words and `k` bytes.
-  generalize hN : wordsNat (lowWords key.public.n key.public.n.used) = N at *
-  have hNw : N < 2 ^ (64 * key.public.n.used.val) := by
-    have := wordsNat_lt' (lowWords key.public.n key.public.n.used); rwa [lowWords_length _ hnk, hN] at this
+  generalize hN : wordsNat (lowWords key.public.nInt key.public.nInt.used) = N at *
+  have hNw : N < 2 ^ (64 * key.public.nInt.used.val) := by
+    have := wordsNat_lt' (lowWords key.public.nInt key.public.nInt.used); rwa [lowWords_length _ hnk, hN] at this
   have hsz1 := Nat.size_le.mpr hNw
   have hsz2 := Nat.lt_size.mpr htop
   have hk8 : 8 * key.p.used.val < k.val := by rw [hkv, octetLen]; omega
@@ -756,23 +758,23 @@ below `n`, and otherwise RSASP1 of `c`, at `n`'s width, which raised to `e`
 modulo `n` is `c`, or refusing with `Fault` where it is not. -/
 def PrivateOpResult (key : mid.rsa_priv.RsaPrivateKey) (c : RsaInt) :
     core.result.Result RsaInt error.Error → Prop
-  | .Ok s => wordsNat (lowWords c c.used) < wordsNat (lowWords key.public.n key.public.n.used) ∧
-      s.used = key.public.n.used ∧
+  | .Ok s => wordsNat (lowWords c c.used) < wordsNat (lowWords key.public.nInt key.public.nInt.used) ∧
+      s.used = key.public.nInt.used ∧
       wordsNat (lowWords s s.used) = keyRsasp1 key (wordsNat (lowWords c c.used)) ∧
       keyRsasp1 key (wordsNat (lowWords c c.used)) ^ key.public.e.val %
-        wordsNat (lowWords key.public.n key.public.n.used) = wordsNat (lowWords c c.used)
+        wordsNat (lowWords key.public.nInt key.public.nInt.used) = wordsNat (lowWords c c.used)
   | .Err e => (e = .WrongLength ∧
-        wordsNat (lowWords key.public.n key.public.n.used) ≤ wordsNat (lowWords c c.used)) ∨
-      (e = .Fault ∧ wordsNat (lowWords c c.used) < wordsNat (lowWords key.public.n key.public.n.used) ∧
+        wordsNat (lowWords key.public.nInt key.public.nInt.used) ≤ wordsNat (lowWords c c.used)) ∨
+      (e = .Fault ∧ wordsNat (lowWords c c.used) < wordsNat (lowWords key.public.nInt key.public.nInt.used) ∧
         keyRsasp1 key (wordsNat (lowWords c c.used)) ^ key.public.e.val %
-          wordsNat (lowWords key.public.n key.public.n.used) ≠ wordsNat (lowWords c c.used))
+          wordsNat (lowWords key.public.nInt key.public.nInt.used) ≠ wordsNat (lowWords c c.used))
 
 /-- `private_op`'s fault check of `m`, RSASP1 of `c` at `n`'s width: `m`, if
 raised to `e` modulo `n` it is `c`, and `Fault` otherwise. -/
 theorem fault_check_spec (key : mid.rsa_priv.RsaPrivateKey) (hinv : PrivKeyInv key)
-    (hPn : MontProducts key.public.n.used.val) (hifma : IfmaCheckReturns) (c : RsaInt) (hcu : c.used.val ≤ 128)
-    (hlt : wordsNat (lowWords c c.used) < wordsNat (lowWords key.public.n key.public.n.used)) (m : RsaInt)
-    (hmu : m.used = key.public.n.used) (hmv : wordsNat (lowWords m m.used) = keyRsasp1 key (wordsNat (lowWords c c.used)))
+    (hPn : MontProducts key.public.nInt.used.val) (hifma : IfmaCheckReturns) (c : RsaInt) (hcu : c.used.val ≤ 128)
+    (hlt : wordsNat (lowWords c c.used) < wordsNat (lowWords key.public.nInt key.public.nInt.used)) (m : RsaInt)
+    (hmu : m.used = key.public.nInt.used) (hmv : wordsNat (lowWords m m.used) = keyRsasp1 key (wordsNat (lowWords c c.used)))
     (hmz : wordsNat (m.words.val.drop m.used.val) = 0) :
     (do
       let pi ← low.posint.PosInt.Insts.CoreCloneClone.clone m
@@ -786,7 +788,7 @@ theorem fault_check_spec (key : mid.rsa_priv.RsaPrivateKey) (hinv : PrivKeyInv k
         PrivateOpResult key c r ⦄ := by
   have hpub := hinv.1
   obtain ⟨⟨hnk2, hnk, -⟩, -, -, -, -, -, hp1, hq1, hn, -⟩ := hinv
-  have hS : keyRsasp1 key (wordsNat (lowWords c c.used)) < wordsNat (lowWords key.public.n key.public.n.used) := by
+  have hS : keyRsasp1 key (wordsNat (lowWords c c.used)) < wordsNat (lowWords key.public.nInt key.public.nInt.used) := by
     rw [hn]; exact rsasp1Crt_lt _ _ _ _ _ _ (by omega) (by omega)
   step with clone_spec as ⟨pi, hpi⟩
   subst hpi
@@ -798,7 +800,7 @@ theorem fault_check_spec (key : mid.rsa_priv.RsaPrivateKey) (hinv : PrivKeyInv k
     unfold low.ct.into_public
     simp only [bind_ok]
     have hc2 : wordsNat (lowWords c2 c2.used) = keyRsasp1 key (wordsNat (lowWords c c.used)) ^
-        key.public.e.val % wordsNat (lowWords key.public.n key.public.n.used) := by
+        key.public.e.val % wordsNat (lowWords key.public.nInt key.public.nInt.used) := by
       rw [hc2u, hc2v, ← hmv, hmu]
     split
     · rename_i heq
@@ -825,17 +827,19 @@ so a key it accepts with composite factors can still refuse some `c`. -/
 theorem private_op_spec (havx : ∃ t, low.x86_64.cpu.HaveAvx2.check = ok t)
     (t : low.x86_64.cpu.HaveBmi2Adx) (hadx : low.x86_64.cpu.HaveBmi2Adx.check = ok (some t))
     (hifma : IfmaCheckReturns) (key : mid.rsa_priv.RsaPrivateKey) (hinv : PrivKeyInv key)
-    (hPn : MontProducts key.public.n.used.val)
+    (hPn : MontProducts key.public.nInt.used.val)
     (hcrt : key.ifma.w = 0#usize → MontProducts key.p.used.val ∧
       (key.p.used.val = 16 ∨ key.p.used.val = 32) ∧ NoRsazPair key.p.used.val)
     (c : RsaInt) (hcu : c.used.val ≤ 128) (hcz : wordsNat (c.words.val.drop c.used.val) = 0) :
     mid.rsa_priv.RsaPrivateKey.private_op key c ⦃ r => PrivateOpResult key c r ⦄ := by
   obtain ⟨hnk2, hnk, -⟩ := hinv.1
   unfold mid.rsa_priv.RsaPrivateKey.private_op
-  step with less_than_spec c key.public.n hcu hnk as ⟨b, hb⟩
+  step with key_modulus_spec key.public hnk as ⟨n, hn⟩
+  subst hn
+  step with less_than_spec c key.public.nInt hcu hnk as ⟨b, hb⟩
   split
   · rename_i hlt
-    have hlt : wordsNat (lowWords c c.used) < wordsNat (lowWords key.public.n key.public.n.used) := by
+    have hlt : wordsNat (lowWords c c.used) < wordsNat (lowWords key.public.nInt key.public.nInt.used) := by
       simpa [hb] using hlt
     unfold low.x86_64.rsa_ifma.IfmaCrt.runs
     by_cases hw : key.ifma.w = 0#usize
@@ -853,7 +857,7 @@ theorem private_op_spec (havx : ∃ t, low.x86_64.cpu.HaveAvx2.check = ok t)
       simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
       have hmR : wordsNat m.words.val < 2 ^ (64 * m.used.val) := by
         rw [hmv, hmu]
-        have := wordsNat_lt' (lowWords key.public.n key.public.n.used)
+        have := wordsNat_lt' (lowWords key.public.nInt key.public.nInt.used)
         rw [lowWords_length _ hnk] at this
         refine lt_trans ?_ this
         obtain ⟨-, -, -, -, -, -, hp1, hq1, hn, -⟩ := hinv
@@ -871,7 +875,7 @@ theorem private_op_spec (havx : ∃ t, low.x86_64.cpu.HaveAvx2.check = ok t)
         · exact h0
       exact fault_check_spec key hinv hPn hifma c hcu hlt m hmu (hml.trans hmv) hmz
   · rename_i hge
-    have hge : wordsNat (lowWords key.public.n key.public.n.used) ≤ wordsNat (lowWords c c.used) := by
+    have hge : wordsNat (lowWords key.public.nInt key.public.nInt.used) ≤ wordsNat (lowWords c c.used) := by
       simpa [hb] using hge
     simp only [WP.spec_ok]
     exact Or.inl ⟨rfl, hge⟩
@@ -882,7 +886,7 @@ s2n-bignum's, and the dual RSAZ never takes 16 words. -/
 theorem private_op_rsa2048_spec (havx : ∃ t, low.x86_64.cpu.HaveAvx2.check = ok t)
     (t : low.x86_64.cpu.HaveBmi2Adx) (hadx : low.x86_64.cpu.HaveBmi2Adx.check = ok (some t))
     (hifma : IfmaCheckReturns) (key : mid.rsa_priv.RsaPrivateKey) (hinv : PrivKeyInv key)
-    (hk : key.p.used.val = 16) (hn : key.public.n.used.val = 32)
+    (hk : key.p.used.val = 16) (hn : key.public.nInt.used.val = 32)
     (c : RsaInt) (hcu : c.used.val ≤ 128) (hcz : wordsNat (c.words.val.drop c.used.val) = 0) :
     mid.rsa_priv.RsaPrivateKey.private_op key c ⦃ r => PrivateOpResult key c r ⦄ :=
   private_op_spec havx t hadx hifma key hinv (karatsuba_products (some t) hadx rfl (Or.inr hn))

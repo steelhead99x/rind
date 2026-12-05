@@ -34,7 +34,7 @@ fn rfc9497_voprf_vectors() {
             let key = Key::<G> {
                 k: derived::<G>(Mode::Voprf, suite),
             };
-            let public = Public::<G>::of(&key.k);
+            let public = Public::<G>::of(&key.k).unwrap();
             assert_eq!(public.bytes.as_ref(), str_field(suite, "pkSm"));
             let public_key = PublicKey(public.clone().into());
 
@@ -208,7 +208,7 @@ fn refuses_altered_proofs() {
                     );
                 }
 
-                let other = Public::<G>::of(&G::random_scalar().unwrap());
+                let other = Public::<G>::of(&G::random_scalar().unwrap()).unwrap();
                 assert_eq!(
                     check(&other, &evaluated, &evaluated_bytes, &proof).unwrap_err(),
                     Error::BadSignature
@@ -394,33 +394,20 @@ fn refuses_bad_public_keys() {
     }
 }
 
-/// The modes are separated: one key's outputs differ between them.
-#[test]
-fn modes_differ() {
-    for suite in SUITES {
-        let oprf = super::super::ServerKey::generate(suite).unwrap();
-        let voprf = ServerKey::from_scalar(suite, oprf.to_scalar().as_ref()).unwrap();
-        assert_ne!(
-            ct::into_public(oprf.evaluate(b"x").unwrap().0.clone()).as_ref(),
-            ct::into_public(voprf.evaluate(b"x").unwrap().0.clone()).as_ref()
-        );
-    }
-}
-
 /// Blinding, evaluation with its proof, and finalization take no branch or
 /// memory index on the inputs, the blinds, or the server's key.
 #[test]
 fn stays_secret() {
     for suite in suites(1) {
         let s = suite_of(suite["identifier"].as_str().unwrap());
-        let seed = str_field(&suite, "seed");
-        ct::secret_slice(&seed);
+        let mut seed = str_field(&suite, "seed");
+        ct::secret_slice(&mut seed);
         let server = ServerKey::derive(s, &seed, &str_field(&suite, "keyInfo")).unwrap();
         for v in suite["vectors"].as_array().unwrap() {
             let mut blinds = Vec::new();
             let mut blinded = Vec::new();
-            for input in field(v, "Input") {
-                ct::secret_slice(&input);
+            for mut input in field(v, "Input") {
+                ct::secret_slice(&mut input);
                 let (blind, element) = Blind::new(s, &input).unwrap();
                 blinds.push(blind);
                 blinded.extend_from_slice(element.as_ref());

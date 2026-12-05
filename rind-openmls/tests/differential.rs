@@ -216,15 +216,17 @@ fn signatures() {
                 .verify_signature(scheme, b"data", &compressed, &signature)
                 .unwrap();
 
-            // Both refuse the hybrid point.
-            let hybrid = [&[6 | (y[y.len() - 1] & 1)], &rind_public[1..]].concat();
+            // Neither takes a hybrid point, which aws-lc-rs and rind's own
+            // ECDSA keys do.
+            let hybrid = [&[6 | (y[y.len() - 1] & 1)][..], &rind_public[1..]].concat();
             assert_eq!(
                 rind().verify_signature(scheme, b"data", &hybrid, &signature),
-                Err(CryptoError::CryptoLibraryError)
-            );
-            assert_eq!(
                 reference().verify_signature(scheme, b"data", &hybrid, &signature),
-                Err(CryptoError::CryptoLibraryError)
+            );
+            assert!(
+                rind()
+                    .verify_signature(scheme, b"data", &hybrid, &signature)
+                    .is_err()
             );
         }
     }
@@ -307,27 +309,6 @@ fn hpke() {
                     .unwrap();
                 assert_eq!(&*secret, &*ours);
 
-                // Both refuse a hybrid NIST `enc`, which RustCrypto cannot
-                // decode.
-                if kem != HpkeKemType::DhKem25519 {
-                    let mut hybrid = enc.clone();
-                    hybrid[0] = 6 | (enc[enc.len() - 1] & 1);
-                    let setup = |provider: &dyn OpenMlsCrypto| {
-                        provider
-                            .hpke_setup_receiver_and_export(
-                                config(),
-                                &hybrid,
-                                &key.private,
-                                b"info",
-                                b"context",
-                                40,
-                            )
-                            .map(|_| ())
-                    };
-                    assert_eq!(setup(&rind()), Err(CryptoError::ReceiverSetupError));
-                    assert_eq!(setup(&reference()), Err(CryptoError::ReceiverSetupError));
-                }
-
                 if aead == HpkeAeadType::Export {
                     assert!(
                         rind()
@@ -358,18 +339,6 @@ fn hpke() {
                     rind().hpke_open(config(), &sealed, &key.private, b"other", b"aad"),
                     Err(CryptoError::HpkeDecryptionError)
                 );
-                if kem != HpkeKemType::DhKem25519 {
-                    let enc = sealed.kem_output.as_slice();
-                    let mut hybrid = sealed.clone();
-                    hybrid.kem_output =
-                        [&[6 | (enc[enc.len() - 1] & 1)], &enc[1..]].concat().into();
-                    for provider in [&rind() as &dyn OpenMlsCrypto, &reference()] {
-                        assert_eq!(
-                            provider.hpke_open(config(), &hybrid, &key.private, b"info", b"aad"),
-                            Err(CryptoError::HpkeDecryptionError)
-                        );
-                    }
-                }
                 assert_eq!(
                     rind().hpke_open(config(), &sealed, &key.private[1..], b"info", b"aad"),
                     Err(CryptoError::HpkeDecryptionError)
@@ -379,6 +348,40 @@ fn hpke() {
                         .hpke_seal(config(), &key.public[1..], b"", b"", b"")
                         .is_err()
                 );
+
+                // RustCrypto takes no hybrid `enc`, so neither does rind-openmls,
+                // though rind's HPKE does.
+                if kem != HpkeKemType::DhKem25519 {
+                    let mut hybrid = sealed.clone();
+                    let enc = hybrid.kem_output.as_slice();
+                    let tag = 0x06 | (enc[enc.len() - 1] & 1);
+                    let mut point = enc.to_vec();
+                    point[0] = tag;
+                    hybrid.kem_output = point.into();
+                    let ours = rind().hpke_open(config(), &hybrid, &key.private, b"info", b"aad");
+                    let theirs =
+                        reference().hpke_open(config(), &hybrid, &key.private, b"info", b"aad");
+                    assert!(theirs.is_err());
+                    assert_eq!(ours, theirs);
+                    let ours = rind().hpke_setup_receiver_and_export(
+                        config(),
+                        hybrid.kem_output.as_slice(),
+                        &key.private,
+                        b"info",
+                        b"context",
+                        40,
+                    );
+                    let theirs = reference().hpke_setup_receiver_and_export(
+                        config(),
+                        hybrid.kem_output.as_slice(),
+                        &key.private,
+                        b"info",
+                        b"context",
+                        40,
+                    );
+                    assert!(theirs.is_err());
+                    assert_eq!(ours.is_err(), theirs.is_err());
+                }
             }
         }
     }

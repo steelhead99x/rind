@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.23.5](https://github.com/kixel-ai/rind/compare/rind-rustls-v0.23.4...rind-rustls-v0.23.5) - 2026-12-04
+
+### Added
+
+- *(rind)* EC public keys read in the forms aws-lc-rs reads, hybrid included ([#1230](https://github.com/kixel-ai/rind/pull/1230))
+- *(rind-rustls)* MLKEM1024 and ML-DSA, for parity with rustls's aws-lc-rs provider ([#1215](https://github.com/kixel-ai/rind/pull/1215))
+
+### Fixed
+
+- *(rind-rustls,rind-aws-lc-rs)* [**breaking**] drop the adapters' fips feature ([#1477](https://github.com/kixel-ai/rind/pull/1477)); not in steelhead99x/rind, which keeps `fips`
+- *(rind-rustls)* seal and open multipath QUIC packets per path ([#1278](https://github.com/kixel-ai/rind/pull/1278))
+
+### Other
+
+- FIPS builds of rind-rustls and rind-aws-lc-rs ([#873](https://github.com/kixel-ai/rind/pull/873))
+- Clippy forbids accidental panics in rind and non-ring adapters ([#1175](https://github.com/kixel-ai/rind/pull/1175))
+- Mutation testing is gone ([#1208](https://github.com/kixel-ai/rind/pull/1208))
+
 ## [0.23.4](https://github.com/kixel-ai/rind/compare/rind-rustls-v0.23.3...rind-rustls-v0.23.4) - 2026-11-28
 
 Requires rind 0.4. This release matches rustls's `crypto::aws_lc_rs` API item for item, but for what its README lists under "What rind cannot back", such as `kx_group::MLKEM1024`: `default_provider()` returns `CryptoProvider`, not a `Result`, so drop the `.unwrap()`, and items rustls's provider lacks, such as `MissingFeature`, `empty_provider()`, the `verify` module, and `kx_group::SECP521R1`, are gone. A change that restores upstream's API is a bug fix, released as a patch (CONTRIBUTING.md's Releases section). The provider still offers only the ML-KEM-768 key-exchange groups. The other entries marked breaking change rind's API or another crate's, which this crate does not expose.

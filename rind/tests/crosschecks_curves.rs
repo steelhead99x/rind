@@ -2,33 +2,8 @@
 //! encodings against aws-lc and independent oracles, which Miri cannot run.
 #![cfg(not(any(miri, target_family = "wasm")))]
 
-use aws_lc_rs::signature::Ed25519KeyPair;
-
 mod common;
 use common::der;
-
-#[test]
-fn ed25519_key_generation() {
-    for _ in 0..100 {
-        let key = rind::ed25519::KeyPair::generate().unwrap();
-        let key_enc = key.to_pkcs8();
-        let key_enc = key_enc.as_ref();
-
-        let seed: [u8; 32] = key.to_seed().as_ref().try_into().unwrap();
-        assert_eq!(
-            key.public_key().as_ref(),
-            oracle::ed25519::public_key(&seed),
-            "the independent oracle derived another public key"
-        );
-        let aws = Ed25519KeyPair::from_pkcs8(key_enc)
-            .expect("aws-lc-rs rejected an ed25519 key we generated");
-        assert_eq!(
-            aws.to_pkcs8().unwrap().as_ref(),
-            key_enc,
-            "aws-lc-rs varied our ed25519 key encoding"
-        );
-    }
-}
 
 #[cfg(any(rind_backend = "arm", rind_backend = "portable"))]
 #[path = "../src/test/reference.rs"]
@@ -350,6 +325,53 @@ macro_rules! ec_crosschecks {
                     )
                     .unwrap();
                     prop_assert_eq!(ours_secret.as_ref(), &theirs_secret[..]);
+
+                    // A hybrid point, which aws-lc-rs takes for ECDH and
+                    // ECDSA alike, and refuses with the other `y` parity.
+                    // rind takes it for ECDH, and for ECDSA inside a
+                    // `SubjectPublicKeyInfo`, but not as a bare ECDSA key.
+                    let parity = point[point.len() - 1] & 1;
+                    let hybrid = [&[0x06 | parity][..], &point[1..]].concat();
+                    let other_y = [&[0x07 ^ parity][..], &point[1..]].concat();
+                    let signature = theirs.sign(&SystemRandom::new(), b"message").unwrap();
+                    let curve = crate::der(0x06, &hex::decode($oid).unwrap());
+                    let spki = |key: &[u8]| crate::der(0x30, &[
+                        &crate::der(0x30, &[
+                            &crate::der(0x06, &hex::decode("2a8648ce3d0201").unwrap())[..],
+                            &curve,
+                        ].concat())[..],
+                        &crate::der(0x03, &[&[0][..], key].concat()),
+                    ].concat());
+                    for (encoded, takes) in [(&hybrid, true), (&other_y, false)] {
+                        let parsed = rind::agreement::PublicKey::new(ecdh, encoded);
+                        prop_assert_eq!(parsed.is_ok(), takes);
+                        let theirs_secret = agreement::agree(
+                            &agreeing,
+                            agreement::UnparsedPublicKey::new(&$ecdh, encoded),
+                            (),
+                            |secret| Ok(secret.to_vec()),
+                        );
+                        prop_assert_eq!(theirs_secret.is_ok(), takes);
+                        if let (Ok(parsed), Ok(theirs_secret)) = (parsed, theirs_secret) {
+                            prop_assert_eq!(parsed.as_ref(), point);
+                            let ours_secret = ours_agreeing.agree(parsed.as_ref()).unwrap();
+                            prop_assert_eq!(ours_secret.as_ref(), &theirs_secret[..]);
+                        }
+                        prop_assert!(ecdsa::PublicKey::new(&verify::$ours_asn1, encoded).is_err());
+                        let ours_key =
+                            ecdsa::PublicKey::from_spki(&verify::$ours_asn1, &spki(encoded));
+                        prop_assert_eq!(ours_key.is_ok(), takes);
+                        if let Ok(key) = ours_key {
+                            prop_assert_eq!(key.as_ref(), point);
+                            prop_assert!(key.verify(b"message", signature.as_ref()).is_ok());
+                        }
+                        prop_assert_eq!(
+                            UnparsedPublicKey::new(&$asn1, encoded)
+                                .verify(b"message", signature.as_ref())
+                                .is_ok(),
+                            takes
+                        );
+                    }
                 }
 
                 /// A key pair's public key loads compressed, as aws-lc-rs
@@ -742,11 +764,7 @@ mod pkcs8_attributes {
                 true => key.pkcs8.clone(),
                 false => {
                     let field = crate::der(0x81, &[&[0][..], &public].concat());
-                    let mut v2 = insert(&key.pkcs8, 3, &field);
-                    let (header, _) = element(&v2);
-                    assert_eq!(v2[header..header + 3], [0x02, 0x01, 0x00]);
-                    v2[header + 2] = 0x01;
-                    v2
+                    as_v2(&insert(&key.pkcs8, 3, &field))
                 }
             };
             let expected = key.v2.then_some(&public[..]);

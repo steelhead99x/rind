@@ -57,7 +57,11 @@ use crate::low::macros::*;
 ///   |b[i]| < 9*Q
 /// Output coefficients are bounded by Q in absolute value.
 #[inline(never)]
-pub(crate) fn mldsa_pointwise_acc_l5(c: &mut [i32; 256], a: &[[i32; 256]; 5], b: &[[i32; 256]; 5]) {
+pub(crate) fn mldsa_pointwise_acc_l5(
+    c: &mut [i32; 256],
+    a: &[crate::low::generic::mldsa_poly::MldsaPoly; 5],
+    b: &[crate::low::generic::mldsa_poly::MldsaPoly; 5],
+) {
     // SAFETY: inline assembly. see [crate::low::inline_assembly_safety] for safety info.
     unsafe {
         core::arch::asm!(
@@ -267,7 +271,7 @@ fn abi() {
     crate::low::abi::call!(
         mldsa_pointwise_acc_l5,
         &mut crate::low::abi::Aligned([0; 256]).0,
-        &crate::low::abi::Aligned([[0; 256]; 5]).0,
-        &crate::low::abi::Aligned([[0; 256]; 5]).0
+        &[crate::low::generic::mldsa_poly::MldsaPoly::ZERO; 5],
+        &[crate::low::generic::mldsa_poly::MldsaPoly::ZERO; 5]
     );
 }

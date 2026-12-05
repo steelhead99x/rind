@@ -55,7 +55,7 @@ per library on how to move it to rind.
 <!-- comparison: `admin/bench-report render` writes this table -->
 | Library | Build tools beyond rustc | Lacks, of the 24 algorithms benchmarked | Formally verified | Fastest, or within 10% |
 |---|---|---|---|---|
-| rind | [none](https://github.com/kixel-ai/rind/blob/main/BENCHMARKS.md#build-cost) | none | [aarch64: AES-GCM (some CPUs), ChaCha20-Poly1305 (some CPUs), XChaCha20-Poly1305 (some CPUs), SHA-256 (some CPUs), SHA-512, SHA-3, HMAC (some CPUs), HKDF (some CPUs), X25519 (some CPUs), Ed25519 (some CPUs), P-256, P-384; armv7: X25519; portable: SHA-256, SHA-512, SHA-3, HMAC, HKDF; x86_64: AES-GCM (some CPUs), ChaCha20-Poly1305 (some CPUs), XChaCha20-Poly1305 (some CPUs), SHA-256 (some CPUs), SHA-512 (some CPUs), SHA-3, HMAC (some CPUs), HKDF (some CPUs), X25519 (some CPUs), Ed25519 (some CPUs), P-256 (some CPUs), P-384, RSA (some CPUs, some operations)](https://github.com/kixel-ai/rind/blob/main/BENCHMARKS.md#verified-code) | [1031 of its 1062 times](https://github.com/kixel-ai/rind/blob/main/BENCHMARKS.md#speed) |
+| rind | [none](https://github.com/kixel-ai/rind/blob/main/BENCHMARKS.md#build-cost) | none | [aarch64: AES-GCM (some CPUs), ChaCha20-Poly1305 (some CPUs), XChaCha20-Poly1305 (some CPUs), SHA-256 (some CPUs), SHA-512, SHA-3, HMAC (some CPUs), HKDF (some CPUs), X25519 (some CPUs), Ed25519 (some CPUs), P-256, P-384, ML-KEM (some CPUs, some operations), ML-DSA; armv7: SHA-256, X25519; portable: SHA-256, SHA-512, SHA-3, HMAC, HKDF; x86_64: AES-GCM (some CPUs), ChaCha20-Poly1305 (some CPUs), XChaCha20-Poly1305 (some CPUs), SHA-256 (some CPUs), SHA-512 (some CPUs), SHA-3, HMAC (some CPUs), HKDF (some CPUs), X25519 (some CPUs), Ed25519 (some CPUs), P-256 (some CPUs), P-384, ML-KEM (some CPUs, some operations), ML-DSA (some CPUs)](https://github.com/kixel-ai/rind/blob/main/BENCHMARKS.md#verified-code) | [1031 of its 1062 times](https://github.com/kixel-ai/rind/blob/main/BENCHMARKS.md#speed) |
 | [aws-lc-rs](https://github.com/aws/aws-lc-rs) | [cc](https://github.com/kixel-ai/rind/blob/main/BENCHMARKS.md#build-cost) | XChaCha20-Poly1305 (aws-lc has it, through aws-lc-sys), X-Wing, Blind RSA, OPRF, VRF, SPAKE2+, Argon2id, SLH-DSA | [x86_64: SHA-512 (some CPUs)](https://github.com/kixel-ai/rind/blob/main/BENCHMARKS.md#verified-code) | [190 of its 775 times](https://github.com/kixel-ai/rind/blob/main/BENCHMARKS.md#speed) |
 | [ring](https://github.com/briansmith/ring) | [cc](https://github.com/kixel-ai/rind/blob/main/BENCHMARKS.md#build-cost) | XChaCha20-Poly1305, SHA-3, P-521, ML-KEM, X-Wing, ML-DSA, HPKE, Blind RSA, OPRF, VRF, SPAKE2+, Argon2id, SLH-DSA | [none](https://github.com/kixel-ai/rind/blob/main/BENCHMARKS.md#verified-code) | [117 of its 505 times](https://github.com/kixel-ai/rind/blob/main/BENCHMARKS.md#speed) |
 | [RustCrypto + dalek](https://github.com/RustCrypto) | [none](https://github.com/kixel-ai/rind/blob/main/BENCHMARKS.md#build-cost) | none | [none](https://github.com/kixel-ai/rind/blob/main/BENCHMARKS.md#verified-code) | [60 of its 816 times](https://github.com/kixel-ai/rind/blob/main/BENCHMARKS.md#speed) |
@@ -219,8 +219,9 @@ aws-lc-rs and ring never set DIT.
 
 DIT is a second layer, not the constant-time guarantee: on every platform,
 rind's secret-handling code avoids branches, memory indices, and
-variable-time instructions that depend on a secret, and [TESTING.md][testing]
-lists the check each primitive gets.
+variable-time instructions that depend on a secret, with the [Argon2id
+addressing exception](SECURITY.md#what-counts). [TESTING.md][testing] lists
+the check each primitive gets.
 
 Turning DIT on and off costs about 45-60 ns a call on Apple's M1 and M4, a
 fifth of sealing a 1350-byte packet, and about 1.6 ns on Neoverse N2. A
@@ -254,12 +255,12 @@ run without DIT: a wipe stores zeros and loads nothing secret.
 
 rind has assembly for x86_64, aarch64, and 32-bit arm from ARMv7 on, and runs
 portable Rust on any other architecture. CI tests Linux (glibc and musl),
-macOS, and Windows on x86_64 and aarch64, Linux and Windows on 32-bit x86, iOS
-in the simulator, Android on aarch64, armv7, ARMv5TE, x86_64, and 32-bit x86,
-and Linux on armv7, ARMv6, big-endian s390x, riscv64gc (glibc and musl),
-loongarch64, powerpc64le, and big-endian powerpc64 and powerpc. rind needs only
-what each target enables at compile time, so it runs on every CPU the target
-does.
+and Windows on x86_64 and aarch64, macOS on aarch64, Linux and Windows on
+32-bit x86, iOS in the simulator, and Android on aarch64, armv7, ARMv5TE,
+x86_64, and 32-bit x86. It also tests Linux on armv7, ARMv6, big-endian s390x,
+riscv64gc (glibc and musl), loongarch64, powerpc64le, and big-endian powerpc64
+and powerpc. rind needs only what each target enables at compile time, so it
+runs on every CPU the target does. Builds for x86_64 macOS are untested.
 [PLATFORMS.md][platforms] lists what each architecture runs without each
 feature.
 

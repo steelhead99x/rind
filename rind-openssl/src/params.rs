@@ -39,6 +39,17 @@ impl<'a> Params<'a> {
         // SAFETY: the array is valid for `'a`, per `new`.
         unsafe { locate(self.first, name).as_ref() }
     }
+
+    /// Whether more than one parameter is named `name`, which OpenSSL 3.6's
+    /// generated decoders refuse.
+    pub(crate) fn repeats(self, name: &CStr) -> bool {
+        // SAFETY: the array is valid, per `new`, and a parameter `locate`
+        // found is no terminator, so the array goes on past it.
+        unsafe {
+            let first = locate(self.first, name);
+            !first.is_null() && !locate(first.add(1), name).is_null()
+        }
+    }
 }
 
 /// The first parameter named `name` in the array at `first`, or null.

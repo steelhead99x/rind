@@ -101,8 +101,7 @@ fuzz_target!(|input: Input| {
     if !changed {
         assert_eq!(ours.as_deref(), Ok(&input.plaintext[..]));
     }
-    // Both take or refuse `enc` alike, compressed and hybrid points
-    // included.
+    // Both take or refuse `enc` alike, compressed and hybrid points included.
     let enc = EncapsulatedSecret(enc);
     assert_eq!(
         Recipient::new(suite, &private_key, &enc.0, &input.info).is_ok(),
@@ -160,9 +159,9 @@ fuzz_target!(|input: Input| {
 });
 
 /// Whether `point` is a NIST KEM's point in X9.62's hybrid form, which
-/// aws-lc-rs takes as a recipient's public key and rind refuses, as it
-/// refuses a compressed one: `Encap` hashes the key as given, so no
-/// recipient opens what is sealed to it.
+/// aws-lc-rs takes as a public key and rind refuses, since RFC 9180 defines
+/// only the uncompressed point and the KEM context hashes a key as sent, so
+/// that no recipient opens what aws-lc-rs seals to one.
 fn hybrid(kem: &Kem, point: &[u8]) -> bool {
     !core::ptr::eq(kem, &DHKEM_X25519_HKDF_SHA256) && matches!(point.first(), Some(6 | 7))
 }

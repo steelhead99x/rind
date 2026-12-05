@@ -1,3 +1,4 @@
+import Rind.Slice
 import Rind.Aarch64.AesGcmLong
 import Rind.Aarch64.VgAesGcm
 import Rind.Aarch64.CtEqual
@@ -68,7 +69,7 @@ theorem aes_gcm_new_spec (alg : Algorithm) (h : RunsAesGcm alg) (key : Slice U8)
   exact htf
 
 @[step]
-theorem public_slice_spec {T : Type} (s : Slice T) : low.ct.public_slice s ⦃ _ => True ⦄ := by
+theorem public_slice_spec {T : Type} (s : Slice T) : low.ct.public_slice s ⦃ r => r = s ⦄ := by
   simp [low.ct.public_slice, WP.spec_ok]
 
 @[step]
@@ -308,6 +309,8 @@ theorem aes_gcm_encrypt_spec (he : ∃ e, low.entry.Entry.new_secret = ok e) (al
   have hin : inout.length ≤ 2 ^ 36 - 32 := by omega
   apply WP.spec_bind (seal_spec hk alg kw hhk t ht hsha nonce aad inout (by omega))
   rintro ⟨tg, out⟩ ⟨hl, h⟩
+  simp only [low.ct.public_slice, Array.to_slice_mut, uncurry_apply_pair,
+    Array.from_slice_self, bind_ok, lift]
   step*
 
 /-- `AesGcm::decrypt`: refused as `encrypt` is, the buffer left as it was;

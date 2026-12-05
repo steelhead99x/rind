@@ -17,36 +17,41 @@ pub(crate) const MAX_LEN: usize = MAX_SCALAR_LEN + MAX_UNCOMPRESSED_PUBLIC_KEY_L
 /// encoding, written to the start of the output.
 pub(crate) type Decompress = for<'a> fn(&[u8], &'a mut [u8]) -> Result<&'a [u8], Error>;
 
-/// `encoded`, an X9.62 point, as its uncompressed encoding for the curve's
-/// parser to check: itself; the compressed point `decompress` checks and
-/// decompresses into `output`; or a hybrid point (prefix `0x06` or `0x07`,
-/// then both coordinates) rewritten uncompressed into `output`, refused
-/// unless the prefix's low bit is `y`'s, as aws-lc's `EC_POINT_oct2point`
-/// decodes it.
+/// `encoded`, an X9.62 point, as its uncompressed encoding: itself, for the
+/// curve's parser to check, or the compressed point `decompress` checks and
+/// decompresses into `output`, or the hybrid point [`hybrid`] rewrites there.
 pub(crate) fn uncompressed<'a>(
     encoded: &'a [u8],
     decompress: Decompress,
     output: &'a mut [u8],
 ) -> Result<&'a [u8], Error> {
-    match encoded.split_first() {
-        Some((0x04, _)) => Ok(encoded),
-        Some((0x02 | 0x03, _)) => decompress(encoded, output),
-        Some((&prefix @ (0x06 | 0x07), xy)) => {
-            if xy.last().is_none_or(|y| y & 1 != prefix & 1) {
-                return Err(KeyFormatError::PointEncoding.into());
-            }
-            let output = output
-                .get_mut(..encoded.len())
-                .ok_or(Error::from(KeyFormatError::WrongLength))?;
-            if let [tag, coordinates @ ..] = &mut *output {
-                *tag = 0x04;
-                coordinates.copy_from_slice(xy);
-            }
-            Ok(output)
-        }
+    match encoded.first() {
+        Some(0x04) => Ok(encoded),
+        Some(0x02 | 0x03) => decompress(encoded, output),
+        Some(0x06 | 0x07) => hybrid(encoded, output),
         Some(_) => Err(KeyFormatError::PointEncoding.into()),
         None => Err(KeyFormatError::WrongLength.into()),
     }
+}
+
+/// `encoded`, an X9.62 hybrid point, as the uncompressed one with its
+/// coordinates, written to the start of `output`, as aws-lc reads it.
+///
+/// A hybrid point's prefix, `0x06` or `0x07`, repeats the parity of `y` that
+/// its last byte already gives, so one that disagrees is refused. The curve's
+/// parser then checks the length and that the point is on the curve.
+pub(crate) fn hybrid<'a>(encoded: &[u8], output: &'a mut [u8]) -> Result<&'a [u8], Error> {
+    let (&prefix, coordinates) = encoded.split_first().ok_or(KeyFormatError::WrongLength)?;
+    if !matches!(prefix, 0x06 | 0x07) || coordinates.last().is_none_or(|y| y & 1 != prefix & 1) {
+        return Err(KeyFormatError::PointEncoding.into());
+    }
+    let point = output
+        .get_mut(..encoded.len())
+        .ok_or(KeyFormatError::WrongLength)?;
+    let (tag, rest) = point.split_first_mut().ok_or(KeyFormatError::WrongLength)?;
+    *tag = 0x04;
+    rest.copy_from_slice(coordinates);
+    Ok(point)
 }
 
 /// A decoded `ECPrivateKey`: its scalar's bytes, and the public key it
@@ -58,20 +63,26 @@ pub(crate) struct Decoded<'a> {
 
 /// Decodes an `ECPrivateKey`, refused if it names a curve other than `curve`.
 pub(crate) fn decode<'a>(der: &'a [u8], curve: &asn1::ObjectId) -> Result<Decoded<'a>, Error> {
-    let ecpk = asn1::pkix::EcPrivateKey::from_bytes(der).map_err(KeyFormatError::Asn1)?;
+    let ecpk: asn1::pkix::EcPrivateKey<'_> = asn1::decode_key(der)?;
 
     // nb. ecpk.version has one variant, so if it decoded property it is guaranteed
     // to be EcPrivateKeyVer::ecPrivkeyVer1
 
-    match ecpk.parameters.inner() {
-        Some(x) if x == curve => {}
+    match &ecpk.parameters.0 {
+        // Compared by value, as Aeneas cannot translate comparing references.
+        Some(x) if *x == *curve => {}
         None => {}
         _ => return Err(KeyFormatError::MismatchedSec1Curve.into()),
     }
 
+    // A `match` rather than `map` through a closure, which Aeneas cannot
+    // translate, so `proofs/` can prove key loading.
     Ok(Decoded {
         private_key: ecpk.privateKey.as_octets(),
-        public_key: ecpk.publicKey.inner().as_ref().map(|x| x.as_octets()),
+        public_key: match &ecpk.publicKey.0 {
+            Some(x) => Some(x.as_octets()),
+            None => None,
+        },
     })
 }
 
@@ -115,7 +126,7 @@ pub(crate) fn encode<'a>(
         .map_err(|_| Error::WrongLength)?;
 
     // The caller owns the encoding, as with the key's `as_bytes`.
-    let output = output.get(..used).ok_or(Error::WrongLength)?;
+    let output = output.get_mut(..used).ok_or(Error::WrongLength)?;
     ct::public_slice(output);
     Ok(output)
 }
@@ -137,6 +148,7 @@ pub(crate) fn encode_pkcs8<'a>(
         Some(asn1::Any::ObjectId(curve)),
     )
     .encode(output)
+    .map(|bytes| &*bytes)
 }
 
 /// Whether `encoded`, an X9.62 uncompressed or compressed point, is

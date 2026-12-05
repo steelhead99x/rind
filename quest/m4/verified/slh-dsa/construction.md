@@ -15,8 +15,3 @@
   - a `continue` to an outer loop: `treehash`;
   - the slice pattern `if let ([input], [addr, ..])` (`&raw const`) and an internal error: `Hasher::thash`;
   - "Unreachable", "Unimplemented", and "There should be no bottoms in the value", from the chunked iteration: `chain_lengths`, `merkle_sign`, `wots_pk_from_sig`, `fors_sign`, and `fors_pk_from_sig`.
-
-## Required
-
-- [Multi-way SHA-256 kernels](/quest/m4/verified/slh-dsa/sha256-multiway.md) - the SHA2 sets' lanes hash through them
-- [x86_64 multi-way Keccak kernels](/quest/m4/verified/slh-dsa/keccak-multiway.md) - the SHAKE sets' lanes hash through them on x86_64

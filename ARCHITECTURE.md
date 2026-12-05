@@ -79,7 +79,8 @@ The modules:
 - `ml_dsa`: ML-DSA-44, ML-DSA-65, and ML-DSA-87 (pure, under a
   context string), whose parameter set is a type, so a key of one set fails to
   compile where another's is expected and a signature is a fixed-size
-  array.
+  array. A key's `Signer` or `Verifier` borrows it and takes a message in
+  pieces, so one of any length signs and verifies in constant memory.
 - `slh_dsa`: SLH-DSA's twelve parameter sets (FIPS 205, pure, with the empty
   context), whose parameter set is a type, as in `ml_dsa`. A signature, up
   to 49,856 bytes, lives on the heap.

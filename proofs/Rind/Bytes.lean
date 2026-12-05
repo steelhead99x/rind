@@ -156,6 +156,29 @@ theorem beNat_lt (a : List U8) : beNat a < 256 ^ a.length := by
     (by simp only [List.mem_map]; rintro _ ⟨x, -, rfl⟩; exact x.hBounds)
   simpa using this
 
+/-- Leading zero bytes leave a big-endian number unchanged. -/
+theorem beNat_zeros (k : Nat) (l : List U8) : beNat (List.replicate k 0#u8 ++ l) = beNat l := by
+  rw [beNat_append]
+  have : beNat (List.replicate k 0#u8) = 0 := by
+    induction k with
+    | zero => simp [beNat, leNat]
+    | succ k ih =>
+      rw [List.replicate_succ', beNat_append, ih]
+      simp [beNat, leNat]
+  simp [this]
+
+/-- Big-endian bytes led by a nonzero byte are at least `256 ^` the rest's length. -/
+theorem beNat_ge_of_head {b : U8} {t : List U8} (hb : b ≠ 0#u8) : 256 ^ t.length ≤ beNat (b :: t) := by
+  have h := beNat_append [b] t
+  simp only [List.singleton_append] at h
+  have hb' : 0 < b.val := by
+    rcases Nat.eq_zero_or_pos b.val with h0 | h0
+    · exact absurd (UScalar.eq_of_val_eq (by simpa using h0)) hb
+    · exact h0
+  have : beNat [b] = b.val := by simp [beNat, leNat]
+  rw [h, this]
+  nlinarith [Nat.one_le_pow t.length 256 (by norm_num)]
+
 theorem wordsNat_four (w : List U64) (hl : w.length = 4) :
     wordsNat w = w[0]!.val + 2 ^ 64 * (w[1]!.val + 2 ^ 64 * (w[2]!.val + 2 ^ 64 * w[3]!.val)) := by
   match w, hl with
@@ -220,3 +243,21 @@ theorem setSlice!_append {α : Type _} (A B C B' : List α) (h : B'.length = B.l
   simp only [List.setSlice!]
   rw [hmin, List.take_of_length_le (le_refl _), List.append_assoc A B C, List.take_left' rfl,
     ← List.drop_drop, List.drop_left' rfl, List.drop_left' h.symm, List.append_assoc]
+
+/-- `&mut a[n..]`: the elements from `n` on, which write back over `a`'s. -/
+theorem index_mut_from_spec {α : Type} {N : Usize} (a : Std.Array α N) (n : Usize) (hn : n.val ≤ N.val) :
+    core.array.Array.index_mut (core.ops.index.IndexMutSlice (core.slice.index.SliceIndexRangeFromUsizeSlice α)) a
+      { start := n } ⦃ s back =>
+      s.length = N.val - n.val ∧
+        ∀ t : Slice α, t.length = N.val - n.val → (back t).val = a.val.take n.val ++ t.val ⦄ := by
+  have hl : a.val.length = N.val := a.property
+  unfold core.array.Array.index_mut
+  simp only [core.ops.index.IndexMutSlice, core.slice.index.Slice.index_mut,
+    core.slice.index.SliceIndexRangeFromUsizeSlice, core.slice.index.SliceIndexRangeFromUsizeSlice.index_mut]
+  rw [ite_eq_left (by simp [Slice.length]; omega)]
+  simp only [Std.bind_tc_ok, WP.spec_ok]
+  refine ⟨by simp [Slice.length, Slice.drop], fun t ht => ?_⟩
+  have ht' : t.val.length = N.val - n.val := ht
+  rw [Array.from_slice_val _ _ (by simp [List.length_setSlice!])]
+  simp only [Array.val_to_slice, Slice.from_val, List.setSlice!]
+  simp [ht', hl, show n.val + (N.val - n.val) = N.val by omega]

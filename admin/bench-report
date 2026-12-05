@@ -278,6 +278,8 @@ SECTIONS = [
             "p256-ecdsa-sign/{lib}",
             "p256-ecdsa-verify/{lib}",
             "p256-ecdsa-verify-der/{lib}",
+            "p256-ecdsa-load-pkcs8/{lib}",
+            "p256-ecdsa-load-sec1/{lib}",
         ],
     ),
     (
@@ -338,6 +340,14 @@ SECTIONS = [
             "mldsa65-sign/{lib}",
             "mldsa65-verify/{lib}",
             "mldsa65-load-verify/{lib}",
+            "mldsa87-keygen/{lib}",
+            "mldsa87-sign/{lib}",
+            "mldsa87-verify/{lib}",
+            "mldsa87-load-verify/{lib}",
+            "mldsa44-keygen/{lib}",
+            "mldsa44-sign/{lib}",
+            "mldsa44-verify/{lib}",
+            "mldsa44-load-verify/{lib}",
         ],
     ),
     (
@@ -347,6 +357,8 @@ SECTIONS = [
             "p384-ecdsa-sign/{lib}",
             "p384-ecdsa-verify/{lib}",
             "p384-ecdsa-verify-der/{lib}",
+            "p384-ecdsa-load-pkcs8/{lib}",
+            "p384-ecdsa-load-sec1/{lib}",
             "p521-ecdh/{lib}",
             "p521-ecdsa-sign/{lib}",
             "p521-ecdsa-verify/{lib}",
@@ -794,6 +806,9 @@ def reservation(cpus):
     release = "; ".join(f"systemctl set-property --runtime {s} AllowedCPUs={everything}" for s in slices)
 
     def stop(signum, frame):
+        # This process cannot signal the root-owned sudo it waits on, so the
+        # benchmark would run on to its end, and then on freed cores.
+        sudo("systemctl", "stop", "--quiet", RESERVE_SLICE, check=False, stderr=subprocess.DEVNULL)
         sys.exit(128 + signum)
 
     for signum in (signal.SIGHUP, signal.SIGINT, signal.SIGTERM):
@@ -801,6 +816,9 @@ def reservation(cpus):
     try:
         # A timer an earlier run left would end this reservation early.
         sudo("systemctl", "stop", "--quiet", f"{RESERVE_RELEASE_UNIT}.timer", check=False, stderr=subprocess.DEVNULL)
+        # A benchmark a collector killed outright left runs in this slice, on
+        # these cores; the lock means no live run's does.
+        sudo("systemctl", "stop", "--quiet", RESERVE_SLICE, check=False, stderr=subprocess.DEVNULL)
         timer = ["systemd-run", "--quiet", "--collect", f"--unit={RESERVE_RELEASE_UNIT}"]
         sudo(*timer, f"--on-active={RESERVE_RELEASE_AFTER}", "sh", "-c", release)
         for s in slices:
@@ -1210,9 +1228,12 @@ def cpu_metadata():
     return info
 
 
+REPORT_DATA_STEMS = {"binary-size", "tiers"}
+
+
 def reserved_host_names():
-    """Nightly tier names and `tiers`. `tiers.json` and gaps.toml's `on` use them."""
-    return set(dict(TIERS).values()) | {"tiers"}
+    """Lowercase names reserved for nightly tiers and report metadata."""
+    return {label.lower() for _, label in TIERS} | REPORT_DATA_STEMS
 
 
 def check_host_name(name):
@@ -1220,7 +1241,7 @@ def check_host_name(name):
     and `-`, and not a reserved name."""
     if not isinstance(name, str):
         fail(f"host name {name!r} is not a filesystem-safe name of letters, digits, '.', '_' and '-'")
-    if name in reserved_host_names():
+    if name.lower() in reserved_host_names():
         fail(f"host name {name!r} is reserved; pass a different --host")
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,80}", name):
         fail(f"host name {name!r} is not a filesystem-safe name of letters, digits, '.', '_' and '-'")
@@ -1866,6 +1887,8 @@ NAMES = {
     "p256-ecdsa-sign": "P-256 ECDSA sign",
     "p256-ecdsa-verify": "P-256 ECDSA verify",
     "p256-ecdsa-verify-der": "P-256 ECDSA verify, DER signature",
+    "p256-ecdsa-load-pkcs8": "P-256 ECDSA key load, PKCS#8",
+    "p256-ecdsa-load-sec1": "P-256 ECDSA key load, SEC 1",
     "sha256": "SHA-256",
     "sha512": "SHA-512",
     "sha3-256": "SHA3-256",
@@ -1901,10 +1924,20 @@ NAMES = {
     "mldsa65-sign": "ML-DSA-65 sign",
     "mldsa65-verify": "ML-DSA-65 verify",
     "mldsa65-load-verify": "ML-DSA-65 load and verify",
+    "mldsa87-keygen": "ML-DSA-87 key generation",
+    "mldsa87-sign": "ML-DSA-87 sign",
+    "mldsa87-verify": "ML-DSA-87 verify",
+    "mldsa87-load-verify": "ML-DSA-87 load and verify",
+    "mldsa44-keygen": "ML-DSA-44 key generation",
+    "mldsa44-sign": "ML-DSA-44 sign",
+    "mldsa44-verify": "ML-DSA-44 verify",
+    "mldsa44-load-verify": "ML-DSA-44 load and verify",
     "p384-ecdh": "P-384 ECDH",
     "p384-ecdsa-sign": "P-384 ECDSA sign",
     "p384-ecdsa-verify": "P-384 ECDSA verify",
     "p384-ecdsa-verify-der": "P-384 ECDSA verify, DER signature",
+    "p384-ecdsa-load-pkcs8": "P-384 ECDSA key load, PKCS#8",
+    "p384-ecdsa-load-sec1": "P-384 ECDSA key load, SEC 1",
     "p521-ecdh": "P-521 ECDH",
     "p521-ecdsa-sign": "P-521 ECDSA sign",
     "p521-ecdsa-verify": "P-521 ECDSA verify",
@@ -1992,7 +2025,7 @@ ALGORITHMS = [
     ("RSA", r"rsa\d+-"),
     ("ML-KEM", r"mlkem\d+-"),
     ("X-Wing", r"xwing-"),
-    ("ML-DSA", r"mldsa65-"),
+    ("ML-DSA", r"mldsa\d+-"),
     ("HPKE", r"hpke-"),
     ("Blind RSA", r"blind-rsa\d+-"),
     ("OPRF", r"v?oprf-"),
@@ -2116,6 +2149,7 @@ TIER_ROWS = [
 # The weekly benchmarks no CPU-tier row ranks, and why. Every other
 # benchmark must match a row, so a new one cannot go unwatched.
 UNRANKED = [
+    (r"frost-", "FROST has no comparison library in the benchmark"),
     (r"rsa\d+-key-generation", "RSA key generation: its time varies too much from run to run to rank"),
     (
         r"jwt-[^/]+/\*/load$",
@@ -2195,6 +2229,8 @@ def load_verified(path=VERIFIED):
     with open(path, "rb") as f:
         entries = tomllib.load(f).get("verified", [])
     rows = [row_name(op) for op in OPERATIONS]
+    # The weekly-only SHA-256 update rows use CHUNKS in rind-bench/benches/sha2.rs.
+    rows.extend(["sha256-updates/1B", "sha256-updates/16B"])
     required = {"library", "operations", "proof", "link"}
     optional = {"arch", "cpu", "os"}
     for i, e in enumerate(entries, 1):
@@ -2280,15 +2316,14 @@ def read_host(path, name):
 
 
 def load_hosts(directory):
-    """Every host result in `directory`, keyed by file name. `tiers.json` is
-    the nightly CPU tiers, not a host. Every other file name has to pass
-    `check_host_name`, and so does a `host` field that names something else.
-    A file that is not a readable host result is named on stderr and skipped,
-    so one bad file does not hide the others."""
+    """Every host result in `directory`, keyed by file name. The CPU tier and
+    binary size reports are separate inputs. Other file names and `host`
+    fields must pass `check_host_name`. A file that is not a readable host
+    result is named on stderr and skipped."""
     found = {}
     for path in glob.glob(os.path.join(directory, "*.json")):
         name = os.path.splitext(os.path.basename(path))[0]
-        if name == "tiers":
+        if name in REPORT_DATA_STEMS:
             continue
         try:
             found[name] = read_host(path, name)
@@ -2923,8 +2958,8 @@ VERIFIED_RULE = (
     "A ✓ means a published, machine-checked proof shows that all the code computing the operation, as "
     "that library runs it on that host, gives the specified result for every input: the cipher and its "
     "mode, the hash over every block with its padding, the whole scalar multiplication or exponentiation, "
-    "and the glue around them, such as clamping, byte conversion, and point encoding. Parsing DER key "
-    "containers, randomness, and the message hash a signature takes are left out, but not decoding a DER "
+    "and the glue around them, such as clamping, byte conversion, and point encoding. Randomness and the "
+    "message hash a signature takes are left out, but not parsing a DER key container or decoding a DER "
     "signature. Proofs of "
     "memory safety alone, or of only some of the code, earn no ✓."
 )
@@ -4133,7 +4168,7 @@ def import_hosts(directory, adopt=()):
     blocked = set()
     for path in glob.glob(os.path.join(DATA_DIR, "*.json")):
         stem = os.path.splitext(os.path.basename(path))[0]
-        if stem == "tiers":
+        if stem in REPORT_DATA_STEMS:
             continue
         try:
             existing[stem] = read_host(path, stem)

@@ -18,6 +18,7 @@ import 'status.dart';
 
 part 'aead.dart';
 part 'agreement.dart';
+part 'argon2.dart';
 part 'cipher.dart';
 part 'digest.dart';
 part 'ffi.dart';

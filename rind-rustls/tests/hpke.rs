@@ -86,14 +86,6 @@ fn matches_aws_lc_rs() {
     }
 }
 
-/// `point`, an uncompressed NIST point, compressed.
-#[cfg(not(target_family = "wasm"))]
-fn compressed(point: &[u8]) -> Vec<u8> {
-    let mut compressed = vec![2 | (point[point.len() - 1] & 1)];
-    compressed.extend(&point[1..1 + point.len() / 2]);
-    compressed
-}
-
 /// `point`, an uncompressed NIST point, in X9.62 hybrid form.
 #[cfg(not(target_family = "wasm"))]
 fn hybrid(point: &[u8]) -> Vec<u8> {
@@ -102,12 +94,21 @@ fn hybrid(point: &[u8]) -> Vec<u8> {
     hybrid
 }
 
+/// `point`, an uncompressed NIST point, compressed.
+#[cfg(not(target_family = "wasm"))]
+fn compressed(point: &[u8]) -> Vec<u8> {
+    let mut compressed = vec![2 | (point[point.len() - 1] & 1)];
+    compressed.extend(&point[1..1 + point.len() / 2]);
+    compressed
+}
+
 // RFC 9180 serializes NIST points uncompressed (section 7.1.1), and the KEM
-// context hashes them as sent. aws-lc-rs seals to a compressed or hybrid
-// public key, but its recipient hashes its own key uncompressed, so not even
-// aws-lc-rs opens the message; rind refuses the key instead. Both take a
-// compressed or hybrid `enc`, which a sender that sends one hashes as sent.
-// It needs aws-lc-rs, which seals to such a key.
+// context hashes them as sent. aws-lc-rs seals to a compressed public key,
+// but its recipient hashes its own key uncompressed, so not even aws-lc-rs
+// opens the message; rind refuses the key instead. Both take a compressed
+// `enc`, which a sender that sends one hashes as sent. A hybrid point, which
+// aws-lc-rs takes everywhere, is treated alike.
+// It needs aws-lc-rs, which seals to a compressed key.
 #[cfg(not(target_family = "wasm"))]
 #[test]
 fn compressed_points() {

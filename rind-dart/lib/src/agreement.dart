@@ -96,7 +96,7 @@ final class AgreementPublicKey {
 
   /// Parses a peer's public key for [algorithm]: X25519's 32 bytes, any
   /// value, or a NIST curve's X9.62 point, uncompressed, compressed, or
-  /// hybrid with its prefix's low bit `y`'s, refused off the curve.
+  /// hybrid, refused off the curve.
   factory AgreementPublicKey(AgreementAlgorithm algorithm, Uint8List bytes) =>
       AgreementPublicKey._(algorithm, _parse(algorithm, 0, bytes, 0));
 

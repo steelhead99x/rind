@@ -82,7 +82,7 @@ impl fmt::Debug for Algorithm {
 
 /// ECDH on P-256, with X9.62 uncompressed public keys.
 ///
-/// [`PublicKey::new`] also takes compressed ones.
+/// [`PublicKey::new`] also takes compressed and hybrid ones.
 ///
 /// P-256 is also known as "NISTP256", "prime256v1", or "secp256r1".
 pub static ECDH_P256: Algorithm = Algorithm {
@@ -92,7 +92,7 @@ pub static ECDH_P256: Algorithm = Algorithm {
 
 /// ECDH on P-384, with X9.62 uncompressed public keys.
 ///
-/// [`PublicKey::new`] also takes compressed ones.
+/// [`PublicKey::new`] also takes compressed and hybrid ones.
 ///
 /// P-384 is also known as "NISTP384", or "secp384r1".
 pub static ECDH_P384: Algorithm = Algorithm {
@@ -102,7 +102,7 @@ pub static ECDH_P384: Algorithm = Algorithm {
 
 /// ECDH on P-521, with X9.62 uncompressed public keys.
 ///
-/// [`PublicKey::new`] also takes compressed ones.
+/// [`PublicKey::new`] also takes compressed and hybrid ones.
 ///
 /// P-521 is also known as "NISTP521", or "secp521r1".
 pub static ECDH_P521: Algorithm = Algorithm {
@@ -195,7 +195,7 @@ impl PrivateKey {
     ///
     /// The peer's key is parsed for this key's algorithm, and refused if it
     /// is malformed or off the curve. It is an uncompressed point, as TLS
-    /// sends it; [`PublicKey::new`] decompresses a compressed one.
+    /// sends it; [`PublicKey::new`] decompresses a compressed or hybrid one.
     pub fn agree(&self, peer: &[u8]) -> Result<SharedSecret, Error> {
         let mut out = core::ptr::null_mut();
         // SAFETY: the handle is live, `peer` readable, and `out` writable.
@@ -277,8 +277,7 @@ impl PublicKey {
     }
 
     /// Parses a peer's public key for `algorithm`: an X9.62 point,
-    /// uncompressed, compressed, or hybrid with its prefix's low bit `y`'s,
-    /// refused off the curve.
+    /// uncompressed, compressed, or hybrid, refused off the curve.
     ///
     /// Its bytes are then what [`PrivateKey::agree`] takes, the point
     /// uncompressed.

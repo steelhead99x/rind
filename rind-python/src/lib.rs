@@ -26,7 +26,7 @@ use std::borrow::Cow;
 use std::mem::MaybeUninit;
 
 use pyo3::create_exception;
-use pyo3::exceptions::{PyException, PyMemoryError};
+use pyo3::exceptions::{PyException, PyMemoryError, PyTypeError};
 use pyo3::ffi;
 use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
@@ -257,6 +257,12 @@ pub(crate) fn bytes_with<'py>(
         fill(core::slice::from_raw_parts_mut(buffer, len))?;
         Ok(bytes)
     }
+}
+
+/// Refuses the default pickle reducer, which can omit native state.
+/// Both CPython and PyPy delegate `__reduce_ex__` to an overriding `__reduce__`.
+fn pickle_error() -> PyErr {
+    PyTypeError::new_err("pyrind keys and HMAC contexts cannot be pickled")
 }
 
 /// A key's public key as a Python object, made on the first `get` and the

@@ -1038,7 +1038,9 @@ impl PublicEncryptingKey {
             return Err(KeyRejected::invalid_encoding());
         }
         check_bits(der::bits(n))?;
-        let key = rind::rsa::EncryptingKey::new(&rind::rsa::OAEP_SHA256, spki.key)
+        // OAEP encryption is not a module service, so with `fips` this
+        // check runs in rind, as `key` does (README, "FIPS").
+        let key = ::rind::rsa::EncryptingKey::new(&::rind::rsa::OAEP_SHA256, spki.key)
             .map_err(KeyRejected::rind)?;
         Self::new(key.as_ref())
     }

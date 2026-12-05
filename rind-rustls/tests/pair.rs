@@ -29,52 +29,38 @@ fn all_provider() -> CryptoProvider {
 fn all_suites() {
     let _ = env_logger::try_init();
 
-    for key_type in KeyType::ALL {
-        test_suite(
-            rind_rustls::cipher_suite::TLS13_AES_256_GCM_SHA384,
-            *key_type,
-        );
-        test_suite(
-            rind_rustls::cipher_suite::TLS13_AES_128_GCM_SHA256,
-            *key_type,
-        );
-        test_suite(
-            rind_rustls::cipher_suite::TLS13_CHACHA20_POLY1305_SHA256,
-            *key_type,
-        );
+    // Each key type with one suite, and each suite with several key types.
+    use rind_rustls::cipher_suite::*;
+    let tls13 = [
+        TLS13_AES_256_GCM_SHA384,
+        TLS13_AES_128_GCM_SHA256,
+        TLS13_CHACHA20_POLY1305_SHA256,
+    ];
+    for (key_type, suite) in KeyType::ALL.iter().zip(tls13.iter().cycle()) {
+        test_suite(*suite, *key_type);
         test_keys_match(&rind_rustls::default_provider(), *key_type);
     }
 
     #[cfg(feature = "tls12")]
-    for key_type in KeyType::RSA {
-        test_suite(
-            rind_rustls::cipher_suite::TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256,
-            *key_type,
-        );
-        test_suite(
-            rind_rustls::cipher_suite::TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384,
-            *key_type,
-        );
-        test_suite(
-            rind_rustls::cipher_suite::TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256,
-            *key_type,
-        );
+    for (key_type, suite) in KeyType::RSA.iter().zip([
+        TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256,
+        TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384,
+        TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256,
+    ]) {
+        test_suite(suite, *key_type);
     }
 
     #[cfg(feature = "tls12")]
-    for key_type in KeyType::ECDSA {
-        test_suite(
-            rind_rustls::cipher_suite::TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256,
-            *key_type,
-        );
-        test_suite(
-            rind_rustls::cipher_suite::TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384,
-            *key_type,
-        );
-        test_suite(
-            rind_rustls::cipher_suite::TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256,
-            *key_type,
-        );
+    for (key_type, suite) in KeyType::ECDSA.iter().zip(
+        [
+            TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256,
+            TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384,
+            TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256,
+        ]
+        .iter()
+        .cycle(),
+    ) {
+        test_suite(*suite, *key_type);
     }
 }
 

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0 OR ISC OR MIT-0
 
 import 'dart:convert';
+import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:pointycastle/export.dart' as pc;
@@ -126,6 +127,7 @@ void main() {
       throwsRind(RindError.wrongLength),
     );
     expect(() => prk.expand([], 1 << 40), throwsRind(RindError.wrongLength));
+    expect(() => prk.expand([], -1), throwsRind(RindError.wrongLength));
   });
 
   group('PBKDF2', () {
@@ -147,6 +149,10 @@ void main() {
         throwsRind(RindError.wrongLength),
       );
       expect(() => secret.derive(0, ascii('salt'), 32), throwsRangeError);
+      expect(
+        () => secret.derive(1, ascii('salt'), -1),
+        throwsRind(RindError.wrongLength),
+      );
     });
 
     test('legacy SHA-1', () {
@@ -158,6 +164,80 @@ void main() {
         ).derive(2, ascii('salt'), 20),
         hex('ea6c014dc72d6f8ccd1ed92ace1d41f0d8de8957'),
       );
+    });
+  });
+
+  group('Argon2id', () {
+    // The reference implementation's test.c: 256 KiB, two passes, one lane.
+    final params = Argon2Params(1 << 8, 2, 1);
+    final expected = hex(
+      '9dfeb910e80bad0311fee20f9c0e2b12c17987b4cac90c2ef54d5b3021c68bfe',
+    );
+
+    test('derives and verifies', () {
+      final secret = Argon2Secret(ascii('password'));
+      expect(secret.derive(params, ascii('somesalt'), 32), expected);
+      secret.verify(params, ascii('somesalt'), expected);
+      expect(
+        () => secret.verify(params, ascii('somesalt'), flipped(expected, 31)),
+        throwsRind(RindError.badSignature),
+      );
+      expect(
+        () => secret.verify(
+          Argon2Params(1 << 8, 3, 1),
+          ascii('somesalt'),
+          expected,
+        ),
+        throwsRind(RindError.badSignature),
+      );
+    });
+
+    test('sends its cost to another isolate', () async {
+      final derived = await Isolate.run(
+        () => Argon2Secret(
+          ascii('password'),
+        ).derive(params, ascii('somesalt'), 32),
+      );
+      expect(derived, expected);
+      expect(Argon2Params(1 << 8, 2, 1), params);
+    });
+
+    test('refuses short salts and keys', () {
+      final secret = Argon2Secret(ascii('password'));
+      expect(
+        () => secret.derive(params, ascii('salt'), 32),
+        throwsRind(RindError.wrongLength),
+      );
+      expect(
+        () => secret.derive(params, ascii('somesalt'), 3),
+        throwsRind(RindError.wrongLength),
+      );
+      expect(
+        () => secret.derive(params, ascii('somesalt'), 1 << 40),
+        throwsRind(RindError.wrongLength),
+      );
+      expect(
+        () => secret.derive(params, ascii('somesalt'), -1),
+        throwsRind(RindError.wrongLength),
+      );
+    });
+
+    test('refuses costs below RFC 9106', () {
+      Argon2Params(8, 1, 1);
+      for (final (memory, passes, lanes) in [
+        (7, 1, 1),
+        (8, 0, 1),
+        (8, 1, 0),
+        (15, 1, 2),
+        (0xffffffff, 1, 1 << 24),
+      ]) {
+        expect(
+          () => Argon2Params(memory, passes, lanes),
+          throwsRind(RindError.unsupported),
+        );
+      }
+      expect(() => Argon2Params(1 << 32, 1, 1), throwsRangeError);
+      expect(() => Argon2Params(8, -1, 1), throwsRangeError);
     });
   });
 

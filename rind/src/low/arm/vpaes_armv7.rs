@@ -7,18 +7,22 @@
 //!
 //! The assembly is aws-lc's, imported by `admin/import-aws-lc`. vpaes is Mike
 //! Hamburg's vector permutation AES, whose S-box is `vtbl` lookups into
-//! registers, and bsaes bitsliced AES, which computes on eight blocks at
-//! once with logic alone, so neither indexes memory by the key or data. Each
-//! key holds its vpaes schedule and that schedule converted to the plain one
-//! bsaes reads, converted once at setup rather than per call, as aws-lc's
-//! CTR does. `proofs/hol-light/armv7/vpaes_encrypt.ml` and `vpaes_ctr32.ml`
-//! prove that `vpaes_encrypt` computes FIPS 197's cipher, and in-place
-//! `vpaes_ctr32_encrypt_blocks` xors it over 32-bit counter blocks, from a
-//! schedule in vpaes's form; the key setup that writes that schedule,
-//! bsaes, and the rest are not yet formally verified: their correctness
-//! rests on their use and testing in OpenSSL, BoringSSL, and aws-lc, and on
-//! rind's tests of them against the portable code, Wycheproof, and
-//! aws-lc-rs.
+//! registers, and bsaes bitsliced AES, which computes on eight blocks at once
+//! with logic alone, so neither indexes memory by the key or data. Each key
+//! holds its vpaes schedule and that schedule converted to the plain one bsaes
+//! reads, converted once at setup rather than per call, as aws-lc's CTR does.
+//! The HOL Light proofs in `proofs/hol-light/armv7/` cover four vpaes routines.
+//! `vpaes_set_encrypt_key.ml` proves that encryption key setup writes the FIPS
+//! 197 schedule in vpaes form for 128-, 192-, and 256-bit keys, and
+//! `vpaes_encrypt_key_to_bsaes.ml` that the conversion turns it into the plain
+//! schedule bsaes reads. `vpaes_encrypt.ml` and `vpaes_ctr32.ml` prove that
+//! single-block encryption and in-place CTR32 use the vpaes schedule to compute
+//! the cipher and xor its counter blocks, respectively. All four routines have
+//! secret-independent branch and memory-access traces. `bsaes_ctr32.ml` proves
+//! bsaes's eight-block cipher core, `_bsaes_encrypt8_alt`, against FIPS 197,
+//! but not yet the CTR routine around it. The bsaes routines and decryption
+//! still rely on upstream testing and rind's tests against portable code,
+//! Wycheproof, and aws-lc-rs.
 
 use super::cpu::HaveNeon;
 use crate::low;
@@ -326,23 +330,5 @@ fn key_bits(key: &[u8]) -> u32 {
         24 => 192,
         32 => 256,
         _ => unreachable!("callers check the AES key length"),
-    }
-}
-
-#[cfg(test)]
-#[cfg_attr(coverage_nightly, coverage(off))]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn bsaes_takes_aws_lcs_runs() {
-        let picks: Vec<usize> = (0..=24).map(bsaes_blocks).collect();
-        #[rustfmt::skip]
-        assert_eq!(picks, [
-            0, 0, 0, 0, 0, 0, 0, 0,
-            8, 8, 8, 8, 8, 8, 14, 15,
-            16, 16, 16, 16, 16, 16, 22, 23,
-            24,
-        ]);
     }
 }

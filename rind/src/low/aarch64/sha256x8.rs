@@ -6,9 +6,9 @@
 //!
 //! Each lane runs the instruction sequence Arm gives for one SHA-256 block
 //! (the Arm C Language Extensions' `vsha256hq_u32` example, as in aws-lc's
-//! `sha256_block_data_order_hw`); only the order across lanes is new. Its
-//! correctness rests on rind's tests of it against the serial routine, and
-//! through SLH-DSA, against FIPS 205's vectors.
+//! `sha256_block_data_order_hw`). `sha256x4.block_spec` in
+//! `proofs/Rind/Aarch64/Sha256x4.lean` proves each lane's block compression.
+//! Differential tests and FIPS 205 vectors cover padding and lane grouping.
 
 use core::arch::aarch64::*;
 
@@ -217,10 +217,10 @@ mod tests {
         };
         let _entry = crate::low::Entry::new_secret();
         let state = core::array::from_fn(|i| (i as u32).wrapping_mul(0x9e3779b9));
-        let messages: [[u8; 200]; 8] =
+        let mut messages: [[u8; 200]; 8] =
             core::array::from_fn(|j| core::array::from_fn(|i| (j * 64 + i * 7) as u8));
         // Under ctgrind, the messages are secret, as SLH-DSA's are.
-        crate::low::ct::secret_slice(&messages);
+        crate::low::ct::secret_slice(&mut messages);
         for len in [0, 1, 54, 55, 56, 63, 64, 65, 119, 120, 128, 200] {
             for lanes in 1..=8 {
                 let messages: Vec<&[u8]> = messages[..lanes].iter().map(|m| &m[..len]).collect();

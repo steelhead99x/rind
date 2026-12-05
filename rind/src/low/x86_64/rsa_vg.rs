@@ -28,16 +28,10 @@ const MAX_WORDS: usize = 128;
 pub(crate) struct Precompute(HaveBmi2Adx);
 
 impl Precompute {
-    /// For the modulus of little-endian words `n`, where it has a multiple
-    /// of four words and its top bit is set.
-    #[expect(
-        clippy::arithmetic_side_effects,
-        clippy::indexing_slicing,
-        reason = "w = n.len() is nonzero by then, so w - 1 indexes n"
-    )]
-    pub(crate) fn check(n: &[u64]) -> Option<Self> {
-        let w = n.len();
-        if w == 0 || !w.is_multiple_of(4) || n[w - 1] >> 63 == 0 {
+    /// For a modulus of `bits` bits, where it fills a multiple of four
+    /// words: its top bit is set, and it has a multiple of four words.
+    pub(crate) fn check(bits: usize) -> Option<Self> {
+        if bits == 0 || !bits.is_multiple_of(256) {
             return None;
         }
         // Not `map(Self)`, whose translation Lean cannot check.
@@ -91,26 +85,6 @@ impl Precompute {
 mod tests {
     use super::*;
     use crate::low;
-
-    #[test]
-    fn check_takes_word_step_moduli() {
-        let top = 1 << 63;
-        let Some(_) = HaveBmi2Adx::check() else {
-            assert!(Precompute::check(&[1, 0, 0, top]).is_none());
-            crate::test::skipped("needs HaveBmi2Adx");
-            return;
-        };
-        assert!(Precompute::check(&[1, 0, 0, top]).is_some());
-        assert!(
-            Precompute::check(&[1, 0, 0, top - 1]).is_none(),
-            "top bit clear"
-        );
-        assert!(
-            Precompute::check(&[1, 0, 0, 0, 0, top]).is_none(),
-            "six words"
-        );
-        assert!(Precompute::check(&[]).is_none());
-    }
 
     // Against `pub_montifier` at every width `check` takes, from a moduli
     // of random words, and refusing what the routine refuses.

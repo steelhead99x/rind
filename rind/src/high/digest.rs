@@ -629,10 +629,10 @@ mod tests {
             &SHA3_384,
             &SHA3_512,
         ] {
-            let message = [0xa5; 300];
+            let mut message = [0xa5; 300];
             let wanted = digest(algorithm, &message);
 
-            ct::secret_slice(&message);
+            ct::secret_slice(&mut message);
             let mut ctx = Context::new(algorithm);
             ctx.update(&message[..100]);
             ctx.update(&message[100..]);

@@ -155,12 +155,12 @@ where
 
     let (ke3, session_key, export_key) = client.finish(&ke2, &session).unwrap();
     assert_eq!(ke3.as_ref(), output("KE3"));
-    ct::public_slice(session_key.as_ref());
-    ct::public_slice(export_key.as_ref());
+    let session_key = ct::public_bytes(session_key.as_ref());
+    let export_key = ct::public_bytes(export_key.as_ref());
     assert_eq!(session_key.as_ref(), output("session_key"));
     assert_eq!(export_key.as_ref(), output("export_key"));
     let server_key = server_login.finish(&ke3).unwrap();
-    ct::public_slice(server_key.as_ref());
+    let server_key = ct::public_bytes(server_key.as_ref());
     assert_eq!(server_key.as_ref(), output("session_key"));
 }
 
@@ -294,16 +294,14 @@ impl Run<'_> {
             record: &record,
         };
         let (server_login, ke2) = server.login(&ke1, &credential, &self.login)?;
-        let (ke3, client_key, export_key) = client.finish(&ke2, &self.login)?;
+        let (ke3, client_key, mut export_key) = client.finish(&ke2, &self.login)?;
         // A client that accepted the server's MAC shares the server's keys, so
         // a wrong password or session must fail above, not here.
         let server_key = server_login.finish(&ke3).unwrap();
-        for key in [client_key.as_ref(), server_key.as_ref()] {
-            ct::public_slice(key);
-        }
-        for key in [export_key.as_ref(), registered_export_key.as_ref()] {
-            ct::public_slice(key);
-        }
+        let client_key = ct::public_bytes(client_key.as_ref());
+        let server_key = ct::public_bytes(server_key.as_ref());
+        ct::public_slice(export_key.0.as_mut());
+        let registered_export_key = ct::public_bytes(registered_export_key.as_ref());
         assert_eq!(client_key.as_ref(), server_key.as_ref());
         assert_eq!(export_key.as_ref(), registered_export_key.as_ref());
         Ok(export_key)
@@ -761,8 +759,8 @@ fn setup_encoding() {
         let loaded = ServerSetup::from_bytes(suite, bytes.as_ref()).unwrap();
         assert_eq!(loaded.public_key(), server.public_key());
         let reloaded = loaded.to_bytes();
-        ct::public_slice(reloaded.as_ref());
-        ct::public_slice(bytes.as_ref());
+        let reloaded = ct::public_bytes(reloaded.as_ref());
+        let bytes = ct::public_bytes(bytes.as_ref());
         assert_eq!(reloaded.as_ref(), bytes.as_ref());
 
         // A login against the loaded setup verifies a record the original
@@ -895,8 +893,8 @@ fn stays_secret() {
     // until a value is sent or a check's verdict is declassified. The
     // setup marks its own secrets when loaded.
     for suite in [&RISTRETTO255_IDENTITY, &P256_IDENTITY, &P256_SMALL] {
-        let password = [0x5a; 24];
-        ct::secret_slice(&password);
+        let mut password = [0x5a; 24];
+        ct::secret_slice(&mut password);
         let server = ServerSetup::generate(suite).unwrap();
         let session = Session {
             context: b"context",
@@ -915,17 +913,17 @@ fn stays_secret() {
         let (server_login, ke2) = server.login(&ke1, &credential, &session).unwrap();
         let (ke3, client_key, login_export_key) = client.finish(&ke2, &session).unwrap();
         let server_key = server_login.finish(&ke3).unwrap();
-        ct::public_slice(client_key.as_ref());
-        ct::public_slice(server_key.as_ref());
-        ct::public_slice(export_key.as_ref());
-        ct::public_slice(login_export_key.as_ref());
+        let client_key = ct::public_bytes(client_key.as_ref());
+        let server_key = ct::public_bytes(server_key.as_ref());
+        let export_key = ct::public_bytes(export_key.as_ref());
+        let login_export_key = ct::public_bytes(login_export_key.as_ref());
         assert_eq!(client_key.as_ref(), server_key.as_ref());
         assert_eq!(export_key.as_ref(), login_export_key.as_ref());
 
         // A wrong password and an unknown account fail closed.
         let mut wrong = password;
         wrong[0] ^= 1;
-        ct::secret_slice(&wrong);
+        ct::secret_slice(&mut wrong);
         let (client, ke1) = ClientLogin::start(suite, &wrong).unwrap();
         let (_, ke2) = server.login(&ke1, &credential, &session).unwrap();
         assert_eq!(
@@ -957,8 +955,8 @@ fn account_presence_stays_secret() {
         let (client, request) = ClientRegistration::start(suite, b"password").unwrap();
         let response = server.register(&request, b"alice").unwrap();
         let (record, _) = client.finish(&response, &session).unwrap();
-        for (registered, record) in [(true, record), (false, server.fake_record())] {
-            ct::secret_slice(core::slice::from_ref(&record.registered));
+        for (registered, mut record) in [(true, record), (false, server.fake_record())] {
+            ct::secret_slice(core::slice::from_mut(&mut record.registered));
             let (client, ke1) = ClientLogin::start(suite, b"password").unwrap();
             let credential = Credential {
                 identifier: b"alice",
@@ -974,8 +972,8 @@ fn account_presence_stays_secret() {
                 Err(_) => Ke3::new(suite, server_login.expected_client_mac.as_ref()).unwrap(),
             };
             match server_login.finish(&ke3) {
-                Ok(key) => {
-                    ct::public_slice(key.as_ref());
+                Ok(mut key) => {
+                    ct::public_slice(key.0.as_mut());
                     assert!(registered);
                 }
                 Err(e) => {
@@ -1021,8 +1019,8 @@ fn loaded_presence_stays_secret() {
                 Err(_) => Ke3::new(suite, server_login.expected_client_mac.as_ref()).unwrap(),
             };
             match server_login.finish(&ke3) {
-                Ok(key) => {
-                    ct::public_slice(key.as_ref());
+                Ok(mut key) => {
+                    ct::public_slice(key.0.as_mut());
                     assert!(registered);
                 }
                 Err(e) => {
@@ -1046,23 +1044,24 @@ fn load_record_selects_stored_or_fake() {
 
         // Under `admin/ctgrind` the loaded bytes and flag are secret; these
         // checks read them, so declassify them first.
-        let loaded = server.load_record(&stored, true).unwrap();
-        ct::public_slice(loaded.as_ref());
-        ct::public_slice(record.as_ref());
+        let mut loaded = server.load_record(&stored, true).unwrap();
+        let mut record = record;
+        ct::public_slice(loaded.bytes.as_mut());
+        ct::public_slice(record.bytes.as_mut());
         assert_eq!(loaded.as_ref(), record.as_ref());
         assert_eq!(ct::into_public(loaded.registered), 1);
         assert_eq!(loaded.suite().name, suite.name);
 
         // A miss ignores its bytes, even ones that do not decode.
-        let fake = server.fake_record();
+        let mut fake = server.fake_record();
         for placeholder in [
             vec![0; stored.len()],
             vec![0xff; stored.len()],
             stored.clone(),
         ] {
-            let loaded = server.load_record(&placeholder, false).unwrap();
-            ct::public_slice(loaded.as_ref());
-            ct::public_slice(fake.as_ref());
+            let mut loaded = server.load_record(&placeholder, false).unwrap();
+            ct::public_slice(loaded.bytes.as_mut());
+            ct::public_slice(fake.bytes.as_mut());
             assert_eq!(loaded.as_ref(), fake.as_ref());
             assert_eq!(ct::into_public(loaded.registered), 0);
         }
@@ -1172,7 +1171,7 @@ macro_rules! matches_opaque_ke {
             // opaque-ke's arithmetic is not constant time, so nothing it
             // takes is marked secret.
             let ours_bytes = ours.to_bytes();
-            ct::public_slice(ours_bytes.as_ref());
+            let ours_bytes = ct::public_bytes(ours_bytes.as_ref());
             assert_eq!(ours_bytes.as_ref(), &theirs.serialize()[..]);
             let theirs = opaque_ke::ServerSetup::<Cs>::deserialize(ours_bytes.as_ref()).unwrap();
 
@@ -1190,7 +1189,7 @@ macro_rules! matches_opaque_ke {
                 .message;
                 assert_eq!(response.as_ref(), &their_response.serialize()[..]);
                 let (our_record, our_export_key) = client.finish(&response, &session).unwrap();
-                ct::public_slice(our_export_key.as_ref());
+                let our_export_key = ct::public_bytes(our_export_key.as_ref());
                 let their_record = ServerRegistration::<Cs>::finish(
                     RegistrationUpload::deserialize(our_record.as_ref()).unwrap(),
                 );
@@ -1233,8 +1232,8 @@ macro_rules! matches_opaque_ke {
                     let ke2 = Ke2::new(suite, &their_server.message.serialize()).unwrap();
                     let (ke3, session_key, login_export_key) =
                         client.finish(&ke2, &session).unwrap();
-                    ct::public_slice(session_key.as_ref());
-                    ct::public_slice(login_export_key.as_ref());
+                    let session_key = ct::public_bytes(session_key.as_ref());
+                    let login_export_key = ct::public_bytes(login_export_key.as_ref());
                     assert_eq!(login_export_key.as_ref(), export_key);
                     let their_key = their_server
                         .state
@@ -1263,7 +1262,7 @@ macro_rules! matches_opaque_ke {
                     assert_eq!(&finish.export_key[..], export_key);
                     let ke3 = Ke3::new(suite, &finish.message.serialize()).unwrap();
                     let session_key = server_login.finish(&ke3).unwrap();
-                    ct::public_slice(session_key.as_ref());
+                    let session_key = ct::public_bytes(session_key.as_ref());
                     assert_eq!(session_key.as_ref(), &finish.session_key[..]);
                 }
 

@@ -19,8 +19,8 @@ static it reaches, and trailing alignment padding left out. Linux builds'
 bytes are the ones the proofs assert, so equal bytes mean the proof covers the
 Apple build too.
 
-The routines are `admin/prove-bytes list`'s, `admin/prove`'s
-`hol_light_proofs`, those `proofs/verified-garbage/RindIsa/Proven.lean`
+The routines are `admin/prove-bytes list`'s, the `proof` lines of
+`proofs/hol-light/objects.txt`, those `proofs/verified-garbage/RindIsa/Proven.lean`
 proves, and every pyca/verified-garbage `vg_*` function rind defines, and the
 statics their proofs read through a register; a row covers one whose upstream
 or Rust name its proof names. A routine is covered on macOS only if its bytes match and they would
@@ -83,30 +83,37 @@ def tool(name, *args):
     return subprocess.run([os.path.join(tools_dir(), name), *args], capture_output=True, text=True, check=True).stdout
 
 
+# A line of `proofs/hol-light/objects.txt`, as `admin/prove` parses it.
+HOL_LIGHT_PROOF = re.compile(r"proof (aarch64|x86_64|armv7) [A-Za-z0-9_]+\.(?:(bin|o) ([A-Za-z0-9_:.-]+)|ml)")
+HOL_LIGHT_DATA = re.compile(r"data (aarch64|x86_64|armv7) [A-Za-z0-9_]+\.bin ([A-Za-z0-9_:.-]+)( [1-9][0-9]*)?")
+
+
 def routines():
-    """The routines `admin/prove-bytes list` and `hol_light_proofs` name:
-    (arch, kind, path, name), kind `block` or `naked`."""
+    """The routines `admin/prove-bytes list` and `proofs/hol-light/objects.txt`
+    name: (arch, kind, path, name), kind `block` or `naked`."""
     found = {}
     listing = subprocess.run([sys.executable, os.path.join(ROOT, "admin", "prove-bytes"), "list"], capture_output=True, text=True, check=True).stdout
     for line in listing.splitlines():
         arch, kind, path, name, *_ = line.split()
         # A `listed` routine is a naked function whose proof lists its bytes.
         found[(arch, path)] = (arch, "block" if kind == "block" else "naked", path, name)
-    # `hol_light_proofs` in admin/prove: "<arch> <file> <rust path>", a `.bin`
-    # an `asm!` block and a `.o` a naked function.
-    source = open(os.path.join(ROOT, "admin", "prove")).read()
-    body = re.search(r"^hol_light_proofs=\((.*?)^\)", source, re.M | re.S)
-    if not body:
-        sys.exit("admin/apple-bytes: admin/prove has no hol_light_proofs array")
-    for arch, file, path in re.findall(r'^\s*"(\w+) (\S+) (\S+)"$', body.group(1), re.M):
-        if arch not in ARCHES:
-            continue
-        found.setdefault((arch, path), (arch, "block" if file.endswith(".bin") else "naked", path, path.rsplit("::", 1)[1]))
     # The statics proofs read through a register, which no relocation in the
-    # routine names: `hol_light_data`'s, a `listed` routine's table, and the
-    # ones `Proven.lean` lists.
-    data = re.search(r"^hol_light_data=\((.*?)^\)", source, re.M | re.S)
-    statics = re.findall(r'^\s*"(\w+) \S+ (\S+)"$', data.group(1), re.M) if data else []
+    # routine names: `objects.txt`'s `data` lines, a `listed` routine's table,
+    # and the ones `Proven.lean` lists.
+    statics = []
+    with open(os.path.join(ROOT, "proofs", "hol-light", "objects.txt"), newline="") as f:
+        lines = f.read().split("\n")
+    for n, line in enumerate(lines, 1):
+        if m := HOL_LIGHT_PROOF.fullmatch(line):
+            # A `.bin` is an `asm!` block and a `.o` a naked function.
+            # An `.ml` proof reads another's object code, so names no routine.
+            arch, ext, path = m.groups()
+            if arch in ARCHES and path:
+                found.setdefault((arch, path), (arch, "block" if ext == "bin" else "naked", path, path.rsplit("::", 1)[1]))
+        elif m := HOL_LIGHT_DATA.fullmatch(line):
+            statics.append(m.group(1, 2))
+        elif line and not line.startswith("#"):
+            sys.exit(f"admin/apple-bytes: proofs/hol-light/objects.txt:{n}: cannot parse {line!r}")
     statics += [(line.split()[0], line.split()[4]) for line in listing.splitlines() if line.split()[1] == "listed" and line.split()[4] != "-"]
     # The naked functions `admin/prove`'s `rind_isa` checks, which rind proves
     # in its own extension of VG's models.
@@ -637,6 +644,7 @@ UNCHECKED = {
     ("x86_64", "gcm256_decrypt_opt"): "AES-GCM with AVX and MOVBE, whose row says os = \"linux\"",
     ("x86_64", "gcm256_encrypt_opt"): "AES-GCM with AVX and MOVBE, whose row says os = \"linux\"",
     ("x86_64", "seal_avx2"): "aws-lc's ChaCha20-Poly1305, which runs without AVX-512 IFMA or on Zen 4 below 800 bytes, where no row covers it",
+    ("x86_64", "seal_sse"): "aws-lc's ChaCha20-Poly1305 without AVX2, where no row covers it",
     ("x86_64", "sha256_block_data_order_avx2"): "SHA-256 with AVX2, whose rows say os = \"linux\"",
     ("x86_64", "sha512_block_data_order_avx"): "SHA-512 with AVX, whose rows say os = \"linux\"",
     ("x86_64", "sha512_block_data_order_avx2"): "SHA-512 with AVX2, whose rows say os = \"linux\"",

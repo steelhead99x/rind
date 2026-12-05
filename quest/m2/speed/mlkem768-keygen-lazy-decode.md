@@ -70,5 +70,4 @@ A quiet three-round diagnostic at steelhead99x/rind `81531498` (pull request 371
 
 ## Related
 
-- [ML-KEM-768's construction is proven](/quest/m4/verified/mlkem-construction.md) - proves `kpke_keygen` and `decaps_rind` in Lean
 - [ML-KEM-768 earns the ✓ from pyca/verified-garbage's proof](/quest/m4/verified/mlkem-vg.md) - composes the VG and rind paths

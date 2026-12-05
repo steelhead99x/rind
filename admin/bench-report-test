@@ -7,7 +7,6 @@ Usage: admin/bench-report-test
 import contextlib
 import copy
 import fcntl
-import glob
 import hashlib
 import hmac
 import importlib.machinery
@@ -503,6 +502,10 @@ class Verified(unittest.TestCase):
         # rind-cpuid reads armv7's NEON and crypto extension bits.
         self.assertEqual(len(self.load(self.entry(arch='"armv7"', cpu='["neon", "aes", "!crc32"]'))), 1)
 
+    def test_accepts_weekly_update_rows_without_weekly_results(self):
+        entry = self.entry(operations='["sha256-updates/1B", "sha256-updates/16B"]', arch='"armv7"')
+        self.assertEqual(len(self.load(entry)), 1)
+
     def test_refuses_what_names_nothing(self):
         for fields in [
             {"library": '"rustls"'},
@@ -812,6 +815,7 @@ class CpuSlug(unittest.TestCase):
             "Intel Core Processor (Haswell, no TSX)": "intel-core-haswell-no-tsx",
             "Intel(R) Core(TM) Ultra 7 270K Plus": "intel-core-ultra-7-270k-plus",
             "Intel® Core™ i9-13900K": "intel-core-i9-13900k",
+            "Binary Size": "binary-size-host",
             "CPU": "unknown",
         }
         for raw, slug in cases.items():
@@ -975,7 +979,9 @@ class AnyHost(unittest.TestCase):
         everyone[RYZEN] = laptop(RYZEN)
         svg = br.overview_svg(everyone, VERIFIED, "light")
         self.assertIn(f"left to right: nixos, desktop, kixtop, {ALIEN}, {RYZEN}.", svg)
-        md = br.report(everyone, None, VERIFIED, [])[br.REPORT]
+        collect = {name: br.COLLECT_HOSTS[name] for name in hosts()}
+        with mock.patch.dict(br.COLLECT_HOSTS, collect, clear=True):
+            md = br.report(everyone, None, VERIFIED, [])[br.REPORT]
         self.assertIn("on five machines", md)
         self.assertIn(f"### `{ALIEN}`: {ALIEN} CPU", md)
         self.assertIn(f"### `{RYZEN}`:", md)
@@ -999,6 +1005,10 @@ class AnyHost(unittest.TestCase):
             self.assertIn("nixos`: not measured, busy: busy", text)
             self.assertNotIn("tiers", text)
             self.assertIn(f"{ALIEN} |", text)
+            sizes = os.path.join(dst, "binary-size.json")
+            size_data = {"schema": 1, "jobs": []}
+            with open(sizes, "w") as f:
+                json.dump(size_data, f)
             saved = br.DATA_DIR
             br.DATA_DIR = dst
             try:
@@ -1006,12 +1016,40 @@ class AnyHost(unittest.TestCase):
                     br.import_hosts(src)
             finally:
                 br.DATA_DIR = saved
-            self.assertEqual(sorted(os.listdir(dst)), [f"{RYZEN}.json", f"{ALIEN}.json"])
+            self.assertEqual(sorted(os.listdir(dst)), [f"{RYZEN}.json", "binary-size.json", f"{ALIEN}.json"])
+            with open(sizes) as f:
+                self.assertEqual(json.load(f), size_data)
+
+    def test_import_rejects_case_variants_of_report_metadata(self):
+        for stem in ("Binary-Size", "TIERS"):
+            with self.subTest(stem=stem):
+                with tempfile.TemporaryDirectory() as src, tempfile.TemporaryDirectory() as dst:
+                    canonical = os.path.join(dst, f"{stem.lower()}.json")
+                    metadata = b'{"schema":1}\n'
+                    with open(canonical, "wb") as f:
+                        f.write(metadata)
+                    with open(os.path.join(src, f"{stem}.json"), "w") as f:
+                        json.dump(laptop(stem), f)
+                    with mock.patch.object(br, "DATA_DIR", dst), self.assertRaisesRegex(SystemExit, "is reserved"):
+                        br.import_hosts(src)
+                    self.assertEqual(os.listdir(dst), [f"{stem.lower()}.json"])
+                    with open(canonical, "rb") as f:
+                        self.assertEqual(f.read(), metadata)
 
     def test_published_data_still_loads_in_report_order(self):
         self.assertEqual(
             list(br.load_hosts(br.DATA_DIR)),
-            ["nixos", "desktop", "fedora", "kixtop", "ovh-iad", "ovh-sea"],
+            [
+                "nixos",
+                "desktop",
+                "fedora",
+                "kixtop",
+                "mini",
+                "ovh-iad",
+                "ovh-sea",
+                "amd-ryzen-7-255",
+                "jetson-orin-nano",
+            ],
         )
 
     def test_run_accepts_any_host_and_collect_keeps_its_list(self):
@@ -1063,6 +1101,8 @@ class AnyHost(unittest.TestCase):
                 json.dump({"schema": 1, "host": legal, "status": "ok"}, f)
             with open(os.path.join(src, "tiers.json"), "w") as f:
                 json.dump({"tiers": []}, f)
+            with open(os.path.join(src, "binary-size.json"), "w") as f:
+                json.dump({"schema": 1, "jobs": []}, f)
             self.assertEqual(list(br.load_hosts(src)), [legal])
 
     def test_same_cpu_slug_imports_keep_both_machines(self):
@@ -2569,16 +2609,11 @@ class AnyHost(unittest.TestCase):
 
     def test_a_host_file_missing_what_the_report_reads_is_skipped(self):
         """The published results pass; each field the report reads, removed or broken, skips the file."""
-        real = {}
-        for path in sorted(glob.glob(os.path.join(br.DATA_DIR, "*.json"))):
-            name = os.path.splitext(os.path.basename(path))[0]
-            if name != "tiers":
-                with open(path) as f:
-                    real[name] = json.load(f)
+        real = br.load_hosts(br.DATA_DIR)
         self.assertTrue(real)
         for name, body in real.items():
             self.assertEqual(br.unmeasured(body), "", name)
-        base = dict(next(iter(real.values())))
+        base = dict(real[min(real)])
         for key in ("machine", "alias_of"):
             base.pop(key, None)
         bad = {}

@@ -437,8 +437,8 @@ mod tests {
 
     /// `x` marked secret.
     fn secret(x: &[u64]) -> Vec<u64> {
-        let x = x.to_vec();
-        secret_slice(&x);
+        let mut x = x.to_vec();
+        secret_slice(&mut x);
         x
     }
 
@@ -446,7 +446,7 @@ mod tests {
     fn modinv(a: &[u64], m: &[u64]) -> Vec<u64> {
         let mut z = vec![0; m.len()];
         bignum_modinv(&mut z, &secret(a), &secret(m), &mut []);
-        public_slice(&z);
+        public_slice(&mut z);
         z
     }
 

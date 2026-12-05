@@ -385,9 +385,7 @@ impl PublicKey {
     /// DER, refusing one that names another algorithm or curve.
     ///
     /// It names `id-ecPublicKey` and the algorithm's curve, and its point
-    /// may be compressed (RFC 5480), which this decompresses, or hybrid, as
-    /// [`agreement::PublicKey::new`](crate::agreement::PublicKey::new)
-    /// takes it.
+    /// may be compressed (RFC 5480), which this decompresses.
     pub fn from_spki(algorithm: &VerificationAlgorithm, der: &[u8]) -> Result<Self, Error> {
         let curve = Some(asn1::Any::ObjectId(curve_oid(algorithm.ecdsa.curve)));
         let point = spki::decode(der, &[&asn1::oid::id_ecPublicKey], curve)?;

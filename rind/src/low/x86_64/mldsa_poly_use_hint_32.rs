@@ -39,9 +39,10 @@ use crate::low::macros::*;
 /// the high part of the decomposition of a, adjusted up or down by one modulo
 /// 16 when h = 1. The corrected high part (in [0,16)) is written back in place.
 #[inline(never)]
-pub(crate) fn mldsa_poly_use_hint_32(a: &mut [i32; 256], h: &[i32; 256]) {
-    assert!((a.as_mut_ptr() as usize).is_multiple_of(32));
-    assert!((h.as_ptr() as usize).is_multiple_of(32));
+pub(crate) fn mldsa_poly_use_hint_32(
+    a: &mut crate::low::generic::mldsa_poly::MldsaPoly,
+    h: &crate::low::generic::mldsa_poly::MldsaPoly,
+) {
     // SAFETY: inline assembly. see [crate::low::inline_assembly_safety] for safety info.
     unsafe {
         core::arch::asm!(
@@ -95,8 +96,8 @@ pub(crate) fn mldsa_poly_use_hint_32(a: &mut [i32; 256], h: &[i32; 256]) {
         Q!("    jne             " Label!("Lmldsa_poly_use_hint_32_loop", 2, Before)),
 
         Q!("    vzeroupper      " ),
-        inout("rdi") a.as_mut_ptr() => _,
-        inout("rsi") h.as_ptr() => _,
+        inout("rdi") a.0.as_mut_ptr() => _,
+        inout("rsi") h.0.as_ptr() => _,
         // clobbers
         out("r8") _,
         out("r9") _,
@@ -132,7 +133,7 @@ fn abi() {
     }
     crate::low::abi::call!(
         mldsa_poly_use_hint_32,
-        &mut crate::low::abi::Aligned([0; 256]).0,
-        &crate::low::abi::Aligned([0; 256]).0
+        &mut crate::low::generic::mldsa_poly::MldsaPoly([0; 256]),
+        &crate::low::generic::mldsa_poly::MldsaPoly::ZERO
     );
 }

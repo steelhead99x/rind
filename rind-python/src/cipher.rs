@@ -26,6 +26,10 @@ struct AesCbcEncryptingKey(Box<cipher::AesCbcEncryptingKey>);
 
 #[pymethods]
 impl AesCbcEncryptingKey {
+    fn __reduce__(&self) -> PyResult<()> {
+        Err(crate::pickle_error())
+    }
+
     /// Expands `key` for `algorithm`; raises `WrongLength` unless it is that size.
     #[new]
     fn new(algorithm: &Bound<'_, Algorithm>, key: Secret<'_>) -> PyResult<Self> {
@@ -58,6 +62,10 @@ struct AesCbcDecryptingKey(Box<cipher::AesCbcDecryptingKey>);
 
 #[pymethods]
 impl AesCbcDecryptingKey {
+    fn __reduce__(&self) -> PyResult<()> {
+        Err(crate::pickle_error())
+    }
+
     /// Expands `key` for `algorithm`; raises `WrongLength` unless it is that size.
     #[new]
     fn new(algorithm: &Bound<'_, Algorithm>, key: Secret<'_>) -> PyResult<Self> {
@@ -116,6 +124,10 @@ struct Kek(Box<AesKek>);
 
 #[pymethods]
 impl Kek {
+    fn __reduce__(&self) -> PyResult<()> {
+        Err(crate::pickle_error())
+    }
+
     /// Expands `key` for `algorithm`; raises `WrongLength` unless it is that size.
     #[new]
     fn new(algorithm: &Bound<'_, Algorithm>, key: Secret<'_>) -> PyResult<Self> {

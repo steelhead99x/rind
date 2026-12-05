@@ -1,6 +1,6 @@
 [package]
 name = "rind-rcgen"
-version = "0.14.4"
+version = "0.14.5"
 edition = "2024"
 repository = "https://github.com/kixel-ai/rind"
 homepage = "https://rind.kixel.ai"
@@ -34,7 +34,7 @@ zeroize = []
 [dependencies]
 base64ct = { version = "1.8", optional = true, features = ["alloc"] }
 rcgen = { version = "0.14", default-features = false }
-rind = { version = "0.4.0", path = "../rind", default-features = false }
+rind = { version = "0.5.0", path = "../rind", default-features = false }
 rustls-pki-types = "1.12"
 zeroize = "1.9"
 

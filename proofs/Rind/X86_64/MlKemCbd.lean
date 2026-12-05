@@ -20,8 +20,9 @@ namespace rind.x86_64
 namespace MlKemCbd
 
 open MlKemCoding
+open low.generic.mlkem (MlkemPoly)
 
-abbrev Poly := Std.Array I16 256#usize
+abbrev Poly := MlkemPoly
 
 /-- FIPS 203's `SamplePolyCBD_2(PRF_2(σ, N))`. -/
 def cbd2 (sigma : Std.Array U8 32#usize) (N : ℕ) : Polynomial :=

@@ -486,22 +486,21 @@ fn sec1_public_key(input: &[u8]) -> Option<&[u8]> {
     (tag == 0x03).then_some(bits)?.strip_prefix(&[0])
 }
 
-/// Whether `point` is in X9.62's hybrid form, which aws-lc-rs takes
-/// everywhere and rind takes only as a peer's key: its key-pair loaders and
-/// ECDSA's `PublicKey::new` refuse it.
+/// Whether `point` is in X9.62's hybrid form, which aws-lc-rs takes, and rind
+/// takes as an agreement key and inside an ECDSA key's `SubjectPublicKeyInfo`,
+/// but refuses as a bare ECDSA key and in a key pair's loaders.
 fn hybrid(point: &[u8]) -> bool {
     matches!(point.first(), Some(6 | 7))
 }
 
-/// `point` with a hybrid prefix made uncompressed, for RustCrypto's SEC1
-/// parser, which has no hybrid form; rind and aws-lc-rs check the parity
-/// bit this drops.
+/// `point` as RustCrypto reads it: a hybrid point with its prefix as the
+/// uncompressed form's, which both name the same point when `y`'s parity
+/// agrees, as rind and aws-lc-rs require.
 fn rustcrypto_point(point: &[u8]) -> Vec<u8> {
-    let mut point = point.to_vec();
-    if hybrid(&point) {
-        point[0] = 4;
+    match point.split_first() {
+        Some((6 | 7, rest)) => [&[4][..], rest].concat(),
+        _ => point.to_vec(),
     }
-    point
 }
 
 /// Splits `input` after a leading big-endian 16-bit length, for loaders
@@ -1028,12 +1027,9 @@ fn ecdsa_spki(curve: &Curve, input: &[u8]) {
     // The point is aws-lc-rs's and RustCrypto's, uncompressed, and each
     // encoding of it loads again on both sides as the same key.
     same_peer(&curve.ecdh, ours.as_ref(), input);
-    let point = spki_point(input).unwrap();
-    let rustcrypto = match hybrid(point) {
-        true => (curve.ecdh.point)(&rustcrypto_point(point)),
-        false => (curve.ecdh.spki)(input),
-    };
-    assert_eq!(rustcrypto.as_deref(), Some(ours.as_ref()));
+    if !spki_point(input).is_some_and(hybrid) {
+        assert_eq!((curve.ecdh.spki)(input).as_deref(), Some(ours.as_ref()));
+    }
     let again = ecdsa::PublicKey::new(curve.ours_verify, ours.as_ref()).unwrap();
     assert_eq!(again.as_ref(), ours.as_ref());
     let spki = ours.to_spki();
@@ -1110,12 +1106,12 @@ fn their_ecdh_public(
 /// itself.
 fn ecdh_reencode(ecdh: &Ecdh, key: &ours_ecdh::PublicKey, point: &[u8]) {
     same_peer(ecdh, key.as_ref(), point);
-    // An X25519 key may start with any byte.
-    let rustcrypto = match ecdh.nist() {
+    // X25519's key has no forms, and any byte may begin it.
+    let point = match ecdh.nist() {
         true => rustcrypto_point(point),
         false => point.to_vec(),
     };
-    assert_eq!((ecdh.point)(&rustcrypto).as_deref(), Some(key.as_ref()));
+    assert_eq!((ecdh.point)(&point).as_deref(), Some(key.as_ref()));
     let again = ours_ecdh::PublicKey::new(ecdh.ours, key.as_ref()).unwrap();
     assert_eq!(again.as_ref(), key.as_ref());
     let spki = key.to_spki();

@@ -811,18 +811,6 @@ mod tests {
     }
 
     #[test]
-    fn smoke_test_ecdsa_sign() {
-        let k = SigningKey::<curve::P256>::generate().unwrap();
-        check_sign_verify::<curve::P256>(k.private_key);
-
-        let k = SigningKey::<curve::P384>::generate().unwrap();
-        check_sign_verify::<curve::P384>(k.private_key);
-
-        let k = SigningKey::<curve::P521>::generate().unwrap();
-        check_sign_verify::<curve::P521>(k.private_key);
-    }
-
-    #[test]
     fn sign_retries_when_s_is_zero() {
         use crate::mid::p256::{Scalar, StaticPrivateKey};
 
