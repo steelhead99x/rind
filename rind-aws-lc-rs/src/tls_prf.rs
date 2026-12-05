@@ -11,7 +11,7 @@
 //! # use std::error::Error;
 //! #
 //! # fn main() -> Result<(), Box<dyn Error>> {
-//! use rind_aws_lc_rs::tls_prf::{Secret, P_SHA256};
+//! use rind_aws_lc_rs::tls_prf::{P_SHA256, Secret};
 //!
 //! let pre_master_secret = &[42; 32]; // Value is established during key exchange
 //! let session_hash = &[7; 32]; // Session hash of handshake log
