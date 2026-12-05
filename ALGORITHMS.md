@@ -710,13 +710,18 @@ and whether the reply was good.
 RSA key generation is supported for five fixed key sizes between 2048-8192-bits.
 All generated keys have e = 0x10001 and, as in aws-lc, d reduced mod
 lcm(p - 1, q - 1).  Generation runs in constant time in the primes, revealing
-only which candidates it discards.  Each candidate is first divided by the
-odd primes below 2^14, a remainder per group of primes whose product fits in
-32 bits, which leaves about 12% of random odd candidates for Miller-Rabin
-against 17% for the 1024-bit product of the primes to 743 that
-`bignum_coprime` checked before.  Since nearly all of generation's time is
-Miller-Rabin rounds on composites, an x86_64 count with fixed randomness,
-RSA-2048 over 30 seeds, fell 28% (Sapphire Rapids, 2026-12-05).
+only which candidates it discards and, for one trial division discards, the
+first group of small primes that divides it, as aws-lc's trial division
+stops at the first prime that divides.  Each candidate is first divided by
+the odd primes below 2^14, a remainder per group of primes whose product
+fits in 32 bits, which leaves about 12% of random odd candidates for
+Miller-Rabin against 17% for the 1024-bit product of the primes to 743 that
+`bignum_coprime` checked before.  Nearly all of generation's time is
+Miller-Rabin rounds on composites, so on a shared Sapphire Rapids VM
+(2026-12-05) RSA-2048's instruction count with fixed randomness fell 28%
+over 30 seeds, and mean CPU time per key, against aws-lc-rs's, went from
+51 to 42 ms (68) at 2048 bits over 200 keys, 174 to 152 ms (242) at 3072
+over 80, and 513 to 417 ms (752) at 4096 over 40.
 
 ### ECC
 On x86_64 and aarch64, all ECC field and scalar arithmetic are provided by

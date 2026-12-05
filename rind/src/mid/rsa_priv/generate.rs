@@ -4,7 +4,8 @@
 //! RSA key generation routines.
 //!
 //! These run in constant time in the secret primes, revealing only whether
-//! each candidate is discarded.
+//! each candidate is discarded, and for one trial division discards, the
+//! first group of small primes that divides it.
 //!
 //! All references below are to FIPS186-5:
 //! <https://nvlpubs.nist.gov/nistpubs/FIPS/NIST.FIPS.186-5.pdf>
@@ -431,15 +432,17 @@ mod tables {
     }
 }
 
-use tables::{DIVISORS, GROUPS, Group};
+use tables::{DIVISORS, Divisor, GROUPS, Group};
 
 /// Whether an odd prime below [`tables::SIEVE_BOUND`] divides the number whose
 /// little-endian words are `words`.
 ///
-/// Each group's remainder and its primes' tests run in constant time; a group
-/// that finds a factor ends the search, revealing only which group showed
-/// the candidate composite, and it is then discarded, as aws-lc's trial
-/// division does. A candidate that survives runs every group.
+/// Each group's remainder and its primes' tests run in constant time. A group
+/// that finds a factor ends the search, as aws-lc's trial division ends at
+/// the first prime that divides (`bn_trial_division`), so a discarded
+/// candidate also reveals the first group that divides it. Candidates are
+/// drawn independently, so this says nothing about the primes kept, and a
+/// candidate that survives runs every group.
 #[expect(
     clippy::indexing_slicing,
     reason = "each group's end is at most PRIME_COUNT, and ends rise, so start..end is within DIVISORS"
@@ -451,9 +454,7 @@ fn has_small_factor(words: &[u64]) -> bool {
         let end = usize::from(group.end);
         let mut found = 0u32;
         for divisor in &DIVISORS[start..end] {
-            let product = r.wrapping_mul(divisor.inverse);
-            // 1 if product <= limit.
-            found |= u32::from(product <= divisor.limit);
+            found |= divisor.divides(r);
         }
         if public(found) != 0 {
             return true;
@@ -461,6 +462,13 @@ fn has_small_factor(words: &[u64]) -> bool {
         start = end;
     }
     false
+}
+
+impl Divisor {
+    /// 1 if the prime divides `r`, else 0, in constant time.
+    fn divides(&self, r: u32) -> u32 {
+        u32::from(r.wrapping_mul(self.inverse) <= self.limit)
+    }
 }
 
 impl Group {
@@ -541,12 +549,9 @@ mod tests {
             .fold(0u128, |r, &w| ((r << 64) | u128::from(w)) % u128::from(p)) as u64
     }
 
-    /// The sieve's verdict matches long division by every odd prime below the
-    /// bound, for random numbers, and for each a multiple of the first and
-    /// last primes in each group, of each width keys take.
-    #[test]
-    fn sieve_matches_long_division() {
-        let primes: Vec<u64> = (3..u64::from(tables::SIEVE_BOUND))
+    /// The odd primes below the bound, by trial division.
+    fn small_primes() -> Vec<u64> {
+        (3..u64::from(tables::SIEVE_BOUND))
             .step_by(2)
             .filter(|&n| {
                 (3..n)
@@ -554,14 +559,21 @@ mod tests {
                     .take_while(|d| d * d <= n)
                     .all(|d| n % d != 0)
             })
-            .collect();
+            .collect()
+    }
+
+    /// The sieve's verdict matches long division by every odd prime below the
+    /// bound, for random odd numbers of each width keys take.
+    #[test]
+    fn sieve_matches_long_division() {
+        let primes = small_primes();
         assert_eq!(DIVISORS.len(), primes.len());
         assert_eq!(primes.last(), Some(&16381));
 
         let mut rng = HmacDrbg::<Sha256>::new(b"sieve", b"", b"");
         let mut checked = 0;
-        for words in [16, 24, 32] {
-            for _ in 0..200 {
+        for words in [16, 24, 32, 48, 64] {
+            for _ in 0..100 {
                 let mut bytes = vec![0u8; words * 8];
                 rng.fill(&mut bytes).unwrap();
                 let x: Vec<u64> = bytes
@@ -572,23 +584,61 @@ mod tests {
                 assert_eq!(has_small_factor(&x), want);
                 checked += usize::from(want);
             }
-            // x - (x mod p) + p is a multiple of p, for p at the edges of
-            // each group, where the reciprocal and the inverses are tightest.
-            let mut start = 0;
-            for group in &GROUPS {
-                let end = usize::from(group.end);
-                for p in [primes[start], primes[end - 1]] {
-                    let mut x = vec![u64::MAX; words];
-                    let r = naive_mod(&x, p);
-                    x[0] -= r + p;
-                    assert_eq!(naive_mod(&x, p), 0);
-                    assert!(has_small_factor(&x), "{p}");
-                }
-                start = end;
-            }
         }
         // Random odd numbers have a factor below 2^14 about 88% of the time.
         assert!(checked > 400, "{checked}");
+    }
+
+    /// Each group's remainder matches long division by its product, at each
+    /// width keys take, for random words and for all ones, where Barrett's
+    /// estimate falls furthest short; and each prime's test matches `%` on
+    /// the multiples and neighbours that bound its range, so no group's
+    /// verdict hides behind an earlier one's.
+    #[test]
+    fn sieve_groups_match_long_division() {
+        let primes = small_primes();
+        let mut rng = HmacDrbg::<Sha256>::new(b"sieve groups", b"", b"");
+        let mut start = 0;
+        for group in &GROUPS {
+            let end = usize::from(group.end);
+            let modulus = u64::from(group.modulus);
+            assert_eq!(primes[start..end].iter().product::<u64>(), modulus);
+            for words in [16, 24, 32, 48, 64] {
+                let mut bytes = vec![0u8; words * 8];
+                rng.fill(&mut bytes).unwrap();
+                let random: Vec<u64> = bytes
+                    .chunks(8)
+                    .map(|c| u64::from_le_bytes(c.try_into().unwrap()))
+                    .collect();
+                for x in [random, vec![u64::MAX; words]] {
+                    assert_eq!(
+                        u64::from(group.remainder(&x)),
+                        naive_mod(&x, modulus),
+                        "{modulus}"
+                    );
+                }
+            }
+            for (divisor, &p) in DIVISORS[start..end].iter().zip(&primes[start..end]) {
+                let p = p as u32;
+                let top = u32::MAX / p * p;
+                for r in [
+                    0,
+                    1,
+                    p - 1,
+                    p,
+                    p + 1,
+                    2 * p,
+                    top - 1,
+                    top,
+                    top.wrapping_add(1),
+                    u32::MAX,
+                ] {
+                    assert_eq!(divisor.divides(r), u32::from(r % p == 0), "{r} mod {p}");
+                }
+            }
+            start = end;
+        }
+        assert_eq!(start, primes.len());
     }
 
     #[test]

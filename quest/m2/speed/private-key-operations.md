@@ -1,4 +1,4 @@
-# [M] Take SLH-DSA's SHA-512 lanes and finish profiling private-key operations on the owner's hosts
+# [M] Take SLH-DSA's SHA-512 lanes and profile private-key operations on aarch64
 
 ## Goal
 
@@ -15,12 +15,11 @@ Measured 2026-12-05 on a shared two-core Sapphire Rapids-class VM (AVX-512, IFMA
 
 RSA key generation's composites dominated its cost (94% of instructions in Miller-Rabin exponentiations, 97% of those on composites); the trial division to 2^14 took that lead. Don't repeat it without a new host class.
 
-Keep the speed epic's armv7 keygen decision and its OpenSSL A/B prerequisite for AVX-IFMA.
+Keep the speed epic's armv7 keygen decision. Its OpenSSL A/B for AVX-IFMA is done ([measurements](/benchmarks/arrow-lake-rsa2048-ifma.md)): an AVX-IFMA RSA tier waits for a kernel that also holds up on P-cores, not for another A/B.
 
 ## Waiting
 
 - Maintainer (PC): profile RSA-2048/3072/4096 key generation (CPU-time distributions over at least 100 keys, rind against aws-lc-rs, `rind-bench`'s `rsa_gen` with `SWOLE_BENCH` and `SWOLE_TIME=1`) and SLH-DSA signing per parameter set (against SPHINCS+'s `shake-a64` C) on the aarch64 hosts; record the ranking here.
-- Maintainer (PC): the speed epic's OpenSSL 3.5 A/B of RSA-2048 signing with and without AVX-IFMA on an Arrow Lake P-core and E-core, before any AVX-IFMA RSA tier ([measurements](/benchmarks/arrow-lake-rsa2048-ifma.md)); this host has AVX-512 IFMA but no AVX-IFMA and only OpenSSL 3.0.
 
 ## Related
 
