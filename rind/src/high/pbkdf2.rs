@@ -18,6 +18,26 @@ use crate::mid::pbkdf2_vg;
 pub struct Algorithm {
     hmac: &'static hmac::Algorithm,
     vg: pbkdf2_vg::Algorithm,
+    // The rounds after each block's first on a routine of their own, where
+    // the hash has one, reached only from here so a binary that never names
+    // the algorithm links none of it.
+    rounds: Option<Rounds>,
+}
+
+/// `Rind::block`'s rounds after the first, `t` from the first round's `u`,
+/// on a routine for one hash, given the proof the CPU runs it; `None` if the
+/// key is not for that hash, which `Secret::new` never pairs.
+type Rounds = fn(Sha256Pbkdf2, &hmac::Key, &Digest, NonZeroU32) -> Option<Digest>;
+
+// PBKDF2-HMAC-SHA256's rounds on their own routine.
+fn sha256_rounds(
+    routine: Sha256Pbkdf2,
+    key: &hmac::Key,
+    u: &Digest,
+    rounds: NonZeroU32,
+) -> Option<Digest> {
+    let (inner, outer) = key.sha256_states()?;
+    Some(Sha256State::pbkdf2_rounds(routine, inner, outer, u, rounds))
 }
 
 impl fmt::Debug for Algorithm {
@@ -33,31 +53,35 @@ impl fmt::Debug for Algorithm {
 pub static PBKDF2_HMAC_SHA1: Algorithm = Algorithm {
     hmac: &hmac::HMAC_SHA1,
     vg: pbkdf2_vg::Algorithm::Sha1,
+    rounds: None,
 };
 
 /// PBKDF2-HMAC-SHA256.
 pub static PBKDF2_HMAC_SHA256: Algorithm = Algorithm {
     hmac: &hmac::HMAC_SHA256,
     vg: pbkdf2_vg::Algorithm::Sha256,
+    rounds: Some(sha256_rounds),
 };
 
 /// PBKDF2-HMAC-SHA384.
 pub static PBKDF2_HMAC_SHA384: Algorithm = Algorithm {
     hmac: &hmac::HMAC_SHA384,
     vg: pbkdf2_vg::Algorithm::Sha384,
+    rounds: None,
 };
 
 /// PBKDF2-HMAC-SHA512.
 pub static PBKDF2_HMAC_SHA512: Algorithm = Algorithm {
     hmac: &hmac::HMAC_SHA512,
     vg: pbkdf2_vg::Algorithm::Sha512,
+    rounds: None,
 };
 
 /// A secret, such as a password, keyed once for every salt it derives with; wiped on drop.
 pub struct Secret(Keyed);
 
 // All-zero is the `Rind` variant with an all-zero `hmac::Key`, which that
-// type allows, and no SHA-256 routine, as `Vg`'s fields allow.
+// type allows, and no rounds routine, as `Vg`'s fields allow.
 #[repr(u8)]
 enum Keyed {
     // rind's loop over its HMAC, keyed once.
@@ -94,7 +118,7 @@ impl Secret {
     pub fn new(algorithm: &'static Algorithm, secret: &[u8]) -> Self {
         Self(match pbkdf2_vg::Key::new(algorithm.vg, secret) {
             Some(key) => Keyed::Vg(ZeroableRef::new(algorithm.hmac), key),
-            None => Keyed::Rind(Rind::new(hmac::Key::new(algorithm.hmac, secret))),
+            None => Keyed::Rind(Rind::new(algorithm, secret)),
         })
     }
 
@@ -135,17 +159,19 @@ impl Secret {
     }
 }
 
-// rind's loop over its HMAC, keyed once, with PBKDF2-HMAC-SHA256's rounds
-// after the first on a routine of their own where this CPU runs one.
+// rind's loop over its HMAC, keyed once, with the rounds after each block's
+// first on the algorithm's own routine where this CPU runs one.
 struct Rind {
     key: hmac::Key,
-    sha256: Option<Sha256Pbkdf2>,
+    rounds: Option<(Sha256Pbkdf2, Rounds)>,
 }
 
 impl Rind {
-    fn new(key: hmac::Key) -> Self {
-        let sha256 = Sha256Pbkdf2::new().filter(|_| key.sha256_states().is_some());
-        Self { key, sha256 }
+    fn new(algorithm: &'static Algorithm, secret: &[u8]) -> Self {
+        Self {
+            key: hmac::Key::new(algorithm.hmac, secret),
+            rounds: Sha256Pbkdf2::new().zip(algorithm.rounds),
+        }
     }
 
     // `Secret::derive`.
@@ -236,7 +262,7 @@ impl Rind {
         let mut ctx = salted.clone();
         ctx.update(&index.to_be_bytes());
         let mut u = ctx.finish();
-        if let Some(t) = self.sha256_rounds(&u, iterations) {
+        if let Some(t) = self.rounds(&u, iterations) {
             return t;
         }
         let mut t = u;
@@ -253,12 +279,11 @@ impl Rind {
         t
     }
     // `block`'s rounds after the first, `t` from the first round's `u`, on
-    // PBKDF2-HMAC-SHA256's own routine, where it runs and there are any.
-    fn sha256_rounds(&self, u: &Digest, iterations: NonZeroU32) -> Option<Digest> {
-        let routine = self.sha256?;
-        let (inner, outer) = self.key.sha256_states()?;
-        let rounds = NonZeroU32::new(iterations.get().wrapping_sub(1))?;
-        Some(Sha256State::pbkdf2_rounds(routine, inner, outer, u, rounds))
+    // the algorithm's own routine, where it runs and there are any.
+    fn rounds(&self, u: &Digest, iterations: NonZeroU32) -> Option<Digest> {
+        let (routine, rounds) = self.rounds?;
+        let more = NonZeroU32::new(iterations.get().wrapping_sub(1))?;
+        rounds(routine, &self.key, u, more)
     }
 }
 
@@ -279,13 +304,12 @@ mod tests {
     // `secret` keyed on rind's loop over its HMAC, first, then on
     // PBKDF2-HMAC-SHA256's own rounds and VG's routine where they run.
     fn secrets(algorithm: &'static Algorithm, secret: &[u8]) -> Vec<Secret> {
-        let key = || hmac::Key::new(algorithm.hmac, secret);
         let rind = Secret(Keyed::Rind(Rind {
-            key: key(),
-            sha256: None,
+            key: hmac::Key::new(algorithm.hmac, secret),
+            rounds: None,
         }));
-        let rounds = Rind::new(key());
-        let rounds = rounds.sha256.is_some().then(|| Secret(Keyed::Rind(rounds)));
+        let rounds = Rind::new(algorithm, secret);
+        let rounds = rounds.rounds.is_some().then(|| Secret(Keyed::Rind(rounds)));
         let vg = pbkdf2_vg::Key::new(algorithm.vg, secret)
             .map(|key| Secret(Keyed::Vg(ZeroableRef::new(algorithm.hmac), key)));
         [Some(rind), rounds, vg].into_iter().flatten().collect()
@@ -305,7 +329,7 @@ mod tests {
             let [rind, rounds, ..] = &secrets(&PBKDF2_HMAC_SHA256, b"password")[..] else {
                 unreachable!()
             };
-            assert!(matches!(&rounds.0, Keyed::Rind(r) if r.sha256.is_some()));
+            assert!(matches!(&rounds.0, Keyed::Rind(r) if r.rounds.is_some()));
             let (mut wanted, mut got) = ([0u8; 40], [0u8; 40]);
             rind.derive(iterations, b"salt", &mut wanted).unwrap();
             rounds.derive(iterations, b"salt", &mut got).unwrap();
@@ -471,7 +495,7 @@ mod tests {
             let password = bytes(password_len);
             let secret = ct_sde::traced(|| Secret::new(&PBKDF2_HMAC_SHA256, &password));
             assert!(
-                matches!(&secret.0, Keyed::Rind(rind) if rind.sha256.is_some()),
+                matches!(&secret.0, Keyed::Rind(rind) if rind.rounds.is_some()),
                 "PBKDF2-HMAC-SHA256's own rounds"
             );
             let mut key = [0u8; 40];

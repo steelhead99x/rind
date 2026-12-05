@@ -1220,9 +1220,9 @@ routine took 1.00-1.06 of rind's time on N2, so rind keeps its loop.
 On x86_64 with the SHA extensions, PBKDF2-HMAC-SHA256's rounds after each
 block's first run in one asm block of rind's, `sha256_pbkdf2_rounds_shaext`:
 each round hashes the 32-byte digest before it under HMAC's keyed states, so
-both compressions take a block padded the same way every time, and the
-states' loads, the digest, and the XOR sum stay in registers, over the round
-body `sha256_finish_shaext` runs. At 1000 iterations it took 0.83 of rind's
+both compressions take a block padded the same way every time; the digest
+and the XOR sum stay in registers, each compression reloads its keyed state
+from a stack copy, and the rounds are the body `sha256_finish_shaext` runs. At 1000 iterations it took 0.83 of rind's
 loop over HMAC's time on a shared two-core Xeon VM with AVX-512 FP16 and AMX,
 in three paired runs against main, where VG's x86_64 routine took 1.20 of it.
 Its own HOL Light proof is still to come, so PBKDF2 keeps no ✓ there.

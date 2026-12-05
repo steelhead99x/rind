@@ -211,9 +211,11 @@ unsafe fn finish_padded(
 /// `outer`, returning `u` XORed with every one of them.
 ///
 /// Each HMAC hashes a 32-byte message after one key block, so both its
-/// compressions take the digest before it, padded the same way every time,
-/// and the whole loop stays in registers: the general HMAC pads and returns
-/// each digest through memory.
+/// compressions take the digest before it, padded the same way every time.
+/// The digest and the XOR sum stay in registers for every round, and each
+/// compression reloads its keyed state and padding lanes from memory that
+/// nothing writes, so no load waits on a store: the general HMAC pads and
+/// returns each digest through memory.
 #[inline(never)]
 pub(in crate::low) fn sha256_pbkdf2_rounds_shaext(
     inner: &[u32; 8],

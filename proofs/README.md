@@ -1323,7 +1323,9 @@ and RFC 8018 as `Rind/HashSpec.lean` transliterates them:
   `kdf.prk_new_fill` (`Rind/X86_64/Hkdf.lean`): HKDF's extract and expand,
   and expand from a PRK loaded from bytes;
 - `kdf.derive_spec`, `kdf.verify_spec` (`Rind/X86_64/Pbkdf2.lean`): PBKDF2's
-  `Secret::derive` and `Secret::verify` on rind's loop;
+  `Secret::derive` and `Secret::verify` on rind's loop, but not yet
+  PBKDF2-HMAC-SHA256's own rounds on the SHA extensions
+  (`low::x86_64::sha256::sha256_pbkdf2_rounds_shaext`);
 - `kdf.secret_new_spec`, `kdf.secret_derive_spec`, `kdf.secret_verify_spec`
   (`Rind/Aarch64/Pbkdf2Vg.lean`, aarch64 only): `Secret::new`, which keys
   pyca/verified-garbage's routine through `mid::pbkdf2_vg`, keeping HMAC's
