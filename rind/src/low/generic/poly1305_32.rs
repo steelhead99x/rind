@@ -491,6 +491,7 @@ fn times5(x: u32) -> u32 {
 }
 
 #[expect(
+    clippy::arithmetic_side_effects,
     clippy::indexing_slicing,
     reason = "callers supply a 32-byte key at offsets up to 28 or a 16-byte block at offsets up to 12"
 )]
