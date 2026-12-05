@@ -870,7 +870,7 @@ def removed(adapter, cfg, mirror, upstream_features, label, default, features, b
     # feature a release adds or drops exists on one side alone.
     declared = {
         "adapter": set(adapter["features"]),
-        "baseline": set(tomllib.loads((baseline / "Cargo.toml").read_text()).get("features", {})),
+        "baseline": declared_features(baseline),
     }
     docs = {}
     for side, path in (("adapter", Path(adapter["manifest_path"]).parent), ("baseline", baseline)):
@@ -885,6 +885,12 @@ def removed(adapter, cfg, mirror, upstream_features, label, default, features, b
             deps[crate] = {"version": f"={version}", "default-features": default, "features": up_features}
         docs[side] = rustdoc(probe(f"{adapter['name']}-{label}-{side}", deps), adapter["name"])
     return removal_report(docs["baseline"], docs["adapter"], rustdoc(upstream_dir, crate), cfg)
+
+
+def declared_features(path):
+    """The features the package at `path` declares, an optional dependency's implicit one included."""
+    (package,) = cargo_metadata("--no-deps", "--manifest-path", str(path / "Cargo.toml"))["packages"]
+    return set(package["features"])
 
 
 def side_features(declared, upstream_features, up_features, default):

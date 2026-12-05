@@ -88,6 +88,29 @@ class Removed(unittest.TestCase):
 
 
 class Features(unittest.TestCase):
+    def test_optional_dependency_gates_a_removal(self):
+        # The baseline's `verify` exists only under its optional dependency's
+        # implicit feature, which `[features]` never names; upstream offers it
+        # unconditionally.
+        root = Path(SCRATCH.name) / "optional"
+        (root / "extra" / "src").mkdir(parents=True)
+        (root / "extra" / "Cargo.toml").write_text('[package]\nname = "extra"\nversion = "1.0.0"\nedition = "2021"\n')
+        (root / "extra" / "src" / "lib.rs").write_text("")
+        base = root / "base"
+        (base / "src").mkdir(parents=True)
+        (base / "Cargo.toml").write_text(
+            '[package]\nname = "fx-adapter"\nversion = "1.0.0"\nedition = "2021"\n'
+            '[dependencies]\nextra = { path = "../extra", optional = true }\n'
+        )
+        (base / "src" / "lib.rs").write_text('#[cfg(feature = "extra")]\npub fn verify() {}\n')
+        declared = api.declared_features(base)
+        self.assertEqual(declared, {"extra"})
+        features = api.side_features(declared, {"extra": []}, ["extra"], False)
+        self.assertEqual(features, ["extra"])
+        probe = api.probe("optional-baseline", {"fx-adapter": {"path": str(base), "default-features": False, "features": features}})
+        found = api.removal_report(api.rustdoc(probe, "fx-adapter"), doc("fx-adapter", ""), doc("fx-up", "pub fn verify() {}\n"), {})
+        self.assertEqual(sorted({path for path, _ in found}), ["verify"])
+
     TABLE = {"default": ["std"], "std": ["alloc"], "alloc": [], "extra": []}
 
     def test_each_side_its_own_declared_features(self):
