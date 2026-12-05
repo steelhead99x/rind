@@ -8,7 +8,7 @@ Non-goals: the Pi itself, which kixel-ai/dotfiles provisions; big-endian targets
 
 ## Plan
 
-Decided 2026-12-01 by the maintainer (rind's release checks): ✅ armv6/armv7 legs and Android arm/armv7/aarch64 test binaries move to a Raspberry Pi 5 `public-aarch32` runner class (rejected, in kixel-ai/dotfiles' plan: renting an Ampere Altra VM outside the tailnet fleet; keeping qemu and making armv7 signal only). The Pi's Cortex-A76 executes AArch32 at EL0, which GitHub's arm64 runners' Neoverse cores and Apple silicon don't.
+Decided 2026-12-01 by the maintainer (rind's release checks): ✅ armv6/armv7 legs and Android arm/armv7/aarch64 test binaries move to a Raspberry Pi 5 `public-aarch32` runner class (rejected, in kixel-ai/dotfiles' plan: renting an Ampere Altra VM outside the tailnet fleet; keeping qemu and making armv7 signal only). The Pi's Cortex-A76 executes AArch32 at EL0, which some of GitHub's arm64 runners (`UPSTREAM.md`, "Some GitHub arm64 runners lack AArch32") and Apple silicon don't.
 
 Decided 2026-12-01 (maintainer, /quest-run): ✅ ctgrind's `armv7-qemu` row stays on GitHub's hosted runner and is not one of the legs that move (rejected: moving it to the Pi). qemu is its measuring instrument, not an emulator for a missing CPU: `admin/ct-qemu` traces armv7's crypto-extension code through a TCG plugin because Valgrind hides that extension, so on the Pi it would still run under qemu, only slower.
 

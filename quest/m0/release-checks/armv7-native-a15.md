@@ -8,8 +8,9 @@
 
 Split out of [aarch32-pi](/quest/m0/release-checks/aarch32-pi.md) on 2026-12-05 (maintainer), so this part lands before [release-gate](/quest/m0/release-checks/release-gate.md) creates `release-checks.yml`.
 
-- Opt in with an environment variable `sh/armv7.sh` passes through (name it in the script header), reusing the script's existing AArch32 feature probe. Under qemu an extension instruction faults, so the qemu tier stays the stronger check: the native mode relies on `rind/src/low/arm/cpu.rs` honoring the disable toggles, which `RIND_TEST_ARM_CRYPTO_EXT=0` asserts.
-- Validate by dispatching `build.yml`'s armv7 leg on the branch with the opt-in set (its `ubuntu-24.04-arm` runner runs AArch32 natively with the extension) and confirming the tier passes with no `qemu-arm` process, and once without it, unchanged. Record both runs' tier times in the PR.
+- Opt in with an environment variable `sh/armv7.sh` passes through (name it in the script header), reusing the script's existing AArch32 feature probe. With the opt-in set, fail with a clear error when the probe finds no AArch32 or not all of `aes`, `pmull`, `sha1`, and `sha2`, rather than falling back to qemu, so a leg meant to run natively never silently doesn't. Under qemu an extension instruction faults, so the qemu tier stays the stronger check: the native mode relies on `rind/src/low/arm/cpu.rs` honoring the disable toggles, which `RIND_TEST_ARM_CRYPTO_EXT=0` asserts.
+- [ci-speed](/quest/m0/ci-speed/README.md)'s 2026-11-17 decision (only the Cortex-A15 tier stays under qemu) still holds for CI: this mode is off unless a leg opts in, and only the release checks' Pi leg will.
+- Validate by dispatching `build.yml`'s armv7 leg on the branch with the opt-in set (most `ubuntu-24.04-arm` machines run AArch32 natively with the extension; some lack AArch32, per `UPSTREAM.md`, so check `setarch linux32 true` succeeds in the run and re-dispatch if it lands on one that fails) and confirming the tier passes with no `qemu-arm` process, and once without it, unchanged. Record both runs' tier times in the PR.
 
 ## Related
 
