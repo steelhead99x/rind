@@ -309,6 +309,8 @@ SECTIONS = [
             "rsa2048-pkcs1-sha256-verify/{lib}",
             "rsa2048-pss-sha256-sign/{lib}",
             "rsa2048-pss-sha256-verify/{lib}",
+            "rsa2048-load-spki/{lib}",
+            "rsa2048-load-pkcs8/{lib}",
         ],
     ),
     (
@@ -1908,6 +1910,8 @@ NAMES = {
     "rsa2048-pkcs1-sha256-verify": "RSA-2048 PKCS#1 verify",
     "rsa2048-pss-sha256-sign": "RSA-2048 PSS sign",
     "rsa2048-pss-sha256-verify": "RSA-2048 PSS verify",
+    "rsa2048-load-spki": "RSA-2048 public key load, SPKI",
+    "rsa2048-load-pkcs8": "RSA-2048 key pair load, PKCS#8",
     "mlkem512-keygen": "ML-KEM-512 key generation",
     "mlkem512-encaps": "ML-KEM-512 encapsulate",
     "mlkem512-decaps": "ML-KEM-512 decapsulate",
@@ -2131,7 +2135,7 @@ TIER_ROWS = [
     ("ML-KEM", r"mlkem\d+-"),
     ("X-Wing", r"xwing-"),
     ("ML-DSA", r"mldsa(44|65|87)-"),
-    ("RSA signatures", r"rsa\d+-(pkcs1|pss|load)"),
+    ("RSA signatures", r"rsa\d+-(pkcs1|pss|load/)"),
     ("RSA-OAEP", r"rsa\d+-oaep-"),
     ("HPKE", r"hpke-"),
     ("JSON Web Tokens", r"jwt-[^/]+/\*/token$"),
@@ -2151,6 +2155,12 @@ TIER_ROWS = [
 UNRANKED = [
     (r"frost-", "FROST has no comparison library in the benchmark"),
     (r"rsa\d+-key-generation", "RSA key generation: its time varies too much from run to run to rank"),
+    (
+        r"rsa\d+-load-(spki|pkcs8)/",
+        "RSA SPKI and PKCS#8 key loading: only rind is timed, as no other library's load does its "
+        "work: aws-lc-rs and OpenSSL defer the Montgomery constants to the first use, ring and "
+        "RustCrypto check PKCS#8's CRT values differently, and OpenSSL's PKCS#8 decoding checks nothing",
+    ),
     (
         r"jwt-[^/]+/\*/load$",
         "a JWT's `load` rows: aws-lc-rs's provider parses the key only when it signs or verifies, "
