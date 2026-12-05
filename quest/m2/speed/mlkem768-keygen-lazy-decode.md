@@ -63,7 +63,3 @@ These are median CPU times in µs with the Swole processes pinned to logical CPU
 Arrow Lake's rustls X25519MLKEM768 full handshake went from 153.93 to 153.25 µs. Zen 3's TLS timings varied with host load. The checkpoint still takes 20% longer than verified-garbage on Arrow Lake and 13% longer on Zen 3. On Arrow Lake, the checkpoint spends 44% of sampled cycles in the four-way permutation, 13% in the scalar permutation, 10% in polynomial reduction and 8% in memory copies. The remaining cost spans the sampling and arithmetic kernels and the work to retain rind's decoded key. The Apple silicon gap remains open.
 
 A separate Arrow Lake `perf stat` run pinned 250,000 keygens per binary to CPU 0. In a scratch copy of the checkpoint binary, encoding two scalar-to-vector moves as VEX `vmovd` in s2n-bignum's `mlkem_reduce` cut AVX/SSE transition assists from 2,999,998 to zero and reduced total core cycles by 9.0%. CPU time per key was 6.249 µs for the checkpoint, 5.610 µs for the scratch binary and 4.950 µs for verified-garbage. The substitution accounts for part of the gap, with a 13% residual in that run. Shipping it would require an upstream change to the proved routine and a refresh of rind's proof bindings.
-
-## Related
-
-- [ML-KEM-768 earns the ✓ from pyca/verified-garbage's proof](/quest/m4/verified/mlkem-vg.md) - composes the VG and rind paths
