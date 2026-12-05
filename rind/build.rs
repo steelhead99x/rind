@@ -116,7 +116,7 @@ fn main() {
     // A use that finds another building the RSA public key's encoding waits
     // for it, which is safe only where the builder always runs again: a
     // general-purpose OS's threads. Bare metal, whose interrupt handler
-    // would wait on the code it interrupted, ESP-IDF and the other real-time
+    // would wait on the code it interrupted, ESP-IDF, QNX and the other real-time
     // OSes, whose higher-priority task would wait on a lower one forever, and
     // the FIPS module, whose child after `fork` inherits no lock a missing
     // thread would release, encode at load instead.
@@ -124,7 +124,7 @@ fn main() {
     let general_os = family.split(',').any(|f| f == "unix" || f == "windows")
         && !matches!(
             os.as_str(),
-            "espidf" | "nuttx" | "vxworks" | "rtems" | "horizon" | "vita"
+            "espidf" | "nuttx" | "nto" | "vxworks" | "rtems" | "horizon" | "vita"
         );
     if has_std && general_os && target_has_cas() && env::var_os("CARGO_CFG_RIND_FIPS").is_none() {
         println!("cargo::rustc-cfg=rind_lazy_der");
