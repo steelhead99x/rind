@@ -74,8 +74,8 @@ fn vg_token(ivec: &[u8; 16], blocks: usize) -> Option<HaveVaesForVgAes> {
 
 /// The fewest blocks VG's VAES routine takes: one pass of its 16-block
 /// loop. Shorter runs take its tail code alone, which measured 5% to 40%
-/// slower than aws-lc's on Sapphire Rapids, and from here on VG measured
-/// 1.1 to 2.0 times as fast.
+/// slower than aws-lc's on Sapphire Rapids; at 16 blocks VG measured level
+/// with it to 1.3 times as fast, and from 32 blocks 1.4 to 2.2 times.
 const VG_FROM: usize = 16;
 
 /// [`hw_ctr32`] with VG's `vg_aes_ctr_vaes`, on 256-bit VAES vectors, for a

@@ -54,8 +54,8 @@ fn aws_lc_decrypt(key: &HwDecKey, iv: &[u8; 16], blocks: &mut [[u8; 16]]) {
 
 /// The fewest blocks VG's VAES routines take: one pass of their 16-block
 /// loop. Shorter runs take their tail code alone, which measured 5% to 40%
-/// slower than aws-lc's on Sapphire Rapids, and from here on VG measured
-/// 1.1 to 2.0 times as fast.
+/// slower than aws-lc's on Sapphire Rapids; at 16 blocks VG measured level
+/// with it to 1.3 times as fast, and from 32 blocks 1.4 to 2.2 times.
 const VG_FROM: usize = 16;
 
 /// Which of VG's VAES CBC decryption routines runs, and proof the CPU has

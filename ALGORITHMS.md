@@ -1265,9 +1265,9 @@ every length, with or without AVX. With VAES, runs of 16 blocks or more run
 verified-garbage's `vg_aes_ctr_vaes`, and CBC decryption of 16 blocks or more
 its `vg_aes_cbc_decrypt_vaes`, or `vg_aes_cbc_decrypt_vaes_avx512` with
 AVX-512, under rind's expanded keys, which hold the cipher's round keys beside
-the inverse cipher's for it; on Sapphire Rapids they measured 1.2-2.2x as fast
-as aws-lc's AES-NI routines from 256 bytes, and 5-40% slower below, where
-aws-lc's stay. A CTR run whose 32-bit counter wraps stays on aws-lc's, since
+the inverse cipher's for it; on Sapphire Rapids they measured level with
+aws-lc's AES-NI routines to 1.3x as fast at 256 bytes and 1.4-2.2x from 512,
+and 5-40% slower below 256, where aws-lc's stay. A CTR run whose 32-bit counter wraps stays on aws-lc's, since
 VG's carries into the nonce.
 
 AES-GCM has a stitched by-8 AES-CTR and a by-8 GHASH, SSE-encoded on every
