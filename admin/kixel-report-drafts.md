@@ -1,10 +1,10 @@
 # kixel-ai/rind report drafts
 
-Drafts only, for [kixel-reports](/quest/m2/kixel-reports.md). Nothing here is posted until the maintainer has approved the text of each draft. Then, as decided on 2026-12-05 ([steelhead99x/rind#432](https://github.com/steelhead99x/rind/pull/432)), an agent files the public issues (drafts 1, 2, 4, 7 and 8) and the maintainer files the private advisories (drafts 3, 5, 6 and 9) himself ([CONTRIBUTING.md](/CONTRIBUTING.md#upstream), [kixel-ai/rind#1516](https://github.com/kixel-ai/rind/pull/1516)). Once a draft is posted, link the issue from its quest bullet and delete the draft here; delete this file once every draft is posted or dropped. [upstream-report-drafts](/admin/upstream-report-drafts.md) holds the drafts for every other upstream.
+Drafts only, for [kixel-reports](/quest/m2/kixel-reports.md). Nothing here is posted until the maintainer has approved the text of each draft. Then, as decided on 2026-12-05 ([steelhead99x/rind#432](https://github.com/steelhead99x/rind/pull/432)), an agent files the public issues and the maintainer files the private advisories himself ([CONTRIBUTING.md](/CONTRIBUTING.md#upstream), [kixel-ai/rind#1516](https://github.com/kixel-ai/rind/pull/1516)). Once a draft is posted, link the issue from its quest bullet and delete the draft here; delete this file once every draft is posted or dropped. [upstream-report-drafts](/admin/upstream-report-drafts.md) holds the drafts for every other upstream.
 
 Each draft was checked on 2026-12-05 against kixel-ai/rind `main` at 5b877a5b, and its `file:line` references are to that revision. The fork's `main` (d9da65e4) is byte-identical to that revision in the files the rind-openssl and rind-signature drafts cite and in `rind-aws-lc-rs/src/spki.rs`. Its `rind-aws-lc-rs/src/agreement.rs` and `signature.rs` differ elsewhere, since the fork still has the `fips` feature that kixel-ai/rind#1477 dropped, but they make the same copies. Searches of kixel-ai/rind's issues and pull requests for each finding's keywords found no report. Recheck each draft against upstream's `main`, and search its tracker again, on the day it is posted.
 
-[SECURITY.md](/SECURITY.md) counts a panic, or a cost the input can make unbounded, and a secret-dependent branch, as vulnerabilities, to be reported privately through [kixel-ai/rind's advisory form](https://github.com/kixel-ai/rind/security/advisories/new), never in a public issue. Each draft's **Route** line says which way it goes: drafts 3, 5, 6 (an aborting allocation or a panic sized by the caller's input) and 9 (OPAQUE's account-presence branch) go as private advisories, the rest as public issues. The maintainer kept draft 6 as a private advisory on 2026-12-05.
+[SECURITY.md](/SECURITY.md) counts a panic, or a cost the input can make unbounded, and a secret-dependent branch, as vulnerabilities, to be reported privately through [kixel-ai/rind's advisory form](https://github.com/kixel-ai/rind/security/advisories/new), never in a public issue. Each draft's **Route** line says which way it goes: each also names the rule that decided it, from AGENTS.md, CONTRIBUTING.md#upstream and SECURITY.md. Drafts 1, 3, 5, 6 and 9 go as private advisories, and 2, 4, 7 and 8 as public issues, with 8 (and 7, if read as an offer) waiting on a conflict with CONTRIBUTING.md's route for offers. kixel-ai/rind has no `UPSTREAM.md` entry, since it is the upstream the fork syncs from, so each report is linked from its quest bullet only, and a private advisory only once it is public.
 
 Each draft ends with a `(Written by …)` line naming the model that wrote it. Replace it with the posting session's own footer when posting.
 
@@ -28,7 +28,8 @@ Each draft ends with a `(Written by …)` line naming the model that wrote it. R
 
 ### 1. rind-openssl: a `kdf-type` that is not a UTF-8 string is ignored
 
-Route: public issue.
+Route: private advisory. Rule: SECURITY.md's "Correct results" clause: derive succeeds and hands back the raw ECDH secret where the caller asked for an X9.63-derived key. This moves draft 1 out of the maintainer's 2026-12-05 public list, and he has to confirm the move.
+
 
 Title: rind-openssl: ECDH ignores a `kdf-type` it cannot read, and derives the raw secret
 
@@ -40,7 +41,8 @@ Title: rind-openssl: ECDH ignores a `kdf-type` it cannot read, and derives the r
 
 ### 2. rind-openssl: P-521 signing wants a 141-byte buffer, where OpenSSL reports 139
 
-Route: public issue.
+Route: public issue. Rule: CONTRIBUTING.md#upstream (report a bug as found). The failure is closed, an interop refusal and not a SECURITY.md vulnerability.
+
 
 Title: rind-openssl: P-521's maximum DER signature is computed as 141 bytes; OpenSSL's is 139
 
@@ -52,7 +54,8 @@ Title: rind-openssl: P-521's maximum DER signature is computed as 141 bytes; Ope
 
 ### 3. rind-openssl: importing `priv` copies the whole parameter before checking its length
 
-Route: private advisory.
+Route: private advisory. Rule: SECURITY.md's "Hostile input" clause (an aborting allocation sized by the input); kept private by the maintainer's 2026-12-05 split.
+
 
 Title: rind-openssl: a long zero-padded `priv` is copied in full, infallibly, before its length is checked
 
@@ -64,7 +67,8 @@ Title: rind-openssl: a long zero-padded `priv` is copied in full, infallibly, be
 
 ### 4. rind-signature: Ed25519 `SigningKey` has no inherent `verify`
 
-Route: public issue.
+Route: public issue. Rule: CONTRIBUTING.md ("A change that restores upstream's API fixes a bug"), so it is a bug report, not a feature request under AGENTS.md.
+
 
 Title: rind-signature: `ed25519::SigningKey::verify` needs the `Verifier` import, unlike ed25519-dalek's
 
@@ -76,7 +80,8 @@ ed25519-dalek 3.0.0 has an inherent `SigningKey::verify(&self, &[u8], &Signature
 
 ### 5. rind-signature: multipart signing and verification copy the whole message
 
-Route: private advisory.
+Route: private advisory. Rule: SECURITY.md's "Hostile input" clause (a panic, and a copy sized by the caller's input).
+
 
 Title: rind-signature: `multipart_sign`/`multipart_verify` `concat()` the parts into one buffer
 
@@ -88,7 +93,8 @@ Every multipart path joins the parts with `msg.concat()` before signing or verif
 
 ### 6. rind-aws-lc-rs: `ParsedPublicKey` copies unbounded input infallibly
 
-Route: private advisory.
+Route: private advisory. Rule: SECURITY.md's "Hostile input" clause; the maintainer kept it private on 2026-12-05, although aws-lc-rs copies the same way.
+
 
 Title: rind-aws-lc-rs: a valid SPKI with any amount of trailing data is copied whole with an aborting allocation
 
@@ -102,7 +108,8 @@ aws-lc-rs 1.19.0 copies the same way (`agreement.rs:748`, `to_vec().into_boxed_s
 
 ### 7. Offer: allocate the Zen 5 AES-GCM cache fallibly
 
-Route: public issue (or a pull request).
+Route: public issue. Rule: CONTRIBUTING.md#upstream (report a bug as found): an abort on a refused allocation that no input controls is a bug, not a SECURITY.md vulnerability. The fork's fix is linked as the suggested fix. CONTRIBUTING.md routes offers of fork changes through [upstream-reports](/quest/m5/upstream-reports.md), so if this is read as an offer, that rule conflicts with the quest's Plan, which offers it in this batch.
+
 
 Title: aes-gcm: the Zen 5 key cache aborts when it cannot allocate; the fork falls back to BoringSSL's kernel
 
@@ -116,7 +123,8 @@ The win is robustness, not speed: records never take the new path unless an allo
 
 ### 8. Offer: portable SHA-1 writes out all 80 rounds
 
-Route: public issue (or a pull request).
+Route: public issue, by the maintainer's pick (accepted 2026-12-05 on steelhead99x/rind#412). Conflict: this is an offer of a fork change, not a bug, and CONTRIBUTING.md routes such offers through [upstream-reports](/quest/m5/upstream-reports.md), whose Waiting says not yet. Its purpose, letting [portable-sha1](/quest/m2/speed/portable-sha1.md) close, may also fall under AGENTS.md's "never file ... pull requests to unblock rind". It waits for the maintainer to settle that.
+
 
 Title: perf(portable): SHA-1 rounds with constant schedule indexes, 0.93–0.95× aws-lc's instructions
 
@@ -128,12 +136,13 @@ Title: perf(portable): SHA-1 rounds with constant schedule indexes, 0.93–0.95�
 
 ### 9. OPAQUE: `respond` branches on whether the account exists
 
-Route: private advisory.
+Route: private advisory. Rule: SECURITY.md's "Constant time" clause (a branch on whether the account exists, which RFC 9807 keeps secret).
+
 
 Title: OPAQUE: the server's KE2 takes a different path for an unknown account
 
 RFC 9807 has the server answer an unknown account with a fake record, so that its reply does not tell an attacker whether the account exists. `ServerSetup::respond` (`rind/src/high/opaque.rs:872-880`) picks the record with `match credential.record { Some(..) => .., None => .. }`, a branch on whether the account exists, which ctgrind would flag if that presence were marked secret. Each arm builds the record differently, the `None` arm concatenating a fake public key, the fake masking key and zeros, so the two paths can differ in time, and the timing of KE2 can reveal account presence.
 
-steelhead99x/rind fixed it in [steelhead99x/rind#380](https://github.com/steelhead99x/rind/pull/380): `Credential::record` is always a record. `ServerSetup::fake_record` supplies RFC 9807's fake one for an unknown account, and `ServerSetup::load_record` loads either from one lookup. `respond` selects the masking key, and `ServerLogin::finish` its verdict, on a secret flag without a branch. `high::opaque::tests::account_presence_stays_secret` checks it under ctgrind. The API change to `Credential` is breaking. We are glad to send it as a pull request once you have triaged the report.
+steelhead99x/rind fixed it in [steelhead99x/rind#380](https://github.com/steelhead99x/rind/pull/380): `Credential::record` is always a record. `ServerSetup::fake_record` supplies RFC 9807's fake one for an unknown account, and `ServerSetup::load_record` loads either from one lookup. `respond` selects the masking key, and `ServerLogin::finish` its verdict, on a secret flag without a branch. The server's own lookup must hide presence too: `load_record` takes record-sized bytes whether or not the account exists (such as a placeholder row on a miss), and refuses bytes of the wrong length before selecting. `high::opaque::tests::account_presence_stays_secret` checks it under ctgrind. The API change to `Credential` is breaking. We are glad to send it as a pull request once you have triaged the report.
 
 (Written by Claude Opus 5.5)
