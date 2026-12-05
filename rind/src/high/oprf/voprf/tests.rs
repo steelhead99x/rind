@@ -342,17 +342,48 @@ fn refuses_bad_batches() {
     );
 }
 
-/// The largest batch, 65536 elements, evaluates and proves.
+/// The largest batch, 65536 elements, decodes, proves, and verifies.
+///
+/// Every element is the same, so one multiplication by the key stands in for
+/// `blind_evaluate`'s 65536, each running the code a small batch's does:
+/// unoptimized, curve25519-dalek's AVX2 formulas, which ristretto255 runs
+/// where `HaveAvx2::check_edwards25519` picks them, take milliseconds each,
+/// minutes for the batch.
 #[test]
 #[cfg_attr(miri, ignore = "slow")]
 fn largest_batch() {
+    type G = Ristretto255;
+    let _entry = Entry::new_secret();
     let suite = &RISTRETTO255_SHA512;
-    let server = ServerKey::generate(suite).unwrap();
-    let (_, blinded) = Blind::new(suite, b"input").unwrap();
-    let batch = blinded.as_ref().repeat(MAX_BATCH);
-    let (evaluated, proof) = server.blind_evaluate(&batch).unwrap();
-    assert_eq!(evaluated.as_ref().len(), batch.len());
+    let k = G::random_scalar().unwrap();
+    let public = Public::<G>::of(&k).unwrap();
+    let (_, element) = Blind::new(suite, b"input").unwrap();
+    let blinded_bytes = element.as_ref().repeat(MAX_BATCH);
+    let blinded = decode_batch::<G>(&blinded_bytes).unwrap();
+    assert_eq!(blinded.len(), MAX_BATCH);
+
+    // Declassified as `blind_evaluate` declassifies each, so ctgrind sees
+    // `verify`'s variable-time work on public values only.
+    let evaluated_element = ct::into_public(encode::<G>(&G::mul(&blinded[0], &k)));
+    let evaluated = vec![decode::<G>(evaluated_element.as_ref()).unwrap(); MAX_BATCH];
+    let evaluated_bytes = evaluated_element.as_ref().repeat(MAX_BATCH);
+    let r = G::random_scalar().unwrap();
+    let proof = prove::<G>(&k, &public, &blinded, &blinded_bytes, &evaluated_bytes, r).unwrap();
     assert_eq!(proof.as_ref().len(), 64);
+    let verify = |proof: &[u8]| {
+        verify::<G>(
+            &public,
+            &blinded,
+            &blinded_bytes,
+            &evaluated,
+            &evaluated_bytes,
+            proof,
+        )
+    };
+    assert_eq!(verify(proof.as_ref()), Ok(()));
+    let mut bad = proof.as_ref().to_vec();
+    bad[63] ^= 1;
+    assert_eq!(verify(&bad), Err(Error::BadSignature));
 }
 
 /// Public keys of the wrong length, off the curve, or the identity are
