@@ -894,8 +894,8 @@ over the HMAC-DRBG for the nonce, with no added randomness, as the suite's
 test vectors require. Proving runs in constant time in the key and the nonce.
 Verification, over public data, runs in variable time: on edwards25519,
 `s B - c Y` and `s H - c Gamma` each by Ed25519 verification's multi-scalar
-multiplication (`low::edwards25519_msm`, or curve25519-dalek's variable-time
-one on armv7 and portable); P256's computes `s G - c Y` as ECDSA verification
+multiplication (`low::edwards25519_msm`, or on armv7 and portable a
+curve25519-dalek variable-time double-scalar multiplication a term); P256's computes `s G - c Y` as ECDSA verification
 does, and `s H - c Gamma` by the NIST curves' public sums below. Try-and-increment's loop runs in time that depends on the
 input, as RFC 9381 notes.
 
@@ -907,10 +907,12 @@ hash to a scalar. Blinding, evaluation, proving, and finalization run in
 constant time in the input, the blind, the key, and the proof's nonce.
 Verifying a DLEQ proof, and the composite `M` the prover sums, handle public
 data only, in variable time: ristretto255's sums run Ed25519 verification's
-multi-scalar multiplication, as ECVRF on edwards25519 does, two terms a call;
-the NIST curves' compute `s G + c Y` as ECDSA verification does, and their
-other sums by Straus's method, every term's width-5 non-adjacent form over
-its point's odd multiples on one chain of s2n-bignum's doublings. The suites' vectors and the `voprf` crate
+multi-scalar multiplication, as ECVRF on edwards25519 does, two terms a call
+on x86_64 and aarch64 and one on armv7 and portable; the NIST curves'
+compute `s G + c Y` as ECDSA verification does, and their other sums by
+Straus's method, each block of up to 32 terms' width-5 non-adjacent forms
+over their points' odd multiples on one chain of doublings, adding the
+blocks' results. The suites' vectors and the `voprf` crate
 cover the composition; nothing in it is proven.
 
 FROST (RFC 9591) is rind's as well, over the same code: edwards25519's and

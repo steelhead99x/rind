@@ -455,7 +455,9 @@ impl Point {
                 break;
             }
             let part = JacobianMontPoint::public_straus(&block);
-            if !part.public_is_infinity() {
+            if sum.public_is_infinity() {
+                sum = part;
+            } else if !part.public_is_infinity() {
                 sum = sum.public_add_affine(&part.as_affine());
             }
             block.clear();
