@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Run sh/package-preflight.sh on a fixture workspace, offline: a core crate and
 # an adapter needing the core's unpublished version, neither on crates.io,
-# pass; an archive omitting a build input, or a dependency on a sibling
-# .release-plz.toml keeps off crates.io, fails at the adapter.
+# pass, without the crates .release-plz.toml holds back; an archive omitting a
+# build input, or a dependency on a sibling .release-plz.toml keeps off
+# crates.io, fails at the adapter.
 set -euo pipefail
 
 script=$PWD/sh/package-preflight.sh
@@ -21,7 +22,7 @@ core=rind-preflight-fixture-core
 adapter=rind-preflight-fixture-adapter
 cat >Cargo.toml <<'EOF'
 [workspace]
-members = ["core", "adapter", "unreleased", "tagged", "internal"]
+members = ["core", "adapter", "unreleased", "tagged", "held", "internal"]
 resolver = "2"
 
 [workspace.package]
@@ -39,6 +40,10 @@ release = false
 [[package]]
 name = "rind-preflight-fixture-tagged"
 git_only = true
+
+[[package]]
+name = "rind-preflight-fixture-held"
+publish = false
 EOF
 crate() {
     mkdir -p "$1/src"
@@ -57,6 +62,7 @@ EOF
 crate core '' 'pub fn answer() -> u32 { 42 }'
 crate unreleased '' 'pub fn answer() -> u32 { 7 }'
 crate tagged '' ''
+crate held '' ''
 crate internal 'publish = false' ''
 adapter_manifest() {
     crate adapter "$1
@@ -92,6 +98,12 @@ done
 # The adapter's verification built against the core's archive, not its path.
 grep -q "Unpacking $core v0.2.0 (registry \`.*tmp-registry\`)" <<<"$output" ||
     fail "the adapter did not verify against the core's archive"
+
+# A flag that would skip verification yet report a pass is refused.
+for flag in --no-verify --list; do
+    ! output=$(bash "$script" "$flag" 2>&1) || fail "$flag passed"
+    grep -qF "does not pass $flag" <<<"$output" || fail "expected $flag to be refused"
+done
 
 # A build input outside the adapter's include list.
 adapter_manifest 'include = ["src/lib.rs"]' '' 'include_str!("../answer.txt").len() as u32'
