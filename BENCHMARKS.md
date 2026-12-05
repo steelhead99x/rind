@@ -197,9 +197,9 @@ Not timed on `nixos`: full handshake, X25519, every logical CPU, resumed handsha
 | HKDF-SHA512 extract and expand | - | - | - | - | - | - | - | - |
 | HKDF-SHA512 expand | - | - | - | - | - | - | - | - |
 | RSA-2048 PKCS#1 sign | 456.77 µs | 493.19 µs | 487.49 µs | 2.03 ms | 468.55 µs | - | 496.93 µs | 519.58 µs |
-| RSA-2048 PKCS#1 verify | 12.00 µs ✓ | 15.39 µs | 17.10 µs | 52.20 µs | 20.03 µs | - | 23.60 µs | 12.65 µs |
+| RSA-2048 PKCS#1 verify | 12.00 µs | 15.39 µs | 17.10 µs | 52.20 µs | 20.03 µs | - | 23.60 µs | 12.65 µs |
 | RSA-2048 PSS sign | 449.60 µs | 491.91 µs | 469.16 µs | 1.96 ms | 466.57 µs | 5.64 ms ✓ | 489.04 µs | 509.90 µs |
-| RSA-2048 PSS verify | 12.71 µs ✓ | 15.61 µs | 18.12 µs | 63.27 µs | 19.93 µs | 315.48 µs ✓ | 24.92 µs | 13.73 µs |
+| RSA-2048 PSS verify | 12.71 µs | 15.61 µs | 18.12 µs | 63.27 µs | 19.93 µs | 315.48 µs ✓ | 24.92 µs | 13.73 µs |
 | RSA-2048 public key load, SPKI | - | - | - | - | - | - | - | - |
 | RSA-2048 key pair load, PKCS#8 | - | - | - | - | - | - | - | - |
 | ML-KEM-768 key generation | 9.15 µs ✓ | 10.32 µs | - | 65.46 µs | 9.76 µs | 19.49 µs | 28.62 µs | 7.16 µs |
@@ -363,9 +363,9 @@ Not timed on `desktop`: full handshake, X25519, every logical CPU, resumed hands
 | HKDF-SHA512 extract and expand | - | - | - | - | - | - | - | - |
 | HKDF-SHA512 expand | - | - | - | - | - | - | - | - |
 | RSA-2048 PKCS#1 sign | 349.91 µs | 344.90 µs | 343.46 µs | 1.05 ms | 344.73 µs | - | 416.93 µs | 343.26 µs |
-| RSA-2048 PKCS#1 verify | 8.74 µs ✓ | 10.97 µs | 12.77 µs | 28.19 µs | 14.27 µs | - | 15.99 µs | 8.92 µs |
+| RSA-2048 PKCS#1 verify | 8.74 µs | 10.97 µs | 12.77 µs | 28.19 µs | 14.27 µs | - | 15.99 µs | 8.92 µs |
 | RSA-2048 PSS sign | 348.95 µs | 348.61 µs | 343.39 µs | 1.04 ms | 345.15 µs | 3.79 ms ✓ | 421.42 µs | 343.25 µs |
-| RSA-2048 PSS verify | 9.04 µs ✓ | 11.36 µs | 13.42 µs | 34.73 µs | 14.67 µs | 267.56 µs ✓ | 16.64 µs | 9.25 µs |
+| RSA-2048 PSS verify | 9.04 µs | 11.36 µs | 13.42 µs | 34.73 µs | 14.67 µs | 267.56 µs ✓ | 16.64 µs | 9.25 µs |
 | RSA-2048 public key load, SPKI | - | - | - | - | - | - | - | - |
 | RSA-2048 key pair load, PKCS#8 | - | - | - | - | - | - | - | - |
 | ML-KEM-768 key generation | 6.59 µs ✓ | 8.41 µs | - | 40.71 µs | 7.55 µs | 15.21 µs | 20.12 µs | 4.92 µs |
@@ -531,9 +531,9 @@ Not timed on `fedora`: full handshake, X25519, every logical CPU, resumed handsh
 | HKDF-SHA512 extract and expand | - | - | - | - | - | - | - | - |
 | HKDF-SHA512 expand | - | - | - | - | - | - | - | - |
 | RSA-2048 PKCS#1 sign | 150.60 µs | 171.10 µs | 358.84 µs | 1.28 ms | 324.81 µs | - | 173.79 µs | 150.01 µs |
-| RSA-2048 PKCS#1 verify | 6.02 µs ✓ | 11.54 µs | 13.19 µs | 34.37 µs | 13.99 µs | - | 16.93 µs | 5.48 µs |
+| RSA-2048 PKCS#1 verify | 6.02 µs | 11.54 µs | 13.19 µs | 34.37 µs | 13.99 µs | - | 16.93 µs | 5.48 µs |
 | RSA-2048 PSS sign | 151.35 µs | 171.61 µs | 360.69 µs | 1.28 ms | 329.64 µs | 4.01 ms ✓ | 175.00 µs | 150.64 µs |
-| RSA-2048 PSS verify | 6.33 µs ✓ | 11.82 µs | 13.79 µs | 41.25 µs | 14.42 µs | 255.12 µs ✓ | 17.68 µs | 5.94 µs |
+| RSA-2048 PSS verify | 6.33 µs | 11.82 µs | 13.79 µs | 41.25 µs | 14.42 µs | 255.12 µs ✓ | 17.68 µs | 5.94 µs |
 | RSA-2048 public key load, SPKI | - | - | - | - | - | - | - | - |
 | RSA-2048 key pair load, PKCS#8 | - | - | - | - | - | - | - | - |
 | ML-KEM-768 key generation | 5.02 µs ✓ | 10.80 µs | - | 43.58 µs | 4.93 µs | 14.24 µs | 22.95 µs | 4.90 µs |
@@ -1397,9 +1397,9 @@ rind-rustls on all 16 logical CPUs runs full handshakes at 8.4 times and resumed
 | HKDF-SHA512 extract and expand | - | - | - | - | - | - | - | - |
 | HKDF-SHA512 expand | - | - | - | - | - | - | - | - |
 | RSA-2048 PKCS#1 sign | 163.23 µs | 175.48 µs | 417.55 µs | 1.67 ms | 403.13 µs | - | 177.80 µs | 162.04 µs |
-| RSA-2048 PKCS#1 verify | 6.84 µs ✓ | 13.11 µs | 15.27 µs | 46.08 µs | 17.34 µs | - | 19.20 µs | 6.04 µs |
+| RSA-2048 PKCS#1 verify | 6.84 µs | 13.11 µs | 15.27 µs | 46.08 µs | 17.34 µs | - | 19.20 µs | 6.04 µs |
 | RSA-2048 PSS sign | 163.64 µs | 176.19 µs | 418.69 µs | 1.67 ms | 402.54 µs | 4.81 ms ✓ | 179.46 µs | 162.98 µs |
-| RSA-2048 PSS verify | 7.23 µs ✓ | 13.58 µs | 15.90 µs | 53.69 µs | 17.82 µs | 319.94 µs ✓ | 19.99 µs | 6.55 µs |
+| RSA-2048 PSS verify | 7.23 µs | 13.58 µs | 15.90 µs | 53.69 µs | 17.82 µs | 319.94 µs ✓ | 19.99 µs | 6.55 µs |
 | RSA-2048 public key load, SPKI | - | - | - | - | - | - | - | - |
 | RSA-2048 key pair load, PKCS#8 | - | - | - | - | - | - | - | - |
 | ML-KEM-768 key generation | 5.34 µs ✓ | 10.19 µs | - | 51.70 µs | 5.71 µs | 16.99 µs | 24.65 µs | 5.09 µs |

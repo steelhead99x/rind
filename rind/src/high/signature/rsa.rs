@@ -342,12 +342,14 @@ struct RsaPublicKeyDer(Pkcs1Der, [u64; 0]);
 
 /// The PKCS#1 DER, encoded on its first use rather than at load, so loading
 /// a key runs no ASN.1 encoder. A use racing another thread's encoding waits
-/// for it: see `WaitOnce`, rind's one wait.
-#[cfg(target_has_atomic = "8")]
+/// for it: see `WaitOnce`. Only targets where that thread always runs again
+/// do this (`rind_lazy_der`, set by build.rs).
+#[cfg(rind_lazy_der)]
 type Pkcs1Der = low::WaitOnce<Buffer<{ rsa::MAX_PUBLIC_KEY_LEN }>>;
 /// The PKCS#1 DER, encoded at load: without compare-and-swap no use could
-/// be the one to encode it later.
-#[cfg(not(target_has_atomic = "8"))]
+/// be the one to encode it later, and on bare metal, a real-time OS, or in
+/// the FIPS module a use waiting for another's encoding could wait forever.
+#[cfg(not(rind_lazy_der))]
 type Pkcs1Der = Buffer<{ rsa::MAX_PUBLIC_KEY_LEN }>;
 
 // Words, bytes, lengths, and the encoding's state, all valid at zero: a wiped
@@ -378,9 +380,9 @@ impl PublicKey {
     }
 
     fn from_key(key: rsa::VerifyingKey) -> Result<Self, Error> {
-        #[cfg(target_has_atomic = "8")]
+        #[cfg(rind_lazy_der)]
         let encoding = low::WaitOnce::new(Buffer::new());
-        #[cfg(not(target_has_atomic = "8"))]
+        #[cfg(not(rind_lazy_der))]
         let encoding = Buffer::write(|output| key.to_pkcs1_der(output))?;
         Ok(Self {
             encoding: RsaPublicKeyDer(encoding, []),
@@ -390,12 +392,12 @@ impl PublicKey {
 
     /// The PKCS#1 DER, encoded now if no use has yet.
     fn pkcs1_der(&self) -> &Buffer<{ rsa::MAX_PUBLIC_KEY_LEN }> {
-        #[cfg(target_has_atomic = "8")]
+        #[cfg(rind_lazy_der)]
         let der = self
             .encoding
             .0
             .get_or_build(|| Buffer::encode(|output| self.key.to_pkcs1_der(output)));
-        #[cfg(not(target_has_atomic = "8"))]
+        #[cfg(not(rind_lazy_der))]
         let der = &self.encoding.0;
         der
     }

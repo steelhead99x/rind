@@ -92,6 +92,7 @@ import datetime
 import errno
 import fcntl
 import fnmatch
+import functools
 import glob
 import hashlib
 import hmac
@@ -2242,7 +2243,7 @@ def load_verified(path=VERIFIED):
     # The weekly-only SHA-256 update rows use CHUNKS in rind-bench/benches/sha2.rs.
     rows.extend(["sha256-updates/1B", "sha256-updates/16B"])
     required = {"library", "operations", "proof", "link"}
-    optional = {"arch", "cpu", "os"}
+    optional = {"arch", "cpu", "os", "since"}
     for i, e in enumerate(entries, 1):
         where = f"{os.path.relpath(path, ROOT)}: entry {i}"
         if set(e) - required - optional:
@@ -2265,7 +2266,35 @@ def load_verified(path=VERIFIED):
                 fail(f"{where}: {pattern} names no operation")
         if not e["link"].startswith("https://"):
             fail(f"{where}: the link is not https")
+        if "since" in e and not _git_commit(e["since"]):
+            fail(f"{where}: since {e['since']} is no commit this checkout has; fetch its full history")
     return entries
+
+
+def _git_commit(rev):
+    """Whether `rev` names a commit in this checkout."""
+    return (
+        subprocess.run(
+            ["git", "-C", ROOT, "rev-parse", "--verify", "--quiet", f"{rev}^{{commit}}"],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        ).returncode
+        == 0
+    )
+
+
+@functools.cache
+def measured_since(since, commit):
+    """Whether a result measured at `commit` ran code from `since` on: a
+    commit this checkout lacks did not."""
+    return (
+        subprocess.run(
+            ["git", "-C", ROOT, "merge-base", "--is-ancestor", since, commit],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        ).returncode
+        == 0
+    )
 
 
 def proof_for(verified, library, row, host, any_os=False):
@@ -2283,6 +2312,9 @@ def proof_for(verified, library, row, host, any_os=False):
         if not any_os and e.get("os", host_os(host)) != host_os(host):
             continue
         if not all(cpuid.get(f.removeprefix("!")) == (0 if f.startswith("!") else 1) for f in e.get("cpu", [])):
+            continue
+        # A result measured before the code the proof covers ran other code.
+        if "since" in e and not measured_since(e["since"], host.get("commit", "")):
             continue
         # A DIT-per-call row runs the same code as the row it repeats.
         if any(fnmatch.fnmatchcase(row.removeprefix(DIT_PER_CALL), p) for p in e["operations"]):

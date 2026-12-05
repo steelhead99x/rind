@@ -2,15 +2,23 @@
 
 //! A public value built on its first use and kept, which every use borrows.
 //!
-//! This is rind's one wait. `ReuseCache` never waits, as a use that finds
+//! Outside the FIPS module, whose DRBG lock also waits, this is rind's one
+//! wait. `ReuseCache` never waits, as a use that finds
 //! the value missing does without it or builds its own copy. A use that must
 //! return a borrow of the kept value, such as `rsa::PublicKey`'s
 //! `AsRef<[u8]>` of its PKCS#1 encoding, can do neither, so a use that finds
 //! another thread building the value spins until that thread publishes it.
 //! The wait is one build of a public value, and nothing secret decides it.
 //!
-//! Targets without compare-and-swap have no way to elect the one builder, so
-//! they build the value up front instead and do not compile this.
+//! It is built only where the builder always runs again (`rind_lazy_der`,
+//! set by build.rs): Unix and Windows threads. Targets without
+//! compare-and-swap have no way to elect the one builder; on bare metal an
+//! interrupt handler would wait on the code it interrupted, and under a
+//! real-time OS a higher-priority task on a lower one; and the FIPS module
+//! promises its child after `fork` no lock that only a missing thread would
+//! release. Those build the value up front instead and do not compile this.
+//! A hosted program that forks while another thread is building the value
+//! and then uses it in the child waits forever, as with `std`'s `OnceLock`.
 
 use core::cell::UnsafeCell;
 use core::fmt;
@@ -66,6 +74,10 @@ impl<T> WaitOnce<T> {
     /// The value, built with `build` if no use has built it yet; a use that
     /// finds another thread building it spins until that thread is done.
     pub(crate) fn get_or_build(&self, build: impl FnOnce() -> T) -> &T {
+        // Once built, a use only loads: no exchange takes the cache line.
+        if let Some(value) = self.get() {
+            return value;
+        }
         let mut build = Some(build);
         loop {
             match self.state.compare_exchange_weak(

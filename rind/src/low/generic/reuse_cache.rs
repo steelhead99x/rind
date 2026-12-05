@@ -15,7 +15,7 @@ const READY: u8 = 3;
 /// needs it, or on the second use, so an owner used once never pays for it.
 ///
 /// No use waits: one built on another thread is not there yet. A value every
-/// use must borrow is kept in `WaitOnce` instead, rind's one wait.
+/// use must borrow is kept in `WaitOnce` instead, which waits.
 pub(crate) struct ReuseCache<T> {
     state: AtomicU8,
     value: UnsafeCell<T>,

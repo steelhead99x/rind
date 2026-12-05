@@ -10,8 +10,9 @@ The signature API's `rsa::KeyPair::from_pkcs8`, as `RsaDispatch.lean`
 models it over the translated `SigningKey::from_pkcs8_der`: refused unless its
 DER decodes, as `Rind.Der.Keys`'s `pkcs8PrivateComponents` states, which
 accepts only DER's encoding of a two-prime `RSAPrivateKey` of nonnegative
-integers in a PKCS#8 v1 container naming `rsaEncryption`, `id-RSAES-OAEP`,
-or `id-ea-rsa` with `NULL` parameters and holding no public key, and
+integers in a PKCS#8 container, v1 (RFC 5208's) or v2 (RFC 5958's
+`OneAsymmetricKey`) without its public-key field, naming `rsaEncryption`,
+`id-RSAES-OAEP`, or `id-ea-rsa` with `NULL` parameters, and
 otherwise, if it loads, the key those integers are, read big-endian at any
 length: a private key `RsaPrivateKey::new` loaded from them, which
 `rsa_private_key_new_spec` states, with them meeting RFC 8017's relations,
