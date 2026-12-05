@@ -113,6 +113,9 @@ pyrind takes the shape rind 0.4 did: `pyrind.signature` is gone, and `pyrind.ecd
 | `key_wrap.AesKek.wrap(key)`, `unwrap(wrapped)` | `wrap_key(key_wrap.Mode.KW, key)`, `unwrap_key(key_wrap.Mode.KW, wrapped)` |
 | `key_wrap.AesKek.wrap_padded(key)`, `unwrap_padded(wrapped)` | `wrap_key(key_wrap.Mode.KWP, key)`, `unwrap_key(key_wrap.Mode.KWP, wrapped)` |
 {% endif -%}
+{% if package == "rind-openssl" and version == "3.0.1" %}
+With `ec = 1`, rind refuses the EC `group` names OpenSSL 3's default provider refuses: `secp256r1`, `NIST P-256`, `NIST P-384`, `NIST P-521`, and the curves' OID strings. Name the curves `prime256v1` or `P-256`, `secp384r1` or `P-384`, and `secp521r1` or `P-521`.
+{% endif -%}
 {% for group, commits in commits | group_by(attribute="group") %}
 ### {{ group | upper_first }}
 

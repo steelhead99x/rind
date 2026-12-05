@@ -325,9 +325,23 @@ pyca/verified-garbage's AVX-512 IFMA and AVX2 seal and open, behind one
 wrapper each. `Rind.X86_64.ChaCha20Poly1305` assumes `OnePass` for the
 wrapper around rind's copies of aws-lc's SSE4.1 and AVX2 routines.
 When dispatch selects neither VG nor SSE4.1, the separate passes use the
-translated glue and Graviola's scalar Poly1305.
+translated glue and `low::generic::poly1305`: Graviola's scalar Poly1305,
+with runs of eight or more blocks in `poly1305_sse2`'s SSE2 lanes, opaque
+below.
 `Rind.X86_64.ChaCha20Poly1305Separate` proves the glue from
 `cipher_all_spec` and `cipher_short_spec`, assuming `Poly1305Mac`. -/
+
+/-- `poly1305_sse2::PowerCache::new`: the empty cache. -/
+opaque low.x86_64.poly1305_sse2.PowerCache.new : Result low.x86_64.poly1305_sse2.PowerCache
+
+/-- `poly1305_sse2::blocks`: hashes runs of eight or more blocks two at a time
+in SSE2 lanes, returning the blocks it leaves, `h`, and the cache. Only
+`Poly1305Mac` in `Rind.X86_64.ChaCha20Poly1305Separate`, a hypothesis, says
+what the hash computes. -/
+opaque low.x86_64.poly1305_sse2.blocks
+  : Array Std.U64 3#usize → Array Std.U64 2#usize → low.x86_64.poly1305_sse2.PowerCache →
+    Slice (Array Std.U8 16#usize) →
+    Result (Slice (Array Std.U8 16#usize) × Array Std.U64 3#usize × low.x86_64.poly1305_sse2.PowerCache)
 
 opaque low.x86_64.cpu.HaveVgChaCha20Poly1305.check_seal
   : Std.Usize → Result (Option low.x86_64.cpu.HaveVgChaCha20Poly1305)
