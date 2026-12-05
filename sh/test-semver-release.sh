@@ -60,11 +60,16 @@ member() {
     (cd "$ws" && cargo generate-lockfile --offline -q)
 }
 
-# Runs the script with ARGS and checks its result (pass or fail) and that its
-# output matches each pattern after it.
+# Runs the script with ARGS and checks its result (pass, fail, or an exit
+# status) and that its output matches each pattern after it.
 check() {
-    local want=$1 out status=0 pattern
+    local want=$1 out status=0 pattern code
     shift
+    case "$want" in
+        pass) code=0 ;;
+        fail) code=1 ;;
+        *) code=$want ;;
+    esac
     local args=()
     while (($#)) && [[ "$1" != -- ]]; do
         args+=("$1")
@@ -72,7 +77,7 @@ check() {
     done
     shift
     out=$(bash "$ws/sh/semver-release.sh" "${args[@]}" 2>&1) || status=$?
-    if [[ "$want" == pass && $status -ne 0 || "$want" == fail && $status -ne 1 ]]; then
+    if ((status != code)); then
         printf 'expected %s from semver-release %s in %s, got %s:\n%s\n' \
             "$want" "${args[*]}" "$ws" "$status" "$out" >&2
         exit 1
@@ -125,7 +130,7 @@ if grep -q fx-private "$ws/last.log" || grep -qE "$ran" "$ws/last.log"; then
     echo 'semver-release checked an unpublished or unbumped crate' >&2
     exit 1
 fi
-check fail fx-private -- 'not a workspace crate that reaches crates.io'
+check 2 fx-private -- 'not a workspace crate that reaches crates.io'
 
 # (4) An adapter's removal at a patch bump passes when admin/adapter-api
 # verifies it, and fails when it does not, or when the api table omits more.
@@ -149,7 +154,7 @@ fi
 # Nor for anything but a removal.
 publish fx-changed 1.0.0 false 'pub fn f(_: u8) {}' "$api"
 workspace changed
-member fx-changed 1.0.1 'pub fn f(_: u16) {}' "$api"
+member fx-changed 1.0.1 'pub fn f(_: u8, _: u8) {}' "$api"
 check fail fx-changed -- 'not only removals' 'is not the bump'
 
 # (5) A maintenance line's first release skips with a later major published,

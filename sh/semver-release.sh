@@ -137,7 +137,7 @@ parity_fix() {
     # field gone, as cargo-semver-checks names them.
     lints=$(sed -n 's/^--- failure \([a-z0-9_]*\):.*/\1/p' "$log" | sort -u)
     [[ -n "$lints" ]] || return 1
-    if grep -vE '_(missing|removed)$|_removed_associated_|^trait_method_missing' <<<"$lints" >/dev/null; then
+    if grep -vE '_(missing|removed)$|_removed_associated_' <<<"$lints" >/dev/null; then
         echo "semver-release: $crate: not only removals: $(tr '\n' ' ' <<<"$lints")" >&2
         return 1
     fi
