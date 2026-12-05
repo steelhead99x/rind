@@ -255,14 +255,14 @@ theorem decaps_mitigated_vg_fips (hv : Simd) (h : RunsSha3) (hk : VgKeyPairCheck
   unfold mid.mlkem.DecapKey.decaps_mitigated
   cases hd : key.ek_pke.decoded with
   | some Dd =>
-    simp only [hd, core.option.Option.is_some, Option.isSome_some, ↓reduceIte]
+    simp only [core.option.Option.is_some, Option.isSome_some, ↓reduceIte]
     have hb := hkey.bytes
     have hE := hkey.ek.bytes
     have hDd := hkey.ek.decoded Dd hd
     rw [← hb]
     exact decaps_rind_fips hv h P hP key Dd hd (by rw [hE]; exact hDd) c
   | none =>
-    simp only [hd, core.option.Option.is_some, Option.isSome_none, Bool.false_eq_true, ↓reduceIte]
+    simp only [core.option.Option.is_some, Option.isSome_none, Bool.false_eq_true, ↓reduceIte]
     step with encode_spec P hP key as ⟨dk, hdk⟩
     rw [hkey.bytes] at hdk
     have hfb : (do

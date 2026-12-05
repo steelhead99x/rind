@@ -2219,8 +2219,8 @@ hash, and its decoded form only where VG's encapsulation does not run:
 decapsulation reads only the key's own. `Rind/Aarch64/MlKemEncaps.lean` adds
 that `EncapsulationKey::new` and `encapsulate` are the encapsulation key check
 and `ML-KEM.Encaps` on aarch64 without the SHA-3 instructions; x86_64 always
-runs VG's encapsulation, which [its quest](/quest/m4/verified/mlkem-vg.md)
-proves.
+runs VG's encapsulation, which `Rind/X86_64/MlKemVgEncaps.lean` proves, as it
+does aarch64's with the SHA-3 instructions.
 
 `Rind/MlKemCoding.lean` states what they need of the spec, with no Rust:
 `ByteEncode_bit`, `ByteDecode_get`, and `SamplePolyCBD_get` give each bit or

@@ -217,7 +217,7 @@ theorem kpkeEncrypt_vg (iters : ℕ) (E : 𝔹 1184) (M R : 𝔹 32) (c : List B
     compressEncode_vg' 10 (by omega) _ _ (by
         simp only [toSpec_add, nttInv_vg, dot_vg, ntt_vg, cbd_vg₂, toSpec_ofSpec]; rfl),
     compressEncode_vg' 4 (by omega) _ _ (by
-        simp only [toSpec_add, nttInv_vg, dot_vg, ntt_vg, cbd_vg₂, toSpec_ofSpec,
+        simp only [toSpec_add, nttInv_vg, dot_vg, ntt_vg, cbd_vg₂,
           hT 0 (by omega), hT 1 (by omega), hT 2 (by omega), Nat.mul_zero, Nat.mul_one]
         rw [hμ, decodeDecompress_vg' 1 (by omega) _ _ rfl])]
   simp only [dot3]
@@ -256,7 +256,7 @@ theorem kpkeDecrypt_vg (D : 𝔹 1152) (C : 𝔹 1088) :
   have hS : ∀ j : ℕ, (hj : j < 3) →
       toSpec (VG.Spec.MlKem.decode12 (List.take 384 (List.drop (384 * j) D.toList))) =
         ByteDecode (slice (D.cast (by decide : 1152 = 32 * 12 * (k .ML_KEM_768 : ℕ))) (32 * 12 * j) (32 * 12)
-          (by simp only [k]; omega)) (by decide) := by
+          (by simp only; omega)) (by decide) := by
     intro j hj
     refine decode12_vg' _ _ ?_
     simp only [slice_toList, Vector.toList_cast]
@@ -306,8 +306,10 @@ theorem decapsInternal_vg (iters : ℕ) (D : 𝔹 2400) (C : 𝔹 1088) (K : Lis
   generalize K_PKE.Decrypt .ML_KEM_768 (slice D 0 1152 (by omega)) C = m
   by_cases hc : C = K_PKE.Encrypt .ML_KEM_768 (slice D 1152 1184 (by omega)) m
       (G (m ‖ slice D 2336 32 (by omega))).2
-  · rw [if_neg (by rw [hc]; exact fun h => h rfl), if_neg (fun h => h hc)]
-  · rw [if_pos (fun h => hc (Vector.toList_inj.mp h)), if_pos hc]
+  · simp only [hc, ne_eq, not_true_eq_false, ite_false]
+  · have hl : ¬ C.toList = (K_PKE.Encrypt .ML_KEM_768 (slice D 1152 1184 (by omega)) m
+        (G (m ‖ slice D 2336 32 (by omega))).2).toList := fun h => hc (Vector.toList_inj.mp h)
+    simp only [hl, hc, ne_eq, not_false_eq_true, ite_true]
 
 /-- VG's encapsulation key check for ML-KEM-768 is SymCrypt's. -/
 theorem ekCheck_vg (E : 𝔹 1184) : VG.Spec.MlKem.ekCheck VG.Spec.MlKem.mlKem768 E.toList = Encaps.KeyCheck .ML_KEM_768 E := by
