@@ -209,6 +209,10 @@ module versions '^(rind-[^/]+/Cargo\.toml$|sh/adapter-versions\.sh$)' \
 # mark, and an adapter's one that names it (sh/semver.sh).
 module semver '^(rind[^/]*/(src/|Cargo\.toml$)|sh/semver\.sh$)' \
     tools='cargo cargo-semver-checks jq' pr
+# The release check against crates.io's last release on each line
+# (sh/semver-release.sh), against a fixture index and archives.
+module semverrelease '^sh/(test-)?semver-release\.sh$' \
+    tools='cargo cargo-semver-checks curl jq python3 sha256sum tar' check
 # Each adapter's API against its upstream's, which reaches rind only through a
 # lockfile change, as read by the flake's rustdoc. rind-object-store and
 # rind-rand-core have none to copy, and the RustCrypto trait adapters check
@@ -855,6 +859,7 @@ step() {
                 run sh/semver.sh "$merge_base"
             fi
             ;;
+        check:semverrelease) run bash sh/test-semver-release.sh ;;
         check:adapters) run python3 admin/adapter-api ;;
         check:quest) run quest check ;;
         check:license) run bash admin/scan-license ;;
