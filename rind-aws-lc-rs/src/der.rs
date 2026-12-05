@@ -150,12 +150,12 @@ fn element_encoding(der: &[u8], tag: u8) -> Option<&[u8]> {
     let mut reader = untrusted::Reader::new(untrusted::Input::from(der));
     let body = read(&mut reader, tag).ok()?;
     let len = body.as_slice_less_safe().len();
-    let header = match len {
+    let header: usize = match len {
         0..=0x7f => 2,
         0x80..=0xff => 3,
         _ => 4,
     };
-    der.get(..header + len)
+    der.get(..header.checked_add(len)?)
 }
 
 /// The first DER element in `der`: its tag, its contents, and the bytes
@@ -276,9 +276,11 @@ pub(crate) fn rsa_private_key_parts(der: &[u8]) -> Option<RsaPrivateParts<'_>> {
 /// stale copy behind. `None` for contents over 0xffff bytes, which no key
 /// here reaches.
 pub(crate) fn secret_tlv(tag: u8, parts: &[&[u8]]) -> Option<Wiped<Vec<u8>>> {
-    let len: usize = parts.iter().map(|part| part.len()).sum();
+    let len = parts
+        .iter()
+        .try_fold(0usize, |len, part| len.checked_add(part.len()))?;
     let mut header = [tag, 0, 0, 0];
-    let header_len = match len {
+    let header_len: usize = match len {
         0..=0x7f => {
             header[1] = len as u8;
             2
@@ -295,8 +297,8 @@ pub(crate) fn secret_tlv(tag: u8, parts: &[&[u8]]) -> Option<Wiped<Vec<u8>>> {
             4
         }
     };
-    let mut out = Wiped::new(Vec::with_capacity(header_len + len));
-    out.extend_from_slice(&header[..header_len]);
+    let mut out = Wiped::new(Vec::with_capacity(header_len.checked_add(len)?));
+    out.extend_from_slice(header.get(..header_len)?);
     for part in parts {
         out.extend_from_slice(part);
     }

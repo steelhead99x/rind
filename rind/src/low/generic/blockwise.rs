@@ -69,11 +69,7 @@ impl<const N: usize> Blockwise<N> {
     }
 
     // Only Poly1305 uses it.
-    #[cfg(any(
-        rind_backend = "x86_64",
-        rind_backend = "portable",
-        all(rind_backend = "aarch64", test)
-    ))]
+    #[cfg(any(rind_backend = "x86_64", rind_backend = "portable", test))]
     #[expect(
         clippy::arithmetic_side_effects,
         reason = "used <= N always, and take <= space = N - used, so used + take <= N"
@@ -118,11 +114,7 @@ impl<const N: usize> Blockwise<N> {
     }
 
     // Only Poly1305 uses it.
-    #[cfg(any(
-        rind_backend = "x86_64",
-        rind_backend = "portable",
-        all(rind_backend = "aarch64", test)
-    ))]
+    #[cfg(any(rind_backend = "x86_64", rind_backend = "portable", test))]
     #[expect(
         clippy::arithmetic_side_effects,
         reason = "Poly1305 adds its under-N-byte remainder only once used is 0, or when the remainder is empty"
