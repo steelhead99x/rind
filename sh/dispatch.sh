@@ -210,8 +210,9 @@ module versions '^(rind-[^/]+/Cargo\.toml$|sh/adapter-versions\.sh$)' \
 module semver '^(rind[^/]*/(src/|Cargo\.toml$)|sh/semver\.sh$)' \
     tools='cargo cargo-semver-checks jq' pr
 # The release check against crates.io's last release on each line
-# (sh/semver-release.sh), against a fixture index and archives.
-module semverrelease '^sh/(test-)?semver-release\.sh$' \
+# (sh/semver-release.sh), against a fixture index and archives, and the
+# parity-fix check it runs (admin/adapter-api --removed), on local crates.
+module semverrelease '^(sh/(test-)?semver-release\.sh|admin/adapter-api(-test)?)$' \
     tools='cargo cargo-semver-checks curl jq python3 sha256sum tar' check
 # Each adapter's API against its upstream's, which reaches rind only through a
 # lockfile change, as read by the flake's rustdoc. rind-object-store and
@@ -859,7 +860,10 @@ step() {
                 run sh/semver.sh "$merge_base"
             fi
             ;;
-        check:semverrelease) run bash sh/test-semver-release.sh ;;
+        check:semverrelease)
+            run bash sh/test-semver-release.sh
+            run python3 admin/adapter-api-test
+            ;;
         check:adapters) run python3 admin/adapter-api ;;
         check:quest) run quest check ;;
         check:license) run bash admin/scan-license ;;

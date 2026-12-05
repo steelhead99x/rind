@@ -1,0 +1,103 @@
+#!/usr/bin/env python3
+"""Tests admin/adapter-api's parity-fix check (`--removed`) on the rustdoc
+JSON of small local crates, offline.
+
+Usage: admin/adapter-api-test
+"""
+
+import importlib.machinery
+import importlib.util
+import os
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+# The script has no .py name to cache bytecode under.
+sys.dont_write_bytecode = True
+HERE = os.path.dirname(os.path.abspath(__file__))
+loader = importlib.machinery.SourceFileLoader("adapter_api", os.path.join(HERE, "adapter-api"))
+spec = importlib.util.spec_from_loader("adapter_api", loader)
+api = importlib.util.module_from_spec(spec)
+loader.exec_module(api)
+
+SCRATCH = tempfile.TemporaryDirectory()
+api.WORK = Path(SCRATCH.name) / "work"
+docs = {}
+
+
+def doc(name, source):
+    """The rustdoc JSON of a crate `name` whose lib.rs is `source`, built once."""
+    key = (name, source)
+    if key not in docs:
+        path = Path(SCRATCH.name) / f"crate-{len(docs)}"
+        (path / "src").mkdir(parents=True)
+        (path / "Cargo.toml").write_text(f'[package]\nname = "{name}"\nversion = "1.0.0"\nedition = "2021"\n[workspace]\n')
+        (path / "src" / "lib.rs").write_text(source)
+        docs[key] = api.rustdoc(path, name)
+    return docs[key]
+
+
+def report(baseline, adapter, upstream, **cfg):
+    found = api.removal_report(doc("fx-adapter", baseline), doc("fx-adapter", adapter), doc("fx-up", upstream), cfg)
+    return sorted({path for path, _ in found})
+
+
+MODULE = "pub mod m { pub struct Key; pub fn verify(_: Key) {} }\n"
+KEPT = "pub mod m { pub struct Key; }\n"
+
+
+class Removed(unittest.TestCase):
+    def test_upstream_item_fails(self):
+        self.assertEqual(report(MODULE, KEPT, MODULE), ["m::verify"])
+
+    def test_adapter_only_item_passes(self):
+        self.assertEqual(report(MODULE + "pub fn extra() {}\n", MODULE, MODULE), [])
+
+    def test_omissions_hide_nothing(self):
+        # An omission of `m` or of the type the removed item names would turn
+        # upstream's `m::Key` into `$private`, unlike the baseline's.
+        for omitted in (["m"], ["m::Key"], ["m::*"]):
+            with self.subTest(omitted=omitted):
+                self.assertEqual(report(MODULE, KEPT, MODULE, omitted=omitted), ["m::verify"])
+
+    def test_omissions_hide_no_impl(self):
+        # An impl matches by signature, which an omission of the type it
+        # names would rewrite on upstream's side alone; the blanket `Into`
+        # impl goes with it.
+        base = "pub mod m { pub struct Key; } pub struct S; impl From<m::Key> for S { fn from(_: m::Key) -> S { S } }\n"
+        head = "pub mod m { pub struct Key; } pub struct S;\n"
+        self.assertEqual(report(base, head, base, omitted=["m::Key"]), ["S::{impl}", "m::Key::{impl}"])
+
+    def test_items_hide_nothing(self):
+        self.assertEqual(report(MODULE, KEPT, MODULE, items=["other"]), ["m::verify"])
+
+    def test_whole_removal_ignores_upstream_signature(self):
+        upstream = "pub mod m { pub struct Key; pub const fn verify(_: Key) {} }\n"
+        self.assertEqual(report(MODULE, KEPT, upstream), ["m::verify"])
+
+    def test_whole_removal_of_another_kind_passes(self):
+        upstream = "pub mod m { pub struct Key; pub struct verify; }\n"
+        self.assertEqual(report(MODULE, KEPT, upstream), [])
+
+    def test_shared_path_matches_signatures(self):
+        # The type stays: only an impl upstream lacks goes.
+        base = "#[derive(Clone)] pub struct S;\n"
+        self.assertEqual(report(base, "pub struct S;\n", "pub struct S;\n"), [])
+        self.assertEqual(report(base, "pub struct S;\n", base), ["S::{impl}"])
+
+
+class Features(unittest.TestCase):
+    TABLE = {"default": ["std"], "std": ["alloc"], "alloc": [], "extra": []}
+
+    def test_each_side_its_own_declared_features(self):
+        # `extra` exists only on the newer side.
+        self.assertEqual(api.side_features({"std", "alloc", "extra"}, self.TABLE, ["extra"], False), ["extra"])
+        self.assertEqual(api.side_features({"std", "alloc"}, self.TABLE, ["extra"], False), [])
+
+    def test_implications_through_undeclared_features(self):
+        self.assertEqual(api.side_features({"alloc"}, self.TABLE, ["std"], False), ["alloc"])
+
+
+if __name__ == "__main__":
+    unittest.main()
