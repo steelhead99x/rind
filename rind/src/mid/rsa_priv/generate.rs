@@ -129,15 +129,13 @@ fn random_prime_one(
     }
 }
 
+/// Whether `candidate`, which is above [`tables::SIEVE_BOUND`], is probably prime.
 fn is_prime(
     candidate: &MaxPosInt,
     size: RsaKeySize,
     rng: &mut dyn RandomSource,
 ) -> Result<bool, Error> {
-    let small_primes = PosInt::from_bytes(PRODUCT_OF_SMALL_PRIMES)
-        .expect("the product of small primes is 1024 bits, within a MaxPosInt");
-
-    if !public(candidate.is_coprime(&small_primes)) {
+    if has_small_factor(candidate.as_words()) {
         return Ok(false);
     }
 
@@ -276,25 +274,228 @@ impl<'a> MillerRabinParams<'a> {
     }
 }
 
-/// Product of the primes from 3..743, such that the product fits in 1024-bits
-/// -- our smallest allowed prime.
+/// The trial division's tables, built at compile time, where an index out
+/// of range or an overflow fails the build.
+mod tables {
+    #![expect(
+        clippy::indexing_slicing,
+        clippy::arithmetic_side_effects,
+        clippy::cast_possible_truncation,
+        reason = "evaluated only at compile time, where a panic fails the build: indices stay below SIEVE_BOUND and PRIME_COUNT, a group's product stays below 2^32 before it takes a prime below 2^14, and each truncation is of a value its width holds"
+    )]
+
+    /// Trial division's bound: every odd prime below it is divided out of a
+    /// candidate before Miller-Rabin. A composite that reaches Miller-Rabin costs
+    /// a full exponentiation, nearly all of key generation's time, and the share
+    /// of random odd numbers with no factor below `B` falls as `1 / ln B`.
+    pub(super) const SIEVE_BOUND: u32 = 1 << 14;
+
+    /// The odd primes below [`SIEVE_BOUND`].
+    const PRIME_COUNT: usize = {
+        let composite = sieve();
+        let mut count = 0;
+        let mut p = 3;
+        while p < SIEVE_BOUND as usize {
+            count += !composite[p] as usize;
+            p += 2;
+        }
+        count
+    };
+
+    /// The primes, packed in order into groups whose products fit in 32 bits, so
+    /// a candidate is reduced once per group and each prime then tests that
+    /// remainder.
+    const GROUP_COUNT: usize = {
+        let primes = primes();
+        let mut groups = 1;
+        let mut product = 1u64;
+        let mut i = 0;
+        while i < PRIME_COUNT {
+            if (product * primes[i] as u64) >> 32 != 0 {
+                groups += 1;
+                product = 1;
+            }
+            product *= primes[i] as u64;
+            i += 1;
+        }
+        groups
+    };
+
+    /// Each group's product, its Barrett reciprocal `floor((2^64 - 1) /
+    /// product)`, and the end of its primes in [`DIVISORS`].
+    pub(super) static GROUPS: [Group; GROUP_COUNT] = {
+        let primes = primes();
+        let mut groups = [Group {
+            modulus: 0,
+            reciprocal: 0,
+            end: 0,
+        }; GROUP_COUNT];
+        let mut g = 0;
+        let mut product = 1u64;
+        let mut i = 0;
+        while i <= PRIME_COUNT {
+            if i == PRIME_COUNT || (product * primes[i] as u64) >> 32 != 0 {
+                groups[g] = Group {
+                    modulus: product as u32,
+                    reciprocal: u64::MAX / product,
+                    end: i as u16,
+                };
+                g += 1;
+                product = 1;
+            }
+            if i < PRIME_COUNT {
+                product *= primes[i] as u64;
+            }
+            i += 1;
+        }
+        groups
+    };
+
+    /// Each prime `p`, as the test of `p | r` for `r < 2^32` by multiplying by
+    /// `p^-1 mod 2^32`, which maps the multiples of `p` onto
+    /// `0..=floor((2^32 - 1) / p)` and every other `r` above it (Granlund and
+    /// Montgomery, "Division by invariant integers using multiplication", 1994,
+    /// section 9; Hacker's Delight, 2nd edition, section 10-17).
+    pub(super) static DIVISORS: [Divisor; PRIME_COUNT] = {
+        let primes = primes();
+        let mut divisors = [Divisor {
+            inverse: 0,
+            limit: 0,
+        }; PRIME_COUNT];
+        let mut i = 0;
+        while i < PRIME_COUNT {
+            let p = primes[i];
+            // Newton's iteration doubles the correct low bits of `p^-1` from
+            // the three that `p * p = 1 mod 8` gives.
+            let mut inverse = p;
+            let mut step = 0;
+            while step < 4 {
+                inverse = inverse.wrapping_mul(2u32.wrapping_sub(p.wrapping_mul(inverse)));
+                step += 1;
+            }
+            assert!(p.wrapping_mul(inverse) == 1);
+            divisors[i] = Divisor {
+                inverse,
+                limit: u32::MAX / p,
+            };
+            i += 1;
+        }
+        divisors
+    };
+
+    #[derive(Clone, Copy)]
+    pub(super) struct Group {
+        pub(super) modulus: u32,
+        pub(super) reciprocal: u64,
+        pub(super) end: u16,
+    }
+
+    #[derive(Clone, Copy)]
+    pub(super) struct Divisor {
+        pub(super) inverse: u32,
+        pub(super) limit: u32,
+    }
+
+    /// Eratosthenes' sieve of the odd numbers below [`SIEVE_BOUND`], at compile
+    /// time: `true` marks a composite.
+    const fn sieve() -> [bool; SIEVE_BOUND as usize] {
+        let mut composite = [false; SIEVE_BOUND as usize];
+        let mut p = 3;
+        while p * p < SIEVE_BOUND as usize {
+            if !composite[p] {
+                let mut j = p * p;
+                while j < SIEVE_BOUND as usize {
+                    composite[j] = true;
+                    j += 2 * p;
+                }
+            }
+            p += 2;
+        }
+        composite
+    }
+
+    /// The odd primes below [`SIEVE_BOUND`], in order.
+    const fn primes() -> [u32; PRIME_COUNT] {
+        let composite = sieve();
+        let mut primes = [0; PRIME_COUNT];
+        let mut i = 0;
+        let mut p = 3;
+        while p < SIEVE_BOUND as usize {
+            if !composite[p] {
+                primes[i] = p as u32;
+                i += 1;
+            }
+            p += 2;
+        }
+        primes
+    }
+}
+
+use tables::{DIVISORS, GROUPS, Group};
+
+/// Whether an odd prime below [`tables::SIEVE_BOUND`] divides the number whose
+/// little-endian words are `words`.
 ///
-/// If a candidate is coprime to this it does not have any small factors.
-///
-/// It is traditional to do this check instead by trial division, but we'd
-/// prefer to use the formally verified `bignum_coprime`.  That comes with
-/// the expense of not being able to early-reject candidates that are (for
-/// example) a multiple of 3 (which is a significant proportion).
-const PRODUCT_OF_SMALL_PRIMES: &[u8] = &[
-    0x02, 0xc8, 0x5f, 0xf8, 0x70, 0xf2, 0x4b, 0xe8, 0x0f, 0x62, 0xb1, 0xba, 0x6c, 0x20, 0xbd, 0x72,
-    0xb8, 0x37, 0xef, 0xdf, 0x12, 0x12, 0x06, 0xd8, 0x7d, 0xb5, 0x6b, 0x7d, 0x69, 0xfa, 0x4c, 0x02,
-    0x1c, 0x10, 0x7c, 0x3c, 0xa2, 0x06, 0xfe, 0x8f, 0xa7, 0x08, 0x0e, 0xf5, 0x76, 0xef, 0xfc, 0x82,
-    0xf9, 0xb1, 0x0f, 0x57, 0x50, 0x65, 0x6b, 0x77, 0x94, 0xb1, 0x6a, 0xfd, 0x70, 0x99, 0x6e, 0x91,
-    0xae, 0xf6, 0xe0, 0xad, 0x15, 0xe9, 0x1b, 0x07, 0x1a, 0xc9, 0xb2, 0x4d, 0x98, 0xb2, 0x33, 0xad,
-    0x86, 0xee, 0x05, 0x55, 0x18, 0xe5, 0x8e, 0x56, 0x63, 0x8e, 0xf1, 0x8b, 0xac, 0x5c, 0x74, 0xcb,
-    0x35, 0xbb, 0xb6, 0xe5, 0xda, 0xe2, 0x78, 0x3d, 0xd1, 0xc0, 0xce, 0x7d, 0xec, 0x4f, 0xc7, 0x0e,
-    0x51, 0x86, 0xd4, 0x11, 0xdf, 0x36, 0x36, 0x8f, 0x06, 0x1a, 0xa3, 0x60, 0x11, 0xf3, 0x01, 0x79,
-];
+/// Each group's remainder and its primes' tests run in constant time; a group
+/// that finds a factor ends the search, revealing only which group showed
+/// the candidate composite, and it is then discarded, as aws-lc's trial
+/// division does. A candidate that survives runs every group.
+#[expect(
+    clippy::indexing_slicing,
+    reason = "each group's end is at most PRIME_COUNT, and ends rise, so start..end is within DIVISORS"
+)]
+fn has_small_factor(words: &[u64]) -> bool {
+    let mut start = 0;
+    for group in &GROUPS {
+        let r = group.remainder(words);
+        let end = usize::from(group.end);
+        let mut found = 0u32;
+        for divisor in &DIVISORS[start..end] {
+            let product = r.wrapping_mul(divisor.inverse);
+            // 1 if product <= limit.
+            found |= u32::from(product <= divisor.limit);
+        }
+        if public(found) != 0 {
+            return true;
+        }
+        start = end;
+    }
+    false
+}
+
+impl Group {
+    /// `words mod modulus`, by Horner's rule over 32-bit halves, most
+    /// significant first, in constant time.
+    fn remainder(&self, words: &[u64]) -> u32 {
+        let mut r = 0u32;
+        for word in words.iter().rev() {
+            r = self.reduce(u64::from(r) << 32 | word >> 32);
+            r = self.reduce(u64::from(r) << 32 | (word & 0xffff_ffff));
+        }
+        r
+    }
+
+    /// `x mod modulus` for `x < modulus * 2^32`. Barrett's estimate of the
+    /// quotient is at most two short, since `reciprocal` is less than one
+    /// below `2^64 / modulus` and `x / 2^64` is below one; two conditional
+    /// subtractions finish it, each taking its mask from the borrow of a
+    /// value below `2^34`.
+    #[expect(
+        clippy::arithmetic_side_effects,
+        clippy::cast_possible_truncation,
+        reason = "the u128 product of two u64s fits; its top half fits in u64; the remainder is below modulus < 2^32"
+    )]
+    fn reduce(&self, x: u64) -> u32 {
+        let modulus = u64::from(self.modulus);
+        let q = ((u128::from(x) * u128::from(self.reciprocal)) >> 64) as u64;
+        let mut r = x.wrapping_sub(q.wrapping_mul(modulus));
+        for _ in 0..2 {
+            let t = r.wrapping_sub(modulus);
+            r = t.wrapping_add(modulus & (t >> 63).wrapping_neg());
+        }
+        r as u32
+    }
+}
 
 type MaxPosInt = PosInt<MAX_PRIVATE_MODULUS_WORDS>;
 
@@ -330,6 +531,64 @@ mod tests {
                     .map(|i| u8::from_str_radix(&line[i..i + 2], 16).unwrap())
                     .collect()
             })
+    }
+
+    /// `words mod p` by long division, sharing no code with the sieve's.
+    fn naive_mod(words: &[u64], p: u64) -> u64 {
+        words
+            .iter()
+            .rev()
+            .fold(0u128, |r, &w| ((r << 64) | u128::from(w)) % u128::from(p)) as u64
+    }
+
+    /// The sieve's verdict matches long division by every odd prime below the
+    /// bound, for random numbers, and for each a multiple of the first and
+    /// last primes in each group, of each width keys take.
+    #[test]
+    fn sieve_matches_long_division() {
+        let primes: Vec<u64> = (3..u64::from(tables::SIEVE_BOUND))
+            .step_by(2)
+            .filter(|&n| {
+                (3..n)
+                    .step_by(2)
+                    .take_while(|d| d * d <= n)
+                    .all(|d| n % d != 0)
+            })
+            .collect();
+        assert_eq!(DIVISORS.len(), primes.len());
+        assert_eq!(primes.last(), Some(&16381));
+
+        let mut rng = HmacDrbg::<Sha256>::new(b"sieve", b"", b"");
+        let mut checked = 0;
+        for words in [16, 24, 32] {
+            for _ in 0..200 {
+                let mut bytes = vec![0u8; words * 8];
+                rng.fill(&mut bytes).unwrap();
+                let x: Vec<u64> = bytes
+                    .chunks(8)
+                    .map(|c| u64::from_le_bytes(c.try_into().unwrap()) | 1)
+                    .collect();
+                let want = primes.iter().any(|&p| naive_mod(&x, p) == 0);
+                assert_eq!(has_small_factor(&x), want);
+                checked += usize::from(want);
+            }
+            // x - (x mod p) + p is a multiple of p, for p at the edges of
+            // each group, where the reciprocal and the inverses are tightest.
+            let mut start = 0;
+            for group in &GROUPS {
+                let end = usize::from(group.end);
+                for p in [primes[start], primes[end - 1]] {
+                    let mut x = vec![u64::MAX; words];
+                    let r = naive_mod(&x, p);
+                    x[0] -= r + p;
+                    assert_eq!(naive_mod(&x, p), 0);
+                    assert!(has_small_factor(&x), "{p}");
+                }
+                start = end;
+            }
+        }
+        // Random odd numbers have a factor below 2^14 about 88% of the time.
+        assert!(checked > 400, "{checked}");
     }
 
     #[test]
