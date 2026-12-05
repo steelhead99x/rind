@@ -27,6 +27,10 @@ opaque low.entry.Entry : Type
 changes no value. -/
 opaque low.mcdt.Mcdt : Type
 
+/-- The SSE2 Poly1305's cache of a key's powers, which `low::generic::poly1305`
+holds for runs of eight or more blocks. -/
+opaque low.x86_64.poly1305_sse2.PowerCache : Type
+
 /-- The token proving the CPU runs pyca/verified-garbage's P-256, which no
 proof here covers. -/
 opaque low.x86_64.p256_vg.P256 : Type
