@@ -165,6 +165,13 @@ def split_id(full_id):
     return "/".join([parts[0], "{lib}"] + parts[2:]), lib
 
 
+def split_swole(br, full_id):
+    """(operation, library) of a swole row ID, whose library may sit mid-ID
+    (`rustls-full-handshake-group/x25519/rind`), by admin/bench-report's
+    operations, else as split_id reads it."""
+    return br.operation_of(full_id) or split_id(full_id)
+
+
 def read_estimates(directory):
     """{full_id: ns} for every row criterion wrote under `directory`, as admin/bench-report reads them."""
     rows = {}
@@ -223,6 +230,40 @@ def check_checkout(name, commit, cwd):
         fail(f"variant {name}: {cwd} has uncommitted changes, which swole would time as {commit}")
 
 
+def timing_env(v):
+    """A variant's environment, less where it builds, which times nothing."""
+    return {k: val for k, val in v["env"].items() if k != "CARGO_TARGET_DIR"}
+
+
+def no_graviola(br, first, variants):
+    """Leaves Graviola's rows out of every swole variant where this CPU lacks a
+    feature Graviola requires, as admin/bench-report does: listing runs each
+    row of a bench once, and Graviola's would panic. rind-cpuid reads the CPU
+    in the first variant's checkout, under no variant's denials."""
+    env = dict(os.environ)
+    if "CARGO_TARGET_DIR" in first["env"]:
+        env["CARGO_TARGET_DIR"] = first["env"]["CARGO_TARGET_DIR"]
+    out = subprocess.run(
+        ["cargo", "run", "-q", "--release", "-p", "rind-cpuid"],
+        cwd=first["cwd"],
+        env=env,
+        capture_output=True,
+        text=True,
+    )
+    if out.returncode != 0:
+        fail(f"rind-cpuid failed in {first['cwd']}: {out.stderr.strip()}")
+    cpuid = json.loads(out.stdout)["cpuid"]
+    need = br.REQUIRED["graviola"].get(platform.machine(), [])
+    unknown = [f for f in need if f not in cpuid]
+    if unknown:
+        fail(f"rind-cpuid at {first['commit']} does not report {', '.join(unknown)}")
+    lacks = [f for f in need if not cpuid[f]]
+    if lacks:
+        print(f"== this CPU lacks {', '.join(lacks)}: leaving out Graviola's rows", flush=True)
+        for v in variants.values():
+            v["env"]["RIND_BENCH_NO_GRAVIOLA"] = "1"
+
+
 def cargo_args(args, v):
     """The Cargo arguments after `-p rind-bench` that select a swole variant's benches."""
     features = ["--features", args.features] if args.features else []
@@ -246,6 +287,7 @@ def read_swole(br, path):
 def cmd_rounds(args):
     br = bench_report()
     swole = args.swole
+    args.split = (lambda i: split_swole(br, i)) if swole else split_id
     if swole:
         if not os.access(swole, os.X_OK):
             fail(f"--swole {swole} is not an executable")
@@ -304,6 +346,10 @@ def cmd_rounds(args):
             fail(
                 f"{bv} and {av} are different commits with identical binaries: a shared target dir timed one against itself"
             )
+        # swole runs the base under each variant's environment, so a base
+        # control compares like with like only when the two agree.
+        if args.control_base and timing_env(variants[bv]) != timing_env(variants[av]):
+            fail(f"--control-base: {bv} and {av} time under different environments, which the base would run under too")
     controls = []
     for text in args.control_variant:
         ctl, sep, base = text.partition("=")
@@ -312,7 +358,11 @@ def cmd_rounds(args):
         c, b = variants[ctl], variants[base]
         if swole:
             same = [git(v["cwd"], "rev-parse", "HEAD") for v in (c, b)]
-            if same[0] != same[1] or c["benches"] != b["benches"] or c["env"] != b["env"] or c["filter"] != b["filter"]:
+            if same[0] != same[1] or (c["benches"], timing_env(c), c["filter"]) != (
+                b["benches"],
+                timing_env(b),
+                b["filter"],
+            ):
                 fail(
                     f"control {ctl} differs from {base}: the control must be {base}'s commit, benches, environment, and filter"
                 )
@@ -328,6 +378,7 @@ def cmd_rounds(args):
         # The benchmarks each variant times, by running its benches once
         # natively, built as `swole bench` builds them, so swole reuses the build.
         os.makedirs(os.path.join(out, "benchmarks"), exist_ok=True)
+        no_graviola(br, next(iter(variants.values())), variants)
         for v in variants.values():
             keep = re.compile(v["filter"]).search
             env = dict(os.environ, **v["env"])
@@ -335,6 +386,9 @@ def cmd_rounds(args):
             names = br.bench_names(["cargo"], env, cargo_args(args, v), match=keep, timed=True, cwd=v["cwd"])
             if not names:
                 fail(f"variant {v['name']}: the filter {v['filter']!r} matched no benchmark")
+            every = [n for n in names if br.EVERY_CPU.match(br.bench_id(n))]
+            if every:
+                fail(f"variant {v['name']}: {br.bench_id(every[0])} needs every logical CPU, but rounds pin one")
             v["benchmarks"] = os.path.join(out, "benchmarks", f"{v['name']}.txt")
             with open(v["benchmarks"], "w") as f:
                 f.writelines(f"{n}\n" for n in names)
@@ -438,7 +492,7 @@ def evaluate(rounds, b, a, args, controls):
         runs = rnd["runs"]
         mine = {}
         for full_id, ns in runs[av]["ns"].items():
-            split = split_id(full_id)
+            split = args.split(full_id)
             if split and split[1] == al:
                 mine[split[0]] = ns
         if ops is None:
@@ -505,7 +559,8 @@ def write_rounds_outputs(out, args, br, variants, compares, controls, rounds, st
         "cpu": cpu,
         "os": br.os_name(),
         "pin": args.pin,
-        "governor": governor(args.pin),
+        # swole may switch the core's governor while it times, and restores it.
+        "governor": None if "swole" in timer else governor(args.pin),
         "toolchain": toolchain(),
         **timer,
         "bound": args.bound,
@@ -558,7 +613,7 @@ def write_rounds_outputs(out, args, br, variants, compares, controls, rounds, st
                 per_id.setdefault(full_id, []).append(ns)
         results = []
         for full_id, values in sorted(per_id.items()):
-            op, lib = split_id(full_id) or (full_id, "?")
+            op, lib = args.split(full_id) or (full_id, "?")
             results.append(
                 {
                     "operation": op,

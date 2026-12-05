@@ -270,6 +270,11 @@ class Swole(unittest.TestCase):
         with self.assertRaises(SystemExit):
             self.ab.read_swole(self.br, path)
 
+    def test_places_a_library_mid_id(self):
+        split = self.ab.split_swole(self.br, "rustls-full-handshake-group/x25519/rind")
+        self.assertEqual(split, ("rustls-full-handshake-group/x25519/{lib}", "rind"))
+        self.assertEqual(self.ab.split_swole(self.br, "md5/aws-lc-rs/64B"), ("md5/{lib}/64B", "aws-lc-rs"))
+
     def test_a_moved_base_is_not_clean(self):
         def run(ns, base_ns):
             return {"noisy": False, "ns": {"md5/rind/64B": ns}, "base_ns": {"md5/rind/64B": base_ns}}
@@ -278,7 +283,7 @@ class Swole(unittest.TestCase):
             {"round": 1, "runs": {"a": run(100.0, 100.0), "b": run(80.0, 101.0)}},
             {"round": 2, "runs": {"a": run(100.0, 100.0), "b": run(80.0, 110.0)}},
         ]
-        args = argparse.Namespace(control_lib=None, control_base=True, bound=1.02)
+        args = argparse.Namespace(control_lib=None, control_base=True, bound=1.02, split=self.ab.split_id)
         (verdicts,) = self.ab.evaluate(rounds, ("b", "rind"), ("a", "rind"), args, []).values()
         self.assertEqual([v["clean"] for v in verdicts], [True, False])
         self.assertAlmostEqual(verdicts[1]["controls"]["base b/a"], 1.1)

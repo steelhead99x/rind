@@ -29,7 +29,10 @@ swole revision: `admin/hw/ab rounds --swole SWOLE --base REV` runs each
 variant's round as `swole bench REV` in that variant's clean checkout, on the
 benchmarks the filter matches, and with `--control-base` also requires REV's
 row, timed beside each variant, to stay within 1.02. Use the swole
-`flake.nix` pins (`nix build .#swole`, or `cargo install --locked --git
-https://github.com/kixel-ai/swole --rev <pin> cargo-swole`) and give each
-variant its own `CARGO_TARGET_DIR` with `--env`. Results go under
+`flake.nix` pins (`<path>/bin/swole` from `nix build .#swole --no-link
+--print-out-paths`, which leaves no `result` link in a timed checkout, or
+`cargo install --locked --git https://github.com/kixel-ai/swole --rev <pin>
+cargo-swole`) and give each variant its own `CARGO_TARGET_DIR` with `--env`.
+Rows that need every logical CPU are refused, since the rounds pin one, and
+Graviola's are left out where the CPU lacks what Graviola requires. Results go under
 `.tmp/hw/`, and the last lines printed are the next step.
