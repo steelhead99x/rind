@@ -4,6 +4,11 @@
 
 use core::fmt;
 
+// With `fips`, the approved services run in rind-fips's module, whose API is
+// rind's less what FIPS 140-3 does not approve.
+#[cfg(feature = "fips")]
+use rind_fips as rind;
+
 use crate::{digest, error, hkdf, rand};
 
 /// Renamed to [`Tag`].
@@ -150,6 +155,13 @@ impl Context {
     }
 
     /// Returns the tag of the message.
+    #[cfg_attr(
+        feature = "fips",
+        allow(
+            unused_mut,
+            reason = "rind's `sign` takes `&mut self`, the module's `self`"
+        )
+    )]
     pub fn sign(mut self) -> Tag {
         Tag::new(self.inner.sign().as_ref())
     }

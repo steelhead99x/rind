@@ -16,7 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- *(rind-rustls,rind-aws-lc-rs)* [**breaking**] drop the adapters' fips feature ([#1477](https://github.com/kixel-ai/rind/pull/1477))
+- *(rind-rustls,rind-aws-lc-rs)* [**breaking**] drop the adapters' fips feature ([#1477](https://github.com/kixel-ai/rind/pull/1477)); not in steelhead99x/rind, which keeps `fips`
 - *(rind-rustls)* seal and open multipath QUIC packets per path ([#1278](https://github.com/kixel-ai/rind/pull/1278))
 
 ### Other

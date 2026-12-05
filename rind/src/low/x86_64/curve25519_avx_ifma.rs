@@ -83,6 +83,7 @@ mod tests {
     #[test]
     fn x25519_matches_s2n_bignum() {
         let Some(avx_ifma) = Curve25519AvxIfma::check() else {
+            crate::test::skipped("needs Curve25519AvxIfma");
             return;
         };
         let mut rng = Rng(0x2551_9000_0000_0002);

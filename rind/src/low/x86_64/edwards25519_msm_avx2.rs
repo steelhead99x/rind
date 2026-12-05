@@ -1823,6 +1823,7 @@ mod tests {
     #[test]
     fn matches_generic() {
         let Some(token) = HaveAvx2::check() else {
+            crate::test::skipped("needs HaveAvx2");
             return;
         };
 
@@ -1860,6 +1861,7 @@ mod tests {
     #[test]
     fn base_odd_multiples() {
         if HaveAvx2::check().is_none() {
+            crate::test::skipped("needs HaveAvx2");
             return;
         }
 
@@ -1934,6 +1936,7 @@ mod tests {
     #[test]
     fn split_reduces() {
         if HaveAvx2::check().is_none() {
+            crate::test::skipped("needs HaveAvx2");
             return;
         }
 
@@ -1964,6 +1967,7 @@ mod tests {
     #[test]
     fn reduce_and_neg_keep_values() {
         if HaveAvx2::check().is_none() {
+            crate::test::skipped("needs HaveAvx2");
             return;
         }
 

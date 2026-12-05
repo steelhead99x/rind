@@ -7,12 +7,14 @@ set_option linter.unusedVariables false
 /-!
 # The separate ChaCha20 and Poly1305 passes on x86_64
 
-CPUs with neither `HaveIfmaForVgChaCha20Poly1305` nor `HaveSse41` run
+CPUs with neither `HaveVgChaCha20Poly1305` nor `HaveSse41` run
 `low::generic::chacha20poly1305`, which ciphers with `ChaCha20::cipher` and
-authenticates with Graviola's scalar Poly1305. `cipher_short_spec` records the
-block counter the 32-byte Poly1305 key leaves, and `cipher_all_spec` covers
-the message. The theorems take correctness of the scalar Poly1305 calls as
-the hypothesis `Poly1305Mac` and therefore do not earn a ✓.
+authenticates with `low::generic::poly1305`: Graviola's scalar Poly1305, with
+runs of eight or more whole blocks hashed two at a time in `poly1305_sse2`'s
+SSE2 lanes. `cipher_short_spec` records the block counter the 32-byte Poly1305
+key leaves, and `cipher_all_spec` covers the message. The theorems take
+correctness of the Poly1305 calls, lanes included, as the hypothesis
+`Poly1305Mac` and therefore do not earn a ✓.
 `seals_separate` and `opens_separate` are `Seals` and `Opens`, so the AEAD
 API, XChaCha included, applies on those CPUs.
 -/
@@ -143,7 +145,7 @@ theorem macRun_ok (key : Std.Array U8 32#usize) (aad padA data padC lenA lenC ou
   unfold macRun
   simp only [Aeneas.Std.bind_assoc]
 
-/-- The scalar Poly1305 calls compute RFC 8439's MAC when fed the padding and
+/-- The Poly1305 calls, scalar and `poly1305_sse2`'s lanes alike, compute RFC 8439's MAC when fed the padding and
 length blocks the glue builds. The glue never concatenates that buffer.
 The hypothesis includes successful completion of the translated calls,
 including the debug checks in `mul`. -/
@@ -408,7 +410,7 @@ def RunsSeparateSeal (len : Nat) : Prop :=
     (¬ (va.isSome ∨ vb.isSome) → vs.isSome → LinuxBuild) ∧
     low.x86_64.cpu.HaveSse41.check = ok none ∧
     (∀ l : Usize, l.val = len →
-      low.x86_64.cpu.HaveIfmaForVgChaCha20Poly1305.check_seal l = ok none)
+      low.x86_64.cpu.HaveVgChaCha20Poly1305.check_seal l = ok none)
 
 /-- As `RunsSeparateSeal`, for an open, which also reads `assert_held` to
 compare tags. -/
@@ -424,7 +426,7 @@ def RunsSeparateOpen (len : Nat) : Prop :=
     (¬ (va.isSome ∨ vb.isSome) → vs.isSome → LinuxBuild) ∧
     low.x86_64.cpu.HaveSse41.check = ok none ∧
     (∀ l : Usize, l.val = len →
-      low.x86_64.cpu.HaveIfmaForVgChaCha20Poly1305.check_open l = ok none)
+      low.x86_64.cpu.HaveVgChaCha20Poly1305.check_open l = ok none)
 
 theorem separate_seal_spec
     (hu : ∃ s, low.x86_64.chacha20.VgState.uninit = ok s)

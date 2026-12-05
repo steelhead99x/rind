@@ -5122,6 +5122,8 @@ dependencies = [
  "p521 0.14.0",
  "proptest",
  "rind",
+ "rind-aws-lc-rs",
+ "rind-fips",
  "serde",
  "serde_json",
  "sha2 0.11.1",
@@ -5171,7 +5173,6 @@ dependencies = [
  "p256 0.14.0",
  "p384 0.14.0",
  "p521 0.14.0",
- "proptest",
  "rind",
  "rind-jsonwebtoken",
  "rind-rustls",
@@ -5181,8 +5182,6 @@ dependencies = [
  "rustls",
  "rustls-graviola",
  "rustls-openssl",
- "serde",
- "serde_json",
  "sha1",
  "sha2 0.11.1",
  "sha3 0.12.0",
@@ -5199,6 +5198,9 @@ dependencies = [
 [[package]]
 name = "rind-cpuid"
 version = "0.1.0"
+dependencies = [
+ "libc",
+]
 
 [[package]]
 name = "rind-dart"
@@ -5381,7 +5383,7 @@ dependencies = [
 
 [[package]]
 name = "rind-openssl"
-version = "3.0.0"
+version = "3.0.1"
 dependencies = [
  "crabgrind 0.4.0",
  "openssl-sys",
@@ -5392,7 +5394,7 @@ dependencies = [
 
 [[package]]
 name = "rind-python"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "pyo3",
  "rind",
@@ -5454,6 +5456,7 @@ dependencies = [
  "hyper-rustls",
  "hyper-util",
  "rind",
+ "rind-fips",
  "rustls",
  "rustls-pki-types",
  "tokio",

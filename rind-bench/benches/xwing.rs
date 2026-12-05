@@ -1,7 +1,13 @@
+#[cfg(target_arch = "xtensa")]
+fn main() {}
+
+#[cfg(not(target_arch = "xtensa"))]
 mod common;
 
+#[cfg(not(target_arch = "xtensa"))]
 use std::hint::black_box;
 
+#[cfg(not(target_arch = "xtensa"))]
 use common::{Dit, dit};
 
 // X-Wing (draft-connolly-cfrg-xwing-kem), the X25519 and ML-KEM-768 hybrid.
@@ -15,6 +21,7 @@ use common::{Dit, dit};
 // encapsulates; decaps parses a received ciphertext and decapsulates with a
 // key loaded once, as each library keeps it.
 
+#[cfg(not(target_arch = "xtensa"))]
 fn libcrux_keypair() -> (libcrux_kem::PrivateKey, libcrux_kem::PublicKey) {
     libcrux_kem::key_gen(
         libcrux_kem::Algorithm::XWingKemDraft06,
@@ -24,6 +31,7 @@ fn libcrux_keypair() -> (libcrux_kem::PrivateKey, libcrux_kem::PublicKey) {
 }
 
 /// Each library decapsulates what the others encapsulate to its key.
+#[cfg(not(target_arch = "xtensa"))]
 fn agree() {
     use rind::kem::*;
     use x_wing::{Decapsulate, Decapsulator, KeyExport};
@@ -55,11 +63,13 @@ fn agree() {
     );
 }
 
+#[cfg(not(target_arch = "xtensa"))]
 fn rind_agreed() -> Dit<()> {
     agree();
     dit()
 }
 
+#[cfg(not(target_arch = "xtensa"))]
 mod xwing_keygen {
     use swole::bench;
 
@@ -85,6 +95,7 @@ mod xwing_keygen {
     }
 }
 
+#[cfg(not(target_arch = "xtensa"))]
 mod xwing_encaps {
     use swole::bench;
 
@@ -133,6 +144,7 @@ mod xwing_encaps {
     }
 }
 
+#[cfg(not(target_arch = "xtensa"))]
 mod xwing_decaps {
     use swole::bench;
 
@@ -189,6 +201,7 @@ mod xwing_decaps {
     }
 }
 
+#[cfg(not(target_arch = "xtensa"))]
 fn main() {
     swole::main();
 }

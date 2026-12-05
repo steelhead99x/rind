@@ -22,6 +22,24 @@ impl ours::aead::NonceSequence for Counter {
     }
 }
 
+/// `mut_fill`, which only `dev-tests-only` adds, fills as `fill` does.
+#[cfg(feature = "dev-tests-only")]
+#[test]
+fn mut_fill_fills_like_fill() {
+    use ours::rand::SecureRandom;
+
+    let mut rng = ours::rand::SystemRandom::new();
+    let mut a = [0u8; 32];
+    let mut b = [0u8; 32];
+    rng.mut_fill(&mut a).unwrap();
+    rng.fill(&mut b).unwrap();
+    // Each is all zero with probability 2^-256, and the two are equal with
+    // the same.
+    assert_ne!(a, [0u8; 32]);
+    assert_ne!(b, [0u8; 32]);
+    assert_ne!(a, b);
+}
+
 #[test]
 fn nonces_convert_as_aws_lc_rs_does() {
     let bytes = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
@@ -72,10 +90,15 @@ fn aead_keys_report_what_they_were_made_for() {
             &key,
         )
         .unwrap();
-        let sealing = sealing.unwrap();
-        assert_eq!(sealing.algorithm(), &ours::aead::AES_128_GCM);
-        debug_eq!(sealing.tls_protocol_id(), reference.tls_protocol_id());
-        debug_eq!(sealing, reference);
+        // With `fips` the module seals only TLS 1.3 records (tests/fips.rs).
+        if cfg!(feature = "fips") && version == ours::aead::TlsProtocolId::TLS12 {
+            assert!(sealing.is_err());
+        } else {
+            let sealing = sealing.unwrap();
+            assert_eq!(sealing.algorithm(), &ours::aead::AES_128_GCM);
+            debug_eq!(sealing.tls_protocol_id(), reference.tls_protocol_id());
+            debug_eq!(sealing, reference);
+        }
 
         let opening =
             ours::aead::TlsRecordOpeningKey::new(&ours::aead::AES_128_GCM, version, &key).unwrap();
@@ -214,14 +237,10 @@ fn kem_keys_report_their_algorithm() {
     }
 }
 
-/// rind has no validated FIPS module, so FIPS mode fails as in aws-lc-rs's
-/// non-FIPS build. aws-lc-rs's own build seeds from CPU jitter, and says so;
-/// rind seeds from the OS, and refuses as aws-lc-rs does when jitter entropy
-/// is off.
+/// aws-lc-rs's own build seeds from CPU jitter, and says so; rind seeds from
+/// the OS, and refuses as aws-lc-rs does when jitter entropy is off.
 #[test]
-fn fips_is_refused() {
-    assert_eq!(ours::try_fips_mode(), theirs::try_fips_mode());
-    assert_eq!(ours::fips_version(), theirs::fips_version());
+fn fips_entropy_is_refused() {
     assert_eq!(
         ours::try_fips_cpu_jitter_entropy(),
         Err("FIPS CPU Jitter Entropy not enabled!")

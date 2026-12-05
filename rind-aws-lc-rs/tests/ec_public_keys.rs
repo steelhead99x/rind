@@ -618,7 +618,7 @@ fn wycheproof_ecdh_matches_aws_lc() {
     ] {
         let json = std::fs::read_to_string(format!("{dir}{file}")).unwrap();
         let json: serde_json::Value = serde_json::from_str(&json).unwrap();
-        let mut count = 0;
+        let (mut count, mut skipped) = (0, 0);
         for test in json["testGroups"]
             .as_array()
             .unwrap()
@@ -634,6 +634,7 @@ fn wycheproof_ecdh_matches_aws_lc() {
             // carry a sign byte: the curve's length is what both load.
             let significant = &private[private.iter().take_while(|&&b| b == 0).count()..];
             let Some(zeros) = curve.field.checked_sub(significant.len()) else {
+                skipped += 1;
                 continue;
             };
             let private = [&vec![0; zeros][..], significant].concat();
@@ -645,6 +646,18 @@ fn wycheproof_ecdh_matches_aws_lc() {
             }
             count += 1;
         }
+        // Every test in the file either ran or was skipped for the stated
+        // reason, as TESTING.md asks of each Wycheproof reader.
+        assert_eq!(
+            Some(count + skipped),
+            json["numberOfTests"].as_u64(),
+            "{file}: ran {count}, skipped {skipped}"
+        );
         assert!(count > 100, "{file} ran {count} tests");
+        if skipped > 0 {
+            println!(
+                "skipped: {skipped} of {file}'s tests, whose scalar is longer than the curve's field"
+            );
+        }
     }
 }

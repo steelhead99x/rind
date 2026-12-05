@@ -58,7 +58,7 @@ final class Argon2Params {
 /// Deriving takes as long and as much memory as its [Argon2Params] ask, so
 /// run it off the UI isolate, as with `Isolate.run`. The lanes are filled one
 /// after another, on the calling thread.
-final class Argon2Secret extends _Handle {
+final class Argon2Secret extends Handle {
   /// Keeps a copy of [password], which may be any length below 2^32 bytes.
   Argon2Secret(Uint8List password)
     : super(
@@ -85,7 +85,7 @@ final class Argon2Secret extends _Handle {
       return nativeCopy(Uint8List(length), (out) {
         check(
           _argon2Derive(
-            _pointer,
+            pointer,
             params.memoryKib,
             params.passes,
             params.lanes,
@@ -114,7 +114,7 @@ final class Argon2Secret extends _Handle {
       nativeCopy(previouslyDerived, (previous) {
         check(
           _argon2Verify(
-            _pointer,
+            pointer,
             params.memoryKib,
             params.passes,
             params.lanes,

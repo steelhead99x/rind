@@ -36,10 +36,20 @@ fn upper_vector_state_left_clean() {
 
     let xgetbv1 = __cpuid_count(0xd, 1).eax & 4 != 0;
     if !std::arch::is_x86_feature_detected!("avx") || !xgetbv1 {
+        std::io::Write::write_all(
+            &mut std::io::stdout(),
+            b"skipped: upper_vector_state_left_clean: needs avx and XINUSE\n",
+        )
+        .unwrap();
         return;
     }
     vzeroupper();
     if dirty() {
+        std::io::Write::write_all(
+            &mut std::io::stdout(),
+            b"skipped: upper_vector_state_left_clean: vzeroupper leaves XINUSE[2] set here\n",
+        )
+        .unwrap();
         return;
     }
 

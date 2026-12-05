@@ -1,6 +1,6 @@
 [package]
 name = "rind-openssl"
-version = "3.0.0"
+version = "3.0.1"
 edition = "2024"
 repository = "https://github.com/kixel-ai/rind"
 license = "Apache-2.0 OR ISC OR MIT-0"

@@ -25,17 +25,21 @@
 //! Without `full`, a vector
 //! file of more than `SAMPLE` cases runs every k-th, and the slowest specs
 //! run a sample of their own, as `cases` says of each; with it, every vector
-//! the filters in `cases` admit runs.
+//! the filters in `cases` admit runs. Each Wycheproof file fails unless each
+//! of its `numberOfTests` ran or was skipped, sampled out or filtered with its
+//! reason, which the section's report lists.
 
 mod cases;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::io::{BufRead, BufReader, BufWriter, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, ChildStdout, Command, ExitCode, Stdio};
 use std::sync::Mutex;
 use std::time::Instant;
+
+use serde_json::Value;
 
 /// The most cases a vector file runs without `full`.
 pub const SAMPLE: usize = 400;
@@ -279,13 +283,93 @@ pub struct Run {
     /// that silently skips a whole file fails the run.
     sources: BTreeMap<String, usize>,
     source: Option<String>,
+    /// The Wycheproof file whose tests are being asked, if any.
+    tally: Option<Tally>,
+    /// What each Wycheproof file ran and skipped, and why.
+    skips: Vec<String>,
+}
+
+/// A Wycheproof file's tests, each run or skipped once, with its reason.
+struct Tally {
+    file: String,
+    tests: usize,
+    ran: BTreeSet<u64>,
+    skipped: BTreeMap<u64, &'static str>,
 }
 
 impl Run {
     /// Names the source the vector cases asked from here on come from.
     pub fn source(&mut self, name: &str) {
+        self.close_tally();
         self.sources.entry(name.to_owned()).or_default();
         self.source = Some(name.to_owned());
+    }
+
+    /// Names the Wycheproof file of `tests` tests whose cases are asked from
+    /// here on, each of which must be run or skipped before the next source.
+    pub fn wycheproof(&mut self, file: &str, tests: usize) {
+        self.source(file);
+        self.tally = Some(Tally {
+            file: file.to_owned(),
+            tests,
+            ran: BTreeSet::new(),
+            skipped: BTreeMap::new(),
+        });
+    }
+
+    fn tally(&mut self) -> &mut Tally {
+        self.tally
+            .as_mut()
+            .expect("spec-tests: a Wycheproof test outside its file")
+    }
+
+    /// Counts the Wycheproof test `t` as run.
+    pub fn ran(&mut self, t: &Value) {
+        let id = t["tcId"].as_u64().unwrap();
+        self.tally().ran.insert(id);
+    }
+
+    /// Counts the Wycheproof test `t` as skipped, for `why`.
+    pub fn skip(&mut self, t: &Value, why: &'static str) {
+        let id = t["tcId"].as_u64().unwrap();
+        self.tally().skipped.insert(id, why);
+    }
+
+    /// Fails unless the open Wycheproof file's tests were each run or
+    /// skipped, and only one of the two, and reports its skips.
+    fn close_tally(&mut self) {
+        let Some(tally) = self.tally.take() else {
+            return;
+        };
+        let mut why: BTreeMap<&str, usize> = BTreeMap::new();
+        for reason in tally.skipped.values() {
+            *why.entry(reason).or_default() += 1;
+        }
+        let why: Vec<_> = why.iter().map(|(w, n)| format!("{n} {w}")).collect();
+        self.skips.push(format!(
+            "{}: ran {}, skipped {}{}",
+            tally.file,
+            tally.ran.len(),
+            tally.skipped.len(),
+            match why.is_empty() {
+                true => String::new(),
+                false => format!(" ({})", why.join(", ")),
+            }
+        ));
+        let both = tally
+            .ran
+            .iter()
+            .filter(|id| tally.skipped.contains_key(id))
+            .count();
+        if both > 0 || tally.ran.len() + tally.skipped.len() != tally.tests {
+            self.failures.push(format!(
+                "{}: ran {} and skipped {} ({both} both) of its {} tests",
+                tally.file,
+                tally.ran.len(),
+                tally.skipped.len(),
+                tally.tests
+            ));
+        }
     }
 
     /// Asks the server `words` and checks its answer is `want`.
@@ -435,6 +519,7 @@ struct Report {
     times: BTreeMap<String, f64>,
     failures: Vec<String>,
     sources: BTreeMap<String, usize>,
+    skips: Vec<String>,
     took: f64,
 }
 
@@ -534,6 +619,7 @@ fn main() -> ExitCode {
                                     times: BTreeMap::new(),
                                     failures: vec![format!("{name}: {e}")],
                                     sources: BTreeMap::new(),
+                                    skips: Vec::new(),
                                     took: 0.0,
                                 };
                                 done.push((i, *name, report));
@@ -551,18 +637,25 @@ fn main() -> ExitCode {
                             failures: Vec::new(),
                             sources: BTreeMap::new(),
                             source: None,
+                            tally: None,
+                            skips: Vec::new(),
                         };
                         let start = Instant::now();
                         // A panic, such as a request the server cannot
                         // parse, fails the section but keeps what it found.
-                        if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                        let panicked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                             section(&mut run)
                         }))
-                        .is_err()
-                        {
+                        .is_err();
+                        if panicked {
                             run.failures.push(format!("{name}: the section panicked"));
                         }
                         let took = start.elapsed().as_secs_f64();
+                        // A panic left its file part asked.
+                        if panicked {
+                            run.tally = None;
+                        }
+                        run.close_tally();
                         let mut failures = run.failures;
                         if run.counts.is_empty() && run.sources.is_empty() {
                             failures.push(format!("{name}: the section ran nothing"));
@@ -591,6 +684,7 @@ fn main() -> ExitCode {
                             times: run.times,
                             failures,
                             sources: run.sources,
+                            skips: run.skips,
                             took,
                         };
                         done.push((i, *name, report));
@@ -616,6 +710,9 @@ fn main() -> ExitCode {
     let mut ok = true;
     for (_, name, report) in reports {
         println!("spec-tests: {name} took {:.1}s", report.took);
+        for skip in report.skips {
+            println!("spec-tests:   {skip}");
+        }
         for (k, [v, r]) in report.counts {
             let e = counts.entry(k).or_default();
             e[0] += v;
