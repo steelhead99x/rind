@@ -252,16 +252,23 @@ fn round_trips() {
     for suite in SUITES {
         let server = ServerKey::generate(suite).unwrap();
         let public_key = PublicKey::new(suite, server.public_key().as_ref()).unwrap();
-        let (blinds, blinded) = blind_batch(suite, 3);
-        let (evaluated, proof) = server.blind_evaluate(&blinded).unwrap();
-        let outputs =
-            Blind::finalize_batch(blinds, evaluated.as_ref(), proof.as_ref(), &public_key).unwrap();
-        for (i, output) in outputs.iter().enumerate() {
-            let direct = server.evaluate(format!("input {i}").as_bytes()).unwrap();
-            assert_eq!(
-                ct::into_public(output.0.clone()).as_ref(),
-                ct::into_public(direct.0.clone()).as_ref()
-            );
+        // Miri, which spends hours here, runs only the single blind. A batch
+        // runs the same generic code once per element, and the single blind
+        // still reaches each suite's arithmetic, sums, key and blind layouts,
+        // and drops, which the native runs check batched too.
+        if !cfg!(miri) {
+            let (blinds, blinded) = blind_batch(suite, 3);
+            let (evaluated, proof) = server.blind_evaluate(&blinded).unwrap();
+            let outputs =
+                Blind::finalize_batch(blinds, evaluated.as_ref(), proof.as_ref(), &public_key)
+                    .unwrap();
+            for (i, output) in outputs.iter().enumerate() {
+                let direct = server.evaluate(format!("input {i}").as_bytes()).unwrap();
+                assert_eq!(
+                    ct::into_public(output.0.clone()).as_ref(),
+                    ct::into_public(direct.0.clone()).as_ref()
+                );
+            }
         }
 
         let (blind, blinded) = Blind::new(suite, b"single").unwrap();

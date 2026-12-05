@@ -4,7 +4,7 @@
 
 `mid::slhdsa::tests::acvp_sig_gen` finishes well inside nextest's 900-second default timeout on hosted `build (ubuntu-latest, stable)` (and every other debug CI leg) without dropping ACVP vectors or raising nextest's bound.
 
-Non-goal: changing Miri test scope (tracked in [voprf-miri-scope](/quest/m0/nightly-green/voprf-miri-scope.md)).
+Non-goal: changing Miri test scope.
 
 ## Plan
 
