@@ -94,17 +94,22 @@ impl Exchange {
         if secretlen.is_null() {
             return Err(Failure::invalid("no length to write"));
         }
-        let len = key.curve.scalar_len();
+        let mut len = key.curve.scalar_len();
         if !secret.is_null() {
-            if outlen < len {
-                return Err(Failure::invalid("the output buffer is too small"));
+            // A short buffer takes the secret's first `outlen` bytes, as the
+            // default provider's does, and an empty one fails, as its does.
+            len = len.min(outlen);
+            if len == 0 {
+                return Err(Failure::invalid("the output buffer is empty"));
             }
             let shared = private.agree(key.curve)?.agree(peer.point())?;
-            let shared = shared.as_ref();
-            debug_assert_eq!(shared.len(), len);
+            let shared = shared
+                .as_ref()
+                .get(..len)
+                .ok_or_else(|| Failure::invalid("the shared secret is shorter than the curve"))?;
             // SAFETY: OpenSSL passes `outlen` writable bytes at `secret`,
-            // and the secret is `len`.
-            unsafe { core::ptr::copy_nonoverlapping(shared.as_ptr(), secret, shared.len()) };
+            // and `len` is at most `outlen`.
+            unsafe { core::ptr::copy_nonoverlapping(shared.as_ptr(), secret, len) };
         }
         // SAFETY: OpenSSL passes a length to write.
         unsafe { *secretlen = len };

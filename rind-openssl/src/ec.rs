@@ -105,14 +105,20 @@ impl Curve {
     /// The curve OpenSSL's `group` names, by its short name (`prime256v1`),
     /// its NIST name (`P-256`), a name it also takes (`NIST P-256`), or its
     /// OID. Another is `None`.
+    ///
+    /// As OpenSSL's `ossl_ec_curve_name2nid` does, the NIST names match
+    /// exactly and the short names in any case.
     pub(crate) fn from_name(name: &[u8]) -> Option<Self> {
         Some(match name {
-            b"prime256v1" | b"secp256r1" | b"P-256" | b"NIST P-256" | b"1.2.840.10045.3.1.7" => {
-                Self::P256
-            }
-            b"secp384r1" | b"P-384" | b"NIST P-384" | b"1.3.132.0.34" => Self::P384,
-            b"secp521r1" | b"P-521" | b"NIST P-521" | b"1.3.132.0.35" => Self::P521,
-            _ => return None,
+            b"P-256" | b"NIST P-256" | b"1.2.840.10045.3.1.7" => Self::P256,
+            b"P-384" | b"NIST P-384" | b"1.3.132.0.34" => Self::P384,
+            b"P-521" | b"NIST P-521" | b"1.3.132.0.35" => Self::P521,
+            _ => match name.to_ascii_lowercase().as_slice() {
+                b"prime256v1" | b"secp256r1" => Self::P256,
+                b"secp384r1" => Self::P384,
+                b"secp521r1" => Self::P521,
+                _ => return None,
+            },
         })
     }
 
@@ -1411,10 +1417,19 @@ mod tests {
             (b"secp384r1", Curve::P384),
             (b"NIST P-521", Curve::P521),
             (b"1.3.132.0.35", Curve::P521),
+            (b"PRIME256V1", Curve::P256),
+            (b"SecP384R1", Curve::P384),
         ] {
             assert_eq!(Curve::from_name(name), Some(curve));
         }
-        for name in [&b"secp256k1"[..], b"brainpoolP256r1", b"", b"p-256"] {
+        // OpenSSL matches the NIST names exactly.
+        for name in [
+            &b"secp256k1"[..],
+            b"brainpoolP256r1",
+            b"",
+            b"p-256",
+            b"nist p-384",
+        ] {
             assert_eq!(Curve::from_name(name), None);
         }
     }

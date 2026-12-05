@@ -64,7 +64,7 @@ activate = 1
 ec = 1
 ```
 
-Anything but `1`, `0`, or no `ec` line fails the provider's start with an error naming the value.
+`ec` takes the spellings OpenSSL 3.5's `activate` does: `1`, `yes`, `true`, or `on` turns the curves on, and `0`, `no`, `false`, `off`, or no `ec` line leaves them off, each word in lower or upper case. Anything else fails the provider's start with an error naming the value.
 
 ## What rind cannot back
 
@@ -86,6 +86,7 @@ Anything but `1`, `0`, or no `ec` line fails the provider's start with an error 
 - So does an ML-KEM or ML-DSA private key that fails FIPS 203's or FIPS 204's checks, or whose seed and expanded form disagree, with a `key rejected` error, for the same reason. The default provider refuses such a key when it is loaded or decoded instead.
 - An Ed25519 public key of small order verifies no signature, as rind refuses such keys.
 - With `ec = 1`, ECDSA signs with the curve's own digest, SHA-256, SHA-384, and SHA-512 for P-256, P-384, and P-521, and takes no other: a signature with a different digest fails rather than changes what it signs. Verifying takes SHA-256, SHA-384, and SHA-512 on each curve.
+- With `ec = 1`, a key's `default-digest` is its curve's own digest, `SHA2-256`, `SHA2-384`, or `SHA2-512`, where the default provider gives `SHA256` on every curve, since rind refuses to sign P-384 and P-521 over SHA-256. So what signs with the key's default digest, such as Node.js's `crypto.sign(null, ...)` or `openssl pkeyutl -sign -rawin` with no `-digest`, signs P-384 over SHA-384 and P-521 over SHA-512, and a verifier that assumes SHA-256 there refuses the signature.
 - With `ec = 1`, the provider hashes the message as OpenSSL gives it, so a message of any length costs a constant amount of memory, and the digest cannot change once the message has begun.
 - With `ec = 1`, importing a private key costs a public-key computation, as rind checks the two halves agree.
 - It wipes every key it holds, and the key bytes it gives OpenSSL to move a key between providers, once it is done with them, as OpenSSL's own providers do.

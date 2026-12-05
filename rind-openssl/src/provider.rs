@@ -343,9 +343,11 @@ pub(crate) unsafe fn init(
     1
 }
 
-/// The flag `name` the provider's configuration section sets: `1` for on, `0`
-/// or no such line for off, and anything else an error, since a misspelled
-/// switch left off would read as a working one.
+/// The flag `name` the provider's configuration section sets, in the
+/// spellings OpenSSL 3.5's own `activate` takes: `1`, `yes`, `true`, or `on`
+/// for on, `0`, `no`, `false`, `off`, or no such line for off, each word in
+/// lower or upper case. Anything else is an error, since a misspelled switch
+/// left off would read as a working one.
 ///
 /// OpenSSL hands the section's lines it does not use itself to the provider
 /// through the core, as strings.
@@ -379,10 +381,10 @@ fn config_flag(
     // SAFETY: the core points at a C string that lives as long as the
     // provider's configuration.
     match unsafe { CStr::from_ptr(value) }.to_bytes() {
-        b"1" => Ok(true),
-        b"0" => Ok(false),
+        b"1" | b"yes" | b"YES" | b"true" | b"TRUE" | b"on" | b"ON" => Ok(true),
+        b"0" | b"no" | b"NO" | b"false" | b"FALSE" | b"off" | b"OFF" => Ok(false),
         other => Err(format!(
-            "{name:?} must be 0 or 1 in the rind section, not {:?}",
+            "{name:?} must be 1, yes, true, or on, or 0, no, false, or off, in the rind section, not {:?}",
             String::from_utf8_lossy(other)
         )),
     }

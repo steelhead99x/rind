@@ -255,6 +255,18 @@ impl Context {
         peer: &Key,
         propq: *const c_char,
     ) -> Result<(Vec<u8>, String), String> {
+        self.derive_into(key, peer, propq, None)
+    }
+
+    /// Agrees as `derive` does, into a buffer of `outlen` bytes if given,
+    /// or of the length OpenSSL first reports.
+    fn derive_into(
+        &self,
+        key: &Key,
+        peer: &Key,
+        propq: *const c_char,
+        outlen: Option<usize>,
+    ) -> Result<(Vec<u8>, String), String> {
         unsafe {
             let ctx = non_null(EVP_PKEY_CTX_new_from_pkey(self.0, key.0, propq));
             let result = (|| {
@@ -265,7 +277,8 @@ impl Context {
                 if EVP_PKEY_derive(ctx, null_mut(), &mut len) != 1 {
                     return Err(errors());
                 }
-                let mut secret = vec![0; len];
+                let mut secret = vec![0; outlen.unwrap_or(len)];
+                len = secret.len();
                 if EVP_PKEY_derive(ctx, secret.as_mut_ptr(), &mut len) != 1 {
                     return Err(errors());
                 }
@@ -360,7 +373,16 @@ impl Drop for Key {
 
 #[test]
 fn ec_is_registered_only_by_the_config() {
-    for (extra, provider) in [("", "default"), ("ec = 0", "default"), ("ec = 1", "rind")] {
+    // The spellings OpenSSL 3.5's own `activate` takes.
+    for (extra, provider) in [
+        ("", "default"),
+        ("ec = 0", "default"),
+        ("ec = off", "default"),
+        ("ec = FALSE", "default"),
+        ("ec = 1", "rind"),
+        ("ec = yes", "rind"),
+        ("ec = ON", "rind"),
+    ] {
         let ctx = Context::try_new(extra).unwrap();
         assert_eq!(
             ctx.generate("prime256v1", c"").unwrap().provider(),
@@ -385,7 +407,7 @@ fn ec_is_registered_only_by_the_config() {
 #[test]
 fn a_misspelled_switch_stops_rind_loading() {
     // OpenSSL either fails its configuration or carries on without rind.
-    for extra in ["ec = yes", "ec = 2", "ec ="] {
+    for extra in ["ec = Yes", "ec = 2", "ec = enabled", "ec ="] {
         if let Ok(ctx) = Context::try_new(extra) {
             let key = ctx.generate("prime256v1", c"").unwrap();
             assert_eq!(key.provider(), "default", "{extra:?}");
@@ -624,6 +646,52 @@ fn ecdh_agrees_with_the_default_provider() {
         ctx.generate("secp384r1", c"").unwrap(),
     );
     assert!(ctx.derive(&p256, &p384, null()).is_err());
+}
+
+#[test]
+fn curve_names_match_as_the_default_providers_do() {
+    let ctx = Context::new();
+    for name in [
+        "prime256v1",
+        "PRIME256V1",
+        "SecP384R1",
+        "SECP521R1",
+        "P-256",
+        "p-256",
+        "P-521",
+        "p-521",
+        "secp256k1x",
+    ] {
+        let default = ctx.generate(name, DEFAULT).is_ok();
+        let rind = ctx.generate(name, RIND);
+        assert_eq!(rind.is_ok(), default, "{name}: {rind:?}");
+        if let Ok(key) = rind {
+            assert_eq!(key.provider(), "rind", "{name}");
+        }
+    }
+}
+
+#[test]
+fn ecdh_truncates_a_short_buffer_as_the_default_provider_does() {
+    let ctx = Context::new();
+    for curve in CURVES {
+        let a = ctx.generate(curve, c"").unwrap();
+        let b = ctx.generate(curve, DEFAULT).unwrap();
+        let (full, _) = ctx.derive(&b, &a, DEFAULT.as_ptr()).unwrap();
+        for outlen in [0, 1, full.len() - 1, full.len(), full.len() + 1] {
+            let reference = ctx.derive_into(&b, &a, DEFAULT.as_ptr(), Some(outlen));
+            let rind = ctx.derive_into(&a, &b, null(), Some(outlen));
+            match (reference, rind) {
+                (Ok((reference, default)), Ok((rind, provider))) => {
+                    assert_eq!((default.as_str(), provider.as_str()), ("default", "rind"));
+                    assert_eq!(rind, reference, "{curve} {outlen}");
+                    assert_eq!(rind, full[..outlen.min(full.len())], "{curve} {outlen}");
+                }
+                (Err(_), Err(_)) => assert_eq!(outlen, 0, "{curve}"),
+                (reference, rind) => panic!("{curve} {outlen}: {reference:?} {rind:?}"),
+            }
+        }
+    }
 }
 
 /// The Wycheproof vector file `name`.

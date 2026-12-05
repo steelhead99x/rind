@@ -1433,13 +1433,19 @@ fn ec_derive(
             let expected = PrivateKey::from_scalar(curve.agreement(), &scalar)
                 .unwrap()
                 .agree(&peer);
+            // A short buffer takes the secret's first bytes, as OpenSSL's
+            // default provider does, and an empty one fails.
             if let (true, Ok(expected)) = (ok, &expected) {
-                assert_eq!(&secret[..len], expected.as_ref());
+                assert_eq!(len, secret.len().min(curve.len()));
+                assert_eq!(&secret[..len], &expected.as_ref()[..len]);
+            }
+            if secret.is_empty() {
+                assert!(!ok);
             }
             // The provider also takes the compressed points OpenSSL does,
             // which rind's one-shot `agree` refuses, so only an uncompressed
             // peer must be refused alike.
-            if secret.len() >= curve.len() && peer.first() == Some(&4) {
+            if !secret.is_empty() && peer.first() == Some(&4) {
                 assert_eq!(ok, expected.is_ok());
             }
         }
