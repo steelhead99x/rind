@@ -18,14 +18,22 @@
 # skipped check report a pass.
 set -euo pipefail
 
-for arg; do
+jobs='^-?[0-9]+$'
+args=("$@")
+for ((i = 0; i < ${#args[@]}; i++)); do
+    arg=${args[i]}
     case "$arg" in
-        --allow-dirty | --offline | --frozen | -v | -vv | --verbose | -q | --quiet | -j | --jobs | --jobs=* | -j[0-9]* | [0-9]*) ;;
-        *)
-            echo "error: sh/package-preflight.sh does not pass $arg to cargo package" >&2
-            exit 2
+        --allow-dirty | --offline | --frozen | -v | -vv | --verbose | -q | --quiet) continue ;;
+        # Cargo takes a negative count as CPUs to leave free.
+        -j | --jobs)
+            [[ "${args[++i]:-}" =~ $jobs ]] && continue
+            arg+=" ${args[i]:-}"
             ;;
+        --jobs=*) [[ "${arg#--jobs=}" =~ $jobs ]] && continue ;;
+        -j*) [[ "${arg#-j}" =~ $jobs ]] && continue ;;
     esac
+    echo "error: sh/package-preflight.sh does not pass $arg to cargo package" >&2
+    exit 2
 done
 
 cargo=${CARGO:-cargo}

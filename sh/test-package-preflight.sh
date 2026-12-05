@@ -81,7 +81,7 @@ preflight() {
     git add -A
     git -c user.name=Test -c user.email=test@example.com -c core.hooksPath=.git/hooks \
         commit -qm "$1 lock" --no-gpg-sign --allow-empty
-    output=$(bash "$script" --offline 2>&1)
+    output=$(bash "$script" --offline -j -1 2>&1)
 }
 fail() {
     printf 'package-preflight test: %s\n%s\n' "$1" "$output" >&2
@@ -100,9 +100,10 @@ grep -q "Unpacking $core v0.2.0 (registry \`.*tmp-registry\`)" <<<"$output" ||
     fail "the adapter did not verify against the core's archive"
 
 # A flag that would skip verification yet report a pass is refused.
-for flag in --no-verify --list; do
-    ! output=$(bash "$script" "$flag" 2>&1) || fail "$flag passed"
-    grep -qF "does not pass $flag" <<<"$output" || fail "expected $flag to be refused"
+for flag in --no-verify --list '-j --list'; do
+    # shellcheck disable=SC2086 # Each case splits into its arguments.
+    ! output=$(bash "$script" $flag 2>&1) || fail "$flag passed"
+    grep -qF "does not pass $flag " <<<"$output" || fail "expected $flag to be refused"
 done
 
 # A build input outside the adapter's include list.
