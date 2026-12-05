@@ -542,6 +542,25 @@ fn curve_name_case_agrees_with_the_default_provider() {
 }
 
 #[test]
+fn names_the_default_provider_refuses_are_refused() {
+    let ctx = Context::ec();
+    for group in [
+        "secp256r1",
+        "SECP256R1",
+        "NIST P-256",
+        "NIST P-384",
+        "NIST P-521",
+        "1.2.840.10045.3.1.7",
+        "1.3.132.0.34",
+        "1.3.132.0.35",
+    ] {
+        assert!(ctx.generate(group, DEFAULT).is_err(), "default: {group}");
+        let error = ctx.generate(group, RIND).unwrap_err();
+        assert!(error.contains("rind backs only"), "{group}: {error}");
+    }
+}
+
+#[test]
 fn ecdh_agrees_with_the_default_provider() {
     let ctx = Context::ec();
     for curve in CURVES {
@@ -586,6 +605,15 @@ fn wycheproof(name: &str) -> serde_json::Value {
         env!("CARGO_MANIFEST_DIR")
     );
     serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap()
+}
+
+/// OpenSSL's name for a Wycheproof curve: its default provider has no
+/// `secp256r1`.
+fn openssl_curve(value: &serde_json::Value) -> &str {
+    match value.as_str().unwrap() {
+        "secp256r1" => "prime256v1",
+        curve => curve,
+    }
 }
 
 fn unhex(value: &serde_json::Value) -> Vec<u8> {
@@ -675,7 +703,7 @@ fn wycheproof_through_the_provider() {
         let file = wycheproof(name);
         let mut ran = 0;
         for group in file["testGroups"].as_array().unwrap() {
-            let curve = group["publicKey"]["curve"].as_str().unwrap();
+            let curve = openssl_curve(&group["publicKey"]["curve"]);
             // OpenSSL 3.0 finds `SHA256` but not `SHA-256` under
             // `provider=rind`, which offers no digests.
             let md = CString::new(group["sha"].as_str().unwrap().replace('-', "")).unwrap();
@@ -717,7 +745,7 @@ fn wycheproof_through_the_provider() {
         let file = wycheproof(name);
         let mut ran = 0;
         for group in file["testGroups"].as_array().unwrap() {
-            let curve = group["curve"].as_str().unwrap();
+            let curve = openssl_curve(&group["curve"]);
             for test in group["tests"].as_array().unwrap() {
                 let id = &test["tcId"];
                 let key = ctx

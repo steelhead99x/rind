@@ -209,6 +209,11 @@ module versions '^(rind-[^/]+/Cargo\.toml$|sh/adapter-versions\.sh$)' \
 # mark, and an adapter's one that names it (sh/semver.sh).
 module semver '^(rind[^/]*/(src/|Cargo\.toml$)|sh/semver\.sh$)' \
     tools='cargo cargo-semver-checks jq' pr
+# The release check against crates.io's last release on each line
+# (sh/semver-release.sh), against a fixture index and archives, and the
+# parity-fix check it runs (admin/adapter-api --removed), on local crates.
+module semverrelease '^(sh/(test-)?semver-release\.sh|admin/adapter-api(-test)?)$' \
+    tools='cargo cargo-semver-checks curl jq python3 sha256sum tar' check
 # Each adapter's API against its upstream's, which reaches rind only through a
 # lockfile change, as read by the flake's rustdoc. rind-object-store and
 # rind-rand-core have none to copy, and the RustCrypto trait adapters check
@@ -266,6 +271,10 @@ module gh '^(\.github/|sh/(alert|attest-existing-crate|cargo-publish|crate-prove
 # nixpkgs' just fails here until the action follows.
 module toolpins '^(\.github/(workflows|actions)/|flake\.lock$|sh/tool-pins\.sh$)' \
     tools='jq nix' pr
+# sh/package-preflight.sh against a fixture workspace, offline: the crate set
+# it reads from .release-plz.toml, and the whole-batch verification.
+module preflight '^(sh/(test-)?package-preflight\.sh|\.release-plz\.toml)$' \
+    tools='cargo git python3' check
 module shell '' \
     tools='shellcheck' check
 # The check above that Cargo's fmt and clippy are the shell's toolchain.
@@ -851,6 +860,10 @@ step() {
                 run sh/semver.sh "$merge_base"
             fi
             ;;
+        check:semverrelease)
+            run bash sh/test-semver-release.sh
+            run python3 admin/adapter-api-test
+            ;;
         check:adapters) run python3 admin/adapter-api ;;
         check:quest) run quest check ;;
         check:license) run bash admin/scan-license ;;
@@ -896,6 +909,7 @@ step() {
             run sh/select-jobs.sh --check
             ;;
         check:toolpins) run sh/tool-pins.sh ;;
+        check:preflight) run bash sh/test-package-preflight.sh ;;
         check:shell)
             files 'sh/*.sh' 'admin/hw/*.sh'
             run xargs -0 shellcheck <"$listed"
