@@ -942,6 +942,12 @@ the others), which `vg-print` and
 wrappers uses them. They stand for the routines' leakage where
 `mid::mlkem::ct_binsec_mlkem768_vg` checks the Rust around them under BINSEC,
 each AVX-512 routine stubbed by its contract, in place of an SDE trace.
+The axiom in `Rind/X86_64/VgP256Ct.lean` states `VG.ConstantTime` of
+`vg_ecdh_p256_ifma` under VG's `exchangeContract`, whose only public data is
+the peer's public key, over VG's own `Impl.Ecdh.X86_64.Fn.exchangeP256Ifma`,
+which `vg-print` and `admin/vg-bytes --progs` bind to VG's assembly text in
+the same way; no theorem about rind's wrapper uses it, and
+`low::x86_64::p256_vg::ct_sde_p256_ifma_ecdh` still traces that wrapper.
 
 `Rind/Aarch64/VgChaCha20Poly1305.lean` restates VG's theorems about the
 aarch64 SVE2 and NEON ChaCha20-Poly1305 routines rind runs, `Fn.sealWhole` and

@@ -249,7 +249,9 @@ def write_tables():
 
 def main():
     args = sys.argv[1:]
-    if args == ["--tables"]:
+    if "--tables" in args:
+        if args != ["--tables"]:
+            sys.exit(__doc__.strip().split("\n\n")[1])
         write_tables()
         return
     check = args[:1] == ["--check"]

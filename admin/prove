@@ -871,8 +871,6 @@ vg() {
     mkdir -p "$dir"
     admin/upstream verified-garbage
     admin/import-vg-models --check "$upstream"
-    # vg-binding's `lake build` imports the generated P-256 tables.
-    admin/import-vg-models --tables
     admin/vg-binding "$upstream"
     admin/test-vg-binding "$upstream"
     (cd proofs/verified-garbage && lake build vg-cosim)
