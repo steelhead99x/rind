@@ -13,11 +13,28 @@
 # and under it /proc/cpuinfo lists the
 # AArch32 features, which on a Raspberry Pi 4 lack the extension. The
 # Cortex-A15 is ARMv7 with NEON but without the extension: its tier stays
-# under qemu on every host, where an instruction from the extension faults.
+# under qemu, where an instruction from the extension faults.
+#
+# RIND_ARMV7_NATIVE_A15=1 runs the Cortex-A15 tier natively instead, with
+# the extension hidden behind rind's software mask, as the release checks'
+# Pi leg does. That mask holds only where rind's dispatch honours it, which
+# RIND_TEST_ARM_CRYPTO_EXT=0 checks, so the qemu run stays the stronger check
+# and the default. Set, it fails here on a CPU whose AArch32 lacks the
+# extension rather than falling back to qemu, so a leg meant to run natively
+# never silently doesn't.
 native=(env -u CARGO_TARGET_ARMV7_UNKNOWN_LINUX_GNUEABIHF_RUNNER)
 crypto=(env QEMU_CPU=max)
 cortex_a15=(env QEMU_CPU=cortex-a15)
 no_neon=(env)
+case "${RIND_ARMV7_NATIVE_A15:-}" in
+    '' | 0) native_a15=false ;;
+    1) native_a15=true ;;
+    *)
+        echo "error: RIND_ARMV7_NATIVE_A15 is '$RIND_ARMV7_NATIVE_A15'; set it to 1 or leave it unset" >&2
+        exit 1
+        ;;
+esac
+has_crypto=false
 if [[ "$(uname -m)" == aarch64 ]] && features=$(setarch linux32 grep -m1 '^Features' /proc/cpuinfo 2>/dev/null); then
     echo "armv7: the NEON-denied tier runs natively" >&2
     no_neon=("${native[@]}")
@@ -29,4 +46,12 @@ if [[ "$(uname -m)" == aarch64 ]] && features=$(setarch linux32 grep -m1 '^Featu
         echo "armv7: the crypto extension's tier runs natively" >&2
         crypto=("${native[@]}")
     fi
+fi
+if [[ "$native_a15" == true ]]; then
+    if [[ "$has_crypto" != true ]]; then
+        echo "error: RIND_ARMV7_NATIVE_A15=1 needs an aarch64 host whose AArch32 has aes, pmull, sha1, and sha2; unset it to run the Cortex-A15 tier under qemu" >&2
+        exit 1
+    fi
+    echo "armv7: the Cortex-A15 tier runs natively, with the crypto extension denied" >&2
+    cortex_a15=("${native[@]}" RIND_CPU_DISABLE_aes=1 RIND_CPU_DISABLE_pmull=1 RIND_CPU_DISABLE_sha1=1 RIND_CPU_DISABLE_sha2=1 RIND_TEST_ARM_CRYPTO_EXT=0)
 fi
