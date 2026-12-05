@@ -419,22 +419,42 @@ impl Point {
     /// The sum of `scalar * point` over `terms`, for public scalars and
     /// points, or `None` at infinity.
     ///
-    /// Straus's method in variable time: one chain of doublings serves every
-    /// term, each a width-5 NAF over its point's odd multiples, so a sum of
-    /// `k` products costs about one multiplication's doublings and `k` of its
-    /// additions. A zero scalar's term is skipped.
+    /// Straus's method in variable time: one chain of doublings serves up to
+    /// `STRAUS_TERMS` terms, each a width-5 NAF over its point's odd
+    /// multiples, so such a block of `k` products costs about one
+    /// multiplication's doublings and `k` of its additions. Longer sums add
+    /// each block's result, which bounds the tables' memory whatever the
+    /// batch. A zero scalar's term is skipped.
     pub(crate) fn public_mul_sum<'a>(
         terms: impl IntoIterator<Item = (&'a Self, &'a Scalar)>,
     ) -> Option<Self> {
-        let nafs = terms
-            .into_iter()
-            .filter(|(_, scalar)| !scalar.is_zero())
-            .map(|(point, scalar)| (scalar.public_naf::<5>(), point.0.public_odd_multiples()))
-            .collect::<Vec<_>>();
-        let sum = JacobianMontPoint::public_straus(&nafs);
+        let mut sum = JacobianMontPoint::infinity();
+        let mut block = Vec::new();
+        let mut terms = terms.into_iter();
+        loop {
+            for (point, scalar) in terms.by_ref() {
+                if !scalar.is_zero() {
+                    block.push((scalar.public_naf::<5>(), point.0.public_odd_multiples()));
+                    if block.len() == STRAUS_TERMS {
+                        break;
+                    }
+                }
+            }
+            if block.is_empty() {
+                break;
+            }
+            let part = JacobianMontPoint::public_straus(&block);
+            if !part.public_is_infinity() {
+                sum = sum.public_add_affine(&part.as_affine());
+            }
+            block.clear();
+        }
         (!sum.public_is_infinity()).then(|| Self(sum.as_affine()))
     }
 }
+
+/// The most terms [`Point::public_mul_sum`] tables at once.
+const STRAUS_TERMS: usize = 32;
 
 impl From<PublicKey> for Point {
     fn from(key: PublicKey) -> Self {
@@ -1714,7 +1734,7 @@ mod tests {
     /// `Point::public_mul_sum` against the constant-time `mul_base` of the
     /// summed scalar, over sums whose products meet the accumulator (equal,
     /// which must double, or opposite), cancel to infinity, have a zero or
-    /// one scalar, or run long.
+    /// one scalar, or run over blocks of `STRAUS_TERMS`.
     #[test]
     fn mul_sum_exceptional() {
         let s = Scalar::small_u64;
@@ -1732,9 +1752,15 @@ mod tests {
             vec![(s(1), big()), (s(1), big().neg())],
             vec![(s(1), minus(1)), (s(1), minus(1))],
         ];
+        // A first block of `STRAUS_TERMS` that cancels, then one more term.
+        let mut cancelling: Vec<_> = (1..STRAUS_TERMS).map(|_| (s(1), s(2))).collect();
+        cancelling.push((s(1), minus(2 * (STRAUS_TERMS as u64 - 1))));
+        cancelling.push((s(2), s(3)));
+        cases.push(cancelling);
+        // Over two blocks.
         let mut k = big();
         cases.push(
-            (1..13)
+            (1..2 * STRAUS_TERMS as u64 + 6)
                 .map(|i| {
                     k = k.mul_add(&big(), &s(i));
                     // A copy, as a scalar is not `Clone`.

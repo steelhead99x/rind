@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0 OR ISC OR MIT-0
 
 //! The edwards25519 group over s2n-bignum's field and point routines, with a
-//! constant-time variable-base scalar multiplication, for ristretto255 and
-//! ECVRF.
+//! constant-time variable-base scalar multiplication, and a variable-time
+//! multi-scalar sum of public values, for ristretto255, ECVRF, and FROST.
 //!
 //! Each field and point routine is HOL Light-proven in s2n-bignum. What this
 //! module composes from them (the ladder, the square root of a ratio, the
@@ -273,13 +273,16 @@ impl Point {
         r
     }
 
-    /// `[base]B`, without `base` none, plus the sum of `[scalar]point` over
-    /// `terms`, for public scalars and points, in variable time.
+    /// `[base]B` (none when `base` is `None`) plus the sum of
+    /// `[scalar]point` over `terms`, for public scalars and points, in
+    /// variable time.
     ///
-    /// Each call of `low::edwards25519_msm` (Straus's method, proven in
-    /// `proofs/Rind/X86_64/Ed25519Msm.lean`) takes the base and two terms
-    /// over one chain of doublings, so a longer sum adds one call's result
-    /// per pair of terms. A point whose scalar is one, such as a FROST hiding
+    /// Each call of `low::edwards25519_msm` (Straus's method; its
+    /// s2n-bignum composition is proven in
+    /// `proofs/Rind/X86_64/Ed25519Msm.lean`, and x86_64 dispatches some CPUs
+    /// to an unproven AVX2 port) takes the base and two terms over one chain
+    /// of doublings, so a longer sum adds one call's result per pair of
+    /// terms. A point whose scalar is one, such as a FROST hiding
     /// commitment, is added without a call.
     pub(crate) fn public_mul_sum<'a>(
         base: Option<&Scalar>,
@@ -309,14 +312,12 @@ impl Point {
     }
 
     /// `[base]B + [s0]p0 + [s1]p1`, for public scalars and points, by
-    /// `low::edwards25519_msm`, whose projective `(X, Y, Z)` result is the
-    /// extended `(X Z, Y Z, Z^2, X Y)`.
+    /// `low::edwards25519_msm`.
     fn public_msm(
         base: Option<[u64; 4]>,
         (p0, s0): (&Self, &Scalar),
         (p1, s1): (&Self, &Scalar),
     ) -> Self {
-        let mut q = [0u64; 16];
         let mut projective = [0u64; 12];
         low::edwards25519_msm(
             &mut projective,
@@ -324,8 +325,14 @@ impl Point {
             &[s0.0, s1.0],
             &[p0.0, p1.0],
         );
-        q[..12].copy_from_slice(&projective);
-        let [x, y, z, _] = Self(q).coordinates();
+        Self::from_projective(&projective)
+    }
+
+    /// The point `(X : Y : Z)` in extended coordinates, `(X Z, Y Z, Z^2, X Y)`.
+    fn from_projective(projective: &[u64; 12]) -> Self {
+        let mut q = Self::IDENTITY;
+        q.0[..12].copy_from_slice(projective);
+        let [x, y, z, _] = q.coordinates();
         Self::from_coordinates(&x.mul(&z), &y.mul(&z), &z.square(), &x.mul(&y))
     }
 
@@ -705,6 +712,40 @@ mod tests {
                     }
                     let got = Point::public_mul_sum(base, terms.iter().copied());
                     assert_eq!(got.to_bytes(), want.to_bytes(), "{n} {shift} {base:?}");
+                }
+            }
+        }
+    }
+
+    /// Both of x86_64's `edwards25519_msm` paths, whichever the CPU
+    /// dispatches to, agree with constant-time products on the identity, a
+    /// point of order two, cancelling terms, and full-width scalars, as
+    /// network input can bring FROST's and ECVRF's sums.
+    #[cfg(rind_backend = "x86_64")]
+    #[test]
+    fn msm_paths_match_products() {
+        let order_minus_one = Scalar([Scalar::ORDER[0] - 1, Scalar::ORDER[1], 0, Scalar::ORDER[3]]);
+        let scalars = [
+            Scalar([0; 4]),
+            Scalar([1, 0, 0, 0]),
+            order_minus_one,
+            Scalar([0xfedc_ba98_7654_3210, 0x0123_4567_89ab_cdef, 0, 1 << 59]),
+        ];
+        let b = Point::mul_base(&scalars[3]);
+        let order_two = Point::from_coordinates(&Fe::ZERO, &Fe::ONE.neg(), &Fe::ONE, &Fe::ZERO);
+        let points = [Point::IDENTITY, order_two, b, b.neg()];
+        for (p0, p1) in points
+            .iter()
+            .flat_map(|p0| points.iter().map(move |p1| (p0, p1)))
+        {
+            for (i, base) in scalars.iter().enumerate() {
+                let (s0, s1) = (&scalars[(i + 1) % 4], &scalars[(i + 3) % 4]);
+                let want = Point::mul_base(base).add(&p0.mul(s0)).add(&p1.mul(s1));
+                let (generic, avx2) =
+                    low::edwards25519_msm_each(&base.0, &[s0.0, s1.0], &[p0.0, p1.0]);
+                assert_eq!(Point::from_projective(&generic).to_bytes(), want.to_bytes());
+                if let Some(avx2) = avx2 {
+                    assert_eq!(Point::from_projective(&avx2).to_bytes(), want.to_bytes());
                 }
             }
         }

@@ -1,13 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0 OR ISC OR MIT-0
 
 //! ristretto255 (RFC 9496) over curve25519-dalek's, whose operations run in
-//! constant time.
+//! constant time, but for the variable-time `Element::public_mul_sum` of
+//! public values.
 
-use alloc::vec::Vec;
-
-use curve25519_dalek::constants::{RISTRETTO_BASEPOINT_POINT, RISTRETTO_BASEPOINT_TABLE};
+use curve25519_dalek::constants::RISTRETTO_BASEPOINT_TABLE;
 use curve25519_dalek::ristretto::{CompressedRistretto, RistrettoPoint};
-use curve25519_dalek::traits::VartimeMultiscalarMul;
+use curve25519_dalek::traits::Identity;
 
 use crate::low;
 pub(crate) use crate::mid::edwards25519::Scalar;
@@ -68,23 +67,28 @@ impl Element {
         Self(self.0 * scalar.0)
     }
 
-    /// `[base]G`, without `base` none, plus the sum of `[scalar]element`
-    /// over `terms`, for public scalars and elements, by dalek's
-    /// variable-time multi-scalar multiplication.
+    /// `[base]G` (none when `base` is `None`) plus the sum of
+    /// `[scalar]element` over `terms`, for public scalars and elements, in
+    /// variable time, as `edwards25519::Point::public_mul_sum` computes it.
+    #[expect(
+        clippy::arithmetic_side_effects,
+        reason = "dalek's point operators are group operations, which cannot overflow or panic"
+    )]
     pub(crate) fn public_mul_sum<'a>(
         base: Option<&Scalar>,
         terms: impl IntoIterator<Item = (&'a Self, &'a Scalar)>,
     ) -> Self {
         low::Entry::assert_held();
-        let (scalars, points): (Vec<_>, Vec<_>) = base
-            .map(|base| (base.0, RISTRETTO_BASEPOINT_POINT))
-            .into_iter()
-            .chain(
-                terms
-                    .into_iter()
-                    .map(|(element, scalar)| (scalar.0, element.0)),
-            )
-            .unzip();
-        Self(RistrettoPoint::vartime_multiscalar_mul(scalars, points))
+        let zero = curve25519_dalek::Scalar::ZERO;
+        let mut base = base.map(|base| base.0);
+        let mut sum = RistrettoPoint::identity();
+        for (element, scalar) in terms {
+            let b = base.take().unwrap_or(zero);
+            sum += RistrettoPoint::vartime_double_scalar_mul_basepoint(&scalar.0, &element.0, &b);
+        }
+        if let Some(base) = base {
+            sum += RISTRETTO_BASEPOINT_TABLE * &base;
+        }
+        Self(sum)
     }
 }

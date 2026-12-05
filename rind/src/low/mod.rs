@@ -558,6 +558,8 @@ cfg_if::cfg_if! {
         pub(crate) use x86_64::adx_mux::edwards25519_mul_avx2;
         #[cfg(test)]
         pub(crate) use x86_64::adx_mux::edwards25519_mul_avx2_any;
+        #[cfg(test)]
+        pub(crate) use x86_64::adx_mux::edwards25519_msm_each;
         pub(crate) use x86_64::ghash;
         #[cfg(feature = "ml-dsa")]
         pub(crate) use x86_64::mldsa::{

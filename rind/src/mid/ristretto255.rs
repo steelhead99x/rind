@@ -4,8 +4,9 @@
 //! s2n-bignum's field and point routines. RFC 9496's formulas are rind's
 //! own, covered by its vectors and by tests against curve25519-dalek.
 //!
-//! Every operation runs in constant time: the OPRF client maps and blinds its
-//! private input, and the server multiplies by its key.
+//! Every operation but `Element::public_mul_sum`, which sums public values in
+//! variable time for verification, runs in constant time: the OPRF client
+//! maps and blinds its private input, and the server multiplies by its key.
 
 use crate::low;
 pub(crate) use crate::mid::edwards25519::Scalar;
@@ -136,8 +137,9 @@ impl Element {
         Self(self.0.mul(scalar))
     }
 
-    /// `[base]G`, without `base` none, plus the sum of `[scalar]element`
-    /// over `terms`, for public scalars and elements, in variable time.
+    /// `[base]G` (none when `base` is `None`) plus the sum of
+    /// `[scalar]element` over `terms`, for public scalars and elements, in
+    /// variable time.
     pub(crate) fn public_mul_sum<'a>(
         base: Option<&Scalar>,
         terms: impl IntoIterator<Item = (&'a Self, &'a Scalar)>,

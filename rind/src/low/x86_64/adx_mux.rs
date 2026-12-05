@@ -109,6 +109,24 @@ pub(crate) fn edwards25519_msm(
     }
 }
 
+/// `edwards25519_msm` on s2n-bignum's routines and, on any CPU with AVX2,
+/// on the AVX2 port, so tests check both wherever they run.
+#[cfg(test)]
+pub(crate) fn edwards25519_msm_each(
+    base: &[u64; 4],
+    scalars: &[[u64; 4]; 2],
+    points: &[[u64; 16]; 2],
+) -> ([u64; 12], Option<[u64; 12]>) {
+    let mut generic = [0; 12];
+    crate::low::generic::edwards25519_msm::edwards25519_msm(&mut generic, base, scalars, points);
+    let avx2 = HaveAvx2::check().map(|token| {
+        let mut res = [0; 12];
+        super::edwards25519_msm_avx2::edwards25519_msm(&mut res, base, scalars, points, token);
+        res
+    });
+    (generic, avx2)
+}
+
 /// `[scalar]P` in constant time on curve25519-dalek's AVX2 formulas, from
 /// the scalar's signed radix-16 digits and the point's extended coordinates,
 /// or `None` where s2n-bignum's routines run it faster

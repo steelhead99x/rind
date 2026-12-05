@@ -1,13 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0 OR ISC OR MIT-0
 
-//! The edwards25519 group over curve25519-dalek's, whose operations run in
-//! constant time, for Ed25519, ristretto255, and ECVRF.
+//! The edwards25519 group over curve25519-dalek's, for Ed25519, ristretto255,
+//! and ECVRF: its operations run in constant time, but for the variable-time
+//! `Point::public_mul_sum` of public values.
 
-use alloc::vec::Vec;
-
-use curve25519_dalek::constants::ED25519_BASEPOINT_POINT;
 use curve25519_dalek::edwards::{CompressedEdwardsY, EdwardsPoint};
-use curve25519_dalek::traits::VartimeMultiscalarMul;
+use curve25519_dalek::traits::Identity;
 
 use crate::error::Error;
 use crate::low;
@@ -83,19 +81,31 @@ impl Point {
         Self(self.0 * scalar.0)
     }
 
-    /// `[base]B`, without `base` none, plus the sum of `[scalar]point` over
-    /// `terms`, for public scalars and points, by dalek's variable-time
-    /// multi-scalar multiplication.
+    /// `[base]B` (none when `base` is `None`) plus the sum of
+    /// `[scalar]point` over `terms`, for public scalars and points, in
+    /// variable time: one call of dalek's `vartime_double_scalar_mul_basepoint`
+    /// a term, the base in the first. Its tables live on the stack, unlike
+    /// dalek's multi-scalar multiplication's, so no point's coordinates
+    /// reach a heap block.
+    #[expect(
+        clippy::arithmetic_side_effects,
+        reason = "dalek's point operators are group operations, which cannot overflow or panic"
+    )]
     pub(crate) fn public_mul_sum<'a>(
         base: Option<&Scalar>,
         terms: impl IntoIterator<Item = (&'a Self, &'a Scalar)>,
     ) -> Self {
-        let (scalars, points): (Vec<_>, Vec<_>) = base
-            .map(|base| (base.0, ED25519_BASEPOINT_POINT))
-            .into_iter()
-            .chain(terms.into_iter().map(|(point, scalar)| (scalar.0, point.0)))
-            .unzip();
-        Self(EdwardsPoint::vartime_multiscalar_mul(scalars, points))
+        let zero = curve25519_dalek::Scalar::ZERO;
+        let mut base = base.map(|base| base.0);
+        let mut sum = EdwardsPoint::identity();
+        for (point, scalar) in terms {
+            let b = base.take().unwrap_or(zero);
+            sum += EdwardsPoint::vartime_double_scalar_mul_basepoint(&scalar.0, &point.0, &b);
+        }
+        if let Some(base) = base {
+            sum += EdwardsPoint::mul_base(&base);
+        }
+        Self(sum)
     }
 }
 
