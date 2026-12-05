@@ -8,9 +8,10 @@ use core::fmt;
 use core::num::NonZeroU32;
 
 use super::digest::Digest;
+use super::hash::Sha256State;
 use super::hmac;
 use crate::Error;
-use crate::low::{Entry, Zeroable, ZeroableRef, ct, ct_equal, zeroise_value};
+use crate::low::{Entry, Sha256Pbkdf2, Zeroable, ZeroableRef, ct, ct_equal, zeroise_value};
 use crate::mid::pbkdf2_vg;
 
 /// A PBKDF2 algorithm, chosen by one of this module's constants.
@@ -56,7 +57,7 @@ pub static PBKDF2_HMAC_SHA512: Algorithm = Algorithm {
 pub struct Secret(Keyed);
 
 // All-zero is the `Rind` variant with an all-zero `hmac::Key`, which that
-// type allows, as `Vg`'s fields do.
+// type allows, and no SHA-256 routine, as `Vg`'s fields allow.
 #[repr(u8)]
 enum Keyed {
     // rind's loop over its HMAC, keyed once.
@@ -79,7 +80,7 @@ impl Drop for Secret {
 impl fmt::Debug for Secret {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let algorithm = match &self.0 {
-            Keyed::Rind(rind) => rind.0.id(),
+            Keyed::Rind(rind) => rind.key.id(),
             Keyed::Vg(algorithm, _) => algorithm.get().id(),
         };
         f.debug_struct("Secret")
@@ -93,7 +94,7 @@ impl Secret {
     pub fn new(algorithm: &'static Algorithm, secret: &[u8]) -> Self {
         Self(match pbkdf2_vg::Key::new(algorithm.vg, secret) {
             Some(key) => Keyed::Vg(ZeroableRef::new(algorithm.hmac), key),
-            None => Keyed::Rind(Rind(hmac::Key::new(algorithm.hmac, secret))),
+            None => Keyed::Rind(Rind::new(hmac::Key::new(algorithm.hmac, secret))),
         })
     }
 
@@ -134,16 +135,25 @@ impl Secret {
     }
 }
 
-// rind's loop over its HMAC, keyed once.
-struct Rind(hmac::Key);
+// rind's loop over its HMAC, keyed once, with PBKDF2-HMAC-SHA256's rounds
+// after the first on a routine of their own where this CPU runs one.
+struct Rind {
+    key: hmac::Key,
+    sha256: Option<Sha256Pbkdf2>,
+}
 
 impl Rind {
+    fn new(key: hmac::Key) -> Self {
+        let sha256 = Sha256Pbkdf2::new().filter(|_| key.sha256_states().is_some());
+        Self { key, sha256 }
+    }
+
     // `Secret::derive`.
     fn derive(&self, iterations: NonZeroU32, salt: &[u8], out: &mut [u8]) -> Result<(), Error> {
         let _entry = Entry::new_secret();
         self.check_len(out.len())?;
         let salted = self.salted(salt);
-        let hash_len = self.0.algorithm().tag_len();
+        let hash_len = self.key.algorithm().tag_len();
         #[expect(
             clippy::arithmetic_side_effects,
             clippy::indexing_slicing,
@@ -165,13 +175,13 @@ impl Rind {
         previously_derived: &[u8],
     ) -> Result<(), Error> {
         let _entry = Entry::new_secret();
-        if previously_derived.len() < self.0.algorithm().tag_len() {
+        if previously_derived.len() < self.key.algorithm().tag_len() {
             return Err(Error::WrongLength);
         }
         self.check_len(previously_derived.len())?;
         // Block by block, so verifying needs no buffer as long as the key.
         let salted = self.salted(salt);
-        let hash_len = self.0.algorithm().tag_len();
+        let hash_len = self.key.algorithm().tag_len();
         let mut equal = true;
         #[expect(
             clippy::arithmetic_side_effects,
@@ -194,7 +204,7 @@ impl Rind {
 
     // RFC 8018 numbers blocks with a 32-bit counter starting at 1.
     fn check_len(&self, len: usize) -> Result<(), Error> {
-        let blocks = len.div_ceil(self.0.algorithm().tag_len());
+        let blocks = len.div_ceil(self.key.algorithm().tag_len());
         if blocks == 0 || blocks > u32::MAX as usize {
             Err(Error::WrongLength)
         } else {
@@ -205,7 +215,7 @@ impl Rind {
     // The secret's HMAC with the salt absorbed, which begins every block's
     // first message.
     fn salted(&self, salt: &[u8]) -> hmac::Streaming {
-        let mut salted = self.0.start();
+        let mut salted = self.key.start();
         salted.update(salt);
         salted
     }
@@ -226,9 +236,12 @@ impl Rind {
         let mut ctx = salted.clone();
         ctx.update(&index.to_be_bytes());
         let mut u = ctx.finish();
+        if let Some(t) = self.sha256_rounds(&u, iterations) {
+            return t;
+        }
         let mut t = u;
         for _ in 1..iterations.get() {
-            u = self.0.tag(u.as_ref());
+            u = self.key.tag(u.as_ref());
             // Indexes rather than zipping `iter_mut`, which Aeneas cannot
             // translate; slicing `u` to `t`'s length elides the bounds checks.
             let sum = t.as_mut();
@@ -238,6 +251,14 @@ impl Rind {
             }
         }
         t
+    }
+    // `block`'s rounds after the first, `t` from the first round's `u`, on
+    // PBKDF2-HMAC-SHA256's own routine, where it runs and there are any.
+    fn sha256_rounds(&self, u: &Digest, iterations: NonZeroU32) -> Option<Digest> {
+        let routine = self.sha256?;
+        let (inner, outer) = self.key.sha256_states()?;
+        let rounds = NonZeroU32::new(iterations.get().wrapping_sub(1))?;
+        Some(Sha256State::pbkdf2_rounds(routine, inner, outer, u, rounds))
     }
 }
 
@@ -255,12 +276,42 @@ mod tests {
         &PBKDF2_HMAC_SHA512,
     ];
 
-    // `secret` keyed on rind's loop, and on VG's routine where it runs.
+    // `secret` keyed on rind's loop over its HMAC, first, then on
+    // PBKDF2-HMAC-SHA256's own rounds and VG's routine where they run.
     fn secrets(algorithm: &'static Algorithm, secret: &[u8]) -> Vec<Secret> {
-        let rind = Secret(Keyed::Rind(Rind(hmac::Key::new(algorithm.hmac, secret))));
+        let key = || hmac::Key::new(algorithm.hmac, secret);
+        let rind = Secret(Keyed::Rind(Rind {
+            key: key(),
+            sha256: None,
+        }));
+        let rounds = Rind::new(key());
+        let rounds = rounds.sha256.is_some().then(|| Secret(Keyed::Rind(rounds)));
         let vg = pbkdf2_vg::Key::new(algorithm.vg, secret)
             .map(|key| Secret(Keyed::Vg(ZeroableRef::new(algorithm.hmac), key)));
-        [Some(rind), vg].into_iter().flatten().collect()
+        [Some(rind), rounds, vg].into_iter().flatten().collect()
+    }
+
+    // PBKDF2-HMAC-SHA256's own rounds, where they run, against rind's loop
+    // over many rounds, one block and a partial second, where `vg_matches_rind`
+    // covers the lengths over a few.
+    #[test]
+    fn sha256_rounds_match_loop() {
+        if Sha256Pbkdf2::new().is_none() {
+            crate::test::skipped("needs a PBKDF2-HMAC-SHA256 routine");
+            return;
+        }
+        for iterations in [2, 3, 1000, 4097] {
+            let iterations = NonZeroU32::new(iterations).unwrap();
+            let [rind, rounds, ..] = &secrets(&PBKDF2_HMAC_SHA256, b"password")[..] else {
+                unreachable!()
+            };
+            assert!(matches!(&rounds.0, Keyed::Rind(r) if r.sha256.is_some()));
+            let (mut wanted, mut got) = ([0u8; 40], [0u8; 40]);
+            rind.derive(iterations, b"salt", &mut wanted).unwrap();
+            rounds.derive(iterations, b"salt", &mut got).unwrap();
+            assert_eq!(got, wanted, "{iterations} iterations");
+            assert_eq!(rounds.verify(iterations, b"salt", &wanted), Ok(()));
+        }
     }
 
     fn check_len(secret: &Secret, len: usize) -> Result<(), Error> {
@@ -338,9 +389,10 @@ mod tests {
 
     #[test]
     fn vg_matches_rind() {
-        // VG's routine keys HMAC itself, so this crosses every length of
-        // secret around HMAC's block, where rind passes it whole or hashed,
-        // with salts and outputs around a block and a hash length.
+        // VG's routine keys HMAC itself, and PBKDF2-HMAC-SHA256's own rounds
+        // take HMAC's keyed states, so this crosses every length of secret
+        // around HMAC's block, where rind passes it whole or hashed, with
+        // salts and outputs around a block and a hash length.
         for algorithm in ALGORITHMS {
             let block = match algorithm.hmac.tag_len() {
                 20 | 32 => 64,
@@ -398,6 +450,33 @@ mod tests {
                     assert_eq!(secret.verify(iterations, b"salt", &wanted), Ok(()));
                 }
             }
+        }
+    }
+
+    // What valgrind hides, for `admin/ct-sde`: PBKDF2-HMAC-SHA256's own
+    // rounds on the SHA extensions, with a password from the seed, short and
+    // hashed first, over three iterations, so the loop runs twice, deriving
+    // and verifying a key of a block and a partial second. Its name's `hmac`
+    // picks Arrow Lake, which has the SHA extensions.
+    #[cfg(rind_backend = "x86_64")]
+    #[test]
+    #[ignore = "admin/ct-sde runs it under Intel SDE"]
+    fn ct_sde_pbkdf2_hmac_sha256() {
+        use crate::low::ct_sde;
+
+        let seed = ct_sde::seed().to_le_bytes();
+        let bytes = |n| seed.iter().cycle().take(n).copied().collect::<Vec<u8>>();
+        let iterations = NonZeroU32::new(3).unwrap();
+        for password_len in [16, 200] {
+            let password = bytes(password_len);
+            let secret = ct_sde::traced(|| Secret::new(&PBKDF2_HMAC_SHA256, &password));
+            assert!(
+                matches!(&secret.0, Keyed::Rind(rind) if rind.sha256.is_some()),
+                "PBKDF2-HMAC-SHA256's own rounds"
+            );
+            let mut key = [0u8; 40];
+            ct_sde::traced(|| secret.derive(iterations, b"salt", &mut key)).unwrap();
+            ct_sde::traced(|| secret.verify(iterations, b"salt", &key)).unwrap();
         }
     }
 

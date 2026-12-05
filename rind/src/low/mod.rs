@@ -144,6 +144,10 @@ mod generic {
     // but aarch64's.
     #[cfg(not(rind_backend = "aarch64"))]
     pub(crate) mod pbkdf2_vg;
+    // PBKDF2-HMAC-SHA256's rounds where no routine runs them: every backend
+    // but x86_64.
+    #[cfg(not(rind_backend = "x86_64"))]
+    pub(crate) mod sha256_pbkdf2;
     // ML-KEM arithmetic for the portable backend and x86_64 CPUs without
     // AVX2.
     #[cfg(not(rind_backend = "aarch64"))]
@@ -612,7 +616,7 @@ cfg_if::cfg_if! {
         pub(crate) use x86_64::adx_mux::p521_jmixadd;
         pub(crate) use x86_64::adx_mux::p521_jscalarmul;
         pub(crate) use x86_64::sha1_mux::{sha1_compress_blocks, sha1_compress_padded};
-        pub(crate) use x86_64::sha256_mux::{sha256_compress_blocks, sha256_finish};
+        pub(crate) use x86_64::sha256_mux::{Sha256Pbkdf2, sha256_compress_blocks, sha256_finish};
         #[cfg(feature = "slh-dsa")]
         pub(crate) use x86_64::sha256x8::sha256_finish_x8;
         pub(crate) use x86_64::sha512::sha512_compress_blocks;
@@ -709,6 +713,7 @@ cfg_if::cfg_if! {
         pub(crate) use aarch64::p256_vg;
         pub(crate) use aarch64::pbkdf2_vg;
         pub(crate) use generic::hmac_vg;
+        pub(crate) use generic::sha256_pbkdf2::Sha256Pbkdf2;
         pub(crate) use aarch64::p384_vg;
         pub(crate) use aarch64::rsa_vg;
         pub(crate) use aarch64::mlkem::{
@@ -783,6 +788,7 @@ cfg_if::cfg_if! {
         pub(crate) use generic::p384_vg;
         pub(crate) use generic::pbkdf2_vg;
         pub(crate) use generic::hmac_vg;
+        pub(crate) use generic::sha256_pbkdf2::Sha256Pbkdf2;
         pub(crate) use generic::rsa_vg;
         #[cfg(feature = "slh-dsa")]
         pub(crate) use generic::sha256x8::sha256_finish_x8;
@@ -807,6 +813,7 @@ cfg_if::cfg_if! {
         pub(crate) use generic::p384_vg;
         pub(crate) use generic::pbkdf2_vg;
         pub(crate) use generic::hmac_vg;
+        pub(crate) use generic::sha256_pbkdf2::Sha256Pbkdf2;
         pub(crate) use generic::rsa_vg;
         #[cfg(feature = "slh-dsa")]
         pub(crate) use generic::sha256x8::sha256_finish_x8;

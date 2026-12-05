@@ -206,6 +206,98 @@ unsafe fn finish_padded(
     digest
 }
 
+/// PBKDF2-HMAC-SHA256's rounds after the first: `rounds` more HMACs, each of
+/// the one before, starting from `u`, under the keyed states `inner` and
+/// `outer`, returning `u` XORed with every one of them.
+///
+/// Each HMAC hashes a 32-byte message after one key block, so both its
+/// compressions take the digest before it, padded the same way every time,
+/// and the whole loop stays in registers: the general HMAC pads and returns
+/// each digest through memory.
+#[inline(never)]
+pub(in crate::low) fn sha256_pbkdf2_rounds_shaext(
+    inner: &[u32; 8],
+    outer: &[u32; 8],
+    u: &[u8; 32],
+    rounds: core::num::NonZeroU32,
+    _token: super::cpu::HaveSha256,
+) -> [u8; 32] {
+    // Each state as the SHA extensions hold it, ABEF then CDGH, so the loop
+    // loads it straight into xmm11 and xmm10.
+    let [a, b, c, d, e, f, g, h] = *inner;
+    let [oa, ob, oc, od, oe, of, og, oh] = *outer;
+    let states: [u32; 16] = [f, e, b, a, h, g, d, c, of, oe, ob, oa, oh, og, od, oc];
+    let (t0, t1): (__m128i, __m128i);
+    // SAFETY: `_token` proves the caller checked the `sha`, `ssse3`, and
+    // `sse4.1` features. The block reads `states`, `u`, `PAD`, and `K`, all
+    // whole objects of the sizes it reads, and runs `rounds` times, at least
+    // once.
+    unsafe {
+        asm!(
+            "movdqa 256(%rcx), %xmm4",
+            "movdqu (%rdx), %xmm14",
+            "movdqu 16(%rdx), %xmm15",
+            "movdqa %xmm14, %xmm5",
+            "movdqa %xmm15, %xmm6",
+            "2:",
+            // The inner hash of the digest before.
+            "movdqu (%rsi), %xmm11",
+            "movdqu 16(%rsi), %xmm10",
+            "movdqa (%r8), %xmm1",
+            "movdqa 16(%r8), %xmm12",
+            rounds!(),
+            unload_state!(),
+            "pshufb %xmm4, %xmm2",
+            "pshufb %xmm4, %xmm1",
+            "movdqa %xmm2, %xmm14",
+            "movdqa %xmm1, %xmm15",
+            // The outer hash of that, this round's digest.
+            "movdqu 32(%rsi), %xmm11",
+            "movdqu 48(%rsi), %xmm10",
+            "movdqa (%r8), %xmm1",
+            "movdqa 16(%r8), %xmm12",
+            rounds!(),
+            unload_state!(),
+            "pshufb %xmm4, %xmm2",
+            "pshufb %xmm4, %xmm1",
+            "movdqa %xmm2, %xmm14",
+            "movdqa %xmm1, %xmm15",
+            "pxor %xmm2, %xmm5",
+            "pxor %xmm1, %xmm6",
+            "sub $1, %eax",
+            "jne 2b",
+            in("rsi") states.as_ptr(),
+            in("rdx") u.as_ptr(),
+            in("rcx") K.0.as_ptr(),
+            in("r8") PAD.0.as_ptr(),
+            inout("eax") rounds.get() => _,
+            out("xmm0") _, out("xmm1") _, out("xmm2") _, out("xmm3") _,
+            out("xmm4") _, out("xmm5") t0, out("xmm6") t1,
+            out("xmm10") _, out("xmm11") _, out("xmm12") _, out("xmm13") _,
+            out("xmm14") _, out("xmm15") _,
+            options(att_syntax, nostack, readonly),
+        );
+    }
+    let mut t = [0u8; 32];
+    // SAFETY: `t` is 32 bytes and writable
+    unsafe {
+        _mm_storeu_si128(t[0..].as_mut_ptr().cast(), t0);
+        _mm_storeu_si128(t[16..].as_mut_ptr().cast(), t1);
+    }
+    t
+}
+
+/// The last two lanes of the block that ends each of PBKDF2's HMAC hashes
+/// after the first round: the 0x80 that ends the 32-byte digest, zeros, and
+/// the length, one key block and a digest, 768 bits.
+#[repr(align(16))]
+struct Pad([u8; 32]);
+
+static PAD: Pad = Pad([
+    0x80, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, //
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x03, 0x00,
+]);
+
 /// The last block of a message, padded: whole lanes of the message's bytes,
 /// read from where they are, then the lane where the message ends, then
 /// zeros, closed by the length.
@@ -733,9 +825,45 @@ mod tests {
         }
     }
 
+    // PBKDF2's rounds against HMAC on the portable compression, which shares
+    // no code with them, from distinct keyed states and over one to three
+    // rounds, so the XOR, the chaining, and the loop's count are each seen.
+    #[test]
+    fn pbkdf2_rounds_match_generic() {
+        let Some(token) = HaveSha256::check() else {
+            crate::test::skipped("needs HaveSha256");
+            return;
+        };
+        let hmac = |state: &[u32; 8], message: &[u8; 32]| {
+            let mut h = *state;
+            let mut block = [[0u8; 64]; 2];
+            let length = (8 * (64 + 32) as u64).to_be_bytes();
+            generic::sha256::sha256_compress_blocks(
+                &mut h,
+                crate::low::pad(message, length, &mut block),
+            );
+            crate::low::sha256_digest(&h)
+        };
+        let mut inner = START;
+        generic::sha256::sha256_compress_blocks(&mut inner, &[0x36; 64]);
+        let mut outer = START;
+        generic::sha256::sha256_compress_blocks(&mut outer, &[0x5c; 64]);
+        let first: [u8; 32] = core::array::from_fn(|i| (i as u8).wrapping_mul(37));
+        for rounds in 1..=3 {
+            let (mut u, mut wanted) = (first, first);
+            for _ in 0..rounds {
+                u = hmac(&outer, &hmac(&inner, &u));
+                wanted.iter_mut().zip(u).for_each(|(t, u)| *t ^= u);
+            }
+            let rounds = core::num::NonZeroU32::new(rounds).unwrap();
+            let got = sha256_pbkdf2_rounds_shaext(&inner, &outer, &first, rounds, token);
+            assert_eq!(got, wanted, "{rounds} rounds");
+        }
+    }
+
     // The blocks declare every register they write; this checks they write
     // no other the ABI preserves, on input that takes both blocks' loops and
-    // the finish's length block.
+    // the finish's length block, and PBKDF2's loop twice.
     #[test]
     fn abi() {
         let Some(token) = HaveSha256::check() else {
@@ -760,5 +888,18 @@ mod tests {
         generic::sha256::sha256_compress_blocks(&mut wanted, padded);
         let got = crate::low::abi::call!(sha256_finish_shaext, &START, &message[..], length, token);
         assert_eq!(got, crate::low::sha256_digest(&wanted));
+
+        let rounds = core::num::NonZeroU32::new(2).unwrap();
+        let u = [0xa5; 32];
+        let wanted = sha256_pbkdf2_rounds_shaext(&START, &START, &u, rounds, token);
+        let got = crate::low::abi::call!(
+            sha256_pbkdf2_rounds_shaext,
+            &START,
+            &START,
+            &u,
+            rounds,
+            token
+        );
+        assert_eq!(got, wanted);
     }
 }

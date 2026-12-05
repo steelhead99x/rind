@@ -102,6 +102,61 @@ mod pbkdf2_sha256 {
     );
 }
 
+/// rind's PBKDF2-HMAC-SHA256 beyond the one shape the libraries share: one
+/// round, which repeats none, and two; a partial second block; and
+/// verifying, each on one `Secret` reused, as a server checking a password
+/// keeps it.
+#[cfg(not(target_arch = "xtensa"))]
+mod pbkdf2_sha256_rind {
+    use rind::pbkdf2::{PBKDF2_HMAC_SHA256, Secret};
+    use swole::bench;
+
+    use super::*;
+
+    fn secret() -> Dit<(Secret, [u8; 40])> {
+        Dit::hold((Secret::new(&PBKDF2_HMAC_SHA256, b"password"), [0; 40]))
+    }
+
+    fn derive(input: &mut Dit<(Secret, [u8; 40])>, iterations: u32, len: usize) {
+        let (secret, out) = &mut **input;
+        let iterations = NonZeroU32::new(iterations).unwrap();
+        secret.derive(iterations, b"salt", &mut out[..len]).unwrap();
+    }
+
+    #[bench(setup = secret)]
+    fn iterations_1(input: &mut Dit<(Secret, [u8; 40])>) {
+        derive(input, 1, 32);
+    }
+
+    #[bench(setup = secret)]
+    fn iterations_2(input: &mut Dit<(Secret, [u8; 40])>) {
+        derive(input, 2, 32);
+    }
+
+    #[bench(setup = secret)]
+    fn reused(input: &mut Dit<(Secret, [u8; 40])>) {
+        derive(input, ITERATIONS.get(), 32);
+    }
+
+    #[bench(setup = secret)]
+    fn partial_block(input: &mut Dit<(Secret, [u8; 40])>) {
+        derive(input, ITERATIONS.get(), 40);
+    }
+
+    /// The key to check, derived once.
+    fn stored() -> Dit<(Secret, [u8; 40])> {
+        let mut input = secret();
+        derive(&mut input, ITERATIONS.get(), 40);
+        input
+    }
+
+    #[bench(setup = stored)]
+    fn verify(input: &mut Dit<(Secret, [u8; 40])>) {
+        let (secret, stored) = &**input;
+        secret.verify(ITERATIONS, b"salt", stored).unwrap();
+    }
+}
+
 #[cfg(not(target_arch = "xtensa"))]
 mod pbkdf2_sha384 {
     use swole::bench;

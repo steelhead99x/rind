@@ -1,10 +1,11 @@
 // Written for Graviola by Joe Birr-Pixton, 2024.
 // SPDX-License-Identifier: Apache-2.0 OR ISC OR MIT-0
 
+use core::num::NonZeroU32;
 use core::ops::{Deref, DerefMut};
 
 use super::digest::{Algorithm, Digest, SHA1, SHA256, SHA384, SHA512};
-use crate::low::UpdateBlocks;
+use crate::low::{Sha256Pbkdf2, UpdateBlocks};
 use crate::mid::{sha1, sha2};
 
 /// One block of hash function input.
@@ -227,6 +228,22 @@ impl HashContext for Sha256Context {
 
 #[derive(Clone)]
 pub(crate) struct Sha256State(sha2::Sha256State);
+
+impl Sha256State {
+    /// `sha2::Sha256State::pbkdf2_rounds`, with these as HMAC's keyed states.
+    pub(super) fn pbkdf2_rounds(
+        routine: Sha256Pbkdf2,
+        inner: &Self,
+        outer: &Self,
+        u: &Digest,
+        rounds: NonZeroU32,
+    ) -> Digest {
+        let mut start = [0u8; sha2::Sha256Context::OUTPUT_SZ];
+        start.copy_from_slice(u.as_ref());
+        let t = sha2::Sha256State::pbkdf2_rounds(routine, &inner.0, &outer.0, &start, rounds);
+        Digest::new(Sha256::ALGORITHM, &t)
+    }
+}
 
 impl HashState for Sha256State {
     type Context = Sha256Context;

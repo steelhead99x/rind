@@ -1,6 +1,8 @@
 // Written for Graviola by Joe Birr-Pixton, 2024.
 // SPDX-License-Identifier: Apache-2.0 OR ISC OR MIT-0
 
+use core::num::NonZeroU32;
+
 use crate::low::x86_64;
 use crate::low::x86_64::cpu::{HaveAvx, HaveAvx2, HaveSha256, HaveSsse3, is_intel};
 use crate::low::{pad, sha256_digest, split_tail};
@@ -48,6 +50,31 @@ fn sha256_compress_padded(state: &mut [u32; 8], message: &[u8], length: [u8; 8])
     }
     let mut last = [[0u8; 64]; 2];
     sha256_compress_blocks(state, pad(rest, length, &mut last));
+}
+
+/// PBKDF2-HMAC-SHA256's rounds after the first on the SHA extensions, where
+/// this CPU has them.
+#[derive(Clone, Copy)]
+pub(crate) struct Sha256Pbkdf2(HaveSha256);
+
+impl Sha256Pbkdf2 {
+    /// The routine, if this CPU runs it.
+    pub(crate) fn new() -> Option<Self> {
+        HaveSha256::check().map(Self)
+    }
+
+    /// `rounds` more HMACs under the keyed states `inner` and `outer`, each
+    /// of the one before, starting from `u`, returning `u` XORed with every
+    /// one of them. Both states must be one block in, as HMAC keys them.
+    pub(crate) fn rounds(
+        self,
+        inner: &[u32; 8],
+        outer: &[u32; 8],
+        u: &[u8; 32],
+        rounds: NonZeroU32,
+    ) -> [u8; 32] {
+        x86_64::sha256::sha256_pbkdf2_rounds_shaext(inner, outer, u, rounds, self.0)
+    }
 }
 
 /// The routine this CPU runs: a few tests of the features `cpu` read once.

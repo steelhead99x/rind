@@ -8,7 +8,7 @@
 use core::fmt;
 
 use super::digest::Digest;
-use super::hash::{Hash, HashContext, HashState, LegacySha1, Sha256, Sha384, Sha512};
+use super::hash::{Hash, HashContext, HashState, LegacySha1, Sha256, Sha256State, Sha384, Sha512};
 use crate::Error;
 use crate::low::{Entry, Zeroable, ZeroableRef, zeroise_value};
 use crate::mid::{sha1, sha2};
@@ -216,6 +216,14 @@ impl Key {
     #[inline(never)]
     pub(super) fn tag(&self, data: &[u8]) -> Digest {
         self.0.sign(data)
+    }
+
+    /// The keyed states, inner then outer, of an HMAC-SHA256 key.
+    pub(super) fn sha256_states(&self) -> Option<(&Sha256State, &Sha256State)> {
+        match &self.0 {
+            Keyed::Sha256(key) => Some((&key.key.inner, &key.key.outer)),
+            _ => None,
+        }
     }
 
     /// Starts a tag computation, for callers that will not keep it.

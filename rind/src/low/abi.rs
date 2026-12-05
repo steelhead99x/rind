@@ -105,6 +105,13 @@ macro_rules! narrow_args {
 
 narrow_args!(bool u8 u32 i32);
 
+/// A count that cannot be zero, which the Rust ABI passes as its integer.
+impl Arg for core::num::NonZeroU32 {
+    fn pass(self, words: &mut Words) {
+        words.push(self.get() as Word);
+    }
+}
+
 /// Eight bytes, which the Rust ABI passes in one register, as an integer.
 impl Arg for [u8; 8] {
     fn pass(self, words: &mut Words) {

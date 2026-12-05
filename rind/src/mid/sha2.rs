@@ -6,7 +6,9 @@
 //! This is SHA256, SHA384, SHA512, and SHA512/256.
 //! These are all described in [FIPS180](https://nvlpubs.nist.gov/nistpubs/FIPS/NIST.FIPS.180-4.pdf).
 
-use crate::low::{Blockwise, Entry, UpdateBlocks, pad, split_tail};
+use core::num::NonZeroU32;
+
+use crate::low::{Blockwise, Entry, Sha256Pbkdf2, UpdateBlocks, pad, split_tail};
 
 /// SHA256's chaining value after a whole number of blocks.
 ///
@@ -58,6 +60,22 @@ impl Sha256State {
         let length = self.length(messages[0].len());
         Entry::assert_held();
         crate::low::sha256_finish_x8(&self.h, messages, length)
+    }
+
+    /// PBKDF2's rounds after the first on `routine`: `rounds` more HMACs
+    /// under the keyed states `inner` and `outer`, each of the one before,
+    /// starting from `u`, returning `u` XORed with every one of them.
+    pub(crate) fn pbkdf2_rounds(
+        routine: Sha256Pbkdf2,
+        inner: &Self,
+        outer: &Self,
+        u: &[u8; Sha256Context::OUTPUT_SZ],
+        rounds: NonZeroU32,
+    ) -> [u8; Sha256Context::OUTPUT_SZ] {
+        // The routine pads for a digest after one key block, as HMAC keys.
+        debug_assert!(inner.nblocks == 1 && outer.nblocks == 1);
+        Entry::assert_held();
+        routine.rounds(&inner.h, &outer.h, u, rounds)
     }
 
     /// The padding's length field for the input so far followed by `more` bytes.
