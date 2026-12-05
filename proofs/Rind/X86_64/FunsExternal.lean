@@ -70,12 +70,6 @@ opaque low.x86_64.sha512.compress_avx
 opaque low.x86_64.sha512.compress_nohw
   : Array Std.U64 8#usize → Slice Std.U8 → Result (Array Std.U64 8#usize)
 
-opaque low.x86_64.hmac_vg.sha384
-  : Slice Std.U8 → Result (Option (Array Std.U64 8#usize × Array Std.U64 8#usize))
-
-opaque low.x86_64.hmac_vg.sha512
-  : Slice Std.U8 → Result (Option (Array Std.U64 8#usize × Array Std.U64 8#usize))
-
 /-! Vale's AES-GCM routines, behind their Rust wrappers. -/
 
 opaque low.x86_64.aes_gcm_avx.counter_block

@@ -13,7 +13,6 @@
       "ssse3": 1,
       "sha": 1,
       "avx512f": 1,
-      "avx512fp16": 0,
       "avx512bw": 1,
       "avx512vl": 1,
       "vaes": 1,

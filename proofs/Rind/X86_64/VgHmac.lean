@@ -21,10 +21,9 @@ hash value, eight little-endian words, `compressList` of the initial value over
 the message's whole blocks, which for one block is the state HMAC's keyed
 states hold; this file reads that as the wrapper's result.
 
-Trusted: the restatements, and that `low::x86_64::hmac_vg` passes the routine
-the key's pointer and length and two 192-byte states, then reads each state's
-first eight words as its hash value. The translated Rust counts the one block
-each state has absorbed.
+Trusted: the restatements, and that the wrapper passes the routine the key's
+pointer and length and two 192-byte states, reads each state's first eight
+words as its hash value, and counts the one block each has absorbed.
 Its precondition holds for every call safe Rust makes: `key` is a shared
 borrow and each state a local, so none overlaps another or the stack, and
 `HaveFp16ForVgHmac` exists only once the CPU check has found the features.
@@ -47,13 +46,15 @@ https://github.com/pyca/verified-garbage/blob/0aa40d6c21fd02943fe5b38a5b69b6213d
 https://github.com/pyca/verified-garbage/blob/0aa40d6c21fd02943fe5b38a5b69b6213d07764d/lean/VerifiedGarbage/Proof/Variants/MdHash/X86_64/Sha512Avx512.lean#L33, registered at
 https://github.com/pyca/verified-garbage/blob/0aa40d6c21fd02943fe5b38a5b69b6213d07764d/lean/VerifiedGarbage/Proof/Variants/MdHash/X86_64.lean#L118. -/
 axiom vg_hmac_sha384_init_avx512_spec (key : Slice U8) :
-    low.x86_64.hmac_vg.sha384 key ⦃ r => ∀ inner outer, r = some (inner, outer) →
-      inner.val.map (·.bv) = (VG.Spec.Sha512.compressList VG.Spec.Sha512.H0_384
+    high.hash.Sha384.hmac_states key ⦃ r => ∀ inner outer, r = some (inner, outer) →
+      inner.h.val.map (·.bv) = (VG.Spec.Sha512.compressList VG.Spec.Sha512.H0_384
         (vgPad VG.Spec.Sha512.sha384 (key.val.map (·.bv)) VG.Spec.Hmac.ipad)
         ((vgPad VG.Spec.Sha512.sha384 (key.val.map (·.bv)) VG.Spec.Hmac.ipad).length / 128)).toList ∧
-      outer.val.map (·.bv) = (VG.Spec.Sha512.compressList VG.Spec.Sha512.H0_384
+      inner.nblocks.val = 1 ∧
+      outer.h.val.map (·.bv) = (VG.Spec.Sha512.compressList VG.Spec.Sha512.H0_384
         (vgPad VG.Spec.Sha512.sha384 (key.val.map (·.bv)) VG.Spec.Hmac.opad)
-        ((vgPad VG.Spec.Sha512.sha384 (key.val.map (·.bv)) VG.Spec.Hmac.opad).length / 128)).toList ⦄
+        ((vgPad VG.Spec.Sha512.sha384 (key.val.map (·.bv)) VG.Spec.Hmac.opad).length / 128)).toList ∧
+      outer.nblocks.val = 1 ⦄
 
 /-- `vg_hmac_sha512_init_avx512`, as for SHA-384, with `sha512I` and `init512`, whose contract
 is `VG.Spec.Hmac.Instance.initAnyKeyContract`, stated of a key of any length as
@@ -61,13 +62,15 @@ https://github.com/pyca/verified-garbage/blob/0aa40d6c21fd02943fe5b38a5b69b6213d
 https://github.com/pyca/verified-garbage/blob/0aa40d6c21fd02943fe5b38a5b69b6213d07764d/lean/VerifiedGarbage/Proof/Variants/MdHash/X86_64/Sha512Avx512.lean#L35, registered at
 https://github.com/pyca/verified-garbage/blob/0aa40d6c21fd02943fe5b38a5b69b6213d07764d/lean/VerifiedGarbage/Proof/Variants/MdHash/X86_64.lean#L121. -/
 axiom vg_hmac_sha512_init_avx512_spec (key : Slice U8) :
-    low.x86_64.hmac_vg.sha512 key ⦃ r => ∀ inner outer, r = some (inner, outer) →
-      inner.val.map (·.bv) = (VG.Spec.Sha512.compressList VG.Spec.Sha512.H0_512
+    high.hash.Sha512.hmac_states key ⦃ r => ∀ inner outer, r = some (inner, outer) →
+      inner.h.val.map (·.bv) = (VG.Spec.Sha512.compressList VG.Spec.Sha512.H0_512
         (vgPad VG.Spec.Sha512.sha512 (key.val.map (·.bv)) VG.Spec.Hmac.ipad)
         ((vgPad VG.Spec.Sha512.sha512 (key.val.map (·.bv)) VG.Spec.Hmac.ipad).length / 128)).toList ∧
-      outer.val.map (·.bv) = (VG.Spec.Sha512.compressList VG.Spec.Sha512.H0_512
+      inner.nblocks.val = 1 ∧
+      outer.h.val.map (·.bv) = (VG.Spec.Sha512.compressList VG.Spec.Sha512.H0_512
         (vgPad VG.Spec.Sha512.sha512 (key.val.map (·.bv)) VG.Spec.Hmac.opad)
-        ((vgPad VG.Spec.Sha512.sha512 (key.val.map (·.bv)) VG.Spec.Hmac.opad).length / 128)).toList ⦄
+        ((vgPad VG.Spec.Sha512.sha512 (key.val.map (·.bv)) VG.Spec.Hmac.opad).length / 128)).toList ∧
+      outer.nblocks.val = 1 ⦄
 
 private theorem map_bv_injective : Function.Injective (List.map (fun x : U64 => x.bv)) :=
   List.map_injective_iff.2 fun x y h => by cases x; cases y; simp_all
@@ -141,56 +144,32 @@ theorem vg_sha384_bytes (key : List Byte) :
   rw [this]
   rfl
 
-/-- `HmacKey::with_key` keys HMAC-SHA-384 as `HmacKey::new` does. -/
+/-- `key_sha384` keys HMAC-SHA-384 as `HmacKey::new` does. -/
 theorem key_sha384_spec (hc : RunsSha512) (key : Slice U8) (hk : key.length ≤ maxInput) :
-    high.hmac.HmacKey.with_key Sha384Hash key ⦃ k =>
+    high.hmac.key_sha384 key ⦃ k =>
       HmacKeyed (Sha512Absorbed sha384Iv) sha384Bytes 128 (bv key.val) k ⦄ := by
-  simp only [high.hmac.HmacKey.with_key, Sha384Hash,
-    high.hash.Sha384.Insts.RindHighHashHashSha384ContextSha384State,
-    high.hash.Sha384.Insts.RindHighHashHashSha384ContextSha384State.hmac_states,
-    mid.sha2.Sha512State.hmac_sha384, hc.held, bind_ok, Std.bind_assoc]
+  unfold high.hmac.key_sha384
   apply WP.spec_bind (vg_hmac_sha384_init_avx512_spec key)
   rintro (_ | ⟨inner, outer⟩) hr
-  · simp only [core.option.Option.map_none, bind_ok]
-    exact hmac_key_new_spec (sha384_hashSpec hc) key hk
-  · obtain ⟨hi, ho⟩ := hr inner outer rfl
-    simp only [core.option.Option.map_some, bind_tc_eq, Std.bind_assoc]
-    dsimp only [P.Insts.CoreOpsFunctionFnOnceTuplePairArrayU648ArrayU648PairSha512StateSha512State,
-      P.Insts.CoreOpsFunctionFnOnceTuplePairArrayU648ArrayU648PairSha512StateSha512State.call_once,
-      mid.sha2.Sha512State.after_pads]
-    simp only [bind_ok, core.option.Option.map_some, bind_tc_eq, Std.bind_assoc]
-    dsimp only [
-      high.hash.HashSha384Sha384ContextSha384State.hmac_states.closure.Insts.CoreOpsFunctionFnOnceTuplePairSha512StateSha512StatePairSha384StateSha384State,
-      high.hash.HashSha384Sha384ContextSha384State.hmac_states.closure.Insts.CoreOpsFunctionFnOnceTuplePairSha512StateSha512StatePairSha384StateSha384State.call_once]
-    erw [bind_ok, bind_ok, WP.spec_ok]
+  · exact hmac_key_new_spec (sha384_hashSpec hc) key hk
+  · obtain ⟨hi, hin, ho, hon⟩ := hr inner outer rfl
+    simp only [WP.spec_ok]
     exact hmacKeyed_of_vg sha384Iv VG.Spec.Sha512.H0_384 rfl VG.Spec.Sha512.sha384 sha384Bytes
-      (bv key.val) (vg_sha384_bytes _) (keyBlock_length (sha384_hashSpec hc) _) _ _ _ rfl rfl
-      hi rfl ho rfl
+      (bv key.val) (vg_sha384_bytes _) (keyBlock_length (sha384_hashSpec hc) _) _ inner outer rfl rfl
+      hi hin ho hon
 
-/-- `HmacKey::with_key` keys HMAC-SHA-512 as `HmacKey::new` does. -/
+/-- `key_sha512` keys HMAC-SHA-512 as `HmacKey::new` does. -/
 theorem key_sha512_spec (hc : RunsSha512) (key : Slice U8) (hk : key.length ≤ maxInput) :
-    high.hmac.HmacKey.with_key Sha512Hash key ⦃ k =>
+    high.hmac.key_sha512 key ⦃ k =>
       HmacKeyed (Sha512Absorbed sha512Iv) sha512Bytes 128 (bv key.val) k ⦄ := by
-  simp only [high.hmac.HmacKey.with_key, Sha512Hash,
-    high.hash.Sha512.Insts.RindHighHashHashSha512ContextSha512State,
-    high.hash.Sha512.Insts.RindHighHashHashSha512ContextSha512State.hmac_states,
-    mid.sha2.Sha512State.hmac_sha512, hc.held, bind_ok, Std.bind_assoc]
+  unfold high.hmac.key_sha512
   apply WP.spec_bind (vg_hmac_sha512_init_avx512_spec key)
   rintro (_ | ⟨inner, outer⟩) hr
-  · simp only [core.option.Option.map_none, bind_ok]
-    exact hmac_key_new_spec (sha512_hashSpec hc) key hk
-  · obtain ⟨hi, ho⟩ := hr inner outer rfl
-    simp only [core.option.Option.map_some, bind_tc_eq, Std.bind_assoc]
-    dsimp only [P.Insts.CoreOpsFunctionFnOnceTuplePairArrayU648ArrayU648PairSha512StateSha512State,
-      P.Insts.CoreOpsFunctionFnOnceTuplePairArrayU648ArrayU648PairSha512StateSha512State.call_once,
-      mid.sha2.Sha512State.after_pads]
-    simp only [bind_ok, core.option.Option.map_some, bind_tc_eq, Std.bind_assoc]
-    dsimp only [
-      high.hash.HashSha512Sha512ContextSha512State.hmac_states.closure.Insts.CoreOpsFunctionFnOnceTuplePairSha512StateSha512StatePairSha512StateSha512State,
-      high.hash.HashSha512Sha512ContextSha512State.hmac_states.closure.Insts.CoreOpsFunctionFnOnceTuplePairSha512StateSha512StatePairSha512StateSha512State.call_once]
-    erw [bind_ok, bind_ok, WP.spec_ok]
+  · exact hmac_key_new_spec (sha512_hashSpec hc) key hk
+  · obtain ⟨hi, hin, ho, hon⟩ := hr inner outer rfl
+    simp only [WP.spec_ok]
     exact hmacKeyed_of_vg sha512Iv VG.Spec.Sha512.H0_512 rfl VG.Spec.Sha512.sha512 sha512Bytes
-      (bv key.val) (vg_sha512_bytes _) (keyBlock_length (sha512_hashSpec hc) _) _ _ _ rfl rfl
-      hi rfl ho rfl
+      (bv key.val) (vg_sha512_bytes _) (keyBlock_length (sha512_hashSpec hc) _) _ inner outer rfl rfl
+      hi hin ho hon
 
 end rind.x86_64

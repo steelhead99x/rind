@@ -1730,15 +1730,6 @@ aes_gcm_items() {
         'const BYTESWAP_512:' 'const BYTESWAP_512_EPI64:'
 }
 check_quote X86_64/AesGcmModel aes_gcm_items
-xwing_items() {
-    items rind/src/mid/xwing.rs 'pub(crate) const SEED_LEN:' 'pub(crate) const ENCAP_KEY_LEN:' \
-        'pub(crate) const CIPHERTEXT_LEN:' 'const ESEED_LEN:' 'const MLKEM_KEY_LEN:' \
-        'const MLKEM_CIPHERTEXT_LEN:' 'const X25519_LEN:'
-    items rind/src/mid/xwing.rs 'pub struct DecapKey {' 'impl DecapKey {' 'pub struct EncapKey {' 'impl EncapKey {' \
-        'impl Ciphertext {'
-    items rind/src/high/kem.rs 'impl Algorithm for XWing {'
-}
-check_quote X86_64/XWingModel xwing_items
 check_quote X86_64/TypesExternal items rind/src/low/x86_64/chacha20.rs 'struct VgState('
 check_quote Aarch64/TypesExternal items rind/src/low/aarch64/chacha20.rs 'struct VgState('
 check_quote Aarch64/FunsExternal items rind/src/low/aarch64/mlkem.rs 'pub(crate) fn mlkem_rej_uniform_vartime('
@@ -1808,7 +1799,7 @@ check_quote X86_64/HmacDispatch items rind/src/high/hmac.rs 'pub struct Algorith
     'pub struct Tag(' 'impl AsRef<[u8]> for Tag {' 'enum Keyed {' 'impl Keyed {' \
     'pub(super) struct Streaming(' 'enum Tagged {' 'impl Streaming {' 'trait HmacHash:' \
     'macro_rules! hmac_hash {' 'hmac_hash!(LegacySha1' 'hmac_hash!(Sha256' 'hmac_hash!(Sha384' \
-    'hmac_hash!(Sha512' 'struct Keying<' 'struct KeyOps<' \
+    'hmac_hash!(Sha512' 'fn key_sha384(' 'fn key_sha512(' 'struct Keying<' 'struct KeyOps<' \
     'impl<H: HmacHash> Clone for Keying<H> {' 'impl<H: HmacHash> Keying<H> {' 'struct Tagging<' \
     'struct TagOps<' 'impl<H: HmacHash> Clone for Tagging<H> {' 'impl<H: HmacHash> Tagging<H> {'
 check_quote X86_64/HkdfExpand items rind/src/high/hkdf.rs '    fn expand_into('
@@ -1951,10 +1942,6 @@ only_quoted rind/src/aead.rs "$out/AeadDispatch.rs" '= Algorithm \{'
 # starts at the VG wrapper. The AVX2 keygen schedule nests borrows that
 # Aeneas cannot translate.
 # See UPSTREAM.md, "Aeneas cannot translate several kinds of Rust".
-# X-Wing's combiner, ciphertext split, and the X25519 key wrappers it calls are
-# translated; its key and Algorithm methods are generic over `MlKem768: Params`
-# and `XWing: Algorithm`, which Aeneas cannot translate, so `XWingModel.lean`
-# models them.
 # The SHA-3 sponge, which x86_64, aarch64, and the portable backend translate;
 # the MCU pass leaves it opaque.
 sha3=(
@@ -2015,7 +2002,6 @@ hashes=(
     --include crate::low::generic::ct_equal
     --include crate::low::generic::chacha20
     --include crate::low::generic::naf
-    --include crate::low::generic::hmac_vg
 )
 # Ed25519 from `high::signature::ed25519`'s key pair and public key, which
 # call no function pointer, which every target with a proof of its curve
@@ -2087,11 +2073,6 @@ assembly=(
     --start-from crate::mid::mlkem::DecapKey::parse_mitigated
     --start-from crate::mid::mlkem::EncapKey::parse_mitigated
     --start-from crate::mid::mlkem::EncapKey::encaps_mitigated
-    --start-from crate::mid::xwing::combiner
-    --start-from crate::mid::xwing::Ciphertext::from_slice
-    --start-from crate::mid::x25519::PrivateKey::from_array
-    --start-from crate::mid::x25519::PrivateKey::diffie_hellman_unchecked
-    --start-from crate::mid::x25519::PublicKey::from_array
     --include crate::low::generic::ct_copy::ct_select_i16
     --include crate::low::generic::ct_copy::ct_copy
 )
@@ -2693,11 +2674,12 @@ mkdir -p proofs/Rind/Aarch64/Kdf
 # Each target's `P384KeyCheck` reads its own translation of the key check.
 # HMAC-SHA-384's and HMAC-SHA-512's key setup runs pyca/verified-garbage's
 # routines only on x86_64 (`Rind/X86_64/VgHmac.lean`), so every other target
-# gets no joint pad states from `low::generic::hmac_vg` and proves
-# `key_sha{384,512}_spec` from `HmacKey::new`'s.
+# models `hmac_states` as none, which `low::generic::hmac_vg` returns, and
+# proves `key_sha{384,512}_spec` from `HmacKey::new`'s.
 vg_hmac_none() {
     local dir=$1
-    sed -e "s/X86_64/$dir/g; s/x86_64/${dir,,}/g" \
+    sed -e '/-- BEGIN x86_64/,/-- END x86_64/d' -e 's/^-- other: //' \
+        -e "s/X86_64/$dir/g; s/x86_64/${dir,,}/g" \
         proofs/Rind/X86_64/HmacDispatch.lean >"proofs/Rind/$dir/HmacDispatch.lean"
     cat >"proofs/Rind/$dir/VgHmac.lean" <<LEAN
 import Rind.$dir.Hmac
@@ -2707,27 +2689,24 @@ open Aeneas Aeneas.Std Result rind.spec
 /-!
 # HMAC-SHA-384's and HMAC-SHA-512's key setup on ${dir,,}
 
-No routine of pyca/verified-garbage's runs here, so \`HmacKey::with_key\`
-uses \`HmacKey::new\`. \`admin/prove\` writes this file.
+No routine of pyca/verified-garbage's runs here: \`Sha{384,512}::hmac_states\`
+is none, as \`low::generic::hmac_vg\` returns, so \`key_sha{384,512}\` is
+\`HmacKey::new\`. \`admin/prove\` writes this file.
 -/
 
 namespace rind.${dir,,}
 
 theorem key_sha384_spec (hc : RunsSha512) (key : Slice U8) (hk : key.length ≤ maxInput) :
-    high.hmac.HmacKey.with_key Sha384Hash key ⦃ k =>
+    high.hmac.key_sha384 key ⦃ k =>
       HmacKeyed (Sha512Absorbed sha384Iv) sha384Bytes 128 (bv key.val) k ⦄ := by
-  have hn : high.hash.Sha384.Insts.RindHighHashHashSha384ContextSha384State.hmac_states key = ok none := by
-    simp [high.hash.Sha384.Insts.RindHighHashHashSha384ContextSha384State.hmac_states,
-      mid.sha2.Sha512State.hmac_sha384, low.generic.hmac_vg.sha384, hc.held, core.option.Option.map]
-  exact hmac_key_fallback_spec (sha384_hashSpec hc) key hk hn
+  simp only [high.hmac.key_sha384, high.hash.Sha384.hmac_states, bind_ok]
+  exact hmac_key_new_spec (sha384_hashSpec hc) key hk
 
 theorem key_sha512_spec (hc : RunsSha512) (key : Slice U8) (hk : key.length ≤ maxInput) :
-    high.hmac.HmacKey.with_key Sha512Hash key ⦃ k =>
+    high.hmac.key_sha512 key ⦃ k =>
       HmacKeyed (Sha512Absorbed sha512Iv) sha512Bytes 128 (bv key.val) k ⦄ := by
-  have hn : high.hash.Sha512.Insts.RindHighHashHashSha512ContextSha512State.hmac_states key = ok none := by
-    simp [high.hash.Sha512.Insts.RindHighHashHashSha512ContextSha512State.hmac_states,
-      mid.sha2.Sha512State.hmac_sha512, low.generic.hmac_vg.sha512, hc.held, core.option.Option.map]
-  exact hmac_key_fallback_spec (sha512_hashSpec hc) key hk hn
+  simp only [high.hmac.key_sha512, high.hash.Sha512.hmac_states, bind_ok]
+  exact hmac_key_new_spec (sha512_hashSpec hc) key hk
 
 end rind.${dir,,}
 LEAN
@@ -2736,7 +2715,7 @@ for file in Dispatch QuicDispatch P256Dispatch P256Agree P384Dispatch X25519Byte
     DigestDispatch Sha512Context Sha512 ChaCha20 SignatureBuffer Ed25519 HalfSize \
     Blockwise Sha Hmac HkdfExpand Kdf/TypesExternal Kdf/FunsExternal \
     CtEqual HmacApi DigestApi Hkdf Pbkdf2 Sha3 AesCipher HkdfAes AesModesApi AesKw P256 EcdsaDispatch Naf P256Ecdsa P256Signature \
-    P384Ecdsa P384Signature MlKemCoding MlKemCbd AeadDispatch AeadVec ChaCha20Poly1305Api XWingModel XWing; do
+    P384Ecdsa P384Signature MlKemCoding MlKemCbd AeadDispatch AeadVec ChaCha20Poly1305Api; do
     sed 's/X86_64/Aarch64/g; s/x86_64/aarch64/g' "proofs/Rind/X86_64/$file.lean" >"proofs/Rind/Aarch64/$file.lean"
 done
 vg_hmac_none Aarch64
@@ -2807,9 +2786,6 @@ for file in QuicDispatch Dispatch P256Dispatch P384Dispatch ChaCha20 CtEqual X25
     sed 's/X86_64/Armv7/g; s/x86_64/armv7/g; s/low\.armv7\.cpu/low.arm.cpu/g; s/Rind\.Armv7\.S2nBignum/Rind.Armv7.Curve25519/; s/low\.armv7\.curve25519_ifma\.Curve25519Ifma/low.arm.cpu.HaveNeon/g; s/CurveIfmaLadder/NeonCheck/g; s/CurveIfma/NeonCheck/g; s/Rind\.Armv7\.AwsLc/Rind.Armv7.Sha512Entry/' \
         "proofs/Rind/X86_64/$file.lean" >"proofs/Rind/Armv7/$file.lean"
 done
-# armv7 proves no X-Wing, and its translation does not reach X-Wing's X25519
-# key wrappers, so its X25519 copy leaves out their theorems.
-sed -i '/-- BEGIN xwing/,/-- END xwing/d' proofs/Rind/Armv7/X25519.lean
 # armv7's AEAD model leaves out `RandomizedNonceKey`, whose XChaCha20-Poly1305
 # its translation does not reach. Its AES-GCM API and custom-IV key are over
 # `Rind.Armv7.AesGcm`, which proves under x86_64's names what x86_64's

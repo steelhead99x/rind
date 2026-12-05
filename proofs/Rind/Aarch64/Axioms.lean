@@ -29,7 +29,6 @@ import Rind.Aarch64.VgChaCha20Poly1305
 import Rind.Aarch64.ChaCha20Neon
 import Rind.Aarch64.VgChaCha20Poly1305Ct
 import Rind.Aarch64.VgAesGcm
-import Rind.Aarch64.XWing
 open rind.aarch64
 
 /-!
@@ -85,9 +84,6 @@ the hypotheses `Seals` and `Opens`.
 Its two axioms that VG's SVE2 routines are constant time under their contracts,
 in `Rind.Aarch64.VgChaCha20Poly1305Ct`, are used by no theorem about rind's
 wrappers.
-X-Wing's construction rests on X25519's and SHA-3's axioms and the hand
-model in `Rind.Aarch64.XWingModel`; it takes ML-KEM-768's operations as
-contracts, hypotheses no axiom states.
 ChaCha20's `apply_keystream` rests on the axioms restating
 pyca/verified-garbage's theorems for its routines in `Rind.Aarch64.VgChaCha20`.
 `Rind.Aarch64.ChaCha20Neon` proves rind's NEON code's contract, `Neon`, over
@@ -1592,72 +1588,3 @@ A change here is a change to the trust base.
  vg_chacha20_poly1305_open_sve2_ct] -/
 #guard_msgs in
 #print axioms vg_chacha20_poly1305_open_sve2_ct
-
-/-- info: 'rind.aarch64.XWing.combiner_spec' depends on axioms: [propext,
- Classical.choice,
- Quot.sound,
- sha3_keccak_f1600_alt_spec,
- sha3_keccak_f1600_spec] -/
-#guard_msgs in
-#print axioms XWing.combiner_spec
-
-/-- info: 'rind.aarch64.XWing.expand_spec' depends on axioms: [propext,
- Classical.choice,
- Quot.sound,
- sha3_keccak_f1600_alt_spec,
- sha3_keccak_f1600_spec] -/
-#guard_msgs in
-#print axioms XWing.expand_spec
-
-/-- info: 'rind.aarch64.XWing.xwing_generate' depends on axioms: [propext,
- Classical.choice,
- Quot.sound,
- curve25519_x25519base_spec,
- sha3_keccak_f1600_alt_spec,
- sha3_keccak_f1600_spec] -/
-#guard_msgs in
-#print axioms XWing.xwing_generate
-
-/-- info: 'rind.aarch64.XWing.xwing_from_seed' depends on axioms: [propext,
- Classical.choice,
- Quot.sound,
- curve25519_x25519base_spec,
- sha3_keccak_f1600_alt_spec,
- sha3_keccak_f1600_spec] -/
-#guard_msgs in
-#print axioms XWing.xwing_from_seed
-
-/-- info: 'rind.aarch64.XWing.xwing_public_key' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs in
-#print axioms XWing.xwing_public_key
-
-/-- info: 'rind.aarch64.XWing.xwing_encapsulation_key_bytes' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs in
-#print axioms XWing.xwing_encapsulation_key_bytes
-
-/-- info: 'rind.aarch64.XWing.xwing_parse_encapsulation_key' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs in
-#print axioms XWing.xwing_parse_encapsulation_key
-
-/-- info: 'rind.aarch64.XWing.xwing_encapsulate' depends on axioms: [propext,
- Classical.choice,
- Quot.sound,
- curve25519_x25519_spec,
- curve25519_x25519base_spec,
- sha3_keccak_f1600_alt_spec,
- sha3_keccak_f1600_spec] -/
-#guard_msgs in
-#print axioms XWing.xwing_encapsulate
-
-/-- info: 'rind.aarch64.XWing.xwing_parse_ciphertext' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs in
-#print axioms XWing.xwing_parse_ciphertext
-
-/-- info: 'rind.aarch64.XWing.xwing_decapsulate' depends on axioms: [propext,
- Classical.choice,
- Quot.sound,
- curve25519_x25519_spec,
- sha3_keccak_f1600_alt_spec,
- sha3_keccak_f1600_spec] -/
-#guard_msgs in
-#print axioms XWing.xwing_decapsulate

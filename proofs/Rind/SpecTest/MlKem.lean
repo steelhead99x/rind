@@ -178,12 +178,8 @@ theorem Encaps_internal_eq (p : ParameterSet) (ek : 𝔹 (384 * k p + 32)) (m : 
     Encaps_internal p ek m = Encaps_internalC p ek m := by
   simp only [Encaps_internal, Encaps_internalC, K_PKE.Encrypt_eq]
 
-theorem Decaps_internal_eq (p : ParameterSet) (dk : 𝔹 (768 * k p + 96))
-    (c : 𝔹 (32 * (dᵤ p * k p + dᵥ p))) : Decaps_internal p dk c = Decaps_internalC p dk c := by
-  simp only [Decaps_internal, Decaps_internalC, K_PKE.Encrypt_eq]
-
 theorem Decaps_eq (p : ParameterSet) (dk : 𝔹 (768 * k p + 96)) (c : 𝔹 (32 * (dᵤ p * k p + dᵥ p))) :
     Decaps p dk c = DecapsC p dk c := by
-  simp only [Decaps, DecapsC, Decaps_internal_eq]
+  simp only [Decaps, DecapsC, Decaps_internal, Decaps_internalC, K_PKE.Encrypt_eq]
 
 end Spec.MLKEM

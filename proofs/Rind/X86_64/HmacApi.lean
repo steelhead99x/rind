@@ -101,8 +101,8 @@ theorem key_new_spec (a : high.hmac.Algorithm) (hr : RunsHmac a) (key : Slice U8
   unfold high.hmac.Key.new
   rw [he, bind_ok]
   cases a <;> simp only [high.hmac.Algorithm.key]
-  · exact spec_bind_ok (hmac_key_fallback_spec (sha1_hashSpec hc) key hk rfl) fun _ h => ⟨rfl, h⟩
-  · exact spec_bind_ok (hmac_key_fallback_spec (sha256_hashSpec hc) key hk rfl) fun _ h => ⟨rfl, h⟩
+  · exact spec_bind_ok (hmac_key_new_spec (sha1_hashSpec hc) key hk) fun _ h => ⟨rfl, h⟩
+  · exact spec_bind_ok (hmac_key_new_spec (sha256_hashSpec hc) key hk) fun _ h => ⟨rfl, h⟩
   · exact spec_bind_ok (key_sha384_spec hc key hk) fun _ h => ⟨rfl, h⟩
   · exact spec_bind_ok (key_sha512_spec hc key hk) fun _ h => ⟨rfl, h⟩
 

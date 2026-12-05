@@ -82,7 +82,7 @@ Hand models of Rust Aeneas cannot translate, each quoting the Rust it models:
 - `Armv7`: `FunsExternal`
 - `Mcu`: `Sha256IramModel`
 - `Portable`: `Compare`
-- `X86_64`: `AeadDispatch`, `AesGcmModel`, `DigestAlgorithm`, `DigestDispatch`, `Dispatch`, `EcdsaDispatch`, `FunsExternal`, `GatherModel`, `GcmKey`, `HkdfExpand`, `HmacDispatch`, `P256Dispatch`, `P384Dispatch`, `PointSelectModel`, `QuicDispatch`, `RsaDispatch`, `SignatureBuffer`, `TypesExternal`, `XWingModel`
+- `X86_64`: `AeadDispatch`, `AesGcmModel`, `DigestAlgorithm`, `DigestDispatch`, `Dispatch`, `EcdsaDispatch`, `FunsExternal`, `GatherModel`, `GcmKey`, `HkdfExpand`, `HmacDispatch`, `P256Dispatch`, `P384Dispatch`, `PointSelectModel`, `QuicDispatch`, `RsaDispatch`, `SignatureBuffer`, `TypesExternal`
 <!-- admin/ledger: end -->
 
 ## HOL Light proofs
@@ -570,14 +570,14 @@ computes `Rind/Sha2.lean`'s `compress`.
 
 `Rind/X86_64/VgHmac.lean` restates VG's contract for HMAC-SHA-384's and
 HMAC-SHA-512's key setup with AVX-512 FP16, `initAnyKeyContract` of `sha384I`
-and `sha512I`, as one axiom per wrapper in `low::x86_64::hmac_vg`. The
-two arrays it returns hold the hash values of `K₀ ⊕ ipad` and `K₀ ⊕ opad`
-after one block. From these arrays and the translated Rust that builds the
-states, it proves that `HmacKey::with_key` keys HMAC as
-`HmacKey::new` does. `Rind/X86_64/Axioms.lean` pins the dependencies of the
-HMAC API theorems. Other targets get no joint pad states from
-`low::generic::hmac_vg`. `admin/prove` writes their `VgHmac.lean` and
-`HmacDispatch.lean`.
+and `sha512I`, as one axiom per hash about `Sha384::hmac_states` and
+`Sha512::hmac_states`: the two states it returns hold the hash values of `K₀ ⊕
+ipad` and `K₀ ⊕ opad`, one block in. From them it proves `key_sha384` and
+`key_sha512` key HMAC as `HmacKey::new` does, so `Rind/X86_64/HmacApi.lean`'s
+theorems keep their statements; they now also rest on the two axioms, as
+`Rind/X86_64/Axioms.lean` pins. Every other target models both functions as
+none, and `admin/prove` writes its `VgHmac.lean` and `HmacDispatch.lean`
+from x86_64's.
 
 `Rind/VgOutcome.lean` and `Rind/<Arch>/VgMlKem.lean` restate VG's contracts
 for the ML-KEM-768 routines rind runs as one axiom per wrapper in
@@ -1632,47 +1632,6 @@ which the spec writes as loops, and `Compress_val` and `Decompress_val` give
 quotients of naturals. K-PKE calls them; x86_64's encodings are the
 quest's.
 
-X-Wing's construction on x86_64 and aarch64, against
-draft-connolly-cfrg-xwing-kem as rind pins it, transliterated in
-`Rind/XWing.lean` over SymCrypt's FIPS 202 and FIPS 203 specs, in
-`Rind/X86_64/XWing.lean`, which `admin/prove` also writes for aarch64.
-Aeneas cannot translate `mid::xwing`'s keys or `impl Algorithm for XWing`,
-which are generic over `MlKem768: Params`, so
-`Rind/X86_64/XWingModel.lean` models them over the translated combiner,
-ciphertext split, SHAKE256 sponge, and X25519 wrappers
-(`PrivateKey::from_array`, `PublicKey::from_array`, and
-`diffie_hellman_unchecked`, which `Rind/X86_64/X25519.lean` states), and
-takes ML-KEM-768's key type and methods as a structure `M`. The theorems take
-ML-KEM-768 as contracts on `M`, hypotheses no axiom states, so they hold
-whichever backend runs it: `KeygenHolds` (key generation from `d ‖ z` holds
-FIPS 203's `ML-KEM.KeyGen_internal`), `PublicHolds` (its encapsulation key
-and that key's bytes), `FromBytesHolds` (parsing accepts exactly the keys
-`Encaps.KeyCheck` does), `EncapsHolds` (`ML-KEM.Encaps_internal`), and
-`CiphertextHolds` and `DecapsHolds` (`ML-KEM.Decaps_internal` of every
-1,088-byte ciphertext), which
-[X-Wing on aarch64](/quest/m4/verified/xwing-aarch64.md) discharges from
-`Rind/Aarch64/MlKemKem.lean`'s theorems. The rest is X25519's as `cpuX25519 o` and the SHA-3 sponge's, under
-`Runs`, `RunsSha3`, `CurveIfma o`, and, where a secret is agreed,
-`CurveIfmaLadder o`:
-
-- `xwing_generate` and `xwing_from_seed`: the key keeps its seed and is the
-  draft's `expandDecapsulationKey` of it (`Expands`): ML-KEM-768's key from
-  SHAKE256's first 64 bytes, and the X25519 scalar and public key from the
-  next 32;
-- `xwing_public_key` and `xwing_encapsulation_key_bytes`: its encapsulation
-  key's 1,216 bytes are `GenerateKeyPairDerand`'s, `pk_M ‖ pk_X`;
-- `xwing_parse_encapsulation_key`: a key of another length than 1,216 bytes
-  is refused, and one of that length is accepted exactly when its ML-KEM-768
-  half passes FIPS 203's modulus check, with any X25519 half;
-- `xwing_encapsulate`: for the 64 bytes the random source drew, the secret
-  and ciphertext are `EncapsulateDerand`'s, and a failed draw is refused;
-- `xwing_parse_ciphertext`: exactly the 1,120-byte ciphertexts parse;
-- `xwing_decapsulate`: every ciphertext decapsulates to the draft's
-  `Decapsulate`, small-order X25519 shares included;
-- `combiner_spec`: the combiner hashes exactly
-  `ss_M ‖ ss_X ‖ ct_X ‖ pk_X ‖ XWingLabel`, with the transmitted `ct_X` and
-  `pk_X` bytes.
-
 Ed25519 on x86_64 and aarch64, from the signature API's `ed25519::KeyPair`
 and `ed25519::PublicKey` to s2n-bignum's routines and the SHA-512 proof above, in
 `Rind/X86_64/Ed25519.lean`, and for verification in
@@ -2631,10 +2590,6 @@ beyond Lean's own.
   `Rind/Aarch64/MlKemKem.lean`: its key encapsulation, as FIPS 203's internal
   functions; `Rind/Aarch64/MlKemDecapKey.lean`: its decapsulation key
   parsing, as FIPS 203's input checks, and decapsulation of a parsed key.
-- `Rind/XWing.lean`: draft-connolly-cfrg-xwing-kem, transliterated;
-  `Rind/X86_64/XWingModel.lean`: the hand model of X-Wing's keys and
-  `impl Algorithm for XWing`; `Rind/X86_64/XWing.lean`, on both targets:
-  X-Wing's construction, given ML-KEM-768's contracts.
 - `Rind/<Arch>/ShaBlocks.lean`: SHA-1 and SHA-256's block functions on each
   target, SHA-1's padded last blocks, and SHA-256's padded last blocks and
   finish; `Rind/Aarch64/Sha256Hw.lean`, the axiom for aarch64's routine with
@@ -2741,8 +2696,6 @@ Beyond Lean's kernel:
 - That `Rind/SymCrypt/MlKem.lean` is FIPS 203, as SymCrypt's authors state,
   and that `Rind/S2nMlKem.lean` transliterates the s2n-bignum ML-KEM specs it
   names.
-- That `Rind/XWing.lean` transliterates draft-connolly-cfrg-xwing-kem at the
-  commit it cites.
 - That `Rind/MlKemPacking.lean`'s `numOfWords` and `wordsOfNum`
   transliterate s2n-bignum's `num_of_wordlist` and `wordlist_of_num`, and its
   `compressD` mlkem-native's `compress_d`, in which the ML-KEM routines'
@@ -2818,7 +2771,7 @@ CCTV's, aws-lc's, and the RFCs' own), and ML-DSA's and SLH-DSA's ACVP vectors in
 `thirdparty/acvp/`, and on random inputs from a fixed seed
 compared with rind's output, and fails on any disagreement. The seed
 reproduces every random input but those rind draws itself, having no seeded
-API for them (RSA and ML-KEM keys, ML-KEM and X-Wing encapsulations, ML-DSA signatures,
+API for them (RSA and ML-KEM keys, ML-KEM encapsulations, ML-DSA signatures,
 ECDSA nonces, RSA-PSS salts, XChaCha20-Poly1305 nonces, and SLH-DSA keys and
 signatures), which the module
 documentation of `admin/spec-tests/src/main.rs` lists. By default
@@ -2862,9 +2815,6 @@ it:
   samples the matrix again, through twins that sample it once into a table,
   which `sampleMatrix_eq` proves is the loop's, and ML-KEM's key generation,
   encapsulation, and decapsulation over them (`MlKem.lean`);
-- X-Wing's functions, compiled calling SymCrypt's ML-KEM and SHA-3 before
-  the permutation's compiled twin, through twins over the ones above
-  (`XWing.lean`);
 - s2n-bignum's SHA-512 `hashBlocks`, whose transliterated message schedule
   recurses without sharing, through `hashBlocksC`, which reads FIPS 180-4's
   schedule list, which `schedule_getElem` proves holds the same words, and

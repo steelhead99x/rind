@@ -1,5 +1,4 @@
-#![cfg_attr(not(test), no_main)]
-#![cfg(any(not(test), fuzzing))]
+#![no_main]
 
 //! OPAQUE's server in both suites, the side that takes hostile input
 //! without knowing the password, under a setup, account, and session the
@@ -30,11 +29,13 @@
 //! record whose login fails, as does a tampered KE2, or an account the server
 //! holds no record of, and none gives a session key.
 //!
-//! Under that cfg, both implementations draw from the input seed. Run the
-//! transcript replay check with
-//! `RUSTFLAGS="--cfg fuzzing" cargo nextest run --cargo-profile test-fast -p rind-fuzz --bin opaque`.
+//! There, too, rind's client and server draw their blinds, nonces, key
+//! shares, and fake masking keys from the input's seed through
+//! `fuzzing_*` calls that, like `fuzzing_suite`, exist only under that cfg,
+//! so a tampered element that decodes on one run decodes on its replay. Each
+//! input runs twice, and the two must write the same messages and keys.
 
-use libfuzzer_sys::{arbitrary, arbitrary::Arbitrary};
+use libfuzzer_sys::{arbitrary, arbitrary::Arbitrary, fuzz_target};
 use opaque_ke::ksf::Identity;
 use opaque_ke::{
     CipherSuite, ClientLoginFinishParameters, ClientRegistrationFinishParameters,
@@ -43,8 +44,6 @@ use opaque_ke::{
     TripleDh,
 };
 use p256_voprf::NistP256;
-#[cfg(fuzzing)]
-use rand_core_voprf::RngCore;
 use rind::Error;
 use rind::opaque::*;
 
@@ -67,7 +66,8 @@ impl CipherSuite for P256Sha256 {
 #[derive(Arbitrary, Debug)]
 struct Input {
     p256: bool,
-    /// Seeds both implementations' draws under cargo fuzz.
+    /// Seeds opaque-ke's setup, client, and server, and under
+    /// `--cfg fuzzing` every draw of rind's client and server.
     seed: [u8; 32],
     setup: edit::Edit,
     credential_identifier: Vec<u8>,
@@ -89,33 +89,55 @@ struct Input {
     ke2: edit::Edit,
 }
 
-#[cfg(not(test))]
-libfuzzer_sys::fuzz_target!(|input: Input| run_input(input, |_| ()));
+fuzz_target!(|input: Input| {
+    let transcript = both(&input);
+    // Under `--cfg fuzzing` rind draws only from the input's seed, so a
+    // saved input replays: running it again writes the same messages and
+    // keys. Elsewhere rind's server draws from the system.
+    #[cfg(fuzzing)]
+    assert_eq!(both(&input), transcript, "a replay drew other randomness");
+    #[cfg(not(fuzzing))]
+    drop(transcript);
+});
 
-fn run_input(input: Input, mut observe: impl FnMut(&[u8])) {
-    // A closure, so the client's early returns do not skip the server half.
+/// Runs both halves on `input`, returning what rind wrote: its messages,
+/// keys, and errors, in order.
+fn both(input: &Input) -> Vec<Vec<u8>> {
+    let mut transcript = Vec::new();
+    // Closures, so one half's early returns do not skip the other.
     #[cfg(fuzzing)]
     (|| match input.p256 {
-        false => client!(Ristretto255Sha512, &input, observe),
-        true => client!(P256Sha256, &input, observe),
+        false => client!(Ristretto255Sha512, input, &mut transcript),
+        true => client!(P256Sha256, input, &mut transcript),
     })();
-    match input.p256 {
+    (|| match input.p256 {
         false => run!(
             Ristretto255Sha512,
             &RISTRETTO255_SHA512_ARGON2ID,
             input,
-            observe
+            &mut transcript
         ),
-        true => run!(P256Sha256, &P256_SHA256_ARGON2ID, input, observe),
-    }
+        true => run!(P256Sha256, &P256_SHA256_ARGON2ID, input, &mut transcript),
+    })();
+    transcript
 }
 
-/// Runs `input` against rind's server in `$suite` and opaque-ke's in `$cs`.
+/// Records `result`'s value, by its bytes, or its error in `transcript`.
+fn note<T: AsRef<[u8]>, E: core::fmt::Debug>(transcript: &mut Vec<Vec<u8>>, result: Result<T, E>) {
+    transcript.push(match result {
+        Ok(value) => value.as_ref().to_vec(),
+        Err(e) => format!("{e:?}").into_bytes(),
+    });
+}
+
+/// Runs `input` against rind's server in `$suite` and opaque-ke's in `$cs`,
+/// recording rind's output in `$transcript`.
 macro_rules! run {
-    ($cs:ty, $suite:expr, $input:expr, $observe:ident) => {{
+    ($cs:ty, $suite:expr, $input:expr, $transcript:expr) => {{
         type Cs = $cs;
         let suite: &'static Suite = $suite;
-        let input: Input = $input;
+        let input: &Input = $input;
+        let transcript: &mut Vec<Vec<u8>> = $transcript;
         let mut rng = Rng::new(&input.seed);
 
         // Both load the same setups.
@@ -160,7 +182,6 @@ macro_rules! run {
         let start = opaque_ke::ClientRegistration::<Cs>::start(&mut rng, password).unwrap();
         let mut request = start.message.serialize().to_vec();
         let mut tampered = input.request.apply(&mut request);
-        $observe(&request);
         let theirs_request = TheirRequest::<Cs>::deserialize(&request);
         let ours_request = RegistrationRequest::new(suite, &request);
         assert_eq!(
@@ -171,7 +192,7 @@ macro_rules! run {
             return;
         };
         let response = ours.register(&ours_request, identifier).unwrap();
-        $observe(response.as_ref());
+        transcript.push(response.as_ref().to_vec());
         let theirs_response =
             ServerRegistration::<Cs>::start(&theirs, theirs_request, identifier).unwrap();
         assert_eq!(response.as_ref(), &theirs_response.message.serialize()[..]);
@@ -188,7 +209,6 @@ macro_rules! run {
         };
         let mut record = finish.message.serialize().to_vec();
         tampered |= input.record.apply(&mut record);
-        $observe(&record);
         let theirs_record = ServerRegistration::<Cs>::deserialize(&record);
         let ours_record = RegistrationRecord::new(suite, &record);
         assert_eq!(
@@ -203,7 +223,6 @@ macro_rules! run {
         let start = opaque_ke::ClientLogin::<Cs>::start(&mut rng, password).unwrap();
         let mut ke1 = start.message.serialize().to_vec();
         tampered |= input.ke1.apply(&mut ke1);
-        $observe(&ke1);
         let theirs_ke1 = CredentialRequest::<Cs>::deserialize(&ke1);
         let ours_ke1 = Ke1::new(suite, &ke1);
         assert_eq!(
@@ -227,17 +246,17 @@ macro_rules! run {
             record: &loaded,
         };
         #[cfg(fuzzing)]
-        let ours_login = ours.fuzzing_login(&ours_ke1, &credential, &session, &mut |bytes| {
-            rng.fill_bytes(bytes);
+        let ours_login = ours.fuzzing_login(&ours_ke1, &credential, &session, &mut |out| {
+            rand_core_voprf::RngCore::fill_bytes(&mut rng, out)
         });
         #[cfg(not(fuzzing))]
         let ours_login = ours.login(&ours_ke1, &credential, &session);
+        note(transcript, ours_login.as_ref().map(|(_, ke2)| ke2));
         if session_refused(&session) {
             assert_eq!(ours_login.err(), Some(Error::WrongLength));
             return;
         }
         let (server, ke2) = ours_login.unwrap();
-        $observe(ke2.as_ref());
         // opaque-ke's server answers the same KE1 and record.
         opaque_ke::ServerLogin::<Cs>::start(
             &mut rng,
@@ -268,10 +287,10 @@ macro_rules! run {
         );
         let mut ke3 = finish.message.serialize().to_vec();
         let tampered = input.ke3.apply(&mut ke3);
-        $observe(&ke3);
         match Ke3::new(suite, &ke3) {
             Ok(ke3) => match server.finish(&ke3) {
                 Ok(key) => {
+                    transcript.push(key.as_ref().to_vec());
                     assert!(!tampered, "the server accepted a tampered KE3");
                     assert_eq!(key.as_ref(), &finish.session_key[..]);
                 }
@@ -290,16 +309,22 @@ macro_rules! run {
 use run;
 
 /// Runs `input` against rind's client in the identity-stretch suite of `$cs`
-/// and opaque-ke's server.
+/// and opaque-ke's server, recording rind's output in `$transcript`.
 #[cfg(fuzzing)]
 macro_rules! client {
-    ($cs:ty, $input:expr, $observe:ident) => {{
+    ($cs:ty, $input:expr, $transcript:expr) => {{
         type Cs = $cs;
         let input: &Input = $input;
+        let transcript: &mut Vec<Vec<u8>> = $transcript;
         let p256 = input.p256;
         let suite = rind::opaque::fuzzing_suite(p256);
         let mut rng = Rng::new(&input.seed);
         let theirs = opaque_ke::ServerSetup::<Cs>::new(&mut rng);
+        // rind's client draws from its own stream of the seed, so that its
+        // draws and opaque-ke's server's do not shift each other.
+        let mut ours_rng = Rng::new(&input.seed);
+        ours_rng.counter = 1 << 63;
+        let fill = &mut |out: &mut [u8]| rand_core_voprf::RngCore::fill_bytes(&mut ours_rng, out);
         let session = Session {
             context: &input.context,
             client_identity: input.client_identity.as_deref(),
@@ -316,21 +341,15 @@ macro_rules! client {
         // limit; opaque-ke takes 65535, so only rind's refusal is checked.
         if password.len() >= usize::from(u16::MAX) {
             assert_eq!(
-                ClientRegistration::fuzzing_start(suite, password, &mut |bytes| {
-                    rng.fill_bytes(bytes);
-                })
-                .err(),
+                ClientRegistration::fuzzing_start(suite, password, fill).err(),
                 Some(Error::WrongLength)
             );
             return;
         }
 
         // The client registers with a server whose response we tamper with.
-        let (client, request) = ClientRegistration::fuzzing_start(suite, password, &mut |bytes| {
-            rng.fill_bytes(bytes);
-        })
-        .unwrap();
-        $observe(request.as_ref());
+        let (client, request) = ClientRegistration::fuzzing_start(suite, password, fill).unwrap();
+        transcript.push(request.as_ref().to_vec());
         let theirs_request = TheirRequest::<Cs>::deserialize(request.as_ref()).unwrap();
         let mut response = ServerRegistration::<Cs>::start(&theirs, theirs_request, identifier)
             .unwrap()
@@ -338,7 +357,6 @@ macro_rules! client {
             .serialize()
             .to_vec();
         let tampered_response = input.response.apply(&mut response);
-        $observe(&response);
         let theirs_response = TheirResponse::<Cs>::deserialize(&response);
         let ours_response = RegistrationResponse::new(suite, &response);
         // The server's public key follows its evaluated element.
@@ -349,9 +367,12 @@ macro_rules! client {
         let (Ok(_), Ok(ours_response)) = (theirs_response, ours_response) else {
             return;
         };
-        let finish = client.fuzzing_finish(&ours_response, &session, &mut |bytes| {
-            rng.fill_bytes(bytes);
-        });
+        let finish = client.fuzzing_finish(&ours_response, &session, fill);
+        note(transcript, finish.as_ref().map(|(record, _)| record));
+        note(
+            transcript,
+            finish.as_ref().map(|(_, export_key)| export_key),
+        );
         if session_refused(&session) {
             assert_eq!(finish.err(), Some(Error::WrongLength));
             return;
@@ -362,17 +383,13 @@ macro_rules! client {
             return;
         };
         // The record is well formed whatever the response held.
-        $observe(record.as_ref());
         let record = ServerRegistration::<Cs>::finish(
             opaque_ke::RegistrationUpload::deserialize(record.as_ref()).unwrap(),
         );
 
         // The client logs in, to a KE2 we tamper with.
-        let (client, ke1) = ClientLogin::fuzzing_start(suite, password, &mut |bytes| {
-            rng.fill_bytes(bytes);
-        })
-        .unwrap();
-        $observe(ke1.as_ref());
+        let (client, ke1) = ClientLogin::fuzzing_start(suite, password, fill).unwrap();
+        transcript.push(ke1.as_ref().to_vec());
         let server = opaque_ke::ServerLogin::<Cs>::start(
             &mut rng,
             &theirs,
@@ -387,7 +404,6 @@ macro_rules! client {
         .unwrap();
         let mut ke2 = server.message.serialize().to_vec();
         let tampered_ke2 = input.ke2.apply(&mut ke2);
-        $observe(&ke2);
         let theirs_ke2 = CredentialResponse::<Cs>::deserialize(&ke2);
         let ours_ke2 = Ke2::new(suite, &ke2);
         // The server's key share follows its masked credential response and
@@ -403,9 +419,14 @@ macro_rules! client {
             return;
         };
         let tampered = tampered_response | tampered_ke2;
-        match client.finish(&ours_ke2, &session) {
+        let finish = client.finish(&ours_ke2, &session);
+        note(transcript, finish.as_ref().map(|(ke3, _, _)| ke3));
+        note(
+            transcript,
+            finish.as_ref().map(|(_, session_key, _)| session_key),
+        );
+        match finish {
             Ok((ke3, session_key, login_export_key)) => {
-                $observe(ke3.as_ref());
                 assert!(
                     input.registered && !tampered,
                     "a client logged in to a tampered account"
@@ -458,7 +479,8 @@ fn session_refused(session: &Session<'_>) -> bool {
     long(session.context) || bad(session.client_identity) || bad(session.server_identity)
 }
 
-/// SHA-256 of a seed and a counter, so draws replay from the input.
+/// SHA-256 of a seed and a counter, so opaque-ke's draws replay from the
+/// input.
 struct Rng {
     seed: [u8; 32],
     counter: u64,
@@ -502,29 +524,3 @@ impl rand_core_voprf::RngCore for Rng {
 
 // Seeded from the fuzzer's input, as a reference's test only needs.
 impl rand_core_voprf::CryptoRng for Rng {}
-
-#[cfg(test)]
-#[test]
-fn replays_registration_and_login() {
-    for p256 in [false, true] {
-        for registered in [false, true] {
-            let mut bytes = vec![u8::from(p256)];
-            bytes.extend_from_slice(&[42; 32]); // Seed.
-            bytes.extend_from_slice(&[0; 9]); // No setup/request edits, empty fields, default identities.
-            bytes.push(u8::from(registered));
-            bytes.extend_from_slice(&[0; 10]); // No remaining edits.
-            let replay = || {
-                let input =
-                    Input::arbitrary_take_rest(arbitrary::Unstructured::new(&bytes)).unwrap();
-                assert_eq!((input.p256, input.registered), (p256, registered));
-                let mut transcript = Vec::new();
-                run_input(input, |message| transcript.push(message.to_vec()));
-                transcript
-            };
-            let first = replay();
-            // Both paths emit KE3 only if the client logs in.
-            assert_eq!(first.len(), if registered { 12 } else { 10 });
-            assert!(first == replay(), "p256={p256}, registered={registered}");
-        }
-    }
-}
