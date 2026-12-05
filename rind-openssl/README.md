@@ -55,7 +55,7 @@ OpenSSL's `evp_test` passes on its X25519, Ed25519, ML-KEM, and ML-DSA data with
 
 ## The NIST curves
 
-They are off unless the provider's section of the configuration says `ec = 1`, because they change what already works: see the differences below.
+They are off unless the provider's section of the configuration turns them on, as with `ec = 1`, because they change what already works: see the differences below.
 
 ```ini
 [rind_sect]
