@@ -13,8 +13,3 @@
   - If it is only slow, make the unoptimized path fast enough at the root. Measure the port's cost per multiplication unoptimized against s2n-bignum's first. Cargo sets optimization per crate, as `Cargo.toml`'s dev profile does for `curve25519-dalek`, not per module, and `admin/ctgrind`'s debug rows need rind unoptimized, so weigh that against making the test's largest batch cheaper on this path while it still checks the batch limit. Don't raise nextest's bound for it.
 - List #943 under the fix PR's `## Caused by` only once the measurement confirms it.
 - Verify on the real surface: dispatch `build` on the branch, limited to the two failing rows if `sh/select-jobs.sh` allows, and record the test's time on each tier.
-
-## Related
-
-- [slhdsa-acvp-debug](/quest/m0/nightly-green/slhdsa-acvp-debug.md) - the other timeout from the same `build (ubuntu-latest, stable)` runs
-
