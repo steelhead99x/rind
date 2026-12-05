@@ -1,0 +1,16 @@
+# [XS] armv7's Cortex-A15 tier has an opt-in native mode
+
+## Goal
+
+`sh/armv7-tiers.sh` offers an opt-in native mode for the `cortex_a15` tier (NEON without the crypto extension): on an aarch64 host that runs AArch32 code with the extension, it runs the tier's tests without `qemu-arm`, hiding the extension with `RIND_CPU_DISABLE_{aes,pmull,sha1,sha2}=1` and expecting `RIND_TEST_ARM_CRYPTO_EXT=0`. Without the opt-in, or where the CPU lacks AArch32 or the extension, the tier stays under `QEMU_CPU=cortex-a15` as today, so `build.yml`'s armv7 leg and the scheduled batches are unchanged. [aarch32-pi](/quest/m0/release-checks/aarch32-pi.md) turns it on for the release checks' Pi leg.
+
+## Plan
+
+Split out of [aarch32-pi](/quest/m0/release-checks/aarch32-pi.md) on 2026-12-05 (maintainer), so this part lands before [release-gate](/quest/m0/release-checks/release-gate.md) creates `release-checks.yml`.
+
+- Opt in with an environment variable `sh/armv7.sh` passes through (name it in the script header), reusing the script's existing AArch32 feature probe. Under qemu an extension instruction faults, so the qemu tier stays the stronger check: the native mode relies on `rind/src/low/arm/cpu.rs` honoring the disable toggles, which `RIND_TEST_ARM_CRYPTO_EXT=0` asserts.
+- Validate by dispatching `build.yml`'s armv7 leg on the branch with the opt-in set (its `ubuntu-24.04-arm` runner runs AArch32 natively with the extension) and confirming the tier passes with no `qemu-arm` process, and once without it, unchanged. Record both runs' tier times in the PR.
+
+## Related
+
+- [aarch32-pi](/quest/m0/release-checks/aarch32-pi.md) - sets the opt-in on the Pi release leg
