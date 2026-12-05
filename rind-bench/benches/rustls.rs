@@ -327,8 +327,11 @@ const KEYS: [Key; 10] = keys![
     "ml-dsa-87",
 ];
 
+/// The key the rows not named by their key use.
 #[cfg(not(target_arch = "xtensa"))]
 const ECDSA_P256: Key = KEYS[0];
+#[cfg(not(target_arch = "xtensa"))]
+const _: () = assert!(matches!(ECDSA_P256.name.as_bytes(), b"ecdsa-p256"));
 
 #[cfg(not(target_arch = "xtensa"))]
 impl Handshake {
