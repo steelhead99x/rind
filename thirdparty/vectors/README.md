@@ -29,6 +29,13 @@ copied by hand into `rind/src/high/hpke.rs`'s tests from its `e298f94`, and a
 later revision of that appendix means checking those copies again. They are
 IETF contributions, under [BCP 78].
 
+`xwing/spec/test-vectors.json` holds the three vectors of
+[draft-connolly-cfrg-xwing-kem]'s Appendix C, from the draft's repository at
+the revision `admin/sync-vectors` pins. `hpke-pq/test-vectors.json` holds
+[draft-ietf-hpke-pq]'s base-mode vectors for MLKEM768-X25519 (KEM 0x647A),
+one per line, from its repository at the revision `admin/sync-vectors` pins.
+They are IETF contributions, under [BCP 78].
+
 `rfc9380/` holds [RFC 9380]'s hash-to-curve vectors, its Appendix J and K,
 from the CFRG draft's `poc/vectors` at the revision `admin/sync-vectors`
 pins: the `expand_message_xmd` files and the P-256, P-384, and P-521
@@ -56,6 +63,12 @@ draft's `poc` at the revision `admin/sync-vectors` pins: the Ed25519,
 ristretto255, and P-256 suites, without Ed448 and secp256k1, which rind does
 not offer. They are IETF contributions, under [BCP 78].
 
+`rfc9807/vectors.json` holds [RFC 9807]'s OPAQUE vectors, its Appendix C,
+from the CFRG draft's `poc/vectors` at the revision `admin/sync-vectors`
+pins: the ristretto255 and P-256 configurations, real and fake, without
+curve25519's, which rind does not offer. They are IETF contributions, under
+[BCP 78].
+
 [aws-lc]: https://github.com/aws/aws-lc
 [Wycheproof]: https://github.com/C2SP/wycheproof
 [CAVP]: https://csrc.nist.gov/projects/cryptographic-algorithm-validation-program
@@ -69,5 +82,8 @@ not offer. They are IETF contributions, under [BCP 78].
 [RFC 9474]: https://www.rfc-editor.org/rfc/rfc9474.html
 [RFC 9497]: https://www.rfc-editor.org/rfc/rfc9497.html
 [RFC 9591]: https://www.rfc-editor.org/rfc/rfc9591.html
+[RFC 9807]: https://www.rfc-editor.org/rfc/rfc9807.html
 [blind-rsa-signatures]: https://github.com/jedisct1/rust-blind-rsa-signatures
+[draft-connolly-cfrg-xwing-kem]: https://datatracker.ietf.org/doc/draft-connolly-cfrg-xwing-kem/
+[draft-ietf-hpke-pq]: https://datatracker.ietf.org/doc/draft-ietf-hpke-pq/
 [BCP 78]: https://www.rfc-editor.org/info/bcp78

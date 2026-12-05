@@ -7,7 +7,8 @@ open Aeneas Aeneas.Std Result rind.spec
 # P-384 ECDSA through the signature API
 
 The `p384_ecdsa_*` theorems state what the signature API's `ecdsa` module
-returns for `P384_SHA384_FIXED`, in terms of `Rind.Spec`'s ECDSA, through the
+returns for `P384_SHA384_FIXED`, and verifies for `P384_SHA384_ASN1`, whose
+DER signatures `Rind.Der.EcdsaSig` decodes, in terms of `Rind.Spec`'s ECDSA, through the
 dispatch `Rind.X86_64.EcdsaDispatch` models, with SHA-384 as
 `Rind.X86_64.Sha512` states it. A signing key checks its public key as
 `Rind.X86_64.P384KeyCheck` states. `admin/prove` writes the aarch64 proof
@@ -299,6 +300,14 @@ def ecdsaVerdict384 (Q : nist.Point) (e : Nat) (sig : List U8) (r : core.result.
   r = if sig.length = 96 ∧ ecdsaP384Verifies Q e (beNat (sig.take 48)) (beNat (sig.drop 48)) then .Ok ()
     else .Err .BadSignature
 
+open Classical in
+/-- A P-384 DER ECDSA verification's result: accepted exactly when `sig` is
+the DER `Ecdsa-Sig-Value` of an r and s, each in its fewest bytes, that are a
+valid signature of `e` under `Q`. -/
+def ecdsaDerVerdict384 (Q : nist.Point) (e : Nat) (sig : List U8) (r : core.result.Result Unit error.Error) :
+    Prop :=
+  r = if ∃ rr ss, sig = rind.der.derSig rr ss ∧ ecdsaP384Verifies Q e rr ss then .Ok () else .Err .BadSignature
+
 /-- The integer ECDSA signs for `msg` on P-384: FIPS 180-4's SHA-384 of it,
 read big-endian, mod n. -/
 def sha384E (msg : List U8) : Nat :=
@@ -544,6 +553,90 @@ theorem p384_ecdsa_public_key_new (h : Runs) (hvg : RunsP384) (hheld : Held) (hc
       exact WP.spec_mono (ecdsa_verify_spec h hvg hc Sha384Sig vk _ hvk (p384_order _ hvk.1 hvk.2.1) msg sig dg dd
         hhash hdg' hdg)
         fun r hr => P384.verdict_of_outcome hr
+    · subst hr; simp
+    · subst hr; simp
+    · subst hr; simp
+
+namespace P384
+
+/-- ECDSA's verification holds only of an r and s below n, so each fits 48
+bytes. -/
+theorem verifies_lt {Q : nist.Point} {e r s : Nat} (h : ecdsaP384Verifies Q e r s) :
+    r < 256 ^ 48 ∧ s < 256 ^ 48 := by
+  obtain ⟨-, hr, -, hs, -⟩ := h
+  have : n384 < 256 ^ 48 := by unfold n384; norm_num
+  omega
+
+/-- `verify_asn1`'s outcome under the key `Q`, for the message's digest `dg`:
+`ecdsaDerVerdict384` of the integer `verify` takes from it. -/
+theorem ecdsa_verify_asn1_spec (h : Runs) (hvg : RunsP384) (hc : Cached) {H Ctx St : Type}
+    (hinst : high.hash.SignatureHash H Ctx St) (key : P384VerifyingKey)
+    (Q : nist.Point) (hk : VKey Q key.public_key) (hQo : P384OrderOf Q) (msg sig dg : Slice U8)
+    (d : high.digest.Digest) (hd : hinst.HashInst.hash msg = ok d)
+    (hdg' : high.digest.Digest.Insts.CoreConvertAsRefSliceU8.as_ref d = ok dg) (hdg : 48 ≤ dg.length) :
+    high.ecdsa.VerifyingKey.verify_asn1 P384C hinst key msg sig ⦃ r =>
+      ecdsaDerVerdict384 Q (beNat (dg.val.take 48) % n384) sig.val r ⦄ := by
+  unfold high.ecdsa.VerifyingKey.verify_asn1 high.ecdsa.VerifyingKey.asn1_to_fixed high.ecdsa.der_to_fixed
+  step with new_public_spec h
+  simp only [mid.p384.Scalar.Insts.RindHighCurveScalar.LEN_BYTES, mid.p384.Scalar.BYTES]
+  step with Std.Array.to_slice_mut_spec as ⟨s, back, hs, hb⟩
+  step as ⟨i1, hi1⟩
+  step as ⟨p, hp1, hp2, hp3⟩
+  obtain ⟨s0, back0⟩ := p
+  simp only at hp1 hp2 hp3 ⊢
+  step with rind.der.der_to_fixed_correct sig s0 48 (by simp only [hp2, hi1]) (by norm_num) as ⟨x, hxl, hx⟩
+  obtain ⟨b, f⟩ := x
+  simp only at hxl hx ⊢
+  have hf96 : f.length = 96 := by rw [hxl, hp2, hi1]
+  have hV : ∀ r s, ecdsaP384Verifies Q (beNat (dg.val.take 48) % n384) r s → r < 256 ^ 48 ∧ s < 256 ^ 48 :=
+    fun r s hv => verifies_lt hv
+  split_ifs at hx with hex
+  · obtain ⟨rfl, hall⟩ := hx
+    simp only [core.result.Result.Insts.CoreOpsTry.branch]
+    simp
+    refine WP.spec_mono (P384.ecdsa_verify_spec h hvg hc hinst key Q hk hQo msg f dg d hd hdg' hdg) fun r hr => ?_
+    have hiff := rind.der.der_verifies_iff _ hV hall hex
+    unfold ecdsaDerVerdict384
+    unfold P384.ecdsaVerifyOutcome at hr
+    rcases hr with ⟨-, hv, rfl⟩ | ⟨hv, rfl⟩
+    · rw [ite_eq_left (hiff.mpr hv)]
+    · rw [ite_eq_right (fun h' => hv ⟨hf96, hiff.mp h'⟩)]
+  · subst hx
+    simp [core.result.Result.Insts.CoreOpsTry.branch,
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, ecdsaDerVerdict384,
+      rind.der.der_verifies_none _ hV hex]
+
+end P384
+
+/-- A P-384 public key for DER signatures parsed from its encoding: refused
+unless it is an X9.62 uncompressed point on the curve, and otherwise its
+verification is ECDSA's of a message's SHA-384 under that point, of the r and
+s a DER signature encodes. -/
+theorem p384_ecdsa_public_key_new_asn1 (h : Runs) (hvg : RunsP384) (hheld : Held) (hc : P384.Cached)
+    (hsha : RunsSha512) (bytes : Slice U8) :
+    high.signature.ecdsa.PublicKey.new high.signature.ecdsa.verify.P384_SHA384_ASN1 bytes ⦃ r =>
+      P384.x962Outcome bytes.val (fun pk => ∀ (msg sig : Slice U8), msg.length ≤ maxInput →
+        high.signature.ecdsa.PublicKey.verify pk msg sig ⦃ v =>
+          ecdsaDerVerdict384 (some (p384Coords bytes.val)) (sha384E msg.val) sig.val v ⦄) r ⦄ := by
+  unfold high.signature.ecdsa.PublicKey.new high.signature.ecdsa.verify.P384_SHA384_ASN1
+    high.signature.ecdsa.parse_ecdsa_p384_sha384_asn1 high.signature.ecdsa.EcdsaVerifier.parse_p384_sha384_asn1
+  simp only
+  step with P384.ecdsa_vk_from_x962_spec h hheld hc bytes as ⟨r, hr⟩
+  unfold P384.x962Outcome at hr ⊢
+  rcases hb : bytes.val.head? with _ | b0
+  · simp only [hb] at hr ⊢; subst hr; simp
+  · simp only [hb] at hr ⊢
+    split_ifs at hr ⊢ with h4 hl hon
+    · obtain ⟨vk, rfl, hvk⟩ := hr
+      simp only [bind_ok]
+      step with P256.encoded_point_copy_from_spec bytes (by simp [hl]) as ⟨p, ep, hp, _hpl, _hpt⟩
+      subst hp
+      simp only [WP.spec_ok]
+      refine ⟨_, rfl, fun msg sig hm => ?_⟩
+      obtain ⟨dd, dg, hhash, hdg', hdg, he⟩ := ecdsa_sha384_spec hsha msg hm
+      rw [← he]
+      exact P384.ecdsa_verify_asn1_spec h hvg hc Sha384Sig vk _ hvk (p384_order _ hvk.1 hvk.2.1) msg sig dg dd
+        hhash hdg' hdg
     · subst hr; simp
     · subst hr; simp
     · subst hr; simp

@@ -27,6 +27,7 @@ structure IsArray {T : Type} {n : Usize} (inst : mid.mlkem.FixedArray (Std.Array
   as_mut : inst.coreconvertAsMutSelfSliceInst = Array.Insts.CoreConvertAsMutSlice T n
   filled : ∀ v, inst.filled v = ok (Std.Array.repeat n v)
   clone : ∀ a, inst.corecloneCloneInst.clone a = ok a
+  from_slice : ∀ (s : Slice T) (h : s.length = n.val), inst.from_slice s = ok (some (Std.Array.from s.val h))
 
 /-- Each of `v`'s first `n` polynomials holds `F`'s, each coefficient in `[lo, hi]`. -/
 def VHolds (lo hi : ℤ) (n : ℕ) (v : List Poly) (F : ℕ → Polynomial) : Prop :=

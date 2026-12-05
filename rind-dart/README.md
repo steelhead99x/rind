@@ -108,28 +108,28 @@ void main() {
   final sealed = aead.seal(nonce, utf8.encode('hello'));
   print(utf8.decode(aead.open(nonce, sealed)));
 
-  // Each signature algorithm has a key pair and a public key; the peer
-  // parses the public key from its encoding or its SubjectPublicKeyInfo.
+  final message = utf8.encode('hello');
+
   final ecdsaPair = ecdsa.KeyPair.generate(
     ecdsa.SigningAlgorithm.p256Sha256Asn1,
   );
   ecdsa.PublicKey(
     ecdsa.VerificationAlgorithm.p256Sha256Asn1,
     ecdsaPair.publicKey.bytes,
-  ).verify(utf8.encode('hello'), ecdsaPair.sign(utf8.encode('hello')));
+  ).verify(message, ecdsaPair.sign(message));
 
   final ed25519Pair = ed25519.KeyPair.generate();
-  ed25519.PublicKey.fromSpki(
-    ed25519Pair.publicKey.toSpki(),
-  ).verify(utf8.encode('hello'), ed25519Pair.sign(utf8.encode('hello')));
+  ed25519.PublicKey(
+    ed25519Pair.publicKey.bytes,
+  ).verify(message, ed25519Pair.sign(message));
 
   // An RSA public key verifies with any algorithm whose modulus floor it
   // meets.
   final rsaPair = rsa.KeyPair.generate(rsa.KeySize.rsa2048);
   rsa.PublicKey(rsaPair.publicKey.bytes).verify(
     rsa.VerificationAlgorithm.pssSha256,
-    utf8.encode('hello'),
-    rsaPair.sign(rsa.SigningAlgorithm.pssSha256, utf8.encode('hello')),
+    message,
+    rsaPair.sign(rsa.SigningAlgorithm.pssSha256, message),
   );
 
   final oaep = rsa.DecryptingKey.generate(
@@ -139,23 +139,22 @@ void main() {
   final ciphertext = rsa.EncryptingKey.fromSpki(
     rsa.OaepAlgorithm.sha256,
     oaep.publicKey.toSpki(),
-  ).encrypt(utf8.encode('hello'));
+  ).encrypt(message);
   print(utf8.decode(oaep.decrypt(ciphertext)));
 }
 ```
 
 The API is rind's own: each algorithm is a constant, and each key type has one
-role. ECDSA, Ed25519, and RSA each have a library, imported under its name,
-with a `KeyPair` and a `PublicKey`, as rind's `ecdsa`, `ed25519`, and `rsa`
-modules do: a public key's constructor takes the algorithm's own encoding (an
-X9.62 point, 32 bytes, or PKCS#1), and `fromSpki` a `SubjectPublicKeyInfo`.
-RSA-OAEP is in `package:rind/rsa.dart` too.
-[rind_cryptography](cryptography) offers the `cryptography` package's API on
-it instead. Failures throw a `RindException` whose `error` says what failed,
-as rind's `Error` does, and a refused key says why in its `reason`.
-SHA-1 and MD5 are in `package:rind/legacy.dart`, and RSA's SHA-1 algorithms
-and other modulus floors in `package:rind/rsa_legacy.dart`, imported `as rsa`
-beside `package:rind/rsa.dart`.
+role. ECDSA, Ed25519, and RSA each have a library, imported under its name as
+rind's modules are, with a `KeyPair` and a `PublicKey`: a public key's
+constructor takes the algorithm's own encoding (an X9.62 point, 32 bytes, or
+PKCS#1), and `fromSpki` a `SubjectPublicKeyInfo`. RSA-OAEP is in
+`package:rind/rsa.dart` too. [rind_cryptography](cryptography) offers the
+`cryptography` package's API on it instead. Failures throw a `RindException`
+whose `error` says what failed, as rind's `Error` does, and a refused key says
+why in its `reason`. SHA-1 and MD5 are in `package:rind/legacy.dart`, and
+RSA's SHA-1 and its moduli below 2048 bits in `package:rind/rsa_legacy.dart`,
+imported `as rsa` beside `package:rind/rsa.dart`.
 
 Keys live in native memory, and rind wipes that native copy when Dart frees
 the key. It does not wipe a `Uint8List` you passed in; clear that yourself.

@@ -523,6 +523,11 @@ theorem hw_encrypt_spec {N : Usize} (alg : Algorithm) (hN : N.val = nr alg + 1) 
 
 /-! ## The keys -/
 
+/-- rind's build holds the code the AES-mode proofs are of, which on aarch64
+is any build: they are of rind's Rust, which is the same on every OS. x86_64's
+is a hypothesis, which the API's shared text takes on both targets. -/
+abbrev AesModesBuild : Prop := True
+
 /-- `k` holds FIPS 197's round keys, on the crypto extension's AES
 instructions, for the AES key bytes `key`, which `alg` sizes. -/
 def ModeKeyIs (alg : Algorithm) (key : List (BitVec 8)) (k : low.aarch64.aes.AesKey) : Prop :=
@@ -1475,13 +1480,14 @@ theorem by8_spec {T : Type} (inst : low.generic.ctr.Ctr8 T) (key : T) (nonce : S
       getElem!_ctrXor _ _ _ _ (by rw [bvs, List.length_map, (bk s1).property]; simp; omega),
       bvs_getElem! _ _ (by rw [(bk s1).property]; simp; omega), h2]
 
-/-- `low::aarch64::aes_ctr::apply` is SP 800-38A's CTR mode with the nonce
-and counter as the first counter block, counting in its last four bytes. -/
-theorem aes_ctr_apply_spec (alg : Algorithm) (key : List (BitVec 8)) (k : low.aarch64.aes.AesKey)
-    (hk : ModeKeyIs alg key k) (nonce : Std.Array U8 12#usize) (counter : U32) (inout : Slice U8) :
-    low.aarch64.aes_ctr.apply k nonce counter inout ⦃ r =>
+/-- `low::aarch64::aes_ctr::apply` on a crypto-extension key is SP 800-38A's
+CTR mode with the nonce and counter as the first counter block, counting in
+its last four bytes. -/
+theorem aes_ctr_apply_hw_spec (alg : Algorithm) (key : List (BitVec 8)) (hwk : low.aarch64.aes.HwKey)
+    (hwk_is : HwKeyIs alg (seqNat8ToSeqNat32LE key) hwk) (nonce : Std.Array U8 12#usize) (counter : U32)
+    (inout : Slice U8) :
+    low.aarch64.aes_ctr.apply (.Hw hwk) nonce counter inout ⦃ r =>
       bvs r.val = aesCtr alg key 32 (bvs nonce.val ++ be32 counter.val) (bvs inout.val) ⦄ := by
-  obtain ⟨-, hwk, rfl, hwk_is⟩ := hk
   have hc : counter.val < 2 ^ 32 := by scalar_tac
   have hn : (bvs nonce.val).length = 12 := by simp
   simp only [low.aarch64.aes_ctr.apply]
@@ -1498,5 +1504,14 @@ theorem aes_ctr_apply_spec (alg : Algorithm) (key : List (BitVec 8)) (k : low.aa
       omega
     rw [hout]
     simp only [ctrXor, ctr_block_eq _ hn _ _ hc, Nat.zero_add, hj]
+
+/-- `low::aarch64::aes_ctr::apply` is SP 800-38A's CTR mode with the nonce
+and counter as the first counter block, counting in its last four bytes. -/
+theorem aes_ctr_apply_spec (alg : Algorithm) (key : List (BitVec 8)) (k : low.aarch64.aes.AesKey)
+    (hk : ModeKeyIs alg key k) (nonce : Std.Array U8 12#usize) (counter : U32) (inout : Slice U8) :
+    low.aarch64.aes_ctr.apply k nonce counter inout ⦃ r =>
+      bvs r.val = aesCtr alg key 32 (bvs nonce.val ++ be32 counter.val) (bvs inout.val) ⦄ := by
+  obtain ⟨-, hwk, rfl, hwk_is⟩ := hk
+  exact aes_ctr_apply_hw_spec alg key hwk hwk_is nonce counter inout
 
 end rind.aarch64

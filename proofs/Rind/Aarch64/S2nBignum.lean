@@ -10,14 +10,15 @@ open Aeneas Aeneas.Std Result rind.spec
 # s2n-bignum's contracts on aarch64
 
 Each axiom restates one of s2n-bignum's HOL Light theorems, at the revision
-rind transliterates (3f01260f), about the opaque Rust wrapper
+rind transliterates (ff331f43), about the opaque Rust wrapper
 `admin/parse-asm` generates around that routine. rind's aarch64 X25519 runs
 the `_byte_alt` sources under the plain names, whose 32 little-endian bytes
 are the `[u64; 4]`'s memory, as the theorems' `bytes` and the word routines'
 `bignum_from_memory` read the same number. Its Ed25519 runs the `_alt`
-sources under the plain names for the scalar multiplications, decoding, and
-`bignum_madd_n25519`, and so does its P-384 for field multiplication and
-squaring and the point routines. The theorem's
+sources under the plain names for the base-point multiplication, the point
+routines, decoding, `bignum_madd_n25519`, and `bignum_mul_p25519`, and so
+does its P-384 for field multiplication and squaring and the point routines.
+The theorem's
 preconditions hold for every call from safe Rust: the `&mut` result cannot overlap an input or
 the routine's code or table, the routine's stack lies below the caller's
 frame, and the ABI keeps the stack pointer 16-byte aligned. Its total correctness
@@ -32,14 +33,14 @@ build emits, so only the wrapper's arguments are trusted there.
 namespace rind.aarch64
 
 /-- `CURVE25519_X25519_BYTE_ALT_SUBROUTINE_CORRECT`,
-https://github.com/awslabs/s2n-bignum/blob/3f01260ff1bd2577abf0117ce45aa008bc243a80/arm/proofs/curve25519_x25519_byte_alt.ml#L5572 -/
+https://github.com/awslabs/s2n-bignum/blob/ff331f43baabebaf6512620b2834db6b4739826a/arm/proofs/curve25519_x25519_byte_alt.ml#L5579 -/
 axiom curve25519_x25519_spec (res scalar point : Std.Array U64 4#usize) :
     low.aarch64.curve25519_x25519.curve25519_x25519 res scalar point ⦃ r =>
       wordsNat r.val = rfcx25519 (wordsNat scalar.val) (wordsNat point.val) ⦄
 
 /-- `CURVE25519_X25519BASE_BYTE_ALT_SUBROUTINE_CORRECT`, whose `tables`
 precondition holds because rind's copy of the constant table is s2n-bignum's,
-https://github.com/awslabs/s2n-bignum/blob/3f01260ff1bd2577abf0117ce45aa008bc243a80/arm/proofs/curve25519_x25519base_byte_alt.ml#L3868 -/
+https://github.com/awslabs/s2n-bignum/blob/ff331f43baabebaf6512620b2834db6b4739826a/arm/proofs/curve25519_x25519base_byte_alt.ml#L3876 -/
 axiom curve25519_x25519base_spec (res scalar : Std.Array U64 4#usize) :
     low.aarch64.curve25519_x25519base.curve25519_x25519base res scalar ⦃ r =>
       wordsNat r.val = rfcx25519 (wordsNat scalar.val) 9 ⦄
@@ -56,7 +57,7 @@ axiom bignum_eq_spec (x y : Slice U64) :
 
 /-- `EDWARDS25519_DECODE_ALT_SUBROUTINE_CORRECT`, whose 0 for a valid
 encoding the wrapper returns as `true`,
-https://github.com/awslabs/s2n-bignum/blob/3f01260ff1bd2577abf0117ce45aa008bc243a80/arm/proofs/edwards25519_decode_alt.ml#L1703 -/
+https://github.com/awslabs/s2n-bignum/blob/ff331f43baabebaf6512620b2834db6b4739826a/arm/proofs/edwards25519_decode_alt.ml#L1703 -/
 @[step]
 axiom edwards25519_decode_spec (z : Std.Array U64 8#usize) (c : Std.Array U8 32#usize) :
     low.aarch64.edwards25519_decode.edwards25519_decode z c ⦃ r =>
@@ -66,7 +67,7 @@ axiom edwards25519_decode_spec (z : Std.Array U64 8#usize) (c : Std.Array U8 32#
 /-- `EDWARDS25519_SCALARMULBASE_ALT_SUBROUTINE_CORRECT`, whose `tables`
 preconditions hold because rind links s2n-bignum's constant table, which the
 routine addresses PC-relative,
-https://github.com/awslabs/s2n-bignum/blob/3f01260ff1bd2577abf0117ce45aa008bc243a80/arm/proofs/edwards25519_scalarmulbase_alt.ml#L3870 -/
+https://github.com/awslabs/s2n-bignum/blob/ff331f43baabebaf6512620b2834db6b4739826a/arm/proofs/edwards25519_scalarmulbase_alt.ml#L3878 -/
 @[step]
 axiom edwards25519_scalarmulbase_spec (res : Std.Array U64 8#usize)
     (scalar : Std.Array U64 4#usize) :
@@ -74,32 +75,61 @@ axiom edwards25519_scalarmulbase_spec (res : Std.Array U64 8#usize)
       pairNat r.val = edModEncodePair (edPow edB (wordsNat scalar.val)) ⦄
 
 /-- `BIGNUM_MADD_N25519_ALT_SUBROUTINE_CORRECT`,
-https://github.com/awslabs/s2n-bignum/blob/3f01260ff1bd2577abf0117ce45aa008bc243a80/arm/proofs/bignum_madd_n25519_alt.ml#L829 -/
+https://github.com/awslabs/s2n-bignum/blob/ff331f43baabebaf6512620b2834db6b4739826a/arm/proofs/bignum_madd_n25519_alt.ml#L829 -/
 @[step]
 axiom bignum_madd_n25519_spec (z x y c : Std.Array U64 4#usize) :
     low.aarch64.bignum_madd_n25519.bignum_madd_n25519 z x y c ⦃ r =>
       wordsNat r.val = (wordsNat x.val * wordsNat y.val + wordsNat c.val) % n25519 ⦄
 
 /-- `BIGNUM_MOD_N25519_SUBROUTINE_CORRECT`, for the slice's length as `k`,
-https://github.com/awslabs/s2n-bignum/blob/3f01260ff1bd2577abf0117ce45aa008bc243a80/arm/proofs/bignum_mod_n25519.ml#L434 -/
+https://github.com/awslabs/s2n-bignum/blob/ff331f43baabebaf6512620b2834db6b4739826a/arm/proofs/bignum_mod_n25519.ml#L434 -/
 @[step]
 axiom bignum_mod_n25519_spec (z : Std.Array U64 4#usize) (x : Slice U64) :
     low.aarch64.bignum_mod_n25519.bignum_mod_n25519 z x ⦃ r =>
       wordsNat r.val = wordsNat x.val % n25519 ⦄
 
 /-- `BIGNUM_NEG_P25519_SUBROUTINE_CORRECT`,
-https://github.com/awslabs/s2n-bignum/blob/3f01260ff1bd2577abf0117ce45aa008bc243a80/arm/proofs/bignum_neg_p25519.ml#L90 -/
+https://github.com/awslabs/s2n-bignum/blob/ff331f43baabebaf6512620b2834db6b4739826a/arm/proofs/bignum_neg_p25519.ml#L90 -/
 @[step]
 axiom bignum_neg_p25519_spec (z x : Std.Array U64 4#usize) :
     low.aarch64.bignum_neg_p25519.bignum_neg_p25519 z x ⦃ r =>
       wordsNat x.val ≤ p25519 → wordsNat r.val = (p25519 - wordsNat x.val) % p25519 ⦄
 
 /-- `BIGNUM_LT_SUBROUTINE_CORRECT`, for the slices' lengths as `m` and `n`,
-https://github.com/awslabs/s2n-bignum/blob/3f01260ff1bd2577abf0117ce45aa008bc243a80/arm/proofs/bignum_lt.ml#L346 -/
+https://github.com/awslabs/s2n-bignum/blob/ff331f43baabebaf6512620b2834db6b4739826a/arm/proofs/bignum_lt.ml#L346 -/
 @[step]
 axiom bignum_cmp_lt_spec (x y : Slice U64) :
     low.aarch64.bignum_cmp_lt.bignum_cmp_lt x y ⦃ r =>
       r.val = if wordsNat x.val < wordsNat y.val then 1 else 0 ⦄
+
+/-- `BIGNUM_MUL_P25519_ALT_SUBROUTINE_CORRECT`,
+https://github.com/awslabs/s2n-bignum/blob/ff331f43baabebaf6512620b2834db6b4739826a/arm/proofs/bignum_mul_p25519_alt.ml#L281 -/
+@[step]
+axiom bignum_mul_p25519_spec (z x y : Std.Array U64 4#usize) :
+    low.aarch64.bignum_mul_p25519.bignum_mul_p25519 z x y ⦃ r =>
+      wordsNat r.val = wordsNat x.val * wordsNat y.val % p25519 ⦄
+
+/-- `EDWARDS25519_EPADD_ALT_SUBROUTINE_CORRECT`,
+https://github.com/awslabs/s2n-bignum/blob/ff331f43baabebaf6512620b2834db6b4739826a/arm/proofs/edwards25519_epadd_alt.ml#L1872 -/
+@[step]
+axiom edwards25519_epadd_spec (p3 p1 p2 : Std.Array U64 16#usize) :
+    low.aarch64.edwards25519_epadd.edwards25519_epadd p3 p1 p2 ⦃ r =>
+      ∀ P1 P2, edOnCurve P1 → edOnCurve P2 → ExProjective P1 p1.val → ExProjective P2 p2.val →
+        ExProjective (edMul P1 P2) r.val ⦄
+
+/-- `EDWARDS25519_EPDOUBLE_ALT_SUBROUTINE_CORRECT`,
+https://github.com/awslabs/s2n-bignum/blob/ff331f43baabebaf6512620b2834db6b4739826a/arm/proofs/edwards25519_epdouble_alt.ml#L1561 -/
+@[step]
+axiom edwards25519_epdouble_spec (p3 : Std.Array U64 16#usize) (p1 : Std.Array U64 12#usize) :
+    low.aarch64.edwards25519_epdouble.edwards25519_epdouble p3 p1 ⦃ r =>
+      ∀ P1, edOnCurve P1 → Projective P1 p1.val → ExProjective (edMul P1 P1) r.val ⦄
+
+/-- `EDWARDS25519_PDOUBLE_ALT_SUBROUTINE_CORRECT`,
+https://github.com/awslabs/s2n-bignum/blob/ff331f43baabebaf6512620b2834db6b4739826a/arm/proofs/edwards25519_pdouble_alt.ml#L1458 -/
+@[step]
+axiom edwards25519_pdouble_spec (p3 p1 : Std.Array U64 12#usize) :
+    low.aarch64.edwards25519_pdouble.edwards25519_pdouble p3 p1 ⦃ r =>
+      ∀ P1, edOnCurve P1 → Projective P1 p1.val → Projective (edMul P1 P1) r.val ⦄
 
 /-! ### P-256
 
@@ -110,27 +140,27 @@ the other routines, which have no `_alt`. -/
 /-- `p256_tabulates P 6 tab len tabulation`, for the table rind passes: entry
 `j` of row `i`, counting entries from 1, represents `P` times 2⁶ⁱ·j. Its length
 condition, (256 / 6 + 1) · 2⁵ · 64 ≤ len, is the type's 43 rows of 256 words,
-https://github.com/awslabs/s2n-bignum/blob/3f01260ff1bd2577abf0117ce45aa008bc243a80/arm/proofs/p256_scalarmulbase_alt.ml#L3063 -/
+https://github.com/awslabs/s2n-bignum/blob/ff331f43baabebaf6512620b2834db6b4739826a/arm/proofs/p256_scalarmulbase_alt.ml#L3063 -/
 def p256Tabulates (P : P256Point) (table : Std.Array (Std.Array U64 256#usize) 43#usize) : Prop :=
   ∀ i < 43, ∀ j, 1 ≤ j → j ≤ 32 →
     p256Represents2 (p256Pow P (2 ^ (6 * i) * j)) (pairNat ((table.val[i]!).val.drop (8 * (j - 1))))
 
 /-- `BIGNUM_TOMONT_P256_SUBROUTINE_CORRECT`,
-https://github.com/awslabs/s2n-bignum/blob/3f01260ff1bd2577abf0117ce45aa008bc243a80/arm/proofs/bignum_tomont_p256.ml#L415 -/
+https://github.com/awslabs/s2n-bignum/blob/ff331f43baabebaf6512620b2834db6b4739826a/arm/proofs/bignum_tomont_p256.ml#L415 -/
 @[step]
 axiom bignum_tomont_p256_spec (z x : Std.Array U64 4#usize) :
     low.aarch64.bignum_tomont_p256.bignum_tomont_p256 z x ⦃ r =>
       wordsNat r.val = 2 ^ 256 * wordsNat x.val % p256 ⦄
 
 /-- `BIGNUM_DEMONT_P256_SUBROUTINE_CORRECT`,
-https://github.com/awslabs/s2n-bignum/blob/3f01260ff1bd2577abf0117ce45aa008bc243a80/arm/proofs/bignum_demont_p256.ml#L117 -/
+https://github.com/awslabs/s2n-bignum/blob/ff331f43baabebaf6512620b2834db6b4739826a/arm/proofs/bignum_demont_p256.ml#L117 -/
 @[step]
 axiom bignum_demont_p256_spec (z x : Std.Array U64 4#usize) :
     low.aarch64.bignum_demont_p256.bignum_demont_p256 z x ⦃ r =>
       wordsNat x.val < p256 → wordsNat r.val = p256RInv * wordsNat x.val % p256 ⦄
 
 /-- `BIGNUM_ADD_P256_SUBROUTINE_CORRECT`,
-https://github.com/awslabs/s2n-bignum/blob/3f01260ff1bd2577abf0117ce45aa008bc243a80/arm/proofs/bignum_add_p256.ml#L107 -/
+https://github.com/awslabs/s2n-bignum/blob/ff331f43baabebaf6512620b2834db6b4739826a/arm/proofs/bignum_add_p256.ml#L107 -/
 @[step]
 axiom bignum_add_p256_spec (z x y : Std.Array U64 4#usize) :
     low.aarch64.bignum_add_p256.bignum_add_p256 z x y ⦃ r =>
@@ -138,7 +168,7 @@ axiom bignum_add_p256_spec (z x y : Std.Array U64 4#usize) :
         wordsNat r.val = (wordsNat x.val + wordsNat y.val) % p256 ⦄
 
 /-- `BIGNUM_MONTMUL_P256_ALT_SUBROUTINE_CORRECT`,
-https://github.com/awslabs/s2n-bignum/blob/3f01260ff1bd2577abf0117ce45aa008bc243a80/arm/proofs/bignum_montmul_p256_alt.ml#L239 -/
+https://github.com/awslabs/s2n-bignum/blob/ff331f43baabebaf6512620b2834db6b4739826a/arm/proofs/bignum_montmul_p256_alt.ml#L239 -/
 @[step]
 axiom bignum_montmul_p256_spec (z x y : Std.Array U64 4#usize) :
     low.aarch64.bignum_montmul_p256.bignum_montmul_p256 z x y ⦃ r =>
@@ -146,7 +176,7 @@ axiom bignum_montmul_p256_spec (z x y : Std.Array U64 4#usize) :
         wordsNat r.val = p256RInv * wordsNat x.val * wordsNat y.val % p256 ⦄
 
 /-- `BIGNUM_MONTSQR_P256_ALT_SUBROUTINE_CORRECT`,
-https://github.com/awslabs/s2n-bignum/blob/3f01260ff1bd2577abf0117ce45aa008bc243a80/arm/proofs/bignum_montsqr_p256_alt.ml#L213 -/
+https://github.com/awslabs/s2n-bignum/blob/ff331f43baabebaf6512620b2834db6b4739826a/arm/proofs/bignum_montsqr_p256_alt.ml#L213 -/
 @[step]
 axiom bignum_montsqr_p256_spec (z x : Std.Array U64 4#usize) :
     low.aarch64.bignum_montsqr_p256.bignum_montsqr_p256 z x ⦃ r =>
@@ -154,7 +184,7 @@ axiom bignum_montsqr_p256_spec (z x : Std.Array U64 4#usize) :
         wordsNat r.val = p256RInv * wordsNat x.val ^ 2 % p256 ⦄
 
 /-- `BIGNUM_MOD_N256_4_SUBROUTINE_CORRECT`,
-https://github.com/awslabs/s2n-bignum/blob/3f01260ff1bd2577abf0117ce45aa008bc243a80/arm/proofs/bignum_mod_n256_4.ml#L110 -/
+https://github.com/awslabs/s2n-bignum/blob/ff331f43baabebaf6512620b2834db6b4739826a/arm/proofs/bignum_mod_n256_4.ml#L110 -/
 @[step]
 axiom bignum_mod_n256_spec (z x : Std.Array U64 4#usize) :
     low.aarch64.bignum_mod_n256.bignum_mod_n256 z x ⦃ r =>
@@ -162,7 +192,7 @@ axiom bignum_mod_n256_spec (z x : Std.Array U64 4#usize) :
 
 /-- `BIGNUM_INV_P256_SUBROUTINE_CORRECT`, with `inverse_mod p_256 n` stated
 as what it is: the number below p that n times is 1 mod p,
-https://github.com/awslabs/s2n-bignum/blob/3f01260ff1bd2577abf0117ce45aa008bc243a80/arm/proofs/bignum_inv_p256.ml#L3120 -/
+https://github.com/awslabs/s2n-bignum/blob/ff331f43baabebaf6512620b2834db6b4739826a/arm/proofs/bignum_inv_p256.ml#L3120 -/
 @[step]
 axiom bignum_inv_p256_spec (z x : Std.Array U64 4#usize) :
     low.aarch64.bignum_inv_p256.bignum_inv_p256 z x ⦃ r =>
@@ -171,14 +201,14 @@ axiom bignum_inv_p256_spec (z x : Std.Array U64 4#usize) :
         (wordsNat x.val % p256 ≠ 0 → wordsNat x.val * wordsNat r.val % p256 = 1) ⦄
 
 /-- `BIGNUM_NEG_P256_SUBROUTINE_CORRECT`,
-https://github.com/awslabs/s2n-bignum/blob/3f01260ff1bd2577abf0117ce45aa008bc243a80/arm/proofs/bignum_neg_p256.ml#L92 -/
+https://github.com/awslabs/s2n-bignum/blob/ff331f43baabebaf6512620b2834db6b4739826a/arm/proofs/bignum_neg_p256.ml#L92 -/
 @[step]
 axiom bignum_neg_p256_spec (z x : Std.Array U64 4#usize) :
     low.aarch64.bignum_neg_p256.bignum_neg_p256 z x ⦃ r =>
       wordsNat x.val ≤ p256 → wordsNat r.val = (p256 - wordsNat x.val) % p256 ⦄
 
 /-- `P256_MONTJADD_ALT_SUBROUTINE_CORRECT`,
-https://github.com/awslabs/s2n-bignum/blob/3f01260ff1bd2577abf0117ce45aa008bc243a80/arm/proofs/p256_montjadd_alt.ml#L2677 -/
+https://github.com/awslabs/s2n-bignum/blob/ff331f43baabebaf6512620b2834db6b4739826a/arm/proofs/p256_montjadd_alt.ml#L2677 -/
 @[step]
 axiom p256_montjadd_spec (p3 p1 p2 : Std.Array U64 12#usize) :
     low.aarch64.p256_montjadd.p256_montjadd p3 p1 p2 ⦃ r =>
@@ -186,38 +216,42 @@ axiom p256_montjadd_spec (p3 p1 p2 : Std.Array U64 12#usize) :
         (P1 = P2 → P2 = none) → p256Represents (p256Add P1 P2) (tripleNat r.val) ⦄
 
 /-- `P256_MONTJDOUBLE_ALT_SUBROUTINE_CORRECT`,
-https://github.com/awslabs/s2n-bignum/blob/3f01260ff1bd2577abf0117ce45aa008bc243a80/arm/proofs/p256_montjdouble_alt.ml#L2341 -/
+https://github.com/awslabs/s2n-bignum/blob/ff331f43baabebaf6512620b2834db6b4739826a/arm/proofs/p256_montjdouble_alt.ml#L2349 -/
 @[step]
 axiom p256_montjdouble_spec (p3 p1 : Std.Array U64 12#usize) :
     low.aarch64.p256_montjdouble.p256_montjdouble p3 p1 ⦃ r =>
       ∀ P, p256Represents P (tripleNat p1.val) → p256Represents (p256Add P P) (tripleNat r.val) ⦄
 
 /-- `P256_MONTJMIXADD_ALT_SUBROUTINE_CORRECT`,
-https://github.com/awslabs/s2n-bignum/blob/3f01260ff1bd2577abf0117ce45aa008bc243a80/arm/proofs/p256_montjmixadd_alt.ml#L2104 -/
+https://github.com/awslabs/s2n-bignum/blob/ff331f43baabebaf6512620b2834db6b4739826a/arm/proofs/p256_montjmixadd_alt.ml#L2108,
+for unequal points, and rind's `P256_MONTJMIXADD_ALT_SAME_X_SUBROUTINE_CORRECT`,
+in `proofs/hol-light/aarch64/p256_montjmixadd.ml`, for equal or opposite ones,
+whose sum's z is zero. -/
 @[step]
 axiom p256_montjmixadd_spec (p3 p1 : Std.Array U64 12#usize) (p2 : Std.Array U64 8#usize) :
     low.aarch64.p256_montjmixadd.p256_montjmixadd p3 p1 p2 ⦃ r =>
       ∀ P1 P2, p256Represents P1 (tripleNat p1.val) → p256Represents2 P2 (pairNat p2.val) →
-        P1 ≠ P2 → p256Represents (p256Add P1 P2) (tripleNat r.val) ⦄
+        (P1 ≠ P2 → p256Represents (p256Add P1 P2) (tripleNat r.val)) ∧
+        (P1 = P2 ∨ P1 = p256Neg P2 → (tripleNat r.val).2.2 = 0) ⦄
 
 /-! ### P-384 -/
 
 /-- `BIGNUM_TOMONT_P384_SUBROUTINE_CORRECT`,
-https://github.com/awslabs/s2n-bignum/blob/3f01260ff1bd2577abf0117ce45aa008bc243a80/arm/proofs/bignum_tomont_p384.ml#L501 -/
+https://github.com/awslabs/s2n-bignum/blob/ff331f43baabebaf6512620b2834db6b4739826a/arm/proofs/bignum_tomont_p384.ml#L501 -/
 @[step]
 axiom bignum_tomont_p384_spec (z x : Std.Array U64 6#usize) :
     low.aarch64.bignum_tomont_p384.bignum_tomont_p384 z x ⦃ r =>
       wordsNat r.val = 2 ^ 384 * wordsNat x.val % p384 ⦄
 
 /-- `BIGNUM_DEMONT_P384_SUBROUTINE_CORRECT`,
-https://github.com/awslabs/s2n-bignum/blob/3f01260ff1bd2577abf0117ce45aa008bc243a80/arm/proofs/bignum_demont_p384.ml#L424 -/
+https://github.com/awslabs/s2n-bignum/blob/ff331f43baabebaf6512620b2834db6b4739826a/arm/proofs/bignum_demont_p384.ml#L424 -/
 @[step]
 axiom bignum_demont_p384_spec (z x : Std.Array U64 6#usize) :
     low.aarch64.bignum_demont_p384.bignum_demont_p384 z x ⦃ r =>
       wordsNat x.val < p384 → wordsNat r.val = p384RInv * wordsNat x.val % p384 ⦄
 
 /-- `BIGNUM_ADD_P384_SUBROUTINE_CORRECT`,
-https://github.com/awslabs/s2n-bignum/blob/3f01260ff1bd2577abf0117ce45aa008bc243a80/arm/proofs/bignum_add_p384.ml#L171 -/
+https://github.com/awslabs/s2n-bignum/blob/ff331f43baabebaf6512620b2834db6b4739826a/arm/proofs/bignum_add_p384.ml#L171 -/
 @[step]
 axiom bignum_add_p384_spec (z x y : Std.Array U64 6#usize) :
     low.aarch64.bignum_add_p384.bignum_add_p384 z x y ⦃ r =>
@@ -225,7 +259,7 @@ axiom bignum_add_p384_spec (z x y : Std.Array U64 6#usize) :
         wordsNat r.val = (wordsNat x.val + wordsNat y.val) % p384 ⦄
 
 /-- `BIGNUM_MONTMUL_P384_ALT_SUBROUTINE_CORRECT`,
-https://github.com/awslabs/s2n-bignum/blob/3f01260ff1bd2577abf0117ce45aa008bc243a80/arm/proofs/bignum_montmul_p384_alt.ml#L447 -/
+https://github.com/awslabs/s2n-bignum/blob/ff331f43baabebaf6512620b2834db6b4739826a/arm/proofs/bignum_montmul_p384_alt.ml#L447 -/
 @[step]
 axiom bignum_montmul_p384_spec (z x y : Std.Array U64 6#usize) :
     low.aarch64.bignum_montmul_p384.bignum_montmul_p384 z x y ⦃ r =>
@@ -233,7 +267,7 @@ axiom bignum_montmul_p384_spec (z x y : Std.Array U64 6#usize) :
         wordsNat r.val = p384RInv * wordsNat x.val * wordsNat y.val % p384 ⦄
 
 /-- `BIGNUM_MONTSQR_P384_ALT_SUBROUTINE_CORRECT`,
-https://github.com/awslabs/s2n-bignum/blob/3f01260ff1bd2577abf0117ce45aa008bc243a80/arm/proofs/bignum_montsqr_p384_alt.ml#L386 -/
+https://github.com/awslabs/s2n-bignum/blob/ff331f43baabebaf6512620b2834db6b4739826a/arm/proofs/bignum_montsqr_p384_alt.ml#L386 -/
 @[step]
 axiom bignum_montsqr_p384_spec (z x : Std.Array U64 6#usize) :
     low.aarch64.bignum_montsqr_p384.bignum_montsqr_p384 z x ⦃ r =>
@@ -242,7 +276,7 @@ axiom bignum_montsqr_p384_spec (z x : Std.Array U64 6#usize) :
 
 /-- `BIGNUM_INV_P384_SUBROUTINE_CORRECT`, with `inverse_mod p_384 n` stated
 as what it is: the number below p that n times is 1 mod p,
-https://github.com/awslabs/s2n-bignum/blob/3f01260ff1bd2577abf0117ce45aa008bc243a80/arm/proofs/bignum_inv_p384.ml#L3433 -/
+https://github.com/awslabs/s2n-bignum/blob/ff331f43baabebaf6512620b2834db6b4739826a/arm/proofs/bignum_inv_p384.ml#L3433 -/
 @[step]
 axiom bignum_inv_p384_spec (z x : Std.Array U64 6#usize) :
     low.aarch64.bignum_inv_p384.bignum_inv_p384 z x ⦃ r =>
@@ -251,7 +285,7 @@ axiom bignum_inv_p384_spec (z x : Std.Array U64 6#usize) :
         (wordsNat x.val % p384 ≠ 0 → wordsNat x.val * wordsNat r.val % p384 = 1) ⦄
 
 /-- `P384_MONTJSCALARMUL_ALT_SUBROUTINE_CORRECT`,
-https://github.com/awslabs/s2n-bignum/blob/3f01260ff1bd2577abf0117ce45aa008bc243a80/arm/proofs/p384_montjscalarmul_alt.ml#L8917 -/
+https://github.com/awslabs/s2n-bignum/blob/ff331f43baabebaf6512620b2834db6b4739826a/arm/proofs/p384_montjscalarmul_alt.ml#L8917 -/
 @[step]
 axiom p384_montjscalarmul_spec (res : Std.Array U64 18#usize) (scalar : Std.Array U64 6#usize)
     (point : Std.Array U64 18#usize) :
@@ -260,7 +294,7 @@ axiom p384_montjscalarmul_spec (res : Std.Array U64 18#usize) (scalar : Std.Arra
         p384Represents (p384Pow P (wordsNat scalar.val)) (tripleNat6 r.val) ⦄
 
 /-- `P384_MONTJADD_ALT_SUBROUTINE_CORRECT`,
-https://github.com/awslabs/s2n-bignum/blob/3f01260ff1bd2577abf0117ce45aa008bc243a80/arm/proofs/p384_montjadd_alt.ml#L5225 -/
+https://github.com/awslabs/s2n-bignum/blob/ff331f43baabebaf6512620b2834db6b4739826a/arm/proofs/p384_montjadd_alt.ml#L5225 -/
 @[step]
 axiom p384_montjadd_spec (p3 p1 p2 : Std.Array U64 18#usize) :
     low.aarch64.p384_montjadd.p384_montjadd p3 p1 p2 ⦃ r =>
@@ -268,35 +302,39 @@ axiom p384_montjadd_spec (p3 p1 p2 : Std.Array U64 18#usize) :
         (P1 = P2 → P2 = none) → p384Represents (p384Add P1 P2) (tripleNat6 r.val) ⦄
 
 /-- `P384_MONTJDOUBLE_ALT_SUBROUTINE_CORRECT`,
-https://github.com/awslabs/s2n-bignum/blob/3f01260ff1bd2577abf0117ce45aa008bc243a80/arm/proofs/p384_montjdouble_alt.ml#L3625 -/
+https://github.com/awslabs/s2n-bignum/blob/ff331f43baabebaf6512620b2834db6b4739826a/arm/proofs/p384_montjdouble_alt.ml#L3633 -/
 @[step]
 axiom p384_montjdouble_spec (p3 p1 : Std.Array U64 18#usize) :
     low.aarch64.p384_montjdouble.p384_montjdouble p3 p1 ⦃ r =>
       ∀ P, p384Represents P (tripleNat6 p1.val) → p384Represents (p384Add P P) (tripleNat6 r.val) ⦄
 
 /-- `P384_MONTJMIXADD_ALT_SUBROUTINE_CORRECT`,
-https://github.com/awslabs/s2n-bignum/blob/3f01260ff1bd2577abf0117ce45aa008bc243a80/arm/proofs/p384_montjmixadd_alt.ml#L3891 -/
+https://github.com/awslabs/s2n-bignum/blob/ff331f43baabebaf6512620b2834db6b4739826a/arm/proofs/p384_montjmixadd_alt.ml#L3895,
+for unequal points, and rind's `P384_MONTJMIXADD_ALT_SAME_X_SUBROUTINE_CORRECT`,
+in `proofs/hol-light/aarch64/p384_montjmixadd.ml`, for equal or opposite
+ones, whose sum's z is zero. -/
 @[step]
 axiom p384_montjmixadd_spec (p3 p1 : Std.Array U64 18#usize) (p2 : Std.Array U64 12#usize) :
     low.aarch64.p384_montjmixadd.p384_montjmixadd p3 p1 p2 ⦃ r =>
       ∀ P1 P2, p384Represents P1 (tripleNat6 p1.val) → p384Represents2 P2 (pairNat6 p2.val) →
-        P1 ≠ P2 → p384Represents (p384Add P1 P2) (tripleNat6 r.val) ⦄
+        (P1 ≠ P2 → p384Represents (p384Add P1 P2) (tripleNat6 r.val)) ∧
+        (P1 = P2 ∨ P1 = p384Neg P2 → (tripleNat6 r.val).2.2 = 0) ⦄
 
 /-- `BIGNUM_NEG_P384_SUBROUTINE_CORRECT`,
-https://github.com/awslabs/s2n-bignum/blob/3f01260ff1bd2577abf0117ce45aa008bc243a80/arm/proofs/bignum_neg_p384.ml#L99 -/
+https://github.com/awslabs/s2n-bignum/blob/ff331f43baabebaf6512620b2834db6b4739826a/arm/proofs/bignum_neg_p384.ml#L99 -/
 @[step]
 axiom bignum_neg_p384_spec (z x : Std.Array U64 6#usize) :
     low.aarch64.bignum_neg_p384.bignum_neg_p384 z x ⦃ r =>
       wordsNat x.val ≤ p384 → wordsNat r.val = (p384 - wordsNat x.val) % p384 ⦄
 
 /-- `BIGNUM_MOD_N384_6_SUBROUTINE_CORRECT`,
-https://github.com/awslabs/s2n-bignum/blob/3f01260ff1bd2577abf0117ce45aa008bc243a80/arm/proofs/bignum_mod_n384_6.ml#L120 -/
+https://github.com/awslabs/s2n-bignum/blob/ff331f43baabebaf6512620b2834db6b4739826a/arm/proofs/bignum_mod_n384_6.ml#L120 -/
 @[step]
 axiom bignum_mod_n384_spec (z x : Std.Array U64 6#usize) :
     low.aarch64.bignum_mod_n384.bignum_mod_n384 z x ⦃ r => wordsNat r.val = wordsNat x.val % n384 ⦄
 
 /-- `BIGNUM_MUX_SUBROUTINE_CORRECT`,
-https://github.com/awslabs/s2n-bignum/blob/3f01260ff1bd2577abf0117ce45aa008bc243a80/arm/proofs/bignum_mux.ml#L104 -/
+https://github.com/awslabs/s2n-bignum/blob/ff331f43baabebaf6512620b2834db6b4739826a/arm/proofs/bignum_mux.ml#L104 -/
 @[step]
 axiom bignum_mux_spec (p : U64) (z x y : Slice U64) (hx : x.length = z.length)
     (hy : y.length = z.length) :
@@ -312,7 +350,7 @@ assumes the inputs have it, and its `&mut` result keeps it, as Rust's do.
 
 /-- `BIGNUM_MODADD_SUBROUTINE_CORRECT`, whose precondition that each input is
 below `m` the theorem's callers establish,
-https://github.com/awslabs/s2n-bignum/blob/3f01260ff1bd2577abf0117ce45aa008bc243a80/arm/proofs/bignum_modadd.ml#L319 -/
+https://github.com/awslabs/s2n-bignum/blob/ff331f43baabebaf6512620b2834db6b4739826a/arm/proofs/bignum_modadd.ml#L319 -/
 @[step]
 axiom bignum_modadd_spec (z x y m : Slice U64) (hx : x.length = z.length)
     (hy : y.length = z.length) (hm : m.length = z.length)
@@ -321,7 +359,7 @@ axiom bignum_modadd_spec (z x y m : Slice U64) (hx : x.length = z.length)
       r.length = z.length ∧ wordsNat r.val = (wordsNat x.val + wordsNat y.val) % wordsNat m.val ⦄
 
 /-- `BIGNUM_MONTMUL_SUBROUTINE_CORRECT`,
-https://github.com/awslabs/s2n-bignum/blob/3f01260ff1bd2577abf0117ce45aa008bc243a80/arm/proofs/bignum_montmul.ml#L844 -/
+https://github.com/awslabs/s2n-bignum/blob/ff331f43baabebaf6512620b2834db6b4739826a/arm/proofs/bignum_montmul.ml#L844 -/
 @[step]
 axiom bignum_montmul_spec (z x y m : Slice U64) (hx : x.length = z.length)
     (hy : y.length = z.length) (hm : m.length = z.length) :
@@ -332,7 +370,7 @@ axiom bignum_montmul_spec (z x y m : Slice U64) (hx : x.length = z.length)
             wordsNat r.val = i * wordsNat x.val * wordsNat y.val % wordsNat m.val) ⦄
 
 /-- `BIGNUM_DEMONT_SUBROUTINE_CORRECT`,
-https://github.com/awslabs/s2n-bignum/blob/3f01260ff1bd2577abf0117ce45aa008bc243a80/arm/proofs/bignum_demont.ml#L672 -/
+https://github.com/awslabs/s2n-bignum/blob/ff331f43baabebaf6512620b2834db6b4739826a/arm/proofs/bignum_demont.ml#L672 -/
 @[step]
 axiom bignum_demont_spec (z x m : Slice U64) (hx : x.length = z.length)
     (hm : m.length = z.length) :
@@ -344,7 +382,7 @@ axiom bignum_demont_spec (z x m : Slice U64) (hx : x.length = z.length)
 
 /-- `BIGNUM_MODINV_SUBROUTINE_CORRECT`, with its temporary buffer `w` of at
 least 3k words,
-https://github.com/awslabs/s2n-bignum/blob/3f01260ff1bd2577abf0117ce45aa008bc243a80/arm/proofs/bignum_modinv.ml#L4890 -/
+https://github.com/awslabs/s2n-bignum/blob/ff331f43baabebaf6512620b2834db6b4739826a/arm/proofs/bignum_modinv.ml#L4890 -/
 @[step]
 axiom bignum_modinv_spec (z a b w : Slice U64) (ha : a.length = z.length)
     (hb : b.length = z.length) (hw : 3 * z.length ≤ w.length)
@@ -355,7 +393,7 @@ axiom bignum_modinv_spec (z a b w : Slice U64) (ha : a.length = z.length)
           wordsNat r.1.val < wordsNat b.val ∧ wordsNat a.val * wordsNat r.1.val % wordsNat b.val = 1) ⦄
 
 /-- `P256_SCALARMUL_ALT_SUBROUTINE_CORRECT`, whose stack frame is 1248 bytes,
-https://github.com/awslabs/s2n-bignum/blob/3f01260ff1bd2577abf0117ce45aa008bc243a80/arm/proofs/p256_scalarmul_alt.ml#L7459 -/
+https://github.com/awslabs/s2n-bignum/blob/ff331f43baabebaf6512620b2834db6b4739826a/arm/proofs/p256_scalarmul_alt.ml#L7459 -/
 @[step]
 axiom p256_scalarmul_spec (res : Std.Array U64 8#usize) (scalar : Std.Array U64 4#usize)
     (point : Std.Array U64 8#usize) :
@@ -365,7 +403,7 @@ axiom p256_scalarmul_spec (res : Std.Array U64 8#usize) (scalar : Std.Array U64 
 
 /-- `P256_SCALARMULBASE_ALT_SUBROUTINE_CORRECT`, with the block size 6 the
 wrapper passes and a table it reads but cannot overlap,
-https://github.com/awslabs/s2n-bignum/blob/3f01260ff1bd2577abf0117ce45aa008bc243a80/arm/proofs/p256_scalarmulbase_alt.ml#L4059 -/
+https://github.com/awslabs/s2n-bignum/blob/ff331f43baabebaf6512620b2834db6b4739826a/arm/proofs/p256_scalarmulbase_alt.ml#L4059 -/
 @[step]
 axiom p256_scalarmulbase_spec (res : Std.Array U64 8#usize) (scalar : Std.Array U64 4#usize)
     (table : Std.Array (Std.Array U64 256#usize) 43#usize) :
@@ -379,14 +417,14 @@ Each routine permutes the 25-lane states it is given in place, for the round
 constants rind passes. -/
 
 /-- `SHA3_KECCAK_F1600_SUBROUTINE_CORRECT`,
-https://github.com/awslabs/s2n-bignum/blob/3f01260ff1bd2577abf0117ce45aa008bc243a80/arm/proofs/sha3_keccak_f1600.ml#L460 -/
+https://github.com/awslabs/s2n-bignum/blob/ff331f43baabebaf6512620b2834db6b4739826a/arm/proofs/sha3_keccak_f1600.ml#L460 -/
 axiom sha3_keccak_f1600_spec (a : Std.Array U64 25#usize) (rc : Std.Array U64 24#usize)
     (hrc : rc.val.map (·.bv) = keccakRoundConstants) :
     low.aarch64.sha3_keccak_f1600.sha3_keccak_f1600 a rc ⦃ r =>
       r.val.map (·.bv) = keccak 24 (a.val.map (·.bv)) ⦄
 
 /-- `SHA3_KECCAK_F1600_ALT_SUBROUTINE_CORRECT`,
-https://github.com/awslabs/s2n-bignum/blob/3f01260ff1bd2577abf0117ce45aa008bc243a80/arm/proofs/sha3_keccak_f1600_alt.ml#L245 -/
+https://github.com/awslabs/s2n-bignum/blob/ff331f43baabebaf6512620b2834db6b4739826a/arm/proofs/sha3_keccak_f1600_alt.ml#L245 -/
 axiom sha3_keccak_f1600_alt_spec (a : Std.Array U64 25#usize) (rc : Std.Array U64 24#usize)
     (hrc : rc.val.map (·.bv) = keccakRoundConstants) :
     low.aarch64.sha3_keccak_f1600_alt.sha3_keccak_f1600 a rc ⦃ r =>
@@ -401,7 +439,7 @@ axiom sha3_keccak_f1600_alt2_spec (a : Std.Array U64 25#usize) (rc : Std.Array U
 
 /-- `SHA3_KECCAK2_F1600_SUBROUTINE_CORRECT`, whose two states are consecutive,
 as an array of them is,
-https://github.com/awslabs/s2n-bignum/blob/3f01260ff1bd2577abf0117ce45aa008bc243a80/arm/proofs/sha3_keccak2_f1600.ml#L313 -/
+https://github.com/awslabs/s2n-bignum/blob/ff331f43baabebaf6512620b2834db6b4739826a/arm/proofs/sha3_keccak2_f1600.ml#L313 -/
 axiom sha3_keccak2_f1600_spec (a : Std.Array (Std.Array U64 25#usize) 2#usize)
     (rc : Std.Array U64 24#usize) (hrc : rc.val.map (·.bv) = keccakRoundConstants) :
     low.aarch64.sha3_keccak2_f1600.sha3_keccak2_f1600 a rc ⦃ r =>
@@ -409,7 +447,7 @@ axiom sha3_keccak2_f1600_spec (a : Std.Array (Std.Array U64 25#usize) 2#usize)
 
 /-- `SHA3_KECCAK4_F1600_SUBROUTINE_CORRECT`, whose four states are
 consecutive, as an array of them is,
-https://github.com/awslabs/s2n-bignum/blob/3f01260ff1bd2577abf0117ce45aa008bc243a80/arm/proofs/sha3_keccak4_f1600.ml#L1230 -/
+https://github.com/awslabs/s2n-bignum/blob/ff331f43baabebaf6512620b2834db6b4739826a/arm/proofs/sha3_keccak4_f1600.ml#L1230 -/
 axiom sha3_keccak4_f1600_spec (a : Std.Array (Std.Array U64 25#usize) 4#usize)
     (rc : Std.Array U64 24#usize) (hrc : rc.val.map (·.bv) = keccakRoundConstants) :
     low.aarch64.sha3_keccak4_f1600.sha3_keccak4_f1600 a rc ⦃ r =>
@@ -417,7 +455,7 @@ axiom sha3_keccak4_f1600_spec (a : Std.Array (Std.Array U64 25#usize) 4#usize)
 
 /-- `SHA3_KECCAK4_F1600_ALT_SUBROUTINE_CORRECT`, whose four states are
 consecutive, as an array of them is,
-https://github.com/awslabs/s2n-bignum/blob/3f01260ff1bd2577abf0117ce45aa008bc243a80/arm/proofs/sha3_keccak4_f1600_alt.ml#L1416 -/
+https://github.com/awslabs/s2n-bignum/blob/ff331f43baabebaf6512620b2834db6b4739826a/arm/proofs/sha3_keccak4_f1600_alt.ml#L1416 -/
 axiom sha3_keccak4_f1600_alt_spec (a : Std.Array (Std.Array U64 25#usize) 4#usize)
     (rc : Std.Array U64 24#usize) (hrc : rc.val.map (·.bv) = keccakRoundConstants) :
     low.aarch64.sha3_keccak4_f1600_alt.sha3_keccak4_f1600 a rc ⦃ r =>
@@ -432,18 +470,8 @@ here covers), on its whole blocks in place, `in_p = out_p`, with `len_bits` the 
 bytes little endian, `loadBytes`, as the vectors of round keys and table
 entries hold them. The `_alt` kernels, which the cores with SHA3 run, also
 require `val in_p + 16 * gcm_wb_blocks len_bits < 2 EXP 63`, which their
-restatements take as `KernelBuffersLow`. -/
-
-/-- That the address of the blocks rind hands s2n-bignum's `_alt` AES-GCM
-kernels, plus their length in bytes, is below 2^63, as their theorems require.
-The model has no addresses, so this names the condition for every `_alt` call
-a proof using it covers, not for one buffer: evidence about one allocation
-does not establish it for another, and `stitched`'s caller does not check it.
-Untagged user-space addresses on aarch64 Linux and macOS meet it; a pointer
-whose top byte sets bit 63, as the top-byte heap tags of Android's Bionic
-(`0xB4`) do, breaks it, whereas an MTE tag, in bits 59 to 56, does not by
-itself. -/
-opaque KernelBuffersLow : Prop
+restatements take as `KernelBuffersLow blocks`, the compare `stitched` makes
+before it runs one. -/
 
 open rind.s2n rind.simd in
 /-- What s2n-bignum's AES-GCM kernels require of their buffers: the tag
@@ -471,7 +499,7 @@ def GcmKernelOut (enc : BitVec 128 → List (BitVec 128) → BitVec 128) (hashed
 
 open rind.s2n rind.simd in
 /-- `AES128_GCM_ENC_NOIBT_SUBROUTINE_CORRECT`,
-https://github.com/awslabs/s2n-bignum/blob/3f01260ff1bd2577abf0117ce45aa008bc243a80/arm/proofs/aes128_gcm_enc.ml#L3073 -/
+https://github.com/awslabs/s2n-bignum/blob/ff331f43baabebaf6512620b2834db6b4739826a/arm/proofs/aes128_gcm_enc.ml#L3098 -/
 axiom aes128_gcm_enc_spec (blocks : Slice (Std.Array U8 16#usize)) (tag ivec : Std.Array U8 16#usize)
     (keys : Std.Array core.core_arch.arm_shared.neon.uint8x16_t 11#usize)
     (htable : Std.Array core.core_arch.arm_shared.neon.uint64x2_t 6#usize) (tag0 : BitVec 128) (nonce : BitVec 96)
@@ -484,7 +512,7 @@ axiom aes128_gcm_enc_spec (blocks : Slice (Std.Array U8 16#usize)) (tag ivec : S
 
 open rind.s2n rind.simd in
 /-- `AES128_GCM_DEC_NOIBT_SUBROUTINE_CORRECT`,
-https://github.com/awslabs/s2n-bignum/blob/3f01260ff1bd2577abf0117ce45aa008bc243a80/arm/proofs/aes128_gcm_dec.ml#L3395 -/
+https://github.com/awslabs/s2n-bignum/blob/ff331f43baabebaf6512620b2834db6b4739826a/arm/proofs/aes128_gcm_dec.ml#L3393 -/
 axiom aes128_gcm_dec_spec (blocks : Slice (Std.Array U8 16#usize)) (tag ivec : Std.Array U8 16#usize)
     (keys : Std.Array core.core_arch.arm_shared.neon.uint8x16_t 11#usize)
     (htable : Std.Array core.core_arch.arm_shared.neon.uint64x2_t 6#usize) (tag0 : BitVec 128) (nonce : BitVec 96)
@@ -496,12 +524,12 @@ axiom aes128_gcm_dec_spec (blocks : Slice (Std.Array U8 16#usize)) (tag ivec : S
 
 open rind.s2n rind.simd in
 /-- `AES128_GCM_ENC_ALT_NOIBT_SUBROUTINE_CORRECT`,
-https://github.com/awslabs/s2n-bignum/blob/3f01260ff1bd2577abf0117ce45aa008bc243a80/arm/proofs/aes128_gcm_enc_alt.ml#L1512 -/
+https://github.com/awslabs/s2n-bignum/blob/ff331f43baabebaf6512620b2834db6b4739826a/arm/proofs/aes128_gcm_enc_alt.ml#L1512 -/
 axiom aes128_gcm_enc_alt_spec (blocks : Slice (Std.Array U8 16#usize)) (tag ivec : Std.Array U8 16#usize)
     (keys : Std.Array core.core_arch.arm_shared.neon.uint8x16_t 11#usize)
     (htable : Std.Array core.core_arch.arm_shared.neon.uint64x2_t 12#usize) (tag0 : BitVec 128) (nonce : BitVec 96)
     (c : Nat) (rk : List (BitVec 128)) (inblock : Nat → BitVec 128) (hn : blocks.length < 2 ^ 57)
-    (haddr : KernelBuffersLow)
+    (haddr : low.aarch64.aes_gcm.KernelBuffersLow blocks)
     (hin : GcmKernelIn blocks tag ivec keys.val tag0 nonce c rk inblock)
     (hh : htable.val = htable8 (ghashTwist (aes128Cipher 0#128 rk))) :
     low.aarch64.aes128_gcm_enc_alt.aes128_gcm_enc_alt blocks tag ivec keys htable ⦃ r =>
@@ -510,12 +538,12 @@ axiom aes128_gcm_enc_alt_spec (blocks : Slice (Std.Array U8 16#usize)) (tag ivec
 
 open rind.s2n rind.simd in
 /-- `AES128_GCM_DEC_ALT_NOIBT_SUBROUTINE_CORRECT`,
-https://github.com/awslabs/s2n-bignum/blob/3f01260ff1bd2577abf0117ce45aa008bc243a80/arm/proofs/aes128_gcm_dec_alt.ml#L6844 -/
+https://github.com/awslabs/s2n-bignum/blob/ff331f43baabebaf6512620b2834db6b4739826a/arm/proofs/aes128_gcm_dec_alt.ml#L6844 -/
 axiom aes128_gcm_dec_alt_spec (blocks : Slice (Std.Array U8 16#usize)) (tag ivec : Std.Array U8 16#usize)
     (keys : Std.Array core.core_arch.arm_shared.neon.uint8x16_t 11#usize)
     (htable : Std.Array core.core_arch.arm_shared.neon.uint64x2_t 12#usize) (tag0 : BitVec 128) (nonce : BitVec 96)
     (c : Nat) (rk : List (BitVec 128)) (inblock : Nat → BitVec 128) (hn : blocks.length < 2 ^ 57)
-    (haddr : KernelBuffersLow)
+    (haddr : low.aarch64.aes_gcm.KernelBuffersLow blocks)
     (hin : GcmKernelIn blocks tag ivec keys.val tag0 nonce c rk inblock)
     (hh : htable.val = htable8 (ghashTwist (aes128Cipher 0#128 rk))) :
     low.aarch64.aes128_gcm_dec_alt.aes128_gcm_dec_alt blocks tag ivec keys htable ⦃ r =>
@@ -523,7 +551,7 @@ axiom aes128_gcm_dec_alt_spec (blocks : Slice (Std.Array U8 16#usize)) (tag ivec
 
 open rind.s2n rind.simd in
 /-- `AES256_GCM_ENC_NOIBT_SUBROUTINE_CORRECT`,
-https://github.com/awslabs/s2n-bignum/blob/3f01260ff1bd2577abf0117ce45aa008bc243a80/arm/proofs/aes256_gcm_enc.ml#L4049 -/
+https://github.com/awslabs/s2n-bignum/blob/ff331f43baabebaf6512620b2834db6b4739826a/arm/proofs/aes256_gcm_enc.ml#L4070 -/
 axiom aes256_gcm_enc_spec (blocks : Slice (Std.Array U8 16#usize)) (tag ivec : Std.Array U8 16#usize)
     (keys : Std.Array core.core_arch.arm_shared.neon.uint8x16_t 15#usize)
     (htable : Std.Array core.core_arch.arm_shared.neon.uint64x2_t 6#usize) (tag0 : BitVec 128) (nonce : BitVec 96)
@@ -536,7 +564,7 @@ axiom aes256_gcm_enc_spec (blocks : Slice (Std.Array U8 16#usize)) (tag ivec : S
 
 open rind.s2n rind.simd in
 /-- `AES256_GCM_DEC_NOIBT_SUBROUTINE_CORRECT`,
-https://github.com/awslabs/s2n-bignum/blob/3f01260ff1bd2577abf0117ce45aa008bc243a80/arm/proofs/aes256_gcm_dec.ml#L3935 -/
+https://github.com/awslabs/s2n-bignum/blob/ff331f43baabebaf6512620b2834db6b4739826a/arm/proofs/aes256_gcm_dec.ml#L3933 -/
 axiom aes256_gcm_dec_spec (blocks : Slice (Std.Array U8 16#usize)) (tag ivec : Std.Array U8 16#usize)
     (keys : Std.Array core.core_arch.arm_shared.neon.uint8x16_t 15#usize)
     (htable : Std.Array core.core_arch.arm_shared.neon.uint64x2_t 6#usize) (tag0 : BitVec 128) (nonce : BitVec 96)
@@ -548,12 +576,12 @@ axiom aes256_gcm_dec_spec (blocks : Slice (Std.Array U8 16#usize)) (tag ivec : S
 
 open rind.s2n rind.simd in
 /-- `AES256_GCM_ENC_ALT_NOIBT_SUBROUTINE_CORRECT`,
-https://github.com/awslabs/s2n-bignum/blob/3f01260ff1bd2577abf0117ce45aa008bc243a80/arm/proofs/aes256_gcm_enc_alt.ml#L1705 -/
+https://github.com/awslabs/s2n-bignum/blob/ff331f43baabebaf6512620b2834db6b4739826a/arm/proofs/aes256_gcm_enc_alt.ml#L1705 -/
 axiom aes256_gcm_enc_alt_spec (blocks : Slice (Std.Array U8 16#usize)) (tag ivec : Std.Array U8 16#usize)
     (keys : Std.Array core.core_arch.arm_shared.neon.uint8x16_t 15#usize)
     (htable : Std.Array core.core_arch.arm_shared.neon.uint64x2_t 12#usize) (tag0 : BitVec 128) (nonce : BitVec 96)
     (c : Nat) (rk : List (BitVec 128)) (inblock : Nat → BitVec 128) (hn : blocks.length < 2 ^ 57)
-    (haddr : KernelBuffersLow)
+    (haddr : low.aarch64.aes_gcm.KernelBuffersLow blocks)
     (hin : GcmKernelIn blocks tag ivec keys.val tag0 nonce c rk inblock)
     (hh : htable.val = htable8 (ghashTwist (aes256Cipher 0#128 rk))) :
     low.aarch64.aes256_gcm_enc_alt.aes256_gcm_enc_alt blocks tag ivec keys htable ⦃ r =>
@@ -562,12 +590,12 @@ axiom aes256_gcm_enc_alt_spec (blocks : Slice (Std.Array U8 16#usize)) (tag ivec
 
 open rind.s2n rind.simd in
 /-- `AES256_GCM_DEC_ALT_NOIBT_SUBROUTINE_CORRECT`,
-https://github.com/awslabs/s2n-bignum/blob/3f01260ff1bd2577abf0117ce45aa008bc243a80/arm/proofs/aes256_gcm_dec_alt.ml#L9119 -/
+https://github.com/awslabs/s2n-bignum/blob/ff331f43baabebaf6512620b2834db6b4739826a/arm/proofs/aes256_gcm_dec_alt.ml#L9119 -/
 axiom aes256_gcm_dec_alt_spec (blocks : Slice (Std.Array U8 16#usize)) (tag ivec : Std.Array U8 16#usize)
     (keys : Std.Array core.core_arch.arm_shared.neon.uint8x16_t 15#usize)
     (htable : Std.Array core.core_arch.arm_shared.neon.uint64x2_t 12#usize) (tag0 : BitVec 128) (nonce : BitVec 96)
     (c : Nat) (rk : List (BitVec 128)) (inblock : Nat → BitVec 128) (hn : blocks.length < 2 ^ 57)
-    (haddr : KernelBuffersLow)
+    (haddr : low.aarch64.aes_gcm.KernelBuffersLow blocks)
     (hin : GcmKernelIn blocks tag ivec keys.val tag0 nonce c rk inblock)
     (hh : htable.val = htable8 (ghashTwist (aes256Cipher 0#128 rk))) :
     low.aarch64.aes256_gcm_dec_alt.aes256_gcm_dec_alt blocks tag ivec keys htable ⦃ r =>
@@ -587,14 +615,30 @@ def CurveIfma (o : Option low.aarch64.curve25519_ifma.Curve25519Ifma) : Prop :=
 on every aarch64 CPU, which lacks the x86_64 AVX-512 IFMA routines. -/
 def NoCurveIfma : Prop := CurveIfma none
 
+/-- The check for x86_64's AVX-IFMA X25519 and Ed25519 verification returned
+`none`, as it does on every aarch64 CPU, so Ed25519 verification runs
+s2n-bignum's routines and rind's glue, as on x86_64 where `NoAvxIfma` holds. -/
+def NoAvxIfma : Prop := low.aarch64.curve25519_avx_ifma.Curve25519AvxIfma.check = ok none
+
+/-- `CurveIfma o` alone: x86_64's X25519 agreement also assumes `NoAvxIfma`
+where `o` is `none`, but every aarch64 CPU runs s2n-bignum's ladder whatever
+either check returns, so aarch64's agreement needs nothing about AVX-IFMA. -/
+def CurveIfmaLadder (o : Option low.aarch64.curve25519_ifma.Curve25519Ifma) : Prop :=
+  CurveIfma o
+
 /-- RFC 7748's X25519 as x86_64's dispatch computes it where `CurveIfma o`,
 which on aarch64 is s2n-bignum's, HOL Light's `rfcx25519`, for any `o`. -/
 def cpuX25519 (_ : Option low.aarch64.curve25519_ifma.Curve25519Ifma) : Nat → Nat → Nat := rfcx25519
 
+/-- X25519 of a scalar and the base point, 9: `cpuX25519 o` at 9, the spec
+s2n-bignum proves `curve25519_x25519base` against. -/
+def cpuX25519Base (o : Option low.aarch64.curve25519_ifma.Curve25519Ifma) (k : Nat) : Nat :=
+  cpuX25519 o k 9
+
 /-- `curve25519_x25519_spec`, as the shared X25519 proof states it. -/
 @[step]
 theorem curve25519_x25519_cpu_spec {o : Option low.aarch64.curve25519_ifma.Curve25519Ifma}
-    (_hi : CurveIfma o) (res scalar point : Std.Array U64 4#usize) :
+    (_hi : CurveIfmaLadder o) (res scalar point : Std.Array U64 4#usize) :
     low.aarch64.curve25519_x25519.curve25519_x25519 res scalar point ⦃ r =>
       wordsNat r.val = cpuX25519 o (wordsNat scalar.val) (wordsNat point.val) ⦄ :=
   curve25519_x25519_spec res scalar point
@@ -604,7 +648,7 @@ theorem curve25519_x25519_cpu_spec {o : Option low.aarch64.curve25519_ifma.Curve
 theorem curve25519_x25519base_cpu_spec {o : Option low.aarch64.curve25519_ifma.Curve25519Ifma}
     (_hi : CurveIfma o) (res scalar : Std.Array U64 4#usize) :
     low.aarch64.curve25519_x25519base.curve25519_x25519base res scalar ⦃ r =>
-      wordsNat r.val = cpuX25519 o (wordsNat scalar.val) 9 ⦄ :=
+      wordsNat r.val = cpuX25519Base o (wordsNat scalar.val) ⦄ :=
   curve25519_x25519base_spec res scalar
 
 @[step]

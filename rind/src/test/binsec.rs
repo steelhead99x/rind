@@ -25,8 +25,12 @@ fn secret<const N: usize>(fill: u8) -> [u8; N] {
 // software AES, `malloc`, or a hash's buffering.
 const MESSAGE: usize = 75;
 
-// Not on aarch64, where BINSEC cannot finish the NEON GHASH that runs
-// without PMULL in a scheduled run's time.
+// Not on aarch64, where BINSEC cannot finish one block of the NEON GHASH that
+// runs without PMULL, aws-lc's `gcm_ghash_neon`, in a scheduled run's time:
+// splitting the region by key size or direction or shortening the message
+// changes nothing. `ct_binsec_ghash_init` checks its key setup instead, and
+// `ct_binsec_aes` the AES and CTR it surrounds. See UPSTREAM.md, "BINSEC stalls
+// on aws-lc's NEON GHASH".
 #[cfg(not(rind_backend = "aarch64"))]
 #[test]
 #[ignore = "admin/ct-binsec runs it under BINSEC"]
@@ -47,6 +51,17 @@ fn ct_binsec_aes_gcm() {
             );
         }
     });
+}
+
+// GHASH's key setup alone: `gcm_init_neon` on a secret key. It finishes in
+// seconds, where one block of `gcm_ghash_neon` does not.
+#[cfg(rind_backend = "aarch64")]
+#[test]
+#[ignore = "admin/ct-binsec runs it under BINSEC"]
+fn ct_binsec_ghash_init() {
+    use crate::low::ghash_neon_armv8::NeonTable;
+
+    checked(|| black_box(NeonTable::new(&secret::<16>(1))));
 }
 
 #[test]
@@ -232,8 +247,9 @@ fn ct_binsec_pbkdf2() {
 }
 
 // Not on aarch64, where BINSEC cannot finish it in a nightly's time. Its
-// portable kernels pass here on the portable backend, and ctgrind's arm64
-// rows run `high::argon2::secret_password`.
+// NEON fill is checked instead by ctgrind's arm64 rows, which run
+// `high::argon2::secret_password`, and by `ct_qemu_argon2`, which also
+// covers the SHA3 fill.
 #[cfg(not(rind_backend = "aarch64"))]
 #[test]
 #[ignore = "admin/ct-binsec runs it under BINSEC"]
@@ -411,8 +427,8 @@ fn ct_binsec_mont16() {
 }
 
 // The Montgomery products RSA-4096's private operation runs at its CRT
-// width, 32 words: s2n-bignum's Karatsuba routines and aws-lc's
-// `bn_mul4x_mont` and `bn_sqr8x_mont` on x86_64. BINSEC cannot finish the
+// width, 32 words: s2n-bignum's Karatsuba routines and `bn_mul4x_mont` and
+// `bn_sqr8x_mont` on x86_64. BINSEC cannot finish the
 // exponentiation that runs thousands of them, whose other code
 // `ct_binsec_rsa2048_sign` checks at 16 words. On a wide aarch64 host that
 // sign takes `bn_mul_mont`, so the 16-word Karatsuba path is
@@ -506,23 +522,37 @@ fn ct_binsec_rsa2048_oaep() {
     });
 }
 
-// Not on aarch64, where BINSEC cannot finish it in a scheduled run's time.
-#[cfg(all(feature = "ml-dsa", not(rind_backend = "aarch64")))]
-#[test]
-#[ignore = "admin/ct-binsec runs it under BINSEC"]
-fn ct_binsec_mldsa() {
+// One region per parameter set, so that each signs in a scheduled run's
+// time.
+#[cfg(feature = "ml-dsa")]
+fn mldsa<P: crate::ml_dsa::ParameterSet>() {
     use crate::ml_dsa::*;
 
-    fn sign<P: ParameterSet>() {
-        let key = KeyPair::<P>::from_seed(&secret::<32>(1)).unwrap();
-        black_box(key.sign(&[2; 40]).is_ok());
-    }
-
     checked(|| {
-        sign::<MlDsa44>();
-        sign::<MlDsa65>();
-        sign::<MlDsa87>();
+        let key = KeyPair::<P>::from_seed(&secret::<32>(1)).unwrap();
+        black_box(key.sign(&[], &[2; 40]).is_ok());
     });
+}
+
+#[cfg(feature = "ml-dsa")]
+#[test]
+#[ignore = "admin/ct-binsec runs it under BINSEC"]
+fn ct_binsec_mldsa_44() {
+    mldsa::<crate::ml_dsa::MlDsa44>();
+}
+
+#[cfg(feature = "ml-dsa")]
+#[test]
+#[ignore = "admin/ct-binsec runs it under BINSEC"]
+fn ct_binsec_mldsa_65() {
+    mldsa::<crate::ml_dsa::MlDsa65>();
+}
+
+#[cfg(feature = "ml-dsa")]
+#[test]
+#[ignore = "admin/ct-binsec runs it under BINSEC"]
+fn ct_binsec_mldsa_87() {
+    mldsa::<crate::ml_dsa::MlDsa87>();
 }
 
 // Both ends of HPKE's base mode on X25519 and P-256: encapsulation,

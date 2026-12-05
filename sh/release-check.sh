@@ -61,9 +61,7 @@ scheduled() {
 # workflow_dispatch, a required input, or anywhere outside a comment, such as
 # a job's or step's `if:` or a matrix, a comparison of the event with
 # `schedule` or `workflow_dispatch` that a dispatch fails. It flags such a
-# comparison even where a dispatch would pass it too; a script's own check of
-# the event, as mutants makes, needs a dispatch input instead, as `inputs`
-# gives below.
+# comparison even where a dispatch would pass it too.
 partial() {
     local text
     text=$(workflow "$1")
@@ -129,22 +127,6 @@ if [[ -n "$problems" ]]; then
     exit 1
 fi
 
-# Nightly, mutants mutates the last day's changes; here, every change since
-# the release before: the newest tagged commit the head contains. The tags
-# come from the API, since fetching them can clash with local ones.
-tagged=$(gh api --paginate "repos/{owner}/{repo}/tags" --jq '.[].commit.sha' | sort -u)
-previous=$(for sha in $tagged; do
-    if git merge-base --is-ancestor "$sha" "$head" 2>/dev/null; then
-        echo "$(git show -s --format=%ct "$sha") $sha"
-    fi
-done | sort -n | tail -1 | cut -d' ' -f2)
-if [[ -z "$previous" ]]; then
-    echo "error: $head contains no tagged release" >&2
-    exit 1
-fi
-declare -A inputs=([mutants]="-f base=$previous")
-echo "release-check: mutants mutates the changes since $previous" >&2
-
 record() {
     gh api --silent "repos/{owner}/{repo}/statuses/$head" -f context=release-check \
         -f state="$1" -f description="$2" ${3:+-f target_url="$3"}
@@ -154,8 +136,7 @@ record pending "Dispatched the scheduled workflows"
 
 declare -A runs=() links=()
 for workflow in $workflows; do
-    # shellcheck disable=SC2086
-    created=$(gh workflow run "$workflow" --ref "$branch" ${inputs[${workflow%.*}]:-} 2>&1) || {
+    created=$(gh workflow run "$workflow" --ref "$branch" 2>&1) || {
         echo "error: dispatching $workflow failed: $created" >&2
         exit 1
     }

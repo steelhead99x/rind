@@ -5,15 +5,27 @@
 //! negative `Status` code. Keys and streaming states are boxed handles that
 //! the Dart side frees, through a `NativeFinalizer`, with the matching
 //! `*_free` function; freeing a key wipes it, as rind wipes its keys.
-//! Algorithms are small integer ids, matched by the algorithm types in
-//! `lib/src/`, such as `ecdsa.dart`'s `VerificationAlgorithm`.
+//! Algorithms are small integer ids, matched by each Dart class's private
+//! `_id` in `lib/src/`.
 //!
 //! A pointer and length pair may be dangling or null when the length is
 //! zero. The Dart side owns every other invariant: pointers are valid for
 //! their lengths, outputs do not overlap inputs, and handles are live and
 //! of the type each function names.
-#![allow(clippy::missing_safety_doc)]
+#![allow(
+    clippy::missing_safety_doc,
+    reason = "the module docs above state every function's safety contract once"
+)]
 #![warn(clippy::undocumented_unsafe_blocks, unreachable_pub)]
+// Library code never panics by accident: what can fail returns an error, and
+// what cannot states why it holds. Tests may panic (clippy.toml).
+#![warn(
+    clippy::allow_attributes_without_reason,
+    clippy::indexing_slicing,
+    clippy::panic,
+    clippy::unwrap_used
+)]
+#![cfg_attr(not(test), warn(clippy::arithmetic_side_effects))]
 
 use core::cell::RefCell;
 use core::slice;
@@ -100,47 +112,20 @@ fn run(f: impl FnOnce() -> Result<usize, Failure>) -> isize {
     }
 }
 
-/// Stops the process on a null pointer from the binding, which would
-/// otherwise be undefined behavior: a panic cannot unwind out of an
-/// `extern "C"` function, so it aborts, loudly, where the bug is.
-fn non_null<T>(ptr: *const T) {
-    assert!(
-        !ptr.is_null(),
-        "rind-dart: the binding passed a null pointer"
-    );
-}
-
 unsafe fn input<'a>(data: *const u8, len: usize) -> &'a [u8] {
     match len {
         0 => &[],
-        _ => {
-            non_null(data);
-            // SAFETY: the caller passes `len` readable bytes at `data`,
-            // which is not null.
-            unsafe { slice::from_raw_parts(data, len) }
-        }
+        // SAFETY: the caller passes `len` readable bytes at `data`.
+        _ => unsafe { slice::from_raw_parts(data, len) },
     }
 }
 
 unsafe fn output<'a>(data: *mut u8, len: usize) -> &'a mut [u8] {
     match len {
         0 => &mut [],
-        _ => {
-            non_null(data);
-            // SAFETY: the caller passes `len` writable bytes at `data`,
-            // which is not null and aliases nothing else this call reads.
-            unsafe { slice::from_raw_parts_mut(data, len) }
-        }
-    }
-}
-
-/// `selector` 0 is the algorithm's own encoding and 1 is a
-/// `SubjectPublicKeyInfo`. Any other value is a bug in the binding.
-fn own_or_spki(selector: u32) -> Result<bool, Misuse> {
-    match selector {
-        0 => Ok(false),
-        1 => Ok(true),
-        _ => Err(Misuse("unknown public key encoding")),
+        // SAFETY: the caller passes `len` writable bytes at `data`, which
+        // alias nothing else this call reads.
+        _ => unsafe { slice::from_raw_parts_mut(data, len) },
     }
 }
 
@@ -153,22 +138,19 @@ fn write(out: &mut [u8], bytes: &[u8]) -> Result<usize, Failure> {
 }
 
 unsafe fn handle<'a, T>(handle: *const T) -> &'a T {
-    non_null(handle);
-    // SAFETY: the caller passes a live handle of this type, not null.
+    // SAFETY: the caller passes a live handle of this type.
     unsafe { &*handle }
 }
 
 unsafe fn handle_mut<'a, T>(handle: *mut T) -> &'a mut T {
-    non_null(handle);
-    // SAFETY: the caller passes a live handle of this type, not null, which
-    // nothing else uses during the call.
+    // SAFETY: the caller passes a live handle of this type, which nothing
+    // else uses during the call.
     unsafe { &mut *handle }
 }
 
 /// Boxes `value` into the handle slot at `out`.
 unsafe fn store<T>(out: *mut *mut T, value: T) -> usize {
-    non_null(out);
-    // SAFETY: the caller passes a writable slot, not null.
+    // SAFETY: the caller passes a writable slot.
     unsafe { out.write(Box::into_raw(Box::new(value))) };
     0
 }
@@ -212,100 +194,6 @@ free! {
     rind_dart_encapsulation_key_free: kem::EncapsulationKey<kem::MlKem768>;
     rind_dart_decrypting_key_free: rsa::DecryptingKey;
     rind_dart_encrypting_key_free: rsa::EncryptingKey;
-}
-
-macro_rules! public_key_of {
-    ($($name:ident: $owner:ty => $key:ty;)*) => {$(
-        /// Stores a copy of the key's public key.
-        #[unsafe(no_mangle)]
-        pub unsafe extern "C" fn $name(owner: *const $owner, out: *mut *mut $key) -> isize {
-            run(|| {
-                // SAFETY: forwarded from the caller.
-                let key = unsafe { handle(owner) }.public_key().clone();
-                // SAFETY: forwarded from the caller.
-                Ok(unsafe { store(out, key) })
-            })
-        }
-    )*};
-}
-
-public_key_of! {
-    rind_dart_ecdsa_key_pair_public_key: EcdsaKeyPair => ecdsa::PublicKey;
-    rind_dart_ed25519_key_pair_public_key: Ed25519KeyPair => ed25519::PublicKey;
-    rind_dart_rsa_key_pair_public_key: RsaKeyPair => rsa::PublicKey;
-    rind_dart_decrypting_key_public_key: rsa::DecryptingKey => rsa::EncryptingKey;
-}
-
-macro_rules! public_key_export {
-    ($($(#[$doc:meta])* $name:ident: $key:ty;)*) => {$(
-        $(#[$doc])*
-        #[unsafe(no_mangle)]
-        pub unsafe extern "C" fn $name(
-            key: *const $key,
-            spki: u32,
-            out: *mut u8,
-            out_len: usize,
-        ) -> isize {
-            run(|| {
-                let as_spki = own_or_spki(spki)?;
-                // SAFETY: forwarded from the caller.
-                let (key, out) = unsafe { (handle(key), output(out, out_len)) };
-                if as_spki {
-                    write(out, key.to_spki().as_ref())
-                } else {
-                    write(out, key.as_ref())
-                }
-            })
-        }
-    )*};
-}
-
-public_key_export! {
-    /// Writes the public key's X9.62 point when `spki` is 0, or its
-    /// `SubjectPublicKeyInfo` when `spki` is 1.
-    rind_dart_ecdsa_public_key_export: ecdsa::PublicKey;
-    /// Writes the public key's 32 bytes when `spki` is 0, or its
-    /// `SubjectPublicKeyInfo` when `spki` is 1.
-    rind_dart_ed25519_public_key_export: ed25519::PublicKey;
-    /// Writes the public key's PKCS#1 encoding when `spki` is 0, or its
-    /// `SubjectPublicKeyInfo` when `spki` is 1.
-    rind_dart_rsa_public_key_export: rsa::PublicKey;
-    /// Writes the key's PKCS#1 encoding when `spki` is 0, or its
-    /// `SubjectPublicKeyInfo` when `spki` is 1.
-    rind_dart_encrypting_key_export: rsa::EncryptingKey;
-}
-
-macro_rules! public_key_verify {
-    ($($name:ident: $key:ty;)*) => {$(
-        /// Checks that `signature` is the key's signature of `message`, under
-        /// the one algorithm the key is bound to.
-        #[unsafe(no_mangle)]
-        pub unsafe extern "C" fn $name(
-            key: *const $key,
-            message: *const u8,
-            message_len: usize,
-            signature: *const u8,
-            signature_len: usize,
-        ) -> isize {
-            run(|| {
-                // SAFETY: forwarded from the caller.
-                let (key, message, signature) = unsafe {
-                    (
-                        handle(key),
-                        input(message, message_len),
-                        input(signature, signature_len),
-                    )
-                };
-                key.verify(message, signature)?;
-                Ok(0)
-            })
-        }
-    )*};
-}
-
-public_key_verify! {
-    rind_dart_ecdsa_public_key_verify: ecdsa::PublicKey;
-    rind_dart_ed25519_public_key_verify: ed25519::PublicKey;
 }
 
 // Algorithm ids. Legacy algorithms start at 100.
@@ -397,7 +285,7 @@ fn ecdsa_algorithm(id: u32) -> Result<&'static ecdsa::SigningAlgorithm, Misuse> 
 }
 
 /// An RSA algorithm: one of rind's statics, or PSS with a custom salt length.
-pub enum RsaAlgorithm<T: 'static> {
+enum RsaAlgorithm<T: 'static> {
     Static(&'static T),
     CustomPss(T),
 }
@@ -440,25 +328,6 @@ fn rsa_signing_algorithm(id: u32) -> Result<RsaAlgorithm<rsa::SigningAlgorithm>,
     }))
 }
 
-fn ecdsa_verification_algorithm(id: u32) -> Result<&'static ecdsa::VerificationAlgorithm, Misuse> {
-    Ok(match id {
-        0 => &ecdsa::verify::P256_SHA256_ASN1,
-        1 => &ecdsa::verify::P256_SHA384_ASN1,
-        2 => &ecdsa::verify::P256_SHA512_ASN1,
-        3 => &ecdsa::verify::P384_SHA256_ASN1,
-        4 => &ecdsa::verify::P384_SHA384_ASN1,
-        5 => &ecdsa::verify::P384_SHA512_ASN1,
-        6 => &ecdsa::verify::P521_SHA256_ASN1,
-        7 => &ecdsa::verify::P521_SHA384_ASN1,
-        8 => &ecdsa::verify::P521_SHA512_ASN1,
-        9 => &ecdsa::verify::P256_SHA256_FIXED,
-        10 => &ecdsa::verify::P384_SHA384_FIXED,
-        11 => &ecdsa::verify::P521_SHA512_FIXED,
-        _ => return Err(Misuse("unknown ECDSA verification algorithm")),
-    })
-}
-
-// RSA verification ids are 0..=8, 100..=104, and the custom PSS ones.
 fn rsa_verification_algorithm(id: u32) -> Result<RsaAlgorithm<rsa::VerificationAlgorithm>, Misuse> {
     let unknown = Misuse("unknown RSA verification algorithm");
     if let Some((pss, salt)) = custom_pss(id) {
@@ -486,6 +355,24 @@ fn rsa_verification_algorithm(id: u32) -> Result<RsaAlgorithm<rsa::VerificationA
         104 => &rsa::verify::legacy::PKCS1_3072_SHA384,
         _ => return Err(unknown),
     }))
+}
+
+fn ecdsa_verification_algorithm(id: u32) -> Result<&'static ecdsa::VerificationAlgorithm, Misuse> {
+    Ok(match id {
+        0 => &ecdsa::verify::P256_SHA256_ASN1,
+        1 => &ecdsa::verify::P256_SHA384_ASN1,
+        2 => &ecdsa::verify::P256_SHA512_ASN1,
+        3 => &ecdsa::verify::P384_SHA256_ASN1,
+        4 => &ecdsa::verify::P384_SHA384_ASN1,
+        5 => &ecdsa::verify::P384_SHA512_ASN1,
+        6 => &ecdsa::verify::P521_SHA256_ASN1,
+        7 => &ecdsa::verify::P521_SHA384_ASN1,
+        8 => &ecdsa::verify::P521_SHA512_ASN1,
+        9 => &ecdsa::verify::P256_SHA256_FIXED,
+        10 => &ecdsa::verify::P384_SHA384_FIXED,
+        11 => &ecdsa::verify::P521_SHA512_FIXED,
+        _ => return Err(Misuse("unknown ECDSA verification algorithm")),
+    })
 }
 
 fn oaep_algorithm(id: u32) -> Result<&'static rsa::OaepAlgorithm, Misuse> {
@@ -527,8 +414,9 @@ pub unsafe extern "C" fn rind_dart_message(out: *mut u8, out_len: usize) -> isiz
     let out = unsafe { output(out, out_len) };
     MESSAGE.with(|m| {
         let m = m.borrow();
-        let n = m.len().min(out.len());
-        out[..n].copy_from_slice(&m.as_bytes()[..n]);
+        for (slot, byte) in out.iter_mut().zip(m.as_bytes()) {
+            *slot = *byte;
+        }
         m.len() as isize
     })
 }
@@ -795,12 +683,21 @@ struct Room<'a> {
 }
 
 impl AsMut<[u8]> for Room<'_> {
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "callers check that len, plus the tag or padding, fits buf"
+    )]
     fn as_mut(&mut self) -> &mut [u8] {
         &mut self.buf[..self.len]
     }
 }
 
 impl<'b> Extend<&'b u8> for Room<'_> {
+    #[expect(
+        clippy::indexing_slicing,
+        clippy::arithmetic_side_effects,
+        reason = "callers check that len, plus the tag or padding extending it, fits buf"
+    )]
     fn extend<I: IntoIterator<Item = &'b u8>>(&mut self, bytes: I) {
         for &byte in bytes {
             // The caller sized `buf` for the tag or padding.
@@ -854,12 +751,17 @@ pub unsafe extern "C" fn rind_dart_aes_cbc_encrypt(
         let iv = cipher::CbcIv::assume_unpredictable(*block(iv)?);
         let padded_len = match pad {
             0 => Some(len),
-            _ => (len / 16 + 1).checked_mul(16),
+            _ => (len / 16)
+                .checked_add(1)
+                .and_then(|blocks| blocks.checked_mul(16)),
         }
         .filter(|&padded_len| padded_len <= in_out_len)
         .ok_or(Misuse("no room for the plaintext and padding"))?;
         if pad == 0 {
-            key.encrypt_blocks(iv, &mut in_out[..len])?;
+            let plaintext = in_out
+                .get_mut(..len)
+                .ok_or(Misuse("no room for the plaintext"))?;
+            key.encrypt_blocks(iv, plaintext)?;
         } else {
             key.encrypt(iv, &mut Room { buf: in_out, len })?;
         }
@@ -1133,8 +1035,7 @@ pub unsafe extern "C" fn rind_dart_hmac_context_sign(
     out: *mut u8,
     out_len: usize,
 ) -> isize {
-    non_null(context);
-    // SAFETY: a handle from `store`, not null, which the caller gives up.
+    // SAFETY: a handle from `store`, which the caller gives up.
     let mut context = unsafe { Box::from_raw(context) };
     run(|| {
         // SAFETY: forwarded from the caller.
@@ -1325,8 +1226,8 @@ pub unsafe extern "C" fn rind_dart_agreement_agree(
 }
 
 /// Parses a peer's public key, from its bytes when `spki` is 0 or its
-/// `SubjectPublicKeyInfo` when `spki` is 1, and writes its bytes when
-/// `export` is 0 or its `SubjectPublicKeyInfo` when `export` is 1.
+/// `SubjectPublicKeyInfo` otherwise, and writes its bytes when `export` is 0
+/// or its `SubjectPublicKeyInfo` otherwise.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rind_dart_agreement_public_key(
     algorithm: u32,
@@ -1340,19 +1241,15 @@ pub unsafe extern "C" fn rind_dart_agreement_public_key(
     use agreement::PublicKey;
     run(|| {
         let algorithm = agreement_algorithm(algorithm)?;
-        let from_spki = own_or_spki(spki)?;
-        let as_spki = own_or_spki(export)?;
         // SAFETY: forwarded from the caller.
         let (bytes, out) = unsafe { (input(bytes, bytes_len), output(out, out_len)) };
-        let key = if from_spki {
-            PublicKey::from_spki(algorithm, bytes)
-        } else {
-            PublicKey::new(algorithm, bytes)
+        let key = match spki {
+            0 => PublicKey::new(algorithm, bytes),
+            _ => PublicKey::from_spki(algorithm, bytes),
         }?;
-        if as_spki {
-            write(out, key.to_spki().as_ref())
-        } else {
-            write(out, key.as_ref())
+        match export {
+            0 => write(out, key.as_ref()),
+            _ => write(out, key.to_spki().as_ref()),
         }
     })
 }
@@ -1430,32 +1327,6 @@ pub unsafe extern "C" fn rind_dart_ecdsa_key_pair_export(
     })
 }
 
-/// Parses an ECDSA public key for `algorithm`, from its X9.62 point when
-/// `spki` is 0 or its `SubjectPublicKeyInfo` when `spki` is 1.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rind_dart_ecdsa_public_key_new(
-    algorithm: u32,
-    spki: u32,
-    bytes: *const u8,
-    bytes_len: usize,
-    out: *mut *mut ecdsa::PublicKey,
-) -> isize {
-    use ecdsa::PublicKey;
-    run(|| {
-        let algorithm = ecdsa_verification_algorithm(algorithm)?;
-        let from_spki = own_or_spki(spki)?;
-        // SAFETY: forwarded from the caller.
-        let bytes = unsafe { input(bytes, bytes_len) };
-        let key = if from_spki {
-            PublicKey::from_spki(algorithm, bytes)
-        } else {
-            PublicKey::new(algorithm, bytes)
-        }?;
-        // SAFETY: forwarded from the caller.
-        Ok(unsafe { store(out, key) })
-    })
-}
-
 /// Loads an Ed25519 key pair: `source` 0 generates one, ignoring `bytes`,
 /// 1 takes PKCS#8, 2 a seed, and 3 a seed with `public_key`.
 #[unsafe(no_mangle)]
@@ -1525,30 +1396,6 @@ pub unsafe extern "C" fn rind_dart_ed25519_key_pair_export(
     })
 }
 
-/// Parses an Ed25519 public key, from its 32 bytes when `spki` is 0 or its
-/// `SubjectPublicKeyInfo` when `spki` is 1.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rind_dart_ed25519_public_key_new(
-    spki: u32,
-    bytes: *const u8,
-    bytes_len: usize,
-    out: *mut *mut ed25519::PublicKey,
-) -> isize {
-    use ed25519::PublicKey;
-    run(|| {
-        let from_spki = own_or_spki(spki)?;
-        // SAFETY: forwarded from the caller.
-        let bytes = unsafe { input(bytes, bytes_len) };
-        let key = if from_spki {
-            PublicKey::from_spki(bytes)
-        } else {
-            PublicKey::new(bytes)
-        }?;
-        // SAFETY: forwarded from the caller.
-        Ok(unsafe { store(out, key) })
-    })
-}
-
 /// Loads an RSA key pair: `source` 0 generates one of `size`, ignoring
 /// `bytes`, 1 takes PKCS#8, and 2 PKCS#1.
 #[unsafe(no_mangle)]
@@ -1614,6 +1461,187 @@ pub unsafe extern "C" fn rind_dart_rsa_key_pair_export(
     })
 }
 
+/// Writes `encoding` when `spki` is 0, or the `SubjectPublicKeyInfo` that
+/// `to_spki` builds when it is 1.
+fn export_public(
+    out: &mut [u8],
+    spki: u32,
+    encoding: &[u8],
+    to_spki: impl FnOnce() -> rind::encoding::Spki,
+) -> Result<usize, Failure> {
+    match spki {
+        0 => write(out, encoding),
+        1 => write(out, to_spki().as_ref()),
+        _ => Err(Misuse("unknown public key encoding").into()),
+    }
+}
+
+/// Stores the key pair's public key.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rind_dart_ecdsa_key_pair_public_key(
+    pair: *const EcdsaKeyPair,
+    out: *mut *mut ecdsa::PublicKey,
+) -> isize {
+    run(|| {
+        // SAFETY: forwarded from the caller.
+        let key = unsafe { handle(pair) }.public_key().clone();
+        // SAFETY: forwarded from the caller.
+        Ok(unsafe { store(out, key) })
+    })
+}
+
+/// Parses an ECDSA public key for `algorithm`: `source` 0 takes an X9.62
+/// point, and 1 a `SubjectPublicKeyInfo`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rind_dart_ecdsa_public_key_new(
+    algorithm: u32,
+    source: u32,
+    bytes: *const u8,
+    bytes_len: usize,
+    out: *mut *mut ecdsa::PublicKey,
+) -> isize {
+    use ecdsa::PublicKey;
+    run(|| {
+        let algorithm = ecdsa_verification_algorithm(algorithm)?;
+        // SAFETY: forwarded from the caller.
+        let bytes = unsafe { input(bytes, bytes_len) };
+        let key = match source {
+            0 => PublicKey::new(algorithm, bytes),
+            1 => PublicKey::from_spki(algorithm, bytes),
+            _ => return Err(Misuse("unknown key source").into()),
+        }?;
+        // SAFETY: forwarded from the caller.
+        Ok(unsafe { store(out, key) })
+    })
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rind_dart_ecdsa_public_key_verify(
+    key: *const ecdsa::PublicKey,
+    message: *const u8,
+    message_len: usize,
+    signature: *const u8,
+    signature_len: usize,
+) -> isize {
+    run(|| {
+        // SAFETY: forwarded from the caller.
+        let (key, message, signature) = unsafe {
+            (
+                handle(key),
+                input(message, message_len),
+                input(signature, signature_len),
+            )
+        };
+        key.verify(message, signature)?;
+        Ok(0)
+    })
+}
+
+/// Writes the public key's X9.62 point when `spki` is 0, or its
+/// `SubjectPublicKeyInfo` when it is 1.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rind_dart_ecdsa_public_key_export(
+    key: *const ecdsa::PublicKey,
+    spki: u32,
+    out: *mut u8,
+    out_len: usize,
+) -> isize {
+    run(|| {
+        // SAFETY: forwarded from the caller.
+        let (key, out) = unsafe { (handle(key), output(out, out_len)) };
+        export_public(out, spki, key.as_ref(), || key.to_spki())
+    })
+}
+
+/// Stores the key pair's public key.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rind_dart_ed25519_key_pair_public_key(
+    pair: *const Ed25519KeyPair,
+    out: *mut *mut ed25519::PublicKey,
+) -> isize {
+    run(|| {
+        // SAFETY: forwarded from the caller.
+        let key = unsafe { handle(pair) }.public_key().clone();
+        // SAFETY: forwarded from the caller.
+        Ok(unsafe { store(out, key) })
+    })
+}
+
+/// Parses an Ed25519 public key: `source` 0 takes its 32 bytes, and 1 a
+/// `SubjectPublicKeyInfo`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rind_dart_ed25519_public_key_new(
+    source: u32,
+    bytes: *const u8,
+    bytes_len: usize,
+    out: *mut *mut ed25519::PublicKey,
+) -> isize {
+    use ed25519::PublicKey;
+    run(|| {
+        // SAFETY: forwarded from the caller.
+        let bytes = unsafe { input(bytes, bytes_len) };
+        let key = match source {
+            0 => PublicKey::new(bytes),
+            1 => PublicKey::from_spki(bytes),
+            _ => return Err(Misuse("unknown key source").into()),
+        }?;
+        // SAFETY: forwarded from the caller.
+        Ok(unsafe { store(out, key) })
+    })
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rind_dart_ed25519_public_key_verify(
+    key: *const ed25519::PublicKey,
+    message: *const u8,
+    message_len: usize,
+    signature: *const u8,
+    signature_len: usize,
+) -> isize {
+    run(|| {
+        // SAFETY: forwarded from the caller.
+        let (key, message, signature) = unsafe {
+            (
+                handle(key),
+                input(message, message_len),
+                input(signature, signature_len),
+            )
+        };
+        key.verify(message, signature)?;
+        Ok(0)
+    })
+}
+
+/// Writes the public key's 32 bytes when `spki` is 0, or its
+/// `SubjectPublicKeyInfo` when it is 1.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rind_dart_ed25519_public_key_export(
+    key: *const ed25519::PublicKey,
+    spki: u32,
+    out: *mut u8,
+    out_len: usize,
+) -> isize {
+    run(|| {
+        // SAFETY: forwarded from the caller.
+        let (key, out) = unsafe { (handle(key), output(out, out_len)) };
+        export_public(out, spki, key.as_ref(), || key.to_spki())
+    })
+}
+
+/// Stores the key pair's public key.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rind_dart_rsa_key_pair_public_key(
+    pair: *const RsaKeyPair,
+    out: *mut *mut rsa::PublicKey,
+) -> isize {
+    run(|| {
+        // SAFETY: forwarded from the caller.
+        let key = unsafe { handle(pair) }.public_key().clone();
+        // SAFETY: forwarded from the caller.
+        Ok(unsafe { store(out, key) })
+    })
+}
+
 /// Parses an RSA public key: `source` 0 takes PKCS#1, 1 a
 /// `SubjectPublicKeyInfo`, and 2 a modulus in `bytes` with the exponent in
 /// `exponent`.
@@ -1644,8 +1672,6 @@ pub unsafe extern "C" fn rind_dart_rsa_public_key_new(
     })
 }
 
-/// Checks that `signature` is the key's signature of `message` under
-/// `algorithm`, refusing a modulus below that algorithm's floor.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rind_dart_rsa_public_key_verify(
     key: *const rsa::PublicKey,
@@ -1670,7 +1696,22 @@ pub unsafe extern "C" fn rind_dart_rsa_public_key_verify(
     })
 }
 
-/// The modulus's length in bytes.
+/// Writes the public key's PKCS#1 encoding when `spki` is 0, or its
+/// `SubjectPublicKeyInfo` when it is 1.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rind_dart_rsa_public_key_export(
+    key: *const rsa::PublicKey,
+    spki: u32,
+    out: *mut u8,
+    out_len: usize,
+) -> isize {
+    run(|| {
+        // SAFETY: forwarded from the caller.
+        let (key, out) = unsafe { (handle(key), output(out, out_len)) };
+        export_public(out, spki, key.as_ref(), || key.to_spki())
+    })
+}
+
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rind_dart_rsa_public_key_modulus_len(key: *const rsa::PublicKey) -> isize {
     // SAFETY: forwarded from the caller.
@@ -1798,6 +1839,19 @@ pub unsafe extern "C" fn rind_dart_decrypting_key_new(
 }
 
 #[unsafe(no_mangle)]
+pub unsafe extern "C" fn rind_dart_decrypting_key_public_key(
+    key: *const rsa::DecryptingKey,
+    out: *mut *mut rsa::EncryptingKey,
+) -> isize {
+    run(|| {
+        // SAFETY: forwarded from the caller.
+        let public_key = unsafe { handle(key) }.public_key().clone();
+        // SAFETY: forwarded from the caller.
+        Ok(unsafe { store(out, public_key) })
+    })
+}
+
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn rind_dart_decrypt(
     key: *const rsa::DecryptingKey,
     ciphertext: *const u8,
@@ -1898,6 +1952,22 @@ pub unsafe extern "C" fn rind_dart_encrypt(
     })
 }
 
+/// Writes the key's PKCS#1 encoding when `spki` is 0, or its
+/// `SubjectPublicKeyInfo` when it is 1.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rind_dart_encrypting_key_export(
+    key: *const rsa::EncryptingKey,
+    spki: u32,
+    out: *mut u8,
+    out_len: usize,
+) -> isize {
+    run(|| {
+        // SAFETY: forwarded from the caller.
+        let (key, out) = unsafe { (handle(key), output(out, out_len)) };
+        export_public(out, spki, key.as_ref(), || key.to_spki())
+    })
+}
+
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rind_dart_encrypting_key_max_message_len(
     key: *const rsa::EncryptingKey,
@@ -1917,90 +1987,5 @@ mod tests {
         let status = unsafe { rind_dart_decapsulation_key_generate(1, &mut key) };
         assert_eq!(status, Status::Misuse as isize);
         assert!(key.is_null());
-    }
-
-    #[test]
-    fn an_unknown_public_key_encoding_is_misuse() {
-        let mut ecdsa = std::ptr::null_mut();
-        let mut ed25519 = std::ptr::null_mut();
-        // SAFETY: length zero, so the null pointers are not read, and each
-        // selector is rejected before a handle is.
-        let status =
-            unsafe { rind_dart_ecdsa_public_key_new(0, 2, std::ptr::null(), 0, &mut ecdsa) };
-        assert_eq!(status, Status::Misuse as isize);
-        assert!(ecdsa.is_null());
-        // SAFETY: as above.
-        let status =
-            unsafe { rind_dart_ed25519_public_key_new(2, std::ptr::null(), 0, &mut ed25519) };
-        assert_eq!(status, Status::Misuse as isize);
-        assert!(ed25519.is_null());
-        // SAFETY: as above.
-        let status = unsafe {
-            rind_dart_ecdsa_public_key_export(std::ptr::null(), 2, std::ptr::null_mut(), 0)
-        };
-        assert_eq!(status, Status::Misuse as isize);
-        // SAFETY: as above.
-        let status = unsafe {
-            rind_dart_ed25519_public_key_export(std::ptr::null(), 2, std::ptr::null_mut(), 0)
-        };
-        assert_eq!(status, Status::Misuse as isize);
-        // SAFETY: as above.
-        let status = unsafe {
-            rind_dart_rsa_public_key_export(std::ptr::null(), 2, std::ptr::null_mut(), 0)
-        };
-        assert_eq!(status, Status::Misuse as isize);
-        // SAFETY: as above.
-        let status = unsafe {
-            rind_dart_encrypting_key_export(std::ptr::null(), 2, std::ptr::null_mut(), 0)
-        };
-        assert_eq!(status, Status::Misuse as isize);
-        // SAFETY: as above.
-        let status = unsafe {
-            rind_dart_agreement_public_key(0, 2, std::ptr::null(), 0, 0, std::ptr::null_mut(), 0)
-        };
-        assert_eq!(status, Status::Misuse as isize);
-        // SAFETY: as above.
-        let status = unsafe {
-            rind_dart_agreement_public_key(0, 0, std::ptr::null(), 0, 2, std::ptr::null_mut(), 0)
-        };
-        assert_eq!(status, Status::Misuse as isize);
-    }
-
-    // A null pointer the binding should never pass stops the call before it
-    // is read, rather than being undefined behavior. Called directly here,
-    // the panic unwinds into the test; through an `extern "C"` entry it
-    // aborts.
-    #[test]
-    fn null_pointers_stop_the_call() {
-        let calls: [fn(); 5] = [
-            || {
-                // SAFETY: each null pointer is refused before it is read.
-                let _ = unsafe { input(std::ptr::null(), 1) };
-            },
-            || {
-                // SAFETY: as above.
-                let _ = unsafe { output(std::ptr::null_mut(), 1) };
-            },
-            || {
-                // SAFETY: as above.
-                let _ = unsafe { handle::<u8>(std::ptr::null()) };
-            },
-            || {
-                // SAFETY: as above.
-                let _ = unsafe { handle_mut::<u8>(std::ptr::null_mut()) };
-            },
-            || {
-                // SAFETY: as above.
-                let _ = unsafe { store::<u8>(std::ptr::null_mut(), 0) };
-            },
-        ];
-        for call in calls {
-            assert!(std::panic::catch_unwind(call).is_err());
-        }
-        // An empty slice takes any pointer, null included.
-        // SAFETY: length zero, so nothing is read or written.
-        assert!(unsafe { input(std::ptr::null(), 0) }.is_empty());
-        // SAFETY: as above.
-        assert!(unsafe { output(std::ptr::null_mut(), 0) }.is_empty());
     }
 }

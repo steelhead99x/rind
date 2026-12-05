@@ -8,24 +8,22 @@ publish = false
 
 [dependencies]
 rind = { path = "../rind" }
-codspeed-criterion-compat = { optional = true, version = "6" }
 
-# Xtensa builds none of these. criterion's wait-timeout crate does not compile
-# against ESP-IDF's libc, ring and OpenSSL have no Xtensa port, and the bench
-# targets there are empty programs. A bench that names one of them fails the
-# Xtensa check, and a host `cargo bench` still builds every row.
+# Xtensa builds none of these. ring and OpenSSL have no Xtensa port, swole's
+# harness is not checked there, and the bench targets there are empty
+# programs. A bench that names one of them fails the Xtensa check, and a host
+# `cargo bench` still builds every row.
 [target.'cfg(not(target_arch = "xtensa"))'.dev-dependencies]
 aes-gcm = "0.11"
 argon2 = { version = "0.6", default-features = false, features = ["alloc"] }
-# rind's fork: UPSTREAM.md's "blind-rsa-signatures 0.18 does not build on rsa 0.10.0".
+# rind's fork: UPSTREAM.md's Forks, "blind-rsa-signatures".
 blind-rsa-signatures = { path = "../thirdparty/blind-rsa-signatures" }
 chacha20poly1305 = "0.11"
-criterion = "0.8"
 ed25519-dalek = { version = "3", features = ["alloc", "pkcs8", "rand_core"] }
 fips205 = "0.5"
 getrandom = { version = "0.4", features = ["sys_rng"] }
 hkdf = "0.13"
-hex = { version = "0.4", features = ["serde"] }
+hex = "0.4"
 hmac = "0.13"
 hpke = { version = "0.15", features = ["aes", "hkdfsha2"] }
 hpke-rs = { version = "0.8", features = ["libcrux"] }
@@ -33,10 +31,11 @@ jsonwebtoken = { version = "12", default-features = false }
 libcrux-aes = "0.0.10"
 libcrux-chacha20poly1305 = "0.0.10"
 libcrux-ecdh = "0.0.9"
-libcrux-ecdsa = "0.0.9"
+libcrux-ecdsa = "0.0.10"
 libcrux-ed25519 = { version = "0.0.10", features = ["rand"] }
 libcrux-hkdf = "0.0.9"
 libcrux-hmac = "0.0.9"
+libcrux-kem = { version = "0.0.10", default-features = false }
 libcrux-ml-dsa = "0.0.11"
 libcrux-ml-kem = { version = "0.0.11", default-features = false, features = ["mlkem512", "mlkem768", "mlkem1024", "alloc"] }
 libcrux-rsa = "0.0.9"
@@ -48,24 +47,26 @@ ml-kem = { version = "0.3", features = ["getrandom"] }
 p256 = { version = "0.14", features = ["ecdh", "getrandom"] }
 p384 = { version = "0.14", features = ["ecdh", "getrandom", "oprf"] }
 p521 = { version = "0.14", features = ["ecdh", "getrandom"] }
-proptest = "1.5.0"
 rind-jsonwebtoken = { path = "../rind-jsonwebtoken" }
 rind-rustls = { path = "../rind-rustls" }
 rsa = { version = "0.10", features = ["pkcs1v15"] }
-serde = { version = "1", features = ["derive"] }
-serde_json = "1"
 sha1 = "0.11"
 sha2 = "0.11"
 sha3 = "0.12"
 slh-dsa = "=0.2.0-rc.5"
 spake2plus = "0.1"
+# The benchmark harness tracks the runner's swole pin in flake.lock so the
+# harness and runner move together.
+swole = { git = "https://github.com/kixel-ai/swole", rev = "b031d30e870b4925e5dd44deece539e0ebad8f75" }
 # The release on RustCrypto's current curves; 0.5 is on the previous ones.
 voprf = { version = "=0.6.0-pre.2", default-features = false, features = ["ristretto255-ciphersuite"] }
 vrf-rfc9381 = { version = "0.0.7", features = ["edwards25519", "p256"] }
-# pyca/verified-garbage, which is not on crates.io: pinned by commit, since
-# its generated assembly is checked in. `cpu-features-env` lets the weekly bench's
-# tiers deny it what they deny rind, through `VG_CPU_FEATURES`.
+# Pin pyca/verified-garbage to the revision in admin/import-vg so benchmarks
+# compare against the same source revision as rind's imported assembly.
+# `cpu-features-env` lets weekly benchmarks apply each tier's CPU feature
+# restrictions through `VG_CPU_FEATURES`.
 verified-garbage = { git = "https://github.com/pyca/verified-garbage", rev = "0aa40d6c21fd02943fe5b38a5b69b6213d07764d", features = ["cpu-features-env"] }
+x-wing = { version = "0.1.1", features = ["getrandom"] }
 x25519-dalek = { version = "3", features = ["getrandom"] }
 ring = "0.17"
 rustls = { version = "0.23.36", default-features = false, features = ["ring", "std"] }
@@ -85,6 +86,9 @@ rustls = { version = "0.23.36", default-features = false, features = ["aws-lc-rs
 graviola = "0.4"
 rustls-graviola = "0.4"
 
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+rustix = { version = "1.1", features = ["thread"] }
+
 # ESP-IDF counts as unix, but openssl-sys needs a target OpenSSL this lint
 # does not install.
 [target.'cfg(all(target_family = "unix", not(target_arch = "xtensa")))'.dev-dependencies]
@@ -95,7 +99,6 @@ rustls-openssl = { version = "0.4", default-features = false }
 
 [features]
 __bench_openssl = []
-__bench_codspeed = ["dep:codspeed-criterion-compat"]
 
 [[bench]]
 name = "argon2"
@@ -103,6 +106,10 @@ harness = false
 
 [[bench]]
 name = "x25519"
+harness = false
+
+[[bench]]
+name = "xwing"
 harness = false
 
 [[bench]]

@@ -321,6 +321,12 @@ impl<P: Params> DecapKey<P> {
         P::decaps(Internal(()), self, c)
     }
 
+    /// Wipes and frees the encapsulation key's decoded form, so that a
+    /// holder's drop can wipe the rest of the key's value.
+    pub(crate) fn free_decoded(&mut self) {
+        self.ek_pke.free_decoded();
+    }
+
     /// Return the corresponding [`EncapKey`]: without its decoded form where
     /// VG encapsulates, which needs none.
     pub(crate) fn encapsulation_key(&self) -> EncapKey<P> {
@@ -338,6 +344,10 @@ impl<P: Params> DecapKey<P> {
 
     /// FIPS 203's encoding of the key, `dkPKE || ek || H(ek) || z`, as VG's
     /// decapsulation takes it.
+    #[expect(
+        clippy::arithmetic_side_effects,
+        reason = "K is 2, 3 or 4, so 384 * K + 32 fits in usize"
+    )]
     fn encode(&self) -> P::DecapKeyBytes {
         let mut out = P::DecapKeyBytes::filled(0);
         let (dk_pke, rest) = out.as_mut().split_at_mut(P::K * 384);
@@ -352,6 +362,14 @@ impl<P: Params> DecapKey<P> {
 
     /// The fields of FIPS 203's encoding `dk`, with the encapsulation key's
     /// decoded form if `decode`, trusting the `H(ek)` it holds.
+    #[expect(
+        clippy::arithmetic_side_effects,
+        reason = "K is 2, 3 or 4, so 384 * K + 32 fits in usize"
+    )]
+    #[expect(
+        clippy::unwrap_used,
+        reason = "dk is 768 * K + 96 bytes, so ek is the 384 * K + 32 of EncapKeyBytes, and h_ek and z are 32 each"
+    )]
     fn decode(dk: &P::DecapKeyBytes, decode: bool) -> Self {
         let (dk_pke, rest) = dk.as_ref().split_at(P::K * 384);
         let (ek, rest) = rest.split_at(P::K * 384 + 32);
@@ -418,22 +436,37 @@ impl<P: Params> DecapKey<P> {
     }
 
     /// [`Self::parse`], under the caller's MXCSR mitigation.
+    #[expect(
+        clippy::arithmetic_side_effects,
+        reason = "K is 2, 3 or 4, so 384 * K fits in usize"
+    )]
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "dk is 768 * K + 96 bytes, so 96 follow its two 384 * K-byte vectors"
+    )]
     fn parse_mitigated(dk: &P::DecapKeyBytes) -> Result<Self, Error> {
         let (dk_pke, rest) = dk.as_ref().split_at(P::K * 384);
         let (t_hat, rest) = rest.split_at(P::K * 384);
         // The encapsulation key and its hash are public.
         low::ct::public_slice(&rest[..64]);
         low::ct::public_slice(t_hat);
-        let reduced = |bytes: &[u8]| {
-            let mut encoded = Encoded::<P>::filled([0; 384]);
-            encoded.as_mut().as_flattened_mut().copy_from_slice(bytes);
-            let decoded = Coeffs::<P::Vector, Ntt>::from_bytes(&encoded);
-            ct_equal(decoded.to_bytes().as_ref().as_flattened(), bytes)
-        };
-        if !(reduced(t_hat) && low::ct::into_public(reduced(dk_pke))) {
+        if !(Self::reduced(t_hat) && low::ct::into_public(Self::reduced(dk_pke))) {
             return Err(KeyFormatError::MlKemModulus.into());
         }
-        Self::from_bytes_mitigated(dk).ok_or_else(|| KeyFormatError::MismatchedPublicKey.into())
+        match Self::from_bytes_mitigated(dk) {
+            Some(key) => Ok(key),
+            None => Err(KeyFormatError::MismatchedPublicKey.into()),
+        }
+    }
+
+    /// Whether every coefficient of the vector whose 12-bit encoding is
+    /// `bytes` is below q, so that `ByteEncode_12(ByteDecode_12(bytes))` is
+    /// `bytes`, compared in constant time since `bytes` may be secret.
+    fn reduced(bytes: &[u8]) -> bool {
+        let mut encoded = Encoded::<P>::filled([0; 384]);
+        encoded.as_mut().as_flattened_mut().copy_from_slice(bytes);
+        let decoded = Coeffs::<P::Vector, Ntt>::from_bytes(&encoded);
+        ct_equal(decoded.to_bytes().as_ref().as_flattened(), bytes)
     }
 
     pub(crate) fn keygen_internal(seed: &[u8; 64]) -> Self {
@@ -441,15 +474,22 @@ impl<P: Params> DecapKey<P> {
     }
 
     /// [`Self::keygen_internal`], under the caller's MXCSR mitigation.
+    #[expect(
+        clippy::unwrap_used,
+        reason = "VG's 2400-byte key is ML-KEM-768's DecapKeyBytes, the only set VG runs for, and the 64-byte seed splits at 32 into two 32-byte halves"
+    )]
     fn keygen_mitigated(seed: &[u8; 64]) -> Self {
         if let Some(vg) = vg_key_pair::<P>() {
             low::ct::secret_slice(seed);
             // `None` with probability below 2^-261: rind's arithmetic then
             // computes the same key.
             if let Some(dk) = vg_ran(vg.keygen(seed)) {
-                // The encapsulation key and its hash are public.
-                low::ct::public_slice(&dk[P::K * 384..P::K * 768 + 64]);
-                return Self::decode(&P::DecapKeyBytes::from_slice(&dk).unwrap(), false);
+                let mut key = Self::decode(&P::DecapKeyBytes::from_slice(&dk).unwrap(), false);
+                // The encapsulation key and its hash are public, marked by
+                // value in the key itself: see `low::ct_binsec`.
+                key.ek_pke.bytes = low::ct::into_public(key.ek_pke.bytes.clone());
+                key.ek_pke.h_ek = low::ct::into_public(key.ek_pke.h_ek);
+                return key;
             }
         }
 
@@ -490,6 +530,10 @@ impl<P: Params> DecapKey<P> {
 
     /// FIPS 203's `ML-KEM.Decaps_internal`, on rind's arithmetic: the
     /// encapsulation key holds its decoded form.
+    #[expect(
+        clippy::unwrap_used,
+        reason = "G's 64-byte output splits at 32 into two 32-byte halves"
+    )]
     fn decaps_rind(&self, c: &Ciphertext<P>) -> SharedSecret {
         // Steps 1. - 4. are not relevant for us.
         // 5. m' <- K-PKE.Decrypt(dkPKE, c)
@@ -528,6 +572,14 @@ impl<P: Params> DecapKey<P> {
     }
 
     /// This is Algorithm 13: K-PKE.KeyGen(d) -> (ek_PKE, dk_PKE)
+    #[expect(
+        clippy::arithmetic_side_effects,
+        reason = "K is 2, 3 or 4, so 384 * K fits in usize"
+    )]
+    #[expect(
+        clippy::unwrap_used,
+        reason = "G's 64-byte output splits at 32 into two 32-byte halves"
+    )]
     fn kpke_keygen(d: &[u8; 32]) -> (EncapKey<P>, Encoded<P>) {
         // 1. (𝜌, 𝜎) <- G(d || k)
         let mut g = sha3::Sha3_512Context::new();
@@ -539,22 +591,18 @@ impl<P: Params> DecapKey<P> {
         let rho: [u8; 32] = low::ct::into_public(rho.try_into().unwrap());
         let sigma = KpkeRandomness(sigma.try_into().unwrap());
 
+        #[cfg(rind_backend = "x86_64")]
+        if P::K == 3 && low::mlkem_keygen_interleaves() {
+            return Self::kpke_keygen_interleaved(&rho, &sigma.0);
+        }
+
         // 3. - 7.
         let a_hat = Coeffs::<P::Matrix, Ntt>::sample(&rho, false);
 
         // 8. - 15.
         let mut s = Coeffs::<P::Vector, Normal>::zero();
         let mut e = Coeffs::<P::Vector, Normal>::zero();
-        let mut none: [Poly; 0] = [];
-        sample_poly_cbd(
-            P::ETA1,
-            P::K,
-            &sigma.0,
-            0,
-            s.0.as_mut(),
-            e.0.as_mut(),
-            &mut none,
-        );
+        sample_poly_cbd(P::ETA1, &sigma.0, 0, s.0.as_mut(), e.0.as_mut());
 
         // 16. ŝ <- NTT(s)
         let mut s_hat = s.ntt();
@@ -585,7 +633,133 @@ impl<P: Params> DecapKey<P> {
         (encap, decap)
     }
 
+    /// ML-KEM-768 with matrix sampling and public-key hashing in the same
+    /// batch of Keccak permutations, using the rows the previous batches
+    /// have already encoded.
+    #[cfg(rind_backend = "x86_64")]
+    #[expect(
+        clippy::indexing_slicing,
+        clippy::unwrap_used,
+        reason = "K = 3 gives three rows and 1152 bytes of encoded polynomials, three chunks of 384 bytes"
+    )]
+    fn kpke_keygen_interleaved(rho: &[u8; 32], sigma: &[u8; 32]) -> (EncapKey<P>, Encoded<P>) {
+        let mut a_hat = Coeffs::<P::Matrix, Ntt>::zero();
+        let rows = a_hat.0.as_mut().as_chunks_mut::<3>().0;
+        let mut noise = [[0; 128]; 2];
+        sample_ntt::keygen_row(
+            rho,
+            0,
+            sha3::KeygenLane::Noise {
+                seed: sigma,
+                samples: &mut noise,
+            },
+            &mut rows[0],
+        );
+
+        let [s2, e0, e1, e2] = sample_poly_cbd_4x(2, sigma, 2, 4);
+        let mut s = Coeffs::<P::Vector, Normal>::zero();
+        let mut e = Coeffs::<P::Vector, Normal>::zero();
+        let [s0, s1, s_last]: &mut [Poly; 3] = s.0.as_mut().try_into().unwrap();
+        sample_cbd2(&noise[0], s0);
+        sample_cbd2(&noise[1], s1);
+        *s_last = s2;
+        e.0.as_mut().copy_from_slice(&[e0, e1, e2]);
+        let mut s_hat = s.ntt();
+        let mut t_hat = e.ntt();
+        let s_cache = s_hat.mul_cache();
+
+        let mut bytes = P::EncapKeyBytes::filled(0);
+        let (encoded, rho_bytes) = bytes.as_mut().split_at_mut(1152);
+        let t = t_hat.0.as_mut();
+        Self::kpke_keygen_row(
+            &rows[0],
+            &s_hat,
+            &s_cache,
+            &mut t[0],
+            (&mut encoded[..384]).try_into().unwrap(),
+        );
+
+        // Each encoded polynomial is 384 bytes and SHA3-256 absorbs blocks
+        // of 136 bytes. One completed row supplies two blocks, two rows
+        // supply five, and the third row leaves four permutations to do.
+        let mut hash = sha3::Sha3_256Context::new();
+        sample_ntt::keygen_row(
+            rho,
+            1,
+            sha3::KeygenLane::Hash {
+                hash: &mut hash,
+                blocks: encoded[..272].as_chunks().0,
+            },
+            &mut rows[1],
+        );
+        Self::kpke_keygen_row(
+            &rows[1],
+            &s_hat,
+            &s_cache,
+            &mut t[1],
+            (&mut encoded[384..768]).try_into().unwrap(),
+        );
+
+        sample_ntt::keygen_row(
+            rho,
+            2,
+            sha3::KeygenLane::Hash {
+                hash: &mut hash,
+                blocks: encoded[272..680].as_chunks().0,
+            },
+            &mut rows[2],
+        );
+        Self::kpke_keygen_row(
+            &rows[2],
+            &s_hat,
+            &s_cache,
+            &mut t[2],
+            (&mut encoded[768..]).try_into().unwrap(),
+        );
+        rho_bytes.copy_from_slice(rho);
+        hash.update(&bytes.as_ref()[680..]);
+
+        let encap = EncapKey {
+            h_ek: hash.finish(),
+            hashed: true,
+            bytes,
+            decoded: Some(Box::new(Decoded {
+                t_hat_coeffs: t_hat,
+                transpose_a_hat: a_hat.transpose(),
+            })),
+        };
+        s_hat.reduce_in_place();
+        (encap, s_hat.to_bytes())
+    }
+
+    #[cfg(rind_backend = "x86_64")]
+    fn kpke_keygen_row(
+        row: &[Poly; 3],
+        s: &Coeffs<P::Vector, Ntt>,
+        cache: &Coeffs<<P::Vector as Vector>::MulCache, MulCache>,
+        result: &mut Poly,
+        encoded: &mut [u8; 384],
+    ) {
+        let mut term = Coeffs::<Poly, Ntt>::zero();
+        basemul(&mut term.0, row, s.0.as_ref(), cache.0.as_ref());
+        low::mlkem_tomont(&mut term.0);
+        for (result, term) in result.iter_mut().zip(term.0) {
+            *result = result.wrapping_add(term);
+        }
+        low::mlkem_reduce(result);
+        *result = low::ct::into_public(*result);
+        low::mlkem_tobytes(encoded, result);
+    }
+
     /// This is Algorithm 15: K-PKE.Decrypt(dk_PKE, c)
+    #[expect(
+        clippy::arithmetic_side_effects,
+        reason = "K is 2, 3 or 4 and DU is 10 or 11, so 32 * DU * K fits in usize"
+    )]
+    #[expect(
+        clippy::unwrap_used,
+        reason = "c is 32 * (DU * K + DV) bytes, so c_2 is 32 * DV: 128 when DV is 4 and 160 when it is 5"
+    )]
     fn kpke_decrypt(&self, c: &Ciphertext<P>) -> Message {
         // 1. c_1 <- c[0 ∶ 32 * du * k]
         // 2. c_2 <- c[32 * du * k ∶ 32 * (du * k + dv)]
@@ -668,6 +842,14 @@ impl<P: Params> Clone for Decoded<P> {
 impl<P: Params> Decoded<P> {
     /// `bytes` decoded, each coefficient reduced mod q, and its matrix
     /// sampled.
+    #[expect(
+        clippy::arithmetic_side_effects,
+        reason = "K is 2, 3 or 4, so 384 * K fits in usize"
+    )]
+    #[expect(
+        clippy::unwrap_used,
+        reason = "bytes is 384 * K + 32 bytes, so rho is 32"
+    )]
     fn new(bytes: &P::EncapKeyBytes) -> Self {
         let (t_hat, rho) = bytes.as_ref().split_at(P::K * 384);
         let mut encoded = Encoded::<P>::filled([0; 384]);
@@ -678,6 +860,14 @@ impl<P: Params> Decoded<P> {
         }
     }
 
+    #[expect(
+        clippy::arithmetic_side_effects,
+        reason = "K is 2, 3 or 4 and DU is 10 or 11, so 32 * DU * K fits in usize"
+    )]
+    #[expect(
+        clippy::unwrap_used,
+        reason = "c is 32 * (DU * K + DV) bytes, so c_2 is 32 * DV: 128 when DV is 4 and 160 when it is 5"
+    )]
     fn kpke_encrypt(&self, m: Message, r: KpkeRandomness) -> Ciphertext<P> {
         // 2. t^ <- ByteDecode12(ekPKE[0 ∶ 384k])
         //  - already decoded, as self.t_hat_coeffs.
@@ -686,30 +876,15 @@ impl<P: Params> Decoded<P> {
         // 4. - 8. rolled into self.transpose_a_hat.
 
         // 9. - 12. y_i <- SamplePolyCBD_eta1(PRF(r, N))
+        let mut y = Coeffs::<P::Vector, Normal>::zero();
+        let mut none: [Poly; 0] = [];
+        sample_poly_cbd(P::ETA1, &r.0, 0, y.0.as_mut(), &mut none);
+
         // 13. - 16. e_1 <- SamplePolyCBD_eta2(PRF(r, N))
         // 17. e_2 <- SamplePolyCBD_eta2(PRF(r, N))
-        //
-        // N counts on from y's into e_1's and e_2's, so where eta1 is eta2
-        // one call samples all three, and hashes them in fewer batches.
-        let mut y = Coeffs::<P::Vector, Normal>::zero();
         let mut e_1 = Coeffs::<P::Vector, Normal>::zero();
         let mut e_2 = [[0; N]; 1];
-        let mut none: [Poly; 0] = [];
-        if P::ETA1 == ETA2 {
-            sample_poly_cbd(ETA2, P::K, &r.0, 0, y.0.as_mut(), e_1.0.as_mut(), &mut e_2);
-        } else {
-            let mut no_b: [Poly; 0] = [];
-            sample_poly_cbd(P::ETA1, P::K, &r.0, 0, y.0.as_mut(), &mut no_b, &mut none);
-            sample_poly_cbd(
-                ETA2,
-                P::K,
-                &r.0,
-                P::K as u8,
-                e_1.0.as_mut(),
-                &mut e_2,
-                &mut none,
-            );
-        }
+        sample_poly_cbd(ETA2, &r.0, P::K as u8, e_1.0.as_mut(), &mut e_2);
 
         // 18. y^ <- NTT(y)
         let y_hat = y.ntt();
@@ -801,6 +976,11 @@ impl<P: Params> EncapKey<P> {
     }
 
     /// [`Self::from_bytes`], under the caller's MXCSR mitigation.
+    #[expect(
+        clippy::arithmetic_side_effects,
+        reason = "K is 2, 3 or 4, so 384 * K fits in usize"
+    )]
+    #[expect(clippy::indexing_slicing, reason = "input is 384 * K + 32 bytes")]
     fn parse_mitigated(input: &P::EncapKeyBytes) -> Result<Self, Error> {
         // 2. (Modulus check) Perform the computation
         //
@@ -849,6 +1029,10 @@ impl<P: Params> EncapKey<P> {
     }
 
     /// [`Self::encaps_internal`], under the caller's MXCSR mitigation.
+    #[expect(
+        clippy::unwrap_used,
+        reason = "VG's 1088-byte ciphertext is ML-KEM-768's CiphertextBytes, the only set VG runs for"
+    )]
     fn encaps_mitigated(&self, m: Message) -> (SharedSecret, Ciphertext<P>) {
         low::ct::secret_slice(&m.0);
 
@@ -871,6 +1055,10 @@ impl<P: Params> EncapKey<P> {
 
     /// FIPS 203's `ML-KEM.Encaps_internal`, on rind's arithmetic over
     /// `decoded`, this key's decoded form, with its hash known.
+    #[expect(
+        clippy::unwrap_used,
+        reason = "G's 64-byte output splits at 32 into two 32-byte halves"
+    )]
     fn encaps_rind(&self, decoded: &Decoded<P>, m: Message) -> (SharedSecret, Ciphertext<P>) {
         // 1. (K, r) <- G(m || H(ek))
         let mut g = sha3::Sha3_512Context::new();
@@ -995,6 +1183,7 @@ impl<V: FixedArray<Poly>, D: Domain> Coeffs<V, D> {
     }
 
     /// Reduce coefficients into [0, Q)
+    #[expect(clippy::indexing_slicing, reason = "i < polys.len()")]
     fn reduce_in_place(&mut self) {
         let polys = self.0.as_mut();
         for i in 0..polys.len() {
@@ -1012,6 +1201,7 @@ impl<D: Domain> Coeffs<Poly, D> {
 impl<M: FixedArray<Poly>> Coeffs<M, Ntt> {
     /// FIPS-203's `SampleNTT` of the matrix `A^` from `rho`, or of its
     /// transpose.
+    #[expect(clippy::indexing_slicing, reason = "i < polys.len()")]
     fn sample(rho: &[u8; 32], transposed: bool) -> Self {
         let mut r = Self(M::filled([0; N]), PhantomData);
         let polys = r.0.as_mut();
@@ -1023,6 +1213,14 @@ impl<M: FixedArray<Poly>> Coeffs<M, Ntt> {
     }
 
     // a * s + e
+    #[expect(
+        clippy::arithmetic_side_effects,
+        reason = "i < k <= 4, so i * k + k <= 16"
+    )]
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "a holds k * k polynomials and rows k, for i < k, and c < N, a polynomial's length"
+    )]
     fn mul_add<V: Vector>(&self, s: &Coeffs<V, Ntt>, e: &Coeffs<V, Ntt>) -> Coeffs<V, Ntt> {
         let mut r = e.clone();
 
@@ -1052,6 +1250,10 @@ impl<M: FixedArray<Poly>> Coeffs<M, Ntt> {
         r
     }
 
+    #[expect(
+        clippy::arithmetic_side_effects,
+        reason = "i, j < k <= 4, so i * k + j < 16"
+    )]
     fn transpose(mut self) -> Self {
         let polys = self.0.as_mut();
         let k = rank(polys.len());
@@ -1068,6 +1270,14 @@ impl<M: FixedArray<Poly>> Coeffs<M, Ntt> {
     /// This is `NTT-1(self * y)`, given `y`'s mulcache `y_cache`.
     ///
     /// The inverse NTT takes any `i16`, so the products go in unreduced.
+    #[expect(
+        clippy::arithmetic_side_effects,
+        reason = "i < k <= 4, so i * k + k <= 16"
+    )]
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "a holds k * k polynomials and rows k, for i < k"
+    )]
     fn mul_and_inverse_ntt<V: Vector>(
         &self,
         y: &Coeffs<V, Ntt>,
@@ -1093,6 +1303,10 @@ impl<M: FixedArray<Poly>> Coeffs<M, Ntt> {
 
 impl<V: Vector> Coeffs<V, Ntt> {
     /// This is `ByteDecode_12(bytes)`.
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "i < polys.len() = bytes.len(), both K"
+    )]
     fn from_bytes(bytes: &V::Encoded) -> Self {
         let mut r = Self::zero();
 
@@ -1107,6 +1321,10 @@ impl<V: Vector> Coeffs<V, Ntt> {
     }
 
     /// This is `ByteEncode_12(self)`
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "i < out.len() = polys.len(), both K"
+    )]
     fn to_bytes(&self) -> V::Encoded {
         let mut r = V::Encoded::filled([0; 384]);
 
@@ -1133,6 +1351,10 @@ impl<V: Vector> Coeffs<V, Ntt> {
         r.inverse_ntt()
     }
 
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "i < out.len() = polys.len(), both K"
+    )]
     fn mul_cache(&self) -> Coeffs<V::MulCache, MulCache> {
         let mut r = Coeffs(V::MulCache::filled([0; N / 2]), PhantomData);
 
@@ -1145,6 +1367,7 @@ impl<V: Vector> Coeffs<V, Ntt> {
         r
     }
 
+    #[expect(clippy::indexing_slicing, reason = "i < polys.len()")]
     fn inverse_ntt(mut self) -> Coeffs<V, Normal> {
         let polys = self.0.as_mut();
         for i in 0..polys.len() {
@@ -1163,6 +1386,10 @@ impl Coeffs<Poly, Ntt> {
 
 /// The scalar product of the vectors `a` and `b`, given `b`'s mulcache `bt`,
 /// in the NTT domain.
+#[expect(
+    clippy::unwrap_used,
+    reason = "a and b hold k polynomials and bt k mulcaches, for the k = bt.len() / (N / 2) that picks the routine"
+)]
 fn basemul(r: &mut Poly, a: &[Poly], b: &[Poly], bt: &[[i16; N / 2]]) {
     let (a, b, bt) = (a.as_flattened(), b.as_flattened(), bt.as_flattened());
     match bt.len() / (N / 2) {
@@ -1191,6 +1418,14 @@ fn basemul(r: &mut Poly, a: &[Poly], b: &[Poly], bt: &[[i16; N / 2]]) {
 /// `Decompress_D(ByteDecode_D(bytes))` into `out`, for `bytes` of `L = 32 * D`
 /// bytes: each `D` bytes yield eight `D`-bit values, little-endian bit order,
 /// and each value `y` becomes `round((q / 2^D) * y)`.
+#[expect(
+    clippy::arithmetic_side_effects,
+    reason = "D is 4, 5, 10 or 11 and i < N / 8 = 32, j < 8, so D * i + D <= 32 * D, 8 * i + j < N, and y * Q + 2^(D - 1) < 2^23"
+)]
+#[expect(
+    clippy::indexing_slicing,
+    reason = "L = 32 * D and i < 32, so D * i + D <= L, and 8 * i + j < N"
+)]
 fn decompress<const D: usize, const L: usize>(bytes: &[u8; L], out: &mut Poly) {
     debug_assert_eq!(L, 32 * D);
     for i in 0..N / 8 {
@@ -1205,6 +1440,15 @@ fn decompress<const D: usize, const L: usize>(bytes: &[u8; L], out: &mut Poly) {
 }
 
 /// [`decompress`] of each `L` bytes of `bytes` into each of `polys`.
+#[expect(
+    clippy::arithmetic_side_effects,
+    reason = "L <= 352 and i < polys.len() <= 4"
+)]
+#[expect(
+    clippy::indexing_slicing,
+    reason = "bytes is c_1, L * K bytes for the K polys, so L * i + L <= bytes.len()"
+)]
+#[expect(clippy::unwrap_used, reason = "the range is L bytes long")]
 fn decompress_vector<const D: usize, const L: usize>(bytes: &[u8], polys: &mut [Poly]) {
     for i in 0..polys.len() {
         decompress::<D, L>(bytes[L * i..L * i + L].try_into().unwrap(), &mut polys[i]);
@@ -1213,6 +1457,15 @@ fn decompress_vector<const D: usize, const L: usize>(bytes: &[u8], polys: &mut [
 
 /// `ByteEncode_10(Compress_10(poly))` of each of `polys` into each 320 bytes
 /// of `out`.
+#[expect(
+    clippy::arithmetic_side_effects,
+    reason = "i < polys.len() <= 4, so 320 * i + 320 <= 1280"
+)]
+#[expect(
+    clippy::indexing_slicing,
+    reason = "out is c_1, 320 * K bytes for the K polys"
+)]
+#[expect(clippy::unwrap_used, reason = "the range is 320 bytes long")]
 fn compress_d10_vector(out: &mut [u8], polys: &[Poly]) {
     for i in 0..polys.len() {
         let out = (&mut out[320 * i..320 * i + 320]).try_into().unwrap();
@@ -1222,6 +1475,15 @@ fn compress_d10_vector(out: &mut [u8], polys: &[Poly]) {
 
 /// `ByteEncode_11(Compress_11(poly))` of each of `polys` into each 352 bytes
 /// of `out`.
+#[expect(
+    clippy::arithmetic_side_effects,
+    reason = "i < polys.len() <= 4, so 352 * i + 352 <= 1408"
+)]
+#[expect(
+    clippy::indexing_slicing,
+    reason = "out is c_1, 352 * K bytes for the K polys"
+)]
+#[expect(clippy::unwrap_used, reason = "the range is 352 bytes long")]
 fn compress_d11_vector(out: &mut [u8], polys: &[Poly]) {
     for i in 0..polys.len() {
         let out = (&mut out[352 * i..352 * i + 352]).try_into().unwrap();
@@ -1246,6 +1508,7 @@ fn compress_1(x: i16) -> u8 {
 
 impl<V: FixedArray<Poly>> Coeffs<V, Normal> {
     /// K-wise NTT
+    #[expect(clippy::indexing_slicing, reason = "i < polys.len()")]
     fn ntt(mut self) -> Coeffs<V, Ntt> {
         let polys = self.0.as_mut();
         for i in 0..polys.len() {
@@ -1260,6 +1523,14 @@ impl Coeffs<Poly, Normal> {
     ///
     /// `ByteDecode_1` is just `BytesToBits`.
     /// `Decompress_1` maps set bits to Q/2.
+    #[expect(
+        clippy::arithmetic_side_effects,
+        reason = "i < 32 and bit < 8, so i * 8 + bit < N = 256"
+    )]
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "i < 32, the message's length, and i * 8 + bit < N"
+    )]
     fn from_message_bits(m: Message) -> Self {
         let mut r = Self::zero();
 
@@ -1273,6 +1544,14 @@ impl Coeffs<Poly, Normal> {
     }
 
     /// This is `ByteEncode_1(Compress_1(m))`
+    #[expect(
+        clippy::arithmetic_side_effects,
+        reason = "i < 32 and bit < 8, so i * 8 + bit < N = 256"
+    )]
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "i < 32, the message's length, and i * 8 + bit < N"
+    )]
     fn to_message_bits(&self) -> Message {
         let mut r = Message([0; 32]);
 
@@ -1290,6 +1569,7 @@ impl Coeffs<Poly, Normal> {
 
 impl Coeffs<Poly, Normal> {
     /// Simple addition, leaving the sum unreduced
+    #[expect(clippy::indexing_slicing, reason = "c < N, both polynomials' length")]
     fn add(mut self, term: &Poly) -> Self {
         for c in 0..N {
             self.0[c] = self.0[c].wrapping_add(term[c]);
@@ -1298,6 +1578,7 @@ impl Coeffs<Poly, Normal> {
     }
 
     /// Simple subtraction
+    #[expect(clippy::indexing_slicing, reason = "c < N, both polynomials' length")]
     fn sub(mut self, term: &Self) -> Self {
         for c in 0..N {
             self.0[c] = self.0[c].wrapping_sub(term.0[c]);
@@ -1309,6 +1590,10 @@ impl Coeffs<Poly, Normal> {
 
 impl<V: FixedArray<Poly>> Coeffs<V, Normal> {
     /// Simple addition, leaving the sum unreduced
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "i < polys.len() = terms.len(), both V, and c < N"
+    )]
     fn add(mut self, term: &Self) -> Self {
         let polys = self.0.as_mut();
         let terms = term.0.as_ref();
@@ -1322,112 +1607,47 @@ impl<V: FixedArray<Poly>> Coeffs<V, Normal> {
 }
 
 /// `SamplePolyCBD_eta(PRF_eta(sigma, n))` into each polynomial of `a`, then
-/// of `b`, then of `c`, with `n` counting from `first`, for the parameter set
-/// of rank `k`: eight polynomials at a time where the CPU hashes eight at once
-/// (but for ML-KEM-768), and four at a time otherwise.
-fn sample_poly_cbd(
-    eta: usize,
-    k: usize,
-    sigma: &[u8; 32],
-    first: u8,
-    a: &mut [Poly],
-    b: &mut [Poly],
-    c: &mut [Poly],
-) {
-    let total = a.len() + b.len() + c.len();
+/// of `b`, with `n` counting from `first`, four polynomials at a time.
+#[expect(
+    clippy::arithmetic_side_effects,
+    reason = "a and b hold at most 2 * K + 1 <= 9 polynomials and first is 0 or K, so the counts and first + done stay below 18"
+)]
+#[expect(
+    clippy::indexing_slicing,
+    reason = "poly < a.len() picks a, and otherwise a.len() <= poly < a.len() + b.len()"
+)]
+fn sample_poly_cbd(eta: usize, sigma: &[u8; 32], first: u8, a: &mut [Poly], b: &mut [Poly]) {
+    let total = a.len() + b.len();
     let mut done = 0;
     while done < total {
-        let left = total - done;
-        // ML-KEM-768 never hashes eight at a time: it takes its six or seven
-        // four at a time, over the verified four-way Keccak-f, so Graviola's
-        // unproven eight-way Keccak is off its path, as in `sample_ntt`.
-        // Where that would run, ML-KEM-768 runs pyca/verified-garbage's
-        // routines instead. Only x86_64 has an eight-way PRF, and only
-        // ML-KEM-1024's eta = 2 batches pass four.
-        #[cfg(rind_backend = "x86_64")]
-        if eta == 2 && k == 4 && left > 4 {
-            let count = if left < 8 { left } else { 8 };
-            let polys = sample_poly_cbd2_8x(sigma, first + done as u8, count);
-            for t in 0..count {
-                put_poly(a, b, c, done + t, &polys[t]);
-            }
-            done += count;
-            continue;
-        }
-        #[cfg(not(rind_backend = "x86_64"))]
-        let _ = k;
-        let count = if left < 4 { left } else { 4 };
+        let count = if total - done < 4 { total - done } else { 4 };
         let polys = sample_poly_cbd_4x(eta, sigma, first + done as u8, count);
         for t in 0..count {
-            put_poly(a, b, c, done + t, &polys[t]);
+            let poly = done + t;
+            if poly < a.len() {
+                a[poly] = polys[t];
+            } else {
+                b[poly - a.len()] = polys[t];
+            }
         }
         done += count;
     }
 }
 
-/// Stores `poly` as polynomial `i` of `a`, `b`, and `c` laid end to end.
-fn put_poly(a: &mut [Poly], b: &mut [Poly], c: &mut [Poly], i: usize, poly: &Poly) {
-    if i < a.len() {
-        a[i] = *poly;
-    } else if i < a.len() + b.len() {
-        b[i - a.len()] = *poly;
-    } else {
-        c[i - a.len() - b.len()] = *poly;
-    }
-}
-
-/// `SamplePolyCBD_2(PRF_2(sigma, n + t))` for each `t` below `count`, which is
-/// five to eight, on x86_64's eight-way SHAKE256 where the CPU has it and four
-/// at a time otherwise; the rest are zero. It hands the eight-way Keccak a
-/// function pointer, which Aeneas cannot translate, so `admin/prove` leaves it
-/// opaque.
-#[cfg(rind_backend = "x86_64")]
-fn sample_poly_cbd2_8x(sigma: &[u8; 32], n: u8, count: usize) -> [Poly; 8] {
-    let mut inputs = [[0; 40]; 8];
-    for t in 0..count {
-        inputs[t][..32].copy_from_slice(sigma);
-        inputs[t][32] = n + t as u8;
-        inputs[t][33] = sha3::SHAKE_PAD_BYTE;
-    }
-
-    let mut samples = [[0; 128]; 8];
-    low::mlkem_shake256_8x(&inputs, &mut samples, count, shake256_fours);
-
-    let mut polys = [[0; N]; 8];
-    for t in 0..count {
-        sample_cbd2(&samples[t], &mut polys[t]);
-    }
-    polys
-}
-
-/// [`sha3::shake256_batch`] of the first `count` of eight inputs, four at a
-/// time.
-#[cfg(rind_backend = "x86_64")]
-fn shake256_fours(inputs: &[[u8; 40]; 8], outputs: &mut [[u8; 128]; 8], count: usize) {
-    let (inputs, _) = inputs.as_chunks::<4>();
-    let (outputs, _) = outputs.as_chunks_mut::<4>();
-    for (i, (inputs, outputs)) in inputs.iter().zip(outputs).enumerate() {
-        match count.saturating_sub(i * 4) {
-            0 => {}
-            1 => shake256_batch_of::<1>(inputs, outputs),
-            2 => shake256_batch_of::<2>(inputs, outputs),
-            3 => shake256_batch_of::<3>(inputs, outputs),
-            _ => sha3::shake256_batch(inputs, outputs),
-        }
-    }
-}
-
-/// [`sha3::shake256_batch`] of the first `P` of four inputs.
-#[cfg(rind_backend = "x86_64")]
-fn shake256_batch_of<const P: usize>(inputs: &[[u8; 40]; 4], outputs: &mut [[u8; 128]; 4]) {
-    sha3::shake256_batch::<P>(
-        inputs.first_chunk().unwrap(),
-        outputs.first_chunk_mut().unwrap(),
-    );
-}
-
 /// `SamplePolyCBD_eta(PRF_eta(sigma, n + t))` for each `t` below `count`,
 /// which is one to four, at once; the rest are zero.
+#[expect(
+    clippy::arithmetic_side_effects,
+    reason = "n <= 2 * K <= 8 and t < count <= 4, so n + t < 12"
+)]
+#[expect(
+    clippy::indexing_slicing,
+    reason = "t < count <= 4, each array's length, and sigma fills the first 32 bytes of each 33- or 40-byte input"
+)]
+#[expect(
+    clippy::unwrap_used,
+    reason = "each arm's count is the length of the slices it takes, and each 272-byte sample holds 192"
+)]
 fn sample_poly_cbd_4x(eta: usize, sigma: &[u8; 32], n: u8, count: usize) -> [Poly; 4] {
     let mut polys = [[0; N]; 4];
     match eta {
@@ -1480,6 +1700,14 @@ fn sample_poly_cbd_4x(eta: usize, sigma: &[u8; 32], n: u8, count: usize) -> [Pol
     polys
 }
 
+#[expect(
+    clippy::arithmetic_side_effects,
+    reason = "i < N / 8 = 32 and j < 8, so 4 * i + 3 < 128, 8 * i + j < N, and 4 * j + 2 < 32"
+)]
+#[expect(
+    clippy::indexing_slicing,
+    reason = "i < 32, so 4 * i + 3 < 128 = buf.len() and 8 * i + j < N"
+)]
 fn sample_cbd2(buf: &[u8; 128], out: &mut Poly) {
     for i in 0..N / 8 {
         let t = u32::from_le_bytes([buf[4 * i], buf[4 * i + 1], buf[4 * i + 2], buf[4 * i + 3]]);
@@ -1493,6 +1721,14 @@ fn sample_cbd2(buf: &[u8; 128], out: &mut Poly) {
     }
 }
 
+#[expect(
+    clippy::arithmetic_side_effects,
+    reason = "i < N / 4 = 64 and j < 4, so 3 * i + 2 < 192, 4 * i + j < N, and 6 * j + 3 < 32"
+)]
+#[expect(
+    clippy::indexing_slicing,
+    reason = "i < 64, so 3 * i + 2 < 192 = buf.len() and 4 * i + j < N"
+)]
 fn sample_cbd3(buf: &[u8; 192], out: &mut Poly) {
     for i in 0..N / 4 {
         let t = u32::from_le_bytes([buf[3 * i], buf[3 * i + 1], buf[3 * i + 2], 0]);
@@ -1618,12 +1854,6 @@ mod tests {
                 };
                 let ciphertext = || Ciphertext::<P>::from_slice(&test.hex("c")).unwrap();
                 match (group.str("function"), group.str("keyFormat")) {
-                    ("encapsulation", "none") => {
-                        let m = Message(test.hex("m").try_into().unwrap());
-                        let (k, c) = ek().unwrap().encaps_internal(m);
-                        assert_eq!(low::ct::into_public(*k.as_ref()), &test.hex("k")[..]);
-                        assert_eq!(c.as_ref(), &test.hex("c")[..]);
-                    }
                     ("decapsulation", "seed") => {
                         let dk = DecapKey::<P>::keygen_internal(&acvp_seed(test));
                         assert_eq!(
@@ -1662,6 +1892,11 @@ mod tests {
 
         let mut sets = Vec::new();
         for group in acvp("ML-KEM-encapDecap-FIPS203-tr1") {
+            // `high::kem::acvp_encapsulation_through_the_public_message`
+            // replays the encapsulation groups through `kem::Message`.
+            if group.str("function") == "encapsulation" {
+                continue;
+            }
             let set = group.str("parameterSet");
             match set {
                 "ML-KEM-512" => check::<MlKem512>(&group),
@@ -1841,60 +2076,55 @@ mod tests {
         ct_qemu::traced(|| ek.encaps_internal(m()));
     }
 
-    // Valgrind runs no AVX-512, so `admin/ctgrind` never reaches
+    // Valgrind and BINSEC run no AVX-512, so neither reaches
     // pyca/verified-garbage's ML-KEM-768 key generation and decapsulation,
-    // nor its AVX-512 encapsulation; `admin/ct-sde` traces them here, under
-    // Sapphire Rapids, as `ct_qemu_mlkem` traces aarch64's. Encapsulating a
-    // secret message to a fixed key, with the key's hash and without, then
-    // decapsulating the ciphertext and a tampered copy. A second key then
-    // takes its implicit-rejection secret `z` from the seed, as its
-    // generation is traced: `𝜌` comes from the rest, so it stays fixed.
-    // Fixing `d` also fixes the secret vectors it derives, and key generation
-    // cannot vary them without varying `𝜌`, so the last key decapsulates
-    // with the fixed key's `ek` but the `dkPKE` of a key generated from a
-    // seeded `d`. VG's contract asks for a whole key its key generation
-    // wrote, and none varies `dkPKE` with `𝜌` fixed; each field here is one
-    // VG's key generation wrote, so every coefficient is in range.
+    // nor its AVX-512 encapsulation. Each routine's leakage is VG's proven
+    // contract, which `Rind.X86_64.VgMlKem768Ct` imports; these check the
+    // Rust around them, as it runs where the CPU has AVX-512: the tests
+    // force the routines' CPU check, and `admin/ct-binsec` stubs each
+    // routine by its contract (`CONTRACTS`), so that its outputs are fresh
+    // secrets and a secret `ρ` it is given fails. The region generates a key
+    // from a secret seed, encapsulates a secret message to its public key,
+    // with the key's hash, and to the same key parsed, without it, and
+    // decapsulates the ciphertext. A VG routine fails only at a `SampleNTT`
+    // bound reached on `ρ`, which is public, so the stubs succeed; with
+    // `fallback`, encapsulation and decapsulation then discard what they
+    // returned, and run rind's arithmetic on the key VG generated.
+    #[cfg(rind_backend = "x86_64")]
+    fn mlkem768_vg(fallback: bool) {
+        use low::ct::into_secret;
+
+        low::force_avx512_for_vg_mlkem();
+        let parsed = EncapKey::<MlKem768>::from_bytes(
+            DecapKey::<MlKem768>::keygen_internal(&[1; 64])
+                .encapsulation_key()
+                .as_bytes(),
+        )
+        .unwrap();
+        low::ct_binsec::checked(|| {
+            let dk = DecapKey::<MlKem768>::keygen_internal(&into_secret([1; 64]));
+            assert!(dk.ek_pke.decoded.is_none(), "VG's key generation ran");
+            FORCE_FALLBACK.set(fallback);
+            let m = || Message(into_secret([2; 32]));
+            let (_, c) = dk.encapsulation_key().encaps_internal(m());
+            core::hint::black_box(parsed.encaps_internal(m()));
+            let k = dk.decaps(&c);
+            FORCE_FALLBACK.set(false);
+            k
+        });
+    }
+
     #[cfg(rind_backend = "x86_64")]
     #[test]
-    #[ignore = "admin/ct-sde runs it under Intel SDE"]
-    fn ct_sde_mlkem768() {
-        use crate::low::ct_sde;
+    #[ignore = "admin/ct-binsec runs it under BINSEC"]
+    fn ct_binsec_mlkem768_vg() {
+        mlkem768_vg(false);
+    }
 
-        assert!(vg_key_pair::<MlKem768>().is_some(), "AVX-512 F, BW, and VL");
-        let seed = ct_sde::seed().to_le_bytes();
-        let m = || Message(core::array::from_fn(|i| seed[i % seed.len()]));
-        let dk = DecapKey::<MlKem768>::keygen_internal(&[0x5a; 64]);
-        let ek = dk.encapsulation_key();
-        let (_, c) = ct_sde::traced(|| ek.encaps_internal(m()));
-        let ek = EncapKey::<MlKem768>::from_bytes(ek.as_bytes()).unwrap();
-        ct_sde::traced(|| ek.encaps_internal(m()));
-        ct_sde::traced(|| dk.decaps(&c));
-        let mut c = c.0;
-        c[0] ^= 1;
-        ct_sde::traced(|| dk.decaps(&Ciphertext(c)));
-
-        let dk = ct_sde::traced(|| {
-            DecapKey::<MlKem768>::keygen_internal(&core::array::from_fn(|i| match i {
-                ..32 => 0x5a,
-                _ => seed[i % seed.len()],
-            }))
-        });
-        let (_, c) = dk.encapsulation_key().encaps_internal(Message([0xa5; 32]));
-        ct_sde::traced(|| dk.decaps(&c));
-        let mut c = c.0;
-        c[0] ^= 1;
-        ct_sde::traced(|| dk.decaps(&Ciphertext(c)));
-
-        let fixed = DecapKey::<MlKem768>::keygen_internal(&[0x5a; 64]).encode();
-        let seeded = DecapKey::<MlKem768>::keygen_internal(&core::array::from_fn(|i| {
-            seed[i % seed.len()] ^ i as u8
-        }))
-        .encode();
-        let mut spliced = fixed;
-        spliced[..3 * 384].copy_from_slice(&seeded[..3 * 384]);
-        let dk = DecapKey::<MlKem768>::decode(&spliced, false);
-        let (_, c) = dk.encapsulation_key().encaps_internal(Message([0xa5; 32]));
-        ct_sde::traced(|| dk.decaps(&c));
+    #[cfg(rind_backend = "x86_64")]
+    #[test]
+    #[ignore = "admin/ct-binsec runs it under BINSEC"]
+    fn ct_binsec_mlkem768_vg_fallback() {
+        mlkem768_vg(true);
     }
 }

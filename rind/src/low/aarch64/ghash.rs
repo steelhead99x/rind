@@ -9,10 +9,12 @@
 use core::arch::aarch64::*;
 use core::mem;
 
+use super::aes_gcm_vg::LazyVgKey;
 use super::cpu::{HaveCryptoExt, HaveSha3};
 use super::ghash_neon_armv8::NeonTable;
 use crate::low;
 
+#[derive(Clone)]
 pub(crate) enum GhashTable {
     Pmull(PmullTable),
     /// NEON's, which the table picks when the CPU lacks the crypto extension.
@@ -29,6 +31,7 @@ impl GhashTable {
 }
 
 /// Powers of a GHASH key for PMULL, which only a `HaveCryptoExt` token builds.
+#[derive(Clone)]
 pub(crate) struct PmullTable {
     /// H to H^8 in the layout `gcm_init_v8` writes, which s2n-bignum's
     /// AES-GCM kernels read and `mul!` multiplies by: H, m(H, H^2), H^2,
@@ -39,6 +42,11 @@ pub(crate) struct PmullTable {
     pub(crate) htable: [uint64x2_t; 12],
     /// Whether AES-GCM runs the eight-way kernels, which need SHA3's `EOR3`.
     pub(crate) eight_way: Option<HaveSha3>,
+    /// pyca/verified-garbage's AES-GCM key context, made on first use, for the
+    /// AES-192 messages it is faster at, which only a core without the
+    /// eight-way kernels runs it for. Not an `Option`: the table would then
+    /// grow a vector's width.
+    pub(crate) vg: LazyVgKey,
 }
 
 impl PmullTable {
@@ -73,9 +81,22 @@ impl PmullTable {
             ]
         };
 
+        let eight_way = HaveSha3::check();
         Self {
             htable,
-            eight_way: HaveSha3::check(),
+            eight_way,
+            vg: LazyVgKey::new(token),
+        }
+    }
+}
+
+impl GhashTable {
+    /// Wipes and frees what the table keeps on the heap, VG's key context:
+    /// a whole-value wipe of a key holding this table, which skips its drop,
+    /// must call this first.
+    pub(crate) fn release(&mut self) {
+        if let Self::Pmull(PmullTable { vg, .. }) = self {
+            vg.wipe();
         }
     }
 }
@@ -102,6 +123,11 @@ impl<'a> Ghash<'a> {
     /// Input `bytes` to the computation.
     ///
     /// `bytes` is zero-padded, if required.
+    #[expect(
+        clippy::unwrap_used,
+        clippy::indexing_slicing,
+        reason = "each range of a 128-byte chunk is 16 bytes, and an as_chunks::<16> tail is under 16 bytes"
+    )]
     pub(crate) fn add(&mut self, bytes: &[u8]) {
         let table = match self.table {
             GhashTable::Pmull(table) => table,
@@ -323,6 +349,10 @@ pub(crate) struct Aggregate<'a> {
 
 impl<'a> Aggregate<'a> {
     /// Starts a hash of `n` blocks, at least one.
+    #[expect(
+        clippy::arithmetic_side_effects,
+        reason = "n > 0 is asserted, so (n - 1) % 8 + 1 is 1 to 8"
+    )]
     pub(crate) fn new(table: &'a PmullTable, n: usize) -> Self {
         assert!(n > 0);
         Self {
@@ -335,6 +365,12 @@ impl<'a> Aggregate<'a> {
     }
 
     /// Adds the next block, in memory order.
+    #[expect(
+        clippy::arithmetic_side_effects,
+        clippy::indexing_slicing,
+        reason = "power is 0 to 8 and reset to 8 at 0, so power - 1 < 8 = POWERS.len(), whose entries index the \
+                  12 vectors and 24 words of htable"
+    )]
     #[target_feature(enable = "neon,aes")]
     #[inline]
     pub(crate) fn add(&mut self, block: uint8x16_t) {

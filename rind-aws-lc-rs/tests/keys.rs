@@ -316,6 +316,69 @@ proptest! {
             .unwrap();
         prop_assert_eq!(theirs_secret.as_ref(), secret.as_ref());
 
+        // rind-aws-lc-rs: with `fips` the module generates its decapsulation
+        // keys and neither saves nor loads one (tests/fips.rs); the lengths
+        // are still refused as aws-lc-rs refuses them.
+        if cfg!(feature = "fips") {
+            prop_assert!(ours_key.key_bytes().is_err());
+            let theirs_bytes = theirs_key.key_bytes().unwrap();
+            prop_assert!(ours::kem::DecapsulationKey::new(ours_alg, theirs_bytes.as_ref()).is_err());
+            for len in [0, theirs_bytes.as_ref().len() - 1, theirs_bytes.as_ref().len() + 1] {
+                let bytes = vec![0; len];
+                let ours_err = ours::kem::DecapsulationKey::new(ours_alg, &bytes).err().unwrap();
+                let theirs_err = theirs::kem::DecapsulationKey::new(theirs_alg, &bytes).err().unwrap();
+                prop_assert_eq!(ours_err.to_string(), theirs_err.to_string());
+            }
+            use ours::kem::AlgorithmIdentifier as _;
+            use theirs::kem::AlgorithmIdentifier as _;
+            prop_assert_eq!(ours_alg.id().nid(), theirs_alg.id().nid());
+            return Ok(());
+        }
+
+        // Each library loads the other's saved key, and saves it back unchanged.
+        let ours_bytes = ours_key.key_bytes().unwrap();
+        let theirs_bytes = theirs_key.key_bytes().unwrap();
+        prop_assert_eq!(ours_bytes.as_ref().len(), theirs_bytes.as_ref().len());
+        let theirs_loaded = theirs::kem::DecapsulationKey::new(theirs_alg, ours_bytes.as_ref()).unwrap();
+        let ours_loaded = ours::kem::DecapsulationKey::new(ours_alg, theirs_bytes.as_ref()).unwrap();
+        let ours_saved = ours_loaded.key_bytes().unwrap();
+        let theirs_saved = theirs_loaded.key_bytes().unwrap();
+        prop_assert_eq!(ours_saved.as_ref(), theirs_bytes.as_ref());
+        prop_assert_eq!(theirs_saved.as_ref(), ours_bytes.as_ref());
+        // A loaded key decapsulates what its original does.
+        let (ciphertext, _) = peer.encapsulate().unwrap();
+        let original = theirs_key
+            .decapsulate(theirs::kem::Ciphertext::from(ciphertext.as_ref()))
+            .unwrap();
+        let loaded = ours_loaded
+            .decapsulate(ours::kem::Ciphertext::from(ciphertext.as_ref()))
+            .unwrap();
+        prop_assert_eq!(original.as_ref(), loaded.as_ref());
+        let (ciphertext, _) = theirs::kem::EncapsulationKey::new(theirs_alg, ours_public.as_ref())
+            .unwrap()
+            .encapsulate()
+            .unwrap();
+        let original = ours_key
+            .decapsulate(ours::kem::Ciphertext::from(ciphertext.as_ref()))
+            .unwrap();
+        let loaded = theirs_loaded
+            .decapsulate(theirs::kem::Ciphertext::from(ciphertext.as_ref()))
+            .unwrap();
+        prop_assert_eq!(original.as_ref(), loaded.as_ref());
+
+        // The wrong length is refused as aws-lc-rs refuses it.
+        for len in [0, ours_bytes.as_ref().len() - 1, ours_bytes.as_ref().len() + 1] {
+            let bytes = vec![0; len];
+            let ours_err = ours::kem::DecapsulationKey::new(ours_alg, &bytes).err().unwrap();
+            let theirs_err = theirs::kem::DecapsulationKey::new(theirs_alg, &bytes).err().unwrap();
+            prop_assert_eq!(ours_err.to_string(), theirs_err.to_string());
+        }
+        // An `H(ek)` that is not its key's is refused, which aws-lc-rs does not check.
+        let mut corrupt = ours_bytes.as_ref().to_vec();
+        let at = corrupt.len() - 33;
+        corrupt[at] ^= 1;
+        prop_assert!(ours::kem::DecapsulationKey::new(ours_alg, &corrupt).is_err());
+
         use ours::kem::AlgorithmIdentifier as _;
         use theirs::kem::AlgorithmIdentifier as _;
         prop_assert_eq!(ours_alg.id().nid(), theirs_alg.id().nid());
@@ -385,6 +448,12 @@ proptest! {
             (&OURS_PSS_MAX, &THEIRS_PSS_MAX),
         ] {
             let mut sig = vec![0; len];
+            // With `fips`, the module signs PSS only with a salt the hash's
+            // length, and the key cannot leave it.
+            if cfg!(feature = "fips") && format!("{ours_enc:?}").contains("salt length") {
+                prop_assert!(ours_pair.sign(ours_enc, &ours_rng, &msg, &mut sig).is_err());
+                continue;
+            }
             ours_pair.sign(ours_enc, &ours_rng, &msg, &mut sig).unwrap();
             let key = theirs::signature::UnparsedPublicKey::new(theirs_params, public);
             prop_assert!(key.verify(&msg, &sig).is_ok());
@@ -621,10 +690,16 @@ fn ml_dsa_every_refusal() {
         assert_eq!(theirs.description_(), expected, "aws-lc-rs");
         assert_eq!(ours.description_(), expected, "rind");
     };
-    // An RSA key of a size rind cannot back is refused from its modulus
-    // length, and an EC key on a curve rind cannot back without checking that
-    // its public key is the scalar's, so a malformed one is `WrongAlgorithm`
-    // where aws-lc-rs names a parse error.
+    // An EC key on a curve rind cannot back is refused without checking that
+    // its public key is the scalar's, so one whose public key is another
+    // point on the curve is `WrongAlgorithm` where aws-lc-rs names a parse
+    // error: the difference rind-aws-lc-rs's README lists.
+    let unbacked = |doc: &[u8], theirs_expected: &str| {
+        let ours = ours::signature::PqdsaKeyPair::from_pkcs8(ours44, doc).unwrap_err();
+        let theirs = theirs::signature::PqdsaKeyPair::from_pkcs8(theirs44, doc).unwrap_err();
+        assert_eq!(theirs.description_(), theirs_expected, "aws-lc-rs");
+        assert_eq!(ours.description_(), "WrongAlgorithm", "rind");
+    };
     let loaded = |doc: &[u8], ours_alg, theirs_alg| {
         let ours = ours::signature::PqdsaKeyPair::from_pkcs8(ours_alg, doc).unwrap();
         let theirs = theirs::signature::PqdsaKeyPair::from_pkcs8(theirs_alg, doc).unwrap();
@@ -789,10 +864,8 @@ fn ml_dsa_every_refusal() {
         theirs44,
         "InvalidEncoding",
     );
-    kind(
+    unbacked(
         &ec_pkcs8(&[0x2b, 0x81, 0x04, 0x00, 0x0a], &[2], Some(&k1_g)),
-        ours44,
-        theirs44,
         "InvalidEncoding",
     );
     let mut compressed = vec![0x02];

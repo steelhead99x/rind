@@ -14,15 +14,21 @@ Every lead is a hypothesis to measure on the iPad Pro M4 and the iPad mini A17 P
 - Dispatch does not differ between macOS and iOS: `HaveSha3::check()` (`rind/src/low/aarch64/cpu.rs:142`)
   reads `is_aarch64_feature_detected!("sha3")` (`cpu.rs:250`); `check_keccak()` (`cpu.rs:151`) keys on
   `target_vendor = "apple"`, which includes iOS.
-- Measurement-side items to rule out first (not code changes):
+- Measurement-side items to rule out first (not code changes). The `rind-devbench/` paths below, read at `856e12f3e`, are RindBench, now `rindbench/` in steelhead99x/moq-bench-game:
   - A Quick run is one round; `rind-devbench/src/lib.rs:374` alternates file order only between rounds,
     so rind's rows sit at a fixed point of a one-round run (thermal state, P vs E core placement).
   - The run thread is a plain `std::thread` (`rind-devbench/src/lib.rs:493`) with no QoS class; the
     catalog runs at `QOS_CLASS_USER_INITIATED` (`rind-devbench/ios/main.m:126`).
   - Hypothesis: a high QoS run thread plus rounds > 1 changes the rind/competitor ratio.
-- Log `HaveSha3::check().is_some()` and `check_keccak().is_some()` once in the iPad build.
+- Log `HaveSha3::check().is_some()` and `check_keccak().is_some()` once in the iPad build. On `main` that
+  probe is `rind::cpu::routines()` in a build with `--cfg rind_cpu_disable`, and `check_keccak()` is
+  `HaveSha3::check_fast()`.
 
 ## 1. SHA-512 (#260)
+
+Stale since kixel-ai/rind#1024 (2026-11-25): on the SHA-512 instructions rind now runs pyca/verified-garbage's
+`vg_sha512_compress_sha512`, and the aws-lc `_hw` routine and its Apple `.s` below are gone, so leads 1 and 2
+no longer apply. [The SHA-512 quest](/quest/m2/speed/ipad/sha512.md) re-measures on `main` first.
 
 What runs today on Apple:
 - `sha512_compress_blocks` (`rind/src/low/aarch64/sha512.rs:15`) checks `HaveSha3::check()` (`:22`)
@@ -162,8 +168,8 @@ Leads:
 ## 5. Suggested measurement order
 
 1. Rule out section 0 (QoS, rounds, routine-taken log).
-2. Micro-time one `sha3_keccak_f1600_alt`, one `sha3_keccak2_f1600`, and `sha512_block_data_order_hw`
-   per block, vs `_nohw`/scalar, on both iPads and on a macOS M4 with the same build.
+2. Micro-time one `sha3_keccak_f1600_alt`, one `sha3_keccak2_f1600`, and `vg_sha512_compress_sha512`
+   (since kixel-ai/rind#1024) per block, vs `_nohw`/scalar, on both iPads and on a macOS M4 with the same build.
 3. Count one-way vs two-way Keccak calls per ML-KEM/ML-DSA operation (instrumented build) to size
    leads 3.1, 4.5 and 4.6 before writing code.
 4. Then one at a time: double-save removal, unrolled `_alt`/keccak2, hybrid four-way on Apple, lazy key

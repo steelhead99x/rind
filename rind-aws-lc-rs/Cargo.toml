@@ -12,9 +12,12 @@ readme = "README.md"
 # aws-lc-rs's own tests and test vectors, under their own licenses.
 exclude = ["tests/aws-lc-rs"]
 
-# Every feature, so docs.rs shows the items each gates, labeled with it.
+# Every feature, so docs.rs shows the items each gates, labeled with it. The
+# `fips` feature builds only for glibc Linux on x86_64 and aarch64, so docs.rs
+# builds for those two alone.
 [package.metadata.docs.rs]
 all-features = true
+targets = ["x86_64-unknown-linux-gnu", "aarch64-unknown-linux-gnu"]
 
 # The aws-lc-rs version whose API this crate offers, which its own version
 # tracks (sh/adapter-versions.sh), since it implements aws-lc-rs rather than
@@ -23,16 +26,16 @@ all-features = true
 upstream = "1"
 
 # aws-lc-rs's feature names, so a manifest naming them builds unchanged.
-# `ring-io` and `ring-sig-verify` gate what they gate there; the rest change
-# nothing. `fips` is left out, so a manifest asking for it fails to
-# resolve: rind is not FIPS validated.
+# `ring-io` and `ring-sig-verify` gate what they gate there; `fips` backs the
+# TLS record keys with rind-fips's module, on glibc Linux x86_64 and aarch64
+# only; the rest change nothing.
 # The provider admin/adapter-api diffs this crate's API against.
 [package.metadata.rind.api]
 crate = "aws-lc-rs"
 module = ""
 # aws-lc-rs fails to build without one of its C libraries.
 features = ["aws-lc-sys"]
-skip = { fips = "builds AWS-LC's FIPS module, which rind does not offer", asan = "builds AWS-LC under AddressSanitizer", bindgen = "generates AWS-LC's bindings with libclang" }
+skip = { fips = "builds AWS-LC's FIPS module; rind's own `fips` is tested by tests/fips.rs", asan = "builds AWS-LC under AddressSanitizer", bindgen = "generates AWS-LC's bindings with libclang" }
 # Items rind cannot back, which the README names.
 omitted = [
   "aead::AES_*_GCM_SIV",
@@ -56,14 +59,10 @@ omitted = [
   "cipher::Streaming*",
   "cmac",
   "kdf",
-  "tls_prf",
   "digest::Digest::import_less_safe",
   "digest::SHA224*",
   "hmac::HMAC_SHA224",
   "encoding::PqdsaPrivateKeyRaw",
-  "kem::DecapsulationKey::new",
-  "kem::DecapsulationKey::key_bytes",
-  "kem::DecapsulationKeyBytes",
   "rand::unsealed",
   "rsa::KeyPair::sign_digest",
   "signature::RsaKeyPair::sign_digest",
@@ -85,6 +84,8 @@ asan = []
 aws-lc-sys = []
 bindgen = []
 dev-tests-only = []
+# Backs the TLS record keys with rind-fips's module (README, "FIPS").
+fips = ["dep:rind-fips"]
 legacy-des = []
 non-fips = ["aws-lc-sys"]
 prebuilt-nasm = []
@@ -94,7 +95,10 @@ test_logging = []
 unstable = []
 
 [dependencies]
-rind = { version = "0.3.2", path = "../rind", default-features = false, features = ["ml-dsa"] }
+rind = { version = "0.4.0", path = "../rind", default-features = false, features = ["ml-dsa"] }
+# rind-fips is unpublished, so a published rind-aws-lc-rs cannot yet carry
+# this dependency until rind-fips is published: see the README.
+rind-fips = { version = "0.1.0", path = "../rind-fips", optional = true }
 # Caches an RSA key per algorithm without `std`'s `OnceLock`; rustls already
 # depends on it the same way.
 once_cell = { version = "1.21", default-features = false, features = ["alloc", "race"] }
@@ -102,14 +106,20 @@ untrusted = "0.7.1"
 zeroize = "1.9"
 
 [dev-dependencies]
+# Tests see `unstable` and `dev-tests-only`, so the tests gated on them run in
+# every test build, while normal builds keep only the requested features.
+rind-aws-lc-rs = { path = ".", default-features = false, features = ["unstable", "dev-tests-only"] }
 aws-lc-rs = { version = "1.19", default-features = false, features = ["alloc", "prebuilt-nasm", "non-fips", "ring-io", "ring-sig-verify"] }
 # Requests reach valgrind only once `rind/__ctgrind` turns on crabgrind's default
 # features, as `admin/ctgrind` does; otherwise they build as no-ops.
 crabgrind = { version = "0.4", default-features = false }
 hex = { version = "0.4", features = ["serde"] }
+# An HMAC sharing no code with rind, for the TLS 1.2 PRF's independent check.
+hmac = "0.13"
 proptest = "1.5.0"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+sha2 = "0.11"
 
 [lints.rust]
 unexpected_cfgs = { level = "warn", check-cfg = [

@@ -10,6 +10,7 @@ use crate::low::{self, AesKey, Entry, aes_gcm, ct_equal};
 ///
 /// Making one of these is relatively expensive due to key
 /// expansion and precomputation.
+#[derive(Clone)]
 pub(crate) struct AesGcm {
     key: AesKey,
     gh: GhashTable,
@@ -19,6 +20,13 @@ impl AesGcm {
     /// The AES key's length in bytes, 16, 24, or 32.
     pub(crate) fn key_len(&self) -> usize {
         self.key.key_len()
+    }
+
+    /// Wipes and frees what the key keeps on the heap: a whole-value wipe
+    /// that skips this key's drop must call this first.
+    #[cfg(any(rind_backend = "x86_64", rind_backend = "aarch64"))]
+    pub(crate) fn release(&mut self) {
+        self.gh.release();
     }
 
     /// Expands a 16-, 24-, or 32-byte key, which the caller has checked,
@@ -100,6 +108,10 @@ impl AesGcm {
     ///
     /// Also fails with [`Error::WrongLength`] if `iv` is empty or 2^61
     /// bytes or longer.
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "callers pass a tag_out of at most 16 bytes, the tag's length"
+    )]
     pub(crate) fn encrypt_any(
         &self,
         iv: &[u8],
@@ -125,6 +137,10 @@ impl AesGcm {
     ///
     /// Also fails with [`Error::WrongLength`], leaving `cipher_inout`
     /// unchanged, if `iv` is empty or 2^61 bytes or longer.
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "callers pass a tag of the key's tag length, at most 16"
+    )]
     pub(crate) fn decrypt_any(
         &self,
         iv: &[u8],

@@ -76,7 +76,6 @@ high/frost::SigningShare::identifier accessor returns what the value holds
 high/frost::SigningShare::min_signers accessor returns what the value holds
 high/frost::SigningShare::public_key accessor returns what the value holds
 high/frost::SigningShare::suite accessor returns what the value holds
-high/frost::SigningShare::to_scalar accessor copies the stored scalar bytes
 high/frost::VssCommitment::min_signers accessor returns what the value holds
 high/frost::VssCommitment::public_key accessor returns what the value holds
 high/frost::VssCommitment::suite accessor returns what the value holds
@@ -86,7 +85,6 @@ high/hkdf::Prk::new delegates to hmac::Key::new, which enter
 high/hkdf::Salt::new delegates to hmac::Key::new, which enter
 high/hmac::Algorithm::tag_len accessor returns what the value holds
 high/hmac::Context::update delegates to update, which enter
-high/hmac::Context::with_key delegates to start, which enter
 high/hmac::Key::algorithm public computes on public parameters only
 high/hpke::PrivateKey::from_scalar delegates to agreement::PrivateKey::from_scalar, which enter
 high/hpke::PrivateKey::generate delegates to agreement::PrivateKey::generate, which enter
@@ -99,8 +97,11 @@ high/hpke::Recipient::export delegates to export, which enter
 high/hpke::Sender::export delegates to export, which enter
 high/kem::Ciphertext::new delegates to mlkem::Ciphertext::from_slice, which enter
 high/kem::DecapsulationKey::decapsulate delegates to SharedSecret::new, decaps, which enter
+high/kem::DecapsulationKey::from_seed delegates to mlkem::DecapKey::from_seed, which enter
 high/kem::DecapsulationKey::generate delegates to mlkem::DecapKey::generate, which enter
+high/kem::DecapsulationKey::new delegates to mlkem::DecapKey::parse, which enter
 high/kem::DecapsulationKey::public_key accessor returns what the value holds
+high/kem::DecapsulationKey::to_bytes delegates to mlkem::DecapKey::as_bytes, which enter
 high/kem::EncapsulationKey::encapsulate delegates to encaps, SharedSecret::new, which enter
 high/kem::EncapsulationKey::new delegates to mlkem::EncapKey::from_bytes, which enter
 high/oaep::DecryptingKey::decrypt delegates to the algorithm's decrypt, which enters
@@ -115,6 +116,14 @@ high/oaep::EncryptingKey::from_spki delegates to rsa::VerifyingKey::from_spki_de
 high/oaep::EncryptingKey::max_message_len public computes on public parameters only
 high/oaep::EncryptingKey::new delegates to rsa::VerifyingKey::from_pkcs1_der, which enter
 high/oaep::EncryptingKey::to_spki delegates to to_spki_der, which enter
+high/opaque::$name::suite accessor returns the message's suite
+high/opaque::-::fuzzing_suite public returns a static test suite, in fuzzing builds only
+high/opaque::ClientLogin::suite accessor returns the client's suite
+high/opaque::ClientRegistration::suite accessor returns the client's suite
+high/opaque::RegistrationRecord::suite accessor returns the record's suite
+high/opaque::ServerLogin::suite accessor returns the server's suite
+high/opaque::ServerSetup::public_key accessor borrows the stored public key
+high/opaque::ServerSetup::suite accessor returns the setup's suite
 high/oprf/voprf::Blind::finalize delegates to Self::finalize_batch, which enter
 high/oprf/voprf::Blind::suite delegates to suite, which enter
 high/oprf/voprf::PublicKey::suite delegates to suite, which enter
@@ -147,7 +156,6 @@ high/signature/ed25519::KeyPair::public_key accessor returns what the value hold
 high/signature/ed25519::KeyPair::sign delegates to sign, which enter
 high/signature/ed25519::KeyPair::to_pkcs8 delegates to to_pkcs8_der, which enter
 high/signature/ed25519::KeyPair::to_pkcs8v1 delegates to to_pkcs8_der, which enter
-high/signature/ed25519::KeyPair::to_seed accessor copies the stored seed
 high/signature/ed25519::PublicKey::from_spki delegates to spki::decode, which enter
 high/signature/ed25519::PublicKey::new delegates to Ed25519VerifyingKey::from_bytes, which enter
 high/signature/ed25519::PublicKey::to_spki delegates to to_spki_der, which enter
@@ -157,7 +165,6 @@ high/signature/ml_dsa::KeyPair::generate delegates to mldsa::KeyPair::generate, 
 high/signature/ml_dsa::KeyPair::has_seed public computes on public parameters only
 high/signature/ml_dsa::KeyPair::public_key accessor returns what the value holds
 high/signature/ml_dsa::KeyPair::sign delegates to sign, which enter
-high/signature/ml_dsa::KeyPair::to_seed accessor copies the stored seed
 high/signature/ml_dsa::PublicKey::from_spki delegates to spki::decode, which enter
 high/signature/ml_dsa::PublicKey::new delegates to mldsa::PublicKey::from_bytes, which enter
 high/signature/ml_dsa::PublicKey::to_spki delegates to spki::encode, which enter
@@ -166,11 +173,13 @@ high/signature/rsa::KeyPair::from_components delegates to rsa::SigningKey::from_
 high/signature/rsa::KeyPair::from_pkcs1 delegates to rsa::SigningKey::from_pkcs1_der, which enter
 high/signature/rsa::KeyPair::from_pkcs8 delegates to rsa::SigningKey::from_pkcs8_der, which enter
 high/signature/rsa::KeyPair::generate delegates to rsa::SigningKey::generate, which enter
+high/signature/rsa::KeyPair::prime_bits accessor returns the prime lengths loading the key already revealed
 high/signature/rsa::KeyPair::public_key accessor returns what the value holds
 high/signature/rsa::KeyPair::sign delegates to the algorithm's sign, which enters
 high/signature/rsa::KeyPair::to_pkcs8 delegates to to_pkcs8_der, which enter
 high/signature/rsa::PublicKey::from_components delegates to rsa::VerifyingKey::from_components, which enter
 high/signature/rsa::PublicKey::from_spki delegates to rsa::VerifyingKey::from_spki_der, which enter
+high/signature/rsa::PublicKey::modulus_bits public computes the bit length of the public modulus
 high/signature/rsa::PublicKey::modulus_len public computes on public parameters only
 high/signature/rsa::PublicKey::new delegates to rsa::VerifyingKey::from_pkcs1_der, which enter
 high/signature/rsa::PublicKey::to_spki delegates to to_spki_der, which enter
@@ -178,6 +187,7 @@ high/signature/rsa::PublicKey::verify delegates to the algorithm's verify, which
 high/signature/rsa::SigningAlgorithm::pss_sha256 public builds an algorithm description
 high/signature/rsa::SigningAlgorithm::pss_sha384 public builds an algorithm description
 high/signature/rsa::SigningAlgorithm::pss_sha512 public builds an algorithm description
+high/signature/rsa::VerificationAlgorithm::floor_in_bytes public computes on public parameters only
 high/signature/rsa::VerificationAlgorithm::pss_sha256 public builds an algorithm description
 high/signature/rsa::VerificationAlgorithm::pss_sha384 public builds an algorithm description
 high/signature/rsa::VerificationAlgorithm::pss_sha512 public builds an algorithm description

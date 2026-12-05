@@ -1,5 +1,10 @@
 // generated source. do not edit.
-#![allow(non_upper_case_globals, unused_macros, unused_imports)]
+#![allow(
+    non_upper_case_globals,
+    unused_macros,
+    unused_imports,
+    reason = "generated from assembly: constants keep their assembly names, and a routine uses only some of the shared macros"
+)]
 use crate::low::macros::*;
 
 // Copyright (c) 2024 The mlkem-native project authors
@@ -160,6 +165,7 @@ fn abi() {
         && std::arch::is_x86_feature_detected!("sse4.1")
         && std::arch::is_x86_feature_detected!("ssse3"))
     {
+        crate::test::skipped("needs bmi2 and popcnt and sse4.1 and ssse3");
         return;
     }
     crate::low::abi::call!(

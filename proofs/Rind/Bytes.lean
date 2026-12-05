@@ -114,6 +114,11 @@ theorem length_flatten_of_length {α : Type _} (L : List (List α)) (n : Nat)
     rw [List.flatten_cons, List.length_append, h c (by simp), ih (fun c' hc' => h c' (by simp [hc']))]
     simp [Nat.mul_succ]; omega
 
+theorem setSlice!_zero {α : Type _} (s s' : List α) (h : s'.length ≤ s.length) :
+    s.setSlice! 0 s' = s' ++ s.drop s'.length := by
+  simp only [List.setSlice!, List.take_zero, List.nil_append, Nat.sub_zero, Nat.min_eq_left h,
+    List.take_length, Nat.zero_add]
+
 theorem take_setSlice! {α : Type _} (r s : List α) (i : Nat) (hs : i + s.length ≤ r.length) :
     (r.setSlice! i s).take (i + s.length) = r.take i ++ s := by
   have hmin : min s.length (r.length - i) = s.length := by omega

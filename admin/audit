@@ -56,6 +56,9 @@ PINS = [
     ("blind-rsa-signatures", "RFC 9474 test vectors", "admin/sync-vectors", rf"^BLIND_RSA={SHA}$"),
     ("RFC 9497", "OPRF test vectors", "admin/sync-vectors", rf"^VOPRF={SHA}$"),
     ("RFC 9591", "FROST test vectors", "admin/sync-vectors", rf"^FROST={SHA}$"),
+    ("RFC 9807", "OPAQUE test vectors", "admin/sync-vectors", rf"^OPAQUE={SHA}$"),
+    ("draft-connolly-cfrg-xwing-kem", "X-Wing test vectors", "admin/sync-vectors", rf"^XWING={SHA}$"),
+    ("draft-ietf-hpke-pq", "MLKEM768-X25519 test vectors", "admin/sync-vectors", rf"^HPKE_PQ={SHA}$"),
 ]
 
 
@@ -201,12 +204,24 @@ UNSAFE = [
         "test code, but for the macro and `Mcdt`, which `SAFETY:` comments and `admin/ct-vartime` cover",
     ),
     ("rind/src/mid/", "a test's call into aws-lc", "test code"),
+    ("rind/src/high/opaque/", "a test's read-back of a dropped key's bytes", "test code, with its `SAFETY:` comment"),
     ("rind/src/fips_rng.rs", "the FIPS build's DRBG handle and its test's `fork`", "`SAFETY:` comments"),
     ("rind/src/test.rs", "a test helper", "`SAFETY:` comments"),
     (
         "rind-aws-lc-rs/src/",
         "`Send` and `Sync` for the KEM keys, bounded as aws-lc-rs bounds them",
         "`SAFETY:` comments, and a compile-time check that what the keys hold is `Send` and `Sync`",
+    ),
+    (
+        "rind-signature/src/",
+        "a cast that lends rind's public key, inside its key pair, as the `repr(transparent)` wrapper "
+        "`VerifyingKey`, so `KeypairRef`'s `AsRef` borrows the copy the pair wipes on drop",
+        "`SAFETY:` comments, and `rind-signature/tests/zeroing.rs`",
+    ),
+    (
+        "rind-kem/src/",
+        "a cast that lends rind's encapsulation key as its `repr(transparent)` wrapper",
+        "`SAFETY:` comment and `rind-kem/tests/zeroing.rs`",
     ),
     ("rind-dart/", "the C ABI Dart's FFI calls", "`SAFETY:` comments, `dart test`, and ctgrind over its exports"),
     ("rind-python/", "Python's buffer protocol", "`SAFETY:` comments"),

@@ -1,5 +1,10 @@
 // generated source. do not edit.
-#![allow(non_upper_case_globals, unused_macros, unused_imports)]
+#![allow(
+    non_upper_case_globals,
+    unused_macros,
+    unused_imports,
+    reason = "generated from assembly: constants keep their assembly names, and a routine uses only some of the shared macros"
+)]
 use crate::low::macros::*;
 
 // Copyright (c) 2020-2022 The OpenSSL Project Authors
@@ -155,6 +160,10 @@ use crate::low::macros::*;
 /// ensure the cumulative message length does not exceed 2^36 - 32 bytes
 /// (2^39 - 256 bits).
 #[inline(never)]
+#[expect(
+    clippy::arithmetic_side_effects,
+    reason = "callers cap the message at 2^36 - 32 bytes, so blocks * 128 bits fits in usize"
+)]
 #[target_feature(enable = "aes,sha3")]
 pub(crate) unsafe fn aes256_gcm_enc_alt(
     inout: *mut [u8; 16],
@@ -1877,6 +1886,7 @@ fn abi() {
         && std::arch::is_aarch64_feature_detected!("pmull")
         && std::arch::is_aarch64_feature_detected!("sha3"))
     {
+        crate::test::skipped("needs aes and pmull and sha3");
         return;
     }
     // SAFETY: the CPU has the features checked above.

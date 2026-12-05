@@ -5,10 +5,10 @@
 //!
 //! The assembly is aws-lc's, imported by `admin/import-aws-lc`. It builds the
 //! 128-bit product from NEON's 8-bit polynomial multiplies, so its timing is
-//! independent of the key and data. It is not formally verified: its
-//! correctness rests on its use and testing in OpenSSL, BoringSSL, and aws-lc,
-//! and on rind's tests of it against the portable code, Wycheproof, and
-//! aws-lc-rs.
+//! independent of the key and data. `proofs/hol-light/armv7/gcm_init_neon.ml`
+//! and `gcm_ghash_neon.ml` prove, on s2n-bignum's AArch32 model, that the code
+//! rind links computes SP 800-38D's GHASH; no theorem yet covers its constant
+//! time.
 
 use super::cpu::HaveNeon;
 use crate::low;
@@ -36,16 +36,14 @@ core::arch::global_asm!(
 /// `u128 Htable[16]`, the only one they use, which only a `HaveNeon` token
 /// builds.
 #[repr(C, align(16))]
+#[derive(Clone)]
 pub(crate) struct NeonTable([u64; 2]);
 
 impl NeonTable {
     /// Precomputes for the GHASH key `h`, AES's encryption of the zero block.
     pub(crate) fn new(h: &[u8; 16], _: HaveNeon) -> Self {
-        let (hi, lo) = h.split_at(8);
-        let h = [
-            u64::from_be_bytes(hi.try_into().unwrap()),
-            u64::from_be_bytes(lo.try_into().unwrap()),
-        ];
+        let h = u128::from_be_bytes(*h);
+        let h = [(h >> 64) as u64, h as u64];
         let mut r = Self([0; 2]);
         // SAFETY: `r` is one `u128` of `Htable` and `h` two words. The token
         // proves the CPU has NEON.

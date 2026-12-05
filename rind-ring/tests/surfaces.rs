@@ -1,6 +1,6 @@
-//! Values cargo-mutants can replace without a round-trip noticing: lengths,
-//! equality, `Debug`, and `Display`. Checked against ring, which rind-ring
-//! offers. aws-lc-rs has changed some of those `Debug` strings.
+//! Values no round-trip notices changing: lengths, equality, `Debug`, and
+//! `Display`. Checked against ring, which rind-ring offers. aws-lc-rs has
+//! changed some of those `Debug` strings.
 
 // aws-lc-rs and ring do not build for wasm.
 #![cfg(not(target_family = "wasm"))]

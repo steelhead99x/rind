@@ -14,6 +14,7 @@ use core::mem;
 
 use super::aes_gcm_avx::AvxKernel;
 use super::aes_gcm_vaes::VaesKernel;
+use super::aes_gcm_vg::LazyVgKey;
 use super::cpu::{
     HaveAesHardware, HaveAvx512ForAesGcm, HaveAvxMovbeForAesGcm, HaveSsse3, HaveVaesAvx2ForAesGcm,
 };
@@ -55,6 +56,7 @@ macro_rules! reduce {
     }};
 }
 
+#[derive(Clone)]
 pub(crate) enum GhashTable {
     Clmul(ClmulTable),
     /// VAES without AVX-512: Vale's AES-GCM or the PCLMULQDQ path for short
@@ -98,8 +100,20 @@ impl GhashTable {
     }
 }
 
+impl GhashTable {
+    /// Wipes and frees what the table keeps on the heap, VG's key context:
+    /// a whole-value wipe of a key holding this table, which skips its drop,
+    /// must call this first.
+    pub(crate) fn release(&mut self) {
+        if let Self::Avx512(GhashTableAvx512 { vg: Some(vg), .. }) = self {
+            vg.wipe();
+        }
+    }
+}
+
 impl Drop for GhashTable {
     fn drop(&mut self) {
+        self.release();
         low::zeroise_value(self);
     }
 }
@@ -109,6 +123,7 @@ impl low::generic::zeroise::Zeroable for GhashTable {}
 
 /// Powers of a GHASH key for PCLMULQDQ, which only a `HaveAesHardware` token
 /// builds.
+#[derive(Clone)]
 pub(crate) struct ClmulTable {
     /// H, H^2, H^3, H^4, ... H^8
     powers: [__m128i; 8],
@@ -201,6 +216,10 @@ impl ClmulTable {
     /// Hashes the fewer than eight blocks after `add`'s chunks, zero-padding
     /// the last: block `i` of `n` is multiplied by H^(n-i), so the sum needs
     /// one reduction rather than one per block.
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "bytes is under eight blocks, so n <= 8, the number of powers"
+    )]
     #[target_feature(enable = "pclmulqdq,ssse3")]
     fn add_tail(&self, bytes: &[u8], current: __m128i) -> __m128i {
         if bytes.is_empty() {
@@ -226,12 +245,19 @@ impl ClmulTable {
     }
 }
 
+#[derive(Clone)]
 pub(crate) struct GhashTableAvx512 {
     /// For inputs too short to fill the 512-bit vectors.
     pub(crate) clmul: ClmulTable,
     /// BoringSSL's 512-bit kernel, for long messages, whose table also holds
     /// the powers the 512-bit multiplies here take.
     pub(crate) vaes: VaesKernel,
+    /// Message bytes from which `vaes` beats the by-16 path. Set once, from
+    /// the CPU, when the key is built.
+    pub(crate) kernel_from: usize,
+    /// pyca/verified-garbage's key context, made on first use, for the
+    /// messages its AES-GCM is faster at, on the CPUs where it is.
+    pub(crate) vg: Option<LazyVgKey>,
     pub(crate) token: HaveAvx512ForAesGcm,
 }
 
@@ -239,7 +265,14 @@ impl GhashTableAvx512 {
     pub(crate) fn new(h: u128, hw: HaveAesHardware, token: HaveAvx512ForAesGcm) -> Self {
         let vaes = VaesKernel::avx512(h, token);
         let clmul = ClmulTable::from_powers(vaes.powers(), hw);
-        Self { clmul, vaes, token }
+        let vg = LazyVgKey::new(token);
+        Self {
+            clmul,
+            vaes,
+            kernel_from: token.kernel_minimum(),
+            vg,
+            token,
+        }
     }
 
     /// H^16, H^15, ... H^1: descending, so a tail of `n` blocks multiplies
@@ -323,6 +356,10 @@ impl<'a> Ghash<'a> {
 
     /// Inputs `bytes`, zero-padded, by `ghash`, which folds whole blocks into
     /// the state in GCM's byte order.
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "as_chunks leaves a tail under 16 bytes"
+    )]
     fn add_by(&mut self, bytes: &[u8], ghash: impl Fn(&mut [u8; 16], &[[u8; 16]])) {
         let mut xi = self.xi();
         let (blocks, tail) = bytes.as_chunks::<16>();
@@ -480,6 +517,11 @@ pub(crate) fn _mul16(
 /// `x` holds the tail's blocks byte-reversed and zero-padded, so the vectors
 /// past it are zero. Block `i` of `n` is multiplied by H^(n-i), so the sum
 /// needs one reduction rather than one per block.
+#[expect(
+    clippy::arithmetic_side_effects,
+    clippy::indexing_slicing,
+    reason = "len <= 256, so n <= 16 = powers.len(), 4 * j < n, and 1 <= h.len() <= 4"
+)]
 #[inline]
 #[target_feature(enable = "vpclmulqdq,avx512f,avx512vl")]
 pub(crate) fn _mul_tail(
@@ -590,6 +632,12 @@ fn load_be(block: &[u8; 16]) -> __m128i {
 /// length alone. Copying to a zeroed block instead calls `memcpy`, whose
 /// narrow stores then stall the block's 16-byte load, which nearly doubled a
 /// short seal's time on Xeons under a partial-block AAD, such as QUIC's.
+#[expect(
+    clippy::arithmetic_side_effects,
+    clippy::indexing_slicing,
+    clippy::unwrap_used,
+    reason = "n < 16, and each arm reads only within its n bytes and shifts by under 64"
+)]
 #[inline]
 pub(crate) fn load_partial(bytes: &[u8]) -> __m128i {
     let n = bytes.len();
@@ -613,6 +661,11 @@ pub(crate) fn load_partial(bytes: &[u8]) -> __m128i {
 
 /// Stores the first `out.len()` bytes, fewer than 16, of `block` in GCM's
 /// byte order, without `load_partial`'s `memcpy` either.
+#[expect(
+    clippy::arithmetic_side_effects,
+    clippy::indexing_slicing,
+    reason = "n < 16, and each arm writes only within its n bytes and shifts by under 64"
+)]
 #[inline]
 pub(crate) fn store_partial(out: &mut [u8], block: __m128i) {
     let n = out.len();

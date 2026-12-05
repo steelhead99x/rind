@@ -13,12 +13,18 @@ use crate::error::KeyFormatError;
 use crate::high::hash::Sha512;
 use crate::high::hmac_drbg::HmacDrbg;
 use crate::high::signature::ml_dsa::ParameterSet;
-use crate::kem::Algorithm;
 use crate::low::Entry;
 use crate::mid::mldsa::{self, KeyPair};
-use crate::mid::mlkem::{Ciphertext, DecapKey, EncapKey, FixedArray, Message};
+use crate::mid::mlkem::{Ciphertext, DecapKey, EncapKey, FixedArray, Message, Params};
 use crate::mid::sha3::Sha3_256Context;
 use crate::mid::util::Array as _;
+
+/// An ML-KEM parameter set, [`crate::kem::MlKem512`], [`crate::kem::MlKem768`],
+/// or [`crate::kem::MlKem1024`]: the sets the ML-KEM functions below take.
+/// [`crate::kem::Algorithm`] also covers X-Wing, which FIPS 203 does not.
+pub trait MlKemSet: Params {}
+
+impl<P: Params> MlKemSet for P {}
 
 /// One prediction-resistant generate's inputs: the entropy it reseeds with,
 /// and the additional input it reseeds with.
@@ -61,7 +67,7 @@ impl Drbg<'_> {
 /// FIPS 203's `ML-KEM.KeyGen_internal` of parameter set `P`, such as
 /// [`crate::kem::MlKem768`], from seeds `d` and `z`: the encapsulation key
 /// and the expanded decapsulation key.
-pub fn ml_kem_key_gen<P: Algorithm>(
+pub fn ml_kem_key_gen<P: MlKemSet>(
     d: &[u8; 32],
     z: &[u8; 32],
 ) -> (P::EncapKeyBytes, P::DecapKeyBytes) {
@@ -77,21 +83,27 @@ pub fn ml_kem_key_gen<P: Algorithm>(
 /// FIPS 203's `ML-KEM.Encaps_internal` of message `m` to encapsulation key
 /// `ek` of parameter set `P`, after its input checks: the ciphertext and the
 /// shared secret.
-pub fn ml_kem_encap<P: Algorithm>(
+///
+/// It stays on the internal call, as the ACVP harness hands it `m` on `mid`
+/// types: `kem::Message::encapsulate` would make the FIPS module depend on the
+/// public API it underlies. `high::kem::acvp_encapsulation_through_the_public_message`
+/// replays the same vectors through that API.
+pub fn ml_kem_encap<P: MlKemSet>(
     ek: &[u8],
     m: &[u8; 32],
 ) -> Result<(P::CiphertextBytes, [u8; 32]), Error> {
     let ek = encapsulation_key::<P>(ek)?;
     let _entry = Entry::new_secret();
     let (secret, ciphertext) = ek.encaps_internal(Message(*m));
-    let ciphertext = P::CiphertextBytes::from_slice(ciphertext.as_ref()).unwrap();
+    let ciphertext = P::CiphertextBytes::from_slice(ciphertext.as_ref())
+        .expect("a Ciphertext<P> is P's ciphertext length");
     Ok((ciphertext, *secret.as_ref()))
 }
 
 /// FIPS 203's `ML-KEM.Decaps_internal` of `ciphertext` with expanded
 /// decapsulation key `dk` of parameter set `P`, after their input checks:
 /// the shared secret, or the implicit rejection's.
-pub fn ml_kem_decap<P: Algorithm>(dk: &[u8], ciphertext: &[u8]) -> Result<[u8; 32], Error> {
+pub fn ml_kem_decap<P: MlKemSet>(dk: &[u8], ciphertext: &[u8]) -> Result<[u8; 32], Error> {
     let key = decapsulation_key::<P>(dk)?;
     let ciphertext = Ciphertext::<P>::from_slice(ciphertext).ok_or(Error::WrongLength)?;
     Ok(*key.decaps(&ciphertext).as_ref())
@@ -99,7 +111,7 @@ pub fn ml_kem_decap<P: Algorithm>(dk: &[u8], ciphertext: &[u8]) -> Result<[u8; 3
 
 /// FIPS 203's encapsulation input check of an encapsulation key of parameter
 /// set `P`: its length and its modulus check.
-pub fn ml_kem_check_encapsulation_key<P: Algorithm>(ek: &[u8]) -> Result<(), Error> {
+pub fn ml_kem_check_encapsulation_key<P: MlKemSet>(ek: &[u8]) -> Result<(), Error> {
     encapsulation_key::<P>(ek).map(drop)
 }
 
@@ -108,11 +120,16 @@ pub fn ml_kem_check_encapsulation_key<P: Algorithm>(ek: &[u8]) -> Result<(), Err
 ///
 /// The check is the hash's alone: an embedded encapsulation key that fails
 /// its own modulus check still passes, as section 7.3 has it.
-pub fn ml_kem_check_decapsulation_key<P: Algorithm>(dk: &[u8]) -> Result<(), Error> {
+pub fn ml_kem_check_decapsulation_key<P: MlKemSet>(dk: &[u8]) -> Result<(), Error> {
     // The key is copied whole, secret part included, so under DIT.
     let _entry = Entry::new_secret();
     let dk =
         P::DecapKeyBytes::from_slice(dk).ok_or_else(|| Error::from(KeyFormatError::WrongLength))?;
+    #[expect(
+        clippy::arithmetic_side_effects,
+        clippy::indexing_slicing,
+        reason = "K is 2, 3 or 4 and dk is 768 K + 96 bytes, so the bounds are small and in range"
+    )]
     let (ek, h) = dk.as_ref()[P::K * 384..P::K * 768 + 64].split_at(P::K * 384 + 32);
     let mut hash = Sha3_256Context::new();
     hash.update(ek);
@@ -122,13 +139,13 @@ pub fn ml_kem_check_decapsulation_key<P: Algorithm>(dk: &[u8]) -> Result<(), Err
     Ok(())
 }
 
-fn encapsulation_key<P: Algorithm>(ek: &[u8]) -> Result<EncapKey<P>, Error> {
+fn encapsulation_key<P: Params>(ek: &[u8]) -> Result<EncapKey<P>, Error> {
     let ek =
         P::EncapKeyBytes::from_slice(ek).ok_or_else(|| Error::from(KeyFormatError::WrongLength))?;
     EncapKey::from_bytes(&ek)
 }
 
-fn decapsulation_key<P: Algorithm>(dk: &[u8]) -> Result<DecapKey<P>, Error> {
+fn decapsulation_key<P: Params>(dk: &[u8]) -> Result<DecapKey<P>, Error> {
     let dk =
         P::DecapKeyBytes::from_slice(dk).ok_or_else(|| Error::from(KeyFormatError::WrongLength))?;
     DecapKey::from_bytes(&dk).ok_or_else(|| KeyFormatError::MismatchedPublicKey.into())

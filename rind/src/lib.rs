@@ -2,9 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0 OR ISC OR MIT-0
 #![doc = include_str!("../README.md")]
 #![allow(
-    clippy::new_without_default,
-    clippy::result_unit_err,
-    clippy::too_many_arguments
+    clippy::too_many_arguments,
+    reason = "assembly ports and protocol steps take their operands flat, as the specs and C sources do"
 )]
 #![forbid(unused_must_use)]
 #![warn(
@@ -34,6 +33,15 @@
 )]
 // Unit tests run on hosted targets and keep `std`'s prelude.
 #![cfg_attr(not(test), no_std)]
+// Library code never panics by accident: what can fail returns an error, and
+// what cannot states why it holds. Tests may panic (clippy.toml).
+#![warn(
+    clippy::allow_attributes_without_reason,
+    clippy::indexing_slicing,
+    clippy::panic,
+    clippy::unwrap_used
+)]
+#![cfg_attr(not(test), warn(clippy::arithmetic_side_effects))]
 
 extern crate alloc;
 
@@ -147,10 +155,19 @@ pub mod agreement {
     };
 }
 
-/// Key encapsulation: ML-KEM-512, ML-KEM-768, and ML-KEM-1024.
+/// Key encapsulation: ML-KEM-512, ML-KEM-768, ML-KEM-1024, and X-Wing.
 ///
-/// Each type names its parameter set, so a ciphertext of one set fails to
-/// compile against a key of another.
+/// Each type names its algorithm, so a ciphertext of one fails to compile
+/// against a key of another. [`XWing`](kem::XWing) is the hybrid of X25519
+/// and ML-KEM-768 that draft-connolly-cfrg-xwing-kem specifies (HPKE's
+/// MLKEM768-X25519, KEM 0x647A), and its keys work as ML-KEM's do, but for
+/// FIPS 203's expanded decapsulation key, which only ML-KEM has: its private
+/// key is its 32-byte seed alone.
+///
+/// X-Wing takes the draft's text on an all-zero X25519 secret, from an
+/// encapsulation key or a ciphertext whose X25519 half has a small order:
+/// the combiner hashes it as any other, and decapsulation cannot fail. The
+/// CFRG has not settled whether implementations should refuse it instead.
 ///
 /// ```
 /// # fn main() -> Result<(), rind::Error> {
@@ -185,8 +202,8 @@ pub mod agreement {
 /// ```
 pub mod kem {
     pub use crate::high::kem::{
-        Algorithm, Ciphertext, DecapsulationKey, DecapsulationKeyBytes, EncapsulationKey, MlKem512,
-        MlKem768, MlKem1024, Seed, SharedSecret,
+        Algorithm, Ciphertext, DecapsulationKey, DecapsulationKeyBytes, EncapsulationKey, Message,
+        MlKem, MlKem512, MlKem768, MlKem1024, Seed, SharedSecret, XWing,
     };
 }
 
@@ -573,8 +590,8 @@ pub mod ed25519 {
     pub use crate::high::signature::ed25519::{KeyPair, PublicKey, Seed, Signature};
 }
 
-/// ML-DSA signatures (FIPS 204): ML-DSA-44, ML-DSA-65, and ML-DSA-87, pure
-/// with the empty context.
+/// ML-DSA signatures (FIPS 204): ML-DSA-44, ML-DSA-65, and ML-DSA-87, pure,
+/// signed and verified under a context string of up to 255 bytes.
 ///
 /// The parameter set is a type, so a key of one set fails to compile where
 /// another's is expected, and a signature is a fixed-size array.
@@ -586,10 +603,10 @@ pub mod ed25519 {
 /// use rind::ml_dsa::{KeyPair, MlDsa65, PublicKey};
 ///
 /// let key_pair = KeyPair::<MlDsa65>::generate()?;
-/// let signature = key_pair.sign(b"hello")?;
+/// let signature = key_pair.sign(b"", b"hello")?;
 ///
 /// let public_key = PublicKey::<MlDsa65>::new(key_pair.public_key().as_ref())?;
-/// public_key.verify(b"hello", signature.as_ref())?;
+/// public_key.verify(b"", b"hello", signature.as_ref())?;
 /// # Ok(())
 /// # }
 /// ```
@@ -774,6 +791,81 @@ pub mod spake2plus {
     };
 }
 
+/// OPAQUE ([RFC 9807]): a password-authenticated key exchange in which the
+/// server never sees the password, in RFC 9807's two Argon2id
+/// configurations, over ristretto255 and over P-256.
+///
+/// A client registers by blinding its password with the server's OPRF and
+/// uploading a [`opaque::RegistrationRecord`]; each login then runs RFC
+/// 9807's three-message 3DH exchange, which gives both sides a
+/// [`opaque::SessionKey`] only if the client holds the credential its record
+/// binds, which a client may keep instead of the password, and gives the
+/// client an [`opaque::ExportKey`] for its own data. A stolen record together
+/// with the server's setup allows an offline guessing attack, each guess
+/// paced by Argon2id; a record alone does not, but it does let its holder
+/// tell the account exists. A [`opaque::ServerSetup`] answers an unknown
+/// account, given its [`opaque::ServerSetup::fake_record`],
+/// indistinguishably from a registered one, if the caller's lookup does not
+/// reveal whether the account exists (see [`opaque::ServerSetup::login`]). Each side's state is a
+/// type its next step consumes, so no step runs twice or out of order, but
+/// nothing stops a client from sending the same KE1 again, or from stopping
+/// after KE2 so that [`opaque::ServerLogin::finish`] never runs: rate-limit
+/// the attempts before sending a KE2, and count each as failed unless a valid
+/// KE3 arrives (RFC 9807 9.2).
+///
+/// Registration, unlike login, must run over a channel that authenticates
+/// the server and keeps the messages confidential and unaltered, such as
+/// TLS (RFC 9807 3.2): the record carries the masking key that hides
+/// whether an account exists, which an eavesdropper would otherwise learn
+/// (RFC 9807 10.10).
+///
+/// Each step that stretches the password runs Argon2id at 2 GiB, so this
+/// example is not run as a test.
+///
+/// ```no_run
+/// # fn main() -> Result<(), rind::Error> {
+/// use rind::opaque::{
+///     ClientLogin, ClientRegistration, Credential, RISTRETTO255_SHA512_ARGON2ID, ServerSetup,
+///     Session,
+/// };
+///
+/// let suite = &RISTRETTO255_SHA512_ARGON2ID;
+/// let server = ServerSetup::generate(suite)?;
+/// let session = Session::default();
+///
+/// // Registration, over TLS: the server stores the record under the
+/// // account's identifier.
+/// let (client, request) = ClientRegistration::start(suite, b"password")?;
+/// let response = server.register(&request, b"alice")?;
+/// let (record, _export_key) = client.finish(&response, &session)?;
+///
+/// // Login.
+/// let (client, ke1) = ClientLogin::start(suite, b"password")?;
+/// let credential = Credential {
+///     identifier: b"alice",
+///     record: &record,
+/// };
+/// let (server_login, ke2) = server.login(&ke1, &credential, &session)?;
+/// let (ke3, client_key, _export_key) = client.finish(&ke2, &session)?;
+/// let server_key = server_login.finish(&ke3)?;
+/// assert_eq!(client_key.as_ref(), server_key.as_ref());
+/// # Ok(())
+/// # }
+/// ```
+///
+/// [RFC 9807]: https://www.rfc-editor.org/rfc/rfc9807.html
+pub mod opaque {
+    #[cfg(fuzzing)]
+    #[doc(hidden)]
+    pub use super::high::opaque::fuzzing_suite;
+    pub use super::high::opaque::{
+        ClientLogin, ClientRegistration, Credential, ExportKey, Ke1, Ke2, Ke3,
+        P256_SHA256_ARGON2ID, RISTRETTO255_SHA512_ARGON2ID, RegistrationRecord,
+        RegistrationRequest, RegistrationResponse, ServerLogin, ServerSetup, Session, SessionKey,
+        SetupBytes, Suite,
+    };
+}
+
 /// Password-based key derivation with PBKDF2.
 ///
 /// A [`pbkdf2::Secret`] keys HMAC with a password once, then derives a key
@@ -913,6 +1005,8 @@ pub mod key_wrap {
 /// CPU support.
 pub mod cpu {
     pub use crate::low::cpu::{Dit, has_aes_hardware};
+    #[cfg(rind_cpu_disable)]
+    pub use crate::low::cpu::{Routines, routines};
 }
 
 /// Random bytes from the system's secure random source.

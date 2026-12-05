@@ -182,7 +182,7 @@ impl PrivateKey {
         let labels = Labels::kem(kem);
         let dkp_prk = labels.extract_prk(b"", b"dkp_prk", ikm);
         let mut bytes = [0u8; MAX_SCALAR_LEN];
-        let bytes = &mut bytes[..kem.scalar_len];
+        let bytes = bytes.get_mut(..kem.scalar_len).ok_or(Error::WrongLength)?;
         let Some(mask) = kem.candidate_mask else {
             labels.expand(&dkp_prk, b"sk", &[], bytes)?;
             return Self::from_scalar(kem, bytes);
@@ -193,7 +193,9 @@ impl PrivateKey {
         let mut result: Result<Self, Error> = Err(KeyFormatError::ScalarOutOfRange.into());
         for counter in 0..=255u8 {
             labels.expand(&dkp_prk, b"candidate", &[&[counter]], bytes)?;
-            bytes[0] &= mask;
+            if let Some(first) = bytes.first_mut() {
+                *first &= mask;
+            }
             result = Self::from_scalar(kem, bytes);
             if result.is_ok() {
                 break;
@@ -421,6 +423,8 @@ impl low::Zeroable for Sender {}
 
 impl Drop for Sender {
     fn drop(&mut self) {
+        // The key's own drop runs after this wipe, too late to free its heap.
+        self.sealing.key.release();
         low::zeroise_value(self);
     }
 }
@@ -488,6 +492,8 @@ impl low::Zeroable for Recipient {}
 
 impl Drop for Recipient {
     fn drop(&mut self) {
+        // The key's own drop runs after this wipe, too late to free its heap.
+        self.sealing.key.release();
         low::zeroise_value(self);
     }
 }
@@ -619,17 +625,21 @@ impl SharedSecret {
         let labels = Labels::kem(kem);
         let eae_prk = labels.extract_prk(b"", b"eae_prk", dh);
         let mut bytes = [0u8; MAX_HASH_LEN];
+        #[expect(
+            clippy::indexing_slicing,
+            reason = "every KDF's hash output is at most MAX_HASH_LEN = bytes.len()"
+        )]
+        let secret = &mut bytes[..kem.kdf.hash_len()];
         labels
-            .expand(
-                &eae_prk,
-                b"shared_secret",
-                &[enc, pk_rm],
-                &mut bytes[..kem.kdf.hash_len()],
-            )
+            .expand(&eae_prk, b"shared_secret", &[enc, pk_rm], secret)
             .expect("Nsecret is one hash output");
         Self { kem, bytes }
     }
 
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "every KDF's hash output is at most MAX_HASH_LEN = bytes.len()"
+    )]
     fn as_ref(&self) -> &[u8] {
         &self.bytes[..self.kem.kdf.hash_len()]
     }
@@ -645,6 +655,11 @@ struct KeySchedule {
 }
 
 impl KeySchedule {
+    #[expect(
+        clippy::arithmetic_side_effects,
+        clippy::indexing_slicing,
+        reason = "the parts are a byte and two hash outputs, at most 1 + 2 MAX_HASH_LEN = context.len()"
+    )]
     fn new(labels: &Labels, shared_secret: &SharedSecret, info: &[u8]) -> Self {
         const MODE_BASE: u8 = 0x00;
         let psk_id_hash = labels.extract(b"", b"psk_id_hash", b"");
@@ -662,12 +677,20 @@ impl KeySchedule {
         }
     }
 
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "new sets context_len to the bytes it wrote into context"
+    )]
     fn context(&self) -> &[u8] {
         &self.context[..self.context_len]
     }
 
     fn exporter(&self, labels: &Labels) -> Exporter {
         let mut secret = [0u8; MAX_HASH_LEN];
+        #[expect(
+            clippy::indexing_slicing,
+            reason = "every KDF's hash output is at most MAX_HASH_LEN = secret.len()"
+        )]
         let secret = &mut secret[..labels.kdf.hash_len()];
         labels
             .expand(&self.secret, b"exp", &[self.context()], secret)
@@ -685,6 +708,10 @@ fn schedule(suite: Suite, secret: &SharedSecret, info: &[u8]) -> (Sealing, Expor
     let schedule = KeySchedule::new(&labels, secret, info);
     let algorithm = suite.aead.algorithm;
     let mut key = [0u8; 32];
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "every AEAD's key is at most 32 bytes"
+    )]
     let key = &mut key[..algorithm.key_len()];
     let mut base_nonce = [0u8; NONCE_LEN];
     labels
@@ -741,6 +768,10 @@ impl Labels {
         }
     }
 
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "suite_id_len is 5 or 10, at most suite_id.len()"
+    )]
     fn suite_id(&self) -> &[u8] {
         &self.suite_id[..self.suite_id_len]
     }
@@ -763,7 +794,13 @@ impl Labels {
     }
 
     /// `LabeledExpand(prk, label, info, len(out))`, as [`labeled_expand`].
-    fn expand(&self, prk: &Prk, label: &[u8], info: &[&[u8]], out: &mut [u8]) -> Result<(), Error> {
+    fn expand<const I: usize>(
+        &self,
+        prk: &Prk,
+        label: &[u8],
+        info: &[&[u8]; I],
+        out: &mut [u8],
+    ) -> Result<(), Error> {
         labeled_expand(self.suite_id(), prk, label, info, out)
     }
 }
@@ -773,19 +810,23 @@ impl Labels {
 ///
 /// Fails with [`Error::WrongLength`], leaving `out` unchanged, past 255 hash
 /// outputs.
-fn labeled_expand(
+fn labeled_expand<const I: usize>(
     suite_id: &[u8],
     prk: &Prk,
     label: &[u8],
-    info: &[&[u8]],
+    info: &[&[u8]; I],
     out: &mut [u8],
 ) -> Result<(), Error> {
     let len = u16::try_from(out.len())
         .map_err(|_| Error::WrongLength)?
         .to_be_bytes();
+    // An unused part is empty, which adds nothing to the concatenation.
+    const { assert!(I <= 2) };
     let mut parts: [&[u8]; 6] = [&len, VERSION, suite_id, label, &[], &[]];
-    parts[4..4 + info.len()].copy_from_slice(info);
-    prk.fill(&parts[..4 + info.len()], out)
+    for (slot, part) in parts.iter_mut().skip(4).zip(info) {
+        *slot = part;
+    }
+    prk.fill(&parts, out)
 }
 
 const VERSION: &[u8] = b"HPKE-v1";
@@ -799,7 +840,7 @@ mod tests {
     use serde::Deserialize;
 
     use super::*;
-    use crate::test::Expected;
+    use crate::test::{Expected, wycheproof_groups};
 
     const KEMS: [&Kem; 4] = [
         &DHKEM_X25519_HKDF_SHA256,
@@ -855,6 +896,7 @@ mod tests {
         info: &[u8],
     ) -> Result<(EncapsulatedKey, Sender), Error> {
         let ephemeral = PrivateKey::derive(public_key.kem(), ikm_e)?;
+        let _entry = low::Entry::new_secret();
         let (enc, secret) = public_key.encapsulate(&ephemeral.key)?;
         Ok((enc, Sender::schedule(suite, &secret, info)))
     }
@@ -938,9 +980,13 @@ mod tests {
             let Some(aead) = aead(v.aead_id) else {
                 assert_eq!(v.aead_id, EXPORT_ONLY);
                 let ephemeral = PrivateKey::derive(kem, &v.ikm_e).unwrap();
-                let (enc, secret) = public_key.encapsulate(&ephemeral.key).unwrap();
+                let (enc, exporter) = {
+                    let _entry = low::Entry::new_secret();
+                    let (enc, secret) = public_key.encapsulate(&ephemeral.key).unwrap();
+                    (enc, Exporter::schedule(kdf, &secret, &v.info))
+                };
                 assert_eq!(enc.as_ref(), v.enc);
-                exports(&|c, out| Exporter::schedule(kdf, &secret, &v.info).export(c, out));
+                exports(&|c, out| exporter.export(c, out));
                 let recipient = Exporter::recipient(kdf, &loaded, &v.enc, &v.info).unwrap();
                 exports(&|c, out| recipient.export(c, out));
                 continue;
@@ -1179,16 +1225,22 @@ mod tests {
 
             let public_key = PublicKey::new(kem, &h(v.pk_rm)).unwrap();
             let ephemeral = PrivateKey::derive(kem, &ikm_e).unwrap();
-            let (sent, secret) = public_key.encapsulate(&ephemeral.key).unwrap();
+            let (sent, secret, received) = {
+                let _entry = low::Entry::new_secret();
+                let (sent, secret) = public_key.encapsulate(&ephemeral.key).unwrap();
+                (sent, secret, loaded.decapsulate(&enc).unwrap())
+            };
             assert_eq!(sent.as_ref(), enc, "{}", v.name);
             assert_eq!(public(secret.as_ref()), h(v.shared_secret), "{}", v.name);
-            let received = loaded.decapsulate(&enc).unwrap();
             assert_eq!(public(received.as_ref()), h(v.shared_secret), "{}", v.name);
             let Some(base_nonce) = v.base_nonce else {
                 continue;
             };
 
-            let mut sender = Sender::schedule(suite, &secret, &info);
+            let mut sender = {
+                let _entry = low::Entry::new_secret();
+                Sender::schedule(suite, &secret, &info)
+            };
             assert_eq!(
                 public(&sender.sealing.base_nonce),
                 h(base_nonce),
@@ -1225,7 +1277,10 @@ mod tests {
         assert_eq!(kem.id, DHKEM_P256_HKDF_SHA256.id);
         let ikm = hex::decode(v.ikm_r).unwrap();
         let labels = Labels::kem(kem);
-        let dkp_prk = labels.extract_prk(b"", b"dkp_prk", &ikm);
+        let dkp_prk = {
+            let _entry = low::Entry::new_secret();
+            labels.extract_prk(b"", b"dkp_prk", &ikm)
+        };
         let mut candidate = [0u8; 32];
         for (counter, wanted, in_range) in [
             (
@@ -1299,21 +1354,7 @@ mod tests {
 
     /// Each test of a Wycheproof HPKE file with its group's suite.
     fn wycheproof_hpke(name: &str) -> Vec<(Suite, WycheproofTest)> {
-        // `crate::test::wycheproof` reads tests alone; these need their
-        // group's suite.
-        let path = format!(
-            "{}/../thirdparty/vectors/wycheproof/testvectors_v1/{name}",
-            env!("CARGO_MANIFEST_DIR")
-        );
-        #[derive(Deserialize)]
-        struct TestFile {
-            #[serde(rename = "testGroups")]
-            groups: Vec<WycheproofGroup>,
-        }
-        let file: TestFile =
-            serde_json::from_reader(BufReader::new(File::open(&path).unwrap())).unwrap();
-        let tests: Vec<_> = file
-            .groups
+        let tests: Vec<_> = wycheproof_groups::<WycheproofGroup>(name)
             .into_iter()
             .flat_map(|group| {
                 let suite = Suite {
@@ -1509,8 +1550,11 @@ mod tests {
             let ephemeral = PrivateKey::generate(kem).unwrap();
             let enc = compressed(ephemeral.public_key().as_ref());
             let dh = ephemeral.key.agree(pk_rm.as_ref()).unwrap();
-            let secret = SharedSecret::new(kem, dh.as_ref(), &enc, pk_rm.as_ref());
-            let mut sender = Sender::schedule(suite, &secret, b"info");
+            let mut sender = {
+                let _entry = low::Entry::new_secret();
+                let secret = SharedSecret::new(kem, dh.as_ref(), &enc, pk_rm.as_ref());
+                Sender::schedule(suite, &secret, b"info")
+            };
             let mut sealed = b"message".to_vec();
             sender.seal_in_place_append_tag(b"", &mut sealed).unwrap();
 

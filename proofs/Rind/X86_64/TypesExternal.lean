@@ -1,6 +1,11 @@
 module
 public import Aeneas
 public import Rind.Core
+-- `FunsExternal` defines `der_to_fixed` as `Rind.Der`'s. Imported here, before
+-- this translation's types, since `@[discriminant]` names its instances
+-- outside any namespace, by the type's last component, and Lean numbers a
+-- name an import already holds, but not one two imports both define.
+public import Rind.Der.Funs
 public import Rind.X86_64.DigestAlgorithm
 public import Rind.X86_64.Simd
 @[expose] public section
@@ -33,6 +38,10 @@ opaque low.x86_64.p384_vg.MulBase : Type
 verification, which no proof here covers. -/
 opaque low.x86_64.p384_vg.Verify : Type
 
+/-- The token proving the CPU runs the AVX-IFMA re-encoding of
+pyca/verified-garbage's X25519 and Ed25519, which no proof here covers. -/
+opaque low.x86_64.curve25519_avx_ifma.Curve25519AvxIfma : Type
+
 /-- The token proving the CPU has BMI2 and ADX. -/
 opaque low.x86_64.cpu.HaveBmi2Adx : Type
 
@@ -50,9 +59,9 @@ opaque low.x86_64.cpu.HaveAvx2 : Type
 opaque low.x86_64.cpu.HaveSsse3 : Type
 opaque low.x86_64.cpu.HaveSse41 : Type
 
-/-- The token proving pyca/verified-garbage's AVX-512 IFMA ChaCha20-Poly1305
-runs here. -/
-opaque low.x86_64.cpu.HaveIfmaForVgChaCha20Poly1305 : Type
+/-- The token proving one of pyca/verified-garbage's one-pass
+ChaCha20-Poly1305 pairs, AVX-512 IFMA or AVX2, runs here. -/
+opaque low.x86_64.cpu.HaveVgChaCha20Poly1305 : Type
 
 /-- The tokens proving pyca/verified-garbage's ML-KEM-768 encapsulation, and
 its key generation and decapsulation, run here. -/
@@ -93,6 +102,11 @@ opaque low.x86_64.aes_nohw.NohwKey : Type
 opaque low.x86_64.ghash_ssse3_x86_64.Ssse3Table : Type
 opaque low.x86_64.ghash_nohw.NohwTable : Type
 opaque low.x86_64.aes_gcm_vaes.VaesKernel : Type
+
+/-- pyca/verified-garbage's AES-GCM key context, which a key on Zen 5 makes on
+its first long message, and the cell that holds it. -/
+opaque low.x86_64.aes_gcm_vg.LazyVgKey : Type
+opaque low.x86_64.aes_gcm_vg.VgKey : Type
 
 /-- A `&'static T` that a wiped value may hold, as `Rind.X86_64.Dispatch` models it:
 the `T`, since only the drop that wipes it leaves it `None`. -/

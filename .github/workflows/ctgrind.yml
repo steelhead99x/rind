@@ -173,7 +173,9 @@ jobs:
       - name: ctgrind tests
         run: nix develop .#ctgrind --command admin/ctgrind ${{ matrix.build == 'release' && '--release' || '' }}
         env:
-          RUSTFLAGS: --cfg rind_portable --cfg curve25519_dalek_backend="serial" --cfg rind_limb="${{ matrix.limb }}"
+          # `rind_no_sse2`: AES's integer words, which the architectures without
+          # SSE2 ship; the x86_64 backend's no-SSSE3 rows check the SSE2 words.
+          RUSTFLAGS: --cfg rind_portable --cfg rind_no_sse2 --cfg curve25519_dalek_backend="serial" --cfg rind_limb="${{ matrix.limb }}"
 
   # Valgrind runs no AVX-512, VAES, VPCLMULQDQ, or SHA instruction, so
   # `admin/ct-sde` compares Intel SDE traces of those paths for two secrets
@@ -186,7 +188,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        test: [rsa3072, rsa4096, crt_ifma_2048, crt_ifma512_2048, crt_ifma512_3072, crt_ifma_4096, crt_ifma512_4096, public_ifma, aes128_gcm, aes192_gcm, aes256_gcm, aes_gcm_vaes_avx2, hmac, chacha20, mlkem768, mlkem_prf_8x, expand_mask, x25519, ed25519, p256_ifma_ecdh]
+        test: [rsa3072, rsa4096, crt_ifma_2048, crt_ifma512_2048, crt_ifma512_3072, crt_ifma_4096, crt_ifma512_4096, public_ifma, aes128_gcm, aes192_gcm, aes256_gcm, aes_gcm_vaes_avx2, hmac, chacha20, expand_mask, x25519, ed25519, edwards25519_msm_avx2, p256_ifma_ecdh, argon2_avx512, keccak4x_vl, keccak8x]
         exclude: ${{ fromJSON(needs.select.outputs.exclude || '{}')['x86_64-sde'] || fromJSON('[]') }}
     runs-on: ubuntu-latest
     steps:
@@ -228,11 +230,13 @@ jobs:
           RIND_TEST_ARM_SHA3: 0
           RIND_TEST_ARM_SVE2: 0
 
-  # The arm64 runner executes 32-bit ARM natively, so an armhf valgrind checks
-  # the armv7 build without emulation. Its core has NEON and the crypto
+  # Most arm64 runners execute 32-bit ARM natively, so an armhf valgrind checks
+  # the armv7 build without emulation. Their core has NEON and the crypto
   # extension, but valgrind hides `AT_HWCAP2` from the program, so the NEON
   # code is checked here and the extension's by `armv7-qemu` (see
-  # `admin/ctgrind`).
+  # `admin/ctgrind`). A runner whose CPU lacks AArch32 fails the job first
+  # thing, as valgrind under qemu-arm would take days: see UPSTREAM.md, "Some
+  # GitHub arm64 runners lack AArch32".
   #
   # Release and debug builds, as `build` checks, each suite its own job.
   #
@@ -258,6 +262,13 @@ jobs:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 240
     steps:
+      - name: Check the CPU runs AArch32
+        run: |
+          if ! setarch linux32 true; then
+            echo "::error::this runner's CPU ($(lscpu | sed -n 's/^Model name: *//p' | head -n1)) lacks AArch32, so armhf valgrind cannot run: re-run the job. See UPSTREAM.md, \"Some GitHub arm64 runners lack AArch32\"."
+            exit 1
+          fi
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -274,10 +285,10 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y gcc-arm-linux-gnueabihf g++-arm-linux-gnueabihf libc6:armhf valgrind:armhf
 
-      # The dev shell's version, as a checksum-verified prebuilt.
-      - uses: taiki-e/install-action@ab49d3c64680143e184118bed66a46419fc15519 # v2.90.5
+      # A checksum-verified prebuilt, of the version sh/tool-pins.sh tracks.
+      - uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
         with:
-          tool: cargo-nextest@0.9.149
+          tool: cargo-nextest@0.9.152
 
       # A denial set to any value takes effect, so only the `no-neon` rows set
       # one.
@@ -378,7 +389,7 @@ jobs:
       - name: ct-binsec
         run: nix develop .#binsec --command admin/ct-binsec --timeout 480
         env:
-          RUSTFLAGS: ${{ matrix.backend == 'portable' && '--cfg rind_portable --cfg curve25519_dalek_backend="serial"' || '' }}
+          RUSTFLAGS: ${{ matrix.backend == 'portable' && '--cfg rind_portable --cfg rind_no_sse2 --cfg curve25519_dalek_backend="serial"' || '' }}
 
   # Consumers often build rind with LTO, which inlines it into their code and
   # reoptimizes it, or for size, where LLVM may pick a branch over a select
@@ -393,7 +404,7 @@ jobs:
   profile:
     name: profile (${{ matrix.profile }})
     needs: select
-    if: ${{ !cancelled() && github.event_name != 'pull_request' && (!inputs.jobs || contains(fromJSON(needs.select.outputs.jobs || '[]'), 'profile')) }}
+    if: ${{ !cancelled() && (!inputs.jobs || contains(fromJSON(needs.select.outputs.jobs || '[]'), 'profile')) }}
     strategy:
       fail-fast: false
       matrix:

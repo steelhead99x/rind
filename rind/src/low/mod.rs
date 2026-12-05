@@ -3,13 +3,11 @@
 
 /// Calls an `extern` assembly routine, through `abi`'s trampoline in tests,
 /// which checks it preserves what its ABI says it must.
-#[cfg(all(
-    test,
-    any(
-        rind_backend = "x86_64",
-        rind_backend = "aarch64",
-        rind_backend = "arm"
-    )
+#[cfg(test)]
+#[cfg(any(
+    rind_backend = "x86_64",
+    rind_backend = "aarch64",
+    rind_backend = "arm"
 ))]
 macro_rules! asm_call {
     (unsafe extern $abi:tt $f:tt($($arg:expr),* $(,)?)) => {
@@ -35,13 +33,7 @@ macro_rules! asm_call {
 /// sixteen and the eight working variables rotated one place from the round
 /// before, so they rename instead of moving. The portable SHA-256 and
 /// SHA-512 bodies use it.
-#[cfg(any(
-    test,
-    all(
-        rind_backend = "portable",
-        not(all(target_arch = "xtensa", target_os = "espidf"))
-    )
-))]
+#[cfg(any(test, all(rind_backend = "portable", not(rind_sha256_iram))))]
 macro_rules! sixteen {
     ($round:ident, $a:ident, $b:ident, $c:ident, $d:ident, $e:ident, $f:ident, $g:ident, $h:ident) => {
         $round!(0, $a, $b, $c, $d, $e, $f, $g, $h);
@@ -93,6 +85,9 @@ mod generic {
     pub(super) mod ct_copy;
     pub(super) mod ct_equal;
     pub(super) mod ctr;
+    // SLH-DSA's one-block SHAKE256 hashes, four or eight at once.
+    #[cfg(feature = "slh-dsa")]
+    pub(super) mod keccak4x;
     // Ed25519 verification's multi-scalar multiplication over s2n-bignum's
     // point routines. x86_64 dispatches it; aarch64 runs this one.
     #[cfg(any(rind_backend = "x86_64", rind_backend = "aarch64"))]
@@ -118,11 +113,15 @@ mod generic {
     pub(crate) use limb64 as limbs;
     // Every target's MD5: no CPU has instructions for it.
     pub(super) mod md5;
+    pub(super) mod naf;
     // ML-DSA arithmetic for the portable backend and x86_64 CPUs without
     // AVX2, and what s2n-bignum has no Neon routine for. aarch64 runs the
     // rest only in tests, to check its routines against.
     #[cfg(feature = "ml-dsa")]
-    #[cfg_attr(all(rind_backend = "aarch64", not(test)), allow(dead_code))]
+    #[cfg_attr(
+        all(rind_backend = "aarch64", not(test)),
+        allow(dead_code, reason = "aarch64 runs it only in tests")
+    )]
     pub(crate) mod mldsa_poly;
     pub(crate) mod mlkem;
     // pyca/verified-garbage's ML-KEM-768 where it does not run: aarch64's
@@ -137,6 +136,10 @@ mod generic {
     pub(crate) mod p384_vg;
     #[cfg(not(any(rind_backend = "x86_64", rind_backend = "aarch64")))]
     pub(crate) mod rsa_vg;
+    // pyca/verified-garbage's HMAC key setup where it does not run: every
+    // backend but x86_64.
+    #[cfg(not(rind_backend = "x86_64"))]
+    pub(crate) mod hmac_vg;
     // pyca/verified-garbage's PBKDF2 where it does not run: every backend
     // but aarch64's.
     #[cfg(not(rind_backend = "aarch64"))]
@@ -150,7 +153,7 @@ mod generic {
     #[cfg(any(
         all(
             rind_backend = "portable",
-            any(target_pointer_width = "32", rind_limb = "32")
+            any(target_pointer_width = "32", rind_limb = "32", rind_mul16)
         ),
         test
     ))]
@@ -162,7 +165,7 @@ mod generic {
         all(
             any(rind_mul16, rind_mul16_top, rind_mul16_soft),
             rind_backend = "portable",
-            any(target_pointer_width = "32", rind_limb = "32")
+            any(target_pointer_width = "32", rind_limb = "32", rind_mul16)
         ),
         test
     ))]
@@ -173,7 +176,8 @@ mod generic {
     // The portable backend's group orders, picked from by modulus.
     #[cfg(any(rind_backend = "arm", rind_backend = "portable"))]
     pub(crate) mod order;
-    // x86_64's separate-pass Poly1305 and the 64-bit portable backend's.
+    // x86_64's separate-pass Poly1305, around `x86_64::poly1305_sse2`'s
+    // lanes, and the 64-bit portable backend's.
     // aarch64 runs Poly1305 only in aws-lc's one-pass ChaCha20-Poly1305,
     // whose tests check it against this, and every backend's tests check
     // `poly1305_32` against it.
@@ -182,17 +186,17 @@ mod generic {
         all(
             rind_backend = "portable",
             target_pointer_width = "64",
-            not(rind_limb = "32")
+            not(any(rind_limb = "32", rind_mul16))
         ),
         test
     ))]
     pub(crate) mod poly1305;
     // The portable backend's Poly1305 on 32-bit targets, in 26-bit limbs,
-    // and on 64-bit ones forced to 32-bit limbs, so CI checks it on x86_64.
+    // and on 64-bit ones without a widening multiply or forced for tests.
     #[cfg(any(
         all(
             rind_backend = "portable",
-            any(target_pointer_width = "32", rind_limb = "32")
+            any(target_pointer_width = "32", rind_limb = "32", rind_mul16)
         ),
         test
     ))]
@@ -202,6 +206,8 @@ mod generic {
     // Where there is no compare-and-swap, and in tests to test it.
     #[cfg(any(not(target_has_atomic = "8"), test))]
     pub(super) mod reuse_cache_without_cas;
+    #[cfg(any(rind_no_cas_cache, test))]
+    pub(super) mod verification_table;
     // The portable backend's SHA-1 and SHA-256 (but ESP-IDF Xtensa's
     // SHA-256, in `portable::sha`), and both in armv7 and x86_64 tests to
     // check the assembly against.
@@ -211,10 +217,7 @@ mod generic {
     ))]
     pub(super) mod sha1;
     #[cfg(any(
-        all(
-            rind_backend = "portable",
-            not(all(target_arch = "xtensa", target_os = "espidf"))
-        ),
+        all(rind_backend = "portable", not(rind_sha256_iram)),
         all(test, any(rind_backend = "arm", rind_backend = "x86_64"))
     ))]
     pub(super) mod sha256;
@@ -271,7 +274,13 @@ mod entry;
 /// crate. The variable drops the dot from `sse4.1`, since shells drop
 /// variables whose names have one. A target without an OS has no variables.
 #[cfg(all(rind_std, any(debug_assertions, rind_cpu_disable)))]
-#[cfg_attr(any(rind_backend = "portable", rind_backend = "arm"), allow(dead_code))]
+#[cfg_attr(
+    any(rind_backend = "portable", rind_backend = "arm"),
+    allow(
+        dead_code,
+        reason = "the portable backend asks only on x86, and arm only on Linux and Android"
+    )
+)]
 pub(crate) fn cpu_denied(id: &str) -> bool {
     // Set is enough, whatever the value. Silent, since detection runs inside
     // any call, where the caller may hold stdout's lock or have closed it.
@@ -281,21 +290,39 @@ pub(crate) fn cpu_denied(id: &str) -> bool {
 /// Denies nothing, in a release build or without an OS. The portable backend
 /// asks only on x86, and arm only on Linux and Android.
 #[cfg(not(all(rind_std, any(debug_assertions, rind_cpu_disable))))]
-#[cfg_attr(any(rind_backend = "portable", rind_backend = "arm"), allow(dead_code))]
+#[cfg_attr(
+    any(rind_backend = "portable", rind_backend = "arm"),
+    allow(
+        dead_code,
+        reason = "the portable backend asks only on x86, and arm only on Linux and Android"
+    )
+)]
 #[inline(always)]
 pub(crate) fn cpu_denied(_id: &str) -> bool {
     false
 }
 
 /// Whether the build reads `RIND_CPU_DISABLE_*`: where `cpu_denied` can deny.
-#[cfg_attr(any(rind_backend = "portable", rind_backend = "arm"), allow(dead_code))]
+#[cfg_attr(
+    any(rind_backend = "portable", rind_backend = "arm"),
+    allow(
+        dead_code,
+        reason = "only the x86_64 and aarch64 backends pick kernels by CPU feature"
+    )
+)]
 pub(crate) const CPU_DENIABLE: bool = cfg!(all(rind_std, any(debug_assertions, rind_cpu_disable)));
 
 /// Whether the target enables every CPU feature in `wanted`, in a build that
 /// cannot deny one. Each is then on every CPU the binary runs on, so a check
 /// for them is true at compile time, and the linker drops the kernels for
 /// CPUs without them.
-#[cfg_attr(any(rind_backend = "portable", rind_backend = "arm"), allow(dead_code))]
+#[cfg_attr(
+    any(rind_backend = "portable", rind_backend = "arm"),
+    allow(
+        dead_code,
+        reason = "only the x86_64 and aarch64 backends pick kernels by CPU feature"
+    )
+)]
 #[inline(always)]
 pub(crate) const fn cpu_enabled(deniable: bool, enabled: u32, wanted: u32) -> bool {
     !deniable && wanted & !enabled == 0
@@ -318,39 +345,46 @@ mod mcdt;
 mod posint;
 
 pub(crate) use entry::Entry;
-#[cfg(not(rind_backend = "x86_64"))]
+#[cfg(not(any(rind_backend = "x86_64", rind_backend = "aarch64")))]
 pub(crate) use generic::argon2::Argon2Kernel;
 pub(crate) use generic::argon2::{Argon2Block, Argon2Memory};
 pub(crate) use generic::blockwise::{Blockwise, UpdateBlocks, pad, sha256_digest, split_tail};
 pub(crate) use generic::chacha20::{chacha20_block, hchacha20};
 pub(crate) use generic::ct_copy::{ct_copy, ct_select_i16};
 pub(crate) use generic::ct_equal::ct_equal;
-#[cfg(all(test, any(rind_backend = "arm", rind_backend = "portable")))]
+#[cfg(test)]
+#[cfg(any(rind_backend = "arm", rind_backend = "portable"))]
 pub(crate) use generic::ghash::gcm_model;
+#[cfg(feature = "slh-dsa")]
+pub(crate) use generic::keccak4x::{
+    sha3_keccak4x_shake256, sha3_keccak8x_available, sha3_keccak8x_shake256,
+};
 pub(crate) use generic::md5::md5_compress_blocks;
+pub(crate) use generic::naf::public_naf;
 #[cfg(any(rind_backend = "x86_64", all(rind_backend = "aarch64", test)))]
 pub(crate) use generic::poly1305;
 #[cfg(target_has_atomic = "8")]
 pub(crate) use generic::reuse_cache::ReuseCache;
 #[cfg(not(target_has_atomic = "8"))]
 pub(crate) use generic::reuse_cache_without_cas::ReuseCache;
+#[cfg(rind_no_cas_cache)]
+pub(crate) use generic::verification_table::VerificationTable;
 pub(crate) use generic::zeroise::{Zeroable, ZeroableRef, zeroise, zeroise_value};
 pub(crate) use mcdt::Mcdt;
 #[cfg(rind_backend = "portable")]
 pub(crate) use portable::poly1305;
 pub(crate) use posint::{ModExp, PosInt, SecretPosInt};
 
-#[cfg(all(test, any(rind_backend = "x86_64", rind_backend = "aarch64")))]
+#[cfg(test)]
+#[cfg(any(rind_backend = "x86_64", rind_backend = "aarch64"))]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests;
 
-#[cfg(all(
-    test,
-    any(
-        rind_backend = "x86_64",
-        rind_backend = "aarch64",
-        rind_backend = "arm"
-    )
+#[cfg(test)]
+#[cfg(any(
+    rind_backend = "x86_64",
+    rind_backend = "aarch64",
+    rind_backend = "arm"
 ))]
 #[cfg_attr(coverage_nightly, coverage(off))]
 pub(crate) mod abi;
@@ -359,7 +393,8 @@ pub(crate) mod abi;
 // pages on every target, so ctgrind builds leave it out, and Miri cannot run
 // the PROT_NONE mappings it faults on.
 // See UPSTREAM.md, "Valgrind on ARM does not fault guard pages".
-#[cfg(all(test, unix, not(feature = "__ctgrind"), not(miri)))]
+#[cfg(test)]
+#[cfg(all(unix, not(feature = "__ctgrind"), not(miri)))]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod guard_pages;
 
@@ -423,14 +458,20 @@ pub(crate) use portable::{
     ghash_nohw::NohwTable,
 };
 
-// Declared outside `cfg_if!`, which cargo-mutants cannot see into.
-// See UPSTREAM.md, "cargo-mutants cannot see into `cfg_if!`".
 #[cfg(rind_backend = "aarch64")]
 mod aarch64;
 #[cfg(rind_backend = "arm")]
 mod arm;
 #[cfg(rind_backend = "x86_64")]
 mod x86_64;
+
+/// The four-way AVX2 sampler can share a lane with keygen's noise or public-key hash.
+#[cfg(rind_backend = "x86_64")]
+pub(crate) fn mlkem_keygen_interleaves() -> bool {
+    use x86_64::cpu::{HaveAvx2, HaveAvx512Vl};
+
+    HaveAvx2::check().is_some() && HaveAvx512Vl::check().is_none()
+}
 
 cfg_if::cfg_if! {
     if #[cfg(rind_backend = "x86_64")] {
@@ -446,7 +487,10 @@ cfg_if::cfg_if! {
         pub(crate) use x86_64::aes_gcm;
         #[cfg(test)]
         pub(crate) use x86_64::ct_sde;
-        #[cfg(all(test, feature = "ml-dsa"))]
+        #[cfg(test)]
+        pub(crate) use x86_64::cpu::force_avx512_for_vg_mlkem;
+        #[cfg(test)]
+        #[cfg(feature = "ml-dsa")]
         pub(crate) use x86_64::cpu::HaveAvx512Vl;
         pub(crate) use x86_64::bignum_add::bignum_add;
         pub(crate) use x86_64::bignum_add_p25519::bignum_add_p25519;
@@ -503,6 +547,7 @@ cfg_if::cfg_if! {
         pub(crate) use x86_64::adx_mux::bignum_tomont_p384;
         pub(crate) use x86_64::adx_mux::curve25519_x25519;
         pub(crate) use x86_64::adx_mux::curve25519_x25519base;
+        pub(crate) use x86_64::curve25519_avx_ifma::Curve25519AvxIfma;
         pub(crate) use x86_64::curve25519_ifma::Curve25519Ifma;
         pub(crate) use x86_64::adx_mux::edwards25519_decode;
         pub(crate) use x86_64::adx_mux::edwards25519_epadd;
@@ -510,6 +555,9 @@ cfg_if::cfg_if! {
         pub(crate) use x86_64::adx_mux::edwards25519_pdouble;
         pub(crate) use x86_64::adx_mux::edwards25519_scalarmulbase;
         pub(crate) use x86_64::adx_mux::edwards25519_msm;
+        pub(crate) use x86_64::adx_mux::edwards25519_mul_avx2;
+        #[cfg(test)]
+        pub(crate) use x86_64::adx_mux::edwards25519_mul_avx2_any;
         pub(crate) use x86_64::ghash;
         #[cfg(feature = "ml-dsa")]
         pub(crate) use x86_64::mldsa::{
@@ -522,6 +570,7 @@ cfg_if::cfg_if! {
         pub(crate) use x86_64::mlkem768_vg;
         pub(crate) use x86_64::p256_vg;
         pub(crate) use generic::pbkdf2_vg;
+        pub(crate) use x86_64::hmac_vg;
         pub(crate) use x86_64::p384_vg;
         pub(crate) use x86_64::rsa_vg;
         pub(crate) use x86_64::mlkem::{
@@ -548,7 +597,6 @@ cfg_if::cfg_if! {
         pub(crate) use x86_64::rsaz_avx512::{Operands, RsazAvx512};
         pub(crate) use x86_64::rsa_ifma::{IfmaCrt, RsaIfma};
         pub(crate) use x86_64::mlkem_sample_poly_ntt_8x::mlkem_sample_poly_ntt_8x;
-        pub(crate) use x86_64::mlkem_shake256_8x::mlkem_shake256_8x;
 
         pub(crate) use x86_64::adx_mux::p256_montjadd;
         pub(crate) use x86_64::adx_mux::p256_montjdouble;
@@ -577,6 +625,7 @@ cfg_if::cfg_if! {
         pub(in crate::low) use aarch64::cpu::{enter_cpu_state, zero_bytes, ct_compare_bytes, ct_compare_16, leave_cpu_state};
         #[cfg(all(rind_dit, debug_assertions))]
         pub(in crate::low) use aarch64::cpu::dit_on;
+        pub(crate) use aarch64::argon2::Argon2Kernel;
         #[cfg(rind_fips)]
         pub(crate) use aarch64::cpu::missing_cpu_feature;
         pub(crate) use aarch64::aes::{AesDecKey, AesKey};
@@ -586,6 +635,8 @@ cfg_if::cfg_if! {
         #[cfg(test)]
         pub(crate) use aarch64::ct_qemu;
         pub(crate) use aarch64::aes_gcm;
+        #[cfg(test)]
+        pub(crate) use aarch64::ghash_neon_armv8;
         pub(crate) use aarch64::bignum_add::bignum_add;
         pub(crate) use aarch64::bignum_add_p25519::bignum_add_p25519;
         pub(crate) use aarch64::bignum_add_p256::bignum_add_p256;
@@ -638,6 +689,7 @@ cfg_if::cfg_if! {
         pub(crate) use aarch64::bignum_tomont_p384::bignum_tomont_p384;
         pub(crate) use aarch64::wide_mux::curve25519_x25519;
         pub(crate) use aarch64::wide_mux::curve25519_x25519base;
+        pub(crate) use aarch64::curve25519_avx_ifma::Curve25519AvxIfma;
         pub(crate) use aarch64::curve25519_ifma::Curve25519Ifma;
         pub(crate) use aarch64::wide_mux::edwards25519_decode;
         pub(crate) use aarch64::wide_mux::edwards25519_epadd;
@@ -656,6 +708,7 @@ cfg_if::cfg_if! {
         pub(crate) use aarch64::mlkem768_vg;
         pub(crate) use aarch64::p256_vg;
         pub(crate) use aarch64::pbkdf2_vg;
+        pub(crate) use generic::hmac_vg;
         pub(crate) use aarch64::p384_vg;
         pub(crate) use aarch64::rsa_vg;
         pub(crate) use aarch64::mlkem::{
@@ -729,6 +782,7 @@ cfg_if::cfg_if! {
         pub(crate) use generic::p256_vg;
         pub(crate) use generic::p384_vg;
         pub(crate) use generic::pbkdf2_vg;
+        pub(crate) use generic::hmac_vg;
         pub(crate) use generic::rsa_vg;
         #[cfg(feature = "slh-dsa")]
         pub(crate) use generic::sha256x8::sha256_finish_x8;
@@ -752,6 +806,7 @@ cfg_if::cfg_if! {
         pub(crate) use generic::p256_vg;
         pub(crate) use generic::p384_vg;
         pub(crate) use generic::pbkdf2_vg;
+        pub(crate) use generic::hmac_vg;
         pub(crate) use generic::rsa_vg;
         #[cfg(feature = "slh-dsa")]
         pub(crate) use generic::sha256x8::sha256_finish_x8;

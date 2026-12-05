@@ -123,7 +123,7 @@ export const title = "Verified code, by CPU";
 export const intro = [
 	`Each operation the [benchmarks](${benchmarksMd}) time, for each library, on each benchmark host. A ✓ links the published formal proof that covers it there; every other cell says why it has none.`,
 	rule,
-	`A proof can be limited to an OS, where the bytes it checks are those of one OS's build: "Linux only" marks a ✓ that holds on that CPU under Linux and not under macOS, whose build [nothing checks yet](${repoUrl}/blob/main/quest/m4/verified/apple-bytes.md). rind's proofs trust the tools and specifications its [trust base](${trustBase}) lists. The proofs come from [\`benchmarks/verified.toml\`](${verifiedToml}), and a proof that lands there shows here on the next build.`,
+	`A proof can be limited to an OS, where the bytes it checks are those of one OS's build: "Linux only" marks a ✓ that holds on that CPU under Linux and not under macOS, where [\`admin/apple-bytes\`](${repoUrl}/blob/main/admin/apple-bytes) finds that build's bytes differ from Linux's or depend on its layout. rind's proofs trust the tools and specifications its [trust base](${trustBase}) lists. The proofs come from [\`benchmarks/verified.toml\`](${verifiedToml}), and a proof that lands there shows here on the next build.`,
 ];
 export const legend: [string, string][] = [
 	["✓ 7", "a proof covers the operation on this host: the seventh under Proofs, below"],

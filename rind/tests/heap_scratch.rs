@@ -314,6 +314,11 @@ fn rsa_generate() {
     use rind::rsa::KeyPair as RsaKeyPair;
     use rind::rsa::KeySize;
     if std::env::var_os("SLOW_TESTS").is_none() {
+        std::io::Write::write_all(
+            &mut std::io::stdout(),
+            b"skipped: rsa_generate: needs SLOW_TESTS\n",
+        )
+        .unwrap();
         return;
     }
     // Under wasmtime, where `just wasm` sets SLOW_TESTS, the portable
@@ -437,7 +442,7 @@ fn ml_dsa_set<P: rind::ml_dsa::ParameterSet>() {
     // Signing is hedged, so even under one key its randomness varies: every
     // block it frees must be wiped.
     for key in &keys {
-        assert_zeroed("ML-DSA signing", || key.sign(b"message").unwrap());
+        assert_zeroed("ML-DSA signing", || key.sign(b"", b"message").unwrap());
     }
 }
 
@@ -651,7 +656,7 @@ fn spake2plus() {
 
 #[test]
 fn mlkem() {
-    use rind::kem::{Algorithm, DecapsulationKey, MlKem512, MlKem768, MlKem1024};
+    use rind::kem::{Algorithm, DecapsulationKey, MlKem512, MlKem768, MlKem1024, XWing};
     fn check<A: Algorithm>() {
         assert_zeroed("ML-KEM key generation", || {
             DecapsulationKey::<A>::generate().unwrap()
@@ -668,6 +673,7 @@ fn mlkem() {
     check::<MlKem512>();
     check::<MlKem768>();
     check::<MlKem1024>();
+    check::<XWing>();
 }
 
 #[test]

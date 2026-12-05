@@ -14,7 +14,7 @@
 //! The large-data hash tests hash 15 GiB per hash, so they run only with
 //! `SLOW_TESTS` set.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -134,7 +134,7 @@ fn cpu_paths(runner: bool) -> Vec<Vec<&'static str>> {
                 "avx512vbmi",
                 "avx512vbmi2",
             ],
-            &["vaes", "vpclmulqdq", "sha", "intel"],
+            &["vaes", "vpclmulqdq", "sha", "sha512", "avxifma", "intel"],
         ],
         |feature| match feature {
             "avx512f" => std::arch::is_x86_feature_detected!("avx512f"),
@@ -147,6 +147,8 @@ fn cpu_paths(runner: bool) -> Vec<Vec<&'static str>> {
             "vaes" => std::arch::is_x86_feature_detected!("vaes"),
             "vpclmulqdq" => std::arch::is_x86_feature_detected!("vpclmulqdq"),
             "sha" => std::arch::is_x86_feature_detected!("sha"),
+            "sha512" => std::arch::is_x86_feature_detected!("sha512"),
+            "avxifma" => std::arch::is_x86_feature_detected!("avxifma"),
             // The vendor picks some paths, as an AMD CPU takes the other.
             "intel" => {
                 // SAFETY: every x86_64 CPU has `cpuid`.
@@ -419,6 +421,13 @@ fn read(path: &str) -> Value {
 fn sets() -> Vec<Set> {
     let mut sets = Vec::new();
     let slow = std::env::var_os("SLOW_TESTS").is_some();
+    if !slow {
+        std::io::Write::write_all(
+            &mut std::io::stdout(),
+            b"skipped: every_cpu_path_answers_every_set: the SHA large-message tests, which need SLOW_TESTS\n",
+        )
+        .unwrap();
+    }
     for name in [
         "SHA2-256-1.0",
         "SHA2-384-1.0",
@@ -1092,6 +1101,55 @@ fn wycheproof(name: &str) -> Value {
     ))
 }
 
+/// A Wycheproof file's tests, each kept for a set or skipped for a reason,
+/// which fails on drop unless they are its `numberOfTests`.
+struct Tally {
+    file: &'static str,
+    tests: u64,
+    kept: u64,
+    skipped: BTreeMap<&'static str, u64>,
+}
+
+impl Tally {
+    fn new(file: &'static str, json: &Value) -> Self {
+        Self {
+            file,
+            tests: id(json, "numberOfTests"),
+            kept: 0,
+            skipped: BTreeMap::new(),
+        }
+    }
+
+    fn keep(&mut self, tests: usize) {
+        self.kept += tests as u64;
+    }
+
+    fn skip(&mut self, tests: usize, why: &'static str) {
+        if tests == 0 {
+            return;
+        }
+        *self.skipped.entry(why).or_default() += tests as u64;
+    }
+}
+
+impl Drop for Tally {
+    fn drop(&mut self) {
+        println!(
+            "{}: kept {}, skipped {:?}",
+            self.file, self.kept, self.skipped
+        );
+        if std::thread::panicking() {
+            return;
+        }
+        assert_eq!(
+            self.kept + self.skipped.values().sum::<u64>(),
+            self.tests,
+            "{}: counted the wrong number of tests",
+            self.file
+        );
+    }
+}
+
 /// PBKDF2 from Wycheproof's vectors that SP 800-132's bounds, which the
 /// module enforces, admit: passwords of 14 bytes or more, salts of 16 or
 /// more, keys of 14 or more, and at least 1000 iterations.
@@ -1104,7 +1162,9 @@ fn pbkdf() -> Set {
         ("pbkdf2_hmacsha512_test", "SHA2-512"),
     ] {
         let mut kept = Vec::new();
-        for test in wycheproof(file)["testGroups"]
+        let json = wycheproof(file);
+        let mut tally = Tally::new(file, &json);
+        for test in json["testGroups"]
             .as_array()
             .unwrap()
             .iter()
@@ -1116,11 +1176,18 @@ fn pbkdf() -> Set {
             let admitted = password.len() >= 14 && salt.len() >= 16 && dk.len() >= 14;
             // ACVP carries the password as text.
             let Ok(password) = String::from_utf8(password) else {
+                tally.skip(1, "a password that is not UTF-8");
                 continue;
             };
-            if test["result"] != "valid" || !admitted || iterations < 1000 {
+            if test["result"] != "valid" {
+                tally.skip(1, "not valid");
                 continue;
             }
+            if !admitted || iterations < 1000 {
+                tally.skip(1, "outside SP 800-132's bounds");
+                continue;
+            }
+            tally.keep(1);
             kept.push(json!({
                 "tcId": groups.len() as u64 * 1000 + id(test, "tcId"),
                 "keyLen": dk.len() * 8,
@@ -1163,10 +1230,16 @@ fn rsa_sig_ver() -> Vec<Set> {
                    scheme: &str,
                    hash: &str,
                    key: &Value,
-                   tests: Vec<(Vec<u8>, Vec<u8>, bool)>| {
-        if key["publicExponent"] != "010001" || tests.is_empty() {
+                   tests: Vec<(Vec<u8>, Vec<u8>, bool)>,
+                   tally: &mut Tally| {
+        if key["publicExponent"] != "010001" {
+            tally.skip(tests.len(), "an exponent other than 65537");
             return;
         }
+        if tests.is_empty() {
+            return;
+        }
+        tally.keep(tests.len());
         let n = hex(&key["modulus"]);
         let n = &n[n.iter().position(|&b| b != 0).unwrap()..];
         let tests: Vec<Value> = tests
@@ -1226,11 +1299,16 @@ fn rsa_sig_ver() -> Vec<Set> {
         } else {
             "pkcs1v1.5"
         };
-        for group in wycheproof(file)["testGroups"].as_array().unwrap() {
+        let json = wycheproof(file);
+        let mut tally = Tally::new(file, &json);
+        for group in json["testGroups"].as_array().unwrap() {
             let hash = acvp_hash(group["sha"].as_str().unwrap()).unwrap();
-            let tests = tests(group)
+            let (acceptable, tests): (Vec<_>, Vec<_>) = tests(group)
                 .iter()
-                .filter(|test| test["result"] != "acceptable")
+                .partition(|test| test["result"] == "acceptable");
+            tally.skip(acceptable.len(), "acceptable");
+            let tests = tests
+                .into_iter()
                 .map(|test| {
                     (
                         hex(&test["msg"]),
@@ -1239,7 +1317,14 @@ fn rsa_sig_ver() -> Vec<Set> {
                     )
                 })
                 .collect();
-            add(&mut current, scheme, hash, &group["publicKey"], tests);
+            add(
+                &mut current,
+                scheme,
+                hash,
+                &group["publicKey"],
+                tests,
+                &mut tally,
+            );
         }
     }
     for file in [
@@ -1248,7 +1333,9 @@ fn rsa_sig_ver() -> Vec<Set> {
         "rsa_pkcs1_3072_sig_gen_test",
         "rsa_pkcs1_4096_sig_gen_test",
     ] {
-        for group in wycheproof(file)["testGroups"].as_array().unwrap() {
+        let json = wycheproof(file);
+        let mut tally = Tally::new(file, &json);
+        for group in json["testGroups"].as_array().unwrap() {
             let sha = group["sha"].as_str().unwrap();
             let legacy_hash = if file.contains("_1024_") {
                 ["SHA-1", "SHA-256", "SHA-512"].contains(&sha)
@@ -1256,13 +1343,17 @@ fn rsa_sig_ver() -> Vec<Set> {
                 sha == "SHA-1"
             };
             if !legacy_hash {
+                tally.skip(tests(group).len(), "not a legacy hash");
                 continue;
             }
-            let tests = tests(group)
+            // Wycheproof finds the others weak, as "acceptable", but each
+            // signs its message.
+            let (invalid, tests): (Vec<_>, Vec<_>) = tests(group)
                 .iter()
-                // Wycheproof finds these weak, as "acceptable", but each
-                // signs its message.
-                .filter(|test| test["result"] != "invalid")
+                .partition(|test| test["result"] == "invalid");
+            tally.skip(invalid.len(), "invalid");
+            let tests = tests
+                .into_iter()
                 .enumerate()
                 .map(|(i, test)| {
                     let mut signature = hex(&test["sig"]);
@@ -1280,6 +1371,7 @@ fn rsa_sig_ver() -> Vec<Set> {
                 acvp_hash(sha).unwrap(),
                 &group["privateKey"],
                 tests,
+                &mut tally,
             );
         }
     }

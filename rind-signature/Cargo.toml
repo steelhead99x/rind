@@ -1,0 +1,89 @@
+[package]
+name = "rind-signature"
+version = "3.0.0"
+edition = "2024"
+repository = "https://github.com/kixel-ai/rind"
+homepage = "https://rind.kixel.ai"
+license = "Apache-2.0 OR ISC OR MIT-0"
+description = "RustCrypto's signature 3 traits on rind"
+categories = ["cryptography"]
+rust-version.workspace = true
+readme = "README.md"
+
+# One feature per RustCrypto crate this stands in for, each named after it and
+# all on by default, so a build that wants only some, such as a no_std one
+# without RSA, leaves the rest's dependencies out.
+[features]
+default = ["ed25519", "p256", "p384", "p521", "ml-dsa", "rsa"]
+ed25519 = ["dep:ed25519", "dep:crypto-common"]
+p256 = ["dep:p256", "dep:ecdsa"]
+p384 = ["dep:p384", "dep:ecdsa"]
+p521 = ["dep:p521", "dep:ecdsa"]
+ml-dsa = ["dep:ml-dsa", "rind/ml-dsa"]
+rsa = ["dep:rsa", "dep:rind-digest", "dep:zeroize"]
+
+[dependencies]
+rind = { version = "0.4.0", path = "../rind", default-features = false }
+signature = { version = "3.0.0", default-features = false }
+ed25519 = { version = "3", default-features = false, optional = true }
+ecdsa = { version = "0.17", default-features = false, features = ["der"], optional = true }
+p256 = { version = "0.14", default-features = false, features = ["ecdsa-core"], optional = true }
+p384 = { version = "0.14", default-features = false, features = ["ecdsa-core"], optional = true }
+p521 = { version = "0.14", default-features = false, features = ["ecdsa-core"], optional = true }
+# `rand_core` for `Generate`, as ml-dsa's default `getrandom` turns it on.
+ml-dsa = { version = "0.1.2", default-features = false, features = ["rand_core"], optional = true }
+# The key traits Ed25519's signing key implements, as ed25519-dalek's does.
+crypto-common = { version = "0.2.2", default-features = false, features = ["rand_core"], optional = true }
+rsa = { version = "0.10", default-features = false, features = ["encoding", "pkcs1v15"], optional = true }
+# RSA's key types are generic over a hash, which this crate names with rind-digest's.
+rind-digest = { version = "0.11.0", path = "../rind-digest", default-features = false, optional = true }
+# Wipes the private integers an `rsa` key is read into rind through.
+zeroize = { version = "1", default-features = false, features = ["alloc"], optional = true }
+
+[dev-dependencies]
+sha2 = "0.11"
+# With its `oid` feature, which `rsa`'s own keys need of a hash.
+rind-digest = { path = "../rind-digest" }
+# `getrandom` for `Generate::generate` and its system RNG.
+crypto-common = { version = "0.2.2", features = ["getrandom"] }
+ed25519-dalek = "3"
+rsa = { version = "0.10", features = ["encoding", "pkcs1v15"] }
+p256 = { version = "0.14", features = ["ecdsa"] }
+p384 = { version = "0.14", features = ["ecdsa"] }
+p521 = { version = "0.14", features = ["ecdsa"] }
+# Requests reach valgrind only once `rind/__ctgrind` turns on crabgrind's default
+# features, as `admin/ctgrind` does; otherwise they build as no-ops.
+crabgrind = { version = "0.4", default-features = false }
+
+# Tests that span the modules build only with all of them.
+[[test]]
+name = "surface"
+required-features = ["ed25519", "p256", "p384", "p521", "ml-dsa", "rsa"]
+
+[[test]]
+name = "upstream"
+required-features = ["ed25519", "p256", "p384", "p521", "ml-dsa", "rsa"]
+
+[[test]]
+name = "zeroing"
+required-features = ["ed25519", "p256", "p384", "p521", "ml-dsa", "rsa"]
+
+[[test]]
+name = "ctgrind"
+required-features = ["ed25519", "p256", "p384", "p521", "ml-dsa", "rsa"]
+
+[[test]]
+name = "ed25519"
+required-features = ["ed25519"]
+
+[[test]]
+name = "ecdsa"
+required-features = ["p256", "p384", "p521"]
+
+[[test]]
+name = "ml_dsa"
+required-features = ["ml-dsa"]
+
+[[test]]
+name = "rsa"
+required-features = ["rsa"]

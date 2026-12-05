@@ -96,6 +96,10 @@ impl RsaScheme {
     /// The smallest modulus whose PSS encoding fits the salt, if over
     /// `min_bits`: RFC 8017 section 9.1.1 needs `ceil((bits - 1) / 8)`
     /// bytes for the hash, the salt, and two more.
+    #[expect(
+        clippy::arithmetic_side_effects,
+        reason = "a hash is at most 64 bytes and a salt at most 2^16 - 1, so fits stays under 2^20"
+    )]
     const fn min_bits(self, min_bits: usize) -> usize {
         let salt = match self.padding {
             RsaPadding::Pkcs1 => return min_bits,
@@ -490,6 +494,7 @@ theorem rsa_pss_sha256_verify_spec (h : Runs) (hb : Sha256Blocks) (pk : high.sig
     signature message hm
   simpa [pssSaltLen] using this
 
+-- BEGIN x86_64
 /-- A 2048-bit modulus fills 32 words, whose Montgomery products rind runs
 on s2n-bignum's proven routines on a CPU with BMI2 and ADX. -/
 theorem rsa2048_mont_products (o : Option low.x86_64.cpu.HaveBmi2Adx)
@@ -497,5 +502,6 @@ theorem rsa2048_mont_products (o : Option low.x86_64.cpu.HaveBmi2Adx)
     MontProducts ((N.size + 63) / 64) := by
   rw [hN]
   exact karatsuba_products o hcheck hsome (Or.inr rfl)
+-- END x86_64
 
 end rind.x86_64
