@@ -266,6 +266,10 @@ module gh '^(\.github/|sh/(alert|attest-existing-crate|cargo-publish|crate-prove
 # nixpkgs' just fails here until the action follows.
 module toolpins '^(\.github/(workflows|actions)/|flake\.lock$|sh/tool-pins\.sh$)' \
     tools='jq nix' pr
+# sh/package-preflight.sh against a fixture workspace, offline: the crate set
+# it reads from .release-plz.toml, and the whole-batch verification.
+module preflight '^(sh/(test-)?package-preflight\.sh|\.release-plz\.toml)$' \
+    tools='cargo git python3' check
 module shell '' \
     tools='shellcheck' check
 # The check above that Cargo's fmt and clippy are the shell's toolchain.
@@ -896,6 +900,7 @@ step() {
             run sh/select-jobs.sh --check
             ;;
         check:toolpins) run sh/tool-pins.sh ;;
+        check:preflight) run bash sh/test-package-preflight.sh ;;
         check:shell)
             files 'sh/*.sh' 'admin/hw/*.sh'
             run xargs -0 shellcheck <"$listed"
