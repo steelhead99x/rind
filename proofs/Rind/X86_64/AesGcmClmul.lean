@@ -322,6 +322,7 @@ theorem aes_gcm_encrypt_by8 (he : ∃ e, low.entry.Entry.new_secret = ok e) (alg
     apply WP.spec_bind (tagged_seal_spec hk alg kw hhk t ht gh hgt nonce aad inout (by omega))
     rintro ⟨tg, out⟩ ⟨hl', h⟩
     step*
+    simp_all [Std.Array.from_slice]
 
 /-- `AesGcm::decrypt` on a by8 table where `open` declines Vale's routine:
 refused as `encrypt` is, the buffer left as it was; otherwise it succeeds
