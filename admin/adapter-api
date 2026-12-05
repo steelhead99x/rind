@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 
 # Usage: admin/adapter-api [ADAPTER...]
+#        admin/adapter-api --removed BASELINE ADAPTER
 #
 # Diffs each rind-<consumer> adapter's public API against the provider its
 # upstream ships, at the upstream version Cargo.lock resolves, and fails on
@@ -41,6 +42,13 @@
 # including one an upstream feature the adapter lacks turns on, as rustls's
 # `brotli` does `std`; a feature the adapter declares implies only what its
 # own table says.
+#
+# `--removed` instead checks a parity fix (sh/semver-release.sh): each item
+# or impl ADAPTER's source at BASELINE, such as an unpacked crates.io release,
+# offers that the workspace's no longer does must be absent from upstream, in
+# every feature combination the comparison builds, each side with the features
+# its own manifest declares. `omitted` and `items` play no part, since an item
+# they hide is still upstream's (admin/adapter-api-test).
 #
 # rind-object-store and rind-rand-core are excluded: object_store defines a
 # provider trait, and rand_core RNG traits, and neither ships a provider whose
@@ -849,6 +857,76 @@ def compare(adapter, cfg, mirror, adapter_features, upstream_features, label, de
     return diffs
 
 
+def removed(adapter, cfg, mirror, upstream_features, label, default, features, baseline):
+    """The removals `removal_report` finds between the adapter at `baseline` and the workspace's."""
+    crate = cfg["crate"]
+    version = locked_version(crate)
+    up_features = sorted(set(cfg.get("features", [])) | set(features))
+    upstream_dir = probe(
+        f"{adapter['name']}-{label}-upstream",
+        {crate: {"version": f"={version}", "default-features": default, "features": up_features}},
+    )
+    # Each side turns on only the features its own manifest declares: a
+    # feature a release adds or drops exists on one side alone.
+    declared = {
+        "adapter": set(adapter["features"]),
+        "baseline": declared_features(baseline),
+    }
+    docs = {}
+    for side, path in (("adapter", Path(adapter["manifest_path"]).parent), ("baseline", baseline)):
+        deps = {
+            adapter["name"]: {
+                "path": str(path),
+                "default-features": default,
+                "features": side_features(declared[side], upstream_features, up_features, default),
+            }
+        }
+        if mirror:
+            deps[crate] = {"version": f"={version}", "default-features": default, "features": up_features}
+        docs[side] = rustdoc(probe(f"{adapter['name']}-{label}-{side}", deps), adapter["name"])
+    return removal_report(docs["baseline"], docs["adapter"], rustdoc(upstream_dir, crate), cfg)
+
+
+def declared_features(path):
+    """The features the package at `path` declares, an optional dependency's implicit one included."""
+    # A package inside a workspace, such as an old checkout's, comes with
+    # every member's metadata.
+    manifest = (path / "Cargo.toml").resolve()
+    packages = cargo_metadata("--no-deps", "--manifest-path", str(manifest))["packages"]
+    matches = [p for p in packages if Path(p["manifest_path"]).resolve() == manifest]
+    if len(matches) != 1:
+        sys.exit(f"error: cargo metadata lists no package at {manifest}")
+    return set(matches[0]["features"])
+
+
+def side_features(declared, upstream_features, up_features, default):
+    """The features of one adapter version's probe: those the upstream ones imply that it declares."""
+    return sorted(f for f in implied(upstream_features, up_features, default, declared | {"default"}) if f in declared)
+
+
+def removal_report(baseline_doc, adapter_doc, upstream_doc, cfg):
+    """Each (path, signature) the baseline offers, the adapter dropped, and upstream still has.
+
+    Upstream's API is built without `omitted`, which would render the types
+    it names as `$private` and so hide a removal whose signature names one. A
+    named item the adapter dropped whole is upstream's when upstream has an
+    item of the same kind at its path, whatever its signature; impls, and a
+    path the adapter still offers, match by signature.
+    """
+    module = [m for m in cfg.get("module", "").split("::") if m]
+    base = Api(baseline_doc, [], None).resolved()
+    ours = Api(adapter_doc, [], None).resolved()
+    theirs = Api(upstream_doc, module, None).resolved()
+    kind = lambda sig: sig.split(" ", 1)[0]
+    out = []
+    for path, sigs in sorted(base.items()):
+        upstream = theirs.get(path, set())
+        lost = sigs - ours.get(path, set())
+        named = {kind(sig) for sig in lost if kind(sig) != "impl"} if path not in ours else set()
+        out += [(path, sig) for sig in sorted(upstream) if sig in lost or kind(sig) in named]
+    return out
+
+
 def implied(table, features, default, own):
     """`features`, with `default` if set, and every feature they turn on in `table` through features not in `own`."""
     out, todo = set(), list(features) + (["default"] if default else [])
@@ -870,7 +948,14 @@ def covers(pattern, path):
 
 
 def main():
-    wanted = set(sys.argv[1:])
+    args = sys.argv[1:]
+    baseline = None
+    if args[:1] == ["--removed"]:
+        if len(args) != 3:
+            sys.exit("usage: admin/adapter-api --removed BASELINE ADAPTER")
+        baseline = Path(args[1]).resolve()
+        args = args[2:]
+    wanted = set(args)
     meta = cargo_metadata("--no-deps")
     failed = False
     ran = set()
@@ -899,6 +984,14 @@ def main():
         sets += [(f, False, [f]) for f in sorted(up_pkg["features"]) if f != "default" and f not in skip]
         omitted = cfg.get("omitted", [])
         used = set()
+        if baseline is not None:
+            for label, default, features in sets:
+                print(f"==> {package['name']} removals since {baseline} against {crate} {version}: {label}", file=sys.stderr)
+                for path, sig in removed(package, cfg, mirror, up_pkg["features"], label, default, features, baseline):
+                    failed = True
+                    print(f"{package['name']} [{label}]: removes {path}, which {crate} {version} offers")
+                    print(f"    upstream: {sig}")
+            continue
         for label, default, features in sets:
             print(f"==> {package['name']} against {crate} {version}: {label}", file=sys.stderr)
             diffs = compare(
