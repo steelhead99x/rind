@@ -6,7 +6,7 @@ SLH-DSA's SHA-2 category 3 and 5 sets (192s, 192f, 256s, 256f) sign at least as 
 
 ## Plan
 
-Measured 2026-12-05 on a shared two-core Sapphire Rapids-class VM (AVX-512, IFMA, SHA-NI), by the PR that added RSA key generation's trial division ([steelhead99x/rind#422](https://github.com/steelhead99x/rind/pulls?q=head%3Aquest%2Fm2%2Fspeed%2Fprivate-key-operations)), process CPU time, medians of five alternating runs:
+Measured 2026-12-05 on a shared two-core Sapphire Rapids-class VM (AVX-512, IFMA, SHA-NI), by the PR that added RSA key generation's trial division ([steelhead99x/rind#434](https://github.com/steelhead99x/rind/pull/434)), process CPU time, medians of five alternating runs:
 
 - SHAKE sets sign in 0.69-0.73x the time of SPHINCS+'s `shake-avx2` built with `-march=native`, and 0.41-0.43x with `-march=haswell`: nothing to take.
 - SHA2-128f signs in 0.97-0.99x the C's time. SHA-NI one at a time beats rind's own eight-way AVX2 SHA-256 by 1.43-1.49x there (`RIND_CPU_DISABLE_sha`), so the existing choice stands.
