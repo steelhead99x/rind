@@ -936,7 +936,8 @@ def high.kem.DecapsulationKeyBytes.as_ref (self : Dk) : Result (Slice U8) :=
   P.FixedArraySelf_DecapKeyBytesU8Inst.coreconvertAsRefSelfSliceInst.as_ref self
 
 /-- `Message::from_random_bytes`: the message, whose bytes are `bytes`. -/
-def high.kem.Message.from_random_bytes (bytes : Std.Array U8 32#usize) : Result mid.mlkem.Message :=
+def high.kem.Message.from_random_bytes (bytes : Std.Array U8 32#usize) : Result mid.mlkem.Message := do
+  let _ ← low.entry.Entry.new_secret
   ok bytes
 
 /-- `Message::encapsulate`. -/
