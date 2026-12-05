@@ -18,13 +18,14 @@
 # skipped check report a pass.
 set -euo pipefail
 
-jobs='^-?[0-9]+$'
+jobs='^(-?[0-9]+|default)$'
 args=("$@")
 for ((i = 0; i < ${#args[@]}; i++)); do
     arg=${args[i]}
     case "$arg" in
         --allow-dirty | --offline | --frozen | -v | -vv | --verbose | -q | --quiet) continue ;;
-        # Cargo takes a negative count as CPUs to leave free.
+        # Cargo takes a negative count as CPUs to leave free, and `default` as its
+        # own count over a configured `build.jobs`.
         -j | --jobs)
             [[ "${args[++i]:-}" =~ $jobs ]] && continue
             arg+=" ${args[i]:-}"
