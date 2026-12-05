@@ -925,9 +925,25 @@ not VG's wipe of its scratch or what the routine may leak. The contracts
 they restate, VG's `Spec/MlKem/Contract.lean` and `Spec/MlKem/EncapsH.lean`,
 are vendored by `admin/import-vg-models` with the modules of VG's `Impl/` the
 x86_64 leakage axioms below need, so a re-pin that changes them fails
-`admin/import-vg-models --check`. No theorem rests
-on them yet: the ✓ also needs rind's glue in `mid/mlkem.rs` proven, and its
-fallback to rind's arithmetic. The ten axioms in
+`admin/import-vg-models --check`. `Rind/VgMlKem.lean` proves VG's FIPS 203
+building blocks SymCrypt's, with no axiom: its SHA-3 hashes rind's sponge, its
+bounded `SampleNTT`, whenever it finishes, SymCrypt's, whose loop then finishes
+too (`Halts`), and its `SamplePolyCBD`, encodings, compression, NTT, inverse
+NTT, and `MultiplyNTTs` SymCrypt's; `Rind/X86_64/MlKemVgSpec.lean` composes
+them into SymCrypt's `KeyGen_internal`, `Encaps_internal`, and
+`Decaps_internal` for ML-KEM-768 and its encapsulation key check, through the
+forms `keygen_eq` and `encrypt_eq` unroll SymCrypt's loops to.
+`Rind/X86_64/MlKemVg.lean` proves x86_64's glue in `mid/mlkem.rs` over them:
+`EncapKey::parse_mitigated` and `encaps_mitigated` where VG's encapsulation
+runs, which is every x86_64 CPU (`VgEncapsRuns`), `keygen_mitigated` and
+`decaps_mitigated` whichever routine `KeyPair::check` picks, encoding VG's key
+as FIPS 203's `dk` for its decapsulation, each with the fallback to rind's
+arithmetic where a routine reaches its `SampleNTT` bound, and the KEM API over
+them (`from_seed_vg_fips`, `generate_vg_fips`, `decapsulate_vg_fips`,
+`encapsulation_key_new_vg_fips`, `encapsulate_vg_fips`). A key VG generated
+holds no decoded form (`DkVg`), but carries `Halts` for its matrix from VG's
+key generation, which rind's fallback needs. aarch64's encapsulation on the
+SHA-3 instructions has no such proof yet. The ten axioms in
 `Rind/X86_64/VgMlKem768Ct.lean` state `VG.ConstantTime` of x86_64's key
 generation and decapsulation with AVX-512 and of encapsulation, with `H(ek)`
 given or not, at each of its four widths, over `Cosim.ProgsX86_64`, VG's own
@@ -2194,7 +2210,8 @@ proves the API over it on both targets: `DecapsulationKey::from_seed`,
 with AVX2 on x86_64 (`Simd`). Key generation also assumes
 pyca/verified-garbage's does not run (`NoVgKeyPair`, whose check each target's
 `MlKemLayout` names), as it does on x86_64 with AVX-512 and never does on
-aarch64 (`noVgKeyPair`). The public key such a key holds keeps its bytes and
+aarch64 (`noVgKeyPair`); on x86_64, `Rind/X86_64/MlKemVg.lean` proves the same
+API whichever routine runs, VG's included. The public key such a key holds keeps its bytes and
 hash, and its decoded form only where VG's encapsulation does not run:
 `DecapKey::encapsulation_key` drops it where VG encapsulates, and
 decapsulation reads only the key's own. `Rind/Aarch64/MlKemEncaps.lean` adds
