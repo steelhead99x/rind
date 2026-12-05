@@ -515,7 +515,7 @@ theorem repeat_ctrInc (n : List (BitVec 8)) (hn : n.length = 12) (c i : Nat) (h 
     rw [Nat.repeat, ih (by omega)]
     show ctrOfNat (ofBe (n ++ be32 (c + i)) + 1) 16 = n ++ be32 (c + (i + 1))
     have e : ofBe (n ++ be32 (c + i)) + 1 = ofBe (n ++ be32 (c + (i + 1))) := by
-      rw [ofBe_append, ofBe_append, length_be32, ofBe_be32, ofBe_be32]
+      simp only [ofBe_append, length_be32, ofBe_be32, Nat.reducePow]
       omega
     rw [e]
     exact be128_ofBe _ (by simp [hn, length_be32])
@@ -553,10 +553,27 @@ theorem vg_token_spec (hv : ∃ v, low.x86_64.cpu.HaveVaesForVgAes.check = ok v)
   have hc := from_be_bytes128 ivec
   unfold low.x86_64.aes_ctr.vg_token
   simp only [hv]
+  have hfrom := core.convert.num.FromU64U32.from_val_eq
   step*
-  all_goals first
-    | simp
-    | (intro _; simp only [UScalar.cast_val_eq, hc] at *; scalar_tac)
+  all_goals try (simp only [lift, bind_ok]; step*)
+  all_goals try simp
+  all_goals intro _
+  rename_i hle _
+  have hi : i.val = ofBe (bvs ivec.val) := by
+    rw [← hc]; unfold core.num.U128.from_be_bytes; simp only [UScalar.val, i_post]
+  have hcnt : counter.val = ofBe (bvs ivec.val) % 2 ^ 32 := by
+    rw [counter_post, UScalar.cast_val_eq, hi]; rfl
+  have hi1 : i1.val = n.val % 2 ^ 64 := by
+    rw [i1_post, UScalar.cast_val_eq]; rfl
+  have hi2 : i2.val = 2 ^ 32 := by simp only [Nat.shiftLeft_eq] at i2_post; scalar_tac
+  rw [hfrom, hcnt, hi2] at i4_post
+  have hle' : i1.val ≤ i4.val := hle
+  have hn : n.val < 2 ^ 64 := by
+    have hm := n.hmax
+    rcases System.Platform.numBits_eq with h | h <;>
+      simp only [UScalarTy.Usize_numBits_eq, h] at hm <;> omega
+  rw [hi1, Nat.mod_eq_of_lt hn] at hle'
+  omega
 
 /-- An AES-NI encryption key holding FIPS 197's round keys for some AES key,
 with the round count aws-lc's routines read. -/
@@ -593,7 +610,7 @@ theorem vg_check_ok (hbuild : AesModesBuild) : ∃ v, low.x86_64.aes_cbc.Vg.chec
   obtain ⟨-, ⟨a, ha⟩, ⟨b, hb⟩⟩ := hbuild
   unfold low.x86_64.aes_cbc.Vg.check
   simp only [ha, hb, bind_ok]
-  split <;> exact ⟨_, rfl⟩
+  split <;> (try split) <;> exact ⟨_, rfl⟩
 
 /-- An AES-NI decryption key holding the inverse and forward round keys for
 some AES key, with the round count aws-lc's routines read. -/
@@ -623,7 +640,8 @@ theorem hw_cbc_decrypt_spec (k : low.x86_64.aes.HwDecKey) (iv : Std.Array U8 16#
     WP.spec_mono (vg_decrypt_spec k alg kw hdk.2 iv blocks vg) fun r ⟨hl, h⟩ =>
       ⟨hl, fun i hi => by rw [h i hi, hd]⟩
   unfold low.x86_64.aes_cbc.hw_decrypt
-  split_ifs
+  dsimp only
+  split
   · simp only [hv, bind_ok]
     rcases v with _ | vg
     · exact haws
