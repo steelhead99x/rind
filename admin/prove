@@ -856,6 +856,7 @@ vg() {
     admin/upstream verified-garbage
     admin/import-vg-models --check "$upstream"
     admin/vg-binding "$upstream"
+    admin/import-vg-models --tables
     # `lake build` alone builds only the default target (vg-cosim).
     (cd proofs/verified-garbage && lake build vg-cosim vg-print)
     local vgprint=proofs/verified-garbage/.lake/build/bin/vg-print
@@ -1646,6 +1647,11 @@ fi
 if [[ -n $only && $only != lean ]]; then
     exit 0
 fi
+
+# `Cosim.Progs.X86_64` imports VG's P-256 code, whose two generated tables Git
+# ignores; write them before the translate-only exit, so every Lean build
+# after it, `lake build` by hand included, finds them.
+admin/import-vg-models --tables
 
 # Each hand model quotes the Rust it models. Fail if that Rust has changed, so
 # the model is reviewed with every change to it: print the first item each line

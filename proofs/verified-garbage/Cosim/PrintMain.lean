@@ -1,4 +1,5 @@
-import Cosim.Progs
+import Cosim.Progs.AArch64
+import Cosim.Progs.X86_64
 import Cosim.ProgsX86_64
 import VerifiedGarbage.TCB.AArch64.Print
 import VerifiedGarbage.TCB.X86_64.Print
@@ -6,7 +7,7 @@ import VerifiedGarbage.TCB.X86_64.Print
 /-!
 # `vg-print`
 
-`vg-print aarch64` and `vg-print x86_64` print, for each routine of `Cosim.Progs` and each
+`vg-print <arch>` prints, for each routine registered for that target and each
 function it calls (`Code.call`, `Code.icall`, whose callee's code is part of
 the `Prog` the proofs are about, though its caller's printed text only names
 it), VG's printer's text of that function, as VG's assembly file
@@ -36,10 +37,9 @@ def asmLines (call : String) : List Line → Bool → List String
       | .call n => (call ++ " {" ++ n ++ "}") :: asmLines call ls false
       | .sym s _ n => (s ++ "{" ++ n ++ "}") :: asmLines call ls false
 
-/-- Prints each routine of `routines` and each function it calls, as the
-module doc describes: `false` if two calls name one function with different
-text. -/
-def printRoutines {M : ISA} [Emitter M] (routines : List (String × Prog M)) : IO Bool := do
+/-- Prints each of `routines` and each function it calls, as the module doc describes;
+`false` if two calls name one function with different text. -/
+def printAll {M : ISA} [Emitter M] (routines : List (String × Prog M)) : IO Bool := do
   let P := (inferInstance : Emitter M).printer
   let mut seen : List (String × List String) := []
   let mut ok := true
@@ -57,11 +57,7 @@ def printRoutines {M : ISA} [Emitter M] (routines : List (String × Prog M)) : I
         IO.println s!"\t{l}"
   return ok
 
-def aarch64Routines : List (String × Prog AArch64.isa) :=
-  [("vg_chacha20_poly1305_seal_sve2", Cosim.Progs.chacha20Poly1305SealSve2),
-   ("vg_chacha20_poly1305_open_sve2", Cosim.Progs.chacha20Poly1305OpenSve2)]
-
-def x86_64Routines : List (String × Prog X86_64.isa) :=
+def x86_64MlKemRoutines : List (String × Prog X86_64.isa) :=
   [("vg_mlkem768_keygen_avx512", Cosim.ProgsX86_64.keygenAvx512),
    ("vg_mlkem768_encaps_h_avx512", Cosim.ProgsX86_64.encapsHAvx512),
    ("vg_mlkem768_encaps_avx512", Cosim.ProgsX86_64.encapsAvx512),
@@ -73,10 +69,20 @@ def x86_64Routines : List (String × Prog X86_64.isa) :=
    ("vg_mlkem768_encaps", Cosim.ProgsX86_64.encapsBase),
    ("vg_mlkem768_encaps_h", Cosim.ProgsX86_64.encapsHBase)]
 
+/-- Every aarch64 routine a leakage axiom is about, with its `Prog`. -/
+def aarch64Routines : List (String × Prog AArch64.isa) :=
+  [("vg_chacha20_poly1305_seal_sve2", Cosim.Progs.chacha20Poly1305SealSve2),
+   ("vg_chacha20_poly1305_open_sve2", Cosim.Progs.chacha20Poly1305OpenSve2)]
+
+/-- Every x86_64 routine a leakage axiom is about, with its `Prog`. -/
+def x86_64Routines : List (String × Prog X86_64.isa) :=
+  ("vg_ecdh_p256_ifma", Cosim.Progs.ecdhP256Ifma) :: x86_64MlKemRoutines
+
 def main (args : List String) : IO UInt32 := do
-  let ok ← if args == ["aarch64"] then printRoutines aarch64Routines
-    else if args == ["x86_64"] then printRoutines x86_64Routines
-    else do
-      IO.eprintln "usage: vg-print aarch64 | x86_64"
+  let ok ← match args with
+    | ["aarch64"] => printAll aarch64Routines
+    | ["x86_64"] => printAll x86_64Routines
+    | _ =>
+      IO.eprintln "usage: vg-print <aarch64 | x86_64>"
       return 2
   return if ok then 0 else 1
