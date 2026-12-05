@@ -15,10 +15,6 @@ On 2026-12-01 ([run 46605857340](https://github.com/kixel-ai/rind/actions/runs/4
 - Split `acvp_sig_gen` into per-parameter-set (or per-family) tests so nextest schedules them in parallel across cores and bounds each independently while running the exact same ACVP vector set. Keep `CTGRIND_DEBUG` and `SLOW_TESTS` behavior intact.
 - Do not raise `.config/nextest.toml`'s timeout. Verify in a dispatched `build` run on `build (ubuntu-latest, stable)` that all SLH-DSA ACVP tests finish well under the bound.
 
-## Related
-
-- [voprf-avx2-debug](/quest/m0/nightly-green/voprf-avx2-debug.md) - the other timeout from the same `build (ubuntu-latest, stable)` runs
-
 ## Closes
 
 - [#1414](https://github.com/kixel-ai/rind/issues/1414)
