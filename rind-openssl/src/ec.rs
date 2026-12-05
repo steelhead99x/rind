@@ -104,11 +104,13 @@ impl Hash {
 impl Curve {
     /// The curve named by `group`, by its short name, NIST name, or OID.
     pub(crate) fn from_name(name: &[u8]) -> Option<Self> {
-        // OpenSSL folds case for its short names. It compares NIST names exactly.
+        // The names OpenSSL's default provider resolves (`ossl_ec_curve_name2nid`
+        // in `crypto/evp/ec_support.c`): it folds case for its short names, and
+        // compares NIST names exactly.
         Some(match name {
-            b"secp256r1" | b"P-256" | b"NIST P-256" | b"1.2.840.10045.3.1.7" => Self::P256,
-            b"P-384" | b"NIST P-384" | b"1.3.132.0.34" => Self::P384,
-            b"P-521" | b"NIST P-521" | b"1.3.132.0.35" => Self::P521,
+            b"P-256" => Self::P256,
+            b"P-384" => Self::P384,
+            b"P-521" => Self::P521,
             _ if name.eq_ignore_ascii_case(b"prime256v1") => Self::P256,
             _ if name.eq_ignore_ascii_case(b"secp384r1") => Self::P384,
             _ if name.eq_ignore_ascii_case(b"secp521r1") => Self::P521,
@@ -1399,12 +1401,10 @@ mod tests {
     fn names_resolve_to_the_three_curves() {
         for (name, curve) in [
             (&b"PRIME256V1"[..], Curve::P256),
-            (b"secp256r1", Curve::P256),
             (b"P-256", Curve::P256),
             (b"SeCp384R1", Curve::P384),
             (b"SECP521R1", Curve::P521),
-            (b"NIST P-521", Curve::P521),
-            (b"1.3.132.0.35", Curve::P521),
+            (b"P-521", Curve::P521),
         ] {
             assert_eq!(Curve::from_name(name), Some(curve));
         }
