@@ -1036,8 +1036,8 @@ impl<P: Params> EncapKey<P> {
         clippy::unwrap_used,
         reason = "VG's 1088-byte ciphertext is ML-KEM-768's CiphertextBytes, the only set VG runs for"
     )]
-    fn encaps_mitigated(&self, mut m: Message) -> (SharedSecret, Ciphertext<P>) {
-        low::ct::secret_slice(&mut m.0);
+    fn encaps_mitigated(&self, m: Message) -> (SharedSecret, Ciphertext<P>) {
+        let m = Message(low::ct::into_secret(m.0));
 
         if let Some(decoded) = &self.decoded {
             return self.encaps_rind(decoded, m);

@@ -393,7 +393,7 @@ theorem chacha20_poly1305_new (key : Slice U8) :
     simp only [aead.CHACHA20_POLY1305, aead.Sealer.expand,
       mid.chacha20poly1305.ChaCha20Poly1305.Insts.RindAeadCipher.new,
       mid.chacha20poly1305.ChaCha20Poly1305.Insts.RindAeadCipher.inner,
-      mid.chacha20poly1305.ChaCha20Poly1305.new, low.ct.secret_slice]
+      mid.chacha20poly1305.ChaCha20Poly1305.new, low.ct.into_secret]
     step as ⟨x, hx⟩
     rcases x with a | e
     · obtain ⟨ha, -⟩ := hx
@@ -584,7 +584,7 @@ theorem chacha20_poly1305_open (key : List (BitVec 8)) (k : aead.Key)
 theorem randomized_nonce_key_new (key : Std.Array U8 32#usize) :
     aead.RandomizedNonceKey.new key ⦃ k => k.key.key = key ⦄ := by
   unfold aead.RandomizedNonceKey.new mid.xchacha20poly1305.XChaCha20Poly1305.new
-  simp [low.ct.secret_slice, lift, WP.spec_ok]
+  simp [low.ct.into_secret, lift, WP.spec_ok]
 
 /-- Sealing a `Vec<u8>` with room for the tag, when the system's random
 source fills the nonce with `nonce`: the call fails if the source does,

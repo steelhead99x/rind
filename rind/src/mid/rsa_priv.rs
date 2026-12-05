@@ -200,24 +200,26 @@ impl RsaPrivateKey {
         let (dq, buffer) = buffer.split_at_mut(MAX_PRIVATE_MODULUS_BYTES + 1);
         let (iqmp, _) = buffer.split_at_mut(MAX_PRIVATE_MODULUS_BYTES + 1);
 
-        let public_modulus = &*self.public.n.to_bytes_asn1(public_modulus)?;
+        let public_modulus = self.public.n.to_bytes_asn1(public_modulus)?;
         public_exponent.copy_from_slice(&self.public.e.to_be_bytes());
-
-        let p = self.p.to_bytes_asn1(p)?;
-        let q = self.q.to_bytes_asn1(q)?;
-        let d = self.d.to_bytes_asn1(d)?;
-        let dp = self.dp.to_bytes_asn1(dp)?;
-        let dq = self.dq.to_bytes_asn1(dq)?;
-        let iqmp = self.iqmp.to_bytes_asn1(iqmp)?;
 
         // We are exporting this key; it is leaving the confines of this
         // library and becoming public data.
-        low::ct::public_slice(p);
-        low::ct::public_slice(q);
-        low::ct::public_slice(d);
-        low::ct::public_slice(dp);
-        low::ct::public_slice(dq);
-        low::ct::public_slice(iqmp);
+        fn export<'a, const N: usize>(
+            x: &low::PosInt<N>,
+            out: &'a mut [u8],
+        ) -> Result<&'a [u8], Error> {
+            let len = x.to_bytes_asn1(out)?.len();
+            let (out, _) = out.split_at_mut(len);
+            low::ct::public_slice(out);
+            Ok(out)
+        }
+        let p = export(&self.p, p)?;
+        let q = export(&self.q, q)?;
+        let d = export(&self.d, d)?;
+        let dp = export(&self.dp, dp)?;
+        let dq = export(&self.dq, dq)?;
+        let iqmp = export(&self.iqmp, iqmp)?;
 
         Ok(RsaComponents {
             public_modulus,

@@ -124,7 +124,7 @@ theorem aes_header_mask (he : ∃ e, low.entry.Entry.new_secret = ok e) (alg : A
   obtain ⟨e, he⟩ := he
   unfold aead.quic.HeaderProtectionKey.mask aead.quic.Masker.mask
   simp only [mid.aes.Aes.Insts.RindAeadQuicMask.mask]
-  unfold mid.aes.Aes.header_protection_mask low.ct.public_slice
+  unfold mid.aes.Aes.header_protection_mask low.ct.into_public
   simp only [he, bind_ok, aes_encrypt alg key k hk]
   have hl : (storeBytes (aesEncrypt alg (seqNat8ToSeqNat32LE key)
       (leBytesToQuad32 (bvs sample.val)))).val.length = 16 := (storeBytes _).property

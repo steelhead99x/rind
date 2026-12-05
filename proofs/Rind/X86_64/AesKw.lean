@@ -116,7 +116,7 @@ theorem kek_new_spec (h : RunsAesHw) (alg : Algorithm) (algorithm : cipher.Algor
     simp only [hne, ite_eq_left hk, Bool.false_eq_true, ite_false]
     have hnk : 4 * nk alg ≤ 32 := by cases alg <;> simp [nk]
     step*
-    simp only [low.ct.secret_slice, bind_ok, WP.spec_ok]
+    simp only [low.ct.into_secret, bind_ok, WP.spec_ok]
     refine ⟨_, rfl, by simp; omega, ?_⟩
     have ht := rind.spec.take_setSlice! (Std.Array.repeat 32#usize 0#u8).val key.val 0
       (by simp only [Slice.length] at hk; simp; omega)

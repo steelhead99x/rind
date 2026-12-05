@@ -287,8 +287,7 @@ theorem parse_mitigated_fips (h : RunsSha3) {X : Type}
   step as ⟨dk_pke, rest, h1l, h2l, h1v, h2v⟩
   step as ⟨i2, hi2⟩
   step as ⟨t_hat, rest1, h3l, h4l, h3v, h4v⟩
-  step as ⟨s1, hs1⟩
-  simp only [low.ct.public_slice, low.ct.into_public, bind_ok]
+  simp only [low.ct.into_public, bind_ok]
   have htl : t_hat.length = 1152 := by rw [h3l, hi2]
   have hpl : dk_pke.length = 1152 := by rw [h1l, hi1]
   have htv : toVec 1152 t_hat.val htl = slice (dkEk (toVec 2400 dk.val dk.property)) 0 1152 := by

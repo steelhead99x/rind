@@ -237,6 +237,9 @@ impl<A: Algorithm> low::Zeroable for SeedSlot<A> {}
 
 impl<A: Algorithm> DecapsulationKey<A> {
     fn from_parts(key: A::DecapKey, seed: Option<A::Seed>) -> Self {
+        // The seed is secret where the key keeps it, not only in the copy
+        // the key was expanded from.
+        let seed = seed.map(low::ct::into_secret);
         Self {
             public: EncapsulationKey {
                 key: A::public_key(Internal(()), &key),
