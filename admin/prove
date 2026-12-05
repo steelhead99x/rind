@@ -2654,11 +2654,13 @@ extract x86_64 X86_64 "${hashes[@]}" "${assembly[@]}" \
     --start-from crate::low::x86_64::aes::AesDecKey::decrypt_block \
     --include crate::low::generic::ctr \
     --include crate::low::x86_64::aes_ctr \
-    --opaque crate::low::x86_64::aes_ctr::hw_ctr32 \
+    --opaque crate::low::x86_64::aes_ctr::aws_lc_ctr32 \
+    --opaque crate::low::x86_64::aes_ctr::vg_ctr32 \
     --opaque crate::low::x86_64::aes_ctr::aes_hw_ctr32_encrypt_blocks \
     --include crate::low::x86_64::aes_cbc \
     --opaque crate::low::x86_64::aes_cbc::hw_encrypt \
-    --opaque crate::low::x86_64::aes_cbc::hw_decrypt \
+    --opaque crate::low::x86_64::aes_cbc::aws_lc_decrypt \
+    --opaque crate::low::x86_64::aes_cbc::vg_decrypt \
     --opaque crate::low::x86_64::aes_cbc::hw_cbc \
     --opaque crate::low::x86_64::aes_cbc::aes_hw_cbc_encrypt \
     --opaque crate::low::x86_64::aes::HwKey::round_keys_512 \

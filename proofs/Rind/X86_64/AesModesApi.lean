@@ -883,37 +883,6 @@ theorem ofBe_toBEBytes (w : Nat) : ∀ (b : BitVec w), w % 8 = 0 → ofBe b.toBE
       simp only [List.reverse_nil, ofBe, List.foldl_nil, pow_zero] at hb ⊢
       omega
 
-theorem toNat_fromLEBytes : ∀ l : List (BitVec 8), (BitVec.fromLEBytes l).toNat = ofBe l.reverse
-  | [] => by simp [BitVec.fromLEBytes, ofBe]
-  | b :: l => by
-    have hy := rind.modes.ofBe_lt l.reverse
-    rw [List.length_reverse] at hy
-    have hb := b.isLt
-    have hp : 2 ^ (8 * (b :: l).length) = 256 ^ l.length * 256 := by
-      rw [List.length_cons, Nat.mul_succ, pow_add, pow_mul]; norm_num
-    have h1 : ofBe [b] = b.toNat := by simp [ofBe]
-    rw [BitVec.fromLEBytes, BitVec.toNat_or, BitVec.toNat_setWidth, BitVec.toNat_shiftLeft,
-      BitVec.toNat_setWidth, toNat_fromLEBytes l, List.reverse_cons, rind.modes.ofBe_append, h1, List.length_singleton,
-      pow_one, Nat.shiftLeft_eq, hp]
-    generalize ofBe l.reverse = y at hy ⊢
-    have hP : 256 ≤ 256 ^ l.length * 256 := Nat.le_mul_of_pos_left _ (pow_pos (by norm_num) _)
-    have hy2 : y * 256 < 256 ^ l.length * 256 := Nat.mul_lt_mul_of_pos_right hy (by norm_num)
-    have hb' : b.toNat < 256 := hb
-    rw [Nat.mod_eq_of_lt (show b.toNat < 256 ^ l.length * 256 by omega),
-      Nat.mod_eq_of_lt (show y < 256 ^ l.length * 256 by omega),
-      Nat.mod_eq_of_lt (show y * 2 ^ 8 < 256 ^ l.length * 256 by rw [show (2 : Nat) ^ 8 = 256 by norm_num]; omega),
-      Nat.lor_comm, show y * 2 ^ 8 = 2 ^ 8 * y by ring, ← Nat.two_pow_add_eq_or_of_lt hb]
-    ring
-
-theorem toNat_fromBEBytes (l : List (BitVec 8)) : (BitVec.fromBEBytes l).toNat = ofBe l := by
-  rw [BitVec.fromBEBytes, BitVec.toNat_cast, toNat_fromLEBytes, List.reverse_reverse]
-
-theorem from_be_bytes128 (a : Std.Array U8 16#usize) :
-    (core.num.U128.from_be_bytes a).val = ofBe (bvs a.val) := by
-  unfold core.num.U128.from_be_bytes
-  simp only [UScalar.val, BitVec.toNat_cast]
-  exact toNat_fromBEBytes _
-
 theorem from_be_bytes32 (a : Std.Array U8 4#usize) :
     (core.num.U32.from_be_bytes a).val = ofBe (bvs a.val) := by
   unfold core.num.U32.from_be_bytes

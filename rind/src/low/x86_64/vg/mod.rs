@@ -18,9 +18,19 @@
 pub struct Table<const N: usize>(pub [u8; N]);
 
 #[rustfmt::skip]
+pub(crate) mod vg_aes_cbc_decrypt_unwiped_vaes;
+#[rustfmt::skip]
+pub(crate) mod vg_aes_cbc_decrypt_unwiped_vaes_avx512;
+#[rustfmt::skip]
+pub(crate) mod vg_aes_cbc_decrypt_vaes;
+#[rustfmt::skip]
+pub(crate) mod vg_aes_cbc_decrypt_vaes_avx512;
+#[rustfmt::skip]
 pub(crate) mod vg_aes_ctr32_to_vaes;
 #[rustfmt::skip]
 pub(crate) mod vg_aes_ctr32_vaes;
+#[rustfmt::skip]
+pub(crate) mod vg_aes_ctr_vaes;
 #[rustfmt::skip]
 pub(crate) mod vg_aes_gcm_bounded_seal_avx512;
 #[rustfmt::skip]

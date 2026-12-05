@@ -88,6 +88,10 @@ ROOTS = [
     # proofs/verified-garbage/RindIsa/Spec/Cbc.lean restates for a key
     # schedule of the equivalent inverse cipher, as rind's AES-NI keys hold it.
     "VerifiedGarbage.Spec.Cbc.Contract",
+    # AES-CTR's contract, which proofs/Rind/X86_64/VgAesModes.lean's axiom
+    # restates beside CBC's decryption contract: a re-pin that changes either
+    # shows the change in its diff.
+    "VerifiedGarbage.Spec.Ctr.Contract",
 ]
 
 IMPORT = re.compile(r"^(?:public )?(?:meta )?import (VerifiedGarbage\.[A-Za-z0-9_.]+)\b", re.M)

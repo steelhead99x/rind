@@ -77,6 +77,21 @@ vg_hmac_sha512_init_avx512 = [
     "Artifacts/HmacSha512/X86_64.lean:Spec.Hmac.sha512I.initAnyKeyApi.artifact X86_64.target {\nsuffix := v.suffix\nextra := v.extra\ncode := Impl.Pbkdf2.Md.X86_64.Fn.hmacInit v.level Spec.Hmac.sha512I.S.H.blockSize v.H\nverified := Proof.Pbkdf2.Md.X86_64.InitImpl.scrubbed v",
     "Proof/Variants/MdHash/X86_64/Sha512Avx512.lean:def init512 :",
 ]
+vg_aes_ctr_vaes = [
+    "Proof/Aes/X86_64/FinalScrub.lean:theorem ctr_scrubbed (",
+    "Artifacts/AesCtr/X86_64.lean:Spec.Ctr.aesApi.artifact X86_64.target {\nsuffix := v.suffix\ncode := Impl.AesCtr.X86_64.Fn.ctr v.level v.callee\nverified := Proof.Aes.X86_64.FinalScrub.ctr_scrubbed v",
+    "Proof/Variants/AesCtr32/X86_64.lean:def vaes :",
+]
+vg_aes_cbc_decrypt_vaes = [
+    "Proof/AesCbc/X86_64/Wiped.lean:theorem decrypt_scrubbedFn (",
+    "Artifacts/AesCbc/X86_64.lean:else [Spec.Cbc.aesDecryptApi.artifact X86_64.target {\nsuffix := v.suffix\ncode := Impl.AesCbc.X86_64.Fn.decrypt (Proof.AesCbc.X86_64.Wiped.decLv v z) (Proof.AesCbc.X86_64.Caller.vaes v)",
+    "Proof/Variants/AesBlocks/X86_64.lean:def vaes :",
+    "Proof/Variants/Zeroize/X86_64.lean:def avx :",
+]
+vg_aes_cbc_decrypt_vaes_avx512 = [
+    "Proof/AesCbc/X86_64/Wiped.lean:theorem decryptVaes512_scrubbedFn :",
+    "Artifacts/AesCbc/X86_64.lean:Spec.Cbc.aesDecryptApi.artifact VG.X86_64.target {\nsuffix := \"_vaes_avx512\"",
+]
 vg_mlkem768_check_ek = [
     "Proof/MlKem/X86_64/CheckEkScrub.lean:theorem checkEk_scrubbed :",
     "Artifacts/MlKem/X86_64.lean:Spec.MlKem.checkEkApi.artifact X86_64.target { code := Impl.MlKem.X86_64.Fn.checkEk, verified := Proof.MlKem.X86_64.Scrub.checkEk_scrubbed, spSafe := Proof.MlKem.X86_64.Scrub.checkEk_spSafe },",
