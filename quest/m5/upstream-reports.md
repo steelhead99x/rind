@@ -6,6 +6,8 @@ Every upstream under `UPSTREAM.md`'s Forks has an issue offering to upstream rin
 
 Each Lean or HOL Light proof rind wrote for code it runs (`proofs/`) is offered to the upstream that would take it, at the maintainer's call; the quests that produce them offer nothing themselves. That includes proofs since deleted that the maintainer chose to offer, such as the aarch64 SHA-512 proof, [`sha512_block_data_order_hw.ml`](https://github.com/kixel-ai/rind/blob/ae29c5d79061b89d2eff70712fc54381eddb8323/proofs/hol-light/aarch64/sha512_block_data_order_hw.ml), and the SHA-256 proof from [kixel-ai/rind#552](https://github.com/kixel-ai/rind/pull/552), offered to awslabs/s2n-bignum once [#420](https://github.com/awslabs/s2n-bignum/pull/420) merges (maintainer, 2026-11-12, on [kixel-ai/rind#661](https://github.com/kixel-ai/rind/pull/661)), which [re-audit](/quest/m4/verified/re-audit.md) hands here.
 
+It also offers kixel-ai/rind, the upstream this fork syncs from, which is not under Forks, the fork's changes to files taken from it: the fallible Zen 5 AES-GCM cache ([steelhead99x/rind#375](https://github.com/steelhead99x/rind/pull/375)) and the unrolled portable SHA-1 ([steelhead99x/rind#348](https://github.com/steelhead99x/rind/pull/348)), drafted in [`admin/upstream-report-drafts.md`](/admin/upstream-report-drafts.md#kixel-airind) (moved here from [kixel-reports](/quest/m2/kixel-reports.md) by the documented rule, 2026-12-05, [steelhead99x/rind#432](https://github.com/steelhead99x/rind/pull/432)).
+
 Bug reports are not this quest's: they go upstream as they are found ([CONTRIBUTING.md](/CONTRIBUTING.md#upstream)).
 
 ## Plan

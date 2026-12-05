@@ -1,10 +1,10 @@
 # kixel-ai/rind report drafts
 
-Drafts only, for [kixel-reports](/quest/m2/kixel-reports.md). Nothing here is posted until the maintainer has approved the text of each draft. Then, as decided on 2026-12-05 ([steelhead99x/rind#432](https://github.com/steelhead99x/rind/pull/432)), an agent files the public issues and the maintainer files the private advisories himself ([CONTRIBUTING.md](/CONTRIBUTING.md#upstream), [kixel-ai/rind#1516](https://github.com/kixel-ai/rind/pull/1516)). Once a draft is posted, link the issue from its quest bullet and delete the draft here; delete this file once every draft is posted or dropped. [upstream-report-drafts](/admin/upstream-report-drafts.md) holds the drafts for every other upstream.
+Drafts only, for [kixel-reports](/quest/m2/kixel-reports.md). Nothing here is posted until the maintainer has approved the text of each draft. Then, as decided on 2026-12-05 ([steelhead99x/rind#432](https://github.com/steelhead99x/rind/pull/432)), an agent files the public issues and the maintainer files the private advisories himself ([CONTRIBUTING.md](/CONTRIBUTING.md#upstream), [kixel-ai/rind#1516](https://github.com/kixel-ai/rind/pull/1516)). Link a public issue from its quest bullet as soon as it is filed, and a private advisory only once it is published, then delete the draft here; delete this file once every draft is posted or dropped. [upstream-report-drafts](/admin/upstream-report-drafts.md) holds the drafts for every other upstream.
 
 Each draft was checked on 2026-12-05 against kixel-ai/rind `main` at 5b877a5b, and its `file:line` references are to that revision. The fork's `main` (d9da65e4) is byte-identical to that revision in the files the rind-openssl and rind-signature drafts cite and in `rind-aws-lc-rs/src/spki.rs`. Its `rind-aws-lc-rs/src/agreement.rs` and `signature.rs` differ elsewhere, since the fork still has the `fips` feature that kixel-ai/rind#1477 dropped, but they make the same copies. Searches of kixel-ai/rind's issues and pull requests for each finding's keywords found no report. Recheck each draft against upstream's `main`, and search its tracker again, on the day it is posted.
 
-[SECURITY.md](/SECURITY.md) counts a panic, or a cost the input can make unbounded, and a secret-dependent branch, as vulnerabilities, to be reported privately through [kixel-ai/rind's advisory form](https://github.com/kixel-ai/rind/security/advisories/new), never in a public issue. Each draft's **Route** line says which way it goes: each also names the rule that decided it, from AGENTS.md, CONTRIBUTING.md#upstream and SECURITY.md. Drafts 1, 3, 5, 6 and 9 go as private advisories, and 2, 4, 7 and 8 as public issues, with 8 (and 7, if read as an offer) waiting on a conflict with CONTRIBUTING.md's route for offers. kixel-ai/rind has no `UPSTREAM.md` entry, since it is the upstream the fork syncs from, so each report is linked from its quest bullet only, and a private advisory only once it is public.
+[SECURITY.md](/SECURITY.md) counts a panic, or a cost the input can make unbounded, and a secret-dependent branch, as vulnerabilities, to be reported privately through [kixel-ai/rind's advisory form](https://github.com/kixel-ai/rind/security/advisories/new), never in a public issue. Each draft's **Route** line says which way it goes and names the rule that decided it, from AGENTS.md, CONTRIBUTING.md#upstream or SECURITY.md. Drafts 1, 3, 5, 6 and 7 go as private advisories, and 2 and 4 as public issues. The two offers of fork changes (the fallible Zen 5 AES-GCM cache and the unrolled portable SHA-1) are not issues here: CONTRIBUTING.md#upstream routes offers through [upstream-reports](/quest/m5/upstream-reports.md), so their drafts are in [upstream-report-drafts](/admin/upstream-report-drafts.md#kixel-airind). kixel-ai/rind has no `UPSTREAM.md` entry, since it is the upstream the fork syncs from, so each report is linked from its quest bullet only.
 
 Each draft ends with a `(Written by …)` line naming the model that wrote it. Replace it with the posting session's own footer when posting.
 
@@ -20,16 +20,15 @@ Each draft ends with a `(Written by …)` line naming the model that wrote it. R
 | rind-signature, no inherent `SigningKey::verify` | still applies; [draft 4](#4-rind-signature-ed25519-signingkey-has-no-inherent-verify) |
 | rind-signature, multipart `concat()` | still applies; [draft 5](#5-rind-signature-multipart-signing-and-verification-copy-the-whole-message) |
 | rind-aws-lc-rs, unbounded SPKI copies | still applies, though aws-lc-rs copies the same way; [draft 6](#6-rind-aws-lc-rs-parsedpublickey-copies-unbounded-input-infallibly) |
-| Fork offer: fallible Zen 5 AES-GCM cache | still applies: upstream allocates with `Box::new`; [draft 7](#7-offer-allocate-the-zen-5-aes-gcm-cache-fallibly) |
-| Fork offer: unrolled portable SHA-1 | still applies: upstream loops with `step_by(5)`; [draft 8](#8-offer-portable-sha-1-writes-out-all-80-rounds) |
-| OPAQUE account-presence branch ([opaque-account-timing](/quest/m2/opaque-account-timing.md)) | still applies: `respond` matches on `credential.record`; [draft 9](#9-opaque-respond-branches-on-whether-the-account-exists) |
+| Fork offer: fallible Zen 5 AES-GCM cache | still applies: upstream allocates with `Box::new`; an offer, moved to [m5's offers](/admin/upstream-report-drafts.md#kixel-airind) |
+| Fork offer: unrolled portable SHA-1 | still applies: upstream loops with `step_by(5)`; an offer, moved to [m5's offers](/admin/upstream-report-drafts.md#kixel-airind) |
+| OPAQUE account-presence branch ([opaque-account-timing](/quest/m2/opaque-account-timing.md)) | still applies: `respond` matches on `credential.record`; [draft 7](#7-opaque-respond-branches-on-whether-the-account-exists) |
 
 ## Drafts
 
 ### 1. rind-openssl: a `kdf-type` that is not a UTF-8 string is ignored
 
-Route: private advisory. Rule: SECURITY.md's "Correct results" clause: derive succeeds and hands back the raw ECDH secret where the caller asked for an X9.63-derived key. This moves draft 1 out of the maintainer's 2026-12-05 public list, and he has to confirm the move.
-
+Route: private advisory. Rule: SECURITY.md's "Correct results" clause: derive succeeds and hands back the raw ECDH secret where the caller asked for an X9.63-derived key. Decided by that documented rule on 2026-12-05 (#432), which moved it out of the maintainer's first public list.
 
 Title: rind-openssl: ECDH ignores a `kdf-type` it cannot read, and derives the raw secret
 
@@ -43,7 +42,6 @@ Title: rind-openssl: ECDH ignores a `kdf-type` it cannot read, and derives the r
 
 Route: public issue. Rule: CONTRIBUTING.md#upstream (report a bug as found). The failure is closed, an interop refusal and not a SECURITY.md vulnerability.
 
-
 Title: rind-openssl: P-521's maximum DER signature is computed as 141 bytes; OpenSSL's is 139
 
 `Curve::max_signature_len` (`rind-openssl/src/ec.rs:160-165`) counts a sign byte for each `INTEGER`, which gives 141 for P-521, and `sizes_are_what_openssl_reports` (`ec.rs:1420`) expects that. But r and s are below the order, whose top byte is 0x01, so each fits in 66 content bytes with no sign byte: 2 × (2 + 66) = 136 content, plus a 3-byte header, is 139, which OpenSSL's `ECDSA_size` and `EVP_PKEY_get_size` report for a default-provider P-521 key. `begin_sign` (`rind-openssl/src/ecdsa.rs:279-293`) refuses any buffer shorter than `max_signature_len`, so a caller that sizes its buffer with `EVP_PKEY_get_size` on a default-provider key, and has rind sign with SHA-512, gets "the output buffer is too small". P-256 (72) and P-384 (104) are right, since their orders' top bytes are 0xff.
@@ -55,7 +53,6 @@ Title: rind-openssl: P-521's maximum DER signature is computed as 141 bytes; Ope
 ### 3. rind-openssl: importing `priv` copies the whole parameter before checking its length
 
 Route: private advisory. Rule: SECURITY.md's "Hostile input" clause (an aborting allocation sized by the input); kept private by the maintainer's 2026-12-05 split.
-
 
 Title: rind-openssl: a long zero-padded `priv` is copied in full, infallibly, before its length is checked
 
@@ -69,7 +66,6 @@ Title: rind-openssl: a long zero-padded `priv` is copied in full, infallibly, be
 
 Route: public issue. Rule: CONTRIBUTING.md ("A change that restores upstream's API fixes a bug"), so it is a bug report, not a feature request under AGENTS.md.
 
-
 Title: rind-signature: `ed25519::SigningKey::verify` needs the `Verifier` import, unlike ed25519-dalek's
 
 ed25519-dalek 3.0.0 has an inherent `SigningKey::verify(&self, &[u8], &Signature)` (`src/signing.rs:337`), so `key.verify(msg, &sig)` compiles there without importing `signature::Verifier`. rind-signature's `SigningKey` offers only the trait method (`rind-signature/src/ed25519.rs:268-272`), so the same call does not compile after swapping the crate in unless the trait is imported.
@@ -81,7 +77,6 @@ ed25519-dalek 3.0.0 has an inherent `SigningKey::verify(&self, &[u8], &Signature
 ### 5. rind-signature: multipart signing and verification copy the whole message
 
 Route: private advisory. Rule: SECURITY.md's "Hostile input" clause (a panic, and a copy sized by the caller's input).
-
 
 Title: rind-signature: `multipart_sign`/`multipart_verify` `concat()` the parts into one buffer
 
@@ -95,7 +90,6 @@ Every multipart path joins the parts with `msg.concat()` before signing or verif
 
 Route: private advisory. Rule: SECURITY.md's "Hostile input" clause; the maintainer kept it private on 2026-12-05, although aws-lc-rs copies the same way.
 
-
 Title: rind-aws-lc-rs: a valid SPKI with any amount of trailing data is copied whole with an aborting allocation
 
 `Spki::key` (`rind-aws-lc-rs/src/spki.rs:21-33`) accepts a valid `SubjectPublicKeyInfo` followed by any number of trailing bytes, as aws-lc's `EVP_parse_public_key` does. The agreement `ParsedPublicKey::new` (`rind-aws-lc-rs/src/agreement.rs:356`) and the signature `ParsedPublicKey::from_parts` (`rind-aws-lc-rs/src/signature.rs:302`) then keep a copy of the whole input with `bytes.into()`, so the copy's size is the caller's input size, and a refused allocation aborts rather than returning `KeyRejected`.
@@ -106,38 +100,9 @@ aws-lc-rs 1.19.0 copies the same way (`agreement.rs:748`, `to_vec().into_boxed_s
 
 (Written by Claude Opus 5.5)
 
-### 7. Offer: allocate the Zen 5 AES-GCM cache fallibly
-
-Route: public issue. Rule: CONTRIBUTING.md#upstream (report a bug as found): an abort on a refused allocation that no input controls is a bug, not a SECURITY.md vulnerability. The fork's fix is linked as the suggested fix. CONTRIBUTING.md routes offers of fork changes through [upstream-reports](/quest/m5/upstream-reports.md), so if this is read as an offer, that rule conflicts with the quest's Plan, which offers it in this batch.
-
-
-Title: aes-gcm: the Zen 5 key cache aborts when it cannot allocate; the fork falls back to BoringSSL's kernel
-
-`LazyVgKey::init` (`rind/src/low/x86_64/aes_gcm_vg.rs:59`) and its `Clone` (`aes_gcm_vg.rs:100`) allocate VG's key context with `Box::new`, so on a Zen 5 key's first record of at least `VG_FROM` (9,216 bytes, `rind/src/low/x86_64/aes_gcm.rs:589`), or when a key whose cache is already made is cloned, a refused allocation aborts the process, including while opening a record whose tag is invalid. The context is an optional speedup: BoringSSL's kernel handles the same record.
-
-steelhead99x/rind allocates it with `alloc` instead ([steelhead99x/rind#375](https://github.com/steelhead99x/rind/pull/375), and [bbbbd634](https://github.com/steelhead99x/rind/commit/bbbbd634808e6230a0c0e8faa4d6c9594e823f4e) for the clone). A failed allocation stores a `FAILED` marker in the cell, so that key, and its clones, run BoringSSL's kernel from then on without retrying. Its test `failed_cache_allocation_falls_back` uses a global allocator that refuses `VgKey`'s layout. A mutation that stops storing the marker makes the test fail. The constant-time harness's first open with an invalid tag and a refused allocation (`traced_first_open_without_cache`) passes natively. This was not run on Zen 5 hardware or under SDE.
-
-The win is robustness, not speed: records never take the new path unless an allocation fails. The proofs' `FunsExternal.lean` signature for `get` changes to return an `Option`. We are glad to send it as a pull request.
-
-(Written by Claude Opus 5.5)
-
-### 8. Offer: portable SHA-1 writes out all 80 rounds
-
-Route: public issue, by the maintainer's pick (accepted 2026-12-05 on steelhead99x/rind#412). Conflict: this is an offer of a fork change, not a bug, and CONTRIBUTING.md routes such offers through [upstream-reports](/quest/m5/upstream-reports.md), whose Waiting says not yet. Its purpose, letting [portable-sha1](/quest/m2/speed/portable-sha1.md) close, may also fall under AGENTS.md's "never file ... pull requests to unblock rind". It waits for the maintainer to settle that.
-
-
-Title: perf(portable): SHA-1 rounds with constant schedule indexes, 0.93–0.95× aws-lc's instructions
-
-`rind/src/low/generic/sha1.rs:87-98` runs the rounds as four `for t in (..).step_by(5)` loops. LLVM leaves one group rolled, so it indexes the 16-word schedule window at run time. From 1200 B up, the weekly bench's portable tier timed it at 1.15 to 1.26× aws-lc's integer C for SHA-1, and up to 1.30× for HMAC-SHA-1, in [run 46185734689](https://github.com/kixel-ai/rind/actions/runs/46185734689) (the `gaps.toml` portable SHA-1 entry).
-
-[steelhead99x/rind#348](https://github.com/steelhead99x/rind/pull/348) ([33bf0401](https://github.com/steelhead99x/rind/commit/33bf04018e8b84820025180cce1ecd10c4fc49a3)) writes out all 80 rounds, so each index is a constant, as aws-lc's `sha1_block_data_order_nohw` does. It also adds a proptest of the block function against RustCrypto's `sha1::block_api::compress`. With the portable row forced on a shared 2-core Xeon VM ([steelhead99x/rind#412](https://github.com/steelhead99x/rind/pull/412)), `swole sim` counts rind at 0.93 to 0.95× aws-lc's instructions from 1200 B up for SHA-1, and 0.86 to 0.94× for HMAC-SHA-1. callgrind gives about 1,355 instructions per block, against 1,530 for the loop and 1,442 for aws-lc's C. The block function grows from 4.0 to 4.7 KiB on x86_64. It passes `admin/ctgrind` on the portable backend with the HMAC key and message secret. armv7 runs aws-lc's routine, so it is unaffected. Wall-clock numbers on that VM were noisy, so the weekly bench should confirm the tier. We are glad to send it as a pull request.
-
-(Written by Claude Opus 5.5)
-
-### 9. OPAQUE: `respond` branches on whether the account exists
+### 7. OPAQUE: `respond` branches on whether the account exists
 
 Route: private advisory. Rule: SECURITY.md's "Constant time" clause (a branch on whether the account exists, which RFC 9807 keeps secret).
-
 
 Title: OPAQUE: the server's KE2 takes a different path for an unknown account
 
