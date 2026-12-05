@@ -30,7 +30,7 @@ PQ_SIGN_ONLY = re.compile(r"mldsa_(decompose|poly_use_hint|polyz_unpack)|mldsa_p
 # What a file under `rind/src/mid` or `rind/src/high` is for, by its stem.
 # Anything not listed here is Phase 1: a primitive or encoding a TLS stack
 # reaches. The Phase 2 ones are reached by no TLS handshake.
-MID_PHASE2 = re.compile(r"^(portable/)?(argon2|blake2b|pbkdf2_vg|ristretto255(_tests)?)\.rs$|(^|/)hash_to_curve")
+MID_PHASE2 = re.compile(r"^(portable/)?(argon2|blake2b|pbkdf2_vg|ristretto255(_tests)?)\.rs$|(^|/)(hash_to_curve|spake2plus_precomp)")
 HIGH_PHASE2 = re.compile(r"^(argon2|pbkdf2|oprf|frost|spake2plus|vrf|blind_rsa|hmac_drbg)(\.rs|/)")
 # The ML-DSA and SLH-DSA keys sit in Phase 1 whole, with the `mid` code that
 # expands and checks them, because their `from_pkcs8` loaders are methods inside

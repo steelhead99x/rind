@@ -142,6 +142,7 @@ slow=(
     mid::aes::tests::srtp_aes_cm
     mid::mldsa::tests::wycheproof
     mid::p256::tests::base_point_precomp
+    mid::p256::tests::spake2plus_precomp
     mid::p256::tests::generate_key_1
     mid::p256::tests::generate_key_2
     mid::p256::tests::multiply_matches_double_and_add

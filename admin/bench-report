@@ -385,8 +385,7 @@ SECTIONS = [
     ),
     (
         "SPAKE2+",
-        [f"spake2plus-p256-{side}-{step}/{{lib}}" for step in ["start", "finish"] for side in ["prover", "verifier"]]
-        + ["spake2plus-p256-exchange/{lib}"],
+        [f"spake2plus-p256-{side}-{step}/{{lib}}" for step in ["start", "finish"] for side in ["prover", "verifier"]],
     ),
     ("Argon2id", ["argon2id-16MiB-t1-p1/{lib}", "argon2id-64MiB-t3-p4/{lib}"]),
     (
@@ -1932,7 +1931,6 @@ NAMES = {
     "spake2plus-p256-verifier-start": "SPAKE2+ P-256 verifier share and confirmation",
     "spake2plus-p256-prover-finish": "SPAKE2+ P-256 prover confirmation and key",
     "spake2plus-p256-verifier-finish": "SPAKE2+ P-256 verifier key",
-    "spake2plus-p256-exchange": "SPAKE2+ P-256 exchange",
     "argon2id-16MiB-t1-p1": "Argon2id 16 MiB t=1 p=1",
     "argon2id-64MiB-t3-p4": "Argon2id 64 MiB t=3 p=4",
     **{

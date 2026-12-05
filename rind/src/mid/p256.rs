@@ -720,6 +720,9 @@ impl AffineMontPoint {
 
     /// `scalar * P`, by s2n-bignum's `p256_scalarmulbase` over `table`, P's
     /// 6-bit table, as [`Self::base_multiply`] runs it over G's.
+    ///
+    /// s2n-bignum's proof holds for any point's table, but rind's Lean check
+    /// of the table (`proofs/Rind/Aarch64/P256Table.lean`) covers only G's.
     #[cfg(not(rind_backend = "x86_64"))]
     #[expect(
         clippy::unwrap_used,
@@ -990,7 +993,10 @@ impl JacobianMontPoint {
     /// window, bits 252 to 255, leaves none. The accumulator sums the windows
     /// below, a smaller integer than the entry in magnitude, so no addition
     /// doubles, which `p256_point_add_affine` cannot; it starts at infinity
-    /// and takes a zero digit's all-zero entry as infinity.
+    /// and takes a zero digit's all-zero entry as infinity. No Lean proof
+    /// covers it yet.
+    ///
+    /// The rows are indexed rather than zipped, which Aeneas cannot translate.
     #[cfg(rind_backend = "x86_64")]
     #[expect(
         clippy::arithmetic_side_effects,
@@ -1001,7 +1007,11 @@ impl JacobianMontPoint {
         let mut result = Self::zero();
         let mut point = AffineMontPoint::default();
         let mut carry = 0u8;
-        for (i, row) in table.iter().enumerate() {
+        #[allow(
+            clippy::needless_range_loop,
+            reason = "the rows are indexed rather than zipped, which Aeneas cannot translate"
+        )]
+        for i in 0..43 {
             let bit = 6 * i;
             let (word, shift) = (bit / 64, bit % 64);
             let mut window = scalar.0[word] >> shift;
@@ -1011,9 +1021,11 @@ impl JacobianMontPoint {
             // At most 64: above 32, take 64 - bf negated and carry 64.
             // Wrapping, so an overflow check does not branch on the scalar.
             let bf = ((window & 0x3f) as u8).wrapping_add(carry);
-            carry = 32u8.wrapping_sub(bf) >> 7;
+            // Opaque, as the portable twin's, so the optimizer cannot turn
+            // the select below into a branch on the scalar.
+            carry = core::hint::black_box(32u8.wrapping_sub(bf) >> 7);
             let digit = bf ^ ((bf ^ 64u8.wrapping_sub(bf)) & 0u8.wrapping_sub(carry));
-            point.select_w6(row, digit, carry);
+            point.select_w6(&table[i], digit, carry);
             low::p256_point_add_affine(&mut result.xyz, &point.xy);
         }
         result
