@@ -2724,7 +2724,7 @@ for file in Dispatch QuicDispatch P256Dispatch P256Agree P384Dispatch X25519Byte
     sed 's/X86_64/Aarch64/g; s/x86_64/aarch64/g' "proofs/Rind/X86_64/$file.lean" >"proofs/Rind/Aarch64/$file.lean"
 done
 vg_hmac_none Aarch64
-sed -i -e '/-- BEGIN x86_64/,/-- END x86_64/d' -e 's/^-- other: //' proofs/Rind/Aarch64/Pbkdf2.lean
+sed -i -e '/-- BEGIN shaext/,/-- END shaext/d' -e 's/^-- other: //' proofs/Rind/Aarch64/Pbkdf2.lean
 # Ed25519 verification: aarch64 calls its point routines directly and runs
 # the generic multi-scalar multiplication on every CPU, so its copy names the
 # routines in place of x86_64's BMI2/ADX dispatch and drops the dispatch's
@@ -2765,7 +2765,7 @@ for file in QuicDispatch DigestAlgorithm DigestDispatch Sha512Context Sha512 Cha
         "proofs/Rind/X86_64/$file.lean" >"proofs/Rind/Portable/$file.lean"
 done
 vg_hmac_none Portable
-sed -i -e '/-- BEGIN x86_64/,/-- END x86_64/d' -e 's/^-- other: //' proofs/Rind/Portable/Pbkdf2.lean
+sed -i -e '/-- BEGIN shaext/,/-- END shaext/d' -e 's/^-- other: //' proofs/Rind/Portable/Pbkdf2.lean
 sed -i '/Rind.Portable.AeadDispatch/d' proofs/Rind/Portable/Kdf/TypesExternal.lean
 sed -i '/-- BEGIN aead/,/-- END aead/d' proofs/Rind/Portable/Kdf/FunsExternal.lean
 # 32-bit microcontrollers' hash, HMAC, and header-protection proofs and

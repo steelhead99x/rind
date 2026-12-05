@@ -72,12 +72,12 @@ private def Sha256RoundsCorrect : Prop :=
     high.hmac.sha256_pbkdf2_rounds key u rounds ⦃ result =>
       RoundsResult .HMAC_SHA256 P u rounds.val result ⦄
 
--- BEGIN x86_64
+-- BEGIN shaext
 /-- Temporary contract for the SHA-extension PBKDF2 rounds wrapper. If
 available on this CPU, it returns the RFC 8018 XOR sum starting from the
 given 32-byte HMAC digest. The object-code proof remains in the quest. -/
 axiom sha256_pbkdf2_rounds_spec : Sha256RoundsCorrect
--- END x86_64
+-- END shaext
 -- other: private theorem sha256_pbkdf2_rounds_spec : Sha256RoundsCorrect := by
 -- other:   intro P key u rounds _ _ _
 -- other:   simp [high.hmac.sha256_pbkdf2_rounds, RoundsResult]
