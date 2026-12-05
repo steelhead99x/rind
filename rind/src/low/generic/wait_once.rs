@@ -18,7 +18,9 @@
 //! promises its child after `fork` no lock that only a missing thread would
 //! release. Those build the value up front instead and do not compile this.
 //! A hosted program that forks while another thread is building the value
-//! and then uses it in the child waits forever, as with `std`'s `OnceLock`.
+//! and then uses it in the child waits forever, as with `std`'s `OnceLock`,
+//! and a real-time thread spinning on a lower-priority builder pinned to the
+//! same core waits until the scheduler runs that builder.
 
 use core::cell::UnsafeCell;
 use core::fmt;

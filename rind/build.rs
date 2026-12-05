@@ -122,7 +122,10 @@ fn main() {
     // thread would release, encode at load instead.
     let family = env::var("CARGO_CFG_TARGET_FAMILY").unwrap_or_default();
     let general_os = family.split(',').any(|f| f == "unix" || f == "windows")
-        && !matches!(os.as_str(), "espidf" | "nuttx" | "vxworks" | "rtems" | "horizon" | "vita");
+        && !matches!(
+            os.as_str(),
+            "espidf" | "nuttx" | "vxworks" | "rtems" | "horizon" | "vita"
+        );
     if has_std && general_os && target_has_cas() && env::var_os("CARGO_CFG_RIND_FIPS").is_none() {
         println!("cargo::rustc-cfg=rind_lazy_der");
     }
