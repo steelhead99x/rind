@@ -64,6 +64,9 @@ pub trait Algorithm: sealed::Sealed + fmt::Debug + Sized + Plain {
     /// drop can wipe the rest of its value.
     #[doc(hidden)]
     fn free_decoded(_: Internal, key: &mut Self::EncapKey);
+    /// The same for a decapsulation key.
+    #[doc(hidden)]
+    fn free_decap_decoded(_: Internal, key: &mut Self::DecapKey);
 }
 
 pub trait MlKem:
@@ -128,6 +131,10 @@ impl<P: Params> Algorithm for P {
     fn free_decoded(_: Internal, key: &mut Self::EncapKey) {
         key.free_decoded();
     }
+
+    fn free_decap_decoded(_: Internal, key: &mut Self::DecapKey) {
+        key.free_decoded();
+    }
 }
 
 pub struct DecapsulationKey<A: Algorithm> {
@@ -138,8 +145,7 @@ pub struct DecapsulationKey<A: Algorithm> {
 
 struct SeedSlot<A: Algorithm> {
     bytes: A::Seed,
-    /// Whether `bytes` holds a seed: a word rather than a `bool`, so the
-    /// key has no padding beside it, which no wipe would reach.
+    /// Whether `bytes` holds a seed: nonzero if it does.
     held: usize,
 }
 
@@ -561,8 +567,9 @@ The model departs from the Rust in these ways, and adds no axiom:
   the translation renders `mid::mlkem::Ciphertext`.
 - The test-only `assert_secret_held` compiles to nothing.
 - `Clone`, `Debug`, the `Drop` impls, which wipe and free, `Message`'s
-  wiping of the caller's bytes, and `Algorithm::free_decoded`, which only
-  drops call, are left out, as the translation leaves out every drop.
+  wiping of the caller's bytes, and `Algorithm::free_decoded` and
+  `Algorithm::free_decap_decoded`, which only drops call, are left out, as the
+  translation leaves out every drop.
 -/
 
 namespace rind.x86_64
