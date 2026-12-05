@@ -160,7 +160,9 @@ them. Builds for `x86_64` macOS are untested.
   and stores instead, on any such target with confirmed 32-bit atomics
   (rind's build warns on others), for about 1.2 KiB more in every ECDSA public key and
   more stack; ML-DSA still rebuilds its expansion on each use. Neither path
-  needs a critical section.
+  needs a critical section. An RSA public key encodes its PKCS#1 DER at load
+  there, where elsewhere it encodes it on first use into a `WaitOnce`, rind's
+  one wait: a use racing another thread's encoding spins until it is done.
 
 - Builds with `-Z cf-protection=branch` or `-Z branch-protection=bti`, both
   unstable, are unsupported: rind calls aws-lc's x86_64 and aarch64 routines

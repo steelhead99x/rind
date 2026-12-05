@@ -123,6 +123,12 @@ impl<const N: usize> AsRef<[u8]> for Buffer<N> {
 // Bytes and a length, both valid at zero.
 impl<const N: usize> Zeroable for Buffer<N> {}
 
+impl<const N: usize> Default for Buffer<N> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 /// The longest public key encoding: ML-DSA-87's, longer than RSA's largest.
 #[cfg(feature = "ml-dsa")]
 const MAX_PUBLIC_KEY_LEN: usize = max(
