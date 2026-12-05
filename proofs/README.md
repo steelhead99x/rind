@@ -925,9 +925,27 @@ not VG's wipe of its scratch or what the routine may leak. The contracts
 they restate, VG's `Spec/MlKem/Contract.lean` and `Spec/MlKem/EncapsH.lean`,
 are vendored by `admin/import-vg-models` with the modules of VG's `Impl/` the
 x86_64 leakage axioms below need, so a re-pin that changes them fails
-`admin/import-vg-models --check`. No theorem rests
-on them yet: the ✓ also needs rind's glue in `mid/mlkem.rs` proven, and its
-fallback to rind's arithmetic. The ten axioms in
+`admin/import-vg-models --check`. `Rind/VgMlKem.lean` proves VG's FIPS 203
+building blocks SymCrypt's, with no axiom: its SHA-3 hashes rind's sponge, its
+bounded `SampleNTT`, whenever it finishes, SymCrypt's, whose loop then finishes
+too (`Halts`), and its `SamplePolyCBD`, encodings, compression, NTT, inverse
+NTT, and `MultiplyNTTs` SymCrypt's; `Rind/X86_64/MlKemVgSpec.lean` composes
+them into SymCrypt's `KeyGen_internal`, `Encaps_internal`, and
+`Decaps_internal` for ML-KEM-768 and its encapsulation key check, through the
+forms `keygen_eq` and `encrypt_eq` unroll SymCrypt's loops to.
+`Rind/X86_64/MlKemVgEncaps.lean`, which `admin/prove` also writes for
+aarch64, proves the glue in `mid/mlkem.rs` around VG's encapsulation over
+them: `EncapKey::parse_mitigated` and `encaps_mitigated` where VG's
+encapsulation runs (`VgEncapsRuns`), which is every x86_64 CPU and aarch64
+with the SHA-3 instructions, on x86_64 with AVX2 (`Simd`), and the KEM API's `EncapsulationKey::new` and
+`encapsulate` (`encapsulation_key_new_vg_fips`, `encapsulate_vg_fips`).
+`Rind/X86_64/MlKemVg.lean` proves x86_64's `keygen_mitigated` and
+`decaps_mitigated` whichever routine `KeyPair::check` picks, encoding VG's key
+as FIPS 203's `dk` for its decapsulation, each with the fallback to rind's
+arithmetic where a routine reaches its `SampleNTT` bound, and the KEM API over
+them (`from_seed_vg_fips`, `generate_vg_fips`, `decapsulate_vg_fips`). A key
+VG generated holds no decoded form (`DkVg`), but carries `Halts` for its
+matrix from VG's key generation, which rind's fallback needs. The ten axioms in
 `Rind/X86_64/VgMlKem768Ct.lean` state `VG.ConstantTime` of x86_64's key
 generation and decapsulation with AVX-512 and of encapsulation, with `H(ek)`
 given or not, at each of its four widths, over `Cosim.ProgsX86_64`, VG's own
@@ -2194,14 +2212,16 @@ proves the API over it on both targets: `DecapsulationKey::from_seed`,
 with AVX2 on x86_64 (`Simd`). Key generation also assumes
 pyca/verified-garbage's does not run (`NoVgKeyPair`, whose check each target's
 `MlKemLayout` names), as it does on x86_64 with AVX-512 and never does on
-aarch64 (`noVgKeyPair`). The public key such a key holds keeps its bytes and
+aarch64 (`noVgKeyPair`); on x86_64, `Rind/X86_64/MlKemVg.lean` proves the same
+API whichever routine runs, VG's included. The public key such a key holds keeps its bytes and
 hash, and its decoded form only where VG's encapsulation does not run:
 `DecapKey::encapsulation_key` drops it where VG encapsulates, and
 decapsulation reads only the key's own. `Rind/Aarch64/MlKemEncaps.lean` adds
 that `EncapsulationKey::new` and `encapsulate` are the encapsulation key check
 and `ML-KEM.Encaps` on aarch64 without the SHA-3 instructions; x86_64 always
-runs VG's encapsulation, which [its quest](/quest/m4/verified/mlkem-vg.md)
-proves.
+runs VG's encapsulation, which `Rind/X86_64/MlKemVgEncaps.lean` proves with
+AVX2, as it does aarch64's with the SHA-3 instructions; without AVX2 its
+fallback waits on [the portable arithmetic](/quest/m4/verified/mlkem-portable.md).
 
 `Rind/MlKemCoding.lean` states what they need of the spec, with no Rust:
 `ByteEncode_bit`, `ByteDecode_get`, and `SamplePolyCBD_get` give each bit or
@@ -3189,7 +3209,12 @@ beyond Lean's own.
   `Rind/VgChaCha20Glue.lean`, what both targets' `cipher::ChaCha20` proofs
   share, and `Rind/{X86_64,Aarch64}/VgChaCha20.lean`, each target's glue over
   VG's routines; `Rind/VgOutcome.lean` and `Rind/<Arch>/VgMlKem.lean`, the axioms
-  restating what VG's ML-KEM-768 routines return.
+  restating what VG's ML-KEM-768 routines return; `Rind/VgMlKem.lean`: VG's
+  FIPS 203 spec is SymCrypt's; `Rind/X86_64/MlKemVgSpec.lean`, on both targets:
+  FIPS 203's internal functions over VG's; `Rind/X86_64/MlKemVgEncaps.lean`, on
+  both targets: the glue around VG's encapsulation key check and encapsulation;
+  `Rind/X86_64/MlKemVg.lean`, x86_64 only: the glue around VG's key generation
+  and decapsulation.
 - `Rind/Rsa.lean` and `Rind/RsaLemmas.lean`: RFC 8017's verification,
   transliterated, and its lemmas; `Rind/X86_64/{RsaBytes,RsaMont,RsaPublic,RsaKey,RsaVerify,RsaPss}.lean`:
   the RSA verification proof, on x86_64 alone,
@@ -3241,7 +3266,8 @@ beyond Lean's own.
   `Rind/X86_64/KemModel.lean`: the hand model of `high::kem` and the
   parameter sets' impls; `Rind/X86_64/MlKemApi.lean`: ML-KEM-768's key
   generation and decapsulation API; `Rind/Aarch64/MlKemEncaps.lean`:
-  aarch64's encapsulation, entry point and API, where VG's does not run.
+  aarch64's encapsulation, entry point and API, where VG's does not run;
+  where it does, `Rind/X86_64/MlKemVgEncaps.lean`.
 - `Rind/XWing.lean`: draft-connolly-cfrg-xwing-kem, transliterated;
   `Rind/X86_64/XWingModel.lean`: the hand model of X-Wing's keys and
   `impl Algorithm for XWing`; `Rind/X86_64/XWing.lean`, on both targets:
