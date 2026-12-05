@@ -750,8 +750,13 @@ impl SigningKey {
     }
 
     /// Loads an RSA signing key from its big-endian components.
+    // `match`es rather than `map_err` closures, which `proofs/` cannot
+    // translate. The compiled code is the same.
     fn from_unsigned(c: &Components<'_>) -> Result<Self, Error> {
-        let n = PosInt::from_bytes(c.n).map_err(|_| KeyFormatError::RsaModulus)?;
+        let n = match PosInt::from_bytes(c.n) {
+            Ok(n) => n,
+            Err(_) => return Err(KeyFormatError::RsaModulus.into()),
+        };
         let e = public_exponent(c.e)?;
 
         // The private integers are secret: only whether one is too wide for
@@ -760,7 +765,10 @@ impl SigningKey {
             x: &[u8],
             err: KeyFormatError,
         ) -> Result<PosInt<N>, KeyFormatError> {
-            PosInt::from_secret_bytes(x).map_err(|_| err)
+            match PosInt::from_secret_bytes(x) {
+                Ok(x) => Ok(x),
+                Err(_) => Err(err),
+            }
         }
         let p = secret(c.p, KeyFormatError::RsaPrimes)?;
         let q = secret(c.q, KeyFormatError::RsaPrimes)?;

@@ -1870,7 +1870,8 @@ rsa_items() {
         'type RsaVerify =' 'impl RsaScheme {' 'enum RsaVerification {' 'impl RsaVerification {' \
         'pub struct VerificationAlgorithm {' 'const fn verification(' 'const fn algorithm(' \
         'const PKCS1_SHA256_SCHEME:' 'const PSS_SHA256_SCHEME:' 'pub(crate) const MIN_BITS:' \
-        'pub struct PublicKey {' 'struct RsaPublicKeyDer(' 'impl PublicKey {' \
+        'pub struct PublicKey {' 'struct RsaPublicKeyDer(' 'type Pkcs1Der = low::WaitOnce' 'impl PublicKey {' \
+        'pub struct KeyPair {' 'impl KeyPair {' \
         '    pub static PKCS1_SHA256: VerificationAlgorithm' '    pub static PSS_SHA256: VerificationAlgorithm'
 }
 check_quote X86_64/RsaDispatch rsa_items
@@ -1975,7 +1976,9 @@ only_quoted rind/src/aead.rs "$out/AeadDispatch.rs" '= Algorithm \{'
 # `Key` and `Context`, which hold function pointers, are not.
 # On x86_64, RSA verification is translated from `high::rsa::VerifyingKey`,
 # and the private key's loading and operation from `RsaPrivateKey::new` and
-# `RsaPrivateKey::private_op`, down to
+# `RsaPrivateKey::private_op`, with `SigningKey::from_pkcs8_der` above them,
+# whose `pkcs8_private_components` is opaque here and `Rind.Der`'s through
+# `FunsExternal.lean`, and `SigningKey::public_key`, down to
 # `low::posint`, `low::x86_64::mont_exp`, and the Montgomery products'
 # dispatch in `low::x86_64::mont`, whose s2n-bignum and aws-lc routines are
 # opaque, and to `RsaIfma::check`, `rsa_vg::Precompute::check`, and the RSAZ
@@ -2702,6 +2705,9 @@ extract x86_64 X86_64 "${hashes[@]}" "${assembly[@]}" \
     --include crate::low::x86_64::mont::redc_8n \
     --start-from crate::mid::rsa_priv::RsaPrivateKey::new \
     --start-from crate::mid::rsa_priv::RsaPrivateKey::private_op \
+    --start-from crate::high::rsa::SigningKey::from_pkcs8_der \
+    --start-from crate::high::rsa::SigningKey::public_key \
+    --opaque crate::high::rsa::pkcs8_private_components \
     --include crate::low::x86_64::mont_exp \
     --opaque crate::low::x86_64::mont_exp::power5 \
     --opaque crate::low::x86_64::mont_exp::gather_avx2 \
@@ -2875,8 +2881,7 @@ extract_armv7
 # build with, here on x86_64: the hashes, down to the SHA-2 block functions in
 # `low::generic`, the Keccak-f, and RSA verification, down to
 # `low::generic`'s word routines and Montgomery products, with the signature
-# API's `Buffer`, which `RsaDispatch.lean`'s model writes keys' encodings
-# into. `proofs/Rind/Portable/Compare.lean`
+# API's `Buffer`, which the parked RSA proofs' `SignatureBuffer.lean` models. `proofs/Rind/Portable/Compare.lean`
 # models its constant-time compares, which read through raw pointers and
 # `black_box`. The error type and `into_public`, which the other targets reach
 # through their curves, are start points of their own here.

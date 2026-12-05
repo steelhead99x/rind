@@ -1736,6 +1736,20 @@ def high.rsa.spki_components (der : Slice Std.U8) :
   let r ← rind.der.high.rsa.spki_components der
   ok (componentsOfDer r)
 
+/-- An RSA private key's components `Rind.Der` decoded, as this translation's
+result: the same slices. -/
+def privateComponentsOfDer :
+    core.result.Result rind.der.high.rsa.Components rind.der.error.Error →
+    core.result.Result high.rsa.Components error.Error
+  | .Ok c => .Ok ⟨c.n, c.e, c.d, c.p, c.q, c.dp, c.dq, c.qi⟩
+  | .Err e => .Err (errOfDer e)
+
+/-- `rsa::pkcs8_private_components`, `Rind.Der`'s. -/
+def high.rsa.pkcs8_private_components (der : Slice Std.U8) :
+    Result (core.result.Result high.rsa.Components error.Error) := do
+  let r ← rind.der.high.rsa.pkcs8_private_components der
+  ok (privateComponentsOfDer r)
+
 /-- `P256::oid`, `Rind.Der`'s `id_prime256v1`; its clone is the identity. -/
 def high.curve.P256.Insts.RindHighCurveCurveStaticPrivateKeyVerifyingKeyScalar.oid :
     Result high.asn1.ObjectId := do
