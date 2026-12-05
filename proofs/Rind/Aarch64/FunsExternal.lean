@@ -861,34 +861,14 @@ opaque low.aarch64.cpu.ct_compare_16
 opaque low.aarch64.cpu.ct_compare_bytes : Slice Std.U8 → Slice Std.U8 → Result Std.U8
 
 
-/-! Field and curve routines `low::aarch64::wide_mux` also exports. The
-translation leaves `crate::low` opaque, so each is named here for the abbrev
-below. The type is the one Aeneas gives the Rust signature: a `&mut` buffer
+/-! Curve routines `low::aarch64::wide_mux` also exports that nothing above
+names. The translation leaves `crate::low` opaque, so each is named here for
+the abbrev below; the others are declared above. The type is the one Aeneas gives the Rust signature: a `&mut` buffer
 is an argument and the result, and a returned word is the result's first
 component. -/
 
-opaque low.aarch64.bignum_invsqrt_p25519.bignum_invsqrt_p25519
-  :
-  Array Std.U64 4#usize → Array Std.U64 4#usize → Result (Std.U64 × (Array
-    Std.U64 4#usize))
-
-opaque low.aarch64.bignum_sqr_p25519.bignum_sqr_p25519
-  : Array Std.U64 4#usize → Array Std.U64 4#usize → Result (Array Std.U64 4#usize)
-
-opaque low.aarch64.p521_jadd.p521_jadd
-  :
-  Array Std.U64 27#usize → Array Std.U64 27#usize → Array Std.U64 27#usize →
-    Result (Array Std.U64 27#usize)
-
-opaque low.aarch64.p521_jdouble.p521_jdouble
-  :
-  Array Std.U64 27#usize → Array Std.U64 27#usize → Result (Array Std.U64
-    27#usize)
-
-opaque low.aarch64.p521_jmixadd.p521_jmixadd
-  :
-  Array Std.U64 27#usize → Array Std.U64 27#usize → Array Std.U64 18#usize →
-    Result (Array Std.U64 27#usize)
+opaque low.aarch64.p521_jmixadd.p521_jmixadd :
+  Array Std.U64 27#usize → Array Std.U64 27#usize → Array Std.U64 18#usize → Result (Array Std.U64 27#usize)
 
 opaque low.aarch64.p521_jscalarmul.p521_jscalarmul
   :
@@ -1089,8 +1069,5 @@ def high.curve.P384.Insts.RindHighCurveCurveStaticPrivateKeyVerifyingKeyScalar.o
     Result high.asn1.ObjectId := do
   let o ← rind.der.high.asn1.oid.secp384r1
   ok (oidOfDer o)
-
-opaque low.aarch64.p521_jmixadd.p521_jmixadd :
-  Array Std.U64 27#usize → Array Std.U64 27#usize → Array Std.U64 18#usize → Result (Array Std.U64 27#usize)
 
 end rind.aarch64

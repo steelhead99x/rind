@@ -308,6 +308,18 @@ translated glue and Graviola's scalar Poly1305.
 `Rind.X86_64.ChaCha20Poly1305Separate` proves the glue from
 `cipher_all_spec` and `cipher_short_spec`, assuming `Poly1305Mac`. -/
 
+/-- `poly1305_sse2::PowerCache::new`: the empty cache. -/
+opaque low.x86_64.poly1305_sse2.PowerCache.new : Result low.x86_64.poly1305_sse2.PowerCache
+
+/-- `poly1305_sse2::blocks`: hashes runs of eight or more blocks two at a time
+in SSE2 lanes, returning the blocks it leaves, `h`, and the cache. Only
+`Poly1305Mac` in `Rind.X86_64.ChaCha20Poly1305Separate`, a hypothesis, says
+what the hash computes. -/
+opaque low.x86_64.poly1305_sse2.blocks
+  : Array Std.U64 3#usize → Array Std.U64 2#usize → low.x86_64.poly1305_sse2.PowerCache →
+    Slice (Array Std.U8 16#usize) →
+    Result (Slice (Array Std.U8 16#usize) × Array Std.U64 3#usize × low.x86_64.poly1305_sse2.PowerCache)
+
 opaque low.x86_64.cpu.HaveVgChaCha20Poly1305.check_seal
   : Std.Usize → Result (Option low.x86_64.cpu.HaveVgChaCha20Poly1305)
 

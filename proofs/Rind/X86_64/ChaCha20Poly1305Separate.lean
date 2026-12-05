@@ -9,10 +9,12 @@ set_option linter.unusedVariables false
 
 CPUs with neither `HaveVgChaCha20Poly1305` nor `HaveSse41` run
 `low::generic::chacha20poly1305`, which ciphers with `ChaCha20::cipher` and
-authenticates with Graviola's scalar Poly1305. `cipher_short_spec` records the
-block counter the 32-byte Poly1305 key leaves, and `cipher_all_spec` covers
-the message. The theorems take correctness of the scalar Poly1305 calls as
-the hypothesis `Poly1305Mac` and therefore do not earn a ✓.
+authenticates with `low::generic::poly1305`: Graviola's scalar Poly1305, with
+runs of eight or more whole blocks hashed two at a time in `poly1305_sse2`'s
+SSE2 lanes. `cipher_short_spec` records the block counter the 32-byte Poly1305
+key leaves, and `cipher_all_spec` covers the message. The theorems take
+correctness of the Poly1305 calls, lanes included, as the hypothesis
+`Poly1305Mac` and therefore do not earn a ✓.
 `seals_separate` and `opens_separate` are `Seals` and `Opens`, so the AEAD
 API, XChaCha included, applies on those CPUs.
 -/
