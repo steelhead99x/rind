@@ -36,14 +36,19 @@ publish() {
 }
 
 # A fresh workspace holding the script and a stub admin/adapter-api, which
-# passes unless ADAPTER_API_FAILS is set.
+# prints the version of the baseline it is handed and passes unless
+# ADAPTER_API_FAILS is set.
 workspace() {
     ws=$fixture/ws-$1
     mkdir -p "$ws/sh" "$ws/admin"
     cp "$script" "$ws/sh/"
     cat >"$ws/admin/adapter-api" <<'EOF'
 import os, sys
-print(f"adapter-api stub: {' '.join(sys.argv[1:])}")
+import tomllib
+flag, root, crate = sys.argv[1:]
+with open(os.path.join(root, "Cargo.toml"), "rb") as f:
+    base = tomllib.load(f)["package"]["version"]
+print(f"adapter-api stub: {flag} {crate} at {base}")
 sys.exit(1 if os.environ.get("ADAPTER_API_FAILS") else 0)
 EOF
     printf '[workspace]\nresolver = "2"\nmembers = []\n' >"$ws/Cargo.toml"
@@ -133,29 +138,27 @@ fi
 check 2 fx-private -- 'not a workspace crate that reaches crates.io'
 
 # (4) An adapter's removal at a patch bump passes when admin/adapter-api
-# verifies it, and fails when it does not, or when the api table omits more.
+# finds the removed items absent from upstream, and fails when it does not.
 publish fx-adapter 1.0.0 false "$two" "$api"
 workspace adapter
 member fx-adapter 1.0.1 "$one" "$api"
-check pass fx-adapter -- 'function_missing' 'adapter-api stub: fx-adapter' 'a parity fix may ship as a patch'
-ADAPTER_API_FAILS=1 check fail fx-adapter -- 'adapter-api stub: fx-adapter' 'is not the bump'
-workspace adapter-omits
-member fx-adapter 1.0.1 "$one" "${api/\"gone\"/\"gone\", \"dropped\"}"
-check fail fx-adapter -- 'omits dropped, which 1.0.0 did not, and may name the removed dropped' 'is not the bump'
-# A baseline published before its adapter had a table: every omission counts
-# as new, and only one that could name a removed item refuses.
+check pass fx-adapter -- 'function_missing' 'adapter-api stub: --removed fx-adapter at 1.0.0$' \
+    'a parity fix may ship as a patch'
+ADAPTER_API_FAILS=1 check fail fx-adapter -- 'adapter-api stub: --removed fx-adapter' 'is not the bump'
+# A baseline published before its adapter had a table qualifies too.
 publish fx-untabled 1.0.0 false "$two"
 workspace untabled
 member fx-untabled 1.0.1 "$one" "$api"
-check pass fx-untabled -- 'adapter-api stub: fx-untabled' 'a parity fix may ship as a patch'
-workspace untabled-glob
-member fx-untabled 1.0.1 "$one" "${api/\"gone\"/\"m::drop*\"}"
-check fail fx-untabled -- 'omits m::drop\*, which 1.0.0 did not' 'is not the bump'
-# Narrowing `items` would hide a removal from admin/adapter-api.
-workspace adapter-items
-member fx-adapter 1.0.1 "$one" "$api
-items = [\"kept\"]"
-check fail fx-adapter -- 'items changed since 1.0.0' 'is not the bump'
+check pass fx-untabled -- 'adapter-api stub: --removed fx-untabled at 1.0.0$' 'a parity fix may ship as a patch'
+# Not when the table skips a feature admin/adapter-api would check removals
+# in, which an untabled baseline never skipped, or names another upstream.
+workspace untabled-skip
+member fx-untabled 1.0.1 "$one" "$api
+skip = { extra = \"reason\" }"
+check fail fx-untabled -- 'skips features for admin/adapter-api that 1.0.0 did not' 'is not the bump'
+workspace adapter-module
+member fx-adapter 1.0.1 "$one" "${api/module = \"\"/module = \"other\"}"
+check fail fx-adapter -- 'names another upstream than 1.0.0' 'is not the bump'
 # Not for a crate admin/adapter-api does not configure.
 publish fx-plain 1.0.0 false "$two"
 workspace plain
