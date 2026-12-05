@@ -18,8 +18,10 @@ cosimulation beside it, `Cosim/`, is rind's own and left alone.
 
 The modules of `TABLES` are not copied: they are tables of curve points,
 which `--tables` writes from a few lines of arithmetic here (and needs no
-clone), so `admin/prove` writes them before Lean builds. Either other mode
-fails unless what `--tables` writes is VG's module byte for byte.
+clone), so `admin/prove` writes them before Lean builds; the copy mode writes
+them too. Either other mode fails unless what `--tables` writes is VG's
+module byte for byte. On a fresh checkout, run `--tables` (or the copy mode)
+before a Lean build by hand.
 
 REV is `admin/import-vg`'s, the commit rind's VG code comes from, so moving
 that pin fails `--check` until the models move with it.
@@ -219,30 +221,35 @@ def path_of(module):
     return os.path.join(*module.split(".")) + ".lean"
 
 
+def write_tables():
+    """Writes the modules of `TABLES` into the copy."""
+    # Each table is written whole to a file of its own in Lake's ignored
+    # build directory, on the same filesystem but outside the tree
+    # `--check` scans, then moved into place: a Lean build alongside never
+    # reads half a table, two runs at once never share a file, and an
+    # interrupted one leaves nothing `--check` would call stale.
+    staging = os.path.join(DEST, ".lake", "tables")
+    os.makedirs(staging, exist_ok=True)
+    for module, table in TABLES.items():
+        dest = os.path.join(DEST, path_of(module))
+        os.makedirs(os.path.dirname(dest), exist_ok=True)
+        fd, tmp = tempfile.mkstemp(dir=staging, suffix=".lean")
+        try:
+            # UTF-8 whatever the locale, as `--check` compares.
+            with os.fdopen(fd, "wb") as f:
+                f.write(table().encode())
+            os.chmod(tmp, 0o644)
+            os.replace(tmp, dest)
+        except BaseException:
+            if os.path.exists(tmp):
+                os.unlink(tmp)
+            raise
+
+
 def main():
     args = sys.argv[1:]
     if args == ["--tables"]:
-        # Each table is written whole to a file of its own in Lake's ignored
-        # build directory, on the same filesystem but outside the tree
-        # `--check` scans, then moved into place: a Lean build alongside never
-        # reads half a table, two runs at once never share a file, and an
-        # interrupted one leaves nothing `--check` would call stale.
-        staging = os.path.join(DEST, ".lake", "tables")
-        os.makedirs(staging, exist_ok=True)
-        for module, table in TABLES.items():
-            dest = os.path.join(DEST, path_of(module))
-            os.makedirs(os.path.dirname(dest), exist_ok=True)
-            fd, tmp = tempfile.mkstemp(dir=staging, suffix=".lean")
-            try:
-                # UTF-8 whatever the locale, as `--check` compares.
-                with os.fdopen(fd, "wb") as f:
-                    f.write(table().encode())
-                os.chmod(tmp, 0o644)
-                os.replace(tmp, dest)
-            except BaseException:
-                if os.path.exists(tmp):
-                    os.unlink(tmp)
-                raise
+        write_tables()
         return
     check = args[:1] == ["--check"]
     if check:
@@ -298,6 +305,10 @@ def main():
         stale.append(rel)
         if not check:
             os.remove(os.path.join(DEST, rel))
+    if not check:
+        # Checked against VG above, so a Lean build by hand after an import
+        # finds them.
+        write_tables()
 
     if check and stale:
         for rel in stale:

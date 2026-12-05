@@ -2,13 +2,12 @@
 
 ## Goal
 
-The SDE and QEMU trace harnesses of the VG routines whose leakage rind states as an axiom are retired, each once its wrapper keeps a trace check of its own, and VG's P-256 IFMA ECDH on x86_64 gets its leakage axiom too.
-aarch64 SVE2 ChaCha20-Poly1305 (`Rind.Aarch64.VgChaCha20Poly1305Ct`) and x86_64 ML-KEM-768 (`Rind.X86_64.VgMlKem768Ct`) already state VG's `ConstantTime` of VG's own `Prog`, with `admin/vg-bytes --progs` binding that `Prog`'s printed text to VG's assembly and rind's bytes.
+The SDE and QEMU trace harnesses of the VG routines whose leakage rind states as an axiom are retired, each once its wrapper keeps a trace check of its own.
+aarch64 SVE2 ChaCha20-Poly1305 (`Rind.Aarch64.VgChaCha20Poly1305Ct`), x86_64 ML-KEM-768 (`Rind.X86_64.VgMlKem768Ct`) and x86_64 P-256 IFMA ECDH (`Rind.X86_64.VgP256Ct`, pinned in `X86_64/Axioms.lean`) already state VG's `ConstantTime` of VG's own `Prog`, with `admin/vg-bytes --progs` binding that `Prog`'s printed text to VG's assembly and rind's bytes.
 ML-KEM-768's is done: `mid::mlkem::ct_binsec_mlkem768_vg` checks its wrapper under BINSEC with each AVX-512 routine stubbed by its contract (`admin/ct-binsec`'s `CONTRACTS`), and `ct_sde_mlkem768` is gone.
 
 - Each remaining wrapper gains a BINSEC region over its Rust the same way: the test forces the CPU check that picks the routine, as `cpu::force_avx512_for_vg_mlkem` does, and `CONTRACTS` lists the routine's outputs, which `admin/ct-binsec`'s BINSEC stub fills with fresh secrets, and the inputs its contract leaks, which the stub branches on; gdb's native run returns success without writing them. Next are the wrapper of `ct_sde_p256_ifma_ecdh` on x86_64 and of `ct_qemu_chacha20poly1305` on aarch64.
 - Each SDE or QEMU harness is removed in the PR that lands its wrapper's region, never before, and TESTING.md's constant-time column cites the axiom and the region instead. `ct_qemu_chacha20poly1305` also traces VG's NEON seal and open, which the axioms do not cover (they state SVE2 only) and BINSEC cannot yet check: its PR retires only the SVE2 cases and keeps the NEON ones until a replacement covers that assembly. The aarch64 region needs `ubuntu-24.04-arm` or another aarch64 Linux host to run, since `admin/ct-binsec` runs the test natively under gdb.
-- P-256 IFMA ECDH's leakage axiom lands by the same steps as the two done: vendor its `Impl/` closure, write its `Prog` as VG registers it, state `ConstantTime` of that `Prog`, and pin it in `Axioms.lean`.
 
 ## Plan
 

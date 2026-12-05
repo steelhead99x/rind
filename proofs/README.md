@@ -616,7 +616,7 @@ what the routine may leak. The contracts they restate, VG's
 with the modules of VG's `Impl/` they need, so a re-pin that changes them
 fails `admin/import-vg-models --check`. The two leakage axioms in
 `Rind/Aarch64/VgChaCha20Poly1305Ct.lean` state `VG.ConstantTime` of the SVE2
-seal and open over `Cosim.Progs.AArch64`'s, VG's own `Prog` terms, and `vg-print` with
+seal and open over `Cosim.Progs`'s terms in `Cosim/Progs/AArch64.lean`, VG's own `Prog`s, and `vg-print` with
 `admin/vg-bytes --progs` binds those terms to VG's assembly text. `Rind/X86_64/VgChaCha20Poly1305.lean`
 restates those about the x86_64 AVX-512 IFMA routines the same way, VG's
 registrations `sealReg` and `openReg` at the `ifma` variant, which add the

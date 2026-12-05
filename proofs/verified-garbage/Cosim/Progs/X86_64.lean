@@ -2,13 +2,14 @@ import VerifiedGarbage.Impl.Ecdh.P256.X86_64.Ifma
 import VerifiedGarbage.Impl.Scrub.X86_64
 
 /-!
-# The code of VG's x86_64 routines that rind states leakage axioms about
+# The code of VG's x86_64 P-256 IFMA ECDH that rind states a leakage axiom about
 
-Each is the `Prog` pyca/verified-garbage's (VG's) registration builds the
-function from, written as its `Artifacts/<Routine>/X86_64.lean` writes it, so
-that `proofs/Rind/X86_64/Vg<Routine>Ct.lean`'s axioms are about it, and
-`vg-print x86_64` prints it, for `admin/vg-bytes` to check against VG's
-assembly text and rind's machine code.
+The `Prog` pyca/verified-garbage's (VG's) registration builds
+`vg_ecdh_p256_ifma` from, written as its `Artifacts/EcdhP256/X86_64.lean`
+writes it, so that `proofs/Rind/X86_64/VgP256Ct.lean`'s axiom is about it.
+`vg-print x86_64` prints it, and `admin/vg-bytes --progs` compares that text
+with VG's assembly and rind's machine code. ML-KEM-768's x86_64 programs, for
+`VgMlKem768Ct.lean`, are in `Cosim/ProgsX86_64.lean`.
 -/
 
 namespace Cosim.Progs

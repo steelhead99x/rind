@@ -7,9 +7,10 @@ import VerifiedGarbage.Spec.MlKem.EncapsH
 import VerifiedGarbage.TCB.X86_64.Target
 
 /-!
-# The code of VG's x86_64 routines that rind states leakage axioms about
+# The code of VG's x86_64 ML-KEM-768 routines that rind states leakage axioms about
 
-As `Cosim/Progs.lean`, for x86_64: each is the `Prog` pyca/verified-garbage's
+As `Cosim/Progs/AArch64.lean`, for x86_64's ML-KEM-768 (P-256 IFMA ECDH's
+program is in `Cosim/Progs/X86_64.lean`): each is the `Prog` pyca/verified-garbage's
 (VG's) `Artifacts/MlKem/X86_64.lean` registers a function as, at the
 implementation of `vg_mlkem_sample_ntt4` with AVX-512 (`Callee4.avx512`,
 `Sample4Impl.avx512`) and the AVX implementation of `vg_zeroize`

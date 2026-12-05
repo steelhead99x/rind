@@ -37,7 +37,7 @@ def asmLines (call : String) : List Line → Bool → List String
       | .call n => (call ++ " {" ++ n ++ "}") :: asmLines call ls false
       | .sym s _ n => (s ++ "{" ++ n ++ "}") :: asmLines call ls false
 
-/-- Prints each of `routines` and each function it calls, as `main` describes;
+/-- Prints each of `routines` and each function it calls, as the module doc describes;
 `false` if two calls name one function with different text. -/
 def printAll {M : ISA} [Emitter M] (routines : List (String × Prog M)) : IO Bool := do
   let P := (inferInstance : Emitter M).printer
@@ -69,12 +69,19 @@ def x86_64MlKemRoutines : List (String × Prog X86_64.isa) :=
    ("vg_mlkem768_encaps", Cosim.ProgsX86_64.encapsBase),
    ("vg_mlkem768_encaps_h", Cosim.ProgsX86_64.encapsHBase)]
 
+/-- Every aarch64 routine a leakage axiom is about, with its `Prog`. -/
+def aarch64Routines : List (String × Prog AArch64.isa) :=
+  [("vg_chacha20_poly1305_seal_sve2", Cosim.Progs.chacha20Poly1305SealSve2),
+   ("vg_chacha20_poly1305_open_sve2", Cosim.Progs.chacha20Poly1305OpenSve2)]
+
+/-- Every x86_64 routine a leakage axiom is about, with its `Prog`. -/
+def x86_64Routines : List (String × Prog X86_64.isa) :=
+  ("vg_ecdh_p256_ifma", Cosim.Progs.ecdhP256Ifma) :: x86_64MlKemRoutines
+
 def main (args : List String) : IO UInt32 := do
   let ok ← match args with
-    | ["aarch64"] =>
-      printAll [("vg_chacha20_poly1305_seal_sve2", Cosim.Progs.chacha20Poly1305SealSve2),
-        ("vg_chacha20_poly1305_open_sve2", Cosim.Progs.chacha20Poly1305OpenSve2)]
-    | ["x86_64"] => printAll (("vg_ecdh_p256_ifma", Cosim.Progs.ecdhP256Ifma) :: x86_64MlKemRoutines)
+    | ["aarch64"] => printAll aarch64Routines
+    | ["x86_64"] => printAll x86_64Routines
     | _ =>
       IO.eprintln "usage: vg-print <aarch64 | x86_64>"
       return 2
