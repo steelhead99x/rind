@@ -3000,7 +3000,8 @@ these quests prove its code, whose proofs then run on this translation:
   [Graviola's Poly1305 and the separate-pass glue](/quest/m5/verified/chacha20-poly1305-portable.md).
   On x86_64 the glue is `Rind/X86_64/ChaCha20Poly1305Separate.lean`: ChaCha20
   of both calls is `cipher_short_spec` and `cipher_all_spec`, and Poly1305 is
-  the hypothesis `Poly1305Mac`, so there is no ✓. The scalar Poly1305 proof remains open.
+  the hypothesis `Poly1305Mac`, so there is no ✓. Graviola's scalar Poly1305
+  and `poly1305_sse2::blocks`, which hashes runs of eight or more blocks, remain open.
 - AES and AES-GCM: rind's `aes_nohw.c` and `gcm_nohw.c` ports, in
   [x86_64 without AES-NI](/quest/m5/verified/x86-no-aesni.md), whose source
   `Rind/Armv7/` proves in 32-bit words;
