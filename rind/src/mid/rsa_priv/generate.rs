@@ -399,6 +399,7 @@ mod tables {
 
     /// Eratosthenes' sieve of the odd numbers below [`SIEVE_BOUND`], at compile
     /// time: `true` marks a composite.
+    #[cfg_attr(coverage_nightly, coverage(off))] // const-evaluated only
     const fn sieve() -> [bool; SIEVE_BOUND as usize] {
         let mut composite = [false; SIEVE_BOUND as usize];
         let mut p = 3;
@@ -416,6 +417,7 @@ mod tables {
     }
 
     /// The odd primes below [`SIEVE_BOUND`], in order.
+    #[cfg_attr(coverage_nightly, coverage(off))] // const-evaluated only
     const fn primes() -> [u32; PRIME_COUNT] {
         let composite = sieve();
         let mut primes = [0; PRIME_COUNT];
