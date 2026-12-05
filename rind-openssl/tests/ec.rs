@@ -720,6 +720,7 @@ fn wycheproof_through_the_provider() {
         "ecdsa_secp521r1_sha512_test.json",
     ] {
         let file = wycheproof(name);
+        let mut ran = 0;
         for group in file["testGroups"].as_array().unwrap() {
             let curve = group["publicKey"]["curve"].as_str().unwrap();
             // OpenSSL 3.0 finds `SHA256` but not `SHA-256` under
@@ -750,8 +751,10 @@ fn wycheproof_through_the_provider() {
                     "invalid" => assert!(!ok, "{name} {id}"),
                     _ => {}
                 }
+                ran += 1;
             }
         }
+        ran_all(name, &file, ran);
     }
     for name in [
         "ecdh_secp256r1_ecpoint_test.json",
@@ -759,6 +762,7 @@ fn wycheproof_through_the_provider() {
         "ecdh_secp521r1_ecpoint_test.json",
     ] {
         let file = wycheproof(name);
+        let mut ran = 0;
         for group in file["testGroups"].as_array().unwrap() {
             let curve = group["curve"].as_str().unwrap();
             for test in group["tests"].as_array().unwrap() {
@@ -780,9 +784,20 @@ fn wycheproof_through_the_provider() {
                     }
                     (_, Err(_)) => {}
                 }
+                ran += 1;
             }
         }
+        ran_all(name, &file, ran);
     }
+}
+
+/// Fails unless `ran` is the Wycheproof `file`'s `numberOfTests`.
+fn ran_all(name: &str, file: &serde_json::Value, ran: u64) {
+    assert_eq!(
+        Some(ran),
+        file["numberOfTests"].as_u64(),
+        "{name}: ran the wrong number of tests"
+    );
 }
 
 /// `OSSL_HPKE_keygen`'s RFC 9180 `DeriveKeyPair` from `dhkem-ikm` gives

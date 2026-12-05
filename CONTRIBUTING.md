@@ -16,6 +16,13 @@ revisions it pins, so a plain clone runs every test. `SLOW_TESTS=1` adds
 the large sets, such as CCTV's million ML-KEM vectors, which the nightly
 `build` workflow runs on every CPU tier.
 
+A test that leaves part of itself out, for a CPU feature the machine lacks or
+a set only `SLOW_TESTS` runs, calls `crate::test::skipped(why)` (outside
+`rind`, writes `skipped: <why>` to stdout past libtest's capture) and is
+listed in `.config/nextest.toml`'s success-output override, so a passing
+run's log names what did not run; `test::skips::every_skip_is_shown` checks
+both.
+
 `cargo bench` runs each benchmark once, as a check. The benchmarks are
 [swole](https://github.com/kixel-ai/swole) `#[bench]` functions, and the swole
 that `flake.nix` pins times them. From the dev shell, time a change's
@@ -55,9 +62,10 @@ scheduled workflows' tools are in [TESTING.md](TESTING.md#running-the-tools).
 
 Both build their tests under the `test-fast` profile in `Cargo.toml`, a lightly
 optimized dev build with assertions and overflow checks on, since the slowest
-tests run minutes at `opt-level = 0`. For a bare test run, pass it as
-`cargo nextest run --cargo-profile test-fast`; `admin/ctgrind` and the other
-dev builds stay unoptimized.
+tests run minutes at `opt-level = 0`; `rind` itself takes `opt-level = 2`
+there, for its AVX2 field arithmetic. For a bare test run, pass it as
+`cargo nextest run --cargo-profile test-fast`, as `build.yml`'s CPU tiers do;
+`admin/ctgrind` and the other dev builds stay unoptimized.
 
 Run Rust tests with `cargo nextest run`, never plain `cargo test`:
 `.config/nextest.toml` ends a test that runs past its profile's hang bound,

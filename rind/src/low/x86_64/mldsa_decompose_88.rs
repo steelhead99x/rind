@@ -486,6 +486,7 @@ pub(crate) fn mldsa_decompose_88(a1: &mut [i32; 256], a0: &mut [i32; 256]) {
 #[test]
 fn abi() {
     if !std::arch::is_x86_feature_detected!("avx2") {
+        crate::test::skipped("needs avx2");
         return;
     }
     crate::low::abi::call!(

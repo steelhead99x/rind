@@ -2,3 +2,9 @@ self-hosted-runner:
   labels:
     - rind-queue
     - rind-queue-linux
+paths:
+  # The fork's release.yml queues later pushes with `concurrency.queue`,
+  # which actionlint has rejected as an unknown key.
+  .github/workflows/release.yml:
+    ignore:
+      - 'unexpected key "queue" for "concurrency" section'

@@ -486,7 +486,10 @@ mod tests {
 
     #[test]
     fn sha3_matches_portable() {
-        let Some(_) = HaveSha3::check() else { return };
+        let Some(_) = HaveSha3::check() else {
+            crate::test::skipped("needs HaveSha3");
+            return;
+        };
         // SAFETY: SHA3 checked above, and this backend requires NEON.
         assert_matches_portable(|x, y, out| unsafe { sha3::compress(x, y, out) });
     }

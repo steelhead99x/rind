@@ -1373,6 +1373,9 @@ mod tests {
                 by_set!(group.str("parameterSet"), check(test));
             }
         }
+        if per_group() == 1 {
+            crate::test::skipped("every keyGen test past each group's first without SLOW_TESTS");
+        }
     }
 
     #[test]
@@ -1397,6 +1400,9 @@ mod tests {
             for test in group.tests().iter().take(per_group()) {
                 by_set!(group.str("parameterSet"), check(&group, test));
             }
+        }
+        if per_group() == 1 {
+            crate::test::skipped("every sigGen test past each group's first without SLOW_TESTS");
         }
     }
 

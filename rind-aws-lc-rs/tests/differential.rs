@@ -193,6 +193,35 @@ proptest! {
         });
     }
 
+    // Secrets from empty, which both refuse, and outputs from empty, which
+    // both refuse, to several blocks of each hash, through both seed forms,
+    // and then into a fixed-size array of either length.
+    #[test]
+    fn tls_prf(
+        algorithm in 0..3usize,
+        secret in vec(any::<u8>(), 0..100),
+        label in vec(any::<u8>(), 0..40),
+        seed1 in vec(any::<u8>(), 0..80),
+        seed2 in prop::option::of(vec(any::<u8>(), 0..80)),
+        len in prop_oneof![Just(48), 0..300usize],
+    ) {
+        same!(|c| {
+            let algorithm = [&c::tls_prf::P_SHA256, &c::tls_prf::P_SHA384, &c::tls_prf::P_SHA512][algorithm];
+            c::tls_prf::Secret::new(algorithm, &secret).ok().map(|secret| {
+                let debug = format!("{secret:?}");
+                let derived = match &seed2 {
+                    Some(seed2) => secret.derive_with_seed_concatination(&label, &seed1, seed2, len),
+                    None => secret.derive(&label, &seed1, len),
+                };
+                derived.ok().map(|derived| {
+                    let bytes = derived.as_ref().to_vec();
+                    let array: Result<[u8; 48], _> = derived.try_into();
+                    (debug, bytes, array.ok())
+                })
+            })
+        });
+    }
+
     // Stored values from empty to a few blocks, including those shorter than
     // the hash, which rind-aws-lc-rs compares itself, and a corrupted byte.
     #[test]

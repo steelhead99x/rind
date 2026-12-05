@@ -360,6 +360,7 @@ pub(crate) fn mldsa_polyz_unpack_19(r: &mut [i32; 256], b: &[u8; 640]) {
 #[test]
 fn abi() {
     if !std::arch::is_x86_feature_detected!("avx2") {
+        crate::test::skipped("needs avx2");
         return;
     }
     crate::low::abi::call!(

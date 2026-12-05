@@ -72,7 +72,10 @@ slow=(
     high::oaep::tests::every_failure_is_the_same
     high::oaep::tests::round_trip
     high::oaep::tests::stays_secret
+    high::opaque::tests::account_presence_stays_secret
     high::opaque::tests::context_mismatch_fails_both_sides
+    high::opaque::tests::load_record_selects_stored_or_fake
+    high::opaque::tests::loaded_presence_stays_secret
     high::opaque::tests::refuses_bad_sessions_and_passwords
     high::opaque::tests::refuses_other_suites
     high::opaque::tests::refuses_tampered_messages
@@ -126,6 +129,8 @@ slow=(
     high::vrf::tests::refuses_altered_proofs
     low::generic::ct_equal::tests::matches_eq
     low::generic::mldsa_poly::tests::backend_matches_port
+    low::generic::mul16::tests::matches_the_wide_product
+    low::generic::poly1305_32::tests::matches_hacl_and_generic
     low::posint::tests::aws_lc_mod_exp
     low::posint::tests::aws_lc_mod_mul
     low::posint::tests::mont_exp_matches_square_and_multiply
@@ -161,6 +166,7 @@ slow=(
     mid::sha2::tests::sha512_all_lengths
     mid::sha3::tests::cavp_shake
     mid::sha3::tests::sha3_256_all_lengths
+    low::portable::aes_nohw::tests::configurations_agree
     mid::sha3::tests::sha3_512_all_lengths
     mid::slhdsa::tests::sign_verify_round_trip
     mid::x25519::tests::rfc7748_3
@@ -193,6 +199,9 @@ args=(-p rind --locked --target "$target" --lib --test cpu --test debug)
 if [[ $(rustc --print cfg --target "$target") == *'target_pointer_width="32"'* ]]; then
     filter="$filter and not (test(/^high::/) and not test(/^high::(asn1|pkcs1|pkcs8|sec1|spki)::/))"
     MIRIFLAGS+=" -Zmiri-address-reuse-rate=1"
+    # i686 enables SSE2, which would take AES off the 32-bit words only this
+    # run checks under Miri.
+    RUSTFLAGS+=' --cfg rind_no_sse2'
 fi
 
 # A slow entry that names no test, such as one a rename left behind, would let

@@ -1,14 +1,20 @@
 // SPDX-License-Identifier: Apache-2.0 OR ISC OR MIT-0
 
-// One library, so the native handles stay private to it. The signature and
-// RSA libraries keep theirs private the same way.
+// The natives behind `package:rind/rind.dart` and `package:rind/legacy.dart`,
+// which export their names from here. The signature libraries are separate,
+// since each has its own `KeyPair` and `PublicKey`.
+//
+// `hook/build.dart` registers one code asset, this library's URI. Naming it
+// keeps that id if this file moves.
+@DefaultAsset(nativeAssetId)
 library;
 
 import 'dart:ffi';
 import 'dart:typed_data';
 
 import 'error.dart';
-import 'native.dart';
+import 'handle.dart';
+import 'status.dart';
 
 part 'aead.dart';
 part 'agreement.dart';

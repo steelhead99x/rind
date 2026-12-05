@@ -61,11 +61,17 @@ impl PublicKey {
 pub(crate) struct VerifyingKey {
     point: AffineMontPoint,
     /// P, 3P, ..., 15P.
-    odd_multiples: low::ReuseCache<[AffineMontPoint; 8]>,
+    odd_multiples: VerificationTable,
     /// 17P, 19P, ..., 31P, which widen P's digits but pay for building
     /// only once a key is reused.
-    more_odd_multiples: low::ReuseCache<[AffineMontPoint; 8]>,
+    #[cfg(not(rind_no_cas_cache))]
+    more_odd_multiples: VerificationTable,
 }
+
+#[cfg(not(rind_no_cas_cache))]
+type VerificationTable = low::ReuseCache<[AffineMontPoint; 8]>;
+#[cfg(rind_no_cas_cache)]
+type VerificationTable = low::VerificationTable<8>;
 
 impl VerifyingKey {
     /// Create a [`VerifyingKey`] as [`PublicKey::from_x962_uncompressed`] does.
@@ -74,8 +80,9 @@ impl VerifyingKey {
         let PublicKey { point } = PublicKey::from_x962_uncompressed(bytes)?;
         Ok(Self {
             point,
-            odd_multiples: low::ReuseCache::new(),
-            more_odd_multiples: low::ReuseCache::new(),
+            odd_multiples: VerificationTable::new(),
+            #[cfg(not(rind_no_cas_cache))]
+            more_odd_multiples: VerificationTable::new(),
         })
     }
 
@@ -91,12 +98,26 @@ impl VerifyingKey {
 
         // 5. Compute: R = (xR, yR) = u1 G + u2 QU
         //  If R = O, output "invalid" and stop.
+        #[cfg(not(rind_no_cas_cache))]
         let odd_multiples = self
             .odd_multiples
             .get_or_build_now(|| self.point.public_odd_multiples());
+        #[cfg(rind_no_cas_cache)]
+        let odd_multiples = {
+            let mut table = [AffineMontPoint::default(); 8];
+            self.odd_multiples.fill(
+                &mut table,
+                |point| &mut point.xy,
+                || self.point.public_odd_multiples(),
+            );
+            table
+        };
+        #[cfg(not(rind_no_cas_cache))]
         let more = self
             .more_odd_multiples
             .get_or_build(|| AffineMontPoint::public_more_odd_multiples(&odd_multiples));
+        #[cfg(rind_no_cas_cache)]
+        let more = None;
         let point = JacobianMontPoint::public_twin_multiply(&u1, &u2, &odd_multiples, more);
 
         if point.public_is_infinity() {
@@ -493,7 +514,10 @@ impl AffineMontPoint {
             None => return Err(KeyFormatError::WrongLength.into()),
         };
         let x = util::big_endian_slice_to_u64x4(x).ok_or(KeyFormatError::WrongLength)?;
-        if !public_below_p(&x) {
+        // Compared in constant time, so a valid key whose top limbs match p's
+        // takes as long as any other: OPAQUE's server decodes a real and a
+        // fake record's key alike.
+        if low::bignum_cmp_lt(&x, &CURVE_PRIME) == 0 {
             return Err(KeyFormatError::NotOnCurve.into());
         }
 
@@ -630,6 +654,7 @@ impl AffineMontPoint {
     ///
     /// Each is 16P = 15P + P plus one of those, so no sum adds equal points,
     /// as `p256_montjmixadd` requires, and none is at infinity.
+    #[cfg(any(not(rind_no_cas_cache), test))]
     fn public_more_odd_multiples(odd_multiples: &[Self; 8]) -> [Self; 8] {
         let mut p16 = JacobianMontPoint::from_affine(&odd_multiples[7]);
         p16.add_inplace_affine(&odd_multiples[0]);

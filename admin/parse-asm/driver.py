@@ -1279,7 +1279,11 @@ fn abi() {""",
                 )
                 if len(features) > 1:
                     detected = "(%s)" % detected
-                print("if !%s { return; }" % detected, file=self.output)
+                required = " and ".join(features)
+                print(
+                    f'if !{detected} {{\ncrate::test::skipped("needs {required}");\nreturn;\n}}',
+                    file=self.output,
+                )
             call = ", ".join([name] + abi_args)
             if func_attrs or rust_decl.lstrip().startswith("unsafe "):
                 print(

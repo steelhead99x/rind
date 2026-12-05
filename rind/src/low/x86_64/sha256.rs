@@ -713,6 +713,7 @@ mod tests {
     #[test]
     fn finish_matches_generic() {
         let Some(token) = HaveSha256::check() else {
+            crate::test::skipped("needs HaveSha256");
             return;
         };
         let bytes: Vec<u8> = (0..4 * 64u32)
@@ -738,6 +739,7 @@ mod tests {
     #[test]
     fn abi() {
         let Some(token) = HaveSha256::check() else {
+            crate::test::skipped("needs HaveSha256");
             return;
         };
         let message = [0x5a; 2 * 64 + 60];

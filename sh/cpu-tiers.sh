@@ -99,7 +99,10 @@ for tier in "${tiers[@]}"; do
         if [[ $tier == *RIND_CPU_DISABLE_aes=1* ]]; then
             tests+=' | package(=rind-rustls) | package(=rind-dimpl) | package(=rind-str0m)'
         fi
-        env "${mask[@]}" cargo nextest run --workspace --exclude rind-fips -E "$tests"
+        # test-fast builds rind at opt-level 2, so VOPRF's full batch on the
+        # no-ADX tier runs in seconds; dev and test stay unoptimized.
+        env "${mask[@]}" cargo nextest run --workspace --exclude rind-fips \
+            --cargo-profile test-fast -E "$tests"
         env "${mask[@]}" "${release_tests[@]}"
     else
         env "${mask[@]}" "$@"

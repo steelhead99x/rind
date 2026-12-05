@@ -684,6 +684,7 @@ mod tests {
     #[test]
     fn test_key_expansion_128() {
         let Some(token) = HaveAesHardware::check() else {
+            crate::test::skipped("needs HaveAesHardware");
             return;
         };
         let context = AesKey128::new(
@@ -716,6 +717,7 @@ mod tests {
     #[test]
     fn test_key_expansion_256() {
         let Some(token) = HaveAesHardware::check() else {
+            crate::test::skipped("needs HaveAesHardware");
             return;
         };
         let context = AesKey256::new(
@@ -754,6 +756,7 @@ mod tests {
     #[test]
     fn test_key_expansion_192() {
         let Some(token) = HaveAesHardware::check() else {
+            crate::test::skipped("needs HaveAesHardware");
             return;
         };
         let context = AesKey192::new(
@@ -830,6 +833,7 @@ mod tests {
     #[test]
     fn hw_matches_vpaes() {
         let (Some(_), Some(ssse3)) = (HaveAesHardware::check(), HaveSsse3::check()) else {
+            crate::test::skipped("needs HaveAesHardware and HaveSsse3");
             return;
         };
         let bytes = |n: usize, seed: u32| -> Vec<u8> {

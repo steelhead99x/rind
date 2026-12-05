@@ -3,6 +3,7 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:pointycastle/export.dart' as pc;
 import 'package:rind/ecdsa.dart' as ecdsa;
 import 'package:rind/ed25519.dart' as ed25519;
 import 'package:rind/legacy.dart';
@@ -542,6 +543,44 @@ void main() {
       );
     });
 
+    test('Ed25519 public keys refuse another encoding', () {
+      final pair = ed25519.KeyPair.generate();
+      final spki = pair.publicKey.toSpki();
+      for (final bytes in [
+        spki,
+        Uint8List(0),
+        pair.publicKey.bytes.sublist(1),
+      ]) {
+        expect(
+          () => ed25519.PublicKey(bytes),
+          throwsRind(RindError.keyRejected),
+        );
+      }
+      final ecdsaSpki = ecdsa.KeyPair.generate(
+        ecdsa.SigningAlgorithm.p256Sha256Asn1,
+      ).publicKey.toSpki();
+      for (final der in [
+        pair.publicKey.bytes,
+        ecdsaSpki,
+        spki.sublist(0, spki.length - 1),
+      ]) {
+        expect(
+          () => ed25519.PublicKey.fromSpki(der),
+          throwsRind(RindError.keyRejected),
+        );
+      }
+      // The identity, a point of small order.
+      expect(
+        () => ed25519.PublicKey(
+          hex(
+            '01000000000000000000000000000000'
+            '00000000000000000000000000000000',
+          ),
+        ),
+        throwsRind(RindError.keyRejected),
+      );
+    });
+
     test('ECDSA signs and round-trips its encodings', () {
       final verifiers = {
         ecdsa.SigningAlgorithm.p256Sha256Asn1:
@@ -614,6 +653,120 @@ void main() {
       ecdsa.PublicKey.fromSpki(
         ecdsa.VerificationAlgorithm.p256Sha512Asn1,
         pair.publicKey.toSpki(),
+      );
+    });
+
+    test('ECDSA verifies the hash each id names, on each curve', () {
+      // pointycastle signs with every hash, which no rind signer does.
+      final curves = {
+        ecdsa.SigningAlgorithm.p256Sha256Asn1: (
+          pc.ECCurve_secp256r1(),
+          [
+            ecdsa.VerificationAlgorithm.p256Sha256Asn1,
+            ecdsa.VerificationAlgorithm.p256Sha384Asn1,
+            ecdsa.VerificationAlgorithm.p256Sha512Asn1,
+          ],
+        ),
+        ecdsa.SigningAlgorithm.p384Sha384Asn1: (
+          pc.ECCurve_secp384r1(),
+          [
+            ecdsa.VerificationAlgorithm.p384Sha256Asn1,
+            ecdsa.VerificationAlgorithm.p384Sha384Asn1,
+            ecdsa.VerificationAlgorithm.p384Sha512Asn1,
+          ],
+        ),
+        ecdsa.SigningAlgorithm.p521Sha512Asn1: (
+          pc.ECCurve_secp521r1(),
+          [
+            ecdsa.VerificationAlgorithm.p521Sha256Asn1,
+            ecdsa.VerificationAlgorithm.p521Sha384Asn1,
+            ecdsa.VerificationAlgorithm.p521Sha512Asn1,
+          ],
+        ),
+      };
+      final digests = [
+        pc.SHA256Digest.new,
+        pc.SHA384Digest.new,
+        pc.SHA512Digest.new,
+      ];
+      final random = pc.FortunaRandom()..seed(pc.KeyParameter(Uint8List(32)));
+      final message = ascii('hello');
+      for (final MapEntry(key: signing, value: (curve, verifications))
+          in curves.entries) {
+        final pair = ecdsa.KeyPair.generate(signing);
+        final private = pc.ECPrivateKey(bigInt(pair.toScalar()), curve);
+        for (var hash = 0; hash < digests.length; hash++) {
+          final signer = pc.ECDSASigner(digests[hash]())
+            ..init(
+              true,
+              pc.ParametersWithRandom(pc.PrivateKeyParameter(private), random),
+            );
+          final ecSignature =
+              signer.generateSignature(message) as pc.ECSignature;
+          final signature = der(0x30, [
+            ...derInteger(ecSignature.r),
+            ...derInteger(ecSignature.s),
+          ]);
+          for (var id = 0; id < verifications.length; id++) {
+            final key = ecdsa.PublicKey(
+              verifications[id],
+              pair.publicKey.bytes,
+            );
+            if (id == hash) {
+              key.verify(message, signature);
+            } else {
+              expect(
+                () => key.verify(message, signature),
+                throwsRind(RindError.badSignature),
+                reason: '${verifications[id]} took ${verifications[hash]}',
+              );
+            }
+          }
+        }
+      }
+    });
+
+    test('ECDSA public keys refuse another encoding or curve', () {
+      const p256 = ecdsa.VerificationAlgorithm.p256Sha256Asn1;
+      final pair = ecdsa.KeyPair.generate(
+        ecdsa.SigningAlgorithm.p256Sha256Asn1,
+      );
+      final point = pair.publicKey.bytes;
+      final spki = pair.publicKey.toSpki();
+      final compressed = Uint8List.fromList([
+        2 + (point.last & 1),
+        ...point.sublist(1, 33),
+      ]);
+      for (final bytes in [spki, compressed, Uint8List(0), flipped(point, 1)]) {
+        expect(
+          () => ecdsa.PublicKey(p256, bytes),
+          throwsRind(RindError.keyRejected),
+        );
+      }
+      for (final der in [point, spki.sublist(0, spki.length - 1)]) {
+        expect(
+          () => ecdsa.PublicKey.fromSpki(p256, der),
+          throwsRind(RindError.keyRejected),
+        );
+      }
+      expect(
+        () => ecdsa.PublicKey.fromSpki(
+          p256,
+          ed25519.KeyPair.generate().publicKey.toSpki(),
+        ),
+        throwsRind(RindError.keyRejected),
+      );
+      final p384Point = ecdsa.KeyPair.generate(
+        ecdsa.SigningAlgorithm.p384Sha384Asn1,
+      ).publicKey.bytes;
+      expect(
+        () =>
+            ecdsa.PublicKey(ecdsa.VerificationAlgorithm.p384Sha384Asn1, point),
+        throwsRind(RindError.keyRejected),
+      );
+      expect(
+        () => ecdsa.PublicKey(p256, p384Point),
+        throwsRind(RindError.keyRejected),
       );
     });
 
@@ -731,6 +884,187 @@ void main() {
         throwsRind(RindError.keyRejected),
       );
     });
+
+    test('RSA exports the longest public key it parses', () {
+      // An 8192-bit modulus and a 33-bit exponent, the largest rind takes.
+      final n = Uint8List(1024)
+        ..[0] = 0x80
+        ..[1023] = 1;
+      final e = hex('01ffffffff');
+      final key = rsa.PublicKey.fromComponents(n: n, e: e);
+      final encrypting = rsa.EncryptingKey.fromComponents(
+        rsa.OaepAlgorithm.sha256,
+        n: n,
+        e: e,
+      );
+      expect(key.modulusLength, 1024);
+      for (final (bytes, spki) in [
+        (key.bytes, key.toSpki()),
+        (encrypting.bytes, encrypting.toSpki()),
+      ]) {
+        expect(bytes.length, 1040);
+        expect(spki.length, 1064);
+        final components = rsaComponents(bytes);
+        expect(components.n, n);
+        expect(components.e, e);
+        expect(rsa.PublicKey.fromSpki(spki).bytes, bytes);
+      }
+    });
+
+    test('RSA public keys refuse another encoding', () {
+      final publicKey = rsa.KeyPair.generate(rsa.KeySize.rsa2048).publicKey;
+      final pkcs1 = publicKey.bytes;
+      final spki = publicKey.toSpki();
+      for (final der in [spki, Uint8List(0), pkcs1.sublist(1)]) {
+        expect(() => rsa.PublicKey(der), throwsRind(RindError.keyRejected));
+      }
+      final ecdsaSpki = ecdsa.KeyPair.generate(
+        ecdsa.SigningAlgorithm.p256Sha256Asn1,
+      ).publicKey.toSpki();
+      for (final der in [pkcs1, ecdsaSpki, spki.sublist(1)]) {
+        expect(
+          () => rsa.PublicKey.fromSpki(der),
+          throwsRind(RindError.keyRejected),
+        );
+      }
+      expect(
+        () => rsa.PublicKey.fromComponents(n: Uint8List(0), e: Uint8List(0)),
+        throwsRind(RindError.keyRejected),
+      );
+    });
+
+    test('RSA legacy algorithms verify the hash each names', () {
+      final pair = rsa.KeyPair.generate(rsa.KeySize.rsa2048);
+      final message = ascii('hello');
+      // rind signs no SHA-1, so pointycastle signs with the same key.
+      final pkcs8 = derSequence(pair.toPkcs8());
+      final [_, n, _, d, p, q, ...] = derSequence(
+        pkcs8[2],
+      ).map(bigInt).toList();
+      final sha1 =
+          (pc.RSASigner(pc.SHA1Digest(), '06052b0e03021a')..init(
+                true,
+                pc.PrivateKeyParameter<pc.RSAPrivateKey>(
+                  pc.RSAPrivateKey(n, d, p, q),
+                ),
+              ))
+              .generateSignature(message)
+              .bytes;
+      final sha256 = pair.sign(rsa.SigningAlgorithm.pkcs1Sha256, message);
+      final sha512 = pair.sign(rsa.SigningAlgorithm.pkcs1Sha512, message);
+      final signatures = {
+        rsa.pkcs1Sha1: sha1,
+        rsa.pkcs1Min1024Sha1: sha1,
+        rsa.pkcs1Min1024Sha256: sha256,
+        rsa.pkcs1Min1024Sha512: sha512,
+      };
+      signatures.forEach((algorithm, signature) {
+        for (final other in {sha1, sha256, sha512}) {
+          if (identical(other, signature)) {
+            pair.publicKey.verify(algorithm, message, signature);
+          } else {
+            expect(
+              () => pair.publicKey.verify(algorithm, message, other),
+              throwsRind(RindError.badSignature),
+              reason: '$algorithm',
+            );
+          }
+        }
+      });
+    });
+
+    test('a 1024-bit modulus meets only that floor', () {
+      final message = ascii('hello');
+      // A 1024-bit key parses, verifies nothing under a 2048-bit floor, and
+      // reaches the signature check under a 1024-bit one.
+      final small = rsa.PublicKey.fromComponents(
+        n: Uint8List(128)
+          ..[0] = 0xc0
+          ..[127] = 1,
+        e: hex('010001'),
+      );
+      expect(small.modulusLength, 128);
+      final forged = Uint8List(128)..[127] = 2;
+      for (final algorithm in [
+        rsa.VerificationAlgorithm.pkcs1Sha256,
+        rsa.VerificationAlgorithm.pssSha256,
+        rsa.VerificationAlgorithm.pssSha256AnySalt,
+        rsa.pkcs1Sha1,
+        rsa.pkcs1Min3072Sha384,
+      ]) {
+        expect(
+          () => small.verify(algorithm, message, forged),
+          throwsRind(RindError.keyRejected),
+          reason: '$algorithm',
+        );
+      }
+      for (final algorithm in [
+        rsa.pkcs1Min1024Sha1,
+        rsa.pkcs1Min1024Sha256,
+        rsa.pkcs1Min1024Sha512,
+      ]) {
+        expect(
+          () => small.verify(algorithm, message, forged),
+          throwsRind(RindError.badSignature),
+          reason: '$algorithm',
+        );
+      }
+    });
+
+    test('a returned encoding is a copy, and publicKey is stable', () {
+      final ecdsaPair = ecdsa.KeyPair.generate(
+        ecdsa.SigningAlgorithm.p256Sha256Asn1,
+      );
+      final ed25519Pair = ed25519.KeyPair.generate();
+      final rsaPair = rsa.KeyPair.generate(rsa.KeySize.rsa2048);
+      final oaep = rsa.DecryptingKey.fromPkcs8(
+        rsa.OaepAlgorithm.sha256,
+        rsaPair.toPkcs8(),
+      );
+      final agreement = AgreementPrivateKey.generate(
+        AgreementAlgorithm.ecdhP256,
+      );
+      final kem = DecapsulationKey.generate(KemAlgorithm.mlKem768);
+      expect(ecdsaPair.publicKey, same(ecdsaPair.publicKey));
+      expect(ed25519Pair.publicKey, same(ed25519Pair.publicKey));
+      expect(rsaPair.publicKey, same(rsaPair.publicKey));
+      expect(oaep.publicKey, same(oaep.publicKey));
+      expect(agreement.publicKey, same(agreement.publicKey));
+      expect(kem.publicKey, same(kem.publicKey));
+
+      // The object is cached. Its bytes are not: a caller who wipes the list
+      // it was given must not change the next read or the encoding.
+      void keepsItsBytes(
+        Uint8List Function() read, [
+        Uint8List Function()? encoded,
+      ]) {
+        final returned = read();
+        final original = Uint8List.fromList(returned);
+        final copy = encoded == null ? null : Uint8List.fromList(encoded());
+        returned.fillRange(0, returned.length, 0);
+        expect(read(), original);
+        if (copy != null) expect(encoded!(), copy);
+      }
+
+      keepsItsBytes(
+        () => agreement.publicKey.bytes,
+        () => agreement.publicKey.toSpki(),
+      );
+      keepsItsBytes(
+        () => ecdsaPair.publicKey.bytes,
+        () => ecdsaPair.publicKey.toSpki(),
+      );
+      keepsItsBytes(
+        () => ed25519Pair.publicKey.bytes,
+        () => ed25519Pair.publicKey.toSpki(),
+      );
+      keepsItsBytes(
+        () => rsaPair.publicKey.bytes,
+        () => rsaPair.publicKey.toSpki(),
+      );
+      keepsItsBytes(() => oaep.publicKey.bytes, () => oaep.publicKey.toSpki());
+      keepsItsBytes(() => kem.publicKey.bytes);
+    });
   });
 
   test('ML-KEM-768', () {
@@ -801,6 +1135,27 @@ void main() {
     expect(legacy.decrypt(legacy.publicKey.encrypt(ascii('hi'))), ascii('hi'));
   });
 
+  test('RSA-OAEP encrypting keys refuse another encoding', () {
+    final key = rsa.DecryptingKey.generate(
+      rsa.OaepAlgorithm.sha256,
+      rsa.KeySize.rsa2048,
+    );
+    final pkcs1 = key.publicKey.bytes;
+    final spki = key.publicKey.toSpki();
+    for (final der in [Uint8List(0), pkcs1.sublist(1)]) {
+      expect(
+        () => rsa.EncryptingKey(rsa.OaepAlgorithm.sha256, der),
+        throwsRind(RindError.keyRejected),
+      );
+    }
+    for (final der in [pkcs1, spki.sublist(1)]) {
+      expect(
+        () => rsa.EncryptingKey.fromSpki(rsa.OaepAlgorithm.sha256, der),
+        throwsRind(RindError.keyRejected),
+      );
+    }
+  });
+
   test('randomness, comparison, and CPU support', () {
     final a = Uint8List(32);
     final b = Uint8List(32);
@@ -845,3 +1200,47 @@ void main() {
   length();
   return (n: integer(), e: integer());
 }
+
+/// The contents of each element of the DER SEQUENCE [der].
+List<Uint8List> derSequence(Uint8List der) {
+  var at = 0;
+  (int, Uint8List) element(Uint8List bytes) {
+    final tag = bytes[at++];
+    var length = bytes[at++];
+    if (length >= 0x80) {
+      final count = length & 0x7f;
+      length = 0;
+      for (var i = 0; i < count; i++) {
+        length = length << 8 | bytes[at++];
+      }
+    }
+    at += length;
+    return (tag, bytes.sublist(at - length, at));
+  }
+
+  final (tag, contents) = element(der);
+  expect((tag, at), (0x30, der.length));
+  at = 0;
+  return [for (; at < contents.length;) element(contents).$2];
+}
+
+/// A DER element of [tag] around [contents], shorter than 256 bytes.
+Uint8List der(int tag, List<int> contents) => Uint8List.fromList([
+  tag,
+  if (contents.length >= 0x80) 0x81,
+  contents.length,
+  ...contents,
+]);
+
+/// A non-negative [value] as a DER INTEGER.
+Uint8List derInteger(BigInt value) {
+  final bytes = [
+    for (var v = value; v > BigInt.zero; v >>= 8)
+      (v & BigInt.from(0xff)).toInt(),
+  ].reversed.toList();
+  return der(0x02, [if (bytes.isEmpty || bytes[0] >= 0x80) 0, ...bytes]);
+}
+
+/// The unsigned big-endian [bytes] as a number.
+BigInt bigInt(Uint8List bytes) =>
+    bytes.fold(BigInt.zero, (n, b) => n << 8 | BigInt.from(b));

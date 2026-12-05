@@ -93,6 +93,7 @@ mod tests {
     #[test]
     fn neon_matches_nohw() {
         if HaveNeon::check().is_none() {
+            crate::test::skipped("needs HaveNeon");
             return;
         }
         let key: [u32; 8] = core::array::from_fn(|i| 0x0101_0101u32.wrapping_mul(i as u32 + 1));

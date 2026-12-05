@@ -262,6 +262,7 @@ mod tests {
     #[test]
     fn loser_returns_the_winners_context() {
         let (Some(cell), AesKey::Hw(HwKey::Aes192(key))) = (cell(), &key()) else {
+            crate::test::skipped("needs HaveCryptoExt");
             return;
         };
         let won: *const VgKey = cell.get(key);
@@ -274,6 +275,7 @@ mod tests {
     #[test]
     fn clone_copies_the_context() {
         let (Some(cell), AesKey::Hw(HwKey::Aes192(key))) = (cell(), &key()) else {
+            crate::test::skipped("needs HaveCryptoExt");
             return;
         };
         assert!(cell.clone().ctx.load(Ordering::Acquire).is_null());
@@ -291,6 +293,7 @@ mod tests {
     #[test]
     fn wipe_empties_the_cell() {
         let (Some(mut cell), AesKey::Hw(HwKey::Aes192(key))) = (cell(), &key()) else {
+            crate::test::skipped("needs HaveCryptoExt");
             return;
         };
         let _ = cell.get(key);

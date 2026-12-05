@@ -97,6 +97,7 @@ mod tests {
         let top = 1 << 63;
         let Some(_) = HaveBmi2Adx::check() else {
             assert!(Precompute::check(&[1, 0, 0, top]).is_none());
+            crate::test::skipped("needs HaveBmi2Adx");
             return;
         };
         assert!(Precompute::check(&[1, 0, 0, top]).is_some());
@@ -116,6 +117,7 @@ mod tests {
     #[test]
     fn matches_pub_montifier() {
         let Some(token) = HaveBmi2Adx::check() else {
+            crate::test::skipped("needs HaveBmi2Adx");
             return;
         };
         let vg = Precompute(token);

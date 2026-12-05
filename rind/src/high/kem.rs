@@ -465,6 +465,9 @@ impl Message {
     /// Takes 32 fresh random bytes, zeroing `bytes` so the caller keeps no
     /// copy to reuse.
     pub fn from_random_bytes(bytes: &mut [u8; 32]) -> Self {
+        // Copies and wipes the secret bytes with the CPU's secret-data
+        // protections on.
+        let _entry = low::Entry::new_secret();
         let message = Self(*bytes);
         low::zeroise(bytes);
         message
@@ -957,6 +960,11 @@ mod tests {
         }
         if slow && let Some((_, passed)) = tier {
             std::fs::write(passed, []).unwrap();
+        }
+        if !slow {
+            crate::test::skipped(
+                "the million-case run, without SLOW_TESTS or after it passed on this tier",
+            );
         }
     }
 
