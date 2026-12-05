@@ -5,8 +5,9 @@ use core::marker::PhantomData;
 
 use super::digest::Digest;
 use super::hash::Hash;
-use super::hmac::HmacKey;
+use super::hmac::{Algorithm, Key};
 use crate::Error;
+use crate::low::Entry;
 #[cfg(any(test, rind_fips))]
 use crate::low::zeroise;
 use crate::mid::rng::RandomSource;
@@ -43,11 +44,19 @@ impl<H: Hash> HmacDrbg<H> {
         r
     }
 
+    /// HMAC keyed with K, through [`Key`] so SHA-384's and SHA-512's key
+    /// setup runs the routine `hmac::Key` picks for this CPU.
+    fn key(&self) -> Key {
+        Key::new(Algorithm::over::<H>(), self.k.as_ref())
+    }
+
     fn update(&mut self, additional_input: &[&[u8]]) {
+        let _entry = Entry::new_secret();
+
         // 1. K = HMAC (K, V || 0x00 || provided_data).
-        let mut ctx = HmacKey::<H>::new(self.k.as_ref()).start();
+        let mut ctx = self.key().start();
         ctx.update(self.v.as_ref());
-        ctx.update([0u8]);
+        ctx.update(&[0u8]);
 
         for item in additional_input {
             ctx.update(item);
@@ -56,17 +65,18 @@ impl<H: Hash> HmacDrbg<H> {
         self.k = ctx.finish();
 
         // 2. V = HMAC (K, V).
-        self.v = HmacKey::<H>::new(self.k.as_ref()).sign(self.v.as_ref());
+        let key = self.key();
+        self.v = key.tag(self.v.as_ref());
 
         // 3. If (provided_data = Null), then return K and V.
         if additional_input.is_empty() {
             return;
         }
 
-        // 4. K = HMAC (K, V || 0x01 || provided_data).
-        let mut ctx = HmacKey::<H>::new(self.k.as_ref()).start();
+        // 4. K = HMAC (K, V || 0x01 || provided_data), under step 2's key.
+        let mut ctx = key.start();
         ctx.update(self.v.as_ref());
-        ctx.update([1u8]);
+        ctx.update(&[1u8]);
 
         for item in additional_input {
             ctx.update(item);
@@ -75,7 +85,7 @@ impl<H: Hash> HmacDrbg<H> {
         self.k = ctx.finish();
 
         // 5. V = HMAC (K, V).
-        self.v = HmacKey::<H>::new(self.k.as_ref()).sign(self.v.as_ref());
+        self.v = self.key().tag(self.v.as_ref());
     }
 
     /// SP 800-90A section 10.1.2.4's reseed.
@@ -112,10 +122,14 @@ impl<H: Hash> HmacDrbg<H> {
 
         // 3. - 5. this is a different formulation, but
         // ends up with all `V` terms being written to `out`.
-        for chunk in out.chunks_mut(hashlen) {
-            // V = HMAC (Key, V).
-            self.v = HmacKey::<H>::new(self.k.as_ref()).sign(self.v.as_ref());
-            chunk.copy_from_slice(&self.v.as_ref()[..chunk.len()]);
+        {
+            let _entry = Entry::new_secret();
+            let key = self.key();
+            for chunk in out.chunks_mut(hashlen) {
+                // V = HMAC (Key, V).
+                self.v = key.tag(self.v.as_ref());
+                chunk.copy_from_slice(&self.v.as_ref()[..chunk.len()]);
+            }
         }
 
         // 6. (Key, V) = HMAC_DRBG_Update (additional_input, Key, V).

@@ -94,6 +94,36 @@ jobs:
       - name: Check ${{ matrix.model }}
         run: nix develop .#sde --command admin/x86-cpu test -${{ matrix.sde }}
 
+  # On a dispatch only: each Intel model's features, as `admin/x86-cpu
+  # sde-scan` saves them in `admin/x86-cpus`, and COMPATIBILITY.md from them,
+  # for a maintainer to commit from the artifact. Here, since the dev shell's
+  # SDE sandbox needs the user namespaces the step below allows.
+  scan:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/nix
+
+      - name: Allow user namespaces
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+
+      - name: Scan
+        run: |
+          nix develop .#sde --command admin/x86-cpu sde-scan
+          admin/x86-cpu markdown-table > COMPATIBILITY.md
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: x86-cpu-scans
+          path: |
+            admin/x86-cpus
+            COMPATIBILITY.md
+          if-no-files-found: error
+
   # rind-fips's module answers ACVP's sets through rind-acvp on each of its
   # x86_64 paths: Diamond Rapids has every feature the module takes, and the
   # test's CPU masks reach its paths without AVX-512, then the baseline the

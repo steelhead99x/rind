@@ -133,11 +133,14 @@ MODELS = [
         "gnr256",
         _AVX2 + ["BMI2_ADX", "SHA", "VAES_AES_GCM", "MCDT"],
     ),
-    # Granite Rapids selects every path, including AVX-512 AES-GCM, ML-KEM,
-    # and RSA, and HMAC-SHA384's and HMAC-SHA512's key setup, which needs
-    # AVX-512 FP16. Sapphire and Emerald Rapids select the same paths. Ice
-    # Lake, Ice Lake server, and Tiger Lake lack FP16, so they select the same
-    # but that one.
+    # Ice Lake server selects every AVX-512 path, including AVX-512 AES-GCM,
+    # ML-KEM, and RSA, but lacks AVX-512 FP16, so HMAC-SHA384's and
+    # HMAC-SHA512's key setup compresses each pad. Ice Lake and Tiger Lake
+    # select the same paths.
+    ("Ice Lake server", "icx", _AVX512 + ["MCDT"]),
+    # Granite Rapids adds FP16, so it also selects that key setup, for HMAC,
+    # HKDF, PBKDF2, and the HMAC-DRBG ECDSA draws its nonces from. Sapphire and
+    # Emerald Rapids select the same paths.
     ("Granite Rapids", "gnr", _AVX512 + ["FP16_VG_HMAC", "MCDT"]),
     # Diamond Rapids selects Granite Rapids' paths. It also has the SHA512
     # instructions, which rind does not run.

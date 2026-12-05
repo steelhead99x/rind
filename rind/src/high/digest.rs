@@ -41,6 +41,14 @@ impl Algorithm {
     }
 }
 
+// Apart from the `impl` above, which `proofs/Rind/X86_64/DigestAlgorithm.lean` quotes.
+impl Algorithm {
+    /// Which hash this is, for a `const` that picks by it.
+    pub(super) const fn id(&self) -> Id {
+        self.id
+    }
+}
+
 impl fmt::Debug for Algorithm {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Algorithm")

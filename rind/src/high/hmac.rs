@@ -7,7 +7,7 @@
 
 use core::fmt;
 
-use super::digest::Digest;
+use super::digest::{self, Digest};
 use super::hash::{Hash, HashContext, HashState, LegacySha1, Sha256, Sha384, Sha512};
 use crate::Error;
 use crate::low::{Entry, Zeroable, ZeroableRef, zeroise_value};
@@ -189,6 +189,25 @@ pub static HMAC_SHA512: Algorithm = Algorithm {
     tag_len: sha2::Sha512Context::OUTPUT_SZ,
     key: Keying::<Sha512>::with_key,
 };
+
+// Apart from the `impl` above, which `proofs/Rind/X86_64/HmacDispatch.lean` quotes.
+impl Algorithm {
+    /// HMAC over `H`, for code generic over the hash: a [`Key`] for it keys
+    /// through the routine [`HmacHash::key`] picks for that hash.
+    pub(super) fn over<H: Hash>() -> &'static Self {
+        const {
+            match H::ALGORITHM.id() {
+                digest::Id::Sha1 => &HMAC_SHA1,
+                digest::Id::Sha256 => &HMAC_SHA256,
+                digest::Id::Sha384 => &HMAC_SHA384,
+                digest::Id::Sha512 => &HMAC_SHA512,
+                // Evaluated as `H` is substituted, so a hash HMAC does not
+                // offer fails the build, never a call.
+                _ => panic!("HMAC runs over SHA-1 and SHA-2 only"),
+            }
+        }
+    }
+}
 
 /// An HMAC key, keyed once and reused for every message; wiped on drop.
 pub struct Key(Keyed);

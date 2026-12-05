@@ -1203,8 +1203,11 @@ a fresh key's `hmac-sha384/32B` took 580.6 ns against VG's 593.8 (it took 1.17x
 VG's before, on the runner of the run before), `hmac-sha512/32B` 572.0 against
 606.5, and `hkdf-sha384/extract-expand` 1217 against 1196; signing with a
 reused key is unchanged. AMD's Zen 4 and 5 lack FP16, and Zen 5 showed no gap, so
-they keep rind's, as does HMAC-DRBG on every CPU, which keys through
-`HmacKey::new`.
+they keep rind's. HMAC-DRBG, the source of ECDSA's RFC 6979 nonces and the FIPS
+module's random bytes, keys through `hmac::Key` too:
+on a Sapphire Rapids Xeon, P-384 signing took 28.4 µs at best against 29.5
+before, and P-521 61.8 against 62.5, with P-256's SHA-256 unchanged. `proofs/`
+leaves the DRBG opaque, so this path has no proof of its own.
 
 PBKDF2 runs rind's loop over its HMAC, keyed once per secret, but on aarch64
 with the crypto extension for HMAC-SHA1 and HMAC-SHA256, and with the SHA-512
