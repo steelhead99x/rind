@@ -342,13 +342,14 @@ fn refuses_bad_batches() {
     );
 }
 
-/// The largest batch, 65536 elements, decodes, proves, and verifies.
+/// The largest batch, 65536 elements, decodes, proves, and verifies, and
+/// with `SLOW_TESTS` evaluates through `ServerKey::blind_evaluate`.
 ///
 /// Every element is the same, so one multiplication by the key stands in for
-/// `blind_evaluate`'s 65536, each running the code a small batch's does:
-/// unoptimized, curve25519-dalek's AVX2 formulas, which ristretto255 runs
-/// where `HaveAvx2::check_edwards25519` picks them, take milliseconds each,
-/// minutes for the batch.
+/// `blind_evaluate`'s 65536, each running the code a small batch's does.
+/// Unoptimized, as in ctgrind's debug rows, the 65536 took minutes: about
+/// 4 ms each on curve25519-dalek's AVX2 formulas, which ristretto255 runs
+/// where `HaveAvx2::check_edwards25519` picks them.
 #[test]
 #[cfg_attr(miri, ignore = "slow")]
 fn largest_batch() {
@@ -384,6 +385,17 @@ fn largest_batch() {
     let mut bad = proof.as_ref().to_vec();
     bad[63] ^= 1;
     assert_eq!(verify(&bad), Err(Error::BadSignature));
+
+    // The public call at full size, where its multiplications are cheap:
+    // the release runs set SLOW_TESTS.
+    if std::env::var_os("SLOW_TESTS").is_some() {
+        let server = ServerKey::generate(suite).unwrap();
+        let (evaluated, proof) = server.blind_evaluate(&blinded_bytes).unwrap();
+        assert_eq!(evaluated.as_ref().len(), blinded_bytes.len());
+        assert_eq!(proof.as_ref().len(), 64);
+    } else {
+        crate::test::skipped("blind_evaluate's 65536 multiplications without SLOW_TESTS");
+    }
 }
 
 /// Public keys of the wrong length, off the curve, or the identity are
