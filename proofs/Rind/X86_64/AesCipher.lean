@@ -70,10 +70,16 @@ theorem aes_encrypt_block (he : ∃ e, low.entry.Entry.new_secret = ok e) (alg :
     (key : List (BitVec 8)) (k : mid.aes.Aes) (hk : AesIs alg key k) (block : Std.Array U8 16#usize) :
     mid.aes.Aes.encrypt_block k block ⦃ out => bvs out.val = aesBlock alg key (bvs block.val) ⦄ := by
   obtain ⟨e, he⟩ := he
+  have writeback (a : Std.Array U8 16#usize) : a.from_slice a.to_slice = a := by
+    apply Std.Array.ext
+    simpa only [Std.Array.val_to_slice] using
+      Std.Array.from_slice_val a a.to_slice (by simp)
   unfold mid.aes.Aes.encrypt_block
-  simp only [he, bind_ok, lift, low.ct.secret_slice, low.ct.public_slice, aes_encrypt alg key k hk,
-    WP.spec_ok]
-  rw [store_bytes, aesBlock]
+  simp only [he, bind_ok, lift, low.ct.secret_slice, low.ct.public_slice, Std.Array.to_slice_mut]
+  change (do
+    let out ← low.x86_64.aes.AesKey.encrypt_block k (block.from_slice block.to_slice)
+    ok (out.from_slice out.to_slice)) ⦃ out => bvs out.val = aesBlock alg key (bvs block.val) ⦄
+  simp only [writeback, aes_encrypt alg key k hk, bind_ok, WP.spec_ok, store_bytes, aesBlock]
 
 /-! ## The header-protection API, through the modelled dispatch -/
 
