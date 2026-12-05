@@ -389,6 +389,24 @@ theorem nsmul_G [Fact (3 < p)] {b n : ℕ} (hn : 1 ≤ n) {G N : ℕ × ℕ} {fu
   rw [show n = (n - 1) + 1 by omega, add_nsmul, one_nsmul, ← fromM_add, h, fromM_add, neg_add_cancel]
   rfl
 
+/-- A point on the curve is a point of Mathlib's group, given `b` keeps the
+curve nonsingular. -/
+theorem exists_fromM [Fact (3 < p)] {b : ℕ} (hb2 : (b + 2) % p ≠ 0) (hb2' : (b + (p - 2)) % p ≠ 0)
+    {P : Point} (hP : OnCurve p b P) : ∃ X : (curve p b).Point, fromM X = P := by
+  match P, hP with
+  | none, _ => exact ⟨0, rfl⟩
+  | some (_, _), h => exact fromM_of_onCurve hb2 hb2' h
+
+/-- A finite G on the curve, whose (n - 1)·G `mulCheck` computes as -G, is a
+nonzero point of Mathlib's group that n times is zero. -/
+theorem fromM_G [Fact (3 < p)] {b n : ℕ} (hb2 : (b + 2) % p ≠ 0) (hb2' : (b + (p - 2)) % p ≠ 0)
+    (hn : 1 ≤ n) {G : ℕ × ℕ} (hG : OnCurve p b (some G)) {fuel : ℕ}
+    (hm : mulCheck p G fuel (n - 1) = neg p (some G)) :
+    ∃ X : (curve p b).Point, fromM X = some G ∧ X ≠ 0 ∧ n • X = 0 := by
+  obtain ⟨X, hX⟩ := exists_fromM hb2 hb2' hG
+  obtain ⟨N, hN⟩ : ∃ N, neg p (some G) = some N := ⟨_, rfl⟩
+  exact ⟨X, hX, by rintro rfl; simp [fromM] at hX, nsmul_G hn (hm.trans hN) hN X hX⟩
+
 theorem order_fromM [Fact (3 < p)] {b n : ℕ} (X : (curve p b).Point) (h : addOrderOf X = n) : OrderOf p n (fromM X) := by
   intro k hk0 hk hm
   rw [pow_fromM] at hm

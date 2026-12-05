@@ -2,10 +2,21 @@
 
 //! AES with the AArch32 crypto extension, using aws-lc's `aesv8-armx` routines.
 //!
-//! The assembly is aws-lc's, imported by `admin/import-aws-lc`. It is not
-//! formally verified: its correctness rests on its use and testing in OpenSSL,
-//! BoringSSL, and aws-lc, and on rind's tests of it against the portable code,
-//! Wycheproof, and aws-lc-rs.
+//! The assembly is aws-lc's, imported by `admin/import-aws-lc`. On
+//! s2n-bignum's AArch32 model, `proofs/hol-light/armv7/aes_hw_set_key.ml`,
+//! `aes_hw_encrypt.ml`, and `aes_hw_decrypt.ml` prove the key schedules and
+//! block routines against `aesv8_spec.ml`, which states them in the
+//! instructions: the encryption schedule and cipher, which
+//! `Rind/Armv7/AesHw.lean` proves are FIPS 197's as Vale states it, and the
+//! decryption schedule and inverse cipher, in the order and form of FIPS 197's
+//! equivalent inverse cipher with AESD and AESIMC, which no proof yet shows
+//! inverts the cipher. `aes_hw_ctr32_encrypt_blocks.ml` and
+//! `aes_hw_cbc_encrypt.ml` prove CTR and CBC on the same model, in place as
+//! rind calls them: CTR XORs each block with the cipher of its counter block,
+//! and CBC encrypts or decrypts the blocks as SP 800-38A chains them, leaving
+//! the last ciphertext block as the next IV. No proof covers their constant
+//! time yet; rind tests them against the portable code, Wycheproof, and
+//! aws-lc-rs.
 
 use super::cpu::HaveCryptoExt;
 use crate::low;

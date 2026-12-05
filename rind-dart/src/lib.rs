@@ -34,7 +34,9 @@ use std::num::NonZeroU32;
 use rind::ecdsa::KeyPair as EcdsaKeyPair;
 use rind::ed25519::KeyPair as Ed25519KeyPair;
 use rind::rsa::KeyPair as RsaKeyPair;
-use rind::{Error, aead, agreement, cipher, digest, ecdsa, ed25519, hkdf, hmac, kem, pbkdf2, rsa};
+use rind::{
+    Error, aead, agreement, argon2, cipher, digest, ecdsa, ed25519, hkdf, hmac, kem, pbkdf2, rsa,
+};
 
 #[cfg(test)]
 mod ctgrind;
@@ -51,6 +53,7 @@ enum Status {
     NotEqual = -6,
     Fault = -7,
     Unsupported = -8,
+    OutOfMemory = -9,
     /// An argument the Dart side should never pass, such as an unknown
     /// algorithm id.
     Misuse = -10,
@@ -78,6 +81,7 @@ fn status(error: Error) -> isize {
         Error::NotEqual => Status::NotEqual as isize,
         Error::Fault => Status::Fault as isize,
         Error::Unsupported => Status::Unsupported as isize,
+        Error::OutOfMemory => Status::OutOfMemory as isize,
         other => fail(Status::Fault, format!("{other:?}")),
     }
 }
@@ -183,6 +187,7 @@ free! {
     rind_dart_hkdf_salt_free: hkdf::Salt;
     rind_dart_hkdf_prk_free: hkdf::Prk;
     rind_dart_pbkdf2_secret_free: pbkdf2::Secret;
+    rind_dart_argon2_secret_free: argon2::Secret;
     rind_dart_agreement_private_key_free: agreement::PrivateKey;
     rind_dart_ecdsa_key_pair_free: EcdsaKeyPair;
     rind_dart_ed25519_key_pair_free: Ed25519KeyPair;
@@ -1155,6 +1160,81 @@ pub unsafe extern "C" fn rind_dart_pbkdf2_verify(
             )
         };
         secret.verify(iterations(rounds)?, salt, previous)?;
+        Ok(0)
+    })
+}
+
+// --- Argon2id ---
+
+/// Checks an Argon2id cost: `memory_kib` KiB, `passes`, and `lanes`, as
+/// derive and verify take it.
+#[unsafe(no_mangle)]
+pub extern "C" fn rind_dart_argon2_params_check(memory_kib: u32, passes: u32, lanes: u32) -> isize {
+    run(|| {
+        argon2::Params::new(memory_kib, passes, lanes)?;
+        Ok(0)
+    })
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rind_dart_argon2_secret_new(
+    password: *const u8,
+    password_len: usize,
+    out: *mut *mut argon2::Secret,
+) -> isize {
+    run(|| {
+        // SAFETY: forwarded from the caller.
+        let secret = argon2::Secret::new(unsafe { input(password, password_len) });
+        // SAFETY: forwarded from the caller.
+        Ok(unsafe { store(out, secret) })
+    })
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rind_dart_argon2_derive(
+    secret: *const argon2::Secret,
+    memory_kib: u32,
+    passes: u32,
+    lanes: u32,
+    salt: *const u8,
+    salt_len: usize,
+    out: *mut u8,
+    out_len: usize,
+) -> isize {
+    run(|| {
+        // SAFETY: forwarded from the caller.
+        let (secret, salt, out) =
+            unsafe { (handle(secret), input(salt, salt_len), output(out, out_len)) };
+        secret.derive(argon2::Params::new(memory_kib, passes, lanes)?, salt, out)?;
+        Ok(out_len)
+    })
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rind_dart_argon2_verify(
+    secret: *const argon2::Secret,
+    memory_kib: u32,
+    passes: u32,
+    lanes: u32,
+    salt: *const u8,
+    salt_len: usize,
+    previous: *const u8,
+    previous_len: usize,
+) -> isize {
+    run(|| {
+        // SAFETY: forwarded from the caller.
+        let (secret, salt, previous) = unsafe {
+            (
+                handle(secret),
+                input(salt, salt_len),
+                input(previous, previous_len),
+            )
+        };
+        secret.verify(
+            argon2::Params::new(memory_kib, passes, lanes)?,
+            salt,
+            previous,
+        )?;
         Ok(0)
     })
 }

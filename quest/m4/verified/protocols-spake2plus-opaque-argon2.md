@@ -20,5 +20,4 @@ Decided 2026-11-28 (maintainer, `/quest-plan`): ✅ group password-based protoco
 ## Required
 
 - [Argon2id's reference block selection](/quest/m4/verified/argon2id-indexing.md) - supplies the reference-area and initialized-prefix theorems for the memory fill
-- [ristretto255 and hash-to-curve are proven](/quest/m4/verified/ristretto255-and-hash-to-curve.md) - proves `ristretto255` and hash-to-curve used by OPAQUE
 - [ECVRF, OPRF/VOPRF, and FROST are proven](/quest/m4/verified/protocols-vrf-oprf-frost.md) - proves the OPRF building block OPAQUE composes over

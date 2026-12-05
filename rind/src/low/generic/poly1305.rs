@@ -309,14 +309,14 @@ mod tests {
                     let want = scalar(key, message);
                     for split in [0, 1, 15, 16, 17, 33, 49, 129] {
                         let split = split.min(len);
-                        ct::secret_slice(key);
-                        ct::secret_slice(message);
-                        let mut p = Poly1305::new(key);
+                        let mut key = *key;
+                        let mut message = message.to_vec();
+                        ct::secret_slice(&mut key);
+                        ct::secret_slice(&mut message);
+                        let mut p = Poly1305::new(&key);
                         p.add_bytes(&message[..split]);
                         p.add_bytes(&message[split..]);
                         let got = ct::into_public(p.finish());
-                        ct::public_slice(key);
-                        ct::public_slice(message);
                         assert_eq!(got, want, "{len} bytes split at {split}");
                     }
                 }

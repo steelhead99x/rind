@@ -3,6 +3,7 @@ public import Aeneas
 public import Rind.Vale
 public import Rind.AesInverse
 public import Rind.Lanes
+public import Rind.HashSpec
 @[expose] public section
 set_option linter.style.nameCheck false
 open Aeneas Aeneas.Std Result
@@ -151,6 +152,68 @@ def core.core_arch.arm_shared.neon.generated.vceqq_u32 (a b : core.core_arch.arm
 def core.core_arch.arm_shared.neon.generated.vaddq_u32 (a b : core.core_arch.arm_shared.neon.uint32x4_t) :
     Result core.core_arch.arm_shared.neon.uint32x4_t :=
   ok (ofLanes32 fun i => lane32 a i + lane32 b i)
+
+/-- Reverse the four bytes in each word of a NEON register. -/
+def rind.simd.rev32 (a : BitVec 128) : BitVec 128 :=
+  ofBytes fun i => byte a (4 * (i / 4) + (3 - i % 4))
+
+/-- `vrev32q_u8`, `REV32`: reverse the four bytes in each word. -/
+def core.core_arch.arm_shared.neon.generated.vrev32q_u8
+    (a : core.core_arch.arm_shared.neon.uint8x16_t) : Result core.core_arch.arm_shared.neon.uint8x16_t :=
+  ok (rev32 a)
+
+namespace rind.aarch64.sha256_instr
+
+open rind.spec rind.spec.sha256
+
+/-- One iteration of Arm's SHA256hash pseudocode, with the message and
+round constant already added together. -/
+def round (s : List (BitVec 32)) (wk : BitVec 32) : List (BitVec 32) :=
+  let t := s[7]! + bigSigma1 s[4]! + ch s[4]! s[5]! s[6]! + wk
+  [t + (bigSigma0 s[0]! + maj s[0]! s[1]! s[2]!), s[0]!, s[1]!, s[2]!,
+    s[3]! + t, s[4]!, s[5]!, s[6]!]
+
+/-- Arm's SHA256hash pseudocode with both halves of its output retained. -/
+def hash (abcd efgh wk : BitVec 128) : List (BitVec 32) :=
+  let s := (List.range 4).map (lane32 abcd) ++ (List.range 4).map (lane32 efgh)
+  ((List.range 4).map (lane32 wk)).foldl round s
+
+/-- The partial sums from the SHA256SU0 pseudocode. -/
+def su0 (a b : BitVec 128) : BitVec 128 :=
+  ofLanes32 fun i => lane32 a i +
+    smallSigma0 (if i = 3 then lane32 b 0 else lane32 a (i + 1))
+
+/-- The SHA256SU1 pseudocode, whose last two outputs use the first two. -/
+def su1 (a b c : BitVec 128) : BitVec 128 :=
+  let w0 := lane32 a 0 + lane32 b 1 + smallSigma1 (lane32 c 2)
+  let w1 := lane32 a 1 + lane32 b 2 + smallSigma1 (lane32 c 3)
+  let w2 := lane32 a 2 + lane32 b 3 + smallSigma1 w0
+  let w3 := lane32 a 3 + lane32 c 0 + smallSigma1 w1
+  w3 ++ w2 ++ w1 ++ w0
+
+end rind.aarch64.sha256_instr
+
+/-- `vsha256hq_u32`, `SHA256H`: return the first half after four rounds. -/
+def core.core_arch.arm_shared.neon.generated.vsha256hq_u32 (a b wk : core.core_arch.arm_shared.neon.uint32x4_t) :
+    Result core.core_arch.arm_shared.neon.uint32x4_t :=
+  ok (ofLanes32 fun i => (rind.aarch64.sha256_instr.hash a b wk)[i]!)
+
+/-- `vsha256h2q_u32`, `SHA256H2`: return the second half, passed as the first operand. -/
+def core.core_arch.arm_shared.neon.generated.vsha256h2q_u32 (b a wk : core.core_arch.arm_shared.neon.uint32x4_t) :
+    Result core.core_arch.arm_shared.neon.uint32x4_t :=
+  ok (ofLanes32 fun i => (rind.aarch64.sha256_instr.hash a b wk)[i + 4]!)
+
+/-- `vsha256su0q_u32`, `SHA256SU0`: add σ0 of the next word to each of four words. -/
+def core.core_arch.arm_shared.neon.generated.vsha256su0q_u32 (a b : core.core_arch.arm_shared.neon.uint32x4_t) :
+    Result core.core_arch.arm_shared.neon.uint32x4_t :=
+  ok (rind.aarch64.sha256_instr.su0 a b)
+
+/-- `vsha256su1q_u32`, `SHA256SU1`: finish SU0's partial sums using the
+words nine and fourteen positions ahead of its inputs. The last two words
+depend on the first two outputs. -/
+def core.core_arch.arm_shared.neon.generated.vsha256su1q_u32 (a b c : core.core_arch.arm_shared.neon.uint32x4_t) :
+    Result core.core_arch.arm_shared.neon.uint32x4_t :=
+  ok (rind.aarch64.sha256_instr.su1 a b c)
 
 /-- `vandq_u32`, `AND`. -/
 def core.core_arch.arm_shared.neon.generated.vandq_u32 (a b : core.core_arch.arm_shared.neon.uint32x4_t) :

@@ -17,7 +17,7 @@ Decided 2026-12-01 by the maintainer (the cross-repo release model, [kixel-ai/qu
 - ✅ Keep slow signal-only work out of the release checks: miri, mutants, fuzz, coverage's measurement, benches, the AVX-512 and other SDE tiers (`x86-cpu`), the long proofs, and long measurements. `prove` runs in them only through Quest's task cache, so unchanged proofs are cache hits.
 - ✅ No emulation in the release checks. armv6, armv7 and Android's arm, armv7 and aarch64 test binaries move to a Raspberry Pi 5 `public-aarch32` class ([aarch32-pi](/quest/m0/release-checks/aarch32-pi.md)). s390x, the big-endian leg, moves to IBM's free actionspz runners ([s390x-ibm](/quest/m0/release-checks/s390x-ibm.md)). The powerpc, powerpc64, riscv64, riscv64-musl and loongarch64 qemu legs leave the release checks for batch or weekly signal, since s390x covers big-endian and i686 and armv7 cover 32-bit.
 - ✅ `i686-windows` runs on the self-hosted Windows class with `mbx` caching (kixel-ai/dotfiles' `quest/m0/runner-classes/windows.md`), or is cut to a fast subset.
-- ✅ x86_64 macOS leaves CI ([drop-x86-macos](/quest/m0/release-checks/drop-x86-macos.md)).
+- ✅ x86_64 macOS leaves CI.
 
 Measured job times: median and maximum minutes over successful scheduled runs on `main`, 2026-11-24 to 2026-12-01, from `gh api .../actions/runs/<id>/jobs`. These are today's runners, all GitHub-hosted. Each leg's plan:
 
@@ -83,5 +83,4 @@ Today the release checks' critical path is `i686-windows` at about two hours. Af
 
 - [aarch32-pi](/quest/m0/release-checks/aarch32-pi.md) - the armv6, armv7 and Android ARM legs' native runner
 - [s390x-ibm](/quest/m0/release-checks/s390x-ibm.md) - the big-endian leg's native runner
-- [drop-x86-macos](/quest/m0/release-checks/drop-x86-macos.md) - removes the x86_64 macOS legs from the table
 - [queue-warm-target](/quest/m0/queue-warm-target.md) - `mbx` in the queue's builds

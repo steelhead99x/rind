@@ -491,7 +491,7 @@ theorem mont_exp_by_spec (havx : ∃ t, low.x86_64.cpu.HaveAvx2.check = ok t)
     step as ⟨i5, hi5⟩
     step as ⟨i6, hi6⟩
     step as ⟨i7, hi7⟩
-    step with alloc.vec.from_elem_spec core.clone.CloneU64 0#u64 i7 rfl as ⟨heap, hheap, hheapl⟩
+    step with alloc.vec.from_elem_global_spec core.clone.CloneU64 0#u64 i7 rfl as ⟨heap, hheap, hheapl⟩
     simp only [lift, alloc.vec.Vec.deref_mut, bind_ok]
     have hsl : heap.slice.length = i7.val := hheapl
     have hsv : heap.slice.val = List.replicate i7.val 0#u64 := hheap

@@ -28,7 +28,7 @@
 //! ```
 
 use alloc::boxed::Box;
-use alloc::vec;
+use alloc::vec::Vec;
 use core::fmt;
 
 use crate::wipe::Wiped;
@@ -65,9 +65,11 @@ impl Secret {
         if secret.is_empty() {
             return Err(error::Unspecified);
         }
+        let mut copy = buffer(secret.len())?;
+        copy.copy_from_slice(secret);
         Ok(Self {
             algorithm,
-            secret: Wiped::new(Box::from(secret)),
+            secret: copy,
         })
     }
 
@@ -101,6 +103,20 @@ impl AsRef<[u8]> for Secret {
     }
 }
 
+/// `len` zero bytes, wiped on drop, failing if `len` is 0 or the allocation
+/// is refused, so a caller's length cannot abort the process.
+fn buffer(len: usize) -> Result<Wiped<Box<[u8]>>, error::Unspecified> {
+    if len == 0 {
+        return Err(error::Unspecified);
+    }
+    let mut bytes = Vec::new();
+    bytes
+        .try_reserve_exact(len)
+        .map_err(|_| error::Unspecified)?;
+    bytes.resize(len, 0);
+    Ok(Wiped::new(bytes.into_boxed_slice()))
+}
+
 /// Copies a secret of exactly `L` bytes out, failing for any other length.
 impl<const L: usize> TryFrom<Secret> for [u8; L] {
     type Error = error::Unspecified;
@@ -126,9 +142,7 @@ fn prf(
     seed: &[&[u8]],
     len: usize,
 ) -> Result<Secret, error::Unspecified> {
-    if len == 0 {
-        return Err(error::Unspecified);
-    }
+    let mut output = buffer(len)?;
     let key = hmac::Key::new(algorithm.0, secret);
     let seeded = |mut context: hmac::Context| {
         context.update(label);
@@ -137,7 +151,6 @@ fn prf(
     };
     // A(1) = HMAC(secret, label || seed).
     let mut a = seeded(hmac::Context::with_key(&key));
-    let mut output = Wiped::new(vec![0u8; len].into_boxed_slice());
     let mut blocks = output.chunks_mut(algorithm.0.tag_len()).peekable();
     while let Some(block) = blocks.next() {
         let mut context = hmac::Context::with_key(&key);

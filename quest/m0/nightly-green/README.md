@@ -2,7 +2,7 @@
 
 ## Goal
 
-Every suite that rind's scheduled batches run on `main` passes, so a red suite means a new break, not a known one. Batches are signal, and each red suite alerts on its own; releases gate on their own candidates' release checks ([release-checks](/quest/m0/release-checks/README.md)), not on batches. There is no quarantine list, so each failure below is fixed or its job deliberately removed. Once every child and requirement lands, this epic's own PR shows seven consecutive days in which every suite run that completed on `main` passed, listing each workflow's (or, once [one-nightly](/quest/m0/nightly-green/one-nightly.md) lands, each suite's) runs and conclusions. It counts only runs that tested something: the batch step's self-cancelled skips and pending runs a newer tick replaced are listed apart and are neither passes nor failures, while a job cancelled by its time limit counts as a failure. It files a quest for any new red run instead of closing over it.
+Every suite that rind's scheduled batches run on `main` passes, so a red suite means a new break, not a known one. Batches are signal, and each red suite alerts on its own through `alert.yml`, which stays rind's alerting; releases gate on their own candidates' release checks ([release-checks](/quest/m0/release-checks/README.md)), not on batches. There is no quarantine list, so each failure below is fixed or its job deliberately removed. Once every child and requirement lands, this epic's own PR shows seven consecutive days in which every suite run that completed on `main` passed, listing each workflow's (or, once [one-nightly](/quest/m0/nightly-green/one-nightly.md) lands, each suite's) runs and conclusions. It counts only runs that tested something: the batch step's self-cancelled skips and pending runs a newer tick replaced are listed apart and are neither passes nor failures, while a job cancelled by its time limit counts as a failure. It files a quest for any new red run instead of closing over it.
 
 Non-goals: making the suites faster beyond what fitting their time limits needs, and changing what any suite checks.
 
@@ -24,15 +24,13 @@ Still red, on causes this epic's quests and requirements own:
 
 - `build` 3/7, latest [run 46324616672](https://github.com/kixel-ai/rind/actions/runs/46324616672): `i686-windows` fails `zeroing::mlkem` on X-Wing, and `build (windows-latest, stable)` and `build (ubuntu-latest, nightly)` kill `voprf::tests::largest_batch` at nextest's 900-second bound on the AVX-512-denied tier.
 - `coverage` 2/7: the `gate` job has failed against the baseline since 2026-11-26, and since 2026-11-29 the `measure (ubuntu-24.04-arm, armv7)` row fails X-Wing's zeroing too ([run 46325235411](https://github.com/kixel-ai/rind/actions/runs/46325235411)).
-- `prove` 5/7, last run cancelled: `lean` loses its hosted runner, and `cosim` hits its 45-minute limit in 5 of 19 runs on `main` since 2026-11-27.
+- `prove`: `cosim` hit its 45-minute limit in 5 of 19 runs on `main` since 2026-11-27.
 
 ## Required
 
 - [coverage-gate-baseline](/quest/m0/coverage-gate-baseline.md) - the coverage gate's baseline failure
-- [lean-runner-memory](/quest/m0/lean-runner-memory.md) - prove's `lean` job losing its runner
 
 ## Related
 
 - [release-checks](/quest/m0/release-checks/README.md) - what gates releases now
 - [merge-gate-batching](/quest/m0/ci-speed/merge-gate-batching.md) - moves checks off the merge queue into the batched runs this epic keeps green
-- [retire-alert-workflow](/quest/m3/retire-alert-workflow.md) - the alerting that reports a red scheduled run

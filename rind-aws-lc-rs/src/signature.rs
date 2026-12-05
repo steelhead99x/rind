@@ -41,6 +41,7 @@ pub use crate::rsa::{
     KeyPair as RsaKeyPair, PublicKey as RsaSubjectPublicKey,
     PublicKeyComponents as RsaPublicKeyComponents, RsaParameters, RsaPssSaltLength,
 };
+use crate::spki::{self, Spki};
 use crate::wipe::Wiped;
 use crate::{pkcs8, rand, sealed};
 
@@ -410,7 +411,17 @@ impl EcdsaVerificationAlgorithm {
         }
     }
 
-    /// ECDH on the same curve, whose parser decompresses a point.
+    /// How a `SubjectPublicKeyInfo` names this curve's keys.
+    fn spki(&self) -> Spki {
+        Spki::Curve(match self.id {
+            EcdsaCurve::ECDSA_P256 => &spki::P256,
+            EcdsaCurve::ECDSA_P384 => &spki::P384,
+            EcdsaCurve::ECDSA_P521 => &spki::P521,
+        })
+    }
+
+    /// ECDH on the same curve, whose parser reads a compressed or hybrid
+    /// point as the uncompressed one it names.
     fn ecdh(&self) -> &'static rind::agreement::Algorithm {
         match self.id {
             EcdsaCurve::ECDSA_P256 => &rind::agreement::ECDH_P256,
@@ -423,16 +434,18 @@ impl EcdsaVerificationAlgorithm {
 impl private::Verify for EcdsaVerificationAlgorithm {
     fn parse(&self, public_key: &[u8]) -> Result<ParsedKey, KeyRejected> {
         let algorithm = self.rind();
-        if let Ok(key) = rind::ecdsa::PublicKey::from_spki(algorithm, public_key) {
-            return Ok(ParsedKey::Ecdsa(key));
-        }
-        match public_key.first() {
-            Some(0x02 | 0x03) => {
-                let point = rind::agreement::PublicKey::new(self.ecdh(), public_key)
+        // A `SubjectPublicKeyInfo` that names the curve, as aws-lc reads
+        // one, or else the raw point.
+        let point = self.spki().key(public_key).unwrap_or(public_key);
+        match point.first() {
+            // Which rind's ECDSA key takes uncompressed only: its key
+            // agreement public key reads each into the point it names.
+            Some(0x02 | 0x03 | 0x06 | 0x07) => {
+                let point = rind::agreement::PublicKey::new(self.ecdh(), point)
                     .map_err(KeyRejected::rind)?;
                 rind::ecdsa::PublicKey::new(algorithm, point.as_ref())
             }
-            _ => rind::ecdsa::PublicKey::new(algorithm, public_key),
+            _ => rind::ecdsa::PublicKey::new(algorithm, point),
         }
         .map(ParsedKey::Ecdsa)
         .map_err(KeyRejected::rind)

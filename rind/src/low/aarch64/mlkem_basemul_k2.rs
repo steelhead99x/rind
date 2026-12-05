@@ -60,10 +60,10 @@ use crate::low::macros::*;
 /// assumed to be as computed by mlkem_mulcache_compute.
 #[inline(never)]
 pub(crate) fn mlkem_basemul_k2(
-    r: &mut [i16; 256],
-    a: &[i16; 512],
-    b: &[i16; 512],
-    bt: &[i16; 256],
+    r: &mut crate::low::generic::mlkem::MlkemPoly,
+    a: &[crate::low::generic::mlkem::MlkemPoly; 2],
+    b: &[crate::low::generic::mlkem::MlkemPoly; 2],
+    bt: &[crate::low::generic::mlkem::MlkemMulCache; 2],
 ) {
     // SAFETY: inline assembly. see [crate::low::inline_assembly_safety] for safety info.
     unsafe {
@@ -239,7 +239,7 @@ pub(crate) fn mlkem_basemul_k2(
         Q!("    ldp             " "d12, d13, [sp, # (0x20 + 0)]"),
         Q!("    ldp             " "d14, d15, [sp, # (0x30 + 0)]"),
         Q!("    add             " "sp, sp, # (64 + 0)"),
-        inout("x0") r.as_mut_ptr() => _,
+        inout("x0") r.0.as_mut_ptr() => _,
         inout("x1") a.as_ptr() => _,
         inout("x2") b.as_ptr() => _,
         inout("x3") bt.as_ptr() => _,
@@ -289,9 +289,9 @@ pub(crate) fn mlkem_basemul_k2(
 fn abi() {
     crate::low::abi::call!(
         mlkem_basemul_k2,
-        &mut crate::low::abi::Aligned([0; 256]).0,
-        &crate::low::abi::Aligned([0; 512]).0,
-        &crate::low::abi::Aligned([0; 512]).0,
-        &crate::low::abi::Aligned([0; 256]).0
+        &mut crate::low::generic::mlkem::MlkemPoly([0; 256]),
+        &[crate::low::generic::mlkem::MlkemPoly::ZERO; 2],
+        &[crate::low::generic::mlkem::MlkemPoly::ZERO; 2],
+        &[crate::low::generic::mlkem::MlkemMulCache::ZERO; 2]
     );
 }

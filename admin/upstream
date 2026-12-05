@@ -4,7 +4,7 @@
 # `RIND.md` names, or into .tmp/upstream/<name>@<rev> the revision `rev`,
 # fetching it shallowly unless a clean checkout of it is already there.
 #
-# Usage: admin/upstream <aws-lc | boringssl | openssl | hacl-star | verified-garbage | curve25519-dalek | mlkem-native | s2n-bignum | blind-rsa-signatures> [rev]
+# Usage: admin/upstream <aws-lc | boringssl | openssl | hacl-star | verified-garbage | curve25519-dalek | mlkem-native | s2n-bignum | blind-rsa-signatures | elliptic-curve> [rev]
 set -euo pipefail
 
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
@@ -18,8 +18,9 @@ curve25519-dalek) url=https://github.com/Beneficial-AI-Foundation/curve25519-dal
 mlkem-native) url=https://github.com/pq-code-package/mlkem-native script=admin/import-mlkem-native ;;
 s2n-bignum) url=https://github.com/awslabs/s2n-bignum script=thirdparty/s2n-bignum/RIND.md ;;
 blind-rsa-signatures) url=https://github.com/jedisct1/rust-blind-rsa-signatures script=thirdparty/blind-rsa-signatures/RIND.md ;;
+elliptic-curve) url=https://github.com/Beneficial-AI-Foundation/elliptic-curve script=proofs/elliptic-curve/RIND.md ;;
 *)
-    echo "usage: admin/upstream <aws-lc | boringssl | openssl | hacl-star | verified-garbage | curve25519-dalek | mlkem-native | s2n-bignum | blind-rsa-signatures> [rev]" >&2
+    echo "usage: admin/upstream <aws-lc | boringssl | openssl | hacl-star | verified-garbage | curve25519-dalek | mlkem-native | s2n-bignum | blind-rsa-signatures | elliptic-curve> [rev]" >&2
     exit 2
     ;;
 esac

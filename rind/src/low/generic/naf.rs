@@ -12,7 +12,7 @@
 #[expect(
     clippy::indexing_slicing,
     clippy::arithmetic_side_effects,
-    reason = "callers pass a nonempty k and W from 5 to 8, so 1 << W fits and W >= 1; window stays below 2^W, so each step fits in i32; i < digits.len()"
+    reason = "callers pass a nonempty k and W from 2 to 8, so 1 << W fits and W >= 1; window stays below 2^W, so each step fits in i32; i < digits.len()"
 )]
 pub(crate) fn public_naf<const W: u32>(k: &[u64], digits: &mut [i8]) {
     // The low W bits of what remains of k, above the digits written.
@@ -104,20 +104,22 @@ mod tests {
         Ok(digits)
     }
 
-    // Ed25519 verification takes widths 5 and 8, the NIST curves 5 and 6.
+    // Ed25519 verification takes widths 5 and 8, the NIST curves 2, 5 and 6.
     #[cfg(not(miri))]
     proptest! {
         #[test]
         fn naf(k: [u64; 4]) {
-            let digits = (check::<5>(&k)?, check::<6>(&k)?, check::<8>(&k)?);
-            replay::record(NAF, &(k, digits.0, digits.1, digits.2));
+            replay::record(NAF, &(k, [check::<2>(&k)?, check::<5>(&k)?], [check::<6>(&k)?, check::<8>(&k)?]));
         }
     }
 
     #[cfg(miri)]
     #[test]
     fn naf() {
-        for (k, d5, d6, d8) in replay::cases::<([u64; 4], [i8; 257], [i8; 257], [i8; 257])>(NAF) {
+        for (k, [d2, d5], [d6, d8]) in
+            replay::cases::<([u64; 4], [[i8; 257]; 2], [[i8; 257]; 2])>(NAF)
+        {
+            assert_eq!(naf_of::<2>(&k), d2, "{k:x?}");
             assert_eq!(naf_of::<5>(&k), d5, "{k:x?}");
             assert_eq!(naf_of::<6>(&k), d6, "{k:x?}");
             assert_eq!(naf_of::<8>(&k), d8, "{k:x?}");

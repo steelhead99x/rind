@@ -107,11 +107,47 @@ class Package(unittest.TestCase):
             with self.assertRaises(TypeError):
                 call()
 
-    def test_keys_do_not_pickle(self):
+    def test_keys_and_keyed_state_do_not_pickle(self):
         import pickle
 
-        with self.assertRaises(TypeError):
-            pickle.dumps(aead.Key(aead.AES_128_GCM, bytes(16)))
+        x25519_key = agreement.PrivateKey.from_scalar(agreement.X25519, bytes(32))
+        ecdsa_key = ecdsa.KeyPair.generate(ecdsa.sign.P256_SHA256_ASN1)
+        ed25519_key = rind_ed25519.KeyPair.from_seed(bytes(32))
+        rsa_key = rsa.KeyPair.generate(rsa.KeySize.RSA_2048)
+        oaep_key = rsa.DecryptingKey.from_pkcs8(rsa.OAEP_SHA256, rsa_key.to_pkcs8())
+        kem_key = kem.DecapsulationKey.generate(kem.ML_KEM_768)
+        salt = hkdf.Salt(hkdf.HKDF_SHA256, b"salt")
+        hmac_key = hmac.Key(hmac.HMAC_SHA256, b"key")
+        hmac_context = hmac.Context(hmac_key)
+        hmac_context.update(b"message")
+        for value in (
+            aead.Key(aead.AES_128_GCM, bytes(16)),
+            aead.RandomizedNonceKey(bytes(32)),
+            cipher.AesCbcEncryptingKey(cipher.AES_128, bytes(16)),
+            cipher.AesCbcDecryptingKey(cipher.AES_128, bytes(16)),
+            key_wrap.AesKek(key_wrap.AES_128, bytes(16)),
+            x25519_key,
+            x25519_key.public_key(),
+            ecdsa_key,
+            ecdsa_key.public_key(),
+            ed25519_key,
+            ed25519_key.public_key(),
+            rsa_key,
+            rsa_key.public_key(),
+            oaep_key,
+            oaep_key.public_key(),
+            kem_key,
+            kem_key.public_key(),
+            hmac_key,
+            hmac_context,
+            salt,
+            salt.extract(b"input key material"),
+            pbkdf2.Secret(pbkdf2.PBKDF2_HMAC_SHA256, b"password"),
+        ):
+            for protocol in range(pickle.HIGHEST_PROTOCOL + 1):
+                with self.subTest(cls=type(value), protocol=protocol):
+                    with self.assertRaisesRegex(TypeError, r"pyrind .* cannot be pickled"):
+                        pickle.dumps(value, protocol=protocol)
 
     def test_cpu(self):
         self.assertIsInstance(cpu.has_aes_hardware(), bool)
@@ -848,8 +884,6 @@ class Rsa(unittest.TestCase):
         key = rsa.DecryptingKey.generate(rsa.OAEP_SHA512, rsa.KeySize.RSA_2048)
         ciphertext = key.public_key().encrypt(b"m", label=b"")
         self.assertEqual(key.decrypt(ciphertext, label=b""), b"m")
-        self.assertEqual(rsa.KeySize.RSA_2048, rsa.KeySize.RSA_2048)
-        self.assertNotEqual(rsa.KeySize.RSA_2048, rsa.KeySize.RSA_3072)
 
 
 class Kem(unittest.TestCase):

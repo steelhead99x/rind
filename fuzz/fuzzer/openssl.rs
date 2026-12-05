@@ -1433,14 +1433,17 @@ fn ec_derive(
             let expected = PrivateKey::from_scalar(curve.agreement(), &scalar)
                 .unwrap()
                 .agree(&peer);
-            if let (true, Ok(expected)) = (ok, &expected) {
-                assert_eq!(&secret[..len], expected.as_ref());
+            if ok {
+                assert_eq!(len, secret.len().min(curve.len()));
+                if let Ok(expected) = &expected {
+                    assert_eq!(&secret[..len], &expected.as_ref()[..len]);
+                }
             }
-            // The provider also takes the compressed points OpenSSL does,
+            // The provider also takes the compressed and hybrid points OpenSSL does,
             // which rind's one-shot `agree` refuses, so only an uncompressed
             // peer must be refused alike.
-            if secret.len() >= curve.len() && peer.first() == Some(&4) {
-                assert_eq!(ok, expected.is_ok());
+            if secret.is_empty() || peer.first() == Some(&4) {
+                assert_eq!(ok, !secret.is_empty() && expected.is_ok());
             }
         }
         free(ctx);

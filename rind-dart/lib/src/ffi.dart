@@ -544,6 +544,74 @@ external int _pbkdf2Verify(
   int previousLen,
 );
 
+// --- Argon2id ---
+
+@Native<IntPtr Function(Uint32, Uint32, Uint32)>(
+  symbol: 'rind_dart_argon2_params_check',
+  isLeaf: true,
+)
+external int _argon2ParamsCheck(int memoryKib, int passes, int lanes);
+
+@Native<HandleFree>(symbol: 'rind_dart_argon2_secret_free')
+external void _argon2SecretFree(Pointer<Void> secret);
+final _argon2SecretFinalizer = finalizer(Native.addressOf(_argon2SecretFree));
+
+@Native<IntPtr Function(Pointer<Uint8>, Size, Pointer<Pointer<Void>>)>(
+  symbol: 'rind_dart_argon2_secret_new',
+  isLeaf: true,
+)
+external int _argon2SecretNew(
+  Pointer<Uint8> password,
+  int passwordLen,
+  Pointer<Pointer<Void>> out,
+);
+
+@Native<
+  IntPtr Function(
+    Pointer<Void>,
+    Uint32,
+    Uint32,
+    Uint32,
+    Pointer<Uint8>,
+    Size,
+    Pointer<Uint8>,
+    Size,
+  )
+>(symbol: 'rind_dart_argon2_derive')
+external int _argon2Derive(
+  Pointer<Void> secret,
+  int memoryKib,
+  int passes,
+  int lanes,
+  Pointer<Uint8> salt,
+  int saltLen,
+  Pointer<Uint8> out,
+  int outLen,
+);
+
+@Native<
+  IntPtr Function(
+    Pointer<Void>,
+    Uint32,
+    Uint32,
+    Uint32,
+    Pointer<Uint8>,
+    Size,
+    Pointer<Uint8>,
+    Size,
+  )
+>(symbol: 'rind_dart_argon2_verify')
+external int _argon2Verify(
+  Pointer<Void> secret,
+  int memoryKib,
+  int passes,
+  int lanes,
+  Pointer<Uint8> salt,
+  int saltLen,
+  Pointer<Uint8> previous,
+  int previousLen,
+);
+
 // --- Key agreement ---
 
 @Native<HandleFree>(symbol: 'rind_dart_agreement_private_key_free')

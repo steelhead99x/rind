@@ -127,6 +127,15 @@ unsafe def replayChunk (mods : Std.HashMap Name Replayed) (base : Kernel.Environ
   catch e =>
     throw <| IO.userError s!"kernel-replay: the kernel rejects a declaration of one of {chunk}: {e}"
 
+/-- Lean 4.36's `findOLean` caches each package's root, keyed by a name it
+may read from an imported `.olean`, so freeing those regions would leave the
+cache reading freed memory. While they are still mapped, this replaces its
+entries with one under another search path, which the next call discards. -/
+def dropOLeanCache : IO Unit := do
+  let sp ← searchPathRef.get
+  searchPathRef.set (sp ++ sp)
+  try discard <| findOLean `Init finally searchPathRef.set sp
+
 unsafe def main (args : List String) : IO UInt32 := do
   initSearchPath (← findSysroot)
   -- The Lake workspace, `proofs/`, whose own builds are this repository's.
@@ -184,6 +193,7 @@ unsafe def main (args : List String) : IO UInt32 := do
       if let .error e := t.get then
         IO.eprintln e
         failed := true
+    dropOLeanCache
     env.freeRegions
   if done.size != mods.size then
     throw <| IO.userError s!"kernel-replay: replayed {done.size} of {mods.size} modules"

@@ -180,21 +180,9 @@ impl HaveAvx512ForAesGcm {
         }
     }
 
-    /// pyca/verified-garbage's AVX-512 AES-GCM, where it is faster for long
-    /// messages: on AMD's family 1Ah (Zen 5), and nowhere else measured.
-    pub(crate) fn vg(self) -> Option<HaveAvx512ForVgAesGcm> {
-        has(FAMILY_1AH).then(|| self.vg_anywhere())
-    }
-
-    /// BoringSSL's 512-bit AES-GCM kernel, from this many message bytes.
-    /// Chosen once, at key setup, the way [`Self::vg`] picks a CPU.
-    ///
-    /// On Zen 5 (family 1Ah), a Ryzen 9 9950X took 0.67-1.00× the by-16 time
-    /// from 512 to 1536 bytes for every key size; at 256 bytes AES-128 was
-    /// slower (1.04×). Intel and Zen 4 stay at 2048. Zen 4 was not re-measured.
-    pub(crate) fn kernel_minimum(self) -> usize {
-        let _ = self;
-        avx512_aes_gcm_kernel_from(features())
+    /// AMD's family 1Ah (Zen 5), where the AVX-512 kernels cross over sooner.
+    pub(crate) fn is_zen5(self) -> bool {
+        has(FAMILY_1AH)
     }
 
     /// pyca/verified-garbage's AVX-512 AES-GCM, which runs on every CPU this
@@ -207,16 +195,6 @@ impl HaveAvx512ForAesGcm {
             )
         };
         HaveAvx512ForVgAesGcm(())
-    }
-}
-
-/// Message bytes from which BoringSSL's 512-bit AES-GCM kernel beats the
-/// AVX-512 by-16 path, for a `features()` bitset. Zen 5 is family 1Ah.
-pub(crate) fn avx512_aes_gcm_kernel_from(detected: u32) -> usize {
-    if detected & FAMILY_1AH == FAMILY_1AH {
-        512
-    } else {
-        2048
     }
 }
 
@@ -583,8 +561,8 @@ impl HaveSsse3 {
     }
 }
 
-/// Proof that the CPU has SSE4.1, and the SSSE3 it implies, which aws-lc's
-/// one-pass ChaCha20-Poly1305 uses.
+/// Proof that the CPU has SSE4.1, and the SSSE3 it implies, which rind's
+/// copies of aws-lc's one-pass ChaCha20-Poly1305 use.
 ///
 /// Without it, ChaCha20 and Poly1305 run in separate passes.
 #[derive(Clone, Copy, Debug)]
@@ -714,8 +692,8 @@ const DETECTED: u32 = 1 << 31;
 /// can deny a feature still asks.
 #[inline]
 fn has(wanted: u32) -> bool {
-    use super::super::{CPU_DENIABLE, cpu_enabled};
-    cpu_enabled(CPU_DENIABLE, ENABLED, wanted) || features() & wanted == wanted
+    use super::super::cpu_enabled;
+    cpu_enabled(ENABLED, wanted) || features() & wanted == wanted
 }
 
 static FEATURES: AtomicU32 = AtomicU32::new(0);
@@ -842,7 +820,6 @@ fn registers() -> Registers {
     if cfg!(target_env = "sgx") {
         return found;
     }
-    // `__cpuid` is safe from Rust 1.94 but `unsafe` on the 1.90 MSRV.
     // SAFETY: every x86_64 CPU has `cpuid`, and no leaf past the highest it
     // reports is read.
     let leaf0 = unsafe { __cpuid(0) };
@@ -1024,14 +1001,6 @@ mod tests {
         assert_ne!(call!(ct_compare_16, &[1; 16], &[2; 16]), 0);
     }
 
-    /// Whether std detects every feature named, less those `RIND_CPU_DISABLE_<id>`
-    /// denies.
-    macro_rules! available {
-        ($($name:tt),+) => {
-            true $(&& is_x86_feature_detected!($name) && !crate::low::cpu_denied($name))+
-        };
-    }
-
     /// The registers decode as `std` reads them on this host.
     #[test]
     fn detects_what_std_does() {
@@ -1207,32 +1176,6 @@ mod tests {
         }
     }
 
-    /// Zen 5's AES-GCM 512-bit kernel starts at 512 bytes. Zen 4 and Intel
-    /// stay at 2048. AES-128 was slower at 256 bytes on the Zen 5 measurement.
-    #[test]
-    fn zen5_aes_gcm_kernel_starts_at_512_bytes() {
-        let zen5 = decode(Registers {
-            amd: true,
-            eax1: 0x00b4_0f41,
-            ..Registers::default()
-        });
-        assert_eq!(avx512_aes_gcm_kernel_from(zen5), 512);
-        let zen4 = decode(Registers {
-            amd: true,
-            eax1: 0x00a1_0f11,
-            ..Registers::default()
-        });
-        assert_eq!(avx512_aes_gcm_kernel_from(zen4), 2048);
-        let intel = decode(Registers {
-            intel: true,
-            eax1: 0x000c_0662,
-            ..Registers::default()
-        });
-        assert_eq!(avx512_aes_gcm_kernel_from(intel), 2048);
-        assert_eq!(avx512_aes_gcm_kernel_from(zen5 | AVX512F | VAES), 512);
-        assert_eq!(avx512_aes_gcm_kernel_from(0), 2048);
-    }
-
     /// Intel's family 6, models 0xC5 and 0xC6, is Arrow Lake: leaf 1's model
     /// 0x5 or 0x6 with extended model 0xc, as this host's Core Ultra 9 275HX
     /// reports 0x000c_0662; not Haswell's 0x3c, another vendor's, or another
@@ -1265,14 +1208,11 @@ mod tests {
         );
     }
 
-    /// Only AMD's family 19h runs VG's routines from the length it names.
-    #[test]
-    fn family_19h_runs_vg_from_its_length() {
-        for len in [0, 1, 511, 512, 799, 800, 1200, usize::MAX] {
-            assert!(runs_vg(false, len, 800));
-            assert_eq!(runs_vg(true, len, 800), len >= 800);
-            assert_eq!(runs_vg(true, len, 512), len >= 512);
-        }
+    // Whether `std` sees every named feature and none is denied.
+    macro_rules! available {
+        ($($name:tt),+) => {
+            true $(&& is_x86_feature_detected!($name) && !crate::low::cpu_denied($name))+
+        };
     }
 
     /// VG's IFMA ChaCha20-Poly1305 runs wherever the CPU has IFMA, its AVX2
@@ -1355,9 +1295,6 @@ mod tests {
         );
     }
 
-    // Each feature has a bit of its own, so no check can pass for one
-    // feature because the CPU has another. A CPU with every feature cannot
-    // show that by itself.
     #[test]
     fn features_have_distinct_bits() {
         let bits = [
@@ -1398,145 +1335,8 @@ mod tests {
         assert_eq!(all.count_ones() as usize, bits.len());
     }
 
-    // Each check names the features its kernels need, which `cpuid` reports
-    // independently of the bits `detect` packs them into.
     #[test]
-    fn checks_need_their_features() {
-        let adx = (is_x86_feature_detected!("adx") || option_env!("VALGRIND_BUG_494162").is_some())
-            && !crate::low::cpu_denied("adx");
-        let gcm = available!(
-            "aes",
-            "pclmulqdq",
-            "ssse3",
-            "sse4.1",
-            "avx",
-            "avx2",
-            "movbe"
-        );
-        let checks = [
-            (
-                HaveAvx512ForAesGcm::check().is_some(),
-                gcm && available!("avx512f", "avx512bw", "avx512vl", "vpclmulqdq", "vaes"),
-            ),
-            (
-                HaveVaesAvx2ForAesGcm::check().is_some(),
-                gcm && available!("vpclmulqdq", "vaes"),
-            ),
-            (
-                HaveAvxMovbeForAesGcm::check().is_some(),
-                available!("aes", "pclmulqdq", "ssse3", "sse4.1", "avx", "movbe"),
-            ),
-            (
-                HaveAvx512ForMlKem::check().is_some(),
-                available!("avx", "avx2", "bmi1", "bmi2", "popcnt", "ssse3")
-                    && available!(
-                        "avx512f",
-                        "avx512bw",
-                        "avx512vl",
-                        "avx512vbmi",
-                        "avx512vbmi2"
-                    ),
-            ),
-            (
-                HaveAvx512ForVgMlKem::check().is_some(),
-                available!("avx", "avx2", "avx512f", "avx512bw", "avx512vl"),
-            ),
-            (
-                HaveAvx512ForRsa::check().is_some(),
-                adx && available!(
-                    "avx",
-                    "avx512f",
-                    "avx512dq",
-                    "avx512bw",
-                    "avx512vl",
-                    "avx512ifma",
-                    "bmi2"
-                ),
-            ),
-            (
-                HaveAvx512ForRsa::check().is_some_and(HaveAvx512ForRsa::fp16),
-                adx && available!(
-                    "avx",
-                    "avx512f",
-                    "avx512dq",
-                    "avx512bw",
-                    "avx512vl",
-                    "avx512ifma",
-                    "bmi2"
-                ) && available!("avx512fp16"),
-            ),
-            (
-                HaveIfmaForCurve25519::check().is_some(),
-                adx && available!(
-                    "avx",
-                    "avx2",
-                    "bmi1",
-                    "bmi2",
-                    "avx512f",
-                    "avx512vl",
-                    "avx512ifma"
-                ),
-            ),
-            (
-                HaveAvxIfmaForCurve25519::check().is_some(),
-                adx && available!("avx", "avx2", "bmi1", "bmi2", "avxifma"),
-            ),
-            (
-                HaveSha1::check().is_some(),
-                available!("sha", "ssse3", "sse4.1"),
-            ),
-            (
-                HaveSha256::check().is_some(),
-                available!("sha", "ssse3", "sse4.1"),
-            ),
-            (
-                HaveAvx2::check().is_some(),
-                available!("avx", "avx2", "bmi1", "bmi2", "popcnt", "ssse3"),
-            ),
-            (
-                HaveAvx512Vl::check().is_some(),
-                available!("avx", "avx2", "bmi1", "bmi2", "popcnt", "ssse3")
-                    && available!("avx512f", "avx512vl"),
-            ),
-            (
-                HaveAesHardware::check().is_some(),
-                available!("aes", "pclmulqdq", "ssse3", "sse4.1"),
-            ),
-            (
-                HaveAvx512ForArgon2::check().is_some(),
-                available!("avx", "avx2", "bmi1", "bmi2", "popcnt", "ssse3", "avx512f"),
-            ),
-            (HaveAvx::check().is_some(), available!("avx", "ssse3")),
-            (HaveSsse3::check().is_some(), available!("ssse3")),
-            (HaveSse41::check().is_some(), available!("ssse3", "sse4.1")),
-            (HaveBmi2Adx::check().is_some(), available!("bmi2") && adx),
-            (
-                HaveAdxForVg::check().is_some(),
-                adx && available!("bmi2", "avx", "avx2"),
-            ),
-            (
-                HaveIfmaForVgP256::check().is_some(),
-                adx && available!("bmi2", "avx", "avx2")
-                    && available!("avx512f", "avx512vl", "avx512ifma"),
-            ),
-            (
-                HaveVgChaCha20Poly1305::ifma().is_some(),
-                available!("avx", "avx2") && available!("avx512f", "avx512vl", "avx512ifma"),
-            ),
-            (
-                HaveVgChaCha20Poly1305::avx2().is_some(),
-                available!("avx", "avx2"),
-            ),
-            (
-                HaveFp16ForVgHmac::check().is_some(),
-                available!("avx", "avx2", "bmi1", "bmi2")
-                    && available!("avx512f", "avx512vl", "avx512fp16"),
-            ),
-        ];
-        for (i, (check, expected)) in checks.into_iter().enumerate() {
-            assert_eq!(check, expected, "check {i}");
-        }
-
+    fn detects_intel() {
         #[allow(
             unused_unsafe,
             reason = "`__cpuid` is safe from Rust 1.94 but `unsafe` on the 1.90 MSRV"

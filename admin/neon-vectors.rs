@@ -41,6 +41,7 @@ fn q(x: uint8x16_t) -> String {
 
 type Unary = unsafe fn(uint8x16_t) -> uint8x16_t;
 type Binary = unsafe fn(uint8x16_t, uint8x16_t) -> uint8x16_t;
+type Ternary = unsafe fn(uint8x16_t, uint8x16_t, uint8x16_t) -> uint8x16_t;
 
 #[target_feature(enable = "neon")]
 fn ext<const N: i32>(a: uint8x16_t, b: uint8x16_t) -> uint8x16_t {
@@ -102,6 +103,10 @@ const RANDOM: usize = 16;
 fn main() {
     if !std::arch::is_aarch64_feature_detected!("aes") {
         eprintln!("admin/neon-vectors: this CPU lacks aes");
+        std::process::exit(1);
+    }
+    if !std::arch::is_aarch64_feature_detected!("sha2") {
+        eprintln!("admin/neon-vectors: this CPU lacks sha2");
         std::process::exit(1);
     }
     let mut rng = Rng(0x7269_6e64);
@@ -381,6 +386,50 @@ fn main() {
         for a in [inputs[0], inputs[1], rng.u128()] {
             let r = unsafe { f(v(a)) };
             guard(format!("{ARM}.vshrq_n_u32 ⟨{}#32⟩ {}", i + 1, q(v(a))), q(r));
+        }
+    }
+    for &a in &inputs {
+        let r = unsafe { vrev32q_u8(v(a)) };
+        guard(format!("{ARM}.vrev32q_u8 {}", q(v(a))), q(r));
+    }
+    for &(a, b) in &pairs {
+        let r = u32_lanes!(vsha256su0q_u32)(v(a), v(b));
+        guard(
+            format!("{ARM}.vsha256su0q_u32 {} {}", q(v(a)), q(v(b))),
+            q(r),
+        );
+    }
+    let sha: [(&str, Ternary); 3] = [
+        ("vsha256hq_u32", |a, b, c| unsafe {
+            vreinterpretq_u8_u32(vsha256hq_u32(
+                vreinterpretq_u32_u8(a),
+                vreinterpretq_u32_u8(b),
+                vreinterpretq_u32_u8(c),
+            ))
+        }),
+        ("vsha256h2q_u32", |a, b, c| unsafe {
+            vreinterpretq_u8_u32(vsha256h2q_u32(
+                vreinterpretq_u32_u8(a),
+                vreinterpretq_u32_u8(b),
+                vreinterpretq_u32_u8(c),
+            ))
+        }),
+        ("vsha256su1q_u32", |a, b, c| unsafe {
+            vreinterpretq_u8_u32(vsha256su1q_u32(
+                vreinterpretq_u32_u8(a),
+                vreinterpretq_u32_u8(b),
+                vreinterpretq_u32_u8(c),
+            ))
+        }),
+    ];
+    for (name, f) in sha {
+        for &(a, b) in &pairs {
+            let c = rng.u128();
+            let r = unsafe { f(v(a), v(b), v(c)) };
+            guard(
+                format!("{ARM}.{name} {} {} {}", q(v(a)), q(v(b)), q(v(c))),
+                q(r),
+            );
         }
     }
     print!("{out}");

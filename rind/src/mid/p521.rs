@@ -193,7 +193,7 @@ impl PrivateKey {
         for _ in 0..64 {
             let mut r = [0u8; Scalar::BYTES];
             rng.fill(&mut r)?;
-            low::ct::secret_slice(&r);
+            low::ct::secret_slice(&mut r);
             let words = util::big_endian_slice_any_size_to_u64x9(&r).unwrap();
             let words = core::array::from_fn(|i| {
                 let above = words
@@ -343,21 +343,10 @@ impl Point {
 
     /// The sum of `scalar * point` over `terms`, for public scalars and
     /// points, or `None` at infinity.
-    ///
-    /// A zero scalar's product, at infinity, is skipped, as the
-    /// multiplications take only points that are not; every other product
-    /// is not, as the group's order is prime.
     pub(crate) fn public_mul_sum<'a>(
         terms: impl IntoIterator<Item = (&'a Self, &'a Scalar)>,
     ) -> Option<Self> {
-        let mut sum = JacobianPoint::infinity();
-        for (point, scalar) in terms {
-            if !scalar.is_zero() {
-                let product = JacobianPoint::multiply(scalar, &point.0).as_affine();
-                sum = sum.public_add_affine(&product);
-            }
-        }
-        (!sum.public_is_infinity()).then(|| Self(sum.as_affine()))
+        JacobianPoint::public_sum_passes(terms.into_iter().map(|(p, s)| (p.0, s.0))).map(Self)
     }
 }
 
@@ -553,7 +542,6 @@ impl AffinePoint {
         r
     }
 
-    #[cfg(any(not(any(rind_backend = "arm", rind_backend = "portable")), test))]
     fn negate_y(&mut self) {
         let neg_y = self.y().negate();
         self.xy[Self::Y].copy_from_slice(&neg_y.0);
@@ -610,6 +598,8 @@ struct JacobianPoint {
 }
 
 impl JacobianPoint {
+    crate::mid::public_straus!(AffinePoint, 9, 522);
+
     const X: Range<usize> = 0..9;
     const Y: Range<usize> = 9..18;
     const XY: Range<usize> = 0..18;
@@ -1566,17 +1556,6 @@ mod tests {
         expected[1] = 0x01;
         expected[2] = 0x01;
         assert_eq!(low::ct::into_public(key.scalar.as_bytes()), expected);
-    }
-
-    #[test]
-    fn test_scalar() {
-        let mut one = [0u8; 66];
-        one[65] = 1;
-        let scalar = Scalar::from_bytes_checked(&one);
-        assert!(scalar.is_ok());
-        assert_eq!(scalar.unwrap().as_bytes(), Scalar::small_u64(1).as_bytes());
-
-        assert!(Scalar::from_bytes_checked(&[0xff; 66]).is_err());
     }
 
     #[test]

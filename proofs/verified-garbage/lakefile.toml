@@ -9,7 +9,8 @@ globs = ["VerifiedGarbage.+"]
 
 # rind's extension of VG's AArch64 model and the programs rind proves in
 # it, with `rind-asm`, which prints their machine code for `admin/prove lean`
-# to check against rind's build.
+# to check against rind's build, and the contracts of routines rind adds to
+# VG's (`RindIsa/Spec/`), trusted as VG's `Spec/` is.
 [[lean_lib]]
 name = "RindIsa"
 globs = ["RindIsa.+"]

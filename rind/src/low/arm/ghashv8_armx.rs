@@ -3,10 +3,13 @@
 //! GHASH with the AArch32 crypto extension's PMULL, using aws-lc's
 //! `ghashv8-armx` routines.
 //!
-//! The assembly is aws-lc's, imported by `admin/import-aws-lc`. It is not
-//! formally verified: its correctness rests on its use and testing in OpenSSL,
-//! BoringSSL, and aws-lc, and on rind's tests of it against the portable code,
-//! Wycheproof, and aws-lc-rs.
+//! The assembly is aws-lc's, imported by `admin/import-aws-lc`.
+//! `proofs/hol-light/armv7/gcm_init_v8.ml` and `gcm_ghash_v8.ml` prove, on
+//! s2n-bignum's AArch32 model, that `gcm_init_v8` writes the powers of the
+//! key that `gcm_ghash_v8` reads, and that `gcm_ghash_v8` folds whole blocks
+//! into the hash as SP 800-38D's GHASH does. No proof covers their constant
+//! time yet; rind tests them against the portable code, Wycheproof, and
+//! aws-lc-rs.
 
 use super::cpu::HaveCryptoExt;
 use crate::low;

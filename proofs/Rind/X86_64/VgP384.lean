@@ -7,7 +7,7 @@ open Aeneas Aeneas.Std Result VG.Spec.Weierstrass
 
 Each axiom restates the contract VG's theorems prove of the routines one of
 rind's wrappers in `low::x86_64::p384_vg` calls, at the revision
-`admin/import-vg` pins (0aa40d6c): `VG.Spec.EcKey.Instance.publicKeyContract`
+`admin/import-vg` pins (7768cb5e): `VG.Spec.EcKey.Instance.publicKeyContract`
 and `VG.Spec.Ecdsa.Instance.verifyHashContract`, at P-384, which
 `admin/import-vg-models` vendors. Each theorem is VG's registration of the
 routine, which discharges the curve's facts its proof takes, such as
@@ -39,10 +39,11 @@ open rind.spec.vgP384
 /-- `vg_ec_p384_public_key`'s and `vg_ec_p384_public_key_adx`'s
 `publicKeyContract`, the routines `MulBase::public_key` calls, without and
 with BMI2 and ADX:
-https://github.com/pyca/verified-garbage/blob/0aa40d6c21fd02943fe5b38a5b69b6213d07764d/lean/VerifiedGarbage/Proof/EcKey/X86_64/P384/Verified.lean#L161 (`pk_verified`) and
-https://github.com/pyca/verified-garbage/blob/0aa40d6c21fd02943fe5b38a5b69b6213d07764d/lean/VerifiedGarbage/Proof/EcKey/X86_64/P384/VerifiedAdx.lean#L134 (`pk_verified_adx`),
+https://github.com/pyca/verified-garbage/blob/7768cb5e97290ca61f29e75e8f22f4b267023554/lean/VerifiedGarbage/Proof/EcKey/X86_64/P384/Verified.lean#L308 (`publicKey_scrubbed`) and
+https://github.com/pyca/verified-garbage/blob/7768cb5e97290ca61f29e75e8f22f4b267023554/lean/VerifiedGarbage/Proof/EcKey/X86_64/P384/VerifiedAdx.lean#L145 (`publicKeyAdx_scrubbed`),
 registered at
-https://github.com/pyca/verified-garbage/blob/0aa40d6c21fd02943fe5b38a5b69b6213d07764d/lean/VerifiedGarbage/Artifacts/EcP384/X86_64.lean#L111 and #L115. -/
+https://github.com/pyca/verified-garbage/blob/7768cb5e97290ca61f29e75e8f22f4b267023554/lean/VerifiedGarbage/Artifacts/EcP384/X86_64.lean#L125 and
+https://github.com/pyca/verified-garbage/blob/7768cb5e97290ca61f29e75e8f22f4b267023554/lean/VerifiedGarbage/Artifacts/EcP384/X86_64.lean#L129 (ADX). -/
 @[step]
 axiom vg_p384_public_key_spec (self : low.x86_64.p384_vg.MulBase) (d : Std.Array U8 48#usize) :
     low.x86_64.p384_vg.MulBase.public_key self d ⦃ r =>
@@ -52,9 +53,9 @@ axiom vg_p384_public_key_spec (self : low.x86_64.p384_vg.MulBase) (d : Std.Array
 
 /-- `vg_ecdsa_p384_verify_adx`'s `verifyHashContract`, for a 48-byte hash,
 the routine `Verify::ecdsa_verify` calls:
-https://github.com/pyca/verified-garbage/blob/0aa40d6c21fd02943fe5b38a5b69b6213d07764d/lean/VerifiedGarbage/Proof/Ecdsa/Verify/X86_64/P384/JointVerified.lean#L251 (`verifyHash_verified_adx`),
+https://github.com/pyca/verified-garbage/blob/7768cb5e97290ca61f29e75e8f22f4b267023554/lean/VerifiedGarbage/Proof/Ecdsa/Verify/X86_64/P384/JointVerified.lean#L291 (`verifyHashAdx_scrubbed`),
 registered at
-https://github.com/pyca/verified-garbage/blob/0aa40d6c21fd02943fe5b38a5b69b6213d07764d/lean/VerifiedGarbage/Artifacts/EcdsaP384/X86_64.lean#L126. -/
+https://github.com/pyca/verified-garbage/blob/7768cb5e97290ca61f29e75e8f22f4b267023554/lean/VerifiedGarbage/Artifacts/EcdsaP384/X86_64.lean#L120. -/
 @[step]
 axiom vg_p384_verify_spec (self : low.x86_64.p384_vg.Verify) (pub : Std.Array U8 97#usize)
     (e : Std.Array U8 48#usize) (sig : Std.Array U8 96#usize) :

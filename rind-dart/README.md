@@ -3,9 +3,9 @@
 Fast, misuse-resistant cryptography for Dart and Flutter, through FFI to
 [rind](https://github.com/kixel-ai/rind), a pure-Rust library: AES-GCM,
 ChaCha20-Poly1305, and XChaCha20-Poly1305, SHA-2 and SHA-3, HMAC, HKDF,
-PBKDF2, X25519 and ECDH, Ed25519, ECDSA, and RSA signatures, RSA-OAEP, and
-ML-KEM-768, and the unauthenticated AES-CBC, AES-CTR, and ChaCha20 for
-protocols that pair them with their own MAC.
+PBKDF2, Argon2id, X25519 and ECDH, Ed25519, ECDSA, and RSA signatures,
+RSA-OAEP, and ML-KEM-768, and the unauthenticated AES-CBC, AES-CTR, and
+ChaCha20 for protocols that pair them with their own MAC.
 
 It is 7 to 2800 times faster than pure-Dart cryptography. On an
 Intel i7-8700, in microseconds per operation (`dart run
@@ -69,6 +69,8 @@ Android toolchain provides:
 rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
 # iOS
 rustup target add aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios
+# macOS (universal app)
+rustup target add aarch64-apple-darwin x86_64-apple-darwin
 ```
 
 Each build hook output folder keeps its own cargo target directory. To share
@@ -76,14 +78,25 @@ one between builds, such as several apps', name it with the
 `cargo_target_dir` user-define beside `build_from_source`, as a path relative
 to that `pubspec.yaml`.
 
+### macOS builds
+
+Any macOS build that targets x86_64 needs `build_from_source: true` and the
+`x86_64-apple-darwin` Rust target. Flutter's default macOS release and profile
+builds are universal, so they need the source build even on Apple silicon.
+
+If you deploy only to Apple silicon and your Flutter version supports the
+flag, run `flutter config --enable-macos-arm64-only` on each Flutter build
+host. This makes Flutter's macOS release and profile builds use only arm64,
+so they can use rind's prebuilt library with `build_from_source` unset.
+
 ## Platforms
 
-Android on arm64, armv7, and x86_64; iOS on devices and the simulator;
-macOS, Linux, and Windows on arm64 and x86_64; and Linux on armv7. The build
-fails for any other target, such as Android's 32-bit x86, rather than falling
-back to slower code. There is no web build: the package calls rind through
-`dart:ffi`, which Dart's web compilers lack, though rind itself builds for
-WebAssembly.
+Prebuilt libraries cover Android on arm64, armv7, and x86_64, iOS on devices
+and the simulator, macOS on arm64, Linux and Windows on arm64 and x86_64,
+and Linux on armv7. CI no longer tests x86_64 macOS builds. Unsupported
+targets such as Android's 32-bit x86 fail at build time. The package calls
+rind through `dart:ffi`, which Dart's web compilers lack, though rind itself
+builds for WebAssembly.
 
 rind's arm64 build enables NEON, which every Android and Apple device has; a source build for a target without NEON uses rind's portable backend.
 
@@ -159,8 +172,8 @@ imported `as rsa` beside `package:rind/rsa.dart`.
 Keys live in native memory, and rind wipes that native copy when Dart frees
 the key. It does not wipe a `Uint8List` you passed in; clear that yourself.
 
-Generating RSA keys, RSA's private-key operations, and PBKDF2 take
-milliseconds to seconds, so call them off the UI isolate, as with
+Generating RSA keys, RSA's private-key operations, PBKDF2, and Argon2id
+take milliseconds to seconds, so call them off the UI isolate, as with
 `Isolate.run`.
 
 License: Apache-2.0 OR ISC OR MIT-0

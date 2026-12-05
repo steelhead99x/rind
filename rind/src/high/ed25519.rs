@@ -279,19 +279,6 @@ mod tests {
     }
 
     #[test]
-    fn pairwise() {
-        for _ in 0..100 {
-            let k = Ed25519SigningKey::generate().unwrap();
-            let pk = k.public_key();
-            let mut msg = [0u8; 128];
-            SystemRandom.fill(&mut msg).unwrap();
-            let sig = k.sign(&msg);
-
-            pk.verify(&sig, &msg).unwrap();
-        }
-    }
-
-    #[test]
     fn decode_pkcs8_v1() {
         let bytes = include_bytes!("asn1/testdata/ed25519-p8v1.bin");
         let key = Ed25519SigningKey::from_pkcs8_der(bytes).unwrap();

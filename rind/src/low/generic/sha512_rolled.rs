@@ -176,12 +176,12 @@ mod tests {
     }
 
     fn hash(message: &[u8]) -> [u8; 64] {
-        let padded = padded(message);
+        let mut padded = padded(message);
         let mut state = IV;
         // The block is the secret (a message, or an HMAC key block). Mark it
         // before this rolled loop, which 64-bit builds compile only in tests,
         // so ctgrind sees it. The state is public again before a comparison.
-        crate::low::ct::secret_slice(&padded);
+        crate::low::ct::secret_slice(&mut padded);
         sha512_compress_blocks(&mut state, &padded);
         encode(crate::low::ct::into_public(state))
     }

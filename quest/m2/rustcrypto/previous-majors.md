@@ -6,7 +6,7 @@
 
 ## Plan
 
-Planned with the maintainer on 2026-11-21 (`/quest-plan`): ✅ publish from a maintenance branch (rejected: workspace-excluded directories on `main`; waiting on `patch-shims`), the branching pattern settled in [rind-rustls-0.24](/quest/m2/adoption/rind-rustls-0.24.md).
+Planned with the maintainer on 2026-11-21 (`/quest-plan`): ✅ publish from a maintenance branch (rejected: workspace-excluded directories on `main` and waiting on the [patch spike](/patch/RUSTCRYPTO.md)), the branching pattern settled in [rind-rustls-0.24](/quest/m2/adoption/rind-rustls-0.24.md).
 
 Done: the `rustcrypto-prev` branch exists, cut from `main` at 4c2308310, `main`'s READMEs and `MIGRATING.md` link it, and [kixel-ai/rind#1240](https://github.com/kixel-ai/rind/pull/1240) (merged 2026-12-02) ported the three adapters onto it, with tests against the old upstream crates, READMEs that map versions to branches and list what rind cannot back, and a backport of [kixel-ai/rind#1237](https://github.com/kixel-ai/rind/pull/1237)'s PEM fix for ctgrind.
 

@@ -46,7 +46,8 @@ jobs:
     runs-on: ubuntu-latest
     if: ${{ github.repository_owner == 'kixel-ai' && github.ref == 'refs/heads/main' }}
     # GitHub's limit for a hosted job: prove's run may take 30 minutes for its
-    # keys and 150 for HOL Light aarch64, after queueing for runners.
+    # keys and up to 300 for HOL Light x86_64, prove.yml's limits, after
+    # queueing for runners.
     timeout-minutes: 360
     permissions:
       contents: read
@@ -367,8 +368,9 @@ jobs:
 
   # Attests and attaches the libraries the job above built, tested, and
   # rebuilt bit for bit, with their SHA-256 sums, to the release release-plz
-  # created. SHA256SUMS goes last, which is how sh/openssl-unreleased.sh tells
-  # a complete release; a rerun after a partial one replaces what it holds.
+  # created. SHA256SUMS goes last, so sh/openssl-unreleased.sh counts a release
+  # complete once SHA256SUMS finished uploading; a rerun after a partial one
+  # replaces what it holds.
   openssl-release:
     name: rind-openssl release
     needs: [openssl, openssl-libraries]

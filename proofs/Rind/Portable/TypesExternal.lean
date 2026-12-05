@@ -1,6 +1,11 @@
 module
 public import Aeneas
 public import Rind.Core
+-- `FunsExternal` defines RSA's DER key decoding as `Rind.Der`'s. Imported
+-- here, before this translation's types, since `@[discriminant]` names its
+-- instances outside any namespace, by the type's last component, and Lean
+-- numbers a name an import already holds, but not one two imports both define.
+public import Rind.Der.Funs
 public import Rind.Portable.DigestAlgorithm
 @[expose] public section
 open Aeneas Aeneas.Std Result

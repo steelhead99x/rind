@@ -36,9 +36,11 @@ namespace Spec.SHA3
 -- Imported definitions have already been compiled with the bit permutation.
 private def sha3_256C {n} (s : 𝔹 n) := dsimp% only [sha3_256, SHA3_256, KECCAK] sha3_256 s
 private def shake128C {n} (s : 𝔹 n) (d : Nat) := dsimp% only [shake128, SHAKE128, KECCAK] shake128 s d
+private def shake256C {n} (s : 𝔹 n) (d : Nat) := dsimp% only [shake256, SHAKE256, KECCAK] shake256 s d
 
 @[csimp] private theorem compile_sha3_256 : @sha3_256 = @sha3_256C := rfl
 @[csimp] private theorem compile_shake128 : @shake128 = @shake128C := rfl
+@[csimp] private theorem compile_shake256 : @shake256 = @shake256C := rfl
 
 end Spec.SHA3
 

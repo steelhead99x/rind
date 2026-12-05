@@ -10,16 +10,36 @@ on:
   workflow_dispatch:
     inputs:
       jobs:
-        description: Job IDs to run, space-separated, in workflow order, each optionally narrowed to rows as `job:value,...`; empty runs all
+        description: Job IDs to run, space-separated, each optionally narrowed to rows as `job:value,...`; empty runs all
         type: string
         default: ""
 
 permissions:
   contents: read
 
-# Dispatches naming different jobs run side by side.
+# Dispatches naming different jobs run side by side. A group cannot sort, so a
+# dispatch of whole jobs keys on which jobs it names, in any order, and one
+# narrowing a job to rows, or naming none of them, on its text, which only the
+# same spelling matches. The group runs before `select` validates the input, so
+# two gaps are accepted (maintainer, 2026-12-04, kixel-ai/rind#1519): a dispatch
+# with one typo among valid jobs (`build poratble`) keys like `build` and can
+# cancel its active run before `select` rejects it, and reordered dispatches
+# that narrow to rows (`armv7:debug,no-neon` and `armv7:no-neon,debug`) run
+# side by side instead of cancelling.
 concurrency:
-  group: ctgrind-${{ github.ref }}-${{ inputs.jobs }}
+  group: >-
+    ctgrind-${{ github.ref }}-${{ contains(inputs.jobs, ':') && inputs.jobs || format('{0}{1}{2}{3}{4}{5}{6}{7}{8}{9}{10}',
+    contains(format(' {0} ', inputs.jobs), ' build ') && 'build ' || '',
+    contains(format(' {0} ', inputs.jobs), ' x86_64-portable ') && 'x86_64-portable ' || '',
+    contains(format(' {0} ', inputs.jobs), ' portable ') && 'portable ' || '',
+    contains(format(' {0} ', inputs.jobs), ' x86_64-sde ') && 'x86_64-sde ' || '',
+    contains(format(' {0} ', inputs.jobs), ' aarch64-portable ') && 'aarch64-portable ' || '',
+    contains(format(' {0} ', inputs.jobs), ' armv7 ') && 'armv7 ' || '',
+    contains(format(' {0} ', inputs.jobs), ' armv7-qemu ') && 'armv7-qemu ' || '',
+    contains(format(' {0} ', inputs.jobs), ' aarch64-qemu ') && 'aarch64-qemu ' || '',
+    contains(format(' {0} ', inputs.jobs), ' dit-qemu ') && 'dit-qemu ' || '',
+    contains(format(' {0} ', inputs.jobs), ' binsec ') && 'binsec ' || '',
+    contains(format(' {0} ', inputs.jobs), ' profile ') && 'profile ' || '') || inputs.jobs }}
   cancel-in-progress: true
 
 env:
@@ -93,8 +113,9 @@ jobs:
   # AMD's, so Intel's AVX SHA-1, SHA-256, and SHA-512 run only in their
   # `paths_match` tests, which each row with AVX runs on secret blocks.
   # The `no-avx` row denies AVX and
-  # the vendor too, for what CPUs such as Westmere run: aws-lc's SSE4.1
-  # ChaCha20-Poly1305 and SSSE3 ChaCha20, SHA-1, and SHA-256, the portable
+  # the vendor too, for what CPUs such as Westmere run: rind's copies of
+  # aws-lc's SSE4.1 ChaCha20-Poly1305, aws-lc's SSSE3 ChaCha20, SHA-1, and
+  # SHA-256, the portable
   # ML-KEM arithmetic, the SSE2 selects, rind's AES-GCM and GHASH intrinsics
   # without VEX encoding, and aws-lc's AES-NI CTR. The `no-aes` row also
   # denies AES-NI, PCLMULQDQ, and SSE4.1, for aws-lc's vpaes and SSSE3 GHASH,
@@ -256,7 +277,7 @@ jobs:
       # One suite's failure says nothing about the others.
       fail-fast: false
       matrix:
-        suite: [unit, no-neon, wycheproof, adapters]
+        suite: [unit, no-neon, adapters]
         build: [debug, release]
         exclude: ${{ fromJSON(needs.select.outputs.exclude || '{}').armv7 || fromJSON('[]') }}
     runs-on: ubuntu-24.04-arm

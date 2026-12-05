@@ -133,6 +133,22 @@ fn cipher() {
     assert_eq!(leaked, 0);
 }
 
+/// The TLS 1.2 PRF wipes the whole of its secret's copy and of its output
+/// before freeing them, not just a needle's worth of each.
+#[test]
+fn tls_prf_frees_zeroed_buffers() {
+    let premaster: [u8; 48] = distinct(11);
+    let secret = tls_prf::Secret::new(&tls_prf::P_SHA256, &premaster).unwrap();
+    let (derived, freed) = freed::freed(|| {
+        secret
+            .derive(b"extended master secret", &[7; 32], 48)
+            .unwrap()
+    });
+    assert!(freed.iter().any(|block| block.as_slice() == [0; 48]));
+    let ((), freed) = freed::freed(|| drop(derived));
+    assert!(freed.iter().any(|block| block.as_slice() == [0; 48]));
+}
+
 /// A TLS 1.2 PRF secret's copy, and the outputs it derives, used and taken
 /// out as an array.
 #[test]

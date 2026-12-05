@@ -502,6 +502,10 @@ class Verified(unittest.TestCase):
         # rind-cpuid reads armv7's NEON and crypto extension bits.
         self.assertEqual(len(self.load(self.entry(arch='"armv7"', cpu='["neon", "aes", "!crc32"]'))), 1)
 
+    def test_accepts_weekly_update_rows_without_weekly_results(self):
+        entry = self.entry(operations='["sha256-updates/1B", "sha256-updates/16B"]', arch='"armv7"')
+        self.assertEqual(len(self.load(entry)), 1)
+
     def test_refuses_what_names_nothing(self):
         for fields in [
             {"library": '"rustls"'},

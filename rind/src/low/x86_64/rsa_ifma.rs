@@ -150,10 +150,11 @@ const MAX_WORDS: usize = 128;
 const MAX_PRIME_WORDS: usize = 32;
 
 impl RsaIfma {
-    /// For a key of modulus `n` and exponent `e`, where VG's routine takes
-    /// its IFMA path: a 2048-, 3072-, or 4096-bit `n` and `e = 65537`.
-    pub(crate) fn check<const N: usize>(n: &low::PosInt<N>, e: u64) -> Option<Self> {
-        if e != 65537 || !matches!(n.len_bytes(), 256 | 384 | 512) {
+    /// For a key of a `k`-byte modulus and exponent `e`, where VG's routine
+    /// takes its IFMA path: a 2048-, 3072-, or 4096-bit modulus and
+    /// `e = 65537`.
+    pub(crate) fn check(k: usize, e: u64) -> Option<Self> {
+        if e != 65537 || !matches!(k, 256 | 384 | 512) {
             return None;
         }
         // Not `map(Self)`, whose translation Lean cannot check.
@@ -420,12 +421,12 @@ mod tests {
                 p[w - 1] |= 1 << 63;
                 p
             };
-            let (p, q) = (prime(), prime());
+            let (mut p, mut q) = (prime(), prime());
             let pi = low::PosInt::<MAX_PRIME_WORDS>::from_words(&p[..w]).unwrap();
             let qi = low::PosInt::<MAX_PRIME_WORDS>::from_words(&q[..w]).unwrap();
             let n: low::PosInt<{ 2 * MAX_PRIME_WORDS }> = low::PosInt::mul(&pi, &qi);
-            low::ct::secret_slice(&p);
-            low::ct::secret_slice(&q);
+            low::ct::secret_slice(&mut p);
+            low::ct::secret_slice(&mut q);
             let montifier = n.pub_montifier();
             let ifma =
                 IfmaCrt::precompute(n.as_words(), montifier.as_words(), &p[..w], &q[..w]).unwrap();
@@ -551,7 +552,7 @@ mod tests {
         x[k - 1] >>= 1;
         let x = be(&x, 8 * k);
         let mut out = vec![0; 8 * k];
-        let ifma = RsaIfma::check(&ni, 65537).expect("AVX-512 IFMA");
+        let ifma = RsaIfma::check(8 * k, 65537).expect("AVX-512 IFMA");
         let e = [1, 0, 1];
         assert!(ct_sde::traced(|| ifma.public(&mut out, &pre, &e, &x)));
     }

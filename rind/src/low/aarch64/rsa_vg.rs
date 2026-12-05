@@ -24,8 +24,8 @@ const MAX_WORDS: usize = 128;
 pub(crate) struct Precompute(());
 
 impl Precompute {
-    /// For the modulus of little-endian words `n`.
-    pub(crate) fn check(_n: &[u64]) -> Option<Self> {
+    /// For a modulus of any bit length.
+    pub(crate) fn check(_bits: usize) -> Option<Self> {
         Some(Self(()))
     }
 
@@ -80,7 +80,7 @@ mod tests {
     // routine refuses.
     #[test]
     fn matches_pub_montifier() {
-        let vg = Precompute::check(&[]).unwrap();
+        let vg = Precompute::check(2048).unwrap();
         let mut seed = 0x9e37_79b9_7f4a_7c15_u64;
         let mut next = || {
             seed ^= seed << 13;

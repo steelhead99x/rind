@@ -20,7 +20,9 @@ vulnerability on every target, wasm included:
   returns an error. A panic, or a cost the input can make unbounded, is a
   vulnerability.
 - **Constant time.** No branch, memory index, or variable-time instruction in
-  rind's secret-handling code depends on a secret.
+  rind's secret-handling code depends on a secret, except Argon2id's
+  data-dependent addressing after the first half of its first pass, which
+  RFC 9106 and RFC 9807 specify.
 - **Correct results.** rind computes what the algorithm's specification says,
   and accepts no forged signature or tag.
 - **Wiping.** A key, keyed state, or heap scratch derived from a private key

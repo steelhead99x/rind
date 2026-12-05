@@ -119,3 +119,25 @@ fn refuses_empty_secret_and_output() {
     );
     assert_eq!(secret().derive(b"", b"", 1).unwrap().as_ref().len(), 1);
 }
+
+/// An output too long to allocate is refused, not an abort, a secret copies
+/// out only into an array of its length, and both types print as
+/// aws-lc-rs's do.
+#[test]
+fn refuses_unallocatable_output_and_wrong_array_size() {
+    use aws_lc_rs::tls_prf as aws;
+    for (ours, theirs) in [
+        (&P_SHA256, &aws::P_SHA256),
+        (&P_SHA384, &aws::P_SHA384),
+        (&P_SHA512, &aws::P_SHA512),
+    ] {
+        assert_eq!(format!("{ours:?}"), format!("{theirs:?}"));
+        let secret = Secret::new(ours, b"secret").unwrap();
+        let aws_secret = aws::Secret::new(theirs, b"secret").unwrap();
+        assert_eq!(format!("{secret:?}"), format!("{aws_secret:?}"));
+    }
+    let secret = || Secret::new(&P_SHA256, b"secret").unwrap();
+    assert!(secret().derive(b"", b"", usize::MAX).is_err());
+    assert!(<[u8; 5]>::try_from(secret()).is_err());
+    assert!(<[u8; 6]>::try_from(secret()).is_ok());
+}

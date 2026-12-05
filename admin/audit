@@ -70,9 +70,8 @@ CRATES = {
     "fiat-crypto": "the NIST curves' field arithmetic on armv7 and the portable backend",
     "getrandom": "the operating system's random source",
     "libc": "`getauxval`, for armv7's crypto extension bits",
-    "libcrux-hacl-rs": "the runtime of the HACL\\* ChaCha20 rounds rind copied",
-    "libcrux-macros": "the same",
-    "libcrux-poly1305": "HACL\\*'s Poly1305, on 32-bit portable targets",
+    "libcrux-hacl-rs": "the runtime of the HACL\\* ChaCha20 setup and Poly1305 rind copied",
+    "libcrux-macros": "the loop macro in that ChaCha20 setup",
 }
 
 
@@ -187,7 +186,7 @@ UNSAFE = [
     (
         "rind/src/low/generic/",
         "SSE2 intrinsics in `aes_nohw`, Argon2's memory of blocks set one at a time, `ReuseCache`'s one-time "
-        "initialization, the volatile wipe, a cast between same-layout arrays, the link section that puts "
+        "initialization, the volatile wipe, the link section that puts "
         "SHA-256's constants in ESP-IDF's internal RAM, and MD5's empty `asm!` barrier",
         "each block's `SAFETY:` comment; Miri checks `ReuseCache` and the wipe",
     ),

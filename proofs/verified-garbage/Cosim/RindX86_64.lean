@@ -47,7 +47,8 @@ def placeAligned (img : Img) (m : MemOp) (k : Nat) : Gen Img := do
   return img.setReg m.base (((img.gpr[m.base.idx]!).toNat + 2 ^ 64 - a % k) % 2 ^ 64)
 
 /-- A case of one of the instructions VG's model lacks: a start image, and
-the model's end image with its defined flags. The stack's claimed region
+the model's end image with its defined flags and the opmask registers, which
+only rind's model has, compared (bit 4). The stack's claimed region
 runs from `rsp` to the window's end, and `lo` is 0, so a push, a pop, or a
 move of `rsp` stays within the model's bounds; a push starts near the
 window's top and an `add` to `rsp` near its bottom, a memory operand points
@@ -60,7 +61,8 @@ def extCase (i : Rind.X86_64.Instr) : Gen (Option (Img × Img × Nat)) := do
     | .push _ => img := img.setReg .rsp (windowBase + windowLen - 8 * (← below 4))
     | .aluRsp .add _ => img := img.setReg .rsp (windowBase + 8 * (← below 4))
     | .lea _ m | .leaRsp m | .vpshufdLoad _ m _ | .imulMem _ m | .mulxD32 _ _ m | .pinsrb _ m _
-    | .pextrb m _ _ | .vmovdqu8Store m _ | .prefetcht0 m =>
+    | .pextrb m _ _ | .vmovdqu8Store m _ | .prefetcht0 m | .zbinLoad _ _ _ m | .vmovdqu8Load _ m
+    | .vmovdqu8LoadZ _ _ m | .vmovdqu8StoreK m _ _ =>
       img ← placeMem img m
     | .movdqaLoad _ m | .movdqaStore m _ | .xload _ _ (.op m) | .vmovdqaLoad .l128 _ (.op m)
     | .vmovdqaStore .l128 m _ => img ← placeAligned img m 16
@@ -71,10 +73,12 @@ def extCase (i : Rind.X86_64.Instr) : Gen (Option (Img × Img × Nat)) := do
       | some m => { g with syms := fun _ => BitVec.ofNat 64 symTarget - BitVec.ofInt 64 m.disp }
       | none => g
     let sp := (g.gpr .rsp).toNat
-    let s : Rind.X86_64.State := ⟨{ g with wr := ⟨g.gpr .rsp, windowBase + windowLen - sp⟩ :: g.wr }, 0⟩
+    let s : Rind.X86_64.State :=
+      ⟨{ g with wr := ⟨g.gpr .rsp, windowBase + windowLen - sp⟩ :: g.wr }, 0, fun k => img.k[k.idx]!⟩
     if let some s' := Rind.X86_64.exec i s then
       let (out, mask) := ofState s'.vg
-      return some (img, out, mask)
+      let k := #[img.k[0]!] ++ #[.k1, .k2, .k3, .k4, .k5, .k6, .k7].map s'.k
+      return some (img, { out with k }, mask ||| 16)
   return none
 
 /-- The machine code of `i` at `insnAddr`: a RIP-relative operand of aws-lc's
@@ -122,7 +126,10 @@ def blocks (n : Nat) : Gen (Except String (List (Block × List String))) := do
       match i with
       | .vg j =>
         let some (_, img, o, mask) ← insnCase j | return .error s!"{text}: the model faults in every state tried"
-        cases := cases.push (caseBytes img o false mask)
+        -- rind's model has no instruction of VG's write an opmask register,
+        -- so the CPU's must keep the start image's: one that writes `k1`, as
+        -- VG's masked moves do, fails here rather than passing unchecked.
+        cases := cases.push (caseBytes img { o with k := img.k } false (mask ||| 16))
       | _ =>
         let some (img, o, mask) ← extCase i | return .error s!"{text}: the model faults in every state tried"
         cases := cases.push (caseBytes img o false mask)

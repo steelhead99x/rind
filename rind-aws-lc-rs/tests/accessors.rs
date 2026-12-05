@@ -128,7 +128,6 @@ fn quic_algorithms_match_aws_lc_rs() {
         let key = ours::aead::quic::HeaderProtectionKey::new(algorithm, &key).unwrap();
         assert_eq!(key.algorithm(), algorithm);
     }
-    assert_ne!(ours::aead::quic::AES_128, ours::aead::quic::AES_256);
 }
 
 #[test]

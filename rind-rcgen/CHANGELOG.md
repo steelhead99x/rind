@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.14.5](https://github.com/kixel-ai/rind/compare/rind-rcgen-v0.14.4...rind-rcgen-v0.14.5) - 2026-12-04
+
+### Fixed
+
+- *(rind-rcgen)* PEM decoding no longer branches on a key's first base64 byte ([#1237](https://github.com/kixel-ai/rind/pull/1237))
+
+### Other
+
+- Clippy forbids accidental panics in rind and non-ring adapters ([#1175](https://github.com/kixel-ai/rind/pull/1175))
+- Mutation testing is gone ([#1208](https://github.com/kixel-ai/rind/pull/1208))
+
 ## [0.14.4](https://github.com/kixel-ai/rind/compare/rind-rcgen-v0.14.3...rind-rcgen-v0.14.4) - 2026-11-28
 
 Requires rind 0.4. This release matches `rcgen::KeyPair`'s API, but for what its README lists under "What rind cannot back": `KeyPair::generate()` takes no argument, so call `KeyPair::generate_for(alg)` where you passed one, and items rcgen lacks, such as `KeyPair::to_pkcs8` and the crate-level `check` and `MissingFeature`, are gone. So are `serial_number()` and `key_identifier()`; to fill in what they returned, add `rind = { version = "0.4", default-features = false }` as a dependency, set `params.serial_number` to `Some(rcgen::SerialNumber::from_slice(&serial))`, where `serial` is 20 bytes from `rind::rand::fill` with the top bit cleared, and, with `rcgen::PublicKeyData` in scope, set `params.key_identifier_method` to `rcgen::KeyIdMethod::PreSpecified` of the first 20 bytes of `rind::digest::digest(&rind::digest::SHA256, &key.subject_public_key_info())`. `KeyPair::serialize_der()` returns a plain `Vec<u8>` that nothing wipes, so borrow `serialized_der()` where you can, and wipe the copy where you cannot. A change that restores upstream's API is a bug fix, released as a patch (CONTRIBUTING.md's Releases section). The other entries marked breaking change rind's API or another crate's, which this crate does not expose.

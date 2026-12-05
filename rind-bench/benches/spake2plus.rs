@@ -1,7 +1,6 @@
-//! RFC 9383's SPAKE2+-P256-SHA256-HKDF-SHA256-HMAC-SHA256, one row per step
-//! of an exchange: the prover's share, the verifier's share and
-//! confirmation, the prover's confirmation and key, and the verifier's key.
-//! The steps before each run untimed.
+//! SPAKE2+ on P-256. The RFC 9383 phase rows run the preceding steps untimed.
+//! Complete exchanges also cover Matter PASE and separate credential loading
+//! from credential reuse.
 #[cfg(target_arch = "xtensa")]
 fn main() {}
 
@@ -18,7 +17,9 @@ use common::Dit;
 #[cfg(not(target_arch = "xtensa"))]
 use getrandom::{SysRng, rand_core::UnwrapErr};
 #[cfg(not(target_arch = "xtensa"))]
-use rind::spake2plus::{ProverSecrets, RFC9383, Rfc9383, Session, VerifierRecord};
+use rind::spake2plus::{
+    MATTER_PASE, ProverSecrets, RFC9383, Rfc9383, Session, Suite, VerifierRecord,
+};
 #[cfg(not(target_arch = "xtensa"))]
 use spake2plus::{Context, P256Sha256, Prover, ProverSecret, Verifier};
 
@@ -33,6 +34,12 @@ const SESSION: Session<'static> = Session {
     context: CONTEXT,
     id_prover: PROVER,
     id_verifier: VERIFIER,
+};
+#[cfg(not(target_arch = "xtensa"))]
+const MATTER_SESSION: Session<'static> = Session {
+    context: &[0x33; 32],
+    id_prover: b"",
+    id_verifier: b"",
 };
 
 // w0s and w1s, the password hash's output, which each library reduces into
@@ -99,12 +106,136 @@ fn record() -> VerifierRecord {
     VerifierRecord::from_w1(&W0S, &W1S).unwrap()
 }
 
+#[cfg(not(target_arch = "xtensa"))]
+fn stored_record() -> [u8; 97] {
+    check_interop();
+    *rustcrypto_secret().verifier_record().to_bytes()
+}
+
+#[cfg(not(target_arch = "xtensa"))]
+fn load_record(stored: &[u8; 97]) -> VerifierRecord {
+    let (w0, l) = stored.split_at(32);
+    VerifierRecord::from_record(w0, l).unwrap()
+}
+
+#[cfg(not(target_arch = "xtensa"))]
+fn exchange<S: 'static>(
+    suite: &'static Suite<S>,
+    session: &Session<'_>,
+    prover: &ProverSecrets,
+    verifier: &VerifierRecord,
+) {
+    let (share_p, prover) = prover.start(suite, session).unwrap();
+    let (share_v, confirm_v, verifier) = verifier.start(suite, session, &share_p).unwrap();
+    let (confirm_p, key_p) = prover.finish(&share_v, &confirm_v).unwrap();
+    let key_v = verifier.finish(&confirm_p).unwrap();
+    assert_eq!(key_p.as_ref(), key_v.as_ref());
+}
+
+#[cfg(not(target_arch = "xtensa"))]
+fn fresh<S: 'static>(suite: &'static Suite<S>, session: &Session<'_>, stored: &[u8; 97]) {
+    let prover = ProverSecrets::new(&W0S, &W1S).unwrap();
+    let verifier = load_record(stored);
+    exchange(suite, session, &prover, &verifier);
+}
+
+#[cfg(not(target_arch = "xtensa"))]
+fn fresh_input() -> Dit<[u8; 97]> {
+    Dit::hold(stored_record())
+}
+
+#[cfg(not(target_arch = "xtensa"))]
+fn reused_input() -> Dit<(ProverSecrets, VerifierRecord)> {
+    Dit::hold((secrets(), load_record(&stored_record())))
+}
+
+#[cfg(not(target_arch = "xtensa"))]
+mod spake2plus_p256_exchange_fresh {
+    use swole::bench;
+
+    use super::*;
+
+    #[bench(setup = fresh_input)]
+    fn rind(stored: &Dit<[u8; 97]>) {
+        fresh(&RFC9383, &SESSION, stored);
+    }
+
+    #[bench(setup = stored_record)]
+    fn rustcrypto(stored: &[u8; 97]) {
+        let input = RustCrypto {
+            secret: rustcrypto_secret(),
+            record: spake2plus::VerifierRecord::from_bytes(stored).unwrap(),
+            context: context(),
+        };
+        input.exchange();
+    }
+}
+
+#[cfg(not(target_arch = "xtensa"))]
+mod spake2plus_p256_exchange_reused {
+    use swole::bench;
+
+    use super::*;
+
+    #[bench(setup = reused_input)]
+    fn rind(input: &Dit<(ProverSecrets, VerifierRecord)>) {
+        let (prover, verifier) = &**input;
+        exchange(&RFC9383, &SESSION, prover, verifier);
+    }
+
+    #[bench(setup = super::rustcrypto)]
+    fn rustcrypto(input: &RustCrypto) {
+        input.exchange();
+    }
+}
+
+#[cfg(not(target_arch = "xtensa"))]
+mod spake2plus_p256_matter_exchange_fresh {
+    use swole::bench;
+
+    use super::*;
+
+    #[bench(setup = fresh_input)]
+    fn rind(stored: &Dit<[u8; 97]>) {
+        fresh(&MATTER_PASE, &MATTER_SESSION, stored);
+    }
+}
+
+#[cfg(not(target_arch = "xtensa"))]
+mod spake2plus_p256_matter_exchange_reused {
+    use swole::bench;
+
+    use super::*;
+
+    #[bench(setup = reused_input)]
+    fn rind(input: &Dit<(ProverSecrets, VerifierRecord)>) {
+        let (prover, verifier) = &**input;
+        exchange(&MATTER_PASE, &MATTER_SESSION, prover, verifier);
+    }
+}
+
 /// RustCrypto's prover secret and the verifier's record of it.
 #[cfg(not(target_arch = "xtensa"))]
 struct RustCrypto {
     secret: ProverSecret<P256Sha256>,
     record: spake2plus::VerifierRecord<P256Sha256>,
     context: Context<'static>,
+}
+
+#[cfg(not(target_arch = "xtensa"))]
+impl RustCrypto {
+    fn exchange(&self) {
+        let (prover, share_p) = Prover::start(&self.secret, &self.context, &mut rng());
+        let (verifier, share_v) = Verifier::start(&self.record, &self.context, &mut rng());
+        let (verifier, confirm_v) = verifier.receive(&share_p).unwrap();
+        let (confirm_p, key_p) = prover
+            .receive(&share_v)
+            .unwrap()
+            .finish(&confirm_v)
+            .unwrap();
+        let key_v = verifier.finish(&confirm_p).unwrap();
+        assert_eq!(key_p.as_bytes(), key_v.as_bytes());
+    }
 }
 
 #[cfg(not(target_arch = "xtensa"))]

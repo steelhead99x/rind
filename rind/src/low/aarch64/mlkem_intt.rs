@@ -41,7 +41,11 @@ use crate::low::macros::*;
 /// tables of constants whose definitions can be found in the mlkem-native
 /// repo (mlkem/native/aarch64/src/aarch64_zetas.c) or our "tests/test.c".
 #[inline(never)]
-pub(crate) fn mlkem_intt(a: &mut [i16; 256], z_01234: &[i16; 80], z_56: &[i16; 384]) {
+pub(crate) fn mlkem_intt(
+    a: &mut crate::low::generic::mlkem::MlkemPoly,
+    z_01234: &[i16; 80],
+    z_56: &[i16; 384],
+) {
     // SAFETY: inline assembly. see [crate::low::inline_assembly_safety] for safety info.
     unsafe {
         core::arch::asm!(
@@ -427,7 +431,7 @@ pub(crate) fn mlkem_intt(a: &mut [i16; 256], z_01234: &[i16; 80], z_56: &[i16; 3
         Q!("    ldp             " "d12, d13, [sp, # (32 + 0)]"),
         Q!("    ldp             " "d14, d15, [sp, # (48 + 0)]"),
         Q!("    add             " "sp, sp, # (64 + 0)"),
-        inout("x0") a.as_mut_ptr() => _,
+        inout("x0") a.0.as_mut_ptr() => _,
         inout("x1") z_01234.as_ptr() => _,
         inout("x2") z_56.as_ptr() => _,
         // clobbers
@@ -476,7 +480,7 @@ pub(crate) fn mlkem_intt(a: &mut [i16; 256], z_01234: &[i16; 80], z_56: &[i16; 3
 fn abi() {
     crate::low::abi::call!(
         mlkem_intt,
-        &mut crate::low::abi::Aligned([0; 256]).0,
+        &mut crate::low::generic::mlkem::MlkemPoly([0; 256]),
         &crate::low::abi::Aligned([0; 80]).0,
         &crate::low::abi::Aligned([0; 384]).0
     );

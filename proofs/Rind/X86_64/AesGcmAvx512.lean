@@ -946,16 +946,16 @@ theorem avx512_min_len : ∃ i, low.x86_64.aes_gcm.AVX512_MINIMUM_CIPHER_LEN = o
   intro h
   cases r <;> simp_all
 
-/-- `cipher` on the AVX-512 tier, below the key's `kernel_from` bytes, from
-which it runs the VAES kernel: `_cipher_avx512` from 256 bytes and `by8`
-below, each Vale's GCTR from the counter after `j0` and GHASH over the AAD's
-and the ciphertext's padded blocks, for tables of `H`'s powers. -/
+/-- `cipher` on the AVX-512 tier when dispatch selects `_cipher_avx512` from
+256 bytes or `by8` below: each computes Vale's GCTR
+from the counter after `j0` and GHASH over the AAD's and the ciphertext's
+padded blocks, for tables of `H`'s powers. -/
 theorem cipher_avx512_tier (ENC : Bool) (hk : low.x86_64.aes.HwKey) (alg : Algorithm) (kw : List (BitVec 32))
     (hkey : HwKeyIs alg kw hk) (H : P) (hH : Small H) (t : low.x86_64.ghash.GhashTableAvx512)
     (ht : Avx512Powers H t) (htc : TableFor H t.clmul) (ghash : low.x86_64.ghash.Ghash)
     (hg : ghash.table = .Avx512 t) (j0 : Quad32) (y0 : Std.Array U8 16#usize)
     (hy : loadBytes y0.val = reverseBytesQuad32 j0) (aad inout : Slice U8)
-    (hlen : inout.length < t.kernel_from.val) :
+    (hroute : low.x86_64.aes_gcm.use_avx512_kernel ENC hk t.zen5 inout.len = ok false) :
     ∃ g out, low.x86_64.aes_gcm.cipher ENC (.Hw hk) ghash y0 aad inout = ok (g, out) ∧ g.table = ghash.table ∧
       out.val.map (·.bv) = gctrEncrypt (inc32 j0 1) (inout.val.map (·.bv)) alg kw ∧
       toPoly g.current = ghashPoly H (toPoly ghash.current)
@@ -964,8 +964,7 @@ theorem cipher_avx512_tier (ENC : Bool) (hk : low.x86_64.aes.HwKey) (alg : Algor
   simp only at hg
   subst hg
   obtain ⟨i, hi, hiv⟩ := avx512_min_len
-  have h1 : ¬ (inout.len ≥ t.kernel_from) := by scalar_tac
-  simp only [low.x86_64.aes_gcm.cipher, hi, bind_ok, h1, ite_false]
+  simp only [low.x86_64.aes_gcm.cipher, hroute, hi, bind_ok, Bool.false_eq_true, ite_false]
   by_cases h2 : inout.len ≥ i
   · rw [ite_eq_left h2]
     exact cipher_avx512_spec ENC hk alg kw hkey H hH t ht htc _ rfl j0 y0 hy aad inout t.token
@@ -978,7 +977,7 @@ namespace rind.x86_64
 
 /-! ## `tagged_from` on the tier -/
 
-/-- `tagged_from` on the AVX-512 tier, below the key's `kernel_from`: its
+/-- `tagged_from` on the AVX-512 tier when dispatch selects by-16 or by-8: its
 ciphertext and tag are Vale's GCTR and GHASH, as `tagged_from_spec` states
 them on the by-8 tiers, given the key powers both of the tier's tables hold. -/
 theorem tagged_from_avx512_spec (ENC : Bool) (hk : low.x86_64.aes.HwKey) (alg : Algorithm)
@@ -986,7 +985,8 @@ theorem tagged_from_avx512_spec (ENC : Bool) (hk : low.x86_64.aes.HwKey) (alg : 
     (ht : Avx512Powers (polyLE (aesEncrypt alg kw (mkfour 0 0 0 0))) t)
     (htc : TableFor (polyLE (aesEncrypt alg kw (mkfour 0 0 0 0))) t.clmul) (j0 : Quad32)
     (y0 : Std.Array U8 16#usize) (hy : loadBytes y0.val = reverseBytesQuad32 j0) (aad inout : Slice U8)
-    (hin : inout.length < t.kernel_from.val) (hm : inout.length < 2 ^ 61) :
+    (hroute : low.x86_64.aes_gcm.use_avx512_kernel ENC hk t.zen5 inout.len = ok false)
+    (hmsg : inout.length < 2 ^ 61) :
     low.x86_64.aes_gcm.tagged_from ENC (.Hw hk) (.Avx512 t) y0 aad inout ⦃ r =>
       r.2.length = inout.length ∧
       bvs r.2.val = gctrEncrypt (inc32 j0 1) (bvs inout.val) alg kw ∧
@@ -994,7 +994,7 @@ theorem tagged_from_avx512_spec (ENC : Bool) (hk : low.x86_64.aes.HwKey) (alg : 
         (bvs (if ENC then r.2.val else inout.val)))) alg kw ⦄ := by
   set hLE := aesEncrypt alg kw (mkfour 0 0 0 0)
   obtain ⟨g, out, h8, hgt, hout, hgh⟩ := cipher_avx512_tier ENC hk alg kw hkey (polyLE hLE) (small_toPoly _) t
-    ht htc ⟨.Avx512 t, 0⟩ rfl j0 y0 hy aad inout hin
+    ht htc ⟨.Avx512 t, 0⟩ rfl j0 y0 hy aad inout hroute
   have hlen : out.length = inout.length := by
     have := congrArg List.length hout
     rw [List.length_map, length_gctrEncrypt, List.length_map] at this
@@ -1007,7 +1007,7 @@ theorem tagged_from_avx512_spec (ENC : Bool) (hk : low.x86_64.aes.HwKey) (alg : 
   simp only [low.x86_64.ghash.Ghash.new, low.x86_64.ghash.zero, core.core_arch.x86.sse2._mm_setzero_si128,
     bind_ok, h8, uncurry_apply_pair]
   apply WP.spec_bind (add_lengths_spec g t.clmul (polyLE hLE) (small_toPoly _) htc (.inr ⟨t, hgt, rfl⟩) _ _
-    (by rw [Slice.len_val, hlen]; exact hm))
+    (by rw [Slice.len_val, hlen]; exact hmsg))
   rintro g' ⟨-, hg'⟩
   simp only [hw_encrypt_block hk alg kw hkey, bind_ok, low.x86_64.ghash.Ghash.tag, byte_reverse_eq,
     core.core_arch.x86.sse2._mm_xor_si128, load_store, WP.spec_ok]

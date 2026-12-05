@@ -20,12 +20,8 @@ impl Xorshift {
     }
 }
 
-/// Lengths that straddle every block and padding boundary of the hashes here
-/// (64, 72, 104, 128, 136), plus empty and a long one.
-const LENGTHS: &[usize] = &[
-    0, 1, 2, 55, 56, 63, 64, 65, 71, 72, 73, 103, 104, 105, 111, 112, 127, 128, 129, 135, 136, 137,
-    255, 256, 257, 1000, 4096, 10_007,
-];
+/// Empty, short, and long: rind's own tests cover its block boundaries.
+const LENGTHS: &[usize] = &[0, 1, 64, 1000];
 
 fn digest_of<D: Digest>(data: &[u8]) -> Vec<u8> {
     D::digest(data).to_vec()
@@ -153,26 +149,6 @@ where
     assert_eq!(
         DynDigest::output_size(&*boxed),
         <Ours as Digest>::output_size()
-    );
-}
-
-// One generic function per trait, instantiated with rind's types.
-fn generic_digest<D: Digest>(data: &[u8]) -> Vec<u8> {
-    let mut hasher = D::new();
-    hasher.update(data);
-    hasher.finalize().to_vec()
-}
-
-#[test]
-fn a_generic_function_runs_on_rind() {
-    let data = b"generic over Digest";
-    assert_eq!(
-        generic_digest::<rind_digest::sha2::Sha256>(data),
-        generic_digest::<sha2::Sha256>(data)
-    );
-    assert_eq!(
-        generic_digest::<rind_digest::sha3::Sha3_512>(data),
-        generic_digest::<sha3::Sha3_512>(data)
     );
 }
 

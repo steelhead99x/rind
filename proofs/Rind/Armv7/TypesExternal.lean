@@ -1,6 +1,7 @@
 module
 public import Aeneas
 public import Rind.Core
+public import Rind.Armv7.DigestAlgorithm
 @[expose] public section
 open Aeneas Aeneas.Std Result
 set_option linter.dupNamespace false
@@ -13,12 +14,17 @@ namespace rind.armv7
 /-- The entry guard every operation holds, which changes no value. -/
 opaque low.entry.Entry : Type
 
+/-- A hash context's own functions, called directly by `DigestDispatch`. -/
+@[reducible] def high.digest.Ops (_C : Type) : Type := Unit
+
 /-- An AES key, whose header protection no proof covers. -/
 opaque mid.aes.Aes : Type
 
 /-! The CPU feature tokens, and the keys and GHASH tables of the assembly they
-gate: `Rind.Armv7.AesGcm`'s theorems are about a CPU with neither feature,
-and only NEON's GHASH table is proven, in `Rind.Armv7.GhashNeon`. -/
+gate: `Rind.Armv7.AesGcm`'s theorems are about a CPU with the crypto
+extension or with neither feature. `Rind.Armv7.AesHw` and `Rind.Armv7.GhashV8`
+restate the proofs of the crypto extension's key and table, and
+`Rind.Armv7.GhashNeon` those of NEON's GHASH table. -/
 
 /-- The token that the CPU has the crypto extension. -/
 opaque low.arm.cpu.HaveCryptoExt : Type
@@ -56,10 +62,6 @@ opaque mid.p521.PublicKey : Type
 passes it between dalek's functions, and `Rind.Armv7.Dalek` states what they
 do to the point it represents. -/
 opaque curve25519_dalek.edwards.EdwardsPoint : Type
-
-/-- ChaCha20-Poly1305's key, which `aead::Key` holds and whose armv7 code no
-proof covers yet. -/
-opaque mid.chacha20poly1305.ChaCha20Poly1305 : Type
 
 /-- A `&'static T` that a wiped value may hold, as `Rind.Armv7.Dispatch` models it:
 the `T`, since only the drop that wipes it leaves it `None`. -/

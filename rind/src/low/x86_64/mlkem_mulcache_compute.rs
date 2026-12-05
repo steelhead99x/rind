@@ -50,10 +50,11 @@ use crate::low::macros::*;
 /// parameter is expected to point to a table of constants whose definitions
 /// can be found in the mlkem-native repo or our "tests/test.c".
 #[inline(never)]
-pub(crate) fn mlkem_mulcache_compute(x: &mut [i16; 128], a: &[i16; 256], qdata: &[i16; 624]) {
-    assert!((x.as_mut_ptr() as usize).is_multiple_of(32));
-    assert!((a.as_ptr() as usize).is_multiple_of(32));
-    assert!((qdata.as_ptr() as usize).is_multiple_of(32));
+pub(crate) fn mlkem_mulcache_compute(
+    x: &mut crate::low::generic::mlkem::MlkemMulCache,
+    a: &crate::low::generic::mlkem::MlkemPoly,
+    qdata: &super::mlkem::QData,
+) {
     // SAFETY: inline assembly. see [crate::low::inline_assembly_safety] for safety info.
     unsafe {
         core::arch::asm!(
@@ -121,9 +122,9 @@ pub(crate) fn mlkem_mulcache_compute(x: &mut [i16; 128], a: &[i16; 256], qdata: 
         Q!("    vmovdqa         " "[224 + rdi], ymm8"),
 
         Q!("    vzeroupper      " ),
-        inout("rdi") x.as_mut_ptr() => _,
-        inout("rsi") a.as_ptr() => _,
-        inout("rdx") qdata.as_ptr() => _,
+        inout("rdi") x.0.as_mut_ptr() => _,
+        inout("rsi") a.0.as_ptr() => _,
+        inout("rdx") qdata.0.as_ptr() => _,
         // clobbers
         out("rax") _,
         out("zmm0") _,
@@ -156,8 +157,8 @@ fn abi() {
     }
     crate::low::abi::call!(
         mlkem_mulcache_compute,
-        &mut crate::low::abi::Aligned([0; 128]).0,
-        &crate::low::abi::Aligned([0; 256]).0,
-        &crate::low::abi::Aligned([0; 624]).0
+        &mut crate::low::generic::mlkem::MlkemMulCache([0; 128]),
+        &crate::low::generic::mlkem::MlkemPoly::ZERO,
+        &super::mlkem::Q_DATA
     );
 }

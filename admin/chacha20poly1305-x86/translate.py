@@ -1,6 +1,6 @@
 """Translate one AT&T instruction of aws-lc's x86_64 ChaCha20-Poly1305 text,
-or of BoringSSL's AVX2 AES-GCM text, into a term of rind's x86_64 model
-(`RindIsa/X86_64.lean`)."""
+or of BoringSSL's AVX2 or AVX-512 AES-GCM text, into a term of rind's x86_64
+model (`RindIsa/X86_64.lean`)."""
 import re
 
 GPR = {'rax', 'rcx', 'rdx', 'rbx', 'rsp', 'rbp', 'rsi', 'rdi',
@@ -49,24 +49,34 @@ def static(name):
 
 
 class Op:
-    """An operand: kind is 'r' (gpr), 'r32', 'x' (xmm), 'y' (ymm), 'imm',
-    'mem' (base, index, scale, disp), 'sym' (aws-lc's static, disp), 'rip'
-    (the start of one of BoringSSL's statics, by name)."""
+    """An operand: kind is 'r' (gpr), 'r32', 'x' (xmm), 'y' (ymm), 'z' (zmm),
+    'k' (an opmask register), 'imm', 'mem' (base, index, scale, disp), 'sym'
+    (aws-lc's static, disp), 'rip' (the start of one of BoringSSL's statics,
+    by name). A write mask, `{%k1}` and `{z}` as BoringSSL's Rust-escaped text
+    doubles their braces, is `mask` (its number) and `zero`."""
 
     def __init__(s, text):
         s.text = text
         t = text
+        s.mask, s.zero = None, False
+        mk = re.fullmatch(r'(.+?)\{\{%k([1-7])\}\}(\{\{z\}\})?', t)
+        if mk:
+            t, s.mask, s.zero = mk.group(1), int(mk.group(2)), bool(mk.group(3))
         if t.startswith('$'):
             s.kind, s.v = 'imm', num(t[1:])
         elif t.startswith('%xmm'):
             s.kind, s.v = 'x', int(t[4:])
         elif t.startswith('%ymm'):
             s.kind, s.v = 'y', int(t[4:])
+        elif t.startswith('%zmm'):
+            s.kind, s.v = 'z', int(t[4:])
+        elif re.fullmatch(r'%k[1-7]', t):
+            s.kind, s.v = 'k', int(t[2:])
         elif t.startswith('%') and t[1:] in GPR:
             s.kind, s.v = 'r', t[1:]
         elif t.startswith('%') and t[1:] in GPR32:
             s.kind, s.v = 'r32', GPR32[t[1:]]
-        elif re.fullmatch(r'\{(bswap_mask|gfpoly|ctr_pattern|inc_2blocks)\}\(%rip\)', t):
+        elif re.fullmatch(r'\{(bswap_mask|gfpoly|ctr_pattern|inc_2blocks|inc_4blocks)\}\(%rip\)', t):
             s.kind, s.v = 'rip', t[1:t.index('}')]
         elif t.endswith('(%rip)'):
             m = re.fullmatch(r'\{(chacha20_consts|and_masks)\}([-+0-9 ]*)\(%rip\)', t)
@@ -92,8 +102,20 @@ class Op:
         return '.' + s.v
 
     def xr(s):
-        assert s.kind in ('x', 'y'), s.text
+        assert s.kind in ('x', 'y', 'z') and s.v < 16, s.text
         return f'.xmm{s.v}'
+
+    def vr(s):
+        """A `VReg`, of all thirty-two vector registers."""
+        assert s.kind in ('x', 'y', 'z'), s.text
+        return f'(.lo .xmm{s.v})' if s.v < 16 else f'(.hi .xmm{s.v})'
+
+    def kr(s):
+        assert s.kind == 'k', s.text
+        return f'.k{s.v}'
+
+    def unmasked(s):
+        return s.mask is None
 
     def memop(s):
         assert s.kind == 'mem', s.text
@@ -132,6 +154,75 @@ VSHIFT = {'vpslld': 'pslld', 'vpsrld': 'psrld'}
 
 def vlen(o):
     return '.l256' if o.kind == 'y' else '.l128'
+
+
+# EVEX.512 instructions between registers that act on each 128-bit lane as
+# VG's `ZBinOp`s, of any of the thirty-two registers (`ZVOp.bin`).
+ZBIN = {'vpaddd', 'vpxord', 'vpshufb', 'vaesenc', 'vaesenclast'}
+
+
+def tr_avx512(mn, ops):
+    """The Lean term of an AVX-512 instruction, or of the scalar ones only
+    BoringSSL's AVX-512 kernels use, or None if it is not one."""
+    n = len(ops)
+    if not all(o.unmasked() for o in ops) and mn != 'vmovdqu8':
+        raise ValueError(f'a write mask on {mn}')
+    if mn == 'kmovq' and n == 2 and ops[1].kind == 'k':
+        return f'.kmovq {ops[1].kr()} {ops[0].reg()}'
+    if mn == 'bzhiq' and n == 3:
+        i, a, d = ops
+        return f'.bzhi {d.reg()} {a.reg()} {i.reg()}'
+    if mn == 'negq' and n == 1:
+        return f'.neg {ops[0].reg()}'
+    if not any(o.kind == 'z' for o in ops):
+        if mn == 'vpxord' and n == 3 and all(o.kind == 'x' for o in ops):
+            a, b, d = ops
+            return f'.vpxordX {d.xr()} {b.xr()} {a.xr()}'
+        if mn == 'vpternlogd' and n == 4 and all(o.kind == 'x' for o in ops[1:]):
+            i, a, b, d = ops
+            return f'v (.vpternlogd .l128 {d.xr()} {b.xr()} {a.xr()} {i.v})'
+        return None
+    if mn == 'vbroadcasti32x4' and n == 2:
+        a, d = ops
+        h = 'H' if d.v >= 16 else ''
+        if a.kind == 'rip':
+            return f'.rip (.vbroadcasti32x4{h} .xmm{d.v}) {static(a.v)}'
+        return f'.vg (.vbroadcasti32x4{h} .xmm{d.v} {a.memop()})'
+    if mn in ZBIN and n == 3:
+        a, b, d = ops
+        if a.kind == 'z':
+            return f'.zv (.bin .{mn} {d.vr()} {b.vr()} {a.vr()})'
+        if a.kind == 'mem':
+            return f'.zbinLoad .{mn} {d.xr()} {b.xr()} {a.memop()}'
+        if a.kind == 'rip':
+            return f'.rip (.zbin .{mn} {d.xr()} {b.xr()}) {static(a.v)}'
+    if mn == 'vpclmulqdq' and n == 4:
+        i, a, b, d = ops
+        return f'.zv (.vpclmulqdq {d.vr()} {b.vr()} {a.vr()} {i.v})'
+    if mn == 'vpternlogd' and n == 4:
+        i, a, b, d = ops
+        return f'.zv (.vpternlogd {d.vr()} {b.vr()} {a.vr()} {i.v})'
+    if mn == 'vpshufd' and n == 3:
+        i, a, d = ops
+        return f'.zv (.vpshufd {d.vr()} {a.vr()} {i.v})'
+    if mn == 'vextracti32x4' and n == 3:
+        i, a, d = ops
+        return f'.vg (.zop (.vextracti32x4 {d.xr()} {a.xr()} {i.v}))'
+    if mn == 'vmovdqu8' and n == 2:
+        a, b = ops
+        if a.kind == 'mem' and b.kind == 'z':
+            if b.unmasked():
+                return f'.vmovdqu8Load {b.vr()} {a.memop()}'
+            assert b.zero, b.text
+            return f'.vmovdqu8LoadZ {b.vr()} .k{b.mask} {a.memop()}'
+        if a.kind == 'z' and b.kind == 'mem':
+            if b.unmasked():
+                return f'.vmovdqu8Store {b.memop()} {a.xr()}'
+            assert not b.zero, b.text
+            return f'.vmovdqu8StoreK {b.memop()} .k{b.mask} {a.vr()}'
+        if a.kind == 'z' and b.kind == 'z' and b.mask is not None and b.zero:
+            return f'.vmovdqu8MovZ {b.vr()} {a.vr()} .k{b.mask}'
+    raise ValueError(f'no translation: {mn} {[o.text for o in ops]}')
 
 
 def decode_bytes(bs):
@@ -181,6 +272,9 @@ def tr(s):
     mn = parts[0]
     ops = [Op(o) for o in split_ops(parts[1])] if len(parts) > 1 else []
     n = len(ops)
+    t = tr_avx512(mn, ops)
+    if t is not None:
+        return t
     # Scalar.
     if mn == 'movq' and n == 2:
         a, b = ops
