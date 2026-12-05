@@ -13,12 +13,8 @@ The 2026-11-29 quiet three-round `admin/bench-report` run at upstream `958b6dd9`
 
 `aes128-gcm/1350B` reached 1.101× in run 2 only; the median was at or under 1.1×, and the gate did not list it, so it has no entry.
 
-This host's `rind_cpu` records AVX-512 and IFMA (`avx512f`, `avx512ifma`). The existing one-shot verify-glue work in [RSA private-key loading and one-shot IFMA verify glue](/quest/m2/speed/rsa-key-load-and-verify-glue.md) targets a larger 1.28–1.33× PKCS#1 verify gap on AVX-512. Start by measuring whether that same glue (the extra `PosInt`/bytes/`pre` round-trips and unused `n0` on the IFMA path in `mid/rsa_pub.rs`) accounts for this host's 1.133× and 1.105× margins. If it does, land the glue fix with this host in the recheck set and drop this entry. If it does not, profile the remaining PKCS#1 and PSS verify steps on this CPU and plan the next cut here. Do not start that code in this planning quest.
+This host's `rind_cpu` records AVX-512 and IFMA (`avx512f`, `avx512ifma`). Upstream's one-shot IFMA verify glue ([kixel-ai/rind#1437](https://github.com/kixel-ai/rind/pull/1437)), which targeted a larger 1.28–1.33× PKCS#1 verify gap on AVX-512, has landed. Start by re-measuring this host's 1.133× and 1.105× margins with it. If they close, drop this entry. If it does not, profile the remaining PKCS#1 and PSS verify steps on this CPU and plan the next cut here. Do not start that code in this planning quest.
 
 ## Hosts
 
 - linux - the official host is an Oracle Linux Ryzen 7 255
-
-## Related
-
-- [RSA private-key loading and one-shot IFMA verify glue](/quest/m2/speed/rsa-key-load-and-verify-glue.md) - may already close this gap if the IFMA one-shot glue is the remaining cost

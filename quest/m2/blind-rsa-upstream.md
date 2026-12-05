@@ -21,4 +21,4 @@ The fork is upstream's 0.19.0 tree (`RIND.md`'s base, tag `0.19.0`) with one cha
 
 ## Related
 
-- [upstream-reports](/quest/m2/upstream-reports.md) - offering the fork's change upstream needs the maintainer's approval there
+- [upstream-reports](/quest/m5/upstream-reports.md) - offering the fork's change upstream needs the maintainer's approval there
