@@ -2,7 +2,7 @@
 
 ## Goal
 
-`sh/armv7-tiers.sh` offers an opt-in native mode for the `cortex_a15` tier (NEON without the crypto extension): on an aarch64 host that runs AArch32 code with the extension, it runs the tier's tests without `qemu-arm`, hiding the extension with `RIND_CPU_DISABLE_{aes,pmull,sha1,sha2}=1` and expecting `RIND_TEST_ARM_CRYPTO_EXT=0`. Without the opt-in, or where the CPU lacks AArch32 or the extension, the tier stays under `QEMU_CPU=cortex-a15` as today, so `build.yml`'s armv7 leg and the scheduled batches are unchanged. [aarch32-pi](/quest/m0/release-checks/aarch32-pi.md) turns it on for the release checks' Pi leg.
+`sh/armv7-tiers.sh` offers an opt-in native mode for the `cortex_a15` tier (NEON without the crypto extension): on an aarch64 host that runs AArch32 code with the extension, it runs the tier's tests without `qemu-arm`, hiding the extension with `RIND_CPU_DISABLE_{aes,pmull,sha1,sha2}=1` and expecting `RIND_TEST_ARM_CRYPTO_EXT=0`. Without the opt-in the tier stays under `QEMU_CPU=cortex-a15` as today; with it, a CPU lacking AArch32 or the extension fails the run instead of falling back, so `build.yml`'s armv7 leg and the scheduled batches are unchanged. [aarch32-pi](/quest/m0/release-checks/aarch32-pi.md) turns it on for the release checks' Pi leg.
 
 ## Plan
 
