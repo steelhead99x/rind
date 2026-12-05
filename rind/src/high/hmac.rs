@@ -6,11 +6,12 @@
 //! HMAC is standardized in [FIPS 198](https://nvlpubs.nist.gov/nistpubs/FIPS/NIST.FIPS.198-1.pdf).
 
 use core::fmt;
+use core::num::NonZeroU32;
 
 use super::digest::Digest;
 use super::hash::{Hash, HashContext, HashState, LegacySha1, Sha256, Sha256State, Sha384, Sha512};
 use crate::Error;
-use crate::low::{Entry, Zeroable, ZeroableRef, zeroise_value};
+use crate::low::{Entry, Sha256Pbkdf2, Zeroable, ZeroableRef, zeroise_value};
 use crate::mid::{sha1, sha2};
 
 /// HMAC's keyed hash states, each one key block in, using hash function `H`.
@@ -218,12 +219,11 @@ impl Key {
         self.0.sign(data)
     }
 
-    /// The keyed states, inner then outer, of an HMAC-SHA256 key.
-    pub(super) fn sha256_states(&self) -> Option<(&Sha256State, &Sha256State)> {
-        match &self.0 {
-            Keyed::Sha256(key) => Some((&key.key.inner, &key.key.outer)),
-            _ => None,
-        }
+    /// PBKDF2's `rounds` rounds after a block's first, from its `u`,
+    /// returning `u` XORed with each round's HMAC, on a routine of the
+    /// hash's own where this CPU runs one; `None` keeps the caller's loop.
+    pub(super) fn pbkdf2_rounds(&self, u: &Digest, rounds: NonZeroU32) -> Option<Digest> {
+        self.0.pbkdf2_rounds(u, rounds)
     }
 
     /// Starts a tag computation, for callers that will not keep it.
@@ -375,6 +375,15 @@ impl Keyed {
         }
     }
 
+    fn pbkdf2_rounds(&self, u: &Digest, rounds: NonZeroU32) -> Option<Digest> {
+        match self {
+            Self::Sha1(key) => key.pbkdf2_rounds(u, rounds),
+            Self::Sha256(key) => key.pbkdf2_rounds(u, rounds),
+            Self::Sha384(key) => key.pbkdf2_rounds(u, rounds),
+            Self::Sha512(key) => key.pbkdf2_rounds(u, rounds),
+        }
+    }
+
     fn start(&self) -> Streaming {
         Streaming(match self {
             Self::Sha1(key) => key.start(),
@@ -458,10 +467,13 @@ trait HmacHash: Hash + Sized + 'static {
     fn keyed(key: Keying<Self>) -> Keyed;
 
     fn tagged(hmac: Tagging<Self>) -> Tagged;
+
+    /// `Key::pbkdf2_rounds` on this hash's keyed states.
+    fn pbkdf2_rounds(key: &HmacKey<Self>, u: &Digest, rounds: NonZeroU32) -> Option<Digest>;
 }
 
 macro_rules! hmac_hash {
-    ($hash:ident, $variant:ident, $algorithm:ident, $key:path) => {
+    ($hash:ident, $variant:ident, $algorithm:ident, $key:path, $rounds:path) => {
         impl HmacHash for $hash {
             const HMAC: &'static Algorithm = &$algorithm;
 
@@ -476,14 +488,43 @@ macro_rules! hmac_hash {
             fn tagged(hmac: Tagging<Self>) -> Tagged {
                 Tagged::$variant(hmac)
             }
+
+            fn pbkdf2_rounds(
+                key: &HmacKey<Self>,
+                u: &Digest,
+                rounds: NonZeroU32,
+            ) -> Option<Digest> {
+                $rounds(key, u, rounds)
+            }
         }
     };
 }
 
-hmac_hash!(LegacySha1, Sha1, HMAC_SHA1, HmacKey::new);
-hmac_hash!(Sha256, Sha256, HMAC_SHA256, HmacKey::new);
-hmac_hash!(Sha384, Sha384, HMAC_SHA384, key_sha384);
-hmac_hash!(Sha512, Sha512, HMAC_SHA512, key_sha512);
+hmac_hash!(LegacySha1, Sha1, HMAC_SHA1, HmacKey::new, no_pbkdf2_rounds);
+hmac_hash!(
+    Sha256,
+    Sha256,
+    HMAC_SHA256,
+    HmacKey::new,
+    sha256_pbkdf2_rounds
+);
+hmac_hash!(Sha384, Sha384, HMAC_SHA384, key_sha384, no_pbkdf2_rounds);
+hmac_hash!(Sha512, Sha512, HMAC_SHA512, key_sha512, no_pbkdf2_rounds);
+
+// A hash with no PBKDF2 rounds routine of its own.
+fn no_pbkdf2_rounds<H: Hash>(_: &HmacKey<H>, _: &Digest, _: NonZeroU32) -> Option<Digest> {
+    None
+}
+
+// PBKDF2-HMAC-SHA256's rounds on their own routine, where this CPU runs it.
+// Reached only through an HMAC-SHA256 key's `KeyOps`, so a binary that keys
+// no HMAC-SHA256 links none of it.
+fn sha256_pbkdf2_rounds(key: &HmacKey<Sha256>, u: &Digest, rounds: NonZeroU32) -> Option<Digest> {
+    let routine = Sha256Pbkdf2::new()?;
+    Some(Sha256State::pbkdf2_rounds(
+        routine, &key.inner, &key.outer, u, rounds,
+    ))
+}
 
 // SHA-384's and SHA-512's keyed states from a routine that hashes both pads
 // together where this CPU runs one: its result is `HmacKey::new`'s.
@@ -512,6 +553,7 @@ struct KeyOps<H: HmacHash> {
     algorithm: &'static Algorithm,
     sign: fn(&HmacKey<H>, &[u8]) -> Digest,
     start: fn(&HmacKey<H>) -> Tagged,
+    pbkdf2_rounds: fn(&HmacKey<H>, &Digest, NonZeroU32) -> Option<Digest>,
 }
 
 // Not derived, as for `HmacKey`.
@@ -535,6 +577,7 @@ impl<H: HmacHash> Keying<H> {
                         algorithm: H::HMAC,
                         sign: HmacKey::sign,
                         start: Tagging::start,
+                        pbkdf2_rounds: H::pbkdf2_rounds,
                     }
                 },
             ),
@@ -547,6 +590,10 @@ impl<H: HmacHash> Keying<H> {
 
     fn start(&self) -> Tagged {
         (self.ops.get().start)(&self.key)
+    }
+
+    fn pbkdf2_rounds(&self, u: &Digest, rounds: NonZeroU32) -> Option<Digest> {
+        (self.ops.get().pbkdf2_rounds)(&self.key, u, rounds)
     }
 }
 
