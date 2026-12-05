@@ -22,7 +22,7 @@ Each draft ends with a `(Written by …)` line naming the model that wrote it. R
 | rind-aws-lc-rs, unbounded SPKI copies | still applies, though aws-lc-rs copies the same way; [draft 6](#6-rind-aws-lc-rs-parsedpublickey-copies-unbounded-input-infallibly) |
 | Fork offer: fallible Zen 5 AES-GCM cache | still applies: upstream allocates with `Box::new`; an offer, moved to [m5's offers](/admin/upstream-report-drafts.md#kixel-airind) |
 | Fork offer: unrolled portable SHA-1 | still applies: upstream loops with `step_by(5)`; an offer, moved to [m5's offers](/admin/upstream-report-drafts.md#kixel-airind) |
-| OPAQUE account-presence branch ([opaque-account-timing](/quest/m2/opaque-account-timing.md)) | still applies: `login_with` and `respond` branch on `credential.record`, a branch [kixel-ai/rind#1054](https://github.com/kixel-ai/rind/pull/1054) kept on purpose; dropped as an advisory, its fix offered through [m5's offers](/admin/upstream-report-drafts.md#kixel-airind) |
+| OPAQUE account-presence branch | still applies: `login_with` and `respond` branch on `credential.record`, a branch [kixel-ai/rind#1054](https://github.com/kixel-ai/rind/pull/1054) kept on purpose; dropped as an advisory, its fix offered through [m5's offers](/admin/upstream-report-drafts.md#kixel-airind) |
 
 ## Verification
 
