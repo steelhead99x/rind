@@ -1,5 +1,5 @@
 use rind::ml_dsa::{self, MlDsa44, MlDsa65, MlDsa87};
-use rind::{ecdsa, ed25519, rsa};
+use rind::{agreement, ecdsa, ed25519, rsa};
 use rustls::pki_types::{
     AlgorithmIdentifier, InvalidSignature, SignatureVerificationAlgorithm, alg_id,
 };
@@ -8,63 +8,63 @@ use rustls::pki_types::{
 pub static ECDSA_P256_SHA256: &dyn SignatureVerificationAlgorithm = &Verify {
     public_key_alg_id: alg_id::ECDSA_P256,
     signature_alg_id: alg_id::ECDSA_SHA256,
-    algorithm: Algorithm::Ecdsa(&ecdsa::verify::P256_SHA256_ASN1),
+    algorithm: Algorithm::Ecdsa(&agreement::ECDH_P256, &ecdsa::verify::P256_SHA256_ASN1),
 };
 
 /// Verifies ECDSA signatures by P-256 keys over SHA-384.
 pub static ECDSA_P256_SHA384: &dyn SignatureVerificationAlgorithm = &Verify {
     public_key_alg_id: alg_id::ECDSA_P256,
     signature_alg_id: alg_id::ECDSA_SHA384,
-    algorithm: Algorithm::Ecdsa(&ecdsa::verify::P256_SHA384_ASN1),
+    algorithm: Algorithm::Ecdsa(&agreement::ECDH_P256, &ecdsa::verify::P256_SHA384_ASN1),
 };
 
 /// Verifies ECDSA signatures by P-256 keys over SHA-512.
 pub static ECDSA_P256_SHA512: &dyn SignatureVerificationAlgorithm = &Verify {
     public_key_alg_id: alg_id::ECDSA_P256,
     signature_alg_id: alg_id::ECDSA_SHA512,
-    algorithm: Algorithm::Ecdsa(&ecdsa::verify::P256_SHA512_ASN1),
+    algorithm: Algorithm::Ecdsa(&agreement::ECDH_P256, &ecdsa::verify::P256_SHA512_ASN1),
 };
 
 /// Verifies ECDSA signatures by P-384 keys over SHA-256.
 pub static ECDSA_P384_SHA256: &dyn SignatureVerificationAlgorithm = &Verify {
     public_key_alg_id: alg_id::ECDSA_P384,
     signature_alg_id: alg_id::ECDSA_SHA256,
-    algorithm: Algorithm::Ecdsa(&ecdsa::verify::P384_SHA256_ASN1),
+    algorithm: Algorithm::Ecdsa(&agreement::ECDH_P384, &ecdsa::verify::P384_SHA256_ASN1),
 };
 
 /// Verifies ECDSA signatures by P-384 keys over SHA-384.
 pub static ECDSA_P384_SHA384: &dyn SignatureVerificationAlgorithm = &Verify {
     public_key_alg_id: alg_id::ECDSA_P384,
     signature_alg_id: alg_id::ECDSA_SHA384,
-    algorithm: Algorithm::Ecdsa(&ecdsa::verify::P384_SHA384_ASN1),
+    algorithm: Algorithm::Ecdsa(&agreement::ECDH_P384, &ecdsa::verify::P384_SHA384_ASN1),
 };
 
 /// Verifies ECDSA signatures by P-384 keys over SHA-512.
 pub static ECDSA_P384_SHA512: &dyn SignatureVerificationAlgorithm = &Verify {
     public_key_alg_id: alg_id::ECDSA_P384,
     signature_alg_id: alg_id::ECDSA_SHA512,
-    algorithm: Algorithm::Ecdsa(&ecdsa::verify::P384_SHA512_ASN1),
+    algorithm: Algorithm::Ecdsa(&agreement::ECDH_P384, &ecdsa::verify::P384_SHA512_ASN1),
 };
 
 /// Verifies ECDSA signatures by P-521 keys over SHA-256.
 pub static ECDSA_P521_SHA256: &dyn SignatureVerificationAlgorithm = &Verify {
     public_key_alg_id: alg_id::ECDSA_P521,
     signature_alg_id: alg_id::ECDSA_SHA256,
-    algorithm: Algorithm::Ecdsa(&ecdsa::verify::P521_SHA256_ASN1),
+    algorithm: Algorithm::Ecdsa(&agreement::ECDH_P521, &ecdsa::verify::P521_SHA256_ASN1),
 };
 
 /// Verifies ECDSA signatures by P-521 keys over SHA-384.
 pub static ECDSA_P521_SHA384: &dyn SignatureVerificationAlgorithm = &Verify {
     public_key_alg_id: alg_id::ECDSA_P521,
     signature_alg_id: alg_id::ECDSA_SHA384,
-    algorithm: Algorithm::Ecdsa(&ecdsa::verify::P521_SHA384_ASN1),
+    algorithm: Algorithm::Ecdsa(&agreement::ECDH_P521, &ecdsa::verify::P521_SHA384_ASN1),
 };
 
 /// Verifies ECDSA signatures by P-521 keys over SHA-512.
 pub static ECDSA_P521_SHA512: &dyn SignatureVerificationAlgorithm = &Verify {
     public_key_alg_id: alg_id::ECDSA_P521,
     signature_alg_id: alg_id::ECDSA_SHA512,
-    algorithm: Algorithm::Ecdsa(&ecdsa::verify::P521_SHA512_ASN1),
+    algorithm: Algorithm::Ecdsa(&agreement::ECDH_P521, &ecdsa::verify::P521_SHA512_ASN1),
 };
 
 /// Verifies Ed25519 signatures.
@@ -182,12 +182,34 @@ struct Verify {
 /// The rind algorithm that verifies a webpki one, by key type.
 #[derive(Debug)]
 enum Algorithm {
-    Ecdsa(&'static ecdsa::VerificationAlgorithm),
+    /// ECDSA, with ECDH on the same curve to uncompress a key.
+    Ecdsa(
+        &'static agreement::Algorithm,
+        &'static ecdsa::VerificationAlgorithm,
+    ),
     Ed25519,
     Rsa(&'static rsa::VerificationAlgorithm),
     MlDsa44,
     MlDsa65,
     MlDsa87,
+}
+
+/// The key as webpki's aws-lc-rs verifier takes it: an X9.62 point,
+/// uncompressed or compressed (RFC 5480 section 2.2), which ECDH's parser
+/// uncompresses. Any other form is refused, a hybrid point included: webpki
+/// refuses it before aws-lc-rs sees it.
+fn ecdsa_key(
+    ecdh: &'static agreement::Algorithm,
+    algorithm: &'static ecdsa::VerificationAlgorithm,
+    point: &[u8],
+) -> Result<ecdsa::PublicKey, rind::Error> {
+    match point.first() {
+        Some(0x02 | 0x03) => {
+            let point = agreement::PublicKey::new(ecdh, point)?;
+            ecdsa::PublicKey::new(algorithm, point.as_ref())
+        }
+        _ => ecdsa::PublicKey::new(algorithm, point),
+    }
 }
 
 fn verify_ml_dsa<P: ml_dsa::ParameterSet>(
@@ -214,7 +236,7 @@ impl SignatureVerificationAlgorithm for Verify {
         signature: &[u8],
     ) -> Result<(), InvalidSignature> {
         match self.algorithm {
-            Algorithm::Ecdsa(algorithm) => ecdsa::PublicKey::new(algorithm, public_key)
+            Algorithm::Ecdsa(ecdh, algorithm) => ecdsa_key(ecdh, algorithm, public_key)
                 .and_then(|key| key.verify(message, signature)),
             Algorithm::Ed25519 => {
                 ed25519::PublicKey::new(public_key).and_then(|key| key.verify(message, signature))
@@ -534,6 +556,101 @@ mod tests {
             absent
                 .verify_signature(public_key.as_ref(), &message, signature.as_ref())
                 .unwrap();
+        }
+    }
+
+    // Every X9.62 form of a key, and malformed neighbours, get the same
+    // verdict from webpki's aws-lc-rs verifier and from ours, for every
+    // ECDSA algorithm: uncompressed and compressed points verify, hybrid
+    // points and SPKIs are refused by webpki before aws-lc-rs sees them.
+    #[cfg(not(target_family = "wasm"))]
+    #[test]
+    fn ecdsa_key_forms_match_aws_lc() {
+        use rind::digest;
+
+        let theirs = rustls::crypto::aws_lc_rs::default_provider()
+            .signature_verification_algorithms
+            .all;
+        let p256 = &ecdsa::sign::P256_SHA256_ASN1;
+        let p384 = &ecdsa::sign::P384_SHA384_ASN1;
+        let p521 = &ecdsa::sign::P521_SHA512_ASN1;
+        let cases = [
+            (ECDSA_P256_SHA256, p256, &digest::SHA256),
+            (ECDSA_P256_SHA384, p256, &digest::SHA384),
+            (ECDSA_P256_SHA512, p256, &digest::SHA512),
+            (ECDSA_P384_SHA256, p384, &digest::SHA256),
+            (ECDSA_P384_SHA384, p384, &digest::SHA384),
+            (ECDSA_P384_SHA512, p384, &digest::SHA512),
+            (ECDSA_P521_SHA256, p521, &digest::SHA256),
+            (ECDSA_P521_SHA384, p521, &digest::SHA384),
+            (ECDSA_P521_SHA512, p521, &digest::SHA512),
+        ];
+        for (ours, signing, hash) in cases {
+            let aws = *theirs
+                .iter()
+                .find(|alg| {
+                    alg.public_key_alg_id() == ours.public_key_alg_id()
+                        && alg.signature_alg_id() == ours.signature_alg_id()
+                })
+                .unwrap();
+            let key = EcdsaKeyPair::generate(signing).unwrap();
+            let message = message();
+            let signature = key.sign_digest(&digest::digest(hash, &message)).unwrap();
+            let point = key.public_key().as_ref();
+            let parity = point[point.len() - 1] & 1;
+            let with_prefix = |bytes: &[u8], prefix: u8| {
+                let mut out = bytes.to_vec();
+                out[0] = prefix;
+                out
+            };
+            let compressed = with_prefix(&point[..point.len().div_ceil(2)], 2 | parity);
+            let mut off_curve = point.to_vec();
+            *off_curve.last_mut().unwrap() ^= 1;
+            let mut x_too_big = std::vec![0xff; compressed.len()];
+            x_too_big[0] = 2;
+            let spki = key.public_key().to_spki();
+
+            let forms: [(&str, Vec<u8>, bool); 15] = [
+                ("uncompressed", point.to_vec(), true),
+                ("compressed", compressed.clone(), true),
+                (
+                    "compressed, other y",
+                    with_prefix(&compressed, 5 - compressed[0]),
+                    false,
+                ),
+                ("compressed, x >= p", x_too_big, false),
+                ("compressed, long", [&compressed[..], &[0]].concat(), false),
+                (
+                    "compressed, short",
+                    compressed[..compressed.len() - 1].to_vec(),
+                    false,
+                ),
+                ("hybrid", with_prefix(point, 6 | parity), false),
+                (
+                    "hybrid, wrong parity",
+                    with_prefix(point, 7 - parity),
+                    false,
+                ),
+                ("prefix 5", with_prefix(point, 5), false),
+                ("uncompressed, off the curve", off_curve, false),
+                ("uncompressed, long", [point, &[0]].concat(), false),
+                (
+                    "uncompressed, short",
+                    point[..point.len() - 1].to_vec(),
+                    false,
+                ),
+                ("infinity", std::vec![0], false),
+                ("empty", Vec::new(), false),
+                ("SPKI", spki.as_ref().to_vec(), false),
+            ];
+            for (form, public_key, expected) in forms {
+                let verdict = |alg: &dyn SignatureVerificationAlgorithm| {
+                    alg.verify_signature(&public_key, &message, signature.as_ref())
+                        .is_ok()
+                };
+                assert_eq!(verdict(aws), expected, "aws-lc-rs: {ours:?} {form}");
+                assert_eq!(verdict(ours), expected, "rind: {ours:?} {form}");
+            }
         }
     }
 

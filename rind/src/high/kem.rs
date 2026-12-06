@@ -77,6 +77,9 @@ pub trait Algorithm: sealed::Sealed + fmt::Debug + Sized + Plain {
     /// drop can wipe the rest of its value.
     #[doc(hidden)]
     fn free_decoded(_: Internal, key: &mut Self::EncapKey);
+    /// The same for a decapsulation key.
+    #[doc(hidden)]
+    fn free_decap_decoded(_: Internal, key: &mut Self::DecapKey);
 }
 
 /// An ML-KEM parameter set, [`MlKem512`], [`MlKem768`], or [`MlKem1024`]:
@@ -161,6 +164,10 @@ impl<P: Params> Algorithm for P {
     fn free_decoded(_: Internal, key: &mut Self::EncapKey) {
         key.free_decoded();
     }
+
+    fn free_decap_decoded(_: Internal, key: &mut Self::DecapKey) {
+        key.free_decoded();
+    }
 }
 
 // X-Wing: the draft's key generation, encapsulation, and decapsulation over
@@ -214,6 +221,10 @@ impl Algorithm for XWing {
     fn free_decoded(_: Internal, key: &mut Self::EncapKey) {
         key.free_decoded();
     }
+
+    fn free_decap_decoded(_: Internal, key: &mut Self::DecapKey) {
+        key.free_decoded();
+    }
 }
 
 /// A decapsulation key, which decapsulates any number of ciphertexts, and
@@ -228,12 +239,9 @@ pub struct DecapsulationKey<A: Algorithm> {
 /// is none.
 struct SeedSlot<A: Algorithm> {
     bytes: A::Seed,
-    /// Whether `bytes` holds a seed: a word rather than a `bool`, so the
-    /// key has no padding beside it, which no wipe would reach.
+    /// Whether `bytes` holds a seed: nonzero if it does.
     held: usize,
 }
-
-impl<A: Algorithm> low::Zeroable for SeedSlot<A> {}
 
 impl<A: Algorithm> DecapsulationKey<A> {
     fn from_parts(key: A::DecapKey, seed: Option<A::Seed>) -> Self {
@@ -317,11 +325,20 @@ impl<A: MlKem> DecapsulationKey<A> {
     }
 }
 
+// Wiped whole, padding included: where X25519's `u64` limbs align to 8 bytes
+// but a word is 4, as on armv7 and i686 Windows, X-Wing's key ends in 4 bytes
+// of padding. The decoded forms go first, since the wipe nulls their pointers.
 impl<A: Algorithm> Drop for DecapsulationKey<A> {
     fn drop(&mut self) {
-        low::zeroise_value(&mut self.seed);
+        A::free_decap_decoded(Internal(()), &mut self.key);
+        A::free_decoded(Internal(()), &mut self.public.key);
+        low::zeroise_value(self);
     }
 }
+
+// Each algorithm's keys, whose own drops wipe them whole, and the seed slot,
+// words and bytes.
+impl<A: Algorithm> low::Zeroable for DecapsulationKey<A> {}
 
 /// A decapsulation key's seed, wiped on drop: 64 bytes for ML-KEM, `d || z`,
 /// and 32 for X-Wing.

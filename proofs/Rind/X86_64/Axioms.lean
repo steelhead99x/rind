@@ -37,6 +37,7 @@ import Rind.X86_64.P384Signature
 import Rind.X86_64.KeyLoad
 import Rind.X86_64.PointSelect
 import Rind.X86_64.MlKemCoding
+import Rind.X86_64.VgP256Ct
 import Rind.X86_64.MlKemGeneric
 import Rind.X86_64.VgMlKem768Ct
 import Rind.X86_64.MlKemCbd
@@ -153,6 +154,8 @@ macro `Rind.X86_64.MlDsaApi` quotes, which `admin/prove` fails on when the
 macro changes.
 Eight-way SHA-256 compression uses the modeled AVX2 intrinsics and the
 quote-checked code in `Rind.X86_64.Sha256x8Model`.
+`Rind.X86_64.VgP256Ct`'s axiom that VG's `vg_ecdh_p256_ifma` is constant time
+under its contract is used by no theorem about rind's wrappers.
 A change here is a
 change to the trust base.
 -/
@@ -321,6 +324,10 @@ change to the trust base.
 /-- info: 'rind.x86_64.p256_shared_secret' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in
 #print axioms p256_shared_secret
+
+/-- info: 'rind.x86_64.vg_ecdh_p256_ifma_ct' depends on axioms: [propext, Classical.choice, Quot.sound, vg_ecdh_p256_ifma_ct] -/
+#guard_msgs in
+#print axioms vg_ecdh_p256_ifma_ct
 
 /-- info: 'rind.x86_64.p384_generate' depends on axioms: [propext,
  Classical.choice,
