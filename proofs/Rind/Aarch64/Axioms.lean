@@ -39,6 +39,7 @@ import Rind.Aarch64.MlKemSample
 import Rind.Aarch64.MlKemKem
 import Rind.Aarch64.MlKemDecapKey
 import Rind.Aarch64.MlKemEncaps
+import Rind.Aarch64.MlKemVgEncaps
 import Rind.Aarch64.GhashPmull
 import Rind.Aarch64.AesGcm
 import Rind.Aarch64.AesGcmLong
@@ -79,7 +80,10 @@ verification, pyca/verified-garbage's Lean proofs of its routines, which
 `Rind.Aarch64.VgP384` restates; for PBKDF2 on
 pyca/verified-garbage's routines, its contracts in `Rind.Aarch64.VgPbkdf2`;
 for ML-KEM-768, s2n-bignum's and mlkem-native's contracts for its routines in
-`Rind.Aarch64.MlKemRoutines`, and SHA-3's for its hashes; and nothing else.
+`Rind.Aarch64.MlKemRoutines`, SHA-3's for its hashes, and, for its
+encapsulation key check and encapsulation on the SHA-3 instructions,
+pyca/verified-garbage's contracts in `Rind.Aarch64.VgMlKem`, which
+`Rind.Aarch64.MlKemVgEncaps` composes with rind's glue; and nothing else.
 P-384's comb table select rests on no axiom, only on the hand model in
 `Rind.Aarch64.PointSelectModel`. The PMULL GHASH's table and `Ghash::add`, and
 AES-GCM's counter blocks and its `tagged_from` and `tagged` on short messages
@@ -1429,6 +1433,7 @@ A change here is a change to the trust base.
  sha3_keccak2_f1600_spec,
  sha3_keccak4_f1600_alt_spec,
  sha3_keccak4_f1600_spec,
+ sha3_keccak_f1600_alt2_spec,
  sha3_keccak_f1600_alt_spec,
  sha3_keccak_f1600_spec,
  MlKemRoutines.mlkem_basemul_k3_axiom,
@@ -1447,6 +1452,7 @@ A change here is a change to the trust base.
  sha3_keccak2_f1600_spec,
  sha3_keccak4_f1600_alt_spec,
  sha3_keccak4_f1600_spec,
+ sha3_keccak_f1600_alt2_spec,
  sha3_keccak_f1600_alt_spec,
  sha3_keccak_f1600_spec,
  MlKemRoutines.mlkem_basemul_k3_axiom,
@@ -1467,6 +1473,7 @@ A change here is a change to the trust base.
  sha3_keccak2_f1600_spec,
  sha3_keccak4_f1600_alt_spec,
  sha3_keccak4_f1600_spec,
+ sha3_keccak_f1600_alt2_spec,
  sha3_keccak_f1600_alt_spec,
  sha3_keccak_f1600_spec,
  MlKemRoutines.mlkem_basemul_k3_axiom,
@@ -1487,6 +1494,7 @@ A change here is a change to the trust base.
  sha3_keccak2_f1600_spec,
  sha3_keccak4_f1600_alt_spec,
  sha3_keccak4_f1600_spec,
+ sha3_keccak_f1600_alt2_spec,
  sha3_keccak_f1600_alt_spec,
  sha3_keccak_f1600_spec,
  MlKemRoutines.mlkem_reduce_axiom,
@@ -1501,6 +1509,7 @@ A change here is a change to the trust base.
  sha3_keccak2_f1600_spec,
  sha3_keccak4_f1600_alt_spec,
  sha3_keccak4_f1600_spec,
+ sha3_keccak_f1600_alt2_spec,
  sha3_keccak_f1600_alt_spec,
  sha3_keccak_f1600_spec,
  MlKemRoutines.mlkem_reduce_axiom,
@@ -1515,6 +1524,7 @@ A change here is a change to the trust base.
  sha3_keccak2_f1600_spec,
  sha3_keccak4_f1600_alt_spec,
  sha3_keccak4_f1600_spec,
+ sha3_keccak_f1600_alt2_spec,
  sha3_keccak_f1600_alt_spec,
  sha3_keccak_f1600_spec,
  MlKemRoutines.mlkem_basemul_k3_axiom,
@@ -1534,6 +1544,7 @@ A change here is a change to the trust base.
  sha3_keccak2_f1600_spec,
  sha3_keccak4_f1600_alt_spec,
  sha3_keccak4_f1600_spec,
+ sha3_keccak_f1600_alt2_spec,
  sha3_keccak_f1600_alt_spec,
  sha3_keccak_f1600_spec,
  MlKemRoutines.mlkem_basemul_k3_axiom,
@@ -1546,6 +1557,91 @@ A change here is a change to the trust base.
  MlKemRoutines.mlkem_rej_uniform_vartime_axiom] -/
 #guard_msgs in
 #print axioms MlKemApi.message_encapsulate_fips
+
+/-- info: 'rind.aarch64.MlKemVg.parse_mitigated_vg_fips' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound,
+ vg_mlkem768_check_ek_spec] -/
+#guard_msgs in
+#print axioms MlKemVg.parse_mitigated_vg_fips
+
+/-- info: 'rind.aarch64.MlKemVg.encaps_mitigated_vg_fips' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound,
+ sha3_keccak2_f1600_spec,
+ sha3_keccak4_f1600_alt_spec,
+ sha3_keccak4_f1600_spec,
+ sha3_keccak_f1600_alt2_spec,
+ sha3_keccak_f1600_alt_spec,
+ sha3_keccak_f1600_spec,
+ vg_mlkem768_encaps_spec,
+ MlKemRoutines.mlkem_basemul_k3_axiom,
+ MlKemRoutines.mlkem_compress_d10_axiom,
+ MlKemRoutines.mlkem_compress_d4_axiom,
+ MlKemRoutines.mlkem_intt_axiom,
+ MlKemRoutines.mlkem_mulcache_compute_axiom,
+ MlKemRoutines.mlkem_ntt_axiom,
+ MlKemRoutines.mlkem_reduce_axiom,
+ MlKemRoutines.mlkem_rej_uniform_vartime_axiom] -/
+#guard_msgs in
+#print axioms MlKemVg.encaps_mitigated_vg_fips
+
+/-- info: 'rind.aarch64.MlKemVg.encapsulation_key_new_vg_fips' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound,
+ vg_mlkem768_check_ek_spec] -/
+#guard_msgs in
+#print axioms MlKemVg.encapsulation_key_new_vg_fips
+
+/-- info: 'rind.aarch64.MlKemVg.encapsulate_vg_fips' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound,
+ sha3_keccak2_f1600_spec,
+ sha3_keccak4_f1600_alt_spec,
+ sha3_keccak4_f1600_spec,
+ sha3_keccak_f1600_alt2_spec,
+ sha3_keccak_f1600_alt_spec,
+ sha3_keccak_f1600_spec,
+ vg_mlkem768_encaps_spec,
+ MlKemRoutines.mlkem_basemul_k3_axiom,
+ MlKemRoutines.mlkem_compress_d10_axiom,
+ MlKemRoutines.mlkem_compress_d4_axiom,
+ MlKemRoutines.mlkem_intt_axiom,
+ MlKemRoutines.mlkem_mulcache_compute_axiom,
+ MlKemRoutines.mlkem_ntt_axiom,
+ MlKemRoutines.mlkem_reduce_axiom,
+ MlKemRoutines.mlkem_rej_uniform_vartime_axiom] -/
+#guard_msgs in
+#print axioms MlKemVg.encapsulate_vg_fips
+
+/-- info: 'rind.aarch64.MlKemVg.message_encapsulate_vg_fips' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound,
+ sha3_keccak2_f1600_spec,
+ sha3_keccak4_f1600_alt_spec,
+ sha3_keccak4_f1600_spec,
+ sha3_keccak_f1600_alt2_spec,
+ sha3_keccak_f1600_alt_spec,
+ sha3_keccak_f1600_spec,
+ vg_mlkem768_encaps_spec,
+ MlKemRoutines.mlkem_basemul_k3_axiom,
+ MlKemRoutines.mlkem_compress_d10_axiom,
+ MlKemRoutines.mlkem_compress_d4_axiom,
+ MlKemRoutines.mlkem_intt_axiom,
+ MlKemRoutines.mlkem_mulcache_compute_axiom,
+ MlKemRoutines.mlkem_ntt_axiom,
+ MlKemRoutines.mlkem_reduce_axiom,
+ MlKemRoutines.mlkem_rej_uniform_vartime_axiom] -/
+#guard_msgs in
+#print axioms MlKemVg.message_encapsulate_vg_fips
+
+/-- info: 'rind.aarch64.MlKemVgSpec.encapsInternal_vg' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms MlKemVgSpec.encapsInternal_vg
+
+/-- info: 'rind.aarch64.MlKemVgSpec.ekCheck_vg' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms MlKemVgSpec.ekCheck_vg
 
 /-- info: 'rind.aarch64.MlKemDecapKey.encapsulation_key_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in
@@ -2300,6 +2396,7 @@ A change here is a change to the trust base.
  sha3_keccak2_f1600_spec,
  sha3_keccak4_f1600_alt_spec,
  sha3_keccak4_f1600_spec,
+ sha3_keccak_f1600_alt2_spec,
  sha3_keccak_f1600_alt_spec,
  sha3_keccak_f1600_spec,
  MlDsaRoutines.caddq_axiom,
@@ -2320,6 +2417,7 @@ A change here is a change to the trust base.
  sha3_keccak2_f1600_spec,
  sha3_keccak4_f1600_alt_spec,
  sha3_keccak4_f1600_spec,
+ sha3_keccak_f1600_alt2_spec,
  sha3_keccak_f1600_alt_spec,
  sha3_keccak_f1600_spec,
  MlDsaRoutines.caddq_axiom,
@@ -2340,6 +2438,7 @@ A change here is a change to the trust base.
  sha3_keccak2_f1600_spec,
  sha3_keccak4_f1600_alt_spec,
  sha3_keccak4_f1600_spec,
+ sha3_keccak_f1600_alt2_spec,
  sha3_keccak_f1600_alt_spec,
  sha3_keccak_f1600_spec,
  MlDsaRoutines.caddq_axiom,
@@ -2360,6 +2459,7 @@ A change here is a change to the trust base.
  sha3_keccak2_f1600_spec,
  sha3_keccak4_f1600_alt_spec,
  sha3_keccak4_f1600_spec,
+ sha3_keccak_f1600_alt2_spec,
  sha3_keccak_f1600_alt_spec,
  sha3_keccak_f1600_spec,
  MlDsaRoutines.caddq_axiom,
@@ -2380,6 +2480,7 @@ A change here is a change to the trust base.
  sha3_keccak2_f1600_spec,
  sha3_keccak4_f1600_alt_spec,
  sha3_keccak4_f1600_spec,
+ sha3_keccak_f1600_alt2_spec,
  sha3_keccak_f1600_alt_spec,
  sha3_keccak_f1600_spec,
  MlDsaRoutines.caddq_axiom,
@@ -2400,6 +2501,7 @@ A change here is a change to the trust base.
  sha3_keccak2_f1600_spec,
  sha3_keccak4_f1600_alt_spec,
  sha3_keccak4_f1600_spec,
+ sha3_keccak_f1600_alt2_spec,
  sha3_keccak_f1600_alt_spec,
  sha3_keccak_f1600_spec,
  MlDsaRoutines.caddq_axiom,
@@ -2420,6 +2522,7 @@ A change here is a change to the trust base.
  sha3_keccak2_f1600_spec,
  sha3_keccak4_f1600_alt_spec,
  sha3_keccak4_f1600_spec,
+ sha3_keccak_f1600_alt2_spec,
  sha3_keccak_f1600_alt_spec,
  sha3_keccak_f1600_spec,
  MlDsaRoutines.caddq_axiom,
@@ -2440,6 +2543,7 @@ A change here is a change to the trust base.
  sha3_keccak2_f1600_spec,
  sha3_keccak4_f1600_alt_spec,
  sha3_keccak4_f1600_spec,
+ sha3_keccak_f1600_alt2_spec,
  sha3_keccak_f1600_alt_spec,
  sha3_keccak_f1600_spec,
  MlDsaRoutines.caddq_axiom,
@@ -2460,6 +2564,7 @@ A change here is a change to the trust base.
  sha3_keccak2_f1600_spec,
  sha3_keccak4_f1600_alt_spec,
  sha3_keccak4_f1600_spec,
+ sha3_keccak_f1600_alt2_spec,
  sha3_keccak_f1600_alt_spec,
  sha3_keccak_f1600_spec,
  MlDsaRoutines.caddq_axiom,
@@ -2480,6 +2585,7 @@ A change here is a change to the trust base.
  sha3_keccak2_f1600_spec,
  sha3_keccak4_f1600_alt_spec,
  sha3_keccak4_f1600_spec,
+ sha3_keccak_f1600_alt2_spec,
  sha3_keccak_f1600_alt_spec,
  sha3_keccak_f1600_spec,
  MlDsaRoutines.caddq_axiom,
@@ -2500,6 +2606,7 @@ A change here is a change to the trust base.
  sha3_keccak2_f1600_spec,
  sha3_keccak4_f1600_alt_spec,
  sha3_keccak4_f1600_spec,
+ sha3_keccak_f1600_alt2_spec,
  sha3_keccak_f1600_alt_spec,
  sha3_keccak_f1600_spec,
  MlDsaRoutines.caddq_axiom,
@@ -2520,6 +2627,7 @@ A change here is a change to the trust base.
  sha3_keccak2_f1600_spec,
  sha3_keccak4_f1600_alt_spec,
  sha3_keccak4_f1600_spec,
+ sha3_keccak_f1600_alt2_spec,
  sha3_keccak_f1600_alt_spec,
  sha3_keccak_f1600_spec,
  MlDsaRoutines.caddq_axiom,
@@ -2540,6 +2648,7 @@ A change here is a change to the trust base.
  sha3_keccak2_f1600_spec,
  sha3_keccak4_f1600_alt_spec,
  sha3_keccak4_f1600_spec,
+ sha3_keccak_f1600_alt2_spec,
  sha3_keccak_f1600_alt_spec,
  sha3_keccak_f1600_spec,
  MlDsaRoutines.caddq_axiom,
@@ -2560,6 +2669,7 @@ A change here is a change to the trust base.
  sha3_keccak2_f1600_spec,
  sha3_keccak4_f1600_alt_spec,
  sha3_keccak4_f1600_spec,
+ sha3_keccak_f1600_alt2_spec,
  sha3_keccak_f1600_alt_spec,
  sha3_keccak_f1600_spec,
  MlDsaRoutines.caddq_axiom,
@@ -2580,6 +2690,7 @@ A change here is a change to the trust base.
  sha3_keccak2_f1600_spec,
  sha3_keccak4_f1600_alt_spec,
  sha3_keccak4_f1600_spec,
+ sha3_keccak_f1600_alt2_spec,
  sha3_keccak_f1600_alt_spec,
  sha3_keccak_f1600_spec,
  MlDsaRoutines.caddq_axiom,
@@ -2602,6 +2713,7 @@ A change here is a change to the trust base.
  sha3_keccak2_f1600_spec,
  sha3_keccak4_f1600_alt_spec,
  sha3_keccak4_f1600_spec,
+ sha3_keccak_f1600_alt2_spec,
  sha3_keccak_f1600_alt_spec,
  sha3_keccak_f1600_spec,
  MlDsaRoutines.caddq_axiom,
@@ -2623,6 +2735,7 @@ A change here is a change to the trust base.
  sha3_keccak2_f1600_spec,
  sha3_keccak4_f1600_alt_spec,
  sha3_keccak4_f1600_spec,
+ sha3_keccak_f1600_alt2_spec,
  sha3_keccak_f1600_alt_spec,
  sha3_keccak_f1600_spec,
  MlDsaRoutines.caddq_axiom,
@@ -2644,6 +2757,7 @@ A change here is a change to the trust base.
  sha3_keccak2_f1600_spec,
  sha3_keccak4_f1600_alt_spec,
  sha3_keccak4_f1600_spec,
+ sha3_keccak_f1600_alt2_spec,
  sha3_keccak_f1600_alt_spec,
  sha3_keccak_f1600_spec,
  MlDsaRoutines.caddq_axiom,
@@ -2665,6 +2779,7 @@ A change here is a change to the trust base.
  sha3_keccak2_f1600_spec,
  sha3_keccak4_f1600_alt_spec,
  sha3_keccak4_f1600_spec,
+ sha3_keccak_f1600_alt2_spec,
  sha3_keccak_f1600_alt_spec,
  sha3_keccak_f1600_spec,
  MlDsaRoutines.caddq_axiom,
@@ -2686,6 +2801,7 @@ A change here is a change to the trust base.
  sha3_keccak2_f1600_spec,
  sha3_keccak4_f1600_alt_spec,
  sha3_keccak4_f1600_spec,
+ sha3_keccak_f1600_alt2_spec,
  sha3_keccak_f1600_alt_spec,
  sha3_keccak_f1600_spec,
  MlDsaRoutines.caddq_axiom,
@@ -2707,6 +2823,7 @@ A change here is a change to the trust base.
  sha3_keccak2_f1600_spec,
  sha3_keccak4_f1600_alt_spec,
  sha3_keccak4_f1600_spec,
+ sha3_keccak_f1600_alt2_spec,
  sha3_keccak_f1600_alt_spec,
  sha3_keccak_f1600_spec,
  MlDsaRoutines.caddq_axiom,
@@ -2730,6 +2847,7 @@ A change here is a change to the trust base.
  sha3_keccak2_f1600_spec,
  sha3_keccak4_f1600_alt_spec,
  sha3_keccak4_f1600_spec,
+ sha3_keccak_f1600_alt2_spec,
  sha3_keccak_f1600_alt_spec,
  sha3_keccak_f1600_spec,
  MlDsaRoutines.caddq_axiom,
@@ -2753,6 +2871,7 @@ A change here is a change to the trust base.
  sha3_keccak2_f1600_spec,
  sha3_keccak4_f1600_alt_spec,
  sha3_keccak4_f1600_spec,
+ sha3_keccak_f1600_alt2_spec,
  sha3_keccak_f1600_alt_spec,
  sha3_keccak_f1600_spec,
  MlDsaRoutines.caddq_axiom,
@@ -2776,6 +2895,7 @@ A change here is a change to the trust base.
  sha3_keccak2_f1600_spec,
  sha3_keccak4_f1600_alt_spec,
  sha3_keccak4_f1600_spec,
+ sha3_keccak_f1600_alt2_spec,
  sha3_keccak_f1600_alt_spec,
  sha3_keccak_f1600_spec,
  MlDsaRoutines.caddq_axiom,
@@ -2799,6 +2919,7 @@ A change here is a change to the trust base.
  sha3_keccak2_f1600_spec,
  sha3_keccak4_f1600_alt_spec,
  sha3_keccak4_f1600_spec,
+ sha3_keccak_f1600_alt2_spec,
  sha3_keccak_f1600_alt_spec,
  sha3_keccak_f1600_spec,
  MlDsaRoutines.caddq_axiom,
@@ -2822,6 +2943,7 @@ A change here is a change to the trust base.
  sha3_keccak2_f1600_spec,
  sha3_keccak4_f1600_alt_spec,
  sha3_keccak4_f1600_spec,
+ sha3_keccak_f1600_alt2_spec,
  sha3_keccak_f1600_alt_spec,
  sha3_keccak_f1600_spec,
  MlDsaRoutines.caddq_axiom,
@@ -2845,6 +2967,7 @@ A change here is a change to the trust base.
  sha3_keccak2_f1600_spec,
  sha3_keccak4_f1600_alt_spec,
  sha3_keccak4_f1600_spec,
+ sha3_keccak_f1600_alt2_spec,
  sha3_keccak_f1600_alt_spec,
  sha3_keccak_f1600_spec,
  MlDsaRoutines.caddq_axiom,
@@ -2868,6 +2991,7 @@ A change here is a change to the trust base.
  sha3_keccak2_f1600_spec,
  sha3_keccak4_f1600_alt_spec,
  sha3_keccak4_f1600_spec,
+ sha3_keccak_f1600_alt2_spec,
  sha3_keccak_f1600_alt_spec,
  sha3_keccak_f1600_spec,
  MlDsaRoutines.caddq_axiom,
@@ -2891,6 +3015,7 @@ A change here is a change to the trust base.
  sha3_keccak2_f1600_spec,
  sha3_keccak4_f1600_alt_spec,
  sha3_keccak4_f1600_spec,
+ sha3_keccak_f1600_alt2_spec,
  sha3_keccak_f1600_alt_spec,
  sha3_keccak_f1600_spec,
  MlDsaRoutines.caddq_axiom,
@@ -2914,6 +3039,7 @@ A change here is a change to the trust base.
  sha3_keccak2_f1600_spec,
  sha3_keccak4_f1600_alt_spec,
  sha3_keccak4_f1600_spec,
+ sha3_keccak_f1600_alt2_spec,
  sha3_keccak_f1600_alt_spec,
  sha3_keccak_f1600_spec,
  MlDsaRoutines.caddq_axiom,
@@ -2937,6 +3063,7 @@ A change here is a change to the trust base.
  sha3_keccak2_f1600_spec,
  sha3_keccak4_f1600_alt_spec,
  sha3_keccak4_f1600_spec,
+ sha3_keccak_f1600_alt2_spec,
  sha3_keccak_f1600_alt_spec,
  sha3_keccak_f1600_spec,
  MlDsaRoutines.caddq_axiom,
@@ -2960,6 +3087,7 @@ A change here is a change to the trust base.
  sha3_keccak2_f1600_spec,
  sha3_keccak4_f1600_alt_spec,
  sha3_keccak4_f1600_spec,
+ sha3_keccak_f1600_alt2_spec,
  sha3_keccak_f1600_alt_spec,
  sha3_keccak_f1600_spec,
  MlDsaRoutines.caddq_axiom,
@@ -2983,6 +3111,7 @@ A change here is a change to the trust base.
  sha3_keccak2_f1600_spec,
  sha3_keccak4_f1600_alt_spec,
  sha3_keccak4_f1600_spec,
+ sha3_keccak_f1600_alt2_spec,
  sha3_keccak_f1600_alt_spec,
  sha3_keccak_f1600_spec,
  MlDsaRoutines.caddq_axiom,
@@ -3008,6 +3137,7 @@ A change here is a change to the trust base.
  sha3_keccak2_f1600_spec,
  sha3_keccak4_f1600_alt_spec,
  sha3_keccak4_f1600_spec,
+ sha3_keccak_f1600_alt2_spec,
  sha3_keccak_f1600_alt_spec,
  sha3_keccak_f1600_spec,
  MlDsaRoutines.caddq_axiom,
@@ -3034,6 +3164,7 @@ A change here is a change to the trust base.
  sha3_keccak2_f1600_spec,
  sha3_keccak4_f1600_alt_spec,
  sha3_keccak4_f1600_spec,
+ sha3_keccak_f1600_alt2_spec,
  sha3_keccak_f1600_alt_spec,
  sha3_keccak_f1600_spec,
  MlDsaRoutines.caddq_axiom,
@@ -3060,6 +3191,7 @@ A change here is a change to the trust base.
  sha3_keccak2_f1600_spec,
  sha3_keccak4_f1600_alt_spec,
  sha3_keccak4_f1600_spec,
+ sha3_keccak_f1600_alt2_spec,
  sha3_keccak_f1600_alt_spec,
  sha3_keccak_f1600_spec,
  MlDsaRoutines.caddq_axiom,
@@ -3086,6 +3218,7 @@ A change here is a change to the trust base.
  sha3_keccak2_f1600_spec,
  sha3_keccak4_f1600_alt_spec,
  sha3_keccak4_f1600_spec,
+ sha3_keccak_f1600_alt2_spec,
  sha3_keccak_f1600_alt_spec,
  sha3_keccak_f1600_spec,
  MlDsaRoutines.caddq_axiom,
@@ -3112,6 +3245,7 @@ A change here is a change to the trust base.
  sha3_keccak2_f1600_spec,
  sha3_keccak4_f1600_alt_spec,
  sha3_keccak4_f1600_spec,
+ sha3_keccak_f1600_alt2_spec,
  sha3_keccak_f1600_alt_spec,
  sha3_keccak_f1600_spec,
  MlDsaRoutines.caddq_axiom,
@@ -3138,6 +3272,7 @@ A change here is a change to the trust base.
  sha3_keccak2_f1600_spec,
  sha3_keccak4_f1600_alt_spec,
  sha3_keccak4_f1600_spec,
+ sha3_keccak_f1600_alt2_spec,
  sha3_keccak_f1600_alt_spec,
  sha3_keccak_f1600_spec,
  MlDsaRoutines.caddq_axiom,
@@ -3164,6 +3299,7 @@ A change here is a change to the trust base.
  sha3_keccak2_f1600_spec,
  sha3_keccak4_f1600_alt_spec,
  sha3_keccak4_f1600_spec,
+ sha3_keccak_f1600_alt2_spec,
  sha3_keccak_f1600_alt_spec,
  sha3_keccak_f1600_spec,
  MlDsaRoutines.caddq_axiom,
@@ -3190,6 +3326,7 @@ A change here is a change to the trust base.
  sha3_keccak2_f1600_spec,
  sha3_keccak4_f1600_alt_spec,
  sha3_keccak4_f1600_spec,
+ sha3_keccak_f1600_alt2_spec,
  sha3_keccak_f1600_alt_spec,
  sha3_keccak_f1600_spec,
  MlDsaRoutines.caddq_axiom,
@@ -3216,6 +3353,7 @@ A change here is a change to the trust base.
  sha3_keccak2_f1600_spec,
  sha3_keccak4_f1600_alt_spec,
  sha3_keccak4_f1600_spec,
+ sha3_keccak_f1600_alt2_spec,
  sha3_keccak_f1600_alt_spec,
  sha3_keccak_f1600_spec,
  MlDsaRoutines.caddq_axiom,
@@ -3237,6 +3375,7 @@ A change here is a change to the trust base.
 /-- info: 'rind.aarch64.MlDsaApi.new_spec' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
+ sha3_keccak_f1600_alt2_spec,
  sha3_keccak_f1600_alt_spec,
  sha3_keccak_f1600_spec] -/
 #guard_msgs in
@@ -3245,6 +3384,7 @@ A change here is a change to the trust base.
 /-- info: 'rind.aarch64.XWing.combiner_spec' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
+ sha3_keccak_f1600_alt2_spec,
  sha3_keccak_f1600_alt_spec,
  sha3_keccak_f1600_spec] -/
 #guard_msgs in
@@ -3253,6 +3393,7 @@ A change here is a change to the trust base.
 /-- info: 'rind.aarch64.XWing.expand_spec' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
+ sha3_keccak_f1600_alt2_spec,
  sha3_keccak_f1600_alt_spec,
  sha3_keccak_f1600_spec] -/
 #guard_msgs in
@@ -3262,6 +3403,7 @@ A change here is a change to the trust base.
  Classical.choice,
  Quot.sound,
  curve25519_x25519base_spec,
+ sha3_keccak_f1600_alt2_spec,
  sha3_keccak_f1600_alt_spec,
  sha3_keccak_f1600_spec] -/
 #guard_msgs in
@@ -3271,6 +3413,7 @@ A change here is a change to the trust base.
  Classical.choice,
  Quot.sound,
  curve25519_x25519base_spec,
+ sha3_keccak_f1600_alt2_spec,
  sha3_keccak_f1600_alt_spec,
  sha3_keccak_f1600_spec] -/
 #guard_msgs in
@@ -3293,6 +3436,7 @@ A change here is a change to the trust base.
  Quot.sound,
  curve25519_x25519_spec,
  curve25519_x25519base_spec,
+ sha3_keccak_f1600_alt2_spec,
  sha3_keccak_f1600_alt_spec,
  sha3_keccak_f1600_spec] -/
 #guard_msgs in
@@ -3306,6 +3450,7 @@ A change here is a change to the trust base.
  Classical.choice,
  Quot.sound,
  curve25519_x25519_spec,
+ sha3_keccak_f1600_alt2_spec,
  sha3_keccak_f1600_alt_spec,
  sha3_keccak_f1600_spec] -/
 #guard_msgs in

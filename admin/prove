@@ -1625,6 +1625,11 @@ if [[ -n $only && $only != lean ]]; then
     exit 0
 fi
 
+# `vg-print` and `Rind.X86_64.VgP256Ct` import VG's P-256 code, whose two
+# generated tables Git ignores; write them before the translate-only exit, so
+# every Lean build after it, `lake build` by hand included, finds them.
+admin/import-vg-models --tables
+
 # Each hand model quotes the Rust it models. Fail if that Rust has changed, so
 # the model is reviewed with every change to it: print the first item each line
 # starts, from that line to the closing one at its indentation, or to the `;`
@@ -1935,7 +1940,9 @@ only_quoted rind/src/aead.rs "$out/AeadDispatch.rs" '= Algorithm \{'
 # XChaCha20-Poly1305 from their keys down to the opaque one-pass calls,
 # including rind's copies of aws-lc's one-pass routines, and through the
 # separate passes when dispatch finds neither IFMA nor SSE4.1. The
-# separate-pass glue and Graviola's scalar Poly1305 are translated.
+# separate-pass glue and Graviola's scalar Poly1305 are translated;
+# `poly1305_sse2::blocks`, its lanes for runs of eight or more blocks, is
+# opaque.
 # HChaCha20 runs over HACL*'s rounds.
 #
 # Aeneas cannot translate function pointers, through which `PrivateKey`
@@ -3001,7 +3008,8 @@ sed 's/X86_64/Aarch64/g; s/x86_64/aarch64/g
 # `MlKemLayout.lean` gives its routines and their NTT-domain layout; aarch64's
 # copies drop what only x86_64's translation needs, between `-- BEGIN x86_64`
 # and `-- END x86_64`.
-for file in MlKemPoly MlKemPke MlKemEncrypt MlKemSample MlKemKeygen MlKemKem MlKemDecapKey MlKemApi; do
+for file in MlKemPoly MlKemPke MlKemEncrypt MlKemSample MlKemKeygen MlKemKem MlKemDecapKey MlKemApi MlKemVgSpec \
+    MlKemVgEncaps; do
     sed '/-- BEGIN x86_64/,/-- END x86_64/d; s/X86_64/Aarch64/g; s/x86_64/aarch64/g' \
         "proofs/Rind/X86_64/$file.lean" >"proofs/Rind/Aarch64/$file.lean"
 done

@@ -8,7 +8,8 @@
 
 # Native runs: `just check` and `just ci` (test-fast), build.yml's debug and
 # release rows, and the sanitizers. The slowest measured: SLH-DSA's ACVP
-# signing in windows-latest's debug build, 326 s.
+# signing in windows-latest's debug build, 326 s for its 12 parameter sets
+# together, each its own test.
 [profile.default]
 slow-timeout = { period = "60s", terminate-after = 15 }
 
@@ -42,7 +43,18 @@ test(/::digest::tests::acvp_sha256$/)
 | test(/::ed25519::test::ifma_matches_rind$/)
 | test(/::ed25519::test::avx_ifma_matches_rind$/)
 | test(/::slhdsa::tests::acvp_key_gen$/)
-| test(/::slhdsa::tests::acvp_sig_gen$/)
+| test(/::slhdsa::tests::acvp_sig_gen_sha2_128s$/)
+| test(/::slhdsa::tests::acvp_sig_gen_sha2_128f$/)
+| test(/::slhdsa::tests::acvp_sig_gen_sha2_192s$/)
+| test(/::slhdsa::tests::acvp_sig_gen_sha2_192f$/)
+| test(/::slhdsa::tests::acvp_sig_gen_sha2_256s$/)
+| test(/::slhdsa::tests::acvp_sig_gen_sha2_256f$/)
+| test(/::slhdsa::tests::acvp_sig_gen_shake_128s$/)
+| test(/::slhdsa::tests::acvp_sig_gen_shake_128f$/)
+| test(/::slhdsa::tests::acvp_sig_gen_shake_192s$/)
+| test(/::slhdsa::tests::acvp_sig_gen_shake_192f$/)
+| test(/::slhdsa::tests::acvp_sig_gen_shake_256s$/)
+| test(/::slhdsa::tests::acvp_sig_gen_shake_256f$/)
 | test(/::x25519::tests::rfc7748_3$/)
 | test(/::aes_nohw::tests::matches_vpaes$/)
 | test(/::aes::tests::test_key_expansion_128$/)
@@ -208,7 +220,7 @@ success-output = "final"
 
 # qemu-user, wasmtime, and Intel SDE: sh/armv7.sh, sh/qemu.sh, sh/wasm.sh,
 # and x86-cpu.yml's ACVP check. The slowest measured besides RSA-8192: qemu's
-# riscv64 SLH-DSA ACVP signing, 358 s.
+# riscv64 SLH-DSA ACVP signing, 358 s for its 12 parameter sets together.
 [profile.emulated]
 slow-timeout = { period = "120s", terminate-after = 10 }
 
