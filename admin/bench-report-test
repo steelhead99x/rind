@@ -309,6 +309,12 @@ class Render(unittest.TestCase):
         for key in ["aes256-gcm-open/*/16KB", "chacha20poly1305-open/*/16KB"]:
             self.assertIsNotNone(br.tier_row(key), key)
 
+    def test_keeps_the_dit_toggle_rows_unranked(self):
+        # The weekly bench times rind-bench's dit_toggle like any other bench.
+        for key in ["dit-toggle/hold-drop/*", "dit-toggle/verify-empty/*", "dit-toggle/no-entry/*",
+                    "dit-per-call/dit-toggle/verify-empty/*"]:
+            self.assertIsNone(br.tier_row(key), key)
+
     def test_refuses_a_benchmark_neither_ranked_nor_unranked(self):
         with self.assertRaises(SystemExit):
             br.tier_row("md6/*/32B")

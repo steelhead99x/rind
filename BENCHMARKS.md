@@ -2158,6 +2158,7 @@ The CPU tiers rank every weekly benchmark but these, so none of them is a gap, w
 - FROST has no comparison library in the benchmark.
 - RSA key generation: its time varies too much from run to run to rank.
 - A JWT's `load` rows: aws-lc-rs's provider parses the key only when it signs or verifies, so only `token`, which includes loading, compares.
+- The DIT toggle microbench: rind's per-call guard around calls that do almost nothing, which no other library has, so it compares only with itself.
 - DIT set per call: rind's rows timed again without holding DIT, on aarch64, which only rind is timed in, so they compare with its rows holding it.
 
 | Operation | On | rind's time over the fastest | Decision |
