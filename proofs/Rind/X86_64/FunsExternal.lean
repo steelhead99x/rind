@@ -20,8 +20,7 @@ operations, and the eight-way ML-KEM sampler's `load`, `store`, and
 `store_low`, which this file models by hand, quoting their Rust. No proof
 assumes anything about them beyond what
 `Rind.X86_64.S2nBignum`, `Rind.X86_64.AwsLc`, `Rind.X86_64.ValeAesGcm`,
-`Rind.X86_64.VgRsa`, `Rind.X86_64.VgChaCha20`, `Rind.X86_64.VgAesModes`, and
-`Rind.X86_64.RsaMont`'s
+`Rind.X86_64.VgRsa`, `Rind.X86_64.VgChaCha20`, and `Rind.X86_64.RsaMont`'s
 `nohw_spec` state for s2n-bignum's, aws-lc's, Vale's, and
 pyca/verified-garbage's routines, what
 `Rind.X86_64.CtEqual` states for the constant-time compares, and what each theorem
@@ -232,23 +231,9 @@ opaque low.x86_64.vpaes_x86_64.VpaesDecKey.cbc_decrypt
 
 /-- aws-lc's AES-NI CTR32 routine on whole blocks; `Rind.X86_64.AesModesLow`
 restates its HOL Light theorem. -/
-opaque low.x86_64.aes_ctr.aws_lc_ctr32
+opaque low.x86_64.aes_ctr.hw_ctr32
   : low.x86_64.aes.HwKey → Std.Array Std.U8 16#usize → Slice (Std.Array Std.U8 16#usize) →
     Result (Slice (Std.Array Std.U8 16#usize))
-
-/-- The CPU check for pyca/verified-garbage's VAES AES-CTR and AES-CBC
-decryption on 256-bit vectors. -/
-opaque low.x86_64.cpu.HaveVaesForVgAes.check : Result (Option low.x86_64.cpu.HaveVaesForVgAes)
-
-/-- The CPU check for pyca/verified-garbage's AES-CBC decryption on 512-bit
-VAES vectors. -/
-opaque low.x86_64.cpu.HaveAvx512ForVgAes.check : Result (Option low.x86_64.cpu.HaveAvx512ForVgAes)
-
-/-- pyca/verified-garbage's VAES AES-CTR routine on whole blocks;
-`Rind.X86_64.VgAesModes` restates its contract. -/
-opaque low.x86_64.aes_ctr.vg_ctr32
-  : low.x86_64.aes.HwKey → Std.Array Std.U8 16#usize → Slice (Std.Array Std.U8 16#usize) →
-    low.x86_64.cpu.HaveVaesForVgAes → Result (Slice (Std.Array Std.U8 16#usize))
 
 /-- aws-lc's AES-NI CBC routine, encrypting; `Rind.X86_64.AesModesLow` restates
 its HOL Light theorem. -/
@@ -258,15 +243,9 @@ opaque low.x86_64.aes_cbc.hw_encrypt
 
 /-- aws-lc's AES-NI CBC routine, decrypting; `Rind.X86_64.AesModesLow` restates
 its HOL Light theorem. -/
-opaque low.x86_64.aes_cbc.aws_lc_decrypt
+opaque low.x86_64.aes_cbc.hw_decrypt
   : low.x86_64.aes.HwDecKey → Std.Array Std.U8 16#usize → Slice (Std.Array Std.U8 16#usize) →
     Result (Slice (Std.Array Std.U8 16#usize))
-
-/-- pyca/verified-garbage's VAES AES-CBC decryption routines, behind one
-wrapper; `Rind.X86_64.VgAesModes` restates their contract. -/
-opaque low.x86_64.aes_cbc.vg_decrypt
-  : low.x86_64.aes.HwDecKey → Std.Array Std.U8 16#usize → Slice (Std.Array Std.U8 16#usize) →
-    low.x86_64.aes_cbc.Vg → Result (Slice (Std.Array Std.U8 16#usize))
 
 opaque low.x86_64.ghash_ssse3_x86_64.Ssse3Table.new
   : Std.Array Std.U8 16#usize → low.x86_64.cpu.HaveSsse3 → Result low.x86_64.ghash_ssse3_x86_64.Ssse3Table

@@ -45,9 +45,9 @@ verified-garbage's routines re-encoded for it ⚡.
 | Algorithm | x86_64 | no AVX2 | no AVX | no AES-NI | SSE2 |
 |---|---|---|---|---|---|
 | AES-GCM | BoringSSL ⚡ + HACL* ✓ + Graviola | aws-lc + rind | Graviola | aws-lc + rind |  |
-| AES block, AES-CTR | verified-garbage ✓ + Graviola + aws-lc ✓ (x86_64-unknown-linux-gnu only) | Graviola + aws-lc ✓ (x86_64-unknown-linux-gnu only) |  | aws-lc |  |
+| AES block, AES-CTR | Graviola + aws-lc ✓ (x86_64-unknown-linux-gnu only) |  |  | aws-lc |  |
 | AES-KW, AES-KWP | Graviola + rind |  |  | aws-lc + rind |  |
-| AES-CBC | verified-garbage ✓ + Graviola + aws-lc ✓ (x86_64-unknown-linux-gnu only) + rind | Graviola + aws-lc ✓ (x86_64-unknown-linux-gnu only) + rind |  | aws-lc + rind |  |
+| AES-CBC | Graviola + aws-lc ✓ (x86_64-unknown-linux-gnu only) + rind |  |  | aws-lc + rind |  |
 | ChaCha20 | verified-garbage ✓ + Graviola ✓ + HACL* ✓ | aws-lc ✓ (x86_64-unknown-linux-gnu only) + HACL* ✓ |  |  | HACL* ✓ |
 | ChaCha20 (header protection) | HACL* ✓ + rind |  |  |  |  |
 | ChaCha20-Poly1305, XChaCha20-Poly1305 | verified-garbage ✓ + HACL* ✓ (+ aws-lc ⚡ on Zen 4 below 800 bytes sealing, 512 opening) | aws-lc ⚡ |  | HACL* ✓ + aws-lc ⚡ + Graviola ⚡ | HACL* ✓ + aws-lc ⚡ + Graviola ⚡ |
@@ -1272,14 +1272,7 @@ Neither branches or indexes memory by a secret. Composed the same way,
 AES-GCM and AES-CTR measured 0.82-0.92x aws-lc's time; libcrux's portable
 AES-GCM measured 3-7x slower. With AES-NI and PCLMULQDQ, AES-CTR runs aws-lc's
 `aes_hw_ctr32_encrypt_blocks`, 1.1-2x faster than rind's by-8 intrinsics at
-every length, with or without AVX. With VAES, runs of 16 blocks or more run
-verified-garbage's `vg_aes_ctr_vaes`, and CBC decryption of 16 blocks or more
-its `vg_aes_cbc_decrypt_vaes`, or `vg_aes_cbc_decrypt_vaes_avx512` with
-AVX-512, under rind's expanded keys, which hold the cipher's round keys beside
-the inverse cipher's for it; on Sapphire Rapids they measured level with
-aws-lc's AES-NI routines to 1.3x as fast at 256 bytes and 1.4-2.2x from 512,
-and 5-40% slower below 256, where aws-lc's stay. A CTR run whose 32-bit counter wraps stays on aws-lc's, since
-VG's carries into the nonce.
+every length, with or without AVX.
 
 AES-GCM has a stitched by-8 AES-CTR and a by-8 GHASH, SSE-encoded on every
 CPU: VEX encoding measured no faster with AVX, and without it, as on Westmere

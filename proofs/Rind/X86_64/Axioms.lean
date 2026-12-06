@@ -114,9 +114,8 @@ the constant-time compares. None of these hypotheses states an axiom. ChaCha20's
 `apply_keystream` takes the hypothesis `LinuxBuild`, which no axiom states
 either, where `new` picks no VG routine and finds SSSE3, since rind's HOL Light
 proof of the SSSE3 routine covers the `x86_64-unknown-linux-gnu` build's object,
-not Apple's, and so, in `AesModesBuild`, do AES-CTR's and AES-CBC's
-theorems that run a mode, which also take there that the CPU checks picking
-pyca/verified-garbage's VAES routines return; `Rind.X86_64.ChaCha20Avx2` proves rind's two-block kernel
+not Apple's, and so, as `AesModesBuild`, do AES-CTR's and AES-CBC's
+theorems that run a mode; `Rind.X86_64.ChaCha20Avx2` proves rind's two-block kernel
 over `Rind.X86_64.Simd`'s models of the AVX2 intrinsics, and
 `Rind.X86_64.Keccak8Avx512` rind's eight-way Keccak-f, which SHA-3's and
 SHAKE's theorems take on AVX-512, over its models of the AVX-512 ones and
@@ -1732,11 +1731,7 @@ change to the trust base.
 #guard_msgs in
 #print axioms dec_key_new_mode_spec
 
-/-- info: 'rind.x86_64.aes_ctr_apply_spec' depends on axioms: [propext,
- Classical.choice,
- Quot.sound,
- aws_lc_ctr32_spec,
- vg_ctr32_spec] -/
+/-- info: 'rind.x86_64.aes_ctr_apply_spec' depends on axioms: [propext, Classical.choice, Quot.sound, hw_ctr32_spec] -/
 #guard_msgs in
 #print axioms aes_ctr_apply_spec
 
@@ -1744,11 +1739,7 @@ change to the trust base.
 #guard_msgs in
 #print axioms aes_cbc_encrypt_spec
 
-/-- info: 'rind.x86_64.aes_cbc_decrypt_spec' depends on axioms: [propext,
- Classical.choice,
- Quot.sound,
- aws_lc_decrypt_spec,
- vg_decrypt_spec] -/
+/-- info: 'rind.x86_64.aes_cbc_decrypt_spec' depends on axioms: [propext, Classical.choice, Quot.sound, hw_cbc_decrypt_spec] -/
 #guard_msgs in
 #print axioms aes_cbc_decrypt_spec
 
@@ -1756,11 +1747,7 @@ change to the trust base.
 #guard_msgs in
 #print axioms aes_ctr_new_spec
 
-/-- info: 'rind.x86_64.aes_ctr_apply_keystream_spec' depends on axioms: [propext,
- Classical.choice,
- Quot.sound,
- aws_lc_ctr32_spec,
- vg_ctr32_spec] -/
+/-- info: 'rind.x86_64.aes_ctr_apply_keystream_spec' depends on axioms: [propext, Classical.choice, Quot.sound, hw_ctr32_spec] -/
 #guard_msgs in
 #print axioms aes_ctr_apply_keystream_spec
 
@@ -1782,8 +1769,7 @@ change to the trust base.
 /-- info: 'rind.x86_64.aes_cbc_decrypt_blocks_spec' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- aws_lc_decrypt_spec,
- vg_decrypt_spec] -/
+ hw_cbc_decrypt_spec] -/
 #guard_msgs in
 #print axioms aes_cbc_decrypt_blocks_spec
 
@@ -1794,8 +1780,7 @@ change to the trust base.
 /-- info: 'rind.x86_64.aes_cbc_decrypting_key_decrypt_spec' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- aws_lc_decrypt_spec,
- vg_decrypt_spec] -/
+ hw_cbc_decrypt_spec] -/
 #guard_msgs in
 #print axioms aes_cbc_decrypting_key_decrypt_spec
 

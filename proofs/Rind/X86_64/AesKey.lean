@@ -783,18 +783,12 @@ theorem hw_encrypt_block (hk : low.x86_64.aes.HwKey) (alg : Algorithm) (kw : Lis
     simp only [low.x86_64.aes.AesKey.encrypt_block, low.x86_64.aes.HwKey.encrypt_block,
       low.x86_64.aes.AesKey256.encrypt_block, aes256_block_spec, hrk, aesEncrypt]
 
-/-- The inverse cipher's AES-NI round keys hold `KeyExpansionEIC`'s round keys
-for the AES key `kw` and `alg`, in reverse. -/
-def HwInvKeyIs (alg : Algorithm) (kw : List (BitVec 32)) : low.x86_64.aes.HwInvKey → Prop
+/-- The AES-NI decryption key holds `KeyExpansionEIC`'s round keys for the AES
+key `kw` and `alg`, in reverse. -/
+def HwDecKeyIs (alg : Algorithm) (kw : List (BitVec 32)) : low.x86_64.aes.HwDecKey → Prop
   | .Aes128 k => alg = .AES_128 ∧ k.round_keys.val.reverse = eqInvRoundKeys alg (keyToRoundKeys alg kw)
   | .Aes192 k => alg = .AES_192 ∧ k.round_keys.val.reverse = eqInvRoundKeys alg (keyToRoundKeys alg kw)
   | .Aes256 k => alg = .AES_256 ∧ k.round_keys.val.reverse = eqInvRoundKeys alg (keyToRoundKeys alg kw)
-
-/-- The AES-NI decryption key holds `KeyExpansionEIC`'s round keys for the AES
-key `kw` and `alg`, in reverse, and the cipher's round keys beside them, which
-pyca/verified-garbage's CBC decryption reads. -/
-def HwDecKeyIs (alg : Algorithm) (kw : List (BitVec 32)) (k : low.x86_64.aes.HwDecKey) : Prop :=
-  HwInvKeyIs alg kw k.inverse ∧ HwKeyIs alg kw k.forward
 
 /-- `AesDecKey::new` expands `KeyExpansionEIC`'s round keys for the key bytes,
 which `alg` sizes. -/
@@ -815,9 +809,8 @@ theorem dec_key_new_spec (h : RunsAesHw) (alg : Algorithm) (key : Slice U8) (hk 
     apply WP.spec_bind (invert_round_keys_spec .AES_128 rfl _)
     intro out hout
     rw [WP.spec_ok]
-    refine ⟨_, rfl, ⟨rfl, ?_⟩, rfl, ?_⟩
-    · rw [hout, x_post, Std.Array.from_val]
-    · rw [x_post, Std.Array.from_val]
+    refine ⟨_, rfl, rfl, ?_⟩
+    rw [hout, x_post, Std.Array.from_val]
   · have hl' : key.len = 24#usize := by simp [nk] at hl; scalar_tac
     have hv : key.len.val = 24 := by simp [nk] at hl; exact hl
     simp only [hhw, hss, bind_ok, hl', show ((24#usize : Usize) : Nat) = 24 from rfl,
@@ -828,9 +821,8 @@ theorem dec_key_new_spec (h : RunsAesHw) (alg : Algorithm) (key : Slice U8) (hk 
     apply WP.spec_bind (invert_round_keys_spec .AES_192 rfl _)
     intro out hout
     rw [WP.spec_ok]
-    refine ⟨_, rfl, ⟨rfl, ?_⟩, rfl, ?_⟩
-    · rw [hout, x_post, Std.Array.from_val]
-    · rw [x_post, Std.Array.from_val]
+    refine ⟨_, rfl, rfl, ?_⟩
+    rw [hout, x_post, Std.Array.from_val]
   · have hl' : key.len = 32#usize := by simp [nk] at hl; scalar_tac
     have hv : key.len.val = 32 := by simp [nk] at hl; exact hl
     simp only [hhw, hss, bind_ok, hl', show ((32#usize : Usize) : Nat) = 32 from rfl,
@@ -841,29 +833,25 @@ theorem dec_key_new_spec (h : RunsAesHw) (alg : Algorithm) (key : Slice U8) (hk 
     apply WP.spec_bind (invert_round_keys_spec .AES_256 rfl _)
     intro out hout
     rw [WP.spec_ok]
-    refine ⟨_, rfl, ⟨rfl, ?_⟩, rfl, ?_⟩
-    · rw [hout, x_post, Std.Array.from_val]
-    · rw [x_post, Std.Array.from_val]
+    refine ⟨_, rfl, rfl, ?_⟩
+    rw [hout, x_post, Std.Array.from_val]
 
 /-- `AesDecKey::decrypt_block` replaces the block with FIPS 197's decryption of it. -/
 theorem hw_decrypt_block_spec (hk : low.x86_64.aes.HwDecKey) (alg : Algorithm) (kw : List (BitVec 32))
     (h : HwDecKeyIs alg kw hk) (b : Std.Array U8 16#usize) :
     low.x86_64.aes.AesDecKey.decrypt_block (.Hw hk) b = ok (storeBytes (aesDecrypt alg kw (loadBytes b.val))) := by
-  obtain ⟨inverse, forward⟩ := hk
-  obtain ⟨h, -⟩ := h
-  change HwInvKeyIs alg kw inverse at h
-  cases inverse with
+  cases hk with
   | Aes128 k =>
     obtain ⟨rfl, hrk⟩ := h
-    simp only [low.x86_64.aes.AesDecKey.decrypt_block, low.x86_64.aes.HwInvKey.decrypt_block,
-      hw_decrypt_block_eq (N := 11#usize) .AES_128 rfl, hrk, aesDecrypt]
+    simp only [low.x86_64.aes.AesDecKey.decrypt_block, hw_decrypt_block_eq (N := 11#usize) .AES_128 rfl, hrk,
+      aesDecrypt]
   | Aes192 k =>
     obtain ⟨rfl, hrk⟩ := h
-    simp only [low.x86_64.aes.AesDecKey.decrypt_block, low.x86_64.aes.HwInvKey.decrypt_block,
-      hw_decrypt_block_eq (N := 13#usize) .AES_192 rfl, hrk, aesDecrypt]
+    simp only [low.x86_64.aes.AesDecKey.decrypt_block, hw_decrypt_block_eq (N := 13#usize) .AES_192 rfl, hrk,
+      aesDecrypt]
   | Aes256 k =>
     obtain ⟨rfl, hrk⟩ := h
-    simp only [low.x86_64.aes.AesDecKey.decrypt_block, low.x86_64.aes.HwInvKey.decrypt_block,
-      hw_decrypt_block_eq (N := 15#usize) .AES_256 rfl, hrk, aesDecrypt]
+    simp only [low.x86_64.aes.AesDecKey.decrypt_block, hw_decrypt_block_eq (N := 15#usize) .AES_256 rfl, hrk,
+      aesDecrypt]
 
 end rind.x86_64
