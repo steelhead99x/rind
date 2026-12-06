@@ -13,10 +13,9 @@
 # default provider's, so their stanzas run.
 #
 # The ML-KEM and ML-DSA data runs less each stanza that asks for what rind
-# refuses, which are counted: ML-KEM encapsulation from given randomness
-# (`Entropy`, OpenSSL's `ikme`); ML-DSA signing that is deterministic, from
+# refuses, which are counted: ML-DSA signing that is deterministic, from
 # given randomness, or from an external mu, or over a raw message encoding;
-# and a private key that fails to load, which rind loads as refused and fails
+# and a private or public key that fails to load, which rind loads as refused and fails
 # at each use instead, so that OpenSSL never runs it on the default provider. An ML-DSA key generated from its seed
 # keeps the stanza's check of its public key, not of its expanded private
 # key, which rind does not keep.
@@ -71,11 +70,10 @@ skipped=0
 for file in "$OPENSSL_EVP_TEST"/share/evp_test/evppkey_ml_*.txt; do
     awk '
     BEGIN { RS = ""; ORS = "\n\n" }
-    /(^|\n)Entropy = / { next }
     /Ctrl = (mu:1|message-encoding:0)/ { next }
     /Sign-Message = / && /Ctrl = (deterministic:1|hextest-entropy:)/ { next }
     /KeyGen = ML-DSA/ { gsub(/\nCtrlOut = hexpriv:[0-9A-Fa-f]*/, "") }
-    /Result = TEST_PARSE_PRIVATE_KEY_ERROR/ { next }
+    /Result = TEST_PARSE_(PRIVATE|PUBLIC)_KEY_ERROR/ { next }
     /Result = KEY_FROMDATA_ERROR/ && /Ctrl = hex(priv|seed):/ { next }
     { print }' "$file" >"$work/ml/${file##*/}"
     skipped=$((skipped + $(count "$file") - $(count "$work/ml/${file##*/}")))
