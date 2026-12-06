@@ -106,6 +106,16 @@ on = ["x86_64", "no AVX2", "no AVX"]
 quest = "/quest/m2/speed/amd-cbc-decrypt-32b.md"
 
 [[gap]]
-operations = ["rsa2048-pkcs1-sha256-verify", "rsa2048-pss-sha256-verify"]
+operations = ["sha1/64B"]
 on = ["amd-ryzen-7-255"]
-quest = "/quest/m2/speed/amd-ryzen-7-255-rsa2048-verify.md"
+quest = "/quest/m2/speed/amd-ryzen-9-3900x-sha1-64b.md"
+
+[[gap]]
+operations = ["oprf-ristretto255-blind"]
+on = ["amd-ryzen-7-255"]
+quest = "/quest/m2/speed/amd-ryzen-7-255-oprf-blind.md"
+
+[[gap]]
+operations = ["p384-ecdsa-sign"]
+on = ["amd-ryzen-7-255"]
+quest = "/quest/m2/speed/amd-ryzen-7-255-p384-sign.md"

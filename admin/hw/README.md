@@ -22,8 +22,17 @@ round counts only when the host stayed idle by `admin/bench-report`'s limit
 and the control (aws-lc-rs in the same process, or a second run of the base
 binary) moved at most 1.02. They run until 5 rounds count for every row, or
 stop after 12 and say the result is incomplete. `admin/hw/ab` runs the rounds
-and writes `ab.md`, the comment for the PR, beside the raw criterion
-estimates. It times criterion's bench binaries, so only revisions from before
-rind-bench moved to swole (kixel-ai/rind#1141); a later one's A/B is `swole
-bench <base>`, which `ab` does not run yet. Results go under `.tmp/hw/`, and the last lines printed are the
-next step.
+and writes `ab.md`, the comment for the PR, beside the raw times. A revision
+from before rind-bench moved to swole (kixel-ai/rind#1141), as the scripts
+above pin, is timed through its criterion bench binaries. A later one is a
+swole revision: `admin/hw/ab rounds --swole SWOLE --base REV` runs each
+variant's round as `swole bench REV` in that variant's clean checkout, on the
+benchmarks the filter matches, and with `--control-base` also requires REV's
+row, timed beside each variant, to stay within 1.02. Use the swole
+`flake.nix` pins (`<path>/bin/swole` from `nix build .#swole --no-link
+--print-out-paths`, which leaves no `result` link in a timed checkout, or
+`cargo install --locked --git https://github.com/kixel-ai/swole --rev <pin>
+cargo-swole`) and give each variant its own `CARGO_TARGET_DIR` with `--env`.
+Rows that need every logical CPU are refused, since the rounds pin one, and
+Graviola's are left out where the CPU lacks what Graviola requires. Results go under
+`.tmp/hw/`, and the last lines printed are the next step.

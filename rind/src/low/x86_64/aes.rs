@@ -82,6 +82,10 @@ impl low::generic::zeroise::Zeroable for AesKey {}
 
 /// An AES key that decrypts, on the path [`AesKey`] picks for the CPU.
 #[repr(u8)]
+#[expect(
+    clippy::large_enum_variant,
+    reason = "the AES-NI key holds both schedules in place: boxing them would allocate for every key"
+)]
 pub(crate) enum AesDecKey {
     Hw(HwDecKey),
     Vpaes(VpaesDecKey),
@@ -96,15 +100,27 @@ impl AesDecKey {
     )]
     pub(crate) fn new(key: &[u8]) -> Self {
         match (key.len(), HaveAesHardware::check(), HaveSsse3::check()) {
-            (16, Some(token), _) => Self::Hw(HwDecKey::Aes128(
-                AesKey128::new(key.try_into().unwrap(), token).inverse(),
-            )),
-            (24, Some(token), _) => Self::Hw(HwDecKey::Aes192(
-                AesKey192::new(key.try_into().unwrap(), token).inverse(),
-            )),
-            (32, Some(token), _) => Self::Hw(HwDecKey::Aes256(
-                AesKey256::new(key.try_into().unwrap(), token).inverse(),
-            )),
+            (16, Some(token), _) => {
+                let key = AesKey128::new(key.try_into().unwrap(), token);
+                Self::Hw(HwDecKey {
+                    inverse: HwInvKey::Aes128(key.inverse()),
+                    forward: HwKey::Aes128(key),
+                })
+            }
+            (24, Some(token), _) => {
+                let key = AesKey192::new(key.try_into().unwrap(), token);
+                Self::Hw(HwDecKey {
+                    inverse: HwInvKey::Aes192(key.inverse()),
+                    forward: HwKey::Aes192(key),
+                })
+            }
+            (32, Some(token), _) => {
+                let key = AesKey256::new(key.try_into().unwrap(), token);
+                Self::Hw(HwDecKey {
+                    inverse: HwInvKey::Aes256(key.inverse()),
+                    forward: HwKey::Aes256(key),
+                })
+            }
             (16 | 24 | 32, None, Some(token)) => Self::Vpaes(VpaesDecKey::new(key, token)),
             (16 | 24 | 32, None, None) => Self::Nohw(NohwKey::new(key)),
             _ => unreachable!("callers check the AES key length"),
@@ -113,12 +129,7 @@ impl AesDecKey {
 
     pub(crate) fn decrypt_block(&self, inout: &mut [u8; 16]) {
         match self {
-            // SAFETY: only a `HaveAesHardware` token builds the round keys.
-            Self::Hw(HwDecKey::Aes128(key)) => unsafe { hw_decrypt_block(&key.round_keys, inout) },
-            // SAFETY: as above.
-            Self::Hw(HwDecKey::Aes192(key)) => unsafe { hw_decrypt_block(&key.round_keys, inout) },
-            // SAFETY: as above.
-            Self::Hw(HwDecKey::Aes256(key)) => unsafe { hw_decrypt_block(&key.round_keys, inout) },
+            Self::Hw(key) => key.inverse.decrypt_block(inout),
             Self::Vpaes(key) => key.decrypt_block(inout),
             Self::Nohw(key) => key.decrypt_block(inout),
         }
@@ -133,17 +144,36 @@ impl Drop for AesDecKey {
 
 impl low::generic::zeroise::Zeroable for AesDecKey {}
 
+/// An AES-NI key that decrypts, which only a `HaveAesHardware` token
+/// builds: the inverse cipher's round keys for aws-lc's routines and single
+/// blocks, and the encryption round keys, from which pyca/verified-garbage's
+/// VAES CBC decryption derives its own.
+pub(crate) struct HwDecKey {
+    pub(crate) inverse: HwInvKey,
+    pub(crate) forward: HwKey,
+}
+
 /// AES-NI round keys for the equivalent inverse cipher, FIPS 197 section
-/// 5.3.5, which only a `HaveAesHardware` token builds: the encryption round
-/// keys reversed, all but the outer two through InvMixColumns, laid out as
-/// aws-lc's `aes_hw_set_decrypt_key` writes them.
-pub(crate) enum HwDecKey {
+/// 5.3.5: the encryption round keys reversed, all but the outer two through
+/// InvMixColumns, laid out as aws-lc's `aes_hw_set_decrypt_key` writes them.
+pub(crate) enum HwInvKey {
     Aes128(AesKey128),
     Aes192(AesKey192),
     Aes256(AesKey256),
 }
 
-impl HwDecKey {
+impl HwInvKey {
+    fn decrypt_block(&self, inout: &mut [u8; 16]) {
+        match self {
+            // SAFETY: only a `HaveAesHardware` token builds the round keys.
+            Self::Aes128(key) => unsafe { hw_decrypt_block(&key.round_keys, inout) },
+            // SAFETY: as above.
+            Self::Aes192(key) => unsafe { hw_decrypt_block(&key.round_keys, inout) },
+            // SAFETY: as above.
+            Self::Aes256(key) => unsafe { hw_decrypt_block(&key.round_keys, inout) },
+        }
+    }
+
     /// This key as BoringSSL's `AES_KEY`, for its CBC decryption.
     pub(crate) fn as_aes_key(&self) -> *const u8 {
         match self {
@@ -208,6 +238,18 @@ impl HwKey {
             Self::Aes192(a192) => (a192 as *const AesKey192).cast(),
             Self::Aes256(a256) => (a256 as *const AesKey256).cast(),
         }
+    }
+
+    /// This key as pyca/verified-garbage's AES routines take it: the FIPS 197
+    /// key schedule, which the `AES_KEY` layout holds from byte 0 in 240
+    /// readable bytes, and its rounds, 10, 12, or 14.
+    pub(crate) fn vg_schedule(&self) -> (*const [u8; 240], usize) {
+        let rounds = match self {
+            Self::Aes128(_) => 10,
+            Self::Aes192(_) => 12,
+            Self::Aes256(_) => 14,
+        };
+        (self.as_aes_key().cast(), rounds)
     }
 
     #[target_feature(enable = "avx512f")]
@@ -310,7 +352,7 @@ impl AesKey128 {
         unsafe { aes128_block(&self.round_keys, block) }
     }
 
-    /// The inverse cipher's key, as [`HwDecKey`] holds it.
+    /// The inverse cipher's key, as [`HwInvKey`] holds it.
     fn inverse(&self) -> Self {
         Self {
             // SAFETY: only a `HaveAesHardware` token builds `self`.
@@ -349,7 +391,7 @@ impl AesKey192 {
         unsafe { aes_block(&self.round_keys, block) }
     }
 
-    /// The inverse cipher's key, as [`HwDecKey`] holds it.
+    /// The inverse cipher's key, as [`HwInvKey`] holds it.
     fn inverse(&self) -> Self {
         Self {
             // SAFETY: only a `HaveAesHardware` token builds `self`.
@@ -400,7 +442,7 @@ impl AesKey256 {
         unsafe { aes256_block(&self.round_keys, block) }
     }
 
-    /// The inverse cipher's key, as [`HwDecKey`] holds it.
+    /// The inverse cipher's key, as [`HwInvKey`] holds it.
     fn inverse(&self) -> Self {
         Self {
             // SAFETY: only a `HaveAesHardware` token builds `self`.

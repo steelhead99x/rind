@@ -1625,6 +1625,11 @@ if [[ -n $only && $only != lean ]]; then
     exit 0
 fi
 
+# `vg-print` and `Rind.X86_64.VgP256Ct` import VG's P-256 code, whose two
+# generated tables Git ignores; write them before the translate-only exit, so
+# every Lean build after it, `lake build` by hand included, finds them.
+admin/import-vg-models --tables
+
 # Each hand model quotes the Rust it models. Fail if that Rust has changed, so
 # the model is reviewed with every change to it: print the first item each line
 # starts, from that line to the closing one at its indentation, or to the `;`
@@ -2656,11 +2661,13 @@ extract x86_64 X86_64 "${hashes[@]}" "${assembly[@]}" \
     --start-from crate::low::x86_64::aes::AesDecKey::decrypt_block \
     --include crate::low::generic::ctr \
     --include crate::low::x86_64::aes_ctr \
-    --opaque crate::low::x86_64::aes_ctr::hw_ctr32 \
+    --opaque crate::low::x86_64::aes_ctr::aws_lc_ctr32 \
+    --opaque crate::low::x86_64::aes_ctr::vg_ctr32 \
     --opaque crate::low::x86_64::aes_ctr::aes_hw_ctr32_encrypt_blocks \
     --include crate::low::x86_64::aes_cbc \
     --opaque crate::low::x86_64::aes_cbc::hw_encrypt \
-    --opaque crate::low::x86_64::aes_cbc::hw_decrypt \
+    --opaque crate::low::x86_64::aes_cbc::aws_lc_decrypt \
+    --opaque crate::low::x86_64::aes_cbc::vg_decrypt \
     --opaque crate::low::x86_64::aes_cbc::hw_cbc \
     --opaque crate::low::x86_64::aes_cbc::aes_hw_cbc_encrypt \
     --opaque crate::low::x86_64::aes::HwKey::round_keys_512 \
@@ -3003,7 +3010,8 @@ sed 's/X86_64/Aarch64/g; s/x86_64/aarch64/g
 # `MlKemLayout.lean` gives its routines and their NTT-domain layout; aarch64's
 # copies drop what only x86_64's translation needs, between `-- BEGIN x86_64`
 # and `-- END x86_64`.
-for file in MlKemPoly MlKemPke MlKemEncrypt MlKemSample MlKemKeygen MlKemKem MlKemDecapKey MlKemApi; do
+for file in MlKemPoly MlKemPke MlKemEncrypt MlKemSample MlKemKeygen MlKemKem MlKemDecapKey MlKemApi MlKemVgSpec \
+    MlKemVgEncaps; do
     sed '/-- BEGIN x86_64/,/-- END x86_64/d; s/X86_64/Aarch64/g; s/x86_64/aarch64/g' \
         "proofs/Rind/X86_64/$file.lean" >"proofs/Rind/Aarch64/$file.lean"
 done

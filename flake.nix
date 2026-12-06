@@ -621,12 +621,20 @@
             unset cargo_bin
           '';
 
+          # `nix develop` points `$out` at `<checkout>/outputs/out`, and
+          # stdenv's setup then links every binary with an RPATH under it,
+          # which no shell installs anything into. That checkout path moves a
+          # benchmark binary's layout, so Valgrind's counts would differ
+          # between two checkouts; NIX_NO_SELF_RPATH drops it.
           mkDevShell =
             args:
             pkgs.mkShell (
               args
               // {
                 shellHook = dev-cargo-path + (args.shellHook or "");
+                env = (args.env or { }) // {
+                  NIX_NO_SELF_RPATH = "1";
+                };
               }
             );
 

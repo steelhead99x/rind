@@ -209,6 +209,11 @@ module versions '^(rind-[^/]+/Cargo\.toml$|sh/adapter-versions\.sh$)' \
 # mark, and an adapter's one that names it (sh/semver.sh).
 module semver '^(rind[^/]*/(src/|Cargo\.toml$)|sh/semver\.sh$)' \
     tools='cargo cargo-semver-checks jq' pr
+# The release check against crates.io's last release on each line
+# (sh/semver-release.sh), against a fixture index and archives, and the
+# parity-fix check it runs (admin/adapter-api --removed), on local crates.
+module semverrelease '^(sh/(test-)?semver-release\.sh|admin/adapter-api(-test)?)$' \
+    tools='cargo cargo-semver-checks curl jq python3 sha256sum tar' check
 # Each adapter's API against its upstream's, which reaches rind only through a
 # lockfile change, as read by the flake's rustdoc. rind-object-store and
 # rind-rand-core have none to copy, and the RustCrypto trait adapters check
@@ -232,7 +237,8 @@ module compat '^(COMPATIBILITY\.md$|admin/x86-cpus?(/|$))' \
 # the verified-code table, and the gap decisions, which link the quests that
 # close them. Its reproduction command names flake.nix's pinned toolchain.
 # admin/apple-bytes's policy test runs here, since it reads that table.
-module bench '^(BENCHMARKS\.md$|README\.md$|benchmarks/|admin/(bench-report|apple-bytes(-test)?$|hw/ab$)|quest/|flake\.nix$)' \
+# admin/hw/ab's swole-rounds test rides along, as the other benchmark tooling's.
+module bench '^(BENCHMARKS\.md$|README\.md$|benchmarks/|admin/(bench-report|apple-bytes(-test)?$|hw/ab(-test)?$)|quest/|flake\.nix$)' \
     tools='python3' check
 # The landing page, on a diff to its own code, the shell and CI setup it builds
 # in, or a repository file site/inputs.txt lists, which it reads or links with
@@ -854,6 +860,10 @@ step() {
                 run sh/semver.sh "$merge_base"
             fi
             ;;
+        check:semverrelease)
+            run bash sh/test-semver-release.sh
+            run python3 admin/adapter-api-test
+            ;;
         check:adapters) run python3 admin/adapter-api ;;
         check:quest) run quest check ;;
         check:license) run bash admin/scan-license ;;
@@ -871,6 +881,7 @@ step() {
         check:bench)
             run python3 admin/bench-report-test
             run python3 admin/apple-bytes-test
+            run python3 admin/hw/ab-test
             run python3 admin/bench-report render --check
             ;;
         # Each fixture is its own workspace and resolves its own lockfile.
@@ -903,6 +914,7 @@ step() {
             files 'sh/*.sh' 'admin/hw/*.sh'
             run xargs -0 shellcheck <"$listed"
             run bash sh/test-dispatch.sh
+            run bash sh/test-armv7-tiers.sh
             ;;
         check:toolchain) run sh/toolchain.sh --self-test ;;
         check:nix)
