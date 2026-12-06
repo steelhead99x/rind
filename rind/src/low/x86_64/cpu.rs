@@ -174,7 +174,7 @@ pub(crate) struct HaveAvx512ForAesGcm(());
 
 impl HaveAvx512ForAesGcm {
     pub(crate) fn check() -> Option<Self> {
-        match has(AES_GCM_BASE | AVX512F | AVX512BW | AVX512VL | VPCLMULQDQ | VAES) {
+        match has(AVX512_AES_GCM) {
             true => Some(Self(())),
             false => None,
         }
@@ -188,12 +188,7 @@ impl HaveAvx512ForAesGcm {
     /// pyca/verified-garbage's AVX-512 AES-GCM, which runs on every CPU this
     /// token is for, whether or not it is faster there.
     pub(crate) fn vg_anywhere(self) -> HaveAvx512ForVgAesGcm {
-        const {
-            assert!(
-                (AES_GCM_BASE | AVX512F | AVX512BW | AVX512VL | VPCLMULQDQ | VAES) & VG_AES_GCM
-                    == VG_AES_GCM
-            )
-        };
+        const { assert!(AVX512_AES_GCM & VG_AES_GCM == VG_AES_GCM) };
         HaveAvx512ForVgAesGcm(())
     }
 }
@@ -204,6 +199,11 @@ impl HaveAvx512ForAesGcm {
 /// needs a subset.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct HaveAvx512ForVgAesGcm(());
+
+/// What `HaveAvx512ForAesGcm` checks: the AVX-512 kernels' ISA, and BMI2
+/// for the `bzhi` their structured update loops run. VG's AVX-512 AES-GCM
+/// needs no BMI2, but takes this token anyway.
+const AVX512_AES_GCM: u32 = AES_GCM_BASE | BMI2 | AVX512F | AVX512BW | AVX512VL | VPCLMULQDQ | VAES;
 
 const VG_AES_GCM: u32 =
     SSSE3 | PCLMULQDQ | AVX | AVX2 | AVX512F | AVX512BW | VAES | VPCLMULQDQ | AES;
@@ -1008,6 +1008,23 @@ pub(crate) fn missing_cpu_feature() -> Option<&'static str> {
 mod tests {
     use super::*;
     use crate::low::abi::call;
+
+    /// The AVX-512 AES-GCM kernels run `bzhi`, so their token needs BMI2,
+    /// and a CPU without it falls to the next tier.
+    #[test]
+    fn avx512_aes_gcm_needs_bmi2_for_bzhi() {
+        for kernel in [
+            include_str!("aes_gcm_vaes/aes_gcm_enc_update_vaes_avx512.linux.s"),
+            include_str!("aes_gcm_vaes/aes_gcm_dec_update_vaes_avx512.linux.s"),
+        ] {
+            assert!(kernel.contains("bzhi"));
+        }
+        assert_eq!(AVX512_AES_GCM & BMI2, BMI2);
+        let without = AVX512_AES_GCM & !BMI2;
+        assert_ne!(without & AVX512_AES_GCM, AVX512_AES_GCM);
+        // VG's kernels run no BMI2, and stay reachable from the token.
+        assert_eq!(VG_AES_GCM & BMI2, 0);
+    }
 
     #[test]
     fn abi() {
