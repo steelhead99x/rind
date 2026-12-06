@@ -22,7 +22,7 @@ The `public-aarch32` runner group must admit `release-checks.yml` and the suites
 
 - The flake sets `CARGO_TARGET_*_RUNNER=qemu-arm` for 32-bit ARM targets on `aarch64-linux` (`canExecute`), so the Pi legs unset it, as `sh/armv7-tiers.sh`'s `native` prefix does.
 - armv6 and armv6-softfloat build rind's portable backend, which reads no ARM CPU features and no `RIND_CPU_DISABLE_*`, so the Pi's extra features change no rind path. `QEMU_CPU=arm1176` also traps any instruction newer than ARMv6 the compiler or a dependency emits, which the Pi can't: the batches' qemu runs keep that trap.
-- armv7's `cortex_a15` tier (NEON without the crypto extension) runs under `qemu-arm` on every host today (`sh/armv7-tiers.sh`). The release checks' Pi leg turns on the opt-in native mode [armv7-native-a15](/quest/m0/release-checks/armv7-native-a15.md) adds; the batches keep `QEMU_CPU=cortex-a15`, where an extension instruction faults.
+- armv7's `cortex_a15` tier (NEON without the crypto extension) runs under `qemu-arm` unless `RIND_ARMV7_NATIVE_A15=1` runs it natively with the extension denied (`sh/armv7-tiers.sh`). The release checks' Pi leg sets it; the batches leave it unset and keep `QEMU_CPU=cortex-a15`, where an extension instruction faults.
 
 Outside this quest's scope, noted so nothing waits on it by mistake: kixel-ai/dotfiles' `pi.md` also lists `bench`'s `native (armv7-unknown-linux-gnueabihf)` rows and `coverage`'s armv7 `measure` row, which are signal, while its runner group admits only release-check workflows at `refs/heads/main`. They stay on hosted runners unless dotfiles widens the group.
 
@@ -34,5 +34,4 @@ Verify: because `release-checks.yml` calls protected-branch workflow copies (`@m
 
 ## Required
 
-- [armv7-native-a15](/quest/m0/release-checks/armv7-native-a15.md) - the Cortex-A15 tier's opt-in native mode
 - [release-gate](/quest/m0/release-checks/release-gate.md) - creates `release-checks.yml`
