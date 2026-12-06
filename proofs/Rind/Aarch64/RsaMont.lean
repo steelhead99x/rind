@@ -60,10 +60,16 @@ def MontArgs (x y m : List U64) (n0 : U64) : Prop :=
     wordsNat m % 2 = 1 ∧ (wordsNat m * n0.val + 1) % 2 ^ 64 = 0 ∧
     wordsNat x < wordsNat m ∧ wordsNat y < wordsNat m
 
-/-- On the Linux build, rind's Montgomery multiplication and squaring at
-width `k` return their results. -/
+/-- The core multiplies wide, so `mont_mul` and `mont_sqr` run `mul_mont` at
+16 and 32 words too: on the narrow cores (Cortex-A72, Cortex-A76, Neoverse N1)
+they run s2n-bignum's Karatsuba products there, which this proof does not
+cover. -/
+def WideMultiplier : Prop := low.aarch64.cpu.wide_multiplier = ok true
+
+/-- On the Linux build and a wide core, rind's Montgomery multiplication and
+squaring at width `k` return their results. -/
 def MontProducts (k : Nat) : Prop :=
-  LinuxBuild →
+  LinuxBuild → WideMultiplier →
     (∀ z x y m : Slice U64, ∀ n0 : U64, m.length = k → z.length = k → MontArgs x.val y.val m.val n0 →
       low.aarch64.mont.mont_mul z x y m n0 ⦃ r => MontResult x.val y.val m.val r.val ⦄) ∧
     (∀ z x m : Slice U64, ∀ n0 : U64, m.length = k → z.length = k → MontArgs x.val x.val m.val n0 →
@@ -108,30 +114,34 @@ theorem mont_result_of {x y m r : List U64} {n0 : U64} (hargs : MontArgs x y m n
 
 /-- `mont_mul` returns the Montgomery product: `mul_mont` from two words, which
 `MontArgs` gives. -/
-theorem mont_mul_spec (z x y m : Slice U64) (n0 : U64) (hlinux : LinuxBuild)
+theorem mont_mul_spec (z x y m : Slice U64) (n0 : U64) (hlinux : LinuxBuild) (hwide : WideMultiplier)
     (hz : z.length = m.length) (hargs : MontArgs x.val y.val m.val n0) :
     low.aarch64.mont.mont_mul z x y m n0 ⦃ r => MontResult x.val y.val m.val r.val ⦄ := by
   obtain ⟨hx, hy, hk2, -⟩ := id hargs
+  have hw : low.aarch64.cpu.wide_multiplier = ok true := hwide
   unfold low.aarch64.mont.mont_mul
-  step*
+  simp only [hw, bind_ok, ↓reduceIte]
+  split <;> step* <;>
   exact mont_result_of hargs (by simpa [Slice.length, hz] using r_post)
     (by simpa [Slice.length, hz] using r_post1)
 
 /-- `mont_sqr` returns the Montgomery square. -/
-theorem mont_sqr_spec (z x m : Slice U64) (n0 : U64) (hlinux : LinuxBuild)
+theorem mont_sqr_spec (z x m : Slice U64) (n0 : U64) (hlinux : LinuxBuild) (hwide : WideMultiplier)
     (hz : z.length = m.length) (hargs : MontArgs x.val x.val m.val n0) :
     low.aarch64.mont.mont_sqr z x m n0 ⦃ r => MontResult x.val x.val m.val r.val ⦄ := by
   obtain ⟨hx, -, hk2, -⟩ := id hargs
+  have hw : low.aarch64.cpu.wide_multiplier = ok true := hwide
   unfold low.aarch64.mont.mont_sqr
-  step*
+  simp only [hw, bind_ok, ↓reduceIte]
+  split <;> step* <;>
   exact mont_result_of hargs (by simpa [Slice.length, hz] using r_post)
     (by simpa [Slice.length, hz] using r_post1)
 
-/-- On aarch64 Linux, rind's Montgomery multiplication and squaring satisfy
-`MontProducts` for inputs meeting `MontArgs`. -/
+/-- On aarch64 Linux, on a wide core, rind's Montgomery multiplication and
+squaring satisfy `MontProducts` for inputs meeting `MontArgs`. -/
 theorem mont_products (k : Nat) : MontProducts k :=
-  fun hlinux =>
-    ⟨fun z x y m n0 hm hz hargs => mont_mul_spec z x y m n0 hlinux (by rw [hm, hz]) hargs,
-      fun z x m n0 hm hz hargs => mont_sqr_spec z x m n0 hlinux (by rw [hm, hz]) hargs⟩
+  fun hlinux hwide =>
+    ⟨fun z x y m n0 hm hz hargs => mont_mul_spec z x y m n0 hlinux hwide (by rw [hm, hz]) hargs,
+      fun z x m n0 hm hz hargs => mont_sqr_spec z x m n0 hlinux hwide (by rw [hm, hz]) hargs⟩
 
 end rind.aarch64

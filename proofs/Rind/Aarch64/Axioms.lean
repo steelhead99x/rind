@@ -62,7 +62,6 @@ public import Rind.Aarch64.VgChaCha20Poly1305Ct
 public import Rind.Aarch64.VgAesGcm
 public import Rind.Aarch64.XWing
 public import Rind.Aarch64.Sha256x4
-public import Rind.Aarch64.MlKemEncaps
 public import Rind.Aarch64.MlKemVgEncaps
 @[expose] public section
 open rind.aarch64

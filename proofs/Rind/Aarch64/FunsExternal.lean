@@ -548,6 +548,24 @@ opaque low.aarch64.mont.mul_mont
   Slice Std.U64 → Slice Std.U64 → Slice Std.U64 → Slice Std.U64 →
     Std.U64 → Result (Slice Std.U64)
 
+/-! Whether the core multiplies wide, from `MIDR_EL1`, and the fork's
+Karatsuba products at 16 and 32 words, which `mont_mul` and `mont_sqr` run on
+the narrow cores; `Rind.Aarch64.RsaMont` covers only the wide ones. -/
+
+opaque low.aarch64.cpu.wide_multiplier : Result Bool
+
+opaque low.aarch64.mont.karatsuba_mul
+  : Slice Std.U64 → Slice Std.U64 → Slice Std.U64 → Slice Std.U64 → Std.U64 → Result (Slice Std.U64)
+
+opaque low.aarch64.mont.karatsuba_mul_32
+  : Slice Std.U64 → Slice Std.U64 → Slice Std.U64 → Slice Std.U64 → Std.U64 → Result (Slice Std.U64)
+
+opaque low.aarch64.mont.karatsuba_sqr
+  : Slice Std.U64 → Slice Std.U64 → Slice Std.U64 → Std.U64 → Result (Slice Std.U64)
+
+opaque low.aarch64.mont.karatsuba_sqr_32
+  : Slice Std.U64 → Slice Std.U64 → Slice Std.U64 → Std.U64 → Result (Slice Std.U64)
+
 /-! P-384's s2n-bignum routines, its table select, and `bignum_mux`. -/
 
 opaque low.aarch64.bignum_add_p384.bignum_add_p384
