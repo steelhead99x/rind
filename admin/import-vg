@@ -55,6 +55,11 @@ ROOTS = {
         "vg_aes_gcm_prepare_vpclmul_avx512",
         "vg_aes_gcm_seal_prepared_vaes_vpclmul_avx512",
         "vg_aes_gcm_open_prepared_vaes_vpclmul_avx512",
+        # AES-CTR with AVX2 and VAES, and AES-CBC decryption with them and
+        # with AVX-512 and VAES, under rind's expanded key.
+        "vg_aes_ctr_vaes",
+        "vg_aes_cbc_decrypt_vaes",
+        "vg_aes_cbc_decrypt_vaes_avx512",
         # ML-KEM-768's encapsulation key check and encapsulation, by key or
         # with its hash, on every CPU; key generation and decapsulation
         # with AVX-512.
