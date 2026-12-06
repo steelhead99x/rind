@@ -187,6 +187,7 @@ fn main() {
         println!("cargo::rustc-cfg=rind_esp32s3");
         if env::var("CARGO_CFG_TARGET_OS").is_ok_and(|os| os == "espidf")
             && env::var_os("CARGO_FEATURE_ESP32S3_SHA512_HARDWARE").is_some()
+            && env::var_os("CARGO_CFG_RIND_FIPS").is_none()
         {
             println!("cargo::rustc-cfg=rind_esp32s3_sha512_hardware");
         }
