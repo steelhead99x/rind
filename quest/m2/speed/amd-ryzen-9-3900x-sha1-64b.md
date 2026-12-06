@@ -17,7 +17,7 @@ Profile rind's SHA-NI short-message path against RustCrypto at 64 bytes on this 
 ## Hosts
 
 - linux - the diagnostic run was on Oracle Linux Ryzen 9 3900X
-- amd-ryzen-7-255 - Zen 4, the official host with the same gap
+- linux - the official `amd-ryzen-7-255` host (Zen 4, Oracle Linux) has the same gap
 
 ## Related
 

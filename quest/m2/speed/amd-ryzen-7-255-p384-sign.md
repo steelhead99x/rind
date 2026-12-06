@@ -12,4 +12,4 @@ Key generation, which is a fixed-base multiplication, takes the same time in bot
 
 ## Hosts
 
-- amd-ryzen-7-255 - Zen 4, the official host whose data shows the gap
+- linux - the official `amd-ryzen-7-255` host (Zen 4, Oracle Linux) whose data shows the gap
