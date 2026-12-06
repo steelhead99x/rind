@@ -2891,7 +2891,8 @@ transliterates it:
   states: refused unless `pkcs1Components` or `spkiComponents` decodes the
   DER, then refused only if the modulus N and exponent E it holds fail
   `KeyOk` or E takes more than eight bytes, and otherwise the key (N, E), of
-  1017 to 8192 bits, as `ecLoadDer` states EC keys' loading above;
+  1017 to 8192 bits with E below 2^33, as `ecLoadDer` states EC keys' loading
+  above;
   `rsa_signature_new_spec` and `rsa_signature_from_spki_spec` state the key
   alone;
 - `rsa_signature_from_components_spec`: the same for a key

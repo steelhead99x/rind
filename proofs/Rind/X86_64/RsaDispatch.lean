@@ -487,18 +487,19 @@ theorem bind_eq_ok {α β : Type} {m : Result α} {k : α → Result β} {y : β
     rw [bind_div, WP.spec_div] at this; exact this.elim
 
 /-- A public key `PublicKey::from_key` returns holds the key it was given,
-which for a loaded `(N, E)` key has a modulus of 1017 to 8192 bits. -/
-theorem from_key_ok {key : high.rsa.VerifyingKey} {N E : Nat} (hk : KeyLoaded key N E)
+which for a loaded `(N, E)` key, `E` below `2^33`, has a modulus of 1017 to
+8192 bits. -/
+theorem from_key_ok {key : high.rsa.VerifyingKey} {N E : Nat} (hk : KeyLoaded key N E ∧ E < 2 ^ 33)
     {pk : high.signature.rsa.PublicKey}
     (hpk : high.signature.rsa.PublicKey.from_key key = ok (.Ok pk)) :
-    KeyLoaded pk.key N E ∧ 1017 ≤ N.size ∧ N.size ≤ 8192 := by
+    KeyLoaded pk.key N E ∧ 1017 ≤ N.size ∧ N.size ≤ 8192 ∧ E < 2 ^ 33 := by
   unfold high.signature.rsa.PublicKey.from_key at hpk
   simp only [ok.injEq, core.result.Result.Ok.injEq] at hpk
   subst hpk
-  have hmin := hk.1.2.2.2.2.2.2.2.1
-  have hmax := hk.1.2.2.2.2.2.2.2.2.1
-  rw [hk.2.1] at hmin hmax
-  exact ⟨hk, hmin, hmax⟩
+  have hmin := hk.1.1.2.2.2.2.2.2.2.1
+  have hmax := hk.1.1.2.2.2.2.2.2.2.2.1
+  rw [hk.1.2.1] at hmin hmax
+  exact ⟨hk.1, hmin, hmax, hk.2⟩
 
 /-- `pkcs1_components` returns the modulus and exponent of the PKCS#1
 `RSAPublicKey` DER it decodes. -/
@@ -527,12 +528,12 @@ theorem spki_components_ok {der n e : Slice U8} (h : high.rsa.spki_components de
   exact hs
 
 /-- `PublicKey::new`: a key it returns is the `(N, E)` key of 1017 to 8192
-bits whose modulus and exponent `der` holds as PKCS#1 DER, which
-`pkcs1Components` decodes. -/
+bits, `E` below `2^33`, whose modulus and exponent `der` holds as PKCS#1 DER,
+which `pkcs1Components` decodes. -/
 theorem rsa_signature_new_spec (h : Runs) (hheld : low.entry.Entry.assert_held = ok ()) (der : Slice U8)
     (pk : high.signature.rsa.PublicKey) (hpk : high.signature.rsa.PublicKey.new der = ok (.Ok pk)) :
     ∃ n e, rind.der.pkcs1Components der.val = some (n, e) ∧ KeyLoaded pk.key (beNat n) (beNat e) ∧
-      1017 ≤ (beNat n).size ∧ (beNat n).size ≤ 8192 := by
+      1017 ≤ (beNat n).size ∧ (beNat n).size ≤ 8192 ∧ beNat e < 2 ^ 33 := by
   unfold high.signature.rsa.PublicKey.new high.rsa.VerifyingKey.from_pkcs1_der at hpk
   obtain ⟨r, hr, hk⟩ := bind_eq_ok hpk
   obtain ⟨_, -, hr⟩ := bind_eq_ok hr
@@ -552,12 +553,12 @@ theorem rsa_signature_new_spec (h : Runs) (hheld : low.entry.Entry.assert_held =
     simp at hk
 
 /-- `PublicKey::from_spki`: a key it returns is the `(N, E)` key of 1017 to
-8192 bits whose modulus and exponent `der` holds as RSA
+8192 bits, `E` below `2^33`, whose modulus and exponent `der` holds as RSA
 `SubjectPublicKeyInfo` DER, which `spkiComponents` decodes. -/
 theorem rsa_signature_from_spki_spec (h : Runs) (hheld : low.entry.Entry.assert_held = ok ()) (der : Slice U8)
     (pk : high.signature.rsa.PublicKey) (hpk : high.signature.rsa.PublicKey.from_spki der = ok (.Ok pk)) :
     ∃ n e, rind.der.spkiComponents der.val = some (n, e) ∧ KeyLoaded pk.key (beNat n) (beNat e) ∧
-      1017 ≤ (beNat n).size ∧ (beNat n).size ≤ 8192 := by
+      1017 ≤ (beNat n).size ∧ (beNat n).size ≤ 8192 ∧ beNat e < 2 ^ 33 := by
   unfold high.signature.rsa.PublicKey.from_spki high.rsa.VerifyingKey.from_spki_der at hpk
   obtain ⟨r, hr, hk⟩ := bind_eq_ok hpk
   obtain ⟨_, -, hr⟩ := bind_eq_ok hr
@@ -576,7 +577,8 @@ theorem rsa_signature_from_spki_spec (h : Runs) (hheld : low.entry.Entry.assert_
 /-- What `PublicKey::new` or `PublicKey::from_spki` returns for `der`, whose
 modulus and exponent `decode` reads: refused if it does not decode; otherwise
 refused only when the exponent takes more than eight bytes or the numbers
-fail `KeyOk`, and else the `(n, e)` key, of 1017 to 8192 bits, as
+fail `KeyOk`, and else the `(n, e)` key, of 1017 to 8192 bits with `e` below
+`2^33`, as
 `KeyLoad.lean`'s `ecLoadDer` states EC keys' loading. -/
 def rsaLoadDer (decode : List U8 → Option (List U8 × List U8)) (der : List U8)
     (r : core.result.Result high.signature.rsa.PublicKey error.Error) : Prop :=
@@ -584,7 +586,8 @@ def rsaLoadDer (decode : List U8 → Option (List U8 × List U8)) (der : List U8
   | none => ∃ e, r = .Err e
   | some (n, e) =>
     match r with
-    | .Ok pk => KeyLoaded pk.key (beNat n) (beNat e) ∧ 1017 ≤ (beNat n).size ∧ (beNat n).size ≤ 8192
+    | .Ok pk => KeyLoaded pk.key (beNat n) (beNat e) ∧ 1017 ≤ (beNat n).size ∧ (beNat n).size ≤ 8192 ∧
+        beNat e < 2 ^ 33
     | .Err _ => ¬ (e.length ≤ 8 ∧ KeyOk (beNat n) (beNat e))
 
 /-- The loaders' common tail: `from_unsigned` of a decoded pair, then
@@ -600,10 +603,10 @@ theorem load_from_components (h : Runs) (hheld : low.entry.Entry.assert_held = o
   step with from_unsigned_spec h hheld n e as ⟨r, hr⟩
   rcases r with key | err
   · simp only [high.signature.rsa.PublicKey.from_key, WP.spec_ok, rsaLoadDer, hd]
-    have hmin := hr.1.2.2.2.2.2.2.2.1
-    have hmax := hr.1.2.2.2.2.2.2.2.2.1
-    rw [hr.2.1] at hmin hmax
-    exact ⟨hr, hmin, hmax⟩
+    have hmin := hr.1.1.2.2.2.2.2.2.2.1
+    have hmax := hr.1.1.2.2.2.2.2.2.2.2.1
+    rw [hr.1.2.1] at hmin hmax
+    exact ⟨hr.1, hmin, hmax, hr.2⟩
   · simp only [WP.spec_ok, rsaLoadDer, hd]
     exact hr
 
@@ -645,11 +648,12 @@ theorem rsa_signature_new_load_spec (h : Runs) (hheld : low.entry.Entry.assert_h
 
 /-- `PublicKey::from_components(&PublicKeyComponents { n, e })`: a key it
 returns has the modulus and exponent `n` and `e` encode, of 1017 to 8192
-bits. -/
+bits, `e` below `2^33`. -/
 theorem rsa_signature_from_components_spec (h : Runs) (hheld : low.entry.Entry.assert_held = ok ())
     (n e : Slice U8) (pk : high.signature.rsa.PublicKey)
     (hpk : high.signature.rsa.PublicKey.from_components n e = ok (.Ok pk)) :
-    KeyLoaded pk.key (beNat n.val) (beNat e.val) ∧ 1017 ≤ (beNat n.val).size ∧ (beNat n.val).size ≤ 8192 := by
+    KeyLoaded pk.key (beNat n.val) (beNat e.val) ∧ 1017 ≤ (beNat n.val).size ∧ (beNat n.val).size ≤ 8192 ∧
+      beNat e.val < 2 ^ 33 := by
   unfold high.signature.rsa.PublicKey.from_components at hpk
   obtain ⟨r, hr, hk⟩ := bind_eq_ok hpk
   have hs := from_components_spec h hheld n e

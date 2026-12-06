@@ -1248,10 +1248,11 @@ def KeyLoaded (key : mid.rsa_pub.RsaPublicKey) (N E : Nat) : Prop :=
     key.nInt.used.val = (N.size + 63) / 64
 
 /-- `RsaPublicKey::new` loads the key its big-endian modulus `n` and its
-exponent encode, or refuses them when `KeyOk` fails. -/
+exponent encode, whose exponent is below `2^33`, or refuses them when `KeyOk`
+fails. -/
 theorem rsa_public_key_new_spec (hrun : Runs) (h : low.entry.Entry.assert_held = ok ()) (n : Slice U8) (e : U64) :
     mid.rsa_pub.RsaPublicKey.new n e ⦃ r => match r with
-      | .Ok key => KeyLoaded key (beNat n.val) e.val ∧ key.e = e
+      | .Ok key => KeyLoaded key (beNat n.val) e.val ∧ key.e = e ∧ e.val < 2 ^ 33
       | .Err _ => ¬ KeyOk (beNat n.val) e.val ⦄ := by
   unfold mid.rsa_pub.RsaPublicKey.new
   simp only [h, bind_ok]
@@ -1427,7 +1428,7 @@ theorem rsa_public_key_new_spec (hrun : Runs) (h : low.entry.Entry.assert_held =
   have h := s4_post1 hodd3
   rw [hs2l, hs4, wordsNat_cons, wordsNat_nil, hs3] at h
   have hn0 : (N * i10.val + 1) % 2 ^ 64 = 0 := by simpa [Nat.add_mod, Nat.mul_mod] using h
-  refine ⟨?_, hNv, rfl, hW⟩
+  refine ⟨⟨?_, hNv, rfl, hW⟩, he33⟩
   unfold PubKeyInv
   dsimp only
   rw [hNv]
@@ -1501,11 +1502,11 @@ theorem public_exponent_spec (e : Slice U8) :
     exact ⟨fun _ => ⟨v, rfl, hv⟩, fun h => by scalar_tac⟩
 
 /-- `VerifyingKey::from_unsigned` loads the key its big-endian modulus and
-exponent encode, or refuses them when `KeyOk` fails or the exponent takes
-more than eight bytes. -/
+exponent encode, whose exponent is below `2^33`, or refuses them when `KeyOk`
+fails or the exponent takes more than eight bytes. -/
 theorem from_unsigned_spec (h : Runs) (hheld : low.entry.Entry.assert_held = ok ()) (n e : Slice U8) :
     high.rsa.VerifyingKey.from_unsigned n e ⦃ r => match r with
-      | .Ok key => KeyLoaded key (beNat n.val) (beNat e.val)
+      | .Ok key => KeyLoaded key (beNat n.val) (beNat e.val) ∧ beNat e.val < 2 ^ 33
       | .Err _ => ¬ (e.length ≤ 8 ∧ KeyOk (beNat n.val) (beNat e.val)) ⦄ := by
   unfold high.rsa.VerifyingKey.from_unsigned
   step with public_exponent_spec e as ⟨r2, hr2a, hr2b⟩
@@ -1514,9 +1515,9 @@ theorem from_unsigned_spec (h : Runs) (hheld : low.entry.Entry.assert_held = ok 
     simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
     step with rsa_public_key_new_spec h hheld n v as ⟨r3, hr3⟩
     split at hr3
-    · obtain ⟨hk, -⟩ := hr3
+    · obtain ⟨hk, -, h33⟩ := hr3
       simp only [bind_ok, WP.spec_ok]
-      rw [← hv]; exact hk
+      rw [← hv]; exact ⟨hk, h33⟩
     · simp only [bind_ok, core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
         core.convert.FromSame.from]
       simp only [bind_tc_ok, WP.spec_ok]
@@ -1533,7 +1534,7 @@ theorem from_unsigned_spec (h : Runs) (hheld : low.entry.Entry.assert_held = ok 
 component, and otherwise loads them as `from_unsigned` does. -/
 theorem from_components_spec (h : Runs) (hheld : low.entry.Entry.assert_held = ok ()) (n e : Slice U8) :
     high.rsa.VerifyingKey.from_components n e ⦃ r => match r with
-      | .Ok key => KeyLoaded key (beNat n.val) (beNat e.val)
+      | .Ok key => KeyLoaded key (beNat n.val) (beNat e.val) ∧ beNat e.val < 2 ^ 33
       | .Err _ => ¬ (n.val.head? ≠ some 0#u8 ∧ e.val.head? ≠ some 0#u8 ∧ KeyOk (beNat n.val) (beNat e.val)) ⦄ := by
   unfold high.rsa.VerifyingKey.from_components
   step with new_public_spec h

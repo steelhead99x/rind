@@ -2047,7 +2047,7 @@ theorem rsa_private_key_new_spec (hrun : Runs) (h : low.entry.Entry.assert_held 
     simp [core.result.Result.Insts.CoreOpsTry.branch,
       core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WP.spec_ok]
   | Ok val =>
-  obtain ⟨⟨hpub, hvn, -, hvnu⟩, hve⟩ := hr
+  obtain ⟨⟨hpub, hvn, -, hvnu⟩, hve, -⟩ := hr
   rw [hNb] at hvn hvnu
   simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, secret_from, secret_deref]
   have hP2 : 2 ≤ P := Nat.lt_size.mp (show 1 < P.size by omega)
