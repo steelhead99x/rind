@@ -1,6 +1,9 @@
 // Written for Graviola by Joe Birr-Pixton, 2024.
 // SPDX-License-Identifier: Apache-2.0 OR ISC OR MIT-0
 
+#[cfg(rind_esp32s3_sha512_hardware)]
+pub(crate) mod esp32s3_sha512;
+
 /// Calls an `extern` assembly routine, through `abi`'s trampoline in tests,
 /// which checks it preserves what its ABI says it must.
 #[cfg(test)]

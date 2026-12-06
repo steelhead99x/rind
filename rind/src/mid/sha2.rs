@@ -8,6 +8,9 @@
 
 use crate::low::{Blockwise, Entry, UpdateBlocks, pad, split_tail};
 
+#[cfg(rind_esp32s3_sha512_hardware)]
+pub(crate) mod esp32s3;
+
 /// SHA256's chaining value after a whole number of blocks.
 ///
 /// Finishing needs no buffer, so a one-shot hash, or HMAC from its keyed

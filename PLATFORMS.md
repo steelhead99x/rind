@@ -247,6 +247,15 @@ them. Builds for `x86_64` macOS are untested.
   `cfg`'d out. The check compiles the empty programs. A name inside that
   `cfg` is not typechecked. None of these targets runs a test or a
   constant-time check.
+  On `xtensa-esp32s3-espidf`, `esp32s3-sha512-hardware` opts
+  `rind::digest::SHA512` into the ESP-IDF 5.5 SHA peripheral driver.
+  The Xtensa workflow also checks the library with this feature enabled.
+  The application must link ESP-IDF with hardware SHA enabled. Call the
+  digest API from a task that can block on the SDK lock, outside critical
+  sections and interrupt handlers.
+  Active digests save their state between calls so they can share the
+  engine with mbedTLS. Keyed operations and the FIPS module keep their
+  software paths.
   RSA and the NIST curves run on 64-bit limbs on 64-bit targets and on
   `wasm32` built with `-C target-feature=+wide-arithmetic` (stable from Rust
   1.101), whose 128-bit products take one or two multiply instructions, and

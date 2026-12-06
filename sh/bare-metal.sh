@@ -159,6 +159,7 @@ if [[ ${1:-} == xtensa ]]; then
         lint "$target" -Zbuild-std=core,alloc
     done
     check_lib xtensa-esp32s3-espidf -Zbuild-std=std,panic_abort
+    check_lib xtensa-esp32s3-espidf -Zbuild-std=std,panic_abort --features esp32s3-sha512-hardware
     # Every bench is an empty program on Xtensa. ring and OpenSSL have no
     # Xtensa port, and swole's harness is not checked there, so those paths
     # are `cfg`'d out. This check compiles the empty

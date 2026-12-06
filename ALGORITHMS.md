@@ -246,6 +246,9 @@ with portable Rust in place of the assembly armv7 runs regardless.
   0.033 of HACL*'s time, whose unrolled body, about 47 KiB in 32-bit
   codegen, missed that cache. [`proofs/`](proofs/README.md) proves it in
   Lean against FIPS 180-4.
+- ESP32-S3 with ESP-IDF: `esp32s3-sha512-hardware` selects the SDK's SHA
+  peripheral driver for `rind::digest::SHA512`. The software compression
+  proofs do not cover the driver or the peripheral.
 - portable, ESP32-S3: 32-bit SHA-512 is that same rolled loop, in ordinary
   flash text with `K` in flash `.rodata`. The `esp32s3-sha512-unrolled`
   feature selects rind's unrolled body in `generic::sha512_esp32s3`
