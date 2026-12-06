@@ -86,11 +86,8 @@ high/hkdf::Salt::new delegates to hmac::Key::new, which enter
 high/hmac::Algorithm::tag_len accessor returns what the value holds
 high/hmac::Context::update delegates to update, which enter
 high/hmac::Key::algorithm public computes on public parameters only
-high/hpke::PrivateKey::from_scalar delegates to agreement::PrivateKey::from_scalar, which enter
-high/hpke::PrivateKey::generate delegates to agreement::PrivateKey::generate, which enter
 high/hpke::PrivateKey::kem accessor returns the KEM
 high/hpke::PrivateKey::public_key accessor returns what the value holds
-high/hpke::PrivateKey::to_scalar delegates to to_scalar, which enter
 high/hpke::PublicKey::kem accessor returns what the value holds
 high/hpke::PublicKey::new delegates to agreement::PublicKey::new, which enter
 high/hpke::Recipient::export delegates to export, which enter

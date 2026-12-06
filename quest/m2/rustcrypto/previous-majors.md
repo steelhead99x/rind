@@ -28,7 +28,7 @@ On the branch (the work this quest leaves):
 
 - Port `rind-signature`'s multipart and `SigningKey::verify` changes (steelhead99x/rind#454) to the branch once they land on `main`: the inherent Ed25519 `verify`, the fallible join for Ed25519 and RSA, and ECDSA's streaming through `rind::digest::Context` and `sign_digest`/`verify_digest`. ML-DSA's streaming uses rind 0.5's `signer`/`verifier`, which the branch's rind 0.4.0 lacks, so there ML-DSA takes the fallible join instead.
 
-The root `README.md`'s adapter row marks each line "(not yet published)" on its own. [publish](/quest/m2/rustcrypto/publish.md) deletes the current majors' marker when they are out, and once all three previous-major versions are on crates.io, a PR to `main` deletes the previous majors' (the release PR lands on `rustcrypto-prev`, so it cannot).
+The root `README.md`'s adapter row marks the previous majors "(not yet published)". Once all three previous-major versions are on crates.io, a PR to `main` deletes that marker (the release PR lands on `rustcrypto-prev`, so it cannot).
 
 Each crate's first version (0.11.0, 0.6.0, 3.0.0) was published by hand from `main`, which created the crate names; 0.10.0, 0.5.0, and 2.0.0 are then new versions of existing crates, which trusted publishing can create.
 
