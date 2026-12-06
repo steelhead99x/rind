@@ -229,6 +229,28 @@ impl HaveVaesAvx2ForAesGcm {
     }
 }
 
+/// Proof that the CPU has AVX, SSSE3, AES-NI, AVX2, and VAES, which
+/// pyca/verified-garbage's AES-CTR on 256-bit vectors needs.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct HaveVaesForVgAesCtr(());
+
+impl HaveVaesForVgAesCtr {
+    pub(crate) fn check() -> Option<Self> {
+        has(AVX | SSSE3 | AES | AVX2 | VAES).then_some(Self(()))
+    }
+}
+
+/// Proof that the CPU has AVX, AES-NI, AVX2, and VAES, which rind's AES-CBC
+/// decryption on 256-bit vectors needs.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct HaveVaesForAesCbc(());
+
+impl HaveVaesForAesCbc {
+    pub(crate) fn check() -> Option<Self> {
+        has(AVX | AES | AVX2 | VAES).then_some(Self(()))
+    }
+}
+
 /// Proof that the CPU has AVX and MOVBE, with AES-NI and PCLMULQDQ, which
 /// Vale's AES-GCM uses.
 #[derive(Clone, Copy, Debug)]
@@ -287,6 +309,7 @@ std::thread_local! {
 /// in a test `admin/ct-binsec` runs: it sets `RIND_CT_BINSEC` and stubs VG's
 /// AVX-512 routines, so none runs on a CPU without AVX-512 F, BW, and VL.
 #[cfg(test)]
+#[cfg_attr(coverage_nightly, coverage(off))]
 pub(crate) fn force_avx512_for_vg_mlkem() {
     assert!(
         std::env::var_os("RIND_CT_BINSEC").is_some(),

@@ -1,4 +1,6 @@
-import Rind.X86_64.MlDsaSign
+module
+public import Rind.X86_64.MlDsaSign
+@[expose] public section
 
 /-!
 # ML-DSA signing on x86_64, against FIPS 204

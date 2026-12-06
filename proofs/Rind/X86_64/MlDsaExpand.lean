@@ -1,5 +1,7 @@
-import Rind.X86_64.MlDsaBall
-import Rind.MlDsaSample
+module
+public import Rind.X86_64.MlDsaBall
+public import Rind.MlDsaSample
+@[expose] public section
 
 /-!
 # ML-DSA's `ExpandA` on x86_64

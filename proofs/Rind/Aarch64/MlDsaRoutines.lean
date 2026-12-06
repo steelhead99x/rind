@@ -1,10 +1,12 @@
-import Rind.Aarch64.Funs
-import Rind.Aarch64.MlKemCoding
-import Rind.Aarch64.MlDsaTables
-import Rind.MlDsaRounding
-import Rind.MlKemPacking
-import Rind.S2nMlDsa
-import Rind.Spec
+module
+public import Rind.Aarch64.Funs
+public import Rind.Aarch64.MlKemCoding
+public import Rind.Aarch64.MlDsaTables
+public import Rind.MlDsaRounding
+public import Rind.MlKemPacking
+public import Rind.S2nMlDsa
+public import Rind.Spec
+@[expose] public section
 
 /-!
 # NEON ML-DSA routines

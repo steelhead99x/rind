@@ -1,5 +1,7 @@
-import Rind.X86_64.Sha
-import Rind.X86_64.HmacDispatch
+module
+public import Rind.X86_64.Sha
+public import Rind.X86_64.HmacDispatch
+@[expose] public section
 open Aeneas Aeneas.Std Result rind.spec
 
 /-!

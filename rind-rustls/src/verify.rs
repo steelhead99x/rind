@@ -260,7 +260,6 @@ mod tests {
     use rind::ml_dsa::KeyPair as MlDsaKeyPair;
     use rind::rand;
     use rind::rsa::KeyPair as RsaKeyPair;
-    use rustls::SignatureScheme;
     #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
     use wasm_bindgen_test::wasm_bindgen_test as test;
 
@@ -416,6 +415,8 @@ mod tests {
     #[cfg(not(target_family = "wasm"))]
     #[test]
     fn test_ml_dsa_verify_matches_aws_lc_rs() {
+        use rustls::SignatureScheme;
+
         fn check<P: ml_dsa::ParameterSet>(
             ours: &dyn SignatureVerificationAlgorithm,
             theirs: &dyn SignatureVerificationAlgorithm,

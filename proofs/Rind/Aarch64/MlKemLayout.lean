@@ -1,5 +1,7 @@
-import Rind.Aarch64.MlKemRoutines
-import Rind.Aarch64.MlKemGeneric
+module
+public import Rind.Aarch64.MlKemRoutines
+public import Rind.Aarch64.MlKemGeneric
+@[expose] public section
 open Aeneas Aeneas.Std Result rind.spec Spec Spec.MLKEM rind.spec.mlkem rind.spec.s2n
 
 /-!
@@ -29,10 +31,6 @@ their check, which aarch64 takes from the generic backend, finds no token. -/
 def NoVgKeyPair : Prop := low.generic.mlkem768_vg.KeyPair.check = ok none
 
 theorem noVgKeyPair : NoVgKeyPair := rfl
-
-/-- The ranks whose matrix `sample_ntt` samples four polynomials at a time,
-which its proof covers: every rank, since aarch64 has no eight-way sampler. -/
-def SampleRank (k : ℕ) : Prop := k = 2 ∨ k = 3 ∨ k = 4
 
 /-- The NTT-domain coefficient memory slot `p` holds: FIPS 203's own order. -/
 def lay (p : ℕ) : ℕ := p
@@ -73,9 +71,11 @@ theorem add_get (f g : Polynomial) (p : ℕ) (hp : p < 256) : (f + g)[p]! = f[p]
   show (Vector.zipWith (· + ·) f g)[p] = _
   simp
 
-/-- The scalar product of three polynomials' NTTs, as FIPS 203 sums it. -/
-def dot3 (X Y : ℕ → Polynomial) : Polynomial :=
-  MultiplyNTTs (X 0) (Y 0) + MultiplyNTTs (X 1) (Y 1) + MultiplyNTTs (X 2) (Y 2)
+/-- The scalar product of `n` polynomials' NTTs, as FIPS 203 sums it. -/
+def dot : ℕ → (ℕ → Polynomial) → (ℕ → Polynomial) → Polynomial
+  | 0, _, _ => Polynomial.zero
+  | 1, X, Y => MultiplyNTTs (X 0) (Y 0)
+  | n + 2, X, Y => dot (n + 1) X Y + MultiplyNTTs (X (n + 1)) (Y (n + 1))
 
 /-- The 12-bit decoding of 384 bytes. -/
 abbrev decode12 (b : Std.Array U8 384#usize) : Polynomial :=
@@ -100,16 +100,44 @@ theorem poly_mulcache_spec (_ : Simd) (x : MlkemMulCache) (a : MlkemPoly)
     low.aarch64.mlkem.mlkem_mulcache_compute x a ⦃ r => CacheHolds r.val F ⦄ :=
   mlkem_mulcache_compute_spec x a F h
 
-/-- `mlkem_basemul_k3` is the scalar product of three pairs of polynomials in
+/-- `mlkem_basemul_k2` is the scalar product of two pairs of polynomials in
 the NTT domain, `MultiplyNTTs` summed, times `2 ^ -16`: each first factor's
 coefficients at most `2 ^ 12` in magnitude, and each second factor's mulcache
 beside it. -/
+theorem poly_basemul2_spec (_ : Simd) (r : MlkemPoly)
+    (a b : Std.Array MlkemPoly 2#usize) (bt : Std.Array MlkemMulCache 2#usize)
+    (X Y : ℕ → Polynomial) (ha : ∀ k < 2, ∀ i < 256, |((a.val[k]!).val[i]!).val| ≤ 4096)
+    (hX : ∀ k < 2, NCongr (a.val[k]!).val (X k)) (hY : ∀ k < 2, NCongr (b.val[k]!).val (Y k))
+    (hT : ∀ k < 2, CacheHolds (bt.val[k]!).val (Y k)) :
+    low.aarch64.mlkem_basemul_k2.mlkem_basemul_k2 r a b bt ⦃ r' => NMont r'.val (dot 2 X Y) ⦄ := by
+  have hx : ∀ k < 2, poly (coeff (a.val[k]!).val) = X k := fun k hk =>
+    poly_coeff _ _ fun p hp => hX k hk p hp
+  have hy : ∀ k < 2, poly (coeff (b.val[k]!).val) = Y k := fun k hk =>
+    poly_coeff _ _ fun p hp => hY k hk p hp
+  have hc : ∀ k < 2, ∀ i < 128, ((coeff (bt.val[k]!).val i : ℤ) : Zq) =
+      ((mulcache (coeff (b.val[k]!).val) i : ℤ) : Zq) := fun k hk i hi => by
+    rw [mulcache_eq _ _ hi, hy k hk]
+    exact hT k hk i hi
+  apply WP.spec_mono (mlkem_basemul_k2_axiom r a b bt ha)
+  intro r' hr' p hp
+  have hx0 := hx 0 (by omega)
+  have hx1 := hx 1 (by omega)
+  have hy0 := hy 0 (by omega)
+  have hy1 := hy 1 (by omega)
+  change _ = (dot 2 X Y)[p]!
+  rw [dot, dot, add_get _ _ _ hp]
+  obtain ⟨i, hi, rfl | rfl⟩ : ∃ i < 128, p = 2 * i ∨ p = 2 * i + 1 := ⟨p / 2, by omega, by omega⟩
+  · rw [cast_of_modEq (hr' i hi).1, basemul2Even_eq _ _ _ _ _ _ i hi (hc 0 (by omega) i hi)
+      (hc 1 (by omega) i hi), hx0, hx1, hy0, hy1]
+  · rw [cast_of_modEq (hr' i hi).2, basemul2Odd_eq _ _ _ _ i hi, hx0, hx1, hy0, hy1]
+
+/-- `mlkem_basemul_k3`, of three pairs, as `poly_basemul2_spec` states. -/
 theorem poly_basemul3_spec (_ : Simd) (r : MlkemPoly)
     (a b : Std.Array MlkemPoly 3#usize) (bt : Std.Array MlkemMulCache 3#usize)
     (X Y : ℕ → Polynomial) (ha : ∀ k < 3, ∀ i < 256, |((a.val[k]!).val[i]!).val| ≤ 4096)
     (hX : ∀ k < 3, NCongr (a.val[k]!).val (X k)) (hY : ∀ k < 3, NCongr (b.val[k]!).val (Y k))
     (hT : ∀ k < 3, CacheHolds (bt.val[k]!).val (Y k)) :
-    low.aarch64.mlkem_basemul_k3.mlkem_basemul_k3 r a b bt ⦃ r' => NMont r'.val (dot3 X Y) ⦄ := by
+    low.aarch64.mlkem_basemul_k3.mlkem_basemul_k3 r a b bt ⦃ r' => NMont r'.val (dot 3 X Y) ⦄ := by
   have hx : ∀ k < 3, poly (coeff (a.val[k]!).val) = X k := fun k hk =>
     poly_coeff _ _ fun p hp => hX k hk p hp
   have hy : ∀ k < 3, poly (coeff (b.val[k]!).val) = Y k := fun k hk =>
@@ -126,12 +154,46 @@ theorem poly_basemul3_spec (_ : Simd) (r : MlkemPoly)
   have hy0 := hy 0 (by omega)
   have hy1 := hy 1 (by omega)
   have hy2 := hy 2 (by omega)
-  change _ = (dot3 X Y)[p]!
-  rw [dot3, add_get _ _ _ hp, add_get _ _ _ hp]
+  change _ = (dot 3 X Y)[p]!
+  rw [dot, dot, dot, add_get _ _ _ hp, add_get _ _ _ hp]
   obtain ⟨i, hi, rfl | rfl⟩ : ∃ i < 128, p = 2 * i ∨ p = 2 * i + 1 := ⟨p / 2, by omega, by omega⟩
   · rw [cast_of_modEq (hr' i hi).1, basemul3Even_eq _ _ _ _ _ _ _ _ _ i hi (hc 0 (by omega) i hi)
       (hc 1 (by omega) i hi) (hc 2 (by omega) i hi), hx0, hx1, hx2, hy0, hy1, hy2]
   · rw [cast_of_modEq (hr' i hi).2, basemul3Odd_eq _ _ _ _ _ _ i hi, hx0, hx1, hx2, hy0, hy1, hy2]
+
+/-- `mlkem_basemul_k4`, of four pairs, as `poly_basemul2_spec` states. -/
+theorem poly_basemul4_spec (_ : Simd) (r : MlkemPoly)
+    (a b : Std.Array MlkemPoly 4#usize) (bt : Std.Array MlkemMulCache 4#usize)
+    (X Y : ℕ → Polynomial) (ha : ∀ k < 4, ∀ i < 256, |((a.val[k]!).val[i]!).val| ≤ 4096)
+    (hX : ∀ k < 4, NCongr (a.val[k]!).val (X k)) (hY : ∀ k < 4, NCongr (b.val[k]!).val (Y k))
+    (hT : ∀ k < 4, CacheHolds (bt.val[k]!).val (Y k)) :
+    low.aarch64.mlkem_basemul_k4.mlkem_basemul_k4 r a b bt ⦃ r' => NMont r'.val (dot 4 X Y) ⦄ := by
+  have hx : ∀ k < 4, poly (coeff (a.val[k]!).val) = X k := fun k hk =>
+    poly_coeff _ _ fun p hp => hX k hk p hp
+  have hy : ∀ k < 4, poly (coeff (b.val[k]!).val) = Y k := fun k hk =>
+    poly_coeff _ _ fun p hp => hY k hk p hp
+  have hc : ∀ k < 4, ∀ i < 128, ((coeff (bt.val[k]!).val i : ℤ) : Zq) =
+      ((mulcache (coeff (b.val[k]!).val) i : ℤ) : Zq) := fun k hk i hi => by
+    rw [mulcache_eq _ _ hi, hy k hk]
+    exact hT k hk i hi
+  apply WP.spec_mono (mlkem_basemul_k4_axiom r a b bt ha)
+  intro r' hr' p hp
+  have hx0 := hx 0 (by omega)
+  have hx1 := hx 1 (by omega)
+  have hx2 := hx 2 (by omega)
+  have hx3 := hx 3 (by omega)
+  have hy0 := hy 0 (by omega)
+  have hy1 := hy 1 (by omega)
+  have hy2 := hy 2 (by omega)
+  have hy3 := hy 3 (by omega)
+  change _ = (dot 4 X Y)[p]!
+  rw [dot, dot, dot, dot, add_get _ _ _ hp, add_get _ _ _ hp, add_get _ _ _ hp]
+  obtain ⟨i, hi, rfl | rfl⟩ : ∃ i < 128, p = 2 * i ∨ p = 2 * i + 1 := ⟨p / 2, by omega, by omega⟩
+  · rw [cast_of_modEq (hr' i hi).1, basemul4Even_eq _ _ _ _ _ _ _ _ _ _ _ _ i hi (hc 0 (by omega) i hi)
+      (hc 1 (by omega) i hi) (hc 2 (by omega) i hi) (hc 3 (by omega) i hi), hx0, hx1, hx2, hx3, hy0, hy1,
+      hy2, hy3]
+  · rw [cast_of_modEq (hr' i hi).2, basemul4Odd_eq _ _ _ _ _ _ _ _ i hi, hx0, hx1, hx2, hx3, hy0, hy1, hy2,
+      hy3]
 
 /-- `mlkem_reduce` reduces each coefficient into `[0, q)`, keeping it modulo `q`. -/
 theorem poly_reduce_spec (_ : Simd) (a : MlkemPoly) :
@@ -177,6 +239,18 @@ theorem poly_compress_d4_spec (_ : Simd) (r : Std.Array U8 128#usize) (a : Mlkem
     low.aarch64.mlkem.mlkem_compress_d4 r a ⦃ r' =>
       toVec (32 * 4) r'.val r'.property = ByteEncode 4 (Polynomial.Compress 4 F) ⦄ :=
   mlkem_compress_d4_spec r a F h
+
+theorem poly_compress_d11_spec (_ : Simd) (r : Std.Array U8 352#usize) (a : MlkemPoly)
+    (F : Polynomial) (h : Holds 0 3328 256 a.val F) :
+    low.aarch64.mlkem.mlkem_compress_d11 r a ⦃ r' =>
+      toVec (32 * 11) r'.val r'.property = ByteEncode 11 (Polynomial.Compress 11 F) ⦄ :=
+  mlkem_compress_d11_spec r a F h
+
+theorem poly_compress_d5_spec (_ : Simd) (r : Std.Array U8 160#usize) (a : MlkemPoly)
+    (F : Polynomial) (h : Holds 0 3328 256 a.val F) :
+    low.aarch64.mlkem.mlkem_compress_d5 r a ⦃ r' =>
+      toVec (32 * 5) r'.val r'.property = ByteEncode 5 (Polynomial.Compress 5 F) ⦄ :=
+  mlkem_compress_d5_spec r a F h
 
 /-- Rejection sampling of a whole number of 24-byte blocks: it returns how
 many coefficients it kept and writes them. -/

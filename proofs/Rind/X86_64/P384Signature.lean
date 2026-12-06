@@ -1,6 +1,8 @@
-import Rind.X86_64.P384KeyCheck
-import Rind.X86_64.P256Signature
-import Rind.X86_64.Sha512
+module
+public import Rind.X86_64.P384KeyCheck
+public import Rind.X86_64.P256Signature
+public import Rind.X86_64.Sha512
+@[expose] public section
 open Aeneas Aeneas.Std Result rind.spec
 
 /-!

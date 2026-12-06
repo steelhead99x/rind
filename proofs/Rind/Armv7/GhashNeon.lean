@@ -1,5 +1,7 @@
-import Rind.Armv7.AesGcm
-import Rind.S2nGcm
+module
+public import Rind.Armv7.AesGcm
+public import Rind.S2nGcm
+@[expose] public section
 open Aeneas Aeneas.Std Result rind.vale rind.s2n Polynomial
 
 /-!

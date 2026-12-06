@@ -1,5 +1,7 @@
-import Rind.Aarch64.AesGcmShort
-import Rind.Aarch64.AesKey
+module
+public import Rind.Aarch64.AesGcmShort
+public import Rind.Aarch64.AesKey
+@[expose] public section
 open Aeneas Aeneas.Std Result rind.vale rind.simd Polynomial
 
 /-!

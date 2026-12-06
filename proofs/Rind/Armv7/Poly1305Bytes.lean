@@ -1,5 +1,7 @@
-import Rind.Armv7.Poly1305Loops
-import Rind.Bytes
+module
+public import Rind.Armv7.Poly1305Loops
+public import Rind.Bytes
+@[expose] public section
 
 open Aeneas Aeneas.Std Result
 
@@ -30,7 +32,7 @@ reads the first four bytes of its slice in little-endian order. -/
 abbrev Words := U32 × U32 × U32 × U32 × U32
 
 /-- A round of the carry chain, including the reduction of 2^130 to 5. -/
-private def carryWords : Words → Words
+def carryWords : Words → Words
   | (a, b, c, d, e) =>
     let b' := b.bv + (a.bv >>> 26)
     let c' := c.bv + (b' >>> 26)
@@ -39,7 +41,7 @@ private def carryWords : Words → Words
     (⟨(a.bv &&& (0x3ffffff : BitVec 32)) + (5 : BitVec 32)*(e' >>> 26)⟩, ⟨b' &&& (0x3ffffff : BitVec 32)⟩,
      ⟨c' &&& (0x3ffffff : BitVec 32)⟩, ⟨d' &&& (0x3ffffff : BitVec 32)⟩, ⟨e' &&& (0x3ffffff : BitVec 32)⟩)
 
-private def carryFrom (i : I32) : Words → Result Words
+def carryFrom (i : I32) : Words → Result Words
   | (a, b, c, d, e) => freeze_loop { start := i, «end» := 3#i32 } a b c d e
 
 private theorem carries (x : Words) :
@@ -74,7 +76,7 @@ private theorem carries (x : Words) :
 def digits : Words → Limbs
   | (a,b,c,d,e) => ⟨a.val, b.val, c.val, d.val, e.val⟩
 
-private def loose (x : Limbs) : Prop :=
+def loose (x : Limbs) : Prop :=
   x.a < 2^28 ∧ x.b < 2^28 ∧ x.c < 2^28 ∧ x.d < 2^28 ∧ x.e < 2^28
 
 private theorem mask_val (a : BitVec 32) : (a &&& (0x3ffffff : BitVec 32)).toNat = a.toNat % 2^26 := by
@@ -118,7 +120,7 @@ theorem freeze_carries (a b c d e : U32)
   rw [carryWords_digits _ (by rw [h2,h1]; exact carry_loose (carry_loose h)), h2,h1]
   rfl
 
-private def selectWords : Words → Words
+def selectWords : Words → Words
   | (a,b,c,d,e) =>
     let mask : BitVec 32 := 0x3ffffff
     let y₀ := a.bv + 5
@@ -249,7 +251,7 @@ theorem freeze_spec (r : Fe1305x2) (h : loose (digits (evenWords r))) :
   rw [select_value _ norm, h3]
   exact (x.carry.carry.carry_mod.trans (x.carry.carry_mod.trans x.carry_mod))
 
-private def outputWords : Words → U32 × U32 × U32 × U32
+def outputWords : Words → U32 × U32 × U32 × U32
   | (a,b,c,d,e) =>
     let b' := b.bv + (a.bv >>> 26)
     let c' := c.bv + (b' >>> 26)
@@ -261,7 +263,7 @@ private def outputWords : Words → U32 × U32 × U32 × U32
      ⟨((c' &&& mask) >>> 12) + ((d' &&& mask) <<< 14)⟩,
      ⟨((d' &&& mask) >>> 18) + (e' <<< 8)⟩)
 
-private def outputBytes (x : Words) : List U8 :=
+def outputBytes (x : Words) : List U8 :=
   let (a,b,c,d) := outputWords x
   (core.num.U32.to_le_bytes a).val ++ (core.num.U32.to_le_bytes b).val ++
     (core.num.U32.to_le_bytes c).val ++ (core.num.U32.to_le_bytes d).val
@@ -362,7 +364,7 @@ theorem tag_bytes (r : Std.Array U8 16#usize) (x : Fe1305x2) (hx : loose (digits
   rw [pack, ← packWide_val]
   rfl
 
-private def paddedBytes (b : List U8) :=
+def paddedBytes (b : List U8) :=
   (b ++ [1#u8]) ++ List.replicate (16-b.length) 0#u8
 
 open rind.spec.poly1305 in
@@ -396,7 +398,7 @@ theorem loaded_word (s : Slice U8) (t : List U8) (i : Nat)
   rw [len] at h
   exact (Nat.mod_eq_of_lt h).symm
 
-private def decodeWords (t : List U8) : Words :=
+def decodeWords (t : List U8) : Words :=
   let digit (i shift : Nat) : U32 := ⟨(0x3ffffff : BitVec 32) &&& ((wordAt t i).bv >>> shift)⟩
   (digit 0 0, digit 3 2, digit 6 4, digit 9 6, wordAt t 13)
 

@@ -1,6 +1,8 @@
-import Rind.X86_64.MlKemCoding
-import Rind.X86_64.Sha3
-import Rind.MlKemSample
+module
+public import Rind.X86_64.MlKemCoding
+public import Rind.X86_64.Sha3
+public import Rind.MlKemSample
+@[expose] public section
 open Aeneas Aeneas.Std Result rind.spec Spec Spec.MLKEM rind.spec.mlkem
 
 /-!

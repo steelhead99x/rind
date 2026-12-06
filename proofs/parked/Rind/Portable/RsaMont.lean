@@ -1,4 +1,6 @@
-import Rind.Portable.Bignum
+module
+public import Rind.Portable.Bignum
+@[expose] public section
 open Aeneas Aeneas.Std Result rind.spec rind.spec.rsa
 
 /-!

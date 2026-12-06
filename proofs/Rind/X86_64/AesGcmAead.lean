@@ -1,4 +1,6 @@
-import Rind.X86_64.AesGcmClmul
+module
+public import Rind.X86_64.AesGcmClmul
+@[expose] public section
 open Aeneas Aeneas.Std Result rind.vale rind.simd
 
 /-!
@@ -50,10 +52,10 @@ theorem aes_gcm_new_vale_spec (h : RunsValeAesGcm) (alg : Algorithm) (key : Slic
     (storeBytes (aesEncrypt alg kw (mkfour 0 0 0 0)))) hw
   obtain ⟨t, ht, htf⟩ := clmul_new_spec (core.num.U128.from_be_bytes
     (storeBytes (aesEncrypt alg kw (mkfour 0 0 0 0)))) hw
+  rw [from_be_bytes_store] at htf
   rw [hpx] at ht
   have ht' := Result.ok_injective ht
   subst ht'
-  rw [from_be_bytes_store] at htf
   simp only [hpx, bind_ok, kernel_new_eq, WP.spec_ok]
   refine ⟨hwk, _, rfl, hwk_is, Or.inr ⟨_, rfl⟩, htf, ?_⟩
   rintro kernel hkernel

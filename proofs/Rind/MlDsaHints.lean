@@ -1,4 +1,6 @@
-import Rind.MlDsaCoding
+module
+public import Rind.MlDsaCoding
+@[expose] public section
 
 /-!
 # FIPS 204's hint unpacking, in closed form

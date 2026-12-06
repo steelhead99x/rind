@@ -1,5 +1,7 @@
-import Rind.X86_64.P384Signature
-import Rind.Der.Keys
+module
+public import Rind.X86_64.P384Signature
+public import Rind.Der.Keys
+@[expose] public section
 open Aeneas Aeneas.Std Result rind.spec
 
 /-!

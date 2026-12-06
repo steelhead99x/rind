@@ -101,6 +101,18 @@ ROOTS = [
     # it, the function as emitted with its cleanup (`Fn.exchangeP256Ifma`),
     # which proofs/Rind/X86_64/VgP256Ct.lean states `ConstantTime` of.
     "VerifiedGarbage.Impl.Ecdh.P256.X86_64.Ifma",
+    # x86_64 X25519 and Ed25519 verification with AVX512_IFMA: the code
+    # (`Prog`) of `vg_x25519_exchange_ifma` and `vg_ed25519_verify_avx2_ifma`
+    # as VG registers them, the function as emitted with its cleanup, from
+    # VG's `Impl/`, which `admin/avx-ifma/convert.py` re-encodes for AVX-IFMA
+    # and proofs/verified-garbage/AvxIfma proves computes as VG's does.
+    "VerifiedGarbage.Impl.Xdh.X86_64",
+    "VerifiedGarbage.Impl.X25519.X86_64.Ifma",
+    "VerifiedGarbage.Impl.Ed25519.X86_64.VerifyMessage",
+    "VerifiedGarbage.Impl.Ed25519.X86_64.VerifyIfma",
+    "VerifiedGarbage.Impl.Ed25519.X86_64.BaseOdd",
+    "VerifiedGarbage.Spec.X25519.Contract",
+    "VerifiedGarbage.Spec.Ed25519.Contract",
 ]
 
 # P-256 over its prime field, `y^2 = x^3 - 3x + b`, and its generator, for

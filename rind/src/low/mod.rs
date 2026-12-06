@@ -376,7 +376,7 @@ pub(crate) use generic::reuse_cache_without_cas::ReuseCache;
 pub(crate) use generic::verification_table::VerificationTable;
 #[cfg(rind_lazy_der)]
 pub(crate) use generic::wait_once::WaitOnce;
-pub(crate) use generic::zeroise::{Zeroable, ZeroableRef, zeroise, zeroise_value};
+pub(crate) use generic::zeroise::{Zeroable, ZeroableBox, ZeroableRef, zeroise, zeroise_value};
 pub(crate) use mcdt::Mcdt;
 #[cfg(rind_backend = "portable")]
 pub(crate) use portable::poly1305;

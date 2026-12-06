@@ -1,5 +1,7 @@
-import Rind.X86_64.Sqrx8xSetup
-import Rind.X86_64.Sqrx8xShift
+module
+public import Rind.X86_64.Sqrx8xSetup
+public import Rind.X86_64.Sqrx8xShift
+@[expose] public section
 
 /-! # bn_sqrx8x_internal's squaring
 

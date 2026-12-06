@@ -11,7 +11,7 @@ use core::marker::PhantomData;
 use std::sync::Arc;
 
 use rind::kem::{
-    self, Ciphertext, DecapsulationKey, EncapsulationKey, MlKem512, MlKem768, MlKem1024,
+    self, Ciphertext, DecapsulationKey, EncapsulationKey, Message, MlKem512, MlKem768, MlKem1024,
 };
 use zeroize::Zeroizing;
 
@@ -193,6 +193,7 @@ struct Encapsulation<A: Set> {
     provider: Arc<Provider>,
     key: Option<Arc<Key<MlKem<A>>>>,
     decapsulating: bool,
+    ikme: Option<Zeroizing<[u8; 32]>>,
 }
 
 impl<A: Set> Encapsulation<A> {
@@ -226,20 +227,30 @@ impl<A: Set> Encapsulation<A> {
         }
         self.key = Some(key);
         self.decapsulating = private;
+        self.ikme = None;
         // SAFETY: per the caller.
         self.set_params(unsafe { Params::new(params) })
     }
 
-    /// Sets OpenSSL's `ikme`, the randomness of a deterministic
-    /// encapsulation that only tests use, which rind lacks. Decapsulation
-    /// ignores it, as OpenSSL's does, so one array can serve both.
-    fn set_params(&self, params: Params<'_>) -> Result<(), Failure> {
-        match params.find(c"ikme") {
-            Some(_) if !self.decapsulating => Err(Failure::unsupported(
-                "rind encapsulates only with fresh randomness, not ikme",
-            )),
-            _ => Ok(()),
+    /// Sets the next encapsulation's message. Decapsulation ignores it.
+    fn set_params(&mut self, params: Params<'_>) -> Result<(), Failure> {
+        // OpenSSL 3.6 refuses a repeated parameter in either operation.
+        if params.repeats(c"ikme") {
+            return Err(Failure::invalid("ikme is repeated"));
         }
+        if self.decapsulating {
+            return Ok(());
+        }
+        if let Some(param) = params.find(c"ikme") {
+            self.ikme = param
+                .octets()
+                .and_then(|bytes| <[u8; 32]>::try_from(bytes).ok())
+                .map(Zeroizing::new);
+            if self.ikme.is_none() {
+                return Err(Failure::invalid("ikme must be a 32-byte octet string"));
+            }
+        }
+        Ok(())
     }
 
     fn key(&self) -> Result<&Key<MlKem<A>>, Failure> {
@@ -249,12 +260,21 @@ impl<A: Set> Encapsulation<A> {
     }
 
     fn encapsulate(
-        &self,
+        &mut self,
         out: *mut u8,
         out_len: *mut usize,
         secret: *mut u8,
         secret_len: *mut usize,
     ) -> Result<(), Failure> {
+        let message = if out.is_null() {
+            None
+        } else {
+            // A buffered call consumes ikme even if it fails. Construct the
+            // message in place so the context's copy is wiped before clearing it.
+            let message = self.ikme.as_deref_mut().map(Message::from_random_bytes);
+            self.ikme = None;
+            message
+        };
         let key = self.key()?;
         // Asked only the lengths, as for buffers to hold them.
         if out.is_null() {
@@ -284,7 +304,10 @@ impl<A: Set> Encapsulation<A> {
             Key::Public(public) => public,
             Key::Private(private) => private.public_key(),
         };
-        let (ciphertext, shared) = public.encapsulate()?;
+        let (ciphertext, shared) = match message {
+            Some(message) => message.encapsulate(public),
+            None => public.encapsulate()?,
+        };
         // SAFETY: OpenSSL passes buffers of the sizes checked above, and
         // lengths to write.
         unsafe {
@@ -340,6 +363,7 @@ unsafe extern "C" fn newctx<A: Set>(provctx: *mut c_void) -> *mut c_void {
         provider,
         key: None,
         decapsulating: false,
+        ikme: None,
     }))
     .cast()
 }
@@ -384,8 +408,8 @@ unsafe extern "C" fn encapsulate<A: Set>(
     let Some(ctx) = (unsafe { Encapsulation::<A>::from_ptr(ctx) }) else {
         return 0;
     };
-    ctx.provider
-        .status(ctx.encapsulate(out, out_len, secret, secret_len))
+    let result = ctx.encapsulate(out, out_len, secret, secret_len);
+    ctx.provider.status(result)
 }
 
 unsafe extern "C" fn decapsulate<A: Set>(
@@ -426,10 +450,36 @@ unsafe extern "C" fn set_ctx_params<A: Set>(ctx: *mut c_void, params: *const Par
     ctx.provider.status(result)
 }
 
-// Listed so that OpenSSL hands rind a caller's `ikme`, which it refuses,
-// rather than dropping it unread.
 static SETTABLE_CTX: [Param; 2] = [Param::describe(Some(c"ikme"), OCTET_STRING, 0), Param::END];
 
 unsafe extern "C" fn settable_ctx_params(_ctx: *mut c_void, _provctx: *mut c_void) -> *const Param {
     SETTABLE_CTX.as_ptr()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn buffered_encapsulation_clears_ikme() {
+        let key = DecapsulationKey::from_seed(&[0x42; 64]).unwrap();
+        let mut ctx = Encapsulation::<MlKem512> {
+            provider: Provider::for_tests(),
+            key: Some(Arc::new(Key::Private(key))),
+            decapsulating: false,
+            ikme: Some(Zeroizing::new([0x5a; 32])),
+        };
+        let (mut out, mut secret) = ([0; MlKem512::CIPHERTEXT_LEN], [0; SECRET_LEN]);
+        let (mut out_len, mut secret_len) = (out.len(), secret.len());
+        assert!(
+            ctx.encapsulate(
+                out.as_mut_ptr(),
+                &mut out_len,
+                secret.as_mut_ptr(),
+                &mut secret_len
+            )
+            .is_ok()
+        );
+        assert!(ctx.ikme.is_none());
+    }
 }

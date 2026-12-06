@@ -873,7 +873,11 @@ vg() {
     admin/import-vg-models --check "$upstream"
     admin/vg-binding "$upstream"
     admin/test-vg-binding "$upstream"
-    (cd proofs/verified-garbage && lake build vg-cosim)
+    # `lake build` alone builds only the default target (vg-cosim). `AvxIfma`
+    # holds the proofs that rind's AVX-IFMA re-encoding of VG's X25519 meets
+    # VG's contract from VG's theorem, which `AvxIfma.Axioms` pins to Lean's
+    # standard axioms.
+    (cd proofs/verified-garbage && lake build vg-cosim vg-print AvxIfma)
     local vgprint=proofs/verified-garbage/.lake/build/bin/vg-print
     if [[ ! -x $vgprint ]]; then
         echo "admin/prove: lake build did not produce $vgprint" >&2
@@ -884,6 +888,13 @@ vg() {
     # print that `Prog` as it does, which it does not check).
     "$vgprint" "$arch" >"$dir/progs.txt"
     local progs=(--progs "$dir/progs.txt")
+    # And of the code rind runs with AVX-IFMA, which `admin/vg-bytes` checks
+    # `rind/src/low/x86_64/avx_ifma/` against, and whose VEX `vpmadd52luq`
+    # and `vpmadd52huq` the cosimulation runs.
+    if [[ $arch == x86_64 ]]; then
+        "$vgprint" x86_64-vex >"$dir/vex.txt"
+        progs+=(--vex-progs "$dir/vex.txt")
+    fi
     hold scratch
     build_asm "$arch"
     rind_index "$arch" >/dev/null
@@ -1722,7 +1733,7 @@ xwing_items() {
     items rind/src/high/kem.rs 'impl Algorithm for XWing {'
 }
 check_quote X86_64/XWingModel xwing_items
-# The KEM API, ML-KEM-768's parameter set, and the key methods that call a
+# The KEM API, ML-KEM's parameter sets, and the key methods that call a
 # `Params` method, which `KemModel.lean` models.
 kem_items() {
     items rind/src/high/kem.rs 'pub trait Algorithm:' 'pub trait MlKem:' 'impl<P: Params> Algorithm for P {' \
@@ -1735,9 +1746,11 @@ kem_items() {
         'pub struct Ciphertext<A: Algorithm>(' 'impl<A: Algorithm> Ciphertext<A> {' \
         'impl<A: Algorithm> AsRef<[u8]> for Ciphertext<A> {' 'pub struct SharedSecret<A: Algorithm>(' \
         'impl<A: Algorithm> AsRef<[u8]> for SharedSecret<A> {'
-    items rind/src/mid/mlkem.rs 'pub trait Params:' 'macro_rules! algorithms {' 'impl Params for MlKem768 {' \
+    items rind/src/mid/mlkem.rs 'pub trait Params:' 'macro_rules! algorithms {' 'impl Params for MlKem512 {' \
+        'impl Params for MlKem768 {' 'impl Params for MlKem1024 {' \
         'pub trait FixedArray<T>:' 'impl<T, const L: usize> FixedArray<T> for [T; L]' \
-        'pub trait Vector: FixedArray<Poly> {' 'impl Vector for [Poly; 3] {' \
+        'pub trait Vector: FixedArray<Poly> {' 'impl Vector for [Poly; 2] {' 'impl Vector for [Poly; 3] {' \
+        'impl Vector for [Poly; 4] {' \
         '    pub(crate) fn generate() -> Result<(Self, [u8; 64]), Error> {' \
         '    pub(crate) fn from_seed(seed: &[u8; 64]) -> Self {' \
         '    pub(crate) fn decaps(&self, c: &Ciphertext<P>) -> SharedSecret {' \
@@ -1802,7 +1815,8 @@ funs_external_items() {
 }
 check_quote X86_64/FunsExternal funs_external_items
 check_quote X86_64/MlKemRoutines items rind/src/low/x86_64/mlkem_compress.rs \
-    'pub(crate) fn mlkem_compress_d4(' 'pub(crate) fn mlkem_compress_d10('
+    'pub(crate) fn mlkem_compress_d4(' 'pub(crate) fn mlkem_compress_d5(' 'pub(crate) fn mlkem_compress_d10(' \
+    'pub(crate) fn mlkem_compress_d11('
 # `asn1::Any` and the types it holds, whose derived `PartialEq`s
 # `Der/FunsExternal.lean` models, each with the derive above it.
 der_any_items() {
@@ -1858,10 +1872,24 @@ check_quote X86_64/HmacDispatch items rind/src/high/hmac.rs 'pub struct Algorith
     'impl<H: HmacHash> Clone for Keying<H> {' 'impl<H: HmacHash> Keying<H> {' 'struct Tagging<' \
     'struct TagOps<' 'impl<H: HmacHash> Clone for Tagging<H> {' 'impl<H: HmacHash> Tagging<H> {'
 check_quote X86_64/HkdfExpand items rind/src/high/hkdf.rs '    fn expand_into('
+argon2_items() {
+    items rind/src/mid/argon2.rs 'const SYNC_POINTS:' '    let lanes = cost.lanes as usize;' \
+        '    let geometry = Geometry::new(cost);' '    let mut memory = Memory::new(' \
+        '    for lane in 0..cost.lanes {' '    for pass in 0..cost.passes {' '    fn fill_segment('
+    items rind/src/low/generic/argon2.rs 'pub(crate) struct Argon2Memory {' \
+        '    pub(crate) fn new(lanes:' '    pub(crate) fn push(' '    pub(crate) fn block(' \
+        '    pub(crate) fn compress('
+}
+check_quote Argon2/Memory argon2_items
 check_quote RistrettoSelect items rind/src/mid/edwards25519.rs 'fn merge_row('
 check_quote Xmd/Model items rind/src/mid/hash_to_curve.rs 'pub(crate) trait Xmd' 'const MAX_OUTPUT:' \
     'impl Xmd for Sha256Context' 'impl Xmd for Sha384Context' 'impl Xmd for Sha512Context' \
     'pub(crate) fn expand_message_xmd'
+check_quote SumPasses items rind/src/mid/mod.rs 'pub(crate) const SUM_PASS' 'pub(crate) trait SumPass' \
+    'pub(crate) fn sum_passes'
+check_quote FrostSort items rind/src/high/frost.rs 'enum SuiteId {' 'fn compare<G: Group>(' \
+    'impl PartialEq for Identifier {' 'impl Ord for Identifier {' '    pub fn identifier(&self) -> Identifier {' \
+    '    fn split(&self)' 'impl<const N: usize> AsRef<[u8]> for Bytes<N> {' 'fn sorted('
 check_quote Portable/Compare items rind/src/low/portable/cpu.rs 'pub(in crate::low) fn ct_compare_bytes(' \
     'pub(in crate::low) fn ct_compare_16('
 check_quote Mcu/Sha256IramModel items rind/src/low/portable/sha256_iram.rs 'struct RoundConstants(' \
@@ -2001,8 +2029,9 @@ only_quoted rind/src/aead.rs "$out/AeadDispatch.rs" '= Algorithm \{'
 # its theorems take AVX2 as a hypothesis.
 # ML-KEM's construction is translated from its key generation, key parsing,
 # encapsulation, and decapsulation, generic over the parameter set, down to
-# its polynomial routines in `low`, which are opaque. The sets' `Params`
-# impls are not translated, so the translation takes a set's impl as a
+# its polynomial wrappers in `low`. The assembly routines are opaque.
+# The x86_64 pass translates the portable reduction and Montgomery conversion
+# routines. The translation takes a set's `Params` impl as a
 # parameter: see UPSTREAM.md, "Aeneas cannot translate an auto trait's
 # built-in impl"; `KemModel.lean` models the impls, with `high::kem` above
 # them. Both assembly targets translate from key generation, x86_64's AVX2
@@ -2097,6 +2126,62 @@ ed25519=(
     --start-from '{impl core::convert::AsRef for crate::high::signature::ed25519::Signature}'
 )
 assembly=(
+    # The ECVRF suites share the proof framing and use distinct scalar decoders.
+    --start-from crate::high::vrf::split_proof
+    --start-from crate::high::vrf::edwards25519_challenge
+    --start-from crate::high::vrf::KeyPair::from_seed
+    --start-from crate::high::vrf::KeyPair::prove
+    --start-from crate::high::vrf::PublicKey::new
+    --start-from crate::high::vrf::PublicKey::verify
+    # OPRF and VOPRF in every suite, from their keys and blinds. P-521's
+    # scalar draw, through a `dyn RandomSource`, stays opaque, and so do its
+    # scalar multiplications, which the P-521 proofs cover.
+    --start-from crate::high::oprf::ServerKey::generate
+    --start-from crate::high::oprf::ServerKey::derive
+    --start-from crate::high::oprf::ServerKey::from_scalar
+    --start-from crate::high::oprf::ServerKey::to_scalar
+    --start-from crate::high::oprf::ServerKey::blind_evaluate
+    --start-from crate::high::oprf::ServerKey::evaluate
+    --start-from crate::high::oprf::Blind::new
+    --start-from crate::high::oprf::Blind::finalize
+    --start-from crate::high::oprf::voprf::ServerKey::generate
+    --start-from crate::high::oprf::voprf::ServerKey::derive
+    --start-from crate::high::oprf::voprf::ServerKey::from_scalar
+    --start-from crate::high::oprf::voprf::ServerKey::blind_evaluate
+    --start-from crate::high::oprf::voprf::ServerKey::evaluate
+    --start-from crate::high::oprf::voprf::PublicKey::new
+    --start-from crate::high::oprf::voprf::Blind::new
+    --start-from crate::high::oprf::voprf::Blind::finalize
+    --start-from crate::high::oprf::voprf::Blind::finalize_batch
+    --opaque 'crate::mid::p521::_::random'
+    --opaque 'crate::mid::p521::_::public_twin_multiply'
+    --opaque 'crate::mid::p521::_::base_multiply'
+    --opaque 'crate::mid::p521::_::multiply'
+    # FROST in every suite, from the dealer, keys, nonces, and packages. The
+    # standard library's sort stays opaque; `Rind/FrostSort.lean` models it.
+    --start-from crate::high::frost::deal
+    --start-from crate::high::frost::Identifier::new
+    --start-from crate::high::frost::PublicKey::new
+    --start-from crate::high::frost::PublicKey::verify
+    --start-from crate::high::frost::VssCommitment::new
+    --start-from crate::high::frost::SigningShare::from_scalar
+    --start-from crate::high::frost::SigningNonces::commit
+    --start-from crate::high::frost::SigningNonces::sign
+    --start-from crate::high::frost::Commitments::new
+    --start-from crate::high::frost::SigningPackage::new
+    --start-from crate::high::frost::SigningPackage::aggregate
+    --start-from crate::high::frost::SigningPackage::verify_share
+    --start-from crate::high::frost::SignatureShare::new
+    --opaque crate::high::frost::sorted
+    # Aeneas's `Iterator` lacks the adapters the public sums' pass loop takes
+    # generically; `Rind/SumPasses.lean` models it through `SumPass`.
+    --opaque crate::mid::sum_passes
+    --start-from crate::mid::p256::Point::public_mul_sum
+    --start-from crate::mid::p384::Point::public_mul_sum
+    --start-from crate::mid::p521::Point::public_mul_sum
+    --start-from crate::mid::edwards25519::Point::public_mul_sum
+    --start-from crate::mid::ristretto255::Element::public_mul_sum
+    --start-from crate::mid::p256::Scalar::from_bytes_below_n
     --start-from crate::mid::p256::hash_to_curve::hash_to_curve
     --start-from crate::mid::p256::hash_to_curve::hash_to_scalar
     --start-from crate::mid::p384::hash_to_curve::hash_to_curve
@@ -2160,9 +2245,9 @@ assembly=(
     --opaque 'crate::mid::p521::_::diffie_hellman'
     --opaque 'crate::mid::p521::_::from_x962_uncompressed'
     --start-from crate::low::generic::edwards25519_msm::edwards25519_sum
-    --start-from crate::mid::p256::JacobianMontPoint::public_sum
-    --start-from crate::mid::p384::JacobianMontPoint::public_sum
-    --start-from crate::mid::p521::JacobianPoint::public_sum
+    --start-from crate::mid::p256::JacobianMontPoint::public_sum_pass
+    --start-from crate::mid::p384::JacobianMontPoint::public_sum_pass
+    --start-from crate::mid::p521::JacobianPoint::public_sum_pass
     --include 'crate::mid::p521::_::BYTES'
     --start-from crate::mid::mlkem::sample_cbd2
     --start-from crate::mid::mlkem::sample_cbd3
@@ -2228,6 +2313,19 @@ rsa=(
     --opaque 'crate::high::rsa::_::to_pkcs1_der'
     --include crate::low::posint
 )
+# SLH-DSA's key generation, signing, and verification, generic over the
+# parameter set as ML-DSA's are, down to the single-state SHA-2 and SHAKE
+# sponges and the eight-way SHA-256 dispatch in `low`. The multi-way SHAKE
+# glue, `mid::sha3::shake256_xn`, picks a kernel through a function pointer,
+# which Aeneas cannot translate, so it is opaque.
+slhdsa=(
+    --start-from crate::mid::slhdsa::verify
+    --start-from crate::mid::slhdsa::KeyPair::from_seeds
+    --start-from crate::mid::slhdsa::KeyPair::from_secret_key
+    --start-from crate::mid::slhdsa::KeyPair::public_key
+    --start-from crate::mid::slhdsa::KeyPair::sign_internal
+    --opaque crate::mid::sha3::shake256_xn
+)
 extract() {
     local arch=$1 dir=$2
     shift 2
@@ -2243,12 +2341,13 @@ to_lean() {
     # x86_64's generator table rows are 512-word literals, and Ed25519's
     # tables of B's odd multiples 1024-word ones, which elaborate past Aeneas's
     # default recursion depth of 2048.
-    aeneas_cached aeneas "$out/${dir,,}.llbc" "$out/lean" -backend lean -split-files -abort-on-error \
+    aeneas_cached aeneas "$out/${dir,,}.llbc" "$out/lean" -backend lean -split-files -abort-on-error -filter-trait-methods \
         -no-progress-bar -max-recdepth 8192 -subdir "Rind/$dir" -namespace "rind.${dir,,}"
-    # Aeneas names all three of ML-DSA's `Params` bounds on its encodings
-    # `utilByteArrayInst`, which Lean refuses as duplicate fields, so name
-    # each after its type. The translation still reads them by that name,
-    # which `FunsExternal` resolves by the array's type.
+    # Aeneas names all three of ML-DSA's `Params` bounds on its encodings,
+    # and both of SLH-DSA's, `utilByteArrayInst`, which Lean refuses as
+    # duplicate fields, so name each after its type. The translation still
+    # reads them by that name, which `FunsExternal` resolves by the array's
+    # type.
     # See UPSTREAM.md, "Aeneas emits duplicate trait-clause fields".
     sed 's/^  utilByteArrayInst : mid\.util\.ByteArray Self_\([A-Za-z]*\)$/  utilByteArray\1Inst : mid.util.ByteArray Self_\1/' \
         "$out/lean/Rind/$dir/Types.lean" >"proofs/Rind/$dir/Types.lean"
@@ -2260,8 +2359,9 @@ to_lean() {
 # its `aead::Key` cipher impl down to the bitsliced AES and integer GHASH a
 # CPU with neither NEON nor the crypto extension runs and the wrappers around
 # aws-lc's crypto-extension AES and GHASH routines, which
-# `Rind/Armv7/AesHw.lean` and `GhashV8.lean` state, and ChaCha20-Poly1305
-# from its cipher impl through `low::generic::chacha20poly1305` to the same
+# `Rind/Armv7/AesHw.lean` and `GhashV8.lean` state, and ChaCha20-Poly1305,
+# from its cipher impl, and XChaCha20-Poly1305, from `mid::xchacha20poly1305`
+# and HACL*'s HChaCha20, through `low::generic::chacha20poly1305` to the same
 # ChaCha20 wrappers, the NEON Poly1305 wrappers around the assembly calls
 # `Rind/Armv7/Poly1305Mac.lean` takes as contracts, and rind's copy of HACL*'s
 # streaming Poly1305 in `low::portable::mac_poly1305`; the agreement API,
@@ -2303,6 +2403,9 @@ extract_armv7() {
         --start-from crate::mid::aes_gcm::AesGcm::decrypt_any \
         --start-from '{impl crate::aead::Cipher for crate::mid::aes_gcm::AesGcm}' \
         --start-from '{impl crate::aead::Cipher for crate::mid::chacha20poly1305::ChaCha20Poly1305}' \
+        --start-from crate::mid::xchacha20poly1305::XChaCha20Poly1305::new \
+        --start-from crate::mid::xchacha20poly1305::XChaCha20Poly1305::encrypt \
+        --start-from crate::mid::xchacha20poly1305::XChaCha20Poly1305::decrypt \
         --start-from crate::aead::Key \
         --start-from crate::aead::AlgorithmId \
         --opaque crate::aead::Algorithm \
@@ -2498,6 +2601,28 @@ extract_der() {
     done
 }
 
+# Argon2id's parameter validation and pure indexing have one proof. First
+# check both 64-bit targets give the same Lean translation.
+extract_argon2() {
+    local arch dest file
+    for arch in x86_64 aarch64; do
+        dest="$out/argon2-$arch"
+        (cd rind && charon cargo --preset=aeneas \
+            --start-from crate::high::argon2::Params::new \
+            --start-from crate::high::argon2::Params::cost \
+            --start-from crate::mid::argon2::Geometry::new \
+            --start-from crate::mid::argon2::Geometry::reference \
+            --dest-file "$PWD/../$dest.llbc" \
+            -- -p rind --lib --target "$(triple "$arch")")
+        aeneas_cached aeneas "$dest.llbc" "$dest" -backend lean -split-files -abort-on-error \
+            -no-progress-bar -subdir Rind/Argon2 -namespace rind.argon2
+    done
+    for file in Types.lean Funs.lean; do
+        diff -u "$out/argon2-x86_64/Rind/Argon2/$file" "$out/argon2-aarch64/Rind/Argon2/$file"
+        cp "$out/argon2-x86_64/Rind/Argon2/$file" proofs/Rind/Argon2/
+    done
+}
+
 # Charon's builds take target directories of their own, the portable
 # translation's apart from x86_64's: Cargo can reuse a build script's output
 # across builds whose cfgs differ, such as `just ci`'s portable cross builds,
@@ -2554,7 +2679,9 @@ extract x86_64 X86_64 "${hashes[@]}" "${assembly[@]}" \
     --start-from crate::high::ecdsa::SigningKey::public_key_uncompressed \
     --start-from '{impl core::convert::AsRef for crate::high::ecdsa::EncodedPoint}' \
     --start-from crate::high::ecdsa::SigningKey::sign \
-    --opaque crate::high::hmac_drbg \
+    --opaque crate::high::hmac_drbg::HmacDrbg \
+    --opaque 'crate::high::hmac_drbg::_::new' \
+    --opaque '{impl crate::mid::rng::RandomSource for crate::high::hmac_drbg::HmacDrbg<_>}::fill' \
     --start-from crate::high::ecdsa::hash_to_scalar \
     --start-from '{impl crate::high::curve::Curve for crate::high::curve::P256}' \
     --start-from '{impl crate::high::curve::PrivateKey for crate::mid::p256::StaticPrivateKey}' \
@@ -2668,11 +2795,16 @@ extract x86_64 X86_64 "${hashes[@]}" "${assembly[@]}" \
     --include crate::low::generic::ctr \
     --include crate::low::x86_64::aes_ctr \
     --opaque crate::low::x86_64::aes_ctr::hw_ctr32 \
+    --opaque crate::low::x86_64::aes_ctr::vg_ctr32 \
+    --opaque crate::low::x86_64::aes::HwKey::vg_schedule \
     --opaque crate::low::x86_64::aes_ctr::aes_hw_ctr32_encrypt_blocks \
     --include crate::low::x86_64::aes_cbc \
     --opaque crate::low::x86_64::aes_cbc::hw_encrypt \
     --opaque crate::low::x86_64::aes_cbc::hw_decrypt \
     --opaque crate::low::x86_64::aes_cbc::hw_cbc \
+    --opaque crate::low::x86_64::aes_cbc::vaes_decrypt \
+    --opaque crate::low::x86_64::aes_cbc::aes_cbc_decrypt_vaes \
+    --opaque crate::low::x86_64::aes::HwDecKey::schedule \
     --opaque crate::low::x86_64::aes_cbc::aes_hw_cbc_encrypt \
     --opaque crate::low::x86_64::aes::HwKey::round_keys_512 \
     --opaque crate::low::x86_64::aes::RoundKeys512 \
@@ -2737,9 +2869,15 @@ extract x86_64 X86_64 "${hashes[@]}" "${assembly[@]}" \
     --start-from crate::low::generic::mlkem::mlkem_compress_d10 \
     --start-from crate::low::generic::mlkem::mlkem_compress_d11 \
     --start-from crate::mid::mlkem::DecapKey::keygen_mitigated \
+    --include crate::low::generic::mlkem_poly::Q \
+    --include crate::low::generic::mlkem_poly::barrett_reduce \
+    --include crate::low::generic::mlkem_poly::montgomery_reduce \
+    --include crate::low::generic::mlkem_poly::fqmul \
+    --include crate::low::generic::mlkem_poly::mlkem_reduce \
+    --include crate::low::generic::mlkem_poly::mlkem_tomont \
     --include crate::low::x86_64::mlkem \
     --opaque crate::low::x86_64::mlkem::mlkem_rej_uniform_vartime \
-    "${mldsa[@]}" \
+    "${mldsa[@]}" "${slhdsa[@]}" \
     --include crate::low::x86_64::mldsa \
     --opaque crate::low::generic::mldsa_poly::mldsa_ntt \
     --opaque crate::low::generic::mldsa_poly::mldsa_intt \
@@ -2754,7 +2892,7 @@ extract x86_64 X86_64 "${hashes[@]}" "${assembly[@]}" \
     --opaque crate::low::generic::mldsa_poly::mldsa_poly_use_hint_88 \
     --opaque crate::low::generic::mldsa_poly::mldsa_polyz_unpack_17 \
     --opaque crate::low::generic::mldsa_poly::mldsa_polyz_unpack_19
-extract aarch64 Aarch64 "${hashes[@]}" "${assembly[@]}" "${mldsa[@]}" \
+extract aarch64 Aarch64 "${hashes[@]}" "${assembly[@]}" "${mldsa[@]}" "${slhdsa[@]}" \
     --include crate::low::aarch64::mldsa \
     --opaque crate::low::aarch64::mlkem::MLKEM_REJ_UNIFORM_TABLE \
     --start-from crate::mid::mlkem::DecapKey::keygen_mitigated \
@@ -2776,7 +2914,9 @@ extract aarch64 Aarch64 "${hashes[@]}" "${assembly[@]}" "${mldsa[@]}" \
     --start-from crate::high::ecdsa::SigningKey::public_key_uncompressed \
     --start-from '{impl core::convert::AsRef for crate::high::ecdsa::EncodedPoint}' \
     --start-from crate::high::ecdsa::SigningKey::sign \
-    --opaque crate::high::hmac_drbg \
+    --opaque crate::high::hmac_drbg::HmacDrbg \
+    --opaque 'crate::high::hmac_drbg::_::new' \
+    --opaque '{impl crate::mid::rng::RandomSource for crate::high::hmac_drbg::HmacDrbg<_>}::fill' \
     --start-from crate::high::ecdsa::hash_to_scalar \
     --start-from '{impl crate::high::curve::Curve for crate::high::curve::P256}' \
     --start-from '{impl crate::high::curve::PrivateKey for crate::mid::p256::StaticPrivateKey}' \
@@ -2798,6 +2938,10 @@ extract aarch64 Aarch64 "${hashes[@]}" "${assembly[@]}" "${mldsa[@]}" \
     --include crate::low::aarch64::sha3_keccak_f1600_mux \
     --include crate::low::aarch64::sha3_keccak4_f1600_mux \
     --include crate::low::aarch64::sha3_keccak_nof4_f1600 \
+    --start-from crate::low::aarch64::mont::mont_mul \
+    --start-from crate::low::aarch64::mont::mont_sqr \
+    --include crate::low::aarch64::mont::mont_mul \
+    --include crate::low::aarch64::mont::mont_sqr \
     --include crate::low::generic::keccak8 \
     --include crate::low::aarch64::sha256 \
     --opaque crate::low::aarch64::sha256::compress_hw \
@@ -2873,6 +3017,7 @@ extract aarch64 Aarch64 "${hashes[@]}" "${assembly[@]}" "${mldsa[@]}" \
     --opaque crate::low::aarch64::aes_gcm::stitched
 
 extract_der
+extract_argon2
 # The AEAD key's conversion from HKDF's output, which the portable backend,
 # having no AEAD model, leaves out.
 aead_key_from=(--start-from '{impl core::convert::From for crate::aead::Key}')
@@ -2953,8 +3098,10 @@ vg_hmac_none() {
     sed -e "s/X86_64/$dir/g; s/x86_64/${dir,,}/g" \
         proofs/Rind/X86_64/HmacDispatch.lean >"proofs/Rind/$dir/HmacDispatch.lean"
     cat >"proofs/Rind/$dir/VgHmac.lean" <<LEAN
-import Rind.$dir.Hmac
-import Rind.$dir.Sha512
+module
+public import Rind.$dir.Hmac
+public import Rind.$dir.Sha512
+@[expose] public section
 open Aeneas Aeneas.Std Result rind.spec
 
 /-!
@@ -2988,7 +3135,7 @@ LEAN
 # P-384's public sums are P-256's proof with the curve renamed: its six-word
 # coordinates and scalars, and its 385 digits.
 sed 's/P-256/P-384/g; s/P256/P384/g; s/p256/p384/g; s/257/385/g; s/ 256 / 384 /
-    s/U64 4#usize/U64 6#usize/g; s/length = 4 /length = 6 /; s/(pairNat /(pairNat6 /g
+    s/U64 4#usize/U64 6#usize/g; s/ArrayU644OptionPoint/ArrayU646OptionPoint/g; s/length = 4 /length = 6 /; s/(pairNat /(pairNat6 /g; s/\<tripleNat\>/tripleNat6/g
     s/^`admin\/prove` writes P-384.s proof, `Rind.X86_64.P384Sum`, from this file by$/`admin\/prove` writes this file from `Rind.X86_64.P256Sum` by renaming the/
     s/^renaming the curve, and each aarch64 copy by renaming the target\.$/curve, and its aarch64 copy by renaming the target./' \
     proofs/Rind/X86_64/P256Sum.lean >proofs/Rind/X86_64/P384Sum.lean
@@ -2996,7 +3143,7 @@ for file in Dispatch QuicDispatch P256Dispatch P256Agree P384Dispatch X25519Byte
     DigestDispatch Sha512Context Sha512 ChaCha20 SignatureBuffer Ed25519 HalfSize \
     Blockwise Sha Hmac HkdfExpand Xmd Kdf/TypesExternal Kdf/FunsExternal \
     CtEqual HmacApi DigestApi Hkdf Pbkdf2 Sha3 AesCipher HkdfAes AesModesApi AesKw P256 EcdsaDispatch Naf P256Ecdsa P256Signature \
-    P256Sum P384Ecdsa P384Signature P384Sum KeyLoad MlKemCoding MlKemCbd MlKemTail AeadDispatch AeadVec ChaCha20Poly1305Api XWingModel XWing KemModel HashToCurve NistBytes NistHash NistScalars NistSuites NistKeys NistPoints Field25519 Ristretto255 RistrettoHash RistrettoRadix RistrettoMul; do
+    P256Sum P384Ecdsa P384Signature P384Sum KeyLoad MlKemCoding MlKemCbd MlKemTail AeadDispatch AeadVec ChaCha20Poly1305Api XWingModel XWing KemModel HashToCurve NistBytes NistHash NistScalars NistSuites NistKeys NistPoints Field25519 Ristretto255 RistrettoHash RistrettoRadix RistrettoMul Vrf OprfGroup OprfP384 OprfP256 VrfP256 FrostGroup FrostApi FrostP256; do
     sed 's/X86_64/Aarch64/g; s/x86_64/aarch64/g' "proofs/Rind/X86_64/$file.lean" >"proofs/Rind/Aarch64/$file.lean"
 done
 # aarch64 calls the s2n-bignum multiplier directly.
@@ -3012,15 +3159,26 @@ vg_hmac_none Aarch64
 sed 's/X86_64/Aarch64/g; s/x86_64/aarch64/g
     s/bignum_\(mul\|sqr\)_p521_mux_spec _hr /bignum_\1_p521_spec /' \
     proofs/Rind/X86_64/P521Msm.lean >proofs/Rind/Aarch64/P521Msm.lean
-# ML-KEM-768's construction is proven once, over the names each target's own
-# `MlKemLayout.lean` gives its routines and their NTT-domain layout; aarch64's
-# copies drop what only x86_64's translation needs, between `-- BEGIN x86_64`
-# and `-- END x86_64`.
-for file in MlKemPoly MlKemPke MlKemEncrypt MlKemSample MlKemKeygen MlKemKem MlKemDecapKey MlKemApi MlKemVgSpec \
-    MlKemVgEncaps; do
-    sed '/-- BEGIN x86_64/,/-- END x86_64/d; s/X86_64/Aarch64/g; s/x86_64/aarch64/g' \
+# ML-KEM's construction is proven once for every parameter set, over the
+# names each target's own `MlKemLayout.lean` gives its routines and their
+# NTT-domain layout; aarch64's copies drop what only x86_64's translation
+# needs, between `-- BEGIN x86_64` and `-- END x86_64`, and the hypothesis
+# that x86_64's AVX-512 probe answers for a rank-4 matrix, `Probes8x`, since
+# aarch64 samples every rank four ways.
+mlkem_copies=(MlKemPoly MlKemPke MlKemEncrypt MlKemSample MlKemKeygen MlKemKem MlKemDecapKey MlKemApi MlKemVgSpec
+    MlKemVgEncaps)
+for file in "${mlkem_copies[@]}"; do
+    sed '/-- BEGIN x86_64/,/-- END x86_64/d; s/X86_64/Aarch64/g; s/x86_64/aarch64/g
+        s/ (h8x : Probes8x (k ps))//g
+        s/ (h8x : Probes8x k)//g
+        s/ h8x\b//g' \
         "proofs/Rind/X86_64/$file.lean" >"proofs/Rind/Aarch64/$file.lean"
 done
+mlkem_copies=("${mlkem_copies[@]/#/proofs/Rind/Aarch64/}")
+if grep -n 'h8x\|Probes8x\|Sample8x' "${mlkem_copies[@]/%/.lean}" >&2; then
+    echo "admin/prove: aarch64's ML-KEM copies still name x86_64's eight-way sampler" >&2
+    exit 1
+fi
 # ML-DSA's operations are proven once, over the names each target's own
 # `MlDsaRoutines.lean` gives its routines' specs and their NTT-domain order.
 # x86_64's wrappers run s2n-bignum's AVX2 routines where `HasAvx2` holds, a
@@ -3036,7 +3194,7 @@ done
 # the generic multi-scalar multiplication on every CPU, so its copy names the
 # routines in place of x86_64's BMI2/ADX dispatch and drops the dispatch's
 # hypothesis, `MsmS2n`, with the theorem that assumes it.
-for file in Ed25519Msm Ed25519Verify; do
+for file in Ed25519Msm Ed25519Verify Ed25519Sum; do
     sed 's/X86_64/Aarch64/g; s/x86_64/aarch64/g
         /-- BEGIN mux/,/-- END mux/d
         s/low\.aarch64\.adx_mux\.edwards25519_\(epadd\|epdouble\|pdouble\) /low.aarch64.edwards25519_\1.edwards25519_\1 /
@@ -3044,6 +3202,17 @@ for file in Ed25519Msm Ed25519Verify; do
         s/Msm\.msm_spec h hmsm /Msm.msm_point_spec h /
         s/ (hmsm : Msm\.MsmS2n)//
         s/ hmsm / /' "proofs/Rind/X86_64/$file.lean" >"proofs/Rind/Aarch64/$file.lean"
+done
+# Edwards25519 points, ECVRF-EDWARDS25519, ristretto255's OPRF suite, and
+# FROST's ristretto255 and Ed25519 suites: the same renames, plus the
+# decoder's and scalar multiply-add's, and aarch64's multiplication by a
+# scalar, which has no AVX2 path and so no `MulAvx2` hypothesis.
+for file in Edwards25519Point VrfEdwards OprfRistretto FrostRistretto FrostEd25519; do
+    sed 's/X86_64/Aarch64/g; s/x86_64/aarch64/g
+        /-- BEGIN mux/,/-- END mux/d
+        s/\(edwards25519_decode\|bignum_madd_n25519\)_mux_spec h /\1_spec /
+        s/ (hmsm : Msm\.MsmS2n)//; s/ (hmul : \(Edwards25519\.\)\?MulAvx2)//
+        s/ hmsm hmul / /g; s/ \(hmsm\|hmul\) / /g; s/ \(hmsm\|hmul\))/)/g; s/ \(hmsm\|hmul\)$//' "proofs/Rind/X86_64/$file.lean" >"proofs/Rind/Aarch64/$file.lean"
 done
 # aarch64 translates `mid::pbkdf2_vg`, which the other targets leave opaque.
 sed -i '/-- BEGIN vg/,/-- END vg/d' proofs/Rind/Aarch64/Kdf/TypesExternal.lean proofs/Rind/Aarch64/Kdf/FunsExternal.lean
@@ -3061,12 +3230,12 @@ if ! grep -qF '(h : RunsAesGcm alg)' proofs/Rind/Aarch64/GcmKey.lean ||
 fi
 # So does `HkdfAead`, whose AES-GCM proofs are over aarch64's `AesGcmAead`.
 sed 's/X86_64/Aarch64/g; s/x86_64/aarch64/g
-    s/^import Rind\.Aarch64\.AesGcmApi$/import Rind.Aarch64.AesGcmAead/
+    s/^public import Rind\.Aarch64\.AesGcmApi$/public import Rind.Aarch64.AesGcmAead/
     s/(h : RunsAesGcm)/(h : RunsAesGcm alg)/
     s/(rind\.aarch64\.aes_gcm_new h alg /(rind.aarch64.aes_gcm_new alg h /' \
     proofs/Rind/X86_64/HkdfAead.lean >proofs/Rind/Aarch64/HkdfAead.lean
 if [[ $(grep -cF '(h : RunsAesGcm alg)' proofs/Rind/Aarch64/HkdfAead.lean) != 2 ]] ||
-    ! grep -qx 'import Rind.Aarch64.AesGcmAead' proofs/Rind/Aarch64/HkdfAead.lean ||
+    ! grep -qx 'public import Rind.Aarch64.AesGcmAead' proofs/Rind/Aarch64/HkdfAead.lean ||
     ! grep -qF '(rind.aarch64.aes_gcm_new alg h ' proofs/Rind/Aarch64/HkdfAead.lean; then
     echo "admin/prove: proofs/Rind/X86_64/HkdfAead.lean no longer has the lines aarch64's copy rewrites" >&2
     exit 1
@@ -3105,7 +3274,7 @@ rm -f proofs/Rind/Portable/{RsaPublic,RsaBytes,RsaIfma,RsaVerify,RsaPss,RsaKey,S
 # `Rind/Armv7/Sha512Entry.lean`'s block-function contract, as the portable
 # backend's is.
 for file in QuicDispatch Dispatch P256Dispatch P384Dispatch ChaCha20 CtEqual X25519Bytes X25519 Blockwise DigestAlgorithm \
-    Sha512Context AeadDispatch AesGcmApi GcmKey; do
+    Sha512Context AeadDispatch AeadVec AesGcmApi GcmKey; do
     sed 's/X86_64/Armv7/g; s/x86_64/armv7/g; s/low\.armv7\.cpu/low.arm.cpu/g; s/Rind\.Armv7\.S2nBignum/Rind.Armv7.Curve25519/; s/low\.armv7\.curve25519_ifma\.Curve25519Ifma/low.arm.cpu.HaveNeon/g; s/CurveIfmaLadder/NeonCheck/g; s/CurveIfma/NeonCheck/g; s/Rind\.Armv7\.AwsLc/Rind.Armv7.Sha512Entry/' \
         "proofs/Rind/X86_64/$file.lean" >"proofs/Rind/Armv7/$file.lean"
 done
@@ -3118,25 +3287,21 @@ sed '/^-- BEGIN other digests$/,/^-- END other digests$/d; s/^  -- armv7: /  /; 
 # armv7 proves no X-Wing, and its translation does not reach X-Wing's X25519
 # key wrappers, so its X25519 copy leaves out their theorems.
 sed -i '/-- BEGIN xwing/,/-- END xwing/d' proofs/Rind/Armv7/X25519.lean
-# armv7's AEAD model leaves out `RandomizedNonceKey`, whose XChaCha20-Poly1305
-# its translation does not reach. Its AES-GCM API and custom-IV key are over
-# `Rind.Armv7.AesGcm`, which proves under x86_64's names what x86_64's
-# `AesGcmAead` and `AesGcmAny` do.
-sed -i '/-- BEGIN xchacha/,/-- END xchacha/d' proofs/Rind/Armv7/AeadDispatch.lean
-# The Vec model does not account for 32-bit Vec capacity overflow. Keep the
+# armv7's AES-GCM API and custom-IV key are over `Rind.Armv7.AesGcm`, which
+# proves under x86_64's names what x86_64's `AesGcmAead` and `AesGcmAny` do.
+# The Vec model does not account for 32-bit Vec capacity overflow, which
+# AES-GCM's `Vec` theorem's `Usize.max` premise does not rule out. Keep the
 # generic seal theorem, which assumes the buffer's extend succeeds.
-sed -i 's/^import Rind\.Armv7\.AesGcmAead$/import Rind.Armv7.AesGcm/
-    s/^import Rind\.Armv7\.AeadVec$/import Rind.Armv7.AeadDispatch/
+# `Rind/Armv7/XChaCha20Poly1305.lean` takes the model with a premise that does.
+sed -i 's/^public import Rind\.Armv7\.AesGcmAead$/public import Rind.Armv7.AesGcm/
+    s/^public import Rind\.Armv7\.AeadVec$/public import Rind.Armv7.AeadDispatch/
     /-- BEGIN vec seal/,/-- END vec seal/d' proofs/Rind/Armv7/AesGcmApi.lean
-# Remove an old generated copy because Lake builds every Rind module.
-rm -f proofs/Rind/Armv7/AeadVec.lean
-sed -i 's/^import Rind\.Armv7\.AesGcmAny$/import Rind.Armv7.AesGcmApi/' proofs/Rind/Armv7/GcmKey.lean
-if grep -q 'xchacha' proofs/Rind/Armv7/AeadDispatch.lean ||
-    grep -q 'aes_gcm_seal_append_tag_vec' proofs/Rind/Armv7/AesGcmApi.lean ||
-    ! grep -qx 'import Rind.Armv7.AesGcm' proofs/Rind/Armv7/AesGcmApi.lean ||
-    ! grep -qx 'import Rind.Armv7.AeadDispatch' proofs/Rind/Armv7/AesGcmApi.lean ||
-    ! grep -qx 'import Rind.Armv7.AesGcmApi' proofs/Rind/Armv7/GcmKey.lean; then
-    echo "admin/prove: proofs/Rind/X86_64/{AeadDispatch,AesGcmApi,GcmKey}.lean no longer have the lines armv7's copies rewrite" >&2
+sed -i 's/^public import Rind\.Armv7\.AesGcmAny$/public import Rind.Armv7.AesGcmApi/' proofs/Rind/Armv7/GcmKey.lean
+if grep -q 'aes_gcm_seal_append_tag_vec' proofs/Rind/Armv7/AesGcmApi.lean ||
+    ! grep -qx 'public import Rind.Armv7.AesGcm' proofs/Rind/Armv7/AesGcmApi.lean ||
+    ! grep -qx 'public import Rind.Armv7.AeadDispatch' proofs/Rind/Armv7/AesGcmApi.lean ||
+    ! grep -qx 'public import Rind.Armv7.AesGcmApi' proofs/Rind/Armv7/GcmKey.lean; then
+    echo "admin/prove: proofs/Rind/X86_64/{AesGcmApi,GcmKey}.lean no longer have the lines armv7's copies rewrite" >&2
     exit 1
 fi
 
@@ -3157,8 +3322,10 @@ hol_list() {
 # sources, so that no hand copy of them is trusted:
 # `proofs/Rind/Aarch64/MlKemRoutines.lean` checks rind's against them.
 {
+    echo "module"
     echo "-- Written by admin/prove from thirdparty/s2n-bignum/arm/proofs: the tables"
     echo "-- s2n-bignum's ML-KEM theorems assume. Do not edit."
+    echo "@[expose] public section"
     echo "namespace rind.aarch64.MlKemTables"
     for row in \
         "mlkem_ntt ntt_zetas_layer01234 nttZetasLayer01234 Int" \
@@ -3176,8 +3343,10 @@ hol_list() {
 # The tables s2n-bignum's aarch64 ML-DSA theorems assume, likewise:
 # `proofs/Rind/Aarch64/MlDsaRoutines.lean` checks rind's against them.
 {
+    echo "module"
     echo "-- Written by admin/prove from thirdparty/s2n-bignum: the tables s2n-bignum's"
     echo "-- aarch64 ML-DSA theorems assume. Do not edit."
+    echo "@[expose] public section"
     echo "namespace rind.aarch64.MlDsaTables"
     for row in \
         "arm/proofs/mldsa_ntt ntt_zetas_layer012345 nttZetasLayer012345 Int" \
@@ -3202,8 +3371,10 @@ if [[ $(hol_list thirdparty/s2n-bignum/x86/proofs/mldsa_ntt.ml mldsa_complete_qd
     exit 1
 fi
 {
+    echo "module"
     echo "-- Written by admin/prove from thirdparty/s2n-bignum: the tables s2n-bignum's"
     echo "-- AVX2 ML-DSA theorems assume. Do not edit."
+    echo "@[expose] public section"
     echo "namespace rind.x86_64.MlDsaTables"
     for row in \
         "x86/proofs/mldsa_ntt mldsa_complete_qdata completeQdata Int" \
@@ -3218,8 +3389,10 @@ fi
 # The constants x86_64's AVX2 NTTs and mulcache assume, which
 # `proofs/Rind/X86_64/MlKemRoutines.lean` checks rind's `Q_DATA` against.
 {
+    echo "module"
     echo "-- Written by admin/prove from thirdparty/s2n-bignum/x86/proofs: the table"
     echo "-- s2n-bignum's AVX2 ML-KEM theorems assume. Do not edit."
+    echo "@[expose] public section"
     echo "namespace rind.x86_64.MlKemTables"
     echo "/-- \`qdata_full\`, from \`x86/proofs/mlkem_ntt.ml\`. -/"
     echo "def qdataFull : List Int := [$(hol_list thirdparty/s2n-bignum/x86/proofs/mlkem_ntt.ml qdata_full)]"
@@ -3256,7 +3429,7 @@ if [[ $(tr -d ' ' <<<"$s2n_eta") != $(tr -d ' ' <<<"$s2n_rej") ]]; then
     exit 1
 fi
 
-# `KemModel.lean`'s `MlKem768.params` runs each `_mitigated` function at the
+# `KemModel.lean`'s `params` of each set runs each `_mitigated` function at the
 # record of the impl's constants and types' impls, without its methods, which
 # a Lean record of the impl cannot hold. That is the impl's value only if no
 # translated function calls a `Params` method, as none does: fail if one

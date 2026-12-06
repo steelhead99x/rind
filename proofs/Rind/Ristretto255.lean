@@ -1,6 +1,8 @@
-import Rind.DalekEdwards
-import Rind.RistrettoCodec
-import Proofs.Curve25519.Models.TwistedEdwards.Decaf.Lemmas
+module
+public import Rind.DalekEdwards
+public import Rind.RistrettoCodec
+public import Proofs.Curve25519.Models.TwistedEdwards.Decaf.Lemmas
+@[expose] public section
 open Aeneas.Std
 
 namespace rind.spec.ristretto255

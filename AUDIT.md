@@ -137,7 +137,7 @@ The pins, as `admin/audit` renders them from the files that hold them, so
 | RFC 9591 | `127452b93acb` | `admin/sync-vectors` | FROST test vectors |
 | RFC 9807 | `78597fc81b79` | `admin/sync-vectors` | OPAQUE test vectors |
 | draft-connolly-cfrg-xwing-kem | `984c2f7a93b8` | `admin/sync-vectors` | X-Wing test vectors |
-| draft-ietf-hpke-pq | `6433c8fce0b8` | `admin/sync-vectors` | MLKEM768-X25519 test vectors |
+| draft-ietf-hpke-pq | `6433c8fce0b8` | `admin/sync-vectors` | ML-KEM and MLKEM768-X25519 test vectors |
 | cfg-if | 1.0.5 | `Cargo.lock` | a macro for `cfg` blocks |
 | curve25519-dalek | 5.1.0 | `Cargo.lock` | X25519, Ed25519, and ristretto255 on armv7 and the portable backend |
 | fiat-crypto | 0.3.0 | `Cargo.lock` | the NIST curves' field arithmetic on armv7 and the portable backend |
@@ -299,21 +299,26 @@ Hand-written arithmetic no proof covers, by where it came from:
   ✓, such as RSAZ, the exponentiation's
   `bn_power5` and `bn_powerx5`, the AVX2 and SHA512-instruction SHA-2, VAES AES-GCM, and all of
   armv7's but its NEON GHASH, its NEON AES's `vpaes_set_encrypt_key`,
-  `vpaes_encrypt_key_to_bsaes`, `vpaes_encrypt`, and
-  `vpaes_ctr32_encrypt_blocks` (of bsaes only its eight-block cipher core
-  `_bsaes_encrypt8_alt` is proven; the rest of bsaes and decryption remain
-  unproven), its
+  `vpaes_encrypt_key_to_bsaes`, `vpaes_encrypt`,
+  `vpaes_ctr32_encrypt_blocks`, and bsaes's in-place
+  `bsaes_ctr32_encrypt_blocks` from eight blocks on, its
   integer and NEON ChaCha20 (proven correct
-  for rind's in-place calls), its SHA-256 (functional and constant-time
-  proofs on every tier), its NEON SHA-384/512, its AES and GHASH with the
-  crypto extension (proven correct, not yet constant-time, with its
+  and constant-time for rind's in-place calls), its NEON Poly1305 (proven
+  correct and constant-time), its SHA-256 (functional and constant-time
+  proofs on every tier), its SHA-384/512 (functional proofs on every tier,
+  and a constant-time proof of the integer routine), its AES and GHASH with the
+  crypto extension (proven correct and constant-time, with its
   decryption proven only against AESD and AESIMC rounds that no proof yet
   shows invert the cipher), and BoringSSL's NEON
   X25519. Vectors and fuzzing reach each on its tier; aws-lc-rs, which runs
   that code too, checks only the glue, and the independent oracle checks the
-  routine. rind's structured copies of aws-lc's aarch64 ChaCha20-Poly1305
-  and its x86_64 seal and open are proven constant-time but not correct, and
-  aws-lc-rs's originals check them; so are its copies of BoringSSL's AVX2
+  routine. rind's structured copy of aws-lc's aarch64 ChaCha20-Poly1305 is
+  proven correct and constant-time for the Linux build's bytes, through the
+  trusted restatements `seal_aws_lc_spec` and `open_aws_lc_spec`, whose claim
+  that the wrappers meet the proofs' `Pre` is the point to read; Apple's
+  build of it, which `admin/apple-bytes` finds differs, has no proof. Its
+  copies of aws-lc's x86_64 seal and open are proven constant-time but not
+  correct, and aws-lc-rs's originals check them; so are its copies of BoringSSL's AVX2
   and AVX-512 AES-GCM update kernels, which aws-lc-rs checks.
 - **Graviola's** code under AES, GHASH, SHA-256, HMAC, P-256, P-384,
   ML-KEM, and RSA, wherever ALGORITHMS.md names it. Vectors, differential
@@ -339,8 +344,8 @@ Hand-written arithmetic no proof covers, by where it came from:
   X25519, with BoringSSL's NEON ladder, which rind's HOL Light proof covers,
   earns its ✓. Beneficial AI Foundation's Lean proofs, which `proofs/`
   restates as axioms, cover the functions armv7's X25519 and Ed25519 call,
-  but Ed25519 earns no ✓ yet: its proof covers only CPUs with NEON, since a
-  CPU without it hashes with aws-lc's unproven integer 32-bit ARM SHA-512. Nothing
+  and Ed25519's proof covers every armv7 CPU, though it earns no ✓ until
+  `benchmarks/verified.toml` gives it armv7's rows. Nothing
   checks that the portable backend's 64-bit build is the code those proofs
   are about. On both, ristretto255's differential test compares dalek with
   itself, so beside RFC 9496's and RFC 9497's vectors only the textbook

@@ -1,6 +1,8 @@
-import Rind.X86_64.QuicDispatch
-import Rind.Spec
-import Rind.Bytes
+module
+public import Rind.X86_64.QuicDispatch
+public import Rind.Spec
+public import Rind.Bytes
+@[expose] public section
 open Aeneas Aeneas.Std Result rind.spec
 
 /-!

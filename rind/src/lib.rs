@@ -208,7 +208,8 @@ pub mod kem {
 }
 
 /// Hybrid public key encryption: [RFC 9180]'s base mode and secret export,
-/// over DHKEM with X25519, P-256, P-384, and P-521.
+/// over DHKEM with X25519, P-256, P-384, and P-521, and [draft-ietf-hpke-pq]'s
+/// ML-KEM-512, ML-KEM-768, ML-KEM-1024, and MLKEM768-X25519 (X-Wing).
 ///
 /// A [`hpke::Sender`] encapsulates a fresh secret to a recipient's public
 /// key and seals messages in order; the [`hpke::Recipient`] holding the
@@ -248,12 +249,14 @@ pub mod kem {
 /// ```
 ///
 /// [RFC 9180]: https://www.rfc-editor.org/rfc/rfc9180.html
+/// [draft-ietf-hpke-pq]: https://datatracker.ietf.org/doc/draft-ietf-hpke-pq/
 pub mod hpke {
     pub use crate::high::hpke::{
         AES_128_GCM, AES_256_GCM, Aead, CHACHA20_POLY1305, DHKEM_P256_HKDF_SHA256,
         DHKEM_P384_HKDF_SHA384, DHKEM_P521_HKDF_SHA512, DHKEM_X25519_HKDF_SHA256, EncapsulatedKey,
-        Exporter, HKDF_SHA256, HKDF_SHA384, HKDF_SHA512, Kdf, Kem, PrivateKey, PublicKey,
-        Recipient, Sender, Suite,
+        Exporter, HKDF_SHA256, HKDF_SHA384, HKDF_SHA512, Kdf, Kem, ML_KEM_512, ML_KEM_768,
+        ML_KEM_1024, MLKEM768_X25519, PrivateKey, PrivateKeyBytes, PublicKey, Recipient, Sender,
+        Suite,
     };
 }
 

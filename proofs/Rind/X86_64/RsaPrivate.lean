@@ -1,5 +1,7 @@
-import Rind.X86_64.RsaExp
-import Rind.X86_64.RsaIfma
+module
+public import Rind.X86_64.RsaExp
+public import Rind.X86_64.RsaIfma
+@[expose] public section
 open Aeneas Aeneas.Std Result rind.spec rind.spec.rsa
 
 /-!

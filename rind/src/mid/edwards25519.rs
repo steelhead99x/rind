@@ -11,8 +11,6 @@
 //! instead runs a port of curve25519-dalek's AVX2 formulas, which nothing
 //! proves.
 
-use alloc::vec::Vec;
-
 use crate::error::Error;
 use crate::low;
 use crate::mid::rng::{RandomSource, SystemRandom};
@@ -257,66 +255,27 @@ impl Point {
     }
 
     /// Variable-time sum of a public base scalar and two public point products.
-    #[expect(
-        clippy::indexing_slicing,
-        clippy::arithmetic_side_effects,
-        reason = "three coordinates of four limbs fit the twelve-limb output"
-    )]
-    fn public_msm(base: &Scalar, terms: [(&Self, &Scalar); 2]) -> Self {
+    fn public_msm(base: &[u64; 4], terms: [([u64; 16], [u64; 4]); 2]) -> Self {
         let [(p, s), (q, t)] = terms;
         let mut xyz = [0; 12];
-        low::edwards25519_msm(&mut xyz, &base.0, &[s.0, t.0], &[p.0, q.0]);
-        let [x, y, z] = core::array::from_fn(|i| Fe(core::array::from_fn(|j| xyz[i * 4 + j])));
+        low::edwards25519_msm(&mut xyz, base, &[s, t], &[p, q]);
+        let x = Fe([xyz[0], xyz[1], xyz[2], xyz[3]]);
+        let y = Fe([xyz[4], xyz[5], xyz[6], xyz[7]]);
+        let z = Fe([xyz[8], xyz[9], xyz[10], xyz[11]]);
         // (XZ, YZ, Z², XY) represents the same point and restores T without inversion.
         Self::from_coordinates(&x.mul(&z), &y.mul(&z), &z.square(), &x.mul(&y))
     }
 
     /// Variable-time generator-plus-point sum for public inputs.
     pub(crate) fn public_mul_base_add(&self, g: &Scalar, p: &Scalar) -> Self {
-        Self::public_msm(g, [(self, p), (&Self::IDENTITY, &Scalar([0; 4]))])
+        Self::public_msm(&g.0, [(self.0, p.0), (Self::IDENTITY.0, [0; 4])])
     }
 
     /// Variable-time sum of public point products, or the identity for no terms.
-    ///
-    /// The paired routine measured faster for one or two terms, and shared
-    /// doublings for more. On x86_64 CPUs where `HaveAvx2::check_ed25519_verify`
-    /// picks it, the paired routine is dalek's AVX2 port, which
-    /// `quest/m4/verified/ed25519-avx2-verify.md` plans to prove; the proofs
-    /// cover s2n-bignum's.
     pub(crate) fn public_mul_sum<'a>(
         terms: impl IntoIterator<Item = (&'a Self, &'a Scalar)>,
     ) -> Self {
-        let mut terms = terms.into_iter();
-        let Some(first) = terms.next() else {
-            return Self::IDENTITY;
-        };
-        let zero = Scalar([0; 4]);
-        let Some(second) = terms.next() else {
-            return Self::public_msm(&zero, [first, (&Self::IDENTITY, &zero)]);
-        };
-        let Some(third) = terms.next() else {
-            return Self::public_msm(&zero, [first, second]);
-        };
-        let mut terms = [first, second, third]
-            .into_iter()
-            .chain(terms)
-            .map(|(point, scalar)| (point.0, scalar.0))
-            .peekable();
-        // Passes of at most `SUM_PASS` terms, each carrying the last one's sum
-        // as a term of scalar one, bound the scratch whatever the batch.
-        let size = terms.size_hint().0.min(super::SUM_PASS);
-        let mut pass = Vec::with_capacity(size.saturating_add(1));
-        let mut sum = None;
-        loop {
-            pass.clear();
-            pass.extend(sum.map(|point| (point, [1, 0, 0, 0])));
-            pass.extend(terms.by_ref().take(super::SUM_PASS));
-            let total = low::edwards25519_sum(&pass);
-            if terms.peek().is_none() {
-                return Self(total);
-            }
-            sum = Some(total);
-        }
+        super::sum_passes::<Self>(terms.into_iter())
     }
 
     /// `[scalar]B`, for the curve's base point `B`.
@@ -442,6 +401,45 @@ fn merge_row(point: &mut [u64; 16], row: &[u64; 16], mask: u64) {
     }
 }
 
+/// Each pass carries the last one's sum as a term of scalar one. The paired
+/// routine measured faster for an input of one or two terms, and shared
+/// doublings for more, so every pass of a longer input takes them, even a
+/// last pass of the carry and one term. On x86_64 CPUs where
+/// `HaveAvx2::check_ed25519_verify` picks it, the paired routine is dalek's
+/// AVX2 port, which `quest/m4/verified/ed25519-avx2-verify.md` plans to prove;
+/// the proofs cover s2n-bignum's.
+impl super::SumPass for Point {
+    type Point = Self;
+    type Scalar = Scalar;
+    type Term = ([u64; 16], [u64; 4]);
+    type Sum = Self;
+
+    fn term(point: &Self, scalar: &Scalar) -> Self::Term {
+        (point.0, scalar.0)
+    }
+
+    fn carry(sum: &Self) -> Option<Self::Term> {
+        Some((sum.0, [1, 0, 0, 0]))
+    }
+
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "each index is below the length it matches"
+    )]
+    fn few(terms: &[Self::Term]) -> Self {
+        match terms.len() {
+            0 => Self::IDENTITY,
+            1 => Self::public_msm(&[0; 4], [terms[0], (Self::IDENTITY.0, [0; 4])]),
+            2 => Self::public_msm(&[0; 4], [terms[0], terms[1]]),
+            _ => Self(low::edwards25519_sum(terms)),
+        }
+    }
+
+    fn pass(terms: &[Self::Term]) -> Self {
+        Self(low::edwards25519_sum(terms))
+    }
+}
+
 /// An integer modulo the prime order of edwards25519's base point,
 /// `L = 2^252 + 27742317777372353535851937790883648493`, as little-endian
 /// words, reduced.
@@ -452,6 +450,9 @@ pub(crate) struct Scalar(pub(crate) [u64; 4]);
 impl low::Zeroable for Scalar {}
 
 impl Scalar {
+    /// `1`.
+    pub(crate) const ONE: Self = Self([1, 0, 0, 0]);
+
     /// `L`, little-endian.
     const ORDER: [u64; 4] = [
         0x5812631a5cf5d3ed,
@@ -525,11 +526,18 @@ impl Scalar {
     /// A uniformly random nonzero scalar: 64 bytes from the system's random
     /// source, reduced modulo `L`.
     pub(crate) fn random() -> Result<Self, Error> {
+        Self::random_from(&mut SystemRandom)
+    }
+
+    /// [`Self::random`] from `rng`. Taking the source rather than naming
+    /// `SystemRandom` threads its state through the draws, so the proofs
+    /// cover a retry's fresh bytes.
+    fn random_from(rng: &mut impl RandomSource) -> Result<Self, Error> {
         let _entry = low::Entry::new_secret();
         // Zero has a chance of 2^-252 a draw, so only a broken source fails.
         for _ in 0..64 {
             let mut bytes = [0u8; 64];
-            SystemRandom.fill(&mut bytes)?;
+            rng.fill(&mut bytes)?;
             low::ct::secret_slice(&mut bytes);
             let scalar = Self::from_uniform_bytes(&bytes);
             if !low::ct::into_public(scalar.is_zero()) {
@@ -571,6 +579,8 @@ impl Scalar {
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
+    use alloc::vec::Vec;
+
     use super::*;
 
     fn fe(hex: &str) -> Fe {
