@@ -163,20 +163,14 @@ fn select(table: &[Cached; 8], digit: i8) -> Cached {
     let sign = (digit >> 7) as i32;
     let magnitude = _mm256_set1_epi32((digit as i32 ^ sign).wrapping_sub(sign));
 
-    let mut out = CACHED_IDENTITY;
+    let mut out = Fe4(CACHED_IDENTITY);
     for (i, entry) in table.iter().enumerate() {
         let hit = _mm256_cmpeq_epi32(magnitude, _mm256_set1_epi32(i as i32 + 1));
-        for (out, entry) in out.iter_mut().zip(entry.0.0) {
-            *out = _mm256_blendv_epi8(*out, entry, hit);
-        }
+        out = out.blendv(entry.0, hit);
     }
 
-    let negated = Cached(Fe4(out)).neg();
-    let negative = _mm256_set1_epi32(sign);
-    for (out, negated) in out.iter_mut().zip(negated.0.0) {
-        *out = _mm256_blendv_epi8(*out, negated, negative);
-    }
-    Cached(Fe4(out))
+    let negated = Cached(out).neg();
+    Cached(out.blendv(negated.0, _mm256_set1_epi32(sign)))
 }
 
 /// `[P, 3P, 5P, ..., 15P]`, the odd multiples a width-5 form's digits take.
@@ -366,6 +360,35 @@ const P_TIMES_16_HI: __m256i = v([
     33554431 << 4,
 ]);
 
+// The products' arithmetic as macros, not closures or iterators: each
+// closure or iterator step is a call in an unoptimized build, and at
+// opt-level 2 a closure through `core`'s iterators is not inlined into a
+// `target_feature` function, which made this port several times slower than
+// s2n-bignum's assembly in the `test-fast` profile and the dev profile.
+
+/// The 64-bit products of the 32-bit limbs in each 64-bit lane.
+macro_rules! m {
+    ($x:expr, $y:expr) => {
+        _mm256_mul_epu32($x, $y)
+    };
+}
+
+/// Twice a 64-bit lane.
+macro_rules! dbl {
+    ($x:expr) => {
+        _mm256_slli_epi64::<1>($x)
+    };
+}
+
+/// The 64-bit lanes' sum of the terms.
+macro_rules! sum {
+    ($x:expr $(, $y:expr)+ $(,)?) => {{
+        let s = $x;
+        $(let s = _mm256_add_epi64(s, $y);)+
+        s
+    }};
+}
+
 /// Each limb's bit offset within a field element, alternately 26 and 25 bits wide.
 const LIMB_OFFSETS: [u32; 10] = [0, 26, 51, 77, 102, 128, 153, 179, 204, 230];
 
@@ -474,27 +497,54 @@ impl Fe4 {
             control[0], control[1], control[2], control[3], control[4], control[5], control[6],
             control[7],
         );
-        Self(self.0.map(|x| _mm256_permutevar8x32_epi32(x, c)))
+        let [x0, x1, x2, x3, x4] = self.0;
+        Self([
+            _mm256_permutevar8x32_epi32(x0, c),
+            _mm256_permutevar8x32_epi32(x1, c),
+            _mm256_permutevar8x32_epi32(x2, c),
+            _mm256_permutevar8x32_epi32(x3, c),
+            _mm256_permutevar8x32_epi32(x4, c),
+        ])
     }
 
     /// Takes the lanes `LANES` selects from `other`.
     #[target_feature(enable = "avx,avx2")]
     fn blend<const LANES: i32>(&self, other: Self) -> Self {
-        let mut out = self.0;
-        for (out, other) in out.iter_mut().zip(other.0) {
-            *out = _mm256_blend_epi32::<LANES>(*out, other);
-        }
-        Self(out)
+        let ([x0, x1, x2, x3, x4], [y0, y1, y2, y3, y4]) = (self.0, other.0);
+        Self([
+            _mm256_blend_epi32::<LANES>(x0, y0),
+            _mm256_blend_epi32::<LANES>(x1, y1),
+            _mm256_blend_epi32::<LANES>(x2, y2),
+            _mm256_blend_epi32::<LANES>(x3, y3),
+            _mm256_blend_epi32::<LANES>(x4, y4),
+        ])
+    }
+
+    /// Takes `other`'s vectors where `mask`'s bytes are set, `self`'s
+    /// elsewhere.
+    #[target_feature(enable = "avx,avx2")]
+    fn blendv(&self, other: Self, mask: __m256i) -> Self {
+        let ([x0, x1, x2, x3, x4], [y0, y1, y2, y3, y4]) = (self.0, other.0);
+        Self([
+            _mm256_blendv_epi8(x0, y0, mask),
+            _mm256_blendv_epi8(x1, y1, mask),
+            _mm256_blendv_epi8(x2, y2, mask),
+            _mm256_blendv_epi8(x3, y3, mask),
+            _mm256_blendv_epi8(x4, y4, mask),
+        ])
     }
 
     /// Adds without reducing.
     #[target_feature(enable = "avx,avx2")]
     fn add(&self, other: Self) -> Self {
-        let mut out = self.0;
-        for (out, other) in out.iter_mut().zip(other.0) {
-            *out = _mm256_add_epi32(*out, other);
-        }
-        Self(out)
+        let ([x0, x1, x2, x3, x4], [y0, y1, y2, y3, y4]) = (self.0, other.0);
+        Self([
+            _mm256_add_epi32(x0, y0),
+            _mm256_add_epi32(x1, y1),
+            _mm256_add_epi32(x2, y2),
+            _mm256_add_epi32(x3, y3),
+            _mm256_add_epi32(x4, y4),
+        ])
     }
 
     /// Negates by subtracting from `2p`, without reducing.
@@ -645,35 +695,46 @@ impl Fe4 {
     }
 
     /// Splits `self` into its ten limbs, each in the low half of a 64-bit lane.
-    #[expect(
-        clippy::arithmetic_side_effects,
-        clippy::indexing_slicing,
-        reason = "i < 5, so 2 * i + 1 < 10 = out.len()"
-    )]
     #[target_feature(enable = "avx,avx2")]
     fn unpack(&self) -> [__m256i; 10] {
         let zero = _mm256_setzero_si256();
-        let mut out = [zero; 10];
-        for (i, v) in self.0.iter().enumerate() {
-            out[2 * i] = _mm256_unpacklo_epi32(*v, zero);
-            out[2 * i + 1] = _mm256_unpackhi_epi32(*v, zero);
-        }
-        out
+        let [v0, v1, v2, v3, v4] = self.0;
+        [
+            _mm256_unpacklo_epi32(v0, zero),
+            _mm256_unpackhi_epi32(v0, zero),
+            _mm256_unpacklo_epi32(v1, zero),
+            _mm256_unpackhi_epi32(v1, zero),
+            _mm256_unpacklo_epi32(v2, zero),
+            _mm256_unpackhi_epi32(v2, zero),
+            _mm256_unpacklo_epi32(v3, zero),
+            _mm256_unpackhi_epi32(v3, zero),
+            _mm256_unpacklo_epi32(v4, zero),
+            _mm256_unpackhi_epi32(v4, zero),
+        ]
     }
 
     /// Multiplies lanes A, B, C, and D by small constants.
     #[target_feature(enable = "avx,avx2")]
     fn mul_small(&self, a: i32, b: i32, c: i32, d: i32) -> Self {
-        let consts = _mm256_setr_epi32(a, 0, b, 0, c, 0, d, 0);
-        Self::reduce64(self.unpack().map(|x| _mm256_mul_epu32(x, consts)))
+        let k = _mm256_setr_epi32(a, 0, b, 0, c, 0, d, 0);
+        let [x0, x1, x2, x3, x4, x5, x6, x7, x8, x9] = self.unpack();
+        Self::reduce64([
+            _mm256_mul_epu32(x0, k),
+            _mm256_mul_epu32(x1, k),
+            _mm256_mul_epu32(x2, k),
+            _mm256_mul_epu32(x3, k),
+            _mm256_mul_epu32(x4, k),
+            _mm256_mul_epu32(x5, k),
+            _mm256_mul_epu32(x6, k),
+            _mm256_mul_epu32(x7, k),
+            _mm256_mul_epu32(x8, k),
+            _mm256_mul_epu32(x9, k),
+        ])
     }
 
     /// Squares each lane, then negates lane D.
     #[target_feature(enable = "avx,avx2")]
     fn square_and_negate_d(&self) -> Self {
-        let m = |x, y| _mm256_mul_epu32(x, y);
-        let add = |x, y| _mm256_add_epi64(x, y);
-        let dbl = |x| _mm256_slli_epi64::<1>(x);
         let v19 = _mm256_set1_epi64x(19);
 
         let [x0, x1, x2, x3, x4, x5, x6, x7, x8, x9] = self.unpack();
@@ -687,89 +748,81 @@ impl Fe4 {
         let x6_2 = _mm256_slli_epi32::<1>(x6);
         let x7_2 = _mm256_slli_epi32::<1>(x7);
 
-        let x5_19 = m(v19, x5);
-        let x6_19 = m(v19, x6);
-        let x7_19 = m(v19, x7);
-        let x8_19 = m(v19, x8);
-        let x9_19 = m(v19, x9);
+        let x5_19 = m!(v19, x5);
+        let x6_19 = m!(v19, x6);
+        let x7_19 = m!(v19, x7);
+        let x8_19 = m!(v19, x8);
+        let x9_19 = m!(v19, x9);
 
-        let sum = |terms: &[__m256i]| {
-            terms
-                .iter()
-                .copied()
-                .reduce(add)
-                .expect("each sum has terms")
-        };
-
-        let z0 = sum(&[
-            m(x0, x0),
-            m(x2_2, x8_19),
-            m(x4_2, x6_19),
-            dbl(sum(&[m(x1_2, x9_19), m(x3_2, x7_19), m(x5, x5_19)])),
-        ]);
-        let z1 = sum(&[
-            m(x0_2, x1),
-            m(x3_2, x8_19),
-            m(x5_2, x6_19),
-            dbl(sum(&[m(x2, x9_19), m(x4, x7_19)])),
-        ]);
-        let z2 = sum(&[
-            m(x0_2, x2),
-            m(x1_2, x1),
-            m(x4_2, x8_19),
-            m(x6, x6_19),
-            dbl(sum(&[m(x3_2, x9_19), m(x5_2, x7_19)])),
-        ]);
-        let z3 = sum(&[
-            m(x0_2, x3),
-            m(x1_2, x2),
-            m(x5_2, x8_19),
-            dbl(sum(&[m(x4, x9_19), m(x6, x7_19)])),
-        ]);
-        let z4 = sum(&[
-            m(x0_2, x4),
-            m(x1_2, x3_2),
-            m(x2, x2),
-            m(x6_2, x8_19),
-            dbl(sum(&[m(x5_2, x9_19), m(x7, x7_19)])),
-        ]);
-        let z5 = sum(&[
-            m(x0_2, x5),
-            m(x1_2, x4),
-            m(x2_2, x3),
-            m(x7_2, x8_19),
-            dbl(m(x6, x9_19)),
-        ]);
-        let z6 = sum(&[
-            m(x0_2, x6),
-            m(x1_2, x5_2),
-            m(x2_2, x4),
-            m(x3_2, x3),
-            m(x8, x8_19),
-            dbl(m(x7_2, x9_19)),
-        ]);
-        let z7 = sum(&[
-            m(x0_2, x7),
-            m(x1_2, x6),
-            m(x2_2, x5),
-            m(x3_2, x4),
-            dbl(m(x8, x9_19)),
-        ]);
-        let z8 = sum(&[
-            m(x0_2, x8),
-            m(x1_2, x7_2),
-            m(x2_2, x6),
-            m(x3_2, x5_2),
-            m(x4, x4),
-            dbl(m(x9, x9_19)),
-        ]);
-        let z9 = sum(&[
-            m(x0_2, x9),
-            m(x1_2, x8),
-            m(x2_2, x7),
-            m(x3_2, x6),
-            m(x4_2, x5),
-        ]);
+        let z0 = sum!(
+            m!(x0, x0),
+            m!(x2_2, x8_19),
+            m!(x4_2, x6_19),
+            dbl!(sum!(m!(x1_2, x9_19), m!(x3_2, x7_19), m!(x5, x5_19))),
+        );
+        let z1 = sum!(
+            m!(x0_2, x1),
+            m!(x3_2, x8_19),
+            m!(x5_2, x6_19),
+            dbl!(sum!(m!(x2, x9_19), m!(x4, x7_19))),
+        );
+        let z2 = sum!(
+            m!(x0_2, x2),
+            m!(x1_2, x1),
+            m!(x4_2, x8_19),
+            m!(x6, x6_19),
+            dbl!(sum!(m!(x3_2, x9_19), m!(x5_2, x7_19))),
+        );
+        let z3 = sum!(
+            m!(x0_2, x3),
+            m!(x1_2, x2),
+            m!(x5_2, x8_19),
+            dbl!(sum!(m!(x4, x9_19), m!(x6, x7_19))),
+        );
+        let z4 = sum!(
+            m!(x0_2, x4),
+            m!(x1_2, x3_2),
+            m!(x2, x2),
+            m!(x6_2, x8_19),
+            dbl!(sum!(m!(x5_2, x9_19), m!(x7, x7_19))),
+        );
+        let z5 = sum!(
+            m!(x0_2, x5),
+            m!(x1_2, x4),
+            m!(x2_2, x3),
+            m!(x7_2, x8_19),
+            dbl!(m!(x6, x9_19)),
+        );
+        let z6 = sum!(
+            m!(x0_2, x6),
+            m!(x1_2, x5_2),
+            m!(x2_2, x4),
+            m!(x3_2, x3),
+            m!(x8, x8_19),
+            dbl!(m!(x7_2, x9_19)),
+        );
+        let z7 = sum!(
+            m!(x0_2, x7),
+            m!(x1_2, x6),
+            m!(x2_2, x5),
+            m!(x3_2, x4),
+            dbl!(m!(x8, x9_19)),
+        );
+        let z8 = sum!(
+            m!(x0_2, x8),
+            m!(x1_2, x7_2),
+            m!(x2_2, x6),
+            m!(x3_2, x5_2),
+            m!(x4, x4),
+            dbl!(m!(x9, x9_19)),
+        );
+        let z9 = sum!(
+            m!(x0_2, x9),
+            m!(x1_2, x8),
+            m!(x2_2, x7),
+            m!(x3_2, x6),
+            m!(x4_2, x5),
+        );
 
         // Negates lane D by subtracting it from 2^37 p, whose limbs, each
         // shifted by 37, exceed every product sum.
@@ -796,21 +849,20 @@ impl Fe4 {
     #[rustfmt::skip]
     #[target_feature(enable = "avx,avx2")]
     fn mul(&self, rhs: &Self) -> Self {
-        let m = |x, y| _mm256_mul_epu32(x, y);
         let v19 = _mm256_set1_epi64x(19);
 
         let [x0, x1, x2, x3, x4, x5, x6, x7, x8, x9] = self.unpack();
         let [y0, y1, y2, y3, y4, y5, y6, y7, y8, y9] = rhs.unpack();
 
-        let y1_19 = m(v19, y1);
-        let y2_19 = m(v19, y2);
-        let y3_19 = m(v19, y3);
-        let y4_19 = m(v19, y4);
-        let y5_19 = m(v19, y5);
-        let y6_19 = m(v19, y6);
-        let y7_19 = m(v19, y7);
-        let y8_19 = m(v19, y8);
-        let y9_19 = m(v19, y9);
+        let y1_19 = m!(v19, y1);
+        let y2_19 = m!(v19, y2);
+        let y3_19 = m!(v19, y3);
+        let y4_19 = m!(v19, y4);
+        let y5_19 = m!(v19, y5);
+        let y6_19 = m!(v19, y6);
+        let y7_19 = m!(v19, y7);
+        let y8_19 = m!(v19, y8);
+        let y9_19 = m!(v19, y9);
 
         let x1_2 = _mm256_add_epi32(x1, x1);
         let x3_2 = _mm256_add_epi32(x3, x3);
@@ -818,19 +870,18 @@ impl Fe4 {
         let x7_2 = _mm256_add_epi32(x7, x7);
         let x9_2 = _mm256_add_epi32(x9, x9);
 
-        let sum = |terms: [__m256i; 10]| terms.into_iter().reduce(|x, y| _mm256_add_epi64(x, y)).expect("ten terms");
 
         Self::reduce64([
-            sum([m(x0, y0), m(x1_2, y9_19), m(x2, y8_19), m(x3_2, y7_19), m(x4, y6_19), m(x5_2, y5_19), m(x6, y4_19), m(x7_2, y3_19), m(x8, y2_19), m(x9_2, y1_19)]),
-            sum([m(x0, y1), m(x1, y0), m(x2, y9_19), m(x3, y8_19), m(x4, y7_19), m(x5, y6_19), m(x6, y5_19), m(x7, y4_19), m(x8, y3_19), m(x9, y2_19)]),
-            sum([m(x0, y2), m(x1_2, y1), m(x2, y0), m(x3_2, y9_19), m(x4, y8_19), m(x5_2, y7_19), m(x6, y6_19), m(x7_2, y5_19), m(x8, y4_19), m(x9_2, y3_19)]),
-            sum([m(x0, y3), m(x1, y2), m(x2, y1), m(x3, y0), m(x4, y9_19), m(x5, y8_19), m(x6, y7_19), m(x7, y6_19), m(x8, y5_19), m(x9, y4_19)]),
-            sum([m(x0, y4), m(x1_2, y3), m(x2, y2), m(x3_2, y1), m(x4, y0), m(x5_2, y9_19), m(x6, y8_19), m(x7_2, y7_19), m(x8, y6_19), m(x9_2, y5_19)]),
-            sum([m(x0, y5), m(x1, y4), m(x2, y3), m(x3, y2), m(x4, y1), m(x5, y0), m(x6, y9_19), m(x7, y8_19), m(x8, y7_19), m(x9, y6_19)]),
-            sum([m(x0, y6), m(x1_2, y5), m(x2, y4), m(x3_2, y3), m(x4, y2), m(x5_2, y1), m(x6, y0), m(x7_2, y9_19), m(x8, y8_19), m(x9_2, y7_19)]),
-            sum([m(x0, y7), m(x1, y6), m(x2, y5), m(x3, y4), m(x4, y3), m(x5, y2), m(x6, y1), m(x7, y0), m(x8, y9_19), m(x9, y8_19)]),
-            sum([m(x0, y8), m(x1_2, y7), m(x2, y6), m(x3_2, y5), m(x4, y4), m(x5_2, y3), m(x6, y2), m(x7_2, y1), m(x8, y0), m(x9_2, y9_19)]),
-            sum([m(x0, y9), m(x1, y8), m(x2, y7), m(x3, y6), m(x4, y5), m(x5, y4), m(x6, y3), m(x7, y2), m(x8, y1), m(x9, y0)]),
+            sum!(m!(x0, y0), m!(x1_2, y9_19), m!(x2, y8_19), m!(x3_2, y7_19), m!(x4, y6_19), m!(x5_2, y5_19), m!(x6, y4_19), m!(x7_2, y3_19), m!(x8, y2_19), m!(x9_2, y1_19)),
+            sum!(m!(x0, y1), m!(x1, y0), m!(x2, y9_19), m!(x3, y8_19), m!(x4, y7_19), m!(x5, y6_19), m!(x6, y5_19), m!(x7, y4_19), m!(x8, y3_19), m!(x9, y2_19)),
+            sum!(m!(x0, y2), m!(x1_2, y1), m!(x2, y0), m!(x3_2, y9_19), m!(x4, y8_19), m!(x5_2, y7_19), m!(x6, y6_19), m!(x7_2, y5_19), m!(x8, y4_19), m!(x9_2, y3_19)),
+            sum!(m!(x0, y3), m!(x1, y2), m!(x2, y1), m!(x3, y0), m!(x4, y9_19), m!(x5, y8_19), m!(x6, y7_19), m!(x7, y6_19), m!(x8, y5_19), m!(x9, y4_19)),
+            sum!(m!(x0, y4), m!(x1_2, y3), m!(x2, y2), m!(x3_2, y1), m!(x4, y0), m!(x5_2, y9_19), m!(x6, y8_19), m!(x7_2, y7_19), m!(x8, y6_19), m!(x9_2, y5_19)),
+            sum!(m!(x0, y5), m!(x1, y4), m!(x2, y3), m!(x3, y2), m!(x4, y1), m!(x5, y0), m!(x6, y9_19), m!(x7, y8_19), m!(x8, y7_19), m!(x9, y6_19)),
+            sum!(m!(x0, y6), m!(x1_2, y5), m!(x2, y4), m!(x3_2, y3), m!(x4, y2), m!(x5_2, y1), m!(x6, y0), m!(x7_2, y9_19), m!(x8, y8_19), m!(x9_2, y7_19)),
+            sum!(m!(x0, y7), m!(x1, y6), m!(x2, y5), m!(x3, y4), m!(x4, y3), m!(x5, y2), m!(x6, y1), m!(x7, y0), m!(x8, y9_19), m!(x9, y8_19)),
+            sum!(m!(x0, y8), m!(x1_2, y7), m!(x2, y6), m!(x3_2, y5), m!(x4, y4), m!(x5_2, y3), m!(x6, y2), m!(x7_2, y1), m!(x8, y0), m!(x9_2, y9_19)),
+            sum!(m!(x0, y9), m!(x1, y8), m!(x2, y7), m!(x3, y6), m!(x4, y5), m!(x5, y4), m!(x6, y3), m!(x7, y2), m!(x8, y1), m!(x9, y0)),
         ])
     }
 }
