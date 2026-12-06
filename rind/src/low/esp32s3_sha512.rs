@@ -33,7 +33,12 @@ struct AlignedBlock([u8; BLOCK]);
     clippy::arithmetic_side_effects,
     reason = "the SHA state occupies 16 contiguous memory-mapped words"
 )]
-pub(crate) fn compress(words: &mut [u32; 16], blocks: &[[u8; BLOCK]], mut first: bool) {
+pub(crate) fn compress(
+    words: &mut [u32; 16],
+    blocks: &[[u8; BLOCK]],
+    mut first: bool,
+    dma_disabled: &mut bool,
+) {
     let input = blocks.as_flattened();
     // SAFETY: The caller supplies whole blocks in bounded
     // batches. The SDK lock enables the peripheral and serializes all
@@ -47,7 +52,8 @@ pub(crate) fn compress(words: &mut [u32; 16], blocks: &[[u8; BLOCK]], mut first:
         // Match the SDK's S3 threshold. Limit DMA to aligned internal RAM
         // so flash and external RAM use our synchronous block loop.
         let address = input.as_ptr().addr();
-        let dma = input.len() > 256
+        let dma = !*dma_disabled
+            && input.len() > 256
             && input.as_ptr().align_offset(4) == 0
             && DMA_RAM.contains(&address)
             && input.len() <= DMA_RAM.end.saturating_sub(address);
@@ -63,6 +69,9 @@ pub(crate) fn compress(words: &mut [u32; 16], blocks: &[[u8; BLOCK]], mut first:
         if !dma || retry {
             // If DMA failed partway through, restart from the saved state.
             if retry {
+                // GDMA allocation can wait under the shared crypto lock.
+                // Make at most one failed attempt per digest context.
+                *dma_disabled = true;
                 esp_sha_set_mode(SHA2_512);
                 if !first {
                     esp_sha_write_digest_state(SHA2_512, words.as_mut_ptr());
@@ -77,13 +86,15 @@ pub(crate) fn compress(words: &mut [u32; 16], blocks: &[[u8; BLOCK]], mut first:
                     aligned.0.as_ptr()
                 };
                 esp_sha_block(SHA2_512, ptr, first);
-                // The SDK waits for idle before setting the mode.
+                // ESP-IDF's esp_sha_set_mode waits for idle before writing
+                // the mode, including on the last block before the read.
                 esp_sha_set_mode(SHA2_512);
                 first = false;
             }
         }
         // Read all registers, independent of the chaining value. The SDK
-        // digest-read helper branches on the first nonzero state word.
+        // digest-read helper's all-zero fault check branches on the first
+        // nonzero word, which may be part of an unfinished digest.
         for (index, word) in words.iter_mut().enumerate() {
             *word =
                 core::ptr::with_exposed_provenance::<u32>(SHA_H_BASE + 4 * index).read_volatile();

@@ -92,6 +92,10 @@ pub static SHA384: Algorithm = Algorithm {
 };
 
 /// SHA-512, from [FIPS 180-4](https://nvlpubs.nist.gov/nistpubs/FIPS/NIST.FIPS.180-4.pdf).
+///
+/// On ESP32-S3 with the `esp32s3-sha512-hardware` feature, the ESP-IDF SHA
+/// driver can block. Call it from a task outside interrupt handlers and
+/// critical sections.
 pub static SHA512: Algorithm = Algorithm {
     id: Id::Sha512,
     output_len: sha2::Sha512Context::OUTPUT_SZ,
