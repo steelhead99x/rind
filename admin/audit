@@ -185,10 +185,10 @@ UNSAFE = [
     ("rind/src/low/arm/", "`global_asm!` and the calls into it", "the same"),
     (
         "rind/src/low/generic/",
-        "SSE2 intrinsics in `aes_nohw`, Argon2's memory of blocks set one at a time, `ReuseCache`'s one-time "
-        "initialization, the volatile wipe, the link section that puts "
+        "SSE2 intrinsics in `aes_nohw`, Argon2's memory of blocks set one at a time, `ReuseCache`'s and "
+        "`WaitOnce`'s one-time initialization, the volatile wipe, the link section that puts "
         "SHA-256's constants in ESP-IDF's internal RAM, and MD5's empty `asm!` barrier",
-        "each block's `SAFETY:` comment; Miri checks `ReuseCache` and the wipe",
+        "each block's `SAFETY:` comment; Miri checks `ReuseCache`, `WaitOnce`, and the wipe",
     ),
     (
         "rind/src/low/portable/",

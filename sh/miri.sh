@@ -112,6 +112,7 @@ slow=(
     high::rsa::tests::verify_rejects_signature_not_modulus_length
     high::signature::any::tests::accepts_exactly_what_each_type_does
     high::signature::any::tests::loads_each_type_as_its_own_loader_does
+    high::signature::rsa::tests::lazy_encoding_matches_the_encoder_for_loaded_keys
     high::signature::tests::ecdsa_generated_public_key_agrees_whichever_reads_first
     high::signature::tests::ecdsa_private_key_round_trips
     high::signature::tests::ecdsa_signs_and_verifies_any_digest
