@@ -1,6 +1,7 @@
 import Cosim.Progs
 import Cosim.ProgsX86_64
 import Lean
+import VerifiedGarbage.Impl.Ecdh.P256.X86_64.Ifma
 import VerifiedGarbage.TCB.AArch64.Print
 import VerifiedGarbage.TCB.X86_64.Print
 
@@ -78,7 +79,8 @@ def x86_64Routines : List (String × Prog X86_64.isa) :=
    ("vg_mlkem768_encaps_avx", Cosim.ProgsX86_64.encapsAvx),
    ("vg_mlkem768_encaps_h_avx", Cosim.ProgsX86_64.encapsHAvx),
    ("vg_mlkem768_encaps", Cosim.ProgsX86_64.encapsBase),
-   ("vg_mlkem768_encaps_h", Cosim.ProgsX86_64.encapsHBase)]
+   ("vg_mlkem768_encaps_h", Cosim.ProgsX86_64.encapsHBase),
+   ("vg_ecdh_p256_ifma", VG.Impl.Ecdh.X86_64.Fn.exchangeP256Ifma)]
 
 open Lean in
 /-- Read the literal `(symbol, Prog constant)` pairs from the same compiled

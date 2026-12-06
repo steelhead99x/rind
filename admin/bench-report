@@ -531,16 +531,21 @@ def bench_id(name):
     return f"{path}/{arg}" if arg else path
 
 
-def bench_names(cargo, env, args, match=None, timed=False):
+def bench_names(cargo, env, args, match=None, timed=False, cwd=None):
     """The rind-bench benchmarks `args` select, as swole names them, by running
-    each once natively as swole lists them, keeping those whose ID `match`
-    keeps. `timed` builds them as `swole bench` does, rather than as `swole
-    sim` does."""
+    each once natively as swole lists them in the checkout `cwd` (default this
+    one), keeping those whose ID `match` keeps. `timed` builds them as `swole
+    bench` does, rather than as `swole sim` does."""
     env = dict(env)
     ours = f"{SWOLE_CFG} {SWOLE_BENCH_FLAGS}" if timed else SWOLE_CFG
     env["RUSTFLAGS"] = f"{env['RUSTFLAGS']} {ours}" if env.get("RUSTFLAGS") else ours
     out = subprocess.run(
-        cargo + ["bench", "-q", "-p", "rind-bench", *args], env=env, check=True, stdout=subprocess.PIPE, text=True
+        cargo + ["bench", "-q", "-p", "rind-bench", *args],
+        env=env,
+        cwd=cwd,
+        check=True,
+        stdout=subprocess.PIPE,
+        text=True,
     ).stdout
     names = [line[len("swole ran ") :] for line in out.splitlines() if line.startswith("swole ran ")]
     if not names:
@@ -548,13 +553,14 @@ def bench_names(cargo, env, args, match=None, timed=False):
     return [n for n in names if match is None or match(bench_id(n))]
 
 
-def swole_times(path):
-    """Each benchmark's ID and nanoseconds a call in a `swole bench --out` file."""
+def swole_times(path, sample=-1):
+    """Each benchmark's ID and nanoseconds a call in a `swole bench --out` file:
+    the run's own, or with `sample=0` a paired run's base's."""
     with open(path) as f:
         samples = json.load(f)["samples"]
     # With a base, the base's sample comes first; the run's own is last.
     times = []
-    for name, measures in samples[-1]["metrics"].items():
+    for name, measures in samples[sample]["metrics"].items():
         (measure,) = [m for m in measures if m.startswith("time (")]
         times.append({"id": bench_id(name), "ns": measures[measure]["value"]})
     return times
