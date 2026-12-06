@@ -231,7 +231,12 @@ fn kem_keys_report_their_algorithm() {
         let theirs_key = theirs::kem::DecapsulationKey::generate(reference).unwrap();
         assert_eq!(key.algorithm(), algorithm);
         debug_eq!(key, theirs_key);
-        debug_eq!(key.key_bytes().unwrap(), theirs_key.key_bytes().unwrap());
+        // With `fips` the module keeps a decapsulation key inside it.
+        if cfg!(feature = "fips") {
+            assert!(key.key_bytes().is_err());
+        } else {
+            debug_eq!(key.key_bytes().unwrap(), theirs_key.key_bytes().unwrap());
+        }
         let public = key.encapsulation_key().unwrap();
         let theirs_public = theirs_key.encapsulation_key().unwrap();
         assert_eq!(public.algorithm(), algorithm);
