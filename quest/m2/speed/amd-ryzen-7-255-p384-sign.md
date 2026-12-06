@@ -13,20 +13,19 @@ Profile (2026-12-06, main `6ce8630f`, the bench target run under `perf record -e
 | | rind | verified-garbage |
 |---|---|---|
 | fixed-base multiplication (`vg_p384_mul_base_adx`, the same code) | 15.5 µs | 15.5 µs |
-| SHA-512 compressions (HMAC_DRBG nonce) | 31, 3.25 µs | about 20, 2.22 µs |
+| SHA-512 compressions, 1 for the 6-byte message and the rest for the nonce | 31 (1 + 30), 3.25 µs | about 20, 2.22 µs |
 | nonce inversion mod n | 1.97 µs (`bignum_modinv`) | 1.81 µs (`vg_p384_inv_mod_n`) |
 | inversion mod p for `r` | 1.76 µs | 1.80 µs |
 | copies (`memmove`) and scalar products | 0.66 µs | 0.22 µs |
 
-So the extra 1.9 µs is almost all in nonce derivation. rind's `HmacDrbg` runs 7 HMACs, each keyed afresh by `HmacKey::with_key` (2 compressions for the key, 14 in all): 4 in `new`, 1 for the output, and 2 for SP 800-90A's update at the end of `generate`. A signer draws one nonce and drops the DRBG unless that nonce is rejected (probability about 2^-190), so those last 2 HMACs, 8 compressions, are wasted. Verified-garbage runs RFC 6979's 5.
+So the extra 1.9 µs is almost all in nonce derivation. rind's `HmacDrbg` runs 7 HMACs, each keyed afresh by `HmacKey::with_key` (2 compressions for the key, 14 in all, and 16 more for the HMACs' message and outer blocks): 4 in `new`, 1 for the output, and 2 for SP 800-90A's update at the end of `generate`. A signer draws one nonce and drops the DRBG unless that nonce is rejected (probability about 2^-190), so those last 2 HMACs, 8 compressions, are wasted. Verified-garbage runs RFC 6979's 5.
 
-The fix, in order:
+The fix:
 
 1. Derive the nonce without the trailing update: give ECDSA a one-shot nonce generator that runs the update before a second draw only, so the nonces, and RFC 6979's and the CAVP vectors, stay the same. Leave `HmacDrbg::generate` as SP 800-90A has it for the FIPS DRBG and other long-lived users. About 0.85 µs.
 2. Key the output HMAC with the key schedule the last update's `V = HMAC_K(V)` already built, instead of keying the same `K` again. 2 compressions, about 0.2 µs.
-3. If the cell is still near the line, invert the nonce with `vg_p384_inv_mod_n_adx`, which rind already imports for verification, in place of the generic `bignum_modinv` (about 0.16 µs), and cut the `Digest` copies.
 
-Steps 1 and 2 bring signing near 23.1 µs, 1.04× verified-garbage, and speed up P-256 and P-521 signing the same way. `rfc6979_sign_with_random` is checked by `proofs/` as it stands, so rerun `admin/prove` and update its translation with the change. Profiles and timings: steelhead99x/rind-results, `results/diag/amd-ryzen-7-255-oprf-p384-profile-6ce8630f-2026-12-06/` ([rind-results#117](https://github.com/steelhead99x/rind-results/pull/117)).
+Together they bring signing near 23.1 µs, 1.04× verified-garbage, and speed up P-256 and P-521 signing the same way. `rfc6979_sign_with_random` is checked by `proofs/` as it stands, so rerun `admin/prove` and update its translation with the change. The nonce inversion's 0.16 µs and the copies stay out of scope: verified-garbage's `vg_p384_inv_mod_n` takes and returns Montgomery-domain values, so it is no drop-in for `bignum_modinv`. Profiles and timings: steelhead99x/rind-results, `results/diag/amd-ryzen-7-255-oprf-p384-profile-6ce8630f-2026-12-06/` ([rind-results#117](https://github.com/steelhead99x/rind-results/pull/117)).
 
 ## Hosts
 
