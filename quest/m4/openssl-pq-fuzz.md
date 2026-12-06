@@ -16,5 +16,6 @@ error reaching OpenSSL's core with a known reason.
 - Cover import with seed, expanded, and public forms that disagree, which
   must give a key that fails each use; generation from a `seed`; and
   encapsulation, decapsulation, signing, and verification with the
-  parameters rind refuses (`ikme`, `deterministic`, `test-entropy`, `mu`,
-  `message-encoding`), and with `context-string` at lengths around 255.
+  parameters rind refuses (`deterministic`, `test-entropy`, `mu`,
+  `message-encoding`), with `ikme` at lengths around 32, and with
+  `context-string` at lengths around 255.

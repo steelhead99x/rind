@@ -395,6 +395,41 @@ fn ml_kem() {
         }
         public(&shared);
         assert_eq!(decapsulate(ctx, key, &ct), shared);
+
+        // The message a caller gives as `ikme` takes the same path as one
+        // rind draws.
+        let mut ikme = [0x5au8; 32];
+        secret(&ikme);
+        let (mut fixed_ct, mut fixed) = (vec![0u8; ct_len], [0u8; 32]);
+        unsafe {
+            let params = [
+                OSSL_PARAM_construct_octet_string(
+                    c"ikme".as_ptr(),
+                    ikme.as_mut_ptr().cast(),
+                    ikme.len(),
+                ),
+                OSSL_PARAM_construct_end(),
+            ];
+            let pctx = EVP_PKEY_CTX_new_from_pkey(ctx, key, null());
+            assert_eq!(EVP_PKEY_encapsulate_init(pctx, params.as_ptr()), 1);
+            assert_rind(EVP_PKEY_CTX_get0_provider(pctx));
+            let (mut ct_len, mut shared_len) = (fixed_ct.len(), fixed.len());
+            assert_eq!(
+                EVP_PKEY_encapsulate(
+                    pctx,
+                    fixed_ct.as_mut_ptr(),
+                    &mut ct_len,
+                    fixed.as_mut_ptr(),
+                    &mut shared_len
+                ),
+                1
+            );
+            EVP_PKEY_CTX_free(pctx);
+        }
+        public(&fixed_ct[..]);
+        public(&fixed);
+        assert_eq!(decapsulate(ctx, key, &fixed_ct), fixed);
+
         // A tampered ciphertext takes the same path to its implicit secret.
         ct[0] ^= 1;
         assert_ne!(decapsulate(ctx, key, &ct), shared);

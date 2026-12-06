@@ -11,7 +11,7 @@ use core::marker::PhantomData;
 use std::sync::Arc;
 
 use rind::kem::{
-    self, Ciphertext, DecapsulationKey, EncapsulationKey, MlKem512, MlKem768, MlKem1024,
+    self, Ciphertext, DecapsulationKey, EncapsulationKey, Message, MlKem512, MlKem768, MlKem1024,
 };
 use zeroize::Zeroizing;
 
@@ -193,6 +193,9 @@ struct Encapsulation<A: Set> {
     provider: Arc<Provider>,
     key: Option<Arc<Key<MlKem<A>>>>,
     decapsulating: bool,
+    /// The message OpenSSL's `ikme` set for the next encapsulation that has
+    /// output buffers, which takes it: each later one draws its own.
+    ikme: Option<Message>,
 }
 
 impl<A: Set> Encapsulation<A> {
@@ -226,20 +229,26 @@ impl<A: Set> Encapsulation<A> {
         }
         self.key = Some(key);
         self.decapsulating = private;
+        self.ikme = None;
         // SAFETY: per the caller.
         self.set_params(unsafe { Params::new(params) })
     }
 
-    /// Sets OpenSSL's `ikme`, the randomness of a deterministic
-    /// encapsulation that only tests use, which rind lacks. Decapsulation
-    /// ignores it, as OpenSSL's does, so one array can serve both.
-    fn set_params(&self, params: Params<'_>) -> Result<(), Failure> {
-        match params.find(c"ikme") {
-            Some(_) if !self.decapsulating => Err(Failure::unsupported(
-                "rind encapsulates only with fresh randomness, not ikme",
-            )),
-            _ => Ok(()),
-        }
+    /// Sets OpenSSL's `ikme`, the 32 bytes FIPS 203 encapsulates, which
+    /// known-answer tests give in place of fresh randomness; any other length
+    /// is refused, as OpenSSL refuses it. Decapsulation ignores it, as
+    /// OpenSSL's does, so one array can serve both.
+    fn set_params(&mut self, params: Params<'_>) -> Result<(), Failure> {
+        let Some(param) = params.find(c"ikme").filter(|_| !self.decapsulating) else {
+            return Ok(());
+        };
+        let mut bytes = param
+            .octets()
+            .and_then(|bytes| <[u8; 32]>::try_from(bytes).ok())
+            .ok_or_else(|| Failure::invalid("ikme is not 32 bytes"))?;
+        // Wipes `bytes`; the caller's array is the caller's to wipe.
+        self.ikme = Some(Message::from_random_bytes(&mut bytes));
+        Ok(())
     }
 
     fn key(&self) -> Result<&Key<MlKem<A>>, Failure> {
@@ -249,13 +258,16 @@ impl<A: Set> Encapsulation<A> {
     }
 
     fn encapsulate(
-        &self,
+        &mut self,
         out: *mut u8,
         out_len: *mut usize,
         secret: *mut u8,
         secret_len: *mut usize,
     ) -> Result<(), Failure> {
-        let key = self.key()?;
+        let key = self
+            .key
+            .clone()
+            .ok_or_else(|| Failure::invalid("no key is set"))?;
         // Asked only the lengths, as for buffers to hold them.
         if out.is_null() {
             if out_len.is_null() && secret_len.is_null() {
@@ -273,6 +285,10 @@ impl<A: Set> Encapsulation<A> {
             }
             return Ok(());
         }
+        // Taken by any call with buffers, even one that fails below, so a
+        // message is never used twice: a length query leaves it for the call
+        // after, as OpenSSL's default provider does.
+        let message = self.ikme.take();
         if secret.is_null() || out_len.is_null() || secret_len.is_null() {
             return Err(Failure::invalid("no secret buffer or length to write"));
         }
@@ -280,11 +296,14 @@ impl<A: Set> Encapsulation<A> {
         if unsafe { *out_len < A::CIPHERTEXT_LEN || *secret_len < SECRET_LEN } {
             return Err(Failure::invalid("the output buffer is too small"));
         }
-        let public = match key {
+        let public = match &*key {
             Key::Public(public) => public,
             Key::Private(private) => private.public_key(),
         };
-        let (ciphertext, shared) = public.encapsulate()?;
+        let (ciphertext, shared) = match message {
+            Some(message) => message.encapsulate(public),
+            None => public.encapsulate()?,
+        };
         // SAFETY: OpenSSL passes buffers of the sizes checked above, and
         // lengths to write.
         unsafe {
@@ -340,6 +359,7 @@ unsafe extern "C" fn newctx<A: Set>(provctx: *mut c_void) -> *mut c_void {
         provider,
         key: None,
         decapsulating: false,
+        ikme: None,
     }))
     .cast()
 }
@@ -384,8 +404,8 @@ unsafe extern "C" fn encapsulate<A: Set>(
     let Some(ctx) = (unsafe { Encapsulation::<A>::from_ptr(ctx) }) else {
         return 0;
     };
-    ctx.provider
-        .status(ctx.encapsulate(out, out_len, secret, secret_len))
+    let result = ctx.encapsulate(out, out_len, secret, secret_len);
+    ctx.provider.status(result)
 }
 
 unsafe extern "C" fn decapsulate<A: Set>(
@@ -426,10 +446,71 @@ unsafe extern "C" fn set_ctx_params<A: Set>(ctx: *mut c_void, params: *const Par
     ctx.provider.status(result)
 }
 
-// Listed so that OpenSSL hands rind a caller's `ikme`, which it refuses,
-// rather than dropping it unread.
+// `ikme`, the message of a deterministic encapsulation.
 static SETTABLE_CTX: [Param; 2] = [Param::describe(Some(c"ikme"), OCTET_STRING, 0), Param::END];
 
 unsafe extern "C" fn settable_ctx_params(_ctx: *mut c_void, _provctx: *mut c_void) -> *const Param {
     SETTABLE_CTX.as_ptr()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A pending `ikme` outlives a length query, and no call with buffers
+    /// leaves it behind, even one that fails, so no message is used twice.
+    #[test]
+    fn an_encapsulation_takes_the_ikme() {
+        let private = DecapsulationKey::<MlKem768>::from_seed(&[0x42; 64]).unwrap();
+        let mut ctx = Encapsulation::<MlKem768> {
+            provider: Provider::for_tests(),
+            key: Some(Arc::new(Key::Private(private))),
+            decapsulating: false,
+            ikme: Some(Message::from_random_bytes(&mut [0x5a; 32])),
+        };
+        let (mut ct, mut secret) = ([0u8; 1088], [0u8; SECRET_LEN]);
+        let (mut ct_len, mut secret_len) = (0, 0);
+        let (ct_ptr, secret_ptr) = (ct.as_mut_ptr(), secret.as_mut_ptr());
+        assert!(
+            ctx.encapsulate(
+                core::ptr::null_mut(),
+                &mut ct_len,
+                core::ptr::null_mut(),
+                &mut secret_len
+            )
+            .is_ok()
+        );
+        assert_eq!((ct_len, secret_len), (1088, SECRET_LEN));
+        assert!(ctx.ikme.is_some());
+
+        let mut short = ct_len - 1;
+        assert!(
+            ctx.encapsulate(ct_ptr, &mut short, secret_ptr, &mut secret_len)
+                .is_err()
+        );
+        assert!(ctx.ikme.is_none());
+
+        ctx.ikme = Some(Message::from_random_bytes(&mut [0x5a; 32]));
+        assert!(
+            ctx.encapsulate(ct_ptr, &mut ct_len, secret_ptr, &mut secret_len)
+                .is_ok()
+        );
+        assert!(ctx.ikme.is_none());
+        // Ciphertexts, public, tell the messages apart without branching on
+        // the secrets, which rind marks for `admin/ctgrind`.
+        let first = ct;
+        // The next call draws fresh randomness.
+        assert!(
+            ctx.encapsulate(ct_ptr, &mut ct_len, secret_ptr, &mut secret_len)
+                .is_ok()
+        );
+        assert_ne!(first, ct);
+        // And the message alone fixes the result.
+        ctx.ikme = Some(Message::from_random_bytes(&mut [0x5a; 32]));
+        assert!(
+            ctx.encapsulate(ct_ptr, &mut ct_len, secret_ptr, &mut secret_len)
+                .is_ok()
+        );
+        assert_eq!(first, ct);
+    }
 }

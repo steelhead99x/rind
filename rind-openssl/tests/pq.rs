@@ -967,15 +967,104 @@ unsafe fn digest_sign_bytes(md: *mut EVP_MD_CTX, message: &[u8]) -> Result<Vec<u
     }
 }
 
-/// An ML-KEM operation takes what the default provider's does: `ikme`,
-/// which rind refuses to encapsulate with, is ignored by decapsulation,
-/// so one array can serve both, and neither duplicates its context.
+/// Encapsulates to `key` on the provider `propq` picks with `ikme` set at
+/// init, as known-answer tests do, asking the lengths first when `query`
+/// is set and passing buffers of the ciphertext's and secret's size
+/// otherwise; returns the ciphertext, the secret, and the provider.
+fn encapsulate_with(
+    ctx: &Context,
+    key: &Key,
+    propq: &CStr,
+    ikme: &[u8],
+    query: bool,
+    ct_len: usize,
+) -> Result<(Vec<u8>, Vec<u8>, String), String> {
+    let mut ikme = ikme.to_vec();
+    let params = unsafe {
+        [
+            OSSL_PARAM_construct_octet_string(
+                c"ikme".as_ptr(),
+                ikme.as_mut_ptr().cast(),
+                ikme.len(),
+            ),
+            OSSL_PARAM_construct_end(),
+        ]
+    };
+    unsafe {
+        let pctx = non_null(EVP_PKEY_CTX_new_from_pkey(ctx.0, key.0, propq.as_ptr()));
+        let result = (|| {
+            let (mut ct_len, mut secret_len) = (ct_len, 32);
+            if EVP_PKEY_encapsulate_init(pctx, params.as_ptr()) != 1 {
+                return Err(errors());
+            }
+            if query
+                && EVP_PKEY_encapsulate(pctx, null_mut(), &mut ct_len, null_mut(), &mut secret_len)
+                    != 1
+            {
+                return Err(errors());
+            }
+            let (mut ct, mut secret) = (vec![0; ct_len], vec![0; secret_len]);
+            if EVP_PKEY_encapsulate(
+                pctx,
+                ct.as_mut_ptr(),
+                &mut ct_len,
+                secret.as_mut_ptr(),
+                &mut secret_len,
+            ) != 1
+            {
+                return Err(errors());
+            }
+            ct.truncate(ct_len);
+            secret.truncate(secret_len);
+            Ok((ct, secret, name(EVP_PKEY_CTX_get0_provider(pctx))))
+        })();
+        EVP_PKEY_CTX_free(pctx);
+        result
+    }
+}
+
+/// An ML-KEM operation takes what the default provider's does: `ikme`, the
+/// message an encapsulation encapsulates, gives the default provider's
+/// ciphertext and secret, after a length query or without one, and only at
+/// its 32 bytes; decapsulation ignores it, so one array can serve both, and
+/// neither duplicates its context.
 #[test]
 fn ml_kem_operations_take_what_the_default_provider_takes() {
     let ctx = Context::new();
     let reference = common::openssl_3_5(
         "ml_kem_operations_take_what_the_default_provider_takes (the cross-checks)",
     );
+    for (algorithm, ct_len) in ML_KEM.into_iter().zip([768, 1088, 1568]) {
+        let key = ctx.generate(algorithm, None, None);
+        let ikme = [0x5a; 32];
+        let (ct, secret, provider) =
+            encapsulate_with(&ctx, &key, RIND, &ikme, true, ct_len).unwrap();
+        assert_eq!(provider, "rind");
+        assert_eq!(ctx.decapsulate(&key, None, &ct).unwrap().0, secret);
+        assert_eq!(
+            encapsulate_with(&ctx, &key, RIND, &ikme, false, ct_len).unwrap(),
+            (ct.clone(), secret.clone(), provider)
+        );
+        for len in [0, 31, 33, 64] {
+            let error =
+                encapsulate_with(&ctx, &key, RIND, &[0x5a; 64][..len], true, ct_len).unwrap_err();
+            assert!(
+                error.contains("ikme is not 32 bytes"),
+                "{algorithm:?} {len}: {error}"
+            );
+        }
+        if reference {
+            for query in [true, false] {
+                let (theirs, their_secret, provider) =
+                    encapsulate_with(&ctx, &key, DEFAULT, &ikme, query, ct_len).unwrap();
+                assert_eq!(provider, "default");
+                assert_eq!((&theirs, &their_secret), (&ct, &secret), "{algorithm:?}");
+            }
+            assert!(encapsulate_with(&ctx, &key, DEFAULT, &[0x5a; 31], true, ct_len).is_err());
+            unsafe { ERR_clear_error() };
+        }
+    }
+
     let key = ctx.generate(c"ML-KEM-768", None, None);
     let mut ikme = [0u8; 32];
     let params = unsafe {
@@ -988,12 +1077,6 @@ fn ml_kem_operations_take_what_the_default_provider_takes() {
             OSSL_PARAM_construct_end(),
         ]
     };
-    unsafe {
-        let pctx = non_null(EVP_PKEY_CTX_new_from_pkey(ctx.0, key.0, RIND.as_ptr()));
-        assert_ne!(EVP_PKEY_encapsulate_init(pctx, params.as_ptr()), 1);
-        assert!(errors().contains("unsupported by rind"));
-        EVP_PKEY_CTX_free(pctx);
-    }
     for propq in [RIND].into_iter().chain(reference.then_some(DEFAULT)) {
         unsafe {
             let pctx = non_null(EVP_PKEY_CTX_new_from_pkey(ctx.0, key.0, propq.as_ptr()));
@@ -1007,6 +1090,55 @@ fn ml_kem_operations_take_what_the_default_provider_takes() {
             EVP_PKEY_CTX_free(pctx);
         }
     }
+}
+
+/// NIST's ACVP encapsulation vectors, each key's `ek` with its message as
+/// `ikme`, give their ciphertexts and secrets through `EVP_PKEY_encapsulate`.
+#[test]
+fn ml_kem_passes_the_acvp_encapsulation_vectors() {
+    let ctx = Context::new();
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../thirdparty/acvp/ML-KEM-encapDecap-FIPS203-tr1.json"
+    );
+    let file: serde_json::Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+    let unhex = |value: &serde_json::Value| {
+        let text = value.as_str().unwrap();
+        (0..text.len())
+            .step_by(2)
+            .map(|i| u8::from_str_radix(&text[i..i + 2], 16).unwrap())
+            .collect::<Vec<u8>>()
+    };
+    let mut ran = 0;
+    for group in file["testGroups"].as_array().unwrap() {
+        if group["function"] != "encapsulation" {
+            continue;
+        }
+        let set = group["parameterSet"].as_str().unwrap();
+        let algorithm = ML_KEM
+            .into_iter()
+            .find(|name| name.to_str().unwrap() == set)
+            .unwrap();
+        for test in group["tests"].as_array().unwrap() {
+            let ek = unhex(&test["ek"]);
+            let key = ctx
+                .load(algorithm, RIND, EVP_PKEY_PUBLIC_KEY, &[(c"pub", &ek)])
+                .unwrap();
+            let expected = unhex(&test["c"]);
+            let (ct, secret, provider) =
+                encapsulate_with(&ctx, &key, RIND, &unhex(&test["m"]), true, expected.len())
+                    .unwrap();
+            assert_eq!(provider, "rind");
+            assert_eq!(
+                (ct, secret),
+                (expected, unhex(&test["k"])),
+                "{set} {}",
+                test["tcId"]
+            );
+            ran += 1;
+        }
+    }
+    assert_eq!(ran, 75);
 }
 
 /// A private key beside another's public key, or a seed beside another's
