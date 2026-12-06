@@ -1,6 +1,8 @@
-import Rind.X86_64.MlKemApi
-import Rind.X86_64.MlKemVgSpec
-import Rind.X86_64.VgMlKem
+module
+public import Rind.X86_64.MlKemApi
+public import Rind.X86_64.MlKemVgSpec
+public import Rind.X86_64.VgMlKem
+@[expose] public section
 open Aeneas Aeneas.Std Result rind.spec Spec Spec.MLKEM rind.spec.mlkem rind.spec.vgMlKem
 
 /-!

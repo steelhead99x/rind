@@ -1,5 +1,7 @@
-import Rind.VgMlKem
-import Rind.X86_64.MlKemKem
+module
+public import Rind.VgMlKem
+public import Rind.X86_64.MlKemKem
+@[expose] public section
 open Spec Spec.MLKEM rind.spec rind.spec.mlkem rind.spec.vgMlKem
 
 /-!

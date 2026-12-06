@@ -1,6 +1,8 @@
-import Rind.X86_64.RsaDispatch
-import Rind.X86_64.RsaPrivKey
-import Rind.X86_64.RsaIfma
+module
+public import Rind.X86_64.RsaDispatch
+public import Rind.X86_64.RsaPrivKey
+public import Rind.X86_64.RsaIfma
+@[expose] public section
 open Aeneas Aeneas.Std Result rind.spec rind.spec.rsa
 
 /-!
