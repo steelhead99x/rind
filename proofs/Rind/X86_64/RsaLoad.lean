@@ -276,12 +276,13 @@ theorem residual_err {T : Type} (e : error.Error) (P : core.result.Result T erro
 
 /-- `SigningKey::from_unsigned` refuses, without fault, exactly the components
 whose exponent takes more than eight bytes or whose big-endian integers
-`PrivKeyOk` does not accept, and otherwise loads the key they are. -/
+`PrivKeyOk` does not accept, and otherwise loads the key they are, from an
+exponent of at most eight bytes. -/
 theorem signing_key_from_unsigned_spec (h : Runs) (hheld : low.entry.Entry.assert_held = ok ())
     (hifma : IfmaCheckReturns) (hfp16 : ∀ t, ∃ b, low.x86_64.cpu.HaveAvx512ForRsa.fp16 t = ok b)
     (c : high.rsa.Components) :
     high.rsa.SigningKey.from_unsigned c ⦃ r => match r with
-      | .Ok key => PrivKeyIs key (privV c)
+      | .Ok key => c.e.length ≤ 8 ∧ PrivKeyIs key (privV c)
       | .Err _ => ¬ (c.e.length ≤ 8 ∧ PrivVOk (privV c)) ⦄ := by
   have hP : ∀ k, MontProducts k := by
     obtain ⟨-, -, ⟨t, ht⟩, -⟩ := h
@@ -395,7 +396,7 @@ theorem signing_key_from_unsigned_spec (h : Runs) (hheld : low.entry.Entry.asser
   obtain ⟨hinv, hn, he', -, hp, hq, hd, hdp, hdq, hi, hcrt⟩ := hr8
   simp only [privV]
   rw [hpv, hqv, hdv, hdpv, hdqv, hiv, hnv, hev] at hcrt
-  refine ⟨hinv, hn.trans hnv, by rw [he', hev], hp.trans hpv, hq.trans hqv, hd.trans hdv, hdp.trans hdpv,
+  refine ⟨he, hinv, hn.trans hnv, by rw [he', hev], hp.trans hpv, hq.trans hqv, hd.trans hdv, hdp.trans hdpv,
     hdq.trans hdqv, hi.trans hiv, hcrt⟩
 
 open rind.der in
@@ -474,7 +475,7 @@ theorem signing_key_from_pkcs8_der_spec (h : Runs) (hheld : low.entry.Entry.asse
     apply WP.spec_mono (signing_key_from_unsigned_spec h hheld hifma hfp16 _)
     rintro r hr
     rcases r with key | err
-    · exact hr
+    · exact hr.2
     · intro hok
       exact hr ⟨pkcs8PrivateComponents_e_length hx hok.2.2.2.2.2.2.2.2.2.1, hok⟩
   · simp only [privateComponentsOfDer, bind_ok, core.result.Result.Insts.CoreOpsTry.branch, hx]

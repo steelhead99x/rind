@@ -2973,16 +2973,14 @@ picks, over `Rind/X86_64/GatherModel.lean`'s hand model of the AVX2 one.
 accept: a modulus below 2047 bits, an even prime, a `p` outside 1017 to 4096
 bits, an exponent `RsaPublicKey::new` refuses (even, one, or of `2^33` or
 more), or components that fail RFC 8017's relations (`CrtRelations`),
-everything aws-lc's `RSA_check_key` checks but the primes' primality; and
-that a key it returns meets `PrivKeyInv` and holds the components it was
-given. Where
-`IfmaCrt::new` sets VG's CRT up, its values are
+everything aws-lc's `RSA_check_key` checks but the primes' primality; and that
+a key it returns meets `PrivKeyInv` and holds the components it was given.
+Where `IfmaCrt::new` sets VG's CRT up, its values are
 `VG.Spec.Rsa.privatePrecompute`'s (`IfmaCrtInv`). It holds given that
-`HaveAvx512ForRsa`'s CPU checks return, for AVX-512 IFMA
-(`IfmaCheckReturns`) and AVX512_FP16, and `MontProducts` at the wider prime's
-width. Below it, the file proves
-`exponents_agree` and the `PosInt` routines key loading runs, among them
-`fit` and `reduce_even`.
+`HaveAvx512ForRsa`'s CPU checks return, for AVX-512 IFMA (`IfmaCheckReturns`)
+and AVX512_FP16, and `MontProducts` at the wider prime's width. Below it, the
+file proves `exponents_agree` and the `PosInt` routines key loading runs,
+among them `fit` and `reduce_even`.
 
 RSA key pairs loaded from PKCS#8 on x86_64, in `Rind/X86_64/RsaLoad.lean`:
 `rsa_key_pair_from_pkcs8_spec` proves that `KeyPair::from_pkcs8`, as
@@ -2991,15 +2989,15 @@ and `SigningKey::public_key`, in full: it returns, refuses DER that
 `pkcs8PrivateComponents` does not decode, otherwise refuses exactly the
 decoded integers, read big-endian, that `PrivKeyOk` does not accept
 (`PrivVOk`), and else holds the private key they are (`PrivKeyIs`:
-`PrivKeyInv`, the integers, and `PrivVOk`) and the public key (N, E) they
-hold (`KeyLoaded`). Below it, `signing_key_from_unsigned_spec` and
+`PrivKeyInv`, the integers, and `PrivVOk`) and the public key (N, E) they hold
+(`KeyLoaded`). Below it, `signing_key_from_unsigned_spec` and
 `signing_key_from_pkcs8_der_spec` prove `SigningKey`'s loaders, over
 `from_secret_bytes_any_spec` and `posint_from_bytes_any_spec`, which read
 integers of any length and refuse those too wide for their words, which
 `PrivKeyOk` bounds; DER's minimal encoding keeps an exponent below `2^33`
-within `public_exponent`'s eight bytes (`pkcs8PrivateComponents_e_length`). It assumes `Runs`, the entry guard, and that
-`HaveAvx512ForRsa`'s CPU checks return; `Runs` gives `MontProducts` at every
-width through `mont_products`.
+within `public_exponent`'s eight bytes (`pkcs8PrivateComponents_e_length`). It
+assumes `Runs`, the entry guard, and that `HaveAvx512ForRsa`'s CPU checks
+return; `Runs` gives `MontProducts` at every width through `mont_products`.
 
 `admin/prove` fails if a hand model's quote no longer matches the source, if
 the source names `Ops`, builds a `Masker`, or writes its `mask` outside the
