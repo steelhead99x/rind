@@ -439,8 +439,8 @@ theorem privateComponents_e {l : List U8} {k : RsaPrivV} (h : privateComponents 
   exact derUInt_of_minimal hm2 he
 
 open rind.der in
-/-- A decoded key whose exponent is below `2^33` encodes it in at most six
-bytes. -/
+/-- A decoded key whose exponent is below `2^33` encodes it within
+`public_exponent`'s eight bytes. -/
 theorem pkcs8PrivateComponents_e_length {l : List U8} {k : RsaPrivV} (h : pkcs8PrivateComponents l = some k)
     (he : beNat k.e < 2 ^ 33) : k.e.length ≤ 8 := by
   unfold pkcs8PrivateComponents at h

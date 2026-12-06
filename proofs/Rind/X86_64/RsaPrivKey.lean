@@ -10,8 +10,8 @@ does, all but primality, and computes the Montgomery constants the private
 operation takes. `rsa_private_key_new_spec` proves that it refuses exactly
 the components `PrivKeyOk` does not accept, and that a key it returns meets
 `PrivKeyInv`, which `private_op_spec` takes, and holds the values it was
-given. `PrivKeyOk` takes a modulus of at least 2047 bits, odd primes with `p`
-of 1017 to 4096 bits, an exponent `RsaPublicKey::new` accepts, and
+given. `PrivKeyOk` takes a modulus of at least 2047 bits, odd `p` and `q`
+(their primality unchecked) with `p` of 1017 to 4096 bits, an exponent `RsaPublicKey::new` accepts, and
 `CrtRelations`, RFC 8017's relations between the components: `n = p·q`,
 `dP = d mod (p - 1)`, `dP·e ≡ 1 (mod p - 1)`, the same for `q`, and
 `qInv < p` with `qInv·q ≡ 1 (mod p)`. Beyond the entry
@@ -1936,11 +1936,11 @@ def CrtRelations (N P Q D DP DQ QINV E : Nat) : Prop :=
     QINV < P ∧ QINV * Q % P = 1
 
 /-- What `RsaPrivateKey::new` accepts, as numbers: a modulus `n` of at least
-2047 bits; odd primes, `p` of 1017 to 4096 bits (128 to 512 bytes) and `q` of
-at most 4096; a `d` of at most 8192 bits; an odd exponent `e` above one and
-below `2^33`, as `RsaPublicKey::new` takes; and components meeting
-`CrtRelations`. The widths are what the components' types hold, so for `new`
-only `p`'s are checks. -/
+2047 bits; odd `p` and `q`, whose primality is not checked, `p` of 1017 to
+4096 bits (128 to 512 bytes) and `q` of at most 4096; a `d` of at most 8192
+bits; an odd exponent `e` above one and below `2^33`, as `RsaPublicKey::new`
+takes; and components meeting `CrtRelations`. The upper widths are what the
+components' types hold, so for `new` only `p`'s are checks. -/
 def PrivKeyOk (N P Q D DP DQ QINV E : Nat) : Prop :=
   2047 ≤ N.size ∧ 1017 ≤ P.size ∧ P.size ≤ 4096 ∧ Q.size ≤ 4096 ∧ D.size ≤ 8192 ∧ P % 2 = 1 ∧ Q % 2 = 1 ∧
     E % 2 = 1 ∧ E ≠ 1 ∧ E < 2 ^ 33 ∧ CrtRelations N P Q D DP DQ QINV E

@@ -7,7 +7,7 @@ RSA-2048 and RSA-4096 PKCS#1 v1.5 and PSS verification and signing (plus OAEP) e
 ## Plan
 
 - `/quest/m4/verified/rsa-aarch64-mont-import.md` stops at importing s2n-bignum/rind's combined `bn_mul_mont` HOL Light theorem into `proofs/Rind/Aarch64/` as `MontProducts`. No quest yet composes the full RSA verification and signing API proofs on aarch64.
-- Translate and instantiate `RsaMont`, `RsaPublic`, `RsaVerify`, `RsaPss`, `RsaDispatch`, `RsaPrivKey`, `RsaExp`, `RsaGather`, `RsaPrivate`, and OAEP on aarch64 over `rsa-aarch64-mont-import.md`'s `MontProducts` and aarch64's proven SHA-256/SHA-512/CT-compare axioms.
+- Translate and instantiate `RsaMont`, `RsaPublic`, `RsaVerify`, `RsaPss`, `RsaDispatch`, `RsaKey`, `RsaLoad`, `RsaPrivKey`, `RsaExp`, `RsaGather`, `RsaPrivate`, and OAEP on aarch64 over `rsa-aarch64-mont-import.md`'s `MontProducts` and aarch64's proven SHA-256/SHA-512/CT-compare axioms.
 - Prove any aarch64-specific table-gather or glue differences via Aeneas to Lean under the composition rule.
 - Pin the top-level aarch64 RSA verification, signing, and OAEP theorems in `proofs/Rind/Aarch64/Axioms.lean`, document RSA-2048, RSA-4096, and OAEP in `proofs/README.md`, and add `benchmarks/verified.toml` entries for the existing `rsa2048-*` rows in `admin/bench-report`'s `OPERATIONS` (registering `rsa4096`/`oaep` rows first if badging them).
 

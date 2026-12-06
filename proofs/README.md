@@ -2972,8 +2972,9 @@ picks, over `Rind/X86_64/GatherModel.lean`'s hand model of the AVX2 one.
 `RsaPrivateKey::new` refuses exactly the components `PrivKeyOk` does not
 accept: a modulus below 2047 bits, an even prime, a `p` outside 1017 to 4096
 bits, an exponent `RsaPublicKey::new` refuses (even, one, or of `2^33` or
-more), or components that fail RFC 8017's relations (`CrtRelations`),
-everything aws-lc's `RSA_check_key` checks but the primes' primality; and that
+more), or components that fail RFC 8017's relations (`CrtRelations`, which
+check everything aws-lc's `RSA_check_key` does but the primes' primality);
+and that
 a key it returns meets `PrivKeyInv` and holds the components it was given.
 Where `IfmaCrt::new` sets VG's CRT up, its values are
 `VG.Spec.Rsa.privatePrecompute`'s (`IfmaCrtInv`). It holds given that
