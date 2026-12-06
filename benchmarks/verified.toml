@@ -28,6 +28,9 @@
 #   os          optional: linux or macos, where the code differs by OS, or
 #               linux where admin/apple-bytes cannot show that the macOS
 #               build holds the bytes the proof is of
+#   since       optional: the commit the proven code first ran at; a result
+#               measured at a commit that does not descend from it, or one
+#               this checkout lacks, gets no ✓
 #   proof       whose proof, of which routines, and any restriction
 #   link        the proof itself
 #
@@ -98,10 +101,15 @@
 # `proofs/` proves.
 #
 # rind's RSA-2048 PKCS#1 v1.5 and PSS verification earn no ✓ yet, though
-# `proofs/` proves their arithmetic against RFC 8017 on x86_64 with BMI2 and
-# ADX and on the portable backend's 64-bit limbs, and their PKCS#1 decoding:
-# the timed `PublicKey::new` also writes the key's PKCS#1 encoding through
-# `to_pkcs1_der`, which no proof covers yet.
+# `proofs/` proves them on x86_64 with BMI2 and ADX, PSS where the CPU runs
+# one of SHA-256's proven routines: their timed `PublicKey::new` no longer
+# writes the key's PKCS#1 encoding, which a key now makes on first use, but
+# every result so far was measured before that change. Their entries return
+# with `since` naming the commit that change lands as on main. Loading a public key from its
+# `SubjectPublicKeyInfo` earns it on every x86_64 CPU, its `R² mod n` rind's
+# Rust or, with BMI2 and ADX, verified-garbage's routine. Loading a key pair
+# from PKCS#8 earns none yet: `proofs/` proves a key it loads is the one the
+# DER holds, but not which keys `RsaPrivateKey::new` refuses.
 # A CPU with AVX-IFMA but not AVX-512 IFMA runs X25519 on verified-garbage's
 # routines re-encoded by `admin/avx-ifma`, whose bytes no proof covers, so of
 # those with AVX-IFMA only the ones that also run VG's AVX-512 IFMA routines,
@@ -121,6 +129,13 @@ arch = "x86_64"
 cpu = ["avx", "avx2", "bmi1", "bmi2", "adx", "avx512f", "avx512vl", "avx512ifma"]
 proof = "rind's Lean proof, through Aeneas and a hand model of the function-pointer dispatch Aeneas cannot translate, which assumes each key's dispatch table holds its own curve's functions, the only table rind builds, of its agreement API's X25519 down to s2n-bignum's routines, which rind runs on CPUs without AVX-512 IFMA or AVX-IFMA, and pyca/verified-garbage's, which it runs on CPUs with AVX-512 IFMA, composed with s2n-bignum's HOL Light proofs of curve25519_x25519, curve25519_x25519base, their _alt forms without BMI2 and ADX, and bignum_eq, of s2n-bignum's own object code, which rind transliterates, and, with AVX-512 IFMA, pyca/verified-garbage's Lean proofs of vg_x25519_exchange_ifma and vg_x25519_base_ifma against its model of its own machine code, which rind vendors, each stated in that project's RFC 7748 spec rather than HOL Light's"
 link = "https://github.com/kixel-ai/rind/blob/main/proofs/Rind/X86_64/X25519.lean"
+
+[[verified]]
+library = "rind"
+operations = ["rsa2048-load-spki"]
+arch = "x86_64"
+proof = "rind's Lean proof, through Aeneas and a hand model of the signature API's public key, which Aeneas cannot translate, of its signature API's RSA public key loading from SubjectPublicKeyInfo DER, whose decoding rind's Lean proof shows accepts only DER, the canonical encoding of the container it reads, refusing what does not decode, refusing a key it holds only when its modulus is not odd and of 1017 to 8192 bits or its exponent is not odd, from 3 to below 2^33, and at most eight bytes, and otherwise loading that key, R^2 mod n, by rind's Rust or, with BMI2 and ADX, pyca/verified-garbage's routine, and -n^-1 mod 2^64 included, composed with s2n-bignum's HOL Light proof of bignum_negmodinv, of s2n-bignum's own object code, which rind transliterates, and pyca/verified-garbage's Lean proof of vg_rsa_public_precompute_adx against its model of its own machine code, which rind vendors"
+link = "https://github.com/kixel-ai/rind/blob/main/proofs/Rind/X86_64/RsaDispatch.lean"
 
 [[verified]]
 library = "rind"

@@ -1487,21 +1487,28 @@ takes `low::ct::into_public` at `bool`, the identity, since Aeneas writes the
 `==` passed to it as a `Prop`.
 
 DER key containers' decoding is translated there too: `sec1::decode` and
-`decode_pkcs8`, which load EC keys from SEC 1 and PKCS#8, and
+`decode_pkcs8`, which load EC keys from SEC 1 and PKCS#8,
 `rsa::pkcs1_components` and `spki_components`, which read an RSA public key
 from PKCS#1 and `SubjectPublicKeyInfo`, each target's `FunsExternal.lean`
-linking them, with the curve OIDs `Rind/Der/Oid.lean` evaluates.
+linking them, with the curve OIDs `Rind/Der/Oid.lean` evaluates, and
+`rsa::private_components` and `pkcs8_private_components`, which read an RSA
+private key's integers from PKCS#1 and PKCS#8 for `SigningKey::from_pkcs1_der`
+and `from_pkcs8_der`, the second of which x86_64's translation reaches, its
+`FunsExternal.lean` linking `pkcs8_private_components`.
 `Rind/Der/Keys.lean` states each as a pure reader over the input
-(`decodeSec1`, `decodeSec1Pkcs8`, `pkcs1Components`, `spkiComponents`) with
-a total-correctness spec (`sec1_decode_spec`, `sec1_decode_pkcs8_spec`,
-`pkcs1_components_spec`, `spki_components_spec`), so no input panics or
+(`decodeSec1`, `decodeSec1Pkcs8`, `pkcs1Components`, `spkiComponents`,
+`privateComponents`, `pkcs8PrivateComponents`) with a total-correctness spec
+(`sec1_decode_spec`, `sec1_decode_pkcs8_spec`, `pkcs1_components_spec`,
+`spki_components_spec`, `private_components_spec`,
+`pkcs8_private_components_spec`), so no input panics or
 diverges, and its work is a fixed number of steps over the input, the only
 loops `ObjectId::is_one_of`'s over the algorithms its caller names and
 `Integer::into_usize`'s over at most a usize's bytes. It then states DER of
 each container as an encoder and proves that whatever the readers accept is
 that encoding of the container they parse, whose fields hold what they return
 (`decodeSec1_der`, `decodeSec1Pkcs8_der`, `pkcs1Components_der`,
-`readSpki_der`): minimal lengths and INTEGERs, no trailing octets at any
+`readSpki_der`, `privateComponents_der`, `pkcs8PrivateComponents_der`):
+minimal lengths and INTEGERs, no trailing octets at any
 level, a BIT STRING with no unused bits, an empty NULL, and the algorithm,
 its parameters, and the curve compared whole. A PKCS#8 document's
 `attributes`, which rind skips as aws-lc does, are opaque octets under their
@@ -2879,10 +2886,14 @@ the signature API's `rsa::PublicKey` to the Montgomery products, in
 `Rind/X86_64/RsaDispatch.lean`, against RFC 8017 as `Rind/Rsa.lean`
 transliterates it:
 
-- `rsa_signature_new_spec`, `rsa_signature_from_spki_spec`: a key
-  `PublicKey::new` or `PublicKey::from_spki` returns has the modulus N, of
-  1017 to 8192 bits, and the exponent E that `pkcs1Components` or
-  `spkiComponents` decodes from its DER, as for EC keys above;
+- `rsa_signature_new_load_spec`, `rsa_signature_from_spki_load_spec`:
+  `PublicKey::new` and `PublicKey::from_spki` in full, as `rsaLoadDer`
+  states: refused unless `pkcs1Components` or `spkiComponents` decodes the
+  DER, then refused only if the modulus N and exponent E it holds fail
+  `KeyOk` or E takes more than eight bytes, and otherwise the key (N, E), of
+  1017 to 8192 bits, as `ecLoadDer` states EC keys' loading above;
+  `rsa_signature_new_spec` and `rsa_signature_from_spki_spec` state the key
+  alone;
 - `rsa_signature_from_components_spec`: the same for a key
   `PublicKey::from_components` returns, with N and E its components read
   big-endian;
@@ -2912,9 +2923,9 @@ runs pyca/verified-garbage's AVX-512 IFMA routine for the exponent 65537 and
 form on bytes that verification calls (`public_op_bytes_spec`),
 `Rind/X86_64/RsaBytes.lean` the conversions between
 bytes and words, and `Rind/X86_64/{RsaVerify,RsaPss}.lean`
-EMSA-PKCS1-v1_5's encoding check and EMSA-PSS-VERIFY. The PKCS#1 encoding a
-key keeps is opaque, as no theorem reads it, so the `new` and `from_spki`
-theorems state the key those return but not that they return one. The loaders assume
+EMSA-PKCS1-v1_5's encoding check and EMSA-PSS-VERIFY. A key encodes its
+PKCS#1 DER on first use, not at load, so no loader runs the ASN.1 encoder,
+which the translation leaves opaque. The loaders assume
 that the entry guard holds and `Runs`, and each `verify`
 theorem `Runs`, `Sha256Blocks`, messages of at most `maxInput` bytes, and
 `MontProducts k`, that `low::x86_64::mont`'s products
@@ -2933,8 +2944,9 @@ a multiple of eight with BMI2 and ADX from `sqrx8x_spec`, which restates
 words, the most `bn_mulx4x_mont` and `bn_sqrx8x_mont` take, which
 `MontArgs` bounds.
 `PublicKey::verify` reaches each algorithm's verification through a function
-pointer, and every loader encodes the key through `Buffer::write`, which
-`Rind/X86_64/RsaDispatch.lean` models for these two algorithms. On aarch64 the products are aws-lc's, so these proofs are not
+pointer, and a key keeps its encoding in a `WaitOnce`, which
+`Rind/X86_64/RsaDispatch.lean` models for these two algorithms and for key
+loading, a load leaving the cell empty. On aarch64 the products are aws-lc's, so these proofs are not
 copied there yet.
 
 RSA's private operation on x86_64, in `Rind/X86_64/RsaPrivate.lean`:
@@ -2967,6 +2979,22 @@ aws-lc's `RSA_check_key` checks but the primes' primality. Where
 width. Below it, the file proves
 `exponents_agree` and the `PosInt` routines key loading runs, among them
 `fit` and `reduce_even`.
+
+RSA key pairs loaded from PKCS#8 on x86_64, in `Rind/X86_64/RsaLoad.lean`:
+`rsa_key_pair_from_pkcs8_spec` proves that `KeyPair::from_pkcs8`, as
+`RsaDispatch.lean` models it over the translated `SigningKey::from_pkcs8_der`
+and `SigningKey::public_key`, returns, refuses DER that
+`pkcs8PrivateComponents` does not decode, and otherwise, if it loads, holds
+the private key the decoded integers are (`PrivKeyIs`: `PrivKeyInv`, the
+integers read big-endian, and `CrtRelations`) and the public key (N, E) they
+hold (`KeyLoaded`). Which decoded keys load is `RsaPrivateKey::new`'s, which
+`rsa_private_key_new_spec` does not characterise, so neither does this.
+Below it, `signing_key_from_unsigned_spec` and
+`signing_key_from_pkcs8_der_spec` prove `SigningKey`'s loaders, over
+`from_secret_bytes_any_spec` and `posint_from_bytes_any_spec`, which read
+integers of any length. It assumes `Runs`, the entry guard, and that
+`HaveAvx512ForRsa`'s CPU checks return; `Runs` gives `MontProducts` at every
+width through `mont_products`.
 
 `admin/prove` fails if a hand model's quote no longer matches the source, if
 the source names `Ops`, builds a `Masker`, or writes its `mask` outside the

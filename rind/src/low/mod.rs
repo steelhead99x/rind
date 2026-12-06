@@ -209,6 +209,8 @@ mod generic {
     pub(super) mod reuse_cache_without_cas;
     #[cfg(any(rind_no_cas_cache, test))]
     pub(super) mod verification_table;
+    #[cfg(rind_lazy_der)]
+    pub(super) mod wait_once;
     // The portable backend's SHA-1 and SHA-256 (but ESP-IDF Xtensa's
     // SHA-256, in `portable::sha`), and both in armv7 and x86_64 tests to
     // check the assembly against.
@@ -372,6 +374,8 @@ pub(crate) use generic::reuse_cache::ReuseCache;
 pub(crate) use generic::reuse_cache_without_cas::ReuseCache;
 #[cfg(rind_no_cas_cache)]
 pub(crate) use generic::verification_table::VerificationTable;
+#[cfg(rind_lazy_der)]
+pub(crate) use generic::wait_once::WaitOnce;
 pub(crate) use generic::zeroise::{Zeroable, ZeroableRef, zeroise, zeroise_value};
 pub(crate) use mcdt::Mcdt;
 #[cfg(rind_backend = "portable")]
