@@ -2,7 +2,7 @@
 
 ## Goal
 
-Rind's RSA key loading earns the `✓` on its `rsa2048-load-spki` and `rsa2048-load-pkcs8` rows: `rsa::PublicKey::from_spki` and `rsa::KeyPair::from_pkcs8` have total-correctness Lean theorems, through Aeneas, stating which inputs they refuse and the key they otherwise load, with PKCS#8's `RSAPrivateKey` decoding (`high/rsa.rs`'s `from_pkcs8_der` and `from_pkcs1_der`, and the `high/asn1.rs` parsing they call) proven as the EC and RSA public-key containers already are.
+Rind's RSA key loading earns the `✓` on its `rsa2048-load-spki` and `rsa2048-load-pkcs8` rows: `rsa::PublicKey::from_spki` and `rsa::KeyPair::from_pkcs8` have total-correctness Lean theorems, through Aeneas, stating which inputs they refuse and the key they otherwise load, (PKCS#8's `✓` was granted on 2026-12-06, before its refusals were proven, by the maintainer's exception in `benchmarks/verified.toml`), with PKCS#8's `RSAPrivateKey` decoding (`high/rsa.rs`'s `from_pkcs8_der` and `from_pkcs1_der`, and the `high/asn1.rs` parsing they call) proven as the EC and RSA public-key containers already are.
 
 ## Plan
 
@@ -24,6 +24,7 @@ Decided 2026-12-05 (maintainer, on [steelhead99x/rind#438](https://github.com/st
 - RSA key-pair loading, first without which keys load: `Rind/X86_64/RsaLoad.lean`'s `rsa_key_pair_from_pkcs8_spec` proves that `KeyPair::from_pkcs8`, over the translated `SigningKey::from_pkcs8_der` and `Keys.lean`'s `pkcs8_private_components_spec`, refuses DER `pkcs8PrivateComponents` does not decode, and that a key it loads is the one the decoded integers are, with its public key `(n, e)`.
 - Which RSA private keys load: `RsaPrivKey.lean`'s `PrivKeyOk` states what `RsaPrivateKey::new` accepts, a modulus of at least 2047 bits, odd primes with `p` of 1017 to 4096 bits, an exponent `RsaPublicKey::new` accepts, and `CrtRelations`, and `rsa_private_key_new_spec` proves `new` refuses exactly the components it fails; `RsaLoad.lean`'s `rsa_key_pair_from_pkcs8_spec` carries it through, so `KeyPair::from_pkcs8` is stated in full: refused if its DER does not decode or the decoded integers fail `PrivKeyOk`, and otherwise the key they are. `new` has no check of the primes' word widths: unequal ones load, at the wider prime's width.
 - The `rsa2048-load-spki` and `rsa2048-load-pkcs8` rows, timing rind alone and left out of the host ranking (`admin/bench-report`'s `UNRANKED`), are in `rind-bench` and the report; no host has measured them yet.
+- The ✓ entries ([steelhead99x/rind#438](https://github.com/steelhead99x/rind/pull/438) landed as 878ee9bd): rind's x86_64 `[[verified]]` entries for `rsa2048-pkcs1-sha256-verify` and `rsa2048-pss-sha256-verify` are back with `since` naming that merge, so only results measured from it on show the ✓; and `rsa2048-load-pkcs8` has one on x86_64 Linux with BMI2 and ADX, from the same merge on (maintainer, 2026-12-06: mark it now), whose text says the proof does not state which decoded keys `RsaPrivateKey::new` refuses.
 
 What remains:
 
