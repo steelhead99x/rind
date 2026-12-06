@@ -426,11 +426,44 @@ fn detect_wide_multiplier() -> (bool, bool) {
         let midr = read_midr();
         (
             midr.is_none_or(wide_from_midr),
-            midr.is_some_and(p256_narrow_from_midr),
+            midr.is_some_and(|midr| p256_narrow_from_midr(midr) && homogeneous_p256_host(midr)),
         )
     }
     #[cfg(not(all(rind_std, target_os = "linux")))]
     (true, false)
+}
+
+/// Check every CPU the kernel exposes, including CPUs outside this thread's
+/// current affinity. A missing MIDR leaves the process-wide dispatch on VG.
+#[cfg(all(rind_std, target_os = "linux"))]
+fn homogeneous_p256_host(midr: u64) -> bool {
+    const IMPLEMENTER_AND_PART: u64 = 0xff00_fff0;
+    let Ok(cpus) = std::fs::read_dir("/sys/devices/system/cpu") else {
+        return false;
+    };
+    let mut found = false;
+    for entry in cpus {
+        let Ok(entry) = entry else { return false };
+        let name = entry.file_name();
+        let Some(index) = name.to_str().and_then(|name| name.strip_prefix("cpu")) else {
+            continue;
+        };
+        if index.is_empty() || !index.bytes().all(|byte| byte.is_ascii_digit()) {
+            continue;
+        }
+        let Ok(value) = std::fs::read_to_string(entry.path().join("regs/identification/midr_el1"))
+        else {
+            return false;
+        };
+        let Ok(candidate) = u64::from_str_radix(value.trim().trim_start_matches("0x"), 16) else {
+            return false;
+        };
+        if candidate & IMPLEMENTER_AND_PART != midr & IMPLEMENTER_AND_PART {
+            return false;
+        }
+        found = true;
+    }
+    found
 }
 
 /// `RIND_TEST_MIDR=a72|narrow|wide|none` stands in for `MIDR_EL1`: a
