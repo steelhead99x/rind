@@ -178,7 +178,8 @@ module structure '^(rind/(src/|Cargo\.toml$)|admin/structure$)' \
 module dit '^(rind/src/|admin/dit-coverage(\.txt)?$)' \
     tools='python3' check
 # The barrier after `msr DIT, #1` in rind's release builds: Apple's sequence
-# on Apple's targets, none on other aarch64 targets (admin/dit-disasm).
+# on Apple's targets and on aarch64 Linux. Only the measuring `none` build
+# has no barrier (admin/dit-disasm).
 module ditbarrier '^(rind/(src/low/(aarch64/|entry)|build\.rs$|Cargo\.toml$)|admin/dit-disasm$|flake\.(nix|lock)$)' \
     tools='nix'
 # Prebuilt artifacts need fresh versions when their resolved dependencies
