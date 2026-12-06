@@ -2205,7 +2205,7 @@ The CPU tiers rank every weekly benchmark but these, so none of them is a gap, w
 
 ## Verified code
 
-A ✓ means a published, machine-checked proof shows that all the code computing the operation, as that library runs it on that host, gives the specified result for every input: the cipher and its mode, the hash over every block with its padding, the whole scalar multiplication or exponentiation, and the glue around them, such as clamping, byte conversion, and point encoding. Randomness and the message hash a signature takes are left out, but not parsing a DER key container or decoding a DER signature. Proofs of memory safety alone, or of only some of the code, earn no ✓. `benchmarks/verified.toml` holds this table.
+A ✓ means a published, machine-checked proof shows that all the code computing the operation, as that library runs it on that host, gives the specified result for every input: the cipher and its mode, the hash over every block with its padding, the whole scalar multiplication or exponentiation, and the glue around them, such as clamping, byte conversion, and point encoding. Randomness and the message hash a signature takes are left out, but not parsing a DER key container or decoding a DER signature. Proofs of memory safety alone, or of only some of the code, earn no ✓. One ✓ is a maintainer's exception: rind's RSA-2048 key pair load from PKCS#8, whose proof states the key every successful load returns but not which decoded keys it refuses. `benchmarks/verified.toml` holds this table.
 
 | Library | Operations | Platform | Proof |
 |---|---|---|---|
