@@ -50,6 +50,12 @@ pub struct DecapKey {
 }
 
 impl DecapKey {
+    /// Wipes and frees the decoded form of ML-KEM's key, so that a key
+    /// pair's drop can wipe the rest of the key's value.
+    pub(crate) fn free_decoded(&mut self) {
+        self.mlkem.free_decoded();
+    }
+
     /// Generate a key from the system random source, the draft's
     /// `GenerateKeyPair`, and the seed it came from.
     ///

@@ -6,21 +6,31 @@ Usage:
   admin/hw/ab executables BENCH... < cargo-json
   admin/hw/ab cpuid FEATURE=0|1... < rind-cpuid-json
   admin/hw/ab rounds --out DIR --pin CPU --variant NAME COMMIT CWD BIN[,BIN]... [options]
+  admin/hw/ab rounds --out DIR --pin CPU --swole SWOLE --base REV --variant NAME COMMIT CWD BENCH[,BENCH]... [options]
   admin/hw/ab devbench CAPTURE --out DIR --device NAME --order A,B,C,D,A ...
 
 `idle` exits 2 when other work keeps the host busy, by admin/bench-report's
 rule (more than a tenth of the logical CPUs, or one CPU).
 
-`rounds` runs every variant's bench binaries once per round, pinned to one
-CPU with taskset, in an order rotated each round, so no variant always runs
-first. Each run writes criterion's estimates under DIR/raw/round-N/VARIANT/.
-A round is clean for an operation when no variant it reads ran while other
-work kept the host busy and every control agrees within --bound:
-`--control-lib LIB` compares LIB's row between the two compared variants (as
-the aws-lc-rs control in the same process), and `--control-variant CTL=BASE`
-compares a second run of BASE's binary with BASE (CTL's binaries must hash
-equal to BASE's). Two compared variants built from different commits must
-not hash equal. Rounds continue until every compared operation has --rounds
+`rounds` runs every variant once per round, pinned to one CPU with taskset,
+in an order rotated each round, so no variant always runs first. Without
+`--swole`, a variant is criterion's bench binaries BIN, built from a
+revision before rind-bench moved to swole (kixel-ai/rind#1141), and each run
+writes criterion's estimates under DIR/raw/round-N/VARIANT/. With `--swole`,
+a variant is a swole revision, checked out clean at COMMIT in CWD, and each
+run is `SWOLE bench REV --benchmarks LIST --out DIR/raw/round-N/VARIANT/swole.json
+-- -p rind-bench --bench BENCH...` in CWD, LIST being the benchmarks whose ID
+the filter matches, listed once before the first round. swole times REV
+beside the variant, sample against sample; the variant's own times are what
+the rounds compare. A round is clean for an operation when no variant it
+reads ran while other work kept the host busy and every control agrees
+within --bound: `--control-lib LIB` compares LIB's row between the two
+compared variants (as the aws-lc-rs control in the same process),
+`--control-base` (with `--swole`) compares REV's row between the two compared
+variants' runs, and `--control-variant CTL=BASE` compares a second run of
+BASE with BASE (CTL's binaries must hash equal to BASE's, or with `--swole`,
+CTL must be BASE's commit, benches, and environment). Two compared variants
+built from different commits must not hash equal. Rounds continue until every compared operation has --rounds
 clean rounds, or --max-rounds is reached, when it exits 3. DIR gets ab.md
 (the PR comment), ab.json, rounds.json, meta.json, and per variant a
 schema-1 host JSON (admin/bench-report's shape, median of its rounds).
@@ -38,7 +48,7 @@ script calls this from the rind checkout it is given, so that checkout's
 `devbench` must read the app's rows.
 
 Nothing here edits a measured number: every figure it prints is read from
-criterion's or the app's output.
+criterion's, swole's, or the app's output.
 """
 
 import argparse
@@ -62,10 +72,10 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
 
 
-# Criterion's flags for the bench binaries `rounds` times. rind-bench's
-# benches are swole's since the merge of kixel-ai/rind#1141, whose binaries
-# refuse these flags, so `rounds` times only revisions from before it; a
-# swole revision's A/B is `swole bench <base>`, which ab does not run yet.
+# Criterion's flags for the bench binaries `rounds` times without --swole,
+# from revisions before kixel-ai/rind#1141, whose swole binaries refuse them.
+# The pending runs of avx-ifma.sh, ristretto255-avx2.sh, and mldsa-sign-vg.sh
+# pin such revisions; the criterion path goes once none does.
 CRITERION_ARGS = ["--noplot", "--warm-up-time", "1", "--measurement-time", "3"]
 
 
@@ -155,6 +165,24 @@ def split_id(full_id):
     return "/".join([parts[0], "{lib}"] + parts[2:]), lib
 
 
+# Libraries rind-bench times that admin/bench-report leaves out of its report,
+# so its LIBRARIES lacks them: slhdsa's `fips205` rows, which an A/B may still
+# compare against.
+UNREPORTED_LIBRARIES = {"fips205"}
+
+
+def split_swole(br, full_id):
+    """(operation, library) of a swole row ID, whose library may sit mid-ID
+    (`rustls-full-handshake-group/secp384r1/rind`): its first component after
+    the group that names one of admin/bench-report's libraries or of
+    UNREPORTED_LIBRARIES."""
+    parts = full_id.split("/")
+    for i, part in enumerate(parts[1:], 1):
+        if part in br.LIBRARIES or part in UNREPORTED_LIBRARIES:
+            return "/".join(parts[:i] + ["{lib}"] + parts[i + 1 :]), part
+    return None
+
+
 def read_estimates(directory):
     """{full_id: ns} for every row criterion wrote under `directory`, as admin/bench-report reads them."""
     rows = {}
@@ -195,24 +223,108 @@ def within(ratio, bound):
     return 1 / bound <= ratio <= bound
 
 
+def git(cwd, *args):
+    proc = subprocess.run(["git", "-C", cwd, *args], capture_output=True, text=True, check=False)
+    if proc.returncode != 0:
+        fail(f"git -C {cwd} {' '.join(args)}: {proc.stderr.strip()}")
+    return proc.stdout.strip()
+
+
+def check_checkout(name, commit, cwd):
+    """Refuses a swole variant whose CWD is not a clean checkout of COMMIT:
+    swole times the working tree as it is on disk."""
+    want = git(cwd, "rev-parse", "--verify", f"{commit}^{{commit}}")
+    head = git(cwd, "rev-parse", "HEAD")
+    if head != want:
+        fail(f"variant {name}: {cwd} is at {head}, not {commit}")
+    if git(cwd, "status", "--porcelain"):
+        fail(f"variant {name}: {cwd} has uncommitted changes, which swole would time as {commit}")
+
+
+def timing_env(v):
+    """The environment a variant runs under, less where it builds, which times nothing."""
+    return {k: val for k, val in dict(os.environ, **v["env"]).items() if k != "CARGO_TARGET_DIR"}
+
+
+def no_graviola(br, first, variants):
+    """Leaves Graviola's rows out of every swole variant where this CPU lacks a
+    feature Graviola requires, as admin/bench-report does: listing runs each
+    row of a bench once, and Graviola's would panic. rind-cpuid reads the CPU
+    in the first variant's checkout and environment, less rind's denials."""
+    denials = ("RUSTFLAGS", "CARGO_ENCODED_RUSTFLAGS")
+    env = {
+        k: val
+        for k, val in dict(os.environ, **first["env"]).items()
+        if k not in denials and not k.startswith("RIND_CPU_DISABLE_")
+    }
+    out = subprocess.run(
+        ["cargo", "run", "-q", "--release", "-p", "rind-cpuid"],
+        cwd=first["cwd"],
+        env=env,
+        capture_output=True,
+        text=True,
+    )
+    if out.returncode != 0:
+        fail(f"rind-cpuid failed in {first['cwd']}: {out.stderr.strip()}")
+    cpuid = json.loads(out.stdout)["cpuid"]
+    need = br.REQUIRED["graviola"].get(platform.machine(), [])
+    unknown = [f for f in need if f not in cpuid]
+    if unknown:
+        fail(f"rind-cpuid at {first['commit']} does not report {', '.join(unknown)}")
+    lacks = [f for f in need if not cpuid[f]]
+    if lacks:
+        print(f"== this CPU lacks {', '.join(lacks)}: leaving out Graviola's rows", flush=True)
+        for v in variants.values():
+            v["env"]["RIND_BENCH_NO_GRAVIOLA"] = "1"
+
+
+def cargo_args(args, v):
+    """The Cargo arguments after `-p rind-bench` that select a swole variant's benches."""
+    features = ["--features", args.features] if args.features else []
+    return features + [a for b in v["benches"] for a in ("--bench", b)]
+
+
+def read_swole(br, path):
+    """({id: ns} of the variant, {id: ns} of the base, the base's commit) from
+    a `swole bench <base> --out` file."""
+    with open(path) as f:
+        samples = json.load(f)["samples"]
+    if len(samples) != 2 or "commit" not in samples[0]:
+        fail(f"{path} is not a paired run's: it holds {len(samples)} samples, the first naming no commit")
+
+    def rows(sample):
+        return {t["id"]: t["ns"] for t in br.swole_times(path, sample)}
+
+    return rows(-1), rows(0), samples[0]["commit"]
+
+
 def cmd_rounds(args):
     br = bench_report()
+    swole = args.swole
+    args.split = (lambda i: split_swole(br, i)) if swole else split_id
+    if swole:
+        if not os.access(swole, os.X_OK):
+            fail(f"--swole {swole} is not an executable")
+        swole = os.path.abspath(swole)
+        if not args.base:
+            fail("--swole needs --base, the revision swole times beside each variant")
+    elif args.base or args.control_base or args.features:
+        fail("--base, --control-base, and --features time swole revisions: give --swole too")
     variants = {}
-    for name, commit, cwd, bins in args.variant:
+    for name, commit, cwd, field in args.variant:
         if name in variants:
             fail(f"variant {name} given twice")
-        paths = bins.split(",")
-        for p in paths:
-            if not os.access(p, os.X_OK):
-                fail(f"{p} is not an executable")
-        variants[name] = {
-            "name": name,
-            "commit": commit,
-            "cwd": os.path.abspath(cwd),
-            "bins": [os.path.abspath(p) for p in paths],
-            "env": {},
-            "filter": args.filter,
-        }
+        v = {"name": name, "commit": commit, "cwd": os.path.abspath(cwd), "env": {}, "filter": args.filter}
+        if swole:
+            check_checkout(name, commit, v["cwd"])
+            v["benches"] = field.split(",")
+        else:
+            paths = field.split(",")
+            for p in paths:
+                if not os.access(p, os.X_OK):
+                    fail(f"{p} is not an executable")
+            v["bins"] = [os.path.abspath(p) for p in paths]
+        variants[name] = v
     for name, assignment in args.env:
         key, sep, value = assignment.partition("=")
         if name not in variants or not sep:
@@ -224,8 +336,13 @@ def cmd_rounds(args):
         variants[name]["filter"] = regex
     for v in variants.values():
         if not v["filter"]:
-            fail(f"variant {v['name']} has no criterion filter")
-        v["sha256"] = [sha256(p) for p in v["bins"]]
+            fail(f"variant {v['name']} has no filter")
+        if not swole:
+            v["sha256"] = [sha256(p) for p in v["bins"]]
+    if swole:
+        # Before the control checks, so a variant that sets it itself matches
+        # one that gets it here.
+        no_graviola(br, next(iter(variants.values())), variants)
 
     compares = []
     for text in args.compare:
@@ -237,16 +354,37 @@ def cmd_rounds(args):
         for v in (bv, av):
             if v not in variants:
                 fail(f"--compare names no variant {v}")
-        if variants[bv]["commit"] != variants[av]["commit"] and variants[bv]["sha256"] == variants[av]["sha256"]:
+        # swole builds each variant in its own checkout as it times it, so
+        # no stale binary can stand in for another commit's.
+        if (
+            not swole
+            and variants[bv]["commit"] != variants[av]["commit"]
+            and variants[bv]["sha256"] == variants[av]["sha256"]
+        ):
             fail(
                 f"{bv} and {av} are different commits with identical binaries: a shared target dir timed one against itself"
             )
+        # swole runs the base under each variant's environment, so a base
+        # control compares like with like only when the two agree.
+        if args.control_base and timing_env(variants[bv]) != timing_env(variants[av]):
+            fail(f"--control-base: {bv} and {av} time under different environments, which the base would run under too")
     controls = []
     for text in args.control_variant:
         ctl, sep, base = text.partition("=")
         if not sep or ctl not in variants or base not in variants:
             fail(f"--control-variant {text!r} is not CTL=BASE of two variants")
-        if variants[ctl]["sha256"] != variants[base]["sha256"]:
+        c, b = variants[ctl], variants[base]
+        if swole:
+            same = [git(v["cwd"], "rev-parse", "HEAD") for v in (c, b)]
+            if same[0] != same[1] or (c["benches"], timing_env(c), c["filter"]) != (
+                b["benches"],
+                timing_env(b),
+                b["filter"],
+            ):
+                fail(
+                    f"control {ctl} differs from {base}: the control must be {base}'s commit, benches, environment, and filter"
+                )
+        elif c["sha256"] != b["sha256"]:
             fail(f"control {ctl}'s binaries differ from {base}'s: the control must be {base}'s binaries run again")
         controls.append((ctl, base))
     if not compares:
@@ -254,6 +392,24 @@ def cmd_rounds(args):
 
     out = os.path.abspath(args.out)
     os.makedirs(os.path.join(out, "raw"), exist_ok=True)
+    if swole:
+        # The benchmarks each variant times, by running its benches once
+        # natively, built as `swole bench` builds them, so swole reuses the build.
+        os.makedirs(os.path.join(out, "benchmarks"), exist_ok=True)
+        for v in variants.values():
+            keep = re.compile(v["filter"]).search
+            env = dict(os.environ, **v["env"])
+            print(f"== listing {v['name']}'s benchmarks", flush=True)
+            names = br.bench_names(["cargo"], env, cargo_args(args, v), match=keep, timed=True, cwd=v["cwd"])
+            if not names:
+                fail(f"variant {v['name']}: the filter {v['filter']!r} matched no benchmark")
+            every = [n for n in names if br.EVERY_CPU.match(br.bench_id(n))]
+            if every:
+                fail(f"variant {v['name']}: {br.bench_id(every[0])} needs every logical CPU, but rounds pin one")
+            v["benchmarks"] = os.path.join(out, "benchmarks", f"{v['name']}.txt")
+            with open(v["benchmarks"], "w") as f:
+                f.writelines(f"{n}\n" for n in names)
+    base_commit = None
     started = now()
     order = list(variants)
     rounds = []
@@ -277,31 +433,49 @@ def cmd_rounds(args):
             shutil.rmtree(home, ignore_errors=True)
             os.makedirs(home)
             busy_before = br.busy_cpus()
-            env = dict(os.environ, **v["env"], CRITERION_HOME=home)
+            env = dict(os.environ, **v["env"])
+            if swole:
+                times = os.path.join(home, "swole.json")
+                cmds = [
+                    [swole, "bench", args.base, "--benchmarks", v["benchmarks"], "--out", times]
+                    + ["--", "-p", "rind-bench", *cargo_args(args, v)]
+                ]
+            else:
+                env["CRITERION_HOME"] = home
+                cmds = [[b, "--bench", *CRITERION_ARGS, v["filter"]] for b in v["bins"]]
             ticks0 = br.cpu_times()
             ours0 = resource.getrusage(resource.RUSAGE_CHILDREN)
             wall0 = time.monotonic()
-            for b in v["bins"]:
-                cmd = ["taskset", "-c", args.pin, b, "--bench"] + CRITERION_ARGS + [v["filter"]]
+            for cmd in cmds:
                 with open(os.path.join(home, "stdout.txt"), "a") as log:
-                    proc = subprocess.run(cmd, cwd=v["cwd"], env=env, stdout=log, stderr=subprocess.STDOUT)
+                    proc = subprocess.run(
+                        ["taskset", "-c", args.pin, *cmd], cwd=v["cwd"], env=env, stdout=log, stderr=subprocess.STDOUT
+                    )
                 if proc.returncode != 0:
-                    fail(f"round {r}, {name}: {os.path.basename(b)} exited {proc.returncode} (see {home}/stdout.txt)")
+                    fail(
+                        f"round {r}, {name}: {os.path.basename(cmd[0])} exited {proc.returncode} (see {home}/stdout.txt)"
+                    )
             wall = time.monotonic() - wall0
             ours1 = resource.getrusage(resource.RUSAGE_CHILDREN)
             ours = (ours1.ru_utime + ours1.ru_stime) - (ours0.ru_utime + ours0.ru_stime)
             other = round(max(0.0, br.busy_cpus_since(ticks0) - ours / wall), 2)
-            rows = read_estimates(home)
-            if not rows:
-                fail(f"round {r}, {name}: criterion wrote no estimates; the filter {v['filter']!r} matched no row")
             noisy = busy_before > limit or other > limit
             runs[name] = {
                 "busy_cpus_before": round(busy_before, 2),
                 "other_busy_cpus_during": other,
                 "noisy": noisy,
                 "seconds": round(wall, 1),
-                "ns": rows,
             }
+            if swole:
+                rows, runs[name]["base_ns"], commit = read_swole(br, times)
+                if base_commit not in (None, commit):
+                    fail(f"round {r}, {name}: swole timed base {commit}, not {base_commit} as before")
+                base_commit = commit
+            else:
+                rows = read_estimates(home)
+            if not rows:
+                fail(f"round {r}, {name}: no row was timed; the filter {v['filter']!r} matched none")
+            runs[name]["ns"] = rows
             print(
                 f"   {name}: {len(rows)} rows in {wall:.0f} s, other work {other:.2f} CPUs"
                 + (" (noisy)" if noisy else ""),
@@ -316,7 +490,12 @@ def cmd_rounds(args):
 
     finished = now()
     complete = all(n >= args.rounds for n in clean_counts().values())
-    write_rounds_outputs(out, args, br, variants, compares, controls, rounds, started, finished, complete)
+    timer = (
+        {"swole": swole, "base": base_commit, "swole_args": ["bench", base_commit, "--", "-p", "rind-bench"]}
+        if swole
+        else {"criterion_args": CRITERION_ARGS}
+    )
+    write_rounds_outputs(out, args, br, variants, compares, controls, rounds, started, finished, complete, timer)
     if not complete:
         fail(f"fewer than {args.rounds} clean rounds after {len(rounds)}: the summary in {out}/ab.md is incomplete", 3)
 
@@ -330,11 +509,13 @@ def evaluate(rounds, b, a, args, controls):
         runs = rnd["runs"]
         mine = {}
         for full_id, ns in runs[av]["ns"].items():
-            split = split_id(full_id)
+            split = args.split(full_id)
             if split and split[1] == al:
                 mine[split[0]] = ns
         if ops is None:
             ops = sorted(mine)
+            if not ops:
+                fail(f"round {rnd['round']}: {av} timed no {al} row to compare")
         for op in ops:
             a_ns = runs[av]["ns"].get(op.replace("{lib}", al))
             b_ns = runs[bv]["ns"].get(op.replace("{lib}", bl))
@@ -350,6 +531,15 @@ def evaluate(rounds, b, a, args, controls):
                     fail(f"round {rnd['round']}: control {args.control_lib} has no {op} row in {av} or {bv}")
                 ratio = cb / ca
                 verdict["controls"][f"{args.control_lib} {bv}/{av}"] = ratio
+                ok = ok and within(ratio, args.bound)
+            if args.control_base:
+                # The base's A row in both runs: the same build, timed beside each.
+                row = op.replace("{lib}", al)
+                ca, cb = runs[av]["base_ns"].get(row), runs[bv]["base_ns"].get(row)
+                if ca is None or cb is None:
+                    fail(f"round {rnd['round']}: the base has no {row} row beside {av} or {bv}")
+                ratio = cb / ca
+                verdict["controls"][f"base {bv}/{av}"] = ratio
                 ok = ok and within(ratio, args.bound)
             for ctl, base in controls:
                 if base not in (av, bv):
@@ -375,7 +565,7 @@ def fmt_ns(ns):
     return f"{ns:.1f} ns"
 
 
-def write_rounds_outputs(out, args, br, variants, compares, controls, rounds, started, finished, complete):
+def write_rounds_outputs(out, args, br, variants, compares, controls, rounds, started, finished, complete, timer):
     cpu = br.cpu_metadata()
     tag = br.machine_tag()
     host = args.host or br.resolve_host(None, cpu["model"])
@@ -388,17 +578,18 @@ def write_rounds_outputs(out, args, br, variants, compares, controls, rounds, st
         "cpu": cpu,
         "os": br.os_name(),
         "pin": args.pin,
-        "governor": governor(args.pin),
+        # swole may switch the core's governor while it times, and restores it.
+        "governor": None if "swole" in timer else governor(args.pin),
         "toolchain": toolchain(),
-        "criterion_args": CRITERION_ARGS,
+        **timer,
         "bound": args.bound,
         "clean_rounds_needed": args.rounds,
         "rounds_run": len(rounds),
         "complete": complete,
         "label": args.label,
         "variants": {
-            n: {k: v[k] for k in ("commit", "env", "filter", "sha256")}
-            | {"bins": [os.path.basename(b) for b in v["bins"]]}
+            n: {k: v[k] for k in ("commit", "env", "filter", "sha256", "benches") if k in v}
+            | ({"bins": [os.path.basename(b) for b in v["bins"]]} if "bins" in v else {})
             for n, v in variants.items()
         },
     }
@@ -441,7 +632,7 @@ def write_rounds_outputs(out, args, br, variants, compares, controls, rounds, st
                 per_id.setdefault(full_id, []).append(ns)
         results = []
         for full_id, values in sorted(per_id.items()):
-            op, lib = split_id(full_id) or (full_id, "?")
+            op, lib = args.split(full_id) or (full_id, "?")
             results.append(
                 {
                     "operation": op,
@@ -463,7 +654,11 @@ def write_rounds_outputs(out, args, br, variants, compares, controls, rounds, st
             "os": meta["os"],
             "toolchain": {"rustc": meta["toolchain"]},
             "status": "ok",
-            "criterion_args": CRITERION_ARGS,
+            **(
+                {"swole_args": timer["swole_args"] + cargo_args(args, variants[name])}
+                if "swole" in timer
+                else {"criterion_args": CRITERION_ARGS}
+            ),
             "pinned_cpus": args.pin,
             "runs": len(rounds),
             "spread_is": "runs",
@@ -488,7 +683,12 @@ def write_rounds_outputs(out, args, br, variants, compares, controls, rounds, st
         f"- Host: {cpu['model']} ({cpu['logical_cpus']} logical CPUs), {meta['os']}, pinned to CPU {args.pin}"
         + (f", governor `{meta['governor']}`" if meta["governor"] else ""),
         f"- Toolchain: `{(meta['toolchain'] or '?').splitlines()[0]}`",
-        f"- Criterion `{' '.join(CRITERION_ARGS)}`; {len(rounds)} rounds, variant order rotated each round; "
+        (
+            f"- `swole bench {timer['base'][:12]}`, each variant timed beside that base"
+            if "swole" in timer
+            else f"- Criterion `{' '.join(CRITERION_ARGS)}`"
+        )
+        + f"; {len(rounds)} rounds, variant order rotated each round; "
         f"a round is clean when no run in it was busy (admin/bench-report's limit) and each control is within {args.bound}.",
     ]
     for n, v in variants.items():
@@ -496,7 +696,11 @@ def write_rounds_outputs(out, args, br, variants, compares, controls, rounds, st
         lines.append(
             f"- `{n}`: `{v['commit'][:12]}`"
             + (f", `{env}`" if env else "")
-            + f", binaries sha256 {', '.join(h[:12] for h in v['sha256'])}"
+            + (
+                f", binaries sha256 {', '.join(h[:12] for h in v['sha256'])}"
+                if "sha256" in v
+                else f", benches {', '.join(v['benches'])}"
+            )
         )
     lines += [
         "",
@@ -832,12 +1036,27 @@ def main():
     p.add_argument("--rounds", type=int, default=5, help="clean rounds needed for every compared row (default 5)")
     p.add_argument("--max-rounds", type=int, default=12)
     p.add_argument("--bound", type=float, default=1.02, help="how far a control may move (default 1.02)")
-    p.add_argument("--variant", nargs=4, action="append", required=True, metavar=("NAME", "COMMIT", "CWD", "BINS"))
+    p.add_argument(
+        "--variant",
+        nargs=4,
+        action="append",
+        required=True,
+        metavar=("NAME", "COMMIT", "CWD", "BINS"),
+        help="criterion's bench binaries, or with --swole, rind-bench's bench targets",
+    )
+    p.add_argument("--swole", metavar="SWOLE", help="time swole revisions with this swole (flake.nix's pin)")
+    p.add_argument("--base", metavar="REV", help="the revision `swole bench` times beside each variant")
+    p.add_argument("--features", help="rind-bench features every swole variant builds with")
     p.add_argument("--env", nargs=2, action="append", default=[], metavar=("NAME", "KEY=VALUE"))
-    p.add_argument("--filter", help="criterion filter for every variant")
+    p.add_argument(
+        "--filter", help="regex on row IDs (criterion's filter, or the benchmarks swole times) for every variant"
+    )
     p.add_argument("--filter-of", nargs=2, action="append", default=[], metavar=("NAME", "REGEX"))
     p.add_argument("--compare", action="append", required=True, metavar="B:LIB/A:LIB")
     p.add_argument("--control-lib", help="a library both compared variants time, which must not move")
+    p.add_argument(
+        "--control-base", action="store_true", help="the base's row beside each compared variant must not move"
+    )
     p.add_argument("--control-variant", action="append", default=[], metavar="CTL=BASE")
     p.set_defaults(func=cmd_rounds)
 
