@@ -11,6 +11,11 @@ use std::hint::black_box;
 
 use rind::digest::{SHA512, digest};
 
+unsafe extern "C" {
+    // Declared in ESP-IDF's private clock header, outside esp-idf-sys's bindings.
+    fn esp_clk_cpu_freq() -> i32;
+}
+
 /// FIPS 180-4's SHA-512 examples: the empty message, "abc", and the
 /// two-block 896-bit message.
 const KATS: [(&str, &[u8], &str); 3] = [
@@ -84,7 +89,8 @@ fn main() {
     // The image is built for RIND_FW_MHZ, but a saved sdkconfig can leave the
     // chip at another clock. Print the clock the board is actually running;
     // the host rejects a round whose mhz is not the one in the image name.
-    let mhz = unsafe { esp_idf_sys::esp_clk_cpu_freq() } / 1_000_000;
+    // SAFETY: ESP-IDF sets the CPU clock before app_main.
+    let mhz = unsafe { esp_clk_cpu_freq() } / 1_000_000;
     let input: Vec<u8> = (0..16384usize).map(|i| (i * 31 + 7) as u8).collect();
     let mut round = 0u64;
     loop {

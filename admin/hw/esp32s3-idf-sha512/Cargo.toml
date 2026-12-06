@@ -30,3 +30,8 @@ opt-level = 3
 # Symbols, so the placement check can find the compressor and K in the ELF.
 debug = true
 codegen-units = 16
+
+# Xtensa LLVM fails register allocation in this dependency at -O3.
+# Rind's SHA-512 keeps the release profile's optimization level.
+[profile.release.package.libcrux-hacl-rs]
+opt-level = "z"
