@@ -112,7 +112,7 @@ Measured 2026-11-27 at [`c23c1a7e`](https://github.com/kixel-ai/rind/commit/c23c
 
 Timed on CPUs 14,15,30,31, two whole cores reserved for the run.
 
-Not timed on `nixos`: full handshake, X25519, every logical CPU, resumed handshake, X25519, every logical CPU, P-256 ECDSA key load, PKCS#8, P-256 ECDSA key load, SEC 1, SHA-1, 64 B, SHA-1, 1350 B, SHA-1, 16 KB, MD5, 64 B, MD5, 1350 B, MD5, 16 KB, HMAC-SHA384, 64 B, HMAC-SHA384, 1350 B, HMAC-SHA512, 64 B, HMAC-SHA512, 1350 B, HKDF-SHA384 extract and expand, HKDF-SHA384 expand, HKDF-SHA512 extract and expand, HKDF-SHA512 expand, X-Wing key generation, X-Wing encapsulate, X-Wing decapsulate, ML-DSA-87 key generation, ML-DSA-87 sign, ML-DSA-87 verify, ML-DSA-87 load and verify, ML-DSA-44 key generation, ML-DSA-44 sign, ML-DSA-44 verify, ML-DSA-44 load and verify, P-384 ECDSA key load, PKCS#8, P-384 ECDSA key load, SEC 1.
+Not timed on `nixos`: full handshake, X25519, every logical CPU, resumed handshake, X25519, every logical CPU, P-256 ECDSA key load, PKCS#8, P-256 ECDSA key load, SEC 1, SHA-1, 64 B, SHA-1, 1350 B, SHA-1, 16 KB, MD5, 64 B, MD5, 1350 B, MD5, 16 KB, HMAC-SHA384, 64 B, HMAC-SHA384, 1350 B, HMAC-SHA512, 64 B, HMAC-SHA512, 1350 B, HKDF-SHA384 extract and expand, HKDF-SHA384 expand, HKDF-SHA512 extract and expand, HKDF-SHA512 expand, RSA-2048 public key load, SPKI, RSA-2048 key pair load, PKCS#8, X-Wing key generation, X-Wing encapsulate, X-Wing decapsulate, ML-DSA-87 key generation, ML-DSA-87 sign, ML-DSA-87 verify, ML-DSA-87 load and verify, ML-DSA-44 key generation, ML-DSA-44 sign, ML-DSA-44 verify, ML-DSA-44 load and verify, P-384 ECDSA key load, PKCS#8, P-384 ECDSA key load, SEC 1.
 
 <details>
 <summary>Times on nixos</summary>
@@ -200,6 +200,8 @@ Not timed on `nixos`: full handshake, X25519, every logical CPU, resumed handsha
 | RSA-2048 PKCS#1 verify | 12.00 µs | 15.39 µs | 17.10 µs | 52.20 µs | 20.03 µs | - | 23.60 µs | 12.65 µs |
 | RSA-2048 PSS sign | 449.60 µs | 491.91 µs | 469.16 µs | 1.96 ms | 466.57 µs | 5.64 ms ✓ | 489.04 µs | 509.90 µs |
 | RSA-2048 PSS verify | 12.71 µs | 15.61 µs | 18.12 µs | 63.27 µs | 19.93 µs | 315.48 µs ✓ | 24.92 µs | 13.73 µs |
+| RSA-2048 public key load, SPKI | - | - | - | - | - | - | - | - |
+| RSA-2048 key pair load, PKCS#8 | - | - | - | - | - | - | - | - |
 | ML-KEM-768 key generation | 9.15 µs ✓ | 10.32 µs | - | 65.46 µs | 9.76 µs | 19.49 µs | 28.62 µs | 7.16 µs |
 | ML-KEM-768 encapsulate | 6.56 µs ✓ | 10.30 µs | - | 75.78 µs | 11.60 µs | 17.00 µs | 30.10 µs | 6.48 µs |
 | ML-KEM-768 decapsulate | 6.54 µs ✓ | 12.34 µs | - | 98.53 µs | 7.98 µs | 17.77 µs | 25.30 µs | 6.85 µs |
@@ -276,7 +278,7 @@ Measured 2026-11-27 at [`a91db19e`](https://github.com/kixel-ai/rind/commit/a91d
 
 Timed on CPUs 6,7, two whole cores reserved for the run.
 
-Not timed on `desktop`: full handshake, X25519, every logical CPU, resumed handshake, X25519, every logical CPU, P-256 ECDSA key load, PKCS#8, P-256 ECDSA key load, SEC 1, SHA-1, 64 B, SHA-1, 1350 B, SHA-1, 16 KB, MD5, 64 B, MD5, 1350 B, MD5, 16 KB, HMAC-SHA384, 64 B, HMAC-SHA384, 1350 B, HMAC-SHA512, 64 B, HMAC-SHA512, 1350 B, HKDF-SHA384 extract and expand, HKDF-SHA384 expand, HKDF-SHA512 extract and expand, HKDF-SHA512 expand, X-Wing key generation, X-Wing encapsulate, X-Wing decapsulate, ML-DSA-87 key generation, ML-DSA-87 sign, ML-DSA-87 verify, ML-DSA-87 load and verify, ML-DSA-44 key generation, ML-DSA-44 sign, ML-DSA-44 verify, ML-DSA-44 load and verify, P-384 ECDSA key load, PKCS#8, P-384 ECDSA key load, SEC 1.
+Not timed on `desktop`: full handshake, X25519, every logical CPU, resumed handshake, X25519, every logical CPU, P-256 ECDSA key load, PKCS#8, P-256 ECDSA key load, SEC 1, SHA-1, 64 B, SHA-1, 1350 B, SHA-1, 16 KB, MD5, 64 B, MD5, 1350 B, MD5, 16 KB, HMAC-SHA384, 64 B, HMAC-SHA384, 1350 B, HMAC-SHA512, 64 B, HMAC-SHA512, 1350 B, HKDF-SHA384 extract and expand, HKDF-SHA384 expand, HKDF-SHA512 extract and expand, HKDF-SHA512 expand, RSA-2048 public key load, SPKI, RSA-2048 key pair load, PKCS#8, X-Wing key generation, X-Wing encapsulate, X-Wing decapsulate, ML-DSA-87 key generation, ML-DSA-87 sign, ML-DSA-87 verify, ML-DSA-87 load and verify, ML-DSA-44 key generation, ML-DSA-44 sign, ML-DSA-44 verify, ML-DSA-44 load and verify, P-384 ECDSA key load, PKCS#8, P-384 ECDSA key load, SEC 1.
 
 <details>
 <summary>Times on desktop</summary>
@@ -364,6 +366,8 @@ Not timed on `desktop`: full handshake, X25519, every logical CPU, resumed hands
 | RSA-2048 PKCS#1 verify | 8.74 µs | 10.97 µs | 12.77 µs | 28.19 µs | 14.27 µs | - | 15.99 µs | 8.92 µs |
 | RSA-2048 PSS sign | 348.95 µs | 348.61 µs | 343.39 µs | 1.04 ms | 345.15 µs | 3.79 ms ✓ | 421.42 µs | 343.25 µs |
 | RSA-2048 PSS verify | 9.04 µs | 11.36 µs | 13.42 µs | 34.73 µs | 14.67 µs | 267.56 µs ✓ | 16.64 µs | 9.25 µs |
+| RSA-2048 public key load, SPKI | - | - | - | - | - | - | - | - |
+| RSA-2048 key pair load, PKCS#8 | - | - | - | - | - | - | - | - |
 | ML-KEM-768 key generation | 6.59 µs ✓ | 8.41 µs | - | 40.71 µs | 7.55 µs | 15.21 µs | 20.12 µs | 4.92 µs |
 | ML-KEM-768 encapsulate | 4.49 µs ✓ | 8.72 µs | - | 41.84 µs | 9.17 µs | 13.28 µs | 19.11 µs | 4.44 µs |
 | ML-KEM-768 decapsulate | 4.62 µs ✓ | 8.94 µs | - | 54.00 µs | 6.92 µs | 13.81 µs | 16.23 µs | 4.81 µs |
@@ -442,7 +446,7 @@ The maintainer's Fedora workstation, a Zen 5 AVX-512 host, so its table times ri
 
 Timed on CPUs 14,15,30,31, two whole cores reserved for the run.
 
-Not timed on `fedora`: full handshake, X25519, every logical CPU, resumed handshake, X25519, every logical CPU, P-256 ECDSA key load, PKCS#8, P-256 ECDSA key load, SEC 1, SHA-1, 64 B, SHA-1, 1350 B, SHA-1, 16 KB, MD5, 64 B, MD5, 1350 B, MD5, 16 KB, HMAC-SHA384, 64 B, HMAC-SHA384, 1350 B, HMAC-SHA512, 64 B, HMAC-SHA512, 1350 B, HKDF-SHA384 extract and expand, HKDF-SHA384 expand, HKDF-SHA512 extract and expand, HKDF-SHA512 expand, X-Wing key generation, X-Wing encapsulate, X-Wing decapsulate, ML-DSA-87 key generation, ML-DSA-87 sign, ML-DSA-87 verify, ML-DSA-87 load and verify, ML-DSA-44 key generation, ML-DSA-44 sign, ML-DSA-44 verify, ML-DSA-44 load and verify, P-384 ECDSA key load, PKCS#8, P-384 ECDSA key load, SEC 1.
+Not timed on `fedora`: full handshake, X25519, every logical CPU, resumed handshake, X25519, every logical CPU, P-256 ECDSA key load, PKCS#8, P-256 ECDSA key load, SEC 1, SHA-1, 64 B, SHA-1, 1350 B, SHA-1, 16 KB, MD5, 64 B, MD5, 1350 B, MD5, 16 KB, HMAC-SHA384, 64 B, HMAC-SHA384, 1350 B, HMAC-SHA512, 64 B, HMAC-SHA512, 1350 B, HKDF-SHA384 extract and expand, HKDF-SHA384 expand, HKDF-SHA512 extract and expand, HKDF-SHA512 expand, RSA-2048 public key load, SPKI, RSA-2048 key pair load, PKCS#8, X-Wing key generation, X-Wing encapsulate, X-Wing decapsulate, ML-DSA-87 key generation, ML-DSA-87 sign, ML-DSA-87 verify, ML-DSA-87 load and verify, ML-DSA-44 key generation, ML-DSA-44 sign, ML-DSA-44 verify, ML-DSA-44 load and verify, P-384 ECDSA key load, PKCS#8, P-384 ECDSA key load, SEC 1.
 
 <details>
 <summary>Times on fedora</summary>
@@ -530,6 +534,8 @@ Not timed on `fedora`: full handshake, X25519, every logical CPU, resumed handsh
 | RSA-2048 PKCS#1 verify | 6.02 µs | 11.54 µs | 13.19 µs | 34.37 µs | 13.99 µs | - | 16.93 µs | 5.48 µs |
 | RSA-2048 PSS sign | 151.35 µs | 171.61 µs | 360.69 µs | 1.28 ms | 329.64 µs | 4.01 ms ✓ | 175.00 µs | 150.64 µs |
 | RSA-2048 PSS verify | 6.33 µs | 11.82 µs | 13.79 µs | 41.25 µs | 14.42 µs | 255.12 µs ✓ | 17.68 µs | 5.94 µs |
+| RSA-2048 public key load, SPKI | - | - | - | - | - | - | - | - |
+| RSA-2048 key pair load, PKCS#8 | - | - | - | - | - | - | - | - |
 | ML-KEM-768 key generation | 5.02 µs ✓ | 10.80 µs | - | 43.58 µs | 4.93 µs | 14.24 µs | 22.95 µs | 4.90 µs |
 | ML-KEM-768 encapsulate | 4.29 µs ✓ | 11.52 µs | - | 45.51 µs | 5.19 µs | 12.70 µs | 22.57 µs | 4.55 µs |
 | ML-KEM-768 decapsulate | 5.06 µs ✓ | 12.93 µs | - | 58.94 µs | 4.44 µs | 12.92 µs | 19.01 µs | 4.71 µs |
@@ -606,7 +612,7 @@ Measured 2026-11-26 at [`8656d89b`](https://github.com/kixel-ai/rind/commit/8656
 
 The maintainer's MacBook Air, in daily use. Its cores have DIT, and every rind row holds `rind::cpu::Dit::hold()` across calls, as MoQ does, so the rustls rows run rustls' own code with DIT on too. On every logical CPU, rind-rustls's handshakes gain less than aws-lc-rs's from the 6 efficiency cores: more of their time is multiplication-heavy assembly, which those cores run at 34-45% of a performance core's speed. The Air has no fan, so its performance cores slow within a minute there, giving those cores a larger share.
 
-Not timed on `kixtop`: P-256 ECDSA key load, PKCS#8, P-256 ECDSA key load, SEC 1, SHA-1, 64 B, SHA-1, 1350 B, SHA-1, 16 KB, MD5, 64 B, MD5, 1350 B, MD5, 16 KB, HMAC-SHA384, 64 B, HMAC-SHA384, 1350 B, HMAC-SHA512, 64 B, HMAC-SHA512, 1350 B, HKDF-SHA384 extract and expand, HKDF-SHA384 expand, HKDF-SHA512 extract and expand, HKDF-SHA512 expand, X-Wing key generation, X-Wing encapsulate, X-Wing decapsulate, ML-DSA-87 key generation, ML-DSA-87 sign, ML-DSA-87 verify, ML-DSA-87 load and verify, ML-DSA-44 key generation, ML-DSA-44 sign, ML-DSA-44 verify, ML-DSA-44 load and verify, P-384 ECDSA key load, PKCS#8, P-384 ECDSA key load, SEC 1.
+Not timed on `kixtop`: P-256 ECDSA key load, PKCS#8, P-256 ECDSA key load, SEC 1, SHA-1, 64 B, SHA-1, 1350 B, SHA-1, 16 KB, MD5, 64 B, MD5, 1350 B, MD5, 16 KB, HMAC-SHA384, 64 B, HMAC-SHA384, 1350 B, HMAC-SHA512, 64 B, HMAC-SHA512, 1350 B, HKDF-SHA384 extract and expand, HKDF-SHA384 expand, HKDF-SHA512 extract and expand, HKDF-SHA512 expand, RSA-2048 public key load, SPKI, RSA-2048 key pair load, PKCS#8, X-Wing key generation, X-Wing encapsulate, X-Wing decapsulate, ML-DSA-87 key generation, ML-DSA-87 sign, ML-DSA-87 verify, ML-DSA-87 load and verify, ML-DSA-44 key generation, ML-DSA-44 sign, ML-DSA-44 verify, ML-DSA-44 load and verify, P-384 ECDSA key load, PKCS#8, P-384 ECDSA key load, SEC 1.
 
 rind-rustls on all 10 logical CPUs runs full handshakes at 5.1 times and resumed handshakes at 4.8 times its one-thread rate.
 
@@ -698,6 +704,8 @@ Setting DIT around each call, as rind does for a caller holding no `rind::cpu::D
 | RSA-2048 PKCS#1 verify | 8.13 µs | 9.52 µs | 11.03 µs | 31.48 µs | 18.52 µs | - | 16.66 µs | 7.84 µs |
 | RSA-2048 PSS sign | 276.04 µs | 285.79 µs | 323.66 µs | 1.11 ms | 558.34 µs | 4.49 ms ✓ | 342.06 µs | 287.52 µs |
 | RSA-2048 PSS verify | 8.37 µs | 9.98 µs | 11.45 µs | 39.40 µs | 19.05 µs | 299.08 µs ✓ | 17.57 µs | 8.47 µs |
+| RSA-2048 public key load, SPKI | - | - | - | - | - | - | - | - |
+| RSA-2048 key pair load, PKCS#8 | - | - | - | - | - | - | - | - |
 | ML-KEM-768 key generation | 6.39 µs ✓ | 7.47 µs | - | 26.92 µs | 6.14 µs | 11.96 µs | 25.08 µs | 5.21 µs |
 | ML-KEM-768 encapsulate | 4.80 µs ✓ | 8.04 µs | - | 27.71 µs | 6.42 µs | 9.53 µs | 23.78 µs | 4.99 µs |
 | ML-KEM-768 decapsulate | 4.17 µs ✓ | 7.69 µs | - | 33.95 µs | 4.03 µs | 9.68 µs | 24.38 µs | 5.21 µs |
@@ -786,7 +794,7 @@ The maintainer's Mac mini, the report's desktop Apple-silicon host beside `kixto
 
 Timed on CPUs 10,11,12,13,14, the fastest cores, while every other process of its user ran in macOS's background band, which keeps them off those cores: 1384 processes over the run.
 
-Not timed on `mini`: full handshake, X25519, every logical CPU, resumed handshake, X25519, every logical CPU, P-256 ECDSA key load, PKCS#8, P-256 ECDSA key load, SEC 1, SHA-1, 64 B, SHA-1, 1350 B, SHA-1, 16 KB, MD5, 64 B, MD5, 1350 B, MD5, 16 KB, HMAC-SHA384, 64 B, HMAC-SHA384, 1350 B, HMAC-SHA512, 64 B, HMAC-SHA512, 1350 B, HKDF-SHA384 extract and expand, HKDF-SHA384 expand, HKDF-SHA512 extract and expand, HKDF-SHA512 expand, X-Wing key generation, X-Wing encapsulate, X-Wing decapsulate, ML-DSA-87 key generation, ML-DSA-87 sign, ML-DSA-87 verify, ML-DSA-87 load and verify, ML-DSA-44 key generation, ML-DSA-44 sign, ML-DSA-44 verify, ML-DSA-44 load and verify, P-384 ECDSA key load, PKCS#8, P-384 ECDSA key load, SEC 1.
+Not timed on `mini`: full handshake, X25519, every logical CPU, resumed handshake, X25519, every logical CPU, P-256 ECDSA key load, PKCS#8, P-256 ECDSA key load, SEC 1, SHA-1, 64 B, SHA-1, 1350 B, SHA-1, 16 KB, MD5, 64 B, MD5, 1350 B, MD5, 16 KB, HMAC-SHA384, 64 B, HMAC-SHA384, 1350 B, HMAC-SHA512, 64 B, HMAC-SHA512, 1350 B, HKDF-SHA384 extract and expand, HKDF-SHA384 expand, HKDF-SHA512 extract and expand, HKDF-SHA512 expand, RSA-2048 public key load, SPKI, RSA-2048 key pair load, PKCS#8, X-Wing key generation, X-Wing encapsulate, X-Wing decapsulate, ML-DSA-87 key generation, ML-DSA-87 sign, ML-DSA-87 verify, ML-DSA-87 load and verify, ML-DSA-44 key generation, ML-DSA-44 sign, ML-DSA-44 verify, ML-DSA-44 load and verify, P-384 ECDSA key load, PKCS#8, P-384 ECDSA key load, SEC 1.
 
 Setting DIT around each call, as rind does for a caller holding no `rind::cpu::Dit::hold()` guard, takes rind 42 ns to 63 ns more a call than holding it, in the 3 rows timed both ways short enough to show it: 32 B AEAD calls and a 64 B rustls record.
 
@@ -876,6 +884,8 @@ Setting DIT around each call, as rind does for a caller holding no `rind::cpu::D
 | RSA-2048 PKCS#1 verify | 7.53 µs | 8.63 µs | 10.25 µs | 28.46 µs | 16.95 µs | - | 14.72 µs | 7.33 µs |
 | RSA-2048 PSS sign | 257.52 µs | 262.80 µs | 300.87 µs | 995.46 µs | 506.69 µs | 3.90 ms ✓ | 300.72 µs | 262.90 µs |
 | RSA-2048 PSS verify | 7.78 µs | 8.93 µs | 10.65 µs | 35.42 µs | 17.22 µs | 256.05 µs ✓ | 15.34 µs | 7.93 µs |
+| RSA-2048 public key load, SPKI | - | - | - | - | - | - | - | - |
+| RSA-2048 key pair load, PKCS#8 | - | - | - | - | - | - | - | - |
 | ML-KEM-768 key generation | 6.38 µs ✓ | 7.54 µs | - | 25.52 µs | 5.99 µs | 11.72 µs | 16.52 µs | 5.10 µs |
 | ML-KEM-768 encapsulate | 4.68 µs ✓ | 7.99 µs | - | 26.47 µs | 6.20 µs | 9.11 µs | 16.45 µs | 4.85 µs |
 | ML-KEM-768 decapsulate | 3.88 µs ✓ | 7.13 µs | - | 32.05 µs | 3.83 µs | 9.04 µs | 13.47 µs | 4.36 µs |
@@ -962,7 +972,7 @@ Measured 2026-11-27 at [`8656d89b`](https://github.com/kixel-ai/rind/commit/8656
 
 OVH VPS in Virginia, 4 shared vCPUs: other tenants add noise that a dedicated host's times lack.
 
-Not timed on `ovh-iad`: P-256 ECDSA key load, PKCS#8, P-256 ECDSA key load, SEC 1, SHA-1, 64 B, SHA-1, 1350 B, SHA-1, 16 KB, MD5, 64 B, MD5, 1350 B, MD5, 16 KB, HMAC-SHA384, 64 B, HMAC-SHA384, 1350 B, HMAC-SHA512, 64 B, HMAC-SHA512, 1350 B, HKDF-SHA384 extract and expand, HKDF-SHA384 expand, HKDF-SHA512 extract and expand, HKDF-SHA512 expand, X-Wing key generation, X-Wing encapsulate, X-Wing decapsulate, ML-DSA-87 key generation, ML-DSA-87 sign, ML-DSA-87 verify, ML-DSA-87 load and verify, ML-DSA-44 key generation, ML-DSA-44 sign, ML-DSA-44 verify, ML-DSA-44 load and verify, P-384 ECDSA key load, PKCS#8, P-384 ECDSA key load, SEC 1.
+Not timed on `ovh-iad`: P-256 ECDSA key load, PKCS#8, P-256 ECDSA key load, SEC 1, SHA-1, 64 B, SHA-1, 1350 B, SHA-1, 16 KB, MD5, 64 B, MD5, 1350 B, MD5, 16 KB, HMAC-SHA384, 64 B, HMAC-SHA384, 1350 B, HMAC-SHA512, 64 B, HMAC-SHA512, 1350 B, HKDF-SHA384 extract and expand, HKDF-SHA384 expand, HKDF-SHA512 extract and expand, HKDF-SHA512 expand, RSA-2048 public key load, SPKI, RSA-2048 key pair load, PKCS#8, X-Wing key generation, X-Wing encapsulate, X-Wing decapsulate, ML-DSA-87 key generation, ML-DSA-87 sign, ML-DSA-87 verify, ML-DSA-87 load and verify, ML-DSA-44 key generation, ML-DSA-44 sign, ML-DSA-44 verify, ML-DSA-44 load and verify, P-384 ECDSA key load, PKCS#8, P-384 ECDSA key load, SEC 1.
 
 rind-rustls on all 4 logical CPUs runs full handshakes at 3.5 times and resumed handshakes at 3.4 times its one-thread rate.
 
@@ -1054,6 +1064,8 @@ graviola isn't timed on `ovh-iad`: it requires ADX, which this CPU lacks.
 | RSA-2048 PKCS#1 verify | 32.66 µs | 34.67 µs | 39.49 µs | 85.24 µs | - | 52.26 µs | 67.82 µs |
 | RSA-2048 PSS sign | 774.20 µs | 804.59 µs | 1.06 ms | 3.18 ms | 11.72 ms ✓ | 838.53 µs | 1.74 ms |
 | RSA-2048 PSS verify | 34.41 µs | 38.02 µs | 42.28 µs | 106.60 µs | 630.14 µs ✓ | 53.41 µs | 72.46 µs |
+| RSA-2048 public key load, SPKI | - | - | - | - | - | - | - |
+| RSA-2048 key pair load, PKCS#8 | - | - | - | - | - | - | - |
 | ML-KEM-768 key generation | 19.14 µs ✓ | 24.41 µs | - | 97.70 µs | 34.84 µs | 63.07 µs | 15.59 µs |
 | ML-KEM-768 encapsulate | 14.72 µs ✓ | 24.62 µs | - | 106.95 µs | 33.78 µs | 70.80 µs | 14.18 µs |
 | ML-KEM-768 decapsulate | 13.09 µs ✓ | 29.72 µs | - | 139.65 µs | 34.30 µs | 50.11 µs | 15.65 µs |
@@ -1130,7 +1142,7 @@ Measured 2026-11-27 at [`8656d89b`](https://github.com/kixel-ai/rind/commit/8656
 
 OVH VPS in Oregon, 4 shared vCPUs: other tenants add noise that a dedicated host's times lack.
 
-Not timed on `ovh-sea`: P-256 ECDSA key load, PKCS#8, P-256 ECDSA key load, SEC 1, SHA-1, 64 B, SHA-1, 1350 B, SHA-1, 16 KB, MD5, 64 B, MD5, 1350 B, MD5, 16 KB, HMAC-SHA384, 64 B, HMAC-SHA384, 1350 B, HMAC-SHA512, 64 B, HMAC-SHA512, 1350 B, HKDF-SHA384 extract and expand, HKDF-SHA384 expand, HKDF-SHA512 extract and expand, HKDF-SHA512 expand, X-Wing key generation, X-Wing encapsulate, X-Wing decapsulate, ML-DSA-87 key generation, ML-DSA-87 sign, ML-DSA-87 verify, ML-DSA-87 load and verify, ML-DSA-44 key generation, ML-DSA-44 sign, ML-DSA-44 verify, ML-DSA-44 load and verify, P-384 ECDSA key load, PKCS#8, P-384 ECDSA key load, SEC 1.
+Not timed on `ovh-sea`: P-256 ECDSA key load, PKCS#8, P-256 ECDSA key load, SEC 1, SHA-1, 64 B, SHA-1, 1350 B, SHA-1, 16 KB, MD5, 64 B, MD5, 1350 B, MD5, 16 KB, HMAC-SHA384, 64 B, HMAC-SHA384, 1350 B, HMAC-SHA512, 64 B, HMAC-SHA512, 1350 B, HKDF-SHA384 extract and expand, HKDF-SHA384 expand, HKDF-SHA512 extract and expand, HKDF-SHA512 expand, RSA-2048 public key load, SPKI, RSA-2048 key pair load, PKCS#8, X-Wing key generation, X-Wing encapsulate, X-Wing decapsulate, ML-DSA-87 key generation, ML-DSA-87 sign, ML-DSA-87 verify, ML-DSA-87 load and verify, ML-DSA-44 key generation, ML-DSA-44 sign, ML-DSA-44 verify, ML-DSA-44 load and verify, P-384 ECDSA key load, PKCS#8, P-384 ECDSA key load, SEC 1.
 
 rind-rustls on all 4 logical CPUs runs full handshakes at 3.8 times and resumed handshakes at 3.7 times its one-thread rate.
 
@@ -1222,6 +1234,8 @@ graviola isn't timed on `ovh-sea`: it requires ADX, which this CPU lacks.
 | RSA-2048 PKCS#1 verify | 30.64 µs | 33.02 µs | 38.48 µs | 82.55 µs | - | 48.24 µs | 62.42 µs |
 | RSA-2048 PSS sign | 738.23 µs | 768.19 µs | 978.46 µs | 3.05 ms | 10.84 ms ✓ | 800.94 µs | 1.64 ms |
 | RSA-2048 PSS verify | 33.13 µs | 35.39 µs | 39.87 µs | 97.42 µs | 571.68 µs ✓ | 50.99 µs | 64.03 µs |
+| RSA-2048 public key load, SPKI | - | - | - | - | - | - | - |
+| RSA-2048 key pair load, PKCS#8 | - | - | - | - | - | - | - |
 | ML-KEM-768 key generation | 18.02 µs ✓ | 23.34 µs | - | 92.86 µs | 33.52 µs | 62.77 µs | 15.02 µs |
 | ML-KEM-768 encapsulate | 13.71 µs ✓ | 23.54 µs | - | 101.68 µs | 31.50 µs | 62.62 µs | 13.43 µs |
 | ML-KEM-768 decapsulate | 12.49 µs ✓ | 27.53 µs | - | 127.66 µs | 33.07 µs | 48.16 µs | 14.52 µs |
@@ -1295,6 +1309,8 @@ graviola isn't timed on `ovh-sea`: it requires ADX, which this CPU lacks.
 ### `amd-ryzen-7-255`: AMD Ryzen 7 255 w/ Radeon 780M Graphics
 
 Measured 2026-12-06 at [`5fb3bdc9`](https://github.com/kixel-ai/rind/commit/5fb3bdc96bea7d17770d0079ea921aefedd637d6), on Oracle Linux Server 10.1 (Linux 6.12.0-202.76.4.2.el10uek.x86_64) with rustc 1.98.1 (48a229cea 2026-09-01).
+
+Not timed on `amd-ryzen-7-255`: RSA-2048 public key load, SPKI, RSA-2048 key pair load, PKCS#8.
 
 rind-rustls on all 16 logical CPUs runs full handshakes at 8.9 times and resumed handshakes at 8.9 times its one-thread rate.
 
@@ -1384,6 +1400,8 @@ rind-rustls on all 16 logical CPUs runs full handshakes at 8.9 times and resumed
 | RSA-2048 PKCS#1 verify | 6.38 µs | 13.36 µs | 15.25 µs | 46.61 µs | 17.52 µs | - | 19.56 µs | 6.07 µs |
 | RSA-2048 PSS sign | 163.23 µs | 179.52 µs | 420.49 µs | 1.71 ms | 407.29 µs | 4.96 ms ✓ | 183.42 µs | 164.47 µs |
 | RSA-2048 PSS verify | 6.78 µs | 13.66 µs | 16.00 µs | 54.08 µs | 18.16 µs | 314.14 µs ✓ | 20.41 µs | 6.66 µs |
+| RSA-2048 public key load, SPKI | - | - | - | - | - | - | - | - |
+| RSA-2048 key pair load, PKCS#8 | - | - | - | - | - | - | - | - |
 | ML-KEM-768 key generation | 5.43 µs ✓ | 10.24 µs | - | 51.59 µs | 5.78 µs | 17.23 µs | 24.81 µs | 5.23 µs |
 | ML-KEM-768 encapsulate | 4.47 µs ✓ | 10.52 µs | - | 59.73 µs | 6.14 µs | 14.93 µs | 25.82 µs | 4.38 µs |
 | ML-KEM-768 decapsulate | 4.84 µs ✓ | 12.27 µs | - | 78.10 µs | 5.01 µs | 15.61 µs | 20.91 µs | 4.75 µs |
@@ -1458,7 +1476,7 @@ rind-rustls on all 16 logical CPUs runs full handshakes at 8.9 times and resumed
 
 Measured 2026-11-30 at [`958b6dd9`](https://github.com/kixel-ai/rind/commit/958b6dd92fbb118ac6c25df42d1c0052dd1771e1), on Ubuntu 24.04.5 LTS (Linux 6.8.12-1021-tegra) with rustc 1.98.1 (48a229cea 2026-09-01).
 
-Not timed on `jetson-orin-nano`: P-256 ECDSA verify, DER signature, P-256 ECDSA key load, PKCS#8, P-256 ECDSA key load, SEC 1, SHA-1, 64 B, SHA-1, 1350 B, SHA-1, 16 KB, MD5, 64 B, MD5, 1350 B, MD5, 16 KB, HMAC-SHA384, 64 B, HMAC-SHA384, 1350 B, HMAC-SHA512, 64 B, HMAC-SHA512, 1350 B, HKDF-SHA384 extract and expand, HKDF-SHA384 expand, HKDF-SHA512 extract and expand, HKDF-SHA512 expand, ML-DSA-87 key generation, ML-DSA-87 sign, ML-DSA-87 verify, ML-DSA-87 load and verify, ML-DSA-44 key generation, ML-DSA-44 sign, ML-DSA-44 verify, ML-DSA-44 load and verify, P-384 ECDSA verify, DER signature, P-384 ECDSA key load, PKCS#8, P-384 ECDSA key load, SEC 1, P-521 ECDSA verify, DER signature.
+Not timed on `jetson-orin-nano`: P-256 ECDSA verify, DER signature, P-256 ECDSA key load, PKCS#8, P-256 ECDSA key load, SEC 1, SHA-1, 64 B, SHA-1, 1350 B, SHA-1, 16 KB, MD5, 64 B, MD5, 1350 B, MD5, 16 KB, HMAC-SHA384, 64 B, HMAC-SHA384, 1350 B, HMAC-SHA512, 64 B, HMAC-SHA512, 1350 B, HKDF-SHA384 extract and expand, HKDF-SHA384 expand, HKDF-SHA512 extract and expand, HKDF-SHA512 expand, RSA-2048 public key load, SPKI, RSA-2048 key pair load, PKCS#8, ML-DSA-87 key generation, ML-DSA-87 sign, ML-DSA-87 verify, ML-DSA-87 load and verify, ML-DSA-44 key generation, ML-DSA-44 sign, ML-DSA-44 verify, ML-DSA-44 load and verify, P-384 ECDSA verify, DER signature, P-384 ECDSA key load, PKCS#8, P-384 ECDSA key load, SEC 1, P-521 ECDSA verify, DER signature.
 
 rind-rustls on all 6 logical CPUs runs full handshakes at 3.9 times and resumed handshakes at 5.0 times its one-thread rate.
 
@@ -1548,6 +1566,8 @@ rind-rustls on all 6 logical CPUs runs full handshakes at 3.9 times and resumed 
 | RSA-2048 PKCS#1 verify | 40.89 µs | 70.72 µs | 53.39 µs | 140.59 µs | 83.60 µs | - | 72.67 µs | 41.42 µs |
 | RSA-2048 PSS sign | 1.40 ms | 2.57 ms | 1.65 ms | 5.37 ms | 2.60 ms | 19.71 ms ✓ | 1.72 ms | 1.53 ms |
 | RSA-2048 PSS verify | 42.32 µs | 72.23 µs | 55.14 µs | 170.44 µs | 84.92 µs | 1.24 ms ✓ | 76.44 µs | 43.55 µs |
+| RSA-2048 public key load, SPKI | - | - | - | - | - | - | - | - |
+| RSA-2048 key pair load, PKCS#8 | - | - | - | - | - | - | - | - |
 | ML-KEM-768 key generation | 32.13 µs ✓ | 37.12 µs | - | 115.02 µs | 33.52 µs | 84.60 µs | 74.81 µs | 34.10 µs |
 | ML-KEM-768 encapsulate | 32.39 µs ✓ | 39.53 µs | - | 126.30 µs | 36.64 µs | 78.23 µs | 74.44 µs | 34.99 µs |
 | ML-KEM-768 decapsulate | 21.19 µs ✓ | 45.62 µs | - | 159.53 µs | 22.65 µs | 83.25 µs | 62.37 µs | 37.48 µs |
@@ -2155,6 +2175,7 @@ The CPU tiers rank every weekly benchmark but these, so none of them is a gap, w
 
 - FROST has no comparison library in the benchmark.
 - RSA key generation: its time varies too much from run to run to rank.
+- RSA SPKI and PKCS#8 key loading: only rind is timed, as no other library's load does its work: aws-lc-rs and OpenSSL defer the Montgomery constants to the first use, ring and RustCrypto check PKCS#8's CRT values differently, and OpenSSL's PKCS#8 decoding checks nothing.
 - A JWT's `load` rows: aws-lc-rs's provider parses the key only when it signs or verifies, so only `token`, which includes loading, compares.
 - The DIT toggle microbench: rind's per-call guard around calls that do almost nothing, which no other library has, so it compares only with itself.
 - DIT set per call: rind's rows timed again without holding DIT, on aarch64, which only rind is timed in, so they compare with its rows holding it.
@@ -2190,6 +2211,7 @@ A ✓ means a published, machine-checked proof shows that all the code computing
 |---|---|---|---|
 | rind | `x25519-ecdh` | x86_64 without avxifma | [rind's Lean proof, through Aeneas and a hand model of the function-pointer dispatch Aeneas cannot translate, which assumes each key's dispatch table holds its own curve's functions, the only table rind builds, of its agreement API's X25519 down to s2n-bignum's routines, which rind runs on CPUs without AVX-512 IFMA or AVX-IFMA, and pyca/verified-garbage's, which it runs on CPUs with AVX-512 IFMA, composed with s2n-bignum's HOL Light proofs of curve25519_x25519, curve25519_x25519base, their _alt forms without BMI2 and ADX, and bignum_eq, of s2n-bignum's own object code, which rind transliterates, and, with AVX-512 IFMA, pyca/verified-garbage's Lean proofs of vg_x25519_exchange_ifma and vg_x25519_base_ifma against its model of its own machine code, which rind vendors, each stated in that project's RFC 7748 spec rather than HOL Light's](https://github.com/kixel-ai/rind/blob/main/proofs/Rind/X86_64/X25519.lean) |
 | rind | `x25519-ecdh` | x86_64 with avx, avx2, bmi1, bmi2, adx, avx512f, avx512vl, avx512ifma | [rind's Lean proof, through Aeneas and a hand model of the function-pointer dispatch Aeneas cannot translate, which assumes each key's dispatch table holds its own curve's functions, the only table rind builds, of its agreement API's X25519 down to s2n-bignum's routines, which rind runs on CPUs without AVX-512 IFMA or AVX-IFMA, and pyca/verified-garbage's, which it runs on CPUs with AVX-512 IFMA, composed with s2n-bignum's HOL Light proofs of curve25519_x25519, curve25519_x25519base, their _alt forms without BMI2 and ADX, and bignum_eq, of s2n-bignum's own object code, which rind transliterates, and, with AVX-512 IFMA, pyca/verified-garbage's Lean proofs of vg_x25519_exchange_ifma and vg_x25519_base_ifma against its model of its own machine code, which rind vendors, each stated in that project's RFC 7748 spec rather than HOL Light's](https://github.com/kixel-ai/rind/blob/main/proofs/Rind/X86_64/X25519.lean) |
+| rind | `rsa2048-load-spki` | x86_64 | [rind's Lean proof, through Aeneas and a hand model of the signature API's public key, which Aeneas cannot translate, of its signature API's RSA public key loading from SubjectPublicKeyInfo DER, whose decoding rind's Lean proof shows accepts only DER, the canonical encoding of the container it reads, refusing what does not decode, refusing a key it holds only when its modulus is not odd and of 1017 to 8192 bits or its exponent is not odd, from 3 to below 2^33, and at most eight bytes, and otherwise loading that key, R^2 mod n, by rind's Rust or, with BMI2 and ADX, pyca/verified-garbage's routine, and -n^-1 mod 2^64 included, composed with s2n-bignum's HOL Light proof of bignum_negmodinv, of s2n-bignum's own object code, which rind transliterates, and pyca/verified-garbage's Lean proof of vg_rsa_public_precompute_adx against its model of its own machine code, which rind vendors](https://github.com/kixel-ai/rind/blob/main/proofs/Rind/X86_64/RsaDispatch.lean) |
 | rind | `sha256/*`, `hmac-sha256/*`, `hkdf-sha256/*` | x86_64 with sha, ssse3, sse4.1 | [rind's Lean proof, through Aeneas and hand models of the function-pointer dispatch and of HKDF-Expand's loop over its info slices, which Aeneas cannot translate, of its digest, HMAC, and HKDF APIs' SHA-256, down to sha256_compress_blocks_shaext and sha256_finish_shaext, which rind runs with the SHA extensions, the finish's padding proven in Lean, composed with rind's HOL Light proofs of those routines, of the object code rind's build emits, on s2n-bignum's x86 model with the instructions awslabs/s2n-bignum#450, unmerged, adds to it at 7ef212f3, which rind cosimulates against the CPU, against s2n-bignum's FIPS 180-4 spec from awslabs/s2n-bignum#415, unmerged, which rind pins at 79120e64 and proves FIPS 180-4's](https://github.com/kixel-ai/rind/blob/main/proofs/Rind/X86_64/Sha256Shaext.lean) |
 | rind | `sha256/*`, `hmac-sha256/*`, `hkdf-sha256/*` | x86_64 with avx, avx2, bmi1, bmi2, popcnt, ssse3 without sha on Linux | [rind's Lean proof, through Aeneas and hand models of the function-pointer dispatch and of HKDF-Expand's loop over its info slices, which Aeneas cannot translate, of its digest, HMAC, and HKDF APIs' SHA-256, padding included, down to OpenSSL's sha256_block_data_order_avx2, which rind runs on CPUs with AVX2, BMI1, BMI2, POPCNT, and SSSE3 but not the SHA extensions, composed with rind's HOL Light proof of that routine, of the object code rind's Linux build emits, on s2n-bignum's x86 model with the instructions rind adds to it, which rind cosimulates against the CPU, against s2n-bignum's FIPS 180-4 spec from awslabs/s2n-bignum#415, unmerged, which rind pins at 79120e64 and proves FIPS 180-4's](https://github.com/kixel-ai/rind/blob/main/proofs/Rind/X86_64/ShaBlocks.lean) |
 | rind | `x25519-ecdh` | aarch64 with wide_mul | [rind's Lean proof, through Aeneas and a hand model of the function-pointer dispatch Aeneas cannot translate, which assumes each key's dispatch table holds its own curve's functions, the only table rind builds, of its agreement API's X25519 down to s2n-bignum's routines, composed with s2n-bignum's HOL Light proofs of curve25519_x25519_byte_alt and curve25519_x25519base_byte_alt, which rind runs on a wide multiplier, of s2n-bignum's own object code, which rind transliterates, and rind's HOL Light proof of bignum_eq, of the object code rind's build emits. Narrow cores (Cortex-A72, Cortex-A76, and Neoverse N1) run the `_narrow` schedules, which this proof does not cover](https://github.com/kixel-ai/rind/blob/main/proofs/Rind/X86_64/X25519.lean) |
