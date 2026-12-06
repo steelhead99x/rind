@@ -41,6 +41,14 @@ and the SDK's shared peripheral lock.
   and flash input, padding boundaries, cloned and interleaved contexts,
   and concurrent mbedTLS. If the candidate fails either target within the
   shared-lock constraints, record the bottleneck and measurements.
+- Candidate, 2026-12-06: raising the acquisition bound from 32 to 128 blocks
+  (4 KiB to 16 KiB) on #442's reviewed head `121eb8491` is saved on the fork
+  branch `esp32s3-sha512-16k-candidate` (`4c5c6115c`). Across six paired
+  16 KiB windows it measured 5,208.9 digests/s and 60.22 µJ per digest
+  against 5,065.5 digests/s and 61.86 µJ for mbedTLS. A higher-priority
+  mbedTLS task waited at most 290 µs for the SDK lock during 16 KiB rind
+  digests, against 120 µs with 32-block batches. Claim this quest from that
+  commit once #442 lands.
 
 ## Required
 
