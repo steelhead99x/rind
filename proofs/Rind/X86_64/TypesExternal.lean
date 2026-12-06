@@ -103,6 +103,14 @@ opaque low.x86_64.cpu.HaveVaesAvx2ForAesGcm : Type
 /-- The token proving the CPU has AVX-512 for AES-GCM. -/
 opaque low.x86_64.cpu.HaveAvx512ForAesGcm : Type
 
+/-- The token proving the CPU has what pyca/verified-garbage's VAES AES-CTR
+and AES-CBC decryption on 256-bit vectors need. -/
+opaque low.x86_64.cpu.HaveVaesForVgAes : Type
+
+/-- The token proving the CPU has what pyca/verified-garbage's AES-CBC
+decryption on 512-bit VAES vectors needs. -/
+opaque low.x86_64.cpu.HaveAvx512ForVgAes : Type
+
 /-- The AVX-512 feature token for pyca/verified-garbage's AES-GCM. -/
 opaque low.x86_64.cpu.HaveAvx512ForVgAesGcm : Type
 

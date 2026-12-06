@@ -357,6 +357,10 @@ impl fmt::Debug for EncryptingKey {
     }
 }
 
+#[allow(
+    clippy::large_enum_variant,
+    reason = "on x86_64, rind's CBC key holds both AES-NI schedules in place, as rind's own key enum does: boxing it would allocate for every key; other targets' keys are smaller, so the lint fires on x86_64 only"
+)]
 enum Decrypting {
     Cbc(rind::cipher::AesCbcDecryptingKey),
     Ctr(rind::cipher::AesCtr),

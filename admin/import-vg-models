@@ -97,6 +97,10 @@ ROOTS = [
     # proofs/verified-garbage/RindIsa/Spec/Cbc.lean restates for a key
     # schedule of the equivalent inverse cipher, as rind's AES-NI keys hold it.
     "VerifiedGarbage.Spec.Cbc.Contract",
+    # AES-CTR's contract, which proofs/Rind/X86_64/VgAesModes.lean's axiom
+    # restates beside CBC's decryption contract: a re-pin that changes either
+    # shows the change in its diff.
+    "VerifiedGarbage.Spec.Ctr.Contract",
     # x86_64 P-256 ECDH with AVX512_IFMA: the code (`Prog`) as VG registers
     # it, the function as emitted with its cleanup (`Fn.exchangeP256Ifma`),
     # which proofs/Rind/X86_64/VgP256Ct.lean states `ConstantTime` of.
