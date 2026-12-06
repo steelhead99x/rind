@@ -1,15 +1,20 @@
 #!/usr/bin/env python3
-"""Tests admin/hw/ab devbench on synthetic RindBench captures.
+"""Tests admin/hw/ab devbench on synthetic RindBench captures, and its
+swole rounds' readers on synthetic `swole bench` output.
 
 Usage: admin/hw/ab-test
 """
 
+import argparse
+import importlib.machinery
+import importlib.util
 import json
 import os
 import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 AB = os.path.join(HERE, "ab")
@@ -218,6 +223,110 @@ class Devbench(unittest.TestCase):
         proc, _ = self.run_ab(list("AABCD"), reports)
         self.assertEqual(proc.returncode, 1)
         self.assertIn("--order ends with D", proc.stderr)
+
+
+def load_ab():
+    """admin/hw/ab as a module, for its swole readers."""
+    loader = importlib.machinery.SourceFileLoader("ab", AB)
+    spec = importlib.util.spec_from_loader("ab", loader)
+    module = importlib.util.module_from_spec(spec)
+    loader.exec_module(module)
+    return module
+
+
+def swole_sample(times, commit=None):
+    """One sample of a `swole bench --out` file, timing each rind-bench ID in `times`."""
+    measure = "time (x86_64-1a2b3c4d5e6f)"
+    metrics = {}
+    for row, ns in times.items():
+        op, lib, size = row.split("/")
+        name = f"rind-bench/benches/{op}.rs::{op}::{lib.replace('-', '_')}[{size}]"
+        metrics[name] = {measure: {"value": ns}, "alloc_count (x86_64-1a2b3c4d5e6f+abc)": {"value": 0}}
+    return {"metrics": metrics} | ({"commit": commit} if commit else {})
+
+
+class Swole(unittest.TestCase):
+    def setUp(self):
+        self.ab = load_ab()
+        self.br = self.ab.bench_report()
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+
+    def write(self, samples):
+        path = os.path.join(self.tmp.name, "swole.json")
+        with open(path, "w") as f:
+            json.dump({"samples": samples, "units": {}}, f)
+        return path
+
+    def test_reads_the_variant_and_its_base(self):
+        base = swole_sample({"md5/rind/64B": 100.0, "md5/aws-lc-rs/64B": 90.0}, commit="ab" * 20)
+        head = swole_sample({"md5/rind/64B": 80.0, "md5/aws-lc-rs/64B": 91.0})
+        rows, base_rows, commit = self.ab.read_swole(self.br, self.write([base, head]))
+        self.assertEqual(rows, {"md5/rind/64B": 80.0, "md5/aws-lc-rs/64B": 91.0})
+        self.assertEqual(base_rows, {"md5/rind/64B": 100.0, "md5/aws-lc-rs/64B": 90.0})
+        self.assertEqual(commit, "ab" * 20)
+
+    def test_refuses_an_unpaired_run(self):
+        path = self.write([swole_sample({"md5/rind/64B": 80.0})])
+        with self.assertRaises(SystemExit):
+            self.ab.read_swole(self.br, path)
+
+    def test_places_a_library_mid_id(self):
+        split = self.ab.split_swole(self.br, "rustls-full-handshake-group/secp384r1/rind")
+        self.assertEqual(split, ("rustls-full-handshake-group/secp384r1/{lib}", "rind"))
+        self.assertIsNone(self.ab.split_swole(self.br, "dit-toggle/no-entry"))
+        # bench-report leaves fips205 out of its report, but an A/B compares it.
+        split = self.ab.split_swole(self.br, "slhdsa-sha2-128s-keygen/fips205")
+        self.assertEqual(split, ("slhdsa-sha2-128s-keygen/{lib}", "fips205"))
+
+    def test_detected_graviola_drop_matches_an_explicit_one(self):
+        # One clean checkout both variants time; the control sets
+        # RIND_BENCH_NO_GRAVIOLA itself, its base gets it from detection.
+        repo = os.path.join(self.tmp.name, "repo")
+        os.makedirs(repo)
+        for cmd in (["init", "-q"], ["commit", "-q", "--allow-empty", "--no-gpg-sign", "-m", "x"]):
+            subprocess.run(
+                ["git", "-C", repo, "-c", "user.name=t", "-c", "user.email=t@t", *cmd], check=True, capture_output=True
+            )
+
+        class Listed(Exception):
+            pass
+
+        def no_graviola(br, first, variants):
+            for v in variants.values():
+                v["env"]["RIND_BENCH_NO_GRAVIOLA"] = "1"
+
+        def bench_names(*args, **kwargs):
+            raise Listed
+
+        self.ab.no_graviola = no_graviola
+        self.br.bench_names = bench_names
+        self.ab.bench_report = lambda: self.br
+        argv = ["ab", "rounds", "--out", os.path.join(self.tmp.name, "out"), "--pin", "1", "--label", "x"]
+        argv += ["--swole", sys.executable, "--base", "HEAD", "--filter", "."]
+        argv += ["--variant", "a", "HEAD", repo, "md5", "--variant", "ctl", "HEAD", repo, "md5"]
+        argv += ["--env", "ctl", "RIND_BENCH_NO_GRAVIOLA=1", "--compare", "ctl:rind/a:rind"]
+        argv += ["--control-variant", "ctl=a", "--control-base"]
+        # An inherited flag would give both variants the same environment.
+        env = {k: v for k, v in os.environ.items() if k != "RIND_BENCH_NO_GRAVIOLA"}
+        with mock.patch.object(sys, "argv", argv), mock.patch.dict(os.environ, env, clear=True):
+            with self.assertRaises(Listed):
+                self.ab.main()
+        self.assertEqual(self.ab.split_swole(self.br, "md5/aws-lc-rs/64B"), ("md5/{lib}/64B", "aws-lc-rs"))
+
+    def test_a_moved_base_is_not_clean(self):
+        def run(ns, base_ns):
+            return {"noisy": False, "ns": {"md5/rind/64B": ns}, "base_ns": {"md5/rind/64B": base_ns}}
+
+        rounds = [
+            {"round": 1, "runs": {"a": run(100.0, 100.0), "b": run(80.0, 101.0)}},
+            {"round": 2, "runs": {"a": run(100.0, 100.0), "b": run(80.0, 110.0)}},
+        ]
+        args = argparse.Namespace(control_lib=None, control_base=True, bound=1.02, split=self.ab.split_id)
+        (verdicts,) = self.ab.evaluate(rounds, ("b", "rind"), ("a", "rind"), args, []).values()
+        self.assertEqual([v["clean"] for v in verdicts], [True, False])
+        self.assertAlmostEqual(verdicts[1]["controls"]["base b/a"], 1.1)
+        self.assertAlmostEqual(verdicts[0]["ratio"], 0.8)
 
 
 if __name__ == "__main__":

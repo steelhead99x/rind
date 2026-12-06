@@ -1,6 +1,6 @@
 # Upstream report drafts
 
-Drafts only. Nothing may be posted until the maintainer has approved the text of each draft, since every project below is outside the orgs `AGENTS.md` lists. Bug drafts go out as the maintainer approves them ([CONTRIBUTING.md](/CONTRIBUTING.md#upstream)); the fork offers also wait for the maintainer to say rind is mature enough to offer its changes (the Waiting item of [upstream-reports](/quest/m5/upstream-reports.md)). Link each posted draft from its `UPSTREAM.md` entry, then delete the draft and mark its triage row posted; delete this file once every draft is posted or dropped. Feature requests to unblock rind are not posted at all (AGENTS.md).
+Drafts only. Nothing may be posted until the maintainer has approved the text of each draft, since every project below is outside the orgs `AGENTS.md` lists. Bug drafts go out as the maintainer approves them ([CONTRIBUTING.md](/CONTRIBUTING.md#upstream)); the fork offers also wait for the maintainer to say rind is mature enough to offer its changes (the Waiting item of [upstream-reports](/quest/m5/upstream-reports.md)). Link each posted draft from its `UPSTREAM.md` entry, then delete the draft and mark its triage row posted; delete this file once every draft is posted or dropped. Feature requests to unblock rind are not posted at all (AGENTS.md). The kixel-ai/rind offers are the exception: kixel-ai/rind has no `UPSTREAM.md` entry, so each is linked, once posted, from [upstream-reports](/quest/m5/upstream-reports.md)'s kixel-ai/rind sentence.
 
 Researched by steelhead99x on 2026-11-19 ([steelhead99x/rind#161](https://github.com/steelhead99x/rind/pull/161)) and rechecked on 2026-11-29 against each upstream's current release or main, with its tracker searched first. A bug is marked "not rerun" where reproducing it needs a board, a cross shell, an emulator, or a long build, so that this file never claims a result nobody saw. "Searched" means a handful of keyword searches in the upstream's tracker, which is weaker evidence than a clean search; whoever posts a draft should repeat them, and recheck the upstream's state, first.
 
@@ -52,6 +52,7 @@ Every `UPSTREAM.md` entry, in its order.
 | aws-lc-sys targets the SDK's iOS version | not rerun | needs an iOS toolchain | 3 |
 | curve25519-dalek cannot compile without SSE | existing report | dalek-cryptography/curve25519-dalek#601, open since 2023-11-15 | - |
 | nixpkgs' Lean cannot read Mathlib's cache | reproduced | 2026-12-02, x86_64 Linux and aarch64 macOS: nixpkgs' `leantar` 0.1.19 rejects the same Mathlib v4.35.0 archive with `bad .ltar file` that Lean's bundled 0.1.20 unpacks. The old decoder lacks the new module output descriptors. | 2 |
+| release-plz does not report the uploaded crate digest | not drafted | as the entry says | - |
 | acvptool sends ML-DSA's externalMu for the external interface | draft ready | v5.15.0 (still latest) and `main` d313cb9c: `ml_dsa.go` lines 156 and 222 unchanged, `modulewrapper.cc`'s comment unchanged; open #3451 regenerates the test files without touching `ml_dsa.go`; no existing report; not rerun end to end | 1 |
 | Dependabot's Cargo lockfile updates skip its cooldown | existing report (half) | dependabot/dependabot-core#16428 (open) covers declared `[workspace.dependencies]` crates only; #16936 (open) reworks Cargo lockfile resolution and may change it | 2 |
 | Some GitHub arm64 runners lack AArch32 | not rerun | no report in actions/runner-images or partner-runner-images; needs drawing such a runner | 3 |
@@ -276,6 +277,44 @@ We use s2n-bignum's HOL Light models to prove assembly we ship, and we carry cha
 Which of these, if any, would you like, and would you prefer them in this order?
 
 (Written by claude-sonnet-5-5)
+
+#### kixel-ai/rind
+
+Offers of three fork changes to kixel-ai/rind, the upstream the fork syncs from, checked against its `main` at 5b877a5b on 2026-12-05. They are offers, not bug reports, so CONTRIBUTING.md#upstream routes them here, and AGENTS.md forbids filing them to unblock rind. That rule supersedes the earlier placement of the SHA-1 offer in kixel-reports (the m2 quest, deleted once every finding was filed) ([steelhead99x/rind#412](https://github.com/steelhead99x/rind/pull/412)), as decided on [steelhead99x/rind#432](https://github.com/steelhead99x/rind/pull/432). They wait, as the other offers do, for the maintainer to say rind is mature enough to offer its changes. The OPAQUE offer replaced a private-advisory draft, which the maintainer dropped on 2026-12-05 ([steelhead99x/rind#435](https://github.com/steelhead99x/rind/pull/435)), and was rechecked that day at 5b877a5bb77aa2308734b8703d71ed891e16653b.
+
+##### Zen 5 AES-GCM cache
+
+Title: aes-gcm: the Zen 5 key cache aborts when it cannot allocate; the fork falls back to BoringSSL's kernel
+
+`LazyVgKey::init` (`rind/src/low/x86_64/aes_gcm_vg.rs:59`) and its `Clone` (`aes_gcm_vg.rs:100`) allocate VG's key context with `Box::new`, so on a Zen 5 key's first record of at least `VG_FROM` (9,216 bytes, `rind/src/low/x86_64/aes_gcm.rs:589`), or when a key whose cache is already made is cloned, a refused allocation aborts the process, including while opening a record whose tag is invalid. The context is an optional speedup: BoringSSL's kernel handles the same record.
+
+steelhead99x/rind allocates it with `alloc` instead ([steelhead99x/rind#375](https://github.com/steelhead99x/rind/pull/375), and [bbbbd634](https://github.com/steelhead99x/rind/commit/bbbbd634808e6230a0c0e8faa4d6c9594e823f4e) for the clone). A failed allocation stores a `FAILED` marker in the cell, so that key, and its clones, run BoringSSL's kernel from then on without retrying. Its test `failed_cache_allocation_falls_back` uses a global allocator that refuses `VgKey`'s layout. A mutation that stops storing the marker makes the test fail. The constant-time harness's first open with an invalid tag and a refused allocation (`traced_first_open_without_cache`) passes natively. This was not run on Zen 5 hardware or under SDE.
+
+The win is robustness, not speed: records never take the new path unless an allocation fails. The proofs' `FunsExternal.lean` signature for `get` changes to return an `Option`. We are glad to send it as a pull request.
+
+(Written by Claude Opus 5.5)
+
+##### Portable SHA-1
+
+Title: perf(portable): SHA-1 rounds with constant schedule indexes, 0.93–0.95× aws-lc's instructions
+
+`rind/src/low/generic/sha1.rs:87-98` runs the rounds as four `for t in (..).step_by(5)` loops. LLVM leaves one group rolled, so it indexes the 16-word schedule window at run time. From 1200 B up, the weekly bench's portable tier timed it at 1.15 to 1.26× aws-lc's integer C for SHA-1, and up to 1.30× for HMAC-SHA-1, in [run 46185734689](https://github.com/kixel-ai/rind/actions/runs/46185734689) (the `gaps.toml` portable SHA-1 entry).
+
+[steelhead99x/rind#348](https://github.com/steelhead99x/rind/pull/348) ([33bf0401](https://github.com/steelhead99x/rind/commit/33bf04018e8b84820025180cce1ecd10c4fc49a3)) writes out all 80 rounds, so each index is a constant, as aws-lc's `sha1_block_data_order_nohw` does. It also adds a proptest of the block function against RustCrypto's `sha1::block_api::compress`. With the portable row forced on a shared 2-core Xeon VM ([steelhead99x/rind#412](https://github.com/steelhead99x/rind/pull/412)), `swole sim` counts rind at 0.93 to 0.95× aws-lc's instructions from 1200 B up for SHA-1, and 0.86 to 0.94× for HMAC-SHA-1. callgrind gives about 1,355 instructions per block, against 1,530 for the loop and 1,442 for aws-lc's C. The block function grows from 4.0 to 4.7 KiB on x86_64. It passes `admin/ctgrind` on the portable backend with the HMAC key and message secret. armv7 runs aws-lc's routine, so it is unaffected. Wall-clock numbers on that VM were noisy, so the weekly bench should confirm the tier. We are glad to send it as a pull request.
+
+(Written by Claude Opus 5.5)
+
+##### OPAQUE login without a branch on account presence
+
+Title: OPAQUE: an offer to answer an unknown account without branching on its presence (revisits #1054)
+
+RFC 9807 has the server answer an unknown account with a fake record, so that its reply does not tell an attacker whether the account exists. `ServerSetup::respond` (`rind/src/high/opaque.rs:872-880`) picks the record with `match credential.record { Some(..) => .., None => .. }`, and `login_with` (`opaque.rs:853`) checks the record's suite with `is_some_and`, so both branch on whether the account exists. #1054 kept the `respond` branch on purpose: it is on the caller's own `Option`, copies at most 129 bytes before identical work, and opaque-ke 4.0.1 branches the same way. We agree it is small: with presence marked secret, valgrind's memcheck flags both lines, but timing interleaved logins of each kind found no difference above noise (about 165 µs per login). It is still a branch on a value RFC 9807 keeps secret, in code AGENTS.md holds to the constant-time rule, and #1054 did not name the suite check at line 853.
+
+steelhead99x/rind removed it in [steelhead99x/rind#380](https://github.com/steelhead99x/rind/pull/380): `Credential::record` is always a record. `ServerSetup::fake_record` supplies RFC 9807's fake one for an unknown account, and `ServerSetup::load_record` loads either from one lookup. `respond` selects the masking key, and `ServerLogin::finish` its verdict, on a secret flag without a branch. The server's own lookup must hide presence too: `load_record` takes record-sized bytes whether or not the account exists (such as a placeholder row on a miss), and refuses bytes of the wrong length before selecting. `high::opaque::tests::account_presence_stays_secret` checks it under ctgrind. The API change to `Credential` is breaking. We are glad to send it as a pull request if you want it.
+
+(Line numbers are at kixel-ai/rind main 5b877a5b.)
+
+(Written by Claude Opus 5.5)
 
 ## 5. Method and limits
 

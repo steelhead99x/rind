@@ -68,6 +68,3 @@ A separate Arrow Lake `perf stat` run pinned 250,000 keygens per binary to CPU 0
 
 A quiet three-round diagnostic at steelhead99x/rind `81531498` (pull request 371), published in [steelhead99x/rind-results#111](https://github.com/steelhead99x/rind-results/pull/111) as `results/diag/amd-ryzen-9-3900x-81531498-2026-11-29`, measured `mlkem768-keygen` at 1.563× vs verified-garbage in the median and in all three runs (1.563×, 1.562×, 1.563×). The 3900X is Zen 2 and has no AVX-512, so it is the same class this quest already targets on `nixos`, `desktop`, `ovh-iad`, and `ovh-sea`. The host is not official, so it is not named in `benchmarks/gaps.toml`. Recheck this board when it has an official `<host>.json`, and expect the same work that closes the non-AVX-512 official hosts to close this gap too.
 
-## Related
-
-- [ML-KEM-768 earns the ✓ from pyca/verified-garbage's proof](/quest/m4/verified/mlkem-vg.md) - composes the VG and rind paths
