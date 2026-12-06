@@ -2968,10 +2968,14 @@ from `mont_products`, which no theorem joins to
 `mont_exp`'s fixed-window exponentiation on that path, and
 `Rind/X86_64/RsaGather.lean` its table gather on both paths `HaveAvx2::check`
 picks, over `Rind/X86_64/GatherModel.lean`'s hand model of the AVX2 one.
-`Rind/X86_64/RsaPrivKey.lean`'s `rsa_private_key_new_spec` proves that a key
-`RsaPrivateKey::new` returns meets `PrivKeyInv`, holds the components it was
-given, and that those meet RFC 8017's relations (`CrtRelations`): everything
-aws-lc's `RSA_check_key` checks but the primes' primality. Where
+`Rind/X86_64/RsaPrivKey.lean`'s `rsa_private_key_new_spec` proves that
+`RsaPrivateKey::new` refuses exactly the components `PrivKeyOk` does not
+accept: a modulus below 2047 bits, an even prime, a `p` outside 1017 to 4096
+bits, an exponent `RsaPublicKey::new` refuses (even, one, or of `2^33` or
+more), or components that fail RFC 8017's relations (`CrtRelations`),
+everything aws-lc's `RSA_check_key` checks but the primes' primality; and
+that a key it returns meets `PrivKeyInv` and holds the components it was
+given. Where
 `IfmaCrt::new` sets VG's CRT up, its values are
 `VG.Spec.Rsa.privatePrecompute`'s (`IfmaCrtInv`). It holds given that
 `HaveAvx512ForRsa`'s CPU checks return, for AVX-512 IFMA
@@ -2983,16 +2987,17 @@ width. Below it, the file proves
 RSA key pairs loaded from PKCS#8 on x86_64, in `Rind/X86_64/RsaLoad.lean`:
 `rsa_key_pair_from_pkcs8_spec` proves that `KeyPair::from_pkcs8`, as
 `RsaDispatch.lean` models it over the translated `SigningKey::from_pkcs8_der`
-and `SigningKey::public_key`, returns, refuses DER that
-`pkcs8PrivateComponents` does not decode, and otherwise, if it loads, holds
-the private key the decoded integers are (`PrivKeyIs`: `PrivKeyInv`, the
-integers read big-endian, and `CrtRelations`) and the public key (N, E) they
-hold (`KeyLoaded`). Which decoded keys load is `RsaPrivateKey::new`'s, which
-`rsa_private_key_new_spec` does not characterise, so neither does this.
-Below it, `signing_key_from_unsigned_spec` and
+and `SigningKey::public_key`, in full: it returns, refuses DER that
+`pkcs8PrivateComponents` does not decode, otherwise refuses exactly the
+decoded integers, read big-endian, that `PrivKeyOk` does not accept
+(`PrivVOk`), and else holds the private key they are (`PrivKeyIs`:
+`PrivKeyInv`, the integers, and `PrivVOk`) and the public key (N, E) they
+hold (`KeyLoaded`). Below it, `signing_key_from_unsigned_spec` and
 `signing_key_from_pkcs8_der_spec` prove `SigningKey`'s loaders, over
 `from_secret_bytes_any_spec` and `posint_from_bytes_any_spec`, which read
-integers of any length. It assumes `Runs`, the entry guard, and that
+integers of any length and refuse those too wide for their words, which
+`PrivKeyOk` bounds; DER's minimal encoding keeps an exponent below `2^33`
+within `public_exponent`'s eight bytes (`pkcs8PrivateComponents_e_length`). It assumes `Runs`, the entry guard, and that
 `HaveAvx512ForRsa`'s CPU checks return; `Runs` gives `MontProducts` at every
 width through `mont_products`.
 
