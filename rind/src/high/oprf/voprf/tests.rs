@@ -252,16 +252,29 @@ fn round_trips() {
     for suite in SUITES {
         let server = ServerKey::generate(suite).unwrap();
         let public_key = PublicKey::new(suite, server.public_key().as_ref()).unwrap();
-        let (blinds, blinded) = blind_batch(suite, 3);
-        let (evaluated, proof) = server.blind_evaluate(&blinded).unwrap();
-        let outputs =
-            Blind::finalize_batch(blinds, evaluated.as_ref(), proof.as_ref(), &public_key).unwrap();
-        for (i, output) in outputs.iter().enumerate() {
-            let direct = server.evaluate(format!("input {i}").as_bytes()).unwrap();
-            assert_eq!(
-                ct::into_public(output.0.clone()).as_ref(),
-                ct::into_public(direct.0.clone()).as_ref()
-            );
+        // Miri, which spends hours here, batches only ristretto255's two
+        // blinds, which borrow several blind states and wipe successive
+        // outputs in one allocation. A batch runs the same generic code once
+        // per element, and the single blind below still reaches each suite's
+        // arithmetic, sums, key and blind layouts, and drops.
+        let batch = match suite == &RISTRETTO255_SHA512 {
+            _ if !cfg!(miri) => 3,
+            true => 2,
+            false => 0,
+        };
+        if batch > 0 {
+            let (blinds, blinded) = blind_batch(suite, batch);
+            let (evaluated, proof) = server.blind_evaluate(&blinded).unwrap();
+            let outputs =
+                Blind::finalize_batch(blinds, evaluated.as_ref(), proof.as_ref(), &public_key)
+                    .unwrap();
+            for (i, output) in outputs.iter().enumerate() {
+                let direct = server.evaluate(format!("input {i}").as_bytes()).unwrap();
+                assert_eq!(
+                    ct::into_public(output.0.clone()).as_ref(),
+                    ct::into_public(direct.0.clone()).as_ref()
+                );
+            }
         }
 
         let (blind, blinded) = Blind::new(suite, b"single").unwrap();
