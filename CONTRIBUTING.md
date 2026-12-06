@@ -35,6 +35,7 @@ On x86_64 Linux with ADX (Broadwell or later), count a change's instructions aga
 ```shell
 nix develop .#bench --command swole sim main -- -p rind-bench --bench sha2
 ```
+Compare counts from separate `swole sim` runs only when their target directories sit at the same path, or one as long: the bench binary's path moves the estimated cycles by up to about 1% ([#439](https://github.com/steelhead99x/rind/issues/439)). `swole sim main` builds both sides alike.
 
 [BENCHMARKS.md](BENCHMARKS.md#updating-this-report) says how to refresh the benchmark report.
 
