@@ -2163,6 +2163,11 @@ UNRANKED = [
         "so only `token`, which includes loading, compares",
     ),
     (
+        r"dit-toggle/",
+        "the DIT toggle microbench: rind's per-call guard around calls that do almost nothing, "
+        "which no other library has, so it compares only with itself",
+    ),
+    (
         re.escape(DIT_PER_CALL),
         "DIT set per call: rind's rows timed again without holding DIT, on aarch64, which only rind "
         "is timed in, so they compare with its rows holding it",
