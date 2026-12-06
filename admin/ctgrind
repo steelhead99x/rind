@@ -20,7 +20,8 @@ set -e
 # See UPSTREAM.md, "Valgrind hides the ARM crypto extension and SHA3".
 #
 # Valgrind (through 3.27) decodes no AVX-512, VAES, VPCLMULQDQ, or SHA
-# instruction and hides them from `cpuid`, so rind's AES-GCM on VAES, SHA-1
+# instruction and hides them from `cpuid`, so rind's AES-GCM, AES-CTR, and
+# AES-CBC decryption on VAES, SHA-1
 # and SHA-256 on the SHA extensions, and AVX-512 ML-KEM, the eight-way
 # Keccak-f that ML-DSA and ML-KEM-512 sample on, RSA, ChaCha20,
 # ChaCha20-Poly1305, X25519, Ed25519, and P-256 ECDH go unchecked here. `admin/ct-sde` checks
