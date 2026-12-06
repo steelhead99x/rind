@@ -74,6 +74,7 @@ fn main() {
 
     println!(r#"cargo::rustc-check-cfg=cfg(rind_limb, values("32", "64"))"#);
     println!("cargo::rustc-check-cfg=cfg(rind_esp32s3)");
+    println!("cargo::rustc-check-cfg=cfg(rind_esp32s3_sha512_hardware)");
     // The SHA-512 layout probe sets this so it can link `sha512_load_probe`.
     println!("cargo::rustc-check-cfg=cfg(rind_sha512_load_probe)");
     println!("cargo::rustc-check-cfg=cfg(rind_std)");
@@ -184,6 +185,11 @@ fn main() {
     // cannot pick the S3's SHA-512 placement.
     if env::var("TARGET").is_ok_and(|t| t.starts_with("xtensa-esp32s3-")) {
         println!("cargo::rustc-cfg=rind_esp32s3");
+        if env::var("CARGO_CFG_TARGET_OS").is_ok_and(|os| os == "espidf")
+            && env::var_os("CARGO_FEATURE_ESP32S3_SHA512_HARDWARE").is_some()
+        {
+            println!("cargo::rustc-cfg=rind_esp32s3_sha512_hardware");
+        }
     }
 
     // A cfg the build already passed, including CI's `--cfg rind_mul16`,
