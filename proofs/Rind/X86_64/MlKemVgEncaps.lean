@@ -55,8 +55,10 @@ theorem vg_array_eq {L : Usize} (s : Slice U8) (a : Std.Array U8 L) (h : s.val =
   apply Std.Array.ext
   simp [h]
 
+-- BEGIN x86_64
 /-- ML-KEM-768 runs no AVX-512 probe: it is ML-KEM-1024's. -/
-theorem probes8x_768 : Probes8x (k .ML_KEM_768) := fun h => absurd h (by decide)
+theorem h8x : Probes8x (k .ML_KEM_768) := fun h => absurd h (by decide)
+-- END x86_64
 
 /-- `vg_array` copies a slice of `L` bytes into an array of them. -/
 theorem vg_array_spec {L : Usize} (s : Slice U8) (h : s.length = L.val) :
@@ -167,7 +169,7 @@ theorem encaps_mitigated_vg_fips (hv : Simd) (h : RunsSha3) (hc : VgEncapsRuns) 
     | none =>
       simp only [hP.ek.clone, bind_ok]
       subst hE
-      step with decoded_new_spec hv h .ML_KEM_768 probes8x_768 P hP ek.bytes (hH hd) as ⟨D, hD⟩
+      step with decoded_new_spec hv h .ML_KEM_768 h8x P hP ek.bytes (hH hd) as ⟨D, hD⟩
       simp only [decoded_clone .ML_KEM_768 P hP, bind_ok]
       step with encap_key_new_spec h .ML_KEM_768 P hP ek.bytes _ as ⟨ek', hb', hh', hs', hd'⟩
       exact encaps_rind_fips hv h .ML_KEM_768 P hP ek' _ (h_eq _ _ _ (by rw [toVec_toList]; exact hh')) _ hD m

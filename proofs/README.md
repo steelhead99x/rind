@@ -2510,7 +2510,8 @@ and decapsulation reads only the key's own. `EncapsulationKey::new`,
 `ML-KEM.Encaps` where VG's encapsulation does not run (`NoVgEncaps`): for
 ML-KEM-512 and ML-KEM-1024 on both targets, and for ML-KEM-768 on aarch64
 without the SHA-3 instructions; x86_64 always runs VG's encapsulation for
-ML-KEM-768, which [its quest](/quest/m4/verified/mlkem-vg.md) proves.
+ML-KEM-768, which `Rind/X86_64/MlKemVgEncaps.lean` proves
+(`encapsulation_key_new_vg_fips`, `encapsulate_vg_fips`).
 
 `Rind/MlKemCoding.lean` states what they need of the spec, with no Rust:
 `ByteEncode_bit`, `ByteDecode_get`, and `SamplePolyCBD_get` give each bit or
