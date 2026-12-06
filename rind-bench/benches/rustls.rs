@@ -159,28 +159,21 @@ impl Provider {
     }
 }
 
-/// A key in `rind-rustls/tests/keys`, and the client and server configs for
-/// it, or `None` where the provider cannot sign with it.
+/// The client and server configs for a key, or `None` where the provider
+/// cannot sign with it.
 #[cfg(not(target_arch = "xtensa"))]
 fn configs(
     provider: CryptoProvider,
-    key: &str,
+    key: Key,
     resumption: bool,
 ) -> Option<(Arc<ClientConfig>, Arc<ServerConfig>)> {
-    // `RIND_BENCH_KEYS_DIR`, read at run time, names a copy of
-    // `rind-rustls/tests/keys`, for a binary run on a device where the
-    // build-time checkout path does not exist.
-    let keys = std::env::var("RIND_BENCH_KEYS_DIR")
-        .unwrap_or_else(|_| format!("{}/../rind-rustls/tests/keys", env!("CARGO_MANIFEST_DIR")));
-    let dir = format!("{keys}/{key}");
-    let chain = CertificateDer::pem_file_iter(format!("{dir}/end.fullchain"))
-        .unwrap()
+    let chain = CertificateDer::pem_slice_iter(key.chain)
         .collect::<Result<Vec<_>, _>>()
         .unwrap();
-    let private_key = PrivateKeyDer::from_pem_file(format!("{dir}/end.key")).unwrap();
+    let private_key = PrivateKeyDer::from_pem_slice(key.key).unwrap();
     let mut roots = RootCertStore::empty();
     roots
-        .add(CertificateDer::from_pem_file(format!("{dir}/ca.cert")).unwrap())
+        .add(CertificateDer::from_pem_slice(key.ca).unwrap())
         .unwrap();
 
     let provider = Arc::new(provider);
@@ -270,7 +263,7 @@ struct Configs {
 struct Handshake {
     provider: Provider,
     group: (&'static str, NamedGroup),
-    key: &'static str,
+    key: Key,
     /// Whether the row is one of several keys, so named by the key.
     by_key: bool,
 }
@@ -278,7 +271,11 @@ struct Handshake {
 #[cfg(not(target_arch = "xtensa"))]
 impl fmt::Display for Handshake {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let name = if self.by_key { self.key } else { self.group.0 };
+        let name = if self.by_key {
+            self.key.name
+        } else {
+            self.group.0
+        };
         write!(f, "{name}/{}", self.provider)
     }
 }
@@ -292,8 +289,32 @@ const GROUPS: [(&str, NamedGroup); 5] = [
     ("secp521r1", NamedGroup::secp521r1),
 ];
 
+/// A key in `rind-rustls/tests/keys`, embedded so that the binary runs from
+/// any directory and names no checkout path, which would move its layout and
+/// so its instruction counts.
+#[derive(Clone, Copy)]
 #[cfg(not(target_arch = "xtensa"))]
-const KEYS: [&str; 10] = [
+struct Key {
+    name: &'static str,
+    chain: &'static [u8],
+    key: &'static [u8],
+    ca: &'static [u8],
+}
+
+#[cfg(not(target_arch = "xtensa"))]
+macro_rules! keys {
+    ($($name:literal),* $(,)?) => {
+        [$(Key {
+            name: $name,
+            chain: include_bytes!(concat!("../../rind-rustls/tests/keys/", $name, "/end.fullchain")),
+            key: include_bytes!(concat!("../../rind-rustls/tests/keys/", $name, "/end.key")),
+            ca: include_bytes!(concat!("../../rind-rustls/tests/keys/", $name, "/ca.cert")),
+        }),*]
+    };
+}
+
+#[cfg(not(target_arch = "xtensa"))]
+const KEYS: [Key; 10] = keys![
     "ecdsa-p256",
     "ecdsa-p384",
     "ecdsa-p521",
@@ -306,6 +327,12 @@ const KEYS: [&str; 10] = [
     "ml-dsa-87",
 ];
 
+/// The key the rows not named by their key use.
+#[cfg(not(target_arch = "xtensa"))]
+const ECDSA_P256: Key = KEYS[0];
+#[cfg(not(target_arch = "xtensa"))]
+const _: () = assert!(matches!(ECDSA_P256.name.as_bytes(), b"ecdsa-p256"));
+
 #[cfg(not(target_arch = "xtensa"))]
 impl Handshake {
     /// Each provider over each group, with an ECDSA P-256 certificate, where
@@ -315,7 +342,7 @@ impl Handshake {
             Provider::all().into_iter().map(move |provider| Self {
                 provider,
                 group,
-                key: "ecdsa-p256",
+                key: ECDSA_P256,
                 by_key: false,
             })
         });
@@ -490,7 +517,7 @@ impl Pool {
                                 .expect("pin handshake worker to its CPU");
                         }
                         let with = provider.with_group(NamedGroup::X25519).unwrap();
-                        let (client, server) = configs(with, "ecdsa-p256", resumption).unwrap();
+                        let (client, server) = configs(with, ECDSA_P256, resumption).unwrap();
                         handshake(&client, &server);
                         let ok = handshake_kind(&handshake(&client, &server).1) == kind;
                         pair = Some((client, server));
@@ -636,7 +663,7 @@ impl Records {
     /// A pair past its handshake.
     fn pair(self) -> Pair {
         let provider = self.provider.with_suite(self.suite.1);
-        let (client, server) = configs(provider, "ecdsa-p256", false).unwrap();
+        let (client, server) = configs(provider, ECDSA_P256, false).unwrap();
         let (client, server) = handshake(&client, &server);
         Pair {
             client,
