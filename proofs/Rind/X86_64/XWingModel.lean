@@ -41,6 +41,12 @@ pub struct DecapKey {
 }
 
 impl DecapKey {
+    /// Wipes and frees the decoded form of ML-KEM's key, so that a key
+    /// pair's drop can wipe the rest of the key's value.
+    pub(crate) fn free_decoded(&mut self) {
+        self.mlkem.free_decoded();
+    }
+
     /// Generate a key from the system random source, the draft's
     /// `GenerateKeyPair`, and the seed it came from.
     ///
@@ -255,6 +261,10 @@ impl Algorithm for XWing {
     fn free_decoded(_: Internal, key: &mut Self::EncapKey) {
         key.free_decoded();
     }
+
+    fn free_decap_decoded(_: Internal, key: &mut Self::DecapKey) {
+        key.free_decoded();
+    }
 }
 
 ```
@@ -272,9 +282,10 @@ The model departs from the Rust in these ways, and adds no axiom:
 - `expect` on `Ciphertext::from_slice` of 1,088 bytes and the
   `copy_from_slice` of ML-KEM's ciphertext, whose length `M` does not fix,
   panic as the Rust does.
-- `free_decoded` and the `Drop` impls, which wipe and free, and `Clone`,
-  which no theorem uses, are left out, as the translation leaves out every
-  drop. `Algorithm::free_decoded` is left out with them, and each other
+- Both keys' `free_decoded` and the `Drop` impls, which wipe and free, and
+  `Clone`, which no theorem uses, are left out, as the translation leaves out
+  every drop. `Algorithm::free_decoded` and `Algorithm::free_decap_decoded`
+  are left out with them, and each other
   `Algorithm` method drops its `Internal`, which holds nothing.
 -/
 
