@@ -160,8 +160,11 @@ fn sqr_row<const I: usize>(t: &mut [u32; 16], x: &[u32; 8]) {
 #[cfg_attr(rind_backend = "arm", cfg(test))]
 #[expect(
     clippy::arithmetic_side_effects,
-    clippy::indexing_slicing,
     reason = "i < 8, so i + 8 < 16 = col.len()"
+)]
+#[cfg_attr(
+    not(rind_backend = "arm"),
+    expect(clippy::indexing_slicing, reason = "i < 8, so i + 8 < 16 = col.len()")
 )]
 fn reduce_p(t: &[u32; 16]) -> [u32; 8] {
     let mut col = t.map(i64::from);
