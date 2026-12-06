@@ -4,7 +4,7 @@
 
 On a quiet pinned Ryzen 9 3900X, `sha1/64B` takes no more than 1.1× RustCrypto's time, matching the 1.210× median gap recorded in the 2026-11-29 diagnostic three-round run at steelhead99x/rind `81531498` (pull request 371). This host is not official yet, so `benchmarks/gaps.toml` has no entry until an official `<host>.json` exists.
 
-The official `amd-ryzen-7-255` host (Zen 4, also with SHA-NI) shows the same short-message gap: the 2026-12-06 refresh at steelhead99x/rind `5fb3bdc9` (pull request 440) timed `sha1/64B` at 66.7 ns against RustCrypto's 51.8 ns, 1.29×, while 1350 B (1.03×) and 16 KB (1.01×) are within 10%. That is a fixed per-call cost, as on the 3900X, so `benchmarks/gaps.toml`'s entry for that host points here.
+The official `amd-ryzen-7-255` host (Zen 4, also with SHA-NI) shows the same short-message gap: the 2026-12-06 refresh at steelhead99x/rind `5fb3bdc9` (pull request 440) timed `sha1/64B` at 66.7 ns against RustCrypto's 51.8 ns, 1.29×, while 1350 B (1.03×) and 16 KB (1.01×) are within 10%. That is a fixed per-call cost, as on the 3900X, so `benchmarks/gaps.toml`'s entry for that host pointed here. The refresh at `6ce8630f`, after pull request 448, timed it at 41.3 ns against 51.4 ns (0.80×), so that entry is gone.
 
 ## Plan
 
@@ -19,7 +19,7 @@ Profiled 2026-12-06 on the Ryzen 7 255 (Zen 4) at fork main `882df6e2`. rind's S
 ## Hosts
 
 - linux - the diagnostic run was on Oracle Linux Ryzen 9 3900X
-- linux - the official `amd-ryzen-7-255` host (Zen 4, Oracle Linux) has the same gap
+- linux - the official `amd-ryzen-7-255` host (Zen 4, Oracle Linux) had the same gap until pull request 448
 
 ## Related
 
