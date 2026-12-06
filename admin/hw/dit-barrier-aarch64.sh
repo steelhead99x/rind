@@ -1,11 +1,9 @@
 #!/usr/bin/env bash
-# steelhead99x/rind#325: the barrier after `msr DIT, #1`, picked from
-# MIDR_EL1 off Apple's targets. The checks this workspace could not run,
-# since it has no aarch64 target:
+# steelhead99x/rind#325: Linux runs a barrier after every `msr DIT, #1`
+# when the kernel reports DIT. Run these checks on the hardware:
 #
-#   1. The host's part: MIDR_EL1 from sysfs, its implementer, and whether
-#      the kernel reports DIT and SB. On implementer 0x61 (Apple silicon
-#      under Linux) the barrier must be picked; elsewhere it must not.
+#   1. Record the host's MIDR_EL1, DIT and SB flags. Linux uses sb when
+#      available and dsb nsh; isb otherwise, independent of implementer.
 #   2. rind's aarch64 cpu and entry unit tests at the PR's head, debug:
 #      `midr_fixture_selects_the_schedule` (every RIND_TEST_MIDR fixture,
 #      `apple` included), `midr_selects_apple_cores_for_the_dit_barrier`,
@@ -17,10 +15,9 @@
 #      `msr DIT, #1` on Linux reaches sb or dsb nsh; isb on some path.
 #
 # Host: Linux aarch64. Run it twice if you can: on the Pi 5 (Cortex-A76,
-#   implementer 0x41, which has no DIT, so step 1 expects no barrier and the
-#   tests cover the fixtures), and in a Linux VM on an Apple-silicon Mac
-#   (OrbStack, UTM, or Lima), where step 1 expects the barrier and
-#   `detected_value_matches_midr` checks it on a real Apple core. The VM's
+#   implementer 0x41, without DIT, so the tests cover the fixtures), and in
+#   a Linux VM on an Apple-silicon Mac (OrbStack, UTM, or Lima), where
+#   `detected_value_matches_midr` checks the reported part. The VM's
 #   MIDR_EL1 is whatever Hypervisor.framework presents; step 1 prints it.
 # Takes: about 15 minutes on a Pi 5 (one debug test build), 40 with HW_FULL=1.
 # Writes: .tmp/hw/dit-barrier-aarch64-<time>/ with summary.md (the comment
@@ -59,7 +56,11 @@ dit=$(has dit)
 sb=$(has sb)
 # Linux always runs Apple's barrier. A branch on the implementer can be
 # mispredicted on Apple silicon.
-expect="Apple's barrier ($([[ $sb == yes ]] && echo sb || echo 'dsb nsh; isb sy'))"
+if [[ $dit == yes ]]; then
+    expect=$([[ $sb == yes ]] && echo sb || echo 'dsb nsh; isb sy')
+else
+    expect='DIT unavailable (the runtime leaves DIT untouched)'
+fi
 hw_say "MIDR_EL1 $midr: implementer $implementer, part $part; DIT $dit, SB $sb; expect $expect"
 
 # Step 2, and 3 with HW_FULL=1.
@@ -89,7 +90,7 @@ if [[ -x $sysroot/lib/rustlib/$host/bin/llvm-objdump && -d $sysroot/lib/rustlib/
 fi
 
 {
-    echo "### #325 on $(hostname): DIT barrier by part"
+    echo "### #325 on $(hostname): Linux DIT barrier"
     echo
     echo "head \`$head\`, $(date -u +%Y-%m-%dT%H:%MZ)."
     echo
