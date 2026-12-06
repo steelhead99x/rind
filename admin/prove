@@ -1625,6 +1625,11 @@ if [[ -n $only && $only != lean ]]; then
     exit 0
 fi
 
+# `vg-print` and `Rind.X86_64.VgP256Ct` import VG's P-256 code, whose two
+# generated tables Git ignores; write them before the translate-only exit, so
+# every Lean build after it, `lake build` by hand included, finds them.
+admin/import-vg-models --tables
+
 # Each hand model quotes the Rust it models. Fail if that Rust has changed, so
 # the model is reviewed with every change to it: print the first item each line
 # starts, from that line to the closing one at its indentation, or to the `;`
