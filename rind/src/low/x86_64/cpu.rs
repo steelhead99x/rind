@@ -1421,8 +1421,7 @@ mod tests {
         if let Some(expected) = std::env::var_os("RIND_TEST_X86_VAES_AES_GCM") {
             assert_eq!(HaveVaesAvx2ForAesGcm::check().is_some(), expected == "1");
             // Every CPU and SDE model with VAES has VPCLMULQDQ and the AVX2
-            // ISA, so VG's VAES AES-CTR and AES-CBC tier is this one; a denial
-            // row for this tier denies `vaes` itself.
+            // ISA, so VG's VAES AES-CTR and AES-CBC tier is this one.
             assert_eq!(HaveVaesForVgAes::check().is_some(), expected == "1");
         }
         if let Some(expected) = std::env::var_os("RIND_TEST_X86_AVX_MOVBE_AES_GCM") {
@@ -1431,8 +1430,7 @@ mod tests {
         if let Some(expected) = std::env::var_os("RIND_TEST_X86_AVX512_AES_GCM") {
             assert_eq!(HaveAvx512ForAesGcm::check().is_some(), expected == "1");
             // Every CPU and SDE model with AVX-512 and VAES has BW, VL, and
-            // VPCLMULQDQ too, so VG's 512-bit AES-CBC tier is this one; a
-            // denial row for this tier denies `avx512f` or `vaes` itself.
+            // VPCLMULQDQ too, so VG's 512-bit AES-CBC tier is this one.
             assert_eq!(HaveAvx512ForVgAes::check().is_some(), expected == "1");
         }
         if let Some(expected) = std::env::var_os("RIND_TEST_X86_AVX512_ML_KEM") {

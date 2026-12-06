@@ -55,8 +55,9 @@ fn hw_ctr32(key: &HwKey, ivec: &[u8; 16], inout: &mut [[u8; 16]]) {
 /// The token for VG's VAES routine, if the CPU has VAES and the routine takes
 /// a run of `blocks` from `ivec`: at least `VG_FROM` blocks, none past the
 /// 32-bit counter's wrap. VG's routine increments the whole block, carrying
-/// into the nonce where the counter wraps, so any run that would wrap, from
-/// any caller, takes aws-lc's, which wraps within the 32 bits.
+/// into the nonce where the counter wraps, so a run that wraps takes aws-lc's:
+/// `mid::aes` splits its messages there, so only a direct caller's run at the
+/// wrap does.
 #[expect(
     clippy::arithmetic_side_effects,
     clippy::cast_possible_truncation,

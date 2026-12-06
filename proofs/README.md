@@ -162,7 +162,7 @@ those inputs, in any worktree, restores in under a second.
   `AES_HW_CBC_ENCRYPT_DECRYPT_SUBROUTINE_CORRECT`, rind's proofs that the
   naked functions `low::x86_64::aes_ctr::aes_hw_ctr32_encrypt_blocks` and
   `low::x86_64::aes_cbc::aes_hw_cbc_encrypt`, aws-lc's AES-NI routines,
-  called in place as `aws_lc_ctr32`, `hw_encrypt`, and `aws_lc_decrypt` call them,
+  called in place as `hw_ctr32`, `hw_encrypt`, and `hw_decrypt` call them,
   leave each block of the buffer its CTR32 or CBC result in
   `x86_64/aes_hw_spec.ml`, under an `AES_KEY` of 9, 11, or 13 rounds, on the
   same model; `x86_64/aes_hw_lib.ml` holds what the two proofs share. CTR's
