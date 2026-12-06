@@ -35,7 +35,7 @@ impl State {
 
 impl UpdateBlocks for State {
     fn update_blocks(&mut self, blocks: &[u8]) {
-        for batch in blocks.as_chunks::<BLOCK>().0.chunks(32) {
+        for batch in blocks.as_chunks::<BLOCK>().0.chunks(128) {
             esp32s3_sha512::compress(
                 &mut self.words,
                 batch,
