@@ -38,12 +38,12 @@ LINK = "proofs/README.md#tcb--axiom-ledger"
 # The first group that matches a file takes it.
 GROUPS = [
     (
-        r"(X86_64|Aarch64)/S2nBignum\.lean",
+        r"(X86_64|Aarch64)/(S2nBignum|S2nInvSqrt|MlDsaRoutines)\.lean",
         "s2n-bignum's HOL Light theorems of its assembly, and rind's own of code it runs",
         "published proofs, and rind's in `proofs/hol-light/`, which `admin/prove hol-light` checks; `admin/prove bytes` checks rind's build emits the code they are about",
     ),
     (
-        r"Aarch64/MlKemRoutines\.lean",
+        r"(X86_64|Aarch64)/MlKemRoutines\.lean",
         "s2n-bignum's HOL Light theorems of its ML-KEM routines, and mlkem-native's of its compression routines",
         "published proofs; `admin/prove bytes` checks rind's build emits the code they are about, and `admin/prove` that the tables rind passes are s2n-bignum's",
     ),
@@ -68,14 +68,9 @@ GROUPS = [
         "a published proof and rind's own; `admin/prove bytes` and `admin/prove hol-light` check the object code",
     ),
     (
-        r"(X86_64/(CtEqual|RsaMont|ShaBlocks|Sha256Shaext|ChaCha20Cipher)|Aarch64/Sha256Hw|Armv7/(GhashNeon|Sha512Entry))\.lean",
-        "rind's own HOL Light proofs of its assembly, and rind's Lean proofs of the SHA-256 crypto-extension routine (aarch64) and `bn_mul4x_mont`, `bn_mulx4x_mont`, and `bn_sqrx8x_mont` (x86_64)",
-        "rind's proofs, in `proofs/hol-light/`, `Rind/Aarch64/Sha256HwAsm.lean`, `Rind/X86_64/Mul4xProof.lean`, `Rind/X86_64/Mulx4xProof.lean`, and `Rind/X86_64/Sqrx8xInternal.lean`, checked against the bytes rind's build emits",
-    ),
-    (
-        r"X86_64/AesModesLow\.lean",
-        "HOL Light theorems of AES-CTR and AES-CBC that no proof states yet",
-        "**assumed, not proven**: [the AES modes quest](/quest/m4/verified/aes-modes.md) owns them",
+        r"(X86_64/(AesModesLow|CtEqual|RsaMont|ShaBlocks|Sha256Shaext|ChaCha20Cipher)|Aarch64/Sha256Hw|Armv7/(AesHw|ChaCha20Cipher|Curve25519|GhashNeon|GhashV8|Poly1305Asm|Sha256Entry|Sha512Entry))\.lean",
+        "rind's own HOL Light proofs of its assembly, and rind's Lean proofs of the SHA-256 crypto-extension routine (aarch64) and `bn_mul4x_mont`, `bn_mulx4x_mont`, `bn_sqrx8x_mont`, and `bn_sqr8x_mont` (x86_64)",
+        "rind's proofs, in `proofs/hol-light/`, `Rind/Aarch64/Sha256HwAsm.lean`, `Rind/X86_64/Mul4xProof.lean`, `Rind/X86_64/Mulx4xProof.lean`, `Rind/X86_64/Sqrx8xInternal.lean`, and `Rind/X86_64/Sqr8xInternal.lean`, checked against the bytes rind's build emits",
     ),
 ]
 
@@ -157,7 +152,7 @@ def lean_files():
 def hand_models():
     """The Lean files `admin/prove` checks quote the Rust they model, by
     target directory."""
-    quoted = sorted(set(re.findall(r"^check_quote ([A-Za-z0-9_]+/[A-Za-z0-9_]+)\b", (ROOT / "admin/prove").read_text(), re.M)))
+    quoted = sorted(set(re.findall(r"^check_quote ([A-Za-z0-9_]+(?:/[A-Za-z0-9_]+)?)\b", (ROOT / "admin/prove").read_text(), re.M)))
     if not quoted:
         sys.exit("error: admin/prove has no check_quote lines, which admin/ledger lists the hand models from")
     by_dir = {}
@@ -165,7 +160,8 @@ def hand_models():
         path = ROOT / "proofs" / "Rind" / (q + ".lean")
         if not path.is_file():
             sys.exit(f"error: admin/prove quotes into {path.relative_to(ROOT)}, which does not exist")
-        by_dir.setdefault(q.split("/")[0], []).append(q.split("/")[1])
+        directory, _, name = q.rpartition("/")
+        by_dir.setdefault(directory or "Rind", []).append(name)
     return by_dir
 
 

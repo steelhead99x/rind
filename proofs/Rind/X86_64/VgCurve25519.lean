@@ -9,7 +9,7 @@ open Aeneas Aeneas.Std Result rind.spec
 # pyca/verified-garbage's AVX-512 IFMA X25519 and Ed25519 on x86_64
 
 Each axiom restates one of pyca/verified-garbage's (VG's) Lean theorems, at
-the revision `admin/import-vg` pins (0aa40d6c), about the opaque Rust wrapper
+the revision `admin/import-vg` pins (7768cb5e), about the opaque Rust wrapper
 in `low::x86_64::curve25519_ifma` that calls the routine, which
 `Curve25519Ifma::check` constructs only on a CPU with the features it runs
 on. VG's theorem is about its model of the routine's machine code, which
@@ -39,8 +39,9 @@ open low.x86_64.curve25519_ifma (Curve25519Ifma)
 
 /-- `vg_x25519_exchange_ifma`'s `exchangeContract`: it writes `X25519(k, u)`
 over `res`, for the scalar `k` and u-coordinate `u` in the words' memory,
-https://github.com/pyca/verified-garbage/blob/0aa40d6c21fd02943fe5b38a5b69b6213d07764d/lean/VerifiedGarbage/Proof/X25519/X86_64/Exchange.lean#L98
-(`exchange_ifma`). Its return value, whether that is all zero, the wrapper
+https://github.com/pyca/verified-garbage/blob/7768cb5e97290ca61f29e75e8f22f4b267023554/lean/VerifiedGarbage/Proof/X25519/X86_64/Scrub.lean#L81
+(`exchangeIfma_scrubbed`), registered at
+https://github.com/pyca/verified-garbage/blob/7768cb5e97290ca61f29e75e8f22f4b267023554/lean/VerifiedGarbage/Artifacts/X25519/X86_64.lean#L29. Its return value, whether that is all zero, the wrapper
 drops. -/
 @[step]
 axiom vg_x25519_exchange_spec (self : Curve25519Ifma) (res scalar point : Std.Array U64 4#usize) :
@@ -51,8 +52,9 @@ axiom vg_x25519_exchange_spec (self : Curve25519Ifma) (res scalar point : Std.Ar
 
 /-- `vg_x25519_base_ifma`'s `x25519BaseContract`: it writes `X25519(k, 9)`
 over `res`, for the scalar `k` in the words' memory,
-https://github.com/pyca/verified-garbage/blob/0aa40d6c21fd02943fe5b38a5b69b6213d07764d/lean/VerifiedGarbage/Proof/X25519/X86_64/Base/Ifma.lean#L50
-(`x25519BaseIfma_verified`). -/
+https://github.com/pyca/verified-garbage/blob/7768cb5e97290ca61f29e75e8f22f4b267023554/lean/VerifiedGarbage/Proof/X25519/X86_64/Scrub.lean#L132
+(`baseIfma_scrubbed`), registered at
+https://github.com/pyca/verified-garbage/blob/7768cb5e97290ca61f29e75e8f22f4b267023554/lean/VerifiedGarbage/Artifacts/X25519/X86_64.lean#L43. -/
 @[step]
 axiom vg_x25519_base_spec (self : Curve25519Ifma) (res scalar : Std.Array U64 4#usize) :
     Curve25519Ifma.x25519_base self res scalar ⦃ r =>
@@ -61,11 +63,14 @@ axiom vg_x25519_base_spec (self : Curve25519Ifma) (res scalar : Std.Array U64 4#
 
 /-- `vg_ed25519_key_pair_avx2_ifma`'s `keyPairContract`, whose digest the
 wrapper returns first and public key second,
-https://github.com/pyca/verified-garbage/blob/0aa40d6c21fd02943fe5b38a5b69b6213d07764d/lean/VerifiedGarbage/Proof/Ed25519/X86_64/KeyPair.lean#L712
-(`verified`, which
-[`Artifacts/Ed25519/X86_64.lean`](https://github.com/pyca/verified-garbage/blob/0aa40d6c21fd02943fe5b38a5b69b6213d07764d/lean/VerifiedGarbage/Artifacts/Ed25519/X86_64.lean#L61)
+https://github.com/pyca/verified-garbage/blob/7768cb5e97290ca61f29e75e8f22f4b267023554/lean/VerifiedGarbage/Proof/Ed25519/X86_64/Scrub.lean#L265
+(`keyPair_scrubbed`, which
+[`Artifacts/Ed25519/X86_64.lean`](https://github.com/pyca/verified-garbage/blob/7768cb5e97290ca61f29e75e8f22f4b267023554/lean/VerifiedGarbage/Artifacts/Ed25519/X86_64.lean#L57)
 registers through `keyPairWith` for the AVX2 SHA-512 and the IFMA base-point
-multiplication). It holds for any seed. -/
+multiplication). It holds for any seed. The pinned declarations also include
+https://github.com/pyca/verified-garbage/blob/7768cb5e97290ca61f29e75e8f22f4b267023554/lean/VerifiedGarbage/Artifacts/Ed25519/X86_64.lean#L60 and
+https://github.com/pyca/verified-garbage/blob/7768cb5e97290ca61f29e75e8f22f4b267023554/lean/VerifiedGarbage/Artifacts/Ed25519/X86_64.lean#L88 and
+https://github.com/pyca/verified-garbage/blob/7768cb5e97290ca61f29e75e8f22f4b267023554/lean/VerifiedGarbage/Proof/Variants/Sha512Compress/X86_64.lean#L13. -/
 @[step]
 axiom vg_ed25519_key_pair_spec (self : Curve25519Ifma) (seed : Std.Array U8 32#usize) :
     Curve25519Ifma.ed25519_key_pair self seed ⦃ r =>
@@ -75,8 +80,11 @@ axiom vg_ed25519_key_pair_spec (self : Curve25519Ifma) (seed : Std.Array U8 32#u
 /-- `vg_ed25519_sign_expanded_avx2_ifma`'s `signExpandedContract`, for a
 digest `expanded` and public key `pk` some 32-byte seed's, as its
 precondition asks,
-https://github.com/pyca/verified-garbage/blob/0aa40d6c21fd02943fe5b38a5b69b6213d07764d/lean/VerifiedGarbage/Proof/Ed25519/X86_64/SignCached/Expanded.lean#L360
-(`verifiedE`, which `signExpandedWith` registers). -/
+https://github.com/pyca/verified-garbage/blob/7768cb5e97290ca61f29e75e8f22f4b267023554/lean/VerifiedGarbage/Proof/Ed25519/X86_64/Scrub.lean#L219
+(`signExpanded_scrubbed`, which `signExpandedWith` registers). The pinned declarations also include
+https://github.com/pyca/verified-garbage/blob/7768cb5e97290ca61f29e75e8f22f4b267023554/lean/VerifiedGarbage/Artifacts/Ed25519/X86_64.lean#L47 and
+https://github.com/pyca/verified-garbage/blob/7768cb5e97290ca61f29e75e8f22f4b267023554/lean/VerifiedGarbage/Artifacts/Ed25519/X86_64.lean#L88 and
+https://github.com/pyca/verified-garbage/blob/7768cb5e97290ca61f29e75e8f22f4b267023554/lean/VerifiedGarbage/Proof/Variants/Sha512Compress/X86_64.lean#L13. -/
 @[step]
 axiom vg_ed25519_sign_spec (self : Curve25519Ifma) (expanded : Std.Array U8 64#usize)
     (pk : Std.Array U8 32#usize) (msg : Slice U8)
@@ -88,9 +96,12 @@ axiom vg_ed25519_sign_spec (self : Curve25519Ifma) (expanded : Std.Array U8 64#u
 
 /-- `vg_ed25519_verify_avx2_ifma`'s `verifyContract`, whose 1 the wrapper
 returns as `true`,
-https://github.com/pyca/verified-garbage/blob/0aa40d6c21fd02943fe5b38a5b69b6213d07764d/lean/VerifiedGarbage/Proof/Ed25519/X86_64/VerifyMessage/Verified.lean#L134
-(`verified`, which `verifyWith` registers). It holds for any key, message,
-and signature. -/
+https://github.com/pyca/verified-garbage/blob/7768cb5e97290ca61f29e75e8f22f4b267023554/lean/VerifiedGarbage/Proof/Ed25519/X86_64/Scrub.lean#L126
+(`verify_scrubbed`, which `verifyWith` registers). It holds for any key, message,
+and signature. The pinned declarations also include
+https://github.com/pyca/verified-garbage/blob/7768cb5e97290ca61f29e75e8f22f4b267023554/lean/VerifiedGarbage/Artifacts/Ed25519/X86_64.lean#L35 and
+https://github.com/pyca/verified-garbage/blob/7768cb5e97290ca61f29e75e8f22f4b267023554/lean/VerifiedGarbage/Artifacts/Ed25519/X86_64.lean#L88 and
+https://github.com/pyca/verified-garbage/blob/7768cb5e97290ca61f29e75e8f22f4b267023554/lean/VerifiedGarbage/Proof/Variants/Sha512Compress/X86_64.lean#L13. -/
 @[step]
 axiom vg_ed25519_verify_spec (self : Curve25519Ifma) (pk : Std.Array U8 32#usize) (msg : Slice U8)
     (sig : Std.Array U8 64#usize) :

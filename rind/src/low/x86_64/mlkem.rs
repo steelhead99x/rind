@@ -9,28 +9,29 @@
 // so a process never mixes them: the CPU's features are read once.
 
 use super::cpu::HaveAvx2;
+use crate::low::generic::mlkem::{MlkemMulCache, MlkemPoly};
 use crate::low::generic::{mlkem as generic, mlkem_poly as portable};
 
 /// Forward number-theoretic transform from ML-KEM
-pub(crate) fn mlkem_ntt(a: &mut [i16; 256]) {
+pub(crate) fn mlkem_ntt(a: &mut MlkemPoly) {
     match HaveAvx2::check() {
-        Some(_) => super::mlkem_ntt::mlkem_ntt(a, &Q_DATA.0),
+        Some(_) => super::mlkem_ntt::mlkem_ntt(a, &Q_DATA),
         None => portable::mlkem_ntt(a),
     }
 }
 
 /// Inverse number-theoretic transform from ML-KEM
-pub(crate) fn mlkem_intt(a: &mut [i16; 256]) {
+pub(crate) fn mlkem_intt(a: &mut MlkemPoly) {
     match HaveAvx2::check() {
-        Some(_) => super::mlkem_intt::mlkem_intt(a, &Q_DATA.0),
+        Some(_) => super::mlkem_intt::mlkem_intt(a, &Q_DATA),
         None => portable::mlkem_intt(a),
     }
 }
 
 /// Precompute the mulcache data for a polynomial in the NTT domain
-pub(crate) fn mlkem_mulcache_compute(x: &mut [i16; 128], a: &[i16; 256]) {
+pub(crate) fn mlkem_mulcache_compute(x: &mut MlkemMulCache, a: &MlkemPoly) {
     match HaveAvx2::check() {
-        Some(_) => super::mlkem_mulcache_compute::mlkem_mulcache_compute(x, a, &Q_DATA.0),
+        Some(_) => super::mlkem_mulcache_compute::mlkem_mulcache_compute(x, a, &Q_DATA),
         None => portable::mlkem_mulcache_compute(x, a),
     }
 }
@@ -39,7 +40,7 @@ pub(crate) fn mlkem_mulcache_compute(x: &mut [i16; 128], a: &[i16; 256]) {
 /// set of polynomial coefficients to write.
 ///
 /// Returns the number of items of `r` written.
-pub(crate) fn mlkem_rej_uniform_vartime(r: &mut [i16; 256], input: &[u8]) -> u64 {
+pub(crate) fn mlkem_rej_uniform_vartime(r: &mut MlkemPoly, input: &[u8]) -> u64 {
     match HaveAvx2::check() {
         Some(_) => super::mlkem_rej_uniform_vartime::mlkem_rej_uniform_vartime(
             r,
@@ -53,10 +54,10 @@ pub(crate) fn mlkem_rej_uniform_vartime(r: &mut [i16; 256], input: &[u8]) -> u64
 /// Scalar product of 2-element polynomial vectors in the NTT domain, with
 /// the mulcache `bt` of `b`
 pub(crate) fn mlkem_basemul_k2(
-    r: &mut [i16; 256],
-    a: &[i16; 512],
-    b: &[i16; 512],
-    bt: &[i16; 256],
+    r: &mut MlkemPoly,
+    a: &[MlkemPoly; 2],
+    b: &[MlkemPoly; 2],
+    bt: &[MlkemMulCache; 2],
 ) {
     match HaveAvx2::check() {
         Some(_) => super::mlkem_basemul_k2::mlkem_basemul_k2(r, a, b, bt),
@@ -67,10 +68,10 @@ pub(crate) fn mlkem_basemul_k2(
 /// Scalar product of 3-element polynomial vectors in the NTT domain, with
 /// the mulcache `bt` of `b`
 pub(crate) fn mlkem_basemul_k3(
-    r: &mut [i16; 256],
-    a: &[i16; 768],
-    b: &[i16; 768],
-    bt: &[i16; 384],
+    r: &mut MlkemPoly,
+    a: &[MlkemPoly; 3],
+    b: &[MlkemPoly; 3],
+    bt: &[MlkemMulCache; 3],
 ) {
     match HaveAvx2::check() {
         Some(_) => super::mlkem_basemul_k3::mlkem_basemul_k3(r, a, b, bt),
@@ -81,10 +82,10 @@ pub(crate) fn mlkem_basemul_k3(
 /// Scalar product of 4-element polynomial vectors in the NTT domain, with
 /// the mulcache `bt` of `b`
 pub(crate) fn mlkem_basemul_k4(
-    r: &mut [i16; 256],
-    a: &[i16; 1024],
-    b: &[i16; 1024],
-    bt: &[i16; 512],
+    r: &mut MlkemPoly,
+    a: &[MlkemPoly; 4],
+    b: &[MlkemPoly; 4],
+    bt: &[MlkemMulCache; 4],
 ) {
     match HaveAvx2::check() {
         Some(_) => super::mlkem_basemul_k4::mlkem_basemul_k4(r, a, b, bt),
@@ -93,7 +94,7 @@ pub(crate) fn mlkem_basemul_k4(
 }
 
 /// Canonical reduction of polynomial coefficients for ML-KEM
-pub(crate) fn mlkem_reduce(a: &mut [i16; 256]) {
+pub(crate) fn mlkem_reduce(a: &mut MlkemPoly) {
     match HaveAvx2::check() {
         Some(_) => super::mlkem_reduce::mlkem_reduce(a),
         None => portable::mlkem_reduce(a),
@@ -101,7 +102,7 @@ pub(crate) fn mlkem_reduce(a: &mut [i16; 256]) {
 }
 
 /// Conversion of ML-KEM polynomial coefficients to Montgomery form
-pub(crate) fn mlkem_tomont(a: &mut [i16; 256]) {
+pub(crate) fn mlkem_tomont(a: &mut MlkemPoly) {
     match HaveAvx2::check() {
         Some(_) => super::mlkem_tomont::mlkem_tomont(a),
         None => portable::mlkem_tomont(a),
@@ -109,7 +110,7 @@ pub(crate) fn mlkem_tomont(a: &mut [i16; 256]) {
 }
 
 /// Unpack ML-KEM polynomial coefficients as 12-bit numbers
-pub(crate) fn mlkem_frombytes(r: &mut [i16; 256], a: &[u8; 384]) {
+pub(crate) fn mlkem_frombytes(r: &mut MlkemPoly, a: &[u8; 384]) {
     match HaveAvx2::check() {
         Some(_) => super::mlkem_frombytes::mlkem_frombytes(r, a),
         None => generic::mlkem_frombytes(r, a),
@@ -117,7 +118,7 @@ pub(crate) fn mlkem_frombytes(r: &mut [i16; 256], a: &[u8; 384]) {
 }
 
 /// Pack ML-KEM polynomial coefficients as 12-bit numbers
-pub(crate) fn mlkem_tobytes(r: &mut [u8; 384], a: &[i16; 256]) {
+pub(crate) fn mlkem_tobytes(r: &mut [u8; 384], a: &MlkemPoly) {
     match HaveAvx2::check() {
         Some(_) => super::mlkem_tobytes::mlkem_tobytes(r, a),
         None => portable::mlkem_tobytes(r, a),
@@ -125,7 +126,7 @@ pub(crate) fn mlkem_tobytes(r: &mut [u8; 384], a: &[i16; 256]) {
 }
 
 /// Compress ML-KEM polynomial coefficients in `[0, Q)` to 4 bits each, and pack them
-pub(crate) fn mlkem_compress_d4(r: &mut [u8; 128], a: &[i16; 256]) {
+pub(crate) fn mlkem_compress_d4(r: &mut [u8; 128], a: &MlkemPoly) {
     match HaveAvx2::check() {
         Some(_) => super::mlkem_compress::mlkem_compress_d4(r, a),
         None => generic::mlkem_compress_d4(r, a),
@@ -133,7 +134,7 @@ pub(crate) fn mlkem_compress_d4(r: &mut [u8; 128], a: &[i16; 256]) {
 }
 
 /// Compress ML-KEM polynomial coefficients in `[0, Q)` to 5 bits each, and pack them
-pub(crate) fn mlkem_compress_d5(r: &mut [u8; 160], a: &[i16; 256]) {
+pub(crate) fn mlkem_compress_d5(r: &mut [u8; 160], a: &MlkemPoly) {
     match HaveAvx2::check() {
         Some(_) => super::mlkem_compress::mlkem_compress_d5(r, a),
         None => generic::mlkem_compress_d5(r, a),
@@ -141,7 +142,7 @@ pub(crate) fn mlkem_compress_d5(r: &mut [u8; 160], a: &[i16; 256]) {
 }
 
 /// Compress ML-KEM polynomial coefficients in `[0, Q)` to 10 bits each, and pack them
-pub(crate) fn mlkem_compress_d10(r: &mut [u8; 320], a: &[i16; 256]) {
+pub(crate) fn mlkem_compress_d10(r: &mut [u8; 320], a: &MlkemPoly) {
     match HaveAvx2::check() {
         Some(_) => super::mlkem_compress::mlkem_compress_d10(r, a),
         None => generic::mlkem_compress_d10(r, a),
@@ -149,7 +150,7 @@ pub(crate) fn mlkem_compress_d10(r: &mut [u8; 320], a: &[i16; 256]) {
 }
 
 /// Compress ML-KEM polynomial coefficients in `[0, Q)` to 11 bits each, and pack them
-pub(crate) fn mlkem_compress_d11(r: &mut [u8; 352], a: &[i16; 256]) {
+pub(crate) fn mlkem_compress_d11(r: &mut [u8; 352], a: &MlkemPoly) {
     match HaveAvx2::check() {
         Some(_) => super::mlkem_compress::mlkem_compress_d11(r, a),
         None => generic::mlkem_compress_d11(r, a),
@@ -158,17 +159,19 @@ pub(crate) fn mlkem_compress_d11(r: &mut [u8; 352], a: &[i16; 256]) {
 
 /// Reorder ML-KEM polynomial coefficients from their natural order into the
 /// order the other routines use
-pub(crate) fn mlkem_unpack(a: &mut [i16; 256]) {
+pub(crate) fn mlkem_unpack(a: &mut MlkemPoly) {
     match HaveAvx2::check() {
         Some(_) => super::mlkem_unpack::mlkem_unpack(a),
         None => generic::mlkem_unpack(a),
     }
 }
 
-#[repr(align(32))]
-struct Coeffs<const N: usize>([i16; N]);
+/// s2n-bignum's `qdata`, the constants its NTTs and mulcache take, aligned
+/// for their aligned loads.
+#[repr(C, align(32))]
+pub(crate) struct QData(pub(super) [i16; 624]);
 
-const Q_DATA: Coeffs<624> = Coeffs([
+pub(super) const Q_DATA: QData = QData([
     3854, 3340, 2826, 2312, 1798, 1284, 770, 256, 3854, 3340, 2826, 2312, 1798, 1284, 770, 256, 7,
     0, 6, 0, 5, 0, 4, 0, 3, 0, 2, 0, 1, 0, 0, 0, 31498, 31498, 31498, 31498, -758, -758, -758,
     -758, 0, 0, 0, 0, 0, 0, 0, 0, 14745, 14745, 14745, 14745, 14745, 14745, 14745, 14745, 14745,
@@ -483,30 +486,31 @@ mod tests {
     #[test]
     fn compress_matches_portable() {
         if HaveAvx2::check().is_none() {
+            crate::test::skipped("needs HaveAvx2");
             return;
         }
         // Every coefficient value in [0, Q).
         for start in (0..3329 + 7).step_by(256 - 7) {
-            let a = Coeffs::<256>(core::array::from_fn(|i| ((start + i) % 3329) as i16));
+            let a = MlkemPoly(core::array::from_fn(|i| ((start + i) % 3329) as i16));
 
             let (mut want, mut got) = ([0; 128], [0; 128]);
-            generic::mlkem_compress_d4(&mut want, &a.0);
-            super::super::mlkem_compress::mlkem_compress_d4(&mut got, &a.0);
+            generic::mlkem_compress_d4(&mut want, &a);
+            super::super::mlkem_compress::mlkem_compress_d4(&mut got, &a);
             assert_eq!(want, got, "d4, from {start}");
 
             let (mut want, mut got) = ([0; 160], [0; 160]);
-            generic::mlkem_compress_d5(&mut want, &a.0);
-            super::super::mlkem_compress::mlkem_compress_d5(&mut got, &a.0);
+            generic::mlkem_compress_d5(&mut want, &a);
+            super::super::mlkem_compress::mlkem_compress_d5(&mut got, &a);
             assert_eq!(want, got, "d5, from {start}");
 
             let (mut want, mut got) = ([0; 320], [0; 320]);
-            generic::mlkem_compress_d10(&mut want, &a.0);
-            super::super::mlkem_compress::mlkem_compress_d10(&mut got, &a.0);
+            generic::mlkem_compress_d10(&mut want, &a);
+            super::super::mlkem_compress::mlkem_compress_d10(&mut got, &a);
             assert_eq!(want, got, "d10, from {start}");
 
             let (mut want, mut got) = ([0; 352], [0; 352]);
-            generic::mlkem_compress_d11(&mut want, &a.0);
-            super::super::mlkem_compress::mlkem_compress_d11(&mut got, &a.0);
+            generic::mlkem_compress_d11(&mut want, &a);
+            super::super::mlkem_compress::mlkem_compress_d11(&mut got, &a);
             assert_eq!(want, got, "d11, from {start}");
         }
     }
@@ -518,6 +522,7 @@ mod tests {
     #[test]
     fn portable_matches_avx2() {
         if HaveAvx2::check().is_none() {
+            crate::test::skipped("needs HaveAvx2");
             return;
         }
         let mut seed = 0x9e37_79b9_7f4a_7c15u64;
@@ -527,19 +532,18 @@ mod tests {
             seed ^= seed << 17;
             (seed % (2 * bound as u64 - 1)) as i16 - (bound - 1)
         };
-        // The AVX2 routines load aligned vectors.
-        let to_avx2 = |x: &[i16; 256]| {
-            let mut y = Coeffs(*x);
-            super::super::mlkem_unpack::mlkem_unpack(&mut y.0);
+        let to_avx2 = |x: &MlkemPoly| {
+            let mut y = *x;
+            super::super::mlkem_unpack::mlkem_unpack(&mut y);
             y
         };
-        let bytes_avx2 = |mut y: Coeffs<256>| {
-            super::super::mlkem_reduce::mlkem_reduce(&mut y.0);
+        let bytes_avx2 = |mut y: MlkemPoly| {
+            super::super::mlkem_reduce::mlkem_reduce(&mut y);
             let mut out = [0; 384];
-            super::super::mlkem_tobytes::mlkem_tobytes(&mut out, &y.0);
+            super::super::mlkem_tobytes::mlkem_tobytes(&mut out, &y);
             out
         };
-        let bytes_portable = |mut x: [i16; 256]| {
+        let bytes_portable = |mut x: MlkemPoly| {
             portable::mlkem_reduce(&mut x);
             let mut out = [0; 384];
             portable::mlkem_tobytes(&mut out, &x);
@@ -547,26 +551,26 @@ mod tests {
         };
 
         for round in 0..16 {
-            let x: [i16; 256] = core::array::from_fn(|_| next(3329));
+            let x = MlkemPoly(core::array::from_fn(|_| next(3329)));
             // The forward NTT takes natural order to the AVX2 routines' own,
             // and the inverse takes it back.
-            let mut want = Coeffs(x);
-            super::super::mlkem_ntt::mlkem_ntt(&mut want.0, &Q_DATA.0);
+            let mut want = x;
+            super::super::mlkem_ntt::mlkem_ntt(&mut want, &Q_DATA);
             let mut got = x;
             portable::mlkem_ntt(&mut got);
             assert_eq!(bytes_portable(got), bytes_avx2(want), "ntt, round {round}");
 
             let mut want = to_avx2(&x);
-            super::super::mlkem_intt::mlkem_intt(&mut want.0, &Q_DATA.0);
+            super::super::mlkem_intt::mlkem_intt(&mut want, &Q_DATA);
             let mut got = x;
             portable::mlkem_intt(&mut got);
             assert_eq!(
                 bytes_portable(got),
-                bytes_portable(want.0),
+                bytes_portable(want),
                 "intt, round {round}"
             );
 
-            type Op = (&'static str, fn(&mut [i16; 256]), fn(&mut [i16; 256]));
+            type Op = (&'static str, fn(&mut MlkemPoly), fn(&mut MlkemPoly));
             let ops: [Op; 2] = [
                 (
                     "tomont",
@@ -581,7 +585,7 @@ mod tests {
             ];
             for (name, avx2, port) in ops {
                 let mut want = to_avx2(&x);
-                avx2(&mut want.0);
+                avx2(&mut want);
                 let mut got = x;
                 port(&mut got);
                 assert_eq!(
@@ -592,33 +596,30 @@ mod tests {
             }
 
             // Base multiplication, whose inputs are at most 2^12, at each rank.
-            let a: [i16; 1024] = core::array::from_fn(|_| next(4096));
-            let b: [i16; 1024] = core::array::from_fn(|_| next(4096));
+            let a: [MlkemPoly; 4] =
+                core::array::from_fn(|_| MlkemPoly(core::array::from_fn(|_| next(4096))));
+            let b: [MlkemPoly; 4] =
+                core::array::from_fn(|_| MlkemPoly(core::array::from_fn(|_| next(4096))));
             macro_rules! basemul {
                 ($k:literal, $f:ident) => {{
-                    let (a, b) = (&a[..256 * $k], &b[..256 * $k]);
-                    let (mut a_avx2, mut b_avx2) = (Coeffs([0; 256 * $k]), Coeffs([0; 256 * $k]));
-                    let (mut bt, mut bt_avx2) = ([0; 128 * $k], Coeffs([0; 128 * $k]));
+                    let a: &[MlkemPoly; $k] = a[..$k].try_into().unwrap();
+                    let b: &[MlkemPoly; $k] = b[..$k].try_into().unwrap();
+                    let a_avx2: [MlkemPoly; $k] = core::array::from_fn(|k| to_avx2(&a[k]));
+                    let b_avx2: [MlkemPoly; $k] = core::array::from_fn(|k| to_avx2(&b[k]));
+                    let (mut bt, mut bt_avx2) =
+                        ([MlkemMulCache::ZERO; $k], [MlkemMulCache::ZERO; $k]);
                     for k in 0..$k {
-                        let poly = |v: &[i16]| -> [i16; 256] {
-                            v[256 * k..256 * (k + 1)].try_into().unwrap()
-                        };
-                        a_avx2.0[256 * k..256 * (k + 1)].copy_from_slice(&to_avx2(&poly(a)).0);
-                        b_avx2.0[256 * k..256 * (k + 1)].copy_from_slice(&to_avx2(&poly(b)).0);
-                        portable::mlkem_mulcache_compute(
-                            (&mut bt[128 * k..128 * (k + 1)]).try_into().unwrap(),
-                            &poly(b),
-                        );
+                        portable::mlkem_mulcache_compute(&mut bt[k], &b[k]);
                         super::super::mlkem_mulcache_compute::mlkem_mulcache_compute(
-                            (&mut bt_avx2.0[128 * k..128 * (k + 1)]).try_into().unwrap(),
-                            b_avx2.0[256 * k..256 * (k + 1)].try_into().unwrap(),
-                            &Q_DATA.0,
+                            &mut bt_avx2[k],
+                            &b_avx2[k],
+                            &Q_DATA,
                         );
                     }
-                    let mut want = Coeffs([0; 256]);
-                    super::super::$f::$f(&mut want.0, &a_avx2.0, &b_avx2.0, &bt_avx2.0);
-                    let mut got = [0; 256];
-                    portable::$f(&mut got, a.try_into().unwrap(), b.try_into().unwrap(), &bt);
+                    let mut want = MlkemPoly::ZERO;
+                    super::super::$f::$f(&mut want, &a_avx2, &b_avx2, &bt_avx2);
+                    let mut got = MlkemPoly::ZERO;
+                    portable::$f(&mut got, a, b, &bt);
                     assert_eq!(
                         bytes_portable(got),
                         bytes_avx2(want),
@@ -635,9 +636,9 @@ mod tests {
             let mut canonical = x;
             portable::mlkem_reduce(&mut canonical);
             let packed = bytes_portable(canonical);
-            let mut want = Coeffs([0; 256]);
-            super::super::mlkem_frombytes::mlkem_frombytes(&mut want.0, &packed);
-            let mut got = [0; 256];
+            let mut want = MlkemPoly::ZERO;
+            super::super::mlkem_frombytes::mlkem_frombytes(&mut want, &packed);
+            let mut got = MlkemPoly::ZERO;
             generic::mlkem_frombytes(&mut got, &packed);
             assert_eq!(to_avx2(&got).0, want.0, "frombytes, round {round}");
             assert_eq!(
@@ -649,15 +650,15 @@ mod tests {
             // Rejection sampling: short input, and enough to fill `r`.
             let input: Vec<u8> = (0..840).map(|_| next(256) as u8).collect();
             for len in [12, 48, 504, 840] {
-                let (mut want, mut got) = (Coeffs([0; 256]), [0; 256]);
+                let (mut want, mut got) = (MlkemPoly::ZERO, MlkemPoly::ZERO);
                 let want_n = super::super::mlkem_rej_uniform_vartime::mlkem_rej_uniform_vartime(
-                    &mut want.0,
+                    &mut want,
                     &input[..len],
                     &MLKEM_REJ_UNIFORM_TABLE,
                 );
                 let got_n = portable::mlkem_rej_uniform_vartime(&mut got, &input[..len]);
                 assert_eq!(
-                    (got_n, got),
+                    (got_n, got.0),
                     (want_n, want.0),
                     "rej_uniform, {len} bytes, round {round}"
                 );

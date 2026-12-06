@@ -1,6 +1,11 @@
 module
 public import Aeneas
 public import Rind.Core
+-- `FunsExternal` defines `der_to_fixed` as `Rind.Der`'s. Imported here, before
+-- this translation's types, since `@[discriminant]` names its instances
+-- outside any namespace, by the type's last component, and Lean numbers a
+-- name an import already holds, but not one two imports both define.
+public import Rind.Der.Funs
 public import Rind.X86_64.DigestAlgorithm
 public import Rind.X86_64.Simd
 @[expose] public section
@@ -18,6 +23,14 @@ namespace rind.x86_64
 /-- The entry guard every operation holds, which changes no value. -/
 opaque low.entry.Entry : Type
 
+/-- The guard that keeps the CPU's data-independent timing mode on, which
+changes no value. -/
+opaque low.mcdt.Mcdt : Type
+
+/-- The SSE2 Poly1305's cache of a key's powers, which `low::generic::poly1305`
+holds for runs of eight or more blocks. -/
+opaque low.x86_64.poly1305_sse2.PowerCache : Type
+
 /-- The token proving the CPU runs pyca/verified-garbage's P-256, which no
 proof here covers. -/
 opaque low.x86_64.p256_vg.P256 : Type
@@ -32,6 +45,10 @@ opaque low.x86_64.p384_vg.MulBase : Type
 /-- The token proving the CPU runs pyca/verified-garbage's P-384 ECDSA
 verification, which no proof here covers. -/
 opaque low.x86_64.p384_vg.Verify : Type
+
+/-- The token proving the CPU runs the AVX-IFMA re-encoding of
+pyca/verified-garbage's X25519 and Ed25519, which no proof here covers. -/
+opaque low.x86_64.curve25519_avx_ifma.Curve25519AvxIfma : Type
 
 /-- The token proving the CPU has BMI2 and ADX. -/
 opaque low.x86_64.cpu.HaveBmi2Adx : Type
@@ -86,6 +103,17 @@ opaque low.x86_64.cpu.HaveVaesAvx2ForAesGcm : Type
 /-- The token proving the CPU has AVX-512 for AES-GCM. -/
 opaque low.x86_64.cpu.HaveAvx512ForAesGcm : Type
 
+/-- The token proving the CPU has what pyca/verified-garbage's VAES AES-CTR
+and AES-CBC decryption on 256-bit vectors need. -/
+opaque low.x86_64.cpu.HaveVaesForVgAes : Type
+
+/-- The token proving the CPU has what pyca/verified-garbage's AES-CBC
+decryption on 512-bit VAES vectors needs. -/
+opaque low.x86_64.cpu.HaveAvx512ForVgAes : Type
+
+/-- The AVX-512 feature token for pyca/verified-garbage's AES-GCM. -/
+opaque low.x86_64.cpu.HaveAvx512ForVgAesGcm : Type
+
 /-- The AES keys and GHASH tables of the tiers no proof covers. -/
 opaque low.x86_64.vpaes_x86_64.VpaesKey : Type
 opaque low.x86_64.vpaes_x86_64.VpaesDecKey : Type
@@ -135,6 +163,10 @@ models it: the key, since `Sealer::expand` builds every one with `C`'s own
 /-- The token proving the CPU has AVX-512 F and VL, with what `HaveAvx2`
 proves: what pyca/verified-garbage's AVX-512 VL ChaCha20 needs. -/
 opaque low.x86_64.cpu.HaveAvx512Vl : Type
+
+/-- The token proving the CPU has AVX-512 F, BW, VL, VBMI, and VBMI2, with
+what `HaveAvx2` proves: what the eight-way ML-KEM sampler needs. -/
+opaque low.x86_64.cpu.HaveAvx512ForMlKem : Type
 
 /-- pyca/verified-garbage's ChaCha20 streaming state, as its routines see it:
 the 768 bytes of memory they keep it in, all that VG's spec reads of it, as

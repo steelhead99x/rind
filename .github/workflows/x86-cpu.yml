@@ -41,9 +41,22 @@ jobs:
 
       - uses: ./.github/actions/nix
 
-      - uses: ./.github/actions/rust-cache
+      # SDE's bubblewrap sandbox needs unprivileged user namespaces.
+      - name: Allow user namespaces
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+
+      - name: Scan CPU models
+        run: |
+          nix develop .#sde --command admin/x86-cpu sde-scan
+          admin/x86-cpu markdown-table > COMPATIBILITY.md
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          shell: .#sde
+          name: x86-cpu-compatibility
+          path: |
+            admin/x86-cpus/*.json
+            COMPATIBILITY.md
+          if-no-files-found: error
 
       - name: Build (release)
         run: nix develop .#sde --command admin/x86-cpu archive
@@ -113,10 +126,6 @@ jobs:
 
       - name: Allow user namespaces
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-
-      - uses: ./.github/actions/rust-cache
-        with:
-          shell: .#sde
 
       - name: Check Diamond Rapids
         run: nix develop .#sde --command cargo nextest run --profile emulated --release -p rind-acvp --features module --locked

@@ -1,5 +1,10 @@
 // generated source. do not edit.
-#![allow(non_upper_case_globals, unused_macros, unused_imports)]
+#![allow(
+    non_upper_case_globals,
+    unused_macros,
+    unused_imports,
+    reason = "generated from assembly: constants keep their assembly names, and a routine uses only some of the shared macros"
+)]
 use crate::low::macros::*;
 
 // Copyright (c) The mldsa-native project authors
@@ -52,7 +57,11 @@ use crate::low::macros::*;
 ///   |b[i]| < 9*Q
 /// Output coefficients are bounded by Q in absolute value.
 #[inline(never)]
-pub(crate) fn mldsa_pointwise_acc_l4(c: &mut [i32; 256], a: &[[i32; 256]; 4], b: &[[i32; 256]; 4]) {
+pub(crate) fn mldsa_pointwise_acc_l4(
+    c: &mut [i32; 256],
+    a: &[crate::low::generic::mldsa_poly::MldsaPoly; 4],
+    b: &[crate::low::generic::mldsa_poly::MldsaPoly; 4],
+) {
     // SAFETY: inline assembly. see [crate::low::inline_assembly_safety] for safety info.
     unsafe {
         core::arch::asm!(
@@ -241,7 +250,7 @@ fn abi() {
     crate::low::abi::call!(
         mldsa_pointwise_acc_l4,
         &mut crate::low::abi::Aligned([0; 256]).0,
-        &crate::low::abi::Aligned([[0; 256]; 4]).0,
-        &crate::low::abi::Aligned([[0; 256]; 4]).0
+        &[crate::low::generic::mldsa_poly::MldsaPoly::ZERO; 4],
+        &[crate::low::generic::mldsa_poly::MldsaPoly::ZERO; 4]
     );
 }

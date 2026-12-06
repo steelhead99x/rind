@@ -1,5 +1,10 @@
 // generated source. do not edit.
-#![allow(non_upper_case_globals, unused_macros, unused_imports)]
+#![allow(
+    non_upper_case_globals,
+    unused_macros,
+    unused_imports,
+    reason = "generated from assembly: constants keep their assembly names, and a routine uses only some of the shared macros"
+)]
 use crate::low::macros::*;
 
 // Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
@@ -106,15 +111,11 @@ macro_rules! MLD_AVX2_BACKEND_DATA_OFFSET_8XQINV {
 ///   - 8xQ: Eight copies of Q for the reduction step
 #[inline(never)]
 pub(crate) fn mldsa_pointwise_acc_l5(
-    c: &mut [i32; 256],
-    a: &[[i32; 256]; 5],
-    b: &[[i32; 256]; 5],
-    qdata: &[i32; 624],
+    c: &mut crate::low::generic::mldsa_poly::MldsaPoly,
+    a: &[crate::low::generic::mldsa_poly::MldsaPoly; 5],
+    b: &[crate::low::generic::mldsa_poly::MldsaPoly; 5],
+    qdata: &super::mldsa::Coeffs<624>,
 ) {
-    assert!((c.as_mut_ptr() as usize).is_multiple_of(32));
-    assert!((a.as_ptr() as usize).is_multiple_of(32));
-    assert!((b.as_ptr() as usize).is_multiple_of(32));
-    assert!((qdata.as_ptr() as usize).is_multiple_of(32));
     // SAFETY: inline assembly. see [crate::low::inline_assembly_safety] for safety info.
     unsafe {
         core::arch::asm!(
@@ -322,10 +323,10 @@ pub(crate) fn mldsa_pointwise_acc_l5(
         Q!("    jb              " Label!("Lpointwise_acc_l5_looptop", 2, Before)),
 
         Q!("    vzeroupper      " ),
-        inout("rdi") c.as_mut_ptr() => _,
+        inout("rdi") c.0.as_mut_ptr() => _,
         inout("rsi") a.as_ptr() => _,
         inout("rdx") b.as_ptr() => _,
-        inout("rcx") qdata.as_ptr() => _,
+        inout("rcx") qdata.0.as_ptr() => _,
         // clobbers
         out("rax") _,
         out("zmm0") _,
@@ -353,13 +354,14 @@ pub(crate) fn mldsa_pointwise_acc_l5(
 #[test]
 fn abi() {
     if !std::arch::is_x86_feature_detected!("avx2") {
+        crate::test::skipped("needs avx2");
         return;
     }
     crate::low::abi::call!(
         mldsa_pointwise_acc_l5,
-        &mut crate::low::abi::Aligned([0; 256]).0,
-        &crate::low::abi::Aligned([[0; 256]; 5]).0,
-        &crate::low::abi::Aligned([[0; 256]; 5]).0,
-        &crate::low::abi::Aligned([0; 624]).0
+        &mut crate::low::generic::mldsa_poly::MldsaPoly([0; 256]),
+        &[crate::low::generic::mldsa_poly::MldsaPoly::ZERO; 5],
+        &[crate::low::generic::mldsa_poly::MldsaPoly::ZERO; 5],
+        &super::mldsa::Coeffs([0; 624])
     );
 }

@@ -362,6 +362,73 @@ mod voprf_p384_finalize {
     }
 }
 
+/// The batch DLEQ verification surface. All blinding and server work happens in setup.
+#[cfg(not(target_arch = "xtensa"))]
+type Batch = (
+    rind::cpu::Dit,
+    Vec<rind_voprf::Blind>,
+    rind_voprf::EvaluatedElements,
+    rind_voprf::Proof,
+    rind_voprf::PublicKey,
+);
+
+#[cfg(not(target_arch = "xtensa"))]
+fn batch(suite: &'static rind::oprf::Suite, count: usize) -> Batch {
+    let server = rind_voprf::ServerKey::derive(suite, &SEED, INFO).unwrap();
+    let mut blinded = Vec::new();
+    let blinds = (0..count)
+        .map(|_| {
+            let (blind, element) = rind_voprf::Blind::new(suite, INPUT).unwrap();
+            blinded.extend_from_slice(element.as_ref());
+            blind
+        })
+        .collect();
+    let (evaluated, proof) = server.blind_evaluate(&blinded).unwrap();
+    (
+        rind::cpu::Dit::hold(),
+        blinds,
+        evaluated,
+        proof,
+        server.public_key().clone(),
+    )
+}
+
+#[cfg(not(target_arch = "xtensa"))]
+macro_rules! batch_rows {
+    ($name:ident, $suite:ident) => {
+        mod $name {
+            use swole::bench;
+
+            use super::*;
+
+            fn input(count: usize) -> Batch {
+                batch(&rind::oprf::$suite, count)
+            }
+
+            #[bench(args = [1usize, 8], setup = input)]
+            fn rind((dit, blinds, evaluated, proof, key): Batch) -> impl Sized {
+                let outputs = rind_voprf::Blind::finalize_batch(
+                    blinds,
+                    evaluated.as_ref(),
+                    proof.as_ref(),
+                    &key,
+                )
+                .unwrap();
+                (outputs, dit)
+            }
+        }
+    };
+}
+
+#[cfg(not(target_arch = "xtensa"))]
+batch_rows!(voprf_ristretto255_batch, RISTRETTO255_SHA512);
+#[cfg(not(target_arch = "xtensa"))]
+batch_rows!(voprf_p256_batch, P256_SHA256);
+#[cfg(not(target_arch = "xtensa"))]
+batch_rows!(voprf_p384_batch, P384_SHA384);
+#[cfg(not(target_arch = "xtensa"))]
+batch_rows!(voprf_p521_batch, P521_SHA512);
+
 #[cfg(not(target_arch = "xtensa"))]
 fn main() {
     swole::main();

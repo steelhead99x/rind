@@ -11,11 +11,17 @@ through the dispatch `Rind.X86_64.Dispatch` models, in terms of `cpuX25519 o`,
 RFC 7748's X25519 as the routines the CPU runs state it, for the result `o`
 of the IFMA check, `CurveIfma o`: HOL Light's `rfcx25519` for s2n-bignum's,
 and on x86_64 CPUs with AVX-512 IFMA, VG's spec, `vgX25519`, for
-pyca/verified-garbage's. `admin/prove` writes the aarch64 proof from this
-file by renaming the target, and the armv7 one, whose hypothesis on the CPU
-is `Rind.Armv7.Curve25519`'s: that `o` is the NEON check's result, and that
-the CPU lacks NEON, so `cpuX25519 o` is curve25519-dalek's X25519 as
-Beneficial AI Foundation's spec states it.
+pyca/verified-garbage's. The public key is `cpuX25519Base o`, the same
+routines' X25519 of the base point. Agreement, whose ladder x86_64 CPUs with
+AVX-IFMA alone run unproven, assumes `CurveIfmaLadder o`, which rules them
+out; key generation and loading, whose base-point routines they run proven,
+do not. `admin/prove` writes the aarch64 proof from this file by renaming the
+target, and the armv7 one, whose hypothesis on the CPU is
+`Rind.Armv7.Curve25519`'s, that `o` is the NEON check's result: there the
+shared secret's `cpuX25519 o` is curve25519-dalek's X25519 as Beneficial AI
+Foundation's spec states it on a CPU without NEON, and on one with NEON
+`rfcx25519`, which the theorem of BoringSSL's NEON ladder states, and the
+public key's `cpuX25519Base o` is dalek's on every CPU.
 -/
 
 namespace rind.x86_64
@@ -26,7 +32,7 @@ variable {o : Option low.x86_64.curve25519_ifma.Curve25519Ifma}
 
 @[step]
 theorem public_key_spec (h : Runs) (hi : CurveIfma o) (k : mid.x25519.PrivateKey) :
-    mid.x25519.PrivateKey.public_key k ⦃ pk => wordsNat pk.val = cpuX25519 o (wordsNat k.val) 9 ⦄ := by
+    mid.x25519.PrivateKey.public_key k ⦃ pk => wordsNat pk.val = cpuX25519Base o (wordsNat k.val) ⦄ := by
   unfold mid.x25519.PrivateKey.public_key low.ct.into_public
   step*
 
@@ -76,7 +82,7 @@ theorem wordsNat_ZERO : wordsNat mid.x25519.ZERO.val = 0 := by
   simp [wordsNat, Array.repeat, Nat.ofDigits]
 
 @[step]
-theorem diffie_hellman_spec (h : Runs) (hi : CurveIfma o) (k : mid.x25519.PrivateKey) (peer : mid.x25519.PublicKey) :
+theorem diffie_hellman_spec (h : Runs) (hi : CurveIfmaLadder o) (k : mid.x25519.PrivateKey) (peer : mid.x25519.PublicKey) :
     mid.x25519.PrivateKey.diffie_hellman k peer ⦃ r =>
       if cpuX25519 o (wordsNat k.val) (wordsNat peer.val) = 0 then r = .Err (.KeyRejected .SmallOrder)
       else ∃ s, r = .Ok s ∧ leNat s.val = cpuX25519 o (wordsNat k.val) (wordsNat peer.val) ⦄ := by
@@ -90,12 +96,37 @@ theorem diffie_hellman_spec (h : Runs) (hi : CurveIfma o) (k : mid.x25519.Privat
     rw [s_post, Array.val_to_slice, res1_post, hz] at b1_post
     simp_all
 
+-- BEGIN xwing: X-Wing's key wrappers, which armv7's translation does not reach.
+@[step]
+theorem private_from_array_spec (h : Runs) (b : Std.Array U8 32#usize) :
+    mid.x25519.PrivateKey.from_array b ⦃ k => wordsNat k.val = leNat b.val ⦄ := by
+  unfold mid.x25519.PrivateKey.from_array low.ct.into_secret
+  step*
+
+@[step]
+theorem public_from_array_spec (h : Runs) (b : Std.Array U8 32#usize) :
+    mid.x25519.PublicKey.from_array b ⦃ pk => wordsNat pk.val = leNat b.val ⦄ := by
+  unfold mid.x25519.PublicKey.from_array
+  step*
+
+/-- `diffie_hellman_unchecked` is RFC 7748's X25519 of the key's scalar and
+the peer's u-coordinate, as 32 little-endian bytes, the all-zero output of a
+small-order point included. -/
+@[step]
+theorem diffie_hellman_unchecked_spec (h : Runs) (hi : CurveIfmaLadder o) (k : mid.x25519.PrivateKey)
+    (peer : mid.x25519.PublicKey) :
+    mid.x25519.PrivateKey.diffie_hellman_unchecked k peer ⦃ s =>
+      leNat s.val = cpuX25519 o (wordsNat k.val) (wordsNat peer.val) ⦄ := by
+  unfold mid.x25519.PrivateKey.diffie_hellman_unchecked
+  step*
+-- END xwing
+
 /-! ## The agreement API's X25519 impl, `high::agreement` -/
 
 theorem encode_public_spec (h : Runs) (hi : CurveIfma o) (k : mid.x25519.PrivateKey) (algorithm : high.agreement.Algorithm) :
     high.agreement.X25519Curve.Insts.RindHighAgreementAgreePrivateKey.encode_public k algorithm ⦃ pk =>
       high.agreement.PublicKey.Insts.CoreConvertAsRefSliceU8.as_ref pk ⦃ b =>
-        b.length = 32 ∧ leNat b.val = cpuX25519 o (wordsNat k.val) 9 ⦄ ⦄ := by
+        b.length = 32 ∧ leNat b.val = cpuX25519Base o (wordsNat k.val) ⦄ ⦄ := by
   unfold high.agreement.X25519Curve.Insts.RindHighAgreementAgreePrivateKey.encode_public high.agreement.PublicKey.from_encoding
     high.agreement.PublicKey.Insts.CoreConvertAsRefSliceU8.as_ref low.generic.zeroise.ZeroableRef.new
   step as ⟨pk, hpk⟩
@@ -114,7 +145,7 @@ theorem encode_public_spec (h : Runs) (hi : CurveIfma o) (k : mid.x25519.Private
   simp only [ha32, Nat.zero_add, List.take_zero, List.nil_append] at this
   simp only [List.drop_zero, Nat.sub_zero, this, ha, hpk]
 
-theorem agree_spec (h : Runs) (hi : CurveIfma o) (k : mid.x25519.PrivateKey) (peer : Slice U8) :
+theorem agree_spec (h : Runs) (hi : CurveIfmaLadder o) (k : mid.x25519.PrivateKey) (peer : Slice U8) :
     high.agreement.X25519Curve.Insts.RindHighAgreementAgreePrivateKey.agree k peer ⦃ r =>
       if peer.length = 32 then
         if cpuX25519 o (wordsNat k.val) (leNat peer.val) = 0 then
@@ -162,7 +193,7 @@ theorem load_scalar_spec (h : Runs) (hi : CurveIfma o) (algorithm : high.agreeme
     high.agreement.X25519Curve.Insts.RindHighAgreementAgreePrivateKey.load algorithm (.Scalar b) ⦃ r =>
       if b.length = 32 then ∃ k pk, r = .Ok (k, pk) ∧ wordsNat k.val = leNat b.val ∧
         high.agreement.PublicKey.Insts.CoreConvertAsRefSliceU8.as_ref pk ⦃ b =>
-          b.length = 32 ∧ leNat b.val = cpuX25519 o (wordsNat k.val) 9 ⦄
+          b.length = 32 ∧ leNat b.val = cpuX25519Base o (wordsNat k.val) ⦄
       else r = .Err (.KeyRejected .WrongLength) ⦄ := by
   unfold high.agreement.X25519Curve.Insts.RindHighAgreementAgreePrivateKey.load
   step with from_bytes_spec h b as ⟨r, hr⟩
@@ -186,13 +217,13 @@ def x25519Key (o : Option low.x86_64.curve25519_ifma.Curve25519Ifma) (d : Nat) (
   ∃ k : high.agreement.Keyed high.agreement.X25519Curve mid.x25519.PrivateKey, key.«private» = .X25519 k ∧
     wordsNat k.key.val = d ∧
     high.agreement.PublicKey.Insts.CoreConvertAsRefSliceU8.as_ref key.«public» ⦃ b =>
-      b.length = 32 ∧ leNat b.val = cpuX25519 o d 9 ⦄
+      b.length = 32 ∧ leNat b.val = cpuX25519Base o d ⦄
 
 /-- A key and its public key, as `Keyed::private_key` keeps them, is an
 `x25519Key`. -/
 theorem private_key_spec (k : mid.x25519.PrivateKey) (pk : high.agreement.PublicKey)
     (hpk : high.agreement.PublicKey.Insts.CoreConvertAsRefSliceU8.as_ref pk ⦃ b =>
-      b.length = 32 ∧ leNat b.val = cpuX25519 o (wordsNat k.val) 9 ⦄) :
+      b.length = 32 ∧ leNat b.val = cpuX25519Base o (wordsNat k.val) ⦄) :
     high.agreement.Keyed.private_key high.agreement.X25519Curve.Insts.RindHighAgreementAgreePrivateKey k pk ⦃ key =>
       x25519Key o (wordsNat k.val) key ⦄ := by
   simp only [high.agreement.Keyed.private_key, high.agreement.X25519Curve.Insts.RindHighAgreementAgreePrivateKey.wrap,
@@ -245,14 +276,14 @@ theorem x25519_public_key (key : high.agreement.PrivateKey) (d : Nat) (hkey : x2
     (do
       let pk ← high.agreement.PrivateKey.public_key key
       high.agreement.PublicKey.Insts.CoreConvertAsRefSliceU8.as_ref pk) ⦃ b =>
-      b.length = 32 ∧ leNat b.val = cpuX25519 o d 9 ⦄ := by
+      b.length = 32 ∧ leNat b.val = cpuX25519Base o d ⦄ := by
   obtain ⟨_, _, _, hpk⟩ := hkey
   simpa [high.agreement.PrivateKey.public_key] using hpk
 
 /-- An X25519 agreement with the peer's encoded public key: refused unless it
 is 32 bytes, refused for the all-zero output of a small-order point, and
 otherwise RFC 7748's X25519 of this key's scalar and the peer's u-coordinate. -/
-theorem x25519_agree (h : Runs) (hi : CurveIfma o) (key : high.agreement.PrivateKey)
+theorem x25519_agree (h : Runs) (hi : CurveIfmaLadder o) (key : high.agreement.PrivateKey)
     (k : high.agreement.Keyed high.agreement.X25519Curve mid.x25519.PrivateKey) (hk : key.«private» = .X25519 k)
     (peer : Slice U8) :
     high.agreement.PrivateKey.agree key peer ⦃ r =>

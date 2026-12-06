@@ -6,8 +6,11 @@
 //! - With BMI2 and ADX, s2n-bignum's Karatsuba routines and its 8n
 //!   reduction for 16 and 32 words.
 //! - Otherwise, from eight words, aws-lc's `bn_mul4x_mont` for a multiple of
-//!   four, and its `bn_sqr8x_mont` for squaring a multiple of eight; each
-//!   runs its `mulx`, `adcx`, and `adox` variant with BMI2 and ADX.
+//!   four, and rind's structured copies of its `bn_sqr8x_mont` for squaring a
+//!   multiple of eight; each runs its `mulx`, `adcx`, and `adox` variant with
+//!   BMI2 and ADX. rind's Lean proofs cover each, of the Linux build's
+//!   objects, and `proofs/Rind/X86_64/RsaMont.lean` composes them, with the
+//!   other routines' proofs, into the dispatch's.
 //! - Otherwise, aws-lc's `bn_mul_mont_nohw`.
 //!
 //! These are what aws-lc's `bn_mul_mont` picks, but for the Karatsuba
@@ -71,6 +74,10 @@ fn karatsuba_sqr(z: &mut [u64], x: &[u64], m: &[u64], n0: u64) {
 }
 
 /// Reduces the `2k`-word `product` into the `k`-word `z`, fully, modulo `m`.
+#[expect(
+    clippy::arithmetic_side_effects,
+    reason = "bignum_cmp_lt returns 0 or 1"
+)]
 fn redc_8n(z: &mut [u64], product: &mut [u64], m: &[u64], n0: u64) {
     let carry = super::bignum_emontredc_8n::bignum_emontredc_8n(product, m, n0);
     let (_, reduced) = product.split_at(m.len());
@@ -109,7 +116,7 @@ fn sqr8x(z: &mut [u64], x: &[u64], m: &[u64], n0: u64, adx: Option<HaveBmi2Adx>)
             asm_call!(unsafe extern "sysv64" bn_sqrx8x_mont(z.as_mut_ptr(), x.as_ptr(), 0, m.as_ptr(), &n0, k))
         },
         // SAFETY: as above, for `bn_sqr8x_mont`, which runs no `mulx`,
-        // `adcx`, or `adox` as `mulx_adx_capable` is zero.
+        // `adcx`, or `adox`.
         None => unsafe {
             asm_call!(unsafe extern "sysv64" bn_sqr8x_mont(z.as_mut_ptr(), x.as_ptr(), 0, m.as_ptr(), &n0, k))
         },
@@ -153,30 +160,35 @@ unsafe extern "sysv64" fn bn_mul4x_mont(
     );
 }
 
-/// Squares by `bn_sqrx8x_internal` if `mulx_adx_capable` is nonzero, and
-/// otherwise by `bn_sqr8x_internal`.
+/// aws-lc's `bn_sqr8x_mont` by `bn_sqr8x_internal` alone, for CPUs without
+/// BMI2 and ADX: rind's structured copy of aws-lc's, which `proofs/` proves.
+/// It ignores its third argument, aws-lc's `mulx_adx_capable`.
 #[unsafe(naked)]
 unsafe extern "sysv64" fn bn_sqr8x_mont(
     rp: *mut u64,
     ap: *const u64,
-    mulx_adx_capable: u64,
+    _unused: u64,
     np: *const u64,
     n0: *const u64,
     num: usize,
 ) -> i32 {
+    // aws-lc's alignment and CFI frame, as `bn_sqr8x_internal`'s.
     #[cfg(not(target_vendor = "apple"))]
     core::arch::naked_asm!(
-        include_str!("aws_lc/bn_sqr8x_mont.linux.s"),
+        ".align 32",
+        ".cfi_startproc",
+        include_str!("sqr8x_mont.s"),
+        ".cfi_endproc",
         bn_sqr8x_internal = sym bn_sqr8x_internal,
-        bn_sqrx8x_internal = sym bn_sqrx8x_internal,
-        options(att_syntax)
+        options(att_syntax),
     );
     #[cfg(target_vendor = "apple")]
     core::arch::naked_asm!(
-        include_str!("aws_lc/bn_sqr8x_mont.apple.s"),
+        ".cfi_startproc",
+        include_str!("sqr8x_mont.s"),
+        ".cfi_endproc",
         bn_sqr8x_internal = sym bn_sqr8x_internal,
-        bn_sqrx8x_internal = sym bn_sqrx8x_internal,
-        options(att_syntax)
+        options(att_syntax),
     );
 }
 
@@ -214,23 +226,26 @@ unsafe extern "sysv64" fn bn_sqrx8x_mont(
 
 /// `bn_sqr8x_mont`'s squaring and reduction, which takes its arguments in
 /// registers and a stack frame of that routine's making, so only it and
-/// `bn_power5` call this.
+/// `bn_power5` call this: rind's structured copy of aws-lc's, which
+/// `proofs/` proves.
 #[unsafe(naked)]
 pub(super) unsafe extern "sysv64" fn bn_sqr8x_internal() {
+    // As `bn_sqrx8x_internal`'s below.
     #[cfg(not(target_vendor = "apple"))]
     core::arch::naked_asm!(
-        include_str!("aws_lc/bn_sqr8x_internal.linux.s"),
-        options(att_syntax)
+        ".align 32",
+        ".cfi_startproc",
+        ".cfi_def_cfa rsp, 8",
+        include_str!("sqr8x_internal.s"),
+        ".cfi_endproc",
+        options(att_syntax),
     );
     #[cfg(target_vendor = "apple")]
-    core::arch::naked_asm!(
-        include_str!("aws_lc/bn_sqr8x_internal.apple.s"),
-        options(att_syntax)
-    );
+    core::arch::naked_asm!(include_str!("sqr8x_internal.s"), options(att_syntax));
 }
 
 /// `bn_sqr8x_internal` by `mulx`, `adcx`, and `adox`, which only
-/// `bn_sqrx8x_mont`, `bn_sqr8x_mont`, and `bn_powerx5` call, likewise: rind's structured copy
+/// `bn_sqrx8x_mont` and `bn_powerx5` call, likewise: rind's structured copy
 /// of aws-lc's, which `proofs/` proves.
 #[unsafe(naked)]
 pub(super) unsafe extern "sysv64" fn bn_sqrx8x_internal() {

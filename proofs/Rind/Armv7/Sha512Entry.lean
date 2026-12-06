@@ -14,8 +14,9 @@ spec, `sha512_hash_blocks`, on s2n-bignum's AArch32 model, which `admin/prove
 cosim` checks against qemu-arm. `sha512_block_data_order_neon_spec` restates
 that theorem about the opaque Rust wrapper `compress_neon`, over
 `Rind.S2nSha512`'s transliteration of the spec, and
-`sha512_compress_blocks_spec` composes it with the dispatch. The integer
-routine has no proof, so `RunsSha512` takes a CPU with NEON.
+`sha512_compress_blocks_spec` composes it with the dispatch. HOL Light
+proves the integer routine's round bodies and feed-forward. `RunsSha512`
+requires NEON until those proofs compose into an integer subroutine theorem.
 
 `Rind.Armv7.Sha512Context`, which `admin/prove` writes from x86_64's, takes
 `RunsSha512` and the block function's contract from here, as x86_64's takes

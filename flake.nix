@@ -20,8 +20,9 @@
     # instructions under the Valgrind its own nixpkgs pins, and times the
     # native rows and the benchmark report's hosts. Bumping the rev can move
     # every count, and a new Valgrind starts new series: keep its nixpkgs, not
-    # ours. rind-bench/Cargo.toml pins its `swole` harness: move both together.
-    swole.url = "github:kixel-ai/swole/8486c8e51ea20c81d76a6848fdb2d88d86783d99";
+    # ours. rind-bench/Cargo.toml pins its `swole` harness: move both together,
+    # and check admin/bench-report's SWOLE_BENCH_FLAGS still match its bench.rs.
+    swole.url = "github:kixel-ai/swole/b031d30e870b4925e5dd44deece539e0ebad8f75";
   };
 
   outputs =
@@ -264,8 +265,8 @@
             installPhase = "install -D dit-qemu-plugin.so $out/lib/dit-qemu-plugin.so";
           };
 
-          # OpenSSL's `evp_test` and its X25519, Ed25519, ML-KEM, and ML-DSA
-          # data, from the source of the OpenSSL the dev shell has.
+          # OpenSSL's `evp_test` and its X25519, Ed25519, ML-KEM, ML-DSA, ECDSA,
+          # and ECDH data, from the source of the OpenSSL the dev shell has.
           # `sh/openssl.sh` runs them with rind-openssl loaded and preferred.
           # A static build, so the test runs the library it was built with,
           # and the default provider inside it.
@@ -281,7 +282,7 @@
             '';
             installPhase = ''
               install -D test/evp_test $out/bin/evp_test
-              install -D -t $out/share/evp_test test/recipes/30-test_evp_data/evppkey_{ecx,ecx_sigalg,ecx_kem,mismatch_ecx}.txt
+              install -D -t $out/share/evp_test test/recipes/30-test_evp_data/evppkey_{ecx,ecx_sigalg,ecx_kem,mismatch_ecx,ecc,ecdh,ecdsa,ecdsa_sigalg,mismatch}.txt
               install -D -t $out/share/evp_test test/recipes/30-test_evp_data/evppkey_ml_{kem,dsa}_*.txt
             '';
           };
@@ -357,14 +358,15 @@
             };
 
           # `admin/parse-asm` calls cpp, as, and objdump by their Debian names,
-          # as s2n-bignum's Makefiles do. Each maps to the target's tools,
+          # as s2n-bignum's Makefiles do, and `admin/avx-ifma` calls as,
+          # objdump, and nm by them. Each maps to the target's tools,
           # native where the host matches, so the disassembly it reads can't
           # change unless nixpkgs does.
           debian-cross-tools =
             let
               link = arch: cross: ''
                 ln -s ${cross.stdenv.cc.cc}/bin/${cross.stdenv.cc.targetPrefix}cpp $out/bin/${arch}-linux-gnu-cpp
-                for tool in as objdump; do
+                for tool in as objdump nm; do
                   ln -s ${cross.stdenv.cc.bintools.bintools}/bin/${cross.stdenv.cc.targetPrefix}$tool $out/bin/${arch}-linux-gnu-$tool
                 done
               '';
@@ -390,41 +392,45 @@
           # develop` keeps the caller's SSL_CERT_FILE over `env`.
           # Charon and Aeneas, which `admin/prove` runs to translate rind's
           # Rust to Lean, from Aeneas's nightly release, which ships the two
-          # built together. Bump the tag, both hashes, and `rust-charon` with
+          # built together. Bump the tag, all three hashes, and `rust-charon` with
           # `proofs/lakefile.toml`'s Aeneas revision.
-          aeneas-release = "nightly-2026.11.03-ab34bd2";
+          aeneas-release = "nightly-2026.11.29-b434e6e";
           # `target` is the release asset's `aeneas-<target>.tar.gz`.
           aeneas-tarball = {
             x86_64-linux = {
               target = "linux-x86_64";
-              hash = "sha256-7Q4zbFBtrTfk4cU/bMTW1ZWdfjr6sv1Vrq0oB3VlH14=";
+              hash = "sha256-E6ZF4Sfo22l14MilhXiAwsnTRNNQIHckpPujfy9JHSo=";
             };
             aarch64-linux = {
               target = "linux-aarch64";
-              hash = "sha256-010M/V6/mqFYvTEvLPOoB2ppHyewhgX2Zk39twWtF14=";
+              hash = "sha256-AnW4Wav1RS4LZaxwDlcC6Ux2/wpVgigvGMM0Y3WAVmU=";
             };
             aarch64-darwin = {
               target = "macos-aarch64";
-              hash = "sha256-4QqS2JtDSmVN3h8xwqZhGRNCYDQfmjdjq2P/5hOtb5g=";
+              hash = "sha256-KCQkOqAojyxiu18jZxg9pgUQ9iPZUuBmrPj79h95yL4=";
             };
           };
           isDarwin = pkgs.stdenv.hostPlatform.isDarwin;
 
-          # The nightly Charon's driver links against: its `rust-toolchain`.
-          rust-charon = pkgs.rust-bin.nightly."2026-09-17".minimal.override {
-            extensions = [
-              "rustc-dev"
-              "rust-src"
-              "llvm-tools"
-              "miri"
-            ];
-            targets = [
-              "x86_64-unknown-linux-gnu"
-              "aarch64-unknown-linux-gnu"
-              "armv7-unknown-linux-gnueabihf"
-              "armv7a-none-eabi"
-            ];
-          };
+          # The nightly a Charon's driver links against, given its
+          # `rust-toolchain`'s date.
+          mk-rust-charon =
+            date:
+            pkgs.rust-bin.nightly.${date}.minimal.override {
+              extensions = [
+                "rustc-dev"
+                "rust-src"
+                "llvm-tools"
+                "miri"
+              ];
+              targets = [
+                "x86_64-unknown-linux-gnu"
+                "aarch64-unknown-linux-gnu"
+                "armv7-unknown-linux-gnueabihf"
+                "armv7a-none-eabi"
+              ];
+            };
+          rust-charon = mk-rust-charon "2026-11-25";
 
           # The standard library with full MIR, which Charon reads, for the
           # targets `admin/prove` translates; as Charon's own flake builds it.
@@ -449,9 +455,9 @@
           # fallback path. Not `DYLD_LIBRARY_PATH`, which also reaches the
           # build scripts' linker and makes it load Rust's `libLLVM`, which
           # aborts.
-          darwin-install = ''
+          darwin-install = rust: ''
             cp -r libs $out/bin/libs
-            wrapProgram $out/bin/charon --set DYLD_FALLBACK_LIBRARY_PATH ${rust-charon}/lib
+            wrapProgram $out/bin/charon --set DYLD_FALLBACK_LIBRARY_PATH ${rust}/lib
           '';
 
           # The Linux release is patched to Nix's loader; the macOS one needs
@@ -492,23 +498,24 @@
                 buildInputs = [ ];
                 # Stripping would invalidate the release's signatures.
                 dontStrip = true;
-                installPhase = old.installPhase + darwin-install;
+                installPhase = old.installPhase + darwin-install rust-charon;
               })
             else
               aeneas-linux;
 
           # HOL Light at the commit s2n-bignum's CI checks the fork's base
-          # with, `HOLLIGHT_COMMIT` in its `.github/workflows/ci.yml`: the
+          # with, `HOLLIGHT_COMMIT` in its
+          # `.github/actions/setup-hol-light/action.yml`: the
           # fork's GHASH and POLYVAL specs need the algebra libraries it
           # revamped, `Library/finite_fields.ml` among them, which nixpkgs'
           # older commit lacks.
           hol-light-pkg = pkgs.hol_light.overrideAttrs (old: {
-            version = "0-unstable-2026-11-10";
+            version = "0-unstable-2026-11-24";
             src = pkgs.fetchFromGitHub {
               owner = "jrh13";
               repo = "hol-light";
-              rev = "e5236a5839b4d08dc2536b325cea0af855e6c379";
-              hash = "sha256-cHXMXEs144IcEEbr+7HrbnwkUnTT+72+7yZVopCj7Q0=";
+              rev = "096417cac706ff0818f739bbc19f2ed499e43283";
+              hash = "sha256-IWcFxgQPeoPd5nr+u+KNYA0RMlKm3aVjy9HmOYh6IT0=";
             };
             # nixpkgs' patch, which links findlib into the toplevel, as an
             # edit: the Makefile's lines moved since its commit.
@@ -523,10 +530,12 @@
           # The Charon and Aeneas that Beneficial AI Foundation's Lean proofs
           # of curve25519-dalek translate it with, the tag their
           # `curve25519-dalek/lean/AENEAS_VERSION.txt` names at
-          # `admin/import-dalek`'s REV, run with the same nightly as rind's.
-          # `admin/prove dalek` runs them, from `$DALEK_AENEAS`, to check that
-          # the dalek rind builds translates to the code those proofs are about.
+          # `admin/import-dalek`'s REV, with the nightly its Charon's
+          # `rust-toolchain` names. `admin/prove dalek` runs them, from
+          # `$DALEK_AENEAS`, to check that the dalek rind builds translates
+          # to the code those proofs are about.
           aeneas-dalek-release = "nightly-2026.11.10-0d21a9e";
+          rust-charon-dalek = mk-rust-charon "2026-09-17";
           aeneas-dalek = aeneas.overrideAttrs (old: {
             version = aeneas-dalek-release;
             src = pkgs.fetchurl {
@@ -541,21 +550,26 @@
                 }
                 .${system};
             };
+            buildInputs = pkgs.lib.optionals (!isDarwin) [
+              rust-charon-dalek
+              pkgs.stdenv.cc.cc.lib
+            ];
             # BAIF's translation builds `core` and `alloc` for its own target
             # specs, so it needs no sysroot of rind's.
             installPhase = ''
               install -Dm755 -t $out/bin aeneas charon charon-driver
               wrapProgram $out/bin/charon \
                 --set CHARON_TOOLCHAIN_IS_IN_PATH 1 \
-                --prefix PATH : ${rust-charon}/bin
+                --prefix PATH : ${rust-charon-dalek}/bin
             ''
-            + pkgs.lib.optionalString isDarwin darwin-install;
+            + pkgs.lib.optionalString isDarwin (darwin-install rust-charon-dalek);
           });
 
           # `admin/prove hol-light` and `admin/prove bytes` run in it: HOL
           # Light, the OCaml it compiles the proofs with, as s2n-bignum's
           # `tools/build-proof.sh` does, the Rust whose build emits the object
-          # code they are of, with llvm-objdump to read it, the Python that
+          # code they are of, for Apple's targets too, which `admin/apple-bytes`
+          # compares with Linux's, with llvm-objdump to read it, the Python that
           # compares that code with the code upstream's proofs check, the
           # cross tools that assemble Vale's and aws-lc's, and flock, which
           # keeps runs in one worktree from rewriting each other's files. On
@@ -570,6 +584,8 @@
                   "x86_64-unknown-linux-gnu"
                   "aarch64-unknown-linux-gnu"
                   "armv7-unknown-linux-gnueabihf"
+                  "x86_64-apple-darwin"
+                  "aarch64-apple-darwin"
                 ];
               })
               hol-light-pkg
@@ -605,12 +621,20 @@
             unset cargo_bin
           '';
 
+          # `nix develop` points `$out` at `<checkout>/outputs/out`, and
+          # stdenv's setup then links every binary with an RPATH under it,
+          # which no shell installs anything into. That checkout path moves a
+          # benchmark binary's layout, so Valgrind's counts would differ
+          # between two checkouts; NIX_NO_SELF_RPATH drops it.
           mkDevShell =
             args:
             pkgs.mkShell (
               args
               // {
                 shellHook = dev-cargo-path + (args.shellHook or "");
+                env = (args.env or { }) // {
+                  NIX_NO_SELF_RPATH = "1";
+                };
               }
             );
 
@@ -640,7 +664,7 @@
             builtins.listToAttrs (
               map (version: {
                 name = "msrv-${builtins.replaceStrings [ "." ] [ "_" ] version}";
-                value = pkgs.mkShell {
+                value = mkDevShell {
                   packages = [
                     (pkgs.rust-bin.fromRustupToolchain {
                       channel = version;
@@ -677,8 +701,6 @@
                   cargo-vet
                   # `just powerset` and the quality lints workflow.
                   cargo-hack
-                  # admin/mutants and the mutants workflow.
-                  cargo-mutants
                   cargo-nextest
                   cargo-semver-checks
                   # Linters used by `just check` and `just fix`, which skip a
@@ -889,7 +911,7 @@
 
             # `admin/prove` and the prove workflow run in it. Lake fetches the
             # Lean toolchain that `proofs/lean-toolchain` names, whose bundled
-            # `leantar` reads Mathlib's cache, which nixpkgs' Lean cannot.
+            # `leantar` reads Mathlib's cache, which nixpkgs' Lean could not.
             # See UPSTREAM.md, "nixpkgs' Lean cannot read Mathlib's cache".
             # On macOS it translates and builds the Lean proofs but runs no
             # HOL Light, `vg`, or cosimulation; `admin/prove` provides GNU

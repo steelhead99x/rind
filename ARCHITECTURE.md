@@ -51,7 +51,7 @@ The modules:
   load from a scalar, PKCS#8, or SEC1, and export as a scalar or PKCS#8, and
   peer keys parsed from a point, compressed or not, or a
   `SubjectPublicKeyInfo`.
-- `kem`: ML-KEM-512, ML-KEM-768, and ML-KEM-1024.
+- `kem`: ML-KEM-512, ML-KEM-768, ML-KEM-1024, and X-Wing.
 - `hpke`: RFC 9180's base mode and secret export, over DHKEM with X25519,
   P-256, P-384, and P-521, HKDF, and the AEADs: a recipient's keys, and
   sender, recipient, and export-only contexts.
@@ -79,7 +79,8 @@ The modules:
 - `ml_dsa`: ML-DSA-44, ML-DSA-65, and ML-DSA-87 (pure, under a
   context string), whose parameter set is a type, so a key of one set fails to
   compile where another's is expected and a signature is a fixed-size
-  array.
+  array. A key's `Signer` or `Verifier` borrows it and takes a message in
+  pieces, so one of any length signs and verifies in constant memory.
 - `slh_dsa`: SLH-DSA's twelve parameter sets (FIPS 205, pure, with the empty
   context), whose parameter set is a type, as in `ml_dsa`. A signature, up
   to 49,856 bytes, lives on the heap.
@@ -104,7 +105,9 @@ The modules:
 - `constant_time`: comparing secrets such as MACs without a timing leak.
 - `rand`: random bytes from the system.
 - `cpu`: whether AES runs in hardware, and `Dit`, which holds
-  data-independent timing on across a batch of calls.
+  data-independent timing on across a batch of calls. A build with
+  `--cfg rind_cpu_disable` adds `routines()`, which reports the routines on
+  the Arm SHA-3 extension rind picked, for a benchmark report.
 
 The public modules wrap three private layers:
 

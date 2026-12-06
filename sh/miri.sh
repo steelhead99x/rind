@@ -23,6 +23,7 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.."
 slow=(
     aead::gcm::tests::cavp
     aead::tests::from_sequence_rfc9180
+    fips::tests::ml_kem_and_ml_dsa_keys_match_acvp
     high::agreement::tests::agrees
     high::agreement::tests::cavp_ecdh
     high::agreement::tests::decompresses_points
@@ -47,7 +48,6 @@ slow=(
     high::ecdsa::tests::digest_signing_matches_message_signing
     high::ecdsa::tests::rfc6979_p521_test_vectors
     high::ecdsa::tests::rfc6979_test_vectors
-    high::ecdsa::tests::smoke_test_ecdsa_sign
     high::ecdsa::tests::smoke_test_loading_keys
     high::frost::tests::any_threshold_signs
     high::frost::tests::bad_shares_are_identified
@@ -71,7 +71,10 @@ slow=(
     high::oaep::tests::every_failure_is_the_same
     high::oaep::tests::round_trip
     high::oaep::tests::stays_secret
+    high::opaque::tests::account_presence_stays_secret
     high::opaque::tests::context_mismatch_fails_both_sides
+    high::opaque::tests::load_record_selects_stored_or_fake
+    high::opaque::tests::loaded_presence_stays_secret
     high::opaque::tests::refuses_bad_sessions_and_passwords
     high::opaque::tests::refuses_other_suites
     high::opaque::tests::refuses_tampered_messages
@@ -131,22 +134,15 @@ slow=(
     low::posint::tests::aws_lc_mod_mul
     low::posint::tests::mont_exp_matches_square_and_multiply
     low::posint::tests::pub_montifier
-    mid::aes::tests::cavp
     mid::argon2::tests::matches_rustcrypto
     mid::argon2::tests::reference_kat
     mid::blake2b::tests::matches_rustcrypto
     mid::aes::tests::srtp_aes_cm
     mid::mldsa::tests::wycheproof
     mid::p256::tests::base_point_precomp
-    mid::p256::tests::generate_key_1
-    mid::p256::tests::generate_key_2
     mid::p256::tests::multiply_matches_double_and_add
     mid::p256::tests::twin_multiply_exceptional
     mid::p384::tests::base_point_precomp_comb
-    mid::p384::tests::generate_key_1
-    mid::p384::tests::generate_key_2
-    mid::p384::tests::generate_key_3
-    mid::p384::tests::generate_key_99999999
     mid::p384::tests::multiply_matches_double_and_add
     mid::p384::tests::twin_multiply_exceptional
     mid::p521::tests::base_point_precomp_comb
@@ -158,12 +154,7 @@ slow=(
     mid::rsa_priv::generate::tests::test_p_q_close
     mid::rsa_priv::generate::tests::test_p_q_equal
     mid::rsa_priv::generate::tests::test_valid_primes
-    mid::sha2::tests::sha256_all_lengths
-    mid::sha2::tests::sha512_all_lengths
     mid::sha3::tests::cavp_shake
-    mid::sha3::tests::sha3_256_all_lengths
-    low::portable::aes_nohw::tests::configurations_agree
-    mid::sha3::tests::sha3_512_all_lengths
     mid::slhdsa::tests::sign_verify_round_trip
     mid::x25519::tests::rfc7748_3
 )
@@ -179,6 +170,10 @@ filter="not (${filter}test(/::acvp/))"
 # Debug tests run.
 export RUSTFLAGS='--cfg rind_portable --cfg curve25519_dalek_backend="serial"'
 export MIRIFLAGS=-Zmiri-disable-isolation
+# Where the replayed tests below record their cases: a path fixed for the
+# target, since cargo-miri runs a test with the environment it was built in,
+# which wins over the run's.
+export RIND_REPLAY=$PWD/target/miri-replay/$target
 args=(-p rind --locked --target "$target" --lib --test cpu --test debug)
 
 # A 32-bit target checks what its width changes: the arithmetic on 32-bit
@@ -211,5 +206,29 @@ done
 if ((stale)); then
     exit 1
 fi
+
+# Tests whose oracle or checks Miri would spend nearly all their time on.
+# Each runs natively first, drawing its cases, checking them, and recording
+# them with the answers in `RIND_REPLAY`; under Miri it checks rind's answers
+# against those (rind/src/test/replay.rs). Their values are the same on every
+# target, so the host records for each. A test missing here fails under Miri
+# for want of a recording.
+replayed=(
+    low::generic::limb64::safegcd::tests::gcd_one
+    low::generic::limb64::safegcd::tests::inverse
+    low::generic::naf::tests::naf
+    mid::p521::hash_to_curve::tests::crosscheck
+)
+rm -rf "$RIND_REPLAY"
+mkdir -p "$RIND_REPLAY"
+cargo nextest run -p rind --locked --lib -E "$(printf 'test(=%s) | ' "${replayed[@]}")none()"
+# A name that matches no test records nothing, so it fails here rather than
+# letting Miri skip what it replaced.
+for name in "${replayed[@]}"; do
+    if [[ ! -s "$RIND_REPLAY/rind::$name" ]]; then
+        echo "miri: replayed test recorded no cases: $name" >&2
+        exit 1
+    fi
+done
 
 cargo miri nextest run "${args[@]}" --no-fail-fast -E "$filter"

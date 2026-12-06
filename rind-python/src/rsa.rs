@@ -7,10 +7,9 @@ use rind::rsa;
 
 use crate::{Bytes, PublicKeyCell, Secret, algorithm, bytes, constants, error, submodule};
 
-/// An RSA modulus size for key generation, equal only to itself, never to
-/// an int, so its hash agrees with its equality.
-#[pyclass(frozen, eq, hash, from_py_object, module = "pyrind.rsa")]
-#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+/// An RSA modulus size for key generation.
+#[pyclass(frozen, eq, eq_int, from_py_object, module = "pyrind.rsa")]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum KeySize {
     #[pyo3(name = "RSA_2048")]
     Rsa2048,
@@ -47,13 +46,18 @@ algorithm!(
     VerificationAlgorithm(rsa::VerificationAlgorithm) as "pyrind.rsa"."VerificationAlgorithm" {}
 );
 
-/// An RSA public key of 1024 to 8192 bits, bound to no algorithm, whose
+/// An RSA public key with a modulus of 1017 to 8192 bits, bound to no
+/// algorithm, whose
 /// `bytes` are its PKCS#1 `RSAPublicKey`.
 #[pyclass(frozen, module = "pyrind.rsa")]
 pub(crate) struct PublicKey(Box<rsa::PublicKey>);
 
 #[pymethods]
 impl PublicKey {
+    fn __reduce__(&self) -> PyResult<()> {
+        Err(crate::pickle_error())
+    }
+
     /// Parses a PKCS#1 `RSAPublicKey`.
     #[new]
     fn new(der: Bytes<'_>) -> PyResult<Self> {
@@ -84,8 +88,8 @@ impl PublicKey {
     }
 
     /// Checks `signature` over `message` with `algorithm`; raises
-    /// `KeyRejected` if the modulus is below the algorithm's floor, before
-    /// reading the signature, and `BadSignature` if it does not verify.
+    /// `KeyRejected` if the modulus is below the algorithm's floor, which it
+    /// checks before verifying, and `BadSignature` if it does not verify.
     fn verify(
         &self,
         algorithm: &Bound<'_, VerificationAlgorithm>,
@@ -131,6 +135,10 @@ impl KeyPair {
 
 #[pymethods]
 impl KeyPair {
+    fn __reduce__(&self) -> PyResult<()> {
+        Err(crate::pickle_error())
+    }
+
     /// Generates a key pair of `size`, releasing the GIL: about 30
     /// milliseconds for 2048 bits, and seconds for the largest sizes.
     #[staticmethod]
@@ -202,6 +210,10 @@ impl DecryptingKey {
 
 #[pymethods]
 impl DecryptingKey {
+    fn __reduce__(&self) -> PyResult<()> {
+        Err(crate::pickle_error())
+    }
+
     /// Generates a key of `size` for `algorithm`, releasing the GIL: about
     /// 30 milliseconds for 2048 bits, and seconds for the largest sizes.
     #[staticmethod]
@@ -265,6 +277,10 @@ struct EncryptingKey(Box<rsa::EncryptingKey>);
 
 #[pymethods]
 impl EncryptingKey {
+    fn __reduce__(&self) -> PyResult<()> {
+        Err(crate::pickle_error())
+    }
+
     /// Parses a PKCS#1 `RSAPublicKey` for `algorithm`.
     #[new]
     fn new(algorithm: &Bound<'_, OaepAlgorithm>, der: Bytes<'_>) -> PyResult<Self> {

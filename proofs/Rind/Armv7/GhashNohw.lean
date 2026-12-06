@@ -76,6 +76,7 @@ def mul32Masked (a b : BitVec 32) : BitVec 64 :=
   (c0 &&& 0x1111111111111111#64) ||| (c1 &&& 0x2222222222222222#64) |||
     (c2 &&& 0x4444444444444444#64) ||| (c3 &&& 0x8888888888888888#64)
 
+set_option maxHeartbeats 1000000 in
 /-- No carry of the masked products reaches a bit `gcm_mul32_nohw` keeps: one
 term every four bits sums at most eight ones, below 16. -/
 theorem mul32_bv (a b : BitVec 32) : mul32Masked a b = clmul32 a b := by

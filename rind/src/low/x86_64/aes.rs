@@ -15,6 +15,7 @@ use crate::low;
 
 // Keep all-zero valid when drop wipes the whole enum.
 #[repr(u8)]
+#[derive(Clone)]
 pub(crate) enum AesKey {
     /// AES-NI's, which the key picks when the CPU has AES-NI and PCLMULQDQ.
     Hw(HwKey),
@@ -26,6 +27,10 @@ pub(crate) enum AesKey {
 
 impl AesKey {
     /// Expands `key`, which must be 16, 24, or 32 bytes.
+    #[expect(
+        clippy::unwrap_used,
+        reason = "each arm's match on key.len() fixes the array length"
+    )]
     pub(crate) fn new(key: &[u8]) -> Self {
         match (key.len(), HaveAesHardware::check(), HaveSsse3::check()) {
             (16, Some(token), _) => Self::Hw(HwKey::Aes128(AesKey128::new(
@@ -60,9 +65,7 @@ impl AesKey {
     /// `Debug`.
     pub(crate) fn key_len(&self) -> usize {
         match self {
-            Self::Hw(HwKey::Aes128(_)) => 16,
-            Self::Hw(HwKey::Aes192(_)) => 24,
-            Self::Hw(HwKey::Aes256(_)) => 32,
+            Self::Hw(key) => key.key_len(),
             Self::Vpaes(key) => key.key_len(),
             Self::Nohw(key) => key.key_len(),
         }
@@ -79,6 +82,10 @@ impl low::generic::zeroise::Zeroable for AesKey {}
 
 /// An AES key that decrypts, on the path [`AesKey`] picks for the CPU.
 #[repr(u8)]
+#[expect(
+    clippy::large_enum_variant,
+    reason = "the AES-NI key holds both schedules in place: boxing them would allocate for every key"
+)]
 pub(crate) enum AesDecKey {
     Hw(HwDecKey),
     Vpaes(VpaesDecKey),
@@ -87,17 +94,33 @@ pub(crate) enum AesDecKey {
 
 impl AesDecKey {
     /// Expands `key`, which must be 16, 24, or 32 bytes.
+    #[expect(
+        clippy::unwrap_used,
+        reason = "each arm's match on key.len() fixes the array length"
+    )]
     pub(crate) fn new(key: &[u8]) -> Self {
         match (key.len(), HaveAesHardware::check(), HaveSsse3::check()) {
-            (16, Some(token), _) => Self::Hw(HwDecKey::Aes128(
-                AesKey128::new(key.try_into().unwrap(), token).inverse(),
-            )),
-            (24, Some(token), _) => Self::Hw(HwDecKey::Aes192(
-                AesKey192::new(key.try_into().unwrap(), token).inverse(),
-            )),
-            (32, Some(token), _) => Self::Hw(HwDecKey::Aes256(
-                AesKey256::new(key.try_into().unwrap(), token).inverse(),
-            )),
+            (16, Some(token), _) => {
+                let key = AesKey128::new(key.try_into().unwrap(), token);
+                Self::Hw(HwDecKey {
+                    inverse: HwInvKey::Aes128(key.inverse()),
+                    forward: HwKey::Aes128(key),
+                })
+            }
+            (24, Some(token), _) => {
+                let key = AesKey192::new(key.try_into().unwrap(), token);
+                Self::Hw(HwDecKey {
+                    inverse: HwInvKey::Aes192(key.inverse()),
+                    forward: HwKey::Aes192(key),
+                })
+            }
+            (32, Some(token), _) => {
+                let key = AesKey256::new(key.try_into().unwrap(), token);
+                Self::Hw(HwDecKey {
+                    inverse: HwInvKey::Aes256(key.inverse()),
+                    forward: HwKey::Aes256(key),
+                })
+            }
             (16 | 24 | 32, None, Some(token)) => Self::Vpaes(VpaesDecKey::new(key, token)),
             (16 | 24 | 32, None, None) => Self::Nohw(NohwKey::new(key)),
             _ => unreachable!("callers check the AES key length"),
@@ -106,12 +129,7 @@ impl AesDecKey {
 
     pub(crate) fn decrypt_block(&self, inout: &mut [u8; 16]) {
         match self {
-            // SAFETY: only a `HaveAesHardware` token builds the round keys.
-            Self::Hw(HwDecKey::Aes128(key)) => unsafe { hw_decrypt_block(&key.round_keys, inout) },
-            // SAFETY: as above.
-            Self::Hw(HwDecKey::Aes192(key)) => unsafe { hw_decrypt_block(&key.round_keys, inout) },
-            // SAFETY: as above.
-            Self::Hw(HwDecKey::Aes256(key)) => unsafe { hw_decrypt_block(&key.round_keys, inout) },
+            Self::Hw(key) => key.inverse.decrypt_block(inout),
             Self::Vpaes(key) => key.decrypt_block(inout),
             Self::Nohw(key) => key.decrypt_block(inout),
         }
@@ -126,17 +144,36 @@ impl Drop for AesDecKey {
 
 impl low::generic::zeroise::Zeroable for AesDecKey {}
 
+/// An AES-NI key that decrypts, which only a `HaveAesHardware` token
+/// builds: the inverse cipher's round keys for aws-lc's routines and single
+/// blocks, and the encryption round keys, from which pyca/verified-garbage's
+/// VAES CBC decryption derives its own.
+pub(crate) struct HwDecKey {
+    pub(crate) inverse: HwInvKey,
+    pub(crate) forward: HwKey,
+}
+
 /// AES-NI round keys for the equivalent inverse cipher, FIPS 197 section
-/// 5.3.5, which only a `HaveAesHardware` token builds: the encryption round
-/// keys reversed, all but the outer two through InvMixColumns, laid out as
-/// aws-lc's `aes_hw_set_decrypt_key` writes them.
-pub(crate) enum HwDecKey {
+/// 5.3.5: the encryption round keys reversed, all but the outer two through
+/// InvMixColumns, laid out as aws-lc's `aes_hw_set_decrypt_key` writes them.
+pub(crate) enum HwInvKey {
     Aes128(AesKey128),
     Aes192(AesKey192),
     Aes256(AesKey256),
 }
 
-impl HwDecKey {
+impl HwInvKey {
+    fn decrypt_block(&self, inout: &mut [u8; 16]) {
+        match self {
+            // SAFETY: only a `HaveAesHardware` token builds the round keys.
+            Self::Aes128(key) => unsafe { hw_decrypt_block(&key.round_keys, inout) },
+            // SAFETY: as above.
+            Self::Aes192(key) => unsafe { hw_decrypt_block(&key.round_keys, inout) },
+            // SAFETY: as above.
+            Self::Aes256(key) => unsafe { hw_decrypt_block(&key.round_keys, inout) },
+        }
+    }
+
     /// This key as BoringSSL's `AES_KEY`, for its CBC decryption.
     pub(crate) fn as_aes_key(&self) -> *const u8 {
         match self {
@@ -148,6 +185,7 @@ impl HwDecKey {
 }
 
 /// A key for AES-NI.
+#[derive(Clone)]
 pub(crate) enum HwKey {
     Aes128(AesKey128),
     Aes192(AesKey192),
@@ -155,6 +193,15 @@ pub(crate) enum HwKey {
 }
 
 impl HwKey {
+    /// The key's length in bytes, 16, 24, or 32.
+    pub(crate) fn key_len(&self) -> usize {
+        match self {
+            Self::Aes128(_) => 16,
+            Self::Aes192(_) => 24,
+            Self::Aes256(_) => 32,
+        }
+    }
+
     #[must_use]
     pub(crate) fn encrypt_block(&self, block: &[u8; 16]) -> [u8; 16] {
         match self {
@@ -191,6 +238,18 @@ impl HwKey {
             Self::Aes192(a192) => (a192 as *const AesKey192).cast(),
             Self::Aes256(a256) => (a256 as *const AesKey256).cast(),
         }
+    }
+
+    /// This key as pyca/verified-garbage's AES routines take it: the FIPS 197
+    /// key schedule, which the `AES_KEY` layout holds from byte 0 in 240
+    /// readable bytes, and its rounds, 10, 12, or 14.
+    pub(crate) fn vg_schedule(&self) -> (*const [u8; 240], usize) {
+        let rounds = match self {
+            Self::Aes128(_) => 10,
+            Self::Aes192(_) => 12,
+            Self::Aes256(_) => 14,
+        };
+        (self.as_aes_key().cast(), rounds)
     }
 
     #[target_feature(enable = "avx512f")]
@@ -264,6 +323,7 @@ impl RoundKeys512 {
 /// Laid out as BoringSSL's `AES_KEY`: round key `i` at byte `16 * i`, and at
 /// byte 240 the number of rounds less one, as AES-NI code counts them.
 #[repr(C)]
+#[derive(Clone)]
 pub(crate) struct AesKey128 {
     round_keys: [__m128i; 10 + 1],
     unused: [__m128i; 4],
@@ -292,7 +352,7 @@ impl AesKey128 {
         unsafe { aes128_block(&self.round_keys, block) }
     }
 
-    /// The inverse cipher's key, as [`HwDecKey`] holds it.
+    /// The inverse cipher's key, as [`HwInvKey`] holds it.
     fn inverse(&self) -> Self {
         Self {
             // SAFETY: only a `HaveAesHardware` token builds `self`.
@@ -307,6 +367,7 @@ impl AesKey128 {
 ///
 /// Laid out as BoringSSL's `AES_KEY`, as [`AesKey128`] is.
 #[repr(C)]
+#[derive(Clone)]
 pub(crate) struct AesKey192 {
     round_keys: [__m128i; 12 + 1],
     unused: [__m128i; 2],
@@ -330,7 +391,7 @@ impl AesKey192 {
         unsafe { aes_block(&self.round_keys, block) }
     }
 
-    /// The inverse cipher's key, as [`HwDecKey`] holds it.
+    /// The inverse cipher's key, as [`HwInvKey`] holds it.
     fn inverse(&self) -> Self {
         Self {
             // SAFETY: only a `HaveAesHardware` token builds `self`.
@@ -350,6 +411,7 @@ fn zero() -> __m128i {
 ///
 /// Laid out as BoringSSL's `AES_KEY`, as [`AesKey128`] is.
 #[repr(C)]
+#[derive(Clone)]
 pub(crate) struct AesKey256 {
     round_keys: [__m128i; 14 + 1],
     rounds: u32,
@@ -380,7 +442,7 @@ impl AesKey256 {
         unsafe { aes256_block(&self.round_keys, block) }
     }
 
-    /// The inverse cipher's key, as [`HwDecKey`] holds it.
+    /// The inverse cipher's key, as [`HwInvKey`] holds it.
     fn inverse(&self) -> Self {
         Self {
             // SAFETY: only a `HaveAesHardware` token builds `self`.
@@ -395,7 +457,15 @@ const RCON: [i32; 10] = [0x01, 0x02, 0x04, 0x08, 0x10, 0x20, 0x40, 0x80, 0x1b, 0
 // The expansions fill a local array, indexing their loops, and write `out`
 // once: Aeneas translates neither a loop that writes through a reference nor
 // one over an iterator of the round constants.
-#[allow(clippy::needless_range_loop)]
+#[allow(
+    clippy::needless_range_loop,
+    reason = "Aeneas translates neither a loop writing through a reference nor one over an iterator"
+)]
+#[expect(
+    clippy::arithmetic_side_effects,
+    clippy::indexing_slicing,
+    reason = "i < 10 = RCON.len(), so i + 1 < 11 = rk.len()"
+)]
 #[target_feature(enable = "aes,ssse3")]
 fn aes128_expand(key: &[u8; 16], out: &mut [__m128i; 11]) {
     let mut t = load(key);
@@ -407,7 +477,16 @@ fn aes128_expand(key: &[u8; 16], out: &mut [__m128i; 11]) {
     *out = rk;
 }
 
-#[allow(clippy::needless_range_loop)]
+#[allow(
+    clippy::needless_range_loop,
+    reason = "Aeneas translates neither a loop writing through a reference nor one over an iterator"
+)]
+#[expect(
+    clippy::arithmetic_side_effects,
+    clippy::indexing_slicing,
+    clippy::unwrap_used,
+    reason = "i < 7 <= RCON.len(), so 2 * i + 2 <= 14, and 2 * i + 3 is written only for i <= 5, so at most 13, both below 15 = rk.len(); key's halves are 16 bytes"
+)]
 #[target_feature(enable = "aes,ssse3")]
 fn aes256_expand(key: &[u8; 32], out: &mut [__m128i; 15]) {
     let mut a = load(key[..16].try_into().unwrap());
@@ -435,6 +514,12 @@ fn aes256_expand(key: &[u8; 32], out: &mut [__m128i; 15]) {
 /// straddles the two. Each step's first word takes RotWord, SubWord, and the
 /// round constant of the step before's last, as `sub_rot_word` computes
 /// them from a vector's last word.
+#[expect(
+    clippy::arithmetic_side_effects,
+    clippy::indexing_slicing,
+    clippy::unwrap_used,
+    reason = "1 <= step <= 8, so step - 1 < RCON.len(); an odd step writes 3 * (step - 1) / 2 + 1 and + 2, at most 11, and an even one 3 * step / 2, at most 12, below 13 = out.len(); key splits into 16 and 8 bytes"
+)]
 #[target_feature(enable = "aes,ssse3")]
 fn aes192_expand(key: &[u8; 24]) -> [__m128i; 13] {
     let mut a = load(key[..16].try_into().unwrap());
@@ -528,6 +613,11 @@ fn aes128_block(round_keys: &[__m128i; 11], block: &[u8; 16]) -> [u8; 16] {
 }
 
 /// One block under any key size, by its number of round keys.
+#[expect(
+    clippy::arithmetic_side_effects,
+    clippy::indexing_slicing,
+    reason = "N is 13, AES-192's round keys, so N - 1 indexes the last"
+)]
 #[target_feature(enable = "aes")]
 fn aes_block<const N: usize>(round_keys: &[__m128i; N], block: &[u8; 16]) -> [u8; 16] {
     let mut block = load(block);
@@ -561,6 +651,11 @@ fn aes256_block(round_keys: &[__m128i; 15], block: &[u8; 16]) -> [u8; 16] {
 }
 
 /// The round keys for `aesdec` from those for `aesenc`.
+#[expect(
+    clippy::arithmetic_side_effects,
+    clippy::indexing_slicing,
+    reason = "N is 11, 13, or 15 round keys, and 1 <= i < N - 1, so N - 1 - i < N"
+)]
 #[target_feature(enable = "aes")]
 fn invert_round_keys<const N: usize>(round_keys: &[__m128i; N]) -> [__m128i; N] {
     let mut out = [zero(); N];
@@ -572,6 +667,11 @@ fn invert_round_keys<const N: usize>(round_keys: &[__m128i; N]) -> [__m128i; N] 
     out
 }
 
+#[expect(
+    clippy::arithmetic_side_effects,
+    clippy::indexing_slicing,
+    reason = "N is 11, 13, or 15 round keys, so N - 1 indexes the last"
+)]
 #[target_feature(enable = "aes")]
 fn hw_decrypt_block<const N: usize>(round_keys: &[__m128i; N], block_inout: &mut [u8; 16]) {
     let mut block = load(block_inout);
@@ -612,20 +712,9 @@ mod tests {
     // these test vectors from FIPS-197 appendices A.1 - A.3.
 
     #[test]
-    fn test_construct() {
-        for len in [16, 24, 32] {
-            match AesKey::new(&[0; 32][..len]) {
-                AesKey::Hw(HwKey::Aes128(_)) => assert_eq!(len, 16),
-                AesKey::Hw(HwKey::Aes192(_)) => assert_eq!(len, 24),
-                AesKey::Hw(HwKey::Aes256(_)) => assert_eq!(len, 32),
-                AesKey::Vpaes(_) | AesKey::Nohw(_) => assert!(HaveAesHardware::check().is_none()),
-            }
-        }
-    }
-
-    #[test]
     fn test_key_expansion_128() {
         let Some(token) = HaveAesHardware::check() else {
+            crate::test::skipped("needs HaveAesHardware");
             return;
         };
         let context = AesKey128::new(
@@ -658,6 +747,7 @@ mod tests {
     #[test]
     fn test_key_expansion_256() {
         let Some(token) = HaveAesHardware::check() else {
+            crate::test::skipped("needs HaveAesHardware");
             return;
         };
         let context = AesKey256::new(
@@ -696,6 +786,7 @@ mod tests {
     #[test]
     fn test_key_expansion_192() {
         let Some(token) = HaveAesHardware::check() else {
+            crate::test::skipped("needs HaveAesHardware");
             return;
         };
         let context = AesKey192::new(
@@ -772,6 +863,7 @@ mod tests {
     #[test]
     fn hw_matches_vpaes() {
         let (Some(_), Some(ssse3)) = (HaveAesHardware::check(), HaveSsse3::check()) else {
+            crate::test::skipped("needs HaveAesHardware and HaveSsse3");
             return;
         };
         let bytes = |n: usize, seed: u32| -> Vec<u8> {

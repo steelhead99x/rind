@@ -21,7 +21,9 @@ use libfuzzer_sys::{arbitrary, arbitrary::Arbitrary, fuzz_target};
 use rind::ecdsa::KeyPair as EcdsaKeyPair;
 use rind::ed25519::KeyPair as Ed25519KeyPair;
 use rind::rsa::KeyPair as RsaKeyPair;
-use rind::{Error, aead, agreement, cipher, digest, ecdsa, ed25519, hkdf, hmac, kem, pbkdf2, rsa};
+use rind::{
+    Error, aead, agreement, argon2, cipher, digest, ecdsa, ed25519, hkdf, hmac, kem, pbkdf2, rsa,
+};
 use rind_dart::*;
 
 mod edit;
@@ -40,6 +42,7 @@ fn code(error: Error) -> isize {
         Error::RngFailed => -5,
         Error::NotEqual => -6,
         Error::Unsupported => -8,
+        Error::OutOfMemory => -9,
         _ => -7,
     }
 }
@@ -158,7 +161,8 @@ fn twin<T>(result: Result<T, Error>) -> Result<T, isize> {
     result.map_err(code)
 }
 
-// The binding's algorithm ids, as `rind-dart/lib/src/ffi.dart` numbers them.
+// The binding's algorithm ids, as each Dart class's private `_id` in
+// `rind-dart/lib/src/` numbers them.
 
 fn aead_algorithm(id: u8) -> Option<&'static aead::Algorithm> {
     Some(match id {
@@ -290,8 +294,6 @@ fn rsa_verification_algorithm(id: u8) -> Option<&'static rsa::VerificationAlgori
     })
 }
 
-/// An ECDSA public key's verification algorithm, as
-/// `rind-dart/lib/src/ecdsa.dart` numbers them.
 fn ecdsa_verification_algorithm(id: u8) -> Option<&'static ecdsa::VerificationAlgorithm> {
     use ecdsa::verify::*;
     Some(match id {
@@ -311,16 +313,6 @@ fn ecdsa_verification_algorithm(id: u8) -> Option<&'static ecdsa::VerificationAl
     })
 }
 
-/// The binding's 0 for an algorithm's own encoding and 1 for a
-/// `SubjectPublicKeyInfo`; any other selector is `Misuse`.
-fn own_or_spki(selector: u8) -> Result<bool, isize> {
-    match selector {
-        0 => Ok(false),
-        1 => Ok(true),
-        _ => Err(MISUSE),
-    }
-}
-
 fn oaep_algorithm(id: u8) -> Option<&'static rsa::OaepAlgorithm> {
     Some(match id {
         0 => &rsa::OAEP_SHA256,
@@ -329,6 +321,39 @@ fn oaep_algorithm(id: u8) -> Option<&'static rsa::OaepAlgorithm> {
         100 => &rsa::legacy::OAEP_SHA1,
         _ => return None,
     })
+}
+
+/// What a public key export writes: `encoding` for `spki` 0, its
+/// `SubjectPublicKeyInfo` for 1, and `Misuse` for any other.
+fn public_export(
+    spki: u8,
+    encoding: &[u8],
+    to_spki: impl FnOnce() -> Vec<u8>,
+) -> Result<Vec<u8>, isize> {
+    match spki {
+        0 => Ok(encoding.to_vec()),
+        1 => Ok(to_spki()),
+        _ => Err(MISUSE),
+    }
+}
+
+/// An Argon2id cost, sub-minimum ones included.
+#[derive(Arbitrary, Debug)]
+struct Argon2Cost {
+    memory_kib: u16,
+    passes: u8,
+    lanes: u8,
+}
+
+impl Argon2Cost {
+    /// Kept small, so a derive takes at most 512 KiB and three passes.
+    fn bounded(&self) -> (u32, u32, u32) {
+        (
+            u32::from(self.memory_kib % 513),
+            u32::from(self.passes % 4),
+            u32::from(self.lanes % 9),
+        )
+    }
 }
 
 type Decapsulation = kem::DecapsulationKey<kem::MlKem768>;
@@ -493,6 +518,25 @@ enum Op {
         previous: Vec<u8>,
     },
 
+    Argon2ParamsCheck {
+        cost: Argon2Cost,
+    },
+    Argon2SecretNew {
+        password: Vec<u8>,
+    },
+    Argon2Derive {
+        secret: u8,
+        cost: Argon2Cost,
+        salt: Vec<u8>,
+        len: u16,
+    },
+    Argon2Verify {
+        secret: u8,
+        cost: Argon2Cost,
+        salt: Vec<u8>,
+        previous: Vec<u8>,
+    },
+
     AgreementPrivateKeyNew {
         algorithm: u8,
         source: u8,
@@ -563,30 +607,62 @@ enum Op {
         what: u8,
         cap: u16,
     },
-    /// `kind` 0 is ECDSA, 1 Ed25519, and 2 RSA, each with its own handles.
-    KeyPairPublicKey {
-        kind: u8,
+    EcdsaKeyPairPublicKey {
         pair: u8,
     },
-    PublicKeyNew {
-        kind: u8,
+    EcdsaPublicKeyNew {
         algorithm: u8,
+        source: u8,
+        bytes: Material,
+    },
+    EcdsaPublicKeyVerify {
+        key: u8,
+        message: Vec<u8>,
+        signature: Vec<u8>,
+    },
+    EcdsaPublicKeyExport {
+        key: u8,
+        spki: u8,
+        cap: u8,
+    },
+    Ed25519KeyPairPublicKey {
+        pair: u8,
+    },
+    Ed25519PublicKeyNew {
+        source: u8,
+        bytes: Material,
+    },
+    Ed25519PublicKeyVerify {
+        key: u8,
+        message: Vec<u8>,
+        signature: Vec<u8>,
+    },
+    Ed25519PublicKeyExport {
+        key: u8,
+        spki: u8,
+        cap: u8,
+    },
+    RsaKeyPairPublicKey {
+        pair: u8,
+    },
+    RsaPublicKeyNew {
         source: u8,
         bytes: Material,
         exponent: Vec<u8>,
     },
-    PublicKeyVerify {
-        kind: u8,
+    RsaPublicKeyVerify {
         key: u8,
         algorithm: u8,
         message: Vec<u8>,
         signature: Vec<u8>,
     },
-    PublicKeyExport {
-        kind: u8,
+    RsaPublicKeyExport {
         key: u8,
         spki: u8,
         cap: u16,
+    },
+    RsaPublicKeyModulusLen {
+        key: u8,
     },
 
     DecapsulationKeyGenerate {
@@ -674,6 +750,7 @@ struct State {
     salt: Slots<hkdf::Salt, hkdf::Salt>,
     prk: Slots<hkdf::Prk, hkdf::Prk>,
     pbkdf2: Slots<pbkdf2::Secret, pbkdf2::Secret>,
+    argon2: Slots<argon2::Secret, argon2::Secret>,
     agreement: Slots<agreement::PrivateKey, agreement::PrivateKey>,
     ecdsa: Slots<EcdsaKeyPair, (EcdsaKeyPair, u8)>,
     ed25519: Slots<Ed25519KeyPair, Ed25519KeyPair>,
@@ -702,6 +779,7 @@ fuzz_target!(|ops: Vec<Op>| {
         salt: Slots::new(rind_dart_hkdf_salt_free),
         prk: Slots::new(rind_dart_hkdf_prk_free),
         pbkdf2: Slots::new(rind_dart_pbkdf2_secret_free),
+        argon2: Slots::new(rind_dart_argon2_secret_free),
         agreement: Slots::new(rind_dart_agreement_private_key_free),
         ecdsa: Slots::new(rind_dart_ecdsa_key_pair_free),
         ed25519: Slots::new(rind_dart_ed25519_key_pair_free),
@@ -1286,6 +1364,75 @@ unsafe fn run(s: &mut State, op: &Op) {
             assert_eq!(got, want);
         }
 
+        Op::Argon2ParamsCheck { cost } => {
+            let (memory_kib, passes, lanes) = cost.bounded();
+            let want = status(&argon2::Params::new(memory_kib, passes, lanes), 0);
+            assert_eq!(
+                rind_dart_argon2_params_check(memory_kib, passes, lanes),
+                want
+            );
+        }
+        Op::Argon2SecretNew { password } => {
+            let twin = Ok(argon2::Secret::new(password));
+            create(&mut s.argon2, twin, |out| {
+                rind_dart_argon2_secret_new(input(password), password.len(), out)
+            });
+        }
+        Op::Argon2Derive {
+            secret,
+            cost,
+            salt,
+            len,
+        } => {
+            let Some(&(handle, ref twin)) = s.argon2.get(*secret) else {
+                return;
+            };
+            let (memory_kib, passes, lanes) = cost.bounded();
+            let len = usize::from(*len % 1024);
+            let mut expected = vec![0; len];
+            let want = argon2::Params::new(memory_kib, passes, lanes)
+                .and_then(|params| twin.derive(params, salt, &mut expected));
+            let mut out = vec![0; len];
+            let got = rind_dart_argon2_derive(
+                handle,
+                memory_kib,
+                passes,
+                lanes,
+                input(salt),
+                salt.len(),
+                output(&mut out),
+                out.len(),
+            );
+            assert_eq!(got, status(&want, len as isize));
+            assert_eq!(out, expected);
+        }
+        Op::Argon2Verify {
+            secret,
+            cost,
+            salt,
+            previous,
+        } => {
+            let Some(&(handle, ref twin)) = s.argon2.get(*secret) else {
+                return;
+            };
+            let (memory_kib, passes, lanes) = cost.bounded();
+            let previous = &previous[..previous.len().min(1024)];
+            let want = argon2::Params::new(memory_kib, passes, lanes)
+                .and_then(|params| twin.verify(params, salt, previous));
+            let want = status(&want, 0);
+            let got = rind_dart_argon2_verify(
+                handle,
+                memory_kib,
+                passes,
+                lanes,
+                input(salt),
+                salt.len(),
+                input(previous),
+                previous.len(),
+            );
+            assert_eq!(got, want);
+        }
+
         Op::AgreementPrivateKeyNew {
             algorithm,
             source,
@@ -1373,18 +1520,14 @@ unsafe fn run(s: &mut State, op: &Op) {
             use agreement::PublicKey;
             let bytes = bytes.bytes();
             let expected = agreement_algorithm(*algorithm).ok_or(MISUSE).and_then(|a| {
-                let from_spki = own_or_spki(*spki)?;
-                let as_spki = own_or_spki(*export)?;
-                let key = if from_spki {
-                    PublicKey::from_spki(a, &bytes)
-                } else {
-                    PublicKey::new(a, &bytes)
+                let key = match spki {
+                    0 => PublicKey::new(a, &bytes),
+                    _ => PublicKey::from_spki(a, &bytes),
                 }
                 .map_err(code)?;
-                Ok(if as_spki {
-                    key.to_spki().as_ref().to_vec()
-                } else {
-                    key.as_ref().to_vec()
+                Ok(match export {
+                    0 => key.as_ref().to_vec(),
+                    _ => key.to_spki().as_ref().to_vec(),
                 })
             });
             let mut out = vec![0; usize::from(*cap)];
@@ -1629,225 +1772,208 @@ unsafe fn run(s: &mut State, op: &Op) {
             );
             check_write(got, &out, expected);
         }
-        Op::KeyPairPublicKey { kind, pair } => match kind {
-            0 => {
-                let Some(&(handle, (ref twin, _))) = s.ecdsa.get(*pair) else {
-                    return;
-                };
-                create(&mut s.ecdsa_public, Ok(twin.public_key().clone()), |out| {
-                    rind_dart_ecdsa_key_pair_public_key(handle, out)
-                });
-            }
-            1 => {
-                let Some(&(handle, ref twin)) = s.ed25519.get(*pair) else {
-                    return;
-                };
-                create(
-                    &mut s.ed25519_public,
-                    Ok(twin.public_key().clone()),
-                    |out| rind_dart_ed25519_key_pair_public_key(handle, out),
-                );
-            }
-            _ => {
-                let Some(&(handle, ref twin)) = s.rsa.get(*pair) else {
-                    return;
-                };
-                create(&mut s.rsa_public, Ok(twin.public_key().clone()), |out| {
-                    rind_dart_rsa_key_pair_public_key(handle, out)
-                });
-            }
-        },
-        Op::PublicKeyNew {
-            kind,
+        Op::EcdsaKeyPairPublicKey { pair } => {
+            let Some(&(handle, (ref twin, _))) = s.ecdsa.get(*pair) else {
+                return;
+            };
+            let twin = Ok(twin.public_key().clone());
+            create(&mut s.ecdsa_public, twin, |out| {
+                rind_dart_ecdsa_key_pair_public_key(handle, out)
+            });
+        }
+        Op::EcdsaPublicKeyNew {
             algorithm,
+            source,
+            bytes,
+        } => {
+            use ecdsa::PublicKey;
+            let bytes = bytes.bytes();
+            let twin = match (ecdsa_verification_algorithm(*algorithm), source) {
+                (Some(a), 0) => twin(PublicKey::new(a, &bytes)),
+                (Some(a), 1) => twin(PublicKey::from_spki(a, &bytes)),
+                _ => Err(MISUSE),
+            };
+            create(&mut s.ecdsa_public, twin, |out| {
+                rind_dart_ecdsa_public_key_new(
+                    u32::from(*algorithm),
+                    u32::from(*source),
+                    input(&bytes),
+                    bytes.len(),
+                    out,
+                )
+            });
+        }
+        Op::EcdsaPublicKeyVerify {
+            key,
+            message,
+            signature,
+        } => {
+            let Some(&(handle, ref twin)) = s.ecdsa_public.get(*key) else {
+                return;
+            };
+            let expected = status(&twin.verify(message, signature), 0);
+            let got = rind_dart_ecdsa_public_key_verify(
+                handle,
+                input(message),
+                message.len(),
+                input(signature),
+                signature.len(),
+            );
+            assert_eq!(got, expected);
+        }
+        Op::EcdsaPublicKeyExport { key, spki, cap } => {
+            let Some(&(handle, ref twin)) = s.ecdsa_public.get(*key) else {
+                return;
+            };
+            let expected = public_export(*spki, twin.as_ref(), || twin.to_spki().as_ref().to_vec());
+            let mut out = vec![0; usize::from(*cap)];
+            let got = rind_dart_ecdsa_public_key_export(
+                handle,
+                u32::from(*spki),
+                output(&mut out),
+                out.len(),
+            );
+            check_write(got, &out, expected);
+        }
+        Op::Ed25519KeyPairPublicKey { pair } => {
+            let Some(&(handle, ref twin)) = s.ed25519.get(*pair) else {
+                return;
+            };
+            let twin = Ok(twin.public_key().clone());
+            create(&mut s.ed25519_public, twin, |out| {
+                rind_dart_ed25519_key_pair_public_key(handle, out)
+            });
+        }
+        Op::Ed25519PublicKeyNew { source, bytes } => {
+            use ed25519::PublicKey;
+            let bytes = bytes.bytes();
+            let twin = match source {
+                0 => twin(PublicKey::new(&bytes)),
+                1 => twin(PublicKey::from_spki(&bytes)),
+                _ => Err(MISUSE),
+            };
+            create(&mut s.ed25519_public, twin, |out| {
+                rind_dart_ed25519_public_key_new(
+                    u32::from(*source),
+                    input(&bytes),
+                    bytes.len(),
+                    out,
+                )
+            });
+        }
+        Op::Ed25519PublicKeyVerify {
+            key,
+            message,
+            signature,
+        } => {
+            let Some(&(handle, ref twin)) = s.ed25519_public.get(*key) else {
+                return;
+            };
+            let expected = status(&twin.verify(message, signature), 0);
+            let got = rind_dart_ed25519_public_key_verify(
+                handle,
+                input(message),
+                message.len(),
+                input(signature),
+                signature.len(),
+            );
+            assert_eq!(got, expected);
+        }
+        Op::Ed25519PublicKeyExport { key, spki, cap } => {
+            let Some(&(handle, ref twin)) = s.ed25519_public.get(*key) else {
+                return;
+            };
+            let expected = public_export(*spki, twin.as_ref(), || twin.to_spki().as_ref().to_vec());
+            let mut out = vec![0; usize::from(*cap)];
+            let got = rind_dart_ed25519_public_key_export(
+                handle,
+                u32::from(*spki),
+                output(&mut out),
+                out.len(),
+            );
+            check_write(got, &out, expected);
+        }
+        Op::RsaKeyPairPublicKey { pair } => {
+            let Some(&(handle, ref twin)) = s.rsa.get(*pair) else {
+                return;
+            };
+            let twin = Ok(twin.public_key().clone());
+            create(&mut s.rsa_public, twin, |out| {
+                rind_dart_rsa_key_pair_public_key(handle, out)
+            });
+        }
+        Op::RsaPublicKeyNew {
             source,
             bytes,
             exponent,
         } => {
+            use rsa::PublicKey;
             let bytes = bytes.bytes();
-            match kind {
-                0 => {
-                    let twin = ecdsa_verification_algorithm(*algorithm)
-                        .ok_or(MISUSE)
-                        .and_then(|a| {
-                            if own_or_spki(*source)? {
-                                twin(ecdsa::PublicKey::from_spki(a, &bytes))
-                            } else {
-                                twin(ecdsa::PublicKey::new(a, &bytes))
-                            }
-                        });
-                    create(&mut s.ecdsa_public, twin, |out| {
-                        rind_dart_ecdsa_public_key_new(
-                            u32::from(*algorithm),
-                            u32::from(*source),
-                            input(&bytes),
-                            bytes.len(),
-                            out,
-                        )
-                    });
-                }
-                1 => {
-                    let twin = own_or_spki(*source).and_then(|spki| {
-                        if spki {
-                            twin(ed25519::PublicKey::from_spki(&bytes))
-                        } else {
-                            twin(ed25519::PublicKey::new(&bytes))
-                        }
-                    });
-                    create(&mut s.ed25519_public, twin, |out| {
-                        rind_dart_ed25519_public_key_new(
-                            u32::from(*source),
-                            input(&bytes),
-                            bytes.len(),
-                            out,
-                        )
-                    });
-                }
-                _ => {
-                    let twin = match source {
-                        0 => twin(rsa::PublicKey::new(&bytes)),
-                        1 => twin(rsa::PublicKey::from_spki(&bytes)),
-                        2 => twin(rsa::PublicKey::from_components(&rsa::PublicKeyComponents {
-                            n: &bytes[..],
-                            e: &exponent[..],
-                        })),
-                        _ => Err(MISUSE),
-                    };
-                    create(&mut s.rsa_public, twin, |out| {
-                        rind_dart_rsa_public_key_new(
-                            u32::from(*source),
-                            input(&bytes),
-                            bytes.len(),
-                            input(exponent),
-                            exponent.len(),
-                            out,
-                        )
-                    });
-                }
-            }
+            let twin = match source {
+                0 => twin(PublicKey::new(&bytes)),
+                1 => twin(PublicKey::from_spki(&bytes)),
+                2 => twin(PublicKey::from_components(&rsa::PublicKeyComponents {
+                    n: &bytes[..],
+                    e: &exponent[..],
+                })),
+                _ => Err(MISUSE),
+            };
+            create(&mut s.rsa_public, twin, |out| {
+                rind_dart_rsa_public_key_new(
+                    u32::from(*source),
+                    input(&bytes),
+                    bytes.len(),
+                    input(exponent),
+                    exponent.len(),
+                    out,
+                )
+            });
         }
-        Op::PublicKeyVerify {
-            kind,
+        Op::RsaPublicKeyVerify {
             key,
             algorithm,
             message,
             signature,
         } => {
-            let (got, expected) = match kind {
-                0 => {
-                    let Some(&(handle, ref twin)) = s.ecdsa_public.get(*key) else {
-                        return;
-                    };
-                    let got = rind_dart_ecdsa_public_key_verify(
-                        handle,
-                        input(message),
-                        message.len(),
-                        input(signature),
-                        signature.len(),
-                    );
-                    (got, status(&twin.verify(message, signature), 0))
-                }
-                1 => {
-                    let Some(&(handle, ref twin)) = s.ed25519_public.get(*key) else {
-                        return;
-                    };
-                    let got = rind_dart_ed25519_public_key_verify(
-                        handle,
-                        input(message),
-                        message.len(),
-                        input(signature),
-                        signature.len(),
-                    );
-                    (got, status(&twin.verify(message, signature), 0))
-                }
-                _ => {
-                    let Some(&(handle, ref twin)) = s.rsa_public.get(*key) else {
-                        return;
-                    };
-                    let got = rind_dart_rsa_public_key_verify(
-                        handle,
-                        u32::from(*algorithm),
-                        input(message),
-                        message.len(),
-                        input(signature),
-                        signature.len(),
-                    );
-                    let expected = match rsa_verification_algorithm(*algorithm) {
-                        None => MISUSE,
-                        Some(a) => status(&twin.verify(a, message, signature), 0),
-                    };
-                    (got, expected)
-                }
+            let Some(&(handle, ref twin)) = s.rsa_public.get(*key) else {
+                return;
             };
+            let expected = match rsa_verification_algorithm(*algorithm) {
+                None => MISUSE,
+                Some(a) => status(&twin.verify(a, message, signature), 0),
+            };
+            let got = rind_dart_rsa_public_key_verify(
+                handle,
+                u32::from(*algorithm),
+                input(message),
+                message.len(),
+                input(signature),
+                signature.len(),
+            );
             assert_eq!(got, expected);
         }
-        Op::PublicKeyExport {
-            kind,
-            key,
-            spki,
-            cap,
-        } => {
-            let mut out = vec![0; usize::from(*cap)];
-            let (got, expected) = match kind {
-                0 => {
-                    let Some(&(handle, ref twin)) = s.ecdsa_public.get(*key) else {
-                        return;
-                    };
-                    let got = rind_dart_ecdsa_public_key_export(
-                        handle,
-                        u32::from(*spki),
-                        output(&mut out),
-                        out.len(),
-                    );
-                    let expected = own_or_spki(*spki).map(|spki| {
-                        if spki {
-                            twin.to_spki().as_ref().to_vec()
-                        } else {
-                            twin.as_ref().to_vec()
-                        }
-                    });
-                    (got, expected)
-                }
-                1 => {
-                    let Some(&(handle, ref twin)) = s.ed25519_public.get(*key) else {
-                        return;
-                    };
-                    let got = rind_dart_ed25519_public_key_export(
-                        handle,
-                        u32::from(*spki),
-                        output(&mut out),
-                        out.len(),
-                    );
-                    let expected = own_or_spki(*spki).map(|spki| {
-                        if spki {
-                            twin.to_spki().as_ref().to_vec()
-                        } else {
-                            twin.as_ref().to_vec()
-                        }
-                    });
-                    (got, expected)
-                }
-                _ => {
-                    let Some(&(handle, ref twin)) = s.rsa_public.get(*key) else {
-                        return;
-                    };
-                    let got = rind_dart_rsa_public_key_export(
-                        handle,
-                        u32::from(*spki),
-                        output(&mut out),
-                        out.len(),
-                    );
-                    let expected = own_or_spki(*spki).map(|spki| {
-                        if spki {
-                            twin.to_spki().as_ref().to_vec()
-                        } else {
-                            twin.as_ref().to_vec()
-                        }
-                    });
-                    (got, expected)
-                }
+        Op::RsaPublicKeyExport { key, spki, cap } => {
+            let Some(&(handle, ref twin)) = s.rsa_public.get(*key) else {
+                return;
             };
+            let expected = public_export(*spki, twin.as_ref(), || twin.to_spki().as_ref().to_vec());
+            let mut out = vec![0; usize::from(*cap)];
+            let got = rind_dart_rsa_public_key_export(
+                handle,
+                u32::from(*spki),
+                output(&mut out),
+                out.len(),
+            );
             check_write(got, &out, expected);
+        }
+        Op::RsaPublicKeyModulusLen { key } => {
+            let Some(&(handle, ref twin)) = s.rsa_public.get(*key) else {
+                return;
+            };
+            assert_eq!(
+                rind_dart_rsa_public_key_modulus_len(handle),
+                twin.modulus_len() as isize
+            );
         }
 
         Op::DecapsulationKeyGenerate { algorithm } => {
@@ -2137,13 +2263,7 @@ unsafe fn run(s: &mut State, op: &Op) {
             let Some(&(handle, (ref twin, _))) = s.encrypting.get(*key) else {
                 return;
             };
-            let expected = own_or_spki(*spki).map(|spki| {
-                if spki {
-                    twin.to_spki().as_ref().to_vec()
-                } else {
-                    twin.as_ref().to_vec()
-                }
-            });
+            let expected = public_export(*spki, twin.as_ref(), || twin.to_spki().as_ref().to_vec());
             let mut out = vec![0; usize::from(*cap)];
             let got = rind_dart_encrypting_key_export(
                 handle,

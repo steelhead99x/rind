@@ -1,5 +1,10 @@
 // generated source. do not edit.
-#![allow(non_upper_case_globals, unused_macros, unused_imports)]
+#![allow(
+    non_upper_case_globals,
+    unused_macros,
+    unused_imports,
+    reason = "generated from assembly: constants keep their assembly names, and a routine uses only some of the shared macros"
+)]
 use crate::low::macros::*;
 
 // Copyright (c) 2024 The mlkem-native project authors
@@ -52,7 +57,7 @@ use crate::low::macros::*;
 /// needed to provide the 256 entries for the output.
 #[inline(never)]
 pub(crate) fn mlkem_rej_uniform_vartime(
-    r: &mut [i16; 256],
+    r: &mut crate::low::generic::mlkem::MlkemPoly,
     input: &[u8],
     table: &[i8; 4096],
 ) -> u64 {
@@ -229,7 +234,7 @@ pub(crate) fn mlkem_rej_uniform_vartime(
 
         Q!(Label!("Lmlkem_rej_uniform_return", 7) ":"),
         Q!("    add             " "sp, sp, # (576 + 0)"),
-        inout("x0") r.as_mut_ptr() => ret,
+        inout("x0") r.0.as_mut_ptr() => ret,
         inout("x1") input.as_ptr() => _,
         inout("x2") input.len() => _,
         inout("x3") table.as_ptr() => _,
@@ -275,7 +280,7 @@ pub(crate) fn mlkem_rej_uniform_vartime(
 fn abi() {
     crate::low::abi::call!(
         mlkem_rej_uniform_vartime,
-        &mut crate::low::abi::Aligned([0; 256]).0,
+        &mut crate::low::generic::mlkem::MlkemPoly([0; 256]),
         &[0x55; 168],
         &super::mlkem::MLKEM_REJ_UNIFORM_TABLE
     );

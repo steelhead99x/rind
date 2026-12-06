@@ -4,7 +4,7 @@
 # Usage: sh/changed.sh [--merge-base] [BASE]
 #
 # --merge-base prints the resolved merge-base commit instead.
-# BASE: the argument, then $GITHUB_BASE_REF, then the open PR's base,
+# BASE: the argument, then the open PR's base,
 # then an upstream named main or release, then origin/main.
 # For an unpublished or offline stack, pass its base explicitly: an arbitrary
 # upstream cannot distinguish a stacked base from a differently named PR head.
@@ -19,9 +19,6 @@ base=${1:-}
 
 cd "$(git rev-parse --show-toplevel)"
 
-if [[ -z "$base" && -n "${GITHUB_BASE_REF:-}" ]]; then
-    base="origin/$GITHUB_BASE_REF"
-fi
 if [[ -z "$base" ]]; then
     upstream=$(git rev-parse --abbrev-ref '@{upstream}' 2>/dev/null || true)
     upstream_head=${upstream#*/}

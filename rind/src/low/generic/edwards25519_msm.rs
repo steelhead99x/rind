@@ -1,16 +1,21 @@
 // SPDX-License-Identifier: Apache-2.0 OR ISC OR MIT-0
 
-//! Ed25519 verification's `[b]B + [s0]P0 + [s1]P1` over s2n-bignum's point
-//! routines, for scalars `s0` and `s1` of about 128 bits.
+//! Public multi-scalar multiplication over s2n-bignum's point routines:
+//! `[b]B + [s0]P0 + [s1]P1`, which Ed25519 verification runs with `s0` and
+//! `s1` of about 128 bits and public sums of one or two terms with full-width
+//! ones, and `edwards25519_sum`, any number of products, for scalars below
+//! 2^255.
 //!
-//! Straus's method over width-5 non-adjacent forms of `s0` and `s1`, with
-//! tables of each point's odd multiples, and width-8 forms of `b`'s two
-//! 128-bit halves, with static tables of `B`'s and `[2^128]B`'s, so the
-//! loop runs as many doublings as the longest scalar has bits.
+//! Both are Straus's method over width-5 non-adjacent forms, with tables of
+//! each point's odd multiples. The first also reads width-8 forms of `b`'s two
+//! 128-bit halves, with static tables of `B`'s and `[2^128]B`'s, so its loop
+//! runs as many doublings as the longest scalar has bits.
 //!
 //! Every input is public, so this runs in variable time. Each point
 //! routine is HOL Light-proven in s2n-bignum, and `proofs/`'s
 //! `Rind.X86_64.Ed25519Msm` proves this composition over them.
+
+use alloc::vec::Vec;
 
 use crate::low::{
     bignum_neg_p25519, edwards25519_epadd, edwards25519_epdouble, edwards25519_pdouble, public_naf,
@@ -19,6 +24,11 @@ use crate::low::{
 /// Computes `res := [base]B + [scalars[0]]points[0] + [scalars[1]]points[1]`
 /// as reduced projective `(X, Y, Z)`, from points in reduced extended
 /// coordinates `(X, Y, Z, T)`, for scalars below 2^255.
+#[expect(
+    clippy::indexing_slicing,
+    clippy::arithmetic_side_effects,
+    reason = "i starts at top(&nafs) <= 257 and is decremented only while positive, so it indexes each 257-digit form"
+)]
 pub(crate) fn edwards25519_msm(
     res: &mut [u64; 12],
     base: &[u64; 4],
@@ -51,6 +61,77 @@ pub(crate) fn edwards25519_msm(
     res.copy_from_slice(projective(&acc));
 }
 
+/// Straus's sum of public arbitrary-point products, with one doubling per
+/// digit column. After each column the accumulator represents all the signed
+/// prefixes read so far, including the torsion components of the points.
+pub(crate) fn edwards25519_sum(terms: &[([u64; 16], [u64; 4])]) -> [u64; 16] {
+    let mut columns = 0;
+    let mut tables = Vec::new();
+    for (point, scalar) in terms {
+        let mut digits = [0; 257];
+        scalar_naf(scalar, &mut digits);
+        let top = form_top(&digits);
+        columns = wider(columns, top);
+        if top != 0 {
+            tables.push((digits, term_table(point, &digits, top)));
+        }
+    }
+    sum_columns(&tables, columns)
+}
+
+fn wider(a: usize, b: usize) -> usize {
+    if a < b { b } else { a }
+}
+
+/// The odd multiples of `point` that a form with `top` digits reads: a unit
+/// scalar reads only the point itself.
+fn term_table(point: &[u64; 16], digits: &[i8; 257], top: usize) -> [[u64; 16]; 8] {
+    if top == 1 && digits[0] == 1 {
+        [*point; 8]
+    } else {
+        odd_multiples(point)
+    }
+}
+
+/// One past the highest nonzero digit of `digits`, or zero for none.
+#[expect(
+    clippy::indexing_slicing,
+    clippy::arithmetic_side_effects,
+    reason = "i < 257, the form's length"
+)]
+fn form_top(digits: &[i8; 257]) -> usize {
+    for i in (0..257).rev() {
+        if digits[i] != 0 {
+            return i + 1;
+        }
+    }
+    0
+}
+
+type Term = ([i8; 257], [[u64; 16]; 8]);
+
+/// Scan the public digit columns from the highest nonzero position.
+fn sum_columns(tables: &[Term], columns: usize) -> [u64; 16] {
+    let mut acc = IDENTITY;
+    for i in (0..columns).rev() {
+        let previous = acc;
+        edwards25519_epdouble(&mut acc, projective(&previous));
+        acc = add_column(acc, tables, i);
+    }
+    acc
+}
+
+#[expect(
+    clippy::indexing_slicing,
+    reason = "the column comes from a 257-digit form"
+)]
+fn add_column(mut acc: [u64; 16], terms: &[Term], i: usize) -> [u64; 16] {
+    for (digits, table) in terms {
+        add_digit(&mut acc, table, digits[i]);
+    }
+    acc
+}
+
 /// The width-8 non-adjacent forms of `base`'s two 128-bit halves and the
 /// width-5 forms of `scalars`.
 ///
@@ -69,6 +150,11 @@ pub(crate) fn non_adjacent_forms(base: &[u64; 4], scalars: &[[u64; 4]; 2]) -> [[
 
 /// Writes the width-5 form of `k` over its words up to the highest nonzero.
 #[inline(always)]
+#[expect(
+    clippy::indexing_slicing,
+    clippy::arithmetic_side_effects,
+    reason = "words is 1 to 4, so k[..words] fits k and 64 * words + 1 <= 257 digits"
+)]
 fn scalar_naf(k: &[u64; 4], digits: &mut [i8; 257]) {
     let words = if k[3] != 0 {
         4
@@ -85,6 +171,11 @@ fn scalar_naf(k: &[u64; 4], digits: &mut [i8; 257]) {
 /// One past the highest nonzero digit of any form, where the loop starts,
 /// since doubling the identity leaves it.
 #[inline(always)]
+#[expect(
+    clippy::indexing_slicing,
+    clippy::arithmetic_side_effects,
+    reason = "i < 257, the length of each form"
+)]
 pub(crate) fn top(nafs: &[[i8; 257]; 4]) -> usize {
     for i in (0..257).rev() {
         if nafs[0][i] != 0 || nafs[1][i] != 0 || nafs[2][i] != 0 || nafs[3][i] != 0 {
@@ -100,6 +191,10 @@ const IDENTITY: [u64; 16] = [0, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0];
 /// Adds `[digit]P` to `acc`, for `table` the odd multiples of `P` and a
 /// digit zero or odd and below twice the table's length in magnitude.
 #[inline(always)]
+#[expect(
+    clippy::indexing_slicing,
+    reason = "callers pass a digit odd and below twice the table's length in magnitude, so |digit| / 2 indexes it"
+)]
 fn add_digit(acc: &mut [u64; 16], table: &[[u64; 16]], digit: i8) {
     if digit != 0 {
         let entry = &table[usize::from(digit.unsigned_abs() / 2)];
@@ -113,6 +208,11 @@ fn add_digit(acc: &mut [u64; 16], table: &[[u64; 16]], digit: i8) {
 }
 
 /// `[P, 3P, 5P, ..., 15P]`, the odd multiples a width-5 form's digits take.
+#[expect(
+    clippy::indexing_slicing,
+    clippy::arithmetic_side_effects,
+    reason = "1 <= i < 8, the table's length"
+)]
 fn odd_multiples(point: &[u64; 16]) -> [[u64; 16]; 8] {
     let mut double = [0; 16];
     edwards25519_epdouble(&mut double, projective(point));
@@ -125,6 +225,10 @@ fn odd_multiples(point: &[u64; 16]) -> [[u64; 16]; 8] {
 }
 
 /// `-(x, y) = (-x, y)`, so `X` and `T` change sign.
+#[expect(
+    clippy::unwrap_used,
+    reason = "a 16-word point's first and last four words are 4-word arrays"
+)]
 fn neg(point: &[u64; 16]) -> [u64; 16] {
     let mut x = [0; 4];
     bignum_neg_p25519(&mut x, point[..4].try_into().unwrap());
@@ -137,6 +241,10 @@ fn neg(point: &[u64; 16]) -> [u64; 16] {
 }
 
 /// `(X, Y, Z)`.
+#[expect(
+    clippy::unwrap_used,
+    reason = "a 16-word point's first 12 words are a 12-word array"
+)]
 fn projective(point: &[u64; 16]) -> &[u64; 12] {
     point[..12].try_into().unwrap()
 }

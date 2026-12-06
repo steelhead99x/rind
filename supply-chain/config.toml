@@ -28,6 +28,10 @@ dev-criteria = []
 criteria = []
 dev-criteria = []
 
+[policy.rind-aead]
+criteria = []
+dev-criteria = []
+
 [policy.rind-aws-lc-rs]
 audit-as-crates-io = false
 criteria = []
@@ -42,6 +46,10 @@ criteria = []
 dev-criteria = []
 
 [policy.rind-dart]
+criteria = []
+dev-criteria = []
+
+[policy.rind-digest]
 criteria = []
 dev-criteria = []
 
@@ -67,12 +75,17 @@ audit-as-crates-io = false
 criteria = []
 dev-criteria = []
 
+[policy.rind-kem]
+criteria = []
+dev-criteria = []
+
 [policy.rind-object-store]
 audit-as-crates-io = false
 criteria = []
 dev-criteria = []
 
 [policy.rind-openmls]
+audit-as-crates-io = false
 criteria = []
 dev-criteria = []
 
@@ -90,6 +103,7 @@ criteria = []
 dev-criteria = []
 
 [policy.rind-rcgen]
+audit-as-crates-io = false
 criteria = []
 dev-criteria = []
 
@@ -100,6 +114,10 @@ dev-criteria = []
 
 [policy.rind-rustls]
 audit-as-crates-io = false
+criteria = []
+dev-criteria = []
+
+[policy.rind-signature]
 criteria = []
 dev-criteria = []
 
@@ -115,6 +133,36 @@ dev-criteria = []
 [policy.spec-tests]
 criteria = []
 dev-criteria = []
+
+[policy.swole]
+audit-as-crates-io = false
+
+[policy.swole-macros]
+audit-as-crates-io = false
+
+[policy.verified-garbage]
+audit-as-crates-io = false
+
+[policy.verified-garbage-asm-aarch64]
+audit-as-crates-io = false
+
+[policy.verified-garbage-asm-arm]
+audit-as-crates-io = false
+
+[policy.verified-garbage-asm-powerpc64le]
+audit-as-crates-io = false
+
+[policy.verified-garbage-asm-riscv64]
+audit-as-crates-io = false
+
+[policy.verified-garbage-asm-x86]
+audit-as-crates-io = false
+
+[policy.verified-garbage-asm-x86_64]
+audit-as-crates-io = false
+
+[policy.verified-garbage-cpu]
+audit-as-crates-io = false
 
 [policy.wasm-fixture]
 criteria = []
@@ -209,7 +257,11 @@ version = "0.2.191"
 criteria = "safe-to-deploy"
 
 [[exemptions.libcrux-hacl-rs]]
-version = "0.0.6"
+version = "0.0.7"
+criteria = "safe-to-deploy"
+
+[[exemptions.libcrux-hacl-rs]]
+version = "0.0.7"
 criteria = "safe-to-deploy"
 
 [[exemptions.libcrux-macros]]
@@ -217,7 +269,11 @@ version = "0.0.4"
 criteria = "safe-to-deploy"
 
 [[exemptions.libcrux-poly1305]]
-version = "0.0.7"
+version = "0.0.8"
+criteria = "safe-to-deploy"
+
+[[exemptions.libcrux-poly1305]]
+version = "0.0.8"
 criteria = "safe-to-deploy"
 
 [[exemptions.libloading]]

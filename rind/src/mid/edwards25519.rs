@@ -7,8 +7,11 @@
 //! Each field and point routine is HOL Light-proven in s2n-bignum. What this
 //! module composes from them (the ladder, the square root of a ratio, the
 //! inversion, and the signed recoding) is rind's own, covered by tests only.
-//! On x86_64 CPUs with AVX2 but without ADX the multiplication instead runs a
-//! port of curve25519-dalek's AVX2 formulas, which nothing proves.
+//! On x86_64 CPUs with AVX2 but without ADX, and on Zen 3, the multiplication
+//! instead runs a port of curve25519-dalek's AVX2 formulas, which nothing
+//! proves.
+
+use alloc::vec::Vec;
 
 use crate::error::Error;
 use crate::low;
@@ -195,6 +198,12 @@ impl Point {
     }
 
     /// `(X, Y, Z, T)`.
+    #[expect(
+        clippy::arithmetic_side_effects,
+        clippy::indexing_slicing,
+        clippy::unwrap_used,
+        reason = "i < 4, so each slice is 4 of the 16 limbs"
+    )]
     pub(crate) fn coordinates(&self) -> [Fe; 4] {
         let c = |i: usize| Fe(self.0[4 * i..4 * i + 4].try_into().unwrap());
         [c(0), c(1), c(2), c(3)]
@@ -205,6 +214,10 @@ impl Point {
     /// set.
     ///
     /// Only public encodings are decoded: whether one decodes is public.
+    #[expect(
+        clippy::unwrap_used,
+        reason = "0..4 and 4..8 are 4-limb slices of the 8-limb point"
+    )]
     pub(crate) fn from_bytes(bytes: &[u8; 32]) -> Option<Self> {
         let mut xy = [0u64; 8];
         if !low::edwards25519_decode(&mut xy, bytes) {
@@ -243,7 +256,74 @@ impl Point {
         r
     }
 
+    /// Variable-time sum of a public base scalar and two public point products.
+    #[expect(
+        clippy::indexing_slicing,
+        clippy::arithmetic_side_effects,
+        reason = "three coordinates of four limbs fit the twelve-limb output"
+    )]
+    fn public_msm(base: &Scalar, terms: [(&Self, &Scalar); 2]) -> Self {
+        let [(p, s), (q, t)] = terms;
+        let mut xyz = [0; 12];
+        low::edwards25519_msm(&mut xyz, &base.0, &[s.0, t.0], &[p.0, q.0]);
+        let [x, y, z] = core::array::from_fn(|i| Fe(core::array::from_fn(|j| xyz[i * 4 + j])));
+        // (XZ, YZ, Z², XY) represents the same point and restores T without inversion.
+        Self::from_coordinates(&x.mul(&z), &y.mul(&z), &z.square(), &x.mul(&y))
+    }
+
+    /// Variable-time generator-plus-point sum for public inputs.
+    pub(crate) fn public_mul_base_add(&self, g: &Scalar, p: &Scalar) -> Self {
+        Self::public_msm(g, [(self, p), (&Self::IDENTITY, &Scalar([0; 4]))])
+    }
+
+    /// Variable-time sum of public point products, or the identity for no terms.
+    ///
+    /// The paired routine measured faster for one or two terms, and shared
+    /// doublings for more. On x86_64 CPUs where `HaveAvx2::check_ed25519_verify`
+    /// picks it, the paired routine is dalek's AVX2 port, which
+    /// `quest/m4/verified/ed25519-avx2-verify.md` plans to prove; the proofs
+    /// cover s2n-bignum's.
+    pub(crate) fn public_mul_sum<'a>(
+        terms: impl IntoIterator<Item = (&'a Self, &'a Scalar)>,
+    ) -> Self {
+        let mut terms = terms.into_iter();
+        let Some(first) = terms.next() else {
+            return Self::IDENTITY;
+        };
+        let zero = Scalar([0; 4]);
+        let Some(second) = terms.next() else {
+            return Self::public_msm(&zero, [first, (&Self::IDENTITY, &zero)]);
+        };
+        let Some(third) = terms.next() else {
+            return Self::public_msm(&zero, [first, second]);
+        };
+        let mut terms = [first, second, third]
+            .into_iter()
+            .chain(terms)
+            .map(|(point, scalar)| (point.0, scalar.0))
+            .peekable();
+        // Passes of at most `SUM_PASS` terms, each carrying the last one's sum
+        // as a term of scalar one, bound the scratch whatever the batch.
+        let size = terms.size_hint().0.min(super::SUM_PASS);
+        let mut pass = Vec::with_capacity(size.saturating_add(1));
+        let mut sum = None;
+        loop {
+            pass.clear();
+            pass.extend(sum.map(|point| (point, [1, 0, 0, 0])));
+            pass.extend(terms.by_ref().take(super::SUM_PASS));
+            let total = low::edwards25519_sum(&pass);
+            if terms.peek().is_none() {
+                return Self(total);
+            }
+            sum = Some(total);
+        }
+    }
+
     /// `[scalar]B`, for the curve's base point `B`.
+    #[expect(
+        clippy::unwrap_used,
+        reason = "0..4 and 4..8 are 4-limb slices of the 8-limb point"
+    )]
     pub(crate) fn mul_base(scalar: &Scalar) -> Self {
         let mut affine = [0u64; 8];
         low::edwards25519_scalarmulbase(&mut affine, &scalar.0);
@@ -279,13 +359,17 @@ impl Point {
     }
 
     /// `(X, Y, Z)`.
+    #[expect(
+        clippy::unwrap_used,
+        reason = "the first 12 of the 16 limbs convert to [u64; 12]"
+    )]
     fn projective(&self) -> &[u64; 12] {
         self.0[..12].try_into().unwrap()
     }
 
-    /// `[scalar]self`, in constant time: on x86_64 CPUs with AVX2 but without
-    /// ADX, curve25519-dalek's AVX2 formulas, which measured faster there (and
-    /// slower with ADX), and elsewhere `mul_s2n_bignum`.
+    /// `[scalar]self`, in constant time: curve25519-dalek's AVX2 formulas
+    /// where they measured faster (`low::edwards25519_mul_avx2`), and
+    /// elsewhere `mul_s2n_bignum`.
     pub(crate) fn mul(&self, scalar: &Scalar) -> Self {
         #[cfg(rind_backend = "x86_64")]
         if let Some(r) = low::edwards25519_mul_avx2(&scalar.signed_radix_16(), &self.0) {
@@ -302,6 +386,11 @@ impl Point {
     /// negated for a negative digit. It does the work of s2n-bignum's
     /// `edwards25519_scalarmuldouble` without the base point's half, and
     /// stays in extended coordinates, so ristretto255 never inverts `Z`.
+    #[expect(
+        clippy::arithmetic_side_effects,
+        clippy::indexing_slicing,
+        reason = "i is in 2..9, the table length, so i / 2 and i - 1 are earlier entries"
+    )]
     fn mul_s2n_bignum(&self, scalar: &Scalar) -> Self {
         let mut table = [Self::IDENTITY.0; 9];
         table[1] = self.0;
@@ -337,14 +426,19 @@ impl Point {
             // arithmetic rather than a branch.
             let hit = core::hint::black_box((i as u64 ^ magnitude).wrapping_sub(1) >> 63);
             let mask = hit.wrapping_neg();
-            for (out, word) in p.iter_mut().zip(row) {
-                *out |= word & mask;
-            }
+            merge_row(&mut p, row, mask);
         }
 
         // -(x, y) = (-x, y), so `X` and `T` change sign.
         let [x, y, z, t] = Self(p).coordinates();
         Self::from_coordinates(&x.negate_if(negative), &y, &z, &t.negate_if(negative))
+    }
+}
+
+#[inline(always)]
+fn merge_row(point: &mut [u64; 16], row: &[u64; 16], mask: u64) {
+    for (out, word) in point.iter_mut().zip(row) {
+        *out |= word & mask;
     }
 }
 
@@ -388,7 +482,10 @@ impl Scalar {
 
     /// `self * other mod L`.
     // Only tests multiply scalars alone until FROST does.
-    #[cfg_attr(not(test), allow(dead_code))]
+    #[cfg_attr(
+        not(test),
+        allow(dead_code, reason = "only the tests multiply two scalars")
+    )]
     pub(crate) fn mul(&self, other: &Self) -> Self {
         self.mul_add(other, &Self([0; 4]))
     }
@@ -433,7 +530,7 @@ impl Scalar {
         for _ in 0..64 {
             let mut bytes = [0u8; 64];
             SystemRandom.fill(&mut bytes)?;
-            low::ct::secret_slice(&bytes);
+            low::ct::secret_slice(&mut bytes);
             let scalar = Self::from_uniform_bytes(&bytes);
             if !low::ct::into_public(scalar.is_zero()) {
                 return Ok(scalar);
@@ -447,6 +544,11 @@ impl Scalar {
     ///
     /// Each digit takes the low nibble's carry into the next, so the top
     /// digit, under `L < 2^253`, ends at most 2.
+    #[expect(
+        clippy::arithmetic_side_effects,
+        clippy::indexing_slicing,
+        reason = "i < 32 bytes gives digits 2 * i + 1 < 64, and the carry loop's i < 63 keeps i + 1 < 64"
+    )]
     fn signed_radix_16(&self) -> [i8; 64] {
         let bytes = self.to_bytes();
         let mut digits = [0i8; 64];
@@ -559,13 +661,12 @@ mod tests {
         for p in &points {
             for s in &scalars {
                 assert_eq!(p.mul(s).to_bytes(), p.mul_s2n_bignum(s).to_bytes());
-                // `mul` runs s2n-bignum's on a CPU with ADX, so run AVX2's too.
+                // `mul` may run s2n-bignum's, so run AVX2's too.
                 #[cfg(rind_backend = "x86_64")]
                 {
                     // The digits and the point are secret to ctgrind, which
-                    // then checks AVX2's multiplication on a runner with ADX,
-                    // where `mul` runs s2n-bignum's; the product is
-                    // declassified, as a public key is.
+                    // so checks AVX2's multiplication on any runner with AVX2;
+                    // the product is declassified, as a public key is.
                     let digits = low::ct::into_secret(s.signed_radix_16());
                     let point = low::ct::into_secret(p.0);
                     if let Some(r) = low::edwards25519_mul_avx2_any(&digits, &point) {

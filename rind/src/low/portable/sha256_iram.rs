@@ -6,25 +6,16 @@
 
 //! SHA-256 compression in internal RAM on ESP-IDF Xtensa.
 //!
-//! The portable backend otherwise runs `generic::sha256` from flash. It
-//! was measured here against HACL*'s unrolled `sha256_update`, which the
-//! backend ran then: about 12 KiB, most of an ESP32-S3's 16 KiB flash
-//! instruction cache. This is FIPS 180-4
-//! §4.1.2's functions and §6.2.2's schedule and rounds. The first sixteen
-//! rounds load the block. One sixteen-round schedule body then runs three
-//! times, for rounds 16..64. Returning the working variables in rotated
-//! order keeps the loop edge from moving them. A fully rolled 64-round
-//! loop was slower than HACL* in IRAM on an ESP32-S3. This 16-round body,
-//! at `3aaa3c6a`, takes about 0.76× that HACL*-in-IRAM time on a Seeed
-//! XIAO ESP32-S3 (80 MHz flash, three runs), and about 0.65–0.74× main
-//! from 1200 B to 16 KB. In that sha2 image the block symbol is 4,412
-//! bytes, `.iram0.text` is 4,516 bytes above main, and the hold-style
-//! heap is 282,856 bytes against main's 287,464. A standalone object
-//! probe of the same tree reported a 4,256-byte block and 4,357 bytes of
-//! IRAM sections; that probe is not the firmware image. HMAC and HKDF
-//! were not in that pass. Host tests take the Rust fallbacks below, not
-//! this asm, and so does the Lean proof, `proofs/Rind/Mcu/Sha256Iram.lean`,
-//! which trusts each asm block to compute what its fallback does.
+//! The portable backend otherwise runs `generic::sha256` from flash. This
+//! is FIPS 180-4 §4.1.2's functions and §6.2.2's schedule and rounds. The
+//! first sixteen rounds load the block. One sixteen-round schedule body then
+//! runs three times, for rounds 16..64. Returning the working variables in
+//! rotated order keeps the loop edge from moving them. A fully rolled
+//! 64-round loop was slower than HACL* in IRAM on an ESP32-S3; this
+//! 16-round body takes about 0.76× that time on an ESP32-S3. Host tests
+//! take the Rust fallbacks below, not this asm, and so does the Lean proof,
+//! `proofs/Rind/Mcu/Sha256Iram.lean`, which trusts each asm block to compute
+//! what its fallback does.
 //!
 //! LLVM's Xtensa backend expands `rotate_right` into a shift pair and an
 //! `or`. `ssai` plus `src` is the two-instruction rotate, and each rotate
@@ -247,6 +238,10 @@ fn message_word<const BYTE: usize>(block: &[u8; 64]) -> u32 {
 
 #[cfg(not(target_arch = "xtensa"))]
 #[inline(always)]
+#[expect(
+    clippy::indexing_slicing,
+    reason = "callers pass BYTE < 64, so BYTE / 4 indexes the block's 16 words"
+)]
 fn message_word<const BYTE: usize>(block: &[u8; 64]) -> u32 {
     let (words, _) = block.as_chunks::<4>();
     u32::from_be_bytes(words[BYTE / 4])
@@ -268,6 +263,10 @@ impl Window {
     }
 
     #[inline(always)]
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "callers pass constant slots below 16"
+    )]
     fn set(&mut self, slot: usize, w: u32) {
         self.0[slot].write(w);
     }
@@ -278,6 +277,10 @@ impl Window {
     ///
     /// `slot` has been written.
     #[inline(always)]
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "callers pass constant slots below 16"
+    )]
     unsafe fn get(&self, slot: usize) -> u32 {
         // SAFETY: the caller's promise.
         unsafe { self.0[slot].assume_init() }
@@ -287,6 +290,10 @@ impl Window {
 // `W[t] = σ1(W[t-2]) + W[t-7] + σ0(W[t-15]) + W[t-16]`, `SLOT = t mod 16`.
 // The slot is the round number, not the message.
 #[inline(always)]
+#[expect(
+    clippy::arithmetic_side_effects,
+    reason = "SLOT is below 16, so SLOT + 14 does not overflow"
+)]
 fn schedule<const SLOT: usize>(w: &mut Window) -> u32 {
     // SAFETY: the message rounds write every slot before the first call.
     // `SLOT` is `0..16`. A slot already written in this group is the new
@@ -338,6 +345,7 @@ macro_rules! schedule_rounds {
     all(target_arch = "xtensa", target_os = "espidf"),
     unsafe(link_section = ".iram1.rind_sha256_compress_block")
 )]
+#[expect(clippy::arithmetic_side_effects, reason = "n counts three trips")]
 fn sha256_compress_block(state: &mut [u32; 8], block: &[u8; 64]) {
     let mut a = state[0];
     let mut b = state[1];
@@ -434,6 +442,7 @@ impl<'a> Blocks<'a> {
     all(target_arch = "xtensa", target_os = "espidf"),
     unsafe(link_section = ".iram1.rind_sha256_nblocks")
 )]
+#[expect(clippy::arithmetic_side_effects, reason = "n < whole before each step")]
 pub(super) fn sha256_update_nblocks(st: &mut [u32; 8], blocks: &[u8]) {
     // The length is public.
     let mut cursor = Blocks::new(blocks);

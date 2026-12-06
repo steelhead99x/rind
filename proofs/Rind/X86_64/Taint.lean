@@ -6,12 +6,13 @@ open VG VG.X86_64 Rind.X86_64
 # A constant-time check for programs in rind's x86_64 model
 
 `check` follows a program of rind's extension of VG's x86_64 model
-(`RindIsa/X86_64.lean`) through which general-purpose registers, and whether
-CF and ZF, SF, and OF, hold the same values in any two runs that start out
-agreeing on a set of them and on some statics' addresses (`Agree`). It
-fails at a memory access whose address, or a branch whose condition, it
-cannot show is the same in both runs, at a loop whose invariant it does not
-find within its fuel, and at any instruction it does not know. It treats
+(`RindIsa/X86_64.lean`) through which general-purpose and opmask registers,
+and whether CF and ZF, SF, and OF, hold the same values in any two runs that
+start out agreeing on a set of them and on some statics' addresses
+(`Agree`). It fails at a memory access whose address or mask, or a branch
+whose condition, it cannot show is the same in both runs, at a loop whose
+invariant it does not find within its fuel, and at any instruction it does
+not know. It treats
 every vector register and every byte of memory as different in the two
 runs, so a value loaded from memory is too. CF stands apart from the other
 three because `dec` and `inc` keep it: a count's `dec` then `jg` after a
@@ -36,12 +37,17 @@ def idx : Reg → Nat
 theorem idx_inj {r r' : Reg} (h : idx r = idx r') : r = r' := by
   cases r <;> cases r' <;> simp_all [idx]
 
+theorem KReg.idx_inj {k k' : KReg} (h : k.idx = k'.idx) : k = k' := by
+  cases k <;> cases k' <;> first | rfl | exact absurd h (by decide)
+
 /-- What two runs are known to agree on: the general-purpose registers whose
-bits `regs` sets, by `idx`, CF if `cf`, and ZF, SF, and OF if `zso`. -/
+bits `regs` sets, by `idx`, CF if `cf`, ZF, SF, and OF if `zso`, and the
+opmask registers whose bits `ks` sets, by `KReg.idx`. -/
 structure Taint where
   regs : Nat
   cf : Bool
   zso : Bool
+  ks : Nat
   deriving DecidableEq, Repr
 
 namespace Taint
@@ -56,12 +62,19 @@ def set (a : Taint) (r : Reg) (b : Bool) : Taint :=
 /-- `a`, agreeing on CF if `c` and on ZF, SF, and OF if `z`. -/
 def flags (a : Taint) (c z : Bool) : Taint := { a with cf := c, zso := z }
 
+/-- Whether the runs agree on opmask register `k`. -/
+def kpub (a : Taint) (k : KReg) : Bool := a.ks.testBit k.idx
+
+/-- `a`, agreeing on `k` if `b` and not otherwise. -/
+def setK (a : Taint) (k : KReg) (b : Bool) : Taint :=
+  if a.kpub k = b then a else { a with ks := a.ks ^^^ 2 ^ k.idx }
+
 /-- What both `a` and `b` agree on. -/
-def meet (a b : Taint) : Taint := ⟨a.regs &&& b.regs, a.cf && b.cf, a.zso && b.zso⟩
+def meet (a b : Taint) : Taint := ⟨a.regs &&& b.regs, a.cf && b.cf, a.zso && b.zso, a.ks &&& b.ks⟩
 
 /-- Whether `b` agrees on all `a` does. -/
 def le (a b : Taint) : Bool :=
-  (a.regs &&& b.regs == a.regs) && (!a.cf || b.cf) && (!a.zso || b.zso)
+  (a.regs &&& b.regs == a.regs) && (!a.cf || b.cf) && (!a.zso || b.zso) && (a.ks &&& b.ks == a.ks)
 
 theorem pub_set (a : Taint) (r r' : Reg) (b : Bool) :
     (a.set r b).pub r' = if r' = r then b else a.pub r' := by
@@ -82,48 +95,86 @@ theorem pub_set (a : Taint) (r r' : Reg) (b : Bool) :
 
 @[simp] theorem pub_flags (a : Taint) (c z : Bool) (r : Reg) : (a.flags c z).pub r = a.pub r := rfl
 
+@[simp] theorem ks_set (a : Taint) (r : Reg) (b : Bool) : (a.set r b).ks = a.ks := by
+  unfold set; split <;> rfl
+
+@[simp] theorem ks_flags (a : Taint) (c z : Bool) : (a.flags c z).ks = a.ks := rfl
+
+theorem kpub_setK (a : Taint) (k k' : KReg) (b : Bool) :
+    (a.setK k b).kpub k' = if k' = k then b else a.kpub k' := by
+  unfold setK
+  split
+  · split <;> simp_all
+  · simp only [kpub, Nat.testBit_xor, Nat.testBit_two_pow]
+    split
+    · subst k'; cases b <;> simp_all [kpub]
+    · have : k.idx ≠ k'.idx := fun h => by simp_all [KReg.idx_inj h]
+      simp [this]
+
+@[simp] theorem pub_setK (a : Taint) (k : KReg) (b : Bool) (r : Reg) : (a.setK k b).pub r = a.pub r := by
+  unfold setK; split <;> rfl
+
+@[simp] theorem cf_setK (a : Taint) (k : KReg) (b : Bool) : (a.setK k b).cf = a.cf := by
+  unfold setK; split <;> rfl
+
+@[simp] theorem zso_setK (a : Taint) (k : KReg) (b : Bool) : (a.setK k b).zso = a.zso := by
+  unfold setK; split <;> rfl
+
 theorem pub_le {a b : Taint} (h : a.le b = true) {r : Reg} (hr : a.pub r = true) : b.pub r = true := by
   simp only [le, Bool.and_eq_true, beq_iff_eq] at h
-  have := congrArg (·.testBit (idx r)) h.1.1
+  have := congrArg (·.testBit (idx r)) h.1.1.1
   simp only [Nat.testBit_and] at this
   simp only [pub] at hr ⊢
   simp_all
 
 theorem cf_le {a b : Taint} (h : a.le b = true) (hf : a.cf = true) : b.cf = true := by
   simp only [le, Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true'] at h
-  rcases h.1.2 with h | h <;> simp_all
+  rcases h.1.1.2 with h | h <;> simp_all
 
 theorem zso_le {a b : Taint} (h : a.le b = true) (hf : a.zso = true) : b.zso = true := by
   simp only [le, Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true'] at h
-  rcases h.2 with h | h <;> simp_all
+  rcases h.1.2 with h | h <;> simp_all
+
+theorem kpub_le {a b : Taint} (h : a.le b = true) {k : KReg} (hk : a.kpub k = true) : b.kpub k = true := by
+  simp only [le, Bool.and_eq_true, beq_iff_eq] at h
+  have := congrArg (·.testBit k.idx) h.2
+  simp only [Nat.testBit_and] at this
+  simp only [kpub] at hk ⊢
+  simp_all
 
 theorem le_refl (a : Taint) : a.le a = true := by
-  simp only [le, Nat.and_self, beq_self_eq_true, Bool.true_and]
+  simp only [le, Nat.and_self, beq_self_eq_true, Bool.true_and, Bool.and_true]
   cases a.cf <;> cases a.zso <;> rfl
 
 theorem meet_le_left (a b : Taint) : (a.meet b).le a = true := by
   simp only [le, meet, Bool.and_eq_true, beq_iff_eq, Bool.or_eq_true, Bool.not_eq_true']
-  refine ⟨⟨Nat.eq_of_testBit_eq fun i => ?_, ?_⟩, ?_⟩
+  refine ⟨⟨⟨Nat.eq_of_testBit_eq fun i => ?_, ?_⟩, ?_⟩, Nat.eq_of_testBit_eq fun i => ?_⟩
   · simp only [Nat.testBit_and]; cases a.regs.testBit i <;> simp
   · cases a.cf <;> simp
   · cases a.zso <;> simp
+  · simp only [Nat.testBit_and]; cases a.ks.testBit i <;> simp
 
 theorem meet_le_right (a b : Taint) : (a.meet b).le b = true := by
   simp only [le, meet, Bool.and_eq_true, beq_iff_eq, Bool.or_eq_true, Bool.not_eq_true']
-  refine ⟨⟨Nat.eq_of_testBit_eq fun i => ?_, ?_⟩, ?_⟩
+  refine ⟨⟨⟨Nat.eq_of_testBit_eq fun i => ?_, ?_⟩, ?_⟩, Nat.eq_of_testBit_eq fun i => ?_⟩
   · simp only [Nat.testBit_and]; cases a.regs.testBit i <;> cases b.regs.testBit i <;> simp
   · cases a.cf <;> cases b.cf <;> simp
   · cases a.zso <;> cases b.zso <;> simp
+  · simp only [Nat.testBit_and]; cases a.ks.testBit i <;> cases b.ks.testBit i <;> simp
 
 theorem le_trans {a b c : Taint} (h₁ : a.le b = true) (h₂ : b.le c = true) : a.le c = true := by
   simp only [le, Bool.and_eq_true, beq_iff_eq, Bool.or_eq_true, Bool.not_eq_true'] at h₁ h₂ ⊢
-  refine ⟨⟨Nat.eq_of_testBit_eq fun i => ?_, ?_⟩, ?_⟩
-  · have e₁ := congrArg (·.testBit i) h₁.1.1
-    have e₂ := congrArg (·.testBit i) h₂.1.1
+  refine ⟨⟨⟨Nat.eq_of_testBit_eq fun i => ?_, ?_⟩, ?_⟩, Nat.eq_of_testBit_eq fun i => ?_⟩
+  · have e₁ := congrArg (·.testBit i) h₁.1.1.1
+    have e₂ := congrArg (·.testBit i) h₂.1.1.1
     simp only [Nat.testBit_and] at e₁ e₂ ⊢
     cases ha : a.regs.testBit i <;> cases hb : b.regs.testBit i <;> simp_all
+  · rcases h₁.1.1.2 with h | h <;> rcases h₂.1.1.2 with h' | h' <;> simp_all
   · rcases h₁.1.2 with h | h <;> rcases h₂.1.2 with h' | h' <;> simp_all
-  · rcases h₁.2 with h | h <;> rcases h₂.2 with h' | h' <;> simp_all
+  · have e₁ := congrArg (·.testBit i) h₁.2
+    have e₂ := congrArg (·.testBit i) h₂.2
+    simp only [Nat.testBit_and] at e₁ e₂ ⊢
+    cases ha : a.ks.testBit i <;> cases hb : b.ks.testBit i <;> simp_all
 
 theorem set_self {a : Taint} {r : Reg} {b : Bool} (h : a.pub r = b) : a.set r b = a := by
   simp [set, h]
@@ -166,7 +217,13 @@ def AgreeV (names : List String) (a : Taint) (g₁ g₂ : VG.X86_64.State) : Pro
 /-- Two states of rind's model agree on what `a` names and the addresses of
 the statics `names`. -/
 def Agree (names : List String) (a : Taint) (s₁ s₂ : Rind.X86_64.State) : Prop :=
-  AgreeV names a s₁.vg s₂.vg
+  AgreeV names a s₁.vg s₂.vg ∧ ∀ k, a.kpub k = true → s₁.k k = s₂.k k
+
+/-- States agree as `a` says if their VG parts do and `a` names no opmask
+register. -/
+theorem Agree.of_agreeV {names : List String} {a : Taint} {s₁ s₂ : Rind.X86_64.State}
+    (h : AgreeV names a s₁.vg s₂.vg) (hk : a.ks = 0) : Agree names a s₁ s₂ :=
+  ⟨h, fun k hk' => by simp [Taint.kpub, hk] at hk'⟩
 
 /-- `g'` keeps `g`'s general-purpose registers, flags, and statics: it
 differs at most in vector registers and memory. -/
@@ -222,6 +279,31 @@ theorem same_store256 {g g' : VG.X86_64.State} {a : Addr} {v : BitVec 256}
   simp only [VG.X86_64.State.store256] at h
   split at h <;> simp only [Option.some.injEq, reduceCtorEq] at h
   subst h; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
+
+theorem same_store512 {g g' : VG.X86_64.State} {a : Addr} {v : BitVec 512}
+    (h : g.store512 a v = some g') : Same g g' := by
+  simp only [VG.X86_64.State.store512] at h
+  split at h <;> simp only [Option.some.injEq, reduceCtorEq] at h
+  subst h; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
+
+theorem same_storeMasked512B {g g' : VG.X86_64.State} {a : Addr} {k : BitVec 64} {v : BitVec 512}
+    (h : g.storeMasked512B a k v = some g') : Same g g' := by
+  simp only [VG.X86_64.State.storeMasked512B] at h
+  split at h <;> simp only [Option.some.injEq, reduceCtorEq] at h
+  subst h; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
+
+theorem same_zop (g : VG.X86_64.State) (o : ZOp) : Same g (o.exec g) := by
+  cases o <;> exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
+
+theorem same_setVz (g : VG.X86_64.State) (r : VReg) (l0 l1 l2 l3 : BitVec 128) :
+    Same g (g.setVz r l0 l1 l2 l3) := by
+  cases r <;> exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
+
+theorem same_setZv (g : VG.X86_64.State) (r : VReg) (v : BitVec 512) : Same g (setZv g r v) :=
+  same_setVz _ _ _ _ _ _
+
+theorem same_zvop (g : VG.X86_64.State) (o : ZVOp) : Same g (o.exec g) := by
+  cases o <;> exact same_setVz _ _ _ _ _ _
 
 /-- `moveSp` moves `rsp` to `v` and changes no other register, flag, or
 static. -/
@@ -372,7 +454,16 @@ theorem setReg_pub (h : AgreeV names a g₁ g₂) {d : Reg} (hd : a.pub d = true
   have := h.setReg d (b := true) fun _ => hv
   rwa [Taint.set_self hd] at this
 
+/-- What the runs agree on of an opmask register is no part of `AgreeV`. -/
+theorem setK (h : AgreeV names a g₁ g₂) {k : KReg} {b : Bool} : AgreeV names (a.setK k b) g₁ g₂ :=
+  ⟨fun r hr => h.1 r (by simpa using hr), fun hf => h.2.1 (by simpa using hf),
+    fun hf => h.2.2.1 (by simpa using hf), h.2.2.2⟩
+
 end AgreeV
+
+theorem Agree.mono {names : List String} {a b : Taint} {s₁ s₂ : Rind.X86_64.State}
+    (h : Agree names b s₁ s₂) (hab : a.le b = true) : Agree names a s₁ s₂ :=
+  ⟨h.1.mono hab, fun k hk => h.2 k (Taint.kpub_le hab hk)⟩
 
 /-! ## The check -/
 
@@ -422,9 +513,10 @@ def vgStep (names : List String) : VG.X86_64.Instr → Taint → Option Taint
   | .movzx8 d m, a => if memPub a m then some (a.set d false) else none
   | .movqR d _, a => some (a.set d false)
   | .leaSym d n, a => some (a.set d (names.contains n))
-  | .xop _, a | .vop _, a => some a
+  | .xop _, a | .vop _, a | .zop _, a => some a
   | .movdquLoad _ m, a | .movdquStore m _, a | .vmovdquLoad _ _ m, a | .vmovdquStore _ m _, a
-  | .vbroadcasti128 _ m, a | .vbinLoad _ _ _ _ m, a => if memPub a m then some a else none
+  | .vbroadcasti128 _ m, a | .vbinLoad _ _ _ _ m, a | .vbroadcasti32x4 _ m, a
+  | .vbroadcasti32x4H _ m, a => if memPub a m then some a else none
   | _, _ => none
 
 /-- What an instruction leaves the runs agreeing on, from `a`; `none` if
@@ -436,17 +528,25 @@ def step (names : List String) : Rind.X86_64.Instr → Taint → Option Taint
   | .aluRsp _ _, a => some (a.flags (a.pub .rsp) (a.pub .rsp))
   | .lea d m, a => some (a.set d (memPub a m))
   | .leaSym d m, a => some (a.set d (names.contains m.name))
+  | .neg d, a => some ((a.flags (a.pub d) (a.pub d)).set d (a.pub d))
   | .dec d, a | .inc d, a => some (a.flags a.cf (a.pub d))
   | .shrd d r _, a =>
     let p := a.pub d && a.pub r
     some ((a.flags p p).set d p)
   | .cmov c d r, a => some (a.set d (a.pub d && a.pub r && condPub a c))
   | .movdqaLoad _ m, a | .movdqaStore m _, a | .vmovdqaStore _ m _, a | .pinsrb _ m _, a
-  | .pextrb m _ _, a => if memPub a m then some a else none
+  | .pextrb m _ _, a | .prefetcht0 m, a | .vmovdqu8Store m _, a | .zbinLoad _ _ _ m, a
+  | .vmovdqu8Load _ m, a => if memPub a m then some a else none
+  | .vmovdqu8LoadZ _ k m, a | .vmovdqu8StoreK m k _, a =>
+    if memPub a m && a.kpub k then some a else none
   | .xload _ _ m, a | .vmovdqaLoad _ _ m, a => if memPubR names a m then some a else none
   | .vbinSym _ _ _ _ m, a => if names.contains m.name then some a else none
   | .pextrq d _ _, a => some (a.set d false)
-  | .align _, a => some a
+  | .kmovq k r, a => some (a.setK k (a.pub r))
+  | .bzhi d r n, a =>
+    let p := a.pub r && a.pub n
+    some ((a.flags p p).set d p)
+  | .rip .., a | .align _, a | .zv _, a | .vmovdqu8MovZ .., a | .vpxordX .., a => some a
   | _, _ => none
 
 /-- A loop invariant: from `inv`, meet it with what the body `f` leaves
@@ -752,6 +852,22 @@ theorem vg_sound {a' : Taint} {j : VG.X86_64.Instr} {g₁' g₂' : VG.X86_64.Sta
     cases l <;> simp only [VG.X86_64.exec, Option.map_eq_some_iff] at h₁ h₂ <;>
       obtain ⟨v₁, -, rfl⟩ := h₁ <;> obtain ⟨v₂, -, rfl⟩ := h₂ <;>
       exact hA.same (same_setV _ _ _ _ _) (same_setV _ _ _ _ _)
+  case zop o =>
+    simp only [vgStep, Option.some.injEq] at h; subst h
+    simp only [VG.X86_64.exec, Option.some.injEq] at h₁ h₂; subst h₁ h₂
+    exact ⟨rfl, hA.same (same_zop _ _) (same_zop _ _)⟩
+  case vbroadcasti32x4 d m =>
+    simp only [vgStep] at h; obtain ⟨hm, rfl⟩ := ite_some h
+    simp only [VG.X86_64.exec, Option.map_eq_some_iff] at h₁ h₂
+    obtain ⟨v₁, -, rfl⟩ := h₁; obtain ⟨v₂, -, rfl⟩ := h₂
+    exact ⟨by simp only [VG.X86_64.addrs, hA.ea hm],
+      hA.same ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩ ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩⟩
+  case vbroadcasti32x4H d m =>
+    simp only [vgStep] at h; obtain ⟨hm, rfl⟩ := ite_some h
+    simp only [VG.X86_64.exec, Option.map_eq_some_iff] at h₁ h₂
+    obtain ⟨v₁, -, rfl⟩ := h₁; obtain ⟨v₂, -, rfl⟩ := h₂
+    exact ⟨by simp only [VG.X86_64.addrs, hA.ea hm],
+      hA.same ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩ ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩⟩
   all_goals simp [vgStep] at h
 
 end
@@ -764,17 +880,19 @@ theorem decIncFlags (g : VG.X86_64.State) (r : BitVec 64) (o : Bool) :
 /-- `moveSp`'s result, from states that agree as `a` says and to the same
 `rsp` if the runs agree on it. -/
 theorem moveSp_agree {names : List String} {a : Taint} {s₁ s₂ s₁' s₂' : Rind.X86_64.State}
-    {v₁ v₂ : Addr} (hA : Agree names a s₁ s₂) (hv : a.pub .rsp = true → v₁ = v₂)
-    (h₁ : moveSp s₁ v₁ = some s₁') (h₂ : moveSp s₂ v₂ = some s₂') : Agree names a s₁' s₂' := by
+    {v₁ v₂ : Addr} (hA : AgreeV names a s₁.vg s₂.vg) (hv : a.pub .rsp = true → v₁ = v₂)
+    (h₁ : moveSp s₁ v₁ = some s₁') (h₂ : moveSp s₂ v₂ = some s₂') : AgreeV names a s₁'.vg s₂'.vg := by
   have := AgreeV.setReg hA .rsp (b := a.pub .rsp) hv
   rw [Taint.set_self rfl] at this
   exact this.same (moveSp_vg h₁) (moveSp_vg h₂)
 
-theorem step_sound {names : List String} {a a' : Taint} {i : Rind.X86_64.Instr}
-    {s₁ s₂ s₁' s₂' : Rind.X86_64.State} (h : step names i a = some a') (hA : Agree names a s₁ s₂)
+/-- `step`'s soundness for the VG part of the state: the runs access the
+same addresses and agree on its registers and flags as `step` says. -/
+theorem stepV_sound {names : List String} {a a' : Taint} {i : Rind.X86_64.Instr}
+    {s₁ s₂ s₁' s₂' : Rind.X86_64.State} (h : step names i a = some a') (hA : AgreeV names a s₁.vg s₂.vg)
+    (hK : ∀ k, a.kpub k = true → s₁.k k = s₂.k k)
     (h₁ : Rind.X86_64.exec i s₁ = some s₁') (h₂ : Rind.X86_64.exec i s₂ = some s₂') :
-    Rind.X86_64.addrs i s₁ = Rind.X86_64.addrs i s₂ ∧ Agree names a' s₁' s₂' := by
-  unfold Agree at hA ⊢
+    Rind.X86_64.addrs i s₁ = Rind.X86_64.addrs i s₂ ∧ AgreeV names a' s₁'.vg s₂'.vg := by
   cases i
   case vg j =>
     simp only [Rind.X86_64.exec, Option.map_eq_some_iff] at h₁ h₂
@@ -810,9 +928,9 @@ theorem step_sound {names : List String} {a a' : Taint} {i : Rind.X86_64.Instr}
         some ((a.flags (a.pub .rsp) (a.pub .rsp)).set .rsp (a.pub .rsp)) := by
       rcases hop with rfl | rfl <;> simp [aluStep, srcAddr, srcVal]
     have hg := alu_sound hs hA (by simpa [VG.X86_64.exec] using hg₁) (by simpa [VG.X86_64.exec] using hg₂)
-    have hF : Agree names (a.flags (a.pub .rsp) (a.pub .rsp))
-        { s₁ with vg := s₁.vg.setFlags g₁.cf g₁.of g₁.zf g₁.sf }
-        { s₂ with vg := s₂.vg.setFlags g₂.cf g₂.of g₂.zf g₂.sf } :=
+    have hF : AgreeV names (a.flags (a.pub .rsp) (a.pub .rsp))
+        ({ s₁ with vg := s₁.vg.setFlags g₁.cf g₁.of g₁.zf g₁.sf } : Rind.X86_64.State).vg
+        ({ s₂ with vg := s₂.vg.setFlags g₂.cf g₂.of g₂.zf g₂.sf } : Rind.X86_64.State).vg :=
       hA.setFlags (fun hp => hg.cf (by simpa [Taint.flags] using hp)) fun hp => by
         obtain ⟨e1, e2, e3⟩ := hg.zso (by simpa [Taint.flags] using hp); exact ⟨e3, e1, e2⟩
     exact moveSp_agree hF (fun hp => hg.gpr (by simpa [Taint.pub_set] using hp)) h₁ h₂
@@ -929,16 +1047,171 @@ theorem step_sound {names : List String} {a a' : Taint} {i : Rind.X86_64.Instr}
     simp only [Rind.X86_64.exec] at h₁ h₂
     obtain ⟨-, rfl⟩ := ite_some h₁; obtain ⟨-, rfl⟩ := ite_some h₂
     exact ⟨rfl, hA.setReg d fun h => by simp at h⟩
+  case prefetcht0 m =>
+    simp only [step] at h; obtain ⟨hm, rfl⟩ := ite_some h
+    simp only [Rind.X86_64.exec, Option.some.injEq] at h₁ h₂; subst h₁ h₂
+    exact ⟨by simp only [Rind.X86_64.addrs, hA.ea hm], hA⟩
+  case rip op n ws =>
+    simp only [step, Option.some.injEq] at h; subst h
+    refine ⟨rfl, ?_⟩
+    -- Each form writes only a vector register.
+    have e : ∀ {s s' : Rind.X86_64.State}, Rind.X86_64.exec (.rip op n ws) s = some s' →
+        Same s.vg s'.vg := fun {s s'} h => by
+      cases op with
+      | vbin o l d x | vmovdqu l d =>
+        cases l <;> simp only [Rind.X86_64.exec, Option.map_eq_some_iff] at h <;>
+          obtain ⟨v, -, rfl⟩ := h <;> exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
+      | _ =>
+        simp only [Rind.X86_64.exec, Option.map_eq_some_iff] at h
+        obtain ⟨v, -, rfl⟩ := h; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
+    exact hA.same (e h₁) (e h₂)
   case align n =>
     simp only [step, Option.some.injEq] at h; subst h
     simp only [Rind.X86_64.exec, Option.some.injEq] at h₁ h₂; subst h₁ h₂
     exact ⟨rfl, hA⟩
+  case neg d =>
+    simp only [step, Option.some.injEq] at h; subst h
+    simp only [Rind.X86_64.exec, Option.some.injEq] at h₁ h₂; subst h₁ h₂
+    exact ⟨rfl, hA.arith d fun hp => by rw [hA.gpr hp]; exact ⟨rfl, rfl, rfl⟩⟩
+  case vmovdqu8Store m r =>
+    simp only [step] at h; obtain ⟨hm, rfl⟩ := ite_some h
+    simp only [Rind.X86_64.exec, VG.X86_64.exec, Option.map_eq_some_iff] at h₁ h₂
+    obtain ⟨g₁, hg₁, rfl⟩ := h₁; obtain ⟨g₂, hg₂, rfl⟩ := h₂
+    exact ⟨by simp only [Rind.X86_64.addrs, hA.ea hm], hA.same (same_store512 hg₁) (same_store512 hg₂)⟩
+  case zbinLoad op d x m =>
+    simp only [step] at h; obtain ⟨hm, rfl⟩ := ite_some h
+    simp only [Rind.X86_64.exec, Option.map_eq_some_iff] at h₁ h₂
+    obtain ⟨v₁, -, rfl⟩ := h₁; obtain ⟨v₂, -, rfl⟩ := h₂
+    exact ⟨by simp only [Rind.X86_64.addrs, hA.ea hm],
+      hA.same ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩ ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩⟩
+  case vmovdqu8Load d m =>
+    simp only [step] at h; obtain ⟨hm, rfl⟩ := ite_some h
+    simp only [Rind.X86_64.exec, Option.map_eq_some_iff] at h₁ h₂
+    obtain ⟨v₁, -, rfl⟩ := h₁; obtain ⟨v₂, -, rfl⟩ := h₂
+    exact ⟨by simp only [Rind.X86_64.addrs, hA.ea hm], hA.same (same_setZv _ _ _) (same_setZv _ _ _)⟩
+  case vmovdqu8LoadZ d k m =>
+    simp only [step] at h; obtain ⟨hm, rfl⟩ := ite_some h
+    obtain ⟨hm, hk⟩ := and_pub hm
+    simp only [Rind.X86_64.exec, Option.map_eq_some_iff] at h₁ h₂
+    obtain ⟨v₁, -, rfl⟩ := h₁; obtain ⟨v₂, -, rfl⟩ := h₂
+    exact ⟨by simp only [Rind.X86_64.addrs, hA.ea hm, hK k hk],
+      hA.same (same_setZv _ _ _) (same_setZv _ _ _)⟩
+  case vmovdqu8StoreK m k r =>
+    simp only [step] at h; obtain ⟨hm, rfl⟩ := ite_some h
+    obtain ⟨hm, hk⟩ := and_pub hm
+    simp only [Rind.X86_64.exec, Option.map_eq_some_iff] at h₁ h₂
+    obtain ⟨g₁, hg₁, rfl⟩ := h₁; obtain ⟨g₂, hg₂, rfl⟩ := h₂
+    exact ⟨by simp only [Rind.X86_64.addrs, hA.ea hm, hK k hk],
+      hA.same (same_storeMasked512B hg₁) (same_storeMasked512B hg₂)⟩
+  case kmovq k r =>
+    simp only [step, Option.some.injEq] at h; subst h
+    simp only [Rind.X86_64.exec, Option.some.injEq] at h₁ h₂; subst h₁ h₂
+    exact ⟨rfl, hA.setK⟩
+  case bzhi d r n =>
+    simp only [step, Option.some.injEq] at h; subst h
+    simp only [Rind.X86_64.exec, Option.some.injEq] at h₁ h₂; subst h₁ h₂
+    refine ⟨rfl, hA.flagsReg d ?_ ?_ ?_⟩ <;> intro hp <;>
+      simp only [hA.gpr (and_pub hp).1, hA.gpr (and_pub hp).2, and_self]
+  case zv o =>
+    simp only [step, Option.some.injEq] at h; subst h
+    simp only [Rind.X86_64.exec, Option.some.injEq] at h₁ h₂; subst h₁ h₂
+    exact ⟨rfl, hA.same (same_zvop _ _) (same_zvop _ _)⟩
+  case vmovdqu8MovZ d r k =>
+    simp only [step, Option.some.injEq] at h; subst h
+    simp only [Rind.X86_64.exec, Option.some.injEq] at h₁ h₂; subst h₁ h₂
+    exact ⟨rfl, hA.same (same_setZv _ _ _) (same_setZv _ _ _)⟩
+  case vpxordX d x y =>
+    simp only [step, Option.some.injEq] at h; subst h
+    simp only [Rind.X86_64.exec, VG.X86_64.exec, Option.map_some, Option.some.injEq] at h₁ h₂
+    subst h₁ h₂
+    exact ⟨rfl, hA.same ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩ ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩⟩
   all_goals simp [step] at h
+
+theorem moveSp_k {s s' : Rind.X86_64.State} {v : Addr} (h : moveSp s v = some s') : s'.k = s.k := by
+  simp only [moveSp, Option.bind_eq_some_iff] at h
+  obtain ⟨n, -, h⟩ := h
+  split at h
+  · simp only [Option.some.injEq] at h; subst h; rfl
+  · split at h
+    · simp only [Option.some.injEq] at h; subst h; rfl
+    · simp at h
+
+/-- Only `kmovq` writes an opmask register. -/
+theorem exec_k {i : Rind.X86_64.Instr} {s s' : Rind.X86_64.State} (h : Rind.X86_64.exec i s = some s')
+    (hi : ∀ k r, i ≠ .kmovq k r) : s'.k = s.k := by
+  unfold Rind.X86_64.exec at h
+  split at h
+  -- `split` would unfold `moveSp`, so the forms that move `rsp` go first.
+  all_goals first
+    | exact absurd rfl (hi _ _)
+    | (have := moveSp_k h; exact this)
+    | (split at h
+       · simp at h
+       · simp only [Option.bind_eq_some_iff, Option.map_eq_some_iff] at h
+         obtain ⟨u, hu, _, _, rfl⟩ := h
+         have := moveSp_k hu; exact this)
+    | (split at h
+       · simp at h
+       · simp only [Option.bind_eq_some_iff, Option.map_eq_some_iff] at h
+         obtain ⟨_, _, u, hu, rfl⟩ := h
+         have := moveSp_k hu; exact this)
+    | (split at h
+       · simp only [Option.bind_eq_some_iff] at h
+         obtain ⟨_, _, h⟩ := h
+         have := moveSp_k h; exact this
+       · simp at h)
+    | skip
+  all_goals
+    try dsimp only at h
+    repeat' first
+      | split at h
+      | simp only [Option.map_eq_some_iff, Option.some.injEq, reduceCtorEq] at h
+  all_goals first
+    | (subst h; rfl)
+    | (obtain ⟨_, _, rfl⟩ := h; rfl)
+    | (obtain ⟨_, _, rfl⟩ := h; split <;> rfl)
+
+/-- `step` changes what the runs agree on of the opmask registers only at a
+`kmovq`. -/
+theorem step_ks {names : List String} {i : Rind.X86_64.Instr} {a a' : Taint}
+    (h : step names i a = some a') (hi : ∀ k r, i ≠ .kmovq k r) : a'.ks = a.ks := by
+  unfold step at h
+  split at h
+  · unfold vgStep at h
+    split at h
+    all_goals first
+      | (obtain ⟨-, rfl⟩ := ite_some h; (try split) <;> simp <;> done)
+      | (simp only [Option.some.injEq] at h; subst h; simp <;> done)
+      | simp at h
+  all_goals first
+    | exact absurd rfl (hi _ _)
+    | (obtain ⟨-, rfl⟩ := ite_some h; simp <;> done)
+    | (simp only [Option.some.injEq] at h; subst h; simp <;> done)
+    | simp at h
+
+theorem step_sound {names : List String} {a a' : Taint} {i : Rind.X86_64.Instr}
+    {s₁ s₂ s₁' s₂' : Rind.X86_64.State} (h : step names i a = some a') (hA : Agree names a s₁ s₂)
+    (h₁ : Rind.X86_64.exec i s₁ = some s₁') (h₂ : Rind.X86_64.exec i s₂ = some s₂') :
+    Rind.X86_64.addrs i s₁ = Rind.X86_64.addrs i s₂ ∧ Agree names a' s₁' s₂' := by
+  obtain ⟨hadr, hV⟩ := stepV_sound h hA.1 hA.2 h₁ h₂
+  refine ⟨hadr, hV, fun k hk => ?_⟩
+  by_cases hi : ∃ k r, i = .kmovq k r
+  · obtain ⟨k', r, rfl⟩ := hi
+    simp only [step, Option.some.injEq] at h; subst h
+    simp only [Rind.X86_64.exec, Option.some.injEq] at h₁ h₂; subst h₁ h₂
+    rw [Taint.kpub_setK] at hk
+    dsimp only
+    split
+    · rename_i e; subst e; simp only [ite_true] at hk; exact hA.1.gpr hk
+    · rename_i e; simp only [e, ite_false] at hk; exact hA.2 k hk
+  · have hi' : ∀ k r, i ≠ .kmovq k r := fun k r e => hi ⟨k, r, e⟩
+    rw [exec_k h₁ hi', exec_k h₂ hi']
+    exact hA.2 k (by simpa only [Taint.kpub, step_ks h hi'] using hk)
 
 theorem eval_eq {names : List String} {a : Taint} {c : Rind.X86_64.Cond} {s₁ s₂ : Rind.X86_64.State}
     (hc : condPub a c = true) (hA : Agree names a s₁ s₂) :
     Rind.X86_64.isa.eval c s₁ = Rind.X86_64.isa.eval c s₂ :=
-  cond_eq hA hc
+  cond_eq hA.1 hc
 
 theorem block_sound {names : List String} :
     ∀ {is : List Rind.X86_64.Instr} {a a' : Taint} {s₁ s₂ s₁' s₂' : Rind.X86_64.State} {t₁ t₂ : List Leak},
@@ -1014,19 +1287,19 @@ theorem check_sound {names : List String} :
         cases e₂ with
         | iteT c₂ x₂ =>
           obtain ⟨ht, hA'⟩ := check_sound hat hA x₁ x₂
-          exact ⟨by rw [ht], AgreeV.mono hA' (Taint.meet_le_left _ _)⟩
+          exact ⟨by rw [ht], Agree.mono hA' (Taint.meet_le_left _ _)⟩
         | iteF c₂ x₂ => rw [hev, c₂] at c₁; simp at c₁
       | iteF c₁ x₁ =>
         cases e₂ with
         | iteT c₂ x₂ => rw [hev, c₂] at c₁; simp at c₁
         | iteF c₂ x₂ =>
           obtain ⟨ht, hA'⟩ := check_sound hae hA x₁ x₂
-          exact ⟨by rw [ht], AgreeV.mono hA' (Taint.meet_le_right _ _)⟩
+          exact ⟨by rw [ht], Agree.mono hA' (Taint.meet_le_right _ _)⟩
     · simp at h
   | .loop body c, a, a', h, s₁, s₂, s₁', s₂', t₁, t₂, hA, e₁, e₂ => by
     simp only [check] at h
     obtain ⟨inv, hinv, hbody, hle, hc⟩ := loopFix_sound h
-    have hI : Agree names inv s₁ s₂ := AgreeV.mono hA hinv
+    have hI : Agree names inv s₁ s₂ := Agree.mono hA hinv
     clear hA h
     generalize hp : (Code.loop body c : Prog Rind.X86_64.isa) = p at e₁
     induction e₁ generalizing s₂ t₂ with
@@ -1047,7 +1320,7 @@ theorem check_sound {names : List String} :
         rw [eval_eq hc hA', c₂] at c₁; simp at c₁
       | loopNext x₂ c₂ y₂ =>
         obtain ⟨ht, hA'⟩ := check_sound hbody hI x₁ x₂
-        obtain ⟨ht', hA''⟩ := ih _ _ y₂ (AgreeV.mono hA' hle) rfl
+        obtain ⟨ht', hA''⟩ := ih _ _ y₂ (Agree.mono hA' hle) rfl
         exact ⟨by rw [ht, ht'], hA''⟩
     | _ => cases hp
   | .call .., _, _, h, _, _, _, _, _, _, _, _, _ => by simp [check] at h

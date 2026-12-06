@@ -31,7 +31,7 @@ PQ_SIGN_ONLY = re.compile(r"mldsa_(decompose|poly_use_hint|polyz_unpack)|mldsa_p
 # Anything not listed here is Phase 1: a primitive or encoding a TLS stack
 # reaches. The Phase 2 ones are reached by no TLS handshake.
 MID_PHASE2 = re.compile(r"^(portable/)?(argon2|blake2b|pbkdf2_vg|ristretto255(_tests)?)\.rs$|(^|/)hash_to_curve")
-HIGH_PHASE2 = re.compile(r"^(argon2|pbkdf2|oprf|frost|spake2plus|vrf|blind_rsa|hmac_drbg)(\.rs|/)")
+HIGH_PHASE2 = re.compile(r"^(argon2|pbkdf2|oprf|frost|spake2plus|opaque|vrf|blind_rsa|hmac_drbg)(\.rs|/)")
 # The ML-DSA and SLH-DSA keys sit in Phase 1 whole, with the `mid` code that
 # expands and checks them, because their `from_pkcs8` loaders are methods inside
 # the files and `rind-rustls` reaches them when any crate in the build turns on
@@ -45,7 +45,7 @@ HIGH_PQ_LOADERS = re.compile(r"^signature/(ml_dsa|slh_dsa)\.rs$")
 # API.
 BINDINGS = ("rind-python", "rind-dart", "rind-openssl", "rind-fips")
 OUT = (
-    "rind-bench", "rind-cpuid", "rind-devbench", "rind-timing", "rind-acvp", "fuzz", "admin", "sh", "site",
+    "rind-bench", "rind-cpuid", "rind-timing", "rind-acvp", "fuzz", "admin", "sh", "site",
     "benchmarks", "quest", ".github", "thirdparty", "patch", "t3.json",
 )
 
@@ -55,8 +55,10 @@ OUT = (
 # by name, from proofs/README.md's Layout; the ledger there is authoritative.
 LEAN_MODEL = re.compile(
     # Hand models and instruction models, in any directory.
-    r"(Model|External|Dispatch|Compare|DigestAlgorithm|Simd|Neon|NeonVectors|Avx512Vectors|Lanes512)\.lean$"
-    r"|^proofs/Rind/(SymCrypt/|Portable/Keccak\.lean)"
+    r"(Model|External|Dispatch|Compare|DigestAlgorithm|Simd|Avx512Vectors|Lanes512)\.lean$"
+    # The NEON models by exact name, so a proof such as `ChaCha20Neon.lean` stays out.
+    r"|/(Neon|NeonVectors)\.lean$"
+    r"|^proofs/Rind/(SymCrypt/|Portable/Keccak\.lean|Xmd/Rfc\.lean$)"
     # The specs `proofs/Rind` states its theorems against, at its top level.
     r"|^proofs/Rind/(Core|Spec|Bytes|HashSpec|GhashSpec|Gf128|Vale|ValeBytes|Lanes|Keccak|Sha2|AesInverse|Aes|AesModes"
     r"|AesModesBytes|AesKw|Rsa|Ed25519|MlKem|MlKemPacking|S2nChaCha20Poly1305|S2nMlKem|S2nSha256|S2nSha512)\.lean$"
@@ -74,9 +76,17 @@ FORK = "thirdparty/s2n-bignum/"
 HOL_OWN = "HOL Light: rind-authored models and specs in its s2n-bignum fork"
 
 GEN = re.compile(r"generated source|[Gg]enerated by `?admin/")
-# rind's structured copy of aws-lc's AArch64 ChaCha20-Poly1305, which no
-# importer writes: `admin/prove lean` holds it to the Lean programs instead.
-HAND_ASM = ("rind/src/low/aarch64/chacha20poly1305/",)
+# rind's structured copies of aws-lc's AArch64 ChaCha20-Poly1305 and of its
+# x86_64 `poly_hash_ad_internal` and 8x square, which no importer writes:
+# `admin/prove lean` holds them to the Lean programs instead.
+HAND_ASM = (
+    "rind/src/low/aarch64/chacha20poly1305/",
+    "rind/src/low/x86_64/poly_hash_ad.s",
+    "rind/src/low/x86_64/sqr8x_internal.s",
+    "rind/src/low/x86_64/sqr8x_mont.s",
+    "rind/src/low/x86_64/sqrx8x_internal.s",
+    "rind/src/low/x86_64/sqrx8x_mont.s",
+)
 
 
 def tracked():
@@ -114,6 +124,8 @@ def classify(f):
         return None
     if f.endswith(".md") or f.endswith(".toml") and p[0] != "rind":
         return None
+    if f == "rind/build.rs":
+        return "1", "`rind` build script: backend and limb-width selection"
     if p[0] == "rind" and p[1] == "src":
         rest = p[2:]
         if not f.endswith((".rs", ".s")):
@@ -128,7 +140,7 @@ def classify(f):
                 layer, tail = "`low` shared files", "/".join(rest[1:])
             if PQ.search(tail) and not PQ_SIGN_ONLY.search(tail):
                 return "1", f"{layer}: ML-DSA kernels key loading reaches"
-            if PQ.search(tail) or re.search(r"(^|/)argon2\.rs$", tail):
+            if PQ.search(tail) or re.search(r"(^|/)argon2(_\w+)?\.rs$", tail):
                 return "2", f"{layer}: ML-DSA signing and verifying, and Argon2, kernels"
             return "1", f"{layer}"
         if rest[0] == "mid":
@@ -145,7 +157,7 @@ def classify(f):
             if name == "hpke.rs":
                 return "1", "`high`: HPKE, for `rind-rustls`'s Encrypted ClientHello"
             if HIGH_PHASE2.search(name):
-                return "2", "`high`: protocols (OPRF, FROST, SPAKE2+, VRF, blind RSA, KDFs)"
+                return "2", "`high`: protocols (OPRF, FROST, SPAKE2+, OPAQUE, VRF, blind RSA, KDFs)"
             return "1", "`high`: keys, signatures, encodings, and hashing"
         if rest[0] in ("fips", "fips.rs", "fips_rng.rs"):
             return "2", "`rind` FIPS build glue"
@@ -156,7 +168,7 @@ def classify(f):
         # The `cryptography` drop-ins are published packages of their own.
         shipped = p[1] in ("src", "lib", "python", "include", "module") or (
             p[1] == "cryptography" and p[2] in ("lib", "pyrind_cryptography")
-        )
+        ) or f in ("rind-dart/hook/build.dart", "rind-fips/build.rs")
         if f.endswith((".rs", ".dart", ".py", ".c", ".h")) and shipped:
             return "2", f"`{p[0]}`: " + {
                 "rind-python": "Python bindings and the `cryptography` drop-in",
@@ -187,6 +199,16 @@ def scan():
             continue
         lines = (ROOT / f).read_bytes().count(b"\n")
         rows.append((c[0], c[1], f, lines, generated(f)))
+    # Check build entry points in the live inventory without pinning line totals.
+    inventory = {(ph, f) for ph, _, f, _, _ in rows}
+    required = (
+        ("1", "rind/build.rs"),
+        ("2", "rind-dart/hook/build.dart"),
+        ("2", "rind-fips/build.rs"),
+    )
+    missing = [f"{f} (Phase {ph})" for ph, f in required if (ph, f) not in inventory]
+    if missing:
+        sys.exit("audit-scope: inventory missing " + ", ".join(missing))
     return rows
 
 

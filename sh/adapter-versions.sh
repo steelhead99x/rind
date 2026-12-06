@@ -4,6 +4,9 @@
 # from 1.0 on. The upstream version is the adapter's requirement on the
 # dependency named after it, or `package.metadata.rind.upstream` for an adapter
 # that implements its upstream's API without depending on it, as rind-ring does.
+# An unpublished adapter is checked too when it declares that upstream, as
+# rind-openssl does for the OpenSSL 3 provider ABI its releases' libraries load
+# into, since release-plz would otherwise bump it to 4.0.0 on a breaking change.
 #
 # Usage: sh/adapter-versions.sh
 set -euo pipefail
@@ -23,7 +26,7 @@ def breaking:
 def norm: gsub("-"; "_");
 
 .packages[]
-| select((.name | startswith("rind-")) and .publish == null)
+| select((.name | startswith("rind-")) and (.publish == null or .metadata.rind.upstream != null))
 | (.name | ltrimstr("rind-") | norm) as $upstream
 | ([.dependencies[] | select(.kind == null and ((.rename // .name) | norm) == $upstream) | .req]) as $reqs
 | (.metadata.rind.upstream // null) as $declared

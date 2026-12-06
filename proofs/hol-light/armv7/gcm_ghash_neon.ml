@@ -11,7 +11,7 @@
    gcm_init_neon twisted. Its theorems hold for a caller in A32 or T32, so
    they cover every armv7 target. *)
 
-needs "aarch32/proofs/base.ml";;
+needs "armv7/lib.ml";;
 needs "common/ghash_nist_bridge.ml";;
 needs "common/karatsuba_pmul.ml";;
 
@@ -351,97 +351,9 @@ let PMUL_P8_TAC c target =
         ASSUME_TAC(TRANS th (PMUL_P8_CONV target t))
     | _ -> failwith "PMUL_P8_TAC");;
 
-(* vrev64.8 of both halves reverses the bytes of the whole register, as
-   the routines hold GHASH's big-endian blocks. *)
-let GHASH_REV64_BYTES = prove
- (`!b:int128. word_join (word_reversefields 8 (word_subword b (0,64):int64))
-                        (word_reversefields 8 (word_subword b (64,64):int64)) =
-              word_bytereverse b`,
-  GEN_TAC THEN REWRITE_TAC[WORD_BYTEREVERSE_REVERSEFIELDS] THEN
-  REWRITE_TAC[WORD_EQ_BITS_ALT; BIT_WORD_JOIN; BIT_WORD_SUBWORD;
-              BIT_WORD_REVERSEFIELDS; DIMINDEX_64; DIMINDEX_128] THEN
-  CONV_TAC EXPAND_CASES_CONV THEN CONV_TAC NUM_REDUCE_CONV);;
-
-let GHASH_BYTES128_HALVES = prove
- (`!(a:int32) s x.
-     read (memory :> bytes128 a) s = x
-     ==> read (memory :> bytes64 a) s = word_subword x (0,64) /\
-         read (memory :> bytes64 (word_add a (word 8))) s =
-         word_subword x (64,64)`,
-  REPEAT GEN_TAC THEN DISCH_THEN(SUBST1_TAC o SYM) THEN
-  REWRITE_TAC[el 1 (CONJUNCTS READ_MEMORY_BYTESIZED_SPLIT)] THEN
-  CONV_TAC(TOP_DEPTH_CONV WORD_SIMPLE_SUBWORD_CONV) THEN REWRITE_TAC[]);;
-(* Renames the values of the components cs to fresh variables, so stepping
-   on doesn't drag along the terms a macro left in its scratch registers. *)
-let FORGET_TAC cs =
-  MAP_EVERY (fun c ->
-    FIRST_X_ASSUM(fun th ->
-      match concl th with
-        Comb(Comb(Const("=",_),Comb(Comb(Const("read",_),c'),_)),t)
-          when c' = c && not(is_var t) ->
-            MP_TAC th THEN SPEC_TAC(t,genvar(type_of t)) THEN
-            GEN_TAC THEN DISCH_TAC
-      | _ -> failwith "FORGET_TAC")) cs;;
-
 (* ------------------------------------------------------------------------- *)
-(* Blocks in memory, as in proofs/hol-light/x86_64/aes_hw_cbc_encrypt.ml.    *)
+(* The loop.                                                                 *)
 (* ------------------------------------------------------------------------- *)
-
-(* ghash_blocks_num f j m is the 16m bytes of the blocks f j, ...,
-   f (j + m - 1) read as a little-endian number, as memory holds them one
-   after another. *)
-let ghash_blocks_num = define
- `(!f j. ghash_blocks_num (f:num->int128) j 0 = 0) /\
-  (!f j m. ghash_blocks_num f j (SUC m) =
-           val(f j) + 2 EXP 128 * ghash_blocks_num f (j + 1) m)`;;
-
-let GHASH_ADD_MULT_EXP_EQ = prove
- (`!e x y x' y'. x < e /\ x' < e
-                 ==> (x + e * y = x' + e * y' <=> x = x' /\ y = y')`,
-  REPEAT STRIP_TAC THEN EQ_TAC THEN SIMP_TAC[] THEN DISCH_TAC THEN
-  SUBGOAL_THEN `(x + e * y) MOD e = (x' + e * y') MOD e /\
-                (x + e * y) DIV e = (x' + e * y') DIV e` MP_TAC THENL
-   [ASM_REWRITE_TAC[]; ALL_TAC] THEN
-  SUBGOAL_THEN `~(e = 0)` ASSUME_TAC THENL [ASM_ARITH_TAC; ALL_TAC] THEN
-  ONCE_REWRITE_TAC[ADD_SYM] THEN
-  ASM_SIMP_TAC[MOD_MULT_ADD; DIV_MULT_ADD; MOD_LT; DIV_LT; ADD_CLAUSES]);;
-
-let GHASH_FORALL_LT_SUC = prove
- (`!P m. (!i. i < SUC m ==> P i) <=> P 0 /\ (!i. i < m ==> P(SUC i))`,
-  REPEAT GEN_TAC THEN EQ_TAC THENL
-   [REPEAT STRIP_TAC THEN FIRST_X_ASSUM MATCH_MP_TAC THEN ASM_ARITH_TAC;
-    STRIP_TAC THEN INDUCT_TAC THEN ASM_SIMP_TAC[LT_SUC; LT_0]]);;
-
-let GHASH_READ_BYTES128_VAL = prove
- (`!(a:int32) s x. read (memory :> bytes128 a) s = x <=>
-                   read (memory :> bytes(a,16)) s = val(x:int128)`,
-  REPEAT GEN_TAC THEN REWRITE_TAC[READ_COMPONENT_COMPOSE; BYTES128_WBYTES] THEN
-  REWRITE_TAC[GSYM VAL_EQ; VAL_READ_WBYTES] THEN
-  CONV_TAC(ONCE_DEPTH_CONV DIMINDEX_CONV) THEN CONV_TAC NUM_REDUCE_CONV);;
-
-let GHASH_READ_BLOCKS = prove
- (`!m (f:num->int128) j (a:int32) s.
-        read (memory :> bytes(a,16 * m)) s = ghash_blocks_num f j m <=>
-        !i. i < m ==> read (memory :> bytes128(word_add a (word(16 * i)))) s =
-                      f(j + i)`,
-  INDUCT_TAC THEN REWRITE_TAC[ghash_blocks_num; CONJUNCT1 LT; MULT_CLAUSES] THEN
-  REWRITE_TAC[READ_COMPONENT_COMPOSE; READ_BYTES_TRIVIAL] THEN
-  REPEAT GEN_TAC THEN
-  REWRITE_TAC[ARITH_RULE `16 * m + 16 = 16 + 16 * m`; READ_BYTES_COMBINE] THEN
-  REWRITE_TAC[ARITH_RULE `8 * 16 = 128`] THEN
-  W(MP_TAC o PART_MATCH (lhand o rand) GHASH_ADD_MULT_EXP_EQ o lhand o snd) THEN
-  ANTS_TAC THENL
-   [MP_TAC(ISPEC `(f:num->int128) j` VAL_BOUND) THEN
-    MP_TAC(ISPECL [`a:int32`; `16`] READ_BYTES_BOUND) THEN
-    REWRITE_TAC[DIMINDEX_128] THEN CONV_TAC NUM_REDUCE_CONV THEN SIMP_TAC[];
-    DISCH_THEN SUBST1_TAC] THEN
-  REWRITE_TAC[GSYM READ_COMPONENT_COMPOSE] THEN
-  FIRST_X_ASSUM(fun th -> REWRITE_TAC[th]) THEN
-  REWRITE_TAC[GSYM GHASH_READ_BYTES128_VAL] THEN
-  REWRITE_TAC[GHASH_FORALL_LT_SUC] THEN
-  REWRITE_TAC[MULT_CLAUSES; ADD_CLAUSES; WORD_ADD_0] THEN
-  REWRITE_TAC[GSYM WORD_ADD_ASSOC; GSYM WORD_ADD;
-              ARITH_RULE `(j + 1) + i = SUC(j + i)`]);;
 
 let GHASH_WORD_SUB = prove
  (`!x y. y <= x ==> word_sub (word x) (word y):int32 = word(x - y)`,
@@ -462,14 +374,6 @@ let GHASH_LEN_STEP = prove
   SIMP_TAC[VAL_WORD; DIMINDEX_32] THEN
   SUBGOAL_THEN `16 * n - 16 * (i + 1) < 2 EXP 32` (fun th -> SIMP_TAC[MOD_LT; th])
   THEN ASM_ARITH_TAC);;
-let GHASH_MAP_BYTEREVERSE = prove
- (`!l:int128 list.
-     MAP word_bytereverse l =
-     list_of_seq (\j. word_bytereverse (EL j l)) (LENGTH l)`,
-  GEN_TAC THEN
-  GEN_REWRITE_TAC (LAND_CONV o RAND_CONV) [GSYM LIST_OF_SEQ_EQ_SELF] THEN
-  REWRITE_TAC[MAP_LIST_OF_SEQ; o_DEF]);;
-
 (* Folding in block i extends the fold over blocks 0, ..., i - 1. *)
 let GHASH_ACC_STEP = prove
  (`!ht acc (f:num->int128) i.
@@ -489,7 +393,7 @@ let GHASH_NEON_INV = `\i s.
    read Q14 s = word_join (word 0xffffffffffff:int64)
                   (word_xor (word_subword ht (0,64)) (word_subword ht (64,64)):int64) /\
    read Q15 s = word_join (word 0xffff:int64) (word 0xffffffff:int64) /\
-   read (memory :> bytes(inp,16 * n)) s = ghash_blocks_num (\i. EL i blocks) 0 n /\
+   read (memory :> bytes(inp,16 * n)) s = blocks_num (\i. EL i blocks) 0 n /\
    read Q0 s = ghash_polyval_acc ht (word_bytereverse x)
                  (list_of_seq (\j. word_bytereverse (EL j blocks)) i)) /\
   (read ZF s <=> i = n)`;;
@@ -529,9 +433,9 @@ let GCM_GHASH_NEON_CORRECT = prove
              ==> read (memory :> bytes128 (word_add inp (word(16 * i)))) s =
                  EL i blocks) <=>
         read (memory :> bytes(inp,16 * n)) s =
-        ghash_blocks_num (\i. EL i blocks) 0 n`
+        blocks_num (\i. EL i blocks) 0 n`
    (fun th -> REWRITE_TAC[th]) THENL
-   [REWRITE_TAC[GHASH_READ_BLOCKS; ADD_CLAUSES]; ALL_TAC] THEN
+   [REWRITE_TAC[READ_BLOCKS; ADD_CLAUSES]; ALL_TAC] THEN
   REWRITE_TAC[NIST_GHASH_IS_POLYVAL] THEN
   ABBREV_TAC `ht = ghash_twist h` THEN
   ENSURES_WHILE_PUP_TAC `n:num` `pc + 0x20` `pc + 0x23c` GHASH_NEON_INV THEN
@@ -546,11 +450,11 @@ let GCM_GHASH_NEON_CORRECT = prove
      [`q0:int128`,`read Q0`; `q13:int128`,`read Q13`;
       `q14:int128`,`read Q14`; `q15:int128`,`read Q15`] THEN
     ENSURES_INIT_TAC "s0" THEN
-    REPEAT(FIRST_X_ASSUM(STRIP_ASSUME_TAC o MATCH_MP GHASH_BYTES128_HALVES)) THEN
+    REPEAT(FIRST_X_ASSUM(STRIP_ASSUME_TAC o MATCH_MP READ_BYTES128_HALVES)) THEN
     AARCH32_STEPS_TAC GCM_GHASH_NEON_EXEC (1--8) THEN
     RULE_ASSUM_TAC(CONV_RULE(TRY_CONV(RAND_CONV
       (TOP_DEPTH_CONV WORD_SIMPLE_SUBWORD_CONV)))) THEN
-    RULE_ASSUM_TAC(REWRITE_RULE[GHASH_REV64_BYTES; AARCH32_JOIN_HALVES]) THEN
+    RULE_ASSUM_TAC(REWRITE_RULE[REV64_BYTEREVERSE; AARCH32_JOIN_HALVES]) THEN
     ENSURES_FINAL_STATE_TAC THEN ASM_REWRITE_TAC[];
 
     (* Block i: y is Xi XOR the block, and the three Karatsuba products of
@@ -586,15 +490,15 @@ let GCM_GHASH_NEON_CORRECT = prove
       `q8:int128`,`read Q8`; `q9:int128`,`read Q9`; `q10:int128`,`read Q10`;
       `q11:int128`,`read Q11`] THEN
     ENSURES_INIT_TAC "s0" THEN
-    FIRST_ASSUM(MP_TAC o SPEC `i:num` o REWRITE_RULE[GHASH_READ_BLOCKS] o
+    FIRST_ASSUM(MP_TAC o SPEC `i:num` o REWRITE_RULE[READ_BLOCKS] o
       check (can (term_match [] `read (memory :> bytes(a,l)) s =
-                                 ghash_blocks_num f j m`) o concl)) THEN
+                                 blocks_num f j m`) o concl)) THEN
     ASM_REWRITE_TAC[ADD_CLAUSES] THEN
-    DISCH_THEN(STRIP_ASSUME_TAC o MATCH_MP GHASH_BYTES128_HALVES) THEN
+    DISCH_THEN(STRIP_ASSUME_TAC o MATCH_MP READ_BYTES128_HALVES) THEN
     AARCH32_STEPS_TAC GCM_GHASH_NEON_EXEC (1--4) THEN
     RULE_ASSUM_TAC(CONV_RULE(TRY_CONV(RAND_CONV
       (TOP_DEPTH_CONV WORD_SIMPLE_SUBWORD_CONV)))) THEN
-    RULE_ASSUM_TAC(REWRITE_RULE[GHASH_REV64_BYTES]) THEN
+    RULE_ASSUM_TAC(REWRITE_RULE[REV64_BYTEREVERSE]) THEN
     ABBREV_TAC `y = word_xor (word_bytereverse b) (a:int128)` THEN
     AARCH32_STEPS_TAC GCM_GHASH_NEON_EXEC (5--41) THEN
     PMUL_P8_TAC `Q0`
@@ -602,7 +506,7 @@ let GCM_GHASH_NEON_CORRECT = prove
                 (word_subword (y:int128) (0,64):int64):int128` THEN
     ABBREV_TAC `plo = word_pmul (word_subword (ht:int128) (0,64):int64)
                                 (word_subword (y:int128) (0,64):int64):int128` THEN
-    FORGET_TAC [`Q8`; `Q9`; `Q10`; `Q11`] THEN
+    FORGET_READS_TAC [`Q8`; `Q9`; `Q10`; `Q11`] THEN
     AARCH32_STEPS_TAC GCM_GHASH_NEON_EXEC [42] THEN
     RULE_ASSUM_TAC(CONV_RULE(TRY_CONV(RAND_CONV
       (TOP_DEPTH_CONV WORD_SIMPLE_SUBWORD_CONV)))) THEN
@@ -616,14 +520,14 @@ let GCM_GHASH_NEON_CORRECT = prove
     ABBREV_TAC `pmid = word_pmul (word_xor (word_subword (ht:int128) (0,64))
                                            (word_subword ht (64,64)):int64)
                                  (ymid:int64):int128` THEN
-    FORGET_TAC [`Q8`; `Q9`; `Q10`; `Q11`] THEN
+    FORGET_READS_TAC [`Q8`; `Q9`; `Q10`; `Q11`] THEN
     AARCH32_STEPS_TAC GCM_GHASH_NEON_EXEC (80--116) THEN
     PMUL_P8_TAC `Q2`
      `word_pmul (word_subword (ht:int128) (64,64):int64)
                 (word_subword (y:int128) (64,64):int64):int128` THEN
     ABBREV_TAC `phh = word_pmul (word_subword (ht:int128) (64,64):int64)
                                 (word_subword (y:int128) (64,64):int64):int128` THEN
-    FORGET_TAC [`Q8`; `Q9`; `Q10`; `Q11`] THEN
+    FORGET_READS_TAC [`Q8`; `Q9`; `Q10`; `Q11`] THEN
     AARCH32_STEPS_TAC GCM_GHASH_NEON_EXEC (117--135) THEN
     ENSURES_FINAL_STATE_TAC THEN ASM_REWRITE_TAC[] THEN
     (* The code's Karatsuba tidy-up and shift reduction compute Gueron's
@@ -644,14 +548,14 @@ let GCM_GHASH_NEON_CORRECT = prove
     ENSURES_FINAL_STATE_TAC THEN ASM_REWRITE_TAC[];
 
     (* Out: Xi, back in the byte order of a block. *)
-    REWRITE_TAC[GHASH_MAP_BYTEREVERSE] THEN ASM_REWRITE_TAC[] THEN
+    REWRITE_TAC[ISPEC `word_bytereverse:int128->int128` MAP_LIST_OF_SEQ_EL] THEN ASM_REWRITE_TAC[] THEN
     ENSURES_INIT_TAC "s0" THEN
     AARCH32_STEPS_TAC GCM_GHASH_NEON_EXEC (1--5) THEN
     ENSURES_FINAL_STATE_TAC THEN
     REWRITE_TAC[el 1 (CONJUNCTS READ_MEMORY_BYTESIZED_SPLIT)] THEN
     ASM_REWRITE_TAC[] THEN
     CONV_TAC(TOP_DEPTH_CONV WORD_SIMPLE_SUBWORD_CONV) THEN
-    REWRITE_TAC[GHASH_REV64_BYTES]]);;
+    REWRITE_TAC[REV64_BYTEREVERSE]]);;
 
 let GCM_GHASH_NEON_SUBROUTINE_CORRECT = prove
  (`!xi htable inp n x h blocks pc returnaddress.

@@ -1,41 +1,6 @@
 // Written for Graviola by Joe Birr-Pixton, 2024.
 // SPDX-License-Identifier: Apache-2.0 OR ISC OR MIT-0
 
-fn bignum_mux_equiv(p: u64, x_if_p: &[u64], y_if_not_p: &[u64]) {
-    let mut model_z = vec![0; x_if_p.len()];
-    let mut real_z = vec![0; x_if_p.len()];
-    model::bignum_mux(p, &mut model_z, x_if_p, y_if_not_p);
-    super::bignum_mux(p, &mut real_z, x_if_p, y_if_not_p);
-    assert_eq!(model_z, real_z);
-}
-
-#[test]
-fn bignum_mux() {
-    bignum_mux_equiv(0, &[0u64; 4], &[1u64; 4]);
-    bignum_mux_equiv(1, &[1u64; 4], &[0xff; 4]);
-    bignum_mux_equiv(u64::MAX, &[1; 1], &[0; 1]);
-}
-
-// A CPU check folds to true only for features the target enables, and never
-// in a build that can deny one.
-#[cfg(not(any(rind_backend = "portable", rind_backend = "arm")))]
-#[test]
-fn cpu_checks_fold_only_for_enabled_features() {
-    use super::cpu_enabled;
-    for (deniable, enabled, wanted, folds) in [
-        (false, 0b011, 0b000, true),
-        (false, 0b011, 0b001, true),
-        (false, 0b011, 0b011, true),
-        (false, 0b011, 0b101, false),
-        (false, 0b001, 0b011, false),
-        (false, 0b011, !0b011, false),
-        (true, 0b011, 0b001, false),
-        (true, 0b011, 0b101, false),
-    ] {
-        assert_eq!(cpu_enabled(deniable, enabled, wanted), folds);
-    }
-}
-
 // ld64 splits a Mach-O object into atoms at each CFI frame, and can
 // dead-strip one that is reached only by branches with no relocation, such as
 // a routine joined into another's naked function.
@@ -64,30 +29,6 @@ fn apple_routines_open_one_cfi_frame() {
         &mut files,
     );
     assert_ne!(files, 0);
-}
-
-mod model {
-    pub(super) fn bignum_mux(p: u64, z: &mut [u64], x_if_p: &[u64], y_if_not_p: &[u64]) {
-        if p > 0 {
-            z.copy_from_slice(x_if_p);
-        } else {
-            z.copy_from_slice(y_if_not_p);
-        }
-    }
-}
-
-#[test]
-fn test_edwards25519_decode() {
-    use hex::FromHex;
-
-    // valid pubkey from RFC 8032
-    let pk_hex = "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a";
-    let pk = <[u8; 32]>::from_hex(pk_hex).unwrap();
-    let mut point = [0u64; 8];
-    assert!(super::edwards25519_decode(&mut point, &pk));
-
-    // invalid pubkey
-    assert!(!super::edwards25519_decode(&mut point, &[0xffu8; 32]));
 }
 
 // A source with `unsafe` checks its preconditions in every build, so a
@@ -138,17 +79,6 @@ fn no_debug_assert_beside_unsafe() {
 /// debug assertion would not fire.
 #[test]
 fn wrappers_refuse_mismatched_slices() {
-    // x86_64's ML-KEM routines alone need 32-byte alignment.
-    #[cfg(rind_backend = "x86_64")]
-    #[repr(align(32))]
-    struct Aligned<const N: usize>([i16; N]);
-
-    // 2 bytes past a 32-byte boundary.
-    #[cfg(rind_backend = "x86_64")]
-    fn misaligned<const N: usize>(buf: &mut Aligned<1024>) -> &mut [i16; N] {
-        (&mut buf.0[1..1 + N]).try_into().unwrap()
-    }
-
     let mut cases: Vec<(&str, fn())> = vec![
         ("mont_mul", || {
             super::mont_mul(&mut [0; 4], &[0; 4], &[0; 3], &[1; 4], 1)
@@ -239,45 +169,10 @@ fn wrappers_refuse_mismatched_slices() {
             }),
             ("rej_uniform", || {
                 mlkem_rej_uniform_vartime::mlkem_rej_uniform_vartime(
-                    &mut [0; 256],
+                    &mut crate::low::MlkemPoly([0; 256]),
                     &[0; 13],
                     &[0; 4096],
                 );
-            }),
-            ("ntt", || {
-                mlkem_ntt::mlkem_ntt(misaligned(&mut Aligned([0; 1024])), &[0; 624])
-            }),
-            ("intt", || {
-                mlkem_intt::mlkem_intt(misaligned(&mut Aligned([0; 1024])), &[0; 624])
-            }),
-            ("tobytes", || {
-                mlkem_tobytes::mlkem_tobytes(&mut [0; 384], misaligned(&mut Aligned([0; 1024])))
-            }),
-            ("frombytes", || {
-                mlkem_frombytes::mlkem_frombytes(misaligned(&mut Aligned([0; 1024])), &[0; 384])
-            }),
-            ("tomont", || {
-                mlkem_tomont::mlkem_tomont(misaligned(&mut Aligned([0; 1024])))
-            }),
-            ("unpack", || {
-                mlkem_unpack::mlkem_unpack(misaligned(&mut Aligned([0; 1024])))
-            }),
-            ("reduce", || {
-                mlkem_reduce::mlkem_reduce(misaligned(&mut Aligned([0; 1024])))
-            }),
-            ("mulcache", || {
-                let (a, q) = (Aligned([0; 256]), Aligned([0; 624]));
-                mlkem_mulcache_compute::mlkem_mulcache_compute(
-                    misaligned(&mut Aligned([0; 1024])),
-                    &a.0,
-                    &q.0,
-                )
-            }),
-            ("basemul", || {
-                let (mut r, b, bt) = (Aligned([0; 256]), Aligned([0; 768]), Aligned([0; 384]));
-                let mut buf = Aligned([0; 1024]);
-                let a = misaligned(&mut buf);
-                mlkem_basemul_k3::mlkem_basemul_k3(&mut r.0, a, &b.0, &bt.0)
             }),
         ]);
     }

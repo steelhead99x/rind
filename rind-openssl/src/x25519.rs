@@ -83,7 +83,7 @@ impl Kind for X25519 {
         // TLS gives a peer's key this way, into an empty key.
         if let Some(param) = params.find(c"encoded-pub-key") {
             let Some(public) = param
-                .octets()
+                .key_octets()
                 .and_then(|bytes| <[u8; LEN]>::try_from(bytes).ok())
             else {
                 return false;
@@ -105,9 +105,10 @@ impl Kind for X25519 {
     }
 }
 
-static GETTABLE: [Param; 7] = [
+static GETTABLE: [Param; 8] = [
     Param::describe(Some(c"bits"), INTEGER, size_of::<c_int>()),
     Param::describe(Some(c"security-bits"), INTEGER, size_of::<c_int>()),
+    Param::describe(Some(c"security-category"), INTEGER, size_of::<c_int>()),
     Param::describe(Some(c"max-size"), INTEGER, size_of::<c_int>()),
     Param::describe(Some(c"encoded-pub-key"), OCTET_STRING, 0),
     Param::describe(Some(c"pub"), OCTET_STRING, 0),

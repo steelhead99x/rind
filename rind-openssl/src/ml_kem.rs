@@ -11,7 +11,7 @@ use core::marker::PhantomData;
 use std::sync::Arc;
 
 use rind::kem::{
-    Algorithm, Ciphertext, DecapsulationKey, EncapsulationKey, MlKem512, MlKem768, MlKem1024,
+    self, Ciphertext, DecapsulationKey, EncapsulationKey, MlKem512, MlKem768, MlKem1024,
 };
 use zeroize::Zeroizing;
 
@@ -32,13 +32,15 @@ const SECRET_LEN: usize = 32;
 pub(crate) struct MlKem<A>(PhantomData<A>);
 
 /// What tells the parameter sets apart, beyond rind's own types.
-pub(crate) trait Set: Algorithm + Send + Sync + 'static {
+pub(crate) trait Set: kem::MlKem + Send + Sync + 'static {
     const NAME: &'static str;
     const TAG: u8;
     const PRIVATE_LEN: usize;
     const PUBLIC_LEN: usize;
     const CIPHERTEXT_LEN: usize;
     const SECURITY_BITS: c_int;
+    /// FIPS 203's NIST security category.
+    const SECURITY_CATEGORY: c_int;
     const BITS: c_int;
 }
 
@@ -49,6 +51,7 @@ impl Set for MlKem512 {
     const PUBLIC_LEN: usize = 800;
     const CIPHERTEXT_LEN: usize = 768;
     const SECURITY_BITS: c_int = 128;
+    const SECURITY_CATEGORY: c_int = 1;
     const BITS: c_int = 512;
 }
 
@@ -59,6 +62,7 @@ impl Set for MlKem768 {
     const PUBLIC_LEN: usize = 1184;
     const CIPHERTEXT_LEN: usize = 1088;
     const SECURITY_BITS: c_int = 192;
+    const SECURITY_CATEGORY: c_int = 3;
     const BITS: c_int = 768;
 }
 
@@ -69,6 +73,7 @@ impl Set for MlKem1024 {
     const PUBLIC_LEN: usize = 1568;
     const CIPHERTEXT_LEN: usize = 1568;
     const SECURITY_BITS: c_int = 256;
+    const SECURITY_CATEGORY: c_int = 5;
     const BITS: c_int = 1024;
 }
 
@@ -83,6 +88,7 @@ impl<A: Set> Scheme for MlKem<A> {
     const PUBLIC_LEN: usize = A::PUBLIC_LEN;
     const BITS: c_int = A::BITS;
     const SECURITY_BITS: c_int = A::SECURITY_BITS;
+    const SECURITY_CATEGORY: c_int = A::SECURITY_CATEGORY;
     const MAX_SIZE: c_int = A::CIPHERTEXT_LEN as c_int;
     const ENCODED_PUBLIC: bool = true;
     const SEED_ONCE: bool = true;

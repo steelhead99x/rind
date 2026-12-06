@@ -1,5 +1,5 @@
-//! ring takes a key pair's public key only uncompressed, which rind-ring keeps
-//! though rind also takes it compressed.
+//! ring takes a public key only uncompressed, which rind-ring keeps though
+//! rind also takes it compressed, or hybrid.
 
 use rind_ring::{rand, signature};
 
@@ -32,6 +32,7 @@ fn key_pair_public_key_forms() {
         let point = public.as_ref();
         let (x, y) = point[1..].split_at(point.len() / 2);
         let compressed = [&[0x02 | (y[y.len() - 1] & 1)][..], x].concat();
+        let hybrid = [&[0x06 | (y[y.len() - 1] & 1)][..], &point[1..]].concat();
         let curve = hex::decode(curve).unwrap();
         let pkcs8 = |version: u8, public_key: Option<&[u8]>| {
             let public_key = public_key.map_or(vec![], |key| {
@@ -78,7 +79,7 @@ fn key_pair_public_key_forms() {
             let loaded = signature::EcdsaKeyPair::from_pkcs8(ours, &pkcs8, &rng);
             assert_eq!(loaded.is_ok(), ok, "{public_key:02x?}");
         }
-        for (public_key, ok) in [(point, true), (&compressed, false)] {
+        for (public_key, ok) in [(point, true), (&compressed, false), (&hybrid, false)] {
             let loaded = signature::EcdsaKeyPair::from_private_key_and_public_key(
                 ours,
                 scalar.as_ref(),
@@ -86,6 +87,18 @@ fn key_pair_public_key_forms() {
                 &rng,
             );
             assert_eq!(loaded.is_ok(), ok, "{public_key:02x?}");
+        }
+
+        // A signature verifies under the uncompressed point alone.
+        let verification: &dyn signature::VerificationAlgorithm = match point.len() {
+            65 => &signature::ECDSA_P256_SHA256_ASN1,
+            _ => &signature::ECDSA_P384_SHA384_ASN1,
+        };
+        let signature = key.sign(b"message").unwrap();
+        for (public_key, ok) in [(point, true), (&compressed, false), (&hybrid, false)] {
+            let verified = signature::UnparsedPublicKey::new(verification, public_key)
+                .verify(b"message", signature.as_ref());
+            assert_eq!(verified.is_ok(), ok, "{public_key:02x?}");
         }
     }
 }

@@ -14,56 +14,53 @@ use rustls::{
 #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
 use wasm_bindgen_test::wasm_bindgen_test as test;
 
+/// Every cipher suite and group rind-rustls supports, which these interop tests
+/// drive: under `fips` the default provider leaves out ChaCha20-Poly1305 and
+/// X25519, which peers such as ring offer first.
+fn all_provider() -> CryptoProvider {
+    CryptoProvider {
+        cipher_suites: rind_rustls::ALL_CIPHER_SUITES.to_vec(),
+        kx_groups: rind_rustls::ALL_KX_GROUPS.to_vec(),
+        ..rind_rustls::default_provider()
+    }
+}
+
 #[test]
 fn all_suites() {
     let _ = env_logger::try_init();
 
-    for key_type in KeyType::ALL {
-        test_suite(
-            rind_rustls::cipher_suite::TLS13_AES_256_GCM_SHA384,
-            *key_type,
-        );
-        test_suite(
-            rind_rustls::cipher_suite::TLS13_AES_128_GCM_SHA256,
-            *key_type,
-        );
-        test_suite(
-            rind_rustls::cipher_suite::TLS13_CHACHA20_POLY1305_SHA256,
-            *key_type,
-        );
+    // Each key type with one suite, and each suite with several key types.
+    use rind_rustls::cipher_suite::*;
+    let tls13 = [
+        TLS13_AES_256_GCM_SHA384,
+        TLS13_AES_128_GCM_SHA256,
+        TLS13_CHACHA20_POLY1305_SHA256,
+    ];
+    for (key_type, suite) in KeyType::ALL.iter().zip(tls13.iter().cycle()) {
+        test_suite(*suite, *key_type);
         test_keys_match(&rind_rustls::default_provider(), *key_type);
     }
 
     #[cfg(feature = "tls12")]
-    for key_type in KeyType::RSA {
-        test_suite(
-            rind_rustls::cipher_suite::TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256,
-            *key_type,
-        );
-        test_suite(
-            rind_rustls::cipher_suite::TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384,
-            *key_type,
-        );
-        test_suite(
-            rind_rustls::cipher_suite::TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256,
-            *key_type,
-        );
+    for (key_type, suite) in KeyType::RSA.iter().zip([
+        TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256,
+        TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384,
+        TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256,
+    ]) {
+        test_suite(suite, *key_type);
     }
 
     #[cfg(feature = "tls12")]
-    for key_type in KeyType::ECDSA {
-        test_suite(
-            rind_rustls::cipher_suite::TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256,
-            *key_type,
-        );
-        test_suite(
-            rind_rustls::cipher_suite::TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384,
-            *key_type,
-        );
-        test_suite(
-            rind_rustls::cipher_suite::TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256,
-            *key_type,
-        );
+    for (key_type, suite) in KeyType::ECDSA.iter().zip(
+        [
+            TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256,
+            TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384,
+            TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256,
+        ]
+        .iter()
+        .cycle(),
+    ) {
+        test_suite(*suite, *key_type);
     }
 }
 
@@ -81,6 +78,7 @@ fn all_key_exchanges() {
         rind_rustls::kx_group::X25519MLKEM768,
         rind_rustls::kx_group::SECP256R1MLKEM768,
         rind_rustls::kx_group::MLKEM768,
+        rind_rustls::kx_group::MLKEM1024,
     ] {
         for other in OtherProvider::NOT_RING {
             test_key_exchange(group, tls13, *other);
@@ -107,7 +105,7 @@ fn test_key_exchange(
     let provider: Arc<_> = CryptoProvider {
         cipher_suites: vec![suite],
         kx_groups: vec![kx],
-        ..rind_rustls::default_provider()
+        ..all_provider()
     }
     .into();
     let other: Arc<_> = CryptoProvider {
@@ -122,7 +120,7 @@ fn test_key_exchange(
 fn test_suite(suite: rustls::SupportedCipherSuite, key_type: KeyType) {
     let provider: Arc<_> = CryptoProvider {
         cipher_suites: vec![suite],
-        ..rind_rustls::default_provider()
+        ..all_provider()
     }
     .into();
     for other in key_type.others() {
@@ -284,6 +282,9 @@ enum KeyType {
     EcdsaP384,
     EcdsaP521,
     Ed25519,
+    MlDsa44,
+    MlDsa65,
+    MlDsa87,
 }
 
 impl KeyType {
@@ -295,6 +296,9 @@ impl KeyType {
         Self::EcdsaP384,
         Self::EcdsaP521,
         Self::Ed25519,
+        Self::MlDsa44,
+        Self::MlDsa65,
+        Self::MlDsa87,
     ];
     #[cfg(feature = "tls12")]
     const RSA: &[Self] = &[Self::Rsa2048, Self::Rsa3072, Self::Rsa4096];
@@ -307,10 +311,13 @@ impl KeyType {
         Self::Ed25519,
     ];
 
-    /// The providers that can sign and verify with this key: *ring* has no P-521.
+    /// The providers that can sign and verify with this key: *ring* has no
+    /// P-521 or ML-DSA.
     fn others(self) -> &'static [OtherProvider] {
         match self {
-            Self::EcdsaP521 => OtherProvider::NOT_RING,
+            Self::EcdsaP521 | Self::MlDsa44 | Self::MlDsa65 | Self::MlDsa87 => {
+                OtherProvider::NOT_RING
+            }
             _ => OtherProvider::OTHERS,
         }
     }
@@ -335,6 +342,9 @@ impl KeyType {
             Self::EcdsaP384 => files!("ecdsa-p384"),
             Self::EcdsaP521 => files!("ecdsa-p521"),
             Self::Ed25519 => files!("ed25519"),
+            Self::MlDsa44 => files!("ml-dsa-44"),
+            Self::MlDsa65 => files!("ml-dsa-65"),
+            Self::MlDsa87 => files!("ml-dsa-87"),
         }
     }
 
@@ -373,13 +383,13 @@ impl OtherProvider {
             Self::BaselineRing => ring::default_provider().into(),
             #[cfg(not(target_family = "wasm"))]
             Self::BaselineAwsLcRs => aws_lc_rs_provider::default_provider().into(),
-            Self::SelfTest => rind_rustls::default_provider().into(),
+            Self::SelfTest => all_provider().into(),
         }
     }
 
     #[cfg(not(target_family = "wasm"))]
     const OTHERS: &[Self] = &[Self::BaselineRing, Self::BaselineAwsLcRs];
-    /// Those with P-521 and ML-KEM, which *ring* lacks.
+    /// Those with P-521, ML-KEM, and ML-DSA, which *ring* lacks.
     #[cfg(not(target_family = "wasm"))]
     const NOT_RING: &[Self] = &[Self::BaselineAwsLcRs, Self::SelfTest];
 

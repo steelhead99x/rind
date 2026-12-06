@@ -11,6 +11,8 @@ use serde::Deserialize;
 
 #[derive(Deserialize)]
 struct TestFile {
+    #[serde(rename = "numberOfTests")]
+    number_of_tests: usize,
     #[serde(rename = "testGroups")]
     groups: Vec<TestGroup>,
 }
@@ -50,6 +52,7 @@ fn hkdf() {
         ))
         .unwrap_or_else(|_| panic!("failed to open {file}"));
         let tests: TestFile = serde_json::from_reader(BufReader::new(data)).unwrap();
+        let number_of_tests = tests.number_of_tests;
         let mut count = 0;
 
         for test in tests.groups.into_iter().flat_map(|group| group.tests) {
@@ -71,6 +74,10 @@ fn hkdf() {
             count += 1;
         }
         assert!(count > 0, "{file} has no tests");
+        assert_eq!(
+            count, number_of_tests,
+            "{file}: ran the wrong number of tests"
+        );
     }
 }
 
@@ -105,8 +112,9 @@ fn ml_dsa_sign() {
             &aws_lc_rs::signature::ML_DSA_87_SIGNING,
         ),
     ] {
-        let mut count = 0;
-        for group in sign_groups(seed_file) {
+        let file = sign_file(seed_file);
+        let mut skipped = 0;
+        for group in file.groups {
             let seed = hex::decode(&group.private_seed).unwrap();
             agree_key(
                 seed_file,
@@ -123,12 +131,13 @@ fn ml_dsa_sign() {
                     group.public_key.as_deref(),
                 );
             }
-            count += 1;
+            skipped += group.tests.len();
         }
-        assert!(count > 0, "{seed_file} has no groups");
+        signatures_skipped(seed_file, skipped, file.number_of_tests);
 
-        count = 0;
-        for group in sign_groups(noseed_file) {
+        let file = sign_file(noseed_file);
+        let mut skipped = 0;
+        for group in file.groups {
             let raw = hex::decode(&group.private_key).unwrap();
             agree_key(
                 noseed_file,
@@ -136,21 +145,30 @@ fn ml_dsa_sign() {
                 aws_lc_rs::signature::PqdsaKeyPair::from_raw_private_key(theirs, &raw),
                 group.public_key.as_deref(),
             );
-            count += 1;
+            skipped += group.tests.len();
         }
-        assert!(count > 0, "{noseed_file} has no groups");
+        signatures_skipped(noseed_file, skipped, file.number_of_tests);
     }
 }
 
-fn sign_groups(file: &str) -> Vec<SignGroup> {
+/// Reports a signing file's tests skipped with their groups, which sign
+/// under each group's key, and fails unless they are its `numberOfTests`.
+fn signatures_skipped(file: &str, skipped: usize, number_of_tests: usize) {
+    assert!(skipped > 0, "{file} has no tests");
+    println!("skipped: {file}: {skipped} tests: the adapter signs with fresh randomness");
+    assert_eq!(
+        skipped, number_of_tests,
+        "{file}: skipped the wrong number of tests"
+    );
+}
+
+fn sign_file(file: &str) -> SignFile {
     let data = File::open(format!(
         "{}/../thirdparty/vectors/wycheproof/testvectors_v1/{file}",
         env!("CARGO_MANIFEST_DIR")
     ))
     .unwrap_or_else(|_| panic!("failed to open {file}"));
-    serde_json::from_reader::<_, SignFile>(BufReader::new(data))
-        .unwrap()
-        .groups
+    serde_json::from_reader(BufReader::new(data)).unwrap()
 }
 
 fn agree_key(
@@ -178,6 +196,8 @@ fn agree_key(
 
 #[derive(Deserialize)]
 struct SignFile {
+    #[serde(rename = "numberOfTests")]
+    number_of_tests: usize,
     #[serde(rename = "testGroups")]
     groups: Vec<SignGroup>,
 }
@@ -192,6 +212,7 @@ struct SignGroup {
     private_key_pkcs8: String,
     #[serde(default, rename = "publicKey")]
     public_key: Option<String>,
+    tests: Vec<serde::de::IgnoredAny>,
 }
 
 /// A caller's own key type, which aws-lc-rs lets any crate define.
