@@ -9,6 +9,8 @@ use super::{Blockwise, Sha512Context, UpdateBlocks, pad, split_tail};
 const BLOCK: usize = Sha512Context::BLOCK_SZ;
 const SHA2_512: c_int = 4; // SHA_TYPE in the ESP32-S3 ROM sha.h.
 const SHA_H_BASE: usize = 0x6003_b040;
+// SOC_DMA_LOW..SOC_DMA_HIGH in the ESP32-S3 soc.h.
+const DMA_RAM: core::ops::Range<usize> = 0x3fc8_8000..0x3fd0_0000;
 
 unsafe extern "C" {
     fn esp_sha_acquire_hardware();
@@ -78,9 +80,13 @@ impl State {
             if !first {
                 esp_sha_write_digest_state(SHA2_512, self.words.as_mut_ptr());
             }
-            // Match the SDK's S3 threshold. Use block mode for unaligned input
-            // because that mode's register writes read native 32-bit words.
-            let dma = blocks.len() > 256 && blocks.as_ptr().align_offset(4) == 0;
+            // Match the SDK's S3 threshold. Limit DMA to aligned internal RAM
+            // so flash and external RAM use our synchronous block loop.
+            let address = blocks.as_ptr().addr();
+            let dma = blocks.len() > 256
+                && blocks.as_ptr().align_offset(4) == 0
+                && DMA_RAM.contains(&address)
+                && blocks.len() <= DMA_RAM.end.saturating_sub(address);
             let retry = dma
                 && esp_sha_dma(
                     SHA2_512,
