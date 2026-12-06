@@ -45,10 +45,13 @@ and the SDK's shared peripheral lock.
   (4 KiB to 16 KiB) on #442's reviewed head `121eb8491` is saved on the fork
   branch `esp32s3-sha512-16k-candidate` (`4c5c6115c`). Across six paired
   16 KiB windows it measured 5,208.9 digests/s and 60.22 µJ per digest
-  against 5,065.5 digests/s and 61.86 µJ for mbedTLS. A higher-priority
-  mbedTLS task waited at most 290 µs for the SDK lock during 16 KiB rind
-  digests, against 120 µs with 32-block batches. Claim this quest from that
-  commit once #442 lands.
+  against 5,065.5 digests/s and 61.86 µJ for mbedTLS. The 16, 243, and
+  1,500 byte and streaming rows stayed within 0.07% of the 32-block image.
+  A higher-priority task's 16-byte mbedTLS digest, including its own 26 µs,
+  took at most 290 µs during 16 KiB rind digests, against 120 µs with
+  32-block batches. This is waiter latency; rind's own lock hold was not
+  timed directly. Claim this quest from that commit once #442 lands, and
+  repeat the plan's measurements on the claimed head.
 
 ## Required
 
