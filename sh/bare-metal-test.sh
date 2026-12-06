@@ -363,15 +363,16 @@ if run "$nocfg" env NO_CAS_CFG=0 "$script"; then
 fi
 
 # Xtensa: three bare-metal targets, two clippy rows each, two ESP-IDF
-# checks, one bench build. ESP-IDF keeps getrandom's own backend.
+# check pairs (default and hardware SHA-512), one bench build. ESP-IDF
+# keeps getrandom's own backend.
 xtensa=$tmp/xtensa
 if ! run "$xtensa" env RUSTFLAGS='-Cdebuginfo=0' "$script" xtensa; then
     echo "xtensa path failed" >&2
     exit 1
 fi
 xcount=$(find "$xtensa" -name '*.args' | wc -l)
-if [[ $xcount -ne 9 ]]; then
-    echo "xtensa path ran $xcount commands, want 9" >&2
+if [[ $xcount -ne 11 ]]; then
+    echo "xtensa path ran $xcount commands, want 11" >&2
     exit 1
 fi
 i=0
@@ -394,7 +395,7 @@ while [[ $i -lt 6 ]]; do
     assert_has "$(cat "$xtensa/$i.env")" "bare-metal-rustc"
     i=$((i + 1))
 done
-while [[ $i -lt 9 ]]; do
+while [[ $i -lt 11 ]]; do
     args=$(args_of "$xtensa/$i.args")
     caller=$(flags_of "$xtensa/$i.env")
     added=$(script_flags "$xtensa/$i.env")
@@ -413,7 +414,10 @@ assert_has "$(args_of "$xtensa/2.args")" "xtensa-esp32s2-none-elf"
 assert_has "$(args_of "$xtensa/6.args")" "-Zbuild-std=std,panic_abort"
 assert_has "$(args_of "$xtensa/6.args")" "xtensa-esp32s3-espidf"
 assert_has "$(args_of "$xtensa/6.args")" "check"
-bench=$(args_of "$xtensa/8.args")
+for i in 8 9; do
+    assert_has "$(args_of "$xtensa/$i.args")" "esp32s3-sha512-hardware"
+done
+bench=$(args_of "$xtensa/10.args")
 assert_has "$bench" "--benches"
 assert_lacks "$bench" "--no-default-features"
 assert_has "$bench" "rind-bench"
