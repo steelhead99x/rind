@@ -3014,7 +3014,9 @@ VERIFIED_RULE = (
     "and the glue around them, such as clamping, byte conversion, and point encoding. Randomness and the "
     "message hash a signature takes are left out, but not parsing a DER key container or decoding a DER "
     "signature. Proofs of "
-    "memory safety alone, or of only some of the code, earn no ✓."
+    "memory safety alone, or of only some of the code, earn no ✓. One ✓ is a maintainer's exception: rind's "
+    "RSA-2048 key pair load from PKCS#8, whose proof states the key every successful load returns but not "
+    "which decoded keys it refuses."
 )
 
 
