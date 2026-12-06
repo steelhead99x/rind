@@ -23,6 +23,13 @@
 # and the default. Set, it fails here on a CPU whose AArch32 lacks the
 # extension rather than falling back to qemu, so a leg meant to run natively
 # never silently doesn't.
+#
+# Every tier runs natively only on a kernel with 4 KiB pages: the armv7
+# shell's glibc and libgcc_s are linked for them, and a kernel with larger
+# pages, such as the Raspberry Pi 5's default `kernel_2712.img` with 16 KiB,
+# refuses to load them ("ELF load command address/offset not page-aligned").
+# There the tiers stay under qemu, and RIND_ARMV7_NATIVE_A15=1 fails; the
+# Pi 5 boots `kernel8.img` for 4 KiB pages.
 native=(env -u CARGO_TARGET_ARMV7_UNKNOWN_LINUX_GNUEABIHF_RUNNER)
 crypto=(env QEMU_CPU=max)
 cortex_a15=(env QEMU_CPU=cortex-a15)
@@ -36,7 +43,10 @@ case "${RIND_ARMV7_NATIVE_A15:-}" in
         ;;
 esac
 has_crypto=false
-if [[ "$(uname -m)" == aarch64 ]] && features=$(setarch linux32 grep -m1 '^Features' /proc/cpuinfo 2>/dev/null); then
+page_size=$(getconf PAGESIZE 2>/dev/null || echo unknown)
+if [[ "$(uname -m)" == aarch64 && "$page_size" != 4096 ]]; then
+    echo "armv7: this kernel's pages are $page_size bytes, not 4096, so every tier runs under qemu" >&2
+elif [[ "$(uname -m)" == aarch64 ]] && features=$(setarch linux32 grep -m1 '^Features' /proc/cpuinfo 2>/dev/null); then
     echo "armv7: the NEON-denied tier runs natively" >&2
     no_neon=("${native[@]}")
     has_crypto=true
@@ -49,6 +59,10 @@ if [[ "$(uname -m)" == aarch64 ]] && features=$(setarch linux32 grep -m1 '^Featu
     fi
 fi
 if [[ "$native_a15" == true ]]; then
+    if [[ "$(uname -m)" == aarch64 && "$page_size" != 4096 ]]; then
+        echo "error: RIND_ARMV7_NATIVE_A15=1 needs a kernel with 4 KiB pages, which the armv7 shell's libraries are linked for; this one's are $page_size bytes (a Raspberry Pi 5 boots kernel8.img for 4 KiB pages)" >&2
+        exit 1
+    fi
     if [[ "$has_crypto" != true ]]; then
         echo "error: RIND_ARMV7_NATIVE_A15=1 needs an aarch64 host whose AArch32 has aes, pmull, sha1, and sha2; unset it to run the Cortex-A15 tier under qemu" >&2
         exit 1
