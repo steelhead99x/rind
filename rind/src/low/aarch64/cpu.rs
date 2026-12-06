@@ -191,6 +191,19 @@ pub(crate) fn wide_multiplier() -> bool {
     }
 }
 
+/// Whether this core is one where rind's own narrow P-256 routines were
+/// measured faster than verified-garbage's: a Cortex-A72 (the Pi 4's core)
+/// or a Cortex-A76 (the Pi 5's), on the narrow schedules. Neoverse N1 is
+/// narrow too, but no timing of it exists, so P-256 keeps VG's routines
+/// there.
+#[inline]
+pub(crate) fn narrow_p256_core() -> bool {
+    if WIDE.load(Ordering::Relaxed) == WIDE_UNSET {
+        detect_wide_once();
+    }
+    WIDE.load(Ordering::Relaxed) == WIDE_NARROW_P256
+}
+
 /// Whether single-state Keccak-f runs s2n-bignum's `sha3_keccak_f1600_alt2`
 /// rather than `sha3_keccak_f1600`, on a core without the SHA3 Keccak path.
 ///
@@ -243,6 +256,8 @@ static WIDE: AtomicU8 = AtomicU8::new(WIDE_UNSET);
 const WIDE_UNSET: u8 = 0;
 const WIDE_NARROW: u8 = 1;
 const WIDE_ALT: u8 = 2;
+/// Narrow, and the core is a Cortex-A72 or A76 (see [`narrow_p256_core`]).
+const WIDE_NARROW_P256: u8 = 3;
 /// [`keccak_alt2`]'s choice, cached as [`WIDE`] is.
 static KECCAK: AtomicU8 = AtomicU8::new(PICK_UNSET);
 const PICK_UNSET: u8 = 0;
@@ -324,8 +339,14 @@ fn wide_toggle(detected: bool) -> bool {
 #[cold]
 #[inline(never)]
 fn detect_wide_once() -> bool {
-    let wide = wide_toggle(detect_wide_multiplier());
-    WIDE.store(if wide { WIDE_ALT } else { WIDE_NARROW }, Ordering::Relaxed);
+    let (detected, p256) = detect_wide_multiplier();
+    let wide = wide_toggle(detected);
+    let state = match (wide, p256) {
+        (true, _) => WIDE_ALT,
+        (false, true) => WIDE_NARROW_P256,
+        (false, false) => WIDE_NARROW,
+    };
+    WIDE.store(state, Ordering::Relaxed);
     wide
 }
 
@@ -389,7 +410,7 @@ fn cortex_a72(midr: u64) -> bool {
 /// core the first call ran on. On a chip that mixes core types, the choice
 /// follows that core and is then cached; both schedules are correct and
 /// constant time on every core, so only speed depends on it.
-fn detect_wide_multiplier() -> bool {
+fn detect_wide_multiplier() -> (bool, bool) {
     #[cfg(all(rind_std, target_os = "linux"))]
     {
         // A debug build, or a release one with `--cfg rind_cpu_disable`, can
@@ -397,12 +418,52 @@ fn detect_wide_multiplier() -> bool {
         // the FIPS module, which builds with that cfg, compile this out.
         #[cfg(all(any(debug_assertions, rind_cpu_disable), not(rind_fips)))]
         if let Some(midr) = midr_fixture() {
-            return midr.is_none_or(wide_from_midr);
+            return (
+                midr.is_none_or(wide_from_midr),
+                midr.is_some_and(p256_narrow_from_midr),
+            );
         }
-        read_midr().is_none_or(wide_from_midr)
+        let midr = read_midr();
+        (
+            midr.is_none_or(wide_from_midr),
+            midr.is_some_and(|midr| p256_narrow_from_midr(midr) && homogeneous_p256_host(midr)),
+        )
     }
     #[cfg(not(all(rind_std, target_os = "linux")))]
-    true
+    (true, false)
+}
+
+/// Check every CPU the kernel exposes, including CPUs outside this thread's
+/// current affinity. A missing MIDR leaves the process-wide dispatch on VG.
+#[cfg(all(rind_std, target_os = "linux"))]
+fn homogeneous_p256_host(midr: u64) -> bool {
+    const IMPLEMENTER_AND_PART: u64 = 0xff00_fff0;
+    let Ok(cpus) = std::fs::read_dir("/sys/devices/system/cpu") else {
+        return false;
+    };
+    let mut found = false;
+    for entry in cpus {
+        let Ok(entry) = entry else { return false };
+        let name = entry.file_name();
+        let Some(index) = name.to_str().and_then(|name| name.strip_prefix("cpu")) else {
+            continue;
+        };
+        if index.is_empty() || !index.bytes().all(|byte| byte.is_ascii_digit()) {
+            continue;
+        }
+        let Ok(value) = std::fs::read_to_string(entry.path().join("regs/identification/midr_el1"))
+        else {
+            return false;
+        };
+        let Ok(candidate) = u64::from_str_radix(value.trim().trim_start_matches("0x"), 16) else {
+            return false;
+        };
+        if candidate & IMPLEMENTER_AND_PART != midr & IMPLEMENTER_AND_PART {
+            return false;
+        }
+        found = true;
+    }
+    found
 }
 
 /// `RIND_TEST_MIDR=a72|narrow|wide|none` stands in for `MIDR_EL1`: a
@@ -448,6 +509,12 @@ fn read_midr() -> Option<u64> {
         );
     }
     Some(midr)
+}
+
+/// Whether `midr` names a Cortex-A72 or Cortex-A76.
+#[cfg(any(all(rind_std, target_os = "linux"), test))]
+fn p256_narrow_from_midr(midr: u64) -> bool {
+    (midr >> 24) & 0xff == 0x41 && matches!((midr >> 4) & 0xfff, 0xd08 | 0xd0b)
 }
 
 /// Whether the core `midr` names should run the `_alt` schedules.
@@ -796,11 +863,26 @@ mod tests {
         if let Some(expected) = std::env::var_os("RIND_TEST_ARM_WIDE_MUL") {
             assert_eq!(wide_multiplier(), expected == "1");
         }
+        if let Some(expected) = std::env::var_os("RIND_TEST_ARM_NARROW_P256") {
+            assert_eq!(narrow_p256_core(), expected == "1");
+        }
         if let Some(expected) = std::env::var_os("RIND_TEST_ARM_KECCAK_ALT2") {
             assert_eq!(keccak_alt2(), expected == "1");
         }
         if let Some(expected) = std::env::var_os("RIND_TEST_ARM_SVE2") {
             assert_eq!(HaveSve2::check().is_some(), expected == "1");
+        }
+    }
+
+    #[test]
+    fn only_a72_and_a76_are_the_p256_narrow_cores() {
+        // Cortex-A76 r4p1 (the Pi 5) and Cortex-A72 r0p3 (the Pi 4).
+        assert!(p256_narrow_from_midr(0x414f_d0b1));
+        assert!(p256_narrow_from_midr(0x410f_d083));
+        // Neoverse N1, Neoverse V1, and another implementer's parts
+        // `0xd08` and `0xd0b`.
+        for midr in [0x413f_d0c1, 0x411f_d401, 0x510f_d0b0, 0x510f_d080] {
+            assert!(!p256_narrow_from_midr(midr), "{midr:#x}");
         }
     }
 
@@ -1120,10 +1202,14 @@ mod tests {
         // On a big.LITTLE host the thread can move between cores, and each
         // core reads its own MIDR_EL1. Compare only when both reads around
         // the detection agree.
+        //
+        // `RIND_TEST_MIDR` replaces the register, as `admin/ctgrind`'s narrow
+        // pass sets it under valgrind (which hides the register), so there is
+        // nothing native to compare.
         let midr = read_midr();
-        let detected = detect_wide_multiplier();
+        let detected = detect_wide_multiplier().0;
         let alt2 = detect_keccak_alt2();
-        if read_midr() == midr {
+        if std::env::var_os("RIND_TEST_MIDR").is_none() && read_midr() == midr {
             assert_eq!(detected, midr.is_none_or(wide_from_midr));
             assert_eq!(alt2, midr.is_some_and(cortex_a72));
         }
@@ -1157,8 +1243,9 @@ mod tests {
         const CHILD: &str = "RIND_TEST_MIDR_CHILD";
         if std::env::var_os(CHILD).is_some() {
             let mode = std::env::var("RIND_TEST_MIDR").unwrap();
-            let wide = detect_wide_multiplier();
+            let (wide, p256) = detect_wide_multiplier();
             assert_eq!(wide, mode != "narrow" && mode != "a72", "{mode}");
+            assert_eq!(p256, mode == "narrow" || mode == "a72", "{mode}");
             assert_eq!(detect_keccak_alt2(), mode == "a72", "{mode}");
             println!("{CHILD} {mode}");
             return;

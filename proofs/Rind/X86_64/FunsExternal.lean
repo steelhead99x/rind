@@ -1103,6 +1103,8 @@ opaque low.x86_64.p256_vg.P256.check : Result (Option low.x86_64.p256_vg.P256)
 
 opaque low.x86_64.p256_vg.P256.check_public_key : Result (Option low.x86_64.p256_vg.P256)
 
+opaque low.x86_64.p256_vg.P256.check_ecdh : Result (Option low.x86_64.p256_vg.P256)
+
 opaque low.x86_64.p256_vg.P256.public_key
   : low.x86_64.p256_vg.P256 → Array Std.U8 32#usize → Result (Option (Array Std.U8 65#usize))
 

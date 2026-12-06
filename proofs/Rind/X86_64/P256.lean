@@ -186,7 +186,7 @@ theorem public_key_uncompressed_spec (h : Runs) (hvg : RunsP256) (k : mid.p256.P
       b.val.head? = some 4#u8 ∧ x962Coords b.val = (x, y) ⦄ := by
   unfold mid.p256.PrivateKey.public_key_uncompressed
   step
-  obtain ⟨-, t, ht⟩ := hvg
+  obtain ⟨-, ⟨t, ht⟩, -⟩ := hvg
   simp only [ht, bind_ok]
   rcases t with _ | vg
   swap
