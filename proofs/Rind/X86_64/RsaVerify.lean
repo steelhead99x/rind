@@ -53,11 +53,11 @@ theorem pkcs1_verify_out_of_range (N e : Nat) (H : List Byte → List Byte) (di 
 /-- RSASSA-PKCS1-V1_5-VERIFY, given the message's hash and its `DigestInfo`
 prefix: `_verify_pkcs1` accepts exactly the signatures RFC 8017 does. -/
 theorem verify_pkcs1_core_spec (key : high.rsa.VerifyingKey) (hinv : PubKeyInv key)
-    (hP : MontProducts key.n.used.val) (hifma : IfmaCheckReturns) (signature digest_info hash : Slice U8)
+    (hP : MontProducts key.nInt.used.val) (hifma : IfmaCheckReturns) (signature digest_info hash : Slice U8)
     (hT : digest_info.length + hash.length + 11 ≤ 128) (H : List Byte → List Byte) (M : List Byte)
     (hH : H M = bv hash.val) :
     high.rsa.VerifyingKey._verify_pkcs1 key signature digest_info hash ⦃ r =>
-      r = .Ok () ↔ rsassaPkcs1v15Verify (wordsNat (lowWords key.n key.n.used)) key.e.val H
+      r = .Ok () ↔ rsassaPkcs1v15Verify (wordsNat (lowWords key.nInt key.nInt.used)) key.e.val H
         (bv digest_info.val) M (bv signature.val) ⦄ := by
   have hinv' := hinv
   obtain ⟨hk2, hk, hodd, hn0, hmont, he, he3, hs1, hs2, -⟩ := hinv'
@@ -77,36 +77,29 @@ theorem verify_pkcs1_core_spec (key : high.rsa.VerifyingKey) (hinv : PubKeyInv k
     simp [this] at hne
   · rename_i heq
     have hlen : signature.length = k.val := by simpa [UScalar.eq_equiv] using heq
-    step with posint_from_bytes_spec signature (beNat_lt_8192 _ (by omega)) as ⟨r, c, hr, hcu, hcz, hcv, _⟩
-    subst hr
-    simp only [core.result.Result.map_err, core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
-    have hC : wordsNat (lowWords c c.used) = beNat signature.val := hcv
-    step with public_op_spec key hinv hP hifma c hcu hcz as ⟨r2, hr2⟩
-    cases r2 with
+    step as ⟨mb1, _b1, hmb1, hmb1l, _⟩
+    have hmb1l' : mb1.length = octetLen (wordsNat (lowWords key.nInt key.nInt.used)) := by
+      rw [hmb1l, Slice.len_val, hlen, hkv]
+    step with public_op_bytes_spec key hinv hP hifma signature mb1 hmb1l' (by rw [hmb1l', hlen, hkv])
+      as ⟨r, mb2, hmb2l, hr⟩
+    cases r with
     | Err e =>
-      simp only at hr2
-      rw [hC] at hr2
-      simp [high.rsa.VerifyingKey._verify_pkcs1.closure_1.Insts.CoreOpsFunctionFnOnceTupleErrorError.call_once,
+      simp only at hr
+      simp [core.result.Result.map_err,
+        high.rsa.VerifyingKey._verify_pkcs1.closure.Insts.CoreOpsFunctionFnOnceTupleErrorError.call_once,
+        core.result.Result.Insts.CoreOpsTry.branch,
         core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
         core.convert.FromSame.from]
-      exact pkcs1_verify_out_of_range _ _ _ _ _ _ hr2
-    | Ok m =>
-      obtain ⟨hCN, hmu, hmv⟩ := hr2
-      rw [hC] at hCN hmv
-      step as ⟨mb1, _b1, hmb1, hmb1l, _⟩
-      have hX : wordsNat (lowWords m m.used) < 256 ^ mb1.length := by
-        rw [hmu, hmv, hmb1l, hkv]; exact lt_octetLen _ _ (Nat.mod_lt _ (by omega))
-      step with i2osp_spec m mb1 (by rw [hmu]; exact hk) as ⟨r4, mb2, hi, _⟩
-      obtain ⟨hr4, hmb2l, hmb2v⟩ := hi hX
-      subst hr4
-      simp only [bind_ok]
+      exact pkcs1_verify_out_of_range _ _ _ _ _ _ hr
+    | Ok u =>
+      obtain ⟨hCN, hmv⟩ := hr
+      simp only [core.result.Result.map_err, core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
       step as ⟨am1, _b2, ham1, ham1l, _⟩
       step with encode_pkcs1_sig_spec am1 digest_info hash (by omega) as ⟨am2, ham2⟩
       simp only [Mut1A.Insts.CoreCmpPartialEqMut0B.eq]
       step with rsa_slice_eq_spec am2 mb2 as ⟨b, hb⟩
-      have hiff := pkcs1_verify_iff (wordsNat (lowWords key.n key.n.used)) key.e.val H (bv digest_info.val) M
-        signature.val (by rw [← hsL, hlen, hkv]) hCN mb2.val (by rw [← Slice.length, hmb2l, hmb1l, hkv])
-        (by rw [hmb2v, hmu, hmv]) am2.val (by
+      have hiff := pkcs1_verify_iff (wordsNat (lowWords key.nInt key.nInt.used)) key.e.val H (bv digest_info.val) M
+        signature.val (by rw [← hsL, hlen, hkv]) hCN mb2.val (by rw [← Slice.length, hmb2l, hmb1l']) hmv am2.val (by
           unfold emsaPkcs1v15Encode
           have hTl : (bv digest_info.val ++ H M).length = digest_info.length + hash.length := by
             simp [hH, bv]
@@ -129,13 +122,13 @@ variable {Self C S : Type} {inst : high.hash.Hash Self C S} {H : List Byte → L
 /-- RSASSA-PKCS1-V1_5-VERIFY over a hash meeting `HashSpec`, as each
 `verify_pkcs1_*` runs it after taking the entry guard. -/
 theorem verify_pkcs1_hash_spec (hs : HashSpec inst H B L max Abs CAbs) (key : high.rsa.VerifyingKey)
-    (hinv : PubKeyInv key) (hP : MontProducts key.n.used.val) (hifma : IfmaCheckReturns) (signature message di : Slice U8)
+    (hinv : PubKeyInv key) (hP : MontProducts key.nInt.used.val) (hifma : IfmaCheckReturns) (signature message di : Slice U8)
     (hm : message.length ≤ max) (hdi : di.length + L + 11 ≤ 128) :
     (do
       let hash ← high.hash.Hash.hash.default inst message
       let s ← high.digest.Digest.Insts.CoreConvertAsRefSliceU8.as_ref hash
       high.rsa.VerifyingKey._verify_pkcs1 key signature di s) ⦃ r =>
-      r = .Ok () ↔ rsassaPkcs1v15Verify (wordsNat (lowWords key.n key.n.used)) key.e.val H
+      r = .Ok () ↔ rsassaPkcs1v15Verify (wordsNat (lowWords key.nInt key.nInt.used)) key.e.val H
         (bv di.val) (bv message.val) (bv signature.val) ⦄ := by
   have hh := hs.hash_spec message hm
   rw [hs.hash_default] at hh
@@ -167,10 +160,10 @@ theorem digestinfo_sha512 : bv high.pkcs1.DIGESTINFO_SHA512.val = digestInfoSha5
 
 /-- RSASSA-PKCS1-V1_5-VERIFY with SHA-256. -/
 theorem verify_pkcs1_sha256_spec (h : Runs) (hb : Sha256Blocks) (key : high.rsa.VerifyingKey)
-    (hinv : PubKeyInv key) (hP : MontProducts key.n.used.val) (hifma : IfmaCheckReturns) (signature message : Slice U8)
+    (hinv : PubKeyInv key) (hP : MontProducts key.nInt.used.val) (hifma : IfmaCheckReturns) (signature message : Slice U8)
     (hm : message.length ≤ maxInput) :
     high.rsa.VerifyingKey.verify_pkcs1_sha256 key signature message ⦃ r =>
-      r = .Ok () ↔ rsassaPkcs1v15Verify (wordsNat (lowWords key.n key.n.used)) key.e.val sha256.hash
+      r = .Ok () ↔ rsassaPkcs1v15Verify (wordsNat (lowWords key.nInt key.nInt.used)) key.e.val sha256.hash
         digestInfoSha256 (bv message.val) (bv signature.val) ⦄ := by
   unfold high.rsa.VerifyingKey.verify_pkcs1_sha256
   step with new_public_spec h
@@ -180,10 +173,10 @@ theorem verify_pkcs1_sha256_spec (h : Runs) (hb : Sha256Blocks) (key : high.rsa.
 
 /-- RSASSA-PKCS1-V1_5-VERIFY with SHA-1. -/
 theorem verify_pkcs1_sha1_spec (h : Runs) (hb : Sha1Blocks) (key : high.rsa.VerifyingKey)
-    (hinv : PubKeyInv key) (hP : MontProducts key.n.used.val) (hifma : IfmaCheckReturns) (signature message : Slice U8)
+    (hinv : PubKeyInv key) (hP : MontProducts key.nInt.used.val) (hifma : IfmaCheckReturns) (signature message : Slice U8)
     (hm : message.length ≤ maxInput) :
     high.rsa.VerifyingKey.verify_pkcs1_sha1 key signature message ⦃ r =>
-      r = .Ok () ↔ rsassaPkcs1v15Verify (wordsNat (lowWords key.n key.n.used)) key.e.val sha1.hash
+      r = .Ok () ↔ rsassaPkcs1v15Verify (wordsNat (lowWords key.nInt key.nInt.used)) key.e.val sha1.hash
         digestInfoSha1 (bv message.val) (bv signature.val) ⦄ := by
   unfold high.rsa.VerifyingKey.verify_pkcs1_sha1
   step with new_public_spec h
@@ -193,10 +186,10 @@ theorem verify_pkcs1_sha1_spec (h : Runs) (hb : Sha1Blocks) (key : high.rsa.Veri
 
 /-- RSASSA-PKCS1-V1_5-VERIFY with SHA-384. -/
 theorem verify_pkcs1_sha384_spec (h : Runs) (hs : RunsSha512) (key : high.rsa.VerifyingKey)
-    (hinv : PubKeyInv key) (hP : MontProducts key.n.used.val) (hifma : IfmaCheckReturns) (signature message : Slice U8)
+    (hinv : PubKeyInv key) (hP : MontProducts key.nInt.used.val) (hifma : IfmaCheckReturns) (signature message : Slice U8)
     (hm : message.length ≤ maxInput) :
     high.rsa.VerifyingKey.verify_pkcs1_sha384 key signature message ⦃ r =>
-      r = .Ok () ↔ rsassaPkcs1v15Verify (wordsNat (lowWords key.n key.n.used)) key.e.val sha384Bytes
+      r = .Ok () ↔ rsassaPkcs1v15Verify (wordsNat (lowWords key.nInt key.nInt.used)) key.e.val sha384Bytes
         digestInfoSha384 (bv message.val) (bv signature.val) ⦄ := by
   unfold high.rsa.VerifyingKey.verify_pkcs1_sha384
   step with new_public_spec h
@@ -206,10 +199,10 @@ theorem verify_pkcs1_sha384_spec (h : Runs) (hs : RunsSha512) (key : high.rsa.Ve
 
 /-- RSASSA-PKCS1-V1_5-VERIFY with SHA-512. -/
 theorem verify_pkcs1_sha512_spec (h : Runs) (hs : RunsSha512) (key : high.rsa.VerifyingKey)
-    (hinv : PubKeyInv key) (hP : MontProducts key.n.used.val) (hifma : IfmaCheckReturns) (signature message : Slice U8)
+    (hinv : PubKeyInv key) (hP : MontProducts key.nInt.used.val) (hifma : IfmaCheckReturns) (signature message : Slice U8)
     (hm : message.length ≤ maxInput) :
     high.rsa.VerifyingKey.verify_pkcs1_sha512 key signature message ⦃ r =>
-      r = .Ok () ↔ rsassaPkcs1v15Verify (wordsNat (lowWords key.n key.n.used)) key.e.val sha512Bytes
+      r = .Ok () ↔ rsassaPkcs1v15Verify (wordsNat (lowWords key.nInt key.nInt.used)) key.e.val sha512Bytes
         digestInfoSha512 (bv message.val) (bv signature.val) ⦄ := by
   unfold high.rsa.VerifyingKey.verify_pkcs1_sha512
   step with new_public_spec h

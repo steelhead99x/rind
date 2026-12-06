@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0 OR ISC OR MIT-0
 
 import 'dart:io';
+import 'dart:isolate';
 
 import 'package:code_assets/code_assets.dart';
 import 'package:crypto/crypto.dart' as crypto;
@@ -9,19 +10,26 @@ import 'package:test/test.dart';
 
 import '../hook/build.dart' as hook;
 
+// The package root, wherever `dart test` runs from. package:hooks'
+// testBuildHook itself still takes the working directory as the package
+// root, as `dart test` sets it.
+final _root = Isolate.resolvePackageUriSync(
+  Uri.parse('package:rind/'),
+)!.resolve('..');
+
 final fromSource = PackageUserDefines(
   workspacePubspec: PackageUserDefinesSource(
     defines: {'build_from_source': true},
-    basePath: Directory.current.uri,
+    basePath: _root,
   ),
 );
 
 // Only a released package, as sh/dart-package.sh and sh/dart-prebuilt.sh
 // stage it, pins prebuilt libraries.
-final released = File('hook/prebuilt.json').existsSync();
+final released = File.fromUri(_root.resolve('hook/prebuilt.json')).existsSync();
 
-/// Every target rind supports, as `os-arch[-iossdk]`.
-const supported = [
+/// Targets with prebuilt libraries, as `os-arch[-iossdk]`.
+const prebuiltTargets = [
   'android-arm64',
   'android-arm',
   'android-x64',
@@ -29,7 +37,6 @@ const supported = [
   'ios-arm64-iphonesimulator',
   'ios-x64-iphonesimulator',
   'macos-arm64',
-  'macos-x64',
   'linux-arm64',
   'linux-arm',
   'linux-x64',
@@ -37,17 +44,37 @@ const supported = [
   'windows-x64',
 ];
 
-// A cold build on a slow runner, such as macos-15-intel, or a cross build,
-// outlasts the default 30 seconds.
+// A cold build or a cross build can outlast the default 30 seconds.
 const _coldBuild = Timeout(Duration(minutes: 5));
 
 void main() {
   test('builds from source for the host, listing its sources', () async {
+    // In the cargo target directory the user-define names, relative to the
+    // pubspec that sets it.
+    final base = await Directory.systemTemp.createTemp();
+    addTearDown(() => base.delete(recursive: true));
     await testCodeBuildHook(
       mainMethod: hook.main,
-      userDefines: fromSource,
+      userDefines: PackageUserDefines(
+        workspacePubspec: PackageUserDefinesSource(
+          defines: {'build_from_source': true, 'cargo_target_dir': 'target'},
+          basePath: base.uri,
+        ),
+      ),
       check: (input, output) {
-        expect(output.assets.code.single.file, isNotNull);
+        expect(
+          output.assets.code.single.file,
+          input.outputDirectory.resolve(OS.current.dylibFileName('rind_dart')),
+        );
+        // Cargo built it in the shared target directory, and the hook
+        // published a copy for this configuration.
+        expect(
+          Directory.fromUri(base.uri.resolve('target/'))
+              .listSync(recursive: true)
+              .whereType<File>()
+              .map((file) => file.uri.pathSegments.last),
+          contains(OS.current.dylibFileName('rind_dart')),
+        );
         expect(
           output.dependencies,
           containsAll([
@@ -70,8 +97,25 @@ void main() {
     );
   }, skip: released ? 'this copy is released' : false);
 
+  test('points x86_64 macOS builds to the source build', () async {
+    await expectLater(
+      _testTarget('macos-x64'),
+      throwsA(
+        isA<UnsupportedError>().having(
+          (error) => error.message,
+          'message',
+          allOf(
+            contains('x86_64 macOS'),
+            contains('build_from_source'),
+            contains('rustup target add x86_64-apple-darwin'),
+          ),
+        ),
+      ),
+    );
+  });
+
   // testCodeBuildHook checks each library is for its target's architecture.
-  for (final target in supported) {
+  for (final target in prebuiltTargets) {
     test(
       'downloads the library for $target',
       () => _testTarget(target),

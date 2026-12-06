@@ -58,47 +58,90 @@ impl Drop for IfmaCrt {
     }
 }
 
-/// `vg_rsa_public_precomputed_checked`'s arguments: `out`, `n_len`, `pre`,
-/// `pre_len`, `e`, `e_len`, `input`, `input_len`, `scratch`, `scratch_len`.
-type PublicFn = unsafe extern "sysv64" fn(
-    *mut u8,
-    usize,
-    *const u64,
-    usize,
-    *const u8,
-    usize,
-    *const u8,
-    usize,
-    *mut u64,
-    usize,
-) -> u32;
+/// Enters `vg_rsa_public_precomputed_checked_ifma` with the arguments its
+/// contract, `pdChkContract`, names. VG declares its internal routines
+/// without parameters, so Rust may only call one through an entry that
+/// declares them; the jump leaves every register, and the return address, as
+/// the caller set them.
+#[unsafe(naked)]
+unsafe extern "sysv64" fn public_vg(
+    _out: *mut u8,
+    _n_len: usize,
+    _pre: *const u64,
+    _pre_len: usize,
+    _e: *const u8,
+    _e_len: usize,
+    _input: *const u8,
+    _input_len: usize,
+    _scratch: *mut u64,
+    _scratch_len: usize,
+) -> u32 {
+    core::arch::naked_asm!(
+        "jmp {f}",
+        f = sym vg::vg_rsa_public_precomputed_checked_ifma::vg_rsa_public_precomputed_checked_ifma,
+    );
+}
 
-/// `vg_rsa_private_crt_precomputed`'s arguments: `out`, `out_len`, `n`,
-/// `n_len`, `input`, `input_len`, `p`, `p_len`, `q`, `q_len`, `dp`,
-/// `dp_len`, `dq`, `dq_len`, `qinv`, `qinv_len`, `scratch`, `scratch_len`,
-/// `pre`, `pre_len`.
-type CrtFn = unsafe extern "sysv64" fn(
-    *mut u8,
-    usize,
-    *const u8,
-    usize,
-    *const u8,
-    usize,
-    *const u8,
-    usize,
-    *const u8,
-    usize,
-    *const u8,
-    usize,
-    *const u8,
-    usize,
-    *const u8,
-    usize,
-    *mut u64,
-    usize,
-    *const u64,
-    usize,
-) -> u32;
+/// As [`public_vg`], for `vg_rsa_private_crt_precomputed_ifma` and
+/// `crtContractP`.
+#[unsafe(naked)]
+unsafe extern "sysv64" fn crt_vg(
+    _out: *mut u8,
+    _out_len: usize,
+    _n: *const u8,
+    _n_len: usize,
+    _input: *const u8,
+    _input_len: usize,
+    _p: *const u8,
+    _p_len: usize,
+    _q: *const u8,
+    _q_len: usize,
+    _dp: *const u8,
+    _dp_len: usize,
+    _dq: *const u8,
+    _dq_len: usize,
+    _qinv: *const u8,
+    _qinv_len: usize,
+    _scratch: *mut u64,
+    _scratch_len: usize,
+    _pre: *const u64,
+    _pre_len: usize,
+) -> u32 {
+    core::arch::naked_asm!(
+        "jmp {f}",
+        f = sym vg::vg_rsa_private_crt_precomputed_ifma::vg_rsa_private_crt_precomputed_ifma,
+    );
+}
+
+/// As [`crt_vg`], for `vg_rsa_private_crt_precomputed_ifma512`.
+#[unsafe(naked)]
+unsafe extern "sysv64" fn crt_vg512(
+    _out: *mut u8,
+    _out_len: usize,
+    _n: *const u8,
+    _n_len: usize,
+    _input: *const u8,
+    _input_len: usize,
+    _p: *const u8,
+    _p_len: usize,
+    _q: *const u8,
+    _q_len: usize,
+    _dp: *const u8,
+    _dp_len: usize,
+    _dq: *const u8,
+    _dq_len: usize,
+    _qinv: *const u8,
+    _qinv_len: usize,
+    _scratch: *mut u64,
+    _scratch_len: usize,
+    _pre: *const u64,
+    _pre_len: usize,
+) -> u32 {
+    core::arch::naked_asm!(
+        "jmp {f}",
+        f = sym vg::vg_rsa_private_crt_precomputed_ifma512::vg_rsa_private_crt_precomputed_ifma512,
+    );
+}
 
 /// The widest modulus, in 64-bit words.
 const MAX_WORDS: usize = 128;
@@ -107,10 +150,11 @@ const MAX_WORDS: usize = 128;
 const MAX_PRIME_WORDS: usize = 32;
 
 impl RsaIfma {
-    /// For a key of modulus `n` and exponent `e`, where VG's routine takes
-    /// its IFMA path: a 2048-, 3072-, or 4096-bit `n` and `e = 65537`.
-    pub(crate) fn check<const N: usize>(n: &low::PosInt<N>, e: u64) -> Option<Self> {
-        if e != 65537 || !matches!(n.len_bytes(), 256 | 384 | 512) {
+    /// For a key of a `k`-byte modulus and exponent `e`, where VG's routine
+    /// takes its IFMA path: a 2048-, 3072-, or 4096-bit modulus and
+    /// `e = 65537`.
+    pub(crate) fn check(k: usize, e: u64) -> Option<Self> {
+        if e != 65537 || !matches!(k, 256 | 384 | 512) {
             return None;
         }
         // Not `map(Self)`, whose translation Lean cannot check.
@@ -127,6 +171,11 @@ impl RsaIfma {
     /// even, below 3, or of more than 33 bits, and an `x` not below `n`.
     /// Constant time in `x`.
     // Never inlined, holding its `Mcdt` throughout, as `low::mcdt` requires.
+    #[expect(
+        clippy::arithmetic_side_effects,
+        clippy::indexing_slicing,
+        reason = "k <= MAX_WORDS * 8 is asserted first, so w <= MAX_WORDS and 8 * w + 48 words fit in scratch"
+    )]
     #[inline(never)]
     pub(crate) fn public(self, out: &mut [u8], pre: &[u64], e: &[u8], x: &[u8]) -> bool {
         // `vpmadd52luq` and `vpmadd52huq` multiply `x`, which may be secret.
@@ -137,14 +186,6 @@ impl RsaIfma {
         assert!(pre.len() == 2 * w && x.len() == k && (1..=k).contains(&e.len()));
         let mut scratch = [Line([0; 8]); (8 * MAX_WORDS + 48) / 8];
         let scratch = &mut Line::words(&mut scratch)[..8 * w + 48];
-        // SAFETY: VG declares its internal functions without parameters, as
-        // only its own code calls them, and `PublicFn` is the signature its
-        // contract gives this one.
-        let f: PublicFn = unsafe {
-            core::mem::transmute::<unsafe extern "sysv64" fn(), PublicFn>(
-                vg::vg_rsa_public_precomputed_checked_ifma::vg_rsa_public_precomputed_checked_ifma,
-            )
-        };
         // SAFETY: `out` is `k` writable bytes, `pre` `2w` readable words,
         // `e` and `x` `e.len()` and `k` readable bytes, and `scratch`
         // `8w + 48` writable words, with `64 <= k <= 1024` and
@@ -153,7 +194,7 @@ impl RsaIfma {
         // address space. Its contract asks nothing of `pre`'s values, of
         // which only the result depends. The token proves the CPU features.
         let r = unsafe {
-            asm_call!(unsafe extern "sysv64" (f)(
+            asm_call!(unsafe extern "sysv64" public_vg(
                 out.as_mut_ptr(),
                 k,
                 pre.as_ptr(),
@@ -187,6 +228,10 @@ impl IfmaCrt {
         })
     }
 
+    #[expect(
+        clippy::arithmetic_side_effects,
+        reason = "w is 16, 24, or 32 when 2 * w is taken"
+    )]
     fn try_new(n: &[u64], n_montifier: &[u64], p: &[u64], q: &[u64]) -> Option<Self> {
         let token = HaveAvx512ForRsa::check()?;
         let w = p.len();
@@ -201,6 +246,12 @@ impl IfmaCrt {
     /// `w` words and `n` and `n_montifier` of `2 w`. It runs on any CPU, so
     /// `admin/ctgrind` checks it, as Valgrind hides AVX-512 IFMA from
     /// `try_new`.
+    #[expect(
+        clippy::arithmetic_side_effects,
+        clippy::indexing_slicing,
+        reason = "callers pass p and q of w = 16, 24, or 32 words and n and n_montifier of 2 * w, \
+                  so 6 * w <= pre.len() and every slice fits"
+    )]
     fn precompute(n: &[u64], n_montifier: &[u64], p: &[u64], q: &[u64]) -> Option<Self> {
         let w = p.len();
         let n = low::PosInt::<{ 2 * MAX_PRIME_WORDS }>::from_words(n).ok()?;
@@ -247,6 +298,12 @@ impl IfmaCrt {
     /// `n` and a `qinv` not below `p`, revealing only that, and does nothing
     /// unless [`IfmaCrt::runs`]. Constant time in all but `n`.
     // Never inlined, holding its `Mcdt` throughout, as `low::mcdt` requires.
+    #[expect(
+        clippy::arithmetic_side_effects,
+        clippy::indexing_slicing,
+        reason = "new set w <= MAX_PRIME_WORDS, so 6 * w <= pre.len(), k <= 16 * MAX_PRIME_WORDS bytes, \
+                  and 16 * k + 32 words fit in lines"
+    )]
     #[inline(never)]
     pub(crate) fn crt(&self, out: &mut [u8], x: &[u8], dp: &[u8], dq: &[u8], qinv: &[u8]) -> bool {
         // `vpmadd52luq` and `vpmadd52huq` multiply the secrets.
@@ -272,21 +329,9 @@ impl IfmaCrt {
         // private key.
         let mut lines = alloc::vec![Line([0; 8]); (16 * k + 32).div_ceil(8)];
         let scratch = &mut Line::words(&mut lines)[..16 * k + 32];
-        let f: CrtFn = match token.fp16() {
-            // SAFETY: VG declares its internal functions without parameters,
-            // as only its own code calls them, and `CrtFn` is the signature
-            // its contract gives this one.
-            true => unsafe {
-                core::mem::transmute::<unsafe extern "sysv64" fn(), CrtFn>(
-                    vg::vg_rsa_private_crt_precomputed_ifma512::vg_rsa_private_crt_precomputed_ifma512,
-                )
-            },
-            // SAFETY: as above.
-            false => unsafe {
-                core::mem::transmute::<unsafe extern "sysv64" fn(), CrtFn>(
-                    vg::vg_rsa_private_crt_precomputed_ifma::vg_rsa_private_crt_precomputed_ifma,
-                )
-            },
+        let f = match token.fp16() {
+            true => crt_vg512,
+            false => crt_vg,
         };
         // SAFETY: `out` is `k` writable bytes, `n_bytes` and `x` `k` readable
         // bytes, `p`, `dp`, `qinv`, `q`, and `dq` `p_len`, `scratch` `16k + 32`
@@ -333,6 +378,10 @@ impl IfmaCrt {
 struct Line([u64; 8]);
 
 impl Line {
+    #[expect(
+        clippy::arithmetic_side_effects,
+        reason = "lines is in memory, so its 8 * len words fit in usize"
+    )]
     fn words(lines: &mut [Self]) -> &mut [u64] {
         // SAFETY: `Line` is `repr(C)` of 8 `u64`s with no padding, so `lines`
         // is `8 * lines.len()` contiguous initialized words, which this
@@ -342,6 +391,10 @@ impl Line {
 }
 
 /// Writes little-endian `words` to `out`, big-endian, as long as `out`.
+#[expect(
+    clippy::arithmetic_side_effects,
+    reason = "i % 8 < 8, so 8 * (i % 8) is a shift under 64"
+)]
 fn be_bytes(words: &[u64], out: &mut [u8]) {
     for (i, byte) in out.iter_mut().rev().enumerate() {
         *byte = (words.get(i / 8).copied().unwrap_or(0) >> (8 * (i % 8))) as u8;
@@ -368,12 +421,12 @@ mod tests {
                 p[w - 1] |= 1 << 63;
                 p
             };
-            let (p, q) = (prime(), prime());
+            let (mut p, mut q) = (prime(), prime());
             let pi = low::PosInt::<MAX_PRIME_WORDS>::from_words(&p[..w]).unwrap();
             let qi = low::PosInt::<MAX_PRIME_WORDS>::from_words(&q[..w]).unwrap();
             let n: low::PosInt<{ 2 * MAX_PRIME_WORDS }> = low::PosInt::mul(&pi, &qi);
-            low::ct::secret_slice(&p);
-            low::ct::secret_slice(&q);
+            low::ct::secret_slice(&mut p);
+            low::ct::secret_slice(&mut q);
             let montifier = n.pub_montifier();
             let ifma =
                 IfmaCrt::precompute(n.as_words(), montifier.as_words(), &p[..w], &q[..w]).unwrap();
@@ -499,7 +552,7 @@ mod tests {
         x[k - 1] >>= 1;
         let x = be(&x, 8 * k);
         let mut out = vec![0; 8 * k];
-        let ifma = RsaIfma::check(&ni, 65537).expect("AVX-512 IFMA");
+        let ifma = RsaIfma::check(8 * k, 65537).expect("AVX-512 IFMA");
         let e = [1, 0, 1];
         assert!(ct_sde::traced(|| ifma.public(&mut out, &pre, &e, &x)));
     }

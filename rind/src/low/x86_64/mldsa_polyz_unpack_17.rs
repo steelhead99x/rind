@@ -1,5 +1,10 @@
 // generated source. do not edit.
-#![allow(non_upper_case_globals, unused_macros, unused_imports)]
+#![allow(
+    non_upper_case_globals,
+    unused_macros,
+    unused_imports,
+    reason = "generated from assembly: constants keep their assembly names, and a routine uses only some of the shared macros"
+)]
 use crate::low::macros::*;
 
 // Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
@@ -34,8 +39,10 @@ use crate::low::macros::*;
 /// Unpacks polynomial z with 18-bit packed coefficients (GAMMA1 = 2^17),
 /// mapping packed [0, 2^18-1] to signed [-(2^17-1), 2^17] via GAMMA1 - x.
 #[inline(never)]
-pub(crate) fn mldsa_polyz_unpack_17(r: &mut [i32; 256], b: &[u8; 576]) {
-    assert!((r.as_mut_ptr() as usize).is_multiple_of(32));
+pub(crate) fn mldsa_polyz_unpack_17(
+    r: &mut crate::low::generic::mldsa_poly::MldsaPoly,
+    b: &[u8; 576],
+) {
     // SAFETY: inline assembly. see [crate::low::inline_assembly_safety] for safety info.
     unsafe {
         core::arch::asm!(
@@ -325,7 +332,7 @@ pub(crate) fn mldsa_polyz_unpack_17(r: &mut [i32; 256], b: &[u8; 576]) {
         Q!("    vmovdqa         " "[rdi + 992], ymm0"),
 
         Q!("    vzeroupper      " ),
-        inout("rdi") r.as_mut_ptr() => _,
+        inout("rdi") r.0.as_mut_ptr() => _,
         inout("rsi") b.as_ptr() => _,
         // clobbers
         out("rax") _,
@@ -354,11 +361,12 @@ pub(crate) fn mldsa_polyz_unpack_17(r: &mut [i32; 256], b: &[u8; 576]) {
 #[test]
 fn abi() {
     if !std::arch::is_x86_feature_detected!("avx2") {
+        crate::test::skipped("needs avx2");
         return;
     }
     crate::low::abi::call!(
         mldsa_polyz_unpack_17,
-        &mut crate::low::abi::Aligned([0; 256]).0,
+        &mut crate::low::generic::mldsa_poly::MldsaPoly([0; 256]),
         &crate::low::abi::Aligned([0; 576]).0
     );
 }

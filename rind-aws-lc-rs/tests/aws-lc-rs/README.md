@@ -28,7 +28,7 @@ or skip those cases where a test covers more:
 - `basic_openssh_test.rs`, `src/aead/chacha20_poly1305_openssh.rs`, and the
   OpenSSH ChaCha20-Poly1305 AEAD test.
 - `cmac_tests.rs` and `src/cmac.rs` (CMAC), `kdf_test.rs` and `src/kdf.rs`
-  (KBKDF and SSKDF), and `src/tls_prf.rs` (the TLS 1.2 PRF).
+  (KBKDF and SSKDF).
 - ML-DSA's `PqdsaPrivateKey::as_raw_bytes`, and the tests that need it:
   `test_mldsa_seed_functional_equivalence`, and `src/pqdsa/key_pair.rs`'s
   `test_private_key_serialization`, `test_from_seed_raw_private_key_roundtrip`,
@@ -41,9 +41,6 @@ or skip those cases where a test covers more:
   ECDSA on secp256k1.
 - `RsaKeyPair::sign_digest`, `Digest::import_less_safe`, and PKCS#1 v1.5
   encryption.
-- ML-KEM-512 and ML-KEM-1024, and `kem::DecapsulationKey::new` and
-  `key_bytes`, which every test in `src/kem.rs` but `ciphertext` and
-  `test_kem_wrong_sizes` needs.
 - `awslc_version` and `try_fips_self_test`, and everything under the `fips`
   feature.
 
@@ -68,6 +65,9 @@ Each follows from a difference the README lists under
 ["Behaves differently"](../../README.md#behaves-differently), or reaches a
 private item through the public one that calls it or holds the same value:
 
+- `kem::DecapsulationKey::new` refuses zeroed bytes, and a key it loads gives
+  its `encapsulation_key()`, so `test_decapsulation_key_zeroed_bytes` expects
+  the refusal and `test_kem_e2e` the encapsulation key.
 - A comparison of `KeyRejected`'s text only checks that the key is refused,
   since a `KeyRejected` from rind's own checks gives rind's reason.
 - RSA `verify_digest` is expected to fail.

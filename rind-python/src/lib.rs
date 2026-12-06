@@ -13,13 +13,23 @@
 //! as ML-KEM's coefficients that AVX2 loads aligned
 //! (<https://github.com/PyO3/pyo3/issues/6526>).
 
+// Library code never panics by accident: what can fail returns an error, and
+// what cannot states why it holds. Tests may panic (clippy.toml).
+#![warn(
+    clippy::allow_attributes_without_reason,
+    clippy::indexing_slicing,
+    clippy::panic,
+    clippy::unwrap_used
+)]
+#![cfg_attr(not(test), warn(clippy::arithmetic_side_effects))]
 use std::borrow::Cow;
 use std::mem::MaybeUninit;
 
 use pyo3::create_exception;
-use pyo3::exceptions::{PyException, PyMemoryError};
+use pyo3::exceptions::{PyException, PyMemoryError, PyTypeError};
 use pyo3::ffi;
 use pyo3::prelude::*;
+use pyo3::sync::PyOnceLock;
 use pyo3::types::{PyBytes, PyDict};
 use zeroize::Zeroize;
 
@@ -27,12 +37,13 @@ mod aead;
 mod agreement;
 mod cipher;
 mod digest;
+mod ecdsa;
+mod ed25519;
 mod hkdf;
 mod hmac;
 mod kem;
 mod pbkdf2;
 mod rsa;
-mod signature;
 
 create_exception!(pyrind, Error, PyException, "A rind call failed.");
 create_exception!(
@@ -238,9 +249,40 @@ pub(crate) fn bytes_with<'py>(
         let bytes = Bound::from_owned_ptr_or_err(py, object)?.cast_into_unchecked::<PyBytes>();
         let buffer = pyo3::ffi::PyBytes_AsString(object).cast::<u8>();
         core::ptr::copy_nonoverlapping(prefix.as_ptr(), buffer, prefix.len());
+        #[expect(
+            clippy::arithmetic_side_effects,
+            reason = "prefix.len() <= len, asserted above"
+        )]
         core::ptr::write_bytes(buffer.add(prefix.len()), 0, len - prefix.len());
         fill(core::slice::from_raw_parts_mut(buffer, len))?;
         Ok(bytes)
+    }
+}
+
+/// Refuses the default pickle reducer, which can omit native state.
+/// Both CPython and PyPy delegate `__reduce_ex__` to an overriding `__reduce__`.
+fn pickle_error() -> PyErr {
+    PyTypeError::new_err("pyrind keys and HMAC contexts cannot be pickled")
+}
+
+/// A key's public key as a Python object, made on the first `get` and the
+/// same object every call after, so a key that only signs, decrypts,
+/// agrees, or decapsulates never copies its public key.
+pub(crate) struct PublicKeyCell<T>(PyOnceLock<Py<T>>);
+
+impl<T: pyo3::PyClass> PublicKeyCell<T> {
+    pub(crate) const fn new() -> Self {
+        Self(PyOnceLock::new())
+    }
+
+    /// The public key, which `make` builds on the first call.
+    pub(crate) fn get(&self, py: Python<'_>, make: impl FnOnce() -> T) -> PyResult<Py<T>>
+    where
+        T: Into<pyo3::PyClassInitializer<T>>,
+    {
+        self.0
+            .get_or_try_init(py, || Py::new(py, make()))
+            .map(|key| key.clone_ref(py))
     }
 }
 
@@ -249,9 +291,9 @@ pub(crate) fn bytes<'py>(py: Python<'py>, value: impl AsRef<[u8]>) -> Bound<'py,
     PyBytes::new(py, value.as_ref())
 }
 
-/// Adds the submodule `path`, such as `pyrind.signature.verify`, to
+/// Adds the submodule `path`, such as `pyrind.rsa.verify`, to
 /// `parent` under its last component, and to `sys.modules`, so that
-/// `import pyrind.signature.verify` finds it.
+/// `import pyrind.rsa.verify` finds it.
 pub(crate) fn submodule<'py>(
     parent: &Bound<'py, PyModule>,
     path: &str,
@@ -296,12 +338,13 @@ pub fn pyrind(m: &Bound<'_, PyModule>) -> PyResult<()> {
         cpu.add_function(wrap_pyfunction!(has_aes_hardware, cpu)?)
     })?;
     submodule(m, "pyrind.digest", digest::register)?;
+    submodule(m, "pyrind.ecdsa", ecdsa::register)?;
+    submodule(m, "pyrind.ed25519", ed25519::register)?;
     submodule(m, "pyrind.hkdf", hkdf::register)?;
     submodule(m, "pyrind.hmac", hmac::register)?;
     submodule(m, "pyrind.kem", kem::register)?;
     submodule(m, "pyrind.key_wrap", cipher::register_key_wrap)?;
     submodule(m, "pyrind.pbkdf2", pbkdf2::register)?;
     submodule(m, "pyrind.rsa", rsa::register)?;
-    submodule(m, "pyrind.signature", signature::register)?;
     Ok(())
 }

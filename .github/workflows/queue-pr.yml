@@ -1,0 +1,45 @@
+name: Queue (pull request)
+
+# Reports the contexts main's ruleset requires, `Queue build / Build` and
+# `Queue build / Build aarch64 Linux`, on each pull request to main, as
+# skipped: GitHub admits a PR to the merge queue only once its required checks
+# pass on the PR itself, and a skipped job satisfies them. queue.yml builds the
+# merge group.
+# GitHub reads only the latest check suite of each workflow on a head, and each
+# run here is its own suite, so every run must carry both contexts: a run
+# without them, such as one an edit started, hides an earlier run's. Its own
+# file, apart from queue.yml, means no pull request's run, a fork's included,
+# adds a suite of the workflow a merge group is judged by, so none can hide a
+# group's contexts.
+# It runs nothing from the PR, and only a maintainer's pick enters the queue.
+# Accepted risk: a fork PR whose head is a live group's public commit reports
+# these skipped contexts on it and can pass the group unbuilt, but a group holds
+# only picked PRs, so that lands them untested: griefing, not injection.
+on:
+  # Not `pull_request`: GitHub holds a fork's `pull_request` runs for approval
+  # on every push and starts none on a PR with a merge conflict, so the head
+  # lacked the contexts. A `pull_request_target` run takes main's copy of this
+  # file and runs without approval. A head no run reached, such as one pushed
+  # with a `GITHUB_TOKEN`, which starts none, gets the contexts from any edit
+  # to its PR's title or body.
+  pull_request_target:
+    branches: [main]
+    # `edited` covers a PR retargeted to main, which needs the contexts too,
+    # and a title or body edit, whose run would otherwise hide them.
+    types: [opened, synchronize, reopened, edited]
+
+permissions:
+  contents: read
+
+# No concurrency group. Cancelling a run before its build call reports leaves
+# the head's latest suite of this workflow without the contexts, and even a
+# group without cancel-in-progress cancels a pending run.
+
+jobs:
+  # Named as queue.yml's call, so its jobs report the same contexts. Its jobs
+  # skip on a pull request without a runner, so the call checks out and runs
+  # nothing from the PR, and holds only read access. It calls main's copy, as
+  # queue.yml does; see queue-build.yml.
+  build:
+    name: Queue build
+    uses: kixel-ai/rind/.github/workflows/queue-build.yml@main

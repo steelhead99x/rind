@@ -4,17 +4,20 @@
 //! Bitsliced AES for CPUs without AES instructions: aws-lc's
 //! `crypto/fipsmodule/aes/aes_nohw.c` at commit
 //! 5ed12cce0fd4453f2f63300d44325ed14f845d6f, in Rust. It bitslices eight
-//! blocks into 128-bit SSE2 words on x86_64 CPUs without SSSE3, and in the
-//! portable backend, which armv7 without the crypto extension runs, four
-//! blocks into 64-bit words on 64-bit targets and two into 32-bit words
-//! otherwise, as aws-lc's configurations do.
+//! blocks into 128-bit SSE2 words wherever the target enables SSE2 at compile
+//! time: on x86_64 CPUs without SSSE3, and in the portable backend on x86 and
+//! x86_64, since AGENTS.md lets a backend require the CPU features its target
+//! enables at compile time. Elsewhere in the portable backend, which armv7
+//! without the crypto extension runs, it bitslices four blocks into 64-bit
+//! words on 64-bit targets and two into 32-bit words otherwise, as aws-lc's
+//! configurations do.
 //!
 //! The S-box is a circuit of ANDs and XORs, so no branch or memory index
-//! depends on the key or data. Its encryption rounds in 32-bit words are
-//! proven in Lean, in `proofs/Rind/Armv7/AesNohw*.lean`; the rest, the key
-//! schedule and the wider words among it, rests on its use and testing in
-//! BoringSSL and aws-lc, and on rind's tests of it against FIPS-197,
-//! Wycheproof, aws-lc-rs, and each CPU's faster AES.
+//! depends on the key or data. In 32-bit words, its key schedule, rounds,
+//! and counter mode are proven in Lean, in `proofs/Rind/Armv7/AesNohw*.lean`;
+//! the wider words rest on its use and testing in BoringSSL and aws-lc, and
+//! on rind's tests of it against FIPS-197, Wycheproof, aws-lc-rs, and each
+//! CPU's faster AES.
 //! It follows <https://bearssl.org/constanttime.html#aes>,
 //! <https://eprint.iacr.org/2009/129.pdf>, and
 //! <https://eprint.iacr.org/2009/191.pdf>.
@@ -31,8 +34,14 @@
 
 use word::*;
 
-#[cfg(rind_backend = "x86_64")]
+// Every x86_64 target the x86_64 backend builds for enables SSE2, and so do
+// the x86 and x86_64 targets that run the portable backend with it, so its
+// intrinsics need no run-time check.
+#[cfg(rind_sse2)]
 mod word {
+    #[cfg(target_arch = "x86")]
+    use core::arch::x86::*;
+    #[cfg(target_arch = "x86_64")]
     use core::arch::x86_64::*;
 
     pub(super) type Word = __m128i;
@@ -56,53 +65,53 @@ mod word {
 
     #[inline(always)]
     pub(super) fn and(a: Word, b: Word) -> Word {
-        // SAFETY: every x86_64 CPU has SSE2.
+        // SAFETY: the target enables SSE2.
         unsafe { _mm_and_si128(a, b) }
     }
 
     #[inline(always)]
     pub(super) fn or(a: Word, b: Word) -> Word {
-        // SAFETY: every x86_64 CPU has SSE2.
+        // SAFETY: the target enables SSE2.
         unsafe { _mm_or_si128(a, b) }
     }
 
     #[inline(always)]
     pub(super) fn xor(a: Word, b: Word) -> Word {
-        // SAFETY: every x86_64 CPU has SSE2.
+        // SAFETY: the target enables SSE2.
         unsafe { _mm_xor_si128(a, b) }
     }
 
     #[inline(always)]
     pub(super) fn not(a: Word) -> Word {
-        // SAFETY: every x86_64 CPU has SSE2.
+        // SAFETY: the target enables SSE2.
         unsafe { _mm_xor_si128(a, _mm_set1_epi32(-1)) }
     }
 
     /// Shifts left by `N` logical bytes.
     #[inline(always)]
     pub(super) fn shift_left<const N: i32>(a: Word) -> Word {
-        // SAFETY: every x86_64 CPU has SSE2.
+        // SAFETY: the target enables SSE2.
         unsafe { _mm_slli_si128::<N>(a) }
     }
 
     /// Shifts right by `N` logical bytes.
     #[inline(always)]
     pub(super) fn shift_right<const N: i32>(a: Word) -> Word {
-        // SAFETY: every x86_64 CPU has SSE2.
+        // SAFETY: the target enables SSE2.
         unsafe { _mm_srli_si128::<N>(a) }
     }
 
     /// Rotates the rows in each column down by one.
     #[inline(always)]
     pub(super) fn rotate_rows_down(v: Word) -> Word {
-        // SAFETY: every x86_64 CPU has SSE2.
+        // SAFETY: the target enables SSE2.
         unsafe { or(_mm_srli_epi32::<8>(v), _mm_slli_epi32::<24>(v)) }
     }
 
     /// Rotates the rows in each column by two.
     #[inline(always)]
     pub(super) fn rotate_rows_twice(v: Word) -> Word {
-        // SAFETY: every x86_64 CPU has SSE2.
+        // SAFETY: the target enables SSE2.
         unsafe { or(_mm_srli_epi32::<16>(v), _mm_slli_epi32::<16>(v)) }
     }
 
@@ -111,7 +120,7 @@ mod word {
     /// not overlap.
     #[inline(always)]
     pub(super) fn swap_bits<const SHIFT: i32>(a: Word, b: Word, mask: u32) -> (Word, Word) {
-        // SAFETY: every x86_64 CPU has SSE2.
+        // SAFETY: the target enables SSE2.
         unsafe {
             let swap = and(
                 xor(_mm_srli_epi32::<SHIFT>(a), b),
@@ -125,28 +134,27 @@ mod word {
     /// all of it, in the first logical byte.
     #[inline(always)]
     pub(super) fn rcon_slice(rcon: u8, _i: usize) -> Word {
-        // SAFETY: every x86_64 CPU has SSE2.
+        // SAFETY: the target enables SSE2.
         unsafe { _mm_set_epi32(0, 0, 0, rcon.into()) }
     }
 
     /// A block in compact form, which with 128-bit words is its bytes.
     #[inline(always)]
     pub(super) fn compact_block(input: &[u8; 16]) -> [Word; 1] {
-        // SAFETY: `input` is 16 readable bytes, and every x86_64 CPU has
-        // SSE2.
+        // SAFETY: `input` is 16 readable bytes, and the target enables SSE2.
         [unsafe { _mm_loadu_si128(input.as_ptr().cast()) }]
     }
 
     #[inline(always)]
     pub(super) fn uncompact_block(out: &mut [u8; 16], input: &[Word; 1]) {
-        // SAFETY: `out` is 16 writable bytes, and every x86_64 CPU has SSE2.
+        // SAFETY: `out` is 16 writable bytes, and the target enables SSE2.
         unsafe { _mm_storeu_si128(out.as_mut_ptr().cast(), input[0]) }
     }
 }
 
 /// Plain integer words, whose operations are Rust's own; the masks and
 /// shifts then differ by width.
-#[cfg(not(rind_backend = "x86_64"))]
+#[cfg(not(rind_sse2))]
 macro_rules! integer_word_ops {
     () => {
         pub(super) const ZERO: Word = 0;
@@ -173,12 +181,20 @@ macro_rules! integer_word_ops {
 
         /// Shifts left by `N` logical bytes.
         #[inline(always)]
+        #[expect(
+            clippy::arithmetic_side_effects,
+            reason = "N is 4, 8, or 12, so N * BATCH_SIZE <= 48 is below Word::BITS"
+        )]
         pub(super) fn shift_left<const N: i32>(a: Word) -> Word {
             a << (N as usize * BATCH_SIZE)
         }
 
         /// Shifts right by `N` logical bytes.
         #[inline(always)]
+        #[expect(
+            clippy::arithmetic_side_effects,
+            reason = "N is 4, 8, or 12, so N * BATCH_SIZE <= 48 is below Word::BITS"
+        )]
         pub(super) fn shift_right<const N: i32>(a: Word) -> Word {
             a >> (N as usize * BATCH_SIZE)
         }
@@ -187,6 +203,10 @@ macro_rules! integer_word_ops {
         /// `mask` repeated to the word's width. `mask` and `mask << SHIFT`
         /// must not overlap.
         #[inline(always)]
+        #[expect(
+            clippy::arithmetic_side_effects,
+            reason = "Word::MAX / u32::MAX is 1 or 2^32 + 1, so mask times it is at most 2^64 - 1 and fits Word"
+        )]
         pub(super) fn swap_bits<const SHIFT: i32>(a: Word, b: Word, mask: u32) -> (Word, Word) {
             let mask = Word::from(mask) * (Word::MAX / Word::from(u32::MAX));
             let swap = ((a >> SHIFT) ^ b) & mask;
@@ -195,6 +215,10 @@ macro_rules! integer_word_ops {
 
         /// The `i`th group of `BATCH_SIZE` bits of `rcon`.
         #[inline(always)]
+        #[expect(
+            clippy::arithmetic_side_effects,
+            reason = "i < BLOCK_WORDS, so i * BATCH_SIZE < 8, and BATCH_SIZE is 2 or 4"
+        )]
         pub(super) fn rcon_slice(rcon: u8, i: usize) -> Word {
             Word::from((rcon >> (i * BATCH_SIZE)) & ((1 << BATCH_SIZE) - 1))
         }
@@ -210,7 +234,7 @@ macro_rules! integer_word_ops {
     };
 }
 
-#[cfg(all(not(rind_backend = "x86_64"), target_pointer_width = "64"))]
+#[cfg(all(not(rind_sse2), target_pointer_width = "64"))]
 mod word {
     pub(super) type Word = u64;
     pub(super) const BATCH_SIZE: usize = 4;
@@ -256,8 +280,14 @@ mod word {
     #[inline(always)]
     pub(super) fn compact_block(input: &[u8; 16]) -> [Word; 2] {
         let (lo, hi) = input.split_at(8);
-        let a0 = compact_word(Word::from_le_bytes(lo.try_into().unwrap()));
-        let a1 = compact_word(Word::from_le_bytes(hi.try_into().unwrap()));
+        let a0 = compact_word(Word::from_le_bytes(
+            lo.try_into()
+                .expect("a 16-byte block splits into two 8-byte halves"),
+        ));
+        let a1 = compact_word(Word::from_le_bytes(
+            hi.try_into()
+                .expect("a 16-byte block splits into two 8-byte halves"),
+        ));
         [
             (a0 & 0x00000000ffffffff) | (a1 << 32),
             (a1 & 0xffffffff00000000) | (a0 >> 32),
@@ -274,7 +304,7 @@ mod word {
     }
 }
 
-#[cfg(all(not(rind_backend = "x86_64"), not(target_pointer_width = "64")))]
+#[cfg(all(not(rind_sse2), not(target_pointer_width = "64")))]
 mod word {
     pub(super) type Word = u32;
     pub(super) const BATCH_SIZE: usize = 2;
@@ -317,6 +347,7 @@ mod word {
 
     /// Byte `k` of each of `a`, as a word.
     #[inline(always)]
+    #[expect(clippy::arithmetic_side_effects, reason = "k < 4, so 8 * k < 32")]
     fn byte_column(a: &[Word; 4], k: u32) -> Word {
         let [a0, a1, a2, a3] = *a;
         ((a0 >> (8 * k)) & 0xff)
@@ -417,8 +448,15 @@ impl Batch {
     /// apart, which puts the bits along the diagonals of each `BATCH_SIZE`
     /// square where the transpose expects them.
     #[inline(always)]
-    // Loops by index: Aeneas translates no loop that writes through an iterator's references.
-    #[allow(clippy::needless_range_loop)]
+    #[allow(
+        clippy::needless_range_loop,
+        reason = "Aeneas translates no loop that writes through an iterator's references"
+    )]
+    #[expect(
+        clippy::arithmetic_side_effects,
+        clippy::indexing_slicing,
+        reason = "i < BATCH_SIZE and k < BLOCK_WORDS, so i + k * BATCH_SIZE < BATCH_SIZE * BLOCK_WORDS = 8 = w.len()"
+    )]
     fn set(&mut self, block: &Compact, i: usize) {
         for k in 0..BLOCK_WORDS {
             self.w[i + k * BATCH_SIZE] = block[k];
@@ -427,8 +465,15 @@ impl Batch {
 
     /// Block `i` of a compact batch.
     #[inline(always)]
-    // Loops by index: Aeneas translates no loop that writes through an iterator's references.
-    #[allow(clippy::needless_range_loop)]
+    #[allow(
+        clippy::needless_range_loop,
+        reason = "Aeneas translates no loop that writes through an iterator's references"
+    )]
+    #[expect(
+        clippy::arithmetic_side_effects,
+        clippy::indexing_slicing,
+        reason = "i < BATCH_SIZE and k < BLOCK_WORDS, so i + k * BATCH_SIZE < BATCH_SIZE * BLOCK_WORDS = 8 = w.len()"
+    )]
     fn get(&self, i: usize) -> Compact {
         let mut block = [ZERO; BLOCK_WORDS];
         for k in 0..BLOCK_WORDS {
@@ -471,8 +516,11 @@ fn transpose(batch: &mut Batch) {
 
 /// Bitslices up to `BATCH_SIZE` blocks, leaving the rest zero.
 #[inline(always)]
-// Loops by index: Aeneas translates no loop that writes through an iterator's references.
-#[allow(clippy::needless_range_loop)]
+#[allow(
+    clippy::needless_range_loop,
+    reason = "Aeneas translates no loop that writes through an iterator's references"
+)]
+#[expect(clippy::indexing_slicing, reason = "i < input.len()")]
 fn to_batch(input: &[[u8; 16]]) -> Batch {
     assert!(input.len() <= BATCH_SIZE);
     let mut out = EMPTY;
@@ -485,8 +533,11 @@ fn to_batch(input: &[[u8; 16]]) -> Batch {
 
 /// Writes the first `out.len()` blocks of `batch`.
 #[inline(always)]
-// Loops by index: Aeneas translates no loop that writes through an iterator's references.
-#[allow(clippy::needless_range_loop)]
+#[allow(
+    clippy::needless_range_loop,
+    reason = "Aeneas translates no loop that writes through an iterator's references"
+)]
+#[expect(clippy::indexing_slicing, reason = "i < out.len()")]
 fn from_batch(out: &mut [[u8; 16]], batch: &Batch) {
     assert!(out.len() <= BATCH_SIZE);
     let mut copy = *batch;
@@ -838,6 +889,11 @@ fn propagate(v: Word) -> Word {
     )
 }
 
+#[expect(
+    clippy::arithmetic_side_effects,
+    clippy::indexing_slicing,
+    reason = "i in 1..=10, so i - 1 < 10 = RCON.len() and i < 15 = rd_key.len(); j < BLOCK_WORDS"
+)]
 fn setup_key_128(rd_key: &mut [Compact; 15], input: &[u8; 16]) {
     let mut block = compact_block(input);
     rd_key[0] = block;
@@ -854,6 +910,12 @@ fn setup_key_128(rd_key: &mut [Compact; 15], input: &[u8; 16]) {
     }
 }
 
+#[expect(
+    clippy::arithmetic_side_effects,
+    clippy::indexing_slicing,
+    clippy::unwrap_used,
+    reason = "input is 24 bytes, so split_at(16) leaves 16 and 8; i < 4, so 2 * i + 1 < 10 = RCON.len() and 3 * i + 3 < 15 = rd_key.len(); j < BLOCK_WORDS"
+)]
 fn setup_key_192(rd_key: &mut [Compact; 15], input: &[u8; 24]) {
     // Each key schedule iteration produces six words, but each block holds
     // four, so this keeps a sliding window of two blocks, filled to 1.5
@@ -927,6 +989,12 @@ fn setup_key_192(rd_key: &mut [Compact; 15], input: &[u8; 24]) {
     }
 }
 
+#[expect(
+    clippy::arithmetic_side_effects,
+    clippy::indexing_slicing,
+    clippy::unwrap_used,
+    reason = "input is 32 bytes, so split_at(16) leaves two 16-byte halves; half in 1..8, so half - 1 < 10 = RCON.len() and i = 2 * half <= 14, with i + 1 <= 13 as i = 14 breaks first; j < BLOCK_WORDS"
+)]
 fn setup_key_256(rd_key: &mut [Compact; 15], input: &[u8; 32]) {
     // Each key schedule iteration produces two round keys.
     let (lo, hi) = input.split_at(16);
@@ -961,6 +1029,7 @@ fn setup_key_256(rd_key: &mut [Compact; 15], input: &[u8; 32]) {
 /// An expanded AES-128, AES-192, or AES-256 key: aws-lc's `AES_KEY`, the
 /// compact round keys and the round count, which encryption and decryption
 /// share. [`Self::schedule`] bitslices it for use.
+#[derive(Clone)]
 pub(crate) struct NohwKey {
     rd_key: [Compact; 15],
     rounds: usize,
@@ -968,6 +1037,10 @@ pub(crate) struct NohwKey {
 
 impl NohwKey {
     /// Expands a 16-, 24-, or 32-byte key.
+    #[expect(
+        clippy::unwrap_used,
+        reason = "each arm matched key.len() to its array's length"
+    )]
     pub(crate) fn new(key: &[u8]) -> Self {
         let mut rd_key = [[ZERO; BLOCK_WORDS]; 15];
         let rounds = match key.len() {
@@ -990,14 +1063,25 @@ impl NohwKey {
 
     /// The key's length in bytes, from its 10, 12, or 14 rounds.
     #[cfg(rind_backend = "x86_64")]
+    #[expect(
+        clippy::arithmetic_side_effects,
+        reason = "rounds is 10, 12, or 14, so rounds * 4 - 24 is 16, 24, or 32"
+    )]
     pub(crate) fn key_len(&self) -> usize {
         self.rounds * 4 - 24
     }
 
     /// The bitsliced round keys, aws-lc's `AES_NOHW_SCHEDULE`: `BATCH_SIZE`
     /// copies of each.
-    // Loops by index: Aeneas translates no loop that writes through an iterator's references.
-    #[allow(clippy::needless_range_loop)]
+    #[allow(
+        clippy::needless_range_loop,
+        reason = "Aeneas translates no loop that writes through an iterator's references"
+    )]
+    #[expect(
+        clippy::arithmetic_side_effects,
+        clippy::indexing_slicing,
+        reason = "rounds <= 14, so r < 15 = keys.len() = rd_key.len()"
+    )]
     pub(crate) fn schedule(&self) -> Schedule {
         let mut keys = [EMPTY; 15];
         for r in 0..self.rounds + 1 {
@@ -1067,6 +1151,7 @@ impl crate::low::Zeroable for NohwKey {}
 
 /// Bitsliced round keys, which encrypt and decrypt `BATCH_SIZE` blocks a
 /// pass. It does not wipe itself: the key types that hold one do.
+#[derive(Clone)]
 pub(crate) struct Schedule {
     keys: [Batch; 15],
     rounds: usize,
@@ -1077,11 +1162,19 @@ impl crate::low::Zeroable for Schedule {}
 impl Schedule {
     /// The key's length in bytes, from its 10, 12, or 14 rounds.
     #[cfg(any(not(rind_backend = "x86_64"), test))]
+    #[expect(
+        clippy::arithmetic_side_effects,
+        reason = "rounds is 10, 12, or 14, so rounds * 4 - 24 is 16, 24, or 32"
+    )]
     pub(crate) fn key_len(&self) -> usize {
         self.rounds * 4 - 24
     }
 
     #[inline(always)]
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "round < rounds <= 14 < 15 = keys.len()"
+    )]
     fn encrypt_batch(&self, batch: &mut Batch) {
         add_round_key(batch, &self.keys[0]);
         for round in 1..self.rounds {
@@ -1096,6 +1189,11 @@ impl Schedule {
     }
 
     #[inline(always)]
+    #[expect(
+        clippy::indexing_slicing,
+        clippy::unwrap_used,
+        reason = "rounds <= 14 < 15 = keys.len(), so the rounds + 1 >= 11 keys have a first and a last"
+    )]
     fn decrypt_batch(&self, batch: &mut Batch) {
         let keys = &self.keys[..=self.rounds];
         let (first, rest) = keys.split_first().unwrap();
@@ -1135,8 +1233,14 @@ impl Schedule {
     ///
     /// The counter blocks are `ivec`, then `ivec` with its last four bytes,
     /// a big-endian counter, incremented with 32-bit wrapping.
-    // Loops by index: Aeneas translates no loop that writes through an iterator's references.
-    #[allow(clippy::needless_range_loop)]
+    #[allow(
+        clippy::needless_range_loop,
+        reason = "Aeneas translates no loop that writes through an iterator's references"
+    )]
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "n < chunks.len(), and i < 16 * BATCH_SIZE in a whole chunk and i < tail.len() < 16 * BATCH_SIZE in the tail, so i / 16 < BATCH_SIZE = stream.len()"
+    )]
     pub(crate) fn ctr32(&self, ivec: &[u8; 16], inout: &mut [u8]) {
         let [.., c0, c1, c2, c3] = *ivec;
         let mut ctr = u32::from_be_bytes([c0, c1, c2, c3]);
@@ -1162,8 +1266,14 @@ impl Schedule {
     /// The keystream of the `todo` counter blocks from `ivec` with `ctr` as
     /// its counter, at most `BATCH_SIZE`; the blocks past them are zero.
     #[inline(always)]
-    // Loops by index: Aeneas translates no loop that writes through an iterator's references.
-    #[allow(clippy::needless_range_loop)]
+    #[allow(
+        clippy::needless_range_loop,
+        reason = "Aeneas translates no loop that writes through an iterator's references"
+    )]
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "i < BATCH_SIZE = ivs.len(), and ctr32 passes todo <= BATCH_SIZE"
+    )]
     fn keystream(&self, ivec: &[u8; 16], ctr: u32, todo: usize) -> [[u8; 16]; BATCH_SIZE] {
         let mut ivs = [*ivec; BATCH_SIZE];
         for i in 0..BATCH_SIZE {
@@ -1184,6 +1294,10 @@ impl Schedule {
     /// Encrypts whole blocks in place in CBC mode, the first chained from
     /// `iv`. CBC encryption is serial, so each block takes a batch of its
     /// own.
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "each block is one block, from slice::from_mut"
+    )]
     pub(crate) fn cbc_encrypt(&self, iv: &[u8; 16], blocks: &mut [[u8; 16]]) {
         let mut prev = *iv;
         for block in blocks {
@@ -1200,6 +1314,10 @@ impl Schedule {
 
     /// Decrypts whole blocks in place in CBC mode, the first chained from
     /// `iv`.
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "chunks_mut(BATCH_SIZE) gives chunk.len() <= BATCH_SIZE = copy.len()"
+    )]
     pub(crate) fn cbc_decrypt(&self, iv: &[u8; 16], blocks: &mut [[u8; 16]]) {
         let mut prev = *iv;
         for chunk in blocks.chunks_mut(BATCH_SIZE) {
@@ -1237,6 +1355,7 @@ mod tests {
         use crate::low::x86_64::vpaes_x86_64::VpaesKey;
 
         let Some(token) = HaveSsse3::check() else {
+            crate::test::skipped("needs HaveSsse3");
             return;
         };
         let bytes = |n: usize, seed: u32| -> Vec<u8> {
@@ -1272,6 +1391,55 @@ mod tests {
                 }
             }
         }
+    }
+
+    // Every word configuration, SSE2's eight blocks, 64-bit words' four, and
+    // 32-bit words' two, must give these outputs, so each target's run of
+    // this test checks its configuration against the others': CTR for
+    // every key size from counters whose 32-bit wrap lands at each block of
+    // a pass, over lengths around each batch size with partial final
+    // blocks, and CBC both ways around them. The digest is FNV-1a's, over
+    // the outputs in order.
+    #[test]
+    fn configurations_agree() {
+        let bytes = |n: usize, seed: u32| -> Vec<u8> {
+            (0..n as u32)
+                .map(|i| (i.wrapping_add(seed).wrapping_mul(0x9e3779b9) >> 24) as u8)
+                .collect()
+        };
+        let mut digest = 0xcbf29ce484222325u64;
+        let mut fold = |out: &[u8]| {
+            for b in out {
+                digest = (digest ^ u64::from(*b)).wrapping_mul(0x100000001b3);
+            }
+        };
+        for (key_len, seed) in [16, 24, 32].into_iter().zip(1..) {
+            let schedule = NohwKey::new(&bytes(key_len, seed)).schedule();
+            let iv: [u8; 16] = bytes(16, seed + 7).try_into().unwrap();
+            for counter in (0..=8).map(|k| u32::MAX - k).chain([0]) {
+                let mut ivec = iv;
+                ivec[12..].copy_from_slice(&counter.to_be_bytes());
+                for len in [
+                    0, 1, 15, 16, 17, 31, 32, 33, 63, 64, 65, 127, 128, 129, 143, 255, 256, 257,
+                    1200,
+                ] {
+                    let mut buf = bytes(len, seed + len as u32);
+                    schedule.ctr32(&ivec, &mut buf);
+                    fold(&buf);
+                }
+            }
+            for blocks in [0, 1, 2, 3, 4, 5, 7, 8, 9, 16, 17, 75] {
+                let mut buf: Vec<[u8; 16]> = bytes(16 * blocks, seed).as_chunks().0.to_vec();
+                schedule.cbc_encrypt(&iv, &mut buf);
+                fold(buf.as_flattened());
+                schedule.cbc_decrypt(&iv, &mut buf);
+                fold(buf.as_flattened());
+                buf.iter_mut().for_each(|b| b[0] ^= 0x5a);
+                schedule.cbc_decrypt(&iv, &mut buf);
+                fold(buf.as_flattened());
+            }
+        }
+        assert_eq!(digest, 0xaf710d0533059451, "{digest:#018x}");
     }
 
     // FIPS-197 Appendix C.1 to C.3, which hold the circuit to AES itself

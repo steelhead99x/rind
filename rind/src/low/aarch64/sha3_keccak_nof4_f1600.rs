@@ -1,7 +1,6 @@
 // Written for Graviola by Joe Birr-Pixton, 2026.
 // SPDX-License-Identifier: Apache-2.0 OR ISC OR MIT-0
 
-use super::sha3_keccak_f1600::sha3_keccak_f1600;
 use super::sha3_keccak_f1600_alt::sha3_keccak_f1600 as sha3_keccak_f1600_alt;
 use super::sha3_keccak2_f1600::sha3_keccak2_f1600;
 use super::sha3_keccak4_f1600::sha3_keccak4_f1600;
@@ -15,10 +14,17 @@ use super::sha3_keccak4_f1600_alt::sha3_keccak4_f1600 as sha3_keccak4_f1600_alt;
 /// fewer run one at a time, since the hybrid always permutes all four.
 // The fallback indexes rather than iterates, which `proofs/` reasons about
 // more simply.
-#[allow(clippy::needless_range_loop)]
+#[allow(
+    clippy::needless_range_loop,
+    reason = "the fallback indexes, as the comment above says"
+)]
+#[expect(
+    clippy::indexing_slicing,
+    reason = "as_chunks_mut::<2> of the 4 states gives 2 pairs, and N is 1 to 4, so i < N <= a.len()"
+)]
 #[inline]
 pub(crate) fn sha3_keccak_nof4_f1600<const N: usize>(a: &mut [[u64; 25]; 4], rc: &[u64; 24]) {
-    match super::cpu::HaveSha3::check_keccak() {
+    match super::cpu::HaveSha3::check_fast() {
         // SAFETY: This branch is only called if the CPU has the SHA3 feature.
         // It permutes the states two at a time, then any odd one.
         Some(_) => unsafe {
@@ -41,9 +47,11 @@ pub(crate) fn sha3_keccak_nof4_f1600<const N: usize>(a: &mut [[u64; 25]; 4], rc:
             Some(_) => unsafe { sha3_keccak4_f1600(a, rc) },
             None => sha3_keccak4_f1600_alt(a, rc),
         },
+        // One state at a time, on the single-state dispatch, which runs
+        // `_alt2` on Cortex-A72.
         None => {
             for i in 0..N {
-                sha3_keccak_f1600(&mut a[i], rc);
+                super::sha3_keccak_f1600_mux::sha3_keccak_f1600(&mut a[i], rc);
             }
         }
     }
@@ -53,6 +61,7 @@ pub(crate) fn sha3_keccak_nof4_f1600<const N: usize>(a: &mut [[u64; 25]; 4], rc:
 mod tests {
     use super::*;
     use crate::low::aarch64::cpu::HaveSha3;
+    use crate::low::aarch64::sha3_keccak_f1600::sha3_keccak_f1600;
     use crate::mid::sha3::RC;
 
     fn states(seed: u64) -> [[u64; 25]; 4] {
@@ -91,6 +100,7 @@ mod tests {
     #[test]
     fn sha3_kernels_match_scalar() {
         let Some(_) = HaveSha3::check() else {
+            crate::test::skipped("needs HaveSha3");
             return;
         };
         for seed in 0..32 {

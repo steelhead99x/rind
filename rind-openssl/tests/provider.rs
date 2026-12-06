@@ -5,7 +5,7 @@
 #![cfg(unix)]
 #![allow(clippy::undocumented_unsafe_blocks)]
 
-use std::ffi::{CStr, CString, c_char, c_int, c_long, c_uint, c_void};
+use std::ffi::{CStr, c_char, c_int, c_uint, c_void};
 use std::process::Command;
 use std::ptr::{null, null_mut};
 
@@ -13,10 +13,10 @@ use openssl_sys::*;
 
 mod common;
 
+use common::{Context, DEFAULT, Key, RIND, check, errors, name, non_null};
+
 // What `openssl-sys` does not bind, all in OpenSSL 3.0.
 unsafe extern "C" {
-    fn OSSL_LIB_CTX_load_config(ctx: *mut OSSL_LIB_CTX, file: *const c_char) -> c_int;
-    fn OSSL_PROVIDER_get0_name(provider: *const OSSL_PROVIDER) -> *const c_char;
     fn OSSL_PARAM_get_uint(param: *const OSSL_PARAM, value: *mut c_uint) -> c_int;
     fn OSSL_PROVIDER_get_capabilities(
         provider: *const OSSL_PROVIDER,
@@ -24,7 +24,6 @@ unsafe extern "C" {
         callback: unsafe extern "C" fn(*const OSSL_PARAM, *mut c_void) -> c_int,
         arg: *mut c_void,
     ) -> c_int;
-    fn EVP_PKEY_get0_provider(pkey: *const EVP_PKEY) -> *const OSSL_PROVIDER;
     fn EVP_PKEY_CTX_get0_provider(ctx: *const EVP_PKEY_CTX) -> *const OSSL_PROVIDER;
     fn EVP_PKEY_CTX_new_from_pkey(
         ctx: *mut OSSL_LIB_CTX,
@@ -49,22 +48,6 @@ unsafe extern "C" {
         pkey: *mut EVP_PKEY,
         params: *const OSSL_PARAM,
     ) -> c_int;
-    fn PEM_read_bio_PrivateKey_ex(
-        bio: *mut BIO,
-        key: *mut *mut EVP_PKEY,
-        callback: *mut c_void,
-        arg: *mut c_void,
-        libctx: *mut OSSL_LIB_CTX,
-        propq: *const c_char,
-    ) -> *mut EVP_PKEY;
-    fn PEM_read_bio_PUBKEY_ex(
-        bio: *mut BIO,
-        key: *mut *mut EVP_PKEY,
-        callback: *mut c_void,
-        arg: *mut c_void,
-        libctx: *mut OSSL_LIB_CTX,
-        propq: *const c_char,
-    ) -> *mut EVP_PKEY;
     fn EVP_PKEY_set1_encoded_public_key(
         pkey: *mut EVP_PKEY,
         public: *const u8,
@@ -76,71 +59,12 @@ unsafe extern "C" {
         buf: *mut c_char,
         len: usize,
     ) -> OSSL_PARAM;
-    fn ERR_error_string_n(error: std::ffi::c_ulong, buf: *mut c_char, len: usize);
-    fn X509_new_ex(libctx: *mut OSSL_LIB_CTX, propq: *const c_char) -> *mut X509;
-    fn SSL_CTX_new_ex(
-        libctx: *mut OSSL_LIB_CTX,
-        propq: *const c_char,
-        method: *const SSL_METHOD,
-    ) -> *mut SSL_CTX;
-    fn BIO_new_bio_pair(
-        bio1: *mut *mut BIO,
-        size1: usize,
-        bio2: *mut *mut BIO,
-        size2: usize,
-    ) -> c_int;
     fn OPENSSL_init_crypto(opts: u64, settings: *const c_void) -> c_int;
 }
 
 const OPENSSL_INIT_LOAD_CONFIG: u64 = 0x40;
 
-/// The errors OpenSSL holds for this thread, taken off its queue.
-fn errors() -> String {
-    let mut out = String::new();
-    loop {
-        let mut data = null();
-        let mut flags = 0;
-        let code =
-            unsafe { ERR_get_error_all(null_mut(), null_mut(), null_mut(), &mut data, &mut flags) };
-        if code == 0 {
-            return out;
-        }
-        let mut buf = [0 as c_char; 256];
-        unsafe { ERR_error_string_n(code, buf.as_mut_ptr(), buf.len()) };
-        out += &unsafe { CStr::from_ptr(buf.as_ptr()) }.to_string_lossy();
-        if !data.is_null() {
-            out += ": ";
-            out += &unsafe { CStr::from_ptr(data) }.to_string_lossy();
-        }
-        out += "\n";
-    }
-}
-
-#[track_caller]
-fn check(ok: c_int) {
-    assert_eq!(ok, 1, "OpenSSL failed:\n{}", errors());
-}
-
-#[track_caller]
-fn non_null<T>(ptr: *mut T) -> *mut T {
-    assert!(!ptr.is_null(), "OpenSSL failed:\n{}", errors());
-    ptr
-}
-
-/// A library context configured as the README says, with the provider this
-/// test binary links.
-struct Context(*mut OSSL_LIB_CTX);
-
 impl Context {
-    fn new() -> Self {
-        let ctx = non_null(unsafe { OSSL_LIB_CTX_new() });
-        common::add_builtin(ctx);
-        let config = common::config(None);
-        let config = CString::new(config.as_os_str().as_encoded_bytes()).unwrap();
-        check(unsafe { OSSL_LIB_CTX_load_config(ctx, config.as_ptr()) });
-        Self(ctx)
-    }
-
     /// A key of `algorithm` from its raw private bytes, in the provider
     /// `propq` picks.
     fn private(&self, algorithm: &CStr, propq: &CStr, private: &[u8]) -> Key {
@@ -278,19 +202,7 @@ impl Context {
     }
 }
 
-impl Drop for Context {
-    fn drop(&mut self) {
-        unsafe { OSSL_LIB_CTX_free(self.0) };
-    }
-}
-
-struct Key(*mut EVP_PKEY);
-
 impl Key {
-    fn provider(&self) -> String {
-        name(unsafe { EVP_PKEY_get0_provider(self.0) })
-    }
-
     fn raw_public(&self) -> Vec<u8> {
         let mut out = [0u8; 64];
         let mut len = out.len();
@@ -304,23 +216,6 @@ impl Key {
         check(unsafe { EVP_PKEY_get_raw_private_key(self.0, out.as_mut_ptr(), &mut len) });
         out[..len].to_vec()
     }
-
-    fn eq(&self, other: &Key) -> bool {
-        unsafe { EVP_PKEY_eq(self.0, other.0) == 1 }
-    }
-}
-
-impl Drop for Key {
-    fn drop(&mut self) {
-        unsafe { EVP_PKEY_free(self.0) };
-    }
-}
-
-fn name(provider: *const OSSL_PROVIDER) -> String {
-    assert!(!provider.is_null());
-    unsafe { CStr::from_ptr(OSSL_PROVIDER_get0_name(provider)) }
-        .to_string_lossy()
-        .into_owned()
 }
 
 fn hex(s: &str) -> Vec<u8> {
@@ -329,9 +224,6 @@ fn hex(s: &str) -> Vec<u8> {
         .map(|i| u8::from_str_radix(&s[i..i + 2], 16).unwrap())
         .collect()
 }
-
-const RIND: &CStr = c"provider=rind";
-const DEFAULT: &CStr = c"provider=default";
 
 #[test]
 fn rind_backs_only_x25519_and_ed25519() {
@@ -385,7 +277,7 @@ fn rind_offers_the_x25519_tls_group() {
     check(unsafe {
         OSSL_PROVIDER_get_capabilities(
             provider,
-            c"TLS-SIGALG".as_ptr(),
+            c"TLS-KEM".as_ptr(),
             collect_group,
             (&raw mut none).cast(),
         )
@@ -690,46 +582,16 @@ fn keys_round_trip_through_pem() {
     let ctx = Context::new();
     for algorithm in [c"X25519", c"ED25519"] {
         let key = ctx.generate(algorithm);
-        unsafe {
-            let bio = non_null(BIO_new(BIO_s_mem()));
-            check(PEM_write_bio_PrivateKey(
-                bio,
-                key.0,
-                null(),
-                null_mut(),
-                0,
-                None,
-                null_mut(),
-            ));
-            let decoded = Key(non_null(PEM_read_bio_PrivateKey_ex(
-                bio,
-                null_mut(),
-                null_mut(),
-                null_mut(),
-                ctx.0,
-                null(),
-            )));
-            check(PEM_write_bio_PUBKEY(bio, key.0));
-            let public = Key(non_null(PEM_read_bio_PUBKEY_ex(
-                bio,
-                null_mut(),
-                null_mut(),
-                null_mut(),
-                ctx.0,
-                null(),
-            )));
-            BIO_free_all(bio);
-            assert!(decoded.eq(&key) && public.eq(&key));
-            assert_eq!(decoded.raw_private(), key.raw_private());
+        let (decoded, public) = common::pem_round_trip(&ctx, &key);
+        assert_eq!(decoded.raw_private(), key.raw_private());
 
-            if algorithm == c"ED25519" {
-                let (signature, provider) = ctx.sign(&decoded, b"message").unwrap();
-                assert_eq!(provider, "rind");
-                assert!(ctx.verify(&public, b"message", &signature).0);
-            } else {
-                let peer = ctx.generate(algorithm);
-                assert_eq!(ctx.derive(&decoded, &peer), ctx.derive(&peer, &public));
-            }
+        if algorithm == c"ED25519" {
+            let (signature, provider) = ctx.sign(&decoded, b"message").unwrap();
+            assert_eq!(provider, "rind");
+            assert!(ctx.verify(&public, b"message", &signature).0);
+        } else {
+            let peer = ctx.generate(algorithm);
+            assert_eq!(ctx.derive(&decoded, &peer), ctx.derive(&peer, &public));
         }
     }
 }
@@ -740,70 +602,7 @@ fn keys_round_trip_through_pem() {
 fn tls13_handshake_over_x25519_and_ed25519() {
     let ctx = Context::new();
     let key = ctx.generate(c"ED25519");
-    unsafe {
-        let cert = non_null(X509_new_ex(ctx.0, null()));
-        check(X509_set_version(cert, 2));
-        check(ASN1_INTEGER_set(X509_get_serialNumber(cert), 1));
-        non_null(X509_gmtime_adj(X509_getm_notBefore(cert), -60));
-        non_null(X509_gmtime_adj(X509_getm_notAfter(cert), 3600));
-        check(X509_set_pubkey(cert, key.0));
-        let name = X509_get_subject_name(cert);
-        check(X509_NAME_add_entry_by_txt(
-            name,
-            c"CN".as_ptr(),
-            MBSTRING_ASC,
-            c"rind".as_ptr().cast(),
-            -1,
-            -1,
-            0,
-        ));
-        check(X509_set_issuer_name(cert, name));
-        assert!(X509_sign(cert, key.0, null()) > 0, "{}", errors());
-
-        let server = non_null(SSL_CTX_new_ex(ctx.0, null(), TLS_server_method()));
-        let client = non_null(SSL_CTX_new_ex(ctx.0, null(), TLS_client_method()));
-        check(SSL_CTX_use_certificate(server, cert));
-        check(SSL_CTX_use_PrivateKey(server, key.0));
-        check(X509_STORE_add_cert(SSL_CTX_get_cert_store(client), cert));
-        SSL_CTX_set_verify(client, SSL_VERIFY_PEER, None);
-        for side in [server, client] {
-            check(SSL_CTX_set_min_proto_version(side, TLS1_3_VERSION) as c_int);
-            check(SSL_CTX_set1_groups_list(side, c"X25519".as_ptr()) as c_int);
-            check(SSL_CTX_set1_sigalgs_list(side, c"ed25519".as_ptr()) as c_int);
-        }
-
-        let (s, c) = (non_null(SSL_new(server)), non_null(SSL_new(client)));
-        let (mut a, mut b) = (null_mut(), null_mut());
-        check(BIO_new_bio_pair(&mut a, 0, &mut b, 0));
-        SSL_set_bio(s, a, a);
-        SSL_set_bio(c, b, b);
-        SSL_set_accept_state(s);
-        SSL_set_connect_state(c);
-        let mut done = false;
-        for _ in 0..8 {
-            let (rc, rs) = (SSL_do_handshake(c), SSL_do_handshake(s));
-            if rc == 1 && rs == 1 {
-                done = true;
-                break;
-            }
-            for (ssl, ret) in [(c, rc), (s, rs)] {
-                let error = SSL_get_error(ssl, ret);
-                assert!(
-                    ret == 1 || error == SSL_ERROR_WANT_READ || error == SSL_ERROR_WANT_WRITE,
-                    "handshake failed: {error}\n{}",
-                    errors()
-                );
-            }
-        }
-        assert!(done, "the handshake did not finish");
-        assert_eq!(SSL_get_verify_result(c), X509_V_OK as c_long);
-
-        SSL_free(s);
-        SSL_free(c);
-        SSL_CTX_free(server);
-        SSL_CTX_free(client);
-        X509_free(cert);
-    }
+    common::tls13_handshake(&ctx, &key, c"X25519", c"ed25519");
 }
 
 /// The documented configuration, read from `OPENSSL_CONF` as OpenSSL

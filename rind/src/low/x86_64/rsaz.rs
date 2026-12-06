@@ -31,10 +31,13 @@ pub(crate) struct Rsaz(HaveAvx2);
 
 impl Rsaz {
     pub(crate) fn check() -> Option<Self> {
-        match HaveBmi2Adx::check() {
-            Some(_) => None,
-            None => HaveAvx2::check().map(Self),
+        if HaveBmi2Adx::check().is_some() {
+            return None;
         }
+        // Not `map(Self)`, whose translation Lean cannot check, so `proofs/`
+        // can prove RSA's private operation.
+        let token = HaveAvx2::check()?;
+        Some(Self(token))
     }
 
     /// `z = x^e mod m`, for an odd `m` and `x` below it, where `rr` is
@@ -82,12 +85,22 @@ static ONE: Red = limb(0, 1);
 static TWO80: Red = limb(2, 1 << 22);
 
 #[cfg_attr(coverage_nightly, coverage(off))] // const-evaluated only
+#[expect(
+    clippy::indexing_slicing,
+    reason = "only constants call it, whose evaluation fails to compile for i >= 40"
+)]
 const fn limb(i: usize, v: u64) -> Red {
     let mut r = [0; 40];
     r[i] = v;
     r
 }
 
+#[expect(
+    clippy::arithmetic_side_effects,
+    clippy::indexing_slicing,
+    reason = "an address masked to 12 bits plus 320 fits in usize; 3 <= i < 32 and j < 64; window's bit <= 1019 \
+              makes w < 16 = e.len(); and bignum_cmp_lt returns 0 or 1"
+)]
 fn mod_exp(
     token: HaveAvx2,
     z: &mut [u64; 16],
@@ -360,23 +373,24 @@ mod tests {
             })
     }
 
-    proptest! {
-        #![proptest_config(ProptestConfig::with_cases(32))]
-
-        // Only CPUs without ADX run RSAZ, so on any with AVX2 this checks it
-        // against the exponentiation the others run.
-        #[test]
-        fn matches_mont_exp((m, x, e) in operands()) {
-            if let Some(token) = HaveAvx2::check() {
-                let [got, want] = both(token, &x, &e, &m);
-                prop_assert_eq!(got, want);
-            }
-        }
+    // Only CPUs without ADX run RSAZ, so on any with AVX2 this checks it
+    // against the exponentiation the others run.
+    #[test]
+    fn matches_mont_exp() {
+        let Some(token) = HaveAvx2::check() else {
+            crate::test::skipped("needs HaveAvx2");
+            return;
+        };
+        proptest!(ProptestConfig::with_cases(32), |((m, x, e) in operands())| {
+            let [got, want] = both(token, &x, &e, &m);
+            prop_assert_eq!(got, want);
+        });
     }
 
     #[test]
     fn aws_lc_mod_exp() {
         let Some(token) = HaveAvx2::check() else {
+            crate::test::skipped("needs HaveAvx2");
             return;
         };
         let mut ran = 0;

@@ -1,3 +1,13 @@
+## 0.1.2
+
+- `Argon2id` on rind's, deriving off the calling isolate. Requires rind
+  0.3.0, which adds it.
+
+## 0.1.1
+
+- Requires rind 0.2.0, whose signature and RSA libraries it calls; its own
+  API is unchanged.
+
 ## 0.1.0
 
 - The cryptography package's `Cryptography` on rind 0.1.1: SHA-1 and

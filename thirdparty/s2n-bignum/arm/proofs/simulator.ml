@@ -171,6 +171,31 @@ let extra_simp_tac =
   CONV_TAC(DEPTH_CONV
    (WORD_NUM_RED_CONV ORELSEC apply_extra_word_convs)) THEN REWRITE_TAC[];;
 
+(*** Step tactic for the memory operation. In a cosimulation the index
+ *** register of a load or store holds a constant, and with a W-register
+ *** extension the offset is a ground term such as word_sx(word n:int32)
+ *** rather than a numeral. ARM_CONV only merges numeral offsets into the
+ *** base address, so a store address would stay unmerged and the step
+ *** could not prove that the store leaves the code unmodified. Reduce
+ *** ground terms inside components and redo the merge before that check,
+ *** through the normalization hook of GEN_STEP_TAC.
+ ***)
+
+let COSIM_ADDRESS_NORMALIZE_TAC =
+  CONV_TAC(SUB_COMPONENTS_CONV (DEPTH_CONV WORD_NUM_RED_CONV) THENC
+           ONCE_DEPTH_CONV NORMALIZE_RELATIVE_ADDRESS_CONV THENC
+           ONCE_DEPTH_CONV NORMALIZE_RELATIVE_ADDRESS_CONV);;
+
+let COSIM_ARM_STEP_TAC (mc_length_th,decode_ths) (subths:thm list) sname
+      (store_inst_term_to: term ref option)
+      (strip_component_tac: thm_tactic) =
+  GEN_STEP_TAC ARM_BASIC_STEP_TAC COSIM_ADDRESS_NORMALIZE_TAC
+    aligned_bytes_loaded_update (fun _ _ -> ()) (mc_length_th,decode_ths)
+    subths sname store_inst_term_to strip_component_tac;;
+
+let COSIM_ARM_VSTEPS_TAC =
+  GEN_VSTEPS_TAC (GEN_VERBOSE_STEP_TAC COSIM_ARM_STEP_TAC);;
+
 let tac_before memop =
   REWRITE_TAC[NONOVERLAPPING_CLAUSES] THEN STRIP_TAC THEN
   REWRITE_TAC[regfile; CONS_11; FLAGENCODING_11; VAL_WORD_GALOIS] THEN
@@ -195,7 +220,7 @@ and tac_main (memopidx: int option) mc states =
   | Some idx ->
     let states1, states2 = chop_list idx states in
     (if states1 <> [] then ARM_STEPS_TAC mc states1 else ALL_TAC) THEN
-    (if states2 <> [] then ARM_VSTEPS_TAC mc states2 else ALL_TAC)
+    (if states2 <> [] then COSIM_ARM_VSTEPS_TAC mc states2 else ALL_TAC)
   | None -> ARM_STEPS_TAC mc states
   end
 and tac_after memop =
@@ -206,6 +231,7 @@ and tac_after memop =
   RULE_ASSUM_TAC(REWRITE_RULE[CONJUNCT1 WORD_ADD_0; WORD_SUB_0]) THEN
   ASM_REWRITE_TAC[CONJUNCT1 WORD_ADD_0; WORD_SUB_0] THEN
   extra_simp_tac THEN
+  (if memop then TRY MONOTONE_MAYCHANGE_TAC else ALL_TAC) THEN
   PRINT_GOAL_TAC THEN NO_TAC;;
 
 (*** Cosimulate a list of ARM instruction codes against hardware.
@@ -459,6 +485,16 @@ let other_reg rn =
 
 let movz_Xn_imm rd imm =
   pow2 21 */ num_of_string "0b11010010100" +/
+  pow2 5 */ num(imm mod 65536) +/
+  num rd;;
+
+let movn_Wn_imm rd imm =
+  pow2 21 */ num_of_string "0b00010010100" +/
+  pow2 5 */ num(imm mod 65536) +/
+  num rd;;
+
+let movk_Xn_imm_lsl32 rd imm =
+  pow2 21 */ num_of_string "0b11110010110" +/
   pow2 5 */ num(imm mod 65536) +/
   num rd;;
 
@@ -719,6 +755,333 @@ let cosimulate_ldstrb() =
   else
     [add_Xn_SP_imm rn stackoff; movz_Xn_imm rm regoff; code; sub_Xn_SP_Xn rn];;
 
+(*** This covers LDRH and STRH with unsigned, pre-indexed, post-indexed and
+ *** unscaled immediate offsets, plus an optionally scaled X-register offset.
+ ***)
+
+let cosimulate_ldsth() =
+  let rn = Random.int 32
+  and isld = Random.int 2
+  and mode = Random.int 5 in
+  let rm = (rn + 1 + Random.int 31) mod 32
+  and rt = (rn + 1 + Random.int 31) mod 32 in
+  let stackoff =
+    if rn = 31 then Random.int 15 * 16
+    else Random.int 255 in
+  if mode = 0 then
+    let imm12 = Random.int ((254 - stackoff) / 2 + 1) in
+    let code =
+      pow2 23 */ num 0b011110010 +/
+      pow2 22 */ num isld +/
+      pow2 10 */ num imm12 +/
+      pow2 5 */ num rn +/
+      num rt in
+    if rn = 31 then
+      [add_Xn_SP_imm 31 stackoff; code; sub_Xn_SP_imm 31 stackoff]
+    else
+      [add_Xn_SP_imm rn stackoff; code; sub_Xn_SP_Xn rn]
+  else if mode = 1 then
+    let delta = if rn = 31 then Random.int 16 else Random.int 31 - 15 in
+    let imm9 = if delta < 0 then delta + 512 else delta in
+    let code =
+      pow2 23 */ num 0b011110000 +/
+      pow2 22 */ num isld +/
+      pow2 12 */ num imm9 +/
+      pow2 10 */ num 0b01 +/
+      pow2 5 */ num rn +/
+      num rt in
+    if rn = 31 then
+      [add_Xn_SP_imm 31 stackoff; code;
+       sub_Xn_SP_imm 31 (stackoff + delta)]
+    else
+      [add_Xn_SP_imm rn stackoff; code; sub_Xn_SP_Xn rn]
+  else if mode = 2 then
+    let targetoff = Random.int 255 in
+    let delta = targetoff - stackoff in
+    let imm9 = if delta < 0 then delta + 512 else delta in
+    let code =
+      pow2 23 */ num 0b011110000 +/
+      pow2 22 */ num isld +/
+      pow2 12 */ num imm9 +/
+      pow2 10 */ num 0b11 +/
+      pow2 5 */ num rn +/
+      num rt in
+    if rn = 31 then
+      [add_Xn_SP_imm 31 stackoff; code; sub_Xn_SP_imm 31 targetoff]
+    else
+      [add_Xn_SP_imm rn stackoff; code; sub_Xn_SP_Xn rn]
+  else if mode = 3 then
+    let targetoff = Random.int 255 in
+    let delta = targetoff - stackoff in
+    let imm9 = if delta < 0 then delta + 512 else delta in
+    let code =
+      pow2 23 */ num 0b011110000 +/
+      pow2 22 */ num isld +/
+      pow2 12 */ num imm9 +/
+      pow2 5 */ num rn +/
+      num rt in
+    if rn = 31 then
+      [add_Xn_SP_imm 31 stackoff; code; sub_Xn_SP_imm 31 stackoff]
+    else
+      [add_Xn_SP_imm rn stackoff; code; sub_Xn_SP_Xn rn]
+  else
+    let shift = Random.int 2 in
+    let regoff = Random.int ((254 - stackoff) / (1 lsl shift) + 1) in
+    let code =
+      pow2 23 */ num 0b011110000 +/
+      pow2 22 */ num isld +/
+      pow2 21 +/
+      pow2 16 */ num rm +/
+      pow2 13 */ num 0b011 +/
+      pow2 12 */ num shift +/
+      pow2 10 */ num 0b10 +/
+      pow2 5 */ num rn +/
+      num rt in
+    if rn = 31 then
+      [add_Xn_SP_imm 31 stackoff; movz_Xn_imm rm regoff; code;
+       sub_Xn_SP_imm 31 stackoff]
+    else
+      [add_Xn_SP_imm rn stackoff; movz_Xn_imm rm regoff; code;
+       sub_Xn_SP_Xn rn];;
+
+(*** This covers the W- and X-destination LDRSB forms with unsigned,
+ *** pre-indexed, post-indexed and unscaled immediate offsets, plus both
+ *** encodings of the zero-shift X-register offset.
+ ***)
+
+let cosimulate_ldrsb() =
+  let rn = Random.int 32
+  and w = Random.int 2
+  and mode = Random.int 5
+  and s = Random.int 2 in
+  let rm = (rn + 1 + Random.int 31) mod 32
+  and rt = (rn + 1 + Random.int 31) mod 32 in
+  let stackoff =
+    if rn = 31 then Random.int 16 * 16
+    else Random.int 256 in
+  if mode = 0 then
+    let imm12 = Random.int (256 - stackoff) in
+    let code =
+      pow2 23 */ num 0b001110011 +/
+      pow2 22 */ num w +/
+      pow2 10 */ num imm12 +/
+      pow2 5 */ num rn +/
+      num rt in
+    if rn = 31 then
+      [add_Xn_SP_imm 31 stackoff; code; sub_Xn_SP_imm 31 stackoff]
+    else
+      [add_Xn_SP_imm rn stackoff; code; sub_Xn_SP_Xn rn]
+  else if mode = 1 then
+    let delta = if rn = 31 then Random.int 16 else Random.int 31 - 15 in
+    let imm9 = if delta < 0 then delta + 512 else delta in
+    let code =
+      pow2 23 */ num 0b001110001 +/
+      pow2 22 */ num w +/
+      pow2 12 */ num imm9 +/
+      pow2 10 */ num 0b01 +/
+      pow2 5 */ num rn +/
+      num rt in
+    if rn = 31 then
+      [add_Xn_SP_imm 31 stackoff; code;
+       sub_Xn_SP_imm 31 (stackoff + delta)]
+    else
+      [add_Xn_SP_imm rn stackoff; code; sub_Xn_SP_Xn rn]
+  else if mode = 2 then
+    let targetoff = Random.int 256 in
+    let delta = targetoff - stackoff in
+    let imm9 = if delta < 0 then delta + 512 else delta in
+    let code =
+      pow2 23 */ num 0b001110001 +/
+      pow2 22 */ num w +/
+      pow2 12 */ num imm9 +/
+      pow2 10 */ num 0b11 +/
+      pow2 5 */ num rn +/
+      num rt in
+    if rn = 31 then
+      [add_Xn_SP_imm 31 stackoff; code; sub_Xn_SP_imm 31 targetoff]
+    else
+      [add_Xn_SP_imm rn stackoff; code; sub_Xn_SP_Xn rn]
+  else if mode = 3 then
+    let targetoff = Random.int 256 in
+    let delta = targetoff - stackoff in
+    let imm9 = if delta < 0 then delta + 512 else delta in
+    let code =
+      pow2 23 */ num 0b001110001 +/
+      pow2 22 */ num w +/
+      pow2 12 */ num imm9 +/
+      pow2 5 */ num rn +/
+      num rt in
+    if rn = 31 then
+      [add_Xn_SP_imm 31 stackoff; code; sub_Xn_SP_imm 31 stackoff]
+    else
+      [add_Xn_SP_imm rn stackoff; code; sub_Xn_SP_Xn rn]
+  else
+    let regoff = Random.int (256 - stackoff) in
+    let code =
+      pow2 23 */ num 0b001110001 +/
+      pow2 22 */ num w +/
+      pow2 21 +/
+      pow2 16 */ num rm +/
+      pow2 13 */ num 0b011 +/
+      pow2 12 */ num s +/
+      pow2 10 */ num 0b10 +/
+      pow2 5 */ num rn +/
+      num rt in
+    if rn = 31 then
+      [add_Xn_SP_imm 31 stackoff; movz_Xn_imm rm regoff; code;
+       sub_Xn_SP_imm 31 stackoff]
+    else
+      [add_Xn_SP_imm rn stackoff; movz_Xn_imm rm regoff; code;
+       sub_Xn_SP_Xn rn];;
+
+(*** This covers the W- and X-destination LDRSH forms with unsigned,
+ *** pre-indexed, post-indexed and unscaled immediate offsets, plus an
+ *** optionally scaled X-register offset.
+ ***)
+
+let cosimulate_ldrsh() =
+  let rn = Random.int 32
+  and w = Random.int 2
+  and mode = Random.int 5 in
+  let rm = (rn + 1 + Random.int 31) mod 32
+  and rt = (rn + 1 + Random.int 31) mod 32 in
+  let stackoff =
+    if rn = 31 then Random.int 15 * 16
+    else Random.int 255 in
+  if mode = 0 then
+    let imm12 = Random.int ((254 - stackoff) / 2 + 1) in
+    let code =
+      pow2 23 */ num 0b011110011 +/
+      pow2 22 */ num w +/
+      pow2 10 */ num imm12 +/
+      pow2 5 */ num rn +/
+      num rt in
+    if rn = 31 then
+      [add_Xn_SP_imm 31 stackoff; code; sub_Xn_SP_imm 31 stackoff]
+    else
+      [add_Xn_SP_imm rn stackoff; code; sub_Xn_SP_Xn rn]
+  else if mode = 1 then
+    let delta = if rn = 31 then Random.int 16 else Random.int 31 - 15 in
+    let imm9 = if delta < 0 then delta + 512 else delta in
+    let code =
+      pow2 23 */ num 0b011110001 +/
+      pow2 22 */ num w +/
+      pow2 12 */ num imm9 +/
+      pow2 10 */ num 0b01 +/
+      pow2 5 */ num rn +/
+      num rt in
+    if rn = 31 then
+      [add_Xn_SP_imm 31 stackoff; code;
+       sub_Xn_SP_imm 31 (stackoff + delta)]
+    else
+      [add_Xn_SP_imm rn stackoff; code; sub_Xn_SP_Xn rn]
+  else if mode = 2 then
+    let targetoff = Random.int 255 in
+    let delta = targetoff - stackoff in
+    let imm9 = if delta < 0 then delta + 512 else delta in
+    let code =
+      pow2 23 */ num 0b011110001 +/
+      pow2 22 */ num w +/
+      pow2 12 */ num imm9 +/
+      pow2 10 */ num 0b11 +/
+      pow2 5 */ num rn +/
+      num rt in
+    if rn = 31 then
+      [add_Xn_SP_imm 31 stackoff; code; sub_Xn_SP_imm 31 targetoff]
+    else
+      [add_Xn_SP_imm rn stackoff; code; sub_Xn_SP_Xn rn]
+  else if mode = 3 then
+    let targetoff = Random.int 255 in
+    let delta = targetoff - stackoff in
+    let imm9 = if delta < 0 then delta + 512 else delta in
+    let code =
+      pow2 23 */ num 0b011110001 +/
+      pow2 22 */ num w +/
+      pow2 12 */ num imm9 +/
+      pow2 5 */ num rn +/
+      num rt in
+    if rn = 31 then
+      [add_Xn_SP_imm 31 stackoff; code; sub_Xn_SP_imm 31 stackoff]
+    else
+      [add_Xn_SP_imm rn stackoff; code; sub_Xn_SP_Xn rn]
+  else
+    let shift = Random.int 2 in
+    let regoff = Random.int ((254 - stackoff) / (1 lsl shift) + 1) in
+    let code =
+      pow2 23 */ num 0b011110001 +/
+      pow2 22 */ num w +/
+      pow2 21 +/
+      pow2 16 */ num rm +/
+      pow2 13 */ num 0b011 +/
+      pow2 12 */ num shift +/
+      pow2 10 */ num 0b10 +/
+      pow2 5 */ num rn +/
+      num rt in
+    if rn = 31 then
+      [add_Xn_SP_imm 31 stackoff; movz_Xn_imm rm regoff; code;
+       sub_Xn_SP_imm 31 stackoff]
+    else
+      [add_Xn_SP_imm rn stackoff; movz_Xn_imm rm regoff; code;
+       sub_Xn_SP_Xn rn];;
+
+(*** This covers UXTW and SXTW register offsets for LDRB/STRB, LDRH/STRH,
+ *** LDRSB and LDRSH. Both byte encodings of S are exercised; halfword S
+ *** selects an unscaled or two-byte-scaled index. UXTW cases have nonzero
+ *** upper X-register bits, while SXTW cases use negative W-register indices.
+ ***)
+
+let cosimulate_ldst_extreg() =
+  let kind = Random.int 4
+  and rn = Random.int 32
+  and sxtw = Random.bool()
+  and s = Random.int 2 in
+  let halfword = kind = 1 || kind = 3 in
+  let access = if halfword then 2 else 1 in
+  let shift = if halfword then s else 0 in
+  let scale = 1 lsl shift in
+  let rm =
+    if rn = 31 then Random.int 31
+    else (rn + 1 + Random.int 30) mod 31 in
+  let rec pick_rt () =
+    let rt = Random.int 31 in
+    if rt = rn || rt = rm then pick_rt () else rt in
+  let rt = pick_rt () in
+  let stackoff =
+    if sxtw then
+      if rn = 31 then (1 + Random.int 15) * 16
+      else scale + Random.int (256 - access - scale)
+    else
+      if rn = 31 then Random.int 15 * 16
+      else Random.int (257 - access - scale) in
+  let maxunits =
+    if sxtw then stackoff / scale
+    else (256 - access - stackoff) / scale in
+  let regoff = 1 + Random.int maxunits in
+  let option = if sxtw then 0b110 else 0b010 in
+  let op = Random.int 2 in
+  let prefix =
+    if kind = 0 then 0b001110000
+    else if kind = 1 then 0b011110000
+    else if kind = 2 then 0b001110001
+    else 0b011110001 in
+  let code =
+    pow2 23 */ num prefix +/
+    pow2 22 */ num op +/
+    pow2 21 +/
+    pow2 16 */ num rm +/
+    pow2 13 */ num option +/
+    pow2 12 */ num s +/
+    pow2 10 */ num 0b10 +/
+    pow2 5 */ num rn +/
+    num rt in
+  let setindex =
+    if sxtw then [movn_Wn_imm rm (regoff - 1)]
+    else [movz_Xn_imm rm regoff; movk_Xn_imm_lsl32 rm 1] in
+  let restore =
+    if rn = 31 then sub_Xn_SP_imm 31 stackoff
+    else sub_Xn_SP_Xn rn in
+  add_Xn_SP_imm rn stackoff :: setindex @ [code; restore];;
+
 (*** This covers LDURB/STURB, and LDUR/STUR for 64-bit and 32-bit values ***)
 let cosimulate_ldstu() =
   let is_not_b = Random.int 2 in
@@ -907,6 +1270,180 @@ let cosimulate_ldst_imm() =
   else
     [add_Xn_SP_imm rn stackoff; code; sub_Xn_SP_Xn rn];;
 
+(*** This covers LD1/ST1 (multiple structures), 3 registers, for datasizes
+ *** 64 and 128, with no offset, post-immediate and post-register addressing.
+ ***)
+
+let cosimulate_ldst1_3reg() =
+  let mode = Random.int 3
+  and datasize = Random.int 2
+  and isld = Random.int 2
+  and esize = Random.int 4
+  and rn = Random.int 32
+  and rt = Random.int 32 in
+  let someoffset = if mode = 0 then 0 else 1 in
+  let rm =
+    if mode = 0 then 0
+    else if mode = 1 then 31
+    else
+      let candidate = Random.int 31 in
+      if candidate = rn then (candidate + 1) mod 31 else candidate in
+  let regoff = if mode = 2 then 1 + Random.int 64 else 0 in
+  let stackoff =
+    if rn = 31 then Random.int 13 * 16
+    else Random.int 208 in
+  let postinc =
+    if mode = 1 then 24 * (datasize + 1)
+    else if mode = 2 then regoff
+    else 0 in
+  let code =
+    pow2 30 */ num datasize +/
+    pow2 24 */ num 0b001100 +/
+    pow2 23 */ num someoffset +/
+    pow2 22 */ num isld +/
+    pow2 16 */ num rm +/
+    pow2 12 */ num 0b0110 +/
+    pow2 10 */ num esize +/
+    pow2 5 */ num rn +/
+    num rt in
+  let setoffset = if mode = 2 then [movz_Xn_imm rm regoff] else [] in
+  if rn = 31 then
+    [add_Xn_SP_imm 31 stackoff] @ setoffset @
+    [code; sub_Xn_SP_imm 31 (stackoff + postinc)]
+  else
+    [add_Xn_SP_imm rn stackoff] @ setoffset @
+    [code; sub_Xn_SP_Xn rn];;
+
+(*** This covers LD2/ST2 (multiple structures), 2 registers, no offset,
+ *** for datasizes 64 and 128 (size = 11 only valid for datasize 128).
+ ***)
+
+let cosimulate_ldst2_noofs() =
+  let datasize = Random.int 2
+  and isld = Random.int 2
+  and rn = Random.int 32
+  and rt = Random.int 32 in
+  (* size 11 (esize 64) only valid for datasize 128 *)
+  let esize = if datasize = 0 then Random.int 3 else Random.int 4 in
+  let stackoff =
+    if rn = 31 then Random.int 13 * 16
+    else Random.int 208 in
+  let code =
+    pow2 30 */ num datasize +/
+    pow2 24 */ num 0b001100 +/
+    pow2 22 */ num isld +/
+    pow2 12 */ num 0b1000 +/
+    pow2 10 */ num esize +/
+    pow2 5 */ num rn +/
+    num rt in
+  if rn = 31 then
+    [add_Xn_SP_imm 31 stackoff; code; sub_Xn_SP_imm 31 stackoff]
+  else
+    [add_Xn_SP_imm rn stackoff; code; sub_Xn_SP_Xn rn];;
+
+(*** This covers LD1/ST1 (single structure, single lane), 32-bit (.s) form,
+ *** addressing modes no-offset, post-immediate (#4) and post-register.
+ *** The lane index is (Q:S). For LD1 the other lanes are preserved.
+ ***)
+
+let cosimulate_ldst1_lane() =
+  let isld = Random.int 2
+  and rn = Random.int 32
+  and rt = Random.int 32
+  and index = Random.int 4 in
+  let q = index / 2 and sbit = index mod 2 in
+  (* someoffset = 0 : no offset (const = 0011010, Rm = 0)
+     someoffset = 1 : post-index (const = 0011011); Rm = 11111 selects the
+       post-immediate (#4) form, otherwise Rm = Xm selects post-register.
+     The post-register form (which advances the base by the full value of Xm)
+     is only used when the base is not SP and Xm <> base, since otherwise it
+     either corrupts the harness stack pointer or aliases the base. *)
+  let someoffset = Random.int 2 in
+  let regoffr = Random.int 32 in
+  let rm =
+    if someoffset = 0 then 0
+    else if rn = 31 || regoffr = rn || Random.bool() then 31
+    else regoffr in
+  let constfield = if someoffset = 0 then 0b0011010 else 0b0011011 in
+  let stackoff =
+    if rn = 31 then Random.int 14 * 16
+    else Random.int 224 in
+  (* The post-immediate form (Rm = 31) advances the base by the element size
+     (4 bytes for .s); the post-register form advances it by Xm. *)
+  let postinc = if someoffset = 1 && rm = 31 then 4 else 0 in
+  let code =
+    pow2 30 */ num q +/
+    pow2 23 */ num constfield +/
+    pow2 22 */ num isld +/
+    pow2 16 */ num rm +/
+    pow2 13 */ num 0b100 +/
+    pow2 12 */ num sbit +/
+    pow2 5 */ num rn +/
+    num rt in
+  if rn = 31 then
+    [add_Xn_SP_imm 31 stackoff; code; sub_Xn_SP_imm 31 (stackoff + postinc)]
+  else
+    [add_Xn_SP_imm rn stackoff; code; sub_Xn_SP_Xn rn];;
+
+(*** This covers LDR/STR (SIMD&FP, immediate, unsigned offset) for the
+ *** sub-64 element sizes 32 (S), 16 (H) and 8 (B). The byte offset is the
+ *** 12-bit immediate scaled by the access size.
+ ***)
+
+let cosimulate_ldst_simd_bhs() =
+  let size = Random.int 3 (* 0=B, 1=H, 2=S *)
+  and isld = Random.int 2
+  and rn = Random.int 32
+  and rt = Random.int 32 in
+  let access = 1 lsl size in
+  let stackoff =
+    if rn = 31 then Random.int 15 * 16
+    else Random.int (256 - access) in
+  (* The accessed range is [stackoff + imm12*access, +access); keep it within
+     the 256-byte buffer, i.e. stackoff + imm12*access + access <= 256. *)
+  let imm12 = Random.int (1 + (256 - access - stackoff) / access) in
+  let code =
+    pow2 30 */ num size +/
+    pow2 23 */ num 0b1111010 +/
+    pow2 22 */ num isld +/
+    pow2 10 */ num imm12 +/
+    pow2 5 */ num rn +/
+    num rt in
+  if rn = 31 then
+    [add_Xn_SP_imm 31 stackoff; code; sub_Xn_SP_imm 31 stackoff]
+  else
+    [add_Xn_SP_imm rn stackoff; code; sub_Xn_SP_Xn rn];;
+
+(*** This covers LDUR/STUR (SIMD&FP, unscaled immediate) for sizes 64 (D)
+ *** and 32 (S). The 9-bit immediate is a signed, unscaled byte offset.
+ ***)
+
+let cosimulate_ldstu_simd() =
+  let is_d = Random.int 2 in
+  let size = if is_d = 1 then 0b11 else 0b10 in
+  let access = if is_d = 1 then 8 else 4 in
+  let isld = Random.int 2
+  and rn = Random.int 32
+  and rt = Random.int 32 in
+  let stackoff =
+    if rn = 31 then Random.int 17 * 16
+    else Random.int 257 in
+  let minoff = -stackoff
+  and maxoff = 256 - access - stackoff in
+  let off = minoff + Random.int (maxoff - minoff + 1) in
+  let encodedoff = if off < 0 then off + 512 else off in
+  let code =
+    pow2 30 */ num size +/
+    pow2 24 */ num 0b111100 +/
+    pow2 22 */ num isld +/
+    pow2 12 */ num encodedoff +/
+    pow2 5 */ num rn +/
+    num rt in
+  if rn = 31 then
+    [add_Xn_SP_imm 31 stackoff; code; sub_Xn_SP_imm 31 stackoff]
+  else
+    [add_Xn_SP_imm rn stackoff; code; sub_Xn_SP_Xn rn];;
+
 (*** ADD and SUB (immediate) with SP, which the generators above use only
  *** with small unshifted immediates. The stack address cancels as there:
  ***   add/sub xd, sp, #imm{, lsl #12}; sub xd, sp, xd
@@ -983,8 +1520,13 @@ let cosimulate_sp_subst() =
 
 let memclasses =
    [cosimulate_ldstr; cosimulate_ldstp; cosimulate_ldstp_gpr; cosimulate_ldst_12;
-    cosimulate_ldst_1_2reg; cosimulate_ldstrb; cosimulate_ld1r;
-    cosimulate_ldst3; cosimulate_ldstu; cosimulate_ldst1_4reg;
+    cosimulate_ldst_1_2reg; cosimulate_ldstrb; cosimulate_ldsth;
+    cosimulate_ldrsb; cosimulate_ldrsh; cosimulate_ldst_extreg;
+    cosimulate_ld1r;
+    cosimulate_ldst3; cosimulate_ldstu;
+    cosimulate_ldst1_3reg; cosimulate_ldst1_4reg;
+    cosimulate_ldst2_noofs; cosimulate_ldst1_lane;
+    cosimulate_ldst_simd_bhs; cosimulate_ldstu_simd;
     cosimulate_ldst_imm; cosimulate_sp_arith; cosimulate_sp_subst
     ];;
 
@@ -1046,6 +1588,22 @@ let rec run_random_simulations start_t =
   else Some (decoded,result);;
 
 sematest_random_init ();;
+
+(* Exercise every SHA-3 instruction before the random campaign when the
+   backend is required to support SHA-3. *)
+let () =
+  if List.mem "sha3" (cosim_expected_features ()) then
+    List.iter (fun code ->
+      let decoded,result = cosimulate_instructions None [num code] in
+      if not result || cosim_take_skipped () <> [] ||
+         not (List.mem "sha3" (arm_required_features (lhand decoded))) then
+        failwith ("SHA-3 cosimulation failed: " ^ string_of_term decoded);
+      Printf.printf "OK: %s\n%!" (string_of_term decoded))
+      [0xce031041; (* EOR3 V1.16B,V2.16B,V3.16B,V4.16B *)
+       0xce231041; (* BCAX V1.16B,V2.16B,V3.16B,V4.16B *)
+       0xce638c41; (* RAX1 V1.2D,V2.2D,V3.2D *)
+       0xce831c41] (* XAR V1.2D,V2.2D,V3.2D,#7 *)
+;;
 
 let start_t = Unix.gettimeofday() (* unit is sec *) in
   match run_random_simulations start_t with

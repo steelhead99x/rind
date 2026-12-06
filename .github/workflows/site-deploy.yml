@@ -17,16 +17,16 @@ on:
 permissions:
   contents: read
 
-# One deploy at a time, and none cancelled midway. Each builds main as it
-# stands when it starts, not the commit that triggered it, so whichever runs
-# last deploys the newest site, even a late or rerun job for an old commit.
-concurrency:
-  group: site-deploy
-  cancel-in-progress: false
-
 jobs:
   deploy:
     name: Deploy
+    # An attest-only dispatch rebuilds an existing crate and publishes no versions.
+    if: ${{ github.event_name != 'workflow_run' || github.event.workflow_run.event != 'workflow_dispatch' ||
+      github.event.workflow_run.display_title != 'Attest existing crate' }}
+    # Only jobs that actually deploy enter the queue. Each builds current main.
+    concurrency:
+      group: site-deploy
+      cancel-in-progress: false
     runs-on: ubuntu-24.04
     # A job that runs past this ends `cancelled`, which alert.yml does not
     # report for this workflow, since a deploy waiting behind another is
@@ -54,8 +54,9 @@ jobs:
         with:
           bun-version-file: site/package.json
 
-      # The merge queue's `just ci` already ran sh/site.sh's tests and browser
-      # check; the build still checks every page and link.
+      # A merge that can change the site already ran sh/site.sh's tests and
+      # browser check in `just ci`; the build still checks every page
+      # and link, which a release can change by publishing an adapter's README.
       - name: Build
         timeout-minutes: 3
         working-directory: site
@@ -63,8 +64,8 @@ jobs:
           bun install --frozen-lockfile
           bun run build
 
-      # Wrangler has a lockfile of its own, so pull requests' site builds skip
-      # its runtime.
+      # Wrangler has a lockfile of its own, so `just ci`'s site builds skip its
+      # runtime.
       - name: Install Wrangler
         timeout-minutes: 1
         working-directory: site/deploy

@@ -121,6 +121,7 @@ fn rsa_key_pair_clone() {
 
 #[test]
 fn rsa_from_pkcs8_test() {
+    let mut odd_keys = 0;
     test::run(
         test_file!("data/rsa_from_pkcs8_tests.txt"),
         |section, test_case| {
@@ -129,8 +130,16 @@ fn rsa_from_pkcs8_test() {
             let input = test_case.consume_bytes("Input");
             let error = test_case.consume_optional_string("Error");
 
+            // rind-aws-lc-rs: with `fips`, the module holds only keys of an
+            // even number of bits, from 2048 to 8192: the vectors of 2049 and
+            // 2303 bits are refused, and every other valid one loads.
+            // Only valid vectors parse, so only they are measured.
+            let odd = error.is_none() && pkcs8_modulus_bits(&input) % 2 == 1;
+            odd_keys += usize::from(odd);
+            let module_refuses = cfg!(feature = "fips") && odd;
             match (RsaKeyPair::from_pkcs8(&input), error) {
-                (Ok(_), None) => (),
+                (Ok(_), None) => assert!(!module_refuses, "loaded an odd-length key under fips"),
+                (Err(_), None) if module_refuses => (),
                 (Err(e), None) => panic!("Failed with error \"{e}\", but expected to succeed"),
                 (Ok(_), Some(e)) => panic!("Succeeded, but expected error \"{e}\""),
                 // rind-aws-lc-rs: only that the key is refused, since a
@@ -141,6 +150,36 @@ fn rsa_from_pkcs8_test() {
             Ok(())
         },
     );
+    assert_eq!(odd_keys, 2, "the 2049-bit and 2303-bit vectors");
+}
+
+/// The bit length of the modulus of a PKCS#8 RSA private key.
+fn pkcs8_modulus_bits(pkcs8: &[u8]) -> usize {
+    // One DER element: its tag, its contents, and what follows it.
+    fn element(der: &[u8]) -> (u8, &[u8], &[u8]) {
+        let (len, header) = match der[1] {
+            n if n < 0x80 => (usize::from(n), 2),
+            n => {
+                let count = usize::from(n & 0x7f);
+                let len = der[2..2 + count]
+                    .iter()
+                    .fold(0, |len, &b| len << 8 | usize::from(b));
+                (len, 2 + count)
+            }
+        };
+        (der[0], &der[header..header + len], &der[header + len..])
+    }
+    let (_, info, _) = element(pkcs8);
+    let (_, _, info) = element(info); // version
+    let (_, _, info) = element(info); // algorithm
+    let (tag, key, _) = element(info);
+    assert_eq!(tag, 0x04, "privateKey is an OCTET STRING");
+    let (_, key, _) = element(key);
+    let (_, _, key) = element(key); // version
+    let (tag, modulus, _) = element(key);
+    assert_eq!(tag, 0x02, "the modulus is an INTEGER");
+    let modulus = &modulus[modulus.iter().take_while(|&&b| b == 0).count()..];
+    modulus.len() * 8 - modulus[0].leading_zeros() as usize
 }
 
 #[test]
@@ -1332,6 +1371,9 @@ fn rsa_test_key_pair_components() -> RsaKeyPairComponents<Vec<u8>> {
     }
 }
 
+// rind-aws-lc-rs: with `fips`, `RsaKeyPair::from_components` refuses every key
+// (tests/fips.rs).
+#[cfg(not(feature = "fips"))]
 #[test]
 fn rsa_keypair_from_components() {
     const MESSAGE: &[u8] = b"hello, world";
@@ -1382,6 +1424,9 @@ fn rsa_keypair_components_traits() {
 
 // Like ring, the component types are not required to implement `Debug`;
 // `AsRef<[u8]>` alone must suffice for `from_components`.
+// rind-aws-lc-rs: with `fips`, `RsaKeyPair::from_components` refuses every key
+// (tests/fips.rs).
+#[cfg(not(feature = "fips"))]
 #[test]
 fn rsa_keypair_from_components_non_debug_bytes() {
     struct NonDebugBytes(Vec<u8>);
@@ -1491,6 +1536,9 @@ fn rsa_keypair_from_components_rejects_leading_zero_public_components() {
 
 // Leading zeros on the *private* components are accepted: the type makes no
 // claim about their encoding, and the integers they decode to are unchanged.
+// rind-aws-lc-rs: with `fips`, `RsaKeyPair::from_components` refuses every key
+// (tests/fips.rs).
+#[cfg(not(feature = "fips"))]
 #[test]
 fn rsa_keypair_from_components_allows_leading_zero_private_components() {
     let mut components = rsa_test_key_pair_components();
@@ -1517,6 +1565,9 @@ fn rsa_keypair_from_components_allows_leading_zero_private_components() {
 // Exercises the accepted key-size window (2048 to 8192 bits) and the component
 // encoding rules against real keys. Kept in a test-vector file because the
 // components of the larger keys are bulky.
+// rind-aws-lc-rs: with `fips`, `RsaKeyPair::from_components` refuses every key
+// (tests/fips.rs).
+#[cfg(not(feature = "fips"))]
 #[test]
 fn rsa_from_components_test() {
     test::run(

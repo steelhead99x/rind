@@ -13,15 +13,49 @@
 //! Arithmetic on secrets wraps: the bounds rule out overflow, and a debug
 //! build's overflow check would branch on secret values.
 
-use super::p256::{Fe, Fs, N, P, opaque, select_words, split, sub};
+#[cfg(any(not(rind_backend = "arm"), test))]
+use super::p256::P;
+use super::p256::{Fe, Fs, N, opaque, select_words, split, sub};
 
 /// `x * y / 2^256 mod p_256`, for `x` and `y` below p.
+///
+/// On the `arm` backend this is OpenSSL's `ecp_nistz256_mul_mont`, which
+/// runs the same Montgomery form in fewer cycles than the `umaal` schedule
+/// below; the other 32-bit targets run the schedule.
 pub(super) fn fe_mul(x: &Fe, y: &Fe) -> Fe {
-    Fe(reduce_p(&mul_wide(&x.0, &y.0)))
+    #[cfg(rind_backend = "arm")]
+    {
+        Fe(crate::low::arm::ecp_nistz256::mul_mont(&x.0, &y.0))
+    }
+    #[cfg(not(rind_backend = "arm"))]
+    {
+        fe_mul_umaal(x, y)
+    }
 }
 
 /// `x^2 / 2^256 mod p_256`, for `x` below p.
+///
+/// OpenSSL's `ecp_nistz256_sqr_mont` on the `arm` backend, as [`fe_mul`].
 pub(super) fn fe_sqr(x: &Fe) -> Fe {
+    #[cfg(rind_backend = "arm")]
+    {
+        Fe(crate::low::arm::ecp_nistz256::sqr_mont(&x.0))
+    }
+    #[cfg(not(rind_backend = "arm"))]
+    {
+        fe_sqr_umaal(x)
+    }
+}
+
+/// [`fe_mul`] as an `umaal` schedule in Rust.
+#[cfg_attr(rind_backend = "arm", cfg(test))]
+pub(super) fn fe_mul_umaal(x: &Fe, y: &Fe) -> Fe {
+    Fe(reduce_p(&mul_wide(&x.0, &y.0)))
+}
+
+/// [`fe_sqr`] as an `umaal` schedule in Rust.
+#[cfg_attr(rind_backend = "arm", cfg(test))]
+pub(super) fn fe_sqr_umaal(x: &Fe) -> Fe {
     Fe(reduce_p(&sqr_wide(&x.0)))
 }
 
@@ -53,6 +87,11 @@ fn mul_wide(x: &[u32; 8], y: &[u32; 8]) -> [u32; 16] {
 ///
 /// Each row is its own instance, so LLVM unrolls all eight and keeps the
 /// product's words in registers, which a loop over the rows did not.
+#[expect(
+    clippy::arithmetic_side_effects,
+    clippy::indexing_slicing,
+    reason = "I < 8 and j < 8, so I + j < I + 8 < 16 = t.len()"
+)]
 fn mul_row<const I: usize>(t: &mut [u32; 16], x: &[u32; 8], yi: u32) {
     let mut carry = 0;
     for (j, x) in x.iter().enumerate() {
@@ -63,6 +102,11 @@ fn mul_row<const I: usize>(t: &mut [u32; 16], x: &[u32; 8], yi: u32) {
 
 /// The 512-bit `x^2`: each product of two different words once, doubled,
 /// plus the square of each word.
+#[expect(
+    clippy::arithmetic_side_effects,
+    clippy::indexing_slicing,
+    reason = "1 <= k < 16 = t.len() and i < 8, so 2 * i + 1 < 16"
+)]
 fn sqr_wide(x: &[u32; 8]) -> [u32; 16] {
     let mut t = [0; 16];
     sqr_row::<0>(&mut t, x);
@@ -90,6 +134,11 @@ fn sqr_wide(x: &[u32; 8]) -> [u32; 16] {
 
 /// Adds `x[I + 1..] * x[I]` to `t` at word `2I + 1`, where words `I + 8`
 /// and up are zero.
+#[expect(
+    clippy::arithmetic_side_effects,
+    clippy::indexing_slicing,
+    reason = "I < j < 8 = x.len(), so I + j < I + 8 < 16 = t.len()"
+)]
 fn sqr_row<const I: usize>(t: &mut [u32; 16], x: &[u32; 8]) {
     let mut carry = 0;
     for j in I + 1..8 {
@@ -108,6 +157,15 @@ fn sqr_row<const I: usize>(t: &mut [u32; 16], x: &[u32; 8]) {
 /// three additions and one subtraction of a word, and a carry of -2 to 4
 /// from column k - 1, so it stays within (-2^33, 2^35) and carries -2 to 4
 /// itself.  The result is below 2p < 2^257.
+#[cfg_attr(rind_backend = "arm", cfg(test))]
+#[expect(
+    clippy::arithmetic_side_effects,
+    reason = "i < 8, so i + 8 < 16 = col.len()"
+)]
+#[cfg_attr(
+    not(rind_backend = "arm"),
+    expect(clippy::indexing_slicing, reason = "i < 8, so i + 8 < 16 = col.len()")
+)]
 fn reduce_p(t: &[u32; 16]) -> [u32; 8] {
     let mut col = t.map(i64::from);
     for i in 0..8 {
@@ -133,6 +191,11 @@ fn reduce_p(t: &[u32; 16]) -> [u32; 8] {
 /// step i adds the multiple of `n 2^(32i)` that zeroes word i.  The running
 /// value stays below 2^512 + 2^256 n, so the 16 words and a carry above
 /// them hold it, and the result is below 2n.
+#[expect(
+    clippy::arithmetic_side_effects,
+    clippy::indexing_slicing,
+    reason = "i < 8 and j < 8, so i + j < i + 8 < 16 = t.len()"
+)]
 fn reduce_n(t: &[u32; 16]) -> [u32; 8] {
     let n = split(&N);
     let mut t = *t;
@@ -146,7 +209,12 @@ fn reduce_n(t: &[u32; 16]) -> [u32; 8] {
         (t[i + 8], top) = add(t[i + 8], carry, top);
     }
     let (_, hi) = t.split_at(8);
-    subtract_if_above(hi.try_into().unwrap(), top, &n)
+    subtract_if_above(
+        hi.try_into()
+            .expect("t has 16 words, so those from word 8 up are 8"),
+        top,
+        &n,
+    )
 }
 
 /// `x + 2^256 top - m` if that is not negative, else `x`, for `x + 2^256
@@ -236,8 +304,10 @@ mod fiat_tests {
             let mut want = Fe([0; 8]);
             fp::fiat_p256_mul(&mut want, &x, &y);
             prop_assert_eq!(fe_mul(&x, &y).0, want.0);
+            prop_assert_eq!(fe_mul_umaal(&x, &y).0, want.0);
             fp::fiat_p256_square(&mut want, &x);
             prop_assert_eq!(fe_sqr(&x).0, want.0);
+            prop_assert_eq!(fe_sqr_umaal(&x).0, want.0);
         }
 
         #[test]

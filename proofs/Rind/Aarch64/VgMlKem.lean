@@ -17,8 +17,9 @@ one contract.
 namespace rind.aarch64
 
 /-- `vg_mlkem768_check_ek`'s `checkEkContract`, whose 1 the wrapper returns
-as `true`: https://github.com/pyca/verified-garbage/blob/0aa40d6c21fd02943fe5b38a5b69b6213d07764d/lean/VerifiedGarbage/Proof/MlKem/AArch64/Residue.lean#L36
-(`checkEk768Cleared_verified`). -/
+as `true`: https://github.com/pyca/verified-garbage/blob/7768cb5e97290ca61f29e75e8f22f4b267023554/lean/VerifiedGarbage/Proof/MlKem/AArch64/Residue.lean#L54
+(`checkEk_scrubbed`), registered at
+https://github.com/pyca/verified-garbage/blob/7768cb5e97290ca61f29e75e8f22f4b267023554/lean/VerifiedGarbage/Artifacts/MlKem/AArch64.lean#L26. -/
 @[step]
 axiom vg_mlkem768_check_ek_spec (self : low.aarch64.mlkem768_vg.Encaps)
     (ek : Std.Array U8 1184#usize) :
@@ -29,14 +30,20 @@ axiom vg_mlkem768_check_ek_spec (self : low.aarch64.mlkem768_vg.Encaps)
 `vg_mlkem768_encaps_x2_sha3_keccak_sha3`'s `encapsContract` and, where the
 wrapper is given `h`, which must then be `H(ek)`,
 `vg_mlkem768_encaps_h_x2_sha3`'s and
-`vg_mlkem768_encaps_h_x2_sha3_keccak_sha3`'s `encapsHContract`: https://github.com/pyca/verified-garbage/blob/0aa40d6c21fd02943fe5b38a5b69b6213d07764d/lean/VerifiedGarbage/Proof/MlKem/AArch64/CallWipe.lean#L1095
-(`Wipe.encapsP768_verified`) and
-https://github.com/pyca/verified-garbage/blob/0aa40d6c21fd02943fe5b38a5b69b6213d07764d/lean/VerifiedGarbage/Proof/MlKem/AArch64/CallWipe.lean#L1085 (`Wipe.encapsHP768_verified`).
+`vg_mlkem768_encaps_h_x2_sha3_keccak_sha3`'s `encapsHContract`: https://github.com/pyca/verified-garbage/blob/7768cb5e97290ca61f29e75e8f22f4b267023554/lean/VerifiedGarbage/Proof/MlKem/AArch64/Scrub.lean#L361
+(`Scrub.encaps_scrubbed`) and
+https://github.com/pyca/verified-garbage/blob/7768cb5e97290ca61f29e75e8f22f4b267023554/lean/VerifiedGarbage/Proof/MlKem/AArch64/Scrub.lean#L401 (`Scrub.encapsH_scrubbed`), which VG's
+`Artifacts/MlKem/AArch64.lean` registers for the emitted routines.
 Both hold for any `ek`.
 The wrapper's callers must still check `ek` first, as `Encaps::encaps`
 asks; this axiom neither assumes nor establishes that. A proof of the
 caller discharges it from `check_ek`'s axiom for a key it imports, and from
-the encoding for one it generated. -/
+the encoding for one it generated. The pinned declarations also include
+https://github.com/pyca/verified-garbage/blob/7768cb5e97290ca61f29e75e8f22f4b267023554/lean/VerifiedGarbage/Artifacts/MlKem/AArch64.lean#L37 and
+https://github.com/pyca/verified-garbage/blob/7768cb5e97290ca61f29e75e8f22f4b267023554/lean/VerifiedGarbage/Artifacts/MlKem/AArch64.lean#L44 and
+https://github.com/pyca/verified-garbage/blob/7768cb5e97290ca61f29e75e8f22f4b267023554/lean/VerifiedGarbage/Proof/Variants/Keccak/AArch64.lean#L12 and
+https://github.com/pyca/verified-garbage/blob/7768cb5e97290ca61f29e75e8f22f4b267023554/lean/VerifiedGarbage/Proof/Variants/Keccak/AArch64.lean#L15 and
+https://github.com/pyca/verified-garbage/blob/7768cb5e97290ca61f29e75e8f22f4b267023554/lean/VerifiedGarbage/Proof/Variants/KeccakX2/AArch64.lean#L14. -/
 @[step]
 axiom vg_mlkem768_encaps_spec (self : low.aarch64.mlkem768_vg.Encaps)
     (ek : Std.Array U8 1184#usize) (h : Option (Std.Array U8 32#usize))

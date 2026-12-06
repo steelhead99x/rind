@@ -1,0 +1,235 @@
+# Every Rust test run in rind goes through nextest, whose slow-timeout is the
+# hang bound: a test still running after `period` times `terminate-after` is
+# killed and fails. Each bound is about twice the slowest healthy test its
+# profile's runs measured, so a slow runner passes and a deadlock ends.
+# NEXTEST_PROFILE picks the profile. Doc tests, which nextest does not run,
+# are bounded at 5 minutes where they run. The slowest step on the remaining
+# runners took 33 s (i686 Windows, November 28), including library builds.
+
+# Native runs: `just check` and `just ci` (test-fast), build.yml's debug and
+# release rows, and the sanitizers. The slowest measured: SLH-DSA's ACVP
+# signing in windows-latest's debug build, 326 s for its 12 parameter sets
+# together, each its own test.
+[profile.default]
+slow-timeout = { period = "60s", terminate-after = 15 }
+
+# RSA-8192 key generation, whose prime search takes a random time, ran past
+# 36 minutes in i686-windows's debug build of the portable backend; and
+# rind-acvp's offline answers, which with SLOW_TESTS hash 15 GiB on every CPU
+# path, 631 s on ubuntu-24.04. Every profile takes this override.
+[[profile.default.overrides]]
+filter = 'test(/rsa8192_/) | test(=rsa::key_generation_8192) | test(=every_cpu_path_answers_every_set)'
+slow-timeout = { period = "120s", terminate-after = 60 }
+
+# A test that leaves something out prints `skipped: <why>` (rind's
+# `test::skipped`), which nextest shows for a passing test only where
+# success-output asks: each such test is named here, since every passing
+# test's output would bury them. rind's `test::skips::every_skip_is_shown`
+# fails on a skip whose test is missing. Every profile takes this override.
+[[profile.default.overrides]]
+filter = '''
+test(/::digest::tests::acvp_sha256$/)
+| test(/^wycheproof_ecdh_matches_aws_lc$/)
+| test(/::digest::tests::acvp_sha384$/)
+| test(/::digest::tests::acvp_sha512$/)
+| test(/::digest::tests::acvp_sha512_256$/)
+| test(/::digest::tests::acvp_sha3_256$/)
+| test(/::digest::tests::acvp_sha3_384$/)
+| test(/::digest::tests::acvp_sha3_512$/)
+| test(/::digest::tests::cavp_monte_carlo$/)
+| test(/::ecdsa::tests::smoke_test_loading_keys$/)
+| test(/::kem::tests::cctv_accumulated$/)
+| test(/::tests::largest_batch$/)
+| test(/::ed25519::test::ifma_matches_rind$/)
+| test(/::ed25519::test::avx_ifma_matches_rind$/)
+| test(/::slhdsa::tests::acvp_key_gen$/)
+| test(/::slhdsa::tests::acvp_sig_gen_sha2_128s$/)
+| test(/::slhdsa::tests::acvp_sig_gen_sha2_128f$/)
+| test(/::slhdsa::tests::acvp_sig_gen_sha2_192s$/)
+| test(/::slhdsa::tests::acvp_sig_gen_sha2_192f$/)
+| test(/::slhdsa::tests::acvp_sig_gen_sha2_256s$/)
+| test(/::slhdsa::tests::acvp_sig_gen_sha2_256f$/)
+| test(/::slhdsa::tests::acvp_sig_gen_shake_128s$/)
+| test(/::slhdsa::tests::acvp_sig_gen_shake_128f$/)
+| test(/::slhdsa::tests::acvp_sig_gen_shake_192s$/)
+| test(/::slhdsa::tests::acvp_sig_gen_shake_192f$/)
+| test(/::slhdsa::tests::acvp_sig_gen_shake_256s$/)
+| test(/::slhdsa::tests::acvp_sig_gen_shake_256f$/)
+| test(/::x25519::tests::rfc7748_3$/)
+| test(/::aes_nohw::tests::matches_vpaes$/)
+| test(/::aes::tests::test_key_expansion_128$/)
+| test(/::aes::tests::test_key_expansion_256$/)
+| test(/::aes::tests::test_key_expansion_192$/)
+| test(/::aes::tests::hw_matches_vpaes$/)
+| test(/::aes128_gcm_dec::abi$/)
+| test(/::aes128_gcm_dec_alt::abi$/)
+| test(/::aes128_gcm_enc::abi$/)
+| test(/::aes128_gcm_enc_alt::abi$/)
+| test(/::aes256_gcm_dec::abi$/)
+| test(/::aes256_gcm_dec_alt::abi$/)
+| test(/::aes256_gcm_enc::abi$/)
+| test(/::aes256_gcm_enc_alt::abi$/)
+| test(/::aes_gcm::tests::kernels_match_composed$/)
+| test(/::aes_gcm_vg::tests::loser_returns_the_winners_context$/)
+| test(/::aes_gcm_vg::tests::clone_copies_the_context$/)
+| test(/::aes_gcm_vg::tests::wipe_empties_the_cell$/)
+| test(/::cpu::tests::dit_hold_keeps_dit_on_across_calls$/)
+| test(/::mlkem768_vg::tests::variants_match_acvp$/)
+| test(/::sha1::tests::hw_matches_nohw$/)
+| test(/::sha256::tests::hw_matches_nohw$/)
+| test(/::sha256x8::tests::interleaved_matches_serial$/)
+| test(/::sha3_keccak2_f1600::abi$/)
+| test(/::sha3_keccak4_f1600::abi$/)
+| test(/::sha3_keccak_f1600_alt::abi$/)
+| test(/::sha3_keccak_nof4_f1600::tests::sha3_kernels_match_scalar$/)
+| test(/::sha512::tests::hw_matches_nohw$/)
+| test(/::tests::every_secret_call_runs_with_dit$/)
+| test(/::tests::a_cleared_dit_under_an_entry_panics$/)
+| test(/::tests::a_caller_set_dit_survives_every_call_and_guard$/)
+| test(/::tests::dit_returns_to_what_the_first_guard_found$/)
+| test(/::tests::a_thread_spawned_under_a_guard_holds_nothing$/)
+| test(/::tests::a_signal_handler_leaves_the_interrupted_dit$/)
+| test(/::tests::autohold_batches_until_a_public_call_or_its_limit$/)
+| test(/::chacha_armv4::tests::neon_matches_nohw$/)
+| test(/::curve25519::tests::neon_matches_dalek$/)
+| test(/::keccak1600_armv4::tests::neon_matches_int$/)
+| test(/::poly1305::tests::neon_matches_portable$/)
+| test(/::sha_armv4::tests::sha512_neon_matches_nohw$/)
+| test(/::argon2::tests::matches_portable$/)
+| test(/::argon2::tests::sha3_matches_portable$/)
+| test(/::argon2_ssse3::tests::matches_portable$/)
+| test(/::chacha20::tests::vg_counter_limit$/)
+| test(/::adx_mux::tests::alt_matches_bmi2_adx$/)
+| test(/::aes_ctr::tests::paths_match$/)
+| test(/::aes_gcm::tests::failed_cache_allocation_falls_back$/)
+| test(/::aes_gcm::tests::failed_clone_allocation_falls_back$/)
+| test(/::aes_gcm_avx::tests::setup_matches_vale$/)
+| test(/::argon2_avx512::tests::matches_portable$/)
+| test(/::bignum_demont_p256::abi$/)
+| test(/::bignum_demont_p384::abi$/)
+| test(/::bignum_emontredc_8n::abi$/)
+| test(/::bignum_invsqrt_p25519::abi$/)
+| test(/::bignum_kmul_16_32::abi$/)
+| test(/::bignum_kmul_32_64::abi$/)
+| test(/::bignum_ksqr_16_32::abi$/)
+| test(/::bignum_ksqr_32_64::abi$/)
+| test(/::bignum_madd_n25519::abi$/)
+| test(/::bignum_mod_n521::abi$/)
+| test(/::bignum_montmul_p256::abi$/)
+| test(/::bignum_montmul_p384::abi$/)
+| test(/::bignum_montsqr_p256::abi$/)
+| test(/::bignum_montsqr_p384::abi$/)
+| test(/::bignum_mul_p25519::abi$/)
+| test(/::bignum_mul_p521::abi$/)
+| test(/::bignum_point_select::tests::sse2_matches_avx2$/)
+| test(/::bignum_sqr_p25519::abi$/)
+| test(/::bignum_sqr_p521::abi$/)
+| test(/::bignum_tomont_p256::abi$/)
+| test(/::bignum_tomont_p384::abi$/)
+| test(/::curve25519_avx_ifma::tests::x25519_matches_s2n_bignum$/)
+| test(/::curve25519_ifma::tests::x25519_matches_s2n_bignum$/)
+| test(/::curve25519_x25519::abi$/)
+| test(/::curve25519_x25519base::abi$/)
+| test(/::edwards25519_decode::abi$/)
+| test(/::edwards25519_epadd::abi$/)
+| test(/::edwards25519_epdouble::abi$/)
+| test(/::edwards25519_msm_avx2::tests::matches_generic$/)
+| test(/::edwards25519_msm_avx2::tests::base_odd_multiples$/)
+| test(/::edwards25519_msm_avx2::tests::split_reduces$/)
+| test(/::edwards25519_msm_avx2::tests::reduce_and_neg_keep_values$/)
+| test(/::edwards25519_pdouble::abi$/)
+| test(/::edwards25519_scalarmulbase::abi$/)
+| test(/::mldsa_caddq::abi$/)
+| test(/::mldsa_chknorm::abi$/)
+| test(/::mldsa_decompose_32::abi$/)
+| test(/::mldsa_decompose_88::abi$/)
+| test(/::mldsa_intt::abi$/)
+| test(/::mldsa_ntt::abi$/)
+| test(/::mldsa_nttunpack::abi$/)
+| test(/::mldsa_pointwise::abi$/)
+| test(/::mldsa_pointwise_acc_l4::abi$/)
+| test(/::mldsa_pointwise_acc_l5::abi$/)
+| test(/::mldsa_pointwise_acc_l7::abi$/)
+| test(/::mldsa_poly_use_hint_32::abi$/)
+| test(/::mldsa_poly_use_hint_88::abi$/)
+| test(/::mldsa_polyz_unpack_17::abi$/)
+| test(/::mldsa_polyz_unpack_19::abi$/)
+| test(/::mldsa_reduce::abi$/)
+| test(/::mldsa_rej_uniform_eta2_vartime::abi$/)
+| test(/::mldsa_rej_uniform_eta4_vartime::abi$/)
+| test(/::mldsa_rej_uniform_vartime::abi$/)
+| test(/::mlkem::tests::compress_matches_portable$/)
+| test(/::mlkem::tests::portable_matches_avx2$/)
+| test(/::mlkem_basemul_k2::abi$/)
+| test(/::mlkem_basemul_k3::abi$/)
+| test(/::mlkem_basemul_k4::abi$/)
+| test(/::mlkem_frombytes::abi$/)
+| test(/::mlkem_intt::abi$/)
+| test(/::mlkem_mulcache_compute::abi$/)
+| test(/::mlkem_ntt::abi$/)
+| test(/::mlkem_reduce::abi$/)
+| test(/::mlkem_rej_uniform_vartime::abi$/)
+| test(/::mlkem_tobytes::abi$/)
+| test(/::mlkem_tomont::abi$/)
+| test(/::mlkem_unpack::abi$/)
+| test(/::mont_exp::tests::avx2_gather_matches_scalar$/)
+| test(/::p256_montjadd::abi$/)
+| test(/::p256_montjdouble::abi$/)
+| test(/::p256_montjmixadd::abi$/)
+| test(/::p256_scalarmul::abi$/)
+| test(/::p256_vg::tests::widths_match_wycheproof$/)
+| test(/::p256_vg::tests::public_key_matches_ecdh$/)
+| test(/::p384_montjadd::abi$/)
+| test(/::p384_montjdouble::abi$/)
+| test(/::p384_montjmixadd::abi$/)
+| test(/::p384_montjscalarmul::abi$/)
+| test(/::p384_vg::tests::verify_matches_wycheproof$/)
+| test(/::p521_jadd::abi$/)
+| test(/::p521_jdouble::abi$/)
+| test(/::p521_jmixadd::abi$/)
+| test(/::p521_jscalarmul::abi$/)
+| test(/::rsa_vg::tests::matches_pub_montifier$/)
+| test(/::rsaz::tests::aws_lc_mod_exp$/)
+| test(/::rsaz::tests::matches_mont_exp$/)
+| test(/::rsaz_avx512::tests::aws_lc_mod_exp$/)
+| test(/::rsaz_avx512::tests::matches_mont_exp$/)
+| test(/::sha1::tests::padded_matches_generic$/)
+| test(/::sha256::tests::finish_matches_generic$/)
+| test(/::sha256::tests::abi$/)
+| test(/::sha256x8::tests::avx2_matches_serial$/)
+| test(/::sha3_keccak4_f1600_alt::abi$/)
+| test(/::sha3_keccak4_f1600_shim::tests::scalar_matches_avx2$/)
+| test(/::sha3_keccak4x_avx2::tests::matches_one_state_at_a_time$/)
+| test(/::sha3_keccak8_f1600::tests::shake256_matches_one_state_at_a_time$/)
+| test(/^upper_vector_state_left_clean$/)
+| test(/^rsa::key_generation_8192$/)
+| test(/^rsa_generate$/)
+| test(/^pbkdf2_tests$/)
+| test(/::p256_vg::tests::matches_wycheproof$/)
+| test(/^ml_dsa_sign$/)
+| test(/^rsa_pkcs1_legacy_verify$/)
+| test(/^rsa_pkcs1_sign$/)
+| test(/^rsa_pss_verify$/)
+| test(/^ml_dsa_44$/)
+| test(/^ml_dsa_65$/)
+| test(/^ml_dsa_87$/)
+| test(/^ml_kem$/)
+| test(/^every_cpu_path_answers_every_set$/)
+'''
+success-output = "final"
+
+# qemu-user, wasmtime, and Intel SDE: sh/armv7.sh, sh/qemu.sh, sh/wasm.sh,
+# and x86-cpu.yml's ACVP check. The slowest measured besides RSA-8192: qemu's
+# riscv64 SLH-DSA ACVP signing, 358 s for its 12 parameter sets together.
+[profile.emulated]
+slow-timeout = { period = "120s", terminate-after = 10 }
+
+# valgrind, through admin/ctgrind. The slowest measured besides RSA-8192: the
+# VOPRF's largest batch in the portable backend's 64-bit debug build, 1362 s.
+[profile.ctgrind]
+slow-timeout = { period = "300s", terminate-after = 10 }
+
+# Miri, nextest's profile under `cargo miri nextest` (sh/miri.sh). The slowest
+# measured: the VOPRF round trip on x86_64, 6332 s.
+[profile.default-miri]
+slow-timeout = { period = "600s", terminate-after = 24 }

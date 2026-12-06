@@ -20,7 +20,119 @@ git_release_latest = true
 name = "rind-python"
 git_only = true
 
-# Published by hand after rind 0.4.0: trusted publishing cannot create a crate.
+# rind-openssl, whose libraries .github/workflows/release.yml attaches to the
+# release this creates. It never goes to crates.io, so its versions come from
+# tags.
 [[package]]
-name = "rind-openmls"
+name = "rind-openssl"
+git_only = true
+
+# Trusted publishing cannot create a crate. The maintainer publishes each
+# first version by hand and then removes its entry.
+[[package]]
+name = "rind-digest"
 release = false
+
+[[package]]
+name = "rind-aead"
+release = false
+
+[[package]]
+name = "rind-kem"
+release = false
+
+[[package]]
+name = "rind-signature"
+release = false
+
+# rind-aws-lc-rs and rind-rustls, whose optional `fips` feature depends on the
+# unpublished rind-fips: crates.io refuses a package that depends on a crate it
+# lacks, even optionally. Their entries come out when rind-fips is published or
+# the feature moves to a published crate (quest/m5/fips/rustls-signatures.md).
+[[package]]
+name = "rind-aws-lc-rs"
+release = false
+
+[[package]]
+name = "rind-rustls"
+release = false
+
+# Corrections to a release's notes live here, on `main`, never as commits on
+# the release PR's branch: release-plz closes and reopens a PR that carries a
+# commit of its own, so each merge to `main` would drop them. Everything below
+# is generated input it reads on every run. An entry is dead once its release
+# ships (rewrites match commits already released, intros name a version), so
+# delete it then (CONTRIBUTING.md's Releases section).
+[changelog]
+# Setting these replaces release-plz's defaults, so the commit parsers and the
+# PR link are release-plz's own, restated.
+commit_preprocessors = [
+  # release-plz's default: a PR number becomes its link.
+  { pattern = '\(#([0-9]+)\)', replace = '([#${1}](https://github.com/kixel-ai/rind/pull/${1}))' },
+]
+# release-plz's default body, with release-specific notes after the heading.
+body = '''
+
+## [{{ version }}]{%- if release_link -%}({{ release_link }}){% endif %} - {{ timestamp | date(format="%Y-%m-%d") }}
+{% if package == "rind" and version == "0.5.0" %}
+x86_64 macOS builds are no longer tested. CI tests macOS on Apple silicon.
+{% endif -%}
+{% if package == "rind-python" and version == "0.2.0" %}
+x86_64 macOS wheels no longer ship and CI no longer tests Intel Macs. To install pyrind on an Intel Mac, build the source distribution with a Rust toolchain.
+
+pyrind takes the shape rind 0.4 did: `pyrind.signature` is gone, and `pyrind.ecdsa`, `pyrind.ed25519`, and `pyrind.rsa` each have a `KeyPair` and a `PublicKey`, with their algorithms under each module's `sign` and `verify`. A public key's constructor takes the algorithm's own encoding, `from_spki` a `SubjectPublicKeyInfo`, and `to_spki` is only on public keys. An RSA public key is bound to no algorithm: `verify` takes one, and raises `KeyRejected` for a modulus below its floor, where 0.1 refused the key as it loaded. Every `public_key()` returns the same object each call. pyrind-cryptography 0.1.1 moves to these calls and keeps pyca/cryptography's API.
+
+| pyrind 0.1 | pyrind 0.2 |
+|---|---|
+| `signature.EcdsaKeyPair` | `ecdsa.KeyPair` |
+| `signature.Ed25519KeyPair` | `ed25519.KeyPair` |
+| `signature.RsaKeyPair` | `rsa.KeyPair` |
+| `signature.EcdsaSigningAlgorithm` | `ecdsa.SigningAlgorithm` |
+| `signature.RsaSigningAlgorithm` | `rsa.SigningAlgorithm` |
+| `signature.VerificationAlgorithm`, for ECDSA | `ecdsa.VerificationAlgorithm` |
+| `signature.VerificationAlgorithm`, for Ed25519 | none: `ed25519.PublicKey` takes no algorithm |
+| `signature.RsaVerificationAlgorithm` | `rsa.VerificationAlgorithm` |
+| `signature.sign.ECDSA_P256_SHA256_ASN1` and the other `ECDSA_` | `ecdsa.sign.P256_SHA256_ASN1` and so on |
+| `signature.sign.RSA_PKCS1_SHA256` and the other `RSA_` | `rsa.sign.PKCS1_SHA256` and so on |
+| `signature.verify.ECDSA_P256_SHA256_ASN1` and the other `ECDSA_` | `ecdsa.verify.P256_SHA256_ASN1` and so on |
+| `signature.verify.ED25519` | none |
+| `signature.verify.RSA_PKCS1_SHA256` and the other `RSA_` | `rsa.verify.PKCS1_SHA256` and so on |
+| `signature.verify.legacy.RSA_PKCS1_1024_SHA1` and the others | `rsa.verify.legacy.PKCS1_1024_SHA1` and so on |
+| `signature.PublicKey(verify.ECDSA_P256_SHA256_ASN1, point)` | `ecdsa.PublicKey(ecdsa.verify.P256_SHA256_ASN1, point)`, which refuses a `SubjectPublicKeyInfo` |
+| `signature.PublicKey(verify.ED25519, key)` | `ed25519.PublicKey(key)`, which refuses a `SubjectPublicKeyInfo` |
+| `signature.PublicKey(verify.RSA_PKCS1_SHA256, der)`, PKCS#1 or SPKI | `rsa.PublicKey(der)`, PKCS#1 only, or `rsa.PublicKey.from_spki(der)` |
+| `signature.PublicKey.from_spki(algorithm, der)` | `ecdsa.PublicKey.from_spki(algorithm, der)`, `ed25519.PublicKey.from_spki(der)`, or `rsa.PublicKey.from_spki(der)` |
+| `signature.PublicKey.from_components(algorithm, n, e)` | `rsa.PublicKey.from_components(n, e)` |
+| `public_key.verify(message, signature)`, for RSA | `public_key.verify(algorithm, message, signature)` |
+| an RSA key below the algorithm's floor, refused as it loads | refused with `KeyRejected` by `verify` |
+| none | `rsa.PublicKey.modulus_len()` |
+| `RsaKeyPair.public_key(algorithm)` | `rsa.KeyPair.public_key()` |
+| `EcdsaKeyPair.to_spki()`, `Ed25519KeyPair.to_spki()`, `RsaKeyPair.to_spki()` | `key_pair.public_key().to_spki()` |
+| `rsa.DecryptingKey.to_spki()` | `decrypting_key.public_key().to_spki()` |
+| `rsa.EncryptingKey(algorithm, der)`, PKCS#1 or SPKI | `rsa.EncryptingKey(algorithm, der)`, PKCS#1 only, or `rsa.EncryptingKey.from_spki(algorithm, der)` |
+| `key_wrap.AesKek.wrap(key)`, `unwrap(wrapped)` | `wrap_key(key_wrap.Mode.KW, key)`, `unwrap_key(key_wrap.Mode.KW, wrapped)` |
+| `key_wrap.AesKek.wrap_padded(key)`, `unwrap_padded(wrapped)` | `wrap_key(key_wrap.Mode.KWP, key)`, `unwrap_key(key_wrap.Mode.KWP, wrapped)` |
+{% endif -%}
+{% if package == "rind-openssl" and version == "3.0.1" %}
+With `ec = 1`, rind refuses the EC `group` names OpenSSL 3's default provider refuses: `secp256r1`, `NIST P-256`, `NIST P-384`, `NIST P-521`, and the curves' OID strings. Name the curves `prime256v1` or `P-256`, `secp384r1` or `P-384`, and `secp521r1` or `P-521`.
+{% endif -%}
+{% for group, commits in commits | group_by(attribute="group") %}
+### {{ group | upper_first }}
+
+{% for commit in commits %}
+{%- if commit.scope -%}
+- *({{commit.scope}})* {% if commit.breaking %}[**breaking**] {% endif %}{{ commit.message }}{%- if commit.links %} ({% for link in commit.links %}[{{link.text}}]({{link.href}}) {% endfor -%}){% endif %}
+{% else -%}
+- {% if commit.breaking %}[**breaking**] {% endif %}{{ commit.message }}
+{% endif -%}
+{% endfor -%}
+{% endfor %}'''
+commit_parsers = [
+  { message = "^feat", group = "added" },
+  { message = "^changed", group = "changed" },
+  { message = "^deprecated", group = "deprecated" },
+  { message = "^removed", group = "removed" },
+  { message = "^fix", group = "fixed" },
+  { message = "^security", group = "security" },
+  { message = ".*", group = "other" },
+]

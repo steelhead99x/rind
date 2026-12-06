@@ -5,8 +5,10 @@
 //!
 //! The assembly is aws-lc's, imported by `admin/import-aws-lc`. It builds the
 //! 128-bit product from NEON's 8-bit polynomial multiplies, so its timing is
-//! independent of the key and data. It is not formally verified: its
-//! correctness rests on its use and testing in OpenSSL, BoringSSL, and aws-lc,
+//! independent of the key and data. `Rind/Aarch64/GhashNeonCt.lean` proves
+//! the branch and address trace of the emitted GHASH loop depends only on
+//! public arguments and machine addresses. Functional correctness rests
+//! on its use and testing in OpenSSL, BoringSSL, and aws-lc,
 //! and on rind's tests of it against PMULL, the portable model, Wycheproof,
 //! and aws-lc-rs.
 
@@ -15,16 +17,14 @@ use crate::low;
 /// A GHASH key, twisted as the routines read it: the first entry of aws-lc's
 /// `u128 Htable[16]`, the only one they use.
 #[repr(C, align(16))]
+#[derive(Clone)]
 pub(crate) struct NeonTable([u64; 2]);
 
 impl NeonTable {
     /// Precomputes for the GHASH key `h`, AES's encryption of the zero block.
     pub(crate) fn new(h: &[u8; 16]) -> Self {
-        let (hi, lo) = h.split_at(8);
-        let h = [
-            u64::from_be_bytes(hi.try_into().unwrap()),
-            u64::from_be_bytes(lo.try_into().unwrap()),
-        ];
+        let h = u128::from_be_bytes(*h);
+        let h = [(h >> 64) as u64, h as u64];
         let mut r = Self([0; 2]);
         // SAFETY: `r` is one `u128` of `Htable` and `h` two words. The
         // routine needs only NEON, which rind requires.

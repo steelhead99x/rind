@@ -26,6 +26,10 @@ pub(crate) struct RsaPrivateKey {
     p0: u64,
     q0: u64,
 
+    /// The primes' bit lengths, public as `new` reveals them.
+    p_bits: usize,
+    q_bits: usize,
+
     /// pyca/verified-garbage's values for its IFMA CRT, where it runs.
     #[cfg(rind_backend = "x86_64")]
     ifma: low::IfmaCrt,
@@ -73,7 +77,14 @@ impl RsaPrivateKey {
         let fits =
             p.fit(p_words) & q.fit(q_words) & dp.fit(p_words) & dq.fit(q_words) & iqmp.fit(p_words);
 
-        let public = RsaPublicKey::new(n, e)?;
+        let mut n_bytes = [0u8; MAX_PUBLIC_MODULUS_BYTES];
+        #[expect(
+            clippy::indexing_slicing,
+            reason = "n is an RsaPosIntModN, at most MAX_PUBLIC_MODULUS_BYTES bytes"
+        )]
+        let n_bytes = &mut n_bytes[..n.len_bytes()];
+        n.to_bytes_fixed(n_bytes);
+        let public = RsaPublicKey::new(n_bytes, e)?;
 
         let mut p: SecretRsaPosIntModP = p.into();
         let mut q: SecretRsaPosIntModP = q.into();
@@ -97,7 +108,15 @@ impl RsaPrivateKey {
 
         let p_montifier: SecretRsaPosIntModP = p.montifier().into();
         let q_montifier = q.montifier().into();
-        let iqmp_mont: SecretRsaPosIntModP = iqmp.to_montgomery(&p_montifier, &p).into();
+        // Montgomery multiplication takes operands below the modulus, and
+        // iqmp is checked against p only with the other relations, so this
+        // reduces it first: a no-op for a valid key, and a refused key's
+        // value is never used.
+        let iqmp_wide: RsaPosIntModN = iqmp.widen();
+        let iqmp_mont: SecretRsaPosIntModP = iqmp_wide
+            .reduce(&p, &p_montifier)
+            .to_montgomery(&p_montifier, &p)
+            .into();
         let p0 = p.mont_neg_inverse();
         let q0 = q.mont_neg_inverse();
 
@@ -111,7 +130,7 @@ impl RsaPrivateKey {
         let q_p = q_wide.reduce(&p, &p_montifier);
         let consistent = fits
             & exponents_agree
-            & pq.equals(&public.n)
+            & pq.equals(&n)
             & iqmp.less_than(&p)
             // Out of Montgomery form: iqmp * R * q * R^-1 = iqmp * q (mod p).
             & iqmp_mont.mont_mul(&q_p, &p, p0).equals(&p.fixed_one());
@@ -122,7 +141,7 @@ impl RsaPrivateKey {
         Ok(Self {
             #[cfg(rind_backend = "x86_64")]
             ifma: low::IfmaCrt::new(
-                public.n.as_words(),
+                public.n_words(),
                 public.montifier_words(),
                 p.as_words(),
                 q.as_words(),
@@ -139,6 +158,8 @@ impl RsaPrivateKey {
             q_montifier,
             p0,
             q0,
+            p_bits,
+            q_bits,
         })
     }
 
@@ -168,6 +189,11 @@ impl RsaPrivateKey {
         self.public.modulus_len_bits()
     }
 
+    /// The bit lengths of `p` and `q`, which `new` already revealed.
+    pub(crate) fn prime_bits(&self) -> [usize; 2] {
+        [self.p_bits, self.q_bits]
+    }
+
     pub(crate) fn encode_components<'a>(
         &self,
         buffer: &'a mut RsaComponentsBuffer,
@@ -181,7 +207,7 @@ impl RsaPrivateKey {
         let (dq, buffer) = buffer.split_at_mut(MAX_PRIVATE_MODULUS_BYTES + 1);
         let (iqmp, _) = buffer.split_at_mut(MAX_PRIVATE_MODULUS_BYTES + 1);
 
-        let public_modulus = self.public.n.to_bytes_asn1(public_modulus)?;
+        let public_modulus = self.public.modulus().to_bytes_asn1(public_modulus)?;
         public_exponent.copy_from_slice(&self.public.e.to_be_bytes());
 
         let p = self.p.to_bytes_asn1(p)?;
@@ -219,7 +245,7 @@ impl RsaPrivateKey {
     /// The result is at the modulus's width and stays secret, as a decrypted
     /// message must: a signer declassifies it.
     pub(crate) fn private_op(&self, c: &RsaPosIntModN) -> Result<RsaPosIntModN, Error> {
-        if !c.less_than(&self.public.n) {
+        if !c.less_than(&self.public.modulus()) {
             return Err(Error::WrongLength);
         }
 
@@ -242,16 +268,24 @@ impl RsaPrivateKey {
 
     /// The CRT by pyca/verified-garbage's IFMA routine, for `c` below `n`.
     #[cfg(rind_backend = "x86_64")]
+    #[expect(
+        clippy::arithmetic_side_effects,
+        clippy::indexing_slicing,
+        reason = "`new` bounds n by MAX_PUBLIC_MODULUS_BYTES and p by MAX_PRIVATE_MODULUS_WORDS, so k and p_len = 8 * p's words fit their buffers"
+    )]
     fn crt_ifma(&self, c: &RsaPosIntModN) -> Result<RsaPosIntModN, Error> {
         let k = self.modulus_len_bytes();
         let p_len = self.p.as_words().len() * 8;
         let mut x = [0u8; MAX_PUBLIC_MODULUS_BYTES];
         c.to_bytes_fixed(&mut x[..k]);
-        let mut parts = [[0u8; MAX_PRIVATE_MODULUS_BYTES]; 3];
-        for (bytes, value) in parts.iter_mut().zip([&self.dp, &self.dq, &self.iqmp]) {
-            value.to_bytes_fixed(&mut bytes[..p_len]);
-        }
-        let [dp, dq, qinv] = &parts;
+        // Each its own array, not one destructured, which Aeneas cannot
+        // translate, so `proofs/` can prove the private operation.
+        let mut dp = [0u8; MAX_PRIVATE_MODULUS_BYTES];
+        let mut dq = [0u8; MAX_PRIVATE_MODULUS_BYTES];
+        let mut qinv = [0u8; MAX_PRIVATE_MODULUS_BYTES];
+        self.dp.to_bytes_fixed(&mut dp[..p_len]);
+        self.dq.to_bytes_fixed(&mut dq[..p_len]);
+        self.iqmp.to_bytes_fixed(&mut qinv[..p_len]);
         let mut m = [0u8; MAX_PUBLIC_MODULUS_BYTES];
         // `new` and the caller ruled out each input it refuses.
         if !self.ifma.crt(
@@ -269,7 +303,8 @@ impl RsaPrivateKey {
 
     /// The CRT by pyca/verified-garbage's IFMA routine and by rind's, where
     /// the former runs.
-    #[cfg(all(test, rind_backend = "x86_64"))]
+    #[cfg(test)]
+    #[cfg(rind_backend = "x86_64")]
     pub(crate) fn crt_both(&self, c: &RsaPosIntModN) -> Option<[RsaPosIntModN; 2]> {
         self.ifma
             .runs()
@@ -292,7 +327,7 @@ impl RsaPrivateKey {
         // width of p or q rather than pq.)
         let cmp = c.reduce(&self.p, &self.p_montifier);
         let cmq = c.reduce(&self.q, &self.q_montifier);
-        let [m_1, m_2] = low::PosInt::mod_exp_pair([
+        let (m_1, m_2) = low::PosInt::mod_exp_pair(
             low::ModExp {
                 base: &cmp,
                 e: &self.dp,
@@ -307,7 +342,7 @@ impl RsaPrivateKey {
                 n_montifier: &self.q_montifier,
                 n_0: self.q0,
             },
-        ]);
+        );
 
         // ii. If u > 2, let m_i = c^(d_i) mod r_i, i = 3, ..., u.
         // (we don't support multiprime rsa)
@@ -324,7 +359,7 @@ impl RsaPrivateKey {
         // `add` narrows `m` to its nonzero words, a width that depends on
         // its value, so widen it back before anything reads that width.
         let mut m = m_2.widen().add(&low::PosInt::mul(&self.q, &h));
-        m.expand(&self.public.n);
+        m.expand(&self.public.modulus());
         m
     }
 }
@@ -333,6 +368,8 @@ impl Drop for RsaPrivateKey {
     fn drop(&mut self) {
         low::zeroise_value(&mut self.p0);
         low::zeroise_value(&mut self.q0);
+        low::zeroise_value(&mut self.p_bits);
+        low::zeroise_value(&mut self.q_bits);
         // Not secret, but wiping it lets `tests/zeroing.rs` check every byte.
         low::zeroise_value(&mut self.public);
     }
@@ -392,8 +429,10 @@ pub(crate) const MAX_PRIVATE_MODULUS_BYTES: usize = MAX_PRIVATE_MODULUS_BITS / 8
 const MIN_PRIVATE_MODULUS_BITS: usize = 1024;
 const MIN_PRIVATE_MODULUS_BYTES: usize = MIN_PRIVATE_MODULUS_BITS / 8;
 
-// Signing keeps the 2048-bit floor that only legacy verification goes below.
-const MIN_MODULUS_BITS: usize = 2048;
+// Signing keeps a 2048-bit floor, but for a 2047-bit modulus: two 1024-bit
+// primes give it the strength of 2048 bits, and ring loads it. Only legacy
+// verification goes below.
+const MIN_MODULUS_BITS: usize = 2047;
 
 type SecretRsaPosIntModP = low::SecretPosInt<MAX_PRIVATE_MODULUS_WORDS>;
 type SecretRsaPosIntD = low::SecretPosInt<{ MAX_PRIVATE_MODULUS_WORDS * 2 }>;
@@ -448,7 +487,7 @@ mod tests {
         let output = key.private_op(&input).ok()?;
         let mut bytes = vec![0; key.modulus_len_bytes()];
         output.to_bytes(&mut bytes).unwrap();
-        low::ct::public_slice(&bytes);
+        low::ct::public_slice(&mut bytes);
         Some(bytes)
     }
 

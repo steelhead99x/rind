@@ -176,10 +176,10 @@ mod tests {
     // CPUs without AVX2 pick, on any CPU.
     #[test]
     fn paths_match_nohw() {
-        let blocks: Vec<u8> = (0..5 * 128u32)
+        let mut blocks: Vec<u8> = (0..5 * 128u32)
             .map(|i| (i.wrapping_mul(0x9e3779b9) >> 24) as u8)
             .collect();
-        ct::secret_slice(&blocks);
+        ct::secret_slice(&mut blocks);
         for n in 1..=5 {
             let blocks = &blocks[..n * 128];
             let mut want = [
@@ -209,5 +209,25 @@ mod tests {
                 assert_eq!(ct::into_public(got), want, "avx2, {n} blocks");
             }
         }
+    }
+
+    // The digests match whichever routine runs, so only this sees the pick:
+    // AVX2 wherever rind's AVX2 kernels run, the SHA512 instructions' CPUs
+    // included, then AVX on Intel's, then the scalar routine.
+    #[test]
+    fn picks_the_fastest_routine() {
+        let got = match path() {
+            Path::Avx2(_) => "avx2",
+            Path::Avx(_) => "avx",
+            Path::Nohw => "nohw",
+        };
+        let want = if HaveAvx2::check().is_some() {
+            "avx2"
+        } else if HaveAvx::check().is_some() && is_intel() {
+            "avx"
+        } else {
+            "nohw"
+        };
+        assert_eq!(got, want);
     }
 }

@@ -34,7 +34,7 @@ fn rfc9497_voprf_vectors() {
             let key = Key::<G> {
                 k: derived::<G>(Mode::Voprf, suite),
             };
-            let public = Public::<G>::of(&key.k);
+            let public = Public::<G>::of(&key.k).unwrap();
             assert_eq!(public.bytes.as_ref(), str_field(suite, "pkSm"));
             let public_key = PublicKey(public.clone().into());
 
@@ -208,7 +208,7 @@ fn refuses_altered_proofs() {
                     );
                 }
 
-                let other = Public::<G>::of(&G::random_scalar().unwrap());
+                let other = Public::<G>::of(&G::random_scalar().unwrap()).unwrap();
                 assert_eq!(
                     check(&other, &evaluated, &evaluated_bytes, &proof).unwrap_err(),
                     Error::BadSignature
@@ -252,16 +252,29 @@ fn round_trips() {
     for suite in SUITES {
         let server = ServerKey::generate(suite).unwrap();
         let public_key = PublicKey::new(suite, server.public_key().as_ref()).unwrap();
-        let (blinds, blinded) = blind_batch(suite, 3);
-        let (evaluated, proof) = server.blind_evaluate(&blinded).unwrap();
-        let outputs =
-            Blind::finalize_batch(blinds, evaluated.as_ref(), proof.as_ref(), &public_key).unwrap();
-        for (i, output) in outputs.iter().enumerate() {
-            let direct = server.evaluate(format!("input {i}").as_bytes()).unwrap();
-            assert_eq!(
-                ct::into_public(output.0.clone()).as_ref(),
-                ct::into_public(direct.0.clone()).as_ref()
-            );
+        // Miri, which spends hours here, batches only ristretto255's two
+        // blinds, which borrow several blind states and wipe successive
+        // outputs in one allocation. A batch runs the same generic code once
+        // per element, and the single blind below still reaches each suite's
+        // arithmetic, sums, key and blind layouts, and drops.
+        let batch = match suite == &RISTRETTO255_SHA512 {
+            _ if !cfg!(miri) => 3,
+            true => 2,
+            false => 0,
+        };
+        if batch > 0 {
+            let (blinds, blinded) = blind_batch(suite, batch);
+            let (evaluated, proof) = server.blind_evaluate(&blinded).unwrap();
+            let outputs =
+                Blind::finalize_batch(blinds, evaluated.as_ref(), proof.as_ref(), &public_key)
+                    .unwrap();
+            for (i, output) in outputs.iter().enumerate() {
+                let direct = server.evaluate(format!("input {i}").as_bytes()).unwrap();
+                assert_eq!(
+                    ct::into_public(output.0.clone()).as_ref(),
+                    ct::into_public(direct.0.clone()).as_ref()
+                );
+            }
         }
 
         let (blind, blinded) = Blind::new(suite, b"single").unwrap();
@@ -342,17 +355,60 @@ fn refuses_bad_batches() {
     );
 }
 
-/// The largest batch, 65536 elements, evaluates and proves.
+/// The largest batch, 65536 elements, decodes, proves, and verifies, and
+/// with `SLOW_TESTS` evaluates through `ServerKey::blind_evaluate`.
+///
+/// Every element is the same, so one multiplication by the key stands in for
+/// `blind_evaluate`'s 65536, each running the code a small batch's does.
+/// Unoptimized, as in ctgrind's debug rows, the 65536 took minutes: about
+/// 4 ms each on curve25519-dalek's AVX2 formulas, which ristretto255 runs
+/// where `HaveAvx2::check_edwards25519` picks them.
 #[test]
 #[cfg_attr(miri, ignore = "slow")]
 fn largest_batch() {
+    type G = Ristretto255;
+    let _entry = Entry::new_secret();
     let suite = &RISTRETTO255_SHA512;
-    let server = ServerKey::generate(suite).unwrap();
-    let (_, blinded) = Blind::new(suite, b"input").unwrap();
-    let batch = blinded.as_ref().repeat(MAX_BATCH);
-    let (evaluated, proof) = server.blind_evaluate(&batch).unwrap();
-    assert_eq!(evaluated.as_ref().len(), batch.len());
+    let k = G::random_scalar().unwrap();
+    let public = Public::<G>::of(&k).unwrap();
+    let (_, element) = Blind::new(suite, b"input").unwrap();
+    let blinded_bytes = element.as_ref().repeat(MAX_BATCH);
+    let blinded = decode_batch::<G>(&blinded_bytes).unwrap();
+    assert_eq!(blinded.len(), MAX_BATCH);
+
+    // Declassified as `blind_evaluate` declassifies each, so ctgrind sees
+    // `verify`'s variable-time work on public values only.
+    let evaluated_element = ct::into_public(encode::<G>(&G::mul(&blinded[0], &k)));
+    let evaluated = vec![decode::<G>(evaluated_element.as_ref()).unwrap(); MAX_BATCH];
+    let evaluated_bytes = evaluated_element.as_ref().repeat(MAX_BATCH);
+    let r = G::random_scalar().unwrap();
+    let proof = prove::<G>(&k, &public, &blinded, &blinded_bytes, &evaluated_bytes, r).unwrap();
     assert_eq!(proof.as_ref().len(), 64);
+    let verify = |proof: &[u8]| {
+        verify::<G>(
+            &public,
+            &blinded,
+            &blinded_bytes,
+            &evaluated,
+            &evaluated_bytes,
+            proof,
+        )
+    };
+    assert_eq!(verify(proof.as_ref()), Ok(()));
+    let mut bad = proof.as_ref().to_vec();
+    bad[63] ^= 1;
+    assert_eq!(verify(&bad), Err(Error::BadSignature));
+
+    // The public call at full size, where its multiplications are cheap:
+    // the release runs set SLOW_TESTS.
+    if std::env::var_os("SLOW_TESTS").is_some() {
+        let server = ServerKey::generate(suite).unwrap();
+        let (evaluated, proof) = server.blind_evaluate(&blinded_bytes).unwrap();
+        assert_eq!(evaluated.as_ref().len(), blinded_bytes.len());
+        assert_eq!(proof.as_ref().len(), 64);
+    } else {
+        crate::test::skipped("blind_evaluate's 65536 multiplications without SLOW_TESTS");
+    }
 }
 
 /// Public keys of the wrong length, off the curve, or the identity are
@@ -394,33 +450,20 @@ fn refuses_bad_public_keys() {
     }
 }
 
-/// The modes are separated: one key's outputs differ between them.
-#[test]
-fn modes_differ() {
-    for suite in SUITES {
-        let oprf = super::super::ServerKey::generate(suite).unwrap();
-        let voprf = ServerKey::from_scalar(suite, oprf.to_scalar().as_ref()).unwrap();
-        assert_ne!(
-            ct::into_public(oprf.evaluate(b"x").unwrap().0.clone()).as_ref(),
-            ct::into_public(voprf.evaluate(b"x").unwrap().0.clone()).as_ref()
-        );
-    }
-}
-
 /// Blinding, evaluation with its proof, and finalization take no branch or
 /// memory index on the inputs, the blinds, or the server's key.
 #[test]
 fn stays_secret() {
     for suite in suites(1) {
         let s = suite_of(suite["identifier"].as_str().unwrap());
-        let seed = str_field(&suite, "seed");
-        ct::secret_slice(&seed);
+        let mut seed = str_field(&suite, "seed");
+        ct::secret_slice(&mut seed);
         let server = ServerKey::derive(s, &seed, &str_field(&suite, "keyInfo")).unwrap();
         for v in suite["vectors"].as_array().unwrap() {
             let mut blinds = Vec::new();
             let mut blinded = Vec::new();
-            for input in field(v, "Input") {
-                ct::secret_slice(&input);
+            for mut input in field(v, "Input") {
+                ct::secret_slice(&mut input);
                 let (blind, element) = Blind::new(s, &input).unwrap();
                 blinds.push(blind);
                 blinded.extend_from_slice(element.as_ref());

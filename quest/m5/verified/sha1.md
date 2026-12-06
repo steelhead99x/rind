@@ -15,4 +15,4 @@ Runs, block function by tier, under padding and HMAC glue that `proofs/` already
 - The portable backend: rind's Rust, `low/generic/sha1.rs`, which armv7 stopped running in [kixel-ai/rind#620](https://github.com/kixel-ai/rind/pull/620). Route: Aeneas, in the portable translation `admin/prove` already runs, against `Rind/HashSpec.lean`'s SHA-1, where `Rind/Portable/ShaBlocks.lean`'s `Sha1Blocks` stands for it today.
 
 Each enters as the `ShaBlocks` hypothesis's SHA-1 half does today, which this retires.
-- Upstream: offering this work to awslabs/s2n-bignum is optional, and there is no standing approval: stop and ask the maintainer before posting there or anywhere outside [the orgs AGENTS.md lists](/AGENTS.md#development) (decided with the maintainer on 2026-11-07 on [kixel-ai/rind#448](https://github.com/kixel-ai/rind/pull/448)).
+- Upstream: offering this work to awslabs/s2n-bignum belongs to [upstream-reports](/quest/m5/upstream-reports.md), parked in m5; this quest offers nothing upstream, and reports a bug it finds as [CONTRIBUTING.md](/CONTRIBUTING.md#upstream) says (maintainer, 2026-12-04, [kixel-ai/rind#1516](https://github.com/kixel-ai/rind/pull/1516)).

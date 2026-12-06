@@ -221,7 +221,7 @@ theorem vg_key_verify_spec (a : high.hmac.Algorithm) (hr : RunsHmac a) (hz : Zer
       ⟨by omega, hc⟩
     simp only [hc', and_self, not_true_eq_false, ↓reduceIte,
       core.result.Result.Insts.CoreOpsTry.branch, bind_ok, low.generic.zeroise.ZeroableRef.get]
-    apply WP.spec_bind (alloc.vec.from_elem_spec core.clone.CloneU8 0#u8 (Slice.len prev) rfl)
+    apply WP.spec_bind (alloc.vec.from_elem_global_spec core.clone.CloneU8 0#u8 (Slice.len prev) rfl)
     rintro v ⟨-, hvl⟩
     apply WP.spec_bind (key_bytes_spec a P key hk)
     intro s hks

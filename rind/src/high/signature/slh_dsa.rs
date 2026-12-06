@@ -17,7 +17,7 @@ use crate::mid::slhdsa::{
     SlhDsaSha2_256f, SlhDsaSha2_256s, SlhDsaShake128f, SlhDsaShake128s, SlhDsaShake192f,
     SlhDsaShake192s, SlhDsaShake256f, SlhDsaShake256s,
 };
-use crate::mid::util::Array;
+use crate::mid::util::ByteArray;
 
 /// Pure SLH-DSA's message prefix with the empty context, as X.509 signs:
 /// `0 || len(context)`.
@@ -174,17 +174,17 @@ impl<P: ParameterSet> KeyPair<P> {
     /// Encodes the private key as PKCS#8 v1 (RFC 9909).
     pub fn to_pkcs8(&self) -> Pkcs8 {
         let _entry = low::Entry::new_secret();
-        let pkcs8 = Pkcs8(Buffer::encode(|output| {
-            pkcs8::Key::construct(
+        Pkcs8(Buffer::encode(|output| {
+            let bytes = pkcs8::Key::construct(
                 self.pair.secret_key().as_ref(),
                 None,
                 P::ALGORITHM.oid.clone(),
                 None,
             )
-            .encode(output)
-        }));
-        low::ct::public_slice(pkcs8.as_ref());
-        pkcs8
+            .encode(output)?;
+            low::ct::public_slice(bytes);
+            Ok(bytes)
+        }))
     }
 
     /// Returns the public key, which verifies what this key pair signs.

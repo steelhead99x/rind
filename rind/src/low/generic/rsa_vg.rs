@@ -8,7 +8,7 @@
 pub(crate) enum Precompute {}
 
 impl Precompute {
-    pub(crate) fn check(_: &[u64]) -> Option<Self> {
+    pub(crate) fn check(_: usize) -> Option<Self> {
         None
     }
 

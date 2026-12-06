@@ -6,9 +6,11 @@
 # The crypto extension's tier takes qemu's `max` CPU, which has it and so
 # NEON. The NEON-denied tier hides NEON, and with it the extension, behind
 # rind's software mask, leaving only the scalar paths. Each runs natively on
-# an aarch64 host whose CPU can run it, such as GitHub's arm64 runners: arm64
-# Linux refuses the 32-bit personality on a CPU without AArch32, such as
-# Graviton 4 or a VM on Apple silicon, and under it /proc/cpuinfo lists the
+# an aarch64 host whose CPU can run it, such as most of GitHub's arm64
+# runners: arm64 Linux refuses the 32-bit personality on a CPU without
+# AArch32, such as Graviton 4, a VM on Apple silicon, or some of GitHub's
+# arm64 runners (see UPSTREAM.md, "Some GitHub arm64 runners lack AArch32"),
+# and under it /proc/cpuinfo lists the
 # AArch32 features, which on a Raspberry Pi 4 lack the extension. The
 # Cortex-A15 is ARMv7 with NEON but without the extension: its tier stays
 # under qemu on every host, where an instruction from the extension faults.

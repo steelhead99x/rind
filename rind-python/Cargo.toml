@@ -1,6 +1,6 @@
 [package]
 name = "rind-python"
-version = "0.1.3"
+version = "0.2.1"
 edition = "2024"
 repository = "https://github.com/kixel-ai/rind"
 license = "(Apache-2.0 OR ISC OR MIT-0) AND (Apache-2.0 OR ISC OR MIT) AND Apache-2.0 AND ISC AND BSD-3-Clause AND MIT"
@@ -23,7 +23,7 @@ test = false
 doctest = false
 
 [dependencies]
-rind = { version = "0.3.2", path = "../rind" }
+rind = { version = "0.5.0", path = "../rind" }
 # The stable ABI from 3.11, the oldest CPython still supported and the first
 # whose stable ABI has the buffer protocol, so one wheel per platform covers
 # every CPython since.

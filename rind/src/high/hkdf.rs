@@ -106,6 +106,10 @@ impl Prk {
     /// is more than 255 hash outputs. rind-fips also refuses an empty `info`,
     /// which FIPS 140-3 does not approve.
     pub fn fill(&self, info: &[&[u8]], out: &mut [u8]) -> Result<(), Error> {
+        #[expect(
+            clippy::arithmetic_side_effects,
+            reason = "tag_len is at most 64, so 255 times it fits in usize"
+        )]
         if out.len() > 255 * self.0.algorithm().tag_len() {
             return Err(Error::WrongLength);
         }
@@ -128,6 +132,10 @@ impl Prk {
             }
             ctx.update(&[counter]);
             let tag = ctx.finish();
+            #[expect(
+                clippy::indexing_slicing,
+                reason = "chunks_mut(tag_len) yields chunks of at most tag_len = tag.as_ref().len() bytes"
+            )]
             chunk.copy_from_slice(&tag.as_ref()[..chunk.len()]);
             block = Some(tag);
         }
@@ -182,11 +190,18 @@ impl<L: KeyType> fmt::Debug for Okm<'_, L> {
 }
 
 // Each conversion expands into a stack buffer for its key to copy. Every key
-// length fits the buffer and the 255-block limit.
+// length fits the buffer and the 255-block limit. One `Entry` covers both the
+// expand and the keying, so on Apple's targets the conversion sets DIT once,
+// not once for each, and the expanded bytes never sit outside it.
 impl From<Okm<'_, &'static aead::Algorithm>> for aead::Key {
     fn from(okm: Okm<'_, &'static aead::Algorithm>) -> Self {
+        let _entry = Entry::new_secret();
         let algorithm = okm.len;
         let mut buf = [0u8; MAX_OUTPUT_LEN];
+        #[expect(
+            clippy::indexing_slicing,
+            reason = "key lengths are at most 32 bytes, below MAX_OUTPUT_LEN = buf.len()"
+        )]
         let bytes = &mut buf[..algorithm.key_len()];
         okm.prk.expand_into(okm.info, bytes);
         Self::new(algorithm, bytes).expect("HKDF output is the algorithm's key length")
@@ -195,8 +210,13 @@ impl From<Okm<'_, &'static aead::Algorithm>> for aead::Key {
 
 impl From<Okm<'_, &'static aead::quic::Algorithm>> for aead::quic::HeaderProtectionKey {
     fn from(okm: Okm<'_, &'static aead::quic::Algorithm>) -> Self {
+        let _entry = Entry::new_secret();
         let algorithm = okm.len;
         let mut buf = [0u8; MAX_OUTPUT_LEN];
+        #[expect(
+            clippy::indexing_slicing,
+            reason = "key lengths are at most 32 bytes, below MAX_OUTPUT_LEN = buf.len()"
+        )]
         let bytes = &mut buf[..algorithm.key_len()];
         okm.prk.expand_into(okm.info, bytes);
         Self::new(algorithm, bytes).expect("HKDF output is the algorithm's key length")
@@ -205,8 +225,13 @@ impl From<Okm<'_, &'static aead::quic::Algorithm>> for aead::quic::HeaderProtect
 
 impl From<Okm<'_, &'static hmac::Algorithm>> for hmac::Key {
     fn from(okm: Okm<'_, &'static hmac::Algorithm>) -> Self {
+        let _entry = Entry::new_secret();
         let algorithm = okm.len;
         let mut buf = [0u8; MAX_OUTPUT_LEN];
+        #[expect(
+            clippy::indexing_slicing,
+            reason = "HMAC tags are at most MAX_OUTPUT_LEN = buf.len() bytes"
+        )]
         let bytes = &mut buf[..algorithm.tag_len()];
         okm.prk.expand_into(okm.info, bytes);
         Self::new(algorithm, bytes)
@@ -215,8 +240,13 @@ impl From<Okm<'_, &'static hmac::Algorithm>> for hmac::Key {
 
 impl From<Okm<'_, &'static Algorithm>> for Prk {
     fn from(okm: Okm<'_, &'static Algorithm>) -> Self {
+        let _entry = Entry::new_secret();
         let algorithm = okm.len;
         let mut buf = [0u8; MAX_OUTPUT_LEN];
+        #[expect(
+            clippy::indexing_slicing,
+            reason = "HMAC tags are at most MAX_OUTPUT_LEN = buf.len() bytes"
+        )]
         let bytes = &mut buf[..algorithm.0.tag_len()];
         okm.prk.expand_into(okm.info, bytes);
         Self(hmac::Key::new(algorithm.0, bytes))
@@ -490,7 +520,8 @@ mod tests {
         let info: [&[u8]; 1] = [b"info"];
         let derive = |algorithm: &'static Algorithm, ikm: &[u8]| {
             let prk = Salt::new(algorithm, b"salt").extract(ikm).unwrap();
-            let chained = Prk::from(prk.expand(&info, algorithm).unwrap());
+            let copy = prk.clone();
+            let chained = Prk::from(copy.expand(&info, algorithm).unwrap());
             let mut bytes = [0u8; 100];
             chained.fill(&info, &mut bytes).unwrap();
             let mut loaded = [0u8; 100];
@@ -510,15 +541,15 @@ mod tests {
         };
 
         for algorithm in ALGORITHMS {
-            let ikm = [0x5a; 48];
+            let mut ikm = [0x5a; 48];
             let wanted = derive(algorithm, &ikm);
 
-            crate::low::ct::secret_slice(&ikm);
-            let (bytes, loaded, aead_tag, hmac_tag) = derive(algorithm, &ikm);
-            crate::low::ct::public_slice(&bytes);
-            crate::low::ct::public_slice(&loaded);
-            crate::low::ct::public_slice(&aead_tag);
-            crate::low::ct::public_slice(&hmac_tag);
+            crate::low::ct::secret_slice(&mut ikm);
+            let (mut bytes, mut loaded, mut aead_tag, mut hmac_tag) = derive(algorithm, &ikm);
+            crate::low::ct::public_slice(&mut bytes);
+            crate::low::ct::public_slice(&mut loaded);
+            crate::low::ct::public_slice(&mut aead_tag);
+            crate::low::ct::public_slice(&mut hmac_tag);
             assert_eq!((bytes, loaded, aead_tag, hmac_tag), wanted);
         }
     }

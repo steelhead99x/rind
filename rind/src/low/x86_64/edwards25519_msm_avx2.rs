@@ -2,14 +2,18 @@
 // Copyright (c) 2016-2019 Henry de Valence
 // SPDX-License-Identifier: BSD-3-Clause
 
-//! Ed25519 verification's `[b]B + [s0]P0 + [s1]P1` on CPUs with AVX2 but
-//! without ADX, ported from curve25519-dalek 5.0.0's AVX2 backend: its field
-//! arithmetic (`backend/vector/avx2/field.rs`), its parallel point formulas
-//! (`backend/vector/avx2/edwards.rs`), and its table of the base point's odd
-//! multiples, with a second for `[2^128]B`. The loop is
+//! Ed25519 verification's `[b]B + [s0]P0 + [s1]P1` on CPUs selected by
+//! `HaveAvx2::check_ed25519_verify`, ported from curve25519-dalek 5.0.0's
+//! AVX2 field arithmetic (`backend/vector/avx2/field.rs`), parallel point
+//! formulas (`backend/vector/avx2/edwards.rs`), and table of the base point's
+//! odd multiples, with a second for `[2^128]B`. The loop is
 //! `low::generic::edwards25519_msm`'s, over the same non-adjacent forms.
 //!
-//! The scalars and the points are public, so this runs in variable time.
+//! The scalars and the points are public, so that runs in variable time.
+//! [`edwards25519_mul`] runs the same formulas in constant time for one
+//! secret scalar and point, as curve25519-dalek's variable-base multiplication
+//! does: a fixed window of four bits over signed digits, with each digit's
+//! table entry read through masks.
 //!
 //! Each `Fe4` holds four field elements (lanes A, B, C, D) in radix
 //! 2^25.5: ten limbs, alternately 26 and 25 bits, each limb pair's four
@@ -20,10 +24,16 @@
 use core::arch::x86_64::*;
 
 use super::cpu::HaveAvx2;
-use crate::low::generic::edwards25519_msm::non_adjacent_form;
+use crate::low::generic::edwards25519_msm::{non_adjacent_forms, top};
 
 /// Computes `res := [base]B + [scalars[0]]points[0] + [scalars[1]]points[1]`
 /// as `low::generic::edwards25519_msm` does.
+#[expect(
+    clippy::arithmetic_side_effects,
+    clippy::indexing_slicing,
+    clippy::unwrap_used,
+    reason = "i < 4, so each coordinate's four words 4 * i..4 * i + 4 lie within the point's 16"
+)]
 pub(crate) fn edwards25519_msm(
     res: &mut [u64; 12],
     base: &[u64; 4],
@@ -46,23 +56,23 @@ pub(crate) fn edwards25519_msm(
 /// Computes `[base]B + [s0]P0 + [s1]P1` from the points' extended
 /// coordinates `(X, Y, Z, T)`, returning the result's `(X, Y, Z)`, each
 /// reduced.
+#[expect(
+    clippy::arithmetic_side_effects,
+    clippy::indexing_slicing,
+    reason = "i < top(&nafs) <= 257, the forms' length; j < 4, so j - 2 < 2 where taken; and a width-8 \
+              digit's |d| / 2 < 64 and a width-5 one's < 8, the tables' lengths"
+)]
 #[target_feature(enable = "avx,avx2")]
 fn msm(base: &[u64; 4], scalars: &[[u64; 4]; 2], points: &[[[u64; 4]; 4]; 2]) -> [[u64; 4]; 3] {
     // Its operands are public, but `admin/ct-vartime` holds every `vpmuludq`
     // to Intel's MXCSR mitigation alike. `target_feature` keeps this from
     // inlining into its caller, so the mitigation covers only the vector work.
     let _mcdt = crate::low::Mcdt::enter();
-    let nafs = [
-        non_adjacent_form(&[base[0], base[1], 0, 0], 8),
-        non_adjacent_form(&[base[2], base[3], 0, 0], 8),
-        non_adjacent_form(&scalars[0], 5),
-        non_adjacent_form(&scalars[1], 5),
-    ];
+    let nafs = non_adjacent_forms(base, scalars);
     let tables = [odd_multiples(&points[0]), odd_multiples(&points[1])];
 
-    let top = (0..256).rev().find(|&i| nafs.iter().any(|naf| naf[i] != 0));
     let mut q = Extended(Fe4(EXTENDED_IDENTITY));
-    for i in (0..=top.unwrap_or(0)).rev() {
+    for i in (0..top(&nafs)).rev() {
         q = q.double();
         for (j, naf) in nafs.iter().enumerate() {
             let entry = |d: i8| match j {
@@ -82,7 +92,93 @@ fn msm(base: &[u64; 4], scalars: &[[u64; 4]; 2], points: &[[[u64; 4]; 4]; 2]) ->
     [x, y, z]
 }
 
+/// Computes `res := [scalar]P` in constant time, from the scalar's signed
+/// radix-16 digits (each in `-8..=8`, least significant first) and the
+/// point's reduced extended coordinates `(X, Y, Z, T)`, as reduced extended
+/// coordinates.
+#[expect(
+    clippy::arithmetic_side_effects,
+    clippy::indexing_slicing,
+    clippy::unwrap_used,
+    reason = "i < 4, so point[4 * i..4 * i + 4] is four of its sixteen words"
+)]
+pub(crate) fn edwards25519_mul(
+    res: &mut [u64; 16],
+    digits: &[i8; 64],
+    point: &[u64; 16],
+    _token: HaveAvx2,
+) {
+    let coordinates: [[u64; 4]; 4] =
+        core::array::from_fn(|i| point[4 * i..4 * i + 4].try_into().unwrap());
+    // SAFETY: `_token` proves the `avx` and `avx2` cpu features
+    let q = unsafe { mul(digits, &coordinates) };
+    for (out, coordinate) in res.as_chunks_mut::<4>().0.iter_mut().zip(q) {
+        out.copy_from_slice(&coordinate);
+    }
+}
+
+/// `[scalar]P`: the table of `P ..= 8P`, then for each digit from the top,
+/// sixteen times the sum so far plus the digit's entry.
+#[target_feature(enable = "avx,avx2")]
+#[expect(
+    clippy::arithmetic_side_effects,
+    clippy::indexing_slicing,
+    reason = "i is in 1..8, the table length, so i / 2 and i - 1 are earlier entries"
+)]
+fn mul(digits: &[i8; 64], point: &[[u64; 4]; 4]) -> [[u64; 4]; 4] {
+    // The operands are secret: `vpmuludq` runs under Intel's MXCSR
+    // mitigation, as in `msm`.
+    let _mcdt = crate::low::Mcdt::enter();
+    let p1 = Extended(Fe4::new(point));
+    let mut extended = [p1; 8];
+    let mut table = [Cached::from(p1); 8];
+    for i in 1..8 {
+        // Entry `i` is `(i + 1) * P`.
+        extended[i] = match i % 2 {
+            1 => extended[i / 2].double(),
+            _ => extended[i - 1].add(&table[0]),
+        };
+        table[i] = Cached::from(extended[i]);
+    }
+
+    let mut q = Extended(Fe4(EXTENDED_IDENTITY)).add(&select(&table, digits[63]));
+    for digit in digits[..63].iter().rev() {
+        for _ in 0..4 {
+            q = q.double();
+        }
+        q = q.add(&select(&table, *digit));
+    }
+    q.0.split()
+}
+
+/// `[digit]P` as a [`Cached`] point, from `table`'s `P ..= 8P`, for
+/// `-8 <= digit <= 8`, in constant time.
+#[target_feature(enable = "avx,avx2")]
+#[expect(
+    clippy::arithmetic_side_effects,
+    reason = "i < 8, so i + 1 fits in i32"
+)]
+fn select(table: &[Cached; 8], digit: i8) -> Cached {
+    // 0 or -1, by an arithmetic shift, so no branch reads the digit.
+    let sign = (digit >> 7) as i32;
+    let magnitude = _mm256_set1_epi32((digit as i32 ^ sign).wrapping_sub(sign));
+
+    let mut out = Fe4(CACHED_IDENTITY);
+    for (i, entry) in table.iter().enumerate() {
+        let hit = _mm256_cmpeq_epi32(magnitude, _mm256_set1_epi32(i as i32 + 1));
+        out = out.blendv(entry.0, hit);
+    }
+
+    let negated = Cached(out).neg();
+    Cached(out.blendv(negated.0, _mm256_set1_epi32(sign)))
+}
+
 /// `[P, 3P, 5P, ..., 15P]`, the odd multiples a width-5 form's digits take.
+#[expect(
+    clippy::arithmetic_side_effects,
+    clippy::indexing_slicing,
+    reason = "i < 7, so i + 1 < 8 = table.len()"
+)]
 #[target_feature(enable = "avx,avx2")]
 fn odd_multiples(point: &[[u64; 4]; 4]) -> [Cached; 8] {
     let p1 = Extended(Fe4::new(point));
@@ -201,6 +297,16 @@ const fn v(x: [u32; 8]) -> __m256i {
 
 const ZERO: [__m256i; 5] = [v([0; 8]); 5];
 
+/// The identity as a [`Cached`] point: `(Y - X, Y + X, 2Z, 2dT)` scaled by
+/// 121666 is `(121666, 121666, 2 * 121666, 0)`.
+const CACHED_IDENTITY: [__m256i; 5] = [
+    v([121666, 121666, 0, 0, 2 * 121666, 0, 0, 0]),
+    v([0; 8]),
+    v([0; 8]),
+    v([0; 8]),
+    v([0; 8]),
+];
+
 /// `(0, 1, 1, 0)`, the identity.
 const EXTENDED_IDENTITY: [__m256i; 5] = [
     v([0, 1, 0, 0, 1, 0, 0, 0]),
@@ -254,11 +360,46 @@ const P_TIMES_16_HI: __m256i = v([
     33554431 << 4,
 ]);
 
+// The products' arithmetic as macros, not closures or iterators: each
+// closure or iterator step is a call in an unoptimized build, and at
+// opt-level 2 a closure through `core`'s iterators is not inlined into a
+// `target_feature` function, which made this port several times slower than
+// s2n-bignum's assembly in the `test-fast` profile and the dev profile.
+
+/// The 64-bit products of the 32-bit limbs in each 64-bit lane.
+macro_rules! m {
+    ($x:expr, $y:expr) => {
+        _mm256_mul_epu32($x, $y)
+    };
+}
+
+/// Twice a 64-bit lane.
+macro_rules! dbl {
+    ($x:expr) => {
+        _mm256_slli_epi64::<1>($x)
+    };
+}
+
+/// The 64-bit lanes' sum of the terms.
+macro_rules! sum {
+    ($x:expr $(, $y:expr)+ $(,)?) => {{
+        let s = $x;
+        $(let s = _mm256_add_epi64(s, $y);)+
+        s
+    }};
+}
+
 /// Each limb's bit offset within a field element, alternately 26 and 25 bits wide.
 const LIMB_OFFSETS: [u32; 10] = [0, 26, 51, 77, 102, 128, 153, 179, 204, 230];
 
 impl Fe4 {
     /// Packs four field elements below 2^255.
+    #[expect(
+        clippy::arithmetic_side_effects,
+        clippy::indexing_slicing,
+        reason = "i < 10 = LIMB_OFFSETS.len(); a limb crossing a word has offset at most 230, so word + 1 < 4; \
+                  and every shift is under 64"
+    )]
     #[target_feature(enable = "avx,avx2")]
     fn new(x: &[[u64; 4]; 4]) -> Self {
         let limb = |x: &[u64; 4], i: usize| -> i32 {
@@ -289,6 +430,12 @@ impl Fe4 {
     }
 
     /// Unpacks the four field elements, each reduced.
+    #[expect(
+        clippy::arithmetic_side_effects,
+        clippy::indexing_slicing,
+        reason = "i < 4 indexes the limb rows; 26- and 25-bit limbs join below 2^52, and dalek's bounds keep \
+                  each limb below 2^51 + 2^13 through the carries"
+    )]
     #[target_feature(enable = "avx,avx2")]
     fn split(&self) -> [[u64; 4]; 4] {
         let mut lanes = [[0u32; 8]; 5];
@@ -298,13 +445,15 @@ impl Fe4 {
         }
 
         // Each lane's radix 2^51 limbs, as in dalek's `split`.
+        // Wrapping, so a debug build's overflow checks don't branch on the
+        // secret limbs; none of these overflows.
         let mut out = [[0u64; 5]; 4];
         for (i, l) in lanes.iter().enumerate() {
             let l = l.map(u64::from);
-            out[0][i] = l[0] + (l[2] << 26);
-            out[1][i] = l[1] + (l[3] << 26);
-            out[2][i] = l[4] + (l[6] << 26);
-            out[3][i] = l[5] + (l[7] << 26);
+            out[0][i] = l[0].wrapping_add(l[2] << 26);
+            out[1][i] = l[1].wrapping_add(l[3] << 26);
+            out[2][i] = l[4].wrapping_add(l[6] << 26);
+            out[3][i] = l[5].wrapping_add(l[7] << 26);
         }
 
         out.map(|mut l| {
@@ -317,18 +466,18 @@ impl Fe4 {
             for l in &mut l {
                 *l &= MASK;
             }
-            l[0] += 19 * c[4];
+            l[0] = l[0].wrapping_add(c[4].wrapping_mul(19));
             for i in 1..5 {
-                l[i] += c[i - 1];
+                l[i] = l[i].wrapping_add(c[i - 1]);
             }
 
-            let mut q = (l[0] + 19) >> 51;
+            let mut q = l[0].wrapping_add(19) >> 51;
             for l in &l[1..] {
-                q = (l + q) >> 51;
+                q = l.wrapping_add(q) >> 51;
             }
-            l[0] += 19 * q;
+            l[0] = l[0].wrapping_add(q.wrapping_mul(19));
             for i in 0..4 {
-                l[i + 1] += l[i] >> 51;
+                l[i + 1] = l[i + 1].wrapping_add(l[i] >> 51);
                 l[i] &= MASK;
             }
             l[4] &= MASK;
@@ -348,27 +497,54 @@ impl Fe4 {
             control[0], control[1], control[2], control[3], control[4], control[5], control[6],
             control[7],
         );
-        Self(self.0.map(|x| _mm256_permutevar8x32_epi32(x, c)))
+        let [x0, x1, x2, x3, x4] = self.0;
+        Self([
+            _mm256_permutevar8x32_epi32(x0, c),
+            _mm256_permutevar8x32_epi32(x1, c),
+            _mm256_permutevar8x32_epi32(x2, c),
+            _mm256_permutevar8x32_epi32(x3, c),
+            _mm256_permutevar8x32_epi32(x4, c),
+        ])
     }
 
     /// Takes the lanes `LANES` selects from `other`.
     #[target_feature(enable = "avx,avx2")]
     fn blend<const LANES: i32>(&self, other: Self) -> Self {
-        let mut out = self.0;
-        for (out, other) in out.iter_mut().zip(other.0) {
-            *out = _mm256_blend_epi32::<LANES>(*out, other);
-        }
-        Self(out)
+        let ([x0, x1, x2, x3, x4], [y0, y1, y2, y3, y4]) = (self.0, other.0);
+        Self([
+            _mm256_blend_epi32::<LANES>(x0, y0),
+            _mm256_blend_epi32::<LANES>(x1, y1),
+            _mm256_blend_epi32::<LANES>(x2, y2),
+            _mm256_blend_epi32::<LANES>(x3, y3),
+            _mm256_blend_epi32::<LANES>(x4, y4),
+        ])
+    }
+
+    /// Takes `other`'s vectors where `mask`'s bytes are set, `self`'s
+    /// elsewhere.
+    #[target_feature(enable = "avx,avx2")]
+    fn blendv(&self, other: Self, mask: __m256i) -> Self {
+        let ([x0, x1, x2, x3, x4], [y0, y1, y2, y3, y4]) = (self.0, other.0);
+        Self([
+            _mm256_blendv_epi8(x0, y0, mask),
+            _mm256_blendv_epi8(x1, y1, mask),
+            _mm256_blendv_epi8(x2, y2, mask),
+            _mm256_blendv_epi8(x3, y3, mask),
+            _mm256_blendv_epi8(x4, y4, mask),
+        ])
     }
 
     /// Adds without reducing.
     #[target_feature(enable = "avx,avx2")]
     fn add(&self, other: Self) -> Self {
-        let mut out = self.0;
-        for (out, other) in out.iter_mut().zip(other.0) {
-            *out = _mm256_add_epi32(*out, other);
-        }
-        Self(out)
+        let ([x0, x1, x2, x3, x4], [y0, y1, y2, y3, y4]) = (self.0, other.0);
+        Self([
+            _mm256_add_epi32(x0, y0),
+            _mm256_add_epi32(x1, y1),
+            _mm256_add_epi32(x2, y2),
+            _mm256_add_epi32(x3, y3),
+            _mm256_add_epi32(x4, y4),
+        ])
     }
 
     /// Negates by subtracting from `2p`, without reducing.
@@ -457,6 +633,11 @@ impl Fe4 {
     }
 
     /// Reduces ten 64-bit lanes of products to a `Fe4`.
+    #[expect(
+        clippy::arithmetic_side_effects,
+        clippy::indexing_slicing,
+        reason = "the carry chains take limbs i <= 8, so i + 1 < 10 = z.len()"
+    )]
     #[target_feature(enable = "avx,avx2")]
     fn reduce64(mut z: [__m256i; 10]) -> Self {
         let low_25_bits = _mm256_set1_epi64x((1 << 25) - 1);
@@ -517,27 +698,43 @@ impl Fe4 {
     #[target_feature(enable = "avx,avx2")]
     fn unpack(&self) -> [__m256i; 10] {
         let zero = _mm256_setzero_si256();
-        let mut out = [zero; 10];
-        for (i, v) in self.0.iter().enumerate() {
-            out[2 * i] = _mm256_unpacklo_epi32(*v, zero);
-            out[2 * i + 1] = _mm256_unpackhi_epi32(*v, zero);
-        }
-        out
+        let [v0, v1, v2, v3, v4] = self.0;
+        [
+            _mm256_unpacklo_epi32(v0, zero),
+            _mm256_unpackhi_epi32(v0, zero),
+            _mm256_unpacklo_epi32(v1, zero),
+            _mm256_unpackhi_epi32(v1, zero),
+            _mm256_unpacklo_epi32(v2, zero),
+            _mm256_unpackhi_epi32(v2, zero),
+            _mm256_unpacklo_epi32(v3, zero),
+            _mm256_unpackhi_epi32(v3, zero),
+            _mm256_unpacklo_epi32(v4, zero),
+            _mm256_unpackhi_epi32(v4, zero),
+        ]
     }
 
     /// Multiplies lanes A, B, C, and D by small constants.
     #[target_feature(enable = "avx,avx2")]
     fn mul_small(&self, a: i32, b: i32, c: i32, d: i32) -> Self {
-        let consts = _mm256_setr_epi32(a, 0, b, 0, c, 0, d, 0);
-        Self::reduce64(self.unpack().map(|x| _mm256_mul_epu32(x, consts)))
+        let k = _mm256_setr_epi32(a, 0, b, 0, c, 0, d, 0);
+        let [x0, x1, x2, x3, x4, x5, x6, x7, x8, x9] = self.unpack();
+        Self::reduce64([
+            _mm256_mul_epu32(x0, k),
+            _mm256_mul_epu32(x1, k),
+            _mm256_mul_epu32(x2, k),
+            _mm256_mul_epu32(x3, k),
+            _mm256_mul_epu32(x4, k),
+            _mm256_mul_epu32(x5, k),
+            _mm256_mul_epu32(x6, k),
+            _mm256_mul_epu32(x7, k),
+            _mm256_mul_epu32(x8, k),
+            _mm256_mul_epu32(x9, k),
+        ])
     }
 
     /// Squares each lane, then negates lane D.
     #[target_feature(enable = "avx,avx2")]
     fn square_and_negate_d(&self) -> Self {
-        let m = |x, y| _mm256_mul_epu32(x, y);
-        let add = |x, y| _mm256_add_epi64(x, y);
-        let dbl = |x| _mm256_slli_epi64::<1>(x);
         let v19 = _mm256_set1_epi64x(19);
 
         let [x0, x1, x2, x3, x4, x5, x6, x7, x8, x9] = self.unpack();
@@ -551,83 +748,81 @@ impl Fe4 {
         let x6_2 = _mm256_slli_epi32::<1>(x6);
         let x7_2 = _mm256_slli_epi32::<1>(x7);
 
-        let x5_19 = m(v19, x5);
-        let x6_19 = m(v19, x6);
-        let x7_19 = m(v19, x7);
-        let x8_19 = m(v19, x8);
-        let x9_19 = m(v19, x9);
+        let x5_19 = m!(v19, x5);
+        let x6_19 = m!(v19, x6);
+        let x7_19 = m!(v19, x7);
+        let x8_19 = m!(v19, x8);
+        let x9_19 = m!(v19, x9);
 
-        let sum = |terms: &[__m256i]| terms.iter().copied().reduce(add).unwrap();
-
-        let z0 = sum(&[
-            m(x0, x0),
-            m(x2_2, x8_19),
-            m(x4_2, x6_19),
-            dbl(sum(&[m(x1_2, x9_19), m(x3_2, x7_19), m(x5, x5_19)])),
-        ]);
-        let z1 = sum(&[
-            m(x0_2, x1),
-            m(x3_2, x8_19),
-            m(x5_2, x6_19),
-            dbl(sum(&[m(x2, x9_19), m(x4, x7_19)])),
-        ]);
-        let z2 = sum(&[
-            m(x0_2, x2),
-            m(x1_2, x1),
-            m(x4_2, x8_19),
-            m(x6, x6_19),
-            dbl(sum(&[m(x3_2, x9_19), m(x5_2, x7_19)])),
-        ]);
-        let z3 = sum(&[
-            m(x0_2, x3),
-            m(x1_2, x2),
-            m(x5_2, x8_19),
-            dbl(sum(&[m(x4, x9_19), m(x6, x7_19)])),
-        ]);
-        let z4 = sum(&[
-            m(x0_2, x4),
-            m(x1_2, x3_2),
-            m(x2, x2),
-            m(x6_2, x8_19),
-            dbl(sum(&[m(x5_2, x9_19), m(x7, x7_19)])),
-        ]);
-        let z5 = sum(&[
-            m(x0_2, x5),
-            m(x1_2, x4),
-            m(x2_2, x3),
-            m(x7_2, x8_19),
-            dbl(m(x6, x9_19)),
-        ]);
-        let z6 = sum(&[
-            m(x0_2, x6),
-            m(x1_2, x5_2),
-            m(x2_2, x4),
-            m(x3_2, x3),
-            m(x8, x8_19),
-            dbl(m(x7_2, x9_19)),
-        ]);
-        let z7 = sum(&[
-            m(x0_2, x7),
-            m(x1_2, x6),
-            m(x2_2, x5),
-            m(x3_2, x4),
-            dbl(m(x8, x9_19)),
-        ]);
-        let z8 = sum(&[
-            m(x0_2, x8),
-            m(x1_2, x7_2),
-            m(x2_2, x6),
-            m(x3_2, x5_2),
-            m(x4, x4),
-            dbl(m(x9, x9_19)),
-        ]);
-        let z9 = sum(&[
-            m(x0_2, x9),
-            m(x1_2, x8),
-            m(x2_2, x7),
-            m(x3_2, x6),
-            m(x4_2, x5),
-        ]);
+        let z0 = sum!(
+            m!(x0, x0),
+            m!(x2_2, x8_19),
+            m!(x4_2, x6_19),
+            dbl!(sum!(m!(x1_2, x9_19), m!(x3_2, x7_19), m!(x5, x5_19))),
+        );
+        let z1 = sum!(
+            m!(x0_2, x1),
+            m!(x3_2, x8_19),
+            m!(x5_2, x6_19),
+            dbl!(sum!(m!(x2, x9_19), m!(x4, x7_19))),
+        );
+        let z2 = sum!(
+            m!(x0_2, x2),
+            m!(x1_2, x1),
+            m!(x4_2, x8_19),
+            m!(x6, x6_19),
+            dbl!(sum!(m!(x3_2, x9_19), m!(x5_2, x7_19))),
+        );
+        let z3 = sum!(
+            m!(x0_2, x3),
+            m!(x1_2, x2),
+            m!(x5_2, x8_19),
+            dbl!(sum!(m!(x4, x9_19), m!(x6, x7_19))),
+        );
+        let z4 = sum!(
+            m!(x0_2, x4),
+            m!(x1_2, x3_2),
+            m!(x2, x2),
+            m!(x6_2, x8_19),
+            dbl!(sum!(m!(x5_2, x9_19), m!(x7, x7_19))),
+        );
+        let z5 = sum!(
+            m!(x0_2, x5),
+            m!(x1_2, x4),
+            m!(x2_2, x3),
+            m!(x7_2, x8_19),
+            dbl!(m!(x6, x9_19)),
+        );
+        let z6 = sum!(
+            m!(x0_2, x6),
+            m!(x1_2, x5_2),
+            m!(x2_2, x4),
+            m!(x3_2, x3),
+            m!(x8, x8_19),
+            dbl!(m!(x7_2, x9_19)),
+        );
+        let z7 = sum!(
+            m!(x0_2, x7),
+            m!(x1_2, x6),
+            m!(x2_2, x5),
+            m!(x3_2, x4),
+            dbl!(m!(x8, x9_19)),
+        );
+        let z8 = sum!(
+            m!(x0_2, x8),
+            m!(x1_2, x7_2),
+            m!(x2_2, x6),
+            m!(x3_2, x5_2),
+            m!(x4, x4),
+            dbl!(m!(x9, x9_19)),
+        );
+        let z9 = sum!(
+            m!(x0_2, x9),
+            m!(x1_2, x8),
+            m!(x2_2, x7),
+            m!(x3_2, x6),
+            m!(x4_2, x5),
+        );
 
         // Negates lane D by subtracting it from 2^37 p, whose limbs, each
         // shifted by 37, exceed every product sum.
@@ -654,21 +849,20 @@ impl Fe4 {
     #[rustfmt::skip]
     #[target_feature(enable = "avx,avx2")]
     fn mul(&self, rhs: &Self) -> Self {
-        let m = |x, y| _mm256_mul_epu32(x, y);
         let v19 = _mm256_set1_epi64x(19);
 
         let [x0, x1, x2, x3, x4, x5, x6, x7, x8, x9] = self.unpack();
         let [y0, y1, y2, y3, y4, y5, y6, y7, y8, y9] = rhs.unpack();
 
-        let y1_19 = m(v19, y1);
-        let y2_19 = m(v19, y2);
-        let y3_19 = m(v19, y3);
-        let y4_19 = m(v19, y4);
-        let y5_19 = m(v19, y5);
-        let y6_19 = m(v19, y6);
-        let y7_19 = m(v19, y7);
-        let y8_19 = m(v19, y8);
-        let y9_19 = m(v19, y9);
+        let y1_19 = m!(v19, y1);
+        let y2_19 = m!(v19, y2);
+        let y3_19 = m!(v19, y3);
+        let y4_19 = m!(v19, y4);
+        let y5_19 = m!(v19, y5);
+        let y6_19 = m!(v19, y6);
+        let y7_19 = m!(v19, y7);
+        let y8_19 = m!(v19, y8);
+        let y9_19 = m!(v19, y9);
 
         let x1_2 = _mm256_add_epi32(x1, x1);
         let x3_2 = _mm256_add_epi32(x3, x3);
@@ -676,24 +870,27 @@ impl Fe4 {
         let x7_2 = _mm256_add_epi32(x7, x7);
         let x9_2 = _mm256_add_epi32(x9, x9);
 
-        let sum = |terms: [__m256i; 10]| terms.into_iter().reduce(|x, y| _mm256_add_epi64(x, y)).unwrap();
 
         Self::reduce64([
-            sum([m(x0, y0), m(x1_2, y9_19), m(x2, y8_19), m(x3_2, y7_19), m(x4, y6_19), m(x5_2, y5_19), m(x6, y4_19), m(x7_2, y3_19), m(x8, y2_19), m(x9_2, y1_19)]),
-            sum([m(x0, y1), m(x1, y0), m(x2, y9_19), m(x3, y8_19), m(x4, y7_19), m(x5, y6_19), m(x6, y5_19), m(x7, y4_19), m(x8, y3_19), m(x9, y2_19)]),
-            sum([m(x0, y2), m(x1_2, y1), m(x2, y0), m(x3_2, y9_19), m(x4, y8_19), m(x5_2, y7_19), m(x6, y6_19), m(x7_2, y5_19), m(x8, y4_19), m(x9_2, y3_19)]),
-            sum([m(x0, y3), m(x1, y2), m(x2, y1), m(x3, y0), m(x4, y9_19), m(x5, y8_19), m(x6, y7_19), m(x7, y6_19), m(x8, y5_19), m(x9, y4_19)]),
-            sum([m(x0, y4), m(x1_2, y3), m(x2, y2), m(x3_2, y1), m(x4, y0), m(x5_2, y9_19), m(x6, y8_19), m(x7_2, y7_19), m(x8, y6_19), m(x9_2, y5_19)]),
-            sum([m(x0, y5), m(x1, y4), m(x2, y3), m(x3, y2), m(x4, y1), m(x5, y0), m(x6, y9_19), m(x7, y8_19), m(x8, y7_19), m(x9, y6_19)]),
-            sum([m(x0, y6), m(x1_2, y5), m(x2, y4), m(x3_2, y3), m(x4, y2), m(x5_2, y1), m(x6, y0), m(x7_2, y9_19), m(x8, y8_19), m(x9_2, y7_19)]),
-            sum([m(x0, y7), m(x1, y6), m(x2, y5), m(x3, y4), m(x4, y3), m(x5, y2), m(x6, y1), m(x7, y0), m(x8, y9_19), m(x9, y8_19)]),
-            sum([m(x0, y8), m(x1_2, y7), m(x2, y6), m(x3_2, y5), m(x4, y4), m(x5_2, y3), m(x6, y2), m(x7_2, y1), m(x8, y0), m(x9_2, y9_19)]),
-            sum([m(x0, y9), m(x1, y8), m(x2, y7), m(x3, y6), m(x4, y5), m(x5, y4), m(x6, y3), m(x7, y2), m(x8, y1), m(x9, y0)]),
+            sum!(m!(x0, y0), m!(x1_2, y9_19), m!(x2, y8_19), m!(x3_2, y7_19), m!(x4, y6_19), m!(x5_2, y5_19), m!(x6, y4_19), m!(x7_2, y3_19), m!(x8, y2_19), m!(x9_2, y1_19)),
+            sum!(m!(x0, y1), m!(x1, y0), m!(x2, y9_19), m!(x3, y8_19), m!(x4, y7_19), m!(x5, y6_19), m!(x6, y5_19), m!(x7, y4_19), m!(x8, y3_19), m!(x9, y2_19)),
+            sum!(m!(x0, y2), m!(x1_2, y1), m!(x2, y0), m!(x3_2, y9_19), m!(x4, y8_19), m!(x5_2, y7_19), m!(x6, y6_19), m!(x7_2, y5_19), m!(x8, y4_19), m!(x9_2, y3_19)),
+            sum!(m!(x0, y3), m!(x1, y2), m!(x2, y1), m!(x3, y0), m!(x4, y9_19), m!(x5, y8_19), m!(x6, y7_19), m!(x7, y6_19), m!(x8, y5_19), m!(x9, y4_19)),
+            sum!(m!(x0, y4), m!(x1_2, y3), m!(x2, y2), m!(x3_2, y1), m!(x4, y0), m!(x5_2, y9_19), m!(x6, y8_19), m!(x7_2, y7_19), m!(x8, y6_19), m!(x9_2, y5_19)),
+            sum!(m!(x0, y5), m!(x1, y4), m!(x2, y3), m!(x3, y2), m!(x4, y1), m!(x5, y0), m!(x6, y9_19), m!(x7, y8_19), m!(x8, y7_19), m!(x9, y6_19)),
+            sum!(m!(x0, y6), m!(x1_2, y5), m!(x2, y4), m!(x3_2, y3), m!(x4, y2), m!(x5_2, y1), m!(x6, y0), m!(x7_2, y9_19), m!(x8, y8_19), m!(x9_2, y7_19)),
+            sum!(m!(x0, y7), m!(x1, y6), m!(x2, y5), m!(x3, y4), m!(x4, y3), m!(x5, y2), m!(x6, y1), m!(x7, y0), m!(x8, y9_19), m!(x9, y8_19)),
+            sum!(m!(x0, y8), m!(x1_2, y7), m!(x2, y6), m!(x3_2, y5), m!(x4, y4), m!(x5_2, y3), m!(x6, y2), m!(x7_2, y1), m!(x8, y0), m!(x9_2, y9_19)),
+            sum!(m!(x0, y9), m!(x1, y8), m!(x2, y7), m!(x3, y6), m!(x4, y5), m!(x5, y4), m!(x6, y3), m!(x7, y2), m!(x8, y1), m!(x9, y0)),
         ])
     }
 }
 
 /// `[B, 3B, 5B, ..., 127B]` as [`Cached`] points, B the base point.
+#[expect(
+    clippy::indexing_slicing,
+    reason = "const-evaluated, where an index out of bounds fails to compile"
+)]
 static BASE_ODD_MULTIPLES: [[__m256i; 5]; 64] = {
     let mut out = [ZERO; 64];
     let mut i = 0;
@@ -709,6 +906,10 @@ static BASE_ODD_MULTIPLES: [[__m256i; 5]; 64] = {
 };
 
 /// `[B', 3B', 5B', ..., 127B']` as [`Cached`] points, for `B' = [2^128]B`.
+#[expect(
+    clippy::indexing_slicing,
+    reason = "const-evaluated, where an index out of bounds fails to compile"
+)]
 static BASE128_ODD_MULTIPLES: [[__m256i; 5]; 64] = {
     let mut out = [ZERO; 64];
     let mut i = 0;
@@ -1673,6 +1874,7 @@ mod tests {
     #[test]
     fn matches_generic() {
         let Some(token) = HaveAvx2::check() else {
+            crate::test::skipped("needs HaveAvx2");
             return;
         };
 
@@ -1710,6 +1912,7 @@ mod tests {
     #[test]
     fn base_odd_multiples() {
         if HaveAvx2::check().is_none() {
+            crate::test::skipped("needs HaveAvx2");
             return;
         }
 
@@ -1784,6 +1987,7 @@ mod tests {
     #[test]
     fn split_reduces() {
         if HaveAvx2::check().is_none() {
+            crate::test::skipped("needs HaveAvx2");
             return;
         }
 
@@ -1814,6 +2018,7 @@ mod tests {
     #[test]
     fn reduce_and_neg_keep_values() {
         if HaveAvx2::check().is_none() {
+            crate::test::skipped("needs HaveAvx2");
             return;
         }
 
@@ -1859,5 +2064,21 @@ mod tests {
                 lanes
             })
         })
+    }
+
+    // A secret scalar's digits against a secret point, for `admin/ct-sde`.
+    #[test]
+    #[ignore = "admin/ct-sde runs it under Intel SDE"]
+    fn ct_sde_mul() {
+        let mut rng = Rng(super::super::ct_sde::seed());
+        let token = HaveAvx2::check().expect("AVX2");
+        let point = base_mul(&rng.words(253));
+        let digits: [i8; 64] = core::array::from_fn(|_| (rng.next() % 17) as i8 - 8);
+        // Returned, so `traced`'s `black_box` keeps the multiplication.
+        super::super::ct_sde::traced(|| {
+            let mut res = [0; 16];
+            edwards25519_mul(&mut res, &digits, &point, token);
+            res
+        });
     }
 }

@@ -2,7 +2,6 @@
 
 use crate::error::{Error, KeyFormatError};
 use crate::low;
-#[cfg(rind_backend = "x86_64")]
 use crate::mid::half_size;
 use crate::mid::sha2::Sha512Context;
 use crate::mid::util;
@@ -79,7 +78,7 @@ impl SigningKey {
                 &self.verifying_key.bytes,
                 msg,
             )),
-            Path::Rind(_) => self.sign_rind(msg),
+            Path::Rind(_) | Path::AvxIfma(_) => self.sign_rind(msg),
         }
     }
 
@@ -147,8 +146,10 @@ pub(crate) struct VerifyingKey {
 
 /// What a key verifies and signs on, picked once from the CPU: on x86_64
 /// with AVX-512 IFMA, pyca/verified-garbage's whole operations, which take
-/// the encoded key; otherwise rind's own arithmetic, on the decoded point.
-/// aarch64 has the variant too, which it never builds, so the two targets'
+/// the encoded key; with AVX-IFMA alone, its verification re-encoded for
+/// that, for a key loaded from its bytes, since a signing key holds `Rind`
+/// there; otherwise rind's own arithmetic, on the decoded point.
+/// aarch64 has the variants too, which it never builds, so the two targets'
 /// code, and the proofs `admin/prove` writes from one for the other, match.
 ///
 /// `repr(u8)` puts `Rind` at tag zero, so all-bits-zero is a valid value,
@@ -158,6 +159,7 @@ pub(crate) struct VerifyingKey {
 enum Path {
     Rind(EdwardsPoint) = 0,
     Ifma(low::Curve25519Ifma),
+    AvxIfma(low::Curve25519AvxIfma),
 }
 
 impl VerifyingKey {
@@ -176,6 +178,12 @@ impl VerifyingKey {
                 path: Path::Ifma(ifma),
             });
         }
+        if let Some(avx_ifma) = low::Curve25519AvxIfma::check() {
+            return Ok(Self {
+                bytes: *bytes,
+                path: Path::AvxIfma(avx_ifma),
+            });
+        }
         Ok(Self {
             bytes: *bytes,
             path: Path::Rind(point),
@@ -186,6 +194,7 @@ impl VerifyingKey {
     pub(crate) fn verify(&self, sig: &[u8; 64], msg: &[u8]) -> Result<(), Error> {
         let ok = match &self.path {
             Path::Ifma(ifma) => ifma.ed25519_verify(&self.bytes, msg, sig),
+            Path::AvxIfma(avx_ifma) => avx_ifma.ed25519_verify(&self.bytes, msg, sig),
             Path::Rind(point) => self.verify_rind(point, sig, msg),
         };
         match ok {
@@ -195,6 +204,10 @@ impl VerifyingKey {
     }
 
     /// [`Self::verify`] on rind's own arithmetic, for the key's `point`.
+    #[expect(
+        clippy::unwrap_used,
+        reason = "sig is 64 bytes, so its split at 32 gives two 32-byte halves"
+    )]
     fn verify_rind(&self, point: &EdwardsPoint, sig: &[u8; 64], msg: &[u8]) -> bool {
         // Step: rfc8032 5.1.7.1 (A' := A is an invariant for `self`)
         let (r_sig, s) = sig.split_at(32);
@@ -216,19 +229,7 @@ impl VerifyingKey {
         };
 
         // Step: rfc8032 5.1.7.3
-        #[cfg(rind_backend = "x86_64")]
-        {
-            commits(point, r_sig.try_into().unwrap(), &k, &s)
-        }
-
-        // aarch64 keeps s2n-bignum's proven full-size multiplication until
-        // the half-size one measures faster there.
-        // Compute `R := [S]B - [k]A`.
-        #[cfg(rind_backend = "aarch64")]
-        {
-            let r = EdwardsPoint::scalarmuldouble(&k, &point.negate(), &s).compress();
-            r_sig == r.0
-        }
+        commits(point, r_sig.try_into().unwrap(), &k, &s)
     }
 
     pub(crate) fn as_bytes(&self) -> [u8; 32] {
@@ -243,7 +244,6 @@ impl VerifyingKey {
 /// Whether `r` encodes `[s]B - [k]A` for the key `point`, checked as
 /// `[v s]B - [v]R - [u]A = O` for the half-size `u ≡ v k (mod 8L)` of
 /// `half_size`, which accepts the same.
-#[cfg(rind_backend = "x86_64")]
 fn commits(point: &EdwardsPoint, r: &[u8; 32], k: &Scalar, s: &Scalar) -> bool {
     // Only a canonical encoding can equal `[s]B - [k]A`'s, so one that
     // does not decode commits to nothing.
@@ -311,16 +311,11 @@ impl EdwardsPoint {
         0x0000000000000000,
     ]);
 
-    /// Compute `A := [scalar]Point + [bscalar]B`.
-    #[cfg(rind_backend = "aarch64")]
-    fn scalarmuldouble(scalar: &Scalar, point: &Self, bscalar: &Scalar) -> Self {
-        let mut out = Self([0u64; 8]);
-        low::edwards25519_scalarmuldouble(&mut out.0, &scalar.0, &point.0, &bscalar.0);
-        out
-    }
-
     /// `(x, y, 1, x y)`, the point in extended coordinates.
-    #[cfg(rind_backend = "x86_64")]
+    #[expect(
+        clippy::unwrap_used,
+        reason = "the 8-limb point splits into two 4-limb halves"
+    )]
     fn extended(&self) -> [u64; 16] {
         let mut t = [0u64; 4];
         low::bignum_mul_p25519(
@@ -338,6 +333,10 @@ impl EdwardsPoint {
     /// Compute `B := -A` for this curve point.
     ///
     /// In our affine representation, this is simply (x, y) := (-x, y).
+    #[expect(
+        clippy::unwrap_used,
+        reason = "the first 4 of the 8 limbs convert to [u64; 4]"
+    )]
     fn negate(&self) -> Self {
         let x = self.0[..4].try_into().unwrap();
         let mut x_neg = [0u64; 4];
@@ -397,6 +396,7 @@ struct UnreducedScalar([u64; 4]);
 impl UnreducedScalar {
     /// The secret scalar of a seed's SHA-512 digest: its first 32 bytes,
     /// clamped (RFC 8032 section 5.1.5, steps 2 and 3).
+    #[expect(clippy::unwrap_used, reason = "bytes 0..32 of 64 convert to [u8; 32]")]
     fn from_expanded(expanded: &[u8; 64]) -> Self {
         Self::clamp_from_le_bytes(expanded[0..32].try_into().unwrap())
     }
@@ -617,6 +617,33 @@ mod test {
         }
     }
 
+    /// `sig`, then it with a bit flipped, with a commitment that encodes no
+    /// point canonically, with `S + L` (which still fits in 256 bits), and
+    /// with `S` all ones.
+    fn mutations(sig: [u8; 64], round: usize) -> Vec<[u8; 64]> {
+        let bit = round * 37 % 512;
+        let mut flipped = sig;
+        flipped[bit / 8] ^= 1 << (bit % 8);
+        let mut non_canonical = sig;
+        non_canonical[..31].fill(0xff);
+        non_canonical[0] = 0xed + (round % 19) as u8;
+        non_canonical[31] = 0x7f;
+        let s = util::little_endian_to_u64x4(sig[32..].try_into().unwrap());
+        let mut sum = [0u64; 4];
+        let mut carry = false;
+        for i in 0..4 {
+            let (a, c1) = s[i].overflowing_add(ORDER[i]);
+            let (b, c2) = a.overflowing_add(carry as u64);
+            sum[i] = b;
+            carry = c1 | c2;
+        }
+        let mut s_plus_l = sig;
+        s_plus_l[32..].copy_from_slice(&util::u64x4_to_little_endian(&sum));
+        let mut ones = sig;
+        ones[32..].fill(0xff);
+        vec![sig, flipped, non_canonical, s_plus_l, ones]
+    }
+
     /// On a CPU with AVX-512 IFMA, VG's key pairs, signatures, and verdicts
     /// against rind's own, for seeds, messages across SHA-512's block
     /// boundaries, and signatures valid, with a bit flipped, with a
@@ -626,6 +653,7 @@ mod test {
     fn ifma_matches_rind() {
         let _entry = low::Entry::new_public();
         if low::Curve25519Ifma::check().is_none() {
+            crate::test::skipped("needs Curve25519Ifma");
             return;
         }
         let mut rng = TestRng::new(202611171);
@@ -645,32 +673,7 @@ mod test {
             let Path::Rind(point) = &rind.verifying_key.path else {
                 unreachable!()
             };
-            let mut sigs = vec![sig];
-            let bit = round * 37 % 512;
-            let mut flipped = sig;
-            flipped[bit / 8] ^= 1 << (bit % 8);
-            sigs.push(flipped);
-            let mut non_canonical = sig;
-            non_canonical[..31].fill(0xff);
-            non_canonical[0] = 0xed + (round % 19) as u8;
-            non_canonical[31] = 0x7f;
-            sigs.push(non_canonical);
-            // `S + L`, which still fits in 256 bits, and all ones.
-            let mut s_plus_l = sig;
-            let s = util::little_endian_to_u64x4(sig[32..].try_into().unwrap());
-            let mut sum = [0u64; 4];
-            let mut carry = false;
-            for i in 0..4 {
-                let (a, c1) = s[i].overflowing_add(ORDER[i]);
-                let (b, c2) = a.overflowing_add(carry as u64);
-                sum[i] = b;
-                carry = c1 | c2;
-            }
-            s_plus_l[32..].copy_from_slice(&util::u64x4_to_little_endian(&sum));
-            sigs.push(s_plus_l);
-            let mut ones = sig;
-            ones[32..].fill(0xff);
-            sigs.push(ones);
+            let sigs = mutations(sig, round);
             for (i, sig) in sigs.iter().enumerate() {
                 assert_eq!(
                     vk.verify(sig, &msg).is_ok(),
@@ -680,6 +683,39 @@ mod test {
             }
             assert!(vk.verify(&sigs[0], &msg).is_ok());
 
+            msg.push(rng.next::<1>()[0]);
+        }
+    }
+
+    /// On a CPU with AVX-IFMA and no AVX-512, the re-encoded VG verdicts
+    /// against rind's own, for the same signatures as `ifma_matches_rind`.
+    #[test]
+    fn avx_ifma_matches_rind() {
+        let _entry = low::Entry::new_public();
+        if low::Curve25519Ifma::check().is_some() || low::Curve25519AvxIfma::check().is_none() {
+            crate::test::skipped("needs Curve25519AvxIfma without Curve25519Ifma");
+            return;
+        }
+        let mut rng = TestRng::new(202611181);
+        let mut msg = vec![];
+        for round in 0..300 {
+            let seed = rng.next::<32>();
+            let rind = SigningKey::from_seed_rind(&seed);
+            let sig = rind.sign_rind(&msg);
+            let vk = VerifyingKey::from_bytes(&rind.verifying_key.bytes).unwrap();
+            assert!(matches!(vk.path, Path::AvxIfma(_)));
+            let Path::Rind(point) = &rind.verifying_key.path else {
+                unreachable!()
+            };
+            let sigs = mutations(sig, round);
+            for (i, sig) in sigs.iter().enumerate() {
+                assert_eq!(
+                    vk.verify(sig, &msg).is_ok(),
+                    vk.verify_rind(point, sig, &msg),
+                    "{round} {i} {sig:x?}"
+                );
+            }
+            assert!(vk.verify(&sigs[0], &msg).is_ok());
             msg.push(rng.next::<1>()[0]);
         }
     }

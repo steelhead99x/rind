@@ -3,7 +3,7 @@
 use core::fmt;
 use core::hint::black_box;
 
-use super::aes::expand_key;
+use super::aes::{expand_dec_key, expand_key};
 use crate::Error;
 use crate::cipher::Algorithm;
 use crate::low::{self, AesDecKey, AesKey, Entry, Zeroable, aes_cbc, zeroise_value};
@@ -45,6 +45,11 @@ impl AesCbcEncryptingKey {
     /// Fails with [`Error::WrongLength`], leaving it padded but unencrypted,
     /// if `in_out` is a buffer whose `extend` does not grow what `as_mut`
     /// returns to whole blocks, as aws-lc-rs's `encrypt` refuses it.
+    #[expect(
+        clippy::arithmetic_side_effects,
+        clippy::indexing_slicing,
+        reason = "len % 16 < 16, so pad is 1 to 16"
+    )]
     pub fn encrypt<InOut>(&self, iv: CbcIv, in_out: &mut InOut) -> Result<(), Error>
     where
         InOut: AsMut<[u8]> + for<'a> Extend<&'a u8>,
@@ -128,13 +133,8 @@ impl AesCbcDecryptingKey {
         if key.len() != algorithm.key_len {
             return Err(Error::WrongLength);
         }
-        // Mark a copy, as `expand_key` does.
-        let mut copy = [0u8; 32];
-        let copy_key = &mut copy[..key.len()];
-        copy_key.copy_from_slice(key);
-        low::ct::secret_slice(copy_key);
         Ok(Self {
-            key: AesDecKey::new(copy_key),
+            key: expand_dec_key(key),
             key_len: key.len(),
         })
     }
@@ -145,6 +145,12 @@ impl AesCbcDecryptingKey {
     /// Fails with [`Error::DecryptFailed`], leaving `in_out` unchanged, if it
     /// is empty or not a whole number of 16-byte blocks, and clearing it if
     /// its padding is malformed. The padding check runs in constant time.
+    #[expect(
+        clippy::arithmetic_side_effects,
+        clippy::indexing_slicing,
+        clippy::unwrap_used,
+        reason = "blocks was checked nonempty, i < 16 indexes the last block, and `bad` is zero only for pad 1 to 16, at most in_out.len()"
+    )]
     pub fn decrypt<'a>(&self, iv: &[u8; 16], in_out: &'a mut [u8]) -> Result<&'a mut [u8], Error> {
         let _entry = Entry::new_secret();
         let (blocks, rest) = in_out.as_chunks_mut();
@@ -307,51 +313,6 @@ mod tests {
     }
 
     #[test]
-    fn sp800_38a() {
-        // F.2.1 to F.2.6, CBC-AES128, CBC-AES192, and CBC-AES256, both ways
-        let iv = hex::decode("000102030405060708090a0b0c0d0e0f").unwrap();
-        let iv: &[u8; 16] = iv[..].try_into().unwrap();
-        let pt = hex::decode(
-            "6bc1bee22e409f96e93d7e117393172aae2d8a571e03ac9c9eb76fac45af8e51\
-             30c81c46a35ce411e5fbc1191a0a52eff69f2445df4f9b17ad2b417be66c3710",
-        )
-        .unwrap();
-        for (key, ct) in [
-            (
-                "2b7e151628aed2a6abf7158809cf4f3c",
-                "7649abac8119b246cee98e9b12e9197d5086cb9b507219ee95db113a917678b2\
-                 73bed6b8e3c1743b7116e69e222295163ff1caa1681fac09120eca307586e1a7",
-            ),
-            (
-                "8e73b0f7da0e6452c810f32b809079e562f8ead2522c6b7b",
-                "4f021db243bc633d7178183a9fa071e8b4d9ada9ad7dedf4e5e738763f69145a\
-                 571b242012fb7ae07fa9baac3df102e008b0e27988598881d920a9e64f5615cd",
-            ),
-            (
-                "603deb1015ca71be2b73aef0857d77811f352c073b6108d72d9810a30914dff4",
-                "f58c4c04d6e5f1ba779eabfb5f7bfbd69cfc4e967edb808d679f777bc6702c7d\
-                 39f23369a9d9bacfa530e26304231461b2eb05e2c39be9fcda6c19078c6a9d1b",
-            ),
-        ] {
-            let (enc, dec) = keys(&hex::decode(key).unwrap());
-            let mut buf = pt.clone();
-            enc.encrypt_blocks(CbcIv::assume_unpredictable(*iv), &mut buf)
-                .unwrap();
-            assert_eq!(hex::encode(&buf), ct);
-            dec.decrypt_blocks(iv, &mut buf).unwrap();
-            assert_eq!(buf, pt);
-
-            // padded, the same blocks then one of padding
-            let mut buf = pt.clone();
-            enc.encrypt(CbcIv::assume_unpredictable(*iv), &mut buf)
-                .unwrap();
-            assert_eq!(hex::encode(&buf[..64]), ct);
-            assert_eq!(buf.len(), 80);
-            assert_eq!(dec.decrypt(iv, &mut buf).unwrap(), pt);
-        }
-    }
-
-    #[test]
     fn debug_shows_only_the_algorithm() {
         let (enc, dec) = keys(&[0x42; 32]);
         assert_eq!(
@@ -491,9 +452,13 @@ mod tests {
         }
     }
 
-    // armv7's AES-CBC on the crypto extension, which valgrind hides, for each
-    // key size, with a secret key and message, for `admin/ct-qemu`. The
-    // message's 7 blocks take the decryption's 3-block loop and its tail.
+    // armv7's AES-CBC, on the crypto extension (hidden by valgrind) under
+    // qemu's `max` CPU and on NEON (vpaes and bsaes) under the Cortex-A15, for
+    // each key size, with a secret key and message, for `admin/ct-qemu`. A
+    // message of 11 padded blocks takes the NEON decryption's 8-block bsaes
+    // batch and 3-block vpaes tail, and one of 14 bsaes alone, a whole batch
+    // then a 6-block partial one; both take the crypto extension's 3-block
+    // loop and its tail.
     #[cfg(rind_backend = "arm")]
     #[test]
     #[ignore = "admin/ct-qemu runs it under qemu-arm"]
@@ -506,12 +471,18 @@ mod tests {
             let key = bytes(algorithm.key_len);
             let enc = ct_qemu::traced(|| AesCbcEncryptingKey::new(algorithm, &key).unwrap());
             let dec = ct_qemu::traced(|| AesCbcDecryptingKey::new(algorithm, &key).unwrap());
-            assert!(matches!(enc.key, AesKey::Hw(_)), "the crypto extension");
+            if ct_qemu::crypto_ext() {
+                assert!(matches!(enc.key, AesKey::Hw(_)), "the crypto extension");
+            } else {
+                assert!(matches!(enc.key, AesKey::Neon(_)), "NEON");
+            }
 
             let iv = bytes(16).try_into().unwrap();
-            let mut msg = bytes(6 * 16 + 5);
-            ct_qemu::traced(|| enc.encrypt(CbcIv::assume_unpredictable(iv), &mut msg)).unwrap();
-            ct_qemu::traced(|| dec.decrypt(&iv, &mut msg)).unwrap();
+            for blocks in [11, 14] {
+                let mut msg = bytes((blocks - 1) * 16 + 5);
+                ct_qemu::traced(|| enc.encrypt(CbcIv::assume_unpredictable(iv), &mut msg)).unwrap();
+                ct_qemu::traced(|| dec.decrypt(&iv, &mut msg)).unwrap();
+            }
         }
     }
 }

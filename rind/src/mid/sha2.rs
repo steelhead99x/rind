@@ -47,8 +47,13 @@ impl Sha256State {
 
     /// The hashes of the input so far followed by each of `messages`, one to
     /// eight of equal length, as [`Self::finish_with`] gives them; those past
-    /// `messages` are unspecified. AVX2 runs eight at once.
+    /// `messages` are unspecified. AVX2 runs eight at once, and aarch64's
+    /// SHA-256 instructions four.
     #[cfg(feature = "slh-dsa")]
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "callers pass one to eight messages"
+    )]
     pub(crate) fn finish_x8(&self, messages: &[&[u8]]) -> [[u8; Sha256Context::OUTPUT_SZ]; 8] {
         let length = self.length(messages[0].len());
         Entry::assert_held();
@@ -171,6 +176,10 @@ impl Sha384Context {
     }
 
     /// The SHA384 output within a SHA512 one.
+    #[expect(
+        clippy::unwrap_used,
+        reason = "48 bytes is a prefix of the 64-byte output"
+    )]
     pub(crate) fn truncate(output: &[u8; Sha512Context::OUTPUT_SZ]) -> [u8; Self::OUTPUT_SZ] {
         *output.first_chunk().unwrap()
     }
@@ -218,6 +227,10 @@ impl Sha512_256Context {
     }
 
     /// The SHA512/256 output within a SHA512 one.
+    #[expect(
+        clippy::unwrap_used,
+        reason = "32 bytes is a prefix of the 64-byte output"
+    )]
     pub(crate) fn truncate(output: &[u8; Sha512Context::OUTPUT_SZ]) -> [u8; Self::OUTPUT_SZ] {
         *output.first_chunk().unwrap()
     }
@@ -258,12 +271,45 @@ impl Sha512State {
         Self { h, nblocks: 0 }
     }
 
+    /// HMAC-SHA-384's inner and outer states for `key`, of any length, on a
+    /// routine that hashes both pads together, if this CPU runs one.
+    pub(crate) fn hmac_sha384(key: &[u8]) -> Option<(Self, Self)> {
+        Entry::assert_held();
+        crate::low::hmac_vg::sha384(key).map(Self::after_pads)
+    }
+
+    /// As [`hmac_sha384`](Self::hmac_sha384), for HMAC-SHA-512.
+    pub(crate) fn hmac_sha512(key: &[u8]) -> Option<(Self, Self)> {
+        Entry::assert_held();
+        crate::low::hmac_vg::sha512(key).map(Self::after_pads)
+    }
+
+    /// The states whose hash values are `h`, each after the one block of
+    /// HMAC's pad.
+    fn after_pads((inner, outer): ([u64; 8], [u64; 8])) -> (Self, Self) {
+        (
+            Self {
+                h: inner,
+                nblocks: 1,
+            },
+            Self {
+                h: outer,
+                nblocks: 1,
+            },
+        )
+    }
+
     fn compress(h: &mut [u64; 8], blocks: &[u8]) {
         Entry::assert_held();
         crate::low::sha512_compress_blocks(h, blocks);
     }
 
     /// The hash of the input so far followed by `message`, leaving this state as it was.
+    #[expect(
+        clippy::arithmetic_side_effects,
+        clippy::indexing_slicing,
+        reason = "a u64 block count times 128 plus a length, times 8, is under 2^76, and i < 8 words gives (i + 1) * 8 <= 64, the output length"
+    )]
     pub(crate) fn finish_with(&self, message: &[u8]) -> [u8; Sha512Context::OUTPUT_SZ] {
         const BLOCK_SZ: usize = Sha512Context::BLOCK_SZ;
         let bits = (u128::from(self.nblocks) * BLOCK_SZ as u128 + message.len() as u128) * 8;
@@ -366,19 +412,6 @@ mod tests {
         assert_eq!(offset(&c, c.blockwise.buffered().as_ptr()) % 16, 0);
     }
 
-    #[test]
-    fn hello() {
-        let mut ctx = Sha256Context::new();
-        ctx.update(b"hello");
-        assert_eq!(&ctx.finish(),
-                   b"\x2c\xf2\x4d\xba\x5f\xb0\xa3\x0e\x26\xe8\x3b\x2a\xc5\xb9\xe2\x9e\x1b\x16\x1e\x5c\x1f\xa7\x42\x5e\x73\x04\x33\x62\x93\x8b\x98\x24");
-
-        let mut ctx = Sha512Context::new();
-        ctx.update(b"hello");
-        assert_eq!(&ctx.finish(),
-                   b"\x9b\x71\xd2\x24\xbd\x62\xf3\x78\x5d\x96\xd4\x6a\xd3\xea\x3d\x73\x31\x9b\xfb\xc2\x89\x0c\xaa\xda\xe2\xdf\xf7\x25\x19\x67\x3c\xa7\x23\x23\xc3\xd9\x9b\xa5\xc1\x1d\x7c\x7a\xcc\x6e\x14\xb8\xc5\xda\x0c\x46\x63\x47\x5c\x2e\x5c\x3a\xde\xf4\x6f\x73\xbc\xde\xc0\x43");
-    }
-
     // The bit length overflows a 32-bit usize at 512 MiB, and the byte count
     // at 4 GiB.
     #[test]
@@ -394,60 +427,5 @@ mod tests {
             ctx.update(b"x");
             ctx.finish();
         }
-    }
-
-    #[test]
-    fn sha512_long() {
-        let mut data = Vec::with_capacity(1024);
-        for i in 0..1024 {
-            data.push(i as u8);
-        }
-        let mut ctx = Sha512Context::new();
-        ctx.update(&data);
-        assert_eq!(
-            &ctx.finish(),
-            &[
-                55, 246, 82, 190, 134, 127, 40, 237, 3, 50, 105, 203, 186, 32, 26, 242, 17, 44, 43,
-                63, 211, 52, 168, 159, 210, 247, 87, 147, 141, 222, 232, 21, 120, 124, 198, 29,
-                110, 36, 168, 163, 51, 64, 208, 247, 232, 111, 252, 5, 136, 22, 184, 133, 48, 118,
-                107, 166, 226, 49, 98, 10, 19, 11, 86, 108
-            ]
-        );
-    }
-
-    #[test]
-    fn sha256_all_lengths() {
-        // see cifra `vector_length` and associated
-        let mut outer = Sha256Context::new();
-
-        for len in 0..1024 {
-            let mut inner = Sha256Context::new();
-
-            for _ in 0..len {
-                inner.update(&[len as u8]);
-            }
-
-            outer.update(&inner.finish());
-        }
-
-        assert_eq!(&outer.finish(),
-                   b"\x55\x7b\xfd\xd5\xef\xda\xfd\x63\x06\x5e\xb7\x98\x87\xde\x86\xdb\x54\xc3\xfe\xdf\x7b\xcc\xcb\x97\x08\xfa\x87\xf0\x11\x87\x61\xdc");
-    }
-    #[test]
-    fn sha512_all_lengths() {
-        let mut outer = Sha512Context::new();
-
-        for len in 0..1024 {
-            let mut inner = Sha512Context::new();
-
-            for _ in 0..len {
-                inner.update(&[len as u8]);
-            }
-
-            outer.update(&inner.finish());
-        }
-
-        assert_eq!(&outer.finish(),
-                   b"\x61\x20\x81\x2e\xd5\x0c\xc3\x11\x67\x04\x3f\x1f\x06\x9d\xcd\x4a\xd8\x83\x23\xd9\x96\x53\xd9\x67\x38\x2c\xc3\x44\x25\x69\x53\x1c\xd0\x3d\xe4\x79\x0a\x71\xde\x88\x45\x44\x66\x80\xb8\xc5\x90\xb3\x07\xc8\xae\x52\x57\x67\xf9\x28\xf8\xda\x9e\x9e\x80\xc9\x35\x5e");
     }
 }

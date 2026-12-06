@@ -30,13 +30,11 @@ impl RsaKeySize {
     }
 
     pub(crate) fn miller_rabin_rounds(self) -> usize {
-        // FIPS186-5, Table B.1.
+        // FIPS 186-5, table B.1, which stops at 4096 bits; larger keys take
+        // 4096's count.
         match self {
             Self::Rsa2048 => 5,
-            Self::Rsa3072 => 4,
-            Self::Rsa4096 => 4,
-            // nb. not included in FIPS186-5.
-            Self::Rsa6144 | Self::Rsa8192 => 4,
+            _ => 4,
         }
     }
 }

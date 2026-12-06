@@ -6,17 +6,19 @@
 //!
 //! This ports the `OPENSSL_BN_ASM_MONT5` branch of aws-lc's
 //! `BN_mod_exp_mont_consttime`, from `exponentiation.c` at the commit
-//! `admin/import-aws-lc` names, over its `x86_64-mont5` assembly, where it
-//! displaces no verified code. Per width in words, from GitHub bench runs
+//! `admin/import-aws-lc` names, over its `x86_64-mont5` assembly. Per width
+//! in words, from GitHub bench runs
 //! 41401212831 and 41401209714, RSA signing on the same CPU before and
 //! after:
 //!
 //! - A multiple of eight but 16 and 32 with BMI2 and ADX: `bn_power5` squares
 //!   five times and multiplies by the gathered entry in one call, whose
 //!   products skip the full reduction and copy that each `bn_sqr8x_mont`
-//!   makes. It displaces only unverified code: aws-lc's `bn_sqr8x_mont` and
-//!   `bn_mul4x_mont` and Graviola's gather. It saved 7-8% on Zen 3 without
-//!   ADX or AVX2, and 0.2-2% with them on Zen 5.
+//!   makes. It runs in place of Graviola's gather and rind's proven
+//!   `bn_sqr8x_mont`, `bn_sqrx8x_mont`, `bn_mul4x_mont`, and `bn_mulx4x_mont`,
+//!   though it squares through the same proven `bn_sqr8x_internal` and
+//!   `bn_sqrx8x_internal`. It saved 7-8% on Zen 3 without ADX or AVX2, and
+//!   0.2-2% with them on Zen 5.
 //! - Otherwise: s2n-bignum's verified products, Karatsuba at 16 and 32 words
 //!   with BMI2 and ADX, by rind's `mont_sqr` and `mont_mul`. `bn_powerx5`
 //!   trailed Karatsuba by 13% at 16 words on Zen 5 and 1% at 32 on an
@@ -29,14 +31,18 @@
 //!   17 and 20 words, and its `bn_mul_mont_gather5` jumps into its routine
 //!   for a multiple of eight, so it can't be carried alone.
 //!
-//! aws-lc's routines and rind's AVX2 gather are not formally verified: their
-//! correctness rests on aws-lc's routines' use in OpenSSL and aws-lc, and on
-//! rind's tests of them against s2n-bignum's `bignum_montmul` and
-//! `bignum_copy_row_from_table`, Wycheproof, and aws-lc-rs. `bn_power5`'s
+//! `bn_power5`'s and `bn_powerx5`'s own multiplications, reductions, and
+//! gathers are not formally verified: their correctness rests on
+//! their use in OpenSSL and aws-lc, and on rind's tests of them against
+//! s2n-bignum's `bignum_montmul`, Wycheproof, and aws-lc-rs. rind's AVX2
+//! gather returns the row it picks by `gather_avx2_spec` in
+//! `proofs/Rind/X86_64/RsaGather.lean`, over a hand model of its intrinsics,
+//! and is tested against `bignum_copy_row_from_table`. `bn_power5`'s
 //! products are almost Montgomery: below `R`, not `m`, given inputs below
 //! `R`. So the last product, by `R mod m`, is below `2m`, and one
 //! subtraction reduces it.
 
+use alloc::vec::Vec;
 use core::arch::x86_64::*;
 
 use super::bignum_copy_row_from_table::bignum_copy_row_from_table;
@@ -62,6 +68,13 @@ pub(crate) fn mont_exp(z: &mut [u64], x: &[u64], one: &[u64], e: &[u64], m: &[u6
 }
 
 /// `mont_exp` by `mulx`, `adcx`, and `adox` given the proof of BMI2 and ADX.
+#[expect(
+    clippy::arithmetic_side_effects,
+    clippy::indexing_slicing,
+    reason = "k and e.len() are at most a PosInt's few hundred words, so 34 * w and 64 * e.len() fit in usize; \
+              each slice is k <= w words within one of the 32 rows; lsb > 0 is a multiple of 5 before each \
+              subtraction; and bignum_cmp_lt returns 0 or 1"
+)]
 fn mont_exp_by(
     z: &mut [u64],
     x: &[u64],
@@ -89,12 +102,13 @@ fn mont_exp_by(
     let (spare, term) = scratch.split_at_mut(k);
     powers[..k].copy_from_slice(one);
     powers[w..w + k].copy_from_slice(x);
+    // Rows are sliced inline, not by a closure, which Aeneas cannot
+    // translate, so `proofs/` can prove RSA's private operation.
     for i in 2..32 {
         let (done, rest) = powers.split_at_mut(i * w);
-        let row = |j: usize| &done[j * w..j * w + k];
         match i % 2 {
-            0 => mont_sqr(&mut rest[..k], row(i / 2), m, n0),
-            _ => mont_mul(&mut rest[..k], row(i - 1), x, m, n0),
+            0 => mont_sqr(&mut rest[..k], &done[i / 2 * w..][..k], m, n0),
+            _ => mont_mul(&mut rest[..k], &done[(i - 1) * w..][..k], x, m, n0),
         }
     }
     let powers = &*powers;
@@ -108,14 +122,7 @@ fn mont_exp_by(
     // At 16 and 32 words with ADX, the verified Karatsuba products below run
     // instead.
     if k.is_multiple_of(8) && (adx.is_none() || !matches!(k, 16 | 32)) {
-        let mut table = alloc::vec![Row([0; 32]); k];
-        // Indexed rather than `chunks_exact`, which divides by `w`, and
-        // `admin/ct-vartime` refuses a division here.
-        for i in 0..32 {
-            for (row, &word) in table.iter_mut().zip(&powers[i * w..]) {
-                row.0[i] = word;
-            }
-        }
+        let mut table = power5_table(powers, w, k);
         while lsb > 0 {
             lsb -= 5;
             power5(z, &table, m, n0, bits(e, lsb, 5), adx);
@@ -127,7 +134,7 @@ fn mont_exp_by(
     } else {
         while lsb > 0 {
             lsb -= 5;
-            for _ in 0..5 {
+            for _ in 0..5usize {
                 mont_sqr(spare, z, m, n0);
                 z.copy_from_slice(spare);
             }
@@ -137,6 +144,28 @@ fn mont_exp_by(
         }
     }
     low::zeroise(&mut heap);
+}
+
+/// The 32 powers of `powers`, rows of `w` words of which the first `k` are
+/// the value, laid out as `bn_scatter5` does for `bn_power5`.
+// Inlined before it is optimized, where the compiler sees `powers` hold 32
+// rows: optimized alone, it bounds the loop by dividing the length by `w`.
+#[expect(
+    clippy::arithmetic_side_effects,
+    clippy::indexing_slicing,
+    reason = "powers holds 32 rows of w words, so i * w <= powers.len() for i < 32 = Row's length"
+)]
+#[inline(always)]
+fn power5_table(powers: &[u64], w: usize, k: usize) -> Vec<Row> {
+    let mut table = alloc::vec![Row([0; 32]); k];
+    // Indexed rather than `chunks_exact`, which divides by `w`, and
+    // `admin/ct-vartime` refuses a division here.
+    for i in 0..32 {
+        for (row, &word) in table.iter_mut().zip(&powers[i * w..]) {
+            row.0[i] = word;
+        }
+    }
+    table
 }
 
 /// Copies power `i` of the 32 rows of `powers` into `z`, each row as long as
@@ -150,6 +179,10 @@ fn gather(z: &mut [u64], powers: &[u64], i: u64) {
 }
 
 /// [`gather`] by AVX2, given the proof of it.
+#[expect(
+    clippy::arithmetic_side_effects,
+    reason = "z and the 32 rows of w = z.len() words are in memory, so 32 * w and 16 * b fit in usize"
+)]
 fn gather_avx2(z: &mut [u64], powers: &[u64], i: u64, _token: HaveAvx2) {
     let w = z.len();
     assert!(w.is_multiple_of(4) && powers.len() == 32 * w);
@@ -170,6 +203,11 @@ fn gather_avx2(z: &mut [u64], powers: &[u64], i: u64, _token: HaveAvx2) {
 
 /// Copies the `4 * V` words from column `col` of power `i` of the 32 rows
 /// of `powers` into `z`, masking each row's vectors by whether it is row `i`.
+#[expect(
+    clippy::arithmetic_side_effects,
+    clippy::indexing_slicing,
+    reason = "V <= 4 and col + 4 * V <= w = powers.len() / 32, so col indexes powers and 4 * j < 16"
+)]
 #[target_feature(enable = "avx,avx2")]
 fn gather_columns<const V: usize>(z: &mut [u64], powers: &[u64], col: usize, i: u64) {
     let w = powers.len() / 32;
@@ -198,6 +236,11 @@ fn gather_columns<const V: usize>(z: &mut [u64], powers: &[u64], col: usize, i: 
 
 /// The `width` bits of `e` from bit `lsb` up, which must lie within it. Only
 /// the positions decide which words are read, so the bits may be secret.
+#[expect(
+    clippy::arithmetic_side_effects,
+    clippy::indexing_slicing,
+    reason = "the bits lie within e and width <= 5, so word + 1 indexes e when they cross a word and shifts are under 64"
+)]
 fn bits(e: &[u64], lsb: usize, width: usize) -> u64 {
     let (word, shift) = (lsb / 64, lsb % 64);
     let mut bits = e[word] >> shift;
@@ -292,6 +335,7 @@ mod tests {
     #[test]
     fn avx2_gather_matches_scalar() {
         let Some(token) = HaveAvx2::check() else {
+            crate::test::skipped("needs HaveAvx2");
             return;
         };
         let mut rng = Rng(0x3c6e_f372_fe94_f82b);

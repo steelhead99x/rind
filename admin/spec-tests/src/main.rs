@@ -1,32 +1,45 @@
 //! Tests the Lean specs `proofs/README.md`'s trust base trusts as
 //! transliterations of their standards: runs each, as the compiled
 //! `spec-server` answers, on its algorithm's published vectors from
-//! `thirdparty/vectors/`, and on random inputs from a fixed seed compared with
-//! rind's output, and fails on any disagreement. `admin/prove spec-tests` runs it.
+//! `thirdparty/vectors/` and, for ML-DSA and SLH-DSA, `thirdparty/acvp/`, and
+//! on random inputs from a fixed seed compared with rind's output, and fails
+//! on any disagreement. `admin/prove spec-tests` runs it.
 //!
 //! Usage: `spec-tests <spec-server> <vectors dir> <seed> <random cases per test> [full]`
+//!
+//! `SPEC_TESTS_GROUP=<group>` runs only the sections of one of `GROUPS`, which
+//! `prove.yml` runs as the rows of its `spec-tests` job, each on its own
+//! runner, so that the job's time is the slowest group's, not the sum. A group
+//! checks that the specs of its family ran on enough cases (X-Wing's only in
+//! its section's group), and fails a section that runs a spec of another
+//! family, so the groups together check every spec.
 //!
 //! Each section of `cases` runs on its own thread with its own server, and
 //! its own random source, from the seed and the section's name, so a seed
 //! reproduces each section's inputs alone (`SPEC_TESTS_ONLY=<section>,...`
 //! runs only those). The exceptions, which no seed reproduces, are what rind
 //! offers no seeded API for and draws from its own generator: RSA and ML-KEM
-//! keys, rind's ML-KEM encapsulations, ECDSA nonces, RSA-PSS salts, and
-//! XChaCha20-Poly1305 nonces. A failure prints its request, cut short past
-//! 400 characters. Without `full`, a vector
+//! keys, rind's ML-KEM and X-Wing encapsulations, rind's ML-DSA signatures, ECDSA
+//! nonces, RSA-PSS salts, XChaCha20-Poly1305 nonces, and SLH-DSA keys and
+//! signatures. A failure prints its request, cut short past 400 characters.
+//! Without `full`, a vector
 //! file of more than `SAMPLE` cases runs every k-th, and the slowest specs
 //! run a sample of their own, as `cases` says of each; with it, every vector
-//! the filters in `cases` admit runs.
+//! the filters in `cases` admit runs. Each Wycheproof file fails unless each
+//! of its `numberOfTests` ran or was skipped, sampled out or filtered with its
+//! reason, which the section's report lists.
 
 mod cases;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::io::{BufRead, BufReader, BufWriter, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, ChildStdout, Command, ExitCode, Stdio};
 use std::sync::Mutex;
 use std::time::Instant;
+
+use serde_json::Value;
 
 /// The most cases a vector file runs without `full`.
 pub const SAMPLE: usize = 400;
@@ -51,6 +64,8 @@ const SPECS: &[&str] = &[
     "shake128-symcrypt",
     "hmac",
     "hkdf",
+    "xmd",
+    "xmd-p384-field",
     "pbkdf2",
     "chacha20",
     "chacha20-s2n",
@@ -91,13 +106,68 @@ const SPECS: &[&str] = &[
     "mlkem-keygen",
     "mlkem-encaps",
     "mlkem-decaps",
+    "xwing-keygen",
+    "xwing-encaps",
+    "xwing-decaps",
+    "mldsa-keygen",
+    "mldsa-sign",
+    "mldsa-verify",
+    "slhdsa-keygen",
+    "slhdsa-sign",
+    "slhdsa-verify",
 ];
+
+/// The groups the sections run in, which `prove.yml` runs apart. Keep the
+/// `group` axis of `prove.yml`'s `spec-tests` job to these. A group name's
+/// part before a `.` is its family: the specs of a family are checked in each
+/// of its groups, which split a family's sections to run them in parallel.
+pub const GROUPS: &[&str] = &[
+    "mlkem.a", "mlkem.b", "mlkem.c", "mldsa.a", "mldsa.b", "slhdsa.a", "slhdsa.b", "digests",
+    "rest",
+];
+
+fn family(group: &str) -> &str {
+    group.split_once('.').map_or(group, |(family, _)| family)
+}
+
+/// The family whose sections run `spec`: ML-KEM's (X-Wing's included),
+/// ML-DSA's, SLH-DSA's, the digests', or the rest's.
+fn family_of(spec: &str) -> &'static str {
+    if spec.starts_with("mlkem") || spec.starts_with("xwing") {
+        "mlkem"
+    } else if spec.starts_with("mldsa") {
+        "mldsa"
+    } else if spec.starts_with("slhdsa") {
+        "slhdsa"
+    } else if spec.starts_with("sha") || spec.starts_with("shake") {
+        "digests"
+    } else {
+        "rest"
+    }
+}
+
+/// Whether a run of `group` must cover `spec`: X-Wing's specs run only in
+/// the `xwing` section's group, every other spec in each group of its family.
+fn covers(group: &str, spec: &str) -> bool {
+    if spec.starts_with("xwing") {
+        cases::SECTIONS
+            .iter()
+            .any(|(name, g, _)| *name == "xwing" && *g == group)
+    } else {
+        family_of(spec) == family(group)
+    }
+}
 
 /// The specs that run on no random inputs: rind offers no SHAKE or Poly1305
 /// alone, the SymCrypt sponge is proven the byte sponge `sha3_*` and
 /// `shake*` run, HChaCha20 runs inside XChaCha20-Poly1305, and the small-order
-/// list is a constant, which CCTV's keys test against rind.
+/// list is a constant, which CCTV's keys test against rind. rind signs ML-DSA
+/// hedged, from randomness no seed reproduces, so the spec verifies rind's
+/// signatures instead.
 const NO_RANDOM: &[&str] = &[
+    // Rind has no public API for raw XMD output or the P-384 field values.
+    "xmd",
+    "xmd-p384-field",
     "shake128",
     "shake256",
     "sha3_256-symcrypt",
@@ -107,6 +177,7 @@ const NO_RANDOM: &[&str] = &[
     "poly1305-s2n",
     "ed25519-small-order",
     "ed25519-small-key",
+    "mldsa-sign",
 ];
 
 /// Whether `w` is a word an answer may hold: lowercase hex, `-` for no
@@ -212,13 +283,93 @@ pub struct Run {
     /// that silently skips a whole file fails the run.
     sources: BTreeMap<String, usize>,
     source: Option<String>,
+    /// The Wycheproof file whose tests are being asked, if any.
+    tally: Option<Tally>,
+    /// What each Wycheproof file ran and skipped, and why.
+    skips: Vec<String>,
+}
+
+/// A Wycheproof file's tests, each run or skipped once, with its reason.
+struct Tally {
+    file: String,
+    tests: usize,
+    ran: BTreeSet<u64>,
+    skipped: BTreeMap<u64, &'static str>,
 }
 
 impl Run {
     /// Names the source the vector cases asked from here on come from.
     pub fn source(&mut self, name: &str) {
+        self.close_tally();
         self.sources.entry(name.to_owned()).or_default();
         self.source = Some(name.to_owned());
+    }
+
+    /// Names the Wycheproof file of `tests` tests whose cases are asked from
+    /// here on, each of which must be run or skipped before the next source.
+    pub fn wycheproof(&mut self, file: &str, tests: usize) {
+        self.source(file);
+        self.tally = Some(Tally {
+            file: file.to_owned(),
+            tests,
+            ran: BTreeSet::new(),
+            skipped: BTreeMap::new(),
+        });
+    }
+
+    fn tally(&mut self) -> &mut Tally {
+        self.tally
+            .as_mut()
+            .expect("spec-tests: a Wycheproof test outside its file")
+    }
+
+    /// Counts the Wycheproof test `t` as run.
+    pub fn ran(&mut self, t: &Value) {
+        let id = t["tcId"].as_u64().unwrap();
+        self.tally().ran.insert(id);
+    }
+
+    /// Counts the Wycheproof test `t` as skipped, for `why`.
+    pub fn skip(&mut self, t: &Value, why: &'static str) {
+        let id = t["tcId"].as_u64().unwrap();
+        self.tally().skipped.insert(id, why);
+    }
+
+    /// Fails unless the open Wycheproof file's tests were each run or
+    /// skipped, and only one of the two, and reports its skips.
+    fn close_tally(&mut self) {
+        let Some(tally) = self.tally.take() else {
+            return;
+        };
+        let mut why: BTreeMap<&str, usize> = BTreeMap::new();
+        for reason in tally.skipped.values() {
+            *why.entry(reason).or_default() += 1;
+        }
+        let why: Vec<_> = why.iter().map(|(w, n)| format!("{n} {w}")).collect();
+        self.skips.push(format!(
+            "{}: ran {}, skipped {}{}",
+            tally.file,
+            tally.ran.len(),
+            tally.skipped.len(),
+            match why.is_empty() {
+                true => String::new(),
+                false => format!(" ({})", why.join(", ")),
+            }
+        ));
+        let both = tally
+            .ran
+            .iter()
+            .filter(|id| tally.skipped.contains_key(id))
+            .count();
+        if both > 0 || tally.ran.len() + tally.skipped.len() != tally.tests {
+            self.failures.push(format!(
+                "{}: ran {} and skipped {} ({both} both) of its {} tests",
+                tally.file,
+                tally.ran.len(),
+                tally.skipped.len(),
+                tally.tests
+            ));
+        }
     }
 
     /// Asks the server `words` and checks its answer is `want`.
@@ -368,6 +519,7 @@ struct Report {
     times: BTreeMap<String, f64>,
     failures: Vec<String>,
     sources: BTreeMap<String, usize>,
+    skips: Vec<String>,
     took: f64,
 }
 
@@ -400,18 +552,43 @@ fn main() -> ExitCode {
     if let Some(o) = &only
         && let Some(bad) = o
             .split(',')
-            .find(|o| !cases::SECTIONS.iter().any(|(name, _)| name == o))
+            .find(|o| !cases::SECTIONS.iter().any(|(name, ..)| name == o))
     {
         eprintln!("spec-tests: no section {bad:?} in SPEC_TESTS_ONLY");
         return ExitCode::from(2);
     }
+    let group = match std::env::var("SPEC_TESTS_GROUP") {
+        Ok(g) => {
+            let Some(group) = GROUPS.iter().copied().find(|x| *x == g) else {
+                eprintln!("spec-tests: no group {g:?} in SPEC_TESTS_GROUP, only {GROUPS:?}");
+                return ExitCode::from(2);
+            };
+            Some(group)
+        }
+        Err(std::env::VarError::NotPresent) => None,
+        Err(std::env::VarError::NotUnicode(_)) => {
+            eprintln!("spec-tests: SPEC_TESTS_GROUP is not Unicode");
+            return ExitCode::from(2);
+        }
+    };
+    // A section in a group the workflow never runs would pass every row.
+    if let Some((name, g, _)) = cases::SECTIONS.iter().find(|(_, g, _)| !GROUPS.contains(g)) {
+        eprintln!("spec-tests: section {name} is in {g:?}, which is not in GROUPS");
+        return ExitCode::from(2);
+    }
     let sections: Vec<_> = cases::SECTIONS
         .iter()
-        .filter(|(name, _)| {
-            only.as_ref()
-                .is_none_or(|o| o.split(',').any(|o| o == *name))
+        .filter(|(name, g, _)| {
+            group.is_none_or(|group| group == *g)
+                && only
+                    .as_ref()
+                    .is_none_or(|o| o.split(',').any(|o| o == *name))
         })
         .collect();
+    if sections.is_empty() {
+        eprintln!("spec-tests: no sections to run");
+        return ExitCode::from(2);
+    }
 
     // The slowest sections first, so the longest one starts at once.
     let queue = Mutex::new(sections.iter().enumerate());
@@ -424,7 +601,9 @@ fn main() -> ExitCode {
                 scope.spawn(|| {
                     let mut done = Vec::new();
                     loop {
-                        let Some((i, (name, section))) = queue.lock().unwrap().next() else {
+                        let Some((i, (name, section_group, section))) =
+                            queue.lock().unwrap().next()
+                        else {
                             break;
                         };
                         // Each section's inputs depend on the seed and its name alone.
@@ -440,6 +619,7 @@ fn main() -> ExitCode {
                                     times: BTreeMap::new(),
                                     failures: vec![format!("{name}: {e}")],
                                     sources: BTreeMap::new(),
+                                    skips: Vec::new(),
                                     took: 0.0,
                                 };
                                 done.push((i, *name, report));
@@ -457,18 +637,25 @@ fn main() -> ExitCode {
                             failures: Vec::new(),
                             sources: BTreeMap::new(),
                             source: None,
+                            tally: None,
+                            skips: Vec::new(),
                         };
                         let start = Instant::now();
                         // A panic, such as a request the server cannot
                         // parse, fails the section but keeps what it found.
-                        if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                        let panicked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                             section(&mut run)
                         }))
-                        .is_err()
-                        {
+                        .is_err();
+                        if panicked {
                             run.failures.push(format!("{name}: the section panicked"));
                         }
                         let took = start.elapsed().as_secs_f64();
+                        // A panic left its file part asked.
+                        if panicked {
+                            run.tally = None;
+                        }
+                        run.close_tally();
                         let mut failures = run.failures;
                         if run.counts.is_empty() && run.sources.is_empty() {
                             failures.push(format!("{name}: the section ran nothing"));
@@ -477,6 +664,12 @@ fn main() -> ExitCode {
                         // runs on vectors, so another section's of the same
                         // spec, such as another ML-KEM set's, cannot stand in.
                         for (spec, [v, r]) in &run.counts {
+                            if SPECS.contains(&spec.as_str()) && family_of(spec) != family(section_group) {
+                                failures.push(format!(
+                                    "{name}: {spec} belongs to the {} family, not {section_group}'s",
+                                    family_of(spec)
+                                ));
+                            }
                             if *v > 0
                                 && *r == 0
                                 && random > 0
@@ -491,6 +684,7 @@ fn main() -> ExitCode {
                             times: run.times,
                             failures,
                             sources: run.sources,
+                            skips: run.skips,
                             took,
                         };
                         done.push((i, *name, report));
@@ -516,6 +710,9 @@ fn main() -> ExitCode {
     let mut ok = true;
     for (_, name, report) in reports {
         println!("spec-tests: {name} took {:.1}s", report.took);
+        for skip in report.skips {
+            println!("spec-tests:   {skip}");
+        }
         for (k, [v, r]) in report.counts {
             let e = counts.entry(k).or_default();
             e[0] += v;
@@ -537,7 +734,7 @@ fn main() -> ExitCode {
         "{:<28} {:>8} {:>8} {:>8}",
         "spec", "vectors", "rind", "seconds"
     );
-    for spec in SPECS {
+    for spec in SPECS.iter().filter(|s| group.is_none_or(|g| covers(g, s))) {
         let [v, r] = counts.get(*spec).copied().unwrap_or_default();
         let t = times.get(*spec).copied().unwrap_or_default();
         println!("{spec:<28} {v:>8} {r:>8} {t:>8.1}");
@@ -565,5 +762,25 @@ fn main() -> ExitCode {
         ExitCode::SUCCESS
     } else {
         ExitCode::FAILURE
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    /// `prove.yml` runs each group, and no other: a group left out of its
+    /// matrix would never run.
+    #[test]
+    fn workflow_runs_every_group() {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../.github/workflows/prove.yml"
+        );
+        let workflow = std::fs::read_to_string(path).unwrap();
+        let line = workflow
+            .lines()
+            .find_map(|l| l.trim().strip_prefix("group: ["))
+            .expect("prove.yml's spec-tests job has no `group: [...]` matrix axis");
+        let groups: Vec<_> = line.trim_end_matches(']').split(", ").collect();
+        assert_eq!(groups, super::GROUPS);
     }
 }

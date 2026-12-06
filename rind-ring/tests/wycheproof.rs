@@ -9,6 +9,8 @@ use serde::Deserialize;
 
 #[derive(Deserialize)]
 struct TestFile {
+    #[serde(rename = "numberOfTests")]
+    number_of_tests: usize,
     #[serde(rename = "testGroups")]
     groups: Vec<TestGroup>,
 }
@@ -48,6 +50,7 @@ fn hkdf() {
         ))
         .unwrap_or_else(|_| panic!("failed to open {file}"));
         let tests: TestFile = serde_json::from_reader(BufReader::new(data)).unwrap();
+        let number_of_tests = tests.number_of_tests;
         let mut count = 0;
 
         for test in tests.groups.into_iter().flat_map(|group| group.tests) {
@@ -69,6 +72,10 @@ fn hkdf() {
             count += 1;
         }
         assert!(count > 0, "{file} has no tests");
+        assert_eq!(
+            count, number_of_tests,
+            "{file}: ran the wrong number of tests"
+        );
     }
 }
 

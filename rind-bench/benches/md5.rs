@@ -1,81 +1,84 @@
-mod criterion;
-use std::hint::black_box;
+#[cfg(target_arch = "xtensa")]
+fn main() {}
 
-use criterion::{BenchmarkId, Criterion, Throughput, criterion_group, criterion_main};
-use md5::Digest;
+#[cfg(not(target_arch = "xtensa"))]
+mod common;
 
-// aws-lc's MD5, which aws-lc-rs does not export, through aws-lc-sys.
-fn test_aws_md5(data: &[u8]) {
-    let mut out = [0u8; 16];
-    // SAFETY: `data` is readable for its length, and `out` is writable for
-    // MD5's 16-byte digest.
-    let ok = unsafe {
-        aws_lc_sys::EVP_Digest(
-            data.as_ptr().cast(),
-            data.len(),
-            out.as_mut_ptr(),
-            core::ptr::null_mut(),
-            aws_lc_sys::EVP_md5(),
-            core::ptr::null_mut(),
-        )
-    };
-    assert_eq!(ok, 1);
-    black_box(out);
+#[cfg(not(target_arch = "xtensa"))]
+use common::{Buf, Dit, HASH_SIZES, Size};
+
+#[cfg(not(target_arch = "xtensa"))]
+fn input(size: Size) -> Buf {
+    size.zeros()
 }
 
-fn test_rc_md5(data: &[u8]) {
-    let mut ctx = md5::Md5::new();
-    ctx.update(data);
-    black_box(ctx.finalize());
+#[cfg(not(target_arch = "xtensa"))]
+fn rind_input(size: Size) -> Dit<Buf> {
+    Dit::hold(size.zeros())
 }
 
-fn test_rind_md5(data: &[u8]) {
-    let mut ctx = rind::digest::Context::new(&rind::digest::legacy::MD5);
-    ctx.update(data);
-    black_box(ctx.finish());
-}
+// A module named after the crate, so the crate is `::md5` inside it.
+#[cfg(not(target_arch = "xtensa"))]
+mod md5 {
+    use swole::bench;
 
-fn test_vg_md5(data: &[u8]) {
-    let mut ctx = verified_garbage::hashes::md5::Md5::new();
-    ctx.update(data);
-    black_box(ctx.finalize());
-}
+    use super::*;
 
-fn md5(c: &mut Criterion) {
-    let mut group = c.benchmark_group("md5");
-    for (size, size_name) in criterion::HASH_SIZES {
-        let input = vec![0u8; size];
-        group.throughput(Throughput::Bytes(size as u64));
+    // aws-lc's MD5, which aws-lc-rs does not export, through aws-lc-sys.
+    #[bench(args = HASH_SIZES, setup = input)]
+    fn aws_lc_rs(input: &[u8]) -> [u8; 16] {
+        let mut out = [0u8; 16];
+        // SAFETY: `input` is readable for its length, and `out` is writable
+        // for MD5's 16-byte digest.
+        let ok = unsafe {
+            aws_lc_sys::EVP_Digest(
+                input.as_ptr().cast(),
+                input.len(),
+                out.as_mut_ptr(),
+                core::ptr::null_mut(),
+                aws_lc_sys::EVP_md5(),
+                core::ptr::null_mut(),
+            )
+        };
+        assert_eq!(ok, 1);
+        out
+    }
 
-        group.bench_with_input(
-            BenchmarkId::new("aws-lc-rs", size_name),
-            &input,
-            |b, input| b.iter(|| test_aws_md5(input)),
-        );
-        group.bench_with_input(
-            BenchmarkId::new("rustcrypto", size_name),
-            &input,
-            |b, input| b.iter(|| test_rc_md5(input)),
-        );
-        group.bench_with_input(BenchmarkId::new("rind", size_name), &input, |b, input| {
-            let _dit = criterion::rind_dit();
-            b.iter(|| test_rind_md5(input))
-        });
+    #[bench(args = HASH_SIZES, setup = input)]
+    fn rustcrypto(input: &[u8]) -> impl Sized + use<> {
+        use ::md5::Digest;
+        let mut ctx = ::md5::Md5::new();
+        ctx.update(input);
+        ctx.finalize()
+    }
+
+    #[bench(args = HASH_SIZES, setup = rind_input)]
+    fn rind(input: &Dit<Buf>) -> rind::digest::Digest {
+        let mut ctx = rind::digest::Context::new(&rind::digest::legacy::MD5);
+        ctx.update(input);
+        ctx.finish()
+    }
+
+    /// The message, after checking verified-garbage's digest of it matches
+    /// rind's.
+    fn vg_input(size: Size) -> Buf {
+        let input = size.zeros();
         assert_eq!(
-            {
-                let mut ctx = verified_garbage::hashes::md5::Md5::new();
-                ctx.update(&input);
-                ctx.finalize()
-            },
+            verified_garbage(&input).as_ref(),
             rind::digest::digest(&rind::digest::legacy::MD5, &input).as_ref()
         );
-        group.bench_with_input(
-            BenchmarkId::new("verified-garbage", size_name),
-            &input,
-            |b, input| b.iter(|| test_vg_md5(input)),
-        );
+        input
+    }
+
+    #[bench(args = HASH_SIZES, setup = vg_input)]
+    fn verified_garbage(input: &[u8]) -> impl AsRef<[u8]> + use<> {
+        let mut ctx = verified_garbage::hashes::md5::Md5::new();
+        ctx.update(input);
+        ctx.finalize()
     }
 }
 
-criterion_group!(benches, md5);
-criterion_main!(benches);
+#[cfg(not(target_arch = "xtensa"))]
+fn main() {
+    swole::main();
+}

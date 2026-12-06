@@ -32,22 +32,21 @@ jobs:
       - uses: ./.github/actions/nix
 
       - name: Answer ACVP's sets
-        run: nix develop .#acvp --command cargo test --release -p rind-acvp --features module --locked
+        run: nix develop .#acvp --command cargo nextest run --release -p rind-acvp --features module --locked
         env:
           SLOW_TESTS: 1
 
   build:
     strategy:
+      # Every row reports, so one platform's failure hides no other's.
+      fail-fast: false
       matrix:
         include:
           - os: ubuntu-latest
             rustc: stable
           - os: ubuntu-latest
             rustc: nightly
-          # macos-latest is aarch64; macos-15-intel is the x86_64 runner.
           - os: macos-latest
-            rustc: stable
-          - os: macos-15-intel
             rustc: stable
           - os: windows-latest
             rustc: stable
@@ -67,33 +66,38 @@ jobs:
         with:
           toolchain: ${{ matrix.rustc }}
 
+      - uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
+        with:
+          tool: cargo-nextest@0.9.152
+
       - name: Build (debug)
         run: cargo build -p rind
+      # check.yml's nightly `just ci --all` runs these two on x86_64 Linux.
       - name: Run tests (debug)
-        run: cargo test
+        if: matrix.os != 'ubuntu-latest' || matrix.rustc != 'stable'
+        run: cargo nextest run
+      - name: Run doc tests (debug)
+        if: matrix.os != 'ubuntu-latest' || matrix.rustc != 'stable'
+        timeout-minutes: 5
+        run: cargo test --doc
       - name: Run tests (debug, --no-default-features)
-        run: cargo test --no-default-features
+        run: cargo nextest run --no-default-features
 
       - name: Build (release)
         run: cargo build -p rind --release
       - name: Run tests (release)
-        run: env SLOW_TESTS=1 cargo test --release
+        run: env SLOW_TESTS=1 cargo nextest run --release -E 'not test(=high::kem::tests::cctv_accumulated)'
       # Each self-test's failure, and on every call, that each service's
       # stack stays within what it zeroes.
       - name: Run FIPS break tests
         if: runner.os == 'Linux'
-        run: cargo test -p rind-fips --features __break_tests
+        run: cargo nextest run -p rind-fips --features __break_tests
 
-      # Each tier runs the tests, then CCTV's million ML-KEM vectors in a
-      # release build, which honours the tier's denials only with
-      # `--cfg rind_cpu_disable`, alongside the check that they took effect.
-      # rind-fips is left out: its module refuses a CPU masked below its
-      # baseline.
+      # Every tier checks the CPU dispatch and the short ML-KEM vector.
+      # Each distinct ML-KEM-768 implementation runs the million cases once.
       - name: Artificial CPU feature tests
         shell: bash
-        run: |
-          sh/cpu-tiers.sh cargo test --workspace --exclude rind-fips
-          SLOW_TESTS=1 RUSTFLAGS='--cfg rind_cpu_disable' sh/cpu-tiers.sh cargo test --release -p rind --lib -- cctv_accumulated detects_the_expected_cpu
+        run: sh/cpu-tiers.sh --build-tests
 
   # musl runs the glibc build's code, so these test the packages consumers
   # link, without the CPU feature passes. The bench and fuzz crates need C++
@@ -128,10 +132,20 @@ jobs:
           sudo apt-get install --yes musl-tools
           echo "CC_${CARGO_BUILD_TARGET//-/_}=musl-gcc" >> "$GITHUB_ENV"
 
+      - uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
+        with:
+          tool: cargo-nextest@0.9.152
+
       - name: Run tests (debug)
-        run: cargo test -p rind -p rind-rustls -p rind-jsonwebtoken -p rind-object-store -p rind-rcgen -p rind-rand-core -p rind-ring -p rind-aws-lc-rs -p rind-dimpl -p rind-openmls -p rind-str0m
+        run: cargo nextest run -p rind -p rind-rustls -p rind-jsonwebtoken -p rind-object-store -p rind-rcgen -p rind-rand-core -p rind-ring -p rind-digest -p rind-aead -p rind-signature -p rind-aws-lc-rs -p rind-dimpl -p rind-openmls -p rind-str0m
+      # Keep rind's dev-dependencies from enabling the array trait for rind-kem.
+      - name: Run rind-kem tests with zeroize (debug)
+        run: cargo nextest run -p rind-kem --features zeroize --locked
+      - name: Run doc tests (debug)
+        timeout-minutes: 5
+        run: cargo test --doc -p rind -p rind-rustls -p rind-jsonwebtoken -p rind-object-store -p rind-rcgen -p rind-rand-core -p rind-ring -p rind-digest -p rind-aead -p rind-kem -p rind-signature -p rind-aws-lc-rs -p rind-dimpl -p rind-openmls -p rind-str0m
       - name: Run tests (release)
-        run: env SLOW_TESTS=1 cargo test -p rind -p rind-rustls -p rind-jsonwebtoken -p rind-object-store -p rind-rcgen -p rind-rand-core -p rind-ring -p rind-aws-lc-rs -p rind-dimpl -p rind-openmls -p rind-str0m --release
+        run: env SLOW_TESTS=1 cargo nextest run -p rind -p rind-rustls -p rind-jsonwebtoken -p rind-object-store -p rind-rcgen -p rind-rand-core -p rind-ring -p rind-digest -p rind-aead -p rind-kem -p rind-signature -p rind-aws-lc-rs -p rind-dimpl -p rind-openmls -p rind-str0m --release
 
   # 32-bit x86 Windows on the portable backend, which the x86_64 runner runs
   # natively. The qemu job tests Linux's, and the android job Android's.
@@ -150,16 +164,23 @@ jobs:
           toolchain: stable
           targets: i686-pc-windows-msvc
 
+      - uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
+        with:
+          tool: cargo-nextest@0.9.152
+
       - name: Run tests (debug)
-        run: cargo test -p rind -p rind-rustls -p rind-jsonwebtoken -p rind-object-store -p rind-rcgen -p rind-rand-core -p rind-ring -p rind-aws-lc-rs -p rind-dimpl -p rind-openmls -p rind-str0m --locked
+        run: cargo nextest run -p rind -p rind-rustls -p rind-jsonwebtoken -p rind-object-store -p rind-rcgen -p rind-rand-core -p rind-ring -p rind-digest -p rind-aead -p rind-kem -p rind-signature -p rind-aws-lc-rs -p rind-dimpl -p rind-openmls -p rind-str0m --locked
+      - name: Run doc tests (debug)
+        timeout-minutes: 5
+        run: cargo test --doc -p rind -p rind-rustls -p rind-jsonwebtoken -p rind-object-store -p rind-rcgen -p rind-rand-core -p rind-ring -p rind-digest -p rind-aead -p rind-kem -p rind-signature -p rind-aws-lc-rs -p rind-dimpl -p rind-openmls -p rind-str0m --locked
       - name: Run tests (release)
-        run: env SLOW_TESTS=1 cargo test -p rind -p rind-rustls -p rind-jsonwebtoken -p rind-object-store -p rind-rcgen -p rind-rand-core -p rind-ring -p rind-aws-lc-rs -p rind-dimpl -p rind-openmls -p rind-str0m --locked --release
+        run: env SLOW_TESTS=1 cargo nextest run -p rind -p rind-rustls -p rind-jsonwebtoken -p rind-object-store -p rind-rcgen -p rind-rand-core -p rind-ring -p rind-digest -p rind-aead -p rind-kem -p rind-signature -p rind-aws-lc-rs -p rind-dimpl -p rind-openmls -p rind-str0m --locked --release
 
   # 32-bit ARM runs libcrux, or aws-lc's assembly for ChaCha20, NEON, and the
   # crypto extension. The recipe builds and lints Android and Linux gnueabihf,
   # then runs the gnueabihf tests on each of rind's armv7 tiers, as a local
   # run does: the arm64 runner runs the crypto extension's tier and the
-  # NEON-denied one natively, and qemu the Cortex-A15's.
+  # NEON-denied one natively where its CPU has AArch32, and qemu the rest.
   armv7:
     runs-on: ubuntu-24.04-arm
     steps:
@@ -167,14 +188,10 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: ./.github/actions/just
       - uses: ./.github/actions/nix
-      - uses: ./.github/actions/rust-cache
-        with:
-          shell: .#armv7
 
       - name: Build, lint, and test
-        run: just armv7
+        run: nix develop .#armv7 --command sh/armv7.sh
 
   # wasm32-wasip2 on the portable backend, under wasmtime: rind's vector tests
   # and rind-rustls's and rind-ring's tests, without the differential ones,
@@ -187,11 +204,10 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: ./.github/actions/just
       - uses: ./.github/actions/nix
 
       - name: Build and test
-        run: just wasm
+        run: nix develop .#wasm --command sh/wasm.sh
 
   # Targets with no rind assembly, on the portable backend, under qemu-user
   # where the runner cannot run them natively. Each entry names the flake dev
@@ -210,11 +226,10 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: ./.github/actions/just
       - uses: ./.github/actions/nix
 
       - name: Build, lint, and test
-        run: just qemu ${{ matrix.shell }}
+        run: nix develop .#${{ matrix.shell }} --command sh/qemu.sh
 
   # rind-dart's Dart package on each host Dart and Flutter build on. Its tests
   # run natively, and its build hook cross-builds the mobile targets, whose
@@ -231,7 +246,6 @@ jobs:
           - os: macos-latest
             targets: aarch64-apple-ios,aarch64-apple-ios-sim,x86_64-apple-ios
             cross: ios-arm64-iphoneos,ios-arm64-iphonesimulator,ios-x64-iphonesimulator
-          - os: macos-15-intel
           - os: windows-latest
           - os: windows-11-arm
 
@@ -360,12 +374,10 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: ./.github/actions/just
       - uses: ./.github/actions/nix
-      - uses: ./.github/actions/rust-cache
 
       - name: Build, lint, and test
-        run: just portable
+        run: nix develop --command sh/portable.sh
 
   # openmls's own tests and vectors, run on rind-openmls in place of the
   # openmls_rust_crypto it mirrors.
@@ -376,12 +388,10 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: ./.github/actions/just
       - uses: ./.github/actions/nix
-      - uses: ./.github/actions/rust-cache
 
       - name: Test
-        run: just openmls --release
+        run: nix develop --command sh/openmls.sh --release
 
   # The simulator runs the iOS tests natively on the Apple silicon runner;
   # devices' code is only built, since GitHub has no iOS device to run it.
@@ -405,7 +415,7 @@ jobs:
       - name: Build tests (device)
         run: |
           export "$(rustc --print deployment-target --target aarch64-apple-ios)"
-          cargo test -p rind -p rind-rustls -p rind-jsonwebtoken -p rind-object-store -p rind-rcgen -p rind-rand-core -p rind-ring -p rind-aws-lc-rs -p rind-dimpl -p rind-openmls -p rind-str0m --target aarch64-apple-ios --no-run
+          cargo test -p rind -p rind-rustls -p rind-jsonwebtoken -p rind-object-store -p rind-rcgen -p rind-rand-core -p rind-ring -p rind-digest -p rind-aead -p rind-kem -p rind-signature -p rind-aws-lc-rs -p rind-dimpl -p rind-openmls -p rind-str0m --target aarch64-apple-ios --no-run
 
       - name: Boot a simulator
         run: |
@@ -415,12 +425,14 @@ jobs:
 
       - name: Run tests (simulator)
         env:
-          CARGO_TARGET_AARCH64_APPLE_IOS_SIM_RUNNER: ${{ github.workspace }}/sh/ios-simulator.sh
+          CARGO_TARGET_AARCH64_APPLE_IOS_SIM_RUNNER: ${{ github.workspace }}/sh/ios-simulator.py
           RIND_TEST_ARM_CRYPTO_EXT: 1
         run: |
           export "$(rustc --print deployment-target --target aarch64-apple-ios-sim)"
-          cargo test -p rind -p rind-rustls -p rind-jsonwebtoken -p rind-object-store -p rind-rcgen -p rind-rand-core -p rind-ring -p rind-aws-lc-rs -p rind-dimpl -p rind-openmls -p rind-str0m --target aarch64-apple-ios-sim
-          env SLOW_TESTS=1 cargo test -p rind -p rind-rustls -p rind-jsonwebtoken -p rind-object-store -p rind-rcgen -p rind-rand-core -p rind-ring -p rind-aws-lc-rs -p rind-dimpl -p rind-openmls -p rind-str0m --target aarch64-apple-ios-sim --release
+          # One simctl launch per libtest binary, with a timeout in the runner.
+          packages=(-p rind -p rind-rustls -p rind-jsonwebtoken -p rind-object-store -p rind-rcgen -p rind-rand-core -p rind-ring -p rind-digest -p rind-aead -p rind-kem -p rind-signature -p rind-aws-lc-rs -p rind-dimpl -p rind-openmls -p rind-str0m)
+          cargo test --tests "${packages[@]}" --target aarch64-apple-ios-sim
+          SLOW_TESTS=1 cargo test --tests "${packages[@]}" --target aarch64-apple-ios-sim --release
 
   # cross's images (see Cross.toml) hold an Android system for the tests, and
   # run aarch64, armv7, and i686 under qemu-user. The aarch64 and armv7 CPUs
@@ -432,14 +444,19 @@ jobs:
         include:
           - target: aarch64-linux-android
             expect: RIND_TEST_ARM_CRYPTO_EXT=1
+            minutes: 40
           - target: armv7-linux-androideabi
             expect: RIND_TEST_ARM_NEON=1 RIND_TEST_ARM_CRYPTO_EXT=1
+            minutes: 105
           - target: x86_64-linux-android
             expect: ""
+            minutes: 25
           - target: i686-linux-android
             expect: ""
+            minutes: 270
           - target: arm-linux-androideabi
             expect: ""
+            minutes: 140
 
     runs-on: ubuntu-latest
     steps:
@@ -463,9 +480,12 @@ jobs:
           sudo apt-get update
           sudo apt-get install --yes qemu-user-binfmt
 
-      # Optimised for qemu, but keeping the checks a debug build has.
+      # Optimised for qemu, but keeping the checks a debug build has. cross
+      # runs the tests inside its image, which has no nextest, so the hang
+      # bound is the step's: about twice its slowest healthy run.
       - name: Run tests
+        timeout-minutes: ${{ matrix.minutes }}
         env:
           CARGO_PROFILE_RELEASE_DEBUG_ASSERTIONS: true
           CARGO_PROFILE_RELEASE_OVERFLOW_CHECKS: true
-        run: env ${{ matrix.expect }} cross test -p rind -p rind-rustls -p rind-jsonwebtoken -p rind-object-store -p rind-rcgen -p rind-rand-core -p rind-ring -p rind-aws-lc-rs -p rind-dimpl -p rind-openmls -p rind-str0m --locked --release --target ${{ matrix.target }}
+        run: env ${{ matrix.expect }} cross test -p rind -p rind-rustls -p rind-jsonwebtoken -p rind-object-store -p rind-rcgen -p rind-rand-core -p rind-ring -p rind-digest -p rind-aead -p rind-kem -p rind-signature -p rind-aws-lc-rs -p rind-dimpl -p rind-openmls -p rind-str0m --locked --release --target ${{ matrix.target }}

@@ -1,6 +1,7 @@
 import Rind.X86_64.S2nBignum
 import Rind.X86_64.Sha512
 import Rind.X86_64.X25519
+import Rind.Ed25519Group
 open Aeneas Aeneas.Std Result rind.spec
 
 /-!
@@ -12,9 +13,9 @@ returns, in terms of `Rind.Ed25519`'s spec, and SHA-512 as
 theorems are about its translation, with no hand model. `admin/prove` writes
 the aarch64 proof from this file by renaming the target.
 
-Verification is proven only on aarch64, in `Rind.Aarch64.Ed25519Verify`:
-x86_64's checks a multiple of the equation with half-size scalars, which
-nothing proves yet.
+Verification differs per target. x86_64 proves it in its own
+`Ed25519Verify`, on top of this file. aarch64 checks a multiple of the
+equation with half-size scalars, which nothing proves yet.
 -/
 
 namespace rind.x86_64
@@ -296,20 +297,6 @@ theorem edModEncode_of_onCurve (x : Int) (h0 : 0 ≤ x) (h1 : x < p25519) : (edM
   rw [Int.emod_eq_of_lt h0 h1]
   omega
 
-/-- The negation of a point of the group is in the group. -/
-theorem edOnCurve_neg (P : EdPoint) (h : edOnCurve P) : edOnCurve (edNeg P) := by
-  obtain ⟨x, y⟩ := P
-  obtain ⟨-, -, hy0, hy1, he⟩ := h
-  have hq : (-x) % (p25519 : Int) ≡ -x [ZMOD p25519] := Int.mod_modEq _ _
-  have hq2 : ((-x) % (p25519 : Int)) ^ 2 ≡ x ^ 2 [ZMOD p25519] := by
-    simpa [neg_sq] using hq.pow 2
-  refine ⟨Int.emod_nonneg _ (by decide), Int.emod_lt_of_pos _ (by decide), hy0, hy1, ?_⟩
-  show e25519 * ((-x) % (p25519 : Int)) ^ 2 + y ^ 2 ≡
-    1 + d25519 * ((-x) % (p25519 : Int)) ^ 2 * y ^ 2 [ZMOD p25519]
-  calc _ ≡ e25519 * x ^ 2 + y ^ 2 [ZMOD p25519] := (hq2.mul_left _).add_right _
-    _ ≡ 1 + d25519 * x ^ 2 * y ^ 2 [ZMOD p25519] := he
-    _ ≡ _ [ZMOD p25519] := ((hq2.symm.mul_left _).mul_right _).add_left _
-
 /-- A valid encoding decodes to a point of the group that encodes as it. -/
 theorem edDecode_spec (n : Nat) (h : edValidEncode n) :
     edOnCurve (edDecode n) ∧ edEncode (edDecode n) = n :=
@@ -480,7 +467,7 @@ def HoldsPoint (vk : mid.ed25519.VerifyingKey) (P : EdPoint) : Prop :=
   ∃ pt, vk.path = .Rind pt ∧ pairNat pt.val = edModEncodePair P
 
 open Classical in
-theorem mid_from_bytes_spec (h : Runs) (hs : RunsSha512) (hi : NoCurveIfma) (bytes : Slice U8) :
+theorem mid_from_bytes_spec (h : Runs) (hs : RunsSha512) (hi : NoCurveIfma) (ha : NoAvxIfma) (bytes : Slice U8) :
     mid.ed25519.VerifyingKey.from_bytes bytes ⦃ r =>
       if bytes.length = 32 then
         if edValidEncode (leNat bytes.val) then
@@ -492,14 +479,14 @@ theorem mid_from_bytes_spec (h : Runs) (hs : RunsSha512) (hi : NoCurveIfma) (byt
   step with try_from_shared_spec 32#usize bytes as ⟨r, hr⟩
   by_cases hl : bytes.length = 32
   · simp only [hl, ↓reduceIte] at hr ⊢
-    obtain ⟨a, rfl, ha⟩ := hr
+    obtain ⟨a, rfl, ha'⟩ := hr
     simp only
     step as ⟨r1, hr1⟩
-    rw [ha] at hr1
+    rw [ha'] at hr1
     split_ifs at hr1 ⊢ with hv
     · obtain ⟨pt, rfl, hpt⟩ := hr1
-      rw [hi]
-      simp [core.result.Result.Insts.CoreOpsTry.branch, HoldsPoint, ha, hpt]
+      rw [hi, ha]
+      simp [core.result.Result.Insts.CoreOpsTry.branch, HoldsPoint, ha', hpt]
     · subst hr1
       simp [core.result.Result.Insts.CoreOpsTry.branch,
         core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual]
@@ -620,7 +607,7 @@ theorem high_from_bytes_of (h : Runs) (Q : mid.ed25519.VerifyingKey → Prop) (b
     simp [core.result.Result.map]
 
 open Classical in
-theorem high_from_bytes_spec (h : Runs) (hs : RunsSha512) (hi : NoCurveIfma) (bytes : Slice U8) :
+theorem high_from_bytes_spec (h : Runs) (hs : RunsSha512) (hi : NoCurveIfma) (ha : NoAvxIfma) (bytes : Slice U8) :
     high.ed25519.Ed25519VerifyingKey.from_bytes bytes ⦃ r =>
       if bytes.length ≠ 32 then r = .Err (.KeyRejected .WrongLength)
       else if leNat bytes.val % 2 ^ 255 ∈ edSmallOrderY then r = .Err (.KeyRejected .SmallOrder)
@@ -628,7 +615,7 @@ theorem high_from_bytes_spec (h : Runs) (hs : RunsSha512) (hi : NoCurveIfma) (by
         ∃ vk, r = .Ok vk ∧ (mid.ed25519.VerifyingKey.bytes vk).val = bytes.val ∧
           HoldsPoint vk (edDecode (leNat bytes.val))
       else r = .Err (.KeyRejected .NotOnCurve) ⦄ :=
-  high_from_bytes_of h (fun vk => HoldsPoint vk (edDecode (leNat bytes.val))) bytes (mid_from_bytes_spec h hs hi bytes)
+  high_from_bytes_of h (fun vk => HoldsPoint vk (edDecode (leNat bytes.val))) bytes (mid_from_bytes_spec h hs hi ha bytes)
 
 /-! ## Signing, `mid::ed25519::SigningKey` -/
 

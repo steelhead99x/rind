@@ -24,6 +24,10 @@ impl<const N: usize> PosInt<N> {
     /// Makes a minimum-width, single-word value.
     pub(crate) fn word(w: u64) -> Self {
         let mut r = Self::zero();
+        #[expect(
+            clippy::unwrap_used,
+            reason = "a zero uses no words, and every width rind makes is nonzero, so one word fits"
+        )]
         r.push_word(w).unwrap();
         r
     }
@@ -56,6 +60,11 @@ impl<const N: usize> PosInt<N> {
     ///
     /// This means `Self::zero().push_word(1)` == `Self::one()`,
     /// and notably that is not the same as `1 << 64`!
+    #[expect(
+        clippy::indexing_slicing,
+        clippy::arithmetic_side_effects,
+        reason = "used < N was checked above"
+    )]
     fn push_word(&mut self, word: u64) -> Result<(), Error> {
         if self.used == N {
             return Err(Error::WrongLength);
@@ -82,7 +91,16 @@ impl<const N: usize> PosInt<N> {
     // Indexes rather than taking `rchunks_exact` and returning early from
     // its loop, which Aeneas cannot translate, so `proofs/` can prove RSA's
     // encoding.
-    #[allow(clippy::needless_range_loop)]
+    #[allow(
+        clippy::needless_range_loop,
+        reason = "indexes, for Aeneas, as the comment above says"
+    )]
+    #[expect(
+        clippy::indexing_slicing,
+        clippy::arithmetic_side_effects,
+        clippy::unwrap_used,
+        reason = "N words fit in memory, so 8 * N does not overflow; bytes.len() <= 8 * N after the check, so i < full <= N, 8 <= end <= bytes.len(), and each slice is 8 bytes long"
+    )]
     pub(crate) fn from_bytes(bytes: &[u8]) -> Result<Self, Error> {
         let bytes = trim_leading_zeroes(bytes);
         if bytes.len() > N * 8 {
@@ -114,7 +132,15 @@ impl<const N: usize> PosInt<N> {
     /// zeroes included, and `fit` sets the width it needs.
     // Indexes, as `to_bytes_fixed` does, which Aeneas can translate, so
     // `proofs/` can prove RSA's public operation on AVX-512 IFMA.
-    #[allow(clippy::needless_range_loop)]
+    #[allow(
+        clippy::needless_range_loop,
+        reason = "indexes, for Aeneas, as the comment above says"
+    )]
+    #[expect(
+        clippy::indexing_slicing,
+        clippy::arithmetic_side_effects,
+        reason = "N words fit in memory, so 8 * N does not overflow; excess < bytes.len(); after that bytes.len() <= 8 * N, so i < len gives i / 8 < N and len - 1 - i < len"
+    )]
     pub(crate) fn from_secret_bytes(bytes: &[u8]) -> Result<Self, Error> {
         // Bytes beyond the words fit only if all are zero, as aws-lc's
         // `BN_bin2bn` accepts, so the check reveals only whether the value is
@@ -147,12 +173,18 @@ impl<const N: usize> PosInt<N> {
     /// without branching on the value. A value that does not fit loses its
     /// words above `words`.
     #[must_use]
+    // Indexes rather than skipping and taking `iter_mut`, which Aeneas
+    // cannot translate, so `proofs/` can prove RSA's private key loading.
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "i < used <= N, the type's invariant"
+    )]
     pub(crate) fn fit(&mut self, words: usize) -> bool {
         assert!(words <= N);
         let mut high = 0;
-        for word in self.words.iter_mut().take(self.used).skip(words) {
-            high |= *word;
-            *word = 0;
+        for i in words..self.used {
+            high |= self.words[i];
+            self.words[i] = 0;
         }
         self.used = words;
         high == 0
@@ -160,6 +192,11 @@ impl<const N: usize> PosInt<N> {
 
     // Indexes rather than zipping reversed `as_chunks_mut`, which Aeneas
     // cannot translate, so `proofs/` can prove RSA's encoding.
+    #[expect(
+        clippy::indexing_slicing,
+        clippy::arithmetic_side_effects,
+        reason = "used <= N words fit in memory, so 8 * used does not overflow; out is 8 * used bytes and i < used, so 8 <= end <= out.len()"
+    )]
     pub(crate) fn to_bytes<'a>(&self, out: &'a mut [u8]) -> Result<&'a [u8], Error> {
         let required_bytes = self.used * 8;
         let Some(out) = out.get_mut(..required_bytes) else {
@@ -177,6 +214,11 @@ impl<const N: usize> PosInt<N> {
     /// Writes the low `out.len()` bytes of the value to `out`, big-endian,
     /// reading the same words whatever the value.
     // Indexes, as `to_bytes` does, which Aeneas can translate.
+    #[expect(
+        clippy::indexing_slicing,
+        clippy::arithmetic_side_effects,
+        reason = "i < len = out.len(), so len - 1 - i < len, and the word index is checked below N"
+    )]
     pub(crate) fn to_bytes_fixed(&self, out: &mut [u8]) {
         let len = out.len();
         for i in 0..len {
@@ -189,7 +231,12 @@ impl<const N: usize> PosInt<N> {
     ///
     /// This means, if the result is used in an ASN.1 encoded integer, the encoding
     /// is positive.
-    pub(crate) fn to_bytes_asn1<'a>(&self, out: &'a mut [u8]) -> Result<&'a [u8], Error> {
+    #[expect(
+        clippy::indexing_slicing,
+        clippy::arithmetic_side_effects,
+        reason = "used <= N words fit in memory, so 8 * used + 1 does not overflow, and out is that many bytes, at least one"
+    )]
+    pub(crate) fn to_bytes_asn1<'a>(&self, out: &'a mut [u8]) -> Result<&'a mut [u8], Error> {
         let required_bytes = self.used * 8 + 1;
         let out = out.get_mut(..required_bytes).ok_or(Error::WrongLength)?;
 
@@ -223,6 +270,11 @@ impl<const N: usize> PosInt<N> {
     }
 
     /// Return true if `gcd(self, other)` is one
+    #[expect(
+        clippy::indexing_slicing,
+        clippy::arithmetic_side_effects,
+        reason = "N <= MAX_SCRATCH_WORDS, asserted at compile time, so N + N fits tmp"
+    )]
     pub(crate) fn is_coprime(&self, other: &Self) -> bool {
         const { assert!(N <= MAX_SCRATCH_WORDS) };
         // On the stack, so nothing derived from a key outlives the call.
@@ -235,7 +287,7 @@ impl<const N: usize> PosInt<N> {
         &self.words[..self.used]
     }
 
-    fn as_mut_words(&mut self) -> &mut [u64] {
+    pub(crate) fn as_mut_words(&mut self) -> &mut [u64] {
         &mut self.words[..self.used]
     }
 
@@ -307,6 +359,11 @@ impl<const N: usize> PosInt<N> {
     // Indexes, and shifts word pairs as `u128`s, rather than calling
     // closures, which Aeneas cannot translate, so `proofs/` can prove RSA's
     // key loading.
+    #[expect(
+        clippy::indexing_slicing,
+        clippy::arithmetic_side_effects,
+        reason = "k = used <= N, the type's invariant, and k >= 1 past the early return, which reads words[k - 1] only when k > 0; i - 1 is read only for i > 0, i + 1 only below k, and k + 1 fits as N words fit in memory"
+    )]
     pub(crate) fn pub_montifier(&self) -> Self {
         let k = self.used;
         if k == 0 || self.words[k - 1] == 0 {
@@ -427,7 +484,10 @@ impl<const N: usize> PosInt<N> {
 
     /// Bring `self` out of montgomery domain, self * M^-1 mod n.
     #[must_use]
-    #[allow(clippy::wrong_self_convention)]
+    #[allow(
+        clippy::wrong_self_convention,
+        reason = "the inverse of `to_montgomery`, named to pair with it"
+    )]
     pub(crate) fn from_montgomery(self, n: &Self) -> Self {
         // On x86_64, `mont_mul` by one measured faster than s2n-bignum's
         // generic `bignum_demont`, and the portable `bignum_demont` takes
@@ -446,6 +506,10 @@ impl<const N: usize> PosInt<N> {
 
     /// Returns a * b
     #[must_use]
+    #[expect(
+        clippy::arithmetic_side_effects,
+        reason = "a.used + b.used <= N + N <= M, asserted above, and M words fit in memory"
+    )]
     pub(crate) fn mul<const M: usize>(a: &Self, b: &Self) -> PosInt<M> {
         assert!(M >= N + N);
         let mut r = PosInt::<M>::zero();
@@ -454,36 +518,51 @@ impl<const N: usize> PosInt<N> {
         r
     }
 
-    /// Computes each of `pair`, as [`Self::mod_exp`] does: two at once by
+    /// Computes `x` and `y`, as [`Self::mod_exp`] does: two at once by
     /// aws-lc's dual RSAZ where it is the fastest, on x86_64 CPUs with
     /// AVX-512 IFMA, for moduli of 24 or 32 words each, and exponents
     /// no wider.
-    pub(crate) fn mod_exp_pair(pair: [ModExp<'_, N>; 2]) -> [Self; 2] {
+    // Two arguments and a tuple, not arrays mapped by closures, which Aeneas
+    // cannot translate, so `proofs/` can prove RSA's private operation.
+    pub(crate) fn mod_exp_pair(x: ModExp<'_, N>, y: ModExp<'_, N>) -> (Self, Self) {
         #[cfg(rind_backend = "x86_64")]
-        if let Some(r) = Self::mod_exp_pair_rsaz(&pair) {
-            return r;
+        if let Some(rsaz) = Self::rsaz_pair(&x, &y) {
+            return Self::mod_exp_pair_rsaz(rsaz, &x, &y);
         }
 
-        pair.map(|x| x.base.mod_exp(x.e, x.n, x.n_montifier, x.n_0))
+        (
+            x.base.mod_exp(x.e, x.n, x.n_montifier, x.n_0),
+            y.base.mod_exp(y.e, y.n, y.n_montifier, y.n_0),
+        )
+    }
+
+    /// aws-lc's dual RSAZ, where the CPU runs it for moduli as wide as `x`'s
+    /// and `y`'s are, both alike, and exponents no wider.
+    #[cfg(rind_backend = "x86_64")]
+    fn rsaz_pair(x: &ModExp<'_, N>, y: &ModExp<'_, N>) -> Option<low::RsazAvx512> {
+        let k = x.n.used;
+        if y.n.used != k || x.e.used > k || y.e.used > k {
+            return None;
+        }
+        low::RsazAvx512::check(k)
     }
 
     /// [`Self::mod_exp_pair`] by aws-lc's dual RSAZ, which takes every word
     /// of `e` to `n`'s width, so the trace depends on none of the values.
     #[cfg(rind_backend = "x86_64")]
-    fn mod_exp_pair_rsaz(pair: &[ModExp<'_, N>; 2]) -> Option<[Self; 2]> {
-        let k = pair[0].n.used;
-        if pair.iter().any(|x| x.n.used != k || x.e.used > k) {
-            return None;
-        }
-        let rsaz = low::RsazAvx512::check(k)?;
+    fn mod_exp_pair_rsaz(
+        rsaz: low::RsazAvx512,
+        x: &ModExp<'_, N>,
+        y: &ModExp<'_, N>,
+    ) -> (Self, Self) {
+        let k = x.n.used;
         // Each word above `used` is zero.
-        let mut r = [Self::zero(), Self::zero()];
-        let [r0, r1] = &mut r;
+        let (mut r0, mut r1) = (Self::zero(), Self::zero());
         r0.used = k;
         r1.used = k;
         rsaz.mod_exp(
             [&mut r0.words[..k], &mut r1.words[..k]],
-            pair.each_ref().map(|x| low::Operands {
+            [x, y].map(|x| low::Operands {
                 x: &x.base.words[..k],
                 e: &x.e.words[..k],
                 m: &x.n.words[..k],
@@ -491,7 +570,7 @@ impl<const N: usize> PosInt<N> {
                 n0: x.n_0,
             }),
         );
-        Some(r)
+        (r0, r1)
     }
 
     /// Computes `self` ^ `e` mod `n`.
@@ -505,7 +584,9 @@ impl<const N: usize> PosInt<N> {
     /// `n` and `n_0`.  The instruction trace depends only on `e.used` and `n.used`.
     fn mod_exp(&self, e: &Self, n: &Self, n_montifier: &Self, n_0: u64) -> Self {
         #[cfg(rind_backend = "x86_64")]
-        if let Some(r) = self.mod_exp_rsaz(e, n, n_montifier, n_0) {
+        if let Some(rsaz) = Self::rsaz(e, n)
+            && let Some(r) = self.mod_exp_rsaz(rsaz, e, n, n_montifier, n_0)
+        {
             return r;
         }
 
@@ -515,16 +596,29 @@ impl<const N: usize> PosInt<N> {
         self_mont.mont_exp(one_mont, e, n, n_0).from_montgomery(n)
     }
 
-    /// [`Self::mod_exp`] by aws-lc's RSAZ, for a 16-word `n` and an `e` no
-    /// wider, where it is the fastest: on x86_64 CPUs with AVX2 but without
-    /// ADX. RSAZ takes every 1024 bits of `e`, so the trace depends on none
-    /// of the values.
+    /// aws-lc's RSAZ, where it is the fastest for a 16-word `n` and an `e`
+    /// no wider: on x86_64 CPUs with AVX2 but without ADX.
     #[cfg(rind_backend = "x86_64")]
-    fn mod_exp_rsaz(&self, e: &Self, n: &Self, n_montifier: &Self, n_0: u64) -> Option<Self> {
+    fn rsaz(e: &Self, n: &Self) -> Option<low::Rsaz> {
         let rsaz = low::Rsaz::check()?;
         if n.used != 16 || e.used > 16 {
             return None;
         }
+        Some(rsaz)
+    }
+
+    /// [`Self::mod_exp`] by aws-lc's RSAZ, for a 16-word `n` and an `e` no
+    /// wider. RSAZ takes every 1024 bits of `e`, so the trace depends on none
+    /// of the values.
+    #[cfg(rind_backend = "x86_64")]
+    fn mod_exp_rsaz(
+        &self,
+        rsaz: low::Rsaz,
+        e: &Self,
+        n: &Self,
+        n_montifier: &Self,
+        n_0: u64,
+    ) -> Option<Self> {
         // Each word above `used` is zero.
         let mut r = Self::zero();
         r.used = n.used;
@@ -566,6 +660,11 @@ impl<const N: usize> PosInt<N> {
     /// Computes `self` ^ `e` mod `n`, as the x86_64 `mont_exp` does, by a
     /// 5-bit window over `mont_mul` and `mont_sqr`.
     #[cfg(not(rind_backend = "x86_64"))]
+    #[expect(
+        clippy::indexing_slicing,
+        clippy::arithmetic_side_effects,
+        reason = "e.used <= N words fit in memory, so 64 * e.used does not overflow; table holds 32 rows of k words, and rows i < 32, i / 2, i - 1 for i >= 2, and 1 lie within it; lsb, a multiple of WINDOW at most top, stays at least WINDOW while positive"
+    )]
     pub(crate) fn mont_exp(&self, one_mont: Self, e: &Self, n: &Self, n_0: u64) -> Self {
         const WINDOW: usize = 5;
         let k = n.used;
@@ -622,6 +721,11 @@ impl<const N: usize> PosInt<N> {
     /// For that, `self` and `n` must be coprime: check with `is_coprime()`
     /// first.
     #[must_use]
+    #[expect(
+        clippy::indexing_slicing,
+        clippy::arithmetic_side_effects,
+        reason = "N <= MAX_SCRATCH_WORDS, asserted at compile time, so 3 * N fits temp"
+    )]
     pub(crate) fn mod_inverse(&self, n: &Self) -> Self {
         let mut r = Self::zero();
         r.used = n.used;
@@ -638,55 +742,65 @@ impl<const N: usize> PosInt<N> {
     }
 
     /// Computes `self` mod `m`, where `m` may be even but its top word is
-    /// nonzero.
+    /// nonzero, in time that depends on the widths and `m`'s length in bits,
+    /// which this reveals, but on no value.
     ///
     /// Use `reduce()` if `m` is odd; it will be faster.
     #[must_use]
+    // Indexes, and shifts word pairs as `u128`s, rather than calling
+    // closures, which Aeneas cannot translate, so `proofs/` can prove RSA's
+    // key loading.
+    #[expect(
+        clippy::indexing_slicing,
+        clippy::arithmetic_side_effects,
+        reason = "k = m.used <= M and k >= 1 past the early return, so k - 1, i < k, and i - 1 for i > 0 index m, d, and r; wide = used + 1 fits as N words fit in memory, and j - i < wide - i <= k - 1 indexes r; j + 1 < k indexes r"
+    )]
     pub(crate) fn reduce_even<const M: usize>(&self, m: &PosInt<M>) -> PosInt<M> {
         assert!(M < N);
 
-        let mut a = PosInt::<M>::zero();
-        a.used = m.used;
-        let mut b = a.clone();
-        let mut addend = a.clone();
-
-        // First, observe that any value of M-1 words cannot change
-        // when reduced by m (M := |m|).  So we can copy these top words
-        // in directly.
-        let limit = a.used.saturating_sub(1);
-        let i = self.used.saturating_sub(limit);
-        let top = &self.words[i..self.used];
-        a.words[..top.len()].copy_from_slice(top);
-
-        // The remaining bits are shifted in by doubling, then added, a word
-        // at a time where a word is below `m`, as it is when `m` is wider,
-        // and a bit at a time otherwise. Each step writes to the other of
-        // `a` and `b`, then they swap roles.
-        let bits = if m.used > 1 { 64 } else { 1 };
-        let (mut r, mut next) = (&mut a, &mut b);
-        for j in (0..i).rev() {
-            for piece in (0..64 / bits).rev() {
-                for _ in 0..bits {
-                    low::bignum_modadd(
-                        next.as_mut_words(),
-                        r.as_words(),
-                        r.as_words(),
-                        m.as_words(),
-                    );
-                    core::mem::swap(&mut r, &mut next);
-                }
-
-                addend.words[0] = self.words[j] >> (piece * bits) & u64::MAX >> (64 - bits);
-                low::bignum_modadd(
-                    next.as_mut_words(),
-                    r.as_words(),
-                    addend.as_words(),
-                    m.as_words(),
-                );
-                core::mem::swap(&mut r, &mut next);
-            }
+        let k = m.used;
+        let mut r = PosInt::<M>::zero();
+        r.used = k;
+        if k == 0 {
+            return r;
         }
-        r.clone()
+
+        // Knuth's algorithm D divides by `m` shifted so its top bit is set,
+        // and `self` shifted alike, then shifts the remainder back. RSA
+        // reveals its primes' lengths, and so `m`'s.
+        let shift = low::ct::into_public(m.words[k - 1].leading_zeros());
+        let mut d = PosInt::<M>::zero();
+        d.used = k;
+        for i in 0..k {
+            let below = if i > 0 { m.words[i - 1] } else { 0 };
+            let pair = (u128::from(m.words[i]) << 64) | u128::from(below);
+            d.words[i] = ((pair << shift) >> 64) as u64;
+        }
+        let v = low::word_recip(d.words[k - 1]);
+
+        // The shifted `self` is a word wider. Any k - 1 of its words are
+        // below `d`, so its top ones start the remainder, and each step
+        // brings in the next word down.
+        let wide = self.used + 1;
+        let i = wide.saturating_sub(k - 1);
+        for j in i..wide {
+            r.words[j - i] = shifted_word(self.as_words(), j, shift);
+        }
+        for j in (0..i).rev() {
+            shift_in_word_mod(
+                r.as_mut_words(),
+                shifted_word(self.as_words(), j, shift),
+                d.as_words(),
+                v,
+            );
+        }
+
+        for j in 0..k {
+            let above = if j + 1 < k { r.words[j + 1] } else { 0 };
+            let pair = (u128::from(above) << 64) | u128::from(r.words[j]);
+            r.words[j] = (pair >> shift) as u64;
+        }
+        r
     }
 
     /// Computes `self` + `b`
@@ -793,6 +907,11 @@ impl<const N: usize> Drop for SecretPosInt<N> {
 /// The `width` bits of `e` from bit `lsb` up, which must lie within it. Only
 /// the positions decide which words are read, so the bits may be secret.
 #[cfg(not(rind_backend = "x86_64"))]
+#[expect(
+    clippy::indexing_slicing,
+    clippy::arithmetic_side_effects,
+    reason = "callers keep lsb + width <= 64 * e.len() with 1 <= width <= 5, so word < e.len(), word + 1 < e.len() when the window crosses a word, and shift < 64"
+)]
 fn window_bits(e: &[u64], lsb: usize, width: usize) -> u64 {
     let (word, shift) = (lsb / 64, lsb % 64);
     let mut bits = e[word] >> shift;
@@ -802,7 +921,13 @@ fn window_bits(e: &[u64], lsb: usize, width: usize) -> u64 {
     bits & ((1 << width) - 1)
 }
 
-fn trim_leading_zeroes(bytes: &[u8]) -> &[u8] {
+#[expect(
+    clippy::indexing_slicing,
+    clippy::arithmetic_side_effects,
+    reason = "start < bytes.len() before each step, so start <= bytes.len()"
+)]
+/// `bytes` without its leading zero bytes.
+pub(crate) fn trim_leading_zeroes(bytes: &[u8]) -> &[u8] {
     let mut start = 0;
     while start < bytes.len() && bytes[start] == 0x00 {
         start += 1;
@@ -811,6 +936,10 @@ fn trim_leading_zeroes(bytes: &[u8]) -> &[u8] {
 }
 
 /// The word `i` from the top of `x`, or zero if it is not that wide.
+#[expect(
+    clippy::indexing_slicing,
+    reason = "callers pass i >= 1, so j = x.len() - i < x.len()"
+)]
 fn word_below(x: &[u64], i: usize) -> u64 {
     match x.len().checked_sub(i) {
         Some(j) => x[j],
@@ -825,6 +954,11 @@ fn word_below(x: &[u64], i: usize) -> u64 {
 // Out of line, so `admin/ct-vartime`'s list of public divisions names this
 // function rather than its callers.
 #[inline(never)]
+#[expect(
+    clippy::indexing_slicing,
+    clippy::arithmetic_side_effects,
+    reason = "k = d.len() >= 1 past the early return and u is as wide, so k - 1, i - 1 for i >= 1, and i < k index both; d's top bit is set, so d1 > 0; q < 2^64, so q * d1 <= num and q * d[i] + carry < 2^128; the refinement runs only while rem < 2^64 and q * d0 > 0"
+)]
 fn mul_word_mod(u: &mut [u64], d: &[u64]) {
     // Indexes rather than zipping or calling closures, which Aeneas cannot
     // translate, so `proofs/` can prove RSA's key loading.
@@ -877,9 +1011,117 @@ fn mul_word_mod(u: &mut [u64], d: &[u64]) {
     }
 }
 
+/// Word `i` of `x` shifted up by `shift` bits, for `shift` below 64, or of
+/// zero beyond its length: the shifted value is a word wider.
+#[expect(
+    clippy::indexing_slicing,
+    clippy::arithmetic_side_effects,
+    reason = "x[i] is read only for i < x.len(), and x[i - 1] only for 1 <= i <= x.len()"
+)]
+fn shifted_word(x: &[u64], i: usize, shift: u32) -> u64 {
+    let word = if i < x.len() { x[i] } else { 0 };
+    let below = if i > 0 && i <= x.len() { x[i - 1] } else { 0 };
+    let pair = (u128::from(word) << 64) | u128::from(below);
+    ((pair << shift) >> 64) as u64
+}
+
+/// Replaces `u` with `(u * 2^64 + w) mod d`, in constant time, given `v`,
+/// `word_recip` of `d`'s top word.
+///
+/// This is one step of Knuth's algorithm D (TAOCP 4.3.1), as
+/// `mul_word_mod`, but estimating each quotient word by multiplying by `v`,
+/// the reciprocal Möller and Granlund divide by ("Improved division by
+/// invariant integers", 2011), and correcting it by masks rather than
+/// branches. `d`'s top bit must be set, `u` must be below `d`, and both
+/// must be as wide. Values wrap, though the bounds rule out overflow, since
+/// a debug build's overflow check would branch on them.
+#[expect(
+    clippy::indexing_slicing,
+    clippy::arithmetic_side_effects,
+    reason = "k = d.len() >= 1 past the early return and u is as wide, so k - 1, i - 1 for i >= 1, and i < k index both"
+)]
+fn shift_in_word_mod(u: &mut [u64], w: u64, d: &[u64], v: u64) {
+    // Indexes and fixed-count loops rather than zipping or calling
+    // closures, which Aeneas cannot translate, so `proofs/` can prove RSA's
+    // key loading.
+    let k = d.len();
+    if k == 0 {
+        return;
+    }
+    let (d1, d0) = (d[k - 1], word_below(d, 2));
+    let u2 = word_below(u, 1);
+    for j in 1..k {
+        let i = k - j;
+        u[i] = u[i - 1];
+    }
+    u[0] = w;
+    let (u1, u0) = (word_below(u, 1), word_below(u, 2));
+
+    // (2^64 + v) * u2 / 2^64 is at most three below the quotient of (u2, u1)
+    // by d1, and below 2^64 as u2 <= d1. Each step adds one while the
+    // remainder is at least d1, stopping at 2^64 - 1 as Knuth's estimate
+    // does when u2 = d1.
+    let num = (u128::from(u2) << 64) | u128::from(u1);
+    let mut q = u2.wrapping_add((u128::from(u2).wrapping_mul(u128::from(v)) >> 64) as u64);
+    let mut rem = num.wrapping_sub(u128::from(q).wrapping_mul(u128::from(d1)));
+    for _ in 0..3 {
+        let (_, below) = rem.overflowing_sub(u128::from(d1));
+        let up = u64::from(!below) & nonzero(!q);
+        q = q.wrapping_add(up);
+        rem = rem.wrapping_sub(u128::from(d1 & mask(up)));
+    }
+
+    // That is at most two too large (Knuth's Theorem B). Knuth's step D3
+    // tests it against the next words, and one test leaves it at most one
+    // too large: a failing one bounds it by the quotient of the top three
+    // words by d's top two, and a passing one shows it above that. D3
+    // repeats the test only to skip adding back, which this always does.
+    let (_, over) =
+        ((rem << 64) | u128::from(u0)).overflowing_sub(u128::from(q).wrapping_mul(u128::from(d0)));
+    q = q.wrapping_sub(u64::from(over) & u64::from(rem >> 64 == 0));
+
+    // (u2, u) -= q * d, then add d back if that went negative.
+    let mut carry = 0u64;
+    let mut borrow = 0u64;
+    for i in 0..k {
+        let product = u128::from(q)
+            .wrapping_mul(u128::from(d[i]))
+            .wrapping_add(u128::from(carry));
+        carry = (product >> 64) as u64;
+        let (diff, b1) = u[i].overflowing_sub(product as u64);
+        let (diff, b2) = diff.overflowing_sub(borrow);
+        u[i] = diff;
+        borrow = u64::from(b1 | b2);
+    }
+    let (top, b1) = u2.overflowing_sub(carry);
+    let (_, b2) = top.overflowing_sub(borrow);
+    let keep = mask(u64::from(b1 | b2));
+    let mut carry = 0u64;
+    for i in 0..k {
+        let (sum, c1) = u[i].overflowing_add(d[i] & keep);
+        let (sum, c2) = sum.overflowing_add(carry);
+        u[i] = sum;
+        carry = u64::from(c1 | c2);
+    }
+}
+
+/// One if `x` is nonzero, zero if not.
+fn nonzero(x: u64) -> u64 {
+    (x | x.wrapping_neg()) >> 63
+}
+
+/// All ones for one and zero for zero, through `black_box` so the compiler
+/// cannot turn the select it feeds into a branch.
+fn mask(bit: u64) -> u64 {
+    core::hint::black_box(0u64.wrapping_sub(bit))
+}
+
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
+    use num_bigint::BigUint;
+    use proptest::prelude::*;
+
     use super::*;
     use crate::test::bignum::{div_r, mod_exp_vectors, mod_mul_vectors};
 
@@ -1022,23 +1264,198 @@ mod tests {
         let base = random(23);
         // Exponents of 24 and 25 words.
         let exponents = [random(24), random(25)];
-        let pair = |[i, j]: [usize; 2], [ei, ej]: [usize; 2]| {
-            [(i, ei), (j, ej)].map(|(i, e)| ModExp {
-                base: &base,
-                e: &exponents[e],
-                n: &moduli[i],
-                n_montifier: &montifiers[i],
-                n_0: moduli[i].mont_neg_inverse(),
-            })
+        let operands = |i: usize, e: usize| ModExp {
+            base: &base,
+            e: &exponents[e],
+            n: &moduli[i],
+            n_montifier: &montifiers[i],
+            n_0: moduli[i].mont_neg_inverse(),
+        };
+        let takes = |[i, j]: [usize; 2], [ei, ej]: [usize; 2]| {
+            PosInt::rsaz_pair(&operands(i, ei), &operands(j, ej)).is_some()
         };
 
-        let rsaz = low::RsazAvx512::check(24).is_some();
-        assert_eq!(
-            PosInt::mod_exp_pair_rsaz(&pair([0, 1], [0, 0])).is_some(),
-            rsaz
-        );
-        assert!(PosInt::mod_exp_pair_rsaz(&pair([0, 2], [0, 0])).is_none());
-        assert!(PosInt::mod_exp_pair_rsaz(&pair([0, 1], [0, 1])).is_none());
+        assert_eq!(takes([0, 1], [0, 0]), low::RsazAvx512::check(24).is_some());
+        assert!(!takes([0, 2], [0, 0]));
+        assert!(!takes([0, 1], [0, 1]));
+    }
+
+    /// A word of the kind a carry or a quotient estimate goes wrong on:
+    /// random, or zero, one, all ones, the top bit alone, or all but it.
+    fn edge_word() -> impl Strategy<Value = u64> {
+        prop_oneof![
+            4 => any::<u64>(),
+            1 => Just(0),
+            1 => Just(1),
+            1 => Just(u64::MAX),
+            1 => Just(1 << 63),
+            1 => Just((1 << 63) - 1),
+        ]
+    }
+
+    fn big(words: &[u64]) -> BigUint {
+        BigUint::from_slice(
+            &words
+                .iter()
+                .flat_map(|w| [*w as u32, (w >> 32) as u32])
+                .collect::<Vec<_>>(),
+        )
+    }
+
+    /// `x`'s value in `k` words.
+    fn words_of(x: &BigUint, k: usize) -> Vec<u64> {
+        let mut words = x.to_u64_digits();
+        words.resize(k, 0);
+        words
+    }
+
+    /// `word_recip` is `floor((2^128 - 1) / a) - 2^64` for every `a` with
+    /// its top bit set: Möller and Granlund's reciprocal.
+    #[test]
+    fn word_recip() {
+        let mut state = 0x243f_6a88_85a3_08d3u64;
+        let edges = [
+            1 << 63,
+            (1 << 63) + 1,
+            u64::MAX,
+            u64::MAX - 1,
+            0xc000_0000_0000_0000,
+        ];
+        for a in edges.into_iter().chain(
+            core::iter::repeat_with(|| {
+                state ^= state << 13;
+                state ^= state >> 7;
+                state ^= state << 17;
+                state | 1 << 63
+            })
+            .take(10_000),
+        ) {
+            let want = (u128::MAX / u128::from(a) - (1 << 64)) as u64;
+            assert_eq!(low::word_recip(a), want, "{a:#x}");
+        }
+    }
+
+    /// The paths random words almost never take, each found by searching a
+    /// model of the step: `mul_word_mod`'s, at `w` = 0, then each of the
+    /// estimate's corrections at its most.
+    #[test]
+    fn shift_in_word_mod_paths() {
+        const TOP: u64 = 1 << 63;
+        const MAX: u64 = u64::MAX;
+        for (u, w, d, want, why) in [
+            (
+                vec![0, 0, 1],
+                0,
+                vec![1, 0, TOP],
+                vec![MAX, MAX, TOP - 1],
+                "added back",
+            ),
+            (
+                vec![0, 0, 1],
+                0,
+                vec![0, MAX, TOP],
+                vec![0, 1, TOP - 1],
+                "refined",
+            ),
+            (
+                vec![0, MAX, 0],
+                0,
+                vec![1, 0, MAX],
+                vec![0, 0, MAX],
+                "carried back",
+            ),
+            (
+                vec![0xf3be_f760_2099_4439, 0x895d_6d4d_597a_8140],
+                0x827f_9413_51a8_0fcb,
+                vec![1, 0x895d_6d4d_597a_8142],
+                vec![0x827f_9413_51a8_0fcd, 0x0679_d1fa_d38e_46bc],
+                "three corrections up",
+            ),
+            (
+                vec![0x02ee_6202_733b_acfd, 0x97ee_97f3_c9b1_dfe2],
+                MAX,
+                vec![0xd942_e327_880e_d9cf, 0x97ee_97f3_c9b1_dfe3],
+                vec![0x650b_8c9e_203b_673b, 0x8965_deaa_11f4_52be],
+                "refined, then added back",
+            ),
+            (
+                vec![
+                    0x80e5_caa1_ad91_4adc,
+                    0x0da3_bc5a_9882_b3dc,
+                    0x8702_66c4_4155_d7ef,
+                ],
+                0x6bc1_5385_57e5_4acc,
+                vec![0, 0x2adf_559a_11cb_c288, 0x8702_66c4_4155_d7ef],
+                vec![
+                    0x6bc1_5385_57e5_4acc,
+                    0xabc5_203b_bf5d_0d64,
+                    0x69c6_cd84_c80c_c943,
+                ],
+                "capped at u2 = d1",
+            ),
+            (
+                vec![
+                    0x713a_7600_51b4_3f2f,
+                    0x38e3_a30e_bf56_7f42,
+                    0xa86b_ef29_8999_18a7,
+                ],
+                MAX,
+                vec![0xb089_4f5a_fca7_cb5f, MAX, 0xa86b_ef29_8999_18a7],
+                vec![
+                    0x6112_9eb5_f94f_96bd,
+                    0xc0b1_26a5_550c_73d0,
+                    0x89bb_8161_d288_b092,
+                ],
+                "capped, then refined",
+            ),
+        ] {
+            let mut u = u;
+            super::shift_in_word_mod(&mut u, w, &d, low::word_recip(d[d.len() - 1]));
+            assert_eq!(u, want, "{why}");
+        }
+    }
+
+    proptest! {
+        /// One step, against `num-bigint`, with `u`'s top word at `d`'s,
+        /// where the estimate stops at 2^64 - 1, as often as not.
+        #[test]
+        fn shift_in_word_mod(
+            d in prop::collection::vec(edge_word(), 1..=6),
+            u in prop::collection::vec(edge_word(), 6),
+            w in edge_word(),
+            top in any::<bool>(),
+        ) {
+            let k = d.len();
+            let mut d = d;
+            d[k - 1] |= 1 << 63;
+            let mut u = words_of(&(big(&u[..k]) % big(&d)), k);
+            if top {
+                // d - 1 - (u mod 2^(64(k - 1))): below d, with d's top word.
+                let low = big(&u[..k - 1]);
+                u = words_of(&(big(&d) - 1u32 - low), k);
+            }
+            let want = (big(&u) << 64u32 | BigUint::from(w)) % big(&d);
+            let v = low::word_recip(d[k - 1]);
+            super::shift_in_word_mod(&mut u, w, &d, v);
+            prop_assert_eq!(u, words_of(&want, k));
+        }
+
+        /// Against `num-bigint`, for moduli of every shift from their top
+        /// word, and values narrower than them as well as wider.
+        #[test]
+        fn reduce_even(
+            m in prop::collection::vec(edge_word(), 1..=8),
+            x in prop::collection::vec(edge_word(), 0..=20),
+        ) {
+            let mut m = m;
+            let k = m.len();
+            if m[k - 1] == 0 {
+                m[k - 1] = 1;
+            }
+            let (mm, xx) = (PosInt::<8>::from_words(&m).unwrap(), PosInt::<20>::from_words(&x).unwrap());
+            let got = xx.reduce_even(&mm);
+            prop_assert_eq!(got.as_words(), words_of(&(big(&x) % big(&m)), k));
+        }
     }
 
     /// The rare quotient estimates `pub_montifier`'s moduli never reach.
@@ -1087,7 +1504,7 @@ mod tests {
                     };
                 }
                 let want = PosInt::<2>::from_bytes(&bytes);
-                low::ct::secret_slice(&bytes);
+                low::ct::secret_slice(&mut bytes);
                 let got = PosInt::<2>::from_secret_bytes(&bytes);
                 let (want, mut got) = match (want, got) {
                     (Ok(want), Ok(got)) => (want, got),
@@ -1295,7 +1712,8 @@ mod tests {
         assert!(!four.is_coprime(&six));
     }
 
-    // A one-word modulus, which the bits shift in one at a time.
+    // A one-word modulus: algorithm D at k = 1, whose divisor has no second
+    // word.
     #[test]
     fn reduce_even_by_a_word() {
         let a =

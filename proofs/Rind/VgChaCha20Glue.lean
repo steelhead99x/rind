@@ -11,7 +11,8 @@ words, whose little-endian bytes are what pyca/verified-garbage's (VG's)
 routines read, and start a keystream with `init` that the `apply` routines
 XOR in. These facts about the words and that keystream name nothing either
 target's translation defines, so both `Rind.X86_64.VgChaCha20` and
-`Rind.Aarch64.VgChaCha20` take them from here.
+`Rind.Aarch64.VgChaCha20` take them from here, as do the facts about lists
+and `chacha20.encrypt` that both targets' loops over a buffer use.
 -/
 
 namespace rind.spec.vg
@@ -82,5 +83,82 @@ theorem foldl_set_range' {α : Type} (f : Nat → α) (a : List α) (k m : Nat) 
     rw [List.range'_succ, List.foldl_cons, ih _ (k + 1) (by simp; omega), List.map_cons, List.take_add_one,
       List.take_set_of_le (Nat.le_refl k), List.getElem?_set_self hk]
     simp
+
+/-! ## Lists and the model's encryption, for the loops over a buffer -/
+
+theorem list8 {α : Type} (l : List α) (h : l.length = 8) :
+    ∃ a0 a1 a2 a3 a4 a5 a6 a7, l = [a0, a1, a2, a3, a4, a5, a6, a7] := by
+  rcases l with _ | ⟨a0, _ | ⟨a1, _ | ⟨a2, _ | ⟨a3, _ | ⟨a4, _ | ⟨a5, _ | ⟨a6, _ | ⟨a7, _ | ⟨a8, l⟩⟩⟩⟩⟩⟩⟩⟩⟩ <;>
+    simp at h
+  exact ⟨_, _, _, _, _, _, _, _, rfl⟩
+
+theorem list4 {α : Type} (l : List α) (h : l.length = 4) : ∃ a0 a1 a2 a3, l = [a0, a1, a2, a3] := by
+  rcases l with _ | ⟨a0, _ | ⟨a1, _ | ⟨a2, _ | ⟨a3, _ | ⟨a4, l⟩⟩⟩⟩⟩ <;> simp at h
+  exact ⟨_, _, _, _, rfl⟩
+
+theorem setSlice!_split {α : Type} (s s' : List α) (i : Nat) (h : i + s'.length ≤ s.length) :
+    s.setSlice! i s' = s.take i ++ s' ++ s.drop (i + s'.length) := by
+  simp only [List.setSlice!]
+  rw [Nat.min_eq_left (by omega), List.take_length]
+
+theorem length_setSlice! {α : Type} (s s' : List α) (i : Nat) : (s.setSlice! i s').length = s.length := by
+  simp only [List.setSlice!, List.length_append, List.length_take, List.length_drop]
+  omega
+
+/-- `chacha20.encrypt` of up to two blocks: the message XOR their keystream,
+the second block's counter wrapping as the model's 32-bit counter does, which
+RFC 8439 forbids and `Kernel`'s bound rules out. -/
+theorem encrypt_two (key nonce msg : List (BitVec 8)) (c : BitVec 32) (hk : key.length = 32)
+    (hn : nonce.length = 12) (hm : msg.length ≤ 128) :
+    chacha20.encrypt key c nonce msg =
+      List.zipWith (· ^^^ ·) msg (chacha20.block key c nonce ++ chacha20.block key (c + 1) nonce) := by
+  have hg : ∀ j, (chacha20.block key (c + BitVec.ofNat 32 j) nonce).length = 64 :=
+    fun j => s2n.length_block _ _ _ hk hn
+  have h2 : chacha20.block key c nonce ++ chacha20.block key (c + 1) nonce =
+      (List.range 2).flatMap fun j => chacha20.block key (c + BitVec.ofNat 32 j) nonce := by
+    rw [show List.range 2 = [0, 1] from rfl]
+    simp only [List.flatMap_cons, List.flatMap_nil, List.append_nil, BitVec.add_zero,
+      show BitVec.ofNat 32 1 = 1 from rfl]
+  rw [h2, s2n.zipWith_flatMap _ _ hg, chacha20.encrypt]
+  set M := (msg.length + 63) / 64
+  have hr : List.range 2 = List.range (M + (2 - M)) := by rw [Nat.add_sub_cancel' (by omega : M ≤ 2)]
+  rw [hr, List.range_add, List.flatMap_append]
+  conv => lhs; rw [← List.append_nil (List.flatMap _ _)]
+  refine congrArg _ ?_
+  symm
+  rw [List.flatMap_eq_nil_iff]
+  intro j hj
+  simp only [List.mem_map, List.mem_range] at hj
+  obtain ⟨k, -, rfl⟩ := hj
+  have : msg.length ≤ 64 * (M + k) := by omega
+  simp [List.drop_eq_nil_of_le this]
+
+theorem encrypt_nil (key nonce : List (BitVec 8)) (c : BitVec 32) : chacha20.encrypt key c nonce [] = [] := by
+  simp [chacha20.encrypt]
+
+/-- One chunk of a loop over the buffer: the bytes before `d` are encrypted, the
+rest are the message's, and the chunk from `d` to `e` is encrypted from block
+`d / 64` on. -/
+theorem chunk_step (K N B M S1 : List (BitVec 8)) (c0 : BitVec 32) (d e : Nat)
+    (hB : B.length = M.length) (hde : d ≤ e) (he : e ≤ B.length) (hS : S1.length = e - d)
+    (hd : d % 64 = 0) (h3 : B.take d = chacha20.encrypt K c0 N (M.take d)) (h4 : B.drop d = M.drop d)
+    (hS1 : S1 = chacha20.encrypt K (c0 + BitVec.ofNat 32 (d / 64)) N ((M.drop d).take (e - d))) :
+    (B.setSlice! d S1).take e = chacha20.encrypt K c0 N (M.take e) ∧
+      (B.setSlice! d S1).drop e = M.drop e := by
+  rw [setSlice!_split B S1 d (by omega)]
+  have hA : (B.take d ++ S1).length = e := by simp [hS]; omega
+  constructor
+  · rw [List.take_left' hA, h3, hS1, ← vg.encrypt_append _ _ _ _ _ (d / 64) (by simp; omega),
+      ← List.take_add, Nat.add_sub_cancel' hde]
+  · rw [List.drop_left' hA, show d + S1.length = e by omega]
+    rw [show e = d + (e - d) by omega, ← List.drop_drop, h4, List.drop_drop]
+
+/-- RFC 8439's encryption of up to one block: the message XOR its keystream. -/
+theorem encrypt_one (key nonce msg : List (BitVec 8)) (c : BitVec 32) (hk : key.length = 32)
+    (hn : nonce.length = 12) (hm : msg.length ≤ 64) :
+    chacha20.encrypt key c nonce msg = List.zipWith (· ^^^ ·) msg (chacha20.block key c nonce) := by
+  have hb : (chacha20.block key c nonce).length = 64 := s2n.length_block _ _ _ hk hn
+  rw [encrypt_two _ _ _ _ hk hn (by omega), ← vg.zipWith_take_length,
+    List.take_append_of_le_length (by omega), vg.zipWith_take_length]
 
 end rind.spec.vg

@@ -26,6 +26,10 @@ struct AesCbcEncryptingKey(Box<cipher::AesCbcEncryptingKey>);
 
 #[pymethods]
 impl AesCbcEncryptingKey {
+    fn __reduce__(&self) -> PyResult<()> {
+        Err(crate::pickle_error())
+    }
+
     /// Expands `key` for `algorithm`; raises `WrongLength` unless it is that size.
     #[new]
     fn new(algorithm: &Bound<'_, Algorithm>, key: Secret<'_>) -> PyResult<Self> {
@@ -58,6 +62,10 @@ struct AesCbcDecryptingKey(Box<cipher::AesCbcDecryptingKey>);
 
 #[pymethods]
 impl AesCbcDecryptingKey {
+    fn __reduce__(&self) -> PyResult<()> {
+        Err(crate::pickle_error())
+    }
+
     /// Expands `key` for `algorithm`; raises `WrongLength` unless it is that size.
     #[new]
     fn new(algorithm: &Bound<'_, Algorithm>, key: Secret<'_>) -> PyResult<Self> {
@@ -82,6 +90,33 @@ impl AesCbcDecryptingKey {
     }
 }
 
+/// A key-wrap mode: AES-KW (RFC 3394), for keys a multiple of 8 bytes from
+/// 16, or AES-KWP (RFC 5649), for keys of any length from 1 byte.
+#[pyclass(
+    frozen,
+    eq,
+    eq_int,
+    from_py_object,
+    module = "pyrind.key_wrap",
+    name = "Mode"
+)]
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum KeyWrapMode {
+    #[pyo3(name = "KW")]
+    Kw,
+    #[pyo3(name = "KWP")]
+    Kwp,
+}
+
+impl From<KeyWrapMode> for Mode {
+    fn from(mode: KeyWrapMode) -> Self {
+        match mode {
+            KeyWrapMode::Kw => Self::Kw,
+            KeyWrapMode::Kwp => Self::Kwp,
+        }
+    }
+}
+
 /// An AES key-encryption key, which wraps keys with AES-KW (RFC 3394) and
 /// AES-KWP (RFC 5649).
 #[pyclass(frozen, module = "pyrind.key_wrap", name = "AesKek")]
@@ -89,6 +124,10 @@ struct Kek(Box<AesKek>);
 
 #[pymethods]
 impl Kek {
+    fn __reduce__(&self) -> PyResult<()> {
+        Err(crate::pickle_error())
+    }
+
     /// Expands `key` for `algorithm`; raises `WrongLength` unless it is that size.
     #[new]
     fn new(algorithm: &Bound<'_, Algorithm>, key: Secret<'_>) -> PyResult<Self> {
@@ -98,54 +137,63 @@ impl Kek {
             .map_err(error)
     }
 
-    /// Wraps `key`, a multiple of 8 bytes from 16, with AES-KW; raises
-    /// `WrongLength` for any other length.
-    fn wrap<'py>(&self, py: Python<'py>, key: Secret<'_>) -> PyResult<Bound<'py, PyBytes>> {
-        bytes_with(py, &[], key.len() + 8, |out| {
-            self.0.wrap_key(Mode::Kw, &key, out).map_err(error)
-        })
-    }
-
-    /// Unwraps an AES-KW `wrapped`; raises `DecryptFailed` unless this key
-    /// wrapped it.
-    fn unwrap<'py>(&self, py: Python<'py>, wrapped: Bytes<'_>) -> PyResult<Bound<'py, PyBytes>> {
-        if wrapped.len() < 24 || !wrapped.len().is_multiple_of(8) {
-            return Err(error(rind::Error::DecryptFailed));
-        }
-        bytes_with(py, &[], wrapped.len() - 8, |out| {
-            self.0
-                .unwrap_key(Mode::Kw, &wrapped, out)
-                .map(|_| ())
-                .map_err(error)
-        })
-    }
-
-    /// Wraps `key`, of any length from 1 byte, with AES-KWP.
-    fn wrap_padded<'py>(&self, py: Python<'py>, key: Secret<'_>) -> PyResult<Bound<'py, PyBytes>> {
-        bytes_with(py, &[], key.len().next_multiple_of(8) + 8, |out| {
-            self.0.wrap_key(Mode::Kwp, &key, out).map_err(error)
-        })
-    }
-
-    /// Unwraps an AES-KWP `wrapped`; raises `DecryptFailed` unless this key
-    /// wrapped it.
-    fn unwrap_padded<'py>(
+    /// Wraps `key` with `mode`; raises `WrongLength` for a length the mode
+    /// does not take.
+    fn wrap_key<'py>(
         &self,
         py: Python<'py>,
+        mode: KeyWrapMode,
+        key: Secret<'_>,
+    ) -> PyResult<Bound<'py, PyBytes>> {
+        // Both modes' wrapped length, as KW takes only a multiple of 8;
+        // `usize::MAX` on overflow, which `bytes_with` refuses as past
+        // `isize::MAX`.
+        let len = key
+            .len()
+            .checked_next_multiple_of(8)
+            .and_then(|len| len.checked_add(8))
+            .unwrap_or(usize::MAX);
+        bytes_with(py, &[], len, |out| {
+            self.0.wrap_key(mode.into(), &key, out).map_err(error)
+        })
+    }
+
+    /// Unwraps `wrapped` with `mode`; raises `DecryptFailed` unless this key
+    /// wrapped it in that mode.
+    fn unwrap_key<'py>(
+        &self,
+        py: Python<'py>,
+        mode: KeyWrapMode,
         wrapped: Bytes<'_>,
     ) -> PyResult<Bound<'py, PyBytes>> {
-        if wrapped.len() < 16 || !wrapped.len().is_multiple_of(8) {
-            return Err(error(rind::Error::DecryptFailed));
+        // Refused before anything is allocated for it: the unwrapped
+        // length's least.
+        let min = match mode {
+            KeyWrapMode::Kw => 16,
+            KeyWrapMode::Kwp => 8,
+        };
+        let len = match wrapped.len().checked_sub(8) {
+            Some(len) if len >= min && len.is_multiple_of(8) => len,
+            _ => return Err(error(rind::Error::DecryptFailed)),
+        };
+        match mode {
+            KeyWrapMode::Kw => bytes_with(py, &[], len, |out| {
+                self.0
+                    .unwrap_key(Mode::Kw, &wrapped, out)
+                    .map(|_| ())
+                    .map_err(error)
+            }),
+            // The unwrapped key's length is known only once unwrapped, so it
+            // lands in scratch first, wiped before it is freed.
+            KeyWrapMode::Kwp => {
+                let mut key = Zeroizing::new(vec![0; len]);
+                let unwrapped = self
+                    .0
+                    .unwrap_key(Mode::Kwp, &wrapped, &mut key)
+                    .map_err(error)?;
+                Ok(bytes(py, unwrapped))
+            }
         }
-        // The unwrapped key's length is known only once unwrapped, so it
-        // lands in scratch first, wiped before it is freed.
-        let mut key = Zeroizing::new(vec![0; wrapped.len() - 8]);
-        let len = self
-            .0
-            .unwrap_key(Mode::Kwp, &wrapped, &mut key)
-            .map_err(error)?
-            .len();
-        Ok(bytes(py, &key[..len]))
     }
 }
 
@@ -162,6 +210,7 @@ pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
 }
 
 pub(crate) fn register_key_wrap(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    m.add_class::<KeyWrapMode>()?;
     m.add_class::<Kek>()?;
     constants!(m, Algorithm, "pyrind.key_wrap", {
         AES_128 => &cipher::AES_128,

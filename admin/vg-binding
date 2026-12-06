@@ -1,0 +1,433 @@
+#!/usr/bin/env python3
+"""Checks that each routine of pyca/verified-garbage's (VG's) that rind runs is
+covered by an axiom that cites VG's theorem of it, or is listed below as
+covered by none.
+
+`admin/vg-bytes` checks that rind runs VG's machine code, byte for byte, and
+that it is the text VG's proofs are about; this checks which theorem covers
+that code. VG emits every routine of its text from an artifact whose proof
+`Verified code contract` is checked against its contract, and its emitter
+fails unless that proof rests on Lean's standard axioms (`TCB/Emit.lean`).
+So a routine's theorem is its artifact's, and rind's axiom restates the
+artifact's contract, which VG's generated Rust documents (`Contract:`).
+This checks the chain from rind's side, on the files at rind's pin of VG:
+
+- Each axiom in `proofs/Rind/<Arch>/Vg*.lean` names, in backticks, the routines
+  it covers, and VG's text for that architecture has each.
+- It names the contract VG's generated documentation gives each routine. Its
+  links include a file naming that contract and the exact upstream declarations
+  listed in `vg-citations.toml`. Each artifact-backed routine requires its
+  artifact registration and proof. Internal routines have their own proofs.
+- Each leakage axiom is named for its routine. Its compiled type names the
+  same `Prog` constant `vg-print` uses when printing the routine's bytes.
+- No file of VG's `lean/VerifiedGarbage/` holds a `sorry` or an `axiom`:
+  its test library, which nothing there may import, declares one on purpose
+  to test VG's audits.
+- Each root that `admin/import-vg` lists has its own binding or is explicitly
+  `UNCOVERED`. Routines called only from other VG routines can be covered
+  transitively. A routine an axiom covers must not be listed as uncovered.
+
+What it leaves to VG's proofs and `admin/prove vg`: that a theorem proves its
+contract, and that the instruction models are the CPU's.
+
+Usage: admin/vg-binding <vg-checkout>
+"""
+
+import functools
+import os
+import pathlib
+import re
+import runpy
+import subprocess
+import sys
+import tempfile
+import tomllib
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+ARCHS = {"x86_64": "X86_64", "aarch64": "Aarch64"}
+SYM = re.compile(r"\{(vg_[A-Za-z0-9_]+)\}")
+URL = re.compile(r"https://github\.com/pyca/verified-garbage/blob/([^/\s]+)/(\S+?)(?:#L(\d+))?(?=[\s)`]|[.,;:]?(?:\s|$))")
+# What else a link lands on: a registration in `Artifacts/` builds an artifact
+# from its `Api`, and a proof's field states `Verified` code and contract.
+ARTIFACT = re.compile(r"\.artifact\b|\bArtifact\b|\bVerified\b")
+DECL = re.compile(r"^\s*(?:@\[[^\]]*\]\s*)*(?:(?:private|protected|noncomputable)\s+)*(?:theorem|lemma|def|abbrev|instance)\b")
+
+# Routines rind vendors that no axiom covers, and why. A routine that calls
+# others covers them too.
+UNCOVERED = {
+    "x86_64": {
+        name: "rind's AVX-512 AES-GCM is not proven yet; [its quest](/quest/m4/verified/aes-gcm-x86-vaes.md) restates VG's"
+        for name in [
+            "vg_aes_gcm_prepare_vpclmul_avx512",
+            "vg_aes_gcm_seal_prepared_vaes_vpclmul_avx512",
+            "vg_aes_gcm_open_prepared_vaes_vpclmul_avx512",
+        ]
+    },
+    "aarch64": {
+        "vg_rsa_public_precompute": "rind's aarch64 RSA is not proven yet; [its quest](/quest/m4/verified/rsa-aarch64-mont-import.md) restates VG's",
+    },
+}
+
+
+def fail(msg):
+    sys.exit(f"admin/vg-binding: {msg}")
+
+
+# A character literal, which may hold a double quote.
+CHAR = re.compile(r"'(?:\\(?:x[0-9a-fA-F]{2}|u\{[0-9a-fA-F]+\}|.)|[^\\'\n])'")
+
+# A raw string literal, whose quotes need no escape, closed by a quote and as
+# many `#` as opened it.
+RAW = re.compile(r'r(#*)"')
+
+
+# `axiom` is a keyword, so a use not part of a longer name declares one.
+AXIOM = re.compile(r"(?<![\w.'])axiom\s")
+
+
+def code_only(src, keep_lines=False):
+    """Lean source without comments, which nest, and string literals."""
+    out, i, n = [], 0, len(src)
+    while i < n:
+        start = i
+        if src.startswith("--", i):
+            j = src.find("\n", i)
+            i = n if j < 0 else j
+        elif src.startswith("/-", i):
+            depth, i = 1, i + 2
+            while i < n and depth:
+                if src.startswith("/-", i):
+                    depth, i = depth + 1, i + 2
+                elif src.startswith("-/", i):
+                    depth, i = depth - 1, i + 2
+                else:
+                    i += 1
+            out.append(" ")
+        elif src[i] == "«":
+            j = src.find("»", i)
+            i = n if j < 0 else j + 1
+            out.append(" ")
+        elif src[i] == "r" and RAW.match(src, i) and not (out and (out[-1][-1].isalnum() or out[-1][-1] in "_'.")):
+            m = RAW.match(src, i)
+            end = src.find('"' + m.group(1), m.end())
+            i = n if end < 0 else end + 1 + len(m.group(1))
+            out.append(" ")
+        elif src[i] == "'" and CHAR.match(src, i) and not (out and (out[-1][-1].isalnum() or out[-1][-1] in "_'")):
+            i = CHAR.match(src, i).end()
+            out.append(" ")
+        elif src[i] == '"':
+            i += 1
+            while i < n and src[i] != '"':
+                i += 2 if src[i] == "\\" else 1
+            i += 1
+        else:
+            out.append(src[i])
+            i += 1
+        if keep_lines and i > start + 1:
+            if newlines := src.count("\n", start, i):
+                out.append("\n" * newlines)
+    return "".join(out)
+
+
+def vg_text(vg, arch):
+    """VG's routines for `arch`, each with the routines its text calls."""
+    asm = vg / "crates" / f"verified-garbage-asm-{arch}" / "assembly"
+    calls, cur = {}, None
+    for path in sorted(asm.glob("*.s")) + sorted(asm.glob("internal/*.s")):
+        for line in path.read_text().splitlines():
+            m = re.match(r"^(vg_[a-z0-9_]+):$", line)
+            if m:
+                cur = calls[m.group(1)] = set()
+            elif cur is not None and not line.startswith("//"):
+                cur.update(SYM.findall(line))
+    if not calls:
+        fail(f"no routines in {asm}")
+    return calls
+
+
+def vg_contracts(vg, arch):
+    """The contract VG's generated documentation names for each artifact, and
+    the internal routines it says have none, whose callers' proofs cover them."""
+    out, internal = {}, set()
+    src = vg / "crates" / f"verified-garbage-asm-{arch}" / "src"
+    for path in [*src.glob("*.rs"), *src.glob("internal/*.rs")]:
+        for m in re.finditer(
+            r'((?:///[^\n]*\n)+)#\[unsafe\(naked\)\]\s*pub\(crate\) unsafe extern "[A-Za-z0-9]+" fn (vg_\w+)',
+            path.read_text(),
+        ):
+            out[m.group(2)] = re.findall(r"Contract: `([^`]+)`", m.group(1))
+            if "An internal function of the verified functions" in m.group(1):
+                internal.add(m.group(2))
+    return out, internal
+
+
+def vendored(arch):
+    """The routines under `rind/src/low/<arch>/vg/`; its other files are tables."""
+    out = {}
+    for path in sorted((ROOT / "rind/src/low" / arch / "vg").glob("vg_*.rs")):
+        if re.search(rf"\bfn {path.stem}\b", path.read_text()):
+            out[path.stem] = path
+    return out
+
+
+def axioms(arch):
+    """Each axiom of `Rind/<Arch>/Vg*.lean`: its name, file, and docstring."""
+    out = []
+    for path in sorted((ROOT / "proofs/Rind" / ARCHS[arch]).glob("Vg*.lean")):
+        text = path.read_text()
+        found = [
+            (m.group(2), path.name, m.group(1))
+            for m in re.finditer(
+                r"/--((?:(?!-/).)*)-/\s*(?:@\[[^\]]*\]\s*)*(?:(?:private|protected|noncomputable|unsafe)\s+)*axiom\s+(\S+)",
+                text,
+                re.S,
+            )
+        ]
+        declared = len(AXIOM.findall(code_only(text)))
+        if declared != len(found):
+            fail(f"{ARCHS[arch]}/{path.name} declares {declared} axioms, {len(found)} of them with a docstring the checks read")
+        out += found
+    return out
+
+
+@functools.cache
+def read_lean(path):
+    return path.read_text()
+
+
+def links(vg, rev, doc, where):
+    """Check each link to VG's Lean and return its exact location."""
+    locations = set()
+    for url_rev, path, line in URL.findall(doc):
+        if url_rev != rev:
+            fail(f"{where} links VG at {url_rev[:12]}, not the pinned {rev[:12]}: {path}")
+        if not path.endswith(".lean"):
+            fail(f"{where} links {path}, which is no Lean proof")
+        file = vg / path
+        if not file.is_file():
+            fail(f"{where} links {path}, which VG's {rev[:12]} lacks")
+        n = None
+        if line:
+            lines = read_lean(file).split("\n")
+            n = int(line)
+            # The line is the declaration's, or an attribute or docstring
+            # line above it.
+            if n < 1 or not any(DECL.match(l) or ARTIFACT.search(l) for l in lines[n - 1 : n + 8]):
+                fail(f"{where} links {path}#L{n}, which is no theorem, definition, or registration")
+        locations.add((path, n))
+    return locations
+
+
+def citation_locations(vg):
+    """Locate each registered declaration in the upstream source, independent of the axiom docs."""
+    sources = {}
+    with (ROOT / "admin/vg-citations.toml").open("rb") as f:
+        citations = tomllib.load(f)
+    for routines in citations.values():
+        for routine, decls in routines.items():
+            locations = set()
+            for decl in decls:
+                file, marker = decl.split(":", 1)
+                path = f"lean/VerifiedGarbage/{file}"
+                if path not in sources:
+                    src = read_lean(vg / path)
+                    sources[path] = (
+                        "\n".join(line.strip() for line in src.split("\n")),
+                        code_only(src, keep_lines=True).split("\n"),
+                    )
+                src, code = sources[path]
+                first_line = code_only(marker.partition("\n")[0]).strip()
+                matches = []
+                for m in re.finditer(r"^" + re.escape(marker), src, re.M):
+                    line = src.count("\n", 0, m.start())
+                    if first_line and code[line].strip().startswith(first_line):
+                        matches.append(line + 1)
+                if len(matches) != 1:
+                    fail(f"{routine}'s registration {decl} identifies {len(matches)} declarations")
+                locations.add((path, matches[0]))
+            routines[routine] = locations
+    return citations
+
+
+def check_citations(where, routine, required, cited, *, internal=False):
+    if not required:
+        fail(f"{where} covers {routine}, which has no entry in admin/vg-citations.toml")
+    if not internal:
+        has_artifact = any(path.startswith("lean/VerifiedGarbage/Artifacts/") for path, _ in required)
+        has_proof = any(
+            path.startswith("lean/VerifiedGarbage/Proof/") and
+            not path.startswith("lean/VerifiedGarbage/Proof/Variants/")
+            for path, _ in required
+        )
+        if not (has_artifact and has_proof):
+            fail(f"{where} covers {routine}, whose registry entry needs an artifact and its proof")
+    for path, line in sorted(required - cited):
+        fail(f"{where} covers {routine}, but does not cite its registration or proof at {path}#L{line}")
+
+
+def check_roots(arch, roots, mine, covered):
+    if missing := set(roots) - mine.keys():
+        fail(f"admin/import-vg lists roots that rind does not vendor on {arch}: {', '.join(sorted(missing))}")
+    if missing := set(roots) - covered - UNCOVERED[arch].keys():
+        fail(f"{arch} roots lack a direct binding: {', '.join(sorted(missing))}")
+
+
+def reach(calls, roots):
+    seen, stack = set(), list(roots)
+    while stack:
+        routine = stack.pop()
+        if routine not in seen:
+            seen.add(routine)
+            stack.extend(calls.get(routine, ()))
+    return seen
+
+
+def compiled_bindings(proofs, files):
+    """Compile just the leakage modules, independently of Aeneas and Mathlib."""
+    project = ROOT / "proofs/verified-garbage"
+    scratch = ROOT / ".tmp"
+    scratch.mkdir(exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="vg-bindings-", dir=scratch) as out:
+        env = os.environ.copy()
+        env["LEAN_PATH"] = os.pathsep.join(filter(None, [out, env.get("LEAN_PATH")]))
+        for file in files:
+            olean = pathlib.Path(out) / file.with_suffix(".olean")
+            olean.parent.mkdir(parents=True, exist_ok=True)
+            subprocess.run(
+                ["lake", "env", "lean", f"--root={proofs}", "-o", olean, proofs / file],
+                cwd=project, check=True, env=env,
+            )
+        modules = [".".join(f.with_suffix("").parts) for f in files]
+        result = subprocess.run(
+            ["lake", "env", project / ".lake/build/bin/vg-print", "bindings", *modules],
+            cwd=project, check=True, env=env, text=True, stdout=subprocess.PIPE,
+        )
+    registrations = {}
+    actual = {}
+    for row in result.stdout.splitlines():
+        kind, scope, name, prog = row.split("\t")
+        entries = {"registration": registrations, "axiom": actual}[kind]
+        if (scope, name) in entries:
+            fail(f"duplicate {kind} for {scope}'s {name} in vg-print")
+        entries[scope, name] = prog
+    return registrations, actual
+
+
+def leakage_binding(arch, name, routines, where):
+    routine = name.removesuffix("_ct")
+    if routine == name or routines != [routine]:
+        fail(f"{where} must have the form <routine>_ct and document that routine")
+    return arch, routine
+
+
+def check_programs(expected, registrations, actual):
+    for module, name in sorted(expected.keys() ^ actual.keys()):
+        fail(f"{module}'s {name} differs between documented and compiled leakage axioms")
+    for (module, name), (arch, routine) in expected.items():
+        prog = actual[module, name]
+        registered = registrations.get((arch, routine))
+        if prog != registered:
+            fail(f"{module}'s {name} asserts leakage of {prog}, but vg-print registers {routine} with {registered or 'no Prog'}")
+    bindings = set(expected.values())
+    if len(bindings) != len(expected) or bindings != registrations.keys():
+        fail("each vg-print registration must have exactly one leakage axiom")
+
+
+def main():
+    if len(sys.argv) != 2:
+        sys.exit("usage: admin/vg-binding <vg-checkout>")
+    vg = pathlib.Path(sys.argv[1]).resolve()
+    importer = runpy.run_path(str(ROOT / "admin/import-vg"))
+    rev, roots = importer["REV"], importer["ROOTS"]
+
+    sorry = [
+        str(p.relative_to(vg))
+        for p in sorted((vg / "lean" / "VerifiedGarbage").rglob("*.lean"))
+        if re.search(r"\b(sorry|admit)\b|" + AXIOM.pattern, code_only(p.read_text()))
+    ]
+    if sorry:
+        fail(f"a sorry or an axiom in VG's {', '.join(sorry)}")
+
+    citations = citation_locations(vg)
+    expected_programs = {}
+    named = 0
+    for arch in ARCHS:
+        calls = vg_text(vg, arch)
+        contracts, internal = vg_contracts(vg, arch)
+        found = axioms(arch)
+        by_name = {(file, name): doc for name, file, doc in found}
+        covered = set()
+        for name, file, doc in found:
+            where = f"{ARCHS[arch]}/{file}'s {name}"
+            ticked = re.findall(r"`(vg_[a-z0-9_]+)`", doc)
+            # An axiom of the same file it names, as a variant of it, shares
+            # its links.
+            peers = [by_name[file, t] for t in ticked if (file, t) in by_name]
+            routines = sorted({t for t in ticked if (file, t) not in by_name})
+            if not routines:
+                fail(f"{where} names no VG routine in backticks")
+            linked = links(vg, rev, doc, where).union(*(links(vg, rev, d, where) for d in peers))
+            if file.endswith("Ct.lean"):
+                module = f"Rind.{ARCHS[arch]}.{pathlib.Path(file).stem}"
+                expected_programs[module, name] = leakage_binding(arch, name, routines, where)
+            for r in routines:
+                if r not in calls:
+                    fail(f"{where} names {r}, which VG's {arch} text lacks")
+                if r not in internal and not contracts.get(r):
+                    fail(f"{where} covers {r}, whose Rust in VG's {arch} crate names no `Contract:`, so no check of its contract would run")
+                for c in contracts.get(r, []):
+                    short = c.split(".")[-1]
+                    if short not in doc + "".join(peers):
+                        fail(f"{where} covers {r} without naming its contract {c}")
+                    if not any(short in read_lean(vg / path) for path, _ in linked):
+                        fail(f"{where} covers {r}, whose contract {c} is in none of the files it links")
+                check_citations(where, r, citations[arch].get(r), linked, internal=r in internal)
+            covered.update(routines)
+            named += len(routines)
+
+        mine = vendored(arch)
+        check_roots(arch, roots[arch], mine, covered)
+        if stale := citations[arch].keys() - covered:
+            fail(f"admin/vg-citations.toml lists {arch} routines without bindings: {', '.join(sorted(stale))}")
+        proven = reach(calls, covered)
+        for name in UNCOVERED[arch]:
+            if name not in mine:
+                fail(f"UNCOVERED lists {name}, which rind no longer vendors for {arch}")
+            if name in covered:
+                fail(f"UNCOVERED lists {name} for {arch}, which an axiom covers now; remove it")
+        uncovered = ((set(mine) & reach(calls, UNCOVERED[arch])) - proven) | UNCOVERED[arch].keys()
+        unbound = sorted(set(mine) - proven - uncovered)
+        if unbound:
+            fail(
+                f"rind runs {', '.join(unbound)} on {arch}, which no axiom of "
+                f"proofs/Rind/{ARCHS[arch]}/Vg*.lean covers and UNCOVERED does not list"
+            )
+        print(
+            f"admin/vg-binding: {arch}: {len(mine)} routines of rind's, {len((set(mine) & proven) - uncovered)} covered by the "
+            f"{len(covered)} axioms name, {len(uncovered)} listed uncovered"
+        )
+    print(f"admin/vg-binding: {named} routines named by axioms, at VG {rev[:12]}")
+    project = ROOT / "proofs/verified-garbage"
+    # `vg-print` imports VG's P-256 point tables, which Git ignores and
+    # `admin/import-vg-models --tables` writes.
+    subprocess.run([ROOT / "admin/import-vg-models", "--tables"], check=True)
+    # Build only the printer and the contract modules the leakage axioms import.
+    subprocess.run(
+        [
+            "lake", "build", "vg-print",
+            "+VerifiedGarbage.Spec.ChaCha20Poly1305.Contract",
+            "+VerifiedGarbage.Spec.MlKem.Contract",
+            "+VerifiedGarbage.Spec.MlKem.EncapsH",
+            "+VerifiedGarbage.Spec.Ecdh.P256",
+            "+VerifiedGarbage.Spec.EcKey.P256",
+        ],
+        cwd=project, check=True,
+    )
+    proofs = ROOT / "proofs"
+    files = sorted(f.relative_to(proofs) for arch in ARCHS.values() for f in (proofs / "Rind" / arch).glob("Vg*Ct.lean"))
+    check_programs(expected_programs, *compiled_bindings(proofs, files))
+    print(f"admin/vg-binding: {len(expected_programs)} compiled leakage axioms match vg-print registrations")
+
+
+if __name__ == "__main__":
+    main()

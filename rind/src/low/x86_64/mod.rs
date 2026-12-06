@@ -8,9 +8,13 @@ pub(crate) mod aes_ctr;
 pub(crate) mod aes_gcm;
 pub(crate) mod aes_gcm_avx;
 pub(crate) mod aes_gcm_vaes;
+pub(crate) mod aes_gcm_vg;
 #[path = "../generic/aes_nohw.rs"]
 pub(crate) mod aes_nohw;
 pub(crate) mod argon2;
+pub(crate) mod argon2_avx512;
+pub(crate) mod argon2_ssse3;
+pub(crate) mod avx_ifma;
 pub(crate) mod bignum_add;
 pub(crate) mod bignum_add_p25519;
 pub(crate) mod bignum_add_p256;
@@ -87,6 +91,7 @@ pub(crate) mod cpu;
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 pub(crate) mod ct_sde;
+pub(crate) mod curve25519_avx_ifma;
 pub(crate) mod curve25519_ifma;
 pub(crate) mod curve25519_x25519;
 pub(crate) mod curve25519_x25519_alt;
@@ -108,6 +113,7 @@ pub(crate) mod ghash;
 #[path = "../generic/ghash_nohw.rs"]
 pub(crate) mod ghash_nohw;
 pub(crate) mod ghash_ssse3_x86_64;
+pub(crate) mod hmac_vg;
 #[cfg(feature = "ml-dsa")]
 pub(crate) mod mldsa;
 #[cfg(feature = "ml-dsa")]
@@ -192,6 +198,7 @@ pub(crate) mod p521_jmixadd;
 pub(crate) mod p521_jmixadd_alt;
 pub(crate) mod p521_jscalarmul;
 pub(crate) mod p521_jscalarmul_alt;
+pub(crate) mod poly1305_sse2;
 pub(crate) mod rsa_ifma;
 pub(crate) mod rsa_vg;
 pub(crate) mod rsaz;
@@ -204,9 +211,13 @@ pub(crate) mod sha256_mux;
 pub(crate) mod sha256x8;
 pub(crate) mod sha3_keccak4_f1600_alt;
 pub(crate) mod sha3_keccak4_f1600_shim;
+#[cfg(feature = "slh-dsa")]
+pub(crate) mod sha3_keccak4x_avx2;
+pub(crate) mod sha3_keccak8_f1600;
 pub(crate) mod sha3_keccak_f1600;
 pub(crate) mod sha3_keccak_nof4_f1600;
 pub(crate) mod sha512;
 mod sha_tail;
 pub(crate) mod vg;
 pub(crate) mod vpaes_x86_64;
+pub(crate) mod word_recip;

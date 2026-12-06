@@ -35,10 +35,10 @@ theorem drop_setSlice_zero {α : Type} (l s : List α) (h : s.length ≤ l.lengt
 
 /-- A Montgomery product into `out` sets its words below `n`'s width, which
 `f` returns, and keeps the rest. -/
-theorem mont_into_post (out n : RsaInt) (back : Slice U64 → Std.Array U64 128#usize)
+theorem mont_into_post {N : Usize} (out n : low.posint.PosInt N) (back : Slice U64 → Std.Array U64 N)
     (hback : ∀ s' : Slice U64, (back s').val = out.words.val.setSlice! 0 s'.val)
-    (hk : n.used.val ≤ 128) (s3 : Slice U64) (hs3 : s3.length = n.used.val) :
-    lowWords ({ words := back s3, used := n.used } : RsaInt) n.used = s3.val ∧
+    (hk : n.used.val ≤ N.val) (s3 : Slice U64) (hs3 : s3.length = n.used.val) :
+    lowWords ({ words := back s3, used := n.used } : low.posint.PosInt N) n.used = s3.val ∧
       List.drop n.used.val (back s3).val = List.drop n.used.val out.words.val := by
   have hl : s3.val.length ≤ out.words.val.length := by simp [Slice.length] at hs3; simp; omega
   have hs3' : s3.val.length = n.used.val := hs3
@@ -46,8 +46,8 @@ theorem mont_into_post (out n : RsaInt) (back : Slice U64 → Std.Array U64 128#
   · simp only [lowWords, hback, ← hs3']; exact take_setSlice_zero _ _ hl
   · rw [hback, ← hs3']; exact drop_setSlice_zero _ _ hl
 
-theorem mont_sqr_into_spec (self out n : RsaInt) (n0 : U64) (hP : MontProducts n.used.val)
-    (hk : n.used.val ≤ 128)
+theorem mont_sqr_into_spec {N : Usize} (self out n : low.posint.PosInt N) (n0 : U64)
+    (hP : MontProducts n.used.val) (hk : n.used.val ≤ N.val)
     (hargs : MontArgs (lowWords self n.used) (lowWords self n.used) (lowWords n n.used) n0) :
     low.posint.PosInt.mont_sqr_into self out n n0 ⦃ r =>
       r.used = n.used ∧
@@ -66,8 +66,8 @@ theorem mont_sqr_into_spec (self out n : RsaInt) (n0 : U64) (hP : MontProducts n
     rw [h1]
     simpa [lowWords, s1_post, s2_post] using s3_post
 
-theorem mont_mul_into_spec (self v out n : RsaInt) (n0 : U64) (hP : MontProducts n.used.val)
-    (hk : n.used.val ≤ 128)
+theorem mont_mul_into_spec {N : Usize} (self v out n : low.posint.PosInt N) (n0 : U64)
+    (hP : MontProducts n.used.val) (hk : n.used.val ≤ N.val)
     (hargs : MontArgs (lowWords self n.used) (lowWords v n.used) (lowWords n n.used) n0) :
     low.posint.PosInt.mont_mul_into self v out n n0 ⦃ r =>
       r.used = n.used ∧
@@ -88,17 +88,19 @@ theorem mont_mul_into_spec (self v out n : RsaInt) (n0 : U64) (hP : MontProducts
 
 /-! ## Square-and-multiply, `public_op`'s loop -/
 
-theorem lowWords_length (p : RsaInt) {k : Nat} (hk : k ≤ 128) : (lowWords p k).length = k := by
+theorem lowWords_length {N : Usize} (p : low.posint.PosInt N) {k : Nat} (hk : k ≤ N.val) :
+    (lowWords p k).length = k := by
   simp [lowWords]; omega
 
 /-- A Montgomery product's arguments, from their values. -/
-theorem mont_args_of (x y n : RsaInt) (n0 : U64) (hk : n.used.val ≤ 128) (hk2 : 2 ≤ n.used.val)
+theorem mont_args_of {N : Usize} (x y n : low.posint.PosInt N) (n0 : U64) (hk : n.used.val ≤ N.val)
+    (hk2 : 2 ≤ n.used.val) (hk29 : n.used.val < 2 ^ 29)
     (hodd : wordsNat (lowWords n n.used) % 2 = 1)
     (hn0 : (wordsNat (lowWords n n.used) * n0.val + 1) % 2 ^ 64 = 0)
     (hx : wordsNat (lowWords x n.used) < wordsNat (lowWords n n.used))
     (hy : wordsNat (lowWords y n.used) < wordsNat (lowWords n n.used)) :
     MontArgs (lowWords x n.used) (lowWords y n.used) (lowWords n n.used) n0 := by
-  refine ⟨?_, ?_, ?_, hodd, hn0, hx, hy⟩ <;> simp only [lowWords_length _ hk] <;> omega
+  refine ⟨?_, ?_, ?_, ?_, hodd, hn0, hx, hy⟩ <;> simp only [lowWords_length _ hk] <;> omega
 
 /-- A Montgomery product's result, as a congruence. -/
 theorem mont_result_of {x y m r : List U64} (h : MontResult x y m r) :
@@ -170,7 +172,7 @@ local macro "exp_bit" sq:ident other:ident hu:ident hN:ident : tactic => `(tacti
     · rename_i hz
       have hj0 : j = 0 := by rw [UScalar.eq_equiv] at hz; simp at hz; omega
       simp only [bind_ok, Bool.false_eq_true, not_false_eq_true, not_true_eq_false, ↓reduceIte]
-      step with mont_mul_into_spec $sq c $other n n0 hP hk (mont_args_of $sq c n n0 hk hk2 hodd hn0 $hN hc)
+      step with mont_mul_into_spec $sq c $other n n0 hP hk (mont_args_of $sq c n n0 hk hk2 (by omega) hodd hn0 $hN hc)
         as ⟨r, hru, hrr, _⟩
       obtain ⟨hrN, hrv⟩ := mont_result_of hrr
       rw [hmlen] at hrv
@@ -187,7 +189,7 @@ local macro "exp_bit" sq:ident other:ident hu:ident hN:ident : tactic => `(tacti
     · rename_i hz
       have hj0 : j ≠ 0 := by rw [UScalar.eq_equiv] at hz; simp at hz; omega
       simp only [bind_ok, Bool.false_eq_true, not_false_eq_true, not_true_eq_false, ↓reduceIte]
-      step with mont_mul_into_spec $sq cm $other n n0 hP hk (mont_args_of $sq cm n n0 hk hk2 hodd hn0 $hN hcm)
+      step with mont_mul_into_spec $sq cm $other n n0 hP hk (mont_args_of $sq cm n n0 hk hk2 (by omega) hodd hn0 $hN hcm)
         as ⟨r, hru, hrr, _⟩
       obtain ⟨hrN, hrv⟩ := mont_result_of hrr
       rw [hmlen] at hrv
@@ -227,7 +229,7 @@ theorem public_op_loop_spec (n : RsaInt) (e n0 : U64) (c cm : RsaInt)
     (iter : core.iter.adapters.rev.Rev (core.ops.range.Range U32)) (hs : iter.iter.start.val = 0)
     (hend : iter.iter.end.val < 64) (a b : RsaInt) (in_a : Bool)
     (hinv : ExpInv n e.val (wordsNat (lowWords c n.used)) iter.iter.end.val a b in_a) :
-    mid.rsa_pub.RsaPublicKey.public_op_loop iter n e n0 c cm a b in_a ⦃ r =>
+    mid.rsa_pub.RsaPublicKey.public_op_loop iter e n0 c n cm a b in_a ⦃ r =>
       ExpInv n e.val (wordsNat (lowWords c n.used)) 0 r.1 r.2.1 r.2.2 ⦄ := by
   unfold mid.rsa_pub.RsaPublicKey.public_op_loop
   apply loop.spec_decr_nat (fun x => x.1.iter.end.val)
@@ -263,7 +265,7 @@ theorem public_op_loop_spec (n : RsaInt) (e n0 : U64) (c cm : RsaInt)
       · simp only [ExpInv, Bool.false_eq_true, ↓reduceIte, show j + 1 ≠ 0 by omega] at hinv
         obtain ⟨hbu, hbN, hbC⟩ := hinv
         simp only [Bool.false_eq_true, ↓reduceIte]
-        step with mont_sqr_into_spec b1 a1 n n0 hP hk (mont_args_of b1 b1 n n0 hk hk2 hodd hn0 hbN hbN)
+        step with mont_sqr_into_spec b1 a1 n n0 hP hk (mont_args_of b1 b1 n n0 hk hk2 (by omega) hodd hn0 hbN hbN)
           as ⟨a2, ha2u, ha2r, _⟩
         obtain ⟨ha2N, ha2v⟩ := mont_result_of ha2r
         rw [hmlen] at ha2v
@@ -272,7 +274,7 @@ theorem public_op_loop_spec (n : RsaInt) (e n0 : U64) (c cm : RsaInt)
       · simp only [ExpInv, ↓reduceIte, show j + 1 ≠ 0 by omega] at hinv
         obtain ⟨hau, haN, haC⟩ := hinv
         simp only [↓reduceIte]
-        step with mont_sqr_into_spec a1 b1 n n0 hP hk (mont_args_of a1 a1 n n0 hk hk2 hodd hn0 haN haN)
+        step with mont_sqr_into_spec a1 b1 n n0 hP hk (mont_args_of a1 a1 n n0 hk hk2 (by omega) hodd hn0 haN haN)
           as ⟨b2, hb2u, hb2r, _⟩
         obtain ⟨hb2N, hb2v⟩ := mont_result_of hb2r
         rw [hmlen] at hb2v
@@ -282,7 +284,7 @@ theorem public_op_loop_spec (n : RsaInt) (e n0 : U64) (c cm : RsaInt)
 
 /-! ## `public_op` -/
 
-theorem less_than_spec (x y : RsaInt) (hx : x.used.val ≤ 128) (hy : y.used.val ≤ 128) :
+theorem less_than_spec {N : Usize} (x y : low.posint.PosInt N) (hx : x.used.val ≤ N.val) (hy : y.used.val ≤ N.val) :
     low.posint.PosInt.less_than x y ⦃ b =>
       b = decide (wordsNat (lowWords x x.used) < wordsNat (lowWords y y.used)) ⦄ := by
   unfold low.posint.PosInt.less_than low.posint.PosInt.as_words
@@ -313,7 +315,8 @@ theorem ilog2_spec (x : U64) (hx : x.val ≠ 0) :
   show (BitVec.ofNat 32 x.val.log2).toNat = _
   rw [BitVec.toNat_ofNat]; omega
 
-theorem mont_neg_inverse_spec (n : RsaInt) (hk : 1 ≤ n.used.val) (hk' : n.used.val ≤ 128)
+theorem mont_neg_inverse_spec {N : Usize} (n : low.posint.PosInt N) (hk : 1 ≤ n.used.val)
+    (hk' : n.used.val ≤ N.val)
     (hodd : wordsNat (lowWords n n.used) % 2 = 1) :
     low.posint.PosInt.mont_neg_inverse n ⦃ r =>
       (wordsNat (lowWords n n.used) * r.val + 1) % 2 ^ 64 = 0 ⦄ := by
@@ -338,16 +341,132 @@ theorem mont_neg_inverse_spec (n : RsaInt) (hk : 1 ≤ n.used.val) (hk' : n.used
   rw [hslen, hs2, wordsNat_cons, wordsNat_nil, hs1, ← hN] at h
   simpa [Nat.add_mod, Nat.mul_mod] using h
 
+/-- The words `RsaPublicKey::words` gives each of a key's two numbers, from
+its bit length. -/
+def mid.rsa_pub.RsaPublicKey.wU (key : mid.rsa_pub.RsaPublicKey) : Usize :=
+  UScalar.ofNatCore ((key.bits.val + 63) / 64) (by
+    have := key.bits.hBounds
+    generalize (2 : Nat) ^ UScalarTy.Usize.numBits = M at this ⊢
+    omega)
+
+/-- The `PosInt` `PosInt::from_words` makes of the `wU` words at word `i` of
+a key's block. -/
+def mid.rsa_pub.RsaPublicKey.blockInt (key : mid.rsa_pub.RsaPublicKey) (i : Nat) : RsaInt :=
+  { words := Array.make 128#usize ((List.replicate 128 0#u64).setSlice! 0 ((key.pre.val.drop i).take key.wU.val))
+      (by simp),
+    used := key.wU }
+
+/-- The modulus, which a key's block holds first and `RsaPublicKey::modulus`
+copies out. -/
+abbrev mid.rsa_pub.RsaPublicKey.nInt (key : mid.rsa_pub.RsaPublicKey) : RsaInt := key.blockInt 0
+
+/-- `R^2 mod n`, which a key's block holds after `n` and
+`RsaPublicKey::montifier` copies out. -/
+abbrev mid.rsa_pub.RsaPublicKey.mInt (key : mid.rsa_pub.RsaPublicKey) : RsaInt := key.blockInt key.wU.val
+
 /-- What `RsaPublicKey::new` establishes about a key: the modulus `n` of
-`k` words is odd, `n0` is `-n⁻¹ mod 2^64`, the montifier is `R² mod n` for
-`R = 2^(64k)`, the exponent is odd and above one, and the modulus has 1024
-to 8192 bits, its top word nonzero. -/
+`k` words is odd, `n0` is `-n⁻¹ mod 2^64`, the next `k` words of the block
+are `R² mod n` for `R = 2^(64k)`, the exponent is odd and above one, and the
+modulus has 1017 to 8192 bits, its top word nonzero, which `bits` holds. -/
 def PubKeyInv (key : mid.rsa_pub.RsaPublicKey) : Prop :=
-  let k := key.n.used.val
-  let N := wordsNat (lowWords key.n k)
+  let k := key.nInt.used.val
+  let N := wordsNat (lowWords key.nInt k)
   2 ≤ k ∧ k ≤ 128 ∧ N % 2 = 1 ∧ (N * key.n0.val + 1) % 2 ^ 64 = 0 ∧
-    wordsNat (lowWords key.montifier k) = 2 ^ (128 * k) % N ∧ key.e.val % 2 = 1 ∧ 3 ≤ key.e.val ∧
-    1024 ≤ N.size ∧ N.size ≤ 8192 ∧ 2 ^ (64 * (k - 1)) ≤ N
+    wordsNat (lowWords key.mInt k) = 2 ^ (128 * k) % N ∧ key.e.val % 2 = 1 ∧ 3 ≤ key.e.val ∧
+    1017 ≤ N.size ∧ N.size ≤ 8192 ∧ 2 ^ (64 * (k - 1)) ≤ N ∧ key.bits.val = N.size
+
+theorem wU_val (key : mid.rsa_pub.RsaPublicKey) : key.wU.val = (key.bits.val + 63) / 64 := by
+  simp [mid.rsa_pub.RsaPublicKey.wU, UScalar.ofNatCore_val_eq]
+
+theorem blockInt_used (key : mid.rsa_pub.RsaPublicKey) (i : Nat) : (key.blockInt i).used = key.wU := rfl
+
+/-- The words a key's block holds at word `i`, below its width. -/
+theorem lowWords_blockInt (key : mid.rsa_pub.RsaPublicKey) (i : Nat) (hk : key.wU.val ≤ 128)
+    (hi : i + key.wU.val ≤ 256) :
+    lowWords (key.blockInt i) key.wU.val = (key.pre.val.drop i).take key.wU.val := by
+  have hL : ((key.pre.val.drop i).take key.wU.val).length = key.wU.val := by
+    simp only [List.length_take, List.length_drop, Array.length_eq key.pre]
+    have : (256#usize).val = 256 := rfl
+    omega
+  have := take_setSlice_zero (List.replicate 128 0#u64) ((key.pre.val.drop i).take key.wU.val)
+    (by simp only [List.length_replicate]; omega)
+  rw [hL] at this
+  simpa only [lowWords, mid.rsa_pub.RsaPublicKey.blockInt, Array.make_val] using this
+
+/-- `usize::div_ceil` by a nonzero divisor. -/
+theorem div_ceil_spec (a b : Usize) (hb : 0 < b.val) :
+    core.num.Usize.div_ceil a b ⦃ r => r.val = (a.val + b.val - 1) / b.val ⦄ := by
+  unfold core.num.Usize.div_ceil
+  simp [show ¬ b.val = 0 by omega, WP.spec_ok, UScalar.ofNatCore_val_eq]
+
+theorem key_words_spec (key : mid.rsa_pub.RsaPublicKey) :
+    mid.rsa_pub.RsaPublicKey.words key ⦃ r => r = key.wU ⦄ := by
+  unfold mid.rsa_pub.RsaPublicKey.words
+  step with div_ceil_spec key.bits 64#usize (by decide) as ⟨r, hr⟩
+  rw [UScalar.eq_equiv, hr, wU_val]
+  rfl
+
+/-- `from_words` copies `w ≤ 128` words read from a key's block at word `i`
+out as `blockInt i`. -/
+theorem from_words_block_spec (key : mid.rsa_pub.RsaPublicKey) (i : Nat) (src : Slice U64)
+    (hs : src.val = (key.pre.val.drop i).take key.wU.val) (hk : key.wU.val ≤ 128)
+    (hi : i + key.wU.val ≤ 256) :
+    low.posint.PosInt.from_words 128#usize src ⦃ r => r = .Ok (key.blockInt i) ⦄ := by
+  have hsl : src.length = key.wU.val := by
+    have := lowWords_blockInt key i hk hi
+    rw [Slice.length, hs, ← this, lowWords_length _ (by exact hk)]
+  have hlen : src.len = key.wU := by rw [UScalar.eq_equiv, Slice.len_val]; exact hsl
+  unfold low.posint.PosInt.from_words low.posint.PosInt.zero
+  step*
+  simp only [core.result.Result.Ok.injEq, mid.rsa_pub.RsaPublicKey.blockInt, hlen,
+    low.posint.PosInt.mk.injEq, and_true]
+  apply Aeneas.Std.Array.ext
+  rw [s_post2, s1_post, Array.repeat_val, Array.make_val, ← hs]
+  all_goals rfl
+
+/-- `n_words` reads the key's modulus words. -/
+theorem n_words_spec (key : mid.rsa_pub.RsaPublicKey) (hk : key.wU.val ≤ 128) :
+    mid.rsa_pub.RsaPublicKey.n_words key ⦃ s => s.val = lowWords key.nInt key.nInt.used ⦄ := by
+  have h := lowWords_blockInt key 0 hk (by omega)
+  unfold mid.rsa_pub.RsaPublicKey.n_words
+  step with key_words_spec key as ⟨w, hw⟩
+  subst hw
+  step*
+  rw [s_post]
+  refine Eq.trans ?_ h.symm
+  simp [List.slice]
+
+/-- `montifier_words` reads the key's `R² mod n` words. -/
+theorem montifier_words_spec (key : mid.rsa_pub.RsaPublicKey) (hk : key.wU.val ≤ 128) :
+    mid.rsa_pub.RsaPublicKey.montifier_words key ⦃ s => s.val = lowWords key.mInt key.nInt.used ⦄ := by
+  have h := lowWords_blockInt key key.wU.val hk (by omega)
+  unfold mid.rsa_pub.RsaPublicKey.montifier_words
+  step with key_words_spec key as ⟨w, hw⟩
+  subst hw
+  step*
+  rw [s_post, i_post]
+  refine Eq.trans ?_ h.symm
+  simp [List.slice, two_mul]
+
+/-- `modulus` copies out the key's modulus. -/
+theorem key_modulus_spec (key : mid.rsa_pub.RsaPublicKey) (hk : key.wU.val ≤ 128) :
+    mid.rsa_pub.RsaPublicKey.modulus key ⦃ r => r = key.nInt ⦄ := by
+  unfold mid.rsa_pub.RsaPublicKey.modulus
+  step with n_words_spec key hk as ⟨s, hs⟩
+  step with from_words_block_spec key 0 s (hs.trans (lowWords_blockInt key 0 hk (by omega))) hk (by omega)
+    as ⟨r, hr⟩
+  subst hr
+  simp [core.result.Result.unwrap, WP.spec_ok]
+
+/-- `montifier` copies out the key's `R² mod n`. -/
+theorem key_montifier_spec (key : mid.rsa_pub.RsaPublicKey) (hk : key.wU.val ≤ 128) :
+    mid.rsa_pub.RsaPublicKey.montifier key ⦃ r => r = key.mInt ⦄ := by
+  unfold mid.rsa_pub.RsaPublicKey.montifier
+  step with montifier_words_spec key hk as ⟨s, hs⟩
+  step with from_words_block_spec key key.wU.val s (hs.trans (lowWords_blockInt key key.wU.val hk (by omega)))
+    hk (by omega) as ⟨r, hr⟩
+  subst hr
+  simp [core.result.Result.unwrap, WP.spec_ok]
 
 theorem div_pow_log2 (e : Nat) (he : e ≠ 0) : e / 2 ^ e.log2 = 1 := by
   apply Nat.div_eq_of_lt_le

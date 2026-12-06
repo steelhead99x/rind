@@ -1,0 +1,118 @@
+#!/usr/bin/env python3
+"""Require fresh prebuilt release versions when Cargo.lock changes.
+
+Usage: python3 admin/prebuilt-deps BASE
+"""
+
+import re
+import subprocess
+import sys
+import tempfile
+import tomllib
+from pathlib import Path
+
+PACKAGES = ("rind-python", "rind-openssl", "rind-dart")
+STABLE_VERSION = r"[0-9]+\.[0-9]+\.[0-9]+"
+
+
+def dependency_tree(root, package):
+    # Resolve each package with its own production features. Include build
+    # dependencies and all targets, since these artifacts ship beyond the host.
+    tree = subprocess.check_output(
+        [
+            "cargo", "tree", "--locked", "--package", package, "--target", "all",
+            "--edges", "normal,build", "--prefix", "depth", "--charset", "ascii",
+            "--color", "never", "--format", " {p} [{f}]",
+        ],
+        cwd=root,
+        text=True,
+    )
+    # Path crates move between the two checkouts. Workspace version bumps
+    # also rewrite Cargo.lock without changing any third-party resolution.
+    return re.sub(r" v\S+ \(" + re.escape(f"{root}/"), " (./", tree)
+
+
+def manifest_version(root, package):
+    with (root / package / "Cargo.toml").open("rb") as file:
+        return tomllib.load(file)["package"]["version"]
+
+
+def version_number(version):
+    return tuple(map(int, version.split(".")))
+
+
+def release_floor(root, previous, package):
+    prefix = f"{package}-v"
+    tags = subprocess.check_output(
+        ["git", "tag", "--list", f"{prefix}*"], cwd=root, text=True
+    )
+    versions = re.findall(rf"^{prefix}({STABLE_VERSION})$", tags, re.MULTILINE)
+    changelog = previous / package / "CHANGELOG.md"
+    if package != "rind-dart" and changelog.is_file():
+        # A merged release-plz PR has cut its release even while the publish
+        # job still waits for proofs and has not created the tag.
+        versions.extend(
+            re.findall(rf"^## \[({STABLE_VERSION})\]", changelog.read_text(), re.MULTILINE)
+        )
+    return max(map(version_number, versions), default=None)
+
+
+def check(base):
+    root = Path(subprocess.check_output(["git", "rev-parse", "--show-toplevel"], text=True).strip())
+    previous_lock = subprocess.check_output(["git", "show", f"{base}:Cargo.lock"], cwd=root)
+    if previous_lock == (root / "Cargo.lock").read_bytes():
+        return 0
+
+    scratch = root / ".tmp"
+    scratch.mkdir(exist_ok=True)
+    status = 0
+    with tempfile.TemporaryDirectory(prefix="prebuilt-deps-", dir=scratch) as directory:
+        previous = Path(directory)
+        with subprocess.Popen(["git", "archive", base], cwd=root, stdout=subprocess.PIPE) as archive:
+            subprocess.run(["tar", "-xf", "-", "-C", directory], stdin=archive.stdout, check=True)
+            if archive.wait():
+                raise subprocess.CalledProcessError(archive.returncode, archive.args)
+
+        for package in PACKAGES:
+            if dependency_tree(previous, package) == dependency_tree(root, package):
+                continue
+            released = release_floor(root, previous, package)
+            new = manifest_version(root, package)
+            if not re.fullmatch(STABLE_VERSION, new) or (
+                released is not None and version_number(new) <= released
+            ):
+                needed = "a stable version"
+                if released is not None:
+                    needed += " above " + ".".join(map(str, released))
+                print(
+                    f"{package}: resolved dependencies changed. Set {package}/Cargo.toml "
+                    f"to {needed}. Use the larger version from an open release PR if one "
+                    "is planned. For a dependency fix alone with no release planned, "
+                    "use the next patch version. See CONTRIBUTING.md#releases. "
+                    "Run cargo update --workspace.",
+                    file=sys.stderr,
+                )
+                status = 1
+            if package == "rind-dart":
+                dart_version = subprocess.check_output(
+                    ["yq", "-er", ".version", "rind-dart/pubspec.yaml"], cwd=root, text=True
+                ).strip()
+                if new != dart_version:
+                    print(
+                        f"{package}: set rind-dart/pubspec.yaml to the same new version as Cargo.toml.",
+                        file=sys.stderr,
+                    )
+                    status = 1
+    return status
+
+
+if __name__ == "__main__":
+    if len(sys.argv) != 2:
+        sys.exit("usage: admin/prebuilt-deps BASE")
+    try:
+        base = subprocess.check_output(
+            ["git", "rev-parse", "--verify", f"{sys.argv[1]}^{{commit}}"], text=True
+        ).strip()
+        sys.exit(check(base))
+    except subprocess.CalledProcessError as error:
+        sys.exit(f"prebuilt dependencies: {error}")

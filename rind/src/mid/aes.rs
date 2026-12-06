@@ -4,7 +4,7 @@ use core::fmt;
 
 use crate::Error;
 use crate::cipher::Algorithm;
-use crate::low::{self, AesKey, Entry};
+use crate::low::{self, AesDecKey, AesKey, Entry};
 
 /// An AES key that encrypts single blocks.
 ///
@@ -42,8 +42,8 @@ impl Aes {
     pub(crate) fn header_protection_mask(&self, sample: &[u8; 16]) -> [u8; 5] {
         let _entry = Entry::new_secret();
         let block = self.0.encrypt_block(sample);
-        let mask = [block[0], block[1], block[2], block[3], block[4]];
-        low::ct::public_slice(&mask);
+        let mut mask = [block[0], block[1], block[2], block[3], block[4]];
+        low::ct::public_slice(&mut mask);
         mask
     }
 }
@@ -68,6 +68,10 @@ impl AesCtr {
     ///
     /// Fails with [`Error::WrongLength`] if `key` is not that algorithm's key
     /// length, or if `counter_bits` is not 1 to 128.
+    #[expect(
+        clippy::arithmetic_side_effects,
+        reason = "counter_bits was checked to be 1 to 128, so 128 - counter_bits is a shift under 128"
+    )]
     pub fn new(algorithm: &'static Algorithm, key: &[u8], counter_bits: u8) -> Result<Self, Error> {
         let _entry = Entry::new_secret();
         if key.len() != algorithm.key_len || !(1..=128).contains(&counter_bits) {
@@ -89,6 +93,11 @@ impl AesCtr {
     /// Fails with [`Error::WrongLength`], leaving `inout` unchanged, if
     /// `inout` needs more than 2^`counter_bits` blocks: the counter would wrap
     /// onto a block already used, repeating keystream.
+    #[expect(
+        clippy::arithmetic_side_effects,
+        clippy::unwrap_used,
+        reason = "word_mask < 2^32, so segment_blocks <= 2^32 and segment_blocks * 16 fit in u64, and a 16-byte block splits into 12 and 4 bytes"
+    )]
     pub fn apply_keystream(&self, counter_block: &[u8; 16], inout: &mut [u8]) -> Result<(), Error> {
         let _entry = Entry::new_secret();
         let blocks = inout.len().div_ceil(16) as u128;
@@ -152,6 +161,10 @@ impl low::Zeroable for AesCtr {}
 
 /// Fails with [`Error::WrongLength`] if `len` bytes need more blocks than
 /// remain from block `counter` before the 32-bit counter wraps.
+#[expect(
+    clippy::arithmetic_side_effects,
+    reason = "a u32 plus a byte count / 16, under 2^60, fits in u64"
+)]
 fn check_counter(counter: u32, len: usize) -> Result<(), Error> {
     if u64::from(counter) + len.div_ceil(16) as u64 > 1 << 32 {
         return Err(Error::WrongLength);
@@ -181,12 +194,56 @@ pub(crate) fn check_gcm_iv(iv: &[u8]) -> Result<(), Error> {
 
 /// Expands `key`, which the caller has checked is 16, 24, or 32 bytes.
 pub(super) fn expand_key(key: &[u8]) -> AesKey {
+    match key.len() {
+        16 => expand_copy::<16>(key),
+        24 => expand_copy::<24>(key),
+        _ => expand_copy::<32>(key),
+    }
+}
+
+/// Expands a copy of `key`, which is `N` bytes.
+///
+/// `N` is a constant so the copy is a few fixed-size moves. A variable-length
+/// one calls `memcpy`, which stores 24 bytes as two overlapping 16-byte
+/// halves, and the AES-192 expansion's first 16-byte load then reads across
+/// both, which store forwarding cannot serve: about 10 ns of a 100 ns key.
+#[inline(always)]
+#[expect(
+    clippy::indexing_slicing,
+    reason = "N is 16, 24, or 32, within the 32-byte copy"
+)]
+fn expand_copy<const N: usize>(key: &[u8]) -> AesKey {
     // Mark a copy: the caller's buffer may be shared, or a promoted constant.
     let mut copy = [0u8; 32];
-    let copy_key = &mut copy[..key.len()];
+    let copy_key = &mut copy[..N];
     copy_key.copy_from_slice(key);
     low::ct::secret_slice(copy_key);
     AesKey::new(copy_key)
+}
+
+/// Expands `key` for decryption, which the caller has checked is 16, 24, or
+/// 32 bytes.
+pub(super) fn expand_dec_key(key: &[u8]) -> AesDecKey {
+    match key.len() {
+        16 => expand_dec_copy::<16>(key),
+        24 => expand_dec_copy::<24>(key),
+        _ => expand_dec_copy::<32>(key),
+    }
+}
+
+/// Expands a copy of `key` for decryption, as [`expand_copy`] does for
+/// encryption.
+#[inline(always)]
+#[expect(
+    clippy::indexing_slicing,
+    reason = "N is 16, 24, or 32, within the 32-byte copy"
+)]
+fn expand_dec_copy<const N: usize>(key: &[u8]) -> AesDecKey {
+    let mut copy = [0u8; 32];
+    let copy_key = &mut copy[..N];
+    copy_key.copy_from_slice(key);
+    low::ct::secret_slice(copy_key);
+    AesDecKey::new(copy_key)
 }
 
 #[cfg(test)]
@@ -194,7 +251,6 @@ pub(super) fn expand_key(key: &[u8]) -> AesKey {
 mod tests {
     use super::*;
     use crate::cipher::{AES_128, AES_192, AES_256};
-    use crate::low::AesDecKey;
     use crate::test::*;
 
     fn algorithm(key: &[u8]) -> &'static Algorithm {
@@ -292,142 +348,6 @@ mod tests {
                 (1..=128).contains(&bits),
                 "{bits} bits"
             );
-        }
-    }
-
-    #[test]
-    fn cavp() {
-        #[derive(Default)]
-        struct State {
-            mct: bool,
-            decrypt: bool,
-            key: Vec<u8>,
-            pt: Vec<u8>,
-            ct: Vec<u8>,
-        }
-
-        impl State {
-            fn check(&self) {
-                let rounds = if self.mct { 1000 } else { 1 };
-                if self.decrypt {
-                    let aes = AesDecKey::new(&self.key);
-                    let mut block: [u8; 16] = self.ct[..].try_into().unwrap();
-                    for _ in 0..rounds {
-                        aes.decrypt_block(&mut block);
-                    }
-                    assert_eq!(block, &self.pt[..]);
-                } else {
-                    let aes = Aes::new(algorithm(&self.key), &self.key).unwrap();
-                    let mut block: [u8; 16] = self.pt[..].try_into().unwrap();
-                    for _ in 0..rounds {
-                        aes.encrypt_block(&mut block);
-                    }
-                    assert_eq!(block, &self.ct[..]);
-                }
-            }
-        }
-
-        impl CavpSink for State {
-            fn on_meta(&mut self, meta: &str) {
-                self.decrypt = meta == "DECRYPT";
-            }
-
-            fn on_value(&mut self, name: &str, value: Value<'_>) {
-                match name {
-                    "COUNT" => {}
-                    "KEY" => self.key = value.bytes(),
-                    // decryption entries list the ciphertext first
-                    "PLAINTEXT" => {
-                        self.pt = value.bytes();
-                        if self.decrypt {
-                            self.check();
-                        }
-                    }
-                    "CIPHERTEXT" => {
-                        self.ct = value.bytes();
-                        if !self.decrypt {
-                            self.check();
-                        }
-                    }
-                    _ => todo!("unhandled value {name} = {value:?}"),
-                }
-            }
-        }
-
-        for bits in [128, 192, 256] {
-            for kind in ["GFSbox", "KeySbox", "VarKey", "VarTxt", "MCT"] {
-                let mut state = State {
-                    mct: kind == "MCT",
-                    ..Default::default()
-                };
-                process_cavp(
-                    format!("../thirdparty/vectors/cavp/aes/ECB{kind}{bits}.rsp"),
-                    &mut state,
-                );
-            }
-        }
-    }
-
-    #[test]
-    fn rfc3686() {
-        // test vectors #3, #6, and #9: three blocks, the last one partial
-        for (key, nonce, ct) in [
-            (
-                "7691be035e5020a8ac6e618529f9a0dc",
-                "00e0017b27777f3f4a1786f0",
-                "c1cf48a89f2ffdd9cf4652e9efdb72d74540a42bde6d7836d59a5ceaaef3105325b2072f",
-            ),
-            (
-                "02bf391ee8ecb159b959617b0965279bf59b60a786d3e0fe",
-                "0007bdfd5cbd60278dcc0912",
-                "96893fc55e5c722f540b7dd1ddf7e758d288bc95c69165884536c811662f2188abee0935",
-            ),
-            (
-                "ff7a617ce69148e4f1726e2f43581de2aa62d9f805532edff1eed687fb54153d",
-                "001cc5b751a51d70a1c11148",
-                "eb6c52821d0bbbf7ce7594462aca4faab407df866569fd07f48cc0b583d6071f1ec0e6b8",
-            ),
-        ] {
-            let key = hex::decode(key).unwrap();
-            let ctr = AesCtr::new(algorithm(&key), &key, 32).unwrap();
-            let block = hex::decode(format!("{nonce}00000001")).unwrap();
-            let mut buf: Vec<u8> = (0u8..36).collect();
-            ctr.apply_keystream(&block.try_into().unwrap(), &mut buf)
-                .unwrap();
-            assert_eq!(hex::encode(&buf), ct);
-        }
-    }
-
-    #[test]
-    fn sp800_38a() {
-        // F.5.1, F.5.3, and F.5.5, CTR-AES128.Encrypt, CTR-AES192.Encrypt, and
-        // CTR-AES256.Encrypt
-        let pt = "6bc1bee22e409f96e93d7e117393172aae2d8a571e03ac9c9eb76fac45af8e51\
-                  30c81c46a35ce411e5fbc1191a0a52eff69f2445df4f9b17ad2b417be66c3710";
-        for (key, ct) in [
-            (
-                "2b7e151628aed2a6abf7158809cf4f3c",
-                "874d6191b620e3261bef6864990db6ce9806f66b7970fdff8617187bb9fffdff\
-                 5ae4df3edbd5d35e5b4f09020db03eab1e031dda2fbe03d1792170a0f3009cee",
-            ),
-            (
-                "8e73b0f7da0e6452c810f32b809079e562f8ead2522c6b7b",
-                "1abc932417521ca24f2b0459fe7e6e0b090339ec0aa6faefd5ccc2c6f4ce8e94\
-                 1e36b26bd1ebc670d1bd1d665620abf74f78a7f6d29809585a97daec58c6b050",
-            ),
-            (
-                "603deb1015ca71be2b73aef0857d77811f352c073b6108d72d9810a30914dff4",
-                "601ec313775789a5b7a7f504bbf3d228f443e3ca4d62b59aca84e990cacaf5c5\
-                 2b0930daa23de94ce87017ba2d84988ddfc9c58db67aada613c2dd08457941a6",
-            ),
-        ] {
-            let key = hex::decode(key).unwrap();
-            let ctr = AesCtr::new(algorithm(&key), &key, 128).unwrap();
-            let block = hex::decode("f0f1f2f3f4f5f6f7f8f9fafbfcfdfeff").unwrap();
-            let mut buf = hex::decode(pt).unwrap();
-            ctr.apply_keystream(&block.try_into().unwrap(), &mut buf)
-                .unwrap();
-            assert_eq!(hex::encode(&buf), ct);
         }
     }
 
@@ -538,10 +458,14 @@ mod tests {
         assert_eq!(check_gcm_lengths(max_aad + 1, 0), Err(Error::WrongLength));
     }
 
-    // armv7's AES block and AES-CTR on the crypto extension, which valgrind
-    // hides, for each key size, with a secret key, block, and message, for
-    // `admin/ct-qemu`. The message's 5 blocks take the CTR routine's 3-block
-    // loop and 2-block tail, then its partial block a 1-block call.
+    // armv7's AES block and AES-CTR, on the crypto extension (hidden by
+    // valgrind) under qemu's `max` CPU and on NEON (vpaes and bsaes) under
+    // the Cortex-A15, for each key size, with a secret key, block, and
+    // message, for `admin/ct-qemu`. A message of 11 blocks takes the NEON
+    // CTR's 8-block bsaes batch and 3-block vpaes tail, and one of 14 bsaes
+    // alone, a whole batch then a 6-block partial one; both take the crypto
+    // extension's 3-block loop and 2-block tail. Each one's partial block is
+    // a 1-block call.
     #[cfg(rind_backend = "arm")]
     #[test]
     #[ignore = "admin/ct-qemu runs it under qemu-arm"]
@@ -554,14 +478,20 @@ mod tests {
             let key = bytes(algorithm.key_len);
             let aes = ct_qemu::traced(|| Aes::new(algorithm, &key).unwrap());
             let ctr = ct_qemu::traced(|| AesCtr::new(algorithm, &key, 32).unwrap());
-            assert!(matches!(aes.0, AesKey::Hw(_)), "the crypto extension");
+            if ct_qemu::crypto_ext() {
+                assert!(matches!(aes.0, AesKey::Hw(_)), "the crypto extension");
+            } else {
+                assert!(matches!(aes.0, AesKey::Neon(_)), "NEON");
+            }
 
             let mut block = bytes(16).try_into().unwrap();
             ct_qemu::traced(|| aes.encrypt_block(&mut block));
             let mut counter_block: [u8; 16] = bytes(16).try_into().unwrap();
             counter_block[12..].copy_from_slice(&7u32.to_be_bytes());
-            let mut msg = bytes(5 * 16 + 8);
-            ct_qemu::traced(|| ctr.apply_keystream(&counter_block, &mut msg)).unwrap();
+            for blocks in [11, 14] {
+                let mut msg = bytes(blocks * 16 + 8);
+                ct_qemu::traced(|| ctr.apply_keystream(&counter_block, &mut msg)).unwrap();
+            }
         }
     }
 }

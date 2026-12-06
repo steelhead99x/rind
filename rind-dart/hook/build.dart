@@ -54,20 +54,32 @@ Future<Uri> _download(
   final manifest = File.fromUri(
     input.packageRoot.resolve('hook/prebuilt.json'),
   );
-  if (!manifest.existsSync()) {
-    throw UnsupportedError(
-      'only a released rind pins prebuilt libraries; build this one from '
-      'source by setting hooks.user_defines.rind.build_from_source to true in '
-      'your pubspec.yaml',
-    );
-  }
-  output.dependencies.add(manifest.uri);
-  final pin = (jsonDecode(manifest.readAsStringSync()) as Map)[target];
+  final hasManifest = manifest.existsSync();
+  final pin = hasManifest
+      ? (jsonDecode(manifest.readAsStringSync()) as Map)[target]
+      : null;
   if (pin is! Map) {
+    const sourceBuild =
+        'set hooks.user_defines.rind.build_from_source to '
+        'true in your pubspec.yaml';
+    if (target == 'x86_64-apple-darwin') {
+      throw UnsupportedError(
+        'rind no longer ships prebuilt libraries for x86_64 macOS. '
+        'To build from source, $sourceBuild and run '
+        '`rustup target add $target`.',
+      );
+    }
+    if (!hasManifest) {
+      throw UnsupportedError(
+        'only a released rind pins prebuilt libraries. '
+        'To build from source, $sourceBuild',
+      );
+    }
     throw UnsupportedError(
       'this rind release pins no prebuilt library for $target',
     );
   }
+  output.dependencies.add(manifest.uri);
   final sha256 = pin['sha256'] as String;
   final library = input.outputDirectoryShared.resolve(
     'prebuilt/$sha256/${input.config.code.targetOS.dylibFileName('rind_dart')}',
@@ -137,10 +149,18 @@ Future<Uri> _buildFromSource(
 ) async {
   final code = input.config.code;
   final manifest = input.packageRoot.resolve('Cargo.toml');
-  final targetDir = input.outputDirectoryShared.resolve('target/');
+  // The `cargo_target_dir` user-define shares one cargo target directory
+  // between builds whose hook output folders differ, so the later ones
+  // rebuild nothing; cargo locks it against concurrent builds.
+  final sharedTargetDir = input.userDefines.path('cargo_target_dir');
+  var targetDir = sharedTargetDir == null
+      ? input.outputDirectoryShared.resolve('target/')
+      : Directory.fromUri(sharedTargetDir).uri;
   final env = <String, String>{};
   final linkArgs = <String>[];
 
+  // Cargo publishes one release library per triple in each target directory.
+  // Keep builds with different deployment settings from racing on that file.
   switch (code.targetOS) {
     case OS.android:
       // The NDK's clang links, for the app's minimum API level.
@@ -150,18 +170,28 @@ Future<Uri> _buildFromSource(
       }
       final api = code.android.targetNdkApi;
       final clangTarget = target.replaceFirst('armv7-', 'armv7a-');
+      final linker = clang.toFilePath();
+      final ndk = crypto.sha256
+          .convert(utf8.encode(linker))
+          .toString()
+          .substring(0, 16);
+      targetDir = targetDir.resolve('android-$api-$ndk/');
       linkArgs
-        ..add('-Clinker=${clang.toFilePath()}')
+        ..add('-Clinker=$linker')
         ..add('-Clink-arg=--target=$clangTarget$api')
         // Android 15 devices may use 16 KB pages, which Google Play
         // requires apps to support.
         ..add('-Clink-arg=-Wl,-z,max-page-size=16384');
-    case OS.iOS:
-      final version = code.iOS.deploymentVersion;
-      env['IPHONEOS_DEPLOYMENT_TARGET'] = '${version.major}.${version.minor}';
-    case OS.macOS:
-      final version = code.macOS.deploymentVersion;
-      env['MACOSX_DEPLOYMENT_TARGET'] = '${version.major}.${version.minor}';
+    case OS.iOS || OS.macOS:
+      final ios = code.targetOS == OS.iOS;
+      final version = ios
+          ? code.iOS.deploymentVersion
+          : code.macOS.deploymentVersion;
+      final deployment = '${version.major}.${version.minor}.${version.patch}';
+      env[ios ? 'IPHONEOS_DEPLOYMENT_TARGET' : 'MACOSX_DEPLOYMENT_TARGET'] =
+          deployment;
+      // Cargo can reuse Apple artifacts after the deployment variable changes.
+      targetDir = targetDir.resolve('${ios ? 'ios' : 'macos'}-$deployment/');
   }
 
   await _checkTargetInstalled(target);
@@ -188,13 +218,11 @@ Future<Uri> _buildFromSource(
   }
 
   final outDir = targetDir.resolve('$target/release/');
-  final library = outDir.resolve(code.targetOS.dylibFileName('rind_dart'));
+  final libraryName = code.targetOS.dylibFileName('rind_dart');
 
   // Cargo lists every source file the library depends on beside it.
   final depInfo = outDir.resolve(
-    code.targetOS
-        .dylibFileName('rind_dart')
-        .replaceFirst(RegExp(r'\.[^.]+$'), '.d'),
+    libraryName.replaceFirst(RegExp(r'\.[^.]+$'), '.d'),
   );
   // Its lockfile and manifest, the workspace's in this repository and the
   // package's own once published, pick the dependencies' versions.
@@ -219,7 +247,14 @@ Future<Uri> _buildFromSource(
     ..add(manifest)
     ..add(workspaceManifest)
     ..add(workspaceManifest.resolve('Cargo.lock'))
-    ..addAll(_parseDepInfo(File.fromUri(depInfo).readAsStringSync()));
+    ..addAll(_parseDepInfo(await _readDepInfo(File.fromUri(depInfo))));
+  // The hook runner caches this path per configuration. Publish a complete
+  // copy so later Cargo builds cannot change a cached asset.
+  final library = input.outputDirectory.resolve(libraryName);
+  final copy = await File.fromUri(
+    outDir.resolve(libraryName),
+  ).copy('${library.toFilePath()}.partial');
+  await copy.rename(library.toFilePath());
   return library;
 }
 
@@ -273,11 +308,36 @@ Future<void> _checkTargetInstalled(String target) async {
   }
 }
 
+/// [file]'s text once it holds a whole rule. Every cargo run rewrites the
+/// dep-info beside the library, and outside cargo's lock, so a build that
+/// shares the target directory through `cargo_target_dir` can read it while
+/// another build has it truncated, or has removed it to write it afresh, so
+/// a missing file waits as a truncated one does.
+Future<String> _readDepInfo(File file) async {
+  for (var attempt = 0; ; attempt++) {
+    String text;
+    try {
+      text = file.readAsStringSync();
+    } on PathNotFoundException {
+      text = '';
+    }
+    if (text.split('\n').first.contains(': ') && text.endsWith('\n')) {
+      return text;
+    }
+    if (attempt == 50) {
+      throw FormatException('cargo left no dependency rule in ${file.path}');
+    }
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+  }
+}
+
 /// The files a Makefile-style dep-info file lists, in which a backslash
 /// escapes a space in a path.
 Iterable<Uri> _parseDepInfo(String depInfo) sync* {
   final rule = depInfo.split('\n').first;
-  final deps = rule.substring(rule.indexOf(': ') + 2);
+  final colon = rule.indexOf(': ');
+  if (colon < 0) throw FormatException('no dependency rule', rule);
+  final deps = rule.substring(colon + 2);
   for (final path in deps.split(RegExp(r'(?<!\\) '))) {
     if (path.isNotEmpty) yield Uri.file(path.replaceAll(r'\ ', ' '));
   }

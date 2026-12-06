@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0 OR ISC OR MIT-0
 
-//! The edwards25519 group over curve25519-dalek's, whose operations run in
-//! constant time, for Ed25519, ristretto255, and ECVRF.
+//! The edwards25519 group over curve25519-dalek for Ed25519, ristretto255, and ECVRF.
+
+use alloc::vec::Vec;
 
 use curve25519_dalek::edwards::{CompressedEdwardsY, EdwardsPoint};
 
@@ -43,6 +44,10 @@ impl Point {
         self.0.compress().0
     }
 
+    #[expect(
+        clippy::arithmetic_side_effects,
+        reason = "dalek's point operators are group operations, which cannot overflow or panic"
+    )]
     pub(crate) fn neg(&self) -> Self {
         Self(-self.0)
     }
@@ -53,16 +58,66 @@ impl Point {
         Self(self.0.mul_by_cofactor())
     }
 
+    /// Variable-time generator-plus-point sum for public inputs.
+    pub(crate) fn public_mul_base_add(&self, g: &Scalar, p: &Scalar) -> Self {
+        Self(EdwardsPoint::vartime_double_scalar_mul_basepoint(
+            &p.0, &self.0, &g.0,
+        ))
+    }
+
+    /// Variable-time sum of public point products, in passes of at most
+    /// [`SUM_PASS`](crate::mid::SUM_PASS) terms, since dalek's sum holds
+    /// scratch for each term it is given.
+    #[expect(
+        clippy::arithmetic_side_effects,
+        reason = "dalek's point operators are group operations, which cannot overflow or panic"
+    )]
+    pub(crate) fn public_mul_sum<'a>(
+        terms: impl IntoIterator<Item = (&'a Self, &'a Scalar)>,
+    ) -> Self {
+        use curve25519_dalek::traits::{Identity, VartimeMultiscalarMul};
+        let mut terms = terms.into_iter().peekable();
+        let mut pass = Vec::with_capacity(terms.size_hint().0.min(crate::mid::SUM_PASS));
+        let mut sum = EdwardsPoint::identity();
+        loop {
+            pass.clear();
+            pass.extend(terms.by_ref().take(crate::mid::SUM_PASS));
+            // FROST's share check for participant 1 weights every term by one,
+            // which dalek's sum would still run a full doubling chain for.
+            sum += match pass
+                .iter()
+                .all(|(_, scalar)| scalar.0 == curve25519_dalek::Scalar::ONE)
+            {
+                true => pass.iter().map(|(point, _)| point.0).sum(),
+                false => EdwardsPoint::vartime_multiscalar_mul(
+                    pass.iter().map(|(_, scalar)| &scalar.0),
+                    pass.iter().map(|(point, _)| &point.0),
+                ),
+            };
+            if terms.peek().is_none() {
+                return Self(sum);
+            }
+        }
+    }
+
     /// `[scalar]B`, for the curve's base point `B`.
     pub(crate) fn mul_base(scalar: &Scalar) -> Self {
         Self(EdwardsPoint::mul_base(&scalar.0))
     }
 
+    #[expect(
+        clippy::arithmetic_side_effects,
+        reason = "dalek's point operators are group operations, which cannot overflow or panic"
+    )]
     pub(crate) fn add(&self, other: &Self) -> Self {
         Self(self.0 + other.0)
     }
 
     /// `[scalar]self`, in constant time.
+    #[expect(
+        clippy::arithmetic_side_effects,
+        reason = "dalek's point operators are group operations, which cannot overflow or panic"
+    )]
     pub(crate) fn mul(&self, scalar: &Scalar) -> Self {
         Self(self.0 * scalar.0)
     }
@@ -83,9 +138,23 @@ const P_MINUS_ONE: [u8; 32] = {
     p
 };
 
-/// Whether the little-endian `y` is below `p = 2^255 - 19`.
+/// Whether the little-endian `y` is below `p = 2^255 - 19`: whether, at its
+/// highest byte that differs from `p - 1`'s, it is the smaller, or no byte
+/// differs.
+#[expect(
+    clippy::arithmetic_side_effects,
+    clippy::indexing_slicing,
+    reason = "i starts at y.len() and is decremented only while above zero, so it indexes y and P_MINUS_ONE, both 32 bytes"
+)]
 fn is_below_p(y: &[u8; 32]) -> bool {
-    y.iter().rev().cmp(P_MINUS_ONE.iter().rev()).is_le()
+    let mut i = y.len();
+    while i > 0 {
+        i -= 1;
+        if y[i] != P_MINUS_ONE[i] {
+            return y[i] < P_MINUS_ONE[i];
+        }
+    }
+    true
 }
 
 /// An integer modulo the prime order `L` of edwards25519's base point,
@@ -114,13 +183,26 @@ impl Scalar {
     }
 
     /// `self * other mod L`.
-    // Only tests multiply scalars alone until FROST does.
-    #[cfg_attr(not(test), allow(dead_code))]
+    #[cfg_attr(
+        not(test),
+        allow(
+            dead_code,
+            reason = "only tests multiply scalars alone until FROST does"
+        )
+    )]
+    #[expect(
+        clippy::arithmetic_side_effects,
+        reason = "dalek's scalar operators are arithmetic mod L, which cannot overflow or panic"
+    )]
     pub(crate) fn mul(&self, other: &Self) -> Self {
         Self(self.0 * other.0)
     }
 
     /// `self * other + addend mod L`.
+    #[expect(
+        clippy::arithmetic_side_effects,
+        reason = "dalek's scalar operators are arithmetic mod L, which cannot overflow or panic"
+    )]
     pub(crate) fn mul_add(&self, other: &Self, addend: &Self) -> Self {
         Self(self.0 * other.0 + addend.0)
     }
@@ -134,6 +216,10 @@ impl Scalar {
     }
 
     /// `-self mod L`.
+    #[expect(
+        clippy::arithmetic_side_effects,
+        reason = "dalek's scalar operators are arithmetic mod L, which cannot overflow or panic"
+    )]
     pub(crate) fn neg(&self) -> Self {
         Self(-self.0)
     }
@@ -152,7 +238,7 @@ impl Scalar {
         for _ in 0..64 {
             let mut bytes = [0u8; 64];
             SystemRandom.fill(&mut bytes)?;
-            low::ct::secret_slice(&bytes);
+            low::ct::secret_slice(&mut bytes);
             let scalar = Self::from_uniform_bytes(&bytes);
             if !low::ct::into_public(scalar.is_zero()) {
                 return Ok(scalar);

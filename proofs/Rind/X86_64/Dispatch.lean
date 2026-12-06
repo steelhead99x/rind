@@ -108,7 +108,7 @@ impl PrivateKey {
     /// a small-order point
     /// ([RFC7748 section 6.1](https://datatracker.ietf.org/doc/html/rfc7748#section-6.1)).
     /// A NIST curve's key is an uncompressed point, as TLS sends it;
-    /// [`PublicKey::new`] decompresses a compressed one.
+    /// [`PublicKey::new`] decompresses a compressed or hybrid one.
     pub fn agree(&self, peer: &[u8]) -> Result<SharedSecret, Error> {
         Ok(SharedSecret(match &self.private {
             Private::X25519(key) => key.agree(peer),
@@ -133,6 +133,8 @@ impl PrivateKey {
 
     /// Encodes the private key as the scalar [`Self::from_scalar`] loads.
     pub fn to_scalar(&self) -> Scalar {
+        // Each curve converts its scalar's limbs to bytes.
+        let _entry = low::Entry::new_secret();
         Scalar(Buffer::encode(|output| match &self.private {
             Private::X25519(key) => key.to_scalar(output),
             Private::P256(key) => key.to_scalar(output),
@@ -154,13 +156,17 @@ struct Ops<K> {
 }
 
 impl<K: Agree> Keyed<K> {
+    // One `Entry` over making the key and encoding its public key, so the
+    // call toggles DIT once, not once for each.
     fn generate(algorithm: &'static Algorithm) -> Result<PrivateKey, Error> {
+        let _entry = low::Entry::new_secret();
         let key = K::random()?;
         let public = K::encode_public(&key, algorithm);
         Ok(Self::private_key(key, public))
     }
 
     fn load(algorithm: &'static Algorithm, source: Source<'_>) -> Result<PrivateKey, Error> {
+        let _entry = low::Entry::new_secret();
         let (key, public) = K::load(algorithm, source)?;
         Ok(Self::private_key(key, public))
     }
@@ -193,6 +199,7 @@ impl<K: Agree> Keyed<K> {
     }
 
     fn to_scalar<'a>(&self, output: &'a mut [u8]) -> Result<&'a [u8], Error> {
+        low::Entry::assert_secret_held();
         (self.ops.get().to_scalar)(&self.key, output)
     }
 }

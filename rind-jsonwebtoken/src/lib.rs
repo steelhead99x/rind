@@ -13,6 +13,15 @@
 //!
 //! And then use jsonwebtoken as normal.
 
+// Library code never panics by accident: what can fail returns an error, and
+// what cannot states why it holds. Tests may panic (clippy.toml).
+#![warn(
+    clippy::allow_attributes_without_reason,
+    clippy::indexing_slicing,
+    clippy::panic,
+    clippy::unwrap_used
+)]
+#![cfg_attr(not(test), warn(clippy::arithmetic_side_effects))]
 use jsonwebtoken::crypto::{CryptoProvider, JwtSigner, JwtVerifier, KeyUtils};
 use jsonwebtoken::errors::{Error, ErrorKind, Result};
 use jsonwebtoken::jwk::{EllipticCurve, ThumbprintHash};
@@ -25,7 +34,9 @@ use rind::rsa::{
     KeyPair as RsaKeyPair, PublicKeyComponents, SigningAlgorithm as RsaSigningAlgorithm,
     VerificationAlgorithm as RsaVerificationAlgorithm,
 };
-use rind::{digest, ecdsa, ed25519, hmac, rsa};
+use rind::{agreement, digest, ecdsa, ed25519, hmac, rsa};
+
+mod spki;
 
 /// The jsonwebtoken [`CryptoProvider`] that signs and verifies every algorithm
 /// with rind.
@@ -79,7 +90,7 @@ fn new_signer(algorithm: &Algorithm, key: &EncodingKey) -> Result<Box<dyn JwtSig
         Ok(signer(algorithm, key))
     };
     let rsa = |padding: &'static RsaSigningAlgorithm| -> Result<Box<dyn JwtSigner>> {
-        let key = RsaKeyPair::from_pkcs1(der).map_err(invalid_rsa)?;
+        let key = rsa_private_key(der)?;
         Ok(signer(algorithm, (key, padding)))
     };
 
@@ -111,12 +122,20 @@ fn new_verifier(algorithm: &Algorithm, key: &DecodingKey) -> Result<Box<dyn JwtV
 
     // Parsing here refuses a malformed key before any token arrives.
     let algorithm = *algorithm;
-    let ecdsa = |verification: &'static ecdsa::VerificationAlgorithm| {
+    let ecdsa = |verification: &'static ecdsa::VerificationAlgorithm,
+                 ecdh: &'static agreement::Algorithm,
+                 curve: &spki::Curve| {
         let der = key.try_get_as_bytes()?;
-        // The point or SPKI, as aws-lc-rs's verifier takes either.
-        let key = ecdsa::PublicKey::new(verification, der)
-            .or_else(|_| ecdsa::PublicKey::from_spki(verification, der))
-            .map_err(|_| ErrorKind::InvalidEcdsaKey)?;
+        // The point in an SPKI, or the bare point, as aws-lc-rs's verifier
+        // takes either. A compressed or hybrid point goes through ECDH's
+        // parser, which uncompresses it.
+        let point = curve.point(der).unwrap_or(der);
+        let key = match point.first() {
+            Some(0x02 | 0x03 | 0x06 | 0x07) => agreement::PublicKey::new(ecdh, point)
+                .and_then(|point| ecdsa::PublicKey::new(verification, point.as_ref())),
+            _ => ecdsa::PublicKey::new(verification, point),
+        }
+        .map_err(|_| ErrorKind::InvalidEcdsaKey)?;
         Ok::<_, Error>(verifier(algorithm, key))
     };
     let rsa = |verification: &'static RsaVerificationAlgorithm| -> Result<Box<dyn JwtVerifier>> {
@@ -144,8 +163,16 @@ fn new_verifier(algorithm: &Algorithm, key: &DecodingKey) -> Result<Box<dyn JwtV
         Algorithm::HS256 => hmac(&hmac::HMAC_SHA256)?,
         Algorithm::HS384 => hmac(&hmac::HMAC_SHA384)?,
         Algorithm::HS512 => hmac(&hmac::HMAC_SHA512)?,
-        Algorithm::ES256 => ecdsa(&ecdsa::verify::P256_SHA256_FIXED)?,
-        Algorithm::ES384 => ecdsa(&ecdsa::verify::P384_SHA384_FIXED)?,
+        Algorithm::ES256 => ecdsa(
+            &ecdsa::verify::P256_SHA256_FIXED,
+            &agreement::ECDH_P256,
+            &spki::P256,
+        )?,
+        Algorithm::ES384 => ecdsa(
+            &ecdsa::verify::P384_SHA384_FIXED,
+            &agreement::ECDH_P384,
+            &spki::P384,
+        )?,
         Algorithm::EdDSA => {
             // The raw key or SPKI, as aws-lc-rs's verifier takes either.
             let der = key.try_get_as_bytes()?;
@@ -252,8 +279,18 @@ fn invalid_rsa(error: impl std::fmt::Display) -> Error {
     ErrorKind::InvalidRsaKey(error.to_string()).into()
 }
 
-fn rsa_pub_components_from_private_key(der: &[u8]) -> Result<(Vec<u8>, Vec<u8>)> {
+/// Loads a PKCS#1 private key, refusing a modulus under 2048 bits as aws-lc
+/// does, though rind loads one of 2047.
+fn rsa_private_key(der: &[u8]) -> Result<RsaKeyPair> {
     let key = RsaKeyPair::from_pkcs1(der).map_err(invalid_rsa)?;
+    if key.public_key().modulus_bits() < 2048 {
+        return Err(invalid_rsa("TooSmall"));
+    }
+    Ok(key)
+}
+
+fn rsa_pub_components_from_private_key(der: &[u8]) -> Result<(Vec<u8>, Vec<u8>)> {
+    let key = rsa_private_key(der)?;
     rsa_pub_components_from_public_key(key.public_key().as_ref())
 }
 
@@ -279,7 +316,11 @@ fn ec_pub_components_from_private_key(
     let key = EcdsaKeyPair::from_pkcs8(signing, der).map_err(|_| ErrorKind::InvalidEcdsaKey)?;
 
     // An uncompressed point is 0x04 || x || y.
-    let point = &key.public_key().as_ref()[1..];
+    let point = key
+        .public_key()
+        .as_ref()
+        .get(1..)
+        .ok_or(ErrorKind::InvalidEcdsaKey)?;
     let (x, y) = point.split_at(point.len() / 2);
     Ok((curve, x.to_vec(), y.to_vec()))
 }

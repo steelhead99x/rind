@@ -93,6 +93,10 @@ impl Xmd for Sha512Context {
 /// refused, as aws-lc's `crypto/ec_extra/hash_to_curve.c`
 /// (`expand_message_xmd`) refuses a zero `dst_len` and a counter that wraps
 /// after 255 hashes.
+#[expect(
+    clippy::indexing_slicing,
+    reason = "every Xmd hash has OUTPUT <= MAX_OUTPUT and BLOCK <= 128, and each chunk is at most OUTPUT bytes"
+)]
 pub(crate) fn expand_message_xmd<H: Xmd>(
     msg: &[&[u8]],
     dst: &[u8],
@@ -114,8 +118,7 @@ pub(crate) fn expand_message_xmd<H: Xmd>(
             &oversize[..H::OUTPUT]
         }
     };
-    // unwrap: `dst` is at most 255 bytes now.
-    let dst_len = [u8::try_from(dst.len()).unwrap()];
+    let dst_len = [u8::try_from(dst.len()).expect("dst is at most 255 bytes now")];
 
     let mut h = H::new();
     h.update(&[0; 128][..H::BLOCK]);
@@ -209,6 +212,11 @@ const MAX_L: usize = 98;
 /// The cofactor is one, so `clear_cofactor` does nothing.
 pub(crate) fn hash_to_curve<C: Curve, H: Xmd>(msg: &[u8], dst: &[u8]) -> Result<[C; 3], Error> {
     let mut uniform = [0u8; 2 * MAX_L];
+    #[expect(
+        clippy::arithmetic_side_effects,
+        clippy::indexing_slicing,
+        reason = "every curve's L is at most MAX_L"
+    )]
     let uniform = &mut uniform[..2 * C::L];
     expand_message_xmd::<H>(&[msg], dst, uniform)?;
     let (u0, u1) = uniform.split_at(C::L);
@@ -269,8 +277,13 @@ pub(crate) fn sum<C: Curve>(q0: &[C; 3], q1: &[C; 3]) -> [C; 3] {
     let doubled = C::double_point(q0);
     let same = same_x & same_y;
     let opposite = same_x & !same_y;
-    let [x, y, z] = [0, 1, 2].map(|i| added[i].select(&doubled[i], same));
-    [x, y, z.select(&C::ZERO, opposite)]
+    let [added_x, added_y, added_z] = added;
+    let [doubled_x, doubled_y, doubled_z] = doubled;
+    [
+        added_x.select(&doubled_x, same),
+        added_y.select(&doubled_y, same),
+        added_z.select(&doubled_z, same).select(&C::ZERO, opposite),
+    ]
 }
 
 /// The affine image of `point`, or [`KeyFormatError::SmallOrder`] at infinity,
@@ -320,12 +333,12 @@ pub(crate) mod tests {
         serde_json::from_reader(BufReader::new(File::open(&path).unwrap())).unwrap()
     }
 
-    fn expand(hash: &str, msg: &[u8], dst: &[u8], out: &mut [u8]) -> Result<(), Error> {
+    fn expand(hash: &str, msg: &[&[u8]], dst: &[u8], out: &mut [u8]) -> Result<(), Error> {
         let _entry = low::Entry::new_public();
         match hash {
-            "SHA256" => expand_message_xmd::<Sha256Context>(&[msg], dst, out),
-            "SHA384" => expand_message_xmd::<Sha384Context>(&[msg], dst, out),
-            "SHA512" => expand_message_xmd::<Sha512Context>(&[msg], dst, out),
+            "SHA256" => expand_message_xmd::<Sha256Context>(msg, dst, out),
+            "SHA384" => expand_message_xmd::<Sha384Context>(msg, dst, out),
+            "SHA512" => expand_message_xmd::<Sha512Context>(msg, dst, out),
             _ => unreachable!(),
         }
     }
@@ -342,9 +355,11 @@ pub(crate) mod tests {
             let file: ExpandFile = vectors(name);
             for test in file.tests {
                 let mut out = vec![0; test.uniform_bytes.len()];
+                let msg = test.msg.as_bytes();
+                let (first, last) = msg.split_at(msg.len() / 2);
                 expand(
                     &file.hash,
-                    test.msg.as_bytes(),
+                    &[first, b"", last],
                     file.dst.as_bytes(),
                     &mut out,
                 )
@@ -364,24 +379,29 @@ pub(crate) mod tests {
                 "SHA384" => 48,
                 _ => 64,
             };
-            let mut out = vec![0; 255 * size + 1];
+            let mut out = vec![0xa5; 65536];
             assert_eq!(
-                expand(hash, b"msg", b"", &mut out[..32]),
+                expand(hash, &[b"msg"], b"", &mut out[..32]),
                 Err(Error::WrongLength)
             );
             assert_eq!(
-                expand(hash, b"msg", b"d", &mut out),
+                expand(hash, &[b"msg"], b"d", &mut out[..255 * size + 1]),
                 Err(Error::WrongLength)
             );
+            // This also exceeds the block limit for all supported hashes.
+            assert_eq!(
+                expand(hash, &[b"msg"], b"d", &mut out),
+                Err(Error::WrongLength)
+            );
+            assert!(out.iter().all(|&byte| byte == 0xa5));
             let mut longest = vec![0; 255 * size];
-            expand(hash, b"msg", b"d", &mut longest).unwrap();
+            expand(hash, &[b"msg"], b"d", &mut longest).unwrap();
 
-            // Each output is a prefix of a longer one's within a hash, but
-            // the length is hashed in, so not across lengths.
+            // The length in b_0 gives different output lengths distinct hash inputs.
             let mut short = [0; 31];
-            expand(hash, b"msg", b"d", &mut short).unwrap();
+            expand(hash, &[b"msg"], b"d", &mut short).unwrap();
             assert_ne!(short[..], longest[..31]);
-            expand(hash, b"msg", b"d", &mut []).unwrap();
+            expand(hash, &[b"msg"], b"d", &mut []).unwrap();
         }
     }
 
@@ -628,8 +648,8 @@ pub(crate) mod tests {
     pub(crate) fn hashes_in_constant_time<C: Curve, H: Xmd>(public: impl Fn(&[C; 3]) -> Vec<u8>) {
         let _entry = low::Entry::new_secret();
         for msg in [&b""[..], b"abc", &[0xff; 200]] {
-            let msg = msg.to_vec();
-            low::ct::secret_slice(&msg);
+            let mut msg = msg.to_vec();
+            low::ct::secret_slice(&mut msg);
             let p = hash_to_curve::<C, H>(&msg, b"QUUX-V01-CS02").unwrap();
             public(&p);
         }

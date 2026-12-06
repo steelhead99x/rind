@@ -1,5 +1,6 @@
 import Rind.X86_64.SignatureBuffer
 import Rind.X86_64.RsaKey
+import Rind.Der.Keys
 open Aeneas Aeneas.Std Result rind.spec rind.spec.rsa
 
 /-!
@@ -96,6 +97,10 @@ impl RsaScheme {
     /// The smallest modulus whose PSS encoding fits the salt, if over
     /// `min_bits`: RFC 8017 section 9.1.1 needs `ceil((bits - 1) / 8)`
     /// bytes for the hash, the salt, and two more.
+    #[expect(
+        clippy::arithmetic_side_effects,
+        reason = "a hash is at most 64 bytes and a salt at most 2^16 - 1, so fits stays under 2^20"
+    )]
     const fn min_bits(self, min_bits: usize) -> usize {
         let salt = match self.padding {
             RsaPadding::Pkcs1 => return min_bits,
@@ -209,6 +214,12 @@ impl PublicKey {
         self.key.modulus_len_bits().div_ceil(8)
     }
 
+    /// The modulus's length in bits, for a caller that enforces its own floor,
+    /// such as one mirroring a library that refuses a key under 2048 bits.
+    pub fn modulus_bits(&self) -> usize {
+        self.key.modulus_len_bits()
+    }
+
     /// Verifies `signature` over `message` with `algorithm`, refusing a
     /// malformed signature, and refusing the key if its modulus is below
     /// the algorithm's floor.
@@ -251,11 +262,11 @@ The model departs from the Rust in these ways, and adds no axiom:
 - `PublicKey::from_components` takes the components' `n` and `e` as
   slices, what their `as_ref` returns.
 - `Buffer::write` is `SignatureBuffer`'s. The encoding it writes,
-  `to_pkcs1_der`, is DER, which the ✓ leaves out, and opaque, as are
-  `pkcs1_components` and `spki_components`, which `from_pkcs1_der` and
-  `from_spki_der` read their components with.
+  `to_pkcs1_der`, is opaque: no theorem reads it. `pkcs1_components` and
+  `spki_components`, which `from_pkcs1_der` and `from_spki_der` read their
+  components with, are `Rind.Der`'s, which `Rind.Der.Keys` proves.
 - `?` is a `match`, since each error it passes on is already an `Error`.
-- `to_spki`, `modulus_len`, and `PublicKey`'s `AsRef`, which no theorem here
+- `to_spki`, `modulus_len`, `modulus_bits`, and `PublicKey`'s `AsRef`, which no theorem here
   is about, are not modelled.
 
 Drops are not modelled, as everywhere in the translation.
@@ -350,11 +361,11 @@ theorem bind_eq_ok {α β : Type} {m : Result α} {k : α → Result β} {y : β
     rw [bind_div, WP.spec_div] at this; exact this.elim
 
 /-- A public key `PublicKey::from_key` returns holds the key it was given,
-which for a loaded `(N, E)` key has a modulus of 1024 to 8192 bits. -/
+which for a loaded `(N, E)` key has a modulus of 1017 to 8192 bits. -/
 theorem from_key_ok {key : high.rsa.VerifyingKey} {N E : Nat} (hk : KeyLoaded key N E)
     {pk : high.signature.rsa.PublicKey}
     (hpk : high.signature.rsa.PublicKey.from_key key = ok (.Ok pk)) :
-    KeyLoaded pk.key N E ∧ 1024 ≤ N.size ∧ N.size ≤ 8192 := by
+    KeyLoaded pk.key N E ∧ 1017 ≤ N.size ∧ N.size ≤ 8192 := by
   unfold high.signature.rsa.PublicKey.from_key at hpk
   obtain ⟨b, -, hb⟩ := bind_eq_ok hpk
   split at hb
@@ -366,22 +377,50 @@ theorem from_key_ok {key : high.rsa.VerifyingKey} {N E : Nat} (hk : KeyLoaded ke
     exact ⟨hk, hmin, hmax⟩
   · simp at hb
 
-/-- `PublicKey::new`: a key it returns is an `(N, E)` key of 1024 to 8192
-bits, which `der` encodes as PKCS#1 DER the ✓ leaves out. -/
+/-- `pkcs1_components` returns the modulus and exponent of the PKCS#1
+`RSAPublicKey` DER it decodes. -/
+theorem pkcs1_components_ok {der n e : Slice U8} (h : high.rsa.pkcs1_components der = ok (.Ok (n, e))) :
+    rind.der.pkcs1Components der.val = some (n.val, e.val) := by
+  unfold high.rsa.pkcs1_components at h
+  obtain ⟨y, hy, h⟩ := bind_eq_ok h
+  have hs := rind.der.pkcs1_components_spec der
+  rw [hy, WP.spec_ok] at hs
+  rcases y with p | _ <;> simp only [componentsOfDer, ok.injEq, core.result.Result.Ok.injEq,
+    reduceCtorEq] at h
+  subst h
+  exact hs
+
+/-- `spki_components` returns the modulus and exponent of the RSA
+`SubjectPublicKeyInfo` DER it decodes. -/
+theorem spki_components_ok {der n e : Slice U8} (h : high.rsa.spki_components der = ok (.Ok (n, e))) :
+    rind.der.spkiComponents der.val = some (n.val, e.val) := by
+  unfold high.rsa.spki_components at h
+  obtain ⟨y, hy, h⟩ := bind_eq_ok h
+  have hs := rind.der.spki_components_spec der
+  rw [hy, WP.spec_ok] at hs
+  rcases y with p | _ <;> simp only [componentsOfDer, ok.injEq, core.result.Result.Ok.injEq,
+    reduceCtorEq] at h
+  subst h
+  exact hs
+
+/-- `PublicKey::new`: a key it returns is the `(N, E)` key of 1017 to 8192
+bits whose modulus and exponent `der` holds as PKCS#1 DER, which
+`pkcs1Components` decodes. -/
 theorem rsa_signature_new_spec (h : Runs) (hheld : low.entry.Entry.assert_held = ok ()) (der : Slice U8)
     (pk : high.signature.rsa.PublicKey) (hpk : high.signature.rsa.PublicKey.new der = ok (.Ok pk)) :
-    ∃ N E, KeyLoaded pk.key N E ∧ 1024 ≤ N.size ∧ N.size ≤ 8192 := by
+    ∃ n e, rind.der.pkcs1Components der.val = some (n, e) ∧ KeyLoaded pk.key (beNat n) (beNat e) ∧
+      1017 ≤ (beNat n).size ∧ (beNat n).size ≤ 8192 := by
   unfold high.signature.rsa.PublicKey.new high.rsa.VerifyingKey.from_pkcs1_der at hpk
   obtain ⟨r, hr, hk⟩ := bind_eq_ok hpk
   obtain ⟨_, -, hr⟩ := bind_eq_ok hr
-  obtain ⟨x, -, hr⟩ := bind_eq_ok hr
+  obtain ⟨x, hx, hr⟩ := bind_eq_ok hr
   rcases x with ⟨n, e⟩ | err
   · simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok] at hr
     change high.rsa.VerifyingKey.from_unsigned n e = ok r at hr
     have hs := from_unsigned_spec h hheld n e
     rw [hr, WP.spec_ok] at hs
     cases r with
-    | Ok key => exact ⟨_, _, from_key_ok hs hk⟩
+    | Ok key => exact ⟨_, _, pkcs1_components_ok hx, from_key_ok hs hk⟩
     | Err _ => simp at hk
   · simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok,
       core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual] at hr
@@ -389,34 +428,35 @@ theorem rsa_signature_new_spec (h : Runs) (hheld : low.entry.Entry.assert_held =
     subst hr
     simp at hk
 
-/-- `PublicKey::from_spki`: a key it returns is an `(N, E)` key of 1024 to
-8192 bits, which `der` encodes as `SubjectPublicKeyInfo` DER the ✓ leaves
-out. -/
+/-- `PublicKey::from_spki`: a key it returns is the `(N, E)` key of 1017 to
+8192 bits whose modulus and exponent `der` holds as RSA
+`SubjectPublicKeyInfo` DER, which `spkiComponents` decodes. -/
 theorem rsa_signature_from_spki_spec (h : Runs) (hheld : low.entry.Entry.assert_held = ok ()) (der : Slice U8)
     (pk : high.signature.rsa.PublicKey) (hpk : high.signature.rsa.PublicKey.from_spki der = ok (.Ok pk)) :
-    ∃ N E, KeyLoaded pk.key N E ∧ 1024 ≤ N.size ∧ N.size ≤ 8192 := by
+    ∃ n e, rind.der.spkiComponents der.val = some (n, e) ∧ KeyLoaded pk.key (beNat n) (beNat e) ∧
+      1017 ≤ (beNat n).size ∧ (beNat n).size ≤ 8192 := by
   unfold high.signature.rsa.PublicKey.from_spki high.rsa.VerifyingKey.from_spki_der at hpk
   obtain ⟨r, hr, hk⟩ := bind_eq_ok hpk
   obtain ⟨_, -, hr⟩ := bind_eq_ok hr
-  obtain ⟨x, -, hr⟩ := bind_eq_ok hr
+  obtain ⟨x, hx, hr⟩ := bind_eq_ok hr
   rcases x with ⟨n, e⟩ | err
   · change high.rsa.VerifyingKey.from_unsigned n e = ok r at hr
     have hs := from_unsigned_spec h hheld n e
     rw [hr, WP.spec_ok] at hs
     cases r with
-    | Ok key => exact ⟨_, _, from_key_ok hs hk⟩
+    | Ok key => exact ⟨_, _, spki_components_ok hx, from_key_ok hs hk⟩
     | Err _ => simp at hk
   · simp only [ok.injEq] at hr
     subst hr
     simp at hk
 
 /-- `PublicKey::from_components(&PublicKeyComponents { n, e })`: a key it
-returns has the modulus and exponent `n` and `e` encode, of 1024 to 8192
+returns has the modulus and exponent `n` and `e` encode, of 1017 to 8192
 bits. -/
 theorem rsa_signature_from_components_spec (h : Runs) (hheld : low.entry.Entry.assert_held = ok ())
     (n e : Slice U8) (pk : high.signature.rsa.PublicKey)
     (hpk : high.signature.rsa.PublicKey.from_components n e = ok (.Ok pk)) :
-    KeyLoaded pk.key (beNat n.val) (beNat e.val) ∧ 1024 ≤ (beNat n.val).size ∧ (beNat n.val).size ≤ 8192 := by
+    KeyLoaded pk.key (beNat n.val) (beNat e.val) ∧ 1017 ≤ (beNat n.val).size ∧ (beNat n.val).size ≤ 8192 := by
   unfold high.signature.rsa.PublicKey.from_components at hpk
   obtain ⟨r, hr, hk⟩ := bind_eq_ok hpk
   have hs := from_components_spec h hheld n e
@@ -435,10 +475,10 @@ theorem public_key_verify_spec (pk : high.signature.rsa.PublicKey)
     high.signature.rsa.PublicKey.verify pk algorithm message signature ⦃ r =>
       if N.size < algorithm.min_bits.val then r = .Err (.KeyRejected .RsaModulus) else P r ⦄ := by
   obtain ⟨hinv, hN, -, -⟩ := hk
+  have hbits : pk.key.bits.val = N.size := by rw [← hN]; exact hinv.2.2.2.2.2.2.2.2.2.2
   unfold high.signature.rsa.PublicKey.verify high.rsa.VerifyingKey.modulus_len_bits
     mid.rsa_pub.RsaPublicKey.modulus_len_bits
-  step with len_bits_spec pk.key.n hinv.2.1 as ⟨bits, hbits⟩
-  rw [hN] at hbits
+  simp only [bind_ok]
   split
   · rename_i hlt
     have hlt' : N.size < algorithm.min_bits.val := by rw [← hbits]; exact hlt
@@ -484,12 +524,14 @@ theorem rsa_pss_sha256_verify_spec (h : Runs) (hb : Sha256Blocks) (pk : high.sig
     signature message hm
   simpa [pssSaltLen] using this
 
+-- BEGIN x86_64
 /-- A 2048-bit modulus fills 32 words, whose Montgomery products rind runs
 on s2n-bignum's proven routines on a CPU with BMI2 and ADX. -/
 theorem rsa2048_mont_products (o : Option low.x86_64.cpu.HaveBmi2Adx)
     (hcheck : low.x86_64.cpu.HaveBmi2Adx.check = ok o) (hsome : o.isSome) (N : Nat) (hN : N.size = 2048) :
     MontProducts ((N.size + 63) / 64) := by
   rw [hN]
-  exact mont_products o hcheck (Or.inr ⟨hsome, Or.inr rfl⟩)
+  exact karatsuba_products o hcheck hsome (Or.inr rfl)
+-- END x86_64
 
 end rind.x86_64

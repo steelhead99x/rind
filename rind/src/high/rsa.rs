@@ -22,18 +22,30 @@ pub(crate) const MAX_PKCS8_LEN: usize = SigningKey::MAX_PKCS1_BUFFER_LEN + 64;
 /// The algorithms an RSA key's `SubjectPublicKeyInfo` or PKCS#8 may name,
 /// all for the same key, as aws-lc takes them: `rsaEncryption`, RFC 4055's
 /// `id-RSAES-OAEP`, and X.509's `id-ea-rsa`.
-pub(crate) static KEY_ALGORITHMS: [&asn1::ObjectId; 3] = [
-    &asn1::oid::rsaEncryption,
-    &asn1::oid::id_RSAES_OAEP,
-    &asn1::oid::id_ea_rsa,
-];
+///
+/// A macro rather than a `static` or `const`, whose references Aeneas cannot
+/// translate, so `proofs/` can prove RSA key loading.
+macro_rules! key_algorithms {
+    () => {
+        [
+            &$crate::high::asn1::oid::rsaEncryption,
+            &$crate::high::asn1::oid::id_RSAES_OAEP,
+            &$crate::high::asn1::oid::id_ea_rsa,
+        ]
+    };
+}
+pub(crate) use key_algorithms;
 
 /// Reads a big-endian public exponent for `RsaPublicKey::new` to bound; one
 /// too wide for a `u64` is far past that bound.
 ///
 /// By index rather than folding through a closure, which Aeneas cannot
 /// translate, so `proofs/` can prove RSA key loading.
-#[allow(clippy::needless_range_loop)]
+#[allow(
+    clippy::needless_range_loop,
+    reason = "Aeneas cannot translate the iterator it suggests"
+)]
+#[expect(clippy::indexing_slicing, reason = "i < e.len() from the range")]
 fn public_exponent(e: &[u8]) -> Result<u64, Error> {
     if e.len() > 8 {
         return Err(KeyFormatError::RsaExponent.into());
@@ -46,18 +58,19 @@ fn public_exponent(e: &[u8]) -> Result<u64, Error> {
 }
 
 /// [`pkcs1_components`] of the key in `SubjectPublicKeyInfo` DER, whose
-/// algorithm must be one of [`KEY_ALGORITHMS`] with `NULL` parameters, as RFC
+/// algorithm must be one of [`key_algorithms!`] with `NULL` parameters, as RFC
 /// 3279 section 2.3.1 requires for `rsaEncryption`, or none, which aws-lc
 /// also takes.
 fn spki_components(bytes: &[u8]) -> Result<(&[u8], &[u8]), Error> {
-    let spki = pkix::SubjectPublicKeyInfo::from_bytes(bytes).map_err(KeyFormatError::Asn1)?;
-    if !KEY_ALGORITHMS.contains(&&spki.algorithm.algorithm)
-        || !matches!(
-            spki.algorithm.parameters,
-            None | Some(asn1::Any::Null(asn1::Null))
-        )
-    {
+    let spki: pkix::SubjectPublicKeyInfo<'_> = asn1::decode_key(bytes)?;
+    if !spki.algorithm.algorithm.is_one_of(&key_algorithms!()) {
         return Err(KeyFormatError::MismatchedSpkiAlgorithm.into());
+    }
+    // Apart from the algorithm's check, which Aeneas cannot join with this
+    // one.
+    match spki.algorithm.parameters {
+        None | Some(asn1::Any::Null(asn1::Null)) => {}
+        _ => return Err(KeyFormatError::MismatchedSpkiAlgorithm.into()),
     }
     pkcs1_components(spki.subjectPublicKey.as_octets())
 }
@@ -66,10 +79,9 @@ fn spki_components(bytes: &[u8]) -> Result<(&[u8], &[u8]), Error> {
 /// if either is negative.
 ///
 /// This format is defined in
-/// [RFC8017](https://datatracker.ietf.org/doc/html/rfc8017#appendix-A.1.1)
-/// (and earlier standards, including the original PKCS#1 standard).
+/// [RFC8017](https://datatracker.ietf.org/doc/html/rfc8017#appendix-A.1.1).
 fn pkcs1_components(bytes: &[u8]) -> Result<(&[u8], &[u8]), Error> {
-    let decoded = pkix::RSAPublicKey::from_bytes(bytes).map_err(KeyFormatError::Asn1)?;
+    let decoded: pkix::RSAPublicKey<'_> = asn1::decode_key(bytes)?;
     if decoded.modulus.is_negative() {
         return Err(KeyFormatError::RsaModulus.into());
     }
@@ -99,6 +111,10 @@ impl PssSalt {
     fn len(self, em_len: usize, h_len: usize) -> usize {
         match self {
             Self::Hash => h_len,
+            #[expect(
+                clippy::arithmetic_side_effects,
+                reason = "h_len is a hash length, at most 64"
+            )]
             Self::Max => em_len.saturating_sub(h_len + 2),
             Self::Len(len) => len.into(),
         }
@@ -138,8 +154,7 @@ impl VerifyingKey {
     /// Decodes an RSA public verification key from PKCS#1 DER format.
     ///
     /// This format is defined in
-    /// [RFC8017](https://datatracker.ietf.org/doc/html/rfc8017#appendix-A.1.1)
-    /// (and earlier standards, including the original PKCS#1 standard).
+    /// [RFC8017](https://datatracker.ietf.org/doc/html/rfc8017#appendix-A.1.1).
     pub(crate) fn from_pkcs1_der(bytes: &[u8]) -> Result<Self, Error> {
         let _entry = Entry::new_public();
         let (n, e) = pkcs1_components(bytes)?;
@@ -149,7 +164,6 @@ impl VerifyingKey {
     /// Loads an RSA public key from its big-endian modulus and exponent,
     /// which may have leading zero bytes, as DER's do when the top bit is set.
     fn from_unsigned(n: &[u8], e: &[u8]) -> Result<Self, Error> {
-        let n = PosInt::from_bytes(n).map_err(|_| KeyFormatError::RsaModulus)?;
         Ok(Self(rsa_pub::RsaPublicKey::new(n, public_exponent(e)?)?))
     }
 
@@ -178,6 +192,10 @@ impl VerifyingKey {
         let len = spki
             .encode(&mut asn1::Encoder::new(output))
             .map_err(|_| Error::WrongLength)?;
+        #[expect(
+            clippy::indexing_slicing,
+            reason = "encode returns the bytes it wrote into output, so len <= output.len()"
+        )]
         Ok(&output[..len])
     }
 
@@ -191,7 +209,7 @@ impl VerifyingKey {
         let _entry = Entry::new_public();
 
         let mut buffer = [0u8; rsa_pub::MAX_PUBLIC_MODULUS_BYTES + 1];
-        let public_modulus = self.0.n.to_bytes_asn1(&mut buffer)?;
+        let public_modulus = self.0.modulus().to_bytes_asn1(&mut buffer)?;
         let public_exponent = self.0.e.to_be_bytes();
 
         let pub_key = pkix::RSAPublicKey {
@@ -201,6 +219,10 @@ impl VerifyingKey {
         let used = pub_key
             .encode(&mut asn1::Encoder::new(output))
             .map_err(|_| Error::WrongLength)?;
+        #[expect(
+            clippy::indexing_slicing,
+            reason = "encode returns the bytes it wrote into output, so used <= output.len()"
+        )]
         Ok(&output[..used])
     }
 
@@ -278,14 +300,21 @@ impl VerifyingKey {
         if signature.len() != self.0.modulus_len_bytes() {
             return Err(Error::BadSignature);
         }
-        let c = PosInt::from_bytes(signature).map_err(|_| Error::BadSignature)?;
-        let m = self.0.public_op(c).map_err(|_| Error::BadSignature)?;
-
         let mut m_bytes = [0u8; rsa_pub::MAX_PUBLIC_MODULUS_BYTES];
-        let m_bytes = &mut m_bytes[..self.0.modulus_len_bytes()];
-        i2osp(&m, m_bytes)?;
+        #[expect(
+            clippy::indexing_slicing,
+            reason = "a loaded modulus has at most MAX_PUBLIC_MODULUS_BYTES bytes"
+        )]
+        let m_bytes = &mut m_bytes[..signature.len()];
+        self.0
+            .public_op_bytes(signature, m_bytes)
+            .map_err(|_| Error::BadSignature)?;
 
         let mut actual_m = [0u8; rsa_pub::MAX_PUBLIC_MODULUS_BYTES];
+        #[expect(
+            clippy::indexing_slicing,
+            reason = "a loaded modulus has at most MAX_PUBLIC_MODULUS_BYTES bytes"
+        )]
         let actual_m = &mut actual_m[..self.0.modulus_len_bytes()];
         pkcs1::encode_pkcs1_sig(actual_m, digest_info, hash);
 
@@ -304,8 +333,7 @@ impl VerifyingKey {
     /// [`Error::BadSignature`] is returned if the signature is invalid.
     ///
     /// RSASSA-PSS is described in
-    /// [RFC8017](https://datatracker.ietf.org/doc/html/rfc8017#section-8.1)
-    /// (and earlier standards, including the original PKCS#1 standard).
+    /// [RFC8017](https://datatracker.ietf.org/doc/html/rfc8017#section-8.1).
     pub(crate) fn verify_pss_sha256(
         &self,
         salt: Option<PssSalt>,
@@ -323,10 +351,6 @@ impl VerifyingKey {
     /// using SHA-384 by this function.
     ///
     /// [`Error::BadSignature`] is returned if the signature is invalid.
-    ///
-    /// RSASSA-PSS is described in
-    /// [RFC8017](https://datatracker.ietf.org/doc/html/rfc8017#section-8.1)
-    /// (and earlier standards, including the original PKCS#1 standard).
     pub(crate) fn verify_pss_sha384(
         &self,
         salt: Option<PssSalt>,
@@ -344,10 +368,6 @@ impl VerifyingKey {
     /// using SHA-512 by this function.
     ///
     /// [`Error::BadSignature`] is returned if the signature is invalid.
-    ///
-    /// RSASSA-PSS is described in
-    /// [RFC8017](https://datatracker.ietf.org/doc/html/rfc8017#section-8.1)
-    /// (and earlier standards, including the original PKCS#1 standard).
     pub(crate) fn verify_pss_sha512(
         &self,
         salt: Option<PssSalt>,
@@ -375,19 +395,40 @@ impl VerifyingKey {
         signature: &[u8],
         hash: &[u8],
     ) -> Result<(), Error> {
-        if signature.len() != self.0.modulus_len_bytes() {
+        let k = self.0.modulus_len_bytes();
+        if signature.len() != k {
             return Err(Error::BadSignature);
         }
-        let c = PosInt::from_bytes(signature).map_err(|_| Error::BadSignature)?;
-        let m = self.0.public_op(c).map_err(|_| Error::BadSignature)?;
+        let mut m = [0u8; rsa_pub::MAX_PUBLIC_MODULUS_BYTES];
+        #[expect(
+            clippy::indexing_slicing,
+            reason = "a loaded modulus has at most MAX_PUBLIC_MODULUS_BYTES bytes"
+        )]
+        let m = &mut m[..k];
+        self.0
+            .public_op_bytes(signature, m)
+            .map_err(|_| Error::BadSignature)?;
 
         // RFC 8017 section 8.1.2: EM is only `ceil(emBits / 8)` octets, one
         // fewer than the modulus when its bit length is one more than a
         // multiple of eight, and `m` must fit them.
+        #[expect(
+            clippy::arithmetic_side_effects,
+            reason = "a loaded modulus has at least 1017 bits"
+        )]
         let em_bits = self.0.modulus_len_bits() - 1;
-        let mut em = [0u8; rsa_pub::MAX_PUBLIC_MODULUS_BYTES];
-        let em = &mut em[..em_bits.div_ceil(8)];
-        i2osp(&m, em).map_err(|_| Error::BadSignature)?;
+        let em_len = em_bits.div_ceil(8);
+        #[expect(clippy::indexing_slicing, reason = "m is k >= 128 bytes")]
+        let top = m[0];
+        if em_len < k && top != 0 {
+            return Err(Error::BadSignature);
+        }
+        #[expect(
+            clippy::arithmetic_side_effects,
+            clippy::indexing_slicing,
+            reason = "em_bits < 8 k, so em_len <= k"
+        )]
+        let em = &mut m[k - em_len..];
 
         let s_len = salt.map(|salt| salt.len(em.len(), hash.len()));
         pkcs1::verify_pss_sig::<H>(em, em_bits, hash, s_len)
@@ -412,6 +453,10 @@ impl VerifyingKey {
         let ciphertext = ciphertext.get_mut(..k).ok_or(Error::WrongLength)?;
 
         let mut em = [0u8; rsa_pub::MAX_PUBLIC_MODULUS_BYTES];
+        #[expect(
+            clippy::indexing_slicing,
+            reason = "k is a loaded modulus length, at most em.len()"
+        )]
         let em = &mut em[..k];
         pkcs1::encode_oaep::<H>(em, &mut SystemRandom, message, label)?;
 
@@ -438,11 +483,19 @@ impl VerifyingKey {
         let _entry = Entry::new_secret();
         let k = self.0.modulus_len_bytes();
         let blinded = blinded.get_mut(..k).ok_or(Error::WrongLength)?;
-        let n = &self.0.n;
+        let n = &self.0.modulus();
 
         // RFC 8017 section 9.1.1, as `SigningKey::_sign_pss` encodes.
+        #[expect(
+            clippy::arithmetic_side_effects,
+            reason = "a loaded modulus has at least 1017 bits"
+        )]
         let em_bits = self.0.modulus_len_bits() - 1;
         let mut em = [0u8; rsa_pub::MAX_PUBLIC_MODULUS_BYTES];
+        #[expect(
+            clippy::indexing_slicing,
+            reason = "a loaded modulus has at most 8192 bits, so ceil(em_bits / 8) <= em.len()"
+        )]
         let em = &mut em[..em_bits.div_ceil(8)];
         let s_len = salt.len(em.len(), hash.len());
         pkcs1::encode_pss_sig::<H>(em, em_bits, rng, hash, s_len)?;
@@ -455,7 +508,16 @@ impl VerifyingKey {
         // one at least `n`, or, for a key that is not a product of two
         // large primes, one sharing a factor with it.
         let mut candidate = [0u8; rsa_pub::MAX_PUBLIC_MODULUS_BYTES];
+        #[expect(
+            clippy::indexing_slicing,
+            reason = "k is a loaded modulus length, at most candidate.len()"
+        )]
         let candidate = &mut candidate[..k];
+        #[expect(
+            clippy::arithmetic_side_effects,
+            clippy::indexing_slicing,
+            reason = "k = ceil(bits / 8) >= 128, so candidate is nonempty and 8 k - bits is in 0..8"
+        )]
         let (r, inverse) = loop {
             rng.fill(candidate)?;
             candidate[0] &= 0xff >> (k * 8 - self.0.modulus_len_bits());
@@ -500,7 +562,7 @@ impl VerifyingKey {
             return Err(Error::BadSignature);
         }
         let z = RsaInt::from_bytes(blind_signature).map_err(|_| Error::BadSignature)?;
-        if !z.less_than(&self.0.n) {
+        if !z.less_than(&self.0.modulus()) {
             return Err(Error::BadSignature);
         }
 
@@ -533,6 +595,10 @@ type RsaInt = PosInt<{ rsa_pub::MAX_PUBLIC_MODULUS_BYTES / 8 }>;
 /// by `PosInt::from_bytes`, whose time depends on its leading zeros.
 fn secret_int(bytes: &[u8]) -> RsaInt {
     let mut words = [0u64; rsa_pub::MAX_PUBLIC_MODULUS_BYTES / 8];
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "callers pass at most a modulus length, MAX_PUBLIC_MODULUS_BYTES = 8 words.len()"
+    )]
     let words = &mut words[..bytes.len().div_ceil(8)];
     for (word, bytes) in words.iter_mut().zip(bytes.rchunks(8)) {
         *word = bytes.iter().fold(0, |w, b| w << 8 | u64::from(*b));
@@ -555,7 +621,7 @@ pub(crate) struct Components<'a> {
 /// An RSA signing private key.
 ///
 /// Keys supported by this library have public moduli between
-/// 2048- and 8192-bits.  Only two-prime RSA keys are supported.
+/// 2047- and 8192-bits.  Only two-prime RSA keys are supported.
 pub(crate) struct SigningKey(rsa_priv::RsaPrivateKey);
 
 impl SigningKey {
@@ -566,11 +632,23 @@ impl SigningKey {
     /// Key generation is a slow process, especially for larger key sizes.  As an indication,
     /// an 2048-bit key takes about 30 milliseconds, while an 8192-bit key may take 15 seconds or more.
     /// The time required is non-deterministic, and does not have an upper bound.
-    /// It is constant in the primes, revealing only which candidates are discarded.
+    /// It is constant in the primes, revealing only which candidates are discarded and, for one
+    /// with a small factor, the first group of small primes that divides it.
     pub(crate) fn generate(size: RsaKeySize) -> Result<Self, Error> {
         let _entry = Entry::new_secret();
         rsa_priv::RsaPrivateKey::generate(size, &mut SystemRandom, &mut SystemRandom)
             .map(SigningKey)
+    }
+
+    /// The key [`Self::generate`] makes from `seed`, for a trace whose two
+    /// runs must differ in the primes and not in the stack.
+    #[cfg(test)]
+    pub(crate) fn generate_seeded(size: RsaKeySize, seed: &[u8]) -> Result<Self, Error> {
+        use crate::high::hmac_drbg::HmacDrbg;
+        let _entry = Entry::new_secret();
+        let mut candidates = HmacDrbg::<hash::Sha256>::new(seed, b"ct-qemu-candidates", b"");
+        let mut witnesses = HmacDrbg::<hash::Sha256>::new(seed, b"ct-qemu-witnesses", b"");
+        rsa_priv::RsaPrivateKey::generate(size, &mut candidates, &mut witnesses).map(SigningKey)
     }
 
     /// The key [`Self::generate`] makes of the primes `p` and `q`, for
@@ -593,11 +671,10 @@ impl SigningKey {
     /// Decodes an RSA signing key from PKCS#1 DER format.
     ///
     /// This format is defined in
-    /// [RFC8017](https://datatracker.ietf.org/doc/html/rfc8017#appendix-A.1.2)
-    /// (and earlier standards, including the original PKCS#1 standard).
+    /// [RFC8017](https://datatracker.ietf.org/doc/html/rfc8017#appendix-A.1.2).
     pub(crate) fn from_pkcs1_der(bytes: &[u8]) -> Result<Self, Error> {
         let _entry = Entry::new_secret();
-        let decoded = pkix::RSAPrivateKey::from_bytes(bytes).map_err(KeyFormatError::Asn1)?;
+        let decoded: pkix::RSAPrivateKey<'_> = asn1::decode_key(bytes)?;
 
         if !matches!(decoded.version, pkix::Version::two_prime) {
             return Err(KeyFormatError::MultiPrimeRsa.into());
@@ -725,6 +802,7 @@ impl SigningKey {
             Some(asn1::Any::Null(asn1::Null)),
         )
         .encode(output)
+        .map(|bytes| &*bytes)
     }
 
     /// Decodes an RSA signing key from PKCS#8 DER format.
@@ -734,10 +812,10 @@ impl SigningKey {
     /// (and earlier standards, including the original PKCS#8 standard).
     ///
     /// `privateKeyAlgorithm` inside this encoding must be one of
-    /// [`KEY_ALGORITHMS`] with `NULL` parameters, as aws-lc requires.
+    /// [`key_algorithms!`] with `NULL` parameters, as aws-lc requires.
     pub(crate) fn from_pkcs8_der(bytes: &[u8]) -> Result<Self, Error> {
         let _entry = Entry::new_secret();
-        pkcs8::Key::decode(bytes, &KEY_ALGORITHMS, Some(asn1::Any::Null(asn1::Null)))
+        pkcs8::Key::decode(bytes, &key_algorithms!(), Some(asn1::Any::Null(asn1::Null)))
             .and_then(|k| Self::from_pkcs1_der(k.v1_private_key()?))
     }
 
@@ -753,6 +831,12 @@ impl SigningKey {
         self.0.public_key().modulus_len_bytes()
     }
 
+    /// The bit lengths of the primes `p` and `q`.
+    pub(crate) fn prime_bits(&self) -> [usize; 2] {
+        let _entry = Entry::new_public();
+        self.0.prime_bits()
+    }
+
     /// Signs `message`, using RSASSA-PKCS1-v1_5 with SHA-256.
     ///
     /// The signature is written to the front of `signature`, is
@@ -760,8 +844,7 @@ impl SigningKey {
     /// then the written-to slice is returned.
     ///
     /// RSASSA-PKCS1-v1_5 is described in
-    /// [RFC8017](https://datatracker.ietf.org/doc/html/rfc8017#section-8.2)
-    /// (and earlier standards, including the original PKCS#1 standard).
+    /// [RFC8017](https://datatracker.ietf.org/doc/html/rfc8017#section-8.2).
     pub(crate) fn sign_pkcs1_sha256<'a>(
         &self,
         signature: &'a mut [u8],
@@ -777,10 +860,6 @@ impl SigningKey {
     /// The signature is written to the front of `signature`, is
     /// precisely [`Self::modulus_len_bytes()`] in length, and
     /// then the written-to slice is returned.
-    ///
-    /// RSASSA-PKCS1-v1_5 is described in
-    /// [RFC8017](https://datatracker.ietf.org/doc/html/rfc8017#section-8.2)
-    /// (and earlier standards, including the original PKCS#1 standard).
     pub(crate) fn sign_pkcs1_sha384<'a>(
         &self,
         signature: &'a mut [u8],
@@ -796,10 +875,6 @@ impl SigningKey {
     /// The signature is written to the front of `signature`, is
     /// precisely [`Self::modulus_len_bytes()`] in length, and
     /// then the written-to slice is returned.
-    ///
-    /// RSASSA-PKCS1-v1_5 is described in
-    /// [RFC8017](https://datatracker.ietf.org/doc/html/rfc8017#section-8.2)
-    /// (and earlier standards, including the original PKCS#1 standard).
     pub(crate) fn sign_pkcs1_sha512<'a>(
         &self,
         signature: &'a mut [u8],
@@ -818,8 +893,7 @@ impl SigningKey {
     /// then the written-to slice is returned.
     ///
     /// RSASSA-PSS is described in
-    /// [RFC8017](https://datatracker.ietf.org/doc/html/rfc8017#section-8.1)
-    /// (and earlier standards, including the original PKCS#1 standard).
+    /// [RFC8017](https://datatracker.ietf.org/doc/html/rfc8017#section-8.1).
     pub(crate) fn sign_pss_sha256<'a>(
         &self,
         salt: PssSalt,
@@ -836,10 +910,6 @@ impl SigningKey {
     /// The signature is written to the front of `signature`, is
     /// precisely [`Self::modulus_len_bytes()`] in length, and
     /// then the written-to slice is returned.
-    ///
-    /// RSASSA-PSS is described in
-    /// [RFC8017](https://datatracker.ietf.org/doc/html/rfc8017#section-8.1)
-    /// (and earlier standards, including the original PKCS#1 standard).
     pub(crate) fn sign_pss_sha384<'a>(
         &self,
         salt: PssSalt,
@@ -856,10 +926,6 @@ impl SigningKey {
     /// The signature is written to the front of `signature`, is
     /// precisely [`Self::modulus_len_bytes()`] in length, and
     /// then the written-to slice is returned.
-    ///
-    /// RSASSA-PSS is described in
-    /// [RFC8017](https://datatracker.ietf.org/doc/html/rfc8017#section-8.1)
-    /// (and earlier standards, including the original PKCS#1 standard).
     pub(crate) fn sign_pss_sha512<'a>(
         &self,
         salt: PssSalt,
@@ -881,6 +947,10 @@ impl SigningKey {
         }
 
         let mut m = [0u8; rsa_pub::MAX_PUBLIC_MODULUS_BYTES];
+        #[expect(
+            clippy::indexing_slicing,
+            reason = "a loaded modulus has at most MAX_PUBLIC_MODULUS_BYTES bytes"
+        )]
         let m = &mut m[..self.0.modulus_len_bytes()];
         pkcs1::encode_pkcs1_sig(m, digest_info, hash);
 
@@ -904,8 +974,16 @@ impl SigningKey {
         // RFC 8017 section 8.1.1: EM is only `ceil(emBits / 8)` octets, one
         // fewer than the modulus when its bit length is one more than a
         // multiple of eight.
+        #[expect(
+            clippy::arithmetic_side_effects,
+            reason = "a loaded modulus has at least 1017 bits"
+        )]
         let em_bits = self.0.modulus_len_bits() - 1;
         let mut em = [0u8; rsa_pub::MAX_PUBLIC_MODULUS_BYTES];
+        #[expect(
+            clippy::indexing_slicing,
+            reason = "a loaded modulus has at most 8192 bits, so ceil(em_bits / 8) <= em.len()"
+        )]
         let em = &mut em[..em_bits.div_ceil(8)];
 
         let s_len = salt.len(em.len(), hash.as_ref().len());
@@ -954,6 +1032,10 @@ impl SigningKey {
         // 2c.  Convert the message representative m to an encoded message
         //      EM of length k octets, which `m` below the modulus fits.
         let mut em = [0u8; rsa_pub::MAX_PUBLIC_MODULUS_BYTES];
+        #[expect(
+            clippy::indexing_slicing,
+            reason = "k is a loaded modulus length, at most em.len()"
+        )]
         let em = &mut em[..k];
         i2osp(&m, em)?;
 
@@ -1002,7 +1084,15 @@ impl SigningKey {
 /// Its excess is read by index rather than folded through a closure, and it
 /// returns nothing borrowed, which Aeneas cannot translate past a `?`, so
 /// `proofs/` can prove RSA verification.
-#[allow(clippy::needless_range_loop)]
+#[allow(
+    clippy::needless_range_loop,
+    reason = "Aeneas cannot translate the iterator it suggests"
+)]
+#[expect(
+    clippy::arithmetic_side_effects,
+    clippy::indexing_slicing,
+    reason = "i < excess.len() from the range, and the split leaves bytes.len() <= out.len()"
+)]
 fn i2osp<const N: usize>(x: &PosInt<N>, out: &mut [u8]) -> Result<(), Error> {
     let mut bytes = [0u8; rsa_pub::MAX_PUBLIC_MODULUS_BYTES];
     let bytes = x.to_bytes(&mut bytes)?;
@@ -1028,6 +1118,46 @@ mod tests {
     use crate::high::hmac_drbg::HmacDrbg;
     use crate::mid::rng::SliceRandomSource;
     use crate::test::{Acvp, acvp};
+
+    /// The ct-qemu key is this helper. The same seed is the same public key,
+    /// a different seed is not, and the key signs.
+    #[test]
+    fn generate_seeded_follows_the_seed() {
+        fn spki(seed: &[u8]) -> Vec<u8> {
+            let key = SigningKey::generate_seeded(RsaKeySize::Rsa2048, seed).unwrap();
+            let mut buf = [0u8; 600];
+            key.public_key().to_spki_der(&mut buf).unwrap().to_vec()
+        }
+        let seed = b"0123456789abcdef";
+        assert_eq!(spki(seed), spki(seed));
+        assert_ne!(spki(seed), spki(b"fedcba9876543210"));
+        // The ct-qemu trace signs through `rsa::KeyPair`, after this encoding.
+        let signing = SigningKey::generate_seeded(RsaKeySize::Rsa2048, seed).unwrap();
+        let mut der = [0u8; MAX_PKCS8_LEN];
+        let key = crate::rsa::KeyPair::from_pkcs8(signing.to_pkcs8_der(&mut der).unwrap()).unwrap();
+        let signature = key.sign(&crate::rsa::sign::PKCS1_SHA256, b"ct").unwrap();
+        key.public_key()
+            .verify(&crate::rsa::verify::PKCS1_SHA256, b"ct", signature.as_ref())
+            .unwrap();
+    }
+
+    /// Signs under the narrow-multiplier schedules. Key generation stays
+    /// outside the trace; its public candidate loop is not the multiplication.
+    #[cfg(rind_backend = "aarch64")]
+    #[test]
+    #[ignore = "admin/ct-qemu runs it under qemu"]
+    fn ct_qemu_rsa() {
+        use crate::low::ct_qemu;
+        use crate::rsa::KeyPair as RsaKeyPair;
+        use crate::rsa::sign::PKCS1_SHA256 as RSA_PKCS1_SHA256;
+
+        let seed = ct_qemu::seed().to_le_bytes();
+        let bytes = |n: usize| seed.iter().cycle().take(n).copied().collect::<Vec<_>>();
+        let signing = SigningKey::generate_seeded(RsaKeySize::Rsa2048, &bytes(32)).unwrap();
+        let mut der = [0u8; MAX_PKCS8_LEN];
+        let key = RsaKeyPair::from_pkcs8(signing.to_pkcs8_der(&mut der).unwrap()).unwrap();
+        ct_qemu::traced(|| key.sign(&RSA_PKCS1_SHA256, &bytes(32)).unwrap());
+    }
 
     /// Verifies each test's signature under its group's key, returning
     /// `None` for a group whose public exponent rind refuses: above 33 bits,
@@ -1104,9 +1234,11 @@ mod tests {
         let mut cpu = false;
         for key in keys {
             let key = key.unwrap();
-            let n = key.0.public_key().n;
-            cpu |= crate::low::RsaIfma::check(&n, 65537).is_some();
+            let n = key.0.public_key().modulus();
             let k = n.len_bytes();
+            cpu |= crate::low::RsaIfma::check(k, 65537).is_some();
+            let mut n_bytes = vec![0; k];
+            n.to_bytes_fixed(&mut n_bytes);
             let n_1 = n.sub(&PosInt::one());
             let mut inputs = vec![PosInt::zero(), PosInt::one(), n_1];
             for _ in 0..8 {
@@ -1117,7 +1249,7 @@ mod tests {
             for e in [3, 65537, (1 << 33) - 1, 0x1_2345_6789 | 1] {
                 let public = {
                     let _entry = Entry::new_secret();
-                    rsa_pub::RsaPublicKey::new(n.clone(), e).unwrap()
+                    rsa_pub::RsaPublicKey::new(&n_bytes, e).unwrap()
                 };
                 for c in &inputs {
                     let Some([got, want]) = public.public_op_both(c) else {
@@ -1740,6 +1872,27 @@ mod tests {
         check_all_algs(&mut [0u8; 261], &private_key, &private_key.public_key());
     }
 
+    /// Each prime's length is as the key's encoding gives it, and a modulus
+    /// below 2047 bits is refused, the one bit below its floor.
+    #[test]
+    fn reports_prime_lengths() {
+        for (der, bits) in [
+            (&include_bytes!("rsa/rsa2047.der")[..], [1024, 1024]),
+            (include_bytes!("rsa/rsa2048.der"), [1024, 1024]),
+            (include_bytes!("rsa/rsa2048-q-above-p.der"), [1024, 1024]),
+            (include_bytes!("rsa/rsa2086-unbalanced.der"), [1028, 1058]),
+            (include_bytes!("rsa/rsa4096.der"), [2048, 2048]),
+            (include_bytes!("rsa/rsa8192.der"), [4096, 4096]),
+        ] {
+            let key = SigningKey::from_pkcs1_der(der).unwrap();
+            assert_eq!(key.prime_bits(), bits);
+        }
+        assert_eq!(
+            SigningKey::from_pkcs1_der(include_bytes!("rsa/rsa2046.der")).err(),
+            Some(KeyFormatError::RsaModulus.into())
+        );
+    }
+
     /// A private integer read as negative is refused, as aws-lc-rs does,
     /// though without its sign byte the bytes alone are the right magnitude.
     #[test]
@@ -1784,22 +1937,29 @@ mod tests {
     #[test]
     fn loads_secret_integers_in_constant_time() {
         /// Marks secret the private integers of the PKCS#1 key `pkcs1`.
-        fn mark(pkcs1: &[u8]) {
+        fn mark(pkcs1: &mut [u8]) {
             let key = pkix::RSAPrivateKey::from_bytes(pkcs1).unwrap();
-            for x in [
+            let ranges = [
                 key.privateExponent,
                 key.prime1,
                 key.prime2,
                 key.exponent1,
                 key.exponent2,
                 key.coefficient,
-            ] {
-                ct::secret_slice(x.as_ref());
+            ]
+            .map(|integer| {
+                let bytes = integer.as_ref();
+                let start = bytes.as_ptr().addr() - pkcs1.as_ptr().addr();
+                start..start + bytes.len()
+            });
+            for range in ranges {
+                ct::secret_slice(&mut pkcs1[range]);
             }
         }
 
         for pkcs1 in [
             &include_bytes!("rsa/rsa2048.der")[..],
+            include_bytes!("rsa/rsa2047.der"),
             include_bytes!("rsa/rsa2048-q-above-p.der"),
             include_bytes!("rsa/rsa2086-unbalanced.der"),
             include_bytes!("rsa/rsa4096.der"),
@@ -1807,8 +1967,8 @@ mod tests {
             // Its primes take every word, so their sign bytes lie above.
             include_bytes!("rsa/rsa8192.der"),
         ] {
-            let der = pkcs1.to_vec();
-            mark(&der);
+            let mut der = pkcs1.to_vec();
+            mark(&mut der);
             let key = SigningKey::from_pkcs1_der(&der).unwrap();
             let mut buffer = [0u8; SigningKey::MAX_PKCS1_BUFFER_LEN];
             assert_eq!(key.to_pkcs1_der(&mut buffer).unwrap(), pkcs1);
@@ -1821,7 +1981,7 @@ mod tests {
                 bytes.strip_prefix(&[0]).unwrap_or(bytes).to_vec()
             };
             for pad in [0, 1, 2, 9] {
-                let private = [
+                let mut private = [
                     &ints.privateExponent,
                     &ints.prime1,
                     &ints.prime2,
@@ -1830,7 +1990,7 @@ mod tests {
                     &ints.coefficient,
                 ]
                 .map(|x| [vec![0; pad], unsigned(x)].concat());
-                for x in &private {
+                for x in &mut private {
                     ct::secret_slice(x);
                 }
                 let [d, p, q, dp, dq, qi] = &private;
@@ -1850,12 +2010,13 @@ mod tests {
         }
 
         let pkcs8 = include_bytes!("rsa/rsa2048.pkcs8.der");
-        let der = pkcs8.to_vec();
-        mark(
-            pkcs8::Key::decode(&der, &KEY_ALGORITHMS, Some(asn1::Any::Null(asn1::Null)))
+        let inner =
+            pkcs8::Key::decode(pkcs8, &key_algorithms!(), Some(asn1::Any::Null(asn1::Null)))
                 .unwrap()
-                .private_key(),
-        );
+                .private_key();
+        let start = inner.as_ptr().addr() - pkcs8.as_ptr().addr();
+        let mut der = pkcs8.to_vec();
+        mark(&mut der[start..start + inner.len()]);
         let key = SigningKey::from_pkcs8_der(&der).unwrap();
         let mut buffer = [0u8; SigningKey::MAX_PKCS1_BUFFER_LEN + 32];
         assert_eq!(key.to_pkcs8_der(&mut buffer).unwrap(), pkcs8);
@@ -1878,9 +2039,8 @@ mod tests {
         assert_eq!(trim(&out), s);
     }
 
-    /// rind generated `d` mod (p - 1)(q - 1) before it reduced `d` mod
-    /// lcm(p - 1, q - 1), so a `d` above the lcm still loads, as in
-    /// aws-lc-rs.
+    /// A `d` above lcm(p - 1, q - 1), as other generators reduce it mod
+    /// (p - 1)(q - 1), still loads, as in aws-lc-rs.
     #[test]
     fn loads_d_above_lcm() {
         let key = Pkcs1::decode(include_bytes!("rsa/rsa2048.der"));

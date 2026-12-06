@@ -1,5 +1,10 @@
 // generated source. do not edit.
-#![allow(non_upper_case_globals, unused_macros, unused_imports)]
+#![allow(
+    non_upper_case_globals,
+    unused_macros,
+    unused_imports,
+    reason = "generated from assembly: constants keep their assembly names, and a routine uses only some of the shared macros"
+)]
 use crate::low::macros::*;
 
 // Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
@@ -38,9 +43,10 @@ use crate::low::macros::*;
 /// c1 = (Q-1)/ALPHA where c1 = 0 and -ALPHA/2 <= c0 = c - Q < 0, for
 /// ALPHA = 2*GAMMA2 = (Q-1)/16.
 #[inline(never)]
-pub(crate) fn mldsa_decompose_32(a1: &mut [i32; 256], a0: &mut [i32; 256]) {
-    assert!((a1.as_mut_ptr() as usize).is_multiple_of(32));
-    assert!((a0.as_mut_ptr() as usize).is_multiple_of(32));
+pub(crate) fn mldsa_decompose_32(
+    a1: &mut crate::low::generic::mldsa_poly::MldsaPoly,
+    a0: &mut crate::low::generic::mldsa_poly::MldsaPoly,
+) {
     // SAFETY: inline assembly. see [crate::low::inline_assembly_safety] for safety info.
     unsafe {
         core::arch::asm!(
@@ -451,8 +457,8 @@ pub(crate) fn mldsa_decompose_32(a1: &mut [i32; 256], a0: &mut [i32; 256]) {
         Q!("    vmovdqa         " "[rsi + 992], ymm2"),
 
         Q!("    vzeroupper      " ),
-        inout("rdi") a1.as_mut_ptr() => _,
-        inout("rsi") a0.as_mut_ptr() => _,
+        inout("rdi") a1.0.as_mut_ptr() => _,
+        inout("rsi") a0.0.as_mut_ptr() => _,
         // clobbers
         out("rax") _,
         out("zmm0") _,
@@ -480,11 +486,12 @@ pub(crate) fn mldsa_decompose_32(a1: &mut [i32; 256], a0: &mut [i32; 256]) {
 #[test]
 fn abi() {
     if !std::arch::is_x86_feature_detected!("avx2") {
+        crate::test::skipped("needs avx2");
         return;
     }
     crate::low::abi::call!(
         mldsa_decompose_32,
-        &mut crate::low::abi::Aligned([0; 256]).0,
-        &mut crate::low::abi::Aligned([0; 256]).0
+        &mut crate::low::generic::mldsa_poly::MldsaPoly([0; 256]),
+        &mut crate::low::generic::mldsa_poly::MldsaPoly([0; 256])
     );
 }

@@ -130,16 +130,21 @@ fn hmac() {
 
 #[test]
 fn kem() {
-    use rind::kem::{DecapsulationKey, MlKem768};
-    let key = DecapsulationKey::<MlKem768>::generate().unwrap();
-    assert_eq!(format!("{key:?}"), "DecapsulationKey { .. }");
-    let public = key.public_key();
-    let shown = format!("{:?}", public.as_ref());
-    assert_eq!(format!("{public:?}"), format!("EncapsulationKey({shown})"));
-    let (ciphertext, secret) = public.encapsulate().unwrap();
-    let shown = format!("{:?}", ciphertext.as_ref());
-    assert_eq!(format!("{ciphertext:?}"), format!("Ciphertext({shown})"));
-    assert_eq!(format!("{secret:?}"), "SharedSecret(..)");
+    use rind::kem::{Algorithm, DecapsulationKey, MlKem768, XWing};
+    fn check<A: Algorithm>() {
+        let key = DecapsulationKey::<A>::generate().unwrap();
+        assert_eq!(format!("{key:?}"), "DecapsulationKey { .. }");
+        assert_eq!(format!("{:?}", key.to_seed().unwrap()), "Seed(..)");
+        let public = key.public_key();
+        let shown = format!("{:?}", public.as_ref());
+        assert_eq!(format!("{public:?}"), format!("EncapsulationKey({shown})"));
+        let (ciphertext, secret) = public.encapsulate().unwrap();
+        let shown = format!("{:?}", ciphertext.as_ref());
+        assert_eq!(format!("{ciphertext:?}"), format!("Ciphertext({shown})"));
+        assert_eq!(format!("{secret:?}"), "SharedSecret(..)");
+    }
+    check::<MlKem768>();
+    check::<XWing>();
 }
 
 #[test]
@@ -256,7 +261,7 @@ fn signature() {
         format!("{public:?}"),
         format!("PublicKey {{ algorithm: ML-DSA-65, bytes: {bytes} }}")
     );
-    let signature = pair.sign(b"").unwrap();
+    let signature = pair.sign(b"", b"").unwrap();
     let bytes = format!("{:?}", signature.as_ref());
     assert_eq!(format!("{signature:?}"), format!("Signature({bytes})"));
     assert_eq!(format!("{:?}", pair.to_seed().unwrap()), "Seed(..)");

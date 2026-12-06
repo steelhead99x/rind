@@ -62,7 +62,9 @@ impl<P: ParameterSet> PublicKey<P> {
     /// Parses FIPS 204's encoding of a public key: any bytes of the
     /// parameter set's length are one.
     pub fn new(bytes: &[u8]) -> Result<Self, Error> {
-        mldsa::PublicKey::from_bytes(bytes).map(Self)
+        // Not `.map(Self)`: see UPSTREAM.md, "Aeneas names a generic function
+        // item's impl after its type parameter".
+        Ok(Self(mldsa::PublicKey::from_bytes(bytes)?))
     }
 
     /// Parses a public key from its `SubjectPublicKeyInfo` DER, which names
@@ -79,10 +81,24 @@ impl<P: ParameterSet> PublicKey<P> {
         }))
     }
 
-    /// Verifies `signature` over `message`: pure ML-DSA with the empty
-    /// context, as TLS and X.509 sign.
-    pub fn verify(&self, message: &[u8], signature: &[u8]) -> Result<(), Error> {
-        self.0.verify(&[], message, signature)
+    /// Verifies `signature` over `message` and `context`: pure ML-DSA (FIPS
+    /// 204's `ML-DSA.Verify`). TLS and X.509 sign with the empty context.
+    ///
+    /// A `context` over 255 bytes verifies nothing, so it fails as a bad
+    /// signature does.
+    pub fn verify(&self, context: &[u8], message: &[u8], signature: &[u8]) -> Result<(), Error> {
+        self.0.verify(context, message, signature)
+    }
+
+    /// Begins verifying a message under `context` that arrives in pieces,
+    /// as [`Self::verify`] verifies one whole.
+    ///
+    /// A `context` over 255 bytes is [`Error::WrongLength`].
+    pub fn verifier(&self, context: &[u8]) -> Result<Verifier<'_, P>, Error> {
+        Ok(Verifier {
+            key: self,
+            hasher: self.0.hasher(context)?,
+        })
     }
 }
 
@@ -113,8 +129,8 @@ pub(super) const MAX_PRIVATE_KEY_LEN: usize = mldsa::secret_key_len::<MlDsa87>()
 
 /// An ML-DSA private key and its public key, of parameter set `P`.
 ///
-/// It signs pure ML-DSA (FIPS 204) with the empty context, as TLS and X.509
-/// use it, hedged with fresh randomness, as [`PublicKey::verify`] verifies.
+/// It signs pure ML-DSA (FIPS 204) under a context, hedged with fresh
+/// randomness, as [`PublicKey::verify`] verifies.
 ///
 /// Loading it expands its encodings once, so that no signature repeats that
 /// work, and keeps the expansion on the heap: 28 KiB for ML-DSA-44, 47 KiB
@@ -136,7 +152,10 @@ impl<P: ParameterSet> KeyPair<P> {
 
     /// Generates a key pair from the system random source.
     pub fn generate() -> Result<Self, Error> {
-        mldsa::KeyPair::generate().map(Self::from_parts)
+        // Not `.map(Self::from_parts)`: see UPSTREAM.md, "Aeneas names a
+        // generic function item's impl after its type parameter".
+        let parts = mldsa::KeyPair::generate()?;
+        Ok(Self::from_parts(parts))
     }
 
     /// Expands a 32-byte seed, FIPS 204's `xi`, into its key pair.
@@ -149,7 +168,10 @@ impl<P: ParameterSet> KeyPair<P> {
     /// loads, unless the key was loaded from its expanded form, which has
     /// none.
     pub fn to_seed(&self) -> Option<Seed> {
-        self.pair.seed().map(|seed| Seed(*seed))
+        let seed = self.pair.seed()?;
+        let _entry = low::Entry::new_secret();
+        low::Entry::assert_secret_held();
+        Some(Seed(*seed))
     }
 
     /// Whether the key pair has its seed, which it lacks when loaded from its
@@ -167,8 +189,7 @@ impl<P: ParameterSet> KeyPair<P> {
     pub fn from_pkcs8(der: &[u8]) -> Result<Self, Error> {
         let _entry = low::Entry::new_secret();
         let p8 = pkcs8::Key::decode(der, &[P::ALGORITHM.oid], None)?;
-        let private_key =
-            pkix::MlDsaPrivateKey::from_bytes(p8.private_key()).map_err(KeyFormatError::Asn1)?;
+        let private_key: pkix::MlDsaPrivateKey<'_> = asn1::decode_key(p8.private_key())?;
         let key = match private_key {
             pkix::MlDsaPrivateKey::Seed(seed) => Self::from_seed(seed.as_octets())?,
             pkix::MlDsaPrivateKey::ExpandedKey(key) => {
@@ -206,17 +227,17 @@ impl<P: ParameterSet> KeyPair<P> {
         let len = private_key
             .encode(&mut asn1::Encoder::new(&mut private_key_buf))
             .expect("sized for the largest key");
-        let pkcs8 = Pkcs8(Buffer::encode(|output| {
-            pkcs8::Key::construct(
-                &private_key_buf[..len],
-                None,
-                P::ALGORITHM.oid.clone(),
-                None,
-            )
-            .encode(output)
-        }));
-        low::ct::public_slice(pkcs8.as_ref());
-        pkcs8
+        #[expect(
+            clippy::indexing_slicing,
+            reason = "encode returns the bytes it wrote into private_key_buf"
+        )]
+        let private_key = &private_key_buf[..len];
+        Pkcs8(Buffer::encode(|output| {
+            let bytes = pkcs8::Key::construct(private_key, None, P::ALGORITHM.oid.clone(), None)
+                .encode(output)?;
+            low::ct::public_slice(bytes);
+            Ok(bytes)
+        }))
     }
 
     /// Returns the public key, which verifies what this key pair signs.
@@ -224,9 +245,23 @@ impl<P: ParameterSet> KeyPair<P> {
         &self.public
     }
 
-    /// Signs `message`, with fresh randomness from the system random source.
-    pub fn sign(&self, message: &[u8]) -> Result<Signature<P>, Error> {
-        self.pair.sign(&[], message).map(Signature)
+    /// Signs `message` under `context`, with fresh randomness from the
+    /// system random source. TLS and X.509 sign with the empty context.
+    ///
+    /// A `context` over 255 bytes is [`Error::WrongLength`].
+    pub fn sign(&self, context: &[u8], message: &[u8]) -> Result<Signature<P>, Error> {
+        Ok(Signature(self.pair.sign(context, message)?))
+    }
+
+    /// Begins signing a message under `context` that arrives in pieces, as
+    /// [`Self::sign`] signs one whole.
+    ///
+    /// A `context` over 255 bytes is [`Error::WrongLength`].
+    pub fn signer(&self, context: &[u8]) -> Result<Signer<'_, P>, Error> {
+        Ok(Signer {
+            key: self,
+            hasher: self.public.0.hasher(context)?,
+        })
     }
 }
 
@@ -263,6 +298,80 @@ impl<P: ParameterSet> Drop for KeyPair<P> {
     fn drop(&mut self) {
         self.public.0.free_expansion();
         low::zeroise_value(&mut self.public);
+    }
+}
+
+/// A signature under way by one ML-DSA key pair and context, over a message
+/// hashed as it arrives, so that one of any length costs constant memory.
+pub struct Signer<'a, P: ParameterSet> {
+    key: &'a KeyPair<P>,
+    hasher: mldsa::MuHasher,
+}
+
+impl<P: ParameterSet> Signer<'_, P> {
+    /// Hashes the message's next bytes.
+    pub fn update(&mut self, message: &[u8]) {
+        self.hasher.update(message);
+    }
+
+    /// Signs the message given, with fresh randomness from the system random
+    /// source.
+    pub fn sign(self) -> Result<Signature<P>, Error> {
+        Ok(Signature(self.key.pair.sign_hashed(&self.hasher)?))
+    }
+}
+
+impl<P: ParameterSet> Clone for Signer<'_, P> {
+    fn clone(&self) -> Self {
+        Self {
+            key: self.key,
+            hasher: self.hasher.clone(),
+        }
+    }
+}
+
+impl<P: ParameterSet> fmt::Debug for Signer<'_, P> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Signer")
+            .field("algorithm", &format_args!("{}", P::ALGORITHM.name))
+            .finish_non_exhaustive()
+    }
+}
+
+/// A verification under way by one ML-DSA public key and context, over a
+/// message hashed as it arrives, so that one of any length costs constant
+/// memory.
+pub struct Verifier<'a, P: ParameterSet> {
+    key: &'a PublicKey<P>,
+    hasher: mldsa::MuHasher,
+}
+
+impl<P: ParameterSet> Verifier<'_, P> {
+    /// Hashes the message's next bytes.
+    pub fn update(&mut self, message: &[u8]) {
+        self.hasher.update(message);
+    }
+
+    /// Verifies `signature` over the message given.
+    pub fn verify(self, signature: &[u8]) -> Result<(), Error> {
+        self.key.0.verify_hashed(&self.hasher, signature)
+    }
+}
+
+impl<P: ParameterSet> Clone for Verifier<'_, P> {
+    fn clone(&self) -> Self {
+        Self {
+            key: self.key,
+            hasher: self.hasher.clone(),
+        }
+    }
+}
+
+impl<P: ParameterSet> fmt::Debug for Verifier<'_, P> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Verifier")
+            .field("algorithm", &format_args!("{}", P::ALGORITHM.name))
+            .finish_non_exhaustive()
     }
 }
 

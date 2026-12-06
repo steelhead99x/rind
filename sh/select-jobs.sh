@@ -10,11 +10,10 @@
 # axis, as `armv7:no-neon,debug` runs armv7's one debug no-NEON row. A job
 # whose `exclude` falls back to rows of its own, as ctgrind's `portable` does,
 # skips those when named whole, as the schedule does, and runs them only when
-# its entry names their values. Entries
-# are separated by single spaces and follow the workflow's job order, and a
-# job's values its matrix's order, so one selection has one spelling, and one
-# concurrency group. Anything else, such as a typo, fails, so a dispatch never
-# quietly runs nothing.
+# its entry names their values. Entries are separated by single spaces, which
+# the concurrency group reads them by, and come in any order, as do a job's
+# values. Naming one twice, or anything else, such as a typo, fails, so a
+# dispatch never quietly runs nothing.
 #
 # It prints, for $GITHUB_OUTPUT, `jobs=`, a JSON array of the named job IDs,
 # and `exclude=`, a JSON object of each filtered job's matrix exclusions. A
@@ -24,7 +23,10 @@
 #
 # `--check`, which `just ci` runs, fails a job of a workflow taking a `jobs`
 # input that would run whatever the selection says, or that lacks the
-# `!cancelled()` that keeps GitHub from skipping it whenever `select` skips.
+# `!cancelled()` that keeps GitHub from skipping it whenever `select` skips,
+# and a workflow whose concurrency group keys on `inputs.jobs` without
+# naming each job, which keeps one set of whole jobs to one group however its
+# entries are ordered (a group cannot sort).
 set -euo pipefail
 
 usage="usage: sh/select-jobs.sh WORKFLOW 'ENTRY...' | --check"
@@ -41,14 +43,21 @@ if [[ "${1:-}" == --check ]]; then
         # shellcheck disable=SC2016 # A jq program, not a shell expansion.
         problems=$(yq -o=json . "$file" | jq -r '
             if .jobs | has("select") | not then "has no select job"
-            else .jobs | to_entries[] | select(.key != "select")
-                | .key as $id | .value
-                | if ([.needs // []] | flatten | index("select")) == null then "\($id) does not need select"
-                  elif (.if // "" | tostring | contains("needs.select.outputs.jobs") and contains("'\''\($id)'\''") | not)
-                  then "\($id) does not check needs.select.outputs.jobs for itself in its if:"
-                  elif (.if | tostring | test("!\\s*cancelled\\(\\)") | not)
-                  then "\($id) skips whenever select does: its if: needs !cancelled()"
-                  else empty end
+            else
+                (.concurrency.group // "" | tostring) as $group
+                | ((if $group | contains("inputs.jobs") then
+                        .jobs | keys_unsorted[] | select(. != "select") | . as $id
+                            | select($group | contains("'\'' \($id) '\''") | not)
+                            | "the concurrency group does not test inputs.jobs for \($id) as '\'' \($id) '\''"
+                    else empty end),
+                    (.jobs | to_entries[] | select(.key != "select")
+                        | .key as $id | .value
+                        | if ([.needs // []] | flatten | index("select")) == null then "\($id) does not need select"
+                          elif (.if // "" | tostring | contains("needs.select.outputs.jobs") and contains("'\''\($id)'\''") | not)
+                          then "\($id) does not check needs.select.outputs.jobs for itself in its if:"
+                          elif (.if | tostring | test("!\\s*cancelled\\(\\)") | not)
+                          then "\($id) skips whenever select does: its if: needs !cancelled()"
+                          else empty end))
             end')
         while IFS= read -r problem; do
             [[ -z "$problem" ]] || {
@@ -78,9 +87,10 @@ yq -o=json . "$1" | jq -r --arg entries "$2" '
         | .values |= (if . == null then [] else split(",") end)
         | . as {$id}
         | .index = ($ids | index($id) // fail("no job \($id); jobs: \($ids | join(" "))"))] as $picks
-    | if [$picks[].index] != ([$picks[].index] | unique) then
-        fail("name each job once, in the workflow order: \($ids | join(" "))")
+    | if ([$picks[].index] | length) != ([$picks[].index] | unique | length) then
+        fail("name each job once")
       else . end
+    | ($picks | sort_by(.index)) as $picks
     | {
         jobs: [$picks[].id],
         exclude: [$picks[] | select(.values != []) | .id as $id | .values as $values
@@ -96,9 +106,10 @@ yq -o=json . "$1" | jq -r --arg entries "$2" '
                 | if length == 1 then .[0] | {index: .key} + .value
                   elif length == 0 then fail("\($id) has no row value \($name); values: \([$all[].name] | join(" "))")
                   else fail("\($id): \($name) names more than one axis") end] as $named
-            | if [$named[].index] != ([$named[].index] | unique) then
-                fail("name each of \($id)'\''s values once, in its matrix order: \([$all[].name] | join(" "))")
+            | if ([$named[].index] | length) != ([$named[].index] | unique | length) then
+                fail("name each of \($id)'\''s values once")
               else . end
+            | ($named | sort_by(.index)) as $named
             | ([$named[].axis] | unique) as $axes
             | if [$axes[] as $a | [$all[] | select(.axis == $a)] - [$named[] | del(.index)]] | any(. == []) then
                 fail("\($id): naming every value of an axis is naming none")

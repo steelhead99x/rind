@@ -5,8 +5,9 @@
 #
 # Each set's internalProjection.json holds its prompts and their answers in
 # one file. The filter after each set's name keeps the groups whose
-# parameters rind offers; the tests fail on any group they do not expect, so
-# a filter here is the only place a group is skipped.
+# parameters rind offers; the tests, and `admin/spec-tests` for ML-DSA and
+# SLH-DSA, fail on any group they do not expect, so a filter here is the only
+# place a group is skipped.
 set -euo pipefail
 
 # v1.1.0.43
