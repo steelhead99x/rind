@@ -512,7 +512,10 @@ fn fe_add(x: &Fe, y: &Fe) -> Fe {
     fe_add_fiat(x, y)
 }
 
-#[cfg_attr(rind_backend = "arm", allow(dead_code))]
+#[cfg_attr(
+    rind_backend = "arm",
+    allow(dead_code, reason = "Arm uses assembly for field addition")
+)]
 fn fe_add_fiat(x: &Fe, y: &Fe) -> Fe {
     let mut r = Fe([0; LIMBS]);
     fp::fiat_p256_add(&mut r, x, y);
@@ -530,7 +533,10 @@ fn fe_sub(x: &Fe, y: &Fe) -> Fe {
     fe_sub_fiat(x, y)
 }
 
-#[cfg_attr(rind_backend = "arm", allow(dead_code))]
+#[cfg_attr(
+    rind_backend = "arm",
+    allow(dead_code, reason = "Arm uses assembly for field subtraction")
+)]
 fn fe_sub_fiat(x: &Fe, y: &Fe) -> Fe {
     let mut r = Fe([0; LIMBS]);
     fp::fiat_p256_sub(&mut r, x, y);
