@@ -20,8 +20,9 @@
 //! derive, which only constant-time hashes touch.
 
 // A parameter set's sizes are associated constants, which stable Rust cannot
-// pass as `as_chunks`'s const argument in generic code.
-#![expect(
+// pass as `as_chunks`'s const argument in generic code. An `allow`, since
+// clippy 1.100 no longer raises the lint here and 1.98.1 does.
+#![allow(
     clippy::chunks_exact_to_as_chunks,
     reason = "as_chunks takes no associated constant in generic code"
 )]
