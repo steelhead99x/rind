@@ -1,5 +1,7 @@
-import Rind.Mcu.Blockwise
-import Rind.Mcu.Sha512Rolled
+module
+public import Rind.Mcu.Blockwise
+public import Rind.Mcu.Sha512Rolled
+@[expose] public section
 open Aeneas Aeneas.Std Result rind.spec
 
 /-!

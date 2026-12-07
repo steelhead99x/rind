@@ -1,6 +1,8 @@
-import Rind.X86_64.P384Keygen
-import Rind.X86_64.P256Ecdsa
-import Rind.P384Multiples
+module
+public import Rind.X86_64.P384Keygen
+public import Rind.X86_64.P256Ecdsa
+public import Rind.P384Multiples
+@[expose] public section
 open Aeneas Aeneas.Std Result rind.spec
 open rind.x86_64.Naf (nafVal nafDigit nafVal_drop naf_spec)
 

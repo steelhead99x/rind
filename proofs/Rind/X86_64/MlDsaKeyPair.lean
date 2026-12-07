@@ -1,5 +1,7 @@
-import Rind.X86_64.MlDsaApi
-import Rind.X86_64.MlDsaKeygen
+module
+public import Rind.X86_64.MlDsaApi
+public import Rind.X86_64.MlDsaKeygen
+@[expose] public section
 
 /-!
 # ML-DSA's key pair API on x86_64, against FIPS 204

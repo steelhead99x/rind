@@ -1,4 +1,6 @@
-import Rind.Aarch64.P256Ecdsa
+module
+public import Rind.Aarch64.P256Ecdsa
+@[expose] public section
 open Aeneas Aeneas.Std Result rind.spec
 
 /-!

@@ -1,6 +1,8 @@
-import Rind.X86_64.Kdf.Funs
-import Rind.X86_64.HmacApi
-import Rind.X86_64.ChaCha20
+module
+public import Rind.X86_64.Kdf.Funs
+public import Rind.X86_64.HmacApi
+public import Rind.X86_64.ChaCha20
+@[expose] public section
 open Aeneas Aeneas.Std Result rind.spec
 
 /-!

@@ -13,6 +13,104 @@ def x (o : XOp) : Instr := .vg (.xop o)
 /-- An AVX instruction. -/
 def v (o : VOp) : Instr := .vg (.vop o)
 
+/-- ChaCha20's column round on the block whose rows are `a`, `b`, `c`, and
+`d`, one quarter round to each 32-bit lane, then its rows turned so that
+the next round's quarter rounds take its diagonals, as the SSE4.1 halves
+run it: `t` is scratch for the rotations by 12 and 7, and the `pshufb`
+masks rotate by 16 and 8. -/
+def colSse (a b c d t : XReg) : List Instr :=
+  [x (.bin .paddd a b),
+   x (.bin .pxor d a),
+   .xload .pshufb d (.sym (k 64)),
+   x (.bin .paddd c d),
+   x (.bin .pxor b c),
+   x (.bin .movdqa t b),
+   x (.shift .pslld t 12),
+   x (.shift .psrld b 20),
+   x (.bin .pxor b t),
+   x (.bin .paddd a b),
+   x (.bin .pxor d a),
+   .xload .pshufb d (.sym (k 32)),
+   x (.bin .paddd c d),
+   x (.bin .pxor b c),
+   x (.bin .movdqa t b),
+   x (.shift .pslld t 7),
+   x (.shift .psrld b 25),
+   x (.bin .pxor b t),
+   x (.palignr b b 4),
+   x (.palignr c c 8),
+   x (.palignr d d 12)]
+
+/-- ChaCha20's diagonal round on a block whose rows `colSse` turned, then
+its rows turned back. -/
+def diagSse (a b c d t : XReg) : List Instr :=
+  [x (.bin .paddd a b),
+   x (.bin .pxor d a),
+   .xload .pshufb d (.sym (k 64)),
+   x (.bin .paddd c d),
+   x (.bin .pxor b c),
+   x (.bin .movdqa t b),
+   x (.shift .pslld t 12),
+   x (.shift .psrld b 20),
+   x (.bin .pxor b t),
+   x (.bin .paddd a b),
+   x (.bin .pxor d a),
+   .xload .pshufb d (.sym (k 32)),
+   x (.bin .paddd c d),
+   x (.bin .pxor b c),
+   x (.bin .movdqa t b),
+   x (.shift .pslld t 7),
+   x (.shift .psrld b 25),
+   x (.bin .pxor b t),
+   x (.palignr b b 12),
+   x (.palignr c c 8),
+   x (.palignr d d 4)]
+
+/-- `colSse` as the AVX2 halves run it, on two blocks at once, one in each
+128-bit lane of the `ymm` registers. -/
+def colAvx2 (a b c d t : XReg) : List Instr :=
+  [v (.vbin .vpaddd .l256 a a b),
+   v (.vbin .vpxor .l256 d d a),
+   .vbinSym .vpshufb .l256 d d (k 64),
+   v (.vbin .vpaddd .l256 c c d),
+   v (.vbin .vpxor .l256 b b c),
+   v (.vshift .psrld .l256 t b 20),
+   v (.vshift .pslld .l256 b b 12),
+   v (.vbin .vpxor .l256 b b t),
+   v (.vbin .vpaddd .l256 a a b),
+   v (.vbin .vpxor .l256 d d a),
+   .vbinSym .vpshufb .l256 d d (k 32),
+   v (.vbin .vpaddd .l256 c c d),
+   v (.vbin .vpxor .l256 b b c),
+   v (.vshift .pslld .l256 t b 7),
+   v (.vshift .psrld .l256 b b 25),
+   v (.vbin .vpxor .l256 b b t),
+   v (.vpalignr .l256 d d d 12),
+   v (.vpalignr .l256 c c c 8),
+   v (.vpalignr .l256 b b b 4)]
+
+/-- `diagSse` as the AVX2 halves run it. -/
+def diagAvx2 (a b c d t : XReg) : List Instr :=
+  [v (.vbin .vpaddd .l256 a a b),
+   v (.vbin .vpxor .l256 d d a),
+   .vbinSym .vpshufb .l256 d d (k 64),
+   v (.vbin .vpaddd .l256 c c d),
+   v (.vbin .vpxor .l256 b b c),
+   v (.vshift .psrld .l256 t b 20),
+   v (.vshift .pslld .l256 b b 12),
+   v (.vbin .vpxor .l256 b b t),
+   v (.vbin .vpaddd .l256 a a b),
+   v (.vbin .vpxor .l256 d d a),
+   .vbinSym .vpshufb .l256 d d (k 32),
+   v (.vbin .vpaddd .l256 c c d),
+   v (.vbin .vpxor .l256 b b c),
+   v (.vshift .pslld .l256 t b 7),
+   v (.vshift .psrld .l256 b b 25),
+   v (.vbin .vpxor .l256 b b t),
+   v (.vpalignr .l256 d d d 4),
+   v (.vpalignr .l256 c c c 8),
+   v (.vpalignr .l256 b b b 12)]
+
 /-- The programs in order. -/
 def seqs : List (Prog isa) → Prog isa
   | [] => .block []

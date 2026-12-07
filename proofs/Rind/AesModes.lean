@@ -1,4 +1,8 @@
-import Rind.Aes
+module
+public import Rind.Aes
+meta import Rind.Aes
+meta import Rind.Vale
+@[expose] public section
 open Aeneas Aeneas.Std
 
 /-!

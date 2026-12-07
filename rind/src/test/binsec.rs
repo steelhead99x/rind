@@ -557,7 +557,7 @@ fn ct_binsec_hpke() {
         (&DHKEM_X25519_HKDF_SHA256, 32),
         (&DHKEM_P256_HKDF_SHA256, 32),
     ] {
-        let key = PrivateKey::from_scalar(kem, &vec![KEY; len]).unwrap();
+        let key = PrivateKey::from_bytes(kem, &vec![KEY; len]).unwrap();
         let (enc, mut sender) = Sender::new(suite, key.public_key(), b"info").unwrap();
         let mut message = [3; MESSAGE].to_vec();
         sender
@@ -568,7 +568,7 @@ fn ct_binsec_hpke() {
     checked(|| {
         for (kem, len, public_key, enc, message) in &sent {
             let mut out = [0; 32];
-            let key = PrivateKey::from_scalar(kem, &secret::<32>(KEY)[..*len]).unwrap();
+            let key = PrivateKey::from_bytes(kem, &secret::<32>(KEY)[..*len]).unwrap();
             let mut recipient = Recipient::new(suite, &key, enc.as_ref(), b"info").unwrap();
             black_box(
                 recipient

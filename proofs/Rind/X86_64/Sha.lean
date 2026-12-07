@@ -1,5 +1,8 @@
-import Rind.X86_64.ShaBlocks
-import Rind.Bytes
+module
+public import Rind.X86_64.ShaBlocks
+public import Rind.Bytes
+import all Aeneas.Std.Scalar.SaturatingOps -- Unfold saturating_add in the length bound.
+@[expose] public section
 open Aeneas Aeneas.Std Result rind.spec
 
 /-!

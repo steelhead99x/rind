@@ -1,4 +1,6 @@
-import RindIsa.X86_64
+module
+public import RindIsa.X86_64
+@[expose] public section
 
 /-!
 # BoringSSL's `gcm_init_vpclmulqdq_avx2`

@@ -1,5 +1,7 @@
-import Rind.Sha3
-import Rind.SymCrypt.MlKem
+module
+public import Rind.Sha3
+public import Rind.SymCrypt.MlKem
+@[expose] public section
 
 /-!
 # FIPS 203's `SampleNTT` over SHAKE128's bytes

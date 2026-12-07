@@ -12,7 +12,7 @@
 
 README.md names three conditions, and each is open work:
 
-- The API takes one shape. The per-algorithm signature modules landed in [kixel-ai/rind#781](https://github.com/kixel-ai/rind/pull/781), and the last of the API epic's quests on 2026-12-06.
+- The API takes one shape. The per-algorithm signature modules landed in [kixel-ai/rind#781](https://github.com/kixel-ai/rind/pull/781), and the API epic's remaining changes have since landed.
 - Every key type loads, exports, and names things the same way.
 - No breaking change is planned. rind 0.4.0 shipped every one planned by then, on 2026-11-29.
 

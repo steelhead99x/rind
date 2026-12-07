@@ -1,3 +1,6 @@
+module
+@[expose] public section
+
 /-!
 # rind's Linux build
 

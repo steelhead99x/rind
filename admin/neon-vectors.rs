@@ -116,7 +116,9 @@ fn main() {
         .iter()
         .flat_map(|&a| [(a, 0), (a, u128::MAX), (a, rng.u128())])
         .collect();
-    let mut out = String::from("import Rind.Aarch64.Neon\nopen Aeneas Aeneas.Std Result\n\n");
+    let mut out = String::from(
+        "module\npublic import Rind.Aarch64.Neon\nmeta import Rind.Aarch64.Neon\n@[expose] public section\nopen Aeneas Aeneas.Std Result\n\n",
+    );
     let mut guard = |call: String, result: String| {
         writeln!(out, "#guard reducesTo (R := BitVec _) ( {call} ) {result}").unwrap()
     };

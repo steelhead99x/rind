@@ -1,9 +1,11 @@
-import Rind.SymCrypt.MlKemNtt
-import Mathlib.Algebra.Field.GeomSum
-import Mathlib.GroupTheory.OrderOfElement
-import Mathlib.Tactic.NormNum.Prime
-import Mathlib.Algebra.Field.ZMod
-import Mathlib.Tactic.LinearCombination
+module
+public import Rind.SymCrypt.MlKemNtt
+public import Mathlib.Algebra.Field.GeomSum
+public import Mathlib.GroupTheory.OrderOfElement
+public import Mathlib.Tactic.NormNum.Prime
+public import Mathlib.Algebra.Field.ZMod
+public import Mathlib.Tactic.LinearCombination
+@[expose] public section
 
 /-!
 # FIPS 203's NTT in closed form

@@ -1,6 +1,8 @@
-import Rind.X86_64.Sha512Context
-import Rind.X86_64.DigestDispatch
-import Rind.X86_64.Sha
+module
+public import Rind.X86_64.Sha512Context
+public import Rind.X86_64.DigestDispatch
+public import Rind.X86_64.Sha
+@[expose] public section
 open Aeneas Aeneas.Std Result rind.spec
 
 /-!

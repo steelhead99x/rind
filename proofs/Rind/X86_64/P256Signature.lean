@@ -1,7 +1,9 @@
-import Rind.X86_64.P256KeyCheck
-import Rind.X86_64.Ed25519
-import Rind.X86_64.Hmac
-import Rind.Der.EcdsaSig
+module
+public import Rind.X86_64.P256KeyCheck
+public import Rind.X86_64.Ed25519
+public import Rind.X86_64.Hmac
+public import Rind.Der.EcdsaSig
+@[expose] public section
 open Aeneas Aeneas.Std Result rind.spec
 
 /-!

@@ -7,13 +7,13 @@
 //! other thread is inside a draw when it forks.
 #![cfg(all(rind_fips_module, any(target_arch = "x86_64", target_arch = "aarch64")))]
 
-use core::ffi::c_long;
+use core::ffi::{c_long, c_void};
 
 unsafe extern "C" {
     fn syscall(number: c_long, ...) -> c_long;
     fn pipe(fds: *mut i32) -> i32;
-    fn read(fd: i32, buf: *mut u8, count: usize) -> isize;
-    fn write(fd: i32, buf: *const u8, count: usize) -> isize;
+    fn read(fd: i32, buf: *mut c_void, count: usize) -> isize;
+    fn write(fd: i32, buf: *const c_void, count: usize) -> isize;
     fn close(fd: i32) -> i32;
     fn waitpid(pid: i32, status: *mut i32, options: i32) -> i32;
     fn _exit(status: i32) -> !;
@@ -46,7 +46,7 @@ fn a_raw_fork_child_never_repeats_its_parent() {
         let mut out = [0; 32];
         let ok = rind_fips::rand::fill(&mut out).is_ok()
             // SAFETY: `out` is readable for its length.
-            && unsafe { write(to_parent, out.as_ptr(), out.len()) } == out.len() as isize;
+            && unsafe { write(to_parent, out.as_ptr().cast(), out.len()) } == out.len() as isize;
         // SAFETY: ends the child without running the parent's destructors.
         unsafe { _exit(if ok { 0 } else { 1 }) };
     }
@@ -73,7 +73,7 @@ fn a_raw_fork_child_never_repeats_its_parent() {
         let n = unsafe {
             read(
                 from_child,
-                theirs[filled..].as_mut_ptr(),
+                theirs[filled..].as_mut_ptr().cast(),
                 theirs.len() - filled,
             )
         };

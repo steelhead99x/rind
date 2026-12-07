@@ -1,5 +1,7 @@
-import Rind.X86_64.AesGcmAny
-import Rind.X86_64.AeadDispatch
+module
+public import Rind.X86_64.AesGcmAny
+public import Rind.X86_64.AeadDispatch
+@[expose] public section
 open Aeneas Aeneas.Std Result rind.vale
 
 /-!

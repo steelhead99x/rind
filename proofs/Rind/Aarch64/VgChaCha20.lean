@@ -1,5 +1,7 @@
-import Rind.Aarch64.ChaCha20
-import Rind.VgChaCha20Glue
+module
+public import Rind.Aarch64.ChaCha20
+public import Rind.VgChaCha20Glue
+@[expose] public section
 open Aeneas Aeneas.Std Result rind.spec
 open VG.Spec.ChaCha20 (bytesAt keyAt leftAt restAt keystreamOf wordLE)
 

@@ -6,13 +6,11 @@ RSA-2048 and RSA-4096 PKCS#1 v1.5 and PSS verification and signing (plus OAEP) e
 
 ## Plan
 
-- `/quest/m4/verified/rsa-aarch64-mont-import.md` stops at importing s2n-bignum/rind's combined `bn_mul_mont` HOL Light theorem into `proofs/Rind/Aarch64/` as `MontProducts`. No quest yet composes the full RSA verification and signing API proofs on aarch64.
-- Translate and instantiate `RsaMont`, `RsaPublic`, `RsaVerify`, `RsaPss`, `RsaDispatch`, `RsaPrivKey`, `RsaExp`, `RsaGather`, `RsaPrivate`, and OAEP on aarch64 over `rsa-aarch64-mont-import.md`'s `MontProducts` and aarch64's proven SHA-256/SHA-512/CT-compare axioms.
+- Keep `proofs/Rind/Aarch64/RsaMont.lean` hand-written. It proves the Montgomery products under `LinuxBuild` from rind's combined HOL Light `BN_MUL_MONT_SUBROUTINE_CORRECT` theorem. The [maintainer accepted](https://github.com/kixel-ai/rind/pull/934#issuecomment-7405171090) the import's trusted Linux address bounds for the 4x path's `x + 32` and `m + 32`.
+- Translate and instantiate `RsaPublic`, `RsaVerify`, `RsaPss`, `RsaDispatch`, `RsaKey`, `RsaLoad`, `RsaPrivKey`, `RsaExp`, `RsaGather`, `RsaPrivate`, and OAEP on aarch64 over the hand-written `RsaMont.lean`'s `MontProducts` and aarch64's proven SHA-256/SHA-512/CT-compare axioms.
 - Prove any aarch64-specific table-gather or glue differences via Aeneas to Lean under the composition rule.
 - Pin the top-level aarch64 RSA verification, signing, and OAEP theorems in `proofs/Rind/Aarch64/Axioms.lean`, document RSA-2048, RSA-4096, and OAEP in `proofs/README.md`, and add `benchmarks/verified.toml` entries for the existing `rsa2048-*` rows in `admin/bench-report`'s `OPERATIONS` (registering `rsa4096`/`oaep` rows first if badging them).
 
 ## Required
 
-- [aarch64's RSA Montgomery theorems are imported into Lean](/quest/m4/verified/rsa-aarch64-mont-import.md) - provides aarch64's `MontProducts` axiom over `bn_mul_mont`
 - [RSA signing, decryption, and key generation are proven](/quest/m4/verified/rsa-sign.md) - completes the shared Aeneas proofs of PKCS#1 v1.5, PSS, OAEP, and RSA-4096 signing
-- [RSA SPKI and PKCS#8 key loading are proven](/quest/m4/verified/der-keys-and-ecdsa-signatures.md) - encodes a public key's PKCS#1 DER on first use, so the verify rows' timed `PublicKey::new` runs no encoder, and states RSA key loading on x86_64, which aarch64's can follow

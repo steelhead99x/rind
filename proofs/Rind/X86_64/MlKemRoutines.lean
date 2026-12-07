@@ -1,7 +1,9 @@
-import Rind.X86_64.MlKemCoding
-import Rind.X86_64.MlKemTables
-import Rind.S2nMlKem
-import Rind.MlKemPacking
+module
+public import Rind.X86_64.MlKemCoding
+public import Rind.X86_64.MlKemTables
+public import Rind.S2nMlKem
+public import Rind.MlKemPacking
+@[expose] public section
 open Aeneas Aeneas.Std Result rind.spec Spec Spec.MLKEM rind.spec.mlkem rind.spec.s2n
 
 /-!
@@ -37,9 +39,9 @@ for Lean to elaborate: its wrapper stays opaque, and `admin/prove` checks the
 table's text is s2n-bignum's and the wrapper's text the one `FunsExternal`
 quotes.
 
-ML-KEM-768, the set the ✓ covers, runs `mlkem_basemul_k3` alone of the base
-multiplications, and compresses to 10 and 4 bits alone, so the axioms leave
-out `_k2`, `_k4`, `_d5`, and `_d11`.
+ML-KEM-512 runs `mlkem_basemul_k2` and ML-KEM-1024 `mlkem_basemul_k4`, beside
+ML-KEM-768's `mlkem_basemul_k3`; ML-KEM-512 and ML-KEM-768 compress to 10 and 4
+bits, and ML-KEM-1024 to 11 and 5.
 
 The specs after them state what each wrapper computes in FIPS 203's terms,
 which `mid::mlkem`'s proof builds on. The AVX2 routines keep a polynomial in
@@ -49,13 +51,13 @@ reordering after rejection sampling write (`avxUnorder_eq`) and its packing
 reads back (`avxOrder_layout`). So the forward NTT reads FIPS 203's order and
 writes the layout (`mlkem_ntt_spec`), the inverse NTT reads the layout and
 writes FIPS 203's order (`mlkem_intt_spec`), and the mulcache and the base
-multiplication stay in the layout (`mlkem_mulcache_compute_spec`,
-`mlkem_basemul_k3_spec`); reduction and Montgomery conversion work coefficient
+multiplications stay in the layout (`mlkem_mulcache_compute_spec`,
+`mlkem_basemul_k2_spec`, `mlkem_basemul_k3_spec`, `mlkem_basemul_k4_spec`); reduction and Montgomery conversion work coefficient
 by coefficient (`mlkem_reduce_spec`, `mlkem_tomont_spec`); `ByteEncode_12` and
 `ByteDecode_12` read and write the layout (`mlkem_tobytes_spec`,
 `mlkem_frombytes_spec`); and compression, of a polynomial in FIPS 203's order,
-is `ByteEncode_d(Compress_d(f))` (`mlkem_compress_d10_spec`,
-`mlkem_compress_d4_spec`). The base multiplication and the inverse NTT scale
+is `ByteEncode_d(Compress_d(f))` (`mlkem_compress_d4_spec`,
+`mlkem_compress_d5_spec`, `mlkem_compress_d10_spec`, `mlkem_compress_d11_spec`). The base multiplication and the inverse NTT scale
 by Montgomery's factor `2 ^ 16` in opposite directions, so each spec states
 its input or output times it.
 -/
@@ -156,6 +158,71 @@ axiom mlkem_basemul_k3_axiom (r : MlkemPoly)
         (coeff (a.val[1]!).val) (coeff (b.val[1]!).val) (coeff (bt.val[1]!).val)
         (coeff (a.val[2]!).val) (coeff (b.val[2]!).val) (coeff (bt.val[2]!).val) j i [ZMOD 3329] ⦄
 
+/-- What `mlkem_basemul_k2` writes at position `32 * j + i` of block `j`:
+`pmulaccred0` in an even block and `pmulaccred0_odd` in an odd one, as
+`basemulLo` reads them for three polynomials. -/
+def basemulLo2 (x0 y0 t0 x1 y1 t1 : ℕ → ℤ) (j i : ℕ) : ℤ :=
+  (if j % 2 = 0 then pmulaccred0K2 else pmulaccred0OddK2)
+    (x0 (32 * j + i)) (x0 (32 * j + 16 + i)) (y0 (32 * j + i)) (y0 (32 * j + 16 + i)) (t0 (16 * j + i))
+    (x1 (32 * j + i)) (x1 (32 * j + 16 + i)) (y1 (32 * j + i)) (y1 (32 * j + 16 + i)) (t1 (16 * j + i))
+
+/-- What `mlkem_basemul_k2` writes at position `32 * j + 16 + i`: `pmulaccred1`. -/
+def basemulHi2 (x0 y0 t0 x1 y1 t1 : ℕ → ℤ) (j i : ℕ) : ℤ :=
+  pmulaccred1K2
+    (x0 (32 * j + i)) (x0 (32 * j + 16 + i)) (y0 (32 * j + i)) (y0 (32 * j + 16 + i)) (t0 (16 * j + i))
+    (x1 (32 * j + i)) (x1 (32 * j + 16 + i)) (y1 (32 * j + i)) (y1 (32 * j + 16 + i)) (t1 (16 * j + i))
+
+/-- `MLKEM_BASEMUL_K2_SUBROUTINE_CORRECT`, which assumes the first factor's
+coefficients at most `2^12` in magnitude, for two polynomials laid out as
+`mlkem_basemul_k3_axiom`'s three are,
+https://github.com/awslabs/s2n-bignum/blob/ff331f43baabebaf6512620b2834db6b4739826a/x86/proofs/mlkem_basemul_k2.ml#L1078 -/
+axiom mlkem_basemul_k2_axiom (r : MlkemPoly)
+    (a b : Std.Array MlkemPoly 2#usize) (bt : Std.Array MlkemMulCache 2#usize)
+    (ha : ∀ k < 2, ∀ i < 256, |((a.val[k]!).val[i]!).val| ≤ 4096) :
+    low.x86_64.mlkem_basemul_k2.mlkem_basemul_k2 r a b bt ⦃ r' => ∀ j < 8, ∀ i < 16,
+      (r'.val[32 * j + i]!).val ≡ basemulLo2
+        (coeff (a.val[0]!).val) (coeff (b.val[0]!).val) (coeff (bt.val[0]!).val)
+        (coeff (a.val[1]!).val) (coeff (b.val[1]!).val) (coeff (bt.val[1]!).val) j i [ZMOD 3329] ∧
+      (r'.val[32 * j + 16 + i]!).val ≡ basemulHi2
+        (coeff (a.val[0]!).val) (coeff (b.val[0]!).val) (coeff (bt.val[0]!).val)
+        (coeff (a.val[1]!).val) (coeff (b.val[1]!).val) (coeff (bt.val[1]!).val) j i [ZMOD 3329] ⦄
+
+/-- What `mlkem_basemul_k4` writes at position `32 * j + i` of block `j`:
+`pmulaccred0_k4` in an even block and `pmulaccred0_odd_k4` in an odd one. -/
+def basemulLo4 (x0 y0 t0 x1 y1 t1 x2 y2 t2 x3 y3 t3 : ℕ → ℤ) (j i : ℕ) : ℤ :=
+  (if j % 2 = 0 then pmulaccred0K4 else pmulaccred0OddK4)
+    (x0 (32 * j + i)) (x0 (32 * j + 16 + i)) (y0 (32 * j + i)) (y0 (32 * j + 16 + i)) (t0 (16 * j + i))
+    (x1 (32 * j + i)) (x1 (32 * j + 16 + i)) (y1 (32 * j + i)) (y1 (32 * j + 16 + i)) (t1 (16 * j + i))
+    (x2 (32 * j + i)) (x2 (32 * j + 16 + i)) (y2 (32 * j + i)) (y2 (32 * j + 16 + i)) (t2 (16 * j + i))
+    (x3 (32 * j + i)) (x3 (32 * j + 16 + i)) (y3 (32 * j + i)) (y3 (32 * j + 16 + i)) (t3 (16 * j + i))
+
+/-- What `mlkem_basemul_k4` writes at position `32 * j + 16 + i`: `pmulaccred1_k4`. -/
+def basemulHi4 (x0 y0 t0 x1 y1 t1 x2 y2 t2 x3 y3 t3 : ℕ → ℤ) (j i : ℕ) : ℤ :=
+  pmulaccred1K4
+    (x0 (32 * j + i)) (x0 (32 * j + 16 + i)) (y0 (32 * j + i)) (y0 (32 * j + 16 + i)) (t0 (16 * j + i))
+    (x1 (32 * j + i)) (x1 (32 * j + 16 + i)) (y1 (32 * j + i)) (y1 (32 * j + 16 + i)) (t1 (16 * j + i))
+    (x2 (32 * j + i)) (x2 (32 * j + 16 + i)) (y2 (32 * j + i)) (y2 (32 * j + 16 + i)) (t2 (16 * j + i))
+    (x3 (32 * j + i)) (x3 (32 * j + 16 + i)) (y3 (32 * j + i)) (y3 (32 * j + 16 + i)) (t3 (16 * j + i))
+
+/-- `MLKEM_BASEMUL_K4_SUBROUTINE_CORRECT`, which assumes the first factor's
+coefficients at most `2^12` in magnitude, for four polynomials laid out as
+`mlkem_basemul_k3_axiom`'s three are,
+https://github.com/awslabs/s2n-bignum/blob/ff331f43baabebaf6512620b2834db6b4739826a/x86/proofs/mlkem_basemul_k4.ml#L2025 -/
+axiom mlkem_basemul_k4_axiom (r : MlkemPoly)
+    (a b : Std.Array MlkemPoly 4#usize) (bt : Std.Array MlkemMulCache 4#usize)
+    (ha : ∀ k < 4, ∀ i < 256, |((a.val[k]!).val[i]!).val| ≤ 4096) :
+    low.x86_64.mlkem_basemul_k4.mlkem_basemul_k4 r a b bt ⦃ r' => ∀ j < 8, ∀ i < 16,
+      (r'.val[32 * j + i]!).val ≡ basemulLo4
+        (coeff (a.val[0]!).val) (coeff (b.val[0]!).val) (coeff (bt.val[0]!).val)
+        (coeff (a.val[1]!).val) (coeff (b.val[1]!).val) (coeff (bt.val[1]!).val)
+        (coeff (a.val[2]!).val) (coeff (b.val[2]!).val) (coeff (bt.val[2]!).val)
+        (coeff (a.val[3]!).val) (coeff (b.val[3]!).val) (coeff (bt.val[3]!).val) j i [ZMOD 3329] ∧
+      (r'.val[32 * j + 16 + i]!).val ≡ basemulHi4
+        (coeff (a.val[0]!).val) (coeff (b.val[0]!).val) (coeff (bt.val[0]!).val)
+        (coeff (a.val[1]!).val) (coeff (b.val[1]!).val) (coeff (bt.val[1]!).val)
+        (coeff (a.val[2]!).val) (coeff (b.val[2]!).val) (coeff (bt.val[2]!).val)
+        (coeff (a.val[3]!).val) (coeff (b.val[3]!).val) (coeff (bt.val[3]!).val) j i [ZMOD 3329] ⦄
+
 /-- `MLKEM_REDUCE_SUBROUTINE_CORRECT`, whose `rem` is the remainder in
 `[0, 3329)`, as Lean's `%` on integers is,
 https://github.com/awslabs/s2n-bignum/blob/ff331f43baabebaf6512620b2834db6b4739826a/x86/proofs/mlkem_reduce.ml#L419 -/
@@ -216,10 +283,24 @@ pub(crate) fn mlkem_compress_d4(r: &mut [u8; 128], a: &MlkemPoly) {
     }
 }
 
+pub(crate) fn mlkem_compress_d5(r: &mut [u8; 160], a: &MlkemPoly) {
+    // SAFETY: as for `mlkem_compress_d4`.
+    unsafe {
+        asm_call!(unsafe extern "sysv64" mlkem_poly_compress_d5_avx2_asm(r, a, &COMPRESS_D5_DATA))
+    }
+}
+
 pub(crate) fn mlkem_compress_d10(r: &mut [u8; 320], a: &MlkemPoly) {
     // SAFETY: as for `mlkem_compress_d4`.
     unsafe {
         asm_call!(unsafe extern "sysv64" mlkem_poly_compress_d10_avx2_asm(r, a, &COMPRESS_D10_DATA))
+    }
+}
+
+pub(crate) fn mlkem_compress_d11(r: &mut [u8; 352], a: &MlkemPoly) {
+    // SAFETY: as for `mlkem_compress_d4`.
+    unsafe {
+        asm_call!(unsafe extern "sysv64" mlkem_poly_compress_d11_avx2_asm(r, a, &COMPRESS_D11_DATA))
     }
 }
 
@@ -233,12 +314,26 @@ axiom mlkem_compress_d4_axiom (r : Std.Array U8 128#usize) (a : MlkemPoly)
     low.x86_64.mlkem_compress.mlkem_compress_d4 r a ⦃ r' =>
       leNat r'.val = numOfWords 4 ((words a.val).map (compressD 4)) ⦄
 
+/-- `MLKEM_POLY_COMPRESS_D5_SUBROUTINE_CORRECT`,
+https://github.com/pq-code-package/mlkem-native/blob/4d69d6b0358e678e3a694ea1bb8404a41770f68e/proofs/hol_light/x86_64/proofs/mlkem_poly_compress_d5_avx2_asm.ml#L739 -/
+axiom mlkem_compress_d5_axiom (r : Std.Array U8 160#usize) (a : MlkemPoly)
+    (ha : ∀ i < 256, 0 ≤ (a.val[i]!).val ∧ (a.val[i]!).val ≤ 3328) :
+    low.x86_64.mlkem_compress.mlkem_compress_d5 r a ⦃ r' =>
+      leNat r'.val = numOfWords 5 ((words a.val).map (compressD 5)) ⦄
+
 /-- `MLKEM_POLY_COMPRESS_D10_SUBROUTINE_CORRECT`,
 https://github.com/pq-code-package/mlkem-native/blob/4d69d6b0358e678e3a694ea1bb8404a41770f68e/proofs/hol_light/x86_64/proofs/mlkem_poly_compress_d10_avx2_asm.ml#L934 -/
 axiom mlkem_compress_d10_axiom (r : Std.Array U8 320#usize) (a : MlkemPoly)
     (ha : ∀ i < 256, 0 ≤ (a.val[i]!).val ∧ (a.val[i]!).val ≤ 3328) :
     low.x86_64.mlkem_compress.mlkem_compress_d10 r a ⦃ r' =>
       leNat r'.val = numOfWords 10 ((words a.val).map (compressD 10)) ⦄
+
+/-- `MLKEM_POLY_COMPRESS_D11_SUBROUTINE_CORRECT`,
+https://github.com/pq-code-package/mlkem-native/blob/4d69d6b0358e678e3a694ea1bb8404a41770f68e/proofs/hol_light/x86_64/proofs/mlkem_poly_compress_d11_avx2_asm.ml#L1001 -/
+axiom mlkem_compress_d11_axiom (r : Std.Array U8 352#usize) (a : MlkemPoly)
+    (ha : ∀ i < 256, 0 ≤ (a.val[i]!).val ∧ (a.val[i]!).val ≤ 3328) :
+    low.x86_64.mlkem_compress.mlkem_compress_d11 r a ⦃ r' =>
+      leNat r'.val = numOfWords 11 ((words a.val).map (compressD 11)) ⦄
 
 /-! ## rind's table is s2n-bignum's -/
 
@@ -412,6 +507,83 @@ theorem mlkem_basemul_k3_spec (hv : HasAvx2) (r : MlkemPoly)
   · rw [cast_of_modEq (hr j hj i hi).2, basemulHi]
     exact pmulaccred1K3_eq _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ hx0 hy0 hx1 hy1 hx2 hy2 j i hj hi
 
+/-- `mlkem_basemul_k2` is `mlkem_basemul_k3_spec`'s scalar product, of two pairs. -/
+theorem mlkem_basemul_k2_spec (hv : HasAvx2) (r : MlkemPoly)
+    (a b : Std.Array MlkemPoly 2#usize) (bt : Std.Array MlkemMulCache 2#usize)
+    (X Y : ℕ → Polynomial) (ha : ∀ k < 2, ∀ i < 256, |((a.val[k]!).val[i]!).val| ≤ 4096)
+    (hX : ∀ k < 2, Avx2Holds (coeff (a.val[k]!).val) (X k))
+    (hY : ∀ k < 2, Avx2Holds (coeff (b.val[k]!).val) (Y k))
+    (hT : ∀ k < 2, CacheHolds (bt.val[k]!).val (Y k)) :
+    low.x86_64.mlkem.mlkem_basemul_k2 r a b bt ⦃ r' => ∀ p < 256,
+      (2 : Zq) ^ 16 * ((r'.val[p]!).val : Zq) =
+        (MultiplyNTTs (X 0) (Y 0) + MultiplyNTTs (X 1) (Y 1))[avx2Layout p]! ⦄ := by
+  obtain ⟨t, ht⟩ := hv
+  unfold low.x86_64.mlkem.mlkem_basemul_k2
+  simp only [ht, bind_ok]
+  apply WP.spec_mono (mlkem_basemul_k2_axiom r a b bt ha)
+  intro r' hr p hp
+  have hx0 := hX 0 (by omega)
+  have hx1 := hX 1 (by omega)
+  have hy0 := hY 0 (by omega)
+  have hy1 := hY 1 (by omega)
+  have ht0 := cache_avx2 _ _ hy0 _ (hT 0 (by omega))
+  have ht1 := cache_avx2 _ _ hy1 _ (hT 1 (by omega))
+  have hl := avx2Layout_lt p hp
+  rw [add_get _ _ _ hl]
+  obtain ⟨j, i, hj, hi, rfl | rfl⟩ : ∃ j i, j < 8 ∧ i < 16 ∧ (p = 32 * j + i ∨ p = 32 * j + 16 + i) :=
+    ⟨p / 32, if p % 32 < 16 then p % 32 else p % 32 - 16, by omega, by split_ifs <;> omega,
+      by split_ifs <;> omega⟩
+  · rw [cast_of_modEq (hr j hj i hi).1, basemulLo2]
+    split_ifs with hj2
+    · exact pmulaccred0K2_eq _ _ _ _ _ _ _ _ _ _ hx0 hy0 hx1 hy1 j i hj hi hj2
+        (ht0 j i hj hi) (ht1 j i hj hi)
+    · exact pmulaccred0OddK2_eq _ _ _ _ _ _ _ _ _ _ hx0 hy0 hx1 hy1 j i hj hi (by omega)
+        (ht0 j i hj hi) (ht1 j i hj hi)
+  · rw [cast_of_modEq (hr j hj i hi).2, basemulHi2]
+    exact pmulaccred1K2_eq _ _ _ _ _ _ _ _ _ _ hx0 hy0 hx1 hy1 j i hj hi
+
+/-- `mlkem_basemul_k4` is `mlkem_basemul_k3_spec`'s scalar product, of four pairs. -/
+theorem mlkem_basemul_k4_spec (hv : HasAvx2) (r : MlkemPoly)
+    (a b : Std.Array MlkemPoly 4#usize) (bt : Std.Array MlkemMulCache 4#usize)
+    (X Y : ℕ → Polynomial) (ha : ∀ k < 4, ∀ i < 256, |((a.val[k]!).val[i]!).val| ≤ 4096)
+    (hX : ∀ k < 4, Avx2Holds (coeff (a.val[k]!).val) (X k))
+    (hY : ∀ k < 4, Avx2Holds (coeff (b.val[k]!).val) (Y k))
+    (hT : ∀ k < 4, CacheHolds (bt.val[k]!).val (Y k)) :
+    low.x86_64.mlkem.mlkem_basemul_k4 r a b bt ⦃ r' => ∀ p < 256,
+      (2 : Zq) ^ 16 * ((r'.val[p]!).val : Zq) =
+        (MultiplyNTTs (X 0) (Y 0) + MultiplyNTTs (X 1) (Y 1) + MultiplyNTTs (X 2) (Y 2) +
+          MultiplyNTTs (X 3) (Y 3))[avx2Layout p]! ⦄ := by
+  obtain ⟨t, ht⟩ := hv
+  unfold low.x86_64.mlkem.mlkem_basemul_k4
+  simp only [ht, bind_ok]
+  apply WP.spec_mono (mlkem_basemul_k4_axiom r a b bt ha)
+  intro r' hr p hp
+  have hx0 := hX 0 (by omega)
+  have hx1 := hX 1 (by omega)
+  have hx2 := hX 2 (by omega)
+  have hx3 := hX 3 (by omega)
+  have hy0 := hY 0 (by omega)
+  have hy1 := hY 1 (by omega)
+  have hy2 := hY 2 (by omega)
+  have hy3 := hY 3 (by omega)
+  have ht0 := cache_avx2 _ _ hy0 _ (hT 0 (by omega))
+  have ht1 := cache_avx2 _ _ hy1 _ (hT 1 (by omega))
+  have ht2 := cache_avx2 _ _ hy2 _ (hT 2 (by omega))
+  have ht3 := cache_avx2 _ _ hy3 _ (hT 3 (by omega))
+  have hl := avx2Layout_lt p hp
+  rw [add_get _ _ _ hl, add_get _ _ _ hl, add_get _ _ _ hl]
+  obtain ⟨j, i, hj, hi, rfl | rfl⟩ : ∃ j i, j < 8 ∧ i < 16 ∧ (p = 32 * j + i ∨ p = 32 * j + 16 + i) :=
+    ⟨p / 32, if p % 32 < 16 then p % 32 else p % 32 - 16, by omega, by split_ifs <;> omega,
+      by split_ifs <;> omega⟩
+  · rw [cast_of_modEq (hr j hj i hi).1, basemulLo4]
+    split_ifs with hj2
+    · exact pmulaccred0K4_eq _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ hx0 hy0 hx1 hy1 hx2 hy2 hx3 hy3
+        j i hj hi hj2 (ht0 j i hj hi) (ht1 j i hj hi) (ht2 j i hj hi) (ht3 j i hj hi)
+    · exact pmulaccred0OddK4_eq _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ hx0 hy0 hx1 hy1 hx2 hy2 hx3 hy3
+        j i hj hi (by omega) (ht0 j i hj hi) (ht1 j i hj hi) (ht2 j i hj hi) (ht3 j i hj hi)
+  · rw [cast_of_modEq (hr j hj i hi).2, basemulHi4]
+    exact pmulaccred1K4_eq _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ hx0 hy0 hx1 hy1 hx2 hy2 hx3 hy3 j i hj hi
+
 /-- `mlkem_reduce` reduces each coefficient into `[0, q)`, keeping it modulo `q`. -/
 theorem mlkem_reduce_spec (hv : HasAvx2) (a : MlkemPoly) :
     low.x86_64.mlkem.mlkem_reduce a ⦃ r => ∀ p < 256, 0 ≤ (r.val[p]!).val ∧ (r.val[p]!).val ≤ 3328 ∧
@@ -569,6 +741,34 @@ theorem mlkem_compress_d4_spec (hv : HasAvx2) (r : Std.Array U8 128#usize) (a : 
   apply WP.spec_mono (mlkem_compress_d4_axiom r a fun i hi => ⟨(h i hi).1, (h i hi).2.1⟩)
   intro r' hr'
   exact byteEncode_compress_of_words 4 (by omega) F _ (compress_words 4 a F h) _
+    (fun k _ => bits_of_leNat _ r'.val r'.property _ hr' k)
+
+/-- `mlkem_compress_d5` is FIPS 203's `ByteEncode_5(Compress_5(F))`, of
+coefficients in `[0, q)` in FIPS 203's order. -/
+theorem mlkem_compress_d5_spec (hv : HasAvx2) (r : Std.Array U8 160#usize) (a : MlkemPoly)
+    (F : Polynomial) (h : Holds 0 3328 256 a.val F) :
+    low.x86_64.mlkem.mlkem_compress_d5 r a ⦃ r' =>
+      toVec (32 * 5) r'.val r'.property = ByteEncode 5 (Polynomial.Compress 5 F) ⦄ := by
+  obtain ⟨t, ht⟩ := hv
+  unfold low.x86_64.mlkem.mlkem_compress_d5
+  simp only [ht, bind_ok]
+  apply WP.spec_mono (mlkem_compress_d5_axiom r a fun i hi => ⟨(h i hi).1, (h i hi).2.1⟩)
+  intro r' hr'
+  exact byteEncode_compress_of_words 5 (by omega) F _ (compress_words 5 a F h) _
+    (fun k _ => bits_of_leNat _ r'.val r'.property _ hr' k)
+
+/-- `mlkem_compress_d11` is FIPS 203's `ByteEncode_11(Compress_11(F))`, of
+coefficients in `[0, q)` in FIPS 203's order. -/
+theorem mlkem_compress_d11_spec (hv : HasAvx2) (r : Std.Array U8 352#usize) (a : MlkemPoly)
+    (F : Polynomial) (h : Holds 0 3328 256 a.val F) :
+    low.x86_64.mlkem.mlkem_compress_d11 r a ⦃ r' =>
+      toVec (32 * 11) r'.val r'.property = ByteEncode 11 (Polynomial.Compress 11 F) ⦄ := by
+  obtain ⟨t, ht⟩ := hv
+  unfold low.x86_64.mlkem.mlkem_compress_d11
+  simp only [ht, bind_ok]
+  apply WP.spec_mono (mlkem_compress_d11_axiom r a fun i hi => ⟨(h i hi).1, (h i hi).2.1⟩)
+  intro r' hr'
+  exact byteEncode_compress_of_words 11 (by omega) F _ (compress_words 11 a F h) _
     (fun k _ => bits_of_leNat _ r'.val r'.property _ hr' k)
 
 end MlKemRoutines

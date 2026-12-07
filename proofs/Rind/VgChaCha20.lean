@@ -1,6 +1,8 @@
-import Rind.S2nChaCha20Poly1305
-import Rind.AesKw
-import VerifiedGarbage.Spec.ChaCha20
+module
+public import Rind.S2nChaCha20Poly1305
+public import Rind.AesKw
+public import VerifiedGarbage.Spec.ChaCha20
+@[expose] public section
 open rind.spec VG.Spec.ChaCha20
 
 /-!

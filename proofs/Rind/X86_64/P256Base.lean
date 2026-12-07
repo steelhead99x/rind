@@ -1,8 +1,10 @@
-import Rind.X86_64.P256Agree
-import Rind.X86_64.PointSelect
-import Rind.X86_64.P256Table
-import Rind.P256Booth
-import Rind.P256Multiples
+module
+public import Rind.X86_64.P256Agree
+public import Rind.X86_64.PointSelect
+public import Rind.X86_64.P256Table
+public import Rind.P256Booth
+public import Rind.P256Multiples
+@[expose] public section
 open Aeneas Aeneas.Std Result rind.spec rind.spec.booth256
 
 /-!

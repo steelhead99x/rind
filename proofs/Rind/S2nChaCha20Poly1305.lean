@@ -1,4 +1,6 @@
-import Rind.Bytes
+module
+public import Rind.Bytes
+@[expose] public section
 open rind.spec
 
 /-!

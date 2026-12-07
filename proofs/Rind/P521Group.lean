@@ -1,6 +1,8 @@
-import Rind.NistGroup
-import Rind.Pratt
-import Mathlib.NumberTheory.LucasLehmer
+module
+public import Rind.NistGroup
+public import Rind.Pratt
+public import Mathlib.NumberTheory.LucasLehmer
+@[expose] public section
 
 /-!
 # P-521's group

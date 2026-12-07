@@ -1,4 +1,6 @@
-import Rind.X86_64.MlDsaPack
+module
+public import Rind.X86_64.MlDsaPack
+@[expose] public section
 
 /-!
 # ML-DSA's `w1Encode` on x86_64

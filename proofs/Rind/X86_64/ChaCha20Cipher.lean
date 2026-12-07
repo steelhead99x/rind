@@ -1,6 +1,8 @@
-import Rind.X86_64.ChaCha20Avx2
-import Rind.X86_64.ChaCha20Generic
-import Rind.X86_64.LinuxBuild
+module
+public import Rind.X86_64.ChaCha20Avx2
+public import Rind.X86_64.ChaCha20Generic
+public import Rind.X86_64.LinuxBuild
+@[expose] public section
 open Aeneas Aeneas.Std Result rind.spec
 
 /-!

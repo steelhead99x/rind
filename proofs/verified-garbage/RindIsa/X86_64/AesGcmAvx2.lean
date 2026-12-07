@@ -1,4 +1,6 @@
-import RindIsa.X86_64
+module
+public import RindIsa.X86_64
+@[expose] public section
 
 /-!
 # AES-GCM's AVX2 update kernels

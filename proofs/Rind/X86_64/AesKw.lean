@@ -1,6 +1,8 @@
-import Rind.AesKw
-import Rind.X86_64.AesCipher
-import Rind.X86_64.CtEqual
+module
+public import Rind.AesKw
+public import Rind.X86_64.AesCipher
+public import Rind.X86_64.CtEqual
+@[expose] public section
 open Aeneas Aeneas.Std Result rind.vale rind.simd
 
 namespace rind.x86_64
