@@ -10,14 +10,33 @@ open Aeneas Aeneas.Std Result rind.spec
 
 `low::generic::sha512_rolled` computes cryptol-specs' `processBlocks`,
 `Rind.Sha2`'s `compress`, of each whole block in turn:
-`sha512_rolled_compress_blocks_spec`. Its block function is one loop of eighty
-rounds over a sixteen-word window, each round's schedule word written into
-the slot of the one sixteen before it, so `Last16` says the window holds the
-sixteen schedule words before the round, wherever the loop is.
+`sha512_rolled_compress_blocks_spec`. Its sums go through `Sum64`, which this
+translation's target resolves to `low::generic::sum64::Wide`, the
+`wrapping_add` sum every target but Xtensa runs. Its block function is one
+loop of eighty rounds over a sixteen-word window, each round's schedule word
+written into the slot of the one sixteen before it, so `Last16` says the
+window holds the sixteen schedule words before the round, wherever the loop
+is.
 -/
 
 namespace rind.mcu.sha512_rolled
 open rind.sha512_rounds
+
+/-- `Wide::of`: the sum of `x` alone. -/
+@[step]
+theorem wide_of_spec (x : U64) : low.generic.sum64.Wide.of x ⦃ r => r = x ⦄ := by
+  simp [low.generic.sum64.Wide.of]
+
+/-- `Wide::add`: the sum plus `x`, mod 2^64. -/
+@[step]
+theorem wide_add_spec (s x : U64) :
+    low.generic.sum64.Wide.add s x ⦃ r => U64.bv r = s.bv + x.bv ⦄ := by
+  simp [low.generic.sum64.Wide.add, lift, core.num.U64.wrapping_add_bv_eq]
+
+/-- `Wide::value`: the sum. -/
+@[step]
+theorem wide_value_spec (s : U64) : low.generic.sum64.Wide.value s ⦃ r => r = s ⦄ := by
+  simp [low.generic.sum64.Wide.value]
 
 /-- The window `x` before round `t`: each of the up to sixteen schedule words
 before `t` in its slot, `s mod 16`. -/
@@ -113,34 +132,34 @@ theorem schedule_spec (block : Std.Array U8 128#usize) (words : Slice (Std.Array
     have g5 := g 2 i5 i4 (by omega) (by omega) (by rw [i4_post, i_post]) _ i5_post
     have g9 := g 2 i9 i8 (by omega) (by omega) (by rw [i8_post, i_post]) _ i9_post
     have g14 := g 7 i14 i13 (by omega) (by omega) (by rw [i13_post, i12_post]) _ i14_post
-    have g18 := g 15 i18 i17 (by omega) (by omega) (by rw [i17_post, i16_post]) _ i18_post
-    have g21 := g 15 i21 i20 (by omega) (by omega) (by rw [i20_post, i16_post]) _ i21_post
-    have g25 := g 15 i25 i24 (by omega) (by omega) (by rw [i24_post, i16_post]) _ i25_post
-    have g31 := g 16 i31 i30 (by omega) (by omega) (by rw [i30_post, i29_post]) _ i31_post
+    have g17 := g 15 i17 i16 (by omega) (by omega) (by rw [i16_post, i15_post]) _ i17_post
+    have g20 := g 15 i20 i19 (by omega) (by omega) (by rw [i19_post, i15_post]) _ i20_post
+    have g24 := g 15 i24 i23 (by omega) (by omega) (by rw [i23_post, i15_post]) _ i24_post
+    have g29 := g 16 i29 i28 (by omega) (by omega) (by rw [i28_post, i27_post]) _ i29_post
     have hwt : w_t.bv = W[t.val]! := by
       have e := schedule_succ M hM (t.val - 16) (by omega)
       rw [show t.val - 16 + 16 = t.val by omega, show t.val - 16 + 14 = t.val - 2 by omega,
         show t.val - 16 + 9 = t.val - 7 by omega, show t.val - 16 + 1 = t.val - 15 by omega] at e
       rw [e]
-      simp only [w_t_post, i28_post, i15_post, core.num.U64.wrapping_add_bv_eq, i11_post1,
-        i7_post1, i27_post1, i23_post1, i10_post1, i26_post1, i3_post, i6_post, i19_post,
-        i22_post, bv_rotate_right64, g2, g5, g9, g14, g18, g21, g25, g31, fips512.smallSigma0,
-        fips512.smallSigma1]
+      rw [w_t_post, w4_post, w3_post, w2_post, w1_post]
+      simp only [i11_post1, i7_post1, i26_post1, i22_post1, i10_post1, i25_post1, i3_post,
+        i6_post, i18_post, i21_post, bv_rotate_right64, g2, g5, g9, g14, g17, g20, g24, g29,
+        fips512.smallSigma0, fips512.smallSigma1]
       rfl
     refine ⟨hwt, ?_⟩
-    rw [w1_post]; exact last16_set _ _ x hx i32 (by rw [i32_post]) w_t hwt
+    rw [w5_post]; exact last16_set _ _ x hx i30 (by rw [i30_post]) w_t hwt
 
 /-- One round, in the working variables' bit-vectors. -/
-theorem round_eq (W H : List (BitVec 64)) (t : Nat) (w k a b c d e f g h t1 t2 : U64)
+theorem round_eq (W H : List (BitVec 64)) (t : Nat) (w k a b c d e f g h t1 : U64)
     (hs : [a.bv, b.bv, c.bv, d.bv, e.bv, f.bv, g.bv, h.bv] = (List.range t).foldl (sha512Round W) H)
     (hw : w.bv = W[t]!) (hk : k.bv = fips512.K[t]!)
-    (ht1 : t1.bv = h.bv + fips512.bigSigma1 e.bv + fips512.ch e.bv f.bv g.bv + k.bv + w.bv)
-    (ht2 : t2.bv = fips512.bigSigma0 a.bv + fips512.maj a.bv b.bv c.bv) :
-    [t1.bv + t2.bv, a.bv, b.bv, c.bv, d.bv + t1.bv, e.bv, f.bv, g.bv] =
+    (ht1 : t1.bv = h.bv + fips512.bigSigma1 e.bv + fips512.ch e.bv f.bv g.bv + k.bv + w.bv) :
+    [t1.bv + (fips512.bigSigma0 a.bv + fips512.maj a.bv b.bv c.bv), a.bv, b.bv, c.bv,
+      d.bv + t1.bv, e.bv, f.bv, g.bv] =
       (List.range (t + 1)).foldl (sha512Round W) H := by
   rw [List.range_succ, List.foldl_append, ← hs]
   simp only [List.foldl_cons, List.foldl_nil, sha512Round, List.getElem!_cons_succ,
-    List.getElem!_cons_zero, ht1, ht2, hw, hk]
+    List.getElem!_cons_zero, ht1, hw, hk]
 
 /-- What the round loop keeps before round `it.start`: the window, and the
 working variables after the rounds before it. -/
@@ -176,21 +195,22 @@ theorem rounds_spec (block : Std.Array U8 128#usize) (words : Slice (Std.Array U
       step with schedule_spec block words hwl hw x it.start (by omega) hx as ⟨w_t, x1, hwt, hx1⟩
       step*
       refine ⟨⟨by omega, by rw [hen]; exact he, by rw [hst']; exact hx1, ?_⟩, by omega⟩
-      have hk : i11.bv = fips512.K[it.start.val]! := K_index it.start (by omega) i11 i11_post
-      have ht1 : t1.bv = h.bv + fips512.bigSigma1 e.bv + fips512.ch e.bv f.bv g.bv + i11.bv +
-          w_t.bv := by
-        simp only [t1_post, i12_post, i10_post, i5_post, core.num.U64.wrapping_add_bv_eq,
-          i9_post1, i6_post1, i8_post1, i7_post, UScalar.bv_not, i4_post1, i2_post1, i_post,
-          i1_post, i3_post, bv_rotate_right64, fips512.bigSigma1, fips512.ch]
+      have hk : i9.bv = fips512.K[it.start.val]! := K_index it.start (by omega) i9 i9_post
+      have ht1 : U64.bv t1 = h.bv + fips512.bigSigma1 e.bv + fips512.ch e.bv f.bv g.bv +
+          i9.bv + w_t.bv := by
+        rw [t1_post, w5_post, w4_post, w3_post, w2_post]
+        simp only [i4_post1, i2_post1, i_post, i1_post, i3_post, i8_post1, i5_post1, i7_post1,
+          i6_post, UScalar.bv_not, bv_rotate_right64, fips512.bigSigma1, fips512.ch]
         rfl
-      have ht2 : t2.bv = fips512.bigSigma0 a.bv + fips512.maj a.bv b.bv c.bv := by
-        simp only [t2_post, core.num.U64.wrapping_add_bv_eq, i22_post1, i20_post1, i21_post1,
-          i18_post1, i19_post1, i17_post1, i15_post1, i16_post, i13_post, i14_post,
-          bv_rotate_right64, fips512.bigSigma0, fips512.maj]
+      have ha : new_a.bv = U64.bv t1 + (fips512.bigSigma0 a.bv + fips512.maj a.bv b.bv c.bv) := by
+        rw [new_a_post, w7_post, w6_post, BitVec.add_assoc]
+        simp only [i14_post1, i12_post1, i10_post, i11_post, i13_post, i19_post1, i17_post1,
+          i15_post1, i16_post1, i18_post1, bv_rotate_right64, fips512.bigSigma0, fips512.maj]
         rfl
-      simp only [a1_post, e1_post, core.num.U64.wrapping_add_bv_eq]
-      rw [hst']
-      exact round_eq _ H _ w_t i11 a b c d e f g h t1 t2 hst hwt hk ht1 ht2
+      have he : e1.bv = d.bv + U64.bv t1 := by
+        rw [e1_post, w8_post, BitVec.add_comm]
+      rw [ha, he, hst']
+      exact round_eq _ H _ w_t i9 a b c d e f g h t1 hst hwt hk ht1
     · step with core.iter.range.IteratorRange.next_Usize_none_spec as ⟨o, it', ho, hit⟩
       subst ho
       simp only [WP.spec_ok]
@@ -230,9 +250,12 @@ theorem block_spec (state : Std.Array U64 8#usize) (block : Std.Array U8 128#usi
   have hr' : r.val.map (·.bv) = [a.bv + a5.bv, b.bv + b5.bv, c.bv + c5.bv, d.bv + d5.bv,
       e.bv + e5.bv, f.bv + f5.bv, g.bv + g5.bv, h.bv + h5.bv] := by
     simp only [r_post, state1_post, state2_post, state3_post, state4_post, state5_post, state6_post,
-      state7_post, i_post, i1_post, i2_post, i3_post, i4_post, i5_post, i6_post, i7_post, i8_post,
-      i9_post, i10_post, i11_post, i12_post, i13_post, i14_post, i15_post, Array.set_val_eq, hst]
-    simp
+      state7_post, i1_post, i3_post, i5_post, i7_post, i9_post, i11_post, i13_post, i15_post,
+      Array.set_val_eq, hst]
+    simp [w1_post, w2_post, w3_post, w4_post, w5_post, w6_post, w7_post, w8_post, w9_post,
+      w10_post, w11_post, w12_post, w13_post, w14_post, w15_post, w16_post, i_post, i2_post,
+      i4_post, i6_post, i8_post, i10_post, i12_post, i14_post, state1_post, state2_post, state3_post, state4_post,
+      state5_post, state6_post, state7_post, Array.set_val_eq, hst]
   apply hinj
   rw [hr', processBlock, List.map_map, compressBlock_eq, hst,
     show [a, b, c, d, e, f, g, h].map (·.bv) = H by rfl, ← hr]
