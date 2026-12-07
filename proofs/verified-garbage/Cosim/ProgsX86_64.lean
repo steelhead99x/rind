@@ -1,8 +1,17 @@
-import VerifiedGarbage.Impl.MlKem.X86_64.Fn
-import VerifiedGarbage.Impl.Zeroize.X86_64
-import VerifiedGarbage.Spec.MlKem.Contract
-import VerifiedGarbage.Spec.MlKem.EncapsH
-import VerifiedGarbage.TCB.X86_64.Target
+module
+public import VerifiedGarbage.Impl.MlKem.X86_64.Fn
+public import VerifiedGarbage.Impl.Zeroize.X86_64
+public import VerifiedGarbage.Spec.MlKem.Contract
+public import VerifiedGarbage.Spec.MlKem.EncapsH
+public import VerifiedGarbage.TCB.X86_64.Target
+public import VerifiedGarbage.Impl.Xdh.X86_64
+public import VerifiedGarbage.Impl.X25519.X86_64.Ifma
+public import VerifiedGarbage.Impl.Ed25519.X86_64.VerifyMessage
+public import VerifiedGarbage.Impl.Ed25519.X86_64.VerifyIfma
+public import VerifiedGarbage.Impl.Ed25519.X86_64.BaseOdd
+public import VerifiedGarbage.Spec.X25519.Contract
+public import VerifiedGarbage.Spec.Ed25519.Contract
+@[expose] public section
 
 /-!
 # The code of VG's x86_64 routines that rind states leakage axioms about
@@ -51,5 +60,26 @@ def encapsAvx := Fn.encaps .avx Callee4.scalar "" "vg_zeroize_avx_core" Impl.Zer
 def encapsHAvx := Fn.encapsH .avx Callee4.scalar "" "vg_zeroize_avx_core" Impl.Zeroize.X86_64.zeroizeAvx
 def encapsBase := Fn.encaps .sse Callee4.scalar "" "vg_zeroize_core" Impl.Zeroize.X86_64.zeroize
 def encapsHBase := Fn.encapsH .sse Callee4.scalar "" "vg_zeroize_core" Impl.Zeroize.X86_64.zeroize
+
+/-! ## X25519 and Ed25519 verification with AVX512_IFMA
+
+The code `admin/avx-ifma/convert.py` re-encodes for AVX-IFMA, which
+`AvxIfma/Progs.lean` re-encodes alike, each the function as emitted with its
+cleanup: `Artifacts/X25519/X86_64.lean`'s exchange (`Fn.exchangeEvex`), with
+24 bytes of stack, at the level `evex`, as the code writes `ymm16` to
+`ymm18`, and `Artifacts/Ed25519/X86_64.lean`'s `verifyWith` of the AVX2
+SHA-512 (`Callee.avx2`, `_avx2`), the ADX field multiplications, and
+`Ifma.windows`, with 184, at the level `avx`, the one `admin/vg-bytes
+--progs` finds VG's text at. -/
+
+/-- `vg_x25519_exchange_ifma`, whose contract is `Spec.X25519.exchangeContract X86_64.abi 24`. -/
+def exchangeIfma : Prog VG.X86_64.isa :=
+  Impl.Xdh.X86_64.Fn.exchangeEvex "vg_x25519_ifma" Impl.X25519.X86_64.x25519Ifma 32
+
+/-- `vg_ed25519_verify_avx2_ifma`, whose contract is `Spec.Ed25519.verifyContract
+(X86_64.abi.withConsts Impl.Ed25519.X86_64.baseOddConsts) 184`. -/
+def verifyAvx2Ifma : Prog VG.X86_64.isa :=
+  Impl.Ed25519.X86_64.VerifyMessage.Fn.verify .avx Impl.X25519.X86_64.adx Impl.Ed25519.X86_64.Ifma.windows
+    "_ifma" Impl.Sha512.X86_64.Stream.Callee.avx2 "_avx2"
 
 end Cosim.ProgsX86_64

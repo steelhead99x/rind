@@ -1,6 +1,8 @@
-import Rind.X86_64.Mul4xTailAsm
-import Rind.X86_64.Mul4xLoop
-import Rind.X86_64.Mul4xSub
+module
+public import Rind.X86_64.Mul4xTailAsm
+public import Rind.X86_64.Mul4xLoop
+public import Rind.X86_64.Mul4xSub
+@[expose] public section
 
 /-! # bn_mul4x_mont's final subtraction and copy
 

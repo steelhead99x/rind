@@ -1,10 +1,12 @@
-import Rind.P384Group
-import Rind.NistOrder
-import Mathlib.Algebra.Group.MinimalAxioms
-import Mathlib.Algebra.Group.Int.Defs
-import Mathlib.Tactic.LinearCombination
-import Mathlib.Tactic.Abel
-import Mathlib.GroupTheory.OrderOfElement
+module
+public import Rind.P384Group
+public import Rind.NistOrder
+public import Mathlib.Algebra.Group.MinimalAxioms
+public import Mathlib.Algebra.Group.Int.Defs
+public import Mathlib.Tactic.LinearCombination
+public import Mathlib.Tactic.Abel
+public import Mathlib.GroupTheory.OrderOfElement
+@[expose] public section
 
 /-!
 # Integer multiples of P-384's points

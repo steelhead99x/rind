@@ -1,6 +1,8 @@
-import Rind.X86_64.Sqrx8xSpec
-import Rind.X86_64.Mul4xLoop
-import Rind.X86_64.Mul4xSub
+module
+public import Rind.X86_64.Sqrx8xSpec
+public import Rind.X86_64.Mul4xLoop
+public import Rind.X86_64.Mul4xSub
+@[expose] public section
 
 /-! # bn_sqrx8x_internal's reduction blocks, run
 

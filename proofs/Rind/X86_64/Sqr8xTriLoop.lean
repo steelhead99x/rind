@@ -1,4 +1,6 @@
-import Rind.X86_64.Sqr8xTriMem
+module
+public import Rind.X86_64.Sqr8xTriMem
+@[expose] public section
 
 /-! # bn_sqr8x_internal's triangle: its entry and first loop
 

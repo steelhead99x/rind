@@ -1,5 +1,7 @@
-import Rind.X86_64.Ghash
-import Rind.GhashSpec
+module
+public import Rind.X86_64.Ghash
+public import Rind.GhashSpec
+@[expose] public section
 open Aeneas Aeneas.Std Result rind.vale rind.simd Polynomial
 
 /-!

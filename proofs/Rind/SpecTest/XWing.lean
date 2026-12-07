@@ -1,5 +1,7 @@
-import Rind.SpecTest.MlKem
-import Rind.XWing
+module
+public import Rind.SpecTest.MlKem
+public import Rind.XWing
+@[expose] public section
 
 /-!
 # X-Wing, over ML-KEM's twins
@@ -22,47 +24,47 @@ open Spec Spec.MLKEM
 def combinerC (ssM ssX ctX pkX : 𝔹 32) : 𝔹 32 := SHA3.sha3_256 (ssM ‖ ssX ‖ ctX ‖ pkX ‖ label)
 
 /-- `expandDecapsulationKey`, over `KeyGen_internalC`. -/
-def expandDecapsulationKeyC (X : Nat → Nat → Nat) (sk : 𝔹 32) : Expanded :=
+def expandDecapsulationKeyC (Xb : Nat → Nat) (sk : 𝔹 32) : Expanded :=
   let e := SHA3.shake256 sk 96
   let kp := KeyGen_internalC .ML_KEM_768 (slice e 0 32) (slice e 32 32)
-  { skM := kp.2, skX := slice e 64 32, pkM := kp.1, pkX := x25519 X (slice e 64 32) base }
+  { skM := kp.2, skX := slice e 64 32, pkM := kp.1, pkX := x25519Base Xb (slice e 64 32) }
 
 /-- `publicKey`, over `expandDecapsulationKeyC`. -/
-def publicKeyC (X : Nat → Nat → Nat) (sk : 𝔹 32) : 𝔹 1216 :=
-  let e := expandDecapsulationKeyC X sk
+def publicKeyC (Xb : Nat → Nat) (sk : 𝔹 32) : 𝔹 1216 :=
+  let e := expandDecapsulationKeyC Xb sk
   e.pkM ‖ e.pkX
 
 /-- `encapsulateDerand`, over `Encaps_internalC`. -/
-def encapsulateDerandC (X : Nat → Nat → Nat) (pk : 𝔹 1216) (eseed : 𝔹 64) :
+def encapsulateDerandC (X : Nat → Nat → Nat) (Xb : Nat → Nat) (pk : 𝔹 1216) (eseed : 𝔹 64) :
     Option (𝔹 32 × 𝔹 1120) :=
   if Encaps.KeyCheck .ML_KEM_768 (slice pk 0 1184) then
     let pkX := slice pk 1184 32
     let ekX := slice eseed 32 32
-    let ctX := x25519 X ekX base
+    let ctX := x25519Base Xb ekX
     let r := Encaps_internalC .ML_KEM_768 (slice pk 0 1184) (slice eseed 0 32)
     some (combinerC r.1 (x25519 X ekX pkX) ctX pkX, r.2 ‖ ctX)
   else none
 
 /-- `decapsulate`, over `Decaps_internalC`. -/
-def decapsulateC (X : Nat → Nat → Nat) (ct : 𝔹 1120) (sk : 𝔹 32) : 𝔹 32 :=
-  let e := expandDecapsulationKeyC X sk
+def decapsulateC (X : Nat → Nat → Nat) (Xb : Nat → Nat) (ct : 𝔹 1120) (sk : 𝔹 32) : 𝔹 32 :=
+  let e := expandDecapsulationKeyC Xb sk
   let ctX := slice ct 1088 32
   combinerC (Decaps_internalC .ML_KEM_768 e.skM (slice ct 0 1088)) (x25519 X e.skX ctX) ctX e.pkX
 
-theorem expandDecapsulationKey_eq (X : Nat → Nat → Nat) (sk : 𝔹 32) :
-    expandDecapsulationKey X sk = expandDecapsulationKeyC X sk := by
+theorem expandDecapsulationKey_eq (Xb : Nat → Nat) (sk : 𝔹 32) :
+    expandDecapsulationKey Xb sk = expandDecapsulationKeyC Xb sk := by
   simp only [expandDecapsulationKey, expandDecapsulationKeyC, expanded, KeyGen_internal_eq]
 
-theorem publicKey_eq (X : Nat → Nat → Nat) (sk : 𝔹 32) : publicKey X sk = publicKeyC X sk := by
+theorem publicKey_eq (Xb : Nat → Nat) (sk : 𝔹 32) : publicKey Xb sk = publicKeyC Xb sk := by
   simp only [publicKey, publicKeyC, expandDecapsulationKey_eq]
 
-theorem encapsulateDerand_eq (X : Nat → Nat → Nat) (pk : 𝔹 1216) (eseed : 𝔹 64) :
-    encapsulateDerand X pk eseed = encapsulateDerandC X pk eseed := by
+theorem encapsulateDerand_eq (X : Nat → Nat → Nat) (Xb : Nat → Nat) (pk : 𝔹 1216) (eseed : 𝔹 64) :
+    encapsulateDerand X Xb pk eseed = encapsulateDerandC X Xb pk eseed := by
   simp only [encapsulateDerand, encapsulateDerandC, encapsulateChecked, combiner, combinerC,
     Encaps_internal_eq]
 
-theorem decapsulate_eq (X : Nat → Nat → Nat) (ct : 𝔹 1120) (sk : 𝔹 32) :
-    decapsulate X ct sk = decapsulateC X ct sk := by
+theorem decapsulate_eq (X : Nat → Nat → Nat) (Xb : Nat → Nat) (ct : 𝔹 1120) (sk : 𝔹 32) :
+    decapsulate X Xb ct sk = decapsulateC X Xb ct sk := by
   simp only [decapsulate, decapsulateC, combiner, combinerC, expandDecapsulationKey_eq,
     Decaps_internal_eq]
 

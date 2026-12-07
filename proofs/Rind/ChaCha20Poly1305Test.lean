@@ -1,4 +1,7 @@
-import Rind.Spec
+module
+public import Rind.Spec
+meta import Rind.Spec
+@[expose] public section
 open rind.spec
 
 /-!

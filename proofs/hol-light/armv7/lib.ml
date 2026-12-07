@@ -4,11 +4,12 @@
 
 (* ========================================================================= *)
 (* What rind's proofs of AArch32 NEON routines share: 128-bit values and     *)
-(* blocks in memory, keeping the terms stepping leaves small, flags, and     *)
-(* constants the code holds.                                                 *)
+(* blocks in memory, keeping the terms stepping leaves small, flags,         *)
+(* constants the code holds, and traces.                                     *)
 (* ========================================================================= *)
 
 needs "aarch32/proofs/base.ml";;
+needs "aarch32/proofs/consttime.ml";;
 
 (* ------------------------------------------------------------------------- *)
 (* 128-bit values in memory.                                                 *)
@@ -355,3 +356,56 @@ let CODE_READ_RULE mc off =
                                             NUM_REDUCE_CONV))) th in
   let th = REWRITE_RULE[GSYM WORD_ADD; ADD_CLAUSES] th in
   GEN_ALL (DISCH_ALL th);;
+
+(* ------------------------------------------------------------------------- *)
+(* Traces.                                                                   *)
+(* ------------------------------------------------------------------------- *)
+
+(* Steps the instructions l of exec for a trace theorem, forgetting each Q
+   register's value after each, so no data term grows: no address, branch,
+   or event of the routines whose traces this proves reads a vector
+   register. *)
+let AARCH32_TRACE_STEPS_TAC exec l =
+  MAP_EVERY (fun i ->
+    AARCH32_STEPS_TAC exec [i] THEN
+    DISCARD_ASSUMPTIONS_TAC (fun th ->
+      match concl th with
+        Comb(Comb(Const("=",_),Comb(Comb(Const("read",_),Const(r,_)),_)),_) ->
+          String.length r > 1 && r.[0] = 'Q'
+      | _ -> false)) l;;
+
+let MEMACCESS_INBOUNDS_NIL = prove
+ (`!rr wr. memaccess_inbounds ([]:((A)address_uarch_event)list) rr wr`,
+  REWRITE_TAC[memaccess_inbounds_def; ALL]);;
+
+(* A trace of concrete events and others' traces, such as a loop
+   iteration's new events before ENUMERATEL i of them: each concrete access
+   inside its region by the assumptions, then each other trace by an
+   assumption about it, such as the invariant. *)
+let AARCH32_LOOP_MEMACCESS_TAC : tactic =
+  REPEAT (MATCH_ACCEPT_TAC MEMACCESS_INBOUNDS_NIL ORELSE
+    (GEN_REWRITE_TAC I [MEMACCESS_INBOUNDS_APPEND] THEN CONJ_TAC) ORELSE
+    (GEN_REWRITE_TAC I [MEMACCESS_INBOUNDS_CONS] THEN CONJ_TAC THENL
+     [DISCHARGE_CONCRETE_MEMACCESS_INBOUNDS_TAC THEN
+      REPEAT (DISJ1_TAC THEN CONTAINED_ASM_TAC ORELSE DISJ2_TAC ORELSE
+              CONTAINED_ASM_TAC) THEN NO_TAC;
+      ALL_TAC])) THEN
+  DISCHARGE_MEMACCESS_INBOUNDS_USING_ASM_TAC;;
+
+(* Proves tm, memaccess_inbounds e rr' wr', from the assumption
+   memaccess_inbounds e rr wr, each of whose regions lies inside one of
+   rr' or wr' by the assumptions. *)
+let AARCH32_MEMACCESS_WEAKEN_TAC tm : tactic =
+  let e = hd(snd(strip_comb tm)) in
+  SUBGOAL_THEN tm ASSUME_TAC THENL
+   [FIRST_ASSUM(fun th ->
+      let c = concl th in
+      if c <> tm && is_comb c &&
+         (match strip_comb c with
+            Const("memaccess_inbounds",_),e'::_ -> e' = e | _ -> false)
+      then MP_TAC th else NO_TAC) THEN
+    MATCH_MP_TAC MEMACCESS_INBOUNDS_CONTAINED THEN
+    REWRITE_TAC[ALL; EX; contained] THEN REPEAT CONJ_TAC THEN
+    REPEAT((DISJ1_TAC THEN CONTAINED_ASM_TAC) ORELSE DISJ2_TAC ORELSE
+           CONTAINED_ASM_TAC) THEN NO_TAC;
+    ALL_TAC];;

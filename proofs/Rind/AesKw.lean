@@ -1,5 +1,10 @@
-import Rind.AesModes
-import Rind.Bytes
+module
+public import Rind.AesModes
+public import Rind.Bytes
+meta import Rind.Aes
+meta import Rind.AesModes
+meta import Rind.Vale
+@[expose] public section
 open Aeneas Aeneas.Std
 
 /-!

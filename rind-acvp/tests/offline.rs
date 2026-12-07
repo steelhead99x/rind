@@ -7,9 +7,10 @@
 //! The sets are NIST's samples (`thirdparty/acvp/`), with the answers they
 //! carry, and sets built here for what the samples lack: KAS-ECC-SSC on the
 //! NIST curves from CAVP's ECDH vectors, PBKDF2 from Wycheproof's, and RSA
-//! verification with the exponent the module takes from Wycheproof's. An
-//! answer with nothing to compare, such as a generated key or a hedged
-//! signature, is checked with aws-lc-rs.
+//! verification with the exponent the module takes from Wycheproof's. The
+//! generated AES-GCM sealing set uses module-generated IVs and checks each
+//! answer by opening it with aws-lc-rs. Generated keys and hedged signatures
+//! are also checked with aws-lc-rs.
 //!
 //! The large-data hash tests hash 15 GiB per hash, so they run only with
 //! `SLOW_TESTS` set.
@@ -786,11 +787,12 @@ fn generated(name: &str, validate: fn(&Value, &Value) -> Result<(), String>) -> 
 
 /// AES-GCM sealing with IVs the module generates (`ivGen: internal`): NIST's
 /// samples have none, so this builds groups of tests for each key length,
-/// the tests of a group sharing one key, with payloads and AAD of every
-/// length from 0 to 40 bytes. The answers have no expected bytes: the IV
-/// is the module's random choice, so each is checked to be 12 bytes, never
-/// reused under a key, and to open to the plaintext under its tag.
+/// the tests of a group sharing one key. The inputs cover short and bulk
+/// lengths, including empty inputs and the registered maximum. The test
+/// checks for unique 12-byte IVs under each key and opens each ciphertext
+/// with its tag.
 fn gcm_internal_iv() -> Set {
+    const MAX_REGISTERED_BYTES: usize = 65_536 / 8;
     let mut state = 0x9e37_79b9_7f4a_7c15u64;
     let mut fill = |len: usize| -> Vec<u8> {
         (0..len)
@@ -809,13 +811,23 @@ fn gcm_internal_iv() -> Set {
         .map(|(i, &key_len)| {
             let key = hex::encode_upper(fill(key_len));
             let tests: Vec<Value> = (0..=40usize)
-                .map(|len| {
+                .map(|len| (len, 40 - len))
+                .chain([
+                    (0, 0),
+                    (255, 256),
+                    (256, 255),
+                    (513, 513),
+                    (4096, 0),
+                    (0, MAX_REGISTERED_BYTES),
+                    (MAX_REGISTERED_BYTES, MAX_REGISTERED_BYTES),
+                ])
+                .map(|(payload_len, aad_len)| {
                     tc_id += 1;
                     json!({
                         "tcId": tc_id,
                         "key": key,
-                        "pt": hex::encode_upper(fill(len)),
-                        "aad": hex::encode_upper(fill(40 - len)),
+                        "pt": hex::encode_upper(fill(payload_len)),
+                        "aad": hex::encode_upper(fill(aad_len)),
                     })
                 })
                 .collect();

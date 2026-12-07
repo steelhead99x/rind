@@ -1,4 +1,6 @@
-import Rind.Aarch64.AesGcmAead
+module
+public import Rind.Aarch64.AesGcmAead
+@[expose] public section
 open Aeneas Aeneas.Std Result rind.vale rind.simd
 
 /-!

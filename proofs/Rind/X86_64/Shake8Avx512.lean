@@ -1,5 +1,7 @@
-import Rind.X86_64.Shake4xAvx2
-import Rind.X86_64.Keccak8Avx512
+module
+public import Rind.X86_64.Shake4xAvx2
+public import Rind.X86_64.Keccak8Avx512
+@[expose] public section
 open Aeneas Aeneas.Std Result rind.simd rind.spec rind.vale
 
 /-!

@@ -70,11 +70,11 @@ fuzz_target!(|input: Input| {
     let ((kem, suite), theirs) = (SUITES[index], ALL_SUPPORTED_SUITES[index]);
     let private_key = PrivateKey::derive(kem, &input.ikm).unwrap();
     let public_key = private_key.public_key();
-    let their_private = || HpkePrivateKey::from(private_key.to_scalar().as_ref().to_vec());
+    let their_private = || HpkePrivateKey::from(private_key.to_bytes().as_ref().to_vec());
     let their_public = HpkePublicKey(public_key.as_ref().to_vec());
     let mut independent = independent(index);
     let independent_private =
-        hpke_rs::HpkePrivateKey::new(private_key.to_scalar().as_ref().to_vec());
+        hpke_rs::HpkePrivateKey::new(private_key.to_bytes().as_ref().to_vec());
     let independent_public = hpke_rs::HpkePublicKey::new(public_key.as_ref().to_vec());
 
     // hpke-rs derives the same key, where it takes the IKM.

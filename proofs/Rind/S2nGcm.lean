@@ -1,10 +1,12 @@
+module
 -- Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
 -- SPDX-License-Identifier: Apache-2.0 OR ISC OR MIT-0
 --
 -- A transliteration of s2n-bignum's AES-GCM spec; see LICENSE.
 
-import Rind.GcmSpec
-import Rind.AesSbox
+public import Rind.GcmSpec
+public import Rind.AesSbox
+@[expose] public section
 open Polynomial
 
 /-!

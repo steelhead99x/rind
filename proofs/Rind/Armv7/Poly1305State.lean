@@ -1,5 +1,7 @@
-import Rind.Armv7.Poly1305Key
-import Rind.Armv7.Poly1305Stream
+module
+public import Rind.Armv7.Poly1305Key
+public import Rind.Armv7.Poly1305Stream
+@[expose] public section
 
 open Aeneas Aeneas.Std Result
 namespace rind.armv7.poly1305

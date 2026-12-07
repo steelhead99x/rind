@@ -1,6 +1,8 @@
-import Rind.X86_64.MlDsaRoutines
-import Rind.X86_64.MlKemCoding
-import Rind.MlDsaCoding
+module
+public import Rind.X86_64.MlDsaRoutines
+public import Rind.X86_64.MlKemCoding
+public import Rind.MlDsaCoding
+@[expose] public section
 
 /-!
 # ML-DSA's packings on x86_64

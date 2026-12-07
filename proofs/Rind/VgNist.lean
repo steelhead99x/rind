@@ -1,8 +1,11 @@
-import Rind.NistGroup
-import Mathlib.FieldTheory.Finite.Basic
-import Rind.Bytes
-import VerifiedGarbage.Spec.EcKey
-import VerifiedGarbage.Spec.Ecdsa.Verify
+module
+public import Rind.NistGroup
+public import Mathlib.FieldTheory.Finite.Basic
+public import Rind.Bytes
+public import VerifiedGarbage.Spec.EcKey
+public import VerifiedGarbage.Spec.Ecdsa
+public import VerifiedGarbage.Spec.Ecdsa.Verify
+@[expose] public section
 open Aeneas Aeneas.Std rind.spec VG.Spec.Weierstrass
 
 /-!

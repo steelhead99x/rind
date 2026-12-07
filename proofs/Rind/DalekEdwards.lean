@@ -1,8 +1,10 @@
-import Rind.Ed25519Group
-import ForHumans.Specs.Edwards
-import Proofs.Curve25519.Edwards.Basepoint
-import Proofs.Curve25519.Edwards.Encoding
-import Proofs.Curve25519.Bytes
+module
+public import Rind.Ed25519Group
+public import ForHumans.Specs.Edwards
+public import Proofs.Curve25519.Edwards.Basepoint
+public import Proofs.Curve25519.Edwards.Encoding
+public import Proofs.Curve25519.Bytes
+@[expose] public section
 open Aeneas Aeneas.Std rind.edwards
 
 /-!

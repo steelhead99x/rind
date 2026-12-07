@@ -342,6 +342,12 @@ fn refuses_bad_batches() {
             .unwrap_err(),
             Error::Unsupported
         );
+        // The suite is checked before the response's length.
+        let (blinds, _) = blind_batch(other, 1);
+        assert_eq!(
+            Blind::finalize_batch(blinds, &[], proof.as_ref(), server.public_key()).unwrap_err(),
+            Error::Unsupported
+        );
     }
 
     // One more than the largest batch is refused.

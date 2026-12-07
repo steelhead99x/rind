@@ -47,7 +47,7 @@ verification, which no proof here covers. -/
 opaque low.x86_64.p384_vg.Verify : Type
 
 /-- The token proving the CPU runs the AVX-IFMA re-encoding of
-pyca/verified-garbage's X25519 and Ed25519, which no proof here covers. -/
+pyca/verified-garbage's X25519 and Ed25519 verification. -/
 opaque low.x86_64.curve25519_avx_ifma.Curve25519AvxIfma : Type
 
 /-- The token proving the CPU has BMI2 and ADX. -/
@@ -103,16 +103,15 @@ opaque low.x86_64.cpu.HaveVaesAvx2ForAesGcm : Type
 /-- The token proving the CPU has AVX-512 for AES-GCM. -/
 opaque low.x86_64.cpu.HaveAvx512ForAesGcm : Type
 
-/-- The token proving the CPU has what pyca/verified-garbage's VAES AES-CTR
-and AES-CBC decryption on 256-bit vectors need. -/
-opaque low.x86_64.cpu.HaveVaesForVgAes : Type
-
-/-- The token proving the CPU has what pyca/verified-garbage's AES-CBC
-decryption on 512-bit VAES vectors needs. -/
-opaque low.x86_64.cpu.HaveAvx512ForVgAes : Type
-
 /-- The AVX-512 feature token for pyca/verified-garbage's AES-GCM. -/
 opaque low.x86_64.cpu.HaveAvx512ForVgAesGcm : Type
+
+/-- The token proving the CPU has VAES and AVX2 for pyca/verified-garbage's
+AES-CTR. -/
+opaque low.x86_64.cpu.HaveVaesForVgAesCtr : Type
+
+/-- The token proving the CPU has VAES and AVX2 for rind's AES-CBC decryption. -/
+opaque low.x86_64.cpu.HaveVaesForAesCbc : Type
 
 /-- The AES keys and GHASH tables of the tiers no proof covers. -/
 opaque low.x86_64.vpaes_x86_64.VpaesKey : Type

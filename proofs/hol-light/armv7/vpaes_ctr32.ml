@@ -845,16 +845,6 @@ let VPAES_BLOCKS_SPLIT1 = prove
   REWRITE_TAC[MULT_CLAUSES; ADD_CLAUSES; WORD_ADD_0] THEN
   REWRITE_TAC[GSYM WORD_ADD_ASSOC; GSYM WORD_ADD; ADD_SYM]);;
 
-(* A run of i blocks and the block after it. *)
-let VPAES_BLOCKS_SNOC = prove
- (`!(a:int32) i (f:num->int128) s.
-     read (memory :> bytes(a,16 * i)) s = vpaes_blocks_num f 0 i /\
-     read (memory :> bytes128 (word_add a (word(16 * i)))) s = f i
-     ==> read (memory :> bytes(a,16 * (i + 1))) s = vpaes_blocks_num f 0 (i + 1)`,
-  REWRITE_TAC[VPAES_READ_BLOCKS; ADD_CLAUSES] THEN REPEAT STRIP_TAC THEN
-  ASM_CASES_TAC `i' = i:num` THEN ASM_SIMP_TAC[] THEN
-  FIRST_X_ASSUM MATCH_MP_TAC THEN ASM_ARITH_TAC);;
-
 let VPAES_NOWRAP_MONO = prove
  (`!(a:int32) m n. aarch32_nowrap a m /\ n <= m ==> aarch32_nowrap a n`,
   REWRITE_TAC[aarch32_nowrap] THEN ARITH_TAC);;

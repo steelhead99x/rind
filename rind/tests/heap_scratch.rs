@@ -615,13 +615,18 @@ fn hpke() {
     use rind::hpke::{
         AES_128_GCM, AES_256_GCM, CHACHA20_POLY1305, DHKEM_P256_HKDF_SHA256,
         DHKEM_P384_HKDF_SHA384, DHKEM_P521_HKDF_SHA512, DHKEM_X25519_HKDF_SHA256, Exporter,
-        HKDF_SHA256, HKDF_SHA384, HKDF_SHA512, PrivateKey, Recipient, Sender, Suite,
+        HKDF_SHA256, HKDF_SHA384, HKDF_SHA512, ML_KEM_512, ML_KEM_768, ML_KEM_1024,
+        MLKEM768_X25519, PrivateKey, Recipient, Sender, Suite,
     };
     for kem in [
         &DHKEM_X25519_HKDF_SHA256,
         &DHKEM_P256_HKDF_SHA256,
         &DHKEM_P384_HKDF_SHA384,
         &DHKEM_P521_HKDF_SHA512,
+        &ML_KEM_512,
+        &ML_KEM_768,
+        &ML_KEM_1024,
+        &MLKEM768_X25519,
     ] {
         assert_zeroed("HPKE key generation", || PrivateKey::generate(kem).unwrap());
         let ikms = [[1u8; 64], [2u8; 64]];
@@ -635,9 +640,10 @@ fn hpke() {
             for aead in [&AES_128_GCM, &AES_256_GCM, &CHACHA20_POLY1305] {
                 let suite = Suite { kdf, aead };
                 // The ephemeral key is random, so the sender must free nothing
-                // unwiped.
+                // unwiped. The encapsulated key, a post-quantum KEM's boxed
+                // ciphertext, is public, and returned unrecorded.
                 assert_zeroed("HPKE sender", || {
-                    let (_, mut sender) =
+                    let (enc, mut sender) =
                         Sender::new(suite, keys[0].public_key(), b"info").unwrap();
                     // Room for the tag, so sealing does not move the message.
                     let mut message = Vec::with_capacity(64);
@@ -647,7 +653,7 @@ fn hpke() {
                         .unwrap();
                     let mut out = [0u8; 32];
                     sender.export(b"context", &mut out).unwrap();
-                    (message, out)
+                    (enc, message, out)
                 });
                 // The message is sealed to neither key, so both refuse it.
                 assert_independent("HPKE recipient", keys.each_ref(), |key| {
@@ -660,10 +666,10 @@ fn hpke() {
                 });
             }
             assert_zeroed("HPKE export-only sender", || {
-                let (_, exporter) = Exporter::sender(kdf, keys[0].public_key(), b"info").unwrap();
+                let (enc, exporter) = Exporter::sender(kdf, keys[0].public_key(), b"info").unwrap();
                 let mut out = [0u8; 32];
                 exporter.export(b"context", &mut out).unwrap();
-                out
+                (enc, out)
             });
             assert_independent("HPKE export-only recipient", keys.each_ref(), |key| {
                 let exporter = Exporter::recipient(kdf, key, enc.as_ref(), b"info").unwrap();

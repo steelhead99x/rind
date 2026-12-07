@@ -1,5 +1,7 @@
-import Rind.X86_64.GcmInitAvx2
-import RindIsa.X86_64.GcmInitAvx512
+module
+public import Rind.X86_64.GcmInitAvx2
+public import RindIsa.X86_64.GcmInitAvx512
+@[expose] public section
 
 open VG VG.X86_64 rind.x86_64.asm rind.vale Polynomial rind.x86_64.gcm_init_avx2
 

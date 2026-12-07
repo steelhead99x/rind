@@ -1,6 +1,8 @@
-import Rind.X86_64.Ristretto255
-import Rind.X86_64.Ed25519Msm
-import Rind.X86_64.RistrettoRadix
+module
+public import Rind.X86_64.Ristretto255
+public import Rind.X86_64.Ed25519Msm
+public import Rind.X86_64.RistrettoRadix
+@[expose] public section
 open Aeneas Aeneas.Std Result rind.spec curve25519
 
 namespace rind.x86_64.RistrettoMul
@@ -331,9 +333,10 @@ theorem mul_s2n (h : Runs) (p : mid.edwards25519.Point) (s : mid.edwards25519.Sc
   rw [eq] at v
   simpa only [Slice.length, first63, ← v, zpow_natCast] using hr
 
-/-- The group element returned by the translated public multiplication entry point. -/
-theorem mul (h : Runs) (held : low.entry.Entry.assert_held = ok ())
-    (p : mid.ristretto255.Element) (s : mid.edwards25519.Scalar) (g : EdG)
+/-- `mid::edwards25519`'s constant-time multiplication of a point by a reduced
+scalar. -/
+theorem edwards_mul (h : Runs)
+    (p : mid.edwards25519.Point) (s : mid.edwards25519.Scalar) (g : EdG)
     (hp : Msm.Rep g p.val) (hs : wordsNat s.val < n25519)
     -- BEGIN mux
     (available : Option low.x86_64.cpu.HaveAvx2)
@@ -343,9 +346,8 @@ theorem mul (h : Runs) (held : low.entry.Entry.assert_held = ok ())
       low.x86_64.edwards25519_msm_avx2.edwards25519_mul (Array.repeat 16#usize 0#u64) ds p token
         ⦃ r => Msm.Rep (g ^ Radix16.value ds.val) r.val ⦄)
     -- END mux
-    : mid.ristretto255.Element.mul p s ⦃ r => Msm.Rep (g^wordsNat s.val) r.val ⦄ := by
-  unfold mid.ristretto255.Element.mul mid.edwards25519.Point.mul
-  simp only [held, bind_ok]
+    : mid.edwards25519.Point.mul p s ⦃ r => Msm.Rep (g^wordsNat s.val) r.val ⦄ := by
+  unfold mid.edwards25519.Point.mul
   -- BEGIN mux
   step with Radix16.recode s hs as ⟨ds,eq,bounds⟩
   unfold low.x86_64.adx_mux.edwards25519_mul_avx2
@@ -362,5 +364,28 @@ theorem mul (h : Runs) (held : low.entry.Entry.assert_held = ok ())
   -- END mux
   step with mul_s2n h p s g hp hs as ⟨r,hr⟩
   exact hr
+
+/-- The group element returned by the translated public multiplication entry point. -/
+theorem mul (h : Runs) (held : low.entry.Entry.assert_held = ok ())
+    (p : mid.ristretto255.Element) (s : mid.edwards25519.Scalar) (g : EdG)
+    (hp : Msm.Rep g p.val) (hs : wordsNat s.val < n25519)
+    -- BEGIN mux
+    (available : Option low.x86_64.cpu.HaveAvx2)
+    (check : low.x86_64.cpu.HaveAvx2.check_edwards25519 = ok available)
+    (avx : ∀ token, available = some token → ∀ ds : Array I8 64#usize,
+      (∀ j < 64, -8 ≤ ds.val[j]!.val ∧ ds.val[j]!.val ≤ 8) →
+      low.x86_64.edwards25519_msm_avx2.edwards25519_mul (Array.repeat 16#usize 0#u64) ds p token
+        ⦃ r => Msm.Rep (g ^ Radix16.value ds.val) r.val ⦄)
+    -- END mux
+    : mid.ristretto255.Element.mul p s ⦃ r => Msm.Rep (g^wordsNat s.val) r.val ⦄ := by
+  unfold mid.ristretto255.Element.mul
+  simp only [held, bind_ok]
+  apply WP.spec_bind (edwards_mul h p s g hp hs
+    -- BEGIN mux
+    available check avx
+    -- END mux
+    )
+  intro r hr
+  exact (WP.spec_ok r).mpr hr
 
 end rind.x86_64.RistrettoMul

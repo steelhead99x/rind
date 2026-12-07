@@ -1,5 +1,7 @@
-import Rind.X86_64.Hkdf
-import Rind.X86_64.AesCipher
+module
+public import Rind.X86_64.Hkdf
+public import Rind.X86_64.AesCipher
+@[expose] public section
 open Aeneas Aeneas.Std Result rind.vale rind.spec
 
 /-!

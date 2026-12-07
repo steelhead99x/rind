@@ -15,7 +15,6 @@ Found by [the portable backend's RSA verification](https://github.com/kixel-ai/r
 ## Required
 
 - [The portable backend's RSA verification is proven over the four-product mul_add](/quest/m4/verified/rsa-verify-portable-four-product.md) - the 64-bit proof this generalises, back in the build
-- [RSA SPKI and PKCS#8 key loading are proven](/quest/m4/verified/der-keys-and-ecdsa-signatures.md) - restores the portable RSA verify rows, which wait on its proof of `to_pkcs1_der`
 
 ## Related
 

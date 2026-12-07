@@ -1,4 +1,6 @@
-import RindIsa.X86_64.PolyHashAd
+module
+public import RindIsa.X86_64.PolyHashAd
+@[expose] public section
 
 /-!
 # ChaCha20-Poly1305's seal and open
@@ -25,8 +27,11 @@ order; each inlines `poly_hash_ad_internal` (`PolyHashAd.prog`) and names
 the parts of Poly1305's block step wherever each is one run of
 instructions: the add, `PolyHashAd.addAt` or `PolyHashAd.addTail`, and the
 multiply, `PolyHashAd.mul` or `polyMulx`, but those spread among ChaCha20's
-rounds; and each returns the tag in registers rather than through `data`, so it no longer
-saves `r9`. The seals drop `extra_in`, which rind never passes, and their
+rounds, and so too ChaCha20's column and diagonal rounds, `colSse` and
+`diagSse` on one block's rows or `colAvx2` and `diagAvx2` on two blocks'
+in a `ymm` register's lanes, but the rounds of the main loops and the AVX2
+512-byte tails, which interleave four register groups; and each returns the tag in registers rather than
+through `data`, so it no longer saves `r9`. The seals drop `extra_in`, which rind never passes, and their
 last partial block copies `xmm15` with `movdqa` rather than `movdqu`, the
 same move, as the SSE4.1 short paths load the ChaCha20 constant. The AVX2
 open's 256-byte tail raises a count of 0 blocks to hash in its rounds to the

@@ -1,5 +1,7 @@
-import Rind.X86_64.RsaVerify
-import Rind.X86_64.CtEqual
+module
+public import Rind.X86_64.RsaVerify
+public import Rind.X86_64.CtEqual
+@[expose] public section
 open Aeneas Aeneas.Std Result rind.spec rind.spec.rsa
 
 /-!

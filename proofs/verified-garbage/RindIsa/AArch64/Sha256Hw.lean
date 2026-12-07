@@ -1,4 +1,6 @@
-import RindIsa.AArch64
+module
+public import RindIsa.AArch64
+@[expose] public section
 
 /-!
 # aws-lc's SHA-256 block function for the SHA-2 instructions

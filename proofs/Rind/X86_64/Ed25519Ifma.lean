@@ -1,4 +1,6 @@
-import Rind.X86_64.Ed25519
+module
+public import Rind.X86_64.Ed25519
+@[expose] public section
 open Aeneas Aeneas.Std Result rind.spec
 
 /-!
@@ -151,7 +153,7 @@ theorem ed25519_generate_ifma (h : Runs) {t : Curve25519Ifma} (hi : CurveIfma (s
     (out : Slice U8) (hout : out.length = 32)
     (hfill : getrandom.fill (Array.repeat 32#usize 0#u8).to_slice = ok (r, out)) :
     high.signature.ed25519.KeyPair.generate ⦃ kp =>
-      match r with
+      match (generalizing := false) r with
       | .Ok _ => ∃ k, kp = core.result.Result.Ok k ∧ VgKeyPairOf k out.val
       | .Err _ => kp = core.result.Result.Err error.Error.RngFailed ⦄ :=
   ed25519_generate_of h VgSeedKey (from_seed_ifma_spec hi) (fun _ _ hk => hk.clone) r out hout hfill

@@ -12,7 +12,7 @@ So a routine's theorem is its artifact's, and rind's axiom restates the
 artifact's contract, which VG's generated Rust documents (`Contract:`).
 This checks the chain from rind's side, on the files at rind's pin of VG:
 
-- Each axiom in `proofs/Rind/<Arch>/Vg*.lean` names, in backticks, the routines
+- Each axiom in `proofs/Rind/<Arch>/Vg*.lean` and `AvxIfma*.lean` names, in backticks, the routines
   it covers, and VG's text for that architecture has each.
 - It names the contract VG's generated documentation gives each routine. Its
   links include a file naming that contract and the exact upstream declarations
@@ -62,9 +62,12 @@ UNCOVERED = {
             "vg_aes_gcm_seal_prepared_vaes_vpclmul_avx512",
             "vg_aes_gcm_open_prepared_vaes_vpclmul_avx512",
         ]
+    }
+    | {
+        "vg_aes_ctr_vaes": "rind's VAES AES-CTR is not proven yet; [its quest](/quest/m2/speed/vaes-aes-ctr-cbc.md) restates VG's",
     },
     "aarch64": {
-        "vg_rsa_public_precompute": "rind's aarch64 RSA is not proven yet; [its quest](/quest/m4/verified/rsa-aarch64-mont-import.md) restates VG's",
+        "vg_rsa_public_precompute": "rind's [aarch64 RSA proof](/quest/m4/verified/rsa-aarch64-end-to-end.md) is pending",
     },
 }
 
@@ -171,9 +174,12 @@ def vendored(arch):
 
 
 def axioms(arch):
-    """Each axiom of `Rind/<Arch>/Vg*.lean`: its name, file, and docstring."""
+    """Each axiom of `Rind/<Arch>/Vg*.lean` and `AvxIfma*.lean`, rind's
+    re-encodings of VG's routines, which cite VG's theorems as well: its name,
+    file, and docstring."""
     out = []
-    for path in sorted((ROOT / "proofs/Rind" / ARCHS[arch]).glob("Vg*.lean")):
+    d = ROOT / "proofs/Rind" / ARCHS[arch]
+    for path in sorted([*d.glob("Vg*.lean"), *d.glob("AvxIfma*.lean")]):
         text = path.read_text()
         found = [
             (m.group(2), path.name, m.group(1))
