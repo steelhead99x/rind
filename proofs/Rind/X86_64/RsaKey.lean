@@ -1503,11 +1503,11 @@ theorem public_exponent_spec (e : Slice U8) :
     exact ⟨fun _ => ⟨v, rfl, hv⟩, fun h => by scalar_tac⟩
 
 /-- `VerifyingKey::from_unsigned` loads the key its big-endian modulus and
-exponent encode, or refuses them when `KeyOk` fails or the exponent takes
-more than eight bytes. -/
+exponent encode, whose exponent is below `2^33`, or refuses them when `KeyOk`
+fails or the exponent takes more than eight bytes. -/
 theorem from_unsigned_spec (h : Runs) (hheld : low.entry.Entry.assert_held = ok ()) (n e : Slice U8) :
     high.rsa.VerifyingKey.from_unsigned n e ⦃ r => match r with
-      | .Ok key => KeyLoaded key (beNat n.val) (beNat e.val)
+      | .Ok key => KeyLoaded key (beNat n.val) (beNat e.val) ∧ beNat e.val < 2 ^ 33
       | .Err _ => ¬ (e.length ≤ 8 ∧ KeyOk (beNat n.val) (beNat e.val)) ⦄ := by
   unfold high.rsa.VerifyingKey.from_unsigned
   step with public_exponent_spec e as ⟨r2, hr2a, hr2b⟩
@@ -1516,9 +1516,9 @@ theorem from_unsigned_spec (h : Runs) (hheld : low.entry.Entry.assert_held = ok 
     simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
     step with rsa_public_key_new_spec h hheld n v as ⟨r3, hr3⟩
     split at hr3
-    · obtain ⟨hk, -⟩ := hr3
+    · obtain ⟨hk, -, hkok⟩ := hr3
       simp only [bind_ok, WP.spec_ok]
-      rw [← hv]; exact hk
+      rw [← hv]; exact ⟨hk, hkok.2.2.2.2.2⟩
     · simp only [bind_ok, core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
         core.convert.FromSame.from]
       simp only [bind_tc_ok, WP.spec_ok]
@@ -1535,7 +1535,7 @@ theorem from_unsigned_spec (h : Runs) (hheld : low.entry.Entry.assert_held = ok 
 component, and otherwise loads them as `from_unsigned` does. -/
 theorem from_components_spec (h : Runs) (hheld : low.entry.Entry.assert_held = ok ()) (n e : Slice U8) :
     high.rsa.VerifyingKey.from_components n e ⦃ r => match r with
-      | .Ok key => KeyLoaded key (beNat n.val) (beNat e.val)
+      | .Ok key => KeyLoaded key (beNat n.val) (beNat e.val) ∧ beNat e.val < 2 ^ 33
       | .Err _ => ¬ (n.val.head? ≠ some 0#u8 ∧ e.val.head? ≠ some 0#u8 ∧ KeyOk (beNat n.val) (beNat e.val)) ⦄ := by
   unfold high.rsa.VerifyingKey.from_components
   step with new_public_spec h

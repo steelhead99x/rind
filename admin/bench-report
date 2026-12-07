@@ -2308,9 +2308,11 @@ def measured_since(since, commit):
     )
 
 
-def proof_for(verified, library, row, host, any_os=False):
+def proof_for(verified, library, row, host, any_os=False, current=False):
     """The entry that verifies a library's code for an operation on a host,
-    or with `any_os`, on the same CPU under any OS."""
+    or with `any_os`, on the same CPU under any OS. A result's ✓ needs the
+    result measured at or after an entry's `since`; with `current`, as the
+    verified page asks of the code the host runs today, it does not."""
     cpuid = host.get("rind_cpu", {}).get("cpuid", {})
     # Reports from before the Coffee Lake U0 gate measured the old dispatch.
     cpuid = {"coffee_lake_u0": 0} | cpuid
@@ -2325,7 +2327,7 @@ def proof_for(verified, library, row, host, any_os=False):
         if not all(cpuid.get(f.removeprefix("!")) == (0 if f.startswith("!") else 1) for f in e.get("cpu", [])):
             continue
         # A result measured before the code the proof covers ran other code.
-        if "since" in e and not measured_since(e["since"], host.get("commit", "")):
+        if not current and "since" in e and not measured_since(e["since"], host.get("commit", "")):
             continue
         # A DIT-per-call row runs the same code as the row it repeats.
         if any(fnmatch.fnmatchcase(row.removeprefix(DIT_PER_CALL), p) for p in e["operations"]):
@@ -3244,9 +3246,9 @@ def site_data(hosts, tiers, verified, gaps):
         # Only rind runs a DIT-per-call row, and only where it applies.
         if row.startswith(DIT_PER_CALL) and (lib != "rind" or not applies(h, row)):
             return "untimed"
-        if entry := proof_for(verified, lib, row, h):
+        if entry := proof_for(verified, lib, row, h, current=True):
             return proof_index[id(entry)]
-        if entry := proof_for(verified, lib, row, h, any_os=True):
+        if entry := proof_for(verified, lib, row, h, any_os=True, current=True):
             return {"other_os": proof_index[id(entry)]}
         return "unproven" if lib in timed.get(row, {}) else "untimed"
 
