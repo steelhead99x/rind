@@ -771,13 +771,19 @@ fn point_format(params: Params<'_>) -> Result<Option<bool>, Refusal> {
 }
 
 /// The curve `params` name, if any: `Ok(None)` if none, and a refusal if it
-/// is one rind does not back.
-fn group(params: Params<'_>) -> Result<Option<Curve>, Refusal> {
+/// is one rind does not back. An import takes the name through a pointer too,
+/// as OpenSSL's `group_new_from_name` does; key generation's
+/// `ec_gen_set_params` takes only an inline string.
+fn group(params: Params<'_>, import: bool) -> Result<Option<Curve>, Refusal> {
     let Some(group) = params.find(c"group") else {
         return Ok(None);
     };
-    let name = group
-        .name_within(usize::MAX)
+    let name = if import {
+        group.name_within(usize::MAX)
+    } else {
+        group.utf8()
+    };
+    let name = name
         .ok_or_else(|| Refusal::Unsupported("the group must be a UTF-8 string".into()))?;
     match Curve::from_name(name) {
         Some(curve) => Ok(Some(curve)),
@@ -980,7 +986,7 @@ fn load(
     params: Params<'_>,
 ) -> Result<(Option<Curve>, Held), Loading> {
     check_encodings(params)?;
-    let curve = group(params)?.or(current);
+    let curve = group(params, true)?.or(current);
     if selection & SELECT_KEYPAIR == 0 {
         return Ok((curve, Held::Empty));
     }
@@ -1312,7 +1318,7 @@ unsafe extern "C" fn gen_set_params(genctx: *mut c_void, params: *const Param) -
         // OpenSSL's default provider, whose generated keys write their points
         // uncompressed, as rind's do.
         point_format(params).map_err(|refusal| refusal.failure())?;
-        if let Some(curve) = group(params).map_err(|refusal| refusal.failure())? {
+        if let Some(curve) = group(params, false).map_err(|refusal| refusal.failure())? {
             generation.curve = Some(curve);
         }
         if params

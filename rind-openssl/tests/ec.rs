@@ -728,6 +728,31 @@ fn an_unknown_group_fails_the_import_as_in_the_default_provider() {
     assert_eq!(key.provider(), "rind");
 }
 
+/// Key generation takes its group only as an inline string, as OpenSSL's
+/// `ec_gen_set_params` does: a pointer is refused under both providers.
+#[test]
+fn generation_refuses_a_pointer_form_group() {
+    let ctx = Context::ec();
+    for propq in [DEFAULT, RIND] {
+        unsafe {
+            let pctx = non_null(EVP_PKEY_CTX_new_from_name(
+                ctx.0,
+                c"EC".as_ptr(),
+                propq.as_ptr(),
+            ));
+            check(EVP_PKEY_keygen_init(pctx));
+            let mut name = c"P-256".as_ptr().cast_mut();
+            let params = [
+                OSSL_PARAM_construct_utf8_ptr(c"group".as_ptr(), &mut name, 0),
+                OSSL_PARAM_construct_end(),
+            ];
+            let ok = EVP_PKEY_CTX_set_params(pctx, params.as_ptr());
+            EVP_PKEY_CTX_free(pctx);
+            assert_ne!(ok, 1, "{propq:?}");
+        }
+    }
+}
+
 #[test]
 fn ecdh_agrees_with_the_default_provider() {
     let ctx = Context::ec();
