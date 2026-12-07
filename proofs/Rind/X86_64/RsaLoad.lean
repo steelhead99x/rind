@@ -13,16 +13,14 @@ accepts only DER's encoding of a two-prime `RSAPrivateKey` of nonnegative
 integers in a PKCS#8 container, v1 (RFC 5208's) or v2 (RFC 5958's
 `OneAsymmetricKey`) without its public-key field, naming `rsaEncryption`,
 `id-RSAES-OAEP`, or `id-ea-rsa` with `NULL` parameters, and
-otherwise, if it loads, the key those integers are, read big-endian at any
-length: a private key `RsaPrivateKey::new` loaded from them, which
-`rsa_private_key_new_spec` states, with them meeting RFC 8017's relations,
-and its public key the `(n, e)` it holds. Loading builds no encoding of the
-public key: `PublicKey::from_key` leaves its PKCS#1 encoding to its first
-use.
-
-`RsaPrivateKey::new` refuses components it cannot use, which
-`rsa_private_key_new_spec` does not characterise, so neither does this:
-which decoded keys load is left to it.
+otherwise refused exactly when those integers, read big-endian at any
+length, fail `PrivKeyOk`, which `rsa_private_key_new_spec` proves
+`RsaPrivateKey::new` accepts, and else the key they are: a private key `new`
+loaded from them, and its public key the `(n, e)` it holds. The integers'
+widths and the exponent's eight bytes, which `SigningKey::from_unsigned`
+checks first, refuse nothing `PrivKeyOk` accepts. Loading builds no encoding
+of the public key: `PublicKey::from_key` leaves its PKCS#1 encoding to its
+first use.
 -/
 
 namespace rind.x86_64
@@ -31,17 +29,17 @@ open PrivKey
 
 /-! ## Reading the integers -/
 
-/-- An OR of bytes is zero only if each is. -/
+/-- An OR of bytes is zero just when each is. -/
 theorem from_secret_bytes_loop0_spec (bytes : Slice U8) (iter : core.ops.range.Range Usize)
     (hend : iter.end.val ≤ bytes.length) (hstart : iter.start.val ≤ iter.end.val) (high : U8)
-    (hinv : high.val = 0 → ∀ j < iter.start.val, bytes.val[j]! = 0#u8) :
+    (hinv : high.val = 0 ↔ ∀ j < iter.start.val, bytes.val[j]! = 0#u8) :
     low.posint.PosInt.from_secret_bytes_loop0 iter bytes high ⦃ h =>
-      h.val = 0 → ∀ j < iter.end.val, bytes.val[j]! = 0#u8 ⦄ := by
+      h.val = 0 ↔ ∀ j < iter.end.val, bytes.val[j]! = 0#u8 ⦄ := by
   unfold low.posint.PosInt.from_secret_bytes_loop0
   apply loop.spec_decr_nat (fun x => x.1.end.val - x.1.start.val)
     (fun x : core.ops.range.Range Usize × U8 => x.1.end = iter.end ∧
       x.1.start.val ≤ iter.end.val ∧
-      (x.2.val = 0 → ∀ j < x.1.start.val, bytes.val[j]! = 0#u8))
+      (x.2.val = 0 ↔ ∀ j < x.1.start.val, bytes.val[j]! = 0#u8))
   · rintro ⟨it, h1⟩ ⟨he, hs, hv⟩
     simp only at he hs hv
     unfold low.posint.PosInt.from_secret_bytes_loop0.body
@@ -63,17 +61,21 @@ theorem from_secret_bytes_loop0_spec (bytes : Slice U8) (iter : core.ops.range.R
       step*
       have h1e : iter1.end.val = it.end.val := by rw [hend1]
       refine ⟨by rw [hend1, he], by omega, ?_, by omega⟩
-      intro h0 j hj
-      have hor : (h1 ||| i1).val = 0 := by rw [← high1_post]; exact h0
-      rw [UScalar.val_or] at hor
-      obtain ⟨h1z, hiz⟩ := Nat.or_eq_zero_iff.mp hor
-      rcases Nat.lt_or_ge j it.start.val with hj' | hj'
-      · exact hv h1z j hj'
-      · have hji : j = it.start.val := by omega
-        subst hji
-        have : bytes.val[it.start.val]! = i1 := by
-          rw [i1_post, getElem!_pos]
-        rw [this]; exact UScalar.eq_of_val_eq (by simpa using hiz)
+      have hbi : bytes.val[it.start.val]! = i1 := by
+        rw [i1_post, getElem!_pos]
+      rw [high1_post, UScalar.val_or, Nat.or_eq_zero_iff, hv]
+      constructor
+      · rintro ⟨h1z, hiz⟩ j hj
+        rcases Nat.lt_or_ge j it.start.val with hj' | hj'
+        · exact h1z j hj'
+        · have hji : j = it.start.val := by omega
+          subst hji
+          rw [hbi]; exact UScalar.eq_of_val_eq (by simpa using hiz)
+      · intro hall
+        refine ⟨fun j hj => hall j (by omega), ?_⟩
+        have := hall it.start.val (by omega)
+        rw [hbi] at this
+        rw [this]; rfl
   · exact ⟨rfl, hstart, hinv⟩
 
 /-- `from_secret_bytes`'s two filling loops are the same loop. -/
@@ -105,13 +107,27 @@ theorem fill_post {N : Usize} (r1 : low.posint.PosInt N) (b : List U8) (hv : wor
   refine ⟨by omega, hc, ?_⟩
   rw [← hv]; exact hc.symm
 
-/-- `from_secret_bytes` returns, and a value it reads is the number its
-big-endian bytes encode, in at most its `N` words, with none set above its
-width. Bytes past the words are refused unless they are all zero. -/
+/-- A nonzero byte `j` bytes into `l` puts its big-endian value at least at
+`256^(len - 1 - j)`. -/
+theorem beNat_ge_of_nonzero (l : List U8) (j : Nat) (hj : j < l.length) (h : l[j]! ≠ 0#u8) :
+    256 ^ (l.length - 1 - j) ≤ beNat l := by
+  have hsplit := beNat_append (l.take j) (l.drop j)
+  rw [List.take_append_drop] at hsplit
+  have hd := beNat_ge_of_head (l.drop j) (by simp; omega) (by
+    rw [List.drop_eq_getElem_cons hj, List.getElem!_cons_zero]; rwa [getElem!_pos l j hj] at h)
+  have hl : (l.drop j).length - 1 = l.length - 1 - j := by simp; omega
+  rw [hl] at hd
+  rw [hsplit]
+  exact le_trans hd (Nat.le_add_left _ _)
+
+/-- `from_secret_bytes` returns the number its big-endian bytes encode, in at
+most its `N` words, with none set above its width, or refuses a number of
+`2^(64·N)` or more. Bytes past the words are refused unless they are all
+zero. -/
 theorem from_secret_bytes_any_spec (N : Usize) (hN : 8 * N.val ≤ Usize.max) (bytes : Slice U8) :
     low.posint.PosInt.from_secret_bytes N bytes ⦃ r => match r with
       | .Ok p => p.used.val ≤ N.val ∧ Clean p ∧ wordsNat (lowWords p p.used) = beNat bytes.val
-      | .Err _ => True ⦄ := by
+      | .Err _ => 2 ^ (64 * N.val) ≤ beNat bytes.val ⦄ := by
   unfold low.posint.PosInt.from_secret_bytes low.posint.PosInt.zero
   have hbl : bytes.length = bytes.val.length := rfl
   step as ⟨i1, hi1⟩
@@ -126,7 +142,7 @@ theorem from_secret_bytes_any_spec (N : Usize) (hN : 8 * N.val ≤ Usize.max) (b
     split
     · rename_i hz
       have hz' : high.val = 0 := by simp at hz; rw [hz]; rfl
-      have hzero := hhigh hz'
+      have hzero := hhigh.mp hz'
       step as ⟨b1, hb1⟩
       have hb1v : b1.val = bytes.val.drop excess.val := by rw [hb1]
       have hb1l : b1.length = bytes.length - excess.val := by
@@ -149,7 +165,20 @@ theorem from_secret_bytes_any_spec (N : Usize) (hN : 8 * N.val ≤ Usize.max) (b
         rw [List.getElem_take, ← getElem!_pos bytes.val j (by omega)]; exact this
       rw [← hdrop]
       exact fill_post r1 b1.val hv _ (by simp [UScalar.ofNatCore_val_eq]) (by omega)
-    · simp [WP.spec_ok]
+    · rename_i hnz
+      simp only [WP.spec_ok]
+      have hv : ¬ high.val = 0 := by
+        intro h0; apply hnz
+        have : high = 0#u8 := UScalar.eq_of_val_eq (by simpa using h0)
+        simp [this]
+      have : ¬ ∀ j < excess.val, bytes.val[j]! = 0#u8 := fun h => hv (hhigh.mpr h)
+      push Not at this
+      obtain ⟨j, hj, hjz⟩ := this
+      have hlen : bytes.len.val = bytes.val.length := Slice.len_val bytes
+      calc 2 ^ (64 * N.val) = 256 ^ (8 * N.val) := by
+            rw [show (256 : Nat) = 2 ^ 8 by rfl, ← pow_mul]; ring_nf
+        _ ≤ 256 ^ (bytes.val.length - 1 - j) := Nat.pow_le_pow_right (by norm_num) (by omega)
+        _ ≤ beNat bytes.val := beNat_ge_of_nonzero _ j (by omega) hjz
   · rename_i hle
     have hle' : bytes.length ≤ i1.val := by
       have : ¬ (Slice.len bytes).val > i1.val := hle; simp at this; omega
@@ -167,7 +196,7 @@ theorem posint_from_bytes_any_spec (bytes : Slice U8) :
     low.posint.PosInt.from_bytes 128#usize bytes ⦃ r => match r with
       | .Ok p => p.used.val ≤ 128 ∧ Clean p ∧ wordsNat (lowWords p p.used) = beNat bytes.val ∧
           (p.used.val = 0 ∨ 2 ^ (64 * (p.used.val - 1)) ≤ beNat bytes.val)
-      | .Err _ => True ⦄ := by
+      | .Err _ => 2 ^ 8192 ≤ beNat bytes.val ⦄ := by
   by_cases hlen : beNat bytes.val < 2 ^ 8192
   · apply WP.spec_mono (posint_from_bytes_spec bytes hlen)
     rintro r ⟨p, rfl, hu, hz, hv, htop⟩
@@ -190,21 +219,26 @@ theorem posint_from_bytes_any_spec (bytes : Slice U8) :
 theorem secret_spec (N : Usize) (hN : 8 * N.val ≤ Usize.max) (x : Slice U8) (err : error.KeyFormatError) :
     high.rsa.SigningKey.from_unsigned.secret N x err ⦃ r => match r with
       | .Ok p => p.used.val ≤ N.val ∧ Clean p ∧ wordsNat (lowWords p p.used) = beNat x.val
-      | .Err _ => True ⦄ := by
+      | .Err _ => 2 ^ (64 * N.val) ≤ beNat x.val ⦄ := by
   unfold high.rsa.SigningKey.from_unsigned.secret
   step with from_secret_bytes_any_spec N hN x as ⟨r, hr⟩
   rcases r with p | _
   · simp only [WP.spec_ok]; exact hr
-  · simp [WP.spec_ok]
+  · simp only [WP.spec_ok]; exact hr
 
 /-- A private key's components as `Rind.Der.Keys` reads them: each slice's
 bytes. -/
 def privV (c : high.rsa.Components) : rind.der.RsaPrivV :=
   ⟨c.n.val, c.e.val, c.d.val, c.p.val, c.q.val, c.dp.val, c.dq.val, c.qi.val⟩
 
+/-- `RsaPrivateKey::new` accepts the big-endian integers `k` holds, as
+`PrivKeyOk` states. -/
+def PrivVOk (k : rind.der.RsaPrivV) : Prop :=
+  PrivKeyOk (beNat k.n) (beNat k.p) (beNat k.q) (beNat k.d) (beNat k.dp) (beNat k.dq) (beNat k.qi) (beNat k.e)
+
 /-- `key` is the private key whose big-endian integers `k` holds: it meets
-`PrivKeyInv`, which the private operation takes, holds them, and they meet
-RFC 8017's relations, `CrtRelations`. -/
+`PrivKeyInv`, which the private operation takes, and holds them, which
+`PrivKeyOk` accepts, so they meet RFC 8017's relations, `CrtRelations`. -/
 def PrivKeyIs (key : mid.rsa_priv.RsaPrivateKey) (k : rind.der.RsaPrivV) : Prop :=
   PrivKeyInv key ∧ wordsNat (lowWords key.public.nInt key.public.nInt.used) = beNat k.n ∧
     key.public.e.val = beNat k.e ∧
@@ -213,8 +247,7 @@ def PrivKeyIs (key : mid.rsa_priv.RsaPrivateKey) (k : rind.der.RsaPrivV) : Prop 
     wordsNat (lowWords key.dp key.dp.used) = beNat k.dp ∧
     wordsNat (lowWords key.dq key.dq.used) = beNat k.dq ∧
     wordsNat (lowWords key.iqmp key.p.used) = beNat k.qi ∧
-    CrtRelations (beNat k.n) (beNat k.p) (beNat k.q) (beNat k.d) (beNat k.dp) (beNat k.dq) (beNat k.qi)
-      (beNat k.e)
+    PrivVOk k
 
 theorem eight_mul_64 : 8 * (64#usize : Usize).val ≤ Usize.max := by
   scalar_tac
@@ -241,14 +274,16 @@ theorem residual_err {T : Type} (e : error.Error) (P : core.result.Result T erro
   rintro r rfl
   exact hP _
 
-/-- `SigningKey::from_unsigned` returns, and a key it loads is the one its
-big-endian components are. -/
+/-- `SigningKey::from_unsigned` refuses, without fault, exactly the components
+whose exponent takes more than eight bytes or whose big-endian integers
+`PrivKeyOk` does not accept, and otherwise loads the key they are, from an
+exponent of at most eight bytes. -/
 theorem signing_key_from_unsigned_spec (h : Runs) (hheld : low.entry.Entry.assert_held = ok ())
     (hifma : IfmaCheckReturns) (hfp16 : ∀ t, ∃ b, low.x86_64.cpu.HaveAvx512ForRsa.fp16 t = ok b)
     (c : high.rsa.Components) :
     high.rsa.SigningKey.from_unsigned c ⦃ r => match r with
-      | .Ok key => PrivKeyIs key (privV c)
-      | .Err _ => True ⦄ := by
+      | .Ok key => c.e.length ≤ 8 ∧ PrivKeyIs key (privV c)
+      | .Err _ => ¬ (c.e.length ≤ 8 ∧ PrivVOk (privV c)) ⦄ := by
   have hP : ∀ k, MontProducts k := by
     obtain ⟨-, -, ⟨t, ht⟩, -⟩ := h
     exact fun _ => mont_products t ht
@@ -256,56 +291,97 @@ theorem signing_key_from_unsigned_spec (h : Runs) (hheld : low.entry.Entry.asser
   step with posint_from_bytes_any_spec c.n as ⟨r, hr⟩
   rcases r with n | _
   swap
-  · simp [error.Error.Insts.CoreConvertFromKeyFormatError.from, WP.spec_ok]
+  · have hb : 2 ^ 8192 ≤ beNat c.n.val := hr
+    simp only [error.Error.Insts.CoreConvertFromKeyFormatError.from, bind_ok, WP.spec_ok]
+    rintro ⟨-, hok⟩
+    have := (PrivKeyOk.bounds hok).1
+    simp only [privV] at this
+    omega
   obtain ⟨hnu, -, hnv, -⟩ := hr
   step with public_exponent_spec c.e as ⟨r1, hr1a, hr1b⟩
   by_cases he : c.e.length ≤ 8
   swap
   · obtain ⟨err, rfl⟩ := hr1b (by omega)
     simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
-    exact residual_err _ _ (fun _ => trivial)
+    exact residual_err _ _ (by rintro _ ⟨h8, -⟩; exact he h8)
   obtain ⟨e, rfl, hev⟩ := hr1a he
   simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
   step with secret_spec 64#usize eight_mul_64 c.p _ as ⟨r2, hr2⟩
   rcases r2 with p | _
   swap
-  · simp only [bind_ok]
-    exact residual_kfe _ _ (fun _ => trivial)
+  · have hb : 2 ^ (64 * 64) ≤ beNat c.p.val := hr2
+    rw [show 64 * 64 = 4096 from rfl] at hb
+    simp only [bind_ok]
+    refine residual_kfe _ _ ?_
+    rintro _ ⟨-, hok⟩
+    have := (PrivKeyOk.bounds hok).2.1
+    simp only [privV] at this
+    omega
   obtain ⟨hpu, hpc, hpv⟩ := hr2
   simp only [bind_ok]
   step with secret_spec 64#usize eight_mul_64 c.q _ as ⟨r3, hr3⟩
   rcases r3 with q | _
   swap
-  · simp only [bind_ok]
-    exact residual_kfe _ _ (fun _ => trivial)
+  · have hb : 2 ^ (64 * 64) ≤ beNat c.q.val := hr3
+    rw [show 64 * 64 = 4096 from rfl] at hb
+    simp only [bind_ok]
+    refine residual_kfe _ _ ?_
+    rintro _ ⟨-, hok⟩
+    have := (PrivKeyOk.bounds hok).2.2.1
+    simp only [privV] at this
+    omega
   obtain ⟨hqu, hqc, hqv⟩ := hr3
   simp only [bind_ok]
   step with secret_spec 128#usize eight_mul_128 c.d _ as ⟨r4, hr4⟩
   rcases r4 with d | _
   swap
-  · simp only [bind_ok]
-    exact residual_kfe _ _ (fun _ => trivial)
+  · have hb : 2 ^ (64 * 128) ≤ beNat c.d.val := hr4
+    rw [show 64 * 128 = 8192 from rfl] at hb
+    simp only [bind_ok]
+    refine residual_kfe _ _ ?_
+    rintro _ ⟨-, hok⟩
+    have := (PrivKeyOk.bounds hok).2.2.2.1
+    simp only [privV] at this
+    omega
   obtain ⟨hdu, -, hdv⟩ := hr4
   simp only [bind_ok]
   step with secret_spec 64#usize eight_mul_64 c.dp _ as ⟨r5, hr5⟩
   rcases r5 with dp | _
   swap
-  · simp only [bind_ok]
-    exact residual_kfe _ _ (fun _ => trivial)
+  · have hb : 2 ^ (64 * 64) ≤ beNat c.dp.val := hr5
+    rw [show 64 * 64 = 4096 from rfl] at hb
+    simp only [bind_ok]
+    refine residual_kfe _ _ ?_
+    rintro _ ⟨-, hok⟩
+    have := (PrivKeyOk.bounds hok).2.2.2.2.1
+    simp only [privV] at this
+    omega
   obtain ⟨hdpu, hdpc, hdpv⟩ := hr5
   simp only [bind_ok]
   step with secret_spec 64#usize eight_mul_64 c.dq _ as ⟨r6, hr6⟩
   rcases r6 with dq | _
   swap
-  · simp only [bind_ok]
-    exact residual_kfe _ _ (fun _ => trivial)
+  · have hb : 2 ^ (64 * 64) ≤ beNat c.dq.val := hr6
+    rw [show 64 * 64 = 4096 from rfl] at hb
+    simp only [bind_ok]
+    refine residual_kfe _ _ ?_
+    rintro _ ⟨-, hok⟩
+    have := (PrivKeyOk.bounds hok).2.2.2.2.2.1
+    simp only [privV] at this
+    omega
   obtain ⟨hdqu, hdqc, hdqv⟩ := hr6
   simp only [bind_ok]
   step with secret_spec 64#usize eight_mul_64 c.qi _ as ⟨r7, hr7⟩
   rcases r7 with iqmp | _
   swap
-  · simp only [bind_ok]
-    exact residual_kfe _ _ (fun _ => trivial)
+  · have hb : 2 ^ (64 * 64) ≤ beNat c.qi.val := hr7
+    rw [show 64 * 64 = 4096 from rfl] at hb
+    simp only [bind_ok]
+    refine residual_kfe _ _ ?_
+    rintro _ ⟨-, hok⟩
+    have := (PrivKeyOk.bounds hok).2.2.2.2.2.2
+    simp only [privV] at this
+    omega
   obtain ⟨hiu, hic, hiv⟩ := hr7
   simp only [bind_ok]
   step with rsa_private_key_new_spec h hheld hifma hfp16 p q dp dq iqmp d n e hpu hqu hdpu hdqu hiu hdu hnu
@@ -313,23 +389,83 @@ theorem signing_key_from_unsigned_spec (h : Runs) (hheld : low.entry.Entry.asser
   rcases r8 with key | _
   swap
   · simp only [bind_ok]
-    exact residual_err _ _ (fun _ => trivial)
+    refine residual_err _ _ ?_
+    rintro _ ⟨-, hok⟩
+    exact hr8 (by rw [hnv, hpv, hqv, hdv, hdpv, hdqv, hiv, hev]; exact hok)
   simp only [bind_ok, WP.spec_ok]
   obtain ⟨hinv, hn, he', -, hp, hq, hd, hdp, hdq, hi, hcrt⟩ := hr8
   simp only [privV]
   rw [hpv, hqv, hdv, hdpv, hdqv, hiv, hnv, hev] at hcrt
-  refine ⟨hinv, hn.trans hnv, by rw [he', hev], hp.trans hpv, hq.trans hqv, hd.trans hdv, hdp.trans hdpv,
+  refine ⟨he, hinv, hn.trans hnv, by rw [he', hev], hp.trans hpv, hq.trans hqv, hd.trans hdv, hdp.trans hdpv,
     hdq.trans hdqv, hi.trans hiv, hcrt⟩
 
+open rind.der in
+/-- An `RSAPrivateKey`'s exponent is DER's minimal encoding of the number. -/
+theorem privateComponents_e {l : List U8} {k : RsaPrivV} (h : privateComponents l = some k) :
+    k.e = derUInt (beNat k.e) := by
+  unfold privateComponents at h
+  rcases hr : readRsaPriv l with _ | ⟨v, k'⟩ <;> rw [hr] at h <;> simp only at h
+  · simp at h
+  split_ifs at h with hc
+  simp only [Option.some.injEq] at h
+  subst h
+  obtain ⟨-, -, he, -⟩ := hc
+  unfold readRsaPriv whole at hr
+  rcases ht : readRsaPrivT l with _ | ⟨x, _ | ⟨y, ys⟩⟩ <;> rw [ht] at hr <;> simp at hr
+  subst hr
+  unfold readRsaPrivT at ht
+  rcases hb : readTlv 48#u8 l with _ | ⟨body, t⟩ <;> rw [hb] at ht <;> simp only at ht
+  · simp at ht
+  rcases hv : readEnum [0, 1] body with _ | ⟨v, r0⟩ <;> rw [hv] at ht <;> simp only at ht
+  · simp at ht
+  rcases h1 : readInt r0 with _ | ⟨n, r1⟩ <;> rw [h1] at ht <;> simp only at ht
+  · simp at ht
+  rcases h2 : readInt r1 with _ | ⟨e, r2⟩ <;> rw [h2] at ht <;> simp only at ht
+  · simp at ht
+  rcases h3 : readInt r2 with _ | ⟨d, r3⟩ <;> rw [h3] at ht <;> simp only at ht
+  · simp at ht
+  rcases h4 : readInt r3 with _ | ⟨p, r4⟩ <;> rw [h4] at ht <;> simp only at ht
+  · simp at ht
+  rcases h5 : readInt r4 with _ | ⟨q, r5⟩ <;> rw [h5] at ht <;> simp only at ht
+  · simp at ht
+  rcases h6 : readInt r5 with _ | ⟨dp, r6⟩ <;> rw [h6] at ht <;> simp only at ht
+  · simp at ht
+  rcases h7 : readInt r6 with _ | ⟨dq, r7⟩ <;> rw [h7] at ht <;> simp only at ht
+  · simp at ht
+  rcases h8 : readInt r7 with _ | ⟨qi, _ | ⟨z, zs⟩⟩ <;> rw [h8] at ht <;> simp at ht
+  obtain ⟨⟨rfl, rfl⟩, rfl, rfl⟩ := ht
+  obtain ⟨-, hm2⟩ := readInt_sound h2
+  simp only at he ⊢
+  exact derUInt_of_minimal hm2 he
+
+open rind.der in
+/-- A decoded key whose exponent is below `2^33` encodes it within
+`public_exponent`'s eight bytes. -/
+theorem pkcs8PrivateComponents_e_length {l : List U8} {k : RsaPrivV} (h : pkcs8PrivateComponents l = some k)
+    (he : beNat k.e < 2 ^ 33) : k.e.length ≤ 8 := by
+  unfold pkcs8PrivateComponents at h
+  rcases hp : decodePkcs8 [rsaEncryptionOid, rsaesOaepOid, eaRsaOid] (some .null) l with _ | o <;>
+    rw [hp] at h <;> simp only at h
+  · simp at h
+  split_ifs at h
+  have hk := privateComponents_e h
+  have hm : (beMin (beNat k.e)).length ≤ 5 := (beMin_length_le _ 5).mpr (lt_of_lt_of_le he (by norm_num))
+  have := derUInt_length (beNat k.e)
+  rw [← hk] at this
+  omega
+
 /-- `SigningKey::from_pkcs8_der`: refused unless its DER decodes, as
-`pkcs8PrivateComponents` states, and otherwise, if it loads, the key the
-decoded integers are. -/
+`pkcs8PrivateComponents` states, and otherwise refused, without fault,
+exactly when `PrivKeyOk` does not accept the decoded integers, and else the
+key they are. -/
 theorem signing_key_from_pkcs8_der_spec (h : Runs) (hheld : low.entry.Entry.assert_held = ok ())
     (hifma : IfmaCheckReturns) (hfp16 : ∀ t, ∃ b, low.x86_64.cpu.HaveAvx512ForRsa.fp16 t = ok b)
     (der : Slice U8) :
     high.rsa.SigningKey.from_pkcs8_der der ⦃ r => match rind.der.pkcs8PrivateComponents der.val with
       | none => ∃ e, r = .Err e
-      | some k => ∀ key, r = .Ok key → PrivKeyIs key k ⦄ := by
+      | some k => match r with
+        | .Ok key => PrivKeyIs key k
+        | .Err _ => ¬ PrivVOk k ⦄ := by
   unfold high.rsa.SigningKey.from_pkcs8_der
   step with new_secret_spec h
   unfold high.rsa.pkcs8_private_components
@@ -337,8 +473,11 @@ theorem signing_key_from_pkcs8_der_spec (h : Runs) (hheld : low.entry.Entry.asse
   rcases x with c | err
   · simp only [privateComponentsOfDer, bind_ok, core.result.Result.Insts.CoreOpsTry.branch, hx]
     apply WP.spec_mono (signing_key_from_unsigned_spec h hheld hifma hfp16 _)
-    rintro r hr key rfl
-    exact hr
+    rintro r hr
+    rcases r with key | err
+    · exact hr.2
+    · intro hok
+      exact hr ⟨pkcs8PrivateComponents_e_length hx hok.2.2.2.2.2.2.2.2.2.1, hok⟩
   · simp only [privateComponentsOfDer, bind_ok, core.result.Result.Insts.CoreOpsTry.branch, hx]
     simp only [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
       core.convert.FromSame.from, bind_tc_ok, WP.spec_ok]
@@ -367,17 +506,19 @@ theorem public_of_priv {key : mid.rsa_priv.RsaPrivateKey} {k : rind.der.RsaPrivV
     rwa [lowWords_length _ (by simpa using hk128)] at this
   · exact Or.inr htight
 
-/-- `KeyPair::from_pkcs8`: refused unless `der` is PKCS#8 DER of an RSA
-private key, as `pkcs8PrivateComponents` decodes it, and otherwise, if it
-loads, the private key its integers are, with its public key the `(n, e)` it
-holds. Loading writes no encoding of the public key. -/
+/-- `KeyPair::from_pkcs8`, in full: refused unless `der` is PKCS#8 DER of an
+RSA private key, as `pkcs8PrivateComponents` decodes it; otherwise refused,
+without fault, exactly when `PrivKeyOk` does not accept its integers; and
+else the private key they are, with its public key the `(n, e)` it holds.
+Loading writes no encoding of the public key. -/
 theorem rsa_key_pair_from_pkcs8_spec (h : Runs) (hheld : low.entry.Entry.assert_held = ok ())
     (hifma : IfmaCheckReturns) (hfp16 : ∀ t, ∃ b, low.x86_64.cpu.HaveAvx512ForRsa.fp16 t = ok b)
     (der : Slice U8) :
     high.signature.rsa.KeyPair.from_pkcs8 der ⦃ r => match rind.der.pkcs8PrivateComponents der.val with
       | none => ∃ e, r = .Err e
-      | some k => ∀ kp, r = .Ok kp →
-          PrivKeyIs kp.key k ∧ KeyLoaded kp.«public».key (beNat k.n) (beNat k.e) ⦄ := by
+      | some k => match r with
+        | .Ok kp => PrivKeyIs kp.key k ∧ KeyLoaded kp.«public».key (beNat k.n) (beNat k.e)
+        | .Err _ => ¬ PrivVOk k ⦄ := by
   unfold high.signature.rsa.KeyPair.from_pkcs8
   step with signing_key_from_pkcs8_der_spec h hheld hifma hfp16 der as ⟨r, hr⟩
   rcases hdec : rind.der.pkcs8PrivateComponents der.val with _ | k <;> simp only [hdec] at hr ⊢
@@ -389,14 +530,12 @@ theorem rsa_key_pair_from_pkcs8_spec (h : Runs) (hheld : low.entry.Entry.assert_
       step with new_public_spec h
       step with rsa_public_key_clone_spec key.public as ⟨pk, hpk⟩
       simp only [high.signature.rsa.PublicKey.from_key, bind_ok, WP.spec_ok]
-      rintro kp hkp
-      simp only [core.result.Result.Ok.injEq] at hkp
-      subst hkp
-      have hk := hr key rfl
+      have hk : PrivKeyIs key k := hr
       refine ⟨hk, ?_⟩
       show KeyLoaded pk _ _
       rw [hpk]
       exact public_of_priv hk
-    · simp [WP.spec_ok]
+    · simp only [WP.spec_ok]
+      exact hr
 
 end rind.x86_64

@@ -17,12 +17,6 @@
 # HACL*'s its C, so code copied from s2n-bignum or compiled from HACL* counts,
 # as ALGORITHMS.md's Sources table says.
 #
-# One entry is a maintainer's exception to that rule: rind's
-# `rsa2048-load-pkcs8` (maintainer, 2026-12-06, on steelhead99x/rind#438),
-# whose proof states the key every successful load returns but not which
-# decoded keys `RsaPrivateKey::new` refuses. Its proof text says so, and the
-# exception ends when der-keys-and-ecdsa-signatures proves those refusals.
-#
 # A `since` names a commit of this fork's main, which merges rather than
 # squashes; a port that squashes it must name the commit the change becomes
 # there, or `render` refuses the entry.
@@ -122,10 +116,7 @@
 # at or after its merge (`since`) earn it. Loading a public key from its
 # `SubjectPublicKeyInfo` earns it on every x86_64 CPU, its `R² mod n` rind's
 # Rust or, with BMI2 and ADX, verified-garbage's routine. Loading a key pair
-# from PKCS#8 earns it, by the maintainer's exception above, on x86_64 Linux
-# with BMI2 and ADX from #438's merge on, though `proofs/` proves
-# only that a key it loads is the one the DER holds, not which decoded keys
-# `RsaPrivateKey::new` refuses, as its entry says.
+# from PKCS#8 earns it on x86_64 Linux with BMI2 and ADX from #438's merge on.
 # A CPU with AVX-IFMA but not AVX-512 IFMA runs X25519 on verified-garbage's
 # routines re-encoded by `admin/avx-ifma`, whose bytes no proof covers, so of
 # those with AVX-IFMA only the ones that also run VG's AVX-512 IFMA routines,
@@ -188,7 +179,7 @@ arch = "x86_64"
 cpu = ["bmi2", "adx"]
 os = "linux"
 since = "878ee9bd82ebda624ee21bed6c63e80f1b122b9e"
-proof = "rind's Lean proof, through Aeneas and a hand model of the signature API's key pair, which Aeneas cannot translate, of its signature API's RSA key pair loading from PKCS#8 DER, whose decoding rind's Lean proof shows accepts only DER, the canonical encoding of the container it reads: it refuses what does not decode and, when it loads a key, loads the one the DER's integers are, meeting RFC 8017's CRT relations, with the public key (n, e); it does not state which decoded keys RsaPrivateKey::new refuses, so a refused key is not shown to be one rind must refuse. Composed with s2n-bignum's HOL Light proofs of bignum_kmul_16_32, bignum_kmul_32_64, bignum_ksqr_16_32, bignum_ksqr_32_64, bignum_emontredc_8n, bignum_optsub, bignum_cmp_lt, bignum_bitsize, bignum_eq, bignum_mul, bignum_montifier, bignum_montredc, bignum_negmodinv, and word_recip, of s2n-bignum's own object code, which rind transliterates; rind's HOL Light proof of aws-lc's bn_mul_mont_nohw and its Lean proofs of bn_mul4x_mont, bn_mulx4x_mont, bn_sqr8x_mont, and bn_sqrx8x_mont, of the object code rind's Linux build emits, on its extension of pyca/verified-garbage's x86_64 model; and pyca/verified-garbage's Lean proof of vg_rsa_public_precompute_adx against its model of its own machine code, which rind vendors"
+proof = "rind's Lean proof, through Aeneas and a hand model of the signature API's key pair, which Aeneas cannot translate, of its signature API's RSA key pair loading from PKCS#8 DER, whose decoding rind's Lean proof shows accepts only DER, the canonical encoding of the container it reads, refusing what does not decode, refusing a key it holds only when its modulus is under 2047 bits, either prime is even, p is not of 1017 to 4096 bits, q is over 4096 bits or d over 8192 bits, its exponent is not odd, from 3 to below 2^33, or its components fail RFC 8017's CRT relations, and otherwise loading that key, with the public key (n, e). Composed with s2n-bignum's HOL Light proofs of bignum_kmul_16_32, bignum_kmul_32_64, bignum_ksqr_16_32, bignum_ksqr_32_64, bignum_emontredc_8n, bignum_optsub, bignum_cmp_lt, bignum_bitsize, bignum_eq, bignum_mul, bignum_montifier, bignum_montredc, bignum_negmodinv, and word_recip, of s2n-bignum's own object code, which rind transliterates; rind's HOL Light proof of aws-lc's bn_mul_mont_nohw and its Lean proofs of bn_mul4x_mont, bn_mulx4x_mont, bn_sqr8x_mont, and bn_sqrx8x_mont, of the object code rind's Linux build emits, on its extension of pyca/verified-garbage's x86_64 model; and pyca/verified-garbage's Lean proof of vg_rsa_public_precompute_adx against its model of its own machine code, which rind vendors"
 link = "https://github.com/kixel-ai/rind/blob/main/proofs/Rind/X86_64/RsaLoad.lean"
 
 [[verified]]
