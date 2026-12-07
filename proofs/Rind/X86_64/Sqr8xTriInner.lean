@@ -1,4 +1,6 @@
-import Rind.X86_64.Sqr8xTriLoop
+module
+public import Rind.X86_64.Sqr8xTriLoop
+@[expose] public section
 
 /-! # bn_sqr8x_internal's triangle: a row pair's head and inner loop
 

@@ -1,13 +1,15 @@
+module
 -- Vendored from SymCrypt (https://github.com/microsoft/SymCrypt), `SymCRust/lean/Spec/NatBit.lean` at
 -- c2e575ace0ea4b6b7a4184c1f19b81d1d5b2b5be.
 -- Copyright (c) Microsoft Corporation. MIT License:
 -- https://github.com/microsoft/SymCrypt/blob/c2e575ace0ea4b6b7a4184c1f19b81d1d5b2b5be/LICENSE.txt
--- Changed: `Bool.cond_false` replaces the deprecated `cond_false`.
-import Mathlib.Data.Nat.Bits
-import Mathlib.Data.Nat.Bitwise
-import Init.Data.Int.Bitwise.Lemmas
-import Mathlib.Data.Int.Bitwise
-import Aeneas
+-- Changed: module header; `Bool.cond_false` replaces the deprecated `cond_false`.
+public import Mathlib.Data.Nat.Bits
+public import Mathlib.Data.Nat.Bitwise
+public import Init.Data.Int.Bitwise.Lemmas
+public import Mathlib.Data.Int.Bitwise
+public import Aeneas
+@[expose] public section
 
 /-!
 # Bit-reversal for NTT (FIPS 203 §4.3, FIPS 204)

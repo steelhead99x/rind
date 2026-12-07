@@ -1,4 +1,6 @@
-import Rind.HashSpec
+module
+public import Rind.HashSpec
+@[expose] public section
 open rind.spec
 
 /-!

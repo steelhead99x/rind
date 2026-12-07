@@ -2,6 +2,8 @@ module
 public import Rind.RistrettoSelect
 public import Aeneas
 public import Rind.Xmd.Model
+public import Rind.SumPasses
+public import Rind.FrostSort
 public import Rind.X86_64.Types
 public import Rind.X86_64.AesGcmModel
 public import Rind.X86_64.PointSelectModel
@@ -20,8 +22,7 @@ operations, and the eight-way ML-KEM sampler's `load`, `store`, and
 `store_low`, which this file models by hand, quoting their Rust. No proof
 assumes anything about them beyond what
 `Rind.X86_64.S2nBignum`, `Rind.X86_64.AwsLc`, `Rind.X86_64.ValeAesGcm`,
-`Rind.X86_64.VgRsa`, `Rind.X86_64.VgChaCha20`, `Rind.X86_64.VgAesModes`, and
-`Rind.X86_64.RsaMont`'s
+`Rind.X86_64.VgRsa`, `Rind.X86_64.VgChaCha20`, and `Rind.X86_64.RsaMont`'s
 `nohw_spec` state for s2n-bignum's, aws-lc's, Vale's, and
 pyca/verified-garbage's routines, what
 `Rind.X86_64.CtEqual` states for the constant-time compares, and what each theorem
@@ -65,6 +66,38 @@ def mid.hash_to_curve.expand_message_xmd {C : Type} (inst : mid.hash_to_curve.Xm
     let dst := bytes.map (@UScalar.mk UScalarTy.U8)
     if h : dst.length ≤ Usize.max then ok (.Ok (), Slice.from dst h) else fail .panic
 
+
+/-- `sum_passes`, through `Rind.SumPasses`'s quoted model of its loop, over the
+caller's iterator and the translated `SumPass` instance. -/
+def mid.sum_passes {S T2 P Sc T Sm : Type _} (SumPassInst : mid.SumPass S P Sc T Sm)
+    (iterInst : core.iter.traits.iterator.Iterator T2 (P × Sc)) (terms : T2) : Result Sm :=
+  rind.publicSum.Ops.sumPasses
+    { next := iterInst.next, term := SumPassInst.term, carry := SumPassInst.carry,
+      few := SumPassInst.few, pass := SumPassInst.pass } terms
+
+/-- Whether a commitment's bytes hold an identifier: `Bytes::as_ref` panics
+past the array, and `Commitments::split` short of the identifier's 32 bytes. -/
+def high.frost.Commitments.holdsIdentifier (c : high.frost.Commitments) : Bool :=
+  32 ≤ c.bytes.len.val ∧ c.bytes.len.val ≤ 98
+
+/-- A commitment's identifier's place in `Identifier`'s order: its suite, then
+the integer it encodes, little-endian on the edwards25519 suites. -/
+def high.frost.Commitments.identifierKey (c : high.frost.Commitments) : Nat :=
+  let bytes := (c.bytes.bytes.val.take 32).map (·.val)
+  match c.suite with
+  | .Ed25519Sha512 => rind.frostSort.littleEndian bytes
+  | .Ristretto255Sha512 => 2 ^ 256 + rind.frostSort.littleEndian bytes
+  | .P256Sha256 => 2 * 2 ^ 256 + rind.frostSort.littleEndian bytes.reverse
+
+/-- `frost::sorted`, through `Rind.FrostSort`'s quoted model. -/
+def high.frost.sorted (commitments : Slice high.frost.Commitments) :
+    Result (core.result.Result (alloc.vec.Vec high.frost.Commitments) error.Error) := do
+  let sorted ← rind.frostSort.sorted high.frost.Commitments.holdsIdentifier
+    high.frost.Commitments.identifierKey commitments.val
+  match sorted with
+  | some l =>
+    if h : l.length ≤ Usize.max then ok (.Ok (alloc.vec.Vec.from l h)) else fail .panic
+  | none => ok (.Err (error.Error.KeyRejected error.KeyFormatError.DuplicateIdentifier))
 
 /-! s2n-bignum's routines, transliterated to inline assembly. -/
 
@@ -232,23 +265,23 @@ opaque low.x86_64.vpaes_x86_64.VpaesDecKey.cbc_decrypt
 
 /-- aws-lc's AES-NI CTR32 routine on whole blocks; `Rind.X86_64.AesModesLow`
 restates its HOL Light theorem. -/
-opaque low.x86_64.aes_ctr.aws_lc_ctr32
+opaque low.x86_64.aes_ctr.hw_ctr32
   : low.x86_64.aes.HwKey → Std.Array Std.U8 16#usize → Slice (Std.Array Std.U8 16#usize) →
     Result (Slice (Std.Array Std.U8 16#usize))
 
-/-- The CPU check for pyca/verified-garbage's VAES AES-CTR and AES-CBC
-decryption on 256-bit vectors. -/
-opaque low.x86_64.cpu.HaveVaesForVgAes.check : Result (Option low.x86_64.cpu.HaveVaesForVgAes)
-
-/-- The CPU check for pyca/verified-garbage's AES-CBC decryption on 512-bit
-VAES vectors. -/
-opaque low.x86_64.cpu.HaveAvx512ForVgAes.check : Result (Option low.x86_64.cpu.HaveAvx512ForVgAes)
-
-/-- pyca/verified-garbage's VAES AES-CTR routine on whole blocks;
-`Rind.X86_64.VgAesModes` restates its contract. -/
+/-- pyca/verified-garbage's VAES CTR routine on whole blocks, run between the
+32-bit counter's wraps, which no proof covers yet: `Rind.X86_64.AesModesLow`
+proves CTR where the CPU check below finds no VAES. -/
 opaque low.x86_64.aes_ctr.vg_ctr32
-  : low.x86_64.aes.HwKey → Std.Array Std.U8 16#usize → Slice (Std.Array Std.U8 16#usize) →
-    low.x86_64.cpu.HaveVaesForVgAes → Result (Slice (Std.Array Std.U8 16#usize))
+  : low.x86_64.aes.HwKey → low.x86_64.cpu.HaveVaesForVgAesCtr → Std.Array Std.U8 16#usize →
+    Slice (Std.Array Std.U8 16#usize) → Result (Slice (Std.Array Std.U8 16#usize))
+
+/-- rind's VAES CBC decryption, which `Rind.X86_64.AesCbcVaesAsm` proves runs in
+constant time and no proof yet shows computes CBC: `Rind.X86_64.AesModesLow`
+proves CBC decryption where the CPU check below finds no VAES. -/
+opaque low.x86_64.aes_cbc.vaes_decrypt
+  : low.x86_64.aes.HwDecKey → low.x86_64.cpu.HaveVaesForAesCbc → Std.Array Std.U8 16#usize →
+    Slice (Std.Array Std.U8 16#usize) → Result (Slice (Std.Array Std.U8 16#usize))
 
 /-- aws-lc's AES-NI CBC routine, encrypting; `Rind.X86_64.AesModesLow` restates
 its HOL Light theorem. -/
@@ -258,15 +291,9 @@ opaque low.x86_64.aes_cbc.hw_encrypt
 
 /-- aws-lc's AES-NI CBC routine, decrypting; `Rind.X86_64.AesModesLow` restates
 its HOL Light theorem. -/
-opaque low.x86_64.aes_cbc.aws_lc_decrypt
+opaque low.x86_64.aes_cbc.hw_decrypt
   : low.x86_64.aes.HwDecKey → Std.Array Std.U8 16#usize → Slice (Std.Array Std.U8 16#usize) →
     Result (Slice (Std.Array Std.U8 16#usize))
-
-/-- pyca/verified-garbage's VAES AES-CBC decryption routines, behind one
-wrapper; `Rind.X86_64.VgAesModes` restates their contract. -/
-opaque low.x86_64.aes_cbc.vg_decrypt
-  : low.x86_64.aes.HwDecKey → Std.Array Std.U8 16#usize → Slice (Std.Array Std.U8 16#usize) →
-    low.x86_64.aes_cbc.Vg → Result (Slice (Std.Array Std.U8 16#usize))
 
 opaque low.x86_64.ghash_ssse3_x86_64.Ssse3Table.new
   : Std.Array Std.U8 16#usize → low.x86_64.cpu.HaveSsse3 → Result low.x86_64.ghash_ssse3_x86_64.Ssse3Table
@@ -679,6 +706,9 @@ opaque low.entry.Entry.new_public : Result low.entry.Entry
 /-- Whether an entry guard is held, which a debug build asserts. -/
 opaque low.entry.Entry.assert_held : Result Unit
 
+/-- Whether a secret entry guard is held, which a debug build asserts. -/
+opaque low.entry.Entry.assert_secret_held : Result Unit
+
 opaque low.x86_64.sha512.path : Result low.x86_64.sha512.Path
 
 opaque low.x86_64.cpu.HaveBmi2Adx.check
@@ -769,6 +799,12 @@ opaque low.x86_64.cpu.HaveAvx512ForAesGcm.Insts.CoreCloneClone.clone
 
 opaque low.x86_64.cpu.HaveVaesAvx2ForAesGcm.avx_movbe
   : low.x86_64.cpu.HaveVaesAvx2ForAesGcm → Result low.x86_64.cpu.HaveAvxMovbeForAesGcm
+
+opaque low.x86_64.cpu.HaveVaesForVgAesCtr.check
+  : Result (Option low.x86_64.cpu.HaveVaesForVgAesCtr)
+
+opaque low.x86_64.cpu.HaveVaesForAesCbc.check
+  : Result (Option low.x86_64.cpu.HaveVaesForAesCbc)
 
 opaque low.x86_64.cpu.HaveSsse3.check : Result (Option low.x86_64.cpu.HaveSsse3)
 
@@ -1124,6 +1160,24 @@ opaque mid.p521.PrivateKey.new_random
 opaque mid.p384.PrivateKey.new_random
   : Result (core.result.Result mid.p384.PrivateKey error.Error)
 
+/-! P-521's scalar drawn from the system's random source through a
+`dyn RandomSource`, which its protocols' theorems take as an input. -/
+
+opaque mid.p521.Scalar.random : Result (core.result.Result mid.p521.Scalar error.Error)
+
+/-! P-521's scalar multiplications, which stay opaque until the P-521 proofs
+cover them: by the generator through its comb table, by a point through
+s2n-bignum's `p521_jscalarmul`, and the public twin multiplication. -/
+
+opaque mid.p521.JacobianPoint.base_multiply : mid.p521.Scalar → Result mid.p521.JacobianPoint
+
+opaque mid.p521.JacobianPoint.multiply
+  : mid.p521.Scalar → mid.p521.AffinePoint → Result mid.p521.JacobianPoint
+
+opaque mid.p521.JacobianPoint.public_twin_multiply
+  : mid.p521.Scalar → mid.p521.Scalar → Slice (Array mid.p521.AffinePoint 8#usize) →
+    Result mid.p521.JacobianPoint
+
 opaque mid.p521.PrivateKey.public_key_uncompressed
   : mid.p521.PrivateKey → Result (Array Std.U8 133#usize)
 
@@ -1311,8 +1365,8 @@ behind wrappers that pass their tables themselves; without it,
 `low::generic::mlkem_poly`, a port of mlkem-native's portable C, and for
 12-bit unpacking and compression `low::generic::mlkem`'s Rust, whose
 unpacking `Rind/Aarch64/MlKemGeneric.lean` proves on aarch64; its
-reordering is a no-op, since that path keeps the natural order. No proof
-covers the path without AVX2. -/
+reordering is a no-op in natural order. `Rind.X86_64.MlKemPortable` proves
+the x86_64 fallback's reduction and Montgomery conversion wrappers. -/
 
 opaque low.x86_64.mlkem_ntt.mlkem_ntt
   : low.generic.mlkem.MlkemPoly → low.x86_64.mlkem.QData → Result low.generic.mlkem.MlkemPoly
@@ -1383,12 +1437,6 @@ opaque low.generic.mlkem_poly.mlkem_basemul_k3
 opaque low.generic.mlkem_poly.mlkem_basemul_k4
   : low.generic.mlkem.MlkemPoly → Array low.generic.mlkem.MlkemPoly 4#usize →
     Array low.generic.mlkem.MlkemPoly 4#usize → Array low.generic.mlkem.MlkemMulCache 4#usize → Result low.generic.mlkem.MlkemPoly
-
-opaque low.generic.mlkem_poly.mlkem_reduce
-  : low.generic.mlkem.MlkemPoly → Result low.generic.mlkem.MlkemPoly
-
-opaque low.generic.mlkem_poly.mlkem_tomont
-  : low.generic.mlkem.MlkemPoly → Result low.generic.mlkem.MlkemPoly
 
 opaque low.generic.mlkem_poly.mlkem_tobytes
   : Array Std.U8 384#usize → low.generic.mlkem.MlkemPoly → Result (Array Std.U8 384#usize)
@@ -1546,6 +1594,26 @@ abbrev mid.mldsa.Params.utilByteArrayInst {Self PK SK Sig T : Type _}
     (self : mid.mldsa.Params Self PK SK Sig) : mid.util.ByteArray T :=
   b.get self
 
+/-- Which of SLH-DSA's `Params` bounds on its two arrays is the one on `T`. -/
+class mid.slhdsa.Params.ByteArrayOf (Self PK SK T : Type _) where
+  /-- The bound on `T`. -/
+  get : mid.slhdsa.Params Self PK SK → mid.util.ByteArray T
+
+/-- The public key's bound. -/
+instance mid.slhdsa.Params.ByteArrayOf.publicKey {Self PK SK : Type _} :
+    mid.slhdsa.Params.ByteArrayOf Self PK SK PK := ⟨(·.utilByteArrayPublicKeyInst)⟩
+
+/-- The private key's bound. -/
+instance mid.slhdsa.Params.ByteArrayOf.secretKey {Self PK SK : Type _} :
+    mid.slhdsa.Params.ByteArrayOf Self PK SK SK := ⟨(·.utilByteArraySecretKeyInst)⟩
+
+/-- SLH-DSA's `Params` bound on the array of type `T`, resolved by type as
+ML-DSA's `mid.mldsa.Params.utilByteArrayInst` is. -/
+abbrev mid.slhdsa.Params.utilByteArrayInst {Self PK SK T : Type _}
+    [b : mid.slhdsa.Params.ByteArrayOf Self PK SK T]
+    (self : mid.slhdsa.Params Self PK SK) : mid.util.ByteArray T :=
+  b.get self
+
 opaque low.generic.mldsa_poly.mldsa_chknorm : Array I32 256#usize → U64 → Result U64
 
 opaque low.generic.mldsa_poly.mldsa_decompose_32 : Array I32 256#usize → Array I32 256#usize → Result (Array I32 256#usize × Array I32 256#usize)
@@ -1617,8 +1685,8 @@ opaque low.x86_64.curve25519_ifma.Curve25519Ifma.ed25519_verify
   : low.x86_64.curve25519_ifma.Curve25519Ifma → Array Std.U8 32#usize → Slice Std.U8 → Array Std.U8 64#usize → Result Bool
 
 /-- Whether the CPU runs the AVX-IFMA re-encoding of pyca/verified-garbage's
-X25519 and Ed25519 verification, and those routines, which the proofs here take
-as not running. -/
+X25519 and Ed25519 verification, and those routines, whose contracts
+`Rind.X86_64.AvxIfmaCurve25519` restates. -/
 opaque low.x86_64.curve25519_avx_ifma.Curve25519AvxIfma.check : Result (Option low.x86_64.curve25519_avx_ifma.Curve25519AvxIfma)
 
 opaque low.x86_64.curve25519_avx_ifma.Curve25519AvxIfma.x25519
@@ -1757,6 +1825,20 @@ def high.rsa.spki_components (der : Slice Std.U8) :
   let r ← rind.der.high.rsa.spki_components der
   ok (componentsOfDer r)
 
+/-- An RSA private key's components `Rind.Der` decoded, as this translation's
+result: the same slices. -/
+def privateComponentsOfDer :
+    core.result.Result rind.der.high.rsa.Components rind.der.error.Error →
+    core.result.Result high.rsa.Components error.Error
+  | .Ok c => .Ok ⟨c.n, c.e, c.d, c.p, c.q, c.dp, c.dq, c.qi⟩
+  | .Err e => .Err (errOfDer e)
+
+/-- `rsa::pkcs8_private_components`, `Rind.Der`'s. -/
+def high.rsa.pkcs8_private_components (der : Slice Std.U8) :
+    Result (core.result.Result high.rsa.Components error.Error) := do
+  let r ← rind.der.high.rsa.pkcs8_private_components der
+  ok (privateComponentsOfDer r)
+
 /-- `P256::oid`, `Rind.Der`'s `id_prime256v1`; its clone is the identity. -/
 def high.curve.P256.Insts.RindHighCurveCurveStaticPrivateKeyVerifyingKeyScalar.oid :
     Result high.asn1.ObjectId := do
@@ -1774,5 +1856,19 @@ opaque low.x86_64.p521_jmixadd.p521_jmixadd :
 
 opaque low.x86_64.p521_jmixadd_alt.p521_jmixadd_alt :
   Array Std.U64 27#usize → Array Std.U64 27#usize → Array Std.U64 18#usize → Result (Array Std.U64 27#usize)
+
+/-! SLH-DSA's multi-lane hashing: which kernel runs, the eight-way SHA-256
+entry point, and the multi-way SHAKE256 glue, whose function-pointer
+dispatch Aeneas cannot translate. No proof assumes anything about them yet. -/
+
+opaque low.generic.keccak4x.sha3_keccak8x_available : Result Bool
+
+opaque low.x86_64.sha256x8.sha256_finish_x8 :
+  Array Std.U32 8#usize → Slice (Slice Std.U8) → Array Std.U8 8#usize →
+    Result (Array (Array Std.U8 32#usize) 8#usize)
+
+opaque mid.sha3.shake256_xn {OUT : Std.Usize} {P : Std.Usize} :
+  Slice (Array (Slice Std.U8) P) → Slice (Array Std.U8 OUT) →
+    Result (Slice (Array Std.U8 OUT))
 
 end rind.x86_64

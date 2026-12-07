@@ -1,4 +1,6 @@
-import VerifiedGarbage.TCB.X86_64.Encode
+module
+public import VerifiedGarbage.TCB.X86_64.Encode
+@[expose] public section
 
 /-!
 # rind's extension of VG's x86_64 model

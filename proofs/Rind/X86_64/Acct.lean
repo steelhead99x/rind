@@ -1,4 +1,6 @@
-import Rind.X86_64.Asm
+module
+public import Rind.X86_64.Asm
+@[expose] public section
 
 /-!
 # Carry chains as linear arithmetic
@@ -110,6 +112,8 @@ macro "acct" : tactic => `(tactic| set_option exponentiation.threshold 4096 in (
 
 theorem bool_le (c : Bool) : c.toNat ≤ 1 := Bool.toNat_le c
 
+public meta section
+
 /-- The first subterm of `e`, innermost first, that `p` picks. -/
 partial def innermost (p : Expr → Option Expr) (e : Expr) : Option Expr :=
   let inner := match e with
@@ -161,6 +165,8 @@ elab "acct_name" : tactic => do
     n := n + 1
     if n > 10000 then throwError "acct_name: too many terms"
   evalTactic (← `(tactic| intros))
+
+end
 
 /-- Folds the block's sums, carries, and products into `acct`'s names. -/
 macro "acct_fold" : tactic => `(tactic|

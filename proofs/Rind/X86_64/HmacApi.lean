@@ -1,7 +1,9 @@
-import Rind.X86_64.Hmac
-import Rind.X86_64.VgHmac
-import Rind.X86_64.Sha512
-import Rind.X86_64.CtEqual
+module
+public import Rind.X86_64.Hmac
+public import Rind.X86_64.VgHmac
+public import Rind.X86_64.Sha512
+public import Rind.X86_64.CtEqual
+@[expose] public section
 open Aeneas Aeneas.Std Result rind.spec
 
 /-!

@@ -311,6 +311,40 @@ opaque high.asn1.pkix.SubjectPublicKeyInfo.Insts.CoreFmtDebug.fmt
   high.asn1.pkix.SubjectPublicKeyInfo → core.fmt.Formatter → Result
     ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
 
+/-- `RSAPrivateKey`'s `Type::encoded_len`. -/
+opaque high.asn1.pkix.RSAPrivateKey.Insts.RindHighAsn1Type.encoded_len
+  : high.asn1.pkix.RSAPrivateKey → Result Std.Usize
+
+/-- `RSAPrivateKey`'s `Type::encode_with_tag`. -/
+opaque high.asn1.pkix.RSAPrivateKey.Insts.RindHighAsn1Type.encode_with_tag
+  :
+  high.asn1.pkix.RSAPrivateKey → high.asn1.Encoder → high.asn1.Tag →
+    Result ((core.result.Result Std.Usize high.asn1.Error) × high.asn1.Encoder
+    × (high.asn1.Encoder → high.asn1.Encoder))
+
+/-- `RSAPrivateKey`'s derived `Debug`. -/
+opaque high.asn1.pkix.RSAPrivateKey.Insts.CoreFmtDebug.fmt
+  :
+  high.asn1.pkix.RSAPrivateKey → core.fmt.Formatter → Result
+    ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
+
+/-- `Version`'s `Type::encoded_len`. -/
+opaque high.asn1.pkix.Version.Insts.RindHighAsn1Type.encoded_len
+  : high.asn1.pkix.Version → Result Std.Usize
+
+/-- `Version`'s `Type::encode_with_tag`. -/
+opaque high.asn1.pkix.Version.Insts.RindHighAsn1Type.encode_with_tag
+  :
+  high.asn1.pkix.Version → high.asn1.Encoder → high.asn1.Tag →
+    Result ((core.result.Result Std.Usize high.asn1.Error) × high.asn1.Encoder
+    × (high.asn1.Encoder → high.asn1.Encoder))
+
+/-- `Version`'s derived `Debug`. -/
+opaque high.asn1.pkix.Version.Insts.CoreFmtDebug.fmt
+  :
+  high.asn1.pkix.Version → core.fmt.Formatter → Result
+    ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
+
 /-- `EcdsaSigValue`'s `Type::encoded_len`. -/
 opaque high.asn1.pkix.EcdsaSigValue.Insts.RindHighAsn1Type.encoded_len
   : high.asn1.pkix.EcdsaSigValue → Result Std.Usize

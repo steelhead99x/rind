@@ -1,7 +1,9 @@
-import Rind.Ristretto255
-import Proofs.Curve25519.Ristretto.SqrtRatio
-import Rind.X86_64.Field25519
-import Rind.Ed25519
+module
+public import Rind.Ristretto255
+public import Proofs.Curve25519.Ristretto.SqrtRatio
+public import Rind.X86_64.Field25519
+public import Rind.Ed25519
+@[expose] public section
 open Aeneas Aeneas.Std Result rind.spec
 
 namespace rind.x86_64
@@ -107,9 +109,9 @@ theorem ristretto255_from_bytes (h : Runs) (held : low.entry.Entry.assert_held =
   apply ristretto255_decode (fe := Fe25519.repr) (point := fun x y z t => pack (Fe25519.repr x) (Fe25519.repr y) (Fe25519.repr z) (Fe25519.repr t))
     _ held bytes
   exact {
-    zero := eq_limbArray _ (by decide +kernel)
-    one := eq_limbArray _ (by decide +kernel)
-    coeff := eq_limbArray _ (by decide +kernel)
+    zero := Fe25519.zero_eq
+    one := Fe25519.one_eq
+    coeff := Fe25519.d_eq
     read := read h
     add := add
     sub := sub
@@ -139,8 +141,8 @@ theorem ristretto255_to_bytes (h : Runs) (held : low.entry.Entry.assert_held = o
   let w := (z + y) * (z - y) * (x * y) ^ 2
   obtain ⟨r, hr, hroot⟩ := invsqrt h w
   have ha := rind.spec.ristretto255.encode_even P even z r hz hroot
-  have hi : mid.edwards25519.Fe.SQRT_M1 = Fe25519.repr curve25519.sqrtM1 := eq_limbArray _ (by decide +kernel)
-  have hd : mid.ristretto255.INVSQRT_A_MINUS_D = Fe25519.repr invsqrtAMinusD := eq_limbArray _ (by decide +kernel)
+  have hi : mid.edwards25519.Fe.SQRT_M1 = Fe25519.repr curve25519.sqrtM1 := Fe25519.sqrtM1_eq
+  have hd : mid.ristretto255.INVSQRT_A_MINUS_D = Fe25519.repr invsqrtAMinusD := Fe25519.invsqrtAMinusD_eq
   have selectSign (v a b : ZMod p) :
       mid.edwards25519.Fe.select (if v.IsNeg then 1#u64 else 0#u64) (Fe25519.repr a) (Fe25519.repr b) =
         ok (Fe25519.repr (if v.IsNeg then a else b)) := by
@@ -190,12 +192,12 @@ theorem ristretto255_map (h : Runs) (bytes : Std.Array U8 32#usize) :
     let P := Ristretto.mapRepField (decodeU (leNat bytes.val))
     mid.ristretto255.map bytes ⦃ pt => ∃ z : ZMod p, z ≠ 0 ∧
       pt = pack (Fe25519.repr (P.x * z)) (Fe25519.repr (P.y * z)) (Fe25519.repr z) (Fe25519.repr (P.x * P.y * z)) ⦄ := by
-  have i : mid.edwards25519.Fe.SQRT_M1 = Fe25519.repr curve25519.sqrtM1 := eq_limbArray _ (by decide +kernel)
-  have o : mid.edwards25519.Fe.ONE = Fe25519.repr 1 := eq_limbArray _ (by decide +kernel)
-  have d' : mid.edwards25519.Fe.D = Fe25519.repr d := eq_limbArray _ (by decide +kernel)
-  have u' : mid.ristretto255.ONE_MINUS_D_SQ = Fe25519.repr oneMinusDSq := eq_limbArray _ (by decide +kernel)
-  have v' : mid.ristretto255.D_MINUS_ONE_SQ = Fe25519.repr dMinusOneSq := eq_limbArray _ (by decide +kernel)
-  have w' : mid.ristretto255.SQRT_AD_MINUS_ONE = Fe25519.repr sqrtAdMinusOne := eq_limbArray _ (by decide +kernel)
+  have i : mid.edwards25519.Fe.SQRT_M1 = Fe25519.repr curve25519.sqrtM1 := Fe25519.sqrtM1_eq
+  have o : mid.edwards25519.Fe.ONE = Fe25519.repr 1 := Fe25519.one_eq
+  have d' : mid.edwards25519.Fe.D = Fe25519.repr d := Fe25519.d_eq
+  have u' : mid.ristretto255.ONE_MINUS_D_SQ = Fe25519.repr oneMinusDSq := Fe25519.oneMinusDSq_eq
+  have v' : mid.ristretto255.D_MINUS_ONE_SQ = Fe25519.repr dMinusOneSq := Fe25519.dMinusOneSq_eq
+  have w' : mid.ristretto255.SQRT_AD_MINUS_ONE = Fe25519.repr sqrtAdMinusOne := Fe25519.sqrtAdMinusOne_eq
   have hm := rind.spec.ristretto255.map_extended (decodeU (leNat bytes.val))
   dsimp only at hm
   obtain ⟨hn, hx, hy, ht⟩ := hm
@@ -329,7 +331,7 @@ theorem ristretto255_mul_base (h : Runs) (held : low.entry.Entry.assert_held = o
   have ey : y = Fe25519.repr P.y := by
     apply eq_limbArray
     simpa [yv, hey, List.slice, pairNat] using congrArg Prod.snd eq
-  have one : mid.edwards25519.Fe.ONE = Fe25519.repr 1 := eq_limbArray _ (by decide +kernel)
+  have one : mid.edwards25519.Fe.ONE = Fe25519.repr 1 := Fe25519.one_eq
   simp only [core.result.Result.unwrap, bind_ok, ex, ey, one, Fe25519.mul h, from_coordinates, WP.spec_ok]
   rfl
 

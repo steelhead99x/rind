@@ -1,4 +1,6 @@
-import RindIsa.AArch64
+module
+public import RindIsa.AArch64
+@[expose] public section
 
 /-! aws-lc's AArch64 NEON GHASH, as emitted by rind's Linux release build.
 `admin/prove lean` compares the instructions, relocations and masks with
@@ -13,7 +15,7 @@ def masksName := "MASKS"
 def masks : List (BitVec 32) :=
   [0xffffffff, 0x0000ffff, 0xffffffff, 0, 0x0000ffff, 0, 0, 0]
 
-private def vop (o : VOp) : Instr := .vg (.vop o)
+def vop (o : VOp) : Instr := .vg (.vop o)
 
 /-- One 64-bit carryless product assembled from eight byte-lane PMULLs. -/
 def product (d h x : VReg) : List Instr :=

@@ -1,4 +1,6 @@
-import Rind.X86_64.Asm
+module
+public import Rind.X86_64.Asm
+@[expose] public section
 
 open rind.x86_64.asm
 

@@ -1,6 +1,8 @@
-import Rind.X86_64.Sqr8xSpec
-import Rind.X86_64.Sqrx8xShift
-import Rind.X86_64.Sqrx8xRedLoop
+module
+public import Rind.X86_64.Sqr8xSpec
+public import Rind.X86_64.Sqrx8xShift
+public import Rind.X86_64.Sqrx8xRedLoop
+@[expose] public section
 
 /-! # bn_sqr8x_internal's shift-and-add blocks, run
 

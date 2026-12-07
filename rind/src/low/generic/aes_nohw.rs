@@ -1175,6 +1175,10 @@ impl Schedule {
         clippy::indexing_slicing,
         reason = "round < rounds <= 14 < 15 = keys.len()"
     )]
+    #[allow(
+        clippy::needless_range_loop,
+        reason = "Aeneas cannot translate the iterator it suggests"
+    )]
     fn encrypt_batch(&self, batch: &mut Batch) {
         add_round_key(batch, &self.keys[0]);
         for round in 1..self.rounds {

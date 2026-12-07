@@ -1,10 +1,12 @@
-import Rind.Ed25519
-import Rind.Edwards
-import Rind.Pratt
-import Rind.SpecTest.Ed25519
-import Mathlib.GroupTheory.OrderOfElement
-import Mathlib.Data.Int.GCD
-import Mathlib.Tactic.NormNum.LegendreSymbol
+module
+public import Rind.Ed25519
+public import Rind.Edwards
+public import Rind.Pratt
+public import Rind.SpecTest.Ed25519
+public import Mathlib.GroupTheory.OrderOfElement
+public import Mathlib.Data.Int.GCD
+public import Mathlib.Tactic.NormNum.LegendreSymbol
+@[expose] public section
 open Aeneas Aeneas.Std rind.spec rind.edwards
 
 /-!

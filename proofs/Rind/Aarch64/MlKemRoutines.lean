@@ -1,7 +1,9 @@
-import Rind.Aarch64.MlKemCoding
-import Rind.Aarch64.MlKemTables
-import Rind.S2nMlKem
-import Rind.MlKemPacking
+module
+public import Rind.Aarch64.MlKemCoding
+public import Rind.Aarch64.MlKemTables
+public import Rind.S2nMlKem
+public import Rind.MlKemPacking
+@[expose] public section
 open Aeneas Aeneas.Std Result rind.spec Spec Spec.MLKEM rind.spec.mlkem rind.spec.s2n
 
 /-!
@@ -29,9 +31,10 @@ siblings). The rejection sampler's 4096-byte table is the exception, too long
 a literal for Lean to elaborate: its wrapper stays opaque, and `admin/prove`
 checks the table's text is s2n-bignum's instead.
 
-ML-KEM-768, the set the ✓ covers, runs `mlkem_basemul_k3` alone of the base
-multiplications, and compresses to 10 and 4 bits alone, so the axioms leave
-out `_k2`, `_k4`, `_d5`, and `_d11`.
+ML-KEM-512 runs `mlkem_basemul_k2` and ML-KEM-1024 `mlkem_basemul_k4`, beside
+ML-KEM-768's `mlkem_basemul_k3`; ML-KEM-512 and ML-KEM-768 compress to 10 and 4
+bits, and ML-KEM-1024 to 11 and 5, the 5-bit routine with mlkem-native's table,
+which the wrapper passes and `admin/prove bytes` checks.
 
 The specs after them state what each routine computes in FIPS 203's terms,
 which `mid::mlkem`'s proof builds on: the NTTs, the mulcache, and the base
@@ -39,8 +42,9 @@ multiplication, over coefficients in FIPS 203's order, as aarch64 keeps them
 (`mlkem_ntt_spec`, `mlkem_intt_spec`, `mlkem_mulcache_compute_spec`,
 `basemul_spec`); reduction and Montgomery conversion (`mlkem_reduce_spec`,
 `mlkem_tomont_spec`); `ByteEncode_12` (`mlkem_tobytes_spec`); and
-`ByteEncode_d(Compress_d(f))` for the widths ML-KEM-768's ciphertext takes
-(`mlkem_compress_d10_spec`, `mlkem_compress_d4_spec`). The base
+`ByteEncode_d(Compress_d(f))` for the widths the ciphertexts take
+(`mlkem_compress_d4_spec`, `mlkem_compress_d5_spec`, `mlkem_compress_d10_spec`,
+`mlkem_compress_d11_spec`). The base
 multiplication and the inverse NTT scale by Montgomery's factor `2 ^ 16` in
 opposite directions, so each spec states its input or output times it.
 -/
@@ -103,6 +107,39 @@ axiom mlkem_basemul_k3_axiom (r : MlkemPoly)
         (coeff (a.val[0]!).val) (coeff (b.val[0]!).val) (coeff (a.val[1]!).val) (coeff (b.val[1]!).val)
         (coeff (a.val[2]!).val) (coeff (b.val[2]!).val) i [ZMOD 3329] ⦄
 
+/-- `MLKEM_BASEMUL_K2_SUBROUTINE_CORRECT`, which assumes the first factor's
+coefficients at most `2^12` in magnitude, for two polynomials laid out as
+`mlkem_basemul_k3_axiom`'s three are,
+https://github.com/awslabs/s2n-bignum/blob/ff331f43baabebaf6512620b2834db6b4739826a/arm/proofs/mlkem_basemul_k2.ml#L330 -/
+axiom mlkem_basemul_k2_axiom (r : MlkemPoly)
+    (a b : Std.Array MlkemPoly 2#usize) (bt : Std.Array MlkemMulCache 2#usize)
+    (ha : ∀ k < 2, ∀ i < 256, |((a.val[k]!).val[i]!).val| ≤ 4096) :
+    low.aarch64.mlkem_basemul_k2.mlkem_basemul_k2 r a b bt ⦃ r' => ∀ i < 128,
+      (r'.val[2 * i]!).val ≡ basemul2Even
+        (coeff (a.val[0]!).val) (coeff (b.val[0]!).val) (coeff (bt.val[0]!).val)
+        (coeff (a.val[1]!).val) (coeff (b.val[1]!).val) (coeff (bt.val[1]!).val) i [ZMOD 3329] ∧
+      (r'.val[2 * i + 1]!).val ≡ basemul2Odd
+        (coeff (a.val[0]!).val) (coeff (b.val[0]!).val) (coeff (a.val[1]!).val) (coeff (b.val[1]!).val)
+        i [ZMOD 3329] ⦄
+
+/-- `MLKEM_BASEMUL_K4_SUBROUTINE_CORRECT`, which assumes the first factor's
+coefficients at most `2^12` in magnitude, for four polynomials laid out as
+`mlkem_basemul_k3_axiom`'s three are,
+https://github.com/awslabs/s2n-bignum/blob/ff331f43baabebaf6512620b2834db6b4739826a/arm/proofs/mlkem_basemul_k4.ml#L475 -/
+axiom mlkem_basemul_k4_axiom (r : MlkemPoly)
+    (a b : Std.Array MlkemPoly 4#usize) (bt : Std.Array MlkemMulCache 4#usize)
+    (ha : ∀ k < 4, ∀ i < 256, |((a.val[k]!).val[i]!).val| ≤ 4096) :
+    low.aarch64.mlkem_basemul_k4.mlkem_basemul_k4 r a b bt ⦃ r' => ∀ i < 128,
+      (r'.val[2 * i]!).val ≡ basemul4Even
+        (coeff (a.val[0]!).val) (coeff (b.val[0]!).val) (coeff (bt.val[0]!).val)
+        (coeff (a.val[1]!).val) (coeff (b.val[1]!).val) (coeff (bt.val[1]!).val)
+        (coeff (a.val[2]!).val) (coeff (b.val[2]!).val) (coeff (bt.val[2]!).val)
+        (coeff (a.val[3]!).val) (coeff (b.val[3]!).val) (coeff (bt.val[3]!).val) i [ZMOD 3329] ∧
+      (r'.val[2 * i + 1]!).val ≡ basemul4Odd
+        (coeff (a.val[0]!).val) (coeff (b.val[0]!).val) (coeff (a.val[1]!).val) (coeff (b.val[1]!).val)
+        (coeff (a.val[2]!).val) (coeff (b.val[2]!).val) (coeff (a.val[3]!).val) (coeff (b.val[3]!).val)
+        i [ZMOD 3329] ⦄
+
 /-- `MLKEM_REDUCE_SUBROUTINE_CORRECT`, whose `rem` is the remainder in
 `[0, 3329)`, as Lean's `%` on integers is,
 https://github.com/awslabs/s2n-bignum/blob/ff331f43baabebaf6512620b2834db6b4739826a/arm/proofs/mlkem_reduce.ml#L181 -/
@@ -148,12 +185,27 @@ axiom mlkem_compress_d4_axiom (r : Std.Array U8 128#usize) (a : MlkemPoly)
     low.aarch64.mlkem.mlkem_compress_d4 r a ⦃ r' =>
       leNat r'.val = numOfWords 4 ((words a.val).map (compressD 4)) ⦄
 
+/-- `MLKEM_POLY_COMPRESS_D5_SUBROUTINE_CORRECT`, of the routine with
+mlkem-native's `mlkem_compress_d5_table`, which the wrapper passes,
+https://github.com/pq-code-package/mlkem-native/blob/4d69d6b0358e678e3a694ea1bb8404a41770f68e/proofs/hol_light/aarch64/proofs/mlkem_poly_compress_d5_aarch64_asm.ml#L407 -/
+axiom mlkem_compress_d5_axiom (r : Std.Array U8 160#usize) (a : MlkemPoly)
+    (ha : ∀ i < 256, 0 ≤ (a.val[i]!).val ∧ (a.val[i]!).val ≤ 3328) :
+    low.aarch64.mlkem.mlkem_compress_d5 r a ⦃ r' =>
+      leNat r'.val = numOfWords 5 ((words a.val).map (compressD 5)) ⦄
+
 /-- `MLKEM_POLY_COMPRESS_D10_SUBROUTINE_CORRECT`,
 https://github.com/pq-code-package/mlkem-native/blob/4d69d6b0358e678e3a694ea1bb8404a41770f68e/proofs/hol_light/aarch64/proofs/mlkem_poly_compress_d10_aarch64_asm.ml#L765 -/
 axiom mlkem_compress_d10_axiom (r : Std.Array U8 320#usize) (a : MlkemPoly)
     (ha : ∀ i < 256, 0 ≤ (a.val[i]!).val ∧ (a.val[i]!).val ≤ 3328) :
     low.aarch64.mlkem.mlkem_compress_d10 r a ⦃ r' =>
       leNat r'.val = numOfWords 10 ((words a.val).map (compressD 10)) ⦄
+
+/-- `MLKEM_POLY_COMPRESS_D11_SUBROUTINE_CORRECT`,
+https://github.com/pq-code-package/mlkem-native/blob/4d69d6b0358e678e3a694ea1bb8404a41770f68e/proofs/hol_light/aarch64/proofs/mlkem_poly_compress_d11_aarch64_asm.ml#L843 -/
+axiom mlkem_compress_d11_axiom (r : Std.Array U8 352#usize) (a : MlkemPoly)
+    (ha : ∀ i < 256, 0 ≤ (a.val[i]!).val ∧ (a.val[i]!).val ≤ 3328) :
+    low.aarch64.mlkem.mlkem_compress_d11 r a ⦃ r' =>
+      leNat r'.val = numOfWords 11 ((words a.val).map (compressD 11)) ⦄
 
 /-! ## rind's tables are s2n-bignum's -/
 
@@ -332,6 +384,28 @@ theorem mlkem_compress_d4_spec (r : Std.Array U8 128#usize) (a : MlkemPoly) (F :
   apply WP.spec_mono (mlkem_compress_d4_axiom r a fun i hi => ⟨(h i hi).1, (h i hi).2.1⟩)
   intro r' hr'
   exact byteEncode_compress_of_words 4 (by omega) F _ (compress_words 4 a F h) _
+    (fun k _ => bits_of_leNat _ r'.val r'.property _ hr' k)
+
+/-- `mlkem_compress_d5` is FIPS 203's `ByteEncode_5(Compress_5(F))`, of
+coefficients in `[0, q)`. -/
+theorem mlkem_compress_d5_spec (r : Std.Array U8 160#usize) (a : MlkemPoly) (F : Polynomial)
+    (h : Holds 0 3328 256 a.val F) :
+    low.aarch64.mlkem.mlkem_compress_d5 r a ⦃ r' =>
+      toVec (32 * 5) r'.val r'.property = ByteEncode 5 (Polynomial.Compress 5 F) ⦄ := by
+  apply WP.spec_mono (mlkem_compress_d5_axiom r a fun i hi => ⟨(h i hi).1, (h i hi).2.1⟩)
+  intro r' hr'
+  exact byteEncode_compress_of_words 5 (by omega) F _ (compress_words 5 a F h) _
+    (fun k _ => bits_of_leNat _ r'.val r'.property _ hr' k)
+
+/-- `mlkem_compress_d11` is FIPS 203's `ByteEncode_11(Compress_11(F))`, of
+coefficients in `[0, q)`. -/
+theorem mlkem_compress_d11_spec (r : Std.Array U8 352#usize) (a : MlkemPoly) (F : Polynomial)
+    (h : Holds 0 3328 256 a.val F) :
+    low.aarch64.mlkem.mlkem_compress_d11 r a ⦃ r' =>
+      toVec (32 * 11) r'.val r'.property = ByteEncode 11 (Polynomial.Compress 11 F) ⦄ := by
+  apply WP.spec_mono (mlkem_compress_d11_axiom r a fun i hi => ⟨(h i hi).1, (h i hi).2.1⟩)
+  intro r' hr'
+  exact byteEncode_compress_of_words 11 (by omega) F _ (compress_words 11 a F h) _
     (fun k _ => bits_of_leNat _ r'.val r'.property _ hr' k)
 
 end MlKemRoutines

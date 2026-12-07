@@ -1,4 +1,6 @@
-import Rind.Armv7.Poly1305State
+module
+public import Rind.Armv7.Poly1305State
+@[expose] public section
 
 open Aeneas Aeneas.Std Result
 namespace rind.armv7.poly1305

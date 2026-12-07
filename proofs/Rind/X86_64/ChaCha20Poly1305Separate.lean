@@ -1,4 +1,6 @@
-import Rind.X86_64.ChaCha20Cipher
+module
+public import Rind.X86_64.ChaCha20Cipher
+@[expose] public section
 open Aeneas Aeneas.Std Result rind.spec
 
 set_option maxHeartbeats 2000000

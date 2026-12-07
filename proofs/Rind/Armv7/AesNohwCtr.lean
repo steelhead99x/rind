@@ -1,6 +1,8 @@
-import Rind.Armv7.AesNohwKey
-import Rind.GcmSpec
-import Rind.AesModesBytes
+module
+public import Rind.Armv7.AesNohwKey
+public import Rind.GcmSpec
+public import Rind.AesModesBytes
+@[expose] public section
 open Aeneas Aeneas.Std Result rind.vale rind.simd
 
 /-!

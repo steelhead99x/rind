@@ -1,6 +1,8 @@
-import RindIsa.X86_64.Mulx4x
-import Rind.X86_64.Mulx4xModel
-import Rind.X86_64.Mul4xRun
+module
+public import RindIsa.X86_64.Mulx4x
+public import Rind.X86_64.Mulx4xModel
+public import Rind.X86_64.Mul4xRun
+@[expose] public section
 
 /-! # bn_mulx4x_mont's blocks, run
 
@@ -52,15 +54,17 @@ set_option hygiene false in
 /-- Discharges the side conditions of a block's run. -/
 macro "mulx_disch" : tactic => `(tactic| no_recover first
   | decide
+  | word_apart
   | (try simp only [rd_setReg, wr_setReg, rd_arithFlags, wr_arithFlags, rd_setFlags, wr_setFlags, rd_setMem,
         wr_setMem]) <;>
      first
-      | (refine inR (List.mem_append_right _ rF) ?_; simp only; bv_omega)
-      | (refine inR rF ?_; simp only; bv_omega)
-      | (refine inR rA ?_; simp only; bv_omega)
-      | (refine inR rB ?_; simp only; bv_omega)
-      | (refine inR rN ?_; simp only; bv_omega)
-      | (unfold Apart; constructor <;> bv_omega)
+      | word_region
+      | (refine inR (List.mem_append_right _ rF) ?_; simp only; clear_state; bv_omega)
+      | (refine inR rF ?_; simp only; clear_state; bv_omega)
+      | (refine inR rA ?_; simp only; clear_state; bv_omega)
+      | (refine inR rB ?_; simp only; clear_state; bv_omega)
+      | (refine inR rN ?_; simp only; clear_state; bv_omega)
+      | (unfold Apart; clear_state; constructor <;> bv_omega)
       | omega)
 
 /-- The lemmas that run a block of this routine. -/
@@ -75,7 +79,7 @@ macro_rules
       BitVec.xor_self, BitVec.zero_add, BitVec.sub_self, BitVec.add_sub_cancel, BitVec.reduceSub, ↓ofInt_mul_toInt,
       VG.X86_64.State.setReg32, setWidth_zero32, Nat.reduceAdd, Nat.reduceSub, Nat.reduceDiv, Nat.reducePow,
       Nat.add_zero, ofNat_zero, BitVec.add_zero, add_zero', zero_add', signExtend_zero, signExtend_zero',
-      readW_writeW_eq, readW_writeW_sep, gpr_setReg, mem_setReg, rd_setReg, wr_setReg, cf_setReg, of_setReg,
+      readW_writeW_self, readW_writeW_sep, gpr_setReg, mem_setReg, rd_setReg, wr_setReg, cf_setReg, of_setReg,
       gpr_arithFlags, mem_arithFlags, rd_arithFlags, wr_arithFlags, cf_arithFlags, of_arithFlags, gpr_setFlags,
       mem_setFlags, rd_setFlags, wr_setFlags, cf_setFlags, of_setFlags, gpr_setMem, mem_setMem, rd_setMem, wr_setMem,
       cf_setMem, of_setMem, reduceCtorEq, ↓reduceIte, List.map_nil, List.map_cons, List.append_nil, List.nil_append,

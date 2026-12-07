@@ -14,9 +14,12 @@
 //! `aes_hw_cbc_encrypt.ml` prove CTR and CBC on the same model, in place as
 //! rind calls them: CTR XORs each block with the cipher of its counter block,
 //! and CBC encrypts or decrypts the blocks as SP 800-38A chains them, leaving
-//! the last ciphertext block as the next IV. No proof covers their constant
-//! time yet; rind tests them against the portable code, Wycheproof, and
-//! aws-lc-rs.
+//! the last ciphertext block as the next IV. Each file's `_SAFE` theorems
+//! prove that the routine's branches and memory accesses are a function of
+//! its addresses, key length, block count, and CBC's direction, and stay
+//! inside its buffers, key schedule, IV, stack arguments, and frame, or, for
+//! the key setup, the code's round constants. rind also tests the
+//! routines against the portable code, Wycheproof, and aws-lc-rs.
 
 use super::cpu::HaveCryptoExt;
 use crate::low;

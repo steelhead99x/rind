@@ -263,7 +263,7 @@ impl OpenMlsCrypto for RustCrypto {
             return Err(CryptoError::HpkeDecryptionError);
         }
         let open = || {
-            let sk_r = hpke::PrivateKey::from_scalar(kem, sk_r)?;
+            let sk_r = hpke::PrivateKey::from_bytes(kem, sk_r)?;
             let mut recipient =
                 hpke::Recipient::new(suite, &sk_r, input.kem_output.as_slice(), info)?;
             let mut plaintext = input.ciphertext.as_slice().to_vec();
@@ -311,8 +311,8 @@ impl OpenMlsCrypto for RustCrypto {
         if hybrid_enc(&config, enc) {
             return Err(CryptoError::ReceiverSetupError);
         }
-        let sk_r = hpke::PrivateKey::from_scalar(kem, sk_r)
-            .map_err(|_| CryptoError::ReceiverSetupError)?;
+        let sk_r =
+            hpke::PrivateKey::from_bytes(kem, sk_r).map_err(|_| CryptoError::ReceiverSetupError)?;
         let mut secret = exporter_buffer(&config, exporter_length)?;
         match suite {
             Some(suite) => hpke::Recipient::new(suite, &sk_r, enc, info)
@@ -336,7 +336,7 @@ impl OpenMlsCrypto for RustCrypto {
         let key =
             hpke::PrivateKey::derive(kem, ikm).map_err(|_| CryptoError::CryptoLibraryError)?;
         Ok(HpkeKeyPair {
-            private: key.to_scalar().as_ref().into(),
+            private: key.to_bytes().as_ref().into(),
             public: key.public_key().as_ref().to_vec(),
         })
     }

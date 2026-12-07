@@ -1,5 +1,7 @@
-import Rind.Aarch64.S2nBignum
-import Rind.KeccakStates
+module
+public import Rind.Aarch64.S2nBignum
+public import Rind.KeccakStates
+@[expose] public section
 open Aeneas Aeneas.Std Result rind.spec
 
 /-!

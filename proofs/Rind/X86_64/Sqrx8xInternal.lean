@@ -1,6 +1,8 @@
-import Rind.X86_64.Sqrx8xSquare
-import Rind.X86_64.Sqrx8xRed
-import Rind.X86_64.Sqrx8xMontProof
+module
+public import Rind.X86_64.Sqrx8xSquare
+public import Rind.X86_64.Sqrx8xRed
+public import Rind.X86_64.Sqrx8xMontProof
+@[expose] public section
 
 /-!
 # rind's `bn_sqrx8x_internal` and `bn_sqrx8x_mont`, proven

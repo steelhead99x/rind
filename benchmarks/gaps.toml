@@ -62,8 +62,17 @@ reason = "Measured before [kixel-ai/rind#1139](https://github.com/kixel-ai/rind/
 
 [[gap]]
 operations = ["aes*-gcm*/16KB"]
-on = ["desktop"]
-reason = "Decided in [kixel-ai/rind#1181](https://github.com/kixel-ai/rind/pull/1181#issuecomment-7255554277). The report gap compares public APIs. Under rind's glue at 16 KB, verified-garbage's 256-bit kernel took 0.93 to 0.96 of BoringSSL's seal time and 0.95 to 0.97 of its open time on Arrow Lake P-cores, and 1.00 to 1.04 and 1.02 to 1.05 on E-cores. The shared-host trial found no consistent E-core gain from 10 KB. Alder Lake, Raptor Lake, Meteor Lake, and Lunar Lake were unmeasured. rind keeps BoringSSL's VAES-AVX2 kernel on Intel CPUs with VAES and VPCLMULQDQ but no AVX-512. The E-core public API gap against aws-lc-rs remains open. At 16 KB, rind took 1.23 to 1.36 times aws-lc-rs's time in [kixel-ai/rind#1413](https://github.com/kixel-ai/rind/pull/1413). The kernel study tracked in [kixel-ai/rind#1469](https://github.com/kixel-ai/rind/issues/1469) is complete. It kept BoringSSL because switching to aws-lc's kernel would lose the P-core gains. [kixel-ai/rind#1520](https://github.com/kixel-ai/rind/pull/1520)"
+on = ["desktop P-cores"]
+reason = "Decided in [kixel-ai/rind#1181](https://github.com/kixel-ai/rind/pull/1181#issuecomment-7255554277). The report gap compares public APIs. Under rind's glue at 16 KB, verified-garbage's 256-bit kernel took 0.93 to 0.96 of BoringSSL's seal time and 0.95 to 0.97 of its open time on Arrow Lake P-cores, and 1.00 to 1.04 and 1.02 to 1.05 on E-cores. The shared-host trial found no consistent E-core gain from 10 KB. Alder Lake, Raptor Lake, Meteor Lake, and Lunar Lake were unmeasured. rind keeps BoringSSL's VAES-AVX2 kernel on Intel CPUs with VAES and VPCLMULQDQ but no AVX-512."
+
+[[gap]]
+operations = [
+    "aes256-gcm/1350B", "aes256-gcm-open/1350B",
+    "aes128-gcm/16KB", "aes128-gcm-open/16KB", "aes256-gcm/16KB", "aes256-gcm-open/16KB",
+    "rustls-bulk/aes128-gcm", "rustls-bulk/aes256-gcm",
+]
+on = ["desktop E-cores"]
+reason = "AES-256-GCM at 1350 B takes 1.14 to 1.15× aws-lc-rs's time, and the AES-128/256 seals and opens at 16 KB take 1.23 to 1.36×. The rustls bulk rows, which seal and open full 16 KB records, take 1.22 to 1.25×. VG's 16 KB API rows here take 1.03 to 1.05× rind's time. The lead comes from aws-lc's 128-bit six-block stitched kernel: under rind's glue it took 0.73 to 0.82× the time of rind's BoringSSL VAES AVX2 kernel on the E-cores but 1.38 to 1.71× on the P-cores, and rind's HACL* Vale kernel of the same design behaved alike. A thread can run on either core type, so rind keeps BoringSSL's kernel. [kixel-ai/rind#1520](https://github.com/kixel-ai/rind/pull/1520)"
 
 [[gap]]
 operations = ["chacha20poly1305/32B"]
@@ -78,7 +87,17 @@ reason = "1.13× graviola's time on `fedora` (5.06 against 4.44 µs) in its firs
 [[gap]]
 operations = ["p384-ecdsa-sign"]
 on = ["ovh-iad", "desktop", "nixos"]
-reason = "1.11× pyca/verified-garbage's time on `ovh-iad` (66.2 against 59.5 µs), and 1.08× in its other quiet run of the same commit, 1.17× on `desktop` (19.7 against 16.9 µs; aws-lc-rs 46.7) on two reserved cores, as in its quiet run before, and 1.08× on `nixos` (29.7 against 27.4 µs; 1.11× and 1.08× in its last two quiet runs), while `ovh-sea` measured 1.06× and `fedora` 1.09× (19.1 against 17.4 µs). rind already runs VG's `d·G` for each signature's `k·G` ([#847](https://github.com/kixel-ai/rind/pull/847)), so the difference is in rind's other steps, among them its hedged nonce: fresh randomness for each signature, as aws-lc-rs draws, where VG derives its nonce deterministically by RFC 6979. That behavior is deliberate, so it stays; the next refresh rechecks the margin."
+reason = "1.11× pyca/verified-garbage's time on `ovh-iad` (66.2 against 59.5 µs), and 1.08× in its other quiet run of the same commit. On `desktop` it takes 1.17× on the P-cores (19.7 against 16.9 µs) and 1.16× on the E-cores (31.3 against 27.1 µs). `nixos` measured 1.08× (29.7 against 27.4 µs), `ovh-sea` 1.06×, and `fedora` 1.09× (19.1 against 17.4 µs). Both desktop core types use VG's `d·G` for each signature's `k·G` ([kixel-ai/rind#847](https://github.com/kixel-ai/rind/pull/847)). Rind deliberately hedges the RFC 6979 nonce with fresh randomness for each signature, and VG derives it deterministically."
+
+[[gap]]
+operations = ["p521-ecdh", "p521-ecdsa-sign", "p521-ecdsa-verify", "p521-ecdsa-verify-der"]
+on = ["desktop E-cores"]
+reason = "Skymont E-cores run `shrd r64, r64, imm8` from microcode, at about 15 cycles each against 1 on a P-core, and s2n-bignum folds every P-521 product with it (88 sites). That is 25 to 27% of P-521's time on the E-cores. Replacing it with `shr`, `shl`, and `or` took 0.73 to 0.75 of the time on E-cores and 1.00 to 1.02 on P-cores, but voids the routines' HOL Light proofs, so the `shrd`-free fold is proposed upstream in [awslabs/s2n-bignum#527](https://github.com/awslabs/s2n-bignum/issues/527). ALGORITHMS.md and [kixel-ai/rind#1507](https://github.com/kixel-ai/rind/pull/1507) have the measurements."
+
+[[gap]]
+operations = ["rsa2048-pkcs1-sha256-sign", "rsa2048-pss-sha256-sign"]
+on = ["desktop E-cores"]
+reason = "Rind takes 1.41 to 1.42× OpenSSL 3.5.9's time on the E-cores and 0.86 to 0.89× on the P-cores. OpenSSL's lead comes from its AVX-IFMA dual CRT path: with AVX-IFMA masked, OpenSSL took about 1.34× rind's time on the E-cores, and on the P-cores the masked build signed 10 to 13% faster than the native one. That P-core cost rules out an AVX-IFMA tier for rind. [kixel-ai/rind#1508](https://github.com/kixel-ai/rind/pull/1508)"
 
 [[gap]]
 operations = ["sha3-256/64B"]
@@ -86,14 +105,14 @@ on = ["ovh-iad"]
 reason = "Noise: other tenants share `ovh-iad`'s VPS, whose load the report cannot see. rind took 539 ns against pyca/verified-garbage's 482 (1.12×), where its previous refresh measured 498 against the same 482 (1.03×) on the same SHA-3 code, and `ovh-sea` measured 1.03× (472 against 457), with SHA3-512 at 64 B 1.05× on both. The next refresh rechecks it."
 
 [[gap]]
-operations = ["chacha20poly1305/16KB"]
+operations = ["chacha20poly1305/32B", "chacha20poly1305/16KB"]
 on = ["desktop"]
 reason = "rind seals and opens with pyca/verified-garbage's AVX2 ChaCha20-Poly1305 on Arrow Lake from 1024 bytes. Measured on `desktop` pinned to CPUs 2 and 3 as its refreshes are, median of 5, rind took 7453 ns against verified-garbage's 7401 (1.01x) and aws-lc-rs's 8428 to seal 16 KB, and 7381 against 7392 and 8334 to open it. [kixel-ai/rind#1166](https://github.com/kixel-ai/rind/pull/1166) measured VG losing on that chip's E-cores: under rind's glue, VG took 0.91 of aws-lc's time to seal 16 KB and 0.86 to open it on the P-cores, but 1.07 and 1.09 on the E-cores, which outnumber them 16 to 8, and 1.04 to 1.08 there at 1200 and 1350 B; at 512 B and below it lost on the P-cores, by up to 1.12, where it won on the E-cores. No length wins on both, and a thread runs on either, so the choice should be remeasured."
 
 [[gap]]
-operations = ["sha512/*"]
+operations = ["sha512/*", "hmac-sha384/*", "hmac-sha512/*", "hkdf-sha384/*", "hkdf-sha512/*"]
 on = ["desktop"]
-reason = "Deliberate: pyca/verified-garbage runs the SHA512 instructions on `desktop`'s Arrow Lake, taking 0.24 to 0.66 of rind's time, and rind does not, since Intel's data-independent-timing list omits `VSHA512RNDS2`, `VSHA512MSG1`, and `VSHA512MSG2` (PLATFORMS.md). rind's AVX2 routine still beats every other library there, at 0.87 to 0.99 of the next fastest's time."
+reason = "pyca/verified-garbage uses the SHA-512 instructions for SHA-512 and the SHA-384/512 HMACs that its HKDF rows use. On both types of Arrow Lake core, rind runs OpenSSL's AVX2 SHA-384/512 routine because Intel's data-independent-timing list omits `VSHA512RNDS2`, `VSHA512MSG1`, and `VSHA512MSG2` (PLATFORMS.md). The HMAC key setup from [kixel-ai/rind#1261](https://github.com/kixel-ai/rind/pull/1261) needs AVX-512 VL and FP16, which Arrow Lake lacks."
 
 [[gap]]
 operations = ["dit-per-call/*"]
@@ -103,7 +122,7 @@ reason = "Deliberate: these rows time rind without a `rind::cpu::Dit::hold()` gu
 [[gap]]
 operations = ["aes*-cbc-decrypt/*/32B"]
 on = ["x86_64", "no AVX2", "no AVX"]
-quest = "/quest/m2/speed/amd-cbc-decrypt-32b.md"
+reason = "Not reproduced: only the November 28 weekly run, which these tier columns still hold, timed it, on AMD's EPYC 7763 (Zen 3), 9V74 (Zen 4), and 9V45 (Zen 5). Twelve later hosted rows on those three CPUs, covering each tier on each but the 9V45 without AVX, took 0.57 to 0.89× aws-lc-rs's time with the same CBC code and harness; https://github.com/kixel-ai/rind/pull/1444 lists them and the Ryzen 9 5900XT and 9950X runs. Delete this entry once a tier refresh drops the gap."
 
 [[gap]]
 operations = ["oprf-ristretto255-blind"]
