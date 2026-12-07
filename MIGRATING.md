@@ -180,6 +180,15 @@ agreement keys refuse.
 
 ring has no `kem`.
 
+## hpke
+
+Neither aws-lc-rs nor ring has HPKE. From rind 0.6, `hpke::PrivateKey`
+serializes every KEM's private key one way, a DHKEM's scalar or a
+post-quantum KEM's seed: `from_scalar(kem, bytes)` is `from_bytes(kem, bytes)`,
+and `to_scalar()`, which returned an `agreement::Scalar`, is `to_bytes()`,
+which returns an `hpke::PrivateKeyBytes` that wipes itself on drop. Both read
+its bytes through `AsRef<[u8]>`.
+
 ## signature
 
 rind has no `signature` module: each algorithm is a module of its own,

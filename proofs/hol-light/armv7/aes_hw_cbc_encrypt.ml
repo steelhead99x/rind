@@ -512,6 +512,14 @@ let AES_HW_CBC_NONE_TAC =
 (* Encryption: a block at a time.                                            *)
 (* ------------------------------------------------------------------------- *)
 
+(* The pointers to the round keys the loop reloads, which AES-128 doesn't
+   need, and R5 = n - 8, which the loop compares with 4. *)
+let aes_hw_cbc_enc_regs n =
+  if n = 10 then "" else Printf.sprintf
+    "read R3 s = word_add key (word 112) /\\ read R5 s = word %d /\\
+     read R6 s = word_add key (word 64) /\\ read R7 s = word_add key (word 16) /\\
+     read R12 s = word_add key (word 80) /\\ read LR s = word_add key (word 96) /\\" (n - 8);;
+
 (* At the loop's first round of block i (i < nb), after its AESE and AESMC
    with k0: the blocks before i done and the rest as they were, R0 the next
    block to read ahead, which stays at the last one, R8 the step to it, and
@@ -521,10 +529,7 @@ let AES_HW_CBC_NONE_TAC =
    ivec. AES-128 needs no pointers to reload keys. *)
 let aes_hw_cbc_enc_inv n =
   let l = n + 1 in
-  let regs = if n = 10 then "" else Printf.sprintf
-    "read R3 s = word_add key (word 112) /\\ read R5 s = word %d /\\
-     read R6 s = word_add key (word 64) /\\ read R7 s = word_add key (word 16) /\\
-     read R12 s = word_add key (word 80) /\\ read LR s = word_add key (word 96) /\\" (n - 8) in
+  let regs = aes_hw_cbc_enc_regs n in
   parse_term(Printf.sprintf
   "\\i s.
      if i < nb then
@@ -1263,3 +1268,671 @@ let AES_HW_CBC_DECRYPT_SUBROUTINE_CORRECT = prove
     "(LENGTH ks = 11 \\/ LENGTH ks = 13 \\/ LENGTH ks = 15)",
   AES_HW_CBC_SUBROUTINE_TAC
     (AES_HW_CBC_SUBROUTINES false AES_HW_CBC_DECRYPT_CORE_CORRECT));;
+
+(* ------------------------------------------------------------------------- *)
+(* The trace.                                                                *)
+(* ------------------------------------------------------------------------- *)
+
+let AES_HW_CBC_TRACE_STEPS_TAC = AARCH32_TRACE_STEPS_TAC AES_HW_CBC_EXEC;;
+
+let AES_HW_CBC_VAL_EQ = prove
+ (`!(x:int32) k. val x = k ==> x = word k`,
+  REPEAT GEN_TAC THEN DISCH_THEN(SUBST1_TAC o SYM) THEN REWRITE_TAC[WORD_VAL]);;
+
+(* Encryption's block, from its first round to its BHS, with the read-ahead
+   of the block at a, R2 = x bytes left before the SUBS, and R8 = d the
+   step to the next block, which the MOVEQ zeroes for the last: the trace is
+   a function of a, x, d, key, and pc. *)
+let aes_hw_cbc_enc_pass_goal n =
+  let pc1,pc2 = aes_hw_cbc_enc_pcs n in
+  let regs = aes_hw_cbc_enc_regs n in
+  parse_term(Printf.sprintf
+  "!a x d key pc.
+     aarch32_nowrap a 16 /\\ aarch32_nowrap key 244
+     ==> ?delta. !e. ensures aarch32
+      (\\s. aligned_bytes_loaded s (word pc) aes_hw_cbc_encrypt_mc /\\
+           read PC s = word (pc + %d) /\\
+           read R0 s = a /\\ read R2 s = x /\\ read R8 s = d /\\ %s
+           read events s = e)
+      (\\s. read PC s = word (pc + %d) /\\
+           read R0 s = word_add a (if val x = 16 then word 0 else d) /\\
+           read R2 s = word_sub x (word 16) /\\ (read CF s <=> 16 <= val x) /\\
+           read R8 s = (if val x = 16 then word 0 else d) /\\ %s
+           read events s = APPEND delta e /\\
+           memaccess_inbounds delta [a,16; key,244] [])
+      (MAYCHANGE [PC; R0; R2; R8] ,,
+       MAYCHANGE [Q0; Q1; Q2; Q3; Q4; Q5; Q6; Q7; Q8; Q9; Q10; Q11; Q12; Q13;
+                  Q14; Q15] ,,
+       MAYCHANGE SOME_FLAGS ,, MAYCHANGE [events])"
+   pc1 regs (pc2 - 4) regs);;
+
+(* The SUBS, of which the MOVEQ reads Z, is the routine's 3rd, 13th, or
+   20th instruction from the first round; the BHS follows the pass's 22nd,
+   31st, or 38th. With val x = 16 the step already evaluates the carry to
+   &0 = &(val(word_sub x (word 16))), which the compare lemma no longer
+   matches, so the last block proves it from x = word 16. *)
+let AES_HW_CBC_ENC_PASS_TAC n =
+  let nsteps,subs = match n with 10 -> 22,3 | 12 -> 31,13 | _ -> 38,20 in
+  let case eq =
+    SAFE_META_EXISTS_TAC allowed_vars_e THEN GEN_TAC THEN
+    ENSURES_INIT_TAC "s0" THEN
+    AES_HW_CBC_TRACE_STEPS_TAC (1--subs) THEN
+    AARCH32_CMP_FLAGS_TAC [eq] THEN
+    AES_HW_CBC_TRACE_STEPS_TAC ((subs + 1)--nsteps) THEN
+    ENSURES_FINAL_STATE_TAC THEN
+    RULE_ASSUM_TAC(REWRITE_RULE[WORD_ADD_0]) THEN
+    ASM_REWRITE_TAC[WORD_ADD_0] THEN
+    TRY(CONJ_TAC THENL
+     [(fun g -> SUBST1_TAC(MATCH_MP AES_HW_CBC_VAL_EQ eq) g) THEN
+      CONV_TAC(DEPTH_CONV(WORD_RED_CONV ORELSEC NUM_RED_CONV ORELSEC
+                          INT_RED_CONV)) THEN NO_TAC;
+      ALL_TAC]) THEN
+    CONJ_TAC THENL [EXISTS_E2_TAC allowed_vars_e; DISCHARGE_MEMACCESS_INBOUNDS_TAC] in
+  REWRITE_TAC[SOME_FLAGS; fst AES_HW_CBC_EXEC] THEN
+  REPEAT GEN_TAC THEN STRIP_TAC THEN
+  ASM_CASES_TAC `val (x:int32) = 16` THEN ASM_REWRITE_TAC[] THENL
+   [case (ASSUME `val (x:int32) = 16`);
+    case (ASSUME `~(val (x:int32) = 16)`)];;
+
+let AES_HW_CBC_ENC_PASSES_SAFE =
+  map (fun n -> n, REWRITE_RULE[RIGHT_IMP_EXISTS_THM; SKOLEM_THM]
+                     (prove(aes_hw_cbc_enc_pass_goal n, AES_HW_CBC_ENC_PASS_TAC n)))
+      [10; 12; 14];;
+
+(* Block i's events, the newest first: while blocks remain, the store of
+   block i at the loop's head, after the BHS back to it; at the last, the
+   BHS that falls through. *)
+let aes_hw_cbc_enc_block_events = new_definition
+ `aes_hw_cbc_enc_block_events (g:num->aarch32_uarch_event list) nb (buf:int32)
+                              pc bhs back next i =
+    APPEND (if i + 1 < nb
+            then [EventStore (word_add buf (word (16 * i)),16);
+                  EventJump (word (pc + bhs):int32,word (pc + back))]
+            else [EventJump (word (pc + bhs):int32,word (pc + next))])
+           (g i)`;;
+
+(* The loop over the nb blocks at buf, from the first block's first round
+   to its exit: the trace is a function of nb, buf, key, and pc. *)
+let aes_hw_cbc_enc_loop_goal n =
+  let pc1,pc2 = aes_hw_cbc_enc_pcs n in
+  let regs = aes_hw_cbc_enc_regs n in
+  parse_term(Printf.sprintf
+  "!nb buf key pc.
+     1 <= nb /\\ 16 * nb < 2 EXP 32 /\\
+     aarch32_nowrap buf (16 * nb) /\\ aarch32_nowrap key 244 /\\
+     nonoverlapping (word pc,0x408) (buf,16 * nb)
+     ==> ?delta. !e. ensures aarch32
+      (\\s. aligned_bytes_loaded s (word pc) aes_hw_cbc_encrypt_mc /\\
+           read PC s = word (pc + %d) /\\
+           read R0 s = word_add buf (word (16 * MIN 1 (nb - 1))) /\\
+           read R1 s = buf /\\ read R2 s = word (16 * (nb - 1)) /\\
+           read R8 s = word (if 1 < nb then 16 else 0) /\\ %s
+           read events s = e)
+      (\\s. read PC s = word (pc + %d) /\\
+           read R1 s = word_add buf (word (16 * (nb - 1))) /\\
+           read events s = APPEND delta e /\\
+           memaccess_inbounds delta [buf,16 * nb; key,244] [buf,16 * nb])
+      (MAYCHANGE [PC; R0; R1; R2; R8] ,,
+       MAYCHANGE [Q0; Q1; Q2; Q3; Q4; Q5; Q6; Q7; Q8; Q9; Q10; Q11; Q12; Q13;
+                  Q14; Q15] ,,
+       MAYCHANGE SOME_FLAGS ,, MAYCHANGE [memory :> bytes(buf,16 * nb)] ,,
+       MAYCHANGE [events])"
+   pc1 regs pc2);;
+
+(* Block i, to the next block's first round or the loop's exit. c is "more"
+   when two or more blocks follow, "last2" for one, "last" for none, as in
+   AES_HW_CBC_ENC_BODY_TAC. *)
+let AES_HW_CBC_ENC_LOOP_BODY_TAC c =
+  let more = c <> "last" in
+  let facts = match c with
+      "more" -> [`i < nb <=> T`; `MIN i (nb - 1) = i`; `MIN (i + 1) (nb - 1) = i + 1`;
+                `MIN ((i + 1) + 1) (nb - 1) = (i + 1) + 1`;
+                `i + 1 < nb <=> T`; `(i + 1) + 1 < nb <=> T`;
+                `16 * (nb - 1 - i) = 16 <=> F`; `16 <= 16 * (nb - 1 - i) <=> T`]
+    | "last2" -> [`i < nb <=> T`; `MIN i (nb - 1) = i`; `MIN (i + 1) (nb - 1) = i + 1`;
+                 `MIN ((i + 1) + 1) (nb - 1) = i + 1`;
+                 `i + 1 < nb <=> T`; `(i + 1) + 1 < nb <=> F`;
+                 `16 * (nb - 1 - i) = 16 <=> T`; `16 <= 16 * (nb - 1 - i) <=> T`]
+    | _ -> [`i < nb <=> T`; `MIN i (nb - 1) = i`; `MIN (i + 1) (nb - 1) = i`;
+            `MIN ((i + 1) + 1) (nb - 1) = i`;
+            `i + 1 < nb <=> F`; `(i + 1) + 1 < nb <=> F`;
+            `16 * (nb - 1 - i) = 16 <=> F`; `16 <= 16 * (nb - 1 - i) <=> F`] in
+  let a = if more then `word_add buf (word (16 * (i + 1))):int32`
+          else `word_add buf (word (16 * i)):int32` in
+  let d = if more then `word 16:int32` else `word 0:int32` in
+  AES_HW_CBC_FACTS_THEN (map AES_HW_CBC_ARITH facts)
+    (fun ths -> REWRITE_TAC ths THEN MAP_EVERY ASSUME_TAC ths) THEN
+  SUBGOAL_THEN `val (word (16 * (nb - 1 - i)):int32) = 16 * (nb - 1 - i)` ASSUME_TAC
+  THENL
+   [MATCH_MP_TAC VAL_WORD_EQ THEN REWRITE_TAC[DIMINDEX_32] THEN ASM_ARITH_TAC;
+    ALL_TAC] THEN
+  MAP_EVERY (fun t -> SUBGOAL_THEN t ASSUME_TAC THENL
+   [MATCH_MP_TAC AARCH32_NOWRAP_OFFSET THEN EXISTS_TAC `16 * nb` THEN
+    ASM_REWRITE_TAC[] THEN ASM_ARITH_TAC; ALL_TAC])
+   (`aarch32_nowrap (word_add buf (word (16 * i)):int32) 16` ::
+    (if more then [`aarch32_nowrap (word_add buf (word (16 * (i + 1))):int32) 16`]
+     else [])) THEN
+  REMOVE_THEN "pass" (MP_TAC o SPECL
+    [a; `word (16 * (nb - 1 - i)):int32`; d; `key:int32`; `pc:num`]) THEN
+  ANTS_TAC THENL [ASM_REWRITE_TAC[]; DISCH_TAC] THEN
+  ENSURES_INIT_TAC "s0" THEN
+  FIRST_X_ASSUM(MP_TAC o SPEC `read events s0`) THEN
+  ASM_REWRITE_TAC[SOME_FLAGS; fst AES_HW_CBC_EXEC] THEN
+  AARCH32_BIGSTEP_TAC AES_HW_CBC_EXEC "s1" THEN
+  AES_HW_CBC_TRACE_STEPS_TAC (if more then 2--5 else [2]) THEN
+  AARCH32_MEMACCESS_WEAKEN_TAC
+    (list_mk_comb(`memaccess_inbounds:aarch32_uarch_event list->(int32#num)list->(int32#num)list->bool`,
+       [list_mk_comb(`f:int32->int32->int32->int32->num->aarch32_uarch_event list`,
+                     [a; `word (16 * (nb - 1 - i)):int32`; d; `key:int32`; `pc:num`]);
+        `[buf:int32,16 * nb; key:int32,244]`; `[buf:int32,16 * nb]`])) THEN
+  ENSURES_FINAL_STATE_TAC THEN
+  ASM_REWRITE_TAC[ENUMERATEL_ADD1; aes_hw_cbc_enc_block_events; APPEND; BETA_THM;
+                  GSYM APPEND_ASSOC; WORD_ADD_0] THEN
+  REPEAT CONJ_TAC THEN
+  FIRST [AARCH32_LOOP_MEMACCESS_TAC THEN NO_TAC;
+         AES_HW_CBC_ADDR_EQ_TAC;
+         snd(AES_HW_CBC_SUB `T`)];;
+
+let AES_HW_CBC_ENC_LOOP_TAC n pass =
+  let pc1,pc2 = aes_hw_cbc_enc_pcs n in
+  let regs = aes_hw_cbc_enc_regs n in
+  let tr = parse_term(Printf.sprintf
+    "aes_hw_cbc_enc_block_events
+       (\\i. (f:int32->int32->int32->int32->num->aarch32_uarch_event list)
+               (word_add buf (word (16 * MIN (i + 1) (nb - 1))))
+               (word (16 * (nb - 1 - i))) (word (if i + 1 < nb then 16 else 0))
+               key pc)
+       nb buf pc %d %d %d" (pc2 - 4) (pc1 - 12) pc2) in
+  let inv = vsubst [tr,`tr:num->aarch32_uarch_event list`] (parse_term(Printf.sprintf
+    "\\i s. read R0 s = word_add buf (word (16 * MIN (i + 1) (nb - 1))) /\\
+          read R1 s = word_add buf (word (16 * MIN i (nb - 1))) /\\
+          (i < nb ==> read R2 s = word (16 * (nb - 1 - i))) /\\
+          read R8 s = word (if i + 1 < nb then 16 else 0) /\\ %s
+          read events s = APPEND (ENUMERATEL i tr) e /\\
+          memaccess_inbounds (ENUMERATEL i tr) [buf,16 * nb; key,244] [buf,16 * nb]"
+    regs)) in
+  REPEAT GEN_TAC THEN STRIP_TAC THEN
+  MP_TAC pass THEN
+  DISCH_THEN(X_CHOOSE_THEN `f:int32->int32->int32->int32->num->aarch32_uarch_event list`
+    (LABEL_TAC "pass")) THEN
+  EXISTS_TAC (list_mk_icomb "ENUMERATEL" [`nb:num`; tr]) THEN GEN_TAC THEN
+  REWRITE_TAC[SOME_FLAGS; fst AES_HW_CBC_EXEC] THEN
+  ENSURES_WHILE_UP2_TAC `nb:num` (parse_term(Printf.sprintf "pc + %d" pc1))
+    (parse_term(Printf.sprintf "pc + %d" pc2)) inv THEN
+  REPEAT CONJ_TAC THENL
+   [ASM_ARITH_TAC;
+
+    ENSURES_INIT_TAC "s0" THEN ENSURES_FINAL_STATE_TAC THEN
+    ASM_REWRITE_TAC[MULT_CLAUSES; ADD_CLAUSES; SUB_0; WORD_ADD_0; ENUMERATEL; APPEND;
+                    ARITH_RULE `MIN 0 n = 0`] THEN
+    DISCHARGE_MEMACCESS_INBOUNDS_TAC;
+
+    X_GEN_TAC `i:num` THEN STRIP_TAC THEN
+    ASM_CASES_TAC `i + 2 < nb` THENL
+     [AES_HW_CBC_ENC_LOOP_BODY_TAC "more";
+      ASM_CASES_TAC `i + 2 = nb` THENL
+       [AES_HW_CBC_ENC_LOOP_BODY_TAC "last2"; AES_HW_CBC_ENC_LOOP_BODY_TAC "last"]];
+
+    ENSURES_INIT_TAC "s0" THEN ENSURES_FINAL_STATE_TAC THEN
+    SUBGOAL_THEN `MIN nb (nb - 1) = nb - 1`
+      (fun th -> RULE_ASSUM_TAC(REWRITE_RULE[th])) THENL [ARITH_TAC; ALL_TAC] THEN
+    ASM_REWRITE_TAC[]];;
+
+let AES_HW_CBC_ENC_LOOPS_SAFE =
+  map (fun n -> n, REWRITE_RULE[RIGHT_IMP_EXISTS_THM; SKOLEM_THM]
+                     (prove(aes_hw_cbc_enc_loop_goal n,
+                            AES_HW_CBC_ENC_LOOP_TAC n (assoc n AES_HW_CBC_ENC_PASSES_SAFE))))
+      [10; 12; 14];;
+
+(* Decryption's tail, from .Lcbc_dec_tail, for the r blocks at a: the
+   trace is a function of n, r, a, key, ivec, and pc. *)
+let AES_HW_CBC_DEC_TAIL_SAFE = REWRITE_RULE[RIGHT_IMP_EXISTS_THM; SKOLEM_THM] (prove
+ (`!n r a key ivec pc.
+     (n = 10 \/ n = 12 \/ n = 14) /\ (r = 1 \/ r = 2) /\
+     aarch32_nowrap a (16 * r) /\ aarch32_nowrap key 244 /\
+     aarch32_nowrap ivec 16 /\
+     nonoverlapping (word pc,0x408) (a,16 * r) /\
+     nonoverlapping (word pc,0x408) (ivec,16)
+     ==> ?delta. !e. ensures aarch32
+      (\s. aligned_bytes_loaded s (word pc) aes_hw_cbc_encrypt_mc /\
+           read PC s = word (pc + 0x340) /\
+           read R1 s = a /\ read R2 s = word_sub (word (16 * r)) (word 48) /\
+           read R4 s = ivec /\ read R6 s = word (n - 6) /\
+           read R7 s = word_add key (word 32) /\
+           read events s = e)
+      (\s. read PC s = word (pc + 0x400) /\
+           read events s = APPEND delta e /\
+           memaccess_inbounds delta [key,244] [a,16 * r; ivec,16])
+      (MAYCHANGE [PC; R1; R6; R7] ,, MAYCHANGE [Q1; Q5; Q6; Q8; Q9; Q10] ,,
+       MAYCHANGE SOME_FLAGS ,, MAYCHANGE [memory :> bytes(a,16 * r)] ,,
+       MAYCHANGE [memory :> bytes128 ivec] ,, MAYCHANGE [events])`,
+  REWRITE_TAC[SOME_FLAGS; fst AES_HW_CBC_EXEC; NONOVERLAPPING_CLAUSES] THEN
+  REPEAT GEN_TAC THEN AESV8_ROUNDS_TAC (fun n ->
+    DISCH_THEN(DISJ_CASES_THEN SUBST1_TAC) THEN
+    CONV_TAC(ONCE_DEPTH_CONV NUM_MULT_CONV) THEN
+    CONV_TAC(ONCE_DEPTH_CONV WORD_REDUCE_CONV) THEN
+    REPEAT DISCH_TAC THENL
+    map (fun r ->
+      SAFE_META_EXISTS_TAC allowed_vars_e THEN GEN_TAC THEN
+      ENSURES_INIT_TAC "s0" THEN
+      AES_HW_CBC_TRACE_STEPS_TAC
+        (1--(12 * ((n - 6) / 2) + (if r = 1 then 30 else 33))) THEN
+      ENSURES_FINAL_STATE_TAC THEN ASM_REWRITE_TAC[] THEN
+      CONJ_TAC THENL [EXISTS_E2_TAC allowed_vars_e; DISCHARGE_MEMACCESS_INBOUNDS_TAC])
+    [1; 2])));;
+
+(* Decryption's pass, from .Loop3x_cbc_dec to its BHS, storing three blocks
+   at b and loading the next three from c: at a, or, when the SUBS of 48
+   from R2 = x borrows, backed up by what x falls short. The trace is a
+   function of n, a, b, c, x, key, and pc. *)
+let AES_HW_CBC_DEC_PASS_SAFE = REWRITE_RULE[RIGHT_IMP_EXISTS_THM; SKOLEM_THM] (prove
+ (`!n a b c x key pc.
+     (n = 10 \/ n = 12 \/ n = 14) /\
+     (48 <= val x ==> c = a) /\
+     (~(48 <= val x) ==> c = word_add a (word_sub x (word 48))) /\
+     aarch32_nowrap b 48 /\ aarch32_nowrap c 48 /\ aarch32_nowrap key 244 /\
+     nonoverlapping (word pc,0x408) (b,48)
+     ==> ?delta. !e. ensures aarch32
+      (\s. aligned_bytes_loaded s (word pc) aes_hw_cbc_encrypt_mc /\
+           read PC s = word (pc + 0x210) /\
+           read R0 s = a /\ read R1 s = b /\ read R2 s = x /\ read R3 s = key /\
+           read R5 s = word (n - 8) /\ read R6 s = word (n - 6) /\
+           read R7 s = word_add key (word 32) /\
+           read events s = e)
+      (\s. read PC s = word (pc + 0x330) /\
+           read R0 s = word_add c (word 48) /\ read R1 s = word_add b (word 48) /\
+           read R2 s = word_sub x (word 48) /\ (read CF s <=> 48 <= val x) /\
+           read R3 s = key /\ read R5 s = word (n - 8) /\
+           read R6 s = word (n - 6) /\ read R7 s = word_add key (word 32) /\
+           read events s = APPEND delta e /\
+           memaccess_inbounds delta [c,48; key,244] [b,48])
+      (MAYCHANGE [PC; R0; R1; R2; R6; R7] ,,
+       MAYCHANGE [Q0; Q1; Q2; Q3; Q4; Q5; Q6; Q7; Q8; Q9; Q10; Q11; Q12; Q13;
+                  Q14; Q15] ,,
+       MAYCHANGE SOME_FLAGS ,, MAYCHANGE [memory :> bytes(b,48)] ,,
+       MAYCHANGE [events])`,
+  REWRITE_TAC[SOME_FLAGS; fst AES_HW_CBC_EXEC; NONOVERLAPPING_CLAUSES] THEN
+  REPEAT GEN_TAC THEN AESV8_ROUNDS_TAC (fun n ->
+    let p = 16 * ((n - 6) / 2) in
+    (* cf decides the SUBS's carry; ceq is c's value, which the ADD to R0
+       of R6, zero or x - 48, leaves. *)
+    let case cf ceq =
+      SAFE_META_EXISTS_TAC allowed_vars_e THEN GEN_TAC THEN
+      ENSURES_INIT_TAC "s0" THEN
+      AES_HW_CBC_TRACE_STEPS_TAC (1--(p + 8)) THEN
+      AARCH32_CMP_FLAGS_TAC [cf] THEN
+      AES_HW_CBC_TRACE_STEPS_TAC ((p + 9)--(p + 18)) THEN
+      REPLACE_READ_TAC `R0` `c:int32`
+        (REWRITE_TAC[GSYM ceq] THEN TRY(CONV_TAC WORD_RULE)) THEN
+      AES_HW_CBC_TRACE_STEPS_TAC ((p + 19)--(p + 56)) THEN
+      ENSURES_FINAL_STATE_TAC THEN
+      RULE_ASSUM_TAC(CONV_RULE(DEPTH_CONV NUM_ADD_CONV) o
+                     REWRITE_RULE[WORD_ADD_ADD_WORD]) THEN
+      ASM_REWRITE_TAC[] THEN
+      CONJ_TAC THENL [EXISTS_E2_TAC allowed_vars_e; DISCHARGE_MEMACCESS_INBOUNDS_TAC] in
+    REWRITE_TAC[IMP_CONJ] THEN
+    ASM_CASES_TAC `48 <= val (x:int32)` THEN ASM_REWRITE_TAC[] THENL
+     [DISCH_THEN(fun ceq -> REPEAT DISCH_TAC THEN
+        case (ASSUME `48 <= val (x:int32)`) (SYM ceq));
+      DISCH_THEN(fun ceq -> REPEAT DISCH_TAC THEN
+        case (ASSUME `~(48 <= val (x:int32))`) ceq)])));;
+
+(* Pass i's events, the newest first: the BHS, which loops while passes
+   remain, after the pass's own. *)
+let aes_hw_cbc_dec_pass_events = new_definition
+ `aes_hw_cbc_dec_pass_events (g:num->aarch32_uarch_event list) m pc i =
+    CONS (EventJump (word (pc + 0x330):int32,
+                     word (pc + if i + 1 < m then 0x210 else 0x334)))
+         (g i)`;;
+
+(* Decryption's m passes over the nb blocks at buf, 3m <= nb < 3m + 3, from
+   .Loop3x_cbc_dec past the BHS: the trace is a function of n, m, nb, buf,
+   key, and pc. *)
+let AES_HW_CBC_DEC_LOOP_SAFE = REWRITE_RULE[RIGHT_IMP_EXISTS_THM; SKOLEM_THM] (prove
+ (`!n m nb buf key pc.
+     (n = 10 \/ n = 12 \/ n = 14) /\ 0 < m /\ 3 * m <= nb /\ nb < 3 * m + 3 /\
+     16 * nb < 2 EXP 32 /\
+     aarch32_nowrap buf (16 * nb) /\ aarch32_nowrap key 244 /\
+     nonoverlapping (word pc,0x408) (buf,16 * nb)
+     ==> ?delta. !e. ensures aarch32
+      (\s. aligned_bytes_loaded s (word pc) aes_hw_cbc_encrypt_mc /\
+           read PC s = word (pc + 0x210) /\
+           read R0 s = word_add buf (word 48) /\ read R1 s = buf /\
+           read R2 s = word (16 * (nb - 3)) /\ read R3 s = key /\
+           read R5 s = word (n - 8) /\ read R6 s = word (n - 6) /\
+           read R7 s = word_add key (word 32) /\
+           read events s = e)
+      (\s. read PC s = word (pc + 0x334) /\
+           read R1 s = word_add buf (word (16 * (3 * m))) /\
+           read R2 s = word_sub (word (16 * (nb - 3))) (word (48 * m)) /\
+           read R6 s = word (n - 6) /\ read R7 s = word_add key (word 32) /\
+           read events s = APPEND delta e /\
+           memaccess_inbounds delta [buf,16 * nb; key,244] [buf,16 * nb])
+      (MAYCHANGE [PC; R0; R1; R2; R6; R7] ,,
+       MAYCHANGE [Q0; Q1; Q2; Q3; Q4; Q5; Q6; Q7; Q8; Q9; Q10; Q11; Q12; Q13;
+                  Q14; Q15] ,,
+       MAYCHANGE SOME_FLAGS ,, MAYCHANGE [memory :> bytes(buf,16 * nb)] ,,
+       MAYCHANGE [events])`,
+  let fty = `:num->int32->int32->int32->int32->int32->num->aarch32_uarch_event list` in
+  let f = mk_var("f",fty) in
+  let tr = vsubst [f,`f:num->int32->int32->int32->int32->int32->num->aarch32_uarch_event list`]
+    `aes_hw_cbc_dec_pass_events
+       (\i. (f:num->int32->int32->int32->int32->int32->num->aarch32_uarch_event list) n
+              (word_add buf (word (16 * MIN (3 * i + 3) nb)))
+              (word_add buf (word (16 * (3 * i))))
+              (word_add buf (word (16 * MIN (3 * i + 3) (nb - 3))))
+              (word (16 * (nb - 3) - 48 * i)) key pc) m pc` in
+  REPEAT GEN_TAC THEN DISCH_THEN(REPEAT_TCL CONJUNCTS_THEN ASSUME_TAC) THEN
+  MP_TAC AES_HW_CBC_DEC_PASS_SAFE THEN
+  DISCH_THEN(X_CHOOSE_THEN f (LABEL_TAC "pass")) THEN
+  EXISTS_TAC (list_mk_icomb "ENUMERATEL" [`m:num`; tr]) THEN GEN_TAC THEN
+  REWRITE_TAC[SOME_FLAGS; fst AES_HW_CBC_EXEC] THEN
+  ENSURES_WHILE_UP2_TAC `m:num` `pc + 0x210` `pc + 0x334`
+   (vsubst [tr,`tr:num->aarch32_uarch_event list`]
+    `\i s. read R0 s = word_add buf (word (16 * MIN (3 * i + 3) nb)) /\
+           read R1 s = word_add buf (word (16 * (3 * i))) /\
+           read R2 s = word_sub (word (16 * (nb - 3))) (word (48 * i)) /\
+           read R3 s = key /\
+           read R5 s = word (n - 8) /\ read R6 s = word (n - 6) /\
+           read R7 s = word_add key (word 32) /\
+           read events s = APPEND (ENUMERATEL i tr) e /\
+           memaccess_inbounds (ENUMERATEL i tr) [buf,16 * nb; key,244] [buf,16 * nb]`) THEN
+  REPEAT CONJ_TAC THENL
+   [ASM_ARITH_TAC;
+
+    SUBGOAL_THEN `MIN 3 nb = 3` ASSUME_TAC THENL [ASM_ARITH_TAC; ALL_TAC] THEN
+    ENSURES_INIT_TAC "s0" THEN ENSURES_FINAL_STATE_TAC THEN
+    ASM_REWRITE_TAC[MULT_CLAUSES; ADD_CLAUSES; WORD_ADD_0; ENUMERATEL; APPEND;
+                    ARITH_RULE `16 * 3 = 48`;
+                    WORD_RULE `word_sub (x:int32) (word 0) = x`] THEN
+    DISCHARGE_MEMACCESS_INBOUNDS_TAC;
+
+    X_GEN_TAC `i:num` THEN STRIP_TAC THEN
+    SUBGOAL_THEN `3 * i + 3 <= nb` ASSUME_TAC THENL [ASM_ARITH_TAC; ALL_TAC] THEN
+    SUBGOAL_THEN `word_sub (word (16 * (nb - 3))) (word (48 * i)):int32 =
+                  word (16 * (nb - 3) - 48 * i)`
+      (fun th -> REWRITE_TAC[th] THEN ASSUME_TAC th) THENL
+     [MATCH_MP_TAC WORD_SUB_WORD_LE THEN ASM_ARITH_TAC; ALL_TAC] THEN
+    SUBGOAL_THEN `val (word (16 * (nb - 3) - 48 * i):int32) = 16 * (nb - 3) - 48 * i`
+      ASSUME_TAC THENL
+     [MATCH_MP_TAC VAL_WORD_EQ THEN REWRITE_TAC[DIMINDEX_32] THEN ASM_ARITH_TAC;
+      ALL_TAC] THEN
+    MAP_EVERY (fun t -> SUBGOAL_THEN t ASSUME_TAC THENL
+     [MATCH_MP_TAC AARCH32_NOWRAP_OFFSET THEN EXISTS_TAC `16 * nb` THEN
+      ASM_REWRITE_TAC[] THEN ASM_ARITH_TAC; ALL_TAC])
+     [`aarch32_nowrap (word_add buf (word (16 * (3 * i))):int32) 48`;
+      `aarch32_nowrap (word_add buf (word (16 * MIN (3 * i + 3) (nb - 3))):int32) 48`] THEN
+    REMOVE_THEN "pass" (MP_TAC o SPECL
+      [`n:num`; `word_add buf (word (16 * MIN (3 * i + 3) nb)):int32`;
+       `word_add buf (word (16 * (3 * i))):int32`;
+       `word_add buf (word (16 * MIN (3 * i + 3) (nb - 3))):int32`;
+       `word (16 * (nb - 3) - 48 * i):int32`; `key:int32`; `pc:num`]) THEN
+    ANTS_TAC THENL
+     [ASM_REWRITE_TAC[] THEN REPEAT CONJ_TAC THEN TRY NONOVERLAPPING_TAC THEN
+      DISCH_TAC THEN
+      ((AP_TERM_TAC THEN AP_TERM_TAC THEN ASM_ARITH_TAC) ORELSE
+       (CONV_TAC SYM_CONV THEN MATCH_MP_TAC AES_HW_CBC_BACKUP THEN ASM_ARITH_TAC));
+      DISCH_TAC] THEN
+    ENSURES_INIT_TAC "s0" THEN
+    FIRST_X_ASSUM(MP_TAC o SPEC `read events s0`) THEN
+    ASM_REWRITE_TAC[SOME_FLAGS; fst AES_HW_CBC_EXEC] THEN
+    AARCH32_BIGSTEP_TAC AES_HW_CBC_EXEC "s1" THEN
+    SUBGOAL_THEN `(48 <= 16 * (nb - 3) - 48 * i <=> i + 1 < m)`
+      (fun th -> RULE_ASSUM_TAC(REWRITE_RULE[th])) THENL [ASM_ARITH_TAC; ALL_TAC] THEN
+    DISJ_CASES_THEN (fun th -> RULE_ASSUM_TAC(REWRITE_RULE[th]) THEN ASSUME_TAC th)
+      (SPEC `i + 1 < m` EXCLUDED_MIDDLE) THEN
+    AES_HW_CBC_TRACE_STEPS_TAC [2] THEN
+    AARCH32_MEMACCESS_WEAKEN_TAC
+      (list_mk_comb(`memaccess_inbounds:aarch32_uarch_event list->(int32#num)list->(int32#num)list->bool`,
+         [list_mk_comb(f,
+            [`n:num`; `word_add buf (word (16 * MIN (3 * i + 3) nb)):int32`;
+             `word_add buf (word (16 * (3 * i))):int32`;
+             `word_add buf (word (16 * MIN (3 * i + 3) (nb - 3))):int32`;
+             `word (16 * (nb - 3) - 48 * i):int32`; `key:int32`; `pc:num`]);
+          `[buf:int32,16 * nb; key:int32,244]`; `[buf:int32,16 * nb]`])) THEN
+    ENSURES_FINAL_STATE_TAC THEN
+    ASM_REWRITE_TAC[ENUMERATEL_ADD1; aes_hw_cbc_dec_pass_events; APPEND; BETA_THM;
+                    GSYM APPEND_ASSOC; WORD_ADD_ADD_WORD] THEN
+    REPEAT CONJ_TAC THEN
+    FIRST [AARCH32_LOOP_MEMACCESS_TAC THEN NO_TAC;
+           AP_TERM_TAC THEN AP_TERM_TAC THEN ASM_ARITH_TAC;
+           MATCH_MP_TAC AES_HW_CBC_SUB_EQ THEN ASM_ARITH_TAC];
+
+    ENSURES_INIT_TAC "s0" THEN ENSURES_FINAL_STATE_TAC THEN ASM_REWRITE_TAC[]]));;
+
+(* From after the prologue to the epilogue, with R12 at the fifth and sixth
+   arguments, ivec and enc, on the caller's stack: no whole block returns
+   at once; otherwise encryption a block at a time, or decryption's two
+   blocks or fewer straight to the tail, or its m passes and then the tail
+   for the nb - 3m blocks left, if any. The trace is a function of n, enc,
+   m, nb, buf, key, ivec, pc, and R12. *)
+let AES_HW_CBC_CORE_SAFE = REWRITE_RULE[RIGHT_IMP_EXISTS_THM; SKOLEM_THM] (prove
+ (`!n enc m nb buf key ivec pc argp.
+     (n = 10 \/ n = 12 \/ n = 14) /\ 3 * m <= nb /\ nb < 3 * m + 3 /\
+     16 * nb < 2 EXP 32 /\ aligned 4 argp /\ aarch32_nowrap argp 8 /\
+     aarch32_nowrap buf (16 * nb) /\ aarch32_nowrap key 244 /\
+     aarch32_nowrap ivec 16 /\
+     nonoverlapping (word pc,0x408) (buf,16 * nb) /\
+     nonoverlapping (word pc,0x408) (ivec,16)
+     ==> ?delta. !e. ensures aarch32
+      (\s. aligned_bytes_loaded s (word pc) aes_hw_cbc_encrypt_mc /\
+           read PC s = word (pc + 0xc) /\
+           C_ARGUMENTS [buf; buf; word (16 * nb); key] s /\
+           read R12 s = argp /\
+           read (memory :> bytes32 argp) s = ivec /\
+           read (memory :> bytes32 (word_add argp (word 4))) s = enc /\
+           read (memory :> bytes32 (word_add key (word 240))) s = word n /\
+           read events s = e)
+      (\s. read PC s = word (pc + 0x400) /\
+           read events s = APPEND delta e /\
+           memaccess_inbounds delta [buf,16 * nb; key,244; ivec,16; argp,8]
+                                    [buf,16 * nb; ivec,16])
+      (MAYCHANGE [PC; R0; R1; R2; R3; R4; R5; R6; R7; R8; R12; LR] ,,
+       MAYCHANGE [Q0; Q1; Q2; Q3; Q4; Q5; Q6; Q7; Q8; Q9; Q10; Q11; Q12; Q13;
+                  Q14; Q15] ,,
+       MAYCHANGE SOME_FLAGS ,, MAYCHANGE [memory :> bytes(buf,16 * nb)] ,,
+       MAYCHANGE [memory :> bytes128 ivec] ,, MAYCHANGE [events])`,
+  let start =
+    SAFE_META_EXISTS_TAC allowed_vars_e THEN GEN_TAC THEN ENSURES_INIT_TAC "s0" in
+  let finish =
+    ENSURES_FINAL_STATE_TAC THEN ASM_REWRITE_TAC[] THEN
+    CONJ_TAC THENL
+     [EXISTS_E2_TAC allowed_vars_e;
+      DISCHARGE_MEMACCESS_INBOUNDS_TAC ORELSE AARCH32_LOOP_MEMACCESS_TAC] in
+  (* The trace theorem of the callee thm for the arguments args, its
+     witness named name, as the assumption labelled name, with its numbers
+     reduced as stepping leaves them. *)
+  let callee thm name ty args =
+    MP_TAC thm THEN
+    DISCH_THEN(X_CHOOSE_THEN (mk_var(name,ty)) (MP_TAC o SPECL args)) THEN
+    REWRITE_TAC[NONOVERLAPPING_CLAUSES] THEN
+    CONV_TAC(ONCE_DEPTH_CONV NUM_SUB_CONV) THEN
+    CONV_TAC(ONCE_DEPTH_CONV NUM_MULT_CONV) THEN
+    CONV_TAC(ONCE_DEPTH_CONV WORD_REDUCE_CONV) THEN
+    ANTS_TAC THENL
+     [ASM_REWRITE_TAC[] THEN REPEAT CONJ_TAC THEN
+      TRY(MATCH_MP_TAC AARCH32_NOWRAP_OFFSET THEN EXISTS_TAC `16 * nb` THEN
+          ASM_REWRITE_TAC[] THEN ASM_ARITH_TAC) THEN
+      TRY NONOVERLAPPING_TAC THEN ASM_ARITH_TAC;
+      DISCH_THEN(LABEL_TAC name)] in
+  let bigstep name s0 s1 =
+    REMOVE_THEN name (MP_TAC o SPEC
+      (mk_comb(`read events:aarch32state->aarch32_uarch_event list`,
+               mk_var(s0,`:aarch32state`)))) THEN
+    ASM_REWRITE_TAC[SOME_FLAGS; fst AES_HW_CBC_EXEC; MULT_CLAUSES; WORD_ADD_0] THEN
+    AARCH32_BIGSTEP_TAC AES_HW_CBC_EXEC s1 in
+  let memaccess f args rd wr =
+    list_mk_comb(`memaccess_inbounds:aarch32_uarch_event list->(int32#num)list->(int32#num)list->bool`,
+                 [list_mk_comb(f,args); rd; wr]) in
+  let tailty = `:num->num->int32->int32->int32->num->aarch32_uarch_event list` in
+  let loopty = `:num->num->num->int32->int32->num->aarch32_uarch_event list` in
+  REWRITE_TAC[C_ARGUMENTS; SOME_FLAGS; fst AES_HW_CBC_EXEC; NONOVERLAPPING_CLAUSES] THEN
+  REPEAT GEN_TAC THEN AESV8_ROUNDS_TAC (fun n ->
+    let nt = mk_small_numeral n in
+    let tail r a =
+      callee AES_HW_CBC_DEC_TAIL_SAFE "f_events_callee_tail" tailty
+        [nt; r; a; `key:int32`; `ivec:int32`; `pc:num`] in
+    (* Encryption: the prologue and the first block's first round, then the
+       loop, then the last block's stores to the buffer and to ivec. *)
+    let enc =
+      ASM_CASES_TAC `nb <= 1` THEN
+      W(fun (asl,_) ->
+        let one = exists (fun (_,th) -> concl th = `nb <= 1`) asl in
+        let nsteps = if n = 10 then 29 else 34 in
+        AES_HW_CBC_FACTS_THEN (map AES_HW_CBC_ARITH
+          (if one then [`MIN 1 (nb - 1) = 0`; `~(1 < nb)`]
+           else [`MIN 1 (nb - 1) = 1`; `1 < nb`])) (MAP_EVERY ASSUME_TAC) THEN
+        SUBGOAL_THEN `aarch32_nowrap (word_add buf (word (16 * (nb - 1))):int32) 16`
+          ASSUME_TAC THENL
+         [MATCH_MP_TAC AARCH32_NOWRAP_OFFSET THEN EXISTS_TAC `16 * nb` THEN
+          ASM_REWRITE_TAC[] THEN ASM_ARITH_TAC; ALL_TAC] THEN
+        callee (assoc n AES_HW_CBC_ENC_LOOPS_SAFE) "f_events_callee_loop"
+          `:num->int32->int32->num->aarch32_uarch_event list`
+          [`nb:num`; `buf:int32`; `key:int32`; `pc:num`] THEN
+        start THEN
+        AES_HW_CBC_HEAD_TAC one [EQF_INTRO(ASSUME `~(val (enc:int32) = 0)`); LE_0]
+          nsteps THEN
+        RULE_ASSUM_TAC(REWRITE_RULE[WORD_ADD_0]) THEN
+        bigstep "f_events_callee_loop" ("s" ^ string_of_int nsteps)
+          ("s" ^ string_of_int (nsteps + 1)) THEN
+        AES_HW_CBC_TRACE_STEPS_TAC ((nsteps + 2)--(nsteps + 4)) THEN
+        finish) in
+    (* Decryption: the prologue and the loads of the next blocks, then the
+       tail, or the loop and then the tail for what's left, if anything. *)
+    let dec =
+      FIRST_X_ASSUM(SUBST_ALL_TAC o REWRITE_RULE[VAL_EQ_0] o
+                    check (fun th -> concl th = `val (enc:int32) = 0`)) THEN
+      let short =
+        ASM_CASES_TAC `nb <= 1` THEN
+        W(fun (asl,_) ->
+          let one = exists (fun (_,th) -> concl th = `nb <= 1`) asl in
+          (if one then ALL_TAC else
+           SUBGOAL_THEN `2 <= nb` ASSUME_TAC THENL [ASM_ARITH_TAC; ALL_TAC]) THEN
+          tail `nb:num` `buf:int32` THEN start THEN
+          AES_HW_CBC_HEAD_TAC one AES_HW_CBC_DEC_FLAGS 21 THEN
+          AARCH32_STEPS_TAC AES_HW_CBC_EXEC (22--23) THEN
+          AES_HW_CBC_FACTS_THEN
+           [AES_HW_CBC_VAL `val (word (16 * (nb - 1)):int32) = 16 * (nb - 1)`;
+            AES_HW_CBC_ARITH `32 <= 16 * (nb - 1) <=> F`;
+            AES_HW_CBC_ARITH `16 * (nb - 1) = 32 <=> F`]
+           AARCH32_CMP_FLAGS_TAC THEN
+          AARCH32_STEPS_TAC AES_HW_CBC_EXEC (24--28) THEN
+          REPLACE_READ_TAC `R2` `word_sub (word (16 * nb)) (word 48):int32`
+            (MATCH_MP_TAC AES_HW_CBC_SUB_EQ THEN ASM_ARITH_TAC) THEN
+          bigstep "f_events_callee_tail" "s28" "s29" THEN finish) in
+      let run =
+        start THEN
+        AES_HW_CBC_HEAD_TAC false AES_HW_CBC_DEC_FLAGS 21 THEN
+        AARCH32_STEPS_TAC AES_HW_CBC_EXEC (22--23) THEN
+        AES_HW_CBC_FACTS_THEN
+         [AES_HW_CBC_VAL `val (word (16 * (nb - 1)):int32) = 16 * (nb - 1)`;
+          AES_HW_CBC_ARITH `32 <= 16 * (nb - 1) <=> T`;
+          AES_HW_CBC_SUB `word_sub (word (16 * (nb - 1))) (word 32):int32 =
+                          word (16 * (nb - 1) - 32)`;
+          AES_HW_CBC_ARITH `16 * (nb - 1) - 32 = 16 * (nb - 3)`]
+         (fun ths -> AARCH32_CMP_FLAGS_TAC ths THEN
+                     RULE_ASSUM_TAC(REWRITE_RULE[el 2 ths; el 3 ths])) THEN
+        AARCH32_STEPS_TAC AES_HW_CBC_EXEC (24--33) THEN
+        bigstep "f_events_callee_loop" "s33" "s34" in
+      (* R2 after the loop, 16 (nb - 3m) - 48 as the SUBS counts it. *)
+      let r2 r =
+        REPLACE_READ_TAC `R2`
+          (match r with 0 -> `word 4294967248:int32` | 1 -> `word 4294967264:int32`
+                      | _ -> `word 4294967280:int32`)
+          (MATCH_MP_TAC AES_HW_CBC_SUB_WRAP THEN ASM_ARITH_TAC) in
+      let left r =
+        let rt = mk_small_numeral r and a = `word_add buf (word (16 * (3 * m))):int32` in
+        tail rt a THEN run THEN r2 r THEN
+        AES_HW_CBC_TRACE_STEPS_TAC (35--37) THEN
+        bigstep "f_events_callee_tail" "s37" "s38" THEN
+        AARCH32_MEMACCESS_WEAKEN_TAC
+          (memaccess (mk_var("f_events_callee_tail",tailty))
+             [nt; rt; a; `key:int32`; `ivec:int32`; `pc:num`]
+             `[buf:int32,16 * nb; key:int32,244; ivec:int32,16; argp:int32,8]`
+             `[buf:int32,16 * nb; ivec:int32,16]`) THEN
+        finish in
+      ASM_CASES_TAC `nb <= 2` THENL
+       [short;
+        SUBGOAL_THEN `0 < m` ASSUME_TAC THENL [ASM_ARITH_TAC; ALL_TAC] THEN
+        callee AES_HW_CBC_DEC_LOOP_SAFE "f_events_callee_loop" loopty
+          [nt; `m:num`; `nb:num`; `buf:int32`; `key:int32`; `pc:num`] THEN
+        SUBGOAL_THEN `nb - 3 * m = 0 \/ nb - 3 * m = 1 \/ nb - 3 * m = 2`
+          (REPEAT_TCL DISJ_CASES_THEN ASSUME_TAC) THENL
+         [ASM_ARITH_TAC;
+          run THEN r2 0 THEN AES_HW_CBC_TRACE_STEPS_TAC (35--37) THEN finish;
+          left 1;
+          left 2]] in
+    REPEAT DISCH_TAC THEN
+    ASM_CASES_TAC `nb = 0` THENL
+     [FIRST_X_ASSUM SUBST_ALL_TAC THEN REWRITE_TAC[MULT_CLAUSES] THEN
+      start THEN AES_HW_CBC_TRACE_STEPS_TAC (1--4) THEN finish;
+      ALL_TAC] THEN
+    SUBGOAL_THEN `1 <= nb` ASSUME_TAC THENL [ASM_ARITH_TAC; ALL_TAC] THEN
+    ASM_CASES_TAC `val (enc:int32) = 0` THENL [dec; enc])));;
+
+(* From entry to return: the prologue's MOV of SP to R12, which addresses
+   the fifth and sixth arguments, ivec and enc, its push of R4-R8 and LR and
+   VPUSH of D8-D15 into the 88 bytes below SP, and the epilogue's pops. The
+   trace is a function of the rounds n, the direction enc, the block count,
+   the addresses, SP, pc, and the return address, and every access lands
+   inside the blocks, the schedule, ivec, the stack arguments, or the
+   frame. *)
+let AES_HW_CBC_ENCRYPT_SAFE = REWRITE_RULE[RIGHT_IMP_EXISTS_THM; SKOLEM_THM] (prove
+ (`!n enc nb buf key ivec pc stackpointer returnaddress.
+     (n = 10 \/ n = 12 \/ n = 14) /\ 16 * nb < 2 EXP 32 /\
+     aarch32_nowrap buf (16 * nb) /\ aarch32_nowrap key 244 /\
+     aarch32_nowrap ivec 16 /\
+     nonoverlapping (word pc,0x408) (buf,16 * nb) /\
+     nonoverlapping (word pc,0x408) (ivec,16) /\
+     nonoverlapping (key,244) (buf,16 * nb) /\
+     nonoverlapping (key,244) (ivec,16) /\
+     nonoverlapping (buf,16 * nb) (ivec,16) /\
+     aarch32_bx_target returnaddress /\ aligned 4 stackpointer /\
+     aarch32_nowrap stackpointer 8 /\
+     aarch32_nowrap (word_sub stackpointer (word 88)) 88 /\
+     ALL (nonoverlapping (word_sub stackpointer (word 88),88))
+         [word pc,0x408; key,244; buf,16 * nb; ivec,16; stackpointer,8]
+     ==> ?delta. !e. ensures aarch32
+      (\s. aligned_bytes_loaded s (word pc) aes_hw_cbc_encrypt_mc /\
+           read PC s = word pc /\
+           read SP s = stackpointer /\
+           read LR s = returnaddress /\
+           C_ARGUMENTS [buf; buf; word (16 * nb); key] s /\
+           read (memory :> bytes32 stackpointer) s = ivec /\
+           read (memory :> bytes32 (word_add stackpointer (word 4))) s = enc /\
+           read (memory :> bytes32 (word_add key (word 240))) s = word n /\
+           read events s = e)
+      (\s. read PC s = returnaddress /\
+           read events s = APPEND delta e /\
+           memaccess_inbounds delta
+             [buf,16 * nb; key,244; ivec,16; stackpointer,8;
+              word_sub stackpointer (word 88),88]
+             [buf,16 * nb; ivec,16; word_sub stackpointer (word 88),88])
+      (\s s'. T)`,
+  REWRITE_TAC[C_ARGUMENTS; ALL; NONOVERLAPPING_CLAUSES; fst AES_HW_CBC_EXEC] THEN
+  MAP_EVERY X_GEN_TAC [`n:num`; `enc:int32`; `nb:num`; `buf:int32`; `key:int32`;
+                       `ivec:int32`; `pc:num`] THEN
+  WORD_FORALL_OFFSET_TAC 88 THEN X_GEN_TAC `stk:int32` THEN X_GEN_TAC `ret:int32` THEN
+  DISCH_THEN(REPEAT_TCL CONJUNCTS_THEN ASSUME_TAC) THEN
+  MP_TAC AES_HW_CBC_CORE_SAFE THEN
+  DISCH_THEN(X_CHOOSE_THEN
+    `f_events_callee:num->int32->num->num->int32->int32->int32->num->int32->aarch32_uarch_event list`
+    (MP_TAC o SPECL [`n:num`; `enc:int32`; `nb DIV 3`; `nb:num`; `buf:int32`;
+                     `key:int32`; `ivec:int32`; `pc:num`;
+                     `word_add stk (word 88):int32`])) THEN
+  ANTS_TAC THENL
+   [ASM_REWRITE_TAC[NONOVERLAPPING_CLAUSES] THEN
+    MP_TAC(SPECL [`nb:num`; `3`] DIVISION) THEN CONV_TAC NUM_REDUCE_CONV THEN ARITH_TAC;
+    DISCH_THEN(LABEL_TAC "core")] THEN
+  SAFE_META_EXISTS_TAC allowed_vars_e THEN GEN_TAC THEN
+  ENSURES_INIT_TAC "s0" THEN
+  (* The core reads enc at argp + 4, with argp the caller's stk + 88. *)
+  RULE_ASSUM_TAC(CONV_RULE(ONCE_DEPTH_CONV NUM_ADD_CONV) o
+                 REWRITE_RULE[WORD_ADD_ADD_WORD]) THEN
+  AES_HW_CBC_TRACE_STEPS_TAC (1--3) THEN
+  REMOVE_THEN "core" (MP_TAC o SPEC `read events s3`) THEN
+  ASM_REWRITE_TAC[C_ARGUMENTS; SOME_FLAGS; fst AES_HW_CBC_EXEC] THEN
+  AARCH32_BIGSTEP_TAC AES_HW_CBC_EXEC "s4" THEN
+  AES_HW_CBC_TRACE_STEPS_TAC (5--6) THEN
+  ENSURES_FINAL_STATE_TAC THEN ASM_REWRITE_TAC[] THEN
+  CONJ_TAC THENL [EXISTS_E2_TAC allowed_vars_e; DISCHARGE_MEMACCESS_INBOUNDS_TAC]));;

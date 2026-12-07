@@ -1,4 +1,6 @@
-import Rind.MlKemCoding
+module
+public import Rind.MlKemCoding
+@[expose] public section
 
 /-!
 # s2n-bignum's and mlkem-native's packings are FIPS 203's encodings

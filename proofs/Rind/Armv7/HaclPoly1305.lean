@@ -1,4 +1,6 @@
-import Rind.Armv7.HaclPoly1305Block
+module
+public import Rind.Armv7.HaclPoly1305Block
+@[expose] public section
 open Aeneas Aeneas.Std Result
 
 /-!

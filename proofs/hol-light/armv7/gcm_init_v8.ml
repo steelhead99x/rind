@@ -173,3 +173,31 @@ let GCM_INIT_V8_SUBROUTINE_CORRECT = prove
   REWRITE_TAC[fst GCM_INIT_V8_EXEC] THEN
   AARCH32_ADD_RETURN_NOSTACK_TAC GCM_INIT_V8_EXEC
     (REWRITE_RULE[fst GCM_INIT_V8_EXEC] GCM_INIT_V8_CORRECT));;
+
+(* The trace, the load of H, the three stores, and the return, is a
+   function of the addresses, pc, and the return address, and every access
+   lands inside H or the table. *)
+let GCM_INIT_V8_SAFE = prove
+ (`exists f_events.
+     forall e htable hp pc returnaddress.
+       aarch32_nowrap hp 16 /\ aarch32_nowrap htable 48 /\
+       nonoverlapping (word pc,0xa0) (htable,48) /\
+       aarch32_bx_target returnaddress
+       ==> ensures aarch32
+            (\s. aligned_bytes_loaded s (word pc) gcm_init_v8_mc /\
+                 read PC s = word pc /\
+                 read LR s = returnaddress /\
+                 C_ARGUMENTS [htable; hp] s /\
+                 read events s = e)
+            (\s. read PC s = returnaddress /\
+                 exists e2.
+                   read events s = APPEND e2 e /\
+                   e2 = f_events htable hp pc returnaddress /\
+                   memaccess_inbounds e2 [hp,16] [htable,48])
+            (\s s'. T)`,
+  REWRITE_TAC[C_ARGUMENTS; fst GCM_INIT_V8_EXEC; NONOVERLAPPING_CLAUSES] THEN
+  META_EXISTS_TAC THEN REPEAT STRIP_TAC THEN
+  ENSURES_INIT_TAC "s0" THEN
+  AARCH32_TRACE_STEPS_TAC GCM_INIT_V8_EXEC (1--40) THEN
+  ENSURES_FINAL_STATE_TAC THEN ASM_REWRITE_TAC[] THEN
+  DISCHARGE_SAFETY_PROPERTY_TAC);;

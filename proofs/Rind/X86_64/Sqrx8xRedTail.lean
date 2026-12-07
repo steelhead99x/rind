@@ -1,4 +1,6 @@
-import Rind.X86_64.Sqrx8xRedLoop
+module
+public import Rind.X86_64.Sqrx8xRedLoop
+@[expose] public section
 
 /-! # bn_sqrx8x_internal's reduction tail
 

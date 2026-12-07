@@ -1,5 +1,7 @@
-import Rind.X86_64.Mulx4xHead
-import Rind.X86_64.Mulx4xFinal
+module
+public import Rind.X86_64.Mulx4xHead
+public import Rind.X86_64.Mulx4xFinal
+@[expose] public section
 
 open VG VG.X86_64 rind.x86_64.asm rind.x86_64.mul4x
 

@@ -1,4 +1,6 @@
-import RindIsa.AArch64
+module
+public import RindIsa.AArch64
+@[expose] public section
 
 /-!
 # ChaCha20-Poly1305 seal and open for NEON

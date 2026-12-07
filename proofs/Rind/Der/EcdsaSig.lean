@@ -1,7 +1,9 @@
-import Rind.Der.Funs
-import Rind.Spec
-import Rind.Bytes
-import Mathlib.Data.Nat.Digits.Lemmas
+module
+public import Rind.Der.Funs
+public import Rind.Spec
+public import Rind.Bytes
+public import Mathlib.Data.Nat.Digits.Lemmas
+@[expose] public section
 open Aeneas Aeneas.Std Result rind.spec
 
 /-!

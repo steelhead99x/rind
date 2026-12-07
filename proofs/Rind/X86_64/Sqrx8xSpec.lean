@@ -1,4 +1,6 @@
-import Rind.X86_64.Sqrx8xAsm
+module
+public import Rind.X86_64.Sqrx8xAsm
+@[expose] public section
 
 /-! # bn_sqrx8x_internal's contract, and its phases'
 

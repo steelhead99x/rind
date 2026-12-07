@@ -1,5 +1,7 @@
-import Rind.X86_64.Hmac
-import Rind.X86_64.DigestApi
+module
+public import Rind.X86_64.Hmac
+public import Rind.X86_64.DigestApi
+@[expose] public section
 open rind.x86_64
 
 /-!

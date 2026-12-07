@@ -1,5 +1,8 @@
-import Rind.Armv7.X25519Bytes
-import Rind.Armv7.Dalek
+module
+public import Rind.Armv7.X25519Bytes
+public import Rind.Armv7.Dalek
+import Mathlib.Data.LawfulXor.Basic
+@[expose] public section
 open Aeneas Aeneas.Std Result rind.spec
 
 /-!
@@ -24,7 +27,9 @@ safe Rust makes does: the three buffers are 32 bytes each, do not wrap the
 address space, and are clear of the code, the return address is an A32 or
 T32 `bx` target, the AAPCS keeps sp 4-aligned, and the 832 bytes below sp
 that the routine's frame may use neither wrap the address space nor overlap
-the code or the buffers. The ladder's constant time is not proven.
+the code or the buffers. HOL Light's separate
+`X25519_NEON_SUBROUTINE_SAFE` proves the ladder's secret-independent
+branch and memory-access trace on the AArch32 model.
 -/
 
 namespace rind.armv7
@@ -145,7 +150,7 @@ both are. -/
 theorem or_xor_eq_zero (d a b : U64) : (d ||| (a ^^^ b)) = 0#u64 ↔ d = 0#u64 ∧ a = b := by
   have key : ∀ u v : U64, u = v ↔ u.val = v.val := fun u v => ⟨fun h => h ▸ rfl, UScalar.eq_of_val_eq⟩
   rw [key, key d, key a b, UScalar.val_or, UScalar.val_xor]
-  simp [Nat.or_eq_zero_iff, Nat.xor_eq_zero_iff]
+  simp [Nat.or_eq_zero_iff, xor_eq_zero_iff]
 
 /-- Equal numbers of equally many words are the same words. -/
 theorem wordsNat_inj (x y : List U64) (hl : x.length = y.length) : wordsNat x = wordsNat y ↔ x = y := by
@@ -201,9 +206,9 @@ theorem bignum_eq_loop_spec (x y : Slice U64) (hl : x.length = y.length)
 theorem bignum_eq_spec (x y : Slice U64) (hl : x.length = y.length) :
     low.portable.bignum_eq.bignum_eq x y ⦃ b => b = decide (wordsNat x.val = wordsNat y.val) ⦄ := by
   unfold low.portable.bignum_eq.bignum_eq
-  simp only [lift, bind_ok, core.cmp.impls.OrdUsize.max]
   have hxy : x.len = y.len := UScalar.eq_of_val_eq (by simpa [Slice.len, Slice.length] using hl)
-  simp only [hxy, lt_self_iff_false, ↓reduceIte]
+  have hmax : core.cmp.impls.OrdUsize.max y.len y.len = y.len := UScalar.eq_of_val_eq (by simp)
+  simp only [lift, bind_ok, hxy, hmax]
   step with bignum_eq_loop_spec x y hl { start := 0#usize, «end» := y.len } 0#u64
     (by simpa [Slice.len, Slice.length] using hl.symm) (by simp) (by simp) as ⟨d, hd⟩
   simp only [core.hint.black_box, bind_ok, WP.spec_ok]

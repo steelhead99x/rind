@@ -1,5 +1,7 @@
-import Rind.VgChaCha20
-import Rind.VgCurve25519
+module
+public import Rind.VgChaCha20
+public import Rind.VgCurve25519
+@[expose] public section
 open Aeneas Aeneas.Std rind.spec
 open VG.Spec.ChaCha20 (bytesAt leftAt restAt keystreamOf wordLE)
 

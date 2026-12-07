@@ -614,6 +614,29 @@ verify_size!(
     "../../rind/src/high/rsa/rsa8192.pkcs8.der"
 );
 
+// Loading an RSA-2048 public key from its `SubjectPublicKeyInfo`: parsing the
+// DER, checking the modulus and exponent, and computing the Montgomery
+// constants verification takes. Only rind is timed: aws-lc-rs and OpenSSL
+// defer those constants to the first verification, so their loads do less of
+// the work, and the row is left out of the host ranking (admin/bench-report's
+// UNRANKED).
+#[cfg(not(target_arch = "xtensa"))]
+mod rsa2048_load_spki {
+    use swole::bench;
+
+    use super::*;
+
+    fn spki() -> Dit<Vec<u8>> {
+        let key = rind::rsa::PublicKey::new(PUBLIC_KEY_2048).unwrap();
+        Dit::hold(key.to_spki().as_ref().to_vec())
+    }
+
+    #[bench(setup = spki)]
+    fn rind(spki: &Dit<Vec<u8>>) {
+        black_box(rind::rsa::PublicKey::from_spki(black_box(spki)).unwrap());
+    }
+}
+
 #[cfg(not(target_arch = "xtensa"))]
 fn main() {
     swole::main();

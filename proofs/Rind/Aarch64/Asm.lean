@@ -1,6 +1,8 @@
-import RindIsa.AArch64
-import Mathlib.Tactic
-import Std.Tactic.BVDecide
+module
+public import RindIsa.AArch64
+public import Mathlib.Tactic
+public import Std.Tactic.BVDecide
+@[expose] public section
 
 open VG VG.AArch64
 

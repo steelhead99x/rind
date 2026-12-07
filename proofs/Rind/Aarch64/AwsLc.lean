@@ -1,6 +1,8 @@
-import Rind.Aarch64.Funs
-import Rind.Aarch64.VgSha512
-import Rind.Sha2Lemmas
+module
+public import Rind.Aarch64.Funs
+public import Rind.Aarch64.VgSha512
+public import Rind.Sha2Lemmas
+@[expose] public section
 open Aeneas Aeneas.Std Result rind.spec
 
 /-!

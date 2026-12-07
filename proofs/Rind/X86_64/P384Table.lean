@@ -1,5 +1,7 @@
-import Rind.X86_64.Funs
-import Rind.P384Group
+module
+public import Rind.X86_64.Funs
+public import Rind.P384Group
+@[expose] public section
 open Aeneas Aeneas.Std rind.spec
 
 /-!

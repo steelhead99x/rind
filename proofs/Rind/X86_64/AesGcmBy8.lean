@@ -1,6 +1,8 @@
-import Rind.X86_64.GhashClmul
-import Rind.X86_64.AesGcm
-import Rind.GcmSpec
+module
+public import Rind.X86_64.GhashClmul
+public import Rind.X86_64.AesGcm
+public import Rind.GcmSpec
+@[expose] public section
 open Aeneas Aeneas.Std Result rind.vale rind.simd
 
 /-!

@@ -1,6 +1,8 @@
-import Rind.Sha3
-import Rind.Sha2
-import Rind.Rsa
+module
+public import Rind.Sha3
+public import Rind.Sha2
+public import Rind.Rsa
+@[expose] public section
 
 /-!
 # SLH-DSA

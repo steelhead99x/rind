@@ -1,8 +1,9 @@
+module
 -- Vendored from SymCrypt (https://github.com/microsoft/SymCrypt), `SymCRust/lean/Symcrust/Properties/MLKEM/Ntt/NttSpecAux.lean` at
 -- c2e575ace0ea4b6b7a4184c1f19b81d1d5b2b5be.
 -- Copyright (c) Microsoft Corporation. MIT License:
 -- https://github.com/microsoft/SymCrypt/blob/c2e575ace0ea4b6b7a4184c1f19b81d1d5b2b5be/LICENSE.txt
--- Changed: the import paths, `Prod` for `MProd`, as Lean now elaborates `do`'s mutable
+-- Changed: module header, the import paths, `Prod` for `MProd`, as Lean now elaborates `do`'s mutable
 -- state, two `simp only [pure_bind]` that no longer make progress removed, and
 -- `size_step_one_const_len` moved here from
 -- `Symcrust/Properties/MLKEM/AeneasExtras.lean`, whose other imports rind lacks.
@@ -15,8 +16,9 @@ proofs (in `Ntt.lean` / `Intt.lean`) target these auxiliary functions, and a
 single equation per direction (`ntt_eq` / `invNtt_eq`) closes the loop back
 to the FIPS spec.
 -/
-import Rind.SymCrypt.MlKemPolynomials
-import Rind.SymCrypt.NatBit
+public import Rind.SymCrypt.MlKemPolynomials
+public import Rind.SymCrypt.NatBit
+@[expose] public section
 
 namespace Symcrust.Properties.MLKEM.Ntt
 

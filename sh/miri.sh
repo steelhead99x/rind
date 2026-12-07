@@ -56,14 +56,17 @@ slow=(
     high::hmac_drbg::tests::cavp
     high::hpke::tests::derives_from_any_length
     high::hpke::tests::every_suite_round_trips
+    high::hpke::tests::hpke_pq
     high::hpke::tests::opens_compressed_enc
     high::hpke::tests::rfc9180
     high::hpke::tests::secret_decapsulation
     high::hpke::tests::wycheproof_decrypt
+    high::hpke::tests::wycheproof_encap
     high::hpke::tests::wycheproof_sequence
     high::kem::tests::boringssl
     high::kem::tests::cctv_accumulated
     high::kem::tests::cctv_modulus
+    high::kem::tests::hpke_pq_kem_vectors
     high::kem::tests::wycheproof_decaps
     high::kem::tests::wycheproof_semi_expanded_decaps
     high::kem::tests::wycheproof_encaps
@@ -112,6 +115,7 @@ slow=(
     high::rsa::tests::verify_rejects_signature_not_modulus_length
     high::signature::any::tests::accepts_exactly_what_each_type_does
     high::signature::any::tests::loads_each_type_as_its_own_loader_does
+    high::signature::rsa::tests::lazy_encoding_matches_the_encoder_for_loaded_keys
     high::signature::tests::ecdsa_generated_public_key_agrees_whichever_reads_first
     high::signature::tests::ecdsa_private_key_round_trips
     high::signature::tests::ecdsa_signs_and_verifies_any_digest

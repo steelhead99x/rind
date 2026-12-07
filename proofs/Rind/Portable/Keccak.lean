@@ -1,5 +1,7 @@
-import Rind.Portable.Funs
-import Rind.KeccakStates
+module
+public import Rind.Portable.Funs
+public import Rind.KeccakStates
+@[expose] public section
 open Aeneas Aeneas.Std Result rind.spec
 
 /-!

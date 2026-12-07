@@ -1,4 +1,6 @@
-import Rind.X86_64.Sqr8xTriPass
+module
+public import Rind.X86_64.Sqr8xTriPass
+@[expose] public section
 
 /-! # bn_sqr8x_internal's triangle
 

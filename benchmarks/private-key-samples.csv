@@ -1,0 +1,769 @@
+operation,set,round,measurement,microseconds
+RSA key generation,2048,0,rind,36586
+RSA key generation,2048,0,aws-lc-rs,55067
+RSA key generation,3072,0,rind,155581
+RSA key generation,3072,0,aws-lc-rs,91438
+RSA key generation,4096,0,rind,397028
+RSA key generation,4096,0,aws-lc-rs,284224
+RSA key generation,2048,1,rind,73124
+RSA key generation,2048,1,aws-lc-rs,86589
+RSA key generation,3072,1,rind,70683
+RSA key generation,3072,1,aws-lc-rs,75705
+RSA key generation,4096,1,rind,671026
+RSA key generation,4096,1,aws-lc-rs,229612
+RSA key generation,2048,2,rind,28921
+RSA key generation,2048,2,aws-lc-rs,30694
+RSA key generation,3072,2,rind,302601
+RSA key generation,3072,2,aws-lc-rs,65230
+RSA key generation,4096,2,rind,1584794
+RSA key generation,4096,2,aws-lc-rs,317135
+RSA key generation,2048,3,rind,119578
+RSA key generation,2048,3,aws-lc-rs,119508
+RSA key generation,3072,3,rind,43986
+RSA key generation,3072,3,aws-lc-rs,140010
+RSA key generation,4096,3,rind,360832
+RSA key generation,4096,3,aws-lc-rs,583403
+RSA key generation,2048,4,rind,43870
+RSA key generation,2048,4,aws-lc-rs,48486
+RSA key generation,3072,4,rind,90140
+RSA key generation,3072,4,aws-lc-rs,330409
+RSA key generation,4096,4,rind,1025948
+RSA key generation,4096,4,aws-lc-rs,789015
+RSA key generation,2048,5,rind,35738
+RSA key generation,2048,5,aws-lc-rs,96356
+RSA key generation,3072,5,rind,91340
+RSA key generation,3072,5,aws-lc-rs,142582
+RSA key generation,4096,5,rind,1527625
+RSA key generation,4096,5,aws-lc-rs,896377
+RSA key generation,2048,6,rind,76216
+RSA key generation,2048,6,aws-lc-rs,65321
+RSA key generation,3072,6,rind,494170
+RSA key generation,3072,6,aws-lc-rs,263464
+RSA key generation,4096,6,rind,467429
+RSA key generation,4096,6,aws-lc-rs,922284
+RSA key generation,2048,7,rind,15640
+RSA key generation,2048,7,aws-lc-rs,48055
+RSA key generation,3072,7,rind,103940
+RSA key generation,3072,7,aws-lc-rs,114034
+RSA key generation,4096,7,rind,79921
+RSA key generation,4096,7,aws-lc-rs,1071192
+RSA key generation,2048,8,rind,91823
+RSA key generation,2048,8,aws-lc-rs,122271
+RSA key generation,3072,8,rind,698777
+RSA key generation,3072,8,aws-lc-rs,339832
+RSA key generation,4096,8,rind,561631
+RSA key generation,4096,8,aws-lc-rs,655592
+RSA key generation,2048,9,rind,109157
+RSA key generation,2048,9,aws-lc-rs,100434
+RSA key generation,3072,9,rind,353892
+RSA key generation,3072,9,aws-lc-rs,271678
+RSA key generation,4096,9,rind,779246
+RSA key generation,4096,9,aws-lc-rs,753089
+RSA key generation,2048,10,rind,60037
+RSA key generation,2048,10,aws-lc-rs,88633
+RSA key generation,3072,10,rind,30197
+RSA key generation,3072,10,aws-lc-rs,442105
+RSA key generation,4096,10,rind,127691
+RSA key generation,4096,10,aws-lc-rs,533251
+RSA key generation,2048,11,rind,64695
+RSA key generation,2048,11,aws-lc-rs,83855
+RSA key generation,3072,11,rind,331871
+RSA key generation,3072,11,aws-lc-rs,266939
+RSA key generation,4096,11,rind,173497
+RSA key generation,4096,11,aws-lc-rs,718820
+RSA key generation,2048,12,rind,40805
+RSA key generation,2048,12,aws-lc-rs,143186
+RSA key generation,3072,12,rind,345348
+RSA key generation,3072,12,aws-lc-rs,230952
+RSA key generation,4096,12,rind,317316
+RSA key generation,4096,12,aws-lc-rs,298780
+RSA key generation,2048,13,rind,25981
+RSA key generation,2048,13,aws-lc-rs,129386
+RSA key generation,3072,13,rind,895959
+RSA key generation,3072,13,aws-lc-rs,548086
+RSA key generation,4096,13,rind,864570
+RSA key generation,4096,13,aws-lc-rs,1991188
+RSA key generation,2048,14,rind,29943
+RSA key generation,2048,14,aws-lc-rs,140170
+RSA key generation,3072,14,rind,198509
+RSA key generation,3072,14,aws-lc-rs,398159
+RSA key generation,4096,14,rind,289822
+RSA key generation,4096,14,aws-lc-rs,348034
+RSA key generation,2048,15,rind,16279
+RSA key generation,2048,15,aws-lc-rs,80987
+RSA key generation,3072,15,rind,381425
+RSA key generation,3072,15,aws-lc-rs,702455
+RSA key generation,4096,15,rind,847524
+RSA key generation,4096,15,aws-lc-rs,916550
+RSA key generation,2048,16,rind,57817
+RSA key generation,2048,16,aws-lc-rs,80942
+RSA key generation,3072,16,rind,134494
+RSA key generation,3072,16,aws-lc-rs,413867
+RSA key generation,4096,16,rind,752141
+RSA key generation,4096,16,aws-lc-rs,482382
+RSA key generation,2048,17,rind,52435
+RSA key generation,2048,17,aws-lc-rs,36465
+RSA key generation,3072,17,rind,277436
+RSA key generation,3072,17,aws-lc-rs,179827
+RSA key generation,4096,17,rind,80773
+RSA key generation,4096,17,aws-lc-rs,682177
+RSA key generation,2048,18,rind,63620
+RSA key generation,2048,18,aws-lc-rs,112312
+RSA key generation,3072,18,rind,186127
+RSA key generation,3072,18,aws-lc-rs,148045
+RSA key generation,4096,18,rind,669694
+RSA key generation,4096,18,aws-lc-rs,329834
+RSA key generation,2048,19,rind,19787
+RSA key generation,2048,19,aws-lc-rs,47649
+RSA key generation,3072,19,rind,366039
+RSA key generation,3072,19,aws-lc-rs,328542
+RSA key generation,4096,19,rind,620209
+RSA key generation,4096,19,aws-lc-rs,370710
+RSA key generation,2048,20,rind,37542
+RSA key generation,2048,20,aws-lc-rs,110130
+RSA key generation,3072,20,rind,177899
+RSA key generation,3072,20,aws-lc-rs,276707
+RSA key generation,4096,20,rind,988501
+RSA key generation,4096,20,aws-lc-rs,934718
+RSA key generation,2048,21,rind,32395
+RSA key generation,2048,21,aws-lc-rs,67496
+RSA key generation,3072,21,rind,42098
+RSA key generation,3072,21,aws-lc-rs,270299
+RSA key generation,4096,21,rind,752560
+RSA key generation,4096,21,aws-lc-rs,396131
+RSA key generation,2048,22,rind,39011
+RSA key generation,2048,22,aws-lc-rs,91338
+RSA key generation,3072,22,rind,234253
+RSA key generation,3072,22,aws-lc-rs,270108
+RSA key generation,4096,22,rind,712268
+RSA key generation,4096,22,aws-lc-rs,904345
+RSA key generation,2048,23,rind,9403
+RSA key generation,2048,23,aws-lc-rs,89166
+RSA key generation,3072,23,rind,385776
+RSA key generation,3072,23,aws-lc-rs,179160
+RSA key generation,4096,23,rind,518040
+RSA key generation,4096,23,aws-lc-rs,636710
+RSA key generation,2048,24,rind,81469
+RSA key generation,2048,24,aws-lc-rs,54799
+RSA key generation,3072,24,rind,243347
+RSA key generation,3072,24,aws-lc-rs,196305
+RSA key generation,4096,24,rind,154684
+RSA key generation,4096,24,aws-lc-rs,752681
+RSA key generation,2048,25,rind,18389
+RSA key generation,2048,25,aws-lc-rs,98759
+RSA key generation,3072,25,rind,150760
+RSA key generation,3072,25,aws-lc-rs,501215
+RSA key generation,4096,25,rind,716462
+RSA key generation,4096,25,aws-lc-rs,625571
+RSA key generation,2048,26,rind,13331
+RSA key generation,2048,26,aws-lc-rs,69229
+RSA key generation,3072,26,rind,830875
+RSA key generation,3072,26,aws-lc-rs,258731
+RSA key generation,4096,26,rind,208980
+RSA key generation,4096,26,aws-lc-rs,1154626
+RSA key generation,2048,27,rind,16163
+RSA key generation,2048,27,aws-lc-rs,76578
+RSA key generation,3072,27,rind,323384
+RSA key generation,3072,27,aws-lc-rs,291788
+RSA key generation,4096,27,rind,484431
+RSA key generation,4096,27,aws-lc-rs,1613407
+RSA key generation,2048,28,rind,60919
+RSA key generation,2048,28,aws-lc-rs,88176
+RSA key generation,3072,28,rind,228571
+RSA key generation,3072,28,aws-lc-rs,338143
+RSA key generation,4096,28,rind,624479
+RSA key generation,4096,28,aws-lc-rs,359025
+RSA key generation,2048,29,rind,111742
+RSA key generation,2048,29,aws-lc-rs,42226
+RSA key generation,3072,29,rind,484446
+RSA key generation,3072,29,aws-lc-rs,239414
+RSA key generation,4096,29,rind,255640
+RSA key generation,4096,29,aws-lc-rs,541403
+RSA key generation,2048,30,rind,42673
+RSA key generation,2048,30,aws-lc-rs,59576
+RSA key generation,3072,30,rind,197206
+RSA key generation,3072,30,aws-lc-rs,391662
+RSA key generation,4096,30,rind,403765
+RSA key generation,4096,30,aws-lc-rs,379624
+RSA key generation,2048,31,rind,25388
+RSA key generation,2048,31,aws-lc-rs,88993
+RSA key generation,3072,31,rind,85130
+RSA key generation,3072,31,aws-lc-rs,188812
+RSA key generation,4096,31,rind,356208
+RSA key generation,4096,31,aws-lc-rs,698351
+RSA key generation,2048,32,rind,22455
+RSA key generation,2048,32,aws-lc-rs,174903
+RSA key generation,3072,32,rind,314034
+RSA key generation,3072,32,aws-lc-rs,389443
+RSA key generation,4096,32,rind,559151
+RSA key generation,4096,32,aws-lc-rs,1184676
+RSA key generation,2048,33,rind,133158
+RSA key generation,2048,33,aws-lc-rs,92036
+RSA key generation,3072,33,rind,70556
+RSA key generation,3072,33,aws-lc-rs,313201
+RSA key generation,4096,33,rind,591186
+RSA key generation,4096,33,aws-lc-rs,447282
+RSA key generation,2048,34,rind,43306
+RSA key generation,2048,34,aws-lc-rs,61696
+RSA key generation,3072,34,rind,164115
+RSA key generation,3072,34,aws-lc-rs,263088
+RSA key generation,4096,34,rind,648704
+RSA key generation,4096,34,aws-lc-rs,1189821
+RSA key generation,2048,35,rind,34433
+RSA key generation,2048,35,aws-lc-rs,271973
+RSA key generation,3072,35,rind,31983
+RSA key generation,3072,35,aws-lc-rs,240246
+RSA key generation,4096,35,rind,464273
+RSA key generation,4096,35,aws-lc-rs,875672
+RSA key generation,2048,36,rind,25386
+RSA key generation,2048,36,aws-lc-rs,66529
+RSA key generation,3072,36,rind,374241
+RSA key generation,3072,36,aws-lc-rs,259333
+RSA key generation,4096,36,rind,889234
+RSA key generation,4096,36,aws-lc-rs,1238857
+RSA key generation,2048,37,rind,49085
+RSA key generation,2048,37,aws-lc-rs,122764
+RSA key generation,3072,37,rind,240285
+RSA key generation,3072,37,aws-lc-rs,257270
+RSA key generation,4096,37,rind,793890
+RSA key generation,4096,37,aws-lc-rs,247475
+RSA key generation,2048,38,rind,32645
+RSA key generation,2048,38,aws-lc-rs,242237
+RSA key generation,3072,38,rind,323913
+RSA key generation,3072,38,aws-lc-rs,174443
+RSA key generation,4096,38,rind,37017
+RSA key generation,4096,38,aws-lc-rs,281637
+RSA key generation,2048,39,rind,87776
+RSA key generation,2048,39,aws-lc-rs,86906
+RSA key generation,3072,39,rind,80172
+RSA key generation,3072,39,aws-lc-rs,250399
+RSA key generation,4096,39,rind,646987
+RSA key generation,4096,39,aws-lc-rs,334585
+RSA key generation,2048,40,rind,84570
+RSA key generation,2048,40,aws-lc-rs,44401
+RSA key generation,3072,40,rind,159002
+RSA key generation,3072,40,aws-lc-rs,263125
+RSA key generation,4096,40,rind,1547497
+RSA key generation,4096,40,aws-lc-rs,916410
+RSA key generation,2048,41,rind,14163
+RSA key generation,2048,41,aws-lc-rs,94729
+RSA key generation,3072,41,rind,796061
+RSA key generation,3072,41,aws-lc-rs,291300
+RSA key generation,4096,41,rind,850394
+RSA key generation,4096,41,aws-lc-rs,525016
+RSA key generation,2048,42,rind,56623
+RSA key generation,2048,42,aws-lc-rs,73139
+RSA key generation,3072,42,rind,196270
+RSA key generation,3072,42,aws-lc-rs,211103
+RSA key generation,4096,42,rind,926806
+RSA key generation,4096,42,aws-lc-rs,953746
+RSA key generation,2048,43,rind,45578
+RSA key generation,2048,43,aws-lc-rs,39887
+RSA key generation,3072,43,rind,142509
+RSA key generation,3072,43,aws-lc-rs,341290
+RSA key generation,4096,43,rind,470579
+RSA key generation,4096,43,aws-lc-rs,715217
+RSA key generation,2048,44,rind,76485
+RSA key generation,2048,44,aws-lc-rs,106838
+RSA key generation,3072,44,rind,365957
+RSA key generation,3072,44,aws-lc-rs,342632
+RSA key generation,4096,44,rind,1381714
+RSA key generation,4096,44,aws-lc-rs,1334816
+RSA key generation,2048,45,rind,56314
+RSA key generation,2048,45,aws-lc-rs,70334
+RSA key generation,3072,45,rind,117353
+RSA key generation,3072,45,aws-lc-rs,992409
+RSA key generation,4096,45,rind,385714
+RSA key generation,4096,45,aws-lc-rs,1469856
+RSA key generation,2048,46,rind,128666
+RSA key generation,2048,46,aws-lc-rs,60445
+RSA key generation,3072,46,rind,306299
+RSA key generation,3072,46,aws-lc-rs,177521
+RSA key generation,4096,46,rind,625677
+RSA key generation,4096,46,aws-lc-rs,613245
+RSA key generation,2048,47,rind,17206
+RSA key generation,2048,47,aws-lc-rs,157956
+RSA key generation,3072,47,rind,86917
+RSA key generation,3072,47,aws-lc-rs,417277
+RSA key generation,4096,47,rind,512501
+RSA key generation,4096,47,aws-lc-rs,1120123
+RSA key generation,2048,48,rind,103429
+RSA key generation,2048,48,aws-lc-rs,51124
+RSA key generation,3072,48,rind,508147
+RSA key generation,3072,48,aws-lc-rs,152439
+RSA key generation,4096,48,rind,530155
+RSA key generation,4096,48,aws-lc-rs,595216
+RSA key generation,2048,49,rind,53085
+RSA key generation,2048,49,aws-lc-rs,75098
+RSA key generation,3072,49,rind,564459
+RSA key generation,3072,49,aws-lc-rs,339235
+RSA key generation,4096,49,rind,484182
+RSA key generation,4096,49,aws-lc-rs,367182
+RSA key generation,2048,50,rind,114499
+RSA key generation,2048,50,aws-lc-rs,48058
+RSA key generation,3072,50,rind,563736
+RSA key generation,3072,50,aws-lc-rs,424612
+RSA key generation,4096,50,rind,902639
+RSA key generation,4096,50,aws-lc-rs,1412060
+RSA key generation,2048,51,rind,119364
+RSA key generation,2048,51,aws-lc-rs,149521
+RSA key generation,3072,51,rind,376721
+RSA key generation,3072,51,aws-lc-rs,856774
+RSA key generation,4096,51,rind,1051733
+RSA key generation,4096,51,aws-lc-rs,836985
+RSA key generation,2048,52,rind,96264
+RSA key generation,2048,52,aws-lc-rs,89902
+RSA key generation,3072,52,rind,357617
+RSA key generation,3072,52,aws-lc-rs,505575
+RSA key generation,4096,52,rind,313416
+RSA key generation,4096,52,aws-lc-rs,689089
+RSA key generation,2048,53,rind,60735
+RSA key generation,2048,53,aws-lc-rs,80204
+RSA key generation,3072,53,rind,103109
+RSA key generation,3072,53,aws-lc-rs,280482
+RSA key generation,4096,53,rind,213944
+RSA key generation,4096,53,aws-lc-rs,709418
+RSA key generation,2048,54,rind,100511
+RSA key generation,2048,54,aws-lc-rs,72514
+RSA key generation,3072,54,rind,62389
+RSA key generation,3072,54,aws-lc-rs,175982
+RSA key generation,4096,54,rind,449056
+RSA key generation,4096,54,aws-lc-rs,837890
+RSA key generation,2048,55,rind,51582
+RSA key generation,2048,55,aws-lc-rs,60248
+RSA key generation,3072,55,rind,136931
+RSA key generation,3072,55,aws-lc-rs,233949
+RSA key generation,4096,55,rind,391525
+RSA key generation,4096,55,aws-lc-rs,255121
+RSA key generation,2048,56,rind,67745
+RSA key generation,2048,56,aws-lc-rs,83936
+RSA key generation,3072,56,rind,207773
+RSA key generation,3072,56,aws-lc-rs,470768
+RSA key generation,4096,56,rind,1002626
+RSA key generation,4096,56,aws-lc-rs,852730
+RSA key generation,2048,57,rind,18412
+RSA key generation,2048,57,aws-lc-rs,135063
+RSA key generation,3072,57,rind,505802
+RSA key generation,3072,57,aws-lc-rs,247054
+RSA key generation,4096,57,rind,940351
+RSA key generation,4096,57,aws-lc-rs,354822
+RSA key generation,2048,58,rind,31618
+RSA key generation,2048,58,aws-lc-rs,151560
+RSA key generation,3072,58,rind,261975
+RSA key generation,3072,58,aws-lc-rs,412305
+RSA key generation,4096,58,rind,444965
+RSA key generation,4096,58,aws-lc-rs,453116
+RSA key generation,2048,59,rind,50066
+RSA key generation,2048,59,aws-lc-rs,69502
+RSA key generation,3072,59,rind,129409
+RSA key generation,3072,59,aws-lc-rs,380459
+RSA key generation,4096,59,rind,353973
+RSA key generation,4096,59,aws-lc-rs,1232417
+RSA key generation,2048,60,rind,29373
+RSA key generation,2048,60,aws-lc-rs,105446
+RSA key generation,3072,60,rind,281576
+RSA key generation,3072,60,aws-lc-rs,451616
+RSA key generation,4096,60,rind,1167779
+RSA key generation,4096,60,aws-lc-rs,1313432
+RSA key generation,2048,61,rind,23879
+RSA key generation,2048,61,aws-lc-rs,153431
+RSA key generation,3072,61,rind,299631
+RSA key generation,3072,61,aws-lc-rs,181229
+RSA key generation,4096,61,rind,906055
+RSA key generation,4096,61,aws-lc-rs,1619125
+RSA key generation,2048,62,rind,29906
+RSA key generation,2048,62,aws-lc-rs,43735
+RSA key generation,3072,62,rind,423271
+RSA key generation,3072,62,aws-lc-rs,97271
+RSA key generation,4096,62,rind,1412031
+RSA key generation,4096,62,aws-lc-rs,777383
+RSA key generation,2048,63,rind,94842
+RSA key generation,2048,63,aws-lc-rs,74235
+RSA key generation,3072,63,rind,708852
+RSA key generation,3072,63,aws-lc-rs,638390
+RSA key generation,4096,63,rind,811777
+RSA key generation,4096,63,aws-lc-rs,1447135
+SLH-DSA sign,Sha2_128s,0,rind,47124
+SLH-DSA sign,Sha2_128s,0,RustCrypto,102268
+SLH-DSA sign,Sha2_128s,1,rind,48647
+SLH-DSA sign,Sha2_128s,1,RustCrypto,103730
+SLH-DSA sign,Sha2_128s,2,rind,53340
+SLH-DSA sign,Sha2_128s,2,RustCrypto,102238
+SLH-DSA sign,Sha2_128s,3,rind,46738
+SLH-DSA sign,Sha2_128s,3,RustCrypto,102713
+SLH-DSA sign,Sha2_128s,4,rind,47501
+SLH-DSA sign,Sha2_128s,4,RustCrypto,105057
+SLH-DSA sign,Sha2_128s,5,rind,47019
+SLH-DSA sign,Sha2_128s,5,RustCrypto,105525
+SLH-DSA sign,Sha2_128s,6,rind,47469
+SLH-DSA sign,Sha2_128s,6,RustCrypto,102719
+SLH-DSA sign,Sha2_128f,0,rind,2310
+SLH-DSA sign,Sha2_128f,0,RustCrypto,4861
+SLH-DSA sign,Sha2_128f,1,rind,2419
+SLH-DSA sign,Sha2_128f,1,RustCrypto,4864
+SLH-DSA sign,Sha2_128f,2,rind,2375
+SLH-DSA sign,Sha2_128f,2,RustCrypto,4725
+SLH-DSA sign,Sha2_128f,3,rind,2365
+SLH-DSA sign,Sha2_128f,3,RustCrypto,4861
+SLH-DSA sign,Sha2_128f,4,rind,2287
+SLH-DSA sign,Sha2_128f,4,RustCrypto,5156
+SLH-DSA sign,Sha2_128f,5,rind,2340
+SLH-DSA sign,Sha2_128f,5,RustCrypto,5021
+SLH-DSA sign,Sha2_128f,6,rind,2316
+SLH-DSA sign,Sha2_128f,6,RustCrypto,4877
+SLH-DSA sign,Sha2_192s,0,rind,116852
+SLH-DSA sign,Sha2_192s,0,RustCrypto,219136
+SLH-DSA sign,Sha2_192s,1,rind,114984
+SLH-DSA sign,Sha2_192s,1,RustCrypto,209575
+SLH-DSA sign,Sha2_192s,2,rind,114984
+SLH-DSA sign,Sha2_192s,2,RustCrypto,209253
+SLH-DSA sign,Sha2_192s,3,rind,115459
+SLH-DSA sign,Sha2_192s,3,RustCrypto,211334
+SLH-DSA sign,Sha2_192s,4,rind,114656
+SLH-DSA sign,Sha2_192s,4,RustCrypto,211002
+SLH-DSA sign,Sha2_192s,5,rind,115143
+SLH-DSA sign,Sha2_192s,5,RustCrypto,209973
+SLH-DSA sign,Sha2_192s,6,rind,120441
+SLH-DSA sign,Sha2_192s,6,RustCrypto,198958
+SLH-DSA sign,Sha2_192f,0,rind,5880
+SLH-DSA sign,Sha2_192f,0,RustCrypto,8471
+SLH-DSA sign,Sha2_192f,1,rind,4901
+SLH-DSA sign,Sha2_192f,1,RustCrypto,9129
+SLH-DSA sign,Sha2_192f,2,rind,4962
+SLH-DSA sign,Sha2_192f,2,RustCrypto,9021
+SLH-DSA sign,Sha2_192f,3,rind,5321
+SLH-DSA sign,Sha2_192f,3,RustCrypto,9086
+SLH-DSA sign,Sha2_192f,4,rind,4945
+SLH-DSA sign,Sha2_192f,4,RustCrypto,8520
+SLH-DSA sign,Sha2_192f,5,rind,5786
+SLH-DSA sign,Sha2_192f,5,RustCrypto,8317
+SLH-DSA sign,Sha2_192f,6,rind,4870
+SLH-DSA sign,Sha2_192f,6,RustCrypto,9072
+SLH-DSA sign,Sha2_256s,0,rind,118304
+SLH-DSA sign,Sha2_256s,0,RustCrypto,197393
+SLH-DSA sign,Sha2_256s,1,rind,120862
+SLH-DSA sign,Sha2_256s,1,RustCrypto,198438
+SLH-DSA sign,Sha2_256s,2,rind,136161
+SLH-DSA sign,Sha2_256s,2,RustCrypto,197728
+SLH-DSA sign,Sha2_256s,3,rind,126896
+SLH-DSA sign,Sha2_256s,3,RustCrypto,196028
+SLH-DSA sign,Sha2_256s,4,rind,125955
+SLH-DSA sign,Sha2_256s,4,RustCrypto,197380
+SLH-DSA sign,Sha2_256s,5,rind,126038
+SLH-DSA sign,Sha2_256s,5,RustCrypto,199711
+SLH-DSA sign,Sha2_256s,6,rind,128496
+SLH-DSA sign,Sha2_256s,6,RustCrypto,196910
+SLH-DSA sign,Sha2_256f,0,rind,11860
+SLH-DSA sign,Sha2_256f,0,RustCrypto,17781
+SLH-DSA sign,Sha2_256f,1,rind,11850
+SLH-DSA sign,Sha2_256f,1,RustCrypto,17540
+SLH-DSA sign,Sha2_256f,2,rind,11839
+SLH-DSA sign,Sha2_256f,2,RustCrypto,17877
+SLH-DSA sign,Sha2_256f,3,rind,9821
+SLH-DSA sign,Sha2_256f,3,RustCrypto,19538
+SLH-DSA sign,Sha2_256f,4,rind,9839
+SLH-DSA sign,Sha2_256f,4,RustCrypto,17793
+SLH-DSA sign,Sha2_256f,5,rind,11685
+SLH-DSA sign,Sha2_256f,5,RustCrypto,17586
+SLH-DSA sign,Sha2_256f,6,rind,9892
+SLH-DSA sign,Sha2_256f,6,RustCrypto,18403
+SLH-DSA sign,Shake128s,0,rind,223087
+SLH-DSA sign,Shake128s,0,RustCrypto,1072486
+SLH-DSA sign,Shake128s,1,rind,205538
+SLH-DSA sign,Shake128s,1,RustCrypto,1051455
+SLH-DSA sign,Shake128s,2,rind,218831
+SLH-DSA sign,Shake128s,2,RustCrypto,1076931
+SLH-DSA sign,Shake128s,3,rind,380370
+SLH-DSA sign,Shake128s,3,RustCrypto,1038012
+SLH-DSA sign,Shake128s,4,rind,829431
+SLH-DSA sign,Shake128s,4,RustCrypto,2428781
+SLH-DSA sign,Shake128s,5,rind,284508
+SLH-DSA sign,Shake128s,5,RustCrypto,1274771
+SLH-DSA sign,Shake128s,6,rind,298903
+SLH-DSA sign,Shake128s,6,RustCrypto,1076689
+SLH-DSA sign,Shake128f,0,rind,13011
+SLH-DSA sign,Shake128f,0,RustCrypto,53538
+SLH-DSA sign,Shake128f,1,rind,13408
+SLH-DSA sign,Shake128f,1,RustCrypto,55455
+SLH-DSA sign,Shake128f,2,rind,14497
+SLH-DSA sign,Shake128f,2,RustCrypto,52653
+SLH-DSA sign,Shake128f,3,rind,15075
+SLH-DSA sign,Shake128f,3,RustCrypto,53666
+SLH-DSA sign,Shake128f,4,rind,14470
+SLH-DSA sign,Shake128f,4,RustCrypto,52091
+SLH-DSA sign,Shake128f,5,rind,14530
+SLH-DSA sign,Shake128f,5,RustCrypto,52991
+SLH-DSA sign,Shake128f,6,rind,14558
+SLH-DSA sign,Shake128f,6,RustCrypto,51939
+SLH-DSA sign,Shake192s,0,rind,393206
+SLH-DSA sign,Shake192s,0,RustCrypto,1820552
+SLH-DSA sign,Shake192s,1,rind,521126
+SLH-DSA sign,Shake192s,1,RustCrypto,2111887
+SLH-DSA sign,Shake192s,2,rind,494094
+SLH-DSA sign,Shake192s,2,RustCrypto,1943495
+SLH-DSA sign,Shake192s,3,rind,459850
+SLH-DSA sign,Shake192s,3,RustCrypto,2043864
+SLH-DSA sign,Shake192s,4,rind,528725
+SLH-DSA sign,Shake192s,4,RustCrypto,2298249
+SLH-DSA sign,Shake192s,5,rind,382272
+SLH-DSA sign,Shake192s,5,RustCrypto,1897483
+SLH-DSA sign,Shake192s,6,rind,486523
+SLH-DSA sign,Shake192s,6,RustCrypto,1869764
+SLH-DSA sign,Shake192f,0,rind,21717
+SLH-DSA sign,Shake192f,0,RustCrypto,87089
+SLH-DSA sign,Shake192f,1,rind,12693
+SLH-DSA sign,Shake192f,1,RustCrypto,83946
+SLH-DSA sign,Shake192f,2,rind,21095
+SLH-DSA sign,Shake192f,2,RustCrypto,83472
+SLH-DSA sign,Shake192f,3,rind,23378
+SLH-DSA sign,Shake192f,3,RustCrypto,86326
+SLH-DSA sign,Shake192f,4,rind,22615
+SLH-DSA sign,Shake192f,4,RustCrypto,83579
+SLH-DSA sign,Shake192f,5,rind,20383
+SLH-DSA sign,Shake192f,5,RustCrypto,79261
+SLH-DSA sign,Shake192f,6,rind,23480
+SLH-DSA sign,Shake192f,6,RustCrypto,84423
+SLH-DSA sign,Shake256s,0,rind,393502
+SLH-DSA sign,Shake256s,0,RustCrypto,1602892
+SLH-DSA sign,Shake256s,1,rind,434776
+SLH-DSA sign,Shake256s,1,RustCrypto,1684731
+SLH-DSA sign,Shake256s,2,rind,368624
+SLH-DSA sign,Shake256s,2,RustCrypto,1583777
+SLH-DSA sign,Shake256s,3,rind,266735
+SLH-DSA sign,Shake256s,3,RustCrypto,1611123
+SLH-DSA sign,Shake256s,4,rind,261352
+SLH-DSA sign,Shake256s,4,RustCrypto,2067560
+SLH-DSA sign,Shake256s,5,rind,389756
+SLH-DSA sign,Shake256s,5,RustCrypto,1666014
+SLH-DSA sign,Shake256s,6,rind,423286
+SLH-DSA sign,Shake256s,6,RustCrypto,1680154
+SLH-DSA sign,Shake256f,0,rind,44651
+SLH-DSA sign,Shake256f,0,RustCrypto,166993
+SLH-DSA sign,Shake256f,1,rind,46655
+SLH-DSA sign,Shake256f,1,RustCrypto,174308
+SLH-DSA sign,Shake256f,2,rind,49315
+SLH-DSA sign,Shake256f,2,RustCrypto,174491
+SLH-DSA sign,Shake256f,3,rind,37683
+SLH-DSA sign,Shake256f,3,RustCrypto,172977
+SLH-DSA sign,Shake256f,4,rind,47859
+SLH-DSA sign,Shake256f,4,RustCrypto,176012
+SLH-DSA sign,Shake256f,5,rind,44393
+SLH-DSA sign,Shake256f,5,RustCrypto,178353
+SLH-DSA sign,Shake256f,6,rind,47889
+SLH-DSA sign,Shake256f,6,RustCrypto,173118
+SLH-DSA stages,Sha2_128f,0,FORS,149
+SLH-DSA stages,Sha2_128f,0,XMSS,2327
+SLH-DSA stages,Sha2_128f,1,FORS,146
+SLH-DSA stages,Sha2_128f,1,XMSS,2274
+SLH-DSA stages,Sha2_128f,2,FORS,146
+SLH-DSA stages,Sha2_128f,2,XMSS,2452
+SLH-DSA stages,Sha2_128s,0,FORS,3633
+SLH-DSA stages,Sha2_128s,0,XMSS,42812
+SLH-DSA stages,Sha2_128s,1,FORS,3597
+SLH-DSA stages,Sha2_128s,1,XMSS,42910
+SLH-DSA stages,Sha2_128s,2,FORS,3647
+SLH-DSA stages,Sha2_128s,2,XMSS,43206
+SLH-DSA stages,Sha2_192f,0,FORS,1469
+SLH-DSA stages,Sha2_192f,0,XMSS,3536
+SLH-DSA stages,Sha2_192f,1,FORS,1569
+SLH-DSA stages,Sha2_192f,1,XMSS,3494
+SLH-DSA stages,Sha2_192f,2,FORS,1535
+SLH-DSA stages,Sha2_192f,2,XMSS,3711
+SLH-DSA stages,Sha2_192s,0,FORS,46926
+SLH-DSA stages,Sha2_192s,0,XMSS,67855
+SLH-DSA stages,Sha2_192s,1,FORS,46460
+SLH-DSA stages,Sha2_192s,1,XMSS,67812
+SLH-DSA stages,Sha2_192s,2,FORS,47320
+SLH-DSA stages,Sha2_192s,2,XMSS,68464
+SLH-DSA stages,Sha2_256f,0,FORS,3017
+SLH-DSA stages,Sha2_256f,0,XMSS,6805
+SLH-DSA stages,Sha2_256f,1,FORS,3045
+SLH-DSA stages,Sha2_256f,1,XMSS,6999
+SLH-DSA stages,Sha2_256f,2,FORS,3082
+SLH-DSA stages,Sha2_256f,2,XMSS,6929
+SLH-DSA stages,Sha2_256s,0,FORS,59757
+SLH-DSA stages,Sha2_256s,0,XMSS,54401
+SLH-DSA stages,Sha2_256s,1,FORS,59790
+SLH-DSA stages,Sha2_256s,1,XMSS,51490
+SLH-DSA stages,Sha2_256s,2,FORS,59314
+SLH-DSA stages,Sha2_256s,2,XMSS,52261
+SLH-DSA stages,Shake128f,0,FORS,473
+SLH-DSA stages,Shake128f,0,XMSS,6645
+SLH-DSA stages,Shake128f,1,FORS,559
+SLH-DSA stages,Shake128f,1,XMSS,6715
+SLH-DSA stages,Shake128f,2,FORS,475
+SLH-DSA stages,Shake128f,2,XMSS,6660
+SLH-DSA stages,Shake128s,0,FORS,12400
+SLH-DSA stages,Shake128s,0,XMSS,148995
+SLH-DSA stages,Shake128s,1,FORS,12572
+SLH-DSA stages,Shake128s,1,XMSS,135768
+SLH-DSA stages,Shake128s,2,FORS,11996
+SLH-DSA stages,Shake128s,2,XMSS,138384
+SLH-DSA stages,Shake192f,0,FORS,1745
+SLH-DSA stages,Shake192f,0,XMSS,9696
+SLH-DSA stages,Shake192f,1,FORS,1736
+SLH-DSA stages,Shake192f,1,XMSS,9676
+SLH-DSA stages,Shake192f,2,FORS,1831
+SLH-DSA stages,Shake192f,2,XMSS,9942
+SLH-DSA stages,Shake192s,0,FORS,57427
+SLH-DSA stages,Shake192s,0,XMSS,200998
+SLH-DSA stages,Shake192s,1,FORS,56925
+SLH-DSA stages,Shake192s,1,XMSS,214060
+SLH-DSA stages,Shake192s,2,FORS,58265
+SLH-DSA stages,Shake192s,2,XMSS,193983
+SLH-DSA stages,Shake256f,0,FORS,3648
+SLH-DSA stages,Shake256f,0,XMSS,18744
+SLH-DSA stages,Shake256f,1,FORS,3461
+SLH-DSA stages,Shake256f,1,XMSS,19054
+SLH-DSA stages,Shake256f,2,FORS,3644
+SLH-DSA stages,Shake256f,2,XMSS,19311
+SLH-DSA stages,Shake256s,0,FORS,70597
+SLH-DSA stages,Shake256s,0,XMSS,141644
+SLH-DSA stages,Shake256s,1,FORS,72013
+SLH-DSA stages,Shake256s,1,XMSS,144718
+SLH-DSA stages,Shake256s,2,FORS,73555
+SLH-DSA stages,Shake256s,2,XMSS,163472
+SLH-DSA sign A/B,Shake128f,0,baseline,8104
+SLH-DSA sign A/B,Shake128s,0,baseline,287522
+SLH-DSA sign A/B,Shake192f,0,baseline,11634
+SLH-DSA sign A/B,Shake192s,0,baseline,287259
+SLH-DSA sign A/B,Shake256f,0,baseline,26108
+SLH-DSA sign A/B,Shake256s,0,baseline,266340
+SLH-DSA sign A/B,Shake128f,0,variant,7404
+SLH-DSA sign A/B,Shake128s,0,variant,157876
+SLH-DSA sign A/B,Shake192f,0,variant,11416
+SLH-DSA sign A/B,Shake192s,0,variant,261926
+SLH-DSA sign A/B,Shake256f,0,variant,22814
+SLH-DSA sign A/B,Shake256s,0,variant,224921
+SLH-DSA sign A/B,Shake128f,1,variant,7100
+SLH-DSA sign A/B,Shake128s,1,variant,147248
+SLH-DSA sign A/B,Shake192f,1,variant,11458
+SLH-DSA sign A/B,Shake192s,1,variant,244890
+SLH-DSA sign A/B,Shake256f,1,variant,22860
+SLH-DSA sign A/B,Shake256s,1,variant,216975
+SLH-DSA sign A/B,Shake128f,1,baseline,6987
+SLH-DSA sign A/B,Shake128s,1,baseline,146261
+SLH-DSA sign A/B,Shake192f,1,baseline,11581
+SLH-DSA sign A/B,Shake192s,1,baseline,246857
+SLH-DSA sign A/B,Shake256f,1,baseline,22105
+SLH-DSA sign A/B,Shake256s,1,baseline,213699
+SLH-DSA sign A/B,Shake128f,2,baseline,6929
+SLH-DSA sign A/B,Shake128s,2,baseline,147985
+SLH-DSA sign A/B,Shake192f,2,baseline,14866
+SLH-DSA sign A/B,Shake192s,2,baseline,251848
+SLH-DSA sign A/B,Shake256f,2,baseline,22286
+SLH-DSA sign A/B,Shake256s,2,baseline,215283
+SLH-DSA sign A/B,Shake128f,2,variant,7015
+SLH-DSA sign A/B,Shake128s,2,variant,147458
+SLH-DSA sign A/B,Shake192f,2,variant,11543
+SLH-DSA sign A/B,Shake192s,2,variant,256723
+SLH-DSA sign A/B,Shake256f,2,variant,22578
+SLH-DSA sign A/B,Shake256s,2,variant,221339
+SLH-DSA sign A/B,Shake128f,3,variant,7090
+SLH-DSA sign A/B,Shake128s,3,variant,144351
+SLH-DSA sign A/B,Shake192f,3,variant,11227
+SLH-DSA sign A/B,Shake192s,3,variant,245663
+SLH-DSA sign A/B,Shake256f,3,variant,22633
+SLH-DSA sign A/B,Shake256s,3,variant,212226
+SLH-DSA sign A/B,Shake128f,3,baseline,7026
+SLH-DSA sign A/B,Shake128s,3,baseline,140018
+SLH-DSA sign A/B,Shake192f,3,baseline,10832
+SLH-DSA sign A/B,Shake192s,3,baseline,253101
+SLH-DSA sign A/B,Shake256f,3,baseline,23200
+SLH-DSA sign A/B,Shake256s,3,baseline,219235
+SLH-DSA sign A/B,Shake128f,4,baseline,7150
+SLH-DSA sign A/B,Shake128s,4,baseline,142507
+SLH-DSA sign A/B,Shake192f,4,baseline,11219
+SLH-DSA sign A/B,Shake192s,4,baseline,244337
+SLH-DSA sign A/B,Shake256f,4,baseline,22169
+SLH-DSA sign A/B,Shake256s,4,baseline,210302
+SLH-DSA sign A/B,Shake128f,4,variant,7066
+SLH-DSA sign A/B,Shake128s,4,variant,139679
+SLH-DSA sign A/B,Shake192f,4,variant,11051
+SLH-DSA sign A/B,Shake192s,4,variant,243694
+SLH-DSA sign A/B,Shake256f,4,variant,22682
+SLH-DSA sign A/B,Shake256s,4,variant,213803
+SLH-DSA sign A/B,Shake128f,5,variant,6810
+SLH-DSA sign A/B,Shake128s,5,variant,139251
+SLH-DSA sign A/B,Shake192f,5,variant,10852
+SLH-DSA sign A/B,Shake192s,5,variant,270529
+SLH-DSA sign A/B,Shake256f,5,variant,24137
+SLH-DSA sign A/B,Shake256s,5,variant,239011
+SLH-DSA sign A/B,Shake128f,5,baseline,7109
+SLH-DSA sign A/B,Shake128s,5,baseline,144872
+SLH-DSA sign A/B,Shake192f,5,baseline,11375
+SLH-DSA sign A/B,Shake192s,5,baseline,243417
+SLH-DSA sign A/B,Shake256f,5,baseline,21828
+SLH-DSA sign A/B,Shake256s,5,baseline,208060
+SLH-DSA sign A/B,Shake128f,6,baseline,6724
+SLH-DSA sign A/B,Shake128s,6,baseline,138114
+SLH-DSA sign A/B,Shake192f,6,baseline,11019
+SLH-DSA sign A/B,Shake192s,6,baseline,241995
+SLH-DSA sign A/B,Shake256f,6,baseline,21788
+SLH-DSA sign A/B,Shake256s,6,baseline,207395
+SLH-DSA sign A/B,Shake128f,6,variant,6748
+SLH-DSA sign A/B,Shake128s,6,variant,139270
+SLH-DSA sign A/B,Shake192f,6,variant,10870
+SLH-DSA sign A/B,Shake192s,6,variant,240867
+SLH-DSA sign A/B,Shake256f,6,variant,22086
+SLH-DSA sign A/B,Shake256s,6,variant,210443
+SLH-DSA sign A/B,Shake128f,7,variant,6806
+SLH-DSA sign A/B,Shake128s,7,variant,138749
+SLH-DSA sign A/B,Shake192f,7,variant,10893
+SLH-DSA sign A/B,Shake192s,7,variant,241652
+SLH-DSA sign A/B,Shake256f,7,variant,22114
+SLH-DSA sign A/B,Shake256s,7,variant,210225
+SLH-DSA sign A/B,Shake128f,7,baseline,6753
+SLH-DSA sign A/B,Shake128s,7,baseline,137306
+SLH-DSA sign A/B,Shake192f,7,baseline,10951
+SLH-DSA sign A/B,Shake192s,7,baseline,241060
+SLH-DSA sign A/B,Shake256f,7,baseline,22147
+SLH-DSA sign A/B,Shake256s,7,baseline,206929
+SLH-DSA sign A/B,Shake128f,8,baseline,6725
+SLH-DSA sign A/B,Shake128s,8,baseline,138059
+SLH-DSA sign A/B,Shake192f,8,baseline,10791
+SLH-DSA sign A/B,Shake192s,8,baseline,241404
+SLH-DSA sign A/B,Shake256f,8,baseline,21716
+SLH-DSA sign A/B,Shake256s,8,baseline,207236
+SLH-DSA sign A/B,Shake128f,8,variant,6757
+SLH-DSA sign A/B,Shake128s,8,variant,139460
+SLH-DSA sign A/B,Shake192f,8,variant,10975
+SLH-DSA sign A/B,Shake192s,8,variant,242617
+SLH-DSA sign A/B,Shake256f,8,variant,22061
+SLH-DSA sign A/B,Shake256s,8,variant,212314
+SLH-DSA sign A/B,Shake128f,9,variant,6826
+SLH-DSA sign A/B,Shake128s,9,variant,139258
+SLH-DSA sign A/B,Shake192f,9,variant,11006
+SLH-DSA sign A/B,Shake192s,9,variant,242448
+SLH-DSA sign A/B,Shake256f,9,variant,22052
+SLH-DSA sign A/B,Shake256s,9,variant,210478
+SLH-DSA sign A/B,Shake128f,9,baseline,6703
+SLH-DSA sign A/B,Shake128s,9,baseline,138612
+SLH-DSA sign A/B,Shake192f,9,baseline,10726
+SLH-DSA sign A/B,Shake192s,9,baseline,240604
+SLH-DSA sign A/B,Shake256f,9,baseline,21732
+SLH-DSA sign A/B,Shake256s,9,baseline,207215
+SLH-DSA sign A/B,Shake128f,10,baseline,6700
+SLH-DSA sign A/B,Shake128s,10,baseline,137247
+SLH-DSA sign A/B,Shake192f,10,baseline,10873
+SLH-DSA sign A/B,Shake192s,10,baseline,239782
+SLH-DSA sign A/B,Shake256f,10,baseline,21894
+SLH-DSA sign A/B,Shake256s,10,baseline,206791
+SLH-DSA sign A/B,Shake128f,10,variant,6785
+SLH-DSA sign A/B,Shake128s,10,variant,138924
+SLH-DSA sign A/B,Shake192f,10,variant,10981
+SLH-DSA sign A/B,Shake192s,10,variant,242522
+SLH-DSA sign A/B,Shake256f,10,variant,22285
+SLH-DSA sign A/B,Shake256s,10,variant,210047
+SLH-DSA sign A/B,Shake128f,11,variant,6752
+SLH-DSA sign A/B,Shake128s,11,variant,138556
+SLH-DSA sign A/B,Shake192f,11,variant,10788
+SLH-DSA sign A/B,Shake192s,11,variant,240797
+SLH-DSA sign A/B,Shake256f,11,variant,22241
+SLH-DSA sign A/B,Shake256s,11,variant,210129
+SLH-DSA sign A/B,Shake128f,11,baseline,6705
+SLH-DSA sign A/B,Shake128s,11,baseline,138119
+SLH-DSA sign A/B,Shake192f,11,baseline,10756
+SLH-DSA sign A/B,Shake192s,11,baseline,240808
+SLH-DSA sign A/B,Shake256f,11,baseline,21724
+SLH-DSA sign A/B,Shake256s,11,baseline,207628

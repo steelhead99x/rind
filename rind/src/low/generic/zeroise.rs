@@ -1,6 +1,7 @@
 // Written for Graviola by Joe Birr-Pixton, 2024.
 // SPDX-License-Identifier: Apache-2.0 OR ISC OR MIT-0
 
+use alloc::boxed::Box;
 use core::mem::{size_of, size_of_val};
 
 use crate::low::zero_bytes;
@@ -45,6 +46,38 @@ impl<T> Clone for ZeroableRef<T> {
 impl<T> Copy for ZeroableRef<T> {}
 
 impl<T> Zeroable for ZeroableRef<T> {}
+
+/// A `Box<T>` that a wiped value may hold: all-bits-zero is `None`.
+///
+/// It is `Some` from construction until its holder's drop calls
+/// [`Self::free`], which drops `T`, whose own drop wipes it, before the holder
+/// wipes itself.
+pub(crate) struct ZeroableBox<T>(Option<Box<T>>);
+
+impl<T> ZeroableBox<T> {
+    pub(crate) fn new(value: T) -> Self {
+        Self(Some(Box::new(value)))
+    }
+
+    pub(crate) fn get(&self) -> &T {
+        self.0.as_deref().expect("freed only on drop")
+    }
+
+    /// Drops and frees the value.
+    pub(crate) fn free(&mut self) {
+        drop(self.0.take());
+    }
+}
+
+impl<T: Clone> Clone for ZeroableBox<T> {
+    fn clone(&self) -> Self {
+        Self(self.0.clone())
+    }
+}
+
+// `Option<Box<T>>` is `None` at all-bits-zero, as the null pointer
+// optimization guarantees.
+impl<T> Zeroable for ZeroableBox<T> {}
 
 impl Zeroable for u8 {}
 impl Zeroable for i16 {}

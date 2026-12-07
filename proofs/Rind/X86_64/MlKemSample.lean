@@ -1,6 +1,11 @@
-import Rind.X86_64.MlKemEncrypt
-import Rind.X86_64.Sha3
-import Rind.X86_64.MlKemTail
+module
+public import Rind.X86_64.MlKemEncrypt
+public import Rind.X86_64.Sha3
+public import Rind.X86_64.MlKemTail
+-- BEGIN x86_64
+public import Rind.X86_64.MlKemSample8x
+-- END x86_64
+@[expose] public section
 open Aeneas Aeneas.Std Result rind.spec Spec Spec.MLKEM rind.spec.mlkem rind.spec.s2n
 
 /-!
@@ -10,14 +15,12 @@ open Aeneas Aeneas.Std Result rind.spec Spec Spec.MLKEM rind.spec.mlkem rind.spe
 sponge (`squeezing_squeeze_spec`), and s2n-bignum's rejection sampling
 (`poly_rej_spec`) writes each polynomial of a `k` by `k` matrix as SHAKE128's
 first 256 candidates below `q` on its input (`Sampled`), which
-`sampleNTT_sampled` shows is FIPS 203's `SampleNTT`. It covers the ranks
-this target's `MlKemLayout.SampleRank` names, which leave out `k = 4` only
-where the eight-way sampler samples it (`MlKemSample8x`).
-`sample_transposed_spec` states
-`Coeffs::sample` for ML-KEM-768's transposed matrix, and `decoded_new_spec`
-`Decoded::new`, whose result `kpke_encrypt_fips` takes. Each assumes that
-`SampleNTT` finishes on the matrix's inputs (`Halts`), which no proof shows
-for every input.
+`sampleNTT_sampled` shows is FIPS 203's `SampleNTT`, for each rank.
+`sample_transposed_spec` states `Coeffs::sample`
+for each set's transposed matrix, and `decoded_new_spec` `Decoded::new`,
+whose result `kpke_encrypt_fips` takes. Each assumes that `SampleNTT`
+finishes on the matrix's inputs (`Halts`), which no proof shows for every
+input.
 -/
 
 namespace rind.x86_64
@@ -387,17 +390,91 @@ theorem singles_spec (hv : Simd) (h : RunsSha3) (rho : Std.Array U8 32#usize) (t
     rw [this] at hs'
     exact ⟨hl', hs'⟩
 
+-- BEGIN x86_64
+/-! ## x86_64's eight-way sampler
+
+On x86_64, a rank-4 matrix runs `sample_poly_ntt_8x`, which
+`Rind.X86_64.MlKemSample8x` proves where the CPU has AVX-512 and
+`samples8x_fallback` where it does not, so `sample_ntt_spec` there assumes
+the CPU's AVX-512 probe answers (`MlKemLayout.Probes8x`). -/
+
+/-- Without the eight-way sampler, `sample_poly_ntt_8x` runs the four-way one
+on each half of its inputs. -/
+theorem samples8x_fallback (hv : Simd) (h : RunsSha3)
+    (hn : low.x86_64.cpu.HaveAvx512ForMlKem.check = ok none) : MlKemSample8x.Samples8x := by
+  intro M hH inputs hin outputs
+  unfold mid.mlkem.sample_ntt.sample_poly_ntt_8x low.x86_64.mlkem_sample_poly_ntt_8x.mlkem_sample_poly_ntt_8x
+  simp only [hn, bind_ok]
+  have hil : inputs.val.length = 8 := inputs.property
+  have hol : outputs.val.length = 8 := outputs.property
+  step as ⟨s, hsv, hsl⟩
+  rw [MlKemCbd.try_from_eq 4#usize s hsl]
+  simp only [core.result.Result.unwrap, bind_ok]
+  step as ⟨s1, hs1v, hs1l⟩
+  have hs1l' : s1.length = (4#usize).val := by rw [hs1l]; simp [hil]
+  rw [MlKemCbd.try_from_eq 4#usize s1 hs1l']
+  simp only [bind_ok]
+  step as ⟨s2, back, hs2v, hs2l, hback⟩
+  step with try_from_mut_spec 4#usize s2 hs2l as ⟨r2, tback, hr2, htback⟩
+  subst hr2
+  step with unwrap_mut_spec core.fmt.DebugTryFromSliceError _ as ⟨a2, uback, ha2, huback⟩
+  subst ha2
+  step with sample_poly_ntt_4x_spec hv h M (fun j hj => hH j (by omega)) (Std.Array.from s.val hsl)
+    (fun j hj => by
+      refine ⟨(hin j (by omega)).1, ?_⟩
+      rw [Std.Array.from_val, hsv]
+      simp only [Std.Array.val_to_slice]
+      rw [List.getElem!_slice _ _ _ _ ⟨by simp, by simp; omega⟩, Nat.zero_add]
+      exact (hin j (by omega)).2) _ as ⟨a3, ha3⟩
+  step as ⟨s4, back1, hs4v, hs4l, hback1⟩
+  step with try_from_mut_spec 4#usize s4 (by rw [hs4l]; simp)
+    as ⟨r4, tback1, hr4, htback1⟩
+  subst hr4
+  step with unwrap_mut_spec core.fmt.DebugTryFromSliceError _ as ⟨a4, uback1, ha4, huback1⟩
+  subst ha4
+  step with sample_poly_ntt_4x_spec hv h (fun j => M (4 + j)) (fun j hj => hH _ (by omega))
+    (Std.Array.from s1.val hs1l')
+    (fun j hj => by
+      refine ⟨(hin (4 + j) (by omega)).1, ?_⟩
+      rw [Std.Array.from_val, hs1v]
+      simp only [Std.Array.val_to_slice]
+      rw [show (List.drop 4 inputs.val)[j]! = inputs.val[4 + j]! by
+        simp [List.getElem!_eq_getElem?_getD, List.getElem?_drop]]
+      exact (hin (4 + j) (by omega)).2) _ as ⟨a5, ha5⟩
+  intro p hp
+  have ha3l : a3.val.length = 4 := a3.property
+  have ha5l : a5.val.length = 4 := a5.property
+  have hmid : ((back (tback (uback a3))).val).length = 8 := by
+    rw [hback, huback, htback]; simp [hol]
+  rw [hback1, huback1, htback1]
+  by_cases hp4 : p < 4
+  · rw [List.getElem!_setSlice!_prefix _ _ _ _ hp4, hback, huback, htback,
+      List.getElem!_setSlice!_middle _ _ _ _ ⟨by omega, by omega, by omega⟩, Nat.sub_zero]
+    exact ha3 p hp4
+  · rw [List.getElem!_setSlice!_middle _ _ _ _ ⟨by omega, by omega, by omega⟩]
+    have := ha5 (p - 4) (by omega)
+    rwa [show 4 + (p - 4) = p by omega] at this
+
+/-- Where the CPU's AVX-512 probe answers, `sample_poly_ntt_8x` samples. -/
+theorem samples8x_any (hv : Simd) (h : RunsSha3)
+    (hp : ∃ o, low.x86_64.cpu.HaveAvx512ForMlKem.check = ok o) : MlKemSample8x.Samples8x := by
+  obtain ⟨o, ho⟩ := hp
+  cases o with
+  | some t => exact MlKemSample8x.samples8x h ⟨t, ho⟩
+  | none => exact samples8x_fallback hv h ho
+-- END x86_64
+
 /-- `sample_ntt` writes each polynomial of a `k` by `k` matrix, row by row,
 or of its transpose: those `SampleNTT` gives, as SHAKE128's first 256
 candidates below `q`. -/
 theorem sample_ntt_spec (hv : Simd) (h : RunsSha3) (rho : Std.Array U8 32#usize) (transposed : Bool) (k : ℕ)
-    (out : Slice Poly) (hl : out.length = k * k) (hk : SampleRank k)
+    (h8x : Probes8x k) (out : Slice Poly) (hl : out.length = k * k) (hk : Rank k)
     (hH : ∀ p < k * k, Halts (matMsg (bv rho.val) transposed k p)) :
     mid.mlkem.sample_ntt.sample_ntt rho transposed out ⦃ r =>
       r.length = k * k ∧ MatSampled (bv rho.val) transposed k (k * k) r.val ⦄ := by
   unfold mid.mlkem.sample_ntt.sample_ntt
-  unfold SampleRank at hk
-  have hk4 : k = 2 ∨ k = 3 ∨ k = 4 := by omega
+  unfold Rank at hk
+  have hk4 : k = 2 ∨ k = 3 ∨ k = 4 := hk
   have hlen : (Slice.len out).val = k * k := by rw [Slice.len_val]; exact hl
   have hrank : ∃ kk : Usize, mid.mlkem.rank (Slice.len out) = ok kk ∧ kk.val = k := by
     unfold mid.mlkem.rank
@@ -409,7 +486,13 @@ theorem sample_ntt_spec (hv : Simd) (h : RunsSha3) (rho : Std.Array U8 32#usize)
   obtain ⟨kk, hrank, hkv⟩ := hrank
   simp only [hrank, bind_ok]
   -- BEGIN x86_64
-  rw [ite_eq_right (fun h4 => by subst h4; simp at hkv; omega)]
+  by_cases h4 : k = 4
+  · subst h4
+    have hkk : kk = 4#usize := UScalar.eq_of_val_eq hkv
+    simp only [hkk, ite_true]
+    exact MlKemSample8x.sample_ntt_8x_spec (samples8x_any hv h (h8x rfl)) rho transposed hH out 0#u8 0#u8 0#usize
+      ⟨hl, by simp, by simp, by simp, by simp, fun p hp => absurd hp (by simp)⟩
+  rw [ite_eq_right (fun h4' => by subst h4'; simp at hkv; omega)]
   -- END x86_64
   have hk' : 0 < kk.val ∧ kk.val ≤ 4 := by rw [hkv]; omega
   step with batches_spec hv h rho transposed kk hk' (by rw [hkv]; exact hH) out 0#u8 0#u8 0#usize
@@ -451,23 +534,26 @@ theorem unpack_loop_spec (hv : Simd) (n : ℕ) (F : ℕ → Polynomial) (polys :
       apply (WP.spec_ok _).2
       exact ⟨by omega, rfl⟩
 
-/-- `Coeffs::sample` of ML-KEM-768's matrix, or its transpose, of polynomials
-`F`: each `F p` is what SHAKE128's first 256 candidates below `q` on its
-input hold. -/
-theorem coeffs_sample_spec (hv : Simd) (h : RunsSha3) (inst : mid.mlkem.FixedArray Mat Poly) (hi : IsArray inst)
+/-- `Coeffs::sample` of a set's matrix, or its transpose, of polynomials `F`:
+each `F p` is what SHAKE128's first 256 candidates below `q` on its input
+hold. -/
+theorem coeffs_sample_spec (hv : Simd) (h : RunsSha3) (ps : ParameterSet) (h8x : Probes8x (k ps))
+    (inst : mid.mlkem.FixedArray (Mat ps) Poly) (hi : IsArray inst)
     (rho : Std.Array U8 32#usize) (transposed : Bool) (F : ℕ → Polynomial)
-    (hF : ∀ p < 9, ∀ out : List I16, Sampled (matMsg (bv rho.val) transposed 3 p) out → Holds 0 3328 256 out (F p))
-    (hH : ∀ p < 9, Halts (matMsg (bv rho.val) transposed 3 p)) :
-    mid.mlkem.CoeffsMNtt.sample inst rho transposed ⦃ r => NVHolds 0 3328 9 r.1.val F ⦄ := by
+    (hF : ∀ p < (k ps : ℕ) * k ps, ∀ out : List I16, Sampled (matMsg (bv rho.val) transposed (k ps) p) out →
+      Holds 0 3328 256 out (F p))
+    (hH : ∀ p < (k ps : ℕ) * k ps, Halts (matMsg (bv rho.val) transposed (k ps) p)) :
+    mid.mlkem.CoeffsMNtt.sample inst rho transposed ⦃ r => NVHolds 0 3328 ((k ps : ℕ) * k ps) r.1.val F ⦄ := by
   unfold mid.mlkem.CoeffsMNtt.sample
   simp only [hi.filled, hi.as_mut, bind_ok]
   step as ⟨polys, back, hpv, hpl, hback⟩
-  step with sample_ntt_spec hv h rho transposed 3 polys hpl (by simp [SampleRank]) hH as ⟨polys1, hl1, hs1⟩
-  step with unpack_loop_spec hv 9 F polys1 hl1 (fun p hp => hF p hp _ (hs1 p hp))
+  have hpl' : polys.length = (k ps : ℕ) * k ps := by rw [hpl, kkU_val]
+  step with sample_ntt_spec hv h rho transposed (k ps) h8x polys hpl' (rank_k ps) hH as ⟨polys1, hl1, hs1⟩
+  step with unpack_loop_spec hv ((k ps : ℕ) * k ps) F polys1 hl1 (fun p hp => hF p hp _ (hs1 p hp))
     { start := 0#usize, «end» := Slice.len polys1 } rfl (by rw [Slice.len_val]; exact hl1) as ⟨polys2, hl2, hq2⟩
   apply (WP.spec_ok _).2
   intro p hp
-  rw [hback _ hl2]
+  rw [hback _ (by rw [hl2, kkU_val])]
   exact hq2 p hp
 
 /-- SHAKE128's first 256 candidates below `q` on `B` are `SampleNTT(B)`. -/
@@ -479,12 +565,15 @@ theorem sampled_holds (B : 𝔹 34) (hH : Halts B.toList) (out : List I16) (hs :
   rw [hs c hc, getElem!_pos (SampleNTT _) c hc, sampleNTT_sampled _ hH c hc]
   simp
 
-/-- Polynomial `3i + j` of ML-KEM-768's transposed matrix is SHAKE128's on
+/-- Polynomial `k i + j` of a rank-`k` transposed matrix is SHAKE128's on
 `ρ ‖ i ‖ j`. -/
-theorem matMsg_transposed (rho : List Byte) (i j : ℕ) (hj : j < 3) :
-    matMsg rho true 3 (3 * i + j) = rho ++ [(i : Byte), (j : Byte)] := by
+theorem matMsg_transposed (rho : List Byte) (K i j : ℕ) (hj : j < K) :
+    matMsg rho true K (K * i + j) = rho ++ [(i : Byte), (j : Byte)] := by
   unfold matMsg
-  rw [show (3 * i + j) / 3 = i by omega, show (3 * i + j) % 3 = j by omega]
+  have hK : 0 < K := by omega
+  rw [show (K * i + j) / K = i by
+      rw [Nat.add_comm, Nat.add_mul_div_left _ _ hK, Nat.div_eq_of_lt hj, Nat.zero_add],
+    show (K * i + j) % K = j by rw [Nat.add_comm, Nat.add_mul_mod_self_left, Nat.mod_eq_of_lt hj]]
   rfl
 
 theorem vappend_toList {α : Type} {m n : ℕ} (a : Vector α m) (b : Vector α n) :
@@ -492,29 +581,41 @@ theorem vappend_toList {α : Type} {m n : ℕ} (a : Vector α m) (b : Vector α 
   Vector.toList_append
 
 open scoped Spec.Notations in
-/-- `Coeffs::sample` of ML-KEM-768's transposed matrix: polynomial `3i + j`
-is FIPS 203's `SampleNTT(ρ ‖ i ‖ j)`, the matrix's entry in row `j` and column
+/-- `Coeffs::sample` of a set's transposed matrix: polynomial `k i + j` is
+FIPS 203's `SampleNTT(ρ ‖ i ‖ j)`, the matrix's entry in row `j` and column
 `i`, given that `SampleNTT` finishes on each. -/
-theorem sample_transposed_spec (hv : Simd) (h : RunsSha3) (inst : mid.mlkem.FixedArray Mat Poly) (hi : IsArray inst)
+theorem sample_transposed_spec (hv : Simd) (h : RunsSha3) (ps : ParameterSet) (h8x : Probes8x (k ps))
+    (inst : mid.mlkem.FixedArray (Mat ps) Poly) (hi : IsArray inst)
     (rho : Std.Array U8 32#usize) (ρ : 𝔹 32) (hρ : bv rho.val = ρ.toList)
-    (hH : ∀ i : ℕ, i < 3 → ∀ j : ℕ, j < 3 → Halts (ρ ‖ #v[(i : Byte)] ‖ #v[(j : Byte)]).toList) :
+    (hH : ∀ i : ℕ, i < k ps → ∀ j : ℕ, j < k ps → Halts (ρ ‖ #v[(i : Byte)] ‖ #v[(j : Byte)]).toList) :
     mid.mlkem.CoeffsMNtt.sample inst rho true ⦃ r =>
-      ∀ i : ℕ, i < 3 → ∀ j : ℕ, j < 3 →
-        NHolds 0 3328 (r.1.val[3 * i + j]!).val (SampleNTT (ρ ‖ #v[(i : Byte)] ‖ #v[(j : Byte)])) ⦄ := by
+      ∀ i : ℕ, i < k ps → ∀ j : ℕ, j < k ps →
+        NHolds 0 3328 (r.1.val[(k ps : ℕ) * i + j]!).val (SampleNTT (ρ ‖ #v[(i : Byte)] ‖ #v[(j : Byte)])) ⦄ := by
+  have hk := k_bounds ps
+  have hK : 0 < (k ps : ℕ) := by omega
+  have hdm (p : ℕ) : (k ps : ℕ) * (p / k ps) + p % k ps = p := Nat.div_add_mod p (k ps)
   have hmsg (p : ℕ) :
-      matMsg (bv rho.val) true 3 p = (ρ ‖ #v[((p / 3 : ℕ) : Byte)] ‖ #v[((p % 3 : ℕ) : Byte)]).toList := by
-    have := matMsg_transposed (bv rho.val) (p / 3) (p % 3) (by omega)
-    rw [show 3 * (p / 3) + p % 3 = p by omega] at this
+      matMsg (bv rho.val) true (k ps) p =
+        (ρ ‖ #v[((p / k ps : ℕ) : Byte)] ‖ #v[((p % k ps : ℕ) : Byte)]).toList := by
+    have := matMsg_transposed (bv rho.val) (k ps) (p / k ps) (p % k ps) (Nat.mod_lt _ hK)
+    rw [hdm p] at this
     rw [this, hρ, vappend_toList, vappend_toList, List.append_assoc]
     rfl
-  apply WP.spec_mono (coeffs_sample_spec hv h inst hi rho true
-    (fun p => SampleNTT (ρ ‖ #v[((p / 3 : ℕ) : Byte)] ‖ #v[((p % 3 : ℕ) : Byte)]))
-    (fun p hp out hs => sampled_holds _ (hH _ (by omega) _ (by omega)) out (by rw [← hmsg]; exact hs))
-    (fun p hp => by rw [hmsg]; exact hH _ (by omega) _ (by omega)))
-  intro r hr i hi3 j hj3
-  have := hr (3 * i + j) (by omega)
+  have hdiv (p : ℕ) (hp : p < (k ps : ℕ) * k ps) : p / k ps < k ps := by
+    rw [Nat.div_lt_iff_lt_mul hK]; exact hp
+  apply WP.spec_mono (coeffs_sample_spec hv h ps h8x inst hi rho true
+    (fun p => SampleNTT (ρ ‖ #v[((p / k ps : ℕ) : Byte)] ‖ #v[((p % k ps : ℕ) : Byte)]))
+    (fun p hp out hs => sampled_holds _ (hH _ (hdiv p hp) _ (Nat.mod_lt _ hK)) out (by rw [← hmsg]; exact hs))
+    (fun p hp => by rw [hmsg]; exact hH _ (hdiv p hp) _ (Nat.mod_lt _ hK)))
+  intro r hr i hik j hjk
+  have hij := mul_succ_le (k ps) i (k ps) hik
+  have := hr ((k ps : ℕ) * i + j) (by omega)
   dsimp only at this
-  rwa [show (3 * i + j) / 3 = i by omega, show (3 * i + j) % 3 = j by omega] at this
+  have h1 : ((k ps : ℕ) * i + j) / k ps = i := by
+    rw [Nat.add_comm, Nat.add_mul_div_left _ _ hK, Nat.div_eq_of_lt hjk, Nat.zero_add]
+  have h2 : ((k ps : ℕ) * i + j) % k ps = j := by
+    rw [Nat.add_comm, Nat.add_mul_mod_self_left, Nat.mod_eq_of_lt hjk]
+  rwa [h1, h2] at this
 
 /-! ## `Decoded::new` -/
 
@@ -553,58 +654,74 @@ theorem toVec_congr (n : ℕ) (l l' : List U8) (h : l.length = n) (h' : l'.lengt
     toVec n l h = toVec n l' h' := by
   subst e; rfl
 
+theorem ek_length (ps : ParameterSet) (ek : EkBytes ps) : ek.val.length = 384 * k ps + 32 := by
+  rw [ek.property, ekU_val]
+
 /-- `t̂`'s polynomial `j`, as `K-PKE.Encrypt` decodes it from `ek`, is the
 12-bit decoding of `ek`'s 384 bytes from `384 j`. -/
-theorem decode_t_hat (ek : EkBytes) (b : Std.Array U8 384#usize) (j : ℕ) (hj : j < 3)
+theorem decode_t_hat (ps : ParameterSet) (ek : EkBytes ps) (b : Std.Array U8 384#usize) (j : ℕ) (hj : j < k ps)
     (hb : b.val = sub ek.val (384 * j) 384) :
-    decode12 b =
-      (PolyVector.ByteDecode (k := k .ML_KEM_768) 12 (slice (toVec 1184 ek.val ek.property) 0 1152))[j]! := by
-  have hek : ek.val.length = 1184 := ek.property
-  interval_cases j <;>
-  · unfold decode12 PolyVector.ByteDecode
-    simp (disch := decide) only [vget!, Vector.getElem_ofFn, slice_toVec]
-    congr 1
-    apply toVec_congr
-    rw [hb, sub_sub0 _ _ _ _ (by decide)]
+    decode12 b = (PolyVector.ByteDecode (k := k ps) 12
+      (slice (toVec _ ek.val (ek_length ps ek)) 0 (384 * k ps)))[j]! := by
+  have hek := ek_length ps ek
+  have hjl := mul_succ_le 384 j (k ps) hj
+  unfold decode12 PolyVector.ByteDecode
+  rw [vget! _ _ hj, Vector.getElem_ofFn]
+  simp (disch := omega) only [slice_toVec]
+  congr 1
+  apply toVec_congr
+  rw [hb, sub_sub0 _ _ _ _ (by omega)]
 
 open scoped Spec.Notations in
-/-- `Decoded::new` of an ML-KEM-768 encapsulation key decodes `t̂` and samples
-the transposed matrix, as `K-PKE.Encrypt` reads them from `ek`, given that
+/-- `Decoded::new` of an encapsulation key decodes `t̂` and samples the
+transposed matrix, as `K-PKE.Encrypt` reads them from `ek`, given that
 `SampleNTT` finishes on each of the matrix's inputs. -/
-theorem decoded_new_spec (hv : Simd) (h : RunsSha3) {X : Type}
-    (P : mid.mlkem.Params X Vec Mat EkBytes CtBytes DkBytes Cache Enc) (hP : Is768 P) (ek : EkBytes)
-    (hH : ∀ i : ℕ, i < 3 → ∀ j : ℕ, j < 3 →
-      Halts (slice (toVec 1184 ek.val ek.property) 1152 32 ‖ #v[(i : Byte)] ‖ #v[(j : Byte)]).toList) :
-    mid.mlkem.Decoded.new P ek ⦃ d => DecodedHolds d
-      (fun j => (PolyVector.ByteDecode (k := k .ML_KEM_768) 12 (slice (toVec 1184 ek.val ek.property) 0 1152))[j]!)
-      (fun i j => SampleNTT (slice (toVec 1184 ek.val ek.property) 1152 32 ‖ #v[(i : Byte)] ‖ #v[(j : Byte)])) ⦄ := by
-  have hek : ek.val.length = 1184 := ek.property
+theorem decoded_new_spec (hv : Simd) (h : RunsSha3) (ps : ParameterSet) (h8x : Probes8x (k ps)) {X : Type}
+    (P : Params ps X) (hP : IsSet ps P) (ek : EkBytes ps)
+    (hH : ∀ i : ℕ, i < k ps → ∀ j : ℕ, j < k ps →
+      Halts (slice (toVec _ ek.val (ek_length ps ek)) (384 * k ps) 32 ‖ #v[(i : Byte)] ‖ #v[(j : Byte)]).toList) :
+    mid.mlkem.Decoded.new P ek ⦃ d => DecodedHolds ps d
+      (fun j => (PolyVector.ByteDecode (k := k ps) 12 (slice (toVec _ ek.val (ek_length ps ek)) 0 (384 * k ps)))[j]!)
+      (fun i j => SampleNTT (slice (toVec _ ek.val (ek_length ps ek)) (384 * k ps) 32 ‖ #v[(i : Byte)] ‖
+        #v[(j : Byte)])) ⦄ := by
+  have hek := ek_length ps ek
+  have hk := k_bounds ps
+  have hkU : (kU ps).val = k ps := kU_val ps
+  have hkU4 : (kU ps).val ≤ 4 := by omega
   unfold mid.mlkem.Decoded.new
   simp only [hP.ek.as_ref, hP.K, hP.enc.filled, hP.enc.as_mut, bind_ok]
   step as ⟨s, hs⟩
   step as ⟨i1, hi1⟩
+  have hi1v : i1.val = 384 * k ps := by rw [hi1, hkU, Nat.mul_comm]
   step as ⟨t_hat, rho, htl, hrl, htv, hrv⟩
   step as ⟨s1, back, hs1v, hs1l, hback⟩
-  have hfl : (s1.val.flatMap (·.val)).length = 1152 := by
-    rw [flat_length]; simp [hs1l]
+  have hs1l' : s1.length = k ps := by rw [hs1l, hkU]
+  have hfl : (s1.val.flatMap (·.val)).length = 384 * k ps := by
+    rw [flat_length]
+    show s1.length * 384 = _
+    rw [hs1l']
+    exact Nat.mul_comm _ _
   step with as_flattened_mut_back_spec s1 (by rw [hfl]; scalar_tac) as ⟨s2, fback, hs2v, hfback⟩
   step as ⟨s3, hs3⟩
-  obtain ⟨hl4, hc4⟩ := hfback s3 (by rw [hs3, htl, hi1, hs1l])
+  obtain ⟨hl4, hc4⟩ := hfback s3 (by rw [hs3, htl, hi1v, hs1l']; exact Nat.mul_comm _ _)
   step with from_bytes_spec hv P.VectorInst hP.vec hP.enc (back (fback s3)) as ⟨c, hc⟩
-  obtain ⟨a1, ha1, ha1v⟩ := try_from32 rho (by rw [hrl, hi1]; simp [Slice.length, hs, hek])
+  obtain ⟨a1, ha1, ha1v⟩ := try_from32 rho (by rw [hrl, hi1v]; simp [Slice.length, hs, hek])
   rw [ha1]
   simp only [core.result.Result.unwrap, bind_ok]
-  have hρ : bv a1.val = (slice (toVec 1184 ek.val ek.property) 1152 32).toList := by
-    rw [ha1v, hrv, hs, hi1, slice_toVec, MlKemCbd.toVec_toList, sub,
+  have hρ : bv a1.val = (slice (toVec _ ek.val hek) (384 * k ps) 32).toList := by
+    rw [ha1v, hrv, hs, hi1v, slice_toVec, MlKemCbd.toVec_toList, sub,
       List.take_of_length_le (by simp [hek])]
-  step with sample_transposed_spec hv h P.FixedArraySelf_MatrixMlkemPolyInst hP.mat a1 _ hρ hH as ⟨c1, hc1⟩
+  step with sample_transposed_spec hv h ps h8x P.FixedArraySelf_MatrixMlkemPolyInst hP.mat a1 _ hρ hH
+    as ⟨c1, hc1⟩
   refine ⟨fun j hj => ?_, hc1⟩
+  have hj' : j < (kU ps).val := by rw [hkU]; exact hj
+  have hjl := mul_succ_le 384 j (k ps) hj
   have hbj : ((back (fback s3)).val[j]!).val = sub ek.val (384 * j) 384 := by
-    rw [hback _ (by rw [hl4, hs1l]), hc4 j (by rw [hs1l]; exact hj), hs3, htv, hi1, hs,
-      show List.take (3 * 384) ek.val = sub ek.val 0 (3 * 384) by simp [sub],
+    rw [hback _ (by rw [hl4, hs1l]), hc4 j (by rw [hs1l]; exact hj'), hs3, htv, hi1v, hs,
+      show List.take (384 * k ps) ek.val = sub ek.val 0 (384 * k ps) by simp [sub],
       sub_sub0 _ _ _ _ (by omega)]
-  rw [← decode_t_hat ek _ j hj hbj]
-  exact hc j hj
+  rw [← decode_t_hat ps ek _ j hj hbj]
+  exact hc j hj'
 
 end MlKemSample
 

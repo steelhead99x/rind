@@ -103,7 +103,13 @@ impl<P: Params> Verifier<Signature<P>> for VerifyingKey<P> {
 
 impl<P: Params> MultipartVerifier<Signature<P>> for VerifyingKey<P> {
     fn multipart_verify(&self, msg: &[&[u8]], signature: &Signature<P>) -> Result<(), Error> {
-        self.verify(&msg.concat(), signature)
+        let mut verifier = self.key.verifier(b"").map_err(|_| Error::new())?;
+        for part in msg {
+            verifier.update(part);
+        }
+        verifier
+            .verify(signature.encode().as_slice())
+            .map_err(|_| Error::new())
     }
 }
 
@@ -204,7 +210,14 @@ impl<P: Params> Signer<Signature<P>> for SigningKey<P> {
 
 impl<P: Params> MultipartSigner<Signature<P>> for SigningKey<P> {
     fn try_multipart_sign(&self, msg: &[&[u8]]) -> Result<Signature<P>, Error> {
-        self.try_sign(&msg.concat())
+        let mut signer = self.pair.signer(b"").map_err(|_| Error::new())?;
+        for part in msg {
+            signer.update(part);
+        }
+        let signature = signer.sign().map_err(|_| Error::new())?;
+        let encoded =
+            EncodedSignature::<P>::try_from(signature.as_ref()).map_err(|_| Error::new())?;
+        Signature::decode(&encoded).ok_or_else(Error::new)
     }
 }
 

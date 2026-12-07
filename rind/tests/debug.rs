@@ -145,6 +145,8 @@ fn kem() {
     }
     check::<MlKem768>();
     check::<XWing>();
+    let key = DecapsulationKey::<MlKem768>::from_seed(&[0xff; 64]).unwrap();
+    assert_eq!(show(&key.to_bytes()), "DecapsulationKeyBytes(..)");
 }
 
 #[test]

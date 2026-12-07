@@ -1,9 +1,11 @@
+module
 -- Vendored from SymCrypt (https://github.com/microsoft/SymCrypt), `SymCRust/lean/Spec/SHA3/Spec.lean` at
 -- c2e575ace0ea4b6b7a4184c1f19b81d1d5b2b5be.
 -- Copyright (c) Microsoft Corporation. MIT License:
 -- https://github.com/microsoft/SymCrypt/blob/c2e575ace0ea4b6b7a4184c1f19b81d1d5b2b5be/LICENSE.txt
--- Changed: the import path.
-import Rind.SymCrypt.Defs
+-- Changed: the import path, module header, type annotations in θ, and visibility of blocks_bound.
+public import Rind.SymCrypt.Defs
+@[expose] public section
 
 /-!
 # SHA-3 (Permutation-Based Hash and Extendable-Output Functions) specification
@@ -97,9 +99,9 @@ def stateToString (A : State) : Vector Bool b :=
 
 /-! ### Algorithm 1: θ(A) (§3.2.1) -/
 
-def θ (A : State) :=
-  let C := Vector.ofFn fun x => A[x][0] ⊕ A[x][1] ⊕ A[x][2] ⊕ A[x][3] ⊕ A[x][4]
-  let D := Vector.ofFn fun x => C[x - 1] ⊕ C[x + 1].rotateLeft 1
+def θ (A : State) : State :=
+  let C : Vector Lane 5 := Vector.ofFn fun x => A[x][0] ⊕ A[x][1] ⊕ A[x][2] ⊕ A[x][3] ⊕ A[x][4]
+  let D : Vector Lane 5 := Vector.ofFn fun x => C[x - 1] ⊕ C[x + 1].rotateLeft 1
   Vector.ofFn fun x => Vector.ofFn fun y => A[x][y] ⊕ D[x]
 
 /-! ### Algorithm 2: ρ(A) (§3.2.2) — rotate each lane by its computed offset
@@ -227,7 +229,7 @@ theorem padLen_dvd (r n : Nat) (hr : 0 < r := by grind) : (n + padLen r n) % r =
     exact Int.neg_mul_emod_right r _
   grind
 
-private theorem blocks_bound (i : Fin (pLen / r)) (_hr : 0 < r := by grind) :
+theorem blocks_bound (i : Fin (pLen / r)) (_hr : 0 < r := by grind) :
     i.val * r + r ≤ pLen := by
   have h1 : (↑i + 1) * r ≤ (pLen / r) * r := Nat.mul_le_mul_right r (by omega)
   have h2 := Nat.div_mul_le_self pLen r

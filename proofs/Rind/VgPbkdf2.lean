@@ -1,6 +1,8 @@
-import Rind.HashSpec
-import Rind.Sha2
-import VerifiedGarbage.Spec.Pbkdf2.Generic
+module
+public import Rind.HashSpec
+public import Rind.Sha2
+public import VerifiedGarbage.Spec.Pbkdf2.Generic
+@[expose] public section
 open Aeneas Aeneas.Std
 
 /-!

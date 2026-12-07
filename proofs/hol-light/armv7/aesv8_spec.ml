@@ -93,6 +93,14 @@ let AESV8_KEY_HALVES_TAC n =
          (0--(n-1))
     else NO_TAC);;
 
+(* Splits a goal whose first hypothesis is that the rounds n are 10, 12, or
+   14, as the routines read them from the schedule, and applies tac n to
+   each. *)
+let AESV8_ROUNDS_TAC (tac:int->tactic) =
+  REWRITE_TAC[IMP_CONJ] THEN
+  DISCH_THEN(REPEAT_TCL DISJ_CASES_THEN SUBST1_TAC) THEN
+  CONV_TAC(ONCE_DEPTH_CONV NUM_SUB_CONV) THENL map tac [10; 12; 14];;
+
 (* ------------------------------------------------------------------------- *)
 (* The key schedules.                                                        *)
 (* ------------------------------------------------------------------------- *)

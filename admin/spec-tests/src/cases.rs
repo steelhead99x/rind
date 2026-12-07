@@ -2480,7 +2480,7 @@ fn xwing(run: &mut Run) {
         .enumerate()
     {
         let t = t.unwrap();
-        // X-Wing's codepoint; the file holds only its vectors today.
+        // X-Wing's codepoint; the file holds ML-KEM's vectors too.
         if jn(&t, "kem_id") != 0x647a {
             continue;
         }

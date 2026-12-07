@@ -1,9 +1,11 @@
-import Rind.X86_64.P384
-import Rind.X86_64.Naf
-import Rind.P384Comb
-import Rind.X86_64.P384Table
-import Rind.X86_64.P384Select
-import Rind.X86_64.VgP384
+module
+public import Rind.X86_64.P384
+public import Rind.X86_64.Naf
+public import Rind.P384Comb
+public import Rind.X86_64.P384Table
+public import Rind.X86_64.P384Select
+public import Rind.X86_64.VgP384
+@[expose] public section
 open Aeneas Aeneas.Std Result rind.spec rind.spec.comb384
 
 /-!

@@ -1,4 +1,6 @@
-import Rind.Der.EcdsaSig
+module
+public import Rind.Der.EcdsaSig
+@[expose] public section
 open Aeneas Aeneas.Std Result rind.spec
 
 /-!
