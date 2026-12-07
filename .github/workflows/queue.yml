@@ -22,9 +22,9 @@ permissions:
 # another to replace.
 
 jobs:
-  # The build runs in queue-build.yml so its runner group can admit that
-  # workflow alone; see that file. It calls main's copy, not the merge group's,
-  # since the group admits that workflow only at refs/heads/main: a PR's edit to
+  # The build runs in queue-build.yml so the runner groups can admit that
+  # workflow by name; see that file. It calls main's copy, not the merge group's,
+  # since the groups admit that workflow only at refs/heads/main: a PR's edit to
   # queue-build.yml runs only after it lands.
   #
   # Its jobs report `Queue build / Build` and `Queue build / Build aarch64
