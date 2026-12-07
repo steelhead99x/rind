@@ -24,4 +24,4 @@ Filed from the review of [kixel-ai/rind#1572](https://github.com/kixel-ai/rind/p
 
 ## Related
 
-- [Support targets without atomic compare-and-swap (thumbv6m, riscv32i)](/quest/m3/no-cas-embedded-targets.md) - adds the real `riscv32i-unknown-none-elf` `ct-vartime` row
+- [Document and lint riscv32i, the no-compare-and-swap target without a multiplier](/quest/m3/no-cas-embedded-targets.md) - adds `riscv32i-unknown-none-elf` to the bare-metal lint and PLATFORMS.md; `admin/ct-vartime` already scans it

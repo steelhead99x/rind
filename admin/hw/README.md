@@ -13,6 +13,8 @@ refuses any other host; `--preflight` runs only those checks.
 | `rindbench/tools/ipad-dit-matrix.sh` in [steelhead99x/moq-bench-game](https://github.com/steelhead99x/moq-bench-game), with `RIND_DIR` set to this checkout | [steelhead99x/rind#277](https://github.com/steelhead99x/rind/pull/277), the A/B/C/D (and S) DIT matrix on the iPads. RindBench, the script, and its capture reader (`rindbench/tools/devbench-matrix`, formerly `admin/hw/ab devbench`) live there; it uses this checkout's `lib.sh` | a Mac with Xcode, and the iPads |
 | `admin/hw/mldsa-sign-vg.sh` | [steelhead99x/rind#315](https://github.com/steelhead99x/rind/pull/315), ML-DSA without AVX2 against verified-garbage | idle dedicated Linux x86_64 with AVX2 |
 | `admin/hw/dit-barrier-aarch64.sh` | [steelhead99x/rind#325](https://github.com/steelhead99x/rind/pull/325), the DIT barrier after every Linux DIT set | Linux aarch64: the Pi 5, and a Linux VM on an Apple-silicon Mac |
+| `admin/hw/esp32s3-sha512-split.sh` | [steelhead99x/rind#326](https://github.com/steelhead99x/rind/pull/326), SHA-512 with no carry branch: layout check, branch count, then the board A/B by hand | Linux x86_64 with the espup toolchain; the S3 board for the A/B |
+| `admin/hw/esp32s3-sha512-idf.sh` | #326, the IRAM-unrolled SHA-512 row on ESP-IDF at 80 and 240 MHz | Linux x86_64 with the espup toolchain, ldproxy, and espflash; the S3 board on `RIND_S3_PORT` |
 | `admin/hw/lean-replay.sh` | [steelhead99x/rind#323](https://github.com/steelhead99x/rind/pull/323) (`HW_PR=322` for [#322](https://github.com/steelhead99x/rind/pull/322)), `admin/prove lean` on the PR head | Linux x86_64 with AVX2 and Nix, 16 GB RAM, 40 GB free |
 
 The x86_64 scripts follow the A/B rules: each revision is built in its own
