@@ -263,9 +263,9 @@ them. Builds for `x86_64` macOS are untested.
   adapter built on it, uses the peripheral with the same task-only
   restriction: that includes OPAQUE's Ristretto255 transcript, P-521
   signing in `rind-aws-lc-rs` and multipart P-521 signing in
-  `rind-signature`, ECDSA in `rind-openssl`, signature verification in
-  `rind-rustls`, the SHA-512 of `rind-ring` and `rind-python`, and
-  `rind-digest`'s `Sha512`, so also RustCrypto's `Hmac<Sha512>` built on it.
+  `rind-signature`, ECDSA in `rind-openssl`, the SHA-512 of `rind-ring`
+  and `rind-python`, and `rind-digest`'s `Sha512`, so also RustCrypto's
+  `Hmac<Sha512>` built on it.
   The peripheral's timing does not depend on its input, so the hardware
   path has no constant-time check beyond the Rust that feeds it, whose
   branches depend only on addresses and lengths.
