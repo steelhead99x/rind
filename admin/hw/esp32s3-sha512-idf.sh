@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck disable=SC1091,SC2154 # admin/esp32s3-toolchain.sh sets the tool paths this script reads.
 # steelhead99x/rind#326's IRAM-unrolled SHA-512 row: the ESP-IDF firmware.
 #
 # The S3 workshop firmware is xtensa-esp32s3-none-elf, where

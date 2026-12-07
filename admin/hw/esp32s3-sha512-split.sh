@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck disable=SC1091,SC2154 # admin/esp32s3-toolchain.sh sets the tool paths this script reads.
 # steelhead99x/rind#326: SHA-512 on the ESP32-S3 with its sums split into
 # u32 lanes (`generic::sum64`), so no `bltu`/`bgeu` branches on a carry.
 # The checks the PR still owes from quest/m2/speed/xtensa-carry-branches.md,
