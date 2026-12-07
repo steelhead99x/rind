@@ -1,11 +1,14 @@
-import RindIsa.X86_64
+module
+public import RindIsa.X86_64
+@[expose] public section
 
 /-!
 # rind's structured copy of aws-lc's `poly_hash_ad_internal`
 
-rind's naked function `low::x86_64::chacha20poly1305::poly_hash_ad_internal`,
-which aws-lc's one-pass `chacha20_poly1305_{seal,open}` call to hash the AAD
-into the Poly1305 accumulator they keep in `r10`, `r11`, and `r12`: the AAD
+The program each of rind's structured copies of aws-lc's one-pass
+`chacha20_poly1305_{seal,open}` (`RindIsa/X86_64/ChaCha20Poly1305.lean`)
+inlines where aws-lc's call it, to hash the AAD into the Poly1305
+accumulator they keep in `r10`, `r11`, and `r12`: the AAD
 is `r8` bytes at `rcx`, and `r` the two clamped words at `rbp`. Each 16-byte
 block, the last one zero-padded, is added with a one bit above it, then the
 accumulator is multiplied by `r` and partly reduced modulo 2^130 - 5
@@ -16,11 +19,11 @@ aws-lc's text (`crypto/cipher_extra/asm/chacha20_poly1305_x86_64.pl`) jumps
 where VG's structured `Code` cannot: the 13-byte path returns from the middle
 of the function, and the block loop tests at its top and jumps back from its
 bottom. This copy, `rind/src/low/x86_64/poly_hash_ad.s`, is aws-lc's
-instructions in this structure, which `layout` lays out: the 13-byte path
-jumps to the function's one return, and the block loop tests again at its
-bottom; the byte loads are `movzbl`, VG's form of aws-lc's `movzbq`.
-`admin/prove lean` checks that `function prog repRet` is its bytes as rind's
-Linux release build emits it.
+instructions but its return in this structure, which `layout` lays out: the
+13-byte path jumps to the program's end, and the block loop tests again at
+its bottom; the byte loads are `movzbl`, VG's form of aws-lc's `movzbq`.
+`admin/prove lean` checks the copies that inline it against rind's Linux
+release build.
 -/
 
 namespace Rind.X86_64.PolyHashAd
@@ -90,11 +93,15 @@ def load13 : List Instr :=
 /-- The 13-byte AAD, times `r`. -/
 def fast : List Instr := load13 ++ mul
 
-/-- Add the 16-byte block at `rcx`, with the one bit above. -/
-def addBlock : List Instr :=
-  [.vg (.alu .add .r10 (.mem (m .rcx 0))),
-   .vg (.alu .adc .r11 (.mem (m .rcx 8))),
+/-- Add the 16-byte block at `o`, with the one bit above: seal and open add
+each block so, from wherever they read it. -/
+def addAt (o : MemOp) : List Instr :=
+  [.vg (.alu .add .r10 (.mem o)),
+   .vg (.alu .adc .r11 (.mem { o with disp := o.disp + 8 })),
    .vg (.alu .adc .r12 (.imm 1))]
+
+/-- Add the 16-byte block at `rcx`, with the one bit above. -/
+def addBlock : List Instr := addAt (m .rcx 0)
 
 /-- Step to the next block, and compare what is left with 16 bytes. -/
 def next : List Instr :=

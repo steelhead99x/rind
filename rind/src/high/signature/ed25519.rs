@@ -166,6 +166,8 @@ impl KeyPair {
     /// This is what [`Self::from_seed_and_public_key`] loads; prefer
     /// [`Self::to_pkcs8`] for stored keys.
     pub fn to_seed(&self) -> Seed {
+        let _entry = low::Entry::new_secret();
+        low::Entry::assert_secret_held();
         Seed(*self.key.seed())
     }
 }

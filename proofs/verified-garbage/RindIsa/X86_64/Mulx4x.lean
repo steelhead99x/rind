@@ -1,4 +1,6 @@
-import RindIsa.X86_64.Mul4x
+module
+public import RindIsa.X86_64.Mul4x
+@[expose] public section
 
 /-!
 # aws-lc's `bn_mulx4x_mont`

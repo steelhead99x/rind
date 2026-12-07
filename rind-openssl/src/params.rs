@@ -2,15 +2,17 @@
 //! Reading and writing the `OSSL_PARAM` arrays OpenSSL passes, as its
 //! `params.c` does for the types this provider takes and gives.
 //!
-//! OpenSSL vouches for an array's shape: each parameter's data is valid for
-//! its size, and a null key ends it. Its values are the caller's, and are
-//! checked as hostile.
+//! OpenSSL vouches for an array's shape: a null key ends it, and each value
+//! is readable for its size, directly or through a pointer as its type
+//! specifies. The values themselves are checked as hostile.
 
-use core::ffi::{CStr, c_int};
+use core::ffi::{CStr, c_int, c_uint};
 use core::marker::PhantomData;
 use core::slice;
 
-use crate::ffi::{INTEGER, OCTET_STRING, Param, REAL, UNSIGNED_INTEGER, UTF8_PTR, UTF8_STRING};
+use crate::ffi::{
+    INTEGER, OCTET_PTR, OCTET_STRING, Param, REAL, UNSIGNED_INTEGER, UTF8_PTR, UTF8_STRING,
+};
 
 /// A parameter array OpenSSL passes in, or none.
 #[derive(Clone, Copy)]
@@ -34,6 +36,17 @@ impl<'a> Params<'a> {
     pub(crate) fn find(self, name: &CStr) -> Option<&'a Param> {
         // SAFETY: the array is valid for `'a`, per `new`.
         unsafe { locate(self.first, name).as_ref() }
+    }
+
+    /// Whether more than one parameter is named `name`, which OpenSSL 3.6's
+    /// generated decoders refuse.
+    pub(crate) fn repeats(self, name: &CStr) -> bool {
+        // SAFETY: the array is valid, per `new`, and a parameter `locate`
+        // found is no terminator, so the array goes on past it.
+        unsafe {
+            let first = locate(self.first, name);
+            !first.is_null() && !locate(first.add(1), name).is_null()
+        }
     }
 }
 
@@ -87,25 +100,166 @@ impl<'a> ParamsMut<'a> {
 }
 
 impl Param {
+    /// The inline bytes of a parameter of type `data_type`, refused as
+    /// another type, without data, or with a size no slice can have.
+    fn inline(&self, data_type: c_uint) -> Option<&[u8]> {
+        if self.data_type != data_type
+            || self.data.is_null()
+            || self.data_size > isize::MAX as usize
+        {
+            return None;
+        }
+        // SAFETY: a parameter's data is valid for its size, which fits a
+        // slice.
+        Some(unsafe { slice::from_raw_parts(self.data.cast::<u8>(), self.data_size) })
+    }
+
     /// The bytes of an `OSSL_PARAM_OCTET_STRING`, refused as another type or
     /// without data, as `OSSL_PARAM_get_octet_string` does.
     pub(crate) fn octets(&self) -> Option<&[u8]> {
-        if self.data_type != OCTET_STRING || self.data.is_null() {
+        self.inline(OCTET_STRING)
+    }
+
+    /// Reads inline or referenced key bytes, like `OSSL_PARAM_get_octet_string_ptr`.
+    pub(crate) fn key_octets(&self) -> Option<&[u8]> {
+        if self.data_type != OCTET_PTR {
+            return self.octets();
+        }
+        if self.data.is_null() || self.data_size > isize::MAX as usize {
             return None;
         }
-        // SAFETY: a parameter's data is valid for its size.
-        Some(unsafe { slice::from_raw_parts(self.data.cast::<u8>(), self.data_size) })
+        // SAFETY: OCTET_PTR data holds a pointer. Its data_size describes
+        // the referenced bytes, which remain valid while the parameter lives.
+        let bytes = unsafe { self.data.cast::<*const u8>().read_unaligned() };
+        if bytes.is_null() {
+            return (self.data_size == 0).then_some(&[]);
+        }
+        // SAFETY: the non-null pointer is valid for data_size bytes, as above.
+        Some(unsafe { slice::from_raw_parts(bytes, self.data_size) })
     }
 
     /// The bytes of an `OSSL_PARAM_UTF8_STRING` up to its first NUL, refused
     /// as another type or without data.
     pub(crate) fn utf8(&self) -> Option<&[u8]> {
-        if self.data_type != UTF8_STRING || self.data.is_null() {
-            return None;
-        }
-        // SAFETY: a parameter's data is valid for its size.
-        let bytes = unsafe { slice::from_raw_parts(self.data.cast::<u8>(), self.data_size) };
+        let bytes = self.inline(UTF8_STRING)?;
         bytes.split(|&b| b == 0).next()
+    }
+
+    /// The value of an `OSSL_PARAM_INTEGER` of 1, 2, 4, or 8 bytes, as
+    /// `OSSL_PARAM_get_int` reads it, refused if it does not fit a `c_int`.
+    pub(crate) fn int(&self) -> Option<c_int> {
+        let bytes = self.inline(INTEGER)?;
+        let value = match *bytes {
+            [a] => i64::from(i8::from_ne_bytes([a])),
+            [a, b] => i64::from(i16::from_ne_bytes([a, b])),
+            [a, b, c, d] => i64::from(i32::from_ne_bytes([a, b, c, d])),
+            [a, b, c, d, e, f, g, h] => i64::from_ne_bytes([a, b, c, d, e, f, g, h]),
+            _ => return None,
+        };
+        c_int::try_from(value).ok()
+    }
+
+    /// The value of an `OSSL_PARAM_UNSIGNED_INTEGER` of 1, 2, 4, or 8 bytes,
+    /// as `OSSL_PARAM_get_uint` reads it, refused if it does not fit a
+    /// `c_uint`.
+    pub(crate) fn uint(&self) -> Option<c_uint> {
+        let bytes = self.inline(UNSIGNED_INTEGER)?;
+        let value = match *bytes {
+            [a] => u64::from(a),
+            [a, b] => u64::from(u16::from_ne_bytes([a, b])),
+            [a, b, c, d] => u64::from(u32::from_ne_bytes([a, b, c, d])),
+            [a, b, c, d, e, f, g, h] => u64::from_ne_bytes([a, b, c, d, e, f, g, h]),
+            _ => return None,
+        };
+        c_uint::try_from(value).ok()
+    }
+
+    /// Reads an `OSSL_PARAM_UNSIGNED_INTEGER` of any size into `out`,
+    /// big-endian and padded with leading zeros, as `OSSL_PARAM_get_BN` and
+    /// `BN_bn2binpad` do: `None` as another type or without data, and
+    /// `Some(false)` when the value does not fit `out`.
+    ///
+    /// The value may be a private key's, so whether it fits is told without
+    /// branching on its bytes, and it is copied nowhere but `out`.
+    pub(crate) fn unsigned_be(&self, out: &mut [u8]) -> Option<bool> {
+        fn fill<'a>(out: &mut [u8], least_first: impl Iterator<Item = &'a u8>) -> bool {
+            out.fill(0);
+            let mut slots = out.iter_mut().rev();
+            let mut excess = 0u8;
+            for &byte in least_first {
+                match slots.next() {
+                    Some(slot) => *slot = byte,
+                    // Folded behind an optimization barrier, which a compiler
+                    // cannot turn into a loop that stops at the first set
+                    // byte.
+                    None => excess = core::hint::black_box(excess | byte),
+                }
+            }
+            // `verify` declassifies only whether any excess byte is set.
+            rind::constant_time::verify(&[excess], &[0]).is_ok()
+        }
+        let native = self.inline(UNSIGNED_INTEGER)?;
+        Some(match cfg!(target_endian = "little") {
+            true => fill(out, native.iter()),
+            false => fill(out, native.iter().rev()),
+        })
+    }
+
+    /// Sets an `OSSL_PARAM_UNSIGNED_INTEGER` to the big-endian `value`: in the
+    /// parameter's native byte order, padded with zeros to its size, refused
+    /// if its size is smaller than `value`. A null `data` asks only the size.
+    ///
+    /// It keeps `value`'s length, rather than stripping its leading zeros as
+    /// `OSSL_PARAM_set_BN` does, so that a private key's length is not a
+    /// secret-dependent size the caller reads.
+    #[expect(
+        clippy::arithmetic_side_effects,
+        clippy::indexing_slicing,
+        reason = "k < size, and at = value.len() - 1 - k only when that does not underflow"
+    )]
+    pub(crate) fn set_unsigned_be(&mut self, value: &[u8]) -> bool {
+        if self.data_type != UNSIGNED_INTEGER {
+            self.return_size = 0;
+            return false;
+        }
+        self.return_size = value.len();
+        if self.data.is_null() {
+            return true;
+        }
+        if self.data_size < value.len() {
+            return false;
+        }
+        let size = self.data_size;
+        let data = self.data.cast::<u8>();
+        for k in 0..size {
+            // The k-th least significant byte.
+            let byte = match value.len().checked_sub(1 + k) {
+                Some(at) => value[at],
+                None => 0,
+            };
+            let at = match cfg!(target_endian = "little") {
+                true => k,
+                false => size - 1 - k,
+            };
+            // SAFETY: a parameter's data is valid for its size, and `at` is
+            // below it.
+            unsafe { data.add(at).write(byte) };
+        }
+        true
+    }
+
+    /// Sets a `size_t` parameter, as `OSSL_PARAM_set_size_t` does: a null
+    /// `data` asks for the size of a `size_t`, not of an `int`. `value` is
+    /// small, as a digest's length is.
+    pub(crate) fn set_size(&mut self, value: usize) -> bool {
+        if self.data_type == UNSIGNED_INTEGER && self.data.is_null() {
+            self.return_size = size_of::<usize>();
+            return true;
+        }
+        match c_int::try_from(value) {
+            Ok(value) => self.set_int(value),
+            Err(_) => false,
+        }
     }
 
     /// Sets an integer or real parameter of any size that holds `value`,
@@ -140,6 +294,10 @@ impl Param {
         // truncated, refused unless the truncated bytes are all sign and
         // what is left keeps the sign, as `params.c`'s `copy_integer` does.
         let size = self.data_size;
+        #[expect(
+            clippy::arithmetic_side_effects,
+            reason = "size is 1 to 7 in the shifting arms, so 8 * size - 1 is 7 to 55 and -half fits in i64"
+        )]
         let fits = match size {
             0 => false,
             8.. => true,
@@ -157,6 +315,7 @@ impl Param {
         let data = self.data.cast::<u8>();
         for k in 0..size {
             let byte = le.get(k).copied().unwrap_or(pad);
+            #[expect(clippy::arithmetic_side_effects, reason = "k < size")]
             let at = match cfg!(target_endian = "little") {
                 true => k,
                 false => size - 1 - k,
@@ -347,5 +506,62 @@ mod tests {
         let mut p = param(c"mandatory-digest", UTF8_STRING, buf.as_mut_ptr().cast(), 4);
         assert!(p.set_utf8(c""));
         assert_eq!((buf[0], p.return_size), (0, 0));
+    }
+
+    #[test]
+    fn unsigned_integers_keep_their_length_and_native_order() {
+        // A value with leading zeros keeps them, into a buffer of its size.
+        let value = [0, 0, 1, 2, 3];
+        let mut buf = [0xffu8; 5];
+        let mut p = param(c"priv", UNSIGNED_INTEGER, buf.as_mut_ptr().cast(), 5);
+        assert!(p.set_unsigned_be(&value));
+        assert_eq!(p.return_size, 5);
+        let mut expected = value;
+        if cfg!(target_endian = "little") {
+            expected.reverse();
+        }
+        assert_eq!(buf, expected);
+        let mut out = [0xffu8; 5];
+        assert_eq!(p.unsigned_be(&mut out), Some(true));
+        assert_eq!(out, value);
+        // A longer buffer pads, and a shorter one takes only leading zeros.
+        let mut out = [0xffu8; 7];
+        assert_eq!(p.unsigned_be(&mut out), Some(true));
+        assert_eq!(out, [0, 0, 0, 0, 1, 2, 3]);
+        let mut out = [0xffu8; 3];
+        assert_eq!(p.unsigned_be(&mut out), Some(true));
+        assert_eq!(out, [1, 2, 3]);
+        let mut out = [0xffu8; 2];
+        assert_eq!(p.unsigned_be(&mut out), Some(false));
+
+        // A larger buffer pads, a smaller one refuses, a null one asks.
+        let mut big = [0xffu8; 8];
+        let mut p = param(c"priv", UNSIGNED_INTEGER, big.as_mut_ptr().cast(), 8);
+        assert!(p.set_unsigned_be(&value));
+        let mut out = [0xffu8; 8];
+        assert_eq!(p.unsigned_be(&mut out), Some(true));
+        assert_eq!(out, [0, 0, 0, 0, 0, 1, 2, 3]);
+        let mut small = [0u8; 4];
+        let mut p = param(c"priv", UNSIGNED_INTEGER, small.as_mut_ptr().cast(), 4);
+        assert!(!p.set_unsigned_be(&value));
+        let mut p = param(c"priv", UNSIGNED_INTEGER, core::ptr::null_mut(), 0);
+        assert!(p.set_unsigned_be(&value));
+        assert_eq!(p.return_size, 5);
+        let mut p = param(c"priv", OCTET_STRING, big.as_mut_ptr().cast(), 8);
+        assert!(!p.set_unsigned_be(&value));
+        assert_eq!(p.unsigned_be(&mut out), None);
+    }
+
+    #[test]
+    fn int_reads_each_size() {
+        let mut four = -7i32;
+        let p = param(c"mode", INTEGER, (&raw mut four).cast(), 4);
+        assert_eq!(p.int(), Some(-7));
+        let mut eight = 1i64 << 40;
+        let p = param(c"mode", INTEGER, (&raw mut eight).cast(), 8);
+        assert_eq!(p.int(), None);
+        let mut unsigned = 1u32;
+        let p = param(c"mode", UNSIGNED_INTEGER, (&raw mut unsigned).cast(), 4);
+        assert_eq!(p.int(), None);
     }
 }

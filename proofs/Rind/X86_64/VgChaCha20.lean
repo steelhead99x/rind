@@ -1,6 +1,8 @@
-import Rind.X86_64.ChaCha20
-import Rind.X86_64.ChaCha20Poly1305
-import Rind.VgChaCha20Glue
+module
+public import Rind.X86_64.ChaCha20
+public import Rind.X86_64.ChaCha20Poly1305
+public import Rind.VgChaCha20Glue
+@[expose] public section
 open Aeneas Aeneas.Std Result rind.spec
 open VG.Spec.ChaCha20 (bytesAt keyAt leftAt restAt keystreamOf wordLE)
 
@@ -60,10 +62,10 @@ premise that `init` has run. A slice's length is its own, which no call
 changes. -/
 
 /-- VG's `vg_chacha20_init` on x86_64 meets `VG.Spec.ChaCha20.initContract`
-([`Stream.init_verified`](https://github.com/pyca/verified-garbage/blob/0aa40d6c21fd02943fe5b38a5b69b6213d07764d/lean/VerifiedGarbage/Proof/ChaCha20/X86_64/Stream/Init.lean),
-which [`Artifacts/ChaCha20/X86_64.lean`](https://github.com/pyca/verified-garbage/blob/0aa40d6c21fd02943fe5b38a5b69b6213d07764d/lean/VerifiedGarbage/Artifacts/ChaCha20/X86_64.lean)
-registers as `Scrub.initReg`
-([`ScrubInit.lean`](https://github.com/pyca/verified-garbage/blob/0aa40d6c21fd02943fe5b38a5b69b6213d07764d/lean/VerifiedGarbage/Proof/ChaCha20/X86_64/ScrubInit.lean)), which wraps it with `withScrub`, of
+([`Stream.init_verified`](https://github.com/pyca/verified-garbage/blob/7768cb5e97290ca61f29e75e8f22f4b267023554/lean/VerifiedGarbage/Proof/ChaCha20/X86_64/Stream/Init.lean),
+which [`Artifacts/ChaCha20/X86_64.lean`](https://github.com/pyca/verified-garbage/blob/7768cb5e97290ca61f29e75e8f22f4b267023554/lean/VerifiedGarbage/Artifacts/ChaCha20/X86_64.lean#L26)
+registers through `init_scrubbed`
+([`ScrubInit.lean`](https://github.com/pyca/verified-garbage/blob/7768cb5e97290ca61f29e75e8f22f4b267023554/lean/VerifiedGarbage/Proof/ChaCha20/X86_64/ScrubInit.lean#L60)), which wraps it with `withScrub`, of
 the code VG emits): the state holds the key and
 the whole keystream for the counter and nonce. -/
 @[step]
@@ -74,14 +76,15 @@ axiom vg_chacha20_init_spec (st : VgState) (key : Std.Array U32 8#usize) (counte
         restAt m' p = keystreamOf (wordBytes key.val) (wordBytes counter_nonce.val) ⦄
 
 /-- VG's `vg_chacha20_apply_avx2` on x86_64 meets
-`VG.Spec.ChaCha20.applyContract` ([`Stream.apply_verified`](https://github.com/pyca/verified-garbage/blob/0aa40d6c21fd02943fe5b38a5b69b6213d07764d/lean/VerifiedGarbage/Proof/ChaCha20/X86_64/Stream/ApplyCT.lean)
-for its AVX2 `vg_chacha20_xor`, which
-[`Artifacts/ChaCha20/X86_64.lean`](https://github.com/pyca/verified-garbage/blob/0aa40d6c21fd02943fe5b38a5b69b6213d07764d/lean/VerifiedGarbage/Artifacts/ChaCha20/X86_64.lean)
-registers as `Scrub.applyReg avx2`
-([`Scrub.lean`](https://github.com/pyca/verified-garbage/blob/0aa40d6c21fd02943fe5b38a5b69b6213d07764d/lean/VerifiedGarbage/Proof/ChaCha20/X86_64/Scrub.lean)), which wraps it with `withScrub`, of the
+`VG.Spec.ChaCha20.applyContract` ([`Stream.apply_verified`](https://github.com/pyca/verified-garbage/blob/7768cb5e97290ca61f29e75e8f22f4b267023554/lean/VerifiedGarbage/Proof/ChaCha20/X86_64/Stream/ApplyCT.lean)
+for the AVX2 XOR implementation, which
+[`Artifacts/ChaCha20/X86_64.lean`](https://github.com/pyca/verified-garbage/blob/7768cb5e97290ca61f29e75e8f22f4b267023554/lean/VerifiedGarbage/Artifacts/ChaCha20/X86_64.lean#L38)
+registers through `apply_scrubbed` at its AVX2 variant
+([`Scrub.lean`](https://github.com/pyca/verified-garbage/blob/7768cb5e97290ca61f29e75e8f22f4b267023554/lean/VerifiedGarbage/Proof/ChaCha20/X86_64/Scrub.lean#L68)), which wraps it with `withScrub`, of the
 code VG emits): if at least the data's
 length of keystream is left, it XORs the next bytes of it into the data,
-keeps the rest, and returns 1; otherwise it returns 0 and changes neither. -/
+keeps the rest, and returns 1; otherwise it returns 0 and changes neither. The pinned declarations also include
+https://github.com/pyca/verified-garbage/blob/7768cb5e97290ca61f29e75e8f22f4b267023554/lean/VerifiedGarbage/Proof/Variants/ChaCha20Xor/X86_64.lean#L11. -/
 @[step]
 axiom vg_chacha20_apply_avx2_spec (st : VgState) (t : low.x86_64.cpu.HaveAvx2) (data : Slice U8) :
     VgState.apply_avx2 st t data ⦃ r st' data' =>
@@ -97,7 +100,8 @@ axiom vg_chacha20_apply_avx2_spec (st : VgState) (t : low.x86_64.cpu.HaveAvx2) (
 
 /-- VG's `vg_chacha20_apply_avx512vl` on x86_64 meets
 `VG.Spec.ChaCha20.applyContract`, as `vg_chacha20_apply_avx2_spec` states, for its AVX-512
-VL `vg_chacha20_xor` (`Scrub.applyReg avx512Vl`). -/
+VL variant (`apply_scrubbed avx512Vl`). The pinned declarations also include
+https://github.com/pyca/verified-garbage/blob/7768cb5e97290ca61f29e75e8f22f4b267023554/lean/VerifiedGarbage/Proof/Variants/ChaCha20Xor/X86_64.lean#L15. -/
 @[step]
 axiom vg_chacha20_apply_avx512vl_spec (st : VgState) (t : low.x86_64.cpu.HaveAvx512Vl) (data : Slice U8) :
     VgState.apply_avx512vl st t data ⦃ r st' data' =>

@@ -10,9 +10,10 @@ unless the second translation defines each reached name with the same text,
 or with the pair of texts `REVIEWED` pins for it. A definition's text leaves
 out its doc comment, which cites the Rust's source lines. A multi-target
 translation suffixes what differs between its targets with the target's
-name, `«32bit-tables»` and the like, so this follows only `configuration`'s:
-a name that holds another target's, or the other word size's backend, is not
-followed.
+name, `«32bit-tables»` and the like. This follows definitions shared across
+targets, including ones that name `configuration` alongside other targets.
+The other word size's backend is excluded. References to definitions in
+`Curve25519Dalek` must resolve in the first translation.
 
 `admin/prove dalek` runs it with BAIF's translation first and rind's second.
 """
@@ -21,27 +22,31 @@ import hashlib
 import re
 import sys
 
-NAME = re.compile(r"(?:[A-Za-z_][\w']*|«[^»]*»)(?:\.(?:[A-Za-z_][\w']*|«[^»]*»))*")
+IDENT = r"(?:[A-Za-z_][\w']*|«[^»]*»)"
+NAME = re.compile(rf"{IDENT}(?:\.{IDENT})*")
+ITEM = r"/-- (?:Trait (?:declaration|implementation): )?\["
+DALEK_ITEM = re.compile(ITEM + r"curve25519_dalek::")
 DECL = re.compile(
     r"^(?:@\[[^\]]*\]\s*)*(?:noncomputable\s+|private\s+|protected\s+|partial\s+)*"
-    r"(?:def|impl_def|abbrev|structure|inductive|instance|opaque|axiom|theorem|class)\s+(\S+)",
+    r"(def|impl_def|abbrev|structure|inductive|instance|opaque|axiom|theorem|class)\s+(\S+)",
     re.M,
 )
+MEMBER = re.compile(rf"^(?:\| |  )({IDENT})\s*:", re.M)
 CONFIGS = ["64bit-tables", "64bit-notables", "32bit-tables", "32bit-notables"]
 
 
 def definitions(directory):
-    """Each defined name's texts, from the doc comment Aeneas puts before each item.
+    """Definitions, their generated members, and dalek-owned namespaces.
 
     A trait declaration's or implementation's doc comment names its kind before
     the Rust path. Each is an item of its own, so a call through an
     implementation reaches its methods.
     """
-    out = {}
+    out, members, namespaces = {}, set(), set()
     for module in ["Types", "Funs"]:
-        with open(f"{directory}/{module}.lean") as f:
+        with open(f"{directory}/{module}.lean", encoding="utf-8") as f:
             text = f.read()
-        preamble, *items = re.split(r"(?m)^(?=/-- (?:Trait (?:declaration|implementation): )?\[)", text)
+        preamble, *items = re.split(rf"(?m)^(?={ITEM})", text)
         # A doc comment of a form the split misses would hide the names of the
         # items it joins.
         if DECL.search(preamble):
@@ -51,23 +56,28 @@ def definitions(directory):
             decls = DECL.findall(body)
             if len(decls) != 1:
                 sys.exit(f"admin/dalek-closure: {directory}/{module}.lean: not one definition in: {body[:200]}")
-            out.setdefault(decls[0], []).append(body)
-    return out
+            kind, name = decls[0]
+            out.setdefault(name, []).append(body)
+            if DALEK_ITEM.match(item):
+                # Trait implementations can live under an Aeneas type
+                # alias (Shared0Scalar.Insts) or a local name (P.Insts).
+                # The Rust path distinguishes them from imported methods.
+                owner, insts, _ = name.partition(".Insts.")
+                namespaces.add(f"{owner}.Insts" if insts else name.split(".", 1)[0])
+            # Aeneas writes constructors and field projections inside the
+            # type's declaration. Following the type checks those members.
+            if kind in {"structure", "inductive", "class"}:
+                members.update(f"{name}.{member}" for member in MEMBER.findall(body))
+            if kind in {"structure", "class"}:
+                members.add(f"{name}.mk")
+    return out, members, namespaces
 
 
 # Definitions whose two texts were read and found to be one function, each
 # pinned by the SHA-256 of BAIF's texts and the release's, each joined by a
-# blank line. The fork's `vartime_double_base` binds each NAF digit through
-# its `add_naf_digit!` macro where release 5.0.0 reads `a_naf[i]` twice, so
-# Aeneas names the loop body's locals `digit`, `digit1`, and `i1` in BAIF's
-# translation and `i1` to `i4` in the release's; every other token is the
-# same. A change to either text fails the check until someone reads it again.
-REVIEWED = {
-    "backend.serial.scalar_mul.vartime_double_base.mul.«32bit-tables_loop1».body": (
-        "eda67fd46a53801dec2bd120c101742e4b78ddc29f4880c15beebaad75426adb",
-        "db463135a7866d7060dfaf614c8e7f3d212c04392a56c8f259255368577b39c5",
-    ),
-}
+# blank line. A change to either text fails the check until someone reads it
+# again.
+REVIEWED = {}
 
 
 def digest(texts):
@@ -81,12 +91,14 @@ def main():
     roots = sys.argv[4:]
     if config not in CONFIGS:
         sys.exit(f"admin/dalek-closure: no configuration {config}")
-    want, got = definitions(want_dir), definitions(got_dir)
+    want, members, want_namespaces = definitions(want_dir)
+    got, _, got_namespaces = definitions(got_dir)
+    namespaces = want_namespaces | got_namespaces
     others = [c for c in CONFIGS if c != config]
     backend = ".u32." if config.startswith("64") else ".u64."
 
     def follow(name):
-        return name in want and backend not in name and not any(o in name for o in others)
+        return name in want and backend not in name and (config in name or not any(o in name for o in others))
 
     reached, todo = set(), []
     for root in roots:
@@ -99,10 +111,19 @@ def main():
             continue
         reached.add(name)
         for body in want[name]:
-            for token in NAME.findall(body):
-                parts = token.split(".")
-                for n in range(len(parts), 0, -1):
-                    prefix = ".".join(parts[:n])
+            for reference in NAME.findall(body):
+                token = reference.removeprefix("_root_.")
+                head, dot, tail = token.partition(".")
+                qualified = dot and head in {"Curve25519Dalek", "«Curve25519Dalek»"}
+                if qualified:
+                    token = tail
+                elif reference != token:
+                    continue
+                prefixes = [token[:match.end()] for match in re.finditer(IDENT, token)]
+                local = qualified or any(prefix in namespaces for prefix in prefixes[:-1])
+                if local and token not in want and token not in members:
+                    sys.exit(f"admin/dalek-closure: {want_dir}: {name} references unresolved {reference}")
+                for prefix in prefixes:
                     if prefix not in reached and follow(prefix):
                         todo.append(prefix)
 

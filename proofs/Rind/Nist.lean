@@ -1,11 +1,14 @@
-import Rind.Spec
+module
+public import Rind.Spec
+@[expose] public section
 
 /-!
-# P-384
+# NIST curves
 
-P-384's parameters on `Rind.Spec`'s group law of the NIST curves, from HOL
-Light's `EC/nistp384.ml` at
+P-384's and P-521's parameters on `Rind.Spec`'s group law of the NIST curves,
+from HOL Light's `EC/nistp384.ml` at
 https://github.com/jrh13/hol-light/blob/217dd32e798d98926d3ab81ed3dfcdf435831e1f/EC/nistp384.ml
+and `EC/nistp521.ml` beside it.
 -/
 
 namespace rind.spec
@@ -80,16 +83,68 @@ def nist.ofJacobian (p x y z : Nat) : nist.Point :=
 
 /-- `represents2_p384 P (x, y)`: `P` is the finite point whose coordinates
 in Montgomery form (`montgomery_decode`) are `x` and `y`, each below `p384`,
-https://github.com/awslabs/s2n-bignum/blob/3f01260ff1bd2577abf0117ce45aa008bc243a80/arm/proofs/p384_montjmixadd_alt.ml#L3736 -/
+https://github.com/awslabs/s2n-bignum/blob/ff331f43baabebaf6512620b2834db6b4739826a/arm/proofs/p384_montjmixadd_alt.ml#L3740 -/
 def p384Represents2 (P : nist.Point) (xy : Nat × Nat) : Prop :=
   xy.1 < p384 ∧ xy.2 < p384 ∧ some (p384RInv * xy.1 % p384, p384RInv * xy.2 % p384) = P
 
 /-- `represents_p384 P (x, y, z)`: each coordinate is below p, and the
 Jacobian point their Montgomery forms decode to (`montgomery_decode`) is `P`,
-https://github.com/awslabs/s2n-bignum/blob/3f01260ff1bd2577abf0117ce45aa008bc243a80/arm/proofs/p384_montjadd_alt.ml#L5051 -/
+https://github.com/awslabs/s2n-bignum/blob/ff331f43baabebaf6512620b2834db6b4739826a/arm/proofs/p384_montjadd_alt.ml#L5051 -/
 def p384Represents (P : nist.Point) (xyz : Nat × Nat × Nat) : Prop :=
   xyz.1 < p384 ∧ xyz.2.1 < p384 ∧ xyz.2.2 < p384 ∧
     nist.ofJacobian p384 (p384RInv * xyz.1 % p384) (p384RInv * xyz.2.1 % p384)
       (p384RInv * xyz.2.2 % p384) = P
+
+/-! ## P-521 -/
+
+/-- The prime of the P-521 field, 2⁵²¹ - 1, as a literal, which `ZMod p521`'s
+instances reduce without evaluating a power. -/
+def p521 : Nat :=
+  6864797660130609714981900799081393217269435300143305409394463459185543183397656052122559640661454554977296311391480858037121987999716643812574028291115057151
+
+/-- P-521's subgroup order. -/
+def n521 : Nat :=
+  0x1fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffa51868783bf2f966b7fcc0148f709a5d03bb5c9b8899c47aebb6fb71e91386409
+
+/-- The constant coefficient of P-521. -/
+def b521 : Nat :=
+  0x51953eb9618e1c9a1f929a21a0b68540eea2da725b99b315f3b8b489918ef109e156193951ec7e937b1652c0bd3bb1bf073573df883d2c34f1ef451fd46b503f00
+
+/-- `G_521`, the generator. -/
+def p521G : nist.Point :=
+  some (0x00c6858e06b70404e9cd9e3ecb662395b4429c648139053fb521f828af606b4d3dbaa14b5e77efe75928fe1dc127a2ffa8de3348b3c1856a429bf97e7e31c2e5bd66,
+    0x011839296a789a3bc0045c8a5fb42c7d1bd998f54449579b446817afbd17273e662c97ee72995ef42640c550b9013fad0761353c7086a272c24088be94769fd16650)
+
+/-- Whether a point is in `group_carrier p521_group`, by `P521_GROUP`. -/
+abbrev p521OnCurve : nist.Point → Prop := nist.OnCurve p521 b521
+
+/-- `group_mul p521_group`, by `P521_GROUP`. -/
+noncomputable abbrev p521Add : nist.Point → nist.Point → nist.Point := nist.add p521
+
+/-- `group_pow p521_group`. -/
+noncomputable abbrev p521Pow : nist.Point → Nat → nist.Point := nist.pow p521
+
+/-- `group_inv p521_group`, by `P521_GROUP`. -/
+abbrev p521Neg : nist.Point → nist.Point := nist.neg p521
+
+/-- FIPS 186-5 section 6.4.1's P-521 ECDSA signature. -/
+noncomputable abbrev ecdsaP521Sign : Nat → Nat → Nat → Option (Nat × Nat) := nist.ecdsaSign p521 n521 p521G
+
+/-- FIPS 186-5 section 6.4.2's P-521 ECDSA verification under the public key
+`Q`. -/
+abbrev ecdsaP521Verifies : nist.Point → Nat → Nat → Nat → Prop := nist.ecdsaVerifies p521 n521 p521G
+
+/-- A finite point in the direct, reduced coordinates of `represents2_p521`. -/
+def p521Affine (P : nist.Point) (xy : List Aeneas.Std.U64) : Prop :=
+  let x := wordsNat (xy.take 9)
+  let y := wordsNat ((xy.drop 9).take 9)
+  x < p521 ∧ y < p521 ∧ some (x, y) = P
+
+/-- HOL Light's `represents_p521` uses ordinary reduced Jacobian coordinates. -/
+def p521Represents (P : nist.Point) (q : List Aeneas.Std.U64) : Prop :=
+  let x := wordsNat (q.take 9)
+  let y := wordsNat ((q.drop 9).take 9)
+  let z := wordsNat ((q.drop 18).take 9)
+  x < p521 ∧ y < p521 ∧ z < p521 ∧ nist.ofJacobian p521 x y z = P
 
 end rind.spec

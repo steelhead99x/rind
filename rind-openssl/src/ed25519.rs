@@ -7,21 +7,21 @@
 
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::ManuallyDrop;
-use core::slice;
 use std::sync::Arc;
 
 use rind::ed25519::{KeyPair, PublicKey, Seed};
 use zeroize::Zeroizing;
 
 use crate::ffi::{
-    CtxDup, CtxFree, CtxGetParams, CtxParamList, CtxSetParams, Dispatch, INTEGER, OCTET_STRING,
-    Param, SIGNATURE_DIGEST_SIGN, SIGNATURE_DIGEST_SIGN_INIT, SIGNATURE_DIGEST_VERIFY,
-    SIGNATURE_DIGEST_VERIFY_INIT, SIGNATURE_DUPCTX, SIGNATURE_FREECTX, SIGNATURE_GET_CTX_PARAMS,
-    SIGNATURE_GETTABLE_CTX_PARAMS, SIGNATURE_NEWCTX, SIGNATURE_QUERY_KEY_TYPES,
-    SIGNATURE_SET_CTX_PARAMS, SIGNATURE_SETTABLE_CTX_PARAMS, SIGNATURE_SIGN, SIGNATURE_SIGN_INIT,
-    SIGNATURE_SIGN_MESSAGE_INIT, SIGNATURE_VERIFY, SIGNATURE_VERIFY_INIT,
-    SIGNATURE_VERIFY_MESSAGE_INIT, SignatureDigestInit, SignatureInit, SignatureNewctx,
-    SignatureQueryKeyTypes, SignatureSign, SignatureVerify, UTF8_STRING, entry,
+    CtxDup, CtxFree, CtxGetParams, CtxParamList, CtxSetParams, Dispatch, INTEGER, KeyTypes,
+    OCTET_STRING, Param, SIGNATURE_DIGEST_SIGN, SIGNATURE_DIGEST_SIGN_INIT,
+    SIGNATURE_DIGEST_VERIFY, SIGNATURE_DIGEST_VERIFY_INIT, SIGNATURE_DUPCTX, SIGNATURE_FREECTX,
+    SIGNATURE_GET_CTX_PARAMS, SIGNATURE_GETTABLE_CTX_PARAMS, SIGNATURE_NEWCTX,
+    SIGNATURE_QUERY_KEY_TYPES, SIGNATURE_SET_CTX_PARAMS, SIGNATURE_SETTABLE_CTX_PARAMS,
+    SIGNATURE_SIGN, SIGNATURE_SIGN_INIT, SIGNATURE_SIGN_MESSAGE_INIT, SIGNATURE_VERIFY,
+    SIGNATURE_VERIFY_INIT, SIGNATURE_VERIFY_MESSAGE_INIT, SignatureDigestInit, SignatureInit,
+    SignatureNewctx, SignatureQueryKeyTypes, SignatureSign, SignatureVerify, UTF8_STRING, bytes,
+    entry,
 };
 use crate::keymgmt::{self, Key, KeyData, Kind, LEN};
 use crate::params::{Params, ParamsMut};
@@ -64,14 +64,11 @@ pub(crate) struct Public {
 
 impl Drop for Public {
     fn drop(&mut self) {
-        // SAFETY: the verifier is dropped once, here, and no field is read
-        // after; the wipe only writes `self`'s own bytes.
+        // SAFETY: the verifier is dropped once, here, and the wipe only writes
+        // `self`'s own bytes, which nothing reads after.
         unsafe {
             ManuallyDrop::drop(&mut self.verifier);
-            let bytes = (self as *mut Self).cast::<u8>();
-            for i in 0..size_of::<Self>() {
-                core::ptr::write_volatile(bytes.add(i), 0);
-            }
+            crate::ec::wipe(self);
         }
     }
 }
@@ -139,9 +136,10 @@ impl Kind for Ed25519 {
     }
 }
 
-static GETTABLE: [Param; 7] = [
+static GETTABLE: [Param; 8] = [
     Param::describe(Some(c"bits"), INTEGER, size_of::<c_int>()),
     Param::describe(Some(c"security-bits"), INTEGER, size_of::<c_int>()),
+    Param::describe(Some(c"security-category"), INTEGER, size_of::<c_int>()),
     Param::describe(Some(c"max-size"), INTEGER, size_of::<c_int>()),
     Param::describe(Some(c"mandatory-digest"), UTF8_STRING, 0),
     Param::describe(Some(c"pub"), OCTET_STRING, 0),
@@ -334,20 +332,6 @@ impl Signing {
     }
 }
 
-/// The bytes at `data`, which may be null when there are none.
-///
-/// # Safety
-///
-/// `data` is valid for `len` bytes, unless `len` is 0.
-unsafe fn bytes<'a>(data: *const u8, len: usize) -> Option<&'a [u8]> {
-    match (data.is_null(), len) {
-        (_, 0) => Some(&[]),
-        (true, _) => None,
-        // SAFETY: per the caller.
-        (false, _) => Some(unsafe { slice::from_raw_parts(data, len) }),
-    }
-}
-
 unsafe extern "C" fn newctx(provctx: *mut c_void, _propq: *const c_char) -> *mut c_void {
     // SAFETY: OpenSSL passes the provider's context.
     let provider = unsafe { Provider::from_context(provctx) };
@@ -472,13 +456,6 @@ unsafe extern "C" fn dupctx(ctx: *mut c_void) -> *mut c_void {
         None => core::ptr::null_mut(),
     }
 }
-
-/// The key type a signature takes, as `EVP_SIGNATURE_get0_key_types`
-/// answers it, null-terminated.
-struct KeyTypes([*const c_char; 2]);
-
-// SAFETY: it points only at a static C string, and no one writes it.
-unsafe impl Sync for KeyTypes {}
 
 static KEY_TYPES: KeyTypes = KeyTypes([c"ED25519".as_ptr(), core::ptr::null()]);
 

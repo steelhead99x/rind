@@ -284,18 +284,18 @@ mod tests {
         // passes and two lanes reach every kind of reference: the first
         // pass's data-independent half and data-dependent half, the later
         // passes', and other lanes'.
-        let password = [0x5a; 40];
+        let mut password = [0x5a; 40];
         let salt = b"saltsalt";
         let mut wanted = [0u8; 32];
         Secret::new(&password)
             .derive(SMALL, salt, &mut wanted)
             .unwrap();
 
-        ct::secret_slice(&password);
+        ct::secret_slice(&mut password);
         let secret = Secret::new(&password);
         let mut got = [0u8; 32];
         secret.derive(SMALL, salt, &mut got).unwrap();
-        ct::public_slice(&got);
+        ct::public_slice(&mut got);
         assert_eq!(got, wanted);
         assert_eq!(secret.verify(SMALL, salt, &wanted), Ok(()));
     }

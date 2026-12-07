@@ -35,12 +35,13 @@ impl<G: Group> Public<G> {
     }
 
     /// The public key of the private key `k`, made public.
-    fn of(k: &G::Scalar) -> Self {
-        let element = ct::into_public(G::mul_base(k));
-        Self {
-            element,
-            bytes: ct::into_public(encode::<G>(&element)),
-        }
+    fn of(k: &G::Scalar) -> Result<Self, Error> {
+        let element = G::mul_base(k);
+        let bytes = ct::into_public(encode::<G>(&element));
+        Ok(Self {
+            element: G::public_representative(element, bytes.as_ref())?,
+            bytes,
+        })
     }
 }
 
@@ -93,7 +94,7 @@ impl ServerKey {
     /// Generates a key for `suite` from the system random source.
     pub fn generate(suite: &'static Suite) -> Result<Self, Error> {
         let _entry = Entry::new_secret();
-        with_group!(suite, G => Ok(Self::new(Key::<G> { k: G::random_scalar()? })))
+        with_group!(suite, G => Self::new(Key::<G> { k: G::random_scalar()? }))
     }
 
     /// Derives a key for `suite` from `seed` and the public `info`, by RFC
@@ -104,28 +105,28 @@ impl ServerKey {
     /// more is refused with [`Error::WrongLength`].
     pub fn derive(suite: &'static Suite, seed: &[u8], info: &[u8]) -> Result<Self, Error> {
         let _entry = Entry::new_secret();
-        with_group!(suite, G => Ok(Self::new(Key::<G> {
+        with_group!(suite, G => Self::new(Key::<G> {
             k: derive_scalar::<G>(Mode::Voprf, seed, info)?,
-        })))
+        }))
     }
 
     /// Loads a key for `suite` from its scalar, `SerializeScalar`'s encoding, refused
     /// unless it is from 1 to the group order less one.
     pub fn from_scalar(suite: &'static Suite, scalar: &[u8]) -> Result<Self, Error> {
         let _entry = Entry::new_secret();
-        with_group!(suite, G => Ok(Self::new(Key::<G> { k: scalar_from_key::<G>(scalar)? })))
+        with_group!(suite, G => Self::new(Key::<G> { k: scalar_from_key::<G>(scalar)? }))
     }
 
-    fn new<G: Group>(key: Key<G>) -> Self
+    fn new<G: Group>(key: Key<G>) -> Result<Self, Error>
     where
         KeyInner: From<Key<G>>,
         PublicInner: From<Public<G>>,
     {
-        let public = PublicKey(Public::<G>::of(&key.k).into());
-        Self {
+        let public = PublicKey(Public::<G>::of(&key.k)?.into());
+        Ok(Self {
             key: key.into(),
             public,
-        }
+        })
     }
 
     /// Encodes the key as the scalar [`Self::from_scalar`] loads.
@@ -197,22 +198,12 @@ impl<G: Group> Key<G> {
         r: G::Scalar,
     ) -> Result<(EvaluatedElements, Proof), Error> {
         let blinded = decode_batch::<G>(blinded_elements)?;
-        let mut evaluated = Vec::with_capacity(blinded.len());
         let mut encoded = Vec::with_capacity(blinded_elements.len());
         for element in &blinded {
-            let element = ct::into_public(G::mul(element, &self.k));
+            let element = G::mul(element, &self.k);
             encoded.extend_from_slice(ct::into_public(encode::<G>(&element)).as_ref());
-            evaluated.push(element);
         }
-        let proof = prove::<G>(
-            &self.k,
-            public,
-            &blinded,
-            blinded_elements,
-            &evaluated,
-            &encoded,
-            r,
-        )?;
+        let proof = prove::<G>(&self.k, public, &blinded, blinded_elements, &encoded, r)?;
         Ok((EvaluatedElements(encoded), proof))
     }
 }
@@ -317,7 +308,8 @@ impl Blind {
         // A copy, not a move: moving it out would leave its bytes in the
         // vector's block, which then frees unwiped. The vector's drop wipes
         // the output in place.
-        Ok(Output(outputs[0].0.clone()))
+        let output = outputs.first().ok_or(Error::WrongLength)?;
+        Ok(Output(output.0.clone()))
     }
 
     /// Verifies the server's one proof for a batch, then finalizes each
@@ -325,9 +317,10 @@ impl Blind {
     /// batched `Finalize`.
     ///
     /// `blinds` and the elements of `evaluated_elements` are in the order
-    /// the blinded elements went to the server. A batch whose length does
-    /// not match `blinds` is refused with [`Error::WrongLength`]; otherwise
-    /// as [`Self::finalize`].
+    /// the blinded elements went to the server. Blinds of another suite than
+    /// `public_key`'s are refused first, with [`Error::Unsupported`], then a
+    /// batch whose length does not match `blinds`, with
+    /// [`Error::WrongLength`]; otherwise as [`Self::finalize`].
     pub fn finalize_batch(
         blinds: Vec<Self>,
         evaluated_elements: &[u8],
@@ -350,6 +343,7 @@ impl<G: Group> VerifiableState<G> {
     /// `Blind(input)` with the scalar `blind`.
     fn new(input: &[u8], blind: G::Scalar) -> Result<(Self, super::BlindedElement), Error> {
         let (state, blinded, encoded) = ClientState::<G>::blind(Mode::Voprf, input, blind)?;
+        let blinded = G::public_representative(blinded, encoded.as_ref())?;
         let element = super::BlindedElement(encoded.clone());
         Ok((
             Self {
@@ -362,6 +356,19 @@ impl<G: Group> VerifiableState<G> {
     }
 }
 
+/// Whether every blind is of `G`'s suite.
+fn of_suite<G: Group>(blinds: &[Blind]) -> bool
+where
+    BlindInner: Pick<VerifiableState<G>>,
+{
+    for blind in blinds {
+        if blind.0.pick().is_none() {
+            return false;
+        }
+    }
+    true
+}
+
 /// The batched `Finalize`, for blinds of `public`'s suite.
 fn finalize_batch<G: Group>(
     blinds: &[Blind],
@@ -372,20 +379,27 @@ fn finalize_batch<G: Group>(
 where
     BlindInner: Pick<VerifiableState<G>>,
 {
-    let states = blinds
-        .iter()
-        .map(|blind| blind.0.pick().ok_or(Error::Unsupported))
-        .collect::<Result<Vec<_>, _>>()?;
-    // Refuse a wrong count before paying a decompression per element.
-    if evaluated_elements.len() != states.len() * G::ELEMENT_LEN {
+    // Refuse blinds of another suite, then a batch too long or a response of
+    // the wrong length, before allocating for the batch or paying a
+    // decompression per element.
+    if !of_suite::<G>(blinds) {
+        return Err(Error::Unsupported);
+    }
+    if blinds.len() > MAX_BATCH
+        || blinds.len().checked_mul(G::ELEMENT_LEN) != Some(evaluated_elements.len())
+    {
         return Err(Error::WrongLength);
     }
-    let evaluated = decode_batch::<G>(evaluated_elements)?;
-    let blinded = states.iter().map(|state| state.blinded).collect::<Vec<_>>();
+    let mut blinded = Vec::with_capacity(blinds.len());
+    // The blinded elements' encodings, as long as the evaluated ones'.
     let mut blinded_bytes = Vec::with_capacity(evaluated_elements.len());
-    for state in &states {
-        blinded_bytes.extend_from_slice(state.encoded.as_ref());
+    for blind in blinds {
+        if let Some(state) = blind.0.pick() {
+            blinded.push(state.blinded);
+            blinded_bytes.extend_from_slice(state.encoded.as_ref());
+        }
     }
+    let evaluated = decode_batch::<G>(evaluated_elements)?;
     verify::<G>(
         public,
         &blinded,
@@ -394,11 +408,13 @@ where
         evaluated_elements,
         proof,
     )?;
-    Ok(states
-        .iter()
-        .zip(&evaluated)
-        .map(|(state, element)| state.state.finalize(element))
-        .collect())
+    let mut outputs = Vec::with_capacity(blinds.len());
+    for (blind, element) in blinds.iter().zip(&evaluated) {
+        if let Some(state) = blind.0.pick() {
+            outputs.push(state.state.finalize(element));
+        }
+    }
+    Ok(outputs)
 }
 
 impl Drop for Blind {
@@ -456,21 +472,36 @@ impl fmt::Debug for Proof {
 
 /// Decodes a batch of 1 to [`MAX_BATCH`] concatenated elements.
 fn decode_batch<G: Group>(bytes: &[u8]) -> Result<Vec<G::Element>, Error> {
-    if bytes.is_empty()
-        || !bytes.len().is_multiple_of(G::ELEMENT_LEN)
-        || bytes.len() / G::ELEMENT_LEN > MAX_BATCH
-    {
+    #[expect(
+        clippy::arithmetic_side_effects,
+        reason = "ELEMENT_LEN is a nonzero constant of the group"
+    )]
+    let count = bytes.len() / G::ELEMENT_LEN;
+    if bytes.is_empty() || !bytes.len().is_multiple_of(G::ELEMENT_LEN) || count > MAX_BATCH {
         return Err(Error::WrongLength);
     }
     // A loop over the count, not `chunks`, whose size hint divides by the
-    // element length at run time, which `admin/ct-vartime` refuses.
-    let count = bytes.len() / G::ELEMENT_LEN;
+    // element length at run time, which `admin/ct-vartime` refuses. It
+    // stops at the first element that does not decode.
     let mut elements = Vec::with_capacity(count);
-    for i in 0..count {
-        elements.push(decode::<G>(
-            &bytes[i * G::ELEMENT_LEN..(i + 1) * G::ELEMENT_LEN],
-        )?);
+    let mut rest = bytes;
+    let mut decoded = Ok(());
+    while decoded.is_ok() && elements.len() < count {
+        decoded = match rest.split_at_checked(G::ELEMENT_LEN) {
+            Some((element, tail)) => {
+                rest = tail;
+                match decode::<G>(element) {
+                    Ok(element) => {
+                        elements.push(element);
+                        Ok(())
+                    }
+                    Err(error) => Err(error),
+                }
+            }
+            None => Err(Error::WrongLength),
+        };
     }
+    decoded?;
     Ok(elements)
 }
 
@@ -490,19 +521,31 @@ fn composite_weights<G: Group>(
     hash.update(dst.as_ref());
     let mut seed = [0u8; MAX_OUTPUT];
     hash.finish_into(&mut seed);
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "every suite's hash output is at most MAX_OUTPUT = seed.len()"
+    )]
     let seed = &seed[..G::Hash::OUTPUT];
 
     // As in `decode_batch`, a loop over the count rather than `chunks`.
+    #[expect(
+        clippy::arithmetic_side_effects,
+        reason = "ELEMENT_LEN is a nonzero constant of the group"
+    )]
     let count = blinded.len() / G::ELEMENT_LEN;
-    (0..count)
-        .map(|i| {
-            let range = i * G::ELEMENT_LEN..(i + 1) * G::ELEMENT_LEN;
-            let (c, d) = (&blinded[range.clone()], &evaluated[range]);
-            // `decode_batch` bounds the batch at 2^16 elements.
-            let i = (i as u16).to_be_bytes();
-            hash_to_scalar::<G>(
-                Mode::Voprf,
-                &[
+    let mut weights = Vec::with_capacity(count);
+    let (mut blinded, mut evaluated) = (blinded, evaluated);
+    let mut hashed = Ok(());
+    while hashed.is_ok() && weights.len() < count {
+        hashed = match (
+            blinded.split_at_checked(G::ELEMENT_LEN),
+            evaluated.split_at_checked(G::ELEMENT_LEN),
+        ) {
+            (Some((c, blinded_rest)), Some((d, evaluated_rest))) => {
+                (blinded, evaluated) = (blinded_rest, evaluated_rest);
+                // `decode_batch` bounds the batch at 2^16 elements.
+                let i = (weights.len() as u16).to_be_bytes();
+                let msg: [&[u8]; 8] = [
                     &len_prefix(seed),
                     seed,
                     &i,
@@ -511,10 +554,20 @@ fn composite_weights<G: Group>(
                     &len_prefix(d),
                     d,
                     b"Composite",
-                ],
-            )
-        })
-        .collect()
+                ];
+                match hash_to_scalar::<G>(Mode::Voprf, &msg) {
+                    Ok(weight) => {
+                        weights.push(weight);
+                        Ok(())
+                    }
+                    Err(error) => Err(error),
+                }
+            }
+            _ => Err(Error::WrongLength),
+        };
+    }
+    hashed?;
+    Ok(weights)
 }
 
 /// RFC 9497 2.2.1's challenge `c` over `M`, `Z`, `t2`, and `t3`.
@@ -523,7 +576,12 @@ fn challenge<G: Group>(
     [m, z, t2, t3]: [&G::Element; 4],
 ) -> Result<G::Scalar, Error> {
     let public = public.bytes.as_ref();
-    let [m, z, t2, t3] = [m, z, t2, t3].map(encode::<G>);
+    let (m, z, t2, t3) = (
+        encode::<G>(m),
+        encode::<G>(z),
+        encode::<G>(t2),
+        encode::<G>(t3),
+    );
     let [m, z, t2, t3] = [m.as_ref(), z.as_ref(), t2.as_ref(), t3.as_ref()];
     hash_to_scalar::<G>(
         Mode::Voprf,
@@ -553,11 +611,9 @@ fn prove<G: Group>(
     public: &Public<G>,
     blinded: &[G::Element],
     blinded_bytes: &[u8],
-    evaluated: &[G::Element],
     evaluated_bytes: &[u8],
     r: G::Scalar,
 ) -> Result<Proof, Error> {
-    debug_assert_eq!(blinded.len(), evaluated.len());
     let weights = composite_weights::<G>(public, blinded_bytes, evaluated_bytes)?;
     // `M` is the identity with a chance of about 2^-252 for any batch.
     let m = G::public_mul_sum(blinded.iter().zip(&weights)).ok_or(IDENTITY_ERROR)?;
@@ -571,6 +627,7 @@ fn prove<G: Group>(
     let c = ct::into_public(challenge::<G>(public, [&m, &z, &t2, &t3])?);
     let s = G::mul_add(&G::neg(&c), k, &r);
 
+    #[expect(clippy::arithmetic_side_effects, reason = "SCALAR_LEN is at most 66")]
     let mut proof = Bytes::zeroed(2 * G::SCALAR_LEN);
     let (c_bytes, s_bytes) = proof.as_mut().split_at_mut(G::SCALAR_LEN);
     G::scalar_to_bytes(&c, c_bytes);
@@ -589,10 +646,12 @@ fn verify<G: Group>(
     evaluated_bytes: &[u8],
     proof: &[u8],
 ) -> Result<(), Error> {
-    if proof.len() != 2 * G::SCALAR_LEN {
+    let (c_bytes, s_bytes) = proof
+        .split_at_checked(G::SCALAR_LEN)
+        .ok_or(Error::BadSignature)?;
+    if s_bytes.len() != G::SCALAR_LEN {
         return Err(Error::BadSignature);
     }
-    let (c_bytes, s_bytes) = proof.split_at(G::SCALAR_LEN);
     let c = G::scalar_from_bytes(c_bytes).ok_or(Error::BadSignature)?;
     let s = G::scalar_from_bytes(s_bytes).ok_or(Error::BadSignature)?;
 

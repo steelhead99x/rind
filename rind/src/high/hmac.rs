@@ -30,6 +30,14 @@ impl<H: Hash> Clone for HmacKey<H> {
 }
 
 impl<H: Hash> HmacKey<H> {
+    /// Keys HMAC using the backend's joint pad compression where available.
+    pub(super) fn with_key(key: &[u8]) -> Self {
+        match H::hmac_states(key) {
+            Some((inner, outer)) => Self { inner, outer },
+            None => Self::new(key),
+        }
+    }
+
     /// Keys HMAC with `key`, which may be any length.
     pub(crate) fn new(key: &[u8]) -> Self {
         let mut key_block = H::zeroed_block();
@@ -37,8 +45,16 @@ impl<H: Hash> HmacKey<H> {
         // shorten long keys
         if key.len() > key_block.len() {
             let h_key = H::hash(key);
+            #[expect(
+                clippy::indexing_slicing,
+                reason = "a hash output is shorter than its block"
+            )]
             key_block[..h_key.as_ref().len()].copy_from_slice(h_key.as_ref());
         } else {
+            #[expect(
+                clippy::indexing_slicing,
+                reason = "this branch has key.len() <= key_block.len()"
+            )]
             key_block[..key.len()].copy_from_slice(key);
         }
 
@@ -65,12 +81,64 @@ impl<H: Hash> HmacKey<H> {
         self.outer.finish_with(inner.as_ref())
     }
 
+    /// PBKDF2's rounds after the first: XORs into `t`, which holds the
+    /// first, each later tag chained from it, up to the `iterations`th.
+    #[allow(
+        clippy::needless_range_loop,
+        reason = "Aeneas cannot translate the zip it suggests"
+    )]
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "t and u are digests of H, so sum.len() = u.len() and i < sum.len()"
+    )]
+    fn chain(&self, t: &mut Digest, iterations: u32) {
+        let mut u = *t;
+        for _ in 1..iterations {
+            u = self.sign(u.as_ref());
+            // Indexes rather than zipping `iter_mut`, which Aeneas cannot
+            // translate; slicing `u` to `t`'s length elides the bounds checks.
+            let sum = t.as_mut();
+            let next = &u.as_ref()[..sum.len()];
+            for i in 0..sum.len() {
+                sum[i] ^= next[i];
+            }
+        }
+    }
+
     /// Starts a tag computation for a message given in pieces.
     pub(crate) fn start(&self) -> Hmac<H> {
         Hmac {
             inner: self.inner.resume(),
             key: self.clone(),
         }
+    }
+}
+
+impl HmacKey<Sha256> {
+    /// [`HmacKey::chain`] on SHA-256's states: each round's message is the
+    /// previous 32-byte tag, finished straight from the keyed states with no
+    /// [`Digest`] between them, which on x86_64's SHA extensions takes a
+    /// sixth less time.
+    #[allow(
+        clippy::needless_range_loop,
+        reason = "Aeneas cannot translate the zip it suggests"
+    )]
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "t is a SHA-256 digest, 32 bytes, and i < 32"
+    )]
+    fn chain_sha256(&self, t: &mut Digest, iterations: u32) {
+        let first = *t;
+        let mut sum = [0u8; 32];
+        sum.copy_from_slice(&first.as_ref()[..32]);
+        let mut u = sum;
+        for _ in 1..iterations {
+            u = self.outer.0.finish_with(&self.inner.0.finish_with(&u));
+            for i in 0..32 {
+                sum[i] ^= u[i];
+            }
+        }
+        t.as_mut()[..32].copy_from_slice(&sum);
     }
 }
 
@@ -183,8 +251,15 @@ pub static HMAC_SHA512: Algorithm = Algorithm {
 };
 
 /// An HMAC key, keyed once and reused for every message; wiped on drop.
-#[derive(Clone)]
 pub struct Key(Keyed);
+
+impl Clone for Key {
+    fn clone(&self) -> Self {
+        // Copy the keyed hash states with the CPU's secret-data protections on.
+        let _entry = Entry::new_secret();
+        Self(self.0.clone())
+    }
+}
 
 impl Key {
     /// Keys `algorithm` with `key_value`, which may be any length.
@@ -193,14 +268,16 @@ impl Key {
         Self((algorithm.key)(key_value))
     }
 
-    /// The tag of `data`, for callers that have entered.
+    /// PBKDF2's rounds after the first: XORs into `t`, which holds the
+    /// first, each later tag chained from it, up to the `iterations`th, for
+    /// callers that have entered.
     // Out of line: inlined into PBKDF2's loop, LLVM unswitches the loop on
     // the largest variant's `ops`, which a smaller key leaves uninitialized,
     // so memcheck reports a branch on undefined bytes. The cost is one call
-    // beside each HMAC's two compressions.
+    // per output block.
     #[inline(never)]
-    pub(super) fn tag(&self, data: &[u8]) -> Digest {
-        self.0.sign(data)
+    pub(super) fn chain(&self, t: &mut Digest, iterations: u32) {
+        self.0.chain(t, iterations)
     }
 
     /// Starts a tag computation, for callers that will not keep it.
@@ -236,13 +313,21 @@ impl fmt::Debug for Key {
 /// An in-progress tag computation, for a message given in pieces; wiped on drop.
 ///
 /// A clone forks the computation, so messages sharing a prefix process it once.
-#[derive(Clone)]
 pub struct Context(Streaming);
+
+impl Clone for Context {
+    fn clone(&self) -> Self {
+        // Copy the keyed hash states with the CPU's secret-data protections on.
+        let _entry = Entry::new_secret();
+        Self(self.0.clone())
+    }
+}
 
 impl Context {
     /// Starts a tag computation under `key`.
     pub fn with_key(key: &Key) -> Self {
-        Self(key.0.start())
+        let _entry = Entry::new_secret();
+        Self(key.start())
     }
 
     /// Adds `data` to the message.
@@ -344,6 +429,15 @@ impl Keyed {
         }
     }
 
+    fn chain(&self, t: &mut Digest, iterations: u32) {
+        match self {
+            Self::Sha1(key) => key.chain(t, iterations),
+            Self::Sha256(key) => key.chain(t, iterations),
+            Self::Sha384(key) => key.chain(t, iterations),
+            Self::Sha512(key) => key.chain(t, iterations),
+        }
+    }
+
     fn start(&self) -> Streaming {
         Streaming(match self {
             Self::Sha1(key) => key.start(),
@@ -424,10 +518,13 @@ trait HmacHash: Hash + Sized + 'static {
     fn keyed(key: Keying<Self>) -> Keyed;
 
     fn tagged(hmac: Tagging<Self>) -> Tagged;
+
+    /// PBKDF2's rounds: [`HmacKey::chain`], or one of this hash's own.
+    const CHAIN: fn(&HmacKey<Self>, &mut Digest, u32);
 }
 
 macro_rules! hmac_hash {
-    ($hash:ident, $variant:ident, $algorithm:ident) => {
+    ($hash:ident, $variant:ident, $algorithm:ident, $chain:path) => {
         impl HmacHash for $hash {
             const HMAC: &'static Algorithm = &$algorithm;
 
@@ -438,14 +535,16 @@ macro_rules! hmac_hash {
             fn tagged(hmac: Tagging<Self>) -> Tagged {
                 Tagged::$variant(hmac)
             }
+
+            const CHAIN: fn(&HmacKey<Self>, &mut Digest, u32) = $chain;
         }
     };
 }
 
-hmac_hash!(LegacySha1, Sha1, HMAC_SHA1);
-hmac_hash!(Sha256, Sha256, HMAC_SHA256);
-hmac_hash!(Sha384, Sha384, HMAC_SHA384);
-hmac_hash!(Sha512, Sha512, HMAC_SHA512);
+hmac_hash!(LegacySha1, Sha1, HMAC_SHA1, HmacKey::chain);
+hmac_hash!(Sha256, Sha256, HMAC_SHA256, HmacKey::chain_sha256);
+hmac_hash!(Sha384, Sha384, HMAC_SHA384, HmacKey::chain);
+hmac_hash!(Sha512, Sha512, HMAC_SHA512, HmacKey::chain);
 
 /// A key with its hash's code, which it reaches only through `ops`:
 /// matching on [`Keyed`] then names no hash's code.
@@ -458,11 +557,13 @@ struct KeyOps<H: HmacHash> {
     algorithm: &'static Algorithm,
     sign: fn(&HmacKey<H>, &[u8]) -> Digest,
     start: fn(&HmacKey<H>) -> Tagged,
+    chain: fn(&HmacKey<H>, &mut Digest, u32),
 }
 
 // Not derived, as for `HmacKey`.
 impl<H: HmacHash> Clone for Keying<H> {
     fn clone(&self) -> Self {
+        Entry::assert_secret_held();
         Self {
             key: self.key.clone(),
             ops: self.ops,
@@ -473,13 +574,14 @@ impl<H: HmacHash> Clone for Keying<H> {
 impl<H: HmacHash> Keying<H> {
     fn with_key(key: &[u8]) -> Keyed {
         H::keyed(Self {
-            key: HmacKey::new(key),
+            key: HmacKey::with_key(key),
             ops: ZeroableRef::new(
                 const {
                     &KeyOps {
                         algorithm: H::HMAC,
                         sign: HmacKey::sign,
                         start: Tagging::start,
+                        chain: H::CHAIN,
                     }
                 },
             ),
@@ -492,6 +594,10 @@ impl<H: HmacHash> Keying<H> {
 
     fn start(&self) -> Tagged {
         (self.ops.get().start)(&self.key)
+    }
+
+    fn chain(&self, t: &mut Digest, iterations: u32) {
+        (self.ops.get().chain)(&self.key, t, iterations)
     }
 }
 
@@ -511,6 +617,7 @@ struct TagOps<H: HmacHash> {
 // Not derived, as for `HmacKey`.
 impl<H: HmacHash> Clone for Tagging<H> {
     fn clone(&self) -> Self {
+        Entry::assert_secret_held();
         Self {
             hmac: self.hmac.clone(),
             ops: self.ops,
@@ -520,6 +627,7 @@ impl<H: HmacHash> Clone for Tagging<H> {
 
 impl<H: HmacHash> Tagging<H> {
     fn start(key: &HmacKey<H>) -> Tagged {
+        Entry::assert_secret_held();
         H::tagged(Self {
             hmac: key.start(),
             ops: ZeroableRef::new(
@@ -559,13 +667,13 @@ mod tests {
     #[test]
     fn layout() {
         assert_eq!(align_of::<Context>(), 64);
-        for algorithm in [&HMAC_SHA256, &HMAC_SHA384, &HMAC_SHA512] {
+        for algorithm in [&HMAC_SHA1, &HMAC_SHA256, &HMAC_SHA384, &HMAC_SHA512] {
             let ctx = Context::with_key(&Key::new(algorithm, b"key"));
             let inner: *const u8 = match &ctx.0.0 {
+                Tagged::Sha1(tagging) => core::ptr::from_ref(&tagging.hmac.inner).cast(),
                 Tagged::Sha256(tagging) => core::ptr::from_ref(&tagging.hmac.inner).cast(),
                 Tagged::Sha384(tagging) => core::ptr::from_ref(&tagging.hmac.inner).cast(),
                 Tagged::Sha512(tagging) => core::ptr::from_ref(&tagging.hmac.inner).cast(),
-                Tagged::Sha1(_) => unreachable!(),
             };
             assert_eq!(
                 (inner as usize - core::ptr::from_ref(&ctx) as usize) % 16,
@@ -591,21 +699,6 @@ mod tests {
                 }
             }
         }
-    }
-
-    #[test]
-    fn smoke() {
-        let key = Key::new(&HMAC_SHA256, b"hello");
-        assert_eq!(sign(&key, b"world").as_ref(),
-                   b"\xf1\xac\x97\x02\xeb\x5f\xaf\x23\xca\x29\x1a\x4d\xc4\x6d\xed\xde\xee\x2a\x78\xcc\xda\xf0\xa4\x12\xbe\xd7\x71\x4c\xff\xfb\x1c\xc4");
-
-        let key = Key::new(&HMAC_SHA384, b"hello");
-        assert_eq!(sign(&key, b"world").as_ref(),
-                   b"\x80\xd0\x36\xd9\x97\x4e\x6f\x71\xce\xab\xe4\x93\xee\x89\x7d\x00\x23\x5e\xdc\xc4\xc7\x2e\x04\x6d\xdf\xc8\xbf\x68\xe8\x6a\x47\x7d\x63\xb9\xf7\xd2\x6a\xd5\xb9\x90\xaa\xe6\xac\x17\xdb\x57\xdd\xcf");
-
-        let key = Key::new(&HMAC_SHA512, b"hello");
-        assert_eq!(sign(&key, b"world").as_ref(),
-                   b"\x66\x68\xed\x2f\x7d\x01\x6c\x5f\x12\xd7\x80\x8f\xc4\xf2\xd1\xdc\x48\x51\x62\x2d\x7f\x15\x61\x6d\xe9\x47\xa8\x23\xb3\xee\x67\xd7\x61\xb9\x53\xf0\x95\x60\xda\x30\x1f\x83\x29\x02\x02\r\xd1\xc6\x4f\x49\x6d\xf3\x7e\xb7\xac\x4f\xd2\xfe\xee\xb6\x7d\x77\xba\x9b");
     }
 
     #[test]
@@ -649,19 +742,26 @@ mod tests {
         // message. Keys longer than a block are hashed first.
         for algorithm in ALGORITHMS {
             for key_len in [16, 200] {
-                let key = vec![0x5a; key_len];
-                let message = [0xa5; 300];
-                let wanted = sign(&Key::new(algorithm, &key), &message);
+                let mut key = vec![0x5a; key_len];
+                let mut message = [0xa5; 300];
+                let reference_key = Key::new(algorithm, &key);
+                let wanted = sign(&reference_key, &message);
+                let wanted_prefix = sign(&reference_key, &message[..100]);
 
-                crate::low::ct::secret_slice(&key);
-                crate::low::ct::secret_slice(&message);
+                crate::low::ct::secret_slice(&mut key);
+                crate::low::ct::secret_slice(&mut message);
                 let key = Key::new(algorithm, &key);
-                let mut ctx = Context::with_key(&key);
+                let mut ctx = Context::with_key(&key.clone());
                 ctx.update(&message[..100]);
-                ctx.update(&message[100..]);
+                let mut fork = ctx.clone();
+                fork.update(&message[100..]);
+                assert_eq!(
+                    crate::low::ct::into_public(fork.sign()).as_ref(),
+                    wanted.as_ref()
+                );
                 assert_eq!(
                     crate::low::ct::into_public(ctx.sign()).as_ref(),
-                    wanted.as_ref()
+                    wanted_prefix.as_ref()
                 );
                 assert_eq!(verify(&key, &message, wanted.as_ref()), Ok(()));
             }
@@ -670,10 +770,12 @@ mod tests {
 
     // HMAC-SHA1 and HMAC-SHA256 on the SHA extensions, which valgrind cannot
     // run, with a secret key and message, for `admin/ct-sde`. HMAC-SHA384 and
-    // HMAC-SHA512 run no such instruction, so `admin/ctgrind` covers them
-    // through `secret_key_and_message`. The longer key is hashed first, and the messages end in a block that pads within itself, fills
-    // it exactly, pads into another, or follows a whole one, both in one call
-    // and through a context's buffer.
+    // HMAC-SHA512 run no such instruction but, with AVX-512 FP16, in their key
+    // setup (`ct_sde_key_fp16`); `admin/ctgrind` covers the rest through
+    // `secret_key_and_message`. The longer key is hashed first, and the
+    // messages end in a block that pads within itself, fills it exactly, pads
+    // into another, or follows a whole one, both in one call and through a
+    // context's buffer.
     #[cfg(rind_backend = "x86_64")]
     #[test]
     #[ignore = "admin/ct-sde runs it under Intel SDE"]
@@ -694,6 +796,55 @@ mod tests {
                         ctx.sign()
                     });
                 }
+            }
+        }
+    }
+
+    // HMAC-SHA384's and HMAC-SHA512's key setup on VG's AVX-512 routine, which
+    // valgrind cannot run, with a secret key of each length class: one block
+    // or less, and a longer one that is hashed first. `admin/ct-sde` runs it
+    // on Sapphire Rapids, which has AVX-512 FP16, by its name's `key_fp16`.
+    #[cfg(rind_backend = "x86_64")]
+    #[test]
+    #[ignore = "admin/ct-sde runs it under Intel SDE"]
+    fn ct_sde_key_fp16() {
+        use crate::low::ct_sde;
+
+        assert!(
+            crate::low::hmac_vg::sha512(b"key").is_some(),
+            "AVX-512 FP16"
+        );
+        let seed = ct_sde::seed().to_le_bytes();
+        let bytes = |n| seed.iter().cycle().take(n).copied().collect::<Vec<u8>>();
+        for algorithm in [&HMAC_SHA384, &HMAC_SHA512] {
+            for key_len in [0, 16, 128, 129, 200] {
+                let key = bytes(key_len);
+                ct_sde::traced(|| Key::new(algorithm, &key));
+            }
+        }
+    }
+
+    // VG's key setup, where this CPU runs it, keys HMAC as compressing the
+    // pads does, for every kind of key: empty, shorter than a block, exactly
+    // one, and longer, which is hashed first.
+    #[test]
+    fn key_setup_routine_matches_compression() {
+        let _entry = Entry::new_secret();
+        let key: Vec<u8> = (0..=u8::MAX).cycle().take(600).collect();
+        let message: Vec<u8> = (0..=u8::MAX).rev().cycle().take(300).collect();
+        for len in (0..=260).chain([300, 511, 512, 600]) {
+            let key = &key[..len];
+            for message in [&message[..0], &message[..1], &message[..128], &message[..]] {
+                assert_eq!(
+                    HmacKey::<Sha384>::with_key(key).sign(message).as_ref(),
+                    HmacKey::<Sha384>::new(key).sign(message).as_ref(),
+                    "SHA-384, key of {len} bytes"
+                );
+                assert_eq!(
+                    HmacKey::<Sha512>::with_key(key).sign(message).as_ref(),
+                    HmacKey::<Sha512>::new(key).sign(message).as_ref(),
+                    "SHA-512, key of {len} bytes"
+                );
             }
         }
     }

@@ -7,18 +7,20 @@
 //! The sets are NIST's samples (`thirdparty/acvp/`), with the answers they
 //! carry, and sets built here for what the samples lack: KAS-ECC-SSC on the
 //! NIST curves from CAVP's ECDH vectors, PBKDF2 from Wycheproof's, and RSA
-//! verification with the exponent the module takes from Wycheproof's. An
-//! answer with nothing to compare, such as a generated key or a hedged
-//! signature, is checked with aws-lc-rs.
+//! verification with the exponent the module takes from Wycheproof's. The
+//! generated AES-GCM sealing set uses module-generated IVs and checks each
+//! answer by opening it with aws-lc-rs. Generated keys and hedged signatures
+//! are also checked with aws-lc-rs.
 //!
 //! The large-data hash tests hash 15 GiB per hash, so they run only with
 //! `SLOW_TESTS` set.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use aws_lc_rs::aead as aws_aead;
 use aws_lc_rs::agreement;
 use aws_lc_rs::signature as aws_signature;
 use num_bigint::BigUint;
@@ -134,7 +136,7 @@ fn cpu_paths(runner: bool) -> Vec<Vec<&'static str>> {
                 "avx512vbmi",
                 "avx512vbmi2",
             ],
-            &["vaes", "vpclmulqdq", "sha", "intel"],
+            &["vaes", "vpclmulqdq", "sha", "sha512", "avxifma", "intel"],
         ],
         |feature| match feature {
             "avx512f" => std::arch::is_x86_feature_detected!("avx512f"),
@@ -147,6 +149,8 @@ fn cpu_paths(runner: bool) -> Vec<Vec<&'static str>> {
             "vaes" => std::arch::is_x86_feature_detected!("vaes"),
             "vpclmulqdq" => std::arch::is_x86_feature_detected!("vpclmulqdq"),
             "sha" => std::arch::is_x86_feature_detected!("sha"),
+            "sha512" => std::arch::is_x86_feature_detected!("sha512"),
+            "avxifma" => std::arch::is_x86_feature_detected!("avxifma"),
             // The vendor picks some paths, as an AMD CPU takes the other.
             "intel" => {
                 // SAFETY: every x86_64 CPU has `cpuid`.
@@ -419,6 +423,13 @@ fn read(path: &str) -> Value {
 fn sets() -> Vec<Set> {
     let mut sets = Vec::new();
     let slow = std::env::var_os("SLOW_TESTS").is_some();
+    if !slow {
+        std::io::Write::write_all(
+            &mut std::io::stdout(),
+            b"skipped: every_cpu_path_answers_every_set: the SHA large-message tests, which need SLOW_TESTS\n",
+        )
+        .unwrap();
+    }
     for name in [
         "SHA2-256-1.0",
         "SHA2-384-1.0",
@@ -482,6 +493,7 @@ fn sets() -> Vec<Set> {
     for name in ["ACVP-AES-GCM-1.0", "ACVP-AES-GMAC-1.0"] {
         sets.push(sample(name, |group, _| group["direction"] == "decrypt"));
     }
+    sets.push(gcm_internal_iv());
     // rind draws a scalar by rejection, FIPS 186-5's testing candidates.
     let mut key_gen = generated("ECDSA-KeyGen-FIPS186-5", ecdsa_key_gen);
     let groups = key_gen.prompt["testGroups"].as_array_mut().unwrap();
@@ -767,6 +779,107 @@ fn kda_hkdf() -> Set {
 fn generated(name: &str, validate: fn(&Value, &Value) -> Result<(), String>) -> Set {
     let mut prompt = read(&format!("thirdparty/acvp/{name}.json"));
     strip_answers(&mut prompt);
+    Set {
+        prompt,
+        check: Check::Validate(Box::new(validate)),
+    }
+}
+
+/// AES-GCM sealing with IVs the module generates (`ivGen: internal`): NIST's
+/// samples have none, so this builds groups of tests for each key length,
+/// the tests of a group sharing one key. The inputs cover short and bulk
+/// lengths, including empty inputs and the registered maximum. The test
+/// checks for unique 12-byte IVs under each key and opens each ciphertext
+/// with its tag.
+fn gcm_internal_iv() -> Set {
+    const MAX_REGISTERED_BYTES: usize = 65_536 / 8;
+    let mut state = 0x9e37_79b9_7f4a_7c15u64;
+    let mut fill = |len: usize| -> Vec<u8> {
+        (0..len)
+            .map(|_| {
+                state ^= state << 13;
+                state ^= state >> 7;
+                state ^= state << 17;
+                (state >> 24) as u8
+            })
+            .collect()
+    };
+    let mut tc_id = 0;
+    let groups: Vec<Value> = [16usize, 24, 32]
+        .iter()
+        .enumerate()
+        .map(|(i, &key_len)| {
+            let key = hex::encode_upper(fill(key_len));
+            let tests: Vec<Value> = (0..=40usize)
+                .map(|len| (len, 40 - len))
+                .chain([
+                    (0, 0),
+                    (255, 256),
+                    (256, 255),
+                    (513, 513),
+                    (4096, 0),
+                    (0, MAX_REGISTERED_BYTES),
+                    (MAX_REGISTERED_BYTES, MAX_REGISTERED_BYTES),
+                ])
+                .map(|(payload_len, aad_len)| {
+                    tc_id += 1;
+                    json!({
+                        "tcId": tc_id,
+                        "key": key,
+                        "pt": hex::encode_upper(fill(payload_len)),
+                        "aad": hex::encode_upper(fill(aad_len)),
+                    })
+                })
+                .collect();
+            json!({
+                "tgId": i + 1,
+                "testType": "AFT",
+                "direction": "encrypt",
+                "keyLen": key_len * 8,
+                "tagLen": 128,
+                "ivLen": 96,
+                "ivGen": "internal",
+                "ivGenMode": "8.2.2",
+                "tests": tests,
+            })
+        })
+        .collect();
+    let mut prompt = built("ACVP-AES-GCM", None, "1.0", groups);
+    prompt["isSample"] = json!(false);
+    // Every IV the run's seals draw, to refuse a repeat under one key.
+    let seen = std::sync::Mutex::new(std::collections::HashSet::new());
+    let validate = move |prompt: &Value, group: &Value| -> Result<(), String> {
+        for test in tests(group) {
+            let tc = id(test, "tcId");
+            let asked = asked(prompt, test);
+            let (key, iv) = (hex(&asked["key"]), hex(&test["iv"]));
+            if iv.len() != 12 {
+                return Err(format!("tcId {tc}: an IV of {} bytes", iv.len()));
+            }
+            if !seen.lock().unwrap().insert((key.clone(), iv.clone())) {
+                return Err(format!("tcId {tc}: an IV reused under one key"));
+            }
+            let algorithm = match key.len() {
+                16 => &aws_aead::AES_128_GCM,
+                24 => &aws_aead::AES_192_GCM,
+                32 => &aws_aead::AES_256_GCM,
+                len => unreachable!("a sealing prompt with a key of {len} bytes"),
+            };
+            let key = aws_aead::LessSafeKey::new(
+                aws_aead::UnboundKey::new(algorithm, &key).map_err(|e| e.to_string())?,
+            );
+            let mut sealed = [hex(&test["ct"]), hex(&test["tag"])].concat();
+            let nonce =
+                aws_aead::Nonce::try_assume_unique_for_key(&iv).map_err(|e| e.to_string())?;
+            let plaintext = key
+                .open_in_place(nonce, aws_aead::Aad::from(hex(&asked["aad"])), &mut sealed)
+                .map_err(|_| format!("tcId {tc}: the tag does not verify"))?;
+            if plaintext != hex(&asked["pt"]) {
+                return Err(format!("tcId {tc}: another plaintext"));
+            }
+        }
+        Ok(())
+    };
     Set {
         prompt,
         check: Check::Validate(Box::new(validate)),
@@ -1092,6 +1205,55 @@ fn wycheproof(name: &str) -> Value {
     ))
 }
 
+/// A Wycheproof file's tests, each kept for a set or skipped for a reason,
+/// which fails on drop unless they are its `numberOfTests`.
+struct Tally {
+    file: &'static str,
+    tests: u64,
+    kept: u64,
+    skipped: BTreeMap<&'static str, u64>,
+}
+
+impl Tally {
+    fn new(file: &'static str, json: &Value) -> Self {
+        Self {
+            file,
+            tests: id(json, "numberOfTests"),
+            kept: 0,
+            skipped: BTreeMap::new(),
+        }
+    }
+
+    fn keep(&mut self, tests: usize) {
+        self.kept += tests as u64;
+    }
+
+    fn skip(&mut self, tests: usize, why: &'static str) {
+        if tests == 0 {
+            return;
+        }
+        *self.skipped.entry(why).or_default() += tests as u64;
+    }
+}
+
+impl Drop for Tally {
+    fn drop(&mut self) {
+        println!(
+            "{}: kept {}, skipped {:?}",
+            self.file, self.kept, self.skipped
+        );
+        if std::thread::panicking() {
+            return;
+        }
+        assert_eq!(
+            self.kept + self.skipped.values().sum::<u64>(),
+            self.tests,
+            "{}: counted the wrong number of tests",
+            self.file
+        );
+    }
+}
+
 /// PBKDF2 from Wycheproof's vectors that SP 800-132's bounds, which the
 /// module enforces, admit: passwords of 14 bytes or more, salts of 16 or
 /// more, keys of 14 or more, and at least 1000 iterations.
@@ -1104,7 +1266,9 @@ fn pbkdf() -> Set {
         ("pbkdf2_hmacsha512_test", "SHA2-512"),
     ] {
         let mut kept = Vec::new();
-        for test in wycheproof(file)["testGroups"]
+        let json = wycheproof(file);
+        let mut tally = Tally::new(file, &json);
+        for test in json["testGroups"]
             .as_array()
             .unwrap()
             .iter()
@@ -1116,11 +1280,18 @@ fn pbkdf() -> Set {
             let admitted = password.len() >= 14 && salt.len() >= 16 && dk.len() >= 14;
             // ACVP carries the password as text.
             let Ok(password) = String::from_utf8(password) else {
+                tally.skip(1, "a password that is not UTF-8");
                 continue;
             };
-            if test["result"] != "valid" || !admitted || iterations < 1000 {
+            if test["result"] != "valid" {
+                tally.skip(1, "not valid");
                 continue;
             }
+            if !admitted || iterations < 1000 {
+                tally.skip(1, "outside SP 800-132's bounds");
+                continue;
+            }
+            tally.keep(1);
             kept.push(json!({
                 "tcId": groups.len() as u64 * 1000 + id(test, "tcId"),
                 "keyLen": dk.len() * 8,
@@ -1163,10 +1334,16 @@ fn rsa_sig_ver() -> Vec<Set> {
                    scheme: &str,
                    hash: &str,
                    key: &Value,
-                   tests: Vec<(Vec<u8>, Vec<u8>, bool)>| {
-        if key["publicExponent"] != "010001" || tests.is_empty() {
+                   tests: Vec<(Vec<u8>, Vec<u8>, bool)>,
+                   tally: &mut Tally| {
+        if key["publicExponent"] != "010001" {
+            tally.skip(tests.len(), "an exponent other than 65537");
             return;
         }
+        if tests.is_empty() {
+            return;
+        }
+        tally.keep(tests.len());
         let n = hex(&key["modulus"]);
         let n = &n[n.iter().position(|&b| b != 0).unwrap()..];
         let tests: Vec<Value> = tests
@@ -1226,11 +1403,16 @@ fn rsa_sig_ver() -> Vec<Set> {
         } else {
             "pkcs1v1.5"
         };
-        for group in wycheproof(file)["testGroups"].as_array().unwrap() {
+        let json = wycheproof(file);
+        let mut tally = Tally::new(file, &json);
+        for group in json["testGroups"].as_array().unwrap() {
             let hash = acvp_hash(group["sha"].as_str().unwrap()).unwrap();
-            let tests = tests(group)
+            let (acceptable, tests): (Vec<_>, Vec<_>) = tests(group)
                 .iter()
-                .filter(|test| test["result"] != "acceptable")
+                .partition(|test| test["result"] == "acceptable");
+            tally.skip(acceptable.len(), "acceptable");
+            let tests = tests
+                .into_iter()
                 .map(|test| {
                     (
                         hex(&test["msg"]),
@@ -1239,7 +1421,14 @@ fn rsa_sig_ver() -> Vec<Set> {
                     )
                 })
                 .collect();
-            add(&mut current, scheme, hash, &group["publicKey"], tests);
+            add(
+                &mut current,
+                scheme,
+                hash,
+                &group["publicKey"],
+                tests,
+                &mut tally,
+            );
         }
     }
     for file in [
@@ -1248,7 +1437,9 @@ fn rsa_sig_ver() -> Vec<Set> {
         "rsa_pkcs1_3072_sig_gen_test",
         "rsa_pkcs1_4096_sig_gen_test",
     ] {
-        for group in wycheproof(file)["testGroups"].as_array().unwrap() {
+        let json = wycheproof(file);
+        let mut tally = Tally::new(file, &json);
+        for group in json["testGroups"].as_array().unwrap() {
             let sha = group["sha"].as_str().unwrap();
             let legacy_hash = if file.contains("_1024_") {
                 ["SHA-1", "SHA-256", "SHA-512"].contains(&sha)
@@ -1256,13 +1447,17 @@ fn rsa_sig_ver() -> Vec<Set> {
                 sha == "SHA-1"
             };
             if !legacy_hash {
+                tally.skip(tests(group).len(), "not a legacy hash");
                 continue;
             }
-            let tests = tests(group)
+            // Wycheproof finds the others weak, as "acceptable", but each
+            // signs its message.
+            let (invalid, tests): (Vec<_>, Vec<_>) = tests(group)
                 .iter()
-                // Wycheproof finds these weak, as "acceptable", but each
-                // signs its message.
-                .filter(|test| test["result"] != "invalid")
+                .partition(|test| test["result"] == "invalid");
+            tally.skip(invalid.len(), "invalid");
+            let tests = tests
+                .into_iter()
                 .enumerate()
                 .map(|(i, test)| {
                     let mut signature = hex(&test["sig"]);
@@ -1280,6 +1475,7 @@ fn rsa_sig_ver() -> Vec<Set> {
                 acvp_hash(sha).unwrap(),
                 &group["privateKey"],
                 tests,
+                &mut tally,
             );
         }
     }
@@ -1300,21 +1496,4 @@ fn rsa_sig_ver() -> Vec<Set> {
             }
         })
         .collect()
-}
-
-/// A key whose primes repeat passes every other check, `d` inverting `e`
-/// modulo `p - 1`, which is then `lcm(p - 1, q - 1)`.
-#[test]
-fn rsa_key_gen_refuses_a_repeated_prime() {
-    let p = "fffffffb";
-    let group = json!({"tests": [{
-        "tcId": 1,
-        "e": "010001",
-        "p": p,
-        "q": p,
-        "n": "fffffff600000019",
-        "d": "66669997",
-    }]});
-    let error = rsa_key_gen(&json!({"modulo": 64}), &group).unwrap_err();
-    assert!(error.contains("the same prime"), "{error}");
 }

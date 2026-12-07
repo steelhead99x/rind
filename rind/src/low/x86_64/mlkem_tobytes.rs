@@ -1,5 +1,10 @@
 // generated source. do not edit.
-#![allow(non_upper_case_globals, unused_macros, unused_imports)]
+#![allow(
+    non_upper_case_globals,
+    unused_macros,
+    unused_imports,
+    reason = "generated from assembly: constants keep their assembly names, and a routine uses only some of the shared macros"
+)]
 use crate::low::macros::*;
 
 // Copyright (c) 2024 The mlkem-native project authors
@@ -29,8 +34,7 @@ use crate::low::macros::*;
 /// 0 <= a[i] < 2^12 (typically they will be < 3329, the ML-KEM prime).
 /// It packs them into the output array as 12-bit unsigned numbers.
 #[inline(never)]
-pub(crate) fn mlkem_tobytes(r: &mut [u8; 384], a: &[i16; 256]) {
-    assert!((a.as_ptr() as usize).is_multiple_of(32));
+pub(crate) fn mlkem_tobytes(r: &mut [u8; 384], a: &crate::low::generic::mlkem::MlkemPoly) {
     // SAFETY: inline assembly. see [crate::low::inline_assembly_safety] for safety info.
     unsafe {
         core::arch::asm!(
@@ -175,7 +179,7 @@ pub(crate) fn mlkem_tobytes(r: &mut [u8; 384], a: &[i16; 256]) {
 
         Q!("    vzeroupper      " ),
         inout("rdi") r.as_mut_ptr() => _,
-        inout("rsi") a.as_ptr() => _,
+        inout("rsi") a.0.as_ptr() => _,
         // clobbers
         out("rax") _,
         out("zmm0") _,
@@ -203,11 +207,12 @@ pub(crate) fn mlkem_tobytes(r: &mut [u8; 384], a: &[i16; 256]) {
 #[test]
 fn abi() {
     if !std::arch::is_x86_feature_detected!("avx2") {
+        crate::test::skipped("needs avx2");
         return;
     }
     crate::low::abi::call!(
         mlkem_tobytes,
         &mut crate::low::abi::Aligned([0; 384]).0,
-        &crate::low::abi::Aligned([0; 256]).0
+        &crate::low::generic::mlkem::MlkemPoly::ZERO
     );
 }

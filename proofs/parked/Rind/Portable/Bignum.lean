@@ -1,60 +1,18 @@
-import Rind.Portable.Mont
+module
+public import Rind.Portable.Mont
+@[expose] public section
 open Aeneas Aeneas.Std Result rind.spec rind.spec.rsa
 
 /-!
 # The portable backend's word routines on RSA verification's path
 
-`low::generic::bignum`'s comparison, bit length, and `-x⁻¹ mod 2^64`, which
+`low::generic::bignum`'s comparison and `-x⁻¹ mod 2^64`, which
 x86_64 takes from s2n-bignum's theorems as axioms, each proven here against
 `Nat` arithmetic on the limbs `wordsNat` reads, in the shapes those axioms
 state, so that the RSA proofs `admin/prove` writes from x86_64's run on them.
 -/
 
 namespace rind.portable
-
-/-! ## Masks -/
-
-/-- A nonzero word or its negation reaches the top bit. -/
-theorem nonzero_top (x : BitVec 64) (hx : x.toNat ≠ 0) : (x ||| -x).toNat >>> 63 = 1 := by
-  have hlt := x.isLt
-  rw [BitVec.toNat_or, BitVec.toNat_neg, Nat.mod_eq_of_lt (by omega : 2 ^ 64 - x.toNat < 2 ^ 64)]
-  have h1 : x.toNat ≤ x.toNat ||| (2 ^ 64 - x.toNat) := Nat.left_le_or
-  have h2 : 2 ^ 64 - x.toNat ≤ x.toNat ||| (2 ^ 64 - x.toNat) := Nat.right_le_or
-  have h3 : x.toNat ||| (2 ^ 64 - x.toNat) < 2 ^ 64 := Nat.or_lt_two_pow hlt (by omega)
-  rw [Nat.shiftRight_eq_div_pow]
-  omega
-
-/-- `nonzero`: one for a nonzero word, zero for zero. -/
-@[step]
-theorem nonzero_spec (x : U64) :
-    low.generic.bignum.nonzero x ⦃ r => r.val = if x.val = 0 then 0 else 1 ⦄ := by
-  unfold low.generic.bignum.nonzero core.num.U64.wrapping_neg
-  simp only [lift, bind_ok]
-  step as ⟨r, hr⟩
-  rw [hr]
-  split
-  · rename_i h
-    have : x = 0#u64 := UScalar.eq_of_val_eq (by simpa using h)
-    subst this
-    rfl
-  · rename_i h
-    show (x.bv ||| -x.bv).toNat >>> 63 = 1
-    exact nonzero_top x.bv h
-
-/-- `select`: `x` for the bit one, `y` for zero. -/
-@[step]
-theorem select_spec (bit x y : U64) (hb : bit.val ≤ 1) :
-    low.generic.bignum.select bit x y ⦃ r => r = if bit.val = 0 then y else x ⦄ := by
-  unfold low.generic.bignum.select low.generic.bignum.mask core.hint.black_box
-  simp only [lift, bind_ok, WP.spec_ok]
-  have hm := and_mask_val (x ^^^ y) _ (neg_bit_mask bit hb)
-  rw [neg_bit_val bit hb] at hm
-  apply UScalar.eq_of_val_eq
-  rcases (show bit.val = 0 ∨ bit.val = 1 by omega) with h | h
-  · simp only [h, ↓reduceIte] at hm ⊢
-    rw [UScalar.val_xor, hm, Nat.xor_zero]
-  · simp only [h, show (2 : Nat) ^ 64 - 1 ≠ 0 by norm_num, one_ne_zero, ↓reduceIte, UScalar.val_xor] at hm ⊢
-    rw [hm, Nat.xor_comm x.val y.val, ← Nat.xor_assoc, Nat.xor_self, Nat.zero_xor]
 
 /-! ## Words beyond a slice -/
 
@@ -162,127 +120,6 @@ theorem bignum_cmp_lt_spec (x y : Slice U64) :
   simp only [lift, bind_ok]
   exact cmp_lt_loop_spec x y { start := 0#usize, «end» := core.cmp.impls.OrdUsize.max x.len y.len } 0#u64
     (by simp [core.cmp.impls.OrdUsize.max_val]) (by simp) (by simp) ⟨0, by simp, by simp [wordsNat_nil]⟩
-
-/-! ## `bignum_bitsize` -/
-
-/-- A nonzero word above `i` words adds its bits to theirs. -/
-theorem size_add_top (X w i : Nat) (hX : X < 2 ^ (64 * i)) (hw : 0 < w) :
-    (X + 2 ^ (64 * i) * w).size = 64 * i + w.size := by
-  apply le_antisymm
-  · apply Nat.size_le.mpr
-    rw [pow_add]
-    have := Nat.lt_size_self w
-    calc X + 2 ^ (64 * i) * w < 2 ^ (64 * i) + 2 ^ (64 * i) * w := by omega
-      _ = 2 ^ (64 * i) * (w + 1) := by ring
-      _ ≤ 2 ^ (64 * i) * 2 ^ w.size := Nat.mul_le_mul_left _ this
-  · have hs : 1 ≤ w.size := Nat.size_pos.mpr hw
-    have hw2 := Nat.lt_size.mp (show w.size - 1 < w.size by omega)
-    have : 64 * i + (w.size - 1) < (X + 2 ^ (64 * i) * w).size := by
-      apply Nat.lt_size.mpr
-      rw [pow_add]
-      calc 2 ^ (64 * i) * 2 ^ (w.size - 1) ≤ 2 ^ (64 * i) * w := Nat.mul_le_mul_left _ hw2
-        _ ≤ X + 2 ^ (64 * i) * w := by omega
-    omega
-
-/-- A word's bits: 64 less its leading zeros. -/
-theorem size_eq_log (w : Nat) (hw : w ≠ 0) : w.size = Nat.log 2 w + 1 := by
-  apply le_antisymm
-  · exact Nat.size_le.mpr (Nat.lt_pow_succ_log_self (by norm_num) w)
-  · exact Nat.lt_size.mpr (Nat.pow_log_le_self 2 hw)
-
-theorem size_word (w : U64) (hw : w.val ≠ 0) :
-    64 - (core.num.U64.leading_zeros w).val = w.val.size := by
-  have hlt := w.hBounds
-  simp only [UScalarTy.numBits] at hlt
-  have hbv : w.bv ≠ 0 := by intro h; apply hw; show w.bv.toNat = 0; rw [h]; rfl
-  have hlog : Nat.log 2 w.val < 64 := Nat.log_lt_of_lt_pow hw (by simpa using hlt)
-  rw [size_eq_log _ hw]
-  simp only [core.num.U64.leading_zeros, BitVec.leadingZeros, hbv, ↓reduceIte]
-  show 64 - (BitVec.ofNat 32 (64 - Nat.log 2 w.bv.toNat - 1)).toNat = _
-  rw [BitVec.toNat_ofNat]
-  show 64 - (64 - Nat.log 2 w.val - 1) % 2 ^ 32 = _
-  omega
-
-theorem bitsize_loop_spec (x : Slice U64) (hx : x.length < 2 ^ 26)
-    (iter : core.ops.range.Range Usize) (bits : U64)
-    (hend : iter.end.val = x.length) (hi : iter.start.val ≤ x.length)
-    (hinv : bits.val = (wordsNat (x.val.take iter.start.val)).size) :
-    low.generic.bignum.bignum_bitsize_loop iter x bits ⦃ r => r.val = (wordsNat x.val).size ⦄ := by
-  unfold low.generic.bignum.bignum_bitsize_loop
-  apply loop.spec_decr_nat (fun x' => x.length - x'.1.start.val)
-    (fun x' : core.ops.range.Range Usize × U64 =>
-      x'.1.end.val = x.length ∧ x'.1.start.val ≤ x.length ∧
-      x'.2.val = (wordsNat (x.val.take x'.1.start.val)).size)
-  · rintro ⟨it, bw⟩ ⟨he, hs, hv⟩
-    simp only at he hs hv
-    unfold low.generic.bignum.bignum_bitsize_loop.body
-    step as ⟨op, iter1, hop, hend1⟩
-    cases op with
-    | none =>
-      have h0 : it.start.val = x.length := by
-        split at hop
-        · simp at hop
-        · scalar_tac
-      simp only [WP.spec_ok]
-      rw [hv, h0, List.take_of_length_le (by simp [Slice.length])]
-    | some j =>
-      have hlt : it.start.val < it.end.val := by
-        by_contra hc; simp [hc] at hop
-      simp only [hlt, ↓reduceIte, Option.some.injEq] at hop
-      obtain ⟨rfl, hst⟩ := hop
-      rw [he] at hlt
-      have hlt' : it.start.val < x.val.length := hlt
-      step as ⟨i1, hi1⟩
-      have hi1v : i1.val = it.start.val := by
-        rw [hi1, UScalar.cast_val_eq]; simp only [UScalarTy.numBits]; omega
-      step as ⟨i2, hi2⟩
-      step as ⟨i3, hi3⟩
-      step as ⟨i4, hi4⟩
-      step as ⟨i5, hi5⟩
-      simp only [lift_eq, bind_ok]
-      step as ⟨i7, hi7⟩
-      step as ⟨bits1, hb1⟩
-      · split at hi7 <;> omega
-      refine ⟨by rw [hend1, he], by omega, ?_, by omega⟩
-      have hw : i4 = x.val[it.start.val]! := by rw [hi4, getElem!_pos x.val _ hlt']
-      rw [hst, wordsNat_take_succ' _ _ hlt', ← hw, hb1]
-      by_cases h0 : i4.val = 0
-      · simp only [h0, ↓reduceIte] at hi7
-        simp only [hi7, ↓reduceIte, h0, Nat.mul_zero, Nat.add_zero, hv]
-      · simp only [h0, ↓reduceIte] at hi7
-        simp only [hi7, one_ne_zero, ↓reduceIte, core.num.U64.wrapping_sub_val_eq,
-          core.convert.num.FromU64U32.from_val_eq]
-        have hX : wordsNat (x.val.take it.start.val) < 2 ^ (64 * it.start.val) := by
-          have := wordsNat_lt' (x.val.take it.start.val)
-          rwa [List.length_take, Nat.min_eq_left hlt'.le] at this
-        rw [size_add_top _ _ _ hX (Nat.pos_of_ne_zero h0), ← size_word i4 h0, hi5]
-        have hlz : (core.num.U64.leading_zeros i4).val ≤ 64 := by
-          have h1 := size_word i4 h0
-          have h2 : 0 < i4.val.size := Nat.size_pos.mpr (Nat.pos_of_ne_zero h0)
-          omega
-        have hA : i3.val = it.start.val * 64 + 64 := by rw [hi3, hi2, hi1v]
-        have hsz : UScalar.size UScalarTy.U64 = 2 ^ 64 := by simp [u64_size]
-        have hlen : it.start.val < 2 ^ 26 := by simp only [Slice.length] at hlt hx; omega
-        rw [hA, hsz]
-        rw [show it.start.val * 64 + 64 + (2 ^ 64 - (core.num.U64.leading_zeros i4).val) =
-          (it.start.val * 64 + 64 - (core.num.U64.leading_zeros i4).val) + 2 ^ 64 by omega,
-          Nat.add_mod_right, Nat.mod_eq_of_lt (by omega)]
-        omega
-  · exact ⟨hend, hi, hinv⟩
-
-/-- `BIGNUM_BITSIZE_SUBROUTINE_CORRECT`'s statement, as x86_64's axiom
-states it, for a slice of under `2^26` words, whose bit count fits a word. -/
-@[step]
-theorem bignum_bitsize_spec (x : Slice U64) (hx : x.length < 2 ^ 26) :
-    low.generic.bignum.bignum_bitsize x ⦃ r => r.val = (wordsNat x.val).size ⦄ := by
-  unfold low.generic.bignum.bignum_bitsize
-  step with bitsize_loop_spec x hx { start := 0#usize, «end» := Slice.len x } 0#u64 (by simp) (by simp)
-    (by simp [wordsNat_nil]) as ⟨b, hb⟩
-  rw [UScalar.cast_val_eq, hb]
-  have h32 : 2 ^ 32 ≤ 2 ^ UScalarTy.Usize.numBits := by
-    simp only [UScalarTy.numBits]; cases System.Platform.numBits_eq <;> simp_all
-  have hs : (wordsNat x.val).size ≤ 64 * x.length := Nat.size_le.mpr (wordsNat_lt' x.val)
-  exact Nat.mod_eq_of_lt (by omega)
 
 /-! ## `bignum_negmodinv` -/
 

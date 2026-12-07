@@ -1,7 +1,12 @@
-## Unreleased
+## 0.1.2
 
-- Depends on rind 0.2.0, whose signature keys it moves to; its own API is
-  unchanged.
+- `Argon2id` on rind's, deriving off the calling isolate. Requires rind
+  0.3.0, which adds it.
+
+## 0.1.1
+
+- Requires rind 0.2.0, whose signature and RSA libraries it calls; its own
+  API is unchanged.
 
 ## 0.1.0
 

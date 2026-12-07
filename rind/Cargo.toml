@@ -1,13 +1,13 @@
 [package]
 name = "rind"
-version = "0.3.2"
+version = "0.5.0"
 edition = "2024"
 repository = "https://github.com/kixel-ai/rind"
 homepage = "https://rind.kixel.ai"
 license = "(Apache-2.0 OR ISC OR MIT-0) AND (Apache-2.0 OR ISC OR MIT) AND Apache-2.0 AND ISC AND BSD-3-Clause AND MIT"
 readme = "README.md"
-description = "Fast pure-Rust cryptography, partly formally verified"
-keywords = ["crypto", "tls", "quic", "post-quantum", "pure-rust"]
+description = "Fast, formally verified cryptography"
+keywords = ["crypto", "tls", "quic", "post-quantum", "verified"]
 categories = ["network-programming", "cryptography"]
 rust-version.workspace = true
 
@@ -70,11 +70,10 @@ zeroize = { version = "1.9", default-features = false, optional = true }
 # Foundation's proofs of it build it with, which `admin/prove dalek` checks:
 # `zeroize` adds a wipe of the ladder's last bit, which those proofs cover.
 [target.'cfg(any(rind_portable, target_endian = "big", all(target_arch = "aarch64", not(target_feature = "neon")), all(target_arch = "x86_64", not(target_feature = "sse2")), not(any(target_arch = "x86_64", target_arch = "aarch64"))))'.dependencies]
-curve25519-dalek = { version = "5", default-features = false, features = ["alloc", "precomputed-tables", "zeroize"] }
+curve25519-dalek = { version = "5.1", default-features = false, features = ["alloc", "precomputed-tables", "zeroize"] }
 fiat-crypto = { version = "0.3", default-features = false }
 libcrux-hacl-rs = { version = "0.0.7", features = ["alloc"] }
 libcrux-macros = "0.0.4"
-libcrux-poly1305 = { version = "0.0.8", features = ["expose-hacl"] }
 
 # Reads the AArch32 crypto extension's HWCAP2 bits.
 [target.'cfg(all(target_arch = "arm", target_endian = "little", not(rind_portable), any(target_os = "linux", target_os = "android")))'.dependencies]
@@ -91,13 +90,13 @@ libc = { version = "0.2", default-features = false }
 argon2 = { version = "0.6", default-features = false, features = ["alloc"] }
 # BLAKE2b's differential reference, since aws-lc-rs has no BLAKE2b.
 blake2 = { version = "0.11", default-features = false }
-# HACL*'s Poly1305, the differential reference for the 26-bit limbs. The
-# target block above links these only where the backend is not x86_64 or
-# aarch64, so a host test build needs them here.
+# The runtime of `portable::mac_poly1305`, rind's copy of HACL*'s Poly1305 and
+# the differential reference for the 26-bit limbs. The target block above
+# links it only where the backend is not x86_64 or aarch64, so a host test
+# build needs it here.
 libcrux-hacl-rs = { version = "0.0.7", features = ["alloc"] }
-libcrux-poly1305 = { version = "0.0.8", features = ["expose-hacl"] }
 # ristretto255's differential reference; aws-lc-rs has no ristretto255.
-curve25519-dalek = { version = "5", default-features = false, features = ["precomputed-tables"] }
+curve25519-dalek = { version = "5.1", default-features = false, features = ["precomputed-tables"] }
 # Checks armv7's NIST curve arithmetic against s2n-bignum's on the other arches.
 fiat-crypto = { version = "0.3", default-features = false }
 # CCTV gzips its ML-KEM modulus vectors.
@@ -160,14 +159,36 @@ libcrux-curve25519 = "0.0.10"
 libcrux-ed25519 = "0.0.11"
 libcrux-p256 = { version = "0.0.10", features = ["expose-hacl"] }
 # HPKE, which aws-lc-rs does not expose either; `hazmat` reads its private keys.
-hpke-rs = { version = "0.8", default-features = false, features = ["hazmat", "rustcrypto", "std"] }
+# Its libcrux backend runs draft-ietf-hpke-pq's KEMs; `hpke-rs-crypto` names
+# the backend trait.
+hpke-rs = { version = "0.8", default-features = false, features = ["draft-ietf-hpke-pq", "hazmat", "libcrux", "rustcrypto", "std"] }
+hpke-rs-crypto = "0.8"
+# X-Wing, which aws-lc-rs lacks: libcrux's, whose crate follows draft 06, and
+# RustCrypto's. Neither draws the randomness a test fixes, so the tests call
+# their deterministic forms; `x-wing`'s is a public function that its
+# `hazmat` feature only documents.
+libcrux-kem = { version = "0.0.10", default-features = false }
+x-wing = { version = "0.1.1", default-features = false }
 # SPAKE2+ differential tests. aws-lc-rs has no SPAKE2+.
 pakery-crypto = { version = "0.6.2", default-features = false, features = ["std", "p256"] }
 pakery-spake2plus = { version = "0.6.2", default-features = false, features = ["std", "test-utils"] }
 # Matter PASE (draft-01). `test-support` injects the ephemeral scalars.
 matter-crypto = { version = "0.5.1", default-features = false, features = ["test-support"] }
+# rs-matter's own engine, `rs_matter_sc::pase::spake2p`, which Rust Matter
+# devices commission with. Its random scalars come from the `rand_core` 0.10
+# generator that `rs-matter-crypto`'s RustCrypto backend draws on.
+rs-matter-sc = { version = "0.5.1", default-features = false }
+rs-matter-crypto = { version = "0.5.1", default-features = false, features = ["rustcrypto"] }
+# Only for their features, as rs-matter-sc's own tests take them: `os` turns
+# on embassy-time's std time driver and critical-section's std implementation,
+# which rs-matter's Embassy dependencies call through unmangled symbols, and
+# `generic-queue-64` gives that driver a timer queue without the Embassy
+# executor. Without them, linking rind's unit tests fails on those symbols.
+rs-matter-utils = { version = "0.5.1", default-features = false, features = ["os"] }
+embassy-time-queue-utils = { version = "0.3.2", default-features = false, features = ["generic-queue-64"] }
+rand_core = { version = "0.10", default-features = false }
 # RSA blind signatures, which aws-lc-rs does not offer. rind's fork, by path:
-# UPSTREAM.md's "blind-rsa-signatures 0.18 does not build on rsa 0.10.0".
+# UPSTREAM.md's Forks, "blind-rsa-signatures".
 # A `[patch.crates-io]` would break pyrind's sdist, which maturin builds
 # without the patched tree.
 blind-rsa-signatures = { path = "../thirdparty/blind-rsa-signatures", default-features = false }
@@ -240,7 +261,11 @@ required-features = ["ml-dsa", "slh-dsa"]
 [lints.rust]
 unexpected_cfgs = { level = "warn", check-cfg = [
   "cfg(coverage_nightly)",
-  # Lets an optimised build honour `RIND_CPU_DISABLE_*`, for benches and ctgrind.
+  # Set by cargo fuzz and OSS-Fuzz: builds the harness entry points the fuzz
+  # targets drive, such as OPAQUE's identity-stretch suites. Never a feature.
+  "cfg(fuzzing)",
+  # Lets an optimised build honour `RIND_CPU_DISABLE_*`, for benches and ctgrind,
+  # and exports `rind::cpu::routines()`, which says which routines rind picked.
   "cfg(rind_cpu_disable)",
   # Leaves DIT on once rind sets it, to measure the toggle's cost (see
   # src/low/entry.rs, `leave_secret`).

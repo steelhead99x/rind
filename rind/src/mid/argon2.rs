@@ -45,15 +45,7 @@ pub(crate) fn argon2id(
     // The AVX2 kernel's `vpmuludq` multiplies password-derived words.
     let _mcdt = low::Mcdt::enter();
     let lanes = cost.lanes as usize;
-    // RFC 9106 rounds the memory down to a whole number of segments.
-    let segment_len = cost.memory_kib as usize / (SYNC_POINTS * lanes);
-    let geometry = Geometry {
-        lanes: cost.lanes,
-        lane_reciprocal: (u64::MAX / cost.lanes as u64).wrapping_add(1),
-        passes: cost.passes,
-        segment_len,
-        lane_len: segment_len * SYNC_POINTS,
-    };
+    let geometry = Geometry::new(cost);
     let mut memory = Memory::new(lanes, geometry.lane_len)?;
 
     let mut h = Blake2b::new(blake2b::MAX_OUT_LEN);
@@ -82,11 +74,11 @@ pub(crate) fn argon2id(
             h0[64..68].copy_from_slice(&column.to_le_bytes());
             h0[68..].copy_from_slice(&lane.to_le_bytes());
             long_hash(&[&h0], &mut bytes);
-            let words = bytes.as_chunks::<8>().0;
-            memory.push(
-                lane as usize,
-                Block(core::array::from_fn(|i| u64::from_le_bytes(words[i]))),
-            );
+            let mut block = Block::ZERO;
+            for (word, bytes) in block.0.iter_mut().zip(bytes.as_chunks::<8>().0) {
+                *word = u64::from_le_bytes(*bytes);
+            }
+            memory.push(lane as usize, block);
         }
     }
 
@@ -107,6 +99,10 @@ pub(crate) fn argon2id(
     // `chunks_exact`, whose `len % chunk` the compiler folds away only in
     // some builds, so `admin/ct-vartime` would find it in others.
     let mut last = Block::ZERO;
+    #[expect(
+        clippy::arithmetic_side_effects,
+        reason = "`Cost` holds at least 8 KiB a lane, so lane_len >= 8"
+    )]
     for lane in 0..lanes {
         for (last, word) in last
             .0
@@ -134,6 +130,32 @@ struct Geometry {
 }
 
 impl Geometry {
+    #[inline]
+    fn new(cost: Cost) -> Self {
+        // RFC 9106 rounds the memory down to a whole number of segments.
+        #[expect(
+            clippy::arithmetic_side_effects,
+            reason = "`Cost` holds lanes from 1 to 2^24 - 1, so four times lanes fits and is nonzero"
+        )]
+        let segment_len = cost.memory_kib as usize / (SYNC_POINTS * (cost.lanes as usize));
+        #[expect(
+            clippy::arithmetic_side_effects,
+            reason = "lanes is nonzero, and segment_len * SYNC_POINTS is at most memory_kib, a u32"
+        )]
+        Self {
+            lanes: cost.lanes,
+            lane_reciprocal: (u64::MAX / cost.lanes as u64).wrapping_add(1),
+            passes: cost.passes,
+            segment_len,
+            lane_len: segment_len * SYNC_POINTS,
+        }
+    }
+
+    #[expect(
+        clippy::arithmetic_side_effects,
+        clippy::indexing_slicing,
+        reason = "lanes * lane_len is at most memory_kib, a u32; slice < SYNC_POINTS and index < segment_len, so column < lane_len, at least 8; and index % ADDRESSES_PER_BLOCK indexes a block's 128 words"
+    )]
     fn fill_segment(
         &self,
         g: Argon2Kernel,
@@ -186,12 +208,8 @@ impl Geometry {
                 }
             };
 
-            let reference_lane = match pass == 0 && slice == 0 {
-                true => lane,
-                false => self.lane_of((random >> 32) as u32),
-            };
-            let reference_column =
-                self.reference_index(pass, slice, index, random as u32, reference_lane == lane);
+            let (reference_lane, reference_column) =
+                self.reference(pass, slice, lane, index, random);
             memory.compress(
                 g,
                 (lane as usize, column),
@@ -200,10 +218,32 @@ impl Geometry {
         }
     }
 
+    #[inline]
+    fn reference(
+        &self,
+        pass: u32,
+        slice: usize,
+        lane: u32,
+        index: usize,
+        word: u64,
+    ) -> (u32, usize) {
+        let reference_lane = match pass == 0 && slice == 0 {
+            true => lane,
+            false => self.lane_of((word >> 32) as u32),
+        };
+        let reference_column =
+            self.reference_index(pass, slice, index, word as u32, reference_lane == lane);
+        (reference_lane, reference_column)
+    }
+
     // `word % lanes` by Lemire, Kaser, and Kurz's "Faster remainder by direct
     // computation" (2019), exact for every 32-bit word and lane count. The
     // loop holds no division, so `admin/ct-vartime` finds only the setup's,
     // however the compiler duplicates the loop.
+    #[expect(
+        clippy::arithmetic_side_effects,
+        reason = "a u64 times a u32 fits in u128"
+    )]
     fn lane_of(&self, word: u32) -> u32 {
         let fraction = self.lane_reciprocal.wrapping_mul(word as u64);
         ((fraction as u128 * self.lanes as u128) >> 64) as u32
@@ -211,6 +251,10 @@ impl Geometry {
 
     // The reference implementation's `index_alpha`: the column `random`
     // picks, nonuniformly, from the blocks this one may reference.
+    #[expect(
+        clippy::arithmetic_side_effects,
+        reason = "slice < SYNC_POINTS and index < segment_len, and the first pass's first slice starts at index 2, so finished is at least 1 and below lane_len; x < 2^32, so finished * x fits in u64 and (finished * x) >> 32 < finished; and start + relative < 2 * lane_len"
+    )]
     fn reference_index(
         &self,
         pass: u32,
@@ -230,9 +274,10 @@ impl Geometry {
         } as u64;
         let x = (random as u64 * random as u64) >> 32;
         let relative = finished - 1 - ((finished * x) >> 32);
-        let start = match pass == 0 || slice == SYNC_POINTS - 1 {
-            true => 0,
-            false => (slice + 1) * self.segment_len,
+        let start = match pass {
+            0 => 0,
+            _ if slice == SYNC_POINTS - 1 => 0,
+            _ => (slice + 1) * self.segment_len,
         };
         // Below twice the lane's length, so one subtraction reduces it.
         let column = start + relative as usize;
@@ -245,6 +290,10 @@ impl Geometry {
 
 // The next 128 data-independent references: G(0, G(0, input)), after
 // counting `input` up.
+#[expect(
+    clippy::arithmetic_side_effects,
+    reason = "word 6 counts the address blocks of one segment, under 2^32"
+)]
 fn next_addresses(g: Argon2Kernel, input: &mut Block) -> Block {
     input.0[6] += 1;
     g.g(&Block::ZERO, &g.g(&Block::ZERO, input))
@@ -252,6 +301,11 @@ fn next_addresses(g: Argon2Kernel, input: &mut Block) -> Block {
 
 // RFC 9106's variable-length hash H', of `out.len()` bytes over the
 // concatenation of `input`.
+#[expect(
+    clippy::arithmetic_side_effects,
+    clippy::indexing_slicing,
+    reason = "past the early return out.len() > 64, and the loop stops once at most 64 bytes remain, so written + 32 <= out.len()"
+)]
 fn long_hash(input: &[&[u8]], out: &mut [u8]) {
     let mut h = Blake2b::new(out.len().min(blake2b::MAX_OUT_LEN));
     h.update(&(out.len() as u32).to_le_bytes());
@@ -302,13 +356,7 @@ mod tests {
         // straddle each multiple and power of two the reduction could slip at.
         let mut state = 0x9e37_79b9_7f4a_7c15u64;
         for lanes in (1..=64).chain([255, 256, 257, 1 << 16, (1 << 24) - 1]) {
-            let geometry = Geometry {
-                lanes,
-                lane_reciprocal: (u64::MAX / lanes as u64).wrapping_add(1),
-                passes: 1,
-                segment_len: 2,
-                lane_len: 8,
-            };
+            let geometry = Geometry::new(cost(8 * lanes, 1, lanes));
             let edges = (0..4u32).flat_map(|k| {
                 [
                     k,
@@ -325,6 +373,74 @@ mod tests {
             });
             for word in edges.chain(random).collect::<Vec<_>>() {
                 assert_eq!(geometry.lane_of(word), word % lanes, "{word} % {lanes}");
+            }
+        }
+    }
+
+    #[test]
+    fn reference_area_matches_rfc9106() {
+        for lanes in 1..=4 {
+            for segment_len in 2..=8 {
+                let geometry = Geometry::new(cost(4 * segment_len * lanes, 2, lanes));
+                let segment_len = segment_len as usize;
+                let mut set = vec![2; lanes as usize];
+                for pass in 0..2 {
+                    for slice in 0..4 {
+                        for lane in 0..lanes {
+                            let first = if pass == 0 && slice == 0 { 2 } else { 0 };
+                            for index in first..segment_len {
+                                let column = slice * segment_len + index;
+                                let previous = if column == 0 {
+                                    4 * segment_len - 1
+                                } else {
+                                    column - 1
+                                };
+                                assert!(previous < set[lane as usize] && previous != column);
+                                for j2 in 0..lanes {
+                                    let reference_lane =
+                                        if pass == 0 && slice == 0 { lane } else { j2 };
+                                    let mut area = Vec::new();
+                                    for age in (1..4).rev() {
+                                        if pass != 0 || age <= slice {
+                                            let finished = (slice + 4 - age) % 4;
+                                            area.extend(
+                                                (0..segment_len)
+                                                    .map(|i| finished * segment_len + i),
+                                            );
+                                        }
+                                    }
+                                    if reference_lane == lane {
+                                        area.extend((0..index).map(|i| slice * segment_len + i));
+                                        assert_eq!(area.pop(), Some(previous));
+                                    } else if index == 0 {
+                                        area.pop().unwrap();
+                                    }
+
+                                    // Use division in the model and multiply in u128 so the
+                                    // test does not rely on the implementation's word widths.
+                                    for j1 in [0u32, 1, u32::MAX / 4, u32::MAX / 2, u32::MAX] {
+                                        let x = (j1 as u128).pow(2) / 2u128.pow(32);
+                                        let distance = area.len() as u128 * x / 2u128.pow(32);
+                                        let selected = area[area.len() - 1 - distance as usize];
+                                        let word = (j2 as u64) << 32 | j1 as u64;
+                                        assert_eq!(
+                                            geometry.reference(pass, slice, lane, index, word),
+                                            (reference_lane, selected),
+                                        );
+                                        assert!(selected < set[reference_lane as usize]);
+                                        assert_ne!((reference_lane, selected), (lane, column));
+                                    }
+                                }
+                                if pass == 0 {
+                                    assert_eq!(set[lane as usize], column);
+                                    set[lane as usize] += 1;
+                                } else {
+                                    assert!(column < set[lane as usize]);
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
     }

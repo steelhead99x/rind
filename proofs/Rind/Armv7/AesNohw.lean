@@ -1,6 +1,8 @@
-import Rind.Armv7.Funs
-import Rind.Aes
-import Rind.AesSbox
+module
+public import Rind.Armv7.Funs
+public import Rind.Aes
+public import Rind.AesSbox
+@[expose] public section
 open Aeneas Aeneas.Std Result rind.vale
 
 /-!

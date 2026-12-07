@@ -2,10 +2,24 @@
 
 //! AES with the AArch32 crypto extension, using aws-lc's `aesv8-armx` routines.
 //!
-//! The assembly is aws-lc's, imported by `admin/import-aws-lc`. It is not
-//! formally verified: its correctness rests on its use and testing in OpenSSL,
-//! BoringSSL, and aws-lc, and on rind's tests of it against the portable code,
-//! Wycheproof, and aws-lc-rs.
+//! The assembly is aws-lc's, imported by `admin/import-aws-lc`. On
+//! s2n-bignum's AArch32 model, `proofs/hol-light/armv7/aes_hw_set_key.ml`,
+//! `aes_hw_encrypt.ml`, and `aes_hw_decrypt.ml` prove the key schedules and
+//! block routines against `aesv8_spec.ml`, which states them in the
+//! instructions: the encryption schedule and cipher, which
+//! `Rind/Armv7/AesHw.lean` proves are FIPS 197's as Vale states it, and the
+//! decryption schedule and inverse cipher, in the order and form of FIPS 197's
+//! equivalent inverse cipher with AESD and AESIMC, which no proof yet shows
+//! inverts the cipher. `aes_hw_ctr32_encrypt_blocks.ml` and
+//! `aes_hw_cbc_encrypt.ml` prove CTR and CBC on the same model, in place as
+//! rind calls them: CTR XORs each block with the cipher of its counter block,
+//! and CBC encrypts or decrypts the blocks as SP 800-38A chains them, leaving
+//! the last ciphertext block as the next IV. Each file's `_SAFE` theorems
+//! prove that the routine's branches and memory accesses are a function of
+//! its addresses, key length, block count, and CBC's direction, and stay
+//! inside its buffers, key schedule, IV, stack arguments, and frame, or, for
+//! the key setup, the code's round constants. rind also tests the
+//! routines against the portable code, Wycheproof, and aws-lc-rs.
 
 use super::cpu::HaveCryptoExt;
 use crate::low;
@@ -65,6 +79,7 @@ core::arch::global_asm!(
 
 /// An expanded AES-128, AES-192, or AES-256 encryption key: aws-lc's `AES_KEY`.
 #[repr(C, align(16))]
+#[derive(Clone)]
 pub(crate) struct AesHwKey {
     rd_key: [u32; 60],
     rounds: u32,
@@ -89,6 +104,10 @@ impl AesHwKey {
 
     /// The key's length in bytes, from the 10, 12, or 14 rounds that
     /// `aes_hw_set_encrypt_key` stores.
+    #[expect(
+        clippy::arithmetic_side_effects,
+        reason = "the stored rounds are 10, 12 or 14, so the result is 16 to 32"
+    )]
     pub(crate) fn key_len(&self) -> usize {
         self.rounds as usize * 4 - 24
     }
@@ -192,14 +211,14 @@ unsafe fn cbc(blocks: &mut [[u8; 16]], key: *const u8, iv: &[u8; 16], enc: i32) 
     // The routine leaves the next IV here; CBC callers here start afresh.
     let mut ivec = *iv;
     let io = blocks.as_mut_ptr().cast::<u8>();
-    // SAFETY: `io` is `16 * blocks.len()` readable and writable bytes,
+    // SAFETY: `io` is `size_of_val(blocks)` readable and writable bytes,
     // which aws-lc allows to alias, and the caller vouches for `key`. The
     // routine returns at once for fewer than 16 bytes.
     unsafe {
         asm_call!(unsafe extern "C" aes_hw_cbc_encrypt(
             io,
             io,
-            16 * blocks.len(),
+            size_of_val(blocks),
             key,
             &mut ivec,
             enc,

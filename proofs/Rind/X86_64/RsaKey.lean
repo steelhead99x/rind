@@ -1,16 +1,18 @@
-import Rind.X86_64.RsaPss
+module
+public import Rind.X86_64.RsaPss
+@[expose] public section
 open Aeneas Aeneas.Std Result rind.spec rind.spec.rsa
 
 /-!
 # RSA public key loading on x86_64
 
-`RsaPublicKey::new` checks the modulus and exponent and computes the
-Montgomery constants the public operation takes: `2^(128k) mod n`, by
+`RsaPublicKey::new` checks the big-endian modulus and the exponent and
+writes the modulus's words and `2^(128k) mod n` to the key's block: by
 pyca/verified-garbage's `vg_rsa_public_precompute_adx`, which
 `Rind.X86_64.VgRsa` states, where `Precompute::check` gives a token, and
-otherwise by `pub_montifier`'s `k + 1` steps of Knuth's algorithm D in
-`mul_word_mod`; and `mont_neg_inverse`'s `-n⁻¹ mod 2^64`. A key it returns
-meets `PubKeyInv`.
+otherwise by `from_bytes` and `pub_montifier`'s `k + 1` steps of Knuth's
+algorithm D in `mul_word_mod`; then `-n⁻¹ mod 2^64` from the block's first
+word. A key it returns meets `PubKeyInv`.
 
 `admin/prove` writes the portable backend's copy without the sections marked
 as this target's alone, whose `Precompute::check` never gives a token, with
@@ -1068,11 +1070,10 @@ theorem wordsNat_of_toWords (l : List U64) (x : Nat)
       show 64 * (l.length + 1) = 64 + 64 * l.length by ring, pow_add, Nat.mod_mul]
 
 /-- `Precompute::check` returns, on a CPU whose BMI2 and ADX check returns. -/
-theorem precompute_check_spec (hrun : Runs) (n : Slice U64) :
-    low.x86_64.rsa_vg.Precompute.check n ⦃ _ => True ⦄ := by
+theorem precompute_check_spec (hrun : Runs) (bits : Usize) :
+    low.x86_64.rsa_vg.Precompute.check bits ⦃ _ => True ⦄ := by
   obtain ⟨-, -, ⟨t, ht⟩, -⟩ := hrun
   unfold low.x86_64.rsa_vg.Precompute.check
-  dsimp only
   split
   · simp
   · step*
@@ -1081,250 +1082,359 @@ theorem precompute_check_spec (hrun : Runs) (n : Slice U64) :
       core.option.Option.Insts.CoreOpsTry_traitFromResidualOptionNever.from_residual]
 -- END x86_64
 
-/-- `montifier_of` returns `2^(128k) mod n` for an odd `k`-word modulus `n`
-of 1017 to 8192 bits whose top word is nonzero: by pyca/verified-garbage's
-routine where `Precompute::check` gives a token, and otherwise by
-`pub_montifier`. -/
-theorem montifier_of_spec (hrun : Runs) (n : RsaInt)
-    (hk : n.used.val ≤ 128)
-    (hodd : wordsNat (lowWords n n.used) % 2 = 1)
-    (hsz : 1017 ≤ (wordsNat (lowWords n n.used)).size)
-    (htop : 2 ^ (64 * (n.used.val - 1)) ≤ wordsNat (lowWords n n.used)) :
-    mid.rsa_pub.RsaPublicKey.montifier_of n ⦃ r => ∃ m, r = .Ok m ∧ m.used = n.used ∧
-      wordsNat (lowWords m n.used) = 2 ^ (128 * n.used.val) % wordsNat (lowWords n n.used) ⦄ := by
-  generalize hN : wordsNat (lowWords n n.used) = N at *
-  have hNw : N < 2 ^ (64 * n.used.val) := by
-    have := wordsNat_lt' (lowWords n n.used); rwa [lowWords_length _ hk, hN] at this
-  have hs1 := Nat.size_le.mpr hNw
-  have hs2 := Nat.lt_size.mpr htop
-  have hk16 : 16 ≤ n.used.val := by omega
-  unfold mid.rsa_pub.RsaPublicKey.montifier_of low.posint.PosInt.as_words
-  step as ⟨s, s_post, s_post1⟩
-  have hsv : s.val = lowWords n n.used := by
-    rw [s_post]; simp [lowWords, List.slice, Array.val_to_slice]
-  step with precompute_check_spec hrun s as ⟨o⟩
-  split
-  · step with pub_montifier_spec n (by omega) hk (by rw [hN]; exact hodd) (by rw [hN]; exact htop)
-      as ⟨m, hmu, hm⟩
-    exact ⟨m, rfl, hmu, by rw [hm, hN]⟩
-  rename_i vg
-  -- portable: cases vg
-  -- BEGIN x86_64
-  unfold low.posint.PosInt.len_bytes
-  step with len_bits_spec n hk as ⟨b, hb⟩
-  rw [hN] at hb
-  step as ⟨x, x_post⟩
-  step as ⟨k, k_post⟩
-  have hkv : k.val = octetLen N := by
-    rw [k_post, x_post, core.num.Usize.wrapping_add_val_eq, hb, octetLen]
-    congr 1
-    rw [Nat.mod_eq_of_lt]
-    · rfl
-    have : (7#usize).val = 7 := rfl
-    have : 2 ^ 32 ≤ UScalar.size UScalarTy.Usize := by
-      simp only [UScalar.size, UScalarTy.numBits]
-      cases System.Platform.numBits_eq <;> simp_all
-    omega
-  have hw : (k.val + 7) / 8 = n.used.val := by rw [hkv, octetLen]; omega
-  have hNk : N < 256 ^ k.val := by
-    rw [hkv]
-    calc N < 2 ^ N.size := Nat.lt_size_self N
-      _ ≤ 2 ^ (8 * octetLen N) := Nat.pow_le_pow_right (by norm_num) (by unfold octetLen; omega)
-      _ = 256 ^ octetLen N := by rw [pow_mul]; norm_num
-  step*
-  have h128 : (128#usize).val = 128 := rfl
-  step with to_bytes_fixed_spec n s1 (by rw [s1_post1, h128]; omega) as ⟨s2, hs2l, hs2v⟩
-  rw [s1_post1] at hs2l hs2v
-  -- The bytes are `N`'s `k`, as `k` bytes hold the words `N` fills.
-  have hs2N : beNat s2.val = N := by
-    have hdvd : 256 ^ k.val ∣ 2 ^ (64 * n.used.val) := by
-      rw [show (256 : Nat) = 2 ^ 8 by rfl, ← pow_mul]
-      exact Nat.pow_dvd_pow 2 (by omega)
-    rw [hs2v, ← Nat.mod_mod_of_dvd _ hdvd, ← wordsNat_take_mod, ← lowWords, hN, Nat.mod_eq_of_lt hNk]
-  step as ⟨i, i_post⟩
-  step as ⟨s3, index_mut_back1, s3_post, s3_post1, s3_post2⟩
-  step as ⟨s4, s4_post, s4_post1⟩
-  have hk1024 : k.val ≤ 1024 := by rw [hkv]; unfold octetLen; omega
-  have hs2l' : s2.val.length = k.val := hs2l
-  have hs4 : s4.val = s2.val := by
-    have hr : (Array.repeat 1024#usize 0#u8).val.length = 1024 := by
-      rw [Array.repeat_val, List.length_replicate]; rfl
-    have := take_setSlice! (Array.repeat 1024#usize 0#u8).val s2.val 0 (by omega)
-    rw [List.take_zero, List.nil_append, zero_add] at this
-    rw [s4_post, Array.val_to_slice, s1_post2, List.slice, Nat.sub_zero, List.drop_zero, ← hs2l, this]
-  have hw' : (Slice.len s).val = n.used.val := by rw [Slice.len_val]; exact s_post1
-  have hmv : VG.Spec.Rsa.modulusValid N k.val = true := by
-    simp only [VG.Spec.Rsa.modulusValid, Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq]
-    refine ⟨⟨⟨hodd, Nat.lt_size.mp (by omega)⟩, Nat.size_le.mp (by omega)⟩, ?_⟩
+/-- A big-endian number whose first byte is nonzero has `8k` bits less that
+byte's leading zeros. -/
+theorem beNat_size_head (l : List U8) (hl : 0 < l.length) (h0 : l[0]! ≠ 0#u8) :
+    (core.num.U8.leading_zeros l[0]!).val < 8 ∧
+      (beNat l).size = 8 * l.length - (core.num.U8.leading_zeros l[0]!).val := by
+  generalize hx : l[0]! = x at h0
+  have hx' : x.bv ≠ 0 := by intro h; apply h0; rw [UScalar.eq_equiv]; simp [UScalar.val, h]
+  have hv0 : x.val ≠ 0 := by intro h; apply h0; rw [UScalar.eq_equiv]; simpa using h
+  have hxb : x.val < 2 ^ 8 := by scalar_tac
+  have hlog : Nat.log 2 x.val < 8 := Nat.log_lt_of_lt_pow hv0 hxb
+  have hv : (core.num.U8.leading_zeros x).val = 8 - Nat.log 2 x.val - 1 := by
+    simp only [core.num.U8.leading_zeros, BitVec.leadingZeros, hx', ↓reduceIte]
+    show (BitVec.ofNat 32 _).toNat = _
+    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]; rfl
+  rw [hv]
+  refine ⟨by omega, ?_⟩
+  have hlo := Nat.pow_log_le_self 2 hv0
+  have hhi := Nat.lt_pow_succ_log_self (b := 2) (by norm_num) x.val
+  have hN := beNat_head l hl
+  rw [hx] at hN
+  have ht : beNat l.tail < 256 ^ (l.length - 1) := by
+    have := beNat_lt l.tail; simpa using this
+  have h256 : (256 : Nat) ^ (l.length - 1) = 2 ^ (8 * (l.length - 1)) := by
     rw [show (256 : Nat) = 2 ^ 8 by rfl, ← pow_mul]
-    exact Nat.lt_size.mp (by rw [hkv]; unfold octetLen; omega)
-  have hpc : VG.Spec.Rsa.publicPrecompute (s4.val.map (·.bv)) =
-      some (VG.Spec.Rsa.toWords N n.used.val ++ VG.Spec.Rsa.toWords (2 ^ (128 * n.used.val) % N) n.used.val) := by
-    unfold VG.Spec.Rsa.publicPrecompute
-    have hl : (s2.val.map (·.bv)).length = k.val := by rw [List.length_map]; exact hs2l'
-    have hmw : VG.Spec.Rsa.modulusWords k.val = n.used.val := by unfold VG.Spec.Rsa.modulusWords; omega
-    simp only [vg_os2ip_map_bv, hs4, hs2N, hl, hmv, hmw, ↓reduceIte]
-  have hk' : VG.Spec.Rsa.lenValid s4.length := by
-    unfold VG.Spec.Rsa.lenValid; rw [s4_post1, hkv]; unfold octetLen; omega
-  have hpre : s3.length = VG.Spec.Rsa.precomputedWords s4.length := by
-    unfold VG.Spec.Rsa.precomputedWords VG.Spec.Rsa.modulusWords
-    rw [s3_post1, s4_post1, i_post, hw']; omega
-  step with rsa_vg_precompute_spec vg s3 s4 hk' hpre as ⟨b, s5, hs5l, hW⟩
-  rw [hpc] at hW
-  obtain ⟨rfl, hs5⟩ := hW
-  simp only [↓reduceIte]
-  step as ⟨s6, s6_post, s6_post1⟩
-  -- The words after `N`'s are `R² mod N`'s.
-  have hs6 : s6.val.map (·.bv) = VG.Spec.Rsa.toWords (2 ^ (128 * n.used.val) % N) n.used.val := by
-    have hr : (Array.repeat 256#usize 0#u64).val.length = 256 := by
-      rw [Array.repeat_val, List.length_replicate]; rfl
-    have h5l : s5.val.length = 2 * n.used.val := by
-      have := hs5l; rw [s3_post1, i_post, hw'] at this; exact this
-    have := take_setSlice! (Array.repeat 256#usize 0#u64).val s5.val 0 (by omega)
-    rw [List.take_zero, List.nil_append, zero_add] at this
-    have hv : (index_mut_back1 s5).val.take (2 * n.used.val) = s5.val := by
-      rw [s3_post2, ← h5l, this]
-    have hs6v : s6.val = s5.val.drop n.used.val := by
-      rw [s6_post, Array.val_to_slice, List.slice, i_post, hw', ← hv, List.drop_take]
-    rw [hs6v, List.map_drop, hs5, List.drop_left' (by simp [VG.Spec.Rsa.toWords])]
-  have hs6l : s6.val.length = n.used.val := by
-    have := congrArg List.length hs6; simpa [VG.Spec.Rsa.toWords] using this
-  have hs6N : wordsNat s6.val = 2 ^ (128 * n.used.val) % N := by
-    rw [wordsNat_of_toWords s6.val _ (by rw [hs6, hs6l]), hs6l,
-      Nat.mod_eq_of_lt (lt_trans (Nat.mod_lt _ (by omega)) hNw)]
-  unfold low.posint.PosInt.from_words low.posint.PosInt.zero
-  step*
-  have hlen : (Slice.len s6).val = n.used.val := by rw [Slice.len_val]; exact hs6l
-  refine ⟨_, rfl, by rw [UScalar.eq_equiv, hlen], ?_⟩
-  have hr : (Array.repeat 128#usize 0#u64).val.length = 128 := by
-    rw [Array.repeat_val, List.length_replicate]; rfl
-  have := take_setSlice! (Array.repeat 128#usize 0#u64).val s6.val 0 (by omega)
-  rw [List.take_zero, List.nil_append, zero_add, hs6l] at this
-  rw [lowWords, s_post2, s1_post, this, hs6N]
-  -- END x86_64
+  rw [h256] at hN ht
+  apply le_antisymm
+  · apply Nat.size_le.mpr
+    calc beNat l < (x.val + 1) * 2 ^ (8 * (l.length - 1)) := by rw [hN]; nlinarith
+      _ ≤ 2 ^ (Nat.log 2 x.val + 1) * 2 ^ (8 * (l.length - 1)) := Nat.mul_le_mul_right _ hhi
+      _ = 2 ^ (8 * l.length - (8 - Nat.log 2 x.val - 1)) := by rw [← pow_add]; congr 1; omega
+  · have h2 : 2 ^ (Nat.log 2 x.val + 8 * (l.length - 1)) ≤ beNat l := by
+      calc 2 ^ (Nat.log 2 x.val + 8 * (l.length - 1))
+          = 2 ^ Nat.log 2 x.val * 2 ^ (8 * (l.length - 1)) := by rw [← pow_add]
+        _ ≤ x.val * 2 ^ (8 * (l.length - 1)) := Nat.mul_le_mul_right _ hlo
+        _ ≤ beNat l := by rw [hN]; omega
+    have := Nat.lt_size.mpr h2
+    omega
 
-/-- What `RsaPublicKey::new` accepts: an odd modulus of 1017 to 8192 bits
-and an odd exponent above one and below `2^33`. -/
-def PubKeyOk (n : RsaInt) (e : U64) : Prop :=
-  let N := wordsNat (lowWords n n.used)
-  N % 2 = 1 ∧ 1017 ≤ N.size ∧ N.size ≤ 8192 ∧ e.val % 2 = 1 ∧ e.val ≠ 1 ∧ e.val < 2 ^ 33
+/-- `from_bytes` of a number of `bits ≥ 1` bits uses `⌈bits / 64⌉` words. -/
+theorem used_of_tight (u N : Nat) (hN : 0 < N) (hlt : N < 2 ^ (64 * u))
+    (htight : u = 0 ∨ 2 ^ (64 * (u - 1)) ≤ N) : u = (N.size + 63) / 64 := by
+  have hs1 := Nat.size_le.mpr hlt
+  have hs0 : 0 < N.size := Nat.size_pos.mpr hN
+  rcases htight with h | h
+  · subst h; simp at hlt; omega
+  · have hs2 := Nat.lt_size.mpr h
+    omega
 
-/-- `RsaPublicKey::new` returns a key meeting `PubKeyInv` for the modulus
-and exponent it was given, or refuses them when `PubKeyOk` fails. -/
-theorem rsa_public_key_new_spec (hrun : Runs) (h : low.entry.Entry.assert_held = ok ()) (n : RsaInt) (e : U64)
-    (hk : n.used.val ≤ 128)
-    (htight : n.used.val = 0 ∨ 2 ^ (64 * (n.used.val - 1)) ≤ wordsNat (lowWords n n.used)) :
+/-- `precompute` writes the modulus that big-endian `n` encodes, then
+`R² mod n` for `R = 2^(64w)`, `w = ⌈bits / 64⌉` words each, for an odd
+modulus of 1017 to 8192 bits whose first byte is nonzero: by
+pyca/verified-garbage's routine where `Precompute::check` gives a token,
+and otherwise by `pub_montifier`. -/
+theorem pub_precompute_spec (hrun : Runs) (pre : Slice U64) (n : Slice U8) (bits : Usize)
+    (hn : 0 < n.length) (h0 : n.val[0]! ≠ 0#u8) (hbits : (beNat n.val).size = bits.val)
+    (hodd : beNat n.val % 2 = 1) (hsz1 : 1017 ≤ bits.val) (hsz2 : bits.val ≤ 8192)
+    (hpre : pre.length = 2 * ((bits.val + 63) / 64)) :
+    mid.rsa_pub.RsaPublicKey.precompute pre n bits ⦃ r => r.1 = .Ok () ∧ r.2.length = pre.length ∧
+      wordsNat (r.2.val.take ((bits.val + 63) / 64)) = beNat n.val ∧
+      wordsNat (r.2.val.drop ((bits.val + 63) / 64)) =
+        2 ^ (128 * ((bits.val + 63) / 64)) % beNat n.val ⦄ := by
+  generalize hN : beNat n.val = N at *
+  generalize hw : (bits.val + 63) / 64 = w at *
+  have hNpos : 0 < N := by omega
+  have hNlt : N < 2 ^ 8192 := Nat.size_le.mp (by omega)
+  have hNw : N < 2 ^ (64 * w) := Nat.size_le.mp (by omega)
+  have htopN : 2 ^ (64 * (w - 1)) ≤ N := Nat.lt_size.mp (by omega)
+  have hnl : n.length = n.val.length := rfl
+  have hhead := beNat_ge_of_head n.val (by omega) h0
+  have hnk : N < 256 ^ n.length := by rw [← hN]; exact beNat_lt n.val
+  rw [hN] at hhead
+  -- `k` bytes hold `bits` bits, the first of them nonzero.
+  have hk1 : 8 * (n.length - 1) < bits.val := by
+    rw [← hbits]; apply Nat.lt_size.mpr
+    rw [pow_mul]; exact hhead
+  have hk2 : bits.val ≤ 8 * n.length := by
+    rw [← hbits]; apply Nat.size_le.mpr
+    rw [pow_mul]; exact hnk
+  unfold mid.rsa_pub.RsaPublicKey.precompute
+  step with precompute_check_spec hrun bits as ⟨o⟩
+  split
+  · step as ⟨w', hw'⟩
+    have hw'v : w'.val = w := by rw [hw', Slice.len_val, hpre]; omega
+    step with posint_from_bytes_spec n (by rw [hN]; exact hNlt) as ⟨r, p, hr, hpu, hpz, hpv, hpt⟩
+    subst hr
+    rw [hN] at hpv hpt
+    have hNp : N < 2 ^ (64 * p.used.val) := by
+      have := wordsNat_lt' (lowWords p p.used); rwa [lowWords_length _ hpu, hpv] at this
+    have hpw : p.used.val = w := by
+      rw [used_of_tight p.used.val N hNpos hNp hpt, hbits, hw]
+    simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
+    unfold low.posint.PosInt.as_words low.posint.PosInt.as_words_with_len_of
+    step as ⟨s, back, s_post, s_post1, s_post2⟩
+    step as ⟨s1, s1_post, s1_post1⟩
+    step as ⟨s2, s2_post⟩
+    step as ⟨s3, back1, s3_post, s3_post1, s3_post2⟩
+    step with pub_montifier_spec p (by omega) hpu (by rw [hpv]; exact hodd) (by rw [hpv, hpw]; exact htopN)
+      as ⟨m, hmu, hm⟩
+    step as ⟨s4, s4_post, s4_post1⟩
+    step as ⟨s5, s5_post⟩
+    · rw [s3_post1, s4_post1, Slice.length, s_post2, List.length_setSlice!, hw'v, hpw]
+      rw [Slice.length] at hpre; omega
+    have hs1v : s1.val = lowWords p p.used := by
+      rw [s1_post]; simp [lowWords, List.slice, Array.val_to_slice]
+    have hs4v : s4.val = lowWords m p.used := by
+      rw [s4_post]; simp [lowWords, List.slice, Array.val_to_slice]
+    have hs1l : s1.val.length = w := by rw [hs1v, lowWords_length _ hpu, hpw]
+    have hs4l : s4.val.length = w := by rw [hs4v, lowWords_length _ (by exact hpu), hpw]
+    have hprel : pre.val.length = 2 * w := hpre
+    have hb : (back s2).val = s1.val ++ pre.val.drop w := by
+      rw [s_post2, s2_post]
+      have h1 := take_setSlice_zero pre.val s1.val (by omega)
+      have h2 := drop_setSlice_zero pre.val s1.val (by omega)
+      rw [← List.take_append_drop s1.val.length (pre.val.setSlice! 0 s1.val), h1, h2, hs1l]
+    have hfin : (back1 s5).val = s1.val ++ s4.val := by
+      have := setSlice!_append s1.val (pre.val.drop w) [] s4.val (by simp; omega)
+      rw [List.append_nil, List.append_nil, hs1l] at this
+      rw [s3_post2, s5_post, hb, hw'v, this]
+    refine ⟨?_, ?_, ?_⟩
+    · show (back1 s5).val.length = pre.val.length
+      rw [hfin, List.length_append, hs1l, hs4l, hprel]; ring
+    · rw [hfin, List.take_left' hs1l, hs1v, hpv]
+    · rw [hfin, List.drop_left' hs1l, hs4v, hm, hpv, hpw]
+  · rename_i vg
+    -- portable: cases vg
+    -- BEGIN x86_64
+    have hk : VG.Spec.Rsa.lenValid n.length := by unfold VG.Spec.Rsa.lenValid; omega
+    have hpw : pre.length = VG.Spec.Rsa.precomputedWords n.length := by
+      unfold VG.Spec.Rsa.precomputedWords VG.Spec.Rsa.modulusWords; omega
+    have hmv : VG.Spec.Rsa.modulusValid N n.length = true := by
+      simp only [VG.Spec.Rsa.modulusValid, Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq]
+      exact ⟨⟨⟨hodd, Nat.lt_size.mp (by omega)⟩, hNlt⟩, hhead⟩
+    have hpc : VG.Spec.Rsa.publicPrecompute (n.val.map (·.bv)) =
+        some (VG.Spec.Rsa.toWords N w ++ VG.Spec.Rsa.toWords (2 ^ (128 * w) % N) w) := by
+      unfold VG.Spec.Rsa.publicPrecompute
+      have hl : (n.val.map (·.bv)).length = n.length := by rw [List.length_map]
+      have hmw : VG.Spec.Rsa.modulusWords n.length = w := by unfold VG.Spec.Rsa.modulusWords; omega
+      simp only [vg_os2ip_map_bv, hN, hl, hmv, hmw, ↓reduceIte]
+    step with rsa_vg_precompute_spec vg pre n hk hpw as ⟨b, pre1, hl, hW⟩
+    rw [hpc] at hW
+    obtain ⟨rfl, hv⟩ := hW
+    simp only [↓reduceIte, WP.spec_ok]
+    have hl' : pre1.val.length = 2 * w := by rw [← hpre]; exact hl
+    have htw : (VG.Spec.Rsa.toWords N w).length = w := by simp [VG.Spec.Rsa.toWords]
+    have h1 : (pre1.val.take w).map (·.bv) = VG.Spec.Rsa.toWords N w := by
+      rw [List.map_take, hv, List.take_left' htw]
+    have h2 : (pre1.val.drop w).map (·.bv) = VG.Spec.Rsa.toWords (2 ^ (128 * w) % N) w := by
+      rw [List.map_drop, hv, List.drop_left' htw]
+    have hlt : (pre1.val.take w).length = w := by simp; omega
+    have hld : (pre1.val.drop w).length = w := by simp; omega
+    refine ⟨trivial, hl, ?_, ?_⟩
+    · rw [wordsNat_of_toWords _ _ (by rw [hlt]; exact h1), hlt, Nat.mod_eq_of_lt hNw]
+    · rw [wordsNat_of_toWords _ _ (by rw [hld]; exact h2), hld,
+        Nat.mod_eq_of_lt (lt_trans (Nat.mod_lt _ hNpos) hNw)]
+    -- END x86_64
+
+/-- What RSA key loading accepts, as numbers: an odd modulus of 1017 to
+8192 bits and an odd exponent above one and below `2^33`. -/
+def KeyOk (N E : Nat) : Prop :=
+  N % 2 = 1 ∧ 1017 ≤ N.size ∧ N.size ≤ 8192 ∧ E % 2 = 1 ∧ E ≠ 1 ∧ E < 2 ^ 33
+
+/-- `key` is the RSA public key `(N, E)`: it meets `PubKeyInv`, and its
+modulus fills its `k = ⌈N.size / 64⌉` words. -/
+def KeyLoaded (key : mid.rsa_pub.RsaPublicKey) (N E : Nat) : Prop :=
+  PubKeyInv key ∧ wordsNat (lowWords key.nInt key.nInt.used) = N ∧ key.e.val = E ∧
+    key.nInt.used.val = (N.size + 63) / 64
+
+/-- `RsaPublicKey::new` refuses exactly the big-endian modulus `n` and
+exponent that fail `KeyOk`, and otherwise loads the key they encode. -/
+theorem rsa_public_key_new_spec (hrun : Runs) (h : low.entry.Entry.assert_held = ok ()) (n : Slice U8) (e : U64) :
     mid.rsa_pub.RsaPublicKey.new n e ⦃ r => match r with
-      | .Ok key => key.n = n ∧ key.e = e ∧ PubKeyInv key ∧
-        key.n.used.val = ((wordsNat (lowWords n n.used)).size + 63) / 64
-      | .Err _ => ¬ PubKeyOk n e ⦄ := by
-  unfold mid.rsa_pub.RsaPublicKey.new low.posint.PosInt.is_even
-  simp only [h, bind_ok, lift]
-  step as ⟨w0, hw0⟩
-  generalize hN : wordsNat (lowWords n n.used) = N at htight
-  have hwl : n.words.val.length = 128 := by simp
-  -- The modulus's parity is its low word's.
-  have hpar : 1 ≤ n.used.val → N % 2 = w0.val % 2 := by
-    intro h1
-    rw [← hN, lowWords, hw0, ← getElem!_pos]
-    generalize n.words.val = l at hwl ⊢
-    cases l with
-    | nil => simp at hwl
-    | cons x t =>
-      rw [show n.used.val = (n.used.val - 1) + 1 by omega, List.take_succ_cons, wordsNat_cons]
-      simp only [List.getElem!_cons_zero]
-      omega
-  have hw0and : (w0 &&& 1#u64).val = w0.val % 2 := by
-    rw [UScalar.val_and]; simp [Nat.and_one_is_mod]
-  have hzero : n.used.val = 0 → N = 0 := by
-    intro h0; rw [← hN, lowWords, h0]; simp [wordsNat_nil]
+      | .Ok key => KeyLoaded key (beNat n.val) e.val ∧ key.e = e ∧ KeyOk (beNat n.val) e.val
+      | .Err _ => ¬ KeyOk (beNat n.val) e.val ⦄ := by
+  unfold mid.rsa_pub.RsaPublicKey.new
+  simp only [h, bind_ok]
+  step with trim_leading_zeroes_spec n as ⟨n1, hn1v, hn1l, hn1h⟩
+  rw [← hn1v]
+  generalize hN : beNat n1.val = N
+  have hn1l' : n1.length = n1.val.length := rfl
+  split
+  · rename_i hk0
+    simp only [error.Error.Insts.CoreConvertFromKeyFormatError.from, bind_ok, WP.spec_ok]
+    have : n1.val = [] := by
+      have := congrArg UScalar.val hk0; rw [Slice.len_val] at this; exact List.eq_nil_of_length_eq_zero this
+    rintro ⟨hodd, -⟩
+    rw [← hN, this] at hodd
+    simp [beNat, leNat] at hodd
+  rename_i hk0
+  have hkpos : 0 < n1.length := by
+    have : (Slice.len n1).val ≠ 0 := fun h => hk0 (by rw [UScalar.eq_equiv]; exact h)
+    rw [Slice.len_val] at this; omega
+  have hhead := beNat_ge_of_head n1.val (by omega) (hn1h hkpos)
+  rw [hN] at hhead
+  simp only [mid.rsa_pub.MAX_PUBLIC_MODULUS_BYTES, mid.rsa_pub.MAX_PUBLIC_MODULUS_BITS]
+  step as ⟨i, hi⟩
+  have hi' : i.val = 1024 := by rw [hi]
+  split
+  · rename_i hbig
+    simp only [error.Error.Insts.CoreConvertFromKeyFormatError.from, bind_ok, WP.spec_ok]
+    rintro ⟨-, -, hs, -⟩
+    have hk : 1024 < n1.length := by rw [← Slice.len_val, ← hi']; scalar_tac
+    have : 2 ^ 8192 ≤ N := by
+      calc 2 ^ 8192 = 256 ^ 1024 := by rw [show (256 : Nat) = 2 ^ 8 by rfl, ← pow_mul]
+        _ ≤ 256 ^ (n1.val.length - 1) := Nat.pow_le_pow_right (by norm_num) (by omega)
+        _ ≤ N := hhead
+    have := Nat.lt_size.mpr this
+    omega
+  rename_i hbig
+  have hk1024 : n1.length ≤ 1024 := by
+    have : ¬ (Slice.len n1).val > i.val := fun h => hbig (by scalar_tac)
+    rw [Slice.len_val, hi'] at this; omega
+  obtain ⟨hclz, hsize⟩ := beNat_size_head n1.val (by omega) (hn1h hkpos)
+  rw [hN] at hsize
+  step as ⟨i1, hi1⟩
+  step as ⟨i2, hi2⟩
+  step with lift_spec as ⟨i3, hi3⟩
+  step with lift_spec as ⟨i4, hi4⟩
+  have hi2' : i2 = n1.val[0]! := by rw [hi2, getElem!_pos n1.val 0 (by omega)]
+  have hi4v : i4.val = (core.num.U8.leading_zeros n1.val[0]!).val := by
+    rw [hi4, hi3, hi2']; scalar_tac
+  step as ⟨bits, hbits⟩
+  have hbv : bits.val = N.size := by
+    rw [hbits, hi1, hi4v, hsize, Slice.len_val]
+  step as ⟨i5, hi5⟩
+  step as ⟨i6, hi6⟩
+  step with lift_spec as ⟨i7, hi7⟩
+  have hpar : N % 2 = i7.val := by
+    rw [hi7, UScalar.val_and]
+    simp only [show (1#u8).val = 1 from rfl, Nat.and_one_is_mod]
+    rw [hi6, ← getElem!_pos, hi5, Slice.len_val, ← hN, beNat_mod_two n1.val (by omega)]
   split
   · rename_i heven
     simp only [error.Error.Insts.CoreConvertFromKeyFormatError.from, bind_ok, WP.spec_ok]
-    have : w0.val % 2 = 0 := by
-      have := congrArg UScalar.val (of_decide_eq_true heven); rw [hw0and] at this; simpa using this
     rintro ⟨hodd, -⟩
-    simp only [hN] at hodd
-    rcases Nat.eq_zero_or_pos n.used.val with h0 | h1
-    · rw [hzero h0] at hodd; simp at hodd
-    · rw [hpar h1] at hodd; omega
-  · rename_i hodd
-    step as ⟨ri, hri, hre, hrx⟩
-    step with len_bits_spec n hk as ⟨i, hi⟩
-    rw [hN] at hi
-    simp only [core.ops.range.RangeInclusive.contains, liftFun2, bind_ok, hri, hre, hrx,
-      core.cmp.impls.PartialOrdUsize.le, core.cmp.impls.PartialOrdUsize.lt, mid.rsa_pub.MIN_PUBLIC_MODULUS_BITS,
-      mid.rsa_pub.MAX_PUBLIC_MODULUS_BITS]
-    have e1017 : (1017#usize).val = 1017 := rfl
-    have e8192 : (8192#usize).val = 8192 := rfl
-    simp only [hi, e1017, e8192, Bool.false_eq_true, ↓reduceIte]
-    by_cases hsz : 1017 ≤ N.size ∧ N.size ≤ 8192
-    · simp only [hsz.1, hsz.2, decide_true, ↓reduceIte, bind_ok, core.num.U64.is_multiple_of,
-        UScalar.is_multiple_of]
-      have e2 : (2#u64).val = 2 := rfl
-      rw [e2]
-      by_cases he2 : e.val % 2 = 0
-      · simp only [he2, BEq.rfl, ↓reduceIte, bind_ok, error.Error.Insts.CoreConvertFromKeyFormatError.from,
-          WP.spec_ok]
-        rintro ⟨-, -, -, h, -⟩; omega
-      have : (e.val % 2 == 0) = false := by simpa using he2
-      simp only [this, Bool.false_eq_true, ↓reduceIte]
-      split
-      · rename_i he1
-        simp only [bind_ok, error.Error.Insts.CoreConvertFromKeyFormatError.from, WP.spec_ok]
-        rintro ⟨-, -, -, -, h, -⟩; exact h (by rw [he1]; rfl)
-      rename_i he1
-      have he1' : e.val ≠ 1 := fun h => he1 (by rw [UScalar.eq_equiv]; exact h)
-      have e33 : (mid.rsa_pub.MAX_PUBLIC_EXPONENT_BITS).val = 33 := by simp [mid.rsa_pub.MAX_PUBLIC_EXPONENT_BITS]
-      have h64 : (mid.rsa_pub.MAX_PUBLIC_EXPONENT_BITS).val < 64 := by rw [e33]; norm_num
-      step as ⟨i1, hi1, _⟩
-      rw [e33, Nat.shiftRight_eq_div_pow] at hi1
-      split
-      · rename_i hne
-        simp only [bind_ok, error.Error.Insts.CoreConvertFromKeyFormatError.from, WP.spec_ok]
-        rintro ⟨-, -, -, -, -, h⟩
-        have : i1.val = 0 := by rw [hi1]; exact Nat.div_eq_of_lt h
-        simp only [bne_iff_ne, ne_eq] at hne
-        exact hne (by rw [UScalar.eq_equiv]; exact this)
-      rename_i hne
-      -- The modulus fills its words: at least 1017 bits needs at least 16.
-      have hNlt : N < 2 ^ (64 * n.used.val) := by
-        have := wordsNat_lt' (lowWords n n.used)
-        rwa [lowWords_length n hk, hN] at this
-      have hk16 : 16 ≤ n.used.val := by
-        have := Nat.size_le.mpr hNlt
-        omega
-      have hodd' : N % 2 = 1 := by
-        rw [hpar (by omega)]
-        have h0 : ¬ (w0 &&& 1#u64).val = 0 := by
-          intro h0; apply hodd; simp only [decide_eq_true_eq]; rw [UScalar.eq_equiv]; exact h0
-        rw [hw0and] at h0; omega
-      have htop : 2 ^ (64 * (n.used.val - 1)) ≤ N := by rcases htight with h | h <;> [omega; exact h]
-      step with montifier_of_spec hrun n hk (by rw [hN]; exact hodd') (by rw [hN]; exact hsz.1)
-        (by rw [hN]; exact htop) as ⟨r, m, hrm, hmu, hm⟩
-      subst hrm
-      simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
-      step with mont_neg_inverse_spec n (by omega) hk (by rw [hN]; exact hodd') as ⟨n0, hn0⟩
-      rw [hN] at hn0 hm
-      -- The modulus fills its words: `64(k - 1) < N.size ≤ 64k`.
-      have hs1 := Nat.size_le.mpr hNlt
-      have hs2 := Nat.lt_size.mpr htop
-      refine ⟨?_, by omega⟩
-      unfold PubKeyInv
-      dsimp only
-      rw [hN]
-      exact ⟨by omega, hk, hodd', hn0, hm, by omega, by omega, hsz.1, hsz.2, htop⟩
-    · have : (if decide (1017 ≤ N.size) = true then ok (decide (N.size ≤ 8192)) else ok false) = ok false := by
-        by_cases h1 : 1017 ≤ N.size
-        · simp only [h1, decide_true, ↓reduceIte]; simp only [ok.injEq, decide_eq_false_iff_not]; omega
-        · simp [h1]
-      rw [this]
-      simp only [bind_ok, Bool.false_eq_true, ↓reduceIte, error.Error.Insts.CoreConvertFromKeyFormatError.from,
-        WP.spec_ok]
-      rintro ⟨-, h1, h2, -⟩
-      simp only [hN] at h1 h2
-      exact hsz ⟨h1, h2⟩
-
+    have : i7.val = 0 := by rw [heven]; rfl
+    omega
+  rename_i hodd
+  have hodd' : N % 2 = 1 := by
+    have : i7.val ≠ 0 := fun h => hodd (by rw [UScalar.eq_equiv]; exact h)
+    omega
+  split
+  · rename_i hsmall
+    simp only [error.Error.Insts.CoreConvertFromKeyFormatError.from, bind_ok, WP.spec_ok]
+    rintro ⟨-, h, -⟩
+    have : bits.val < 1017 := by
+      have := hsmall; simp only [mid.rsa_pub.MIN_PUBLIC_MODULUS_BITS] at this; scalar_tac
+    omega
+  rename_i hsmall
+  have hsz1 : 1017 ≤ N.size := by
+    have : ¬ bits.val < 1017 := fun h => hsmall (by simp only [mid.rsa_pub.MIN_PUBLIC_MODULUS_BITS]; scalar_tac)
+    omega
+  have hsz2 : N.size ≤ 8192 := by have := hk1024; omega
+  simp only [core.num.U64.is_multiple_of, UScalar.is_multiple_of, bind_ok]
+  have e2 : (2#u64).val = 2 := rfl
+  rw [e2]
+  by_cases he2 : e.val % 2 = 0
+  · simp only [he2, BEq.rfl, ↓reduceIte, bind_ok, error.Error.Insts.CoreConvertFromKeyFormatError.from,
+      WP.spec_ok]
+    rintro ⟨-, -, -, h, -⟩; omega
+  have : (e.val % 2 == 0) = false := by simpa using he2
+  simp only [this, Bool.false_eq_true, ↓reduceIte]
+  split
+  · rename_i he1
+    simp only [bind_ok, error.Error.Insts.CoreConvertFromKeyFormatError.from, WP.spec_ok]
+    rintro ⟨-, -, -, -, h, -⟩; exact h (by rw [he1]; rfl)
+  rename_i he1
+  have he1' : e.val ≠ 1 := fun h => he1 (by rw [UScalar.eq_equiv]; exact h)
+  have e33 : (mid.rsa_pub.MAX_PUBLIC_EXPONENT_BITS).val = 33 := by simp [mid.rsa_pub.MAX_PUBLIC_EXPONENT_BITS]
+  have h64 : (mid.rsa_pub.MAX_PUBLIC_EXPONENT_BITS).val < 64 := by rw [e33]; norm_num
+  step as ⟨i8, hi8, _⟩
+  rw [e33, Nat.shiftRight_eq_div_pow] at hi8
+  split
+  · rename_i hne
+    simp only [bind_ok, error.Error.Insts.CoreConvertFromKeyFormatError.from, WP.spec_ok]
+    rintro ⟨-, -, -, -, -, h⟩
+    have : i8.val = 0 := by rw [hi8]; exact Nat.div_eq_of_lt h
+    simp only [bne_iff_ne, ne_eq] at hne
+    exact hne (by rw [UScalar.eq_equiv]; exact this)
+  rename_i hne
+  have he33 : e.val < 2 ^ 33 := by
+    have : i8.val = 0 := by
+      simp only [bne_iff_ne, ne_eq, not_not] at hne; rw [hne]; rfl
+    rw [hi8] at this
+    rcases Nat.div_eq_zero_iff.mp this with h | h
+    · exact absurd h (by positivity)
+    · exact h
+  -- The modulus fills `w = ⌈bits / 64⌉` words, its top one nonzero.
+  have hNpos : 0 < N := by omega
+  step with div_ceil_spec bits 64#usize (by decide) as ⟨w, hw⟩
+  have hwv : w.val = (N.size + 63) / 64 := by rw [hw, hbv]; rfl
+  step as ⟨i9, hi9⟩
+  step as ⟨s, back, s_post, s_post1, s_post2⟩
+  step with pub_precompute_spec hrun s n1 bits hkpos (hn1h hkpos) (by rw [hN, hbv]) (by rw [hN]; exact hodd')
+    (by omega) (by omega) (by rw [s_post1, hi9, hw, hbv]; rfl) as ⟨r, s1, hr, hs1l, hs1n, hs1m⟩
+  subst hr
+  simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
+  step*
+  rw [hN] at hs1n hs1m
+  set key : mid.rsa_pub.RsaPublicKey := { pre := back s1, bits := bits, e := e, n0 := i10 } with hkey
+  have hku : key.nInt.used.val = key.wU.val := rfl
+  have hW : key.wU.val = (N.size + 63) / 64 := by
+    rw [wU_val]; show (bits.val + 63) / 64 = _; rw [hbv]
+  have hwk : (bits.val + 63) / 64 = key.wU.val := by rw [hW, hbv]
+  rw [hwk] at hs1n hs1m
+  have hW2 : key.wU.val ≤ 128 := by omega
+  have hs1l' : s1.val.length = 2 * key.wU.val := by
+    have h1 : s1.val.length = s.val.length := hs1l
+    have h2 : s.val.length = i9.val := s_post1
+    rw [h1, h2, hi9, hw, hW]; omega
+  have hpre : key.pre.val = s1.val ++ (List.replicate (256#usize).val 0#u64).drop (2 * key.wU.val) := by
+    show (back s1).val = _
+    rw [s_post2, Array.repeat_val]
+    have h1 := take_setSlice_zero (List.replicate (256#usize).val 0#u64) s1.val (by simp; omega)
+    have h2 := drop_setSlice_zero (List.replicate (256#usize).val 0#u64) s1.val (by simp; omega)
+    rw [← List.take_append_drop s1.val.length ((List.replicate _ 0#u64).setSlice! 0 s1.val), h1, h2, hs1l']
+  have hn : lowWords key.nInt key.nInt.used = s1.val.take key.wU.val := by
+    have := lowWords_blockInt key 0 hW2 (by omega)
+    rw [List.drop_zero, hpre, List.take_append_of_le_length (by omega)] at this
+    exact this
+  have hm : lowWords key.mInt key.nInt.used = s1.val.drop key.wU.val := by
+    have := lowWords_blockInt key key.wU.val hW2 (by omega)
+    rw [hpre, List.drop_append_of_le_length (by omega), List.take_append_of_le_length (by simp; omega),
+      List.take_of_length_le (by simp; omega)] at this
+    exact this
+  have hNv : wordsNat (lowWords key.nInt key.nInt.used) = N := by rw [hn, hs1n]
+  have hMv : wordsNat (lowWords key.mInt key.nInt.used) = 2 ^ (128 * key.nInt.used.val) % N := by
+    rw [hm, hs1m, hku]
+  -- `n0`, from s2n-bignum's negated inverse of the block's first word.
+  have hs2l : s2.length = 1 := by simp [Slice.length, s2_post]
+  have hs4 : s4.val = [i10] := by
+    have hl : s4.val.length = 1 := by simpa [Slice.length, hs2l] using s4_post
+    obtain ⟨x, hx⟩ := List.length_eq_one_iff.mp hl
+    simp [to_slice_mut_back_post, Array.from_slice_val _ _ (show s4.val.length = (1#usize).val by simpa using hl),
+      hx] at i10_post
+    rw [hx, i10_post]
+  have hs3 : wordsNat s3.val = N % 2 ^ 64 := by
+    have h1 : wordsNat (s1.val.take 1) = wordsNat s1.val % 2 ^ 64 := by
+      rw [wordsNat_take_mod]
+    rw [s3_post, Array.val_to_slice, List.slice, Nat.sub_zero, List.drop_zero]
+    show wordsNat (key.pre.val.take 1) = _
+    rw [hpre, List.take_append_of_le_length (by omega), h1, ← hs1n, wordsNat_take_mod,
+      Nat.mod_mod_of_dvd _ (Nat.pow_dvd_pow 2 (by omega))]
+  have hodd3 : wordsNat s3.val % 2 = 1 := by
+    rw [hs3, Nat.mod_mod_of_dvd _ (by norm_num : 2 ∣ 2 ^ 64), hodd']
+  have h := s4_post1 hodd3
+  rw [hs2l, hs4, wordsNat_cons, wordsNat_nil, hs3] at h
+  have hn0 : (N * i10.val + 1) % 2 ^ 64 = 0 := by simpa [Nat.add_mod, Nat.mul_mod] using h
+  refine ⟨⟨?_, hNv, rfl, hW⟩, hodd', hsz1, hsz2, by omega, he1', he33⟩
+  unfold PubKeyInv
+  dsimp only
+  rw [hNv]
+  exact ⟨by omega, by omega, hodd', hn0, hMv, show e.val % 2 = 1 by omega, show 3 ≤ e.val by omega, hsz1, hsz2,
+    Nat.lt_size.mp (by omega), hbv⟩
 
 theorem beNat_take_succ (l : List U8) (i : Nat) (hi : i < l.length) :
     beNat (l.take (i + 1)) = beNat (l.take i) * 256 + l[i]!.val := by
@@ -1392,66 +1502,40 @@ theorem public_exponent_spec (e : Slice U8) :
       (by simp) (by simp) (by simp [beNat, leNat]) as ⟨v, hv⟩
     exact ⟨fun _ => ⟨v, rfl, hv⟩, fun h => by scalar_tac⟩
 
-/-- What RSA key loading accepts, as numbers: an odd modulus of 1017 to
-8192 bits and an odd exponent above one and below `2^33`. -/
-def KeyOk (N E : Nat) : Prop :=
-  N % 2 = 1 ∧ 1017 ≤ N.size ∧ N.size ≤ 8192 ∧ E % 2 = 1 ∧ E ≠ 1 ∧ E < 2 ^ 33
-
-/-- `key` is the RSA public key `(N, E)`: it meets `PubKeyInv`, and its
-modulus fills its `k = ⌈N.size / 64⌉` words. -/
-def KeyLoaded (key : mid.rsa_pub.RsaPublicKey) (N E : Nat) : Prop :=
-  PubKeyInv key ∧ wordsNat (lowWords key.n key.n.used) = N ∧ key.e.val = E ∧
-    key.n.used.val = (N.size + 63) / 64
-
 /-- `VerifyingKey::from_unsigned` loads the key its big-endian modulus and
-exponent encode, or refuses them when `KeyOk` fails or the exponent takes
-more than eight bytes. -/
+exponent encode, whose exponent is below `2^33`, or refuses them when `KeyOk`
+fails or the exponent takes more than eight bytes. -/
 theorem from_unsigned_spec (h : Runs) (hheld : low.entry.Entry.assert_held = ok ()) (n e : Slice U8) :
     high.rsa.VerifyingKey.from_unsigned n e ⦃ r => match r with
-      | .Ok key => KeyLoaded key (beNat n.val) (beNat e.val)
+      | .Ok key => KeyLoaded key (beNat n.val) (beNat e.val) ∧ beNat e.val < 2 ^ 33
       | .Err _ => ¬ (e.length ≤ 8 ∧ KeyOk (beNat n.val) (beNat e.val)) ⦄ := by
   unfold high.rsa.VerifyingKey.from_unsigned
-  by_cases hN : beNat n.val < 2 ^ 8192
-  · step with posint_from_bytes_spec n hN as ⟨r, p, hr, hpu, hpz, hpv, hpt⟩
-    subst hr
-    simp only [core.result.Result.map_err, core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
-    step with public_exponent_spec e as ⟨r2, hr2a, hr2b⟩
-    by_cases he : e.length ≤ 8
-    · obtain ⟨v, rfl, hv⟩ := hr2a he
-      simp only [bind_ok]
-      step with rsa_public_key_new_spec h hheld p v hpu (by rw [hpv]; exact hpt) as ⟨r3, hr3⟩
-      split at hr3
-      · obtain ⟨rfl, rfl, hinv, hused⟩ := hr3
-        simp only [bind_ok, WP.spec_ok]
-        exact ⟨hinv, hpv, hv, by rw [hused, hpv]⟩
-      · simp only [bind_ok, core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
-          core.convert.FromSame.from]
-        simp only [bind_tc_ok, WP.spec_ok]
-        rintro ⟨-, hk⟩
-        apply hr3
-        unfold PubKeyOk
-        rw [hpv, hv]
-        exact hk
-    · obtain ⟨err, rfl⟩ := hr2b (by omega)
-      simp only [bind_ok, core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+  step with public_exponent_spec e as ⟨r2, hr2a, hr2b⟩
+  by_cases he : e.length ≤ 8
+  · obtain ⟨v, rfl, hv⟩ := hr2a he
+    simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
+    step with rsa_public_key_new_spec h hheld n v as ⟨r3, hr3⟩
+    split at hr3
+    · obtain ⟨hk, -, hkok⟩ := hr3
+      simp only [bind_ok, WP.spec_ok]
+      rw [← hv]; exact ⟨hk, hkok.2.2.2.2.2⟩
+    · simp only [bind_ok, core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
         core.convert.FromSame.from]
       simp only [bind_tc_ok, WP.spec_ok]
-      rintro ⟨h8, -⟩; exact he h8
-  · step with posint_from_bytes_long_spec n (by omega) as ⟨r, err, hr⟩
-    subst hr
-    simp [core.result.Result.map_err, core.result.Result.Insts.CoreOpsTry.branch,
-      high.rsa.VerifyingKey.from_unsigned.closure.Insts.CoreOpsFunctionFnOnceTupleErrorKeyFormatError.call_once,
-      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
-      error.Error.Insts.CoreConvertFromKeyFormatError.from, KeyOk]
-    intro _ _ _ hs
-    have := Nat.lt_size.mpr (show 2 ^ 8192 ≤ beNat n.val by omega)
-    omega
+      rintro ⟨-, hk⟩
+      apply hr3
+      rw [hv]; exact hk
+  · obtain ⟨err, rfl⟩ := hr2b (by omega)
+    simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok,
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, core.convert.FromSame.from]
+    simp only [bind_tc_ok, WP.spec_ok]
+    rintro ⟨h8, -⟩; exact he h8
 
 /-- `VerifyingKey::from_components` refuses a leading zero byte in either
 component, and otherwise loads them as `from_unsigned` does. -/
 theorem from_components_spec (h : Runs) (hheld : low.entry.Entry.assert_held = ok ()) (n e : Slice U8) :
     high.rsa.VerifyingKey.from_components n e ⦃ r => match r with
-      | .Ok key => KeyLoaded key (beNat n.val) (beNat e.val)
+      | .Ok key => KeyLoaded key (beNat n.val) (beNat e.val) ∧ beNat e.val < 2 ^ 33
       | .Err _ => ¬ (n.val.head? ≠ some 0#u8 ∧ e.val.head? ≠ some 0#u8 ∧ KeyOk (beNat n.val) (beNat e.val)) ⦄ := by
   unfold high.rsa.VerifyingKey.from_components
   step with new_public_spec h

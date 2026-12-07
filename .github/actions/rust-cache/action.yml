@@ -1,21 +1,15 @@
 name: Rust cache
-description: Restore main's build of this job, keyed by a flake dev shell's toolchain, and save it only from main.
-
-inputs:
-  shell:
-    description: The flake dev shell the job builds in, such as `.#sde`, whose rustc and cargo key the cache.
-    default: "."
+description: Cache Cargo dependency sources using the Nix dev shell's toolchain and save only on main.
 
 runs:
   using: composite
   steps:
-    # A pull request restores the newest cache main saved for the same job,
-    # since GitHub lets a branch read its base's caches, and saves none: the
-    # repository's 10 GB of caches would otherwise fill with pull requests'
-    # and evict main's. The workflow's name joins the job id in the key, so
-    # x86-cpu's `check` never shares check.yml's and pr-check.yml's cache.
+    # Build outputs take several GB per generation and share the repository's
+    # cache quota with proof pass keys. Keep only dependency sources here.
     - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       with:
         key: ${{ github.workflow }}
-        cmd-format: nix develop ${{ inputs.shell }} --command {0}
+        cmd-format: nix develop . --command {0}
+        cache-targets: 'false'
+        cache-bin: 'false'
         save-if: ${{ github.ref == 'refs/heads/main' }}

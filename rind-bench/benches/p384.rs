@@ -278,6 +278,7 @@ fn rind_verify() {
 }
 
 #[cfg(not(target_arch = "xtensa"))]
+// OpenSSL takes only DER signatures, so its verify is timed in the DER rows alone.
 mod p384_ecdsa_verify {
     use swole::bench;
 
@@ -342,6 +343,75 @@ mod p384_ecdsa_verify {
         VerifyingKey::<P384>::from_x962_uncompressed(VERIFY_KEY)
             .unwrap()
             .verify::<Sha384>(&[MESSAGE], SIGNATURE)
+            .unwrap();
+    }
+}
+
+// The same signature as DER, as X.509 and TLS carry it.
+#[cfg(not(target_arch = "xtensa"))]
+mod p384_ecdsa_verify_der {
+    use swole::bench;
+
+    use super::*;
+
+    type RingKey = ring::signature::UnparsedPublicKey<&'static [u8]>;
+
+    fn ring_input() -> (RingKey, Vec<u8>) {
+        let public_key = ring::signature::UnparsedPublicKey::new(
+            &ring::signature::ECDSA_P384_SHA384_ASN1,
+            VERIFY_KEY.as_slice(),
+        );
+        (public_key, common::der_signature(SIGNATURE))
+    }
+
+    #[bench(setup = ring_input)]
+    fn ring((public_key, signature): &(RingKey, Vec<u8>)) {
+        public_key.verify(MESSAGE, signature).unwrap();
+    }
+
+    type AwsKey = aws_lc_rs::signature::UnparsedPublicKey<&'static [u8]>;
+
+    fn aws_input() -> (AwsKey, Vec<u8>) {
+        let public_key = aws_lc_rs::signature::UnparsedPublicKey::new(
+            &aws_lc_rs::signature::ECDSA_P384_SHA384_ASN1,
+            VERIFY_KEY.as_slice(),
+        );
+        (public_key, common::der_signature(SIGNATURE))
+    }
+
+    #[bench(setup = aws_input)]
+    fn aws_lc_rs((public_key, signature): &(AwsKey, Vec<u8>)) {
+        public_key.verify(MESSAGE, signature).unwrap();
+    }
+
+    fn rustcrypto_input() -> (p384::ecdsa::VerifyingKey, Vec<u8>) {
+        (
+            p384::ecdsa::VerifyingKey::from_sec1_bytes(VERIFY_KEY).unwrap(),
+            common::der_signature(SIGNATURE),
+        )
+    }
+
+    #[bench(setup = rustcrypto_input)]
+    fn rustcrypto((verifying_key, signature): &(p384::ecdsa::VerifyingKey, Vec<u8>)) {
+        use p384::ecdsa::{Signature, signature::Verifier};
+
+        verifying_key
+            .verify(MESSAGE, &Signature::from_der(signature).unwrap())
+            .unwrap();
+    }
+
+    fn rind_input() -> Dit<Vec<u8>> {
+        Dit::hold(common::der_signature(SIGNATURE))
+    }
+
+    // Parsing the key each call, as the fixed-length row does.
+    #[bench(setup = rind_input)]
+    fn rind(signature: &Dit<Vec<u8>>) {
+        use rind::ecdsa::{PublicKey, verify};
+
+        PublicKey::new(&verify::P384_SHA384_ASN1, VERIFY_KEY)
+            .unwrap()
+            .verify(MESSAGE, signature)
             .unwrap();
     }
 
@@ -700,6 +770,93 @@ mod p384_ecdh_stored {
 
         let peer = PublicKey::from_bytes(peer_bytes);
         black_box(key.exchange(&peer).unwrap());
+    }
+}
+
+// The key-loading rows' key, rind's test key, as PKCS#8 v1 and as SEC 1's
+// `ECPrivateKey` naming its curve, each holding its public key.
+#[cfg(not(target_arch = "xtensa"))]
+const PKCS8: &[u8] = include_bytes!("../../rind/src/high/ecdsa/secp384r1.pkcs8.der");
+#[cfg(not(target_arch = "xtensa"))]
+const SEC1: &[u8] = include_bytes!("../../rind/src/high/ecdsa/secp384r1.der");
+
+// Loading a stored signing key: parsing the DER, checking the scalar, and
+// deriving the public key to check it against the one the key holds.
+// verified-garbage takes no DER, only a parsed scalar, so it has no row.
+#[cfg(not(target_arch = "xtensa"))]
+mod p384_ecdsa_load_pkcs8 {
+    use swole::bench;
+
+    use super::*;
+
+    #[bench(setup = ring_rng)]
+    fn ring(rng: &ring::rand::SystemRandom) {
+        use ring::signature::{ECDSA_P384_SHA384_FIXED_SIGNING, EcdsaKeyPair};
+        black_box(
+            EcdsaKeyPair::from_pkcs8(&ECDSA_P384_SHA384_FIXED_SIGNING, black_box(PKCS8), rng)
+                .unwrap(),
+        );
+    }
+
+    #[bench]
+    fn aws_lc_rs() {
+        use aws_lc_rs::signature::{ECDSA_P384_SHA384_FIXED_SIGNING, EcdsaKeyPair};
+        black_box(
+            EcdsaKeyPair::from_pkcs8(&ECDSA_P384_SHA384_FIXED_SIGNING, black_box(PKCS8)).unwrap(),
+        );
+    }
+
+    #[bench]
+    fn rustcrypto() {
+        use p384::pkcs8::DecodePrivateKey;
+        black_box(p384::ecdsa::SigningKey::from_pkcs8_der(black_box(PKCS8)).unwrap());
+    }
+
+    #[bench(setup = dit)]
+    fn rind(_dit: &Dit<()>) {
+        use rind::ecdsa::{KeyPair, sign};
+        black_box(KeyPair::from_pkcs8(&sign::P384_SHA384_FIXED, black_box(PKCS8)).unwrap());
+    }
+
+    #[cfg(all(feature = "__bench_openssl", target_family = "unix"))]
+    #[bench(setup = openssl_curve)]
+    fn openssl(curve: &mut ossl_ec::Curve) {
+        black_box(curve.load_pkcs8(black_box(PKCS8)));
+    }
+}
+
+#[cfg(not(target_arch = "xtensa"))]
+mod p384_ecdsa_load_sec1 {
+    use swole::bench;
+
+    use super::*;
+
+    // aws-lc-rs takes SEC 1 as the private key's own DER.
+    #[bench]
+    fn aws_lc_rs() {
+        use aws_lc_rs::signature::{ECDSA_P384_SHA384_FIXED_SIGNING, EcdsaKeyPair};
+        black_box(
+            EcdsaKeyPair::from_private_key_der(&ECDSA_P384_SHA384_FIXED_SIGNING, black_box(SEC1))
+                .unwrap(),
+        );
+    }
+
+    #[bench]
+    fn rustcrypto() {
+        let secret = p384::SecretKey::from_sec1_der(black_box(SEC1)).unwrap();
+        black_box(p384::ecdsa::SigningKey::from(secret));
+    }
+
+    #[bench(setup = dit)]
+    fn rind(_dit: &Dit<()>) {
+        use rind::ecdsa::{KeyPair, sign};
+        black_box(KeyPair::from_sec1(&sign::P384_SHA384_FIXED, black_box(SEC1)).unwrap());
+    }
+
+    #[cfg(all(feature = "__bench_openssl", target_family = "unix"))]
+    #[bench(setup = openssl_curve)]
+    fn openssl(curve: &mut ossl_ec::Curve) {
+        black_box(curve.load_sec1(black_box(SEC1)));
     }
 }
 

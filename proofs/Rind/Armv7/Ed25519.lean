@@ -1,6 +1,8 @@
-import Rind.Armv7.Curve25519
-import Rind.Armv7.Sha512Context
-import Rind.DalekEdwards
+module
+public import Rind.Armv7.Curve25519
+public import Rind.Armv7.Sha512Context
+public import Rind.DalekEdwards
+@[expose] public section
 open Aeneas Aeneas.Std Result rind.spec
 
 /-!
@@ -9,9 +11,9 @@ open Aeneas Aeneas.Std Result rind.spec
 On armv7, rind's Ed25519 is `mid::ed25519`'s portable code over
 curve25519-dalek's point and scalar arithmetic, whose Beneficial AI
 Foundation (BAIF) theorems `Rind.Armv7.Dalek` restates, and SHA-512, which
-`Rind.Armv7.Sha512Context` proves down to aws-lc's NEON routine, whose HOL
-Light proof `Rind.Armv7.Sha512Entry` restates, on CPUs with NEON, as
-`RunsSha512` states. The `ed25519_*` theorems state what the signature API's
+`Rind.Armv7.Sha512Context` proves down to aws-lc's integer and NEON
+routines. `Rind.Armv7.Sha512Entry` restates their HOL Light theorems.
+The `ed25519_*` theorems state what the signature API's
 `ed25519` module returns, in `Rind.Ed25519`'s terms, as x86_64's and
 aarch64's do: `Rind.DalekEdwards` reads BAIF's group of points in those terms.
 Above `mid::ed25519` the code is every target's, so those proofs follow
@@ -789,6 +791,7 @@ theorem mid_sign_spec (hs : RunsSha512) (sk : mid.ed25519.SigningKey) (seed : Li
   case hs => rw [r_post]; exact lt_trans (Nat.mod_lt _ L_pos) L_lt
   case ha => rw [s4_post]; exact Nat.mod_lt _ L_pos
   case hb => rw [r_post]; exact Nat.mod_lt _ L_pos
+  · rw [s9_post1, s10_post]; simp
   have hceyl : cey.val.length = 32 := cey.property
   have ha4l : s5.bytes.val.length = 32 := s5.bytes.property
   have hsig : (index_mut_back1 s11).val = cey.val ++ s5.bytes.val := by
@@ -811,7 +814,7 @@ theorem mid_sign_spec (hs : RunsSha512) (sk : mid.ed25519.SigningKey) (seed : Li
   have hsl : s5.bytes.val = leBytesOf 32 (Array.asNat 8 s5.bytes) := by
     have := leBytesOf_leNat s5.bytes.val
     rw [ha4l] at this
-    exact this.symm
+    simpa only [asNat_eq_leNat] using this.symm
   rw [hsig, hsl, hS, hR]
   simp only [ed25519Sign]
 
@@ -877,7 +880,7 @@ theorem high_generate_spec (h : Runs) (hs : RunsSha512) (r : core.result.Result 
     (out : Slice U8) (hout : out.length = 32)
     (hfill : getrandom.fill (Array.repeat 32#usize 0#u8).to_slice = ok (r, out)) :
     high.ed25519.Ed25519SigningKey.generate ⦃ key =>
-      match r with
+      match (generalizing := false) r with
       | .Ok _ => ∃ k, key = core.result.Result.Ok k ∧ SeedKey k out.val
       | .Err _ => key = core.result.Result.Err error.Error.RngFailed ⦄ := by
   unfold high.ed25519.Ed25519SigningKey.generate mid.rng.SystemRandom.Insts.RindMidRngRandomSource.fill
@@ -900,7 +903,7 @@ theorem ed25519_generate (h : Runs) (hs : RunsSha512) (r : core.result.Result Un
     (out : Slice U8) (hout : out.length = 32)
     (hfill : getrandom.fill (Array.repeat 32#usize 0#u8).to_slice = ok (r, out)) :
     high.signature.ed25519.KeyPair.generate ⦃ kp =>
-      match r with
+      match (generalizing := false) r with
       | .Ok _ => ∃ k, kp = core.result.Result.Ok k ∧ KeyPairOf k out.val
       | .Err _ => kp = core.result.Result.Err error.Error.RngFailed ⦄ := by
   unfold high.signature.ed25519.KeyPair.generate

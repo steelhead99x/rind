@@ -1,6 +1,8 @@
-import Rind.Aarch64.GhashPmull
-import Rind.Aarch64.AesModesLow
-import Rind.GcmSpec
+module
+public import Rind.Aarch64.GhashPmull
+public import Rind.Aarch64.AesModesLow
+public import Rind.GcmSpec
+@[expose] public section
 open Aeneas Aeneas.Std Result rind.vale rind.simd Polynomial
 open core.core_arch.arm_shared.neon.generated core.core_arch.aarch64.neon.generated
 

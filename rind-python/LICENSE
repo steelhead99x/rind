@@ -38,12 +38,22 @@ Graviola <https://github.com/ctz/graviola>
 
 Argon2's reference implementation <https://github.com/P-H-C/phc-winner-argon2>
 
-  What: rind/src/low/x86_64/argon2.rs, a Rust port of its AVX2 BlaMka
+  What: rind/src/low/x86_64/argon2.rs, argon2_avx512.rs, and
+  argon2_ssse3.rs, Rust ports of its AVX2, AVX-512F, and SSSE3 BlaMka
   rounds, blamka-round-opt.h.
   Copyright 2015 Daniel Dinu, Dmitry Khovratovich, Jean-Philippe
   Aumasson, and Samuel Neves
   License: CC0-1.0 OR Apache-2.0, taken under CC0-1.0, so the port
   carries rind's own license.
+
+libsodium <https://github.com/jedisct1/libsodium>
+
+  What: rind/src/low/aarch64/argon2.rs, a Rust port of its NEON Argon2
+  fill, blamka-round-neon.h and argon2-fill-block-neon.c, which port the
+  reference implementation's SSSE3 rounds.
+  Copyright (c) 2013-2026 Frank Denis
+  License: ISC; argon2-fill-block-neon.c is CC0-1.0, as the reference's
+  code is. libsodium has no NOTICE file.
 
 s2n-bignum <https://github.com/awslabs/s2n-bignum>
 
@@ -86,7 +96,9 @@ libcrux <https://github.com/cryspen/libcrux>
 HACL* <https://github.com/hacl-star/hacl-star>, through libcrux
 
   What: rind/src/low/arm/chacha20.rs, the ChaCha20 block function that
-  libcrux-chacha20poly1305 0.0.10 compiles from HACL*'s Hacl_Chacha20.
+  libcrux-chacha20poly1305 0.0.10 compiles from HACL*'s Hacl_Chacha20, and
+  rind/src/low/portable/mac_poly1305.rs, the streaming Poly1305 that
+  libcrux-poly1305 0.0.8 compiles from HACL*'s Hacl_MAC_Poly1305.
   Copyright (c) 2016-2022 INRIA, CMU and Microsoft Corporation
   Copyright (c) 2022-2023 HACL* Contributors
   Copyright 2023 Cryspen Sarl
@@ -108,7 +120,7 @@ aws-lc <https://github.com/aws/aws-lc>, from OpenSSL and BoringSSL
   What: the files under rind/src/low/{arm,aarch64,x86_64}/aws_lc but
   the mlkem_* ones (see mlkem-native), which
   admin/import-aws-lc takes from aws-lc's assembly at commit
-  5ed12cce0fd4453f2f63300d44325ed14f845d6f,
+  d313cb9ce0014174205d54dce2fbd70b694afb8f,
   rind/src/low/arm/poly1305_arm.rs, rind/src/low/x86_64/poly1305_sse2.rs,
   rind/src/low/x86_64/ghash_ssse3_x86_64.rs,
   rind/src/low/x86_64/rsaz.rs, rind/src/low/x86_64/aes_nohw.rs,
@@ -182,13 +194,14 @@ aws-lc <https://github.com/aws/aws-lc>, from OpenSSL and BoringSSL
     Copyright (c) 2014, Google Inc.
     License: ISC.
 
-  - For x86_64, the chacha20_poly1305_open and _seal routines, the
-    poly_hash_ad_internal helper, the tables of chacha20_poly1305_x86_64,
-    and chacha20poly1305/, rind's structured copy of the AVX2 half of its
-    _seal routine with poly_hash_ad_internal inlined, and for aarch64 the
-    table of chacha20_poly1305_armv8 and chacha20poly1305/, rind's
-    structured copy of its chacha20_poly1305_open and _seal routines with
-    poly_hash_ad_internal inlined (ChaCha20-Poly1305), which aws-lc takes
+  - For x86_64, the tables of chacha20_poly1305_x86_64, the Linux text of
+    its chacha20_poly1305_open and _seal routines, which
+    admin/chacha20poly1305-x86/generate reads, its poly_hash_ad_internal
+    helper, and chacha20poly1305/, rind's structured copies of the AVX2 and
+    SSE4.1 halves of those routines with poly_hash_ad_internal inlined, and
+    for aarch64 the table of chacha20_poly1305_armv8 and chacha20poly1305/,
+    rind's structured copy of its chacha20_poly1305_open and _seal routines
+    with poly_hash_ad_internal inlined (ChaCha20-Poly1305), which aws-lc takes
     from BoringSSL. Both are pregenerated from Perl scripts written by
     Vlad Krasnov.
     Copyright (c) 2015, CloudFlare Ltd.
@@ -213,14 +226,14 @@ mlkem-native <https://github.com/pq-code-package/mlkem-native>
   What: rind/src/low/generic/mlkem_poly.rs, which ports mlkem-native's
   portable C polynomial arithmetic (mlkem/poly.c, poly_k.c, compress.c,
   sampling.c, and zetas.inc, as aws-lc vendors them at commit
-  5ed12cce0fd4453f2f63300d44325ed14f845d6f) to Rust; and
+  d313cb9ce0014174205d54dce2fbd70b694afb8f) to Rust; and
   rind/src/low/x86_64/aws_lc/mlkem_*, which admin/import-aws-lc takes from
   mlkem-native's x86_64 AVX2 assembly as aws-lc vendors it at that commit,
   with the tables of its compress_consts.c in
   rind/src/low/x86_64/mlkem_compress.rs; and
   rind/src/low/aarch64/mlkem_native, which admin/import-mlkem-native takes
   from mlkem-native's aarch64 compression assembly and its table at commit
-  58721ebde4b682bb3384ef7d11333e4f0ddb0164.
+  4d69d6b0358e678e3a694ea1bb8404a41770f68e.
   Copyright (c) The mlkem-native project authors
   License: Apache-2.0 OR ISC OR MIT.
 
@@ -228,10 +241,13 @@ BoringSSL <https://boringssl.googlesource.com/boringssl>
 
   What: the files under rind/src/low/{x86_64,arm}/boringssl, which
   admin/import-boringssl takes from BoringSSL at commit
-  8f2554dc344d403fd6d628773d39637c323eb801: for x86_64, AES-GCM on VAES
+  a003590712db258f80de823b660ee788589c98cf: for x86_64, AES-GCM on VAES
   from its pregenerated gen/bcm/aes-gcm-avx2-x86_64 and
   aes-gcm-avx512-x86_64, the AVX-512 one based on aes-gcm-avx10-x86_64.S
-  from Linux; for 32-bit ARM, X25519 on NEON from
+  from Linux, and rind/src/low/x86_64/aes_gcm_vaes/, rind's structured
+  copies of their aes_gcm_enc_update_vaes_avx2, aes_gcm_dec_update_vaes_avx2,
+  aes_gcm_enc_update_vaes_avx512, and aes_gcm_dec_update_vaes_avx512; for
+  32-bit ARM, X25519 on NEON from
   crypto/curve25519/asm/x25519-asm-arm.S, which BoringSSL took from
   crypto_scalarmult/curve25519/neon2/scalarmult.s in SUPERCOP 20141124
   <https://bench.cr.yp.to/supercop.html>, which is public domain.
@@ -259,17 +275,32 @@ curve25519-dalek <https://github.com/dalek-cryptography/curve25519-dalek>
   What: rind/src/low/x86_64/edwards25519_msm_avx2.rs, a port of
   curve25519-dalek 5.0.0's AVX2 backend (its field arithmetic, point
   formulas, and table of the base point's odd multiples), for Ed25519
-  verification, and its constant-time variable-base multiplication for
-  ristretto255 and edwards25519, on x86_64 CPUs with AVX2 but without ADX.
+  verification and constant-time variable-base multiplication for
+  ristretto255 and edwards25519 on x86_64 CPUs with AVX2 but without ADX,
+  and on Zen 3, and for Ed25519 verification on Coffee Lake U0. Builds for
+  armv7 and the portable backend also link curve25519-dalek 5.1 itself,
+  whose license adds the Beneficial AI Foundation's line below.
   Copyright (c) 2016-2021 isis agora lovecruft. All rights reserved.
   Copyright (c) 2016-2021 Henry de Valence. All rights reserved.
+  Copyright (c) 2025-2026 The Beneficial AI Foundation. All rights reserved.
   License: BSD-3-Clause.
+
+ref-impl-simulation <https://github.com/Beneficial-AI-Foundation/ref-impl-simulation>
+
+  What: proofs/Rind/Edwards.lean, the twisted Edwards group law from its
+  shared/dalek/lean/DalekSim/Edwards.lean at commit
+  b02b07f8e613b129a9da18962d6a9c57252a1f09, without its edwards25519
+  section, for the Ed25519 proofs.
+  Copyright (c) 2026 The Beneficial AI Foundation
+  License: MIT.
 
 pyca/verified-garbage <https://github.com/pyca/verified-garbage>
 
-  What: the files under rind/src/low/*/vg, which admin/import-vg
-  takes from the Rust that verified-garbage generates from its Lean
-  sources, at commit 0aa40d6c21fd02943fe5b38a5b69b6213d07764d:
+  What: the files under rind/src/low/*/vg and rind/src/low/x86_64/avx_ifma,
+  which admin/import-vg takes from the Rust that verified-garbage
+  generates from its Lean sources (admin/avx-ifma/generate then
+  re-encodes the four X25519 and Ed25519 files in avx_ifma from AVX-512
+  IFMA to VEX AVX-IFMA), at commit 7768cb5e97290ca61f29e75e8f22f4b267023554:
   ChaCha20-Poly1305 on aarch64 with SVE2 and on x86_64 with AVX-512
   IFMA, and the ChaCha20 and Poly1305 routines it calls; ChaCha20 on x86_64 with AVX2 and with
   AVX-512 VL, and on aarch64 with NEON and with SVE2; X25519 and
@@ -287,26 +318,57 @@ pyca/verified-garbage <https://github.com/pyca/verified-garbage>
   also with AVX-512 IFMA, and on aarch64; P-384's d·G on x86_64 and
   aarch64, and its ECDSA verification on x86_64 with BMI2 and ADX and
   on aarch64; AES-GCM's seal and open on x86_64 with AVX-512, VAES,
-  and VPCLMULQDQ, over the key context its preparation routine makes;
+  and VPCLMULQDQ, over the key context its preparation routine makes,
+  and on aarch64 with the crypto extension, over the key context and
+  powers their routines make; AES-CTR on x86_64 with AVX2 and VAES;
   and the Keccak, hash, arithmetic, field, scalar, AES, GHASH, and
   point routines and tables they call.
   Copyright (c) Individual contributors.
   License: Apache-2.0 OR BSD-3-Clause, which the files keep.
+  At that commit, its x86_64 Keccak-f's rounds follow OpenSSL's
+  keccak1600-x86_64.pl, written by Andy Polyakov for CRYPTOGAMS (see
+  OpenSSL), which its Lean sources note.
 
-  What: the Lean ISA models, the ML-KEM, SHA-3, SHA-512, X25519, Poly1305, and
-  ChaCha20-Poly1305 specs, and the RSA, ChaCha20, Ed25519, P-256, P-384, and
-  PBKDF2 specs and contracts rind's proofs import or restate, with the MD5, SHA-1,
-  SHA-2, and HMAC specs PBKDF2's import, and, for rind's leakage axioms, the
-  ML-KEM and ChaCha20-Poly1305 contracts and the implementation code (Impl/)
-  of the aarch64 SVE2 ChaCha20-Poly1305 and x86_64 ML-KEM-768 routines, with
-  the Impl/ and proof framework (Proof/Framework/) modules it imports,
-  under proofs/verified-garbage/VerifiedGarbage, which admin/import-vg-models
-  copies byte for byte from verified-garbage
-  at the same commit, so they carry no SPDX comment; this entry names
-  their license.
+  What: rind/src/low/x86_64/aes_cbc_vaes.s and its Lean source,
+  proofs/verified-garbage/RindIsa/X86_64/AesCbcVaes.lean, adapted from
+  its x86_64 AES-CBC decryption with AVX2 and VAES,
+  vg_aes_cbc_decrypt_unwiped_vaes, at the same commit, to read the
+  equivalent inverse cipher's key schedule.
+  Copyright (c) Individual contributors.
+  License: Apache-2.0 OR BSD-3-Clause.
+
+  What: the Lean ISA models, printers, and encoders; the specs and
+  contracts rind's proofs import or restate (ML-KEM, ML-DSA, SHA-3,
+  SHA-512, X25519, Ed25519, Poly1305, ChaCha20, ChaCha20-Poly1305, AES,
+  AES-CBC, RSA, PBKDF2 with the MD5, SHA-1, SHA-2, and HMAC specs it
+  imports, and the Weierstrass curves P-192, P-224, P-256, P-384, P-521,
+  secp256k1, and Brainpool P256r1, P320r1, P384r1, and P512r1 with their
+  ECDH, ECDSA, and key specs); and the code under Impl that the
+  cosimulation's and the leakage axioms' programs import (AES-GCM, bignum,
+  call-wipe, ChaCha20, ChaCha20-Poly1305, Poly1305, ECDH, ECDSA, ML-KEM,
+  Montgomery, P-256, RSA, scrub, SHA-3, stack-scratch, Weierstrass, X25519,
+  X25519 and X448's checked exchange (Xdh), Ed25519, and zeroize).
+  admin/import-vg-models copies them byte for byte from verified-garbage
+  at the same commit into
+  proofs/verified-garbage/VerifiedGarbage, but for P-256's CombTable7 and
+  GTable9, which admin/import-vg-models --tables writes, byte for byte as
+  verified-garbage's, from verified-garbage text that script holds. So
+  they carry no SPDX comment; this entry names their license.
   Copyright (c) Individual contributors.
   License: Apache-2.0 OR BSD-3-Clause, taken under Apache-2.0.
   verified-garbage has no NOTICE file.
+
+Beneficial AI Foundation's elliptic-curve
+<https://github.com/Beneficial-AI-Foundation/elliptic-curve>
+
+  What: proofs/elliptic-curve, rind's fork of its Lean library of
+  elliptic curves, which the curve25519-dalek specs in
+  proofs/curve25519-dalek state X25519 and edwards25519 over, at the
+  commit its RIND.md names. Its files carry upstream's own copyright
+  headers but no SPDX comment; this entry names their license. The files
+  RIND.md lists as changed say so in their headers.
+  Copyright (c) 2026 The Beneficial AI Foundation. All rights reserved.
+  License: Apache-2.0. elliptic-curve has no NOTICE file.
 
 libsecp256k1 <https://github.com/bitcoin-core/secp256k1>
 
@@ -327,6 +389,16 @@ SPHINCS+ <https://github.com/sphincs/sphincsplus>
   rind/src/low/x86_64/sha256x8.rs, a port of its sha2-avx2 sha256avx.c.
   License: public domain, or at your option CC0-1.0, 0BSD, or MIT-0. The
   ports are under rind's own license.
+
+XKCP <https://github.com/XKCP/XKCP>
+
+  What: rind/src/low/x86_64/sha3_keccak4x_avx2.rs, a port of the Keccak
+  team's four-way Keccak-f[1600] for AVX2,
+  KeccakP1600times4_PermuteAll_24rounds in KeccakP-1600-times4-SIMD256.c, to
+  Rust intrinsics, again with AVX-512 VL rotations.
+  Copyright (c) The Keccak team (Guido Bertoni, Joan Daemen, Michael
+  Peeters, Gilles Van Assche, and Ronny Van Keer).
+  License: CC0-1.0. The port is under rind's own license.
 
 --
 
@@ -574,6 +646,7 @@ Copyright (c) 2022 Matthias Kannwischer
 Copyright (c) 2023 Amin Abdulrahman, Matthias Kannwischer
 Copyright (c) 2020 Peter Dettman
 Copyright (c) 2013 Pieter Wuille
+Copyright (c) 2026 The Beneficial AI Foundation
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -599,6 +672,7 @@ BSD 3-Clause license
 
 Copyright (c) 2016-2021 isis agora lovecruft. All rights reserved.
 Copyright (c) 2016-2021 Henry de Valence. All rights reserved.
+Copyright (c) 2025-2026 The Beneficial AI Foundation. All rights reserved.
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are

@@ -1,5 +1,7 @@
-import RindIsa.X86_64.PolyHashAd
-import Rind.X86_64.PolyHashAdModel
+module
+public import RindIsa.X86_64.PolyHashAd
+public import Rind.X86_64.PolyHashAdModel
+@[expose] public section
 
 open VG VG.X86_64 Rind.X86_64.PolyHashAd rind.x86_64.asm rind.spec.poly1305
 
@@ -9,7 +11,10 @@ set_option linter.unusedSimpArgs false
 # `poly_hash_ad_internal`'s blocks
 
 Each block of `PolyHashAd.prog` run on rind's x86_64 model: its trace, and
-what it leaves in the registers it changes.
+what it leaves in the registers it changes. `addAt_ok` runs the add of a
+block from any memory operand whose base and index are not `r10`, which the
+add changes before its second load, as seal and open add theirs
+(`Rind.X86_64.ChaCha20Poly1305Poly`).
 -/
 
 namespace rind.x86_64.polyhashad
@@ -134,6 +139,46 @@ theorem load13_ok (s : S) (c : Addr) (hrcx : s.vg.gpr .rcx = c)
   · rfl
   · pha_out
 
+/-- The address 8 bytes past `[x + d]`, as `pha_run` leaves the displacements. -/
+theorem ea8 (x : BitVec 64) (d : Int) :
+    x + BitVec.ofNat 64 ((d + 8) % 18446744073709551616).toNat =
+      x + BitVec.ofNat 64 (d % 18446744073709551616).toNat + 8#64 := by
+  have e : ∀ z : Int, BitVec.ofNat 64 (z % 18446744073709551616).toNat = BitVec.ofInt 64 z := fun z => by
+    rw [ofInt_lit]; rfl
+  rw [e, e, BitVec.ofInt_add, BitVec.add_assoc]
+  rfl
+
+set_option maxHeartbeats 8000000 in
+/-- `addAt o` adds the block at `o`, whose address no register it changes
+enters, and the bit above it to the accumulator. -/
+theorem addAt_ok (s : S) (o : MemOp) (hb : o.base ≠ .r10) (hi : o.index ≠ some .r10)
+    (h0 : InRegions (s.vg.rd ++ s.vg.wr) (s.vg.ea o) 8) (h1 : InRegions (s.vg.rd ++ s.vg.wr) (s.vg.ea o + 8#64) 8) :
+    let w := addT (s.vg.gpr .r10) (s.vg.gpr .r11) (s.vg.gpr .r12) (s.vg.mem.readW (s.vg.ea o) 64)
+      (s.vg.mem.readW (s.vg.ea o + 8#64) 64)
+    ∃ s', execBlock I (addAt o) s = some (s', [.addr (s.vg.ea o), .addr (s.vg.ea o + 8#64)]) ∧
+      s'.vg.gpr .r10 = w.1 ∧ s'.vg.gpr .r11 = w.2.1 ∧ s'.vg.gpr .r12 = w.2.2 ∧
+      s'.vg.mem = s.vg.mem ∧ Frame s s' [.r10, .r11, .r12] := by
+  obtain ⟨b, i, sc, d⟩ := o
+  simp only at hb hi
+  cases i with
+  | none =>
+    simp only [State.ea, ofInt_lit, Int.reducePow] at h0 h1 ⊢
+    apply ex_of_eq
+    · rw [execBlock_acc]
+      pha_run [addAt, ea8, hb]
+      rfl
+    · rfl
+    · pha_out
+  | some i =>
+    have hi' : i ≠ .r10 := fun h => hi (by rw [h])
+    simp only [State.ea, ofInt_lit, Int.reducePow] at h0 h1 ⊢
+    apply ex_of_eq
+    · rw [execBlock_acc]
+      pha_run [addAt, ea8, hb, hi']
+      rfl
+    · rfl
+    · pha_out
+
 /-- `addBlock` adds the block at `c` and the bit above it to the accumulator. -/
 theorem addBlock_ok (s : S) (c : Addr) (hrcx : s.vg.gpr .rcx = c)
     (h0 : InRegions (s.vg.rd ++ s.vg.wr) c 8) (h1 : InRegions (s.vg.rd ++ s.vg.wr) (c + 8#64) 8) :
@@ -142,13 +187,10 @@ theorem addBlock_ok (s : S) (c : Addr) (hrcx : s.vg.gpr .rcx = c)
     ∃ s', execBlock I addBlock s = some (s', [.addr c, .addr (c + 8#64)]) ∧
       s'.vg.gpr .r10 = o.1 ∧ s'.vg.gpr .r11 = o.2.1 ∧ s'.vg.gpr .r12 = o.2.2 ∧
       s'.vg.mem = s.vg.mem ∧ Frame s s' [.r10, .r11, .r12] := by
-  intro o
-  apply ex_of_eq
-  · rw [execBlock_acc]
-    pha_run [addBlock, hrcx]
-    rfl
-  · rfl
-  · pha_out
+  have e : s.vg.ea (m .rcx 0) = c := by simp [State.ea, m, hrcx]
+  have h := addAt_ok s (m .rcx 0) (by decide) (by decide) (e ▸ h0) (e ▸ h1)
+  rw [e] at h
+  exact h
 
 /-- `next` steps `rcx` and `r8` a block on and compares what is left with 16. -/
 theorem next_ok (s : S) :

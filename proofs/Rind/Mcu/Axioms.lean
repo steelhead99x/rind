@@ -1,6 +1,8 @@
-import Rind.Mcu.Sha512
-import Rind.Mcu.HmacApi
-import Rind.Mcu.ChaCha20
+module
+public import Rind.Mcu.Sha512
+public import Rind.Mcu.HmacApi
+public import Rind.Mcu.ChaCha20
+@[expose] public section
 open rind.mcu
 
 /-!

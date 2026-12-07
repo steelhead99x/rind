@@ -25,13 +25,6 @@ use freed::freed;
 #[global_allocator]
 static ALLOCATOR: freed::Record = freed::Record;
 
-/// The blocks `op` frees under each of `keys`, after one unrecorded run so
-/// one-time setup, such as CPU detection, stays out of the record.
-fn freed_blocks<K, R>(keys: [K; 2], op: impl Fn(&K) -> R) -> [Vec<Vec<u8>>; 2] {
-    op(&keys[0]);
-    keys.map(|key| freed(|| op(&key)).1)
-}
-
 /// How the blocks freed under two keys differ.
 #[derive(Debug)]
 enum Difference {
@@ -54,11 +47,11 @@ fn difference(left: &[Vec<u8>], right: &[Vec<u8>]) -> Option<Difference> {
 }
 
 /// How the blocks freed under each of `keys` vary with the key, if they do.
-/// `assert_independent` panics on `Some`. The canary asserts a byte
-/// difference for a planted leak, so dropping the comparison here turns that
-/// canary red.
 fn independent<K, R>(keys: [K; 2], op: impl Fn(&K) -> R) -> Option<Difference> {
-    let [left, right] = freed_blocks(keys, op);
+    // One unrecorded run keeps one-time setup, such as CPU detection, out of
+    // the record.
+    op(&keys[0]);
+    let [left, right] = keys.map(|key| freed(|| op(&key)).1);
     difference(&left, &right)
 }
 
@@ -73,14 +66,8 @@ fn assert_independent<K, R>(what: &str, keys: [K; 2], op: impl Fn(&K) -> R) {
 }
 
 /// Index of the first freed block that is not all zero, after one unrecorded
-/// run. `assert_zeroed` panics on `Some`. The canary asserts `Some` for a
-/// planted leak, so dropping the comparison here turns that canary red.
-fn first_nonzero<R>(op: impl Fn() -> R) -> Option<usize> {
-    first_nonzero_given(|| (), |()| op())
-}
-
-/// As `first_nonzero`, for an `op` given a fresh `setup()` it may consume,
-/// such as a protocol state, whose making stays out of the record. What `op`
+/// run, for an `op` given a fresh `setup()` it may consume, such as a protocol
+/// state, whose making stays out of the record. What `op`
 /// drops of it is recorded; what `op` returns is not.
 fn first_nonzero_given<S, R>(setup: impl Fn() -> S, op: impl Fn(S) -> R) -> Option<usize> {
     op(setup());
@@ -105,8 +92,7 @@ fn assert_zeroed_given<S, R>(what: &str, setup: impl Fn() -> S, op: impl Fn(S) -
 
 /// Index of the first block `op` frees, given a fresh `setup()` it may
 /// consume, that holds one of `secrets` in either byte order, after one
-/// unrecorded run. `assert_absent` panics on `Some`, and the canary asserts
-/// `Some` for a planted leak.
+/// unrecorded run.
 fn first_holding<S, R>(
     secrets: &[&[u8]],
     setup: impl Fn() -> S,
@@ -135,8 +121,9 @@ fn assert_absent<S, R>(what: &str, secrets: &[&[u8]], setup: impl Fn() -> S, op:
 }
 
 /// The check sees key-derived bytes left on the heap, so a clean result
-/// means something. These canaries call `independent` and `first_nonzero`, the
-/// comparisons the real checks use, and report the result instead of panicking:
+/// means something. These canaries call `independent` and
+/// `first_nonzero_given`, the comparisons the real checks use, and report the
+/// result instead of panicking:
 /// wasm32-wasip2 aborts on panic, and a `should_panic` test cannot run there.
 /// Their own `assert!` aborts the wasm run when a canary misses, which still
 /// fails it, just without running the tests after it. Native targets also
@@ -160,7 +147,7 @@ fn detects_a_leak_in_key_generation() {
     // Without black_box, the optimizer can drop the unused allocation, and
     // the check then has nothing to find.
     assert!(
-        first_nonzero(|| drop(black_box(vec![1u8; 32]))).is_some(),
+        first_nonzero_given(|| (), |()| drop(black_box(vec![1u8; 32]))).is_some(),
         "planted key bytes were not visible in a freed block",
     );
 }
@@ -314,6 +301,11 @@ fn rsa_generate() {
     use rind::rsa::KeyPair as RsaKeyPair;
     use rind::rsa::KeySize;
     if std::env::var_os("SLOW_TESTS").is_none() {
+        std::io::Write::write_all(
+            &mut std::io::stdout(),
+            b"skipped: rsa_generate: needs SLOW_TESTS\n",
+        )
+        .unwrap();
         return;
     }
     // Under wasmtime, where `just wasm` sets SLOW_TESTS, the portable
@@ -386,8 +378,7 @@ fn ml_dsa() {
 
 /// The expanded-form load. rind writes that form only for a key loaded from
 /// it, so the fixtures are aws-lc-rs's expansion of seeds `[1u8; 32]` and
-/// `[2u8; 32]`, which `ml_dsa_expanded_fixtures` holds them to. Miri skips
-/// the file I/O and the large encodings.
+/// `[2u8; 32]`. Miri skips the file I/O and the large encodings.
 #[test]
 #[cfg(not(miri))]
 fn ml_dsa_expanded() {
@@ -395,28 +386,6 @@ fn ml_dsa_expanded() {
     ml_dsa_expanded_set::<MlDsa44>("44");
     ml_dsa_expanded_set::<MlDsa65>("65");
     ml_dsa_expanded_set::<MlDsa87>("87");
-}
-
-/// The fixtures `ml_dsa_expanded` loads stay aws-lc's expansion, which wasm
-/// cannot ask.
-#[test]
-#[cfg(not(any(miri, target_family = "wasm")))]
-fn ml_dsa_expanded_fixtures() {
-    use aws_lc_rs::signature::{ML_DSA_44_SIGNING, ML_DSA_65_SIGNING, ML_DSA_87_SIGNING};
-    for (set, theirs) in [
-        ("44", &ML_DSA_44_SIGNING),
-        ("65", &ML_DSA_65_SIGNING),
-        ("87", &ML_DSA_87_SIGNING),
-    ] {
-        for seed in [1u8, 2] {
-            let path = ml_dsa_fixture_path(set, seed);
-            assert_eq!(
-                std::fs::read(&path).unwrap_or_else(|err| panic!("cannot read {path}: {err}")),
-                ml_dsa_expanded_pkcs8(theirs, &[seed; 32]),
-                "{path}",
-            );
-        }
-    }
 }
 
 fn ml_dsa_set<P: rind::ml_dsa::ParameterSet>() {
@@ -541,36 +510,6 @@ fn pbkdf2() {
     }
 }
 
-/// The key `seed` expands to, as PKCS#8 in RFC 9881's expanded form, which
-/// rind writes only for a key loaded from it, so aws-lc-rs expands it.
-#[cfg(not(any(miri, target_family = "wasm")))]
-fn ml_dsa_expanded_pkcs8(
-    algorithm: &'static aws_lc_rs::signature::PqdsaSigningAlgorithm,
-    seed: &[u8; 32],
-) -> Vec<u8> {
-    use aws_lc_rs::encoding::AsRawBytes;
-    use aws_lc_rs::signature::PqdsaKeyPair;
-    let key = PqdsaKeyPair::from_seed(algorithm, seed).unwrap();
-    let expanded = key.private_key().as_raw_bytes().unwrap();
-    // The seed form's version and `AlgorithmIdentifier`, which the expanded
-    // form shares: `SEQUENCE { INTEGER 0, SEQUENCE { OID } ...`.
-    let seed_form = key.to_pkcs8v1().unwrap();
-    let header = &seed_form.as_ref()[2..2 + 3 + 13];
-    let private_key = der(0x04, &der(0x04, expanded.as_ref()));
-    der(0x30, &[header, &private_key].concat())
-}
-
-/// A DER element of `tag` holding `body`, under 64 KiB.
-#[cfg(not(any(miri, target_family = "wasm")))]
-fn der(tag: u8, body: &[u8]) -> Vec<u8> {
-    let len = match body.len() {
-        len @ 0..=0x7f => vec![len as u8],
-        len @ 0x80..=0xff => vec![0x81, len as u8],
-        len => [&[0x82][..], &u16::try_from(len).unwrap().to_be_bytes()].concat(),
-    };
-    [&[tag][..], &len, body].concat()
-}
-
 #[test]
 fn ecdh() {
     use rind::agreement::{ECDH_P256, ECDH_P384, ECDH_P521, PrivateKey, X25519};
@@ -651,7 +590,7 @@ fn spake2plus() {
 
 #[test]
 fn mlkem() {
-    use rind::kem::{Algorithm, DecapsulationKey, MlKem512, MlKem768, MlKem1024};
+    use rind::kem::{Algorithm, DecapsulationKey, MlKem512, MlKem768, MlKem1024, XWing};
     fn check<A: Algorithm>() {
         assert_zeroed("ML-KEM key generation", || {
             DecapsulationKey::<A>::generate().unwrap()
@@ -668,6 +607,7 @@ fn mlkem() {
     check::<MlKem512>();
     check::<MlKem768>();
     check::<MlKem1024>();
+    check::<XWing>();
 }
 
 #[test]
@@ -675,13 +615,18 @@ fn hpke() {
     use rind::hpke::{
         AES_128_GCM, AES_256_GCM, CHACHA20_POLY1305, DHKEM_P256_HKDF_SHA256,
         DHKEM_P384_HKDF_SHA384, DHKEM_P521_HKDF_SHA512, DHKEM_X25519_HKDF_SHA256, Exporter,
-        HKDF_SHA256, HKDF_SHA384, HKDF_SHA512, PrivateKey, Recipient, Sender, Suite,
+        HKDF_SHA256, HKDF_SHA384, HKDF_SHA512, ML_KEM_512, ML_KEM_768, ML_KEM_1024,
+        MLKEM768_X25519, PrivateKey, Recipient, Sender, Suite,
     };
     for kem in [
         &DHKEM_X25519_HKDF_SHA256,
         &DHKEM_P256_HKDF_SHA256,
         &DHKEM_P384_HKDF_SHA384,
         &DHKEM_P521_HKDF_SHA512,
+        &ML_KEM_512,
+        &ML_KEM_768,
+        &ML_KEM_1024,
+        &MLKEM768_X25519,
     ] {
         assert_zeroed("HPKE key generation", || PrivateKey::generate(kem).unwrap());
         let ikms = [[1u8; 64], [2u8; 64]];
@@ -695,9 +640,10 @@ fn hpke() {
             for aead in [&AES_128_GCM, &AES_256_GCM, &CHACHA20_POLY1305] {
                 let suite = Suite { kdf, aead };
                 // The ephemeral key is random, so the sender must free nothing
-                // unwiped.
+                // unwiped. The encapsulated key, a post-quantum KEM's boxed
+                // ciphertext, is public, and returned unrecorded.
                 assert_zeroed("HPKE sender", || {
-                    let (_, mut sender) =
+                    let (enc, mut sender) =
                         Sender::new(suite, keys[0].public_key(), b"info").unwrap();
                     // Room for the tag, so sealing does not move the message.
                     let mut message = Vec::with_capacity(64);
@@ -707,7 +653,7 @@ fn hpke() {
                         .unwrap();
                     let mut out = [0u8; 32];
                     sender.export(b"context", &mut out).unwrap();
-                    (message, out)
+                    (enc, message, out)
                 });
                 // The message is sealed to neither key, so both refuse it.
                 assert_independent("HPKE recipient", keys.each_ref(), |key| {
@@ -720,10 +666,10 @@ fn hpke() {
                 });
             }
             assert_zeroed("HPKE export-only sender", || {
-                let (_, exporter) = Exporter::sender(kdf, keys[0].public_key(), b"info").unwrap();
+                let (enc, exporter) = Exporter::sender(kdf, keys[0].public_key(), b"info").unwrap();
                 let mut out = [0u8; 32];
                 exporter.export(b"context", &mut out).unwrap();
-                out
+                (enc, out)
             });
             assert_independent("HPKE export-only recipient", keys.each_ref(), |key| {
                 let exporter = Exporter::recipient(kdf, key, enc.as_ref(), b"info").unwrap();

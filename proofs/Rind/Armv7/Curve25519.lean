@@ -1,19 +1,35 @@
-import Rind.Armv7.X25519Bytes
-import Rind.Armv7.Dalek
+module
+public import Rind.Armv7.X25519Bytes
+public import Rind.Armv7.Dalek
+import Mathlib.Data.LawfulXor.Basic
+@[expose] public section
 open Aeneas Aeneas.Std Result rind.spec
 
 /-!
 # X25519's dispatch on armv7
 
-`low::arm::curve25519` runs X25519's shared secret on BoringSSL's NEON ladder
-where the CPU has NEON, which no proof covers, and on curve25519-dalek
-otherwise; the public key runs on dalek on every CPU. This states what each
-returns where both run dalek, in the terms `Rind.Armv7.X25519`, x86_64's
-proof with the target renamed, reads them in: `DalekCpu o`, that the NEON
-check returned `o` and that it is `none`, takes the place of x86_64's IFMA
-check, and `cpuX25519 o` is dalek's X25519 as BAIF's theorems, which
-`Rind.Armv7.Dalek` restates, state it. Those theorems therefore hold on a CPU
-without NEON, the public key's included.
+`low::arm::curve25519` runs X25519's shared secret on BoringSSL's NEON ladder,
+`x25519_NEON`, where the CPU has NEON and on curve25519-dalek otherwise, and
+its public key on dalek on every CPU. `proofs/hol-light/armv7/x25519_neon.ml`
+proves the ladder on s2n-bignum's AArch32 model of the bytes rind's build
+emits: it writes HOL Light's `rfcx25519` of the scalar and the point. This
+states what each returns in the terms `Rind.Armv7.X25519`, x86_64's proof
+with the target renamed, reads them in. `NeonCheck o`, that the NEON check
+returned `o`, takes the place of x86_64's IFMA check; the shared secret's
+`cpuX25519 o` is dalek's X25519 as BAIF's theorems, which `Rind.Armv7.Dalek`
+restates, state it for `none` and the ladder's theorem's `rfcx25519` for
+`some _`; and the public key's `cpuX25519Base o` is dalek's on every CPU. So
+those theorems hold on every CPU.
+
+Trusted: `ladder_neon_spec`'s restatement of the ladder's theorem, at rind's
+commit, and that each call meets that theorem's premises, which every call
+safe Rust makes does: the three buffers are 32 bytes each, do not wrap the
+address space, and are clear of the code, the return address is an A32 or
+T32 `bx` target, the AAPCS keeps sp 4-aligned, and the 832 bytes below sp
+that the routine's frame may use neither wrap the address space nor overlap
+the code or the buffers. HOL Light's separate
+`X25519_NEON_SUBROUTINE_SAFE` proves the ladder's secret-independent
+branch and memory-access trace on the AArch32 model.
 -/
 
 namespace rind.armv7
@@ -24,15 +40,32 @@ variable {o : Option low.arm.cpu.HaveNeon}
 def Runs : Prop :=
   (∃ e, low.entry.Entry.new_secret = ok e) ∧ ∃ e, low.entry.Entry.new_public = ok e
 
-/-- The NEON check returned `o`, and the CPU lacks NEON, so X25519 runs
-curve25519-dalek for its shared secret as for its public key. The check reads
-no input. -/
-def DalekCpu (o : Option low.arm.cpu.HaveNeon) : Prop :=
-  low.arm.cpu.HaveNeon.check = ok o ∧ o = none
+/-- The NEON check returned `o`: a token where X25519's shared secret runs
+BoringSSL's NEON ladder, and `none` where it runs curve25519-dalek. The check
+reads no input. -/
+def NeonCheck (o : Option low.arm.cpu.HaveNeon) : Prop :=
+  low.arm.cpu.HaveNeon.check = ok o
 
-/-- RFC 7748's X25519, as the CPUs `DalekCpu` admits compute it: BAIF's spec
-of dalek's. -/
-def cpuX25519 (_ : Option low.arm.cpu.HaveNeon) : Nat → Nat → Nat := dalekX25519
+/-- RFC 7748's X25519 of a scalar and a u-coordinate, as the shared secret's
+code where `NeonCheck o` is proven to compute it: BAIF's spec of dalek's on a
+CPU without NEON, and HOL Light's `rfcx25519`, which the ladder's theorem
+states, on one with it. -/
+def cpuX25519 : Option low.arm.cpu.HaveNeon → Nat → Nat → Nat
+  | none => dalekX25519
+  | some _ => rfcx25519
+
+/-- X25519 of a scalar and the base point, 9, as the public key's code is
+proven to compute it on every CPU: BAIF's spec of dalek's. -/
+def cpuX25519Base (_ : Option low.arm.cpu.HaveNeon) (k : Nat) : Nat := dalekX25519 k 9
+
+/-- `X25519_NEON_SUBROUTINE_CORRECT`: `ladder_neon` passes the routine the
+scalar's and the point's 32 bytes, which it reads as their little-endian
+numbers, and returns the 32 bytes it writes, the little-endian bytes of
+`rfcx25519` of those numbers. -/
+@[step]
+axiom ladder_neon_spec (neon : low.arm.cpu.HaveNeon) (scalar point : Std.Array U8 32#usize) :
+    low.arm.curve25519.ladder_neon neon scalar point ⦃ r =>
+      leNat r.val = rfcx25519 (leNat scalar.val) (leNat point.val) ⦄
 
 @[step]
 theorem new_secret_spec (h : Runs) : low.entry.Entry.new_secret ⦃ _ => True ⦄ := by
@@ -86,32 +119,38 @@ theorem portable_x25519_spec (res scalar point : Std.Array U64 4#usize) :
 
 /-- The base point's multiple, which runs on dalek on every CPU. -/
 @[step]
-theorem curve25519_x25519base_spec (_hi : DalekCpu o) (res scalar : Std.Array U64 4#usize) :
+theorem curve25519_x25519base_spec (_hi : NeonCheck o) (res scalar : Std.Array U64 4#usize) :
     low.portable.curve25519.curve25519_x25519base res scalar ⦃ r =>
-      wordsNat r.val = cpuX25519 o (wordsNat scalar.val) 9 ⦄ := by
+      wordsNat r.val = cpuX25519Base o (wordsNat scalar.val) ⦄ := by
   unfold low.portable.curve25519.curve25519_x25519base
   step as ⟨k, hk⟩
   step as ⟨m, hm⟩
   step as ⟨r, hr⟩
-  rw [hr, cpuX25519, ← hk]
+  rw [hr, cpuX25519Base, ← hk]
   exact dalekX25519_base_eq k m hm
 
-/-- The dispatch runs dalek on a CPU without NEON. -/
+/-- The dispatch runs the NEON ladder on a CPU with NEON, on the 32
+little-endian bytes of the words, and dalek on one without. -/
 @[step]
-theorem curve25519_x25519_spec (hi : DalekCpu o) (res scalar point : Std.Array U64 4#usize) :
+theorem curve25519_x25519_spec (hi : NeonCheck o) (res scalar point : Std.Array U64 4#usize) :
     low.arm.curve25519.curve25519_x25519 res scalar point ⦃ r =>
       wordsNat r.val = cpuX25519 o (wordsNat scalar.val) (wordsNat point.val) ⦄ := by
-  obtain ⟨hc, rfl⟩ := hi
+  unfold NeonCheck at hi
   unfold low.arm.curve25519.curve25519_x25519
-  simp only [hc, bind_ok]
-  exact portable_x25519_spec res scalar point
+  rcases o with _ | neon <;> simp only [hi, bind_ok]
+  · exact portable_x25519_spec res scalar point
+  · step as ⟨k, hk⟩
+    step as ⟨u, hu⟩
+    step as ⟨m, hm⟩
+    step as ⟨r, hr⟩
+    rw [hr, hm, hk, hu, cpuX25519]
 
 /-- The bitwise-or of a difference into an accumulator is zero exactly when
 both are. -/
 theorem or_xor_eq_zero (d a b : U64) : (d ||| (a ^^^ b)) = 0#u64 ↔ d = 0#u64 ∧ a = b := by
   have key : ∀ u v : U64, u = v ↔ u.val = v.val := fun u v => ⟨fun h => h ▸ rfl, UScalar.eq_of_val_eq⟩
   rw [key, key d, key a b, UScalar.val_or, UScalar.val_xor]
-  simp [Nat.or_eq_zero_iff, Nat.xor_eq_zero_iff]
+  simp [Nat.or_eq_zero_iff, xor_eq_zero_iff]
 
 /-- Equal numbers of equally many words are the same words. -/
 theorem wordsNat_inj (x y : List U64) (hl : x.length = y.length) : wordsNat x = wordsNat y ↔ x = y := by
@@ -167,9 +206,9 @@ theorem bignum_eq_loop_spec (x y : Slice U64) (hl : x.length = y.length)
 theorem bignum_eq_spec (x y : Slice U64) (hl : x.length = y.length) :
     low.portable.bignum_eq.bignum_eq x y ⦃ b => b = decide (wordsNat x.val = wordsNat y.val) ⦄ := by
   unfold low.portable.bignum_eq.bignum_eq
-  simp only [lift, bind_ok, core.cmp.impls.OrdUsize.max]
   have hxy : x.len = y.len := UScalar.eq_of_val_eq (by simpa [Slice.len, Slice.length] using hl)
-  simp only [hxy, lt_self_iff_false, ↓reduceIte]
+  have hmax : core.cmp.impls.OrdUsize.max y.len y.len = y.len := UScalar.eq_of_val_eq (by simp)
+  simp only [lift, bind_ok, hxy, hmax]
   step with bignum_eq_loop_spec x y hl { start := 0#usize, «end» := y.len } 0#u64
     (by simpa [Slice.len, Slice.length] using hl.symm) (by simp) (by simp) as ⟨d, hd⟩
   simp only [core.hint.black_box, bind_ok, WP.spec_ok]

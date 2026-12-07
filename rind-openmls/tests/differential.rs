@@ -215,6 +215,19 @@ fn signatures() {
             reference()
                 .verify_signature(scheme, b"data", &compressed, &signature)
                 .unwrap();
+
+            // Neither takes a hybrid point, which aws-lc-rs and rind's own
+            // ECDSA keys do.
+            let hybrid = [&[6 | (y[y.len() - 1] & 1)][..], &rind_public[1..]].concat();
+            assert_eq!(
+                rind().verify_signature(scheme, b"data", &hybrid, &signature),
+                reference().verify_signature(scheme, b"data", &hybrid, &signature),
+            );
+            assert!(
+                rind()
+                    .verify_signature(scheme, b"data", &hybrid, &signature)
+                    .is_err()
+            );
         }
     }
     for scheme in [
@@ -335,6 +348,40 @@ fn hpke() {
                         .hpke_seal(config(), &key.public[1..], b"", b"", b"")
                         .is_err()
                 );
+
+                // RustCrypto takes no hybrid `enc`, so neither does rind-openmls,
+                // though rind's HPKE does.
+                if kem != HpkeKemType::DhKem25519 {
+                    let mut hybrid = sealed.clone();
+                    let enc = hybrid.kem_output.as_slice();
+                    let tag = 0x06 | (enc[enc.len() - 1] & 1);
+                    let mut point = enc.to_vec();
+                    point[0] = tag;
+                    hybrid.kem_output = point.into();
+                    let ours = rind().hpke_open(config(), &hybrid, &key.private, b"info", b"aad");
+                    let theirs =
+                        reference().hpke_open(config(), &hybrid, &key.private, b"info", b"aad");
+                    assert!(theirs.is_err());
+                    assert_eq!(ours, theirs);
+                    let ours = rind().hpke_setup_receiver_and_export(
+                        config(),
+                        hybrid.kem_output.as_slice(),
+                        &key.private,
+                        b"info",
+                        b"context",
+                        40,
+                    );
+                    let theirs = reference().hpke_setup_receiver_and_export(
+                        config(),
+                        hybrid.kem_output.as_slice(),
+                        &key.private,
+                        b"info",
+                        b"context",
+                        40,
+                    );
+                    assert!(theirs.is_err());
+                    assert_eq!(ours.is_err(), theirs.is_err());
+                }
             }
         }
     }

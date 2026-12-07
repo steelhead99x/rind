@@ -1,18 +1,20 @@
-import Rind.X86_64.ShaBlocks
-import Rind.Bytes
+module
+public import Rind.X86_64.ShaBlocks
+public import Rind.Bytes
+import all Aeneas.Std.Scalar.SaturatingOps -- Unfold saturating_add in the length bound.
+@[expose] public section
 open Aeneas Aeneas.Std Result rind.spec
 
 /-!
 # SHA-1 and SHA-256, from their `Hash` impls to the block functions
 
-The hash of a message is FIPS 180-4's, given `Sha1Blocks` or `Sha256Blocks`:
-the contracts of the block functions below rind's padding, which no proof
-covers yet on x86_64.
-`admin/prove` writes the aarch64 proof from this file by renaming the target.
+The hash of a message is FIPS 180-4's under the backend's block contracts.
+`admin/prove` reuses these context and hash proofs for the translated targets.
 -/
 
 namespace rind.x86_64
 
+-- BEGIN sha1
 /-! ## The digest's encoding -/
 
 theorem sha1_out_loop_spec
@@ -58,6 +60,8 @@ theorem sha1_out_loop_spec
       rw [hk4, List.take_of_length_le (by omega), List.take_of_length_le (by omega)] at hr
       simpa [WP.spec_ok] using hr
   · exact ⟨hV, hi, hk, hr⟩
+
+-- END sha1
 
 /-- Rust's padding of `m` after the whole blocks `P`, closed by `bits` as
 `u64::to_be_bytes` writes it, is FIPS 180-4's of `P ++ m`. -/
@@ -307,9 +311,12 @@ theorem sha256_ctx_clone_spec (c : high.hash.Sha256Context) :
     high.hash.Sha256Context.Insts.CoreCloneClone.clone c ⦃ c' => c' = c ⦄ := by
   simp [high.hash.Sha256Context.Insts.CoreCloneClone.clone]
 
+-- BEGIN sha1
 theorem sha1_ctx_clone_spec (c : high.hash.Sha1Context) :
     high.hash.Sha1Context.Insts.CoreCloneClone.clone c ⦃ c' => c' = c ⦄ := by
   simp [high.hash.Sha1Context.Insts.CoreCloneClone.clone]
+
+-- END sha1
 
 theorem sha256_compress_length (H : List (BitVec 32)) (b : List Byte) (h : H.length = 8) :
     (sha256.compress H b).length = 8 := by
@@ -379,6 +386,7 @@ theorem sha256_hashSpec (hb : Sha256Blocks) :
   hash_default := rfl
   cclone := fun p c hc => WP.spec_mono (sha256_ctx_clone_spec c) fun _ h => h ▸ hc
 
+-- BEGIN sha1
 /-! ## SHA-1, as SHA-256 above -/
 
 /-! ## `mid::sha1::Sha1State` -/
@@ -565,5 +573,7 @@ theorem sha1_hashSpec (hb : Sha1Blocks) :
     simp
   hash_default := rfl
   cclone := fun p c hc => WP.spec_mono (sha1_ctx_clone_spec c) fun _ h => h ▸ hc
+
+-- END sha1
 
 end rind.x86_64

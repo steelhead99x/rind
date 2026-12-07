@@ -1,16 +1,17 @@
-import Rind.X86_64.Ed25519
-import Rind.X86_64.Naf
+module
+public import Rind.X86_64.Ed25519
+public import Rind.X86_64.Naf
+@[expose] public section
 open Aeneas Aeneas.Std Result rind.spec rind.edwards
 open rind.x86_64.Naf (nafVal nafDigit nafVal_drop naf_spec nafVal_append)
 
 /-!
 # Ed25519 verification's multi-scalar multiplication on x86_64
 
-`msm_spec` proves that `low::x86_64::adx_mux::edwards25519_msm` writes
-`[base]B + [s₀]P₀ + [s₁]P₁` in projective coordinates, wherever it runs
-`low::generic::edwards25519_msm` over s2n-bignum's point routines: on CPUs
-with BMI2 and ADX, and on those without AVX2. The rest run its AVX2 port,
-which `quest/m4/verified/ed25519-avx2-verify.md` proves.
+`msm_point_spec` proves that `low::generic::edwards25519_msm` writes
+`[base]B + [s₀]P₀ + [s₁]P₁` in projective coordinates, over s2n-bignum's
+point routines, and `sum_spec` that `edwards25519_sum`, which public sums of
+three or more terms run, writes `Σ [sᵢ]Pᵢ` in extended ones.
 
 The multiplication is Straus's method over `low::generic::naf::public_naf`'s
 non-adjacent forms, which `Rind.X86_64.Naf` proves: width-8 forms of `base`'s
@@ -96,24 +97,6 @@ theorem index_mut_to_spec {T : Type} {N : Usize} (a : Std.Array T N) (n : Usize)
   simp only [Array.val_to_slice, Slice.from_val, List.setSlice!]
   simp [ht', hl, Nat.min_eq_left (show n.val ≤ N.val by omega)]
 
-/-- `&mut a[n..]`: the words from `n` on, which write back over `a`'s. -/
-theorem index_mut_from_spec {N : Usize} (a : Std.Array U64 N) (n : Usize) (hn : n.val ≤ N.val) :
-    core.array.Array.index_mut (core.ops.index.IndexMutSlice (core.slice.index.SliceIndexRangeFromUsizeSlice U64)) a
-      { start := n } ⦃ s back =>
-      s.length = N.val - n.val ∧
-        ∀ t : Slice U64, t.length = N.val - n.val → (back t).val = a.val.take n.val ++ t.val ⦄ := by
-  have hl : a.val.length = N.val := a.property
-  unfold core.array.Array.index_mut
-  simp only [core.ops.index.IndexMutSlice, core.slice.index.Slice.index_mut,
-    core.slice.index.SliceIndexRangeFromUsizeSlice, core.slice.index.SliceIndexRangeFromUsizeSlice.index_mut]
-  rw [ite_eq_left (by simp [Slice.length]; omega)]
-  simp only [Std.bind_tc_ok, WP.spec_ok]
-  refine ⟨by simp [Slice.length, Slice.drop], fun t ht => ?_⟩
-  have ht' : t.val.length = N.val - n.val := ht
-  rw [Array.from_slice_val _ _ (by simp [List.length_setSlice!])]
-  simp only [Array.val_to_slice, Slice.from_val, List.setSlice!]
-  simp [ht', hl, show n.val + (N.val - n.val) = N.val by omega]
-
 /-! ## Negation -/
 
 /-- The four 4-word coordinates of 16 words. -/
@@ -191,12 +174,12 @@ theorem neg_spec (point : Std.Array U64 16#usize) (g : EdG) (hg : Rep g point.va
 
 /-! ## Adding a digit's multiple -/
 
-/-- `add_digit` adds `[digit]p`, for `table` the odd multiples of `p` and a
-digit of a form whose digits stay below twice the table's length. -/
+/-- `add_digit` adds `[digit]p`, for a digit of a form whose digits stay below
+twice the table's length and `table` holding the odd multiple of `p` it reads. -/
 @[step]
 theorem add_digit_spec (h : Runs) (acc : Std.Array U64 16#usize) (table : Slice (Std.Array U64 16#usize))
     (digit : I8) (a p : EdG) (ha : Rep a acc.val)
-    (ht : ∀ i < table.length, Rep (p ^ (2 * i + 1)) (table.val[i]!).val)
+    (ht : ∀ i < table.length, 2 * i + 1 = digit.val.natAbs → Rep (p ^ (2 * i + 1)) (table.val[i]!).val)
     (hd : nafDigit (2 * table.length) digit.val) :
     low.generic.edwards25519_msm.add_digit acc table digit ⦃ r => Rep (a * p ^ digit.val) r.val ⦄ := by
   unfold low.generic.edwards25519_msm.add_digit
@@ -218,7 +201,7 @@ theorem add_digit_spec (h : Runs) (acc : Std.Array U64 16#usize) (table : Slice 
       rw [← hi2, core.convert.num.FromUsizeU8.from_val_eq, hi1, hi]
     step as ⟨entry, hentry⟩
     have hrep : Rep (p ^ digit.val.natAbs) entry.val := by
-      have := ht i2.val (by omega)
+      have := ht i2.val (by omega) (by omega)
       rw [show 2 * i2.val + 1 = digit.val.natAbs by omega] at this
       rw [hentry, getElem_eq_getElem! _ _ (by
         rw [hi2v]; have : table.length = table.val.length := rfl; omega)]
@@ -801,25 +784,25 @@ theorem loop_spec (h : Runs) (nafs : Std.Array (Std.Array I8 257#usize) 4#usize)
         step as ⟨i6, hi6⟩
         simp only [Std.Array.make_val, List.getElem_cons_zero] at hi6
         subst i6
-        step with add_digit_spec h e c0 d0 _ gB he hc0' (by rw [hc0l']; exact hdig0) as ⟨acc2, hacc2⟩
+        step with add_digit_spec h e c0 d0 _ gB he (fun i hi _ => hc0' i hi) (by rw [hc0l']; exact hdig0) as ⟨acc2, hacc2⟩
         step with as_chunks_spec 16#usize low.generic.edwards25519_msm.BASE128_ODD_MULTIPLES.to_slice (by simp)
           as ⟨c1, _, hc1l, hc1⟩
         obtain ⟨hc1l', hc1'⟩ := hchunks _ c1 _ hB1 hc1l hc1
         step as ⟨i7, hi7⟩
         simp only [Std.Array.make_val, List.getElem_cons_succ, List.getElem_cons_zero] at hi7
         subst i7
-        step with add_digit_spec h acc2 c1 d1 _ _ hacc2 hc1' (by rw [hc1l']; exact hdig1) as ⟨acc3, hacc3⟩
+        step with add_digit_spec h acc2 c1 d1 _ _ hacc2 (fun i hi _ => hc1' i hi) (by rw [hc1l']; exact hdig1) as ⟨acc3, hacc3⟩
         obtain ⟨ht0l, ht0'⟩ := htab table0 P0 ht0
         obtain ⟨ht1l, ht1'⟩ := htab table1 P1 ht1
         step as ⟨i8, hi8⟩
         simp only [Std.Array.make_val, List.getElem_cons_succ, List.getElem_cons_zero] at hi8
         subst i8
-        step with add_digit_spec h acc3 table0.to_slice d2 _ _ hacc3 ht0' (by rw [ht0l]; exact hdig2)
+        step with add_digit_spec h acc3 table0.to_slice d2 _ _ hacc3 (fun i hi _ => ht0' i hi) (by rw [ht0l]; exact hdig2)
           as ⟨acc4, hacc4⟩
         step as ⟨i9, hi9⟩
         simp only [Std.Array.make_val, List.getElem_cons_succ, List.getElem_cons_zero] at hi9
         subst i9
-        step with add_digit_spec h acc4 table1.to_slice d3 _ _ hacc4 ht1' (by rw [ht1l]; exact hdig3)
+        step with add_digit_spec h acc4 table1.to_slice d3 _ _ hacc4 (fun i hi _ => ht1' i hi) (by rw [ht1l]; exact hdig3)
           as ⟨acc5, hacc5⟩
         refine ⟨by omega, ?_, by omega⟩
         rw [hS]
@@ -883,16 +866,438 @@ theorem msm_generic_spec (h : Runs) (res : Std.Array U64 12#usize) (base : Std.A
   rw [hacc] at hr
   exact hr
 
-/-- Ed25519 verification's multi-scalar multiplication runs rind's Straus loop
-over s2n-bignum's point routines: the CPU has BMI2 and ADX, or lacks AVX2.
-The rest run its AVX2 port, which `quest/m4/verified/ed25519-avx2-verify.md`
-proves. Neither check reads an input. -/
-def MsmS2n : Prop :=
-  ∃ o o1, low.x86_64.cpu.HaveBmi2Adx.check = ok o ∧ low.x86_64.cpu.HaveAvx2.check = ok o1 ∧
-    (o.isSome ∨ o1 = none)
+/-- `low::generic::edwards25519_msm` writes `[base]B + [s₀]P₀ + [s₁]P₁` in
+projective coordinates, for two points of the group in extended ones. -/
+theorem msm_point_spec (h : Runs) (res : Std.Array U64 12#usize) (base : Std.Array U64 4#usize)
+    (scalars : Std.Array (Std.Array U64 4#usize) 2#usize) (points : Std.Array (Std.Array U64 16#usize) 2#usize)
+    (P₀ P₁ : EdPoint) (hP₀ : edOnCurve P₀) (hP₁ : edOnCurve P₁)
+    (h₀ : ExProjective P₀ (points.val[0]!).val) (h₁ : ExProjective P₁ (points.val[1]!).val) :
+    low.generic.edwards25519_msm.edwards25519_msm res base scalars points ⦃ r =>
+      Projective (edMul (edMul (edPow edB (wordsNat base.val)) (edPow P₀ (wordsNat (scalars.val[0]!).val)))
+        (edPow P₁ (wordsNat (scalars.val[1]!).val))) r.val ⦄ := by
+  have hg := msm_generic_spec h res base scalars points ⟨P₀, hP₀⟩ ⟨P₁, hP₁⟩ h₀ h₁
+  simp only [PRep, EdG.mul_val, pow_val'] at hg
+  exact hg
 
-/-- `low::x86_64::adx_mux::edwards25519_msm` writes `[base]B + [s₀]P₀ + [s₁]P₁`
-in projective coordinates, for two points of the group in extended ones. -/
+/-! ## Shared doublings over any number of terms
+
+`low::generic::edwards25519_msm::edwards25519_sum`, which public sums of more
+than two terms run, reads every term's width-5 form in one Straus loop. -/
+
+noncomputable instance : Inhabited EdG := ⟨1⟩
+
+/-- A form and the odd multiples its digits read. -/
+abbrev Term := Std.Array I8 257#usize × Std.Array (Std.Array U64 16#usize) 8#usize
+
+/-- The points beside their terms' digits, as `Naf.prefixes` reads them. -/
+def pairs (gs : List EdG) (ts : List Term) : List (EdG × List I8) :=
+  List.zipWith (fun g t => (g, t.1.val)) gs ts
+
+/-- Each digit is a width-5 digit, and the table holds the odd multiple of `g`
+that a nonzero digit reads. -/
+def TermOk (g : EdG) (t : Term) : Prop :=
+  ∀ j < 257, nafDigit 16 (t.1.val[j]!).val ∧
+    ∀ k < 8, 2 * k + 1 = (t.1.val[j]!).val.natAbs → Rep (g ^ (2 * k + 1)) (t.2.val[k]!).val
+
+/-- The terms' digits in column `i`, each times its point. -/
+noncomputable def column (ps : List (EdG × List I8)) (i : Nat) : EdG :=
+  (ps.map fun (g, ds) => g ^ (ds[i]!).val).prod
+
+/-- A step of a slice's iterator: the element at its index, until the end. -/
+theorem slice_next_spec {T : Type} (it : core.slice.iter.Iter T) :
+    core.slice.iter.IteratorSliceIter.next it ⦃ o it' => it'.slice = it.slice ∧
+      if h : it.i < it.slice.val.length then o = some it.slice.val[it.i] ∧ it'.i = it.i + 1
+      else o = none ∧ it'.i = it.i ⦄ := by
+  unfold core.slice.iter.IteratorSliceIter.next
+  by_cases h : it.i < it.slice.val.length
+  · rw [dite_eq_left (by simpa [Slice.len, Slice.length] using h)]
+    simp only [WP.spec_ok, dite_eq_left h]
+    exact ⟨rfl, rfl, rfl⟩
+  · rw [dite_eq_right (by simpa [Slice.len, Slice.length] using h)]
+    simp only [WP.spec_ok, dite_eq_right h]
+    exact ⟨rfl, rfl, rfl⟩
+
+theorem pairs_take_succ (gs : List EdG) (ts : List Term) (n : Nat) (hg : n < gs.length) (ht : n < ts.length) :
+    pairs (gs.take (n + 1)) (ts.take (n + 1)) = pairs (gs.take n) (ts.take n) ++ [(gs[n], ts[n].1.val)] := by
+  simp only [pairs, List.take_add_one, List.getElem?_eq_getElem hg, List.getElem?_eq_getElem ht,
+    Option.toList_some]
+  rw [List.zipWith_append (by simp; omega)]
+  rfl
+
+theorem pairs_length (gs : List EdG) (ts : List Term) (h : gs.length = ts.length) :
+    (pairs gs ts).length = ts.length := by
+  simp [pairs, h]
+
+theorem pairs_mem {gs : List EdG} {ts : List Term} {p : EdG × List I8} (hp : p ∈ pairs gs ts) :
+    p.2.length = 257 := by
+  obtain ⟨n, hn, rfl⟩ := List.mem_iff_getElem.mp hp
+  simp only [pairs, List.getElem_zipWith]
+  exact (ts[n]'(by simp [pairs] at hn; omega)).1.property
+
+/-- `add_column` adds each term's digit in column `i` times its point. -/
+theorem add_column_loop_spec (h : Runs) (i : Usize) (hi : i.val < 257) (tables : Slice Term) (gs : List EdG)
+    (hgl : gs.length = tables.val.length) (hok : ∀ n < tables.val.length, TermOk gs[n]! tables.val[n]!)
+    (a : EdG) (n : Nat) (hn : n ≤ tables.val.length) (acc : Std.Array U64 16#usize)
+    (ha : Rep (a * column (pairs (gs.take n) (tables.val.take n)) i.val) acc.val) :
+    low.generic.edwards25519_msm.add_column_loop ⟨tables, n⟩ acc i ⦃ r =>
+      Rep (a * column (pairs gs tables.val) i.val) r.val ⦄ := by
+  unfold low.generic.edwards25519_msm.add_column_loop
+  apply loop.spec_decr_nat (fun x => tables.val.length - x.1.i)
+    (fun x => x.1.slice = tables ∧ x.1.i ≤ tables.val.length ∧
+      Rep (a * column (pairs (gs.take x.1.i) (tables.val.take x.1.i)) i.val) x.2.val)
+  · rintro ⟨⟨s, k⟩, acc⟩ ⟨hs, hk, ha⟩
+    simp only at hs hk ha ⊢
+    subst hs
+    unfold low.generic.edwards25519_msm.add_column_loop.body
+    step with slice_next_spec as ⟨o, it1, hsl, ho⟩
+    split_ifs at ho with hlt
+    · obtain ⟨rfl, hi1⟩ := ho
+      simp only
+      have hk' : k < s.val.length := hlt
+      simp only [lift, bind_ok]
+      have hok' := hok k hk'
+      rw [getElem!_pos s.val k hk'] at hok'
+      rcases hpk : s.val[k] with ⟨dg, tb⟩
+      rw [hpk] at hok'
+      have hdl : dg.val.length = 257 := dg.property
+      step as ⟨d, hd'⟩
+      have hd'' : d = dg.val[i.val]! := by rw [hd', getElem!_pos _ _ (by omega)]
+      have htl : tb.to_slice.length = 8 := by simp [Slice.length]
+      step with add_digit_spec h acc tb.to_slice d _ gs[k]! ha
+        (fun m hm hmd => by
+          rw [htl] at hm
+          rw [Array.val_to_slice]
+          exact (hok' i.val hi).2 m hm (by rw [hmd, hd'']))
+        (by rw [htl, hd'']; exact (hok' i.val hi).1)
+        as ⟨r, hr⟩
+      refine ⟨by rw [hsl], by omega, ?_, by omega⟩
+      rw [hi1, pairs_take_succ gs s.val k (by omega) hk', hpk]
+      rw [getElem!_pos gs k (by omega), hd''] at hr
+      simpa [column, mul_assoc] using hr
+    · obtain ⟨rfl, -⟩ := ho
+      simp only [WP.spec_ok]
+      have hk' : k = s.val.length := by omega
+      rw [hk', List.take_of_length_le (by omega), List.take_of_length_le (le_refl _)] at ha
+      exact ha
+  · exact ⟨rfl, hn, ha⟩
+
+@[step]
+theorem add_column_spec (h : Runs) (acc : Std.Array U64 16#usize) (tables : Slice Term) (i : Usize)
+    (hi : i.val < 257) (gs : List EdG) (hgl : gs.length = tables.val.length)
+    (hok : ∀ n < tables.val.length, TermOk gs[n]! tables.val[n]!) (a : EdG) (ha : Rep a acc.val) :
+    low.generic.edwards25519_msm.add_column acc tables i ⦃ r =>
+      Rep (a * column (pairs gs tables.val) i.val) r.val ⦄ := by
+  unfold low.generic.edwards25519_msm.add_column
+  simp only [SharedSlice.Insts.CoreIterTraitsCollectIntoIteratorSharedIter.into_iter, bind_ok]
+  exact add_column_loop_spec h i hi tables gs hgl hok a 0 (by omega) acc
+    (by simpa [column, pairs] using ha)
+
+/-- The identity in extended coordinates. -/
+theorem identity_rep : Rep 1 low.generic.edwards25519_msm.IDENTITY.val := by
+  simp only [low.generic.edwards25519_msm.IDENTITY]
+  simp [Rep, ExProjective, Projective, wordsNat, Nat.ofDigits, edId, Int.ModEq, p25519, EdG.one_val]
+
+theorem sum_columns_loop_spec (h : Runs) (tables : Slice Term) (gs : List EdG)
+    (hgl : gs.length = tables.val.length) (hok : ∀ n < tables.val.length, TermOk gs[n]! tables.val[n]!)
+    (iter : core.iter.adapters.rev.Rev (core.ops.range.Range Usize)) (hs : iter.iter.start.val = 0)
+    (he : iter.iter.end.val ≤ 257) (acc : Std.Array U64 16#usize)
+    (ha : Rep (Naf.prefixes (pairs gs tables.val) iter.iter.end.val) acc.val) :
+    low.generic.edwards25519_msm.sum_columns_loop iter tables acc ⦃ r =>
+      Rep (Naf.prefixes (pairs gs tables.val) 0) r.val ⦄ := by
+  unfold low.generic.edwards25519_msm.sum_columns_loop
+  apply loop.spec_decr_nat (fun x => x.1.iter.end.val)
+    (fun x => x.1.iter.start.val = 0 ∧ x.1.iter.end.val ≤ 257 ∧
+      Rep (Naf.prefixes (pairs gs tables.val) x.1.iter.end.val) x.2.val)
+  · rintro ⟨it, acc⟩ ⟨hs, he, ha⟩
+    simp only at hs he ha ⊢
+    unfold low.generic.edwards25519_msm.sum_columns_loop.body
+    step as ⟨o, it1, hst, ho⟩
+    split_ifs at ho with hlt
+    · obtain ⟨rfl, he1⟩ := ho
+      simp only
+      step as ⟨p, hp⟩
+      step with epdouble_spec h acc p _ (by rw [hp, prep_take]; exact ha.prep) as ⟨d, hd⟩
+      step with add_column_spec h d tables it1.iter.end (by omega) gs hgl hok _ hd as ⟨r, hr⟩
+      refine ⟨by rw [hst]; exact hs, by omega, ?_, by omega⟩
+      have hie : it1.iter.end.val + 1 = it.iter.end.val := he1
+      rw [Naf.prefixes_step _ it1.iter.end.val (fun t ht => by rw [pairs_mem ht]; omega), hie, pow_two]
+      exact hr
+    · obtain rfl := ho
+      simp only [WP.spec_ok]
+      rwa [show it.iter.end.val = 0 by omega] at ha
+  · exact ⟨hs, he, ha⟩
+
+/-- Digits that are zero from `c` up leave the prefixes from `c` at the identity. -/
+theorem prefixes_zero (ps : List (EdG × List I8)) (c : Nat)
+    (hz : ∀ p ∈ ps, ∀ j, c ≤ j → (p.2[j]!).val = 0) : Naf.prefixes ps c = 1 := by
+  simp only [Naf.prefixes]
+  apply List.prod_eq_one
+  intro x hx
+  obtain ⟨⟨g, ds⟩, hp, rfl⟩ := List.mem_map.mp hx
+  simp only
+  rw [nafVal_eq_zero _ (fun d hd => by
+    obtain ⟨m, hm, rfl⟩ := List.mem_iff_getElem.mp hd
+    rw [List.getElem_drop, ← getElem!_pos _ _ (by simp at hm; omega)]
+    exact hz _ hp _ (by omega)), zpow_zero]
+
+@[step]
+theorem sum_columns_spec (h : Runs) (tables : Slice Term) (columns : Usize) (hc : columns.val ≤ 257)
+    (gs : List EdG) (hgl : gs.length = tables.val.length)
+    (hok : ∀ n < tables.val.length, TermOk gs[n]! tables.val[n]!)
+    (hz : ∀ n < tables.val.length, ∀ j, columns.val ≤ j → ((tables.val[n]!).1.val[j]!).val = 0) :
+    low.generic.edwards25519_msm.sum_columns tables columns ⦃ r =>
+      Rep (Naf.prefixes (pairs gs tables.val) 0) r.val ⦄ := by
+  unfold low.generic.edwards25519_msm.sum_columns
+  step as ⟨iter, hiter⟩
+  apply sum_columns_loop_spec h tables gs hgl hok iter (by simp [hiter]) (by simp [hiter]; omega)
+  rw [show iter.iter.end.val = columns.val by simp [hiter], prefixes_zero]
+  · exact identity_rep
+  · intro p hp j hj
+    obtain ⟨n, hn, rfl⟩ := List.mem_iff_getElem.mp hp
+    simp only [pairs, List.getElem_zipWith]
+    have hn' : n < tables.val.length := by simp [pairs] at hn; omega
+    rw [← getElem!_pos tables.val n hn']
+    exact hz n hn' j hj
+
+/-- `form_top` is one past the highest nonzero digit, or 0. -/
+theorem form_top_loop_spec (digits : Std.Array I8 257#usize)
+    (iter : core.iter.adapters.rev.Rev (core.ops.range.Range Usize)) (hs : iter.iter.start.val = 0)
+    (he : iter.iter.end.val ≤ 257)
+    (hz : ∀ j, iter.iter.end.val ≤ j → j < 257 → (digits.val[j]!).val = 0) :
+    low.generic.edwards25519_msm.form_top_loop iter digits ⦃ t =>
+      t.val ≤ 257 ∧ ∀ j, t.val ≤ j → j < 257 → (digits.val[j]!).val = 0 ⦄ := by
+  unfold low.generic.edwards25519_msm.form_top_loop
+  apply loop.spec_decr_nat (fun x => x.iter.end.val)
+    (fun x => x.iter.start.val = 0 ∧ x.iter.end.val ≤ 257 ∧
+      ∀ j, x.iter.end.val ≤ j → j < 257 → (digits.val[j]!).val = 0)
+  · rintro it ⟨hs, he, hz⟩
+    unfold low.generic.edwards25519_msm.form_top_loop.body
+    have hdl : digits.val.length = 257 := digits.property
+    step as ⟨o, it1, hst, ho⟩
+    split_ifs at ho with hlt
+    · obtain ⟨rfl, he1⟩ := ho
+      simp only
+      step as ⟨d, hd⟩
+      have hd' : d = digits.val[it1.iter.end.val]! := by rw [hd, getElem!_pos _ _ (by omega)]
+      split
+      · step as ⟨t, ht⟩
+        refine ⟨by omega, fun j hj hj' => hz j (by omega) hj'⟩
+      · rename_i hne
+        simp only [WP.spec_ok]
+        refine ⟨by rw [hst]; exact hs, by omega, ?_, by omega⟩
+        intro j hj hj'
+        rcases Nat.lt_or_ge it1.iter.end.val j with hlt' | hle'
+        · exact hz j (by omega) hj'
+        · obtain rfl : j = it1.iter.end.val := by omega
+          rw [← hd']
+          simpa using hne
+    · obtain rfl := ho
+      simp only [WP.spec_ok]
+      exact ⟨by simp, fun j _ hj => hz j (by omega) hj⟩
+  · exact ⟨hs, he, hz⟩
+
+@[step]
+theorem form_top_spec (digits : Std.Array I8 257#usize) :
+    low.generic.edwards25519_msm.form_top digits ⦃ t =>
+      t.val ≤ 257 ∧ ∀ j, t.val ≤ j → j < 257 → (digits.val[j]!).val = 0 ⦄ := by
+  unfold low.generic.edwards25519_msm.form_top
+  step as ⟨iter, hiter⟩
+  exact form_top_loop_spec digits iter (by simp [hiter]) (by simp [hiter])
+    (fun j hj hj' => absurd hj' (by simp [hiter] at hj; omega))
+
+@[step]
+theorem wider_spec (a b : Usize) :
+    low.generic.edwards25519_msm.wider a b ⦃ r => r.val = max a.val b.val ⦄ := by
+  unfold low.generic.edwards25519_msm.wider
+  split <;> simp only [WP.spec_ok] <;> scalar_tac
+
+/-- `term_table` holds each odd multiple of `g` that the form's digits read. -/
+@[step]
+theorem term_table_spec (h : Runs) (point : Std.Array U64 16#usize) (digits : Std.Array I8 257#usize)
+    (top : Usize) (g : EdG) (hg : Rep g point.val)
+    (hz : ∀ j, top.val ≤ j → j < 257 → (digits.val[j]!).val = 0) :
+    low.generic.edwards25519_msm.term_table point digits top ⦃ t =>
+      ∀ j < 257, ∀ k < 8, 2 * k + 1 = (digits.val[j]!).val.natAbs → Rep (g ^ (2 * k + 1)) (t.val[k]!).val ⦄ := by
+  unfold low.generic.edwards25519_msm.term_table
+  have hdl : digits.val.length = 257 := digits.property
+  have hodd : low.generic.edwards25519_msm.odd_multiples point ⦃ t =>
+      ∀ j < 257, ∀ k < 8, 2 * k + 1 = (digits.val[j]!).val.natAbs → Rep (g ^ (2 * k + 1)) (t.val[k]!).val ⦄ :=
+    WP.spec_mono (odd_multiples_spec h point g hg) (fun t ht _ _ k hk _ => ht k hk)
+  split
+  · rename_i htop
+    step as ⟨d0, hd0⟩
+    split
+    · rename_i hone
+      simp only [WP.spec_ok]
+      intro j hj k hk hkd
+      have hj0 : j = 0 := by
+        by_contra hj0
+        have := hz j (by simp [htop]; omega) hj
+        omega
+      subst hj0
+      have : (digits.val[0]!).val = 1 := by rw [getElem!_pos digits.val 0 (by omega), ← hd0, hone]; rfl
+      have hk0 : k = 0 := by omega
+      subst hk0
+      simpa [Std.Array.repeat] using hg
+    · exact hodd
+  · exact hodd
+
+/-- The points of the terms read so far, each to its scalar. -/
+noncomputable def inputs (Ps : List EdG) (ts : List (Std.Array U64 16#usize × Std.Array U64 4#usize)) : EdG :=
+  (List.zipWith (fun P (t : Std.Array U64 16#usize × Std.Array U64 4#usize) => P ^ wordsNat t.2.val) Ps ts).prod
+
+theorem inputs_take_succ (Ps : List EdG) (ts : List (Std.Array U64 16#usize × Std.Array U64 4#usize)) (n : Nat)
+    (hP : n < Ps.length) (ht : n < ts.length) :
+    inputs (Ps.take (n + 1)) (ts.take (n + 1)) = inputs (Ps.take n) (ts.take n) * Ps[n] ^ wordsNat ts[n].2.val := by
+  simp only [inputs, List.take_add_one, List.getElem?_eq_getElem hP, List.getElem?_eq_getElem ht, Option.toList_some]
+  rw [List.zipWith_append (by simp; omega)]
+  simp
+
+theorem prefixes_pairs_append (gs : List EdG) (ts : List Term) (g : EdG) (t : Term) (hl : gs.length = ts.length) :
+    Naf.prefixes (pairs (gs ++ [g]) (ts ++ [t])) 0 = Naf.prefixes (pairs gs ts) 0 * g ^ nafVal t.1.val := by
+  simp only [Naf.prefixes, pairs]
+  rw [List.zipWith_append hl]
+  simp
+
+theorem getElem!_append_lt {α : Type _} [Inhabited α] (l1 l2 : List α) (i : Nat) (h : i < l1.length) :
+    (l1 ++ l2)[i]! = l1[i]! := by
+  simp [List.getElem!_eq_getElem?_getD, List.getElem?_append_left h]
+
+theorem getElem!_append_length {α : Type _} [Inhabited α] (l1 : List α) (x : α) :
+    (l1 ++ [x])[l1.length]! = x := by
+  rw [getElem!_pos _ _ (by simp)]; simp
+
+/-- What the term loop keeps: the terms with a nonzero scalar, each with its
+point, sum to the terms read so far, and no digit reaches `columns`. -/
+def SumInv (Ps : List EdG) (terms : List (Std.Array U64 16#usize × Std.Array U64 4#usize)) (n : Nat)
+    (columns : Usize) (tables : List Term) : Prop :=
+  columns.val ≤ 257 ∧ tables.length ≤ n ∧
+    ∃ gs : List EdG, gs.length = tables.length ∧ (∀ m < tables.length, TermOk gs[m]! tables[m]!) ∧
+      (∀ m < tables.length, ∀ j, columns.val ≤ j → ((tables[m]!).1.val[j]!).val = 0) ∧
+      Naf.prefixes (pairs gs tables) 0 = inputs (Ps.take n) (terms.take n)
+
+theorem sum_loop_spec (h : Runs) (terms : Slice (Std.Array U64 16#usize × Std.Array U64 4#usize))
+    (Ps : List EdG) (hl : Ps.length = terms.val.length)
+    (hP : ∀ n < terms.val.length, Rep Ps[n]! (terms.val[n]!).1.val)
+    (n : Nat) (hn : n ≤ terms.val.length) (columns : Usize) (tables : alloc.vec.Vec Term)
+    (hinv : SumInv Ps terms.val n columns tables.val) :
+    low.generic.edwards25519_msm.edwards25519_sum_loop ⟨terms, n⟩ columns tables ⦃ c ts =>
+      SumInv Ps terms.val terms.val.length c ts.val ⦄ := by
+  unfold low.generic.edwards25519_msm.edwards25519_sum_loop
+  apply loop.spec_decr_nat (fun x => terms.val.length - x.1.i)
+    (fun x => x.1.slice = terms ∧ x.1.i ≤ terms.val.length ∧ SumInv Ps terms.val x.1.i x.2.1 x.2.2.val)
+  · rintro ⟨⟨s, k⟩, c, tb⟩ ⟨hs, hk, hinv⟩
+    simp only at hs hk hinv ⊢
+    subst hs
+    unfold low.generic.edwards25519_msm.edwards25519_sum_loop.body
+    step with slice_next_spec as ⟨o, it1, hsl, ho⟩
+    split_ifs at ho with hlt
+    · obtain ⟨rfl, hi1⟩ := ho
+      simp only
+      have hk' : k < s.val.length := hlt
+      have hPk := hP k hk'
+      rw [getElem!_pos s.val k hk'] at hPk
+      rcases hpk : s.val[k] with ⟨pt, sc⟩
+      rw [hpk] at hPk
+      obtain ⟨hc, htl, gs, hgl, hok, hzc, hsum⟩ := hinv
+      step with scalar_naf_spec sc (Std.Array.repeat 257#usize 0#i8)
+        (fun x hx => by rw [Std.Array.repeat_val, List.mem_replicate] at hx; rw [hx.2]; rfl) as
+        ⟨dg, hdd, hdv⟩
+      step as ⟨top, htop, hz⟩
+      step as ⟨c1, hc1⟩
+      have hstep : inputs (Ps.take (k + 1)) (s.val.take (k + 1)) =
+          inputs (Ps.take k) (s.val.take k) * Ps[k]! ^ nafVal dg.val := by
+        rw [inputs_take_succ Ps s.val k (by omega) hk', hpk, getElem!_pos Ps k (by omega)]
+        simp [hdv]
+      split
+      · rename_i hne
+        have hne' : top.val ≠ 0 := by simpa using hne
+        step with term_table_spec h pt dg top Ps[k]! hPk hz as ⟨tab, htab⟩
+        have hlen : tb.val.length < Usize.max := by
+          have : s.val.length ≤ Usize.max := s.property
+          omega
+        step as ⟨tb1, htb1⟩
+        refine ⟨by rw [hsl], by omega, ⟨by omega, by rw [htb1]; simp; omega, gs ++ [Ps[k]!], ?_, ?_, ?_, ?_⟩, by omega⟩
+        · rw [htb1]; simp [hgl]
+        · intro m hm
+          rw [htb1] at hm ⊢
+          simp only [List.length_append, List.length_singleton] at hm
+          rcases Nat.lt_or_ge m tb.val.length with hm' | hm'
+          · rw [getElem!_append_lt _ _ _ (by omega), getElem!_append_lt _ _ _ hm']
+            exact hok m hm'
+          · obtain rfl : m = tb.val.length := by omega
+            rw [← hgl, getElem!_append_length, hgl, getElem!_append_length]
+            exact fun j hj => ⟨hdd j, htab j hj⟩
+        · intro m hm j hj
+          rw [htb1] at hm ⊢
+          simp only [List.length_append, List.length_singleton] at hm
+          rcases Nat.lt_or_ge m tb.val.length with hm' | hm'
+          · rw [getElem!_append_lt _ _ _ hm']
+            exact hzc m hm' j (by omega)
+          · obtain rfl : m = tb.val.length := by omega
+            rw [getElem!_append_length]
+            by_cases hj257 : j < 257
+            · exact hz j (by omega) hj257
+            · have hdl : dg.val.length = 257 := dg.property
+              show (dg.val[j]!).val = 0
+              rw [getElem!_neg _ _ (by omega)]; rfl
+        · rw [hi1, htb1, prefixes_pairs_append gs tb.val _ _ hgl, hsum, hstep]
+      · rename_i hz0
+        have ht0 : top.val = 0 := by simpa using hz0
+        simp only [WP.spec_ok]
+        refine ⟨by rw [hsl], by omega, ⟨by omega, by omega, gs, hgl, hok, ?_, ?_⟩, by omega⟩
+        · intro m hm j hj
+          exact hzc m hm j (by omega)
+        · have hdl : dg.val.length = 257 := dg.property
+          have h0 : nafVal dg.val = 0 := by
+            apply nafVal_eq_zero
+            intro x hx
+            obtain ⟨m, hm, rfl⟩ := List.mem_iff_getElem.mp hx
+            rw [getElem_eq_getElem! _ _ hm]
+            exact hz m (by omega) (by omega)
+          rw [hi1, hstep, h0, zpow_zero, mul_one, hsum]
+    · obtain ⟨rfl, -⟩ := ho
+      simp only [WP.spec_ok]
+      have hk' : k = s.val.length := by omega
+      rw [← hk']
+      exact hinv
+  · exact ⟨rfl, hn, hinv⟩
+
+/-- `edwards25519_sum` writes each point times its scalar, summed, in extended
+coordinates, for points of the group. -/
+theorem sum_spec (h : Runs) (terms : Slice (Std.Array U64 16#usize × Std.Array U64 4#usize))
+    (Ps : List EdG) (hl : Ps.length = terms.val.length)
+    (hP : ∀ n < terms.val.length, Rep Ps[n]! (terms.val[n]!).1.val) :
+    low.generic.edwards25519_msm.edwards25519_sum terms ⦃ r => Rep (inputs Ps terms.val) r.val ⦄ := by
+  unfold low.generic.edwards25519_msm.edwards25519_sum
+  rw [show SharedSlice.Insts.CoreIterTraitsCollectIntoIteratorSharedIter.into_iter terms = ok ⟨terms, 0⟩ from rfl,
+    bind_ok]
+  step with sum_loop_spec h terms Ps hl hP 0 (by omega) 0#usize (alloc.vec.Vec.new _)
+    ⟨by simp, by simp, [], rfl, by simp, by simp, by simp [Naf.prefixes, pairs, inputs]⟩ as ⟨c, tb, hinv⟩
+  obtain ⟨hc, -, gs, hgl, hok, hzc, hsum⟩ := hinv
+  rw [List.take_of_length_le (by omega), List.take_of_length_le (le_refl _)] at hsum
+  have hd : (alloc.vec.Vec.deref tb).val = tb.val := by simp [alloc.vec.Vec.deref]
+  apply WP.spec_mono (sum_columns_spec h (alloc.vec.Vec.deref tb) c hc gs (by rw [hd]; exact hgl)
+    (by rw [hd]; exact hok) (by rw [hd]; exact hzc))
+  intro r hr
+  rw [← hsum, ← hd]
+  exact hr
+
+-- BEGIN mux
+/-! ## x86_64's dispatch
+
+`admin/prove` writes the aarch64 proof from this file by renaming the target,
+the point routines included, and dropping this section, since aarch64 runs
+the loop on every CPU. -/
+
+/-- Ed25519 verification's multi-scalar multiplication runs rind's Straus loop
+over s2n-bignum's point routines where `HaveAvx2::check_ed25519_verify`
+finds none. The check reads no input. -/
+def MsmS2n : Prop :=
+  low.x86_64.cpu.HaveAvx2.check_ed25519_verify = ok none
+
+/-- `low::x86_64::adx_mux::edwards25519_msm` writes what `msm_point_spec`
+says, where the CPU runs the Straus loop. -/
 theorem msm_spec (h : Runs) (hm : MsmS2n) (res : Std.Array U64 12#usize) (base : Std.Array U64 4#usize)
     (scalars : Std.Array (Std.Array U64 4#usize) 2#usize) (points : Std.Array (Std.Array U64 16#usize) 2#usize)
     (P₀ P₁ : EdPoint) (hP₀ : edOnCurve P₀) (hP₁ : edOnCurve P₁)
@@ -900,17 +1305,12 @@ theorem msm_spec (h : Runs) (hm : MsmS2n) (res : Std.Array U64 12#usize) (base :
     low.x86_64.adx_mux.edwards25519_msm res base scalars points ⦃ r =>
       Projective (edMul (edMul (edPow edB (wordsNat base.val)) (edPow P₀ (wordsNat (scalars.val[0]!).val)))
         (edPow P₁ (wordsNat (scalars.val[1]!).val))) r.val ⦄ := by
-  have hg := msm_generic_spec h res base scalars points ⟨P₀, hP₀⟩ ⟨P₁, hP₁⟩ h₀ h₁
-  simp only [PRep, EdG.mul_val, pow_val'] at hg
-  obtain ⟨o, o1, ho, ho1, hc⟩ := hm
+  have hg := msm_point_spec h res base scalars points P₀ P₁ hP₀ hP₁ h₀ h₁
   unfold low.x86_64.adx_mux.edwards25519_msm
-  rw [ho, ho1]
+  rw [hm]
   simp only [bind_ok]
-  rcases o with _ | t
-  · simp only [Option.isSome_none, Bool.false_eq_true, false_or] at hc
-    subst hc
-    exact hg
-  · exact hg
+  exact hg
+-- END mux
 
 end Msm
 

@@ -12,7 +12,9 @@ use crate::low::{Blockwise, Entry, UpdateBlocks};
 ///
 /// Finishing needs no buffer, so a one-shot hash, or HMAC from its keyed
 /// states, works on this alone.
+// `h` first: see `Sha1Context`.
 #[derive(Clone, Copy)]
+#[repr(C)]
 pub(crate) struct Sha1State {
     h: [u32; 5],
     // u64 so 32-bit targets can hash past 4 GiB.
@@ -34,6 +36,11 @@ impl Sha1State {
     }
 
     /// The hash of the input so far followed by `message`, leaving this state as it was.
+    #[expect(
+        clippy::arithmetic_side_effects,
+        clippy::indexing_slicing,
+        reason = "i < 5 words gives (i + 1) * 4 <= 20, the output length"
+    )]
     pub(crate) fn finish_with(&self, message: &[u8]) -> [u8; Sha1Context::OUTPUT_SZ] {
         const BLOCK_SZ: usize = Sha1Context::BLOCK_SZ;
         let bits = self
@@ -76,7 +83,15 @@ impl UpdateBlocks for Sha1State {
 }
 
 /// A context for incremental computation of SHA1.
+// In this order, `h`, the counter, then the buffer, as `Sha256Context` is:
+// placed on a 16-byte boundary, as `digest::Context` places it on 64-bit
+// targets, the context holds `h` on one too, so the SHA extensions' 16-byte
+// load of it takes its bytes from the one store that wrote them. Left to
+// Rust's layout, `h` sat 8 bytes in, and that load spanned two of the stores
+// that build a fresh context: on Zen 4 a 64-byte `digest::Context` hash took
+// 65 ns rather than 42. (`h` is 20 bytes, so the buffer starts 40 bytes in.)
 #[derive(Clone, Copy)]
+#[repr(C)]
 pub(crate) struct Sha1Context {
     state: Sha1State,
     blockwise: Blockwise<{ Self::BLOCK_SZ }>,
@@ -118,6 +133,18 @@ impl Sha1Context {
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
     use super::*;
+
+    // From where the context starts, `h` lies on a 16-byte boundary on
+    // 64-bit targets: `digest::Context` relies on it.
+    #[cfg(target_pointer_width = "64")]
+    #[test]
+    fn layout() {
+        fn offset<T>(base: &T, field: *const u8) -> usize {
+            field as usize - core::ptr::from_ref(base) as usize
+        }
+        let c = Sha1Context::new();
+        assert_eq!(offset(&c, c.state.h.as_ptr().cast()), 0);
+    }
 
     // The bit length overflows a 32-bit usize at 512 MiB, and the byte count
     // at 4 GiB.

@@ -28,7 +28,7 @@ impl Layout {
     /// Splits a received share into its post-quantum and classical parts,
     /// refusing any other length.
     fn split(self, share: &[u8], post_quantum_len: usize) -> Result<(&[u8], &[u8]), Error> {
-        if share.len() != post_quantum_len + self.classical_share_len {
+        if share.len().checked_sub(post_quantum_len) != Some(self.classical_share_len) {
             return Err(INVALID_KEY_SHARE);
         }
         Ok(match self.post_quantum_first {
@@ -93,6 +93,14 @@ impl SupportedKxGroup for Hybrid {
 
     fn usable_for_version(&self, version: ProtocolVersion) -> bool {
         version == ProtocolVersion::TLSv1_3
+    }
+
+    /// ML-KEM runs in the module, and so does the classical half unless it is
+    /// X25519, which no module approves and which FIPS 140-3 allows beside an
+    /// approved key exchange, as rustls's aws-lc-rs provider counts it.
+    fn fips(&self) -> bool {
+        self.post_quantum.fips()
+            && (self.classical.fips() || self.classical.name() == NamedGroup::X25519)
     }
 }
 

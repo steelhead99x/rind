@@ -1,6 +1,8 @@
-import Rind.SymCrypt.MlKem
-import Mathlib.Tactic.Ring
-import Mathlib.Tactic.Linarith
+module
+public import Rind.SymCrypt.MlKem
+public import Mathlib.Tactic.Ring
+public import Mathlib.Tactic.Linarith
+@[expose] public section
 
 /-!
 # FIPS 203's encodings, compression, and CBD sampling in closed form

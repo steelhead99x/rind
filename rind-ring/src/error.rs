@@ -112,8 +112,7 @@ mod tests {
 
     #[test]
     fn rind_errors_keep_ring_names() {
-        // Deleting any arm of `KeyRejected::rind` sends that error through the
-        // catch-all, which ring calls `UnexpectedError`.
+        // ring calls any error `KeyRejected::rind` does not name `UnexpectedError`.
         assert_eq!(
             KeyRejected::rind(rind::Error::WrongLength).to_string(),
             "InvalidEncoding"

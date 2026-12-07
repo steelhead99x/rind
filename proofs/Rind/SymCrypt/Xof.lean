@@ -1,9 +1,11 @@
+module
 -- Vendored from SymCrypt (https://github.com/microsoft/SymCrypt), `SymCRust/lean/Spec/SHA3/XOF.lean` at
 -- c2e575ace0ea4b6b7a4184c1f19b81d1d5b2b5be.
 -- Copyright (c) Microsoft Corporation. MIT License:
 -- https://github.com/microsoft/SymCrypt/blob/c2e575ace0ea4b6b7a4184c1f19b81d1d5b2b5be/LICENSE.txt
--- Changed: the import path.
-import Rind.SymCrypt.Sha3
+-- Changed: the import path, module header, visibility of size_extract, and explicit proofs of the SHAKE rates.
+public import Rind.SymCrypt.Sha3
+@[expose] public section
 
 set_option grind.warning false
 
@@ -35,7 +37,7 @@ variable
   -- algorithm
   (f   : Vector Bool b → Vector Bool b)
   (r   : Nat)  -- rate: number of bits added/squeezed at a time
-  (hr  : 0 < r ∧ r < b := by decide)
+  (hr  : 0 < r ∧ r < b)
 
 structure sponge.state where
   S   : Vector Bool b        -- permutation internal state
@@ -77,7 +79,7 @@ def sponge.squeeze1 (s : state r) d : state r × Vector Bool d :=
     simp [SPONGE.squeeze_step]
     grind
 
-private lemma size_extract (A : Array α) {i size} (hsize : i + size ≤ A.size) :
+lemma size_extract (A : Array α) {i size} (hsize : i + size ≤ A.size) :
   (A.extract i (i+size)).size = size := by
   let B := A.extract i (i+size)
   have hB: B.size = min (i + size) A.size - min i A.size := by
@@ -98,8 +100,8 @@ end Sponge
 
 Top-level functions operate on `𝔹 n` (byte vectors). Internal state uses bits. -/
 
-def SHAKE128.init := Incremental.sponge.init (r := b - 256)
-def SHAKE256.init := Incremental.sponge.init (r := b - 512)
+def SHAKE128.init := Incremental.sponge.init (r := b - 256) (hr := by decide)
+def SHAKE256.init := Incremental.sponge.init (r := b - 512) (hr := by decide)
 
 def SHAKE128.absorb {n} (s : Incremental.sponge.state (b - 256)) (msg : 𝔹 n) :=
   Incremental.sponge.absorb1 KECCAK_f (r := b - 256) (hr := by decide) s (bytesToBits msg ‖ xofSuffix)

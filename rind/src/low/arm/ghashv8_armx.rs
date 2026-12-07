@@ -3,10 +3,15 @@
 //! GHASH with the AArch32 crypto extension's PMULL, using aws-lc's
 //! `ghashv8-armx` routines.
 //!
-//! The assembly is aws-lc's, imported by `admin/import-aws-lc`. It is not
-//! formally verified: its correctness rests on its use and testing in OpenSSL,
-//! BoringSSL, and aws-lc, and on rind's tests of it against the portable code,
-//! Wycheproof, and aws-lc-rs.
+//! The assembly is aws-lc's, imported by `admin/import-aws-lc`.
+//! `proofs/hol-light/armv7/gcm_init_v8.ml` and `gcm_ghash_v8.ml` prove, on
+//! s2n-bignum's AArch32 model, that `gcm_init_v8` writes the powers of the
+//! key that `gcm_ghash_v8` reads, and that `gcm_ghash_v8` folds whole blocks
+//! into the hash as SP 800-38D's GHASH does. `GCM_INIT_V8_SAFE` and
+//! `GCM_GHASH_V8_SAFE` prove that their branches and memory accesses are a
+//! function of the addresses and block count, and stay inside the key, table,
+//! state, input, and stack frame. rind also tests them against the portable
+//! code, Wycheproof, and aws-lc-rs.
 
 use super::cpu::HaveCryptoExt;
 use crate::low;
@@ -32,16 +37,14 @@ core::arch::global_asm!(
 
 /// Powers of a GHASH key: aws-lc's `u128 Htable[16]`.
 #[repr(C, align(16))]
+#[derive(Clone)]
 pub(crate) struct GhashTable([[u64; 2]; 16]);
 
 impl GhashTable {
     /// Precomputes for the GHASH key `h`, AES's encryption of the zero block.
     pub(crate) fn new(h: &[u8; 16], _: HaveCryptoExt) -> Self {
-        let (hi, lo) = h.split_at(8);
-        let h = [
-            u64::from_be_bytes(hi.try_into().unwrap()),
-            u64::from_be_bytes(lo.try_into().unwrap()),
-        ];
+        let h = u128::from_be_bytes(*h);
+        let h = [(h >> 64) as u64, h as u64];
         let mut r = Self([[0; 2]; 16]);
         // SAFETY: `r` is an `Htable` and `h` two words. The token proves the
         // CPU has PMULL.

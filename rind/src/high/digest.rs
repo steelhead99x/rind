@@ -447,6 +447,10 @@ impl Digest {
         }
     }
 
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "every output_len is at most MAX_OUTPUT_LEN = value.len()"
+    )]
     pub(crate) fn as_mut(&mut self) -> &mut [u8] {
         &mut self.value[..self.algorithm.output_len()]
     }
@@ -468,6 +472,10 @@ impl Digest {
 }
 
 impl AsRef<[u8]> for Digest {
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "every output_len is at most MAX_OUTPUT_LEN = value.len()"
+    )]
     fn as_ref(&self) -> &[u8] {
         &self.value[..self.algorithm.output_len()]
     }
@@ -526,6 +534,7 @@ mod tests {
     /// Runs an ACVP hash set: its messages, its Monte Carlo test, and, under
     /// SLOW_TESTS, its messages of 1 to 8 GiB.
     fn acvp_hash(name: &str, algorithm: &'static Algorithm) {
+        let mut left_out = 0;
         for group in acvp(name) {
             for test in group.tests() {
                 let len = test.int("len") / 8;
@@ -550,10 +559,15 @@ mod tests {
                         }
                         assert_eq!(ctx.finish().as_ref(), test.hex("md"));
                     }
-                    "LDT" => {}
+                    "LDT" => left_out += 1,
                     other => panic!("unexpected test type {other}"),
                 }
             }
+        }
+        if left_out > 0 {
+            skipped(&format!(
+                "{name}'s {left_out} large-message tests without SLOW_TESTS"
+            ));
         }
     }
 
@@ -615,10 +629,10 @@ mod tests {
             &SHA3_384,
             &SHA3_512,
         ] {
-            let message = [0xa5; 300];
+            let mut message = [0xa5; 300];
             let wanted = digest(algorithm, &message);
 
-            ct::secret_slice(&message);
+            ct::secret_slice(&mut message);
             let mut ctx = Context::new(algorithm);
             ctx.update(&message[..100]);
             ctx.update(&message[100..]);
@@ -774,10 +788,12 @@ mod tests {
     #[test]
     fn layout() {
         assert_eq!(align_of::<Context>(), 16);
-        for algorithm in [&SHA256, &SHA384, &SHA512, &SHA512_256] {
+        for algorithm in [&MD5, &SHA1, &SHA256, &SHA384, &SHA512, &SHA512_256] {
             let mut ctx = Context::new(algorithm);
             ctx.update(&[]);
             let context: *const u8 = match &ctx.0.state {
+                State::Md5(hashing) => core::ptr::from_ref(&hashing.context).cast(),
+                State::Sha1(hashing) => core::ptr::from_ref(&hashing.context).cast(),
                 State::Sha256(hashing) => core::ptr::from_ref(&hashing.context).cast(),
                 State::Sha384(hashing) => core::ptr::from_ref(&hashing.context).cast(),
                 State::Sha512(hashing) => core::ptr::from_ref(&hashing.context).cast(),
@@ -904,6 +920,8 @@ mod tests {
                     },
                 );
             }
+        } else {
+            skipped("the SHA-1, SHA-2, and SHA-3 Monte Carlo files without SLOW_TESTS");
         }
     }
 }

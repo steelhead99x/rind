@@ -13,7 +13,7 @@ runs:
   using: composite
   steps:
     # On a push to main, another run may have saved a HOL Light job's key
-    # since `keys` looked; `lean` looks its key up only here.
+    # since `keys` looked; `lean` and `cosim` look their keys up only here.
     - name: Look up
       id: cache
       if: github.event_name == 'push' && inputs.key != ''
@@ -32,9 +32,11 @@ runs:
         CHECK: ${{ inputs.check }}
         LOOKED_UP: ${{ inputs.key }}
       run: |
-        shell=hol-light
-        [[ $CHECK != lean ]] || shell=prove
-        nix develop ".#$shell" --command admin/prove $CHECK
+        if [[ $CHECK == lean ]]; then
+          nix develop .#prove --command admin/prove lean
+        else
+          nix develop .#hol-light --command admin/prove $CHECK
+        fi
         key=$(<".tmp/prove/keys/${CHECK// /-}")
         echo "checked $key"
         if [[ -n $LOOKED_UP && $key != "$LOOKED_UP" ]]; then

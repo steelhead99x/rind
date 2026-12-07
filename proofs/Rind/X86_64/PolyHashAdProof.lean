@@ -1,4 +1,6 @@
-import Rind.X86_64.PolyHashAdAsm
+module
+public import Rind.X86_64.PolyHashAdAsm
+@[expose] public section
 
 open VG VG.X86_64 Rind.X86_64.PolyHashAd rind.x86_64.asm rind.spec.poly1305
 open VG.Spec.Poly1305 (bytesAt)
@@ -62,14 +64,19 @@ theorem execBlock_append_of {a b : List Ins} {s s₁ s₂ : S} {t₁ t₂ : List
   rw [execBlock_append, h₁]
   simp [h₂]
 
+/-- The 16 bytes at `a` as the two words `addAt` reads. -/
+theorem block16_val (M : Mem) (a : Addr) :
+    (M.readW a 64).toNat + 2 ^ 64 * (M.readW (a + 8#64) 64).toNat = leNum (bytesAt M a 16) := by
+  rw [show (16 : Nat) = 8 + 8 from rfl, bytesAt_add, leNum_append, bytesAt_length, readW64_toNat,
+    readW64_toNat]
+  norm_num
+
 /-- A 16-byte block of the AAD as the two words `addBlock` reads. -/
 theorem block_val (M : Mem) (ad : Addr) (len j : Nat) (h : 16 * (j + 1) ≤ len) :
     (M.readW (ad + BitVec.ofNat 64 (16 * j)) 64).toNat +
         2 ^ 64 * (M.readW (ad + BitVec.ofNat 64 (16 * j) + 8#64) 64).toNat =
       leNum (((bytesAt M ad len).drop (16 * j)).take 16) := by
-  rw [bytesAt_drop _ _ (by omega), bytesAt_take _ _ (by omega),
-    show (16 : Nat) = 8 + 8 from rfl, bytesAt_add, leNum_append, bytesAt_length, readW64_toNat, readW64_toNat]
-  norm_num
+  rw [bytesAt_drop _ _ (by omega), bytesAt_take _ _ (by omega), block16_val]
 
 /-- The 13-byte AAD as the two words `load13` makes. -/
 theorem fast_val (M : Mem) (ad : Addr) :
@@ -102,7 +109,7 @@ theorem acc_step (h0 h1 h2 w0 w1 r0 r1 : BitVec 64) (a m : Nat) (hr0 : r0.toNat 
   have := w0.isLt; have := w1.isLt
   have e3 : limbs o.1 o.2.1 o.2.2 = limbs h0 h1 h2 + m + 2 ^ 128 := by rw [e1]; omega
   rw [e3]
-  exact ⟨reduce_lt (by omega) (by omega), reduce_step _ _ _ _ ha⟩
+  exact reduce_block _ _ _ _ hlt (by omega) (by omega) ha
 
 /-! ## What the routine is given -/
 

@@ -40,7 +40,7 @@ impl Kind for X25519 {
             }
             Some(ikm) => {
                 let derived = hpke::PrivateKey::derive(&hpke::DHKEM_X25519_HKDF_SHA256, ikm)?;
-                scalar.copy_from_slice(derived.to_scalar().as_ref());
+                scalar.copy_from_slice(derived.to_bytes().as_ref());
             }
             None => rind::rand::fill(&mut scalar[..])?,
         }
@@ -105,9 +105,10 @@ impl Kind for X25519 {
     }
 }
 
-static GETTABLE: [Param; 7] = [
+static GETTABLE: [Param; 8] = [
     Param::describe(Some(c"bits"), INTEGER, size_of::<c_int>()),
     Param::describe(Some(c"security-bits"), INTEGER, size_of::<c_int>()),
+    Param::describe(Some(c"security-category"), INTEGER, size_of::<c_int>()),
     Param::describe(Some(c"max-size"), INTEGER, size_of::<c_int>()),
     Param::describe(Some(c"encoded-pub-key"), OCTET_STRING, 0),
     Param::describe(Some(c"pub"), OCTET_STRING, 0),

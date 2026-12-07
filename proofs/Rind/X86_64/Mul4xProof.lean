@@ -1,7 +1,9 @@
-import Rind.X86_64.Mul4xHead
-import Rind.X86_64.Mul4xOuter
-import Rind.X86_64.Mul4xFinal
-import VerifiedGarbage.TCB.X86_64.Target
+module
+public import Rind.X86_64.Mul4xHead
+public import Rind.X86_64.Mul4xOuter
+public import Rind.X86_64.Mul4xFinal
+public import VerifiedGarbage.TCB.X86_64.Target
+@[expose] public section
 
 open VG VG.X86_64 Rind.X86_64.Mul4x rind.x86_64.asm
 

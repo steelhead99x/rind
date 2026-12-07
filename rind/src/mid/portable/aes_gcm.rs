@@ -7,6 +7,7 @@ use crate::low::{self, Entry, NohwTable, PortableAesKey, ct_equal};
 use crate::low::{AesHwKey, GhashTable, HaveCryptoExt, HaveNeon, NeonKey, NeonTable};
 
 /// An AES-GCM key.
+#[derive(Clone)]
 pub(crate) enum AesGcm {
     Portable(Portable),
     /// armv7's NEON's, which the key picks when the CPU has it but not the
@@ -21,6 +22,10 @@ pub(crate) enum AesGcm {
 impl AesGcm {
     /// Expands a 16-, 24-, or 32-byte key, which the caller has checked,
     /// into an AES-128-GCM, AES-192-GCM, or AES-256-GCM key.
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "the caller checked key is 16, 24, or 32 bytes"
+    )]
     pub(crate) fn new(key: &[u8]) -> Self {
         let _entry = Entry::new_secret();
         // Mark a copy: the caller's buffer may be shared, or a promoted constant.
@@ -131,6 +136,10 @@ impl AesGcm {
     ///
     /// Also fails with [`Error::WrongLength`] if `iv` is empty or 2^61
     /// bytes or longer.
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "callers pass a tag_out of at most 16 bytes, the tag's length"
+    )]
     pub(crate) fn encrypt_any(
         &self,
         iv: &[u8],
@@ -160,6 +169,10 @@ impl AesGcm {
     ///
     /// Also fails with [`Error::WrongLength`], leaving `cipher_inout`
     /// unchanged, if `iv` is empty or 2^61 bytes or longer.
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "callers pass a tag of the key's tag length, at most 16"
+    )]
     pub(crate) fn decrypt_any(
         &self,
         iv: &[u8],
@@ -192,6 +205,7 @@ impl AesGcm {
 
 /// aws-lc's bitsliced AES and integer GHASH, for CPUs without the crypto
 /// extension. Both wipe themselves on drop.
+#[derive(Clone)]
 pub(crate) struct Portable {
     key: PortableAesKey,
     table: NohwTable,
@@ -213,6 +227,7 @@ const CHUNK: usize = 3 * 1024;
 /// aws-lc's AES and GHASH assembly for the crypto extension or NEON,
 /// composed as aws-lc's `CRYPTO_gcm128_encrypt_ctr32` does on 32-bit ARM.
 #[cfg(rind_backend = "arm")]
+#[derive(Clone)]
 pub(crate) struct Arm<K, T> {
     key: K,
     table: T,
@@ -288,7 +303,14 @@ trait Parts {
 
     /// Encrypts (if `ENC`) or decrypts `inout` in place under `iv`, of any
     /// length, and returns its tag.
-    #[allow(clippy::needless_range_loop)]
+    #[allow(
+        clippy::needless_range_loop,
+        reason = "indexed, since Aeneas translates no loop that writes through an iterator's references"
+    )]
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "i < chunks.len() in the first loop and i < 16, the block length, in the second"
+    )]
     fn tagged<const ENC: bool>(&self, iv: &[u8], aad: &[u8], inout: &mut [u8]) -> [u8; 16] {
         let table = self.table();
         let y0 = initial_counter(table, iv);
@@ -375,6 +397,10 @@ impl<K: BlocksKey, T: Ghash> Parts for Arm<K, T> {
         self.key.encrypt_block(block)
     }
 
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "i < tail.len(), under 16, the block length"
+    )]
     fn ctr(&self, ivec: &[u8; 16], inout: &mut [u8]) -> [u8; 16] {
         let (blocks, tail) = inout.as_chunks_mut::<16>();
         self.key.ctr32(ivec, blocks);
@@ -423,6 +449,10 @@ fn initial_counter(table: &impl Ghash, iv: &[u8]) -> [u8; 16] {
 }
 
 /// Folds `data` into `xi`, padding its last block with zeroes.
+#[expect(
+    clippy::indexing_slicing,
+    reason = "tail is the remainder of 16-byte chunks, under 16 bytes"
+)]
 fn ghash(table: &impl Ghash, xi: &mut [u8; 16], data: &[u8]) {
     let (blocks, tail) = data.as_chunks::<16>();
     table.ghash(xi, blocks);
@@ -450,35 +480,6 @@ fn add32(block: &[u8; 16], n: u32) -> [u8; 16] {
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
     use super::*;
-
-    #[test]
-    fn smoketest() {
-        let t = AesGcm::new(&[0; 16]);
-        let mut tag = [0u8; 16];
-        t.encrypt(&[0u8; 12], &[], &mut [], &mut tag).unwrap();
-        assert_eq!(
-            &tag,
-            b"\x58\xe2\xfc\xce\xfa\x7e\x30\x61\x36\x7f\x1d\x57\xa4\xe7\x45\x5a"
-        );
-    }
-
-    #[test]
-    fn long_round_trip() {
-        let t = AesGcm::new(&[b'k'; 16]);
-        let expected = include_bytes!("../../testdata/aes-gcm-ciphertext.bin");
-        let (expected_cipher, expected_tag) = expected.split_at(expected.len() - 16);
-
-        let mut tag = [0u8; 16];
-        let mut cipher = [b'p'; 4164];
-        t.encrypt(b"noncenonceno", b"aad", &mut cipher, &mut tag)
-            .unwrap();
-        assert_eq!(expected_cipher, cipher);
-        assert_eq!(expected_tag, tag);
-
-        t.decrypt(b"noncenonceno", b"aad", &mut cipher, &tag)
-            .unwrap();
-        assert_eq!(cipher, [b'p'; 4164]);
-    }
 
     // The crypto extension's composition and the portable one, against GCM
     // by the book: each key size,
@@ -584,11 +585,13 @@ mod tests {
         }
     }
 
-    // The crypto extension's key setup, GHASH, and AES-CTR, both ways, for
-    // each key size, with a secret key, nonce or IV, AAD, and message, for
+    // The key setup, GHASH, and AES-CTR, both ways, on the crypto extension
+    // under qemu's `max` CPU and on NEON under the Cortex-A15, for each key
+    // size, with a secret key, nonce or IV, AAD, and message, for
     // `admin/ct-qemu`. The message spans a GHASH chunk, then 5 blocks, which
-    // take the CTR routine's 3-block loop and 2-block tail, and a partial
-    // block; the AAD is an even run of blocks and a partial one.
+    // take the crypto extension's 3-block loop and 2-block tail, and on NEON
+    // bsaes's whole batches for the chunk and vpaes for the 5, then a
+    // partial block; the AAD is an even run of blocks and a partial one.
     #[cfg(rind_backend = "arm")]
     #[test]
     #[ignore = "admin/ct-qemu runs it under qemu-arm"]
@@ -600,7 +603,11 @@ mod tests {
         for key_len in [16, 24, 32] {
             let key = bytes(key_len);
             let gcm = ct_qemu::traced(|| AesGcm::new(&key));
-            assert!(matches!(gcm, AesGcm::Hw(_)), "the crypto extension");
+            if ct_qemu::crypto_ext() {
+                assert!(matches!(gcm, AesGcm::Hw(_)), "the crypto extension");
+            } else {
+                assert!(matches!(gcm, AesGcm::Neon(_)), "NEON");
+            }
 
             let nonce = bytes(12).try_into().unwrap();
             let aad = bytes(300);

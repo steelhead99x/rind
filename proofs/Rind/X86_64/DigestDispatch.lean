@@ -1,4 +1,6 @@
-import Rind.X86_64.Funs
+module
+public import Rind.X86_64.Funs
+@[expose] public section
 open Aeneas Aeneas.Std Result
 set_option linter.dupNamespace false
 
@@ -142,6 +144,9 @@ The model departs from the Rust in two ways, and adds no axiom:
 - `Algorithm`'s `hash` and `start` are functions of which static it is,
   as `Rind.X86_64.DigestAlgorithm` models `Algorithm`, each the function that
   static holds there.
+
+`admin/prove` generates the armv7 model with only the SHA-256 branches. Its
+proofs show that a context created with SHA-256 reaches only those branches.
 -/
 
 namespace rind.x86_64
@@ -169,17 +174,22 @@ def high.digest.Hashing.finish {C : Type} (VariantInst : high.digest.Variant C)
     (self : high.digest.Hashing C) : Result high.digest.Digest :=
   VariantInst.hashHashContextInst.finish self.context
 
+-- BEGIN other digests
 /-- `one_shot::<C>`. -/
 def high.digest.one_shot {C : Type} (VariantInst : high.digest.Variant C) (data : Slice Std.U8) :
     Result high.digest.Digest := do
   let context ← VariantInst.NEW
   let context ← VariantInst.hashHashContextInst.update context data
   VariantInst.hashHashContextInst.finish context
+-- END other digests
 
 /-- The function each static holds as `hash`. -/
 def high.digest.Algorithm.hash (algorithm : high.digest.Algorithm) (data : Slice Std.U8) :
     Result high.digest.Digest :=
   match algorithm with
+  | .SHA256 => high.hash.Hash.hash.default
+      high.hash.Sha256.Insts.RindHighHashHashSha256ContextSha256State data
+-- BEGIN other digests
   | .MD5 => do
       let initial ← mid.md5.Md5State.new
       let output ← mid.md5.Md5State.finish_with initial data
@@ -187,8 +197,6 @@ def high.digest.Algorithm.hash (algorithm : high.digest.Algorithm) (data : Slice
       high.digest.Digest.new algorithm (Array.to_slice output)
   | .SHA1 => high.hash.Hash.hash.default
       high.hash.LegacySha1.Insts.RindHighHashHashSha1ContextSha1State data
-  | .SHA256 => high.hash.Hash.hash.default
-      high.hash.Sha256.Insts.RindHighHashHashSha256ContextSha256State data
   | .SHA384 => high.hash.Hash.hash.default
       high.hash.Sha384.Insts.RindHighHashHashSha384ContextSha384State data
   | .SHA512 => high.hash.Hash.hash.default
@@ -202,13 +210,16 @@ def high.digest.Algorithm.hash (algorithm : high.digest.Algorithm) (data : Slice
   | .SHA3_256 => high.digest.one_shot high.digest.Sha3_256Context.Insts.RindHighDigestVariant data
   | .SHA3_384 => high.digest.one_shot high.digest.Sha3_384Context.Insts.RindHighDigestVariant data
   | .SHA3_512 => high.digest.one_shot high.digest.Sha3_512Context.Insts.RindHighDigestVariant data
+-- END other digests
+  -- armv7: | _ => fail .panic
 
 /-- The function each static holds as `start`. -/
 def high.digest.Algorithm.start :
     high.digest.Algorithm → high.digest.State → Slice Std.U8 → Result high.digest.State
+  | .SHA256 => high.digest.Hashing.start high.hash.Sha256Context.Insts.RindHighDigestVariant
+-- BEGIN other digests
   | .MD5 => high.digest.Hashing.start high.digest.Md5Context.Insts.RindHighDigestVariant
   | .SHA1 => high.digest.Hashing.start high.hash.Sha1Context.Insts.RindHighDigestVariant
-  | .SHA256 => high.digest.Hashing.start high.hash.Sha256Context.Insts.RindHighDigestVariant
   | .SHA384 => high.digest.Hashing.start high.hash.Sha384Context.Insts.RindHighDigestVariant
   | .SHA512 => high.digest.Hashing.start high.hash.Sha512Context.Insts.RindHighDigestVariant
   | .SHA512_256 =>
@@ -216,6 +227,8 @@ def high.digest.Algorithm.start :
   | .SHA3_256 => high.digest.Hashing.start high.digest.Sha3_256Context.Insts.RindHighDigestVariant
   | .SHA3_384 => high.digest.Hashing.start high.digest.Sha3_384Context.Insts.RindHighDigestVariant
   | .SHA3_512 => high.digest.Hashing.start high.digest.Sha3_512Context.Insts.RindHighDigestVariant
+-- END other digests
+  -- armv7: | _ => fun _ _ => fail .panic
 
 /-- `digest`. -/
 def high.digest.digest (algorithm : high.digest.Algorithm) (data : Slice Std.U8) :
@@ -228,15 +241,16 @@ def high.digest.State.update (self : high.digest.State) (algorithm : high.digest
     (data : Slice Std.U8) : Result high.digest.State :=
   match self with
   | .Fresh => algorithm.start self data
+  | .Sha256 hashing => do
+    let hashing ← high.digest.Hashing.update high.hash.Sha256Context.Insts.RindHighDigestVariant hashing data
+    ok (.Sha256 hashing)
+-- BEGIN other digests
   | .Md5 hashing => do
     let hashing ← high.digest.Hashing.update high.digest.Md5Context.Insts.RindHighDigestVariant hashing data
     ok (.Md5 hashing)
   | .Sha1 hashing => do
     let hashing ← high.digest.Hashing.update high.hash.Sha1Context.Insts.RindHighDigestVariant hashing data
     ok (.Sha1 hashing)
-  | .Sha256 hashing => do
-    let hashing ← high.digest.Hashing.update high.hash.Sha256Context.Insts.RindHighDigestVariant hashing data
-    ok (.Sha256 hashing)
   | .Sha384 hashing => do
     let hashing ← high.digest.Hashing.update high.hash.Sha384Context.Insts.RindHighDigestVariant hashing data
     ok (.Sha384 hashing)
@@ -259,18 +273,21 @@ def high.digest.State.update (self : high.digest.State) (algorithm : high.digest
     let hashing ← high.digest.Hashing.update
       high.digest.Sha3_512Context.Insts.RindHighDigestVariant hashing data
     ok (.Sha3_512 hashing)
+-- END other digests
+  -- armv7: | _ => fail .panic
 
 /-- `State::finish`. -/
 def high.digest.State.finish (self : high.digest.State) (algorithm : high.digest.Algorithm) :
     Result high.digest.Digest :=
   match self with
   | .Fresh => algorithm.hash (Array.to_slice (Std.Array.empty Std.U8))
+  | .Sha256 hashing =>
+    high.digest.Hashing.finish high.hash.Sha256Context.Insts.RindHighDigestVariant hashing
+-- BEGIN other digests
   | .Md5 hashing =>
     high.digest.Hashing.finish high.digest.Md5Context.Insts.RindHighDigestVariant hashing
   | .Sha1 hashing =>
     high.digest.Hashing.finish high.hash.Sha1Context.Insts.RindHighDigestVariant hashing
-  | .Sha256 hashing =>
-    high.digest.Hashing.finish high.hash.Sha256Context.Insts.RindHighDigestVariant hashing
   | .Sha384 hashing =>
     high.digest.Hashing.finish high.hash.Sha384Context.Insts.RindHighDigestVariant hashing
   | .Sha512 hashing =>
@@ -283,6 +300,8 @@ def high.digest.State.finish (self : high.digest.State) (algorithm : high.digest
     high.digest.Hashing.finish high.digest.Sha3_384Context.Insts.RindHighDigestVariant hashing
   | .Sha3_512 hashing =>
     high.digest.Hashing.finish high.digest.Sha3_512Context.Insts.RindHighDigestVariant hashing
+-- END other digests
+  -- armv7: | _ => fail .panic
 
 /-- `Context::new`. -/
 def high.digest.Context.new (algorithm : high.digest.Algorithm) : Result high.digest.Context :=

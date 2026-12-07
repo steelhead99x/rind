@@ -10,6 +10,7 @@ use super::aes_nohw::{NohwKey, Schedule};
 use crate::low;
 
 /// An AES key that encrypts.
+#[derive(Clone)]
 pub(crate) struct AesKey(Schedule);
 
 impl AesKey {

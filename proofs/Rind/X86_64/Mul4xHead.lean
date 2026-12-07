@@ -1,5 +1,7 @@
-import Rind.X86_64.Mul4xHeadAsm
-import Rind.X86_64.Mul4xLoop
+module
+public import Rind.X86_64.Mul4xHeadAsm
+public import Rind.X86_64.Mul4xLoop
+@[expose] public section
 
 /-! # bn_mul4x_mont's prologue and stack walk
 

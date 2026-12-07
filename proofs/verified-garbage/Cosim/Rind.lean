@@ -44,6 +44,8 @@ def extCase (i : Rind.AArch64.Instr) : Gen (Option (Img × Img)) := do
     match i with
     | .ld1 cnt _ _ n _ | .st1 cnt _ _ n _ =>
       img := img.setReg n (windowBase + (← below (windowLen - 16 * cnt + 1)))
+    | .ld1D _ n _ =>
+      img := img.setReg n (windowBase + (← below (windowLen - 8 + 1)))
     | .stpFrame =>
       img := { img with sp := BitVec.ofNat 64 (← spIn (windowBase + 16) (windowBase + windowLen)) }
     | .ldrFp =>

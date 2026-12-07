@@ -15,8 +15,8 @@ don't ask again (✅ is the chosen option):
 - Milestone: m2 ✅ / m3.
 - Targets: rind-str0m, opendal's provider-neutral hook, rustls 0.24,
   Python, and Dart ✅. Node, React Native, Go, Java, .NET,
-  Swift, Zig, and C libraries are out: they need OpenSSL's breadth or FIPS,
-  which [m4](/quest/m4/README.md) holds, and rind wins there only on
+  Swift, Zig, and C libraries are out: they need OpenSSL's breadth, which
+  [m4](/quest/m4/README.md) holds, or FIPS, parked in [m5](/quest/m5/fips/README.md), and rind wins there only on
   asymmetric ECC.
 - opendal needs no quest: it already ships
   `http-transport-reqwest-rustls-no-provider`

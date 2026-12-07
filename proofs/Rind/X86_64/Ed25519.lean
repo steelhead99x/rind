@@ -1,7 +1,9 @@
-import Rind.X86_64.S2nBignum
-import Rind.X86_64.Sha512
-import Rind.X86_64.X25519
-import Rind.Ed25519Group
+module
+public import Rind.X86_64.S2nBignum
+public import Rind.X86_64.Sha512
+public import Rind.X86_64.X25519
+public import Rind.Ed25519Group
+@[expose] public section
 open Aeneas Aeneas.Std Result rind.spec
 
 /-!
@@ -467,7 +469,7 @@ def HoldsPoint (vk : mid.ed25519.VerifyingKey) (P : EdPoint) : Prop :=
   ∃ pt, vk.path = .Rind pt ∧ pairNat pt.val = edModEncodePair P
 
 open Classical in
-theorem mid_from_bytes_spec (h : Runs) (hs : RunsSha512) (hi : NoCurveIfma) (bytes : Slice U8) :
+theorem mid_from_bytes_spec (h : Runs) (hs : RunsSha512) (hi : NoCurveIfma) (ha : NoAvxIfma) (bytes : Slice U8) :
     mid.ed25519.VerifyingKey.from_bytes bytes ⦃ r =>
       if bytes.length = 32 then
         if edValidEncode (leNat bytes.val) then
@@ -479,14 +481,14 @@ theorem mid_from_bytes_spec (h : Runs) (hs : RunsSha512) (hi : NoCurveIfma) (byt
   step with try_from_shared_spec 32#usize bytes as ⟨r, hr⟩
   by_cases hl : bytes.length = 32
   · simp only [hl, ↓reduceIte] at hr ⊢
-    obtain ⟨a, rfl, ha⟩ := hr
+    obtain ⟨a, rfl, ha'⟩ := hr
     simp only
     step as ⟨r1, hr1⟩
-    rw [ha] at hr1
+    rw [ha'] at hr1
     split_ifs at hr1 ⊢ with hv
     · obtain ⟨pt, rfl, hpt⟩ := hr1
-      rw [hi]
-      simp [core.result.Result.Insts.CoreOpsTry.branch, HoldsPoint, ha, hpt]
+      rw [hi, ha]
+      simp [core.result.Result.Insts.CoreOpsTry.branch, HoldsPoint, ha', hpt]
     · subst hr1
       simp [core.result.Result.Insts.CoreOpsTry.branch,
         core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual]
@@ -607,7 +609,7 @@ theorem high_from_bytes_of (h : Runs) (Q : mid.ed25519.VerifyingKey → Prop) (b
     simp [core.result.Result.map]
 
 open Classical in
-theorem high_from_bytes_spec (h : Runs) (hs : RunsSha512) (hi : NoCurveIfma) (bytes : Slice U8) :
+theorem high_from_bytes_spec (h : Runs) (hs : RunsSha512) (hi : NoCurveIfma) (ha : NoAvxIfma) (bytes : Slice U8) :
     high.ed25519.Ed25519VerifyingKey.from_bytes bytes ⦃ r =>
       if bytes.length ≠ 32 then r = .Err (.KeyRejected .WrongLength)
       else if leNat bytes.val % 2 ^ 255 ∈ edSmallOrderY then r = .Err (.KeyRejected .SmallOrder)
@@ -615,7 +617,7 @@ theorem high_from_bytes_spec (h : Runs) (hs : RunsSha512) (hi : NoCurveIfma) (by
         ∃ vk, r = .Ok vk ∧ (mid.ed25519.VerifyingKey.bytes vk).val = bytes.val ∧
           HoldsPoint vk (edDecode (leNat bytes.val))
       else r = .Err (.KeyRejected .NotOnCurve) ⦄ :=
-  high_from_bytes_of h (fun vk => HoldsPoint vk (edDecode (leNat bytes.val))) bytes (mid_from_bytes_spec h hs hi bytes)
+  high_from_bytes_of h (fun vk => HoldsPoint vk (edDecode (leNat bytes.val))) bytes (mid_from_bytes_spec h hs hi ha bytes)
 
 /-! ## Signing, `mid::ed25519::SigningKey` -/
 
@@ -815,7 +817,7 @@ theorem high_generate_of (h : Runs) (P : mid.ed25519.SigningKey → List U8 → 
     (out : Slice U8) (hout : out.length = 32)
     (hfill : getrandom.fill (Array.repeat 32#usize 0#u8).to_slice = ok (r, out)) :
     high.ed25519.Ed25519SigningKey.generate ⦃ key =>
-      match r with
+      match (generalizing := false) r with
       | .Ok _ => ∃ k, key = core.result.Result.Ok k ∧ P k out.val
       | .Err _ => key = core.result.Result.Err error.Error.RngFailed ⦄ := by
   unfold high.ed25519.Ed25519SigningKey.generate mid.rng.SystemRandom.Insts.RindMidRngRandomSource.fill
@@ -841,7 +843,7 @@ theorem ed25519_generate_of (h : Runs) (P : mid.ed25519.SigningKey → List U8 �
     (out : Slice U8) (hout : out.length = 32)
     (hfill : getrandom.fill (Array.repeat 32#usize 0#u8).to_slice = ok (r, out)) :
     high.signature.ed25519.KeyPair.generate ⦃ kp =>
-      match r with
+      match (generalizing := false) r with
       | .Ok _ => ∃ k, kp = core.result.Result.Ok k ∧ P k.key out.val ∧ k.«public» = k.key.verifying_key
       | .Err _ => kp = core.result.Result.Err error.Error.RngFailed ⦄ := by
   unfold high.signature.ed25519.KeyPair.generate
@@ -861,7 +863,7 @@ theorem ed25519_generate (h : Runs) (hs : RunsSha512) (hi : NoCurveIfma) (r : co
     (out : Slice U8) (hout : out.length = 32)
     (hfill : getrandom.fill (Array.repeat 32#usize 0#u8).to_slice = ok (r, out)) :
     high.signature.ed25519.KeyPair.generate ⦃ kp =>
-      match r with
+      match (generalizing := false) r with
       | .Ok _ => ∃ k, kp = core.result.Result.Ok k ∧ KeyPairOf k out.val
       | .Err _ => kp = core.result.Result.Err error.Error.RngFailed ⦄ :=
   ed25519_generate_of h SeedKey (from_seed_spec h hs hi) (fun _ _ hk => hk.clone) r out hout hfill

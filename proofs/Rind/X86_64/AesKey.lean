@@ -1,6 +1,8 @@
-import Rind.X86_64.Ghash
-import Rind.X86_64.ValeAesGcm
-import Rind.Aes
+module
+public import Rind.X86_64.Ghash
+public import Rind.X86_64.ValeAesGcm
+public import Rind.Aes
+@[expose] public section
 open Aeneas Aeneas.Std Result rind.vale rind.simd
 
 namespace rind.x86_64

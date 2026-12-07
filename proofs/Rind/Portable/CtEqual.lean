@@ -1,5 +1,7 @@
-import Rind.Portable.Funs
-import Rind.Bytes
+module
+public import Rind.Portable.Funs
+public import Rind.Bytes
+@[expose] public section
 open Aeneas Aeneas.Std Result
 
 /-!

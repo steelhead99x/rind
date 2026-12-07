@@ -67,14 +67,16 @@ impl Key {
         Self((algorithm.key)(key_value))
     }
 
-    /// The tag of `data`, for callers that have entered.
+    /// PBKDF2's rounds after the first: XORs into `t`, which holds the
+    /// first, each later tag chained from it, up to the `iterations`th, for
+    /// callers that have entered.
     // Out of line: inlined into PBKDF2's loop, LLVM unswitches the loop on
     // the largest variant's `ops`, which a smaller key leaves uninitialized,
     // so memcheck reports a branch on undefined bytes. The cost is one call
-    // beside each HMAC's two compressions.
+    // per output block.
     #[inline(never)]
-    pub(super) fn tag(&self, data: &[u8]) -> Digest {
-        self.0.sign(data)
+    pub(super) fn chain(&self, t: &mut Digest, iterations: u32) {
+        self.0.chain(t, iterations)
     }
 
     /// Starts a tag computation, for callers that will not keep it.
@@ -104,7 +106,8 @@ pub struct Context(Streaming);
 impl Context {
     /// Starts a tag computation under `key`.
     pub fn with_key(key: &Key) -> Self {
-        Self(key.0.start())
+        let _entry = Entry::new_secret();
+        Self(key.start())
     }
 
     /// Adds `data` to the message.
@@ -155,6 +158,15 @@ impl Keyed {
             Self::Sha256(key) => key.sign(data),
             Self::Sha384(key) => key.sign(data),
             Self::Sha512(key) => key.sign(data),
+        }
+    }
+
+    fn chain(&self, t: &mut Digest, iterations: u32) {
+        match self {
+            Self::Sha1(key) => key.chain(t, iterations),
+            Self::Sha256(key) => key.chain(t, iterations),
+            Self::Sha384(key) => key.chain(t, iterations),
+            Self::Sha512(key) => key.chain(t, iterations),
         }
     }
 
@@ -216,10 +228,13 @@ trait HmacHash: Hash + Sized + 'static {
     fn keyed(key: Keying<Self>) -> Keyed;
 
     fn tagged(hmac: Tagging<Self>) -> Tagged;
+
+    /// PBKDF2's rounds: [`HmacKey::chain`], or one of this hash's own.
+    const CHAIN: fn(&HmacKey<Self>, &mut Digest, u32);
 }
 
 macro_rules! hmac_hash {
-    ($hash:ident, $variant:ident, $algorithm:ident) => {
+    ($hash:ident, $variant:ident, $algorithm:ident, $chain:path) => {
         impl HmacHash for $hash {
             const HMAC: &'static Algorithm = &$algorithm;
 
@@ -230,17 +245,19 @@ macro_rules! hmac_hash {
             fn tagged(hmac: Tagging<Self>) -> Tagged {
                 Tagged::$variant(hmac)
             }
+
+            const CHAIN: fn(&HmacKey<Self>, &mut Digest, u32) = $chain;
         }
     };
 }
 
-hmac_hash!(LegacySha1, Sha1, HMAC_SHA1);
+hmac_hash!(LegacySha1, Sha1, HMAC_SHA1, HmacKey::chain);
 
-hmac_hash!(Sha256, Sha256, HMAC_SHA256);
+hmac_hash!(Sha256, Sha256, HMAC_SHA256, HmacKey::chain_sha256);
 
-hmac_hash!(Sha384, Sha384, HMAC_SHA384);
+hmac_hash!(Sha384, Sha384, HMAC_SHA384, HmacKey::chain);
 
-hmac_hash!(Sha512, Sha512, HMAC_SHA512);
+hmac_hash!(Sha512, Sha512, HMAC_SHA512, HmacKey::chain);
 
 struct Keying<H: HmacHash> {
     key: HmacKey<H>,
@@ -251,10 +268,12 @@ struct KeyOps<H: HmacHash> {
     algorithm: &'static Algorithm,
     sign: fn(&HmacKey<H>, &[u8]) -> Digest,
     start: fn(&HmacKey<H>) -> Tagged,
+    chain: fn(&HmacKey<H>, &mut Digest, u32),
 }
 
 impl<H: HmacHash> Clone for Keying<H> {
     fn clone(&self) -> Self {
+        Entry::assert_secret_held();
         Self {
             key: self.key.clone(),
             ops: self.ops,
@@ -265,13 +284,14 @@ impl<H: HmacHash> Clone for Keying<H> {
 impl<H: HmacHash> Keying<H> {
     fn with_key(key: &[u8]) -> Keyed {
         H::keyed(Self {
-            key: HmacKey::new(key),
+            key: HmacKey::with_key(key),
             ops: ZeroableRef::new(
                 const {
                     &KeyOps {
                         algorithm: H::HMAC,
                         sign: HmacKey::sign,
                         start: Tagging::start,
+                        chain: H::CHAIN,
                     }
                 },
             ),
@@ -284,6 +304,10 @@ impl<H: HmacHash> Keying<H> {
 
     fn start(&self) -> Tagged {
         (self.ops.get().start)(&self.key)
+    }
+
+    fn chain(&self, t: &mut Digest, iterations: u32) {
+        (self.ops.get().chain)(&self.key, t, iterations)
     }
 }
 
@@ -300,6 +324,7 @@ struct TagOps<H: HmacHash> {
 
 impl<H: HmacHash> Clone for Tagging<H> {
     fn clone(&self) -> Self {
+        Entry::assert_secret_held();
         Self {
             hmac: self.hmac.clone(),
             ops: self.ops,
@@ -309,6 +334,7 @@ impl<H: HmacHash> Clone for Tagging<H> {
 
 impl<H: HmacHash> Tagging<H> {
     fn start(key: &HmacKey<H>) -> Tagged {
+        Entry::assert_secret_held();
         H::tagged(Self {
             hmac: key.start(),
             ops: ZeroableRef::new(
@@ -338,11 +364,12 @@ impl<H: HmacHash> Tagging<H> {
 
 ```
 
-The model departs from the Rust in three ways, and adds no axiom:
+The model departs from the Rust in four ways, and adds no axiom:
 
 - `Keying<H>` is its key and `Tagging<H>` its `Hmac`: their `ops` are always
   the one `KeyOps` or `TagOps` of `H`'s own functions that `with_key` and
-  `start` build, so a call through one is a call to that function.
+  `start` build, so a call through one is a call to that function, and its
+  `chain` the `CHAIN` that `H`'s `hmac_hash!` line names.
   `admin/prove` checks that the quote holds every read of an `ops` in
   `high::hmac` and every `KeyOps` and `TagOps` it builds.
 - An `Algorithm` is which static it is, as `Rind.X86_64.DigestAlgorithm`
@@ -352,6 +379,8 @@ The model departs from the Rust in three ways, and adds no axiom:
   names.
 - `ZeroableRef` is the reference it holds, and wiping on drop is left out, as
   the translation leaves out every drop.
+- `Entry::assert_secret_held` is left out: it checks only in debug test
+  builds, which the translation is not of.
 -/
 
 namespace rind.x86_64
@@ -430,16 +459,16 @@ def high.hmac.sliceAsRef : core.convert.AsRef (Slice Std.U8) (Slice Std.U8) :=
 def high.hmac.Algorithm.key :
     high.hmac.Algorithm → Slice Std.U8 → Result high.hmac.Keyed
   | .HMAC_SHA1, key => do
-    let key ← high.hmac.HmacKey.new Sha1Hash key
+    let key ← high.hmac.HmacKey.with_key Sha1Hash key
     ok (.Sha1 key)
   | .HMAC_SHA256, key => do
-    let key ← high.hmac.HmacKey.new Sha256Hash key
+    let key ← high.hmac.HmacKey.with_key Sha256Hash key
     ok (.Sha256 key)
   | .HMAC_SHA384, key => do
-    let key ← high.hmac.HmacKey.new Sha384Hash key
+    let key ← high.hmac.HmacKey.with_key Sha384Hash key
     ok (.Sha384 key)
   | .HMAC_SHA512, key => do
-    let key ← high.hmac.HmacKey.new Sha512Hash key
+    let key ← high.hmac.HmacKey.with_key Sha512Hash key
     ok (.Sha512 key)
 
 /-- `Keyed::sign`, through `Keying::sign`'s `ops.sign`, `HmacKey::sign`. -/
@@ -450,6 +479,16 @@ def high.hmac.Keyed.sign (self : high.hmac.Keyed) (data : Slice Std.U8) :
   | .Sha256 key => high.hmac.HmacKey.sign Sha256Hash key data
   | .Sha384 key => high.hmac.HmacKey.sign Sha384Hash key data
   | .Sha512 key => high.hmac.HmacKey.sign Sha512Hash key data
+
+/-- `Keyed::chain`, through `Keying::chain`'s `ops.chain`, the hash's `CHAIN`:
+`HmacKey::chain`, or SHA-256's `HmacKey::chain_sha256`. -/
+def high.hmac.Keyed.chain (self : high.hmac.Keyed) (t : high.digest.Digest) (iterations : Std.U32) :
+    Result high.digest.Digest :=
+  match self with
+  | .Sha1 key => high.hmac.HmacKey.chain Sha1Hash key t iterations
+  | .Sha256 key => high.hmac.HmacKeySha256Sha256ContextSha256State.chain_sha256 key t iterations
+  | .Sha384 key => high.hmac.HmacKey.chain Sha384Hash key t iterations
+  | .Sha512 key => high.hmac.HmacKey.chain Sha512Hash key t iterations
 
 /-- `Keyed::start`, through `Keying::start`'s `ops.start`, `Tagging::start`. -/
 def high.hmac.Keyed.start : high.hmac.Keyed → Result high.hmac.Streaming
@@ -472,9 +511,10 @@ def high.hmac.Key.new (algorithm : high.hmac.Algorithm) (key_value : Slice Std.U
   let _ ← low.entry.Entry.new_secret
   algorithm.key key_value
 
-/-- `Key::tag`. -/
-def high.hmac.Key.tag (self : high.hmac.Key) (data : Slice Std.U8) : Result high.digest.Digest :=
-  high.hmac.Keyed.sign self data
+/-- `Key::chain`. -/
+def high.hmac.Key.chain (self : high.hmac.Key) (t : high.digest.Digest) (iterations : Std.U32) :
+    Result high.digest.Digest :=
+  high.hmac.Keyed.chain self t iterations
 
 /-- `Key::start`. -/
 def high.hmac.Key.start (self : high.hmac.Key) : Result high.hmac.Streaming :=
@@ -543,8 +583,9 @@ def high.hmac.Streaming.Insts.CoreCloneClone.clone : high.hmac.Streaming → Res
     ok (.Sha512 hmac)
 
 /-- `Context::with_key`. -/
-def high.hmac.Context.with_key (key : high.hmac.Key) : Result high.hmac.Context :=
-  high.hmac.Keyed.start key
+def high.hmac.Context.with_key (key : high.hmac.Key) : Result high.hmac.Context := do
+  let _ ← low.entry.Entry.new_secret
+  high.hmac.Key.start key
 
 /-- `Context::update`. -/
 def high.hmac.Context.update (self : high.hmac.Context) (data : Slice Std.U8) :

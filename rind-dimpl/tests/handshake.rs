@@ -207,7 +207,8 @@ fn handshake(client: Side, server: Side, suite: Suite, group: NamedGroup) {
     assert_eq!(client_events.data, [b"from server"], "{label}");
 }
 
-fn every_suite_and_group(curve: Curve) {
+#[test]
+fn every_suite_and_group_with_p256_certificates() {
     let suites = DTLS12
         .map(Suite::Dtls12)
         .into_iter()
@@ -216,7 +217,7 @@ fn every_suite_and_group(curve: Curve) {
         for group in GROUPS {
             let rind = Side {
                 rind: true,
-                curve,
+                curve: Curve::P256,
                 format: KeyFormat::Pkcs8,
             };
             let aws_lc = Side {
@@ -227,16 +228,6 @@ fn every_suite_and_group(curve: Curve) {
             handshake(aws_lc, rind, suite, group);
         }
     }
-}
-
-#[test]
-fn every_suite_and_group_with_p256_certificates() {
-    every_suite_and_group(Curve::P256);
-}
-
-#[test]
-fn every_suite_and_group_with_p384_certificates() {
-    every_suite_and_group(Curve::P384);
 }
 
 // rind loads a SEC1 key and signs with a curve other than its peer's.

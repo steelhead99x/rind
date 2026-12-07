@@ -6,6 +6,10 @@
 //! and `ct::into_secret` mark takes every value at once, and BINSEC fails on
 //! a branch or memory address that depends on it; what `ct::public_slice`
 //! and `ct::into_public` mark becomes public again, as under valgrind.
+//!
+//! Both harnesses mark an address. Slice marks borrow the storage mutably so
+//! later reads observe the mark. Value marks return the marked value and cover
+//! only its inline bytes. Mark heap storage through its mutable slice.
 
 /// Runs `f` as the region BINSEC checks, after a first run that fixes what
 /// rind sets up lazily, such as the CPU features it detects.
@@ -96,9 +100,9 @@ mod tests {
     fn ct_binsec_planted_index() {
         let table = core::hint::black_box([0u8; 64]);
         checked(|| {
-            let secret = [0u8; 8];
-            ct::secret_slice(&secret);
-            core::hint::black_box(&table)[core::hint::black_box(&secret)[5] as usize % 64]
+            let mut secret = [0u8; 8];
+            ct::secret_slice(&mut secret);
+            core::hint::black_box(&table)[secret[5] as usize % 64]
         });
     }
 }
