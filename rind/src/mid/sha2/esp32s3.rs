@@ -2,11 +2,12 @@
 
 //! ESP32-S3 SHA-512 through the ESP-IDF 5.5 SHA peripheral driver.
 
+#[cfg(not(rind_esp32s3_sha512_hardware))]
+use tests::esp32s3_sha512;
+
 use super::{Blockwise, Sha512Context, UpdateBlocks, pad, split_tail};
 #[cfg(rind_esp32s3_sha512_hardware)]
 use crate::low::esp32s3_sha512;
-#[cfg(not(rind_esp32s3_sha512_hardware))]
-use tests::esp32s3_sha512;
 
 const BLOCK: usize = Sha512Context::BLOCK_SZ;
 
@@ -92,7 +93,6 @@ mod tests {
         use super::super::BLOCK;
 
         #[expect(
-            clippy::indexing_slicing,
             clippy::arithmetic_side_effects,
             reason = "i < 8 indexes 2 * i + 1 < 16 words"
         )]
