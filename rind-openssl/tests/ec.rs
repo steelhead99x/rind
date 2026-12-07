@@ -679,7 +679,16 @@ impl Context {
 #[test]
 fn an_unknown_group_fails_the_import_as_in_the_default_provider() {
     let ctx = Context::ec();
-    for group in ["foo", "p-256", "secp256r1", "NIST P-256", "", "P-256 "] {
+    let long = "P".repeat(1 << 20);
+    for group in [
+        "foo",
+        "p-256",
+        "secp256r1",
+        "NIST P-256",
+        "",
+        "P-256 ",
+        long.as_str(),
+    ] {
         for format in [None, Some("uncompressed"), Some("hybrid")] {
             assert!(
                 ctx.import_group(DEFAULT, group, format).is_err(),

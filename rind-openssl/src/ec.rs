@@ -882,6 +882,9 @@ const OPENSSL_NIST_NAMES: [&str; 15] = [
     "P-192", "P-224", "P-256", "P-384", "P-521",
 ];
 
+/// The length of the longest name in the two tables above.
+const LONGEST_CURVE_NAME: usize = 23;
+
 /// Whether OpenSSL resolves `name` to a curve, one of rind's or not.
 fn openssl_names_curve(name: &[u8]) -> bool {
     OPENSSL_NIST_NAMES
@@ -898,7 +901,7 @@ fn openssl_names_curve(name: &[u8]) -> bool {
 /// resolves but rind cannot back, such as `secp256k1`, is not one: that key
 /// imports and fails every use with rind's error.
 fn unknown_group(params: Params<'_>) -> Option<Failure> {
-    let name = params.find(c"group")?.utf8()?;
+    let name = params.find(c"group")?.utf8_within(LONGEST_CURVE_NAME)?;
     // The name is not echoed: it is the caller's and can be any length.
     (!openssl_names_curve(name)).then(|| Failure::invalid("the group names no curve"))
 }

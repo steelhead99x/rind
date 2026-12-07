@@ -141,7 +141,15 @@ impl Param {
     /// The bytes of an `OSSL_PARAM_UTF8_STRING` up to its first NUL, refused
     /// as another type or without data.
     pub(crate) fn utf8(&self) -> Option<&[u8]> {
+        self.utf8_within(usize::MAX)
+    }
+
+    /// As [`utf8`](Self::utf8), reading no more than `limit` bytes plus one,
+    /// so a longer value is told apart from one of `limit` without a scan of
+    /// all of it.
+    pub(crate) fn utf8_within(&self, limit: usize) -> Option<&[u8]> {
         let bytes = self.inline(UTF8_STRING)?;
+        let bytes = bytes.get(..limit.saturating_add(1)).unwrap_or(bytes);
         bytes.split(|&b| b == 0).next()
     }
 
