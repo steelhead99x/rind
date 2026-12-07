@@ -29,10 +29,13 @@ jobs:
             tier: portable
           - os: ubuntu-24.04-arm
             tier: native
-          # GitHub's arm64 runners run AArch32 code, so armv7 runs natively
-          # but for its Cortex-A15 tier.
+          # Most of GitHub's arm64 runners run AArch32 code, so armv7 runs
+          # natively but for its Cortex-A15 tier; sh/armv7-tiers.sh takes qemu
+          # on the rest.
           - os: ubuntu-24.04-arm
             tier: armv7
+          # Hosted: the Mac mini has no third macOS VM slot for a nightly runner
+          # (see admin/mac-mini-runners).
           - os: macos-latest
             tier: native
 

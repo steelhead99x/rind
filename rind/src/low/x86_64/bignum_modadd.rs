@@ -1,5 +1,10 @@
 // generated source. do not edit.
-#![allow(non_upper_case_globals, unused_macros, unused_imports)]
+#![allow(
+    non_upper_case_globals,
+    unused_macros,
+    unused_imports,
+    reason = "generated from assembly: constants keep their assembly names, and a routine uses only some of the shared macros"
+)]
 use crate::low::macros::*;
 
 // Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
@@ -66,6 +71,7 @@ macro_rules! c {
 /// Add modulo m, z := (x + y) mod m, assuming x and y reduced
 ///
 /// Inputs x[k], y[k], m[k]; output z[k]
+#[inline(never)]
 pub(crate) fn bignum_modadd(z: &mut [u64], x: &[u64], y: &[u64], m: &[u64]) {
     assert!(z.len() == x.len());
     assert!(z.len() == y.len());

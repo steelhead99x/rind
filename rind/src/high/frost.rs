@@ -8,15 +8,12 @@
 //! signing multiply by or combine secrets in constant time, and declassify
 //! only what they publish: the dealer's commitment, a participant's nonce
 //! commitments, and its signature share. Decoding, binding factors, the
-//! group commitment, and every verification handle public data, and the NIST
-//! curve's run its variable-time multiplications.
+//! group commitment, and every verification handle public data only, and
+//! every suite computes the group commitment and verifies with variable-time
+//! group sums.
 //!
 //! Distributed key generation, which RFC 9591 leaves out, waits for a
 //! consumer, as do the secp256k1 and Ed448 suites.
-
-// `as_chunks` takes no associated constant of a generic group, as clippy's
-// suggestion for `chunks_exact(G::ELEMENT_LEN)` would need.
-#![allow(clippy::chunks_exact_to_as_chunks)]
 
 use alloc::vec::Vec;
 use core::cmp::Ordering;
@@ -24,7 +21,8 @@ use core::fmt;
 
 use super::ed25519::Ed25519VerifyingKey;
 use crate::error::{Error, KeyFormatError};
-use crate::low::{self, Entry, ZeroableRef, ct};
+use crate::low::{self, Entry, ct};
+use crate::mid::hash_to_curve::Xmd;
 use crate::mid::rng::{RandomSource, SystemRandom};
 use crate::mid::sha2::{Sha256Context, Sha512Context};
 use crate::mid::{edwards25519, p256, ristretto255};
@@ -34,11 +32,25 @@ pub struct Suite {
     id: SuiteId,
 }
 
+/// A suite as keys and messages hold it: an id rather than a reference,
+/// since Aeneas cannot translate a loop over values that hold references.
+/// All-bits-zero is an id, so a wiped value holds one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[repr(u8)]
 enum SuiteId {
-    Ed25519Sha512,
+    Ed25519Sha512 = 0,
     Ristretto255Sha512,
     P256Sha256,
+}
+
+impl SuiteId {
+    fn suite(self) -> &'static Suite {
+        match self {
+            Self::Ed25519Sha512 => &ED25519_SHA512,
+            Self::Ristretto255Sha512 => &RISTRETTO255_SHA512,
+            Self::P256Sha256 => &P256_SHA256,
+        }
+    }
 }
 
 impl PartialEq for Suite {
@@ -104,6 +116,9 @@ trait Group: 'static {
     /// An element; the NIST curve's excludes the identity.
     type Element: Copy;
 
+    /// The hash of `H4` and `H5`.
+    type Hash: Xmd;
+
     fn suite() -> &'static Suite;
 
     /// `DeserializeScalar`: below the group order, zero included. Whether
@@ -128,13 +143,18 @@ trait Group: 'static {
     /// A uniformly random nonzero scalar.
     fn random_scalar() -> Result<Self::Scalar, Error>;
 
-    /// `H1`, `H2`, or `H3`, by its `tag` (`rho`, `chal`, or `nonce`), of
-    /// the concatenation of `msg`.
-    fn hash_to_scalar(tag: &[u8], msg: &[&[u8]]) -> Result<Self::Scalar, Error>;
+    /// `H1` or `H3`, by its `tag` (`rho` or `nonce`), of the concatenation
+    /// of `msg`. A fixed count of parts, with empty ones for padding, as
+    /// Aeneas cannot translate a trait method generic over the count. `H2`
+    /// goes through [`Self::hash_challenge`], which Ed25519 overrides, so
+    /// `chal` is no tag to pass here.
+    fn hash_to_scalar(tag: &[u8], msg: [&[u8]; 4]) -> Result<Self::Scalar, Error>;
 
-    /// `H4` or `H5`, by its `tag` (`msg` or `com`), of the concatenation of
-    /// `msg`.
-    fn hash(tag: &[u8], msg: &[&[u8]]) -> Bytes<MAX_DIGEST>;
+    /// `H2`, of the concatenation of `msg`.
+    fn hash_challenge(msg: [&[u8]; 3]) -> Result<Self::Scalar, Error> {
+        let [r, public_key, message] = msg;
+        Self::hash_to_scalar(b"chal", [r, public_key, message, &[]])
+    }
 
     /// `DeserializeElement` of a public encoding of `ELEMENT_LEN` bytes,
     /// refusing one that does not decode, the identity, and, on Ed25519, a
@@ -156,7 +176,9 @@ trait Group: 'static {
 
     /// The sum of `scalar * element` over `terms`, for public values, or
     /// `None` at the identity.
-    fn public_mul_sum(terms: &[(Self::Element, Self::Scalar)]) -> Option<Self::Element>;
+    fn public_mul_sum<'a>(
+        terms: impl IntoIterator<Item = (&'a Self::Element, &'a Self::Scalar)>,
+    ) -> Option<Self::Element>;
 
     /// `g * G + p * element`, for public values, or `None` at the identity.
     fn public_mul_base_add(
@@ -167,7 +189,10 @@ trait Group: 'static {
 }
 
 /// SHA-512 of `prefix || tag || msg`, for the edwards25519 suites.
-fn sha512(prefix: &[u8], tag: &[u8], msg: &[&[u8]]) -> [u8; 64] {
+///
+/// The parts come by value: Aeneas cannot translate a loop over references
+/// to them.
+fn sha512<const N: usize>(prefix: &[u8], tag: &[u8], msg: [&[u8]; N]) -> [u8; 64] {
     let mut hash = Sha512Context::new();
     hash.update(prefix);
     hash.update(tag);
@@ -177,31 +202,26 @@ fn sha512(prefix: &[u8], tag: &[u8], msg: &[&[u8]]) -> [u8; 64] {
     hash.finish()
 }
 
-/// A digest, as [`Group::hash`] returns it.
-fn digest(bytes: &[u8]) -> Bytes<MAX_DIGEST> {
-    let mut digest = Bytes::zeroed(bytes.len());
-    digest.as_mut().copy_from_slice(bytes);
-    digest
+/// `H4` or `H5`, by its `tag` (`msg` or `com`): `G`'s hash of
+/// `contextString || tag`, to which the caller adds the message.
+fn hasher<G: Group>(tag: &[u8]) -> G::Hash {
+    let mut hash = G::Hash::new();
+    hash.update(G::CONTEXT);
+    hash.update(tag);
+    hash
 }
 
-/// The sum of `scalar * element` over `terms`, for the edwards25519
-/// suites, whose only multiplication is constant-time: a term whose public
-/// scalar is one, such as a hiding commitment, is added without one.
-fn edwards_mul_sum<G: Group>(
-    terms: &[(G::Element, G::Scalar)],
-    mul: impl Fn(&G::Element, &G::Scalar) -> G::Element,
-    add: impl Fn(&G::Element, &G::Element) -> G::Element,
-) -> Option<G::Element> {
-    let one = G::scalar_to_bytes(&scalar_from_u16::<G>(1));
-    terms
-        .iter()
-        .map(
-            |(element, scalar)| match G::scalar_to_bytes(scalar) == one {
-                true => *element,
-                false => mul(element, scalar),
-            },
-        )
-        .reduce(|sum, product| add(&sum, &product))
+/// The digest of a [`hasher`].
+#[expect(
+    clippy::indexing_slicing,
+    reason = "every suite's hash output is at most MAX_DIGEST = out.len()"
+)]
+fn digest<G: Group>(hash: &G::Hash) -> Bytes<MAX_DIGEST> {
+    let mut out = [0; MAX_DIGEST];
+    hash.finish_into(&mut out);
+    let mut digest = Bytes::zeroed(G::Hash::OUTPUT);
+    digest.as_mut().copy_from_slice(&out[..G::Hash::OUTPUT]);
+    digest
 }
 
 /// FROST(Ed25519, SHA-512), over `mid`'s edwards25519.
@@ -227,6 +247,7 @@ impl Group for Ed25519 {
     const LITTLE_ENDIAN: bool = true;
     type Scalar = edwards25519::Scalar;
     type Element = edwards25519::Point;
+    type Hash = Sha512Context;
 
     fn suite() -> &'static Suite {
         &ED25519_SHA512
@@ -260,18 +281,20 @@ impl Group for Ed25519 {
         edwards25519::Scalar::random()
     }
 
-    /// `H2` is SHA-512 alone, as Ed25519's challenge is, so the signature
-    /// verifies as Ed25519's.
-    fn hash_to_scalar(tag: &[u8], msg: &[&[u8]]) -> Result<Self::Scalar, Error> {
-        let uniform = match tag {
-            b"chal" => sha512(b"", b"", msg),
-            _ => sha512(Self::CONTEXT, tag, msg),
-        };
-        Ok(edwards25519::Scalar::from_uniform_bytes(&uniform))
+    fn hash_to_scalar(tag: &[u8], msg: [&[u8]; 4]) -> Result<Self::Scalar, Error> {
+        Ok(edwards25519::Scalar::from_uniform_bytes(&sha512(
+            Self::CONTEXT,
+            tag,
+            msg,
+        )))
     }
 
-    fn hash(tag: &[u8], msg: &[&[u8]]) -> Bytes<MAX_DIGEST> {
-        digest(&sha512(Self::CONTEXT, tag, msg))
+    /// SHA-512 alone, as Ed25519's challenge is, so the signature verifies
+    /// as Ed25519's.
+    fn hash_challenge(msg: [&[u8]; 3]) -> Result<Self::Scalar, Error> {
+        Ok(edwards25519::Scalar::from_uniform_bytes(&sha512(
+            b"", b"", msg,
+        )))
     }
 
     /// RFC 8032 5.1.3's decoding, then `[L]P = 0`, checked as
@@ -279,7 +302,7 @@ impl Group for Ed25519 {
     fn element_from_bytes(bytes: &[u8]) -> Option<Self::Element> {
         let point = edwards25519::Point::from_bytes(bytes.try_into().ok()?)?;
         let point = Self::not_identity(point)?;
-        let minus_one = scalar_from_u16::<Self>(1).neg();
+        let minus_one = edwards25519::Scalar::ONE.neg();
         match Self::not_identity(point.mul(&minus_one).add(&point)) {
             Some(_) => None,
             None => Some(point),
@@ -301,9 +324,10 @@ impl Group for Ed25519 {
         edwards25519::Point::mul_base(scalar)
     }
 
-    fn public_mul_sum(terms: &[(Self::Element, Self::Scalar)]) -> Option<Self::Element> {
-        edwards_mul_sum::<Self>(terms, |e, s| e.mul(s), |a, b| a.add(b))
-            .and_then(Self::not_identity)
+    fn public_mul_sum<'a>(
+        terms: impl IntoIterator<Item = (&'a Self::Element, &'a Self::Scalar)>,
+    ) -> Option<Self::Element> {
+        Self::not_identity(Self::Element::public_mul_sum(terms))
     }
 
     fn public_mul_base_add(
@@ -311,7 +335,7 @@ impl Group for Ed25519 {
         element: &Self::Element,
         p: &Self::Scalar,
     ) -> Option<Self::Element> {
-        Self::not_identity(edwards25519::Point::mul_base(g).add(&element.mul(p)))
+        Self::not_identity(element.public_mul_base_add(g, p))
     }
 }
 
@@ -332,6 +356,7 @@ impl Group for Ristretto255 {
     const LITTLE_ENDIAN: bool = true;
     type Scalar = ristretto255::Scalar;
     type Element = ristretto255::Element;
+    type Hash = Sha512Context;
 
     fn suite() -> &'static Suite {
         &RISTRETTO255_SHA512
@@ -365,16 +390,12 @@ impl Group for Ristretto255 {
         ristretto255::Scalar::random()
     }
 
-    fn hash_to_scalar(tag: &[u8], msg: &[&[u8]]) -> Result<Self::Scalar, Error> {
+    fn hash_to_scalar(tag: &[u8], msg: [&[u8]; 4]) -> Result<Self::Scalar, Error> {
         Ok(ristretto255::Scalar::from_uniform_bytes(&sha512(
             Self::CONTEXT,
             tag,
             msg,
         )))
-    }
-
-    fn hash(tag: &[u8], msg: &[&[u8]]) -> Bytes<MAX_DIGEST> {
-        digest(&sha512(Self::CONTEXT, tag, msg))
     }
 
     fn element_from_bytes(bytes: &[u8]) -> Option<Self::Element> {
@@ -392,9 +413,10 @@ impl Group for Ristretto255 {
         ristretto255::Element::mul_base(scalar)
     }
 
-    fn public_mul_sum(terms: &[(Self::Element, Self::Scalar)]) -> Option<Self::Element> {
-        edwards_mul_sum::<Self>(terms, |e, s| e.mul(s), |a, b| a.add(b))
-            .and_then(Self::not_identity)
+    fn public_mul_sum<'a>(
+        terms: impl IntoIterator<Item = (&'a Self::Element, &'a Self::Scalar)>,
+    ) -> Option<Self::Element> {
+        Self::not_identity(Self::Element::public_mul_sum(terms))
     }
 
     fn public_mul_base_add(
@@ -402,7 +424,7 @@ impl Group for Ristretto255 {
         element: &Self::Element,
         p: &Self::Scalar,
     ) -> Option<Self::Element> {
-        Self::not_identity(ristretto255::Element::mul_base(g).add(&element.mul(p)))
+        Self::not_identity(element.public_mul_base_add(g, p))
     }
 }
 
@@ -415,6 +437,7 @@ impl Group for P256 {
     const LITTLE_ENDIAN: bool = false;
     type Scalar = p256::Scalar;
     type Element = p256::Point;
+    type Hash = Sha256Context;
 
     fn suite() -> &'static Suite {
         &P256_SHA256
@@ -449,22 +472,17 @@ impl Group for P256 {
     }
 
     /// RFC 9380's `hash_to_field` with the DST `contextString || tag`.
-    fn hash_to_scalar(tag: &[u8], msg: &[&[u8]]) -> Result<Self::Scalar, Error> {
+    #[expect(
+        clippy::arithmetic_side_effects,
+        clippy::indexing_slicing,
+        reason = "CONTEXT is 20 bytes and every tag at most 5, so len <= 25 < dst.len()"
+    )]
+    fn hash_to_scalar(tag: &[u8], msg: [&[u8]; 4]) -> Result<Self::Scalar, Error> {
         let mut dst = [0u8; 32];
         let len = Self::CONTEXT.len() + tag.len();
         dst[..Self::CONTEXT.len()].copy_from_slice(Self::CONTEXT);
         dst[Self::CONTEXT.len()..len].copy_from_slice(tag);
-        p256::hash_to_curve::hash_to_scalar(msg, &dst[..len])
-    }
-
-    fn hash(tag: &[u8], msg: &[&[u8]]) -> Bytes<MAX_DIGEST> {
-        let mut hash = Sha256Context::new();
-        hash.update(Self::CONTEXT);
-        hash.update(tag);
-        for part in msg {
-            hash.update(part);
-        }
-        digest(&hash.finish())
+        p256::hash_to_curve::hash_to_scalar(&msg, &dst[..len])
     }
 
     /// No compressed encoding is the point at infinity.
@@ -482,8 +500,10 @@ impl Group for P256 {
         p256::Point::mul_base(scalar)
     }
 
-    fn public_mul_sum(terms: &[(Self::Element, Self::Scalar)]) -> Option<Self::Element> {
-        p256::Point::public_mul_sum(terms.iter().map(|(element, scalar)| (element, scalar)))
+    fn public_mul_sum<'a>(
+        terms: impl IntoIterator<Item = (&'a Self::Element, &'a Self::Scalar)>,
+    ) -> Option<Self::Element> {
+        p256::Point::public_mul_sum(terms)
     }
 
     fn public_mul_base_add(
@@ -541,6 +561,12 @@ impl<const N: usize> AsRef<[u8]> for Bytes<N> {
 
 impl<const N: usize> low::Zeroable for Bytes<N> {}
 
+/// `identifier || hiding || binding`: [`Commitments`]' length on `G`.
+#[expect(clippy::arithmetic_side_effects, reason = "ELEMENT_LEN is at most 33")]
+const fn commitments_len<G: Group>() -> usize {
+    SCALAR_LEN + 2 * G::ELEMENT_LEN
+}
+
 /// `n` as a scalar, for the dealer's identifiers and polynomial powers.
 fn scalar_from_u16<G: Group>(n: u16) -> G::Scalar {
     let mut bytes = [0u8; SCALAR_LEN];
@@ -592,13 +618,36 @@ fn decode_element<G: Group>(bytes: &[u8]) -> Result<Bytes<MAX_ELEMENT>, Error> {
 /// run is known to reach.
 const IDENTITY_ERROR: KeyFormatError = KeyFormatError::SmallOrder;
 
+/// `a` against `b`, identifiers of `G`, as the integers they encode.
+#[expect(
+    clippy::arithmetic_side_effects,
+    clippy::indexing_slicing,
+    reason = "i < SCALAR_LEN, so j is a byte index"
+)]
+fn compare<G: Group>(a: &[u8; SCALAR_LEN], b: &[u8; SCALAR_LEN]) -> Ordering {
+    for i in 0..SCALAR_LEN {
+        // The most significant byte first.
+        let j = match G::LITTLE_ENDIAN {
+            true => SCALAR_LEN - 1 - i,
+            false => i,
+        };
+        if a[j] != b[j] {
+            return match a[j] < b[j] {
+                true => Ordering::Less,
+                false => Ordering::Greater,
+            };
+        }
+    }
+    Ordering::Equal
+}
+
 /// A participant's identifier: a nonzero scalar, unique within a group.
 ///
 /// Identifiers order as the integers they are, as RFC 9591 sorts its
 /// commitment lists.
 #[derive(Clone, Copy)]
 pub struct Identifier {
-    suite: ZeroableRef<Suite>,
+    suite: SuiteId,
     bytes: [u8; SCALAR_LEN],
 }
 
@@ -607,43 +656,34 @@ impl Identifier {
     /// refused unless it is from 1 to the group order less one.
     pub fn new(suite: &'static Suite, bytes: &[u8]) -> Result<Self, Error> {
         let _entry = Entry::new_public();
-        let bytes: [u8; SCALAR_LEN] = bytes
-            .try_into()
-            .map_err(|_| Error::from(KeyFormatError::WrongLength))?;
-        with_group!(suite, G => match G::scalar_from_bytes(&bytes) {
+        let Ok(bytes): Result<&[u8; SCALAR_LEN], _> = bytes.try_into() else {
+            return Err(KeyFormatError::WrongLength.into());
+        };
+        with_group!(suite, G => match G::scalar_from_bytes(bytes) {
             Some(x) if !G::is_zero(&x) => Ok(()),
             _ => Err(Error::from(KeyFormatError::ScalarOutOfRange)),
         })?;
         Ok(Self {
-            suite: ZeroableRef::new(suite),
-            bytes,
+            suite: suite.id,
+            bytes: *bytes,
         })
     }
 
     /// `n`, the identifier RFC 9591's dealer gives the `n`th participant.
     fn from_u16<G: Group>(n: u16) -> Self {
         Self {
-            suite: ZeroableRef::new(G::suite()),
+            suite: G::suite().id,
             bytes: G::scalar_to_bytes(&scalar_from_u16::<G>(n)),
         }
     }
 
     /// Returns the identifier's suite.
     pub fn suite(&self) -> &'static Suite {
-        self.suite.get()
+        self.suite.suite()
     }
 
     fn scalar<G: Group>(&self) -> G::Scalar {
         scalar::<G>(&self.bytes)
-    }
-
-    /// The bytes, most significant first.
-    fn big_endian(&self) -> [u8; SCALAR_LEN] {
-        let mut bytes = self.bytes;
-        if with_group!(self.suite(), G => G::LITTLE_ENDIAN) {
-            bytes.reverse();
-        }
-        bytes
     }
 }
 
@@ -653,9 +693,10 @@ impl AsRef<[u8]> for Identifier {
     }
 }
 
+/// As [`Ord`]: within a suite, the bytes determine the integer.
 impl PartialEq for Identifier {
     fn eq(&self, other: &Self) -> bool {
-        self.cmp(other) == Ordering::Equal
+        self.suite == other.suite && self.bytes == other.bytes
     }
 }
 
@@ -670,13 +711,18 @@ impl PartialOrd for Identifier {
 /// By suite, then as integers.
 impl Ord for Identifier {
     fn cmp(&self, other: &Self) -> Ordering {
-        (self.suite().id, self.big_endian()).cmp(&(other.suite().id, other.big_endian()))
+        match self.suite.cmp(&other.suite) {
+            Ordering::Equal => {
+                with_group!(self.suite(), G => compare::<G>(&self.bytes, &other.bytes))
+            }
+            ordering => ordering,
+        }
     }
 }
 
 impl core::hash::Hash for Identifier {
     fn hash<H: core::hash::Hasher>(&self, state: &mut H) {
-        self.suite().id.hash(state);
+        self.suite.hash(state);
         self.bytes.hash(state);
     }
 }
@@ -692,7 +738,7 @@ impl low::Zeroable for Identifier {}
 /// A group's public key, under which its signatures verify.
 #[derive(Clone, Copy)]
 pub struct PublicKey {
-    suite: ZeroableRef<Suite>,
+    suite: SuiteId,
     bytes: Bytes<MAX_ELEMENT>,
 }
 
@@ -706,14 +752,14 @@ impl PublicKey {
     pub fn new(suite: &'static Suite, bytes: &[u8]) -> Result<Self, Error> {
         let _entry = Entry::new_public();
         with_group!(suite, G => Ok(Self {
-            suite: ZeroableRef::new(suite),
+            suite: suite.id,
             bytes: decode_element::<G>(bytes)?,
         }))
     }
 
     /// Returns the key's suite.
     pub fn suite(&self) -> &'static Suite {
-        self.suite.get()
+        self.suite.suite()
     }
 
     /// Verifies a group's `signature` of `message`, by RFC 9591 section
@@ -734,12 +780,12 @@ impl PublicKey {
 
     /// `z * G == R + c * PK`, for `c = H2(R || PK || message)`.
     fn verify_prime_order<G: Group>(&self, message: &[u8], signature: &[u8]) -> Result<(), Error> {
-        if signature.len() != G::ELEMENT_LEN + SCALAR_LEN {
-            return Err(Error::BadSignature);
-        }
-        let (r, z) = signature.split_at(G::ELEMENT_LEN);
+        let (r, z) = signature
+            .split_at_checked(G::ELEMENT_LEN)
+            .ok_or(Error::BadSignature)?;
+        let z: &[u8; SCALAR_LEN] = z.try_into().map_err(|_| Error::BadSignature)?;
         let r = G::element_from_bytes(r).ok_or(Error::BadSignature)?;
-        let z = G::scalar_from_bytes(z.try_into().unwrap()).ok_or(Error::BadSignature)?;
+        let z = G::scalar_from_bytes(z).ok_or(Error::BadSignature)?;
         let c = challenge::<G>(&G::element_to_bytes(&r), self, message)?;
         check_equation::<G>(&z, &element::<G>(self.as_ref()), &c, &r)
     }
@@ -790,10 +836,7 @@ fn challenge<G: Group>(
     public_key: &PublicKey,
     message: &[u8],
 ) -> Result<G::Scalar, Error> {
-    G::hash_to_scalar(
-        b"chal",
-        &[group_commitment.as_ref(), public_key.as_ref(), message],
-    )
+    G::hash_challenge([group_commitment.as_ref(), public_key.as_ref(), message])
 }
 
 /// The dealer's commitment to its secret polynomial, RFC 9591's
@@ -803,7 +846,7 @@ fn challenge<G: Group>(
 /// Its encoding is the coefficients' commitments, concatenated.
 #[derive(Clone)]
 pub struct VssCommitment {
-    suite: &'static Suite,
+    suite: SuiteId,
     public_key: PublicKey,
     min_signers: u16,
     bytes: Vec<u8>,
@@ -817,28 +860,40 @@ impl VssCommitment {
     /// decode or is the identity.
     pub fn new(suite: &'static Suite, bytes: &[u8]) -> Result<Self, Error> {
         let _entry = Entry::new_public();
-        with_group!(suite, G => {
-            let count = bytes.len() / G::ELEMENT_LEN;
-            if !bytes.len().is_multiple_of(G::ELEMENT_LEN) || !(2..=usize::from(u16::MAX)).contains(&count) {
-                return Err(Error::WrongLength);
-            }
-            for coefficient in bytes.chunks_exact(G::ELEMENT_LEN) {
-                decode_element::<G>(coefficient)?;
-            }
-            Ok(Self::from_checked::<G>(bytes.to_vec(), count as u16))
-        })
+        with_group!(suite, G => Self::load::<G>(bytes))
+    }
+
+    /// [`Self::new`] on `G`.
+    fn load<G: Group>(bytes: &[u8]) -> Result<Self, Error> {
+        #[expect(
+            clippy::arithmetic_side_effects,
+            reason = "ELEMENT_LEN is a nonzero constant of the group"
+        )]
+        let count = bytes.len() / G::ELEMENT_LEN;
+        if !bytes.len().is_multiple_of(G::ELEMENT_LEN)
+            || !(2..=usize::from(u16::MAX)).contains(&count)
+        {
+            return Err(Error::WrongLength);
+        }
+        let mut rest = bytes;
+        while let Some((coefficient, tail)) = rest.split_at_checked(G::ELEMENT_LEN) {
+            rest = tail;
+            decode_element::<G>(coefficient)?;
+        }
+        Ok(Self::from_checked::<G>(bytes.to_vec(), count as u16))
     }
 
     /// A commitment of `min_signers` checked elements.
     fn from_checked<G: Group>(bytes: Vec<u8>, min_signers: u16) -> Self {
         let mut public_key = Bytes::zeroed(G::ELEMENT_LEN);
-        public_key
-            .as_mut()
-            .copy_from_slice(&bytes[..G::ELEMENT_LEN]);
+        let (constant_term, _) = bytes
+            .split_at_checked(G::ELEMENT_LEN)
+            .expect("min_signers >= 1 elements");
+        public_key.as_mut().copy_from_slice(constant_term);
         Self {
-            suite: G::suite(),
+            suite: G::suite().id,
             public_key: PublicKey {
-                suite: ZeroableRef::new(G::suite()),
+                suite: G::suite().id,
                 bytes: public_key,
             },
             min_signers,
@@ -848,7 +903,7 @@ impl VssCommitment {
 
     /// Returns the commitment's suite.
     pub fn suite(&self) -> &'static Suite {
-        self.suite
+        self.suite.suite()
     }
 
     /// Returns the group's public key, the commitment to the secret.
@@ -866,13 +921,17 @@ impl VssCommitment {
     fn public_share<G: Group>(&self, identifier: &Identifier) -> Option<G::Element> {
         let x = identifier.scalar::<G>();
         let mut power = scalar_from_u16::<G>(1);
-        let mut terms = Vec::with_capacity(usize::from(self.min_signers));
-        for coefficient in self.bytes.chunks_exact(G::ELEMENT_LEN) {
+        let mut points = Vec::with_capacity(usize::from(self.min_signers));
+        let mut powers = Vec::with_capacity(usize::from(self.min_signers));
+        let mut rest: &[u8] = &self.bytes;
+        while let Some((coefficient, tail)) = rest.split_at_checked(G::ELEMENT_LEN) {
+            rest = tail;
             let next = mul::<G>(&power, &x);
-            terms.push((element::<G>(coefficient), power));
+            points.push(element::<G>(coefficient));
+            powers.push(power);
             power = next;
         }
-        G::public_mul_sum(&terms)
+        G::public_mul_sum(points.iter().zip(&powers))
     }
 }
 
@@ -893,7 +952,7 @@ impl Eq for VssCommitment {}
 impl fmt::Debug for VssCommitment {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("VssCommitment")
-            .field("suite", self.suite)
+            .field("suite", self.suite())
             .field("bytes", &self.as_ref())
             .finish()
     }
@@ -919,9 +978,18 @@ pub fn deal(
         let mut coefficients = Vec::with_capacity(usize::from(min_signers));
         let mut drawn = Ok(());
         while drawn.is_ok() && coefficients.len() < usize::from(min_signers) {
-            drawn = G::random_scalar().map(|c| coefficients.push(c));
+            drawn = match G::random_scalar() {
+                Ok(coefficient) => {
+                    coefficients.push(coefficient);
+                    Ok(())
+                }
+                Err(error) => Err(error),
+            };
         }
-        let dealt = drawn.map(|()| deal_with::<G>(&coefficients, max_signers));
+        let dealt = match drawn {
+            Ok(()) => Ok(deal_with::<G>(&coefficients, max_signers)),
+            Err(error) => Err(error),
+        };
         // The constant coefficient is the group's signing key; the capacity
         // held every coefficient, so no push moved one, leaving a copy
         // freed unwiped.
@@ -937,39 +1005,40 @@ fn deal_with<G: Group>(
     coefficients: &[G::Scalar],
     max_signers: u16,
 ) -> (Vec<SigningShare>, VssCommitment) {
+    #[expect(
+        clippy::arithmetic_side_effects,
+        reason = "there are at most 2^16 - 1 coefficients, of elements of at most 33 bytes"
+    )]
     let mut commitment = Vec::with_capacity(coefficients.len() * G::ELEMENT_LEN);
     for coefficient in coefficients {
         let element = ct::into_public(G::element_to_bytes(&G::mul_base(coefficient)));
         commitment.extend_from_slice(element.as_ref());
     }
     let commitment = VssCommitment::from_checked::<G>(commitment, coefficients.len() as u16);
-    let shares = (1..=max_signers)
-        .map(|n| {
-            let identifier = Identifier::from_u16::<G>(n);
-            let x = identifier.scalar::<G>();
-            // Horner's rule, from the highest coefficient.
-            let secret = coefficients
-                .iter()
-                .rev()
-                .fold(scalar_from_u16::<G>(0), |acc, coefficient| {
-                    G::mul_add(&acc, &x, coefficient)
-                });
-            SigningShare {
-                suite: ZeroableRef::new(G::suite()),
-                identifier,
-                secret: G::scalar_to_bytes(&secret),
-                public_key: *commitment.public_key(),
-                min_signers: coefficients.len() as u16,
-            }
-        })
-        .collect();
+    let mut shares = Vec::with_capacity(usize::from(max_signers));
+    for n in 1..=max_signers {
+        let identifier = Identifier::from_u16::<G>(n);
+        let x = identifier.scalar::<G>();
+        // Horner's rule, from the highest coefficient.
+        let mut secret = scalar_from_u16::<G>(0);
+        for coefficient in coefficients.iter().rev() {
+            secret = G::mul_add(&secret, &x, coefficient);
+        }
+        shares.push(SigningShare {
+            suite: G::suite().id,
+            identifier,
+            secret: G::scalar_to_bytes(&secret),
+            public_key: *commitment.public_key(),
+            min_signers: coefficients.len() as u16,
+        });
+    }
     (shares, commitment)
 }
 
 /// A participant's share of a group's signing key, with its identifier and
 /// the group's public key, wiped on drop.
 pub struct SigningShare {
-    suite: ZeroableRef<Suite>,
+    suite: SuiteId,
     identifier: Identifier,
     secret: [u8; SCALAR_LEN],
     public_key: PublicKey,
@@ -994,24 +1063,15 @@ impl SigningShare {
         if identifier.suite() != commitment.suite() {
             return Err(Error::Unsupported);
         }
-        let secret: [u8; SCALAR_LEN] = scalar
-            .try_into()
-            .map_err(|_| Error::from(KeyFormatError::WrongLength))?;
+        let Ok(secret): Result<&[u8; SCALAR_LEN], _> = scalar.try_into() else {
+            return Err(KeyFormatError::WrongLength.into());
+        };
+        let mut secret = *secret;
         // The share's bytes are secret; their length is not.
-        ct::secret_slice(&secret);
-        with_group!(commitment.suite(), G => {
-            let sk = match G::scalar_from_bytes(&secret) {
-                Some(sk) if !ct::into_public(G::is_zero(&sk)) => sk,
-                _ => return Err(KeyFormatError::ScalarOutOfRange.into()),
-            };
-            let public = ct::into_public(G::element_to_bytes(&G::mul_base(&sk)));
-            match commitment.public_share::<G>(identifier) {
-                Some(want) if G::element_to_bytes(&want) == public => {}
-                _ => return Err(KeyFormatError::MismatchedPublicKey.into()),
-            }
-        });
+        ct::secret_slice(&mut secret);
+        with_group!(commitment.suite(), G => Self::check::<G>(identifier, &secret, commitment))?;
         Ok(Self {
-            suite: ZeroableRef::new(commitment.suite()),
+            suite: commitment.suite,
             identifier: *identifier,
             secret,
             public_key: *commitment.public_key(),
@@ -1019,14 +1079,33 @@ impl SigningShare {
         })
     }
 
+    /// `vss_verify` of `secret` as `identifier`'s share on `G`.
+    fn check<G: Group>(
+        identifier: &Identifier,
+        secret: &[u8; SCALAR_LEN],
+        commitment: &VssCommitment,
+    ) -> Result<(), Error> {
+        let sk = match G::scalar_from_bytes(secret) {
+            Some(sk) if !ct::into_public(G::is_zero(&sk)) => sk,
+            _ => return Err(KeyFormatError::ScalarOutOfRange.into()),
+        };
+        let public = ct::into_public(G::element_to_bytes(&G::mul_base(&sk)));
+        match commitment.public_share::<G>(identifier) {
+            Some(want) if G::element_to_bytes(&want) == public => Ok(()),
+            _ => Err(KeyFormatError::MismatchedPublicKey.into()),
+        }
+    }
+
     /// Encodes the share as [`Self::from_scalar`] loads it.
     pub fn to_scalar(&self) -> Scalar {
+        let _entry = Entry::new_secret();
+        Entry::assert_secret_held();
         Scalar(self.secret)
     }
 
     /// Returns the share's suite.
     pub fn suite(&self) -> &'static Suite {
-        self.suite.get()
+        self.suite.suite()
     }
 
     /// Returns the participant's identifier.
@@ -1088,7 +1167,7 @@ impl fmt::Debug for Scalar {
 /// [`Self::sign`] consumes them, and they cannot be copied or encoded, so a
 /// pair of nonces signs at most once.
 pub struct SigningNonces {
-    suite: ZeroableRef<Suite>,
+    suite: SuiteId,
     /// The secret and group key of the share that drew them, which with the
     /// identifier in the commitments name that share: one dealer's
     /// polynomials can share a group key yet give one identifier different
@@ -1112,19 +1191,35 @@ impl SigningNonces {
         let _entry = Entry::new_secret();
         let mut random = [[0u8; 32]; 2];
         // A zero nonce, with a chance of about 2^-252 a draw, would put the
-        // identity in the commitments; another draw replaces it.
+        // identity in the commitments; another draw replaces it. A round
+        // after one that drew nonces or failed does nothing.
+        let mut nonces = Ok(None);
         for _ in 0..64 {
-            for bytes in &mut random {
-                SystemRandom.fill(bytes)?;
-                ct::secret_slice(bytes);
-            }
-            let nonces = with_group!(share.suite(), G => Self::commit_with::<G>(share, &random)?);
-            if let Some(nonces) = nonces {
-                let commitments = nonces.commitments.clone();
-                return Ok((nonces, commitments));
+            if let Ok(None) = nonces {
+                nonces = match Self::draw(&mut random) {
+                    Ok(()) => {
+                        with_group!(share.suite(), G => Self::commit_with::<G>(share, &random))
+                    }
+                    Err(error) => Err(error),
+                };
             }
         }
-        Err(Error::RngFailed)
+        match nonces? {
+            Some(nonces) => {
+                let commitments = nonces.commitments.clone();
+                Ok((nonces, commitments))
+            }
+            None => Err(Error::RngFailed),
+        }
+    }
+
+    /// Fills `random` from the system random source, as secret bytes.
+    fn draw(random: &mut [[u8; 32]; 2]) -> Result<(), Error> {
+        SystemRandom.fill(&mut random[0])?;
+        ct::secret_slice(&mut random[0]);
+        SystemRandom.fill(&mut random[1])?;
+        ct::secret_slice(&mut random[1]);
+        Ok(())
     }
 
     /// `commit` with the hiding and binding nonces' randomness, or `None`
@@ -1134,26 +1229,25 @@ impl SigningNonces {
         random: &[[u8; 32]; 2],
     ) -> Result<Option<Self>, Error> {
         let secret = share.secret;
-        let [hiding, binding] = [&random[0], &random[1]]
-            .map(|random| G::hash_to_scalar(b"nonce", &[random.as_slice(), secret.as_slice()]));
+        let hiding = G::hash_to_scalar(b"nonce", [&random[0], &secret, &[], &[]]);
+        let binding = G::hash_to_scalar(b"nonce", [&random[1], &secret, &[], &[]]);
         let (hiding, binding) = (hiding?, binding?);
         if ct::into_public(G::is_zero(&hiding) | G::is_zero(&binding)) {
             return Ok(None);
         }
         let mut commitments = Commitments {
-            suite: ZeroableRef::new(G::suite()),
-            bytes: Bytes::zeroed(SCALAR_LEN + 2 * G::ELEMENT_LEN),
+            suite: G::suite().id,
+            bytes: Bytes::zeroed(commitments_len::<G>()),
         };
-        let bytes = commitments.bytes.as_mut();
-        bytes[..SCALAR_LEN].copy_from_slice(share.identifier.as_ref());
-        for (nonce, out) in [&hiding, &binding]
-            .into_iter()
-            .zip(bytes[SCALAR_LEN..].chunks_exact_mut(G::ELEMENT_LEN))
-        {
-            out.copy_from_slice(ct::into_public(G::element_to_bytes(&G::mul_base(nonce))).as_ref());
-        }
+        let (identifier, elements) = commitments.bytes.as_mut().split_at_mut(SCALAR_LEN);
+        identifier.copy_from_slice(&share.identifier.bytes);
+        let (hiding_out, binding_out) = elements.split_at_mut(G::ELEMENT_LEN);
+        hiding_out
+            .copy_from_slice(ct::into_public(G::element_to_bytes(&G::mul_base(&hiding))).as_ref());
+        binding_out
+            .copy_from_slice(ct::into_public(G::element_to_bytes(&G::mul_base(&binding))).as_ref());
         Ok(Some(Self {
-            suite: ZeroableRef::new(G::suite()),
+            suite: G::suite().id,
             share: secret,
             public_key: share.public_key,
             hiding: G::scalar_to_bytes(&hiding),
@@ -1192,23 +1286,24 @@ impl SigningNonces {
         if package.commitments.len() < usize::from(share.min_signers) {
             return Err(Error::WrongLength);
         }
-        let index = package.index(&share.identifier)?;
-        if package.commitments[index] != self.commitments {
-            return Err(KeyFormatError::MismatchedCommitments.into());
-        }
-        with_group!(share.suite(), G => Ok(self.sign_with::<G>(share, package, index)))
+        with_group!(share.suite(), G => self.sign_with::<G>(share, package))
     }
 
-    /// `hiding + binding * rho + lambda * c * sk`.
+    /// `hiding + binding * rho + lambda * c * sk`, once the package holds
+    /// these nonces' commitments under the share's identifier.
     fn sign_with<G: Group>(
         &self,
         share: &SigningShare,
         package: &SigningPackage,
-        index: usize,
-    ) -> SignatureShare {
-        let rho = scalar::<G>(&package.binding_factors[index]);
+    ) -> Result<SignatureShare, Error> {
+        let index = package.index::<G>(&share.identifier)?;
+        if package.commitments.get(index) != Some(&self.commitments) {
+            return Err(KeyFormatError::MismatchedCommitments.into());
+        }
+        let rho = package.binding_factors.get(index);
+        let rho = scalar::<G>(rho.ok_or(KeyFormatError::UnknownIdentifier)?);
         let c = scalar::<G>(&package.challenge);
-        let lambda = package.lagrange::<G>(index);
+        let lambda = package.lagrange::<G>(&share.identifier);
         let z = G::mul_add(
             &mul::<G>(&lambda, &c),
             &scalar::<G>(&share.secret),
@@ -1218,18 +1313,18 @@ impl SigningNonces {
                 &scalar::<G>(&self.hiding),
             ),
         );
-        let mut bytes = [0u8; SCALAR_LEN * 2];
-        bytes[..SCALAR_LEN].copy_from_slice(share.identifier.as_ref());
-        bytes[SCALAR_LEN..].copy_from_slice(&ct::into_public(G::scalar_to_bytes(&z)));
-        SignatureShare {
-            suite: G::suite(),
-            bytes,
-        }
+        Ok(SignatureShare {
+            suite: G::suite().id,
+            bytes: [
+                share.identifier.bytes,
+                ct::into_public(G::scalar_to_bytes(&z)),
+            ],
+        })
     }
 
     /// Returns the nonces' suite.
     pub fn suite(&self) -> &'static Suite {
-        self.suite.get()
+        self.suite.suite()
     }
 }
 
@@ -1254,7 +1349,7 @@ impl fmt::Debug for SigningNonces {
 /// 9591's `encode_group_commitment_list`.
 #[derive(Clone)]
 pub struct Commitments {
-    suite: ZeroableRef<Suite>,
+    suite: SuiteId,
     bytes: Bytes<{ SCALAR_LEN + 2 * MAX_ELEMENT }>,
 }
 
@@ -1266,40 +1361,53 @@ impl Commitments {
     /// identity, or, on Ed25519, lies outside the prime-order subgroup.
     pub fn new(suite: &'static Suite, bytes: &[u8]) -> Result<Self, Error> {
         let _entry = Entry::new_public();
-        with_group!(suite, G => {
-            if bytes.len() != SCALAR_LEN + 2 * G::ELEMENT_LEN {
-                return Err(KeyFormatError::WrongLength.into());
-            }
-            Identifier::new(suite, &bytes[..SCALAR_LEN])?;
-            for element in bytes[SCALAR_LEN..].chunks_exact(G::ELEMENT_LEN) {
-                decode_element::<G>(element)?;
-            }
-        });
+        with_group!(suite, G => Self::check::<G>(bytes))?;
         let mut out = Bytes::zeroed(bytes.len());
         out.as_mut().copy_from_slice(bytes);
         Ok(Self {
-            suite: ZeroableRef::new(suite),
+            suite: suite.id,
             bytes: out,
         })
     }
 
+    /// Checks [`Self::new`]'s `bytes` on `G`.
+    fn check<G: Group>(bytes: &[u8]) -> Result<(), Error> {
+        if bytes.len() != commitments_len::<G>() {
+            return Err(KeyFormatError::WrongLength.into());
+        }
+        let (identifier, elements) = bytes.split_at(SCALAR_LEN);
+        Identifier::new(G::suite(), identifier)?;
+        let (hiding, binding) = elements.split_at(G::ELEMENT_LEN);
+        decode_element::<G>(hiding)?;
+        decode_element::<G>(binding)?;
+        Ok(())
+    }
+
     /// Returns the commitments' suite.
     pub fn suite(&self) -> &'static Suite {
-        self.suite.get()
+        self.suite.suite()
     }
 
     /// Returns the participant's identifier.
     pub fn identifier(&self) -> Identifier {
+        let (identifier, _) = self.split();
         Identifier {
             suite: self.suite,
-            bytes: self.bytes.as_ref()[..SCALAR_LEN].try_into().unwrap(),
+            bytes: *identifier,
         }
     }
 
     /// The hiding and binding commitments.
     fn elements<G: Group>(&self) -> [G::Element; 2] {
-        let (hiding, binding) = self.bytes.as_ref()[SCALAR_LEN..].split_at(G::ELEMENT_LEN);
+        let (_, elements) = self.split();
+        let (hiding, binding) = elements.split_at(G::ELEMENT_LEN);
         [element::<G>(hiding), element::<G>(binding)]
+    }
+
+    /// The identifier and the elements, which `new` checked follow it.
+    fn split(&self) -> (&[u8; SCALAR_LEN], &[u8]) {
+        let split = self.bytes.as_ref().split_first_chunk::<SCALAR_LEN>();
+        split.expect("commitments start with an identifier")
     }
 }
 
@@ -1325,6 +1433,24 @@ impl fmt::Debug for Commitments {
 
 impl low::Zeroable for Commitments {}
 
+/// `commitments` sorted by identifier, refusing two that share one.
+///
+/// `admin/prove` leaves it opaque, as Aeneas cannot translate the standard
+/// library's sort; `Rind/FrostSort.lean` models it.
+fn sorted(commitments: &[Commitments]) -> Result<Vec<Commitments>, Error> {
+    let mut commitments = commitments.to_vec();
+    // Unstable, as the stable sort divides; equal identifiers are refused.
+    commitments.sort_unstable_by_key(Commitments::identifier);
+    if commitments
+        .iter()
+        .zip(commitments.iter().skip(1))
+        .any(|(a, b)| a.identifier() == b.identifier())
+    {
+        return Err(KeyFormatError::DuplicateIdentifier.into());
+    }
+    Ok(commitments)
+}
+
 /// What every signer of one signature signs: the group's key, the message,
 /// and the participants' commitments, from which RFC 9591's binding
 /// factors, group commitment, and challenge follow.
@@ -1333,7 +1459,7 @@ impl low::Zeroable for Commitments {}
 /// same commitments and message; the message is not kept.
 #[derive(Clone)]
 pub struct SigningPackage {
-    suite: &'static Suite,
+    suite: SuiteId,
     public_key: PublicKey,
     /// Sorted by identifier, each once.
     commitments: Vec<Commitments>,
@@ -1363,15 +1489,7 @@ impl SigningPackage {
         if !(1..=usize::from(u16::MAX)).contains(&commitments.len()) {
             return Err(Error::WrongLength);
         }
-        let mut commitments = commitments.to_vec();
-        // Unstable, as the stable sort divides; equal identifiers are refused.
-        commitments.sort_unstable_by_key(Commitments::identifier);
-        if commitments
-            .windows(2)
-            .any(|pair| pair[0].identifier() == pair[1].identifier())
-        {
-            return Err(KeyFormatError::DuplicateIdentifier.into());
-        }
+        let commitments = sorted(commitments)?;
         with_group!(public_key.suite(), G => Self::new_with::<G>(public_key, commitments, message))
     }
 
@@ -1382,37 +1500,47 @@ impl SigningPackage {
         commitments: Vec<Commitments>,
         message: &[u8],
     ) -> Result<Self, Error> {
-        let msg_hash = G::hash(b"msg", &[message]);
-        let list: Vec<&[u8]> = commitments.iter().map(AsRef::as_ref).collect();
-        let commitment_hash = G::hash(b"com", &list);
-        let prefix: [&[u8]; 3] = [
-            public_key.as_ref(),
-            msg_hash.as_ref(),
-            commitment_hash.as_ref(),
-        ];
+        let mut msg_hash = hasher::<G>(b"msg");
+        msg_hash.update(message);
+        let msg_hash = digest::<G>(&msg_hash);
+        let mut commitment_hash = hasher::<G>(b"com");
+        for commitment in &commitments {
+            commitment_hash.update(commitment.as_ref());
+        }
+        let commitment_hash = digest::<G>(&commitment_hash);
         let mut binding_factors = Vec::with_capacity(commitments.len());
-        let mut terms = Vec::with_capacity(2 * commitments.len());
+        #[expect(
+            clippy::arithmetic_side_effects,
+            reason = "new allows at most 2^16 - 1 commitments"
+        )]
+        let (mut points, mut scalars) = (
+            Vec::with_capacity(2 * commitments.len()),
+            Vec::with_capacity(2 * commitments.len()),
+        );
         for commitment in &commitments {
             let rho = G::hash_to_scalar(
                 b"rho",
-                &[
-                    prefix[0],
-                    prefix[1],
-                    prefix[2],
+                [
+                    public_key.as_ref(),
+                    msg_hash.as_ref(),
+                    commitment_hash.as_ref(),
                     commitment.identifier().as_ref(),
                 ],
             )?;
             let [hiding, binding] = commitment.elements::<G>();
-            terms.push((hiding, scalar_from_u16::<G>(1)));
+            points.push(hiding);
+            scalars.push(scalar_from_u16::<G>(1));
             binding_factors.push(G::scalar_to_bytes(&rho));
-            terms.push((binding, rho));
+            points.push(binding);
+            scalars.push(rho);
         }
-        let group_commitment =
-            G::element_to_bytes(&G::public_mul_sum(&terms).ok_or(IDENTITY_ERROR)?);
+        let group_commitment = G::element_to_bytes(
+            &G::public_mul_sum(points.iter().zip(&scalars)).ok_or(IDENTITY_ERROR)?,
+        );
         let challenge =
             G::scalar_to_bytes(&challenge::<G>(&group_commitment, public_key, message)?);
         Ok(Self {
-            suite: G::suite(),
+            suite: G::suite().id,
             public_key: *public_key,
             commitments,
             binding_factors,
@@ -1423,7 +1551,7 @@ impl SigningPackage {
 
     /// Returns the package's suite.
     pub fn suite(&self) -> &'static Suite {
-        self.suite
+        self.suite.suite()
     }
 
     /// Returns the group's public key.
@@ -1431,22 +1559,42 @@ impl SigningPackage {
         &self.public_key
     }
 
-    /// The position of `identifier`'s commitments.
-    fn index(&self, identifier: &Identifier) -> Result<usize, Error> {
-        self.commitments
-            .binary_search_by_key(identifier, Commitments::identifier)
-            .map_err(|_| KeyFormatError::UnknownIdentifier.into())
+    /// The position of `identifier`'s commitments, by binary search over
+    /// the identifiers `new` sorted, which are `G`'s, as `identifier` is.
+    #[expect(
+        clippy::arithmetic_side_effects,
+        clippy::indexing_slicing,
+        reason = "lo < hi <= len, so lo <= middle < hi"
+    )]
+    fn index<G: Group>(&self, identifier: &Identifier) -> Result<usize, Error> {
+        // Not `low`, `mid`, and `high`, which would shadow the Lean
+        // translation's namespaces.
+        let (mut lo, mut hi) = (0, self.commitments.len());
+        while lo < hi {
+            let middle = lo + (hi - lo) / 2;
+            match compare::<G>(
+                &self.commitments[middle].identifier().bytes,
+                &identifier.bytes,
+            ) {
+                Ordering::Less => lo = middle + 1,
+                Ordering::Greater => hi = middle,
+                Ordering::Equal => return Ok(middle),
+            }
+        }
+        Err(KeyFormatError::UnknownIdentifier.into())
     }
 
-    /// RFC 9591's `derive_interpolating_value` for the participant at
-    /// `index`, over public identifiers.
-    fn lagrange<G: Group>(&self, index: usize) -> G::Scalar {
-        let x_i = self.commitments[index].identifier().scalar::<G>();
+    /// RFC 9591's `derive_interpolating_value` for the participant
+    /// `identifier`, over public identifiers, which `new` checked are
+    /// distinct.
+    fn lagrange<G: Group>(&self, identifier: &Identifier) -> G::Scalar {
+        let x_i = identifier.scalar::<G>();
         let mut numerator = scalar_from_u16::<G>(1);
         let mut denominator = scalar_from_u16::<G>(1);
-        for (j, commitment) in self.commitments.iter().enumerate() {
-            if j != index {
-                let x_j = commitment.identifier().scalar::<G>();
+        for commitment in &self.commitments {
+            let x_j = commitment.identifier();
+            if x_j != *identifier {
+                let x_j = x_j.scalar::<G>();
                 numerator = mul::<G>(&numerator, &x_j);
                 denominator = mul::<G>(&denominator, &add::<G>(&x_j, &G::neg(&x_i)));
             }
@@ -1464,29 +1612,33 @@ impl SigningPackage {
     /// [`Self::verify_share`] finds the shares at fault.
     pub fn aggregate(&self, shares: &[SignatureShare]) -> Result<Signature, Error> {
         let _entry = Entry::new_public();
-        if shares.iter().any(|share| share.suite() != self.suite) {
+        if shares.iter().any(|share| share.suite != self.suite) {
             return Err(Error::Unsupported);
         }
         if shares.len() != self.commitments.len() {
             return Err(Error::WrongLength);
         }
-        let mut identifiers: Vec<Identifier> =
-            shares.iter().map(SignatureShare::identifier).collect();
-        identifiers.sort_unstable();
-        if identifiers
-            .iter()
-            .zip(&self.commitments)
-            .any(|(share, commitment)| *share != commitment.identifier())
-        {
-            return Err(KeyFormatError::UnknownIdentifier.into());
-        }
-        with_group!(self.suite, G => self.aggregate_with::<G>(shares))
+        with_group!(self.suite(), G => self.aggregate_with::<G>(shares))
     }
 
+    /// [`Self::aggregate`] of as many shares as participants.
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "index < commitments.len() = shares.len() = seen.len()"
+    )]
     fn aggregate_with<G: Group>(&self, shares: &[SignatureShare]) -> Result<Signature, Error> {
-        let z = shares.iter().fold(scalar_from_u16::<G>(0), |sum, share| {
-            add::<G>(&sum, &share.z::<G>())
-        });
+        // Each share is a participant's, and no two the same one's, so
+        // there is one for each.
+        let mut seen = alloc::vec![false; shares.len()];
+        let mut z = scalar_from_u16::<G>(0);
+        for share in shares {
+            let index = self.index::<G>(&share.identifier())?;
+            if seen[index] {
+                return Err(KeyFormatError::UnknownIdentifier.into());
+            }
+            seen[index] = true;
+            z = add::<G>(&z, &share.z::<G>());
+        }
         let r = element::<G>(self.group_commitment.as_ref());
         check_equation::<G>(
             &z,
@@ -1494,10 +1646,11 @@ impl SigningPackage {
             &scalar::<G>(&self.challenge),
             &r,
         )?;
+        #[expect(clippy::arithmetic_side_effects, reason = "ELEMENT_LEN is at most 33")]
         let mut signature = Signature(Bytes::zeroed(G::ELEMENT_LEN + SCALAR_LEN));
-        let bytes = signature.0.as_mut();
-        bytes[..G::ELEMENT_LEN].copy_from_slice(self.group_commitment.as_ref());
-        bytes[G::ELEMENT_LEN..].copy_from_slice(&G::scalar_to_bytes(&z));
+        let (r_out, z_out) = signature.0.as_mut().split_at_mut(G::ELEMENT_LEN);
+        r_out.copy_from_slice(self.group_commitment.as_ref());
+        z_out.copy_from_slice(&G::scalar_to_bytes(&z));
         Ok(signature)
     }
 
@@ -1514,31 +1667,41 @@ impl SigningPackage {
         commitment: &VssCommitment,
     ) -> Result<(), Error> {
         let _entry = Entry::new_public();
-        if share.suite() != self.suite || commitment.suite() != self.suite {
+        if share.suite != self.suite || commitment.suite != self.suite {
             return Err(Error::Unsupported);
         }
         if *commitment.public_key() != self.public_key {
             return Err(KeyFormatError::MismatchedPublicKey.into());
         }
-        let index = self.index(&share.identifier())?;
-        with_group!(self.suite, G => self.verify_share_with::<G>(share, commitment, index))
+        with_group!(self.suite(), G => self.verify_share_with::<G>(share, commitment))
     }
 
-    /// `z_i * G == R_i + (c * lambda_i) * PK_i`.
+    /// `z_i * G == R_i + (c * lambda_i) * PK_i`, for a participant in the
+    /// package.
     fn verify_share_with<G: Group>(
         &self,
         share: &SignatureShare,
         commitment: &VssCommitment,
-        index: usize,
     ) -> Result<(), Error> {
+        let index = self.index::<G>(&share.identifier())?;
         let public = commitment
             .public_share::<G>(&share.identifier())
             .ok_or(Error::BadSignature)?;
-        let [hiding, binding] = self.commitments[index].elements::<G>();
-        let rho = scalar::<G>(&self.binding_factors[index]);
-        let r = G::public_mul_sum(&[(hiding, scalar_from_u16::<G>(1)), (binding, rho)])
-            .ok_or(Error::BadSignature)?;
-        let c = mul::<G>(&scalar::<G>(&self.challenge), &self.lagrange::<G>(index));
+        let Some(commitments) = self.commitments.get(index) else {
+            return Err(KeyFormatError::UnknownIdentifier.into());
+        };
+        let [hiding, binding] = commitments.elements::<G>();
+        let Some(rho) = self.binding_factors.get(index) else {
+            return Err(KeyFormatError::UnknownIdentifier.into());
+        };
+        let (one, rho) = (scalar_from_u16::<G>(1), scalar::<G>(rho));
+        let r =
+            G::public_mul_sum([(&hiding, &one), (&binding, &rho)]).ok_or(Error::BadSignature)?;
+        let identifier = commitments.identifier();
+        let c = mul::<G>(
+            &scalar::<G>(&self.challenge),
+            &self.lagrange::<G>(&identifier),
+        );
         check_equation::<G>(&share.z::<G>(), &public, &c, &r)
     }
 }
@@ -1556,8 +1719,9 @@ impl fmt::Debug for SigningPackage {
 /// its identifier, then its scalar `z_i`.
 #[derive(Clone, PartialEq, Eq)]
 pub struct SignatureShare {
-    suite: &'static Suite,
-    bytes: [u8; SCALAR_LEN * 2],
+    suite: SuiteId,
+    /// The identifier and `z_i`.
+    bytes: [[u8; SCALAR_LEN]; 2],
 }
 
 impl SignatureShare {
@@ -1567,37 +1731,47 @@ impl SignatureShare {
     /// to the group order less one, or the scalar is not below the order.
     pub fn new(suite: &'static Suite, bytes: &[u8]) -> Result<Self, Error> {
         let _entry = Entry::new_public();
-        let bytes: [u8; SCALAR_LEN * 2] = bytes
-            .try_into()
-            .map_err(|_| Error::from(KeyFormatError::WrongLength))?;
-        Identifier::new(suite, &bytes[..SCALAR_LEN])?;
-        with_group!(suite, G => G::scalar_from_bytes(bytes[SCALAR_LEN..].try_into().unwrap())
-            .map(|_| ())
-            .ok_or(Error::from(KeyFormatError::ScalarOutOfRange)))?;
-        Ok(Self { suite, bytes })
+        if bytes.len() != 2 * SCALAR_LEN {
+            return Err(KeyFormatError::WrongLength.into());
+        }
+        let (identifier_bytes, z_bytes) = bytes.split_at(SCALAR_LEN);
+        let (mut identifier, mut z) = ([0; SCALAR_LEN], [0; SCALAR_LEN]);
+        identifier.copy_from_slice(identifier_bytes);
+        z.copy_from_slice(z_bytes);
+        Identifier::new(suite, &identifier)?;
+        with_group!(suite, G => match G::scalar_from_bytes(&z) {
+            Some(_) => Ok(()),
+            None => Err(Error::from(KeyFormatError::ScalarOutOfRange)),
+        })?;
+        Ok(Self {
+            suite: suite.id,
+            bytes: [identifier, z],
+        })
     }
 
     /// Returns the share's suite.
     pub fn suite(&self) -> &'static Suite {
-        self.suite
+        self.suite.suite()
     }
 
     /// Returns the participant's identifier.
     pub fn identifier(&self) -> Identifier {
+        let [identifier, _] = self.bytes;
         Identifier {
-            suite: ZeroableRef::new(self.suite),
-            bytes: self.bytes[..SCALAR_LEN].try_into().unwrap(),
+            suite: self.suite,
+            bytes: identifier,
         }
     }
 
     fn z<G: Group>(&self) -> G::Scalar {
-        scalar::<G>(self.bytes[SCALAR_LEN..].try_into().unwrap())
+        let [_, z] = &self.bytes;
+        scalar::<G>(z)
     }
 }
 
 impl AsRef<[u8]> for SignatureShare {
     fn as_ref(&self) -> &[u8] {
-        &self.bytes
+        self.bytes.as_flattened()
     }
 }
 

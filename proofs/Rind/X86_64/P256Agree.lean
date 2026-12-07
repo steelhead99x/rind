@@ -1,8 +1,10 @@
-import Rind.X86_64.S2nBignum
-import Rind.X86_64.VgP256
-import Rind.X86_64.Dispatch
-import Rind.Bytes
-import Mathlib.Tactic.LinearCombination
+module
+public import Rind.X86_64.S2nBignum
+public import Rind.X86_64.VgP256
+public import Rind.X86_64.Dispatch
+public import Rind.Bytes
+public import Mathlib.Tactic.LinearCombination
+@[expose] public section
 open Aeneas Aeneas.Std Result rind.spec
 
 /-!
@@ -202,6 +204,98 @@ theorem be_any_size_32_spec (s : Slice U8) (h : s.length = 32) :
   simp only [core.array.TryFromSharedArraySlice.try_from, hl, ↓reduceDIte]
   step as ⟨w, hw⟩
   simp [hw]
+
+theorem add_leading_zeroes_4_spec (s : Slice U8) (h : s.length < 32) :
+    mid.util.big_endian_slice_any_size_to_u64x4.add_leading_zeroes s ⦃ w =>
+      wordsNat w.val = beNat s.val ⦄ := by
+  unfold mid.util.big_endian_slice_any_size_to_u64x4.add_leading_zeroes
+  have hsl : s.len.val = s.length := rfl
+  step as ⟨i, hi⟩
+  step as ⟨i2, hi2⟩
+  step with index_mut_from_spec (Array.repeat 32#usize 0#u8) i2 (by scalar_tac) as ⟨d, back, hdl, hback⟩
+  step with core.slice.Slice.copy_from_slice.step_spec core.marker.CopyU8 d s
+      (by simp only [Slice.length] at hdl hsl h ⊢; omega)
+    as ⟨d1, hd1⟩
+  step as ⟨w, hw⟩
+  rw [hw, hback d1 (by subst hd1; simp only [Slice.length] at hdl hsl h ⊢; omega), hd1, Array.repeat_val,
+    List.take_replicate]
+  exact beNat_zeros _ _
+
+theorem remove_leading_zeroes_4_spec (s : Slice U8) (h : 32 < s.length) :
+    mid.util.big_endian_slice_any_size_to_u64x4.remove_leading_zeroes_loop s ⦃ o =>
+      if beNat s.val < 2 ^ 256 then ∃ w, o = some w ∧ wordsNat w.val = beNat s.val
+      else o = none ⦄ := by
+  unfold mid.util.big_endian_slice_any_size_to_u64x4.remove_leading_zeroes_loop
+  apply loop.spec_decr_nat (fun x : Slice U8 => x.length)
+    (fun x => 32 < x.length ∧ beNat x.val = beNat s.val)
+  · rintro x ⟨hx, hv⟩
+    unfold mid.util.big_endian_slice_any_size_to_u64x4.remove_leading_zeroes_loop.body
+    rcases hxv : x.val with _ | ⟨b, t⟩
+    · simp [Slice.length, hxv] at hx
+    obtain ⟨r, hr, hrv⟩ : ∃ r : Slice U8,
+        core.slice.Slice.split_first x = ok (some (b, r)) ∧ r.val = t := by
+      unfold core.slice.Slice.split_first; split <;> rename_i h' <;> simp_all
+    have hxl : x.length = t.length + 1 := by simp [Slice.length, hxv]
+    have hrl : r.length = t.length := by simp [Slice.length, hrv]
+    rw [hr]
+    simp only [bind_ok]
+    show (if b = 0#u8 then _ else _) ⦃ _ ⦄
+    by_cases hb : b = 0#u8
+    · have hrz : beNat r.val = beNat s.val := by
+        rw [← hv, hxv, hrv, hb]; exact (beNat_zeros 1 t).symm
+      simp only [hb, ↓reduceIte]
+      by_cases hr32 : r.length = 32
+      · have hl : r.len = 32#usize :=
+          UScalar.eq_of_val_eq (by simpa [Slice.len, Slice.length] using hr32)
+        have hlt : beNat s.val < 2 ^ 256 := by
+          rw [← hrz]; have := beNat_lt r.val; rwa [show r.val.length = 32 from hr32] at this
+        simp only [core.array.TryFromSharedArraySlice.try_from, hl, ↓reduceDIte, bind_ok]
+        step as ⟨w, hw⟩
+        simp only [hlt, ↓reduceIte]
+        exact ⟨w, rfl, by rw [hw, ← hrz]; simp⟩
+      · have hl : ¬ r.len = 32#usize := by
+          intro h'; apply hr32; simpa [Slice.len, Slice.length] using congrArg UScalar.val h'
+        simp only [core.array.TryFromSharedArraySlice.try_from, hl, ↓reduceDIte, bind_ok,
+          WP.spec_ok]
+        exact ⟨⟨by omega, hrz⟩, by omega⟩
+    · simp only [hb, ↓reduceIte, WP.spec_ok]
+      have hge : 2 ^ 256 ≤ beNat s.val := by
+        rw [← hv, hxv]
+        calc 2 ^ 256 = 256 ^ 32 := by norm_num
+          _ ≤ 256 ^ t.length := Nat.pow_le_pow_right (by norm_num) (by omega)
+          _ ≤ beNat (b :: t) := beNat_ge_of_head hb
+      simp only [show ¬ beNat s.val < 2 ^ 256 by omega, ↓reduceIte]
+  · exact ⟨h, rfl⟩
+
+/-- `big_endian_slice_any_size_to_u64x4` of bytes of any length: their
+big-endian value, if it fits 256 bits. -/
+theorem be_any_size_4_spec (s : Slice U8) :
+    mid.util.big_endian_slice_any_size_to_u64x4 s ⦃ o =>
+      if beNat s.val < 2 ^ 256 then ∃ w, o = some w ∧ wordsNat w.val = beNat s.val
+      else o = none ⦄ := by
+  by_cases h32 : s.length = 32
+  · have hlt : beNat s.val < 2 ^ 256 := by
+      have := beNat_lt s.val; rwa [show s.val.length = 32 from h32] at this
+    simp only [hlt, ↓reduceIte]
+    exact be_any_size_32_spec s h32
+  unfold mid.util.big_endian_slice_any_size_to_u64x4
+  have hl : ¬ s.len = 32#usize := by
+    intro h; apply h32; simpa [Slice.len, Slice.length] using congrArg UScalar.val h
+  have hsl : s.len.val = s.length := rfl
+  simp only [core.array.TryFromSharedArraySlice.try_from, hl, ↓reduceDIte, bind_ok]
+  step as ⟨i1, hi1⟩
+  split
+  · rename_i hlt
+    have hs : s.length < 32 := by scalar_tac
+    step with add_leading_zeroes_4_spec s hs as ⟨w, hw⟩
+    have hb : beNat s.val < 2 ^ 256 :=
+      lt_of_lt_of_le (beNat_lt s.val)
+        (by rw [show (2 : Nat) ^ 256 = 256 ^ 32 by norm_num]
+            exact Nat.pow_le_pow_right (by norm_num) (by simp [Slice.length] at hs; omega))
+    simp only [hb, ↓reduceIte]
+    exact ⟨w, rfl, hw⟩
+  · rename_i hge
+    exact remove_leading_zeroes_4_spec s (by scalar_tac)
 
 /-! ## Field elements and points, `mid::p256` -/
 
@@ -813,9 +907,9 @@ open P256
 
 /-- A P-256 agreement with the peer's encoded public key: `p256Agreement` of
 this key's scalar, which `hd` holds below n, as `drawKeygen_ok` proves of a
-generated key and `from_bytes_spec` of one loaded from a 32-byte scalar; a
-PKCS#8 or SEC 1 load passes other lengths through the same range check,
-which no theorem covers yet. Its fault case never happens for a scalar in [1, n) if
+generated key and `from_bytes_spec` of one loaded from big-endian bytes of
+any length, as a PKCS#8 or SEC 1 load is (`p256_from_pkcs8`,
+`p256_from_sec1`). Its fault case never happens for a scalar in [1, n) if
 every finite point has order n, which `rind.spec.p256_order` proves for every
 finite on-curve point, though this theorem does not yet use it to rule the
 fault out. -/

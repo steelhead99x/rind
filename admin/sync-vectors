@@ -1,25 +1,26 @@
 #!/usr/bin/env bash
 # Copy the vector files rind's tests read from aws-lc, BoringSSL,
 # Wycheproof, CAVP, and CCTV, and RFC 9180's HPKE, RFC 9380's hash-to-curve,
-# RFC 9474's blind RSA, and RFC 9497's OPRF vectors, into thirdparty/vectors,
-# from the revisions pinned here. The tests read a small part of each
-# repository, so rind keeps copies of those files rather than submodules.
-# Bump a revision and rerun to update them; each test opens its files by name
-# and fails on a missing one, so a file a test newly reads goes in its list
-# here.
+# RFC 9474's blind RSA, RFC 9497's OPRF, RFC 9591's FROST, RFC 9807's
+# OPAQUE, and the X-Wing and HPKE post-quantum drafts' vectors, into
+# thirdparty/vectors, from the revisions pinned here.
+# The tests read a small part of each repository, so rind keeps copies of
+# those files rather than submodules. Bump a revision and rerun to update
+# them; each test opens its files by name and fails on a missing one, so a
+# file a test newly reads goes in its list here.
 set -euo pipefail
 
-AWS_LC=5ed12cce0fd4453f2f63300d44325ed14f845d6f
-BORINGSSL=8f2554dc344d403fd6d628773d39637c323eb801
+AWS_LC=d313cb9ce0014174205d54dce2fbd70b694afb8f
+BORINGSSL=a003590712db258f80de823b660ee788589c98cf
 # RFC 9180's repository. hpkewg/hpke's revision of it repeats these vectors
 # unchanged; its edge-case appendix, Markdown only, is copied by hand into
 # rind/src/high/hpke.rs's tests.
 HPKE=b1f7cb0cdeab6906c61b3d6574e8bdfdbe1cd3fb
 # RFC 9380's repository, whose `poc/vectors` are its Appendix J and K.
 HASH_TO_CURVE=664b13592116cecc9e52fb192dcde0ade36f904e
-# blind-rsa-signatures 0.18.0, whose JSON holds all four of RFC 9474's
+# blind-rsa-signatures 0.19.0, whose JSON holds all four of RFC 9474's
 # vectors; the CFRG draft's repository holds stale ones.
-BLIND_RSA=45d0abfa829c3623389daae30bc35e9b2f3b550c
+BLIND_RSA=910a4d905ba27267e7b6be96022fac830ea532a2
 WYCHEPROOF=65ca494727a52944c204441c860b039e6786b99b
 # ctz/cavp mirrors NIST's CAVP sample responses.
 CAVP=0220357e399badc6e9b87e237c428463a00d0992
@@ -28,6 +29,13 @@ CCTV=b88c4b206254ac543df240097e0f1fcc6a664821
 VOPRF=5d7d94c8dc7589dc3baa116c1b9c169a7c33ac4e
 # RFC 9591's repository, whose `poc/frost-*.json` are its Appendix E.
 FROST=127452b93acb3094a6f659d059550df5618c2714
+# RFC 9807's repository, whose `poc/vectors/vectors.json` is its Appendix C.
+OPAQUE=78597fc81b7947470eccadedbd5469f8350e52d1
+# draft-connolly-cfrg-xwing-kem's repository, whose `spec/test-vectors.json`
+# is the draft's Appendix C.
+XWING=984c2f7a93b8f8d8f8073ebb53f9f4ce50b5babd
+# draft-ietf-hpke-pq's repository, whose `test-vectors.json` is its Appendix A.
+HPKE_PQ=6433c8fce0b8b749dfc86c1095081a88698ccfab
 
 # aws-lc's copy of each file BoringSSL also has holds every BoringSSL vector
 # for rind's algorithms, so BoringSSL contributes only its own files.
@@ -114,6 +122,15 @@ wycheproof_files=(
     testvectors_v1/hpke_x25519_decrypt_test.json
     testvectors_v1/hpke_x25519_encap_test.json
     testvectors_v1/hpke_x25519_sequence_test.json
+    testvectors_v1/hpke_mlkem512_decrypt_test.json
+    testvectors_v1/hpke_mlkem512_encap_test.json
+    testvectors_v1/hpke_mlkem512_sequence_test.json
+    testvectors_v1/hpke_mlkem768_decrypt_test.json
+    testvectors_v1/hpke_mlkem768_encap_test.json
+    testvectors_v1/hpke_mlkem768_sequence_test.json
+    testvectors_v1/hpke_mlkem1024_decrypt_test.json
+    testvectors_v1/hpke_mlkem1024_encap_test.json
+    testvectors_v1/hpke_mlkem1024_sequence_test.json
     testvectors_v1/mldsa_44_sign_noseed_test.json
     testvectors_v1/mldsa_44_sign_seed_test.json
     testvectors_v1/mldsa_44_verify_test.json
@@ -267,22 +284,37 @@ swap() {
     mv "$1.new" "$1"
 }
 
-fetch() {
+# Copies `files...` of `repo` at `rev` into the staged `dir`.
+download() {
     local repo=$1 rev=$2 dir=$3
     shift 3
-    stage "$dir"
     for file in "$@"; do
         mkdir -p "$dir.new/$(dirname "$file")"
         curl --fail --silent --show-error --location --output "$dir.new/$file" \
             "https://raw.githubusercontent.com/$repo/$rev/$file"
     done
     echo "https://github.com/$repo/tree/$rev" >"$dir.new/REVISION"
-    swap "$dir"
+}
+fetch() {
+    stage "$3"
+    download "$@"
+    swap "$3"
 }
 
 fetch aws/aws-lc "$AWS_LC" aws-lc "${aws_lc_files[@]}"
 fetch google/boringssl "$BORINGSSL" boringssl "${boringssl_files[@]}"
-fetch C2SP/wycheproof "$WYCHEPROOF" wycheproof "${wycheproof_files[@]}"
+# rind's tests fail on a Wycheproof file whose `tcId`s are not each of its
+# `numberOfTests` once, so refuse one here.
+stage wycheproof
+download C2SP/wycheproof "$WYCHEPROOF" wycheproof "${wycheproof_files[@]}"
+for file in wycheproof.new/testvectors_v1/*.json; do
+    jq -e '.numberOfTests as $n | [.testGroups[].tests[].tcId] | length == $n and (unique | length) == $n' \
+        "$file" >/dev/null || {
+        echo "$file: its tcIds are not each of its numberOfTests once" >&2
+        exit 1
+    }
+done
+swap wycheproof
 fetch ctz/cavp "$CAVP" cavp "${cavp_files[@]}"
 fetch C2SP/CCTV "$CCTV" cctv "${cctv_files[@]}"
 
@@ -324,3 +356,19 @@ for suite in ed25519-sha512 ristretto255-sha512 p256-sha256; do
         "https://raw.githubusercontent.com/cfrg/draft-irtf-cfrg-frost/$FROST/poc/frost-$suite.json"
 done
 swap rfc9591
+
+# The groups rind offers, short of curve25519.
+stage rfc9807
+curl --fail --silent --show-error --location \
+    "https://raw.githubusercontent.com/cfrg/draft-irtf-cfrg-opaque/$OPAQUE/poc/vectors/vectors.json" |
+    jq '[.[] | select(.config.Group != "curve25519")]' >rfc9807.new/vectors.json
+swap rfc9807
+# X-Wing's three vectors, as the draft's repository holds them.
+fetch dconnolly/draft-connolly-cfrg-xwing-kem "$XWING" xwing spec/test-vectors.json
+
+# Base-mode draft vectors for the three ML-KEM parameter sets and X-Wing, one per line.
+stage hpke-pq
+curl --fail --silent --show-error --location \
+    "https://raw.githubusercontent.com/hpkewg/hpke-pq/$HPKE_PQ/test-vectors.json" |
+    jq -c '.[] | select(.mode == 0 and (.kem_id == 64 or .kem_id == 65 or .kem_id == 66 or .kem_id == 25722))' >hpke-pq.new/test-vectors.json
+swap hpke-pq

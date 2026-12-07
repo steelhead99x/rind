@@ -1,4 +1,6 @@
-import Rind.X86_64.Mul4xModel
+module
+public import Rind.X86_64.Mul4xModel
+@[expose] public section
 
 /-! # `bn_mul4x_mont`'s final subtraction
 

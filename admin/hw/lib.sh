@@ -13,6 +13,11 @@
 HW_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 HW_REMOTE=${HW_REMOTE:-https://github.com/steelhead99x/rind.git}
 HW_AB=$HW_ROOT/admin/hw/ab
+# The fork's last main whose benches are Criterion's; since the upstream sync
+# they are swole's, which `admin/hw/ab rounds --swole` times instead. A
+# script's "main" defaults to it, for the pending runs that pin it.
+# shellcheck disable=SC2034 # avx-ifma.sh and mldsa-sign-vg.sh read it.
+HW_CRITERION_MAIN=741e32aefd62166ddbdfce064c3b67c04aadce5c
 HW_TARGET_ROOT=${HW_TARGET_ROOT:-$HW_ROOT/.tmp/hw/target}
 
 hw_die() {
@@ -205,6 +210,8 @@ hw_build_benches() {
     local name=$1 wt=$2 sha=$3 flags=$4
     shift 4
     local target json args=() bench out=$HW_RUN/bin/$name exes=()
+    [[ -e $wt/rind-bench/benches/criterion/mod.rs ]] ||
+        hw_die "$name ($sha) has swole benches: time it with admin/hw/ab rounds --swole, not built binaries"
     target=$(hw_target "$sha" "$flags")
     for bench in "$@"; do
         args+=(--bench "$bench")

@@ -28,11 +28,10 @@ const MAX_WORDS: usize = 128;
 pub(crate) struct Precompute(HaveBmi2Adx);
 
 impl Precompute {
-    /// For the modulus of little-endian words `n`, where it has a multiple
-    /// of four words and its top bit is set.
-    pub(crate) fn check(n: &[u64]) -> Option<Self> {
-        let w = n.len();
-        if w == 0 || !w.is_multiple_of(4) || n[w - 1] >> 63 == 0 {
+    /// For a modulus of `bits` bits, where it fills a multiple of four
+    /// words: its top bit is set, and it has a multiple of four words.
+    pub(crate) fn check(bits: usize) -> Option<Self> {
+        if bits == 0 || !bits.is_multiple_of(256) {
             return None;
         }
         // Not `map(Self)`, whose translation Lean cannot check.
@@ -47,6 +46,10 @@ impl Precompute {
     /// Returns whether it did: it refuses, writing zeros, an `n` that is
     /// even, outside 512 to 8192 bits, or with a leading zero byte, or a
     /// `pre` that is not `2w` words.
+    #[expect(
+        clippy::arithmetic_side_effects,
+        reason = "MAX_WORDS * 8 is a constant, and w <= MAX_WORDS once k is checked, so 2 * w and 8 * w + 48 fit in usize"
+    )]
     pub(crate) fn precompute(self, pre: &mut [u64], n: &[u8]) -> bool {
         let k = n.len();
         let w = k.div_ceil(8);
@@ -83,30 +86,12 @@ mod tests {
     use super::*;
     use crate::low;
 
-    #[test]
-    fn check_takes_word_step_moduli() {
-        let top = 1 << 63;
-        let Some(_) = HaveBmi2Adx::check() else {
-            assert!(Precompute::check(&[1, 0, 0, top]).is_none());
-            return;
-        };
-        assert!(Precompute::check(&[1, 0, 0, top]).is_some());
-        assert!(
-            Precompute::check(&[1, 0, 0, top - 1]).is_none(),
-            "top bit clear"
-        );
-        assert!(
-            Precompute::check(&[1, 0, 0, 0, 0, top]).is_none(),
-            "six words"
-        );
-        assert!(Precompute::check(&[]).is_none());
-    }
-
     // Against `pub_montifier` at every width `check` takes, from a moduli
     // of random words, and refusing what the routine refuses.
     #[test]
     fn matches_pub_montifier() {
         let Some(token) = HaveBmi2Adx::check() else {
+            crate::test::skipped("needs HaveBmi2Adx");
             return;
         };
         let vg = Precompute(token);

@@ -14,68 +14,18 @@ use crate::mid::rng::RandomSource;
 /// SP 800-90A's HMAC_DRBG: RFC 6979's ECDSA nonces, and the FIPS module's
 /// random generator.
 pub(crate) struct HmacDrbg<H: Hash> {
-    k: Digest,
-    v: Digest,
+    state: State<H>,
     reseed_counter: u64,
-    _h: PhantomData<H>,
 }
 
 impl<H: Hash> HmacDrbg<H> {
+    /// SP 800-90A section 10.1.2.3's instantiate.
     pub(crate) fn new(entropy_input: &[u8], nonce: &[u8], personalization_string: &[u8]) -> Self {
-        // 1. seed_material = entropy_input || nonce || personalization_string.
-        let seed_material = &[entropy_input, nonce, personalization_string];
-
-        // 2. Key = 0x00 00...00. Comment: outlen bits.
-        let k = H::zeroed_output();
-        // 3. V = 0x01 01...01. Comment: outlen bits.
-        let mut v = H::zeroed_output();
-        v.as_mut().fill(1u8);
-
-        // 4. (Key, V) = HMAC_DRBG_Update (seed_material, Key, V).
         // 5. reseed_counter = 1.
-        let mut r = Self {
-            k,
-            v,
+        Self {
+            state: State::instantiate(entropy_input, nonce, personalization_string),
             reseed_counter: 1,
-            _h: PhantomData,
-        };
-        r.update(seed_material);
-        r
-    }
-
-    fn update(&mut self, additional_input: &[&[u8]]) {
-        // 1. K = HMAC (K, V || 0x00 || provided_data).
-        let mut ctx = HmacKey::<H>::new(self.k.as_ref()).start();
-        ctx.update(self.v.as_ref());
-        ctx.update([0u8]);
-
-        for item in additional_input {
-            ctx.update(item);
         }
-
-        self.k = ctx.finish();
-
-        // 2. V = HMAC (K, V).
-        self.v = HmacKey::<H>::new(self.k.as_ref()).sign(self.v.as_ref());
-
-        // 3. If (provided_data = Null), then return K and V.
-        if additional_input.is_empty() {
-            return;
-        }
-
-        // 4. K = HMAC (K, V || 0x01 || provided_data).
-        let mut ctx = HmacKey::<H>::new(self.k.as_ref()).start();
-        ctx.update(self.v.as_ref());
-        ctx.update([1u8]);
-
-        for item in additional_input {
-            ctx.update(item);
-        }
-
-        self.k = ctx.finish();
-
-        // 5. V = HMAC (K, V).
-        self.v = HmacKey::<H>::new(self.k.as_ref()).sign(self.v.as_ref());
     }
 
     /// SP 800-90A section 10.1.2.4's reseed.
@@ -83,38 +33,19 @@ impl<H: Hash> HmacDrbg<H> {
     pub(crate) fn reseed(&mut self, entropy_input: &[u8], additional_input: &[u8]) {
         // 1. seed_material = entropy_input || additional_input.
         // 2. (Key, V) = HMAC_DRBG_Update (seed_material, Key, V).
-        self.update(&[entropy_input, additional_input]);
+        self.state.update(entropy_input, additional_input, &[]);
         // 3. reseed_counter = 1.
         self.reseed_counter = 1;
     }
 
     /// SP 800-90A section 10.1.2.5's generate, steps 2 to 7: the caller
     /// checks the reseed counter and bounds the request.
+    #[expect(
+        clippy::arithmetic_side_effects,
+        reason = "reseed_counter counts calls, far below 2^64"
+    )]
     pub(crate) fn generate(&mut self, out: &mut [u8], additional_input: &[u8]) {
-        let hashlen = self.v.as_ref().len();
-        let one = [additional_input];
-        let provided: &[&[u8]] = if additional_input.is_empty() {
-            &[]
-        } else {
-            &one
-        };
-
-        // 2. If additional_input ≠ Null, then (Key, V) =
-        //    HMAC_DRBG_Update (additional_input, Key, V).
-        if !provided.is_empty() {
-            self.update(provided);
-        }
-
-        // 3. - 5. this is a different formulation, but
-        // ends up with all `V` terms being written to `out`.
-        for chunk in out.chunks_mut(hashlen) {
-            // V = HMAC (Key, V).
-            self.v = HmacKey::<H>::new(self.k.as_ref()).sign(self.v.as_ref());
-            chunk.copy_from_slice(&self.v.as_ref()[..chunk.len()]);
-        }
-
-        // 6. (Key, V) = HMAC_DRBG_Update (additional_input, Key, V).
-        self.update(provided);
+        self.state.generate(out, additional_input);
         // 7. reseed_counter = reseed_counter + 1.
         self.reseed_counter += 1;
     }
@@ -122,8 +53,108 @@ impl<H: Hash> HmacDrbg<H> {
     /// Wipes K and V, the secret state.
     #[cfg(any(test, rind_fips))]
     pub(crate) fn zeroise(&mut self) {
-        zeroise(self.k.as_mut());
-        zeroise(self.v.as_mut());
+        zeroise(self.state.k.as_mut());
+        zeroise(self.state.v.as_mut());
+    }
+}
+
+/// HMAC_DRBG's `Key` and `V` without its reseed counter: RFC 6979 section
+/// 3.2's generator, which ECVRF's P-256 nonce runs directly, since RFC 6979
+/// draws without limit.
+///
+/// Its update takes the provided data in three pieces rather than a slice of
+/// them, which Aeneas cannot translate a loop over, so Lean proves the nonce.
+pub(crate) struct State<H: Hash> {
+    k: Digest,
+    v: Digest,
+    _h: PhantomData<H>,
+}
+
+impl<H: Hash> State<H> {
+    /// SP 800-90A section 10.1.2.3's instantiate, steps 1 to 4, with
+    /// `seed_material = entropy_input || nonce || personalization_string`.
+    ///
+    /// Named apart from [`HmacDrbg::new`], which `admin/prove` keeps opaque
+    /// by its name, since Charon's patterns cannot tell two impls' `new` apart.
+    pub(crate) fn instantiate(
+        entropy_input: &[u8],
+        nonce: &[u8],
+        personalization_string: &[u8],
+    ) -> Self {
+        // 2. Key = 0x00 00...00. Comment: outlen bits.
+        let k = H::zeroed_output();
+        // 3. V = 0x01 01...01. Comment: outlen bits.
+        let mut v = H::zeroed_output();
+        v.as_mut().fill(1u8);
+
+        // 4. (Key, V) = HMAC_DRBG_Update (seed_material, Key, V).
+        let mut r = Self {
+            k,
+            v,
+            _h: PhantomData,
+        };
+        r.update(entropy_input, nonce, personalization_string);
+        r
+    }
+
+    /// SP 800-90A section 10.1.2.2's `HMAC_DRBG_Update`, with
+    /// `provided_data = a || b || c` given: both rounds run even if all three
+    /// are empty, as instantiate and reseed always give it. An update with
+    /// no provided data is [`State::round`] alone.
+    fn update(&mut self, a: &[u8], b: &[u8], c: &[u8]) {
+        // 1. K = HMAC (K, V || 0x00 || provided_data).
+        // 2. V = HMAC (K, V).
+        self.round(0, a, b, c);
+        // 4. K = HMAC (K, V || 0x01 || provided_data).
+        // 5. V = HMAC (K, V).
+        self.round(1, a, b, c);
+    }
+
+    /// `K = HMAC (K, V || separator || a || b || c)`, then `V = HMAC (K, V)`:
+    /// alone, with no data, the update of no provided data.
+    fn round(&mut self, separator: u8, a: &[u8], b: &[u8], c: &[u8]) {
+        let mut ctx = HmacKey::<H>::with_key(self.k.as_ref()).start();
+        ctx.update(self.v.as_ref());
+        ctx.update([separator]);
+        ctx.update(a);
+        ctx.update(b);
+        ctx.update(c);
+        self.k = ctx.finish();
+        self.v = HmacKey::<H>::with_key(self.k.as_ref()).sign(self.v.as_ref());
+    }
+
+    /// SP 800-90A section 10.1.2.5's generate, steps 2 to 6.
+    #[expect(
+        clippy::arithmetic_side_effects,
+        clippy::indexing_slicing,
+        reason = "filled < out.len(), and each block takes at most hashlen = v.len() bytes of out"
+    )]
+    pub(crate) fn generate(&mut self, out: &mut [u8], additional_input: &[u8]) {
+        // 2. If additional_input ≠ Null, then (Key, V) =
+        //    HMAC_DRBG_Update (additional_input, Key, V).
+        if !additional_input.is_empty() {
+            self.update(additional_input, &[], &[]);
+        }
+
+        // 3. - 5. this is a different formulation, but
+        // ends up with all `V` terms being written to `out`.
+        let hashlen = self.v.as_ref().len();
+        let mut filled = 0;
+        while filled < out.len() {
+            // V = HMAC (Key, V).
+            self.v = HmacKey::<H>::with_key(self.k.as_ref()).sign(self.v.as_ref());
+            let left = out.len() - filled;
+            let take = if left < hashlen { left } else { hashlen };
+            out[filled..filled + take].copy_from_slice(&self.v.as_ref()[..take]);
+            filled += take;
+        }
+
+        // 6. (Key, V) = HMAC_DRBG_Update (additional_input, Key, V).
+        match additional_input.is_empty() {
+            // 3. If (provided_data = Null), then return K and V.
+            true => self.round(0, &[], &[], &[]),
+            false => self.update(additional_input, &[], &[]),
+        }
     }
 }
 
@@ -143,14 +174,13 @@ impl<H: Hash> RandomSource for HmacDrbg<H> {
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
     use super::*;
-    use crate::high::hash::Sha256;
+    use crate::high::hash::{Sha256, Sha384, Sha512};
 
     /// CAVP's HMAC_DRBG vectors for the hashes ECDSA's nonces and the FIPS
     /// module use: each instantiates, reseeds, and generates twice, checking
     /// the second output.
     #[test]
     fn cavp() {
-        use crate::high::hash::{Sha384, Sha512};
         use crate::test::{CavpSink, Value, process_cavp};
 
         #[derive(Default)]
@@ -212,27 +242,46 @@ mod tests {
         assert_eq!(state.tests, 3 * 16 * 15);
     }
 
+    fn draw<H: Hash>(entropy: &[u8], reseed: &[u8]) -> [u8; 100] {
+        let mut drbg = HmacDrbg::<H>::new(entropy, &[0xa5; 16], b"");
+        drbg.reseed(reseed, b"");
+        let mut out = [0u8; 100];
+        drbg.generate(&mut out, b"additional");
+        out
+    }
+
     #[test]
     fn secret_entropy_and_state() {
-        // Under `admin/ctgrind`, nothing may branch on or index by the
-        // entropy or the state derived from it, through instantiate, reseed,
-        // and a generate of a partial last block.
-        use crate::high::hash::Sha512;
+        // Check instantiate, reseed, and generate of a partial last block.
+        let mut entropy = [0x5a; 32];
+        let mut reseed = [0x3c; 32];
+        let wanted = draw::<Sha512>(&entropy, &reseed);
+        crate::low::ct::secret_slice(&mut entropy);
+        crate::low::ct::secret_slice(&mut reseed);
+        assert_eq!(
+            crate::low::ct::into_public(draw::<Sha512>(&entropy, &reseed)),
+            wanted
+        );
+    }
 
-        fn draw(entropy: &[u8], reseed: &[u8]) -> [u8; 100] {
-            let mut drbg = HmacDrbg::<Sha512>::new(entropy, &[0xa5; 16], b"");
-            drbg.reseed(reseed, b"");
-            let mut out = [0u8; 100];
-            drbg.generate(&mut out, b"additional");
-            out
-        }
+    #[cfg(rind_backend = "x86_64")]
+    #[test]
+    #[ignore = "admin/ct-sde runs it under Intel SDE"]
+    fn ct_sde_hmac_drbg_key_fp16() {
+        use crate::low::ct_sde;
 
-        let entropy = [0x5a; 32];
-        let reseed = [0x3c; 32];
-        let wanted = draw(&entropy, &reseed);
-        crate::low::ct::secret_slice(&entropy);
-        crate::low::ct::secret_slice(&reseed);
-        assert_eq!(crate::low::ct::into_public(draw(&entropy, &reseed)), wanted);
+        assert!(Sha384::hmac_states(b"key").is_some(), "AVX-512 FP16");
+        assert!(Sha512::hmac_states(b"key").is_some(), "AVX-512 FP16");
+        let seed = ct_sde::seed().to_le_bytes();
+        let entropy = [seed; 4];
+        let reseed = [seed.map(|byte| !byte); 4];
+        let (entropy, reseed) = (entropy.as_flattened(), reseed.as_flattened());
+        ct_sde::traced(|| {
+            (
+                draw::<Sha384>(entropy, reseed),
+                draw::<Sha512>(entropy, reseed),
+            )
+        });
     }
 
     #[test]
@@ -240,10 +289,11 @@ mod tests {
         let mut drbg = HmacDrbg::<Sha256>::new(&[1; 32], &[2; 16], b"");
         drbg.zeroise();
         let wiped = drbg
+            .state
             .k
             .as_ref()
             .iter()
-            .chain(drbg.v.as_ref())
+            .chain(drbg.state.v.as_ref())
             .all(|&b| b == 0);
         assert!(wiped);
     }

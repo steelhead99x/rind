@@ -15,13 +15,25 @@ routine is the same bytes, or for a branch or call, which the assembler lays
 out, goes to the same instruction or function. With `--rind`, it also checks
 every function of rind's named as one of VG's routines against that routine's
 compiled code, byte for byte, since those are the bytes the cosimulation runs.
+It also fails unless each static such a function reaches is VG's, in size,
+bytes, and relocations, so a relocation's target name stands for the contents
+VG's proofs read.
+
+With `--vex-progs`, `vg-print x86_64-vex`'s text of the code rind runs with
+AVX-IFMA (`proofs/verified-garbage/AvxIfma/Progs.lean`), it also checks each
+function of rind's `avx_ifma` module against that text, assembled by
+`llvm-mc`, byte for byte, as `--rind` does each routine of VG's, and that
+each function the text prints that is VG's text is a routine of VG's rind
+vendors; the instructions of rind's functions join the cosimulation's, each
+VEX `vpmadd52luq` and `vpmadd52huq` marked `{vex}`.
 
 It writes `<out>/groups.tsv`, the instructions of VG's code for `vg-cosim`,
 one line per distinct instruction of the model: its kind (`insn`, `branch`,
 `call`), its text (the lines of an instruction the printer prints as more
 than one, joined by `; `), and its machine code in hex.
 
-Usage: admin/vg-bytes <vg-checkout> <x86_64|aarch64> <out-dir> [--rind <rind-object>...]
+Usage: admin/vg-bytes <vg-checkout> <x86_64|aarch64> <out-dir> [--progs <file>] [--vex-progs <file>]
+       [--rind <rind-object>...]
 """
 
 import argparse
@@ -35,9 +47,9 @@ TRIPLE = {"x86_64": "x86_64-unknown-linux-gnu", "aarch64": "aarch64-unknown-linu
 LABEL = re.compile(r"^(vg_[a-z0-9_]+):$")
 # A static or function the text names, as the naked function's `sym`
 # operand: `{VG_AES_SBOX}`, `{vg_keccak_f1600}`. Not EVEX's `{1to8}`,
-# `{k1}` or `{z}`.
+# `{k1}` or `{z}`, nor `{vex}`, which asks the assembler for VEX.
 SYM = re.compile(r"\{([A-Za-z_][A-Za-z0-9_]*)\}")
-DECORATIONS = {"z", "k1"}
+DECORATIONS = {"z", "k1", "vex"}
 # An aarch64 NOP, `HINT #0`, little-endian (DDI 0487 C6.2, "NOP").
 NOP = "1f2003d5"
 # rind's statics that stand for a table of VG's, by path: admin/import-vg's
@@ -135,17 +147,19 @@ def compile_vg(vg, arch, out):
 
 
 class Insn:
-    __slots__ = ("addr", "raw", "text", "relocs")
+    __slots__ = ("addr", "raw", "text", "relocs", "paths")
 
     def __init__(self, addr, raw, text):
-        self.addr, self.raw, self.text, self.relocs = addr, raw, text, []
+        self.addr, self.raw, self.text, self.relocs, self.paths = addr, raw, text, [], []
 
 
-def disassemble(arch, obj, keep, shared=None):
+def disassemble(arch, obj, keep, paths=None, shared=None):
     """The instructions of each function of `obj` that `keep` takes, by the
     demangled path's last component, with the relocations at each: its offset
     in the instruction, its type, its symbol's last component, or the table
-    of VG's that `shared` maps its path to, and its addend."""
+    of VG's that `shared` maps its path to, and its addend, and in `paths`
+    each relocation's symbol by its whole path. Adds each function's path, by
+    its last component, to the dict `paths`."""
     flags = ["-M", "intel"] if arch == "x86_64" else ["--mattr=+all"]
     # `-z`: llvm-objdump otherwise prints a run of zero bytes as `...`.
     dis = run(["llvm-objdump", "-d", "-z", "-r", "-C", *flags, str(obj)])
@@ -164,6 +178,8 @@ def disassemble(arch, obj, keep, shared=None):
                     fail(f"{obj}: two functions named {name}: {names[name]} and {path}")
                 cur = fns[name] = []
                 names[name] = path
+                if paths is not None:
+                    paths[name] = path
                 start = int(m.group(1), 16)
             continue
         if cur is None:
@@ -173,7 +189,10 @@ def disassemble(arch, obj, keep, shared=None):
             # Its offset in the instruction, so a relocation of the same bytes
             # that patches other bytes of them differs.
             off = int(m.group(1), 16) - cur[-1].addr
-            cur[-1].relocs.append((off, m.group(2), *relocation_target(m.group(3), statics, shared)))
+            target, addend = relocation_target(m.group(3), statics)
+            cur[-1].relocs.append((off, m.group(2), shared.get(target) or target.split("::")[-1],
+                                   addend))
+            cur[-1].paths.append(target)
             continue
         m = re.match(r"^\s*([0-9a-f]+):\s(.*)$", line)
         if m:
@@ -192,27 +211,86 @@ def disassemble(arch, obj, keep, shared=None):
     return fns
 
 
+class Static:
+    """A static of an object: its section, size, bytes, and the relocations
+    in them, each its offset, type, target's last component, and addend, and
+    in `paths` each relocation's target by its whole path."""
+    __slots__ = ("section", "size", "data", "relocs", "paths", "path")
+
+
+def data_symbols(obj, keep=lambda path: True, unique=False):
+    """Each data symbol of `obj` that `keep` takes by its demangled path,
+    by the path's last component, as a `Static`. Fails if two share a last
+    component, since a relocation names a static by it, or if a static does
+    not start its section, which each has to itself."""
+    out = {}
+    by_section = {}
+    for line in run(["llvm-objdump", "-t", "-C", str(obj)]).splitlines():
+        m = re.match(r"^([0-9a-f]+) .{6}O (\S+)\s+([0-9a-f]+) (?:\.(?:hidden|protected|internal) )?(.+)$", line)
+        if not m:
+            continue
+        if int(m.group(1), 16) != 0:
+            if keep(m.group(4)):
+                fail(f"{obj}: {m.group(4)} does not start its section {m.group(2)}")
+            continue
+        if m.group(2) in by_section:
+            if unique or (keep(m.group(4)) and keep(by_section[m.group(2)].path)):
+                fail(f"{obj}: section {m.group(2)} starts two statics")
+            if not keep(m.group(4)):
+                continue
+        st = Static()
+        st.section, st.size, st.path = m.group(2), int(m.group(3), 16), m.group(4)
+        st.data, st.relocs, st.paths = None, [], []
+        by_section[st.section] = st
+    names = {sec: st.path for sec, st in by_section.items()}
+    sections = {sec for sec, st in by_section.items() if keep(st.path)}
+    if sections:
+        cur = None
+        for line in run(["llvm-objdump", "-r", "-C", str(obj)]).splitlines():
+            m = re.match(r"^RELOCATION RECORDS FOR \[(.*)\]:$", line)
+            if m:
+                cur = by_section.get(m.group(1)) if m.group(1) in sections else None
+                continue
+            m = re.match(r"^([0-9a-f]+)\s+(R_\S+)\s+(.+)$", line)
+            if m and cur is not None:
+                target, addend = relocation_target(m.group(3), names)
+                cur.relocs.append((int(m.group(1), 16), m.group(2), target.split("::")[-1], addend))
+                cur.paths.append(target)
+        for sec in sections:
+            st = by_section[sec]
+            dump = run(["llvm-objdump", "-s", "-j", sec, str(obj)])
+            hexes = []
+            for line in dump.splitlines():
+                m = re.match(r"^ ([0-9a-f]+) ((?:[0-9a-f]{2,8} ?)+)", line)
+                if m:
+                    hexes.append(m.group(2).replace(" ", ""))
+            st.data = "".join(hexes)
+            if len(st.data) != 2 * st.size:
+                fail(f"{obj}: {st.path} is {st.size} bytes, but its section {sec} holds "
+                     f"{len(st.data) // 2}")
+            name = st.path.split("::")[-1]
+            if name in out:
+                fail(f"{obj}: two statics named {name}: {out[name].path} and {st.path}")
+            out[name] = st
+    return out, names
+
+
 def section_statics(obj):
     """The static that starts each data section of `obj`, by the section's
     name. A relocation of a static local to its object may name the static's
     section instead, as LLVM's aarch64 backend does, and each static has a
     section of its own, so that section's start is the static."""
-    statics = {}
-    for line in run(["llvm-objdump", "-t", "-C", str(obj)]).splitlines():
-        m = re.match(r"^0+ .{6}O (\S+)\s+[0-9a-f]+ (?:\.hidden )?(.+)$", line)
-        if m:
-            if m.group(1) in statics:
-                fail(f"{obj}: section {m.group(1)} starts two statics")
-            statics[m.group(1)] = m.group(2)
-    return statics
+    return data_symbols(obj, lambda path: False, unique=True)[1]
 
 
-def relocation_target(sym, statics, shared):
-    """A relocation's symbol, by its name's last component, or the table of
-    VG's that `shared` maps its path to, and its addend."""
+def relocation_target(sym, statics):
+    """A relocation's symbol, by its whole demangled path, and its addend. A
+    symbol that is a section's name is the static that starts the section,
+    as `statics` has it. The path is kept whole so each build resolves it to
+    the very symbol it names, before builds are compared by last component:
+    two symbols of one build can share a last component."""
     m = re.match(r"^(.*?)([+-]0x[0-9a-f]+)?$", sym)
-    name = statics.get(m.group(1), m.group(1))
-    return shared.get(name) or name.split("::")[-1], int(m.group(2) or "0", 16)
+    return statics.get(m.group(1), m.group(1)), int(m.group(2) or "0", 16)
 
 
 def is_nop(arch, insn):
@@ -326,6 +404,222 @@ def compare(arch, name, text, got, want, what, exact=False):
     return lines, got
 
 
+def resolve(side, name, n, path, statics, routines):
+    """What the relocation target `path`, `n` by its last component, of a
+    routine or static of `side`'s build is: "static" if it is the static
+    `statics` has by `n`, "routine" if it is the routine `routines` has by
+    `n`. Fails otherwise, so a symbol that only shares a last component with
+    one of them, a static outside `vg` say, is never compared as it."""
+    if n in statics and statics[n].path == path:
+        return "static"
+    if routines.get(n) == path:
+        return "routine"
+    if n in statics:
+        fail(f"{name}: {side} reaches {path}, which is not its static {statics[n].path} "
+             f"but shares its name, so nothing binds its bytes")
+    if n in routines:
+        fail(f"{name}: {side} reaches {path}, which is not its routine {routines[n]} "
+             f"but shares its name, so nothing compares its bytes")
+    return None
+
+
+def bind_statics(name, got, got_statics, want, want_statics, bound, text, checked,
+                 want_routines=None, shared=None, shared_statics=None):
+    """Fails unless every static the routine `got` reaches, through its
+    relocations and then those of the statics it reaches, is `want`'s, the
+    compiled routine's, in size, bytes, and relocations (each a target and
+    addend, by the target's name): a relocation's name alone does not say what
+    the static it names holds. Each build first resolves a relocation by the
+    whole path it names, to one of its own statics (`got_statics` for rind's
+    build, `want_statics` for VG's, each by its last component) or one of its
+    own routines (`checked`, the routines of rind's build the
+    routine-by-routine comparison covers, and `want_routines`, VG's compiled
+    routines, each a path by its last component). The two builds' relocations
+    are then taken in pairs, position by position, and each pair must name the
+    same last component and resolve to the same kind, both statics or both
+    routines, before any bytes are compared or a static's own relocations
+    followed: a routine of one build is never matched to a same-named static
+    of the other. A target that is no static of either side must be a routine
+    of VG's `text` and of `checked`: a constant pool section or any other
+    symbol fails, since its bytes are bound by nothing, and so does a routine
+    of VG's text that rind's build does not hold, which nothing compares, or a
+    symbol that only shares a static's or routine's last component. A
+    relocation of rind's to a static `shared` maps to a table of VG's, by its
+    whole path, pairs only with a relocation of VG's to that table, by its
+    name, which must be VG's static of that name by its whole path; rind's
+    static, which `shared_statics` has by its whole path, must then be that
+    one in size, bytes, and relocations, as any other static.
+    Adds each static to `bound`."""
+    if want_routines is None:
+        want_routines = {n: n for n in text}
+    shared = shared or {}
+    shared_statics = shared_statics or {}
+    tables = set(shared.values())
+
+    def resolved_got(relocs, paths):
+        out = []
+        for r, path in zip(relocs, paths):
+            n = r[2]
+            if path in shared:
+                out.append((r, "shared", path))
+                continue
+            kind = resolve("rind's build", name, n, path, got_statics, checked)
+            if kind is None:
+                if n not in text:
+                    fail(f"{name}: reaches {path}, which is neither a static of either build "
+                         f"nor a routine of VG's text, so nothing binds its bytes")
+                fail(f"{name}: reaches {path}, the routine {n} of VG's text, which is not "
+                     f"in rind's build, so nothing compares its bytes")
+            if kind == "routine" and n not in text:
+                fail(f"{name}: reaches the routine {path}, which is not a routine of VG's "
+                     f"text, so nothing binds its bytes")
+            out.append((r, kind, path))
+        return out
+
+    def resolved_want(relocs, paths):
+        out = []
+        for r, path in zip(relocs, paths):
+            kind = resolve("VG's build", name, r[2], path, want_statics, want_routines)
+            # VG's table only as its own static, by its whole path: a symbol
+            # that only shares the table's name failed in `resolve`.
+            if kind == "static" and r[2] in tables:
+                out.append((r, "shared", path))
+                continue
+            if kind is None:
+                fail(f"{name}: VG's build reaches {path}, which is neither its static nor "
+                     f"its routine, so nothing binds its bytes")
+            out.append((r, kind, path))
+        return out
+
+    def pair(what, g, w):
+        """`g` and `w`'s resolved relocations, which must agree in pairs."""
+        if [x[0] for x in g] != [x[0] for x in w]:
+            fail(f"{name}: {what} has relocations {[x[0] for x in g]} in rind's build but "
+                 f"{[x[0] for x in w]} in VG's")
+        for (r, gk, gp), (_, wk, wp) in zip(g, w):
+            if gk != wk:
+                fail(f"{name}: {what} relocates {r[2]} to the {gk} {gp} in rind's build but "
+                     f"to the {wk} {wp} in VG's")
+        return [(gk, r[2], gp) for r, gk, gp in g if gk in ("static", "shared")]
+
+    todo = pair("the routine",
+                resolved_got([r for i in got for r in i.relocs], [p for i in got for p in i.paths]),
+                resolved_want([r for i in want for r in i.relocs], [p for i in want for p in i.paths]))
+    seen = set()
+    while todo:
+        kind, n, path = todo.pop()
+        if (n, path) in seen:
+            continue
+        seen.add((n, path))
+        if kind == "shared":
+            # rind's static for VG's table, by its whole path, against VG's
+            # static of the table's name, which `resolved_want` resolved.
+            if path not in shared_statics:
+                fail(f"{name}: reaches {path}, VG's table {shared[path]} in rind's build, which "
+                     f"rind's build does not define as a static")
+            n = shared[path]
+            g = shared_statics[path]
+        else:
+            g = got_statics[n]
+        if n not in want_statics:
+            fail(f"{name}: rind's build reaches the static {n}, which VG's does not define")
+        w = want_statics[n]
+        if (g.size, g.data) != (w.size, w.data):
+            fail(f"{name}: rind's static {g.path} ({g.size} bytes) is not VG's {w.path} "
+                 f"({w.size} bytes): its bytes differ")
+        todo += pair(f"the static {n}", resolved_got(g.relocs, g.paths),
+                     resolved_want(w.relocs, w.paths))
+        bound.add(n)
+
+
+def self_test():
+    """Fails unless `bind_statics` rejects a relocation to a symbol that is
+    no static and no routine of the text, to a routine of the text that
+    rind's build does not hold, to a static outside `vg` that shares a `vg`
+    static's name, or to a static where VG's routine relocates to a
+    same-named routine, or the reverse, and accepts one to a routine of both
+    and to the `vg` static VG's routine reaches."""
+    def static(path, data="00"):
+        st = Static()
+        st.section, st.size, st.data, st.relocs, st.paths, st.path = \
+            ".rodata." + path, len(data) // 2, data, [], [], path
+        return st
+
+    def routine(target):
+        i = Insn(0, "", "")
+        i.relocs.append((0, "R_X86_64_PLT32", target.split("::")[-1], 0))
+        i.paths.append(target)
+        return [i]
+    text = {"vg_a": [], "vg_b": [], "K": []}
+    rind = {"vg_a": "rind::vg::vg_a", "vg_b": "rind::vg::vg_b", "K": "rind::vg::K"}
+    vg = {"vg_a": "verified_garbage::vg_a", "vg_b": "verified_garbage::vg_b",
+          "K": "verified_garbage::asm::K"}
+    k_rind = {"K": static("rind::low::vg::K")}
+    k_vg = {"K": static("verified_garbage::K")}
+    ok = (("rind::vg::vg_b", "verified_garbage::vg_b", {}),
+          ("rind::low::vg::K", "verified_garbage::K", k_rind),
+          ("rind::vg::K", "verified_garbage::asm::K", k_rind))
+    for got, want, statics in ok:
+        bind_statics("vg_a", routine(got), statics, routine(want), k_vg, set(), text, rind, vg)
+    bad = ((".rodata.cst16", "verified_garbage::vg_b", {"vg_a": []}, {"vg_a": "rind::vg::vg_a"}, {}),
+           ("rind::vg::vg_b", "verified_garbage::vg_b", text, {"vg_a": "rind::vg::vg_a"}, {}),
+           ("rind::low::other::K", "verified_garbage::K", text, rind, k_rind),
+           ("rind::other::vg_b", "verified_garbage::vg_b", text, rind, {}),
+           # The same last component, but a static in one build and a routine
+           # in the other, both ways.
+           ("rind::low::vg::K", "verified_garbage::asm::K", text, rind, k_rind),
+           ("rind::vg::K", "verified_garbage::K", text, rind, k_rind))
+    for target, want, tx, checked, statics in bad:
+        try:
+            bind_statics("vg_a", routine(target), statics, routine(want), k_vg, set(), tx,
+                         checked, vg)
+        except SystemExit as e:
+            if target in str(e):
+                continue
+        fail(f"self-test: a relocation to {target} against VG's {want} passed")
+    # A static of rind's that stands for a table of VG's (`SHARED`) pairs with
+    # VG's relocation to that table, and with nothing else of the same name.
+    shared = {"rind::mid::p::TABLE": "VG_T"}
+
+    def to_table(path, n):
+        i = Insn(0, "", "")
+        i.relocs.append((0, "R_X86_64_PC32", n, 0))
+        i.paths.append(path)
+        return [i]
+    k_vg_t = dict(k_vg, VG_T=static("verified_garbage::consts::VG_T"))
+    table = {"rind::mid::p::TABLE": static("rind::mid::p::TABLE")}
+    bind_statics("vg_a", to_table("rind::mid::p::TABLE", "VG_T"), {},
+                 to_table("verified_garbage::consts::VG_T", "VG_T"), k_vg_t, set(), text, rind, vg,
+                 shared, table)
+    # rind's table with other bytes than VG's, or missing from rind's build,
+    # fails.
+    for statics in ({"rind::mid::p::TABLE": static("rind::mid::p::TABLE", "01")}, {}):
+        try:
+            bind_statics("vg_a", to_table("rind::mid::p::TABLE", "VG_T"), {},
+                         to_table("verified_garbage::consts::VG_T", "VG_T"), k_vg_t, set(), text,
+                         rind, vg, shared, statics)
+        except SystemExit as e:
+            if "rind::mid::p::TABLE" in str(e):
+                continue
+        fail(f"self-test: rind's table {statics} passed against VG's VG_T")
+    # rind's own `vg` static that only shares the table's name; SHARED's
+    # static where VG's routine reaches a routine of that name; or where it
+    # reaches another symbol, by its whole path, of the table's name: each fails.
+    for got, statics, want, want_statics, routines in (
+            ("rind::vg::VG_T", {"VG_T": static("rind::vg::VG_T")}, "verified_garbage::consts::VG_T",
+             k_vg_t, vg),
+            ("rind::mid::p::TABLE", {}, "verified_garbage::VG_T", k_vg,
+             dict(vg, VG_T="verified_garbage::VG_T")),
+            ("rind::mid::p::TABLE", {}, "verified_garbage::other::VG_T", k_vg_t, vg)):
+        try:
+            bind_statics("vg_a", to_table(got, "VG_T"), statics, to_table(want, "VG_T"),
+                         want_statics, set(), dict(text, VG_T=[]), dict(rind, VG_T="rind::vg::VG_T"),
+                         routines, shared)
+        except SystemExit:
+            continue
+        fail(f"self-test: rind's {got} paired with VG's {want} as VG's shared table")
+
+
 def groups(arch, lines, insns):
     """The model's instructions in a routine: each its kind, its lines and
     its machine code; the lines of one the printer prints as several
@@ -354,8 +648,13 @@ def groups(arch, lines, insns):
             # A static's address, which the linker writes (x86-64 `lea`
             # RIP-relative, aarch64 `adrp` and `add`).
             kind = "sym"
-        elif arch == "x86_64" and (mnemonic.startswith("kmov") or mnemonic == "vpcmpuw"):
+        elif arch == "x86_64" and (mnemonic.startswith("kmov") or mnemonic in ("vpcmpuw", "vpcmpuq")):
+            # The mask's move and the instruction it masks or fills, and
+            # the clearing of k1 after them, which VG's model prints as one
+            # instruction (`evMaskAddQ`, `evCmpUq`).
             n = 2
+            if i + n < len(lines) and lines[i + n] == "kxorw k1, k1, k1":
+                n += 1
         elif mnemonic in ("push", "pop") and arch == "x86_64":
             while i + n < len(lines) and lines[i + n].split()[0] == mnemonic and \
                     (mnemonic == "push" or lines[i + n] == t):
@@ -365,6 +664,125 @@ def groups(arch, lines, insns):
     return out
 
 
+def read_printed(path):
+    """The functions `vg-print` printed to `path`, by name: each its lines."""
+    funcs = {}
+    cur = None
+    for raw in path.read_text().splitlines():
+        if raw.startswith("function "):
+            cur = raw[len("function "):]
+            if cur in funcs:
+                fail(f"{path} prints {cur} twice")
+            funcs[cur] = []
+        elif raw.startswith("\t") and cur is not None:
+            funcs[cur].append(raw[1:].strip())
+        else:
+            fail(f"{path}: {raw!r} is not a line of a function")
+    if not funcs:
+        fail(f"{path} prints no function")
+    return funcs
+
+
+def as_printed(want, got):
+    """VG's text of a function, `want`, as `vg-print` prints it: the assembly
+    file ends each function with its printer's `funcAlign`, which
+    `Printer.function` does not print."""
+    if want[-1:] == [".p2align 6"] and got[-1:] != [".p2align 6"]:
+        return want[:-1]
+    return want
+
+
+AVX = "avx__"
+
+
+def check_vex(a, text, rind_names, rind_statics, vg_statics, bound, checked):
+    """Checks each function of rind's `avx_ifma` module against `vg-print
+    x86_64-vex`'s text of it, assembled, byte for byte, relocation for
+    relocation, and each branch to the same instruction: each function of the
+    text that is not VG's text of it is one of rind's, under VG's name, and
+    each of rind's is one. A function it prints that is VG's text must be a
+    routine of VG's rind vendors, which the `--rind` check compares. Within
+    the comparison rind's functions are `avx__<name>`, so a call to one is
+    not a call to VG's routine of that name, and a function of VG's text that
+    calls one of rind's is rind's too. Returns each of rind's
+    functions' lines and instructions, padding dropped."""
+    vex = read_printed(a.vex_progs)
+    ours = {}
+    for name, lines in vex.items():
+        if name not in text:
+            fail(f"vg-print x86_64-vex's {name} is not a routine of VG's text")
+        if lines != as_printed(text[name], lines):
+            ours[name] = lines
+    # And each that calls one of rind's, as `vg_ed25519_verify_avx2_ifma`,
+    # VG's text calling rind's `vg_ed25519_verify_equation_ifma`.
+    grew = True
+    while grew:
+        grew = False
+        for name, lines in vex.items():
+            if name not in ours and any(m.group(1) in ours for t in lines for m in SYM.finditer(t)):
+                ours[name] = lines
+                grew = True
+    for name in vex:
+        if name not in ours and name not in rind_names:
+            fail(f"vg-print x86_64-vex's {name} is VG's text, but rind's build has no such routine")
+    if not ours:
+        fail(f"{a.vex_progs} prints only VG's text")
+
+    def rename(t):
+        return SYM.sub(lambda m: "{" + AVX + m.group(1) + "}" if m.group(1) in ours else m.group(0), t)
+
+    renamed = {AVX + n: [rename(t) for t in ls] for n, ls in ours.items()}
+    out = a.out / "vex"
+    out.mkdir(exist_ok=True)
+    assembled = disassemble(a.arch, assemble_text(a.arch, renamed, out), lambda path, name: name in renamed)
+    mine = {}
+    for obj in a.rind:
+        for name, insns in disassemble(a.arch, obj, lambda path, name: "::avx_ifma::" in path,
+                                       qualify=True).items():
+            if AVX + name in mine:
+                fail(f"rind's build has two functions {name} in avx_ifma")
+            for i in insns:
+                i.relocs = [(off, ty, AVX + tgt.split("::")[-1] if "::avx_ifma::" in tgt else tgt, add)
+                            for off, ty, tgt, add in i.relocs]
+            mine[AVX + name] = insns
+    if set(mine) != set(renamed):
+        fail(f"rind's avx_ifma functions are {sorted(n[len(AVX):] for n in mine)}, but vg-print "
+             f"x86_64-vex prints {sorted(ours)} other than as VG's or calling those")
+    result = {}
+    for name, lines in renamed.items():
+        result[name] = compare(a.arch, name, lines, mine[name], assembled[name], "rind's build", exact=True)
+        bind_statics(name, mine[name], rind_statics, None, vg_statics, bound,
+                     {**text, **renamed}, checked | set(renamed))
+    print(f"admin/vg-bytes: {a.arch}: {len(mine)} functions of rind's avx_ifma are the text "
+          f"vg-print x86_64-vex prints of them, which call {len(vex) - len(ours)} of VG's routines")
+    return result
+
+
+def check_progs(a, text):
+    """The functions `vg-print` printed, by name: the text of each `Prog` rind's
+    leakage axioms are about, and of each function it calls. Fails unless each
+    is VG's assembly text of that function, line for line, so that VG's text,
+    which the machine code is checked against, is the printer's text of that
+    `Prog`. A `Prog` and its text are one only if VG's printer is injective on
+    them, which it is not in general (it prints `frame` and `block` alike, and
+    loses how a block is grouped), so that link is VG's printer's: it is in the
+    trusted base, not checked here."""
+    funcs = read_printed(a.progs)
+    for name, lines in funcs.items():
+        if name not in text:
+            fail(f"vg-print's {name} is not a routine of VG's text")
+        want = as_printed(text[name], lines)
+        got = lines
+        if got != want:
+            for i, (g, w) in enumerate(zip(got, want)):
+                if g != w:
+                    fail(f"vg-print's {name} differs from VG's text at line {i + 1}: {g!r} against {w!r}")
+            fail(f"vg-print's {name} has {len(got)} lines, VG's text {len(want)}")
+    print(f"admin/vg-bytes: {a.arch}: {len(funcs)} functions of the `Prog`s rind's axioms are about "
+          f"print as VG's text")
+    return funcs
+
+
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("vg", type=Path)
@@ -372,8 +790,13 @@ def main():
     p.add_argument("out", type=Path)
     p.add_argument("--rind", type=Path, nargs="+", default=[],
                    help="the objects of rind's release build, whose vendored routines to check")
+    p.add_argument("--progs", type=Path,
+                   help="`vg-print`'s output: the text of each `Prog` rind's leakage axioms are about")
+    p.add_argument("--vex-progs", type=Path,
+                   help="`vg-print x86_64-vex`'s output: the text of the code rind runs with AVX-IFMA")
     a = p.parse_args()
     a.vg, a.out = a.vg.resolve(), a.out.resolve()
+    self_test()
     a.out.mkdir(parents=True, exist_ok=True)
 
     text = read_text(a.vg / "crates" / f"verified-garbage-asm-{a.arch}" / "assembly")
@@ -381,28 +804,35 @@ def main():
     # Every naked function of VG's crate, which is each `vg_*` function but
     # the Rust dispatchers of its `dispatch` module, must be a routine of the
     # text, so none goes unchecked.
-    compiled = disassemble(a.arch, compile_vg(a.vg, a.arch, a.out),
+    vg_obj = compile_vg(a.vg, a.arch, a.out)
+    vg_routines = {}
+    compiled = disassemble(a.arch, vg_obj,
                            lambda path, name: name in text
-                           or (name.startswith("vg_") and "::dispatch::" not in path))
+                           or (name.startswith("vg_") and "::dispatch::" not in path),
+                           vg_routines)
     for name in compiled:
         if name not in text:
             fail(f"VG's compiled {name} is not a routine of its text")
 
     seen = {}
     counts = collections.Counter()
-    for name, lines in text.items():
-        if name not in compiled:
-            fail(f"{name} is in VG's text but not its compiled code")
-        lines, insns = compare(a.arch, name, lines, compiled[name], assembled[name], "VG's compiled code")
+
+    # Adds a routine's cosimulation groups, each distinct one once.
+    def add_groups(lines, insns):
         for kind, ls, code in groups(a.arch, lines, insns):
             counts[kind] += 1
-            if kind in ("branch",):
+            if kind == "branch":
                 key = (kind, ls[0].split()[0] + (" " + ls[0].split()[1] if a.arch == "aarch64" else ""))
             elif kind == "call":
                 key = (kind, "call")
             else:
                 key = (kind, "; ".join(ls), code)
             seen.setdefault(key, (kind, ls, code))
+
+    for name, lines in text.items():
+        if name not in compiled:
+            fail(f"{name} is in VG's text but not its compiled code")
+        add_groups(*compare(a.arch, name, lines, compiled[name], assembled[name], "VG's compiled code"))
         if a.arch == "aarch64":
             # A `.p2align k` in a routine is the model's `align k`, which it
             # runs as a NOP, and the assembler pads with NOPs (`HINT #0`,
@@ -413,19 +843,67 @@ def main():
                     counts["align"] += 1
                     seen.setdefault(("insn", t), ("insn", [t], NOP))
     rind_checked = 0
+    printed = check_progs(a, text) if a.progs else {}
+    # The Rust dispatchers' own statics, `CHOSEN` in each, are no routine's.
+    vg_statics, _ = data_symbols(vg_obj, lambda path: "::dispatch::" not in path)
+    rind_statics = {}
+    for obj in a.rind:
+        for name, st in data_symbols(obj, lambda path: "::vg::" in path)[0].items():
+            if name in rind_statics:
+                fail(f"rind's build has two statics named {name}: {rind_statics[name].path} "
+                     f"and {st.path}")
+            rind_statics[name] = st
+    # rind's statics that stand for a table of VG's, by their whole paths.
+    shared_statics = {}
+    for obj in a.rind:
+        for st in data_symbols(obj, lambda path: path in SHARED[a.arch])[0].values():
+            if st.path in shared_statics:
+                fail(f"rind's build has two statics {st.path}")
+            shared_statics[st.path] = st
+    for path in SHARED[a.arch]:
+        if a.rind and path not in shared_statics:
+            fail(f"rind's build has no static {path}, which stands for VG's {SHARED[a.arch][path]}")
+    bound = set()
     # rind's copies must be VG's compiled code byte for byte, the bytes the
     # cosimulation runs, so an encoding of the same instruction that differs
     # from VG's, which may need another CPU feature, fails here. A routine
     # is VG's by its name, wherever rind puts it; any function of a `vg`
-    # module must be one, so a routine an older pin had fails here.
+    # module must be one, so a routine an older pin had fails here. The
+    # functions of `avx_ifma` keep VG's names but are VEX re-encodings of
+    # VG's EVEX code, which `admin/avx-ifma/generate` makes, so this skips
+    # them: `check_vex` compares them with the text of their own `Prog`s.
+    def vendored_here(path, name):
+        return "::avx_ifma::" not in path and (name in text or "::vg::" in path)
+
+    checked = {}
+    vendored_by_obj = []
     for obj in a.rind:
-        vendored = disassemble(a.arch, obj, lambda path, name: name in text or "::vg::" in path,
-                               SHARED[a.arch])
+        paths = {}
+        vendored_by_obj.append(
+            disassemble(a.arch, obj, vendored_here, paths, SHARED[a.arch]))
+        for name, path in paths.items():
+            if name in checked:
+                fail(f"rind's build has two routines named {name}: {checked[name]} and {path}")
+            checked[name] = path
+    rind_names = set()
+    for vendored in vendored_by_obj:
         for name, insns in vendored.items():
             if name not in text:
                 fail(f"rind's {name} is not a routine of VG's text at this commit")
             compare(a.arch, name, text[name], insns, compiled[name], "rind's build", exact=True)
+            bind_statics(name, insns, rind_statics, compiled[name], vg_statics, bound, text, checked,
+                         vg_routines, SHARED[a.arch], shared_statics)
             rind_checked += 1
+            rind_names.add(name)
+    if a.vex_progs:
+        if not a.rind:
+            fail("--vex-progs needs --rind")
+        for lines, insns in check_vex(a, text, rind_names, rind_statics, vg_statics, bound,
+                                      checked).values():
+            add_groups(lines, insns)
+    for name in printed:
+        if a.rind and name not in rind_names:
+            fail(f"{name} is the text of a `Prog` rind states an axiom about, but rind's build has no such routine")
 
     for (t, vg_raw, llvm_raw), k in sorted(ENCODINGS.items()):
         print(f"admin/vg-bytes: {t!r} is {vg_raw} in VG's code, {llvm_raw} assembled, the same "
@@ -435,6 +913,8 @@ def main():
             if kind in ("insn", "branch", "call"):
                 f.write(f"{kind}\t{'; '.join(ls)}\t{code}\n")
     total = sum(len(v) for v in compiled.values() if v)
+    print(f"admin/vg-bytes: {a.arch}: {len(bound)} statics the vendored routines reach are "
+          f"VG's, byte for byte and relocation for relocation")
     print(f"admin/vg-bytes: {a.arch}: {len(text)} routines, every instruction of VG's compiled code "
           f"is its text; {rind_checked} of rind's routines checked; "
           + ", ".join(f"{k} {v}" for k, v in sorted(counts.items()))

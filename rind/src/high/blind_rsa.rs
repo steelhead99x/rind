@@ -130,7 +130,8 @@ impl KeyPair {
     ///
     /// This is slow: about 30 milliseconds for 2048 bits, and 15 seconds or
     /// more for 8192 bits, with no upper bound. Its timing reveals only which
-    /// candidate primes it discards.
+    /// candidate primes it discards and, for one with a small factor, the
+    /// first group of small primes that divides it.
     pub fn generate(algorithm: &'static Algorithm, size: RsaKeySize) -> Result<Self, Error> {
         Self::new(algorithm, rsa::SigningKey::generate(size)?)
     }
@@ -207,8 +208,7 @@ impl PublicKey {
     /// RFC 9474 forbids `rsaEncryption` for these keys, so it is refused.
     pub fn from_spki(algorithm: &'static Algorithm, spki: &[u8]) -> Result<Self, Error> {
         let _entry = low::Entry::new_public();
-        let spki =
-            pkix::FixedAlgorithmPublicKeyInfo::from_bytes(spki).map_err(KeyFormatError::Asn1)?;
+        let spki: pkix::FixedAlgorithmPublicKeyInfo<'_> = asn1::decode_key(spki)?;
         if spki.algorithm.body() != algorithm.algorithm_id {
             return Err(KeyFormatError::MismatchedSpkiAlgorithm.into());
         }
@@ -265,7 +265,8 @@ impl PublicKey {
     ) -> Result<(BlindedMessage, Blinding), Error> {
         let _entry = low::Entry::new_secret();
         let mut prefix = [0; PREFIX_LEN];
-        rng.fill(&mut prefix[..self.algorithm().prefix_len()])?;
+        let random = prefix.get_mut(..self.algorithm().prefix_len());
+        rng.fill(random.ok_or(Error::WrongLength)?)?;
         let digest = self.algorithm().digest(&prefix, message);
 
         let mut unblinder = None;
@@ -294,7 +295,10 @@ impl PublicKey {
             return Err(Error::BadSignature);
         };
         let mut padded = [0; PREFIX_LEN];
-        padded[..prefix.len()].copy_from_slice(prefix);
+        padded
+            .get_mut(..prefix.len())
+            .ok_or(Error::BadSignature)?
+            .copy_from_slice(prefix);
         let digest = self.algorithm().digest(&padded, message);
         self.key
             .verify_pss_digest::<Sha384>(Some(self.algorithm().salt), signature, &digest)
@@ -313,7 +317,7 @@ impl PublicKey {
             }
             .encode(&mut asn1::Encoder::new(output))
             .map_err(|_| Error::WrongLength)?;
-            Ok(&output[..len])
+            output.get(..len).ok_or(Error::WrongLength)
         }))
     }
 }
@@ -348,15 +352,19 @@ impl Blinding {
     pub fn finalize(self, blind_signature: &[u8]) -> Result<Signature, Error> {
         let prefix_len = self.key.algorithm().prefix_len();
         Buffer::write(|output| {
-            let (prefix, rest) = output.split_at_mut(prefix_len);
-            let len = prefix_len
-                + (self.key.key)
-                    .finalize(&self.unblinder, blind_signature, rest)?
-                    .len();
+            let (prefix, rest) = output
+                .split_at_mut_checked(prefix_len)
+                .ok_or(Error::WrongLength)?;
+            let signature = (self.key.key).finalize(&self.unblinder, blind_signature, rest)?;
+            #[expect(
+                clippy::arithmetic_side_effects,
+                reason = "the signature lies in rest, after prefix_len bytes of output"
+            )]
+            let len = prefix_len + signature.len();
             // The prefix is revealed with the signature it begins.
-            prefix.copy_from_slice(&self.prefix[..prefix_len]);
+            prefix.copy_from_slice(self.prefix.get(..prefix_len).ok_or(Error::WrongLength)?);
             low::ct::public_slice(prefix);
-            Ok(&output[..len])
+            output.get(..len).ok_or(Error::WrongLength)
         })
         .map(Signature)
     }
@@ -841,17 +849,17 @@ mod tests {
             let key_pair =
                 KeyPair::from_pkcs8(algorithm, include_bytes!("rsa/rsa2049.pkcs8.der")).unwrap();
             let public_key = key_pair.public_key();
-            let message = [0x5a; 40];
-            ct::secret_slice(&message);
+            let mut message = [0x5a; 40];
+            ct::secret_slice(&mut message);
             // The blind's top byte is below the modulus's, so it is drawn
             // once.
-            let random = [
+            let mut random = [
                 &vec![0x6b; algorithm.prefix_len() + salt_len(algorithm)][..],
                 &[0],
                 &[0x6b; 256],
             ]
             .concat();
-            ct::secret_slice(&random);
+            ct::secret_slice(&mut random);
 
             let blind = || {
                 public_key

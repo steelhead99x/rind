@@ -13,12 +13,11 @@ pub(crate) fn decode<'a>(
     algorithms: &[&asn1::ObjectId],
     parameters: Option<asn1::Any<'_>>,
 ) -> Result<&'a [u8], Error> {
-    let spki = pkix::SubjectPublicKeyInfo::from_bytes(der).map_err(KeyFormatError::Asn1)?;
-    match algorithms.contains(&&spki.algorithm.algorithm) && spki.algorithm.parameters == parameters
-    {
-        true => Ok(spki.subjectPublicKey.as_octets()),
-        false => Err(KeyFormatError::MismatchedSpkiAlgorithm.into()),
+    let spki: pkix::SubjectPublicKeyInfo<'_> = asn1::decode_key(der)?;
+    if !spki.algorithm.algorithm.is_one_of(algorithms) || spki.algorithm.parameters != parameters {
+        return Err(KeyFormatError::MismatchedSpkiAlgorithm.into());
     }
+    Ok(spki.subjectPublicKey.as_octets())
 }
 
 /// Encodes `key` as a `SubjectPublicKeyInfo` naming `algorithm` with
@@ -42,5 +41,5 @@ pub(crate) fn encode<'a>(
     let len = spki
         .encode(&mut asn1::Encoder::new(output))
         .map_err(|_| Error::WrongLength)?;
-    Ok(&output[..len])
+    output.get(..len).ok_or(Error::WrongLength)
 }

@@ -439,6 +439,7 @@ def aead.Key.open_in_place (self : aead.Key) (nonce : aead.Nonce) (aad in_out : 
       aead.Key.open_in_place_separate_tag self nonce aad
         ⟨Std.Array.from (in_out.val.drop (in_out.length - 16)) h⟩ body
     else fail .panic
+
 /-- `RandomizedNonceKey`. -/
 structure aead.RandomizedNonceKey where
   key : mid.xchacha20poly1305.XChaCha20Poly1305

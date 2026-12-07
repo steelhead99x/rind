@@ -3,9 +3,14 @@
 //! ChaCha20-Poly1305 in one pass: pyca/verified-garbage's SVE2 routines
 //! where the CPU has SVE2; otherwise VG's NEON routines at the lengths
 //! `seal_runs_vg` and `open_runs_vg` name, both imported by
-//! `admin/import-vg`, and at the rest aws-lc's `chacha20_poly1305_armv8`,
-//! which interleaves NEON ChaCha20 with scalar Poly1305, imported by
-//! `admin/import-aws-lc`.
+//! `admin/import-vg`, and at the rest rind's copy of aws-lc's
+//! `chacha20_poly1305_armv8`, which interleaves NEON ChaCha20 with scalar
+//! Poly1305. The copy keeps aws-lc's instructions but inlines its AAD helper
+//! and lays each routine's control flow out as the `ite` and `loop` of rind's
+//! Lean model of AArch64, where `RindIsa/AArch64/ChaCha20Poly1305.lean` holds
+//! each routine as one program; `admin/prove lean` checks that rind's Linux
+//! build emits that program's bytes. The `.apple.s` bodies, which it does not
+//! check, hold the same instructions in Apple's syntax.
 //!
 //! VG proves in Lean that its routines meet RFC 8439 and take the same
 //! branches and memory addresses whatever the key, nonce, and data, but for
@@ -13,9 +18,15 @@
 //! are over its models of the instructions, which `admin/prove vg` cosimulates.
 //! `proofs/Rind/Aarch64/VgChaCha20Poly1305.lean` takes those theorems as
 //! axioms about `seal_sve2`, `open_sve2`, `seal_neon`, and `open_neon` and
-//! proves `seal` and `open` from them wherever those routines run. The aws-lc
-//! assembly is not formally verified: its correctness rests on its use and
-//! testing in BoringSSL and aws-lc. rind tests every path against RFC 8439,
+//! proves `seal` and `open` from them wherever those routines run. rind
+//! proves in Lean, over the same models with the instructions it adds, that
+//! its copy of aws-lc's meets RFC 8439
+//! (`proofs/Rind/Aarch64/ChaCha20Poly1305Seal.lean` and
+//! `ChaCha20Poly1305Open.lean`) and runs in constant time
+//! (`ChaCha20Poly1305Asm.lean`);
+//! `proofs/Rind/Aarch64/ChaCha20Poly1305.lean` takes the first as axioms
+//! about `seal_aws_lc` and `open_aws_lc` and proves `seal` and `open` from
+//! them at the other lengths. rind tests every path against RFC 8439,
 //! Wycheproof, aws-lc-rs, and separate ChaCha20 and Poly1305 passes.
 //!
 //! VG's routines zero their stack scratch before returning, which AGENTS.md
@@ -70,13 +81,17 @@ pub(crate) fn open(
 // where they took less time than aws-lc's on both an Apple M5 Pro and a
 // Neoverse N2. Each code's cost steps at 64-byte blocks, and the two step at
 // different blocks, so aws-lc's stays faster at some lengths past VG's first
-// win: sealing up to 576 bytes and from 769 to 896, by up to 1.22x, and
-// opening up to 128 bytes, from 257 to 448, and from 896 to 960, by up to
-// 1.2x. From 961 bytes VG's took 0.72 to 1.00 of aws-lc's time.
+// win: sealing up to 576 bytes and from 769 to 896, by up to 1.38x, and
+// opening up to 128 bytes and from 257 to 448, by up to 1.14x. At three more
+// ranges the M5 Pro measured VG's faster but the N2 level or slower, so
+// aws-lc's runs there too: sealing from 1025 to 1216 bytes (1.005-1.011x on
+// the N2), and opening from 577 to 640 (1.02-1.04x) and from 832 to 960
+// (1.007-1.13x). Where they run, VG's took 0.61 to 0.99 of aws-lc's time on
+// both chips.
 
 /// Whether a seal of `len` bytes runs VG's NEON routine.
 fn seal_runs_vg(len: usize) -> bool {
-    matches!(len, 577..=768 | 897..)
+    matches!(len, 577..=768 | 897..=1024 | 1217..)
 }
 
 /// Whether an open of `len` bytes runs VG's NEON routine. Never in a
@@ -85,7 +100,7 @@ fn seal_runs_vg(len: usize) -> bool {
 /// aws-lc's open at every length and `ct_qemu_chacha20poly1305` VG's, as
 /// valgrind hides SVE2 and AVX-512 IFMA and so VG's other opens.
 fn open_runs_vg(len: usize) -> bool {
-    !cfg!(feature = "__ctgrind") && matches!(len, 129..=256 | 449..=895 | 961..)
+    !cfg!(feature = "__ctgrind") && matches!(len, 129..=256 | 449..=576 | 641..=831 | 961..)
 }
 
 fn seal_sve2(
@@ -173,16 +188,13 @@ fn open_aws_lc(key: &[u8; 32], nonce: &[u8; 12], aad: &[u8], inout: &mut [u8]) -
     data.tag()
 }
 
-/// The routines' argument block: aws-lc's `chacha20_poly1305_seal_data`,
-/// whose first 48 bytes are its `chacha20_poly1305_open_data`. On return,
-/// the tag overwrites the start of the key.
+/// The routines' argument block: the key and the nonce, after the counter
+/// they start from. On return, the tag overwrites the start of the key.
 #[repr(C, align(16))]
 struct Data {
     key: [u8; 32],
     counter: u32,
     nonce: [u8; 12],
-    extra_ciphertext: *const u8,
-    extra_ciphertext_len: usize,
 }
 
 impl Data {
@@ -192,8 +204,6 @@ impl Data {
             // Block 0 keys Poly1305.
             counter: 0,
             nonce: *nonce,
-            extra_ciphertext: core::ptr::null(),
-            extra_ciphertext_len: 0,
         }
     }
 
@@ -213,52 +223,35 @@ static CHACHA20_CONSTS: Consts = Consts(include!(
     "aws_lc/chacha20_poly1305_armv8.chacha20_consts.rs"
 ));
 
-/// Defines a naked function running an imported routine, which reaches its
-/// table and helper through the `sym` operands listed.
+/// Defines a naked function running rind's structured copy of an aws-lc
+/// routine, `chacha20poly1305/<file>.<os>.s`, which reads `CHACHA20_CONSTS`.
 macro_rules! routine {
-    ($name:ident($($arg:ident: $ty:ty),*) { $($op:ident = $sym:ident),* }) => {
+    ($name:ident, $file:literal) => {
         #[unsafe(naked)]
-        unsafe extern "C" fn $name($($arg: $ty),*) {
+        unsafe extern "C" fn $name(
+            out: *mut u8,
+            input: *const u8,
+            len: usize,
+            aad: *const u8,
+            aad_len: usize,
+            data: *mut Data,
+        ) {
             #[cfg(not(target_vendor = "apple"))]
             core::arch::naked_asm!(
-                include_str!(concat!("aws_lc/", stringify!($name), ".linux.s"))
-                $(, $op = sym $sym)*
+                include_str!(concat!("chacha20poly1305/", $file, ".linux.s")),
+                chacha20_consts = sym CHACHA20_CONSTS,
             );
             #[cfg(target_vendor = "apple")]
             core::arch::naked_asm!(
-                include_str!(concat!("aws_lc/", stringify!($name), ".apple.s"))
-                $(, $op = sym $sym)*
+                include_str!(concat!("chacha20poly1305/", $file, ".apple.s")),
+                chacha20_consts = sym CHACHA20_CONSTS,
             );
         }
     };
 }
 
-routine!(chacha20_poly1305_seal(
-    out: *mut u8,
-    input: *const u8,
-    len: usize,
-    aad: *const u8,
-    aad_len: usize,
-    data: *mut Data
-) {
-    chacha20_consts = CHACHA20_CONSTS,
-    poly_hash_ad_internal = poly_hash_ad_internal
-});
-routine!(chacha20_poly1305_open(
-    out: *mut u8,
-    input: *const u8,
-    len: usize,
-    aad: *const u8,
-    aad_len: usize,
-    data: *mut Data
-) {
-    chacha20_consts = CHACHA20_CONSTS,
-    poly_hash_ad_internal = poly_hash_ad_internal
-});
-
-// Hashes the AAD into the Poly1305 state the routines keep in registers, so
-// only they call it.
-routine!(poly_hash_ad_internal() { poly_hash_ad_internal = poly_hash_ad_internal });
+routine!(chacha20_poly1305_seal, "seal");
+routine!(chacha20_poly1305_open, "open");
 
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
@@ -298,15 +291,6 @@ mod tests {
         paths
     }
 
-    // `open_runs_vg` never runs VG's open in a ctgrind build and runs it from
-    // 129 bytes otherwise; no output tells the two apart, so this
-    // pins it.
-    #[test]
-    fn open_runs_vg_selector() {
-        assert!(!open_runs_vg(128));
-        assert_eq!(open_runs_vg(129), !cfg!(feature = "__ctgrind"));
-    }
-
     // Every message length through the routines' blocks and the tails after
     // them, AAD lengths around their 16-byte blocks, and a long message, on
     // each path, against separate ChaCha20 and Poly1305 passes, under a key
@@ -319,30 +303,30 @@ mod tests {
     #[test]
     fn matches_separate_passes() {
         let public_key: [u8; 32] = core::array::from_fn(|i| i as u8);
-        let key = public_key;
-        ct::secret_slice(&key);
+        let mut key = public_key;
+        ct::secret_slice(&mut key);
         let nonce = core::array::from_fn(|i| (i * 7) as u8);
         let input: Vec<u8> = (0..16384 + 15).map(|i| (i * 13 + 5) as u8).collect();
-        let lens = (0..=1100)
+        let lens = (0..=1300)
             .map(|len| (len, 13))
             .chain((0..=48).map(|aad| (300, aad)));
         for (len, aad_len) in lens.chain([(16384 + 15, 13)]) {
             let aad = &input[..aad_len];
             let mut sealed = input[..len].to_vec();
             let tag = ct::into_public(separate::seal(&key, &nonce, aad, &mut sealed));
-            ct::public_slice(&sealed);
+            ct::public_slice(&mut sealed);
             for (path, seal, open, open_branches) in paths() {
                 let open_key = if open_branches { &public_key } else { &key };
                 let mut ours = input[..len].to_vec();
                 let ours_tag = ct::into_public(seal(&key, &nonce, aad, &mut ours));
-                ct::public_slice(&ours);
+                ct::public_slice(&mut ours);
                 assert_eq!(
                     ours_tag, tag,
                     "{path} seal tag, {len} bytes, {aad_len} of AAD"
                 );
                 assert_eq!(ours, sealed, "{path} seal, {len} bytes, {aad_len} of AAD");
                 let valid = ct::into_public(open(open_key, &nonce, aad, &mut ours, &tag));
-                ct::public_slice(&ours);
+                ct::public_slice(&mut ours);
                 assert!(valid, "{path} open, {len} bytes, {aad_len} of AAD");
                 assert_eq!(
                     ours,

@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0 OR ISC OR MIT-0
 
-//! `abi`'s armv7 registers and trampoline, in a file of their own so that
-//! `.cargo/mutants.toml` can exclude them: no mutation campaign runs armv7.
+//! `abi`'s armv7 registers and trampoline.
 
 use super::{Convention, STATE, Word, canary, compare, offset_of};
 use crate::low::arm::cpu::HaveNeon;
@@ -63,6 +62,14 @@ impl State {
         }
         broken
     }
+}
+
+/// What a routine leaves in `r0`.
+pub(super) type Returned = Word;
+
+/// `r0`, the register a routine returns a word in.
+pub(super) fn return_register(r: Returned) -> Word {
+    r
 }
 
 pub(super) type Trampoline = unsafe extern "C" fn(Word, *const Word, Word) -> Word;

@@ -11,7 +11,12 @@ use core::fmt;
 use core::marker::PhantomData;
 use core::ops::Deref;
 
+#[cfg(feature = "fips")]
+use rind_fips as rind;
+
 use crate::digest::{self, Digest};
+// With `fips`, the approved services run in rind-fips's module, whose API is
+// rind's less what FIPS 140-3 does not approve.
 use crate::encoding::{
     AsBigEndian, AsDer, Curve25519SeedBin, EcPrivateKeyBin, EcPrivateKeyRfc5915Der,
     EcPublicKeyCompressedBin, EcPublicKeyUncompressedBin, Pkcs8V1Der, Pkcs8V2Der, PublicKeyX509Der,
@@ -36,6 +41,7 @@ pub use crate::rsa::{
     KeyPair as RsaKeyPair, PublicKey as RsaSubjectPublicKey,
     PublicKeyComponents as RsaPublicKeyComponents, RsaParameters, RsaPssSaltLength,
 };
+use crate::spki::{self, Spki};
 use crate::wipe::Wiped;
 use crate::{pkcs8, rand, sealed};
 
@@ -72,30 +78,35 @@ pub(crate) use private::ParsedKey;
 
 pub(crate) mod private {
     use rind::ml_dsa::{MlDsa44, MlDsa65, MlDsa87};
+    #[cfg(feature = "fips")]
+    use rind_fips as rind;
 
     use crate::digest::Digest;
     use crate::error::{KeyRejected, Unspecified};
 
     /// A public key rind parsed, of the algorithm that parsed it.
-    #[allow(clippy::large_enum_variant)]
+    #[allow(
+        clippy::large_enum_variant,
+        reason = "one key per verification, so boxing the large ones would only add an allocation"
+    )]
     pub(crate) enum ParsedKey {
         Ecdsa(rind::ecdsa::PublicKey),
         Ed25519(rind::ed25519::PublicKey),
         MlDsa44(rind::ml_dsa::PublicKey<MlDsa44>),
         MlDsa65(rind::ml_dsa::PublicKey<MlDsa65>),
         MlDsa87(rind::ml_dsa::PublicKey<MlDsa87>),
-        Rsa(rind::rsa::PublicKey),
+        Rsa(crate::rsa::PublicEngine),
     }
 
     impl ParsedKey {
         /// The key as a `SubjectPublicKeyInfo`.
-        pub(crate) fn to_spki(&self) -> rind::encoding::Spki {
+        pub(crate) fn to_spki(&self) -> alloc::vec::Vec<u8> {
             match self {
-                Self::Ecdsa(key) => key.to_spki(),
-                Self::Ed25519(key) => key.to_spki(),
-                Self::MlDsa44(key) => key.to_spki(),
-                Self::MlDsa65(key) => key.to_spki(),
-                Self::MlDsa87(key) => key.to_spki(),
+                Self::Ecdsa(key) => key.to_spki().as_ref().to_vec(),
+                Self::Ed25519(key) => key.to_spki().as_ref().to_vec(),
+                Self::MlDsa44(key) => key.to_spki().as_ref().to_vec(),
+                Self::MlDsa65(key) => key.to_spki().as_ref().to_vec(),
+                Self::MlDsa87(key) => key.to_spki().as_ref().to_vec(),
                 Self::Rsa(key) => key.to_spki(),
             }
         }
@@ -132,7 +143,10 @@ pub(crate) mod private {
 }
 
 /// A signature verification algorithm.
-#[allow(private_bounds)]
+#[allow(
+    private_bounds,
+    reason = "sealed, as aws-lc-rs's is: callers cannot implement it"
+)]
 pub trait VerificationAlgorithm: fmt::Debug + Sync + Any + private::Verify {
     /// Verifies `signature` over `msg` with the encoded `public_key`.
     #[cfg(feature = "ring-sig-verify")]
@@ -316,7 +330,7 @@ impl ParsedPublicKey {
 
 impl AsDer<PublicKeyX509Der<'static>> for ParsedPublicKey {
     fn as_der(&self) -> Result<PublicKeyX509Der<'static>, Unspecified> {
-        Ok(PublicKeyX509Der::new(self.key.to_spki().as_ref().to_vec()))
+        Ok(PublicKeyX509Der::new(self.key.to_spki()))
     }
 }
 
@@ -339,7 +353,10 @@ impl fmt::Debug for ParsedPublicKey {
     }
 }
 
-#[allow(non_camel_case_types)]
+#[allow(
+    non_camel_case_types,
+    reason = "named as aws-lc-rs names its algorithms"
+)]
 #[derive(Debug, Eq, PartialEq)]
 enum EcdsaCurve {
     ECDSA_P256,
@@ -394,7 +411,17 @@ impl EcdsaVerificationAlgorithm {
         }
     }
 
-    /// ECDH on the same curve, whose parser decompresses a point.
+    /// How a `SubjectPublicKeyInfo` names this curve's keys.
+    fn spki(&self) -> Spki {
+        Spki::Curve(match self.id {
+            EcdsaCurve::ECDSA_P256 => &spki::P256,
+            EcdsaCurve::ECDSA_P384 => &spki::P384,
+            EcdsaCurve::ECDSA_P521 => &spki::P521,
+        })
+    }
+
+    /// ECDH on the same curve, whose parser reads a compressed or hybrid
+    /// point as the uncompressed one it names.
     fn ecdh(&self) -> &'static rind::agreement::Algorithm {
         match self.id {
             EcdsaCurve::ECDSA_P256 => &rind::agreement::ECDH_P256,
@@ -407,16 +434,18 @@ impl EcdsaVerificationAlgorithm {
 impl private::Verify for EcdsaVerificationAlgorithm {
     fn parse(&self, public_key: &[u8]) -> Result<ParsedKey, KeyRejected> {
         let algorithm = self.rind();
-        if let Ok(key) = rind::ecdsa::PublicKey::from_spki(algorithm, public_key) {
-            return Ok(ParsedKey::Ecdsa(key));
-        }
-        match public_key.first() {
-            Some(0x02 | 0x03) => {
-                let point = rind::agreement::PublicKey::new(self.ecdh(), public_key)
+        // A `SubjectPublicKeyInfo` that names the curve, as aws-lc reads
+        // one, or else the raw point.
+        let point = self.spki().key(public_key).unwrap_or(public_key);
+        match point.first() {
+            // Which rind's ECDSA key takes uncompressed only: its key
+            // agreement public key reads each into the point it names.
+            Some(0x02 | 0x03 | 0x06 | 0x07) => {
+                let point = rind::agreement::PublicKey::new(self.ecdh(), point)
                     .map_err(KeyRejected::rind)?;
                 rind::ecdsa::PublicKey::new(algorithm, point.as_ref())
             }
-            _ => rind::ecdsa::PublicKey::new(algorithm, public_key),
+            _ => rind::ecdsa::PublicKey::new(algorithm, point),
         }
         .map(ParsedKey::Ecdsa)
         .map_err(KeyRejected::rind)
@@ -431,8 +460,9 @@ impl private::Verify for EcdsaVerificationAlgorithm {
         let ParsedKey::Ecdsa(key) = key else {
             return Err(Unspecified);
         };
-        let digest = rind::digest::digest(self.digest.rind(), msg);
-        key.verify_digest(&digest, signature).map_err(unspecified)
+        let digest = digest::digest(self.digest, msg);
+        let digest = digest.signing().ok_or(Unspecified)?;
+        key.verify_digest(digest, signature).map_err(unspecified)
     }
 
     fn verify_parsed_digest(
@@ -447,7 +477,7 @@ impl private::Verify for EcdsaVerificationAlgorithm {
         if digest.algorithm() != self.digest {
             return Err(Unspecified);
         }
-        key.verify_digest(digest.rind(), signature)
+        key.verify_digest(digest.signing().ok_or(Unspecified)?, signature)
             .map_err(unspecified)
     }
 }
@@ -691,9 +721,9 @@ impl EcdsaKeyPair {
         message: &[u8],
     ) -> Result<Signature, Unspecified> {
         let _ = rng;
-        let digest = rind::digest::digest(self.algorithm.digest.rind(), message);
+        let digest = digest::digest(self.algorithm.digest, message);
         self.key
-            .sign_digest(&digest)
+            .sign_digest(digest.signing().ok_or(Unspecified)?)
             .map(|signature| Signature(SignatureBytes::Ecdsa(signature)))
             .map_err(unspecified)
     }
@@ -704,7 +734,7 @@ impl EcdsaKeyPair {
             return Err(Unspecified);
         }
         self.key
-            .sign_digest(digest.rind())
+            .sign_digest(digest.signing().ok_or(Unspecified)?)
             .map(|signature| Signature(SignatureBytes::Ecdsa(signature)))
             .map_err(unspecified)
     }
@@ -1029,3 +1059,17 @@ pub const ML_DSA_65_SIGNING: PqdsaSigningAlgorithm = PqdsaSigningAlgorithm(&ML_D
 
 /// ML-DSA-87 signing.
 pub const ML_DSA_87_SIGNING: PqdsaSigningAlgorithm = PqdsaSigningAlgorithm(&ML_DSA_87);
+
+/// With `fips`, the key pairs are the module's: the types say so.
+#[cfg(all(test, feature = "fips"))]
+mod fips_tests {
+    use super::*;
+
+    #[test]
+    fn ecdsa_and_ed25519_keys_are_the_modules() {
+        let ecdsa = EcdsaKeyPair::generate(&ECDSA_P256_SHA256_ASN1_SIGNING).unwrap();
+        let _: &rind_fips::ecdsa::KeyPair = &ecdsa.key;
+        let ed25519 = Ed25519KeyPair::generate().unwrap();
+        let _: &rind_fips::ed25519::KeyPair = &ed25519.key;
+    }
+}

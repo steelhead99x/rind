@@ -144,6 +144,11 @@ impl Rind {
         self.check_len(out.len())?;
         let salted = self.salted(salt);
         let hash_len = self.0.algorithm().tag_len();
+        #[expect(
+            clippy::arithmetic_side_effects,
+            clippy::indexing_slicing,
+            reason = "offset < out.len() from the range, so len <= out.len() - offset and len <= hash_len"
+        )]
         for (index, offset) in (1..=u32::MAX).zip((0..out.len()).step_by(hash_len)) {
             let block = self.block(&salted, iterations, index);
             let len = hash_len.min(out.len() - offset);
@@ -168,6 +173,11 @@ impl Rind {
         let salted = self.salted(salt);
         let hash_len = self.0.algorithm().tag_len();
         let mut equal = true;
+        #[expect(
+            clippy::arithmetic_side_effects,
+            clippy::indexing_slicing,
+            reason = "offset < previously_derived.len() from the range, so len fits both slices"
+        )]
         for (index, offset) in (1..=u32::MAX).zip((0..previously_derived.len()).step_by(hash_len)) {
             let block = self.block(&salted, iterations, index);
             let len = hash_len.min(previously_derived.len() - offset);
@@ -204,21 +214,13 @@ impl Rind {
     //
     // A function each caller loops over, rather than one loop handing each
     // block to a closure, which Aeneas mistranslates when it captures `&mut`.
-    #[allow(clippy::needless_range_loop)]
     fn block(&self, salted: &hmac::Streaming, iterations: NonZeroU32, index: u32) -> Digest {
         let mut ctx = salted.clone();
         ctx.update(&index.to_be_bytes());
-        let mut u = ctx.finish();
-        let mut t = u;
-        for _ in 1..iterations.get() {
-            u = self.0.tag(u.as_ref());
-            // Indexes rather than zipping `iter_mut`, which Aeneas cannot
-            // translate; slicing `u` to `t`'s length elides the bounds checks.
-            let sum = t.as_mut();
-            let next = &u.as_ref()[..sum.len()];
-            for i in 0..sum.len() {
-                sum[i] ^= next[i];
-            }
+        let mut t = ctx.finish();
+        // One iteration chains nothing, so skips the call.
+        if iterations.get() > 1 {
+            self.0.chain(&mut t, iterations.get());
         }
         t
     }
@@ -366,21 +368,47 @@ mod tests {
         let iterations = NonZeroU32::new(3).unwrap();
         for algorithm in ALGORITHMS {
             for password_len in [16, 200] {
-                let password = vec![0x5a; password_len];
+                let mut password = vec![0x5a; password_len];
                 let mut wanted = [0u8; 100];
                 Secret::new(algorithm, &password)
                     .derive(iterations, b"salt", &mut wanted)
                     .unwrap();
 
-                ct::secret_slice(&password);
+                ct::secret_slice(&mut password);
                 for secret in secrets(algorithm, &password) {
                     let mut got = [0u8; 100];
                     secret.derive(iterations, b"salt", &mut got).unwrap();
-                    ct::public_slice(&got);
+                    ct::public_slice(&mut got);
                     assert_eq!(got, wanted);
                     assert_eq!(secret.verify(iterations, b"salt", &wanted), Ok(()));
                 }
             }
+        }
+    }
+
+    // What valgrind hides, for `admin/ct-sde`: PBKDF2-HMAC-SHA256's round
+    // loop on the SHA extensions, with secret passwords of each length class
+    // (hashed first past a block) over several rounds, deriving a partial
+    // second block and verifying it. The name's `hmac` picks Arrow Lake.
+    #[cfg(rind_backend = "x86_64")]
+    #[test]
+    #[ignore = "admin/ct-sde runs it under Intel SDE"]
+    fn ct_sde_pbkdf2_hmac_sha256() {
+        use crate::low::ct_sde;
+
+        assert!(is_x86_feature_detected!("sha"), "the SHA extensions");
+        let seed = ct_sde::seed().to_le_bytes();
+        let bytes = |n| seed.iter().cycle().take(n).copied().collect::<Vec<u8>>();
+        let iterations = NonZeroU32::new(3).unwrap();
+        for password_len in [16, 200] {
+            let password = bytes(password_len);
+            let secret = ct_sde::traced(|| Secret::new(&PBKDF2_HMAC_SHA256, &password));
+            assert!(
+                matches!(&secret.0, Keyed::Rind(rind) if core::ptr::eq(rind.0.algorithm(), &hmac::HMAC_SHA256))
+            );
+            let mut key = [0u8; 40];
+            ct_sde::traced(|| secret.derive(iterations, b"salt", &mut key)).unwrap();
+            ct_sde::traced(|| secret.verify(iterations, b"salt", &key)).unwrap();
         }
     }
 

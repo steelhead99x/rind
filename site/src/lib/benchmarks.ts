@@ -76,7 +76,8 @@ export interface Tier extends Times {
 export interface Gap {
 	// A host's row, with its label, or a weekly benchmark ID, with none.
 	operations: { id: string; label: string | null }[];
-	on: { name: string; host: boolean }[];
+	// `view` names the host or tier whose table shows the place, or null for one the page has no table for, such as a hybrid host's E-cores.
+	on: { name: string; host: boolean; view: string | null }[];
 	low: number;
 	high: number;
 	fastest: string[];
@@ -132,7 +133,7 @@ export const libraries = report.libraries.filter((l) =>
 );
 
 // A CPU a visitor picks: every host at once, one host, or one weekly tier.
-export type Cpu = { id: string; label: string; detail: string } & (
+export type Cpu = { id: string; label: string; detail: string; aliases?: string[] } & (
 	| { kind: "all" }
 	| { kind: "host"; host: Host }
 	| { kind: "tier"; tier: Tier }
@@ -159,7 +160,10 @@ export const cpus: Cpu[] = [
 	all,
 	...report.hosts.map((host): Cpu => ({ id: host.name, label: host.name, detail: cpuName(host.cpu), kind: "host", host })),
 	...tiers.columns.map((tier): Cpu => ({
-		id: `ci-${slug(tier.name)}`,
+		// Keyed by the tier, not its label, which names the AES-GCM tier the
+		// runner drew; the aliases are the label-keyed ids links may still hold.
+		id: `ci-${slug(tier.tier)}`,
+		aliases: tier.tier === "x86_64" ? ["ci-x86-64-avx-512", "ci-x86-64-vaes-avx2"] : [],
 		label: tier.name,
 		detail: cpuName(tier.cpu),
 		kind: "tier",
@@ -170,7 +174,7 @@ if (new Set(cpus.map((c) => c.id)).size !== cpus.length) throw new Error("two CP
 
 // The CPU a gap's place names, if the page shows it.
 export const placeCpu = (place: Gap["on"][number]) =>
-	cpus.find((c) => (place.host ? c.kind === "host" && c.host.name === place.name : c.kind === "tier" && c.tier.tier === place.name));
+	cpus.find((c) => (place.host ? c.kind === "host" && c.host.name === place.view : c.kind === "tier" && c.tier.tier === place.view));
 
 export const commitUrl = (sha: string) => `${repoUrl}/commit/${sha}`;
 export const questUrl = (path: string) => `${repoUrl}/blob/main${path}`;
@@ -196,14 +200,11 @@ export function untimed(host: Host): string[] {
 const tierLibraries = tiers.rivals.map(libraryName);
 const tierNames = `${tierLibraries.slice(0, -1).join(", ")}, and ${tierLibraries.at(-1)}`;
 
-// The report's paragraph on what each weekly tier denies, quoted up to where
-// it turns to its own heatmap, which the page draws as a table per tier instead.
+// The report's first CPU tiers paragraph describes what each tier denies.
 const benchmarksMd = lex(read("BENCHMARKS.md"));
 const tierIntro = section(benchmarksMd, "CPU tiers").find((t) => t.type === "paragraph");
 if (!tierIntro) throw new Error("BENCHMARKS.md's CPU tiers section has no paragraph");
-const heatmapStart = tierIntro.raw.indexOf(" Each cell is ");
-if (heatmapStart < 0) throw new Error("BENCHMARKS.md's CPU tiers paragraph no longer says where its cells begin");
-export const tierMarkdown = `${tierIntro.raw.slice(0, heatmapStart).trim()} Each tier's table gives every benchmark it runs, each time with its time over the fastest of ${tierNames}; ring sits out a tier that denies a feature, since it can't be denied one; a benchmark a tier lacks runs the same code as the tier before it, so it isn't timed.`;
+export const tierMarkdown = `${tierIntro.raw.trim()} Each tier's table gives every benchmark it runs, each time with its time over the fastest of ${tierNames}. Ring sits out a tier that denies a feature, since it can't be denied one.`;
 
 export const reportUrl = `${repoUrl}/blob/main/BENCHMARKS.md`;
 
@@ -320,7 +321,7 @@ function markdown(): string {
 			report.gaps.map((g, i) => [`${i + 1}`, gapOperations(g), gapPlaces(g), gapRatio(g), decision(g)]),
 		),
 		"## Verified code",
-		"A ✓ means a published, machine-checked proof shows that all the code computing the operation, as that library runs it on that host, gives the specified result for every input.",
+		report.rule,
 		table(
 			["Library", "Operations", "Platform", "Proof"],
 			report.verified.map((v) => [

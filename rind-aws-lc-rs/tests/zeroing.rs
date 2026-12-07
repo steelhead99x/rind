@@ -14,7 +14,7 @@ use rind_aws_lc_rs::encoding::{
     Pkcs8V2Der,
 };
 use rind_aws_lc_rs::signature::KeyPair as _;
-use rind_aws_lc_rs::{agreement, cipher, kem, rsa, signature};
+use rind_aws_lc_rs::{agreement, cipher, kem, rsa, signature, tls_prf};
 
 #[global_allocator]
 static ALLOCATOR: freed::Record = freed::Record;
@@ -133,6 +133,46 @@ fn cipher() {
     assert_eq!(leaked, 0);
 }
 
+/// The TLS 1.2 PRF wipes the whole of its secret's copy and of its output
+/// before freeing them, not just a needle's worth of each.
+#[test]
+fn tls_prf_frees_zeroed_buffers() {
+    let premaster: [u8; 48] = distinct(11);
+    let secret = tls_prf::Secret::new(&tls_prf::P_SHA256, &premaster).unwrap();
+    let (derived, freed) = freed::freed(|| {
+        secret
+            .derive(b"extended master secret", &[7; 32], 48)
+            .unwrap()
+    });
+    assert!(freed.iter().any(|block| block.as_slice() == [0; 48]));
+    let ((), freed) = freed::freed(|| drop(derived));
+    assert!(freed.iter().any(|block| block.as_slice() == [0; 48]));
+}
+
+/// A TLS 1.2 PRF secret's copy, and the outputs it derives, used and taken
+/// out as an array.
+#[test]
+fn tls_prf() {
+    let secret: [u8; 48] = distinct(11);
+    let derive = || {
+        tls_prf::Secret::new(&tls_prf::P_SHA384, &secret)
+            .unwrap()
+            .derive(b"master secret", b"seed", 100)
+            .unwrap()
+    };
+    let output: [u8; 100] = derive().try_into().unwrap();
+    for needle in [&secret[..], &output, &output[NEEDLE_LEN * 5..]] {
+        let leaked = leaks(needle, || {
+            drop(tls_prf::Secret::new(&tls_prf::P_SHA384, &secret).unwrap());
+            drop(derive());
+            let _array: [u8; 100] = derive().try_into().unwrap();
+            let derived = derive().derive_with_seed_concatination(b"key expansion", b"a", b"b", 64);
+            drop(derived.unwrap());
+        });
+        assert_eq!(leaked, 0);
+    }
+}
+
 /// An ML-KEM shared secret, on both sides.
 #[test]
 fn kem() {
@@ -147,6 +187,25 @@ fn kem() {
     secret.copy_from_slice(sent.as_ref());
     assert_eq!(received.as_ref(), secret);
     assert_eq!(leaks(&secret, || drop((sent, received))), 0);
+}
+
+/// A decapsulation key's saved bytes, and the key loaded from them.
+// With `fips` the module saves and loads no decapsulation key.
+#[cfg(not(feature = "fips"))]
+#[test]
+fn kem_key_bytes() {
+    let bytes = kem::DecapsulationKey::generate(&kem::ML_KEM_768)
+        .unwrap()
+        .key_bytes()
+        .unwrap();
+    let secret: [u8; NEEDLE_LEN] = bytes.as_ref()[..NEEDLE_LEN].try_into().unwrap();
+    let leaked = leaks(&secret, || {
+        let key = kem::DecapsulationKey::new(&kem::ML_KEM_768, bytes.as_ref()).unwrap();
+        let saved = key.key_bytes().unwrap();
+        assert_eq!(saved.as_ref(), bytes.as_ref());
+        drop((key, saved, bytes));
+    });
+    assert_eq!(leaked, 0);
 }
 
 /// A smaller set's decapsulation key leaves no stale stack bytes on the heap:
@@ -303,11 +362,11 @@ fn pqdsa_leaks(doc: &[u8], needle: &[u8], expected: Result<(), &str>) -> usize {
 const EC_PUBLIC_KEY: [u8; 9] = [0x06, 0x07, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x02, 0x01];
 
 /// The "another algorithm" checks in `PqdsaKeyPair::from_pkcs8` that copy a
-/// private key: EC keys on a curve rind cannot back, consistent and not; RSA
-/// keys below 2048 bits, consistent and not; and the PKCS#8 documents the
-/// adapter rebuilds, for a P-256 key with explicit parameters, a hybrid
-/// public key, or a short scalar, and for an ML-DSA seed followed by stray
-/// bytes. Every heap copy of the scalar, the RSA primes, or the seed is
+/// private key: EC keys on a curve rind cannot back, with their own public
+/// key and another point's; RSA keys below 2048 bits, consistent and not;
+/// and the PKCS#8 documents the adapter rebuilds, for a P-256 key with
+/// explicit parameters, a hybrid public key, or a short scalar, and for an
+/// ML-DSA seed followed by stray bytes. Every heap copy of the scalar, the RSA primes, or the seed is
 /// wiped before it is freed, on refusal and on success.
 #[test]
 fn key_type_checks() {
@@ -334,7 +393,8 @@ fn key_type_checks() {
         .concat(),
     );
     assert_eq!(
-        pqdsa_leaks(&pkcs8(&k1, &mismatched), &scalar, Err("InvalidEncoding")),
+        // aws-lc-rs says `InvalidEncoding`: the difference the README lists.
+        pqdsa_leaks(&pkcs8(&k1, &mismatched), &scalar, Err("WrongAlgorithm")),
         0
     );
 

@@ -88,7 +88,7 @@ fn keys_shared_across_threads() {
     let (public, signature) = {
         let signer = ml_dsa::KeyPair::<MlDsa44>::generate().unwrap();
         let public = ml_dsa::PublicKey::<MlDsa44>::new(signer.public_key().as_ref()).unwrap();
-        (public, signer.sign(b"message").unwrap())
+        (public, signer.sign(b"", b"message").unwrap())
     };
     std::thread::scope(|s| {
         for _ in 0..4 {
@@ -99,7 +99,7 @@ fn keys_shared_across_threads() {
                         .verify(b"message", ecdsa.as_ref())
                         .unwrap();
                     #[cfg(feature = "ml-dsa")]
-                    public.verify(b"message", signature.as_ref()).unwrap();
+                    public.verify(b"", b"message", signature.as_ref()).unwrap();
                 }
             });
         }
@@ -179,8 +179,8 @@ fn ecdsa_signs_and_verifies_any_digest() {
         for algorithm in [&SHA256, &SHA384, &SHA512] {
             // Under `admin/ctgrind`, nothing may branch on or index by the
             // digest, nor the key, which its hooks mark secret.
-            let message = [0xa5; 100];
-            ct::secret_slice(&message);
+            let mut message = [0xa5; 100];
+            ct::secret_slice(&mut message);
             let digest = digest::digest(algorithm, &message);
             let signature = ct::into_public(pair.sign_digest(&digest).unwrap());
             let digest = ct::into_public(digest);
@@ -321,7 +321,7 @@ fn ecdsa_p256_refuses_the_negated_point() {
     let pair = ecdsa::KeyPair::generate(signing).unwrap();
     // The subtraction below branches on the scalar in a debug build.
     let scalar = pair.to_scalar();
-    low::ct::public_slice(scalar.as_ref());
+    let scalar = low::ct::public_bytes(scalar.as_ref());
     let mut negated = [0u8; 32];
     let mut borrow = 0;
     for i in (0..32).rev() {
@@ -654,10 +654,10 @@ fn ml_dsa_encodings() {
             rejected(PublicKey::<P>::from_spki(other_spki)),
             KeyFormatError::MismatchedSpkiAlgorithm.into()
         );
-        let signature = pair.sign(b"message").unwrap();
-        parsed.verify(b"message", signature.as_ref()).unwrap();
+        let signature = pair.sign(b"", b"message").unwrap();
+        parsed.verify(b"", b"message", signature.as_ref()).unwrap();
         assert_eq!(
-            parsed.verify(b"other", signature.as_ref()),
+            parsed.verify(b"", b"other", signature.as_ref()),
             Err(Error::BadSignature)
         );
     }
@@ -906,13 +906,9 @@ fn ecdsa_sec1_round_trips() {
         // It names its curve and holds its public key, as the
         // `ECPrivateKey` inside PKCS#8 does, which names neither.
         let decoded = pkix::EcPrivateKey::from_bytes(sec1.as_ref()).unwrap();
-        assert_eq!(decoded.parameters.inner(), &Some(signing.curve_oid()));
+        assert_eq!(decoded.parameters.0, Some(signing.curve_oid()));
         assert_eq!(
-            decoded
-                .publicKey
-                .inner()
-                .as_ref()
-                .map(|key| key.as_octets()),
+            decoded.publicKey.0.as_ref().map(|key| key.as_octets()),
             Some(pair.public_key().as_ref())
         );
     }
@@ -1014,15 +1010,22 @@ fn ecdsa_spki_decompresses() {
         let signature = pair.sign(b"message").unwrap();
         parsed.verify(b"message", signature.as_ref()).unwrap();
 
-        // `new` takes it uncompressed only, and a hybrid point is refused
-        // either way.
+        // `new` takes it uncompressed only, so a hybrid point is refused
+        // there, though `from_spki` takes one inside a `SubjectPublicKeyInfo`
+        // with its prefix's parity: the other is refused.
         assert_eq!(
             rejected(PublicKey::new(verification, &compressed)),
             KeyFormatError::Compressed.into()
         );
         let hybrid = [&[6 | (y[y.len() - 1] & 1)][..], &point[1..]].concat();
+        let other_y = [&[7 ^ (y[y.len() - 1] & 1)][..], &point[1..]].concat();
+        assert!(PublicKey::new(verification, &hybrid).is_err());
+        let parsed = PublicKey::from_spki(verification, &spki(&hybrid)).unwrap();
+        assert_eq!(parsed.as_ref(), point);
+        assert_eq!(parsed.to_spki().as_ref(), spki(point));
+        parsed.verify(b"message", signature.as_ref()).unwrap();
         assert_eq!(
-            rejected(PublicKey::from_spki(verification, &spki(&hybrid))),
+            rejected(PublicKey::from_spki(verification, &spki(&other_y))),
             KeyFormatError::PointEncoding.into()
         );
 
@@ -1098,16 +1101,16 @@ fn encodings_fit_the_largest_keys() {
 #[test]
 fn post_quantum_clones_verify() {
     let key = ml_dsa::KeyPair::<MlDsa44>::generate().unwrap();
-    let signature = key.sign(b"message").unwrap();
+    let signature = key.sign(b"", b"message").unwrap();
     let copy = signature.clone();
     assert_eq!(copy.as_ref(), signature.as_ref());
     let public_key = key.public_key().clone();
     for _ in 0..2 {
-        public_key.verify(b"message", copy.as_ref()).unwrap();
+        public_key.verify(b"", b"message", copy.as_ref()).unwrap();
     }
     assert_eq!(public_key.as_ref(), key.public_key().as_ref());
     let clone = public_key.clone();
-    clone.verify(b"message", signature.as_ref()).unwrap();
+    clone.verify(b"", b"message", signature.as_ref()).unwrap();
 
     let key = slh_dsa::KeyPair::<SlhDsaSha2_128f>::generate().unwrap();
     let signature = key.sign(b"message").unwrap();

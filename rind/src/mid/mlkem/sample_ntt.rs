@@ -14,15 +14,23 @@ use crate::{low, mid::sha3};
 /// FIPS-203's `SampleNTT` of each polynomial of a `K` by `K` matrix into
 /// `out`, row by row, or of its transpose: eight at a time where the CPU
 /// samples eight at once (but for ML-KEM-768), then four, then one.
+#[expect(
+    clippy::arithmetic_side_effects,
+    reason = "out holds k * k <= 16 polynomials, so done + 4 <= 20"
+)]
+#[expect(
+    clippy::indexing_slicing,
+    reason = "inputs has 4 entries for input < 4, and done + 4 <= out.len() or done < out.len() as each loop checks"
+)]
+#[expect(clippy::unwrap_used, reason = "the range is four polynomials long")]
 pub(super) fn sample_ntt(rho: &[u8; 32], transposed: bool, out: &mut [Poly]) {
     let k = super::rank(out.len());
 
     // ML-KEM-768 never samples eight at a time: it takes eight of its nine
     // polynomials four at a time, over the four-way SHAKE128 `proofs/`
-    // proves, and the ninth alone, so Graviola's unproven eight-way Keccak is
-    // off its path. Where that would run, ML-KEM-768 runs
-    // pyca/verified-garbage's routines instead, so this costs nothing
-    // measurable. Only x86_64 has an eight-way sampler, and only
+    // proves, and the ninth alone. Where the eight-way sampler would run,
+    // ML-KEM-768 runs pyca/verified-garbage's routines instead, so this costs
+    // nothing measurable. Only x86_64 has an eight-way sampler, and only
     // ML-KEM-1024's sixteen polynomials split into eights.
     #[cfg(rind_backend = "x86_64")]
     if k == 4 {
@@ -73,6 +81,10 @@ fn shake_input(rho: &[u8; 32], transposed: bool, i: u8, j: u8) -> [u8; 40] {
 }
 
 /// The row and column after row `i` and column `j` of a `k` by `k` matrix.
+#[expect(
+    clippy::arithmetic_side_effects,
+    reason = "j + 1 < k <= 4, and i < k but for the index after the last, k <= 4"
+)]
 fn next_index(k: usize, i: u8, j: u8) -> (u8, u8) {
     if j as usize + 1 == k {
         (i + 1, 0)
@@ -84,35 +96,58 @@ fn next_index(k: usize, i: u8, j: u8) -> (u8, u8) {
 /// [`sample_ntt`] of ML-KEM-1024's matrix, eight polynomials at a time on
 /// x86_64's eight-way sampler where the CPU has it.
 #[cfg(rind_backend = "x86_64")]
+#[expect(
+    clippy::arithmetic_side_effects,
+    clippy::indexing_slicing,
+    clippy::unwrap_used,
+    reason = "the caller passes 16 polynomials, each iteration consumes exactly eight, and input is indexed from 0 to 7"
+)]
 fn sample_ntt_8x(rho: &[u8; 32], transposed: bool, out: &mut [Poly]) {
     let (mut i, mut j) = (0, 0);
-    let (eights, _) = out.as_chunks_mut::<8>();
-    for outputs in eights {
+    let mut done = 0;
+    while done + 8 <= out.len() {
         let mut inputs = [[0; 40]; 8];
-        for input in &mut inputs {
-            *input = shake_input(rho, transposed, i, j);
+        for input in 0..8 {
+            inputs[input] = shake_input(rho, transposed, i, j);
             (i, j) = next_index(4, i, j);
         }
-        let outputs = outputs.as_flattened_mut().try_into().unwrap();
-        // The eight-way sampler hands back the tails.
-        low::mlkem_sample_poly_ntt_8x(&inputs, outputs, sample_poly_ntt_8x, sample_poly_ntt_tail);
+        let outputs = (&mut out[done..done + 8]).try_into().unwrap();
+        sample_poly_ntt_8x(&inputs, outputs);
+        done += 8;
     }
 }
 
+/// [`sample_poly_ntt_4x`] of eight polynomials, on the eight-way sampler where the
+/// CPU has it, which hands back the tails, and otherwise four at a time.
 #[cfg(rind_backend = "x86_64")]
-fn sample_poly_ntt_8x(inputs: &[[u8; 40]; 8], outputs: &mut [i16; N * 8]) {
-    let (input_quads, _) = inputs.as_chunks::<4>();
-    let (output_quads, _) = outputs.as_chunks_mut::<N>().0.as_chunks_mut::<4>();
-    for (inputs, outputs) in input_quads.iter().zip(output_quads.iter_mut()) {
-        sample_poly_ntt_4x(inputs, outputs);
+#[expect(
+    clippy::indexing_slicing,
+    clippy::unwrap_used,
+    reason = "poly < 8, used < N, and splitting the eight-element arrays at 4 yields four each"
+)]
+fn sample_poly_ntt_8x(inputs: &[[u8; 40]; 8], outputs: &mut [Poly; 8]) {
+    match low::mlkem_sample_poly_ntt_8x(inputs, outputs) {
+        Some(tails) => {
+            for poly in 0..8 {
+                let used = tails.used[poly];
+                if used < N {
+                    let mut sponge = sha3::SqueezingSponge::new(tails.states[poly]);
+                    tail_case(&mut sponge, &mut outputs[poly].0[used..]);
+                }
+            }
+        }
+        None => {
+            let inputs: (&[[u8; 40]; 4], &[[u8; 40]; 4]) = (
+                inputs[..4].try_into().unwrap(),
+                inputs[4..].try_into().unwrap(),
+            );
+            sample_poly_ntt_4x(inputs.0, (&mut outputs[..4]).try_into().unwrap());
+            sample_poly_ntt_4x(inputs.1, (&mut outputs[4..]).try_into().unwrap());
+        }
     }
 }
 
-#[cfg(rind_backend = "x86_64")]
-fn sample_poly_ntt_tail(tail_sponge: &mut [u64; 25], tail: &mut [i16]) {
-    tail_case(&mut sha3::SqueezingSponge::new(*tail_sponge), tail);
-}
-
+#[expect(clippy::indexing_slicing, reason = "poly < 4, each array's length")]
 fn sample_poly_ntt_4x(inputs: &[[u8; 40]; 4], outputs: &mut [Poly; 4]) {
     let sponge_4x = sha3::SqueezingSponge4xShake128::new(inputs);
 
@@ -121,6 +156,66 @@ fn sample_poly_ntt_4x(inputs: &[[u8; 40]; 4], outputs: &mut [Poly; 4]) {
 
     for poly in 0..4 {
         sample_from(&samples[poly], &mut tail_sponges[poly], &mut outputs[poly]);
+    }
+}
+
+/// Sample and unpack row `row` of ML-KEM-768's matrix, sharing its
+/// permutations with keygen's two remaining noise samples of `seed`.
+#[cfg(rind_backend = "x86_64")]
+pub(super) fn keygen_row_noise(
+    rho: &[u8; 32],
+    row: u8,
+    seed: &[u8; 32],
+    noise: &mut [[u8; 128]; 2],
+    output: &mut [Poly; 3],
+) {
+    let mut samples = [[0; sha3::SHAKE_128_R_BYTES * 3]; 3];
+    let mut tails =
+        sha3::shake128_keygen_row_noise(&keygen_inputs(rho, row), seed, noise, &mut samples);
+    keygen_unpack(&samples, &mut tails, output);
+}
+
+/// Sample and unpack row `row` of ML-KEM-768's matrix, sharing its
+/// permutations with `hash` absorbing `blocks` of the public key.
+#[cfg(rind_backend = "x86_64")]
+pub(super) fn keygen_row_hash(
+    rho: &[u8; 32],
+    row: u8,
+    hash: &mut sha3::Sha3_256Context,
+    blocks: &[[u8; sha3::SHAKE_256_R_BYTES]],
+    output: &mut [Poly; 3],
+) {
+    let mut samples = [[0; sha3::SHAKE_128_R_BYTES * 3]; 3];
+    let mut tails =
+        sha3::shake128_keygen_row_hash(&keygen_inputs(rho, row), hash, blocks, &mut samples);
+    keygen_unpack(&samples, &mut tails, output);
+}
+
+/// The SHAKE128 inputs of row `row` of ML-KEM-768's matrix.
+#[cfg(rind_backend = "x86_64")]
+fn keygen_inputs(rho: &[u8; 32], row: u8) -> [[u8; 40]; 3] {
+    [
+        shake_input(rho, false, row, 0),
+        shake_input(rho, false, row, 1),
+        shake_input(rho, false, row, 2),
+    ]
+}
+
+/// Sample each of a keygen row's polynomials from its sponge's first three
+/// blocks, `samples`, and its tail, then unpack it.
+#[cfg(rind_backend = "x86_64")]
+#[expect(
+    clippy::indexing_slicing,
+    reason = "col is below the length of each three-element array"
+)]
+fn keygen_unpack(
+    samples: &[[u8; sha3::SHAKE_128_R_BYTES * 3]; 3],
+    tails: &mut [sha3::Shake128SqueezingSponge; 3],
+    output: &mut [Poly; 3],
+) {
+    for col in 0..3 {
+        sample_from(&samples[col], &mut tails[col], &mut output[col]);
+        low::mlkem_unpack(&mut output[col]);
     }
 }
 
@@ -138,6 +233,10 @@ fn sample_into(mut sponge: sha3::Shake128SqueezingSponge, output: &mut Poly) {
 /// then from `sponge`, which continues after them, if 336 candidates were
 /// not enough. That happens with low but not negligible probability (1 in
 /// ~120).
+#[expect(
+    clippy::indexing_slicing,
+    reason = "mlkem_rej_uniform_vartime returns how many coefficients it wrote, at most N = output.len()"
+)]
 fn sample_from(
     samples: &[u8; sha3::SHAKE_128_R_BYTES * 3],
     sponge: &mut sha3::Shake128SqueezingSponge,
@@ -145,7 +244,7 @@ fn sample_from(
 ) {
     let used = low::mlkem_rej_uniform_vartime(output, samples) as usize;
     if used < N {
-        tail_case(sponge, &mut output[used..]);
+        tail_case(sponge, &mut output.0[used..]);
     }
 }
 
@@ -153,6 +252,14 @@ fn sample_from(
 /// block at a time: each three bytes yield two samples, the low 12 bits
 /// first.
 #[cold]
+#[expect(
+    clippy::arithmetic_side_effects,
+    reason = "t < SHAKE_128_R_BYTES / 3, so 3 * t + 2 < SHAKE_128_R_BYTES, and done < output.len() before each increment"
+)]
+#[expect(
+    clippy::indexing_slicing,
+    reason = "3 * t + 2 < SHAKE_128_R_BYTES = bytes.len(), and done < output.len() as each store checks"
+)]
 fn tail_case(sponge: &mut sha3::Shake128SqueezingSponge, output: &mut [i16]) {
     let mut done = 0;
     while done < output.len() {

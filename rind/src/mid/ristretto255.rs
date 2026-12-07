@@ -4,7 +4,7 @@
 //! s2n-bignum's field and point routines. RFC 9496's formulas are rind's
 //! own, covered by its vectors and by tests against curve25519-dalek.
 //!
-//! Every operation runs in constant time: the OPRF client maps and blinds its
+//! Secret operations run in constant time: the OPRF client maps and blinds its
 //! private input, and the server multiplies by its key.
 
 use crate::low;
@@ -48,7 +48,42 @@ const D_MINUS_ONE_SQ: Fe = Fe([
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Element(Point);
 
+impl crate::mid::SumPass for Element {
+    type Point = Self;
+    type Scalar = Scalar;
+    type Term = <Point as crate::mid::SumPass>::Term;
+    type Sum = Self;
+
+    fn term(element: &Self, scalar: &Scalar) -> Self::Term {
+        <Point as crate::mid::SumPass>::term(&element.0, scalar)
+    }
+
+    fn carry(sum: &Self) -> Option<Self::Term> {
+        <Point as crate::mid::SumPass>::carry(&sum.0)
+    }
+
+    fn few(terms: &[Self::Term]) -> Self {
+        Self(<Point as crate::mid::SumPass>::few(terms))
+    }
+
+    fn pass(terms: &[Self::Term]) -> Self {
+        Self(<Point as crate::mid::SumPass>::pass(terms))
+    }
+}
+
 impl Element {
+    /// Variable-time generator-plus-point sum for public inputs.
+    pub(crate) fn public_mul_base_add(&self, g: &Scalar, p: &Scalar) -> Self {
+        Self(self.0.public_mul_base_add(g, p))
+    }
+
+    /// Variable-time sum of public point products.
+    pub(crate) fn public_mul_sum<'a>(
+        terms: impl IntoIterator<Item = (&'a Self, &'a Scalar)>,
+    ) -> Self {
+        crate::mid::sum_passes::<Self>(terms.into_iter())
+    }
+
     /// `[scalar]G`, for the generator `G`.
     pub(crate) fn mul_base(scalar: &Scalar) -> Self {
         low::Entry::assert_held();
@@ -113,6 +148,10 @@ impl Element {
     }
 
     /// RFC 9496 4.3.4's one-way map from 64 uniformly random bytes.
+    #[expect(
+        clippy::unwrap_used,
+        reason = "bytes is 64 bytes, so its split at 32 gives two 32-byte halves"
+    )]
     pub(crate) fn from_uniform_bytes(bytes: &[u8; 64]) -> Self {
         low::Entry::assert_held();
         let (lo, hi) = bytes.split_at(32);
@@ -121,6 +160,7 @@ impl Element {
         Self(p1.add(&p2))
     }
 
+    #[cfg(test)]
     pub(crate) fn add(&self, other: &Self) -> Self {
         Self(self.0.add(&other.0))
     }

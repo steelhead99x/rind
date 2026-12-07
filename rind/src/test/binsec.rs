@@ -14,8 +14,8 @@ use crate::low::ct_binsec::{checked, length};
 
 /// `N` bytes of `fill`, marked secret.
 fn secret<const N: usize>(fill: u8) -> [u8; N] {
-    let bytes = [fill; N];
-    ct::secret_slice(&bytes);
+    let mut bytes = [fill; N];
+    ct::secret_slice(&mut bytes);
     bytes
 }
 
@@ -25,9 +25,6 @@ fn secret<const N: usize>(fill: u8) -> [u8; N] {
 // software AES, `malloc`, or a hash's buffering.
 const MESSAGE: usize = 75;
 
-// Not on aarch64, where BINSEC cannot finish the NEON GHASH that runs
-// without PMULL in a scheduled run's time.
-#[cfg(not(rind_backend = "aarch64"))]
 #[test]
 #[ignore = "admin/ct-binsec runs it under BINSEC"]
 fn ct_binsec_aes_gcm() {
@@ -232,8 +229,9 @@ fn ct_binsec_pbkdf2() {
 }
 
 // Not on aarch64, where BINSEC cannot finish it in a nightly's time. Its
-// portable kernels pass here on the portable backend, and ctgrind's arm64
-// rows run `high::argon2::secret_password`.
+// NEON fill is checked instead by ctgrind's arm64 rows, which run
+// `high::argon2::secret_password`, and by `ct_qemu_argon2`, which also
+// covers the SHA3 fill.
 #[cfg(not(rind_backend = "aarch64"))]
 #[test]
 #[ignore = "admin/ct-binsec runs it under BINSEC"]
@@ -398,11 +396,11 @@ fn ct_binsec_mont16() {
     use crate::low::{mont_mul, mont_sqr};
 
     checked(|| {
-        let (x, mut y, mut z) = ([1u64; 16], [2u64; 16], [0u64; 16]);
-        let m = [u64::MAX; 16];
-        ct::secret_slice(&x);
-        ct::secret_slice(&y);
-        ct::secret_slice(&m);
+        let (mut x, mut y, mut z) = ([1u64; 16], [2u64; 16], [0u64; 16]);
+        let mut m = [u64::MAX; 16];
+        ct::secret_slice(&mut x);
+        ct::secret_slice(&mut y);
+        ct::secret_slice(&mut m);
         let n0 = ct::into_secret(1u64);
         mont_mul(&mut z, &x, &y, &m, n0);
         mont_sqr(&mut y, &z, &m, n0);
@@ -411,8 +409,8 @@ fn ct_binsec_mont16() {
 }
 
 // The Montgomery products RSA-4096's private operation runs at its CRT
-// width, 32 words: s2n-bignum's Karatsuba routines and aws-lc's
-// `bn_mul4x_mont` and `bn_sqr8x_mont` on x86_64. BINSEC cannot finish the
+// width, 32 words: s2n-bignum's Karatsuba routines and `bn_mul4x_mont` and
+// `bn_sqr8x_mont` on x86_64. BINSEC cannot finish the
 // exponentiation that runs thousands of them, whose other code
 // `ct_binsec_rsa2048_sign` checks at 16 words. On a wide aarch64 host that
 // sign takes `bn_mul_mont`, so the 16-word Karatsuba path is
@@ -426,13 +424,13 @@ fn ct_binsec_mont_mul() {
     use crate::low::{mont_mul, mont_sqr};
 
     checked(|| {
-        let (x, mut y, mut z) = ([1u64; 32], [2u64; 32], [0u64; 32]);
+        let (mut x, mut y, mut z) = ([1u64; 32], [2u64; 32], [0u64; 32]);
         // CRT's modulus is a private prime, and its `-m^-1 mod 2^64` with
         // it; the concrete values are an odd modulus and its 1.
-        let m = [u64::MAX; 32];
-        ct::secret_slice(&x);
-        ct::secret_slice(&y);
-        ct::secret_slice(&m);
+        let mut m = [u64::MAX; 32];
+        ct::secret_slice(&mut x);
+        ct::secret_slice(&mut y);
+        ct::secret_slice(&mut m);
         let n0 = ct::into_secret(1u64);
         mont_mul(&mut z, &x, &y, &m, n0);
         mont_sqr(&mut y, &z, &m, n0);
@@ -506,29 +504,42 @@ fn ct_binsec_rsa2048_oaep() {
     });
 }
 
-// Not on aarch64, where BINSEC cannot finish it in a scheduled run's time.
-#[cfg(all(feature = "ml-dsa", not(rind_backend = "aarch64")))]
-#[test]
-#[ignore = "admin/ct-binsec runs it under BINSEC"]
-fn ct_binsec_mldsa() {
+// One region per parameter set, so that each signs in a scheduled run's
+// time.
+#[cfg(feature = "ml-dsa")]
+fn mldsa<P: crate::ml_dsa::ParameterSet>() {
     use crate::ml_dsa::*;
 
-    fn sign<P: ParameterSet>() {
-        let key = KeyPair::<P>::from_seed(&secret::<32>(1)).unwrap();
-        black_box(key.sign(&[2; 40]).is_ok());
-    }
-
     checked(|| {
-        sign::<MlDsa44>();
-        sign::<MlDsa65>();
-        sign::<MlDsa87>();
+        let key = KeyPair::<P>::from_seed(&secret::<32>(1)).unwrap();
+        black_box(key.sign(&[], &[2; 40]).is_ok());
     });
+}
+
+#[cfg(feature = "ml-dsa")]
+#[test]
+#[ignore = "admin/ct-binsec runs it under BINSEC"]
+fn ct_binsec_mldsa_44() {
+    mldsa::<crate::ml_dsa::MlDsa44>();
+}
+
+#[cfg(feature = "ml-dsa")]
+#[test]
+#[ignore = "admin/ct-binsec runs it under BINSEC"]
+fn ct_binsec_mldsa_65() {
+    mldsa::<crate::ml_dsa::MlDsa65>();
+}
+
+#[cfg(feature = "ml-dsa")]
+#[test]
+#[ignore = "admin/ct-binsec runs it under BINSEC"]
+fn ct_binsec_mldsa_87() {
+    mldsa::<crate::ml_dsa::MlDsa87>();
 }
 
 // Both ends of HPKE's base mode on X25519 and P-256: encapsulation,
 // decapsulation, the key schedule, a message each way, and an export. It
-// seals with ChaCha20-Poly1305, since BINSEC cannot finish aarch64's AES-GCM
-// (see `ct_binsec_aes_gcm`), and HPKE runs the same code around either AEAD.
+// seals with ChaCha20-Poly1305. HPKE runs the same code around either AEAD.
 #[test]
 #[ignore = "admin/ct-binsec runs it under BINSEC"]
 fn ct_binsec_hpke() {
@@ -546,7 +557,7 @@ fn ct_binsec_hpke() {
         (&DHKEM_X25519_HKDF_SHA256, 32),
         (&DHKEM_P256_HKDF_SHA256, 32),
     ] {
-        let key = PrivateKey::from_scalar(kem, &vec![KEY; len]).unwrap();
+        let key = PrivateKey::from_bytes(kem, &vec![KEY; len]).unwrap();
         let (enc, mut sender) = Sender::new(suite, key.public_key(), b"info").unwrap();
         let mut message = [3; MESSAGE].to_vec();
         sender
@@ -557,7 +568,7 @@ fn ct_binsec_hpke() {
     checked(|| {
         for (kem, len, public_key, enc, message) in &sent {
             let mut out = [0; 32];
-            let key = PrivateKey::from_scalar(kem, &secret::<32>(KEY)[..*len]).unwrap();
+            let key = PrivateKey::from_bytes(kem, &secret::<32>(KEY)[..*len]).unwrap();
             let mut recipient = Recipient::new(suite, &key, enc.as_ref(), b"info").unwrap();
             black_box(
                 recipient

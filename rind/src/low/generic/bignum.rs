@@ -34,11 +34,21 @@ pub(crate) fn bignum_add(z: &mut [u64], x: &[u64], y: &[u64]) -> u64 {
 /// Input x[k]; output function return
 ///
 /// In the case of a zero bignum as input the result is 0
+// Indexed rather than enumerated, which Aeneas cannot translate.
+#[allow(
+    clippy::needless_range_loop,
+    reason = "indexes, for Aeneas, as the comment above says"
+)]
+#[expect(
+    clippy::indexing_slicing,
+    clippy::arithmetic_side_effects,
+    reason = "i < x.len(), and a slice of words is shorter than 2^61, so 64 * i + 64 fits in u64"
+)]
 pub(crate) fn bignum_bitsize(x: &[u64]) -> usize {
     let mut bits = 0;
-    for (i, w) in x.iter().enumerate() {
-        let here = (i as u64 * 64 + 64).wrapping_sub(u64::from(w.leading_zeros()));
-        bits = select(nonzero(*w), here, bits);
+    for i in 0..x.len() {
+        let here = (i as u64 * 64 + 64).wrapping_sub(u64::from(x[i].leading_zeros()));
+        bits = select(nonzero(x[i]), here, bits);
     }
     bits as usize
 }
@@ -59,6 +69,11 @@ pub(crate) fn bignum_cmp_lt(x: &[u64], y: &[u64]) -> u64 {
 /// Given table: uint64_t[height*width], copy table[idx*width...(idx+1)*width-1]
 ///
 /// into z[0..width-1], reading every row.
+#[expect(
+    clippy::indexing_slicing,
+    clippy::arithmetic_side_effects,
+    reason = "callers pass z at least width words long and a table of height rows of width words, so row * width + width <= table.len()"
+)]
 pub(crate) fn bignum_copy_row_from_table(
     z: &mut [u64],
     table: &[u64],
@@ -85,6 +100,10 @@ pub(crate) fn bignum_copy_row_from_table(
 /// Input x[k]; output function return
 ///
 /// In the case of a zero bignum as input the result is 64 * k
+#[expect(
+    clippy::arithmetic_side_effects,
+    reason = "a slice of words is shorter than 2^61, so 64 times its length fits in u64"
+)]
 pub(crate) fn bignum_ctz(x: &[u64]) -> usize {
     let mut zeros = 64 * x.len() as u64;
     for (i, w) in x.iter().enumerate().rev() {
@@ -99,6 +118,10 @@ pub(crate) fn bignum_ctz(x: &[u64]) -> usize {
 /// Input x[k]; output function return
 ///
 /// In the case of a zero bignum as input the result is 0
+#[expect(
+    clippy::arithmetic_side_effects,
+    reason = "i < x.len(), shorter than 2^61, so i + 1 fits in u64"
+)]
 pub(crate) fn bignum_digitsize(x: &[u64]) -> usize {
     let mut digits = 0;
     for (i, w) in x.iter().enumerate() {
@@ -129,6 +152,10 @@ pub(crate) fn bignum_modsub(z: &mut [u64], x: &[u64], y: &[u64], m: &[u64]) {
 /// Input x[k]; output z[k]
 ///
 /// For one word, as `PosInt` takes it, and an odd x.
+#[expect(
+    clippy::indexing_slicing,
+    reason = "z and x are one word each, asserted above"
+)]
 pub(crate) fn bignum_negmodinv(z: &mut [u64], x: &[u64]) {
     assert!(z.len() == 1 && x.len() == 1);
     // Correct to 5 bits, then Newton's iteration doubles that each time.
@@ -178,6 +205,52 @@ fn sub_masked(x: &mut [u64], y: &[u64], keep: u64) -> u64 {
     borrow
 }
 
+/// Single-word reciprocal, underestimate of floor(2^128 / a) - 2^64
+///
+/// Input a; output function return
+///
+/// For `a`'s top bit set, `2^64 + x` is `ceil(2^128 / a) - 1`.
+///
+/// s2n-bignum's x86 routine, an instruction at a time, so its HOL Light
+/// proof is this function's correctness argument: a table-free first
+/// approximation refined by three Newton steps, then one exact correction.
+/// It multiplies 64 bits by 64 into 128 twice, which the 32-bit targets
+/// this runs on take as a few multiplies each, once per divisor.
+pub(crate) fn word_recip(a: u64) -> u64 {
+    // b overestimates a / 2^16 and x underestimates 2^64 / b, to ~2 bits.
+    let b = (a >> 16).wrapping_add(1);
+    let mut x = (0x1_FFFF_FFFF_FFFF ^ (a >> 16)) >> 32;
+
+    // With x = 2^64 / b * (1 - e) and c = 2^15 * e, x * (1 + e + e^2 + e^3 +
+    // e^4), accurate to ~10 bits.
+    let d = b.wrapping_mul(x).wrapping_neg();
+    let t = (d >> 49).wrapping_mul(d >> 49);
+    let d = (d >> 34).wrapping_add(t);
+    let t = ((t | 0x4000_0000).wrapping_mul(d) >> 30).wrapping_mul(x);
+    x = (x << 30).wrapping_add(t) >> 30;
+
+    // Two 64-bit Newton steps, scaling x up by 16 and then 31 bits.
+    let d = (b.wrapping_mul(x).wrapping_neg() >> 24).wrapping_mul(x) >> 24;
+    x = (x << 16).wrapping_add(d);
+    let d = (b.wrapping_mul(x).wrapping_neg() >> 32).wrapping_mul(x) >> 17;
+    x = (x << 31).wrapping_add(d);
+
+    // A full-size Newton step on a * x =~= 2^127, complementing rather than
+    // negating the product's bits, then dropping x's known top bit.
+    let product = u128::from(a).wrapping_mul(u128::from(x));
+    let l = !((product >> 60) as u64);
+    let l = l.wrapping_mul(x >> 33) >> 33;
+    x = (x << 1).wrapping_add(l);
+
+    // x + 1, unless that wraps at a = 2^63, where it stays; then x or x + 1,
+    // whichever (2^64 + x + 1) * a is below 2^128 for.
+    let (plus, wrapped) = x.overflowing_add(1);
+    let plus = plus.wrapping_sub(u64::from(wrapped));
+    let high = (u128::from(a).wrapping_mul(u128::from(plus)) >> 64) as u64;
+    let (_, over) = high.overflowing_add(a);
+    plus.wrapping_sub(u64::from(over))
+}
+
 /// The `i`th word of `x`, or zero beyond its length.
 pub(super) fn word(x: &[u64], i: usize) -> u64 {
     x.get(i).copied().unwrap_or(0)
@@ -203,7 +276,8 @@ fn mask(bit: u64) -> u64 {
 ///
 /// The values are marked secret, so under `admin/ctgrind` these also check
 /// each routine is constant time in them.
-#[cfg(all(test, any(rind_backend = "x86_64", rind_backend = "aarch64")))]
+#[cfg(test)]
+#[cfg(any(rind_backend = "x86_64", rind_backend = "aarch64"))]
 #[cfg_attr(coverage_nightly, coverage(off))]
 pub(super) mod tests {
     use proptest::prelude::*;
@@ -238,15 +312,16 @@ pub(super) mod tests {
 
     /// A copy of `x` whose words, but not length, are secret.
     pub(in super::super) fn secret(x: &[u64]) -> Vec<u64> {
-        let x = x.to_vec();
-        secret_slice(&x);
+        let mut x = x.to_vec();
+        secret_slice(&mut x);
         x
     }
 
     /// `x`'s words, made public to compare.
     pub(in super::super) fn public(x: &[u64]) -> Vec<u64> {
-        public_slice(x);
-        x.to_vec()
+        let mut x = x.to_vec();
+        public_slice(&mut x);
+        x
     }
 
     // The reference results are public but marked so anyway: memcheck can
@@ -302,6 +377,17 @@ pub(super) mod tests {
             bignum_negmodinv(&mut ours, &sm[..1]);
             low::bignum_negmodinv(&mut theirs, &m[..1]);
             prop_assert_eq!(into_public(ours), into_public(theirs));
+        }
+    }
+
+    proptest! {
+        #[test]
+        fn reciprocal(a in any::<u64>()) {
+            let a = a | 1 << 63;
+            // The closed form, not `low::word_recip`, which on the portable
+            // and arm backends is this function.
+            let want = (u128::MAX / u128::from(a) - (1 << 64)) as u64;
+            prop_assert_eq!(into_public(word_recip(into_secret(a))), want);
         }
     }
 

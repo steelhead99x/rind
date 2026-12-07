@@ -1,4 +1,6 @@
-import Rind.X86_64.Mul4xAsm
+module
+public import Rind.X86_64.Mul4xRun
+@[expose] public section
 
 /-! # bn_mul4x_mont's last blocks
 
@@ -20,9 +22,11 @@ set_option hygiene false in
 /-- `mul4x_disch`, and `rp`'s region `rP`. -/
 macro "tail_disch" : tactic => `(tactic| no_recover first
   | decide
+  | word_apart
   | (try simp only [rd_setReg, wr_setReg, rd_execMul, wr_execMul, rd_execImul, wr_execImul, rd_arithFlags,
         wr_arithFlags, rd_setFlags, wr_setFlags, rd_setMem, wr_setMem]) <;>
      first
+      | word_region
       | (refine inR (List.mem_append_right _ rT) ?_; simp only; bv_omega)
       | (refine inR (List.mem_append_right _ rP) ?_; simp only; bv_omega)
       | (refine inR rT ?_; simp only; bv_omega)
@@ -40,7 +44,7 @@ macro_rules
       VG.X86_64.exec, execAlu, readSrc, Option.map_some, Option.bind_some, decide_carry,
       State.ea, m, mx, ofInt_lit, Int.reduceNeg, Int.reduceMod, Int.reduceToNat, Int.reducePow, ea_pos, ea_neg, disp_pos, ea_comb,
       ofNat_add_pos, ofNat_sub_ofNat, BitVec.xor_self, BitVec.zero_add, Nat.reduceAdd, Nat.reduceSub, Nat.reduceDiv, Nat.reducePow, Nat.add_zero,
-      ofNat_zero, BitVec.add_zero, add_zero', zero_add', signExtend_zero, signExtend_zero', decide_carry', readW_writeW_eq, readW_writeW_sep,
+      ofNat_zero, BitVec.add_zero, add_zero', zero_add', signExtend_zero, signExtend_zero', decide_carry', readW_writeW_self, readW_writeW_sep,
       gpr_setReg, mem_setReg, rd_setReg, wr_setReg, cf_setReg, gpr_arithFlags, mem_arithFlags, rd_arithFlags,
       wr_arithFlags, cf_arithFlags, gpr_setFlags, mem_setFlags, rd_setFlags, wr_setFlags, gpr_setMem, mem_setMem,
       rd_setMem, wr_setMem, cf_setMem, reduceCtorEq, ↓reduceIte, List.map_nil, List.map_cons, List.append_nil, List.nil_append,
@@ -196,33 +200,6 @@ theorem subTail_ok (s : S) (j : Nat) (ap bp np n0p tp rp x0 x1 x2 x3 : BitVec 64
 
 /-! ## The copy -/
 
-theorem readW_writeW_disj (m : Mem) (a b : Addr) {w : Nat} (v : BitVec w) (w' : Nat)
-    (h : w / 8 ≤ (b - a).toNat ∧ w' / 8 ≤ (a - b).toNat) : (m.writeW a v).readW b w' = m.readW b w' := by
-  simp only [Mem.readW, Mem.writeW]
-  congr 1
-  apply read_congr
-  intro k hk
-  apply write_other
-  obtain ⟨h1, h2⟩ := h
-  have : (b + BitVec.ofNat 64 k - a).toNat = (b - a).toNat + k := by
-    have : (BitVec.ofNat 64 k).toNat = k := by simp; omega
-    bv_omega
-  omega
-
-section
-variable (s : VG.X86_64.State)
-theorem load128_of {a : Addr} (h : InRegions (s.rd ++ s.wr) a 16) : s.load128 a = some (s.mem.readW a 128) := by
-  simp [State.load128, h]
-theorem store128_of {a : Addr} {v : BitVec 128} (h : InRegions s.wr a 16) :
-    s.store128 a v = some (setMem s (s.mem.writeW a v)) := by
-  simp [State.store128, h, setMem]
-end
-
-/-- `dec`'s flags, folded. -/
-theorem exec_dec (d : Reg) (s : S) : Rind.X86_64.exec (.dec d) s =
-    some { s with vg := (s.vg.setFlags s.vg.cf (some (subOverflow (s.vg.gpr d) 1 (s.vg.gpr d - 1)))
-      (some (s.vg.gpr d - 1 == 0)) (some (s.vg.gpr d - 1).msb)).setReg d (s.vg.gpr d - 1) } := rfl
-
 theorem mul_ofNat_one (x : BitVec 64) : x * BitVec.ofNat 64 1 = x := BitVec.mul_one x
 
 theorem mul8_add (x y : BitVec 64) : x * 8#64 + y * 8#64 = (x + y) * 8#64 := by rw [BitVec.add_mul]
@@ -231,9 +208,11 @@ set_option hygiene false in
 /-- `tail_disch`, and 16-byte accesses apart. -/
 macro "copy_disch" : tactic => `(tactic| no_recover first
   | decide
+  | word_apart
   | (try simp only [rd_setReg, wr_setReg, rd_arithFlags, wr_arithFlags, rd_setFlags, wr_setFlags, rd_setMem,
         wr_setMem, rd_setXmm, wr_setXmm]) <;>
      first
+      | word_region
       | (refine inR (List.mem_append_right _ rT) ?_; simp only; bv_omega)
       | (refine inR (List.mem_append_right _ rP) ?_; simp only; bv_omega)
       | (refine inR rT ?_; simp only; bv_omega)

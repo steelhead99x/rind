@@ -1,19 +1,21 @@
-# [M] HPKE's post-quantum KEMs
+# [S] rind-openmls's post-quantum ciphersuites
 
 ## Goal
 
-rind's `hpke` module offers the post-quantum KEMs registered for HPKE that `rind::kem` implements: ML-KEM-512, ML-KEM-768, and ML-KEM-1024 (`0x0040` to `0x0042`) and X-Wing (`0x647A`, which draft-ietf-hpke-pq names MLKEM768-X25519), each with every KDF and AEAD `hpke` has.
+rind-openmls backs openmls_rust_crypto's `draft-ietf-mls-pq-ciphersuites` feature, offering every MLS post-quantum ciphersuite of that provider on `rind::hpke`'s post-quantum KEMs and rind's ML-DSA, and its README and `Cargo.toml` drop the feature from what rind cannot back.
 
 ## Plan
 
-Planned in the quest audit of 2026-11-09, which found these KEMs without an owner: HPKE ([kixel-ai/rind#585](https://github.com/kixel-ai/rind/pull/585)) left them to the post-quantum epic, whose [X-Wing](/quest/m4/pq/x-wing.md) and ML-KEM quests stop at `rind::kem`.
+`rind::hpke` gained ML-KEM-512, ML-KEM-768, ML-KEM-1024, and MLKEM768-X25519 (X-Wing) in [kixel-ai/rind#1442](https://github.com/kixel-ai/rind/pull/1442), deriving keys as draft-ietf-hpke-pq-05 does (SHAKE256's labeled derivation under the KEM's `suite_id`).
 
-- These KEMs are not Diffie-Hellman: `Encap` and `Decap` are the KEM's own, and `DeriveKeyPair` takes the KEM's seed, as draft-ietf-hpke-pq defines it. That makes this quest the consumer ML-KEM's decapsulation key import and export waited for; add the seed form here, and nothing wider.
-- MLKEM768-P256 and MLKEM1024-P384 (`0x0050`, `0x0051`) join in [their own quest](/quest/m4/pq/cfrg-hybrids.md), which waits on the CFRG draft.
-- [IANA's registry](https://www.iana.org/assignments/hpke/hpke.xhtml) lists all four code points today, against draft-connolly-cfrg-hpke-mlkem-04 and draft-connolly-cfrg-xwing-kem-06. draft-ietf-hpke-pq, which takes them over, is at -05 and not yet an RFC: reread it when this starts, and build what it then says.
-- rind-rustls gains nothing: rustls's aws-lc-rs provider ships no post-quantum HPKE suite (rustls 0.23.46, `src/crypto/aws_lc_rs/hpke.rs:25`), and an adapter offers exactly its upstream's API. rind-openmls then takes openmls_rust_crypto's `draft-ietf-mls-pq-ciphersuites` feature, offering each MLS post-quantum ciphersuite of that provider whose KEM this adds (rind has ML-DSA already), and its README drops the feature from what rind cannot back.
-- Test against Wycheproof's `hpke_mlkem512_*`, `hpke_mlkem768_*`, and `hpke_mlkem1024_*` files (encap, decrypt, and sequence, added by [C2SP/wycheproof#273](https://github.com/C2SP/wycheproof/pull/273)) and draft-ietf-hpke-pq's Appendix A vectors; differentially against [rozbb/rust-hpke](https://github.com/rozbb/rust-hpke), whose `src/kem` has `mlkem.rs` and `xwing.rs`, or `hpke-rs`, whichever has released them (aws-lc-rs exposes no HPKE); and ctgrind on `DeriveKeyPair` and decapsulation.
+- openmls_rust_crypto 0.6 derives its post-quantum HPKE keys as hpke-rs 0.7 does, from SHAKE256 of the IKM alone; 0.7 follows draft -05, as hpke-rs 0.8 does. The maintainer decided (2026-12-05) to add nothing to rind's API to match 0.6, so this lands once rind-openmls moves to openmls_rust_crypto 0.7.
+- openmls_traits 0.7.0-rc.1's feature adds MLKEM768-P256 and MLKEM1024-P384 suites (`0xF050` to `0xF052`), so the feature waits for [their quest](/quest/m1/cfrg-hybrids.md) too: an adapter backs a feature whole or not at all.
+- Extend `rind-openmls/tests` (interop and differential against openmls_rust_crypto) to the feature's ciphersuites.
+
+## Waiting
+
+- openmls/openmls: openmls_rust_crypto 0.7 is released stable (0.7.0-rc.1 is out; check `https://crates.io/crates/openmls_rust_crypto`), and rind-openmls moves to it.
 
 ## Required
 
-- [X-Wing](/quest/m4/pq/x-wing.md) - X-Wing and its seed import
+- [MLKEM768-P256 and MLKEM1024-P384](/quest/m1/cfrg-hybrids.md) - the hybrid KEMs 0.7's feature also uses

@@ -1,6 +1,8 @@
-import Rind.X86_64.QuicDispatch
-import Rind.Spec
-import Rind.Bytes
+module
+public import Rind.X86_64.QuicDispatch
+public import Rind.Spec
+public import Rind.Bytes
+@[expose] public section
 open Aeneas Aeneas.Std Result rind.spec
 
 /-!
@@ -308,6 +310,7 @@ theorem header_protection_mask_spec (h : RunsChaCha20) (k : mid.chacha20.ChaCha2
       mask.val.map (·.bv) =
         chacha20.headerProtectionMask (k.key.val.map (·.bv)) (sample.val.map (·.bv)) ⦄ := by
   unfold mid.chacha20.ChaCha20.header_protection_mask low.ct.public_slice
+  simp only [Array.to_slice_mut, lift, bind_ok]
   step*
   have hb : block.val.length = 64 := block.property
   rw [chacha20.headerProtectionMask, ← block_post]

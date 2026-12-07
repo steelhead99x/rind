@@ -1,6 +1,8 @@
-import Rind.Rsa
-import Rind.Spec
-import Mathlib.Tactic
+module
+public import Rind.Rsa
+public import Rind.Spec
+public import Mathlib.Tactic
+@[expose] public section
 open Aeneas Aeneas.Std
 
 /-! Arithmetic the RSA proofs rest on: Montgomery reduction's bound, and the
@@ -133,6 +135,204 @@ theorem msub_result {U D K q low u2 cy bw : Nat} (hD : 0 < D) (hDK : D ≤ K) (h
     · exfalso; omega
     · rw [ht] at h; omega
 
+/-- Möller and Granlund's estimate of a quotient word ("Improved division by
+invariant integers", 2011): with `v` the reciprocal of `d1`,
+`(B + v)·d1 < B² ≤ (B + v + 1)·d1`, and `u2 ≤ d1 < B`, `u2 + u2·v / B` is
+below `B`, its product with `d1` at most `u2·B + u1`, and it at most three
+below their quotient. -/
+theorem recip_estimate {B v d1 u2 u1 : Nat} (hv : (B + v) * d1 < B * B) (hv1 : B * B ≤ (B + v + 1) * d1)
+    (hvB : v < B) (hd1 : d1 < B) (hu2 : u2 ≤ d1) (hu1 : u1 < B) :
+    u2 + u2 * v / B < B ∧ (u2 + u2 * v / B) * d1 ≤ u2 * B + u1 ∧
+      u2 * B + u1 < (u2 + u2 * v / B + 4) * d1 := by
+  have hB : 0 < B := by omega
+  have hq : u2 + u2 * v / B = u2 * (B + v) / B := by
+    rw [mul_add, Nat.add_comm (u2 * B), Nat.add_mul_div_right _ _ hB, Nat.add_comm]
+  rw [hq]
+  obtain ⟨q, hqd⟩ : ∃ q, q = u2 * (B + v) / B := ⟨_, rfl⟩
+  rw [← hqd]
+  have h1 : q * B ≤ u2 * (B + v) := by rw [hqd]; exact Nat.div_mul_le_self _ _
+  have h2 : u2 * (B + v) < (q + 1) * B := by
+    have hdm := Nat.div_add_mod (u2 * (B + v)) B
+    rw [← hqd] at hdm
+    have := Nat.mod_lt (u2 * (B + v)) hB
+    calc u2 * (B + v) = B * q + u2 * (B + v) % B := hdm.symm
+      _ < B * q + B := by omega
+      _ = (q + 1) * B := by ring
+  have h3 : u2 * (B + v) ≤ d1 * (B + v) := Nat.mul_le_mul_right _ hu2
+  refine ⟨?_, ?_, ?_⟩
+  · have : q * B < B * B := by
+      calc q * B ≤ u2 * (B + v) := h1
+        _ ≤ d1 * (B + v) := h3
+        _ = (B + v) * d1 := by ring
+        _ < B * B := hv
+    exact Nat.lt_of_mul_lt_mul_right this
+  · have h4 : q * d1 * B ≤ u2 * B * B := by
+      calc q * d1 * B = q * B * d1 := by ring
+        _ ≤ u2 * (B + v) * d1 := Nat.mul_le_mul_right _ h1
+        _ = u2 * ((B + v) * d1) := by ring
+        _ ≤ u2 * (B * B) := Nat.mul_le_mul_left _ hv.le
+        _ = u2 * B * B := by ring
+    have := Nat.le_of_mul_le_mul_right h4 hB
+    omega
+  · have h4 : (u2 * B + u1) * B < (u2 + 1) * (B * B) := by
+      calc (u2 * B + u1) * B < (u2 * B + B) * B := Nat.mul_lt_mul_of_pos_right (by omega) hB
+        _ = (u2 + 1) * (B * B) := by ring
+    have h5 : (u2 + 1) * (B * B) ≤ (u2 + 1) * ((B + v + 1) * d1) := Nat.mul_le_mul_left _ hv1
+    have h6 : u2 * (B + v) + (u2 + B + v + 1) ≤ (q + 4) * B := by nlinarith
+    have h7 : (u2 * B + u1) * B < (q + 4) * d1 * B := by
+      calc (u2 * B + u1) * B < (u2 + 1) * ((B + v + 1) * d1) := lt_of_lt_of_le h4 h5
+        _ = (u2 * (B + v) + (u2 + B + v + 1)) * d1 := by ring
+        _ ≤ (q + 4) * B * d1 := Nat.mul_le_mul_right _ h6
+        _ = (q + 4) * d1 * B := by ring
+    exact Nat.lt_of_mul_lt_mul_right h7
+
+/-- Knuth's Theorem B (TAOCP 4.3.1): an estimate `q` at most both `num / d1`
+and `B - 1` is at most two above `W / D`, for `d1` of at least `B / 2`, `W`
+of at least `num·L`, and `D` below `(d1 + 1)·L`. -/
+theorem knuth_b {B L W D d1 num q : Nat} (hD0 : 0 < D) (hq : q * d1 ≤ num) (hqB : q ≤ B - 1)
+    (hW : num * L ≤ W) (hD : D < (d1 + 1) * L) (hd1 : B ≤ 2 * d1) : q ≤ W / D + 2 := by
+  by_contra hc
+  push Not at hc
+  obtain ⟨Q, hQd⟩ : ∃ Q, Q = W / D := ⟨_, rfl⟩
+  rw [← hQd] at hc
+  have h1 : W < (Q + 1) * D := by
+    have hdm := Nat.div_add_mod W D
+    rw [← hQd] at hdm
+    have := Nat.mod_lt W hD0
+    calc W = D * Q + W % D := hdm.symm
+      _ < D * Q + D := by omega
+      _ = (Q + 1) * D := by ring
+  have h2 : q * d1 * L < (Q + 1) * (d1 + 1) * L := by
+    calc q * d1 * L ≤ num * L := Nat.mul_le_mul_right _ hq
+      _ ≤ W := hW
+      _ < (Q + 1) * D := h1
+      _ ≤ (Q + 1) * ((d1 + 1) * L) := Nat.mul_le_mul_left _ hD.le
+      _ = (Q + 1) * (d1 + 1) * L := by ring
+  have h3 : q * d1 < (Q + 1) * (d1 + 1) := Nat.lt_of_mul_lt_mul_right h2
+  have h4 : (Q + 3) * d1 ≤ q * d1 := Nat.mul_le_mul_right _ (by omega)
+  have h5 : 2 * d1 < Q + 1 := by nlinarith
+  omega
+
+/-- One step of algorithm D with an estimate `q` at most `B - 1`, with
+`q·d1 + rem = u2·B + u1` and `rem < d1` unless `q` is `B - 1`, then Knuth's
+test of it against the next word (step D3) once. `W·B` and `D·B` are laid
+out by their top three and two words over `S`, `d1` is at least `B / 2`, and
+`W` is below `D·B`. Where the test fails, `q - 1`, and otherwise `q`, is
+`W / D` or one more. -/
+theorem recip_refine {B S W D u2 u1 u0 d1 d0 rN rD q rem : Nat}
+    (hu1 : u1 < B) (hu0 : u0 < B) (hd0 : d0 < B) (hd1B : d1 < B) (hd1 : B ≤ 2 * d1)
+    (hW : W * B = ((u2 * B + u1) * B + u0) * S + rN) (hrN : rN < S)
+    (hD : D * B = (d1 * B + d0) * S + rD) (hrD : rD < S) (hWD : W < D * B)
+    (hrem : q * d1 + rem = u2 * B + u1) (hqB : q ≤ B - 1) (hq : q = B - 1 ∨ rem < d1) :
+    ((rem < B ∧ rem * B + u0 < q * d0) → 1 ≤ q ∧ W / D ≤ q - 1 ∧ q - 1 ≤ W / D + 1) ∧
+      (¬(rem < B ∧ rem * B + u0 < q * d0) → W / D ≤ q ∧ q ≤ W / D + 1) := by
+  have hB : 0 < B := by omega
+  have hS : 0 < S := by omega
+  have hd1p : 0 < d1 := by omega
+  have hqB' : q + 1 ≤ B := by omega
+  have hQ : W / D = W * B / (D * B) := (Nat.mul_div_mul_right W D hB).symm
+  obtain ⟨num, hnum⟩ : ∃ n, n = u2 * B + u1 := ⟨_, rfl⟩
+  obtain ⟨T3, hT3⟩ : ∃ t, t = num * B + u0 := ⟨_, rfl⟩
+  obtain ⟨D2, hD2⟩ : ∃ t, t = d1 * B + d0 := ⟨_, rfl⟩
+  rw [← hnum] at hW hrem
+  rw [← hT3] at hW
+  rw [← hD2] at hD
+  have hBD2 : B ≤ D2 := by have := Nat.le_mul_of_pos_left B hd1p; omega
+  have hDpos : 0 < D * B := by have := Nat.mul_pos (show 0 < D2 by omega) hS; omega
+  have hT : T3 < (D2 + 1) * B := by
+    have hrB : rD * B < S * B := Nat.mul_lt_mul_of_pos_right hrD hB
+    have h1 : T3 * S < (D2 + 1) * B * S := by
+      calc T3 * S ≤ W * B := by omega
+        _ < D * B * B := Nat.mul_lt_mul_of_pos_right hWD hB
+        _ = (D2 * S + rD) * B := by rw [hD]
+        _ = D2 * S * B + rD * B := by ring
+        _ < D2 * S * B + S * B := by omega
+        _ = (D2 + 1) * B * S := by ring
+    exact Nat.lt_of_mul_lt_mul_right h1
+  have hnumD2 : num ≤ D2 := by
+    have h1 : num * B < (D2 + 1) * B := by omega
+    have := Nat.lt_of_mul_lt_mul_right h1
+    omega
+  have hu2 : u2 ≤ d1 := by
+    by_contra h
+    push Not at h
+    have h1 := Nat.mul_le_mul_right B (show d1 + 1 ≤ u2 by omega)
+    rw [Nat.add_mul, one_mul] at h1
+    omega
+  have hE : num * (S * B) + (u0 * S + rN) = W * B := by rw [hW, hT3]; ring
+  -- `W / D` is at most `q`,
+  have hlow : W / D ≤ q := by
+    have hrU : u0 * S + rN < S * B := by
+      have h1 := Nat.mul_le_mul_right S (show u0 + 1 ≤ B by omega)
+      rw [Nat.add_mul, one_mul, Nat.mul_comm B S] at h1
+      omega
+    have hdS : d1 * (S * B) ≤ D * B := by
+      have h1 : d1 * (S * B) ≤ D2 * S := by
+        calc d1 * (S * B) = d1 * B * S := by ring
+          _ ≤ D2 * S := Nat.mul_le_mul_right _ (by omega)
+      omega
+    have h := knuth_q0_ge (B := B) (S := S * B) (T2 := num) (rU := u0 * S + rN) (D := D * B) (d1 := d1)
+      hrU hdS (by rw [hE]; exact Nat.mul_lt_mul_of_pos_right hWD hB) hd1p
+    rw [hE, ← hQ] at h
+    have hdiv : num / B = u2 := by
+      rw [hnum, Nat.add_comm, Nat.add_mul_div_right _ _ hB, Nat.div_eq_of_lt hu1, Nat.zero_add]
+    rw [hdiv] at h
+    refine le_trans h ?_
+    split
+    · rename_i hlt
+      rcases hq with hq | hq
+      · have h1 := Nat.mul_le_mul_right B (show u2 + 1 ≤ d1 by omega)
+        rw [Nat.add_mul, one_mul, Nat.mul_comm d1 B] at h1
+        have : num / d1 < B := (Nat.div_lt_iff_lt_mul hd1p).mpr (by omega)
+        omega
+      · have : num / d1 = q := by
+          rw [← hrem, Nat.add_comm, Nat.add_mul_div_right _ _ hd1p, Nat.div_eq_of_lt hq, Nat.zero_add]
+        omega
+    · rename_i hge
+      rcases hq with hq | hq
+      · omega
+      · exfalso
+        have hud : u2 = d1 := by omega
+        rw [hud] at hnum
+        have h1 := Nat.mul_le_mul_right d1 hqB'
+        rw [Nat.add_mul, one_mul, Nat.mul_comm B d1] at h1
+        omega
+  -- and `q` at most two more.
+  have hup2 : q ≤ W / D + 2 := by
+    have hDL : D * B < (d1 + 1) * (S * B) := by
+      have h1 : (D2 + 1) * S ≤ (d1 + 1) * (S * B) := by
+        calc (D2 + 1) * S ≤ (d1 * B + B) * S := Nat.mul_le_mul_right _ (by omega)
+          _ = (d1 + 1) * (S * B) := by ring
+      rw [Nat.add_mul, one_mul] at h1
+      omega
+    rw [hQ]
+    exact knuth_b (B := B) (L := S * B) (num := num) hDpos (by omega) hqB (by omega) hDL hd1
+  have e1 : q * D2 = q * d1 * B + q * d0 := by rw [hD2]; ring
+  have e2 : T3 = q * d1 * B + (rem * B + u0) := by rw [hT3, ← hrem]; ring
+  obtain ⟨Q, hQd⟩ : ∃ Q, Q = W / D := ⟨_, rfl⟩
+  rw [← hQd] at hlow hup2 ⊢
+  constructor
+  · rintro ⟨hrB, hlt⟩
+    have hgt : T3 < q * D2 := by omega
+    have hgtQ : Q < q := by
+      rw [hQd, hQ, hW, hD]
+      exact knuth_gt (S := S) (T3 := T3) (D2 := D2) (rN := rN) (rD := rD) hrN q hgt
+    omega
+  · intro hn
+    have hle : q * D2 ≤ T3 := by
+      by_cases hrB : rem < B
+      · have : q * d0 ≤ rem * B + u0 := by
+          by_contra h
+          push Not at h
+          exact hn ⟨hrB, h⟩
+        omega
+      · have h1 : q * d0 < B * B := Nat.mul_lt_mul'' (by omega) hd0
+        have h2 : B * B ≤ rem * B := Nat.mul_le_mul_right _ (by omega)
+        omega
+    have hleQ : q ≤ Q + 1 := by
+      rw [hQd, hQ, hW, hD]
+      exact knuth_le_succ (S := S) (T3 := T3) (D2 := D2) (rN := rN) hrD hB hBD2 hT q hle
+    exact ⟨hlow, hleQ⟩
 
 /-! ## Limbs -/
 

@@ -17,28 +17,10 @@
 //! private key's range, which rind's `Scalar` already holds it to, and the
 //! peer's point, which is public. So it is declassified for `admin/ctgrind`.
 
-use core::mem::MaybeUninit;
-
 use super::cpu::{HaveAdxForVg, HaveIfmaForVgP256, is_intel};
+use super::curve25519_ifma::Scratch;
 use super::vg;
 use crate::low::ct;
-
-/// The 8 KiB of working space each routine takes, aligned to a cache line
-/// as VG's own API aligns it. The routines accept any initial contents.
-/// Those that take the private key leave secrets in it, which rind does not
-/// wipe: it is a stack temporary, as AGENTS.md's wipe rule describes.
-#[repr(C, align(64))]
-struct Scratch(MaybeUninit<[u64; 1024]>);
-
-impl Scratch {
-    fn new() -> Self {
-        Self(MaybeUninit::uninit())
-    }
-
-    fn as_mut_ptr(&mut self) -> *mut [u64; 1024] {
-        self.0.as_mut_ptr()
-    }
-}
 
 /// Proof that VG's P-256 runs here: the CPU has BMI2, ADX, AVX, and AVX2,
 /// and whether it has AVX-512 IFMA too.
@@ -66,7 +48,7 @@ impl P256 {
     /// uncompressed point, or `None` if `d` is not in [1, n).
     pub(crate) fn public_key(self, d: &[u8; 32]) -> Option<[u8; 65]> {
         let mut out = [0u8; 65];
-        let mut scratch = Scratch::new();
+        let mut scratch = Scratch::<1024>::new();
         // SAFETY: every pointer is to a distinct Rust object valid for its
         // size, so none overlaps another, the stack, or the end of the
         // address space; `self.adx` proves the CPU has the routine's
@@ -118,7 +100,7 @@ enum Width {
 fn ecdh(width: Width, d: &[u8; 32], peer: &[u8; 65]) -> Option<[u8; 32]> {
     use vg::*;
     let mut out = [0u8; 32];
-    let mut scratch = Scratch::new();
+    let mut scratch = Scratch::<1024>::new();
     let (o, s) = (&mut out, scratch.as_mut_ptr());
     // SAFETY: every pointer is to a distinct Rust object valid for its size,
     // so none overlaps another, the stack, or the end of the address space.
@@ -141,7 +123,7 @@ fn ecdh(width: Width, d: &[u8; 32], peer: &[u8; 65]) -> Option<[u8; 32]> {
 #[inline(never)]
 fn verify(width: Width, public: &[u8; 65], e: &[u8; 32], sig: &[u8; 64]) -> bool {
     use vg::*;
-    let mut scratch = Scratch::new();
+    let mut scratch = Scratch::<1024>::new();
     let (p, s) = (e.as_ptr(), scratch.as_mut_ptr());
     // SAFETY: as for `ecdh`, and `e` is valid for reads of its 32 bytes.
     let ok = unsafe {
@@ -179,7 +161,7 @@ mod tests {
     fn generator_table_is_vgs() {
         let rind = &crate::mid::p256::precomp::CURVE_GENERATOR_PRECOMP;
         let words = rind.0.iter().flatten().flat_map(|word| word.to_le_bytes());
-        let vg = &vg::vg_p256_comb::VG_P256_COMB;
+        let vg = &vg::vg_p256_comb_table::VG_P256_COMB;
         assert!(words.eq(vg.0));
         assert_eq!(align_of_val(rind), align_of_val(vg));
         assert_eq!(size_of_val(rind), size_of_val(vg));
@@ -190,6 +172,7 @@ mod tests {
     #[test]
     fn widths_match_wycheproof() {
         let Some(vg) = P256::check() else {
+            crate::test::skipped("needs P256");
             return;
         };
         let widths = [Some(Width::Adx(vg.adx)), vg.ifma.map(Width::Ifma)];
@@ -206,6 +189,7 @@ mod tests {
     #[test]
     fn public_key_matches_ecdh() {
         let Some(vg) = P256::check() else {
+            crate::test::skipped("needs P256");
             return;
         };
         let mut one = [0u8; 32];

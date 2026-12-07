@@ -27,7 +27,7 @@ on:
       - ctgrind
       - fuzz
       - miri
-      - mutants
+      - openssl-libraries
       - prove
       - python
       - quality lints
@@ -64,13 +64,23 @@ jobs:
       contains(fromJSON('["Release", "Dart release", "Site deploy"]'), github.event.workflow_run.name))
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    # A fork without the secret, such as steelhead99x/rind, skips the post
+    # instead of failing every run: a step's `if` cannot read `secrets`.
+    env:
+      HAS_WEBHOOK: ${{ secrets.DISCORD_WEBHOOK != '' }}
 
     steps:
+      - name: No webhook
+        if: env.HAS_WEBHOOK != 'true'
+        run: echo "::notice::DISCORD_WEBHOOK is not set on this repository, so no alert is posted"
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: env.HAS_WEBHOOK == 'true'
         with:
           persist-credentials: false
 
       - name: Post to Discord
+        if: env.HAS_WEBHOOK == 'true'
         env:
           DISCORD_WEBHOOK: ${{ secrets.DISCORD_WEBHOOK }}
           GH_TOKEN: ${{ github.token }}

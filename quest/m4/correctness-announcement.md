@@ -20,4 +20,7 @@ Decided 2026-11-12 (maintainer, /quest-plan): ✅ announce the site with a new p
 
 ## Required
 
-- [Every rind path is proven, with the smallest trust base](/quest/m4/verified/README.md) - every hot tier of x86_64 and aarch64 proven, which is as far as the post's claim goes
+- [Every rind path is proven, with the smallest trust base](/quest/m4/verified/README.md) - every hot tier of x86_64 and aarch64 proven, with VG's proofs vendored and checked, which is as far as the post's claim goes
+- [Independent external Lean kernels re-check every proof](/quest/m2/confidence/external-lean-kernels.md) - cross-checks all proofs through `nanoda_bin` and `con-ron` beside Lean's C++ kernel
+- [rfcx25519 is a concrete, spec-tested RFC 7748 definition](/quest/m2/confidence/concrete-rfcx25519.md) - removes `opaque rfcx25519` from X25519 theorems before publishing
+- [Rind/Core.lean is differentially tested against rustc and guarded on Portable](/quest/m2/confidence/core-models-endianness-and-tests.md) - tests `Core.lean`'s hand-written stdlib models against `rustc` and guards little-endian models from portable proofs

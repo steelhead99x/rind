@@ -1,13 +1,10 @@
 self-hosted-runner:
   labels:
     - rind-queue
-    - rind-queue-macos
     - rind-queue-linux
 paths:
-  # See UPSTREAM.md, "actionlint rejects `concurrency.queue`".
-  .github/workflows/mutants.yml:
-    ignore:
-      - 'unexpected key "queue" for "concurrency" section'
+  # The fork's release.yml queues later pushes with `concurrency.queue`,
+  # which actionlint has rejected as an unknown key.
   .github/workflows/release.yml:
     ignore:
       - 'unexpected key "queue" for "concurrency" section'

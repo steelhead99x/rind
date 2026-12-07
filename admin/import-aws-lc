@@ -31,7 +31,8 @@ runs on through changes of width, written as bytes, for routines that load
 across its labels. An import's `tables_of` names an earlier import whose
 tables match its own, which it checks and writes none of. Helpers, the local routines the others `bl` to, become
 naked functions of their own, reached the same way, as are the routines of
-another import that a routine `calls`. An `inner` label, an entry point
+another import that a routine `calls`, and its `owned` helpers, which rind
+replaces with its own copies and this writes none of. An `inner` label, an entry point
 inside a routine that falls through to it, does not end the routine, which
 drops the label line; one naming a helper gives that helper its own copy from
 the label on, which opens a CFI frame of its own where the copy closes one.
@@ -54,7 +55,9 @@ its name unprefixed in Apple's flavor. A `vzeroupper` import
 gains that instruction before each return: mlkem-native's routines return
 with the upper halves of the ymm registers dirty, which costs the SSE code
 that runs next a transition on Intel's cores, so rind ends them as
-`admin/parse-asm` does s2n-bignum's.
+`admin/parse-asm` does s2n-bignum's. Of the routines rind runs its own
+structured copies of (`copied`), only the Linux text is written, which a
+generator copies.
 """
 
 import os
@@ -62,7 +65,7 @@ import re
 import subprocess
 import sys
 
-REV = "5ed12cce0fd4453f2f63300d44325ed14f845d6f"
+REV = "d313cb9ce0014174205d54dce2fbd70b694afb8f"
 
 ROOT = os.path.join(os.path.dirname(__file__), "..", "rind", "src", "low")
 
@@ -380,12 +383,9 @@ IMPORTS_64 = [
         "tables": ["zero", "rot16"],
         "routines": ["ChaCha20_ctr32_ssse3_4x"],
     },
-    # The routines aws-lc's `bn_mul_mont` picks from, by width and CPU.
-    # `bn_sqrx8x_internal` loads the two scratch words after the 2n-word
-    # product, which `bn_sqr8x_mont` and `bn_powerx5` never write. They reach
-    # only the overflow flag before it is cleared, so results and timing do
-    # not depend on them, but memcheck carries them into every result and
-    # fails `admin/ctgrind`; rind's copies of both zero them first.
+    # The routines aws-lc's `bn_mul_mont` picks from, by width and CPU, but
+    # its `bn_sqr8x_mont`, which rind replaces with its structured copies,
+    # `rind/src/low/x86_64/sqr8x_mont.s` and `sqrx8x_mont.s`.
     {
         "arch": "x86_64",
         "source": "x86_64-mont.S",
@@ -393,9 +393,7 @@ IMPORTS_64 = [
         "perlasm": "crypto/fipsmodule/bn/asm/x86_64-mont.pl",
         "copyright": "Copyright 2005-2016 The OpenSSL Project Authors. All Rights Reserved.",
         "tables": [],
-        "routines": ["bn_mul_mont_nohw", "bn_mul4x_mont", "bn_mulx4x_mont", "bn_sqr8x_mont"],
-        "calls": ["bn_sqr8x_internal", "bn_sqrx8x_internal"],
-        "inserts": {"bn_sqr8x_mont": [("call", "bn_sqrx8x_internal", "movdqu\t%xmm0,48(%rsp,%r9,2)")]},
+        "routines": ["bn_mul_mont_nohw", "bn_mul4x_mont", "bn_mulx4x_mont"],
     },
     # And the exponentiation's: five squarings and a multiplication by a
     # gathered table entry in one call, for a multiple of eight words, where
@@ -410,15 +408,23 @@ IMPORTS_64 = [
         "perlasm": "crypto/fipsmodule/bn/asm/x86_64-mont5.pl",
         "copyright": "Copyright 2011-2016 The OpenSSL Project Authors. All Rights Reserved.",
         "tables": ["inc"],
-        "routines": ["bn_sqr8x_internal", "bn_sqrx8x_internal", "bn_powerx5"],
+        "routines": ["bn_powerx5"],
+        # rind's structured copies, which `proofs/Rind/X86_64/Sqr8xInternal.lean`
+        # and `Sqrx8xInternal.lean` prove, in `rind/src/low/x86_64/sqr8x_internal.s`
+        # and `sqrx8x_internal.s`.
+        "owned": ["bn_sqr8x_internal", "bn_sqrx8x_internal"],
         "inner": [
-            "__bn_sqr8x_internal",
-            "__bn_sqr8x_reduction",
             "__bn_sqrx8x_internal",
             "__bn_sqrx8x_reduction",
         ],
         "carries": {"bn_powerx5": ["mulx4x_internal", "__bn_postx4x_internal"]},
         "aliases": {"__bn_sqrx8x_internal": "bn_sqrx8x_internal"},
+        # `bn_sqrx8x_internal` loads the two scratch words after the 2n-word
+        # product, which `bn_powerx5` never writes. They reach only the
+        # overflow flag before it is cleared, so results and timing do not
+        # depend on them, but memcheck carries them into every result and
+        # fails `admin/ctgrind`; rind's copy zeroes them first, as rind's
+        # `bn_sqrx8x_mont` does.
         "inserts": {"bn_powerx5": [("call", "__bn_sqrx8x_internal", "movdqu\t%xmm0,48(%rsp,%r9,2)")]},
     },
     {
@@ -541,10 +547,12 @@ IMPORTS_64 = [
         "tables": ["reverse_bytes", "low4_mask"],
         "routines": ["gcm_ghash_ssse3"],
     },
-    # ChaCha20-Poly1305 in one pass, with SSE4.1 or AVX2. The routine picks
-    # its AVX2 half from aws-lc's `OPENSSL_ia32cap_P`, which rind does not
-    # have, so rind's copy reads the same bits from the data block rind
-    # passes it instead, as rind picks each path once per process.
+    # ChaCha20-Poly1305 in one pass, with SSE4.1 or AVX2: the input of
+    # `admin/chacha20poly1305-x86/generate`, which writes rind's structured
+    # copies of each half, and which no build of rind includes. The routine
+    # picks its AVX2 half from aws-lc's `OPENSSL_ia32cap_P`, which rind does
+    # not have, so the text reads the same bits from the data block, which
+    # the copies, testing nothing, restate without.
     {
         "arch": "x86_64",
         "source": "chacha20_poly1305_x86_64.S",
@@ -555,7 +563,10 @@ IMPORTS_64 = [
         "tables": ["chacha20_consts", "and_masks"],
         "packed": ["chacha20_consts"],
         "routines": ["chacha20_poly1305_open", "chacha20_poly1305_seal"],
-        "helpers": ["poly_hash_ad_internal"],
+        "copied": ["chacha20_poly1305_open", "chacha20_poly1305_seal"],
+        # rind's structured copy, which `proofs/Rind/X86_64/PolyHashAdProof.lean`
+        # proves, in `rind/src/low/x86_64/poly_hash_ad.s`, which the copies inline.
+        "owned": ["poly_hash_ad_internal"],
         "labels": ["process_extra_in_trailer"],
         "carries": {
             "chacha20_poly1305_open": ["chacha20_poly1305_open_avx2"],
@@ -682,7 +693,9 @@ IMPORTS_64 = [
             + [f"eor v{i}.16b, v{i}.16b, v{i}.16b // vpxor %xmm{i}, %xmm{i}, %xmm{i}" for i in range(8)],
         },
     },
-    # ChaCha20-Poly1305 in one pass, with NEON.
+    # The constants of ChaCha20-Poly1305 in one pass, with NEON. The routines
+    # are rind's structured copy, `low/aarch64/chacha20poly1305/`, which
+    # rind's Lean model lays out, so they are no longer imported.
     {
         "arch": "aarch64",
         "source": "chacha20_poly1305_armv8.S",
@@ -692,8 +705,7 @@ IMPORTS_64 = [
         "notice": ["Copyright (c) 2020, CloudFlare Ltd.", "SPDX-License-Identifier: ISC"],
         "tables": ["chacha20_consts"],
         "packed": ["chacha20_consts"],
-        "routines": ["chacha20_poly1305_seal", "chacha20_poly1305_open"],
-        "helpers": ["poly_hash_ad_internal"],
+        "routines": [],
     },
 ]
 
@@ -983,9 +995,10 @@ def import_64(aws_lc):
                     rs = os.path.join(out_dir, f"{stem}.{operand}.rs")
                     write(rs, header("//", spec, source) + ["["] + rows + ["]"])
 
-            # And a helper with or without it.
+            # And a helper with or without it, rind's own copies included.
             helpers = spec.get("helpers", [])
-            operands |= {s: (name.lstrip("_"), 0) for name in helpers for s in (name, local + name)}
+            owned = spec.get("owned", [])
+            operands |= {s: (name.lstrip("_"), 0) for name in helpers + owned for s in (name, local + name)}
             # Routines of another import that these call.
             operands |= {prefix + name: (name, 0) for name in spec.get("calls", [])}
             # Entries that share a routine's own, by the routine.
@@ -1012,6 +1025,8 @@ def import_64(aws_lc):
                 end = [line.split()[:1] for line in text].index([".cfi_endproc"])
                 joined.append(alignment(lines, other) + [f"{local}{other}:"] + text[: end + 1])
             for label, name in entries:
+                if flavor != "linux" and name in spec.get("copied", []):
+                    continue
                 text = [line for line in body(lines, label, local, inner + labels) if line.split() not in dropped]
                 # rustc aligns a naked function to only 4 bytes, but on ELF
                 # and COFF gives each its own section, so aws-lc's alignment

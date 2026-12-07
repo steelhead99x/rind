@@ -86,6 +86,14 @@ fn matches_aws_lc_rs() {
     }
 }
 
+/// `point`, an uncompressed NIST point, in X9.62 hybrid form.
+#[cfg(not(target_family = "wasm"))]
+fn hybrid(point: &[u8]) -> Vec<u8> {
+    let mut hybrid = point.to_vec();
+    hybrid[0] = 6 | (point[point.len() - 1] & 1);
+    hybrid
+}
+
 /// `point`, an uncompressed NIST point, compressed.
 #[cfg(not(target_family = "wasm"))]
 fn compressed(point: &[u8]) -> Vec<u8> {
@@ -98,7 +106,8 @@ fn compressed(point: &[u8]) -> Vec<u8> {
 // context hashes them as sent. aws-lc-rs seals to a compressed public key,
 // but its recipient hashes its own key uncompressed, so not even aws-lc-rs
 // opens the message; rind refuses the key instead. Both take a compressed
-// `enc`, which a sender that sends one hashes as sent.
+// `enc`, which a sender that sends one hashes as sent. A hybrid point, which
+// aws-lc-rs takes everywhere, is treated alike.
 // It needs aws-lc-rs, which seals to a compressed key.
 #[cfg(not(target_family = "wasm"))]
 #[test]
@@ -108,19 +117,21 @@ fn compressed_points() {
         if public_key.0.len() == 32 {
             continue; // X25519 has no compressed form.
         }
-        let compressed_key = HpkePublicKey(compressed(&public_key.0));
-        let (enc, ct) = theirs.seal(b"", b"", b"pt", &compressed_key).unwrap();
-        assert!(
-            theirs
-                .open(&enc, b"", b"", &ct, &copy(&private_key))
-                .is_err()
-        );
-        assert!(ours.seal(b"", b"", b"pt", &compressed_key).is_err());
+        for form in [compressed, hybrid] {
+            let other_key = HpkePublicKey(form(&public_key.0));
+            let (enc, ct) = theirs.seal(b"", b"", b"pt", &other_key).unwrap();
+            assert!(
+                theirs
+                    .open(&enc, b"", b"", &ct, &copy(&private_key))
+                    .is_err()
+            );
+            assert!(ours.seal(b"", b"", b"pt", &other_key).is_err());
 
-        let (enc, _) = theirs.seal(b"", b"", b"pt", &public_key).unwrap();
-        let enc = EncapsulatedSecret(compressed(&enc.0));
-        for side in [ours, theirs] {
-            assert!(side.setup_opener(&enc, b"", &copy(&private_key)).is_ok());
+            let (enc, _) = theirs.seal(b"", b"", b"pt", &public_key).unwrap();
+            let enc = EncapsulatedSecret(form(&enc.0));
+            for side in [ours, theirs] {
+                assert!(side.setup_opener(&enc, b"", &copy(&private_key)).is_ok());
+            }
         }
     }
 }

@@ -1,6 +1,10 @@
-import Rind.Spec
-import ForHumans.Specs.X25519
-import ForHumans.Specs.Representation.Array
+module
+public import Rind.Spec
+public import ForHumans.Specs.X25519
+public import ForHumans.Specs.Representation.Array
+import all ForHumans.Specs.Representation.Array -- Reduce Array.asNat in asNat_eq_leNat.
+import all ForHumans.Specs.Constants -- Reduce curve25519.p when computing ZMod.val 9.
+@[expose] public section
 open Aeneas Aeneas.Std
 
 /-!
@@ -27,6 +31,9 @@ theorem decodeLittleEndian_toVector {n : Usize} (a : Std.Array U8 n) :
     curve25519.decodeLittleEndian a.toVector = leNat a.val := by
   simp only [curve25519.decodeLittleEndian, Std.Array.toVector, leNat, Vector.toList_mk, List.map_map]
   congr 1
+
+/-- BAIF's number of a byte array, `Array.asNat 8`, is `leNat`'s. -/
+theorem asNat_eq_leNat {n : Usize} (a : Std.Array U8 n) : a.asNat 8 = leNat a.val := (rfl)
 
 theorem encodeLittleEndian_succ (n x : Nat) :
     (curve25519.encodeLittleEndian (n + 1) x).toList =

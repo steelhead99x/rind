@@ -20,7 +20,8 @@ use std::io::{BufReader, Read, Write};
 const CODE: usize = 0x10_0000_0000;
 const INSN: usize = CODE + 0x1000;
 const TARGET: usize = INSN + 0x100;
-const DATA: usize = 0x20_0000_0000;
+// Within 2 GiB of the code, so an x86_64 RIP-relative operand reaches it.
+const DATA: usize = 0x10_4000_0000;
 const DATA_LEN: usize = 2048;
 
 /// glibc's `struct sigaction` on Linux, the same on x86_64 and aarch64.
@@ -136,19 +137,24 @@ fn hex(b: &[u8]) -> String {
 #[cfg(target_arch = "x86_64")]
 mod arch {
     //! x86-64: `rax`–`r15` in the model's order (`rax rcx rdx rbx rsp rbp rsi
-    //! rdi r8`–`r15`, the encoding's), CF, ZF, SF and OF in a word, MXCSR, and
-    //! `zmm0`–`zmm31`, or as much of them as the CPU has.
+    //! rdi r8`–`r15`, the encoding's), CF, ZF, SF and OF in a word, MXCSR,
+    //! `zmm0`–`zmm31`, or as much of them as the CPU has, and `k0`–`k7` where
+    //! it has AVX-512.
 
     pub const ARCH: u8 = 0;
     /// `mov rax, QWORD PTR [rbx]`, which faults with every register zero.
     pub const FAULT: (&str, &[u8]) = ("mov rax, QWORD PTR [rbx]", &[0x48, 0x8b, 0x03]);
-    pub const REGS_LEN: usize = 16 * 8 + 4 + 4 + 32 * 64;
+    pub const REGS_LEN: usize = 16 * 8 + 4 + 4 + 32 * 64 + 8 * 8;
     /// The general-purpose registers, flags and MXCSR, which a mismatch
     /// prints.
     pub const START_SHOWN: usize = 136;
     const FLAGS: usize = 128;
     const MXCSR: usize = 132;
     const VEC: usize = 136;
+    const KREG: usize = VEC + 32 * 64;
+    /// The bit of a case's mask that compares the opmask registers: VG's
+    /// model has none, so only rind's cases set it.
+    const KMASK: u8 = 0x10;
 
     #[repr(C, align(64))]
     pub struct Regs(pub [u8; REGS_LEN]);
@@ -174,7 +180,8 @@ mod arch {
     pub static mut VG_INSN_PTR: u64 = super::INSN as u64;
 
     // Each variant loads and stores the vector registers the CPU has: with
-    // AVX-512 all 512 bits of 32, with AVX 256 of 16, else 128 of 16. The
+    // AVX-512 all 512 bits of 32 and the opmask registers, with AVX 256 of
+    // 16, else 128 of 16. The
     // registers but `rax` load from `VG_IN` with `rax` as base, then `rsp`,
     // then `rax` itself; RFLAGS by `popfq` while `rsp` is still the host's.
     // Nothing after `popfq` changes the flags.
@@ -267,8 +274,8 @@ mod arch {
         "vg_enter_zmm",
         "vg_leave0_zmm",
         "vg_leave1_zmm",
-        ".irp i, 0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31\nvmovdqu64 zmm\\i, [rax + 136 + \\i * 64]\n.endr",
-        ".irp i, 0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31\nvmovdqu64 [rax + 136 + \\i * 64], zmm\\i\n.endr"
+        ".irp i, 0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31\nvmovdqu64 zmm\\i, [rax + 136 + \\i * 64]\n.endr\n.irp i, 0,1,2,3,4,5,6,7\nkmovq k\\i, qword ptr [rax + 2184 + \\i * 8]\n.endr",
+        ".irp i, 0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31\nvmovdqu64 [rax + 136 + \\i * 64], zmm\\i\n.endr\n.irp i, 0,1,2,3,4,5,6,7\nkmovq qword ptr [rax + 2184 + \\i * 8], k\\i\n.endr"
     );
     trampoline!(
         "vg_enter_ymm",
@@ -297,24 +304,30 @@ mod arch {
         fn vg_leave1_xmm();
     }
 
-    /// The trampoline for the vector registers this CPU has, and how many bytes
-    /// of each and how many of them it compares.
+    /// The trampoline for the vector registers this CPU has, how many bytes
+    /// of each and how many of them it compares, and whether it loads the
+    /// opmask registers.
     pub struct Tramp {
         enter: unsafe extern "C" fn(),
         pub leave0: usize,
         pub leave1: usize,
         width: usize,
         count: usize,
+        kregs: bool,
     }
 
     pub fn tramp() -> Tramp {
-        if std::arch::is_x86_feature_detected!("avx512f") {
+        // `kmovq` needs AVX512BW, which every AVX-512 CPU but Xeon Phi has.
+        if std::arch::is_x86_feature_detected!("avx512f")
+            && std::arch::is_x86_feature_detected!("avx512bw")
+        {
             Tramp {
                 enter: vg_enter_zmm,
                 leave0: vg_leave0_zmm as *const () as usize,
                 leave1: vg_leave1_zmm as *const () as usize,
                 width: 64,
                 count: 32,
+                kregs: true,
             }
         } else if std::arch::is_x86_feature_detected!("avx") {
             Tramp {
@@ -323,6 +336,7 @@ mod arch {
                 leave1: vg_leave1_ymm as *const () as usize,
                 width: 32,
                 count: 16,
+                kregs: false,
             }
         } else {
             Tramp {
@@ -331,6 +345,7 @@ mod arch {
                 leave1: vg_leave1_xmm as *const () as usize,
                 width: 16,
                 count: 16,
+                kregs: false,
             }
         }
     }
@@ -356,6 +371,7 @@ mod arch {
             "avx512vl",
             "avx512bw",
             "avx512ifma",
+            "avxifma",
             "sha512"
         )
         .into_iter()
@@ -402,8 +418,9 @@ mod arch {
     }
 
     /// The fields of the register state in which `got` differs from `want`,
-    /// comparing the flags `mask` says are defined, and only the vector
-    /// registers the trampoline loaded.
+    /// comparing the flags `mask` says are defined, only the vector
+    /// registers the trampoline loaded, and the opmask registers if it loaded
+    /// them and `mask` asks.
     pub fn diff(t: &Tramp, got: &[u8], want: &[u8], mask: u8) -> Vec<String> {
         const NAMES: [&str; 16] = [
             "rax", "rcx", "rdx", "rbx", "rsp", "rbp", "rsi", "rdi", "r8", "r9", "r10", "r11",
@@ -420,10 +437,11 @@ mod arch {
                 ));
             }
         }
-        let (g, w) = (got[FLAGS] & mask, want[FLAGS] & mask);
+        let flags = mask & 0xF;
+        let (g, w) = (got[FLAGS] & flags, want[FLAGS] & flags);
         if g != w {
             d.push(format!(
-                "flags (CF ZF SF OF, defined {mask:04b}): {g:04b} (model {w:04b})"
+                "flags (CF ZF SF OF, defined {flags:04b}): {g:04b} (model {w:04b})"
             ));
         }
         if got[MXCSR..MXCSR + 4] != want[MXCSR..MXCSR + 4] {
@@ -442,6 +460,18 @@ mod arch {
                     super::hex(&rev(&got[o..o + t.width])),
                     super::hex(&rev(&want[o..o + t.width]))
                 ));
+            }
+        }
+        if t.kregs && mask & KMASK != 0 {
+            for i in 0..8 {
+                let o = KREG + 8 * i;
+                if got[o..o + 8] != want[o..o + 8] {
+                    d.push(format!(
+                        "k{i}: {} (model {})",
+                        super::hex(&rev(&got[o..o + 8])),
+                        super::hex(&rev(&want[o..o + 8]))
+                    ));
+                }
             }
         }
         d

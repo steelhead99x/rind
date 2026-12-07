@@ -10,22 +10,19 @@ default:
 
 # check and ci cover only the crates the branch changed plus everything
 # depending on them, and `--all` the whole workspace; check also narrows rind's
-# tests to the primitives it changed (admin/test-scope). BASE defaults to the
-# PR base, then a main upstream, then origin/main.
+# tests to the primitives it changed (admin/test-scope), leaving out rind's
+# dependents for such a change. BASE defaults to the PR base, then a main
+# upstream, then origin/main.
 
 # Format, lint, and test what the branch changed since BASE, plus its dependents, and run the quick repository lints.
 check $BASE="":
     sh/dispatch.sh check "$BASE"
 
-# Run CI's gate over the branch diff against BASE; missing tools fail.
+# Run the pre-PR gate over the branch diff against BASE; missing tools fail.
 ci $BASE="":
     CI_STRICT=1 sh/dispatch.sh ci "$BASE"
 
-# Run CI's gate over every crate.
-gate:
-    just ci --all
-
-# Report what CI selects before installing the dev shell or build caches.
+# Report the modules CI selects, without running them.
 ci-select $BASE="":
     sh/dispatch.sh ci "$BASE" --query
 
@@ -67,14 +64,9 @@ xtensa:
 miri TARGET="x86_64-unknown-linux-gnu":
     nix develop .#miri --command sh/miri.sh {{TARGET}}
 
-# Run openmls's own test suite on rind-openmls, passing ARGS to cargo test.
+# Run openmls's own test suite on rind-openmls, passing ARGS to cargo nextest run.
 openmls *ARGS:
     nix develop --command sh/openmls.sh {{ARGS}}
-
-# Check dependencies against deny.toml's advisories, licenses, and sources, and supply-chain/'s audits.
-audit:
-    cargo deny check
-    cargo vet --locked
 
 # Dispatch every scheduled workflow on the release PR (default: the open one), wait, and record the result on its head.
 release-check *ARGS:

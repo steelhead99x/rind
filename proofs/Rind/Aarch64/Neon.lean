@@ -3,12 +3,13 @@ public import Aeneas
 public import Rind.Vale
 public import Rind.AesInverse
 public import Rind.Lanes
+public import Rind.HashSpec
 @[expose] public section
 set_option linter.style.nameCheck false
 open Aeneas Aeneas.Std Result
 
 /-!
-# aarch64's 128-bit vectors and the NEON intrinsics rind's AES and point select call
+# aarch64's 128-bit vectors and the NEON intrinsics rind's AES, point select, and ChaCha20 call
 
 `core::arch` implements each intrinsic with an LLVM builtin, which Aeneas
 cannot translate, so these model them by hand, each as the Arm Architecture
@@ -40,6 +41,11 @@ open rind.simd rind.vale
 /-- `uint8x16_t`'s `Clone`. -/
 def core.core_arch.arm_shared.neon.uint8x16_t.Insts.CoreCloneClone.clone
     (x : core.core_arch.arm_shared.neon.uint8x16_t) : Result core.core_arch.arm_shared.neon.uint8x16_t :=
+  ok x
+
+/-- `uint64x2_t`'s `Clone`. -/
+def core.core_arch.arm_shared.neon.uint64x2_t.Insts.CoreCloneClone.clone
+    (x : core.core_arch.arm_shared.neon.uint64x2_t) : Result core.core_arch.arm_shared.neon.uint64x2_t :=
   ok x
 
 /-- `vdupq_n_u8`, `DUP`: `a` in each byte lane. -/
@@ -147,6 +153,68 @@ def core.core_arch.arm_shared.neon.generated.vaddq_u32 (a b : core.core_arch.arm
     Result core.core_arch.arm_shared.neon.uint32x4_t :=
   ok (ofLanes32 fun i => lane32 a i + lane32 b i)
 
+/-- Reverse the four bytes in each word of a NEON register. -/
+def rind.simd.rev32 (a : BitVec 128) : BitVec 128 :=
+  ofBytes fun i => byte a (4 * (i / 4) + (3 - i % 4))
+
+/-- `vrev32q_u8`, `REV32`: reverse the four bytes in each word. -/
+def core.core_arch.arm_shared.neon.generated.vrev32q_u8
+    (a : core.core_arch.arm_shared.neon.uint8x16_t) : Result core.core_arch.arm_shared.neon.uint8x16_t :=
+  ok (rev32 a)
+
+namespace rind.aarch64.sha256_instr
+
+open rind.spec rind.spec.sha256
+
+/-- One iteration of Arm's SHA256hash pseudocode, with the message and
+round constant already added together. -/
+def round (s : List (BitVec 32)) (wk : BitVec 32) : List (BitVec 32) :=
+  let t := s[7]! + bigSigma1 s[4]! + ch s[4]! s[5]! s[6]! + wk
+  [t + (bigSigma0 s[0]! + maj s[0]! s[1]! s[2]!), s[0]!, s[1]!, s[2]!,
+    s[3]! + t, s[4]!, s[5]!, s[6]!]
+
+/-- Arm's SHA256hash pseudocode with both halves of its output retained. -/
+def hash (abcd efgh wk : BitVec 128) : List (BitVec 32) :=
+  let s := (List.range 4).map (lane32 abcd) ++ (List.range 4).map (lane32 efgh)
+  ((List.range 4).map (lane32 wk)).foldl round s
+
+/-- The partial sums from the SHA256SU0 pseudocode. -/
+def su0 (a b : BitVec 128) : BitVec 128 :=
+  ofLanes32 fun i => lane32 a i +
+    smallSigma0 (if i = 3 then lane32 b 0 else lane32 a (i + 1))
+
+/-- The SHA256SU1 pseudocode, whose last two outputs use the first two. -/
+def su1 (a b c : BitVec 128) : BitVec 128 :=
+  let w0 := lane32 a 0 + lane32 b 1 + smallSigma1 (lane32 c 2)
+  let w1 := lane32 a 1 + lane32 b 2 + smallSigma1 (lane32 c 3)
+  let w2 := lane32 a 2 + lane32 b 3 + smallSigma1 w0
+  let w3 := lane32 a 3 + lane32 c 0 + smallSigma1 w1
+  w3 ++ w2 ++ w1 ++ w0
+
+end rind.aarch64.sha256_instr
+
+/-- `vsha256hq_u32`, `SHA256H`: return the first half after four rounds. -/
+def core.core_arch.arm_shared.neon.generated.vsha256hq_u32 (a b wk : core.core_arch.arm_shared.neon.uint32x4_t) :
+    Result core.core_arch.arm_shared.neon.uint32x4_t :=
+  ok (ofLanes32 fun i => (rind.aarch64.sha256_instr.hash a b wk)[i]!)
+
+/-- `vsha256h2q_u32`, `SHA256H2`: return the second half, passed as the first operand. -/
+def core.core_arch.arm_shared.neon.generated.vsha256h2q_u32 (b a wk : core.core_arch.arm_shared.neon.uint32x4_t) :
+    Result core.core_arch.arm_shared.neon.uint32x4_t :=
+  ok (ofLanes32 fun i => (rind.aarch64.sha256_instr.hash a b wk)[i + 4]!)
+
+/-- `vsha256su0q_u32`, `SHA256SU0`: add σ0 of the next word to each of four words. -/
+def core.core_arch.arm_shared.neon.generated.vsha256su0q_u32 (a b : core.core_arch.arm_shared.neon.uint32x4_t) :
+    Result core.core_arch.arm_shared.neon.uint32x4_t :=
+  ok (rind.aarch64.sha256_instr.su0 a b)
+
+/-- `vsha256su1q_u32`, `SHA256SU1`: finish SU0's partial sums using the
+words nine and fourteen positions ahead of its inputs. The last two words
+depend on the first two outputs. -/
+def core.core_arch.arm_shared.neon.generated.vsha256su1q_u32 (a b c : core.core_arch.arm_shared.neon.uint32x4_t) :
+    Result core.core_arch.arm_shared.neon.uint32x4_t :=
+  ok (rind.aarch64.sha256_instr.su1 a b c)
+
 /-- `vandq_u32`, `AND`. -/
 def core.core_arch.arm_shared.neon.generated.vandq_u32 (a b : core.core_arch.arm_shared.neon.uint32x4_t) :
     Result core.core_arch.arm_shared.neon.uint32x4_t :=
@@ -236,3 +304,69 @@ the same. -/
 def core.core_arch.arm_shared.neon.generated.vshrq_n_s32 (N : Std.I32)
     (a : core.core_arch.arm_shared.neon.int32x4_t) : Result core.core_arch.arm_shared.neon.int32x4_t :=
   ok (ofLanes32 fun i => (lane32 a i).sshiftRight (min N.bv.toNat 31))
+
+/-! ## The intrinsics rind's NEON ChaCha20 calls -/
+
+/-- `uint16x8_t`: 128 bits, halfword lane 0 lowest. -/
+@[reducible] def core.core_arch.arm_shared.neon.uint16x8_t : Type := BitVec 128
+
+/-- `vorrq_u32`, `ORR`. -/
+def core.core_arch.arm_shared.neon.generated.vorrq_u32 (a b : core.core_arch.arm_shared.neon.uint32x4_t) :
+    Result core.core_arch.arm_shared.neon.uint32x4_t :=
+  ok (a ||| b)
+
+/-- `vshlq_n_u32::<N>`, `SHL`: each word lane shifted left by `N`, of the five
+bits of `N` the instruction reads. -/
+def core.core_arch.arm_shared.neon.generated.vshlq_n_u32 (N : Std.I32)
+    (a : core.core_arch.arm_shared.neon.uint32x4_t) : Result core.core_arch.arm_shared.neon.uint32x4_t :=
+  ok (ofLanes32 fun i => lane32 a i <<< (N.bv.toNat % 32))
+
+/-- `vshrq_n_u32::<N>`, `USHR`: each word lane shifted right by `N`, from 1
+to 32, filling with zeros; `core::arch` returns zero for 32, as the
+instruction does. -/
+def core.core_arch.arm_shared.neon.generated.vshrq_n_u32 (N : Std.I32)
+    (a : core.core_arch.arm_shared.neon.uint32x4_t) : Result core.core_arch.arm_shared.neon.uint32x4_t :=
+  ok (ofLanes32 fun i => lane32 a i >>> N.bv.toNat)
+
+/-- `vrev32q_u16`, `REV32` of halfwords: the two halfwords of each word lane
+swapped. -/
+def core.core_arch.arm_shared.neon.generated.vrev32q_u16 (a : core.core_arch.arm_shared.neon.uint16x8_t) :
+    Result core.core_arch.arm_shared.neon.uint16x8_t :=
+  ok (ofLanes16 fun i => lane16 a (2 * (i / 2) + (1 - i % 2)))
+
+/-- `vzip1q_u32`, `ZIP1`: the low two word lanes of `a` and `b`, interleaved,
+`a`'s lowest. -/
+def core.core_arch.aarch64.neon.generated.vzip1q_u32 (a b : core.core_arch.arm_shared.neon.uint32x4_t) :
+    Result core.core_arch.arm_shared.neon.uint32x4_t :=
+  ok (ofLanes32 fun i => lane32 (if i % 2 = 0 then a else b) (i / 2))
+
+/-- `vzip2q_u32`, `ZIP2`: the high two word lanes of `a` and `b`,
+interleaved, `a`'s lowest. -/
+def core.core_arch.aarch64.neon.generated.vzip2q_u32 (a b : core.core_arch.arm_shared.neon.uint32x4_t) :
+    Result core.core_arch.arm_shared.neon.uint32x4_t :=
+  ok (ofLanes32 fun i => lane32 (if i % 2 = 0 then a else b) (2 + i / 2))
+
+/-- `vzip2q_u64`, `ZIP2`: the high doublewords of `a` then `b`, `a`'s lowest. -/
+def core.core_arch.aarch64.neon.generated.vzip2q_u64 (a b : core.core_arch.arm_shared.neon.uint64x2_t) :
+    Result core.core_arch.arm_shared.neon.uint64x2_t :=
+  ok (lane64 b 1 ++ lane64 a 1)
+
+/-- `vreinterpretq_u16_u32`: the same bits. -/
+def core.core_arch.arm_shared.neon.generated.vreinterpretq_u16_u32
+    (a : core.core_arch.arm_shared.neon.uint32x4_t) : Result core.core_arch.arm_shared.neon.uint16x8_t :=
+  ok a
+
+/-- `vreinterpretq_u32_u16`: the same bits. -/
+def core.core_arch.arm_shared.neon.generated.vreinterpretq_u32_u16
+    (a : core.core_arch.arm_shared.neon.uint16x8_t) : Result core.core_arch.arm_shared.neon.uint32x4_t :=
+  ok a
+
+/-- `vreinterpretq_u64_u32`: the same bits. -/
+def core.core_arch.arm_shared.neon.generated.vreinterpretq_u64_u32
+    (a : core.core_arch.arm_shared.neon.uint32x4_t) : Result core.core_arch.arm_shared.neon.uint64x2_t :=
+  ok a
+
+/-- `vreinterpretq_u32_u64`: the same bits. -/
+def core.core_arch.arm_shared.neon.generated.vreinterpretq_u32_u64
+    (a : core.core_arch.arm_shared.neon.uint64x2_t) : Result core.core_arch.arm_shared.neon.uint32x4_t :=
+  ok a

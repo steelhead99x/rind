@@ -1,9 +1,11 @@
-import Rind.N256Prime
-import Mathlib.Algebra.Order.BigOperators.Group.Finset
-import Mathlib.Data.Int.ModEq
-import Mathlib.Tactic.IntervalCases
-import Mathlib.Tactic.Linarith
-import Mathlib.Tactic.Ring
+module
+public import Rind.N256Prime
+public import Mathlib.Algebra.Order.BigOperators.Group.Finset
+public import Mathlib.Data.Int.ModEq
+public import Mathlib.Tactic.IntervalCases
+public import Mathlib.Tactic.Linarith
+public import Mathlib.Tactic.Ring
+@[expose] public section
 
 /-!
 # The arithmetic of x86_64's P-256 Booth driver

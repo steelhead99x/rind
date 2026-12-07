@@ -1,5 +1,9 @@
-import Rind.X86_64.RsaBytes
-import Rind.X86_64.VgRsa
+module
+public import Rind.X86_64.RsaBytes
+-- BEGIN x86_64
+public import Rind.X86_64.VgRsa
+-- END x86_64
+@[expose] public section
 open Aeneas Aeneas.Std Result rind.spec rind.spec.rsa
 
 /-!
@@ -7,13 +11,21 @@ open Aeneas Aeneas.Std Result rind.spec rind.spec.rsa
 
 On a CPU whose AVX-512 IFMA check passes, `RsaPublicKey::public_op` runs
 pyca/verified-garbage's public operation for 2048-, 3072-, and 4096-bit
-moduli with `e = 65537`, through `public_op_ifma`, which `VgRsa.lean`'s
-axiom states. This proves `public_op_ifma`'s glue: the key's precomputed
-words, the exponent's and the input's bytes, and the result's words.
+moduli with `e = 65537`, through `public_ifma`, which `VgRsa.lean`'s axiom
+states, and `public_op_bytes` runs it on the signature's bytes directly.
+This proves their glue: the key's block of precomputed words, the
+exponent's bytes, and the input's and the result's bytes or words.
+
+The `-- portable:` lines and the sections marked as this target's alone are
+kept for the portable backend's copy, which `admin/prove` no longer writes
+while that proof is parked (quest/m4/verified/rsa-verify-portable-four-product.md):
+its `public_op` has no IFMA path, and its `public_op_spec` takes no
+`IfmaCheckReturns`.
 -/
 
 namespace rind.x86_64
 
+-- BEGIN x86_64
 /-! ## `VG.Spec.Rsa`'s encodings, as rind's -/
 
 theorem vg_os2ip_map_bv (l : List U8) : VG.Spec.Rsa.os2ip (l.map (·.bv)) = beNat l :=
@@ -82,6 +94,7 @@ theorem vg_toWords_wordsNat (l : List U64) : VG.Spec.Rsa.toWords (wordsNat l) l.
       rw [show 64 * (i + 1) = 64 + 64 * i by ring, pow_add, ← Nat.div_div_eq_div_mul]
       congr 1
       rw [Nat.add_mul_div_left _ _ (by norm_num), Nat.div_eq_of_lt (by simpa using a.hBounds), Nat.zero_add]
+-- END x86_64
 
 /-! ## `to_bytes_fixed` and `from_secret_bytes` -/
 
@@ -189,6 +202,7 @@ theorem to_bytes_fixed_spec {N : Usize} (self : low.posint.PosInt N) (out : Slic
   exact to_bytes_fixed_loop_spec self out out.len hN _ rfl (by simp) out
     ⟨rfl, rfl, by simp [beNat, leNat, Nat.mod_one]⟩
 
+-- BEGIN x86_64
 /-- Setting word `q` adds its change, at its place. -/
 theorem wordsNat_set (l : List U64) (q : Nat) (v : U64) (hq : q < l.length) :
     wordsNat (l.set q v) + l[q].val * 2 ^ (64 * q) = wordsNat l + v.val * 2 ^ (64 * q) := by
@@ -321,32 +335,17 @@ theorem from_secret_bytes_spec (bytes : Slice U8) (hN : bytes.length ≤ 1024) :
   refine ⟨_, rfl, ?_, hv⟩
   rw [UScalar.ofNatCore_val_eq]
   simp
-
-theorem len_bits_spec (p : RsaInt) (hu : p.used.val ≤ 128) :
-    low.posint.PosInt.len_bits p ⦃ r => r.val = (wordsNat (lowWords p p.used)).size ⦄ := by
-  unfold low.posint.PosInt.len_bits low.posint.PosInt.as_words
-  step*
-  rw [r_post, s_post]
-  simp [lowWords, List.slice, Array.val_to_slice]
+-- END x86_64
 
 /-- The modulus's length in bytes is RFC 8017's `k`. -/
 theorem modulus_len_bytes_spec (key : mid.rsa_pub.RsaPublicKey) (hinv : PubKeyInv key) :
     mid.rsa_pub.RsaPublicKey.modulus_len_bytes key ⦃ r =>
-      r.val = octetLen (wordsNat (lowWords key.n key.n.used)) ⦄ := by
-  obtain ⟨-, hk, -, -, -, -, -, -, hs2, -⟩ := hinv
-  unfold mid.rsa_pub.RsaPublicKey.modulus_len_bytes low.posint.PosInt.len_bytes
-  step with len_bits_spec key.n hk as ⟨b, hb⟩
-  step*
-  rw [r_post, i1_post, core.num.Usize.wrapping_add_val_eq, hb, octetLen]
-  congr 1
-  rw [Nat.mod_eq_of_lt]
-  · rfl
-  rw [← hb] at hs2 ⊢
-  have : (7#usize).val = 7 := rfl
-  have : 2 ^ 32 ≤ UScalar.size UScalarTy.Usize := by
-    simp only [UScalar.size, UScalarTy.numBits]
-    cases System.Platform.numBits_eq <;> simp_all
-  omega
+      r.val = octetLen (wordsNat (lowWords key.nInt key.nInt.used)) ⦄ := by
+  obtain ⟨-, -, -, -, -, -, -, -, -, -, hb⟩ := hinv
+  unfold mid.rsa_pub.RsaPublicKey.modulus_len_bytes
+  step with div_ceil_spec key.bits 8#usize (by decide) as ⟨r, hr⟩
+  rw [hr, hb, octetLen]
+  rfl
 
 /-- `k` bytes hold any number below the modulus. -/
 theorem lt_octetLen (N x : Nat) (hx : x < N) : x < 256 ^ octetLen N := by
@@ -355,213 +354,249 @@ theorem lt_octetLen (N x : Nat) (hx : x < N) : x < 256 ^ octetLen N := by
     _ ≤ 2 ^ (8 * octetLen N) := Nat.pow_le_pow_right (by norm_num) (by unfold octetLen; omega)
     _ = 256 ^ octetLen N := by rw [pow_mul]; norm_num
 
+-- BEGIN x86_64
 /-- `RsaIfma::check`'s CPU check returns, whichever features it finds. -/
 def IfmaCheckReturns : Prop := ∃ t, low.x86_64.cpu.HaveAvx512ForRsa.check = ok t
 
 /-- `RsaIfma::check` returns a token only for the exponent 65537 and a
-2048-, 3072-, or 4096-bit modulus, on a CPU whose check returns. -/
-theorem rsa_ifma_check_spec (key : mid.rsa_pub.RsaPublicKey) (hinv : PubKeyInv key)
-    (hcpu : IfmaCheckReturns) :
-    low.x86_64.rsa_ifma.RsaIfma.check key.n key.e ⦃ o => o.isSome → key.e.val = 65537 ∧
-      (octetLen (wordsNat (lowWords key.n key.n.used)) = 256 ∨
-        octetLen (wordsNat (lowWords key.n key.n.used)) = 384 ∨
-        octetLen (wordsNat (lowWords key.n key.n.used)) = 512) ⦄ := by
+256-, 384-, or 512-byte modulus, on a CPU whose check returns. -/
+theorem rsa_ifma_check_spec (k : Usize) (e : U64) (hcpu : IfmaCheckReturns) :
+    low.x86_64.rsa_ifma.RsaIfma.check k e ⦃ o => o.isSome → e.val = 65537 ∧
+      (k.val = 256 ∨ k.val = 384 ∨ k.val = 512) ⦄ := by
   obtain ⟨t, ht⟩ := hcpu
-  have hlen := modulus_len_bytes_spec key hinv
-  unfold mid.rsa_pub.RsaPublicKey.modulus_len_bytes at hlen
   unfold low.x86_64.rsa_ifma.RsaIfma.check
   split
   · simp
   · rename_i he
-    have he' : key.e.val = 65537 := by simpa using he
-    step with hlen as ⟨i, hi⟩
-    rw [ht]
+    have he' : e.val = 65537 := by simpa using he
     split <;> (cases t <;> simp_all [core.option.Option.Insts.CoreOpsTry_traitTry.branch,
       core.option.Option.Insts.CoreOpsTry_traitFromResidualOptionNever.from_residual])
+
+/-- `public_ifma` writes `x^65537 mod n` to the `k`-byte `out` for a
+`k`-byte `x` below a 2048-, 3072-, or 4096-bit modulus, by
+pyca/verified-garbage's public operation, or refuses an `x` not below it. -/
+theorem public_ifma_spec (key : mid.rsa_pub.RsaPublicKey) (hinv : PubKeyInv key)
+    (ifma : low.x86_64.rsa_ifma.RsaIfma)
+    (hk : octetLen (wordsNat (lowWords key.nInt key.nInt.used)) = 256 ∨
+      octetLen (wordsNat (lowWords key.nInt key.nInt.used)) = 384 ∨
+      octetLen (wordsNat (lowWords key.nInt key.nInt.used)) = 512)
+    (out x : Slice U8) (hout : out.length = octetLen (wordsNat (lowWords key.nInt key.nInt.used)))
+    (hx : x.length = out.length) :
+    mid.rsa_pub.RsaPublicKey.public_ifma key ifma out x ⦃ r => r.2.length = out.length ∧ match r.1 with
+      | .Ok () => beNat x.val < wordsNat (lowWords key.nInt key.nInt.used) ∧
+          beNat r.2.val = beNat x.val ^ 65537 % wordsNat (lowWords key.nInt key.nInt.used)
+      | .Err _ => wordsNat (lowWords key.nInt key.nInt.used) ≤ beNat x.val ⦄ := by
+  obtain ⟨hk2, hku, hodd, -, hmont, -, -, hs1, hs2, htop, -⟩ := hinv
+  have hwk : key.wU.val ≤ 128 := hku
+  have hwu : key.nInt.used.val = key.wU.val := rfl
+  have hn := lowWords_blockInt key 0 hwk (by omega)
+  have hm := lowWords_blockInt key key.wU.val hwk (by omega)
+  -- The modulus `N` of `w` words and `k` bytes.
+  generalize hN : wordsNat (lowWords key.nInt key.nInt.used) = N at *
+  generalize hK : out.length = K at *
+  have hNw : N < 2 ^ (64 * key.wU.val) := by
+    have := wordsNat_lt' (lowWords key.nInt key.nInt.used); rwa [lowWords_length _ hku, hN] at this
+  have hsz1 := Nat.size_le.mpr hNw
+  have hsz2 := Nat.lt_size.mpr htop
+  have hw : (K + 7) / 8 = key.wU.val := by rw [hout, octetLen]; exact (by omega)
+  have hNk : N < 256 ^ K := by
+    rw [hout]
+    calc N < 2 ^ N.size := Nat.lt_size_self N
+      _ ≤ 2 ^ (8 * octetLen N) := Nat.pow_le_pow_right (by norm_num) (by unfold octetLen; omega)
+      _ = 256 ^ octetLen N := by rw [pow_mul]; norm_num
+  unfold mid.rsa_pub.RsaPublicKey.public_ifma
+  step with key_words_spec key as ⟨w, hw'⟩
+  subst hw'
+  step as ⟨i1, hi1⟩
+  step as ⟨s, s_post, s_post1⟩
+  simp only [lift, bind_ok]
+  -- The block's first `2w` words: `N`'s, then `R² mod N`'s.
+  have hs : s.val = lowWords key.nInt key.nInt.used ++ lowWords key.mInt key.nInt.used := by
+    have hn' : lowWords key.nInt key.nInt.used = key.pre.val.take key.wU.val := by
+      rw [List.drop_zero] at hn; exact hn
+    have hm' : lowWords key.mInt key.nInt.used = (key.pre.val.drop key.wU.val).take key.wU.val := hm
+    rw [s_post, hn', hm', Array.val_to_slice, List.slice, Nat.sub_zero, List.drop_zero, hi1, two_mul,
+      List.take_add]
+  have hsl : s.length = 2 * key.wU.val := by
+    rw [Slice.length, hs, List.length_append, lowWords_length _ hku, lowWords_length _ hku]; omega
+  have he1v : (Array.to_slice mid.rsa_pub.RsaPublicKey.public_ifma.E).val.map (·.bv) = [1#8, 0#8, 1#8] := by
+    simp [mid.rsa_pub.RsaPublicKey.public_ifma.E, Array.val_to_slice]
+  have he1l : (Array.to_slice mid.rsa_pub.RsaPublicKey.public_ifma.E).length = 3 := by
+    have := congrArg List.length he1v; simpa using this
+  have hk8 : VG.Spec.Rsa.lenValid out.length := by
+    unfold VG.Spec.Rsa.lenValid; rcases hk with h | h | h <;> omega
+  have hpre : s.length = VG.Spec.Rsa.precomputedWords out.length := by
+    unfold VG.Spec.Rsa.precomputedWords VG.Spec.Rsa.modulusWords
+    rw [hsl, hK]; omega
+  have hmv : VG.Spec.Rsa.modulusValid N K = true := by
+    simp only [VG.Spec.Rsa.modulusValid, Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq]
+    refine ⟨⟨⟨hodd, Nat.lt_size.mp (by omega)⟩, Nat.size_le.mp hs2⟩, ?_⟩
+    rw [show (256 : Nat) = 2 ^ 8 by rfl, ← pow_mul]
+    exact Nat.lt_size.mp (by rw [hout]; unfold octetLen; omega)
+  have hpc : VG.Spec.Rsa.publicPrecompute (VG.Spec.Rsa.i2osp N K) = some (s.val.map (·.bv)) := by
+    unfold VG.Spec.Rsa.publicPrecompute
+    simp only [vg_os2ip_i2osp N K hNk, vg_i2osp_length, hmv, ↓reduceIte, Option.some.injEq]
+    rw [show VG.Spec.Rsa.modulusWords K = key.wU.val by unfold VG.Spec.Rsa.modulusWords; omega,
+      hs, List.map_append, ← vg_toWords_wordsNat (lowWords key.nInt key.nInt.used),
+      ← vg_toWords_wordsNat (lowWords key.mInt key.nInt.used), lowWords_length _ hku,
+      lowWords_length _ hku, hN, hmont]
+    rfl
+  have hpo : VG.Spec.Rsa.publicOpChecked (VG.Spec.Rsa.i2osp N K)
+      ((Array.to_slice mid.rsa_pub.RsaPublicKey.public_ifma.E).val.map (·.bv)) (x.val.map (·.bv)) =
+      if beNat x.val < N then some (VG.Spec.Rsa.i2osp (beNat x.val ^ 65537 % N) K) else none := by
+    have he65537 : VG.Spec.Rsa.os2ip [1#8, 0#8, 1#8] = 65537 := by decide
+    simp only [VG.Spec.Rsa.publicOpChecked, VG.Spec.Rsa.publicOp, VG.Spec.Rsa.encrypt, he1v, he65537,
+      show VG.Spec.Rsa.exponentValid 65537 = true by decide, ↓reduceIte, vg_os2ip_i2osp N K hNk,
+      vg_i2osp_length, hmv, vg_os2ip_map_bv, vg_powMod]
+    split <;> simp
+  step with rsa_ifma_public_spec ifma out s (Array.to_slice mid.rsa_pub.RsaPublicKey.public_ifma.E) x hk8 hpre
+    (by rw [hx, hK]) (by omega) (by rw [he1l]; omega) as ⟨b, out1, hW⟩
+  have hW' := hW (VG.Spec.Rsa.i2osp N K) (by rw [vg_i2osp_length, hK]) hpc
+  rw [hpo, hK] at hW'
+  split at hW'
+  · rename_i hlt
+    obtain ⟨rfl, hout1⟩ := hW'
+    have hl : out1.val.length = K := by
+      have := congrArg List.length hout1; rwa [List.length_map, vg_i2osp_length] at this
+    have hR : beNat x.val ^ 65537 % N < N := Nat.mod_lt _ (by omega)
+    simp only [↓reduceIte, WP.spec_ok]
+    refine ⟨hl, hlt, ?_⟩
+    rw [← vg_os2ip_map_bv, hout1, vg_os2ip_i2osp _ _ (lt_trans hR hNk)]
+  · rename_i hge
+    obtain ⟨rfl, hout1⟩ := hW'
+    have hl : out1.val.length = K := by
+      have := congrArg List.length hout1; rwa [List.length_map, List.length_replicate] at this
+    simp only [Bool.false_eq_true, ↓reduceIte, WP.spec_ok]
+    exact ⟨hl, by omega⟩
 
 /-- `public_op_ifma` raises `c`, below the modulus, to the exponent 65537
 modulo a 2048-, 3072-, or 4096-bit modulus by pyca/verified-garbage's
 public operation. -/
 theorem public_op_ifma_spec (key : mid.rsa_pub.RsaPublicKey) (hinv : PubKeyInv key)
     (ifma : low.x86_64.rsa_ifma.RsaIfma) (he : key.e.val = 65537)
-    (hk : octetLen (wordsNat (lowWords key.n key.n.used)) = 256 ∨
-      octetLen (wordsNat (lowWords key.n key.n.used)) = 384 ∨
-      octetLen (wordsNat (lowWords key.n key.n.used)) = 512)
-    (c : RsaInt) (hc : wordsNat c.words.val < wordsNat (lowWords key.n key.n.used)) :
+    (hk : octetLen (wordsNat (lowWords key.nInt key.nInt.used)) = 256 ∨
+      octetLen (wordsNat (lowWords key.nInt key.nInt.used)) = 384 ∨
+      octetLen (wordsNat (lowWords key.nInt key.nInt.used)) = 512)
+    (c : RsaInt) (hc : wordsNat c.words.val < wordsNat (lowWords key.nInt key.nInt.used)) :
     mid.rsa_pub.RsaPublicKey.public_op_ifma key ifma c ⦃ r => ∃ m, r = .Ok m ∧
-      m.used = key.n.used ∧
-      wordsNat (lowWords m key.n.used) =
-        wordsNat c.words.val ^ key.e.val % wordsNat (lowWords key.n key.n.used) ⦄ := by
+      m.used = key.nInt.used ∧
+      wordsNat (lowWords m key.nInt.used) =
+        wordsNat c.words.val ^ key.e.val % wordsNat (lowWords key.nInt key.nInt.used) ⦄ := by
   have hinv' := hinv
-  obtain ⟨hk2, hku, hodd, -, hmont, -, -, hs1, hs2, htop⟩ := hinv'
-  unfold mid.rsa_pub.RsaPublicKey.public_op_ifma low.posint.PosInt.as_words
-    low.posint.PosInt.as_words_with_len_of
+  obtain ⟨hk2, hku, hodd, -, hmont, -, -, hs1, hs2, htop, -⟩ := hinv'
+  unfold mid.rsa_pub.RsaPublicKey.public_op_ifma
   step with modulus_len_bytes_spec key hinv as ⟨k, hkv⟩
   have hkle : k.val ≤ 512 := by rcases hk with h | h | h <;> omega
-  have heq : key.e = 65537#u64 := by scalar_tac
-  have hlz : core.num.U64.leading_zeros key.e = 47#u32 := by rw [heq]; decide
-  have hbe : key.e.bv.toBEBytes = [0#8, 0#8, 0#8, 0#8, 0#8, 1#8, 0#8, 1#8] := by
-    rw [heq]; simp [BitVec.toBEBytes, BitVec.toLEBytes]
-  rw [hlz]
-  step*
-  case h => simp only [Slice.length] at *; scalar_tac
-  simp only [lift, bind_ok]
-  step*
-  step with to_bytes_fixed_spec c s6 (by scalar_tac) as ⟨s7, hs7l, hs7v⟩
-  -- The modulus `N` of `w` words and `k` bytes.
-  generalize hN : wordsNat (lowWords key.n key.n.used) = N at *
-  have hNw : N < 2 ^ (64 * key.n.used.val) := by
-    have := wordsNat_lt' (lowWords key.n key.n.used); rwa [lowWords_length _ hku, hN] at this
+  generalize hN : wordsNat (lowWords key.nInt key.nInt.used) = N at *
+  have hNw : N < 2 ^ (64 * key.nInt.used.val) := by
+    have := wordsNat_lt' (lowWords key.nInt key.nInt.used); rwa [lowWords_length _ hku, hN] at this
   have hsz1 := Nat.size_le.mpr hNw
   have hsz2 := Nat.lt_size.mpr htop
-  have hw : (k.val + 7) / 8 = key.n.used.val := by rw [hkv, octetLen]; omega
+  have hw : (k.val + 7) / 8 = key.nInt.used.val := by rw [hkv, octetLen]; omega
   have hNk : N < 256 ^ k.val := by
     rw [hkv]
     calc N < 2 ^ N.size := Nat.lt_size_self N
       _ ≤ 2 ^ (8 * octetLen N) := Nat.pow_le_pow_right (by norm_num) (by unfold octetLen; omega)
       _ = 256 ^ octetLen N := by rw [pow_mul]; norm_num
   have hCk : wordsNat c.words.val < 256 ^ k.val := lt_trans hc hNk
-  have he1v : e1.val.map (·.bv) = [1#8, 0#8, 1#8] := by
-    have hi3 : i3.val = 5 := by rw [i3_post]; scalar_tac
-    rw [e1_post, Array.val_to_slice, e_post, hbe, hi3]; rfl
-  have he1l : e1.length = 3 := by
-    have := congrArg List.length he1v; simpa using this
-  step as ⟨s8, index_mut_back3, s8_post, s8_post1, s8_post2⟩
-  step as ⟨s9, s9_post, s9_post1⟩
-  step as ⟨s10, s10_post, s10_post1⟩
-  have hsv : s.val = lowWords key.n key.n.used := by
-    rw [s_post]; simp [lowWords, List.slice, Array.val_to_slice]
-  have hs4v : s4.val = lowWords key.montifier key.n.used := by
-    rw [s4_post]; simp [lowWords, List.slice, Array.val_to_slice]
-  have hsl : (Slice.len s).val = key.n.used.val := by rw [Slice.len_val]; exact s_post1
-  have hs9 : s9.val = lowWords key.n key.n.used ++ lowWords key.montifier key.n.used := by
-    have hsl' : s.val.length = key.n.used.val := s_post1
-    have hs4l : s4.val.length = key.n.used.val := s4_post1
-    have hr : (Array.repeat 256#usize 0#u64).val.length = 256 := by
-      rw [Array.repeat_val, List.length_replicate]; rfl
-    have h1 := take_setSlice! (Array.repeat 256#usize 0#u64).val s.val 0 (by omega)
-    rw [List.take_zero, List.nil_append, zero_add, hsl'] at h1
-    have hl0 : ((Array.repeat 256#usize 0#u64).val.setSlice! 0 s.val).length = 256 := by
-      rw [List.length_setSlice!, hr]
-    have h2 := take_setSlice! ((Array.repeat 256#usize 0#u64).val.setSlice! 0 s.val) s4.val key.n.used.val
-      (by omega)
-    rw [hs4l, h1] at h2
-    rw [s9_post, Array.val_to_slice, s3_post2, s1_post2, s5_post, s2_post, i_post, hsl, List.slice,
-      Nat.sub_zero, List.drop_zero, two_mul, h2, hsv, hs4v]
-  have hs7l' : s7.val.length = k.val := by rw [← s6_post1]; exact hs7l
-  have hs10 : s10.val = s7.val := by
-    have hr : (Array.repeat 1024#usize 0#u8).val.length = 1024 := by
-      rw [Array.repeat_val, List.length_replicate]; rfl
-    have := take_setSlice! (Array.repeat 1024#usize 0#u8).val s7.val 0 (by omega)
+  have hr : (Array.repeat 1024#usize 0#u8).val.length = 1024 := by
+    rw [Array.repeat_val, List.length_replicate]; rfl
+  step as ⟨s, back, s_post, s_post1, s_post2⟩
+  step with to_bytes_fixed_spec c s (by rw [s_post1]; simp; omega) as ⟨s1, hs1l, hs1v⟩
+  step as ⟨s2, back1, s2_post, s2_post1, s2_post2⟩
+  step as ⟨s3, s3_post, s3_post1⟩
+  have hs1l' : s1.val.length = k.val := by rw [← s_post1]; exact hs1l
+  have hs3 : s3.val = s1.val := by
+    have := take_setSlice! (Array.repeat 1024#usize 0#u8).val s1.val 0 (by omega)
     rw [List.take_zero, List.nil_append, zero_add] at this
-    rw [s10_post, Array.val_to_slice, s6_post2, List.slice, Nat.sub_zero, List.drop_zero, ← hs7l', this]
-  have hC : beNat s10.val = wordsNat c.words.val := by
-    rw [hs10, hs7v, s6_post1, Nat.mod_eq_of_lt hCk]
-  -- pyca/verified-garbage's precondition, and its result.
-  have hk256 : 256 ≤ k.val := by rcases hk with h | h | h <;> omega
-  have hk8 : VG.Spec.Rsa.lenValid s8.length := by
-    unfold VG.Spec.Rsa.lenValid; rw [s8_post1]; omega
-  have hpre9 : s9.length = VG.Spec.Rsa.precomputedWords s8.length := by
-    unfold VG.Spec.Rsa.precomputedWords VG.Spec.Rsa.modulusWords
-    rw [s9_post1, s8_post1, i_post, hsl]; omega
-  have hmv : VG.Spec.Rsa.modulusValid N k.val = true := by
-    simp only [VG.Spec.Rsa.modulusValid, Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq]
-    refine ⟨⟨⟨hodd, Nat.lt_size.mp (by omega)⟩, Nat.size_le.mp hs2⟩, ?_⟩
-    rw [show (256 : Nat) = 2 ^ 8 by rfl, ← pow_mul]
-    exact Nat.lt_size.mp (by rw [hkv]; unfold octetLen; omega)
-  have hpc : VG.Spec.Rsa.publicPrecompute (VG.Spec.Rsa.i2osp N k.val) = some (s9.val.map (·.bv)) := by
-    unfold VG.Spec.Rsa.publicPrecompute
-    simp only [vg_os2ip_i2osp N k.val hNk, vg_i2osp_length, hmv, ↓reduceIte, Option.some.injEq]
-    rw [show VG.Spec.Rsa.modulusWords k.val = key.n.used.val by unfold VG.Spec.Rsa.modulusWords; omega,
-      hs9, List.map_append, ← vg_toWords_wordsNat (lowWords key.n key.n.used),
-      ← vg_toWords_wordsNat (lowWords key.montifier key.n.used), lowWords_length _ hku,
-      lowWords_length _ hku, hN, hmont]
-  have hpo : VG.Spec.Rsa.publicOpChecked (VG.Spec.Rsa.i2osp N k.val) (e1.val.map (·.bv))
-      (s10.val.map (·.bv)) =
-      some (VG.Spec.Rsa.i2osp (wordsNat c.words.val ^ 65537 % N) k.val) := by
-    have he65537 : VG.Spec.Rsa.os2ip [1#8, 0#8, 1#8] = 65537 := by decide
-    simp only [VG.Spec.Rsa.publicOpChecked, VG.Spec.Rsa.publicOp, VG.Spec.Rsa.encrypt, he1v, he65537,
-      show VG.Spec.Rsa.exponentValid 65537 = true by decide, ↓reduceIte, vg_os2ip_i2osp N k.val hNk,
-      vg_i2osp_length, hmv, vg_os2ip_map_bv, hC, hc, Option.map_some, vg_powMod]
-  step with rsa_ifma_public_spec ifma s8 s9 e1 s10 hk8 hpre9 (by rw [s10_post1, s8_post1])
-    (by omega) (by rw [he1l, s8_post1]; omega) as ⟨b, s11, hW⟩
-  have hW' := hW (VG.Spec.Rsa.i2osp N k.val) (by rw [vg_i2osp_length, s8_post1]) hpc
-  rw [hpo] at hW'
-  obtain ⟨rfl, hs11⟩ := hW'
-  simp only [↓reduceIte]
-  have hs11l : s11.val.length = k.val := by
-    have := congrArg List.length hs11; rwa [List.length_map, vg_i2osp_length] at this
-  have hR : wordsNat c.words.val ^ 65537 % N < N := Nat.mod_lt _ (by omega)
-  step as ⟨s12, s12_post, s12_post1⟩
-  have hs12 : s12.val = s11.val := by
-    have hr : (Array.repeat 1024#usize 0#u8).val.length = 1024 := by
-      rw [Array.repeat_val, List.length_replicate]; rfl
-    have := take_setSlice! (Array.repeat 1024#usize 0#u8).val s11.val 0 (by omega)
-    rw [List.take_zero, List.nil_append, zero_add] at this
-    rw [s12_post, Array.val_to_slice, s8_post2, List.slice, Nat.sub_zero, List.drop_zero, ← hs11l, this]
-  have hs12v : beNat s12.val = wordsNat c.words.val ^ 65537 % N := by
-    rw [hs12, ← vg_os2ip_map_bv, hs11, vg_os2ip_i2osp _ _ (lt_trans hR hNk)]
-  apply WP.spec_mono (from_secret_bytes_spec s12 (by rw [s12_post1]; omega))
-  rintro r ⟨m, rfl, hmu, hmv'⟩
-  refine ⟨m, rfl, ?_, ?_⟩
-  · rw [UScalar.eq_equiv, hmu, s12_post1, hw]
-  · rw [lowWords, wordsNat_take_mod, hmv', hs12v, he, Nat.mod_eq_of_lt (lt_trans hR hNw)]
+    rw [s3_post, Array.val_to_slice, s_post2, List.slice, Nat.sub_zero, List.drop_zero, ← hs1l', this]
+  have hC : beNat s3.val = wordsNat c.words.val := by
+    rw [hs3, hs1v, s_post1, Nat.mod_eq_of_lt hCk]
+  step with public_ifma_spec key hinv ifma (by rw [hN]; exact hk) s2 s3 (by rw [s2_post1, hN, hkv])
+    (by rw [s3_post1, s2_post1]) as ⟨r, s4, hs4l, hr4⟩
+  rw [hN, hC] at hr4
+  split at hr4
+  · obtain ⟨-, hs4v⟩ := hr4
+    simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
+    have hs4l' : s4.val.length = k.val := by rw [← s2_post1]; exact hs4l
+    have hR : wordsNat c.words.val ^ 65537 % N < N := Nat.mod_lt _ (by omega)
+    step as ⟨s5, s5_post, s5_post1⟩
+    have hs5 : s5.val = s4.val := by
+      have := take_setSlice! (Array.repeat 1024#usize 0#u8).val s4.val 0 (by omega)
+      rw [List.take_zero, List.nil_append, zero_add] at this
+      rw [s5_post, Array.val_to_slice, s2_post2, List.slice, Nat.sub_zero, List.drop_zero, ← hs4l', this]
+    apply WP.spec_mono (from_secret_bytes_spec s5 (by rw [s5_post1]; omega))
+    rintro r ⟨m, rfl, hmu, hmv'⟩
+    refine ⟨m, rfl, ?_, ?_⟩
+    · rw [UScalar.eq_equiv, hmu, s5_post1, hw]
+    · rw [lowWords, wordsNat_take_mod, hmv', hs5, hs4v, he, Nat.mod_eq_of_lt (lt_trans hR hNw)]
+  · exfalso; omega
+
+-- END x86_64
 
 /-- RSAVP1: `public_op` raises `c` to the public exponent modulo the
 modulus, or refuses a `c` not below it. -/
 theorem public_op_spec (key : mid.rsa_pub.RsaPublicKey) (hinv : PubKeyInv key)
-    (hP : MontProducts key.n.used.val) (hifma : IfmaCheckReturns) (c : RsaInt) (hcu : c.used.val ≤ 128)
+    (hP : MontProducts key.nInt.used.val) (hifma : IfmaCheckReturns) (c : RsaInt) (hcu : c.used.val ≤ 128)
     (hcz : wordsNat (c.words.val.drop c.used.val) = 0) :
     mid.rsa_pub.RsaPublicKey.public_op key c ⦃ r => match r with
-      | .Ok m => wordsNat (lowWords c c.used) < wordsNat (lowWords key.n key.n.used) ∧
-          m.used = key.n.used ∧
-          wordsNat (lowWords m key.n.used) =
-            wordsNat (lowWords c c.used) ^ key.e.val % wordsNat (lowWords key.n key.n.used)
-      | .Err _ => wordsNat (lowWords key.n key.n.used) ≤ wordsNat (lowWords c c.used) ⦄ := by
+      | .Ok m => wordsNat (lowWords c c.used) < wordsNat (lowWords key.nInt key.nInt.used) ∧
+          m.used = key.nInt.used ∧
+          wordsNat (lowWords m key.nInt.used) =
+            wordsNat (lowWords c c.used) ^ key.e.val % wordsNat (lowWords key.nInt key.nInt.used)
+      | .Err _ => wordsNat (lowWords key.nInt key.nInt.used) ≤ wordsNat (lowWords c c.used) ⦄ := by
   have hinv' := hinv
   obtain ⟨hk2, hk, hodd, hn0, hmont, he, he3, _⟩ := hinv'
   unfold mid.rsa_pub.RsaPublicKey.public_op
-  step with less_than_spec c key.n hcu hk as ⟨b, hb⟩
+  step with key_modulus_spec key hk as ⟨n, hn⟩
+  subst hn
+  step with less_than_spec c key.nInt hcu hk as ⟨b, hb⟩
   unfold low.ct.into_public
   simp only [bind_ok]
   split
   · rename_i hlt
     rw [hb] at hlt
-    have hlt : wordsNat (lowWords c c.used) < wordsNat (lowWords key.n key.n.used) := by simpa using hlt
-    have hNR : wordsNat (lowWords key.n key.n.used) < 2 ^ (64 * key.n.used.val) := by
-      have := wordsNat_lt' (lowWords key.n key.n.used); rwa [lowWords_length _ hk] at this
-    have hR : Nat.Coprime (2 ^ (64 * key.n.used.val)) (wordsNat (lowWords key.n key.n.used)) :=
+    have hlt : wordsNat (lowWords c c.used) < wordsNat (lowWords key.nInt key.nInt.used) := by simpa using hlt
+    have hNR : wordsNat (lowWords key.nInt key.nInt.used) < 2 ^ (64 * key.nInt.used.val) := by
+      have := wordsNat_lt' (lowWords key.nInt key.nInt.used); rwa [lowWords_length _ hk] at this
+    have hR : Nat.Coprime (2 ^ (64 * key.nInt.used.val)) (wordsNat (lowWords key.nInt key.nInt.used)) :=
       coprime_two_pow_odd hodd _
     -- `expand` keeps `c`'s value, which its words above `used` hold none of.
     unfold low.posint.PosInt.expand
     simp only [bind_ok]
     have hcw : wordsNat c.words.val = wordsNat (lowWords c c.used) := by
       rw [wordsNat_take_drop c.words.val c.used, hcz, Nat.mul_zero, Nat.add_zero]; rfl
-    have hc1 : wordsNat (lowWords ({ c with used := key.n.used } : RsaInt) key.n.used) =
+    have hc1 : wordsNat (lowWords ({ c with used := key.nInt.used } : RsaInt) key.nInt.used) =
         wordsNat (lowWords c c.used) := by
       simp only [lowWords]; rw [wordsNat_take_mod, hcw]
       exact Nat.mod_eq_of_lt (lt_trans hlt hNR)
+    -- BEGIN x86_64
     -- With the exponent 65537 and a 2048-, 3072-, or 4096-bit modulus, on a
     -- CPU with AVX-512 IFMA, pyca/verified-garbage's public operation.
-    step with rsa_ifma_check_spec key hinv hifma as ⟨o, ho⟩
+    step with modulus_len_bytes_spec key hinv as ⟨kb, hkb⟩
+    step with rsa_ifma_check_spec kb key.e hifma as ⟨o, ho⟩
     cases o
     case some ifma =>
       obtain ⟨he', hk'⟩ := ho rfl
+      rw [hkb] at hk'
       apply WP.spec_mono (public_op_ifma_spec key hinv ifma he' hk' _ (by rw [hcw]; exact hlt))
       rintro r ⟨m, rfl, hmu, hmv⟩
       exact ⟨hlt, hmu, by rw [hmv, hcw]⟩
+    -- END x86_64
+    step with key_montifier_spec key hk as ⟨pi, hpi⟩
+    subst hpi
     -- Otherwise, square-and-multiply.
     -- `to_montgomery` takes `c` to `c·R`.
     unfold low.posint.PosInt.to_montgomery low.posint.PosInt.mont_mul low.posint.PosInt.zero
-    step with mont_neg_inverse_spec key.n (by omega) hk hodd as ⟨n0', hn0'⟩
-    have hmlt : wordsNat (lowWords key.montifier key.n.used) < wordsNat (lowWords key.n key.n.used) := by
+    step with mont_neg_inverse_spec key.nInt (by omega) hk hodd as ⟨n0', hn0'⟩
+    have hmlt : wordsNat (lowWords key.mInt key.nInt.used) < wordsNat (lowWords key.nInt key.nInt.used) := by
       rw [hmont]; exact Nat.mod_lt _ (by omega)
-    step with mont_mul_into_spec _ key.montifier _ key.n n0' hP hk
-      (mont_args_of _ _ key.n n0' hk hk2 (by omega) hodd hn0' (by rw [hc1]; exact hlt) hmlt) as ⟨cm, hcmu, hcmr, _⟩
+    step with mont_mul_into_spec _ key.mInt _ key.nInt n0' hP hk
+      (mont_args_of _ _ key.nInt n0' hk hk2 (by omega) hodd hn0' (by rw [hc1]; exact hlt) hmlt) as ⟨cm, hcmu, hcmr, _⟩
     obtain ⟨hcmN, hcmv⟩ := mont_result_of hcmr
     rw [lowWords_length _ hk, hc1, hmont] at hcmv
-    have hcmC : wordsNat (lowWords cm key.n.used) ≡
-        wordsNat (lowWords c c.used) * 2 ^ (64 * key.n.used.val) [MOD wordsNat (lowWords key.n key.n.used)] := by
+    have hcmC : wordsNat (lowWords cm key.nInt.used) ≡
+        wordsNat (lowWords c c.used) * 2 ^ (64 * key.nInt.used.val) [MOD wordsNat (lowWords key.nInt key.nInt.used)] := by
       apply mont_cancel hR
       refine hcmv.trans ?_
       unfold Nat.ModEq
@@ -575,7 +610,7 @@ theorem public_op_spec (key : mid.rsa_pub.RsaPublicKey) (hinv : PubKeyInv key)
       rw [hL]; exact Nat.le_log2 (by omega) |>.mpr (by omega)
     have hL64 : L.val < 64 := by
       rw [hL]; exact (Nat.log2_lt (by omega)).mpr (by have := key.e.hBounds; simpa using this)
-    step with public_op_loop_spec key.n key.e key.n0 _ a hP hk hk2 hodd hn0 he (by rw [hc1]; exact hlt)
+    step with public_op_loop_spec key.nInt key.e key.n0 _ a hP hk hk2 hodd hn0 he (by rw [hc1]; exact hlt)
       hcmN (by rw [hc1]; exact hcmC) iter (by rw [hiter]; rfl) (by rw [hiter]; exact hL64) a _ true
       (by
         rw [hiter]
@@ -591,5 +626,69 @@ theorem public_op_spec (key : mid.rsa_pub.RsaPublicKey) (hinv : PubKeyInv key)
     rw [hb] at hge
     simp only [WP.spec_ok]
     simpa using hge
+
+/-- RSAVP1 on bytes: `public_op_bytes` writes `x^e mod n` to the `k`-byte
+`out` for a `k`-byte `x` below the modulus, or refuses an `x` not below
+it. -/
+theorem public_op_bytes_spec (key : mid.rsa_pub.RsaPublicKey) (hinv : PubKeyInv key)
+    (hP : MontProducts key.nInt.used.val) (hifma : IfmaCheckReturns) (x out : Slice U8)
+    (hout : out.length = octetLen (wordsNat (lowWords key.nInt key.nInt.used))) (hx : x.length = out.length) :
+    mid.rsa_pub.RsaPublicKey.public_op_bytes key x out ⦃ r => r.2.length = out.length ∧ match r.1 with
+      | .Ok () => beNat x.val < wordsNat (lowWords key.nInt key.nInt.used) ∧
+          beNat r.2.val = beNat x.val ^ key.e.val % wordsNat (lowWords key.nInt key.nInt.used)
+      | .Err _ => wordsNat (lowWords key.nInt key.nInt.used) ≤ beNat x.val ⦄ := by
+  have hinv' := hinv
+  obtain ⟨hk2, hk, hodd, -, -, -, -, hs1, hs2, htop, -⟩ := hinv'
+  unfold mid.rsa_pub.RsaPublicKey.public_op_bytes
+  step with modulus_len_bytes_spec key hinv as ⟨k, hkv⟩
+  have hxk : x.len = k := by rw [UScalar.eq_equiv, Slice.len_val, hx, hout, hkv]
+  have hok : out.len = k := by rw [UScalar.eq_equiv, Slice.len_val, hout, hkv]
+  simp only [hxk, hok, bne_self_eq_false, Bool.false_eq_true, ↓reduceIte]
+  generalize hN : wordsNat (lowWords key.nInt key.nInt.used) = N at *
+  have hNw : N < 2 ^ (64 * key.nInt.used.val) := by
+    have := wordsNat_lt' (lowWords key.nInt key.nInt.used); rwa [lowWords_length _ hk, hN] at this
+  have hsz1 := Nat.size_le.mpr hNw
+  have hsz2 := Nat.lt_size.mpr htop
+  have hk1024 : out.length ≤ 1024 := by rw [hout, octetLen]; omega
+  -- BEGIN x86_64
+  -- With the exponent 65537 and a 2048-, 3072-, or 4096-bit modulus, on a
+  -- CPU with AVX-512 IFMA, pyca/verified-garbage's public operation.
+  step with rsa_ifma_check_spec k key.e hifma as ⟨o, ho⟩
+  cases o
+  case some ifma =>
+    obtain ⟨he', hk'⟩ := ho rfl
+    rw [hkv, ← hN] at hk'
+    apply WP.spec_mono (public_ifma_spec key hinv ifma hk' out x (by rw [hout, hN]) hx)
+    rintro ⟨r, o⟩ ⟨hl, hr⟩
+    rw [hN] at hr
+    rw [he']
+    exact ⟨hl, hr⟩
+  -- END x86_64
+  -- Otherwise, `public_op` on the number `x` encodes.
+  have hxl : x.val.length ≤ 1024 := by have : x.length = x.val.length := rfl; omega
+  step with posint_from_bytes_spec x (beNat_lt_8192 _ hxl) as ⟨r, c, hr, hcu, hcz, hcv, _⟩
+  subst hr
+  simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
+  step with public_op_spec key hinv hP hifma c hcu hcz as ⟨r2, hr2⟩
+  rw [hN, hcv] at hr2
+  cases r2 with
+  | Err e =>
+    simp [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+      core.convert.FromSame.from, hr2]
+  | Ok m =>
+    obtain ⟨hCN, hmu, hmv⟩ := hr2
+    step with to_bytes_fixed_spec m out (by simp; omega) as ⟨o, hol, hov⟩
+    refine ⟨hol, hCN, ?_⟩
+    have hR : beNat x.val ^ key.e.val % N < N := Nat.mod_lt _ (by omega)
+    have hdvd : 256 ^ out.length ∣ 2 ^ (64 * key.nInt.used.val) := by
+      rw [show (256 : Nat) = 2 ^ 8 by rfl, ← pow_mul]
+      exact Nat.pow_dvd_pow 2 (by rw [hout, octetLen]; omega)
+    have hNk : N < 256 ^ out.length := by
+      rw [hout]
+      calc N < 2 ^ N.size := Nat.lt_size_self N
+        _ ≤ 2 ^ (8 * octetLen N) := Nat.pow_le_pow_right (by norm_num) (by unfold octetLen; omega)
+        _ = 256 ^ octetLen N := by rw [pow_mul]; norm_num
+    rw [hov, ← Nat.mod_mod_of_dvd _ hdvd, ← wordsNat_take_mod, ← lowWords, hmv,
+      Nat.mod_eq_of_lt (lt_trans hR hNk)]
 
 end rind.x86_64

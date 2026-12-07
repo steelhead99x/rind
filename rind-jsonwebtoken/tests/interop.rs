@@ -251,3 +251,228 @@ fn key_utils_match_aws_lc() {
         );
     }
 }
+
+/// A DER element: `tag`, a length, and `contents`.
+fn der(tag: u8, contents: &[u8]) -> Vec<u8> {
+    let len = contents.len();
+    let mut out = vec![tag];
+    match len {
+        0..0x80 => out.push(len as u8),
+        0x80..0x100 => out.extend([0x81, len as u8]),
+        _ => out.extend([0x82, (len >> 8) as u8, len as u8]),
+    }
+    out.extend_from_slice(contents);
+    out
+}
+
+fn hex(digits: &str) -> Vec<u8> {
+    (0..digits.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(&digits[i..i + 2], 16).unwrap())
+        .collect()
+}
+
+/// 1.2.840.10045.2.1, `id-ecPublicKey`.
+const ID_EC_PUBLIC_KEY: &[u8] = &[0x06, 0x07, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x02, 0x01];
+/// 1.3.132.1.12, `id-ecDH`.
+const ID_EC_DH: &[u8] = &[0x06, 0x05, 0x2b, 0x81, 0x04, 0x01, 0x0c];
+
+/// A NIST curve's SEC 2 domain parameters, as hex.
+struct Domain {
+    p: &'static str,
+    a: &'static str,
+    b: &'static str,
+    gx: &'static str,
+    gy: &'static str,
+    n: &'static str,
+}
+
+const P256: Domain = Domain {
+    p: "ffffffff00000001000000000000000000000000ffffffffffffffffffffffff",
+    a: "ffffffff00000001000000000000000000000000fffffffffffffffffffffffc",
+    b: "5ac635d8aa3a93e7b3ebbd55769886bc651d06b0cc53b0f63bce3c3e27d2604b",
+    gx: "6b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c296",
+    gy: "4fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5",
+    n: "ffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551",
+};
+
+const P384: Domain = Domain {
+    p: "fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffeffffffff0000000000000000ffffffff",
+    a: "fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffeffffffff0000000000000000fffffffc",
+    b: "b3312fa7e23ee7e4988e056be3f82d19181d9c6efe8141120314088f5013875ac656398d8a2ed19d2a85c8edd3ec2aef",
+    gx: "aa87ca22be8b05378eb1c71ef320ad746e1d3b628ba79b9859f741e082542a385502f25dbf55296c3a545e3872760ab7",
+    gy: "3617de4a96262c6f5d9e98bf9292dc29f8f41dbd289a147ce9da3113b5f0b8c00a60b1ce1d7e819d7a431d7c90ea0e5f",
+    n: "ffffffffffffffffffffffffffffffffffffffffffffffffc7634d81f4372ddf581a0db248b0a77aecec196accc52973",
+};
+
+impl Domain {
+    /// The curve as a `SpecifiedECDomain` (RFC 3279 section 2.3.5), its `a`
+    /// written with `a_zeros` leading zeros and its `b` replaced by `b`'s
+    /// last byte XOR `b_xor`.
+    fn explicit(&self, a_zeros: usize, b_xor: u8) -> Vec<u8> {
+        let integer = |digits: &str| der(0x02, &[&[0][..], &hex(digits)].concat());
+        let prime_field = [0x06, 0x07, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x01, 0x01];
+        let field = der(0x30, &[&prime_field[..], &integer(self.p)].concat());
+        let a = [vec![0; a_zeros], hex(self.a)].concat();
+        let mut b = hex(self.b);
+        *b.last_mut().unwrap() ^= b_xor;
+        let curve = der(0x30, &[der(0x04, &a), der(0x04, &b)].concat());
+        let base = der(0x04, &[vec![4], hex(self.gx), hex(self.gy)].concat());
+        let fields = [
+            der(0x02, &[1]),
+            field,
+            curve,
+            base,
+            integer(self.n),
+            der(0x02, &[1]),
+        ];
+        der(0x30, &fields.concat())
+    }
+}
+
+/// A `SubjectPublicKeyInfo` naming `oid` and `parameters`, its key `point`
+/// after a first byte of `unused` bits.
+fn spki(oid: &[u8], parameters: &[u8], unused: u8, point: &[u8]) -> Vec<u8> {
+    let algorithm = der(0x30, &[oid, parameters].concat());
+    let key = der(0x03, &[&[unused][..], point].concat());
+    der(0x30, &[algorithm, key].concat())
+}
+
+/// Every form of an EC key aws-lc-rs's verifier reads, a point
+/// uncompressed, compressed, or hybrid, bare or in an SPKI with a named or
+/// explicit curve and bytes after it, and malformed neighbours, gets the
+/// same verdict from both providers.
+#[test]
+fn ec_key_forms_match_aws_lc() {
+    for (algorithm, signing, other, domain) in [
+        (
+            Algorithm::ES256,
+            &rind::ecdsa::sign::P256_SHA256_FIXED,
+            &rind::ecdsa::sign::P384_SHA384_FIXED,
+            &P256,
+        ),
+        (
+            Algorithm::ES384,
+            &rind::ecdsa::sign::P384_SHA384_FIXED,
+            &rind::ecdsa::sign::P256_SHA256_FIXED,
+            &P384,
+        ),
+    ] {
+        let pair = rind::ecdsa::KeyPair::generate(signing).unwrap();
+        let signature = pair.sign(MESSAGE).unwrap().as_ref().to_vec();
+        let point = pair.public_key().as_ref();
+        let named = pair.public_key().to_spki();
+        let named = named.as_ref();
+        // rind's P-256 and P-384 SPKIs use short-form lengths; the curve's
+        // OID ends the algorithm identifier.
+        assert!(named[1] < 0x80 && named[3] < 0x80);
+        let curve_oid = &named[4 + ID_EC_PUBLIC_KEY.len()..4 + usize::from(named[3])];
+        let parity = point[point.len() - 1] & 1;
+        let with_prefix = |bytes: &[u8], prefix: u8| [&[prefix][..], &bytes[1..]].concat();
+        let compressed = with_prefix(&point[..point.len().div_ceil(2)], 2 | parity);
+        let hybrid = with_prefix(point, 6 | parity);
+        let mut off_curve = point.to_vec();
+        *off_curve.last_mut().unwrap() ^= 1;
+        let other_curve = rind::ecdsa::KeyPair::generate(other).unwrap();
+        let in_spki = |point: &[u8]| spki(ID_EC_PUBLIC_KEY, curve_oid, 0, point);
+        let explicit = domain.explicit(0, 0);
+        assert_eq!(in_spki(point), named);
+
+        let forms: [(&str, Vec<u8>, bool); 29] = [
+            ("uncompressed", point.to_vec(), true),
+            ("compressed", compressed.clone(), true),
+            ("hybrid", hybrid.clone(), true),
+            (
+                "compressed, other y",
+                with_prefix(&compressed, 5 - compressed[0]),
+                false,
+            ),
+            ("compressed, long", [&compressed[..], &[0]].concat(), false),
+            (
+                "hybrid, wrong parity",
+                with_prefix(point, 7 - parity),
+                false,
+            ),
+            ("hybrid, short", hybrid[..hybrid.len() - 1].to_vec(), false),
+            ("prefix 5", with_prefix(point, 5), false),
+            ("off the curve", off_curve.clone(), false),
+            ("uncompressed, long", [point, &[0]].concat(), false),
+            ("infinity", vec![0], false),
+            ("empty", Vec::new(), false),
+            (
+                "other curve",
+                other_curve.public_key().as_ref().to_vec(),
+                false,
+            ),
+            ("SPKI", in_spki(point), true),
+            ("SPKI, compressed", in_spki(&compressed), true),
+            ("SPKI, hybrid", in_spki(&hybrid), true),
+            (
+                "SPKI, hybrid, wrong parity",
+                in_spki(&with_prefix(point, 7 - parity)),
+                false,
+            ),
+            ("SPKI, off the curve", in_spki(&off_curve), false),
+            (
+                "SPKI, other curve",
+                other_curve.public_key().to_spki().as_ref().to_vec(),
+                false,
+            ),
+            ("SPKI, a byte after it", [named, &[0]].concat(), true),
+            (
+                "SPKI, an element after its key",
+                {
+                    let mut inner = named[2..].to_vec();
+                    inner.extend([5, 0]);
+                    der(0x30, &inner)
+                },
+                false,
+            ),
+            (
+                "SPKI, unused bits",
+                spki(ID_EC_PUBLIC_KEY, curve_oid, 1, point),
+                false,
+            ),
+            ("SPKI, id-ecDH", spki(ID_EC_DH, curve_oid, 0, point), false),
+            (
+                "SPKI, explicit curve",
+                spki(ID_EC_PUBLIC_KEY, &explicit, 0, point),
+                true,
+            ),
+            (
+                "SPKI, explicit curve, compressed",
+                spki(ID_EC_PUBLIC_KEY, &explicit, 0, &compressed),
+                true,
+            ),
+            (
+                "SPKI, explicit curve, a byte after it",
+                [spki(ID_EC_PUBLIC_KEY, &explicit, 0, point), vec![0]].concat(),
+                true,
+            ),
+            (
+                "SPKI, explicit curve, leading zero in a",
+                spki(ID_EC_PUBLIC_KEY, &domain.explicit(1, 0), 0, point),
+                true,
+            ),
+            (
+                "SPKI, explicit curve, wrong b",
+                spki(ID_EC_PUBLIC_KEY, &domain.explicit(0, 1), 0, point),
+                false,
+            ),
+            (
+                "SPKI, explicit curve after the name",
+                spki(ID_EC_PUBLIC_KEY, &[curve_oid, &explicit].concat(), 0, point),
+                false,
+            ),
+        ];
+        for (form, der, expected) in forms {
+            let key = DecodingKey::from_ec_der(&der);
+            let verdict = |provider: &CryptoProvider| {
+                (provider.verifier_factory)(&algorithm, &key)
+                    .is_ok_and(|verifier| verifier.verify(MESSAGE, &signature).is_ok())
+            };
+            assert_eq!(verdict(AWS_LC), expected, "aws-lc-rs: {algorithm:?} {form}");
+            assert_eq!(verdict(rind()), expected, "rind: {algorithm:?} {form}");
+        }
+    }
+}

@@ -28,6 +28,8 @@
 # high}/ belongs to, `cargo nextest list` with that set's arguments selects
 # exactly the tests the map gives it. Build it as `just check` builds rind's
 # tests, under the same profile and wrapper, so the two share their build.
+# It takes no Cargo argument, since one such as `--features` would change the
+# test set the later listings compare with.
 
 import json, pathlib, re, subprocess, sys, tomllib
 

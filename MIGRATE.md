@@ -42,14 +42,37 @@ the old backend's feature in otherwise the same command.
      jsonwebtoken, object_store, or openmls_rust_crypto.
    - **The project calls ring's API.**
    - **The project calls aws-lc-rs's API.**
-   - **A crate that hard-wires ring 0.17**, such as quinn-proto.
+   - **A crate that hard-wires ring 0.17 or aws-lc-rs 1.x**, such as
+     quinn-proto or s2n-quic-crypto.
 
    Look up each crate in [MIGRATING.md]'s "Crates with their own crypto
-   backend". A crate listed as Patch or Unsupported, or one not listed whose
-   source calls ring or aws-lc-rs with no feature or hook to replace it,
-   hard-wires them. A binary replaces ring 0.17 throughout its tree with
-   the ring patch, but not aws-lc-rs or an older ring. Dev-dependencies may
-   keep ring; only what ships must move.
+   backend". A crate listed as Patch, or one not listed whose source calls
+   ring or aws-lc-rs with no feature or hook to replace it, hard-wires them;
+   one listed as Unsupported cannot move. A binary replaces ring 0.17 or
+   aws-lc-rs 1.x throughout its tree with the corresponding patch, provided
+   every caller uses items rind supports. Under renames alone,
+   dev-dependencies may keep either, since only what ships must move; the
+   patch replaces the crate in dev-dependencies too, so they must then build
+   on it as well.
+
+   Where the tree needs the aws-lc-rs patch, print the features it enables,
+   dev-dependencies included:
+
+   ```sh
+   cargo tree --target all -i aws-lc-rs -f '{p} {f}' --depth 0
+   cargo tree --target all -i rustls -f '{p} {f}' --depth 0
+   ```
+
+   The patch cannot serve aws-lc-rs's `fips` feature. When the tree enables
+   rustls's `aws_lc_rs` and `tls12` features together, including through its
+   defaults, the shim needs a released rind-aws-lc-rs that exports `tls_prf`.
+   Version 1.0.3 does not export it. Cargo unifies features enabled anywhere
+   in the tree, including `tls12` from rind-rustls's defaults.
+
+   Apply this check to the planned dependency tree too, including the
+   defaults of crates the migration adds. To keep a TLS 1.3-only build,
+   add rind-rustls with `default-features = false` and enable `std` if the
+   build uses it.
 
 2. Find the release targets: the targets the project's CI, whatever runs it,
    builds for release, including Docker images' platforms, and any
@@ -72,10 +95,12 @@ the old backend's feature in otherwise the same command.
    or image its CI pins. A library with a rind feature keeps its own, since
    only that feature needs rind's: say so in its docs.
 
-Stop here, before changing anything, if a dependency in what ships hard-wires
-aws-lc-rs, a ring older than 0.17, or in a library, which cannot patch for its users, any ring, or the
-project calls an item rind lacks: for ring's API, one [rind-ring's README]
-leaves out, and for aws-lc-rs's, one [rind-aws-lc-rs's README] leaves out.
+Stop before changing anything if a dependency in what ships hard-wires
+ring older than 0.17. For a library, also stop if a dependency in what ships
+hard-wires ring or aws-lc-rs, since a library cannot patch for its users.
+Also stop if MIGRATING.md lists a crate in the tree as Unsupported, if the
+aws-lc-rs patch cannot serve the tree's features, or if the project calls
+an item [rind-ring's README] or [rind-aws-lc-rs's README] leaves out.
 MIGRATING.md on `main` may name items not yet released, which count as
 missing. Check every condition, then report each that holds in the format of
 step 5, without the table, naming the target, dependency path, or item, and
@@ -118,21 +143,34 @@ For each way the survey found:
 - **aws-lc-rs's API.** Rename the dependency the same way, with no code
   changes: `aws-lc-rs = { package = "rind-aws-lc-rs", version = "1" }`, or in
   a library with a rind feature `#[cfg(feature = "<its feature>")] extern crate rind_aws_lc_rs as
-  aws_lc_rs;`. Drop the `fips` feature, which rind-aws-lc-rs refuses.
-- **A crate that hard-wires ring 0.17.** Patch ring in the root `Cargo.toml`
-  of each binary's workspace, then run `cargo update -p ring`, which changes
-  ring alone:
+  aws_lc_rs;`. Keep the `fips` feature if you ask for it: rind-aws-lc-rs
+  accepts it on glibc Linux x86_64 and aarch64 and runs every operation
+  rind-fips approves in its module, and rind-rustls does the same for the TLS
+  1.3 key schedule, record protection, and key exchange (their READMEs'
+  "FIPS").
+- **A crate that hard-wires ring 0.17 or aws-lc-rs 1.x.** Add the matching
+  patch in the root `Cargo.toml` of each binary's workspace, or both if both
+  appear in its tree:
 
   ```toml
   [patch.crates-io]
   ring = { git = "https://github.com/kixel-ai/rind-patch" }
+  aws-lc-rs = { git = "https://github.com/kixel-ai/rind-patch" }
   ```
 
-  This moves every crate in the tree on ring 0.17, the project's own ring
-  calls included, which then need no rename. Move rustls and the crates an
-  adapter serves as above all the same, since their rind routes skip
-  ring's API. A dependency that then fails to build calls an item
-  [rind-ring's README] leaves out: stop, and report it as a rind gap.
+  Run `cargo update -p ring` or `cargo update -p aws-lc-rs` for each patch.
+  This moves compatible requirements throughout the tree, including the
+  project's own calls, which then need no rename. Exact or bounded version
+  requirements can leave the original crate in the graph, and Cargo then
+  only warns that the patch was not used, as it does for a tree enabling
+  aws-lc-rs's `fips`, which the patch lacks. Check Verify's step 1, and
+  where the original remains, report the requirement or feature that keeps
+  it, from `cargo tree -i <crate> -f '{p} {f}'`, and stop.
+  Move rustls and the crates an adapter serves as above all the same, since
+  their rind routes skip the compatibility API. Their `aws_lc_rs` features
+  build on the patch within the feature limits from the survey. A dependency
+  that still fails to build calls an item [rind-ring's README] or
+  [rind-aws-lc-rs's README] leaves out: stop, and report it as a rind gap.
 
 A binary released for `wasm32-unknown-unknown` adds, under
 `[target.'cfg(all(target_arch = "wasm32", target_os = "unknown"))'.dependencies]`,
@@ -148,7 +186,9 @@ Commit as you go, with messages in the project's style.
    the project ships, or a library's rind feature, the three `cargo tree`
    commands from the survey print no dependency path, or only
    dev-dependencies. With the ring patch, `-i ring` instead prints
-   `ring v0.17.999` from rind-patch and no other ring.
+   `ring v0.17.999` from rind-patch and no other ring. With the aws-lc-rs
+   patch, `-i aws-lc-rs` prints only `aws-lc-rs v1.999.0` from rind-patch,
+   and `-i aws-lc-sys` and `-i aws-lc-fips-sys` still find no package.
 2. Build each release target, adding its standard library with
    `rustup target add` where it is missing. Where the host has the target's
    linker, run the release build with `--target`. Otherwise run

@@ -31,7 +31,7 @@ class VerificationAlgorithm:
 
 @final
 class PublicKey:
-    """An RSA public key of 1024 to 8192 bits, bound to no algorithm, whose `bytes` are its PKCS#1 `RSAPublicKey`."""
+    """An RSA public key with a modulus of 1017 to 8192 bits, bound to no algorithm, whose `bytes` are its PKCS#1 `RSAPublicKey`."""
 
     def __new__(cls, der: Buffer) -> PublicKey:
         """Parses a PKCS#1 `RSAPublicKey`."""
@@ -42,7 +42,7 @@ class PublicKey:
     def from_components(n: Buffer, e: Buffer) -> PublicKey:
         """Loads a key from its big-endian modulus `n` and exponent `e`, as a JWK carries them."""
     def verify(self, algorithm: VerificationAlgorithm, message: Buffer, signature: Buffer) -> None:
-        """Checks `signature` over `message` with `algorithm`; raises `KeyRejected` if the modulus is below the algorithm's floor, before reading the signature, and `BadSignature` if it does not verify."""
+        """Checks `signature` over `message` with `algorithm`; raises `KeyRejected` if the modulus is below the algorithm's floor, which it checks before verifying, and `BadSignature` if it does not verify."""
     def modulus_len(self) -> int:
         """The modulus's length in bytes."""
     def to_spki(self) -> bytes:

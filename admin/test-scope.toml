@@ -16,15 +16,16 @@
 # to each, as Wycheproof's ECDSA vectors do to every curve, and so does one
 # running a family's primitive inside another's protocol, as HPKE's do to its
 # KEMs', KDFs', and AEADs' families. A hash a scheme fixes internally, such as
-# Ed25519's SHA-512, does not make its tests the hash's, unless only such
-# schemes reach its code, as only ML-KEM and ML-DSA run SHAKE four lanes at a
-# time. A `[units]` name, module path and all, is checked against rind's unit
-# tests on every run of them, since renaming a unit test or its module changes
-# no file this map's self-test watches.
+# Ed25519's SHA-512, does not make its tests the hash's. For a hash path with
+# a few direct users, list the path in their families too: ML-KEM, ML-DSA,
+# and SLH-DSA share multi-lane Keccak. A `[units]` name, module path
+# and all, is checked against rind's unit tests on every run of them, since
+# renaming a unit test or its module changes no file this map's self-test
+# watches.
 
 [families]
 aes = ['aes[\w-]*', 'vpaes[\w-]*', 'bsaes[\w-]*', 'ghash[\w-]*', 'gcm\w*', 'compute_iv_stdcall', 'ctr', 'quic']
-chacha = ['x?chacha[\w-]*', 'ChaCha20\w*', 'poly1305[\w-]*', 'poly_hash_ad_internal', 'vg_chacha20\w*', 'vg_poly1305\w*', 'quic']
+chacha = ['x?chacha[\w-]*', 'ChaCha20\w*', 'poly1305[\w-]*', 'poly_hash_ad(_internal)?', 'vg_chacha20\w*', 'vg_poly1305\w*', 'quic']
 hash = [
     'sha1[\w-]*', 'sha256[\w-]*', 'sha512[\w-]*', 'sha2', 'sha(_\w+)?', 'vg_(sha1|sha256|sha384|sha512|hmac|pbkdf2)\w*',
     'md5', 'digest', 'hash', 'hmac', 'hmac_drbg', 'hkdf', 'pbkdf2[\w-]*',
@@ -36,23 +37,47 @@ p521 = ['[\w-]*[pn]521[\w-]*', 'ecdsa', 'curve', 'sec1', 'agreement']
 curve25519 = ['[\w-]*25519[\w-]*', 'ristretto255\w*', 'half_size', 'agreement']
 rsa = [
     'rsa[\w-]*', 'vg_rsa\w*', 'blind_rsa', 'oaep', 'pkcs1', 'posint', 'mont', 'mont_exp', 'x86_64-mont5', 'armv4-mont',
-    'bn_\w+', 'bignum_(kmul|ksqr|emontredc)\w*', 'extract_multiplier\w*',
+    'bn_\w+', 'sqrx?8x_\w+', 'bignum_(kmul|ksqr|emontredc)\w*', 'extract_multiplier\w*', 'word_recip',
 ]
-mlkem = ['mlkem[\w-]*', 'vg_mlkem\w*', 'kem']
-mldsa = ['mldsa[\w-]*', 'ml_dsa']
-slhdsa = ['slhdsa', 'slh_dsa', 'sha256x8']
-argon2 = ['argon2', 'blake2b']
+mlkem = [
+    'mlkem[\w-]*', 'vg_mlkem\w*', 'vg_keccak\w*', 'kem', 'sha3', 'keccak8',
+    'sha3_keccak(8|4|_nof4|2)_f1600\w*',
+]
+mldsa = [
+    'mldsa[\w-]*', 'ml_dsa', 'sha3', 'keccak8',
+    'sha3_keccak(8|4|_nof4|2)_f1600\w*',
+]
+slhdsa = [
+    'slhdsa', 'slh_dsa', 'sha256x8', 'sha3', 'keccak4x', 'keccak8',
+    'sha3_keccak4x_avx2', 'sha3_keccak(8|4|_nof4|2)_f1600\w*',
+]
+argon2 = ['argon2\w*', 'blake2b']
 hpke = ['hpke']
 oprf = ['oprf', 'voprf']
+opaque = ['opaque']
 frost = ['frost']
 spake2plus = ['spake2plus']
 vrf = ['vrf']
 
 [units]
-"high::hpke::tests::every_suite_round_trips" = ["aes", "chacha", "hash", "curve25519", "p256", "p384", "p521"]
+"high::hpke::tests::every_suite_round_trips" = ["aes", "chacha", "hash", "curve25519", "p256", "p384", "p521", "mlkem", "sha3"]
 "high::hpke::tests::rfc9180" = ["aes", "chacha", "hash", "curve25519", "p256", "p384", "p521"]
+"high::hpke::tests::hpke_pq" = ["aes", "chacha", "hash", "mlkem", "curve25519", "sha3"]
 "high::hpke::tests::rfc9180_edge_cases" = ["aes", "hash", "curve25519", "p256"]
+"high::hpke::tests::wycheproof_encap" = ["aes", "hash", "curve25519", "mlkem", "sha3"]
+"high::hpke::tests::wycheproof_decrypt" = ["aes", "chacha", "hash", "curve25519", "mlkem", "sha3"]
+"high::hpke::tests::wycheproof_sequence" = ["aes", "chacha", "hash", "curve25519", "mlkem", "sha3"]
 "high::kem::tests::cctv_unlucky_sample" = ["sha3"]
+"high::kem::tests::xwing_draft_vectors" = ["curve25519", "sha3"]
+"high::kem::tests::hpke_pq_kem_vectors" = ["mlkem", "curve25519", "sha3"]
+"high::kem::tests::xwing_refuses_malformed" = ["curve25519", "sha3"]
+"high::kem::tests::xwing_decapsulates_small_order_shares" = ["curve25519", "sha3"]
+"high::kem::tests::xwing_stays_secret" = ["curve25519", "sha3"]
+"high::kem::tests::xwing_crosscheck::xwing_matches_libcrux_and_rustcrypto" = ["curve25519", "sha3"]
+"high::kem::tests::xwing_crosscheck::xwing_interoperates" = ["curve25519", "sha3"]
+"high::kem::tests::xwing_crosscheck::xwing_matches_on_altered_ciphertexts" = ["curve25519", "sha3"]
+"high::kem::tests::xwing_crosscheck::xwing_matches_on_malformed_keys" = ["curve25519", "sha3"]
+"high::kem::tests::xwing_crosscheck::xwing_non_contributory_shares" = ["curve25519", "sha3"]
 "high::frost::tests::rfc9591_ed25519" = ["curve25519"]
 "high::frost::tests::rfc9591_ristretto255" = ["curve25519"]
 "high::frost::tests::ed25519_signatures_are_ed25519" = ["curve25519"]
@@ -65,6 +90,14 @@ vrf = ['vrf']
 "high::vrf::tests::rfc9381_vectors" = ["curve25519", "p256"]
 "high::vrf::tests::ed25519_signature_on_h_string_reveals_the_scalar" = ["curve25519"]
 "high::spake2plus::tests::rfc9383" = ["p256"]
+"high::spake2plus::tests::rfc9383_points_and_tables" = ["p256"]
+"high::opaque::tests::shipped_suites_stretch_with_rfc9807_argon2id" = ["argon2"]
+"high::opaque::tests::account_presence_stays_secret" = ["oprf", "hash", "curve25519", "p256"]
+"high::opaque::tests::loaded_presence_stays_secret" = ["oprf", "hash", "curve25519", "p256"]
+"high::opaque::tests::load_record_selects_stored_or_fake" = ["oprf", "hash", "curve25519", "p256"]
+"high::opaque::tests::rfc9807_vectors" = ["oprf", "argon2", "hash", "curve25519", "p256"]
+"high::opaque::tests::round_trip" = ["oprf", "argon2", "hash", "curve25519", "p256"]
+"high::opaque::tests::matches_opaque_ke" = ["oprf", "argon2", "hash", "curve25519", "p256"]
 
 [tests.aws_lc]
 aead = ["aes", "chacha"]
@@ -92,7 +125,6 @@ hmac = ["hash", "sha3"]
 "ecdh_scalars::x25519_pkcs8" = ["curve25519"]
 "ecdsa_digest::" = ["p256", "p384", "p521"]
 "ed25519::" = ["curve25519"]
-ed25519_key_generation = ["curve25519"]
 "p256::" = ["p256"]
 "p384::" = ["p384"]
 "p521::" = ["p521"]
@@ -122,7 +154,7 @@ ed25519_key_generation = ["curve25519"]
 "frost::ed25519::" = ["frost", "curve25519"]
 "frost::p256::" = ["frost", "p256"]
 "frost::ristretto255::" = ["frost", "curve25519"]
-"hpke::matches_hpke_rs" = ["hpke", "aes", "chacha", "hash", "curve25519", "p256", "p384"]
+"hpke::matches_hpke_rs" = ["hpke", "aes", "chacha", "hash", "curve25519", "p256", "p384", "mlkem", "sha3"]
 "oprf::p256_matches_voprf" = ["oprf", "p256"]
 "oprf::p384_matches_voprf" = ["oprf", "p384"]
 "oprf::p521_matches_voprf" = ["oprf", "p521"]
@@ -167,10 +199,9 @@ ecdh = ["p256", "p384", "p521", "curve25519"]
 ecdsa = ["p256", "p384", "p521"]
 ed25519 = ["curve25519"]
 frost = ["frost", "curve25519", "p256"]
-hpke = ["hpke", "aes", "chacha", "hash", "curve25519", "p256", "p384", "p521"]
+hpke = ["hpke", "aes", "chacha", "hash", "curve25519", "p256", "p384", "p521", "mlkem", "sha3"]
 ml_dsa = ["mldsa"]
 ml_dsa_expanded = ["mldsa"]
-ml_dsa_expanded_fixtures = ["mldsa"]
 mlkem = ["mlkem"]
 oprf = ["oprf", "curve25519", "p256", "p384", "p521"]
 pbkdf2 = ["hash"]
@@ -219,12 +250,13 @@ ed25519 = ["curve25519"]
 frost = ["frost", "curve25519", "p256"]
 hkdf = ["hash"]
 hmac = ["hash"]
-hpke = ["hpke", "aes", "chacha", "hash", "curve25519", "p256", "p384", "p521"]
+hpke = ["hpke", "aes", "chacha", "hash", "curve25519", "p256", "p384", "p521", "mlkem", "sha3"]
 key_pair = ["p256", "p384", "p521", "curve25519", "rsa", "mldsa", "slhdsa"]
 key_wrap = ["aes"]
 ml_dsa = ["mldsa"]
 mlkem = ["mlkem"]
 oprf = ["oprf", "curve25519", "p256", "p384", "p521"]
+opaque = ["opaque", "oprf", "argon2", "hash", "curve25519", "p256"]
 pbkdf2 = ["hash"]
 rsa = ["rsa"]
 rsa_oaep = ["rsa"]

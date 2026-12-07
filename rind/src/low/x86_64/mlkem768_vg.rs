@@ -75,6 +75,7 @@ enum Width {
 
 impl Width {
     /// The widest the CPU runs, as VG's dispatcher picks.
+    #[expect(clippy::unwrap_used, reason = "all() always holds Some(Base) first")]
     fn best() -> Self {
         let all = Self::all();
         all.into_iter().flatten().last().unwrap()
@@ -88,6 +89,25 @@ impl Width {
             HaveAvx2::check().map(Self::Avx2),
             HaveAvx512ForVgMlKem::check().map(Self::Avx512),
         ]
+    }
+}
+
+/// Identifies the ML-KEM-768 arithmetic and Keccak paths exercised by CCTV.
+#[cfg(test)]
+#[cfg_attr(coverage_nightly, coverage(off))]
+pub(crate) fn cctv_tier() -> &'static str {
+    use super::cpu::HaveAvx512Vl;
+
+    match Width::best() {
+        // All three operations use VG here. Denying SSSE3 can still change
+        // rind's wipe, which the short vector and zeroing tests exercise.
+        Width::Avx512(_) => "avx512",
+        // Rind does keygen and decapsulation with AVX2 arithmetic. Its Keccak
+        // can use AVX-512 F and VL even if VG lacks AVX-512 BW.
+        Width::Avx2(_) if HaveAvx512Vl::check().is_some() => "avx2-vl",
+        Width::Avx2(_) => "avx2",
+        Width::Avx(_) => "avx",
+        Width::Base => "base",
     }
 }
 
@@ -223,8 +243,8 @@ mod tests {
                 let ek: [u8; 1184] = test.hex("ek").try_into().unwrap();
                 match group.str("function") {
                     "encapsulation" => {
-                        let m: [u8; 32] = test.hex("m").try_into().unwrap();
-                        ct::secret_slice(&m);
+                        let mut m: [u8; 32] = test.hex("m").try_into().unwrap();
+                        ct::secret_slice(&mut m);
                         let mut h = Sha3_256Context::new();
                         h.update(&ek);
                         let h = h.finish();

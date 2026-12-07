@@ -13,27 +13,29 @@
 //! `generic::sha512_rolled`, whose code 32-bit codegen keeps to a few
 //! kilobytes; the ESP32-S3 runs it through `generic::sha512_esp32s3`, whose
 //! `esp32s3-sha512-unrolled` feature swaps in an unrolled body in IRAM. On
-//! ESP-IDF Xtensa, SHA-256 is rind's own unproven compression in
-//! `sha256_iram`, run from internal RAM, at about 0.65-0.74 of HACL*'s time
-//! from flash on a Seeed XIAO ESP32-S3 from 1200 B to 16 KB. Host tests
-//! call that body by name, on its Rust fallbacks.
+//! ESP-IDF Xtensa, SHA-256 is rind's own compression in `sha256_iram`, run
+//! from internal RAM, at about 0.65-0.74 of HACL*'s time from flash on a
+//! Seeed XIAO ESP32-S3 from 1200 B to 16 KB. Host tests call that body by
+//! name, on its Rust fallbacks. `proofs/Rind/Mcu/` proves both the rolled
+//! SHA-512 and the IRAM SHA-256 against FIPS 180-4, with this dispatch; the
+//! opt-in unrolled ESP32-S3 SHA-512 body is not proven.
 
 pub(crate) use crate::low::generic::sha1::sha1_compress_blocks;
 
 // The IRAM body is what ESP-IDF Xtensa ships. Other builds compile it only
 // for the tests below, which call it by name.
-#[cfg(any(all(target_arch = "xtensa", target_os = "espidf"), test))]
+#[cfg(any(rind_sha256_iram, test))]
 #[path = "sha256_iram.rs"]
 mod iram;
 
 /// Compresses whole 64-byte `blocks` into `state`.
 pub(crate) fn sha256_compress_blocks(state: &mut [u32; 8], blocks: &[u8]) {
-    #[cfg(all(target_arch = "xtensa", target_os = "espidf"))]
+    #[cfg(rind_sha256_iram)]
     {
         assert!(blocks.len().is_multiple_of(64));
         iram::sha256_update_nblocks(state, blocks);
     }
-    #[cfg(not(all(target_arch = "xtensa", target_os = "espidf")))]
+    #[cfg(not(rind_sha256_iram))]
     crate::low::generic::sha256::sha256_compress_blocks(state, blocks);
 }
 
@@ -154,8 +156,8 @@ mod tests {
             ),
         ];
         for (message, hex_digest) in cases {
-            let secret = message.to_vec();
-            ct::secret_slice(&secret);
+            let mut secret = message.to_vec();
+            ct::secret_slice(&mut secret);
             let got = ct::into_public(iram_digest(&secret));
             let expected = hex::decode(hex_digest).unwrap();
             assert_eq!(got.as_slice(), expected.as_slice(), "{}", secret.len());
@@ -175,13 +177,13 @@ mod tests {
             if case < 2 {
                 state.fill(if case == 0 { 0 } else { u32::MAX });
             }
-            let blocks: [u8; 64 * 17] = core::array::from_fn(|i| match case {
+            let mut blocks: [u8; 64 * 17] = core::array::from_fn(|i| match case {
                 0 => 0,
                 1 => 0xff,
                 _ => (i as u32).wrapping_mul(197).wrapping_add(case) as u8,
             });
-            ct::secret_slice(&state);
-            ct::secret_slice(&blocks);
+            ct::secret_slice(&mut state);
+            ct::secret_slice(&mut blocks);
             for count in [0, 1, 2, 3, 8, 17] {
                 let input = &blocks[..count * 64];
                 let mut got = state;
@@ -219,8 +221,8 @@ mod tests {
         // IRAM body, with a secret message. Off Xtensa the production
         // finish runs `generic::sha256`, so this calls the IRAM driver by
         // name.
-        let message: [u8; 1200] = core::array::from_fn(|i| i.wrapping_mul(197) as u8);
-        ct::secret_slice(&message);
+        let mut message: [u8; 1200] = core::array::from_fn(|i| i.wrapping_mul(197) as u8);
+        ct::secret_slice(&mut message);
         for len in [
             0, 1, 31, 32, 55, 56, 63, 64, 65, 119, 120, 127, 128, 129, 1200,
         ] {

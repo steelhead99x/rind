@@ -14,7 +14,7 @@ use zeroize::Zeroizing;
 
 use crate::ffi::{
     Callback, INTEGER, OCTET_STRING, Param, SELECT_KEYPAIR, SELECT_PRIVATE_KEY, SELECT_PUBLIC_KEY,
-    UNMODIFIED, UTF8_STRING,
+    UTF8_STRING,
 };
 use crate::params::{Params, ParamsMut};
 use crate::provider::{Failure, Provider, Reason};
@@ -41,6 +41,9 @@ pub(crate) trait Scheme: Sized + 'static {
     const BITS: c_int;
     /// What `security-bits` reports.
     const SECURITY_BITS: c_int;
+    /// What `security-category` reports: FIPS 203's or FIPS 204's NIST
+    /// security category.
+    const SECURITY_CATEGORY: c_int;
     /// What `max-size` reports: the longest output an operation gives.
     const MAX_SIZE: c_int;
     /// Whether a key takes and gives `encoded-pub-key`, as TLS sets and reads
@@ -358,7 +361,7 @@ fn load<S: Scheme>(selection: c_int, params: Params<'_>) -> Result<Held<S>, Fail
         let Some(param) = params.find(name) else {
             return Ok(None);
         };
-        match param.octets() {
+        match param.key_octets() {
             Some([]) => Ok(None),
             Some(bytes) if bytes.len() == len => Ok(Some(bytes)),
             _ => Err(Failure::invalid(&format!(
@@ -418,24 +421,32 @@ pub(crate) unsafe extern "C" fn export<S: Scheme>(
     if selection & SELECT_KEYPAIR == 0 {
         return 0;
     }
-    // The secrets wipe themselves once the callback has copied them.
     let (seed, expanded) = match (selection & SELECT_PRIVATE_KEY, key.private()) {
         (0, _) | (_, None) => (None, None),
         (_, Some(private)) => (S::seed(private), S::expanded(private)),
     };
-    let octets = |key: &'static CStr, bytes: &[u8]| Param {
-        key: key.as_ptr(),
-        data_type: OCTET_STRING,
-        // The callback only reads it.
-        data: bytes.as_ptr().cast_mut().cast(),
-        data_size: bytes.len(),
-        return_size: UNMODIFIED,
-    };
     let mut params = Vec::with_capacity(4);
-    params.extend(seed.as_ref().map(|seed| octets(c"seed", seed)));
-    params.extend(expanded.as_ref().map(|expanded| octets(c"priv", expanded)));
+    let mut private = [None, None];
+    for ((name, secret), slot) in [(c"seed", seed), (c"priv", expanded)]
+        .into_iter()
+        .zip(&mut private)
+    {
+        if let Some(secret) = secret {
+            let Some(bytes) = data.provider.secure_copy(&secret) else {
+                return 0;
+            };
+            params.push(bytes.param(name, OCTET_STRING));
+            *slot = Some(bytes);
+        }
+    }
     if selection & SELECT_PUBLIC_KEY != 0 {
-        params.push(octets(c"pub", key.public()));
+        let public = key.public();
+        params.push(Param::value(
+            c"pub",
+            OCTET_STRING,
+            public.as_ptr().cast(),
+            public.len(),
+        ));
     }
     if params.is_empty() {
         return 0;
@@ -458,6 +469,7 @@ pub(crate) unsafe extern "C" fn get_params<S: Scheme>(
     let sizes = [
         (c"bits", S::BITS),
         (c"security-bits", S::SECURITY_BITS),
+        (c"security-category", S::SECURITY_CATEGORY),
         (c"max-size", S::MAX_SIZE),
     ];
     for (name, value) in sizes {
@@ -506,9 +518,10 @@ pub(crate) unsafe extern "C" fn get_params<S: Scheme>(
     1
 }
 
-static GETTABLE_ENCODED: [Param; 8] = [
+static GETTABLE_ENCODED: [Param; 9] = [
     Param::describe(Some(c"bits"), INTEGER, size_of::<c_int>()),
     Param::describe(Some(c"security-bits"), INTEGER, size_of::<c_int>()),
+    Param::describe(Some(c"security-category"), INTEGER, size_of::<c_int>()),
     Param::describe(Some(c"max-size"), INTEGER, size_of::<c_int>()),
     Param::describe(Some(c"seed"), OCTET_STRING, 0),
     Param::describe(Some(c"priv"), OCTET_STRING, 0),
@@ -517,9 +530,10 @@ static GETTABLE_ENCODED: [Param; 8] = [
     Param::END,
 ];
 
-static GETTABLE_DIGEST: [Param; 8] = [
+static GETTABLE_DIGEST: [Param; 9] = [
     Param::describe(Some(c"bits"), INTEGER, size_of::<c_int>()),
     Param::describe(Some(c"security-bits"), INTEGER, size_of::<c_int>()),
+    Param::describe(Some(c"security-category"), INTEGER, size_of::<c_int>()),
     Param::describe(Some(c"max-size"), INTEGER, size_of::<c_int>()),
     Param::describe(Some(c"mandatory-digest"), UTF8_STRING, 0),
     Param::describe(Some(c"seed"), OCTET_STRING, 0),
@@ -554,7 +568,7 @@ pub(crate) unsafe extern "C" fn set_params<S: Scheme>(
         else {
             return Ok(());
         };
-        let public = match param.octets() {
+        let public = match param.key_octets() {
             Some(bytes) if bytes.len() == S::PUBLIC_LEN => bytes,
             _ => {
                 return Err(Failure::invalid(&format!(

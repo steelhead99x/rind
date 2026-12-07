@@ -1,4 +1,6 @@
-import Rind.Aarch64.MlKemCoding
+module
+public import Rind.Aarch64.MlKemCoding
+@[expose] public section
 open Aeneas Aeneas.Std Result rind.spec Spec Spec.MLKEM rind.spec.mlkem
 
 /-!
@@ -23,6 +25,7 @@ namespace rind.aarch64
 namespace MlKemGeneric
 
 open MlKemCoding
+open low.generic.mlkem (MlkemPoly)
 
 /-- An `i16` whose bits, as a number, are below `2^15` holds that number. -/
 theorem i16_val_of_lt (x : I16) (h : x.bv.toNat < 2 ^ 15) : x.val = x.bv.toNat := by
@@ -41,11 +44,11 @@ def Unpacked (B : List U8) (p : ℕ) (v : I16) : Prop :=
     ∀ j < 12, v.val.toNat.testBit j = (B[(12 * p + j) / 8]!).val.testBit ((12 * p + j) % 8)
 
 theorem frombytes_loop_spec (a : Array U8 384#usize)
-    (iter : core.ops.range.Range Usize) (r : Array I16 256#usize) (he : iter.end.val = 128)
+    (iter : core.ops.range.Range Usize) (r : MlkemPoly) (he : iter.end.val = 128)
     (hs : iter.start.val = 0) :
     low.generic.mlkem.mlkem_frombytes_loop iter r a ⦃ r' => ∀ p < 256, Unpacked a.val p (r'.val[p]!) ⦄ := by
   unfold low.generic.mlkem.mlkem_frombytes_loop
-  apply WP.spec_mono (range_loop 128 (fun i (r : Array I16 256#usize) =>
+  apply WP.spec_mono (range_loop 128 (fun i (r : MlkemPoly) =>
     ∀ p < 2 * i, Unpacked a.val p (r.val[p]!)) _ _ iter r he (by omega) (by rw [hs]; intro p hp; omega))
   · intro r' hr'
     exact hr'
@@ -121,7 +124,7 @@ theorem frombytes_loop_spec (a : Array U8 384#usize)
       rw [hst] at hp
       have hidx8 : i8.val = 2 * it.start.val := i8_post
       have hidx14 : i14.val = 2 * it.start.val + 1 := by rw [i14_post, i8_post]
-      rw [a3_post, r1_post, Array.set_val_eq, Array.set_val_eq, hidx8, hidx14]
+      rw [a4_post, a3_post, Array.set_val_eq, Array.set_val_eq, hidx8, hidx14]
       by_cases hp1 : p = 2 * it.start.val + 1
       · subst hp1
         rw [getElem!_set_self _ _ _ (by simp; omega)]
@@ -142,7 +145,7 @@ theorem frombytes_loop_spec (a : Array U8 384#usize)
 /-- `mlkem_frombytes` unpacks each coefficient of FIPS 203's `ByteDecode_12`
 as its raw 12-bit field: in `[0, 4096)`, so congruent to the spec's modulo
 `q` but not yet reduced, which the `mlkem_reduce` after it does. -/
-theorem mlkem_frombytes_spec (r : Array I16 256#usize) (a : Array U8 384#usize) :
+theorem mlkem_frombytes_spec (r : MlkemPoly) (a : Array U8 384#usize) :
     low.generic.mlkem.mlkem_frombytes r a ⦃ r' =>
       Holds 0 4095 256 r'.val (ByteDecode (toVec (32 * 12) a.val a.property) (by omega)) ⦄ := by
   unfold low.generic.mlkem.mlkem_frombytes

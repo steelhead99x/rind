@@ -27,14 +27,14 @@ use crate::low;
 /// API aligns it. They accept any initial contents and may leave secrets in
 /// it, which rind leaves on the stack, as AGENTS.md's wipe rule says.
 #[repr(C, align(64))]
-struct Scratch<const N: usize>(MaybeUninit<[u64; N]>);
+pub(super) struct Scratch<const N: usize>(MaybeUninit<[u64; N]>);
 
 impl<const N: usize> Scratch<N> {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         Self(MaybeUninit::uninit())
     }
 
-    fn as_mut_ptr(&mut self) -> *mut [u64; N] {
+    pub(super) fn as_mut_ptr(&mut self) -> *mut [u64; N] {
         self.0.as_mut_ptr()
     }
 }
@@ -185,18 +185,18 @@ impl Curve25519Ifma {
 /// Little-endian words' memory as the 32 bytes they encode: x86_64 stores
 /// each word little-endian, so VG reads and writes the encoding RFC 7748
 /// takes without a copy.
-fn as_bytes(words: &[u64; 4]) -> *const [u8; 32] {
+pub(super) fn as_bytes(words: &[u64; 4]) -> *const [u8; 32] {
     core::ptr::from_ref(words).cast()
 }
 
 /// [`as_bytes`] for an output.
-fn as_bytes_mut(words: &mut [u64; 4]) -> *mut [u8; 32] {
+pub(super) fn as_bytes_mut(words: &mut [u64; 4]) -> *mut [u8; 32] {
     core::ptr::from_mut(words).cast()
 }
 
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
-mod tests {
+pub(super) mod tests {
     use super::super::adx_mux::tests::Rng;
     use super::super::ct_sde;
     use super::*;
@@ -216,7 +216,7 @@ mod tests {
 
     /// `2^255 - 19 + d`, the non-canonical encodings of `d`, and with the
     /// top bit, which X25519 masks, set too.
-    fn p_plus(d: u64, top: bool) -> [u64; 4] {
+    pub(in crate::low::x86_64) fn p_plus(d: u64, top: bool) -> [u64; 4] {
         [
             0xffff_ffff_ffff_ffed + d,
             !0,
@@ -232,6 +232,7 @@ mod tests {
     #[test]
     fn x25519_matches_s2n_bignum() {
         let Some(ifma) = Curve25519Ifma::check() else {
+            crate::test::skipped("needs Curve25519Ifma");
             return;
         };
         let mut rng = Rng(0x2551_9000_0000_0001);

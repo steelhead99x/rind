@@ -1,5 +1,10 @@
 // generated source. do not edit.
-#![allow(non_upper_case_globals, unused_macros, unused_imports)]
+#![allow(
+    non_upper_case_globals,
+    unused_macros,
+    unused_imports,
+    reason = "generated from assembly: constants keep their assembly names, and a routine uses only some of the shared macros"
+)]
 use crate::low::macros::*;
 
 // Copyright (c) 2024 The mlkem-native project authors
@@ -45,8 +50,8 @@ use crate::low::macros::*;
 /// our "tests/test.c", as "mulcache_zetas" and "mulcache_zetas_twisted"
 #[inline(never)]
 pub(crate) fn mlkem_mulcache_compute(
-    x: &mut [i16; 128],
-    a: &[i16; 256],
+    x: &mut crate::low::generic::mlkem::MlkemMulCache,
+    a: &crate::low::generic::mlkem::MlkemPoly,
     z: &[i16; 128],
     t: &[i16; 128],
 ) {
@@ -86,8 +91,8 @@ pub(crate) fn mlkem_mulcache_compute(
 
         Q!("    mls             " "v2.8h, v27.8h, v6.h[0]"),
         Q!("    str             " "q2, [x0], #0x10"),
-        inout("x0") x.as_mut_ptr() => _,
-        inout("x1") a.as_ptr() => _,
+        inout("x0") x.0.as_mut_ptr() => _,
+        inout("x1") a.0.as_ptr() => _,
         inout("x2") z.as_ptr() => _,
         inout("x3") t.as_ptr() => _,
         // clobbers
@@ -112,8 +117,8 @@ pub(crate) fn mlkem_mulcache_compute(
 fn abi() {
     crate::low::abi::call!(
         mlkem_mulcache_compute,
-        &mut crate::low::abi::Aligned([0; 128]).0,
-        &crate::low::abi::Aligned([0; 256]).0,
+        &mut crate::low::generic::mlkem::MlkemMulCache([0; 128]),
+        &crate::low::generic::mlkem::MlkemPoly::ZERO,
         &crate::low::abi::Aligned([0; 128]).0,
         &crate::low::abi::Aligned([0; 128]).0
     );

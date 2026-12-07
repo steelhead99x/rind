@@ -1137,13 +1137,14 @@ mod aead {
         Ok(())
     }
 
-    // Every message and AAD length to 32 blocks, each with every partial
-    // tail, so each path through the aarch64 kernels runs, the eight-way
-    // loop's repeat included, and so does every tail after x86_64's 128- and
-    // 256-byte chunks. Then every message length across x86_64's switch to
-    // BoringSSL's 512-bit kernel at 2048 bytes, through every tail after its
-    // first chunk past it. They work in place, which a block stored before it
-    // is loaded would break.
+    // Every message and AAD length to 32 blocks, each with every partial tail,
+    // so each path through the aarch64 kernels runs, the eight-way loop's
+    // repeat included, and so does every tail after x86_64's 128- and 256-byte
+    // chunks. Then every message length across x86_64's switch to rind's copies
+    // of BoringSSL's 512-bit kernels at 2048 bytes, through every tail after
+    // its first chunk past it, and every length on to 783 bytes, across Zen
+    // 5's earlier switches by tail length. They work in place, which a block
+    // stored before it is loaded would break.
     #[test]
     fn aes_gcm_every_length() {
         let msg: Vec<u8> = (0..2048 + 256 + 15).map(|i| (i * 7 + 3) as u8).collect();
@@ -1156,6 +1157,9 @@ mod aead {
             for len in 0..=32 * 16 + 15 {
                 check(ours, theirs, rc, key, [3; 12], b"aad", &msg[..len], None).unwrap();
                 check(ours, theirs, rc, key, [3; 12], &msg[..len], b"msg", None).unwrap();
+            }
+            for len in 32 * 16 + 16..=512 + 256 + 15 {
+                check(ours, theirs, rc, key, [3; 12], b"aad", &msg[..len], None).unwrap();
             }
             for len in 2048 - 16..=msg.len() {
                 check(ours, theirs, rc, key, [3; 12], b"aad", &msg[..len], None).unwrap();

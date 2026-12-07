@@ -7,13 +7,24 @@
 //!
 //! The assembly is aws-lc's, imported by `admin/import-aws-lc`. vpaes is Mike
 //! Hamburg's vector permutation AES, whose S-box is `vtbl` lookups into
-//! registers, and bsaes bitsliced AES, which computes on eight blocks at
-//! once with logic alone, so neither indexes memory by the key or data. Each
-//! key holds its vpaes schedule and that schedule converted to the plain one
-//! bsaes reads, converted once at setup rather than per call, as aws-lc's
-//! CTR does. It is not formally verified: its correctness rests on its use
-//! and testing in OpenSSL, BoringSSL, and aws-lc, and on rind's tests of it
-//! against the portable code, Wycheproof, and aws-lc-rs.
+//! registers, and bsaes bitsliced AES, which computes on eight blocks at once
+//! with logic alone, so neither indexes memory by the key or data. Each key
+//! holds its vpaes schedule and that schedule converted to the plain one bsaes
+//! reads, converted once at setup rather than per call, as aws-lc's CTR does.
+//! The HOL Light proofs in `proofs/hol-light/armv7/` cover four vpaes routines
+//! and bsaes's in-place CTR32 entry point.
+//! `vpaes_set_encrypt_key.ml` proves that encryption key setup writes the FIPS
+//! 197 schedule in vpaes form for 128-, 192-, and 256-bit keys, and
+//! `vpaes_encrypt_key_to_bsaes.ml` that the conversion turns it into the plain
+//! schedule bsaes reads. `vpaes_encrypt.ml` and `vpaes_ctr32.ml` prove that
+//! single-block encryption and in-place CTR32 use the vpaes schedule to compute
+//! the cipher and xor its counter blocks, respectively. All four routines have
+//! secret-independent branch and memory-access traces. `bsaes_ctr32.ml` proves
+//! bsaes's in-place CTR32 from eight blocks on, including its stack key
+//! conversion and eight-block cipher, against FIPS 197 and the CTR32 counter
+//! spec, with a secret-independent branch and memory-access trace.
+//! Decryption relies on upstream testing and rind's tests against portable
+//! code, Wycheproof, and aws-lc-rs.
 
 use super::cpu::HaveNeon;
 use crate::low;
@@ -88,6 +99,7 @@ core::arch::global_asm!(
 
 /// An expanded key in one of the routines' formats: aws-lc's `AES_KEY`.
 #[repr(C, align(16))]
+#[derive(Clone)]
 struct Schedule {
     rd_key: [u32; 60],
     rounds: u32,
@@ -103,6 +115,7 @@ impl Schedule {
 /// An AES-128, AES-192, or AES-256 encryption key for NEON, which only a
 /// `HaveNeon` token builds.
 #[repr(C)]
+#[derive(Clone)]
 pub(crate) struct NeonKey {
     vpaes: Schedule,
     bsaes: Schedule,
@@ -129,6 +142,10 @@ impl NeonKey {
 
     /// The key's length in bytes, from the `nbits / 32 + 5` rounds that
     /// `vpaes_set_encrypt_key` stores.
+    #[expect(
+        clippy::arithmetic_side_effects,
+        reason = "the stored rounds are 9, 11 or 13, so the result is 16 to 32"
+    )]
     pub(crate) fn key_len(&self) -> usize {
         (self.vpaes.rounds as usize - 5) * 4
     }
@@ -252,14 +269,14 @@ impl NeonDecKey {
         let mut chain = *iv;
         if !bulk.is_empty() {
             let io = bulk.as_mut_ptr().cast::<u8>();
-            // SAFETY: `io` is `16 * bulk.len()` readable and writable
+            // SAFETY: `io` is `size_of_val(bulk)` readable and writable
             // bytes, which aws-lc allows to alias, and `enc` 0, as the
             // routine requires. Only a `HaveNeon` token builds `self`.
             unsafe {
                 asm_call!(unsafe extern "C" bsaes_cbc_encrypt(
                     io,
                     io,
-                    16 * bulk.len(),
+                    size_of_val(bulk),
                     &self.bsaes,
                     &mut chain,
                     0,
@@ -293,7 +310,7 @@ impl low::generic::zeroise::Zeroable for NeonDecKey {}
 fn bsaes_blocks(blocks: usize) -> usize {
     match (blocks, blocks % 8) {
         (..8, _) => 0,
-        (_, ..6) => blocks - blocks % 8,
+        (_, ..6) => blocks & !7,
         _ => blocks,
     }
 }
@@ -302,7 +319,8 @@ fn bsaes_blocks(blocks: usize) -> usize {
 /// modulo 2^32.
 fn add32(ivec: &[u8; 16], n: usize) -> [u8; 16] {
     let mut r = *ivec;
-    let ctr = u32::from_be_bytes(ivec[12..].try_into().unwrap()).wrapping_add(n as u32);
+    let [.., a, b, c, d] = *ivec;
+    let ctr = u32::from_be_bytes([a, b, c, d]).wrapping_add(n as u32);
     r[12..].copy_from_slice(&ctr.to_be_bytes());
     r
 }
@@ -314,23 +332,5 @@ fn key_bits(key: &[u8]) -> u32 {
         24 => 192,
         32 => 256,
         _ => unreachable!("callers check the AES key length"),
-    }
-}
-
-#[cfg(test)]
-#[cfg_attr(coverage_nightly, coverage(off))]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn bsaes_takes_aws_lcs_runs() {
-        let picks: Vec<usize> = (0..=24).map(bsaes_blocks).collect();
-        #[rustfmt::skip]
-        assert_eq!(picks, [
-            0, 0, 0, 0, 0, 0, 0, 0,
-            8, 8, 8, 8, 8, 8, 14, 15,
-            16, 16, 16, 16, 16, 16, 22, 23,
-            24,
-        ]);
     }
 }

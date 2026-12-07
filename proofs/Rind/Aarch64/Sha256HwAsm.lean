@@ -1,8 +1,10 @@
-import RindIsa.AArch64.Sha256Hw
-import VerifiedGarbage.TCB.AArch64.Target
-import Rind.S2nSha256
-import Rind.VgPbkdf2
-import Mathlib.Tactic.IntervalCases
+module
+public import RindIsa.AArch64.Sha256Hw
+public import VerifiedGarbage.TCB.AArch64.Target
+public import Rind.S2nSha256
+public import Rind.VgPbkdf2
+public import Mathlib.Tactic.IntervalCases
+@[expose] public section
 
 open VG VG.AArch64 Rind.AArch64 Rind.AArch64.Sha256Hw rind.spec
 
@@ -565,10 +567,10 @@ def loopTrace (p k : Addr) : Nat → List Leak
   | c + 1 => bodyTrace p k ++ .branch true :: loopTrace (p + 64) k c
 
 /-- The loop. -/
-abbrev loop : Prog Rind.AArch64.isa := .loop (.block body) (.nonzero .x .x2)
+abbrev loop : Prog Rind.AArch64.isa := .loop (.block body) (.vg (.nonzero .x .x2))
 
 theorem eval_x2 (s : Rind.AArch64.State) :
-    Rind.AArch64.isa.eval (.nonzero .x .x2) s = some (s.vg.gpr .x2 != 0) := by
+    Rind.AArch64.isa.eval (.vg (.nonzero .x .x2)) s = some (s.vg.gpr .x2 != 0) := by
   simp [VG.AArch64.eval]
 
 theorem loop_ok (s₀ : Rind.AArch64.State) (H : List (BitVec 32)) (n : Nat) (hn : n < 2 ^ 64)
