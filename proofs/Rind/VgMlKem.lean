@@ -5,7 +5,6 @@ public import Rind.MlKemCoding
 public import Rind.MlKemSample
 public import VerifiedGarbage.Spec.MlKem
 @[expose] public section
-
 /-!
 # pyca/verified-garbage's FIPS 203 spec is SymCrypt's
 

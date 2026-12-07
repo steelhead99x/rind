@@ -2510,11 +2510,8 @@ and decapsulation reads only the key's own. `EncapsulationKey::new`,
 `ML-KEM.Encaps` where VG's encapsulation does not run (`NoVgEncaps`): for
 ML-KEM-512 and ML-KEM-1024 on both targets, and for ML-KEM-768 on aarch64
 without the SHA-3 instructions; x86_64 always runs VG's encapsulation for
-ML-KEM-768, which `Rind/X86_64/MlKemVgEncaps.lean` proves with AVX2, as it
-does aarch64's with the SHA-3 instructions; without AVX2 its fallback waits
-on [the portable arithmetic](/quest/m4/verified/mlkem-portable.md). On
-x86_64, `Rind/X86_64/MlKemVg.lean` proves ML-KEM-768's key generation and
-decapsulation API whichever routine runs, VG's included.
+ML-KEM-768, which `Rind/X86_64/MlKemVgEncaps.lean` proves
+(`encapsulation_key_new_vg_fips`, `encapsulate_vg_fips`).
 
 `Rind/MlKemCoding.lean` states what they need of the spec, with no Rust:
 `ByteEncode_bit`, `ByteDecode_get`, and `SamplePolyCBD_get` give each bit or
@@ -2574,7 +2571,8 @@ equation with half-size scalars, both of which `admin/prove` also writes for
 aarch64. On x86_64 these assume `NoCurveIfma`, that the CPU lacks AVX-512
 IFMA, and `ed25519_public_key_new` also assumes `NoAvxIfma`, since a loaded
 public key verifies on the re-encoded AVX-IFMA routines where the CPU has
-them, which `ed25519_public_key_new_avx_ifma` below covers. On aarch64, wide cores run the proven `_alt` point routines and narrow cores (Cortex-A72, Cortex-A76, and Neoverse N1) run the `_narrow` schedules, which these theorems do not cover:
+them, which no proof covers yet. On aarch64, wide cores run the proven `_alt` point routines and narrow cores (Cortex-A72, Cortex-A76, and Neoverse N1) run the `_narrow` schedules, which these theorems do not cover:
+them, which `ed25519_public_key_new_avx_ifma` below covers:
 
 - `ed25519_generate`: the key pair's seed is the 32 drawn bytes, and a failed
   draw is refused;
@@ -3218,12 +3216,10 @@ words, the most `bn_mulx4x_mont` and `bn_sqrx8x_mont` take, which
 `PublicKey::verify` reaches each algorithm's verification through a function
 pointer, and a key keeps its encoding in a `WaitOnce`, which
 `Rind/X86_64/RsaDispatch.lean` models for these two algorithms and for key
-loading, a load leaving the cell empty. On aarch64
-Linux, `Rind/Aarch64/RsaMont.lean`'s `mont_products` proves the Montgomery
+loading, a load leaving the cell empty. On aarch64 Linux,
+`Rind/Aarch64/RsaMont.lean`'s `mont_products` proves the Montgomery
 products for `MontArgs`'s inputs from the axiom restating
-`BN_MUL_MONT_SUBROUTINE_CORRECT`, on a wide multiplier (`WideMultiplier`):
-narrow cores (Cortex-A72, Cortex-A76, and Neoverse N1) run s2n-bignum's
-Karatsuba products at 16 and 32 words, which no proof covers yet. The aarch64 end-to-end RSA proofs remain
+`BN_MUL_MONT_SUBROUTINE_CORRECT`. The aarch64 end-to-end RSA proofs remain
 tracked by the `rsa-aarch64-end-to-end` quest.
 
 RSA's private operation on x86_64, in `Rind/X86_64/RsaPrivate.lean`:
@@ -3245,33 +3241,37 @@ from `mont_products`, which no theorem joins to
 `mont_exp`'s fixed-window exponentiation on that path, and
 `Rind/X86_64/RsaGather.lean` its table gather on both paths `HaveAvx2::check`
 picks, over `Rind/X86_64/GatherModel.lean`'s hand model of the AVX2 one.
-`Rind/X86_64/RsaPrivKey.lean`'s `rsa_private_key_new_spec` proves that a key
-`RsaPrivateKey::new` returns meets `PrivKeyInv`, holds the components it was
-given, and that those meet RFC 8017's relations (`CrtRelations`): everything
-aws-lc's `RSA_check_key` checks but the primes' primality. Where
-`IfmaCrt::new` sets VG's CRT up, its values are
+`Rind/X86_64/RsaPrivKey.lean`'s `rsa_private_key_new_spec` proves that
+`RsaPrivateKey::new` refuses exactly the components `PrivKeyOk` does not
+accept: a modulus below 2047 bits, an even prime, a `p` outside 1017 to 4096
+bits, an exponent `RsaPublicKey::new` refuses (even, one, or of `2^33` or
+more), or components that fail RFC 8017's relations (`CrtRelations`, which
+check everything aws-lc's `RSA_check_key` does but the primes' primality);
+and that
+a key it returns meets `PrivKeyInv` and holds the components it was given.
+Where `IfmaCrt::new` sets VG's CRT up, its values are
 `VG.Spec.Rsa.privatePrecompute`'s (`IfmaCrtInv`). It holds given that
-`HaveAvx512ForRsa`'s CPU checks return, for AVX-512 IFMA
-(`IfmaCheckReturns`) and AVX512_FP16, and `MontProducts` at the wider prime's
-width. Below it, the file proves
-`exponents_agree` and the `PosInt` routines key loading runs, among them
-`fit` and `reduce_even`.
+`HaveAvx512ForRsa`'s CPU checks return, for AVX-512 IFMA (`IfmaCheckReturns`)
+and AVX512_FP16, and `MontProducts` at the wider prime's width. Below it, the
+file proves `exponents_agree` and the `PosInt` routines key loading runs,
+among them `fit` and `reduce_even`.
 
 RSA key pairs loaded from PKCS#8 on x86_64, in `Rind/X86_64/RsaLoad.lean`:
 `rsa_key_pair_from_pkcs8_spec` proves that `KeyPair::from_pkcs8`, as
 `RsaDispatch.lean` models it over the translated `SigningKey::from_pkcs8_der`
-and `SigningKey::public_key`, returns, refuses DER that
-`pkcs8PrivateComponents` does not decode, and otherwise, if it loads, holds
-the private key the decoded integers are (`PrivKeyIs`: `PrivKeyInv`, the
-integers read big-endian, and `CrtRelations`) and the public key (N, E) they
-hold (`KeyLoaded`). Which decoded keys load is `RsaPrivateKey::new`'s, which
-`rsa_private_key_new_spec` does not characterise, so neither does this.
-Below it, `signing_key_from_unsigned_spec` and
+and `SigningKey::public_key`, in full: it returns, refuses DER that
+`pkcs8PrivateComponents` does not decode, otherwise refuses exactly the
+decoded integers, read big-endian, that `PrivKeyOk` does not accept
+(`PrivVOk`), and else holds the private key they are (`PrivKeyIs`:
+`PrivKeyInv`, the integers, and `PrivVOk`) and the public key (N, E) they hold
+(`KeyLoaded`). Below it, `signing_key_from_unsigned_spec` and
 `signing_key_from_pkcs8_der_spec` prove `SigningKey`'s loaders, over
 `from_secret_bytes_any_spec` and `posint_from_bytes_any_spec`, which read
-integers of any length. It assumes `Runs`, the entry guard, and that
-`HaveAvx512ForRsa`'s CPU checks return; `Runs` gives `MontProducts` at every
-width through `mont_products`.
+integers of any length and refuse those too wide for their words, which
+`PrivKeyOk` bounds; DER's minimal encoding keeps an exponent below `2^33`
+within `public_exponent`'s eight bytes (`pkcs8PrivateComponents_e_length`). It
+assumes `Runs`, the entry guard, and that `HaveAvx512ForRsa`'s CPU checks
+return; `Runs` gives `MontProducts` at every width through `mont_products`.
 
 `admin/prove` fails if a hand model's quote no longer matches the source, if
 the source names `Ops`, builds a `Masker`, or writes its `mask` outside the
@@ -3607,9 +3607,7 @@ beyond Lean's own.
   `Rind/X86_64/KemModel.lean`: the hand model of `high::kem` and the
   parameter sets' impls; `Rind/X86_64/MlKemApi.lean`: the KEM API for
   ML-KEM-512, ML-KEM-768, and ML-KEM-1024, encapsulation where VG's does
-  not run; where it does, `Rind/X86_64/MlKemVgEncaps.lean`, and ML-KEM-768's
-  key generation and decapsulation whichever routine runs,
-  `Rind/X86_64/MlKemVg.lean`.
+  not run.
 - `Rind/XWing.lean`: draft-connolly-cfrg-xwing-kem, transliterated;
   `Rind/X86_64/XWingModel.lean`: the hand model of X-Wing's keys and
   `impl Algorithm for XWing`; `Rind/X86_64/XWing.lean`, on both targets:

@@ -3171,8 +3171,7 @@ for file in "${mlkem_copies[@]}"; do
     sed '/-- BEGIN x86_64/,/-- END x86_64/d; s/X86_64/Aarch64/g; s/x86_64/aarch64/g
         s/ (h8x : Probes8x (k ps))//g
         s/ (h8x : Probes8x k)//g
-        s/ h8x\b//g
-        s/ probes8x_768\b//g' \
+        s/ h8x\b//g' \
         "proofs/Rind/X86_64/$file.lean" >"proofs/Rind/Aarch64/$file.lean"
 done
 mlkem_copies=("${mlkem_copies[@]/#/proofs/Rind/Aarch64/}")

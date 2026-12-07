@@ -208,6 +208,13 @@ it once for its thread:
 let _dit = rind::cpu::Dit::hold();
 ```
 
+The guard covers every rind call its thread makes, including those through
+rind-rustls and the other adapters, and does nothing off aarch64.
+`rind::cpu::Dit::with(|| ...)` holds one over a closure, and
+`rind::cpu::Dit::batch(packets, |packet| ...)` over one batch of datagrams,
+releasing it when the closure returns or unwinds. Each rind call already
+toggles DIT at most once, however much it computes inside.
+
 After setting DIT, rind runs the speculation barrier Apple asks for on
 Apple's platforms: `sb` where the core has it, else `dsb nsh; isb sy`. On
 any other aarch64 core it runs none, which is what the Arm architecture

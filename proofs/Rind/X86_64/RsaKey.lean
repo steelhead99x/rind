@@ -1249,11 +1249,11 @@ def KeyLoaded (key : mid.rsa_pub.RsaPublicKey) (N E : Nat) : Prop :=
   PubKeyInv key ∧ wordsNat (lowWords key.nInt key.nInt.used) = N ∧ key.e.val = E ∧
     key.nInt.used.val = (N.size + 63) / 64
 
-/-- `RsaPublicKey::new` loads the key its big-endian modulus `n` and its
-exponent encode, or refuses them when `KeyOk` fails. -/
+/-- `RsaPublicKey::new` refuses exactly the big-endian modulus `n` and
+exponent that fail `KeyOk`, and otherwise loads the key they encode. -/
 theorem rsa_public_key_new_spec (hrun : Runs) (h : low.entry.Entry.assert_held = ok ()) (n : Slice U8) (e : U64) :
     mid.rsa_pub.RsaPublicKey.new n e ⦃ r => match r with
-      | .Ok key => KeyLoaded key (beNat n.val) e.val ∧ key.e = e
+      | .Ok key => KeyLoaded key (beNat n.val) e.val ∧ key.e = e ∧ KeyOk (beNat n.val) e.val
       | .Err _ => ¬ KeyOk (beNat n.val) e.val ⦄ := by
   unfold mid.rsa_pub.RsaPublicKey.new
   simp only [h, bind_ok]
@@ -1429,7 +1429,7 @@ theorem rsa_public_key_new_spec (hrun : Runs) (h : low.entry.Entry.assert_held =
   have h := s4_post1 hodd3
   rw [hs2l, hs4, wordsNat_cons, wordsNat_nil, hs3] at h
   have hn0 : (N * i10.val + 1) % 2 ^ 64 = 0 := by simpa [Nat.add_mod, Nat.mul_mod] using h
-  refine ⟨?_, hNv, rfl, hW⟩
+  refine ⟨⟨?_, hNv, rfl, hW⟩, hodd', hsz1, hsz2, by omega, he1', he33⟩
   unfold PubKeyInv
   dsimp only
   rw [hNv]

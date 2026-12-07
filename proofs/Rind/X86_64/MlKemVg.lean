@@ -42,11 +42,6 @@ open MlKemCbd (toVec_toList)
 open MlKemSample (toVec_congr)
 open scoped Spec.Notations
 
-/-- An ML-KEM-768 decapsulation key's and ciphertext's bytes as the arrays
-VG's routines take, which are the same types. -/
-abbrev dkArr (a : DkBytes .ML_KEM_768) : Std.Array U8 2400#usize := a
-abbrev ctArr (a : CtBytes .ML_KEM_768) : Std.Array U8 1088#usize := a
-
 /-- `KeyPair::check`, which reads only the CPU, returns. -/
 def VgKeyPairChecks : Prop := ∃ o, low.x86_64.mlkem768_vg.KeyPair.check = ok o
 
@@ -77,9 +72,9 @@ theorem DkHolds.vg {X : Type} {key : DecapKey .ML_KEM_768 X}
     {D : 𝔹 2400} (h : DkHolds .ML_KEM_768 key D) : DkVg key D :=
   ⟨h.bytes, EkHolds.has h.ek, fun hd => by obtain ⟨_, hD, _⟩ := h.ek.decoded; rw [hd] at hD; cases hD⟩
 
-/-- `DecapKey::decode` without its decoded form splits `dk` into its fields,
-for any parameter set, as `MlKemDecapKey.decode_spec` does with it. -/
-theorem decode_false_gen (ps : ParameterSet) {X : Type} (P : Params ps X) (hP : IsSet ps P) (dk : DkBytes ps) :
+/-- `DecapKey::decode` without its decoded form splits `dk` into its fields. -/
+theorem decode_false_spec (ps : ParameterSet) {X : Type}
+    (P : Params ps X) (hP : IsSet ps P) (dk : DkBytes ps) :
     mid.mlkem.DecapKey.decode P dk false ⦃ key =>
       dkBytes ps key.dk_pke key.ek_pke.bytes key.ek_pke.h_ek key.z = toVec _ dk.val (dk_length ps dk) ∧
         toVec _ key.ek_pke.bytes.val (ek_length ps key.ek_pke.bytes) =
@@ -155,16 +150,6 @@ theorem decode_false_gen (ps : ParameterSet) {X : Type} (P : Params ps X) (hP : 
   · rw [slice_toVec]
     exact toVec_congr _ _ _ _ _ (by rw [Std.Array.from_val, hhv])
 
-/-- `decode_false_gen` for ML-KEM-768, in its sizes. -/
-theorem decode_false_spec {X : Type}
-    (P : Params .ML_KEM_768 X) (hP : IsSet .ML_KEM_768 P) (dk : DkBytes .ML_KEM_768) :
-    mid.mlkem.DecapKey.decode P dk false ⦃ key =>
-      dkBytes .ML_KEM_768 key.dk_pke key.ek_pke.bytes key.ek_pke.h_ek key.z = toVec 2400 dk.val dk.property ∧
-        toVec 1184 key.ek_pke.bytes.val key.ek_pke.bytes.property = dkEk .ML_KEM_768 (toVec 2400 dk.val dk.property) ∧
-        toVec 32 key.ek_pke.h_ek.val key.ek_pke.h_ek.property = slice (toVec 2400 dk.val dk.property) 2336 32 ∧
-        key.ek_pke.hashed = true ∧ key.ek_pke.decoded = none ⦄ :=
-  decode_false_gen .ML_KEM_768 P hP dk
-
 /-- `keygen_mitigated`'s body where rind's arithmetic runs, which
 `MlKemKem.keygen_mitigated_fips` proves where VG's key generation does not
 run, and which runs too where VG's reaches its bound. -/
@@ -197,14 +182,14 @@ theorem keygen_rind_fips (hv : Simd) (h : RunsSha3) {X : Type}
     apply toVec_congr
     rw [Std.Array.from_val, hzv, hs, Std.Array.val_to_slice]
     simp [sub, List.take_of_length_le, hsl]
-  step with kpke_keygen_fips hv h .ML_KEM_768 probes8x_768 P hP _ (by rw [hd]; exact hH) as ⟨ek, dk, hek, hdk, hk⟩
+  step with kpke_keygen_fips hv h .ML_KEM_768 h8x P hP _ (by rw [hd]; exact hH) as ⟨ek, dk, hek, hdk, hk⟩
   rw [hd] at hek hdk
   obtain ⟨hdkEk, -⟩ := keygen_dkEk .ML_KEM_768 (seedD seed) (seedZ seed)
   have hb : dkBytes .ML_KEM_768 dk ek.bytes ek.h_ek (Std.Array.from (n := 32#usize) z1.val hzl') =
       (KeyGen_internal .ML_KEM_768 (seedD seed) (seedZ seed)).2 := by
     apply Vector.toList_inj.mp
     unfold dkBytes
-    rw [toVec_toList, keygen_internal_snd .ML_KEM_768, ← hdk, ← hek, ← hk.h_ek, ← hz]
+    rw [toVec_toList, keygen_internal_snd, ← hdk, ← hek, ← hk.h_ek, ← hz]
     unfold dkPke
     simp only [bv, List.map_append, toVec_toList]
   refine DkHolds.vg ⟨hb, ?_⟩
@@ -228,7 +213,8 @@ theorem keygen_rho (d z : 𝔹 32) :
   apply Vector.toList_inj.mp
   rw [rind.spec.vgMlKem.slice_toList, show (KeyGen_internal .ML_KEM_768 d z).1 = (K_PKE.KeyGen .ML_KEM_768 d).1 from rfl,
     (keygen_eq .ML_KEM_768 d).1]
-  have hl : (enc12 (k .ML_KEM_768) (kgT .ML_KEM_768 (kgG .ML_KEM_768 d).1 (kgG .ML_KEM_768 d).2)).length = 1152 := by simp [enc12_three]
+  have hl : (enc12 (k .ML_KEM_768) (kgT .ML_KEM_768 (kgG .ML_KEM_768 d).1 (kgG .ML_KEM_768 d).2)).length = 1152 := by
+    show (enc12 3 _).length = 1152; simp [enc12_three]
   rw [List.drop_append_of_le_length (by omega), List.drop_of_length_le (by omega), List.nil_append,
     List.take_of_length_le (by simp)]
 
@@ -256,25 +242,25 @@ theorem keygen_mitigated_vg_fips (hv : Simd) (h : RunsSha3) (hk : VgKeyPairCheck
     | none => exact keygen_rind_fips hv h P hP seed hH
     | some dk =>
       simp only [lift, hP.dk.from_slice dk.to_slice (by simp), core.option.Option.unwrap, ofOption, bind_ok]
-      step with decode_false_spec P hP _ as ⟨key, hkb, hke, hkh, hks, hkd⟩
+      step with decode_false_spec .ML_KEM_768 P hP _ as ⟨key, hkb, hke, hkh, hks, hkd⟩
       simp only [hP.ek.clone, low.ct.into_public, bind_ok]
       apply (WP.spec_ok _).2
       obtain ⟨iters, hi⟩ := hr
       obtain ⟨pr, hpr, hpr2⟩ := Option.map_eq_some_iff.mp hi
       rw [seed_take, seed_drop] at hpr
       obtain ⟨hpe, hH'⟩ := keyGenInternal_vg iters _ _ pr hpr
-      have hD : toVec 2400 (Std.Array.from (n := dkU .ML_KEM_768) dk.to_slice.val (by simp)).val (Std.Array.property _) =
+      have hD : toVec (768 * 3 + 96) (Std.Array.from (n := dkU .ML_KEM_768) dk.to_slice.val (by simp <;> rfl)).val
+          (dk_length .ML_KEM_768 _) =
           (KeyGen_internal .ML_KEM_768 (seedD seed) (seedZ seed)).2 := by
         have hv' : vgBytes dk = (KeyGen_internal .ML_KEM_768 (seedD seed) (seedZ seed)).2.toList := by
           rw [← hpr2, hpe]
         apply Vector.toList_inj.mp
-        rw [← hv']
-        simp only [toVec, Std.Array.from_val, Slice.from_val, Std.Array.to_slice, Vector.toList_mk, vgBytes]
-        simp [bv]
+        rw [toVec_toList, Std.Array.from_val, Std.Array.val_to_slice]
+        exact hv'
       rw [hD] at hkb hke hkh
       obtain ⟨-, hc⟩ := keygen_dkEk .ML_KEM_768 (seedD seed) (seedZ seed)
       refine ⟨hkb, ⟨hke, ?_, hks, fun D' hD' => by rw [hkd] at hD'; cases hD'⟩, fun _ i hi j hj => ?_⟩
-      · rw [hkh]; exact ((decapsKeyCheck_iff .ML_KEM_768 _).mp hc).symm
+      · rw [hkh, ← (decapsKeyCheck_iff .ML_KEM_768 _).mp hc]
       · rw [keygen_rho]
         exact hH' j hj i hi
 
@@ -289,7 +275,7 @@ theorem decaps_mitigated_vg_fips (hv : Simd) (h : RunsSha3) (hk : VgKeyPairCheck
     (key : DecapKey .ML_KEM_768 X) (D : 𝔹 2400) (hkey : DkVg key D)
     (c : CtBytes .ML_KEM_768) :
     mid.mlkem.DecapKey.decaps_mitigated P key c ⦃ k =>
-      toVec 32 k.val k.property = Decaps_internal .ML_KEM_768 D (toVec 1088 c.val c.property) ⦄ := by
+      toVec 32 k.val k.property = Decaps_internal .ML_KEM_768 D (toVec _ c.val (ct_length .ML_KEM_768 c)) ⦄ := by
   unfold mid.mlkem.DecapKey.decaps_mitigated
   cases hd : key.ek_pke.decoded with
   | some Dd =>
@@ -306,8 +292,8 @@ theorem decaps_mitigated_vg_fips (hv : Simd) (h : RunsSha3) (hk : VgKeyPairCheck
     have hfb : (do
         let dk1 ← mid.mlkem.DecapKey.decode P dk true
         mid.mlkem.DecapKey.decaps_rind P dk1 c) ⦃ k =>
-          toVec 32 k.val k.property = Decaps_internal .ML_KEM_768 D (toVec 1088 c.val c.property) ⦄ := by
-      step with decode_spec hv h .ML_KEM_768 probes8x_768 P hP dk (by rw [hdk]; exact hkey.halts hd) as ⟨key', hkb, hke, _, _, Dd, hD, hDE⟩
+          toVec 32 k.val k.property = Decaps_internal .ML_KEM_768 D (toVec _ c.val (ct_length .ML_KEM_768 c)) ⦄ := by
+      step with decode_spec hv h .ML_KEM_768 h8x P hP dk (by rw [hdk]; exact hkey.halts hd) as ⟨key', hkb, hke, _, _, Dd, hD, hDE⟩
       rw [← hdk, ← hkb]
       exact decaps_rind_fips hv h .ML_KEM_768 P hP key' Dd hD (by rw [hke]; exact hDE) c
     obtain ⟨o, ho⟩ := vg_key_pair_eq hk P hP
@@ -316,19 +302,20 @@ theorem decaps_mitigated_vg_fips (hv : Simd) (h : RunsSha3) (hk : VgKeyPairCheck
     | none => exact hfb
     | some vg =>
       simp only [hP.dk.as_ref, hP.ct.as_ref, Array.Insts.CoreConvertAsRefSlice.as_ref, bind_ok]
-      rw [vg_array_eq _ (dkArr dk) (by simp only [Slice.from_val]; rfl),
-        vg_array_eq _ (ctArr c) (by simp only [Slice.from_val]; rfl)]
-      simp only [bind_ok]
-      step with vg_mlkem768_decaps_spec vg (dkArr dk) (ctArr c) as ⟨o, ho'⟩
+      step with vg_array_spec as ⟨a, ha⟩
+      step with vg_array_spec as ⟨b, hb⟩
+      case h => simp <;> rfl
+      step with vg_mlkem768_decaps_spec vg a b as ⟨o, ho'⟩
       simp only [mid.mlkem.vg_ran, bind_ok]
       cases o with
       | none => exact hfb
       | some k =>
         simp only [WP.spec_ok]
         obtain ⟨iters, hi⟩ := ho'
-        have hdk' : toVec 2400 (dkArr dk).val (dkArr dk).property = D := hdk
-        rw [vgBytes_toVec (dkArr dk) 2400 (dkArr dk).property, vgBytes_toVec (ctArr c) 1088 (ctArr c).property,
-          hdk'] at hi
+        have hdk' : toVec 2400 dk.val (dk_length .ML_KEM_768 dk) = D := hdk
+        rw [vgBytes_toVec a 2400 a.property, vgBytes_toVec b 1088 b.property,
+          toVec_congr 2400 _ _ a.property (dk_length .ML_KEM_768 dk) (by simpa using ha), hdk',
+          toVec_congr 1088 _ _ b.property (ct_length .ML_KEM_768 c) (by simpa using hb)] at hi
         apply Vector.toList_inj.mp
         rw [← vgBytes_toVec, decapsInternal_vg iters D _ _ hi]
         rfl
@@ -380,7 +367,7 @@ theorem from_seed_vg_fips (h : Runs) (hs : Simd) (h3 : RunsSha3) (hk : VgKeyPair
     high.kem.DecapsulationKey.from_seed (alg .ML_KEM_768) seed ⦃ r =>
       if seed.length = 64 then ∃ k, r = .Ok k ∧ k.seed.bytes.val = seed.val ∧ k.seed.held = 1#u64 ∧
           KeyVg k (KeyGen_internal .ML_KEM_768 (seedD k.seed.bytes) (seedZ k.seed.bytes)).2 ∧
-          toVec 1184 k.public.key.bytes.val k.public.key.bytes.property =
+          toVec _ k.public.key.bytes.val (ek_length .ML_KEM_768 k.public.key.bytes) =
             (KeyGen_internal .ML_KEM_768 (seedD k.seed.bytes) (seedZ k.seed.bytes)).1
       else r = .Err (.KeyRejected .WrongLength) ⦄ := by
   unfold high.kem.DecapsulationKey.from_seed
@@ -414,7 +401,7 @@ theorem decap_key_generate_vg_fips (h : Runs) (hs : Simd) (h3 : RunsSha3) (hk : 
     (hH : ∀ s : Std.Array U8 64#usize, s.val = out.val → ∀ i : ℕ, i < 3 → ∀ j : ℕ, j < 3 →
       Halts ((kgG .ML_KEM_768 (seedD s)).1 ‖ #v[(j : Byte)] ‖ #v[(i : Byte)]).toList) :
     mid.mlkem.DecapKey.generate (params .ML_KEM_768) ⦃ res =>
-      match r with
+      match (generalizing := false) r with
       | .Ok _ => ∃ key s, res = core.result.Result.Ok (key, s) ∧ s.val = out.val ∧
           DkVg key (KeyGen_internal .ML_KEM_768 (seedD s) (seedZ s)).2
       | .Err _ => res = core.result.Result.Err error.Error.RngFailed ⦄ := by
@@ -444,10 +431,10 @@ theorem generate_vg_fips (h : Runs) (hs : Simd) (h3 : RunsSha3) (hk : VgKeyPairC
     (hH : ∀ s : Std.Array U8 64#usize, s.val = out.val → ∀ i : ℕ, i < 3 → ∀ j : ℕ, j < 3 →
       Halts ((kgG .ML_KEM_768 (seedD s)).1 ‖ #v[(j : Byte)] ‖ #v[(i : Byte)]).toList) :
     high.kem.DecapsulationKey.generate (alg .ML_KEM_768) ⦃ res =>
-      match r with
+      match (generalizing := false) r with
       | .Ok _ => ∃ k, res = core.result.Result.Ok k ∧ k.seed.bytes.val = out.val ∧ k.seed.held = 1#u64 ∧
           KeyVg k (KeyGen_internal .ML_KEM_768 (seedD k.seed.bytes) (seedZ k.seed.bytes)).2 ∧
-          toVec 1184 k.public.key.bytes.val k.public.key.bytes.property =
+          toVec _ k.public.key.bytes.val (ek_length .ML_KEM_768 k.public.key.bytes) =
             (KeyGen_internal .ML_KEM_768 (seedD k.seed.bytes) (seedZ k.seed.bytes)).1
       | .Err _ => res = core.result.Result.Err error.Error.RngFailed ⦄ := by
   unfold high.kem.DecapsulationKey.generate
@@ -473,7 +460,7 @@ whichever routine runs. -/
 theorem decapsulate_vg_fips (h : Runs) (hs : Simd) (h3 : RunsSha3) (hk : VgKeyPairChecks)
     (k : high.kem.DecapsulationKey (alg .ML_KEM_768)) (D : 𝔹 2400) (hkey : KeyVg k D) (c : high.kem.Ciphertext (alg .ML_KEM_768)) :
     high.kem.DecapsulationKey.decapsulate (alg .ML_KEM_768) k c ⦃ ss =>
-      Decaps .ML_KEM_768 D (toVec 1088 c.val c.property) = some (toVec 32 ss.val ss.property) ⦄ := by
+      Decaps .ML_KEM_768 D (toVec _ c.val (ct_length .ML_KEM_768 c)) = some (toVec 32 ss.val ss.property) ⦄ := by
   unfold high.kem.DecapsulationKey.decapsulate
   rw [alg_decapsulate]
   unfold mid.mlkem.DecapKey.decaps

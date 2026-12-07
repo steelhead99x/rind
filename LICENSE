@@ -347,8 +347,9 @@ pyca/verified-garbage <https://github.com/pyca/verified-garbage>
   cosimulation's and the leakage axioms' programs import (AES-GCM, bignum,
   call-wipe, ChaCha20, ChaCha20-Poly1305, Poly1305, ECDH, ECDSA, ML-KEM,
   Montgomery, P-256, RSA, scrub, SHA-3, stack-scratch, Weierstrass, X25519,
-  and zeroize). admin/import-vg-models copies them byte for byte from
-  verified-garbage at the same commit into
+  X25519 and X448's checked exchange (Xdh), Ed25519, and zeroize).
+  admin/import-vg-models copies them byte for byte from verified-garbage
+  at the same commit into
   proofs/verified-garbage/VerifiedGarbage, but for P-256's CombTable7 and
   GTable9, which admin/import-vg-models --tables writes, byte for byte as
   verified-garbage's, from verified-garbage text that script holds. So

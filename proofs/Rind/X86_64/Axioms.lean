@@ -40,7 +40,6 @@ public import Rind.X86_64.FrostRistretto
 public import Rind.X86_64.RsaDispatch
 public import Rind.X86_64.RsaPrivate
 public import Rind.X86_64.RsaPrivKey
-public import Rind.X86_64.RsaLoad
 public import Rind.X86_64.Sha3
 public import Rind.X86_64.AesKw
 public import Rind.X86_64.AesModesApi
@@ -49,14 +48,12 @@ public import Rind.X86_64.P384Signature
 public import Rind.X86_64.KeyLoad
 public import Rind.X86_64.PointSelect
 public import Rind.X86_64.MlKemCoding
-public import Rind.X86_64.VgP256Ct
 public import Rind.X86_64.MlKemGeneric
 public import Rind.X86_64.MlKemPortable
 public import Rind.X86_64.VgMlKem768Ct
 public import Rind.X86_64.MlKemCbd
 public import Rind.X86_64.MlKemRoutines
 public import Rind.X86_64.MlKemApi
-public import Rind.X86_64.MlKemVg
 public import Rind.X86_64.MlKemSample8x
 public import Rind.X86_64.XWing
 public import Rind.X86_64.Sha256x8
@@ -68,6 +65,9 @@ public import Rind.X86_64.MlDsaKeygen
 public import Rind.X86_64.MlDsaKeyPair
 public import Rind.X86_64.MlDsaSignApi
 public import Rind.X86_64.MlDsaLoad
+public import Rind.X86_64.RsaLoad
+public import Rind.X86_64.VgP256Ct
+public import Rind.X86_64.MlKemVg
 @[expose] public section
 open rind.x86_64
 
@@ -4988,212 +4988,6 @@ change to the trust base.
 #guard_msgs in
 #print axioms MlKemApi.message_encapsulate_fips
 
-/-- info: 'rind.x86_64.MlKemVg.parse_mitigated_vg_fips' depends on axioms: [propext,
- Classical.choice,
- Quot.sound,
- vg_mlkem768_check_ek_spec] -/
-#guard_msgs in
-#print axioms MlKemVg.parse_mitigated_vg_fips
-
-/-- info: 'rind.x86_64.MlKemVg.encaps_mitigated_vg_fips' depends on axioms: [propext,
- Classical.choice,
- Quot.sound,
- sha3_keccak4_f1600_alt_spec,
- sha3_keccak_f1600_spec,
- vg_mlkem768_encaps_spec,
- MlKemRoutines.mlkem_basemul_k2_axiom,
- MlKemRoutines.mlkem_basemul_k3_axiom,
- MlKemRoutines.mlkem_basemul_k4_axiom,
- MlKemRoutines.mlkem_compress_d10_axiom,
- MlKemRoutines.mlkem_compress_d11_axiom,
- MlKemRoutines.mlkem_compress_d4_axiom,
- MlKemRoutines.mlkem_compress_d5_axiom,
- MlKemRoutines.mlkem_frombytes_axiom,
- MlKemRoutines.mlkem_intt_axiom,
- MlKemRoutines.mlkem_mulcache_compute_axiom,
- MlKemRoutines.mlkem_ntt_axiom,
- MlKemRoutines.mlkem_reduce_axiom,
- MlKemRoutines.mlkem_rej_uniform_vartime_axiom,
- MlKemRoutines.mlkem_unpack_axiom] -/
-#guard_msgs in
-#print axioms MlKemVg.encaps_mitigated_vg_fips
-
-/-- info: 'rind.x86_64.MlKemVg.keygen_mitigated_vg_fips' depends on axioms: [propext,
- Classical.choice,
- Quot.sound,
- sha3_keccak4_f1600_alt_spec,
- sha3_keccak_f1600_spec,
- vg_mlkem768_keygen_spec,
- MlKemRoutines.mlkem_basemul_k2_axiom,
- MlKemRoutines.mlkem_basemul_k3_axiom,
- MlKemRoutines.mlkem_basemul_k4_axiom,
- MlKemRoutines.mlkem_mulcache_compute_axiom,
- MlKemRoutines.mlkem_ntt_axiom,
- MlKemRoutines.mlkem_reduce_axiom,
- MlKemRoutines.mlkem_rej_uniform_vartime_axiom,
- MlKemRoutines.mlkem_tobytes_axiom,
- MlKemRoutines.mlkem_tomont_axiom,
- MlKemRoutines.mlkem_unpack_axiom] -/
-#guard_msgs in
-#print axioms MlKemVg.keygen_mitigated_vg_fips
-
-/-- info: 'rind.x86_64.MlKemVg.decaps_mitigated_vg_fips' depends on axioms: [propext,
- Classical.choice,
- Quot.sound,
- ct_compare_16_spec,
- ct_compare_bytes_spec,
- sha3_keccak4_f1600_alt_spec,
- sha3_keccak_f1600_spec,
- vg_mlkem768_decaps_spec,
- MlKemRoutines.mlkem_basemul_k2_axiom,
- MlKemRoutines.mlkem_basemul_k3_axiom,
- MlKemRoutines.mlkem_basemul_k4_axiom,
- MlKemRoutines.mlkem_compress_d10_axiom,
- MlKemRoutines.mlkem_compress_d11_axiom,
- MlKemRoutines.mlkem_compress_d4_axiom,
- MlKemRoutines.mlkem_compress_d5_axiom,
- MlKemRoutines.mlkem_frombytes_axiom,
- MlKemRoutines.mlkem_intt_axiom,
- MlKemRoutines.mlkem_mulcache_compute_axiom,
- MlKemRoutines.mlkem_ntt_axiom,
- MlKemRoutines.mlkem_reduce_axiom,
- MlKemRoutines.mlkem_rej_uniform_vartime_axiom,
- MlKemRoutines.mlkem_unpack_axiom] -/
-#guard_msgs in
-#print axioms MlKemVg.decaps_mitigated_vg_fips
-
-/-- info: 'rind.x86_64.MlKemVg.from_seed_vg_fips' depends on axioms: [propext,
- Classical.choice,
- Quot.sound,
- sha3_keccak4_f1600_alt_spec,
- sha3_keccak_f1600_spec,
- vg_mlkem768_keygen_spec,
- MlKemRoutines.mlkem_basemul_k2_axiom,
- MlKemRoutines.mlkem_basemul_k3_axiom,
- MlKemRoutines.mlkem_basemul_k4_axiom,
- MlKemRoutines.mlkem_mulcache_compute_axiom,
- MlKemRoutines.mlkem_ntt_axiom,
- MlKemRoutines.mlkem_reduce_axiom,
- MlKemRoutines.mlkem_rej_uniform_vartime_axiom,
- MlKemRoutines.mlkem_tobytes_axiom,
- MlKemRoutines.mlkem_tomont_axiom,
- MlKemRoutines.mlkem_unpack_axiom] -/
-#guard_msgs in
-#print axioms MlKemVg.from_seed_vg_fips
-
-/-- info: 'rind.x86_64.MlKemVg.generate_vg_fips' depends on axioms: [propext,
- Classical.choice,
- Quot.sound,
- sha3_keccak4_f1600_alt_spec,
- sha3_keccak_f1600_spec,
- vg_mlkem768_keygen_spec,
- MlKemRoutines.mlkem_basemul_k2_axiom,
- MlKemRoutines.mlkem_basemul_k3_axiom,
- MlKemRoutines.mlkem_basemul_k4_axiom,
- MlKemRoutines.mlkem_mulcache_compute_axiom,
- MlKemRoutines.mlkem_ntt_axiom,
- MlKemRoutines.mlkem_reduce_axiom,
- MlKemRoutines.mlkem_rej_uniform_vartime_axiom,
- MlKemRoutines.mlkem_tobytes_axiom,
- MlKemRoutines.mlkem_tomont_axiom,
- MlKemRoutines.mlkem_unpack_axiom] -/
-#guard_msgs in
-#print axioms MlKemVg.generate_vg_fips
-
-/-- info: 'rind.x86_64.MlKemVg.decapsulate_vg_fips' depends on axioms: [propext,
- Classical.choice,
- Quot.sound,
- ct_compare_16_spec,
- ct_compare_bytes_spec,
- sha3_keccak4_f1600_alt_spec,
- sha3_keccak_f1600_spec,
- vg_mlkem768_decaps_spec,
- MlKemRoutines.mlkem_basemul_k2_axiom,
- MlKemRoutines.mlkem_basemul_k3_axiom,
- MlKemRoutines.mlkem_basemul_k4_axiom,
- MlKemRoutines.mlkem_compress_d10_axiom,
- MlKemRoutines.mlkem_compress_d11_axiom,
- MlKemRoutines.mlkem_compress_d4_axiom,
- MlKemRoutines.mlkem_compress_d5_axiom,
- MlKemRoutines.mlkem_frombytes_axiom,
- MlKemRoutines.mlkem_intt_axiom,
- MlKemRoutines.mlkem_mulcache_compute_axiom,
- MlKemRoutines.mlkem_ntt_axiom,
- MlKemRoutines.mlkem_reduce_axiom,
- MlKemRoutines.mlkem_rej_uniform_vartime_axiom,
- MlKemRoutines.mlkem_unpack_axiom] -/
-#guard_msgs in
-#print axioms MlKemVg.decapsulate_vg_fips
-
-/-- info: 'rind.x86_64.MlKemVg.encapsulation_key_new_vg_fips' depends on axioms: [propext,
- Classical.choice,
- Quot.sound,
- vg_mlkem768_check_ek_spec] -/
-#guard_msgs in
-#print axioms MlKemVg.encapsulation_key_new_vg_fips
-
-/-- info: 'rind.x86_64.MlKemVg.encapsulate_vg_fips' depends on axioms: [propext,
- Classical.choice,
- Quot.sound,
- sha3_keccak4_f1600_alt_spec,
- sha3_keccak_f1600_spec,
- vg_mlkem768_encaps_spec,
- MlKemRoutines.mlkem_basemul_k2_axiom,
- MlKemRoutines.mlkem_basemul_k3_axiom,
- MlKemRoutines.mlkem_basemul_k4_axiom,
- MlKemRoutines.mlkem_compress_d10_axiom,
- MlKemRoutines.mlkem_compress_d11_axiom,
- MlKemRoutines.mlkem_compress_d4_axiom,
- MlKemRoutines.mlkem_compress_d5_axiom,
- MlKemRoutines.mlkem_frombytes_axiom,
- MlKemRoutines.mlkem_intt_axiom,
- MlKemRoutines.mlkem_mulcache_compute_axiom,
- MlKemRoutines.mlkem_ntt_axiom,
- MlKemRoutines.mlkem_reduce_axiom,
- MlKemRoutines.mlkem_rej_uniform_vartime_axiom,
- MlKemRoutines.mlkem_unpack_axiom] -/
-#guard_msgs in
-#print axioms MlKemVg.encapsulate_vg_fips
-
-/-- info: 'rind.x86_64.MlKemVg.message_encapsulate_vg_fips' depends on axioms: [propext,
- Classical.choice,
- Quot.sound,
- sha3_keccak4_f1600_alt_spec,
- sha3_keccak_f1600_spec,
- vg_mlkem768_encaps_spec,
- MlKemRoutines.mlkem_basemul_k2_axiom,
- MlKemRoutines.mlkem_basemul_k3_axiom,
- MlKemRoutines.mlkem_basemul_k4_axiom,
- MlKemRoutines.mlkem_compress_d10_axiom,
- MlKemRoutines.mlkem_compress_d11_axiom,
- MlKemRoutines.mlkem_compress_d4_axiom,
- MlKemRoutines.mlkem_compress_d5_axiom,
- MlKemRoutines.mlkem_frombytes_axiom,
- MlKemRoutines.mlkem_intt_axiom,
- MlKemRoutines.mlkem_mulcache_compute_axiom,
- MlKemRoutines.mlkem_ntt_axiom,
- MlKemRoutines.mlkem_reduce_axiom,
- MlKemRoutines.mlkem_rej_uniform_vartime_axiom,
- MlKemRoutines.mlkem_unpack_axiom] -/
-#guard_msgs in
-#print axioms MlKemVg.message_encapsulate_vg_fips
-
-/-- info: 'rind.x86_64.MlKemVgSpec.keyGenInternal_vg' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs in
-#print axioms MlKemVgSpec.keyGenInternal_vg
-
-/-- info: 'rind.x86_64.MlKemVgSpec.encapsInternal_vg' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs in
-#print axioms MlKemVgSpec.encapsInternal_vg
-
-/-- info: 'rind.x86_64.MlKemVgSpec.decapsInternal_vg' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs in
-#print axioms MlKemVgSpec.decapsInternal_vg
-
-/-- info: 'rind.x86_64.MlKemVgSpec.ekCheck_vg' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs in
-#print axioms MlKemVgSpec.ekCheck_vg
-
 /-- info: 'rind.x86_64.MlKemSample8x.sample_ntt_fips' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
@@ -6543,3 +6337,209 @@ change to the trust base.
 /-- info: 'rind.x86_64.MlDsaApi.new_spec' depends on axioms: [propext, Classical.choice, Quot.sound, sha3_keccak_f1600_spec] -/
 #guard_msgs in
 #print axioms MlDsaApi.new_spec
+
+/-- info: 'rind.x86_64.MlKemVg.parse_mitigated_vg_fips' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound,
+ vg_mlkem768_check_ek_spec] -/
+#guard_msgs in
+#print axioms MlKemVg.parse_mitigated_vg_fips
+
+/-- info: 'rind.x86_64.MlKemVg.encaps_mitigated_vg_fips' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound,
+ sha3_keccak4_f1600_alt_spec,
+ sha3_keccak_f1600_spec,
+ vg_mlkem768_encaps_spec,
+ MlKemRoutines.mlkem_basemul_k2_axiom,
+ MlKemRoutines.mlkem_basemul_k3_axiom,
+ MlKemRoutines.mlkem_basemul_k4_axiom,
+ MlKemRoutines.mlkem_compress_d10_axiom,
+ MlKemRoutines.mlkem_compress_d11_axiom,
+ MlKemRoutines.mlkem_compress_d4_axiom,
+ MlKemRoutines.mlkem_compress_d5_axiom,
+ MlKemRoutines.mlkem_frombytes_axiom,
+ MlKemRoutines.mlkem_intt_axiom,
+ MlKemRoutines.mlkem_mulcache_compute_axiom,
+ MlKemRoutines.mlkem_ntt_axiom,
+ MlKemRoutines.mlkem_reduce_axiom,
+ MlKemRoutines.mlkem_rej_uniform_vartime_axiom,
+ MlKemRoutines.mlkem_unpack_axiom] -/
+#guard_msgs in
+#print axioms MlKemVg.encaps_mitigated_vg_fips
+
+/-- info: 'rind.x86_64.MlKemVg.keygen_mitigated_vg_fips' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound,
+ sha3_keccak4_f1600_alt_spec,
+ sha3_keccak_f1600_spec,
+ vg_mlkem768_keygen_spec,
+ MlKemRoutines.mlkem_basemul_k2_axiom,
+ MlKemRoutines.mlkem_basemul_k3_axiom,
+ MlKemRoutines.mlkem_basemul_k4_axiom,
+ MlKemRoutines.mlkem_mulcache_compute_axiom,
+ MlKemRoutines.mlkem_ntt_axiom,
+ MlKemRoutines.mlkem_reduce_axiom,
+ MlKemRoutines.mlkem_rej_uniform_vartime_axiom,
+ MlKemRoutines.mlkem_tobytes_axiom,
+ MlKemRoutines.mlkem_tomont_axiom,
+ MlKemRoutines.mlkem_unpack_axiom] -/
+#guard_msgs in
+#print axioms MlKemVg.keygen_mitigated_vg_fips
+
+/-- info: 'rind.x86_64.MlKemVg.decaps_mitigated_vg_fips' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound,
+ ct_compare_16_spec,
+ ct_compare_bytes_spec,
+ sha3_keccak4_f1600_alt_spec,
+ sha3_keccak_f1600_spec,
+ vg_mlkem768_decaps_spec,
+ MlKemRoutines.mlkem_basemul_k2_axiom,
+ MlKemRoutines.mlkem_basemul_k3_axiom,
+ MlKemRoutines.mlkem_basemul_k4_axiom,
+ MlKemRoutines.mlkem_compress_d10_axiom,
+ MlKemRoutines.mlkem_compress_d11_axiom,
+ MlKemRoutines.mlkem_compress_d4_axiom,
+ MlKemRoutines.mlkem_compress_d5_axiom,
+ MlKemRoutines.mlkem_frombytes_axiom,
+ MlKemRoutines.mlkem_intt_axiom,
+ MlKemRoutines.mlkem_mulcache_compute_axiom,
+ MlKemRoutines.mlkem_ntt_axiom,
+ MlKemRoutines.mlkem_reduce_axiom,
+ MlKemRoutines.mlkem_rej_uniform_vartime_axiom,
+ MlKemRoutines.mlkem_unpack_axiom] -/
+#guard_msgs in
+#print axioms MlKemVg.decaps_mitigated_vg_fips
+
+/-- info: 'rind.x86_64.MlKemVg.from_seed_vg_fips' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound,
+ sha3_keccak4_f1600_alt_spec,
+ sha3_keccak_f1600_spec,
+ vg_mlkem768_keygen_spec,
+ MlKemRoutines.mlkem_basemul_k2_axiom,
+ MlKemRoutines.mlkem_basemul_k3_axiom,
+ MlKemRoutines.mlkem_basemul_k4_axiom,
+ MlKemRoutines.mlkem_mulcache_compute_axiom,
+ MlKemRoutines.mlkem_ntt_axiom,
+ MlKemRoutines.mlkem_reduce_axiom,
+ MlKemRoutines.mlkem_rej_uniform_vartime_axiom,
+ MlKemRoutines.mlkem_tobytes_axiom,
+ MlKemRoutines.mlkem_tomont_axiom,
+ MlKemRoutines.mlkem_unpack_axiom] -/
+#guard_msgs in
+#print axioms MlKemVg.from_seed_vg_fips
+
+/-- info: 'rind.x86_64.MlKemVg.generate_vg_fips' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound,
+ sha3_keccak4_f1600_alt_spec,
+ sha3_keccak_f1600_spec,
+ vg_mlkem768_keygen_spec,
+ MlKemRoutines.mlkem_basemul_k2_axiom,
+ MlKemRoutines.mlkem_basemul_k3_axiom,
+ MlKemRoutines.mlkem_basemul_k4_axiom,
+ MlKemRoutines.mlkem_mulcache_compute_axiom,
+ MlKemRoutines.mlkem_ntt_axiom,
+ MlKemRoutines.mlkem_reduce_axiom,
+ MlKemRoutines.mlkem_rej_uniform_vartime_axiom,
+ MlKemRoutines.mlkem_tobytes_axiom,
+ MlKemRoutines.mlkem_tomont_axiom,
+ MlKemRoutines.mlkem_unpack_axiom] -/
+#guard_msgs in
+#print axioms MlKemVg.generate_vg_fips
+
+/-- info: 'rind.x86_64.MlKemVg.decapsulate_vg_fips' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound,
+ ct_compare_16_spec,
+ ct_compare_bytes_spec,
+ sha3_keccak4_f1600_alt_spec,
+ sha3_keccak_f1600_spec,
+ vg_mlkem768_decaps_spec,
+ MlKemRoutines.mlkem_basemul_k2_axiom,
+ MlKemRoutines.mlkem_basemul_k3_axiom,
+ MlKemRoutines.mlkem_basemul_k4_axiom,
+ MlKemRoutines.mlkem_compress_d10_axiom,
+ MlKemRoutines.mlkem_compress_d11_axiom,
+ MlKemRoutines.mlkem_compress_d4_axiom,
+ MlKemRoutines.mlkem_compress_d5_axiom,
+ MlKemRoutines.mlkem_frombytes_axiom,
+ MlKemRoutines.mlkem_intt_axiom,
+ MlKemRoutines.mlkem_mulcache_compute_axiom,
+ MlKemRoutines.mlkem_ntt_axiom,
+ MlKemRoutines.mlkem_reduce_axiom,
+ MlKemRoutines.mlkem_rej_uniform_vartime_axiom,
+ MlKemRoutines.mlkem_unpack_axiom] -/
+#guard_msgs in
+#print axioms MlKemVg.decapsulate_vg_fips
+
+/-- info: 'rind.x86_64.MlKemVg.encapsulation_key_new_vg_fips' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound,
+ vg_mlkem768_check_ek_spec] -/
+#guard_msgs in
+#print axioms MlKemVg.encapsulation_key_new_vg_fips
+
+/-- info: 'rind.x86_64.MlKemVg.encapsulate_vg_fips' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound,
+ sha3_keccak4_f1600_alt_spec,
+ sha3_keccak_f1600_spec,
+ vg_mlkem768_encaps_spec,
+ MlKemRoutines.mlkem_basemul_k2_axiom,
+ MlKemRoutines.mlkem_basemul_k3_axiom,
+ MlKemRoutines.mlkem_basemul_k4_axiom,
+ MlKemRoutines.mlkem_compress_d10_axiom,
+ MlKemRoutines.mlkem_compress_d11_axiom,
+ MlKemRoutines.mlkem_compress_d4_axiom,
+ MlKemRoutines.mlkem_compress_d5_axiom,
+ MlKemRoutines.mlkem_frombytes_axiom,
+ MlKemRoutines.mlkem_intt_axiom,
+ MlKemRoutines.mlkem_mulcache_compute_axiom,
+ MlKemRoutines.mlkem_ntt_axiom,
+ MlKemRoutines.mlkem_reduce_axiom,
+ MlKemRoutines.mlkem_rej_uniform_vartime_axiom,
+ MlKemRoutines.mlkem_unpack_axiom] -/
+#guard_msgs in
+#print axioms MlKemVg.encapsulate_vg_fips
+
+/-- info: 'rind.x86_64.MlKemVg.message_encapsulate_vg_fips' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound,
+ sha3_keccak4_f1600_alt_spec,
+ sha3_keccak_f1600_spec,
+ vg_mlkem768_encaps_spec,
+ MlKemRoutines.mlkem_basemul_k2_axiom,
+ MlKemRoutines.mlkem_basemul_k3_axiom,
+ MlKemRoutines.mlkem_basemul_k4_axiom,
+ MlKemRoutines.mlkem_compress_d10_axiom,
+ MlKemRoutines.mlkem_compress_d11_axiom,
+ MlKemRoutines.mlkem_compress_d4_axiom,
+ MlKemRoutines.mlkem_compress_d5_axiom,
+ MlKemRoutines.mlkem_frombytes_axiom,
+ MlKemRoutines.mlkem_intt_axiom,
+ MlKemRoutines.mlkem_mulcache_compute_axiom,
+ MlKemRoutines.mlkem_ntt_axiom,
+ MlKemRoutines.mlkem_reduce_axiom,
+ MlKemRoutines.mlkem_rej_uniform_vartime_axiom,
+ MlKemRoutines.mlkem_unpack_axiom] -/
+#guard_msgs in
+#print axioms MlKemVg.message_encapsulate_vg_fips
+
+/-- info: 'rind.x86_64.MlKemVgSpec.keyGenInternal_vg' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms MlKemVgSpec.keyGenInternal_vg
+
+/-- info: 'rind.x86_64.MlKemVgSpec.encapsInternal_vg' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms MlKemVgSpec.encapsInternal_vg
+
+/-- info: 'rind.x86_64.MlKemVgSpec.decapsInternal_vg' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms MlKemVgSpec.decapsInternal_vg
+
+/-- info: 'rind.x86_64.MlKemVgSpec.ekCheck_vg' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms MlKemVgSpec.ekCheck_vg

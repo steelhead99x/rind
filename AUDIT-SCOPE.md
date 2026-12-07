@@ -233,10 +233,10 @@ In this order, which is [AUDIT.md's "Where the checks are thinnest"](AUDIT.md#wh
 restated as a work list:
 
 1. rind's own hand-written arithmetic with no proof, the ⚡ and "rind" cells of
-   ALGORITHMS.md, such as parts of P-384 and P-521, x86_64 SHA-256, and the
+   ALGORITHMS.md, such as parts of P-384 and P-521, x86_64 SHA-256, the
    portable RSA multiplication (its Montgomery products on 64-bit limbs too,
    whose proof is parked until
-   quest/m4/verified/rsa-verify-portable-four-product.md).
+   quest/m4/verified/rsa-verify-portable-four-product.md), and armv7 Ed25519.
 2. Code ported by hand from C or from another Rust backend: aws-lc's
    constant-time SSE2 AES and integer GHASH, and curve25519-dalek's AVX2
    backend, ported to intrinsics.

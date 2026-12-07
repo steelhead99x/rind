@@ -27,6 +27,24 @@ git_only = true
 name = "rind-openssl"
 git_only = true
 
+# Trusted publishing cannot create a crate. The maintainer publishes each
+# first version by hand and then removes its entry.
+[[package]]
+name = "rind-digest"
+release = false
+
+[[package]]
+name = "rind-aead"
+release = false
+
+[[package]]
+name = "rind-kem"
+release = false
+
+[[package]]
+name = "rind-signature"
+release = false
+
 # rind-aws-lc-rs and rind-rustls, whose optional `fips` feature depends on the
 # unpublished rind-fips: crates.io refuses a package that depends on a crate it
 # lacks, even optionally. Their entries come out when rind-fips is published or

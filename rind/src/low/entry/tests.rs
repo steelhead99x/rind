@@ -1086,8 +1086,7 @@ fn autohold_batches_until_a_public_call_or_its_limit() {
     crate::low::leave_cpu_state(1);
 }
 
-// The test catches a panic, which a `panic = "abort"` target such as wasm cannot.
-#[cfg(all(debug_assertions, panic = "unwind"))]
+#[cfg(debug_assertions)]
 #[test]
 fn public_entry_does_not_cover_secret_copies() {
     use super::Entry;

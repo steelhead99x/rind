@@ -568,18 +568,20 @@ theorem from_x962_compressed_spec (h : Runs) (b : Slice U8) :
     have hxl : xs.length = 32 := by rw [← hxv]; exact hl
     rw [hxv] at hw
     simp only [core.option.Option.ok_or, core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
-    -- The fork compares `x` with p in constant time (steelhead99x/rind#380).
-    simp only [lift, bind_ok]
-    step with bignum_cmp_lt_spec as ⟨i, hi⟩
-    simp only [Std.Array.val_to_slice, wordsNat_CURVE_PRIME, hw] at hi
+    -- The fork compares in constant time, with s2n-bignum's `bignum_cmp_lt`.
+    let* ⟨ s, s_post ⟩ ← Array.to_slice.step_spec
+    let* ⟨ s1, s1_post ⟩ ← Array.to_slice.step_spec
+    let* ⟨ i, i_post ⟩ ← bignum_cmp_lt_spec
+    have hi : i.val = if beNat xs < p256 then 1 else 0 := by
+      subst s_post s1_post
+      simp [i_post, hw, wordsNat_CURVE_PRIME]
     by_cases hlt : beNat xs < p256
     swap
-    · have : i = 0#u64 := UScalar.eq_of_val_eq (by simpa [hlt] using hi)
-      subst this
-      simp [Decoded, decompress, hlt, core.convert.IntoFrom.into,
-        error.Error.Insts.CoreConvertFromKeyFormatError.from]
-    have : i ≠ 0#u64 := fun h0 => by subst h0; simp [hlt] at hi
-    simp only [this, ↓reduceIte]
+    · have h0 : i = 0#u64 := by simp only [hlt, ↓reduceIte] at hi; scalar_tac
+      simp only [h0, ↓reduceIte]
+      simp [Decoded, decompress, hlt, error.Error.Insts.CoreConvertFromKeyFormatError.from]
+    have h1 : ¬i = 0#u64 := by simp only [hlt, ↓reduceIte] at hi; scalar_tac
+    simp only [h1, ↓reduceIte]
     have hwp : feNat w < p256 := by rw [feNat, hw]; exact hlt
     rw [as_mont_repr h w hwp]
     simp only [bind_ok, Swu.sqr h, a_mont, Swu.add, Swu.mul h, b_mont, sqrt_candidate h]
