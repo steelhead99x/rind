@@ -1,5 +1,7 @@
-import Rind.X86_64.Funs
-import Rind.Vale
+module
+public import Rind.X86_64.Funs
+public import Rind.Vale
+@[expose] public section
 open Aeneas Aeneas.Std Result rind.vale
 
 /-!

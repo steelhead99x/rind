@@ -1,6 +1,9 @@
-import Rind.X86_64.AwsLc
-import Rind.X86_64.Blockwise
-import Rind.Bytes
+module
+public import Rind.X86_64.AwsLc
+public import Rind.X86_64.Blockwise
+public import Rind.Bytes
+import all Aeneas.Std.Scalar.SaturatingOps -- Unfold the additions in saturating_add_spec.
+@[expose] public section
 open Aeneas Aeneas.Std Result rind.spec
 
 /-!

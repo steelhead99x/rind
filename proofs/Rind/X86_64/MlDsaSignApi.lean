@@ -1,5 +1,7 @@
-import Rind.X86_64.MlDsaKeyPair
-import Rind.X86_64.MlDsaSignFips
+module
+public import Rind.X86_64.MlDsaKeyPair
+public import Rind.X86_64.MlDsaSignFips
+@[expose] public section
 
 /-!
 # ML-DSA's signing API on x86_64, against FIPS 204

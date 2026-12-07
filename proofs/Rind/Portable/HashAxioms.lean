@@ -1,5 +1,7 @@
-import Rind.Portable.Hmac
-import Rind.Portable.DigestApi
+module
+public import Rind.Portable.Hmac
+public import Rind.Portable.DigestApi
+@[expose] public section
 open rind.portable
 
 /-!

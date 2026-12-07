@@ -1,6 +1,8 @@
-import RindIsa.X86_64.Sqrx8x
-import Rind.X86_64.Acct
-import Rind.X86_64.Mulx4xAsm
+module
+public import RindIsa.X86_64.Sqrx8x
+public import Rind.X86_64.Acct
+public import Rind.X86_64.Mulx4xAsm
+@[expose] public section
 
 /-! # bn_sqrx8x_internal's blocks, run
 
@@ -67,44 +69,20 @@ theorem gsum_split (g : Nat → Nat) (m n : Nat) :
 theorem val_split (f : Nat → BitVec 64) (m n : Nat) :
     val f (m + n) = val f m + 2 ^ (64 * m) * val (fun i => f (m + i)) n := gsum_split _ m n
 
-open Lean Meta Elab Tactic in
-/-- Clears the hypotheses about the machine's state, which `bv_omega` would otherwise case split on to no use:
-an address's bounds take only the arrays' bounds and the indices'. -/
-elab "clear_state" : tactic => withMainContext do
-  let mut g ← getMainGoal
-  for d in (← getLCtx) do
-    if d.isImplementationDetail then continue
-    let ty ← instantiateMVars d.type
-    if (ty.find? fun e => e.isConstOf ``VG.X86_64.State.gpr || e.isConstOf ``VG.Mem.readW ||
-        e.isConstOf ``VG.X86_64.State.rd || e.isConstOf ``VG.X86_64.State.wr ||
-        e.isConstOf ``VG.X86_64.State.cf || e.isConstOf ``VG.X86_64.State.of).isSome then
-      try g ← g.clear d.fvarId catch _ => pure ()
-  replaceMainGoal [g]
-
-/-- Words `i` of `p` and `j` of `q`, neither wrapping, are apart if one ends before the other starts. -/
-theorem apart_wa (p q : Addr) (i j : Nat) (hp : p.toNat + 8 * i + 8 ≤ 2 ^ 64) (hq : q.toNat + 8 * j + 8 ≤ 2 ^ 64)
-    (h : p.toNat + 8 * i + 8 ≤ q.toNat + 8 * j ∨ q.toNat + 8 * j + 8 ≤ p.toNat + 8 * i) :
-    Apart (p + BitVec.ofNat 64 i * 8#64) (q + BitVec.ofNat 64 j * 8#64) := by
-  have ha : (p + BitVec.ofNat 64 i * 8#64).toNat = p.toNat + 8 * i := by
-    simp only [BitVec.toNat_add, BitVec.toNat_mul, BitVec.toNat_ofNat]; omega
-  have hb : (q + BitVec.ofNat 64 j * 8#64).toNat = q.toNat + 8 * j := by
-    simp only [BitVec.toNat_add, BitVec.toNat_mul, BitVec.toNat_ofNat]; omega
-  unfold Apart
-  rw [BitVec.toNat_sub, BitVec.toNat_sub, ha, hb]
-  omega
-
 set_option hygiene false in
 /-- Discharges the side conditions of a block's run. -/
 macro "sqrx_disch" : tactic => `(tactic| no_recover first
   | decide
+  | word_apart
   | (try simp only [rd_setReg, wr_setReg, rd_arithFlags, wr_arithFlags, rd_setFlags, wr_setFlags, rd_setMem,
         wr_setMem]) <;>
      first
+      | word_region
       | (refine inR (List.mem_append_right _ rF) ?_; simp only; clear_state; bv_omega)
       | (refine inR rF ?_; simp only; clear_state; bv_omega)
       | (refine inR rA ?_; simp only; clear_state; bv_omega)
       | (refine inR rN ?_; simp only; clear_state; bv_omega)
-      | (apply apart_wa <;> omega)
+      | (apply apart_indexed <;> omega)
       | (unfold Apart; clear_state; constructor <;> bv_omega)
       | omega)
 
@@ -120,7 +98,7 @@ macro_rules
       BitVec.add_sub_cancel, BitVec.reduceSub,
       VG.X86_64.State.setReg32, setWidth_zero32, Nat.reduceAdd, Nat.reduceSub, Nat.reduceDiv, Nat.reducePow,
       Nat.add_zero, ofNat_zero, BitVec.add_zero, add_zero', zero_add', signExtend_zero, signExtend_zero',
-      readW_writeW_eq, readW_writeW_sep, gpr_setReg, mem_setReg, rd_setReg, wr_setReg, cf_setReg, of_setReg,
+      readW_writeW_self, readW_writeW_sep, gpr_setReg, mem_setReg, rd_setReg, wr_setReg, cf_setReg, of_setReg,
       gpr_arithFlags, mem_arithFlags, rd_arithFlags, wr_arithFlags, cf_arithFlags, of_arithFlags, gpr_setFlags,
       mem_setFlags, rd_setFlags, wr_setFlags, cf_setFlags, of_setFlags, gpr_setMem, mem_setMem, rd_setMem, wr_setMem,
       cf_setMem, of_setMem, zf_setReg, zf_setFlags, zf_arithFlags, zf_setMem, sf_setReg,

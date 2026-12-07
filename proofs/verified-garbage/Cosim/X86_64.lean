@@ -603,6 +603,12 @@ def callRel : ByteArray := ByteArray.mk #[0xE8] ++ rel32 (insnAddr + 5)
 def caseBytes (start out : Img) (marker : Bool) (mask : Nat) : ByteArray :=
   (start.encode ++ out.encode).push (if marker then 1 else 0) |>.push mask.toUInt8
 
+/-- `vpmadd52luq` or `vpmadd52huq` on ymm registers, of which VEX encodes
+the same instruction. -/
+def isMadd52 : Instr → Bool
+  | .vop (.vpmadd52luq ..) | .vop (.vpmadd52huq ..) | .vpmadd52Load .. => true
+  | _ => false
+
 /-- The blocks of one group of lines of VG's code, with the CPU features
 each needs, `n` cases each; or why there are none. Lines that only the
 linker or the assembler give meaning (a static's address, a jump) have
@@ -627,7 +633,13 @@ def blocks (kind : String) (lines : List String) (code : ByteArray) (n : Nat) :
       cases := cases.push (caseBytes img out false 15)
     return .ok [({ text := "call (direct); ret", kind := .call, code := callRel, cases }, [])]
   | "insn", _ =>
-    let cs := candidates lines
+    -- `{vex}` marks a `vpmadd52luq` or `vpmadd52huq` encoded with VEX, as
+    -- rind's AVX-IFMA code has it (`vg-print x86_64-vex`): the model's
+    -- instruction of the text after it, which needs AVX-IFMA, not AVX-512.
+    let (vex, lines) := match lines with
+      | [l] => if l.startsWith "{vex} " then (true, [(l.drop "{vex} ".length).toString]) else (false, lines)
+      | _ => (false, lines)
+    let cs := (candidates lines).filter fun i => !vex || isMadd52 i
     if cs.isEmpty then return .error s!"{text}: no instruction of the model prints as this"
     let mut out := []
     for i in cs do
@@ -645,7 +657,7 @@ def blocks (kind : String) (lines : List String) (code : ByteArray) (n : Nat) :
         let some (_, img, o, mask) ← insnCase i
           | return .error s!"{text}: the model faults in every state tried ({repr i})"
         cases := cases.push (caseBytes img o false mask)
-      out := out ++ [({ text, kind := .insn, code, cases }, i.requires)]
+      out := out ++ [({ text, kind := .insn, code, cases }, if vex then ["avxifma"] else i.requires)]
     if out.isEmpty then return .error s!"{text}: the model faults in every state tried"
     return .ok out
   | _, _ => return .error s!"{text}: unknown kind {kind}"

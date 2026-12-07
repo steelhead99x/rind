@@ -1,4 +1,6 @@
-import Rind.X86_64.Lanes512
+module
+public import Rind.X86_64.Lanes512
+@[expose] public section
 open Aeneas Aeneas.Std Result rind.vale rind.simd Polynomial
 
 /-!

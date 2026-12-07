@@ -13,7 +13,7 @@ technical scope to attach.
 - The scope, with file and line counts and what is machine-checked versus
   human-reviewed: [AUDIT-SCOPE.md](AUDIT-SCOPE.md); the threat model, provenance,
   and checks: [AUDIT.md](AUDIT.md).
-- Pure Rust, no C toolchain, memory-safe outside `low`, the FIPS build's DRBG handle, and the bindings:
+- No C toolchain, memory-safe outside `low`, the FIPS build's DRBG handle, and the bindings:
   [AUDIT.md's `unsafe` table](AUDIT.md#unsafe), [BENCHMARKS.md's build cost](BENCHMARKS.md#build-cost).
 - Formal proofs, and the trust base they rest on:
   [BENCHMARKS.md's verified code](BENCHMARKS.md#verified-code),
@@ -78,7 +78,7 @@ infrastructure, funded by donors, rustls among them.
 - Asks for: no formal application process is published; it links maintainers
   with funders and points to donate@abetterinternet.org for upcoming
   initiatives.
-- Cite: rind as a pure-Rust backend for rustls ([rind-rustls](rind-rustls/README.md)),
+- Cite: rind as a backend for rustls ([rind-rustls](rind-rustls/README.md)),
   which Prossimo already supports.
 - Open: whether to write to them at all, or to start through
   rustls's maintainers; and what initiative, if any, rind would be.

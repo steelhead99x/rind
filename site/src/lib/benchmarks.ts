@@ -321,7 +321,7 @@ function markdown(): string {
 			report.gaps.map((g, i) => [`${i + 1}`, gapOperations(g), gapPlaces(g), gapRatio(g), decision(g)]),
 		),
 		"## Verified code",
-		"A ✓ means a published, machine-checked proof shows that all the code computing the operation, as that library runs it on that host, gives the specified result for every input.",
+		report.rule,
 		table(
 			["Library", "Operations", "Platform", "Proof"],
 			report.verified.map((v) => [

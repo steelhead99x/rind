@@ -1,4 +1,6 @@
-import Rind.Spec
+module
+public import Rind.Spec
+@[expose] public section
 
 /-!
 # NIST curves

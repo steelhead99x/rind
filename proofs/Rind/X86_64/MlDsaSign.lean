@@ -1,6 +1,8 @@
-import Rind.X86_64.MlDsaKeygen
-import Rind.X86_64.MlDsaMask
-import Rind.X86_64.MlDsaPackZ
+module
+public import Rind.X86_64.MlDsaKeygen
+public import Rind.X86_64.MlDsaMask
+public import Rind.X86_64.MlDsaPackZ
+@[expose] public section
 
 /-!
 # ML-DSA signing on x86_64

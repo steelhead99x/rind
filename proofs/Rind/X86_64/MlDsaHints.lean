@@ -1,5 +1,7 @@
-import Rind.X86_64.MlDsaPack
-import Rind.MlDsaHints
+module
+public import Rind.X86_64.MlDsaPack
+public import Rind.MlDsaHints
+@[expose] public section
 
 /-!
 # ML-DSA's hints on x86_64

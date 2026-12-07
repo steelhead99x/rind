@@ -174,7 +174,7 @@ pub(crate) struct HaveAvx512ForAesGcm(());
 
 impl HaveAvx512ForAesGcm {
     pub(crate) fn check() -> Option<Self> {
-        match has(AES_GCM_BASE | AVX512F | AVX512BW | AVX512VL | VPCLMULQDQ | VAES) {
+        match has(AVX512_AES_GCM) {
             true => Some(Self(())),
             false => None,
         }
@@ -188,12 +188,7 @@ impl HaveAvx512ForAesGcm {
     /// pyca/verified-garbage's AVX-512 AES-GCM, which runs on every CPU this
     /// token is for, whether or not it is faster there.
     pub(crate) fn vg_anywhere(self) -> HaveAvx512ForVgAesGcm {
-        const {
-            assert!(
-                (AES_GCM_BASE | AVX512F | AVX512BW | AVX512VL | VPCLMULQDQ | VAES) & VG_AES_GCM
-                    == VG_AES_GCM
-            )
-        };
+        const { assert!(AVX512_AES_GCM & VG_AES_GCM == VG_AES_GCM) };
         HaveAvx512ForVgAesGcm(())
     }
 }
@@ -204,6 +199,11 @@ impl HaveAvx512ForAesGcm {
 /// needs a subset.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct HaveAvx512ForVgAesGcm(());
+
+/// What `HaveAvx512ForAesGcm` checks: the AVX-512 kernels' ISA, and BMI2
+/// for the `bzhi` their structured update loops run. VG's AVX-512 AES-GCM
+/// needs no BMI2, but takes this token anyway.
+const AVX512_AES_GCM: u32 = AES_GCM_BASE | BMI2 | AVX512F | AVX512BW | AVX512VL | VPCLMULQDQ | VAES;
 
 const VG_AES_GCM: u32 =
     SSSE3 | PCLMULQDQ | AVX | AVX2 | AVX512F | AVX512BW | VAES | VPCLMULQDQ | AES;
@@ -226,6 +226,28 @@ impl HaveVaesAvx2ForAesGcm {
     /// Vale's AES-GCM, for short messages, runs here too.
     pub(crate) fn avx_movbe(self) -> HaveAvxMovbeForAesGcm {
         HaveAvxMovbeForAesGcm(())
+    }
+}
+
+/// Proof that the CPU has AVX, SSSE3, AES-NI, AVX2, and VAES, which
+/// pyca/verified-garbage's AES-CTR on 256-bit vectors needs.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct HaveVaesForVgAesCtr(());
+
+impl HaveVaesForVgAesCtr {
+    pub(crate) fn check() -> Option<Self> {
+        has(AVX | SSSE3 | AES | AVX2 | VAES).then_some(Self(()))
+    }
+}
+
+/// Proof that the CPU has AVX, AES-NI, AVX2, and VAES, which rind's AES-CBC
+/// decryption on 256-bit vectors needs.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct HaveVaesForAesCbc(());
+
+impl HaveVaesForAesCbc {
+    pub(crate) fn check() -> Option<Self> {
+        has(AVX | AES | AVX2 | VAES).then_some(Self(()))
     }
 }
 
@@ -287,6 +309,7 @@ std::thread_local! {
 /// in a test `admin/ct-binsec` runs: it sets `RIND_CT_BINSEC` and stubs VG's
 /// AVX-512 routines, so none runs on a CPU without AVX-512 F, BW, and VL.
 #[cfg(test)]
+#[cfg_attr(coverage_nightly, coverage(off))]
 pub(crate) fn force_avx512_for_vg_mlkem() {
     assert!(
         std::env::var_os("RIND_CT_BINSEC").is_some(),
@@ -637,31 +660,6 @@ impl HaveFp16ForVgHmac {
     }
 }
 
-/// Proof that the CPU has what pyca/verified-garbage's AES-CTR and AES-CBC
-/// decryption on 256-bit VAES vectors run: AVX, SSSE3, AES-NI, AVX2, and
-/// VAES, both routines' `_FEATURES`.
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct HaveVaesForVgAes(());
-
-impl HaveVaesForVgAes {
-    pub(crate) fn check() -> Option<Self> {
-        has(AVX | SSSE3 | AES | AVX2 | VAES).then_some(Self(()))
-    }
-}
-
-/// Proof that the CPU has what pyca/verified-garbage's AES-CBC decryption on
-/// 512-bit VAES vectors runs: AVX-512 F, with what [`HaveVaesForVgAes`]
-/// proves, a superset of its `_FEATURES`. Intel's cores that slow down on
-/// 512-bit vectors run it too, unmeasured, as PLATFORMS.md says.
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct HaveAvx512ForVgAes(());
-
-impl HaveAvx512ForVgAes {
-    pub(crate) fn check() -> Option<Self> {
-        has(AVX | SSSE3 | AES | AVX2 | VAES | AVX512F).then_some(Self(()))
-    }
-}
-
 /// Whether the CPU is Intel's, for code that is fastest on one vendor's cores.
 pub(crate) fn is_intel() -> bool {
     has(INTEL)
@@ -1008,6 +1006,23 @@ pub(crate) fn missing_cpu_feature() -> Option<&'static str> {
 mod tests {
     use super::*;
     use crate::low::abi::call;
+
+    /// The AVX-512 AES-GCM kernels run `bzhi`, so their token needs BMI2,
+    /// and a CPU without it falls to the next tier.
+    #[test]
+    fn avx512_aes_gcm_needs_bmi2_for_bzhi() {
+        for kernel in [
+            include_str!("aes_gcm_vaes/aes_gcm_enc_update_vaes_avx512.linux.s"),
+            include_str!("aes_gcm_vaes/aes_gcm_dec_update_vaes_avx512.linux.s"),
+        ] {
+            assert!(kernel.contains("bzhi"));
+        }
+        assert_eq!(AVX512_AES_GCM & BMI2, BMI2);
+        let without = AVX512_AES_GCM & !BMI2;
+        assert_ne!(without & AVX512_AES_GCM, AVX512_AES_GCM);
+        // VG's kernels run no BMI2, and stay reachable from the token.
+        assert_eq!(VG_AES_GCM & BMI2, 0);
+    }
 
     #[test]
     fn abi() {
@@ -1403,20 +1418,12 @@ mod tests {
         }
         if let Some(expected) = std::env::var_os("RIND_TEST_X86_VAES_AES_GCM") {
             assert_eq!(HaveVaesAvx2ForAesGcm::check().is_some(), expected == "1");
-            // Every CPU and SDE model with VAES has VPCLMULQDQ and the AVX2
-            // ISA, so VG's VAES AES-CTR and AES-CBC tier is this one; a denial
-            // row for this tier denies `vaes` itself.
-            assert_eq!(HaveVaesForVgAes::check().is_some(), expected == "1");
         }
         if let Some(expected) = std::env::var_os("RIND_TEST_X86_AVX_MOVBE_AES_GCM") {
             assert_eq!(HaveAvxMovbeForAesGcm::check().is_some(), expected == "1");
         }
         if let Some(expected) = std::env::var_os("RIND_TEST_X86_AVX512_AES_GCM") {
             assert_eq!(HaveAvx512ForAesGcm::check().is_some(), expected == "1");
-            // Every CPU and SDE model with AVX-512 and VAES has BW, VL, and
-            // VPCLMULQDQ too, so VG's 512-bit AES-CBC tier is this one; a
-            // denial row for this tier denies `avx512f` or `vaes` itself.
-            assert_eq!(HaveAvx512ForVgAes::check().is_some(), expected == "1");
         }
         if let Some(expected) = std::env::var_os("RIND_TEST_X86_AVX512_ML_KEM") {
             assert_eq!(HaveAvx512ForMlKem::check().is_some(), expected == "1");

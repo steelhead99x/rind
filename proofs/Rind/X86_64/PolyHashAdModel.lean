@@ -1,5 +1,7 @@
-import Rind.X86_64.Asm
-import Rind.Poly1305Limbs
+module
+public import Rind.X86_64.Asm
+public import Rind.Poly1305Limbs
+@[expose] public section
 
 open VG VG.X86_64 rind.x86_64.asm rind.spec.poly1305
 

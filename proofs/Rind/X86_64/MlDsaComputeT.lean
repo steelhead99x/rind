@@ -1,4 +1,6 @@
-import Rind.X86_64.MlDsaKeyPack
+module
+public import Rind.X86_64.MlDsaKeyPack
+@[expose] public section
 
 /-!
 # ML-DSA's `t = NTT⁻¹(Â ŝ₁) + s₂`, rounded and packed, on x86_64

@@ -1,5 +1,7 @@
-import Rind.S2nChaCha20Poly1305
-import Mathlib.Tactic.Ring
+module
+public import Rind.S2nChaCha20Poly1305
+public import Mathlib.Tactic.Ring
+@[expose] public section
 
 namespace rind.armv7.poly1305
 open rind.spec

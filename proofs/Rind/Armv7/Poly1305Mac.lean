@@ -1,5 +1,7 @@
-import Rind.Armv7.Poly1305Finish
-import Rind.Armv7.Poly1305Update
+module
+public import Rind.Armv7.Poly1305Finish
+public import Rind.Armv7.Poly1305Update
+@[expose] public section
 
 open Aeneas Aeneas.Std Result
 namespace rind.armv7.poly1305

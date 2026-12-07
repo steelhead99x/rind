@@ -1,4 +1,6 @@
-import Rind.Spec
+module
+public import Rind.Spec
+@[expose] public section
 open Aeneas Aeneas.Std
 
 /-! How Rust's little-endian byte conversions relate to the numbers in `Rind.Spec`. -/

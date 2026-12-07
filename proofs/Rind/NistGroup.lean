@@ -1,7 +1,9 @@
-import Rind.Nist
-import Mathlib.AlgebraicGeometry.EllipticCurve.Affine.Point
-import Mathlib.GroupTheory.OrderOfElement
-import Mathlib.Algebra.Field.ZMod
+module
+public import Rind.Nist
+public import Mathlib.AlgebraicGeometry.EllipticCurve.Affine.Point
+public import Mathlib.GroupTheory.OrderOfElement
+public import Mathlib.Algebra.Field.ZMod
+@[expose] public section
 
 /-!
 # The NIST curves' group law

@@ -1,5 +1,7 @@
-import Rind.X86_64.MlDsaW1
-import Rind.MlDsaSigning
+module
+public import Rind.X86_64.MlDsaW1
+public import Rind.MlDsaSigning
+@[expose] public section
 
 /-!
 # ML-DSA's `z` packing on x86_64

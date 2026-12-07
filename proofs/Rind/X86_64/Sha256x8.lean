@@ -1,8 +1,10 @@
-import Rind.X86_64.Sha256x8Model
-import Rind.X86_64.ChaCha20Avx2
-import Rind.Sha2Rounds
-import Rind.Aes
-import Rind.GhashSpec
+module
+public import Rind.X86_64.Sha256x8Model
+public import Rind.X86_64.ChaCha20Avx2
+public import Rind.Sha2Rounds
+public import Rind.Aes
+public import Rind.GhashSpec
+@[expose] public section
 
 open Aeneas Aeneas.Std Result rind.simd rind.spec rind.sha256_rounds
 open core.core_arch.x86.avx core.core_arch.x86.avx2

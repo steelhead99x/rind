@@ -1,5 +1,7 @@
-import Rind.AesModes
-import Rind.Core
+module
+public import Rind.AesModes
+public import Rind.Core
+@[expose] public section
 open Aeneas Aeneas.Std Result rind.vale rind.simd
 
 /-!

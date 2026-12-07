@@ -1,11 +1,34 @@
-import Rind.Armv7.Funs
-import Rind.VgChaCha20Glue
+module
+public import Rind.Armv7.Funs
+public import Rind.VgChaCha20Glue
+@[expose] public section
 open Aeneas Aeneas.Std Result rind.spec
+
+/-!
+# armv7's ChaCha20 routines and their dispatch
+
+`low::arm::chacha_armv4::chacha20_ctr32` runs aws-lc's `ChaCha20_ctr32_neon`
+from 192 bytes on a CPU with NEON and `ChaCha20_ctr32_nohw` otherwise.
+`CHACHA20_CTR32_NOHW_SUBROUTINE_CORRECT` and
+`CHACHA20_CTR32_NEON_SUBROUTINE_CORRECT` in
+`proofs/hol-light/armv7/chacha_armv4.ml` prove that each computes
+s2n-bignum's RFC 8439 encryption in place, which `nohw_spec` and `neon_spec`
+restate about the wrappers around them; `admin/prove hol-light armv7` checks
+the theorems against the bytes in rind's release build.
+
+For each routine HOL Light also proves, in
+`CHACHA20_CTR32_NOHW_SUBROUTINE_SAFE` and
+`CHACHA20_CTR32_NEON_SUBROUTINE_SAFE`, that the buffer's address and length,
+the key and counter-and-nonce pointers, the stack pointer, and the code and
+return addresses determine its branch and memory-access trace from entry to
+return, the NEON routine's handoff of its last bytes to the integer loop
+included.
+-/
 
 namespace rind.armv7
 namespace chacha
 
-private abbrev State := Std.Array U32 16#usize
+abbrev State := Std.Array U32 16#usize
 
 /-- The key bytes that the state's words 4 to 11 hold. -/
 def key (st : Std.Array U32 16#usize) := vg.wordBytes ((st.val.drop 4).take 8)
@@ -95,7 +118,7 @@ theorem cipher_spec (st : low.arm.chacha20.ChaCha20) (buf : Slice U8) (hl : buf.
   simp_all [List.map_set, core.num.U32.wrapping_add_bv_eq, UScalar.cast_bv_eq]
   rw [← BitVec.ofNat_toNat, UScalar.bv_toNat, hblocks]
 
-private abbrev keyBuffer := (Array.repeat 32#usize 0#u8).to_slice
+abbrev keyBuffer := (Array.repeat 32#usize 0#u8).to_slice
 
 /-- The first call in the separate-pass AEAD produces the RFC 8439 one-time
 key and leaves the cipher at counter one for the message. -/

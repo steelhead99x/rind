@@ -1,7 +1,9 @@
-import Rind.X86_64.Funs
-import Rind.X86_64.Blockwise
-import Rind.MlKemCoding
-import Rind.Bytes
+module
+public import Rind.X86_64.Funs
+public import Rind.X86_64.Blockwise
+public import Rind.MlKemCoding
+public import Rind.Bytes
+@[expose] public section
 open Aeneas Aeneas.Std Result rind.spec Spec Spec.MLKEM rind.spec.mlkem
 
 namespace rind.x86_64

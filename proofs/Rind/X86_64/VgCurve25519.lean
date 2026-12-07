@@ -1,8 +1,10 @@
-import Rind.X86_64.Funs
-import Rind.VgCurve25519
-import VerifiedGarbage.Spec.X25519.Contract
-import VerifiedGarbage.Spec.Ed25519.KeyPair
-import VerifiedGarbage.Spec.Ed25519.ExpandedSign
+module
+public import Rind.X86_64.Funs
+public import Rind.VgCurve25519
+public import VerifiedGarbage.Spec.X25519.Contract
+public import VerifiedGarbage.Spec.Ed25519.KeyPair
+public import VerifiedGarbage.Spec.Ed25519.ExpandedSign
+@[expose] public section
 open Aeneas Aeneas.Std Result rind.spec
 
 /-!

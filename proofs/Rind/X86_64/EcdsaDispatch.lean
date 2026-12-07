@@ -1,4 +1,6 @@
-import Rind.X86_64.SignatureBuffer
+module
+public import Rind.X86_64.SignatureBuffer
+@[expose] public section
 open Aeneas Aeneas.Std Result
 
 /-!

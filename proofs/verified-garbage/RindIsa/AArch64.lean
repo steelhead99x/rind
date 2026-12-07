@@ -1,4 +1,6 @@
-import VerifiedGarbage.TCB.AArch64.Encode
+module
+public import VerifiedGarbage.TCB.AArch64.Encode
+@[expose] public section
 
 /-!
 # rind's extension of VG's AArch64 model
