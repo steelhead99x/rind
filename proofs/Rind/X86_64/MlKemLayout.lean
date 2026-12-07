@@ -1,4 +1,6 @@
-import Rind.X86_64.MlKemRoutines
+module
+public import Rind.X86_64.MlKemRoutines
+@[expose] public section
 open Aeneas Aeneas.Std Result rind.spec Spec Spec.MLKEM rind.spec.mlkem rind.spec.s2n
 
 /-!
@@ -9,9 +11,11 @@ writes aarch64's copies. Each states a routine through this file's names,
 which `Rind.Aarch64.MlKemLayout` gives aarch64's meaning: a polynomial in the
 NTT domain sits in memory in `lay`'s order, which on x86_64 is the AVX2
 layout, and the routines run where `Simd` holds, here where
-`HaveAvx2::check` finds AVX2. Key generation runs rind's arithmetic where
-`NoVgKeyPair` holds, here where the CPU lacks the AVX-512 that
-pyca/verified-garbage's key generation takes.
+`HaveAvx2::check` finds AVX2. ML-KEM-768's key generation runs rind's
+arithmetic where `NoVgKeyPair` holds, here where the CPU lacks the AVX-512
+that pyca/verified-garbage's key generation takes, and a rank-4 matrix's
+sampling asks the CPU for AVX-512 too (`Probes8x`), a hypothesis aarch64's
+copies drop.
 -/
 
 namespace rind.x86_64
@@ -28,10 +32,10 @@ def Simd : Prop := HasAvx2
 their CPU check finds no token. -/
 def NoVgKeyPair : Prop := low.x86_64.mlkem768_vg.KeyPair.check = ok none
 
-/-- The ranks whose matrix `sample_ntt` samples four polynomials at a time,
-which its proof covers: ML-KEM-1024's rank 4 runs the eight-way sampler
-here, which `Rind.X86_64.MlKemSample8x` proves. -/
-def SampleRank (k : ℕ) : Prop := k = 2 ∨ k = 3
+/-- The CPU probe for AVX-512 answers, as `sample_ntt` asks it for a rank-4
+matrix: the eight-way sampler runs where it finds the features, and the
+four-way one on each half where it does not. -/
+def Probes8x (k : ℕ) : Prop := k = 4 → ∃ o, low.x86_64.cpu.HaveAvx512ForMlKem.check = ok o
 
 /-- The NTT-domain coefficient memory slot `p` holds, in the AVX2 layout: a
 map from slots to FIPS 203's indices, not the reverse. -/
@@ -67,9 +71,11 @@ theorem CacheHolds.congr {t t' : List I16} {F : Polynomial} (h : ∀ i < 128, (t
 theorem add_get (f g : Polynomial) (p : ℕ) (hp : p < 256) : (f + g)[p]! = f[p]! + g[p]! :=
   MlKemRoutines.add_get f g p hp
 
-/-- The scalar product of three polynomials' NTTs, as FIPS 203 sums it. -/
-def dot3 (X Y : ℕ → Polynomial) : Polynomial :=
-  MultiplyNTTs (X 0) (Y 0) + MultiplyNTTs (X 1) (Y 1) + MultiplyNTTs (X 2) (Y 2)
+/-- The scalar product of `n` polynomials' NTTs, as FIPS 203 sums it. -/
+def dot : ℕ → (ℕ → Polynomial) → (ℕ → Polynomial) → Polynomial
+  | 0, _, _ => Polynomial.zero
+  | 1, X, Y => MultiplyNTTs (X 0) (Y 0)
+  | n + 2, X, Y => dot (n + 1) X Y + MultiplyNTTs (X (n + 1)) (Y (n + 1))
 
 /-- The 12-bit decoding of 384 bytes. -/
 abbrev decode12 (b : Std.Array U8 384#usize) : Polynomial :=
@@ -93,17 +99,35 @@ theorem poly_mulcache_spec (hv : Simd) (x : MlkemMulCache) (a : MlkemPoly)
     low.x86_64.mlkem.mlkem_mulcache_compute x a ⦃ r => CacheHolds r.val F ⦄ :=
   mlkem_mulcache_compute_spec hv x a F h
 
-/-- `mlkem_basemul_k3` is the scalar product of three pairs of polynomials in
+/-- `mlkem_basemul_k2` is the scalar product of two pairs of polynomials in
 the NTT domain, `MultiplyNTTs` summed, times `2 ^ -16`: each first factor's
 coefficients at most `2 ^ 12` in magnitude, and each second factor's mulcache
 beside it. -/
+theorem poly_basemul2_spec (hv : Simd) (r : MlkemPoly)
+    (a b : Std.Array MlkemPoly 2#usize) (bt : Std.Array MlkemMulCache 2#usize)
+    (X Y : ℕ → Polynomial) (ha : ∀ k < 2, ∀ i < 256, |((a.val[k]!).val[i]!).val| ≤ 4096)
+    (hX : ∀ k < 2, NCongr (a.val[k]!).val (X k)) (hY : ∀ k < 2, NCongr (b.val[k]!).val (Y k))
+    (hT : ∀ k < 2, CacheHolds (bt.val[k]!).val (Y k)) :
+    low.x86_64.mlkem.mlkem_basemul_k2 r a b bt ⦃ r' => NMont r'.val (dot 2 X Y) ⦄ :=
+  mlkem_basemul_k2_spec hv r a b bt X Y ha hX hY hT
+
+/-- `mlkem_basemul_k3`, of three pairs, as `poly_basemul2_spec` states. -/
 theorem poly_basemul3_spec (hv : Simd) (r : MlkemPoly)
     (a b : Std.Array MlkemPoly 3#usize) (bt : Std.Array MlkemMulCache 3#usize)
     (X Y : ℕ → Polynomial) (ha : ∀ k < 3, ∀ i < 256, |((a.val[k]!).val[i]!).val| ≤ 4096)
     (hX : ∀ k < 3, NCongr (a.val[k]!).val (X k)) (hY : ∀ k < 3, NCongr (b.val[k]!).val (Y k))
     (hT : ∀ k < 3, CacheHolds (bt.val[k]!).val (Y k)) :
-    low.x86_64.mlkem.mlkem_basemul_k3 r a b bt ⦃ r' => NMont r'.val (dot3 X Y) ⦄ :=
+    low.x86_64.mlkem.mlkem_basemul_k3 r a b bt ⦃ r' => NMont r'.val (dot 3 X Y) ⦄ :=
   mlkem_basemul_k3_spec hv r a b bt X Y ha hX hY hT
+
+/-- `mlkem_basemul_k4`, of four pairs, as `poly_basemul2_spec` states. -/
+theorem poly_basemul4_spec (hv : Simd) (r : MlkemPoly)
+    (a b : Std.Array MlkemPoly 4#usize) (bt : Std.Array MlkemMulCache 4#usize)
+    (X Y : ℕ → Polynomial) (ha : ∀ k < 4, ∀ i < 256, |((a.val[k]!).val[i]!).val| ≤ 4096)
+    (hX : ∀ k < 4, NCongr (a.val[k]!).val (X k)) (hY : ∀ k < 4, NCongr (b.val[k]!).val (Y k))
+    (hT : ∀ k < 4, CacheHolds (bt.val[k]!).val (Y k)) :
+    low.x86_64.mlkem.mlkem_basemul_k4 r a b bt ⦃ r' => NMont r'.val (dot 4 X Y) ⦄ :=
+  mlkem_basemul_k4_spec hv r a b bt X Y ha hX hY hT
 
 /-- `mlkem_reduce` reduces each coefficient into `[0, q)`, keeping it modulo `q`. -/
 theorem poly_reduce_spec (hv : Simd) (a : MlkemPoly) :
@@ -147,6 +171,18 @@ theorem poly_compress_d4_spec (hv : Simd) (r : Std.Array U8 128#usize) (a : Mlke
     low.x86_64.mlkem.mlkem_compress_d4 r a ⦃ r' =>
       toVec (32 * 4) r'.val r'.property = ByteEncode 4 (Polynomial.Compress 4 F) ⦄ :=
   mlkem_compress_d4_spec hv r a F h
+
+theorem poly_compress_d11_spec (hv : Simd) (r : Std.Array U8 352#usize) (a : MlkemPoly)
+    (F : Polynomial) (h : Holds 0 3328 256 a.val F) :
+    low.x86_64.mlkem.mlkem_compress_d11 r a ⦃ r' =>
+      toVec (32 * 11) r'.val r'.property = ByteEncode 11 (Polynomial.Compress 11 F) ⦄ :=
+  mlkem_compress_d11_spec hv r a F h
+
+theorem poly_compress_d5_spec (hv : Simd) (r : Std.Array U8 160#usize) (a : MlkemPoly)
+    (F : Polynomial) (h : Holds 0 3328 256 a.val F) :
+    low.x86_64.mlkem.mlkem_compress_d5 r a ⦃ r' =>
+      toVec (32 * 5) r'.val r'.property = ByteEncode 5 (Polynomial.Compress 5 F) ⦄ :=
+  mlkem_compress_d5_spec hv r a F h
 
 /-- Rejection sampling of a whole number of 24-byte blocks: it returns how
 many coefficients it kept and writes them. -/

@@ -32,7 +32,7 @@ IETF contributions, under [BCP 78].
 `xwing/spec/test-vectors.json` holds the three vectors of
 [draft-connolly-cfrg-xwing-kem]'s Appendix C, from the draft's repository at
 the revision `admin/sync-vectors` pins. `hpke-pq/test-vectors.json` holds
-[draft-ietf-hpke-pq]'s base-mode vectors for MLKEM768-X25519 (KEM 0x647A),
+[draft-ietf-hpke-pq]'s base-mode vectors for ML-KEM-512, ML-KEM-768, ML-KEM-1024, and MLKEM768-X25519,
 one per line, from its repository at the revision `admin/sync-vectors` pins.
 They are IETF contributions, under [BCP 78].
 

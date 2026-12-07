@@ -1,12 +1,14 @@
-import Rind.X86_64.HashToCurve
-import Rind.NistGroup
-import Rind.Nist
-import Rind.LimbArray
-import Rind.X86_64.P256Agree
-import Rind.X86_64.P384Keygen
-import Rind.P256Group
-import Rind.P384Group
-import Mathlib.NumberTheory.LucasLehmer
+module
+public import Rind.X86_64.HashToCurve
+public import Rind.NistGroup
+public import Rind.Nist
+public import Rind.LimbArray
+public import Rind.X86_64.P256Agree
+public import Rind.X86_64.P384Keygen
+public import Rind.P256Group
+public import Rind.P384Group
+public import Mathlib.NumberTheory.LucasLehmer
+@[expose] public section
 open Aeneas Aeneas.Std Result rind.spec
 
 set_option exponentiation.threshold 576

@@ -7,12 +7,16 @@ dev shell's x86_64-linux-gnu-{as,objdump,nm}, so the output is the same on any h
 Every EVEX instruction becomes its `{vex}` form once its registers are ymm0 to ymm15,
 which the assembler refuses for one with no VEX form, as `vpmadd52luq` and
 `vpmadd52huq` have only with AVX-IFMA: a register above ymm15 is renamed onto a ymm
-register free across its whole live range, or else spilled around that range to a
-stack frame the routine allocates (no red zone, so Windows is safe) and frees before
-`ret`, unwiped like any stack temporary. A zmm self-XOR, VG's closing register wipe,
-becomes one `vzeroall`. Any other zmm or mask register fails the run.
+register free across its whole live range, or else a register the range does not use
+is saved to a stack slot around it and restored after. The slots are a frame the
+routine allocates around the one loop that spills (no red zone, so Windows is safe),
+zeroed after the loop and freed. VG's closing wipe of zmm16 to zmm31 is dropped, as
+the output never writes them. Any other zmm or mask register fails the run.
+
+The routine that spills also gets the plan of its loop written to
+proofs/verified-garbage/AvxIfma/Plan.lean, which `AvxIfma.Progs` applies to VG's
+`Prog` to give the code proven there, and `admin/vg-bytes` checks the output is.
 """
-import glob
 import os
 import pathlib
 import re
@@ -37,19 +41,6 @@ sig = (
 )
 docs = [l for l in src.splitlines() if l.startswith("///")]
 FEATURES = "`avx`, `avx2`, `bmi1`, `bmi2`, `adx`, and `avxifma`"
-# A function that spills allocates its frame with `lea` below the stack pointer, on
-# top of whatever its callees use, so each contract's figure is VG's plus the sum of
-# the frames the converted functions allocate. admin/avx-ifma/generate runs the
-# converter twice, so the second pass has every function's frame size.
-spill_max = sum(int(pathlib.Path(f).read_text()) for f in glob.glob("spill_*"))
-docs = [
-    re.sub(
-        r"the (\d+) bytes of stack below it",
-        lambda m: f"the {int(m.group(1)) + spill_max} bytes of stack below it",
-        l,
-    )
-    for l in docs
-]
 docs = [
     re.sub(
         r"The CPU must support the .*",
@@ -211,7 +202,33 @@ for hi in HIGH:
         for i in w:
             mapping[i][hi] = cand
 nslots = len(slot)
-assert not spills or 0 not in jt, (name, "entry is a jump target")
+# The loops, each its head and the index of its closing branch.
+loops = [(addr2i[int(t.split()[1], 16)], i) for i, (a, b, t) in enumerate(ins)
+         if t.split()[0].startswith("j") and t.split()[0] != "jmp" and addr2i[int(t.split()[1], 16)] <= i]
+spill_at = sorted(set(spills) | set(spills_after))
+loop = None
+if spill_at:
+    inside = [(h, j) for h, j in loops if h <= spill_at[0] and spill_at[-1] < j]
+    assert len(inside) == 1, (name, "spills outside one loop", loops, spill_at)
+    loop = inside[0]
+    # Every web of the loop's lies within it, so the frame need not span more.
+    for p, s0, e0 in taken:
+        assert not (s0 < loop[0] <= e0 or s0 <= loop[1] < e0), (name, "web across the loop's ends")
+    # The frame is allocated before the head's label and freed after the closing
+    # branch, so the loop must be entered only by falling into its head and left
+    # only past that branch: no branch from outside into it, none from inside out,
+    # and no `ret` within it.
+    h, j = loop
+    for k, (a, b, t) in enumerate(ins):
+        op = t.split()[0]
+        if op.startswith("j"):
+            tgt = addr2i[int(t.split()[1], 16)]
+            assert (h <= tgt <= j) == (h <= k <= j), (name, "branch across the loop's bounds", t)
+        assert not (h <= k <= j and op.startswith("ret")), (name, "ret inside the loop")
+# The register the wipe of the frame zeroes after the loop: the lowest one not live there.
+wipe_reg = None
+if loop:
+    wipe_reg = min(p for p in range(16) if p not in live_in[loop[1] + 1])
 print(
     name,
     "high regs",
@@ -226,33 +243,45 @@ z = False
 nv = 0
 LP = name[3:] + "_"
 FRAME = 32 * nslots if spills else 0
-pathlib.Path(f"spill_{name}").write_text(str(FRAME))
 # VG proves `Target.noResidue` for its routine: nothing it leaves below the caller's
 # stack pointer depends on secrets. A converted routine that spills, or calls one
-# that does, frees that frame without clearing it, so it can hold the spilled
-# intermediates, secret where the inputs are. rind leaves such stack temporaries
-# unwiped (AGENTS.md), so the contract says so instead of inheriting VG's
-# guarantee. `frames_<name>` is the routine's own frame plus every converted
-# callee's, transitively; admin/avx-ifma/generate's first pass writes them all.
+# that does, zeroes that frame after the loop and then frees it, because rind's
+# simulation proof (proofs/verified-garbage/AvxIfma) needs both machines' stacks
+# equal once the frame is gone. AGENTS.md's clause keeping a proven routine's wipes
+# covers this one, until quest/m4/verified/x25519-ifma-spill-wipe.md extends the
+# proof to drop it. rind does not prove
+# `Target.noResidue` of the re-encoding, so the contract says so instead of
+# inheriting VG's guarantee. `frames_<name>` is the routine's own frame plus every
+# converted callee's, transitively; admin/avx-ifma/generate's first pass writes them all.
 def frames(k):
     f = pathlib.Path(f"frames_{k}")
     return int(f.read_text()) if f.exists() else 0
 residue = FRAME + sum(frames(k) for k in syms if k in CONV)
 pathlib.Path(f"frames_{name}").write_text(str(residue))
+# A frame is allocated below the stack pointer on top of whatever the routine's VG
+# code uses, so each contract's figure is VG's plus the frames of the routine and
+# of the converted routines it calls, transitively: more than it needs where they
+# are not live at once. admin/avx-ifma/generate runs the converter twice, so the
+# second pass has every routine's.
+docs = [
+    re.sub(
+        r"the (\d+) bytes of stack below it",
+        lambda m: f"the {int(m.group(1)) + residue} bytes of stack below it",
+        l,
+    )
+    for l in docs
+]
 if residue:
     docs = [
-        "/// Unlike VG's routine, it does not promise `Target.noResidue`: the ymm registers "
-        "spilled below the stack pointer, by it or by the converted routines it calls, are "
-        "left there uncleared when it returns, so that stack can hold intermediates derived "
-        "from its inputs, secret ones included. rind leaves stack temporaries like these "
-        "unwiped, as it does its own."
+        "/// Unlike VG's routine, it does not promise `Target.noResidue`, which rind does not "
+        "prove of the re-encoding."
         if "Target.noResidue" in l
         else l
         for l in docs
     ]
-if FRAME:
-    out.append(f"lea -{FRAME}(%rsp), %rsp")
 for i, (a, b, t) in enumerate(ins):
+    if loop and i == loop[0]:
+        out.append(f"lea -{FRAME}(%rsp), %rsp")
     out.append(f".L{LP}{a:x}:")
     for p, hi in spills.get(i, []):
         out.append(f"vmovdqu %ymm{p}, {(slot[hi] - 1) * 32}(%rsp)")
@@ -267,16 +296,12 @@ for i, (a, b, t) in enumerate(ins):
         tgt = int(t.split()[1].split()[0], 16)
         out.append("call {" + stubaddr[tgt] + "}")
     elif op == "ret":
-        if spills:
-            out.append(f"lea {FRAME}(%rsp), %rsp")
         out.append(".byte 0xc3")
     elif b[0] == "62":
         tt = t.split("#")[0].strip()
         if op == "vpxorq" and "zmm" in tt:
-            assert re.fullmatch(r"vpxorq %zmm(\d+),%zmm\1,%zmm\1", tt), (name, tt)
-            if not z:
-                out.append("vzeroall")
-                z = True
+            assert re.fullmatch(r"vpxorq %zmm(1[6-9]|[23]\d),%zmm\1,%zmm\1", tt), (name, tt)
+            z = True
             continue
         for hi, lo in mapping[i].items():
             tt = re.sub(rf"%ymm{hi}\b", f"%ymm{lo}", tt)
@@ -290,13 +315,18 @@ for i, (a, b, t) in enumerate(ins):
         out.append(".byte " + ",".join("0x" + x for x in b))
     for p, hi in spills_after.get(i, []):
         out.append(f"vmovdqu {(slot[hi] - 1) * 32}(%rsp), %ymm{p}")
+    if loop and i == loop[1]:
+        out.append(f"vpxor %xmm{wipe_reg}, %xmm{wipe_reg}, %xmm{wipe_reg}")
+        for k in range(nslots):
+            out.append(f"vmovdqu %ymm{wipe_reg}, {32 * k}(%rsp)")
+        out.append(f"lea {FRAME}(%rsp), %rsp")
 FRAME_NOTE = (
-    f", and its ymm16 to ymm31 accumulators renamed onto free ymm0 to\n// ymm15 or spilled to a {FRAME}-byte frame"
+    f", and its ymm16 to ymm31 accumulators renamed onto free ymm0 to\n// ymm15, or held there while a {FRAME}-byte frame around its ladder's loop saves\n// what they displace"
     if FRAME
     else ""
 )
 WIPE_NOTE = (
-    ", but for its closing wipe of zmm16 to zmm31,\n// which becomes one `vzeroall`"
+    ", without its closing wipe of zmm16 to zmm31, which it never\n// writes"
     if z
     else ""
 )
@@ -325,4 +355,39 @@ rs = f'''// SPDX-License-Identifier: Apache-2.0 OR BSD-3-Clause
 }}
 '''
 pathlib.Path(f"{REPO}/rind/src/low/x86_64/avx_ifma/{name}.rs").write_text(rs)
+if loop:
+    h, j = loop
+    steps = []
+    for i in range(h, j):
+        ren = sorted((hi - 16, lo) for hi, lo in mapping[i].items())
+        sv = sorted((p, (slot[hi] - 1) * 32) for p, hi in spills.get(i, []))
+        rs_ = sorted((p, (slot[hi] - 1) * 32) for p, hi in spills_after.get(i, []))
+        if ren or sv or rs_:
+            steps.append(f"  ⟨{i - h}, {ren}, {sv}, {rs_}⟩")
+    plan = f'''/- @generated by admin/avx-ifma/convert.py: the loop of `{name}` that spills. -/
+import AvxIfma.PlanDefs
+
+/-!
+# The re-encoding's plan of `{name}`'s loop
+
+Each step names an instruction of the loop's body by its index, the registers
+ymm16 to ymm31 it renames (by their index from 16) onto ymm0 to ymm15, and the
+registers it saves to the frame before the instruction, and restores after,
+each with its slot's offset from the stack pointer. `AvxIfma.Progs` applies it.
+-/
+
+namespace AvxIfma
+
+/-- The frame's size. -/
+def planFrame : Nat := {FRAME}
+
+/-- The register the frame is zeroed from after the loop. -/
+def planWipe : Nat := {wipe_reg}
+
+def plan : List Step := [
+{("," + chr(10)).join(steps)}]
+
+end AvxIfma
+'''
+    pathlib.Path(f"{REPO}/proofs/verified-garbage/AvxIfma/Plan.lean").write_text(plan)
 print(name, "ok vex", nv, file=sys.stderr)

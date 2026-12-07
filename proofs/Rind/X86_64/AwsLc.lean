@@ -1,5 +1,7 @@
-import Rind.X86_64.Funs
-import Rind.S2nSha512
+module
+public import Rind.X86_64.Funs
+public import Rind.S2nSha512
+@[expose] public section
 open Aeneas Aeneas.Std Result rind.spec
 
 /-!

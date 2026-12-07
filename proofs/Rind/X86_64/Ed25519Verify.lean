@@ -1,7 +1,9 @@
-import Rind.X86_64.Ed25519
-import Rind.X86_64.Ed25519Msm
-import Rind.X86_64.HalfSize
-import Rind.Ed25519Group
+module
+public import Rind.X86_64.Ed25519
+public import Rind.X86_64.Ed25519Msm
+public import Rind.X86_64.HalfSize
+public import Rind.Ed25519Group
+@[expose] public section
 open Aeneas Aeneas.Std Result rind.spec
 
 /-!

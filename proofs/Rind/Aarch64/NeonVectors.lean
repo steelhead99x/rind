@@ -1,4 +1,7 @@
-import Rind.Aarch64.Neon
+module
+public import Rind.Aarch64.Neon
+meta import Rind.Aarch64.Neon
+@[expose] public section
 open Aeneas Aeneas.Std Result
 
 #guard reducesTo (R := BitVec _) ( core.core_arch.arm_shared.neon.generated.veorq_u8 0x00000000000000000000000000000000#128 0x00000000000000000000000000000000#128 ) 0x00000000000000000000000000000000#128

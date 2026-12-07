@@ -1,4 +1,6 @@
-import Rind.X86_64.Mul4xModel
+module
+public import Rind.X86_64.Mul4xModel
+@[expose] public section
 
 open rind.x86_64.asm rind.x86_64.mul4x
 

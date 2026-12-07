@@ -1,10 +1,12 @@
-import Rind.Armv7.ChaCha20Cipher
-import Rind.Armv7.ChaCha20
-import Rind.Armv7.CtEqual
-import Rind.Armv7.HaclPoly1305
-import Rind.Armv7.Poly1305Mac
-import Rind.Armv7.ChaCha20Poly1305Api
-import Rind.Slice
+module
+public import Rind.Armv7.ChaCha20Cipher
+public import Rind.Armv7.ChaCha20
+public import Rind.Armv7.CtEqual
+public import Rind.Armv7.HaclPoly1305
+public import Rind.Armv7.Poly1305Mac
+public import Rind.Armv7.ChaCha20Poly1305Api
+public import Rind.Slice
+@[expose] public section
 open Aeneas Aeneas.Std Result rind.spec
 
 /-!

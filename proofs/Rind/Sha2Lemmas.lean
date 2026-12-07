@@ -1,4 +1,6 @@
-import Rind.Sha2
+module
+public import Rind.Sha2
+@[expose] public section
 open Aeneas Aeneas.Std
 
 /-! Facts about `Rind.Sha2`'s spec that the proofs use. -/

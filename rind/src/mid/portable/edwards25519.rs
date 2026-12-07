@@ -163,6 +163,9 @@ fn is_below_p(y: &[u8; 32]) -> bool {
 pub(crate) struct Scalar(pub(crate) curve25519_dalek::Scalar);
 
 impl Scalar {
+    /// `1`.
+    pub(crate) const ONE: Self = Self(curve25519_dalek::Scalar::ONE);
+
     /// Reads a little-endian scalar, or `None` unless it is below `L`.
     ///
     /// Whether it is below `L` is public; the value stays secret.

@@ -210,34 +210,12 @@ impl Context {
                 key.0,
                 propq.map_or(null(), CStr::as_ptr),
             ));
-            let result = (|| {
-                let (mut ct_len, mut secret_len) = (0, 0);
-                if EVP_PKEY_encapsulate_init(ctx, null()) != 1
-                    || EVP_PKEY_encapsulate(
-                        ctx,
-                        null_mut(),
-                        &mut ct_len,
-                        null_mut(),
-                        &mut secret_len,
-                    ) != 1
-                {
-                    return Err(errors());
-                }
-                let (mut ct, mut secret) = (vec![0; ct_len], vec![0; secret_len]);
-                if EVP_PKEY_encapsulate(
-                    ctx,
-                    ct.as_mut_ptr(),
-                    &mut ct_len,
-                    secret.as_mut_ptr(),
-                    &mut secret_len,
-                ) != 1
-                {
-                    return Err(errors());
-                }
-                ct.truncate(ct_len);
-                secret.truncate(secret_len);
-                Ok((ct, secret, name(EVP_PKEY_CTX_get0_provider(ctx))))
-            })();
+            let result = if EVP_PKEY_encapsulate_init(ctx, null()) == 1 {
+                encapsulate(ctx)
+                    .map(|(ct, secret)| (ct, secret, name(EVP_PKEY_CTX_get0_provider(ctx))))
+            } else {
+                Err(errors())
+            };
             EVP_PKEY_CTX_free(ctx);
             result
         }
@@ -967,17 +945,40 @@ unsafe fn digest_sign_bytes(md: *mut EVP_MD_CTX, message: &[u8]) -> Result<Vec<u
     }
 }
 
-/// An ML-KEM operation takes what the default provider's does: `ikme`,
-/// which rind refuses to encapsulate with, is ignored by decapsulation,
-/// so one array can serve both, and neither duplicates its context.
+/// Queries lengths and encapsulates on an initialized context.
+unsafe fn encapsulate(ctx: *mut EVP_PKEY_CTX) -> Result<(Vec<u8>, Vec<u8>), String> {
+    unsafe {
+        let (mut ct_len, mut secret_len) = (0, 0);
+        if EVP_PKEY_encapsulate(ctx, null_mut(), &mut ct_len, null_mut(), &mut secret_len) != 1 {
+            return Err(errors());
+        }
+        let (mut ct, mut secret) = (vec![0; ct_len], vec![0; secret_len]);
+        if EVP_PKEY_encapsulate(
+            ctx,
+            ct.as_mut_ptr(),
+            &mut ct_len,
+            secret.as_mut_ptr(),
+            &mut secret_len,
+        ) != 1
+        {
+            return Err(errors());
+        }
+        ct.truncate(ct_len);
+        secret.truncate(secret_len);
+        Ok((ct, secret))
+    }
+}
+
+/// The same `ikme` determines a single encapsulation in either provider,
+/// even with a length query first. Decapsulation ignores it, and neither
+/// operation duplicates its context.
 #[test]
 fn ml_kem_operations_take_what_the_default_provider_takes() {
     let ctx = Context::new();
     let reference = common::openssl_3_5(
         "ml_kem_operations_take_what_the_default_provider_takes (the cross-checks)",
     );
-    let key = ctx.generate(c"ML-KEM-768", None, None);
-    let mut ikme = [0u8; 32];
+    let mut ikme = [0x5au8; 32];
     let params = unsafe {
         [
             OSSL_PARAM_construct_octet_string(
@@ -988,23 +989,72 @@ fn ml_kem_operations_take_what_the_default_provider_takes() {
             OSSL_PARAM_construct_end(),
         ]
     };
-    unsafe {
-        let pctx = non_null(EVP_PKEY_CTX_new_from_pkey(ctx.0, key.0, RIND.as_ptr()));
-        assert_ne!(EVP_PKEY_encapsulate_init(pctx, params.as_ptr()), 1);
-        assert!(errors().contains("unsupported by rind"));
-        EVP_PKEY_CTX_free(pctx);
-    }
-    for propq in [RIND].into_iter().chain(reference.then_some(DEFAULT)) {
-        unsafe {
-            let pctx = non_null(EVP_PKEY_CTX_new_from_pkey(ctx.0, key.0, propq.as_ptr()));
-            check(EVP_PKEY_decapsulate_init(pctx, params.as_ptr()));
-            assert_eq!(
-                name(EVP_PKEY_CTX_get0_provider(pctx)),
-                &propq.to_str().unwrap()[9..]
-            );
-            assert!(EVP_PKEY_CTX_dup(pctx).is_null(), "{propq:?}");
-            ERR_clear_error();
-            EVP_PKEY_CTX_free(pctx);
+    for algorithm in ML_KEM {
+        let key = ctx.generate(algorithm, None, None);
+        let mut expected = None;
+        for propq in [RIND].into_iter().chain(reference.then_some(DEFAULT)) {
+            unsafe {
+                let pctx = non_null(EVP_PKEY_CTX_new_from_pkey(ctx.0, key.0, propq.as_ptr()));
+                check(EVP_PKEY_encapsulate_init(pctx, params.as_ptr()));
+                assert_eq!(
+                    name(EVP_PKEY_CTX_get0_provider(pctx)),
+                    &propq.to_str().unwrap()[9..]
+                );
+                assert!(EVP_PKEY_CTX_dup(pctx).is_null(), "{propq:?}");
+                ERR_clear_error();
+
+                let result = encapsulate(pctx).unwrap();
+                assert_eq!(ctx.decapsulate(&key, None, &result.0).unwrap().0, result.1);
+                assert_ne!(encapsulate(pctx).unwrap().0, result.0);
+
+                check(EVP_PKEY_CTX_set_params(pctx, params.as_ptr()));
+                let (mut ct, mut secret) = (vec![0; result.0.len()], [0; 32]);
+                let (mut ct_len, mut secret_len) = (ct.len() - 1, secret.len());
+                assert_ne!(
+                    EVP_PKEY_encapsulate(
+                        pctx,
+                        ct.as_mut_ptr(),
+                        &mut ct_len,
+                        secret.as_mut_ptr(),
+                        &mut secret_len,
+                    ),
+                    1
+                );
+                ERR_clear_error();
+                assert_ne!(encapsulate(pctx).unwrap().0, result.0);
+
+                for len in [0, 31, 33] {
+                    let mut bad_ikme = [0u8; 33];
+                    let bad_params = [
+                        OSSL_PARAM_construct_octet_string(
+                            c"ikme".as_ptr(),
+                            bad_ikme.as_mut_ptr().cast(),
+                            len,
+                        ),
+                        OSSL_PARAM_construct_end(),
+                    ];
+                    assert_ne!(EVP_PKEY_CTX_set_params(pctx, bad_params.as_ptr()), 1);
+                    let error = errors();
+                    if propq == RIND {
+                        assert!(error.contains("invalid argument"), "{error}");
+                    }
+                }
+
+                check(EVP_PKEY_decapsulate_init(pctx, params.as_ptr()));
+                assert_eq!(
+                    name(EVP_PKEY_CTX_get0_provider(pctx)),
+                    &propq.to_str().unwrap()[9..]
+                );
+                assert!(EVP_PKEY_CTX_dup(pctx).is_null(), "{propq:?}");
+                ERR_clear_error();
+                EVP_PKEY_CTX_free(pctx);
+
+                if let Some(expected) = &expected {
+                    assert_eq!(&result, expected, "{algorithm:?}");
+                } else {
+                    expected = Some(result);
+                }
+            }
         }
     }
 }
@@ -1259,6 +1309,48 @@ fn ml_dsa_refuses_a_repeated_parameter() {
                 "{propq:?}"
             );
             unsafe { ERR_clear_error() };
+        }
+    }
+}
+
+/// A repeated `ikme` is refused in either operation, as OpenSSL 3.6's
+/// default provider refuses it, so a second one cannot be ignored for the
+/// first.
+#[test]
+fn ml_kem_refuses_a_repeated_ikme() {
+    let ctx = Context::new();
+    let key = ctx.generate(c"ML-KEM-768", None, None);
+    let (mut first, mut second) = ([1u8; 32], [2u8; 32]);
+    let params = unsafe {
+        [
+            OSSL_PARAM_construct_octet_string(c"ikme".as_ptr(), first.as_mut_ptr().cast(), 32),
+            OSSL_PARAM_construct_octet_string(c"ikme".as_ptr(), second.as_mut_ptr().cast(), 32),
+            OSSL_PARAM_construct_end(),
+        ]
+    };
+    for propq in [RIND].into_iter().chain(openssl_3_6().then_some(DEFAULT)) {
+        unsafe {
+            let pctx = non_null(EVP_PKEY_CTX_new_from_pkey(ctx.0, key.0, propq.as_ptr()));
+            assert_ne!(
+                EVP_PKEY_encapsulate_init(pctx, params.as_ptr()),
+                1,
+                "{propq:?}"
+            );
+            ERR_clear_error();
+            check(EVP_PKEY_encapsulate_init(pctx, null()));
+            assert_ne!(
+                EVP_PKEY_CTX_set_params(pctx, params.as_ptr()),
+                1,
+                "{propq:?}"
+            );
+            ERR_clear_error();
+            assert_ne!(
+                EVP_PKEY_decapsulate_init(pctx, params.as_ptr()),
+                1,
+                "{propq:?}"
+            );
+            ERR_clear_error();
+            EVP_PKEY_CTX_free(pctx);
         }
     }
 }

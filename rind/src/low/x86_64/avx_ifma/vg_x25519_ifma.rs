@@ -3,7 +3,8 @@
 //
 // pyca/verified-garbage's `vg_x25519_ifma` with its EVEX instructions on ymm registers
 // re-encoded as VEX, one for one, and its ymm16 to ymm31 accumulators renamed onto free ymm0 to
-// ymm15 or spilled to a 96-byte frame.
+// ymm15, or held there while a 96-byte frame around its ladder's loop saves
+// what they displace.
 // Not VG's proven bytes: see the module docs.
 //
 // Its `# Safety` contract is `vg::vg_x25519_ifma`'s, with
@@ -17,8 +18,7 @@
 #[unsafe(naked)]
 pub(crate) unsafe extern "sysv64" fn vg_x25519_ifma() {
     core::arch::naked_asm!(
-        r#"lea -96(%rsp), %rsp
-.Lx25519_ifma_0:
+        r#".Lx25519_ifma_0:
 .byte 0x4c,0x8b,0x02
 .Lx25519_ifma_3:
 .byte 0x4c,0x8b,0x4a,0x08
@@ -374,6 +374,7 @@ jne .Lx25519_ifma_c3
 .byte 0xc4,0xe3,0x1d,0x02,0xe4,0x30
 .Lx25519_ifma_3e0:
 .byte 0xbb,0xff,0x00,0x00,0x00
+lea -96(%rsp), %rsp
 .Lx25519_ifma_3e5:
 .byte 0x48,0x83,0xeb,0x01
 .Lx25519_ifma_3e9:
@@ -1458,6 +1459,11 @@ vmovdqu 32(%rsp), %ymm0
 .byte 0x48,0x85,0xdb
 .Lx25519_ifma_f8e:
 jne .Lx25519_ifma_3e5
+vpxor %xmm5, %xmm5, %xmm5
+vmovdqu %ymm5, 0(%rsp)
+vmovdqu %ymm5, 32(%rsp)
+vmovdqu %ymm5, 64(%rsp)
+lea 96(%rsp), %rsp
 .Lx25519_ifma_f94:
 .byte 0xc5,0x7e,0x6f,0x97,0x80,0x06,0x00,0x00
 .Lx25519_ifma_f9c:
@@ -2029,7 +2035,6 @@ call {vg_gf25519_r64_invert}
 .Lx25519_ifma_14dd:
 .byte 0x4c,0x89,0x5e,0x18
 .Lx25519_ifma_14e1:
-lea 96(%rsp), %rsp
 .byte 0xc3
 .p2align 6"#,
         vg_gf25519_r64_invert = sym super::super::vg::vg_gf25519_r64_invert::vg_gf25519_r64_invert,

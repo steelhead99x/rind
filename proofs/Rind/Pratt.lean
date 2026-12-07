@@ -1,5 +1,7 @@
-import Mathlib.NumberTheory.LucasPrimality
-import Mathlib.Tactic.NormNum.Prime
+module
+public import Mathlib.NumberTheory.LucasPrimality
+public import Mathlib.Tactic.NormNum.Prime
+@[expose] public section
 
 /-!
 # Pratt certificates

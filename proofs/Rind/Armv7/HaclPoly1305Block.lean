@@ -1,8 +1,10 @@
-import Rind.Armv7.Funs
-import Rind.Armv7.Poly1305Asm
-import Rind.Armv7.Poly1305Bytes
-import Rind.Armv7.HaclPoly1305Buffer
-import Rind.VgChaCha20Glue
+module
+public import Rind.Armv7.Funs
+public import Rind.Armv7.Poly1305Asm
+public import Rind.Armv7.Poly1305Bytes
+public import Rind.Armv7.HaclPoly1305Buffer
+public import Rind.VgChaCha20Glue
+@[expose] public section
 open Aeneas Aeneas.Std Result
 
 /-!

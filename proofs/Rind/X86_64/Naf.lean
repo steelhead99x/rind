@@ -1,6 +1,8 @@
-import Rind.X86_64.Funs
-import Rind.RsaLemmas
-import Mathlib.Tactic.Ring
+module
+public import Rind.X86_64.Funs
+public import Rind.RsaLemmas
+public import Mathlib.Tactic.Ring
+@[expose] public section
 open Aeneas Aeneas.Std Result rind.spec
 
 /-!

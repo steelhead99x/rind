@@ -1,5 +1,7 @@
-import Rind.Aarch64.Taint
-import RindIsa.AArch64.ChaCha20Poly1305
+module
+public import Rind.Aarch64.Taint
+public import RindIsa.AArch64.ChaCha20Poly1305
+@[expose] public section
 
 open VG VG.AArch64 Rind.AArch64.ChaCha20Poly1305 rind.aarch64.taint
 
@@ -19,8 +21,8 @@ stack pointer, and the constants' address (`Pub`): whatever the key, nonce,
 message, and AAD. `check` (`Rind/Aarch64/Taint.lean`) shows it for each
 program in a computation the kernel checks.
 
-That the routines compute RFC 8439's seal and open is not yet proven: the
-quest `quest/m4/verified/chacha20-poly1305-aarch64/aead.md` owns that.
+`Rind/Aarch64/ChaCha20Poly1305Seal.lean` and `ChaCha20Poly1305Open.lean`
+prove the routines compute RFC 8439's seal and open.
 -/
 
 namespace rind.aarch64.chacha20poly1305asm

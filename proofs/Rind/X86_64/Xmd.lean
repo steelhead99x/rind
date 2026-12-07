@@ -1,5 +1,7 @@
-import Rind.Xmd.Refinement
-import Rind.X86_64.Sha512
+module
+public import Rind.Xmd.Refinement
+public import Rind.X86_64.Sha512
+@[expose] public section
 
 /-!
 # RFC 9380 over the translated SHA-2 contexts
@@ -64,15 +66,15 @@ private theorem xmdContract {C : Type} {B L : Usize}
     simpa only [WP.spec_ok, bv_ofBv] using hd
 
 open mid.sha2 in
-def sha256Xmd :=
+@[no_expose] def sha256Xmd :=
   xmdOps Sha256Context.BLOCK_SZ Sha256Context.new Sha256Context.update Sha256Context.finish
 
 open mid.sha2 in
-def sha384Xmd :=
+@[no_expose] def sha384Xmd :=
   xmdOps Sha512Context.BLOCK_SZ Sha384Context.new Sha384Context.update Sha384Context.finish
 
 open mid.sha2 in
-def sha512Xmd :=
+@[no_expose] def sha512Xmd :=
   xmdOps Sha512Context.BLOCK_SZ Sha512Context.new Sha512Context.update Sha512Context.finish
 
 private theorem usizeMax64 (h64 : System.Platform.numBits = 64) :

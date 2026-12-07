@@ -1,8 +1,10 @@
-import Rind.Slice
-import Rind.X86_64.AesGcmGlue
-import Rind.X86_64.AesCipher
-import Rind.X86_64.Ghash
-import Rind.X86_64.AeadDispatch
+module
+public import Rind.Slice
+public import Rind.X86_64.AesGcmGlue
+public import Rind.X86_64.AesCipher
+public import Rind.X86_64.Ghash
+public import Rind.X86_64.AeadDispatch
+@[expose] public section
 open Aeneas Aeneas.Std Result rind.vale rind.simd
 
 namespace rind.x86_64

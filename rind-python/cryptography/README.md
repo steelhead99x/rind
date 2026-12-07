@@ -2,7 +2,7 @@
 
 [pyca/cryptography](https://cryptography.io)'s `hazmat` API on
 [pyrind](https://github.com/kixel-ai/rind/tree/main/rind-python), for what
-[rind](https://github.com/kixel-ai/rind), a pure-Rust library, covers. Code
+[rind](https://github.com/kixel-ai/rind), a formally verified library, covers. Code
 switches by changing an import, and runs on rind's assembly.
 
 Its Python layer costs part of pyrind's lead over pyca on small messages.

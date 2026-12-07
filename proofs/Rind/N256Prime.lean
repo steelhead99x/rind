@@ -1,4 +1,6 @@
-import Rind.P256Group
+module
+public import Rind.P256Group
+@[expose] public section
 
 /-! That P-256's group order is prime, by a Pratt certificate as
 `Rind.P256Group` proves its field prime: ECDSA's scalars have inverses mod n

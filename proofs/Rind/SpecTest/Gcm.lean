@@ -1,4 +1,6 @@
-import Rind.GhashSpec
+module
+public import Rind.GhashSpec
+@[expose] public section
 
 /-!
 # Vale's GCM, computed

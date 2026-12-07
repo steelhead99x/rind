@@ -197,6 +197,10 @@ impl<const N: usize> PosInt<N> {
         clippy::arithmetic_side_effects,
         reason = "used <= N words fit in memory, so 8 * used does not overflow; out is 8 * used bytes and i < used, so 8 <= end <= out.len()"
     )]
+    #[allow(
+        clippy::needless_range_loop,
+        reason = "Aeneas cannot translate the iterator it suggests"
+    )]
     pub(crate) fn to_bytes<'a>(&self, out: &'a mut [u8]) -> Result<&'a [u8], Error> {
         let required_bytes = self.used * 8;
         let Some(out) = out.get_mut(..required_bytes) else {

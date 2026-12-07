@@ -1,5 +1,7 @@
-import Rind.Armv7.Funs
-import Rind.S2nGcm
+module
+public import Rind.Armv7.Funs
+public import Rind.S2nGcm
+@[expose] public section
 open Aeneas Aeneas.Std Result rind.vale rind.s2n
 
 /-!
@@ -25,7 +27,9 @@ slice on armv7 spans fewer than 2^31 bytes, so `16 * n < 2 ^ 32`, the return
 address is an A32 or T32 `bx` target, the AAPCS keeps sp 4-aligned, and the
 64 bytes below sp that `gcm_ghash_v8` saves registers to neither wrap the
 address space nor overlap the code, the accumulator, the table, or the input.
-Neither routine's constant time is proven.
+For each routine HOL Light also proves that the code, state, table and input
+addresses, block count, incoming stack pointer and caller's return address
+determine its trace through return (`GCM_INIT_V8_SAFE`, `GCM_GHASH_V8_SAFE`).
 -/
 
 namespace rind.armv7

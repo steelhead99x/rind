@@ -1,7 +1,9 @@
-import Rind.Aarch64.AesCipher
-import Rind.Aarch64.Sha3
-import Rind.AesModes
-import Rind.ValeBytes
+module
+public import Rind.Aarch64.AesCipher
+public import Rind.Aarch64.Sha3
+public import Rind.AesModes
+public import Rind.ValeBytes
+@[expose] public section
 open Aeneas Aeneas.Std Result rind.vale rind.simd
 
 /-!
@@ -527,6 +529,16 @@ theorem hw_encrypt_spec {N : Usize} (alg : Algorithm) (hN : N.val = nr alg + 1) 
 is any build: they are of rind's Rust, which is the same on every OS. x86_64's
 is a hypothesis, which the API's shared text takes on both targets. -/
 abbrev AesModesBuild : Prop := True
+
+/-- rind runs the AES-CTR routines the proofs are of, which on aarch64 is
+always. x86_64's is a hypothesis on its CPU, which the API's shared text takes
+on both targets. -/
+abbrev RunsAwsLcCtr : Prop := True
+
+/-- rind runs the AES-CBC decryption routine the proofs are of, which on
+aarch64 is always. x86_64's is a hypothesis on its CPU, which the API's shared
+text takes on both targets. -/
+abbrev RunsAwsLcCbc : Prop := True
 
 /-- `k` holds FIPS 197's round keys, on the crypto extension's AES
 instructions, for the AES key bytes `key`, which `alg` sizes. -/

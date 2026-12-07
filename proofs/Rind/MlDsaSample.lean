@@ -1,4 +1,6 @@
-import VerifiedGarbage.Spec.MlDsa
+module
+public import VerifiedGarbage.Spec.MlDsa
+@[expose] public section
 
 /-!
 # FIPS 204's `RejNTTPoly` and `RejBoundedPoly`, in closed form
