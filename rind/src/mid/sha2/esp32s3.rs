@@ -12,7 +12,6 @@ struct State {
     // The registers expose the digest bytes in little-endian bus words.
     words: [u32; 16],
     blocks: u64,
-    dma_disabled: bool,
 }
 
 impl State {
@@ -20,7 +19,6 @@ impl State {
         Self {
             words: [0; 16],
             blocks: 0,
-            dma_disabled: false,
         }
     }
 
@@ -36,12 +34,7 @@ impl State {
 impl UpdateBlocks for State {
     fn update_blocks(&mut self, blocks: &[u8]) {
         for batch in blocks.as_chunks::<BLOCK>().0.chunks(32) {
-            esp32s3_sha512::compress(
-                &mut self.words,
-                batch,
-                self.blocks == 0,
-                &mut self.dma_disabled,
-            );
+            esp32s3_sha512::compress(&mut self.words, batch, self.blocks == 0);
             self.blocks = self.blocks.saturating_add(batch.len() as u64);
         }
     }

@@ -259,7 +259,12 @@ them. Builds for `x86_64` macOS are untested.
   sections and interrupt handlers.
   Active digests save their state between calls so they can share the
   engine with mbedTLS. Keyed operations and the FIPS module keep their
-  software paths.
+  software paths. Hashing that goes through the public digest API uses the
+  peripheral with the same task-only restriction: that includes P-521
+  signing in `rind-aws-lc-rs` and multipart P-521 signing in
+  `rind-signature`. The peripheral's timing does not depend on its input, so
+  the hardware path has no constant-time check beyond the Rust that feeds it,
+  whose branches depend only on addresses and lengths.
   RSA and the NIST curves run on 64-bit limbs on 64-bit targets and on
   `wasm32` built with `-C target-feature=+wide-arithmetic` (stable from Rust
   1.101), whose 128-bit products take one or two multiply instructions, and

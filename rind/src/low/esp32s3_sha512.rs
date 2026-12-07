@@ -3,6 +3,7 @@
 //! ESP32-S3 SHA-512 through the ESP-IDF 5.5 SHA peripheral driver.
 
 use core::ffi::c_int;
+use core::sync::atomic::{AtomicBool, Ordering};
 
 const BLOCK: usize = 128;
 const SHA2_512: c_int = 4; // SHA_TYPE in the ESP32-S3 ROM sha.h.
@@ -26,6 +27,12 @@ unsafe extern "C" {
     ) -> c_int;
 }
 
+/// Set when a DMA attempt fails, such as when other peripherals hold every
+/// GDMA channel. The SDK can retry the allocation for about a second under
+/// the shared crypto lock, so after one failure every digest takes the
+/// synchronous block path.
+static DMA_DISABLED: AtomicBool = AtomicBool::new(false);
+
 #[repr(align(4))]
 struct AlignedBlock([u8; BLOCK]);
 
@@ -33,12 +40,7 @@ struct AlignedBlock([u8; BLOCK]);
     clippy::arithmetic_side_effects,
     reason = "the SHA state occupies 16 contiguous memory-mapped words"
 )]
-pub(crate) fn compress(
-    words: &mut [u32; 16],
-    blocks: &[[u8; BLOCK]],
-    mut first: bool,
-    dma_disabled: &mut bool,
-) {
+pub(crate) fn compress(words: &mut [u32; 16], blocks: &[[u8; BLOCK]], mut first: bool) {
     let input = blocks.as_flattened();
     // SAFETY: The caller supplies whole blocks in bounded
     // batches. The SDK lock enables the peripheral and serializes all
@@ -52,7 +54,7 @@ pub(crate) fn compress(
         // Match the SDK's S3 threshold. Limit DMA to aligned internal RAM
         // so flash and external RAM use our synchronous block loop.
         let address = input.as_ptr().addr();
-        let dma = !*dma_disabled
+        let dma = !DMA_DISABLED.load(Ordering::Relaxed)
             && input.len() > 256
             && input.as_ptr().align_offset(4) == 0
             && DMA_RAM.contains(&address)
@@ -66,12 +68,18 @@ pub(crate) fn compress(
                 0,
                 first,
             ) != 0;
+        if dma && !retry {
+            // esp_sha_dma waits for idle in ESP-IDF 5.5.1, and the wait in
+            // esp_sha_set_mode keeps the reads below correct if a later SDK
+            // returns while the last block is still running.
+            esp_sha_set_mode(SHA2_512);
+        }
         if !dma || retry {
             // If DMA failed partway through, restart from the saved state.
             if retry {
                 // GDMA allocation can wait under the shared crypto lock.
-                // Make at most one failed attempt per digest context.
-                *dma_disabled = true;
+                // Make at most one failed attempt per boot.
+                DMA_DISABLED.store(true, Ordering::Relaxed);
                 esp_sha_set_mode(SHA2_512);
                 if !first {
                     esp_sha_write_digest_state(SHA2_512, words.as_mut_ptr());
@@ -92,6 +100,9 @@ pub(crate) fn compress(
                 first = false;
             }
         }
+        // Constant time: the peripheral's timing does not depend on its
+        // input, and every branch above depends only on the input's address
+        // and length.
         // Read all registers, independent of the chaining value. The SDK
         // digest-read helper's all-zero fault check branches on the first
         // nonzero word, which may be part of an unfinished digest.
