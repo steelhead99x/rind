@@ -788,6 +788,125 @@ fn group(params: Params<'_>) -> Result<Option<Curve>, Refusal> {
     }
 }
 
+/// The short names in `curve_list` of OpenSSL's `crypto/evp/ec_support.c`,
+/// which `ossl_ec_curve_name2nid` matches without regard to case. The table is
+/// the same in OpenSSL 3.0, 3.5, and master, so one list serves them all.
+const OPENSSL_CURVE_NAMES: [&str; 82] = [
+    "secp112r1",
+    "secp112r2",
+    "secp128r1",
+    "secp128r2",
+    "secp160k1",
+    "secp160r1",
+    "secp160r2",
+    "secp192k1",
+    "secp224k1",
+    "secp224r1",
+    "secp256k1",
+    "secp384r1",
+    "secp521r1",
+    "prime192v1",
+    "prime192v2",
+    "prime192v3",
+    "prime239v1",
+    "prime239v2",
+    "prime239v3",
+    "prime256v1",
+    "sect113r1",
+    "sect113r2",
+    "sect131r1",
+    "sect131r2",
+    "sect163k1",
+    "sect163r1",
+    "sect163r2",
+    "sect193r1",
+    "sect193r2",
+    "sect233k1",
+    "sect233r1",
+    "sect239k1",
+    "sect283k1",
+    "sect283r1",
+    "sect409k1",
+    "sect409r1",
+    "sect571k1",
+    "sect571r1",
+    "c2pnb163v1",
+    "c2pnb163v2",
+    "c2pnb163v3",
+    "c2pnb176v1",
+    "c2tnb191v1",
+    "c2tnb191v2",
+    "c2tnb191v3",
+    "c2pnb208w1",
+    "c2tnb239v1",
+    "c2tnb239v2",
+    "c2tnb239v3",
+    "c2pnb272w1",
+    "c2pnb304w1",
+    "c2tnb359v1",
+    "c2pnb368w1",
+    "c2tnb431r1",
+    "wap-wsg-idm-ecid-wtls1",
+    "wap-wsg-idm-ecid-wtls3",
+    "wap-wsg-idm-ecid-wtls4",
+    "wap-wsg-idm-ecid-wtls5",
+    "wap-wsg-idm-ecid-wtls6",
+    "wap-wsg-idm-ecid-wtls7",
+    "wap-wsg-idm-ecid-wtls8",
+    "wap-wsg-idm-ecid-wtls9",
+    "wap-wsg-idm-ecid-wtls10",
+    "wap-wsg-idm-ecid-wtls11",
+    "wap-wsg-idm-ecid-wtls12",
+    "Oakley-EC2N-3",
+    "Oakley-EC2N-4",
+    "brainpoolP160r1",
+    "brainpoolP160t1",
+    "brainpoolP192r1",
+    "brainpoolP192t1",
+    "brainpoolP224r1",
+    "brainpoolP224t1",
+    "brainpoolP256r1",
+    "brainpoolP256t1",
+    "brainpoolP320r1",
+    "brainpoolP320t1",
+    "brainpoolP384r1",
+    "brainpoolP384t1",
+    "brainpoolP512r1",
+    "brainpoolP512t1",
+    "SM2",
+];
+
+/// The names in that file's `nist_curves`, which it matches exactly.
+const OPENSSL_NIST_NAMES: [&str; 15] = [
+    "B-163", "B-233", "B-283", "B-409", "B-571", "K-163", "K-233", "K-283", "K-409", "K-571",
+    "P-192", "P-224", "P-256", "P-384", "P-521",
+];
+
+/// Whether OpenSSL resolves `name` to a curve, one of rind's or not.
+fn openssl_names_curve(name: &[u8]) -> bool {
+    OPENSSL_NIST_NAMES
+        .iter()
+        .any(|nist| nist.as_bytes() == name)
+        || OPENSSL_CURVE_NAMES
+            .iter()
+            .any(|short| short.as_bytes().eq_ignore_ascii_case(name))
+}
+
+/// The failure OpenSSL's default provider gives an import whose `group` names
+/// no curve it resolves. It reads the group before anything else can defer a
+/// refusal, so `group=foo` fails with `point-format=hybrid` too. A name it
+/// resolves but rind cannot back, such as `secp256k1`, is not one: that key
+/// imports and fails every use with rind's error.
+fn unknown_group(params: Params<'_>) -> Option<Failure> {
+    let name = params.find(c"group")?.utf8()?;
+    (!openssl_names_curve(name)).then(|| {
+        Failure::invalid(&format!(
+            "the group {:?} names no curve",
+            String::from_utf8_lossy(name)
+        ))
+    })
+}
+
 unsafe extern "C" fn import(keydata: *mut c_void, selection: c_int, params: *const Param) -> c_int {
     // SAFETY: OpenSSL imports into a key object it holds, and passes an
     // array.
@@ -798,6 +917,9 @@ unsafe extern "C" fn import(keydata: *mut c_void, selection: c_int, params: *con
     };
     if selection & (SELECT_KEYPAIR | SELECT_DOMAIN_PARAMETERS) == 0 {
         return 0;
+    }
+    if let Some(failure) = unknown_group(params) {
+        return data.provider.status(Err(failure));
     }
     // A key rind cannot back imports, so that its every use fails with
     // rind's error: OpenSSL moves a key here from another provider before
@@ -1382,6 +1504,45 @@ mod tests {
 
         // SAFETY: `data` came from `KeyData::boxed`, freed once.
         drop(unsafe { Box::from_raw(data.cast::<KeyData>()) });
+    }
+
+    /// The names OpenSSL resolves are its short names, folding case, and its
+    /// NIST names, exactly; every curve rind backs is among them.
+    #[test]
+    fn openssl_resolves_its_short_names_and_its_nist_names() {
+        for name in [
+            &b"secp256k1"[..],
+            b"SECP256K1",
+            b"brainpoolP256r1",
+            b"SM2",
+            b"P-224",
+            b"K-163",
+            b"prime256v1",
+        ] {
+            assert!(
+                openssl_names_curve(name),
+                "{}",
+                String::from_utf8_lossy(name)
+            );
+        }
+        for name in [
+            &b""[..],
+            b"foo",
+            b"p-256",
+            b"k-163",
+            b"secp256r1",
+            b"NIST P-256",
+            b"P-256 ",
+        ] {
+            assert!(
+                !openssl_names_curve(name),
+                "{}",
+                String::from_utf8_lossy(name)
+            );
+        }
+        for curve in [Curve::P256, Curve::P384, Curve::P521] {
+            assert!(openssl_names_curve(curve.name().to_bytes()));
+        }
     }
 
     #[test]

@@ -629,6 +629,90 @@ fn names_the_default_provider_refuses_are_refused() {
     }
 }
 
+impl Context {
+    /// Imports domain parameters naming `group`, and a `point-format` if given,
+    /// into the provider `propq` picks, as OpenSSL moves a key between them.
+    fn import_group(
+        &self,
+        propq: &CStr,
+        group: &str,
+        point_format: Option<&str>,
+    ) -> Result<Key, String> {
+        let mut group = CString::new(group).unwrap().into_bytes_with_nul();
+        let mut format = point_format.map(|f| CString::new(f).unwrap().into_bytes_with_nul());
+        unsafe {
+            let mut params = vec![OSSL_PARAM_construct_utf8_string(
+                c"group".as_ptr(),
+                group.as_mut_ptr().cast(),
+                0,
+            )];
+            if let Some(format) = format.as_mut() {
+                params.push(OSSL_PARAM_construct_utf8_string(
+                    c"point-format".as_ptr(),
+                    format.as_mut_ptr().cast(),
+                    0,
+                ));
+            }
+            params.push(OSSL_PARAM_construct_end());
+            let pctx = non_null(EVP_PKEY_CTX_new_from_name(
+                self.0,
+                c"EC".as_ptr(),
+                propq.as_ptr(),
+            ));
+            check(EVP_PKEY_fromdata_init(pctx));
+            let mut key = null_mut();
+            let ok =
+                EVP_PKEY_fromdata(pctx, &mut key, EVP_PKEY_KEY_PARAMETERS, params.as_mut_ptr());
+            EVP_PKEY_CTX_free(pctx);
+            match ok {
+                1 => Ok(Key(key)),
+                _ => Err(errors()),
+            }
+        }
+    }
+}
+
+/// A group name OpenSSL does not resolve fails the import as it does in the
+/// default provider, whatever else the import sets, instead of returning a key
+/// whose every use fails. A name it resolves but rind cannot back still
+/// imports under both, and rind's key fails its uses with rind's error.
+#[test]
+fn an_unknown_group_fails_the_import_as_in_the_default_provider() {
+    let ctx = Context::ec();
+    for group in ["foo", "p-256", "secp256r1", "NIST P-256", "", "P-256 "] {
+        for format in [None, Some("uncompressed"), Some("hybrid")] {
+            assert!(
+                ctx.import_group(DEFAULT, group, format).is_err(),
+                "default: {group:?} {format:?}"
+            );
+            let error = ctx.import_group(RIND, group, format).unwrap_err();
+            assert!(
+                error.contains("names no curve"),
+                "{group:?} {format:?}: {error}"
+            );
+        }
+    }
+    // A name OpenSSL resolves, on a curve rind does not back.
+    for group in [
+        "secp256k1",
+        "brainpoolP256r1",
+        "SECP256K1",
+        "K-163",
+        "P-224",
+    ] {
+        assert!(
+            ctx.import_group(DEFAULT, group, None).is_ok(),
+            "default: {group}"
+        );
+        let key = ctx.import_group(RIND, group, None).unwrap();
+        assert_eq!(key.provider(), "rind", "{group}");
+        let error = ctx
+            .sign(&key, c"SHA256".as_ptr(), b"m", null())
+            .unwrap_err();
+        assert!(error.contains("unsupported by rind"), "{group}: {error}");
+    }
+}
+
 #[test]
 fn ecdh_agrees_with_the_default_provider() {
     let ctx = Context::ec();
