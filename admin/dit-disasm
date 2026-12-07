@@ -33,10 +33,9 @@
 
 import json, os, re, subprocess, sys
 
-# (name, target, extra RUSTFLAGS, expected endings). Every site must also
-# reach a barrier on some path (`site_problem`), and on Linux every path
-# must end in one: an exit that skips the barrier fails even when another
-# path reaches it.
+# (name, target, extra RUSTFLAGS, expected endings). Every path from a site
+# must end in an expected ending, so on Linux an exit that skips the barrier
+# fails even when another path reaches it.
 SB, DSB_ISB, NONE = "sb", "dsb nsh; isb", "no barrier"
 # A call to the function holding `sb`, which `check` counts as `sb` only once
 # it has seen an `sb` in that function's own instructions.
@@ -194,8 +193,6 @@ def site_problem(found, expected):
         return "no path from it reaches an ending"
     if not found <= expected:
         return ", ".join(sorted(found))
-    if not found & {SB, DSB_ISB} and expected & {SB, DSB_ISB}:
-        return "no path reaches a barrier: " + ", ".join(sorted(found))
     return None
 
 
@@ -233,18 +230,12 @@ def self_test():
             True,
         ),
         (
-            "Linux: the part picks sb, else dsb nsh; isb, or none",
+            "Linux: sb, else dsb nsh; isb, with one path that skips both",
             [msr, (0x4, "ldrb", "w8, [x9]", None), (0x8, "cbz", "w8, 0x20 <f+0x20>", None),
              (0xC, "tbz", "w10, #0x4, 0x18 <f+0x18>", None), (0x10, "sb", "", None),
              (0x14, "ret", "", None), (0x18, "dsb", "nsh", None), (0x1C, "isb", "", None),
              (0x20, "ret", "", None)],
-            {SB, DSB_ISB, NONE},
-            True,
-        ),
-        (
-            "Linux: a site that skips the part",
-            [msr, (0x4, "ldp", "x29, x30, [sp], #0x10", None), (0x8, "ret", "", None)],
-            {SB, DSB_ISB, NONE},
+            {SB, DSB_ISB},
             False,
         ),
     ]

@@ -72,9 +72,10 @@ Outside the model:
   secret-independent control flow and addresses stand against it. The one
   speculation barrier rind adds follows setting DIT on Apple's cores, as
   Apple asks, so no instruction after it runs speculatively without DIT:
-  on Apple's platforms by target, and elsewhere where `MIDR_EL1` names an
-  Apple core (or Linux cannot read it), as Linux on Apple silicon does. On
-  other aarch64 cores, where rind sets DIT too, it adds none and relies on
+  on Apple's platforms, and after every DIT set on aarch64 Linux whatever
+  the core, since Linux runs on Apple silicon too and a branch on the part
+  could be mispredicted. On other aarch64 systems (Windows, the BSDs,
+  Android, `no_std`), where rind sets DIT too, it adds none and relies on
   the Arm architecture (Arm ARM DDI 0487 M.d, C5.1.3.3 and B1.5.6),
   untested on hardware. The FIPS module's code keeps Apple's barrier on
   every target, its glibc Linux cores included. `admin/dit-disasm` checks

@@ -6,9 +6,8 @@
 #      available and dsb nsh; isb otherwise, independent of implementer.
 #   2. rind's aarch64 cpu and entry unit tests at the PR's head, debug:
 #      `midr_fixture_selects_the_schedule` (every RIND_TEST_MIDR fixture,
-#      `apple` included), `midr_selects_apple_cores_for_the_dit_barrier`,
-#      `detected_value_matches_midr` (the cached pick against this host's
-#      register), `abi`, and the DIT entry checks.
+#      `apple` included), `detected_value_matches_midr` (the cached picks
+#      against this host's register), `abi`, and the DIT entry checks.
 #   3. With HW_FULL=1, the whole `cargo test -p rind --lib` as well.
 #   4. admin/dit-disasm, where the host has llvm-objdump (rustup's
 #      llvm-tools) and the aarch64-apple-darwin standard library: every
@@ -16,9 +15,10 @@
 #
 # Host: Linux aarch64. Run it twice if you can: on the Pi 5 (Cortex-A76,
 #   implementer 0x41, without DIT, so the tests cover the fixtures), and in
-#   a Linux VM on an Apple-silicon Mac (OrbStack, UTM, or Lima), where
-#   `detected_value_matches_midr` checks the reported part. The VM's
-#   MIDR_EL1 is whatever Hypervisor.framework presents; step 1 prints it.
+#   a Linux VM on an Apple-silicon Mac (OrbStack, UTM, or Lima), where the
+#   kernel should report DIT, so the DIT entry tests set it and run the
+#   barrier on an Apple core. The VM's MIDR_EL1 is whatever
+#   Hypervisor.framework presents; step 1 prints it.
 # Takes: about 15 minutes on a Pi 5 (one debug test build), 40 with HW_FULL=1.
 # Writes: .tmp/hw/dit-barrier-aarch64-<time>/ with summary.md (the comment
 #   for #325), tests.log, dit-disasm.log, and run.log.
@@ -99,7 +99,7 @@ fi
     echo "- \`admin/dit-disasm\`: $disasm"
     if [[ $implementer == 0x61 ]]; then
         echo
-        echo "On this Apple core \`detected_value_matches_midr\` asserts detection still names an Apple part. The barrier itself does not branch on that."
+        echo "This is an Apple core: with DIT reported, the DIT entry tests ran Apple's barrier here. The barrier does not branch on the part."
     fi
 } >"$HW_RUN/summary.md"
 cat "$HW_RUN/summary.md"
