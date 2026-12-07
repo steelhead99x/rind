@@ -783,8 +783,8 @@ fn group(params: Params<'_>, import: bool) -> Result<Option<Curve>, Refusal> {
     } else {
         group.utf8()
     };
-    let name = name
-        .ok_or_else(|| Refusal::Unsupported("the group must be a UTF-8 string".into()))?;
+    let name =
+        name.ok_or_else(|| Refusal::Unsupported("the group must be a UTF-8 string".into()))?;
     match Curve::from_name(name) {
         Some(curve) => Ok(Some(curve)),
         None => Err(Refusal::Unsupported(format!(
