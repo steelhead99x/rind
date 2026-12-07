@@ -899,12 +899,8 @@ fn openssl_names_curve(name: &[u8]) -> bool {
 /// imports and fails every use with rind's error.
 fn unknown_group(params: Params<'_>) -> Option<Failure> {
     let name = params.find(c"group")?.utf8()?;
-    (!openssl_names_curve(name)).then(|| {
-        Failure::invalid(&format!(
-            "the group {:?} names no curve",
-            String::from_utf8_lossy(name)
-        ))
-    })
+    // The name is not echoed: it is the caller's and can be any length.
+    (!openssl_names_curve(name)).then(|| Failure::invalid("the group names no curve"))
 }
 
 unsafe extern "C" fn import(keydata: *mut c_void, selection: c_int, params: *const Param) -> c_int {

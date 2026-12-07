@@ -693,13 +693,8 @@ fn an_unknown_group_fails_the_import_as_in_the_default_provider() {
         }
     }
     // A name OpenSSL resolves, on a curve rind does not back.
-    for group in [
-        "secp256k1",
-        "brainpoolP256r1",
-        "SECP256K1",
-        "K-163",
-        "P-224",
-    ] {
+    // Not a binary curve: a distribution's OpenSSL may be built without those.
+    for group in ["secp256k1", "brainpoolP256r1", "SECP256K1", "P-224"] {
         assert!(
             ctx.import_group(DEFAULT, group, None).is_ok(),
             "default: {group}"
