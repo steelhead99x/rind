@@ -1,6 +1,6 @@
 self-hosted-runner:
   labels:
-    - rind-queue
+    - public
     - rind-queue-linux
 paths:
   # The fork's release.yml queues later pushes with `concurrency.queue`,
