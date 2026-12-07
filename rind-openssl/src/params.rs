@@ -169,13 +169,11 @@ impl Param {
         if name.is_null() {
             return None;
         }
-        let bound = limit.saturating_add(1);
-        let mut len = 0;
-        // SAFETY: the pointer is to a NUL-terminated string that lives as long
-        // as the parameter, and no byte past its NUL is read.
-        while len < bound && unsafe { name.add(len).read() } != 0 {
-            len += 1;
-        }
+        let len = (0..limit.saturating_add(1))
+            // SAFETY: the pointer is to a NUL-terminated string that lives as
+            // long as the parameter, and no byte past its NUL is read.
+            .take_while(|&at| unsafe { name.add(at).read() } != 0)
+            .count();
         // SAFETY: the `len` bytes just read are in the string.
         Some(unsafe { slice::from_raw_parts(name, len) })
     }
