@@ -224,8 +224,9 @@ success-output = "final"
 [profile.emulated]
 slow-timeout = { period = "120s", terminate-after = 10 }
 
-# valgrind, through admin/ctgrind. The slowest measured besides RSA-8192: the
-# VOPRF's largest batch in the portable backend's 64-bit debug build, 1362 s.
+# valgrind, through admin/ctgrind. The slowest measured besides RSA-8192:
+# Argon2's reference KAT in ubuntu-latest's debug build, 1721 s, across the
+# December 5 scheduled run's rows (ARMv7 debug's slowest was 1453 s).
 [profile.ctgrind]
 slow-timeout = { period = "300s", terminate-after = 10 }
 
