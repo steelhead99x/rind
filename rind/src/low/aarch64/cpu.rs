@@ -553,7 +553,8 @@ mod dit {
     /// would run the caller's code speculatively with no barrier, so Linux
     /// does not branch: every DIT set there is followed by the barrier.
     /// Whether DIT is set at all still depends on the kernel reporting it.
-    /// Elsewhere (Windows, the BSDs, Android, `no_std`) no barrier runs.
+    /// Elsewhere no barrier runs: of the other targets, rind finds DIT only
+    /// on Android (PLATFORMS.md).
     ///
     /// The Arm architecture needs none. "Writes to PSTATE occur in program
     /// order without the need for additional synchronization" (Arm ARM DDI

@@ -11,7 +11,7 @@
 #   3. With HW_FULL=1, the whole `cargo test -p rind --lib` as well.
 #   4. admin/dit-disasm, where the host has llvm-objdump (rustup's
 #      llvm-tools) and the aarch64-apple-darwin standard library: every
-#      `msr DIT, #1` on Linux reaches sb or dsb nsh; isb on some path.
+#      path from every `msr DIT, #1` on Linux reaches sb or dsb nsh; isb.
 #
 # Host: Linux aarch64. Run it twice if you can: on the Pi 5 (Cortex-A76,
 #   implementer 0x41, without DIT, so the tests cover the fixtures), and in
