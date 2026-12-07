@@ -1,5 +1,6 @@
-# One weekly PR each: the commit SHAs that sh/pins.sh requires, and the
-# workspace's crates.
+# One weekly PR each: the commit SHAs that sh/pins.sh requires, the
+# workspace's crates, the standalone fixtures' crates, and the site's packages.
+# The tools workflows install by hand are sh/tool-pins.sh's.
 version: 2
 updates:
   - package-ecosystem: github-actions
@@ -37,6 +38,49 @@ updates:
     # major from 1.0 on, a new minor below it, a new patch below 0.1. Each is
     # planned work, an adapter release when it moves the version an adapter
     # tracks (sh/adapter-versions.sh), so quest/m2/upstream-updates.md takes it.
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+
+  # The workspaces outside the root's: the fixtures admin/build-cost builds,
+  # and sh/patch.sh's. They keep no Cargo.lock (admin/binary-size builds the rind
+  # and rustls fixtures from its own admin/binary-size-*.lock, which this does
+  # not update), so the only PR Dependabot opens for them moves a requirement
+  # past a breaking release. Ignoring those, as the root does, would leave
+  # nothing to move them, so a fixture's new major arrives as a PR to take or
+  # close. CI builds only the rind and rustls fixtures and patch/fixture: run
+  # admin/build-cost on the fixture a PR changes before taking it.
+  - package-ecosystem: cargo
+    directories:
+      - /admin/build-cost-fixtures/*
+      - /patch/fixture
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: chore(deps)
+    groups:
+      fixtures:
+        patterns:
+          - "*"
+
+  # The site and its deploy tool. A new major is planned work, as for the
+  # crates. Bun itself is the nixpkgs one flake.nix asserts packageManager names.
+  - package-ecosystem: bun
+    directories:
+      - /site
+      - /site/deploy
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: chore(site)
+    groups:
+      site:
+        patterns:
+          - "*"
     ignore:
       - dependency-name: "*"
         update-types: ["version-update:semver-major"]

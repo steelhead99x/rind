@@ -1,5 +1,7 @@
-import Rind.Aarch64.S2nBignum
-import Rind.KeccakStates
+module
+public import Rind.Aarch64.S2nBignum
+public import Rind.KeccakStates
+@[expose] public section
 open Aeneas Aeneas.Std Result rind.spec
 
 /-!
@@ -21,7 +23,7 @@ alone, its check of whether the CPU has them, and its check of whether one
 state runs `_alt2` pass. None reads an input. -/
 def RunsSha3 : Prop :=
   (∃ e, low.entry.Entry.new_secret = ok e) ∧ low.entry.Entry.assert_held = ok () ∧
-    (∃ t, low.aarch64.cpu.HaveSha3.check_keccak = ok t) ∧
+    (∃ t, low.aarch64.cpu.HaveSha3.check_fast = ok t) ∧
     (∃ t, low.aarch64.cpu.HaveSha3.check = ok t) ∧
     ∃ b, low.aarch64.cpu.keccak_alt2 = ok b
 

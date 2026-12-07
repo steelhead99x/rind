@@ -9,7 +9,8 @@ globs = ["VerifiedGarbage.+"]
 
 # rind's extension of VG's AArch64 model and the programs rind proves in
 # it, with `rind-asm`, which prints their machine code for `admin/prove lean`
-# to check against rind's build.
+# to check against rind's build, and the contracts of routines rind adds to
+# VG's (`RindIsa/Spec/`), trusted as VG's `Spec/` is.
 [[lean_lib]]
 name = "RindIsa"
 globs = ["RindIsa.+"]
@@ -17,6 +18,13 @@ globs = ["RindIsa.+"]
 [[lean_lib]]
 name = "Cosim"
 globs = ["Cosim.+"]
+
+# The code rind runs for X25519 and Ed25519 verification with AVX-IFMA, VG's
+# re-encoded by `admin/avx-ifma/convert.py`, and the proof that it computes
+# what VG's code does.
+[[lean_lib]]
+name = "AvxIfma"
+globs = ["AvxIfma.+"]
 
 [[lean_exe]]
 name = "vg-cosim"

@@ -5,7 +5,9 @@
 //! inputs from a fixed seed. Its output is committed as
 //! `proofs/Rind/X86_64/Avx512Vectors.lean`, which `admin/prove` checks on any
 //! host, and reruns, failing if the output differs, on a CPU with these
-//! instructions.
+//! instructions. The eight-way ML-KEM sampler's, which also need VBMI and
+//! VBMI2, come last, after a marker line, and print only where the CPU has
+//! those.
 //!
 //! Usage: rustc --edition 2024 -O admin/avx512-vectors.rs && ./avx512-vectors
 
@@ -18,6 +20,7 @@ use std::mem::transmute;
 
 type Binary = unsafe fn(__m512i, __m512i) -> __m512i;
 type Unary = unsafe fn(__m512i) -> __m512i;
+type Unary256 = unsafe fn(__m256i) -> __m256i;
 type Ternary = unsafe fn(__m512i, __m512i, __m512i) -> __m512i;
 type Ternary128 = unsafe fn(__m128i, __m128i, __m128i) -> __m128i;
 
@@ -85,6 +88,11 @@ fn rol64<const I: i32>(a: __m512i) -> __m512i {
     _mm512_rol_epi64::<I>(a)
 }
 
+#[target_feature(enable = "avx512f,avx512vl")]
+fn rol64x4<const I: i32>(a: __m256i) -> __m256i {
+    _mm256_rol_epi64::<I>(a)
+}
+
 #[target_feature(enable = "avx512f")]
 fn shuffle_i64x2<const I: i32>(a: __m512i, b: __m512i) -> __m512i {
     _mm512_shuffle_i64x2::<I>(a, b)
@@ -139,6 +147,9 @@ fn q128(x: __m128i) -> String {
 }
 
 const F: &str = "core.core_arch.x86.avx512f";
+/// The line before the eight-way ML-KEM sampler's vectors, which
+/// `admin/prove` compares through on a CPU without VBMI and VBMI2.
+const SAMPLER: &str = "-- The eight-way ML-KEM sampler's intrinsics, which need VBMI and VBMI2";
 const RANDOM: usize = 8;
 
 fn main() {
@@ -162,7 +173,9 @@ fn main() {
         .iter()
         .flat_map(|&a| [(a, [0; 4]), (a, [u128::MAX; 4]), (a, rng.u512())])
         .collect();
-    let mut out = String::from("import Rind.X86_64.Simd\nopen Aeneas Aeneas.Std Result\n\n");
+    let mut out = String::from(
+        "module\npublic import Rind.X86_64.Simd\nmeta import Rind.X86_64.Simd\n@[expose] public section\nopen Aeneas Aeneas.Std Result\n\n",
+    );
     let mut guard = |call: String, result: String| {
         writeln!(out, "#guard reducesTo (R := BitVec _) ( {call} ) {result}").unwrap()
     };
@@ -300,6 +313,74 @@ fn main() {
         guard(format!("{F}._mm512_setr_epi64 {}", args.join(" ")), q(r));
         let r = unsafe { _mm512_set1_epi64(e[0] ^ e[7]) };
         guard(format!("{F}._mm512_set1_epi64 ⟨{}#64⟩", (e[0] ^ e[7]) as u64), q(r));
+    }
+    // SLH-DSA's four-way Keccak-f's AVX-512 VL rotation, after the rest
+    // likewise, on `x`'s low half.
+    let rols: [Unary256; 256] = imm8!(rol64x4);
+    let x4 = unsafe { _mm512_extracti64x4_epi64::<0>(v(x)) };
+    for imm in 0..256 {
+        let r = unsafe { rols[imm](x4) };
+        guard(format!("{F}._mm256_rol_epi64 ⟨{imm}#32⟩ {}", q256(x4)), q256(r));
+    }
+
+    // The eight-way ML-KEM sampler's intrinsics, which need VBMI and VBMI2,
+    // after the rest and `SAMPLER`, so that a CPU without those still prints
+    // every line through `SAMPLER`, which `admin/prove` then compares alone.
+    // Shift counts and compares need lanes near their edges, which random
+    // lanes rarely are.
+    writeln!(out, "{SAMPLER}").unwrap();
+    if std::arch::is_x86_feature_detected!("avx512vbmi")
+        && std::arch::is_x86_feature_detected!("avx512vbmi2")
+    {
+        let mut guard = |call: String, result: String| {
+            writeln!(out, "#guard reducesTo (R := BitVec _) ( {call} ) {result}").unwrap()
+        };
+        let binary: [(&str, Binary); 3] = [
+            ("avx512f._mm512_and_si512", |a, b| unsafe { _mm512_and_si512(a, b) }),
+            ("avx512vbmi._mm512_permutexvar_epi8", |a, b| unsafe {
+                _mm512_permutexvar_epi8(a, b)
+            }),
+            ("avx512bw._mm512_srlv_epi16", |a, b| unsafe { _mm512_srlv_epi16(a, b) }),
+        ];
+        let counts = |x: [u128; 4]| x.map(|l| l & 0x001f_001f_001f_001f_001f_001f_001f_001f);
+        let mut ordered = Vec::new();
+        for &(a, b) in &pairs {
+            ordered.extend([(a, b), (b, a), (a, counts(b))]);
+        }
+        for (name, f) in binary {
+            for &(a, b) in &ordered {
+                let r = unsafe { f(v(a), v(b)) };
+                guard(format!("core.core_arch.x86.{name} {} {}", q(v(a)), q(v(b))), q(r));
+            }
+        }
+        let mut guard32 = |call: String, result: u32| {
+            writeln!(out, "#guard reducesTo (R := Std.U32) ( {call} ) ⟨{result}#32⟩").unwrap()
+        };
+        // Below Q, ML-KEM's prime, at it, and above, in every lane.
+        let near = |x: [u128; 4]| x.map(|l| (l & 0x0003_0003_0003_0003_0003_0003_0003_0003) + 0x0cff_0cff_0cff_0cff_0cff_0cff_0cff_0cff);
+        for &(a, b) in &ordered {
+            for (a, b) in [(a, b), (a, a), (near(a), near(b))] {
+                let r = unsafe { _mm512_cmplt_epu16_mask(v(a), v(b)) };
+                guard32(format!("core.core_arch.x86.avx512bw._mm512_cmplt_epu16_mask {} {}", q(v(a)), q(v(b))), r);
+            }
+        }
+        let mut guard = |call: String, result: String| {
+            writeln!(out, "#guard reducesTo (R := BitVec _) ( {call} ) {result}").unwrap()
+        };
+        for &a in &inputs {
+            for k in [0, u32::MAX, 0x5555_5555, 0xffff, rng.u64() as u32, rng.u64() as u32] {
+                let r = unsafe { _mm512_maskz_compress_epi16(k, v(a)) };
+                guard(
+                    format!("core.core_arch.x86.avx512vbmi2._mm512_maskz_compress_epi16 ⟨{k}#32⟩ {}", q(v(a))),
+                    q(r),
+                );
+            }
+            let e: [i32; 16] = unsafe { transmute(v(a)) };
+            let r = unsafe { _mm512_set1_epi32(e[0] ^ e[15]) };
+            guard(format!("{F}._mm512_set1_epi32 ⟨{}#32⟩", (e[0] ^ e[15]) as u32), q(r));
+            let r = unsafe { _mm512_set1_epi16((e[1] ^ e[14]) as i16) };
+            guard(format!("{F}._mm512_set1_epi16 ⟨{}#16⟩", (e[1] ^ e[14]) as u16), q(r));
+        }
     }
     print!("{out}");
 }

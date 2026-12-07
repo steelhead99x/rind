@@ -1,5 +1,7 @@
-import Rind.X86_64.S2nBignum
-import Rind.X86_64.PointSelect
+module
+public import Rind.X86_64.S2nBignum
+public import Rind.X86_64.PointSelect
+@[expose] public section
 open Aeneas Aeneas.Std Result
 
 /-!

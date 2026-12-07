@@ -13,6 +13,10 @@ pub(crate) struct PublicKey(Box<ed25519::PublicKey>);
 
 #[pymethods]
 impl PublicKey {
+    fn __reduce__(&self) -> PyResult<()> {
+        Err(crate::pickle_error())
+    }
+
     /// Parses a 32-byte public key, refusing one of small order.
     #[new]
     fn new(data: Bytes<'_>) -> PyResult<Self> {
@@ -67,6 +71,10 @@ impl KeyPair {
 
 #[pymethods]
 impl KeyPair {
+    fn __reduce__(&self) -> PyResult<()> {
+        Err(crate::pickle_error())
+    }
+
     /// Generates a key pair.
     #[staticmethod]
     fn generate() -> PyResult<Self> {

@@ -1,6 +1,11 @@
 module
 public import Aeneas
 public import Rind.Core
+-- `FunsExternal` defines RSA's DER key decoding as `Rind.Der`'s. Imported
+-- here, before this translation's types, since `@[discriminant]` names its
+-- instances outside any namespace, by the type's last component, and Lean
+-- numbers a name an import already holds, but not one two imports both define.
+public import Rind.Der.Funs
 public import Rind.Portable.DigestAlgorithm
 @[expose] public section
 open Aeneas Aeneas.Std Result
@@ -23,9 +28,6 @@ opaque mid.md5.Md5State : Type
 
 /-- An MD5 context, which no proof covers. -/
 opaque mid.md5.Md5Context : Type
-
-/-- A SHA-3 context, whose sponge no proof covers. -/
-opaque mid.sha3.Sha3Context (R : Std.Usize) (OUT : Std.Usize) : Type
 
 /-- A header-protection key with its cipher's mask, as
 `Rind.Portable.QuicDispatch` models it: the key, since `Masker::new` builds

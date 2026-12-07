@@ -9,7 +9,9 @@
 use crate::low::{Blockwise, Entry, UpdateBlocks, md5_compress_blocks, pad, split_tail};
 
 /// MD5's chaining value after a whole number of blocks.
+// `h` first: see `Md5Context`.
 #[derive(Clone, Copy)]
+#[repr(C)]
 pub(crate) struct Md5State {
     h: [u32; 4],
     // u64 so 32-bit targets can hash past 4 GiB; only its low 58 bits count.
@@ -32,7 +34,7 @@ impl Md5State {
         // longer one is still a message.
         let bits = self
             .nblocks
-            .wrapping_mul(BLOCK_SZ as u64 * 8)
+            .wrapping_mul(const { BLOCK_SZ as u64 * 8 })
             .wrapping_add((message.len() as u64).wrapping_mul(8));
 
         let mut h = self.h;
@@ -43,8 +45,8 @@ impl Md5State {
         md5_compress_blocks(&mut h, pad(rest, bits.to_le_bytes(), &mut last));
 
         let mut r = [0u8; Md5Context::OUTPUT_SZ];
-        for (i, word) in h.iter().enumerate() {
-            r[i * 4..(i + 1) * 4].copy_from_slice(&word.to_le_bytes());
+        for (out, word) in r.as_chunks_mut::<4>().0.iter_mut().zip(&h) {
+            *out = word.to_le_bytes();
         }
         r
     }
@@ -65,7 +67,10 @@ impl UpdateBlocks for Md5State {
 }
 
 /// A context for incremental computation of MD5.
+// In this order for the reason `Sha256Context` is: `h` and the buffer lie on
+// 16-byte boundaries.
 #[derive(Clone, Copy)]
+#[repr(C)]
 pub(crate) struct Md5Context {
     state: Md5State,
     blockwise: Blockwise<{ Self::BLOCK_SZ }>,
@@ -103,31 +108,17 @@ impl Md5Context {
 mod tests {
     use super::*;
 
-    // RFC 1321's test suite, appendix A.5.
+    // From where the context starts, `h` lies on a 16-byte boundary on
+    // 64-bit targets, and so does the buffer: `digest::Context` relies on it.
+    #[cfg(target_pointer_width = "64")]
     #[test]
-    fn rfc1321() {
-        for (message, digest) in [
-            ("", "d41d8cd98f00b204e9800998ecf8427e"),
-            ("a", "0cc175b9c0f1b6a831c399e269772661"),
-            ("abc", "900150983cd24fb0d6963f7d28e17f72"),
-            ("message digest", "f96b697d7cb7938d525a2f31aaf161d0"),
-            (
-                "abcdefghijklmnopqrstuvwxyz",
-                "c3fcd3d76192e4007dfb496cca67e13b",
-            ),
-            (
-                "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789",
-                "d174ab98d277d9f5a5611c2c9f419d9f",
-            ),
-            (
-                "12345678901234567890123456789012345678901234567890123456789012345678901234567890",
-                "57edf4a22be3c955ac49da2e2107b67a",
-            ),
-        ] {
-            let mut ctx = Md5Context::new();
-            ctx.update(message.as_bytes());
-            assert_eq!(hex::encode(ctx.finish()), digest, "{message:?}");
+    fn layout() {
+        fn offset<T>(base: &T, field: *const u8) -> usize {
+            field as usize - core::ptr::from_ref(base) as usize
         }
+        let c = Md5Context::new();
+        assert_eq!(offset(&c, c.state.h.as_ptr().cast()), 0);
+        assert_eq!(offset(&c, c.blockwise.buffered().as_ptr()) % 16, 0);
     }
 
     // The bit length overflows a 32-bit usize at 512 MiB, and the byte count

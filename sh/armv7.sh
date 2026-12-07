@@ -2,7 +2,8 @@
 # Build, lint, and test the armv7 targets, as `just armv7` runs it inside the
 # flake's `armv7` dev shell. The gnueabihf tests run three times, to cover
 # each of rind's armv7 tiers, under qemu-user or, on an aarch64 host that runs
-# AArch32 code, natively for all but the Cortex-A15's.
+# AArch32 code, natively for all but the Cortex-A15's, which
+# RIND_ARMV7_NATIVE_A15=1 runs natively too (see sh/armv7-tiers.sh).
 set -euo pipefail
 
 if [[ -z "${CARGO_TARGET_ARMV7_UNKNOWN_LINUX_GNUEABIHF_RUNNER:-}" ]]; then
@@ -13,7 +14,7 @@ fi
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
 # The bench and fuzz crates need C libraries built for the target.
-packages=(-p rind -p rind-rustls -p rind-jsonwebtoken -p rind-object-store -p rind-rcgen -p rind-rand-core -p rind-ring -p rind-aws-lc-rs -p rind-dimpl -p rind-openmls -p rind-str0m)
+packages=(-p rind -p rind-rustls -p rind-jsonwebtoken -p rind-object-store -p rind-rcgen -p rind-rand-core -p rind-ring -p rind-digest -p rind-aead -p rind-kem -p rind-signature -p rind-aws-lc-rs -p rind-dimpl -p rind-openmls -p rind-str0m)
 
 # Android has no C toolchain here, so its build shows rind needs none. Only
 # the tested target lints the tests, whose aws-lc-rs dev-dependency builds C.

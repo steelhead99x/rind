@@ -5,15 +5,15 @@ fn main() {}
 mod common;
 
 #[cfg(not(target_arch = "xtensa"))]
-use common::{Dit, HASH_SIZES, Size};
+use common::{Buf, Dit, HASH_SIZES, Size};
 
 #[cfg(not(target_arch = "xtensa"))]
-fn input(size: Size) -> Vec<u8> {
+fn input(size: Size) -> Buf {
     size.zeros()
 }
 
 #[cfg(not(target_arch = "xtensa"))]
-fn rind_input(size: Size) -> Dit<Vec<u8>> {
+fn rind_input(size: Size) -> Dit<Buf> {
     Dit::hold(size.zeros())
 }
 
@@ -44,7 +44,7 @@ macro_rules! rows {
         }
 
         #[bench(args = HASH_SIZES, setup = rind_input)]
-        fn rind(input: &Dit<Vec<u8>>) -> rind::digest::Digest {
+        fn rind(input: &Dit<Buf>) -> rind::digest::Digest {
             let mut ctx = rind::digest::Context::new(&rind::digest::$rind);
             ctx.update(input);
             ctx.finish()
@@ -52,7 +52,7 @@ macro_rules! rows {
 
         /// The message, after checking verified-garbage's digest of it
         /// matches rind's.
-        fn vg_input(size: Size) -> Vec<u8> {
+        fn vg_input(size: Size) -> Buf {
             let input = size.zeros();
             assert_eq!(
                 verified_garbage(&input).as_ref(),
@@ -160,16 +160,16 @@ mod sha256_updates {
     const CHUNKS: [Size; 2] = [Size::new(1, "1B"), Size::new(16, "16B")];
 
     /// A 4 KB message, fed in `chunk`-byte updates.
-    fn message(chunk: Size) -> (Vec<u8>, usize) {
-        (vec![0; 4096], chunk.len)
+    fn message(chunk: Size) -> (Buf, usize) {
+        (Buf::zeros(4096), chunk.len)
     }
 
-    fn rind_message(chunk: Size) -> Dit<(Vec<u8>, usize)> {
+    fn rind_message(chunk: Size) -> Dit<(Buf, usize)> {
         Dit::hold(message(chunk))
     }
 
     #[bench(args = CHUNKS, setup = message)]
-    fn aws_lc_rs((input, chunk): &(Vec<u8>, usize)) -> aws_lc_rs::digest::Digest {
+    fn aws_lc_rs((input, chunk): &(Buf, usize)) -> aws_lc_rs::digest::Digest {
         let mut ctx = aws_lc_rs::digest::Context::new(&aws_lc_rs::digest::SHA256);
         for part in input.chunks(*chunk) {
             ctx.update(part);
@@ -178,7 +178,7 @@ mod sha256_updates {
     }
 
     #[bench(args = CHUNKS, setup = rind_message)]
-    fn rind(message: &Dit<(Vec<u8>, usize)>) -> rind::digest::Digest {
+    fn rind(message: &Dit<(Buf, usize)>) -> rind::digest::Digest {
         let (input, chunk) = &**message;
         let mut ctx = rind::digest::Context::new(&rind::digest::SHA256);
         for part in input.chunks(*chunk) {

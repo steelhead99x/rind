@@ -1,4 +1,6 @@
-import Rind.X86_64.Sqrx8xBlocks
+module
+public import Rind.X86_64.Sqrx8xBlocks
+@[expose] public section
 
 /-! # bn_sqrx8x_internal's shift-and-add blocks, run
 

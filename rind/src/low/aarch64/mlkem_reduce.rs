@@ -1,5 +1,10 @@
 // generated source. do not edit.
-#![allow(non_upper_case_globals, unused_macros, unused_imports)]
+#![allow(
+    non_upper_case_globals,
+    unused_macros,
+    unused_imports,
+    reason = "generated from assembly: constants keep their assembly names, and a routine uses only some of the shared macros"
+)]
 use crate::low::macros::*;
 
 // Copyright (c) 2024 The mlkem-native project authors
@@ -30,7 +35,7 @@ use crate::low::macros::*;
 /// This is intended for use when that array represents polynomial
 /// coefficients for ML-KEM, but that is not relevant to its operation.
 #[inline(never)]
-pub(crate) fn mlkem_reduce(a: &mut [i16; 256]) {
+pub(crate) fn mlkem_reduce(a: &mut crate::low::generic::mlkem::MlkemPoly) {
     // SAFETY: inline assembly. see [crate::low::inline_assembly_safety] for safety info.
     unsafe {
         core::arch::asm!(
@@ -112,7 +117,7 @@ pub(crate) fn mlkem_reduce(a: &mut [i16; 256]) {
         Q!("    and             " "v31.16b, v3.16b, v20.16b"),
         Q!("    add             " "v24.8h, v24.8h, v31.8h"),
         Q!("    stur            " "q24, [x0, #-0x40]"),
-        inout("x0") a.as_mut_ptr() => _,
+        inout("x0") a.0.as_mut_ptr() => _,
         // clobbers
         out("v0") _,
         out("v1") _,
@@ -148,5 +153,8 @@ pub(crate) fn mlkem_reduce(a: &mut [i16; 256]) {
 #[cfg_attr(coverage_nightly, coverage(off))]
 #[test]
 fn abi() {
-    crate::low::abi::call!(mlkem_reduce, &mut crate::low::abi::Aligned([0; 256]).0);
+    crate::low::abi::call!(
+        mlkem_reduce,
+        &mut crate::low::generic::mlkem::MlkemPoly([0; 256])
+    );
 }

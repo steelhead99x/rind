@@ -2,7 +2,7 @@
 
 ## Goal
 
-Every primitive, on every backend and CPU tier, has published test vectors, a differential fuzz target, a differential test, and a constant-time check that also catches variable-time instructions. Mutation testing shows the tests catch changes to rind's Rust. Mechanical checks guard what those cannot see: the assembly boundary, wiping, the portable backend, and the adapters' promises.
+Every primitive, on every backend and CPU tier, has published test vectors, a differential fuzz target, a differential test, and a constant-time check that also catches variable-time instructions. Mechanical checks guard what those cannot see: the assembly boundary, wiping, the portable backend, and the adapters' promises.
 
 ## Plan
 
@@ -29,6 +29,11 @@ Four children joined on 2026-11-18, with the maintainer (/quest-plan), after a s
 - an oracle sharing no code with rind, one quest for the differential tests and one for the fuzz targets, since aws-lc-rs runs the same s2n-bignum, mlkem-native, and mldsa-native code on the hot tiers;
 - tests of the Lean specs against vectors and against rind;
 - the removal of dudect, which adds noise and no signal.
+
+Three proof-trust children joined on 2026-12-04 (maintainer, `/quest-plan`), ahead of the correctness blog post:
+- independent external Lean kernel checking (`nanoda_bin` and `con-ron`, bundled in Lean 4.36.0) beside `admin/kernel-replay.lean`;
+- replacing `opaque rfcx25519` with a concrete, spec-tested RFC 7748 definition bridged to VG's and BAIF's specs;
+- differentially testing `Rind/Core.lean`'s hand-written stdlib models against a checked-arithmetic `rustc` oracle and guarding its little-endian definitions from leaking into `Rind/Portable/` or `Rind/Mcu/`.
 
 - Fix what a check finds in its own quest's PR when it's small; otherwise plan a follow-up.
 - Slow suites run in their own workflows, not in `just ci`.

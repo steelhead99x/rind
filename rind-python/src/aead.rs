@@ -37,11 +37,17 @@ fn seal_into<'py, T: AsRef<[u8]>>(
     plaintext: &[u8],
     seal: impl FnOnce(&mut [u8]) -> Result<T, rind::Error>,
 ) -> PyResult<Bound<'py, PyBytes>> {
-    bytes_with(py, plaintext, plaintext.len() + TAG_LEN, |out| {
-        let (body, tag) = out.split_at_mut(plaintext.len());
-        tag.copy_from_slice(seal(body).map_err(error)?.as_ref());
-        Ok(())
-    })
+    // Saturating, as `bytes_with` refuses any length past `isize::MAX`.
+    bytes_with(
+        py,
+        plaintext,
+        plaintext.len().saturating_add(TAG_LEN),
+        |out| {
+            let (body, tag) = out.split_at_mut(plaintext.len());
+            tag.copy_from_slice(seal(body).map_err(error)?.as_ref());
+            Ok(())
+        },
+    )
 }
 
 /// Copies `ciphertext`, less its tag, into a new `bytes`, and opens it there
@@ -67,6 +73,10 @@ pub(crate) struct Key(pub(crate) Box<aead::Key>);
 
 #[pymethods]
 impl Key {
+    fn __reduce__(&self) -> PyResult<()> {
+        Err(crate::pickle_error())
+    }
+
     /// Expands `key` for `algorithm`; raises `WrongLength` unless it is
     /// `algorithm.key_len` bytes.
     #[new]
@@ -127,6 +137,10 @@ struct RandomizedNonceKey(Box<aead::RandomizedNonceKey>);
 
 #[pymethods]
 impl RandomizedNonceKey {
+    fn __reduce__(&self) -> PyResult<()> {
+        Err(crate::pickle_error())
+    }
+
     /// Makes a key from 32 bytes of key material; raises `WrongLength`
     /// otherwise.
     #[new]

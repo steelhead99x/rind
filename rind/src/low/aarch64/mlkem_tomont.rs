@@ -1,5 +1,10 @@
 // generated source. do not edit.
-#![allow(non_upper_case_globals, unused_macros, unused_imports)]
+#![allow(
+    non_upper_case_globals,
+    unused_macros,
+    unused_imports,
+    reason = "generated from assembly: constants keep their assembly names, and a routine uses only some of the shared macros"
+)]
 use crate::low::macros::*;
 
 // Copyright (c) 2024 The mlkem-native project authors
@@ -30,7 +35,7 @@ use crate::low::macros::*;
 /// satisfying (output[i] == 2^16 * input[i]) (mod 3329), without full
 /// modular reduction but with |output[i]| < 3329 guaranteed.
 #[inline(never)]
-pub(crate) fn mlkem_tomont(a: &mut [i16; 256]) {
+pub(crate) fn mlkem_tomont(a: &mut crate::low::generic::mlkem::MlkemPoly) {
     // SAFETY: inline assembly. see [crate::low::inline_assembly_safety] for safety info.
     unsafe {
         core::arch::asm!(
@@ -93,7 +98,7 @@ pub(crate) fn mlkem_tomont(a: &mut [i16; 256]) {
         Q!("    mls             " "v23.8h, v7.8h, v4.h[0]"),
         Q!("    stur            " "q27, [x0, #-0x20]"),
         Q!("    stur            " "q23, [x0, #-0x40]"),
-        inout("x0") a.as_mut_ptr() => _,
+        inout("x0") a.0.as_mut_ptr() => _,
         // clobbers
         out("v0") _,
         out("v17") _,
@@ -118,5 +123,8 @@ pub(crate) fn mlkem_tomont(a: &mut [i16; 256]) {
 #[cfg_attr(coverage_nightly, coverage(off))]
 #[test]
 fn abi() {
-    crate::low::abi::call!(mlkem_tomont, &mut crate::low::abi::Aligned([0; 256]).0);
+    crate::low::abi::call!(
+        mlkem_tomont,
+        &mut crate::low::generic::mlkem::MlkemPoly([0; 256])
+    );
 }

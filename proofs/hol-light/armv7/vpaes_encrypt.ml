@@ -21,8 +21,9 @@
    each VTBL lane folded until its index is a numeral and naming each
    round's intermediate values, and shows it computes those rounds. *)
 
-needs "aarch32/proofs/base.ml";;
-needs "common/fips197.ml";;
+needs "aarch32/proofs/consttime.ml";;
+needs "common/fips197_192.ml";;
+needs "armv7/neon_aes_lemmas.ml";;
 
 (* admin/prove writes the code's bytes, from _vpaes_consts through the end
    of vpaes_encrypt, as rind's release build for armv7-unknown-linux-gnueabihf
@@ -266,13 +267,13 @@ let VPAES_LOADED_BYTES64 = prove
   MESON_TAC[NUM_OF_BYTELIST_OF_NUM_EQ; BYTELIST_OF_NUM_OF_BYTELIST;
             READ_BYTES_BOUND_ALT; LENGTH_BYTELIST_OF_NUM; LENGTH_CONV `LENGTH [b0;b1;b2;b3;b4;b5;b6;b7:byte]`]);;
 
-(* VPAES_READ_RULE off: the doubleword the code holds at pc + off. *)
-let VPAES_READ_RULE off =
-  let th = SPECL [`s:aarch32state`; `word pc:int32`; `vpaes_encrypt_mc`;
+(* The doubleword the given extraction holds at pc + off. *)
+let VPAES_READ_RULE code off =
+  let th = SPECL [`s:aarch32state`; `word pc:int32`; lhs (concl code);
                   mk_small_numeral off; `8`]
              aligned_bytes_loaded_sub_list in
   let th = CONV_RULE (LAND_CONV (RAND_CONV DIVIDES_CONV) THENC
-             RAND_CONV (RAND_CONV (REWRITE_CONV[vpaes_encrypt_mc] THENC SUB_LIST_CONV) THENC
+             RAND_CONV (RAND_CONV (REWRITE_CONV[code] THENC SUB_LIST_CONV) THENC
                         REWR_CONV aligned_bytes_loaded)) th in
   let th = MATCH_MP VPAES_LOADED_BYTES64 (CONJUNCT2 (UNDISCH (REWRITE_RULE[] th))) in
   let th = CONV_RULE (RAND_CONV (RAND_CONV (REWRITE_CONV[num_of_bytelist] THENC
@@ -285,7 +286,7 @@ let VPAES_READ_RULE off =
    computes, pc + n or, for a load's second doubleword, its base plus 8. *)
 let VPAES_CONSTS =
   let offs = map (fun k -> 8 * k) (0--52) in
-  let ths = map (fun off -> SPEC_ALL (VPAES_READ_RULE off)) offs in
+  let ths = map (fun off -> SPEC_ALL (VPAES_READ_RULE vpaes_encrypt_mc off)) offs in
   let concls = map (fun th -> rand(concl th)) ths in
   let alt = mapfilter (fun t ->
       let a = rand(rand(lhand(lhand t))) in
@@ -532,14 +533,6 @@ let vpaes_cipher = new_definition
 (* Folding a register's lanes into an operation.                             *)
 (* ------------------------------------------------------------------------- *)
 
-(* Two 128-bit words are equal when their 16 bytes are. *)
-let VPAES_WORD_EQ_BYTES = prove
- (`!x y:int128.
-     x = y <=> !i. i < 16 ==> word_subword x (8 * i,8):byte = word_subword y (8 * i,8)`,
-  REPEAT GEN_TAC THEN EQ_TAC THENL [SIMP_TAC[]; ALL_TAC] THEN
-  CONV_TAC(LAND_CONV EXPAND_CASES_CONV) THEN CONV_TAC NUM_REDUCE_CONV THEN
-  BITBLAST_TAC);;
-
 (* Pushes a lane's subword through xor, and, and the folded lookups. *)
 let VPAES_FOLD_LANE_CONV =
   TOP_DEPTH_CONV
@@ -561,7 +554,7 @@ let VPAES_SPEC_CONV defs =
    operations to the inputs'. *)
 let VPAES_LANES_TAC defs =
   CONV_TAC(BINOP_CONV (VPAES_SPEC_CONV defs)) THEN
-  GEN_REWRITE_TAC I [VPAES_WORD_EQ_BYTES] THEN
+  GEN_REWRITE_TAC I [NEON_AES_WORD_EQ_BYTES] THEN
   CONV_TAC EXPAND_CASES_CONV THEN CONV_TAC NUM_REDUCE_CONV THEN
   CONV_TAC(DEPTH_BINOP_CONV `(/\)` (BINOP_CONV VPAES_FOLD_LANE_CONV)) THEN
   REWRITE_TAC[];;
@@ -730,43 +723,9 @@ let vpaes_schedule = new_definition
                      else vpaes_key_last (n + 1) (word_bytereverse (EL j ks)))
                 (n + 2)`;;
 
-(* FIPS 197's cipher with n middle rounds, on round keys ks. *)
-let aes_fips_rounds = define
- `aes_fips_rounds 0 (s:int128) (ks:int128 list) = s /\
-  aes_fips_rounds (SUC i) s ks = fips197_round (aes_fips_rounds i s ks) (EL (SUC i) ks)`;;
-
-let aes_fips_cipher = new_definition
- `aes_fips_cipher n (x:int128) (ks:int128 list) =
-    fips197_final_round (aes_fips_rounds n (word_xor x (EL 0 ks)) ks) (EL (n + 1) ks)`;;
-
 (* ------------------------------------------------------------------------- *)
 (* Lanes.                                                                    *)
 (* ------------------------------------------------------------------------- *)
-
-(* LANE_RULES tm: tm, an equation with `p` free for a lane, proven by conv
-   at each of the 16 lanes. *)
-let LANE_RULES conv tm =
-  map (fun p ->
-         let t = vsubst [mk_small_numeral (8 * p), `p:num`] tm in
-         prove(t, REPEAT GEN_TAC THEN CONV_TAC conv))
-      (0--15);;
-
-let USIMD16_LANES = LANE_RULES
-  (LAND_CONV (LAND_CONV AARCH32_SIMD_EXPAND_CONV THENC
-              TOP_DEPTH_CONV WORD_SIMPLE_SUBWORD_CONV) THENC
-   REWRITE_CONV[])
-  `!(f:byte->byte) (x:int128). word_subword (usimd16 f x) (p,8) = f (word_subword x (p,8))`;;
-
-let BYTEREVERSE_LANES =
-  map (fun p ->
-         let t = vsubst [mk_small_numeral (8 * p), `p:num`;
-                         mk_small_numeral (8 * (15 - p)), `q:num`]
-                  `!x:int128. word_subword (word_bytereverse x) (p,8):byte = word_subword x (q,8)` in
-         prove(t, GEN_TAC THEN REWRITE_TAC[WORD_BYTEREVERSE_REVERSEFIELDS] THEN
-                  REWRITE_TAC[WORD_EQ_BITS_ALT; BIT_WORD_SUBWORD; BIT_WORD_REVERSEFIELDS;
-                              DIMINDEX_8; DIMINDEX_128] THEN
-                  CONV_TAC EXPAND_CASES_CONV THEN CONV_TAC NUM_REDUCE_CONV))
-      (0--15);;
 
 let VPAES_LANE_CONV unfolds =
   let base = USIMD16_LANES @ BYTEREVERSE_LANES @
@@ -783,7 +742,7 @@ let VPAES_LANE_CONV unfolds =
 (* Splits an equation of 128-bit words into its 16 lanes, each side taken
    to its lanes' inputs. *)
 let VPAES_SPLIT_LANES_TAC unfolds =
-  GEN_REWRITE_TAC I [VPAES_WORD_EQ_BYTES] THEN
+  GEN_REWRITE_TAC I [NEON_AES_WORD_EQ_BYTES] THEN
   CONV_TAC EXPAND_CASES_CONV THEN CONV_TAC NUM_REDUCE_CONV THEN
   CONV_TAC(DEPTH_BINOP_CONV `(/\)` (BINOP_CONV (VPAES_LANE_CONV unfolds)));;
 
@@ -794,31 +753,6 @@ let VPAES_IO_SIMD = prove
 let VPAES_JO_SIMD = prove
  (`!x. vpaes_jo x = usimd16 vpaes_job x`,
   GEN_TAC THEN VPAES_SPLIT_LANES_TAC [vpaes_jo; vpaes_job] THEN REWRITE_TAC[]);;
-
-(* LANE_EQS conv tm: tm, a term with `x` and `p` free, with p each lane's
-   offset, equated with what conv takes it to, generalized over x. *)
-let LANE_EQS conv tm =
-  map (fun p -> GEN_ALL (conv (vsubst [mk_small_numeral (8 * p), `p:num`] tm))) (0--15);;
-
-let FIPS_LANE_SIMP_CONV =
-  TOP_DEPTH_CONV (WORD_SIMPLE_SUBWORD_CONV ORELSEC EL_CONV ORELSEC let_CONV ORELSEC
-                  NUM_RED_CONV ORELSEC BETA_CONV);;
-
-let FIPS_SHIFT_ROWS_LANES = LANE_EQS
-  (LAND_CONV (REWRITE_CONV[fips197_shift_rows; word_join_list_16_8]) THENC FIPS_LANE_SIMP_CONV)
-  `word_subword (fips197_shift_rows (x:int128)) (p,8):byte`;;
-
-let FIPS_SUB_BYTES_LANES = LANE_EQS
-  (LAND_CONV (REWRITE_CONV[fips197_sub_bytes; aes_sub_bytes; aes_sub_bytes_select;
-                           word_join_list_16_8]) THENC FIPS_LANE_SIMP_CONV)
-  `word_subword (fips197_sub_bytes (x:int128)) (p,8):byte`;;
-
-let FIPS_MIX_COLUMNS_LANES = LANE_EQS
-  (LAND_CONV (REWRITE_CONV[fips197_mix_columns; word_join_list_16_8]) THENC
-   FIPS_LANE_SIMP_CONV THENC REWRITE_CONV[aes_mix_word] THENC FIPS_LANE_SIMP_CONV)
-  `word_subword (fips197_mix_columns (x:int128)) (p,8):byte`;;
-
-let VPAES_FIPS_LANES = FIPS_SHIFT_ROWS_LANES @ FIPS_SUB_BYTES_LANES @ FIPS_MIX_COLUMNS_LANES;;
 
 let rec vpaes_term_size t =
   match t with
@@ -847,7 +781,7 @@ let VPAES_LINEAR_TAC =
 
 let VPAES_ROUND_UNFOLDS =
   [vpaes_mid; vpaes_a; vpaes_a2; vpaes_key; vpaes_state; VPAES_IO_SIMD; VPAES_JO_SIMD;
-   fips197_round] @ VPAES_FIPS_LANES;;
+   fips197_round] @ NEON_AES_FIPS_LANES;;
 
 (* ------------------------------------------------------------------------- *)
 (* Rounds.                                                                   *)
@@ -933,7 +867,7 @@ let VPAES_LAST = prove
   SPEC_TAC(`n:num`,`i:num`) THEN GEN_TAC THEN
   VPAES_MOD4_CASES_TAC THEN REWRITE_TAC[ODD; ARITH] THEN REPEAT CONJ_TAC THEN
   VPAES_SPLIT_LANES_TAC ([vpaes_last; vpaes_key_last; vpaes_state; VPAES_IO_SIMD; VPAES_JO_SIMD;
-                          fips197_final_round] @ VPAES_FIPS_LANES) THEN
+                          fips197_final_round] @ NEON_AES_FIPS_LANES) THEN
   REPEAT CONJ_TAC THEN VPAES_LINEAR_TAC);;
 
 let VPAES_SCHEDULE_EL = prove
@@ -995,62 +929,23 @@ let AES_FIPS_CIPHER_256 = prove
   CONV_TAC(ONCE_DEPTH_CONV AES_FIPS_ROUNDS_CONV) THEN
   CONV_TAC(TOP_DEPTH_CONV let_CONV) THEN REWRITE_TAC[]);;
 
+(* SP 800-38A F.1.3, block 1. The raw key expands to thirteen round keys;
+   vpaes consumes the transformed schedule and little-endian input block. *)
+let VPAES_AES192_ECB_KAT = prove
+ (`vpaes_cipher 11 (vpaes_schedule 11 (aes192_key_expansion
+     (word 0x8e73b0f7da0e6452c810f32b809079e562f8ead2522c6b7b)))
+     (word_bytereverse (word 0x6bc1bee22e409f96e93d7e117393172a)) =
+   word_bytereverse (word 0xbd334f1d6e45f25ff712a214571fa5cc)`,
+  SIMP_TAC[VPAES_CIPHER; ARITH; WORD_BYTEREVERSE_BYTEREVERSE] THEN
+  AP_TERM_TAC THEN REWRITE_TAC[aes_fips_cipher; AES192_APPENDIX_A2] THEN
+  CONV_TAC(ONCE_DEPTH_CONV AES_FIPS_ROUNDS_CONV) THEN
+  CONV_TAC(DEPTH_CONV (NUM_RED_CONV ORELSEC EL_CONV ORELSEC WORD_RED_CONV)) THEN
+  CONV_TAC(DEPTH_CONV FIPS197_ROUND_REDUCE_FAST_CONV) THEN
+  CONV_TAC(LAND_CONV FIPS197_FINAL_ROUND_REDUCE_FAST_CONV) THEN REFL_TAC);;
+
 (* ------------------------------------------------------------------------- *)
 (* The schedule in memory.                                                   *)
 (* ------------------------------------------------------------------------- *)
-
-let vpaes_blocks_num = define
- `(!f j. vpaes_blocks_num (f:num->int128) j 0 = 0) /\
-  (!f j m. vpaes_blocks_num f j (SUC m) =
-           val(f j) + 2 EXP 128 * vpaes_blocks_num f (j + 1) m)`;;
-
-let VPAES_ADD_MULT_EXP_EQ = prove
- (`!e x y x' y'. x < e /\ x' < e
-                 ==> (x + e * y = x' + e * y' <=> x = x' /\ y = y')`,
-  REPEAT STRIP_TAC THEN EQ_TAC THEN SIMP_TAC[] THEN DISCH_TAC THEN
-  SUBGOAL_THEN `(x + e * y) MOD e = (x' + e * y') MOD e /\
-                (x + e * y) DIV e = (x' + e * y') DIV e` MP_TAC THENL
-   [ASM_REWRITE_TAC[]; ALL_TAC] THEN
-  SUBGOAL_THEN `~(e = 0)` ASSUME_TAC THENL [ASM_ARITH_TAC; ALL_TAC] THEN
-  ONCE_REWRITE_TAC[ADD_SYM] THEN
-  ASM_SIMP_TAC[MOD_MULT_ADD; DIV_MULT_ADD; MOD_LT; DIV_LT; ADD_CLAUSES]);;
-
-let VPAES_FORALL_LT_SUC = prove
- (`!P m. (!i. i < SUC m ==> P i) <=> P 0 /\ (!i. i < m ==> P(SUC i))`,
-  REPEAT GEN_TAC THEN EQ_TAC THENL
-   [REPEAT STRIP_TAC THEN FIRST_X_ASSUM MATCH_MP_TAC THEN ASM_ARITH_TAC;
-    STRIP_TAC THEN INDUCT_TAC THEN ASM_SIMP_TAC[LT_SUC; LT_0]]);;
-
-let VPAES_READ_BYTES128_VAL = prove
- (`!(a:int32) s x. read (memory :> bytes128 a) s = x <=>
-                   read (memory :> bytes(a,16)) s = val(x:int128)`,
-  REPEAT GEN_TAC THEN REWRITE_TAC[READ_COMPONENT_COMPOSE; BYTES128_WBYTES] THEN
-  REWRITE_TAC[GSYM VAL_EQ; VAL_READ_WBYTES] THEN
-  CONV_TAC(ONCE_DEPTH_CONV DIMINDEX_CONV) THEN CONV_TAC NUM_REDUCE_CONV);;
-
-let VPAES_READ_BLOCKS = prove
- (`!m (f:num->int128) j (a:int32) s.
-        read (memory :> bytes(a,16 * m)) s = vpaes_blocks_num f j m <=>
-        !i. i < m ==> read (memory :> bytes128(word_add a (word(16 * i)))) s =
-                      f(j + i)`,
-  INDUCT_TAC THEN REWRITE_TAC[vpaes_blocks_num; CONJUNCT1 LT; MULT_CLAUSES] THEN
-  REWRITE_TAC[READ_COMPONENT_COMPOSE; READ_BYTES_TRIVIAL] THEN
-  REPEAT GEN_TAC THEN
-  REWRITE_TAC[ARITH_RULE `16 * m + 16 = 16 + 16 * m`; READ_BYTES_COMBINE] THEN
-  REWRITE_TAC[ARITH_RULE `8 * 16 = 128`] THEN
-  W(MP_TAC o PART_MATCH (lhand o rand) VPAES_ADD_MULT_EXP_EQ o lhand o snd) THEN
-  ANTS_TAC THENL
-   [MP_TAC(ISPEC `(f:num->int128) j` VAL_BOUND) THEN
-    MP_TAC(ISPECL [`a:int32`; `16`] READ_BYTES_BOUND) THEN
-    REWRITE_TAC[DIMINDEX_128] THEN CONV_TAC NUM_REDUCE_CONV THEN SIMP_TAC[];
-    DISCH_THEN SUBST1_TAC] THEN
-  REWRITE_TAC[GSYM READ_COMPONENT_COMPOSE] THEN
-  FIRST_X_ASSUM(fun th -> REWRITE_TAC[th]) THEN
-  REWRITE_TAC[GSYM VPAES_READ_BYTES128_VAL] THEN
-  REWRITE_TAC[VPAES_FORALL_LT_SUC] THEN
-  REWRITE_TAC[MULT_CLAUSES; ADD_CLAUSES; WORD_ADD_0] THEN
-  REWRITE_TAC[GSYM WORD_ADD_ASSOC; GSYM WORD_ADD;
-              ARITH_RULE `(j + 1) + i = SUC(j + i)`]);;
 
 let VPAES_KEY_BLOCKS = prove
  (`!key n (kv:int128 list) s.
@@ -1081,11 +976,10 @@ let VP_KEY_HALVES_TAC (js:term list) =
 (* ------------------------------------------------------------------------- *)
 
 let VPAES_INV = `\i s.
-  (read R1 s = out /\
-   read R9 s = word_add key (word (16 * (i + 2))) /\
+  (read R9 s = word_add key (word (16 * (i + 2))) /\
    read R8 s = word (n - i) /\
    read R11 s = word (pc + 16 * ((i + 1) MOD 4)) /\
-   read LR s = word (pc + 0x314) /\
+   read LR s = returnaddress /\
    read Q9 s = word 0x0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f /\
    read Q10 s = word 0x040703090a0b0c020e05060f0d080180 /\
    read Q11 s = word 0x030d0e0c0205080901040a060f0b0780 /\
@@ -1165,71 +1059,71 @@ let VP_EXIT_CASE_TAC : tactic =
    ENSURES_INIT_TAC "s0" THEN
    VP_STEPS_TAC (1--14) THEN
    VP_FOLD_TAC `Q0` m [vpaes_last] THEN
-   VP_STEPS_TAC (15--16) THEN
-   ENSURES_FINAL_STATE_TAC THEN
-   REWRITE_TAC[el 1 (CONJUNCTS READ_MEMORY_BYTESIZED_SPLIT)] THEN
-   ASM_REWRITE_TAC[] THEN
-   CONV_TAC(TOP_DEPTH_CONV WORD_SIMPLE_SUBWORD_CONV) THEN
-   REWRITE_TAC[AARCH32_JOIN_HALVES]) gl;;
+   VP_STEPS_TAC [15] THEN
+   ENSURES_FINAL_STATE_TAC THEN ASM_REWRITE_TAC[]) gl;;
 
 (* ------------------------------------------------------------------------- *)
 (* The routine.                                                              *)
 (* ------------------------------------------------------------------------- *)
 
-(* From after vpaes_encrypt's push and vpush to its vpop: the block at inp
-   is x, the n + 2 round keys at key, in vpaes's form, are kv, and the
-   rounds field at key + 240 is n; the routine leaves vpaes's cipher of x
-   at out. aws-lc's key setup writes n as 9, 11, or 13. *)
-let VPAES_ENCRYPT_CORRECT = prove
- (`!inp out key n kv x pc.
+(* _vpaes_encrypt_core, from its entry to its return: given the block x in
+   Q0, the preheated tables, and at R2 the n + 2 round keys in vpaes's form,
+   kv, with the rounds field at key + 240 n, it returns vpaes's cipher of x
+   in Q0. aws-lc's key setup writes n as 9, 11, or 13. vpaes_encrypt and
+   vpaes_ctr32_encrypt_blocks both call it. *)
+let VPAES_ENCRYPT_CORE_CORRECT = prove
+ (`!key n kv x pc returnaddress.
      0 < n /\ n <= 13 /\ 128 divides pc /\ aarch32_nowrap (word pc) 0x320 /\
-     aarch32_nowrap inp 16 /\ aarch32_nowrap out 16 /\ aarch32_nowrap key 244 /\
-     nonoverlapping (word pc,0x320) (out,16)
+     aarch32_nowrap key 244 /\ aarch32_bx_target returnaddress
      ==> ensures aarch32
           (\s. aligned_bytes_loaded s (word pc) vpaes_encrypt_mc /\
-               read PC s = word (pc + 0x308) /\
-               C_ARGUMENTS [inp; out; key] s /\
-               read (memory :> bytes128 inp) s = x /\
+               read PC s = word (pc + 0x1d0) /\
+               read LR s = returnaddress /\
+               read R2 s = key /\
+               read Q0 s = x /\
+               read Q9 s = word 0x0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f /\
+               read Q10 s = word 0x040703090a0b0c020e05060f0d080180 /\
+               read Q11 s = word 0x030d0e0c0205080901040a060f0b0780 /\
+               read Q12 s = word 0x3bf7ccc10d2ed9ef3618d415fae22300 /\
+               read Q13 s = word 0xa5df7a6e142af544b19be18fcb503e00 /\
+               read Q14 s = word 0xc2a163c8ab82234a69eb88400ae12900 /\
+               read Q15 s = word 0x5eb7e955bc982fcde27a93c60b712400 /\
                read (memory :> bytes32 (word_add key (word 240))) s = word n /\
                (!j. j < n + 2
                     ==> read (memory :> bytes128 (word_add key (word(16 * j)))) s =
                         EL j kv))
-          (\s. read PC s = word (pc + 0x318) /\
-               read (memory :> bytes128 out) s = vpaes_cipher n kv x)
-          (MAYCHANGE [PC; LR; R8; R9; R10; R11] ,,
-           MAYCHANGE [Q0; Q1; Q2; Q3; Q4; Q5; Q9; Q10; Q11; Q12; Q13; Q14; Q15] ,,
-           MAYCHANGE SOME_FLAGS ,, MAYCHANGE [memory :> bytes128 out] ,,
-           MAYCHANGE [events])`,
-  REWRITE_TAC[C_ARGUMENTS; SOME_FLAGS; fst VPAES_ENCRYPT_EXEC; NONOVERLAPPING_CLAUSES;
-              VPAES_KEY_BLOCKS] THEN
+          (\s. read PC s = returnaddress /\
+               read Q0 s = vpaes_cipher n kv x)
+          (MAYCHANGE [PC; R8; R9; R10; R11] ,,
+           MAYCHANGE [Q0; Q1; Q2; Q3; Q4; Q5] ,,
+           MAYCHANGE SOME_FLAGS ,, MAYCHANGE [events])`,
+  REWRITE_TAC[SOME_FLAGS; fst VPAES_ENCRYPT_EXEC; VPAES_KEY_BLOCKS] THEN
   REPEAT GEN_TAC THEN STRIP_TAC THEN
   ENSURES_WHILE_PUP_TAC `n:num` `pc + 0x210` `pc + 0x2bc` VPAES_INV THEN
   ASM_REWRITE_TAC[] THEN REPEAT CONJ_TAC THENL
    [ASM_ARITH_TAC;
 
-    (* In: the preheat's tables, the input transform and round key 0, and
-       the first round's top, through its BNE. *)
+    (* In: the input transform and round key 0, and the first round's top,
+       through its BNE. *)
     REWRITE_TAC[vpaes_rounds] THEN CONV_TAC(ONCE_DEPTH_CONV NUM_REDUCE_CONV) THEN
     MAP_EVERY (fun (v,c) -> GHOST_INTRO_TAC v c)
      [`q1:int128`,`read Q1`; `q2:int128`,`read Q2`; `q3:int128`,`read Q3`;
       `q4:int128`,`read Q4`; `q5:int128`,`read Q5`] THEN
     ENSURES_INIT_TAC "s0" THEN
-    FIRST_X_ASSUM(STRIP_ASSUME_TAC o MATCH_MP VPAES_BYTES128_HALVES o
-      check (can (term_match [] `read (memory :> bytes128 a) s = x`) o concl)) THEN
     VP_KEY_HALVES_TAC [`0`; `1`] THEN
-    VP_STEPS_TAC (1--24) THEN
+    VP_STEPS_TAC (1--14) THEN
     VP_FOLD_TAC `Q0` `vpaes_first (EL 0 kv) x` [vpaes_first] THEN
-    VP_STEPS_TAC (25--42) THEN
+    VP_STEPS_TAC (15--32) THEN
     VP_FOLD_TAC `Q2` `vpaes_io (vpaes_first (EL 0 kv) x)` [vpaes_io] THEN
-    VP_STEPS_TAC [43] THEN
+    VP_STEPS_TAC [33] THEN
     VP_FOLD_TAC `Q3` `vpaes_jo (vpaes_first (EL 0 kv) x)` [vpaes_jo] THEN
-    VP_STEPS_TAC [44] THEN
+    VP_STEPS_TAC [34] THEN
     SUBGOAL_THEN `~(val(word n:int32) = 0)` (fun th -> RULE_ASSUM_TAC(REWRITE_RULE[th])) THENL
      [MATCH_MP_TAC(ARITH_RULE `m = n /\ 0 < n ==> ~(m = 0)`) THEN ASM_REWRITE_TAC[] THEN
       MATCH_MP_TAC VAL_WORD_EQ THEN REWRITE_TAC[DIMINDEX_32] THEN
       UNDISCH_TAC `n <= 13` THEN ARITH_TAC;
       ALL_TAC] THEN
-    VP_STEPS_TAC [45] THEN
+    VP_STEPS_TAC [35] THEN
     ENSURES_FINAL_STATE_TAC THEN ASM_REWRITE_TAC[SUB_0];
 
     (* Round i + 1, from the head to the next round's top: the rotations it
@@ -1256,8 +1150,8 @@ let VPAES_ENCRYPT_CORRECT = prove
     AARCH32_STEPS_TAC VPAES_ENCRYPT_EXEC [1] THEN
     ENSURES_FINAL_STATE_TAC THEN ASM_REWRITE_TAC[];
 
-    (* Out: the last round, whose ShiftRows reads sr at (n + 1) MOD 4, the
-       return from the core, and the store. *)
+    (* Out: the last round, whose ShiftRows reads sr at (n + 1) MOD 4, and
+       the return. *)
     REWRITE_TAC[vpaes_cipher] THEN CONV_TAC(TOP_DEPTH_CONV let_CONV) THEN
     ABBREV_TAC `y = vpaes_rounds n kv (vpaes_first (EL 0 kv) x)` THEN
     ABBREV_TAC `a = vpaes_io y` THEN ABBREV_TAC `b = vpaes_jo y` THEN
@@ -1266,6 +1160,57 @@ let VPAES_ENCRYPT_CORRECT = prove
     SUBGOAL_THEN `(n + 1) MOD 4 < 4` MP_TAC THENL [ARITH_TAC; ALL_TAC] THEN
     SPEC_TAC(`(n + 1) MOD 4`,`r:num`) THEN CONV_TAC EXPAND_CASES_CONV THEN
     CONV_TAC NUM_REDUCE_CONV THEN REPEAT CONJ_TAC THEN VP_EXIT_CASE_TAC]);;
+
+(* From after vpaes_encrypt's push and vpush to its vpop: the block at inp
+   is x, the n + 2 round keys at key, in vpaes's form, are kv, and the
+   rounds field at key + 240 is n; the routine leaves vpaes's cipher of x
+   at out. *)
+let VPAES_ENCRYPT_CORRECT = prove
+ (`!inp out key n kv x pc.
+     0 < n /\ n <= 13 /\ 128 divides pc /\ aarch32_nowrap (word pc) 0x320 /\
+     aarch32_nowrap inp 16 /\ aarch32_nowrap out 16 /\ aarch32_nowrap key 244 /\
+     nonoverlapping (word pc,0x320) (out,16)
+     ==> ensures aarch32
+          (\s. aligned_bytes_loaded s (word pc) vpaes_encrypt_mc /\
+               read PC s = word (pc + 0x308) /\
+               C_ARGUMENTS [inp; out; key] s /\
+               read (memory :> bytes128 inp) s = x /\
+               read (memory :> bytes32 (word_add key (word 240))) s = word n /\
+               (!j. j < n + 2
+                    ==> read (memory :> bytes128 (word_add key (word(16 * j)))) s =
+                        EL j kv))
+          (\s. read PC s = word (pc + 0x318) /\
+               read (memory :> bytes128 out) s = vpaes_cipher n kv x)
+          (MAYCHANGE [PC; LR; R8; R9; R10; R11] ,,
+           MAYCHANGE [Q0; Q1; Q2; Q3; Q4; Q5; Q9; Q10; Q11; Q12; Q13; Q14; Q15] ,,
+           MAYCHANGE SOME_FLAGS ,, MAYCHANGE [memory :> bytes128 out] ,,
+           MAYCHANGE [events])`,
+  REWRITE_TAC[C_ARGUMENTS; SOME_FLAGS; fst VPAES_ENCRYPT_EXEC; NONOVERLAPPING_CLAUSES;
+              VPAES_KEY_BLOCKS] THEN
+  REPEAT GEN_TAC THEN STRIP_TAC THEN
+  GHOST_INTRO_TAC `q0:int128` `read Q0` THEN
+  ENSURES_INIT_TAC "s0" THEN
+  FIRST_X_ASSUM(STRIP_ASSUME_TAC o MATCH_MP VPAES_BYTES128_HALVES o
+    check (can (term_match [] `read (memory :> bytes128 a) s = x`) o concl)) THEN
+  (* The load, the preheat, and the call. *)
+  VP_STEPS_TAC (1--10) THEN
+  MP_TAC(SPECL [`key:int32`; `n:num`; `kv:int128 list`; `x:int128`; `pc:num`;
+                `word (pc + 0x314):int32`]
+           (REWRITE_RULE[fst VPAES_ENCRYPT_EXEC; VPAES_KEY_BLOCKS] VPAES_ENCRYPT_CORE_CORRECT)) THEN
+  ASM_REWRITE_TAC[SOME_FLAGS] THEN
+  ANTS_TAC THENL
+   [REWRITE_TAC[aarch32_bx_target; WORD_ADD] THEN DISJ1_TAC THEN
+    CONV_TAC(ONCE_DEPTH_CONV NORMALIZE_ALIGNED_WORD_CONV) THEN
+    ASM_MESON_TAC[aligned_bytes_loaded_aligned];
+    ALL_TAC] THEN
+  AARCH32_BIGSTEP_TAC VPAES_ENCRYPT_EXEC "s11" THEN
+  (* The store. *)
+  VP_STEPS_TAC [12] THEN
+  ENSURES_FINAL_STATE_TAC THEN
+  REWRITE_TAC[el 1 (CONJUNCTS READ_MEMORY_BYTESIZED_SPLIT)] THEN
+  ASM_REWRITE_TAC[] THEN
+  CONV_TAC(TOP_DEPTH_CONV WORD_SIMPLE_SUBWORD_CONV) THEN
+  REWRITE_TAC[AARCH32_JOIN_HALVES]);;
 
 (* From entry to return, through the prologue's push of R7-R11 and LR and
    vpush of D8-D11 into the 56 bytes below SP, and the epilogue's pops. *)
@@ -1335,3 +1280,70 @@ let VPAES_ENCRYPT_FIPS197_SUBROUTINE_CORRECT = prove
     ALL_TAC] THEN
   ASM_SIMP_TAC[GSYM VPAES_CIPHER] THEN
   MATCH_MP_TAC VPAES_ENCRYPT_SUBROUTINE_CORRECT THEN ASM_REWRITE_TAC[]);;
+
+(* Only the round count, addresses and return target enter the core trace.
+   Dropping the vector results after each step keeps intermediate ciphertext
+   expressions out of the address calculation. *)
+let VPAES_ENCRYPT_TRACE_STEP_TAC i =
+  AARCH32_STEPS_TAC VPAES_ENCRYPT_EXEC [i] THEN
+  DISCARD_ASSUMPTIONS_TAC (fun th ->
+    match concl th with
+    | Comb(Comb(Const("=",_),Comb(Comb(Const("read",_),Const(r,_)),_)),_)
+      -> String.starts_with ~prefix:"Q" r
+    | _ -> false) THEN VP_NORM_TAC;;
+
+let VPAES_ENCRYPT_CORE_SAFE = prove
+ (`!n. n = 9 \/ n = 11 \/ n = 13
+       ==> ?f_events. !e key pc ret.
+         128 divides pc /\ aarch32_nowrap (word pc) 0x320 /\
+         aarch32_nowrap key 244 /\ aarch32_bx_target ret
+         ==> ensures aarch32
+              (\s. aligned_bytes_loaded s (word pc) vpaes_encrypt_mc /\
+                   read PC s = word (pc + 0x1d0) /\
+                   read LR s = ret /\ read R2 s = key /\
+                   read (memory :> bytes32 (word_add key (word 240))) s = word n /\
+                   read events s = e)
+              (\s. read PC s = ret /\
+                   ?e2. read events s = APPEND e2 e /\ e2 = f_events key pc ret /\
+                        memaccess_inbounds e2 [word pc,0x320; key,244] [])
+              (MAYCHANGE [PC; R8; R9; R10; R11] ,, MAYCHANGE [Q0; Q1; Q2; Q3; Q4; Q5] ,,
+               MAYCHANGE SOME_FLAGS ,, MAYCHANGE [events])`,
+  GEN_TAC THEN DISCH_THEN(REPEAT_TCL DISJ_CASES_THEN SUBST1_TAC) THENL
+  map (fun rounds ->
+    META_EXISTS_TAC THEN REWRITE_TAC[SOME_FLAGS; fst VPAES_ENCRYPT_EXEC] THEN
+    REPEAT STRIP_TAC THEN ENSURES_INIT_TAC "s0" THEN
+    MAP_EVERY VPAES_ENCRYPT_TRACE_STEP_TAC (1--(35 + 44*rounds + 14)) THEN
+    ENSURES_FINAL_STATE_TAC THEN ASM_REWRITE_TAC[] THEN DISCHARGE_SAFETY_PROPERTY_TAC) [9;11;13]);;
+
+let VPAES_ENCRYPT_SAFE = REWRITE_RULE[RIGHT_IMP_EXISTS_THM; SKOLEM_THM] (prove
+ (`!n inp out key pc ret sp.
+     (n = 9 \/ n = 11 \/ n = 13) /\ 128 divides pc /\ aarch32_nowrap (word pc) 0x320 /\
+     aarch32_nowrap key 244 /\ aarch32_nowrap inp 16 /\ aarch32_nowrap out 16 /\
+     aarch32_bx_target ret /\ aligned 4 sp /\ aarch32_nowrap (word_sub sp (word 56)) 56 /\
+     ALL (nonoverlapping (word_sub sp (word 56),56)) [word pc,0x320; inp,16; out,16; key,244] /\
+     nonoverlapping (word pc,0x320) (out,16)
+     ==> ?delta. !e. ensures aarch32
+          (\s. aligned_bytes_loaded s (word pc) vpaes_encrypt_mc /\ read PC s = word (pc + 0x300) /\
+               read SP s = sp /\ read LR s = ret /\ C_ARGUMENTS [inp;out;key] s /\
+               read (memory :> bytes32 (word_add key (word 240))) s = word n /\ read events s = e)
+          (\s. read PC s = ret /\ read events s = APPEND delta e /\
+               memaccess_inbounds delta [word pc,0x320; inp,16; key,244; word_sub sp (word 56),56]
+                                        [out,16; word_sub sp (word 56),56])
+          (\s s'. T)`,
+  REWRITE_TAC[C_ARGUMENTS; ALL; fst VPAES_ENCRYPT_EXEC] THEN
+  MAP_EVERY X_GEN_TAC [`n:num`; `inp:int32`; `out:int32`; `key:int32`; `pc:num`; `ret:int32`] THEN
+  WORD_FORALL_OFFSET_TAC 56 THEN X_GEN_TAC `stk:int32` THEN
+  DISCH_THEN(REPEAT_TCL CONJUNCTS_THEN ASSUME_TAC) THEN
+  MP_TAC(SPEC `n:num` VPAES_ENCRYPT_CORE_SAFE) THEN ASM_REWRITE_TAC[] THEN
+  DISCH_THEN(X_CHOOSE_THEN `f_events_callee:int32->num->int32->aarch32_uarch_event list` (LABEL_TAC "core")) THEN
+  SAFE_META_EXISTS_TAC allowed_vars_e THEN GEN_TAC THEN ENSURES_INIT_TAC "s0" THEN
+  AARCH32_STEPS_TAC VPAES_ENCRYPT_EXEC (1--12) THEN
+  REMOVE_THEN "core" (MP_TAC o SPECL [`read events s12`; `key:int32`; `pc:num`; `word (pc+0x314):int32`]) THEN
+  ASM_REWRITE_TAC[SOME_FLAGS; fst VPAES_ENCRYPT_EXEC] THEN
+  ANTS_TAC THENL
+   [REWRITE_TAC[aarch32_bx_target; WORD_ADD] THEN DISJ1_TAC THEN
+    CONV_TAC(ONCE_DEPTH_CONV NORMALIZE_ALIGNED_WORD_CONV) THEN
+    ASM_MESON_TAC[aligned_bytes_loaded_aligned]; ALL_TAC] THEN
+  AARCH32_BIGSTEP_TAC VPAES_ENCRYPT_EXEC "s13" THEN AARCH32_STEPS_TAC VPAES_ENCRYPT_EXEC (14--16) THEN
+  ENSURES_FINAL_STATE_TAC THEN ASM_REWRITE_TAC[] THEN
+  CONJ_TAC THENL [EXISTS_E2_TAC allowed_vars_e; DISCHARGE_MEMACCESS_INBOUNDS_TAC]));;

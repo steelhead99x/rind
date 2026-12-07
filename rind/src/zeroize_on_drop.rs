@@ -48,6 +48,7 @@ wipes!(
     crate::hmac::Key,
     crate::hpke::Exporter,
     crate::hpke::PrivateKey,
+    crate::hpke::PrivateKeyBytes,
     crate::hpke::Recipient,
     crate::hpke::Sender,
     crate::key_wrap::AesKek,
@@ -75,9 +76,11 @@ wipes!(
     crate::vrf::Seed,
 );
 
-impl ZeroizeOnDrop for crate::kem::Seed {}
+impl ZeroizeOnDrop for crate::kem::Message {}
+impl<A: crate::kem::Algorithm> ZeroizeOnDrop for crate::kem::Seed<A> {}
 impl<A: crate::kem::Algorithm> ZeroizeOnDrop for crate::kem::DecapsulationKey<A> {}
-impl<A: crate::kem::Algorithm> ZeroizeOnDrop for crate::kem::DecapsulationKeyBytes<A> {}
+impl<A: crate::kem::Algorithm> ZeroizeOnDrop for crate::kem::EncapsulationKey<A> {}
+impl<A: crate::kem::MlKem> ZeroizeOnDrop for crate::kem::DecapsulationKeyBytes<A> {}
 impl<A: crate::kem::Algorithm> ZeroizeOnDrop for crate::kem::SharedSecret<A> {}
 #[cfg(feature = "ml-dsa")]
 impl ZeroizeOnDrop for crate::ml_dsa::Seed {}

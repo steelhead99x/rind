@@ -25,7 +25,7 @@
 use core::arch::x86_64::*;
 use core::num::Wrapping;
 
-use crate::low::Mcdt;
+use crate::low::{Mcdt, Zeroable};
 
 /// The fewest whole blocks `blocks` hashes in SSE2. aws-lc's lanes start
 /// at three; rind keeps shorter runs on the scalar blocks, where the lanes'
@@ -38,7 +38,7 @@ const MASK26: u64 = (1 << 26) - 1;
 
 /// r, r², and r⁴ in 26-bit limbs, each lane's multipliers.
 #[derive(Clone, Copy)]
-pub(crate) struct Powers {
+struct Powers {
     r4: Power,
     r2: Power,
     /// r² in the first lane and r in the second, for the last multiply.
@@ -55,7 +55,7 @@ struct Power {
 
 impl Powers {
     /// The powers of the clamped `r`, as `low::generic::poly1305` holds it.
-    pub(crate) fn new(r: &[u64; 2]) -> Self {
+    fn new(r: &[u64; 2]) -> Self {
         let r1 = to_limbs(&[r[0], r[1], 0]);
         let r2 = mul_scalar(&r1, &r1);
         let r4 = mul_scalar(&r2, &r2);
@@ -67,7 +67,63 @@ impl Powers {
     }
 }
 
+/// The [`Powers`] of a key once a run long enough needs them. Its empty form
+/// is all-zero bytes, as an `Option`'s need not be, so the Poly1305 state
+/// holding it is [`Zeroable`] and wipes it on drop.
+pub(crate) struct PowerCache {
+    powers: Powers,
+    /// Whether `powers` holds the key's: it depends only on the lengths
+    /// hashed, which are public.
+    set: bool,
+}
+
+impl PowerCache {
+    /// The empty cache, all-zero bytes.
+    pub(crate) fn new() -> Self {
+        let zero = Power {
+            // SAFETY: SSE2 is part of x86_64.
+            r: [unsafe { _mm_setzero_si128() }; 5],
+            // SAFETY: as above.
+            s: [unsafe { _mm_setzero_si128() }; 4],
+        };
+        Self {
+            powers: Powers {
+                r4: zero,
+                r2: zero,
+                r2_r: zero,
+            },
+            set: false,
+        }
+    }
+
+    /// The powers of the clamped `r`, computed on first use.
+    fn get(&mut self, r: &[u64; 2]) -> &Powers {
+        if !self.set {
+            self.powers = Powers::new(r);
+            self.set = true;
+        }
+        &self.powers
+    }
+
+    /// Whether the powers are cached, for the wipe test to cover both forms.
+    #[cfg(test)]
+    pub(crate) fn is_set(&self) -> bool {
+        self.set
+    }
+}
+
+// All-zero bytes are the empty cache: zero vectors and `set` false.
+impl Zeroable for PowerCache {}
+
 impl Power {
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "from_fn produces indices 0..5 and 0..4 respectively"
+    )]
+    #[expect(
+        clippy::arithmetic_side_effects,
+        reason = "i is at most 3, so i + 1 is at most 4"
+    )]
     fn new(first: &[u64; 5], second: &[u64; 5]) -> Self {
         // SAFETY: SSE2 is part of x86_64.
         let lanes = |a: u64, b: u64| unsafe { _mm_set_epi64x(b as i64, a as i64) };
@@ -89,15 +145,14 @@ impl Power {
 pub(crate) fn blocks<'a>(
     h: &mut [u64; 3],
     r: &[u64; 2],
-    powers: &mut Option<Powers>,
+    powers: &mut PowerCache,
     blocks: &'a [[u8; 16]],
 ) -> &'a [[u8; 16]] {
     if blocks.len() < MIN_BLOCKS {
         return blocks;
     }
     let (pairs, rest) = blocks.as_chunks::<2>();
-    let powers = powers.get_or_insert_with(|| Powers::new(r));
-    hash(h, powers, pairs);
+    hash(h, powers.get(r), pairs);
     rest
 }
 
@@ -147,6 +202,12 @@ fn hash(h: &mut [u64; 3], powers: &Powers, pairs: &[[[u8; 16]; 2]]) {
 /// Two blocks, the first in the first lane, as five 26-bit limbs, each with
 /// its 2^128 pad bit.
 #[inline(always)]
+#[expect(
+    clippy::indexing_slicing,
+    reason = "half is only called for pair indices 0 and 1 and byte offsets 0 and 8"
+)]
+#[expect(clippy::arithmetic_side_effects, reason = "the byte offset is 0 or 8")]
+#[expect(clippy::unwrap_used, reason = "the slice contains exactly eight bytes")]
 fn load(pair: &[[u8; 16]; 2]) -> [__m128i; 5] {
     // SAFETY: SSE2 is part of x86_64.
     unsafe {
@@ -171,6 +232,10 @@ fn load(pair: &[[u8; 16]; 2]) -> [__m128i; 5] {
 /// sums is under 5 · 2^28 · 5 · 2^26.1 < 2^58.7, and with a block's limbs
 /// times r² and the block after added, under 2^60.
 #[inline(always)]
+#[expect(
+    clippy::unwrap_used,
+    reason = "the array of terms has exactly five elements"
+)]
 fn mul(a: &[__m128i; 5], p: &Power) -> [__m128i; 5] {
     // SAFETY: SSE2 is part of x86_64.
     unsafe {
@@ -257,6 +322,10 @@ fn add(t: &mut [__m128i; 5], x: &[__m128i; 5]) {
 /// BoringSSL's order, with its two chains interleaved, and five times the
 /// carry past 2^130 as a shift and an add rather than its `pmuludq`.
 #[inline(always)]
+#[expect(
+    clippy::indexing_slicing,
+    reason = "carry is only called with indices 0 through 4"
+)]
 fn reduce(mut t: [__m128i; 5]) -> [__m128i; 5] {
     // SAFETY: SSE2 is part of x86_64.
     unsafe {
@@ -295,6 +364,10 @@ fn to_limbs(h: &[u64; 3]) -> [u64; 5] {
 
 /// Limbs with the first and the last three under 2^26 and the second at
 /// most 2^26, back into 64-bit limbs.
+#[expect(
+    clippy::indexing_slicing,
+    reason = "wide is only called with indices 0 through 3"
+)]
 fn from_limbs(l: &[Wrapping<u64>; 5]) -> [u64; 3] {
     let wide = |i: usize, shift: u32| Wrapping((l[i].0 as u128) << shift);
     let low = wide(0, 0) + wide(1, 26) + wide(2, 52) + wide(3, 78);
@@ -310,6 +383,14 @@ fn from_limbs(l: &[Wrapping<u64>; 5]) -> [u64; 3] {
 
 /// Carries `d`, five limbs under 2^63, down to 26 bits each, but the second,
 /// which takes the last carry: poly1305-donna-32's carry.
+#[expect(
+    clippy::indexing_slicing,
+    reason = "the loop indexes limbs 0 through 3 and their successors"
+)]
+#[expect(
+    clippy::arithmetic_side_effects,
+    reason = "i + 1 is at most 4 and the limbs use Wrapping arithmetic"
+)]
 fn carry_scalar(d: &mut [Wrapping<u64>; 5]) {
     for i in 0..4 {
         d[i + 1] += d[i] >> 26;

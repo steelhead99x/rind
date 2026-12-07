@@ -397,11 +397,13 @@ impl GhashTableAvx512 {
     pub(crate) fn new(h: u128, hw: HaveAesHardware, token: HaveAvx512ForAesGcm) -> Self {
         let vaes = VaesKernel::avx512(h, token);
         let clmul = ClmulTable::from_powers(vaes.powers(), hw);
-        let vg = LazyVgKey::new(token);
+        let zen5 = token.is_zen5();
+        let vg = zen5.then(|| LazyVgKey::with(token.vg_anywhere()));
         Self {
             clmul,
             vaes,
             vg,
+            zen5,
             token,
         }
     }
@@ -646,7 +648,7 @@ fn _cipher_avx512<const ENC: bool>(
 
     let ghash_avx512 = match ghash.table {
         GhashTable::Avx512(ghash_avx512) => ghash_avx512,
-        _ => panic!("unexpected ghash table variant"),
+        _ => unreachable!("cipher calls this only with an AVX-512 GHASH table"),
     };
 
     for blocks in by16_iter {

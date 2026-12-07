@@ -1,5 +1,7 @@
-import Rind.X86_64.RsaPrivate
-import Rind.X86_64.RsaKey
+module
+public import Rind.X86_64.RsaPrivate
+public import Rind.X86_64.RsaKey
+@[expose] public section
 open Aeneas Aeneas.Std Result rind.spec rind.spec.rsa
 
 /-!
@@ -7,18 +9,20 @@ open Aeneas Aeneas.Std Result rind.spec rind.spec.rsa
 
 `RsaPrivateKey::new` checks a key's components as aws-lc's `RSA_check_key`
 does, all but primality, and computes the Montgomery constants the private
-operation takes. `rsa_private_key_new_spec` proves that a key it returns
-meets `PrivKeyInv`, which `private_op_spec` takes, and holds the values it
-was given, and that those meet `CrtRelations`, RFC 8017's relations between
-the components: `n = p·q`, `dP = d mod (p - 1)`, `dP·e ≡ 1 (mod p - 1)`, the
-same for `q`, and `qInv < p` with `qInv·q ≡ 1 (mod p)`. Beyond the entry
+operation takes. `rsa_private_key_new_spec` proves that it refuses exactly
+the components `PrivKeyOk` does not accept, and that a key it returns meets
+`PrivKeyInv`, which `private_op_spec` takes, and holds the values it was
+given. `PrivKeyOk` takes a modulus of at least 2047 bits, odd `p` and `q`
+(their primality unchecked) with `p` of 1017 to 4096 bits, an exponent `RsaPublicKey::new` accepts, and
+`CrtRelations`, RFC 8017's relations between the components: `n = p·q`,
+`dP = d mod (p - 1)`, `dP·e ≡ 1 (mod p - 1)`, the same for `q`, and
+`qInv < p` with `qInv·q ≡ 1 (mod p)`. Beyond the entry
 guard and the inputs' representation (each within its width, its words above
 that width zero, and `n`'s top word nonzero), it assumes that
 `HaveAvx512ForRsa`'s CPU checks return, for AVX-512 IFMA and AVX512_FP16, and
 that `MontProducts` holds at the wider prime's width. Where `IfmaCrt::new`
 sets pyca/verified-garbage's AVX-512 IFMA CRT up, `precompute_spec` proves
 its values against `VG.Spec.Rsa.privatePrecompute`, as `IfmaCrtInv` states.
-It characterizes the keys `new` returns, not which inputs it accepts.
 -/
 
 namespace rind.x86_64
@@ -219,127 +223,823 @@ theorem fit_spec {N : Usize} (self : low.posint.PosInt N) (words : Usize) (hw : 
 
 /-! ## `reduce_even`: a value modulo an even modulus -/
 
-/-- The value `reduce_even` holds, in `b` when `in_b` and in `a` otherwise. -/
-def held {M : Usize} (a b : low.posint.PosInt M) (in_b : Bool) : low.posint.PosInt M :=
-  if in_b then b else a
+theorem size_u64 : U64.size = 2 ^ 64 := by
+  simp [U64.size, U64.numBits]
 
-/-- What one step of `reduce_even` adds to its value `x`: `addend`'s value, at
-width `k`, or `x` itself without one. -/
-def addendVal {M : Usize} (k : Usize) (x : Nat) : Option (low.posint.PosInt M) → Nat
-  | none => x
-  | some y => wordsNat (lowWords y k)
+/-- A nonzero word or its negation reaches the top bit. -/
+theorem nonzero_top (x : BitVec 64) (hx : x.toNat ≠ 0) : (x ||| -x).toNat >>> 63 = 1 := by
+  have hlt := x.isLt
+  rw [BitVec.toNat_or, BitVec.toNat_neg, Nat.mod_eq_of_lt (by omega : 2 ^ 64 - x.toNat < 2 ^ 64)]
+  have h1 : x.toNat ≤ x.toNat ||| (2 ^ 64 - x.toNat) := Nat.left_le_or
+  have h2 : 2 ^ 64 - x.toNat ≤ x.toNat ||| (2 ^ 64 - x.toNat) := Nat.right_le_or
+  have h3 : x.toNat ||| (2 ^ 64 - x.toNat) < 2 ^ 64 := Nat.or_lt_two_pow hlt (by omega)
+  rw [Nat.shiftRight_eq_div_pow]
+  omega
 
-/-- One step of `reduce_even` adds to its value, at `m`'s width, `addend` or
-the value itself, modulo `m`, into the other of `a` and `b`. -/
-theorem reduce_step_spec {M : Usize} (a b m : low.posint.PosInt M) (in_b : Bool)
-    (addend : Option (low.posint.PosInt M)) (hk : m.used.val ≤ M.val)
-    (ha : a.used = m.used) (hb : b.used = m.used)
-    (hx : wordsNat (lowWords (held a b in_b) m.used) < wordsNat (lowWords m m.used))
-    (hy : ∀ y, addend = some y → y.used = m.used ∧ wordsNat (lowWords y m.used) < wordsNat (lowWords m m.used)) :
-    low.posint.PosInt.reduce_step a b in_b addend m ⦃ r =>
-      r.1.used = m.used ∧ r.2.used = m.used ∧
-      wordsNat (lowWords (held r.1 r.2 !in_b) m.used) =
-        (wordsNat (lowWords (held a b in_b) m.used) +
-          addendVal m.used (wordsNat (lowWords (held a b in_b) m.used)) addend) %
-          wordsNat (lowWords m m.used) ⦄ := by
-  unfold low.posint.PosInt.reduce_step low.posint.PosInt.as_mut_words low.posint.PosInt.as_words
-  step as ⟨x, hs, hsl, hback⟩
-  obtain ⟨s, back⟩ := x
-  dsimp only at *
-  step as ⟨y, ht, htl, hback1⟩
-  obtain ⟨t, back1⟩ := y
-  dsimp only at *
-  step as ⟨m1, hm1, hm1l⟩
-  have hsv : s.val = lowWords a m.used := by simp [lowWords, hs, ha]
-  have htv : t.val = lowWords b m.used := by simp [lowWords, ht, hb]
-  have hmv : m1.val = lowWords m m.used := by simp [lowWords, hm1]
-  rw [ha] at hsl
-  rw [hb] at htl
-  have hA := mont_into_post a m back hback hk
-  have hB := mont_into_post b m back1 hback1 hk
-  rw [ha]; rw [hb]
-  cases in_b <;> cases addend <;>
-    simp only [held, Bool.not_true, Bool.not_false, Bool.false_eq_true, ↓reduceIte, addendVal] at hx ⊢
-  · step with bignum_modadd_spec t s s m1 (by rw [hsl, htl]) (by rw [hsl, htl]) (by rw [hm1l, htl])
-      (by rw [hsv, hmv]; exact hx) (by rw [hsv, hmv]; exact hx) as ⟨b2, hb2l, hb2v⟩
-    rw [(hB b2 (by rw [hb2l, htl])).1, hb2v, hsv, hmv]
-  · rename_i y
-    obtain ⟨hyu, hyv⟩ := hy y rfl
-    step as ⟨s1, hs1, hs1l⟩
-    have hs1v : s1.val = lowWords y m.used := by simp [lowWords, hs1, hyu]
-    step with bignum_modadd_spec t s s1 m1 (by rw [hsl, htl]) (by rw [hs1l, hyu, htl]) (by rw [hm1l, htl])
-      (by rw [hsv, hmv]; exact hx) (by rw [hs1v, hmv]; exact hyv) as ⟨b2, hb2l, hb2v⟩
-    rw [(hB b2 (by rw [hb2l, htl])).1, hb2v, hsv, hs1v, hmv]
-  · step with bignum_modadd_spec s t t m1 (by rw [hsl, htl]) (by rw [hsl, htl]) (by rw [hm1l, hsl])
-      (by rw [htv, hmv]; exact hx) (by rw [htv, hmv]; exact hx) as ⟨a2, ha2l, ha2v⟩
-    rw [(hA a2 (by rw [ha2l, hsl])).1, ha2v, htv, hmv]
-  · rename_i y
-    obtain ⟨hyu, hyv⟩ := hy y rfl
-    step as ⟨s1, hs1, hs1l⟩
-    have hs1v : s1.val = lowWords y m.used := by simp [lowWords, hs1, hyu]
-    step with bignum_modadd_spec s t s1 m1 (by rw [htl, hsl]) (by rw [hs1l, hyu, hsl]) (by rw [hm1l, hsl])
-      (by rw [htv, hmv]; exact hx) (by rw [hs1v, hmv]; exact hyv) as ⟨a2, ha2l, ha2v⟩
-    rw [(hA a2 (by rw [ha2l, hsl])).1, ha2v, htv, hs1v, hmv]
+theorem nonzero_spec (x : U64) :
+    low.posint.nonzero x ⦃ r => r.val = if x.val = 0 then 0 else 1 ⦄ := by
+  unfold low.posint.nonzero core.num.U64.wrapping_neg
+  simp only [lift, bind_ok]
+  step as ⟨r, hr⟩
+  rw [hr]
+  split
+  · rename_i h
+    have : x = 0#u64 := UScalar.eq_of_val_eq (by simpa using h)
+    subst this
+    rfl
+  · rename_i h
+    show (x.bv ||| -x.bv).toNat >>> 63 = 1
+    exact nonzero_top x.bv h
 
-/-- Doubling `Y mod M` modulo `M` is doubling `Y`. -/
-theorem double_mod (Y M : Nat) : (Y % M + Y % M) % M = (Y + Y) % M := (Nat.add_mod Y Y M).symm
+theorem mask_spec (bit : U64) (hb : bit.val ≤ 1) :
+    low.posint.mask bit ⦃ r => r.val = if bit.val = 0 then 0 else 2 ^ 64 - 1 ⦄ := by
+  unfold low.posint.mask core.hint.black_box
+  simp only [lift, bind_ok, WP.spec_ok]
+  rcases (show bit.val = 0 ∨ bit.val = 1 by omega) with h | h <;>
+    simp [core.num.U64.wrapping_sub_val_eq, size_u64, h]
 
-/-- `reduce_even`'s innermost loop doubles its value, modulo `m`, once for
-each step left in `iter`. -/
-theorem reduce_even_loop2_spec {M : Usize} (mw : Std.Array U64 M) (k : Usize)
-    (iter : core.ops.range.Range Usize) (a b : low.posint.PosInt M) (in_b : Bool) (X : Nat)
-    (hk : k.val ≤ M.val) (hM : 0 < wordsNat (mw.val.take k.val)) (ha : a.used = k) (hb : b.used = k)
-    (hs : iter.start.val ≤ iter.end.val)
-    (hv : wordsNat (lowWords (held a b in_b) k) = X * 2 ^ iter.start.val % wordsNat (mw.val.take k.val)) :
-    low.posint.PosInt.reduce_even_loop0_loop0_loop0 iter mw k a b in_b ⦃ r =>
-      r.1.used = k ∧ r.2.1.used = k ∧
-      wordsNat (lowWords (held r.1 r.2.1 r.2.2) k) = X * 2 ^ iter.end.val % wordsNat (mw.val.take k.val) ⦄ := by
-  unfold low.posint.PosInt.reduce_even_loop0_loop0_loop0
-  set Mv := wordsNat (mw.val.take k.val) with hMv
-  apply loop.spec_decr_nat (fun st => st.1.end.val - st.1.start.val)
-    (fun st : core.ops.range.Range Usize × low.posint.PosInt M × low.posint.PosInt M × Bool =>
-      st.1.end = iter.end ∧ st.1.start.val ≤ st.1.end.val ∧ st.2.1.used = k ∧ st.2.2.1.used = k ∧
-      wordsNat (lowWords (held st.2.1 st.2.2.1 st.2.2.2) k) = X * 2 ^ st.1.start.val % Mv)
-  · rintro ⟨it, a, b, in_b⟩ ⟨he, hs, ha, hb, hv⟩
-    simp only at he hs ha hb hv ⊢
-    unfold low.posint.PosInt.reduce_even_loop0_loop0_loop0.body
-    by_cases hlt : it.start.val < it.end.val
-    · step with core.iter.range.IteratorRange.next_Usize_some_spec as ⟨o, it', ho', hst, hen⟩
-      subst ho'
-      simp only
-      have hm : ({ words := mw, used := k } : low.posint.PosInt M).used = k := rfl
-      have hmv : wordsNat (lowWords ({ words := mw, used := k } : low.posint.PosInt M) k) = Mv := rfl
-      step with reduce_step_spec a b { words := mw, used := k } in_b none hk ha hb
-        (by rw [hmv, hv]; exact Nat.mod_lt _ hM) (by simp) as ⟨a', b', ha', hb', hv'⟩
-      have hen' : it'.end.val = it.end.val := by rw [hen]
-      refine ⟨by rw [hen, he], by omega, ha', hb', ?_, by omega⟩
-      have hnot : (decide ¬in_b = true) = !in_b := by cases in_b <;> rfl
-      rw [hnot, hv', hmv, addendVal, hv, double_mod, hst, pow_succ]
-      congr 1; ring
-    · step with core.iter.range.IteratorRange.next_Usize_none_spec as ⟨o, it', ho', hit⟩
-      subst ho'
+theorem not_val (x : U64) : (~~~x).val = 2 ^ 64 - 1 - x.val := by
+  show (~~~x.bv).toNat = _
+  rw [BitVec.toNat_not]
+  rfl
+
+theorem and_bits (a b : U64) (ha : a.val ≤ 1) (hb : b.val ≤ 1) : (a &&& b).val = a.val * b.val := by
+  rw [UScalar.val_and]
+  rcases (show a.val = 0 ∨ a.val = 1 by omega) with h | h <;>
+    rcases (show b.val = 0 ∨ b.val = 1 by omega) with h' | h' <;> rw [h, h'] <;> decide
+
+theorem and_keep (x keep : U64) (c : Nat) (hc : keep.val = if c = 0 then 0 else 2 ^ 64 - 1) (hc1 : c ≤ 1) :
+    (x &&& keep).val = c * x.val := by
+  rw [UScalar.val_and, hc]
+  rcases (show c = 0 ∨ c = 1 by omega) with h | h
+  · simp [h]
+  · rw [h, ite_eq_right (by norm_num), Nat.and_two_pow_sub_one_eq_mod, one_mul]
+    exact Nat.mod_eq_of_lt (by have := x.hBounds; simpa using this)
+
+theorem from_bool_val (b : Bool) : (core.convert.num.FromU64Bool.from b).val = b.toNat := by
+  cases b <;> rfl
+
+/-- A subtraction modulo `S` that does not wrap. -/
+theorem wrap_sub_val {x y S : Nat} (hy : y ≤ x) (hx : x < S) : (x + (S - y)) % S = x - y := by
+  rw [show x + (S - y) = (x - y) + S by omega, Nat.add_mod_right, Nat.mod_eq_of_lt (by omega)]
+
+/-- A step of a `Range<i32>`. -/
+theorem next_i32_spec (r : core.ops.range.Range I32) :
+    core.iter.range.IteratorRange.next core.iter.range.StepI32 r ⦃ (o : Option I32) (r' : core.ops.range.Range I32) =>
+      (if r.start.val < r.end.val then o = some r.start ∧ r'.start.val = r.start.val + 1
+       else o = none ∧ r'.start = r.start) ∧ r'.end = r.end ⦄ := by
+  unfold core.iter.range.IteratorRange.next
+  simp only [core.iter.range.StepI32, core.iter.range.IScalarStep]
+  simp [liftFun2, liftFun1, core.cmp.impls.PartialOrdI32.lt, core.clone.impls.CloneI32.clone,
+    core.iter.range.IScalarStep.forward_checked]
+  by_cases h : r.start.val < r.end.val
+  · have hm : r.start.val < I32.max := by scalar_tac
+    simp only [h, hm, ↓reduceIte, ↓reduceDIte, bind_ok, WP.spec_ok]
+    simp [IScalar.ofInt_val_eq]
+  · simp only [h, ↓reduceIte, WP.spec_ok]; simp
+
+theorem shift_in_word_mod_loop0_eq (iter : core.ops.range.Range Usize) (u : Slice U64) (k : Usize) :
+    low.posint.shift_in_word_mod_loop0 iter u k = low.posint.mul_word_mod_loop0 iter u k := by
+  unfold low.posint.shift_in_word_mod_loop0 low.posint.mul_word_mod_loop0 low.posint.shift_in_word_mod_loop0.body
+    low.posint.mul_word_mod_loop0.body
+  rfl
+
+/-- `shift_in_word_mod`'s second loop raises the estimate `q` by one while
+`rem = num - q·d1` is at least `d1`, short of `2^64 - 1`, which happens
+within the steps left. -/
+theorem shift_in_word_mod_loop1_spec (d1 : U64) (num : Nat) (hd1 : 0 < d1.val)
+    (iter : core.ops.range.Range I32) (q : U64) (rem : U128)
+    (hend : iter.end.val = 3) (hs0 : 0 ≤ iter.start.val) (hs3 : iter.start.val ≤ 3)
+    (hrem : q.val * d1.val + rem.val = num)
+    (hpot : q.val = 2 ^ 64 - 1 ∨ num < (q.val + 1 + (3 - iter.start.val).toNat) * d1.val) :
+    low.posint.shift_in_word_mod_loop1 iter d1 q rem ⦃ r =>
+      r.1.val * d1.val + r.2.val = num ∧ (r.1.val = 2 ^ 64 - 1 ∨ r.2.val < d1.val) ⦄ := by
+  unfold low.posint.shift_in_word_mod_loop1
+  have hd1b : d1.val < 2 ^ 64 := by scalar_tac
+  apply loop.spec_decr_nat (fun x => (3 - x.1.start.val).toNat)
+    (fun x : core.ops.range.Range I32 × U64 × U128 => x.1.end.val = 3 ∧ 0 ≤ x.1.start.val ∧
+      x.1.start.val ≤ 3 ∧ x.2.1.val * d1.val + x.2.2.val = num ∧
+      (x.2.1.val = 2 ^ 64 - 1 ∨ num < (x.2.1.val + 1 + (3 - x.1.start.val).toNat) * d1.val))
+  · rintro ⟨it, q', r'⟩ ⟨he, hs0, hs3, hr, hp⟩
+    simp only at he hs0 hs3 hr hp
+    unfold low.posint.shift_in_word_mod_loop1.body
+    have hqb : q'.val < 2 ^ 64 := by scalar_tac
+    have hrb : r'.val < 2 ^ 128 := by scalar_tac
+    have hmul : (q'.val + 1) * d1.val = q'.val * d1.val + d1.val := by ring
+    step with next_i32_spec it as ⟨op, iter1, hop, hend1⟩
+    split_ifs at hop with hlt
+    · obtain ⟨rfl, hst⟩ := hop
+      step with lift_spec as ⟨i, hi⟩
+      step with lift_spec as ⟨x, below, hbelow⟩
+      step with lift_spec as ⟨i1, hi1⟩
+      step with lift_spec as ⟨i2, hi2⟩
+      step with nonzero_spec as ⟨i3, hi3⟩
+      step with lift_spec as ⟨up, hup⟩
+      step with lift_spec as ⟨q1, hq1⟩
+      have hiv : i.val = d1.val := by rw [hi, core.convert.num.FromU128U64.from_val_eq]
+      have hb := core.num.U128.overflowing_sub_eq r' i
+      rw [← hbelow] at hb
+      have hbv : below = decide (r'.val < d1.val) := by
+        rw [← hiv]
+        dsimp only at hb
+        split_ifs at hb with h
+        · rw [hb.2]; simp [h]
+        · rw [hb.2]; simp [h]
+      have hi1v : i1.val = if r'.val < d1.val then 0 else 1 := by
+        rw [hi1, from_bool_val, hbv]
+        by_cases h : r'.val < d1.val <;> simp [h]
+      have hi2v : i2.val = 2 ^ 64 - 1 - q'.val := by rw [hi2, not_val]
+      have hupv : up.val = if ¬r'.val < d1.val ∧ q'.val ≠ 2 ^ 64 - 1 then 1 else 0 := by
+        rw [hup, and_bits i1 i3 (by rw [hi1v]; split <;> omega) (by rw [hi3]; split <;> omega), hi1v, hi3, hi2v]
+        split_ifs <;> omega
+      have hq1v : q1.val = q'.val + up.val := by
+        rw [hq1, core.num.U64.wrapping_add_val_eq]
+        simp only [UScalar.size, UScalarTy.numBits]
+        apply Nat.mod_eq_of_lt
+        rw [hupv]; split_ifs <;> omega
+      step with mask_spec up (by rw [hupv]; split <;> omega) as ⟨i4, hi4⟩
+      step with lift_spec as ⟨i5, hi5⟩
+      step with lift_spec as ⟨i6, hi6⟩
+      step with lift_spec as ⟨rem1, hrem1⟩
+      have hi5v : i5.val = up.val * d1.val := by
+        rw [hi5, and_keep d1 i4 up.val hi4 (by rw [hupv]; split <;> omega), Nat.mul_comm]
+      have hupd : up.val * d1.val ≤ r'.val := by
+        rw [hupv]; split_ifs with h <;> omega
+      have hrem1v : rem1.val = r'.val - up.val * d1.val := by
+        rw [hrem1, core.num.U128.wrapping_sub_val_eq, hi6, core.convert.num.FromU128U64.from_val_eq, hi5v]
+        simp only [UScalar.size, UScalarTy.numBits]
+        exact wrap_sub_val hupd hrb
+      refine ⟨by rw [hend1, he], by omega, by omega, ?_, ?_, by omega⟩
+      · rw [hq1v, hrem1v, hupv]
+        split_ifs with h
+        · rw [hmul]; omega
+        · simp only [Nat.add_zero, Nat.zero_mul, Nat.sub_zero]; omega
+      · rw [hq1v, hupv]
+        split_ifs with h
+        · right
+          rcases hp with hp | hp
+          · omega
+          · have : q'.val + 1 + (3 - it.start.val).toNat = q'.val + 1 + 1 + (3 - iter1.start.val).toNat := by
+              omega
+            rw [this] at hp; exact hp
+        · rcases hp with hp | hp
+          · left; omega
+          · by_cases hq : q'.val = 2 ^ 64 - 1
+            · left; omega
+            · right
+              have hr' : r'.val < d1.val := by omega
+              have : (q'.val + 1) * d1.val ≤ (q'.val + 0 + 1 + (3 - iter1.start.val).toNat) * d1.val :=
+                Nat.mul_le_mul_right _ (by omega)
+              omega
+    · obtain ⟨rfl, hst⟩ := hop
       simp only [WP.spec_ok]
-      have hu : it.start.val = iter.end.val := by rw [← he]; omega
-      rw [hu] at hv
-      exact ⟨ha, hb, hv⟩
-  · exact ⟨rfl, hs, ha, hb, hv⟩
+      have h3 : it.start.val = 3 := by omega
+      refine ⟨hr, ?_⟩
+      rw [h3] at hp
+      rcases hp with hp | hp
+      · left; exact hp
+      · right
+        simp only [sub_self, Int.toNat_zero, Nat.add_zero] at hp
+        omega
+  · exact ⟨hend, hs0, hs3, hrem, hpot⟩
 
-/-- Shifting the next `b` bits of `w` into `Y`, modulo `M`. -/
-theorem shift_in (Mv R0 w b e : Nat) (hbe : b * (e + 1) ≤ 64) :
-    ((R0 * 2 ^ (64 - b * (e + 1)) + w / 2 ^ (b * (e + 1))) % Mv * 2 ^ b % Mv + w / 2 ^ (b * e) % 2 ^ b) % Mv =
-      (R0 * 2 ^ (64 - b * e) + w / 2 ^ (b * e)) % Mv := by
-  set Y := R0 * 2 ^ (64 - b * (e + 1)) + w / 2 ^ (b * (e + 1))
-  rw [Nat.mod_add_mod]
-  have h1 : (Y % Mv * 2 ^ b + w / 2 ^ (b * e) % 2 ^ b) % Mv = (Y * 2 ^ b + w / 2 ^ (b * e) % 2 ^ b) % Mv :=
-    Nat.ModEq.add_right _ (Nat.ModEq.mul_right _ (Nat.mod_modEq Y Mv))
-  rw [h1]
-  congr 1
-  have h2 : 2 ^ (64 - b * (e + 1)) * 2 ^ b = 2 ^ (64 - b * e) := by
-    rw [← pow_add]; congr 1; rw [Nat.mul_succ] at hbe ⊢; omega
-  have h3 : w / 2 ^ (b * (e + 1)) = w / 2 ^ (b * e) / 2 ^ b := by
-    rw [Nat.div_div_eq_div_mul, ← pow_add, Nat.mul_succ]
-  simp only [Y, add_mul, h3]
-  rw [mul_assoc, h2, add_assoc, Nat.div_add_mod']
+/-- `shift_in_word_mod`'s third loop subtracts `q·d` from `s0`'s words,
+keeping the carry word of `q·d` and the borrow apart. -/
+theorem shift_in_word_mod_loop2_spec (s0 d : Slice U64) (q : U64) (k : Usize)
+    (hk : k.val = d.length) (hs0 : s0.length = d.length) (iter : core.ops.range.Range Usize)
+    (u : Slice U64) (carry borrow : U64) (hend : iter.end = k) (hik : iter.start.val ≤ k.val)
+    (hul : u.length = d.length) (hbw : borrow.val ≤ 1)
+    (hhi : ∀ p, iter.start.val ≤ p → p < d.length → u.val[p]! = s0.val[p]!)
+    (hinv : (wordsNat (s0.val.take iter.start.val) : Int) - q.val * wordsNat (d.val.take iter.start.val) =
+      wordsNat (u.val.take iter.start.val) - 2 ^ (64 * iter.start.val) * (carry.val + borrow.val)) :
+    low.posint.shift_in_word_mod_loop2 iter u d q carry borrow ⦃ r => r.1.length = d.length ∧
+      r.2.2.val ≤ 1 ∧ (wordsNat s0.val : Int) - q.val * wordsNat d.val =
+        wordsNat r.1.val - 2 ^ (64 * d.length) * (r.2.1.val + r.2.2.val) ⦄ := by
+  unfold low.posint.shift_in_word_mod_loop2
+  have hdL : d.length = d.val.length := rfl
+  have hs0L : s0.length = s0.val.length := rfl
+  have hqb : q.val < 2 ^ 64 := by scalar_tac
+  apply loop.spec_decr_nat (fun x => k.val - x.1.start.val)
+    (fun x : core.ops.range.Range Usize × Slice U64 × U64 × U64 => x.1.end = k ∧
+      x.1.start.val ≤ k.val ∧ x.2.1.length = d.length ∧ x.2.2.2.val ≤ 1 ∧
+      (∀ p, x.1.start.val ≤ p → p < d.length → x.2.1.val[p]! = s0.val[p]!) ∧
+      (wordsNat (s0.val.take x.1.start.val) : Int) - q.val * wordsNat (d.val.take x.1.start.val) =
+        wordsNat (x.2.1.val.take x.1.start.val) - 2 ^ (64 * x.1.start.val) * (x.2.2.1.val + x.2.2.2.val))
+  · rintro ⟨it, v, c, b⟩ ⟨he, hsk, hvl, hb, hv, hid⟩
+    simp only at he hsk hvl hb hv hid
+    have hvL : v.length = v.val.length := rfl
+    unfold low.posint.shift_in_word_mod_loop2.body
+    step as ⟨op, iter1, hop, hend1⟩
+    cases op with
+    | none =>
+      have : it.start.val = k.val := by
+        split at hop
+        · simp at hop
+        · rw [he] at *; scalar_tac
+      simp only [WP.spec_ok]
+      refine ⟨hvl, hb, ?_⟩
+      rw [this, hk] at hid
+      rw [List.take_of_length_le (by omega), List.take_of_length_le (by omega),
+        List.take_of_length_le (by omega)] at hid
+      exact hid
+    | some i =>
+      have hlt : it.start.val < it.end.val := by
+        by_contra hc; simp [hc] at hop
+      simp only [hlt, ↓reduceIte, Option.some.injEq] at hop
+      obtain ⟨rfl, hst⟩ := hop
+      rw [he] at hlt
+      step with lift_spec as ⟨i1, hi1⟩
+      step as ⟨dw, hdw⟩
+      have hdwb : dw.val < 2 ^ 64 := by scalar_tac
+      have hcb : c.val < 2 ^ 64 := by scalar_tac
+      have hmul : q.val * dw.val < 2 ^ 128 - 2 ^ 64 := by
+        have : q.val * dw.val ≤ (2 ^ 64 - 1) * (2 ^ 64 - 1) := Nat.mul_le_mul (by omega) (by omega)
+        omega
+      step with lift_spec as ⟨i3, hi3⟩
+      step with lift_spec as ⟨i4, hi4⟩
+      step with lift_spec as ⟨i5, hi5⟩
+      step with lift_spec as ⟨product, hprod⟩
+      step as ⟨i6, hi6, _⟩
+      step with lift_spec as ⟨carry1, hcarry1⟩
+      step as ⟨sw, hsw⟩
+      step with lift_spec as ⟨lo, hlo⟩
+      step with lift_spec as ⟨diff, b1, h1⟩
+      step with lift_spec as ⟨diff1, b2, h2⟩
+      step as ⟨s1, hs1⟩
+      step with lift_spec as ⟨borrow1, hborrow1⟩
+      have ho1 := core.num.U64.overflowing_sub_eq sw lo
+      rw [← h1] at ho1
+      have ho2 := core.num.U64.overflowing_sub_eq diff b
+      rw [← h2] at ho2
+      simp only [UScalar.size, UScalarTy.numBits] at ho1 ho2
+      have hi4v : i4.val = q.val * dw.val := by
+        rw [hi4, core.num.U128.wrapping_mul_val_eq, hi1, hi3, core.convert.num.FromU128U64.from_val_eq,
+          core.convert.num.FromU128U64.from_val_eq]
+        simp only [UScalar.size, UScalarTy.numBits]
+        exact Nat.mod_eq_of_lt (by omega)
+      have hpv : product.val = q.val * dw.val + c.val := by
+        rw [hprod, core.num.U128.wrapping_add_val_eq, hi4v, hi5, core.convert.num.FromU128U64.from_val_eq]
+        simp only [UScalar.size, UScalarTy.numBits]
+        exact Nat.mod_eq_of_lt (by omega)
+      have hlov : lo.val = product.val % 2 ^ 64 := by rw [hlo, UScalar.cast_val_eq]; rfl
+      rw [hlov] at ho1
+      have hword := sub_word sw.val (product.val % 2 ^ 64) b.val diff.val diff1.val b1 b2 (by scalar_tac)
+        (Nat.mod_lt _ (by positivity)) hb ho1 ho2
+      have hc1 : carry1.val = product.val / 2 ^ 64 := by
+        rw [hcarry1, UScalar.cast_val_eq, hi6]
+        show (product.val >>> 64) % 2 ^ 64 = _
+        rw [Nat.shiftRight_eq_div_pow]
+        apply Nat.mod_eq_of_lt
+        rw [Nat.div_lt_iff_lt_mul (by positivity)]
+        omega
+      have hb1v : borrow1.val = (b1 || b2).toNat := by rw [hborrow1, from_bool_val]
+      have hsw' : sw.val = (s0.val[it.start.val]!).val := by
+        rw [hsw, ← getElem!_pos, hv _ (le_refl _) (by omega)]
+      have hdw' : dw.val = (d.val[it.start.val]!).val := by rw [hdw, ← getElem!_pos]
+      have hs1v : s1.val = v.val.set it.start.val diff1 := by rw [hs1, Slice.set_val_eq]
+      have hs1l : s1.length = d.length := by
+        show s1.val.length = _; rw [hs1v, List.length_set]; exact hvl
+      have hhi1 : ∀ p, iter1.start.val ≤ p → p < d.length → s1.val[p]! = s0.val[p]! := by
+        intro p hp1 hp2
+        rw [hs1v, getElem!_set_of_lt _ _ _ _ (by omega), ite_eq_right (by omega)]
+        exact hv p (by omega) hp2
+      have hid1 : (wordsNat (s0.val.take iter1.start.val) : Int) -
+          q.val * wordsNat (d.val.take iter1.start.val) =
+          wordsNat (s1.val.take iter1.start.val) -
+            2 ^ (64 * iter1.start.val) * (carry1.val + borrow1.val) := by
+        rw [hst, wordsNat_take_succ _ _ (by omega), wordsNat_take_succ _ _ (by omega),
+          wordsNat_take_succ _ _ (by rw [hs1v, List.length_set]; omega), hs1v,
+          List.take_set_of_le (le_refl _), getElem!_set_of_lt _ _ _ _ (by omega), ite_eq_left rfl,
+          ← hsw', ← hdw', hc1, hb1v, hpv]
+        have hdm := Nat.div_add_mod product.val (2 ^ 64)
+        rw [hpv] at hdm
+        have hX : (2 : Int) ^ (64 * (it.start.val + 1)) = 2 ^ (64 * it.start.val) * 2 ^ 64 := by
+          rw [Nat.mul_succ, pow_add]
+        push_cast
+        rw [hX]
+        rw [hpv] at hword
+        have hdmI : ((2 ^ 64 * ((q.val * dw.val + c.val) / 2 ^ 64) + (q.val * dw.val + c.val) % 2 ^ 64 : Nat) : Int)
+            = q.val * dw.val + c.val := by exact_mod_cast hdm
+        push_cast at hdmI hword
+        linear_combination hid + 2 ^ (64 * it.start.val) * hword + 2 ^ (64 * it.start.val) * hdmI
+      refine ⟨by rw [hend1, he], by omega, hs1l, by rw [hb1v]; cases (b1 || b2) <;> simp, hhi1, hid1, by omega⟩
+  · exact ⟨hend, hik, hul, hbw, hhi, hinv⟩
+
+/-- `shift_in_word_mod`'s last loop adds `c·d` back to `u0`, for `keep`
+masking `d` to `c` times its words, dropping the carry out of the top. -/
+theorem shift_in_word_mod_loop3_spec (u0 d : Slice U64) (keep : U64) (c : Nat)
+    (hkeep : ∀ x : U64, (x &&& keep).val = c * x.val) (k : Usize) (hk : k.val = d.length)
+    (hu0 : u0.length = d.length) (iter : core.ops.range.Range Usize) (u : Slice U64) (carry : U64)
+    (hend : iter.end = k) (hik : iter.start.val ≤ k.val) (hul : u.length = d.length) (hc : carry.val ≤ 1)
+    (hhi : ∀ p, iter.start.val ≤ p → p < d.length → u.val[p]! = u0.val[p]!)
+    (hinv : wordsNat (u.val.take iter.start.val) + 2 ^ (64 * iter.start.val) * carry.val =
+      wordsNat (u0.val.take iter.start.val) + c * wordsNat (d.val.take iter.start.val)) :
+    low.posint.shift_in_word_mod_loop3 iter u d keep carry ⦃ r => r.length = d.length ∧
+      wordsNat r.val = (wordsNat u0.val + c * wordsNat d.val) % 2 ^ (64 * d.length) ⦄ := by
+  unfold low.posint.shift_in_word_mod_loop3
+  have hdL : d.length = d.val.length := rfl
+  have hu0L : u0.length = u0.val.length := rfl
+  apply loop.spec_decr_nat (fun x => k.val - x.1.start.val)
+    (fun x : core.ops.range.Range Usize × Slice U64 × U64 => x.1.end = k ∧
+      x.1.start.val ≤ k.val ∧ x.2.1.length = d.length ∧ x.2.2.val ≤ 1 ∧
+      (∀ p, x.1.start.val ≤ p → p < d.length → x.2.1.val[p]! = u0.val[p]!) ∧
+      wordsNat (x.2.1.val.take x.1.start.val) + 2 ^ (64 * x.1.start.val) * x.2.2.val =
+        wordsNat (u0.val.take x.1.start.val) + c * wordsNat (d.val.take x.1.start.val))
+  · rintro ⟨it, v, cy⟩ ⟨he, hsk, hvl, hcy, hv, hid⟩
+    simp only at he hsk hvl hcy hv hid
+    have hvL : v.length = v.val.length := rfl
+    unfold low.posint.shift_in_word_mod_loop3.body
+    step as ⟨op, iter1, hop, hend1⟩
+    cases op with
+    | none =>
+      have : it.start.val = k.val := by
+        split at hop
+        · simp at hop
+        · rw [he] at *; scalar_tac
+      simp only [WP.spec_ok]
+      refine ⟨hvl, ?_⟩
+      rw [this, hk] at hid
+      rw [List.take_of_length_le (by omega), List.take_of_length_le (by omega),
+        List.take_of_length_le (by omega)] at hid
+      have hlt := wordsNat_lt' v.val
+      rw [← hvL, hvl] at hlt
+      rw [← hid, Nat.add_mul_mod_self_left, Nat.mod_eq_of_lt hlt]
+    | some i =>
+      have hlt : it.start.val < it.end.val := by
+        by_contra hc; simp [hc] at hop
+      simp only [hlt, ↓reduceIte, Option.some.injEq] at hop
+      obtain ⟨rfl, hst⟩ := hop
+      rw [he] at hlt
+      step as ⟨x, hx⟩
+      step as ⟨y, hy⟩
+      step with lift_spec as ⟨i3, hi3⟩
+      step with lift_spec as ⟨sum0, c1, h1⟩
+      step with lift_spec as ⟨sum1, c2, h2⟩
+      step as ⟨s1, hs1⟩
+      step with lift_spec as ⟨carry1, hcarry1⟩
+      have ho1 := core.num.U64.overflowing_add_eq x i3
+      rw [← h1] at ho1
+      have ho2 := core.num.U64.overflowing_add_eq sum0 cy
+      rw [← h2] at ho2
+      simp only [UScalar.size, UScalar.max, UScalarTy.numBits] at ho1 ho2
+      have hword := add_word x.val i3.val cy.val sum0.val sum1.val c1 c2 (by scalar_tac) (by scalar_tac)
+        hcy ho1 ho2
+      have hi3v : i3.val = c * y.val := by rw [hi3]; exact hkeep y
+      have hx' : x.val = (u0.val[it.start.val]!).val := by
+        rw [hx, ← getElem!_pos, hv _ (le_refl _) (by omega)]
+      have hy' : y.val = (d.val[it.start.val]!).val := by rw [hy, ← getElem!_pos]
+      have hc1v : carry1.val = (c1 || c2).toNat := by rw [hcarry1, from_bool_val]
+      have hs1v : s1.val = v.val.set it.start.val sum1 := by rw [hs1, Slice.set_val_eq]
+      have hs1l : s1.length = d.length := by
+        show s1.val.length = _; rw [hs1v, List.length_set]; exact hvl
+      have hhi1 : ∀ p, iter1.start.val ≤ p → p < d.length → s1.val[p]! = u0.val[p]! := by
+        intro p hp1 hp2
+        rw [hs1v, getElem!_set_of_lt _ _ _ _ (by omega), ite_eq_right (by omega)]
+        exact hv p (by omega) hp2
+      have hid1 : wordsNat (s1.val.take iter1.start.val) + 2 ^ (64 * iter1.start.val) * carry1.val =
+          wordsNat (u0.val.take iter1.start.val) + c * wordsNat (d.val.take iter1.start.val) := by
+        rw [hst, wordsNat_take_succ s1.val _ (by rw [hs1v, List.length_set]; omega),
+          wordsNat_take_succ u0.val _ (by omega), wordsNat_take_succ d.val _ (by omega), hs1v,
+          List.take_set_of_le (le_refl _), getElem!_set_of_lt _ _ _ _ (by omega), ite_eq_left rfl,
+          ← hx', ← hy', hc1v, Nat.mul_succ, pow_add]
+        rw [hi3v] at hword
+        zify at hid hword ⊢
+        linear_combination hid - 2 ^ (64 * it.start.val) * hword
+      refine ⟨by rw [hend1, he], by omega, hs1l, by rw [hc1v]; cases (c1 || c2) <;> simp, hhi1, hid1, by omega⟩
+  · exact ⟨hend, hik, hul, hc, hhi, hinv⟩
+
+/-- A value times `2^64` is its top two words over the rest, the second
+from the top zero for a single word. -/
+theorem wordsNat_top2 (l : List U64) (n : Nat) (hn : l.length = n + 1) :
+    ∃ r, r < 2 ^ (64 * n) ∧ wordsNat l * 2 ^ 64 =
+      ((l[n]!).val * 2 ^ 64 + (if 1 ≤ n then (l[n - 1]!).val else 0)) * 2 ^ (64 * n) + r := by
+  have htop := wordsNat_top l n hn
+  rcases Nat.eq_zero_or_pos n with rfl | hn1
+  · refine ⟨0, by norm_num, ?_⟩
+    rw [htop]; simp [wordsNat_nil]
+  · obtain ⟨j, rfl⟩ : ∃ j, n = j + 1 := ⟨n - 1, by omega⟩
+    refine ⟨wordsNat (l.take j) * 2 ^ 64, ?_, ?_⟩
+    · have := wordsNat_lt' (l.take j)
+      rw [List.length_take, Nat.min_eq_left (by omega)] at this
+      rw [Nat.mul_succ, pow_add]
+      exact Nat.mul_lt_mul_of_pos_right this (by positivity)
+    · rw [htop, wordsNat_take_succ _ _ (by omega), ite_eq_left (by omega), Nat.add_sub_cancel, Nat.mul_succ,
+        pow_add]
+      ring
+
+set_option maxHeartbeats 2000000 in
+/-- `shift_in_word_mod` replaces `u` with `(u·2^64 + w) mod d`, for `u` below
+`d`, as wide, `d`'s top word's top bit set, and `v` its reciprocal. -/
+theorem shift_in_word_mod_spec (u d : Slice U64) (w v : U64) (hk1 : 1 ≤ d.length) (hu : u.length = d.length)
+    (hd1 : 2 ^ 63 ≤ (d.val[d.length - 1]!).val)
+    (hv : (2 ^ 64 + v.val) * (d.val[d.length - 1]!).val < 2 ^ 128)
+    (hv1 : 2 ^ 128 ≤ (2 ^ 64 + v.val + 1) * (d.val[d.length - 1]!).val)
+    (hud : wordsNat u.val < wordsNat d.val) :
+    low.posint.shift_in_word_mod u w d v ⦃ r => r.length = d.length ∧
+      wordsNat r.val = (wordsNat u.val * 2 ^ 64 + w.val) % wordsNat d.val ⦄ := by
+  have hdL : d.length = d.val.length := rfl
+  have huL : u.length = u.val.length := rfl
+  have hsz : (2 : Nat) ^ 128 = 2 ^ 64 * 2 ^ 64 := by norm_num
+  unfold low.posint.shift_in_word_mod
+  simp only [shift_in_word_mod_loop0_eq]
+  split
+  · rename_i h0
+    have : d.len.val = 0 := by rw [h0]; rfl
+    have : d.len.val = d.length := rfl
+    omega
+  · have hkv : d.len.val = d.length := rfl
+    step as ⟨i, hi⟩
+    step as ⟨d1, hd1v⟩
+    step with word_below_spec d 2#usize (by decide) as ⟨d0, hd0v⟩
+    step with word_below_spec u 1#usize (by decide) as ⟨u2, hu2v⟩
+    rw [hkv] at hi
+    have hd1' : d1 = d.val[d.length - 1]! := by rw [hd1v, ← getElem!_pos, hi]
+    rw [ite_eq_left (by omega)] at hu2v
+    step with mul_word_mod_loop0_spec u d.len (by rw [hkv, hu]) { start := 1#usize, «end» := d.len } u rfl
+      (by show 1 ≤ 1; omega) (by show 1 ≤ d.len.val; omega) rfl (fun p hp => by
+        rw [ite_eq_right (by show ¬ d.len.val - 1 < p; omega)]) as ⟨u3, hu3l, hu3⟩
+    step as ⟨s, hs⟩
+    have hu3L : u3.length = u3.val.length := rfl
+    have hsl : s.val.length = d.length := by
+      rw [hs, Slice.set_val_eq, List.length_set, ← hu3L, hu3l, hu]
+    have hsv : s.val = w :: u.val.take (d.length - 1) := by
+      apply List.ext_getElem
+      · rw [hsl, List.length_cons, List.length_take]; omega
+      · intro p h1 h2
+        rw [← getElem!_pos, ← getElem!_pos, hs, Slice.set_val_eq, getElem!_set_of_lt _ _ _ _ (by omega)]
+        cases p with
+        | zero => simp
+        | succ q =>
+          rw [ite_eq_right (by simp), hu3 (q + 1) (by omega), ite_eq_left (by omega)]
+          simp only [List.getElem!_cons_succ, Nat.add_sub_cancel]
+          rw [List.getElem!_take_of_lt _ _ _ (by omega)]
+    have hsL : s.length = s.val.length := rfl
+    step with word_below_spec s 1#usize (by decide) as ⟨u1, hu1v⟩
+    step with word_below_spec s 2#usize (by decide) as ⟨u0, hu0v⟩
+    rw [ite_eq_left (by omega), hsL, hsl] at hu1v
+    rw [hsL, hsl] at hu0v
+    -- The words, their bounds, and the layouts by the top words.
+    have hu2b : u2.val < 2 ^ 64 := by scalar_tac
+    have hu1b : u1.val < 2 ^ 64 := by scalar_tac
+    have hu0b : u0.val < 2 ^ 64 := by scalar_tac
+    have hd1b : d1.val < 2 ^ 64 := by scalar_tac
+    have hd0b : d0.val < 2 ^ 64 := by scalar_tac
+    have hvb : v.val < 2 ^ 64 := by scalar_tac
+    have hwb : w.val < 2 ^ 64 := by scalar_tac
+    rw [← hd1'] at hd1 hv hv1
+    set K := d.length with hK
+    set S := 2 ^ (64 * (K - 1)) with hS
+    set W := wordsNat u.val * 2 ^ 64 + w.val with hW
+    set D := wordsNat d.val with hD
+    have hUtop := wordsNat_top u.val (K - 1) (by omega)
+    have hDtop := wordsNat_top d.val (K - 1) (by omega)
+    rw [hu] at hu2v
+    rw [← hu2v, ← hS] at hUtop
+    rw [← hd1', ← hS, ← hD] at hDtop
+    have hUlow := wordsNat_lt' (u.val.take (K - 1))
+    have hDlow := wordsNat_lt' (d.val.take (K - 1))
+    rw [List.length_take, Nat.min_eq_left (by omega), ← hS] at hUlow hDlow
+    have hSpos : 0 < S := by rw [hS]; positivity
+    have hu2d1 : u2.val ≤ d1.val := by
+      by_contra hc
+      have : S * (d1.val + 1) ≤ S * u2.val := Nat.mul_le_mul_left _ (by omega)
+      have : D < S * (d1.val + 1) := by rw [hDtop]; nlinarith
+      omega
+    have hsN : wordsNat s.val = w.val + 2 ^ 64 * wordsNat (u.val.take (K - 1)) := by
+      rw [hsv, wordsNat_cons]
+    have hSK : 2 ^ (64 * K) = S * 2 ^ 64 := by
+      rw [hS, ← pow_add]; congr 1; omega
+    have hWs : W = wordsNat s.val + 2 ^ (64 * K) * u2.val := by
+      rw [hW, hsN, hUtop, hSK]; ring
+    obtain ⟨rN, hrN, hrNe⟩ := wordsNat_top2 s.val (K - 1) (by omega)
+    obtain ⟨rD, hrD, hrDe⟩ := wordsNat_top2 d.val (K - 1) (by omega)
+    have hu1e : (s.val[K - 1]!).val = u1.val := by rw [hu1v]
+    have hu0e : (if 1 ≤ K - 1 then (s.val[K - 1 - 1]!).val else 0) = u0.val := by
+      rw [hu0v]
+      by_cases h2 : 2 ≤ K
+      · rw [ite_eq_left (by omega), ite_eq_left h2, show K - 1 - 1 = K - 2 by omega]
+      · rw [ite_eq_right (by omega), ite_eq_right h2]; rfl
+    have hd0e : (if 1 ≤ K - 1 then (d.val[K - 1 - 1]!).val else 0) = d0.val := by
+      rw [hd0v]
+      by_cases h2 : 2 ≤ K
+      · rw [ite_eq_left (by omega), ite_eq_left h2, show K - 1 - 1 = K - 2 by omega]
+      · rw [ite_eq_right (by omega), ite_eq_right h2]; rfl
+    rw [hu1e, hu0e, ← hS] at hrNe
+    rw [← hd1', hd0e, ← hS] at hrDe
+    have hWB : W * 2 ^ 64 = ((u2.val * 2 ^ 64 + u1.val) * 2 ^ 64 + u0.val) * S + rN := by
+      rw [hWs, hSK]; linarith [hrNe]
+    have hDB : D * 2 ^ 64 = (d1.val * 2 ^ 64 + d0.val) * S + rD := hrDe
+    have hWD : W < D * 2 ^ 64 := by
+      have : (wordsNat u.val + 1) * 2 ^ 64 ≤ D * 2 ^ 64 := Nat.mul_le_mul_right _ hud
+      rw [Nat.add_mul, one_mul] at this
+      rw [hW]; omega
+    have hDpos : 0 < D := by
+      have : 0 < S * d1.val := Nat.mul_pos hSpos (by omega)
+      rw [hDtop]; omega
+    -- The estimate from the reciprocal.
+    obtain ⟨hq0B, hq0le, hq0ge⟩ := recip_estimate (B := 2 ^ 64) (v := v.val) (d1 := d1.val) (u2 := u2.val)
+      (u1 := u1.val) (by rw [← hsz]; exact hv) (by rw [← hsz]; exact hv1) hvb hd1b hu2d1 hu1b
+    step with lift_spec as ⟨i1, hi1⟩
+    step as ⟨i2, hi2, _⟩
+    step with lift_spec as ⟨i3, hi3⟩
+    step with lift_spec as ⟨num, hnum⟩
+    have hnumv : num.val = u2.val * 2 ^ 64 + u1.val := by
+      rw [hnum, UScalar.val_or, hi2, hi1, hi3, core.convert.num.FromU128U64.from_val_eq,
+        core.convert.num.FromU128U64.from_val_eq]
+      simp only [U128.size, U128.numBits]
+      exact pair_val _ _ hu2b hu1b
+    step with lift_spec as ⟨i4, hi4⟩
+    step with lift_spec as ⟨i5, hi5⟩
+    step with lift_spec as ⟨i6, hi6⟩
+    step as ⟨i7, hi7, _⟩
+    step with lift_spec as ⟨i8, hi8⟩
+    step with lift_spec as ⟨q, hq⟩
+    have hi6v : i6.val = u2.val * v.val := by
+      rw [hi6, core.num.U128.wrapping_mul_val_eq, hi4, hi5, core.convert.num.FromU128U64.from_val_eq,
+        core.convert.num.FromU128U64.from_val_eq]
+      simp only [UScalar.size, UScalarTy.numBits]
+      exact Nat.mod_eq_of_lt (by rw [hsz]; exact Nat.mul_lt_mul'' hu2b hvb)
+    have hi8v : i8.val = u2.val * v.val / 2 ^ 64 := by
+      rw [hi8, UScalar.cast_val_eq, hi7]
+      show (i6.val >>> 64) % 2 ^ 64 = _
+      rw [Nat.shiftRight_eq_div_pow, hi6v]
+      apply Nat.mod_eq_of_lt
+      rw [Nat.div_lt_iff_lt_mul (by positivity)]
+      exact Nat.mul_lt_mul'' hu2b hvb
+    have hqv : q.val = u2.val + u2.val * v.val / 2 ^ 64 := by
+      rw [hq, core.num.U64.wrapping_add_val_eq, hi8v]
+      simp only [UScalar.size, UScalarTy.numBits]
+      exact Nat.mod_eq_of_lt hq0B
+    rw [← hqv] at hq0le hq0ge
+    step with lift_spec as ⟨i9, hi9⟩
+    step with lift_spec as ⟨i10, hi10⟩
+    step with lift_spec as ⟨i11, hi11⟩
+    step with lift_spec as ⟨rem, hrem⟩
+    have hi11v : i11.val = q.val * d1.val := by
+      rw [hi11, core.num.U128.wrapping_mul_val_eq, hi9, hi10, core.convert.num.FromU128U64.from_val_eq,
+        core.convert.num.FromU128U64.from_val_eq]
+      simp only [UScalar.size, UScalarTy.numBits]
+      exact Nat.mod_eq_of_lt (by rw [hsz]; exact Nat.mul_lt_mul'' q.hBounds hd1b)
+    have hremv : q.val * d1.val + rem.val = num.val := by
+      rw [hrem, core.num.U128.wrapping_sub_val_eq, hi11v]
+      simp only [UScalar.size, UScalarTy.numBits]
+      rw [wrap_sub_val (y := q.val * d1.val) (by rw [hnumv]; exact hq0le) (show num.val < 2 ^ 128 from num.hBounds)]
+      rw [hnumv]; omega
+    step with shift_in_word_mod_loop1_spec d1 num.val (by omega) { start := 0#i32, «end» := 3#i32 } q rem
+      (by rfl) (by decide) (by decide) hremv (Or.inr (by rw [hnumv]; simpa using hq0ge))
+      as ⟨q1, rem1, hq1r, hq1⟩
+    rw [hnumv] at hq1r
+    have hq1b : q1.val ≤ 2 ^ 64 - 1 := by have : q1.val < 2 ^ 64 := q1.hBounds; omega
+    have hrf := recip_refine (B := 2 ^ 64) (S := S) (W := W) (D := D) (u2 := u2.val) (u1 := u1.val)
+      (u0 := u0.val) (d1 := d1.val) (d0 := d0.val) (rN := rN) (rD := rD) (q := q1.val) (rem := rem1.val)
+      hu1b hu0b hd0b hd1b (by omega) hWB hrN hDB hrD hWD hq1r hq1b hq1
+    -- Knuth's test, and the estimate it leaves.
+    step as ⟨i12, hi12, _⟩
+    step with lift_spec as ⟨i13, hi13⟩
+    step with lift_spec as ⟨i14, hi14⟩
+    step with lift_spec as ⟨i15, hi15⟩
+    step with lift_spec as ⟨i16, hi16⟩
+    step with lift_spec as ⟨i17, hi17⟩
+    step with lift_spec as ⟨x, ovf, hovf⟩
+    step with lift_spec as ⟨i18, hi18⟩
+    step as ⟨i19, hi19, _⟩
+    step with lift_spec as ⟨i20, hi20⟩
+    step with lift_spec as ⟨i21, hi21⟩
+    step with lift_spec as ⟨q2, hq2⟩
+    have hrem1b : rem1.val < 2 ^ 128 := rem1.hBounds
+    have hi19v : i19.val = rem1.val / 2 ^ 64 := by rw [hi19, Nat.shiftRight_eq_div_pow]
+    have hi20v : i20.val = if rem1.val < 2 ^ 64 then 1 else 0 := by
+      rw [hi20, from_bool_val]
+      by_cases h : rem1.val < 2 ^ 64
+      · have : i19 = 0#u128 := UScalar.eq_of_val_eq (by rw [hi19v, Nat.div_eq_of_lt h]; rfl)
+        rw [ite_eq_left h]; simp [this]
+      · have : i19 ≠ 0#u128 := by
+          intro h0
+          have : i19.val = 0 := by rw [h0]; rfl
+          rw [hi19v] at this
+          exact h ((Nat.div_eq_zero_iff_lt (by positivity)).mp this)
+        rw [ite_eq_right h]; simp [this]
+    have hi17v : i17.val = q1.val * d0.val := by
+      rw [hi17, core.num.U128.wrapping_mul_val_eq, hi15, hi16, core.convert.num.FromU128U64.from_val_eq,
+        core.convert.num.FromU128U64.from_val_eq]
+      simp only [UScalar.size, UScalarTy.numBits]
+      exact Nat.mod_eq_of_lt (by rw [hsz]; exact Nat.mul_lt_mul'' q1.hBounds hd0b)
+    have hi21v : i21.val = if rem1.val < 2 ^ 64 ∧ rem1.val * 2 ^ 64 + u0.val < q1.val * d0.val then 1 else 0 := by
+      have hi18b : i18.val ≤ 1 := by rw [hi18, from_bool_val]; cases ovf <;> simp
+      rw [hi21, and_bits i18 i20 hi18b (by rw [hi20v]; split <;> omega), hi20v]
+      by_cases h : rem1.val < 2 ^ 64
+      · have hi14v : i14.val = rem1.val * 2 ^ 64 + u0.val := by
+          rw [hi14, UScalar.val_or, hi12, hi13, core.convert.num.FromU128U64.from_val_eq]
+          simp only [U128.size, U128.numBits]
+          exact pair_val _ _ h hu0b
+        have ho := core.num.U128.overflowing_sub_eq i14 i17
+        rw [← hovf, hi14v, hi17v] at ho
+        dsimp only at ho
+        rw [hi18, from_bool_val, ite_eq_left h, mul_one]
+        split_ifs at ho with h'
+        · rw [ho.2, ite_eq_left ⟨h, h'⟩]; rfl
+        · rw [ho.2, ite_eq_right (fun hc => h' hc.2)]; rfl
+      · rw [ite_eq_right h, mul_zero, ite_eq_right (fun hc => h hc.1)]
+    have hq2v : q2.val = if rem1.val < 2 ^ 64 ∧ rem1.val * 2 ^ 64 + u0.val < q1.val * d0.val then q1.val - 1
+        else q1.val := by
+      rw [hq2, core.num.U64.wrapping_sub_val_eq, hi21v]
+      simp only [UScalar.size, UScalarTy.numBits]
+      split_ifs with h
+      · exact wrap_sub_val (hrf.1 h).1 (by omega)
+      · exact wrap_sub_val (Nat.zero_le _) (by omega)
+    have hq2Q : W / D ≤ q2.val ∧ q2.val ≤ W / D + 1 := by
+      rw [hq2v]
+      split_ifs with h
+      · exact ⟨(hrf.1 h).2.1, (hrf.1 h).2.2⟩
+      · exact hrf.2 h
+    -- `(u2, s) - q2·d`, then `d` added back where that went negative.
+    have hsl' : s.length = d.length := hsl
+    step with shift_in_word_mod_loop2_spec s d q2 d.len hkv hsl' { start := 0#usize, «end» := d.len } s
+      0#u64 0#u64 rfl (by show 0 ≤ d.len.val; omega) hsl' (by decide) (fun _ _ _ => rfl) (by simp [wordsNat_nil])
+      as ⟨u4, carry, borrow, hu4l, hbw, hsub⟩
+    step with lift_spec as ⟨top, b1, htop⟩
+    step with lift_spec as ⟨y, b2, hb2⟩
+    step with lift_spec as ⟨i22, hi22⟩
+    have hi22v : i22.val = (b1 || b2).toNat := by rw [hi22, from_bool_val]
+    step with mask_spec i22 (by rw [hi22v]; cases (b1 || b2) <;> simp) as ⟨keep, hkeep⟩
+    have hneg : (b1 || b2) = true ↔ (u2.val < carry.val ∨ (u2.val = carry.val ∧ borrow.val = 1)) := by
+      have ho1 := core.num.U64.overflowing_sub_eq u2 carry
+      rw [← htop] at ho1
+      have ho2 := core.num.U64.overflowing_sub_eq top borrow
+      rw [← hb2] at ho2
+      dsimp only at ho1 ho2
+      split_ifs at ho1 with h1 <;> split_ifs at ho2 with h2 <;> rw [ho1.2, ho2.2] <;> simp <;> omega
+    have hkeep' : ∀ x : U64, (x &&& keep).val = (b1 || b2).toNat * x.val := fun x =>
+      and_keep x keep _ (by rw [hkeep, hi22v]) (by cases (b1 || b2) <;> simp)
+    have hu4L : u4.length = u4.val.length := rfl
+    step with shift_in_word_mod_loop3_spec u4 d keep (b1 || b2).toNat hkeep' d.len hkv hu4l
+      { start := 0#usize, «end» := d.len } u4 0#u64 rfl (by show 0 ≤ d.len.val; omega) hu4l (by decide)
+      (fun _ _ _ => rfl) (by simp [wordsNat_nil]) as ⟨r, hrl, hrv⟩
+    refine ⟨hrl, ?_⟩
+    rw [← hK] at hu4l hrv hsub
+    rw [← hD] at hrv hsub
+    have hlow := wordsNat_lt' u4.val
+    rw [← hu4L, hu4l] at hlow
+    have hDK := wordsNat_lt' d.val
+    rw [← hdL, ← hD] at hDK
+    have hms := msub_result (U := W) (D := D) (K := 2 ^ (64 * K)) (q := q2.val) (low := wordsNat u4.val)
+      (u2 := u2.val) (cy := carry.val) (bw := borrow.val) hDpos hDK.le hlow hbw hq2Q.1 hq2Q.2
+      (by rw [hWs]; push_cast; linear_combination hsub)
+    rw [hrv]
+    by_cases hc : u2.val < carry.val ∨ (u2.val = carry.val ∧ borrow.val = 1)
+    · obtain ⟨hKle, hres⟩ := hms.2 hc
+      rw [show (b1 || b2) = true from hneg.mpr hc]
+      simp only [Bool.toNat_true, one_mul]
+      rw [← hres, Nat.mod_eq_sub_mod hKle, Nat.mod_eq_of_lt (by omega)]
+    · rw [show (b1 || b2) = false from by
+        cases h : (b1 || b2)
+        · rfl
+        · exact absurd (hneg.mp h) hc]
+      simp only [Bool.toNat_false, zero_mul, Nat.add_zero]
+      rw [Nat.mod_eq_of_lt hlow]
+      exact hms.1 hc
+
+/-- The value of the words of `l` from `j` up. -/
+theorem wordsNat_div_pow (l : List U64) (j : Nat) (hj : j ≤ l.length) :
+    wordsNat l / 2 ^ (64 * j) = wordsNat (l.drop j) := by
+  have h := wordsNat_take_drop l j
+  rw [List.length_take, Nat.min_eq_left hj] at h
+  have hlt := wordsNat_lt' (l.take j)
+  rw [List.length_take, Nat.min_eq_left hj] at hlt
+  rw [h, Nat.add_mul_div_left _ _ (by positivity), Nat.div_eq_of_lt hlt, Nat.zero_add]
+
+theorem wordsNat_drop_succ (l : List U64) (j : Nat) :
+    wordsNat (l.drop j) = (if j < l.length then l[j]!.val else 0) + 2 ^ 64 * wordsNat (l.drop (j + 1)) := by
+  split
+  · rename_i h
+    rw [List.drop_eq_getElem_cons h, wordsNat_cons, getElem!_pos l j h]
+  · rw [List.drop_of_length_le (by omega), List.drop_of_length_le (by omega), wordsNat_nil]
+    simp
+
+/-- Word `j` of `l` shifted up by `s` bits, from the pair of words `j` and
+`j - 1` (each zero past the ends). -/
+theorem shifted_word_val (l : List U64) (j s : Nat) (hs : s < 64) (hj : j ≤ l.length) :
+    ((if j < l.length then l[j]!.val else 0) * 2 ^ 64 + (if 0 < j then l[j - 1]!.val else 0)) * 2 ^ s
+      % 2 ^ 128 / 2 ^ 64 % 2 ^ 64 = wordsNat l * 2 ^ s / 2 ^ (64 * j) % 2 ^ 64 := by
+  obtain ⟨wj, hwj⟩ : ∃ x, x = (if j < l.length then l[j]!.val else 0) := ⟨_, rfl⟩
+  obtain ⟨wb, hwb⟩ : ∃ x, x = (if 0 < j then l[j - 1]!.val else 0) := ⟨_, rfl⟩
+  rw [← hwj, ← hwb]
+  have h128 : (2 : Nat) ^ 128 = 2 ^ 64 * 2 ^ 64 := by norm_num
+  have hB : (2 : Nat) ^ 64 = 2 ^ (64 - s) * 2 ^ s := by rw [← pow_add]; congr 1; omega
+  rw [h128, Nat.mod_mul_right_div_self, Nat.mod_mod_of_dvd _ (dvd_refl _)]
+  have hL : (wj * 2 ^ 64 + wb) * 2 ^ s / 2 ^ 64 = (wj * 2 ^ 64 + wb) / 2 ^ (64 - s) := by
+    calc (wj * 2 ^ 64 + wb) * 2 ^ s / 2 ^ 64 = (wj * 2 ^ 64 + wb) * 2 ^ s / (2 ^ (64 - s) * 2 ^ s) := by
+          rw [← hB]
+      _ = (wj * 2 ^ 64 + wb) / 2 ^ (64 - s) := Nat.mul_div_mul_right _ _ (by positivity)
+  rw [hL]
+  have hD2 := wordsNat_drop_succ l j
+  rw [← hwj] at hD2
+  rcases Nat.eq_zero_or_pos j with rfl | hj1
+  · have hwb0 : wb = 0 := by simp [hwb]
+    rw [hwb0, Nat.add_zero, Nat.mul_zero, pow_zero, Nat.div_one]
+    rw [List.drop_zero] at hD2
+    have e1 : wj * 2 ^ 64 / 2 ^ (64 - s) = wj * 2 ^ s := by
+      rw [hB, show wj * (2 ^ (64 - s) * 2 ^ s) = wj * 2 ^ s * 2 ^ (64 - s) by ring,
+        Nat.mul_div_cancel _ (by positivity)]
+    rw [e1, hD2, add_mul, show 2 ^ 64 * wordsNat (List.drop (0 + 1) l) * 2 ^ s =
+      2 ^ 64 * (wordsNat (List.drop (0 + 1) l) * 2 ^ s) by ring, Nat.add_mul_mod_self_left]
+  · have hj1' : j - 1 < l.length := by omega
+    have hwb1 : wb = l[j - 1]!.val := by rw [hwb, ite_eq_left hj1]
+    have hD1 := wordsNat_drop_succ l (j - 1)
+    rw [ite_eq_left hj1', Nat.sub_add_cancel hj1, ← hwb1] at hD1
+    obtain ⟨R, hR⟩ : ∃ R, R = wordsNat (l.drop (j + 1)) := ⟨_, rfl⟩
+    rw [← hR] at hD2
+    have hX : wordsNat l / 2 ^ (64 * (j - 1)) = wj * 2 ^ 64 + wb + 2 ^ (64 - s) * (2 ^ 64 * (2 ^ s * R)) := by
+      rw [wordsNat_div_pow l (j - 1) (by omega), hD1, hD2,
+        show (2 : Nat) ^ (64 - s) * (2 ^ 64 * (2 ^ s * R)) = (2 ^ (64 - s) * 2 ^ s) * (2 ^ 64 * R) by ring, ← hB]
+      ring
+    have hRw : wordsNat l * 2 ^ s / 2 ^ (64 * j) = wordsNat l / 2 ^ (64 * (j - 1)) / 2 ^ (64 - s) := by
+      rw [Nat.div_div_eq_div_mul, ← pow_add]
+      have : 64 * j = (64 * (j - 1) + (64 - s)) + s := by omega
+      rw [this, pow_add]
+      exact Nat.mul_div_mul_right _ _ (by positivity)
+    rw [hRw, hX, Nat.add_mul_div_left _ _ (by positivity), Nat.add_mul_mod_self_left]
+
+/-- `shifted_word` reads word `j` of `x` shifted up by `shift` bits. -/
+theorem shifted_word_spec (x : Slice U64) (j : Usize) (shift : U32) (hs : shift.val < 64) (hj : j.val ≤ x.length) :
+    low.posint.shifted_word x j shift ⦃ r => r.val = wordsNat x.val * 2 ^ shift.val / 2 ^ (64 * j.val) % 2 ^ 64 ⦄ := by
+  unfold low.posint.shifted_word
+  have hxL : x.length = x.val.length := rfl
+  apply WP.spec_bind (Pₘ := fun word : U64 => word.val = if j.val < x.val.length then x.val[j.val]!.val else 0)
+  · split
+    · rename_i h
+      step as ⟨w, hw⟩
+      rw [ite_eq_left (by scalar_tac), hw, ← getElem!_pos]
+    · rename_i h
+      simp only [WP.spec_ok]
+      rw [ite_eq_right (by scalar_tac)]; rfl
+  intro word hword
+  apply WP.spec_bind (Pₘ := fun below : U64 => below.val = if 0 < j.val then x.val[j.val - 1]!.val else 0)
+  · split
+    · dsimp only
+      split
+      · step as ⟨i3, hi3⟩
+        step as ⟨b, hb⟩
+        rw [ite_eq_left (by scalar_tac), hb, ← getElem!_pos, hi3]
+      · exfalso; scalar_tac
+    · simp only [WP.spec_ok]
+      rw [ite_eq_right (by scalar_tac)]; rfl
+  intro below hbelow
+  simp only [lift, bind_ok]
+  step as ⟨i3, hi3, _⟩
+  step as ⟨i5, hi5, _⟩
+  step as ⟨i6, hi6, _⟩
+  have hwb : word.val < 2 ^ 64 := by scalar_tac
+  have hbb : below.val < 2 ^ 64 := by scalar_tac
+  have hpair : (i3 ||| core.convert.num.FromU128U64.from below).val = word.val * 2 ^ 64 + below.val := by
+    rw [UScalar.val_or, hi3, core.convert.num.FromU128U64.from_val_eq, core.convert.num.FromU128U64.from_val_eq]
+    simp only [U128.size, U128.numBits]
+    exact pair_val _ _ hwb hbb
+  rw [UScalar.cast_val_eq, hi6, hi5, hpair, Nat.shiftLeft_eq, Nat.shiftRight_eq_div_pow]
+  simp only [U128.size, U128.numBits]
+  rw [hword, hbelow]
+  exact shifted_word_val x.val j.val shift.val hs (by omega)
+
+theorem clz_top (x : U64) (hx : x ≠ 0#u64) :
+    2 ^ 63 ≤ x.val * 2 ^ (core.num.U64.leading_zeros x).val := by
+  have hx' : x.bv ≠ 0 := by intro h; apply hx; rw [UScalar.eq_equiv]; simp [UScalar.val, h]
+  have hv0 : x.val ≠ 0 := by intro h; apply hx; rw [UScalar.eq_equiv]; simpa using h
+  have hxb : x.val < 2 ^ 64 := by scalar_tac
+  have hlog : Nat.log 2 x.val < 64 := Nat.log_lt_of_lt_pow hv0 hxb
+  have hle := Nat.pow_log_le_self 2 hv0
+  have hv : (core.num.U64.leading_zeros x).val = 64 - Nat.log 2 x.val - 1 := by
+    simp only [core.num.U64.leading_zeros, BitVec.leadingZeros, hx', ↓reduceIte]
+    show (BitVec.ofNat 32 _).toNat = _
+    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]; rfl
+  rw [hv]
+  calc 2 ^ 63 = 2 ^ (Nat.log 2 x.val) * 2 ^ (64 - Nat.log 2 x.val - 1) := by rw [← pow_add]; congr 1; omega
+    _ ≤ x.val * 2 ^ (64 - Nat.log 2 x.val - 1) := Nat.mul_le_mul_right _ hle
+
+theorem reduce_even_loop0_eq {M : Usize} (iter : core.ops.range.Range Usize) (a : Std.Array U64 M) (shift : U32)
+    (a1 : Std.Array U64 M) :
+    low.posint.PosInt.reduce_even_loop0 iter a shift a1 = low.posint.PosInt.pub_montifier_loop0 iter a shift a1 := by
+  unfold low.posint.PosInt.reduce_even_loop0 low.posint.PosInt.pub_montifier_loop0
+    low.posint.PosInt.reduce_even_loop0.body low.posint.PosInt.pub_montifier_loop0.body
+  rfl
+
+theorem reduce_even_loop3_eq {M : Usize} (iter : core.ops.range.Range Usize) (k : Usize) (r : low.posint.PosInt M)
+    (shift : U32) :
+    low.posint.PosInt.reduce_even_loop3 iter k r shift = low.posint.PosInt.pub_montifier_loop2 iter k shift r := by
+  unfold low.posint.PosInt.reduce_even_loop3 low.posint.PosInt.pub_montifier_loop2
+    low.posint.PosInt.reduce_even_loop3.body low.posint.PosInt.pub_montifier_loop2.body
+  rfl
+
+/-- Words above `t` that are all zero add nothing. -/
+theorem wordsNat_zero_above (l : List U64) (t : Nat) (h : ∀ p, t ≤ p → p < l.length → l[p]! = 0#u64) :
+    wordsNat l = wordsNat (l.take t) := by
+  have hs := wordsNat_take_drop l t
+  have h0 : wordsNat (l.drop t) = 0 := by
+    rw [wordsNat_eq_zero_iff]
+    intro x hx
+    obtain ⟨p, hp, rfl⟩ := List.getElem_of_mem hx
+    rw [List.getElem_drop, ← getElem!_pos, h (t + p) (by omega) (by simp at hp; omega)]
+    rfl
+  rw [hs, h0, mul_zero, add_zero]
 
 theorem rev_next_spec (r : core.iter.adapters.rev.Rev (core.ops.range.Range Usize)) :
     core.iter.adapters.rev.Rev.Insts.CoreIterTraitsIteratorIterator.next
@@ -369,238 +1069,286 @@ theorem wordsNat_first {M : Usize} (p : low.posint.PosInt M) (x : U64) (k : Nat)
   simp only [lowWords, hp, List.take_succ_cons, wordsNat_cons, List.take_replicate, wordsNat_replicate_zero]
   simp
 
-/-- `reduce_even`'s middle loop shifts the word `w` into its value `R0`,
-`bits` at a time from the top, modulo `m`. -/
-theorem reduce_even_loop1_spec {N M : Usize} (sw : Std.Array U64 N) (mw : Std.Array U64 M) (k bits j : Usize)
-    (iter : core.iter.adapters.rev.Rev (core.ops.range.Range Usize)) (a b addend : low.posint.PosInt M)
-    (in_b : Bool) (R0 w : Nat)
-    (hk : k.val ≤ M.val) (hk1 : 1 ≤ k.val) (hbits : bits.val = 64 ∨ bits.val = 1)
-    (hbM : 2 ^ bits.val ≤ wordsNat (mw.val.take k.val)) (hjl : j.val < sw.val.length)
-    (hw : (sw.val[j.val]'hjl).val = w)
-    (hs : iter.iter.start.val = 0) (he : iter.iter.end.val * bits.val ≤ 64)
-    (ha : a.used = k) (hb : b.used = k) (hau : addend.used = k)
-    (had : addend.words.val.drop 1 = List.replicate (M.val - 1) 0#u64)
-    (hv : wordsNat (lowWords (held a b in_b) k) =
-      (R0 * 2 ^ (64 - bits.val * iter.iter.end.val) + w / 2 ^ (bits.val * iter.iter.end.val)) %
-        wordsNat (mw.val.take k.val)) :
-    low.posint.PosInt.reduce_even_loop0_loop0 iter sw mw k a b addend bits in_b j ⦃ r =>
-      r.1.used = k ∧ r.2.1.used = k ∧ r.2.2.1.used = k ∧
-      r.2.2.1.words.val.drop 1 = List.replicate (M.val - 1) 0#u64 ∧
-      wordsNat (lowWords (held r.1 r.2.1 r.2.2.2) k) = (R0 * 2 ^ 64 + w) % wordsNat (mw.val.take k.val) ⦄ := by
-  unfold low.posint.PosInt.reduce_even_loop0_loop0
-  set Mv := wordsNat (mw.val.take k.val) with hMv
-  have hM0 : 0 < Mv := lt_of_lt_of_le (Nat.two_pow_pos _) hbM
-  have hb1 : 1 ≤ bits.val := by omega
-  have hb64 : bits.val ≤ 64 := by omega
+/-- `reduce_even`'s second loop writes the words from `base` up of the
+shifted `self` to the bottom of `a`, whose words above stay zero. -/
+theorem reduce_even_loop1_spec {N M : Usize} (sw : Std.Array U64 N) (used : Usize) (hu : used.val ≤ N.val)
+    (shift : U32) (hs : shift.val < 64) (base E : Usize) (hE : E.val = used.val + 1) (hbE : base.val ≤ E.val)
+    (hEM : E.val - base.val ≤ M.val) (iter : core.ops.range.Range Usize) (a : Std.Array U64 M)
+    (hend : iter.end = E) (hb : base.val ≤ iter.start.val) (hjE : iter.start.val ≤ E.val)
+    (hinv : wordsNat (a.val.take (iter.start.val - base.val)) =
+      wordsNat (sw.val.take used.val) * 2 ^ shift.val / 2 ^ (64 * base.val) % 2 ^ (64 * (iter.start.val - base.val)))
+    (hz : ∀ p, iter.start.val - base.val ≤ p → p < M.val → a.val[p]! = 0#u64) :
+    low.posint.PosInt.reduce_even_loop1 iter sw used a shift base ⦃ r =>
+      wordsNat (r.val.take (E.val - base.val)) =
+        wordsNat (sw.val.take used.val) * 2 ^ shift.val / 2 ^ (64 * base.val) % 2 ^ (64 * (E.val - base.val)) ∧
+      ∀ p, E.val - base.val ≤ p → p < M.val → r.val[p]! = 0#u64 ⦄ := by
+  unfold low.posint.PosInt.reduce_even_loop1
+  obtain ⟨X, hX⟩ : ∃ X, X = wordsNat (sw.val.take used.val) * 2 ^ shift.val := ⟨_, rfl⟩
+  rw [← hX] at hinv ⊢
+  apply loop.spec_decr_nat (fun x => E.val - x.1.start.val)
+    (fun x : core.ops.range.Range Usize × Std.Array U64 M => x.1.end = E ∧ base.val ≤ x.1.start.val ∧
+      x.1.start.val ≤ E.val ∧
+      wordsNat (x.2.val.take (x.1.start.val - base.val)) = X / 2 ^ (64 * base.val) % 2 ^ (64 * (x.1.start.val - base.val)) ∧
+      ∀ p, x.1.start.val - base.val ≤ p → p < M.val → x.2.val[p]! = 0#u64)
+  · rintro ⟨it, v⟩ ⟨he, hb, hjE, hv, hz⟩
+    simp only at he hb hjE hv hz
+    unfold low.posint.PosInt.reduce_even_loop1.body
+    step as ⟨op, iter1, hop, hend1⟩
+    cases op with
+    | none =>
+      have : it.start.val = E.val := by
+        split at hop
+        · simp at hop
+        · rw [he] at *; scalar_tac
+      simp only [WP.spec_ok]
+      rw [this] at hv hz
+      exact ⟨hv, hz⟩
+    | some j =>
+      have hlt : it.start.val < it.end.val := by
+        by_contra hc; simp [hc] at hop
+      simp only [hlt, ↓reduceIte, Option.some.injEq] at hop
+      obtain ⟨rfl, hst⟩ := hop
+      rw [he] at hlt
+      unfold low.posint.PosInt.as_words
+      step as ⟨s, hs1, hs2⟩
+      have hsv : s.val = sw.val.take used.val := by rw [hs1]; simp [List.slice, Array.val_to_slice]
+      have hsl : s.length = used.val := by
+        show s.val.length = _; rw [hsv, List.length_take]; simp; omega
+      step with shifted_word_spec s it.start shift hs (by omega) as ⟨w, hw⟩
+      step as ⟨t, ht⟩
+      step as ⟨a2, ha2⟩
+      rw [hsv, ← hX] at hw
+      have hvl : v.val.length = M.val := by simp
+      have ha2v : a2.val = v.val.set (it.start.val - base.val) w := by rw [ha2, Std.Array.set_val_eq, ht]
+      have ha2l : it.start.val - base.val < a2.val.length := by rw [ha2v, List.length_set]; omega
+      have hdiv : X / 2 ^ (64 * base.val) / 2 ^ (64 * (it.start.val - base.val)) = X / 2 ^ (64 * it.start.val) := by
+        rw [Nat.div_div_eq_div_mul, ← pow_add]; congr 2; omega
+      refine ⟨by rw [hend1, he], by omega, by omega, ?_, ?_, by omega⟩
+      · rw [hst, show it.start.val + 1 - base.val = (it.start.val - base.val) + 1 by omega,
+          wordsNat_take_succ _ _ ha2l, ha2v, List.take_set_of_le (le_refl _),
+          getElem!_set_of_lt _ _ _ _ (by omega), ite_eq_left rfl, hv, hw, ← hdiv, Nat.mul_succ, pow_add,
+          Nat.mod_mul]
+      · intro p hp hpM
+        rw [ha2v, getElem!_set_of_lt _ _ _ _ (by omega), ite_eq_right (by omega)]
+        exact hz p (by omega) hpM
+  · exact ⟨hend, hb, hjE, hinv, hz⟩
+
+/-- `reduce_even`'s third loop brings in the words of the shifted `self`
+below `iter`'s end, one at a time from the top, modulo `d`. -/
+theorem reduce_even_loop2_spec {N M : Usize} (sw : Std.Array U64 N) (used : Usize) (hu : used.val ≤ N.val)
+    (shift : U32) (hs : shift.val < 64) (dw : Std.Array U64 M) (k : Usize) (hk1 : 1 ≤ k.val) (hkM : k.val ≤ M.val)
+    (v : U64) (hd1 : 2 ^ 63 ≤ (dw.val[k.val - 1]!).val)
+    (hv : (2 ^ 64 + v.val) * (dw.val[k.val - 1]!).val < 2 ^ 128)
+    (hv1 : 2 ^ 128 ≤ (2 ^ 64 + v.val + 1) * (dw.val[k.val - 1]!).val)
+    (iter : core.iter.adapters.rev.Rev (core.ops.range.Range Usize)) (r : low.posint.PosInt M)
+    (hru : r.used = k) (hs0 : iter.iter.start.val = 0) (he : iter.iter.end.val ≤ used.val + 1)
+    (hinv : wordsNat (r.words.val.take k.val) =
+      wordsNat (sw.val.take used.val) * 2 ^ shift.val / 2 ^ (64 * iter.iter.end.val) %
+        wordsNat (dw.val.take k.val)) :
+    low.posint.PosInt.reduce_even_loop2 iter sw used r shift dw k v ⦃ r' => r'.used = k ∧
+      wordsNat (r'.words.val.take k.val) =
+        wordsNat (sw.val.take used.val) * 2 ^ shift.val % wordsNat (dw.val.take k.val) ⦄ := by
+  unfold low.posint.PosInt.reduce_even_loop2
+  obtain ⟨X, hX⟩ : ∃ X, X = wordsNat (sw.val.take used.val) * 2 ^ shift.val := ⟨_, rfl⟩
+  obtain ⟨D, hD⟩ : ∃ D, D = wordsNat (dw.val.take k.val) := ⟨_, rfl⟩
+  rw [← hX, ← hD] at hinv ⊢
+  have hdwl : dw.val.length = M.val := by simp
+  have htk : (dw.val.take k.val)[k.val - 1]! = dw.val[k.val - 1]! := List.getElem!_take_of_lt _ _ _ (by omega)
+  have hDpos : 0 < D := by
+    have := wordsNat_top (dw.val.take k.val) (k.val - 1) (by simp; omega)
+    rw [htk] at this
+    have : 0 < 2 ^ (64 * (k.val - 1)) * (dw.val[k.val - 1]!).val := Nat.mul_pos (by positivity) (by omega)
+    omega
   apply loop.spec_decr_nat (fun st => st.1.iter.end.val)
-    (fun st : core.iter.adapters.rev.Rev (core.ops.range.Range Usize) × low.posint.PosInt M ×
-        low.posint.PosInt M × low.posint.PosInt M × Bool =>
-      st.1.iter.start.val = 0 ∧ st.1.iter.end.val * bits.val ≤ 64 ∧
-      st.2.1.used = k ∧ st.2.2.1.used = k ∧ st.2.2.2.1.used = k ∧
-      st.2.2.2.1.words.val.drop 1 = List.replicate (M.val - 1) 0#u64 ∧
-      wordsNat (lowWords (held st.2.1 st.2.2.1 st.2.2.2.2) k) =
-        (R0 * 2 ^ (64 - bits.val * st.1.iter.end.val) + w / 2 ^ (bits.val * st.1.iter.end.val)) % Mv)
-  · rintro ⟨it, a, b, addend, in_b⟩ ⟨hs, he, ha, hb, hau, had, hv⟩
-    simp only at hs he ha hb hau had hv ⊢
-    unfold low.posint.PosInt.reduce_even_loop0_loop0.body
+    (fun st : core.iter.adapters.rev.Rev (core.ops.range.Range Usize) × low.posint.PosInt M =>
+      st.1.iter.start.val = 0 ∧ st.1.iter.end.val ≤ used.val + 1 ∧ st.2.used = k ∧
+      wordsNat (st.2.words.val.take k.val) = X / 2 ^ (64 * st.1.iter.end.val) % D)
+  · rintro ⟨it, r⟩ ⟨hs0, he, hru, hv0⟩
+    simp only at hs0 he hru hv0 ⊢
+    unfold low.posint.PosInt.reduce_even_loop2.body
     step with rev_next_spec as ⟨o, it1, hst, ho⟩
     split_ifs at ho with hlt
     · obtain ⟨rfl, he1⟩ := ho
       simp only
-      set e := it1.iter.end.val with he_def
-      have hbe : bits.val * (e + 1) ≤ 64 := by rw [he1, Nat.mul_comm]; exact he
-      have hVlt : wordsNat (lowWords (held a b in_b) k) < Mv := by rw [hv]; exact Nat.mod_lt _ hM0
-      step with reduce_even_loop2_spec mw k { start := 0#usize, «end» := bits } a b in_b
-        (wordsNat (lowWords (held a b in_b) k)) hk (by rw [← hMv]; exact hM0) ha hb (by simp)
-        (by show _ = _ * 2 ^ (0 : Nat) % _; rw [pow_zero, mul_one]; exact (Nat.mod_eq_of_lt hVlt).symm)
-        as ⟨a3, b1, in_b1, ha3, hb1', hv3⟩
-      step as ⟨i1, hi1⟩
-      have hi1v : i1.val = w := by rw [hi1]; exact hw
-      have heb : e * bits.val < 64 := by rw [Nat.mul_succ] at hbe; rw [Nat.mul_comm]; omega
-      step as ⟨i2, hi2⟩
-      step as ⟨i3, hi3, _⟩
-      step as ⟨i4, hi4⟩
-      step as ⟨i5, hi5, _⟩
-      step as ⟨i6, hi6, _⟩
-      step as ⟨a4, ha4⟩
-      have hi5v : i5.val = 2 ^ bits.val - 1 := by
-        rw [hi5, hi4]
-        rcases hbits with h | h <;> rw [h] <;> decide
-      have hi6v : i6.val = w / 2 ^ (bits.val * e) % 2 ^ bits.val := by
-        rw [hi6, UScalar.val_and, hi3, hi5v, hi2, hi1v, Nat.shiftRight_eq_div_pow,
-          Nat.and_two_pow_sub_one_eq_mod, Nat.mul_comm]
-      have ha4v : a4.val = i6 :: List.replicate (M.val - 1) 0#u64 := by
-        rw [ha4, Std.Array.set_val_eq]
-        have hl := addend.words.property
-        rcases hwd : addend.words.val with _ | ⟨x0, rest⟩
-        · rw [hwd] at hl; simp only [List.length_nil] at hl; omega
-        · rw [hwd] at had; simp only [List.drop_succ_cons, List.drop_zero] at had; subst had; simp
-      have hadv : wordsNat (lowWords ({ words := a4, used := addend.used } : low.posint.PosInt M) k) = i6.val :=
-        wordsNat_first _ i6 k hk1 ha4v
-      have hV3 : wordsNat (lowWords (held a3 b1 in_b1) k) < Mv := by rw [hv3]; exact Nat.mod_lt _ hM0
-      step with reduce_step_spec a3 b1 { words := mw, used := k } in_b1
-        (some { words := a4, used := addend.used }) hk ha3 hb1' hV3
-        (by
-          intro y hy; cases hy
-          exact ⟨hau, by rw [hadv, hi6v]; exact lt_of_lt_of_le (Nat.mod_lt _ (Nat.two_pow_pos _)) hbM⟩)
-        as ⟨a5, b2, ha5, hb2, hv5⟩
-      have hnot : (decide ¬in_b1 = true) = !in_b1 := by cases in_b1 <;> rfl
-      refine ⟨by rw [hst]; exact hs, le_of_lt heb, ha5, hb2, hau, by rw [ha4v]; rfl, ?_, by omega⟩
-      rw [hnot, hv5, addendVal, hadv, hi6v, hv3, hv, ← he1]
-      exact shift_in Mv R0 w bits.val e hbe
+      unfold low.posint.PosInt.as_mut_words low.posint.PosInt.as_words
+      step as ⟨x, hx, hxl, hback⟩
+      obtain ⟨s, back⟩ := x
+      dsimp only at *
+      step as ⟨s1, hs1, hs1l⟩
+      have hs1v : s1.val = sw.val.take used.val := by rw [hs1]; simp [List.slice, Array.val_to_slice]
+      have hs1L : s1.length = used.val := by
+        show s1.val.length = _; rw [hs1v, List.length_take]; simp; omega
+      step with shifted_word_spec s1 it1.iter.end shift hs (by omega) as ⟨w, hw⟩
+      rw [hs1v, ← hX] at hw
+      step as ⟨s2, hs2, hs2l⟩
+      have hs2v : s2.val = dw.val.take k.val := by rw [hs2]; simp [List.slice, Array.val_to_slice]
+      have hs2L : s2.length = k.val := by
+        show s2.val.length = _; rw [hs2v, List.length_take]; simp; omega
+      have hsv : s.val = r.words.val.take k.val := by rw [hx, ← hru]; simp [List.slice]
+      have hsL : s.length = k.val := by
+        show s.val.length = _; rw [hsv, List.length_take]; simp; omega
+      have hs2top : s2.val[s2.length - 1]! = dw.val[k.val - 1]! := by rw [hs2L, hs2v, htk]
+      step with shift_in_word_mod_spec s s2 w v (by omega) (by omega) (by rw [hs2top]; exact hd1)
+        (by rw [hs2top]; exact hv) (by rw [hs2top]; exact hv1)
+        (by rw [hsv, hs2v, ← hD, hv0]; exact Nat.mod_lt _ hDpos) as ⟨s3, hs3l, hs3v⟩
+      have hs3L : s3.val.length = k.val := by have : s3.val.length = s3.length := rfl; omega
+      have hk3 : ((back s3).val).take k.val = s3.val := by
+        rw [hback, ← hs3L]
+        exact take_setSlice_zero _ _ (by simp; omega)
+      refine ⟨by rw [hst]; exact hs0, by omega, hru, ?_, by omega⟩
+      rw [hk3, hs3v, hsv, hs2v, ← hD, hv0, ← he1, hw]
+      have hsplit : X / 2 ^ (64 * it1.iter.end.val) =
+          X / 2 ^ (64 * (it1.iter.end.val + 1)) * 2 ^ 64 + X / 2 ^ (64 * it1.iter.end.val) % 2 ^ 64 := by
+        have h := Nat.div_add_mod (X / 2 ^ (64 * it1.iter.end.val)) (2 ^ 64)
+        rw [Nat.div_div_eq_div_mul, ← pow_add, show 64 * it1.iter.end.val + 64 = 64 * (it1.iter.end.val + 1) by ring]
+          at h
+        rw [Nat.mul_comm (X / 2 ^ (64 * (it1.iter.end.val + 1))) (2 ^ 64)]; exact h.symm
+      conv_rhs => rw [hsplit]
+      exact Nat.ModEq.add_right _ (Nat.ModEq.mul_right _ (Nat.mod_modEq _ _))
     · obtain rfl := ho
       simp only [WP.spec_ok]
       have he0 : it.iter.end.val = 0 := by omega
-      rw [he0, Nat.mul_zero, Nat.sub_zero, pow_zero, Nat.div_one] at hv
-      exact ⟨ha, hb, hau, had, hv⟩
-  · exact ⟨hs, he, ha, hb, hau, had, hv⟩
-
-/-- The value of the words of `sw` from `e` up to `used`. -/
-def topVal {N : Usize} (sw : Std.Array U64 N) (used e : Nat) : Nat :=
-  wordsNat ((sw.val.take used).drop e)
-
-theorem topVal_step {N : Usize} (sw : Std.Array U64 N) (used j : Nat) (hj : j < used) (hu : used ≤ N.val)
-    (hjl : j < sw.val.length) :
-    topVal sw used j = (sw.val[j]'hjl).val + 2 ^ 64 * topVal sw used (j + 1) := by
-  unfold topVal
-  have hlt : j < (sw.val.take used).length := by simp; omega
-  rw [List.drop_eq_getElem_cons hlt, wordsNat_cons, List.getElem_take]
-
-/-- `reduce_even`'s outer loop shifts in the words below `iter`'s end, one at
-a time from the top, modulo `m`. -/
-theorem reduce_even_loop0_spec {N M : Usize} (sw : Std.Array U64 N) (mw : Std.Array U64 M) (k bits : Usize)
-    (iter : core.iter.adapters.rev.Rev (core.ops.range.Range Usize)) (a b addend : low.posint.PosInt M)
-    (in_b : Bool) (used : Nat)
-    (hk : k.val ≤ M.val) (hk1 : 1 ≤ k.val) (hbits : bits.val = 64 ∨ bits.val = 1)
-    (hbM : 2 ^ bits.val ≤ wordsNat (mw.val.take k.val)) (hu : used ≤ N.val)
-    (hs : iter.iter.start.val = 0) (he : iter.iter.end.val ≤ used)
-    (ha : a.used = k) (hb : b.used = k) (hau : addend.used = k)
-    (had : addend.words.val.drop 1 = List.replicate (M.val - 1) 0#u64)
-    (hv : wordsNat (lowWords (held a b in_b) k) = topVal sw used iter.iter.end.val % wordsNat (mw.val.take k.val)) :
-    low.posint.PosInt.reduce_even_loop0 iter sw mw k a b addend bits in_b ⦃ r =>
-      r.1.used = k ∧ r.2.1.used = k ∧
-      wordsNat (lowWords (held r.1 r.2.1 r.2.2) k) = topVal sw used 0 % wordsNat (mw.val.take k.val) ⦄ := by
-  unfold low.posint.PosInt.reduce_even_loop0
-  set Mv := wordsNat (mw.val.take k.val) with hMv
-  have hM0 : 0 < Mv := lt_of_lt_of_le (Nat.two_pow_pos _) hbM
-  have hb1 : 1 ≤ bits.val := by omega
-  have hbP : bits.val * (64 / bits.val) = 64 := by rcases hbits with h | h <;> rw [h]
-  apply loop.spec_decr_nat (fun st => st.1.iter.end.val)
-    (fun st : core.iter.adapters.rev.Rev (core.ops.range.Range Usize) × low.posint.PosInt M ×
-        low.posint.PosInt M × low.posint.PosInt M × Bool =>
-      st.1.iter.start.val = 0 ∧ st.1.iter.end.val ≤ used ∧
-      st.2.1.used = k ∧ st.2.2.1.used = k ∧ st.2.2.2.1.used = k ∧
-      st.2.2.2.1.words.val.drop 1 = List.replicate (M.val - 1) 0#u64 ∧
-      wordsNat (lowWords (held st.2.1 st.2.2.1 st.2.2.2.2) k) = topVal sw used st.1.iter.end.val % Mv)
-  · rintro ⟨it, a, b, addend, in_b⟩ ⟨hs, he, ha, hb, hau, had, hv⟩
-    simp only at hs he ha hb hau had hv ⊢
-    unfold low.posint.PosInt.reduce_even_loop0.body
-    step with rev_next_spec as ⟨o, it1, hst, ho⟩
-    split_ifs at ho with hlt
-    · obtain ⟨rfl, he1⟩ := ho
-      simp only
-      set j := it1.iter.end with hj_def
-      have hjl : j.val < sw.val.length := by have := sw.property; omega
-      step as ⟨i1, hi1⟩
-      step as ⟨iter2, hiter2⟩
-      have hR0 : wordsNat (lowWords (held a b in_b) k) < Mv := by rw [hv]; exact Nat.mod_lt _ hM0
-      have hw64 : (sw.val[j.val]'hjl).val < 2 ^ 64 := (sw.val[j.val]'hjl).hBounds
-      step with reduce_even_loop1_spec sw mw k bits j iter2 a b addend in_b
-        (wordsNat (lowWords (held a b in_b) k)) (sw.val[j.val]'hjl).val hk hk1 hbits hbM hjl rfl
-        (by rw [hiter2]; rfl) (by rw [hiter2, hi1, Nat.mul_comm, hbP])
-        ha hb hau had
-        (by
-          rw [hiter2, hi1, hbP, Nat.sub_self, pow_zero, mul_one, Nat.div_eq_of_lt hw64, add_zero]
-          exact (Nat.mod_eq_of_lt hR0).symm)
-        as ⟨a3, b1, addend1, in_b1, ha3, hb3, hau3, had3, hv3⟩
-      have hjv : it1.iter.end.val = j.val := rfl
-      refine ⟨by rw [hst]; exact hs, by omega, ha3, hb3, hau3, had3, ?_, by omega⟩
-      rw [hv3, hv, ← he1, topVal_step sw used j.val (by omega) hu hjl]
-      have hmod : (topVal sw used (j.val + 1) % Mv * 2 ^ 64 + (sw.val[j.val]'hjl).val) % Mv =
-          (topVal sw used (j.val + 1) * 2 ^ 64 + (sw.val[j.val]'hjl).val) % Mv :=
-        Nat.ModEq.add_right _ (Nat.ModEq.mul_right _ (Nat.mod_modEq _ _))
-      rw [hmod]; congr 1; ring
-    · obtain rfl := ho
-      simp only [WP.spec_ok]
-      have he0 : it.iter.end.val = 0 := by omega
-      rw [he0] at hv
-      exact ⟨ha, hb, hv⟩
-  · exact ⟨hs, he, ha, hb, hau, had, hv⟩
+      rw [he0, Nat.mul_zero, pow_zero, Nat.div_one] at hv0
+      exact ⟨hru, hv0⟩
+  · exact ⟨hs0, he, hru, hinv⟩
 
 /-- `reduce_even` reduces `self` modulo `m`, which may be even, given `m`'s
-top word is nonzero and `m` is at least two. -/
+top word is nonzero. -/
 theorem reduce_even_spec {N M : Usize} (self : low.posint.PosInt N) (m : low.posint.PosInt M)
-    (hMN : M.val < N.val) (hk1 : 1 ≤ m.used.val) (hk : m.used.val ≤ M.val) (hu : self.used.val ≤ N.val)
-    (htop : 2 ^ (64 * (m.used.val - 1)) ≤ wordsNat (lowWords m m.used))
-    (h2 : 2 ≤ wordsNat (lowWords m m.used)) :
+    (hMN : M.val < N.val) (hN : N.val < Usize.max) (hk1 : 1 ≤ m.used.val) (hk : m.used.val ≤ M.val)
+    (hu : self.used.val ≤ N.val) (htop : 2 ^ (64 * (m.used.val - 1)) ≤ wordsNat (lowWords m m.used)) :
     low.posint.PosInt.reduce_even self m ⦃ r => r.used = m.used ∧
       wordsNat (lowWords r m.used) = wordsNat (lowWords self self.used) % wordsNat (lowWords m m.used) ⦄ := by
   unfold low.posint.PosInt.reduce_even low.posint.PosInt.zero
   have hMN' : (M < N) = true := by simp; scalar_tac
   simp only [massert, hMN', ↓reduceIte, bind_ok]
-  step with clone_spec as ⟨b, hb⟩
-  simp only [lift, bind_ok]
-  set Mv := wordsNat (lowWords m m.used) with hMv
-  set i := core.num.Usize.saturating_sub self.used (core.num.Usize.saturating_sub m.used 1#usize) with hi_def
-  have hiv : i.val = self.used.val - (m.used.val - 1) := by
-    rw [hi_def, usize_saturating_sub_val, usize_saturating_sub_val]; rfl
-  step*
-  case h0 => show i ≤ self.used; scalar_tac
-  case h =>
-    have hl : top.length ≤ m.used.val - 1 := by rw [top_post1, hiv]; omega
-    have := Slice.len_val top
-    show top.len ≤ M
-    scalar_tac
-  have hl : top.length ≤ m.used.val - 1 := by rw [top_post1, hiv]; omega
-  rw [show (if m.used > 1#usize then ok (index_mut_back s1, 64#usize) else ok (index_mut_back s1, 1#usize) :
-      Result (Std.Array U64 M × Usize)) =
-      ok (index_mut_back s1, if m.used > 1#usize then 64#usize else 1#usize) by split <;> rfl]
-  simp only [bind_ok]
-  set bits := (if m.used > 1#usize then 64#usize else 1#usize) with hbits_def
-  have hbits : bits.val = 64 ∨ bits.val = 1 := by rw [hbits_def]; split <;> simp
-  have hbM : 2 ^ bits.val ≤ Mv := by
-    rw [hbits_def]
-    split
-    · rename_i hgt
-      have hgt' : 1 < m.used.val := by scalar_tac
-      exact le_trans (Nat.pow_le_pow_right (by norm_num) (by show (64 : Nat) ≤ _; omega)) htop
-    · simpa using h2
-  have htl : top.val.length ≤ m.used.val - 1 := hl
-  -- The top words, below `m`, start the value.
-  have htopv : topVal self.words self.used.val i.val = wordsNat top.val := by
-    rw [topVal, top_post, List.slice, List.drop_take, Array.val_to_slice]
-  have htoplt : wordsNat top.val < Mv := by
-    have := wordsNat_lt' top.val
-    exact lt_of_lt_of_le (lt_of_lt_of_le this (Nat.pow_le_pow_right (by norm_num) (by omega))) htop
-  have hav : wordsNat (lowWords ({ words := index_mut_back s1, used := m.used } : low.posint.PosInt M) m.used) =
-      wordsNat top.val := by
-    have hlen' : top.val.length ≤ M.val := by omega
-    have hlenk : top.val.length ≤ m.used.val := by omega
-    simp only [lowWords, s_post2, s1_post, Array.repeat_val, List.setSlice!, List.take_zero, List.nil_append,
-      List.length_replicate, Nat.sub_zero]
-    rw [Nat.min_eq_left hlen', List.take_length, Nat.zero_add, List.drop_replicate,
-      List.take_append, List.take_of_length_le hlenk, wordsNat_append, List.take_replicate,
-      wordsNat_replicate_zero, mul_zero, add_zero]
+  split
+  · rename_i h0
+    have : m.used.val = 0 := by rw [h0]; rfl
+    omega
+  simp only [lift, bind_ok, low.ct.into_public]
+  simp only [lowWords] at htop ⊢
+  have hwl : m.words.val.length = M.val := by simp
+  -- `m`'s top word is nonzero, since the words below it are less than `2^(64(k-1))`.
+  have htopw : m.words.val[m.used.val - 1]! ≠ 0#u64 := by
+    intro h0
+    have := wordsNat_top (m.words.val.take m.used.val) (m.used.val - 1) (by simp; omega)
+    rw [List.getElem!_take_of_lt _ _ _ (by omega), h0, List.take_take, Nat.min_eq_left (by omega)] at this
+    have hlt := wordsNat_lt' (m.words.val.take (m.used.val - 1))
+    simp only [List.length_take, Nat.min_eq_left (show m.used.val - 1 ≤ m.words.val.length by omega)] at hlt
+    simp at this
+    omega
+  step as ⟨i, hi⟩
+  step as ⟨i1, hi1⟩
+  have hi1' : i1 = m.words.val[m.used.val - 1]! := by rw [hi1, ← getElem!_pos, hi]
+  obtain ⟨hclz, hs⟩ := clz_bound i1 (by rw [hi1']; exact htopw)
+  have hclz2 := clz_top i1 (by rw [hi1']; exact htopw)
+  rw [reduce_even_loop0_eq]
+  step with pub_montifier_loop0_spec m.words _ hs m.used hk { start := 0#usize, «end» := m.used }
+    (Std.Array.repeat M 0#u64) rfl (by simp) (by simp [shlCarry, wordsNat_nil]) as ⟨a, ha⟩
+  step as ⟨i3, hi3⟩
+  step as ⟨i4, hi4⟩
+  obtain ⟨sh, hsh⟩ : ∃ sh, sh = (core.num.U64.leading_zeros i1).val := ⟨_, rfl⟩
+  rw [← hsh] at hclz hclz2 ha
+  obtain ⟨Mv, hMv⟩ : ∃ x, x = wordsNat (m.words.val.take m.used.val) := ⟨_, rfl⟩
+  rw [← hMv] at htop ha ⊢
+  have hcar : shlCarry m.words.val sh m.used.val = 0 := by
+    unfold shlCarry
+    rw [ite_eq_right (by omega), ← hi1']
+    exact Nat.div_eq_of_lt hclz
+  have hD : wordsNat (a.val.take m.used.val) = Mv * 2 ^ sh := by
+    rw [hcar, mul_zero, add_zero] at ha; exact ha
+  -- The shifted modulus's top word's top bit is set.
+  have hMtop := wordsNat_top (m.words.val.take m.used.val) (m.used.val - 1) (by simp; omega)
+  rw [List.take_take, Nat.min_eq_left (by omega), List.getElem!_take_of_lt _ _ _ (by omega), ← hi1', ← hMv]
+    at hMtop
+  have hal : a.val.length = M.val := by simp
+  have hAtop := wordsNat_top (a.val.take m.used.val) (m.used.val - 1) (by simp; omega)
+  rw [List.take_take, Nat.min_eq_left (by omega), List.getElem!_take_of_lt _ _ _ (by omega)] at hAtop
+  have hAlow := wordsNat_lt' (a.val.take (m.used.val - 1))
+  rw [List.length_take, Nat.min_eq_left (by omega)] at hAlow
+  have hi4' : i4 = a.val[m.used.val - 1]! := by rw [hi4, ← getElem!_pos, hi3]
+  set P := 2 ^ (64 * (m.used.val - 1)) with hP
+  have hDge : P * 2 ^ 63 ≤ Mv * 2 ^ sh := by
+    rw [hMtop]
+    calc P * 2 ^ 63 ≤ P * (i1.val * 2 ^ sh) := Nat.mul_le_mul_left _ hclz2
+      _ = P * i1.val * 2 ^ sh := by ring
+      _ ≤ (wordsNat (m.words.val.take (m.used.val - 1)) + P * i1.val) * 2 ^ sh :=
+          Nat.mul_le_mul_right _ (by omega)
+  have hd1 : 2 ^ 63 ≤ i4.val := by
+    by_contra hc
+    push Not at hc
+    have h2 : (a.val[m.used.val - 1]!).val + 1 ≤ 2 ^ 63 := by rw [← hi4']; omega
+    have h3 : Mv * 2 ^ sh < P * 2 ^ 63 := by
+      rw [← hD, hAtop]
+      calc _ < P + P * (a.val[m.used.val - 1]!).val := by omega
+        _ = P * ((a.val[m.used.val - 1]!).val + 1) := by ring
+        _ ≤ P * 2 ^ 63 := Nat.mul_le_mul_left _ h2
+    omega
+  step with word_recip_spec i4 hd1 as ⟨v, hv1, hv2⟩
+  step as ⟨wide, hwide⟩
+  have hi5v : (core.num.Usize.saturating_sub wide i3).val = wide.val - i3.val := usize_saturating_sub_val _ _
+  have hi3v : i3.val = m.used.val - 1 := by scalar_tac
+  have hwidev : wide.val = self.used.val + 1 := by scalar_tac
+  step with reduce_even_loop1_spec self.words self.used hu (core.num.U64.leading_zeros i1) hs
+    (core.num.Usize.saturating_sub wide i3) wide hwidev (by omega) (by omega)
+    { start := core.num.Usize.saturating_sub wide i3, «end» := wide } (Std.Array.repeat M 0#u64) rfl
+    (le_refl _) (by show (core.num.Usize.saturating_sub wide i3).val ≤ wide.val; omega)
+    (by simp [wordsNat_nil]; exact Nat.mod_one _)
+    (fun p _ hp => by simp [Std.Array.repeat_val, hp]) as ⟨a1, ha1v, ha1z⟩
+  rw [← hsh] at ha1v
   step as ⟨iter, hiter⟩
-  have hb' : b.used = m.used := by rw [hb]
-  have hbd : b.words.val.drop 1 = List.replicate (M.val - 1) 0#u64 := by rw [hb]; simp [Array.repeat_val]
-  step with reduce_even_loop0_spec self.words m.words m.used bits iter
-    { words := index_mut_back s1, used := m.used } b b false self.used.val hk hk1 hbits hbM hu
-    (by rw [hiter]; rfl) (by rw [hiter]; show i.val ≤ _; omega) rfl hb' hb' hbd
+  -- The top words start the remainder, below the shifted modulus.
+  obtain ⟨Xs, hXs⟩ : ∃ x, x = wordsNat (self.words.val.take self.used.val) := ⟨_, rfl⟩
+  rw [← hXs] at ha1v ⊢
+  set i5 := core.num.Usize.saturating_sub wide i3 with hi5
+  have hXlt : Xs * 2 ^ sh < 2 ^ (64 * wide.val) := by
+    have h1 := wordsNat_lt' (self.words.val.take self.used.val)
+    rw [List.length_take, Nat.min_eq_left (by simp; omega), ← hXs] at h1
+    have h2 : 2 ^ sh ≤ 2 ^ 64 := Nat.pow_le_pow_right (by norm_num) (by omega)
+    calc Xs * 2 ^ sh < 2 ^ (64 * self.used.val) * 2 ^ 64 :=
+          Nat.mul_lt_mul_of_lt_of_le h1 h2 (by positivity)
+      _ = 2 ^ (64 * wide.val) := by rw [← pow_add, hwidev, Nat.mul_add, Nat.mul_one]
+  have hY : Xs * 2 ^ sh / 2 ^ (64 * i5.val) < 2 ^ (64 * (wide.val - i5.val)) := by
+    rw [Nat.div_lt_iff_lt_mul (by positivity), ← pow_add]
+    calc Xs * 2 ^ sh < 2 ^ (64 * wide.val) := hXlt
+      _ ≤ 2 ^ (64 * (wide.val - i5.val) + 64 * i5.val) := Nat.pow_le_pow_right (by norm_num) (by omega)
+  have hR0 : wordsNat (a1.val.take m.used.val) = Xs * 2 ^ sh / 2 ^ (64 * i5.val) := by
+    have h1 := wordsNat_zero_above (a1.val.take m.used.val) (wide.val - i5.val) (fun p hp hpl => by
+      rw [List.getElem!_take_of_lt _ _ _ (by simp at hpl; omega)]
+      exact ha1z p hp (by simp at hpl; omega))
+    rw [h1, List.take_take, Nat.min_eq_left (by omega), ha1v, Nat.mod_eq_of_lt hY]
+  have hR0D : Xs * 2 ^ sh / 2 ^ (64 * i5.val) < Mv * 2 ^ sh := by
+    calc _ < 2 ^ (64 * (wide.val - i5.val)) := hY
+      _ ≤ P := Nat.pow_le_pow_right (by norm_num) (by omega)
+      _ ≤ P * 2 ^ 63 := Nat.le_mul_of_pos_right _ (by positivity)
+      _ ≤ Mv * 2 ^ sh := hDge
+  have hrs : (core.num.U64.leading_zeros i1).val < 64 := hs
+  step with reduce_even_loop2_spec self.words self.used hu (core.num.U64.leading_zeros i1) hrs a m.used hk1 hk v
+    (by rw [← hi4']; exact hd1) (by rw [← hi4']; exact hv1) (by rw [← hi4']; exact hv2) iter
+    { m with words := a1 } rfl (by rw [hiter]; rfl) (by rw [hiter]; show i5.val ≤ _; omega)
     (by
-      simp only [held, Bool.false_eq_true, ↓reduceIte, hiter]
-      rw [hav, htopv]; exact (Nat.mod_eq_of_lt htoplt).symm)
-    as ⟨a2, b1, in_b, ha2, hb1, hv⟩
-  have htop0 : topVal self.words self.used.val 0 = wordsNat (lowWords self self.used) := by
-    simp [topVal, lowWords]
-  rw [htop0] at hv
-  cases in_b
-  · simp only [held, Bool.false_eq_true, ↓reduceIte] at hv
-    simp only [Bool.false_eq_true, ↓reduceIte, WP.spec_ok]
-    exact ⟨ha2, hv⟩
-  · simp only [held, ↓reduceIte] at hv
-    simp only [↓reduceIte, WP.spec_ok]
-    exact ⟨hb1, hv⟩
+      rw [hiter]
+      show wordsNat (a1.val.take m.used.val) = _
+      rw [← hsh, ← hXs, hD, hR0]
+      exact (Nat.mod_eq_of_lt hR0D).symm)
+    as ⟨r1, hr1u, hr1v⟩
+  rw [← hsh, ← hXs, hD] at hr1v
+  rw [reduce_even_loop3_eq]
+  step with pub_montifier_loop2_spec m.used (core.num.U64.leading_zeros i1) hrs r1.words.val (by simp) hk
+    { start := 0#usize, «end» := m.used } r1 rfl (by simp) (fun _ _ _ => rfl)
+    (by simp [wordsNat_nil, show 0 < m.used.val by omega]) as ⟨r', hr'u, hr'⟩
+  rw [← hsh] at hr'
+  refine ⟨by rw [hr'u, hr1u], ?_⟩
+  have hfin : wordsNat (r1.words.val.take m.used.val) = Xs % Mv * 2 ^ sh := by
+    rw [hr1v, Nat.mul_mod_mul_right]
+  rw [hfin] at hr'
+  have hc : (r1.words.val[0]!).val % 2 ^ sh = 0 := by
+    have h1 := congrArg (· % 2 ^ sh) hr'
+    simp only [Nat.mul_add_mod, Nat.mod_mod, Nat.mul_mod_left] at h1
+    exact h1
+  rw [hc, add_zero, mul_comm] at hr'
+  exact Nat.eq_of_mul_eq_mul_right (by positivity) hr'
 
 /-! ## The other `PosInt` helpers key loading runs -/
 
@@ -709,17 +1457,17 @@ theorem exponents_agree_spec (p dp e : low.posint.PosInt 64#usize) (d : low.posi
   step with sub_spec p o (by rw [h64]; exact hpu) (by rw [hov]; omega) as ⟨p1, hp1u, hp1v⟩
   rw [hov] at hp1v
   have hp1v' : wordsNat (lowWords p1 p1.used) = P - 1 := by rw [hp1u]; exact hp1v
-  step with reduce_even_spec d p1 (by rw [h64, h128]; omega) (by rw [hp1u]; exact hpu1)
+  step with reduce_even_spec d p1 (by rw [h64, h128]; omega) (by rw [h128]; scalar_tac) (by rw [hp1u]; exact hpu1)
     (by rw [hp1u, h64]; exact hpu) (by rw [h128]; exact hdu) (by rw [hp1v', hp1u]; omega)
-    (by rw [hp1v']; omega) as ⟨dpp, hdppu, hdppv⟩
+    as ⟨dpp, hdppu, hdppv⟩
   rw [hp1v'] at hdppv
   have hdppu' : dpp.used.val = p.used.val := by rw [hdppu, hp1u]
   step with posint_mul_spec 128#usize dpp e (by rw [h64, h128]) (by rw [hdppu', h64]; exact hpu)
     (by rw [h64]; exact heu) as ⟨dpe, hdpeu, hdpev⟩
   step with equals_spec dpp dp (by rw [hdppu', h64]; exact hpu) (by rw [h64]; exact hdpu) as ⟨b, hb⟩
-  step with reduce_even_spec dpe p1 (by rw [h64, h128]; omega) (by rw [hp1u]; exact hpu1)
+  step with reduce_even_spec dpe p1 (by rw [h64, h128]; omega) (by rw [h128]; scalar_tac) (by rw [hp1u]; exact hpu1)
     (by rw [hp1u, h64]; exact hpu) (by rw [h128, hdpeu]; omega) (by rw [hp1v', hp1u]; omega)
-    (by rw [hp1v']; omega) as ⟨r1, hr1u, hr1v⟩
+    as ⟨r1, hr1u, hr1v⟩
   rw [hp1v'] at hr1v
   step with fixed_one_spec p1 (by rw [hp1u]; exact hpu1) (by rw [hp1u, h64]; exact hpu) as ⟨o1, ho1u, ho1v⟩
   step with equals_spec r1 o1 (by rw [hr1u, hp1u, h64]; exact hpu) (by rw [ho1u, hp1u, h64]; exact hpu)
@@ -729,12 +1477,32 @@ theorem exponents_agree_spec (p dp e : low.posint.PosInt 64#usize) (d : low.posi
   rw [hb, hb1, hr1u, ho1u, ho1v, hr1v, hdpev, hdppv']
   simp
 
-/-! ## `RsaPrivateKey::new` -/
+theorem len_bits_spec {N : Usize} (p : low.posint.PosInt N) (hu : p.used.val ≤ N.val) :
+    low.posint.PosInt.len_bits p ⦃ r => r.val = (wordsNat (lowWords p p.used)).size ⦄ := by
+  unfold low.posint.PosInt.len_bits low.posint.PosInt.as_words
+  step*
+  rw [r_post, s_post]
+  simp [lowWords, List.slice, Array.val_to_slice]
 
-theorem div_ceil_spec (a b : Usize) (hb : 0 < b.val) :
-    core.num.Usize.div_ceil a b ⦃ r => r.val = (a.val + b.val - 1) / b.val ⦄ := by
-  unfold core.num.Usize.div_ceil
-  simp [show ¬ b.val = 0 by omega, WP.spec_ok, UScalar.ofNatCore_val_eq]
+/-- `len_bytes` is RFC 8017's `k` of the value. -/
+theorem len_bytes_spec {N : Usize} (p : low.posint.PosInt N) (hu : p.used.val ≤ N.val)
+    (hs : (wordsNat (lowWords p p.used)).size ≤ 8192) :
+    low.posint.PosInt.len_bytes p ⦃ r => r.val = octetLen (wordsNat (lowWords p p.used)) ⦄ := by
+  unfold low.posint.PosInt.len_bytes
+  step with len_bits_spec p hu as ⟨b, hb⟩
+  step as ⟨x, x_post⟩
+  step as ⟨k, k_post⟩
+  rw [k_post, x_post, core.num.Usize.wrapping_add_val_eq, hb, octetLen]
+  congr 1
+  rw [Nat.mod_eq_of_lt]
+  · rfl
+  have : (7#usize).val = 7 := rfl
+  have : 2 ^ 32 ≤ UScalar.size UScalarTy.Usize := by
+    simp only [UScalar.size, UScalarTy.numBits]
+    cases System.Platform.numBits_eq <;> simp_all
+  omega
+
+/-! ## `RsaPrivateKey::new` -/
 
 theorem contains_usize (lo hi x : Usize) :
     core.ops.range.RangeInclusive.contains core.cmp.PartialOrdUsize core.cmp.PartialOrdUsize
@@ -1131,6 +1899,20 @@ theorem iqmp_inverse {P Q IQ k a : Nat} (hP : 1 < P) (hodd : P % 2 = 1)
   rw [Nat.mod_eq_of_lt hP] at this
   exact this.symm
 
+/-- Conversely, where `qInv` inverts `q` modulo `p`, the Montgomery product of
+its Montgomery form and `q mod p`, below `p`, is one. -/
+theorem iqmp_inverse_one {P Q IQ k a X : Nat} (hP : 1 < P) (hodd : P % 2 = 1)
+    (ha : a = IQ * 2 ^ k % P) (hX : X < P) (h : X * 2 ^ k % P = a * (Q % P) % P) (hinv : IQ * Q % P = 1) :
+    X = 1 := by
+  have h1 : X * 2 ^ k ≡ 1 * 2 ^ k [MOD P] := by
+    show X * 2 ^ k % P = 1 * 2 ^ k % P
+    calc X * 2 ^ k % P = IQ * 2 ^ k * Q % P := by rw [h, ha, ← Nat.mul_mod]
+      _ = IQ * Q * 2 ^ k % P := by rw [Nat.mul_right_comm]
+      _ = 1 * 2 ^ k % P := by rw [Nat.mul_mod, hinv, one_mul, Nat.mod_mod, one_mul]
+  have := mont_cancel (coprime_two_pow_odd hodd k) h1
+  unfold Nat.ModEq at this
+  rwa [Nat.mod_eq_of_lt hX, Nat.mod_eq_of_lt hP] at this
+
 end PrivKey
 
 open PrivKey
@@ -1155,12 +1937,59 @@ def CrtRelations (N P Q D DP DQ QINV E : Nat) : Prop :=
   N = P * Q ∧ DP = D % (P - 1) ∧ DP * E % (P - 1) = 1 ∧ DQ = D % (Q - 1) ∧ DQ * E % (Q - 1) = 1 ∧
     QINV < P ∧ QINV * Q % P = 1
 
+/-- What `RsaPrivateKey::new` accepts, as numbers: a modulus `n` of at least
+2047 bits; odd `p` and `q`, whose primality is not checked, `p` of 1017 to
+4096 bits (128 to 512 bytes) and `q` of at most 4096; a `d` of at most 8192
+bits; an odd exponent `e` above one and below `2^33`, as `RsaPublicKey::new`
+takes; and components meeting `CrtRelations`. The upper widths are what the
+components' types hold, so for `new` only `p`'s are checks. -/
+def PrivKeyOk (N P Q D DP DQ QINV E : Nat) : Prop :=
+  2047 ≤ N.size ∧ 1017 ≤ P.size ∧ P.size ≤ 4096 ∧ Q.size ≤ 4096 ∧ D.size ≤ 8192 ∧ P % 2 = 1 ∧ Q % 2 = 1 ∧
+    E % 2 = 1 ∧ E ≠ 1 ∧ E < 2 ^ 33 ∧ CrtRelations N P Q D DP DQ QINV E
+
+/-- An accepted key's `q` is at least three: an odd `q` of one would need
+`dQ·e = 1`, so `e = 1`. -/
+theorem PrivKeyOk.q_ge {N P Q D DP DQ QINV E : Nat} (h : PrivKeyOk N P Q D DP DQ QINV E) : 3 ≤ Q := by
+  obtain ⟨-, -, -, -, -, -, hQo, -, he1, -, -, -, -, -, hdqe, -⟩ := h
+  rcases Nat.lt_or_ge Q 3 with hq | hq
+  · have hq1 : Q = 1 := by omega
+    subst hq1
+    simp only [Nat.sub_self, Nat.mod_zero] at hdqe
+    exact absurd (Nat.eq_one_of_mul_eq_one_left hdqe) he1
+  · exact hq
+
+/-- An accepted key's numbers are a public key `RsaPublicKey::new` accepts. -/
+theorem PrivKeyOk.keyOk {N P Q D DP DQ QINV E : Nat} (h : PrivKeyOk N P Q D DP DQ QINV E)
+    (hN : N.size ≤ 8192) : KeyOk N E := by
+  obtain ⟨hN1, -, -, -, -, hPo, hQo, he, he1, he33, hn, -⟩ := h
+  refine ⟨?_, by omega, hN, he, he1, he33⟩
+  rw [hn, Nat.mul_mod, hPo, hQo]
+
+/-- The widths an accepted key's numbers fit: what `SigningKey::from_unsigned`
+reads them into. -/
+theorem PrivKeyOk.bounds {N P Q D DP DQ QINV E : Nat} (h : PrivKeyOk N P Q D DP DQ QINV E) :
+    N < 2 ^ 8192 ∧ P < 2 ^ 4096 ∧ Q < 2 ^ 4096 ∧ D < 2 ^ 8192 ∧ DP < 2 ^ 4096 ∧ DQ < 2 ^ 4096 ∧
+      QINV < 2 ^ 4096 := by
+  have h3 := h.q_ge
+  obtain ⟨-, hP1, hP2, hQ2, hD2, -, -, -, -, -, hn, hdpd, -, hdqd, -, hiqp, -⟩ := h
+  have hP := Nat.size_le.mp hP2
+  have hQ := Nat.size_le.mp hQ2
+  have hP3 : 2 ^ 2 ≤ P := Nat.lt_size.mp (by omega)
+  norm_num at hP3
+  refine ⟨?_, hP, hQ, Nat.size_le.mp hD2, ?_, ?_, by omega⟩
+  · rw [hn]
+    calc P * Q < 2 ^ 4096 * 2 ^ 4096 := Nat.mul_lt_mul'' hP hQ
+      _ = 2 ^ 8192 := by rw [← pow_add]
+  · rw [hdpd]; have := Nat.mod_lt D (show 0 < P - 1 by omega); omega
+  · rw [hdqd]; have := Nat.mod_lt D (show 0 < Q - 1 by omega); omega
+
 /-- What `RsaPrivateKey::new` returns for its components: a key that meets
-`PrivKeyInv`, as the private operation needs, holds them, and they meet
-`CrtRelations`. -/
+`PrivKeyInv`, as the private operation needs, and holds them, which
+`PrivKeyOk` accepts. -/
 def PrivKeyLoaded (p q dp dq iqmp : low.posint.PosInt 64#usize) (d n : RsaInt) (e : U64)
     (key : mid.rsa_priv.RsaPrivateKey) : Prop :=
-  PrivKeyInv key ∧ key.public.n = n ∧ key.public.e = e ∧
+  PrivKeyInv key ∧ wordsNat (lowWords key.public.nInt key.public.nInt.used) = wordsNat (lowWords n n.used) ∧
+    key.public.e = e ∧
     key.p.used.val = keyWords (wordsNat (lowWords p p.used)) (wordsNat (lowWords q q.used)) ∧
     wordsNat (lowWords key.p key.p.used) = wordsNat (lowWords p p.used) ∧
     wordsNat (lowWords key.q key.p.used) = wordsNat (lowWords q q.used) ∧
@@ -1168,33 +1997,48 @@ def PrivKeyLoaded (p q dp dq iqmp : low.posint.PosInt 64#usize) (d n : RsaInt) (
     wordsNat (lowWords key.dp key.dp.used) = wordsNat (lowWords dp dp.used) ∧
     wordsNat (lowWords key.dq key.dq.used) = wordsNat (lowWords dq dq.used) ∧
     wordsNat (lowWords key.iqmp key.p.used) = wordsNat (lowWords iqmp iqmp.used) ∧
-    CrtRelations (wordsNat (lowWords n n.used)) (wordsNat (lowWords p p.used)) (wordsNat (lowWords q q.used))
+    PrivKeyOk (wordsNat (lowWords n n.used)) (wordsNat (lowWords p p.used)) (wordsNat (lowWords q q.used))
       (wordsNat (lowWords d d.used)) (wordsNat (lowWords dp dp.used)) (wordsNat (lowWords dq dq.used))
       (wordsNat (lowWords iqmp iqmp.used)) e.val
 
-/-- `RsaPrivateKey::new` refuses components it cannot use, without fault, and
-otherwise returns a key it loaded from them. -/
+/-- `RsaPrivateKey::new` refuses, without fault, exactly the components
+`PrivKeyOk` does not accept, and otherwise returns the key it loaded from
+them. -/
 theorem rsa_private_key_new_spec (hrun : Runs) (h : low.entry.Entry.assert_held = ok ())
     (hifma : IfmaCheckReturns) (hfp16 : ∀ t, ∃ b, low.x86_64.cpu.HaveAvx512ForRsa.fp16 t = ok b)
     (p q dp dq iqmp : low.posint.PosInt 64#usize) (d n : RsaInt) (e : U64)
     (hpu : p.used.val ≤ 64) (hqu : q.used.val ≤ 64) (hdpu : dp.used.val ≤ 64) (hdqu : dq.used.val ≤ 64)
     (hiu : iqmp.used.val ≤ 64) (hdu : d.used.val ≤ 128) (hnu : n.used.val ≤ 128)
     (hpc : Clean p) (hqc : Clean q) (hdpc : Clean dp) (hdqc : Clean dq) (hic : Clean iqmp)
-    (htight : n.used.val = 0 ∨ 2 ^ (64 * (n.used.val - 1)) ≤ wordsNat (lowWords n n.used))
     (hP : MontProducts (keyWords (wordsNat (lowWords p p.used)) (wordsNat (lowWords q q.used)))) :
     mid.rsa_priv.RsaPrivateKey.new p q d dp dq iqmp n e ⦃ r => match r with
       | .Ok key => PrivKeyLoaded p q dp dq iqmp d n e key
-      | .Err _ => True ⦄ := by
+      | .Err _ => ¬ PrivKeyOk (wordsNat (lowWords n n.used)) (wordsNat (lowWords p p.used))
+          (wordsNat (lowWords q q.used)) (wordsNat (lowWords d d.used)) (wordsNat (lowWords dp dp.used))
+          (wordsNat (lowWords dq dq.used)) (wordsNat (lowWords iqmp iqmp.used)) e.val ⦄ := by
   unfold mid.rsa_priv.RsaPrivateKey.new
   set P := wordsNat (lowWords p p.used) with hPdef
   set Q := wordsNat (lowWords q q.used) with hQdef
   have h64 : (64#usize : Usize).val = 64 := rfl
   have h128 : (128#usize : Usize).val = 128 := rfl
+  set N := wordsNat (lowWords n n.used) with hNdef
+  set D := wordsNat (lowWords d d.used) with hDdef
+  set DP := wordsNat (lowWords dp dp.used) with hDPdef
+  set DQ := wordsNat (lowWords dq dq.used) with hDQdef
+  set IQ := wordsNat (lowWords iqmp iqmp.used) with hIQdef
   step with len_bits_spec n (by rw [h128]; exact hnu) as ⟨i, hi⟩
+  rw [← hNdef] at hi
   split
-  · simp [error.Error.Insts.CoreConvertFromKeyFormatError.from,
-      WP.spec_ok]
+  · rename_i hsmall
+    simp only [error.Error.Insts.CoreConvertFromKeyFormatError.from, bind_ok, WP.spec_ok]
+    rintro ⟨hN, -⟩
+    have : i.val < 2047 := by
+      have := hsmall; simp only [mid.rsa_priv.MIN_MODULUS_BITS] at this; scalar_tac
+    omega
   rename_i hnbits
+  have hN2047 : 2047 ≤ N.size := by
+    have : ¬ i.val < 2047 := fun h' => hnbits (by simp only [mid.rsa_priv.MIN_MODULUS_BITS]; scalar_tac)
+    omega
   step with len_bits_spec p (by rw [h64]; exact hpu) as ⟨i1, hi1⟩
   simp only [low.ct.into_public, bind_ok]
   step with len_bits_spec q (by rw [h64]; exact hqu) as ⟨i2, hi2⟩
@@ -1206,15 +2050,19 @@ theorem rsa_private_key_new_spec (hrun : Runs) (h : low.entry.Entry.assert_held 
   step with div_ceil_spec i1 8#usize (by decide) as ⟨plen, hplen⟩
   step with is_even_spec p (by rw [h64]; omega) hpc as ⟨b, hb⟩
   step with is_even_spec q (by rw [h64]; omega) hqc as ⟨b1, hb1⟩
-  have herr : ∀ k, (do
+  have herr : ∀ k, ¬ PrivKeyOk N P Q D DP DQ IQ e.val → (do
       let e1 ← error.Error.Insts.CoreConvertFromKeyFormatError.from k
       ok (core.result.Result.Err e1) : Result (core.result.Result mid.rsa_priv.RsaPrivateKey error.Error)) ⦃ r =>
         match r with
         | .Ok key => PrivKeyLoaded p q dp dq iqmp d n e key
-        | .Err _ => True ⦄ := by
-    intro k; simp [error.Error.Insts.CoreConvertFromKeyFormatError.from, WP.spec_ok]
+        | .Err _ => ¬ PrivKeyOk N P Q D DP DQ IQ e.val ⦄ := by
+    intro k hk; simp only [error.Error.Insts.CoreConvertFromKeyFormatError.from, bind_ok, WP.spec_ok]; exact hk
   split
-  · exact herr _
+  · rename_i hbb
+    apply herr
+    rintro ⟨-, -, -, -, -, hPo, hQo, -⟩
+    rw [hb, hb1] at hbb
+    simp_all
   rename_i hbb
   have hPo : P % 2 = 1 := by
     have : b = false := by simp_all
@@ -1223,7 +2071,13 @@ theorem rsa_private_key_new_spec (hrun : Runs) (h : low.entry.Entry.assert_held 
     have : b1 = false := by simp_all
     rw [hb1] at this; simpa using this
   split
-  · exact herr _
+  · rename_i hq2
+    apply herr
+    intro hok
+    have h3 := hok.q_ge
+    have : i2.val < 2 := by scalar_tac
+    have := Nat.size_le.mp (show Q.size ≤ 1 by omega)
+    omega
   rename_i hq2
   have hq2' : 2 ≤ Q.size := by
     rw [← hi2]; have : ¬ i2.val < 2 := fun h' => hq2 (by scalar_tac); omega
@@ -1234,7 +2088,13 @@ theorem rsa_private_key_new_spec (hrun : Runs) (h : low.entry.Entry.assert_held 
   simp only [core.ops.range.RangeInclusive.new, bind_ok, contains_usize]
   split
   swap
-  · exact herr _
+  · rename_i hlen
+    apply herr
+    rintro ⟨-, hP1, hP2, -⟩
+    simp only [decide_eq_true_eq] at hlen
+    apply hlen
+    simp only [hi3, hi4, hplen, hi1]
+    omega
   rename_i hlen
   simp only [decide_eq_true_eq] at hlen
   have hPs1 : 1017 ≤ P.size := by
@@ -1263,13 +2123,33 @@ theorem rsa_private_key_new_spec (hrun : Runs) (h : low.entry.Entry.assert_held 
     as ⟨b8, iqmp1, hi1u, hi1c, hi1v, hb8⟩
   rw [← hPdef, Nat.mod_eq_of_lt hPfit] at hp1v
   rw [← hQdef, Nat.mod_eq_of_lt hQfit] at hq1v
-  step with rsa_public_key_new_spec hrun h n e hnu htight as ⟨r, hr⟩
+  -- The modulus's `k` bytes, which `RsaPublicKey::new` loads.
+  have hNn : wordsNat (lowWords n n.used) < 2 ^ (64 * n.used.val) := by
+    have := wordsNat_lt' (lowWords n n.used); rwa [lowWords_length _ (by rw [h128]; exact hnu)] at this
+  have hNs := Nat.size_le.mpr hNn
+  step with len_bytes_spec n (by rw [h128]; exact hnu) (by omega) as ⟨kb, hkb⟩
+  have hkb1024 : kb.val ≤ 1024 := by rw [hkb, octetLen]; omega
+  step as ⟨nb1, _b, hnb1, hnb1l, _⟩
+  step with to_bytes_fixed_spec n nb1 (by rw [hnb1l, hkb, h128, octetLen]; omega) as ⟨nb2, hnb2l, hnb2v⟩
+  have hNb : beNat nb2.val = wordsNat (lowWords n n.used) := by
+    have hdvd : 256 ^ nb1.length ∣ 2 ^ (64 * n.used.val) := by
+      rw [show (256 : Nat) = 2 ^ 8 by rfl, ← pow_mul]
+      exact Nat.pow_dvd_pow 2 (by rw [hnb1l, hkb, octetLen]; omega)
+    rw [hnb2v, ← Nat.mod_mod_of_dvd _ hdvd, ← wordsNat_take_mod, ← lowWords, hnb1l, hkb]
+    exact Nat.mod_eq_of_lt (lt_256_octetLen _)
+  have hN8192 : N.size ≤ 8192 := by have := hNs; rw [← hNdef] at this; omega
+  step with rsa_public_key_new_spec hrun h nb2 e as ⟨r, hr⟩
   cases r with
   | Err err =>
     simp [core.result.Result.Insts.CoreOpsTry.branch,
       core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WP.spec_ok]
+    intro hok
+    simp only at hr
+    rw [hNb] at hr
+    exact hr (hok.keyOk hN8192)
   | Ok val =>
-  obtain ⟨hvn, hve, hpub, hvnu⟩ := hr
+  obtain ⟨⟨hpub, hvn, -, hvnu⟩, hve, hkok⟩ := hr
+  rw [hNb] at hvn hvnu hkok
   simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, secret_from, secret_deref]
   have hP2 : 2 ≤ P := Nat.lt_size.mp (show 1 < P.size by omega)
   have hQ2 : 2 ≤ Q := Nat.lt_size.mp (show 1 < Q.size by omega)
@@ -1366,7 +2246,7 @@ theorem rsa_private_key_new_spec (hrun : Runs) (h : low.entry.Entry.assert_held 
         _ ≤ 2 ^ (64 * p3.used.val) * P := Nat.le_mul_of_pos_right _ (by omega))
     as ⟨qp, hqpu, hqpv⟩
   rw [hqwidev, hp3v] at hqpv
-  step with equals_spec pq val.n (by rw [hpqu, h128]; omega) (by rw [hvn, h128]; exact hnu) as ⟨b11, hb11⟩
+  step with equals_spec pq n (by rw [hpqu, h128]; omega) (by rw [h128]; exact hnu) as ⟨b11, hb11⟩
   step with less_than_spec iqmp1 p3 (by rw [hi1u, h64]; omega) hk64 as ⟨b12, hb12⟩
   step with posint_mont_mul_spec im qp p3 p0 hP' hk64
     (mont_args_of im qp p3 p0 hk64 (by rw [hp3u]; omega) (by rw [hp3u]; omega) (by rw [hp3v]; exact hPo) hp0
@@ -1375,7 +2255,42 @@ theorem rsa_private_key_new_spec (hrun : Runs) (h : low.entry.Entry.assert_held 
   step with equals_spec pi14 one (by rw [h14u]; exact hk64) (by rw [honeu]; exact hk64) as ⟨b13, hb13⟩
   split
   swap
-  · exact herr _
+  · rename_i hnall
+    apply herr
+    intro hok
+    apply hnall
+    have h3 := hok.q_ge
+    obtain ⟨-, -, -, -, -, -, -, -, -, -, hn', hdpd, hdpe, hdqd, hdqe, hiqp, hinv'⟩ := hok
+    have hDPlt : DP < 2 ^ (64 * pw.val) := by
+      have : D % (P - 1) < P - 1 := Nat.mod_lt _ (by omega)
+      omega
+    have hDQlt : DQ < 2 ^ (64 * qw.val) := by
+      have : D % (Q - 1) < Q - 1 := Nat.mod_lt _ (by omega)
+      omega
+    have hIQlt : IQ < 2 ^ (64 * pw.val) := by omega
+    have hDP1 : wordsNat (lowWords dp1 dp1.used) = DP := by
+      rw [hdp1u, hdp1v]; exact Nat.mod_eq_of_lt hDPlt
+    have hDQ1 : wordsNat (lowWords dq1 dq1.used) = DQ := by
+      rw [hdq1u, hdq1v]; exact Nat.mod_eq_of_lt hDQlt
+    have hIQ1 : wordsNat (lowWords iqmp1 pw) = IQ := by
+      rw [hi1v]; exact Nat.mod_eq_of_lt hIQlt
+    have h9 := hb9
+    simp only [hp1u, hp1v, hDP1, he1v] at h9
+    have h10 := hb10
+    simp only [hq1u, hq1v, hDQ1, he1v] at h10
+    rw [hp3v, hirv, hIQ1] at himv
+    have himv' := mont_pow_one_eq himv
+    have h14 := h14v.2.2
+    have h14lt := h14v.2.1
+    rw [lowWords_length p3 hk64, hp3v, hqpv] at h14
+    rw [hp3v] at h14lt
+    have hone := iqmp_inverse_one (by omega) hPo himv' h14lt h14 hinv'
+    simp only [Bool.and_eq_true, and_assoc]
+    refine ⟨hb4.mpr hPfit, hb5.mpr hQfit, hb6.mpr hDPlt, hb7.mpr hDQlt, hb8.mpr hIQlt,
+      h9.mpr ⟨hdpd.symm, by rw [← hdpd]; exact hdpe⟩, h10.mpr ⟨hdqd.symm, by rw [← hdqd]; exact hdqe⟩, ?_, ?_, ?_⟩
+    · rw [hb11, hpqv]; exact decide_eq_true hn'.symm
+    · rw [hb12, hi1u, hIQ1, hp3v]; exact decide_eq_true hiqp
+    · rw [hb13, h14u, honeu, honev]; exact decide_eq_true hone
   rename_i hall
   simp only [Bool.and_eq_true, and_assoc] at hall
   obtain ⟨-, -, hb6t, hb7t, hb8t, hb9t, hb10t, hb11t, hb12t, hb13t⟩ := hall
@@ -1391,7 +2306,7 @@ theorem rsa_private_key_new_spec (hrun : Runs) (h : low.entry.Entry.assert_held 
   simp only [hp1u, hp1v, hDP1, he1v] at h9a h9b
   obtain ⟨h10a, h10b⟩ := hb10.mp hb10t
   simp only [hq1u, hq1v, hDQ1, he1v] at h10a h10b
-  rw [hb11, decide_eq_true_eq, hpqv, hvn] at hb11t
+  rw [hb11, decide_eq_true_eq, hpqv] at hb11t
   rw [hb12, decide_eq_true_eq, hi1u, hIQ1, hp3v] at hb12t
   rw [hb13, decide_eq_true_eq, h14u, honeu, honev] at hb13t
   rw [hp3v, hirv, hIQ1] at himv
@@ -1399,14 +2314,19 @@ theorem rsa_private_key_new_spec (hrun : Runs) (h : low.entry.Entry.assert_held 
   have h14 := h14v.2.2
   rw [lowWords_length p3 hk64, hb13t, hp3v, hqpv] at h14
   have hinv := iqmp_inverse (by omega) hPo himv' h14
-  unfold low.posint.PosInt.as_words mid.rsa_pub.RsaPublicKey.montifier_words low.posint.PosInt.as_words_with_len_of
-  have hvnk : val.n.used.val ≤ 128 := by rw [hvn]; exact hnu
-  step as ⟨s, hs, hsl⟩
-  step as ⟨s1, hs1, hs1l⟩
+  have hDs : D.size ≤ 8192 := by
+    have := Nat.size_le.mpr (lt_of_lt_of_le (wordsNat_lt' (lowWords d d.used))
+      (Nat.pow_le_pow_right (by norm_num) (show 64 * (lowWords d d.used).length ≤ 8192 by
+        rw [lowWords_length d (by rw [h128]; exact hdu)]; omega)))
+    exact this
+  have hvnk : val.wU.val ≤ 128 := hpub.2.1
+  step with n_words_spec val hvnk as ⟨s, hsv⟩
+  step with montifier_words_spec val hvnk as ⟨s1, hs1v⟩
+  unfold low.posint.PosInt.as_words
   step as ⟨s2, hs2, hs2l⟩
   step as ⟨s3, hs3, hs3l⟩
-  have hsv : s.val = lowWords val.n val.n.used := by simp [lowWords, hs]
-  have hs1v : s1.val = lowWords val.montifier val.n.used := by simp [lowWords, hs1]
+  have hsl : s.length = val.nInt.used.val := by
+    rw [Slice.length, hsv, lowWords_length _ hvnk]
   have hs2v : s2.val = lowWords p3 p3.used := by simp [lowWords, hs2]
   have hs3v : s3.val = lowWords q3 p3.used := by simp [lowWords, hs3, hq3u]
   have hnmv : wordsNat s1.val = 2 ^ (128 * s.length) % wordsNat s.val := by
@@ -1419,6 +2339,7 @@ theorem rsa_private_key_new_spec (hrun : Runs) (h : low.entry.Entry.assert_held 
     by rw [hq3v]; exact hq0, by rw [hpmv, hp3v], by rw [hq3v]; exact hqmv, by rw [hdp1u]; omega, by rw [hdq1u]; omega,
     by rw [hIQK, hp3v]; exact hb12t, by rw [himv', hIQK, hp3v], ?_⟩,
     hvn, hve, hp3u, hp3v, hq3v, rfl, hDP1, hDQ1, hIQK,
+    hN2047, hPs1, hPs2, hQs2, hDs, hPo, hQo, hkok.2.2.2.1, hkok.2.2.2.2.1, hkok.2.2.2.2.2,
     hb11t.symm, h9a.symm, by rw [← h9a]; exact h9b, h10a.symm, by rw [← h10a]; exact h10b, hb12t, hinv⟩
   -- pyca/verified-garbage's CRT values, where `IfmaCrt::new` set them up.
   dsimp only [IfmaCrtInv]

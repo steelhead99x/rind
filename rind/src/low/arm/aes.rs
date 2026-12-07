@@ -156,29 +156,29 @@ mod tests {
             1, 15, 16, 17, 95, 96, 112, 127, 128, 129, 200, 223, 224, 300, 368,
         ];
         for (key_len, seed) in [16, 24, 32].into_iter().zip(1..) {
-            let key = bytes(key_len, seed);
-            ct::secret_slice(&key);
+            let mut key = bytes(key_len, seed);
+            ct::secret_slice(&mut key);
             let mut enc = enc_paths(&key);
             let portable = enc.remove(0);
             let mut dec = dec_paths(&key);
             let portable_dec = dec.remove(0);
 
             let block: [u8; 16] = bytes(16, seed).try_into().unwrap();
-            let secret = block;
-            ct::secret_slice(&secret);
-            let want = portable.encrypt_block(&secret);
-            ct::public_slice(&want);
+            let mut secret = block;
+            ct::secret_slice(&mut secret);
+            let mut want = portable.encrypt_block(&secret);
+            ct::public_slice(&mut want);
             for (i, path) in enc.iter().enumerate() {
-                let got = path.encrypt_block(&secret);
-                ct::public_slice(&got);
+                let mut got = path.encrypt_block(&secret);
+                ct::public_slice(&mut got);
                 assert_eq!(got, want, "{key_len}-byte key block, path {i}");
             }
             // Each decryption path inverts it.
             for (i, path) in dec.iter().chain([&portable_dec]).enumerate() {
                 let mut got = want;
-                ct::secret_slice(&got);
+                ct::secret_slice(&mut got);
                 path.decrypt_block(&mut got);
-                ct::public_slice(&got);
+                ct::public_slice(&mut got);
                 assert_eq!(got, block, "{key_len}-byte key, decryption {i}");
             }
 
@@ -186,15 +186,15 @@ mod tests {
             for counter in [0, 1, u32::MAX - 3, u32::MAX] {
                 for len in lens {
                     let mut want = bytes(len, counter);
-                    ct::secret_slice(&want);
+                    ct::secret_slice(&mut want);
                     let mut got = vec![0; len];
                     aes_ctr::apply(&portable, &nonce, counter, &mut want);
-                    ct::public_slice(&want);
+                    ct::public_slice(&mut want);
                     for (i, path) in enc.iter().enumerate() {
                         got.copy_from_slice(&bytes(len, counter));
-                        ct::secret_slice(&got);
+                        ct::secret_slice(&mut got);
                         aes_ctr::apply(path, &nonce, counter, &mut got);
-                        ct::public_slice(&got);
+                        ct::public_slice(&mut got);
                         assert_eq!(
                             got, want,
                             "{key_len}-byte key, path {i}, counter {counter}, {len} bytes"
@@ -207,21 +207,21 @@ mod tests {
             for blocks in lens.map(|len| len.div_ceil(16)) {
                 let plain: Vec<[u8; 16]> = bytes(16 * blocks, seed).as_chunks().0.to_vec();
                 let mut want = plain.clone();
-                ct::secret_slice(&want);
+                ct::secret_slice(&mut want);
                 aes_cbc::encrypt(&portable, &iv, &mut want);
-                ct::public_slice(&want);
+                ct::public_slice(&mut want);
                 for (i, path) in enc.iter().enumerate() {
                     let mut got = plain.clone();
-                    ct::secret_slice(&got);
+                    ct::secret_slice(&mut got);
                     aes_cbc::encrypt(path, &iv, &mut got);
-                    ct::public_slice(&got);
+                    ct::public_slice(&mut got);
                     assert_eq!(got, want, "{key_len}-byte key, path {i}, {blocks} blocks");
                 }
                 for (i, path) in dec.iter().chain([&portable_dec]).enumerate() {
                     let mut got = want.clone();
-                    ct::secret_slice(&got);
+                    ct::secret_slice(&mut got);
                     aes_cbc::decrypt(path, &iv, &mut got);
-                    ct::public_slice(&got);
+                    ct::public_slice(&mut got);
                     assert_eq!(
                         got, plain,
                         "{key_len}-byte key, decryption {i}, {blocks} blocks"

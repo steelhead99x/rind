@@ -1,8 +1,10 @@
-import RindIsa.AArch64.Sha256Hw
-import VerifiedGarbage.TCB.AArch64.Target
-import Rind.S2nSha256
-import Rind.VgPbkdf2
-import Mathlib.Tactic.IntervalCases
+module
+public import RindIsa.AArch64.Sha256Hw
+public import VerifiedGarbage.TCB.AArch64.Target
+public import Rind.S2nSha256
+public import Rind.VgPbkdf2
+public import Mathlib.Tactic.IntervalCases
+@[expose] public section
 
 open VG VG.AArch64 Rind.AArch64 Rind.AArch64.Sha256Hw rind.spec
 

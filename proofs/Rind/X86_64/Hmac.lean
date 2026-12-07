@@ -1,5 +1,7 @@
-import Rind.X86_64.Sha
-import Rind.X86_64.HmacDispatch
+module
+public import Rind.X86_64.Sha
+public import Rind.X86_64.HmacDispatch
+@[expose] public section
 open Aeneas Aeneas.Std Result rind.spec
 
 /-!
@@ -254,6 +256,14 @@ theorem hmac_key_new_spec (hs : HashSpec inst H B L max Abs CAbs) (key : Slice U
       congr 1
       funext x
       exact xor_pads x
+
+/-- Key setup uses the pad-by-pad constructor when the hash supplies no joint pad states. -/
+theorem hmac_key_fallback_spec (hs : HashSpec inst H B L max Abs CAbs) (key : Slice U8)
+    (hk : key.length ≤ max) (hn : inst.hmac_states key = ok none) :
+    high.hmac.HmacKey.with_key inst key ⦃ k => HmacKeyed Abs H B (bv key.val) k ⦄ := by
+  unfold high.hmac.HmacKey.with_key
+  rw [hn, bind_ok]
+  exact hmac_key_new_spec hs key hk
 
 theorem keyBlock_length (hs : HashSpec inst H B L max Abs CAbs) (key : List Byte) :
     (keyBlock H B key).length = B := by

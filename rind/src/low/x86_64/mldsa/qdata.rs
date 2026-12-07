@@ -1,14 +1,16 @@
 // Copyright (c) The mldsa-native project authors
 // SPDX-License-Identifier: Apache-2.0 OR ISC OR MIT
 
-//! The AVX2 routines' twiddle table, in a file of its own so that
-//! `.cargo/mutants.toml`'s line pins into it move only when it changes.
+//! The AVX2 routines' twiddle table.
 
 use super::Coeffs;
 
 /// mldsa-native's `mld_qdata`: `q` and `q^-1 mod 2^32` in eight lanes each,
 /// the inverse transform's scaling, and the twiddle factors.
-pub(super) const QDATA: Coeffs<624> = Coeffs([
+///
+/// A static rather than a const, so `admin/prove` finds the bytes the
+/// multiply-accumulate proofs read through the pointer to it.
+pub(super) static QDATA: Coeffs<624> = Coeffs([
     8380417,
     8380417,
     8380417,

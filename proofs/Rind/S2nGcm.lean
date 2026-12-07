@@ -1,17 +1,19 @@
+module
 -- Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
 -- SPDX-License-Identifier: Apache-2.0 OR ISC OR MIT-0
 --
 -- A transliteration of s2n-bignum's AES-GCM spec; see LICENSE.
 
-import Rind.GcmSpec
-import Rind.AesSbox
+public import Rind.GcmSpec
+public import Rind.AesSbox
+@[expose] public section
 open Polynomial
 
 /-!
 # s2n-bignum's AES-GCM spec, and Vale's
 
 s2n-bignum's theorems about its aarch64 AES-GCM kernels state SP 800-38D
-through its own definitions, at rind's pin (3f01260f): FIPS 197's AES in
+through its own definitions, at rind's pin (ff331f43): FIPS 197's AES in
 `common/fips197.ml` over `common/aes.ml`'s tables, GHASH's `nist_dot` and
 `nist_ghash` in `common/ghash_nist_defs.ml` over `common/ghash.ml`'s
 reduction, POLYVAL's `polyval_dot`, `h_power`, and `ghash_twist` in

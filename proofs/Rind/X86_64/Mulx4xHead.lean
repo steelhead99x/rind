@@ -1,5 +1,7 @@
-import Rind.X86_64.Mulx4xAsm
-import Rind.X86_64.Mul4xProof
+module
+public import Rind.X86_64.Mulx4xAsm
+public import Rind.X86_64.Mul4xProof
+@[expose] public section
 
 /-! # bn_mulx4x_mont's prologue, stack walk, and setup
 

@@ -27,6 +27,8 @@ use std::time::{Duration, Instant};
 
 #[cfg(not(target_arch = "xtensa"))]
 use common::Size;
+#[cfg(target_os = "linux")]
+use rustix::thread::{CpuSet, sched_getaffinity, sched_setaffinity};
 #[cfg(not(target_arch = "xtensa"))]
 use rustls::client::Resumption;
 #[cfg(not(target_arch = "xtensa"))]
@@ -157,28 +159,21 @@ impl Provider {
     }
 }
 
-/// A key in `rind-rustls/tests/keys`, and the client and server configs for
-/// it, or `None` where the provider cannot sign with it.
+/// The client and server configs for a key, or `None` where the provider
+/// cannot sign with it.
 #[cfg(not(target_arch = "xtensa"))]
 fn configs(
     provider: CryptoProvider,
-    key: &str,
+    key: Key,
     resumption: bool,
 ) -> Option<(Arc<ClientConfig>, Arc<ServerConfig>)> {
-    // `RIND_BENCH_KEYS_DIR`, read at run time, names a copy of
-    // `rind-rustls/tests/keys`, for a binary run on a device where the
-    // build-time checkout path does not exist.
-    let keys = std::env::var("RIND_BENCH_KEYS_DIR")
-        .unwrap_or_else(|_| format!("{}/../rind-rustls/tests/keys", env!("CARGO_MANIFEST_DIR")));
-    let dir = format!("{keys}/{key}");
-    let chain = CertificateDer::pem_file_iter(format!("{dir}/end.fullchain"))
-        .unwrap()
+    let chain = CertificateDer::pem_slice_iter(key.chain)
         .collect::<Result<Vec<_>, _>>()
         .unwrap();
-    let private_key = PrivateKeyDer::from_pem_file(format!("{dir}/end.key")).unwrap();
+    let private_key = PrivateKeyDer::from_pem_slice(key.key).unwrap();
     let mut roots = RootCertStore::empty();
     roots
-        .add(CertificateDer::from_pem_file(format!("{dir}/ca.cert")).unwrap())
+        .add(CertificateDer::from_pem_slice(key.ca).unwrap())
         .unwrap();
 
     let provider = Arc::new(provider);
@@ -196,7 +191,8 @@ fn configs(
     if !resumption {
         client.resumption = Resumption::disabled();
     }
-    Some((client.into(), server.into()))
+    let (client, server) = (Arc::new(client), Arc::new(server));
+    can_handshake(&client, &server).then_some((client, server))
 }
 
 /// Moves every record `from` has queued into `to`.
@@ -211,6 +207,22 @@ fn transfer(from: &mut Connection, to: &mut Connection, buf: &mut Vec<u8>) {
             to.process_new_packets().unwrap();
         }
     }
+}
+
+/// Whether a handshake between the configs gets as far as the server's first
+/// flight, as one fails when the client offers no signature scheme the server's
+/// key signs with: rustls-openssl loads an ML-DSA key through OpenSSL, and so
+/// builds a server config around it, but selects no ML-DSA signature scheme.
+#[cfg(not(target_arch = "xtensa"))]
+fn can_handshake(client: &Arc<ClientConfig>, server: &Arc<ServerConfig>) -> bool {
+    let mut client = Connection::Client(
+        ClientConnection::new(client.clone(), "localhost".try_into().unwrap()).unwrap(),
+    );
+    let mut server = Connection::Server(ServerConnection::new(server.clone()).unwrap());
+    let mut buf = Vec::new();
+    client.write_tls(&mut buf).unwrap();
+    server.read_tls(&mut &buf[..]).unwrap();
+    server.process_new_packets().is_ok()
 }
 
 /// Runs a handshake to completion, including the server's session tickets.
@@ -251,7 +263,7 @@ struct Configs {
 struct Handshake {
     provider: Provider,
     group: (&'static str, NamedGroup),
-    key: &'static str,
+    key: Key,
     /// Whether the row is one of several keys, so named by the key.
     by_key: bool,
 }
@@ -259,7 +271,11 @@ struct Handshake {
 #[cfg(not(target_arch = "xtensa"))]
 impl fmt::Display for Handshake {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let name = if self.by_key { self.key } else { self.group.0 };
+        let name = if self.by_key {
+            self.key.name
+        } else {
+            self.group.0
+        };
         write!(f, "{name}/{}", self.provider)
     }
 }
@@ -273,8 +289,32 @@ const GROUPS: [(&str, NamedGroup); 5] = [
     ("secp521r1", NamedGroup::secp521r1),
 ];
 
+/// A key in `rind-rustls/tests/keys`, embedded so that the binary runs from
+/// any directory and names no checkout path, which would move its layout and
+/// so its instruction counts.
+#[derive(Clone, Copy)]
 #[cfg(not(target_arch = "xtensa"))]
-const KEYS: [&str; 7] = [
+struct Key {
+    name: &'static str,
+    chain: &'static [u8],
+    key: &'static [u8],
+    ca: &'static [u8],
+}
+
+#[cfg(not(target_arch = "xtensa"))]
+macro_rules! keys {
+    ($($name:literal),* $(,)?) => {
+        [$(Key {
+            name: $name,
+            chain: include_bytes!(concat!("../../rind-rustls/tests/keys/", $name, "/end.fullchain")),
+            key: include_bytes!(concat!("../../rind-rustls/tests/keys/", $name, "/end.key")),
+            ca: include_bytes!(concat!("../../rind-rustls/tests/keys/", $name, "/ca.cert")),
+        }),*]
+    };
+}
+
+#[cfg(not(target_arch = "xtensa"))]
+const KEYS: [Key; 10] = keys![
     "ecdsa-p256",
     "ecdsa-p384",
     "ecdsa-p521",
@@ -282,7 +322,16 @@ const KEYS: [&str; 7] = [
     "rsa-2048",
     "rsa-3072",
     "rsa-4096",
+    "ml-dsa-44",
+    "ml-dsa-65",
+    "ml-dsa-87",
 ];
+
+/// The key the rows not named by their key use.
+#[cfg(not(target_arch = "xtensa"))]
+const ECDSA_P256: Key = KEYS[0];
+#[cfg(not(target_arch = "xtensa"))]
+const _: () = assert!(matches!(ECDSA_P256.name.as_bytes(), b"ecdsa-p256"));
 
 #[cfg(not(target_arch = "xtensa"))]
 impl Handshake {
@@ -293,7 +342,7 @@ impl Handshake {
             Provider::all().into_iter().map(move |provider| Self {
                 provider,
                 group,
-                key: "ecdsa-p256",
+                key: ECDSA_P256,
                 by_key: false,
             })
         });
@@ -433,10 +482,19 @@ impl Pool {
                 "this process may use {count} of the host's {cpus} logical CPUs"
             );
         }
+        // On Linux a sample can end before the scheduler separates workers
+        // sharing a CPU. Give each its own CPU from the runner's affinity mask.
+        #[cfg(target_os = "linux")]
+        let mut cpus = {
+            let allowed = sched_getaffinity(None).expect("read the benchmark's CPU affinity");
+            (0..CpuSet::MAX_CPU).filter(move |&cpu| allowed.is_set(cpu))
+        };
         let resumption = kind == HandshakeKind::Resumed;
         let (done_tx, done) = mpsc::channel();
         let (work, threads) = (0..count)
             .map(|_| {
+                #[cfg(target_os = "linux")]
+                let cpu = cpus.next().expect("one allowed CPU per worker");
                 let (work, jobs) = mpsc::channel::<u64>();
                 let done_tx = done_tx.clone();
                 let thread = thread::spawn(move || {
@@ -451,8 +509,15 @@ impl Pool {
                     };
                     let mut pair = None;
                     report(&mut || {
+                        #[cfg(target_os = "linux")]
+                        {
+                            let mut affinity = CpuSet::new();
+                            affinity.set(cpu);
+                            sched_setaffinity(None, &affinity)
+                                .expect("pin handshake worker to its CPU");
+                        }
                         let with = provider.with_group(NamedGroup::X25519).unwrap();
-                        let (client, server) = configs(with, "ecdsa-p256", resumption).unwrap();
+                        let (client, server) = configs(with, ECDSA_P256, resumption).unwrap();
                         handshake(&client, &server);
                         let ok = handshake_kind(&handshake(&client, &server).1) == kind;
                         pair = Some((client, server));
@@ -486,17 +551,23 @@ impl Pool {
         assert!(ok, "{} failed or was not of its kind", self.what);
     }
 
-    /// Runs `iterations` handshakes, spread over the threads, returning the
-    /// wall time they took.
+    /// Runs the same number of handshakes on every worker. Calibration starts
+    /// at one iteration and can stop there for a slow handshake, so even one
+    /// iteration has to exercise the whole pool.
     fn run(&self, iterations: Iterations) -> Duration {
-        let (total, threads) = (iterations.get(), self.work.len() as u64);
+        let requested = iterations.get();
+        let workers = self.work.len() as u64;
+        let per_worker = requested.div_ceil(workers);
         let start = Instant::now();
-        for (work, i) in self.work.iter().zip(0..) {
-            work.send(total / threads + u64::from(i < total % threads))
-                .unwrap();
+        for work in &self.work {
+            work.send(per_worker).unwrap();
         }
         self.wait();
-        start.elapsed()
+        // Swole divides this by the requested count. Adjust for the round-up
+        // so the result is wall time per completed handshake.
+        start
+            .elapsed()
+            .mul_f64(requested as f64 / (per_worker as f64 * workers as f64))
     }
 }
 
@@ -592,7 +663,7 @@ impl Records {
     /// A pair past its handshake.
     fn pair(self) -> Pair {
         let provider = self.provider.with_suite(self.suite.1);
-        let (client, server) = configs(provider, "ecdsa-p256", false).unwrap();
+        let (client, server) = configs(provider, ECDSA_P256, false).unwrap();
         let (client, server) = handshake(&client, &server);
         Pair {
             client,

@@ -150,10 +150,11 @@ const MAX_WORDS: usize = 128;
 const MAX_PRIME_WORDS: usize = 32;
 
 impl RsaIfma {
-    /// For a key of modulus `n` and exponent `e`, where VG's routine takes
-    /// its IFMA path: a 2048-, 3072-, or 4096-bit `n` and `e = 65537`.
-    pub(crate) fn check<const N: usize>(n: &low::PosInt<N>, e: u64) -> Option<Self> {
-        if e != 65537 || !matches!(n.len_bytes(), 256 | 384 | 512) {
+    /// For a key of a `k`-byte modulus and exponent `e`, where VG's routine
+    /// takes its IFMA path: a 2048-, 3072-, or 4096-bit modulus and
+    /// `e = 65537`.
+    pub(crate) fn check(k: usize, e: u64) -> Option<Self> {
+        if e != 65537 || !matches!(k, 256 | 384 | 512) {
             return None;
         }
         // Not `map(Self)`, whose translation Lean cannot check.
@@ -170,6 +171,11 @@ impl RsaIfma {
     /// even, below 3, or of more than 33 bits, and an `x` not below `n`.
     /// Constant time in `x`.
     // Never inlined, holding its `Mcdt` throughout, as `low::mcdt` requires.
+    #[expect(
+        clippy::arithmetic_side_effects,
+        clippy::indexing_slicing,
+        reason = "k <= MAX_WORDS * 8 is asserted first, so w <= MAX_WORDS and 8 * w + 48 words fit in scratch"
+    )]
     #[inline(never)]
     pub(crate) fn public(self, out: &mut [u8], pre: &[u64], e: &[u8], x: &[u8]) -> bool {
         // `vpmadd52luq` and `vpmadd52huq` multiply `x`, which may be secret.
@@ -222,6 +228,10 @@ impl IfmaCrt {
         })
     }
 
+    #[expect(
+        clippy::arithmetic_side_effects,
+        reason = "w is 16, 24, or 32 when 2 * w is taken"
+    )]
     fn try_new(n: &[u64], n_montifier: &[u64], p: &[u64], q: &[u64]) -> Option<Self> {
         let token = HaveAvx512ForRsa::check()?;
         let w = p.len();
@@ -236,6 +246,12 @@ impl IfmaCrt {
     /// `w` words and `n` and `n_montifier` of `2 w`. It runs on any CPU, so
     /// `admin/ctgrind` checks it, as Valgrind hides AVX-512 IFMA from
     /// `try_new`.
+    #[expect(
+        clippy::arithmetic_side_effects,
+        clippy::indexing_slicing,
+        reason = "callers pass p and q of w = 16, 24, or 32 words and n and n_montifier of 2 * w, \
+                  so 6 * w <= pre.len() and every slice fits"
+    )]
     fn precompute(n: &[u64], n_montifier: &[u64], p: &[u64], q: &[u64]) -> Option<Self> {
         let w = p.len();
         let n = low::PosInt::<{ 2 * MAX_PRIME_WORDS }>::from_words(n).ok()?;
@@ -282,6 +298,12 @@ impl IfmaCrt {
     /// `n` and a `qinv` not below `p`, revealing only that, and does nothing
     /// unless [`IfmaCrt::runs`]. Constant time in all but `n`.
     // Never inlined, holding its `Mcdt` throughout, as `low::mcdt` requires.
+    #[expect(
+        clippy::arithmetic_side_effects,
+        clippy::indexing_slicing,
+        reason = "new set w <= MAX_PRIME_WORDS, so 6 * w <= pre.len(), k <= 16 * MAX_PRIME_WORDS bytes, \
+                  and 16 * k + 32 words fit in lines"
+    )]
     #[inline(never)]
     pub(crate) fn crt(&self, out: &mut [u8], x: &[u8], dp: &[u8], dq: &[u8], qinv: &[u8]) -> bool {
         // `vpmadd52luq` and `vpmadd52huq` multiply the secrets.
@@ -356,6 +378,10 @@ impl IfmaCrt {
 struct Line([u64; 8]);
 
 impl Line {
+    #[expect(
+        clippy::arithmetic_side_effects,
+        reason = "lines is in memory, so its 8 * len words fit in usize"
+    )]
     fn words(lines: &mut [Self]) -> &mut [u64] {
         // SAFETY: `Line` is `repr(C)` of 8 `u64`s with no padding, so `lines`
         // is `8 * lines.len()` contiguous initialized words, which this
@@ -365,6 +391,10 @@ impl Line {
 }
 
 /// Writes little-endian `words` to `out`, big-endian, as long as `out`.
+#[expect(
+    clippy::arithmetic_side_effects,
+    reason = "i % 8 < 8, so 8 * (i % 8) is a shift under 64"
+)]
 fn be_bytes(words: &[u64], out: &mut [u8]) {
     for (i, byte) in out.iter_mut().rev().enumerate() {
         *byte = (words.get(i / 8).copied().unwrap_or(0) >> (8 * (i % 8))) as u8;
@@ -391,12 +421,12 @@ mod tests {
                 p[w - 1] |= 1 << 63;
                 p
             };
-            let (p, q) = (prime(), prime());
+            let (mut p, mut q) = (prime(), prime());
             let pi = low::PosInt::<MAX_PRIME_WORDS>::from_words(&p[..w]).unwrap();
             let qi = low::PosInt::<MAX_PRIME_WORDS>::from_words(&q[..w]).unwrap();
             let n: low::PosInt<{ 2 * MAX_PRIME_WORDS }> = low::PosInt::mul(&pi, &qi);
-            low::ct::secret_slice(&p);
-            low::ct::secret_slice(&q);
+            low::ct::secret_slice(&mut p);
+            low::ct::secret_slice(&mut q);
             let montifier = n.pub_montifier();
             let ifma =
                 IfmaCrt::precompute(n.as_words(), montifier.as_words(), &p[..w], &q[..w]).unwrap();
@@ -522,7 +552,7 @@ mod tests {
         x[k - 1] >>= 1;
         let x = be(&x, 8 * k);
         let mut out = vec![0; 8 * k];
-        let ifma = RsaIfma::check(&ni, 65537).expect("AVX-512 IFMA");
+        let ifma = RsaIfma::check(8 * k, 65537).expect("AVX-512 IFMA");
         let e = [1, 0, 1];
         assert!(ct_sde::traced(|| ifma.public(&mut out, &pre, &e, &x)));
     }

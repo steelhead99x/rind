@@ -1,0 +1,89 @@
+#!/usr/bin/env python3
+"""Smoke tests for the dalek proof checks, without running the translator."""
+
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+import unittest
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+class DalekProof(unittest.TestCase):
+    def setUp(self):
+        scratch = ROOT / ".tmp"
+        scratch.mkdir(exist_ok=True)
+        self.work = Path(self.enterContext(TemporaryDirectory(dir=scratch)))
+
+    def closure(self, ref, want_defs="", got_defs=""):
+        for name, defs in (("want", want_defs), ("got", got_defs)):
+            directory = self.work / name
+            directory.mkdir()
+            (directory / "Types.lean").write_text("", encoding="utf-8")
+            root = f"/-- [curve25519_dalek::scalar::root] -/\ndef scalar.root := {ref}\n"
+            (directory / "Funs.lean").write_text(root + defs, encoding="utf-8")
+        return subprocess.run(
+            [sys.executable, "-X", "utf8", ROOT / "admin/dalek-closure", "want", "got",
+             "32bit-tables", "scalar.root"],
+            cwd=self.work, capture_output=True, text=True, encoding="utf-8",
+        )
+
+    def test_definition_shared_with_the_selected_config_is_compared(self):
+        ref = "scalar.shared.«64bit-tables+32bit-tables»"
+        result = self.closure(ref, f"/-- [curve25519_dalek::scalar::shared] -/\ndef {ref} := 0\n")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn(f"{ref} is not the definition", result.stderr)
+
+    def test_selected_config_and_type_member_resolve(self):
+        types = "/-- [curve25519_dalek::scalar::Mode] -/\ninductive scalar.Mode where\n| Serial : scalar.Mode\n"
+        other = "/-- [curve25519_dalek::scalar::other] -/\ndef scalar.other.«64bit-tables» := 0\n"
+        result = self.closure(
+            "(_root_.Curve25519Dalek.scalar.Mode.Serial, core.marker.Copy, scalar.other.«64bit-tables»)",
+            types + other, types,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_unresolved_qualified_reference_fails(self):
+        result = self.closure("Curve25519Dalek.scalar.root.missing")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("references unresolved Curve25519Dalek.scalar.root.missing", result.stderr)
+
+    def test_unresolved_relative_reference_fails(self):
+        result = self.closure("scalar.missing")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("references unresolved scalar.missing", result.stderr)
+
+    def test_unresolved_method_of_dalek_trait_implementation_fails(self):
+        instance = "Shared0Scalar.Insts.CoreOpsArithAddSharedAScalarScalar"
+        body = f"/-- Trait implementation: [curve25519_dalek::scalar::{{impl Add}}] -/\ndef {instance} := 0\n"
+        result = self.closure(f"{instance}.add", body, body)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn(f"references unresolved {instance}.add", result.stderr)
+
+    def test_unreviewed_patch_set_stops_prove_before_translation(self):
+        admin = self.work / "admin"
+        admin.mkdir()
+        shutil.copyfile(ROOT / "admin/prove", admin / "prove")
+        (self.work / "proofs/hol-light").mkdir(parents=True)
+        shutil.copyfile(ROOT / "proofs/hol-light/objects.txt", self.work / "proofs/hol-light/objects.txt")
+        for name in ("upstream", "import-dalek"):
+            script = admin / name
+            script.write_text("#!/usr/bin/env bash\nexit 0\n", encoding="utf-8")
+            script.chmod(0o755)
+        patches = self.work / ".tmp/upstream/curve25519-dalek/curve25519-dalek/lean/translation-patches"
+        patches.mkdir(parents=True)
+        (patches / "unreviewed.patch").write_bytes(b"unreviewed patch\n")
+        result = subprocess.run(
+            ["bash", "admin/prove", "dalek"],
+            cwd=self.work, env={**os.environ, "DALEK_AENEAS": str(self.work / "unused")},
+            capture_output=True, text=True, encoding="utf-8",
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("BAIF's translation patches changed", result.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()

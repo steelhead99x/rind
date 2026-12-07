@@ -1,4 +1,6 @@
-import RindIsa.AArch64
+module
+public import RindIsa.AArch64
+@[expose] public section
 
 open VG VG.AArch64 Rind.AArch64
 
@@ -281,7 +283,8 @@ def step (names : List String) : Rind.AArch64.Instr → Taint → Option Taint
   | .vg (.adrSym d name), a => some (a.set d (names.contains name))
   | .vg (.umov .x d _ _), a => some (a.set d false)
   | .vg (.stp _ _ n _), a => if a.pub n then some a else none
-  | .ld1 _ _ _ n _, a | .st1 _ _ _ n _, a | .ld4r _ n _, a => if a.pub n then some a else none
+  | .eor8 .., a | .ext8 .., a => some a
+  | .ld1D _ n _, a | .ld1 _ _ _ n _, a | .st1 _ _ _ n _, a | .ld4r _ n _, a => if a.pub n then some a else none
   | .cmpImm n _, a => some { a with flags := a.pub n }
   | .subsImm d n _, a | .addsImm d n _, a => some { a.set d (a.pub n) with flags := a.pub n }
   | .andImm d n _ _, a => some (a.set d (a.pub n))
@@ -478,6 +481,19 @@ theorem step_sound {names : List String} {a a' : Taint} {i : Rind.AArch64.Instr}
     simp only [Rind.AArch64.exec, Option.map_eq_some_iff] at h₁ h₂
     obtain ⟨g₁, hg₁, rfl⟩ := h₁; obtain ⟨g₂, hg₂, rfl⟩ := h₂
     exact vg_sound h hA hg₁ hg₂
+  case eor8 | ext8 =>
+    simp only [step, Option.some.injEq] at h; subst h
+    simp only [Rind.AArch64.exec, Option.some.injEq] at h₁ h₂; subst h₁ h₂
+    exact ⟨rfl, hA.same (same_setV ..) (same_setV ..)⟩
+  case ld1D t n post =>
+    simp only [step] at h
+    obtain ⟨hn, rfl⟩ := ite_some h
+    simp only [Rind.AArch64.exec, Option.map_eq_some_iff] at h₁ h₂
+    obtain ⟨_, _, rfl⟩ := h₁; obtain ⟨_, _, rfl⟩ := h₂
+    refine ⟨by simp only [Rind.AArch64.addrs, hA.gpr hn], ?_⟩
+    cases post
+    · exact hA.same (same_setV ..) (same_setV ..)
+    · exact (hA.same (same_setV ..) (same_setV ..)).write_pub hn (by rw [hA.gpr hn])
   case ld1 cnt ar t n post =>
     simp only [step] at h
     obtain ⟨hn, rfl⟩ := ite_some h

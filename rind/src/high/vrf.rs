@@ -22,13 +22,23 @@ use core::fmt;
 
 use super::ed25519::has_small_order;
 use super::hash::Sha256;
-use super::hmac_drbg::HmacDrbg;
+use super::hmac_drbg;
 use crate::error::{Error, KeyFormatError};
 use crate::low::{self, Entry, ct};
 use crate::mid::edwards25519;
 use crate::mid::p256;
 use crate::mid::rng::{RandomSource, SystemRandom};
 use crate::mid::sha2::{Sha256Context, Sha512Context};
+
+/// The hash with context `$ctx` of each part in order. A macro rather than a
+/// function over `&[&[u8]]`, whose nested borrows Aeneas cannot translate.
+macro_rules! hash {
+    ($ctx:ident, $($part:expr),+ $(,)?) => {{
+        let mut ctx = $ctx::new();
+        $(ctx.update($part);)+
+        ctx.finish()
+    }};
+}
 
 /// An ECVRF ciphersuite.
 pub struct Algorithm {
@@ -121,7 +131,7 @@ impl KeyPair {
         let mut bytes = [0u8; 32];
         loop {
             SystemRandom.fill(&mut bytes)?;
-            ct::secret_slice(&bytes);
+            ct::secret_slice(&mut bytes);
             // Only P-256 refuses any: a scalar not from 1 to n - 1, a chance
             // of about 2^-32.
             if let Ok(key) = Self::load(algorithm, &bytes) {
@@ -146,22 +156,27 @@ impl KeyPair {
         match algorithm.id {
             AlgorithmId::Edwards25519Sha512Tai => {
                 // RFC 8032 5.1.5: the clamped low half of the seed's hash.
-                let h = sha512(&[bytes]);
+                let h = hash!(Sha512Context, bytes);
                 let mut wide = [0u8; 64];
                 wide[..32].copy_from_slice(&h[..32]);
                 wide[0] &= 248;
                 wide[31] &= 127;
                 wide[31] |= 64;
                 let x = edwards25519::Scalar::from_uniform_bytes(&wide);
-                let point = ct::into_public(edwards25519::Point::mul_base(&x));
+                let public = ct::into_public(edwards25519::Point::mul_base(&x).to_bytes());
+                // Verification feeds the point to variable-time sums, so decode it
+                // from the public encoding rather than keep the product's
+                // secret-derived projective coordinates.
+                let point =
+                    edwards25519::Point::from_bytes(&public).ok_or(KeyFormatError::NotOnCurve)?;
                 Ok(Self {
                     secret: Secret::Edwards25519 {
                         seed: *bytes,
                         x,
-                        prefix: h[32..].try_into().unwrap(),
+                        prefix: *h.last_chunk().expect("SHA-512's output is 64 bytes"),
                     },
                     public: PublicKey(Public::Edwards25519 {
-                        bytes: point.to_bytes(),
+                        bytes: public,
                         point,
                     }),
                 })
@@ -184,6 +199,7 @@ impl KeyPair {
     pub fn to_seed(&self) -> Seed {
         // P-256's secret scalar is converted from limbs to bytes.
         let _entry = Entry::new_secret();
+        Entry::assert_secret_held();
         Seed(match &self.secret {
             Secret::Edwards25519 { seed, .. } => *seed,
             Secret::P256 { x } => x.as_bytes(),
@@ -229,10 +245,15 @@ impl KeyPair {
                 let gamma_point = h.mul(x);
                 let gamma = gamma_point.to_bytes();
                 // RFC 9381 5.4.2.2's nonce, keyed by the seed's hash.
-                let k = edwards25519::Scalar::from_uniform_bytes(&sha512(&[prefix, &h_string]));
+                let k = edwards25519::Scalar::from_uniform_bytes(&hash!(
+                    Sha512Context,
+                    prefix,
+                    &h_string
+                ));
                 let u = edwards25519::Point::mul_base(&k).to_bytes();
                 let v = h.mul(&k).to_bytes();
-                let c = sha512(&[
+                let c = hash!(
+                    Sha512Context,
                     &[EDWARDS25519_SUITE, CHALLENGE],
                     bytes,
                     &h_string,
@@ -240,7 +261,7 @@ impl KeyPair {
                     &u,
                     &v,
                     &[0],
-                ]);
+                );
                 let c = &c[..CHALLENGE_LEN];
                 let s = edwards25519_challenge(c).mul_add(x, &k);
                 proof.bytes[..32].copy_from_slice(&gamma);
@@ -255,7 +276,8 @@ impl KeyPair {
                 let k = p256_nonce(x, &h_string);
                 let u = p256::Point::mul_base(&k).to_compressed();
                 let v = h.mul(&k).to_compressed();
-                let c = sha256(&[
+                let c = hash!(
+                    Sha256Context,
                     &[P256_SUITE, CHALLENGE],
                     bytes,
                     &h_string,
@@ -263,9 +285,11 @@ impl KeyPair {
                     &u,
                     &v,
                     &[0],
-                ]);
+                );
                 let c = &c[..CHALLENGE_LEN];
-                let s = p256::Scalar::from_bytes_reduced(c).unwrap().mul_add(x, &k);
+                let s = p256::Scalar::from_bytes_reduced(c)
+                    .expect("a 16-byte challenge is shorter than a scalar")
+                    .mul_add(x, &k);
                 proof.bytes[..33].copy_from_slice(&gamma);
                 proof.bytes[33..49].copy_from_slice(c);
                 proof.bytes[49..81].copy_from_slice(&s.as_bytes());
@@ -381,42 +405,39 @@ impl PublicKey {
         let _entry = Entry::new_public();
         match &self.0 {
             Public::Edwards25519 { bytes, point } => {
-                let proof: &[u8; EDWARDS25519_PROOF_LEN] =
-                    proof.try_into().map_err(|_| Error::BadSignature)?;
-                let gamma = edwards25519::Point::from_bytes(proof[..32].try_into().unwrap())
-                    .ok_or(Error::BadSignature)?;
-                let c_bytes = &proof[32..48];
-                let s = edwards25519::Scalar::from_canonical_bytes(proof[48..].try_into().unwrap())
+                let (gamma_string, c_bytes, s_bytes) =
+                    split_proof(proof).ok_or(Error::BadSignature)?;
+                let gamma =
+                    edwards25519::Point::from_bytes(gamma_string).ok_or(Error::BadSignature)?;
+                let s = edwards25519::Scalar::from_canonical_bytes(s_bytes)
                     .ok_or(Error::BadSignature)?;
                 let (h, h_string) =
                     edwards25519_encode_to_curve(bytes, alpha).ok_or(Error::BadSignature)?;
                 let c = edwards25519_challenge(c_bytes);
                 // U = s * B - c * Y, and V = s * H - c * Gamma.
-                let u = edwards25519::Point::mul_base(&s).add(&point.neg().mul(&c));
-                let v = h.mul(&s).add(&gamma.neg().mul(&c));
-                let want = sha512(&[
+                let u = point.neg().public_mul_base_add(&s, &c);
+                let v = edwards25519::Point::public_mul_sum([(&h, &s), (&gamma.neg(), &c)]);
+                let want = hash!(
+                    Sha512Context,
                     &[EDWARDS25519_SUITE, CHALLENGE],
                     bytes,
                     &h_string,
-                    &proof[..32],
+                    gamma_string,
                     &u.to_bytes(),
                     &v.to_bytes(),
                     &[0],
-                ]);
+                );
                 match want[..CHALLENGE_LEN] == *c_bytes {
                     true => Ok(edwards25519_proof_to_hash(&gamma)),
                     false => Err(Error::BadSignature),
                 }
             }
             Public::P256 { bytes, point } => {
-                let proof: &[u8; P256_PROOF_LEN] =
-                    proof.try_into().map_err(|_| Error::BadSignature)?;
-                let gamma_string = &proof[..33];
+                let (gamma_string, c_bytes, s_bytes) =
+                    split_proof(proof).ok_or(Error::BadSignature)?;
                 let gamma =
                     p256::Point::from_compressed(gamma_string).ok_or(Error::BadSignature)?;
-                let c_bytes = &proof[33..49];
-                let s = p256::Scalar::from_bytes_below_n(proof[49..].try_into().unwrap())
-                    .ok_or(Error::BadSignature)?;
+                let s = p256::Scalar::from_bytes_below_n(s_bytes).ok_or(Error::BadSignature)?;
                 let (h, h_string) =
                     p256_encode_to_curve(bytes, alpha).ok_or(Error::BadSignature)?;
                 let minus_c = p256::Scalar::from_bytes_reduced(c_bytes)?.neg();
@@ -428,7 +449,8 @@ impl PublicKey {
                     .ok_or(Error::BadSignature)?;
                 let v = p256::Point::public_mul_sum([(&h, &s), (&gamma, &minus_c)])
                     .ok_or(Error::BadSignature)?;
-                let want = sha256(&[
+                let want = hash!(
+                    Sha256Context,
                     &[P256_SUITE, CHALLENGE],
                     bytes,
                     &h_string,
@@ -436,9 +458,9 @@ impl PublicKey {
                     &u.to_compressed(),
                     &v.to_compressed(),
                     &[0],
-                ]);
+                );
                 match want[..CHALLENGE_LEN] == *c_bytes {
-                    true => Ok(p256_proof_to_hash(gamma_string.try_into().unwrap())),
+                    true => Ok(p256_proof_to_hash(gamma_string)),
                     false => Err(Error::BadSignature),
                 }
             }
@@ -473,6 +495,10 @@ impl Proof {
 }
 
 impl AsRef<[u8]> for Proof {
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "len is a suite's proof length, at most P256_PROOF_LEN = MAX_LEN"
+    )]
     fn as_ref(&self) -> &[u8] {
         &self.bytes[..self.len]
     }
@@ -497,6 +523,10 @@ impl Output {
 }
 
 impl AsRef<[u8]> for Output {
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "len is a suite's hash length, at most SHA-512's = MAX_LEN"
+    )]
     fn as_ref(&self) -> &[u8] {
         &self.bytes[..self.len]
     }
@@ -523,6 +553,16 @@ const CHALLENGE_LEN: usize = 16;
 const EDWARDS25519_PROOF_LEN: usize = 32 + CHALLENGE_LEN + 32;
 const P256_PROOF_LEN: usize = p256::Point::COMPRESSED_BYTES + CHALLENGE_LEN + 32;
 
+type ProofParts<'a, const POINT_LEN: usize> =
+    (&'a [u8; POINT_LEN], &'a [u8; CHALLENGE_LEN], &'a [u8; 32]);
+
+/// RFC 9381 5.4.4's `Gamma || c || s` framing, before point and scalar decoding.
+fn split_proof<const POINT_LEN: usize>(proof: &[u8]) -> Option<ProofParts<'_, POINT_LEN>> {
+    let (gamma, rest) = proof.split_first_chunk()?;
+    let (challenge, response) = rest.split_first_chunk()?;
+    Some((gamma, challenge, response.try_into().ok()?))
+}
+
 /// RFC 9381 5.4.1.1's try-and-increment, salted with the public key: `H`,
 /// with its encoding, or `None` if no counter gives a point.
 ///
@@ -535,13 +575,14 @@ fn edwards25519_encode_to_curve(
     alpha: &[u8],
 ) -> Option<(edwards25519::Point, [u8; 32])> {
     (0..=u8::MAX).find_map(|ctr| {
-        let hash = sha512(&[
+        let hash = hash!(
+            Sha512Context,
             &[EDWARDS25519_SUITE, ENCODE_TO_CURVE],
             public_key,
             alpha,
             &[ctr, 0],
-        ]);
-        let h = edwards25519::Point::from_bytes(hash[..32].try_into().unwrap())?;
+        );
+        let h = edwards25519::Point::from_bytes(hash.first_chunk()?)?;
         let h = h.mul_by_cofactor();
         let encoding = h.to_bytes();
         // A candidate of small order clears to the identity, which the loop
@@ -561,17 +602,17 @@ const EDWARDS25519_IDENTITY: [u8; 32] = {
 fn edwards25519_challenge(c: &[u8]) -> edwards25519::Scalar {
     let mut bytes = [0u8; 32];
     bytes[..CHALLENGE_LEN].copy_from_slice(c);
-    // Below 2^128, so below `L`.
-    edwards25519::Scalar::from_canonical_bytes(&bytes).unwrap()
+    edwards25519::Scalar::from_canonical_bytes(&bytes).expect("below 2^128, so below L")
 }
 
 /// RFC 9381 5.2's output, from `Gamma`.
 fn edwards25519_proof_to_hash(gamma: &edwards25519::Point) -> Output {
-    let hash = sha512(&[
+    let hash = hash!(
+        Sha512Context,
         &[EDWARDS25519_SUITE, PROOF_TO_HASH],
         &gamma.mul_by_cofactor().to_bytes(),
         &[0],
-    ]);
+    );
     Output {
         bytes: hash,
         len: hash.len(),
@@ -585,7 +626,13 @@ fn p256_encode_to_curve(
     alpha: &[u8],
 ) -> Option<(p256::Point, [u8; p256::Point::COMPRESSED_BYTES])> {
     (0..=u8::MAX).find_map(|ctr| {
-        let hash = sha256(&[&[P256_SUITE, ENCODE_TO_CURVE], public_key, alpha, &[ctr, 0]]);
+        let hash = hash!(
+            Sha256Context,
+            &[P256_SUITE, ENCODE_TO_CURVE],
+            public_key,
+            alpha,
+            &[ctr, 0]
+        );
         let mut encoding = [0x02; p256::Point::COMPRESSED_BYTES];
         encoding[1..].copy_from_slice(&hash);
         // The cofactor is 1, and no compressed point is at infinity.
@@ -608,15 +655,14 @@ fn p256_encode_to_curve(
 fn p256_nonce(x: &p256::Scalar, h_string: &[u8]) -> p256::Scalar {
     // `bits2octets(H(m))`: qlen and hlen are both 256 bits, so the hash is
     // only reduced.
-    let h1 = p256::Scalar::from_bytes_reduced(&sha256(&[h_string]))
-        .unwrap()
+    let h1 = p256::Scalar::from_bytes_reduced(&hash!(Sha256Context, h_string))
+        .expect("a 32-byte hash is a scalar's length")
         .as_bytes();
-    let mut drbg = HmacDrbg::<Sha256>::new(&x.as_bytes(), &h1, &[]);
+    let mut drbg = hmac_drbg::State::<Sha256>::instantiate(&x.as_bytes(), &h1, &[]);
     let mut candidate = [0u8; p256::Scalar::BYTES];
     loop {
-        // Each draw regenerates as RFC 6979 3.2 h.3 does; HMAC-DRBG cannot
-        // fail.
-        drbg.fill(&mut candidate).unwrap();
+        // Each draw regenerates as RFC 6979 3.2 h.3 does.
+        drbg.generate(&mut candidate, &[]);
         if let Ok(k) = p256::Scalar::from_bytes_checked(&candidate) {
             return k;
         }
@@ -625,29 +671,13 @@ fn p256_nonce(x: &p256::Scalar, h_string: &[u8]) -> p256::Scalar {
 
 /// RFC 9381 5.2's output, from `Gamma`'s encoding: the cofactor is 1.
 fn p256_proof_to_hash(gamma: &[u8; p256::Point::COMPRESSED_BYTES]) -> Output {
-    let hash = sha256(&[&[P256_SUITE, PROOF_TO_HASH], gamma, &[0]]);
+    let hash = hash!(Sha256Context, &[P256_SUITE, PROOF_TO_HASH], gamma, &[0]);
     let mut bytes = [0u8; Output::MAX_LEN];
-    bytes[..hash.len()].copy_from_slice(&hash);
+    bytes[..Sha256Context::OUTPUT_SZ].copy_from_slice(&hash);
     Output {
         bytes,
         len: hash.len(),
     }
-}
-
-fn sha512(parts: &[&[u8]]) -> [u8; Sha512Context::OUTPUT_SZ] {
-    let mut ctx = Sha512Context::new();
-    for part in parts {
-        ctx.update(part);
-    }
-    ctx.finish()
-}
-
-fn sha256(parts: &[&[u8]]) -> [u8; Sha256Context::OUTPUT_SZ] {
-    let mut ctx = Sha256Context::new();
-    for part in parts {
-        ctx.update(part);
-    }
-    ctx.finish()
 }
 
 #[cfg(test)]
@@ -882,20 +912,28 @@ mod tests {
         let (proof, _) = key.prove(&alpha).unwrap();
         let (_, h_string) = edwards25519_encode_to_curve(&public, &alpha).unwrap();
 
-        let hashed = sha512(&[&seed]);
+        let hashed = hash!(Sha512Context, &seed);
         let mut wide = [0u8; 64];
         wide[..32].copy_from_slice(&hashed[..32]);
         wide[0] &= 248;
         wide[31] &= 127;
         wide[31] |= 64;
         let x = edwards25519::Scalar::from_uniform_bytes(&wide);
-        let k = edwards25519::Scalar::from_uniform_bytes(&sha512(&[&hashed[32..], &h_string]));
+        let k = edwards25519::Scalar::from_uniform_bytes(&hash!(
+            Sha512Context,
+            &hashed[32..],
+            &h_string
+        ));
 
         let sig = crate::mid::ed25519::SigningKey::from_seed(&seed).sign(&h_string);
         assert_eq!(sig[..32], edwards25519::Point::mul_base(&k).to_bytes());
 
-        let c_sig =
-            edwards25519::Scalar::from_uniform_bytes(&sha512(&[&sig[..32], &public, &h_string]));
+        let c_sig = edwards25519::Scalar::from_uniform_bytes(&hash!(
+            Sha512Context,
+            &sig[..32],
+            &public,
+            &h_string
+        ));
         let c_vrf = edwards25519_challenge(&proof.as_ref()[32..48]);
         let s_vrf =
             edwards25519::Scalar::from_canonical_bytes(proof.as_ref()[48..].try_into().unwrap())
@@ -923,8 +961,8 @@ mod tests {
     #[test]
     fn stays_secret() {
         for v in &VECTORS {
-            let secret = h(v.secret_key);
-            ct::secret_slice(&secret);
+            let mut secret = h(v.secret_key);
+            ct::secret_slice(&mut secret);
             let key = KeyPair::from_seed(v.algorithm, &secret).unwrap();
             let (proof, output) = key.prove(&h(v.alpha)).unwrap();
             assert_eq!(proof.as_ref(), h(v.proof));

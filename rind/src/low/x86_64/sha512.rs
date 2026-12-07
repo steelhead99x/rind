@@ -176,10 +176,10 @@ mod tests {
     // CPUs without AVX2 pick, on any CPU.
     #[test]
     fn paths_match_nohw() {
-        let blocks: Vec<u8> = (0..5 * 128u32)
+        let mut blocks: Vec<u8> = (0..5 * 128u32)
             .map(|i| (i.wrapping_mul(0x9e3779b9) >> 24) as u8)
             .collect();
-        ct::secret_slice(&blocks);
+        ct::secret_slice(&mut blocks);
         for n in 1..=5 {
             let blocks = &blocks[..n * 128];
             let mut want = [

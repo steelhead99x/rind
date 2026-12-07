@@ -165,6 +165,22 @@ if __name__ == "__main__":
         )
         parse_file(input, d)
 
+    with (
+        open("../../thirdparty/s2n-bignum/x86/generic/word_recip.S") as input,
+        generated("../../rind/src/low/x86_64/word_recip.rs") as output,
+    ):
+        d = RustDriver(output, Architecture_amd64)
+        d.emit_rust_function(
+            "word_recip",
+            parameter_map=[
+                ("inout", "a => _"),
+            ],
+            return_map=("out", "ret"),
+            return_value=("u64", "ret", "ret"),
+            rust_decl="fn word_recip(a: u64) -> u64",
+        )
+        parse_file(input, d)
+
     extras = {
         "bignum_ksqr_32_64": dict(
             hoist=["proc", "Lbignum_ksqr_32_64_local_bignum_sqr_16_32", "ret"]
@@ -476,6 +492,21 @@ if __name__ == "__main__":
             ],
             return_value=("u64", "ret", "ret as usize"),
             rust_decl="fn bignum_digitsize(z: &[u64]) -> usize",
+        )
+        parse_file(input, d)
+
+    with (
+        open("../../thirdparty/s2n-bignum/arm/generic/word_recip.S") as input,
+        generated("../../rind/src/low/aarch64/word_recip.rs") as output,
+    ):
+        d = RustDriver(output, Architecture_aarch64)
+        d.emit_rust_function(
+            "word_recip",
+            parameter_map=[
+                ("inout", "a => ret"),
+            ],
+            return_value=("u64", "ret", "ret"),
+            rust_decl="fn word_recip(a: u64) -> u64",
         )
         parse_file(input, d)
 

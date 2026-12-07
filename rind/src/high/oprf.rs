@@ -6,8 +6,9 @@
 //! Each suite's group is a [`Group`] over `mid`'s arithmetic, and each step
 //! is RFC 9497's, written once over it. Everything holding the client's
 //! input, its blind, or the server's key runs in constant time. Decoding
-//! elements and verifying a DLEQ proof handle public data only, and the
-//! NIST curves' verification runs their variable-time multiplications.
+//! elements and verifying a DLEQ proof handle public data only, and every
+//! suite's verification, and the proof's composite `M`, run variable-time
+//! sums over that public data.
 //!
 //! The POPRF mode is left out until its first consumer, the public-metadata
 //! Privacy Pass token (draft-ietf-privacypass-public-metadata-issuance), is
@@ -46,7 +47,7 @@ impl Eq for Suite {}
 
 impl fmt::Debug for Suite {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        with_group!(self, G => f.write_str(core::str::from_utf8(G::NAME).unwrap()))
+        with_group!(self, G => write!(f, "{}", G::NAME.escape_ascii()))
     }
 }
 
@@ -141,6 +142,12 @@ pub(super) trait Group: Sized + 'static {
 
     /// `SerializeElement`, into `Ne` bytes, in constant time.
     fn element_to_bytes(element: &Self::Element, out: &mut [u8]);
+
+    /// A representative determined by the public encoding for variable-time MSM.
+    fn public_representative(
+        element: Self::Element,
+        encoded: &[u8],
+    ) -> Result<Self::Element, Error>;
 
     /// `scalar * element`, in constant time, for a nonzero scalar.
     fn mul(element: &Self::Element, scalar: &Self::Scalar) -> Self::Element;
@@ -237,6 +244,22 @@ impl Group for Ristretto255 {
         out.copy_from_slice(&element.to_bytes());
     }
 
+    fn public_representative(_: Self::Element, encoded: &[u8]) -> Result<Self::Element, Error> {
+        // The quotient encoding does not reveal the scalar product's projective
+        // coordinates. This is `decode::<Self>` spelled out: Aeneas cannot
+        // translate an impl's method that passes the impl back to a generic.
+        let Ok(bytes): Result<&[u8; 32], _> = encoded.try_into() else {
+            return Err(KeyFormatError::WrongLength.into());
+        };
+        match *bytes == [0; 32] {
+            true => Err(KeyFormatError::SmallOrder.into()),
+            false => match ristretto255::Element::from_bytes(bytes) {
+                Some(element) => Ok(element),
+                None => Err(KeyFormatError::NotOnCurve.into()),
+            },
+        }
+    }
+
     fn mul(element: &Self::Element, scalar: &Self::Scalar) -> Self::Element {
         element.mul(scalar)
     }
@@ -252,18 +275,14 @@ impl Group for Ristretto255 {
         element: &Self::Element,
         p: &Self::Scalar,
     ) -> Option<Self::Element> {
-        not_identity(ristretto255::Element::mul_base(g).add(&element.mul(p)))
+        not_identity(element.public_mul_base_add(g, p))
     }
 
     /// `None` at the identity, or for no terms, as the NIST curves'.
     fn public_mul_sum<'a>(
         terms: impl IntoIterator<Item = (&'a Self::Element, &'a Self::Scalar)>,
     ) -> Option<Self::Element> {
-        terms
-            .into_iter()
-            .map(|(element, scalar)| element.mul(scalar))
-            .reduce(|sum, product| sum.add(&product))
-            .and_then(not_identity)
+        not_identity(ristretto255::Element::public_mul_sum(terms))
     }
 }
 
@@ -308,7 +327,7 @@ macro_rules! nist_group {
             /// The point at infinity, which no input is known to reach, is
             /// refused as a small-order point.
             fn hash_to_group(input: &[u8], dst: &[u8]) -> Result<Self::Element, Error> {
-                $hash_to_curve(input, dst).map(Into::into)
+                Ok($hash_to_curve(input, dst)?.into())
             }
 
             fn hash_to_scalar(msg: &[&[u8]], dst: &[u8]) -> Result<Self::Scalar, Error> {
@@ -350,6 +369,14 @@ macro_rules! nist_group {
 
             fn element_to_bytes(element: &Self::Element, out: &mut [u8]) {
                 out.copy_from_slice(&element.to_compressed());
+            }
+
+            fn public_representative(
+                element: Self::Element,
+                _: &[u8],
+            ) -> Result<Self::Element, Error> {
+                // The compressed SEC1 encoding determines both normalized affine coordinates.
+                Ok(ct::into_public(element))
             }
 
             fn mul(element: &Self::Element, scalar: &Self::Scalar) -> Self::Element {
@@ -501,6 +528,17 @@ impl<const N: usize> Bytes<N> {
     pub(super) fn as_mut(&mut self) -> &mut [u8] {
         &mut self.bytes[..self.len]
     }
+
+    /// Appends `part`, which the caller keeps within `N` bytes in all.
+    #[expect(
+        clippy::arithmetic_side_effects,
+        reason = "the caller keeps the parts within N bytes, so len + part.len() <= N"
+    )]
+    fn push(&mut self, part: &[u8]) {
+        let end = self.len + part.len();
+        self.bytes[self.len..end].copy_from_slice(part);
+        self.len = end;
+    }
 }
 
 impl<const N: usize> AsRef<[u8]> for Bytes<N> {
@@ -547,6 +585,15 @@ fn len_prefix(x: &[u8]) -> [u8; 2] {
     (x.len() as u16).to_be_bytes()
 }
 
+/// The concatenation of `parts`, at most `N` bytes.
+pub(super) fn concat<const N: usize>(parts: &[&[u8]]) -> Bytes<N> {
+    let mut out = Bytes::zeroed(0);
+    for part in parts {
+        out.push(part);
+    }
+    out
+}
+
 /// The error for the identity where RFC 9497 forbids it, which no input or
 /// batch is known to reach: as the NIST curves' `hash_to_curve` refuses it.
 const IDENTITY_ERROR: KeyFormatError = KeyFormatError::SmallOrder;
@@ -556,13 +603,15 @@ struct Dst(Bytes<48>);
 
 impl Dst {
     /// `prefix || "OPRFV1-" || I2OSP(mode, 1) || "-" || identifier`.
+    ///
+    /// At most 41 bytes: prefixes are at most 13 and identifiers 19.
     fn new<G: Group>(prefix: &[u8], mode: Mode) -> Self {
-        let parts: [&[u8]; 5] = [prefix, b"OPRFV1-", &[mode as u8], b"-", G::NAME];
         let mut dst = Bytes::zeroed(0);
-        for part in parts {
-            dst.bytes[dst.len..dst.len + part.len()].copy_from_slice(part);
-            dst.len += part.len();
-        }
+        dst.push(prefix);
+        dst.push(b"OPRFV1-");
+        dst.push(&[mode as u8]);
+        dst.push(b"-");
+        dst.push(G::NAME);
         Self(dst)
     }
 }
@@ -586,15 +635,25 @@ pub(super) fn derive_scalar<G: Group>(
 ) -> Result<G::Scalar, Error> {
     check_len(info)?;
     let dst = Dst::new::<G>(b"DeriveKeyPair", mode);
+    // Each counter's hash is zero with a chance of about 2^-252, so the
+    // first counter all but always settles it.
+    let mut derived = Ok(None);
     for counter in 0..=u8::MAX {
-        let msg = [seed, &len_prefix(info), info, &[counter]];
-        let scalar = G::hash_to_scalar(&msg, dst.as_ref())?;
-        // Each counter's hash is zero with a chance of about 2^-252.
-        if !ct::into_public(G::is_zero(&scalar)) {
-            return Ok(scalar);
+        if let Ok(None) = derived {
+            let msg = [seed, &len_prefix(info), info, &[counter]];
+            derived = match G::hash_to_scalar(&msg, dst.as_ref()) {
+                Ok(scalar) => match ct::into_public(G::is_zero(&scalar)) {
+                    true => Ok(None),
+                    false => Ok(Some(scalar)),
+                },
+                Err(error) => Err(error),
+            };
         }
     }
-    Err(KeyFormatError::ScalarOutOfRange.into())
+    match derived? {
+        Some(scalar) => Ok(scalar),
+        None => Err(KeyFormatError::ScalarOutOfRange.into()),
+    }
 }
 
 /// `SerializeScalar(scalar)`.
@@ -612,7 +671,7 @@ pub(super) fn scalar_from_key<G: Group>(bytes: &[u8]) -> Result<G::Scalar, Error
     let mut secret = Bytes::<MAX_SCALAR>::zeroed(bytes.len());
     secret.as_mut().copy_from_slice(bytes);
     // The key's bytes are secret; their length is not.
-    ct::secret_slice(secret.as_ref());
+    ct::secret_slice(secret.as_mut());
     match G::scalar_from_bytes(secret.as_ref()) {
         Some(scalar) if !ct::into_public(G::is_zero(&scalar)) => Ok(scalar),
         _ => Err(KeyFormatError::ScalarOutOfRange.into()),
@@ -632,7 +691,7 @@ impl<G: Group> ClientState<G> {
     }
 
     /// RFC 9497 3.3.1's `Blind(input)` with the scalar `blind`, returning
-    /// this state and the blinded element, made public.
+    /// this state, the product, and its public encoding.
     pub(super) fn blind(
         mode: Mode,
         input: &[u8],
@@ -640,8 +699,8 @@ impl<G: Group> ClientState<G> {
     ) -> Result<(Self, G::Element, Bytes<MAX_ELEMENT>), Error> {
         check_len(input)?;
         let dst = Dst::new::<G>(b"HashToGroup-", mode);
-        let blinded = ct::into_public(G::mul(&G::hash_to_group(input, dst.as_ref())?, &blind));
-        let encoded = encode::<G>(&blinded);
+        let blinded = G::mul(&G::hash_to_group(input, dst.as_ref())?, &blind);
+        let encoded = ct::into_public(encode::<G>(&blinded));
         let mut hash = G::Hash::new();
         hash.update(&len_prefix(input));
         hash.update(input);
@@ -669,7 +728,12 @@ fn finish<G: Group>(mut hash: G::Hash, element: &[u8]) -> Output {
     let mut output = Output(Bytes::zeroed(G::Hash::OUTPUT));
     let mut full = [0u8; MAX_OUTPUT];
     hash.finish_into(&mut full);
-    output.0.as_mut().copy_from_slice(&full[..G::Hash::OUTPUT]);
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "every suite's hash output is at most MAX_OUTPUT = full.len()"
+    )]
+    let full = &full[..G::Hash::OUTPUT];
+    output.0.as_mut().copy_from_slice(full);
     output
 }
 
@@ -780,6 +844,8 @@ impl<G: Group> Key<G> {
     }
 
     fn to_scalar(&self) -> Scalar {
+        let _entry = Entry::new_secret();
+        Entry::assert_secret_held();
         Scalar(scalar_bytes::<G>(&self.k))
     }
 

@@ -58,14 +58,18 @@ impl ChaCha20 {
     pub(crate) fn header_protection_mask(&self, sample: &[u8; 16]) -> [u8; 5] {
         let _entry = Entry::new_secret();
         let block = low::chacha20_block(&self.key, sample);
-        let mask = [block[0], block[1], block[2], block[3], block[4]];
-        low::ct::public_slice(&mask);
+        let mut mask = [block[0], block[1], block[2], block[3], block[4]];
+        low::ct::public_slice(&mut mask);
         mask
     }
 }
 
 /// Fails with [`Error::WrongLength`] if `len` bytes need more blocks than
 /// remain from block `counter` before the 32-bit counter wraps.
+#[expect(
+    clippy::arithmetic_side_effects,
+    reason = "a u32 plus a byte count / 64, under 2^58, fits in u64"
+)]
 pub(super) fn check_counter(counter: u32, len: usize) -> Result<(), Error> {
     if u64::from(counter) + len.div_ceil(64) as u64 > 1 << 32 {
         return Err(Error::WrongLength);

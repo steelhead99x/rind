@@ -612,7 +612,7 @@ fn stays_secret() {
             coefficients.push(h(c.as_str().unwrap()));
         }
         let coefficients: Vec<G::Scalar> = coefficients
-            .iter()
+            .iter_mut()
             .map(|c| {
                 ct::secret_slice(c);
                 G::scalar_from_bytes(c.as_slice().try_into().unwrap()).unwrap()
@@ -634,7 +634,7 @@ fn stays_secret() {
             let mut random = [[0u8; 32]; 2];
             random[0].copy_from_slice(&field(o, "hiding_nonce_randomness"));
             random[1].copy_from_slice(&field(o, "binding_nonce_randomness"));
-            ct::secret_slice(&random);
+            ct::secret_slice(&mut random);
             let n = SigningNonces::commit_with::<G>(share, &random)
                 .unwrap()
                 .unwrap();

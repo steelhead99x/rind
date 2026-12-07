@@ -1,5 +1,7 @@
-import Rind.VgChaCha20Poly1305
-import Mathlib.Tactic
+module
+public import Rind.VgChaCha20Poly1305
+public import Mathlib.Tactic
+@[expose] public section
 
 open rind.spec
 
@@ -13,7 +15,8 @@ blocks; add a block and the one bit above it, which keeps it below
 `7 · 2^128`; multiply it exactly by `r`, which clamping keeps below
 `2^124`, into four limbs; and reduce the product `t` partly, to `reduce t`,
 its low 130 bits plus five times the rest, which is `t` modulo `p` and again
-below `5 · 2^128` (`reduce_mod`, `reduce_lt`). They hash the AAD and the
+below `5 · 2^128` (`reduce_mod`, `reduce_lt`), so that each block is a step
+of RFC 8439's accumulator (`reduce_block`). They hash the AAD and the
 ciphertext zero-padded to whole blocks, as RFC 8439's `macData` pads them:
 `padBlocks`.
 -/
@@ -108,6 +111,16 @@ theorem reduce_step (h a m r : Nat) (ha : h % p = a % p) :
     reduce ((h + m + 2 ^ 128) * r) % p = (a + m + 2 ^ 128) * r % p := by
   rw [reduce_mod]
   exact ((Nat.ModEq.add_right m ha).add_right _).mul_right r
+
+/-- Poly1305's block step on an accumulator `h` below `5 · 2^128` that is `a`
+modulo `p`: the block `m` and the one bit above it added exactly, then times
+an `r` below `2^124`, as clamping leaves it, and reduced partly, is again
+below `5 · 2^128`, and RFC 8439's next accumulator modulo `p`. -/
+theorem reduce_block (h a m r : Nat) (hh : h < 5 * 2 ^ 128) (hm : m < 2 ^ 128) (hr : r < 2 ^ 124)
+    (ha : h % p = a % p) :
+    reduce ((h + m + 2 ^ 128) * r) < 5 * 2 ^ 128 ∧
+      reduce ((h + m + 2 ^ 128) * r) % p = (a + m + 2 ^ 128) * r % p :=
+  ⟨reduce_lt (by omega) hr, reduce_step _ _ _ _ ha⟩
 
 /-- Three 64-bit limbs as a number. -/
 def limbs (h0 h1 h2 : BitVec 64) : Nat := h0.toNat + 2 ^ 64 * h1.toNat + 2 ^ 128 * h2.toNat

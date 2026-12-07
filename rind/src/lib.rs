@@ -2,9 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0 OR ISC OR MIT-0
 #![doc = include_str!("../README.md")]
 #![allow(
-    clippy::new_without_default,
-    clippy::result_unit_err,
-    clippy::too_many_arguments
+    clippy::too_many_arguments,
+    reason = "assembly ports and protocol steps take their operands flat, as the specs and C sources do"
 )]
 #![forbid(unused_must_use)]
 #![warn(
@@ -34,6 +33,15 @@
 )]
 // Unit tests run on hosted targets and keep `std`'s prelude.
 #![cfg_attr(not(test), no_std)]
+// Library code never panics by accident: what can fail returns an error, and
+// what cannot states why it holds. Tests may panic (clippy.toml).
+#![warn(
+    clippy::allow_attributes_without_reason,
+    clippy::indexing_slicing,
+    clippy::panic,
+    clippy::unwrap_used
+)]
+#![cfg_attr(not(test), warn(clippy::arithmetic_side_effects))]
 
 extern crate alloc;
 
@@ -147,10 +155,19 @@ pub mod agreement {
     };
 }
 
-/// Key encapsulation: ML-KEM-512, ML-KEM-768, and ML-KEM-1024.
+/// Key encapsulation: ML-KEM-512, ML-KEM-768, ML-KEM-1024, and X-Wing.
 ///
-/// Each type names its parameter set, so a ciphertext of one set fails to
-/// compile against a key of another.
+/// Each type names its algorithm, so a ciphertext of one fails to compile
+/// against a key of another. [`XWing`](kem::XWing) is the hybrid of X25519
+/// and ML-KEM-768 that draft-connolly-cfrg-xwing-kem specifies (HPKE's
+/// MLKEM768-X25519, KEM 0x647A), and its keys work as ML-KEM's do, but for
+/// FIPS 203's expanded decapsulation key, which only ML-KEM has: its private
+/// key is its 32-byte seed alone.
+///
+/// X-Wing takes the draft's text on an all-zero X25519 secret, from an
+/// encapsulation key or a ciphertext whose X25519 half has a small order:
+/// the combiner hashes it as any other, and decapsulation cannot fail. The
+/// CFRG has not settled whether implementations should refuse it instead.
 ///
 /// ```
 /// # fn main() -> Result<(), rind::Error> {
@@ -185,13 +202,14 @@ pub mod agreement {
 /// ```
 pub mod kem {
     pub use crate::high::kem::{
-        Algorithm, Ciphertext, DecapsulationKey, DecapsulationKeyBytes, EncapsulationKey, MlKem512,
-        MlKem768, MlKem1024, Seed, SharedSecret,
+        Algorithm, Ciphertext, DecapsulationKey, DecapsulationKeyBytes, EncapsulationKey, Message,
+        MlKem, MlKem512, MlKem768, MlKem1024, Seed, SharedSecret, XWing,
     };
 }
 
 /// Hybrid public key encryption: [RFC 9180]'s base mode and secret export,
-/// over DHKEM with X25519, P-256, P-384, and P-521.
+/// over DHKEM with X25519, P-256, P-384, and P-521, and [draft-ietf-hpke-pq]'s
+/// ML-KEM-512, ML-KEM-768, ML-KEM-1024, and MLKEM768-X25519 (X-Wing).
 ///
 /// A [`hpke::Sender`] encapsulates a fresh secret to a recipient's public
 /// key and seals messages in order; the [`hpke::Recipient`] holding the
@@ -231,12 +249,14 @@ pub mod kem {
 /// ```
 ///
 /// [RFC 9180]: https://www.rfc-editor.org/rfc/rfc9180.html
+/// [draft-ietf-hpke-pq]: https://datatracker.ietf.org/doc/draft-ietf-hpke-pq/
 pub mod hpke {
     pub use crate::high::hpke::{
         AES_128_GCM, AES_256_GCM, Aead, CHACHA20_POLY1305, DHKEM_P256_HKDF_SHA256,
         DHKEM_P384_HKDF_SHA384, DHKEM_P521_HKDF_SHA512, DHKEM_X25519_HKDF_SHA256, EncapsulatedKey,
-        Exporter, HKDF_SHA256, HKDF_SHA384, HKDF_SHA512, Kdf, Kem, PrivateKey, PublicKey,
-        Recipient, Sender, Suite,
+        Exporter, HKDF_SHA256, HKDF_SHA384, HKDF_SHA512, Kdf, Kem, ML_KEM_512, ML_KEM_768,
+        ML_KEM_1024, MLKEM768_X25519, PrivateKey, PrivateKeyBytes, PublicKey, Recipient, Sender,
+        Suite,
     };
 }
 
@@ -577,7 +597,9 @@ pub mod ed25519 {
 /// signed and verified under a context string of up to 255 bytes.
 ///
 /// The parameter set is a type, so a key of one set fails to compile where
-/// another's is expected, and a signature is a fixed-size array.
+/// another's is expected, and a signature is a fixed-size array. An
+/// [`ml_dsa::Signer`] or [`ml_dsa::Verifier`] takes a message in pieces, so
+/// one of any length signs and verifies in constant memory.
 ///
 /// The `ml-dsa` Cargo feature, on by default, builds this module.
 ///
@@ -595,7 +617,9 @@ pub mod ed25519 {
 /// ```
 #[cfg(feature = "ml-dsa")]
 pub mod ml_dsa {
-    pub use crate::high::signature::ml_dsa::{KeyPair, ParameterSet, PublicKey, Seed, Signature};
+    pub use crate::high::signature::ml_dsa::{
+        KeyPair, ParameterSet, PublicKey, Seed, Signature, Signer, Verifier,
+    };
     pub use crate::mid::mldsa::{MlDsa44, MlDsa65, MlDsa87};
 }
 
@@ -787,9 +811,9 @@ pub mod spake2plus {
 /// with the server's setup allows an offline guessing attack, each guess
 /// paced by Argon2id; a record alone does not, but it does let its holder
 /// tell the account exists. A [`opaque::ServerSetup`] answers an unknown
-/// account indistinguishably from a registered one, if the caller's lookup
-/// does not reveal whether the account exists (see
-/// [`opaque::ServerSetup::login`]). Each side's state is a
+/// account, given its [`opaque::ServerSetup::fake_record`],
+/// indistinguishably from a registered one, if the caller's lookup does not
+/// reveal whether the account exists (see [`opaque::ServerSetup::login`]). Each side's state is a
 /// type its next step consumes, so no step runs twice or out of order, but
 /// nothing stops a client from sending the same KE1 again, or from stopping
 /// after KE2 so that [`opaque::ServerLogin::finish`] never runs: rate-limit
@@ -826,7 +850,7 @@ pub mod spake2plus {
 /// let (client, ke1) = ClientLogin::start(suite, b"password")?;
 /// let credential = Credential {
 ///     identifier: b"alice",
-///     record: Some(&record),
+///     record: &record,
 /// };
 /// let (server_login, ke2) = server.login(&ke1, &credential, &session)?;
 /// let (ke3, client_key, _export_key) = client.finish(&ke2, &session)?;
@@ -838,6 +862,9 @@ pub mod spake2plus {
 ///
 /// [RFC 9807]: https://www.rfc-editor.org/rfc/rfc9807.html
 pub mod opaque {
+    #[cfg(fuzzing)]
+    #[doc(hidden)]
+    pub use super::high::opaque::fuzzing_suite;
     pub use super::high::opaque::{
         ClientLogin, ClientRegistration, Credential, ExportKey, Ke1, Ke2, Ke3,
         P256_SHA256_ARGON2ID, RISTRETTO255_SHA512_ARGON2ID, RegistrationRecord,
@@ -985,6 +1012,8 @@ pub mod key_wrap {
 /// CPU support.
 pub mod cpu {
     pub use crate::low::cpu::{Dit, has_aes_hardware};
+    #[cfg(rind_cpu_disable)]
+    pub use crate::low::cpu::{Routines, routines};
 }
 
 /// Random bytes from the system's secure random source.

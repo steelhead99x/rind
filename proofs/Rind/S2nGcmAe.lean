@@ -1,17 +1,19 @@
+module
 -- Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
 -- SPDX-License-Identifier: Apache-2.0 OR ISC OR MIT-0
 --
 -- A transliteration of s2n-bignum's GCM-AE, GCM-AD, and AES key-schedule
 -- specs; see LICENSE.
 
-import Rind.S2nGcm
+public import Rind.S2nGcm
+@[expose] public section
 
 /-!
 # s2n-bignum's GCM-AE and GCM-AD, and Vale's
 
 s2n-bignum's SP 800-38D in `common/gcm.ml`, `inc32`, `gctr`, `gcm_ae`, and
 `gcm_ad`, and its FIPS 197 key schedules in `common/fips197.ml` over
-`common/aes.ml`'s `aes_subword`, at rind's pin (`3f01260f`), transliterated
+`common/aes.ml`'s `aes_subword`, at rind's pin (`ff331f43`), transliterated
 as `Rind/S2nGcm.lean` transliterates the ciphers and GHASH they run, with
 `word_add` as `+`, `word_rol` as `rotateLeft`, and `word n` as
 `BitVec.ofNat`. They are Vale's, each block's bytes reversed:

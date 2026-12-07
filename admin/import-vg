@@ -33,7 +33,7 @@ import re
 import subprocess
 import sys
 
-REV = "0aa40d6c21fd02943fe5b38a5b69b6213d07764d"
+REV = "7768cb5e97290ca61f29e75e8f22f4b267023554"
 
 ROOT = os.path.join(os.path.dirname(__file__), "..", "rind", "src", "low")
 
@@ -55,6 +55,9 @@ ROOTS = {
         "vg_aes_gcm_prepare_vpclmul_avx512",
         "vg_aes_gcm_seal_prepared_vaes_vpclmul_avx512",
         "vg_aes_gcm_open_prepared_vaes_vpclmul_avx512",
+        # AES-CTR's whole blocks with VAES on 256-bit vectors, over rind's
+        # AES-NI key schedule, with and without AVX-512.
+        "vg_aes_ctr_vaes",
         # ML-KEM-768's encapsulation key check and encapsulation, by key or
         # with its hash, on every CPU; key generation and decapsulation
         # with AVX-512.
@@ -98,6 +101,11 @@ ROOTS = {
         "vg_ecdsa_p384_verify_adx",
         # RSA's R² mod n for a public modulus, with BMI2 and ADX.
         "vg_rsa_public_precompute_adx",
+        # HMAC-SHA384's and HMAC-SHA512's key setup with AVX-512 VL, which
+        # hashes both pads' blocks together: VG's dispatcher picks it on
+        # CPUs with AVX-512 FP16.
+        "vg_hmac_sha384_init_avx512",
+        "vg_hmac_sha512_init_avx512",
     ],
     "aarch64": [
         # cipher::ChaCha20 with NEON, and with SVE2.
@@ -109,6 +117,11 @@ ROOTS = {
         "vg_chacha20_poly1305_open_sve2",
         "vg_chacha20_poly1305_seal_neon",
         "vg_chacha20_poly1305_open_neon",
+        # AES-GCM without the SHA-3 instructions, with the key context's
+        # eight powers of H stored once per key.
+        "vg_aes_gcm_store_powers_aes",
+        "vg_aes_gcm_seal_with_powers_aes",
+        "vg_aes_gcm_open_with_powers_aes",
         # ML-KEM-768's encapsulation key check, and encapsulation with the
         # SHA-3 instructions: Apple's cores take VG's variant that also runs
         # Keccak on them, as VG's dispatcher picks.
@@ -196,9 +209,11 @@ def items_of(crate):
 
 
 def module_of(name):
-    """The file, under `vg`, that holds an item: its name in lower case, as
-    VG names its tables' files."""
-    return name.lower()
+    """The file, under `vg`, that holds an item: a function's name, or a
+    table's in lower case with `_table`, since VG names some tables and the
+    internal functions that read them alike (`VG_P256_COMB` and
+    `vg_p256_comb`), in separate directories."""
+    return name.lower() + "_table" if name.isupper() else name
 
 
 def closure(items, roots):
@@ -246,11 +261,12 @@ def rewrite(arch, text):
 
 def macros(crate):
     """lib.rs's `vg_sym_page!` and `vg_sym_pageoff!` definitions, with their
-    documentation and attributes."""
+    documentation and attributes but `#[allow(unused_macros)]`."""
     with open(os.path.join(crate, "src", "lib.rs")) as f:
         text = f.read()
     blocks = re.findall(r"(?:///[^\n]*\n)?(?:#\[[^\n]*\]\n)*macro_rules! vg_sym_page(?:off)? \{\n.*?\n\}\n", text, re.S)
-    return "\n".join(blocks)
+    # mod.rs allows `unused_macros` for the whole module.
+    return "\n".join(block.replace("#[allow(unused_macros)]\n", "") for block in blocks)
 
 
 def table(crate):
@@ -273,6 +289,9 @@ def import_arch(vg, arch, roots):
     crate = os.path.join(vg, "crates", f"verified-garbage-asm-{arch}")
     items = items_of(crate)
     names = closure(items, roots)
+    modules = [module_of(name) for name in names]
+    if len(set(modules)) != len(modules):
+        sys.exit(f"two items of {arch} share a file: {sorted(m for m in modules if modules.count(m) > 1)}")
     out_dir = os.path.join(ROOT, arch, "vg")
     os.makedirs(out_dir, exist_ok=True)
     for old in os.listdir(out_dir):
@@ -295,7 +314,13 @@ def import_arch(vg, arch, roots):
         "//! pyca/verified-garbage's verified routines that rind runs, and the",
         "//! routines and tables they reach: see admin/import-vg.",
         "",
-        "#![allow(dead_code, unreachable_pub, unused_macros, clippy::all)]",
+        "#![allow(",
+        "    dead_code,",
+        "    unreachable_pub,",
+        "    unused_macros,",
+        "    clippy::all,",
+        '    reason = "imported verbatim: rind runs only some of the routines, tables and macros, and lints none of their text"',
+        ")]",
         "",
     ]
     if uses_macros:

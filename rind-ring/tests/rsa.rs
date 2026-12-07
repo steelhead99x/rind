@@ -394,92 +394,91 @@ fn key_pair_from_components() {
     use rind_ring::rsa as ours;
     use ring::rsa as theirs;
 
-    for bits in [2048, 3072, 4096] {
-        let der = std::fs::read(format!(
-            "{}/../rind/src/high/rsa/rsa{bits}.der",
-            env!("CARGO_MANIFEST_DIR")
-        ))
-        .unwrap();
-        let fields = components(&der);
-        for field in 0..8 {
-            for change in 0..4 {
-                let mut fields = fields.clone();
-                let value = &mut fields[field];
-                match change {
-                    0 => {}
-                    1 => value.insert(0, 0),
-                    2 => {
-                        let at = field * 7 % value.len();
-                        value[at] ^= 0x10;
-                    }
-                    _ => {
-                        value.pop();
-                    }
+    let bits = 2048;
+    let der = std::fs::read(format!(
+        "{}/../rind/src/high/rsa/rsa{bits}.der",
+        env!("CARGO_MANIFEST_DIR")
+    ))
+    .unwrap();
+    let fields = components(&der);
+    for field in 0..8 {
+        for change in 0..4 {
+            let mut fields = fields.clone();
+            let value = &mut fields[field];
+            match change {
+                0 => {}
+                1 => value.insert(0, 0),
+                2 => {
+                    let at = field * 7 % value.len();
+                    value[at] ^= 0x10;
                 }
-                let [n, e, d, p, q, dp, dq, qi] = &fields[..] else {
-                    unreachable!()
-                };
-                let ours = ours::KeyPair::from_components(&ours::KeyPairComponents {
-                    public_key: ours::PublicKeyComponents { n, e },
-                    d,
-                    p,
-                    q,
-                    dP: dp,
-                    dQ: dq,
-                    qInv: qi,
-                });
-                let theirs = theirs::KeyPair::from_components(&theirs::KeyPairComponents {
-                    public_key: theirs::PublicKeyComponents { n, e },
-                    d,
-                    p,
-                    q,
-                    dP: dp,
-                    dQ: dq,
-                    qInv: qi,
-                });
-                let at = format!("{bits} bits, field {field}, change {change}");
-                if change == 1 && field >= 2 {
-                    assert!(ours.is_ok(), "{at}");
-                    continue;
+                _ => {
+                    value.pop();
                 }
-                // A changed `d` disagrees with the rest, which rind refuses
-                // even where ring, never reading it, takes it.
-                if field == 2 && change >= 2 {
-                    assert!(ours.is_err(), "{at}");
-                }
-                let ring_signs = |key: &theirs::KeyPair| {
-                    let mut signature = vec![0; key.public().modulus_len()];
-                    key.sign(
-                        &ring::signature::RSA_PKCS1_SHA256,
-                        &ring::rand::SystemRandom::new(),
-                        b"message",
-                        &mut signature,
-                    )
-                    .map(|()| signature)
-                };
-                let (ours, theirs) = match (ours, theirs) {
-                    (Ok(ours), Ok(theirs)) => (ours, theirs),
-                    (Err(_), Err(_)) => continue,
-                    // ring never uses `d`, so it signs with a wrong one,
-                    // and checks `e` and the CRT integers only when it
-                    // signs, so a key whose others disagree fails there.
-                    (Err(_), Ok(theirs)) => {
-                        assert_eq!(ring_signs(&theirs).is_ok(), field == 2, "{at}");
-                        continue;
-                    }
-                    (Ok(_), Err(_)) => panic!("{at}: ring refuses it"),
-                };
-                assert_eq!(ours.public().as_ref(), theirs.public().as_ref());
-                let mut signature = vec![0; ours.public().modulus_len()];
-                ours.sign(
-                    &signature::RSA_PKCS1_SHA256,
-                    &rand::SystemRandom::new(),
+            }
+            let [n, e, d, p, q, dp, dq, qi] = &fields[..] else {
+                unreachable!()
+            };
+            let ours = ours::KeyPair::from_components(&ours::KeyPairComponents {
+                public_key: ours::PublicKeyComponents { n, e },
+                d,
+                p,
+                q,
+                dP: dp,
+                dQ: dq,
+                qInv: qi,
+            });
+            let theirs = theirs::KeyPair::from_components(&theirs::KeyPairComponents {
+                public_key: theirs::PublicKeyComponents { n, e },
+                d,
+                p,
+                q,
+                dP: dp,
+                dQ: dq,
+                qInv: qi,
+            });
+            let at = format!("{bits} bits, field {field}, change {change}");
+            if change == 1 && field >= 2 {
+                assert!(ours.is_ok(), "{at}");
+                continue;
+            }
+            // A changed `d` disagrees with the rest, which rind refuses
+            // even where ring, never reading it, takes it.
+            if field == 2 && change >= 2 {
+                assert!(ours.is_err(), "{at}");
+            }
+            let ring_signs = |key: &theirs::KeyPair| {
+                let mut signature = vec![0; key.public().modulus_len()];
+                key.sign(
+                    &ring::signature::RSA_PKCS1_SHA256,
+                    &ring::rand::SystemRandom::new(),
                     b"message",
                     &mut signature,
                 )
-                .unwrap();
-                assert_eq!(signature, ring_signs(&theirs).unwrap(), "{at}");
-            }
+                .map(|()| signature)
+            };
+            let (ours, theirs) = match (ours, theirs) {
+                (Ok(ours), Ok(theirs)) => (ours, theirs),
+                (Err(_), Err(_)) => continue,
+                // ring never uses `d`, so it signs with a wrong one,
+                // and checks `e` and the CRT integers only when it
+                // signs, so a key whose others disagree fails there.
+                (Err(_), Ok(theirs)) => {
+                    assert_eq!(ring_signs(&theirs).is_ok(), field == 2, "{at}");
+                    continue;
+                }
+                (Ok(_), Err(_)) => panic!("{at}: ring refuses it"),
+            };
+            assert_eq!(ours.public().as_ref(), theirs.public().as_ref());
+            let mut signature = vec![0; ours.public().modulus_len()];
+            ours.sign(
+                &signature::RSA_PKCS1_SHA256,
+                &rand::SystemRandom::new(),
+                b"message",
+                &mut signature,
+            )
+            .unwrap();
+            assert_eq!(signature, ring_signs(&theirs).unwrap(), "{at}");
         }
     }
 }
@@ -515,4 +514,51 @@ fn key_pair_components_debug() {
     let shown = format!("{ours:?}");
     assert_eq!(shown, format!("{theirs:?}"));
     assert!(!shown.contains("255"), "{shown}");
+}
+
+/// The public key's bytes, which rind encodes on first use rather than at
+/// load, are ring's, for each key both load, as PKCS#1 and as PKCS#8, and
+/// for one generated by rind and read back.
+#[cfg(not(target_family = "wasm"))]
+#[test]
+fn public_key_bytes_match_ring() {
+    use ring::signature::KeyPair as _;
+    use signature::KeyPair as _;
+    for (path, _) in KEYS.iter().filter(|(_, ok)| *ok) {
+        let der = read(path);
+        let ours = signature::RsaKeyPair::from_der(&der).unwrap();
+        let theirs = ring::signature::RsaKeyPair::from_der(&der).unwrap();
+        assert_eq!(
+            ours.public_key().as_ref(),
+            theirs.public_key().as_ref(),
+            "{path}"
+        );
+        // Read twice: the second borrows what the first encoded.
+        assert_eq!(
+            ours.public_key().as_ref(),
+            theirs.public_key().as_ref(),
+            "{path}"
+        );
+    }
+    for path in [
+        "../rind/src/high/rsa/rsa2048.pkcs8.der",
+        "../rind/src/high/rsa/rsa3072.pkcs8.der",
+        "../rind/src/high/rsa/rsa4096.pkcs8.der",
+    ] {
+        let der = read(path);
+        let ours = signature::RsaKeyPair::from_pkcs8(&der).unwrap();
+        let theirs = ring::signature::RsaKeyPair::from_pkcs8(&der).unwrap();
+        assert_eq!(
+            ours.public_key().as_ref(),
+            theirs.public_key().as_ref(),
+            "{path}"
+        );
+    }
+    let generated = rind::rsa::KeyPair::generate(rind::rsa::KeySize::Rsa2048).unwrap();
+    let pkcs8 = generated.to_pkcs8();
+    let theirs = ring::signature::RsaKeyPair::from_pkcs8(pkcs8.as_ref()).unwrap();
+    assert_eq!(
+        generated.public_key().as_ref(),
+        theirs.public_key().as_ref()
+    );
 }

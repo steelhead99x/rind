@@ -37,6 +37,10 @@ const MAX_MODULUS_BYTES: usize = 16384 / 8;
 ///
 /// `d` may be wider than `n`, as rind's own check allows; a `d` more than
 /// twice `n`'s width is refused here to keep the cost bounded.
+#[expect(
+    clippy::arithmetic_side_effects,
+    reason = "the modulus is bounded to MAX_MODULUS_BYTES before computing widths"
+)]
 pub(crate) fn consistent(key: &RsaPrivateParts<'_>) -> bool {
     if key.n.len() > MAX_MODULUS_BYTES {
         return false;
@@ -98,6 +102,14 @@ fn is_zero(x: u64) -> u64 {
 }
 
 /// A big-endian value as little-endian limbs, as many as its length needs.
+#[expect(
+    clippy::indexing_slicing,
+    reason = "the allocation has one limb for every group of up to eight bytes"
+)]
+#[expect(
+    clippy::arithmetic_side_effects,
+    reason = "the shift is at most 8 times 7"
+)]
 fn limbs(bytes: &[u8]) -> Limbs {
     let mut out = Wiped::new(vec![0u64; bytes.len().div_ceil(8).max(1)]);
     for (i, byte) in bytes.iter().rev().enumerate() {
@@ -111,12 +123,20 @@ fn limb(a: &[u64], i: usize) -> u64 {
 }
 
 /// All ones if `a` is odd, else zero.
+#[expect(
+    clippy::indexing_slicing,
+    reason = "limbs always allocates at least one element"
+)]
 fn odd(a: &[u64]) -> u64 {
     (a[0] & 1).wrapping_neg()
 }
 
 /// `a - 1` for an odd `a`: the low bit cleared. (For an even `a`, which
 /// [`odd`] has already failed, the result is wrong but harmless.)
+#[expect(
+    clippy::indexing_slicing,
+    reason = "the input comes from limbs and always contains at least one element"
+)]
 fn minus_one_odd(a: &[u64]) -> Limbs {
     let mut out = Wiped::new(a.to_vec());
     out[0] &= !1;
@@ -144,6 +164,14 @@ fn less(a: &[u64], b: &[u64]) -> u64 {
 }
 
 /// `a * b`, schoolbook, `a.len() + b.len()` limbs.
+#[expect(
+    clippy::indexing_slicing,
+    reason = "i + j and i + a.len() are strictly below a.len() + b.len()"
+)]
+#[expect(
+    clippy::arithmetic_side_effects,
+    reason = "consistent bounds private widths and the parser bounds the exponent"
+)]
 fn mul(a: &[u64], b: &[u64]) -> Limbs {
     let mut out = Wiped::new(vec![0u64; a.len() + b.len()]);
     for (i, &bi) in b.iter().enumerate() {
@@ -168,6 +196,14 @@ fn mul(a: &[u64], b: &[u64]) -> Limbs {
 /// for an even `m`, which Montgomery reduction would not. For `m` = 0 (p or
 /// q of 1) it returns `x` cut to `m`'s width; `d e = 1` then cannot hold,
 /// since e is at least 3.
+#[expect(
+    clippy::indexing_slicing,
+    reason = "bit / 64 is below x.len() and t and r share the same length"
+)]
+#[expect(
+    clippy::arithmetic_side_effects,
+    reason = "consistent bounds the input widths to hundreds of limbs"
+)]
 fn rem(x: &[u64], m: &[u64]) -> Limbs {
     // One limb more than m, so the shift cannot overflow.
     let width = m.len() + 1;

@@ -7,6 +7,8 @@
 use core::arch::x86_64::*;
 
 use super::cpu::HaveAvx512Vl;
+#[cfg(feature = "slh-dsa")]
+use super::sha3_keccak4x_avx2::store;
 
 /// Computes Keccak-f1600 on the first `n` of the eight states in `a`, from
 /// one to eight. With AVX-512, two or more run all eight at once, which on
@@ -104,6 +106,142 @@ fn permute_transposing(a: &mut [[u64; 25]; 8], rc: &[u64; 24]) {
     a[7][24] = _mm256_extract_epi64::<3>(hi) as u64;
 }
 
+/// SHAKE256 of eight one-block inputs, each `inputs[j]`'s parts in turn, its
+/// first 32 bytes to `out[j]`: SLH-DSA's F, H, and PRF. Each part is a
+/// whole number of 64-bit words, the eight inputs' parts agree in length, and
+/// they total under the rate.
+#[cfg(feature = "slh-dsa")]
+pub(crate) fn sha3_keccak8x_shake256<const P: usize>(
+    inputs: &[[&[u8]; P]; 8],
+    rc: &[u64; 24],
+    out: &mut [[u8; 32]; 8],
+    _: HaveAvx512Vl,
+) {
+    // SAFETY: `HaveAvx512Vl` proves AVX-512 F.
+    unsafe { shake256(inputs, rc, out) }
+}
+
+/// `sha3_keccak8x_shake256`, each vector built from eight 64-bit loads of
+/// the inputs, so only the digests are transposed.
+//
+// Holds no loop, which the translation `proofs/` reads takes in no function
+// holding the inputs' borrowed slices.
+#[cfg(feature = "slh-dsa")]
+#[target_feature(enable = "avx512f")]
+#[expect(
+    clippy::indexing_slicing,
+    reason = "the eight inputs' parts total under the rate's 17 words, so w < 17 < 25"
+)]
+fn shake256<const P: usize>(inputs: &[[&[u8]; P]; 8], rc: &[u64; 24], out: &mut [[u8; 32]; 8]) {
+    let mut v = [_mm512_setzero_si512(); 25];
+    let w = absorb(inputs, 0, &mut v, 0);
+    // SHAKE's padding: its domain bits and first 1 after the input, and the
+    // last bit of the rate.
+    v[w] = _mm512_set1_epi64(0x1F);
+    v[16] = _mm512_xor_si512(v[16], _mm512_set1_epi64(i64::MIN));
+    keccak8_f1600(&mut v, rc);
+    let zero = _mm512_setzero_si512();
+    let t = transpose([v[0], v[1], v[2], v[3], zero, zero, zero, zero]);
+    store(&mut out[0], _mm512_extracti64x4_epi64::<0>(t[0]));
+    store(&mut out[1], _mm512_extracti64x4_epi64::<0>(t[1]));
+    store(&mut out[2], _mm512_extracti64x4_epi64::<0>(t[2]));
+    store(&mut out[3], _mm512_extracti64x4_epi64::<0>(t[3]));
+    store(&mut out[4], _mm512_extracti64x4_epi64::<0>(t[4]));
+    store(&mut out[5], _mm512_extracti64x4_epi64::<0>(t[5]));
+    store(&mut out[6], _mm512_extracti64x4_epi64::<0>(t[6]));
+    store(&mut out[7], _mm512_extracti64x4_epi64::<0>(t[7]));
+}
+
+/// Absorbs parts `p` onward of the eight inputs into `v` from word `w`, and
+/// returns the word after them.
+//
+// Recursive rather than a loop, as `shake256` says; LLVM makes it a loop.
+#[cfg(feature = "slh-dsa")]
+#[target_feature(enable = "avx512f")]
+#[inline]
+#[expect(
+    clippy::arithmetic_side_effects,
+    clippy::indexing_slicing,
+    reason = "p < P, and p + 1 <= P"
+)]
+fn absorb<const P: usize>(
+    inputs: &[[&[u8]; P]; 8],
+    p: usize,
+    v: &mut [__m512i; 25],
+    w: usize,
+) -> usize {
+    if p < P {
+        let w = part(
+            v,
+            w,
+            inputs[0][p],
+            inputs[1][p],
+            inputs[2][p],
+            inputs[3][p],
+            inputs[4][p],
+            inputs[5][p],
+            inputs[6][p],
+            inputs[7][p],
+        );
+        absorb(inputs, p + 1, v, w)
+    } else {
+        w
+    }
+}
+
+/// Writes one part of each of the eight inputs to `v` from word `w`, each
+/// word of the eight a vector, and returns the word after it.
+//
+// Eight slices rather than an array of them, which the translation `proofs/`
+// reads takes in no function with a loop. No closures here: they would not
+// inline into this function's target features.
+#[cfg(feature = "slh-dsa")]
+#[target_feature(enable = "avx512f")]
+#[inline]
+#[expect(
+    clippy::arithmetic_side_effects,
+    clippy::indexing_slicing,
+    reason = "the eight parts agree in length, and with those before them total under the rate's 17 words, so w + k < 17 < 25"
+)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "one part of each of the eight inputs"
+)]
+fn part(
+    v: &mut [__m512i; 25],
+    w: usize,
+    p0: &[u8],
+    p1: &[u8],
+    p2: &[u8],
+    p3: &[u8],
+    p4: &[u8],
+    p5: &[u8],
+    p6: &[u8],
+    p7: &[u8],
+) -> usize {
+    let n = p0.len() / 8;
+    let l0 = &p0.as_chunks::<8>().0[..n];
+    let l1 = &p1.as_chunks::<8>().0[..n];
+    let l2 = &p2.as_chunks::<8>().0[..n];
+    let l3 = &p3.as_chunks::<8>().0[..n];
+    let l4 = &p4.as_chunks::<8>().0[..n];
+    let l5 = &p5.as_chunks::<8>().0[..n];
+    let l6 = &p6.as_chunks::<8>().0[..n];
+    let l7 = &p7.as_chunks::<8>().0[..n];
+    for k in 0..n {
+        v[w + k] = _mm512_setr_epi64(
+            i64::from_le_bytes(l0[k]),
+            i64::from_le_bytes(l1[k]),
+            i64::from_le_bytes(l2[k]),
+            i64::from_le_bytes(l3[k]),
+            i64::from_le_bytes(l4[k]),
+            i64::from_le_bytes(l5[k]),
+            i64::from_le_bytes(l6[k]),
+            i64::from_le_bytes(l7[k]),
+        );
+    }
+    w + n
+}
 /// Lanes `i` to `i + 7` of each state, a vector each.
 #[inline]
 #[target_feature(enable = "avx512f")]
@@ -121,6 +259,11 @@ fn rows(a: &[[u64; 25]; 8], i: usize) -> [__m512i; 8] {
 }
 
 /// Lanes `i` to `i + 7` of `s`, lane `i` in element 0.
+#[expect(
+    clippy::arithmetic_side_effects,
+    clippy::indexing_slicing,
+    reason = "callers pass i of 0, 8, or 16, so i + 7 < 25 = s.len()"
+)]
 #[inline]
 #[target_feature(enable = "avx512f")]
 fn row(s: &[u64; 25], i: usize) -> __m512i {
@@ -154,6 +297,11 @@ fn set_rows(a: &mut [[u64; 25]; 8], i: usize, r: [__m512i; 8]) {
 //
 // The one store through a pointer, which `proofs/` models by hand: LLVM splits
 // a store built from `v`'s elements into 128-bit pieces.
+#[expect(
+    clippy::arithmetic_side_effects,
+    clippy::indexing_slicing,
+    reason = "callers pass i of 0, 8, or 16, so i + 8 <= 25 = s.len()"
+)]
 #[inline]
 #[target_feature(enable = "avx512f")]
 fn set_row(s: &mut [u64; 25], i: usize, v: __m512i) {
@@ -204,7 +352,11 @@ fn transpose(r: [__m512i; 8]) -> [__m512i; 8] {
 /// `state[i]`.
 //
 // A range loop, since Aeneas translates no iterator over `rc`.
-#[allow(clippy::needless_range_loop)]
+#[allow(
+    clippy::needless_range_loop,
+    reason = "Aeneas translates no iterator over rc"
+)]
+#[expect(clippy::indexing_slicing, reason = "i < 24 = rc.len()")]
 #[target_feature(enable = "avx512f")]
 pub(super) fn keccak8_f1600(state: &mut [__m512i; 25], rc: &[u64; 24]) {
     for i in 0..24 {
@@ -345,6 +497,88 @@ fn xor_andnot(a: __m512i, b: __m512i, c: __m512i) -> __m512i {
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
     use super::*;
+
+    /// SHAKE256's first 32 bytes of `input`, one state at a time.
+    #[cfg(feature = "slh-dsa")]
+    fn one_state(input: &[&[u8]; 3]) -> [u8; 32] {
+        let mut block = [0u8; 136];
+        let mut at = 0;
+        for part in input {
+            block[at..at + part.len()].copy_from_slice(part);
+            at += part.len();
+        }
+        block[at] = 0x1F;
+        block[135] |= 0x80;
+        let mut state = [0u64; 25];
+        for (word, bytes) in state.iter_mut().zip(block.as_chunks::<8>().0) {
+            *word = u64::from_le_bytes(*bytes);
+        }
+        super::super::sha3_keccak_f1600::sha3_keccak_f1600(&mut state, &RC);
+        core::array::from_fn(|i| state[i / 8].to_le_bytes()[i % 8])
+    }
+
+    /// Eight inputs of `parts` (byte lengths) from `bytes`, each lane its own.
+    #[cfg(feature = "slh-dsa")]
+    fn inputs(bytes: &[u8], parts: [usize; 3]) -> [[&[u8]; 3]; 8] {
+        core::array::from_fn(|j| {
+            let mut at = j * 140;
+            parts.map(|len| {
+                at += len;
+                &bytes[at - len..at]
+            })
+        })
+    }
+
+    // Eight inputs against eight one-state permutations, at SLH-DSA's part
+    // sizes and the edges of a block.
+    #[cfg(feature = "slh-dsa")]
+    #[test]
+    fn shake256_matches_one_state_at_a_time() {
+        let Some(vl) = HaveAvx512Vl::check() else {
+            crate::test::skipped("needs HaveAvx512Vl");
+            return;
+        };
+        let bytes: [u8; 1200] = core::array::from_fn(|i| {
+            (i as u64).wrapping_mul(0x9e3779b97f4a7c15) as u8 ^ (i >> 8) as u8
+        });
+        for parts in [
+            [16, 32, 16],
+            [24, 32, 48],
+            [32, 32, 64],
+            [0, 0, 0],
+            [8, 0, 0],
+            [0, 0, 128],
+            [64, 32, 32],
+        ] {
+            let inputs = inputs(&bytes, parts);
+            let want = inputs.each_ref().map(one_state);
+            let mut got = [[0u8; 32]; 8];
+            sha3_keccak8x_shake256(&inputs, &RC, &mut got, vl);
+            assert_eq!(got, want, "{parts:?}");
+        }
+    }
+
+    // What valgrind hides: SLH-DSA's eight-way hashes take SK.seed, so
+    // `admin/ct-sde` compares their traces for two seeds.
+    #[cfg(feature = "slh-dsa")]
+    #[test]
+    #[ignore = "admin/ct-sde runs it under Intel SDE"]
+    fn ct_sde_keccak8x() {
+        let vl = HaveAvx512Vl::check().expect("AVX-512 VL");
+        let mut x = super::super::ct_sde::seed();
+        let bytes: [u8; 1200] = core::array::from_fn(|_| {
+            x = x.wrapping_mul(0x9e3779b97f4a7c15).wrapping_add(1);
+            (x >> 56) as u8
+        });
+        let inputs = inputs(&bytes, [16, 32, 16]);
+        // Returned, so `traced`'s `black_box` keeps the digests' stores and
+        // the permutation feeding them between its marks.
+        super::super::ct_sde::traced(|| {
+            let mut out = [[0u8; 32]; 8];
+            sha3_keccak8x_shake256(&inputs, &RC, &mut out, vl);
+            out
+        });
+    }
 
     // Every count of states, each against the one-state routine, with
     // AVX-512 and, as `generic::keccak8` runs it, without.

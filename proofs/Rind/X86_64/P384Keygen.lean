@@ -1,9 +1,11 @@
-import Rind.X86_64.P384
-import Rind.X86_64.Naf
-import Rind.P384Comb
-import Rind.X86_64.P384Table
-import Rind.X86_64.P384Select
-import Rind.X86_64.VgP384
+module
+public import Rind.X86_64.P384
+public import Rind.X86_64.Naf
+public import Rind.P384Comb
+public import Rind.X86_64.P384Table
+public import Rind.X86_64.P384Select
+public import Rind.X86_64.VgP384
+@[expose] public section
 open Aeneas Aeneas.Std Result rind.spec rind.spec.comb384
 
 /-!
@@ -739,29 +741,132 @@ theorem be_any_size_48_spec (s : Slice U8) (h : s.length = 48) :
   step as ⟨w, hw⟩
   simp [hw]
 
-theorem from_bytes_checked_spec (bytes : Slice U8) (hl : bytes.length = 48) :
+theorem add_leading_zeroes_6_spec (s : Slice U8) (h : s.length < 48) :
+    mid.util.big_endian_slice_any_size_to_u64x6.add_leading_zeroes s ⦃ w =>
+      wordsNat w.val = beNat s.val ⦄ := by
+  unfold mid.util.big_endian_slice_any_size_to_u64x6.add_leading_zeroes
+  have hsl : s.len.val = s.length := rfl
+  step as ⟨i, hi⟩
+  step as ⟨i2, hi2⟩
+  step with index_mut_from_spec (Array.repeat 48#usize 0#u8) i2 (by scalar_tac) as ⟨d, back, hdl, hback⟩
+  step with core.slice.Slice.copy_from_slice.step_spec core.marker.CopyU8 d s
+      (by simp only [Slice.length] at hdl hsl h ⊢; omega)
+    as ⟨d1, hd1⟩
+  step as ⟨w, hw⟩
+  rw [hw, hback d1 (by subst hd1; simp only [Slice.length] at hdl hsl h ⊢; omega), hd1, Array.repeat_val,
+    List.take_replicate]
+  exact beNat_zeros _ _
+
+theorem remove_leading_zeroes_6_spec (s : Slice U8) (h : 48 < s.length) :
+    mid.util.big_endian_slice_any_size_to_u64x6.remove_leading_zeroes_loop s ⦃ o =>
+      if beNat s.val < 2 ^ 384 then ∃ w, o = some w ∧ wordsNat w.val = beNat s.val
+      else o = none ⦄ := by
+  unfold mid.util.big_endian_slice_any_size_to_u64x6.remove_leading_zeroes_loop
+  apply loop.spec_decr_nat (fun x : Slice U8 => x.length)
+    (fun x => 48 < x.length ∧ beNat x.val = beNat s.val)
+  · rintro x ⟨hx, hv⟩
+    unfold mid.util.big_endian_slice_any_size_to_u64x6.remove_leading_zeroes_loop.body
+    rcases hxv : x.val with _ | ⟨b, t⟩
+    · simp [Slice.length, hxv] at hx
+    obtain ⟨r, hr, hrv⟩ : ∃ r : Slice U8,
+        core.slice.Slice.split_first x = ok (some (b, r)) ∧ r.val = t := by
+      unfold core.slice.Slice.split_first; split <;> rename_i h' <;> simp_all
+    have hxl : x.length = t.length + 1 := by simp [Slice.length, hxv]
+    have hrl : r.length = t.length := by simp [Slice.length, hrv]
+    rw [hr]
+    simp only [bind_ok]
+    show (if b = 0#u8 then _ else _) ⦃ _ ⦄
+    by_cases hb : b = 0#u8
+    · have hrz : beNat r.val = beNat s.val := by
+        rw [← hv, hxv, hrv, hb]; exact (beNat_zeros 1 t).symm
+      simp only [hb, ↓reduceIte]
+      by_cases hr32 : r.length = 48
+      · have hl : r.len = 48#usize :=
+          UScalar.eq_of_val_eq (by simpa [Slice.len, Slice.length] using hr32)
+        have hlt : beNat s.val < 2 ^ 384 := by
+          rw [← hrz]; have := beNat_lt r.val; rwa [show r.val.length = 48 from hr32] at this
+        simp only [core.array.TryFromSharedArraySlice.try_from, hl, ↓reduceDIte, bind_ok]
+        step as ⟨w, hw⟩
+        simp only [hlt, ↓reduceIte]
+        exact ⟨w, rfl, by rw [hw, ← hrz]; simp⟩
+      · have hl : ¬ r.len = 48#usize := by
+          intro h'; apply hr32; simpa [Slice.len, Slice.length] using congrArg UScalar.val h'
+        simp only [core.array.TryFromSharedArraySlice.try_from, hl, ↓reduceDIte, bind_ok,
+          WP.spec_ok]
+        exact ⟨⟨by omega, hrz⟩, by omega⟩
+    · simp only [hb, ↓reduceIte, WP.spec_ok]
+      have hge : 2 ^ 384 ≤ beNat s.val := by
+        rw [← hv, hxv]
+        calc 2 ^ 384 = 256 ^ 48 := by norm_num
+          _ ≤ 256 ^ t.length := Nat.pow_le_pow_right (by norm_num) (by omega)
+          _ ≤ beNat (b :: t) := beNat_ge_of_head hb
+      simp only [show ¬ beNat s.val < 2 ^ 384 by omega, ↓reduceIte]
+  · exact ⟨h, rfl⟩
+
+/-- `big_endian_slice_any_size_to_u64x6` of bytes of any length: their
+big-endian value, if it fits 384 bits. -/
+theorem be_any_size_6_spec (s : Slice U8) :
+    mid.util.big_endian_slice_any_size_to_u64x6 s ⦃ o =>
+      if beNat s.val < 2 ^ 384 then ∃ w, o = some w ∧ wordsNat w.val = beNat s.val
+      else o = none ⦄ := by
+  by_cases h32 : s.length = 48
+  · have hlt : beNat s.val < 2 ^ 384 := by
+      have := beNat_lt s.val; rwa [show s.val.length = 48 from h32] at this
+    simp only [hlt, ↓reduceIte]
+    exact be_any_size_48_spec s h32
+  unfold mid.util.big_endian_slice_any_size_to_u64x6
+  have hl : ¬ s.len = 48#usize := by
+    intro h; apply h32; simpa [Slice.len, Slice.length] using congrArg UScalar.val h
+  have hsl : s.len.val = s.length := rfl
+  simp only [core.array.TryFromSharedArraySlice.try_from, hl, ↓reduceDIte, bind_ok]
+  step as ⟨i1, hi1⟩
+  split
+  · rename_i hlt
+    have hs : s.length < 48 := by scalar_tac
+    step with add_leading_zeroes_6_spec s hs as ⟨w, hw⟩
+    have hb : beNat s.val < 2 ^ 384 :=
+      lt_of_lt_of_le (beNat_lt s.val)
+        (by rw [show (2 : Nat) ^ 384 = 256 ^ 48 by norm_num]
+            exact Nat.pow_le_pow_right (by norm_num) (by simp [Slice.length] at hs; omega))
+    simp only [hb, ↓reduceIte]
+    exact ⟨w, rfl, hw⟩
+  · rename_i hge
+    exact remove_leading_zeroes_6_spec s (by scalar_tac)
+
+/-- `Scalar::from_bytes_checked` of big-endian bytes of any length: their
+value, if it is in [1, n). -/
+theorem from_bytes_checked_spec (bytes : Slice U8) :
     mid.p384.Scalar.from_bytes_checked bytes ⦃ r =>
       if 0 < beNat bytes.val ∧ beNat bytes.val < n384 then
         ∃ sc, r = .Ok sc ∧ wordsNat sc.val = beNat bytes.val
       else r = .Err (.KeyRejected .ScalarOutOfRange) ⦄ := by
   unfold mid.p384.Scalar.from_bytes_checked
-  apply WP.spec_bind (be_any_size_48_spec bytes hl)
-  rintro o ⟨w, rfl, hw⟩
-  simp only [core.option.Option.ok_or, core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
-  apply WP.spec_mono (into_range_check_spec w)
-  intro r hr
-  rw [hw] at hr
-  split_ifs at hr ⊢
-  · exact ⟨w, hr, hw⟩
-  · exact hr
+  step with be_any_size_6_spec bytes as ⟨o, ho⟩
+  by_cases hfit : beNat bytes.val < 2 ^ 384
+  · simp only [hfit, ↓reduceIte] at ho
+    obtain ⟨w, rfl, hw⟩ := ho
+    simp only [core.option.Option.ok_or, core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
+    apply WP.spec_mono (into_range_check_spec w)
+    intro r hr
+    rw [hw] at hr
+    split_ifs at hr ⊢
+    · exact ⟨w, hr, hw⟩
+    · exact hr
+  · simp only [hfit, ↓reduceIte] at ho
+    subst ho
+    have hn : n384 < 2 ^ 384 := by unfold n384; decide
+    have hout : ¬ (0 < beNat bytes.val ∧ beNat bytes.val < n384) := fun h => hfit (by omega)
+    simp [core.option.Option.ok_or, core.result.Result.Insts.CoreOpsTry.branch,
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+      error.Error.Insts.CoreConvertFromKeyFormatError.from, hout]
 
-theorem from_bytes_spec (bytes : Slice U8) (hl : bytes.length = 48) :
+theorem from_bytes_spec (bytes : Slice U8) :
     mid.p384.PrivateKey.from_bytes bytes ⦃ r =>
       if 0 < beNat bytes.val ∧ beNat bytes.val < n384 then
         ∃ k, r = .Ok k ∧ wordsNat k.scalar.val = beNat bytes.val
       else r = .Err (.KeyRejected .ScalarOutOfRange) ⦄ := by
   unfold mid.p384.PrivateKey.from_bytes
-  step with from_bytes_checked_spec bytes hl as ⟨r, hr⟩
+  step with from_bytes_checked_spec bytes as ⟨r, hr⟩
   split_ifs at hr ⊢
   · obtain ⟨sc, rfl, hsc⟩ := hr
     simp [core.result.Result.map,
@@ -972,7 +1077,7 @@ theorem generate_loop_spec (draws : Nat → core.result.Result Unit getrandom.er
       simp only [Slice.length, hfrom]; simpa [Slice.length] using hout
     rcases r with _ | e
     · simp only
-      step with from_bytes_spec _ hl as ⟨p, hp⟩
+      step with from_bytes_spec _ as ⟨p, hp⟩
       rw [hfrom] at hp
       split_ifs at hp ⊢ with hr
       · obtain ⟨k, rfl, hk⟩ := hp
@@ -1039,7 +1144,7 @@ theorem load_scalar_spec (h : Runs) (hvg : RunsP384) (algorithm : high.agreement
       apply UScalar.eq_of_val_eq
       simpa [Slice.len, Slice.length, mid.p384.Scalar.BYTES] using hl
     simp only [hlen, ↓reduceIte, hl]
-    step with from_bytes_spec b hl as ⟨r, hr⟩
+    step with from_bytes_spec b as ⟨r, hr⟩
     split_ifs at hr ⊢ with hrange
     · obtain ⟨k, rfl, hk⟩ := hr
       step with core.result.Result.Insts.CoreOpsTry.branch_Ok.spec as ⟨cf, hcf⟩

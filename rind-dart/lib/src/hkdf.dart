@@ -62,9 +62,9 @@ final class HkdfPrk extends Handle {
   /// Derives [length] bytes for the concatenation of [info] (HKDF-Expand),
   /// throwing [RindError.wrongLength] past 255 hash outputs.
   Uint8List expand(List<Uint8List> info, int length) {
-    // Checked before allocating, so a huge length throws rather than
-    // exhausting memory.
-    if (length > 255 * _hashLength) {
+    // Checked before allocating, so a negative length throws this rather
+    // than a RangeError, and a huge one rather than exhausting memory.
+    if (length < 0 || length > 255 * _hashLength) {
       throw const RindException(RindError.wrongLength);
     }
     final joined = BytesBuilder(copy: false);

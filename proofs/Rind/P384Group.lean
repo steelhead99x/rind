@@ -1,5 +1,7 @@
-import Rind.NistGroup
-import Rind.Pratt
+module
+public import Rind.NistGroup
+public import Rind.Pratt
+@[expose] public section
 
 /-!
 # P-384's group
@@ -207,29 +209,13 @@ theorem b384_ne_two : (b384 + 2) % p384 ≠ 0 ∧ (b384 + (p384 - 2)) % p384 ≠
 theorem p384OnCurve_G : p384OnCurve p384G := by
   simp only [p384OnCurve, nist.OnCurve, p384G, p384, b384]; decide
 
-theorem p384_fromM_of_onCurve {x y : Nat} (h : p384OnCurve (some (x, y))) :
-    ∃ X : p384Curve.Point, nist.fromM X = some (x, y) :=
-  nist.fromM_of_onCurve b384_ne_two.1 b384_ne_two.2 h
-
-theorem p384_exists_fromM (P : nist.Point) (hP : p384OnCurve P) : ∃ X : p384Curve.Point, nist.fromM X = P := by
-  match P, hP with
-  | none, _ => exact ⟨0, rfl⟩
-  | some (x, y), h => exact p384_fromM_of_onCurve h
+theorem p384_exists_fromM (P : nist.Point) (hP : p384OnCurve P) : ∃ X : p384Curve.Point, nist.fromM X = P :=
+  nist.exists_fromM b384_ne_two.1 b384_ne_two.2 hP
 
 /-- n·G is infinity: the kernel computes (n - 1)·G and finds -G. -/
-theorem n384_nsmul_G (X : p384Curve.Point) (hX : nist.fromM X = p384G) : n384 • X = 0 := by
-  obtain ⟨G, hG⟩ : ∃ G, p384G = some G := ⟨_, rfl⟩
-  obtain ⟨N, hN⟩ : ∃ N, p384Neg p384G = some N := ⟨_, rfl⟩
-  rw [hG] at hN
-  have hm : nist.mulCheck p384 G 384 (n384 - 1) = some N := by
-    simp only [p384Neg, nist.neg, p384G, Option.some.injEq] at hG hN
-    subst hG hN
-    decide +kernel
-  exact nist.nsmul_G (by simp [n384]) hm hN X (hX.trans hG)
-
-theorem p384_fromM_G : ∃ X : p384Curve.Point, nist.fromM X = p384G ∧ X ≠ 0 ∧ n384 • X = 0 := by
-  obtain ⟨X, hX⟩ := p384_exists_fromM p384G p384OnCurve_G
-  exact ⟨X, hX, by rintro rfl; simp [nist.fromM, p384G] at hX, n384_nsmul_G X hX⟩
+theorem p384_fromM_G : ∃ X : p384Curve.Point, nist.fromM X = p384G ∧ X ≠ 0 ∧ n384 • X = 0 :=
+  nist.fromM_G b384_ne_two.1 b384_ne_two.2 (by simp [n384]) p384OnCurve_G (fuel := 384)
+    (by decide +kernel)
 
 /-- A multiple of G by a scalar in [1, n) has order n, as G does. -/
 theorem p384_g_mult_order (d : Nat) (hd0 : 0 < d) (hd : d < n384) :

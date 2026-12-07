@@ -28,8 +28,10 @@ MARKS = ["52430001:repeat", "52430002:repeat"]
 # The SDE CPU model for tests whose names contain each key, else Sapphire
 # Rapids. Each test asserts that its model takes the path it checks.
 MODELS = {
+    "key_fp16": "-spr",  # Sapphire Rapids: AVX-512 FP16, ahead of `hmac` below.
     "vaes_avx2": "-adl",  # Alder Lake: VAES without AVX-512.
     "hmac": "-arl",  # Arrow Lake: the SHA extensions, for HMAC-SHA1 and -SHA256.
+    "_avx_ifma": "-arl",  # Arrow Lake: AVX-IFMA without AVX-512.
     "_ifma_": "-icx",  # Ice Lake server: AVX-512 IFMA without AVX512_FP16.
     "_vg_avx2": "-arl",  # Arrow Lake: AVX2 without AVX-512, on Intel.
 }

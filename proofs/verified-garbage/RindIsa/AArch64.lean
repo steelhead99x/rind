@@ -1,4 +1,6 @@
-import VerifiedGarbage.TCB.AArch64.Encode
+module
+public import VerifiedGarbage.TCB.AArch64.Encode
+@[expose] public section
 
 /-!
 # rind's extension of VG's AArch64 model
@@ -40,6 +42,12 @@ inductive Instr
   | ld1 (cnt : Nat) (a : VArr) (t : VReg) (n : Reg) (post : Bool)
   /-- `st1 {vt.<a>, …}, [xn]` (ST1 (multiple structures)), as `ld1` -/
   | st1 (cnt : Nat) (a : VArr) (t : VReg) (n : Reg) (post : Bool)
+  /-- `ld1 {vt.1d}, [xn]`, optionally post-indexed by 8 (Q = 0). -/
+  | ld1D (t : VReg) (n : Reg) (post : Bool)
+  /-- `eor vd.8b, vn.8b, vm.8b` (Q = 0). -/
+  | eor8 (d n m : VReg)
+  /-- `ext vd.8b, vn.8b, vm.8b, #imm` (Q = 0). -/
+  | ext8 (d n m : VReg) (imm : Fin 8)
   /-- `stp x29, x30, [sp, #-16]!` (STP, 64-bit, pre-index) -/
   | stpFrame
   /-- `mov x29, sp` (alias of ADD (immediate), `add x29, sp, #0`) -/
@@ -198,6 +206,18 @@ SCTLR_EL1.SA0 makes it (DDI 0487 D1.3.10, "SP alignment checking"), and
 AAPCS64 keeps it (§6.4.5.1, "SP mod 16 = 0"). -/
 def exec : Instr → State → Option State
   | .vg i, s => (VG.AArch64.exec i s.vg).map fun g => { s with vg := g }
+  | .ld1D t n post, s =>
+    let base := s.vg.gpr n
+    (s.vg.load base 8).map fun x =>
+      let g := s.vg.setV t (x.setWidth 128)
+      { s with vg := if post then g.write .x n (base + 8) else g }
+  | .eor8 d n m, s =>
+    let x := (s.vg.v n ^^^ s.vg.v m).setWidth 64
+    some { s with vg := s.vg.setV d (x.setWidth 128) }
+  | .ext8 d n m imm, s =>
+    let pair := (s.vg.v m).setWidth 64 ++ (s.vg.v n).setWidth 64
+    let x := pair.extractLsb' (8 * imm.val) 64
+    some { s with vg := s.vg.setV d (x.setWidth 128) }
   | .ld1 cnt _ t n post, s =>
     if 1 ≤ cnt ∧ cnt ≤ 4 then
       (ldVecs s.vg (s.vg.gpr n) t cnt).map fun g =>
@@ -281,6 +301,8 @@ def exec : Instr → State → Option State
 others each register's or doubleword's. -/
 def addrs : Instr → State → List Addr
   | .vg i, s => VG.AArch64.addrs i s.vg
+  | .ld1D _ n _, s => [s.vg.gpr n]
+  | .eor8 .., _ | .ext8 .., _ => []
   | .ld1 cnt _ _ n _, s | .st1 cnt _ _ n _, s =>
     (List.range cnt).map fun j => s.vg.gpr n + BitVec.ofNat 64 (16 * j)
   | .stpFrame, s => [s.vg.sp - 16, s.vg.sp - 8]
@@ -327,6 +349,10 @@ abbrev isa : ISA where
   push _ _ := none
   pop _ _ _ := none
   requires := Instr.requires
+  -- As VG's own models set them (`ISA.ptrEq`): Lean's pointer test at this
+  -- model's concrete code type.
+  ptrEq := withPtrEq
+  ptrEqDec := withPtrEqDecEq withPtrEq (fun _ _ _ _ => rfl)
 
 /-! ## Machine code -/
 
@@ -346,6 +372,10 @@ and `0 Q 0011001 L 0 11111 opcode size Rn Rt` post-index by the immediate,
 `L` 1 for LD1; and the frame's three fixed words. -/
 def Instr.encode : Instr → Option (List Nat)
   | .vg i => i.encode
+  | .ld1D t n post =>
+    some [(if post then 0x0CDF7C00 else 0x0C407C00) ||| n.index <<< 5 ||| t.index]
+  | .eor8 d n m => some [Enc.v3 0x2E201C00 d n m]
+  | .ext8 d n m imm => some [Enc.v3 (0x2E000000 ||| imm.val <<< 11) d n m]
   | .ld1 cnt a t n post =>
     (ldstOpcode cnt).map fun op =>
       [(if post then 0x4CDF0000 else 0x4C400000) ||| op <<< 12 ||| Enc.vsize a <<< 10 |||
