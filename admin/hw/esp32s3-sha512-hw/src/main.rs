@@ -13,8 +13,8 @@
 
 use std::ffi::{c_int, c_void};
 use std::hint::black_box;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use esp_idf_sys as sys;
@@ -165,7 +165,11 @@ fn region(p: *const u8) -> &'static str {
         0x3fc8_8000..0x3fd0_0000 => "dram",
         0x3c00_0000..0x3e00_0000 => {
             // SAFETY: a pure address test.
-            if unsafe { sys::esp_ptr_external_ram(p.cast()) } { "psram" } else { "flash" }
+            if unsafe { sys::esp_ptr_external_ram(p.cast()) } {
+                "psram"
+            } else {
+                "flash"
+            }
         }
         _ => "other",
     }
@@ -181,13 +185,23 @@ struct Check {
 
 impl Check {
     fn new(name: &'static str) -> Self {
-        Self { name, cases: 0, failure: None, start: now_us() }
+        Self {
+            name,
+            cases: 0,
+            failure: None,
+            start: now_us(),
+        }
     }
 
     fn eq(&mut self, got: [u8; 64], want: [u8; 64], what: impl FnOnce() -> String) {
         self.cases += 1;
         if got != want && self.failure.is_none() {
-            self.failure = Some(format!("{} got {} want {}", what(), hex(&got[..8]), hex(&want[..8])));
+            self.failure = Some(format!(
+                "{} got {} want {}",
+                what(),
+                hex(&got[..8]),
+                hex(&want[..8])
+            ));
         }
     }
 
@@ -200,7 +214,10 @@ impl Check {
             }
             Some(f) => {
                 totals.1 += 1;
-                println!("DIFF {} FAIL cases={} first: {f}{note}", self.name, self.cases);
+                println!(
+                    "DIFF {} FAIL cases={} first: {f}{note}",
+                    self.name, self.cases
+                );
             }
         }
     }
@@ -209,12 +226,32 @@ impl Check {
 /// Every length to 1,024 bytes, then the DMA chunk (3,968), batch (4,096),
 /// and multi-batch edges.
 fn lengths() -> Vec<usize> {
-    (0..=1024).chain([2047, 2048, 2049, 3967, 3968, 3969, 4095, 4096, 4097, 33 * 128 + 5, 8191, 8192, 70 * 128]).collect()
+    (0..=1024)
+        .chain([
+            2047,
+            2048,
+            2049,
+            3967,
+            3968,
+            3969,
+            4095,
+            4096,
+            4097,
+            33 * 128 + 5,
+            8191,
+            8192,
+            70 * 128,
+        ])
+        .collect()
 }
 
 fn kats(totals: &mut (u32, u32)) {
     let mut line = |name: &str, ok: bool| {
-        if ok { totals.0 += 1 } else { totals.1 += 1 }
+        if ok {
+            totals.0 += 1
+        } else {
+            totals.1 += 1
+        }
         println!("KAT {name} {}", if ok { "PASS" } else { "FAIL" });
     };
     for (name, msg, want) in KATS {
@@ -231,7 +268,10 @@ fn kats(totals: &mut (u32, u32)) {
     fill(buf);
     for (n, want) in SIZES.into_iter().zip(SIZE_KATS) {
         line(&format!("bench-{n}B"), hex(&rind(&buf[..n])) == want);
-        line(&format!("bench-{n}B-flash"), hex(&rind(&FLASH[..n])) == want);
+        line(
+            &format!("bench-{n}B-flash"),
+            hex(&rind(&FLASH[..n])) == want,
+        );
     }
 }
 
@@ -243,7 +283,12 @@ fn differential(totals: &mut (u32, u32)) {
     // One-shot from aligned internal DRAM and at byte offsets 1 to 3.
     let lens = lengths();
     for offset in 0..4 {
-        let name = ["one-shot-dram-aligned", "one-shot-dram-offset1", "one-shot-dram-offset2", "one-shot-dram-offset3"][offset];
+        let name = [
+            "one-shot-dram-aligned",
+            "one-shot-dram-offset1",
+            "one-shot-dram-offset2",
+            "one-shot-dram-offset3",
+        ][offset];
         let mut c = Check::new(name);
         check_prefixes(&mut c, &all[offset..], &lens, "");
         c.report(totals, &format!(" at={}", region(all[offset..].as_ptr())));
@@ -260,13 +305,20 @@ fn differential(totals: &mut (u32, u32)) {
     let mut stack = [0u8; 5000];
     fill(&mut stack);
     let mut c = Check::new("one-shot-stack");
-    check_prefixes(&mut c, &stack, &[0, 1, 127, 128, 129, 257, 1500, 3968, 4096, 4097, 5000], "");
+    check_prefixes(
+        &mut c,
+        &stack,
+        &[0, 1, 127, 128, 129, 257, 1500, 3968, 4096, 4097, 5000],
+        "",
+    );
     c.report(totals, &format!(" at={}", region(stack.as_ptr())));
 
     // From external PSRAM, when the board has it.
     let psram_len = 20000;
     // SAFETY: plain heap call; the buffer is freed below.
-    let p = unsafe { sys::heap_caps_malloc(psram_len, sys::MALLOC_CAP_SPIRAM | sys::MALLOC_CAP_8BIT) }.cast::<u8>();
+    let p =
+        unsafe { sys::heap_caps_malloc(psram_len, sys::MALLOC_CAP_SPIRAM | sys::MALLOC_CAP_8BIT) }
+            .cast::<u8>();
     if p.is_null() {
         println!("DIFF one-shot-psram SKIP no PSRAM");
     } else {
@@ -286,10 +338,35 @@ fn differential(totals: &mut (u32, u32)) {
     // threshold (256, 257), DMA chunk (3968), and batch (4096) edges.
     let m = &all[..PATTERN_LEN];
     let mut c = Check::new("split-updates");
-    let split_lens = [0, 1, 111, 112, 113, 127, 128, 129, 255, 256, 257, 300, 3968, 4095, 4096, 4097, 4096 + 128 * 3 + 5, 8192, PATTERN_LEN];
-    let wants = [prefix_refs(&all[..], &split_lens), prefix_refs(&all[1..], &split_lens)];
+    let split_lens = [
+        0,
+        1,
+        111,
+        112,
+        113,
+        127,
+        128,
+        129,
+        255,
+        256,
+        257,
+        300,
+        3968,
+        4095,
+        4096,
+        4097,
+        4096 + 128 * 3 + 5,
+        8192,
+        PATTERN_LEN,
+    ];
+    let wants = [
+        prefix_refs(&all[..], &split_lens),
+        prefix_refs(&all[1..], &split_lens),
+    ];
     for (i, len) in split_lens.into_iter().enumerate() {
-        for split in [0, 1, 63, 111, 112, 127, 128, 129, 256, 257, 3968, 4096, 4097] {
+        for split in [
+            0, 1, 63, 111, 112, 127, 128, 129, 256, 257, 3968, 4096, 4097,
+        ] {
             if split > len {
                 continue;
             }
@@ -299,7 +376,9 @@ fn differential(totals: &mut (u32, u32)) {
                 let mut ctx = Context::new(&SHA512);
                 ctx.update(a);
                 ctx.update(b);
-                c.eq(ctx.finish().as_ref().try_into().unwrap(), want, || format!("len {len} split {split} offset {offset}"));
+                c.eq(ctx.finish().as_ref().try_into().unwrap(), want, || {
+                    format!("len {len} split {split} offset {offset}")
+                });
             }
         }
     }
@@ -313,7 +392,9 @@ fn differential(totals: &mut (u32, u32)) {
         for piece in m.chunks(chunk) {
             ctx.update(piece);
         }
-        c.eq(ctx.finish().as_ref().try_into().unwrap(), want, || format!("chunk {chunk}"));
+        c.eq(ctx.finish().as_ref().try_into().unwrap(), want, || {
+            format!("chunk {chunk}")
+        });
     }
     c.report(totals, &format!(" len={PATTERN_LEN}"));
 
@@ -333,12 +414,28 @@ fn differential(totals: &mut (u32, u32)) {
         }
     }
     let mut fork = x.clone();
-    c.eq(x.clone().finish().as_ref().try_into().unwrap(), reference(a), || "x".into());
-    c.eq(y.finish().as_ref().try_into().unwrap(), reference(b), || "y".into());
+    c.eq(
+        x.clone().finish().as_ref().try_into().unwrap(),
+        reference(a),
+        || "x".into(),
+    );
+    c.eq(
+        y.finish().as_ref().try_into().unwrap(),
+        reference(b),
+        || "y".into(),
+    );
     fork.update(b);
     x.update(a);
-    c.eq(fork.finish().as_ref().try_into().unwrap(), reference(&[a, b].concat()), || "fork".into());
-    c.eq(x.finish().as_ref().try_into().unwrap(), reference(&[a, a].concat()), || "x then a".into());
+    c.eq(
+        fork.finish().as_ref().try_into().unwrap(),
+        reference(&[a, b].concat()),
+        || "fork".into(),
+    );
+    c.eq(
+        x.finish().as_ref().try_into().unwrap(),
+        reference(&[a, a].concat()),
+        || "x then a".into(),
+    );
     c.report(totals, "");
 }
 
@@ -396,7 +493,9 @@ fn concurrent_mbedtls(totals: &mut (u32, u32)) {
             for piece in data[..len].chunks(1 + i % 700) {
                 ctx.update(piece);
             }
-            c.eq(ctx.finish().as_ref().try_into().unwrap(), wants[k], || format!("rind split len {len}"));
+            c.eq(ctx.finish().as_ref().try_into().unwrap(), wants[k], || {
+                format!("rind split len {len}")
+            });
         }
         i += 1;
     }
@@ -437,8 +536,11 @@ fn bench(rounds: u32, ms: i64) {
     let mut words = dram(16384);
     let buf = &mut as_bytes(&mut words)[..16384];
     fill(buf);
-    let rows: [(&str, &dyn Fn(&[u8]) -> [u8; 64], bool); 3] =
-        [("rind", &rind, false), ("mbedtls", &mbedtls, false), ("rind-flash", &rind, true)];
+    let rows: [(&str, &dyn Fn(&[u8]) -> [u8; 64], bool); 3] = [
+        ("rind", &rind, false),
+        ("mbedtls", &mbedtls, false),
+        ("rind-flash", &rind, true),
+    ];
     for round in 1..=rounds {
         for n in SIZES {
             for (name, f, flash) in rows {
@@ -448,7 +550,9 @@ fn bench(rounds: u32, ms: i64) {
                 let data = if flash { &FLASH[..n] } else { &buf[..n] };
                 let (count, us) = window(f, data, ms);
                 let rate = count as f64 * 1e6 / us as f64;
-                println!("BENCH round={round} provider={name} bytes={n} digests={count} us={us} rate={rate:.1}");
+                println!(
+                    "BENCH round={round} provider={name} bytes={n} digests={count} us={us} rate={rate:.1}"
+                );
             }
         }
         println!("ROUND-END {round}");
@@ -460,7 +564,11 @@ fn bench(rounds: u32, ms: i64) {
 fn dma_retry() {
     let mut held = Vec::new();
     for _ in 0..8 {
-        let config = GdmaAllocConfig { sibling: std::ptr::null_mut(), direction: 0, flags: 0 };
+        let config = GdmaAllocConfig {
+            sibling: std::ptr::null_mut(),
+            direction: 0,
+            flags: 0,
+        };
         let mut chan = std::ptr::null_mut();
         // SAFETY: valid config and out-pointer.
         if unsafe { gdma_new_ahb_channel(&config, &mut chan) } != 0 {
@@ -477,7 +585,10 @@ fn dma_retry() {
         let t0 = now_us();
         let got = rind(buf);
         let us = now_us() - t0;
-        println!("DMA call={call} us={us} {}", if got == want { "PASS" } else { "FAIL" });
+        println!(
+            "DMA call={call} us={us} {}",
+            if got == want { "PASS" } else { "FAIL" }
+        );
     }
     for chan in held {
         // SAFETY: allocated above.
@@ -486,7 +597,10 @@ fn dma_retry() {
     let t0 = now_us();
     let got = rind(buf);
     let us = now_us() - t0;
-    println!("DMA call=released us={us} {}", if got == want { "PASS" } else { "FAIL" });
+    println!(
+        "DMA call=released us={us} {}",
+        if got == want { "PASS" } else { "FAIL" }
+    );
 }
 
 fn main() {
@@ -494,14 +608,30 @@ fn main() {
     // Time for the host to open the console after flashing or a restart.
     std::thread::sleep(Duration::from_secs(3));
     let label = option_env!("RIND_FW_LABEL").unwrap_or("unlabelled");
-    let rounds: u32 = option_env!("RIND_FW_ROUNDS").and_then(|r| r.parse().ok()).unwrap_or(3);
-    let ms: i64 = option_env!("RIND_FW_WINDOW_MS").and_then(|r| r.parse().ok()).unwrap_or(5000);
+    let rounds: u32 = option_env!("RIND_FW_ROUNDS")
+        .and_then(|r| r.parse().ok())
+        .unwrap_or(3);
+    let ms: i64 = option_env!("RIND_FW_WINDOW_MS")
+        .and_then(|r| r.parse().ok())
+        .unwrap_or(5000);
     // SAFETY: ESP-IDF sets the CPU clock before app_main.
     let mhz = unsafe { esp_clk_cpu_freq() } / 1_000_000;
     // SAFETY: plain queries.
-    let (reason, psram) = unsafe { (sys::esp_reset_reason(), sys::heap_caps_get_total_size(sys::MALLOC_CAP_SPIRAM)) };
-    let phase = if reason == sys::esp_reset_reason_t_ESP_RST_SW { 2 } else { 1 };
-    println!("SHA512-HW v1 label={label} hw={} mhz={mhz} psram={psram} phase={phase} rounds={rounds} window_ms={ms}", u8::from(HW));
+    let (reason, psram) = unsafe {
+        (
+            sys::esp_reset_reason(),
+            sys::heap_caps_get_total_size(sys::MALLOC_CAP_SPIRAM),
+        )
+    };
+    let phase = if reason == sys::esp_reset_reason_t_ESP_RST_SW {
+        2
+    } else {
+        1
+    };
+    println!(
+        "SHA512-HW v1 label={label} hw={} mhz={mhz} psram={psram} phase={phase} rounds={rounds} window_ms={ms}",
+        u8::from(HW)
+    );
     if phase == 1 {
         let mut totals = (0, 0);
         kats(&mut totals);
