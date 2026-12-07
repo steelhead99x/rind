@@ -2,7 +2,7 @@
 
 ## Goal
 
-On the official `amd-ryzen-7-255` host (Zen 4), `p384-ecdsa-sign` takes no more than 1.1× verified-garbage's time. The 2026-12-06 refresh at steelhead99x/rind `5fb3bdc9` (pull request 440) recorded rind at 24.66 µs against verified-garbage's 22.33 µs, 1.104× in the median (1.095× to 1.104× across the three runs).
+On the official `amd-ryzen-7-255` host (Zen 4), `p384-ecdsa-sign` takes no more than 1.1× verified-garbage's time. The 2026-12-06 refresh at steelhead99x/rind `5fb3bdc9` (pull request 440) recorded rind at 24.66 µs against verified-garbage's 22.33 µs, 1.104× in the median (1.095× to 1.104× across the three runs). The refresh at `6ce8630f` recorded 24.06 against 22.10 µs, 1.089× (1.083× to 1.090×), under the line, so `benchmarks/gaps.toml` no longer lists it; the profile and fix plan still stand.
 
 ## Plan
 

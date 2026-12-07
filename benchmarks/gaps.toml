@@ -125,16 +125,6 @@ on = ["x86_64", "no AVX2", "no AVX"]
 reason = "Not reproduced: only the November 28 weekly run, which these tier columns still hold, timed it, on AMD's EPYC 7763 (Zen 3), 9V74 (Zen 4), and 9V45 (Zen 5). Twelve later hosted rows on those three CPUs, covering each tier on each but the 9V45 without AVX, took 0.57 to 0.89× aws-lc-rs's time with the same CBC code and harness; https://github.com/kixel-ai/rind/pull/1444 lists them and the Ryzen 9 5900XT and 9950X runs. Delete this entry once a tier refresh drops the gap."
 
 [[gap]]
-operations = ["sha1/64B"]
-on = ["amd-ryzen-7-255"]
-quest = "/quest/m2/speed/amd-ryzen-9-3900x-sha1-64b.md"
-
-[[gap]]
 operations = ["oprf-ristretto255-blind"]
 on = ["amd-ryzen-7-255"]
 quest = "/quest/m2/speed/amd-ryzen-7-255-oprf-blind.md"
-
-[[gap]]
-operations = ["p384-ecdsa-sign"]
-on = ["amd-ryzen-7-255"]
-quest = "/quest/m2/speed/amd-ryzen-7-255-p384-sign.md"
