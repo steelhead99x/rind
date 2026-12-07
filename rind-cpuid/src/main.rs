@@ -123,9 +123,9 @@ fn main() {
     );
 }
 
-/// Reports the current wide-multiplier schedule and whether all online CPUs
-/// choose VG for P-256 key derivation and ECDH. Benchmark pinning and core
-/// reservation can change the CPU set after the probe.
+/// Reports the wide-multiplier schedule rind picks on the core this runs on,
+/// and whether rind keeps VG for P-256 key derivation, ECDH, and signing on
+/// this host, by the library's rule.
 #[cfg(target_arch = "aarch64")]
 fn scalar_mul_backends() -> (bool, bool) {
     #[cfg(target_os = "linux")]
@@ -136,69 +136,61 @@ fn scalar_mul_backends() -> (bool, bool) {
             return (true, true);
         }
         // Linux announced EL0 access to MIDR_EL1 through HWCAP_CPUID.
-        let arm_part = || {
-            let midr: u64;
-            // SAFETY: Linux emulates the EL0 read when HWCAP_CPUID is set.
-            unsafe {
-                core::arch::asm!(
-                    "mrs {}, midr_el1",
-                    out(reg) midr,
-                    options(nomem, nostack, preserves_flags)
-                );
-            }
-            let implementer = (midr >> 24) & 0xff;
-            (implementer == 0x41).then_some((midr >> 4) & 0xfff)
-        };
+        let midr: u64;
+        // SAFETY: Linux emulates the EL0 read when HWCAP_CPUID is set.
+        unsafe {
+            core::arch::asm!(
+                "mrs {}, midr_el1",
+                out(reg) midr,
+                options(nomem, nostack, preserves_flags)
+            );
+        }
+        let part = ((midr >> 24) & 0xff == 0x41).then_some((midr >> 4) & 0xfff);
 
-        // Keep the lists in sync with low/aarch64/cpu.rs. Neoverse N1 uses
-        // narrow multiplication, but still selects VG for P-256.
-        let wide = !matches!(arm_part(), Some(0xd08 | 0xd0b | 0xd0c));
-        let all_p256_vg = all_online_cpus(|| !matches!(arm_part(), Some(0xd08 | 0xd0b)));
-        (wide, all_p256_vg)
+        // Keep the lists and the host rule in sync with
+        // `detect_wide_multiplier` and `detect_p256_narrow` in
+        // rind/src/low/aarch64/cpu.rs. Neoverse N1 uses narrow multiplication
+        // but keeps VG for P-256, and rind's own P-256 runs only when every
+        // CPU sysfs lists names the same Cortex-A72 or A76.
+        let wide = !matches!(part, Some(0xd08 | 0xd0b | 0xd0c));
+        let narrow_p256 = matches!(part, Some(0xd08 | 0xd0b)) && homogeneous_host(midr);
+        (wide, !narrow_p256)
     }
     #[cfg(not(target_os = "linux"))]
     (true, true)
 }
 
-/// Pin the probe thread to each online CPU and check it. Withhold the
-/// badge if any online CPU cannot be inspected, including under a restricted
-/// affinity mask. The benchmark may widen its affinity after the probe.
+/// Whether every CPU under /sys/devices/system/cpu reports a `midr_el1` with
+/// `midr`'s implementer and part, as rind's `homogeneous_p256_host` asks.
 #[cfg(all(target_arch = "aarch64", target_os = "linux"))]
-fn all_online_cpus(mut check: impl FnMut() -> bool) -> bool {
-    let Ok(online) = std::fs::read_to_string("/sys/devices/system/cpu/online") else {
+fn homogeneous_host(midr: u64) -> bool {
+    const IMPLEMENTER_AND_PART: u64 = 0xff00_fff0;
+    let Ok(cpus) = std::fs::read_dir("/sys/devices/system/cpu") else {
         return false;
     };
-    // SAFETY: cpu_set_t is a bitset with a valid all-zero representation.
-    let mut eligible: libc::cpu_set_t = unsafe { core::mem::zeroed() };
-    let size = core::mem::size_of_val(&eligible);
-    // SAFETY: eligible names an allocated bitset of the stated size.
-    if unsafe { libc::sched_getaffinity(0, size, &mut eligible) } != 0 {
-        return false;
-    }
-    for range in online.trim().split(',') {
-        let (first, last) = range.split_once('-').unwrap_or((range, range));
-        let (Ok(first), Ok(last)) = (first.parse::<usize>(), last.parse::<usize>()) else {
+    let mut found = false;
+    for entry in cpus {
+        let Ok(entry) = entry else { return false };
+        let name = entry.file_name();
+        let Some(index) = name.to_str().and_then(|name| name.strip_prefix("cpu")) else {
+            continue;
+        };
+        if index.is_empty() || !index.bytes().all(|byte| byte.is_ascii_digit()) {
+            continue;
+        }
+        let Ok(value) = std::fs::read_to_string(entry.path().join("regs/identification/midr_el1"))
+        else {
             return false;
         };
-        if first > last || last >= libc::CPU_SETSIZE as usize {
+        let Ok(candidate) = u64::from_str_radix(value.trim().trim_start_matches("0x"), 16) else {
+            return false;
+        };
+        if candidate & IMPLEMENTER_AND_PART != midr & IMPLEMENTER_AND_PART {
             return false;
         }
-        for cpu in first..=last {
-            // SAFETY: cpu lies within both bitsets.
-            let pinned = unsafe {
-                if !libc::CPU_ISSET(cpu, &eligible) {
-                    return false;
-                }
-                let mut one: libc::cpu_set_t = core::mem::zeroed();
-                libc::CPU_SET(cpu, &mut one);
-                libc::sched_setaffinity(0, size, &one)
-            };
-            if pinned != 0 || !check() {
-                return false;
-            }
-        }
+        found = true;
     }
-    true
+    found
 }
 
 /// 32-bit ARM Linux and Android: the features the kernel reports to a 32-bit

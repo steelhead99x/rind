@@ -23,9 +23,10 @@ namespace rind.x86_64
 
 /-! ## What the theorems state -/
 
-/-- pyca/verified-garbage's P-256 checks return, reading no input: `check`,
-for verification, `check_public_key`, for the public key's derivation, and
-`check_ecdh`, for ECDH. Where one passes, P-256 runs VG's routine, whose
+/-- pyca/verified-garbage's P-256 checks return: `check`, for verification,
+`check_public_key`, for the public key's derivation, and `check_ecdh`, for
+ECDH. On x86_64 they read no input; on 64-bit Arm Linux the last two read
+`MIDR_EL1` and, on the first call, every CPU's `midr_el1` in sysfs. Where one passes, P-256 runs VG's routine, whose
 contract `Rind.X86_64.VgP256` states, and otherwise rind's own; the theorems
 cover both modeled cases. On 64-bit Arm the scalar-multiplication model
 uses s2n-bignum's `_alt` schedules. Cortex-A72 and Cortex-A76 select the

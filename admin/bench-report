@@ -2308,6 +2308,12 @@ def measured_since(since, commit):
     )
 
 
+# The commit that first gave rind's own P-256 routines to some aarch64
+# cores; before it, every aarch64 core ran VG's for key derivation, ECDH,
+# and signing.
+P256_SELECTION_SINCE = "8df03711ef2304eddc2b81a61067a55232effbab"
+
+
 def proof_for(verified, library, row, host, any_os=False, current=False):
     """The entry that verifies a library's code for an operation on a host,
     or with `any_os`, on the same CPU under any OS. A result's ✓ needs the
@@ -2315,9 +2321,17 @@ def proof_for(verified, library, row, host, any_os=False, current=False):
     verified page asks of the code the host runs today, it does not."""
     cpuid = host.get("rind_cpu", {}).get("cpuid", {})
     arch = host_arch(host)
-    if arch == "aarch64" and "p256_vg" not in cpuid and host_os(host) == "macos":
-        # macOS always uses VG for these operations. An old Linux probe
-        # only read one core, which cannot identify a mixed host's path.
+    if arch == "aarch64" and "p256_vg" not in cpuid and (
+        host_os(host) == "macos"
+        or cpuid.get("wide_mul") == 1
+        or (not current and not measured_since(P256_SELECTION_SINCE, host.get("commit", "")))
+    ):
+        # macOS always uses VG for these operations. On Linux, rind's own
+        # narrow routines need the narrow schedules, so a probe from before
+        # `p256_vg` that read `wide_mul` 1 ran VG, and a result measured
+        # before the selection existed ran VG on every core. Otherwise a
+        # missing `p256_vg`, or `wide_mul` 0 alone, cannot say whether every
+        # core was a Cortex-A72 or A76.
         cpuid = {**cpuid, "p256_vg": 1}
     # Reports from before the Coffee Lake U0 gate measured the old dispatch.
     cpuid = {"coffee_lake_u0": 0} | cpuid

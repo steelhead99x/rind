@@ -839,7 +839,9 @@ rind's proof of the glue around them, as `proofs/README.md` describes.
 On Cortex-A72 and Cortex-A76, the narrow s2n-bignum routines handle ECDH,
 public-key derivation, and signing's nonce point. Their routine proofs do
 not yet compose with rind's end-to-end Lean proof. On the A76, VG took
-1.05 to 1.32× aws-lc-rs's time for these operations. On the A72, its ECDH
+1.05× aws-lc-rs's time for key generation and 1.32× for ECDH, and the
+narrow routines took 0.87× and 0.94×; VG's signing was already ahead
+(0.71×), and the narrow routines cut it to 0.61×. On the A72, VG's ECDH
 took 1.05×. Neoverse N1 keeps VG because P-256 was not timed there.
 
 P384 base point multiplication uses a comb of 20 tables of 16 affine points

@@ -43,7 +43,12 @@ them. Builds for `x86_64` macOS are untested.
   the process, as aws-lc does. On a chip that mixes core types, such as
   Cortex-A76 with Cortex-A55, every core then runs the schedule that first
   core picked: correct and constant time on each, only slower on the cores
-  it was not picked for.
+  it was not picked for. P-256 key generation, ECDH, and signing take rind's own
+  narrow s2n-bignum routines rather than verified-garbage's only when that
+  first core is a Cortex-A72 or Cortex-A76 and every CPU sysfs lists names
+  the same part; a mixed chip, or one whose sysfs cannot be read, keeps
+  verified-garbage's. That check reads sysfs once, on the first P-256 key
+  generation, ECDH, or signing, and no other detection opens a file.
 - `x86_64` runs on every x86_64 CPU. It needs a target that enables SSE2,
   as every one with an OS does; `x86_64-unknown-none` and
   `x86_64-unknown-uefi` disable it and run the portable backend. Without `aes` and `pclmulqdq`, as on

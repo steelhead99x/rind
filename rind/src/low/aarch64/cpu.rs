@@ -196,12 +196,18 @@ pub(crate) fn wide_multiplier() -> bool {
 /// or a Cortex-A76 (the Pi 5's), on the narrow schedules. Neoverse N1 is
 /// narrow too, but no timing of it exists, so P-256 keeps VG's routines
 /// there.
+///
+/// Cached apart from [`wide_multiplier`], because on Linux the first call
+/// reads every CPU's `midr_el1` from sysfs (see [`homogeneous_p256_host`]):
+/// that file access happens only on the first P-256 key generation, ECDH,
+/// or signing, never in the detection X25519, Ed25519, or P-384 share.
 #[inline]
 pub(crate) fn narrow_p256_core() -> bool {
-    if WIDE.load(Ordering::Relaxed) == WIDE_UNSET {
-        detect_wide_once();
+    match P256.load(Ordering::Relaxed) {
+        PICK_UNSET => detect_p256_once(),
+        PICK_ON => true,
+        _ => false,
     }
-    WIDE.load(Ordering::Relaxed) == WIDE_NARROW_P256
 }
 
 /// Whether single-state Keccak-f runs s2n-bignum's `sha3_keccak_f1600_alt2`
@@ -256,8 +262,8 @@ static WIDE: AtomicU8 = AtomicU8::new(WIDE_UNSET);
 const WIDE_UNSET: u8 = 0;
 const WIDE_NARROW: u8 = 1;
 const WIDE_ALT: u8 = 2;
-/// Narrow, and the core is a Cortex-A72 or A76 (see [`narrow_p256_core`]).
-const WIDE_NARROW_P256: u8 = 3;
+/// [`narrow_p256_core`]'s choice, cached as [`KECCAK`] is.
+static P256: AtomicU8 = AtomicU8::new(PICK_UNSET);
 /// [`keccak_alt2`]'s choice, cached as [`WIDE`] is.
 static KECCAK: AtomicU8 = AtomicU8::new(PICK_UNSET);
 const PICK_UNSET: u8 = 0;
@@ -339,15 +345,35 @@ fn wide_toggle(detected: bool) -> bool {
 #[cold]
 #[inline(never)]
 fn detect_wide_once() -> bool {
-    let (detected, p256) = detect_wide_multiplier();
-    let wide = wide_toggle(detected);
-    let state = match (wide, p256) {
-        (true, _) => WIDE_ALT,
-        (false, true) => WIDE_NARROW_P256,
-        (false, false) => WIDE_NARROW,
-    };
-    WIDE.store(state, Ordering::Relaxed);
+    let wide = wide_toggle(detect_wide_multiplier());
+    WIDE.store(if wide { WIDE_ALT } else { WIDE_NARROW }, Ordering::Relaxed);
     wide
+}
+
+/// The narrow P-256 routines need the narrow schedules (so a forced `_alt`
+/// keeps VG) and a Cortex-A72 or A76 on every CPU.
+#[cold]
+#[inline(never)]
+fn detect_p256_once() -> bool {
+    let narrow = !wide_multiplier() && detect_p256_narrow();
+    P256.store(if narrow { PICK_ON } else { PICK_OFF }, Ordering::Relaxed);
+    narrow
+}
+
+/// Whether `MIDR_EL1` names a Cortex-A72 or A76 and every CPU sysfs lists
+/// names the same part. Unlike [`detect_wide_multiplier`], this opens files
+/// on Linux; only [`narrow_p256_core`] calls it.
+fn detect_p256_narrow() -> bool {
+    #[cfg(all(rind_std, target_os = "linux"))]
+    {
+        #[cfg(all(any(debug_assertions, rind_cpu_disable), not(rind_fips)))]
+        if let Some(midr) = midr_fixture() {
+            return midr.is_some_and(p256_narrow_from_midr);
+        }
+        read_midr().is_some_and(|midr| p256_narrow_from_midr(midr) && homogeneous_p256_host(midr))
+    }
+    #[cfg(not(all(rind_std, target_os = "linux")))]
+    false
 }
 
 /// `RIND_CPU_DISABLE_keccak_alt2` and `RIND_CPU_FORCE_keccak_alt2`, read as
@@ -410,7 +436,7 @@ fn cortex_a72(midr: u64) -> bool {
 /// core the first call ran on. On a chip that mixes core types, the choice
 /// follows that core and is then cached; both schedules are correct and
 /// constant time on every core, so only speed depends on it.
-fn detect_wide_multiplier() -> (bool, bool) {
+fn detect_wide_multiplier() -> bool {
     #[cfg(all(rind_std, target_os = "linux"))]
     {
         // A debug build, or a release one with `--cfg rind_cpu_disable`, can
@@ -418,19 +444,12 @@ fn detect_wide_multiplier() -> (bool, bool) {
         // the FIPS module, which builds with that cfg, compile this out.
         #[cfg(all(any(debug_assertions, rind_cpu_disable), not(rind_fips)))]
         if let Some(midr) = midr_fixture() {
-            return (
-                midr.is_none_or(wide_from_midr),
-                midr.is_some_and(p256_narrow_from_midr),
-            );
+            return midr.is_none_or(wide_from_midr);
         }
-        let midr = read_midr();
-        (
-            midr.is_none_or(wide_from_midr),
-            midr.is_some_and(|midr| p256_narrow_from_midr(midr) && homogeneous_p256_host(midr)),
-        )
+        read_midr().is_none_or(wide_from_midr)
     }
     #[cfg(not(all(rind_std, target_os = "linux")))]
-    (true, false)
+    true
 }
 
 /// Check every CPU the kernel exposes, including CPUs outside this thread's
@@ -1066,6 +1085,7 @@ mod tests {
             let _ = missing_cpu_feature();
             assert_eq!(WIDE.load(Ordering::Relaxed), WIDE_UNSET);
             assert_eq!(KECCAK.load(Ordering::Relaxed), PICK_UNSET);
+            assert_eq!(P256.load(Ordering::Relaxed), PICK_UNSET);
             println!("{CHILD} done");
             return;
         }
@@ -1207,7 +1227,7 @@ mod tests {
         // pass sets it under valgrind (which hides the register), so there is
         // nothing native to compare.
         let midr = read_midr();
-        let detected = detect_wide_multiplier().0;
+        let detected = detect_wide_multiplier();
         let alt2 = detect_keccak_alt2();
         if std::env::var_os("RIND_TEST_MIDR").is_none() && read_midr() == midr {
             assert_eq!(detected, midr.is_none_or(wide_from_midr));
@@ -1243,7 +1263,7 @@ mod tests {
         const CHILD: &str = "RIND_TEST_MIDR_CHILD";
         if std::env::var_os(CHILD).is_some() {
             let mode = std::env::var("RIND_TEST_MIDR").unwrap();
-            let (wide, p256) = detect_wide_multiplier();
+            let (wide, p256) = (detect_wide_multiplier(), detect_p256_narrow());
             assert_eq!(wide, mode != "narrow" && mode != "a72", "{mode}");
             assert_eq!(p256, mode == "narrow" || mode == "a72", "{mode}");
             assert_eq!(detect_keccak_alt2(), mode == "a72", "{mode}");
@@ -1291,6 +1311,8 @@ mod tests {
                     // Disable and force still apply on top of detection.
                     assert_eq!(wide, wide_toggle(expected));
                     assert_eq!(alt2, keccak_toggle(expected_alt2));
+                    // The P-256 core check, which reads sysfs, stays unread.
+                    assert_eq!(P256.load(Ordering::Relaxed), PICK_UNSET);
                     println!("{CHILD} done");
                 }
                 Err(err) if seccomp_unavailable(&err) => {
