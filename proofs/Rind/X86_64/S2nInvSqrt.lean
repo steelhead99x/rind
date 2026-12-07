@@ -1,5 +1,7 @@
-import Rind.X86_64.S2nBignum
-import Mathlib.NumberTheory.LegendreSymbol.JacobiSymbol
+module
+public import Rind.X86_64.S2nBignum
+public import Mathlib.NumberTheory.LegendreSymbol.JacobiSymbol
+@[expose] public section
 open Aeneas Aeneas.Std Result rind.spec
 
 namespace rind.x86_64

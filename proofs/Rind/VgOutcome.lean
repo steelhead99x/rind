@@ -1,5 +1,7 @@
-import Aeneas
-import VerifiedGarbage.Spec.MlKem
+module
+public import Aeneas
+public import VerifiedGarbage.Spec.MlKem
+@[expose] public section
 open Aeneas Aeneas.Std
 
 /-!

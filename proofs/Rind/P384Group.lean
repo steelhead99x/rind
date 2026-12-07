@@ -1,5 +1,7 @@
-import Rind.NistGroup
-import Rind.Pratt
+module
+public import Rind.NistGroup
+public import Rind.Pratt
+@[expose] public section
 
 /-!
 # P-384's group

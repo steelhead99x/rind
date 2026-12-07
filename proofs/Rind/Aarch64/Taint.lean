@@ -1,4 +1,6 @@
-import RindIsa.AArch64
+module
+public import RindIsa.AArch64
+@[expose] public section
 
 open VG VG.AArch64 Rind.AArch64
 

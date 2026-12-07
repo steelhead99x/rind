@@ -1,6 +1,8 @@
-import Rind.X86_64.Sqr8xTriAsm
-import Rind.X86_64.Sqrx8xShift
-import Rind.X86_64.Sqrx8xRedLoop
+module
+public import Rind.X86_64.Sqr8xTriAsm
+public import Rind.X86_64.Sqrx8xShift
+public import Rind.X86_64.Sqrx8xRedLoop
+@[expose] public section
 
 /-! # bn_sqr8x_internal's triangle: offsets and `t`'s value under stores
 

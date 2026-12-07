@@ -1,7 +1,9 @@
-import Rind.Portable.Sha512
-import Rind.Portable.Pbkdf2
-import Rind.Portable.ChaCha20
-import Rind.Portable.Sha3
+module
+public import Rind.Portable.Sha512
+public import Rind.Portable.Pbkdf2
+public import Rind.Portable.ChaCha20
+public import Rind.Portable.Sha3
+@[expose] public section
 open rind.portable
 
 /-!

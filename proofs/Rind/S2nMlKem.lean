@@ -1,11 +1,13 @@
-import Rind.MlKem
+module
+public import Rind.MlKem
+@[expose] public section
 
 /-!
 # s2n-bignum's ML-KEM specs
 
 The functions s2n-bignum's ML-KEM postconditions name, from
-`common/mlkem_mldsa.ml`, `arm/proofs/mlkem_basemul_k3.ml`,
-`x86/proofs/mlkem_mulcache_compute.ml`, and `x86/proofs/mlkem_basemul_k3.ml` at ff331f43, which
+`common/mlkem_mldsa.ml`, `arm/proofs/mlkem_basemul_k{2,3,4}.ml`,
+`x86/proofs/mlkem_mulcache_compute.ml`, and `x86/proofs/mlkem_basemul_k{2,3,4}.ml` at ff331f43, which
 `thirdparty/s2n-bignum` holds, transliterated: HOL Light's `num->int` is
 `ℕ → ℤ`, `isum (0..127)` is `∑ j ∈ range 128`, `&a pow n` is `(a : ℤ) ^ n`, and
 `x rem &3329` is `x % 3329`, both the remainder in `[0, 3329)`. `bitreverse7`
@@ -15,8 +17,8 @@ Each postcondition holds modulo 3329, so the bridges state each in `Zq`,
 against FIPS 203's `NTT`, `NTTInv`, and `MultiplyNTTs`. `poly f` reads
 s2n-bignum's coefficient function as a FIPS 203 polynomial. The aarch64
 routines keep FIPS 203's coefficient order; the x86_64 AVX2 NTTs keep
-coefficient `avx2Layout p` at position `p`, and x86_64's `mlkem_basemul_k3`
-reads each 32-coefficient block's pairs' even halves, then their odd halves.
+coefficient `avx2Layout p` at position `p`, and x86_64's base multiplications
+read each 32-coefficient block's pairs' even halves, then their odd halves.
 The inverse NTTs and the base multiplications also scale by `2 ^ 16` and
 `2 ^ -16`, Montgomery's factor.
 -/
@@ -143,6 +145,96 @@ def pmulaccred0OddK3 (a0 b0 c0 d0 dz0 a1 b1 c1 d1 dz1 a2 b2 c2 d2 dz2 : ℤ) : �
 def pmulaccred1K3 (a0 b0 c0 d0 dz0 a1 b1 c1 d1 dz1 a2 b2 c2 d2 dz2 : ℤ) : ℤ :=
   ((inverseMod : ℤ) * pmulacc1K3 a0 b0 c0 d0 dz0 a1 b1 c1 d1 dz1 a2 b2 c2 d2 dz2) % 3329
 
+/-- `pmull_acc2`, from `arm/proofs/mlkem_basemul_k2.ml`. -/
+def pmullAcc2 (x00 x01 y00 y01 x10 x11 y10 y11 : ℤ) : ℤ :=
+  pmull x10 x11 y10 y11 + pmull x00 x01 y00 y01
+
+/-- `pmul_acc2`. -/
+def pmulAcc2 (x00 x01 y00 y01 x10 x11 y10 y11 : ℤ) : ℤ :=
+  ((inverseMod : ℤ) * pmullAcc2 x00 x01 y00 y01 x10 x11 y10 y11) % 3329
+
+/-- `basemul2_even`. -/
+def basemul2Even (x0 y0 y0t x1 y1 y1t : ℕ → ℤ) (i : ℕ) : ℤ :=
+  pmulAcc2 (x0 (2 * i)) (x0 (2 * i + 1)) (y0 (2 * i)) (y0t i)
+    (x1 (2 * i)) (x1 (2 * i + 1)) (y1 (2 * i)) (y1t i)
+
+/-- `basemul2_odd`. -/
+def basemul2Odd (x0 y0 x1 y1 : ℕ → ℤ) (i : ℕ) : ℤ :=
+  pmulAcc2 (x0 (2 * i)) (x0 (2 * i + 1)) (y0 (2 * i + 1)) (y0 (2 * i))
+    (x1 (2 * i)) (x1 (2 * i + 1)) (y1 (2 * i + 1)) (y1 (2 * i))
+
+/-- `pmull_acc4`, from `arm/proofs/mlkem_basemul_k4.ml`. -/
+def pmullAcc4 (x00 x01 y00 y01 x10 x11 y10 y11 x20 x21 y20 y21 x30 x31 y30 y31 : ℤ) : ℤ :=
+  pmull x30 x31 y30 y31 + pmull x20 x21 y20 y21 + pmull x10 x11 y10 y11 + pmull x00 x01 y00 y01
+
+/-- `pmul_acc4`. -/
+def pmulAcc4 (x00 x01 y00 y01 x10 x11 y10 y11 x20 x21 y20 y21 x30 x31 y30 y31 : ℤ) : ℤ :=
+  ((inverseMod : ℤ) * pmullAcc4 x00 x01 y00 y01 x10 x11 y10 y11 x20 x21 y20 y21 x30 x31 y30 y31) % 3329
+
+/-- `basemul4_even`. -/
+def basemul4Even (x0 y0 y0t x1 y1 y1t x2 y2 y2t x3 y3 y3t : ℕ → ℤ) (i : ℕ) : ℤ :=
+  pmulAcc4 (x0 (2 * i)) (x0 (2 * i + 1)) (y0 (2 * i)) (y0t i)
+    (x1 (2 * i)) (x1 (2 * i + 1)) (y1 (2 * i)) (y1t i)
+    (x2 (2 * i)) (x2 (2 * i + 1)) (y2 (2 * i)) (y2t i)
+    (x3 (2 * i)) (x3 (2 * i + 1)) (y3 (2 * i)) (y3t i)
+
+/-- `basemul4_odd`. -/
+def basemul4Odd (x0 y0 x1 y1 x2 y2 x3 y3 : ℕ → ℤ) (i : ℕ) : ℤ :=
+  pmulAcc4 (x0 (2 * i)) (x0 (2 * i + 1)) (y0 (2 * i + 1)) (y0 (2 * i))
+    (x1 (2 * i)) (x1 (2 * i + 1)) (y1 (2 * i + 1)) (y1 (2 * i))
+    (x2 (2 * i)) (x2 (2 * i + 1)) (y2 (2 * i + 1)) (y2 (2 * i))
+    (x3 (2 * i)) (x3 (2 * i + 1)) (y3 (2 * i + 1)) (y3 (2 * i))
+
+/-- `pmulacc0`, from `x86/proofs/mlkem_basemul_k2.ml`, as are the `K2`
+functions below; the `K4` ones are `x86/proofs/mlkem_basemul_k4.ml`'s
+`_k4` functions. -/
+def pmulacc0K2 (a0 b0 c0 _d0 dz0 a1 b1 c1 _d1 dz1 : ℤ) : ℤ :=
+  pmul0 a0 b0 c0 dz0 + pmul0 a1 b1 c1 dz1
+
+/-- `pmulacc0_odd`. -/
+def pmulacc0OddK2 (a0 b0 c0 _d0 dz0 a1 b1 c1 _d1 dz1 : ℤ) : ℤ :=
+  pmul0Odd a0 b0 c0 dz0 + pmul0Odd a1 b1 c1 dz1
+
+/-- `pmulacc1`. -/
+def pmulacc1K2 (a0 b0 c0 d0 _dz0 a1 b1 c1 d1 _dz1 : ℤ) : ℤ :=
+  pmul1 a0 b0 c0 d0 + pmul1 a1 b1 c1 d1
+
+/-- `pmulaccred0`. -/
+def pmulaccred0K2 (a0 b0 c0 d0 dz0 a1 b1 c1 d1 dz1 : ℤ) : ℤ :=
+  ((inverseMod : ℤ) * pmulacc0K2 a0 b0 c0 d0 dz0 a1 b1 c1 d1 dz1) % 3329
+
+/-- `pmulaccred0_odd`. -/
+def pmulaccred0OddK2 (a0 b0 c0 d0 dz0 a1 b1 c1 d1 dz1 : ℤ) : ℤ :=
+  ((inverseMod : ℤ) * pmulacc0OddK2 a0 b0 c0 d0 dz0 a1 b1 c1 d1 dz1) % 3329
+
+/-- `pmulaccred1`. -/
+def pmulaccred1K2 (a0 b0 c0 d0 dz0 a1 b1 c1 d1 dz1 : ℤ) : ℤ :=
+  ((inverseMod : ℤ) * pmulacc1K2 a0 b0 c0 d0 dz0 a1 b1 c1 d1 dz1) % 3329
+
+/-- `pmulacc0_k4`. -/
+def pmulacc0K4 (a0 b0 c0 _d0 dz0 a1 b1 c1 _d1 dz1 a2 b2 c2 _d2 dz2 a3 b3 c3 _d3 dz3 : ℤ) : ℤ :=
+  pmul0 a0 b0 c0 dz0 + pmul0 a1 b1 c1 dz1 + pmul0 a2 b2 c2 dz2 + pmul0 a3 b3 c3 dz3
+
+/-- `pmulacc0_odd_k4`. -/
+def pmulacc0OddK4 (a0 b0 c0 _d0 dz0 a1 b1 c1 _d1 dz1 a2 b2 c2 _d2 dz2 a3 b3 c3 _d3 dz3 : ℤ) : ℤ :=
+  pmul0Odd a0 b0 c0 dz0 + pmul0Odd a1 b1 c1 dz1 + pmul0Odd a2 b2 c2 dz2 + pmul0Odd a3 b3 c3 dz3
+
+/-- `pmulacc1_k4`. -/
+def pmulacc1K4 (a0 b0 c0 d0 _dz0 a1 b1 c1 d1 _dz1 a2 b2 c2 d2 _dz2 a3 b3 c3 d3 _dz3 : ℤ) : ℤ :=
+  pmul1 a0 b0 c0 d0 + pmul1 a1 b1 c1 d1 + pmul1 a2 b2 c2 d2 + pmul1 a3 b3 c3 d3
+
+/-- `pmulaccred0_k4`. -/
+def pmulaccred0K4 (a0 b0 c0 d0 dz0 a1 b1 c1 d1 dz1 a2 b2 c2 d2 dz2 a3 b3 c3 d3 dz3 : ℤ) : ℤ :=
+  ((inverseMod : ℤ) * pmulacc0K4 a0 b0 c0 d0 dz0 a1 b1 c1 d1 dz1 a2 b2 c2 d2 dz2 a3 b3 c3 d3 dz3) % 3329
+
+/-- `pmulaccred0_odd_k4`. -/
+def pmulaccred0OddK4 (a0 b0 c0 d0 dz0 a1 b1 c1 d1 dz1 a2 b2 c2 d2 dz2 a3 b3 c3 d3 dz3 : ℤ) : ℤ :=
+  ((inverseMod : ℤ) * pmulacc0OddK4 a0 b0 c0 d0 dz0 a1 b1 c1 d1 dz1 a2 b2 c2 d2 dz2 a3 b3 c3 d3 dz3) % 3329
+
+/-- `pmulaccred1_k4`. -/
+def pmulaccred1K4 (a0 b0 c0 d0 dz0 a1 b1 c1 d1 dz1 a2 b2 c2 d2 dz2 a3 b3 c3 d3 dz3 : ℤ) : ℤ :=
+  ((inverseMod : ℤ) * pmulacc1K4 a0 b0 c0 d0 dz0 a1 b1 c1 d1 dz1 a2 b2 c2 d2 dz2 a3 b3 c3 d3 dz3) % 3329
+
 /-! ## Bridges -/
 
 /-- s2n-bignum's coefficients `f 0, …, f 255` as a FIPS 203 polynomial. -/
@@ -255,6 +347,64 @@ theorem basemul3Odd_eq (x0 y0 x1 y1 x2 y2 : ℕ → ℤ) (i : ℕ) (hi : i < 128
     poly_get _ _ (by omega : 2 * i + 1 < 256)]
   rw [basemul3Odd, pmulAcc3, cast_rem, Int.cast_mul, ← mul_assoc, inverseMod_eq, one_mul]
   simp only [pmullAcc3, pmull]
+  push_cast
+  ring
+
+/-- `basemul2_even`, which the aarch64 `mlkem_basemul_k2` computes, is the sum
+of two `MultiplyNTTs` products' even coefficients times `2 ^ -16`. -/
+theorem basemul2Even_eq (x0 y0 y0t x1 y1 y1t : ℕ → ℤ) (i : ℕ) (hi : i < 128)
+    (h0 : (y0t i : Zq) = mulcache y0 i) (h1 : (y1t i : Zq) = mulcache y1 i) :
+    2 ^ 16 * (basemul2Even x0 y0 y0t x1 y1 y1t i : Zq) =
+      (MultiplyNTTs (poly x0) (poly y0))[2 * i]! + (MultiplyNTTs (poly x1) (poly y1))[2 * i]! := by
+  simp only [multiplyNTTs_even _ _ i hi, poly_get _ _ (by omega : 2 * i < 256),
+    poly_get _ _ (by omega : 2 * i + 1 < 256)]
+  rw [basemul2Even, pmulAcc2, cast_rem, Int.cast_mul, ← mul_assoc, inverseMod_eq, one_mul]
+  simp only [pmullAcc2, pmull]
+  push_cast
+  rw [h0, h1, mulcache_eq _ _ hi, mulcache_eq _ _ hi,
+    poly_get _ _ (by omega : 2 * i + 1 < 256), poly_get _ _ (by omega : 2 * i + 1 < 256)]
+  ring
+
+/-- `basemul2_odd`, which the aarch64 `mlkem_basemul_k2` computes, is the sum
+of two `MultiplyNTTs` products' odd coefficients times `2 ^ -16`. -/
+theorem basemul2Odd_eq (x0 y0 x1 y1 : ℕ → ℤ) (i : ℕ) (hi : i < 128) :
+    2 ^ 16 * (basemul2Odd x0 y0 x1 y1 i : Zq) =
+      (MultiplyNTTs (poly x0) (poly y0))[2 * i + 1]! + (MultiplyNTTs (poly x1) (poly y1))[2 * i + 1]! := by
+  simp only [multiplyNTTs_odd _ _ i hi, poly_get _ _ (by omega : 2 * i < 256),
+    poly_get _ _ (by omega : 2 * i + 1 < 256)]
+  rw [basemul2Odd, pmulAcc2, cast_rem, Int.cast_mul, ← mul_assoc, inverseMod_eq, one_mul]
+  simp only [pmullAcc2, pmull]
+  push_cast
+  ring
+
+/-- `basemul4_even`, which the aarch64 `mlkem_basemul_k4` computes, is the sum
+of four `MultiplyNTTs` products' even coefficients times `2 ^ -16`. -/
+theorem basemul4Even_eq (x0 y0 y0t x1 y1 y1t x2 y2 y2t x3 y3 y3t : ℕ → ℤ) (i : ℕ) (hi : i < 128)
+    (h0 : (y0t i : Zq) = mulcache y0 i) (h1 : (y1t i : Zq) = mulcache y1 i)
+    (h2 : (y2t i : Zq) = mulcache y2 i) (h3 : (y3t i : Zq) = mulcache y3 i) :
+    2 ^ 16 * (basemul4Even x0 y0 y0t x1 y1 y1t x2 y2 y2t x3 y3 y3t i : Zq) =
+      (MultiplyNTTs (poly x0) (poly y0))[2 * i]! + (MultiplyNTTs (poly x1) (poly y1))[2 * i]! +
+        (MultiplyNTTs (poly x2) (poly y2))[2 * i]! + (MultiplyNTTs (poly x3) (poly y3))[2 * i]! := by
+  simp only [multiplyNTTs_even _ _ i hi, poly_get _ _ (by omega : 2 * i < 256),
+    poly_get _ _ (by omega : 2 * i + 1 < 256)]
+  rw [basemul4Even, pmulAcc4, cast_rem, Int.cast_mul, ← mul_assoc, inverseMod_eq, one_mul]
+  simp only [pmullAcc4, pmull]
+  push_cast
+  rw [h0, h1, h2, h3, mulcache_eq _ _ hi, mulcache_eq _ _ hi, mulcache_eq _ _ hi, mulcache_eq _ _ hi,
+    poly_get _ _ (by omega : 2 * i + 1 < 256), poly_get _ _ (by omega : 2 * i + 1 < 256),
+    poly_get _ _ (by omega : 2 * i + 1 < 256), poly_get _ _ (by omega : 2 * i + 1 < 256)]
+  ring
+
+/-- `basemul4_odd`, which the aarch64 `mlkem_basemul_k4` computes, is the sum
+of four `MultiplyNTTs` products' odd coefficients times `2 ^ -16`. -/
+theorem basemul4Odd_eq (x0 y0 x1 y1 x2 y2 x3 y3 : ℕ → ℤ) (i : ℕ) (hi : i < 128) :
+    2 ^ 16 * (basemul4Odd x0 y0 x1 y1 x2 y2 x3 y3 i : Zq) =
+      (MultiplyNTTs (poly x0) (poly y0))[2 * i + 1]! + (MultiplyNTTs (poly x1) (poly y1))[2 * i + 1]! +
+        (MultiplyNTTs (poly x2) (poly y2))[2 * i + 1]! + (MultiplyNTTs (poly x3) (poly y3))[2 * i + 1]! := by
+  simp only [multiplyNTTs_odd _ _ i hi, poly_get _ _ (by omega : 2 * i < 256),
+    poly_get _ _ (by omega : 2 * i + 1 < 256)]
+  rw [basemul4Odd, pmulAcc4, cast_rem, Int.cast_mul, ← mul_assoc, inverseMod_eq, one_mul]
+  simp only [pmullAcc4, pmull]
   push_cast
   ring
 
@@ -433,5 +583,121 @@ theorem pmulaccred1K3_eq (x0 y0 dz0 x1 y1 dz1 x2 y2 dz2 : ℕ → ℤ) (X0 Y0 X1
   rw [pmulaccred1K3, cast_rem, Int.cast_mul, ← mul_assoc, inverseMod_eq, one_mul, pmulacc1K3,
     Int.cast_add, Int.cast_add, pmul1_eq x0 y0 X0 Y0 hx0 hy0 j i hj hi,
     pmul1_eq x1 y1 X1 Y1 hx1 hy1 j i hj hi, pmul1_eq x2 y2 X2 Y2 hx2 hy2 j i hj hi]
+
+
+/-- `pmulaccred0` of `x86/proofs/mlkem_basemul_k2.ml`, at position `32 * j + i`
+of each even block, is the sum of two `MultiplyNTTs` products' coefficients
+there times `2 ^ -16`. -/
+theorem pmulaccred0K2_eq (x0 y0 y0t x1 y1 y1t : ℕ → ℤ) (X0 Y0 X1 Y1 : Polynomial)
+    (hx0 : Avx2Holds x0 X0) (hy0 : Avx2Holds y0 Y0) (hx1 : Avx2Holds x1 X1) (hy1 : Avx2Holds y1 Y1)
+    (j i : ℕ) (hj : j < 8) (hi : i < 16) (hj2 : j % 2 = 0)
+    (h0 : (y0t (16 * j + i) : Zq) = avx2Mulcache y0 (16 * j + i))
+    (h1 : (y1t (16 * j + i) : Zq) = avx2Mulcache y1 (16 * j + i)) :
+    2 ^ 16 * (pmulaccred0K2
+      (x0 (32 * j + i)) (x0 (32 * j + 16 + i)) (y0 (32 * j + i)) (y0 (32 * j + 16 + i)) (y0t (16 * j + i))
+      (x1 (32 * j + i)) (x1 (32 * j + 16 + i)) (y1 (32 * j + i)) (y1 (32 * j + 16 + i)) (y1t (16 * j + i))
+      : Zq) =
+      (MultiplyNTTs X0 Y0)[avx2Layout (32 * j + i)]! + (MultiplyNTTs X1 Y1)[avx2Layout (32 * j + i)]! := by
+  rw [pmulaccred0K2, cast_rem, Int.cast_mul, ← mul_assoc, inverseMod_eq, one_mul, pmulacc0K2,
+    Int.cast_add, pmul0_eq x0 y0 y0t X0 Y0 hx0 hy0 j i hj hi hj2 h0,
+    pmul0_eq x1 y1 y1t X1 Y1 hx1 hy1 j i hj hi hj2 h1]
+
+/-- `pmulaccred0_odd` of `x86/proofs/mlkem_basemul_k2.ml`, at position
+`32 * j + i` of each odd block. -/
+theorem pmulaccred0OddK2_eq (x0 y0 y0t x1 y1 y1t : ℕ → ℤ) (X0 Y0 X1 Y1 : Polynomial)
+    (hx0 : Avx2Holds x0 X0) (hy0 : Avx2Holds y0 Y0) (hx1 : Avx2Holds x1 X1) (hy1 : Avx2Holds y1 Y1)
+    (j i : ℕ) (hj : j < 8) (hi : i < 16) (hj2 : j % 2 = 1)
+    (h0 : (y0t (16 * j + i) : Zq) = avx2Mulcache y0 (16 * j + i))
+    (h1 : (y1t (16 * j + i) : Zq) = avx2Mulcache y1 (16 * j + i)) :
+    2 ^ 16 * (pmulaccred0OddK2
+      (x0 (32 * j + i)) (x0 (32 * j + 16 + i)) (y0 (32 * j + i)) (y0 (32 * j + 16 + i)) (y0t (16 * j + i))
+      (x1 (32 * j + i)) (x1 (32 * j + 16 + i)) (y1 (32 * j + i)) (y1 (32 * j + 16 + i)) (y1t (16 * j + i))
+      : Zq) =
+      (MultiplyNTTs X0 Y0)[avx2Layout (32 * j + i)]! + (MultiplyNTTs X1 Y1)[avx2Layout (32 * j + i)]! := by
+  rw [pmulaccred0OddK2, cast_rem, Int.cast_mul, ← mul_assoc, inverseMod_eq, one_mul, pmulacc0OddK2,
+    Int.cast_add, pmul0Odd_eq x0 y0 y0t X0 Y0 hx0 hy0 j i hj hi hj2 h0,
+    pmul0Odd_eq x1 y1 y1t X1 Y1 hx1 hy1 j i hj hi hj2 h1]
+
+/-- `pmulaccred1` of `x86/proofs/mlkem_basemul_k2.ml`, at position
+`32 * j + 16 + i`. -/
+theorem pmulaccred1K2_eq (x0 y0 dz0 x1 y1 dz1 : ℕ → ℤ) (X0 Y0 X1 Y1 : Polynomial)
+    (hx0 : Avx2Holds x0 X0) (hy0 : Avx2Holds y0 Y0) (hx1 : Avx2Holds x1 X1) (hy1 : Avx2Holds y1 Y1)
+    (j i : ℕ) (hj : j < 8) (hi : i < 16) :
+    2 ^ 16 * (pmulaccred1K2
+      (x0 (32 * j + i)) (x0 (32 * j + 16 + i)) (y0 (32 * j + i)) (y0 (32 * j + 16 + i)) (dz0 (16 * j + i))
+      (x1 (32 * j + i)) (x1 (32 * j + 16 + i)) (y1 (32 * j + i)) (y1 (32 * j + 16 + i)) (dz1 (16 * j + i))
+      : Zq) =
+      (MultiplyNTTs X0 Y0)[avx2Layout (32 * j + 16 + i)]! +
+        (MultiplyNTTs X1 Y1)[avx2Layout (32 * j + 16 + i)]! := by
+  rw [pmulaccred1K2, cast_rem, Int.cast_mul, ← mul_assoc, inverseMod_eq, one_mul, pmulacc1K2,
+    Int.cast_add, pmul1_eq x0 y0 X0 Y0 hx0 hy0 j i hj hi, pmul1_eq x1 y1 X1 Y1 hx1 hy1 j i hj hi]
+
+/-- `pmulaccred0_k4`, at position `32 * j + i` of each even block, is the sum
+of four `MultiplyNTTs` products' coefficients there times `2 ^ -16`. -/
+theorem pmulaccred0K4_eq (x0 y0 y0t x1 y1 y1t x2 y2 y2t x3 y3 y3t : ℕ → ℤ)
+    (X0 Y0 X1 Y1 X2 Y2 X3 Y3 : Polynomial)
+    (hx0 : Avx2Holds x0 X0) (hy0 : Avx2Holds y0 Y0) (hx1 : Avx2Holds x1 X1) (hy1 : Avx2Holds y1 Y1)
+    (hx2 : Avx2Holds x2 X2) (hy2 : Avx2Holds y2 Y2) (hx3 : Avx2Holds x3 X3) (hy3 : Avx2Holds y3 Y3)
+    (j i : ℕ) (hj : j < 8) (hi : i < 16) (hj2 : j % 2 = 0)
+    (h0 : (y0t (16 * j + i) : Zq) = avx2Mulcache y0 (16 * j + i))
+    (h1 : (y1t (16 * j + i) : Zq) = avx2Mulcache y1 (16 * j + i))
+    (h2 : (y2t (16 * j + i) : Zq) = avx2Mulcache y2 (16 * j + i))
+    (h3 : (y3t (16 * j + i) : Zq) = avx2Mulcache y3 (16 * j + i)) :
+    2 ^ 16 * (pmulaccred0K4
+      (x0 (32 * j + i)) (x0 (32 * j + 16 + i)) (y0 (32 * j + i)) (y0 (32 * j + 16 + i)) (y0t (16 * j + i))
+      (x1 (32 * j + i)) (x1 (32 * j + 16 + i)) (y1 (32 * j + i)) (y1 (32 * j + 16 + i)) (y1t (16 * j + i))
+      (x2 (32 * j + i)) (x2 (32 * j + 16 + i)) (y2 (32 * j + i)) (y2 (32 * j + 16 + i)) (y2t (16 * j + i))
+      (x3 (32 * j + i)) (x3 (32 * j + 16 + i)) (y3 (32 * j + i)) (y3 (32 * j + 16 + i)) (y3t (16 * j + i))
+      : Zq) =
+      (MultiplyNTTs X0 Y0)[avx2Layout (32 * j + i)]! + (MultiplyNTTs X1 Y1)[avx2Layout (32 * j + i)]! +
+        (MultiplyNTTs X2 Y2)[avx2Layout (32 * j + i)]! + (MultiplyNTTs X3 Y3)[avx2Layout (32 * j + i)]! := by
+  rw [pmulaccred0K4, cast_rem, Int.cast_mul, ← mul_assoc, inverseMod_eq, one_mul, pmulacc0K4,
+    Int.cast_add, Int.cast_add, Int.cast_add, pmul0_eq x0 y0 y0t X0 Y0 hx0 hy0 j i hj hi hj2 h0,
+    pmul0_eq x1 y1 y1t X1 Y1 hx1 hy1 j i hj hi hj2 h1, pmul0_eq x2 y2 y2t X2 Y2 hx2 hy2 j i hj hi hj2 h2,
+    pmul0_eq x3 y3 y3t X3 Y3 hx3 hy3 j i hj hi hj2 h3]
+
+/-- `pmulaccred0_odd_k4`, at position `32 * j + i` of each odd block. -/
+theorem pmulaccred0OddK4_eq (x0 y0 y0t x1 y1 y1t x2 y2 y2t x3 y3 y3t : ℕ → ℤ)
+    (X0 Y0 X1 Y1 X2 Y2 X3 Y3 : Polynomial)
+    (hx0 : Avx2Holds x0 X0) (hy0 : Avx2Holds y0 Y0) (hx1 : Avx2Holds x1 X1) (hy1 : Avx2Holds y1 Y1)
+    (hx2 : Avx2Holds x2 X2) (hy2 : Avx2Holds y2 Y2) (hx3 : Avx2Holds x3 X3) (hy3 : Avx2Holds y3 Y3)
+    (j i : ℕ) (hj : j < 8) (hi : i < 16) (hj2 : j % 2 = 1)
+    (h0 : (y0t (16 * j + i) : Zq) = avx2Mulcache y0 (16 * j + i))
+    (h1 : (y1t (16 * j + i) : Zq) = avx2Mulcache y1 (16 * j + i))
+    (h2 : (y2t (16 * j + i) : Zq) = avx2Mulcache y2 (16 * j + i))
+    (h3 : (y3t (16 * j + i) : Zq) = avx2Mulcache y3 (16 * j + i)) :
+    2 ^ 16 * (pmulaccred0OddK4
+      (x0 (32 * j + i)) (x0 (32 * j + 16 + i)) (y0 (32 * j + i)) (y0 (32 * j + 16 + i)) (y0t (16 * j + i))
+      (x1 (32 * j + i)) (x1 (32 * j + 16 + i)) (y1 (32 * j + i)) (y1 (32 * j + 16 + i)) (y1t (16 * j + i))
+      (x2 (32 * j + i)) (x2 (32 * j + 16 + i)) (y2 (32 * j + i)) (y2 (32 * j + 16 + i)) (y2t (16 * j + i))
+      (x3 (32 * j + i)) (x3 (32 * j + 16 + i)) (y3 (32 * j + i)) (y3 (32 * j + 16 + i)) (y3t (16 * j + i))
+      : Zq) =
+      (MultiplyNTTs X0 Y0)[avx2Layout (32 * j + i)]! + (MultiplyNTTs X1 Y1)[avx2Layout (32 * j + i)]! +
+        (MultiplyNTTs X2 Y2)[avx2Layout (32 * j + i)]! + (MultiplyNTTs X3 Y3)[avx2Layout (32 * j + i)]! := by
+  rw [pmulaccred0OddK4, cast_rem, Int.cast_mul, ← mul_assoc, inverseMod_eq, one_mul, pmulacc0OddK4,
+    Int.cast_add, Int.cast_add, Int.cast_add, pmul0Odd_eq x0 y0 y0t X0 Y0 hx0 hy0 j i hj hi hj2 h0,
+    pmul0Odd_eq x1 y1 y1t X1 Y1 hx1 hy1 j i hj hi hj2 h1, pmul0Odd_eq x2 y2 y2t X2 Y2 hx2 hy2 j i hj hi hj2 h2,
+    pmul0Odd_eq x3 y3 y3t X3 Y3 hx3 hy3 j i hj hi hj2 h3]
+
+/-- `pmulaccred1_k4`, at position `32 * j + 16 + i`. -/
+theorem pmulaccred1K4_eq (x0 y0 dz0 x1 y1 dz1 x2 y2 dz2 x3 y3 dz3 : ℕ → ℤ)
+    (X0 Y0 X1 Y1 X2 Y2 X3 Y3 : Polynomial)
+    (hx0 : Avx2Holds x0 X0) (hy0 : Avx2Holds y0 Y0) (hx1 : Avx2Holds x1 X1) (hy1 : Avx2Holds y1 Y1)
+    (hx2 : Avx2Holds x2 X2) (hy2 : Avx2Holds y2 Y2) (hx3 : Avx2Holds x3 X3) (hy3 : Avx2Holds y3 Y3)
+    (j i : ℕ) (hj : j < 8) (hi : i < 16) :
+    2 ^ 16 * (pmulaccred1K4
+      (x0 (32 * j + i)) (x0 (32 * j + 16 + i)) (y0 (32 * j + i)) (y0 (32 * j + 16 + i)) (dz0 (16 * j + i))
+      (x1 (32 * j + i)) (x1 (32 * j + 16 + i)) (y1 (32 * j + i)) (y1 (32 * j + 16 + i)) (dz1 (16 * j + i))
+      (x2 (32 * j + i)) (x2 (32 * j + 16 + i)) (y2 (32 * j + i)) (y2 (32 * j + 16 + i)) (dz2 (16 * j + i))
+      (x3 (32 * j + i)) (x3 (32 * j + 16 + i)) (y3 (32 * j + i)) (y3 (32 * j + 16 + i)) (dz3 (16 * j + i))
+      : Zq) =
+      (MultiplyNTTs X0 Y0)[avx2Layout (32 * j + 16 + i)]! +
+        (MultiplyNTTs X1 Y1)[avx2Layout (32 * j + 16 + i)]! +
+        (MultiplyNTTs X2 Y2)[avx2Layout (32 * j + 16 + i)]! +
+        (MultiplyNTTs X3 Y3)[avx2Layout (32 * j + 16 + i)]! := by
+  rw [pmulaccred1K4, cast_rem, Int.cast_mul, ← mul_assoc, inverseMod_eq, one_mul, pmulacc1K4,
+    Int.cast_add, Int.cast_add, Int.cast_add, pmul1_eq x0 y0 X0 Y0 hx0 hy0 j i hj hi,
+    pmul1_eq x1 y1 X1 Y1 hx1 hy1 j i hj hi, pmul1_eq x2 y2 X2 Y2 hx2 hy2 j i hj hi,
+    pmul1_eq x3 y3 X3 Y3 hx3 hy3 j i hj hi]
 
 end rind.spec.s2n

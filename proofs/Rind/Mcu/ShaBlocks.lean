@@ -1,5 +1,7 @@
-import Rind.Mcu.Blockwise
-import Rind.Mcu.Sha256Iram
+module
+public import Rind.Mcu.Blockwise
+public import Rind.Mcu.Sha256Iram
+@[expose] public section
 open Aeneas Aeneas.Std Result rind.spec
 
 /-!

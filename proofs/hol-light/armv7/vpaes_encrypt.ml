@@ -23,7 +23,7 @@
 
 needs "aarch32/proofs/consttime.ml";;
 needs "common/fips197_192.ml";;
-needs "armv7/aes_cipher_spec.ml";;
+needs "armv7/neon_aes_lemmas.ml";;
 
 (* admin/prove writes the code's bytes, from _vpaes_consts through the end
    of vpaes_encrypt, as rind's release build for armv7-unknown-linux-gnueabihf
@@ -533,14 +533,6 @@ let vpaes_cipher = new_definition
 (* Folding a register's lanes into an operation.                             *)
 (* ------------------------------------------------------------------------- *)
 
-(* Two 128-bit words are equal when their 16 bytes are. *)
-let VPAES_WORD_EQ_BYTES = prove
- (`!x y:int128.
-     x = y <=> !i. i < 16 ==> word_subword x (8 * i,8):byte = word_subword y (8 * i,8)`,
-  REPEAT GEN_TAC THEN EQ_TAC THENL [SIMP_TAC[]; ALL_TAC] THEN
-  CONV_TAC(LAND_CONV EXPAND_CASES_CONV) THEN CONV_TAC NUM_REDUCE_CONV THEN
-  BITBLAST_TAC);;
-
 (* Pushes a lane's subword through xor, and, and the folded lookups. *)
 let VPAES_FOLD_LANE_CONV =
   TOP_DEPTH_CONV
@@ -562,7 +554,7 @@ let VPAES_SPEC_CONV defs =
    operations to the inputs'. *)
 let VPAES_LANES_TAC defs =
   CONV_TAC(BINOP_CONV (VPAES_SPEC_CONV defs)) THEN
-  GEN_REWRITE_TAC I [VPAES_WORD_EQ_BYTES] THEN
+  GEN_REWRITE_TAC I [NEON_AES_WORD_EQ_BYTES] THEN
   CONV_TAC EXPAND_CASES_CONV THEN CONV_TAC NUM_REDUCE_CONV THEN
   CONV_TAC(DEPTH_BINOP_CONV `(/\)` (BINOP_CONV VPAES_FOLD_LANE_CONV)) THEN
   REWRITE_TAC[];;
@@ -735,31 +727,6 @@ let vpaes_schedule = new_definition
 (* Lanes.                                                                    *)
 (* ------------------------------------------------------------------------- *)
 
-(* LANE_RULES tm: tm, an equation with `p` free for a lane, proven by conv
-   at each of the 16 lanes. *)
-let LANE_RULES conv tm =
-  map (fun p ->
-         let t = vsubst [mk_small_numeral (8 * p), `p:num`] tm in
-         prove(t, REPEAT GEN_TAC THEN CONV_TAC conv))
-      (0--15);;
-
-let USIMD16_LANES = LANE_RULES
-  (LAND_CONV (LAND_CONV AARCH32_SIMD_EXPAND_CONV THENC
-              TOP_DEPTH_CONV WORD_SIMPLE_SUBWORD_CONV) THENC
-   REWRITE_CONV[])
-  `!(f:byte->byte) (x:int128). word_subword (usimd16 f x) (p,8) = f (word_subword x (p,8))`;;
-
-let BYTEREVERSE_LANES =
-  map (fun p ->
-         let t = vsubst [mk_small_numeral (8 * p), `p:num`;
-                         mk_small_numeral (8 * (15 - p)), `q:num`]
-                  `!x:int128. word_subword (word_bytereverse x) (p,8):byte = word_subword x (q,8)` in
-         prove(t, GEN_TAC THEN REWRITE_TAC[WORD_BYTEREVERSE_REVERSEFIELDS] THEN
-                  REWRITE_TAC[WORD_EQ_BITS_ALT; BIT_WORD_SUBWORD; BIT_WORD_REVERSEFIELDS;
-                              DIMINDEX_8; DIMINDEX_128] THEN
-                  CONV_TAC EXPAND_CASES_CONV THEN CONV_TAC NUM_REDUCE_CONV))
-      (0--15);;
-
 let VPAES_LANE_CONV unfolds =
   let base = USIMD16_LANES @ BYTEREVERSE_LANES @
              [vpaes_tbl; vpaes_tmap; vpaes_lo; vpaes_hi; vpaes_inv; vpaes_inva;
@@ -775,7 +742,7 @@ let VPAES_LANE_CONV unfolds =
 (* Splits an equation of 128-bit words into its 16 lanes, each side taken
    to its lanes' inputs. *)
 let VPAES_SPLIT_LANES_TAC unfolds =
-  GEN_REWRITE_TAC I [VPAES_WORD_EQ_BYTES] THEN
+  GEN_REWRITE_TAC I [NEON_AES_WORD_EQ_BYTES] THEN
   CONV_TAC EXPAND_CASES_CONV THEN CONV_TAC NUM_REDUCE_CONV THEN
   CONV_TAC(DEPTH_BINOP_CONV `(/\)` (BINOP_CONV (VPAES_LANE_CONV unfolds)));;
 
@@ -786,31 +753,6 @@ let VPAES_IO_SIMD = prove
 let VPAES_JO_SIMD = prove
  (`!x. vpaes_jo x = usimd16 vpaes_job x`,
   GEN_TAC THEN VPAES_SPLIT_LANES_TAC [vpaes_jo; vpaes_job] THEN REWRITE_TAC[]);;
-
-(* LANE_EQS conv tm: tm, a term with `x` and `p` free, with p each lane's
-   offset, equated with what conv takes it to, generalized over x. *)
-let LANE_EQS conv tm =
-  map (fun p -> GEN_ALL (conv (vsubst [mk_small_numeral (8 * p), `p:num`] tm))) (0--15);;
-
-let FIPS_LANE_SIMP_CONV =
-  TOP_DEPTH_CONV (WORD_SIMPLE_SUBWORD_CONV ORELSEC EL_CONV ORELSEC let_CONV ORELSEC
-                  NUM_RED_CONV ORELSEC BETA_CONV);;
-
-let FIPS_SHIFT_ROWS_LANES = LANE_EQS
-  (LAND_CONV (REWRITE_CONV[fips197_shift_rows; word_join_list_16_8]) THENC FIPS_LANE_SIMP_CONV)
-  `word_subword (fips197_shift_rows (x:int128)) (p,8):byte`;;
-
-let FIPS_SUB_BYTES_LANES = LANE_EQS
-  (LAND_CONV (REWRITE_CONV[fips197_sub_bytes; aes_sub_bytes; aes_sub_bytes_select;
-                           word_join_list_16_8]) THENC FIPS_LANE_SIMP_CONV)
-  `word_subword (fips197_sub_bytes (x:int128)) (p,8):byte`;;
-
-let FIPS_MIX_COLUMNS_LANES = LANE_EQS
-  (LAND_CONV (REWRITE_CONV[fips197_mix_columns; word_join_list_16_8]) THENC
-   FIPS_LANE_SIMP_CONV THENC REWRITE_CONV[aes_mix_word] THENC FIPS_LANE_SIMP_CONV)
-  `word_subword (fips197_mix_columns (x:int128)) (p,8):byte`;;
-
-let VPAES_FIPS_LANES = FIPS_SHIFT_ROWS_LANES @ FIPS_SUB_BYTES_LANES @ FIPS_MIX_COLUMNS_LANES;;
 
 let rec vpaes_term_size t =
   match t with
@@ -839,7 +781,7 @@ let VPAES_LINEAR_TAC =
 
 let VPAES_ROUND_UNFOLDS =
   [vpaes_mid; vpaes_a; vpaes_a2; vpaes_key; vpaes_state; VPAES_IO_SIMD; VPAES_JO_SIMD;
-   fips197_round] @ VPAES_FIPS_LANES;;
+   fips197_round] @ NEON_AES_FIPS_LANES;;
 
 (* ------------------------------------------------------------------------- *)
 (* Rounds.                                                                   *)
@@ -925,7 +867,7 @@ let VPAES_LAST = prove
   SPEC_TAC(`n:num`,`i:num`) THEN GEN_TAC THEN
   VPAES_MOD4_CASES_TAC THEN REWRITE_TAC[ODD; ARITH] THEN REPEAT CONJ_TAC THEN
   VPAES_SPLIT_LANES_TAC ([vpaes_last; vpaes_key_last; vpaes_state; VPAES_IO_SIMD; VPAES_JO_SIMD;
-                          fips197_final_round] @ VPAES_FIPS_LANES) THEN
+                          fips197_final_round] @ NEON_AES_FIPS_LANES) THEN
   REPEAT CONJ_TAC THEN VPAES_LINEAR_TAC);;
 
 let VPAES_SCHEDULE_EL = prove
@@ -1004,59 +946,6 @@ let VPAES_AES192_ECB_KAT = prove
 (* ------------------------------------------------------------------------- *)
 (* The schedule in memory.                                                   *)
 (* ------------------------------------------------------------------------- *)
-
-let vpaes_blocks_num = define
- `(!f j. vpaes_blocks_num (f:num->int128) j 0 = 0) /\
-  (!f j m. vpaes_blocks_num f j (SUC m) =
-           val(f j) + 2 EXP 128 * vpaes_blocks_num f (j + 1) m)`;;
-
-let VPAES_ADD_MULT_EXP_EQ = prove
- (`!e x y x' y'. x < e /\ x' < e
-                 ==> (x + e * y = x' + e * y' <=> x = x' /\ y = y')`,
-  REPEAT STRIP_TAC THEN EQ_TAC THEN SIMP_TAC[] THEN DISCH_TAC THEN
-  SUBGOAL_THEN `(x + e * y) MOD e = (x' + e * y') MOD e /\
-                (x + e * y) DIV e = (x' + e * y') DIV e` MP_TAC THENL
-   [ASM_REWRITE_TAC[]; ALL_TAC] THEN
-  SUBGOAL_THEN `~(e = 0)` ASSUME_TAC THENL [ASM_ARITH_TAC; ALL_TAC] THEN
-  ONCE_REWRITE_TAC[ADD_SYM] THEN
-  ASM_SIMP_TAC[MOD_MULT_ADD; DIV_MULT_ADD; MOD_LT; DIV_LT; ADD_CLAUSES]);;
-
-let VPAES_FORALL_LT_SUC = prove
- (`!P m. (!i. i < SUC m ==> P i) <=> P 0 /\ (!i. i < m ==> P(SUC i))`,
-  REPEAT GEN_TAC THEN EQ_TAC THENL
-   [REPEAT STRIP_TAC THEN FIRST_X_ASSUM MATCH_MP_TAC THEN ASM_ARITH_TAC;
-    STRIP_TAC THEN INDUCT_TAC THEN ASM_SIMP_TAC[LT_SUC; LT_0]]);;
-
-let VPAES_READ_BYTES128_VAL = prove
- (`!(a:int32) s x. read (memory :> bytes128 a) s = x <=>
-                   read (memory :> bytes(a,16)) s = val(x:int128)`,
-  REPEAT GEN_TAC THEN REWRITE_TAC[READ_COMPONENT_COMPOSE; BYTES128_WBYTES] THEN
-  REWRITE_TAC[GSYM VAL_EQ; VAL_READ_WBYTES] THEN
-  CONV_TAC(ONCE_DEPTH_CONV DIMINDEX_CONV) THEN CONV_TAC NUM_REDUCE_CONV);;
-
-let VPAES_READ_BLOCKS = prove
- (`!m (f:num->int128) j (a:int32) s.
-        read (memory :> bytes(a,16 * m)) s = vpaes_blocks_num f j m <=>
-        !i. i < m ==> read (memory :> bytes128(word_add a (word(16 * i)))) s =
-                      f(j + i)`,
-  INDUCT_TAC THEN REWRITE_TAC[vpaes_blocks_num; CONJUNCT1 LT; MULT_CLAUSES] THEN
-  REWRITE_TAC[READ_COMPONENT_COMPOSE; READ_BYTES_TRIVIAL] THEN
-  REPEAT GEN_TAC THEN
-  REWRITE_TAC[ARITH_RULE `16 * m + 16 = 16 + 16 * m`; READ_BYTES_COMBINE] THEN
-  REWRITE_TAC[ARITH_RULE `8 * 16 = 128`] THEN
-  W(MP_TAC o PART_MATCH (lhand o rand) VPAES_ADD_MULT_EXP_EQ o lhand o snd) THEN
-  ANTS_TAC THENL
-   [MP_TAC(ISPEC `(f:num->int128) j` VAL_BOUND) THEN
-    MP_TAC(ISPECL [`a:int32`; `16`] READ_BYTES_BOUND) THEN
-    REWRITE_TAC[DIMINDEX_128] THEN CONV_TAC NUM_REDUCE_CONV THEN SIMP_TAC[];
-    DISCH_THEN SUBST1_TAC] THEN
-  REWRITE_TAC[GSYM READ_COMPONENT_COMPOSE] THEN
-  FIRST_X_ASSUM(fun th -> REWRITE_TAC[th]) THEN
-  REWRITE_TAC[GSYM VPAES_READ_BYTES128_VAL] THEN
-  REWRITE_TAC[VPAES_FORALL_LT_SUC] THEN
-  REWRITE_TAC[MULT_CLAUSES; ADD_CLAUSES; WORD_ADD_0] THEN
-  REWRITE_TAC[GSYM WORD_ADD_ASSOC; GSYM WORD_ADD;
-              ARITH_RULE `(j + 1) + i = SUC(j + i)`]);;
 
 let VPAES_KEY_BLOCKS = prove
  (`!key n (kv:int128 list) s.

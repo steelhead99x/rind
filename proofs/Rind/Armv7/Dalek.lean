@@ -1,6 +1,9 @@
-import Rind.Armv7.Funs
-import Rind.Dalek
-import ForHumans.Specs.Edwards
+module
+public import Rind.Armv7.Funs
+public import Rind.Dalek
+public import ForHumans.Specs.Edwards
+public import Proofs.Curve25519.Edwards.Basic
+@[expose] public section
 open Aeneas Aeneas.Std Result rind.spec
 
 /-!

@@ -1,12 +1,14 @@
-import VerifiedGarbage.Spec.MlDsa
-import Rind.SymCrypt.NatBit
-import Mathlib.Algebra.Field.GeomSum
-import Mathlib.GroupTheory.OrderOfElement
-import Mathlib.Tactic.NormNum.Prime
-import Mathlib.Algebra.Field.ZMod
-import Mathlib.Tactic.LinearCombination
-import Mathlib.Tactic.IntervalCases
-import Mathlib.Data.ZMod.Basic
+module
+public import VerifiedGarbage.Spec.MlDsa
+public import Rind.SymCrypt.NatBit
+public import Mathlib.Algebra.Field.GeomSum
+public import Mathlib.GroupTheory.OrderOfElement
+public import Mathlib.Tactic.NormNum.Prime
+public import Mathlib.Algebra.Field.ZMod
+public import Mathlib.Tactic.LinearCombination
+public import Mathlib.Tactic.IntervalCases
+public import Mathlib.Data.ZMod.Basic
+@[expose] public section
 
 /-!
 # FIPS 204's NTT in closed form

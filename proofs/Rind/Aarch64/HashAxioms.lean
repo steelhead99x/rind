@@ -1,5 +1,7 @@
-import Rind.Aarch64.Hmac
-import Rind.Aarch64.DigestApi
+module
+public import Rind.Aarch64.Hmac
+public import Rind.Aarch64.DigestApi
+@[expose] public section
 open rind.aarch64
 
 /-!

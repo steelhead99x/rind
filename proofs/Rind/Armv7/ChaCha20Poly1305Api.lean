@@ -1,16 +1,18 @@
-import Rind.Spec
-import Rind.Armv7.AeadDispatch
+module
+public import Rind.Spec
+public import Rind.Armv7.AeadDispatch
+@[expose] public section
 open Aeneas Aeneas.Std Result
 
 namespace rind.armv7.chacha20poly1305
 
-private abbrev bytes (s : List U8) := s.map (·.bv)
+abbrev bytes (s : List U8) := s.map (·.bv)
 
-private def disjoint (base size otherBase otherSize : Nat) : Prop :=
+def disjoint (base size otherBase otherSize : Nat) : Prop :=
   size = 0 ∨ otherSize = 0 ∨ base + size ≤ otherBase ∨ otherBase + otherSize ≤ base
 
 -- `low::portable::mac_poly1305::state_t` stores 25 u64 limbs in `block_state` itself.
-private abbrev blockStateBytes : Nat := 25 * 8
+abbrev blockStateBytes : Nat := 25 * 8
 
 /-- The AAD, in-place message and HACL* block state occupy disjoint live ranges
 in the same 32-bit address space. Aeneas models the bytes without addresses. -/

@@ -1,4 +1,6 @@
-import Rind.X86_64.MlDsaExpand
+module
+public import Rind.X86_64.MlDsaExpand
+@[expose] public section
 
 /-!
 # ML-DSA's `ExpandS` on x86_64

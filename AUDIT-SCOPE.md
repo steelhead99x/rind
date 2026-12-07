@@ -244,24 +244,28 @@ restated as a work list:
    `bn_power5` and `bn_powerx5`, the AVX2 SHA-2, VAES
    AES-GCM, and all of armv7's but its NEON GHASH, its NEON AES's
    `vpaes_set_encrypt_key`, `vpaes_encrypt_key_to_bsaes`, `vpaes_encrypt`,
-   and `vpaes_ctr32_encrypt_blocks` (of bsaes only its eight-block cipher
-   core `_bsaes_encrypt8_alt` is proven; the rest of bsaes and decryption
-   remain unproven),
-   its SHA-256 (functional and constant-time proofs on every tier), its NEON
-   SHA-384/512, its AES and GHASH with the crypto extension, whose constant
-   time remains unproven, as does that its decryption's AESD and AESIMC
-   rounds invert the cipher, and BoringSSL's NEON X25519; rind's structured
-   copy of
-   aws-lc's aarch64 ChaCha20-Poly1305, read in its four `.s` files rather
-   than through the importer; its copies of aws-lc's x86_64 AVX2 and SSE4.1
+   `vpaes_ctr32_encrypt_blocks`, and bsaes's in-place
+   `bsaes_ctr32_encrypt_blocks` from eight blocks on,
+   its SHA-256 (functional and constant-time proofs on every tier), its
+   SHA-384/512 (functional proofs on every tier, and a constant-time proof of
+   the integer routine), its AES and GHASH with the crypto extension (functional and
+   constant-time proofs, though no proof yet shows its decryption's AESD
+   and AESIMC rounds invert the cipher), and BoringSSL's NEON X25519; Apple's build of
+   rind's structured copy of aws-lc's aarch64 ChaCha20-Poly1305, the
+   `.apple.s` files, whose bytes differ from the Linux build's the Lean
+   proofs cover; its copies of aws-lc's x86_64 AVX2 and SSE4.1
    seal and open, read through `admin/chacha20poly1305-x86/generate`; and its copies of
    BoringSSL's AVX2 and AVX-512 AES-GCM update kernels, read through
-   `admin/aes-gcm-x86/generate`. Lean proves the copies constant-time but not
-   that they compute the AEAD or GCM.
+   `admin/aes-gcm-x86/generate`. Lean proves the x86_64 copies constant-time
+   but not that they compute the AEAD or GCM.
 4. The Lean trust base: for each restated axiom, that it is the upstream
    theorem at the pinned revision with the preconditions rind's call sites
    meet; for each hand model, that it is what the Rust it quotes does; for
-   each transliterated spec, that it is the standard.
+   each transliterated spec, that it is the standard; and for
+   `seal_aws_lc_spec` and `open_aws_lc_spec`, which restate rind's own Lean
+   proofs of its aarch64 ChaCha20-Poly1305 copy, `seal_correct` and
+   `open_correct`, that they state those theorems and that the wrappers meet
+   their precondition, `Pre`.
 5. `high`'s parsers and the `rind-rustls` boundary, as hostile-input code.
 6. CPU dispatch, `Mcdt`, and DIT: the code that decides which of the above runs
    and in what mode.

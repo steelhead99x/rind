@@ -45,23 +45,7 @@ pub(crate) fn argon2id(
     // The AVX2 kernel's `vpmuludq` multiplies password-derived words.
     let _mcdt = low::Mcdt::enter();
     let lanes = cost.lanes as usize;
-    // RFC 9106 rounds the memory down to a whole number of segments.
-    #[expect(
-        clippy::arithmetic_side_effects,
-        reason = "`Cost` holds lanes from 1 to 2^24 - 1, so SYNC_POINTS * lanes fits and is nonzero"
-    )]
-    let segment_len = cost.memory_kib as usize / (SYNC_POINTS * lanes);
-    #[expect(
-        clippy::arithmetic_side_effects,
-        reason = "lanes is nonzero, and segment_len * SYNC_POINTS is at most memory_kib, a u32"
-    )]
-    let geometry = Geometry {
-        lanes: cost.lanes,
-        lane_reciprocal: (u64::MAX / cost.lanes as u64).wrapping_add(1),
-        passes: cost.passes,
-        segment_len,
-        lane_len: segment_len * SYNC_POINTS,
-    };
+    let geometry = Geometry::new(cost);
     let mut memory = Memory::new(lanes, geometry.lane_len)?;
 
     let mut h = Blake2b::new(blake2b::MAX_OUT_LEN);
@@ -146,6 +130,27 @@ struct Geometry {
 }
 
 impl Geometry {
+    #[inline]
+    fn new(cost: Cost) -> Self {
+        // RFC 9106 rounds the memory down to a whole number of segments.
+        #[expect(
+            clippy::arithmetic_side_effects,
+            reason = "`Cost` holds lanes from 1 to 2^24 - 1, so four times lanes fits and is nonzero"
+        )]
+        let segment_len = cost.memory_kib as usize / (SYNC_POINTS * (cost.lanes as usize));
+        #[expect(
+            clippy::arithmetic_side_effects,
+            reason = "lanes is nonzero, and segment_len * SYNC_POINTS is at most memory_kib, a u32"
+        )]
+        Self {
+            lanes: cost.lanes,
+            lane_reciprocal: (u64::MAX / cost.lanes as u64).wrapping_add(1),
+            passes: cost.passes,
+            segment_len,
+            lane_len: segment_len * SYNC_POINTS,
+        }
+    }
+
     #[expect(
         clippy::arithmetic_side_effects,
         clippy::indexing_slicing,
@@ -203,18 +208,32 @@ impl Geometry {
                 }
             };
 
-            let reference_lane = match pass == 0 && slice == 0 {
-                true => lane,
-                false => self.lane_of((random >> 32) as u32),
-            };
-            let reference_column =
-                self.reference_index(pass, slice, index, random as u32, reference_lane == lane);
+            let (reference_lane, reference_column) =
+                self.reference(pass, slice, lane, index, random);
             memory.compress(
                 g,
                 (lane as usize, column),
                 (reference_lane as usize, reference_column),
             );
         }
+    }
+
+    #[inline]
+    fn reference(
+        &self,
+        pass: u32,
+        slice: usize,
+        lane: u32,
+        index: usize,
+        word: u64,
+    ) -> (u32, usize) {
+        let reference_lane = match pass == 0 && slice == 0 {
+            true => lane,
+            false => self.lane_of((word >> 32) as u32),
+        };
+        let reference_column =
+            self.reference_index(pass, slice, index, word as u32, reference_lane == lane);
+        (reference_lane, reference_column)
     }
 
     // `word % lanes` by Lemire, Kaser, and Kurz's "Faster remainder by direct
@@ -255,9 +274,10 @@ impl Geometry {
         } as u64;
         let x = (random as u64 * random as u64) >> 32;
         let relative = finished - 1 - ((finished * x) >> 32);
-        let start = match pass == 0 || slice == SYNC_POINTS - 1 {
-            true => 0,
-            false => (slice + 1) * self.segment_len,
+        let start = match pass {
+            0 => 0,
+            _ if slice == SYNC_POINTS - 1 => 0,
+            _ => (slice + 1) * self.segment_len,
         };
         // Below twice the lane's length, so one subtraction reduces it.
         let column = start + relative as usize;
@@ -336,13 +356,7 @@ mod tests {
         // straddle each multiple and power of two the reduction could slip at.
         let mut state = 0x9e37_79b9_7f4a_7c15u64;
         for lanes in (1..=64).chain([255, 256, 257, 1 << 16, (1 << 24) - 1]) {
-            let geometry = Geometry {
-                lanes,
-                lane_reciprocal: (u64::MAX / lanes as u64).wrapping_add(1),
-                passes: 1,
-                segment_len: 2,
-                lane_len: 8,
-            };
+            let geometry = Geometry::new(cost(8 * lanes, 1, lanes));
             let edges = (0..4u32).flat_map(|k| {
                 [
                     k,
@@ -359,6 +373,74 @@ mod tests {
             });
             for word in edges.chain(random).collect::<Vec<_>>() {
                 assert_eq!(geometry.lane_of(word), word % lanes, "{word} % {lanes}");
+            }
+        }
+    }
+
+    #[test]
+    fn reference_area_matches_rfc9106() {
+        for lanes in 1..=4 {
+            for segment_len in 2..=8 {
+                let geometry = Geometry::new(cost(4 * segment_len * lanes, 2, lanes));
+                let segment_len = segment_len as usize;
+                let mut set = vec![2; lanes as usize];
+                for pass in 0..2 {
+                    for slice in 0..4 {
+                        for lane in 0..lanes {
+                            let first = if pass == 0 && slice == 0 { 2 } else { 0 };
+                            for index in first..segment_len {
+                                let column = slice * segment_len + index;
+                                let previous = if column == 0 {
+                                    4 * segment_len - 1
+                                } else {
+                                    column - 1
+                                };
+                                assert!(previous < set[lane as usize] && previous != column);
+                                for j2 in 0..lanes {
+                                    let reference_lane =
+                                        if pass == 0 && slice == 0 { lane } else { j2 };
+                                    let mut area = Vec::new();
+                                    for age in (1..4).rev() {
+                                        if pass != 0 || age <= slice {
+                                            let finished = (slice + 4 - age) % 4;
+                                            area.extend(
+                                                (0..segment_len)
+                                                    .map(|i| finished * segment_len + i),
+                                            );
+                                        }
+                                    }
+                                    if reference_lane == lane {
+                                        area.extend((0..index).map(|i| slice * segment_len + i));
+                                        assert_eq!(area.pop(), Some(previous));
+                                    } else if index == 0 {
+                                        area.pop().unwrap();
+                                    }
+
+                                    // Use division in the model and multiply in u128 so the
+                                    // test does not rely on the implementation's word widths.
+                                    for j1 in [0u32, 1, u32::MAX / 4, u32::MAX / 2, u32::MAX] {
+                                        let x = (j1 as u128).pow(2) / 2u128.pow(32);
+                                        let distance = area.len() as u128 * x / 2u128.pow(32);
+                                        let selected = area[area.len() - 1 - distance as usize];
+                                        let word = (j2 as u64) << 32 | j1 as u64;
+                                        assert_eq!(
+                                            geometry.reference(pass, slice, lane, index, word),
+                                            (reference_lane, selected),
+                                        );
+                                        assert!(selected < set[reference_lane as usize]);
+                                        assert_ne!((reference_lane, selected), (lane, column));
+                                    }
+                                }
+                                if pass == 0 {
+                                    assert_eq!(set[lane as usize], column);
+                                    set[lane as usize] += 1;
+                                } else {
+                                    assert!(column < set[lane as usize]);
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
     }

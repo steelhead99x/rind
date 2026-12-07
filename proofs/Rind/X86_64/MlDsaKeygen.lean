@@ -1,7 +1,9 @@
-import Rind.X86_64.MlDsaComputeT
-import Rind.X86_64.MlDsaExpandS
-import Rind.X86_64.MlDsaVerifyFips
-import Rind.MlDsaSigning
+module
+public import Rind.X86_64.MlDsaComputeT
+public import Rind.X86_64.MlDsaExpandS
+public import Rind.X86_64.MlDsaVerifyFips
+public import Rind.MlDsaSigning
+@[expose] public section
 
 /-!
 # ML-DSA's key generation on x86_64

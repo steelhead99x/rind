@@ -1,6 +1,8 @@
-import Rind.Slice
-import Rind.X86_64.AesGcmBy8
-import Rind.X86_64.CtEqual
+module
+public import Rind.Slice
+public import Rind.X86_64.AesGcmBy8
+public import Rind.X86_64.CtEqual
+@[expose] public section
 open Aeneas Aeneas.Std Result rind.vale rind.simd
 
 /-!

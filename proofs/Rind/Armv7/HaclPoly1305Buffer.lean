@@ -1,4 +1,6 @@
-import Rind.Spec
+module
+public import Rind.Spec
+@[expose] public section
 
 namespace rind.armv7.hacl
 
@@ -49,7 +51,7 @@ theorem update_flush {total len : Nat} (hl : 16 - pending total < len) :
 
 private abbrev Byte := BitVec 8
 
-private def blocks (msg : List Byte) : List (List Byte) :=
+def blocks (msg : List Byte) : List (List Byte) :=
   (List.range ((msg.length + 15) / 16)).map fun i => (msg.drop (16 * i)).take 16
 
 private theorem blocks_append (head tail : List Byte) (h : head.length % 16 = 0) :

@@ -1,6 +1,8 @@
-import Rind.Keccak
-import Rind.HashSpec
-import Mathlib.Tactic.LinearCombination
+module
+public import Rind.Keccak
+public import Rind.HashSpec
+public import Mathlib.Tactic.LinearCombination
+@[expose] public section
 
 /-!
 # SHA-3 and SHAKE over bytes

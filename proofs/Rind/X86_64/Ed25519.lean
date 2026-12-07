@@ -1,7 +1,9 @@
-import Rind.X86_64.S2nBignum
-import Rind.X86_64.Sha512
-import Rind.X86_64.X25519
-import Rind.Ed25519Group
+module
+public import Rind.X86_64.S2nBignum
+public import Rind.X86_64.Sha512
+public import Rind.X86_64.X25519
+public import Rind.Ed25519Group
+@[expose] public section
 open Aeneas Aeneas.Std Result rind.spec
 
 /-!
@@ -815,7 +817,7 @@ theorem high_generate_of (h : Runs) (P : mid.ed25519.SigningKey → List U8 → 
     (out : Slice U8) (hout : out.length = 32)
     (hfill : getrandom.fill (Array.repeat 32#usize 0#u8).to_slice = ok (r, out)) :
     high.ed25519.Ed25519SigningKey.generate ⦃ key =>
-      match r with
+      match (generalizing := false) r with
       | .Ok _ => ∃ k, key = core.result.Result.Ok k ∧ P k out.val
       | .Err _ => key = core.result.Result.Err error.Error.RngFailed ⦄ := by
   unfold high.ed25519.Ed25519SigningKey.generate mid.rng.SystemRandom.Insts.RindMidRngRandomSource.fill
@@ -841,7 +843,7 @@ theorem ed25519_generate_of (h : Runs) (P : mid.ed25519.SigningKey → List U8 �
     (out : Slice U8) (hout : out.length = 32)
     (hfill : getrandom.fill (Array.repeat 32#usize 0#u8).to_slice = ok (r, out)) :
     high.signature.ed25519.KeyPair.generate ⦃ kp =>
-      match r with
+      match (generalizing := false) r with
       | .Ok _ => ∃ k, kp = core.result.Result.Ok k ∧ P k.key out.val ∧ k.«public» = k.key.verifying_key
       | .Err _ => kp = core.result.Result.Err error.Error.RngFailed ⦄ := by
   unfold high.signature.ed25519.KeyPair.generate
@@ -861,7 +863,7 @@ theorem ed25519_generate (h : Runs) (hs : RunsSha512) (hi : NoCurveIfma) (r : co
     (out : Slice U8) (hout : out.length = 32)
     (hfill : getrandom.fill (Array.repeat 32#usize 0#u8).to_slice = ok (r, out)) :
     high.signature.ed25519.KeyPair.generate ⦃ kp =>
-      match r with
+      match (generalizing := false) r with
       | .Ok _ => ∃ k, kp = core.result.Result.Ok k ∧ KeyPairOf k out.val
       | .Err _ => kp = core.result.Result.Err error.Error.RngFailed ⦄ :=
   ed25519_generate_of h SeedKey (from_seed_spec h hs hi) (fun _ _ hk => hk.clone) r out hout hfill

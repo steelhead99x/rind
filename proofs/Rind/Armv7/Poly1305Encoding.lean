@@ -1,5 +1,7 @@
-import Rind.Poly1305Limbs
-import Mathlib.Tactic
+module
+public import Rind.Poly1305Limbs
+public import Mathlib.Tactic
+@[expose] public section
 
 namespace rind.armv7.poly1305
 open rind.spec

@@ -1,9 +1,11 @@
-import Rind.X86_64.Funs
-import Rind.RsaLemmas
-import Rind.Ed25519
-import Rind.Bytes
-import Mathlib.Data.Nat.Log
-import Mathlib.Data.Int.GCD
+module
+public import Rind.X86_64.Funs
+public import Rind.RsaLemmas
+public import Rind.Ed25519
+public import Rind.Bytes
+public import Mathlib.Data.Nat.Log
+public import Mathlib.Data.Int.GCD
+@[expose] public section
 open Aeneas Aeneas.Std Result rind.spec
 
 /-!

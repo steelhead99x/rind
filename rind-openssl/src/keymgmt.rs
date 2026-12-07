@@ -369,7 +369,7 @@ pub(crate) unsafe extern "C" fn import<K: Kind>(
 fn load<K: Kind>(selection: c_int, params: Params<'_>) -> Result<Held<K>, Failure> {
     fn bytes<'a>(param: &'a Param, what: &str) -> Result<&'a [u8; LEN], Failure> {
         param
-            .key_octets()
+            .octets()
             .and_then(|bytes| bytes.try_into().ok())
             .ok_or_else(|| Failure::invalid(&format!("{what} must be a {LEN}-byte octet string")))
     }

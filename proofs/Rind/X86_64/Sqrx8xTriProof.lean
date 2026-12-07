@@ -1,4 +1,6 @@
-import Rind.X86_64.Sqrx8xTriChunks
+module
+public import Rind.X86_64.Sqrx8xTriChunks
+@[expose] public section
 
 /-! # bn_sqrx8x_internal's `tri`
 
@@ -17,14 +19,14 @@ theorem readW_writeW_wa (M : Mem) (p q : Addr) (x y : Nat) (v : BitVec 64) (hp :
     (hq : q.toNat + 8 * y + 8 ≤ 2 ^ 64)
     (h : p.toNat + 8 * x + 8 ≤ q.toNat + 8 * y ∨ q.toNat + 8 * y + 8 ≤ p.toNat + 8 * x) :
     (M.writeW (wa p x) v).readW (wa q y) 64 = M.readW (wa q y) 64 :=
-  readW_writeW_sep _ _ _ _ (apart_wa p q x y hp hq h)
+  readW_writeW_sep _ _ _ _ (apart_indexed p q x y hp hq h)
 
 theorem prod_le (x y : BitVec 64) : x.toNat * y.toNat ≤ (2 ^ 64 - 1) * (2 ^ 64 - 1) :=
   Nat.mul_le_mul (by have := x.isLt; omega) (by have := y.isLt; omega)
 
 open Lean Meta Elab Tactic in
 /-- The words `x.toNat` and products `x.toNat * y.toNat` of words in `e`. -/
-partial def wordTerms (e : Expr) (acc : Array Expr) : Array Expr :=
+meta partial def wordTerms (e : Expr) (acc : Array Expr) : Array Expr :=
   let isWord (e : Expr) := e.isAppOfArity ``BitVec.toNat 2
   let acc := if isWord e || (e.isAppOfArity ``HMul.hMul 6 && isWord e.appFn!.appArg! && isWord e.appArg!) then
     if acc.contains e then acc else acc.push e else acc

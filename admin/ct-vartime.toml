@@ -18,7 +18,7 @@ why = "Divides by the top word of a public RSA modulus, for `PosInt::pub_montifi
 
 [[public]]
 function = "<curve25519_dalek::scalar::Scalar>::as_radix_2w"
-why = "Divides 256 by the window width, which is 4 for the basepoint table rind uses."
+why = "Divides by the window width, a public constant, and never runs: the basepoint table's width 4 returns before it, and only Pippenger's sums take other widths, which rind never reaches (see to_radix_2w_size_hint). The scan follows calls without evaluating the branches that skip it."
 [public.holds]
 "armv7-unknown-linux-gnueabihf" = "calls __aeabi_uidiv"
 "x86_64-unknown-linux-gnu+portable" = "div"
@@ -31,6 +31,22 @@ why = "Divides 256 by the window width, which is 4 for the basepoint table rind 
 "powerpc64le-unknown-linux-gnu" = "divdu"
 "riscv64gc-unknown-linux-gnu" = "divu"
 "s390x-unknown-linux-gnu" = "dlgr"
+
+[[public]]
+function = "<curve25519_dalek::scalar::Scalar>::to_radix_2w_size_hint"
+why = "Divides 256 by Pippenger's window width, which the public term count picks, and never runs: dalek takes Pippenger only from 190 terms, and rind's public sums pass it at most SUM_PASS (128) at a time. The scan follows calls without evaluating that branch."
+[public.holds]
+"armv7-unknown-linux-gnueabihf" = "calls __aeabi_uidiv"
+"x86_64-unknown-linux-gnu+portable" = "div"
+"armv7-unknown-linux-gnueabihf+portable" = "calls __aeabi_uidiv"
+"loongarch64-unknown-linux-gnu" = "div.du"
+"i686-unknown-linux-gnu" = "div"
+"arm-unknown-linux-gnueabihf" = "calls __aeabi_uidiv"
+"powerpc-unknown-linux-gnu" = "divwu"
+"powerpc64-unknown-linux-gnu" = "divwu"
+"powerpc64le-unknown-linux-gnu" = "divwu"
+"riscv64gc-unknown-linux-gnu" = "divuw"
+"s390x-unknown-linux-gnu" = "dlr"
 
 [[public]]
 function = "rind::mid::argon2::argon2id"
