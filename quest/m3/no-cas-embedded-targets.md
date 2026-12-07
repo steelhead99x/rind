@@ -15,7 +15,7 @@ This fork already did most of what #1578 asks:
 - `admin/ct-vartime` already scans the real triples: its `thumbv6m-none-eabi+mul16` and `riscv32i-unknown-none-elf+mul16` rows build each target as itself, with the 16-bit-half Poly1305 that `rind/build.rs` picks for it, not a forced cfg on another target.
 - `cargo build -p rind --lib --target riscv32i-unknown-none-elf` builds (checked 2026-12-06 in the `ct-vartime` shell).
 
-What is left: add `riscv32i-unknown-none-elf` to `sh/bare-metal.sh`'s target list and to `PLATFORMS.md`'s list of targets without compare-and-swap, beside `riscv32imc`, and check that `sh/bare-metal-test.sh` still passes.
+What is left: add `riscv32i-unknown-none-elf` to the default dev shell's Rust targets in `flake.nix` (today only the `ct-vartime` shell has it, so `just bare-metal` would fail), to `sh/bare-metal.sh`'s target list and to `PLATFORMS.md`'s list of targets without compare-and-swap, beside `riscv32imc`, and check that `sh/bare-metal-test.sh` still passes.
 
 ## Closes
 
