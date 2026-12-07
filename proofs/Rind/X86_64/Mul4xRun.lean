@@ -16,20 +16,83 @@ namespace rind.x86_64.mul4x
 /-- The address of word `i` of the array at `p`. -/
 abbrev wa (p : Addr) (i : Nat) : Addr := p + BitVec.ofNat 64 i * 8#64
 
+open Lean Meta Elab Tactic in
+/-- Clears the hypotheses about the machine's state, which `bv_omega` would otherwise case split on to no use:
+an address's bounds take only the arrays' bounds and the indices'. -/
+elab "clear_state" : tactic => withMainContext do
+  let mut g ← getMainGoal
+  for d in (← getLCtx) do
+    if d.isImplementationDetail then continue
+    let ty ← instantiateMVars d.type
+    if (ty.find? fun e => e.isConstOf ``VG.X86_64.State.gpr || e.isConstOf ``VG.Mem.readW ||
+        e.isConstOf ``VG.X86_64.State.rd || e.isConstOf ``VG.X86_64.State.wr ||
+        e.isConstOf ``VG.X86_64.State.cf || e.isConstOf ``VG.X86_64.State.of).isSome then
+      try g ← g.clear d.fvarId catch _ => pure ()
+  replaceMainGoal [g]
+
+/-- The base `p` of an address `p + o`, `p - o`, or `wa p i`. -/
+partial def addrBase (e : Lean.Expr) : Lean.Expr :=
+  match e.consumeMData.getAppFnArgs with
+  | (``HAdd.hAdd, #[_, _, _, _, x, _]) => addrBase x
+  | (``HSub.hSub, #[_, _, _, _, x, _]) => addrBase x
+  | (``wa, #[x, _]) => addrBase x
+  | _ => e.consumeMData
+
+open Lean Meta Elab Tactic in
+/-- Puts an access in the region of a hypothesis `⟨p, n⟩ ∈ rs` whose base `p` is the address's, rather than
+trying each region a block may touch in turn: `bv_omega` takes seconds to refuse a wrong one. -/
+elab "in_region" : tactic => withMainContext do
+  let ty := (← instantiateMVars (← getMainTarget)).consumeMData
+  unless ty.isAppOfArity ``InRegions 3 do throwError "in_region: not an access"
+  let p := addrBase ty.appFn!.appArg!
+  for d in (← getLCtx) do
+    if d.isImplementationDetail then continue
+    let t := (← instantiateMVars d.type).consumeMData
+    unless t.isAppOfArity ``Membership.mem 5 do continue
+    let r := t.appArg!.consumeMData
+    unless r.isAppOfArity ``Region.mk 2 && r.appFn!.appArg! == p do continue
+    let h ← Term.exprToSyntax (mkFVar d.fvarId)
+    for tac in [← `(tactic| refine inR (List.mem_append_right _ $h) ?_), ← `(tactic| refine inR $h ?_)] do
+      let s ← saveState
+      try
+        evalTactic tac
+        evalTactic (← `(tactic| simp only))
+        evalTactic (← `(tactic| clear_state))
+        evalTactic (← `(tactic| bv_omega))
+        return
+      catch _ => s.restore
+  throwError "in_region: no region with the address's base holds it"
+
+/-- Words `i` of `p` and `j` of `q`, neither wrapping, are apart if one ends before the other starts. -/
+theorem apart_wa (p q : Addr) (i j : Nat) (hp : p.toNat + 8 * i + 8 ≤ 2 ^ 64) (hq : q.toNat + 8 * j + 8 ≤ 2 ^ 64)
+    (h : p.toNat + 8 * i + 8 ≤ q.toNat + 8 * j ∨ q.toNat + 8 * j + 8 ≤ p.toNat + 8 * i) :
+    Apart (p + BitVec.ofNat 64 i * 8#64) (q + BitVec.ofNat 64 j * 8#64) := by
+  have ha : (p + BitVec.ofNat 64 i * 8#64).toNat = p.toNat + 8 * i := by
+    simp only [BitVec.toNat_add, BitVec.toNat_mul, BitVec.toNat_ofNat]; omega
+  have hb : (q + BitVec.ofNat 64 j * 8#64).toNat = q.toNat + 8 * j := by
+    simp only [BitVec.toNat_add, BitVec.toNat_mul, BitVec.toNat_ofNat]; omega
+  unfold Apart
+  rw [BitVec.toNat_sub, BitVec.toNat_sub, ha, hb]
+  omega
+
 set_option hygiene false in
-/-- Discharges the side conditions of a block's run. -/
+/-- Discharges the side conditions of a block's run: an access by the region of its address's base, else by
+each region in turn; two words apart by `apart_wa`; and the rest by `omega`. Each `bv_omega` runs without the
+hypotheses about the machine's state. -/
 macro "mul4x_disch" : tactic => `(tactic| no_recover first
   | decide
   | (try simp only [rd_setReg, wr_setReg, rd_execMul, wr_execMul, rd_execImul, wr_execImul, rd_arithFlags,
         wr_arithFlags, rd_setFlags, wr_setFlags, rd_setMem, wr_setMem]) <;>
      first
-      | (refine inR (List.mem_append_right _ rT) ?_; simp only; bv_omega)
-      | (refine inR rT ?_; simp only; bv_omega)
-      | (refine inR rA ?_; simp only; bv_omega)
-      | (refine inR rN ?_; simp only; bv_omega)
-      | (refine inR rB ?_; simp only; bv_omega)
-      | (refine inR rN0 ?_; simp only; bv_omega)
-      | (unfold Apart; constructor <;> bv_omega)
+      | in_region
+      | (refine inR (List.mem_append_right _ rT) ?_; simp only; clear_state; bv_omega)
+      | (refine inR rT ?_; simp only; clear_state; bv_omega)
+      | (refine inR rA ?_; simp only; clear_state; bv_omega)
+      | (refine inR rN ?_; simp only; clear_state; bv_omega)
+      | (refine inR rB ?_; simp only; clear_state; bv_omega)
+      | (refine inR rN0 ?_; simp only; clear_state; bv_omega)
+      | (apply apart_wa <;> clear_state <;> omega)
+      | (unfold Apart; clear_state; constructor <;> bv_omega)
       | omega)
 
 /-- The lemmas that run a block of this routine. -/

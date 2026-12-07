@@ -55,12 +55,14 @@ macro "mulx_disch" : tactic => `(tactic| no_recover first
   | (try simp only [rd_setReg, wr_setReg, rd_arithFlags, wr_arithFlags, rd_setFlags, wr_setFlags, rd_setMem,
         wr_setMem]) <;>
      first
-      | (refine inR (List.mem_append_right _ rF) ?_; simp only; bv_omega)
-      | (refine inR rF ?_; simp only; bv_omega)
-      | (refine inR rA ?_; simp only; bv_omega)
-      | (refine inR rB ?_; simp only; bv_omega)
-      | (refine inR rN ?_; simp only; bv_omega)
-      | (unfold Apart; constructor <;> bv_omega)
+      | in_region
+      | (refine inR (List.mem_append_right _ rF) ?_; simp only; clear_state; bv_omega)
+      | (refine inR rF ?_; simp only; clear_state; bv_omega)
+      | (refine inR rA ?_; simp only; clear_state; bv_omega)
+      | (refine inR rB ?_; simp only; clear_state; bv_omega)
+      | (refine inR rN ?_; simp only; clear_state; bv_omega)
+      | (apply apart_wa <;> clear_state <;> omega)
+      | (unfold Apart; clear_state; constructor <;> bv_omega)
       | omega)
 
 /-- The lemmas that run a block of this routine. -/

@@ -67,32 +67,6 @@ theorem gsum_split (g : Nat → Nat) (m n : Nat) :
 theorem val_split (f : Nat → BitVec 64) (m n : Nat) :
     val f (m + n) = val f m + 2 ^ (64 * m) * val (fun i => f (m + i)) n := gsum_split _ m n
 
-open Lean Meta Elab Tactic in
-/-- Clears the hypotheses about the machine's state, which `bv_omega` would otherwise case split on to no use:
-an address's bounds take only the arrays' bounds and the indices'. -/
-elab "clear_state" : tactic => withMainContext do
-  let mut g ← getMainGoal
-  for d in (← getLCtx) do
-    if d.isImplementationDetail then continue
-    let ty ← instantiateMVars d.type
-    if (ty.find? fun e => e.isConstOf ``VG.X86_64.State.gpr || e.isConstOf ``VG.Mem.readW ||
-        e.isConstOf ``VG.X86_64.State.rd || e.isConstOf ``VG.X86_64.State.wr ||
-        e.isConstOf ``VG.X86_64.State.cf || e.isConstOf ``VG.X86_64.State.of).isSome then
-      try g ← g.clear d.fvarId catch _ => pure ()
-  replaceMainGoal [g]
-
-/-- Words `i` of `p` and `j` of `q`, neither wrapping, are apart if one ends before the other starts. -/
-theorem apart_wa (p q : Addr) (i j : Nat) (hp : p.toNat + 8 * i + 8 ≤ 2 ^ 64) (hq : q.toNat + 8 * j + 8 ≤ 2 ^ 64)
-    (h : p.toNat + 8 * i + 8 ≤ q.toNat + 8 * j ∨ q.toNat + 8 * j + 8 ≤ p.toNat + 8 * i) :
-    Apart (p + BitVec.ofNat 64 i * 8#64) (q + BitVec.ofNat 64 j * 8#64) := by
-  have ha : (p + BitVec.ofNat 64 i * 8#64).toNat = p.toNat + 8 * i := by
-    simp only [BitVec.toNat_add, BitVec.toNat_mul, BitVec.toNat_ofNat]; omega
-  have hb : (q + BitVec.ofNat 64 j * 8#64).toNat = q.toNat + 8 * j := by
-    simp only [BitVec.toNat_add, BitVec.toNat_mul, BitVec.toNat_ofNat]; omega
-  unfold Apart
-  rw [BitVec.toNat_sub, BitVec.toNat_sub, ha, hb]
-  omega
-
 set_option hygiene false in
 /-- Discharges the side conditions of a block's run. -/
 macro "sqrx_disch" : tactic => `(tactic| no_recover first

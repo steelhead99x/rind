@@ -23,12 +23,14 @@ macro "tail_disch" : tactic => `(tactic| no_recover first
   | (try simp only [rd_setReg, wr_setReg, rd_execMul, wr_execMul, rd_execImul, wr_execImul, rd_arithFlags,
         wr_arithFlags, rd_setFlags, wr_setFlags, rd_setMem, wr_setMem]) <;>
      first
-      | (refine inR (List.mem_append_right _ rT) ?_; simp only; bv_omega)
-      | (refine inR (List.mem_append_right _ rP) ?_; simp only; bv_omega)
-      | (refine inR rT ?_; simp only; bv_omega)
-      | (refine inR rP ?_; simp only; bv_omega)
-      | (refine inR rN ?_; simp only; bv_omega)
-      | (unfold Apart; constructor <;> bv_omega)
+      | in_region
+      | (refine inR (List.mem_append_right _ rT) ?_; simp only; clear_state; bv_omega)
+      | (refine inR (List.mem_append_right _ rP) ?_; simp only; clear_state; bv_omega)
+      | (refine inR rT ?_; simp only; clear_state; bv_omega)
+      | (refine inR rP ?_; simp only; clear_state; bv_omega)
+      | (refine inR rN ?_; simp only; clear_state; bv_omega)
+      | (apply apart_wa <;> clear_state <;> omega)
+      | (unfold Apart; clear_state; constructor <;> bv_omega)
       | omega)
 
 /-- `mul4x_run` with `tail_disch`. -/
@@ -207,11 +209,12 @@ macro "copy_disch" : tactic => `(tactic| no_recover first
   | (try simp only [rd_setReg, wr_setReg, rd_arithFlags, wr_arithFlags, rd_setFlags, wr_setFlags, rd_setMem,
         wr_setMem, rd_setXmm, wr_setXmm]) <;>
      first
-      | (refine inR (List.mem_append_right _ rT) ?_; simp only; bv_omega)
-      | (refine inR (List.mem_append_right _ rP) ?_; simp only; bv_omega)
-      | (refine inR rT ?_; simp only; bv_omega)
-      | (refine inR rP ?_; simp only; bv_omega)
-      | (constructor <;> bv_omega)
+      | in_region
+      | (refine inR (List.mem_append_right _ rT) ?_; simp only; clear_state; bv_omega)
+      | (refine inR (List.mem_append_right _ rP) ?_; simp only; clear_state; bv_omega)
+      | (refine inR rT ?_; simp only; clear_state; bv_omega)
+      | (refine inR rP ?_; simp only; clear_state; bv_omega)
+      | (constructor <;> clear_state <;> bv_omega)
       | omega)
 
 def copyTrace (tp rp : Addr) (j : Nat) : List Leak :=
