@@ -777,7 +777,7 @@ fn group(params: Params<'_>) -> Result<Option<Curve>, Refusal> {
         return Ok(None);
     };
     let name = group
-        .utf8()
+        .name_within(usize::MAX)
         .ok_or_else(|| Refusal::Unsupported("the group must be a UTF-8 string".into()))?;
     match Curve::from_name(name) {
         Some(curve) => Ok(Some(curve)),
@@ -901,7 +901,7 @@ fn openssl_names_curve(name: &[u8]) -> bool {
 /// resolves but rind cannot back, such as `secp256k1`, is not one: that key
 /// imports and fails every use with rind's error.
 fn unknown_group(params: Params<'_>) -> Option<Failure> {
-    let name = params.find(c"group")?.utf8_within(LONGEST_CURVE_NAME)?;
+    let name = params.find(c"group")?.name_within(LONGEST_CURVE_NAME)?;
     // The name is not echoed: it is the caller's and can be any length.
     (!openssl_names_curve(name)).then(|| Failure::invalid("the group names no curve"))
 }

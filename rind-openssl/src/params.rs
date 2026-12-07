@@ -153,6 +153,33 @@ impl Param {
         bytes.split(|&b| b == 0).next()
     }
 
+    /// As [`utf8_within`](Self::utf8_within), but also reading an
+    /// `OSSL_PARAM_UTF8_PTR`, as OpenSSL's `group_new_from_name` takes a
+    /// curve name either way. The pointed-to string is read as the C string
+    /// OpenSSL reads, whatever the size, and refused when the pointer is null.
+    pub(crate) fn name_within(&self, limit: usize) -> Option<&[u8]> {
+        if self.data_type != UTF8_PTR {
+            return self.utf8_within(limit);
+        }
+        if self.data.is_null() {
+            return None;
+        }
+        // SAFETY: UTF8_PTR data holds a pointer.
+        let name = unsafe { self.data.cast::<*const u8>().read_unaligned() };
+        if name.is_null() {
+            return None;
+        }
+        let bound = limit.saturating_add(1);
+        let mut len = 0;
+        // SAFETY: the pointer is to a NUL-terminated string that lives as long
+        // as the parameter, and no byte past its NUL is read.
+        while len < bound && unsafe { name.add(len).read() } != 0 {
+            len += 1;
+        }
+        // SAFETY: the `len` bytes just read are in the string.
+        Some(unsafe { slice::from_raw_parts(name, len) })
+    }
+
     /// The value of an `OSSL_PARAM_INTEGER` of 1, 2, 4, or 8 bytes, as
     /// `OSSL_PARAM_get_int` reads it, refused if it does not fit a `c_int`.
     pub(crate) fn int(&self) -> Option<c_int> {
@@ -434,6 +461,21 @@ mod tests {
         assert_eq!(utf8.octets(), None);
         let missing = param(c"pub", OCTET_STRING, core::ptr::null_mut(), 0);
         assert_eq!(missing.octets(), None);
+    }
+
+    #[test]
+    fn names_read_inline_or_through_a_pointer_within_a_bound() {
+        let mut inline = *b"P-256\0";
+        let p = param(c"group", UTF8_STRING, inline.as_mut_ptr().cast(), 6);
+        assert_eq!(p.name_within(23), Some(&b"P-256"[..]));
+        let mut name = c"brainpoolP256r1".as_ptr();
+        let p = param(c"group", UTF8_PTR, (&raw mut name).cast(), 0);
+        assert_eq!(p.name_within(23), Some(&b"brainpoolP256r1"[..]));
+        assert_eq!(p.name_within(4), Some(&b"brain"[..]));
+        assert_eq!(p.utf8(), None);
+        let mut none: *const core::ffi::c_char = core::ptr::null();
+        let p = param(c"group", UTF8_PTR, (&raw mut none).cast(), 0);
+        assert_eq!(p.name_within(23), None);
     }
 
     #[test]

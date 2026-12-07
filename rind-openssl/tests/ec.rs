@@ -630,22 +630,25 @@ fn names_the_default_provider_refuses_are_refused() {
 }
 
 impl Context {
-    /// Imports domain parameters naming `group`, and a `point-format` if given,
-    /// into the provider `propq` picks, as OpenSSL moves a key between them.
+    /// Imports domain parameters naming `group`, inline or through a pointer,
+    /// and a `point-format` if given, into the provider `propq` picks, as
+    /// OpenSSL moves a key between them.
     fn import_group(
         &self,
         propq: &CStr,
         group: &str,
+        pointer: bool,
         point_format: Option<&str>,
     ) -> Result<Key, String> {
         let mut group = CString::new(group).unwrap().into_bytes_with_nul();
+        let mut group_ptr: *mut c_char = group.as_mut_ptr().cast();
         let mut format = point_format.map(|f| CString::new(f).unwrap().into_bytes_with_nul());
         unsafe {
-            let mut params = vec![OSSL_PARAM_construct_utf8_string(
-                c"group".as_ptr(),
-                group.as_mut_ptr().cast(),
-                0,
-            )];
+            let mut params = vec![if pointer {
+                OSSL_PARAM_construct_utf8_ptr(c"group".as_ptr(), &mut group_ptr, 0)
+            } else {
+                OSSL_PARAM_construct_utf8_string(c"group".as_ptr(), group_ptr, 0)
+            }];
             if let Some(format) = format.as_mut() {
                 params.push(OSSL_PARAM_construct_utf8_string(
                     c"point-format".as_ptr(),
@@ -672,9 +675,9 @@ impl Context {
     }
 }
 
-/// A group name OpenSSL does not resolve fails the import as it does in the
-/// default provider, whatever else the import sets, instead of returning a key
-/// whose every use fails. A name it resolves but rind cannot back still
+/// A group name OpenSSL does not resolve, inline or through a pointer, fails
+/// the import as it does in the default provider, whatever else the import
+/// sets, instead of returning a key whose every use fails. A name it resolves but rind cannot back still
 /// imports under both, and rind's key fails its uses with rind's error.
 #[test]
 fn an_unknown_group_fails_the_import_as_in_the_default_provider() {
@@ -689,32 +692,40 @@ fn an_unknown_group_fails_the_import_as_in_the_default_provider() {
         "P-256 ",
         long.as_str(),
     ] {
-        for format in [None, Some("uncompressed"), Some("hybrid")] {
+        for (pointer, format) in [false, true]
+            .into_iter()
+            .flat_map(|p| [None, Some("uncompressed"), Some("hybrid")].map(|f| (p, f)))
+        {
             assert!(
-                ctx.import_group(DEFAULT, group, format).is_err(),
-                "default: {group:?} {format:?}"
+                ctx.import_group(DEFAULT, group, pointer, format).is_err(),
+                "default: {group:?} {pointer} {format:?}"
             );
-            let error = ctx.import_group(RIND, group, format).unwrap_err();
+            let error = ctx.import_group(RIND, group, pointer, format).unwrap_err();
             assert!(
                 error.contains("names no curve"),
-                "{group:?} {format:?}: {error}"
+                "{group:?} {pointer} {format:?}: {error}"
             );
         }
     }
     // A name OpenSSL resolves, on a curve rind does not back.
     // Not a binary curve: a distribution's OpenSSL may be built without those.
     for group in ["secp256k1", "brainpoolP256r1", "SECP256K1", "P-224"] {
-        assert!(
-            ctx.import_group(DEFAULT, group, None).is_ok(),
-            "default: {group}"
-        );
-        let key = ctx.import_group(RIND, group, None).unwrap();
-        assert_eq!(key.provider(), "rind", "{group}");
-        let error = ctx
-            .sign(&key, c"SHA256".as_ptr(), b"m", null())
-            .unwrap_err();
-        assert!(error.contains("unsupported by rind"), "{group}: {error}");
+        for pointer in [false, true] {
+            assert!(
+                ctx.import_group(DEFAULT, group, pointer, None).is_ok(),
+                "default: {group} {pointer}"
+            );
+            let key = ctx.import_group(RIND, group, pointer, None).unwrap();
+            assert_eq!(key.provider(), "rind", "{group}");
+            let error = ctx
+                .sign(&key, c"SHA256".as_ptr(), b"m", null())
+                .unwrap_err();
+            assert!(error.contains("unsupported by rind"), "{group}: {error}");
+        }
     }
+    // A name rind backs imports through a pointer as inline.
+    let key = ctx.import_group(RIND, "P-256", true, None).unwrap();
+    assert_eq!(key.provider(), "rind");
 }
 
 #[test]
