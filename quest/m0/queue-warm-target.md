@@ -2,7 +2,7 @@
 
 ## Goal
 
-Each merge group's `just ci` on the `rind-queue` runner reuses the compiled work of the groups before it instead of rebuilding from an empty `target/`, from a store whose size the host already bounds. The runner's writes per job fall measurably, and a group's result never depends on files a previous group left in the checkout.
+Each merge group's `just ci` on the `public` pool's runners reuses the compiled work of the groups before it instead of rebuilding from an empty `target/`, from a store whose size the host already bounds. The runner's writes per job fall measurably, and a group's result never depends on files a previous group left in the checkout.
 
 ## Plan
 
@@ -13,7 +13,7 @@ Measured on the NixOS host on 2026-11-13 in [kixel-ai/dotfiles#135](https://gith
 - Copy rust2's steps into `queue-build.yml` inline, since its header forbids local actions: `jdx/mr-boxington-action` pinned by SHA with `backend: local`, the guard that only main's merge queue writes the shared store, dropping another mbx version's private state under `$RUNNER_WORKSPACE`, and `mbx setup` with the check that the shim exists. Pin a version the host's fixers already carry (dotfiles' `mbxQueue`: 1.29.2 or 1.30.0); 1.30.0, moq's, is the newer.
 - The dev shell puts the shim ahead of its pinned toolchain when the host has one, as rust2's `flake.nix` `shellHook` does. `just ci` also enters `nix develop .#msrv`, each `.#msrv-<version>`, `.#aarch64`, `.#armv7`, `.#ct-vartime` and `.#dart` from `sh/dispatch.sh`, each with its own toolchain on `PATH`; every shell the queue's `just ci` builds in needs the hook, or that part stays cold. Decided 2026-11-13 (maintainer): ✅ the hook acts on any host with a shim, agents' included, as in rust2 (rejected: CI only). That is also what [mbx-dev-shell](/quest/m2/mbx-dev-shell.md) plans, so this quest lands its `shellHook`.
 - Explicit target dirs bypass mbx's managed target: `check:fixtures`' `--target-dir target/binary-size` in `admin/binary-size` (kept apart because its rustc wrapper changes the code without changing cargo's fingerprint), and any other `CARGO_TARGET_DIR` or `--target-dir` the queue's `just ci` reaches. Find each and drop the override where mbx keeps the builds apart itself; keep one only with a stated reason.
-- `queue-build.yml` runs main's copy, so the change first runs on the group after it lands. Before review, build twice through the shim from two fresh checkouts with a scratch `MBX_CACHE_DIR` and `MBX_TARGET_ROOT`, and record the second build's `mbx stats` hits and bytes written. After it lands, compare the next day's rind-ci writes with the baseline above from the container's `Consumed ... written to disk` journal lines, and note the result on the PR.
+- `queue-build.yml` runs main's copy, so the change first runs on the group after it lands. Before review, build twice through the shim from two fresh checkouts with a scratch `MBX_CACHE_DIR` and `MBX_TARGET_ROOT`, and record the second build's `mbx stats` hits and bytes written. After it lands, compare the next day's writes per rind x86_64 job on the `public` pool's hosts with the baseline above, from the containers' `Consumed ... written to disk` journal lines, and note the result on the PR.
 - The rind land fixer starts warm only when dotfiles' `nixos/modules/quest-land.nix` gives rind `fixerCaches.mbx` with the version pinned here (today rind takes only `cargo`). That change is dotfiles' to plan; list it in this PR's follow-ups for `/quest-plan` there.
 
 ## Related
