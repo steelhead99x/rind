@@ -42,8 +42,11 @@
 # Exits: 0 when both images built and link the right backend and, with
 #   RIND_S3_PORT, every known answer and comparison passed in both images
 #   and the hw image's DMA retry behaved (first call slow and correct, the
-#   later ones fast and correct); 1 otherwise, after writing summary.md.
-#   Throughput is reported, not judged.
+#   later ones fast and correct), every timed row was captured in every
+#   round, and the hw image's 16 KiB digests from DRAM ran at least 1.3
+#   times as fast as from flash (else they took the block path, not DMA);
+#   1 otherwise, after writing summary.md. The throughput itself is
+#   reported, not judged.
 #
 # Usage: [RIND_S3_PORT=/dev/ttyACM0] admin/hw/esp32s3-sha512-hw.sh [--preflight]
 set -euo pipefail
@@ -119,8 +122,10 @@ for image in "${built[@]}"; do
 done
 cat "$HW_RUN/backend.txt"
 
-# Step 3. A software restart re-enumerates the USB console, so the capture
-# reopens the port until DONE or the deadline.
+# Step 3. The USB Serial/JTAG console drops what it prints while no reader
+# has the port open, so one reader stays on it for the whole capture. A
+# software restart re-enumerates the port, which ends that reader; another
+# opens it at once, within the 3 s the firmware waits after boot.
 if [[ -n $port ]]; then
     deadline=$((120 + rounds * 9 * (window / 1000 + 1) + 60))
     for image in "${built[@]}"; do
@@ -130,13 +135,21 @@ if [[ -n $port ]]; then
             { hw_say "flashing $image failed ($cap.flash)"; failed=1; continue; }
         : >"$cap"
         end=$((SECONDS + deadline))
+        reader=
         while ((SECONDS < end)) && ! grep -aq '^DONE' "$cap"; do
-            if [[ -c $port ]] && stty -F "$port" 115200 raw -echo -hupcl 2>/dev/null; then
-                timeout 5 cat "$port" >>"$cap" 2>/dev/null || true
-            else
-                sleep 0.2
+            if [[ -z $reader ]] || ! kill -0 "$reader" 2>/dev/null; then
+                reader=
+                if [[ -c $port ]] && stty -F "$port" 115200 raw -echo -hupcl 2>/dev/null; then
+                    cat "$port" >>"$cap" 2>/dev/null &
+                    reader=$!
+                fi
             fi
+            sleep 0.1
         done
+        if [[ -n $reader ]]; then
+            kill "$reader" 2>/dev/null || true
+            wait "$reader" 2>/dev/null || true
+        fi
     done
 fi
 
@@ -221,7 +234,12 @@ for image in ("hw", "sw"):
             problems.append(f"first call with GDMA held took {dma['first'][0]} us, want the ~1 s allocation wait")
         if max(dma["second"][0], dma["third"][0], dma["released"][0]) > 100_000:
             problems.append("a later call paid the allocation wait again")
-    if image == "hw":
+    # Every timed row in every round, so no comparison below runs on a gap.
+    want_rows = [(p, n) for n in (16, 243, 1500, 16384) for p in ("rind", "mbedtls")] + [("rind-flash", 16384)]
+    short = [f"{p} {n} B" for p, n in want_rows if len(c["bench"].get((p, n), [])) != int(h.get("rounds", 0))]
+    if short:
+        problems.append(f"timings missing for {', '.join(short)} (want {h.get('rounds')} rounds each)")
+    if image == "hw" and not short:
         # DMA from DRAM beats the block path from flash at 16 KiB; if one
         # failed DMA attempt had disabled it, the two would match.
         d, f = c["bench"].get(("rind", 16384)), c["bench"].get(("rind-flash", 16384))
