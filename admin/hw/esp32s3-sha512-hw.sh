@@ -7,7 +7,7 @@
 #      against this checkout's rind twice: `hw` (rind's
 #      `esp32s3-sha512-hardware` on) and `sw` (off).
 #   2. Checks each ELF links the backend it asks for: the hw image has
-#      `low::esp32s3_sha512::compress`, the sw image does not. Prints each
+#      `rind::low::esp32s3_sha512`'s symbols, the sw image does not. Prints each
 #      image's IRAM text (.iram0.text) beside it.
 #   3. With RIND_S3_PORT set, flashes hw, then sw, with espflash and reads
 #      the console until the firmware prints DONE. Each image runs:
@@ -87,6 +87,9 @@ for image in hw sw; do
     features=()
     [[ $image == sw ]] || features=(--features hw)
     target=$HW_TARGET_ROOT/esp32s3-sha512-hw-$image
+    # rind's dependencies at the versions the workspace lock (and cargo vet)
+    # pins; cargo adds only the firmware's own.
+    cp "$HW_ROOT/Cargo.lock" "$fw/Cargo.lock"
     hw_say "building $image"
     if (cd "$fw" && RIND_FW_LABEL="$image@${head:0:12}${dirty:+-dirty}" RIND_FW_ROUNDS=$rounds \
         RIND_FW_WINDOW_MS=$window ESP_IDF_SDKCONFIG_DEFAULTS="$fw/sdkconfig.defaults" \
@@ -104,12 +107,15 @@ done
 : >"$HW_RUN/backend.txt"
 for image in "${built[@]}"; do
     elf=$HW_RUN/images/$image.elf
-    iram=$("$readelf" -SW "$elf" | sed 's/^ *\[ *[0-9]*\] *//' | awk '$1 == ".iram0.text" { print strtonum("0x" $5) }')
-    if "$nm" -C "$elf" | grep -q 'rind::low::esp32s3_sha512::compress$'; then has=1; else has=0; fi
+    iram=$("$readelf" -SW "$elf" | sed 's/^ *\[ *[0-9]*\] *//' | awk '$1 == ".iram0.text" { print $5 }')
+    [[ -z $iram ]] || iram=$((16#$iram))
+    # Any symbol of the driver module: its DMA_DISABLED static survives
+    # inlining even if compress does not.
+    if "$nm" -C "$elf" | grep -q 'rind::low::esp32s3_sha512::'; then has=1; else has=0; fi
     want=$([[ $image == hw ]] && echo 1 || echo 0)
     verdict=ok
     [[ $has == "$want" ]] || { verdict=WRONG; failed=1; }
-    echo "$image: esp32s3_sha512::compress linked=$has, .iram0.text ${iram:-?} bytes, $verdict" >>"$HW_RUN/backend.txt"
+    echo "$image: rind::low::esp32s3_sha512 linked=$has, .iram0.text ${iram:-?} bytes, $verdict" >>"$HW_RUN/backend.txt"
 done
 cat "$HW_RUN/backend.txt"
 
@@ -161,7 +167,7 @@ for image in ("hw", "sw"):
     for line in open(path, errors="replace"):
         line = line.strip()
         if m := re.match(r"^SHA512-HW v1 (.*)$", line):
-            fields = dict(kv.split("=", 1) for kv in m.group(1).split())
+            fields = dict(kv.split("=", 1) for kv in m.group(1).split() if "=" in kv)
             c["phases"].append(fields)
             if fields.get("phase") == "1":
                 # A rerun of phase 1 (a panic or a reset) starts the record over.
@@ -193,6 +199,14 @@ for image in ("hw", "sw"):
         problems.append("never printed DONE")
     if c["checks_end"] is None:
         problems.append("checks did not finish")
+    else:
+        # The firmware's own tally must match the lines captured, so a line
+        # lost while the console reopened cannot pass.
+        seen_pass = sum(v == "PASS" for _, v in c["kat"]) + sum(v == "PASS" for _, v, _ in c["diff"])
+        seen_fail = sum(v != "PASS" for _, v in c["kat"]) + sum(v == "FAIL" for _, v, _ in c["diff"])
+        if c["checks_end"] != (seen_pass, seen_fail):
+            problems.append(f"CHECKS-END pass={c['checks_end'][0]} fail={c['checks_end'][1]}, "
+                            f"captured {seen_pass} passing and {seen_fail} failing lines")
     fails = [f"KAT {k}" for k, v in c["kat"] if v != "PASS"] + \
             [f"{k}: {rest}" for k, v, rest in c["diff"] if v == "FAIL"]
     problems += fails
@@ -207,6 +221,12 @@ for image in ("hw", "sw"):
             problems.append(f"first call with GDMA held took {dma['first'][0]} us, want the ~1 s allocation wait")
         if max(dma["second"][0], dma["third"][0], dma["released"][0]) > 100_000:
             problems.append("a later call paid the allocation wait again")
+    if image == "hw":
+        # DMA from DRAM beats the block path from flash at 16 KiB; if one
+        # failed DMA attempt had disabled it, the two would match.
+        d, f = c["bench"].get(("rind", 16384)), c["bench"].get(("rind-flash", 16384))
+        if d and f and statistics.median(d) < 1.3 * statistics.median(f):
+            problems.append("16 KiB from DRAM is not faster than from flash: the timed rows took the block path, not DMA")
     if problems:
         bad = True
     out += [f"**{image}** (`{h.get('label', '?')}`, PSRAM {int(h.get('psram', 0)) // 1048576} MiB): "

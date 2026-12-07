@@ -316,13 +316,14 @@ fn differential(totals: &mut (u32, u32)) {
     // From external PSRAM, when the board has it.
     let psram_len = 20000;
     // SAFETY: plain heap call; the buffer is freed below.
-    let p =
-        unsafe { sys::heap_caps_malloc(psram_len, sys::MALLOC_CAP_SPIRAM | sys::MALLOC_CAP_8BIT) }
-            .cast::<u8>();
+    let p = unsafe {
+        sys::heap_caps_calloc(1, psram_len, sys::MALLOC_CAP_SPIRAM | sys::MALLOC_CAP_8BIT)
+    }
+    .cast::<u8>();
     if p.is_null() {
         println!("DIFF one-shot-psram SKIP no PSRAM");
     } else {
-        // SAFETY: `p` is a fresh allocation of psram_len bytes.
+        // SAFETY: `p` is a fresh zeroed allocation of psram_len bytes.
         let ext = unsafe { std::slice::from_raw_parts_mut(p, psram_len) };
         fill(ext);
         let mut c = Check::new("one-shot-psram");
