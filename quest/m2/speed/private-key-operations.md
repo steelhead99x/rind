@@ -1,8 +1,8 @@
-# [M] Take SLH-DSA's SHA-512 lanes and profile private-key operations on aarch64
+# [M] Take SLH-DSA's SHA-512 lanes
 
 ## Goal
 
-SLH-DSA's SHA-2 category 3 and 5 sets (192s, 192f, 256s, 256f) sign at least as fast as SPHINCS+'s AVX2 C on x86_64 hosts whose SHA-NI no longer hides their one-at-a-time SHA-512, and RSA key generation and SLH-DSA signing are profiled on the aarch64 tiers, or each records why the measured implementation should stand.
+SLH-DSA's SHA-2 category 3 and 5 sets (192s, 192f, 256s, 256f) sign at least as fast as SPHINCS+'s AVX2 C on x86_64 hosts whose SHA-NI no longer hides their one-at-a-time SHA-512, or the quest records why the measured implementation should stand.
 
 ## Plan
 
@@ -15,11 +15,7 @@ Measured 2026-12-05 on a shared two-core Sapphire Rapids-class VM (AVX-512, IFMA
 
 RSA key generation's composites dominated its cost (94% of instructions in Miller-Rabin exponentiations, 97% of those on composites); the trial division to 2^14 took that lead. Don't repeat it without a new host class.
 
-Keep the speed epic's armv7 keygen decision. Its OpenSSL A/B for AVX-IFMA is done ([measurements](/benchmarks/arrow-lake-rsa2048-ifma.md)): an AVX-IFMA RSA tier waits for a kernel that also holds up on P-cores, not for another A/B.
-
-## Waiting
-
-- Maintainer (PC): profile RSA-2048/3072/4096 key generation (CPU-time distributions over at least 100 keys, rind against aws-lc-rs, `rind-bench`'s `rsa_gen` with `SWOLE_BENCH` and `SWOLE_TIME=1`) and SLH-DSA signing per parameter set (against SPHINCS+'s `shake-a64` C) on the aarch64 hosts; record the ranking here.
+[kixel-ai/rind#1441](https://github.com/kixel-ai/rind/pull/1441) profiled RSA key generation and SLH-DSA signing across the tiers, aarch64 included ([measurements](/benchmarks/private-key-operations.md)). Keep the speed epic's armv7 keygen decision. Its OpenSSL A/B for AVX-IFMA is done ([measurements](/benchmarks/arrow-lake-rsa2048-ifma.md)): an AVX-IFMA RSA tier waits for a kernel that also holds up on P-cores, not for another A/B.
 
 ## Related
 

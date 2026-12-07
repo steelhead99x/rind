@@ -1,6 +1,9 @@
-import Rind.X86_64.Funs
-import Rind.Keccak
-import Rind.ValeBytes
+module
+public import Rind.X86_64.Funs
+public import Rind.Keccak
+public import Rind.ValeBytes
+import all Aeneas.Std.Scalar.Ops.Add -- Reduce the rotations' i32 offset sums by rfl.
+@[expose] public section
 open Aeneas Aeneas.Std Result rind.simd rind.spec rind.vale
 
 /-!

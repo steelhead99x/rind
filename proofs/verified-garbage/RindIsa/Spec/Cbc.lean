@@ -1,4 +1,7 @@
-import VerifiedGarbage.Spec.Cbc.Contract
+module
+public import VerifiedGarbage.Spec.Cbc.Contract
+meta import VerifiedGarbage.Spec.Aes
+@[expose] public section
 
 /-!
 # AES-CBC decryption from the equivalent inverse cipher's key schedule

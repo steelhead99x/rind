@@ -1,5 +1,7 @@
-import Rind.Aarch64.AesKey
-import Rind.VgChaCha20Poly1305
+module
+public import Rind.Aarch64.AesKey
+public import Rind.VgChaCha20Poly1305
+@[expose] public section
 open Aeneas Aeneas.Std Result rind.spec
 
 /-!

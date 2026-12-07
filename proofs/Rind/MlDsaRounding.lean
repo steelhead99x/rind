@@ -1,4 +1,6 @@
-import VerifiedGarbage.Spec.MlDsa
+module
+public import VerifiedGarbage.Spec.MlDsa
+@[expose] public section
 
 /-!
 # ML-DSA coefficient rounding

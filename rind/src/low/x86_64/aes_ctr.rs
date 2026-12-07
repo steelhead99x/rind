@@ -1,10 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0 OR ISC OR MIT-0
 
-use core::mem::MaybeUninit;
-
 use super::aes::{AesKey, HwKey};
 use super::aes_nohw::NohwKey;
-use super::cpu::HaveVaesForVgAes;
+use super::cpu::HaveVaesForVgAesCtr;
+use super::curve25519_ifma::Scratch;
 use super::vg::vg_aes_ctr_vaes::vg_aes_ctr_vaes;
 use super::vpaes_x86_64::VpaesKey;
 use crate::low::generic::ctr::{self, Ctr32};
@@ -21,8 +20,19 @@ pub(crate) fn apply(key: &AesKey, nonce: &[u8; 12], counter: u32, inout: &mut [u
     }
 }
 
+/// The fewest blocks VG's VAES routine takes: below them aws-lc's AES-NI
+/// routine, with less to set up, is faster. On Arrow Lake, AES-128 over two
+/// blocks took 7.7 ns by aws-lc's and 10.8 ns by VG's, and over four 15.5 ns
+/// and 12.5 ns.
+const VG_MIN_BLOCKS: usize = 4;
+
 impl Ctr32 for HwKey {
     fn ctr32(&self, ivec: &[u8; 16], blocks: &mut [[u8; 16]]) {
+        if blocks.len() >= VG_MIN_BLOCKS
+            && let Some(token) = HaveVaesForVgAesCtr::check()
+        {
+            return vg_ctr32(self, token, ivec, blocks);
+        }
         hw_ctr32(self, ivec, blocks)
     }
 }
@@ -39,72 +49,12 @@ impl Ctr32 for NohwKey {
     }
 }
 
-/// XORs counter-mode keystream into whole blocks: with pyca/verified-garbage's
-/// VAES routine where [`vg_token`] gives its token, and otherwise with aws-lc's
-/// AES-NI routine, the fastest with or without AVX.
+/// XORs counter-mode keystream into whole blocks with aws-lc's AES-NI
+/// routine, the fastest without VAES or for fewer than [`VG_MIN_BLOCKS`].
 ///
 /// The counter blocks are `ivec`, then `ivec` with its last four bytes, a
 /// big-endian counter, incremented with 32-bit wrapping.
 fn hw_ctr32(key: &HwKey, ivec: &[u8; 16], inout: &mut [[u8; 16]]) {
-    match vg_token(ivec, inout.len()) {
-        Some(token) => vg_ctr32(key, ivec, inout, token),
-        None => aws_lc_ctr32(key, ivec, inout),
-    }
-}
-
-/// The token for VG's VAES routine, if the CPU has VAES and the routine takes
-/// a run of `blocks` from `ivec`: at least `VG_FROM` blocks, none past the
-/// 32-bit counter's wrap. VG's routine increments the whole block, carrying
-/// into the nonce where the counter wraps, so any run that would wrap, from
-/// any caller, takes aws-lc's, which wraps within the 32 bits.
-#[expect(
-    clippy::arithmetic_side_effects,
-    clippy::cast_possible_truncation,
-    reason = "the counter is the block's low 32 bits, below 2^32"
-)]
-fn vg_token(ivec: &[u8; 16], blocks: usize) -> Option<HaveVaesForVgAes> {
-    let counter = u128::from_be_bytes(*ivec) as u32;
-    if blocks >= VG_FROM && blocks as u64 <= (1u64 << 32) - u64::from(counter) {
-        HaveVaesForVgAes::check()
-    } else {
-        None
-    }
-}
-
-/// The fewest blocks VG's VAES routine takes: one pass of its 16-block
-/// loop. Shorter runs take its tail code alone, which measured 5% to 40%
-/// slower than aws-lc's on Sapphire Rapids; at 16 blocks VG measured level
-/// with it to 1.3 times as fast, and from 32 blocks 1.4 to 2.2 times.
-const VG_FROM: usize = 16;
-
-/// [`hw_ctr32`] with VG's `vg_aes_ctr_vaes`, on 256-bit VAES vectors, for a
-/// run of blocks whose 32-bit counter does not wrap.
-fn vg_ctr32(key: &HwKey, ivec: &[u8; 16], blocks: &mut [[u8; 16]], _: HaveVaesForVgAes) {
-    let (schedule, rounds) = key.vg_schedule();
-    // The routine leaves the next counter block here, which the caller
-    // computes itself.
-    let mut ctr = *ivec;
-    let mut scratch = MaybeUninit::<[u64; 272]>::uninit();
-    // SAFETY: `schedule` is 240 readable bytes holding the key schedule for
-    // `rounds` rounds, 10, 12, or 14 (`vg_schedule`); `ctr`, `blocks`, and
-    // `scratch` are distinct Rust objects of 16, `16 * blocks.len()`, and
-    // 2176 bytes, none of which overlaps the stack below the return address
-    // or wraps the address space, as no object does. The token proves the
-    // CPU has AVX, SSSE3, AES-NI, AVX2, and VAES.
-    unsafe {
-        asm_call!(unsafe extern "sysv64" vg_aes_ctr_vaes(
-            schedule,
-            rounds,
-            &mut ctr,
-            blocks.as_mut_ptr(),
-            blocks.len(),
-            scratch.as_mut_ptr(),
-        ))
-    };
-}
-
-/// [`hw_ctr32`] with aws-lc's `aes_hw_ctr32_encrypt_blocks`.
-fn aws_lc_ctr32(key: &HwKey, ivec: &[u8; 16], inout: &mut [[u8; 16]]) {
     let io = inout.as_mut_ptr().cast::<u8>();
     // SAFETY: `inout` is `inout.len()` readable and writable blocks, which
     // aws-lc allows to alias, and `key` an `AES_KEY`. Only a `HaveAesHardware`
@@ -118,6 +68,47 @@ fn aws_lc_ctr32(key: &HwKey, ivec: &[u8; 16], inout: &mut [[u8; 16]]) {
             key.as_aes_key(),
             ivec,
         ))
+    }
+}
+
+/// XORs counter-mode keystream into whole blocks with pyca/verified-garbage's
+/// VAES routine on 256-bit vectors, as `hw_ctr32` does.
+///
+/// VG's routine increments all 128 bits of the counter block, so this calls
+/// it on each run of blocks up to where the 32-bit counter wraps, starting
+/// the next run at `ivec`'s first 12 bytes again. The counter is public, as
+/// VG's constant-time theorem and aws-lc's routine, which splits there too,
+/// let it be.
+fn vg_ctr32(key: &HwKey, _: HaveVaesForVgAesCtr, ivec: &[u8; 16], mut inout: &mut [[u8; 16]]) {
+    let (schedule, rounds) = key.vg_schedule();
+    let ivec = u128::from_be_bytes(*ivec);
+    let nonce = ivec & !u128::from(u32::MAX);
+    let mut counter = ivec as u32;
+    let mut scratch = Scratch::<272>::new();
+    while !inout.is_empty() {
+        // Up to the wrap: 2^32 - counter blocks, which cannot wrap a u64.
+        let to_wrap = usize::try_from(u64::from(!counter).wrapping_add(1)).unwrap_or(usize::MAX);
+        let len = inout.len().min(to_wrap);
+        let (run, rest) = core::mem::take(&mut inout).split_at_mut(len);
+        let mut ctr = (nonce | u128::from(counter)).to_be_bytes();
+        // SAFETY: `schedule` is 240 readable bytes holding the FIPS 197 key
+        // schedule for `rounds` rounds, 10, 12, or 14 (`HwKey::vg_schedule`);
+        // `ctr`, `run`, and `scratch` are distinct Rust objects of 16 bytes,
+        // `run.len()` blocks, and 2176 bytes, none of which overlaps another,
+        // `schedule`, or the stack below the return address. The token
+        // proves the CPU has AVX, SSSE3, AES-NI, AVX2, and VAES.
+        unsafe {
+            asm_call!(unsafe extern "sysv64" vg_aes_ctr_vaes(
+                schedule,
+                rounds,
+                &mut ctr,
+                run.as_mut_ptr(),
+                run.len(),
+                scratch.as_mut_ptr(),
+            ))
+        };
+        counter = counter.wrapping_add(run.len() as u32);
+        inout = rest;
     }
 }
 
@@ -149,32 +140,40 @@ mod tests {
     use super::*;
     use crate::low::x86_64::cpu::{HaveAesHardware, HaveSsse3};
 
-    fn bytes(n: usize, seed: u32) -> Vec<u8> {
-        (0..n as u32)
-            .map(|i| (i.wrapping_add(seed).wrapping_mul(0x9e3779b9) >> 24) as u8)
-            .collect()
+    /// aws-lc's AES-NI routine, whichever the CPU would pick.
+    struct AwsLc<'a>(&'a HwKey);
+
+    impl Ctr32 for AwsLc<'_> {
+        fn ctr32(&self, ivec: &[u8; 16], blocks: &mut [[u8; 16]]) {
+            hw_ctr32(self.0, ivec, blocks)
+        }
     }
 
-    // Every other test sees only the path the CPU picks, so the paths are
-    // compared here with vpaes: the dispatch, aws-lc's AES-NI routine, and
-    // VG's VAES routine where the CPU has it, for each key size, across the
-    // 32-bit counter's wrap, at lengths that take aws-lc's single-block
-    // shortcut and each of its tails, and around each of VG's 2-, 8-, and
-    // 16-block steps.
+    /// VG's VAES routine.
+    struct Vg<'a>(&'a HwKey, HaveVaesForVgAesCtr);
+
+    impl Ctr32 for Vg<'_> {
+        fn ctr32(&self, ivec: &[u8; 16], blocks: &mut [[u8; 16]]) {
+            vg_ctr32(self.0, self.1, ivec, blocks)
+        }
+    }
+
+    // Every other test sees only the path the CPU picks, so the three are
+    // compared here: aws-lc's AES-NI routine, VG's VAES routine where the CPU
+    // has VAES, and vpaes, for each key size, across the 32-bit counter's
+    // wrap, including a run that ends at it, at lengths that take aws-lc's
+    // single-block shortcut, each of its tails, and VG's loop and tails.
     #[test]
     fn paths_match() {
         let (Some(_), Some(ssse3)) = (HaveAesHardware::check(), HaveSsse3::check()) else {
             crate::test::skipped("needs HaveAesHardware and HaveSsse3");
             return;
         };
-        let vaes = HaveVaesForVgAes::check();
-        if vaes.is_none() {
-            crate::test::skipped("VG's AES-CTR needs VAES");
-        }
-        let mut lens: Vec<usize> = (0..=40).collect();
-        lens.extend([
-            47, 48, 49, 63, 64, 65, 127, 128, 129, 255, 256, 257, 1023, 1024, 1025,
-        ]);
+        let bytes = |n: usize, seed: u32| -> Vec<u8> {
+            (0..n as u32)
+                .map(|i| (i.wrapping_add(seed).wrapping_mul(0x9e3779b9) >> 24) as u8)
+                .collect()
+        };
         for (key_len, seed) in [16, 24, 32].into_iter().zip(1..) {
             let key = bytes(key_len, seed);
             let aes_key = AesKey::new(&key);
@@ -183,75 +182,50 @@ mod tests {
             };
             let vpaes = VpaesKey::new(&key, ssse3);
             let nonce: [u8; 12] = bytes(12, seed).try_into().unwrap();
-            for counter in [0, 1, u32::MAX - 16, u32::MAX - 3, u32::MAX] {
-                for &blocks in &lens {
-                    for tail in [0, 1, 15] {
-                        let len = 16 * blocks + tail;
-                        let what = format!("{key_len}-byte key, counter {counter}, {len} bytes");
-                        let mut want = bytes(len, counter);
-                        ctr::blocks(&vpaes, &nonce, counter, &mut want);
+            for counter in [0, 1, u32::MAX - 15, u32::MAX - 3, u32::MAX] {
+                for len in [
+                    1, 15, 16, 17, 32, 48, 64, 80, 96, 112, 127, 128, 129, 255, 256, 257, 300, 511,
+                    512, 513, 1000, 4113,
+                ] {
+                    let what = format!("{key_len}-byte key, counter {counter}, {len} bytes");
+                    let mut want = bytes(len, counter);
+                    ctr::blocks(&vpaes, &nonce, counter, &mut want);
 
+                    let mut got = bytes(len, counter);
+                    ctr::blocks(&AwsLc(hw), &nonce, counter, &mut got);
+                    assert_eq!(got, want, "aws-lc, {what}");
+
+                    if let Some(token) = HaveVaesForVgAesCtr::check() {
                         let mut got = bytes(len, counter);
-                        ctr::blocks(hw, &nonce, counter, &mut got);
-                        assert_eq!(got, want, "{what}");
-                    }
-
-                    let what = format!("{key_len}-byte key, counter {counter}, {blocks} blocks");
-                    let msg: Vec<[u8; 16]> = bytes(16 * blocks, counter).as_chunks().0.to_vec();
-                    let mut want = msg.clone();
-                    vpaes.ctr32(&ivec(&nonce, counter), &mut want);
-
-                    let mut got = msg.clone();
-                    aws_lc_ctr32(hw, &ivec(&nonce, counter), &mut got);
-                    assert_eq!(got, want, "{what}, aws-lc");
-
-                    // VG's routine takes only runs that do not wrap.
-                    let fits = blocks as u64 <= (1 << 32) - u64::from(counter);
-                    if let (Some(token), true) = (vaes, fits) {
-                        let mut got = msg.clone();
-                        vg_ctr32(hw, &ivec(&nonce, counter), &mut got, token);
-                        assert_eq!(got, want, "{what}, VG");
+                        ctr::blocks(&Vg(hw, token), &nonce, counter, &mut got);
+                        assert_eq!(got, want, "VG, {what}");
                     }
                 }
             }
         }
     }
 
-    fn ivec(nonce: &[u8; 12], counter: u32) -> [u8; 16] {
-        let mut ivec = [0u8; 16];
-        ivec[..12].copy_from_slice(nonce);
-        ivec[12..].copy_from_slice(&counter.to_be_bytes());
-        ivec
-    }
-
-    // VG's VAES routine, which valgrind cannot run, with a secret key and
-    // message, for `admin/ct-sde` under Alder Lake, which has VAES without
-    // AVX-512: its 16-block loop and every tail. The counter block is public
-    // here, as `mid::aes` passes it, and VG's contract lets the time depend
-    // on its last four bytes.
+    // VG's VAES routine, for each key size, on a secret key, nonce, and
+    // data, from a public counter: its sixteen-block loop and the tails
+    // after it.
     #[test]
     #[ignore = "admin/ct-sde runs it under Intel SDE"]
     fn ct_sde_aes_ctr_vaes_avx2() {
+        use crate::low::x86_64::adx_mux::tests::Rng;
         use crate::low::x86_64::ct_sde;
-        let token = HaveVaesForVgAes::check().expect("VAES");
-        let mut seed = ct_sde::seed();
-        let mut next = || {
-            seed = seed
-                .wrapping_mul(6364136223846793005)
-                .wrapping_add(1442695040888963407);
-            (seed >> 56) as u8
-        };
+        let mut rng = Rng(ct_sde::seed());
+        let token = HaveVaesForVgAesCtr::check().expect("VAES");
+        let mut bytes = |n: usize| -> Vec<u8> { (0..n).map(|_| rng.next() as u8).collect() };
         for key_len in [16, 24, 32] {
-            let key: Vec<u8> = (0..key_len).map(|_| next()).collect();
-            let key = AesKey::new(&key);
-            let AesKey::Hw(hw) = &key else {
-                panic!("the CPU has AES-NI")
+            let key = bytes(key_len);
+            let key = ct_sde::traced(|| AesKey::new(&key));
+            let AesKey::Hw(key) = &key else {
+                panic!("AES-NI");
             };
-            let mut msg: Vec<[u8; 16]> = (0..16 + 15)
-                .map(|_| core::array::from_fn(|_| next()))
-                .collect();
-            let ivec = ivec(&[7; 12], 5);
-            ct_sde::traced(|| vg_ctr32(hw, &ivec, &mut msg, token));
+            let mut ivec: [u8; 16] = bytes(16).try_into().unwrap();
+            ivec[12..].copy_from_slice(&7u32.to_be_bytes());
+            let mut blocks: Vec<[u8; 16]> = bytes(16 * 27).as_chunks().0.to_vec();
+            ct_sde::traced(|| vg_ctr32(key, token, &ivec, &mut blocks));
         }
     }
 }

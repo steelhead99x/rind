@@ -1,4 +1,6 @@
-import Rind.X86_64.Sqrx8xTri
+module
+public import Rind.X86_64.Sqrx8xTri
+@[expose] public section
 
 /-! # bn_sqrx8x_internal's `tri`, in chunks
 

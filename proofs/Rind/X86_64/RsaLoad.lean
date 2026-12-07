@@ -1,6 +1,8 @@
-import Rind.X86_64.RsaDispatch
-import Rind.X86_64.RsaPrivKey
-import Rind.X86_64.RsaIfma
+module
+public import Rind.X86_64.RsaDispatch
+public import Rind.X86_64.RsaPrivKey
+public import Rind.X86_64.RsaIfma
+@[expose] public section
 open Aeneas Aeneas.Std Result rind.spec rind.spec.rsa
 
 /-!
@@ -164,13 +166,14 @@ theorem from_secret_bytes_any_spec (N : Usize) (hN : 8 * N.val ≤ Usize.max) (b
 /-- `from_bytes` returns, refusing a number of `2^8192` or more, and a value
 it reads is the number its big-endian bytes encode. -/
 theorem posint_from_bytes_any_spec (bytes : Slice U8) :
-    low.posint.PosInt.from_bytes 128#usize bytes ⦃ r => match r with
-      | .Ok p => p.used.val ≤ 128 ∧ Clean p ∧ wordsNat (lowWords p p.used) = beNat bytes.val ∧
-          (p.used.val = 0 ∨ 2 ^ (64 * (p.used.val - 1)) ≤ beNat bytes.val)
-      | .Err _ => True ⦄ := by
+    low.posint.PosInt.from_bytes 128#usize bytes ⦃ r => ∀ p, r = .Ok p →
+      p.used.val ≤ 128 ∧ Clean p ∧ wordsNat (lowWords p p.used) = beNat bytes.val ∧
+          (p.used.val = 0 ∨ 2 ^ (64 * (p.used.val - 1)) ≤ beNat bytes.val) ⦄ := by
   by_cases hlen : beNat bytes.val < 2 ^ 8192
   · apply WP.spec_mono (posint_from_bytes_spec bytes hlen)
-    rintro r ⟨p, rfl, hu, hz, hv, htop⟩
+    rintro r ⟨p, rfl, hu, hz, hv, htop⟩ p' hp
+    simp only [core.result.Result.Ok.injEq] at hp
+    subst hp
     refine ⟨hu, ?_, hv, htop⟩
     unfold Clean
     have hsplit := wordsNat_take_drop p.words.val p.used.val
@@ -257,7 +260,7 @@ theorem signing_key_from_unsigned_spec (h : Runs) (hheld : low.entry.Entry.asser
   rcases r with n | _
   swap
   · simp [error.Error.Insts.CoreConvertFromKeyFormatError.from, WP.spec_ok]
-  obtain ⟨hnu, -, hnv, -⟩ := hr
+  obtain ⟨hnu, -, hnv, -⟩ := hr n rfl
   step with public_exponent_spec c.e as ⟨r1, hr1a, hr1b⟩
   by_cases he : c.e.length ≤ 8
   swap

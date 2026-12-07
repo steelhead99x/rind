@@ -58,6 +58,7 @@
      0x206c-0x2094  r4-r11 and sp restored, d8-d15 popped, and the return *)
 
 needs "aarch32/proofs/base.ml";;
+needs "aarch32/proofs/consttime.ml";;
 needs "EC/curve25519.ml";;
 needs "EC/x25519.ml";;
 needs "EC/formulary_xzprojective.ml";;
@@ -4949,3 +4950,413 @@ let X25519_NEON_SUBROUTINE_CORRECT = prove
   AARCH32_STEPS_TAC X25519_NEON_EXEC (6--15) THEN
   ENSURES_FINAL_STATE_TAC THEN ASM_REWRITE_TAC[AARCH32_JOIN_HALVES] THEN
   REWRITE_TAC[X25519_SUB832] THEN MONOTONE_MAYCHANGE_TAC);;
+
+(* ------------------------------------------------------------------------- *)
+(* The branch and memory-access trace.                                       *)
+(* ------------------------------------------------------------------------- *)
+
+(* Keep the symbolic state small by forgetting the vector and memory
+   values that the trace does not need. Preserve a spill only when it
+   holds a public counter, stack pointer, or return address. *)
+let X25519_TRACE_STEPS_TAC saved ns =
+  let memory = `memory` in
+  let discard th =
+    x25519_isq_th th ||
+    try
+      let c = lhand(lhand(concl th)) in
+      is_binary ":>" c && lhand c = memory &&
+      not (mem c saved)
+    with Failure _ -> false in
+  MAP_EVERY (fun i ->
+    AARCH32_STEPS_TAC X25519_NEON_EXEC [i] THEN
+    DISCARD_ASSUMPTIONS_TAC discard) ns;;
+
+let X25519_NEON_LADDER_BODY_SAFE = prove
+ (parse_term ("exists f_events. !pc stackpointer i e. " ^ x25519_hyps ^ " /\\ i < 255
+    ==> ensures aarch32
+      (\\s. aligned_bytes_loaded s (word pc) x25519_neon_mc /\\
+           read PC s = word(pc + 0x320) /\\ read SP s = stackpointer /\\
+           read R1 s = word_add stackpointer (word 704) /\\
+           read R3 s = word_add stackpointer (word 32) /\\ read R5 s = word i /\\
+           read events s = e)
+      (\\s. read PC s = word(pc + 0x17ec) /\\ read SP s = stackpointer /\\
+           read R1 s = word_add stackpointer (word 704) /\\
+           read R3 s = word_add stackpointer (word 32) /\\
+           read R5 s = word_sub (word i) (word 1) /\\
+           ((read NF s <=> read VF s) <=> 0 < i) /\\
+           exists e2. read events s = APPEND e2 e /\\ e2 = f_events pc stackpointer i /\\
+             memaccess_inbounds e2 [stackpointer,736] [stackpointer,736])
+      (" ^ x25519_ladder_frame ^ ")"),
+  REWRITE_TAC[fst X25519_NEON_EXEC] THEN META_EXISTS_TAC THEN REPEAT STRIP_TAC THEN
+  ENSURES_INIT_TAC "s0" THEN
+  AARCH32_STEPS_TAC X25519_NEON_EXEC (1--2) THEN
+  RULE_ASSUM_TAC(REWRITE_RULE[MATCH_MP X25519_SCALAR_INDEX (ASSUME `i < 255`)]) THEN
+  X25519_TRACE_STEPS_TAC [`memory :> bytes32 (word_add stackpointer (word 488))`] (3--((0x17ec - 0x320) / 4)) THEN
+  ENSURES_FINAL_STATE_TAC THEN ASM_SIMP_TAC[X25519_LOOP_FLAGS] THEN
+  DISCHARGE_SAFETY_PROPERTY_TAC);;
+
+(* The model prepends events. Each branch event comes before its body's
+   accesses, and ENUMERATEL puts the latest iteration first. *)
+let x25519_counted_events = new_definition
+ `x25519_counted_events pc head edge count (body:num->aarch32_uarch_event list) i =
+   CONS (EventJump (word(pc + edge),
+                    word(if i + 1 < count then pc + head else pc + edge + 4)))
+        (body (count - (i + 1)))`;;
+
+let X25519_NEON_LADDER_SAFE = prove
+ (parse_term ("!pc stackpointer. " ^ x25519_hyps ^ "
+    ==> ?delta. !e. ensures aarch32
+      (\\s. aligned_bytes_loaded s (word pc) x25519_neon_mc /\\
+           read PC s = word(pc + 0x320) /\\ read SP s = stackpointer /\\
+           read R1 s = word_add stackpointer (word 704) /\\
+           read R3 s = word_add stackpointer (word 32) /\\ read R5 s = word 254 /\\
+           read events s = e)
+      (\\s. read PC s = word(pc + 0x17f0) /\\ read events s = APPEND delta e /\\
+           memaccess_inbounds delta [stackpointer,736] [stackpointer,736])
+      (" ^ x25519_ladder_frame ^ ")"),
+  let trace = `x25519_counted_events pc 0x320 0x17ec 255
+                 (body pc (stackpointer:int32)):num->aarch32_uarch_event list` in
+  REPEAT STRIP_TAC THEN
+  MP_TAC X25519_NEON_LADDER_BODY_SAFE THEN
+  DISCH_THEN(X_CHOOSE_THEN
+    `body:num->int32->num->aarch32_uarch_event list` (LABEL_TAC "body")) THEN
+  EXISTS_TAC (mk_icomb(mk_icomb(`ENUMERATEL`,`255`),trace)) THEN
+  GEN_TAC THEN REWRITE_TAC[fst X25519_NEON_EXEC] THEN
+  ENSURES_WHILE_UP2_TAC `255` `pc + 0x320` `pc + 0x17f0`
+    (vsubst [trace,`tr:num->aarch32_uarch_event list`]
+     `\i s. read SP s = stackpointer /\
+            read R1 s = word_add stackpointer (word 704) /\
+            read R3 s = word_add stackpointer (word 32) /\
+            read R5 s = word_sub (word (255 - i)) (word 1) /\
+            read events s = APPEND (ENUMERATEL i tr) e /\
+            memaccess_inbounds (ENUMERATEL i tr) [stackpointer,736] [stackpointer,736]`) THEN
+  REWRITE_TAC[SUB_0; CONJUNCT1 ENUMERATEL; APPEND; ARITH; WORD_REDUCE_CONV
+    `word_sub (word 255) (word 1):int32`] THEN
+  REPEAT CONJ_TAC THENL
+   [ENSURES_INIT_TAC "s0" THEN ENSURES_FINAL_STATE_TAC THEN ASM_REWRITE_TAC[] THEN
+    DISCHARGE_MEMACCESS_INBOUNDS_TAC;
+    X_GEN_TAC `i:num` THEN STRIP_TAC THEN
+    SUBGOAL_THEN `255 - i = (255 - (i + 1)) + 1` ASSUME_TAC THENL
+     [ASM_ARITH_TAC; ALL_TAC] THEN
+    SUBGOAL_THEN `255 - (i + 1) < 255` ASSUME_TAC THENL
+     [ASM_ARITH_TAC; ALL_TAC] THEN
+    ENSURES_INIT_TAC "s0" THEN
+    REMOVE_THEN "body" (MP_TAC o SPECL
+      [`pc:num`; `stackpointer:int32`; `255 - (i + 1)`; `read events s0`]) THEN
+    ASM_REWRITE_TAC[X25519_WORD_SUC_SUB] THEN AARCH32_BIGSTEP_TAC X25519_NEON_EXEC "s1" THEN
+    TRY (REWRITE_TAC[X25519_WORD_SUC_SUB] THEN NO_TAC) THEN
+    FIRST_X_ASSUM(fun th ->
+      let l = lhs(concl th) in
+      if is_var l && type_of l = `:aarch32_uarch_event list` then SUBST_ALL_TAC th
+      else failwith "expected a trace equality") THEN
+    RULE_ASSUM_TAC(REWRITE_RULE[ARITH_RULE `0 < 255 - (i + 1) <=> i + 1 < 255`]) THEN
+    DISJ_CASES_THEN (fun th -> RULE_ASSUM_TAC(REWRITE_RULE[th]) THEN ASSUME_TAC th)
+      (SPEC `i + 1 < 255` EXCLUDED_MIDDLE) THEN
+    AARCH32_STEPS_TAC X25519_NEON_EXEC [2] THEN ENSURES_FINAL_STATE_TAC THEN
+    ASM_REWRITE_TAC[ENUMERATEL_ADD1; x25519_counted_events; APPEND; GSYM APPEND_ASSOC] THEN
+    CONV_TAC NUM_REDUCE_CONV THEN
+    ASM_REWRITE_TAC[MEMACCESS_INBOUNDS_APPEND] THEN
+    ONCE_REWRITE_TAC[MEMACCESS_INBOUNDS_CONS] THEN
+    ASM_REWRITE_TAC[MEMACCESS_INBOUNDS_APPEND; memaccess_inbounds_def; ALL];
+    ENSURES_INIT_TAC "s0" THEN ENSURES_FINAL_STATE_TAC THEN ASM_REWRITE_TAC[]]);;
+
+(* One square and its decrement, up to the public back edge. *)
+let X25519_NEON_SQUARE_BODY_SAFE = prove
+ (parse_term ("exists f_events. !pc stackpointer i e. " ^ x25519_hyps ^ " /\\ i + 1 < 2 EXP 31
+    ==> ensures aarch32
+      (\\s. aligned_bytes_loaded s (word pc) x25519_neon_mc /\\
+           read PC s = word(pc + 0x18c4) /\\ read SP s = stackpointer /\\
+           read R3 s = word_add stackpointer (word 32) /\\
+           read R5 s = word(i + 1) /\\ read events s = e)
+      (\\s. read PC s = word(pc + 0x1bb8) /\\ read SP s = stackpointer /\\
+           read R3 s = word_add stackpointer (word 32) /\\ read R5 s = word i /\\
+           read CF s /\\ (read ZF s <=> i = 0) /\\
+           exists e2. read events s = APPEND e2 e /\\ e2 = f_events pc stackpointer /\\
+             memaccess_inbounds e2 [stackpointer,736] [stackpointer,736])
+      (" ^ x25519_sq_frame ^ ")"),
+  REWRITE_TAC[fst X25519_NEON_EXEC] THEN META_EXISTS_TAC THEN REPEAT STRIP_TAC THEN
+  ENSURES_INIT_TAC "s0" THEN X25519_TRACE_STEPS_TAC [] (1--((0x1bb8 - 0x18c4) / 4)) THEN
+  ENSURES_FINAL_STATE_TAC THEN ASM_REWRITE_TAC[X25519_WORD_SUC_SUB] THEN
+  SUBGOAL_THEN `i + 1 < 2 EXP 32 /\ i < 2 EXP 32` STRIP_ASSUME_TAC THENL
+   [ASM_ARITH_TAC; ALL_TAC] THEN
+  REWRITE_TAC[VAL_WORD; DIMINDEX_32] THEN
+  ASM_SIMP_TAC[MOD_LT; GSYM INT_OF_NUM_ADD; INT_ARITH `(x + &1) - &1 = x:int`] THEN
+  REWRITE_TAC[ARITH_RULE `1 <= i + 1`] THEN
+  DISCHARGE_SAFETY_PROPERTY_TAC);;
+
+let X25519_NEON_SQUARES_SAFE = prove
+ (parse_term ("!pc stackpointer count. " ^ x25519_hyps ^ " /\\ 0 < count /\\ count < 2 EXP 31
+    ==> ?delta. !e. ensures aarch32
+      (\\s. aligned_bytes_loaded s (word pc) x25519_neon_mc /\\
+           read PC s = word(pc + 0x18c4) /\\ read SP s = stackpointer /\\
+           read R3 s = word_add stackpointer (word 32) /\\
+           read R5 s = word count /\\ read events s = e)
+      (\\s. read PC s = word(pc + 0x1bbc) /\\ read events s = APPEND delta e /\\
+           memaccess_inbounds delta [stackpointer,736] [stackpointer,736])
+      (" ^ x25519_sq_frame ^ ")"),
+  let trace = `x25519_counted_events pc 0x18c4 0x1bb8 count
+                 (\j. body pc (stackpointer:int32)):num->aarch32_uarch_event list` in
+  REPEAT STRIP_TAC THEN
+  MP_TAC X25519_NEON_SQUARE_BODY_SAFE THEN
+  DISCH_THEN(X_CHOOSE_THEN
+    `body:num->int32->aarch32_uarch_event list` (LABEL_TAC "body")) THEN
+  EXISTS_TAC (mk_icomb(mk_icomb(`ENUMERATEL`,`count:num`),trace)) THEN
+  GEN_TAC THEN REWRITE_TAC[fst X25519_NEON_EXEC] THEN
+  ENSURES_WHILE_UP2_TAC `count:num` `pc + 0x18c4` `pc + 0x1bbc`
+    (vsubst [trace,`tr:num->aarch32_uarch_event list`]
+     `\i s. read SP s = stackpointer /\
+            read R3 s = word_add stackpointer (word 32) /\
+            read R5 s = word (count - i) /\
+            read events s = APPEND (ENUMERATEL i tr) e /\
+            memaccess_inbounds (ENUMERATEL i tr) [stackpointer,736] [stackpointer,736]`) THEN
+  ASM_REWRITE_TAC[SUB_0; CONJUNCT1 ENUMERATEL; APPEND; ARITH_RULE `~(count = 0) <=> 0 < count`] THEN
+  REPEAT CONJ_TAC THENL
+   [ENSURES_INIT_TAC "s0" THEN ENSURES_FINAL_STATE_TAC THEN ASM_REWRITE_TAC[] THEN
+    DISCHARGE_MEMACCESS_INBOUNDS_TAC;
+    X_GEN_TAC `i:num` THEN STRIP_TAC THEN
+    SUBGOAL_THEN `count - i = (count - (i + 1)) + 1` ASSUME_TAC THENL
+     [ASM_ARITH_TAC; ALL_TAC] THEN
+    SUBGOAL_THEN `count - (i + 1) + 1 < 2 EXP 31` ASSUME_TAC THENL
+     [ASM_ARITH_TAC; ALL_TAC] THEN
+    ENSURES_INIT_TAC "s0" THEN
+    REMOVE_THEN "body" (MP_TAC o SPECL
+      [`pc:num`; `stackpointer:int32`; `count - (i + 1)`; `read events s0`]) THEN
+    ASM_REWRITE_TAC[] THEN AARCH32_BIGSTEP_TAC X25519_NEON_EXEC "s1" THEN
+    FIRST_X_ASSUM(fun th ->
+      let l = lhs(concl th) in
+      if is_var l && type_of l = `:aarch32_uarch_event list` then SUBST_ALL_TAC th
+      else failwith "expected a trace equality") THEN
+    RULE_ASSUM_TAC(REWRITE_RULE[ARITH_RULE `count - (i + 1) = 0 <=> ~(i + 1 < count)`]) THEN
+    DISJ_CASES_THEN (fun th -> RULE_ASSUM_TAC(REWRITE_RULE[th]) THEN ASSUME_TAC th)
+      (SPEC `i + 1 < count` EXCLUDED_MIDDLE) THEN
+    AARCH32_STEPS_TAC X25519_NEON_EXEC [2] THEN ENSURES_FINAL_STATE_TAC THEN
+    ASM_REWRITE_TAC[ENUMERATEL_ADD1; x25519_counted_events; APPEND; GSYM APPEND_ASSOC] THEN
+    CONV_TAC NUM_REDUCE_CONV THEN
+    ASM_REWRITE_TAC[MEMACCESS_INBOUNDS_APPEND] THEN
+    ONCE_REWRITE_TAC[MEMACCESS_INBOUNDS_CONS] THEN
+    ASM_REWRITE_TAC[MEMACCESS_INBOUNDS_APPEND; memaccess_inbounds_def; ALL];
+    ENSURES_INIT_TAC "s0" THEN ENSURES_FINAL_STATE_TAC THEN ASM_REWRITE_TAC[]]);;
+
+(* The round selects one of four public input slots for the multiplication. *)
+let x25519_multiply_safe input = prove
+ (parse_term (Printf.sprintf "!pc stackpointer. %s
+    ==> ?delta. !e. ensures aarch32
+      (\\s. aligned_bytes_loaded s (word pc) x25519_neon_mc /\\
+           read PC s = word(pc + 0x1bbc) /\\ read SP s = stackpointer /\\
+           read R3 s = word_add stackpointer (word 32) /\\
+           read R2 s = word_add stackpointer (word %d) /\\ read events s = e)
+      (\\s. read PC s = word(pc + 0x1eac) /\\ read events s = APPEND delta e /\\
+           memaccess_inbounds delta [stackpointer,736] [stackpointer,736])
+      (MAYCHANGE [PC; R2; R5; R6] ,,
+       MAYCHANGE [Q0; Q1; Q2; Q3; Q4; Q5; Q6; Q7; Q8; Q9; Q10; Q11; Q12; Q13; Q14; Q15] ,,
+       MAYCHANGE [memory :> bytes(word_add stackpointer (word 176),40);
+                  memory :> bytes(word_add stackpointer (word 416),40)] ,, MAYCHANGE [events])"
+    x25519_hyps input),
+  REWRITE_TAC[fst X25519_NEON_EXEC] THEN REPEAT STRIP_TAC THEN
+  META_EXISTS_TAC THEN GEN_TAC THEN ENSURES_INIT_TAC "s0" THEN
+  X25519_TRACE_STEPS_TAC [] (1--((0x1eac - 0x1bbc) / 4)) THEN
+  ENSURES_FINAL_STATE_TAC THEN ASM_REWRITE_TAC[] THEN CONJ_TAC THENL
+   [EXISTS_E2_TAC(ref [`pc:num`; `stackpointer:int32`]); DISCHARGE_MEMACCESS_INBOUNDS_TAC]);;
+
+let x25519_multiply_traces =
+  map (fun input -> input,x25519_multiply_safe input) [80;128;176;368];;
+
+(* The round number fixes the predicated selects, the squaring count, and
+   the two optional copies. The squaring theorem skips its public loop. *)
+let x25519_round_safe round =
+  let count,input,copy,copyback = x25519_rounds.(round) in
+  let first = (0x18c4 - 0x1814) / 4 in
+  let copy_count = 2 + (if copy = 0 then 0 else 8) in
+  let copyback_count = 2 + (if copyback then 8 else 0) in
+  prove
+   (parse_term (Printf.sprintf "!pc stackpointer. %s
+     ==> ?delta. !e. ensures aarch32
+      (\\s. aligned_bytes_loaded s (word pc) x25519_neon_mc /\\
+           read PC s = word(pc + 0x1814) /\\ read SP s = stackpointer /\\
+           read R3 s = word_add stackpointer (word 32) /\\ read R1 s = word %d /\\
+           read events s = e)
+      (\\s. read PC s = word(pc + %d) /\\ read R1 s = word %d /\\
+           read events s = APPEND delta e /\\
+           memaccess_inbounds delta [stackpointer,736] [stackpointer,736])
+      (%s)" x25519_hyps round (if round < 11 then 0x1814 else 0x1f08)
+           (round + 1) x25519_inv_frame),
+    REWRITE_TAC[fst X25519_NEON_EXEC] THEN REPEAT STRIP_TAC THEN
+    (if count = 0 then ALL_TAC else
+     MP_TAC(SPECL [`pc:num`; `stackpointer:int32`; mk_small_numeral count]
+       X25519_NEON_SQUARES_SAFE) THEN
+     ASM_REWRITE_TAC[ARITH] THEN
+     DISCH_THEN(X_CHOOSE_THEN `squares:aarch32_uarch_event list` (LABEL_TAC "squares"))) THEN
+    MP_TAC(SPECL [`pc:num`; `stackpointer:int32`] (assoc input x25519_multiply_traces)) THEN
+    ASM_REWRITE_TAC[] THEN
+    DISCH_THEN(X_CHOOSE_THEN `multiply:aarch32_uarch_event list` (LABEL_TAC "multiply")) THEN
+    META_EXISTS_TAC THEN GEN_TAC THEN ENSURES_INIT_TAC "s0" THEN
+    (if copy = 0 then ALL_TAC else
+     MP_TAC(SPECL [`stackpointer:int32`; mk_small_numeral copy] X25519_SLOT_NONZERO) THEN
+     ASM_REWRITE_TAC[ARITH] THEN DISCH_TAC) THEN
+    X25519_TRACE_STEPS_TAC [] (1--first) THEN
+    (if count = 0 then ALL_TAC else
+     REMOVE_THEN "squares" (MP_TAC o SPEC (parse_term(Printf.sprintf "read events s%d" first))) THEN
+     ASM_REWRITE_TAC[] THEN AARCH32_BIGSTEP_TAC X25519_NEON_EXEC ("s" ^ string_of_int(first + 1))) THEN
+    let k = first + (if count = 0 then 0 else 1) in
+
+    REMOVE_THEN "multiply" (MP_TAC o SPEC (parse_term(Printf.sprintf "read events s%d" k))) THEN
+    ASM_REWRITE_TAC[] THEN AARCH32_BIGSTEP_TAC X25519_NEON_EXEC ("s" ^ string_of_int(k + 1)) THEN
+    let k = k + 1 in
+    X25519_TRACE_STEPS_TAC [] ((k+1)--(k+copy_count+copyback_count+3)) THEN
+    ENSURES_FINAL_STATE_TAC THEN ASM_REWRITE_TAC[] THEN
+    CONJ_TAC THENL
+     [EXISTS_E2_TAC(ref [`pc:num`; `stackpointer:int32`; `squares:aarch32_uarch_event list`;
+                        `multiply:aarch32_uarch_event list`]);
+      DISCHARGE_MEMACCESS_INBOUNDS_TAC]);;
+
+let x25519_rounds_safe = Array.init 12 x25519_round_safe;;
+
+let X25519_NEON_INVERSION_SAFE = prove
+ (parse_term ("!pc stackpointer. " ^ x25519_hyps ^ "
+    ==> ?delta. !e. ensures aarch32
+      (\\s. aligned_bytes_loaded s (word pc) x25519_neon_mc /\\
+           read PC s = word(pc + 0x17f0) /\\ read SP s = stackpointer /\\
+           read R3 s = word_add stackpointer (word 32) /\\ read events s = e)
+      (\\s. read PC s = word(pc + 0x1f08) /\\ read events s = APPEND delta e /\\
+           memaccess_inbounds delta [stackpointer,736] [stackpointer,736])
+      (" ^ x25519_inv_frame ^ ")"),
+  let round_label i = "round" ^ string_of_int i
+  and delta i = mk_var("round_events_" ^ string_of_int i,`:aarch32_uarch_event list`) in
+  REWRITE_TAC[fst X25519_NEON_EXEC] THEN REPEAT STRIP_TAC THEN
+  MAP_EVERY (fun i ->
+    MP_TAC(SPECL [`pc:num`; `stackpointer:int32`] x25519_rounds_safe.(i)) THEN
+    ASM_REWRITE_TAC[] THEN DISCH_THEN(X_CHOOSE_THEN (delta i) (LABEL_TAC (round_label i)))) (0--11) THEN
+  META_EXISTS_TAC THEN GEN_TAC THEN ENSURES_INIT_TAC "s0" THEN
+  X25519_TRACE_STEPS_TAC [] (1--((0x1814 - 0x17f0) / 4)) THEN
+  MAP_EVERY (fun i ->
+    REMOVE_THEN (round_label i) (MP_TAC o SPEC (parse_term(Printf.sprintf "read events s%d" (i + 9)))) THEN
+    ASM_REWRITE_TAC[] THEN AARCH32_BIGSTEP_TAC X25519_NEON_EXEC ("s" ^ string_of_int(i + 10))) (0--11) THEN
+  ENSURES_FINAL_STATE_TAC THEN ASM_REWRITE_TAC[] THEN CONJ_TAC THENL
+   [EXISTS_E2_TAC(ref ([`pc:num`; `stackpointer:int32`] @ map delta (0--11)));
+    REWRITE_TAC[GSYM APPEND_ASSOC; MEMACCESS_INBOUNDS_APPEND] THEN
+    REPEAT CONJ_TAC THEN (FIRST_ASSUM ACCEPT_TAC ORELSE DISCHARGE_MEMACCESS_INBOUNDS_TAC)]);;
+
+let X25519_NEON_SETUP_SAFE = prove
+ (parse_term ("!pc stackpointer res scalar point. " ^ x25519_hyps ^ " /\\
+    aarch32_nowrap scalar 32 /\\ aarch32_nowrap point 32 /\\
+    nonoverlapping (scalar,32) (stackpointer,736) /\\ nonoverlapping (point,32) (stackpointer,736)
+    ==> ?delta. !savedsp returnaddress e. ensures aarch32
+      (\\s. aligned_bytes_loaded s (word pc) x25519_neon_mc /\\
+           read PC s = word(pc + 0x10) /\\ read SP s = stackpointer /\\
+           C_ARGUMENTS [res; scalar; point] s /\\ read R12 s = savedsp /\\
+           read LR s = returnaddress /\\ read events s = e)
+      (\\s. read PC s = word(pc + 0x320) /\\ read SP s = stackpointer /\\ read R0 s = res /\\
+           read R1 s = word_add stackpointer (word 704) /\\
+           read R3 s = word_add stackpointer (word 32) /\\ read R5 s = word 254 /\\
+           read (memory :> bytes32(word_add stackpointer (word 480))) s = savedsp /\\
+           read (memory :> bytes32(word_add stackpointer (word 484))) s = returnaddress /\\
+           read events s = APPEND delta e /\\
+           memaccess_inbounds delta [scalar,32; point,32; stackpointer,736] [stackpointer,736])
+      (MAYCHANGE [PC; R0; R1; R2; R3; R4; R5; R6; R7] ,,
+       MAYCHANGE [Q0; Q1; Q2; Q3; Q4; Q5; Q6; Q7; Q8; Q9; Q10; Q11; Q12; Q13; Q14; Q15] ,,
+       MAYCHANGE [memory :> bytes(stackpointer,736)] ,, MAYCHANGE [events])"),
+  REWRITE_TAC[C_ARGUMENTS; fst X25519_NEON_EXEC] THEN REPEAT STRIP_TAC THEN
+  META_EXISTS_TAC THEN REPEAT GEN_TAC THEN ENSURES_INIT_TAC "s0" THEN
+  X25519_TRACE_STEPS_TAC
+   [`memory :> bytes32(word_add stackpointer (word 480))`;
+    `memory :> bytes32(word_add stackpointer (word 484))`] (1--((0x320 - 0x10) / 4)) THEN
+  ENSURES_FINAL_STATE_TAC THEN ASM_REWRITE_TAC[] THEN CONJ_TAC THENL
+   [EXISTS_E2_TAC(ref [`pc:num`; `stackpointer:int32`; `scalar:int32`; `point:int32`]);
+    DISCHARGE_MEMACCESS_INBOUNDS_TAC]);;
+
+let X25519_NEON_FREEZE_SAFE = prove
+ (parse_term ("!pc stackpointer res. " ^ x25519_hyps ^ " /\\
+    aarch32_nowrap res 32 /\\
+    nonoverlapping (res,32) (word pc,0x2094) /\\ nonoverlapping (res,32) (stackpointer,736)
+    ==> ?delta. !e. ensures aarch32
+      (\\s. aligned_bytes_loaded s (word pc) x25519_neon_mc /\\
+           read PC s = word(pc + 0x1f08) /\\ read SP s = stackpointer /\\ read R0 s = res /\\
+           read R3 s = word_add stackpointer (word 32) /\\ read events s = e)
+      (\\s. read PC s = word(pc + 0x206c) /\\ read events s = APPEND delta e /\\
+           memaccess_inbounds delta [stackpointer,736] [res,32])
+      (MAYCHANGE [PC; R0; R1; R2; R3; R4; R5; R6; R7; R8; R9; R10; R11] ,,
+       MAYCHANGE [memory :> bytes(res,32)] ,, MAYCHANGE [events])"),
+  REWRITE_TAC[NONOVERLAPPING_CLAUSES; fst X25519_NEON_EXEC] THEN REPEAT STRIP_TAC THEN
+  META_EXISTS_TAC THEN GEN_TAC THEN ENSURES_INIT_TAC "s0" THEN
+  AARCH32_STEPS_TAC X25519_NEON_EXEC (1--11) THEN
+  MAP_EVERY (fun n -> AARCH32_STEPS_TAC X25519_NEON_EXEC [n] THEN X25519_GPR_ABBREV_TAC n) (12--67) THEN
+  AARCH32_STEPS_TAC X25519_NEON_EXEC (68--89) THEN
+  ENSURES_FINAL_STATE_TAC THEN ASM_REWRITE_TAC[] THEN CONJ_TAC THENL
+   [EXISTS_E2_TAC(ref [`pc:num`; `stackpointer:int32`; `res:int32`]);
+    DISCHARGE_MEMACCESS_INBOUNDS_TAC]);;
+
+(* The caller's registers and all buffer contents are unconstrained. Only
+   the three pointers, code location, return address and SP fix the trace. *)
+let X25519_NEON_SUBROUTINE_SAFE = REWRITE_RULE[RIGHT_IMP_EXISTS_THM; SKOLEM_THM] (prove
+ (`!res scalar point pc stackpointer returnaddress.
+    aarch32_bx_target returnaddress /\ aligned 4 stackpointer /\
+    aarch32_nowrap (word pc) 0x2094 /\ aarch32_nowrap res 32 /\
+    aarch32_nowrap scalar 32 /\ aarch32_nowrap point 32 /\
+    aarch32_nowrap (word_sub stackpointer (word 832)) 832 /\
+    nonoverlapping (word pc,0x2094) (word_sub stackpointer (word 832),832) /\
+    nonoverlapping (res,32) (word_sub stackpointer (word 832),832) /\
+    nonoverlapping (scalar,32) (word_sub stackpointer (word 832),832) /\
+    nonoverlapping (point,32) (word_sub stackpointer (word 832),832) /\
+    nonoverlapping (res,32) (word pc,0x2094)
+    ==> ?delta. !e. ensures aarch32
+         (\s. aligned_bytes_loaded s (word pc) x25519_neon_mc /\
+              read PC s = word pc /\ read SP s = stackpointer /\
+              read LR s = returnaddress /\ C_ARGUMENTS [res; scalar; point] s /\ read events s = e)
+         (\s. read PC s = returnaddress /\ read events s = APPEND delta e /\
+              memaccess_inbounds delta [scalar,32; point,32; word_sub stackpointer (word 832),832]
+                 [res,32; word_sub stackpointer (word 832),832])
+         (\s s'. T)`,
+  let stack = `stackpointer:int32` and pc = `pc:num` and fp = `fp:int32` in
+  let setup = `setup:aarch32_uarch_event list`
+  and ladder = `ladder:aarch32_uarch_event list`
+  and invert = `invert:aarch32_uarch_event list`
+  and freeze = `freeze:aarch32_uarch_event list` in
+  let take name witness th args =
+    MP_TAC(SPECL args th) THEN ASM_REWRITE_TAC[] THEN
+    DISCH_THEN(X_CHOOSE_THEN witness (LABEL_TAC name)) in
+  let use name n m args =
+    REMOVE_THEN name (MP_TAC o SPECL (args @ [parse_term(Printf.sprintf "read events s%d" n)])) THEN
+    ASM_REWRITE_TAC[C_ARGUMENTS] THEN AARCH32_BIGSTEP_TAC X25519_NEON_EXEC ("s" ^ string_of_int m) in
+  REWRITE_TAC[C_ARGUMENTS; fst X25519_NEON_EXEC] THEN REPEAT GEN_TAC THEN
+  DISCH_THEN(fun th -> STRIP_ASSUME_TAC th THEN
+                       STRIP_ASSUME_TAC(REWRITE_RULE[X25519_SUB832] th)) THEN
+  MAP_EVERY (fun (a,l) -> MP_TAC(SPECL [stack;a;l] X25519_FRAME_FACTS) THEN
+    ASM_REWRITE_TAC[] THEN STRIP_TAC)
+   [`word pc:int32`,`8340`; `res:int32`,`32`; `scalar:int32`,`32`; `point:int32`,`32`] THEN
+  ABBREV_TAC `fp = word_and (word_add stackpointer (word 4294966496))
+                            (word 4294967264):int32` THEN
+  SUBGOAL_THEN `contained (fp:int32,736) (word_add stackpointer (word 4294966464),832)`
+    ASSUME_TAC THENL
+   [MP_TAC(ASSUME `contained (fp:int32,736) (word_add stackpointer (word 4294966464),768)`) THEN
+    REWRITE_TAC[contained] THEN DISCH_TAC THEN MATCH_MP_TAC CONTAINED_MODULO_TRANS THEN
+    MAP_EVERY EXISTS_TAC [`val(word_add (stackpointer:int32) (word 4294966464))`; `768`] THEN
+    ASM_REWRITE_TAC[CONTAINED_MODULO_REFL; ARITH];
+    ALL_TAC] THEN
+  take "setup" setup X25519_NEON_SETUP_SAFE [pc;fp;`res:int32`;`scalar:int32`;`point:int32`] THEN
+  take "ladder" ladder X25519_NEON_LADDER_SAFE [pc;fp] THEN
+  take "invert" invert X25519_NEON_INVERSION_SAFE [pc;fp] THEN
+  take "freeze" freeze X25519_NEON_FREEZE_SAFE [pc;fp;`res:int32`] THEN
+  META_EXISTS_TAC THEN GEN_TAC THEN ENSURES_INIT_TAC "s0" THEN
+  AARCH32_STEPS_TAC X25519_NEON_EXEC (1--4) THEN
+  use "setup" 4 5 [`word_add stackpointer (word 4294967232):int32`; `returnaddress:int32`] THEN
+  use "ladder" 5 6 [] THEN use "invert" 6 7 [] THEN use "freeze" 7 8 [] THEN
+  AARCH32_STEPS_TAC X25519_NEON_EXEC (9--18) THEN
+  ENSURES_FINAL_STATE_TAC THEN ASM_REWRITE_TAC[X25519_SUB832] THEN CONJ_TAC THENL
+   [EXISTS_E2_TAC(ref ([pc;stack;fp;`returnaddress:int32`] @ [setup;ladder;invert;freeze]));
+    (* Prove each block against the aligned frame, then widen that
+       region to the caller's reserved 832 bytes. *)
+    W (fun (_,w) ->
+      let trace,reads,writes = match snd(strip_comb w) with
+        | [t;r;w] -> t,r,w
+        | _ -> failwith "expected a memory-access bound" in
+      let with_frame xs = list_mk_icomb "CONS" [`fp:int32,736`;xs] in
+      MATCH_MP_TAC (REWRITE_RULE[IMP_IMP] (ISPECL
+        [trace;with_frame reads;reads;with_frame writes;writes] MEMACCESS_INBOUNDS_CONTAINED))) THEN
+    CONJ_TAC THENL
+     [ASM_REWRITE_TAC[ALL; EX; contained; CONTAINED_MODULO_REFL; LE_REFL];
+      ALL_TAC] THEN
+    CONV_TAC ((RATOR_CONV o RATOR_CONV o RAND_CONV)
+       (TRY_CONV (ONCE_DEPTH_CONV CONS_TO_APPEND_CONV))) THEN
+    REWRITE_TAC[MEMACCESS_INBOUNDS_APPEND] THEN REPEAT CONJ_TAC THEN
+    (DISCHARGE_MEMACCESS_INBOUNDS_USING_ASM_TAC ORELSE
+     DISCHARGE_CONCRETE_MEMACCESS_INBOUNDS_TAC)]));;

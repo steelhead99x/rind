@@ -1,6 +1,8 @@
-import Rind.X86_64.NistBytes
-import Rind.X86_64.P384Ecdsa
-import Rind.X86_64.Xmd
+module
+public import Rind.X86_64.NistBytes
+public import Rind.X86_64.P384Ecdsa
+public import Rind.X86_64.Xmd
+@[expose] public section
 open Aeneas Aeneas.Std Result rind.spec rind.spec.xmd
 
 set_option exponentiation.threshold 1152

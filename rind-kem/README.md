@@ -4,8 +4,6 @@
 
 The adapter's version follows the breaking part of `kem`'s version. A breaking release of `kem` bumps the corresponding version of `rind-kem` alone.
 
-The first crates.io release requires rind 0.5.
-
 ```toml
 [dependencies]
 rind-kem = { version = "0.3", features = ["getrandom"] }

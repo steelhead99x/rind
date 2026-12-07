@@ -1,4 +1,6 @@
-import Rind.X86_64.Mul4xTailAsm
+module
+public import Rind.X86_64.Mul4xTailAsm
+@[expose] public section
 
 /-! # bn_mul4x_mont's prologue
 

@@ -1,4 +1,6 @@
-import Rind.Aarch64.ChaCha20Poly1305Rounds
+module
+public import Rind.Aarch64.ChaCha20Poly1305Rounds
+@[expose] public section
 
 open VG VG.AArch64 rind.aarch64.asm Rind.AArch64.ChaCha20Poly1305 rind.spec
 

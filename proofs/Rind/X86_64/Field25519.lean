@@ -1,19 +1,38 @@
-import Rind.X86_64.Ed25519
-import Rind.X86_64.S2nInvSqrt
-import Rind.DalekEdwards
-import Rind.LimbArray
-import Rind.RistrettoCodec
-import Proofs.Curve25519.Ristretto.SqrtRatio
+module
+public import Rind.X86_64.Ed25519
+public import Rind.X86_64.S2nInvSqrt
+public import Rind.DalekEdwards
+public import Rind.LimbArray
+public import Rind.RistrettoCodec
+public import Proofs.Curve25519.Ristretto.SqrtRatio
+import all ForHumans.Specs.Constants -- Reduce curve25519.p in the limb checks and pow_p58.
+@[expose] public section
 open Aeneas Aeneas.Std Result rind.spec curve25519
 
 namespace rind.x86_64.Fe25519
 
 /-- The reduced four limbs that s2n-bignum's field operations read and write. -/
-def repr (a : ZMod p) : mid.edwards25519.Fe := limbArray 4#usize a.val
+noncomputable def repr (a : ZMod p) : mid.edwards25519.Fe := limbArray 4#usize a.val
 
 @[simp] theorem value (a : ZMod p) : wordsNat (repr a).val = a.val := by
   apply limbArray_value
   exact lt_trans (ZMod.val_lt _) (by decide +kernel : p < 2 ^ (64 * (4#usize).val))
+
+/-! The translation's constants, as `repr` of the spec's. -/
+
+theorem zero_eq : mid.edwards25519.Fe.ZERO = repr 0 := eq_limbArray _ (by decide +kernel)
+theorem one_eq : mid.edwards25519.Fe.ONE = repr 1 := eq_limbArray _ (by decide +kernel)
+theorem d_eq : mid.edwards25519.Fe.D = repr curve25519.d := eq_limbArray _ (by decide +kernel)
+theorem sqrtM1_eq : mid.edwards25519.Fe.SQRT_M1 = repr curve25519.sqrtM1 :=
+  eq_limbArray _ (by decide +kernel)
+theorem oneMinusDSq_eq : mid.ristretto255.ONE_MINUS_D_SQ = repr curve25519.oneMinusDSq :=
+  eq_limbArray _ (by decide +kernel)
+theorem dMinusOneSq_eq : mid.ristretto255.D_MINUS_ONE_SQ = repr curve25519.dMinusOneSq :=
+  eq_limbArray _ (by decide +kernel)
+theorem invsqrtAMinusD_eq : mid.ristretto255.INVSQRT_A_MINUS_D = repr curve25519.invsqrtAMinusD :=
+  eq_limbArray _ (by decide +kernel)
+theorem sqrtAdMinusOne_eq : mid.ristretto255.SQRT_AD_MINUS_ONE = repr curve25519.sqrtAdMinusOne :=
+  eq_limbArray _ (by decide +kernel)
 
 private theorem result {m : Result mid.edwards25519.Fe} {a : ZMod p}
     (h : m ⦃ r => wordsNat r.val = a.val ⦄) : m = ok (repr a) := by

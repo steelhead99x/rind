@@ -1,6 +1,8 @@
-import Rind.S2nMlDsa
-import Rind.MlDsaCoding
-import Rind.MlDsaRounding
+module
+public import Rind.S2nMlDsa
+public import Rind.MlDsaCoding
+public import Rind.MlDsaRounding
+@[expose] public section
 
 /-!
 # FIPS 204's signing arithmetic

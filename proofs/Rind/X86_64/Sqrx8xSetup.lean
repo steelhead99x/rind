@@ -1,4 +1,6 @@
-import Rind.X86_64.Sqrx8xOuter
+module
+public import Rind.X86_64.Sqrx8xOuter
+@[expose] public section
 
 /-! # bn_sqrx8x_internal's setup
 
@@ -130,8 +132,8 @@ theorem mem_entry (M : Mem) (k : Nat) (ap fp : Addr) (a : Nat → BitVec 64) (ha
       rcases hx with rfl | rfl <;> bv_omega
     rw [e _ 2 _ (by omega), e _ 1 _ (by omega)]
   hA := fun i hi => by
-    rw [readW_writeW_wa _ _ _ _ _ _ (by omega) (by omega) (by omega),
-      readW_writeW_wa _ _ _ _ _ _ (by omega) (by omega) (by omega)]
+    rw [readW_writeW_sep _ _ _ _ (apart_arrays hfp hap sepA (by omega) hi),
+      readW_writeW_sep _ _ _ _ (apart_arrays hfp hap sepA (by omega) hi)]
     exact hA i hi
   s1 := by rw [readW_writeW_wa _ _ _ _ _ _ (by omega) (by omega) (by omega), readW_writeW_self]
   s2 := readW_writeW_self _ _ _
@@ -171,7 +173,9 @@ theorem zero_loop (s₀ s : S) (k : Nat) (ap np fp : Addr) (a : Nat → BitVec 6
       rw [List.nil_append] at hx
       refine ⟨s1, hx, ?_, ⟨hI.frame.trans (F1.mono (by decide)), ?_,
         by omega, by rw [di1, show 16 * (j + 1) + 7 = 16 * j + 23 by ring], r91, ?_, ?_⟩⟩
-      · rw [eval_ne zf1]; simp only [Option.some.injEq]
+      · rw [eval_ne zf1]
+        simp only [Option.some.injEq]
+        clear * - hj
         cases h : decide (8 * j + 8 < k) <;> simp_all <;> omega
       · rw [m1]; exact hI.mem.wrs hk hap hfp sepA (16 * j) _ (by simp only [List.length_replicate]; omega)
       · intro q hq

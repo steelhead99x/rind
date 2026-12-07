@@ -1,6 +1,8 @@
-import Rind.X86_64.ChaCha20
-import Rind.VgChaCha20Glue
-import Rind.S2nChaCha20Poly1305
+module
+public import Rind.X86_64.ChaCha20
+public import Rind.VgChaCha20Glue
+public import Rind.S2nChaCha20Poly1305
+@[expose] public section
 open Aeneas Aeneas.Std Result rind.spec
 
 /-!

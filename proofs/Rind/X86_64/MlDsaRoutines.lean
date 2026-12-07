@@ -1,10 +1,12 @@
-import Rind.X86_64.Funs
-import Rind.X86_64.MlKemCoding
-import Rind.X86_64.MlDsaTables
-import Rind.MlDsaRounding
-import Rind.MlKemPacking
-import Rind.S2nMlDsa
-import Rind.Spec
+module
+public import Rind.X86_64.Funs
+public import Rind.X86_64.MlKemCoding
+public import Rind.X86_64.MlDsaTables
+public import Rind.MlDsaRounding
+public import Rind.MlKemPacking
+public import Rind.S2nMlDsa
+public import Rind.Spec
+@[expose] public section
 
 /-!
 # AVX2 ML-DSA routines

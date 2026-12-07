@@ -320,13 +320,22 @@ pyca/verified-garbage <https://github.com/pyca/verified-garbage>
   on aarch64; AES-GCM's seal and open on x86_64 with AVX-512, VAES,
   and VPCLMULQDQ, over the key context its preparation routine makes,
   and on aarch64 with the crypto extension, over the key context and
-  powers their routines make; and the Keccak, hash, arithmetic, field, scalar, AES, GHASH, and
+  powers their routines make; AES-CTR on x86_64 with AVX2 and VAES;
+  and the Keccak, hash, arithmetic, field, scalar, AES, GHASH, and
   point routines and tables they call.
   Copyright (c) Individual contributors.
   License: Apache-2.0 OR BSD-3-Clause, which the files keep.
   At that commit, its x86_64 Keccak-f's rounds follow OpenSSL's
   keccak1600-x86_64.pl, written by Andy Polyakov for CRYPTOGAMS (see
   OpenSSL), which its Lean sources note.
+
+  What: rind/src/low/x86_64/aes_cbc_vaes.s and its Lean source,
+  proofs/verified-garbage/RindIsa/X86_64/AesCbcVaes.lean, adapted from
+  its x86_64 AES-CBC decryption with AVX2 and VAES,
+  vg_aes_cbc_decrypt_unwiped_vaes, at the same commit, to read the
+  equivalent inverse cipher's key schedule.
+  Copyright (c) Individual contributors.
+  License: Apache-2.0 OR BSD-3-Clause.
 
   What: the Lean ISA models, printers, and encoders; the specs and
   contracts rind's proofs import or restate (ML-KEM, ML-DSA, SHA-3,

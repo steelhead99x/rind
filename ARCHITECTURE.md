@@ -53,8 +53,9 @@ The modules:
   `SubjectPublicKeyInfo`.
 - `kem`: ML-KEM-512, ML-KEM-768, ML-KEM-1024, and X-Wing.
 - `hpke`: RFC 9180's base mode and secret export, over DHKEM with X25519,
-  P-256, P-384, and P-521, HKDF, and the AEADs: a recipient's keys, and
-  sender, recipient, and export-only contexts.
+  P-256, P-384, and P-521, draft-ietf-hpke-pq's ML-KEM-512, ML-KEM-768,
+  ML-KEM-1024, and MLKEM768-X25519 (X-Wing), HKDF, and the AEADs: a
+  recipient's keys, and sender, recipient, and export-only contexts.
 - `rsa`: RSA PKCS#1 v1.5 and PSS signatures, with SHA-1 and 1024-bit keys
   under `verify::legacy` for old signatures, and RSA-OAEP encryption and
   decryption, with SHA-1 under `legacy`. A public key, from PKCS#1, a

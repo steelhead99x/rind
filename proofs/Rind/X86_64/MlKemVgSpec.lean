@@ -1,5 +1,7 @@
-import Rind.VgMlKem
-import Rind.X86_64.MlKemKem
+module
+public import Rind.VgMlKem
+public import Rind.X86_64.MlKemKem
+@[expose] public section
 open Spec Spec.MLKEM rind.spec rind.spec.mlkem rind.spec.vgMlKem
 
 /-!
@@ -105,6 +107,17 @@ theorem encode12_vg' (f : VG.Spec.MlKem.Poly) (F : Polynomial) (h : toSpec f = F
 
 theorem range3 : List.range 3 = [0, 1, 2] := rfl
 
+/-- `enc12` of three polynomials, ML-KEM-768's. -/
+theorem enc12_three (F : ℕ → Polynomial) :
+    enc12 3 F =
+      (ByteEncode 12 (F 0)).toList ++ (ByteEncode 12 (F 1)).toList ++ (ByteEncode 12 (F 2)).toList := by
+  simp only [enc12, range3, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.append_assoc]
+
+theorem enc12_768 (F : ℕ → Polynomial) :
+    enc12 (k .ML_KEM_768) F =
+      (ByteEncode 12 (F 0)).toList ++ (ByteEncode 12 (F 1)).toList ++ (ByteEncode 12 (F 2)).toList :=
+  enc12_three F
+
 /-! ## K-PKE.KeyGen and ML-KEM.KeyGen_internal -/
 
 /-- VG's `K-PKE.KeyGen` for ML-KEM-768, whenever it returns, is SymCrypt's,
@@ -112,9 +125,9 @@ and SymCrypt's `SampleNTT` then finishes on each of the matrix's inputs. -/
 theorem kpkeKeyGen_vg (iters : ℕ) (d : 𝔹 32) (r : List Byte × List Byte)
     (h : VG.Spec.MlKem.kpkeKeyGen VG.Spec.MlKem.mlKem768 iters d.toList = some r) :
     r = ((K_PKE.KeyGen .ML_KEM_768 d).1.toList, (K_PKE.KeyGen .ML_KEM_768 d).2.toList) ∧
-      ∀ i : ℕ, i < 3 → ∀ j : ℕ, j < 3 → Halts ((kgG d).1 ‖ #v[(j : Byte)] ‖ #v[(i : Byte)]).toList := by
-  obtain ⟨h1, h2⟩ := keygen_eq d
-  have hG : VG.Spec.MlKem.G (d.toList ++ [BitVec.ofNat 8 3]) = ((kgG d).1.toList, (kgG d).2.toList) := by
+      ∀ i : ℕ, i < 3 → ∀ j : ℕ, j < 3 → Halts ((kgG .ML_KEM_768 d).1 ‖ #v[(j : Byte)] ‖ #v[(i : Byte)]).toList := by
+  obtain ⟨h1, h2⟩ := keygen_eq .ML_KEM_768 d
+  have hG : VG.Spec.MlKem.G (d.toList ++ [BitVec.ofNat 8 3]) = ((kgG .ML_KEM_768 d).1.toList, (kgG .ML_KEM_768 d).2.toList) := by
     rw [show d.toList ++ [BitVec.ofNat 8 3] = (d ‖ #v[((k .ML_KEM_768 : ℕ) : Byte)]).toList by
       simp only [vappend_toList']; rfl]
     exact G_vg _
@@ -127,19 +140,19 @@ theorem kpkeKeyGen_vg (iters : ℕ) (d : 𝔹 32) (r : List Byte × List Byte)
   rw [h1, h2]
   simp only [range3, List.map_cons, List.map_nil, VG.Spec.MlKem.sampleVec, VG.Spec.MlKem.addVec,
     VG.Spec.MlKem.mulMatVec, VG.Spec.MlKem.encodeVec, List.zipWith_cons_cons, List.zipWith_nil_left,
-    List.flatMap_cons, List.flatMap_nil, List.append_nil, enc3, List.append_assoc]
+    List.flatMap_cons, List.flatMap_nil, List.append_nil, enc12_768, enc12_three, List.append_assoc]
   refine Prod.ext ?_ ?_
   · simp only
-    rw [encode12_vg' _ (kgT (kgG d).1 (kgG d).2 0) (by
-          simp only [toSpec_add, dot_vg, ntt_vg, cbd_vg, toSpec_ofSpec, kgT, kgS, dot3]; rfl),
-      encode12_vg' _ (kgT (kgG d).1 (kgG d).2 1) (by
-          simp only [toSpec_add, dot_vg, ntt_vg, cbd_vg, toSpec_ofSpec, kgT, kgS, dot3]; rfl),
-      encode12_vg' _ (kgT (kgG d).1 (kgG d).2 2) (by
-          simp only [toSpec_add, dot_vg, ntt_vg, cbd_vg, toSpec_ofSpec, kgT, kgS, dot3]; rfl)]
+    rw [encode12_vg' _ (kgT .ML_KEM_768 (kgG .ML_KEM_768 d).1 (kgG .ML_KEM_768 d).2 0) (by
+          simp only [toSpec_add, dot_vg, ntt_vg, cbd_vg, toSpec_ofSpec, kgT, kgS, dot, k]; rfl),
+      encode12_vg' _ (kgT .ML_KEM_768 (kgG .ML_KEM_768 d).1 (kgG .ML_KEM_768 d).2 1) (by
+          simp only [toSpec_add, dot_vg, ntt_vg, cbd_vg, toSpec_ofSpec, kgT, kgS, dot, k]; rfl),
+      encode12_vg' _ (kgT .ML_KEM_768 (kgG .ML_KEM_768 d).1 (kgG .ML_KEM_768 d).2 2) (by
+          simp only [toSpec_add, dot_vg, ntt_vg, cbd_vg, toSpec_ofSpec, kgT, kgS, dot, k]; rfl)]
   · simp only
-    rw [encode12_vg' _ (kgS (kgG d).2 0) (by simp only [ntt_vg, cbd_vg, kgS]; rfl),
-      encode12_vg' _ (kgS (kgG d).2 1) (by simp only [ntt_vg, cbd_vg, kgS]; rfl),
-      encode12_vg' _ (kgS (kgG d).2 2) (by simp only [ntt_vg, cbd_vg, kgS]; rfl)]
+    rw [encode12_vg' _ (kgS .ML_KEM_768 (kgG .ML_KEM_768 d).2 0) (by simp only [ntt_vg, cbd_vg, kgS]; rfl),
+      encode12_vg' _ (kgS .ML_KEM_768 (kgG .ML_KEM_768 d).2 1) (by simp only [ntt_vg, cbd_vg, kgS]; rfl),
+      encode12_vg' _ (kgS .ML_KEM_768 (kgG .ML_KEM_768 d).2 2) (by simp only [ntt_vg, cbd_vg, kgS]; rfl)]
 
 /-- VG's `ML-KEM.KeyGen_internal` for ML-KEM-768, whenever it returns, is
 SymCrypt's, and SymCrypt's `SampleNTT` then finishes on each of the matrix's
@@ -147,7 +160,7 @@ inputs. -/
 theorem keyGenInternal_vg (iters : ℕ) (d z : 𝔹 32) (r : List Byte × List Byte)
     (h : VG.Spec.MlKem.keyGenInternal VG.Spec.MlKem.mlKem768 iters d.toList z.toList = some r) :
     r = ((KeyGen_internal .ML_KEM_768 d z).1.toList, (KeyGen_internal .ML_KEM_768 d z).2.toList) ∧
-      ∀ i : ℕ, i < 3 → ∀ j : ℕ, j < 3 → Halts ((kgG d).1 ‖ #v[(j : Byte)] ‖ #v[(i : Byte)]).toList := by
+      ∀ i : ℕ, i < 3 → ∀ j : ℕ, j < 3 → Halts ((kgG .ML_KEM_768 d).1 ‖ #v[(j : Byte)] ‖ #v[(i : Byte)]).toList := by
   unfold VG.Spec.MlKem.keyGenInternal at h
   simp only [Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def, Option.some.injEq] at h
   obtain ⟨⟨ek, dkp⟩, hk, rfl⟩ := h
@@ -196,7 +209,7 @@ theorem kpkeEncrypt_vg (iters : ℕ) (E : 𝔹 1184) (M R : 𝔹 32) (c : List B
     Option.pure_def, Option.some.injEq] at h
   obtain ⟨A, hA, rfl⟩ := h
   obtain ⟨rfl, -⟩ := sampleMatrix_vg iters _ A hA
-  rw [encrypt_eq]
+  rw [encrypt_eq .ML_KEM_768]
   unfold ctBytes
   have hT : ∀ j : ℕ, j < 3 → toSpec (VG.Spec.MlKem.decode12 (((E.toList.take 1152).drop (384 * j)).take 384)) =
       (PolyVector.ByteDecode (k := k .ML_KEM_768) 12 (slice E 0 1152) (by omega))[j]! := by
@@ -220,7 +233,7 @@ theorem kpkeEncrypt_vg (iters : ℕ) (E : 𝔹 1184) (M R : 𝔹 32) (c : List B
         simp only [toSpec_add, nttInv_vg, dot_vg, ntt_vg, cbd_vg₂,
           hT 0 (by omega), hT 1 (by omega), hT 2 (by omega), Nat.mul_zero, Nat.mul_one]
         rw [hμ, decodeDecompress_vg' 1 (by omega) _ _ rfl])]
-  simp only [dot3]
+  simp only [dot, k]
   rfl
 
 /-- VG's `ML-KEM.Encaps_internal` for ML-KEM-768, whenever it returns, is
@@ -332,7 +345,7 @@ theorem ekCheck_vg (E : 𝔹 1184) : VG.Spec.MlKem.ekCheck VG.Spec.MlKem.mlKem76
     Vector.length_toList, decide_true, Bool.true_and, beq_iff_eq, VG.Spec.MlKem.decodeVec, range3,
     List.map_cons, List.map_nil, VG.Spec.MlKem.encodeVec, List.flatMap_cons, List.flatMap_nil, List.append_nil]
   rw [encode12_vg' _ _ hT0, encode12_vg' _ _ hT1, encode12_vg' _ _ hT2, hs]
-  unfold enc3
+  rw [enc12_768]
   simp only [List.append_assoc]
 
 end MlKemVgSpec

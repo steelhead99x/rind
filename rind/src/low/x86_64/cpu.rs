@@ -229,6 +229,28 @@ impl HaveVaesAvx2ForAesGcm {
     }
 }
 
+/// Proof that the CPU has AVX, SSSE3, AES-NI, AVX2, and VAES, which
+/// pyca/verified-garbage's AES-CTR on 256-bit vectors needs.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct HaveVaesForVgAesCtr(());
+
+impl HaveVaesForVgAesCtr {
+    pub(crate) fn check() -> Option<Self> {
+        has(AVX | SSSE3 | AES | AVX2 | VAES).then_some(Self(()))
+    }
+}
+
+/// Proof that the CPU has AVX, AES-NI, AVX2, and VAES, which rind's AES-CBC
+/// decryption on 256-bit vectors needs.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct HaveVaesForAesCbc(());
+
+impl HaveVaesForAesCbc {
+    pub(crate) fn check() -> Option<Self> {
+        has(AVX | AES | AVX2 | VAES).then_some(Self(()))
+    }
+}
+
 /// Proof that the CPU has AVX and MOVBE, with AES-NI and PCLMULQDQ, which
 /// Vale's AES-GCM uses.
 #[derive(Clone, Copy, Debug)]
@@ -287,6 +309,7 @@ std::thread_local! {
 /// in a test `admin/ct-binsec` runs: it sets `RIND_CT_BINSEC` and stubs VG's
 /// AVX-512 routines, so none runs on a CPU without AVX-512 F, BW, and VL.
 #[cfg(test)]
+#[cfg_attr(coverage_nightly, coverage(off))]
 pub(crate) fn force_avx512_for_vg_mlkem() {
     assert!(
         std::env::var_os("RIND_CT_BINSEC").is_some(),
@@ -634,31 +657,6 @@ pub(crate) struct HaveFp16ForVgHmac(());
 impl HaveFp16ForVgHmac {
     pub(crate) fn check() -> Option<Self> {
         has(AVX | AVX2 | BMI1 | BMI2 | AVX512F | AVX512VL | AVX512FP16).then_some(Self(()))
-    }
-}
-
-/// Proof that the CPU has what pyca/verified-garbage's AES-CTR and AES-CBC
-/// decryption on 256-bit VAES vectors run: AVX, SSSE3, AES-NI, AVX2, and
-/// VAES, both routines' `_FEATURES`.
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct HaveVaesForVgAes(());
-
-impl HaveVaesForVgAes {
-    pub(crate) fn check() -> Option<Self> {
-        has(AVX | SSSE3 | AES | AVX2 | VAES).then_some(Self(()))
-    }
-}
-
-/// Proof that the CPU has what pyca/verified-garbage's AES-CBC decryption on
-/// 512-bit VAES vectors runs: AVX-512 F, with what [`HaveVaesForVgAes`]
-/// proves, a superset of its `_FEATURES`. Intel's cores that slow down on
-/// 512-bit vectors run it too, unmeasured, as PLATFORMS.md says.
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct HaveAvx512ForVgAes(());
-
-impl HaveAvx512ForVgAes {
-    pub(crate) fn check() -> Option<Self> {
-        has(AVX | SSSE3 | AES | AVX2 | VAES | AVX512F).then_some(Self(()))
     }
 }
 
@@ -1420,20 +1418,12 @@ mod tests {
         }
         if let Some(expected) = std::env::var_os("RIND_TEST_X86_VAES_AES_GCM") {
             assert_eq!(HaveVaesAvx2ForAesGcm::check().is_some(), expected == "1");
-            // Every CPU and SDE model with VAES has VPCLMULQDQ and the AVX2
-            // ISA, so VG's VAES AES-CTR and AES-CBC tier is this one; a denial
-            // row for this tier denies `vaes` itself.
-            assert_eq!(HaveVaesForVgAes::check().is_some(), expected == "1");
         }
         if let Some(expected) = std::env::var_os("RIND_TEST_X86_AVX_MOVBE_AES_GCM") {
             assert_eq!(HaveAvxMovbeForAesGcm::check().is_some(), expected == "1");
         }
         if let Some(expected) = std::env::var_os("RIND_TEST_X86_AVX512_AES_GCM") {
             assert_eq!(HaveAvx512ForAesGcm::check().is_some(), expected == "1");
-            // Every CPU and SDE model with AVX-512 and VAES has BW, VL, and
-            // VPCLMULQDQ too, so VG's 512-bit AES-CBC tier is this one; a
-            // denial row for this tier denies `avx512f` or `vaes` itself.
-            assert_eq!(HaveAvx512ForVgAes::check().is_some(), expected == "1");
         }
         if let Some(expected) = std::env::var_os("RIND_TEST_X86_AVX512_ML_KEM") {
             assert_eq!(HaveAvx512ForMlKem::check().is_some(), expected == "1");

@@ -63,6 +63,7 @@ LEAN_MODEL = re.compile(
     r"|^proofs/Rind/(Core|Spec|Bytes|HashSpec|GhashSpec|Gf128|Vale|ValeBytes|Lanes|Keccak|Sha2|AesInverse|Aes|AesModes"
     r"|AesModesBytes|AesKw|Rsa|Ed25519|MlKem|MlKemPacking|S2nChaCha20Poly1305|S2nMlKem|S2nSha256|S2nSha512)\.lean$"
     r"|/(SignatureBuffer|GcmKey|HkdfExpand|AesGcmModel)\.lean$"
+    r"|/Argon2/(Memory|Spec)\.lean$"
 )
 LEAN_AXIOMS = "Lean TCB: files that state axioms"
 LEAN_MODELS = "Lean TCB: hand models, ISA models, and transliterated specs"
@@ -81,6 +82,7 @@ GEN = re.compile(r"generated source|[Gg]enerated by `?admin/")
 # `admin/prove lean` holds them to the Lean programs instead.
 HAND_ASM = (
     "rind/src/low/aarch64/chacha20poly1305/",
+    "rind/src/low/x86_64/aes_cbc_vaes.s",
     "rind/src/low/x86_64/poly_hash_ad.s",
     "rind/src/low/x86_64/sqr8x_internal.s",
     "rind/src/low/x86_64/sqr8x_mont.s",
