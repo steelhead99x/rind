@@ -1,11 +1,13 @@
+module
 -- Vendored from SymCrypt (https://github.com/microsoft/SymCrypt), `SymCRust/lean/Spec/Defs.lean` at
 -- c2e575ace0ea4b6b7a4184c1f19b81d1d5b2b5be.
 -- Copyright (c) Microsoft Corporation. MIT License:
 -- https://github.com/microsoft/SymCrypt/blob/c2e575ace0ea4b6b7a4184c1f19b81d1d5b2b5be/LICENSE.txt
--- Changed: `decide +kernel` replaces `native_decide`, which rind's proofs avoid.
-import Mathlib.Data.List.Defs
-import Mathlib.Data.ZMod.Defs
-import Aeneas
+-- Changed: module header; `decide +kernel` replaces `native_decide`, which rind's proofs avoid.
+public import Mathlib.Data.List.Defs
+public import Mathlib.Data.ZMod.Defs
+public import Aeneas
+@[expose] public section
 
 /-!
 # Shared Infrastructure

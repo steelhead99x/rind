@@ -1,4 +1,6 @@
-import Rind.P384Group
+module
+public import Rind.P384Group
+@[expose] public section
 
 /-!
 # The arithmetic of rind's P-384 comb

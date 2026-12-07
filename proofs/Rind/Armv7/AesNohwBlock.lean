@@ -1,4 +1,6 @@
-import Rind.Armv7.AesNohwCipher
+module
+public import Rind.Armv7.AesNohwCipher
+@[expose] public section
 open Aeneas Aeneas.Std Result rind.vale
 
 /-!

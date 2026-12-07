@@ -1,6 +1,8 @@
-import Rind.X86_64.MlDsaPack
-import Rind.X86_64.Sha3
-import Rind.VgSha3
+module
+public import Rind.X86_64.MlDsaPack
+public import Rind.X86_64.Sha3
+public import Rind.VgSha3
+@[expose] public section
 
 /-!
 # ML-DSA's `SampleInBall` on x86_64

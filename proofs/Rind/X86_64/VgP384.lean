@@ -1,5 +1,7 @@
-import Rind.X86_64.Funs
-import Rind.VgP384
+module
+public import Rind.X86_64.Funs
+public import Rind.VgP384
+@[expose] public section
 open Aeneas Aeneas.Std Result VG.Spec.Weierstrass
 
 /-!

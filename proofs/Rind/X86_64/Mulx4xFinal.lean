@@ -1,5 +1,7 @@
-import Rind.X86_64.Mulx4xPass
-import Rind.X86_64.Mulx4xTail
+module
+public import Rind.X86_64.Mulx4xPass
+public import Rind.X86_64.Mulx4xTail
+@[expose] public section
 
 /-! # bn_mulx4x_mont's subtraction and selection
 

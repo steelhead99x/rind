@@ -1,5 +1,7 @@
-import Rind.Aarch64.Pbkdf2
-import Rind.Aarch64.VgPbkdf2
+module
+public import Rind.Aarch64.Pbkdf2
+public import Rind.Aarch64.VgPbkdf2
+@[expose] public section
 open Aeneas Aeneas.Std Result rind.spec
 
 /-!

@@ -1,8 +1,10 @@
-import Rind.P384Group
-import Rind.VgNist
-import Rind.VgOutcome
-import VerifiedGarbage.Spec.EcKey.P384
-import VerifiedGarbage.Spec.Ecdsa.Verify.P384
+module
+public import Rind.P384Group
+public import Rind.VgNist
+public import Rind.VgOutcome
+public import VerifiedGarbage.Spec.EcKey.P384
+public import VerifiedGarbage.Spec.Ecdsa.Verify.P384
+@[expose] public section
 open Aeneas Aeneas.Std rind.spec VG.Spec.Weierstrass
 
 /-!

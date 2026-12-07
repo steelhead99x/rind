@@ -1,7 +1,9 @@
-import Rind.X86_64.Asm
-import Rind.GhashSpec
-import RindIsa.X86_64.GcmInitAvx2
-import VerifiedGarbage.TCB.X86_64.Target
+module
+public import Rind.X86_64.Asm
+public import Rind.GhashSpec
+public import RindIsa.X86_64.GcmInitAvx2
+public import VerifiedGarbage.TCB.X86_64.Target
+@[expose] public section
 
 open VG VG.X86_64 rind.x86_64.asm rind.vale Polynomial
 

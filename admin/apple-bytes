@@ -621,8 +621,9 @@ def check(args):
 # stays exact.
 UNCHECKED = {
     ("aarch64", "bn_mul_mont"): "RSA's Montgomery products, which no aarch64 row covers",
-    ("aarch64", "chacha20_poly1305_open"): "aws-lc's ChaCha20-Poly1305, which runs without SVE2, where no row covers it",
-    ("aarch64", "chacha20_poly1305_seal"): "aws-lc's ChaCha20-Poly1305, which runs without SVE2, where no row covers it",
+    ("aarch64", "chacha20_poly1305_open"): "aws-lc's ChaCha20-Poly1305, which runs without SVE2, whose row says os = \"linux\"",
+    ("aarch64", "chacha20_poly1305_seal"): "aws-lc's ChaCha20-Poly1305, which runs without SVE2, whose row says os = \"linux\"",
+    ("aarch64", "sha512_block_data_order_nohw"): "SHA-512 without its instructions, which Apple's targets enable at compile time, so only its rows that say os = \"linux\" run it",
     ("aarch64", "vg_sha256_compress_sha2"): "PBKDF2-HMAC-SHA256's block function, which no row covers",
     ("x86_64", "aes_gcm_dec_update_vaes_avx2"): "AES-GCM with VAES, which no row covers",
     ("x86_64", "aes_gcm_enc_update_vaes_avx2"): "AES-GCM with VAES, which no row covers",

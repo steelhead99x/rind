@@ -1,5 +1,7 @@
-import Rind.Armv7.Sha
-import Rind.Armv7.DigestDispatch
+module
+public import Rind.Armv7.Sha
+public import Rind.Armv7.DigestDispatch
+@[expose] public section
 open Aeneas Aeneas.Std Result rind.spec
 
 namespace rind.armv7

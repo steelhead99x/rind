@@ -4,7 +4,7 @@
 
 Each axiom that restates one of rind's own Lean assembly proofs is generated from that theorem's statement in the same Lean environment, and the hand-written statement is proven from it under the same name. `admin/prove` fails when a generated axiom differs from what its theorem states. That covers:
 
-- rind's own Lean proofs of its assembly: `Aarch64/Sha256Hw`, and `X86_64/RsaMont`'s `bn_mul4x_mont`, `bn_mulx4x_mont`, `bn_sqrx8x_mont`, and `bn_sqr8x_mont`.
+- rind's own Lean proofs of its assembly: `Aarch64/Sha256Hw`, `Aarch64/ChaCha20Poly1305`'s `seal_aws_lc_spec` and `open_aws_lc_spec`, and `X86_64/RsaMont`'s `bn_mul4x_mont`, `bn_mulx4x_mont`, `bn_sqrx8x_mont`, and `bn_sqr8x_mont`.
 
 (BAIF's twelve `Armv7/Dalek` axioms were moved on 2026-12-04 to [baif-dalek-proofs](/quest/m5/verified-armv7/baif-dalek-proofs.md), which vendors and checks BAIF's proofs directly so Dalek has one owner; VG's axioms are owned by [vg-proofs/bridge-from-checked](/quest/m4/verified/vg-proofs/bridge-from-checked.md).)
 

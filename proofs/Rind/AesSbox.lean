@@ -1,4 +1,6 @@
-import Rind.Vale
+module
+public import Rind.Vale
+@[expose] public section
 
 /-!
 # FIPS 197's S-box, as its table

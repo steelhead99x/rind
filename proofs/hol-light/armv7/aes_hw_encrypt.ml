@@ -114,3 +114,36 @@ let AES_HW_ENCRYPT_SUBROUTINE_CORRECT = prove
   REWRITE_TAC[fst AES_HW_ENCRYPT_EXEC] THEN
   AARCH32_ADD_RETURN_NOSTACK_TAC AES_HW_ENCRYPT_EXEC
     (REWRITE_RULE[fst AES_HW_ENCRYPT_EXEC] AES_HW_ENCRYPT_CORRECT));;
+
+(* The trace, the loads of the block and the n + 1 round keys, the store,
+   and the branches, is a function of the addresses, the rounds field n
+   the loop counts down, pc, and the return address, and every access
+   lands inside the block, the schedule, or out. *)
+let AES_HW_ENCRYPT_SAFE = REWRITE_RULE[RIGHT_IMP_EXISTS_THM; SKOLEM_THM] (prove
+ (`!n inp out key pc returnaddress.
+     (n = 10 \/ n = 12 \/ n = 14) /\
+     aarch32_nowrap inp 16 /\ aarch32_nowrap out 16 /\ aarch32_nowrap key 244 /\
+     nonoverlapping (word pc,0x50) (out,16) /\
+     aarch32_bx_target returnaddress
+     ==> ?delta. !e. ensures aarch32
+          (\s. aligned_bytes_loaded s (word pc) aes_hw_encrypt_mc /\
+               read PC s = word pc /\
+               read LR s = returnaddress /\
+               C_ARGUMENTS [inp; out; key] s /\
+               read (memory :> bytes32 (word_add key (word 240))) s = word n /\
+               read events s = e)
+          (\s. read PC s = returnaddress /\
+               read events s = APPEND delta e /\
+               memaccess_inbounds delta [inp,16; key,244] [out,16])
+          (\s s'. T)`,
+  REWRITE_TAC[C_ARGUMENTS; fst AES_HW_ENCRYPT_EXEC; NONOVERLAPPING_CLAUSES] THEN
+  REPEAT GEN_TAC THEN
+  DISCH_THEN(CONJUNCTS_THEN2 (REPEAT_TCL DISJ_CASES_THEN SUBST1_TAC)
+                             STRIP_ASSUME_TAC)
+  THENL map (fun n ->
+    SAFE_META_EXISTS_TAC allowed_vars_e THEN GEN_TAC THEN
+    ENSURES_INIT_TAC "s0" THEN
+    AARCH32_TRACE_STEPS_TAC AES_HW_ENCRYPT_EXEC (1--(12 + 8 * ((n - 2) / 2))) THEN
+    ENSURES_FINAL_STATE_TAC THEN ASM_REWRITE_TAC[] THEN
+    CONJ_TAC THENL [EXISTS_E2_TAC allowed_vars_e; DISCHARGE_MEMACCESS_INBOUNDS_TAC])
+  [10; 12; 14]));;

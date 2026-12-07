@@ -1,5 +1,7 @@
-import Rind.X86_64.Sqr8xSpec
-import Rind.X86_64.Sqrx8xRed
+module
+public import Rind.X86_64.Sqr8xSpec
+public import Rind.X86_64.Sqrx8xRed
+@[expose] public section
 
 /-! # bn_sqr8x_internal's reduction blocks, run
 

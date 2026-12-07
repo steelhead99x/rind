@@ -1,7 +1,9 @@
-import Rind.X86_64.ValeAesGcm
-import Rind.X86_64.PartialBlock
-import Rind.ValeBytes
-import Rind.Bytes
+module
+public import Rind.X86_64.ValeAesGcm
+public import Rind.X86_64.PartialBlock
+public import Rind.ValeBytes
+public import Rind.Bytes
+@[expose] public section
 open Aeneas Aeneas.Std Result rind.vale
 
 namespace rind.x86_64

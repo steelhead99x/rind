@@ -1,6 +1,8 @@
-import Rind.Ed25519
-import Rind.Pratt
-import Rind.SpecTest.Nist
+module
+public import Rind.Ed25519
+public import Rind.Pratt
+public import Rind.SpecTest.Nist
+@[expose] public section
 
 /-!
 # Stand-ins for the opaque constants

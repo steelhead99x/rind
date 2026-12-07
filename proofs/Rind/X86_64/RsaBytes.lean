@@ -1,6 +1,9 @@
-import Rind.X86_64.RsaPublic
-import Rind.X86_64.Blockwise
-import Rind.Bytes
+module
+public import Rind.X86_64.RsaPublic
+public import Rind.X86_64.Blockwise
+public import Rind.Bytes
+import all Aeneas.Std.Scalar.SaturatingOps -- Unfold the subtraction in usize_saturating_sub_val.
+@[expose] public section
 open Aeneas Aeneas.Std Result rind.spec rind.spec.rsa
 
 /-!

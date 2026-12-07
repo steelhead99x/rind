@@ -1,4 +1,6 @@
-import Rind.X86_64.AesGcmApi
+module
+public import Rind.X86_64.AesGcmApi
+@[expose] public section
 open Aeneas Aeneas.Std Result rind.vale rind.simd
 
 /-!

@@ -1,6 +1,8 @@
-import Rind.Aarch64.Funs
-import Rind.GhashSpec
-import Rind.RowSelect
+module
+public import Rind.Aarch64.Funs
+public import Rind.GhashSpec
+public import Rind.RowSelect
+@[expose] public section
 open Aeneas Aeneas.Std Result rind.vale rind.simd Polynomial
 open core.core_arch.arm_shared.neon.generated core.core_arch.aarch64.neon.generated
 

@@ -1,6 +1,6 @@
 name: rind_cryptography
 description: >-
-  The cryptography package's Cryptography on rind, a pure-Rust library, for
+  The cryptography package's Cryptography on rind, a formally verified library, for
   what rind covers: one line moves an app's existing code onto rind.
 version: 0.1.2
 repository: https://github.com/kixel-ai/rind/tree/main/rind-dart/cryptography

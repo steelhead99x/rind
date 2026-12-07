@@ -1,5 +1,7 @@
-import RindIsa.X86_64.Sqrx8xMont
-import Rind.X86_64.Mulx4xHead
+module
+public import RindIsa.X86_64.Sqrx8xMont
+public import Rind.X86_64.Mulx4xHead
+@[expose] public section
 
 /-! # bn_sqrx8x_mont's prologue and stack walk
 

@@ -19,12 +19,21 @@ It also fails unless each static such a function reaches is VG's, in size,
 bytes, and relocations, so a relocation's target name stands for the contents
 VG's proofs read.
 
+With `--vex-progs`, `vg-print x86_64-vex`'s text of the code rind runs with
+AVX-IFMA (`proofs/verified-garbage/AvxIfma/Progs.lean`), it also checks each
+function of rind's `avx_ifma` module against that text, assembled by
+`llvm-mc`, byte for byte, as `--rind` does each routine of VG's, and that
+each function the text prints that is VG's text is a routine of VG's rind
+vendors; the instructions of rind's functions join the cosimulation's, each
+VEX `vpmadd52luq` and `vpmadd52huq` marked `{vex}`.
+
 It writes `<out>/groups.tsv`, the instructions of VG's code for `vg-cosim`,
 one line per distinct instruction of the model: its kind (`insn`, `branch`,
 `call`), its text (the lines of an instruction the printer prints as more
 than one, joined by `; `), and its machine code in hex.
 
-Usage: admin/vg-bytes <vg-checkout> <x86_64|aarch64> <out-dir> [--rind <rind-object>...]
+Usage: admin/vg-bytes <vg-checkout> <x86_64|aarch64> <out-dir> [--progs <file>] [--vex-progs <file>]
+       [--rind <rind-object>...]
 """
 
 import argparse
@@ -38,9 +47,9 @@ TRIPLE = {"x86_64": "x86_64-unknown-linux-gnu", "aarch64": "aarch64-unknown-linu
 LABEL = re.compile(r"^(vg_[a-z0-9_]+):$")
 # A static or function the text names, as the naked function's `sym`
 # operand: `{VG_AES_SBOX}`, `{vg_keccak_f1600}`. Not EVEX's `{1to8}`,
-# `{k1}` or `{z}`.
+# `{k1}` or `{z}`, nor `{vex}`, which asks the assembler for VEX.
 SYM = re.compile(r"\{([A-Za-z_][A-Za-z0-9_]*)\}")
-DECORATIONS = {"z", "k1"}
+DECORATIONS = {"z", "k1", "vex"}
 # An aarch64 NOP, `HINT #0`, little-endian (DDI 0487 C6.2, "NOP").
 NOP = "1f2003d5"
 # rind's statics that stand for a table of VG's, by path: admin/import-vg's
@@ -655,6 +664,100 @@ def groups(arch, lines, insns):
     return out
 
 
+def read_printed(path):
+    """The functions `vg-print` printed to `path`, by name: each its lines."""
+    funcs = {}
+    cur = None
+    for raw in path.read_text().splitlines():
+        if raw.startswith("function "):
+            cur = raw[len("function "):]
+            if cur in funcs:
+                fail(f"{path} prints {cur} twice")
+            funcs[cur] = []
+        elif raw.startswith("\t") and cur is not None:
+            funcs[cur].append(raw[1:].strip())
+        else:
+            fail(f"{path}: {raw!r} is not a line of a function")
+    if not funcs:
+        fail(f"{path} prints no function")
+    return funcs
+
+
+def as_printed(want, got):
+    """VG's text of a function, `want`, as `vg-print` prints it: the assembly
+    file ends each function with its printer's `funcAlign`, which
+    `Printer.function` does not print."""
+    if want[-1:] == [".p2align 6"] and got[-1:] != [".p2align 6"]:
+        return want[:-1]
+    return want
+
+
+AVX = "avx__"
+
+
+def check_vex(a, text, rind_names, rind_statics, vg_statics, bound, checked):
+    """Checks each function of rind's `avx_ifma` module against `vg-print
+    x86_64-vex`'s text of it, assembled, byte for byte, relocation for
+    relocation, and each branch to the same instruction: each function of the
+    text that is not VG's text of it is one of rind's, under VG's name, and
+    each of rind's is one. A function it prints that is VG's text must be a
+    routine of VG's rind vendors, which the `--rind` check compares. Within
+    the comparison rind's functions are `avx__<name>`, so a call to one is
+    not a call to VG's routine of that name, and a function of VG's text that
+    calls one of rind's is rind's too. Returns each of rind's
+    functions' lines and instructions, padding dropped."""
+    vex = read_printed(a.vex_progs)
+    ours = {}
+    for name, lines in vex.items():
+        if name not in text:
+            fail(f"vg-print x86_64-vex's {name} is not a routine of VG's text")
+        if lines != as_printed(text[name], lines):
+            ours[name] = lines
+    # And each that calls one of rind's, as `vg_ed25519_verify_avx2_ifma`,
+    # VG's text calling rind's `vg_ed25519_verify_equation_ifma`.
+    grew = True
+    while grew:
+        grew = False
+        for name, lines in vex.items():
+            if name not in ours and any(m.group(1) in ours for t in lines for m in SYM.finditer(t)):
+                ours[name] = lines
+                grew = True
+    for name in vex:
+        if name not in ours and name not in rind_names:
+            fail(f"vg-print x86_64-vex's {name} is VG's text, but rind's build has no such routine")
+    if not ours:
+        fail(f"{a.vex_progs} prints only VG's text")
+
+    def rename(t):
+        return SYM.sub(lambda m: "{" + AVX + m.group(1) + "}" if m.group(1) in ours else m.group(0), t)
+
+    renamed = {AVX + n: [rename(t) for t in ls] for n, ls in ours.items()}
+    out = a.out / "vex"
+    out.mkdir(exist_ok=True)
+    assembled = disassemble(a.arch, assemble_text(a.arch, renamed, out), lambda path, name: name in renamed)
+    mine = {}
+    for obj in a.rind:
+        for name, insns in disassemble(a.arch, obj, lambda path, name: "::avx_ifma::" in path,
+                                       qualify=True).items():
+            if AVX + name in mine:
+                fail(f"rind's build has two functions {name} in avx_ifma")
+            for i in insns:
+                i.relocs = [(off, ty, AVX + tgt.split("::")[-1] if "::avx_ifma::" in tgt else tgt, add)
+                            for off, ty, tgt, add in i.relocs]
+            mine[AVX + name] = insns
+    if set(mine) != set(renamed):
+        fail(f"rind's avx_ifma functions are {sorted(n[len(AVX):] for n in mine)}, but vg-print "
+             f"x86_64-vex prints {sorted(ours)} other than as VG's or calling those")
+    result = {}
+    for name, lines in renamed.items():
+        result[name] = compare(a.arch, name, lines, mine[name], assembled[name], "rind's build", exact=True)
+        bind_statics(name, mine[name], rind_statics, None, vg_statics, bound,
+                     {**text, **renamed}, checked | set(renamed))
+    print(f"admin/vg-bytes: {a.arch}: {len(mine)} functions of rind's avx_ifma are the text "
+          f"vg-print x86_64-vex prints of them, which call {len(vex) - len(ours)} of VG's routines")
+    return result
+
+
 def check_progs(a, text):
     """The functions `vg-print` printed, by name: the text of each `Prog` rind's
     leakage axioms are about, and of each function it calls. Fails unless each
@@ -664,29 +767,12 @@ def check_progs(a, text):
     them, which it is not in general (it prints `frame` and `block` alike, and
     loses how a block is grouped), so that link is VG's printer's: it is in the
     trusted base, not checked here."""
-    funcs = {}
-    cur = None
-    for raw in a.progs.read_text().splitlines():
-        if raw.startswith("function "):
-            cur = raw[len("function "):]
-            if cur in funcs:
-                fail(f"{a.progs} prints {cur} twice")
-            funcs[cur] = []
-        elif raw.startswith("\t") and cur is not None:
-            funcs[cur].append(raw[1:].strip())
-        else:
-            fail(f"{a.progs}: {raw!r} is not a line of a function")
-    if not funcs:
-        fail(f"{a.progs} prints no function")
+    funcs = read_printed(a.progs)
     for name, lines in funcs.items():
         if name not in text:
             fail(f"vg-print's {name} is not a routine of VG's text")
-        # The assembly file ends each function with its printer's `funcAlign`,
-        # which `Printer.function` does not print.
-        want = text[name]
+        want = as_printed(text[name], lines)
         got = lines
-        if want[-1:] == [".p2align 6"] and got[-1:] != [".p2align 6"]:
-            want = want[:-1]
         if got != want:
             for i, (g, w) in enumerate(zip(got, want)):
                 if g != w:
@@ -706,6 +792,8 @@ def main():
                    help="the objects of rind's release build, whose vendored routines to check")
     p.add_argument("--progs", type=Path,
                    help="`vg-print`'s output: the text of each `Prog` rind's leakage axioms are about")
+    p.add_argument("--vex-progs", type=Path,
+                   help="`vg-print x86_64-vex`'s output: the text of the code rind runs with AVX-IFMA")
     a = p.parse_args()
     a.vg, a.out = a.vg.resolve(), a.out.resolve()
     self_test()
@@ -728,19 +816,23 @@ def main():
 
     seen = {}
     counts = collections.Counter()
-    for name, lines in text.items():
-        if name not in compiled:
-            fail(f"{name} is in VG's text but not its compiled code")
-        lines, insns = compare(a.arch, name, lines, compiled[name], assembled[name], "VG's compiled code")
+
+    # Adds a routine's cosimulation groups, each distinct one once.
+    def add_groups(lines, insns):
         for kind, ls, code in groups(a.arch, lines, insns):
             counts[kind] += 1
-            if kind in ("branch",):
+            if kind == "branch":
                 key = (kind, ls[0].split()[0] + (" " + ls[0].split()[1] if a.arch == "aarch64" else ""))
             elif kind == "call":
                 key = (kind, "call")
             else:
                 key = (kind, "; ".join(ls), code)
             seen.setdefault(key, (kind, ls, code))
+
+    for name, lines in text.items():
+        if name not in compiled:
+            fail(f"{name} is in VG's text but not its compiled code")
+        add_groups(*compare(a.arch, name, lines, compiled[name], assembled[name], "VG's compiled code"))
         if a.arch == "aarch64":
             # A `.p2align k` in a routine is the model's `align k`, which it
             # runs as a NOP, and the assembler pads with NOPs (`HINT #0`,
@@ -778,8 +870,8 @@ def main():
     # is VG's by its name, wherever rind puts it; any function of a `vg`
     # module must be one, so a routine an older pin had fails here. The
     # functions of `avx_ifma` keep VG's names but are VEX re-encodings of
-    # VG's EVEX code, which `admin/avx-ifma/generate` makes, so they are not
-    # compared byte for byte.
+    # VG's EVEX code, which `admin/avx-ifma/generate` makes, so this skips
+    # them: `check_vex` compares them with the text of their own `Prog`s.
     def vendored_here(path, name):
         return "::avx_ifma::" not in path and (name in text or "::vg::" in path)
 
@@ -803,6 +895,12 @@ def main():
                          vg_routines, SHARED[a.arch], shared_statics)
             rind_checked += 1
             rind_names.add(name)
+    if a.vex_progs:
+        if not a.rind:
+            fail("--vex-progs needs --rind")
+        for lines, insns in check_vex(a, text, rind_names, rind_statics, vg_statics, bound,
+                                      checked).values():
+            add_groups(lines, insns)
     for name in printed:
         if a.rind and name not in rind_names:
             fail(f"{name} is the text of a `Prog` rind states an axiom about, but rind's build has no such routine")

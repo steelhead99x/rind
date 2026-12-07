@@ -1,4 +1,6 @@
-import RindIsa.Proven
+module
+public import RindIsa.Proven
+@[expose] public section
 
 /-!
 # `rind-asm`
