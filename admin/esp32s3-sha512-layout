@@ -472,6 +472,22 @@ check_swap 'xtensa-esp32-espidf' "$work/obj/esp32.o" none
 check_swap 'xtensa-esp32s3-none-elf with esp32s3-sha512-unrolled' "$work/obj/none.o"
 check_swap 'QEMU probe' "$work/obj/probe.o"
 
+# generic::sum64 keeps SHA-512's 64-bit adds off LLVM's `add; add; bltu`
+# carry sequence. Fail on any register-register bltu/bgeu in a block
+# compressor, so a toolchain that fuses the lanes back, or a plain
+# wrapping_add in a round, cannot bring a branch on secret words back.
+# sha512_entry's loop over public block counts is not a compressor.
+check_carry() {
+  "$objdump" -d --no-show-raw-insn "$2" | awk '
+    /^[0-9a-f]+ <.*>:$/ { fn = $2; next }
+    fn ~ /sha512_compress_block/ && $2 ~ /^(bltu|bgeu)$/ && $3 ~ /^a[0-9]+,$/ && $4 ~ /^a[0-9]+,/ { print; n++ }
+    END { exit n > 0 }' >&2 || fail "$1: register-register bltu/bgeu in the compressor (a carry branch)"
+  printf '%s: no register-register bltu/bgeu in the compressor\n' "$1"
+}
+for name in s3 s z rolled rolled-s rolled-z rolled-none esp32 none probe; do
+  check_carry "$name.o" "$work/obj/$name.o"
+done
+
 # Link the compressor so the literal-pool order and the call from
 # sha512_entry can be checked. ESP-IDF Xtensa SHA-256 is sha256_iram;
 # admin/esp32s3-sha256-layout checks that body. This probe does not

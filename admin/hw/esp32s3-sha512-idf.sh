@@ -151,7 +151,11 @@ if [[ -n $port ]]; then
             hw_say "flashing $image (capture $captures)"
             espflash flash --chip esp32s3 --port "$port" "$HW_RUN/images/$image.elf" >"$cap.flash" 2>&1 ||
                 { hw_say "flashing $image failed ($cap.flash)"; failed=1; continue; }
-            stty -F "$port" 115200 raw -echo -hupcl
+            # A native USB-Serial-JTAG console leaves USB on the reset after
+            # flashing; wait for it to come back before opening it.
+            for _ in $(seq 50); do [[ -c $port ]] && break; sleep 0.2; done
+            stty -F "$port" 115200 raw -echo -hupcl ||
+                { hw_say "opening $port after flashing $image failed"; failed=1; continue; }
             timeout "$capture" cat "$port" >"$cap" || true
         done
     done
