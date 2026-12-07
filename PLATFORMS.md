@@ -258,11 +258,14 @@ them. Builds for `x86_64` macOS are untested.
   digest API from a task that can block on the SDK lock, outside critical
   sections and interrupt handlers.
   Active digests save their state between calls so they can share the
-  engine with mbedTLS. Keyed operations and the FIPS module keep their
-  software paths. Hashing that goes through the public digest API uses the
-  peripheral with the same task-only restriction: that includes P-521
+  engine with mbedTLS. rind's HMAC and HKDF and the FIPS module keep their
+  software paths. Every SHA-512 hash through `rind::digest`, or through an
+  adapter built on it, uses the peripheral with the same task-only
+  restriction: that includes OPAQUE's Ristretto255 transcript, P-521
   signing in `rind-aws-lc-rs` and multipart P-521 signing in
-  `rind-signature`. The peripheral's timing does not depend on its input, so
+  `rind-signature`, ECDSA in `rind-openssl`, the hashes of `rind-rustls`,
+  `rind-ring`, `rind-dimpl`, and `rind-python`, and `rind-digest`'s
+  `Sha512`, so also RustCrypto's `Hmac<Sha512>` built on it. The peripheral's timing does not depend on its input, so
   the hardware path has no constant-time check beyond the Rust that feeds it,
   whose branches depend only on addresses and lengths.
   RSA and the NIST curves run on 64-bit limbs on 64-bit targets and on

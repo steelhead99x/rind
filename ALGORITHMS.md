@@ -167,7 +167,7 @@ with portable Rust in place of the assembly armv7 runs regardless.
 | MD5 | rind |  |  |  |
 | SHA-1 | rind | aws-lc |  | rind |
 | SHA-256 | aws-lc ⚡ | aws-lc | aws-lc ✓ | aws-lc ✓, except ESP-IDF Xtensa, where rind's 16-round body ✓ runs from IRAM |
-| SHA-384, SHA-512, SHA-512/256 | verified-garbage ✓ | aws-lc ✓ | aws-lc ✓ | aws-lc ✓, except rind's rolled loop ✓ on 32-bit microcontrollers, and its unrolled body, not proven, on ESP32-S3 with `esp32s3-sha512-unrolled`, in IRAM on ESP-IDF |
+| SHA-384, SHA-512, SHA-512/256 | verified-garbage ✓ | aws-lc ✓ | aws-lc ✓ | aws-lc ✓, except rind's rolled loop ✓ on 32-bit microcontrollers, and its unrolled body, not proven, on ESP32-S3 with `esp32s3-sha512-unrolled`, in IRAM on ESP-IDF; ESP-IDF's SHA peripheral driver, not proven, for public SHA-512 on ESP32-S3 with `esp32s3-sha512-hardware` |
 | SHA3-256, SHA3-384, SHA3-512 | s2n-bignum ✓ + Graviola |  | OpenSSL ⚡ + Graviola | rind + Graviola |
 | HMAC | Graviola ⚡ |  |  |  |
 | HKDF | rind ⚡ |  |  |  |

@@ -10,8 +10,6 @@ use super::hash::{
 #[cfg(not(rind_esp32s3_sha512_hardware))]
 use super::hash::{Sha512, Sha512Context as Sha512DigestContext};
 use crate::low::{Entry, ct, ct_equal};
-#[cfg(rind_esp32s3_sha512_hardware)]
-use crate::mid::sha2::esp32s3::Context as Sha512DigestContext;
 use crate::mid::{md5, sha1, sha2, sha3};
 
 /// A hash function, chosen by one of this module's constants.
@@ -327,19 +325,28 @@ variant!(
     Sha512DigestContext(sha2::Sha512Context::new())
 );
 
+/// SHA-512's context on the ESP32-S3's SHA peripheral.
 #[cfg(rind_esp32s3_sha512_hardware)]
-variant!(Sha512DigestContext, Sha512, Sha512DigestContext::new());
+#[derive(Clone, Copy)]
+struct Sha512DigestContext(sha2::esp32s3::Context);
 
 #[cfg(rind_esp32s3_sha512_hardware)]
 impl HashContext for Sha512DigestContext {
-    fn update(&mut self, data: &[u8]) {
-        Self::update(self, data);
+    fn update(&mut self, bytes: &[u8]) {
+        self.0.update(bytes)
     }
 
     fn finish(&self) -> Digest {
-        Digest::new(&SHA512, &Self::finish(self))
+        Digest::new(&SHA512, &self.0.finish())
     }
 }
+
+#[cfg(rind_esp32s3_sha512_hardware)]
+variant!(
+    Sha512DigestContext,
+    Sha512,
+    Sha512DigestContext(sha2::esp32s3::Context::new())
+);
 variant!(
     Sha512_256Context,
     Sha512_256,
