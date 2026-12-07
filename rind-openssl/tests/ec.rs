@@ -629,6 +629,130 @@ fn names_the_default_provider_refuses_are_refused() {
     }
 }
 
+impl Context {
+    /// Imports domain parameters naming `group`, inline or through a pointer,
+    /// and a `point-format` if given, into the provider `propq` picks, as
+    /// OpenSSL moves a key between them.
+    fn import_group(
+        &self,
+        propq: &CStr,
+        group: &str,
+        pointer: bool,
+        point_format: Option<&str>,
+    ) -> Result<Key, String> {
+        let mut group = CString::new(group).unwrap().into_bytes_with_nul();
+        let mut group_ptr: *mut c_char = group.as_mut_ptr().cast();
+        let mut format = point_format.map(|f| CString::new(f).unwrap().into_bytes_with_nul());
+        unsafe {
+            let mut params = vec![if pointer {
+                OSSL_PARAM_construct_utf8_ptr(c"group".as_ptr(), &mut group_ptr, 0)
+            } else {
+                OSSL_PARAM_construct_utf8_string(c"group".as_ptr(), group_ptr, 0)
+            }];
+            if let Some(format) = format.as_mut() {
+                params.push(OSSL_PARAM_construct_utf8_string(
+                    c"point-format".as_ptr(),
+                    format.as_mut_ptr().cast(),
+                    0,
+                ));
+            }
+            params.push(OSSL_PARAM_construct_end());
+            let pctx = non_null(EVP_PKEY_CTX_new_from_name(
+                self.0,
+                c"EC".as_ptr(),
+                propq.as_ptr(),
+            ));
+            check(EVP_PKEY_fromdata_init(pctx));
+            let mut key = null_mut();
+            let ok =
+                EVP_PKEY_fromdata(pctx, &mut key, EVP_PKEY_KEY_PARAMETERS, params.as_mut_ptr());
+            EVP_PKEY_CTX_free(pctx);
+            match ok {
+                1 => Ok(Key(key)),
+                _ => Err(errors()),
+            }
+        }
+    }
+}
+
+/// A group name OpenSSL does not resolve, inline or through a pointer, fails
+/// the import as it does in the default provider, whatever else the import
+/// sets, instead of returning a key whose every use fails. A name it resolves but rind cannot back still
+/// imports under both, and rind's key fails its uses with rind's error.
+#[test]
+fn an_unknown_group_fails_the_import_as_in_the_default_provider() {
+    let ctx = Context::ec();
+    let long = "P".repeat(1 << 20);
+    for group in [
+        "foo",
+        "p-256",
+        "secp256r1",
+        "NIST P-256",
+        "",
+        "P-256 ",
+        long.as_str(),
+    ] {
+        for (pointer, format) in [false, true]
+            .into_iter()
+            .flat_map(|p| [None, Some("uncompressed"), Some("hybrid")].map(|f| (p, f)))
+        {
+            assert!(
+                ctx.import_group(DEFAULT, group, pointer, format).is_err(),
+                "default: {group:?} {pointer} {format:?}"
+            );
+            let error = ctx.import_group(RIND, group, pointer, format).unwrap_err();
+            assert!(
+                error.contains("names no curve"),
+                "{group:?} {pointer} {format:?}: {error}"
+            );
+        }
+    }
+    // A name OpenSSL resolves, on a curve rind does not back.
+    // Not a binary curve: a distribution's OpenSSL may be built without those.
+    for group in ["secp256k1", "brainpoolP256r1", "SECP256K1", "P-224"] {
+        for pointer in [false, true] {
+            assert!(
+                ctx.import_group(DEFAULT, group, pointer, None).is_ok(),
+                "default: {group} {pointer}"
+            );
+            let key = ctx.import_group(RIND, group, pointer, None).unwrap();
+            assert_eq!(key.provider(), "rind", "{group}");
+            let error = ctx
+                .sign(&key, c"SHA256".as_ptr(), b"m", null())
+                .unwrap_err();
+            assert!(error.contains("unsupported by rind"), "{group}: {error}");
+        }
+    }
+    // A name rind backs imports through a pointer as inline.
+    let key = ctx.import_group(RIND, "P-256", true, None).unwrap();
+    assert_eq!(key.provider(), "rind");
+}
+
+/// Key generation takes its group only as an inline string, as OpenSSL's
+/// `ec_gen_set_params` does: a pointer is refused under both providers.
+#[test]
+fn generation_refuses_a_pointer_form_group() {
+    let ctx = Context::ec();
+    for propq in [DEFAULT, RIND] {
+        unsafe {
+            let pctx = non_null(EVP_PKEY_CTX_new_from_name(
+                ctx.0,
+                c"EC".as_ptr(),
+                propq.as_ptr(),
+            ));
+            check(EVP_PKEY_keygen_init(pctx));
+            let mut name = c"P-256".as_ptr().cast_mut();
+            let params = [
+                OSSL_PARAM_construct_utf8_ptr(c"group".as_ptr(), &mut name, 0),
+                OSSL_PARAM_construct_end(),
+            ];
+            let ok = EVP_PKEY_CTX_set_params(pctx, params.as_ptr());
+            EVP_PKEY_CTX_free(pctx);
+            assert_ne!(ok, 1, "{propq:?}");
+        }
+    }
+}
+
 #[test]
 fn ecdh_agrees_with_the_default_provider() {
     let ctx = Context::ec();
