@@ -1,5 +1,7 @@
-import Rind.SpecTest.Upstream
-import Mathlib.FieldTheory.Finite.Basic
+module
+public import Rind.SpecTest.Upstream
+public import Mathlib.FieldTheory.Finite.Basic
+@[expose] public section
 
 /-!
 # Ed25519's decoding, computed

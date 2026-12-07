@@ -1,4 +1,6 @@
-import Rind.MlDsaNtt
+module
+public import Rind.MlDsaNtt
+@[expose] public section
 
 /-!
 # s2n-bignum's ML-DSA specs

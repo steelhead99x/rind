@@ -6,8 +6,8 @@ repository = "https://github.com/kixel-ai/rind"
 homepage = "https://rind.kixel.ai"
 license = "(Apache-2.0 OR ISC OR MIT-0) AND (Apache-2.0 OR ISC OR MIT) AND Apache-2.0 AND ISC AND BSD-3-Clause AND MIT"
 readme = "README.md"
-description = "Fast pure-Rust cryptography, partly formally verified"
-keywords = ["crypto", "tls", "quic", "post-quantum", "pure-rust"]
+description = "Fast, formally verified cryptography"
+keywords = ["crypto", "tls", "quic", "post-quantum", "verified"]
 categories = ["network-programming", "cryptography"]
 rust-version.workspace = true
 
@@ -161,7 +161,10 @@ libcrux-curve25519 = "0.0.10"
 libcrux-ed25519 = "0.0.11"
 libcrux-p256 = { version = "0.0.10", features = ["expose-hacl"] }
 # HPKE, which aws-lc-rs does not expose either; `hazmat` reads its private keys.
-hpke-rs = { version = "0.8", default-features = false, features = ["hazmat", "rustcrypto", "std"] }
+# Its libcrux backend runs draft-ietf-hpke-pq's KEMs; `hpke-rs-crypto` names
+# the backend trait.
+hpke-rs = { version = "0.8", default-features = false, features = ["draft-ietf-hpke-pq", "hazmat", "libcrux", "rustcrypto", "std"] }
+hpke-rs-crypto = "0.8"
 # X-Wing, which aws-lc-rs lacks: libcrux's, whose crate follows draft 06, and
 # RustCrypto's. Neither draws the randomness a test fixes, so the tests call
 # their deterministic forms; `x-wing`'s is a public function that its

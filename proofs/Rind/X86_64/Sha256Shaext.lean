@@ -1,7 +1,9 @@
-import Rind.X86_64.Funs
-import Rind.X86_64.Blockwise
-import Rind.S2nSha256
-import Mathlib.Tactic.IntervalCases
+module
+public import Rind.X86_64.Funs
+public import Rind.X86_64.Blockwise
+public import Rind.S2nSha256
+public import Mathlib.Tactic.IntervalCases
+@[expose] public section
 open Aeneas Aeneas.Std Result rind.spec
 
 /-!

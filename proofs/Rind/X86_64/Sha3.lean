@@ -1,8 +1,10 @@
-import Rind.X86_64.KeccakDispatch
-import Rind.X86_64.Blockwise
-import Rind.X86_64.Sha512
-import Rind.Sha3
-import Rind.Bytes
+module
+public import Rind.X86_64.KeccakDispatch
+public import Rind.X86_64.Blockwise
+public import Rind.X86_64.Sha512
+public import Rind.Sha3
+public import Rind.Bytes
+@[expose] public section
 open Aeneas Aeneas.Std Result rind.spec
 
 /-!

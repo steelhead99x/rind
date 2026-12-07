@@ -1,5 +1,7 @@
-import VerifiedGarbage.Impl.ChaCha20Poly1305.AArch64.SealGather
-import VerifiedGarbage.TCB.AArch64.Target
+module
+public import VerifiedGarbage.Impl.ChaCha20Poly1305.AArch64.SealGather
+public import VerifiedGarbage.TCB.AArch64.Target
+@[expose] public section
 
 /-!
 # The code of VG's routines that rind states leakage axioms about

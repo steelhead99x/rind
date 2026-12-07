@@ -1,4 +1,6 @@
-import Rind.X86_64.MlDsaKeyPair
+module
+public import Rind.X86_64.MlDsaKeyPair
+@[expose] public section
 
 /-!
 # ML-DSA's expanded private key loading on x86_64

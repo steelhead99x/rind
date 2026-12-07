@@ -13,13 +13,12 @@
 # default provider's, so their stanzas run.
 #
 # The ML-KEM and ML-DSA data runs less each stanza that asks for what rind
-# refuses, which are counted: ML-KEM encapsulation from given randomness
-# (`Entropy`, OpenSSL's `ikme`); ML-DSA signing that is deterministic, from
-# given randomness, or from an external mu, or over a raw message encoding;
-# and a private key that fails to load, which rind loads as refused and fails
-# at each use instead, so that OpenSSL never runs it on the default provider. An ML-DSA key generated from its seed
-# keeps the stanza's check of its public key, not of its expanded private
-# key, which rind does not keep.
+# refuses, which are counted: ML-DSA signing that is deterministic, from
+# given randomness, from an external mu, or over a raw message encoding,
+# and private keys that OpenSSL refuses to load. rind retains rejected keys
+# so every use fails in rind. The ML-KEM vectors with unreduced public keys
+# therefore expect the failure at encapsulation initialization. For ML-DSA
+# key generation from a seed, check the public key, the part rind exports.
 #
 # The EC data runs with `ec = 1`, less each stanza that asks for what rind
 # refuses, which are counted: a signature or verification over a digest the
@@ -71,7 +70,9 @@ skipped=0
 for file in "$OPENSSL_EVP_TEST"/share/evp_test/evppkey_ml_*.txt; do
     awk '
     BEGIN { RS = ""; ORS = "\n\n" }
-    /(^|\n)Entropy = / { next }
+    /(^|\n)# Public key not reduced(\n|$)/ {
+        sub(/Result = TEST_PARSE_PUBLIC_KEY_ERROR/, "Result = TEST_ENCAPSULATE_INIT_ERROR")
+    }
     /Ctrl = (mu:1|message-encoding:0)/ { next }
     /Sign-Message = / && /Ctrl = (deterministic:1|hextest-entropy:)/ { next }
     /KeyGen = ML-DSA/ { gsub(/\nCtrlOut = hexpriv:[0-9A-Fa-f]*/, "") }

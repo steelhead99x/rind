@@ -1,17 +1,19 @@
+module
 -- Vendored from SymCrypt (https://github.com/microsoft/SymCrypt), `SymCRust/lean/Spec/MLKEM/Spec.lean` at
 -- c2e575ace0ea4b6b7a4184c1f19b81d1d5b2b5be.
 -- Copyright (c) Microsoft Corporation. MIT License:
 -- https://github.com/microsoft/SymCrypt/blob/c2e575ace0ea4b6b7a4184c1f19b81d1d5b2b5be/LICENSE.txt
--- Changed: the import paths.
-import Mathlib.Data.ZMod.Defs
-import Mathlib.LinearAlgebra.Matrix.Defs
-import Mathlib.LinearAlgebra.Matrix.RowCol
-import Mathlib.Tactic.IntervalCases
-import Aeneas
-import Rind.SymCrypt.NatBit
-import Rind.SymCrypt.Round
-import Rind.SymCrypt.Xof
-import Rind.SymCrypt.Defs
+-- Changed: the import paths and module header.
+public import Mathlib.Data.ZMod.Defs
+public import Mathlib.LinearAlgebra.Matrix.Defs
+public import Mathlib.LinearAlgebra.Matrix.RowCol
+public import Mathlib.Tactic.IntervalCases
+public import Aeneas
+public import Rind.SymCrypt.NatBit
+public import Rind.SymCrypt.Round
+public import Rind.SymCrypt.Xof
+public import Rind.SymCrypt.Defs
+@[expose] public section
 
 /-!
 # ML-KEM (Module-Lattice-Based Key-Encapsulation Mechanism)

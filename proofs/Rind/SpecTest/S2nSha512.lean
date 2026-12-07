@@ -1,4 +1,6 @@
-import Rind.S2nSha512
+module
+public import Rind.S2nSha512
+@[expose] public section
 
 /-!
 # s2n-bignum's SHA-512, with its schedule computed once

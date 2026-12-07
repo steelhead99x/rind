@@ -13,7 +13,13 @@ The Lean programs name Poly1305's block step by its parts wherever each
 is one run of instructions (`segments`), so that a proof runs each part
 once: the add of a block, `PolyHashAd.addAt` from memory or `addTail` from
 registers, and the multiply-and-reduce, `PolyHashAd.mul` or `polyMulx`. The
-multiplies aws-lc spreads among ChaCha20's rounds stay unnamed.
+multiplies aws-lc spreads among ChaCha20's rounds stay unnamed. They name
+ChaCha20's rounds the same way, by the registers each takes: the column
+and diagonal rounds of one block, `colSse` and `diagSse`, or of two in a
+`ymm` register's lanes, `colAvx2` and `diagAvx2`. The rounds of the main
+loops and the AVX2 512-byte tails, which interleave four register groups
+(four blocks with SSE4.1, eight with AVX2) an instruction at a time, stay
+unnamed.
 
 `admin/regenerate` runs it after `admin/import-aws-lc`, and fails if any
 output differs from the committed one. Each tree restates aws-lc's jumps and
@@ -152,6 +158,16 @@ def lean_list(name, header):
     return [t.strip().rstrip(',') for t in body.split('\n')]
 
 
+def lean_params(name, header):
+    """The parameters and terms of the `List Instr` of registers `header`
+    defines as `name`."""
+    m = re.search(rf'^def {name} \(([a-z ]+) : XReg\) : List Instr :=\n  \[(.*?)\]\n', header, re.S | re.M)
+    return m.group(1).split(), [t.strip().rstrip(',') for t in m.group(2).split('\n')]
+
+
+# The Lean definitions the programs are written in, which the output copies
+# and the parts below are read from.
+HELPERS = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'helpers.lean')).read()
 # Poly1305's parts that are fixed lists, as the Lean programs name them:
 # the multiply-and-reduce in its two forms, `mul`, as `poly_hash_ad_internal`
 # and the SSE4.1 halves run it, and `mulx`, as the AVX2 halves mostly do; and
@@ -160,10 +176,42 @@ def lean_list(name, header):
 POLY_HASH_AD = open(os.path.join(ROOT, 'proofs/verified-garbage/RindIsa/X86_64/PolyHashAd.lean')).read()
 POLY_PARTS = [
     (lean_list('mul', POLY_HASH_AD), 'PolyHashAd.mul'),
-    (lean_list('polyMulx', open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'helpers.lean')).read()),
-     'polyMulx'),
+    (lean_list('polyMulx', HELPERS), 'polyMulx'),
     (lean_list('addTail', POLY_HASH_AD), 'PolyHashAd.addTail'),
 ]
+# ChaCha20's rounds, which take their registers as parameters: each is
+# named where its terms appear with registers in place of the parameters,
+# the same register for each use of one.
+ROUND_PARTS = [(n,) + lean_params(n, HELPERS) for n in ('colSse', 'diagSse', 'colAvx2', 'diagAvx2')]
+
+
+def round_part(terms, i, params, part):
+    """The registers that make `part`, a list of terms over `params`, of the
+    terms from `terms[i]`, if any do."""
+    if len(terms) - i < len(part):
+        return None
+    env = {}
+    for want, got in zip(part, terms[i:i + len(part)]):
+        pat, seen = '', set()
+        for tok in re.split(r'(\b[a-z]\b)', want):
+            if tok in params and tok in env:
+                pat += re.escape('.' + env[tok])
+            elif tok in params and tok in seen:
+                pat += f'\\.(?P={tok})'
+            elif tok in params:
+                pat += rf'\.(?P<{tok}>xmm\d+)'
+                seen.add(tok)
+            else:
+                pat += re.escape(tok)
+        m = re.fullmatch(pat, got)
+        if not m:
+            return None
+        env.update(m.groupdict())
+    rs = [env[p] for p in params]
+    # The proofs run each part for distinct registers only.
+    return rs if len(set(rs)) == len(rs) else None
+
+
 # How many copies of each part `segments` named, which `main` checks: a part
 # whose Lean text stops matching the programs' would otherwise go unnamed
 # everywhere, and only the size of the Lean file's diff would show it.
@@ -188,6 +236,10 @@ def segments(terms):
     out, cur, i = [], [], 0
     while i < len(terms):
         hit = next(((len(p), n, n) for p, n in POLY_PARTS if terms[i:i + len(p)] == p), None)
+        for n, params, part in ROUND_PARTS:
+            rs = round_part(terms, i, params, part) if hit is None else None
+            if rs:
+                hit = (len(part), n, ' '.join([n] + ['.' + r for r in rs]))
         o = poly_add(terms, i) if hit is None and i + 3 <= len(terms) else None
         if hit is None and o is not None:
             hit = (3, 'PolyHashAd.addAt', f'PolyHashAd.addAt {o}')
@@ -818,7 +870,8 @@ def main(asm_dir, lean_path):
         out.append(f'/-- {what[0].upper() + what[1:]}, but for its `ret`. -/')
         out.append(f'def {lean_name} : Prog isa :=\n  open {ns} in\n  {term}\n')
         lean_progs.append('\n'.join(l for l in out if l is not None))
-    unnamed = [n for n in [n for _, n in POLY_PARTS] + ['PolyHashAd.addAt'] if not NAMED[n]]
+    unnamed = [n for n in [n for _, n in POLY_PARTS] + ['PolyHashAd.addAt'] + [n for n, _, _ in ROUND_PARTS]
+               if not NAMED[n]]
     if unnamed:
         sys.exit(f'generate: no copy of {", ".join(unnamed)} found in the programs: has its Lean text changed?')
     cb = consts_bytes()
@@ -827,13 +880,12 @@ def main(asm_dir, lean_path):
     with open(lean_path, 'w') as f:
         f.write(LEAN_HEADER)
         f.write(f'def consts : List (BitVec 64) :=\n  [{rows}]\n\n')
-        f.write(LEAN_HELPERS)
+        f.write(HELPERS)
         f.write('\n'.join(lean_progs))
         f.write('\nend Rind.X86_64.ChaCha20Poly1305\n')
 
 
 LEAN_HEADER = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'header.lean')).read()
-LEAN_HELPERS = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'helpers.lean')).read()
 
 if __name__ == '__main__':
     if len(sys.argv) != 1:

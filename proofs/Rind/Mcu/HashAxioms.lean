@@ -1,5 +1,7 @@
-import Rind.Mcu.Hmac
-import Rind.Mcu.DigestApi
+module
+public import Rind.Mcu.Hmac
+public import Rind.Mcu.DigestApi
+@[expose] public section
 open rind.mcu
 
 /-!

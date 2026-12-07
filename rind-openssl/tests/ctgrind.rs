@@ -376,9 +376,19 @@ fn ml_kem() {
         secret(&seed);
         let key = from_seed(ctx, algorithm, &mut seed);
         let (mut ct, mut shared) = (vec![0u8; ct_len], [0u8; 32]);
+        let mut ikme = [0x5au8; 32];
+        secret(&ikme);
         unsafe {
             let pctx = EVP_PKEY_CTX_new_from_pkey(ctx, key, null());
-            assert_eq!(EVP_PKEY_encapsulate_init(pctx, null()), 1);
+            let params = [
+                OSSL_PARAM_construct_octet_string(
+                    c"ikme".as_ptr(),
+                    ikme.as_mut_ptr().cast(),
+                    ikme.len(),
+                ),
+                OSSL_PARAM_construct_end(),
+            ];
+            assert_eq!(EVP_PKEY_encapsulate_init(pctx, params.as_ptr()), 1);
             assert_rind(EVP_PKEY_CTX_get0_provider(pctx));
             let (mut ct_len, mut shared_len) = (ct.len(), shared.len());
             assert_eq!(
@@ -568,12 +578,7 @@ fn ed25519() {
         EVP_MD_CTX_free(md);
     }
     // Two keys from the same secret seed match.
-    let again = from_data(
-        ctx,
-        c"ED25519",
-        &mut [(c"priv", &mut seed)],
-        Octets::Pointer,
-    );
+    let again = from_data(ctx, c"ED25519", &mut [(c"priv", &mut seed)], Octets::Inline);
     assert_eq!(unsafe { EVP_PKEY_eq(key, again) }, 1);
     export(key);
     let back = raw_private(key);

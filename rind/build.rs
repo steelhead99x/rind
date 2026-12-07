@@ -39,6 +39,11 @@
 //! bare metal (`target_os = "none"`), UEFI, and Linux without a libc, such
 //! as `x86_64-unknown-linux-none`, all of which run `no_std` code.
 //!
+//! And it sets `rind_lazy_der` where an RSA public key encodes its PKCS#1
+//! DER on first use, in a `low::WaitOnce`: Unix and Windows targets with
+//! `std` and compare-and-swap, but not ESP-IDF or another real-time OS, and
+//! not the FIPS module. Everywhere else the key encodes it at load.
+//!
 //! And it sets `rind_reg_asm` on the architectures whose `asm!` with a `reg`
 //! operand is stable Rust, which the portable MD5 uses as an optimisation
 //! barrier. Elsewhere, such as Xtensa or MIPS, it uses `black_box`.
@@ -78,6 +83,7 @@ fn main() {
     // The SHA-512 layout probe sets this so it can link `sha512_load_probe`.
     println!("cargo::rustc-check-cfg=cfg(rind_sha512_load_probe)");
     println!("cargo::rustc-check-cfg=cfg(rind_std)");
+    println!("cargo::rustc-check-cfg=cfg(rind_lazy_der)");
     println!("cargo::rustc-check-cfg=cfg(rind_mul16)");
     println!("cargo::rustc-check-cfg=cfg(rind_mul16_top)");
     println!("cargo::rustc-check-cfg=cfg(rind_mul16_soft)");
@@ -106,6 +112,23 @@ fn main() {
     let has_std = !(os == "none" || os == "uefi" || (os == "linux" && !libc));
     if has_std {
         println!("cargo::rustc-cfg=rind_std");
+    }
+
+    // A use that finds another building the RSA public key's encoding waits
+    // for it, which is safe only where the builder always runs again: a
+    // general-purpose OS's threads. Bare metal, whose interrupt handler
+    // would wait on the code it interrupted, ESP-IDF, QNX and the other real-time
+    // OSes, whose higher-priority task would wait on a lower one forever, and
+    // the FIPS module, whose child after `fork` inherits no lock a missing
+    // thread would release, encode at load instead.
+    let family = env::var("CARGO_CFG_TARGET_FAMILY").unwrap_or_default();
+    let general_os = family.split(',').any(|f| f == "unix" || f == "windows")
+        && !matches!(
+            os.as_str(),
+            "espidf" | "nuttx" | "nto" | "vxworks" | "rtems" | "horizon" | "vita"
+        );
+    if has_std && general_os && target_has_cas() && env::var_os("CARGO_CFG_RIND_FIPS").is_none() {
+        println!("cargo::rustc-cfg=rind_lazy_der");
     }
 
     let arch = env::var("CARGO_CFG_TARGET_ARCH").expect("cargo sets the target arch");

@@ -1,4 +1,6 @@
-import Rind.X86_64.Sqrx8xSpec
+module
+public import Rind.X86_64.Sqrx8xSpec
+@[expose] public section
 
 /-! # bn_sqrx8x_internal's triangle, block by block -/
 

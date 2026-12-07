@@ -1,5 +1,7 @@
-import RindIsa.X86_64.PolyHashAd
-import Rind.X86_64.PolyHashAdModel
+module
+public import RindIsa.X86_64.PolyHashAd
+public import Rind.X86_64.PolyHashAdModel
+@[expose] public section
 
 open VG VG.X86_64 Rind.X86_64.PolyHashAd rind.x86_64.asm rind.spec.poly1305
 

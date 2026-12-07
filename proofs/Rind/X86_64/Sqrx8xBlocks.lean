@@ -1,4 +1,6 @@
-import Rind.X86_64.Sqrx8xRow
+module
+public import Rind.X86_64.Sqrx8xRow
+@[expose] public section
 
 /-! # bn_sqrx8x_internal's outer pass, block by block
 

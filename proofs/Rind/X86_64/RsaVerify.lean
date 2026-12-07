@@ -1,6 +1,8 @@
-import Rind.X86_64.RsaIfma
-import Rind.X86_64.Hmac
-import Rind.X86_64.Sha512
+module
+public import Rind.X86_64.RsaIfma
+public import Rind.X86_64.Hmac
+public import Rind.X86_64.Sha512
+@[expose] public section
 open Aeneas Aeneas.Std Result rind.spec rind.spec.rsa
 
 /-!

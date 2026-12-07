@@ -1,5 +1,7 @@
-import Rind.X86_64.Sqrx8xMontTail
-import Rind.X86_64.Mulx4xFinal
+module
+public import Rind.X86_64.Sqrx8xMontTail
+public import Rind.X86_64.Mulx4xFinal
+@[expose] public section
 
 /-! # bn_sqrx8x_mont's subtraction and selection
 

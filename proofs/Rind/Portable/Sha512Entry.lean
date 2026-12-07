@@ -1,5 +1,7 @@
-import Rind.Portable.Blockwise
-import Rind.Portable.Sha512Compress
+module
+public import Rind.Portable.Blockwise
+public import Rind.Portable.Sha512Compress
+@[expose] public section
 open Aeneas Aeneas.Std Result rind.spec
 
 /-!

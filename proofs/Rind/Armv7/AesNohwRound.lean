@@ -1,4 +1,6 @@
-import Rind.Armv7.AesNohw
+module
+public import Rind.Armv7.AesNohw
+@[expose] public section
 open Aeneas Aeneas.Std Result rind.vale
 
 /-!

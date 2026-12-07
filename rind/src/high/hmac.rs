@@ -667,13 +667,13 @@ mod tests {
     #[test]
     fn layout() {
         assert_eq!(align_of::<Context>(), 64);
-        for algorithm in [&HMAC_SHA256, &HMAC_SHA384, &HMAC_SHA512] {
+        for algorithm in [&HMAC_SHA1, &HMAC_SHA256, &HMAC_SHA384, &HMAC_SHA512] {
             let ctx = Context::with_key(&Key::new(algorithm, b"key"));
             let inner: *const u8 = match &ctx.0.0 {
+                Tagged::Sha1(tagging) => core::ptr::from_ref(&tagging.hmac.inner).cast(),
                 Tagged::Sha256(tagging) => core::ptr::from_ref(&tagging.hmac.inner).cast(),
                 Tagged::Sha384(tagging) => core::ptr::from_ref(&tagging.hmac.inner).cast(),
                 Tagged::Sha512(tagging) => core::ptr::from_ref(&tagging.hmac.inner).cast(),
-                Tagged::Sha1(_) => unreachable!(),
             };
             assert_eq!(
                 (inner as usize - core::ptr::from_ref(&ctx) as usize) % 16,

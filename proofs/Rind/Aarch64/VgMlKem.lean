@@ -1,5 +1,7 @@
-import Rind.Aarch64.Funs
-import Rind.VgOutcome
+module
+public import Rind.Aarch64.Funs
+public import Rind.VgOutcome
+@[expose] public section
 open Aeneas Aeneas.Std Result VG.Spec.MlKem
 
 /-!

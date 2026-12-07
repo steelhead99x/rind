@@ -4,7 +4,7 @@
 
 Each module has a feature named after the crate it stands in for, `ed25519`, `p256`, `p384`, `p521`, `ml-dsa`, and `rsa`, all on by default, so a build that needs only some leaves the others' dependencies out. On a target without SSE, such as `x86_64-unknown-none`, the `rsa` feature's `sha2` dependency builds only with `--cfg sha2_backend="soft"`; the other features need nothing.
 
-`MultipartSigner` and `MultipartVerifier` join the message's parts into one buffer before rind signs or verifies it, where RustCrypto's feed them to the hash in turn, since rind takes a message as one slice.
+`MultipartSigner` and `MultipartVerifier` feed ECDSA's and ML-DSA's message parts to rind in turn, in constant memory, as RustCrypto's feed them to the hash. Ed25519 and RSA, which rind takes only as one slice, join the parts into one buffer first, and fail with an error, rather than panicking or aborting, where their total length overflows or the buffer cannot be allocated.
 
 This crate adapts one upstream, `signature`, and its version begins with that crate's breaking part: a new major of `signature` is a new major of `rind-signature`, and of no other adapter. Both majors are maintained, from separate branches:
 

@@ -1,5 +1,7 @@
-import Rind.X86_64.NistSuites
-import Rind.X86_64.NistScalars
+module
+public import Rind.X86_64.NistSuites
+public import Rind.X86_64.NistScalars
+@[expose] public section
 open Aeneas Aeneas.Std Result rind.spec rind.spec.xmd
 
 set_option exponentiation.threshold 576
@@ -267,7 +269,8 @@ private theorem invert (z : ZMod p521) : mid.p521.FieldElement.inv (repr z) = ok
   simp only [value] at hr
   exact (hr z.val_lt).trans (nist.inv_val z)
 
-private theorem affine (h : Runs) (x y z : ZMod p521) (hz : z ≠ 0) (pt : mid.p521.JacobianPoint)
+/-- Normalize the three reduced Jacobian coordinates to affine coordinates. -/
+theorem affine (h : Runs) (x y z : ZMod p521) (hz : z ≠ 0) (pt : mid.p521.JacobianPoint)
     (bytes : pt.xyz.val = (repr x).val ++ (repr y).val ++ (repr z).val) :
     mid.p521.JacobianPoint.as_affine pt ⦃ out => out.xy.val =
       (repr (x / z^2)).val ++ (repr (y / z^3)).val ⦄ := by

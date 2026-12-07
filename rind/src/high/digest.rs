@@ -813,10 +813,12 @@ mod tests {
     #[test]
     fn layout() {
         assert_eq!(align_of::<Context>(), 16);
-        for algorithm in [&SHA256, &SHA384, &SHA512, &SHA512_256] {
+        for algorithm in [&MD5, &SHA1, &SHA256, &SHA384, &SHA512, &SHA512_256] {
             let mut ctx = Context::new(algorithm);
             ctx.update(&[]);
             let context: *const u8 = match &ctx.0.state {
+                State::Md5(hashing) => core::ptr::from_ref(&hashing.context).cast(),
+                State::Sha1(hashing) => core::ptr::from_ref(&hashing.context).cast(),
                 State::Sha256(hashing) => core::ptr::from_ref(&hashing.context).cast(),
                 State::Sha384(hashing) => core::ptr::from_ref(&hashing.context).cast(),
                 State::Sha512(hashing) => core::ptr::from_ref(&hashing.context).cast(),

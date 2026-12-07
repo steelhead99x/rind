@@ -1,7 +1,9 @@
-import Cosim.ProgsX86_64
-import VerifiedGarbage.Spec.MlKem.Contract
-import VerifiedGarbage.Spec.MlKem.EncapsH
-import VerifiedGarbage.TCB.X86_64.Target
+module
+public import Cosim.ProgsX86_64
+public import VerifiedGarbage.Spec.MlKem.Contract
+public import VerifiedGarbage.Spec.MlKem.EncapsH
+public import VerifiedGarbage.TCB.X86_64.Target
+@[expose] public section
 
 /-!
 # The leakage of VG's ML-KEM-768 on x86_64

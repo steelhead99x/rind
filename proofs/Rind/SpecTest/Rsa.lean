@@ -1,5 +1,7 @@
-import Rind.Rsa
-import Rind.Pratt
+module
+public import Rind.Rsa
+public import Rind.Pratt
+@[expose] public section
 
 /-!
 # RSA signature verification, decided
