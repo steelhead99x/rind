@@ -1,5 +1,7 @@
-import Rind.SymCrypt.Sha3
-import Mathlib.Tactic.IntervalCases
+module
+public import Rind.SymCrypt.Sha3
+public import Mathlib.Tactic.IntervalCases
+@[expose] public section
 
 /-!
 # Keccak-f[1600] on lanes

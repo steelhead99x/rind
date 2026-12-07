@@ -1,6 +1,8 @@
-import Rind.X86_64.SignatureBuffer
-import Rind.X86_64.RsaKey
-import Rind.Der.Keys
+module
+public import Rind.X86_64.SignatureBuffer
+public import Rind.X86_64.RsaKey
+public import Rind.Der.Keys
+@[expose] public section
 open Aeneas Aeneas.Std Result rind.spec rind.spec.rsa
 
 /-!

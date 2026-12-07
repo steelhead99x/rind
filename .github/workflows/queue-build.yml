@@ -35,8 +35,10 @@ jobs:
       BASE: ${{ github.event.merge_group.base_sha }}
       # A failure ejects the group whatever else fails, so stop at the first.
       CHECK_FAIL_FAST: 1
-      # Run the host's Rust checks and quick lints, plus the browser build
-      # when a diff touches admin/wasm-fixture/.
+      # Run the host's tests and quick lints, plus the browser build when a
+      # diff touches admin/wasm-fixture/. The rest of `rs` and the slower
+      # modules run in check.yml's nightly run, since every group waits on
+      # this build.
       CHECK_QUEUE: 1
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -65,6 +67,9 @@ jobs:
       BASE: ${{ github.event.merge_group.base_sha }}
       CHECK_FAIL_FAST: 1
       CHECK_MODULES: rs
+      # The tests alone, as the build above runs them. The rest of `rs`
+      # reaches aarch64 Linux only in the nightly `build`.
+      CHECK_QUEUE: 1
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

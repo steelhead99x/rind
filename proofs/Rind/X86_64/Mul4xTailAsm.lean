@@ -1,4 +1,6 @@
-import Rind.X86_64.Mul4xRun
+module
+public import Rind.X86_64.Mul4xRun
+@[expose] public section
 
 /-! # bn_mul4x_mont's last blocks
 
@@ -20,9 +22,11 @@ set_option hygiene false in
 /-- `mul4x_disch`, and `rp`'s region `rP`. -/
 macro "tail_disch" : tactic => `(tactic| no_recover first
   | decide
+  | word_apart
   | (try simp only [rd_setReg, wr_setReg, rd_execMul, wr_execMul, rd_execImul, wr_execImul, rd_arithFlags,
         wr_arithFlags, rd_setFlags, wr_setFlags, rd_setMem, wr_setMem]) <;>
      first
+      | word_region
       | (refine inR (List.mem_append_right _ rT) ?_; simp only; bv_omega)
       | (refine inR (List.mem_append_right _ rP) ?_; simp only; bv_omega)
       | (refine inR rT ?_; simp only; bv_omega)
@@ -40,7 +44,7 @@ macro_rules
       VG.X86_64.exec, execAlu, readSrc, Option.map_some, Option.bind_some, decide_carry,
       State.ea, m, mx, ofInt_lit, Int.reduceNeg, Int.reduceMod, Int.reduceToNat, Int.reducePow, ea_pos, ea_neg, disp_pos, ea_comb,
       ofNat_add_pos, ofNat_sub_ofNat, BitVec.xor_self, BitVec.zero_add, Nat.reduceAdd, Nat.reduceSub, Nat.reduceDiv, Nat.reducePow, Nat.add_zero,
-      ofNat_zero, BitVec.add_zero, add_zero', zero_add', signExtend_zero, signExtend_zero', decide_carry', readW_writeW_eq, readW_writeW_sep,
+      ofNat_zero, BitVec.add_zero, add_zero', zero_add', signExtend_zero, signExtend_zero', decide_carry', readW_writeW_self, readW_writeW_sep,
       gpr_setReg, mem_setReg, rd_setReg, wr_setReg, cf_setReg, gpr_arithFlags, mem_arithFlags, rd_arithFlags,
       wr_arithFlags, cf_arithFlags, gpr_setFlags, mem_setFlags, rd_setFlags, wr_setFlags, gpr_setMem, mem_setMem,
       rd_setMem, wr_setMem, cf_setMem, reduceCtorEq, ↓reduceIte, List.map_nil, List.map_cons, List.append_nil, List.nil_append,
@@ -204,9 +208,11 @@ set_option hygiene false in
 /-- `tail_disch`, and 16-byte accesses apart. -/
 macro "copy_disch" : tactic => `(tactic| no_recover first
   | decide
+  | word_apart
   | (try simp only [rd_setReg, wr_setReg, rd_arithFlags, wr_arithFlags, rd_setFlags, wr_setFlags, rd_setMem,
         wr_setMem, rd_setXmm, wr_setXmm]) <;>
      first
+      | word_region
       | (refine inR (List.mem_append_right _ rT) ?_; simp only; bv_omega)
       | (refine inR (List.mem_append_right _ rP) ?_; simp only; bv_omega)
       | (refine inR rT ?_; simp only; bv_omega)

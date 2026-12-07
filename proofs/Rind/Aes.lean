@@ -1,6 +1,10 @@
-import Rind.ValeBytes
-import Rind.Lanes
-import Rind.AesInverse
+module
+public import Rind.ValeBytes
+public import Rind.Lanes
+public import Rind.AesInverse
+meta import Rind.Vale
+meta import Rind.AesInverse
+@[expose] public section
 open Aeneas Aeneas.Std rind.simd
 
 /-!

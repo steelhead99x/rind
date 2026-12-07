@@ -1,7 +1,7 @@
 # rind for Dart and Flutter
 
 Fast, misuse-resistant cryptography for Dart and Flutter, through FFI to
-[rind](https://github.com/kixel-ai/rind), a pure-Rust library: AES-GCM,
+[rind](https://github.com/kixel-ai/rind), a formally verified library: AES-GCM,
 ChaCha20-Poly1305, and XChaCha20-Poly1305, SHA-2 and SHA-3, HMAC, HKDF,
 PBKDF2, Argon2id, X25519 and ECDH, Ed25519, ECDSA, and RSA signatures,
 RSA-OAEP, and ML-KEM-768, and the unauthenticated AES-CBC, AES-CTR, and

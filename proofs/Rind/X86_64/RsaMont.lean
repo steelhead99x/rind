@@ -1,5 +1,7 @@
-import Rind.X86_64.S2nBignum
-import Rind.RsaLemmas
+module
+public import Rind.X86_64.S2nBignum
+public import Rind.RsaLemmas
+@[expose] public section
 open Aeneas Aeneas.Std Result rind.spec rind.spec.rsa
 
 /-!

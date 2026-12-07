@@ -1,5 +1,7 @@
-import Rind.P256Group
-import Rind.P384Group
+module
+public import Rind.P256Group
+public import Rind.P384Group
+@[expose] public section
 
 /-!
 # The NIST curves' group law, computed

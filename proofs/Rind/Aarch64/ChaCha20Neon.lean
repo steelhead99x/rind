@@ -1,7 +1,10 @@
-import Rind.Aarch64.VgChaCha20
-import Rind.GcmSpec
-import Rind.ValeBytes
-import Rind.AesModesBytes
+module
+public import Rind.Aarch64.VgChaCha20
+public import Rind.GcmSpec
+public import Rind.ValeBytes
+public import Rind.AesModesBytes
+import all Aeneas.Std.Core.Fmt -- Unfold Result.unwrap.mut on .Ok in unwrap_mut_spec.
+@[expose] public section
 open Aeneas Aeneas.Std Result rind.spec rind.simd rind.vale
 
 /-!

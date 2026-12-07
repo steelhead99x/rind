@@ -1,5 +1,7 @@
-import Rind.VgChaCha20Poly1305
-import Mathlib.Tactic
+module
+public import Rind.VgChaCha20Poly1305
+public import Mathlib.Tactic
+@[expose] public section
 
 open rind.spec
 

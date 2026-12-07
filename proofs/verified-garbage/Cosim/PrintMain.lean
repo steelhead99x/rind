@@ -1,5 +1,6 @@
 import Cosim.Progs
 import Cosim.ProgsX86_64
+import AvxIfma.Progs
 import Lean
 import VerifiedGarbage.Impl.Ecdh.P256.X86_64.Ifma
 import VerifiedGarbage.TCB.AArch64.Print
@@ -18,6 +19,13 @@ different text. `admin/vg-bytes` checks that this is VG's assembly text of
 each function, and so that VG's assembly files are the printed text of the
 `Prog`s that rind's axioms are about; rind's machine code is checked against
 that text.
+
+`vg-print x86_64-vex` prints the same of the routines of `AvxIfma.Progs`, the
+code rind runs with AVX-IFMA, each `vpmadd52luq` and `vpmadd52huq` marked
+`{vex}`, the encoding rind's code has, which the model's instruction means as
+well as its EVEX one (`TCB/X86_64/Avx.lean`). `admin/vg-bytes` checks each
+function of `rind/src/low/x86_64/avx_ifma/` is the text printed of it, and
+that each other is VG's.
 
 `vg-print bindings <module> ...` reads the compiled registrations and leakage
 axioms without unfolding their `Prog` constants. `admin/vg-binding` compares
@@ -47,12 +55,13 @@ def asmLines (call : String) : List Line → Bool → List String
 /-- Prints each routine of `routines` and each function it calls, as the
 module doc describes: `false` if two calls name one function with different
 text. -/
-def printRoutines {M : ISA} (E : Emitter M) (routines : List (String × Prog M)) : IO Bool := do
+def printRoutines {M : ISA} (E : Emitter M) (routines : List (String × Prog M))
+    (mark : String → String := id) : IO Bool := do
   let P := E.printer
   let mut seen : List (String × List String) := []
   let mut ok := true
   for (name, code) in routines ++ routines.flatMap fun (_, c) => c.calls do
-    let text := asmLines P.call (P.function code) false
+    let text := (asmLines P.call (P.function code) false).map mark
     match seen.lookup name with
     | some t =>
       if t != text then
@@ -81,6 +90,21 @@ def x86_64Routines : List (String × Prog X86_64.isa) :=
    ("vg_mlkem768_encaps", Cosim.ProgsX86_64.encapsBase),
    ("vg_mlkem768_encaps_h", Cosim.ProgsX86_64.encapsHBase),
    ("vg_ecdh_p256_ifma", VG.Impl.Ecdh.X86_64.Fn.exchangeP256Ifma)]
+
+/-- VG's code that `AvxIfma` re-encodes, printed so `admin/vg-bytes` checks it
+is VG's text. rind states no leakage axiom of it (`AvxIfma` proves the
+re-encoding from VG's theorem), so `vg-print bindings` does not read it. -/
+def avxIfmaSources : List (String × Prog X86_64.isa) :=
+  [("vg_x25519_exchange_ifma", Cosim.ProgsX86_64.exchangeIfma),
+   ("vg_ed25519_verify_avx2_ifma", Cosim.ProgsX86_64.verifyAvx2Ifma)]
+
+def vexRoutines : List (String × Prog X86_64.isa) :=
+  [("vg_x25519_exchange_ifma", AvxIfma.exchange),
+   ("vg_ed25519_verify_avx2_ifma", AvxIfma.verify)]
+
+/-- `{vex}` before `vpmadd52luq` and `vpmadd52huq`. -/
+def markVex (l : String) : String :=
+  if l.startsWith "vpmadd52luq " || l.startsWith "vpmadd52huq " then "{vex} " ++ l else l
 
 open Lean in
 /-- Read the literal `(symbol, Prog constant)` pairs from the same compiled
@@ -124,8 +148,9 @@ def main (args : List String) : IO UInt32 := do
     printBindings modules
     return 0
   let ok ← if args == ["aarch64"] then printRoutines AArch64.emitter aarch64Routines
-    else if args == ["x86_64"] then printRoutines X86_64.emitter x86_64Routines
+    else if args == ["x86_64"] then printRoutines X86_64.emitter (x86_64Routines ++ avxIfmaSources)
+    else if args == ["x86_64-vex"] then printRoutines X86_64.emitter vexRoutines markVex
     else do
-      IO.eprintln "usage: vg-print aarch64 | x86_64 | bindings <module> ..."
+      IO.eprintln "usage: vg-print aarch64 | x86_64 | x86_64-vex | bindings <module> ..."
       return 2
   return if ok then 0 else 1

@@ -25,6 +25,11 @@ unsafe extern "C" {
     fn EVP_PKEY_CTX_set_params(ctx: *mut EVP_PKEY_CTX, params: *const OSSL_PARAM) -> c_int;
     fn EVP_PKEY_CTX_get_params(ctx: *mut EVP_PKEY_CTX, params: *mut OSSL_PARAM) -> c_int;
     fn OSSL_PARAM_construct_int(key: *const c_char, buf: *mut c_int) -> OSSL_PARAM;
+    fn OSSL_PARAM_construct_utf8_ptr(
+        key: *const c_char,
+        buf: *mut *mut c_char,
+        len: usize,
+    ) -> OSSL_PARAM;
     fn OSSL_PARAM_construct_BN(key: *const c_char, buf: *mut u8, len: usize) -> OSSL_PARAM;
     fn EVP_PKEY_set_utf8_string_param(
         pkey: *mut EVP_PKEY,
@@ -491,6 +496,70 @@ fn ecdh_cofactor_mode_reads_back_as_openssl_does() {
         assert!(error.contains("ecdh-cofactor-mode"), "{error}");
         assert_eq!(read(), 1);
         EVP_PKEY_CTX_free(pctx);
+    }
+}
+
+/// A `kdf-type` rind cannot read, such as a UTF-8 pointer, is refused as
+/// the default provider refuses it, rather than giving the raw secret to a
+/// caller that asked for a derived one.
+#[test]
+fn ecdh_refuses_an_unreadable_kdf_type() {
+    let ctx = Context::ec();
+    let key = ctx.generate("prime256v1", c"").unwrap();
+    let mut kdf = *b"X963KDF\0";
+    let mut pointer = kdf.as_mut_ptr().cast::<c_char>();
+    let params = unsafe {
+        [
+            OSSL_PARAM_construct_utf8_ptr(c"kdf-type".as_ptr(), &mut pointer, 7),
+            OSSL_PARAM_construct_end(),
+        ]
+    };
+    // An empty `kdf-type` cannot hide a requested derivation behind it.
+    let (mut empty, mut x963) = (*b"\0", *b"X963KDF\0");
+    let repeated = unsafe {
+        [
+            OSSL_PARAM_construct_utf8_string(c"kdf-type".as_ptr(), empty.as_mut_ptr().cast(), 0),
+            OSSL_PARAM_construct_utf8_string(c"kdf-type".as_ptr(), x963.as_mut_ptr().cast(), 0),
+            OSSL_PARAM_construct_end(),
+        ]
+    };
+    for (propq, params) in [
+        (RIND, &params[..]),
+        (DEFAULT, &params[..]),
+        // OpenSSL 3.6's default provider refuses it too; 3.5's reads the first.
+        (RIND, &repeated[..]),
+    ] {
+        unsafe {
+            let pctx = non_null(EVP_PKEY_CTX_new_from_pkey(ctx.0, key.0, propq.as_ptr()));
+            assert_eq!(EVP_PKEY_derive_init(pctx), 1);
+            let provider = name(EVP_PKEY_CTX_get0_provider(pctx));
+            assert_eq!(
+                propq.to_str().unwrap().strip_prefix("provider="),
+                Some(&*provider)
+            );
+            assert_ne!(
+                EVP_PKEY_CTX_set_params(pctx, params.as_ptr()),
+                1,
+                "{propq:?}"
+            );
+            ERR_clear_error();
+            EVP_PKEY_CTX_free(pctx);
+        }
+    }
+}
+
+/// `EVP_PKEY_get_size`, the longest DER signature, is the default
+/// provider's on every curve: 139 bytes on P-521, whose order needs no
+/// sign byte.
+#[test]
+fn sizes_are_what_the_default_provider_reports() {
+    let ctx = Context::ec();
+    for curve in CURVES {
+        let ours = ctx.generate(curve, RIND).unwrap();
+        let theirs = ctx.generate(curve, DEFAULT).unwrap();
+        assert_eq!(ours.provider(), "rind");
+        let sizes = unsafe { (EVP_PKEY_get_size(ours.0), EVP_PKEY_get_size(theirs.0)) };
+        assert_eq!(sizes.0, sizes.1, "{curve}");
     }
 }
 

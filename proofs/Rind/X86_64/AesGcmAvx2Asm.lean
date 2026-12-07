@@ -1,5 +1,7 @@
-import Rind.X86_64.Taint
-import RindIsa.X86_64.AesGcmAvx2
+module
+public import Rind.X86_64.Taint
+public import RindIsa.X86_64.AesGcmAvx2
+@[expose] public section
 
 open VG VG.X86_64 Rind.X86_64.AesGcmAvx2 rind.x86_64.taint
 

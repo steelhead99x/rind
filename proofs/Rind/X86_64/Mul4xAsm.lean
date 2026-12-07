@@ -1,4 +1,6 @@
-import Rind.X86_64.Mul4xRun
+module
+public import Rind.X86_64.Mul4xRun
+@[expose] public section
 
 open VG VG.X86_64 Rind.X86_64.Mul4x rind.x86_64.asm
 

@@ -1,6 +1,8 @@
-import Rind.X86_64.NistHash
-import Rind.X86_64.P384Ecdsa
-import Rind.X86_64.Ed25519
+module
+public import Rind.X86_64.NistHash
+public import Rind.X86_64.P384Ecdsa
+public import Rind.X86_64.Ed25519
+@[expose] public section
 open Aeneas Aeneas.Std Result rind.spec
 
 set_option exponentiation.threshold 576

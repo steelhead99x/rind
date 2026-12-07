@@ -1,5 +1,7 @@
-import Rind.Aarch64.Funs
-import Rind.Aes
+module
+public import Rind.Aarch64.Funs
+public import Rind.Aes
+@[expose] public section
 open Aeneas Aeneas.Std Result rind.vale rind.simd
 
 /-!

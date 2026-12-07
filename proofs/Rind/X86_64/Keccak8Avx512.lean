@@ -1,5 +1,7 @@
-import Rind.X86_64.Funs
-import Rind.KeccakStates
+module
+public import Rind.X86_64.Funs
+public import Rind.KeccakStates
+@[expose] public section
 open Aeneas Aeneas.Std Result rind.simd rind.spec
 
 /-!

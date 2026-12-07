@@ -1,5 +1,7 @@
-import Rind.Sha3
-import VerifiedGarbage.Spec.Sha3
+module
+public import Rind.Sha3
+public import VerifiedGarbage.Spec.Sha3
+@[expose] public section
 
 /-!
 # pyca/verified-garbage's SHAKE is rind's

@@ -1,6 +1,8 @@
-import Rind.X86_64.Sqrx8xMontHead
-import Rind.X86_64.Sqrx8xSpec
-import Rind.X86_64.Mulx4xTail
+module
+public import Rind.X86_64.Sqrx8xMontHead
+public import Rind.X86_64.Sqrx8xSpec
+public import Rind.X86_64.Mulx4xTail
+@[expose] public section
 
 /-! # bn_sqrx8x_mont's blocks around the call, run
 

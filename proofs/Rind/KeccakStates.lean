@@ -1,6 +1,8 @@
-import Aeneas
-import Rind.Core
-import Rind.Keccak
+module
+public import Aeneas
+public import Rind.Core
+public import Rind.Keccak
+@[expose] public section
 open Aeneas Aeneas.Std
 
 /-!

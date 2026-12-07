@@ -1,8 +1,10 @@
-import Rind.Aarch64.Sha256x4Model
-import Rind.Aes
-import Rind.GhashSpec
-import Rind.RowSelect
-import Rind.Sha2Rounds
+module
+public import Rind.Aarch64.Sha256x4Model
+public import Rind.Aes
+public import Rind.GhashSpec
+public import Rind.RowSelect
+public import Rind.Sha2Rounds
+@[expose] public section
 
 open Aeneas Aeneas.Std Result rind.simd rind.spec rind.sha256_rounds
 open core.core_arch.arm_shared.neon.generated

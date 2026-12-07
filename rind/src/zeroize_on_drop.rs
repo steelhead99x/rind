@@ -48,6 +48,7 @@ wipes!(
     crate::hmac::Key,
     crate::hpke::Exporter,
     crate::hpke::PrivateKey,
+    crate::hpke::PrivateKeyBytes,
     crate::hpke::Recipient,
     crate::hpke::Sender,
     crate::key_wrap::AesKek,

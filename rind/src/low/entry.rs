@@ -331,6 +331,8 @@ pub(crate) mod model {
     }
 }
 
+// The tests catch panics, which a `panic = "abort"` target such as wasm cannot.
 #[cfg(test)]
+#[cfg(panic = "unwind")]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests;

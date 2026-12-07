@@ -1,5 +1,7 @@
-import Rind.Aarch64.Taint
-import RindIsa.AArch64.GhashNeon
+module
+public import Rind.Aarch64.Taint
+public import RindIsa.AArch64.GhashNeon
+@[expose] public section
 
 open VG Rind.AArch64.GhashNeon rind.aarch64.taint
 

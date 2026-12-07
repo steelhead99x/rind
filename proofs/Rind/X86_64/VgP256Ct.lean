@@ -1,8 +1,9 @@
-import VerifiedGarbage.Impl.Ecdh.P256.X86_64.Ifma
-import VerifiedGarbage.Spec.Ecdh.P256
-import VerifiedGarbage.Spec.EcKey.P256
-import VerifiedGarbage.TCB.X86_64.Target
-
+module
+public import VerifiedGarbage.Impl.Ecdh.P256.X86_64.Ifma
+public import VerifiedGarbage.Spec.Ecdh.P256
+public import VerifiedGarbage.Spec.EcKey.P256
+public import VerifiedGarbage.TCB.X86_64.Target
+@[expose] public section
 /-!
 # The leakage of VG's P-256 ECDH with AVX512_IFMA on x86_64
 

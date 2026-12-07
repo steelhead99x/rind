@@ -1,5 +1,7 @@
-import Rind.X86_64.Sqrx8xOuter
-import Rind.X86_64.Sqrx8xShiftBlocks
+module
+public import Rind.X86_64.Sqrx8xOuter
+public import Rind.X86_64.Sqrx8xShiftBlocks
+@[expose] public section
 
 /-! # bn_sqrx8x_internal's shift and add
 

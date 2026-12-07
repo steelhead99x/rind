@@ -1688,7 +1688,7 @@ let CORE3 = time prove
 
 (* ------------------------------------------------------------------------- *)
 (* The subroutine. C_ARGUMENTS [buf; buf; ...] specializes in == out, since   *)
-(* rind's sole caller (low::x86_64::aes_ctr::aws_lc_ctr32) encrypts in place. *)
+(* rind's sole caller (low::x86_64::aes_ctr::hw_ctr32) encrypts in place.     *)
 (* ------------------------------------------------------------------------- *)
 
 let CTR_SUB_GOAL = `!buf n key ks r ivec iv inp pc stackpointer returnaddress.

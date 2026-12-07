@@ -1,5 +1,7 @@
-import RindIsa.X86_64.Sqr8x
-import Rind.X86_64.Sqrx8xAsm
+module
+public import RindIsa.X86_64.Sqr8x
+public import Rind.X86_64.Sqrx8xAsm
+@[expose] public section
 
 /-! # bn_sqr8x_internal's blocks, run
 
