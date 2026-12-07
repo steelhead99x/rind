@@ -40,7 +40,7 @@ impl Kind for X25519 {
             }
             Some(ikm) => {
                 let derived = hpke::PrivateKey::derive(&hpke::DHKEM_X25519_HKDF_SHA256, ikm)?;
-                scalar.copy_from_slice(derived.to_scalar().as_ref());
+                scalar.copy_from_slice(derived.to_bytes().as_ref());
             }
             None => rind::rand::fill(&mut scalar[..])?,
         }
@@ -83,7 +83,7 @@ impl Kind for X25519 {
         // TLS gives a peer's key this way, into an empty key.
         if let Some(param) = params.find(c"encoded-pub-key") {
             let Some(public) = param
-                .key_octets()
+                .octets()
                 .and_then(|bytes| <[u8; LEN]>::try_from(bytes).ok())
             else {
                 return false;

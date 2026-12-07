@@ -1,6 +1,8 @@
-import Cosim.Progs
-import VerifiedGarbage.Spec.ChaCha20Poly1305.Contract
-import VerifiedGarbage.TCB.AArch64.Target
+module
+public import Cosim.Progs
+public import VerifiedGarbage.Spec.ChaCha20Poly1305.Contract
+public import VerifiedGarbage.TCB.AArch64.Target
+@[expose] public section
 
 /-!
 # The leakage of VG's SVE2 ChaCha20-Poly1305 on aarch64

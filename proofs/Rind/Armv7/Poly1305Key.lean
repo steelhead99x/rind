@@ -1,6 +1,8 @@
-import Rind.Armv7.Poly1305Asm
-import Rind.ArrayFromFn
-import Rind.Armv7.Poly1305Bytes
+module
+public import Rind.Armv7.Poly1305Asm
+public import Rind.ArrayFromFn
+public import Rind.Armv7.Poly1305Bytes
+@[expose] public section
 
 open Aeneas Aeneas.Std Result
 
@@ -34,7 +36,7 @@ theorem pad_key (key : Std.Array U8 32#usize) :
   rw [getElem!_pos pad.val i hi, getElem!_pos key.val (16+i) (by omega)] at eq
   simpa only [List.getElem_drop] using eq
 
-private def copies (initial v : Std.Array U32 12#usize) (n : Nat) : Prop :=
+def copies (initial v : Std.Array U32 12#usize) (n : Nat) : Prop :=
   (∀ i < 5, v.val[2*i]! = initial.val[2*i]!) ∧
   ∀ i < n, v.val[2*i+1]! = initial.val[2*i]!
 

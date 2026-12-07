@@ -1,5 +1,7 @@
-import Rind.Armv7.Funs
-import Rind.GcmSpec
+module
+public import Rind.Armv7.Funs
+public import Rind.GcmSpec
+@[expose] public section
 open Aeneas Aeneas.Std Result rind.vale rind.simd Polynomial
 
 /-!

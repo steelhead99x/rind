@@ -1,4 +1,6 @@
-import Rind.X86_64.Sqr8xRedAsm
+module
+public import Rind.X86_64.Sqr8xRedAsm
+@[expose] public section
 
 /-! # bn_sqr8x_internal's reduction loops
 

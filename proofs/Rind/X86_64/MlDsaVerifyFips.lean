@@ -1,4 +1,6 @@
-import Rind.X86_64.MlDsaVerify
+module
+public import Rind.X86_64.MlDsaVerify
+@[expose] public section
 
 /-!
 # ML-DSA's verification on x86_64, against FIPS 204

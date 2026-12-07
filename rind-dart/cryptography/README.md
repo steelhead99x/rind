@@ -2,7 +2,7 @@
 
 The [`cryptography`](https://pub.dev/packages/cryptography) package's
 `Cryptography` on [rind](https://pub.dev/packages/rind), for what
-[rind](https://github.com/kixel-ai/rind), a pure-Rust library, covers. One
+[rind](https://github.com/kixel-ai/rind), a formally verified library, covers. One
 line moves an app's existing code onto rind's assembly.
 
 Its Dart layer costs part of rind's lead, most on small messages, since each

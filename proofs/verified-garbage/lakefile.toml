@@ -19,6 +19,13 @@ globs = ["RindIsa.+"]
 name = "Cosim"
 globs = ["Cosim.+"]
 
+# The code rind runs for X25519 and Ed25519 verification with AVX-IFMA, VG's
+# re-encoded by `admin/avx-ifma/convert.py`, and the proof that it computes
+# what VG's code does.
+[[lean_lib]]
+name = "AvxIfma"
+globs = ["AvxIfma.+"]
+
 [[lean_exe]]
 name = "vg-cosim"
 root = "Cosim.Main"

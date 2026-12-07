@@ -1,7 +1,9 @@
-import Rind.X86_64.MlDsaExpand
-import Rind.X86_64.MlDsaHints
-import Rind.X86_64.MlDsaW1
-import Rind.X86_64.CtEqual
+module
+public import Rind.X86_64.MlDsaExpand
+public import Rind.X86_64.MlDsaHints
+public import Rind.X86_64.MlDsaW1
+public import Rind.X86_64.CtEqual
+@[expose] public section
 
 /-!
 # ML-DSA's verification on x86_64

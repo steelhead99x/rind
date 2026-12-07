@@ -1,4 +1,6 @@
-import Rind.X86_64.MlKemLayout
+module
+public import Rind.X86_64.MlKemLayout
+@[expose] public section
 open Aeneas Aeneas.Std Result rind.spec Spec Spec.MLKEM rind.spec.mlkem rind.spec.s2n
 
 /-!
@@ -9,8 +11,8 @@ What `mid::mlkem`'s operations on `Coeffs` compute, in FIPS 203's terms, over
 and the construction's proofs above it are both targets': `admin/prove` writes
 aarch64's copies. Each `Coeffs` holds an array of polynomials, which a set's `Params` impl names and the translation
 leaves abstract: `IsArray` states the `FixedArray` impl the array types have,
-which Aeneas does not translate. ML-KEM-768 is the set the ✓ covers, so a
-vector has three polynomials and a matrix nine, row by row.
+which Aeneas does not translate. A vector has `k` polynomials, two, three,
+or four (`Rank`), and a matrix `k * k`, row by row.
 -/
 
 namespace rind.x86_64
@@ -199,29 +201,56 @@ theorem try_from_ok {T : Type} (N : Usize) (s : Slice T) (h : s.length = N.val) 
 
 theorem N_eq : mid.mlkem.N = 256#usize := by unfold mid.mlkem.N; rfl
 
-/-- `basemul` of three polynomials each: the sum of their `MultiplyNTTs`
+/-- A rank rind runs: 2, 3, or 4 polynomials to a vector. -/
+def Rank (n : ℕ) : Prop := n = 2 ∨ n = 3 ∨ n = 4
+
+/-- `basemul` of `n` polynomials each: the sum of their `MultiplyNTTs`
 products times `2 ^ -16`, of a first factor at most `2 ^ 12` in magnitude,
 given the second's mulcache. -/
-theorem basemul_spec (hv : Simd) (r : Poly) (a b : Slice Poly) (bt : Slice MlkemMulCache)
-    (X Y : ℕ → Polynomial) (ha : a.length = 3) (hb : b.length = 3) (hbt : bt.length = 3)
-    (hX : NVHolds (-4096) 4096 3 a.val X)
-    (hY : ∀ j < 3, NCongr (b.val[j]!).val (Y j))
-    (hT : ∀ j < 3, CacheHolds (bt.val[j]!).val (Y j)) :
-    mid.mlkem.basemul r a b bt ⦃ r' => NMont r'.val (dot3 X Y) ⦄ := by
+theorem basemul_spec (hv : Simd) (n : ℕ) (hn : Rank n) (r : Poly) (a b : Slice Poly)
+    (bt : Slice MlkemMulCache) (X Y : ℕ → Polynomial) (ha : a.length = n) (hb : b.length = n)
+    (hbt : bt.length = n)
+    (hX : NVHolds (-4096) 4096 n a.val X)
+    (hY : ∀ j < n, NCongr (b.val[j]!).val (Y j))
+    (hT : ∀ j < n, CacheHolds (bt.val[j]!).val (Y j)) :
+    mid.mlkem.basemul r a b bt ⦃ r' => NMont r'.val (dot n X Y) ⦄ := by
   unfold mid.mlkem.basemul
-  have hbt' : (Slice.len bt).val = 3 := by rw [Slice.len_val]; exact hbt
+  have hbt' : (Slice.len bt).val = n := by rw [Slice.len_val]; exact hbt
   simp only [hbt']
-  rw [try_from_ok 3#usize a ha, try_from_ok 3#usize b hb, try_from_ok 3#usize bt hbt]
-  simp only [core.result.Result.unwrap, bind_ok]
-  apply WP.spec_mono (poly_basemul3_spec hv r (Std.Array.from a.val ha) (Std.Array.from b.val hb)
-    (Std.Array.from bt.val hbt) X Y
-    (fun k hk p hp => by
-      rw [Std.Array.from_val]
-      exact abs_le.2 ⟨(hX k hk p hp).1, (hX k hk p hp).2.1⟩)
-    (fun k hk p hp => by rw [Std.Array.from_val]; exact (hX k hk p hp).2.2)
-    (fun k hk => by rw [Std.Array.from_val]; exact hY k hk)
-    (fun k hk => by rw [Std.Array.from_val]; exact hT k hk))
-  exact fun _ h => h
+  rcases hn with rfl | rfl | rfl
+  · rw [try_from_ok 2#usize a ha, try_from_ok 2#usize b hb, try_from_ok 2#usize bt hbt]
+    simp only [core.result.Result.unwrap, bind_ok]
+    apply WP.spec_mono (poly_basemul2_spec hv r (Std.Array.from a.val ha) (Std.Array.from b.val hb)
+      (Std.Array.from bt.val hbt) X Y
+      (fun k hk p hp => by
+        rw [Std.Array.from_val]
+        exact abs_le.2 ⟨(hX k hk p hp).1, (hX k hk p hp).2.1⟩)
+      (fun k hk p hp => by rw [Std.Array.from_val]; exact (hX k hk p hp).2.2)
+      (fun k hk => by rw [Std.Array.from_val]; exact hY k hk)
+      (fun k hk => by rw [Std.Array.from_val]; exact hT k hk))
+    exact fun _ h => h
+  · rw [try_from_ok 3#usize a ha, try_from_ok 3#usize b hb, try_from_ok 3#usize bt hbt]
+    simp only [core.result.Result.unwrap, bind_ok]
+    apply WP.spec_mono (poly_basemul3_spec hv r (Std.Array.from a.val ha) (Std.Array.from b.val hb)
+      (Std.Array.from bt.val hbt) X Y
+      (fun k hk p hp => by
+        rw [Std.Array.from_val]
+        exact abs_le.2 ⟨(hX k hk p hp).1, (hX k hk p hp).2.1⟩)
+      (fun k hk p hp => by rw [Std.Array.from_val]; exact (hX k hk p hp).2.2)
+      (fun k hk => by rw [Std.Array.from_val]; exact hY k hk)
+      (fun k hk => by rw [Std.Array.from_val]; exact hT k hk))
+    exact fun _ h => h
+  · rw [try_from_ok 4#usize a ha, try_from_ok 4#usize b hb, try_from_ok 4#usize bt hbt]
+    simp only [core.result.Result.unwrap, bind_ok]
+    apply WP.spec_mono (poly_basemul4_spec hv r (Std.Array.from a.val ha) (Std.Array.from b.val hb)
+      (Std.Array.from bt.val hbt) X Y
+      (fun k hk p hp => by
+        rw [Std.Array.from_val]
+        exact abs_le.2 ⟨(hX k hk p hp).1, (hX k hk p hp).2.1⟩)
+      (fun k hk p hp => by rw [Std.Array.from_val]; exact (hX k hk p hp).2.2)
+      (fun k hk => by rw [Std.Array.from_val]; exact hY k hk)
+      (fun k hk => by rw [Std.Array.from_val]; exact hT k hk))
+    exact fun _ h => h
 
 /-! ## Per-polynomial loops -/
 
@@ -334,24 +363,24 @@ theorem inverse_ntt_spec (hv : Simd) {n : Usize} {MC Enc : Type} (vec : mid.mlke
 
 /-- `Coeffs::dot_and_inverse_ntt`: `NTTInv` of the scalar product, given the
 second vector's mulcache. -/
-theorem dot_and_inverse_ntt_spec (hv : Simd) {Enc : Type}
-    (vec : mid.mlkem.Vector (Std.Array Poly 3#usize) (Std.Array MlkemMulCache 3#usize) Enc)
+theorem dot_and_inverse_ntt_spec (hv : Simd) {Enc : Type} {K : Usize} (hK : Rank K.val)
+    (vec : mid.mlkem.Vector (Std.Array Poly K) (Std.Array MlkemMulCache K) Enc)
     (h1 : IsArray vec.FixedArraySelfMlkemPolyInst) (h2 : IsArray vec.FixedArraySelf_MulCacheMlkemMulCacheInst)
-    (x y : Std.Array Poly 3#usize) (yc : Std.Array MlkemMulCache 3#usize) (X Y : ℕ → Polynomial)
-    (hx : NVHolds (-4096) 4096 3 x.val X) (hy : ∀ j < 3, NCongr (y.val[j]!).val (Y j))
-    (hc : ∀ j < 3, CacheHolds (yc.val[j]!).val (Y j)) :
+    (x y : Std.Array Poly K) (yc : Std.Array MlkemMulCache K) (X Y : ℕ → Polynomial)
+    (hx : NVHolds (-4096) 4096 K.val x.val X) (hy : ∀ j < K.val, NCongr (y.val[j]!).val (Y j))
+    (hc : ∀ j < K.val, CacheHolds (yc.val[j]!).val (Y j)) :
     mid.mlkem.CoeffsVNtt.dot_and_inverse_ntt vec (x, ()) (y, ()) (yc, ()) ⦃ r =>
-      Holds (-26631) 26631 256 r.1.val (NTTInv (dot3 X Y)) ⦄ := by
+      Holds (-26631) 26631 256 r.1.val (NTTInv (dot K.val X Y)) ⦄ := by
   unfold mid.mlkem.CoeffsVNtt.dot_and_inverse_ntt mid.mlkem.CoeffsMlkemPolyNtt.inverse_ntt
   simp only [h1.as_ref, h2.as_ref, zero1_eq]
   apply spec_bind_ok
   step as ⟨s1, hs1⟩
   step as ⟨s2, hs2⟩
   step as ⟨s3, hs3⟩
-  step with basemul_spec hv _ s1 s2 s3 X Y (array_length s1 x hs1) (array_length s2 y hs2)
+  step with basemul_spec hv K.val hK _ s1 s2 s3 X Y (array_length s1 x hs1) (array_length s2 y hs2)
       (array_length s3 yc hs3) (by rw [hs1]; exact hx) (by rw [hs2]; exact hy) (by rw [hs3]; exact hc)
     as ⟨a1, ha1⟩
-  step with poly_intt_spec hv a1 (dot3 X Y) ha1 as ⟨a2, ha2⟩
+  step with poly_intt_spec hv a1 (dot K.val X Y) ha1 as ⟨a2, ha2⟩
   exact (WP.spec_ok _).2 ha2
 
 theorem reduce_loop_spec (hv : Simd) (n : ℕ) (polys : Slice Poly) (hl : polys.length = n)

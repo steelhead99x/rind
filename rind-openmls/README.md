@@ -27,7 +27,7 @@ It signs and verifies with Ed25519 and ECDSA on P-256 and P-384, seals HPKE to X
 
 - The X448 and Ed448 ciphersuites, which openmls_rust_crypto lacks too.
 - The P-384 and P-521 ciphersuites, which openmls_rust_crypto lacks too. rind has their primitives, so they come once openmls_rust_crypto offers them or fixed test vectors can validate them: the MLS test vectors give some P-521 private keys without their leading zero ([mlswg/mls-implementations#176](https://github.com/mlswg/mls-implementations/issues/176)), and openmls's copy of the crypto-basics vectors signs both suites over SHA-256.
-- The `draft-ietf-mls-pq-ciphersuites` feature: rind's HPKE has no post-quantum KEM yet.
+- The `draft-ietf-mls-pq-ciphersuites` feature: openmls_rust_crypto 0.6 derives its post-quantum HPKE keys as hpke-rs 0.7 does, from SHAKE256 of the IKM alone, where rind's HPKE runs draft-ietf-hpke-pq-05's labeled derivation, as hpke-rs 0.8 and openmls_rust_crypto 0.7 do.
 - The `targeted-messages-draft` feature: rind's HPKE has no PSK mode.
 - The `virtual-clients-draft` feature: rind has no FF1.
 

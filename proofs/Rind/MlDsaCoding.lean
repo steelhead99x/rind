@@ -1,6 +1,8 @@
-import VerifiedGarbage.Spec.MlDsa
-import Rind.MlKemPacking
-import Rind.Spec
+module
+public import VerifiedGarbage.Spec.MlDsa
+public import Rind.MlKemPacking
+public import Rind.Spec
+@[expose] public section
 
 /-!
 # FIPS 204's bit packings, bit by bit

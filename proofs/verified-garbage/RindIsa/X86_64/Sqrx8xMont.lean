@@ -1,4 +1,6 @@
-import RindIsa.X86_64.Sqrx8x
+module
+public import RindIsa.X86_64.Sqrx8x
+@[expose] public section
 
 /-!
 # rind's structured copy of aws-lc's `bn_sqr8x_mont`, by `bn_sqrx8x_internal`

@@ -1,6 +1,8 @@
-import Rind.NistGroup
-import Mathlib.GroupTheory.Perm.Cycle.Type
-import Mathlib.FieldTheory.Finite.Basic
+module
+public import Rind.NistGroup
+public import Mathlib.GroupTheory.Perm.Cycle.Type
+public import Mathlib.FieldTheory.Finite.Basic
+@[expose] public section
 
 /-!
 # The NIST curves' group order

@@ -1,5 +1,7 @@
-import Rind.X86_64.ValeAesGcm
-import Rind.ValeBytes
+module
+public import Rind.X86_64.ValeAesGcm
+public import Rind.ValeBytes
+@[expose] public section
 open Aeneas Aeneas.Std Result rind.vale rind.simd
 
 /-!

@@ -646,3 +646,152 @@ let AES_HW_SET_DECRYPT_KEY_SUBROUTINE_CORRECT = prove
   AARCH32_ADD_RETURN_STACK_TAC AES_HW_SET_KEY_EXEC
     (REWRITE_RULE[fst AES_HW_SET_KEY_EXEC] AES_HW_SET_DECRYPT_KEY_CORRECT)
     `[R4]` 8);;
+
+(* ------------------------------------------------------------------------- *)
+(* Traces.                                                                   *)
+(* ------------------------------------------------------------------------- *)
+
+(* From aes_hw_set_encrypt_key's entry to its return, as its own caller or
+   aes_hw_set_decrypt_key's bl calls it: the trace, the argument checks'
+   branches, the loads of the user key and the round constants, the stores
+   of the round keys and the rounds, and the branches, is a function of
+   the addresses, the key length, pc, and the return address. It leaves
+   R0, R2, and R12 as the functional theorem says, which
+   aes_hw_set_decrypt_key reads. *)
+let AES_HW_SET_ENCRYPT_KEY_CALL_SAFE = prove
+ (`!nk. nk = 4 \/ nk = 6 \/ nk = 8
+        ==> ?f_events. !e ukey key pc returnaddress.
+          ~(ukey = word 0) /\ ~(key = word 0) /\
+          aarch32_nowrap ukey (4 * nk) /\ aarch32_nowrap key 244 /\
+          aarch32_nowrap (word pc) 0x2c0 /\ nonoverlapping (word pc,0x2c0) (key,244) /\
+          aarch32_bx_target returnaddress
+          ==> ensures aarch32
+               (\s. aligned_bytes_loaded s (word pc) aes_hw_set_key_mc /\
+                    read PC s = word (pc + 0x40) /\
+                    read LR s = returnaddress /\
+                    C_ARGUMENTS [ukey; word (32 * nk); key] s /\
+                    read events s = e)
+               (\s. read PC s = returnaddress /\ read R0 s = word 0 /\
+                    read R2 s = word_add key (word 240) /\
+                    read R12 s = word (nk + 6) /\
+                    ?e2. read events s = APPEND e2 e /\
+                         e2 = f_events ukey key pc returnaddress /\
+                         memaccess_inbounds e2 [word pc,0x2c0; ukey,4 * nk] [key,244])
+               (MAYCHANGE [PC; R0; R1; R2; R3; R12] ,,
+                MAYCHANGE [Q0; Q1; Q2; Q3; Q8; Q9; Q10] ,,
+                MAYCHANGE SOME_FLAGS ,, MAYCHANGE [memory :> bytes(key,244)] ,,
+                MAYCHANGE [events])`,
+  GEN_TAC THEN DISCH_THEN(REPEAT_TCL DISJ_CASES_THEN SUBST1_TAC) THEN
+  CONV_TAC NUM_REDUCE_CONV THENL
+  map (fun steps ->
+    META_EXISTS_TAC THEN
+    REWRITE_TAC[C_ARGUMENTS; SOME_FLAGS; fst AES_HW_SET_KEY_EXEC;
+                NONOVERLAPPING_CLAUSES] THEN
+    REPEAT STRIP_TAC THEN ENSURES_INIT_TAC "s0" THEN
+    AARCH32_TRACE_STEPS_TAC AES_HW_SET_KEY_EXEC (1--2) THEN AES_HW_SET_KEY_FLAGS_TAC THEN
+    AARCH32_TRACE_STEPS_TAC AES_HW_SET_KEY_EXEC (3--4) THEN AES_HW_SET_KEY_FLAGS_TAC THEN
+    AARCH32_TRACE_STEPS_TAC AES_HW_SET_KEY_EXEC (5--steps) THEN
+    ENSURES_FINAL_STATE_TAC THEN ASM_REWRITE_TAC[] THEN
+    DISCHARGE_SAFETY_PROPERTY_TAC)
+  [173; 199; 201]);;
+
+(* The trace is a function of the addresses, the key length, pc, and the
+   return address, and every access lands inside the user key, the round
+   constants, or the schedule. *)
+let AES_HW_SET_ENCRYPT_KEY_SAFE = REWRITE_RULE[RIGHT_IMP_EXISTS_THM; SKOLEM_THM] (prove
+ (`!nk ukey key pc returnaddress.
+     (nk = 4 \/ nk = 6 \/ nk = 8) /\ ~(ukey = word 0) /\ ~(key = word 0) /\
+     aarch32_nowrap ukey (4 * nk) /\ aarch32_nowrap key 244 /\
+     aarch32_nowrap (word pc) 0x2c0 /\ nonoverlapping (word pc,0x2c0) (key,244) /\
+     aarch32_bx_target returnaddress
+     ==> ?delta. !e. ensures aarch32
+          (\s. aligned_bytes_loaded s (word pc) aes_hw_set_key_mc /\
+               read PC s = word (pc + 0x40) /\
+               read LR s = returnaddress /\
+               C_ARGUMENTS [ukey; word (32 * nk); key] s /\
+               read events s = e)
+          (\s. read PC s = returnaddress /\
+               read events s = APPEND delta e /\
+               memaccess_inbounds delta [word pc,0x2c0; ukey,4 * nk] [key,244])
+          (\s s'. T)`,
+  REWRITE_TAC[C_ARGUMENTS] THEN REPEAT GEN_TAC THEN
+  DISCH_THEN(CONJUNCTS_THEN2
+    (MP_TAC o MATCH_MP AES_HW_SET_ENCRYPT_KEY_CALL_SAFE) STRIP_ASSUME_TAC) THEN
+  DISCH_THEN(X_CHOOSE_THEN
+    `f_events_callee:int32->int32->num->int32->aarch32_uarch_event list`
+    (LABEL_TAC "callee")) THEN
+  SAFE_META_EXISTS_TAC allowed_vars_e THEN GEN_TAC THEN
+  ENSURES_INIT_TAC "s0" THEN
+  REMOVE_THEN "callee" (MP_TAC o SPECL
+    [`read events s0`; `ukey:int32`; `key:int32`; `pc:num`; `returnaddress:int32`]) THEN
+  ASM_REWRITE_TAC[C_ARGUMENTS; SOME_FLAGS; fst AES_HW_SET_KEY_EXEC] THEN
+  AARCH32_BIGSTEP_TAC AES_HW_SET_KEY_EXEC "s1" THEN
+  ENSURES_FINAL_STATE_TAC THEN ASM_REWRITE_TAC[] THEN
+  CONJ_TAC THENL [EXISTS_E2_TAC allowed_vars_e; DISCHARGE_MEMACCESS_INBOUNDS_TAC]));;
+
+(* aes_hw_set_decrypt_key: its push of R4 and LR into the 8 bytes below
+   SP, its call of aes_hw_set_encrypt_key, its swap of the round keys end
+   for end (the first and last before the loop, nk / 2 + 2 pairs in it,
+   then the middle key), and its pop. The trace is
+   a function of the addresses, the key length, SP, pc, and the return
+   address. *)
+let AES_HW_SET_DECRYPT_KEY_SAFE = REWRITE_RULE[RIGHT_IMP_EXISTS_THM; SKOLEM_THM] (prove
+ (`!nk ukey key pc stackpointer returnaddress.
+     (nk = 4 \/ nk = 6 \/ nk = 8) /\ ~(ukey = word 0) /\ ~(key = word 0) /\
+     aarch32_nowrap ukey (4 * nk) /\ aarch32_nowrap key 244 /\
+     aarch32_nowrap (word pc) 0x2c0 /\ nonoverlapping (word pc,0x2c0) (key,244) /\
+     aarch32_bx_target returnaddress /\ aligned 4 stackpointer /\
+     aarch32_nowrap (word_sub stackpointer (word 8)) 8 /\
+     ALL (nonoverlapping (word_sub stackpointer (word 8),8))
+         [word pc,0x2c0; ukey,4 * nk; key,244]
+     ==> ?delta. !e. ensures aarch32
+          (\s. aligned_bytes_loaded s (word pc) aes_hw_set_key_mc /\
+               read PC s = word (pc + 0x260) /\
+               read SP s = stackpointer /\
+               read LR s = returnaddress /\
+               C_ARGUMENTS [ukey; word (32 * nk); key] s /\
+               read events s = e)
+          (\s. read PC s = returnaddress /\
+               read events s = APPEND delta e /\
+               memaccess_inbounds delta
+                 [word pc,0x2c0; ukey,4 * nk; key,244; word_sub stackpointer (word 8),8]
+                 [key,244; word_sub stackpointer (word 8),8])
+          (\s s'. T)`,
+  REWRITE_TAC[C_ARGUMENTS; ALL; fst AES_HW_SET_KEY_EXEC] THEN
+  MAP_EVERY X_GEN_TAC [`nk:num`; `ukey:int32`; `key:int32`; `pc:num`] THEN
+  WORD_FORALL_OFFSET_TAC 8 THEN X_GEN_TAC `stk:int32` THEN X_GEN_TAC `ret:int32` THEN
+  DISCH_THEN(fun th ->
+    MP_TAC(MATCH_MP AES_HW_SET_ENCRYPT_KEY_CALL_SAFE (CONJUNCT1 th)) THEN
+    MP_TAC th) THEN
+  REWRITE_TAC[IMP_CONJ] THEN
+  DISCH_THEN(REPEAT_TCL DISJ_CASES_THEN SUBST1_TAC) THEN
+  CONV_TAC NUM_REDUCE_CONV THEN
+  REPEAT DISCH_TAC THEN
+  FIRST_X_ASSUM(X_CHOOSE_THEN
+    `f_events_callee:int32->int32->num->int32->aarch32_uarch_event list`
+    (LABEL_TAC "callee")) THENL
+  map (fun nk ->
+    let iters = nk / 2 + 2 in
+    SAFE_META_EXISTS_TAC allowed_vars_e THEN GEN_TAC THEN
+    ENSURES_INIT_TAC "s0" THEN
+    SUBGOAL_THEN `aarch32_bx_target (word (pc + 0x268):int32)` ASSUME_TAC THENL
+     [REWRITE_TAC[aarch32_bx_target] THEN DISJ1_TAC THEN
+      REWRITE_TAC[WORD_ADD] THEN MATCH_MP_TAC ALIGNED_WORD_ADD THEN CONJ_TAC THENL
+       [ASM_MESON_TAC[aligned_bytes_loaded_aligned];
+        REWRITE_TAC[ALIGNED_WORD; DIMINDEX_32] THEN CONV_TAC NUM_REDUCE_CONV THEN
+        CONV_TAC(DEPTH_CONV DIVIDES_CONV) THEN REWRITE_TAC[]];
+      ALL_TAC] THEN
+    AARCH32_TRACE_STEPS_TAC AES_HW_SET_KEY_EXEC (1--2) THEN
+    REMOVE_THEN "callee" (MP_TAC o SPECL
+      [`read events s2`; `ukey:int32`; `key:int32`; `pc:num`; `word (pc + 0x268):int32`]) THEN
+    ASM_REWRITE_TAC[C_ARGUMENTS; SOME_FLAGS] THEN
+    AARCH32_BIGSTEP_TAC AES_HW_SET_KEY_EXEC "s3" THEN
+    AARCH32_TRACE_STEPS_TAC AES_HW_SET_KEY_EXEC (4--12) THEN
+    MAP_EVERY (fun i ->
+      AARCH32_TRACE_STEPS_TAC AES_HW_SET_KEY_EXEC ((13 + 8 * i)--(19 + 8 * i)) THEN
+      AARCH32_NOWRAP_CMP_TAC THEN
+      AARCH32_TRACE_STEPS_TAC AES_HW_SET_KEY_EXEC [20 + 8 * i]) (0--(iters - 1)) THEN
+    AARCH32_TRACE_STEPS_TAC AES_HW_SET_KEY_EXEC ((13 + 8 * iters)--(17 + 8 * iters)) THEN
+    ENSURES_FINAL_STATE_TAC THEN ASM_REWRITE_TAC[] THEN
+    CONJ_TAC THENL [EXISTS_E2_TAC allowed_vars_e; DISCHARGE_MEMACCESS_INBOUNDS_TAC])
+  [4; 6; 8]));;

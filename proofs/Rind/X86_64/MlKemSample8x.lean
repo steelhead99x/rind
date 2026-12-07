@@ -1,6 +1,8 @@
-import Rind.X86_64.MlKemTail
-import Rind.X86_64.Keccak8Avx512
-import Rind.X86_64.MlKemCbd
+module
+public import Rind.X86_64.MlKemTail
+public import Rind.X86_64.Keccak8Avx512
+public import Rind.X86_64.MlKemCbd
+@[expose] public section
 open Aeneas Aeneas.Std Result rind.spec Spec Spec.MLKEM rind.spec.mlkem rind.simd
 
 /-!
@@ -22,10 +24,11 @@ polynomial is SHAKE128's first 256 candidates (`Sampled`), which
 that `sample_ntt` writes ML-KEM-1024's matrix, or its transpose, so.
 The matrix theorem assumes the SHA-3 entry guard and dispatch (`RunsSha3`),
 that the CPU selects the eight-way sampler (`RunsMlKem8x`), and that
-`SampleNTT` finishes on each input (`Halts`), as aarch64's proof does. The
-four-way fallback runs s2n-bignum's AVX2 rejection sampling, which
-`Rind.X86_64.MlKemRoutines` restates but no theorem here composes, or
-portable Rust where `HaveAvx2` fails.
+`SampleNTT` finishes on each input (`Halts`), as aarch64's proof does.
+`sample_poly_ntt_8x`'s four-way fallback, over s2n-bignum's AVX2 rejection
+sampling, is `Rind.X86_64.MlKemSample`'s `samples8x_fallback`, which
+`samples8x_any` composes with this file's `samples8x` for either answer of
+the CPU's AVX-512 probe (`Samples8x`).
 -/
 
 namespace rind.x86_64
@@ -1187,6 +1190,18 @@ theorem sample_poly_ntt_8x_spec (h : RunsSha3) (h8 : RunsMlKem8x) (M : ℕ → L
   simp only
   exact tails_fill_spec h M hH outs tails ht
 
+/-- `sample_poly_ntt_8x` writes SHAKE128's first 256 candidates below `q` on
+each of its eight inputs: on a CPU with the eight-way sampler, by
+`sample_poly_ntt_8x_spec`, and on one without, by the four-way sampler's on
+each half (`Rind.X86_64.MlKemSample`). -/
+def Samples8x : Prop :=
+  ∀ (M : ℕ → List Byte), (∀ p < 8, Halts (M p)) → ∀ (inputs : Std.Array (Std.Array U8 40#usize) 8#usize),
+    Inputs8 inputs M → ∀ (outputs : Std.Array MlkemPoly 8#usize),
+    mid.mlkem.sample_ntt.sample_poly_ntt_8x inputs outputs ⦃ r => ∀ p < 8, Sampled (M p) (r.val[p]!).val ⦄
+
+theorem samples8x (h : RunsSha3) (h8 : RunsMlKem8x) : Samples8x :=
+  fun M hH inputs hin outputs => sample_poly_ntt_8x_spec h h8 M hH inputs hin outputs
+
 /-! ## `sample_ntt` of ML-KEM-1024's matrix -/
 
 /-- The inputs `sample_ntt_8x` builds for eight polynomials from position `p0`. -/
@@ -1244,7 +1259,7 @@ def MatInv8 (rho : Std.Array U8 32#usize) (transposed : Bool)
 
 set_option maxHeartbeats 1000000 in
 /-- `sample_ntt_8x` samples ML-KEM-1024's sixteen polynomials eight at a time. -/
-theorem sample_ntt_8x_spec (h : RunsSha3) (h8 : RunsMlKem8x) (rho : Std.Array U8 32#usize)
+theorem sample_ntt_8x_spec (hs8 : Samples8x) (rho : Std.Array U8 32#usize)
     (transposed : Bool) (hH : ∀ p < 16, Halts (matMsg (bv rho.val) transposed 4 p))
     (out : Slice MlkemPoly) (i j : U8) (done : Usize)
     (hinv : MatInv8 rho transposed (out, i, j, done)) :
@@ -1269,7 +1284,7 @@ theorem sample_ntt_8x_spec (h : RunsSha3) (h8 : RunsMlKem8x) (rho : Std.Array U8
     step with MlKemCbd.unwrap_mut_spec core.fmt.DebugTryFromSliceError _ as ⟨outs, uback, houts, huback⟩
     subst houts
     have hrl : (bv rho.val).length = 32 := by rw [bv_length]; exact rho.property
-    step with sample_poly_ntt_8x_spec h h8 (fun u => matMsg (bv rho.val) transposed 4 (d.val + u))
+    step with hs8 (fun u => matMsg (bv rho.val) transposed 4 (d.val + u))
       (fun u hu => hH _ (by omega)) ins
       (fun u hu => ⟨by rw [matMsg_length, hrl], hins u hu⟩) _ as ⟨outs1, hv⟩
     have hval : (back (tback (uback outs1))).val = o.val.setSlice! d.val outs1.val := by
@@ -1301,10 +1316,10 @@ theorem sample_ntt_8x_spec (h : RunsSha3) (h8 : RunsMlKem8x) (rho : Std.Array U8
     rw [hd16] at hs'
     exact ⟨hl', hs'⟩
 
-/-- `sample_ntt` of ML-KEM-1024's matrix, row by row, or of its transpose, on
-a CPU with what the eight-way sampler needs: each polynomial is SHAKE128's
-first 256 candidates below `q` on its input. -/
-theorem sample_ntt_spec (h : RunsSha3) (h8 : RunsMlKem8x) (rho : Std.Array U8 32#usize) (transposed : Bool)
+/-- `sample_ntt` of ML-KEM-1024's matrix, row by row, or of its transpose,
+where `sample_poly_ntt_8x` samples: each polynomial is SHAKE128's first 256
+candidates below `q` on its input. -/
+theorem sample_ntt_spec (hs8 : Samples8x) (rho : Std.Array U8 32#usize) (transposed : Bool)
     (out : Slice MlkemPoly) (hl : out.length = 16)
     (hH : ∀ p < 16, Halts (matMsg (bv rho.val) transposed 4 p)) :
     mid.mlkem.sample_ntt.sample_ntt rho transposed out ⦃ r =>
@@ -1315,7 +1330,7 @@ theorem sample_ntt_spec (h : RunsSha3) (h8 : RunsMlKem8x) (rho : Std.Array U8 32
     rw [Slice.len_val, hl]
     rfl
   simp only [hrank, bind_ok, ite_true]
-  exact sample_ntt_8x_spec h h8 rho transposed hH out 0#u8 0#u8 0#usize
+  exact sample_ntt_8x_spec hs8 rho transposed hH out 0#u8 0#u8 0#usize
     ⟨hl, by simp, by simp, by simp, by simp, fun p hp => absurd hp (by simp)⟩
 
 theorem vappend_toList {α : Type} {m n : ℕ} (a : Vector α m) (b : Vector α n) :
@@ -1343,7 +1358,7 @@ theorem sample_ntt_fips (h : RunsSha3) (h8 : RunsMlKem8x) (rho : Std.Array U8 32
     unfold matMsg
     rw [show (4 * i + j) / 4 = i by omega, show (4 * i + j) % 4 = j by omega]
     cases transposed <;> simp
-  apply WP.spec_mono (sample_ntt_spec h h8 rho transposed out hl (fun p hp => by
+  apply WP.spec_mono (sample_ntt_spec (samples8x h h8) rho transposed out hl (fun p hp => by
     have := hH (p / 4) (by omega) (p % 4) (by omega)
     rwa [← hmsg _ _ (by omega), show 4 * (p / 4) + p % 4 = p by omega] at this))
   intro r ⟨_, hr⟩ i hi4 j hj4 c hc

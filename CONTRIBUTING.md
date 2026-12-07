@@ -35,6 +35,7 @@ On x86_64 Linux with ADX (Broadwell or later), count a change's instructions aga
 ```shell
 nix develop .#bench --command swole sim main -- -p rind-bench --bench sha2
 ```
+Compare counts from separate `swole sim` runs only when their target directories sit at the same path, or one as long: the bench binary's path moves the estimated cycles by up to about 1% ([#439](https://github.com/steelhead99x/rind/issues/439)). `swole sim main` builds both sides alike.
 
 [BENCHMARKS.md](BENCHMARKS.md#updating-this-report) says how to refresh the benchmark report.
 
@@ -104,7 +105,7 @@ Have at least these sections:
 For PRs you write, run `just check` before every push and `just ci` before opening a PR, marking it ready, or pushing to a ready PR. CI runs no checks on pull requests. The queue and `just release-check` cover release-plz's release PR.
 
 For Dependabot PRs, inspect the lockfile diff and confirm the PR leaves the review tools and their configuration untouched. Run `sh/cooldown.sh <base>` and `cargo vet --locked` on the PR's head for local review. Run `just ci` only in the merge queue or in a disposable VM or container with a clean home, no tokens, and no SSH agent. Dependency updates can run new build scripts and tests. Check the [prebuilt version rules](#releases) before queueing a lockfile update.
-Compare `just ci-select <base>` with `CHECK_QUEUE=1 just ci-select <base>` to see which applicable checks the queue omits. If any are omitted, run `just ci <base>` in the disposable runner before picking the PR.
+Compare `just ci-select <base>` with `CHECK_QUEUE=1 just ci-select <base>` to see which applicable checks the queue omits, counting `rs` among them when selected, since the queue's stops at the tests. If any are omitted, run `just ci <base>` in the disposable runner before picking the PR.
 
 Never run an outside contributor's PR (its author lacks write access) on your own host: its `justfile`, build scripts, and tests run with your credentials. Its first run is the merge queue's, after the maintainer has read it and picked it. To test trusted code on another platform, such as macOS, run the checks on a host that has it over SSH.
 
@@ -112,8 +113,8 @@ The scheduled workflows run as [TESTING.md](TESTING.md#scheduled-workflows) list
 PRs land on `main` through GitHub's merge queue, one PR at a time, as squash commits.
 Queue the reviewed head with `quest merge <pr> --land <sha>` (`/quest-merge` does this).
 `queue-pr.yml`'s `pull_request_target` run reports the required `Queue build / Build` check as a skipped job on each push to or edit of a pull request, a fork's included, running `main`'s copy with read access only, without checking out the PR or starting a runner; a head pushed with a `GITHUB_TOKEN` starts no run, so edit its PR's title or body to report it, and GitHub starts no `pull_request_target` run for a fork branch named like a SHA, so open that PR again from another branch. `queue.yml` runs only for the merge group, so no pull request's run can hide the group's checks. The merge group runs `just ci` against the merge group's base on the self-hosted runner, and that job's own result decides the group, unless a fork PR pushed at the group's public commit reports its skipped contexts there: accepted, since a group holds only picked PRs (see `queue-pr.yml`).
-It runs the host's Rust checks and the quick repository lints (`CHECK_QUEUE` in `sh/dispatch.sh`). Changes under `admin/wasm-fixture/` also lint the fixture and published adapters for `wasm32-unknown-unknown`, where the fixture's dependencies are enabled. The slower `pr` modules run locally before the PR. The remaining checks, including the Intel SDE models, `regenerate`, and `prove`, run on schedule.
-Beside it, `Queue build / Build aarch64 Linux` runs the group's `rs` module, its tests, natively on aarch64, in a VM on the maintainer's Mac mini (`admin/mac-mini-runners`), and is reported as skipped on pull requests the same way; main's ruleset requires its context too, so it fails the group as `Build` does.
+It runs the host's Rust tests and the quick repository lints (`CHECK_QUEUE` in `sh/dispatch.sh`). Changes under `admin/wasm-fixture/` also lint the fixture and published adapters for `wasm32-unknown-unknown`, where the fixture's dependencies are enabled. The rest of `rs` (the other targets' builds, rind's feature sets, the FIPS module unless its crates change, the doc tests, and the docs) and the slower `pr` modules run locally in `just ci` before the PR and again in `check.yml`'s nightly run, where a break two PRs make only together shows and alerts. The remaining checks, including the Intel SDE models, `regenerate`, and `prove`, run on schedule.
+Beside it, `Queue build / Build aarch64 Linux` runs the group's tests natively on aarch64, in a VM on the maintainer's Mac mini (`admin/mac-mini-runners`), and is reported as skipped on pull requests the same way; main's ruleset requires its context too, so it fails the group as `Build` does.
 These builds live in `.github/workflows/queue-build.yml`, which the merge group calls from `main`, so a PR's edit to it runs only after the PR lands.
 A PR the queue drops for a failed build or a conflict gets a Codex fixer, which requeues it or hands it back with a diagnosis.
 The admin bypass of `main`'s ruleset is for emergencies.

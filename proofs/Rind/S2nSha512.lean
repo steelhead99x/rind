@@ -1,4 +1,6 @@
-import Rind.Sha2Lemmas
+module
+public import Rind.Sha2Lemmas
+@[expose] public section
 open Aeneas Aeneas.Std
 
 /-!

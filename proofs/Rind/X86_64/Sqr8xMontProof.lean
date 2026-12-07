@@ -1,5 +1,7 @@
-import Rind.X86_64.Sqr8xMontTail
-import Rind.X86_64.Sqrx8xMontProof
+module
+public import Rind.X86_64.Sqr8xMontTail
+public import Rind.X86_64.Sqrx8xMontProof
+@[expose] public section
 
 open VG VG.X86_64 rind.x86_64.asm rind.x86_64.mul4x rind.x86_64.mulx4x rind.x86_64.sqrx8xmont
 

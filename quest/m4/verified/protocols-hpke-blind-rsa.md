@@ -10,7 +10,7 @@ Decided 2026-11-28 (maintainer, `/quest-plan`): ✅ group HPKE and Blind RSA int
 
 - **HPKE (`rind/src/high/hpke.rs`)**:
   - Translate `high/hpke.rs` through Aeneas to Lean and prove `LabeledExtract`, `LabeledExpand`, `KeySchedule`, `SetupBaseS`, `SetupBaseR`, `Context::seal`/`open`, `Context::export`, and single-shot `seal`/`open` against RFC 9180 (including sequence-number overflow refusal and nonce XOR calculation).
-  - Compose with `X25519.lean`, `P256.lean`, `P384.lean`, `Hkdf.lean`, `AesGcmApi.lean`, and `ChaCha20Poly1305.lean` (and P-521 / PQ HPKE once `/quest/m4/verified/p521.md` and `/quest/m4/protocols/hpke-pq.md` land).
+  - Compose with `X25519.lean`, `P256.lean`, `P384.lean`, `Hkdf.lean`, `AesGcmApi.lean`, and `ChaCha20Poly1305.lean` (and P-521 once `/quest/m4/verified/p521.md` lands, and `MlKem.lean` and `XWing.lean` for the post-quantum KEMs).
 - **Blind RSA (`rind/src/high/blind_rsa.rs`)**:
   - Translate `high/blind_rsa.rs` through Aeneas to Lean and prove `Blind`, `BlindSign`, `Finalize`, and `Verify` (all four RSABSSA-SHA384-PSS modes, randomized and deterministic, PSS and PSSZero) against RFC 9474 over `RsaPublic.lean`, `RsaPrivate.lean`, `RsaPss.lean`, and `Sha512.lean`, including blinding-factor coprimality and unblinding inversion (`safegcd` / modular inverse).
 - Pin top-level HPKE and Blind RSA theorems in `proofs/Rind/{X86_64,Aarch64}/Axioms.lean`, document all proven suites in `proofs/README.md`, and add `benchmarks/verified.toml` entries for the existing `admin/bench-report` `OPERATIONS` rows (`blind-rsa2048-*` and HPKE `X25519`/`AES-128-GCM`; register additional HPKE suite rows first if badging them).
@@ -22,5 +22,4 @@ Decided 2026-11-28 (maintainer, `/quest-plan`): ✅ group HPKE and Blind RSA int
 
 ## Related
 
-- [HPKE supports ML-KEM and hybrid KEMs](/quest/m4/protocols/hpke-pq.md) - adds PQ KEM suites to HPKE
 - [P-521 is proven](/quest/m4/verified/p521.md) - extends HPKE `✓` to `DHKEM(P-521, HKDF-SHA512)`

@@ -31,6 +31,9 @@ fn p256_example() -> Result<(), Box<dyn core::error::Error>> {
 
 #[test]
 fn ed25519_dalek_example() -> Result<(), Box<dyn core::error::Error>> {
+    // The example's own import, which `SigningKey::verify` being inherent,
+    // as in `ed25519_dalek`, leaves unused there too.
+    #[expect(unused_imports, reason = "kept as ed25519_dalek's example has it")]
     use rind_signature::ed25519::{Signature, Signer, SigningKey, Verifier};
 
     let mut csprng = UnwrapErr(SysRng);

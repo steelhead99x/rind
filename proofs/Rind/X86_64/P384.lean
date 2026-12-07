@@ -1,7 +1,9 @@
-import Rind.X86_64.S2nBignum
-import Rind.X86_64.Dispatch
-import Rind.Bytes
-import Mathlib.Tactic.LinearCombination
+module
+public import Rind.X86_64.S2nBignum
+public import Rind.X86_64.Dispatch
+public import Rind.Bytes
+public import Mathlib.Tactic.LinearCombination
+@[expose] public section
 open Aeneas Aeneas.Std Result rind.spec
 
 /-!

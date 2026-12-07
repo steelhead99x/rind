@@ -1,4 +1,6 @@
-import Rind.Armv7.Sha256Entry
+module
+public import Rind.Armv7.Sha256Entry
+@[expose] public section
 open Aeneas Aeneas.Std Result rind.spec
 
 namespace rind.armv7

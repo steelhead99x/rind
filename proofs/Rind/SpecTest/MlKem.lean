@@ -1,4 +1,6 @@
-import Rind.SpecTest.Keccak
+module
+public import Rind.SpecTest.Keccak
+@[expose] public section
 
 /-!
 # ML-KEM, with its matrix sampled once

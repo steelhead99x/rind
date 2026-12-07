@@ -596,6 +596,27 @@ macro_rules! load {
     };
 }
 
+// Loading an RSA-2048 private key from PKCS#8: parsing the DER, checking the
+// components agree, and computing the Montgomery constants signing takes.
+// Only rind is timed: ring and RustCrypto check PKCS#8's CRT values
+// differently, and OpenSSL's PKCS#8 decoding checks nothing, while its
+// `RSA_check_key` also tests primality, so no other library's load does
+// rind's work, and the row is left out of the host ranking
+// (admin/bench-report's UNRANKED).
+#[cfg(not(target_arch = "xtensa"))]
+mod rsa2048_load_pkcs8 {
+    use swole::bench;
+
+    use super::*;
+
+    const PKCS8: &[u8] = include_bytes!("../../rind/src/high/rsa/rsa2048.pkcs8.der");
+
+    #[bench(setup = dit)]
+    fn rind(_: &Dit<()>) {
+        black_box(rind::rsa::KeyPair::from_pkcs8(std::hint::black_box(PKCS8)).unwrap());
+    }
+}
+
 #[cfg(not(target_arch = "xtensa"))]
 load!(rsa2048_load, "../../rind/src/high/rsa/rsa2048.der");
 #[cfg(not(target_arch = "xtensa"))]

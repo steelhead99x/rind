@@ -1,4 +1,6 @@
-import Rind.X86_64.Sqr8xShiftBlocks
+module
+public import Rind.X86_64.Sqr8xShiftBlocks
+@[expose] public section
 
 /-! # bn_sqr8x_internal's shift and add, its arithmetic
 

@@ -8,7 +8,7 @@
 //! and message, and verifies under it.
 
 macro_rules! curve {
-    ($module:ident, $curve:ty, $field:ty, $algorithm:ident, $ecdh:ident) => {
+    ($module:ident, $curve:ty, $field:ty, $algorithm:ident, $digest:ident, $ecdh:ident) => {
         /// ECDSA on this curve.
         pub mod $module {
             /// The module path RustCrypto's curve crate puts its ECDSA types in.
@@ -20,6 +20,16 @@ macro_rules! curve {
                 use ::signature::{
                     KeypairRef, MultipartSigner, MultipartVerifier, Signer, Verifier,
                 };
+
+                /// The parts of a message hashed in turn with the curve's hash,
+                /// as the signature's whole message would be.
+                fn digest(parts: &[&[u8]]) -> ::rind::digest::Digest {
+                    let mut context = ::rind::digest::Context::new(&::rind::digest::$digest);
+                    for part in parts {
+                        context.update(part);
+                    }
+                    context.finish()
+                }
 
                 /// A fixed-size signature, `r || s`.
                 pub type Signature = ::ecdsa::Signature<$curve>;
@@ -135,7 +145,9 @@ macro_rules! curve {
                         msg: &[&[u8]],
                         signature: &Signature,
                     ) -> Result<(), Error> {
-                        self.verify(&msg.concat(), signature)
+                        self.key
+                            .verify_digest(&digest(msg), &signature.to_bytes())
+                            .map_err(|_| Error::new())
                     }
                 }
 
@@ -152,7 +164,8 @@ macro_rules! curve {
                         msg: &[&[u8]],
                         signature: &DerSignature,
                     ) -> Result<(), Error> {
-                        self.verify(&msg.concat(), signature)
+                        let fixed = Signature::from_der(signature.as_bytes())?;
+                        self.multipart_verify(msg, &fixed)
                     }
                 }
 
@@ -274,7 +287,11 @@ macro_rules! curve {
 
                 impl MultipartSigner<Signature> for SigningKey {
                     fn try_multipart_sign(&self, msg: &[&[u8]]) -> Result<Signature, Error> {
-                        self.try_sign(&msg.concat())
+                        let signature = self
+                            .pair
+                            .sign_digest(&digest(msg))
+                            .map_err(|_| Error::new())?;
+                        Signature::from_slice(signature.as_ref())
                     }
                 }
 
@@ -287,7 +304,8 @@ macro_rules! curve {
 
                 impl MultipartSigner<DerSignature> for SigningKey {
                     fn try_multipart_sign(&self, msg: &[&[u8]]) -> Result<DerSignature, Error> {
-                        Signer::<DerSignature>::try_sign(self, &msg.concat())
+                        let fixed: Signature = self.try_multipart_sign(msg)?;
+                        Ok(fixed.to_der())
                     }
                 }
             }
@@ -301,6 +319,7 @@ curve!(
     ::p256::NistP256,
     ::p256::FieldBytes,
     P256_SHA256_FIXED,
+    SHA256,
     ECDH_P256
 );
 #[cfg(feature = "p384")]
@@ -309,6 +328,7 @@ curve!(
     ::p384::NistP384,
     ::p384::FieldBytes,
     P384_SHA384_FIXED,
+    SHA384,
     ECDH_P384
 );
 #[cfg(feature = "p521")]
@@ -317,5 +337,6 @@ curve!(
     ::p521::NistP521,
     ::p521::FieldBytes,
     P521_SHA512_FIXED,
+    SHA512,
     ECDH_P521
 );

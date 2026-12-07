@@ -1,5 +1,7 @@
-import Rind.HashSpec
-import Rind.Sha2Lemmas
+module
+public import Rind.HashSpec
+public import Rind.Sha2Lemmas
+@[expose] public section
 
 /-!
 # SHA-2 on machine words
@@ -102,7 +104,7 @@ private theorem compressC_eq (H : Array UInt32) (block : List Byte) :
   simp [constants, List.map_map, Function.comp_def]
 
 /-- SHA-256 with machine-word compression. -/
-def hashC (m : List Byte) : List Byte :=
+@[no_expose] def hashC (m : List Byte) : List Byte :=
   ((blocks 64 (pad m)).foldl compressC (H0.toArray.map UInt32.ofBitVec)).toList.flatMap
     fun w => w.toBitVec.toBEBytes
 
@@ -177,10 +179,10 @@ private theorem sha512WordsC_eq (iv : List U64) (m : List U8) :
   simp [List.map_map, Function.comp_def, fromWord, toWord]
 
 /-- SHA-384 with machine-word compression. -/
-def sha384C (m : List U8) : List U8 := (sha512WordsC sha384Iv m).take 48
+@[no_expose] def sha384C (m : List U8) : List U8 := (sha512WordsC sha384Iv m).take 48
 
 /-- SHA-512 with machine-word compression. -/
-def sha512C (m : List U8) : List U8 := sha512WordsC sha512Iv m
+@[no_expose] def sha512C (m : List U8) : List U8 := sha512WordsC sha512Iv m
 
 /-- The SHA-384 twin agrees with the spec for every message. -/
 theorem sha384C_eq (m : List U8) : sha384C m = sha384 m := by

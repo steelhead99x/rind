@@ -5043,6 +5043,7 @@ dependencies = [
  "hkdf 0.13.0",
  "hmac 0.13.0",
  "hpke-rs 0.8.1",
+ "hpke-rs-crypto 0.8.0",
  "libc",
  "libcrux-curve25519 0.0.10",
  "libcrux-ed25519 0.0.11",

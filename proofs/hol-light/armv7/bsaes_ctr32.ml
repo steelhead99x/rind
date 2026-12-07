@@ -3,13 +3,13 @@
  *)
 
 (* ========================================================================= *)
-(* _bsaes_encrypt8_alt, the eight-block cipher of aws-lc's                   *)
-(* bsaes_ctr32_encrypt_blocks, as rind's build emits it.                     *)
+(* The bitsliced cipher and CTR32 of aws-lc, as rind's build emits them.     *)
 (* ========================================================================= *)
 
 needs "aarch32/proofs/consttime.ml";;
-needs "armv7/aes_cipher_spec.ml";;
+needs "armv7/neon_aes_lemmas.ml";;
 needs "armv7/bsaes_schedule.ml";;
+needs "armv7/aes_ctr32_spec.ml";;
 
 (* admin/prove writes the code's bytes, from _bsaes_decrypt8 through the end
    of bsaes_ctr32_encrypt_blocks, as rind's release build for
@@ -1627,19 +1627,9 @@ let BSAES_SUB_TT_TAC : tactic = fun (asl,w) ->
      SIMP_TAC[bsaes_sub; BIT_BSAES_TRANSPOSE_MAP; LENGTH; ARITH; ASSUME `b < 128`] THEN
      REWRITE_TAC BSAES_SBOX_TT)) (asl,w);;
 
-(* A block's two doublewords, as VLDM reads them. *)
-let BSAES_BYTES128_HALVES = prove
- (`!(a:int32) s x.
-     read (memory :> bytes128 a) s = x
-     ==> read (memory :> bytes64 a) s = word_subword x (0,64) /\
-         read (memory :> bytes64 (word_add a (word 8))) s = word_subword x (64,64)`,
-  REPEAT GEN_TAC THEN DISCH_THEN(SUBST1_TAC o SYM) THEN
-  REWRITE_TAC[el 1 (CONJUNCTS READ_MEMORY_BYTESIZED_SPLIT)] THEN
-  CONV_TAC(TOP_DEPTH_CONV WORD_SIMPLE_SUBWORD_CONV) THEN REWRITE_TAC[]);;
-
 (* Adds each bytes128 assumption's doublewords, at addresses a + n. *)
 let BSAES_HALVES_TAC =
-  RULE_ASSUM_TAC(fun th -> try CONJ th (MATCH_MP BSAES_BYTES128_HALVES th) with Failure _ -> th) THEN
+  RULE_ASSUM_TAC(fun th -> try CONJ th (MATCH_MP READ_BYTES128_HALVES th) with Failure _ -> th) THEN
   RULE_ASSUM_TAC(CONV_RULE NUM_REDUCE_CONV o REWRITE_RULE[GSYM WORD_ADD_ASSOC; GSYM WORD_ADD]) THEN
   REPEAT(FIRST_X_ASSUM(CONJUNCTS_THEN ASSUME_TAC o check (is_conj o concl)));;
 
@@ -1831,20 +1821,6 @@ let bsaes_last_key = new_definition
  `bsaes_last_key (k:int128) =
     word_xor (word_bytereverse k) (word 0x63636363636363636363636363636363)`;;
 
-let BSAES_WORD_EQ_BYTES = prove
- (`!x y:int128. x = y <=>
-     !p. p < 16 ==> word_subword x (8 * p,8):byte = word_subword y (8 * p,8)`,
-  REPEAT GEN_TAC THEN EQ_TAC THEN SIMP_TAC[] THEN DISCH_TAC THEN
-  REWRITE_TAC[WORD_EQ_BITS_ALT; DIMINDEX_128] THEN X_GEN_TAC `b:num` THEN DISCH_TAC THEN
-  FIRST_X_ASSUM(MP_TAC o SPEC `b DIV 8`) THEN
-  MP_TAC(SPECL [`b:num`; `0`] BSAES_DIV8_LEMMA) THEN ASM_REWRITE_TAC[ARITH] THEN STRIP_TAC THEN
-  ASM_REWRITE_TAC[WORD_EQ_BITS_ALT; DIMINDEX_8] THEN
-  DISCH_THEN(MP_TAC o SPEC `b MOD 8`) THEN
-  ASM_REWRITE_TAC[BIT_WORD_SUBWORD; DIMINDEX_8; DIMINDEX_128] THEN
-  ASM_REWRITE_TAC[ARITH_RULE `MIN 8 8 = 8`] THEN
-  SUBGOAL_THEN `8 * b DIV 8 + b MOD 8 < 128` (fun th -> REWRITE_TAC[th]) THENL
-   [ASM_ARITH_TAC; ASM_REWRITE_TAC[]]);;
-
 (* Proves tm at each lane, with p free for its bit offset and q its index,
    by conv. *)
 let bsaes_lanes conv tm =
@@ -1859,12 +1835,6 @@ let BSAES_BITWISE_CONV =
 
 let BSAES_PERM_LANES = bsaes_lanes BSAES_BITWISE_CONV
   `!t x. word_subword (bsaes_perm t x) (p,8):byte = word_subword x (8 * EL q t,8)`;;
-
-let BSAES_BYTEREVERSE_LANES =
-  map (fun p ->
-    let t = vsubst [mk_small_numeral (8 * p), `p:num`; mk_small_numeral (8 * (15 - p)), `r:num`]
-              `!x:int128. word_subword (word_bytereverse x) (p,8):byte = word_subword x (r,8)` in
-    prove(t, GEN_TAC THEN CONV_TAC BSAES_BITWISE_CONV)) (0--15);;
 
 let BSAES_ROUND_KEY_LANES =
   map (fun p ->
@@ -1881,32 +1851,6 @@ let BSAES_ROL_LANES =
                       mk_small_numeral (32 * k), `n:num`]
                 `!x:int128. word_subword (word_rol x n) (p,8):byte = word_subword x (r,8)` in
       prove(t, GEN_TAC THEN CONV_TAC BSAES_BITWISE_CONV)) (0--15)) [1;2;3]);;
-
-let BSAES_USIMD16_LANES = bsaes_lanes
-  (LAND_CONV (LAND_CONV AARCH32_SIMD_EXPAND_CONV THENC
-              TOP_DEPTH_CONV WORD_SIMPLE_SUBWORD_CONV) THENC
-   REWRITE_CONV[])
-  `!(f:byte->byte) (x:int128). word_subword (usimd16 f x) (p,8) = f (word_subword x (p,8))`;;
-
-let bsaes_lane_eqs conv tm =
-  map (fun p -> GEN_ALL (conv (vsubst [mk_small_numeral (8 * p), `p:num`] tm))) (0--15);;
-
-let BSAES_FIPS_LANE_SIMP_CONV =
-  TOP_DEPTH_CONV (WORD_SIMPLE_SUBWORD_CONV ORELSEC EL_CONV ORELSEC let_CONV ORELSEC
-                  NUM_RED_CONV ORELSEC BETA_CONV);;
-
-let BSAES_FIPS_LANES =
-  bsaes_lane_eqs
-   (LAND_CONV (REWRITE_CONV[fips197_shift_rows; word_join_list_16_8]) THENC BSAES_FIPS_LANE_SIMP_CONV)
-   `word_subword (fips197_shift_rows (x:int128)) (p,8):byte` @
-  bsaes_lane_eqs
-   (LAND_CONV (REWRITE_CONV[fips197_sub_bytes; aes_sub_bytes; aes_sub_bytes_select;
-                            word_join_list_16_8]) THENC BSAES_FIPS_LANE_SIMP_CONV)
-   `word_subword (fips197_sub_bytes (x:int128)) (p,8):byte` @
-  bsaes_lane_eqs
-   (LAND_CONV (REWRITE_CONV[fips197_mix_columns; word_join_list_16_8]) THENC
-    BSAES_FIPS_LANE_SIMP_CONV THENC REWRITE_CONV[aes_mix_word] THENC BSAES_FIPS_LANE_SIMP_CONV)
-   `word_subword (fips197_mix_columns (x:int128)) (p,8):byte`;;
 
 (* MixColumns's multiplications, as doublings. *)
 let BSAES_FFMUL02 = prove
@@ -1927,8 +1871,8 @@ let BSAES_FFMUL03 = prove
    variables. *)
 let BSAES_LANE_CONV =
   let rw = GEN_REWRITE_CONV I
-    (BSAES_PERM_LANES @ BSAES_BYTEREVERSE_LANES @ BSAES_ROUND_KEY_LANES @ BSAES_ROL_LANES @
-     BSAES_USIMD16_LANES @ BSAES_FIPS_LANES @
+    (BSAES_PERM_LANES @ BYTEREVERSE_LANES @ BSAES_ROUND_KEY_LANES @ BSAES_ROL_LANES @
+     USIMD16_LANES @ NEON_AES_FIPS_LANES @
      [bsaes_dsr; bsaes_lsr; bsaes_keyd; bsaes_last_key; fips197_round; fips197_final_round;
       bsaes_mc; bsaes_revm0sr; bsaes_sr; bsaes_srm0; bsaes_m0; bsaes_sbox63;
       BSAES_FFMUL02; BSAES_FFMUL03]) in
@@ -1950,7 +1894,7 @@ let BSAES_BYTE_BLAST_TAC : tactic =
 
 (* Proves an equation of 128-bit words byte by byte. *)
 let BSAES_LANES_TAC =
-  GEN_REWRITE_TAC I [BSAES_WORD_EQ_BYTES] THEN CONV_TAC EXPAND_CASES_CONV THEN
+  GEN_REWRITE_TAC I [NEON_AES_WORD_EQ_BYTES] THEN CONV_TAC EXPAND_CASES_CONV THEN
   CONV_TAC NUM_REDUCE_CONV THEN REPEAT CONJ_TAC THEN
   CONV_TAC(BINOP_CONV BSAES_LANE_CONV) THEN BSAES_BYTE_BLAST_TAC;;
 
@@ -2037,6 +1981,65 @@ let BSAES_EL_REPLICATE = prove
  (`!n (x:A) m. m < n ==> EL m (REPLICATE n x) = x`,
   INDUCT_TAC THEN REWRITE_TAC[CONJUNCT1 LT; REPLICATE] THEN GEN_TAC THEN
   INDUCT_TAC THEN REWRITE_TAC[EL; HD; TL; LT_SUC] THEN ASM_SIMP_TAC[]);;
+
+(* A replicated round key has only one bit per byte in each plane. *)
+let BSAES_REPLICATED_PLANE_BYTE = prove
+ (`!p j (x:int128). p < 16 /\ j < 8
+    ==> word_subword (EL j (bsaes_transpose (REPLICATE 8 x))) (8 * p,8):byte =
+        if bit j (word_subword x (8 * p,8):byte) then word_not (word 0) else word 0`,
+  REPEAT STRIP_TAC THEN REWRITE_TAC[WORD_EQ_BITS_ALT; DIMINDEX_8] THEN
+  X_GEN_TAC `k:num` THEN DISCH_TAC THEN
+  SUBGOAL_THEN `(8 * p + k) DIV 8 = p /\ (8 * p + k) MOD 8 = k /\ 8 * p + k < 128`
+    STRIP_ASSUME_TAC THENL
+   [ASM_SIMP_TAC[DIV_MULT_ADD; MOD_MULT_ADD; ARITH_EQ; DIV_LT; MOD_LT; ADD_CLAUSES] THEN
+    ASM_ARITH_TAC;
+    ASM_SIMP_TAC[BIT_WORD_SUBWORD; BIT_BSAES_TRANSPOSE; BSAES_EL_REPLICATE; DIMINDEX_8;
+                 ARITH_RULE `MIN 8 8 = 8`] THEN
+    COND_CASES_TAC THEN ASM_REWRITE_TAC[BIT_WORD_0; BIT_WORD_NOT; DIMINDEX_8]]);;
+
+let BSAES_TST_BYTE = prove
+ (`!j (x:byte). j < 8
+    ==> (aarch32_tst x (word (2 EXP j)):byte) =
+        if bit j x then word_not (word 0) else word 0`,
+  REPEAT STRIP_TAC THEN REWRITE_TAC[aarch32_tst] THEN
+  SUBGOAL_THEN `word_and (x:byte) (word (2 EXP j)) = word 0 <=> ~bit j x`
+    SUBST1_TAC THENL
+   [ASM_SIMP_TAC[WORD_EQ_BITS_ALT; DIMINDEX_8; BIT_WORD_AND; BIT_WORD_POW2; BIT_WORD_0] THEN
+    ASM_MESON_TAC[];
+    COND_CASES_TAC THEN ASM_REWRITE_TAC[]]);;
+
+let BSAES_TST_LANES = NEON_AES_LANE_RULES
+  (LAND_CONV AARCH32_SIMD_EXPAND_CONV THENC
+   RAND_CONV(REWRITE_CONV[aarch32_tst]) THENC REWRITE_CONV[])
+  `!(x:int128) (y:int128). word_subword (simd16 aarch32_tst x y) (p,8):byte =
+    (aarch32_tst:byte->byte->byte) (word_subword x (p,8)) (word_subword y (p,8))`;;
+
+(* VTST spreads the selected bit to every block's position in its byte.
+   VMVN on planes 0, 1, 5 and 6 accounts for the S-box's xor with 0x63. *)
+let BSAES_KEY_PLANES = map (fun j ->
+  let mask = vsubst [mk_small_numeral (1 lsl j),`m:num`]
+                    `word_duplicate (word m:byte):int128` in
+  let byte_test =
+    let t = mk_small_numeral j in
+    GEN `x:byte` (CONV_RULE NUM_REDUCE_CONV
+      (MP (SPECL [t;`x:byte`] BSAES_TST_BYTE)
+          (ARITH_RULE (vsubst [t,`j:num`] `j < 8`)))) in
+  let tested = vsubst [rhs(concl(WORD_DUPLICATE_CONV mask)),`m:int128`]
+                      `simd16 aarch32_tst (x:int128) m` in
+  let plane = if 0x63 land (1 lsl j) = 0 then tested else mk_comb(`word_not:int128->int128`,tested) in
+  let result = vsubst [mk_small_numeral j,`j:num`]
+    `EL j (bsaes_transpose (REPLICATE 8 (word_xor x (word 0x63636363636363636363636363636363))))` in
+  prove(mk_forall(`x:int128`,mk_eq(plane,result)),
+    GEN_TAC THEN REWRITE_TAC[NEON_AES_WORD_EQ_BYTES] THEN
+    CONV_TAC EXPAND_CASES_CONV THEN
+    SIMP_TAC[BSAES_REPLICATED_PLANE_BYTE; WORD_SUBWORD_NOT; WORD_SUBWORD_XOR;
+             DIMINDEX_8; DIMINDEX_128; ARITH] THEN
+    REWRITE_TAC BSAES_TST_LANES THEN
+    CONV_TAC(DEPTH_CONV (WORD_RED_CONV ORELSEC NUM_RED_CONV)) THEN
+    REWRITE_TAC[byte_test; BIT_WORD_XOR; DIMINDEX_8] THEN
+    CONV_TAC(DEPTH_CONV (BIT_WORD_CONV ORELSEC NUM_RED_CONV)) THEN
+    REPEAT CONJ_TAC THEN COND_CASES_TAC THEN ASM_REWRITE_TAC[WORD_NOT_NOT] THEN
+    CONV_TAC WORD_REDUCE_CONV THEN REWRITE_TAC[])) (0--7);;
 
 (* A VTBL permutation t of a bitsliced block xor a bitsliced key, k in each
    block, is the bitslice of each block's xor with k, permuted by t. *)
@@ -2354,3 +2357,1312 @@ let BSAES_ENCRYPT8_CORE_CORRECT = prove
     AARCH32_STEPS_TAC BSAES_CTR32_EXEC [5] THEN
     ENSURES_FINAL_STATE_TAC THEN ASM_REWRITE_TAC[] THEN
     REPEAT CONJ_TAC THEN BSAES_FINAL_TAC]);;
+
+(* The trace depends on the round count and addresses. Forget each vector
+   result before the next instruction so the AES data path stays symbolic. *)
+let BSAES_TRACE_STEP_TAC i =
+  AARCH32_STEPS_TAC BSAES_CTR32_EXEC [i] THEN
+  DISCARD_ASSUMPTIONS_TAC (fun th ->
+    match concl th with
+    | Comb(Comb(Const("=",_),Comb(Comb(Const("read",_),Const(r,_)),_)),_) ->
+      String.starts_with ~prefix:"Q" r
+    | _ -> false);;
+
+let BSAES_ENCRYPT8_CORE_SAFE = prove
+ (`!n. n = 9 \/ n = 11 \/ n = 13
+    ==> ?f_events. !e pc base ret.
+        aarch32_nowrap (word pc) 0x135c /\
+        aligned 4 base /\ aarch32_nowrap base (128 * n + 16) /\ aarch32_bx_target ret
+        ==> ensures aarch32
+            (\s. aligned_bytes_loaded s (word pc) bsaes_ctr32_mc /\
+                 read PC s = word (pc + 0x7e0) /\ read R4 s = base /\
+                 read R5 s = word (n + 1) /\ read R6 s = word (pc + 0x750) /\
+                 read LR s = ret /\ read events s = e)
+            (\s. read PC s = ret /\
+                 ?delta. read events s = APPEND delta e /\ delta = f_events pc base ret /\
+                         memaccess_inbounds delta [word pc,0x135c;base,128 * n + 16] [])
+            (MAYCHANGE [PC; R4; R5; R6] ,,
+             MAYCHANGE [Q0; Q1; Q2; Q3; Q4; Q5; Q6; Q7; Q8; Q9; Q10; Q11; Q12; Q13; Q14; Q15] ,,
+             MAYCHANGE SOME_FLAGS ,, MAYCHANGE [events])`,
+  GEN_TAC THEN DISCH_THEN(REPEAT_TCL DISJ_CASES_THEN SUBST1_TAC) THENL
+  map (fun rounds ->
+    (* Entry, first middle round, remaining middle rounds and their final
+       table switch, then the last round and return. *)
+    let count lo hi = (hi - lo) / 4 + 1 in
+    let steps = count 0x7e0 0x970 + count 0x9f4 0xcb8 +
+                (rounds - 1) * count 0x980 0xcb8 + 2 +
+                count 0x980 0xc00 + count 0xcd0 0xe20 in
+    META_EXISTS_TAC THEN REWRITE_TAC[SOME_FLAGS; fst BSAES_CTR32_EXEC] THEN
+    CONV_TAC NUM_REDUCE_CONV THEN REPEAT STRIP_TAC THEN
+    ENSURES_INIT_TAC "s0" THEN
+    MAP_EVERY (fun off ->
+      SUBGOAL_THEN (subst[mk_small_numeral off,`off:num`] `aligned 4 (word (pc + off):int32)`) ASSUME_TAC THENL
+       [REWRITE_TAC[WORD_ADD] THEN CONV_TAC(ONCE_DEPTH_CONV NORMALIZE_ALIGNED_WORD_CONV) THEN
+        ASM_MESON_TAC[aligned_bytes_loaded_aligned]; ALL_TAC]) [0x750;0x760] THEN
+    MAP_EVERY BSAES_TRACE_STEP_TAC (1--steps) THEN
+    ENSURES_FINAL_STATE_TAC THEN ASM_REWRITE_TAC[] THEN DISCHARGE_SAFETY_PROPERTY_TAC)
+    [9;11;13]);;
+
+(* VREV32.8 exchanges the schedule's word order and the packed byte order
+   used by the key conversion and by the CTR input. *)
+let BSAES_REVERSE_WORD_BYTES = prove
+ (`!x:int128. usimd4 (word_reversefields 8) (bsaes_round_key x) = word_bytereverse x /\
+              usimd4 (word_reversefields 8) (word_bytereverse x) = bsaes_round_key x`,
+  GEN_TAC THEN CONJ_TAC THEN
+  CONV_TAC(LAND_CONV AARCH32_SIMD_EXPAND_CONV) THEN
+  REWRITE_TAC[bsaes_round_key; WORD_BYTEREVERSE_REVERSEFIELDS; WORD_EQ_BITS_ALT; DIMINDEX_128] THEN
+  CONV_TAC EXPAND_CASES_CONV THEN
+  REWRITE_TAC[BIT_WORD_JOIN; BIT_WORD_SUBWORD; BIT_WORD_REVERSEFIELDS;
+              DIMINDEX_32; DIMINDEX_64; DIMINDEX_128] THEN
+  CONV_TAC NUM_REDUCE_CONV);;
+
+(* With bytes reversed inside each word, only the top word is the
+   counter, in the numeric order VADD.I32 uses. *)
+let BSAES_CTR32_COUNTER = prove
+ (`!iv i. bsaes_round_key (word_bytereverse (aes_ctr32_block iv i)) =
+          word_join
+           (word_add (word_bytereverse (word_subword iv (96,32):int32)) (word i):int32)
+           (word_subword (usimd4 (word_reversefields 8) iv) (0,96):96 word)`,
+  REPEAT GEN_TAC THEN
+  REWRITE_TAC[GSYM (CONJUNCT2 (SPEC_ALL BSAES_REVERSE_WORD_BYTES)); aes_ctr32_block] THEN
+  ABBREV_TAC `c:int32 = word_add (word_bytereverse (word_subword (iv:int128) (96,32):int32)) (word i)` THEN
+  CONV_TAC AARCH32_SIMD_EXPAND_CONV THEN
+  REWRITE_TAC[GSYM WORD_BYTEREVERSE_REVERSEFIELDS; WORD_BYTEREVERSE_BYTEREVERSE] THEN
+  CONV_TAC WORD_BLAST);;
+
+let BSAES_CTR32_ADD = prove
+ (`!c d (nonce:96 word).
+     simd4 word_add (word_join (c:int32) nonce:int128) (word_join (d:int32) (word 0:96 word)) =
+     word_join (word_add c d:int32) nonce`,
+  REPEAT GEN_TAC THEN CONV_TAC(LAND_CONV AARCH32_SIMD_EXPAND_CONV) THEN
+  CONV_TAC WORD_REDUCE_CONV THEN REWRITE_TAC[WORD_ADD_0] THEN
+  ABBREV_TAC `updated:int32 = word_add c d` THEN
+  CONV_TAC WORD_BLAST);;
+
+let BSAES_CTR32_NEXT = prove
+ (`!iv i d.
+    simd4 word_add (bsaes_round_key (word_bytereverse (aes_ctr32_block iv i)))
+                   (word_join (word d:int32) (word 0:96 word)) =
+    bsaes_round_key (word_bytereverse (aes_ctr32_block iv (i + d)))`,
+  REWRITE_TAC[BSAES_CTR32_COUNTER; BSAES_CTR32_ADD; GSYM WORD_ADD_ASSOC; GSYM WORD_ADD]);;
+
+(* The nine VADDs prepare the current batch and the first counter of the
+   next batch, which the wrapper saves before entering the cipher. *)
+let BSAES_CTR32_COUNTERS_CORRECT = prove
+ (`!pc iv i.
+    ensures aarch32
+      (\s. aligned_bytes_loaded s (word pc) bsaes_ctr32_mc /\
+           read PC s = word (pc + 0x1220) /\
+           read Q0 s = bsaes_round_key (word_bytereverse (aes_ctr32_block iv i)) /\
+           read Q8 s = word 0x00000001000000000000000000000000 /\
+           read Q9 s = word 0x00000002000000000000000000000000)
+      (\s. read PC s = word (pc + 0x1244) /\
+           read Q1 s = bsaes_round_key (word_bytereverse (aes_ctr32_block iv (i + 1))) /\
+           read Q2 s = bsaes_round_key (word_bytereverse (aes_ctr32_block iv (i + 2))) /\
+           read Q3 s = bsaes_round_key (word_bytereverse (aes_ctr32_block iv (i + 3))) /\
+           read Q4 s = bsaes_round_key (word_bytereverse (aes_ctr32_block iv (i + 4))) /\
+           read Q5 s = bsaes_round_key (word_bytereverse (aes_ctr32_block iv (i + 5))) /\
+           read Q6 s = bsaes_round_key (word_bytereverse (aes_ctr32_block iv (i + 6))) /\
+           read Q7 s = bsaes_round_key (word_bytereverse (aes_ctr32_block iv (i + 7))) /\
+           read Q10 s = bsaes_round_key (word_bytereverse (aes_ctr32_block iv (i + 8))))
+      (MAYCHANGE [PC] ,, MAYCHANGE [Q1;Q2;Q3;Q4;Q5;Q6;Q7;Q10])`,
+  let vadd n =
+    let th = SPECL [`iv:int128`; `i:num`; mk_small_numeral n] BSAES_CTR32_NEXT in
+    CONV_RULE (LAND_CONV(WORD_REDUCE_CONV THENC AARCH32_SIMD_EXPAND_CONV THENC
+                         WORD_REDUCE_CONV THENC REWRITE_CONV[WORD_ADD_0])) th in
+  let fold = REWRITE_RULE([WORD_ADD_0; GSYM ADD_ASSOC] @ map vadd [1;2;3]) in
+  REWRITE_TAC[fst BSAES_CTR32_EXEC] THEN REPEAT GEN_TAC THEN ENSURES_INIT_TAC "s0" THEN
+  MAP_EVERY (fun step -> AARCH32_STEPS_TAC BSAES_CTR32_EXEC [step] THEN
+       RULE_ASSUM_TAC(CONV_RULE NUM_REDUCE_CONV o fold)) (1--9) THEN
+  ENSURES_FINAL_STATE_TAC THEN ASM_REWRITE_TAC[]);;
+
+(* The compare chain exits after block r. Before that, each conditional
+   branch falls through to load the next block. *)
+let bsaes_ctr32_tail_events = new_definition
+ `bsaes_ctr32_tail_events r pc (buf:int32) =
+    ENUMERATEL r (\i.
+      let addr = word_add buf (word (16 * i)) in
+      let branch = EL i [0x12e4;0x12f4;0x1308;0x1318;0x132c;0x133c] in
+      APPEND (if i < 6 then
+               [EventJump (word (pc + branch),word (pc + if i + 1 = r then 0x134c else branch + 4))]
+              else [])
+             [EventStore (addr,16); EventLoad (addr,16)])`;;
+
+let BSAES_CTR32_TAIL_ENUM =
+  map (fun n ->
+    let th = SPECL [mk_small_numeral n; `f:num->aarch32_uarch_event list`]
+                   (INST_TYPE [`:aarch32_uarch_event`, `:A`] ENUMERATEL_ADD1) in
+    GEN `f:num->aarch32_uarch_event list` (CONV_RULE (LAND_CONV NUM_REDUCE_CONV) th)) (0--6);;
+
+(* The 1 to 7 block tail uses the same keystream register order as the full
+   batch. In each branch r is fixed, so only its first r blocks are read. *)
+let BSAES_CTR32_TAIL_CORRECT = prove
+ (`!pc r j (buf:int32) (inp:num->int128) (stream:num->int128) e.
+    0 < r /\ r < 8 /\ aarch32_nowrap buf (16 * r) /\
+    nonoverlapping (word pc,0x135c) (buf,16 * r)
+    ==> ensures aarch32
+      (\s. aligned_bytes_loaded s (word pc) bsaes_ctr32_mc /\
+           read PC s = word (pc + 0x12d4) /\
+           read R0 s = buf /\ read R1 s = buf /\ read R2 s = word r /\
+           read Q0 s = stream j /\ read Q1 s = stream (j + 1) /\
+           read Q4 s = stream (j + 2) /\ read Q6 s = stream (j + 3) /\
+           read Q3 s = stream (j + 4) /\ read Q7 s = stream (j + 5) /\
+           read Q2 s = stream (j + 6) /\
+           read (memory :> bytes(buf,16 * r)) s = blocks_num inp j r /\ read events s = e)
+      (\s. read PC s = word (pc + 0x134c) /\
+           read events s = APPEND (bsaes_ctr32_tail_events r pc buf) e /\
+           memaccess_inbounds (bsaes_ctr32_tail_events r pc buf) [buf,16 * r] [buf,16 * r] /\
+           read (memory :> bytes(buf,16 * r)) s =
+             blocks_num (\i. word_xor (inp i) (stream i)) j r)
+      (MAYCHANGE [PC;R0;R1] ,,
+       MAYCHANGE [Q0;Q1;Q2;Q3;Q4;Q6;Q7;Q8;Q9;Q10;Q11;Q12;Q13;Q14] ,,
+       MAYCHANGE SOME_FLAGS ,, MAYCHANGE [memory :> bytes(buf,16 * r)] ,, MAYCHANGE [events])`,
+  REWRITE_TAC[fst BSAES_CTR32_EXEC; SOME_FLAGS; NONOVERLAPPING_CLAUSES] THEN REPEAT STRIP_TAC THEN
+  SUBGOAL_THEN `r = 1 \/ r = 2 \/ r = 3 \/ r = 4 \/ r = 5 \/ r = 6 \/ r = 7`
+    MP_TAC THENL [ASM_ARITH_TAC; ALL_TAC] THEN
+  DISCH_THEN(REPEAT_TCL DISJ_CASES_THEN SUBST_ALL_TAC) THENL
+  map2 (fun count last ->
+    let read_blocks = CONV_RULE NUM_REDUCE_CONV (SPEC (mk_small_numeral count) READ_BLOCKS) in
+    let expand = FIRST_CONV [BLOCKS_EXPAND_CONV;
+      GEN_REWRITE_CONV I [read_blocks] THENC EXPAND_CASES_CONV THENC
+      NUM_REDUCE_CONV THENC REWRITE_CONV[WORD_ADD_0; ADD_CLAUSES]] in
+    RULE_ASSUM_TAC(CONV_RULE NUM_REDUCE_CONV) THEN
+    ENSURES_INIT_TAC "s0" THEN
+    FIRST_X_ASSUM(STRIP_ASSUME_TAC o CONV_RULE expand o
+      check (can (term_match [] `read (memory :> bytes(a,n)) s = blocks_num inp j r`) o concl)) THEN
+    BSAES_HALVES_TAC THEN
+    AARCH32_STEPS_TAC BSAES_CTR32_EXEC (1--last) THEN
+    ENSURES_FINAL_STATE_TAC THEN
+    REWRITE_TAC[bsaes_ctr32_tail_events; CONJUNCT1 ENUMERATEL] THEN
+    REWRITE_TAC (CONJUNCT1 ENUMERATEL :: BSAES_CTR32_TAIL_ENUM) THEN CONV_TAC(DEPTH_CONV let_CONV) THEN
+    CONV_TAC(DEPTH_CONV EL_CONV) THEN CONV_TAC NUM_REDUCE_CONV THEN
+    REWRITE_TAC[APPEND; WORD_ADD_0; GSYM ADD_ASSOC; GSYM APPEND_ASSOC] THEN
+    CONV_TAC NUM_REDUCE_CONV THEN ASM_REWRITE_TAC[] THEN CONJ_TAC THENL
+     [DISCHARGE_CONCRETE_MEMACCESS_INBOUNDS_TAC;
+      CONV_TAC expand THEN REWRITE_TAC[el 1 (CONJUNCTS READ_MEMORY_BYTESIZED_SPLIT); WORD_ADD_ADD_WORD] THEN
+      CONV_TAC WORD_REDUCE_CONV THEN
+      CONV_TAC NUM_REDUCE_CONV THEN ASM_REWRITE_TAC[AARCH32_JOIN_HALVES; WORD_XOR_SYM]])
+    (1--7) [5;9;14;18;23;27;30]);;
+
+(* Every input of a full batch is loaded before the first in-place store. *)
+let BSAES_CTR32_STORE8_CORRECT = prove
+ (`!pc j (buf:int32) (inp:num->int128) (stream:num->int128).
+    aarch32_nowrap buf 128 /\ nonoverlapping (word pc,0x135c) (buf,128)
+    ==> ensures aarch32
+      (\s. aligned_bytes_loaded s (word pc) bsaes_ctr32_mc /\
+           read PC s = word (pc + 0x1268) /\
+           read R0 s = buf /\ read R1 s = buf /\
+           read Q0 s = stream j /\ read Q1 s = stream (j + 1) /\
+           read Q4 s = stream (j + 2) /\ read Q6 s = stream (j + 3) /\
+           read Q3 s = stream (j + 4) /\ read Q7 s = stream (j + 5) /\
+           read Q2 s = stream (j + 6) /\ read Q5 s = stream (j + 7) /\
+           read (memory :> bytes(buf,128)) s = blocks_num inp j 8)
+      (\s. read PC s = word (pc + 0x12c4) /\
+           read R0 s = word_add buf (word 128) /\ read R1 s = word_add buf (word 128) /\
+           read Q8 s = word 0x00000001000000000000000000000000 /\
+           read Q9 s = word 0x00000002000000000000000000000000 /\
+           read (memory :> bytes(buf,128)) s =
+             blocks_num (\i. word_xor (inp i) (stream i)) j 8)
+      (MAYCHANGE [PC;R0;R1] ,,
+       MAYCHANGE [Q0;Q1;Q2;Q3;Q4;Q5;Q6;Q7;Q8;Q9;Q10;Q11;Q12;Q13;Q14;Q15] ,,
+       MAYCHANGE [memory :> bytes(buf,128)] ,, MAYCHANGE [events])`,
+  let expand =
+    REWRITE_CONV[ARITH_RULE `128 = 16 * 8`] THENC
+    BLOCKS_EXPAND_CONV in
+  REWRITE_TAC[fst BSAES_CTR32_EXEC; NONOVERLAPPING_CLAUSES] THEN REPEAT STRIP_TAC THEN
+  ENSURES_INIT_TAC "s0" THEN
+  FIRST_X_ASSUM(STRIP_ASSUME_TAC o CONV_RULE expand o
+    check (can (term_match [] `read (memory :> bytes(a,128)) s = blocks_num inp j 8`) o concl)) THEN
+  BSAES_HALVES_TAC THEN
+  AARCH32_STEPS_TAC BSAES_CTR32_EXEC (1--23) THEN
+  ENSURES_FINAL_STATE_TAC THEN ASM_REWRITE_TAC[] THEN
+  CONV_TAC expand THEN REWRITE_TAC[el 1 (CONJUNCTS READ_MEMORY_BYTESIZED_SPLIT); WORD_ADD_ADD_WORD] THEN
+  CONV_TAC NUM_REDUCE_CONV THEN ASM_REWRITE_TAC[AARCH32_JOIN_HALVES; WORD_XOR_SYM]);;
+
+(* Full-batch stores expose only the in-place buffer address. *)
+let BSAES_CTR32_STORE8_SAFE = prove
+ (`?f_events. !e pc buf.
+    aarch32_nowrap buf 128 /\ nonoverlapping (word pc,0x135c) (buf,128)
+    ==> ensures aarch32
+      (\s. aligned_bytes_loaded s (word pc) bsaes_ctr32_mc /\
+           read PC s = word (pc + 0x1268) /\
+           read R0 s = buf /\ read R1 s = buf /\ read events s = e)
+      (\s. read PC s = word (pc + 0x12c4) /\
+           read R0 s = word_add buf (word 128) /\ read R1 s = word_add buf (word 128) /\
+           ?delta. read events s = APPEND delta e /\ delta = f_events buf /\
+                   memaccess_inbounds delta [buf,128] [buf,128])
+      (MAYCHANGE [PC; R0; R1] ,,
+       MAYCHANGE [Q0; Q1; Q2; Q3; Q4; Q5; Q6; Q7; Q8; Q9; Q10; Q11; Q12; Q13; Q14; Q15] ,,
+       MAYCHANGE [memory :> bytes(buf,128)] ,, MAYCHANGE [events])`,
+  META_EXISTS_TAC THEN REWRITE_TAC[fst BSAES_CTR32_EXEC; NONOVERLAPPING_CLAUSES] THEN REPEAT STRIP_TAC THEN
+  ENSURES_INIT_TAC "s0" THEN MAP_EVERY BSAES_TRACE_STEP_TAC (1--23) THEN
+  ENSURES_FINAL_STATE_TAC THEN ASM_REWRITE_TAC[] THEN DISCHARGE_SAFETY_PROPERTY_TAC);;
+
+(* For every tail, its public length selects all loads, stores and branches. *)
+let BSAES_CTR32_TAIL_SAFE = prove
+ (`!r. 0 < r /\ r < 8
+   ==> ?f_events. !e pc buf.
+    aarch32_nowrap buf (16 * r) /\ nonoverlapping (word pc,0x135c) (buf,16 * r)
+    ==> ensures aarch32
+      (\s. aligned_bytes_loaded s (word pc) bsaes_ctr32_mc /\
+           read PC s = word (pc + 0x12d4) /\
+           read R0 s = buf /\ read R1 s = buf /\ read R2 s = word r /\ read events s = e)
+      (\s. read PC s = word (pc + 0x134c) /\
+           ?delta. read events s = APPEND delta e /\ delta = f_events pc buf /\
+                   memaccess_inbounds delta [buf,16 * r] [buf,16 * r])
+      (MAYCHANGE [PC; R0; R1] ,,
+       MAYCHANGE [Q0;Q1;Q2;Q3;Q4;Q6;Q7;Q8;Q9;Q10;Q11;Q12;Q13;Q14] ,,
+       MAYCHANGE SOME_FLAGS ,, MAYCHANGE [memory :> bytes(buf,16 * r)] ,, MAYCHANGE [events])`,
+  GEN_TAC THEN STRIP_TAC THEN
+  SUBGOAL_THEN `r = 1 \/ r = 2 \/ r = 3 \/ r = 4 \/ r = 5 \/ r = 6 \/ r = 7`
+    MP_TAC THENL [ASM_ARITH_TAC; ALL_TAC] THEN
+  DISCH_THEN(REPEAT_TCL DISJ_CASES_THEN SUBST_ALL_TAC) THENL
+  map (fun last ->
+    META_EXISTS_TAC THEN REWRITE_TAC[fst BSAES_CTR32_EXEC; SOME_FLAGS; NONOVERLAPPING_CLAUSES] THEN
+    CONV_TAC NUM_REDUCE_CONV THEN REPEAT STRIP_TAC THEN
+    ENSURES_INIT_TAC "s0" THEN MAP_EVERY BSAES_TRACE_STEP_TAC (1--last) THEN
+    ENSURES_FINAL_STATE_TAC THEN ASM_REWRITE_TAC[] THEN DISCHARGE_SAFETY_PROPERTY_TAC)
+    [5;9;14;18;23;27;30]);;
+
+(* The key converter keeps the first key separate from the planes. Its
+   cursor points after the last committed group of eight planes. *)
+let bsaes_key_planes = new_definition
+ `bsaes_key_planes (ks:int128 list) j =
+    EL (j MOD 8) (bsaes_transpose (REPLICATE 8 (bsaes_keyd (EL (j DIV 8 + 1) ks))))`;;
+
+let BSAES_KEY_PLANE_INDEX = prove
+ (`!ks r j. j < 8
+    ==> bsaes_key_planes ks (8 * r + j) =
+        EL j (bsaes_transpose (REPLICATE 8 (bsaes_keyd (EL (r + 1) ks))))`,
+  SIMP_TAC[bsaes_key_planes; DIV_MULT_ADD; MOD_MULT_ADD; DIV_LT; MOD_LT;
+           ADD_CLAUSES; ARITH_EQ]);;
+
+(* VREV32's expanded register result, as the simulator leaves it. *)
+let BSAES_REVERSE_REG =
+  map (CONV_RULE(LAND_CONV AARCH32_SIMD_EXPAND_CONV))
+      (CONJUNCTS (SPEC_ALL BSAES_REVERSE_WORD_BYTES));;
+
+let BSAES_KEY_CONVERT_INIT_CORRECT = prove
+ (`!pc n ks (key:int32) (frame:int32).
+    0 < n /\ n <= 13 /\ aarch32_nowrap (word pc) 0x135c /\
+    aarch32_nowrap key 32 /\ aligned 4 frame /\ aarch32_nowrap frame 16 /\
+    nonoverlapping (word pc,0x135c) (frame,16)
+    ==> ensures aarch32
+      (\s. aligned_bytes_loaded s (word pc) bsaes_ctr32_mc /\
+           read PC s = word (pc + 0xe30) /\ read R4 s = key /\ read R5 s = word (n + 1) /\
+           read R12 s = frame /\
+           read (memory :> bytes128 key) s = bsaes_round_key (EL 0 ks) /\
+           read (memory :> bytes128 (word_add key (word 16))) s = bsaes_round_key (EL 1 ks))
+      (\s. read PC s = word (pc + 0xe70) /\
+           read R4 s = word_add key (word 32) /\ read R5 s = word n /\
+           read R6 s = word (pc + 0x770) /\ read R12 s = word_add frame (word 16) /\
+           read Q8 s = word 0x01010101010101010101010101010101 /\
+           read Q9 s = word 0x02020202020202020202020202020202 /\
+           read Q10 s = word 0x04040404040404040404040404040404 /\
+           read Q11 s = word 0x08080808080808080808080808080808 /\
+           read Q12 s = word 0x10101010101010101010101010101010 /\
+           read Q13 s = word 0x20202020202020202020202020202020 /\
+           read Q14 s = word 0x0004080c0105090d02060a0e03070b0f /\
+           read Q15 s = word_bytereverse (EL 1 ks) /\
+           read (memory :> bytes128 frame) s = word_bytereverse (EL 0 ks))
+      (MAYCHANGE [PC; R4; R5; R6; R12] ,,
+       MAYCHANGE [Q7; Q8; Q9; Q10; Q11; Q12; Q13; Q14; Q15] ,,
+       MAYCHANGE [memory :> bytes(frame,16)] ,, MAYCHANGE [events])`,
+  REWRITE_TAC[fst BSAES_CTR32_EXEC] THEN REPEAT STRIP_TAC THEN
+  ENSURES_INIT_TAC "s0" THEN BSAES_HALVES_TAC THEN
+  FIRST_ASSUM(STRIP_ASSUME_TAC o MATCH_MP BSAES_CONSTS o
+    check (fun th -> fst(strip_comb(concl th)) =
+                     `aligned_bytes_loaded:aarch32state->int32->byte list->bool`)) THEN
+  AARCH32_STEPS_TAC BSAES_CTR32_EXEC (1--3) THEN
+  SUBGOAL_THEN `word_sub (word (pc + 0xe30)) (word 0x6c0):int32 = word (pc + 0x770)`
+    (fun th -> RULE_ASSUM_TAC(REWRITE_RULE[th])) THENL
+   [REWRITE_TAC[WORD_ADD] THEN CONV_TAC WORD_RULE; ALL_TAC] THEN
+  SUBGOAL_THEN `aligned 4 (word (pc + 0x770):int32)` ASSUME_TAC THENL
+   [REWRITE_TAC[WORD_ADD] THEN CONV_TAC(ONCE_DEPTH_CONV NORMALIZE_ALIGNED_WORD_CONV) THEN
+    ASM_MESON_TAC[aligned_bytes_loaded_aligned]; ALL_TAC] THEN
+  AARCH32_STEPS_TAC BSAES_CTR32_EXEC (4--13) THEN
+  RULE_ASSUM_TAC(REWRITE_RULE(AARCH32_JOIN_HALVES :: BSAES_REVERSE_REG)) THEN
+  AARCH32_STEPS_TAC BSAES_CTR32_EXEC (14--16) THEN
+  ENSURES_FINAL_STATE_TAC THEN
+  REWRITE_TAC[el 1 (CONJUNCTS READ_MEMORY_BYTESIZED_SPLIT)] THEN
+  ASM_REWRITE_TAC[AARCH32_JOIN_HALVES; GSYM WORD_ADD; GSYM WORD_ADD_ASSOC] THEN
+  REWRITE_TAC[WORD_ADD] THEN CONV_TAC WORD_RULE);;
+
+(* The two VTBLs in the key loop use .LM0, one doubleword at a time. *)
+let BSAES_KEY_M0 = prove
+ (`!x:int128.
+     word_join
+       (usimd8 (aarch32_tbl 2 (word_join (word 0:int128) x:256 word))
+               (word 0x0004080c0105090d))
+       (usimd8 (aarch32_tbl 2 (word_join (word 0:int128) x:256 word))
+               (word 0x02060a0e03070b0f)):int128 =
+     bsaes_perm bsaes_m0 x`,
+  GEN_TAC THEN
+  GEN_REWRITE_TAC I [NEON_AES_WORD_EQ_BYTES] THEN
+  CONV_TAC EXPAND_CASES_CONV THEN CONV_TAC NUM_REDUCE_CONV THEN
+  REWRITE_TAC(BSAES_PERM_LANES @ [bsaes_m0]) THEN
+  CONV_TAC(DEPTH_CONV EL_CONV) THEN CONV_TAC NUM_REDUCE_CONV THEN
+  CONV_TAC(AARCH32_SIMD_EXPAND_CONV THENC
+    TOP_DEPTH_CONV (AARCH32_TBL_CONV ORELSEC WORD_RED_CONV ORELSEC WORD_SIMPLE_SUBWORD_CONV)) THEN
+  REWRITE_TAC[]);;
+
+let BSAES_KEY_M0_REG = CONV_RULE (LAND_CONV(AARCH32_SIMD_EXPAND_CONV THENC
+  DEPTH_CONV (AARCH32_TBL_CONV ORELSEC WORD_RED_CONV ORELSEC WORD_SIMPLE_SUBWORD_CONV))) (SPEC_ALL BSAES_KEY_M0);;
+
+let BSAES_KEY_PLANE_REG =
+  map (CONV_RULE(LAND_CONV(AARCH32_SIMD_EXPAND_CONV THENC DEPTH_CONV WORD_RED_CONV)) o SPEC_ALL)
+      BSAES_KEY_PLANES;;
+
+(* The i-th pass converts one round key and loads its successor. *)
+let BSAES_KEY_CONVERT_STEP_CORRECT = prove
+ (`!pc r (x:int128) (y:int128) (key:int32) (dst:int32).
+    0 < r /\ r <= 13 /\ aarch32_nowrap (word pc) 0x135c /\
+    aarch32_nowrap key 16 /\ aligned 4 dst /\ aarch32_nowrap dst 128 /\
+    nonoverlapping (word pc,0x135c) (dst,128)
+    ==> ensures aarch32
+      (\s. aligned_bytes_loaded s (word pc) bsaes_ctr32_mc /\
+           read PC s = word (pc + 0xe70) /\ read R4 s = key /\
+           read R5 s = word r /\ read R12 s = dst /\
+           read Q8 s = word 0x01010101010101010101010101010101 /\
+           read Q9 s = word 0x02020202020202020202020202020202 /\
+           read Q10 s = word 0x04040404040404040404040404040404 /\
+           read Q11 s = word 0x08080808080808080808080808080808 /\
+           read Q12 s = word 0x10101010101010101010101010101010 /\
+           read Q13 s = word 0x20202020202020202020202020202020 /\
+           read Q14 s = word 0x0004080c0105090d02060a0e03070b0f /\
+           read Q15 s = word_bytereverse x /\ read (memory :> bytes128 key) s = bsaes_round_key y)
+      (\s. read PC s = word (pc + (if r = 1 then 0xec4 else 0xe70)) /\
+           read R4 s = word_add key (word 16) /\ read R5 s = word (r - 1) /\
+           read R12 s = word_add dst (word 128) /\ read Q15 s = word_bytereverse y /\
+           (!j. j < 8 ==> read (memory :> bytes128 (word_add dst (word (16 * j)))) s =
+                 EL j (bsaes_transpose (REPLICATE 8 (bsaes_keyd x)))))
+      (MAYCHANGE [PC; R4; R5; R12] ,,
+       MAYCHANGE [Q0; Q1; Q2; Q3; Q4; Q5; Q6; Q7; Q15] ,,
+       MAYCHANGE SOME_FLAGS ,, MAYCHANGE [memory :> bytes(dst,128)] ,, MAYCHANGE [events])`,
+  REWRITE_TAC[fst BSAES_CTR32_EXEC; SOME_FLAGS] THEN REPEAT STRIP_TAC THEN
+  ENSURES_INIT_TAC "s0" THEN BSAES_HALVES_TAC THEN
+  (* Both halves of Q7 are needed before discarding the earlier states. *)
+  AARCH32_VSTEPS_TAC BSAES_CTR32_EXEC (1--2) THEN
+  RULE_ASSUM_TAC(CONV_RULE (TOP_DEPTH_CONV WORD_SIMPLE_SUBWORD_CONV)) THEN
+  RULE_ASSUM_TAC(REWRITE_RULE[AARCH32_JOIN_HALVES; BSAES_KEY_M0; BSAES_KEY_M0_REG]) THEN
+  DISCARD_OLDSTATE_TAC "s2" THEN
+  AARCH32_STEPS_TAC BSAES_CTR32_EXEC (3--18) THEN
+  RULE_ASSUM_TAC(REWRITE_RULE(BSAES_REVERSE_REG @ BSAES_KEY_PLANE_REG)) THEN
+  AARCH32_STEPS_TAC BSAES_CTR32_EXEC [19] THEN
+  RULE_ASSUM_TAC(REWRITE_RULE(AARCH32_JOIN_HALVES :: BSAES_REVERSE_REG)) THEN
+  AARCH32_STEPS_TAC BSAES_CTR32_EXEC [20] THEN
+  SUBGOAL_THEN `1 <= r` ASSUME_TAC THENL [ASM_ARITH_TAC; ALL_TAC] THEN
+  SUBGOAL_THEN `val(word_sub (word r) (word 1):int32) = 0 <=> r = 1`
+    (fun th -> RULE_ASSUM_TAC(REWRITE_RULE[th])) THENL
+   [ASM_SIMP_TAC[WORD_SUB_WORD_LE; DIMINDEX_32; ARITH_RULE `r <= 13 ==> r - 1 < 2 EXP 32`;
+                 VAL_WORD_EQ; ARITH_RULE `1 <= r ==> (r - 1 = 0 <=> r = 1)`]; ALL_TAC] THEN
+  DISJ_CASES_THEN (fun th -> RULE_ASSUM_TAC(REWRITE_RULE[th]) THEN ASSUME_TAC th)
+    (SPEC `r = 1` EXCLUDED_MIDDLE) THEN
+  AARCH32_STEPS_TAC BSAES_CTR32_EXEC [21] THEN
+  ENSURES_FINAL_STATE_TAC THEN
+  ASM_SIMP_TAC[WORD_SUB_WORD_LE; WORD_SUB_REFL] THEN
+  CONV_TAC (DEPTH_CONV EXPAND_CASES_CONV) THEN CONV_TAC NUM_REDUCE_CONV THEN
+  REWRITE_TAC[WORD_ADD_0; el 1 (CONJUNCTS READ_MEMORY_BYTESIZED_SPLIT)] THEN
+  REWRITE_TAC[WORD_ADD_ADD_WORD] THEN CONV_TAC NUM_REDUCE_CONV THEN
+  ASM_REWRITE_TAC[AARCH32_JOIN_HALVES; bsaes_keyd]);;
+
+let bsaes_key_convert_inv =
+ `\i s. read R4 s = word_add key (word (16 * (i + 2))) /\
+         read R5 s = word (n - i) /\ read R6 s = word (pc + 0x770) /\
+         read R12 s = word_add frame (word (16 + 128 * i)) /\ read LR s = ret /\
+         read Q8 s = word 0x01010101010101010101010101010101 /\
+         read Q9 s = word 0x02020202020202020202020202020202 /\
+         read Q10 s = word 0x04040404040404040404040404040404 /\
+         read Q11 s = word 0x08080808080808080808080808080808 /\
+         read Q12 s = word 0x10101010101010101010101010101010 /\
+         read Q13 s = word 0x20202020202020202020202020202020 /\
+         read Q14 s = word 0x0004080c0105090d02060a0e03070b0f /\
+         read Q15 s = word_bytereverse (EL (i + 1) ks) /\
+         read (memory :> bytes128 frame) s = word_bytereverse (EL 0 ks) /\
+         read (memory :> bytes(key,16 * (n + 2))) s =
+           blocks_num (\j. EL j (bsaes_schedule n ks)) 0 (n + 2) /\
+         read (memory :> bytes(word_add frame (word 16),16 * (8 * i))) s =
+           blocks_num (bsaes_key_planes ks) 0 (8 * i)`;;
+
+let BSAES_KEY_SOURCE_TAC j =
+  FIRST_ASSUM(fun th ->
+    if can (term_match [] `read (memory :> bytes(key,m)) s = blocks_num (\j. EL j (bsaes_schedule n ks)) 0 k`) (concl th)
+    then MP_TAC(SPEC j (REWRITE_RULE[READ_BLOCKS] th)) else NO_TAC) THEN
+  ANTS_TAC THENL [ASM_ARITH_TAC; ALL_TAC] THEN
+  REWRITE_TAC[ADD_CLAUSES; WORD_ADD_0; MULT_CLAUSES] THEN
+  ASM_SIMP_TAC[BSAES_SCHEDULE_EL] THEN
+  TRY (SUBGOAL_THEN (mk_comb(mk_comb(`(<):num->num->bool`,j),`n + 2:num`)) ASSUME_TAC THENL
+        [ASM_ARITH_TAC; ALL_TAC]) THEN
+  ASM_SIMP_TAC[BSAES_SCHEDULE_EL; ARITH] THEN DISCH_TAC;;
+
+let BSAES_KEY_CONVERT_CORRECT = prove
+ (`!pc n ks (key:int32) (frame:int32) ret.
+    0 < n /\ n <= 13 /\ aarch32_nowrap (word pc) 0x135c /\
+    aarch32_nowrap key (16 * (n + 2)) /\
+    aligned 4 frame /\ aarch32_nowrap frame (16 + 128 * n) /\
+    nonoverlapping (word pc,0x135c) (frame,16 + 128 * n) /\
+    nonoverlapping (key,16 * (n + 2)) (frame,16 + 128 * n) /\
+    aarch32_bx_target ret
+    ==> ensures aarch32
+      (\s. aligned_bytes_loaded s (word pc) bsaes_ctr32_mc /\
+           read PC s = word (pc + 0xe30) /\ read R4 s = key /\ read R5 s = word (n + 1) /\
+           read R12 s = frame /\ read LR s = ret /\
+           read (memory :> bytes(key,16 * (n + 2))) s =
+             blocks_num (\j. EL j (bsaes_schedule n ks)) 0 (n + 2))
+      (\s. read PC s = ret /\ read R6 s = word (pc + 0x770) /\
+           read R12 s = word_add frame (word (16 + 128 * n)) /\
+           read Q7 s = word 0x63636363636363636363636363636363 /\
+           read Q15 s = word_bytereverse (EL (n + 1) ks) /\
+           read (memory :> bytes128 frame) s = word_bytereverse (EL 0 ks) /\
+           read (memory :> bytes(word_add frame (word 16),16 * (8 * n))) s =
+             blocks_num (bsaes_key_planes ks) 0 (8 * n))
+      (MAYCHANGE [PC; R4; R5; R6; R12] ,,
+       MAYCHANGE [Q0;Q1;Q2;Q3;Q4;Q5;Q6;Q7;Q8;Q9;Q10;Q11;Q12;Q13;Q14;Q15] ,,
+       MAYCHANGE SOME_FLAGS ,, MAYCHANGE [memory :> bytes(frame,16 + 128 * n)] ,,
+       MAYCHANGE [events])`,
+  REWRITE_TAC[fst BSAES_CTR32_EXEC; SOME_FLAGS; NONOVERLAPPING_CLAUSES] THEN
+  REPEAT STRIP_TAC THEN
+  ENSURES_WHILE_UP2_TAC `n:num` `pc + 0xe70` `pc + 0xec4` bsaes_key_convert_inv THEN
+  REPEAT CONJ_TAC THENL
+   [ASM_ARITH_TAC;
+    ENSURES_INIT_TAC "s0" THEN
+    BSAES_KEY_SOURCE_TAC `0` THEN BSAES_KEY_SOURCE_TAC `1` THEN
+    MP_TAC(SPECL [`pc:num`;`n:num`;`ks:int128 list`;`key:int32`;`frame:int32`]
+                 BSAES_KEY_CONVERT_INIT_CORRECT) THEN
+    ASM_REWRITE_TAC[fst BSAES_CTR32_EXEC; NONOVERLAPPING_CLAUSES] THEN ANTS_TAC THENL
+     [REPEAT CONJ_TAC THENL
+       [UNDISCH_TAC `aarch32_nowrap key (16 * (n + 2))` THEN REWRITE_TAC[aarch32_nowrap] THEN ARITH_TAC;
+        UNDISCH_TAC `aarch32_nowrap frame (16 + 128 * n)` THEN REWRITE_TAC[aarch32_nowrap] THEN ARITH_TAC;
+        MATCH_MP_TAC NONOVERLAPPING_SUBREGIONS THEN
+        MAP_EVERY EXISTS_TAC [`word pc:int32`;`0x135c`;`frame:int32`;`16 + 128 * n`] THEN
+        ASM_REWRITE_TAC[CONTAINED_QFREE; WORD_SUB_REFL; VAL_WORD_0] THEN ASM_ARITH_TAC]; ALL_TAC] THEN
+    AARCH32_BIGSTEP_TAC BSAES_CTR32_EXEC "s1" THEN
+    ENSURES_FINAL_STATE_TAC THEN CONV_TAC NUM_REDUCE_CONV THEN
+    ASM_REWRITE_TAC[MULT_CLAUSES; ADD_CLAUSES; SUB_0; blocks_num;
+                    READ_COMPONENT_COMPOSE; READ_BYTES_TRIVIAL];
+    X_GEN_TAC `i:num` THEN STRIP_TAC THEN ENSURES_INIT_TAC "s0" THEN
+    BSAES_KEY_SOURCE_TAC `i + 2` THEN
+    MP_TAC(SPECL [`pc:num`;`n - i:num`;`EL (i + 1) (ks:int128 list)`;
+      `EL (i + 2) (ks:int128 list)`;`word_add key (word (16 * (i + 2))):int32`;
+      `word_add frame (word (16 + 128 * i)):int32`] BSAES_KEY_CONVERT_STEP_CORRECT) THEN
+    ASM_REWRITE_TAC[fst BSAES_CTR32_EXEC; NONOVERLAPPING_CLAUSES; SOME_FLAGS] THEN
+    ANTS_TAC THENL
+     [REPEAT CONJ_TAC THEN TRY ASM_ARITH_TAC THENL
+       [MATCH_MP_TAC AARCH32_NOWRAP_OFFSET THEN EXISTS_TAC `16 * (n + 2)` THEN
+        ASM_REWRITE_TAC[] THEN ASM_ARITH_TAC;
+        MATCH_MP_TAC ALIGNED_WORD_ADD THEN ASM_REWRITE_TAC[ALIGNED_WORD; DIMINDEX_32] THEN
+        CONV_TAC NUM_REDUCE_CONV THEN CONJ_TAC THENL
+         [CONV_TAC DIVIDES_CONV;
+          MATCH_MP_TAC DIVIDES_ADD THEN CONJ_TAC THENL
+           [CONV_TAC DIVIDES_CONV; MATCH_MP_TAC DIVIDES_RMUL THEN CONV_TAC DIVIDES_CONV]];
+        MATCH_MP_TAC AARCH32_NOWRAP_OFFSET THEN EXISTS_TAC `16 + 128 * n` THEN
+        ASM_REWRITE_TAC[] THEN ASM_ARITH_TAC;
+        MATCH_MP_TAC NONOVERLAPPING_SUBREGIONS THEN
+        MAP_EVERY EXISTS_TAC [`word pc:int32`;`0x135c`;`frame:int32`;`16 + 128 * n`] THEN
+        ASM_REWRITE_TAC[CONTAINED_QFREE; WORD_SUB_REFL; VAL_WORD_0;
+           WORD_RULE `word_sub (word_add a b) a:int32 = b`] THEN
+        ASM_SIMP_TAC[VAL_WORD_EQ; DIMINDEX_32; ARITH_RULE `i < n /\ n <= 13 ==> 16 + 128 * i < 2 EXP 32`] THEN
+        ASM_ARITH_TAC]; ALL_TAC] THEN
+    AARCH32_BIGSTEP_TAC BSAES_CTR32_EXEC "s1" THEN ENSURES_FINAL_STATE_TAC THEN
+    SUBGOAL_THEN `(n - i = 1 <=> ~(i + 1 < n)) /\ (n - i - 1 = n - (i + 1))`
+      STRIP_ASSUME_TAC THENL [ASM_ARITH_TAC; ALL_TAC] THEN
+    ASM_REWRITE_TAC[WORD_ADD_ADD_WORD;
+        ARITH_RULE `16 * (i + 2) + 16 = 16 * ((i + 1) + 2) /\
+                    16 + 128 * i + 128 = 16 + 128 * (i + 1) /\
+                    (i + 1) + 1 = i + 2 /\ 8 * (i + 1) = 8 * i + 8`] THEN
+    GEN_REWRITE_TAC ONCE_DEPTH_CONV [BLOCKS_APPEND] THEN
+    ASM_REWRITE_TAC[ADD_CLAUSES; WORD_ADD_ADD_WORD; ARITH;
+        ARITH_RULE `16 * (8 * i) = 128 * i /\ (16 + 128 * i) + 128 = 16 + 128 * (i + 1)`] THEN
+    CONJ_TAC THENL
+     [COND_CASES_TAC THEN ASM_REWRITE_TAC[];
+      REWRITE_TAC[CONV_RULE NUM_REDUCE_CONV (SPEC `8` READ_BLOCKS)] THEN
+      SIMP_TAC[BSAES_KEY_PLANE_INDEX] THEN ASM_REWRITE_TAC[]];
+    REWRITE_TAC[SUB_REFL] THEN ENSURES_INIT_TAC "s0" THEN
+    AARCH32_STEPS_TAC BSAES_CTR32_EXEC [1;2] THEN ENSURES_FINAL_STATE_TAC THEN ASM_REWRITE_TAC[]]
+ );;
+
+let BSAES_KEY_CONVERT_SAFE = prove
+ (`!n. n = 9 \/ n = 11 \/ n = 13
+    ==> ?f_events. !e pc key frame ret.
+        aarch32_nowrap (word pc) 0x135c /\
+        aarch32_nowrap key (16 * (n + 2)) /\ aligned 4 frame /\
+        aarch32_nowrap frame (16 + 128 * n) /\
+        nonoverlapping (word pc,0x135c) (frame,16 + 128 * n) /\ aarch32_bx_target ret
+        ==> ensures aarch32
+            (\s. aligned_bytes_loaded s (word pc) bsaes_ctr32_mc /\
+                 read PC s = word (pc + 0xe30) /\ read R4 s = key /\
+                 read R5 s = word (n + 1) /\ read R12 s = frame /\
+                 read LR s = ret /\ read events s = e)
+            (\s. read PC s = ret /\ read R6 s = word (pc + 0x770) /\
+                 read R12 s = word_add frame (word (16 + 128 * n)) /\
+                 ?delta. read events s = APPEND delta e /\ delta = f_events pc key frame ret /\
+                         memaccess_inbounds delta [word pc,0x135c;key,16 * (n + 2)] [frame,16 + 128 * n])
+            (MAYCHANGE [PC; R4; R5; R6; R12] ,,
+             MAYCHANGE [Q0; Q1; Q2; Q3; Q4; Q5; Q6; Q7; Q8; Q9; Q10; Q11; Q12; Q13; Q14; Q15] ,,
+             MAYCHANGE SOME_FLAGS ,, MAYCHANGE [memory :> bytes(frame,16 + 128 * n)] ,,
+             MAYCHANGE [events])`,
+  GEN_TAC THEN DISCH_THEN(REPEAT_TCL DISJ_CASES_THEN SUBST1_TAC) THENL
+  map (fun rounds ->
+    META_EXISTS_TAC THEN REWRITE_TAC[SOME_FLAGS; fst BSAES_CTR32_EXEC; NONOVERLAPPING_CLAUSES] THEN
+    CONV_TAC NUM_REDUCE_CONV THEN REPEAT STRIP_TAC THEN
+    ENSURES_INIT_TAC "s0" THEN MAP_EVERY BSAES_TRACE_STEP_TAC (1--3) THEN
+    SUBGOAL_THEN `word_sub (word (pc + 0xe30)) (word 0x6c0):int32 = word (pc + 0x770)`
+      (fun th -> RULE_ASSUM_TAC(REWRITE_RULE[th])) THENL
+     [REWRITE_TAC[WORD_ADD] THEN CONV_TAC WORD_RULE; ALL_TAC] THEN
+    SUBGOAL_THEN `aligned 4 (word (pc + 0x770):int32)` ASSUME_TAC THENL
+     [REWRITE_TAC[WORD_ADD] THEN CONV_TAC(ONCE_DEPTH_CONV NORMALIZE_ALIGNED_WORD_CONV) THEN
+      ASM_MESON_TAC[aligned_bytes_loaded_aligned]; ALL_TAC] THEN
+    MAP_EVERY BSAES_TRACE_STEP_TAC (4--(16 + 21 * rounds + 2)) THEN
+    ENSURES_FINAL_STATE_TAC THEN ASM_REWRITE_TAC[] THEN DISCHARGE_SAFETY_PROPERTY_TAC)
+    [9;11;13]);;
+
+(* Allocates the scratch frame and calls the key converter. *)
+let BSAES_CTR32_ENTER_CORRECT = prove
+ (`!pc n (key:int32) (ivec:int32) (frame:int32).
+    aligned 4 frame /\ aarch32_nowrap frame (144 + 128 * n + 4) /\ aarch32_nowrap key 244 /\
+    aligned 4 key /\ aarch32_nowrap (word pc) 0x135c
+    ==> ensures aarch32
+      (\s. aligned_bytes_loaded s (word pc) bsaes_ctr32_mc /\ read PC s = word (pc + 0x11bc) /\
+           read R12 s = word_add frame (word (144 + 128 * n)) /\
+           read SP s = word_add frame (word (48 + 128 * n)) /\
+           read R3 s = key /\
+           read (memory :> bytes32 (word_add frame (word (144 + 128 * n)))) s = ivec /\
+           read (memory :> bytes32 (word_add key (word 240))) s = word (n + 1))
+      (\s. read PC s = word (pc + 0xe30) /\ read LR s = word (pc + 0x11e4) /\
+           read R8 s = ivec /\ read R9 s = word_add frame (word (32 + 128 * n)) /\
+           read R10 s = word (n + 1) /\ read R4 s = key /\ read R5 s = word (n + 1) /\
+           read R12 s = frame /\ read SP s = frame)
+      (MAYCHANGE [PC; LR; SP; R4; R5; R8; R9; R10; R12] ,, MAYCHANGE [events])`,
+  REWRITE_TAC[fst BSAES_CTR32_EXEC] THEN REPEAT STRIP_TAC THEN
+  SUBGOAL_THEN `aligned 4 (word_add frame (word (144 + 128 * n)):int32)` ASSUME_TAC THENL
+   [MATCH_MP_TAC ALIGNED_WORD_ADD THEN ASM_REWRITE_TAC[ALIGNED_WORD; DIMINDEX_32] THEN
+    CONV_TAC NUM_REDUCE_CONV THEN CONJ_TAC THENL
+     [CONV_TAC DIVIDES_CONV;
+      MATCH_MP_TAC DIVIDES_ADD THEN CONJ_TAC THENL
+       [CONV_TAC DIVIDES_CONV; MATCH_MP_TAC DIVIDES_RMUL THEN CONV_TAC DIVIDES_CONV]]; ALL_TAC] THEN
+  SUBGOAL_THEN `aarch32_nowrap (word_add frame (word (144 + 128 * n))) 4` ASSUME_TAC THENL
+   [MATCH_MP_TAC AARCH32_NOWRAP_OFFSET THEN EXISTS_TAC `144 + 128 * n + 4` THEN ASM_REWRITE_TAC[] THEN ARITH_TAC;
+    ALL_TAC] THEN
+  SUBGOAL_THEN `aligned 4 (word_add key (word 240):int32)` ASSUME_TAC THENL
+   [MATCH_MP_TAC ALIGNED_WORD_ADD THEN ASM_REWRITE_TAC[ALIGNED_WORD; DIMINDEX_32] THEN
+    CONV_TAC NUM_REDUCE_CONV THEN CONV_TAC (DEPTH_CONV DIVIDES_CONV) THEN REWRITE_TAC[]; ALL_TAC] THEN
+  SUBGOAL_THEN `aarch32_nowrap (word_add key (word 240)) 4` ASSUME_TAC THENL
+   [MATCH_MP_TAC AARCH32_NOWRAP_OFFSET THEN EXISTS_TAC `244` THEN ASM_REWRITE_TAC[ARITH];
+    ALL_TAC] THEN
+  ENSURES_INIT_TAC "s0" THEN
+  AARCH32_STEPS_TAC BSAES_CTR32_EXEC (1--10) THEN
+  ENSURES_FINAL_STATE_TAC THEN
+  ASM_REWRITE_TAC[WORD_SHL_WORD; GSYM WORD_ADD; GSYM ADD_ASSOC; MULT_CLAUSES] THEN
+  CONV_TAC NUM_REDUCE_CONV THEN REWRITE_TAC[LEFT_ADD_DISTRIB; MULT_CLAUSES] THEN
+  CONV_TAC WORD_RULE);;
+
+(* Finishes the frame and converts the incoming counter to VADD.I32 order. *)
+let BSAES_CTR32_PREPARE_CORRECT = prove
+ (`!pc n ks (frame:int32) (ivec:int32) iv.
+    n <= 13 /\ aligned 4 frame /\ aarch32_nowrap frame (32 + 128 * n) /\
+    aarch32_nowrap ivec 16 /\
+    nonoverlapping (word pc,0x135c) (frame,32 + 128 * n) /\
+    nonoverlapping (ivec,16) (frame,32 + 128 * n)
+    ==> ensures aarch32
+      (\s. aligned_bytes_loaded s (word pc) bsaes_ctr32_mc /\
+           read PC s = word (pc + 0x11e4) /\
+           read SP s = frame /\ read R6 s = word (pc + 0x770) /\
+           read R8 s = ivec /\ read R12 s = word_add frame (word (16 + 128 * n)) /\
+           read Q7 s = word 0x63636363636363636363636363636363 /\
+           read Q15 s = word_bytereverse (EL (n + 1) ks) /\
+           read (memory :> bytes128 frame) s = word_bytereverse (EL 0 ks) /\
+           read (memory :> bytes128 ivec) s = iv)
+      (\s. read PC s = word (pc + 0x1220) /\ read R8 s = word (pc + 0x780) /\
+           read (memory :> bytes128 frame) s = bsaes_round_key (EL 0 ks) /\
+           read (memory :> bytes128 (word_add frame (word (16 + 128 * n)))) s =
+             bsaes_last_key (EL (n + 1) ks) /\
+           read Q0 s = bsaes_round_key (word_bytereverse (aes_ctr32_block iv 0)) /\
+           read Q8 s = word 0x00000001000000000000000000000000 /\
+           read Q9 s = word 0x00000002000000000000000000000000)
+      (MAYCHANGE [PC; R8] ,, MAYCHANGE [Q0; Q4; Q7; Q8; Q9] ,,
+       MAYCHANGE [memory :> bytes(frame,16);
+                  memory :> bytes(word_add frame (word (16 + 128 * n)),16)] ,,
+       MAYCHANGE [events])`,
+  let iv_reverse = REWRITE_RULE[WORD_BYTEREVERSE_BYTEREVERSE]
+    (INST [`word_bytereverse (iv:int128)`,`x:int128`] (el 1 BSAES_REVERSE_REG)) in
+  REWRITE_TAC[fst BSAES_CTR32_EXEC; NONOVERLAPPING_CLAUSES; AES_CTR32_BLOCK_0] THEN
+  REPEAT STRIP_TAC THEN
+  SUBGOAL_THEN `aligned 4 (word_add frame (word (16 + 128 * n)):int32)` ASSUME_TAC THENL
+   [MATCH_MP_TAC ALIGNED_WORD_ADD THEN ASM_REWRITE_TAC[ALIGNED_WORD; DIMINDEX_32] THEN
+    CONV_TAC NUM_REDUCE_CONV THEN CONJ_TAC THENL
+     [CONV_TAC DIVIDES_CONV;
+      MATCH_MP_TAC DIVIDES_ADD THEN CONJ_TAC THENL
+       [CONV_TAC DIVIDES_CONV; MATCH_MP_TAC DIVIDES_RMUL THEN CONV_TAC DIVIDES_CONV]]; ALL_TAC] THEN
+  SUBGOAL_THEN `aarch32_nowrap (word_add frame (word (16 + 128 * n))) 16` ASSUME_TAC THENL
+   [MATCH_MP_TAC AARCH32_NOWRAP_OFFSET THEN EXISTS_TAC `32 + 128 * n` THEN
+    ASM_REWRITE_TAC[] THEN ASM_ARITH_TAC; ALL_TAC] THEN
+  SUBGOAL_THEN `aarch32_nowrap frame 16` ASSUME_TAC THENL
+   [UNDISCH_TAC `aarch32_nowrap frame (32 + 128 * n)` THEN
+    REWRITE_TAC[aarch32_nowrap] THEN ARITH_TAC; ALL_TAC] THEN
+  SUBGOAL_THEN `nonoverlapping (word_add frame (word (16 + 128 * n)):int32,16) (frame,16)`
+    ASSUME_TAC THENL
+   [REWRITE_TAC[NONOVERLAPPING_QFREE; DIMINDEX_32;
+       WORD_RULE `word_sub (word_add a b) a:int32 = b`] THEN
+    ASM_SIMP_TAC[VAL_WORD_EQ; DIMINDEX_32; ARITH_RULE `n <= 13 ==> 16 + 128 * n < 2 EXP 32`] THEN
+    ASM_ARITH_TAC; ALL_TAC] THEN
+  ENSURES_INIT_TAC "s0" THEN BSAES_HALVES_TAC THEN
+  AARCH32_STEPS_TAC BSAES_CTR32_EXEC (1--10) THEN
+  RULE_ASSUM_TAC(REWRITE_RULE(AARCH32_JOIN_HALVES :: BSAES_REVERSE_REG)) THEN
+  AARCH32_STEPS_TAC BSAES_CTR32_EXEC (11--13) THEN
+  ENSURES_FINAL_STATE_TAC THEN
+  REWRITE_TAC[el 1 (CONJUNCTS READ_MEMORY_BYTESIZED_SPLIT); WORD_ADD_ADD_WORD; bsaes_last_key] THEN
+  ASM_REWRITE_TAC(AARCH32_JOIN_HALVES :: WORD_XOR_SYM :: BSAES_REVERSE_REG) THEN
+  REWRITE_TAC[iv_reverse; GSYM WORD_ADD; GSYM ADD_ASSOC] THEN
+  CONV_TAC NUM_REDUCE_CONV THEN ASM_REWRITE_TAC[]);;
+
+(* The public block count selects between the full-batch and tail stores. *)
+let BSAES_CTR32_BATCH_BRANCH_CORRECT = prove
+ (`!pc r e. 0 < r /\ r < 2 EXP 32
+      ==> ensures aarch32
+        (\s. aligned_bytes_loaded s (word pc) bsaes_ctr32_mc /\
+             read PC s = word (pc + 0x1260) /\ read R2 s = word r /\ read events s = e)
+        (\s. read PC s = word (pc + if r < 8 then 0x12d4 else 0x1268) /\
+             read R2 s = word (if r < 8 then r else r - 8) /\
+             (8 <= r ==> (read ZF s <=> r = 8)) /\
+             read events s =
+               CONS (EventJump (word (pc + 0x1264),
+                     word (pc + if r < 8 then 0x12d0 else 0x1268))) e)
+        (MAYCHANGE [PC; R2] ,, MAYCHANGE SOME_FLAGS ,, MAYCHANGE [events])`,
+  REWRITE_TAC[fst BSAES_CTR32_EXEC; SOME_FLAGS] THEN REPEAT STRIP_TAC THEN
+  ENSURES_INIT_TAC "s0" THEN AARCH32_STEPS_TAC BSAES_CTR32_EXEC [1] THEN
+  SUBGOAL_THEN `val (word r:int32) = r` ASSUME_TAC THENL
+   [MATCH_MP_TAC VAL_WORD_EQ THEN ASM_REWRITE_TAC[DIMINDEX_32]; ALL_TAC] THEN
+  ASM_CASES_TAC `r < 8` THENL
+   [AARCH32_CMP_FLAGS_TAC [ASSUME `val (word r:int32) = r`;
+      MP (ARITH_RULE `r < 8 ==> ~(8 <= r)`) (ASSUME `r < 8`)] THEN
+    AARCH32_STEPS_TAC BSAES_CTR32_EXEC [2;3] THEN ENSURES_FINAL_STATE_TAC THEN
+    ASM_REWRITE_TAC[WORD_RULE `word_add (word_sub x y) y:int32 = x`];
+    SUBGOAL_THEN `8 <= r` ASSUME_TAC THENL [ASM_ARITH_TAC; ALL_TAC] THEN
+    AARCH32_CMP_FLAGS_TAC [ASSUME `val (word r:int32) = r`; ASSUME `8 <= r`] THEN
+    AARCH32_STEPS_TAC BSAES_CTR32_EXEC [2] THEN ENSURES_FINAL_STATE_TAC THEN
+    ASM_SIMP_TAC[WORD_SUB_WORD_LE]]);;
+
+(* A full batch reloads the next counter. When its count reaches zero it
+   skips the next cipher call and jumps directly to the epilogue. *)
+let BSAES_CTR32_BATCH_NEXT_CORRECT = prove
+ (`!pc (next:int32) (c:int128) (r:num).
+     aligned 4 next /\ aarch32_nowrap next 16
+     ==> ensures aarch32
+       (\s. aligned_bytes_loaded s (word pc) bsaes_ctr32_mc /\
+            read PC s = word (pc + 0x12c4) /\ read R9 s = next /\
+            (read ZF s <=> r = 0) /\ read (memory :> bytes128 next) s = c)
+       (\s. read PC s = word (pc + if r = 0 then 0x134c else 0x1220) /\ read Q0 s = c)
+       (MAYCHANGE [PC] ,, MAYCHANGE [Q0] ,, MAYCHANGE [events])`,
+  REWRITE_TAC[fst BSAES_CTR32_EXEC] THEN REPEAT STRIP_TAC THEN
+  ENSURES_INIT_TAC "s0" THEN BSAES_HALVES_TAC THEN
+  DISJ_CASES_THEN (fun th -> RULE_ASSUM_TAC(REWRITE_RULE[th]) THEN ASSUME_TAC th)
+    (SPEC `r = 0` EXCLUDED_MIDDLE) THENL
+   [AARCH32_STEPS_TAC BSAES_CTR32_EXEC (1--3);
+    AARCH32_STEPS_TAC BSAES_CTR32_EXEC (1--2)] THEN
+  ENSURES_FINAL_STATE_TAC THEN ASM_REWRITE_TAC[AARCH32_JOIN_HALVES]);;
+
+(* Each batch computes eight keystream blocks, even for a partial tail. The
+   saved counter is the first counter of the next batch. *)
+let BSAES_CTR32_BATCH_CIPHER_CORRECT = prove
+ (`!pc n ks (frame:int32) (next:int32) iv i.
+    aarch32_nowrap (word pc) 0x135c /\ 0 < n /\ n <= 13 /\
+    aligned 4 frame /\ aarch32_nowrap frame (32 + 128 * n) /\
+    aligned 4 next /\ aarch32_nowrap next 16 /\
+    ALL (nonoverlapping (next,16)) [word pc,0x135c;frame,32 + 128 * n]
+    ==> ensures aarch32
+      (\s. aligned_bytes_loaded s (word pc) bsaes_ctr32_mc /\
+           read PC s = word (pc + 0x1220) /\ read SP s = frame /\
+           read R8 s = word (pc + 0x780) /\ read R9 s = next /\ read R10 s = word (n + 1) /\
+           read Q0 s = bsaes_round_key (word_bytereverse (aes_ctr32_block iv i)) /\
+           read Q8 s = word 0x00000001000000000000000000000000 /\
+           read Q9 s = word 0x00000002000000000000000000000000 /\
+           read (memory :> bytes128 frame) s = bsaes_round_key (EL 0 ks) /\
+           (!r j. r < n /\ j < 8
+             ==> read (memory :> bytes128 (word_add frame (word (16 + 128 * r + 16 * j)))) s =
+               EL j (bsaes_transpose (REPLICATE 8 (bsaes_keyd (EL (r + 1) ks))))) /\
+           read (memory :> bytes128 (word_add frame (word (16 + 128 * n)))) s =
+             bsaes_last_key (EL (n + 1) ks))
+      (\s. read PC s = word (pc + 0x1260) /\
+           read Q0 s = word_bytereverse (aes_fips_cipher n (word_bytereverse (aes_ctr32_block iv i)) ks) /\
+           read Q1 s = word_bytereverse (aes_fips_cipher n (word_bytereverse (aes_ctr32_block iv (i + 1))) ks) /\
+           read Q4 s = word_bytereverse (aes_fips_cipher n (word_bytereverse (aes_ctr32_block iv (i + 2))) ks) /\
+           read Q6 s = word_bytereverse (aes_fips_cipher n (word_bytereverse (aes_ctr32_block iv (i + 3))) ks) /\
+           read Q3 s = word_bytereverse (aes_fips_cipher n (word_bytereverse (aes_ctr32_block iv (i + 4))) ks) /\
+           read Q7 s = word_bytereverse (aes_fips_cipher n (word_bytereverse (aes_ctr32_block iv (i + 5))) ks) /\
+           read Q2 s = word_bytereverse (aes_fips_cipher n (word_bytereverse (aes_ctr32_block iv (i + 6))) ks) /\
+           read Q5 s = word_bytereverse (aes_fips_cipher n (word_bytereverse (aes_ctr32_block iv (i + 7))) ks) /\
+           read (memory :> bytes128 next) s = bsaes_round_key (word_bytereverse (aes_ctr32_block iv (i + 8))))
+      (MAYCHANGE [PC; LR; R4; R5; R6] ,,
+       MAYCHANGE [Q0; Q1; Q2; Q3; Q4; Q5; Q6; Q7; Q8; Q9; Q10; Q11; Q12; Q13; Q14; Q15] ,,
+       MAYCHANGE SOME_FLAGS ,, MAYCHANGE [memory :> bytes(next,16)] ,, MAYCHANGE [events])`,
+  REWRITE_TAC[fst BSAES_CTR32_EXEC; SOME_FLAGS; ALL; NONOVERLAPPING_CLAUSES] THEN
+  REPEAT STRIP_TAC THEN ENSURES_INIT_TAC "s0" THEN BSAES_HALVES_TAC THEN
+  FIRST_ASSUM(STRIP_ASSUME_TAC o MATCH_MP BSAES_CONSTS o
+    check (fun th -> fst(strip_comb(concl th)) =
+                     `aligned_bytes_loaded:aarch32state->int32->byte list->bool`)) THEN
+  MP_TAC(SPECL [`pc:num`; `iv:int128`; `i:num`] BSAES_CTR32_COUNTERS_CORRECT) THEN
+  REWRITE_TAC[fst BSAES_CTR32_EXEC] THEN AARCH32_BIGSTEP_TAC BSAES_CTR32_EXEC "s1" THEN
+  SUBGOAL_THEN `aligned 4 (word (pc + 0x780):int32) /\
+                aligned 4 (word_add frame (word 16):int32)` STRIP_ASSUME_TAC THENL
+   [CONJ_TAC THEN REWRITE_TAC[WORD_ADD] THEN
+    CONV_TAC(ONCE_DEPTH_CONV NORMALIZE_ALIGNED_WORD_CONV) THEN
+    ASM_MESON_TAC[aligned_bytes_loaded_aligned]; ALL_TAC] THEN
+  SUBGOAL_THEN `aarch32_nowrap (word_add frame (word 16)) (128 * n + 16)` ASSUME_TAC THENL
+   [MATCH_MP_TAC AARCH32_NOWRAP_OFFSET THEN EXISTS_TAC `32 + 128 * n` THEN
+    ASM_REWRITE_TAC[] THEN ASM_ARITH_TAC; ALL_TAC] THEN
+  AARCH32_STEPS_TAC BSAES_CTR32_EXEC (2--8) THEN
+  RULE_ASSUM_TAC(REWRITE_RULE[AARCH32_JOIN_HALVES; WORD_ADD_ADD_WORD]) THEN
+  SUBGOAL_THEN `word_sub (word (pc + 0x780)) (word 48):int32 = word (pc + 0x750)`
+    (fun th -> RULE_ASSUM_TAC(REWRITE_RULE[th])) THENL
+   [REWRITE_TAC[WORD_ADD] THEN CONV_TAC WORD_RULE; ALL_TAC] THEN
+  let counters = map (fun d ->
+    let i = if d = 0 then `i:num` else mk_binop `(+):num->num->num` `i:num` (mk_small_numeral d) in
+    vsubst[i,`i:num`] `word_bytereverse (aes_ctr32_block iv i):int128`) (0--7) in
+  MP_TAC(SPECL ([`pc:num`; `n:num`; `ks:int128 list`; `word_add frame (word 16):int32`;
+    `word (pc + 0x1260):int32`] @ counters) BSAES_ENCRYPT8_CORE_CORRECT) THEN
+  ANTS_TAC THENL
+   [ASM_REWRITE_TAC[aarch32_bx_target; WORD_ADD] THEN DISJ1_TAC THEN
+    CONV_TAC(ONCE_DEPTH_CONV NORMALIZE_ALIGNED_WORD_CONV) THEN
+    ASM_MESON_TAC[aligned_bytes_loaded_aligned]; ALL_TAC] THEN
+  REWRITE_TAC[fst BSAES_CTR32_EXEC; SOME_FLAGS; WORD_ADD_ADD_WORD; ADD_ASSOC] THEN
+  RULE_ASSUM_TAC(REWRITE_RULE[ADD_ASSOC]) THEN
+  AARCH32_BIGSTEP_TAC BSAES_CTR32_EXEC "s9" THEN
+  ENSURES_FINAL_STATE_TAC THEN
+  REWRITE_TAC[el 1 (CONJUNCTS READ_MEMORY_BYTESIZED_SPLIT)] THEN
+  ASM_REWRITE_TAC[AARCH32_JOIN_HALVES]);;
+
+(* The key converter and its caller share the frame below the next counter.
+   At the first batch, the entire middle-round schedule is bitsliced. *)
+let BSAES_CTR32_SETUP_CORRECT = prove
+ (`!pc n ks (frame:int32) (key:int32) (ivec:int32) iv.
+     0 < n /\ n <= 13 /\ aarch32_nowrap (word pc) 0x135c /\
+     aligned 4 frame /\ aligned 4 key /\ aarch32_nowrap key 244 /\ aarch32_nowrap ivec 16 /\
+     aarch32_nowrap frame (144 + 128 * n + 4) /\
+     ALL (nonoverlapping (frame,32 + 128 * n)) [word pc,0x135c; key,244; ivec,16]
+     ==> ensures aarch32
+       (\s. aligned_bytes_loaded s (word pc) bsaes_ctr32_mc /\
+            read PC s = word (pc + 0x11bc) /\
+            read R12 s = word_add frame (word (144 + 128 * n)) /\
+            read SP s = word_add frame (word (48 + 128 * n)) /\
+            read R3 s = key /\
+            read (memory :> bytes32 (word_add frame (word (144 + 128 * n)))) s = ivec /\
+            read (memory :> bytes32 (word_add key (word 240))) s = word (n + 1) /\
+            read (memory :> bytes(key,16 * (n + 2))) s =
+              blocks_num (\j. EL j (bsaes_schedule n ks)) 0 (n + 2) /\
+            read (memory :> bytes128 ivec) s = iv)
+       (\s. read PC s = word (pc + 0x1220) /\
+            read SP s = frame /\ read R8 s = word (pc + 0x780) /\
+            read R9 s = word_add frame (word (32 + 128 * n)) /\
+            read R10 s = word (n + 1) /\
+            read Q0 s = bsaes_round_key (word_bytereverse (aes_ctr32_block iv 0)) /\
+            read Q8 s = word 0x00000001000000000000000000000000 /\
+            read Q9 s = word 0x00000002000000000000000000000000 /\
+            read (memory :> bytes128 frame) s = bsaes_round_key (EL 0 ks) /\
+            (!r j. r < n /\ j < 8
+              ==> read (memory :> bytes128 (word_add frame (word (16 + 128 * r + 16 * j)))) s =
+                    EL j (bsaes_transpose (REPLICATE 8 (bsaes_keyd (EL (r + 1) ks))))) /\
+            read (memory :> bytes128 (word_add frame (word (16 + 128 * n)))) s =
+              bsaes_last_key (EL (n + 1) ks))
+       (MAYCHANGE [PC; LR; SP; R4; R5; R6; R8; R9; R10; R12] ,,
+        MAYCHANGE [Q0; Q1; Q2; Q3; Q4; Q5; Q6; Q7; Q8; Q9; Q10; Q11; Q12; Q13; Q14; Q15] ,,
+        MAYCHANGE SOME_FLAGS ,, MAYCHANGE [memory :> bytes(frame,32 + 128 * n)] ,,
+        MAYCHANGE [events])`,
+  REWRITE_TAC[fst BSAES_CTR32_EXEC; SOME_FLAGS; ALL; NONOVERLAPPING_CLAUSES] THEN
+  REPEAT STRIP_TAC THEN ENSURES_INIT_TAC "s0" THEN
+  MP_TAC(SPECL [`pc:num`; `n:num`; `key:int32`; `ivec:int32`; `frame:int32`] BSAES_CTR32_ENTER_CORRECT) THEN
+  ASM_REWRITE_TAC[fst BSAES_CTR32_EXEC] THEN AARCH32_BIGSTEP_TAC BSAES_CTR32_EXEC "s1" THEN
+  SUBGOAL_THEN `aarch32_nowrap frame (16 + 128 * n) /\ aarch32_nowrap frame (32 + 128 * n)`
+    STRIP_ASSUME_TAC THENL
+   [UNDISCH_TAC `aarch32_nowrap frame (144 + 128 * n + 4)` THEN REWRITE_TAC[aarch32_nowrap] THEN ARITH_TAC;
+    ALL_TAC] THEN
+  MP_TAC(SPECL [`pc:num`; `n:num`; `ks:int128 list`; `key:int32`; `frame:int32`;
+                `word(pc + 0x11e4):int32`] BSAES_KEY_CONVERT_CORRECT) THEN
+  ASM_REWRITE_TAC[fst BSAES_CTR32_EXEC; SOME_FLAGS; NONOVERLAPPING_CLAUSES] THEN ANTS_TAC THENL
+   [REPEAT CONJ_TAC THENL
+     [UNDISCH_TAC `aarch32_nowrap key 244` THEN REWRITE_TAC[aarch32_nowrap] THEN ASM_ARITH_TAC;
+      NONOVERLAPPING_TAC;
+      NONOVERLAPPING_TAC;
+      REWRITE_TAC[aarch32_bx_target; WORD_ADD] THEN DISJ1_TAC THEN
+      CONV_TAC(ONCE_DEPTH_CONV NORMALIZE_ALIGNED_WORD_CONV) THEN
+      ASM_MESON_TAC[aligned_bytes_loaded_aligned]];
+    ALL_TAC] THEN
+  AARCH32_BIGSTEP_TAC BSAES_CTR32_EXEC "s2" THEN
+  RULE_ASSUM_TAC(REWRITE_RULE[ARITH_RULE `16 * 8 * n = 128 * n`]) THEN
+  MP_TAC(SPECL [`pc:num`; `n:num`; `ks:int128 list`; `frame:int32`; `ivec:int32`; `iv:int128`]
+               BSAES_CTR32_PREPARE_CORRECT) THEN
+  ASM_REWRITE_TAC[fst BSAES_CTR32_EXEC; NONOVERLAPPING_CLAUSES] THEN
+  ANTS_TAC THENL [NONOVERLAPPING_TAC; ALL_TAC] THEN
+  AARCH32_BIGSTEP_TAC BSAES_CTR32_EXEC "s3" THEN
+  ENSURES_FINAL_STATE_TAC THEN ASM_REWRITE_TAC[] THEN
+  REPEAT STRIP_TAC THEN
+  FIRST_X_ASSUM(MP_TAC o REWRITE_RULE[GSYM (ARITH_RULE `16 * 8 * n = 128 * n`); GSYM MULT_ASSOC; READ_BLOCKS] o
+    check (can (term_match [] `read (memory :> bytes(a,len)) s = blocks_num (bsaes_key_planes ks) 0 m`) o concl)) THEN
+  DISCH_THEN(MP_TAC o SPEC `8 * r + j`) THEN
+  ASM_SIMP_TAC[BSAES_KEY_PLANE_INDEX; ADD_CLAUSES; WORD_ADD_ADD_WORD; LEFT_ADD_DISTRIB;
+               ARITH_RULE `16 * 8 * r = 128 * r`] THEN
+  DISCH_THEN MATCH_MP_TAC THEN ASM_ARITH_TAC);;
+
+let bsaes_ctr32_stream = new_definition
+ `bsaes_ctr32_stream n ks iv i =
+    word_bytereverse (aes_fips_cipher n (word_bytereverse (aes_ctr32_block iv i)) ks)`;;
+
+let bsaes_ctr32_loop_inv =
+ `\i s. read SP s = frame /\ read R8 s = word (pc + 0x780) /\ read R9 s = next /\
+         read R10 s = word (n + 1) /\
+         read R0 s = word_add buf (word (16 * (8 * i))) /\
+         read R1 s = word_add buf (word (16 * (8 * i))) /\ read R2 s = word (nb - 8 * i) /\
+         read Q0 s = bsaes_round_key (word_bytereverse (aes_ctr32_block iv (8 * i))) /\
+         read Q8 s = word 0x00000001000000000000000000000000 /\
+         read Q9 s = word 0x00000002000000000000000000000000 /\
+         read (memory :> bytes128 frame) s = bsaes_round_key (EL 0 ks) /\
+         (!r j. r < n /\ j < 8
+           ==> read (memory :> bytes128 (word_add frame (word (16 + 128 * r + 16 * j)))) s =
+                EL j (bsaes_transpose (REPLICATE 8 (bsaes_keyd (EL (r + 1) ks))))) /\
+         read (memory :> bytes128 (word_add frame (word (16 + 128 * n)))) s =
+           bsaes_last_key (EL (n + 1) ks) /\
+         read (memory :> bytes(buf,16 * (8 * i))) s =
+           blocks_num (\j. word_xor (inp j) (bsaes_ctr32_stream n ks iv j)) 0 (8 * i) /\
+         read (memory :> bytes(word_add buf (word (16 * (8 * i))),16 * (nb - 8 * i))) s =
+           blocks_num inp (8 * i) (nb - 8 * i)`;;
+
+(* Every invocation of the eight-block cipher consumes only stack and code
+   data. The batch index determines the first counter and remaining count. *)
+let BSAES_CTR32_DO_CIPHER_TAC =
+  MP_TAC(SPECL [`pc:num`;`n:num`;`ks:int128 list`;`frame:int32`;`next:int32`;
+      `iv:int128`;`8 * i`] BSAES_CTR32_BATCH_CIPHER_CORRECT) THEN
+  ASM_REWRITE_TAC[fst BSAES_CTR32_EXEC; SOME_FLAGS; ALL; NONOVERLAPPING_CLAUSES] THEN
+  AARCH32_BIGSTEP_TAC BSAES_CTR32_EXEC "s1" THEN
+  RULE_ASSUM_TAC(REWRITE_RULE[GSYM bsaes_ctr32_stream]) THEN
+  MP_TAC(SPECL [`pc:num`;`nb - 8 * i`;`read events s1`] BSAES_CTR32_BATCH_BRANCH_CORRECT) THEN
+  ASM_REWRITE_TAC[fst BSAES_CTR32_EXEC; SOME_FLAGS] THEN ANTS_TAC THENL
+   [ASM_ARITH_TAC; ALL_TAC] THEN
+  AARCH32_BIGSTEP_TAC BSAES_CTR32_EXEC "s2";;
+
+let BSAES_CTR32_LOOP_BODY_TAC =
+  X_GEN_TAC `i:num` THEN STRIP_TAC THEN
+  SUBGOAL_THEN `8 <= nb - 8 * i /\ ~(nb - 8 * i < 8)` STRIP_ASSUME_TAC THENL
+   [ASM_ARITH_TAC; ALL_TAC] THEN
+  ENSURES_INIT_TAC "s0" THEN
+  SUBGOAL_THEN `nb - 8 * i = 8 + (nb - 8 * (i + 1))`
+    (fun th -> RULE_ASSUM_TAC(fun t ->
+      if can (term_match [] `read (memory :> bytes(a,len)) s = blocks_num f j k`) (concl t)
+      then REWRITE_RULE[th; BLOCKS_APPEND; ADD_CLAUSES] t else t)) THENL
+   [ASM_ARITH_TAC; ALL_TAC] THEN
+  REPEAT(FIRST_X_ASSUM(CONJUNCTS_THEN ASSUME_TAC o check (is_conj o concl))) THEN
+  BSAES_CTR32_DO_CIPHER_TAC THEN
+  MP_TAC(SPECL [`pc:num`;`8 * i`;`word_add buf (word (16 * (8 * i))):int32`;
+                `inp:num->int128`;`bsaes_ctr32_stream n ks iv`] BSAES_CTR32_STORE8_CORRECT) THEN
+  REWRITE_TAC[fst BSAES_CTR32_EXEC; NONOVERLAPPING_CLAUSES] THEN ANTS_TAC THENL
+   [CONJ_TAC THENL
+     [MATCH_MP_TAC AARCH32_NOWRAP_OFFSET THEN EXISTS_TAC `16 * nb` THEN
+      ASM_REWRITE_TAC[] THEN ASM_ARITH_TAC;
+      NONOVERLAPPING_TAC]; ALL_TAC] THEN
+  RULE_ASSUM_TAC(CONV_RULE NUM_REDUCE_CONV) THEN
+  AARCH32_BIGSTEP_TAC BSAES_CTR32_EXEC "s3" THEN
+  SUBGOAL_THEN `(nb - 8 * i = 8 <=> nb - 8 * (i + 1) = 0) /\
+                nb - 8 * i - 8 = nb - 8 * (i + 1)`
+    (fun th -> RULE_ASSUM_TAC(REWRITE_RULE[th])) THENL [ASM_ARITH_TAC; ALL_TAC] THEN
+  MP_TAC(SPECL [`pc:num`;`next:int32`;
+      `bsaes_round_key (word_bytereverse (aes_ctr32_block iv (8 * i + 8)))`;
+      `nb - 8 * (i + 1)`] BSAES_CTR32_BATCH_NEXT_CORRECT) THEN
+  ASM_REWRITE_TAC[fst BSAES_CTR32_EXEC] THEN AARCH32_BIGSTEP_TAC BSAES_CTR32_EXEC "s4" THEN
+  ENSURES_FINAL_STATE_TAC THEN
+  let advance = ARITH_RULE `8 * (i + 1) = 8 * i + 8` in
+  RULE_ASSUM_TAC(REWRITE_RULE[advance; WORD_ADD_ADD_WORD]) THEN
+  REWRITE_TAC[advance] THEN GEN_REWRITE_TAC ONCE_DEPTH_CONV [BLOCKS_APPEND] THEN
+  REWRITE_TAC[WORD_ADD_ADD_WORD; LEFT_ADD_DISTRIB; ADD_CLAUSES] THEN
+  CONV_TAC NUM_REDUCE_CONV THEN ASM_REWRITE_TAC[] THEN
+  SUBGOAL_THEN `nb - (8 * i + 8) = 0 <=> ~(i + 1 < k) /\ nb = 8 * k` SUBST1_TAC THENL
+   [ASM_ARITH_TAC; ASM_CASES_TAC `i + 1 < k` THEN ASM_CASES_TAC `nb = 8 * k` THEN ASM_REWRITE_TAC[]];;
+
+(* The final short batch uses the same cipher and stops once it has consumed
+   the remaining input. A run with zero remaining blocks is already done. *)
+let BSAES_CTR32_LOOP_EXIT_TAC =
+  ASM_CASES_TAC `nb = 8 * k` THENL
+   [ENSURES_INIT_TAC "s0" THEN ENSURES_FINAL_STATE_TAC THEN ASM_REWRITE_TAC[];
+    ASM_REWRITE_TAC[] THEN
+    SUBGOAL_THEN `0 < nb - 8 * k /\ nb - 8 * k < 8` STRIP_ASSUME_TAC THENL
+     [ASM_ARITH_TAC; ALL_TAC] THEN
+    ENSURES_INIT_TAC "s0" THEN
+    (* Instantiate the same helper at the batch cursor k. *)
+    ABBREV_TAC `i = k:num` THEN BSAES_CTR32_DO_CIPHER_TAC THEN
+    MP_TAC(SPECL [`pc:num`;`nb - 8 * k`;`8 * k`;`word_add buf (word (16 * (8 * k))):int32`;
+                 `inp:num->int128`;`bsaes_ctr32_stream n ks iv`;`read events s2`]
+          BSAES_CTR32_TAIL_CORRECT) THEN
+    REWRITE_TAC[fst BSAES_CTR32_EXEC; SOME_FLAGS; NONOVERLAPPING_CLAUSES] THEN ANTS_TAC THENL
+     [ASM_REWRITE_TAC[] THEN CONJ_TAC THENL
+       [MATCH_MP_TAC AARCH32_NOWRAP_OFFSET THEN EXISTS_TAC `16 * nb` THEN
+        ASM_REWRITE_TAC[] THEN ASM_ARITH_TAC;
+        NONOVERLAPPING_TAC]; ALL_TAC] THEN
+    AARCH32_BIGSTEP_TAC BSAES_CTR32_EXEC "s3" THEN
+    ENSURES_FINAL_STATE_TAC THEN
+    SUBGOAL_THEN `nb = 8 * k + (nb - 8 * k)` (fun th -> GEN_REWRITE_TAC ONCE_DEPTH_CONV [th]) THENL
+     [ASM_ARITH_TAC; ALL_TAC] THEN
+    GEN_REWRITE_TAC ONCE_DEPTH_CONV [BLOCKS_APPEND] THEN ASM_REWRITE_TAC[ADD_CLAUSES]];;
+
+let BSAES_CTR32_LOOP_CORRECT = prove
+ ((let vars, body = strip_forall `!pc nb n ks (buf:int32) (frame:int32) (next:int32) iv (inp:num->int128).
+    8 <= nb /\ 16 * nb < 2 EXP 32 /\ 0 < n /\ n <= 13 /\
+    aarch32_nowrap (word pc) 0x135c /\ aarch32_nowrap buf (16 * nb) /\
+    aligned 4 frame /\ aarch32_nowrap frame (32 + 128 * n) /\ aligned 4 next /\ aarch32_nowrap next 16 /\
+    ALL (nonoverlapping (buf,16 * nb)) [word pc,0x135c; frame,32 + 128 * n; next,16] /\
+    ALL (nonoverlapping (next,16)) [word pc,0x135c; frame,32 + 128 * n]
+    ==> ensures aarch32
+      (\s. aligned_bytes_loaded s (word pc) bsaes_ctr32_mc /\ read PC s = word (pc + 0x1220) /\ ctr_invariant 0 s)
+      (\s. read PC s = word (pc + 0x134c) /\
+           read (memory :> bytes(buf,16 * nb)) s =
+             blocks_num (\i. word_xor (inp i) (bsaes_ctr32_stream n ks iv i)) 0 nb)
+      (MAYCHANGE [PC; LR; R0; R1; R2; R4; R5; R6] ,,
+       MAYCHANGE [Q0; Q1; Q2; Q3; Q4; Q5; Q6; Q7; Q8; Q9; Q10; Q11; Q12; Q13; Q14; Q15] ,,
+       MAYCHANGE SOME_FLAGS ,, MAYCHANGE [memory :> bytes(buf,16 * nb);memory :> bytes(next,16)] ,,
+       MAYCHANGE [events])` in
+    list_mk_forall (vars, vsubst [bsaes_ctr32_loop_inv,`ctr_invariant:num->aarch32state->bool`] body)),
+  REWRITE_TAC[fst BSAES_CTR32_EXEC; SOME_FLAGS; ALL; NONOVERLAPPING_CLAUSES] THEN BETA_TAC THEN
+  REPEAT STRIP_TAC THEN
+  SUBGOAL_THEN `?k. 8 * k <= nb /\ nb < 8 * k + 8` STRIP_ASSUME_TAC THENL
+   [EXISTS_TAC `nb DIV 8` THEN MP_TAC(SPECL [`nb:num`; `8`] DIVISION) THEN
+    CONV_TAC NUM_REDUCE_CONV THEN ARITH_TAC; ALL_TAC] THEN
+  ENSURES_WHILE_UP2_TAC `k:num` `pc + 0x1220` `pc + (if nb = 8 * k then 0x134c else 0x1220)`
+    bsaes_ctr32_loop_inv THEN
+  REPEAT CONJ_TAC THENL
+   [ASM_ARITH_TAC;
+    ENSURES_INIT_TAC "s0" THEN ENSURES_FINAL_STATE_TAC THEN ASM_REWRITE_TAC[];
+    BSAES_CTR32_LOOP_BODY_TAC;
+    BSAES_CTR32_LOOP_EXIT_TAC]);;
+
+(* The saved registers are above the scratch counter and converted keys. *)
+let BSAES_CTR32_SUBROUTINE_CORRECT = prove
+ (`!n pc nb (buf:int32) key ks inp ivec iv (frame:int32) ret.
+    (n = 9 \/ n = 11 \/ n = 13) /\ 8 <= nb /\ 16 * nb < 2 EXP 32 /\
+    aligned 4 frame /\ aligned 4 key /\ aarch32_bx_target ret /\
+    aarch32_nowrap (word pc) 0x135c /\ aarch32_nowrap buf (16 * nb) /\
+    aarch32_nowrap frame (144 + 128 * n + 4) /\ aarch32_nowrap key 244 /\ aarch32_nowrap ivec 16 /\
+    nonoverlapping (word pc,0x135c) (buf,16 * nb) /\
+    ALL (nonoverlapping (frame,144 + 128 * n))
+        [word pc,0x135c; buf,16 * nb; key,244; ivec,16;
+         word_add frame (word (144 + 128 * n)),4]
+    ==> ensures aarch32
+      (\s. aligned_bytes_loaded s (word pc) bsaes_ctr32_mc /\
+           read PC s = word (pc + 0x11b0) /\
+           read SP s = word_add frame (word (144 + 128 * n)) /\ read LR s = ret /\
+           C_ARGUMENTS [buf; buf; word nb; key] s /\
+           read (memory :> bytes32 (word_add frame (word (144 + 128 * n)))) s = ivec /\
+           read (memory :> bytes128 ivec) s = iv /\
+           read (memory :> bytes32 (word_add key (word 240))) s = word (n + 1) /\
+           (!j. j < n + 2
+                 ==> read (memory :> bytes128 (word_add key (word (16 * j)))) s =
+                        EL j (bsaes_schedule n ks)) /\
+           (!i. i < nb
+                 ==> read (memory :> bytes128 (word_add buf (word (16 * i)))) s = inp i))
+      (\s. read PC s = ret /\
+           (!i. i < nb
+                 ==> read (memory :> bytes128 (word_add buf (word (16 * i)))) s =
+                      word_xor (inp i) (bsaes_ctr32_stream n ks iv i)))
+      (MAYCHANGE_REGS_AND_FLAGS_PERMITTED_BY_ABI ,,
+       MAYCHANGE [memory :> bytes(buf,16 * nb); memory :> bytes(frame,144 + 128 * n)])`,
+  let rounds_case n =
+    CONV_TAC NUM_REDUCE_CONV THEN REPEAT STRIP_TAC THEN
+    RULE_ASSUM_TAC(CONV_RULE NUM_REDUCE_CONV) THEN
+    ENSURES_EXISTING_PRESERVED_TAC `SP` THEN
+    MAP_EVERY (fun c -> ENSURES_PRESERVED_TAC ("init_" ^ fst(dest_const c)) c)
+      [`R4`; `R5`; `R6`; `R7`; `R8`; `R9`; `R10`; `Q4`; `Q5`; `Q6`; `Q7`] THEN
+    ENSURES_INIT_TAC "s0" THEN AARCH32_STEPS_TAC BSAES_CTR32_EXEC (1--3) THEN
+    let rounds = mk_small_numeral n in
+    let next = mk_binop `word_add:int32->int32->int32` `frame:int32`
+                 (mk_comb(`word:num->int32`,mk_small_numeral (32+128*n))) in
+    MP_TAC(SPECL [`pc:num`;rounds;`ks:int128 list`;`frame:int32`;`key:int32`;`ivec:int32`;`iv:int128`]
+                 BSAES_CTR32_SETUP_CORRECT) THEN
+    REWRITE_TAC[fst BSAES_CTR32_EXEC; SOME_FLAGS; ALL; NONOVERLAPPING_CLAUSES] THEN
+    CONV_TAC NUM_REDUCE_CONV THEN ASM_REWRITE_TAC[] THEN ANTS_TAC THENL
+     [REPEAT CONJ_TAC THEN NONOVERLAPPING_TAC; ALL_TAC] THEN
+    AARCH32_BIGSTEP_TAC BSAES_CTR32_EXEC "s4" THEN
+    MAP_EVERY (fun (off,len) ->
+      MP_TAC(SPECL [`frame:int32`;mk_small_numeral (148 + 128*n);
+                    mk_small_numeral off;mk_small_numeral len] AARCH32_NOWRAP_OFFSET) THEN
+      CONV_TAC NUM_REDUCE_CONV THEN ASM_REWRITE_TAC[WORD_ADD_0] THEN DISCH_TAC)
+      [0,32 + 128*n; 32 + 128*n,16] THEN
+    MP_TAC(SPECL [`pc:num`;`nb:num`;rounds;`ks:int128 list`;`buf:int32`;`frame:int32`;next;`iv:int128`;
+                  `inp:num->int128`] BSAES_CTR32_LOOP_CORRECT) THEN
+    REWRITE_TAC[fst BSAES_CTR32_EXEC; SOME_FLAGS; ALL; NONOVERLAPPING_CLAUSES] THEN
+    CONV_TAC NUM_REDUCE_CONV THEN ASM_REWRITE_TAC[] THEN ANTS_TAC THENL
+     [REPEAT CONJ_TAC THEN ((ALIGNED_WORD_TAC THEN NO_TAC) ORELSE NONOVERLAPPING_TAC); ALL_TAC] THEN
+    AARCH32_BIGSTEP_TAC BSAES_CTR32_EXEC "s5" THENL
+     [REWRITE_TAC[WORD_ADD_0; MULT_CLAUSES; SUB_0; blocks_num;
+                  READ_COMPONENT_COMPOSE; READ_BYTES_TRIVIAL] THEN
+       REWRITE_TAC[GSYM READ_COMPONENT_COMPOSE] THEN ASM_REWRITE_TAC[];
+      ALL_TAC] THEN
+    AARCH32_STEPS_TAC BSAES_CTR32_EXEC (6--9) THEN
+    ENSURES_FINAL_STATE_TAC THEN ASM_REWRITE_TAC[AARCH32_JOIN_HALVES] in
+  REWRITE_TAC[C_ARGUMENTS; MAYCHANGE_REGS_AND_FLAGS_PERMITTED_BY_ABI; SOME_FLAGS;
+              fst BSAES_CTR32_EXEC; ALL; NONOVERLAPPING_CLAUSES; READ_BLOCKS_0] THEN
+  REPEAT GEN_TAC THEN
+  DISCH_THEN(CONJUNCTS_THEN2 MP_TAC (REPEAT_TCL CONJUNCTS_THEN ASSUME_TAC)) THEN
+  DISCH_THEN(REPEAT_TCL DISJ_CASES_THEN SUBST_ALL_TAC) THENL
+  map rounds_case [9;11;13]);;
+
+(* The batch prefix reads round key zero and the ShiftRows table and saves
+   the next counter before the cipher. It does not inspect their contents. *)
+let BSAES_CTR32_CIPHER_SAFE = prove
+ (`!n pc frame next.
+        (n = 9 \/ n = 11 \/ n = 13) /\ aarch32_nowrap (word pc) 0x135c /\
+        aligned 4 frame /\ aarch32_nowrap frame (32 + 128 * n) /\
+        aligned 4 next /\ aarch32_nowrap next 16 /\
+        nonoverlapping (word pc,0x135c) (next,16)
+        ==> ?delta. !e. ensures aarch32
+          (\s. aligned_bytes_loaded s (word pc) bsaes_ctr32_mc /\
+               read PC s = word (pc + 0x1220) /\ read SP s = frame /\
+               read R8 s = word (pc + 0x780) /\ read R9 s = next /\
+               read R10 s = word (n + 1) /\ read events s = e)
+          (\s. read PC s = word (pc + 0x1260) /\
+               read events s = APPEND delta e /\
+               memaccess_inbounds delta [word pc,0x135c;frame,32 + 128 * n] [next,16])
+          (MAYCHANGE [PC; LR; R4; R5; R6] ,,
+           MAYCHANGE [Q0; Q1; Q2; Q3; Q4; Q5; Q6; Q7; Q8; Q9; Q10; Q11; Q12; Q13; Q14; Q15] ,,
+           MAYCHANGE SOME_FLAGS ,, MAYCHANGE [memory :> bytes(next,16)] ,, MAYCHANGE [events])`,
+  REWRITE_TAC[SOME_FLAGS; fst BSAES_CTR32_EXEC; NONOVERLAPPING_CLAUSES] THEN REPEAT GEN_TAC THEN DISCH_THEN(REPEAT_TCL CONJUNCTS_THEN ASSUME_TAC) THEN
+  MP_TAC(SPEC `n:num` BSAES_ENCRYPT8_CORE_SAFE) THEN ASM_REWRITE_TAC[] THEN
+  DISCH_THEN(X_CHOOSE_THEN `core:num->int32->int32->aarch32_uarch_event list` (LABEL_TAC "core")) THEN
+  SAFE_META_EXISTS_TAC allowed_vars_e THEN GEN_TAC THEN ENSURES_INIT_TAC "s0" THEN
+  SUBGOAL_THEN `aligned 4 (word(pc + 0x780):int32) /\
+                aligned 4 (word_add frame (word 16):int32) /\
+                aarch32_bx_target (word(pc + 0x1260):int32)` STRIP_ASSUME_TAC THENL
+   [REWRITE_TAC[aarch32_bx_target; WORD_ADD] THEN
+    CONV_TAC(ONCE_DEPTH_CONV NORMALIZE_ALIGNED_WORD_CONV) THEN
+    ASM_MESON_TAC[aligned_bytes_loaded_aligned];
+    ALL_TAC] THEN
+  SUBGOAL_THEN `aarch32_nowrap (word_add frame (word 16)) (128 * n + 16)` ASSUME_TAC THENL
+   [MATCH_MP_TAC AARCH32_NOWRAP_OFFSET THEN EXISTS_TAC `32 + 128 * n` THEN
+    ASM_REWRITE_TAC[] THEN ARITH_TAC; ALL_TAC] THEN
+  MAP_EVERY BSAES_TRACE_STEP_TAC (1--16) THEN
+  SUBGOAL_THEN `word_sub (word (pc + 0x780)) (word 48):int32 = word (pc + 0x750)`
+    (fun th -> RULE_ASSUM_TAC(REWRITE_RULE[th])) THENL
+   [REWRITE_TAC[WORD_ADD] THEN CONV_TAC WORD_RULE; ALL_TAC] THEN
+  REMOVE_THEN "core" (MP_TAC o SPECL [`read events s16`; `pc:num`;
+       `word_add frame (word 16):int32`; `word(pc + 0x1260):int32`]) THEN
+  ASM_REWRITE_TAC[SOME_FLAGS; fst BSAES_CTR32_EXEC] THEN
+  AARCH32_BIGSTEP_TAC BSAES_CTR32_EXEC "s17" THEN
+  ENSURES_FINAL_STATE_TAC THEN ASM_REWRITE_TAC[APPEND; GSYM APPEND_ASSOC] THEN
+  CONJ_TAC THENL [EXISTS_E2_TAC allowed_vars_e; DISCHARGE_MEMACCESS_INBOUNDS_TAC]);;
+
+(* Both paths through the batch use a public remaining count. *)
+let BSAES_CTR32_BATCH_SAFE = prove
+ (`!n pc r (frame:int32) (next:int32) (buf:int32).
+    (n = 9 \/ n = 11 \/ n = 13) /\ 0 < r /\ 16 * r < 2 EXP 32 /\
+    aarch32_nowrap (word pc) 0x135c /\
+    aligned 4 frame /\ aarch32_nowrap frame (32 + 128 * n) /\
+    aligned 4 next /\ aarch32_nowrap next 16 /\
+    aarch32_nowrap buf (16 * r) /\
+    nonoverlapping (word pc,0x135c) (next,16) /\
+    nonoverlapping (word pc,0x135c) (buf,16 * r)
+    ==> ?delta. !e. ensures aarch32
+        (\s. aligned_bytes_loaded s (word pc) bsaes_ctr32_mc /\
+             read PC s = word (pc + 0x1220) /\ read SP s = frame /\
+             read R8 s = word (pc + 0x780) /\ read R9 s = next /\
+             read R10 s = word (n + 1) /\
+             read R0 s = buf /\ read R1 s = buf /\ read R2 s = word r /\ read events s = e)
+        (\s. read PC s = word (pc + if r <= 8 then 0x134c else 0x1220) /\
+             (8 < r ==> read R0 s = word_add buf (word 128) /\
+                        read R1 s = word_add buf (word 128) /\ read R2 s = word (r - 8)) /\
+             read events s = APPEND delta e /\
+             memaccess_inbounds delta [word pc,0x135c;frame,32 + 128 * n;next,16;buf,16 * r]
+                                      [next,16;buf,16 * r])
+        (MAYCHANGE [PC; LR; R0; R1; R2; R4; R5; R6] ,,
+         MAYCHANGE [Q0; Q1; Q2; Q3; Q4; Q5; Q6; Q7; Q8; Q9; Q10; Q11; Q12; Q13; Q14; Q15] ,,
+         MAYCHANGE SOME_FLAGS ,, MAYCHANGE [memory :> bytes(buf,16 * r);memory :> bytes(next,16)] ,,
+         MAYCHANGE [events])`,
+  let begin_batch =
+    SAFE_META_EXISTS_TAC allowed_vars_e THEN GEN_TAC THEN
+    ENSURES_INIT_TAC "s0" THEN
+    REMOVE_THEN "cipher" (MP_TAC o SPEC `read events s0`) THEN
+    ASM_REWRITE_TAC[fst BSAES_CTR32_EXEC; SOME_FLAGS] THEN
+    AARCH32_BIGSTEP_TAC BSAES_CTR32_EXEC "s1" THEN
+    MP_TAC(SPECL [`pc:num`;`r:num`;`read events s1`] BSAES_CTR32_BATCH_BRANCH_CORRECT) THEN
+    ASM_REWRITE_TAC[fst BSAES_CTR32_EXEC; SOME_FLAGS] THEN
+    ANTS_TAC THENL [ASM_ARITH_TAC; ALL_TAC] THEN
+    AARCH32_BIGSTEP_TAC BSAES_CTR32_EXEC "s2" in
+  let finish =
+    ENSURES_FINAL_STATE_TAC THEN ASM_REWRITE_TAC[GSYM APPEND_ASSOC; APPEND] THEN
+    CONJ_TAC THENL [EXISTS_E2_TAC allowed_vars_e; DISCHARGE_MEMACCESS_INBOUNDS_TAC] in
+  let finish_full steps =
+    begin_batch THEN
+    REMOVE_THEN "store" (MP_TAC o SPECL [`read events s2`; `pc:num`; `buf:int32`]) THEN
+    ASM_REWRITE_TAC[fst BSAES_CTR32_EXEC; NONOVERLAPPING_CLAUSES] THEN
+    AARCH32_BIGSTEP_TAC BSAES_CTR32_EXEC "s3" THEN
+    AARCH32_STEPS_TAC BSAES_CTR32_EXEC steps THEN finish in
+  REWRITE_TAC[fst BSAES_CTR32_EXEC; SOME_FLAGS; NONOVERLAPPING_CLAUSES] THEN
+  REPEAT GEN_TAC THEN DISCH_THEN(REPEAT_TCL CONJUNCTS_THEN ASSUME_TAC) THEN
+  MP_TAC(SPECL [`n:num`;`pc:num`;`frame:int32`;`next:int32`] BSAES_CTR32_CIPHER_SAFE) THEN
+  ASM_REWRITE_TAC[] THEN
+  DISCH_THEN(X_CHOOSE_THEN `cipher:aarch32_uarch_event list` (LABEL_TAC "cipher")) THEN
+  ASM_CASES_TAC `r < 8` THENL
+   [SUBGOAL_THEN `r <= 8 /\ ~(8 <= r) /\ ~(8 < r)` STRIP_ASSUME_TAC THENL [ASM_ARITH_TAC; ALL_TAC] THEN
+    MP_TAC(SPEC `r:num` BSAES_CTR32_TAIL_SAFE) THEN ASM_REWRITE_TAC[] THEN
+    DISCH_THEN(X_CHOOSE_THEN `tail:num->int32->aarch32_uarch_event list` (LABEL_TAC "tail")) THEN
+    ASM_REWRITE_TAC[] THEN begin_batch THEN
+    REMOVE_THEN "tail" (MP_TAC o SPECL [`read events s2`; `pc:num`; `buf:int32`]) THEN
+    ASM_REWRITE_TAC[fst BSAES_CTR32_EXEC; SOME_FLAGS; NONOVERLAPPING_CLAUSES;
+                   WORD_RULE `word_add (word_sub x y) y:int32 = x`] THEN
+    AARCH32_BIGSTEP_TAC BSAES_CTR32_EXEC "s3" THEN finish;
+    SUBGOAL_THEN `8 <= r /\ aarch32_nowrap buf 128 /\
+                  nonoverlapping (word pc,0x135c) (buf,128)` STRIP_ASSUME_TAC THENL
+     [REPEAT CONJ_TAC THENL
+       [ASM_ARITH_TAC;
+        UNDISCH_TAC `aarch32_nowrap buf (16 * r)` THEN REWRITE_TAC[aarch32_nowrap] THEN ASM_ARITH_TAC;
+        NONOVERLAPPING_TAC]; ALL_TAC] THEN
+    MP_TAC BSAES_CTR32_STORE8_SAFE THEN
+    DISCH_THEN(X_CHOOSE_THEN `store:int32->aarch32_uarch_event list` (LABEL_TAC "store")) THEN
+    ASM_CASES_TAC `r = 8` THENL
+     [ASM_REWRITE_TAC[ARITH] THEN finish_full (4--6);
+      SUBGOAL_THEN `8 < r /\ ~(r <= 8)` STRIP_ASSUME_TAC THENL [ASM_ARITH_TAC; ALL_TAC] THEN
+      ASM_REWRITE_TAC[] THEN finish_full (4--5)]]);;
+(* The trace accumulates one batch per iteration, including the short
+   batch when the block count is not a multiple of eight. *)
+let BSAES_CTR32_LOOP_SAFE = prove
+ (`!n pc nb (buf:int32) (frame:int32) (next:int32).
+    (n = 9 \/ n = 11 \/ n = 13) /\ 8 <= nb /\ 16 * nb < 2 EXP 32 /\
+    aarch32_nowrap (word pc) 0x135c /\ aarch32_nowrap buf (16 * nb) /\
+    aligned 4 frame /\ aarch32_nowrap frame (32 + 128 * n) /\
+    aligned 4 next /\ aarch32_nowrap next 16 /\
+    nonoverlapping (word pc,0x135c) (next,16) /\
+    nonoverlapping (word pc,0x135c) (buf,16 * nb)
+    ==> ?delta. !e. ensures aarch32
+      (\s. aligned_bytes_loaded s (word pc) bsaes_ctr32_mc /\
+           read PC s = word (pc + 0x1220) /\ read SP s = frame /\
+           read R8 s = word (pc + 0x780) /\ read R9 s = next /\ read R10 s = word (n + 1) /\
+           read R0 s = buf /\ read R1 s = buf /\ read R2 s = word nb /\ read events s = e)
+      (\s. read PC s = word (pc + 0x134c) /\ read events s = APPEND delta e /\
+           memaccess_inbounds delta [word pc,0x135c;frame,32 + 128 * n;next,16;buf,16 * nb]
+                                    [next,16;buf,16 * nb])
+      (MAYCHANGE [PC; LR; R0; R1; R2; R4; R5; R6] ,,
+       MAYCHANGE [Q0; Q1; Q2; Q3; Q4; Q5; Q6; Q7; Q8; Q9; Q10; Q11; Q12; Q13; Q14; Q15] ,,
+       MAYCHANGE SOME_FLAGS ,, MAYCHANGE [memory :> bytes(buf,16 * nb);memory :> bytes(next,16)] ,,
+       MAYCHANGE [events])`,
+  REWRITE_TAC[fst BSAES_CTR32_EXEC; SOME_FLAGS; NONOVERLAPPING_CLAUSES] THEN REPEAT GEN_TAC THEN DISCH_THEN(REPEAT_TCL CONJUNCTS_THEN ASSUME_TAC) THEN
+  SUBGOAL_THEN `?k. 0 < k /\ 8 * (k - 1) < nb /\ nb <= 8 * k` STRIP_ASSUME_TAC THENL
+   [EXISTS_TAC `(nb - 1) DIV 8 + 1` THEN
+    MP_TAC(SPECL [`nb - 1:num`; `8`] DIVISION) THEN
+    CONV_TAC NUM_REDUCE_CONV THEN ASM_ARITH_TAC; ALL_TAC] THEN
+  MP_TAC(REWRITE_RULE[RIGHT_IMP_EXISTS_THM; SKOLEM_THM] BSAES_CTR32_BATCH_SAFE) THEN
+  DISCH_THEN(X_CHOOSE_THEN
+    `f:num->num->num->int32->int32->int32->aarch32_uarch_event list` (LABEL_TAC "batch")) THEN
+  let trace =
+    `\i. (f:num->num->num->int32->int32->int32->aarch32_uarch_event list)
+           n pc (nb - 8 * i) frame next (word_add buf (word (16 * (8 * i))))` in
+  EXISTS_TAC (list_mk_icomb "ENUMERATEL" [`k:num`; trace]) THEN GEN_TAC THEN
+  ENSURES_WHILE_UP2_TAC `k:num` `pc + 0x1220` `pc + 0x134c`
+   (vsubst [trace,`tr:num->aarch32_uarch_event list`]
+    `\i s. read SP s = frame /\ read R8 s = word (pc + 0x780) /\ read R9 s = next /\
+           read R10 s = word (n + 1) /\
+           (i < k ==> read R0 s = word_add buf (word (16 * (8 * i))) /\
+                      read R1 s = word_add buf (word (16 * (8 * i))) /\ read R2 s = word (nb - 8 * i)) /\
+           read events s = APPEND (ENUMERATEL i tr) e /\
+           memaccess_inbounds (ENUMERATEL i tr)
+             [word pc,0x135c;frame,32 + 128 * n;next,16;buf,16 * nb] [next,16;buf,16 * nb]`) THEN
+  REPEAT CONJ_TAC THENL
+   [ASM_ARITH_TAC;
+    ENSURES_INIT_TAC "s0" THEN ENSURES_FINAL_STATE_TAC THEN
+    ASM_REWRITE_TAC[MULT_CLAUSES; WORD_ADD_0; SUB_0; CONJUNCT1 ENUMERATEL; APPEND] THEN
+    DISCHARGE_MEMACCESS_INBOUNDS_TAC;
+    X_GEN_TAC `i:num` THEN STRIP_TAC THEN
+    SUBGOAL_THEN `0 < nb - 8 * i /\ 16 * (nb - 8 * i) < 2 EXP 32 /\
+                  16 * (8 * i) + 16 * (nb - 8 * i) = 16 * nb /\
+                  (8 < nb - 8 * i <=> i + 1 < k)` STRIP_ASSUME_TAC THENL
+     [ASM_ARITH_TAC; ALL_TAC] THEN
+    SUBGOAL_THEN `aarch32_nowrap (word_add buf (word (16 * (8 * i)))) (16 * (nb - 8 * i))` ASSUME_TAC THENL
+     [MATCH_MP_TAC AARCH32_NOWRAP_OFFSET THEN EXISTS_TAC `16 * nb` THEN ASM_REWRITE_TAC[ARITH] THEN ASM_ARITH_TAC;
+      ALL_TAC] THEN
+    ENSURES_INIT_TAC "s0" THEN
+    REMOVE_THEN "batch" (MP_TAC o SPECL [`n:num`;`pc:num`;`nb - 8 * i`;`frame:int32`;`next:int32`;
+                                     `word_add buf (word (16 * (8 * i))):int32`]) THEN
+    ASM_REWRITE_TAC[fst BSAES_CTR32_EXEC; SOME_FLAGS; NONOVERLAPPING_CLAUSES] THEN
+    ANTS_TAC THENL [NONOVERLAPPING_TAC; ALL_TAC] THEN
+    DISCH_THEN(MP_TAC o SPEC `read events s0`) THEN
+    RULE_ASSUM_TAC(REWRITE_RULE[ASSUME `i < k`]) THEN
+    ASM_REWRITE_TAC[] THEN AARCH32_BIGSTEP_TAC BSAES_CTR32_EXEC "s1" THEN
+    ENSURES_FINAL_STATE_TAC THEN
+    SUBGOAL_THEN `(nb - 8 * i <= 8 <=> ~(i + 1 < k)) /\
+                  (nb - 8 * i - 8 = nb - 8 * (i + 1))` STRIP_ASSUME_TAC THENL
+     [ASM_ARITH_TAC; ALL_TAC] THEN
+    ASM_CASES_TAC `i + 1 < k` THEN
+    RULE_ASSUM_TAC(REWRITE_RULE[WORD_ADD_ADD_WORD; GSYM APPEND_ASSOC;
+                               ASSUME `nb - 8 * i - 8 = nb - 8 * (i + 1)`]) THEN
+    ASM_SIMP_TAC[ENUMERATEL_ADD1; GSYM APPEND_ASSOC; MEMACCESS_INBOUNDS_APPEND;
+                    ARITH_RULE `16 * (8 * (i + 1)) = 16 * (8 * i) + 128`] THEN
+    DISCHARGE_MEMACCESS_INBOUNDS_USING_ASM_TAC;
+    ENSURES_INIT_TAC "s0" THEN ENSURES_FINAL_STATE_TAC THEN ASM_REWRITE_TAC[]]);;
+(* Stack, input, and key addresses and the two counts are public. The key,
+   IV bytes, and buffer contents are unconstrained. *)
+let BSAES_CTR32_ENCRYPT_BLOCKS_SAFE =
+ REWRITE_RULE[RIGHT_IMP_EXISTS_THM; SKOLEM_THM] (prove
+ (`!n pc nb (buf:int32) key ivec (frame:int32) ret.
+    (n = 9 \/ n = 11 \/ n = 13) /\ 8 <= nb /\ 16 * nb < 2 EXP 32 /\
+    aligned 4 frame /\ aligned 4 key /\ aarch32_bx_target ret /\
+    aarch32_nowrap (word pc) 0x135c /\ aarch32_nowrap buf (16 * nb) /\
+    aarch32_nowrap frame (144 + 128 * n + 4) /\ aarch32_nowrap key 244 /\ aarch32_nowrap ivec 16 /\
+    nonoverlapping (word pc,0x135c) (buf,16 * nb) /\
+    ALL (nonoverlapping (frame,144 + 128 * n))
+        [word pc,0x135c; buf,16 * nb; key,244; ivec,16;
+         word_add frame (word (144 + 128 * n)),4]
+    ==> ?delta. !e. ensures aarch32
+      (\s. aligned_bytes_loaded s (word pc) bsaes_ctr32_mc /\
+           read PC s = word (pc + 0x11b0) /\
+           read SP s = word_add frame (word (144 + 128 * n)) /\ read LR s = ret /\
+           C_ARGUMENTS [buf; buf; word nb; key] s /\
+           read (memory :> bytes32 (word_add frame (word (144 + 128 * n)))) s = ivec /\
+           read (memory :> bytes32 (word_add key (word 240))) s = word (n + 1) /\ read events s = e)
+      (\s. read PC s = ret /\ read events s = APPEND delta e /\
+           memaccess_inbounds delta
+             [word pc,0x135c; key,244; ivec,16; buf,16 * nb; frame,144 + 128 * n + 4]
+             [buf,16 * nb; frame,144 + 128 * n])
+      (\s s'. T)`,
+  let rounds_case n =
+    CONV_TAC NUM_REDUCE_CONV THEN REPEAT STRIP_TAC THEN
+    RULE_ASSUM_TAC(CONV_RULE NUM_REDUCE_CONV) THEN
+    let rounds = mk_small_numeral n in
+    let next = mk_binop `word_add:int32->int32->int32` `frame:int32`
+                 (mk_comb(`word:num->int32`,mk_small_numeral (32+128*n))) in
+    MAP_EVERY (fun (off,len) ->
+      MP_TAC(SPECL [`frame:int32`;mk_small_numeral (148 + 128*n);
+                    mk_small_numeral off;mk_small_numeral len] AARCH32_NOWRAP_OFFSET) THEN
+      CONV_TAC NUM_REDUCE_CONV THEN ASM_REWRITE_TAC[WORD_ADD_0] THEN DISCH_TAC)
+      [0,16 + 128*n; 0,32 + 128*n; 32 + 128*n,16] THEN
+    MP_TAC(SPECL [rounds;`pc:num`;`nb:num`;`buf:int32`;`frame:int32`;next] BSAES_CTR32_LOOP_SAFE) THEN
+    REWRITE_TAC[fst BSAES_CTR32_EXEC; SOME_FLAGS; NONOVERLAPPING_CLAUSES] THEN
+    CONV_TAC NUM_REDUCE_CONV THEN ASM_REWRITE_TAC[] THEN
+    ANTS_TAC THENL [REPEAT CONJ_TAC THEN ((ALIGNED_WORD_TAC THEN NO_TAC) ORELSE NONOVERLAPPING_TAC); ALL_TAC] THEN
+    DISCH_THEN(X_CHOOSE_THEN `loop:aarch32_uarch_event list` (LABEL_TAC "loop")) THEN
+    MP_TAC(SPEC rounds BSAES_KEY_CONVERT_SAFE) THEN CONV_TAC NUM_REDUCE_CONV THEN
+    DISCH_THEN(X_CHOOSE_THEN
+      `convert:num->int32->int32->int32->aarch32_uarch_event list` (LABEL_TAC "convert")) THEN
+    SAFE_META_EXISTS_TAC allowed_vars_e THEN GEN_TAC THEN ENSURES_INIT_TAC "s0" THEN
+    MAP_EVERY BSAES_TRACE_STEP_TAC (1--13) THEN
+    REMOVE_THEN "convert" (MP_TAC o SPECL [`read events s13`; `pc:num`; `key:int32`; `frame:int32`;
+                                       `word(pc + 0x11e4):int32`]) THEN
+    REWRITE_TAC[fst BSAES_CTR32_EXEC; SOME_FLAGS; NONOVERLAPPING_CLAUSES] THEN
+    CONV_TAC NUM_REDUCE_CONV THEN ASM_REWRITE_TAC[] THEN ANTS_TAC THENL
+     [REPEAT CONJ_TAC THEN
+      (NONOVERLAPPING_TAC ORELSE
+       (REWRITE_TAC[aarch32_bx_target; WORD_ADD] THEN DISJ1_TAC THEN
+        CONV_TAC(ONCE_DEPTH_CONV NORMALIZE_ALIGNED_WORD_CONV) THEN
+        ASM_MESON_TAC[aligned_bytes_loaded_aligned]) ORELSE
+       (UNDISCH_TAC `aarch32_nowrap key 244` THEN REWRITE_TAC[aarch32_nowrap] THEN ARITH_TAC));
+      ALL_TAC] THEN
+    AARCH32_BIGSTEP_TAC BSAES_CTR32_EXEC "s14" THEN
+    MAP_EVERY BSAES_TRACE_STEP_TAC (15--27) THEN
+    RULE_ASSUM_TAC(CONV_RULE NUM_REDUCE_CONV o REWRITE_RULE[GSYM WORD_ADD; GSYM ADD_ASSOC]) THEN
+    REMOVE_THEN "loop" (MP_TAC o SPEC `read events s27`) THEN
+    ASM_REWRITE_TAC[] THEN AARCH32_BIGSTEP_TAC BSAES_CTR32_EXEC "s28" THEN
+    MAP_EVERY BSAES_TRACE_STEP_TAC (29--32) THEN
+    ENSURES_FINAL_STATE_TAC THEN ASM_REWRITE_TAC[APPEND; GSYM APPEND_ASSOC] THEN
+    CONJ_TAC THENL
+     [CONV_TAC(LAND_CONV(TOP_DEPTH_CONV(fun tm ->
+        if can dest_list tm then failwith "literal trace" else CONS_TO_APPEND_CONV tm))) THEN
+      REWRITE_TAC[APPEND_ASSOC] THEN AP_THM_TAC THEN AP_TERM_TAC THEN
+      SAFE_UNIFY_REFL_TAC allowed_vars_e (ref []);
+      REWRITE_TAC[MEMACCESS_INBOUNDS_APPEND] THEN REPEAT CONJ_TAC THEN
+      (DISCHARGE_MEMACCESS_INBOUNDS_USING_ASM_TAC ORELSE DISCHARGE_CONCRETE_MEMACCESS_INBOUNDS_TAC)] in
+  REWRITE_TAC[C_ARGUMENTS; fst BSAES_CTR32_EXEC; ALL; NONOVERLAPPING_CLAUSES] THEN
+  REPEAT GEN_TAC THEN
+  DISCH_THEN(CONJUNCTS_THEN2 MP_TAC (REPEAT_TCL CONJUNCTS_THEN ASSUME_TAC)) THEN
+  DISCH_THEN(REPEAT_TCL DISJ_CASES_THEN SUBST_ALL_TAC) THENL
+  map rounds_case [9;11;13]));;

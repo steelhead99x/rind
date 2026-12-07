@@ -1,17 +1,19 @@
-import Rind.S2nSha256
-import Rind.SpecTest.S2nSha512
-import Rind.SpecTest.Sha2
-import Rind.Sha3
-import Rind.SpecTest.MlKem
-import Rind.SpecTest.XWing
-import Rind.S2nChaCha20Poly1305
-import Rind.AesKw
-import Rind.SpecTest.Rsa
-import Rind.SpecTest.Gcm
-import Rind.SpecTest.Ed25519
-import VerifiedGarbage.Spec.MlDsa
-import Rind.SlhDsa
-import Rind.Xmd.Rfc
+module
+public import Rind.S2nSha256
+public import Rind.SpecTest.S2nSha512
+public import Rind.SpecTest.Sha2
+public import Rind.Sha3
+public import Rind.SpecTest.MlKem
+public import Rind.SpecTest.XWing
+public import Rind.S2nChaCha20Poly1305
+public import Rind.AesKw
+public import Rind.SpecTest.Rsa
+public import Rind.SpecTest.Gcm
+public import Rind.SpecTest.Ed25519
+public import VerifiedGarbage.Spec.MlDsa
+public import Rind.SlhDsa
+public import Rind.Xmd.Rfc
+@[expose] public section
 
 /-!
 # The spec server
@@ -396,13 +398,13 @@ def answer (args : List String) : Except String String := do
     | none => return "badkey"
   -- X-Wing over RFC 7748's ladder, as `x25519` runs it.
   | ["xwing-keygen", sk] =>
-    return hex (xwing.publicKeyC upstream.x25519 (← vec 32 (← unhex sk))).toList
+    return hex (xwing.publicKeyC (upstream.x25519 · 9) (← vec 32 (← unhex sk))).toList
   | ["xwing-encaps", pk, eseed] =>
-    match xwing.encapsulateDerandC upstream.x25519 (← vec 1216 (← unhex pk)) (← vec 64 (← unhex eseed)) with
+    match xwing.encapsulateDerandC upstream.x25519 (upstream.x25519 · 9) (← vec 1216 (← unhex pk)) (← vec 64 (← unhex eseed)) with
     | some (ss, ct) => return s!"{hex ss.toList} {hex ct.toList}"
     | none => return "badkey"
   | ["xwing-decaps", sk, ct] =>
-    return hex (xwing.decapsulateC upstream.x25519 (← vec 1120 (← unhex ct)) (← vec 32 (← unhex sk))).toList
+    return hex (xwing.decapsulateC upstream.x25519 (upstream.x25519 · 9) (← vec 1120 (← unhex ct)) (← vec 32 (← unhex sk))).toList
   | ["mldsa-keygen", set, xi] =>
     let p ← mldsaOf set
     match VG.Spec.MlDsa.keyGenInternal p VG.Spec.MlDsa.minBounds (← unhexN 32 xi) with

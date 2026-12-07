@@ -309,6 +309,12 @@ class Render(unittest.TestCase):
         for key in ["aes256-gcm-open/*/16KB", "chacha20poly1305-open/*/16KB"]:
             self.assertIsNotNone(br.tier_row(key), key)
 
+    def test_keeps_the_dit_toggle_rows_unranked(self):
+        # The weekly bench times rind-bench's dit_toggle like any other bench.
+        for key in ["dit-toggle/hold-drop/*", "dit-toggle/verify-empty/*", "dit-toggle/no-entry/*",
+                    "dit-per-call/dit-toggle/verify-empty/*"]:
+            self.assertIsNone(br.tier_row(key), key)
+
     def test_refuses_a_benchmark_neither_ranked_nor_unranked(self):
         with self.assertRaises(SystemExit):
             br.tier_row("md6/*/32B")
@@ -552,6 +558,18 @@ class Verified(unittest.TestCase):
             with self.subTest(cpu=cpu):
                 h = {"cpu": {"arch": "x86_64"}, "os": "Linux", "rind_cpu": {"cpuid": adx | cpu}}
                 self.assertEqual(br.proof_for(table, "rind", "ed25519-verify", h) is not None, earns)
+
+    def test_since_gates_result_ticks_but_not_the_current_code(self):
+        # A result measured before `since` ran other code, so it earns no
+        # tick; the verified page's question, whether the code the host runs
+        # today is proven, does not depend on when the host was measured.
+        head = subprocess.run(["git", "-C", br.ROOT, "rev-parse", "HEAD"], capture_output=True, text=True, check=True).stdout.strip()
+        older = subprocess.run(["git", "-C", br.ROOT, "rev-parse", "HEAD~1"], capture_output=True, text=True, check=True).stdout.strip()
+        table = [{"library": "rind", "operations": ["x"], "arch": "x86_64", "since": head}]
+        h = {"cpu": {"arch": "x86_64"}, "os": "Linux", "commit": older}
+        self.assertIsNone(br.proof_for(table, "rind", "x", h))
+        self.assertIs(br.proof_for(table, "rind", "x", h, current=True), table[0])
+        self.assertIs(br.proof_for(table, "rind", "x", h | {"commit": head}), table[0])
 
 
 class Gaps(unittest.TestCase):
