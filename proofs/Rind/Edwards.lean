@@ -1,3 +1,4 @@
+module
 /-
 SPDX-License-Identifier: MIT
 
@@ -23,10 +24,11 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 -/
-import Mathlib.Algebra.Group.Even
-import Mathlib.Tactic.FieldSimp
-import Mathlib.Tactic.LinearCombination
-import Mathlib.Tactic.Ring
+public import Mathlib.Algebra.Group.Even
+public import Mathlib.Tactic.FieldSimp
+public import Mathlib.Tactic.LinearCombination
+public import Mathlib.Tactic.Ring
+@[expose] public section
 
 /-!
 # The group law of the twisted Edwards curve `-x² + y² = 1 + d x² y²`

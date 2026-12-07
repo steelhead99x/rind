@@ -1,5 +1,7 @@
-import Rind.VgChaCha20
-import VerifiedGarbage.Spec.ChaCha20Poly1305
+module
+public import Rind.VgChaCha20
+public import VerifiedGarbage.Spec.ChaCha20Poly1305
+@[expose] public section
 open rind.spec
 
 /-!

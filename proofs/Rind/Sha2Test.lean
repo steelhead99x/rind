@@ -1,4 +1,7 @@
-import Rind.Sha2
+module
+public import Rind.Sha2
+meta import Rind.Sha2
+@[expose] public section
 open Aeneas.Std rind.spec
 
 /-!

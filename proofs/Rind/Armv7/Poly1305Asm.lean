@@ -1,6 +1,8 @@
-import Rind.Armv7.Funs
-import Rind.Armv7.Poly1305Encoding
-import Rind.Armv7.Poly1305
+module
+public import Rind.Armv7.Funs
+public import Rind.Armv7.Poly1305Encoding
+public import Rind.Armv7.Poly1305
+@[expose] public section
 
 open Aeneas Aeneas.Std Result
 

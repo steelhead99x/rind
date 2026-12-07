@@ -1,5 +1,7 @@
-import Rind.X86_64.Sqrx8xBlocks
-import Rind.X86_64.Mul4xSub
+module
+public import Rind.X86_64.Sqrx8xBlocks
+public import Rind.X86_64.Mul4xSub
+@[expose] public section
 
 /-! # `t`'s value, and the triangle's sum
 

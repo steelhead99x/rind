@@ -1,6 +1,8 @@
-import Rind.Portable.Funs
-import Rind.ArrayFromFn
-import Rind.RsaLemmas
+module
+public import Rind.Portable.Funs
+public import Rind.ArrayFromFn
+public import Rind.RsaLemmas
+@[expose] public section
 open Aeneas Aeneas.Std Result rind.spec rind.spec.rsa
 
 /-!
@@ -100,6 +102,15 @@ theorem mac_step {X X0 Y c t i xi yi u : Nat} (hinv : X + 2 ^ (64 * i) * c = X0 
 
 /-! ## `mul_add` -/
 
+/-- A range ending without another element has reached the loop bound. -/
+private theorem range_done {it next : core.ops.range.Range Usize} {bound : Nat}
+    (he : it.end.val = bound) (hs : it.start.val ≤ bound)
+    (hop : if it.start.val < it.end.val then none = some it.start ∧ next.start.val = it.start.val + 1
+           else (none : Option Usize) = none ∧ next.start = it.start) : it.start.val = bound := by
+  split at hop
+  · simp at hop
+  · omega
+
 theorem mul_add_loop_spec (u : U64) (y x0 : Slice U64) (hy : y.length = x0.length)
     (iter : core.ops.range.Range Usize) (x : Slice U64) (carry : U128)
     (hend : iter.end.val = x0.length) (hi : iter.start.val ≤ x0.length) (hxl : x.length = x0.length)
@@ -122,10 +133,7 @@ theorem mul_add_loop_spec (u : U64) (y x0 : Slice U64) (hy : y.length = x0.lengt
     step as ⟨op, iter1, hop, hend1⟩
     cases op with
     | none =>
-      have h0 : it.start.val = x0.length := by
-        split at hop
-        · simp at hop
-        · scalar_tac
+      have h0 : it.start.val = x0.length := range_done he hs hop
       simp only [WP.spec_ok]
       rw [h0] at hv
       have hvl' : v.val.length = x0.length := hvl
@@ -228,10 +236,7 @@ theorem cmp_lt_limbs_loop_spec (x y : Slice U64) (hy : y.length = x.length)
     step as ⟨op, iter1, hop, hend1⟩
     cases op with
     | none =>
-      have h0 : it.start.val = x.length := by
-        split at hop
-        · simp at hop
-        · scalar_tac
+      have h0 : it.start.val = x.length := range_done he hs hop
       simp only [WP.spec_ok]
       rw [h0] at hv hD
       have hxl : x.val.length = x.length := rfl
@@ -326,10 +331,7 @@ theorem sub_limbs_masked_loop_spec (x0 y : Slice U64) (keep : U64) (hk : IsMask 
     step as ⟨op, iter1, hop, hend1⟩
     cases op with
     | none =>
-      have h0 : it.start.val = x0.length := by
-        split at hop
-        · simp at hop
-        · scalar_tac
+      have h0 : it.start.val = x0.length := range_done he hs hop
       simp only [WP.spec_ok]
       rw [h0] at hv
       have hvl' : v.val.length = x0.length := hvl
@@ -442,10 +444,7 @@ theorem add_shift_loop_spec (t0 m : Slice U64) (u : U64) (low0 : Nat) (hm : m.le
     step as ⟨op, iter1, hop, hend1⟩
     cases op with
     | none =>
-      have h0 : it.start.val = m.length := by
-        split at hop
-        · simp at hop
-        · scalar_tac
+      have h0 : it.start.val = m.length := range_done he hs hop
       simp only [WP.spec_ok]
       rw [h0] at hv hd
       have hml : m.val.length = m.length := rfl
@@ -666,10 +665,7 @@ theorem mul_add2_block_loop_spec (u v prev : U64) (y x0 : Std.Array U64 4#usize)
     step as ⟨op, iter1, hop, hend1⟩
     cases op with
     | none =>
-      have h0 : it.start.val = 4 := by
-        split at hop
-        · simp at hop
-        · scalar_tac
+      have h0 : it.start.val = 4 := range_done he hs hop
       simp only [WP.spec_ok]
       rw [h0] at hv
       have hwl : w.val.length = 4 := by simp
@@ -812,10 +808,7 @@ theorem mul_add2_tail_loop_spec (u v : U64) (y x0 : Slice U64) (hy : y.length = 
     step as ⟨op, iter1, hop, hend1⟩
     cases op with
     | none =>
-      have h0 : it.start.val = x0.length := by
-        split at hop
-        · simp at hop
-        · scalar_tac
+      have h0 : it.start.val = x0.length := range_done he hs hop
       simp only [WP.spec_ok]
       rw [h0] at hv
       have hwl' : w.val.length = x0.length := hwl
@@ -897,10 +890,7 @@ theorem mul_add2_blocks_loop_spec (u v : U64) (ys xs0 : Slice Block)
     step as ⟨op, iter1, hop, hend1⟩
     cases op with
     | none =>
-      have h0 : it.start.val = xs0.length := by
-        split at hop
-        · simp at hop
-        · scalar_tac
+      have h0 : it.start.val = xs0.length := range_done he hs hop
       simp only [WP.spec_ok]
       rw [h0] at hv
       have hwl' : w.val.length = xs0.length := hwl
@@ -987,7 +977,7 @@ theorem mul_add2_spec (x y : Slice U64) (u v : U64) (c : U128) (hc : c.val < 2 ^
   rw [hxrL] at hxr1
   simp only [Slice.length] at hxs1
   rw [hxsL] at hxs1
-  rw [show 64 * x.length = 64 * (4 * (x.length / 4)) + 64 * (x.length - 4 * (x.length / 4)) by omega, pow_add]
+  rw [show 64 * x.length = 64 * (4 * (x.length / 4)) + 64 * (x.length - 4 * (x.length / 4)) by clear * -; omega, pow_add]
   zify at hxs1 hxr1 ⊢
   linear_combination hxs1 + (2 ^ (64 * (4 * (x.length / 4))) : Int) * hxr1
 
@@ -1208,7 +1198,7 @@ theorem redc_loop0_spec (m : Slice U64) (n0 : U64) (k p : Usize) (T : Nat) (hk :
         -- The pass clears limbs `i` and `i + 1`.
         have hclear : wordsNat w1.val % 2 ^ 128 = 0 := by
           have h1 : wordsNat w1.val % 2 ^ 128 = (wordsNat w.val + (u.val + 2 ^ 64 * v.val) * wordsNat m.val) % 2 ^ 128 := by
-            rw [← hw1', show 64 * k.val = 128 + 64 * (k.val - 2) by omega, pow_add, mul_assoc,
+            rw [← hw1', show 64 * k.val = 128 + 64 * (k.val - 2) by clear * - hk2'; omega, pow_add, mul_assoc,
               Nat.add_mul_mod_self_left]
           have hw0 : w.val[0]! = ti := by
             rw [hw, List.getElem!_slice _ _ _ _ ⟨by omega, by omega⟩, hti, ← getElem!_pos]; simp
@@ -1216,13 +1206,15 @@ theorem redc_loop0_spec (m : Slice U64) (n0 : U64) (k p : Usize) (T : Nat) (hk :
             rw [hw, List.getElem!_slice _ _ _ _ ⟨by omega, by omega⟩, hti1, ← getElem!_pos, hi1]
           have hWm : wordsNat w.val ≡ ti.val + 2 ^ 64 * ti1.val [MOD 2 ^ 128] := by
             unfold Nat.ModEq
-            rw [wordsNat_mod_limbs2 _ (by omega), hw0, hw1v, Nat.mod_eq_of_lt]
+            rw [wordsNat_mod_limbs2 _ (hwL ▸ hk2'), hw0, hw1v, Nat.mod_eq_of_lt]
+            clear * - ti ti1
             have := u64_lt ti; have := u64_lt ti1; omega
           have hm0v : m.val[0]! = m0 := by rw [hm0, ← getElem!_pos]
           have hm1v : m.val[1]! = m1 := by rw [hm1, ← getElem!_pos]
           have hMm : wordsNat m.val ≡ m0.val + 2 ^ 64 * m1.val [MOD 2 ^ 128] := by
             unfold Nat.ModEq
-            rw [wordsNat_mod_limbs2 _ (by omega), hm0v, hm1v, Nat.mod_eq_of_lt]
+            rw [wordsNat_mod_limbs2 _ (hmL ▸ hk2'), hm0v, hm1v, Nat.mod_eq_of_lt]
+            clear * - m0 m1
             have := u64_lt m0; have := u64_lt m1; omega
           have hsum := hWm.add (hMm.mul_left (u.val + 2 ^ 64 * v.val))
           unfold Nat.ModEq at hsum
@@ -1233,13 +1225,13 @@ theorem redc_loop0_spec (m : Slice U64) (n0 : U64) (k p : Usize) (T : Nat) (hk :
         · simp only [Slice.length]; rw [ht3v, List.length_set]; exact ht2L
         · rw [htop1v]; have := u64_lt tk1; have := u64_lt tk; omega
         · have htake : t3.val.take (i.val + 2) = t.val.take i.val ++ w1.val.take 2 := by
-            rw [ht3v, List.take_set_of_le (by omega), ht2v, List.take_set_of_le (by omega), hbv,
+            rw [ht3v, List.take_set_of_le (by clear * - hk2'; omega), ht2v, List.take_set_of_le (by clear * - hk2'; omega), hbv,
               take_setSlice _ _ _ _ (by omega) (by omega)]
           rw [hi2, htake, wordsNat_append, hlow, wordsNat_take_mod, show 64 * 2 = 128 by rfl, hclear]
           simp
         · rw [hi2, show 64 * (i.val + 2) = 64 * i.val + 128 by ring, pow_add]
           calc Q + 2 ^ (64 * i.val) * (u.val + 2 ^ 64 * v.val)
-              < 2 ^ (64 * i.val) * (u.val + 2 ^ 64 * v.val + 1) := by rw [Nat.mul_add_one]; omega
+              < 2 ^ (64 * i.val) * (u.val + 2 ^ 64 * v.val + 1) := by rw [Nat.mul_add_one, Nat.add_comm Q]; exact Nat.add_lt_add_left hQ _
             _ ≤ 2 ^ (64 * i.val) * 2 ^ 128 := Nat.mul_le_mul_left _ hBi
         · rw [hi2, htop1v]
           zify at hS3 hS2 hW hw1' hval hs1md hsum1v hrmd hsmd hsumv ⊢
@@ -1306,7 +1298,7 @@ theorem redc_loop1_spec (m : Slice U64) (n0 : U64) (k p : Usize) (T : Nat) (hk :
       -- The step clears limb `i`.
       have hclear : wordsNat w1.val % 2 ^ 64 = 0 := by
         have h1 : wordsNat w1.val % 2 ^ 64 = (wordsNat w.val + u.val * wordsNat m.val) % 2 ^ 64 := by
-          rw [← hw1', show 64 * k.val = 64 + 64 * (k.val - 1) by omega, pow_add, mul_assoc,
+          rw [← hw1', show 64 * k.val = 64 + 64 * (k.val - 1) by clear * - hk1; omega, pow_add, mul_assoc,
             Nat.add_mul_mod_self_left]
         have hw0 : w.val[0]! = ti := by
           rw [hw, List.getElem!_slice _ _ _ _ ⟨by omega, by omega⟩, hti, ← getElem!_pos]; simp
@@ -1327,7 +1319,7 @@ theorem redc_loop1_spec (m : Slice U64) (n0 : U64) (k p : Usize) (T : Nat) (hk :
         simp
       · rw [hi2, show 64 * (i.val + 1) = 64 * i.val + 64 by ring, pow_add]
         calc Q + 2 ^ (64 * i.val) * u.val
-            < 2 ^ (64 * i.val) * (u.val + 1) := by rw [Nat.mul_add_one]; omega
+            < 2 ^ (64 * i.val) * (u.val + 1) := by rw [Nat.mul_add_one, Nat.add_comm Q]; exact Nat.add_lt_add_left hQ _
           _ ≤ 2 ^ (64 * i.val) * 2 ^ 64 := Nat.mul_le_mul_left _ (u64_lt u)
       · rw [hi2, htop1v]
         zify at hS hW hw1' hval hsmd hsumv ⊢
@@ -1352,6 +1344,30 @@ theorem or_not_val (t c : U64) (ht : t.val ≤ 1) (hc : c.val ≤ 1) :
   rw [UScalar.val_or, UScalar.val_xor, show (1#u64).val = 1 by simp]
   rcases (show t.val = 0 ∨ t.val = 1 by omega) with h1 | h1 <;>
     rcases (show c.val = 0 ∨ c.val = 1 by omega) with h2 | h2 <;> simp [h1, h2]
+
+/-- A Montgomery product's last step: `V = R + 2^(64k) T` below `2m` less
+`m` where `T` is set or `R` is not below `m` gives `V mod m`. -/
+theorem cond_sub {R T M Bk r1 b bel : Nat} (hRlt : R < Bk) (hMk : M < Bk) (hr1 : r1 < Bk) (hT : T ≤ 1)
+    (hX : R + Bk * T < 2 * M) (hb : b ≤ 1) (hbel : bel = if R < M then 1 else 0)
+    (h : (r1 : Int) - Bk * b = R - (if T = 0 ∧ bel = 1 then 0 else M)) : r1 = (R + Bk * T) % M := by
+  have hM0 : 0 < M := by omega
+  rcases (show T = 0 ∨ T = 1 by omega) with ht | ht
+  · subst ht
+    simp only [mul_zero, add_zero] at hX ⊢
+    by_cases hRM : R < M
+    · have hb1 : bel = 1 := by rw [hbel]; simp [hRM]
+      simp only [hb1, and_self, ↓reduceIte, Nat.cast_zero, sub_zero] at h
+      rw [Nat.mod_eq_of_lt hRM]
+      rcases (show b = 0 ∨ b = 1 by omega) with rfl | rfl <;> push_cast at h <;> omega
+    · have hb0 : bel = 0 := by rw [hbel]; simp [hRM]
+      simp only [hb0, zero_ne_one, and_false, ↓reduceIte] at h
+      rw [Nat.mod_eq_sub_mod (by omega), Nat.mod_eq_of_lt (by omega)]
+      rcases (show b = 0 ∨ b = 1 by omega) with rfl | rfl <;> push_cast at h <;> omega
+  · subst ht
+    simp only [one_ne_zero, false_and, ↓reduceIte] at h
+    simp only [mul_one] at hX ⊢
+    rw [Nat.mod_eq_sub_mod (by omega), Nat.mod_eq_of_lt (by omega)]
+    rcases (show b = 0 ∨ b = 1 by omega) with rfl | rfl <;> push_cast at h <;> omega
 
 /-- `redc`: for `t` below `2^(64p)·m`, `p` limbs beyond the odd `m`'s `k`,
 the `k` limbs from `p` are `t·2^(-64p)` modulo `m`, the inverse taken modulo `m`. -/
@@ -1427,26 +1443,7 @@ theorem redc_spec (t m : Slice U64) (n0 : U64) (hk1 : 1 ≤ m.length) (hkt : m.l
     rcases Nat.eq_zero_or_pos M with h | h
     · rw [h, mul_zero] at hT; omega
     · exact h
-  have hR1 : wordsNat r1.val = (R + 2 ^ (64 * k) * top1.val) % M := by
-    rw [show (2 : Int) ^ (64 * k) = ((2 ^ (64 * k) : Nat) : Int) by push_cast; rfl] at hr1
-    generalize 2 ^ (64 * k) = B at *
-    rcases (show top1.val = 0 ∨ top1.val = 1 by omega) with ht | ht
-    · rw [ht] at hr1 hXlt ⊢
-      simp only [mul_zero, add_zero] at hXlt ⊢
-      by_cases hRM : R < M
-      · have hb1 : below.val = 1 := by rw [hbelow]; exact ite_eq_left hRM
-        simp only [hb1, and_self, ↓reduceIte, Nat.cast_zero, sub_zero] at hr1
-        rw [Nat.mod_eq_of_lt hRM]
-        rcases (show b = 0 ∨ b = 1 by omega) with rfl | rfl <;> push_cast at hr1 <;> omega
-      · have hb0 : below.val = 0 := by rw [hbelow]; exact ite_eq_right hRM
-        simp only [hb0, zero_ne_one, and_false, ↓reduceIte] at hr1
-        rw [Nat.mod_eq_sub_mod (by omega), Nat.mod_eq_of_lt (by omega)]
-        rcases (show b = 0 ∨ b = 1 by omega) with rfl | rfl <;> push_cast at hr1 <;> omega
-    · rw [ht] at hr1 hXlt ⊢
-      simp only [one_ne_zero, false_and, ↓reduceIte] at hr1
-      simp only [mul_one] at hXlt ⊢
-      rw [Nat.mod_eq_sub_mod (by omega), Nat.mod_eq_of_lt (by omega)]
-      rcases (show b = 0 ∨ b = 1 by omega) with rfl | rfl <;> push_cast at hr1 <;> omega
+  have hR1 := cond_sub hRlt hMk hr1lt htop1 hXlt hb hbelow hr1
   refine ⟨?_, ?_, ?_⟩
   · simp only [Slice.length]; rw [hback, List.length_setSlice!, ht2L]; omega
   · rw [hdrop, hR1]; exact Nat.mod_lt _ hM0
@@ -1477,10 +1474,7 @@ theorem mul_limbs_loop_spec (x y : Slice U64) (n : Usize) (hx : x.length = n.val
     step as ⟨op, iter1, hop, hend1⟩
     cases op with
     | none =>
-      have h0 : it.start.val = n.val / 2 := by
-        split at hop
-        · simp at hop
-        · scalar_tac
+      have h0 : it.start.val = n.val / 2 := range_done he hs hop
       simp only [WP.spec_ok]
       rw [h0] at hz hv
       exact ⟨hwl, hz, hv⟩
@@ -1627,10 +1621,7 @@ theorem abs_diff_loop0_spec (x y : Slice U64) (h : Nat) (hx : x.length ≤ h) (h
     step as ⟨op, iter1, hop, hend1⟩
     cases op with
     | none =>
-      have h0 : it.start.val = h := by
-        split at hop
-        · simp at hop
-        · scalar_tac
+      have h0 : it.start.val = h := range_done he hs hop
       simp only [WP.spec_ok]
       rw [h0] at hv
       have hwL : w.val.length = h := hwl
@@ -1694,10 +1685,7 @@ theorem abs_diff_loop1_spec (z0 : Slice U64) (flip : U64) (hf : IsMask flip) (c0
     step as ⟨op, iter1, hop, hend1⟩
     cases op with
     | none =>
-      have h0 : it.start.val = z0.length := by
-        split at hop
-        · simp at hop
-        · scalar_tac
+      have h0 : it.start.val = z0.length := range_done he hs hop
       simp only [WP.spec_ok]
       rw [h0] at hv
       have hwL : w.val.length = z0.length := hwl
@@ -1815,10 +1803,7 @@ theorem add_middle_loop0_spec (z d0 : Slice U64) (h : Usize) (flip : U64) (hf : 
     step as ⟨op, iter1, hop, hend1⟩
     cases op with
     | none =>
-      have h0 : it.start.val = d0.length := by
-        split at hop
-        · simp at hop
-        · scalar_tac
+      have h0 : it.start.val = d0.length := range_done he hs hop
       simp only [WP.spec_ok]
       rw [h0] at hv
       have hwL : w.val.length = d0.length := hwl
@@ -1922,10 +1907,7 @@ theorem add_middle_loop1_spec (z0 d : Slice U64) (h : Usize) (top : U128) (htop 
     step as ⟨op, iter1, hop, hend1⟩
     cases op with
     | none =>
-      have h0 : it.start.val = z0.length - h.val := by
-        split at hop
-        · simp at hop
-        · scalar_tac
+      have h0 : it.start.val = z0.length - h.val := range_done he hs hop
       simp only [WP.spec_ok]
       rw [h0] at hv
       have hwL : w.val.length = z0.length := hwl
@@ -2151,14 +2133,14 @@ theorem mul_limbs_spec (n : Nat) : ∀ (z x y scratch : Slice U64), x.length = n
       step as ⟨i5, hi5⟩
       step as ⟨sw, back1, hsw, hswl, hback1⟩
       step as ⟨xi, hxi⟩
-      step with mul_add_spec sw y xi (by rw [hswl, hi5, hi4, hi3, hlen, hy]; omega) as ⟨c, s1, hs1l, hc, hs1⟩
+      step with mul_add_spec sw y xi (by rw [hswl, hi5, hi4, hi3, hlen, hy]; clear * - hodd'; omega) as ⟨c, s1, hs1l, hc, hs1⟩
       step as ⟨i8, hi8⟩
       simp only [lift, bind_ok]
       step as ⟨z5, hz5⟩
       have hi3v : i3.val = n - 1 := by rw [hi3, hlen]
       have hi5v : i5.val = 2 * n - 1 := by rw [hi5, hi4, hlen]
       have hi8v : i8.val = 2 * n - 1 := by rw [hi8, hi4, hlen]
-      have hswL : sw.length = n := by rw [hswl, hi5v, hi3v]; omega
+      have hswL : sw.length = n := by rw [hswl, hi5v, hi3v]; clear * - hodd'; omega
       have hs1L : s1.val.length = n := by rw [show s1.val.length = s1.length from rfl, hs1l, hswL]
       have hz4 : (back1 s1).val = z3.val.setSlice! (n - 1) s1.val := by rw [hback1, Slice.setSlice!_val, hi3v]
       have hz5v : z5.val = (z3.val.setSlice! (n - 1) s1.val).set (2 * n - 1) (UScalar.cast .U64 c) := by
@@ -2199,6 +2181,8 @@ theorem mul_limbs_spec (n : Nat) : ∀ (z x y scratch : Slice U64), x.length = n
     step with hdc as ⟨h, hh⟩
     have hneed : mulNeed n = 4 * h.val + mulNeed h.val := by
       rw [mulNeed.eq_1, hh]; simp [show ¬ n < 32 by omega]
+    have hsmall : h.val < n := by rw [hh]; omega
+    have hcap : 4 * h.val ≤ Usize.max := by omega
     have hzz : z1.length = 2 * n := by rw [hz1l, hi, hlen]
     step with core.slice.Slice.split_at_mut.spec scratch h (by omega) as ⟨dx, rest, smb, hdxl, hrestl, _, _, hsmb⟩
     step with core.slice.Slice.split_at_mut.spec rest h (by omega) as ⟨dy, rest1, smb1, hdyl, hrest1l, _, _, hsmb1⟩
@@ -2209,20 +2193,23 @@ theorem mul_limbs_spec (n : Nat) : ∀ (z x y scratch : Slice U64), x.length = n
     step with abs_diff_spec dx x0 x1 (by omega) (by omega) as ⟨sx, dx1, hdx1l, hsx, hdx1⟩
     step with abs_diff_spec dy y1 y0 (by omega) (by omega) as ⟨sy, dy1, hdy1l, hsy, hdy1⟩
     simp only [lift, bind_ok]
-    step with ih h.val (by omega) d dx1 dy1 rest2 (by omega) (by omega) (by omega) (by omega) (by omega)
+    step with ih h.val hsmall d dx1 dy1 rest2 (by rw [hdx1l, hdxl]) (by rw [hdy1l, hdyl]) (by rw [hdl, hi1])
+      (by clear * - hs hneed hrestl hrest1l hrest2l hi1; omega) hcap
       as ⟨d1, rest3, hd1l, hrest3l, hd1⟩
     step with core.slice.Slice.split_at_mut.spec z1 i1 (by omega) as ⟨z0, z2, smb3, hz0l, hz2l, hz0, hz2, hsmb3⟩
-    step with ih h.val (by omega) z0 x0 y0 rest3 (by omega) (by omega) (by omega) (by omega) (by omega)
+    step with ih h.val hsmall z0 x0 y0 rest3 hx0l hy0l (by rw [hz0l, hi1])
+      (by clear * - hs hneed hrestl hrest1l hrest2l hrest3l hi1; omega) hcap
       as ⟨z01, rest4, hz01l, hrest4l, hz01⟩
     have hx1n : x1.length = n - h.val := by rw [hx1l, hx]
     have hy1n : y1.length = n - h.val := by rw [hy1l, hy]
-    have hz2n : z2.length = 2 * (n - h.val) := by rw [hz2l, hzz, hi1]; omega
+    have hz2n : z2.length = 2 * (n - h.val) := by rw [hz2l, hzz, hi1]; clear * -; omega
     have hr4 : mulNeed (n - h.val) ≤ rest4.length := by
-      have h1 := mulNeed_mono h.val (n - h.val) (by omega)
-      have h2 : mulNeed h.val ≤ rest4.length := by omega
+      have h1 := mulNeed_mono h.val (n - h.val) (by clear * - hh; omega)
+      have h2 : mulNeed h.val ≤ rest4.length := by
+        clear * - hs hneed hrestl hrest1l hrest2l hrest3l hrest4l hi1; omega
       exact le_trans h1 h2
-    have hm4 : 4 * (n - h.val) ≤ Usize.max := by omega
-    step with ih (n - h.val) (by omega) z2 x1 y1 rest4 hx1n hy1n hz2n hr4 hm4
+    have hm4 : 4 * (n - h.val) ≤ Usize.max := by clear * - hmax; omega
+    step with ih (n - h.val) (by clear * - hh hn'; omega) z2 x1 y1 rest4 hx1n hy1n hz2n hr4 hm4
       as ⟨z21, rest5, hz21l, hrest5l, hz21⟩
     obtain ⟨hz3v, hz3l⟩ := hsmb3 z01 z21 (by omega) (by omega)
     -- The halves' values.
@@ -2250,7 +2237,8 @@ theorem mul_limbs_spec (n : Nat) : ∀ (z x y scratch : Slice U64), x.length = n
       rw [hxL] at hx'; rw [hyL] at hy'
       rw [show 64 * (2 * n) = 64 * n + 64 * n by ring, pow_add]
       exact Nat.mul_lt_mul'' hx' hy'
-    step with add_middle_spec (smb3 (z01, z21)) d1 h (sx ^^^ sy) hneg hd1l (by omega) (by omega) (by omega)
+    step with add_middle_spec (smb3 (z01, z21)) d1 h (sx ^^^ sy) hneg hd1l
+      (by rw [hz3L, hh]; omega) (by rw [hz3L, hh]; omega) hcap
       (wordsNat x0.val * wordsNat y1.val + wordsNat x1.val * wordsNat y0.val)
       (by rw [hz3v, ← hz01L, List.take_left, List.drop_left]; exact hM)
       (by rw [hz3v, wordsNat_append, hz01L, hz3L]; omega) as ⟨z4, d2, hz4l, hd2l, hz4⟩
@@ -2295,10 +2283,7 @@ theorem sqr_limbs_loop0_spec (x : Slice U64) (n : Usize) (hx : x.length = n.val)
     step as ⟨op, iter1, hop, hend1⟩
     cases op with
     | none =>
-      have h0 : it.start.val = n.val / 2 := by
-        split at hop
-        · simp at hop
-        · scalar_tac
+      have h0 : it.start.val = n.val / 2 := range_done he hs hop
       simp only [WP.spec_ok]
       rw [h0] at hv
       exact ⟨hwl, hv⟩
@@ -2433,10 +2418,7 @@ theorem sqr_limbs_loop1_spec (z0 : Slice U64) (iter : core.ops.range.Range Usize
     step as ⟨op, iter1, hop, hend1⟩
     cases op with
     | none =>
-      have h0 : it.start.val = z0.length := by
-        split at hop
-        · simp at hop
-        · scalar_tac
+      have h0 : it.start.val = z0.length := range_done he hs hop
       simp only [WP.spec_ok]
       rw [h0] at hv
       have hwL : w.val.length = z0.length := hwl
@@ -2508,10 +2490,7 @@ theorem sqr_limbs_loop2_spec (x z0 : Slice U64) (hzl0 : z0.length = 2 * x.length
     step as ⟨op, iter1, hop, hend1⟩
     cases op with
     | none =>
-      have h0 : it.start.val = x.length := by
-        split at hop
-        · simp at hop
-        · scalar_tac
+      have h0 : it.start.val = x.length := range_done he hs hop
       simp only [WP.spec_ok]
       rw [h0] at hv
       have hwL : w.val.length = z0.length := hwl
@@ -2705,25 +2684,30 @@ theorem sqr_limbs_spec (n : Nat) : ∀ (z x scratch : Slice U64), x.length = n �
     step with hdc as ⟨h, hh⟩
     have hneed : sqrNeed n = 3 * h.val + sqrNeed h.val := by
       rw [sqrNeed.eq_1, hh]; simp [show ¬ n < 64 by omega]
+    have hsmall : h.val < n := by rw [hh]; omega
+    have hcap : 4 * h.val ≤ Usize.max := by omega
     have hzz : z1.length = 2 * n := by rw [hz1l, hi, hlen]
     step with core.slice.Slice.split_at_mut.spec scratch h (by omega) as ⟨dx, rest, smb, hdxl, hrestl, _, _, hsmb⟩
     step as ⟨i1, hi1⟩
     step with core.slice.Slice.split_at_mut.spec rest i1 (by omega) as ⟨d, rest1, smb1, hdl, hrest1l, _, _, hsmb1⟩
     step with core.slice.Slice.split_at.spec x h (by omega) as ⟨x0, x1, hx0l, hx1l, hx0, hx1⟩
     step with abs_diff_spec dx x0 x1 (by omega) (by omega) as ⟨sx, dx1, hdx1l, hsx, hdx1⟩
-    step with ih h.val (by omega) d dx1 rest1 (by omega) (by omega) (by omega) (by omega)
+    step with ih h.val hsmall d dx1 rest1 (by rw [hdx1l, hdxl]) (by rw [hdl, hi1])
+      (by clear * - hs hneed hrestl hrest1l hi1; omega) hcap
       as ⟨d1, rest2, hd1l, hrest2l, hd1⟩
     step with core.slice.Slice.split_at_mut.spec z1 i1 (by omega) as ⟨z0, z2, smb2, hz0l, hz2l, hz0, hz2, hsmb2⟩
-    step with ih h.val (by omega) z0 x0 rest2 (by omega) (by omega) (by omega) (by omega)
+    step with ih h.val hsmall z0 x0 rest2 hx0l (by rw [hz0l, hi1])
+      (by clear * - hs hneed hrestl hrest1l hrest2l hi1; omega) hcap
       as ⟨z01, rest3, hz01l, hrest3l, hz01⟩
     have hx1n : x1.length = n - h.val := by rw [hx1l, hx]
-    have hz2n : z2.length = 2 * (n - h.val) := by rw [hz2l, hzz, hi1]; omega
+    have hz2n : z2.length = 2 * (n - h.val) := by rw [hz2l, hzz, hi1]; clear * -; omega
     have hr3 : sqrNeed (n - h.val) ≤ rest3.length := by
-      have h1 := sqrNeed_mono h.val (n - h.val) (by omega)
-      have h2 : sqrNeed h.val ≤ rest3.length := by omega
+      have h1 := sqrNeed_mono h.val (n - h.val) (by clear * - hh; omega)
+      have h2 : sqrNeed h.val ≤ rest3.length := by
+        clear * - hs hneed hrestl hrest1l hrest2l hrest3l hi1; omega
       exact le_trans h1 h2
-    have hm4 : 4 * (n - h.val) ≤ Usize.max := by omega
-    step with ih (n - h.val) (by omega) z2 x1 rest3 hx1n hz2n hr3 hm4
+    have hm4 : 4 * (n - h.val) ≤ Usize.max := by clear * - hmax; omega
+    step with ih (n - h.val) (by clear * - hh hn'; omega) z2 x1 rest3 hx1n hz2n hr3 hm4
       as ⟨z21, rest4, hz21l, hrest4l, hz21⟩
     obtain ⟨hz3v, hz3l⟩ := hsmb2 z01 z21 (by omega) (by omega)
     have hX : wordsNat x.val = wordsNat x0.val + 2 ^ (64 * h.val) * wordsNat x1.val := by
@@ -2748,7 +2732,8 @@ theorem sqr_limbs_spec (n : Nat) : ∀ (z x scratch : Slice U64), x.length = n �
       rw [hxL] at hx'
       rw [show 64 * (2 * n) = 64 * n + 64 * n by ring, pow_add]
       exact Nat.mul_lt_mul'' hx' hx'
-    step with add_middle_spec (smb2 (z01, z21)) d1 h 1#u64 (by simp) hd1l (by omega) (by omega) (by omega)
+    step with add_middle_spec (smb2 (z01, z21)) d1 h 1#u64 (by simp) hd1l
+      (by rw [hz3L, hh]; omega) (by rw [hz3L, hh]; omega) hcap
       (2 * wordsNat x0.val * wordsNat x1.val)
       (by rw [hz3v, ← hz01L, List.take_left, List.drop_left]; exact hM)
       (by rw [hz3v, wordsNat_append, hz01L, hz3L]; omega) as ⟨z4, d2, hz4l, hd2l, hz4⟩
@@ -2839,10 +2824,7 @@ theorem mont_mul_limbs_loop_spec (x y m : Slice U64) (n0 : U64) (n : Usize) (hn 
     step as ⟨op, iter1, hop, hend1⟩
     cases op with
     | none =>
-      have h0 : it.start.val = m.length := by
-        split at hop
-        · simp at hop
-        · scalar_tac
+      have h0 : it.start.val = m.length := range_done he hs hop
       simp only [WP.spec_ok]
       rw [h0] at hv
       exact hv
@@ -2882,7 +2864,7 @@ theorem mont_mul_limbs_loop_spec (x y m : Slice U64) (n0 : U64) (n : Usize) (hn 
         rw [Nat.mod_eq_of_lt (by omega)]
       have hshv : sh.val = sum.val / 2 ^ 64 := by rw [hsh]; simp [Nat.shiftRight_eq_div_pow]
       have ht1v : (back s1).val = s1.val ++ w.val.drop k := by
-        rw [hback, setSlice_eq _ _ _ (by omega)]; simp [hs1L]
+        rw [hback, setSlice_eq _ _ _ (by clear * - hs1L hwL hk; omega)]; simp [hs1L]
       have ht3v : t3.val = ((s1.val ++ w.val.drop k).set k (UScalar.cast .U64 sum)).set (k + 1)
           (UScalar.cast .U64 sh) := by
         rw [ht3, ht2]; simp [hi7, hnv, ht1v]
@@ -2894,7 +2876,7 @@ theorem mont_mul_limbs_loop_spec (x y m : Slice U64) (n0 : U64) (n : Usize) (hn 
       have ht3b : t3.val[k + 1]! = UScalar.cast .U64 sh := by
         rw [ht3v, getElem!_set_self' _ _ _ (by simp [hs1L]; omega)]
       have ht30' : t3.val[0]! = s1.val[0]! := by
-        rw [← ht3k]; simp [List.getElem!_eq_getElem?_getD, show 0 < k by omega]
+        rw [← ht3k]; simp [List.getElem!_eq_getElem?_getD, show 0 < k from hk1]
       step as ⟨t30, ht30⟩
       have ht30v : t30 = t3.val[0]! := by rw [ht30, ← getElem!_pos]
       set u := core.num.U64.wrapping_mul t30 n0 with hudef
@@ -2902,7 +2884,7 @@ theorem mont_mul_limbs_loop_spec (x y m : Slice U64) (n0 : U64) (n : Usize) (hn 
         rw [hudef, core.num.U64.wrapping_mul_val_eq]; simp only [UScalar.size, UScalarTy.numBits]
       have hlow : (u.val * m.val[0]!.val + t3.val[0]!.val) % 2 ^ 64 = 0 := by
         rw [huv, ← ht30v]; exact low_zero _ _ _ hn0
-      step with add_shift_spec t3 m u hk1 (by simp only [Slice.length]; omega) as ⟨c2, t4, hc2, ht4l, ht4d, ht4⟩
+      step with add_shift_spec t3 m u hk1 (by change k ≤ t3.val.length; rw [ht3L]; omega) as ⟨c2, t4, hc2, ht4l, ht4d, ht4⟩
       rw [hlow, add_zero, ht3k] at ht4
       have ht4L : t4.val.length = k + 2 := by rw [show t4.val.length = t4.length from rfl, ht4l]; exact ht3L
       have ht4a : t4.val[k]! = UScalar.cast .U64 sum := by
@@ -2930,7 +2912,7 @@ theorem mont_mul_limbs_loop_spec (x y m : Slice U64) (n0 : U64) (n : Usize) (hn 
       have hi12v : i12.val = k - 1 := by rw [hi12, hnv]
       have ht5v : t5.val = t4.val.set (k - 1) (UScalar.cast .U64 sum1) := by rw [ht5]; simp [hi12v]
       have hi14' : i14 = UScalar.cast .U64 sh := by
-        rw [hi14, ← getElem!_pos, hi7, hnv, ht5v, getElem!_set_ne' _ _ _ _ (by omega), ht4b]
+        rw [hi14, ← getElem!_pos, hi7, hnv, ht5v, getElem!_set_ne' _ _ _ _ (by clear * - hk1; omega), ht4b]
       set top := core.num.U64.wrapping_add i14 (UScalar.cast .U64 i15) with htopdef
       have htopv : top.val = sum.val / 2 ^ 64 + sum1.val / 2 ^ 64 := by
         rw [htopdef, core.num.U64.wrapping_add_val_eq, hi14', cast_u64_val, cast_u64_val, hi15v, hshv]
@@ -2955,37 +2937,13 @@ theorem mont_mul_limbs_loop_spec (x y m : Slice U64) (n0 : U64) (n : Usize) (hn 
           (2 ^ (64 * (k - 1)) * 2 ^ 64 : Int) * hsum1v
       have hxi' : xi = x.val[it.start.val]! := by rw [hxi, ← getElem!_pos]
       obtain ⟨hQ', hVQ'⟩ := cios_inv hQ (u64_lt u) hVQ hV'
-      rw [hxi', ← wordsNat_take_succ' _ _ (by omega)] at hVQ'
+      rw [hxi', ← wordsNat_take_succ' _ _ (hxL ▸ hlt)] at hVQ'
       refine ⟨by rw [hend1, he], by rw [hst]; exact Nat.succ_le_of_lt hlt, ?_,
         by rw [hst]; exact Nat.sub_lt_sub_left hlt (Nat.lt_succ_self _)⟩
       unfold CiosInv
       rw [hst]
       exact ⟨hs2L, cios_bound hV (u64_lt xi) (u64_lt u) hY hV', _, hQ', hVQ'⟩
   · exact ⟨hend, hi, hinv⟩
-
-/-- A Montgomery product's last step: `V = R + 2^(64k) T` below `2m` less
-`m` where `T` is set or `R` is not below `m` gives `V mod m`. -/
-theorem cond_sub {R T M Bk r1 b bel : Nat} (hRlt : R < Bk) (hMk : M < Bk) (hr1 : r1 < Bk) (hT : T ≤ 1)
-    (hX : R + Bk * T < 2 * M) (hb : b ≤ 1) (hbel : bel = if R < M then 1 else 0)
-    (h : (r1 : Int) - Bk * b = R - (if T = 0 ∧ bel = 1 then 0 else M)) : r1 = (R + Bk * T) % M := by
-  have hM0 : 0 < M := by omega
-  rcases (show T = 0 ∨ T = 1 by omega) with ht | ht
-  · subst ht
-    simp only [mul_zero, add_zero] at hX ⊢
-    by_cases hRM : R < M
-    · have hb1 : bel = 1 := by rw [hbel]; simp [hRM]
-      simp only [hb1, and_self, ↓reduceIte, Nat.cast_zero, sub_zero] at h
-      rw [Nat.mod_eq_of_lt hRM]
-      rcases (show b = 0 ∨ b = 1 by omega) with rfl | rfl <;> push_cast at h <;> omega
-    · have hb0 : bel = 0 := by rw [hbel]; simp [hRM]
-      simp only [hb0, zero_ne_one, and_false, ↓reduceIte] at h
-      rw [Nat.mod_eq_sub_mod (by omega), Nat.mod_eq_of_lt (by omega)]
-      rcases (show b = 0 ∨ b = 1 by omega) with rfl | rfl <;> push_cast at h <;> omega
-  · subst ht
-    simp only [one_ne_zero, false_and, ↓reduceIte] at h
-    simp only [mul_one] at hX ⊢
-    rw [Nat.mod_eq_sub_mod (by omega), Nat.mod_eq_of_lt (by omega)]
-    rcases (show b = 0 ∨ b = 1 by omega) with rfl | rfl <;> push_cast at h <;> omega
 
 /-- `mont_mul_limbs`: CIOS's `x·y·2^(-64k) mod m` in `t`'s low `k` limbs,
 for `t` of `k + 2` zero limbs. -/

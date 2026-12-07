@@ -1,5 +1,7 @@
-import Rind.X86_64.PolyHashAdProof
-import RindIsa.X86_64.ChaCha20Poly1305
+module
+public import Rind.X86_64.PolyHashAdProof
+public import RindIsa.X86_64.ChaCha20Poly1305
+@[expose] public section
 
 open VG VG.X86_64 Rind.X86_64.ChaCha20Poly1305 rind.x86_64.asm rind.x86_64.polyhashad rind.spec.poly1305
 open VG.Spec.Poly1305 (bytesAt)

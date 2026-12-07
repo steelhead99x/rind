@@ -1,4 +1,6 @@
-import Rind.X86_64.Mul4xAsm
+module
+public import Rind.X86_64.Mul4xAsm
+@[expose] public section
 
 /-! # bn_mul4x_mont's loops
 

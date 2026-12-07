@@ -1,4 +1,6 @@
-import Rind.X86_64.Sqrx8xMontFinal
+module
+public import Rind.X86_64.Sqrx8xMontFinal
+@[expose] public section
 
 open VG VG.X86_64 rind.x86_64.asm rind.x86_64.mul4x rind.x86_64.mulx4x
 

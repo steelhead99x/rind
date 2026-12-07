@@ -1,9 +1,10 @@
-import Rind.VgSha3
-import Rind.MlKem
-import Rind.MlKemCoding
-import Rind.MlKemSample
-import VerifiedGarbage.Spec.MlKem
-
+module
+public import Rind.VgSha3
+public import Rind.MlKem
+public import Rind.MlKemCoding
+public import Rind.MlKemSample
+public import VerifiedGarbage.Spec.MlKem
+@[expose] public section
 /-!
 # pyca/verified-garbage's FIPS 203 spec is SymCrypt's
 

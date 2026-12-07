@@ -1,9 +1,11 @@
-import Rind.Aarch64.Funs
-import Rind.Spec
-import Rind.Ed25519
-import Rind.Keccak
-import Rind.Nist
-import Rind.S2nGcm
+module
+public import Rind.Aarch64.Funs
+public import Rind.Spec
+public import Rind.Ed25519
+public import Rind.Keccak
+public import Rind.Nist
+public import Rind.S2nGcm
+@[expose] public section
 open Aeneas Aeneas.Std Result rind.spec
 
 /-!
@@ -474,6 +476,17 @@ axiom bignum_modinv_spec (z a b w : Slice U64) (ha : a.length = z.length)
         (Nat.Coprime (wordsNat a.val) (wordsNat b.val) → wordsNat b.val % 2 = 1 → wordsNat b.val ≠ 1 →
           wordsNat r.1.val < wordsNat b.val ∧ wordsNat a.val * wordsNat r.1.val % wordsNat b.val = 1) ⦄
 
+/-- `BIGNUM_MODSUB_SUBROUTINE_CORRECT`, whose `rem` is Euclidean, as Lean's
+`Int` `%` is,
+https://github.com/awslabs/s2n-bignum/blob/ff331f43baabebaf6512620b2834db6b4739826a/arm/proofs/bignum_modsub.ml#L261 -/
+@[step]
+axiom bignum_modsub_spec (z x y m : Slice U64) (hx : x.length = z.length)
+    (hy : y.length = z.length) (hm : m.length = z.length)
+    (ha : wordsNat x.val < wordsNat m.val) (hb : wordsNat y.val < wordsNat m.val) :
+    low.aarch64.bignum_modsub.bignum_modsub z x y m ⦃ r =>
+      r.length = z.length ∧
+        (wordsNat r.val : Int) = ((wordsNat x.val : Int) - wordsNat y.val) % wordsNat m.val ⦄
+
 /-- `P256_SCALARMUL_ALT_SUBROUTINE_CORRECT`, whose stack frame is 1248 bytes,
 https://github.com/awslabs/s2n-bignum/blob/ff331f43baabebaf6512620b2834db6b4739826a/arm/proofs/p256_scalarmul_alt.ml#L7459 -/
 @[step]
@@ -702,9 +715,10 @@ def NoCurveIfma : Prop := CurveIfma none
 s2n-bignum's routines and rind's glue, as on x86_64 where `NoAvxIfma` holds. -/
 def NoAvxIfma : Prop := low.aarch64.curve25519_avx_ifma.Curve25519AvxIfma.check = ok none
 
-/-- `CurveIfma o` alone: x86_64's X25519 agreement also assumes `NoAvxIfma`
-where `o` is `none`, but every aarch64 CPU runs s2n-bignum's ladder whatever
-either check returns, so aarch64's agreement needs nothing about AVX-IFMA. -/
+/-- `CurveIfma o` alone: x86_64's X25519 agreement also reads the AVX-IFMA
+check where `o` is `none`, but every aarch64 CPU runs s2n-bignum's ladder
+whatever either check returns, so aarch64's agreement needs nothing about
+AVX-IFMA. -/
 def CurveIfmaLadder (o : Option low.aarch64.curve25519_ifma.Curve25519Ifma) : Prop :=
   CurveIfma o
 

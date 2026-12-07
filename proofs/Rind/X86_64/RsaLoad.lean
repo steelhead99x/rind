@@ -1,6 +1,8 @@
-import Rind.X86_64.RsaDispatch
-import Rind.X86_64.RsaPrivKey
-import Rind.X86_64.RsaIfma
+module
+public import Rind.X86_64.RsaDispatch
+public import Rind.X86_64.RsaPrivKey
+public import Rind.X86_64.RsaIfma
+@[expose] public section
 open Aeneas Aeneas.Std Result rind.spec rind.spec.rsa
 
 /-!
@@ -192,11 +194,12 @@ theorem from_secret_bytes_any_spec (N : Usize) (hN : 8 * N.val ≤ Usize.max) (b
 
 /-- `from_bytes` returns, refusing a number of `2^8192` or more, and a value
 it reads is the number its big-endian bytes encode. -/
-theorem posint_from_bytes_any_spec (bytes : Slice U8) :
-    low.posint.PosInt.from_bytes 128#usize bytes ⦃ r => match r with
+theorem posint_from_bytes_any_spec {N : Usize} (hN : N = 128#usize) (bytes : Slice U8) :
+    low.posint.PosInt.from_bytes N bytes ⦃ r => match r with
       | .Ok p => p.used.val ≤ 128 ∧ Clean p ∧ wordsNat (lowWords p p.used) = beNat bytes.val ∧
           (p.used.val = 0 ∨ 2 ^ (64 * (p.used.val - 1)) ≤ beNat bytes.val)
       | .Err _ => 2 ^ 8192 ≤ beNat bytes.val ⦄ := by
+  subst hN
   by_cases hlen : beNat bytes.val < 2 ^ 8192
   · apply WP.spec_mono (posint_from_bytes_spec bytes hlen)
     rintro r ⟨p, rfl, hu, hz, hv, htop⟩
@@ -288,7 +291,7 @@ theorem signing_key_from_unsigned_spec (h : Runs) (hheld : low.entry.Entry.asser
     obtain ⟨-, -, ⟨t, ht⟩, -⟩ := h
     exact fun _ => mont_products t ht
   unfold high.rsa.SigningKey.from_unsigned
-  step with posint_from_bytes_any_spec c.n as ⟨r, hr⟩
+  step with posint_from_bytes_any_spec rfl c.n as ⟨r, hr⟩
   rcases r with n | _
   swap
   · have hb : 2 ^ 8192 ≤ beNat c.n.val := hr

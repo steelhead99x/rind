@@ -1,6 +1,8 @@
-import Rind.X86_64.Funs
-import Rind.Spec
-import VerifiedGarbage.Spec.Rsa.PrivatePrecompute
+module
+public import Rind.X86_64.Funs
+public import Rind.Spec
+public import VerifiedGarbage.Spec.Rsa.PrivatePrecompute
+@[expose] public section
 open Aeneas Aeneas.Std Result rind.spec
 
 /-!

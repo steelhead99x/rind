@@ -1,10 +1,12 @@
-import Rind.P256Multiples
-import Rind.VgNist
-import Rind.VgOutcome
-import VerifiedGarbage.Spec.EcKey
-import VerifiedGarbage.Spec.Ecdh
-import VerifiedGarbage.Spec.Ecdsa.Verify
-import VerifiedGarbage.Spec.P256
+module
+public import Rind.P256Multiples
+public import Rind.VgNist
+public import Rind.VgOutcome
+public import VerifiedGarbage.Spec.EcKey
+public import VerifiedGarbage.Spec.Ecdh
+public import VerifiedGarbage.Spec.Ecdsa.Verify
+public import VerifiedGarbage.Spec.P256
+@[expose] public section
 open Aeneas Aeneas.Std rind.spec VG.Spec.Weierstrass
 
 /-!

@@ -1,4 +1,6 @@
-import Rind.Core
+module
+public import Rind.Core
+@[expose] public section
 open Aeneas Aeneas.Std Result
 
 namespace rind

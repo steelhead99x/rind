@@ -1,4 +1,6 @@
-import Rind.X86_64.Ed25519
+module
+public import Rind.X86_64.Ed25519
+@[expose] public section
 open Aeneas Aeneas.Std Result rind.spec
 
 namespace rind.x86_64.Radix16

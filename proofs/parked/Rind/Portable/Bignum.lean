@@ -1,4 +1,6 @@
-import Rind.Portable.Mont
+module
+public import Rind.Portable.Mont
+@[expose] public section
 open Aeneas Aeneas.Std Result rind.spec rind.spec.rsa
 
 /-!

@@ -1,13 +1,15 @@
-import Rind.RsaLemmas
+module
+public import Rind.RsaLemmas
+@[expose] public section
 
 open Aeneas Aeneas.Std
 namespace rind.spec
 
-private def digits64 : Nat → Nat → List U64
+def digits64 : Nat → Nat → List U64
   | 0, _ => []
   | k + 1, n => ⟨BitVec.ofNat 64 n⟩ :: digits64 k (n / 2^64)
 
-private theorem digits64_length (k n : Nat) : (digits64 k n).length = k := by
+theorem digits64_length (k n : Nat) : (digits64 k n).length = k := by
   induction k generalizing n <;> simp_all [digits64]
 
 private theorem digits64_value {k n : Nat} (hn : n < 2 ^ (64 * k)) :

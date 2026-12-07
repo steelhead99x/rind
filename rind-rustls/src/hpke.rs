@@ -115,7 +115,7 @@ impl<const KEY_SIZE: usize, const KDF_SIZE: usize> HpkeAwsLcRs<KEY_SIZE, KDF_SIZ
         secret_key: &HpkePrivateKey,
     ) -> Result<Opener, Error> {
         let private_key =
-            PrivateKey::from_scalar(self.kem, secret_key.secret_bytes()).map_err(other)?;
+            PrivateKey::from_bytes(self.kem, secret_key.secret_bytes()).map_err(other)?;
         let recipient = Recipient::new(self.rind, &private_key, &enc.0, info).map_err(other)?;
         Ok(Opener(recipient))
     }
@@ -165,7 +165,7 @@ impl<const KEY_SIZE: usize, const KDF_SIZE: usize> Hpke for HpkeAwsLcRs<KEY_SIZE
     fn generate_key_pair(&self) -> Result<(HpkePublicKey, HpkePrivateKey), Error> {
         let private_key = PrivateKey::generate(self.kem).map_err(other)?;
         let public_key = HpkePublicKey(private_key.public_key().as_ref().to_vec());
-        let private_key = HpkePrivateKey::from(private_key.to_scalar().as_ref().to_vec());
+        let private_key = HpkePrivateKey::from(private_key.to_bytes().as_ref().to_vec());
         Ok((public_key, private_key))
     }
 

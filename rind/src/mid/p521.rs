@@ -313,7 +313,10 @@ impl Point {
     ///
     /// Only public encodings are decoded: whether one decodes is public.
     pub(crate) fn from_compressed(bytes: &[u8]) -> Option<Self> {
-        AffinePoint::from_x962_compressed(bytes).ok().map(Self)
+        match AffinePoint::from_x962_compressed(bytes) {
+            Ok(point) => Some(Self(point)),
+            Err(_) => None,
+        }
     }
 
     /// The X9.62 compressed encoding, in constant time.
@@ -346,7 +349,7 @@ impl Point {
     pub(crate) fn public_mul_sum<'a>(
         terms: impl IntoIterator<Item = (&'a Self, &'a Scalar)>,
     ) -> Option<Self> {
-        JacobianPoint::public_sum_passes(terms.into_iter().map(|(p, s)| (p.0, s.0))).map(Self)
+        crate::mid::sum_passes::<JacobianPoint>(terms.into_iter())
     }
 }
 
@@ -388,8 +391,7 @@ impl AffinePoint {
 
         // A coordinate at or above p would be reduced, giving the point a
         // second encoding.  Public, so this need not be constant time.
-        let below_p = |v: &[u64; 9]| v.iter().rev().lt(CURVE_PRIME.iter().rev());
-        if !below_p(&x) || !below_p(&y) {
+        if !public_below_p(&x) || !public_below_p(&y) {
             return Err(KeyFormatError::NotOnCurve.into());
         }
 
@@ -423,24 +425,21 @@ impl AffinePoint {
             return Err(KeyFormatError::WrongLength.into());
         }
         let x = util::big_endian_slice_any_size_to_u64x9(x).unwrap();
-        if !x.iter().rev().lt(CURVE_PRIME.iter().rev()) {
+        if !public_below_p(&x) {
             return Err(KeyFormatError::NotOnCurve.into());
         }
 
         let x = FieldElement(x);
         let rhs = x.sqr().add(&CURVE_A).mul(&x).add(&CURVE_B);
-        let mut y = rhs;
-        for _ in 0..519 {
-            y = y.sqr();
-        }
+        let y = rhs.sqrt_candidate();
         if !y.sqr().public_eq(&rhs) {
             return Err(KeyFormatError::NotOnCurve.into());
         }
 
-        let y = match y.0[0] & 1 == u64::from(tag & 1) {
-            true => y,
-            false => y.negate(),
-        };
+        // Negate and select, as P-256 does, rather than branch on the parity.
+        let negated = y.negate();
+        let flip = (y.0[0] ^ u64::from(tag)) & 1;
+        let y = FieldElement::select(&y, &negated, flip as u8);
         Ok(Self::from_xy(x, y))
     }
 
@@ -586,6 +585,8 @@ impl AffinePoint {
         JacobianPoint::public_batch_as_affine(&multiples)
     }
 }
+
+crate::mid::nist_sum_pass!(JacobianPoint, AffinePoint, 9);
 
 /// A point in Jacobian coordinates, at infinity when z is zero.
 ///
@@ -882,7 +883,7 @@ impl JacobianPoint {
             r_plus_n[i] = s;
             carry = c1 | c2;
         }
-        r_plus_n.iter().rev().lt(CURVE_PRIME.iter().rev()) && is(r_plus_n)
+        public_below_p(&r_plus_n) && is(r_plus_n)
     }
 
     #[must_use]
@@ -933,6 +934,25 @@ impl JacobianPoint {
     }
 }
 
+/// Whether `v` is below p, for public `v`.
+///
+/// A loop from the top limb rather than `Iterator::lt`, which Aeneas cannot
+/// translate.
+#[expect(
+    clippy::arithmetic_side_effects,
+    clippy::indexing_slicing,
+    reason = "i < 9, so j = 8 - i is a limb index"
+)]
+fn public_below_p(v: &[u64; 9]) -> bool {
+    for i in 0..9 {
+        let j = 8 - i;
+        if v[j] != CURVE_PRIME[j] {
+            return v[j] < CURVE_PRIME[j];
+        }
+    }
+    false
+}
+
 /// An element of GF(p), fully reduced.  P-521's prime is a Mersenne prime,
 /// so its arithmetic is direct rather than Montgomery's.
 #[derive(Clone, Copy, Debug, Default)]
@@ -962,6 +982,16 @@ impl FieldElement {
     fn sqr(&self) -> Self {
         let mut r = Self::default();
         low::bignum_sqr_p521(&mut r.0, &self.0);
+        r
+    }
+
+    /// `self^(2^519)`, the square root of `self` when it has one, as p is
+    /// 3 mod 4 and `(p + 1) / 4 = 2^519`.
+    fn sqrt_candidate(&self) -> Self {
+        let mut r = *self;
+        for _ in 0..519 {
+            r = r.sqr();
+        }
         r
     }
 

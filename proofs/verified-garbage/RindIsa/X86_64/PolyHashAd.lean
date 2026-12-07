@@ -1,4 +1,6 @@
-import RindIsa.X86_64
+module
+public import RindIsa.X86_64
+@[expose] public section
 
 /-!
 # rind's structured copy of aws-lc's `poly_hash_ad_internal`

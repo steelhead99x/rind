@@ -1,7 +1,9 @@
-import Rind.Aarch64.Blockwise
-import Rind.Aarch64.Sha256HwAsm
-import Rind.S2nSha256
-import Rind.Sha2Lemmas
+module
+public import Rind.Aarch64.Blockwise
+public import Rind.Aarch64.Sha256HwAsm
+public import Rind.S2nSha256
+public import Rind.Sha2Lemmas
+@[expose] public section
 open Aeneas Aeneas.Std Result rind.spec
 
 /-!
