@@ -26,7 +26,7 @@
 //! Tests take [`Split`] on every host, so the rolled and unrolled SHA-512
 //! bodies' known-answer, cross-body, and ctgrind tests run it, and check it
 //! against [`Wide`] here. The board check that no `bltu` on a carry is left
-//! is the disassembly count in `quest/m2/speed/xtensa-carry-branches.md`.
+//! is the disassembly count in `admin/hw/esp32s3-sha512-split.sh`.
 
 /// The sum SHA-512 runs on this target: [`Split`] on Xtensa and in tests,
 /// [`Wide`] elsewhere.

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # steelhead99x/rind#326: SHA-512 on the ESP32-S3 with its sums split into
 # u32 lanes (`generic::sum64`), so no `bltu`/`bgeu` branches on a carry.
-# The checks the PR still owes from quest/m2/speed/xtensa-carry-branches.md,
-# on the PR's base and head, in this order:
+# The checks the PR owes on the ESP32-S3, on the PR's base and head, in this
+# order:
 #
 #   1. admin/esp32s3-sha512-layout at each revision: section placement, no
 #      call and no flash load from the IRAM body, the IRAM ceiling at
@@ -48,6 +48,9 @@ hw_need_tools git python3
 for tool in "$rustc" "$cargo" "$objdump"; do
     [[ -x $tool ]] || hw_refuse "$tool is missing; install the espup toolchain (admin/esp32s3-toolchain.sh)"
 done
+# The QEMU admin/esp32s3-sha512-layout runs, by the same default.
+qemu=${RIND_QEMU:-"$esp/qemu/bin/qemu-system-xtensa"}
+[[ -x $qemu ]] || hw_refuse "$qemu is missing; install it as .github/workflows/esp32s3-sha512-layout.yml does, or set RIND_QEMU"
 hw_preflight_done
 
 hw_setup

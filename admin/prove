@@ -2445,6 +2445,8 @@ CARGO_TARGET_DIR=$portable_target RUSTFLAGS=$portable_cfg extract_kdf x86_64 Por
 # itself. Charon cannot build for Xtensa, whose esp toolchain is a fork of
 # Rust, so `rind_sha256_iram` forces the second, and the translation reads
 # that module's Rust fallbacks for its Xtensa `asm!`.
+# `low::generic::sum64` resolves to its `Wide` sum here, not the `Split`
+# Xtensa runs, which the host tests check against `Wide`.
 # `proofs/Rind/Mcu/Sha256IramModel.lean` models the window and the two raw
 # pointer cursors it leaves opaque. The hashes alone: no other operation
 # differs here.
@@ -2463,6 +2465,7 @@ CARGO_TARGET_DIR=$prove_target-mcu RUSTFLAGS=$mcu_cfg extract armv7a-none-eabi M
     --include crate::low::generic::sha256_k \
     --include crate::low::generic::sha512::K \
     --include crate::low::generic::sha512_rolled \
+    --include crate::low::generic::sum64 \
     --opaque crate::mid::sha3 \
     --start-from crate::error::Error --start-from crate::low::ct::into_public
 

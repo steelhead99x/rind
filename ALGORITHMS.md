@@ -155,7 +155,7 @@ with portable Rust in place of the assembly armv7 runs regardless.
 | MD5 | rind |  |  |  |
 | SHA-1 | rind | aws-lc |  | rind |
 | SHA-256 | aws-lc ⚡ | aws-lc | aws-lc ✓ | aws-lc ✓, except ESP-IDF Xtensa, where rind's 16-round body ✓ runs from IRAM |
-| SHA-384, SHA-512, SHA-512/256 | verified-garbage ✓ | aws-lc ✓ | aws-lc ✓ | aws-lc ✓, except rind's rolled loop ✓ on 32-bit microcontrollers, and its unrolled body, not proven, on ESP32-S3 with `esp32s3-sha512-unrolled`, in IRAM on ESP-IDF |
+| SHA-384, SHA-512, SHA-512/256 | verified-garbage ✓ | aws-lc ✓ | aws-lc ✓ | aws-lc ✓, except rind's rolled loop ✓ on 32-bit microcontrollers, whose `u32`-lane sums on Xtensa are tested but not proven, and its unrolled body, not proven, on ESP32-S3 with `esp32s3-sha512-unrolled`, in IRAM on ESP-IDF |
 | SHA3-256, SHA3-384, SHA3-512 | s2n-bignum ✓ + Graviola |  | OpenSSL ⚡ + Graviola | rind + Graviola |
 | HMAC | Graviola ⚡ |  |  |  |
 | HKDF | rind ⚡ |  |  |  |
@@ -232,7 +232,9 @@ with portable Rust in place of the assembly armv7 runs regardless.
   for a small instruction cache. On a Seeed XIAO ESP32-S3 it took about
   0.033 of HACL*'s time, whose unrolled body, about 47 KiB in 32-bit
   codegen, missed that cache. [`proofs/`](proofs/README.md) proves it in
-  Lean against FIPS 180-4.
+  Lean against FIPS 180-4, with its sums as `wrapping_add`; on Xtensa they
+  are `generic::sum64`'s `u32` lanes, which tests check against
+  `wrapping_add` but no proof covers.
 - portable, ESP32-S3: 32-bit SHA-512 is that same rolled loop, in ordinary
   flash text with `K` in flash `.rodata`. The `esp32s3-sha512-unrolled`
   feature selects rind's unrolled body in `generic::sha512_esp32s3`

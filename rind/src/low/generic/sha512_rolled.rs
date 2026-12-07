@@ -10,10 +10,10 @@
 //! an 80-round loop, a few kilobytes. The round functions are FIPS 180-4
 //! §4.1.3. Every test build compiles it, so ctgrind checks it on a host.
 //!
-//! Its sums go through [`Sum64`](sum64.rs), which on Xtensa adds in `u32`
-//! lanes: LLVM adds a plain `u64` there with a branch on the carry.
+//! Its sums go through [`Sum64`](super::sum64::Sum64), which on Xtensa adds
+//! in `u32` lanes: LLVM adds a plain `u64` there with a branch on the carry.
 //! `proofs/Rind/Mcu/Sha512Rolled.lean` proves these rounds against FIPS 180-4
-//! for the `wrapping_add` body this one replaced with `Sum64`.
+//! with `Sum64` the `wrapping_add` sum `Wide`, as on every target but Xtensa.
 
 use super::sha512::K;
 use super::sum64::Sum64;
