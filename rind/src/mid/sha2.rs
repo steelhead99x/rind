@@ -8,6 +8,10 @@
 
 use crate::low::{Blockwise, Entry, UpdateBlocks, pad, split_tail};
 
+// Host tests run its buffering over a software stand-in for the driver.
+#[cfg(any(rind_esp32s3_sha512_hardware, test))]
+pub(crate) mod esp32s3;
+
 /// SHA256's chaining value after a whole number of blocks.
 ///
 /// Finishing needs no buffer, so a one-shot hash, or HMAC from its keyed

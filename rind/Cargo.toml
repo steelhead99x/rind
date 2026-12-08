@@ -54,6 +54,9 @@ no-cas-ecdsa-cache = []
 # the body runs from flash and measured the same speed as from IRAM at 80 MHz,
 # for 17 KiB more flash text than the default. It does nothing elsewhere.
 esp32s3-sha512-unrolled = []
+# Uses the ESP-IDF 5.5 SHA driver for digest::SHA512 on xtensa-esp32s3-espidf
+# outside FIPS builds. It does nothing elsewhere, bare-metal ESP32-S3 included.
+esp32s3-sha512-hardware = []
 __ctgrind = ["dep:crabgrind"]
 
 [dependencies]
