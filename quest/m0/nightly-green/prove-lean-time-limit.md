@@ -18,6 +18,5 @@ Non-goals: redesigning self-hosted [release-checks](/quest/m0/release-checks/REA
 
 ## Related
 
-- [prove lean module check](/quest/m1/prove-lean-module-check.md) - prevents accidental non-module Lean files from regressing incremental `.olean` builds
 - [release-checks](/quest/m0/release-checks/README.md) - self-hosted release verification suite
 - [one-nightly](/quest/m0/nightly-green/one-nightly.md) - folds `prove` into the unified scheduled batch

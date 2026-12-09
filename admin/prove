@@ -108,6 +108,13 @@ session)
     ;;
 esac
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
+# Before any tool runs, so a tracked file missing `module` fails here and in
+# `just ci` alike. The run checks again after it writes generated files:
+# a file without the header still builds, and it hashes the private `.olean`
+# of everything it imports.
+if [[ -z $only || $only == lean ]]; then
+    python3 admin/lean-modules
+fi
 # What this host cannot run of `lean`'s checks, which the run names at its end
 # and fails for, so a partial run never passes as the whole one. On macOS that
 # is the intrinsic vectors, which run x86_64's instructions on this CPU. Decided
@@ -3454,6 +3461,8 @@ for dir in X86_64 Aarch64; do
     fi
 done
 
+# Generated files are on disk now, including ones this run wrote.
+python3 admin/lean-modules
 [ "${PROVE_TRANSLATE_ONLY:-}" ] && exit 0
 # Each hand model of a CPU intrinsic, a `core.core_arch` definition but its
 # vector types' own, is tested against the instruction: `admin/simd-vectors.rs`

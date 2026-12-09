@@ -1,0 +1,55 @@
+#!/usr/bin/env python3
+"""Exercise the Lean module header check through admin/prove lean."""
+
+import os
+import shutil
+import subprocess
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def write(path, source):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(source, encoding="utf-8")
+
+
+scratch = ROOT / ".tmp"
+scratch.mkdir(exist_ok=True)
+with TemporaryDirectory(dir=scratch) as directory:
+    root = Path(directory)
+    (root / "admin").mkdir()
+    for script in ("prove", "lean-modules"):
+        shutil.copy2(ROOT / "admin" / script, root / "admin")
+
+    for tool in ("rustc", "lake"):
+        stub = root / tool
+        write(stub, f"#!/bin/sh\necho 'reached {tool}' >&2\nexit 42\n")
+        stub.chmod(0o755)
+    env = {**os.environ, "PATH": f"{root}{os.pathsep}{os.environ['PATH']}"}
+
+    write(root / "proofs/Rind/Valid.lean", "  \n-- module?\n/-! docs /- nested -/ -/\nmodule/- adjacent -/\n")
+    write(root / "proofs/verified-garbage/RindIsa/Valid.lean", "module\n")
+    # Outside the two trees: Cosim's drivers and the kernel fixture stay exempt.
+    write(root / "proofs/KernelReplayFixture.lean", "import Lean\n")
+    write(root / "proofs/verified-garbage/Cosim/Rind.lean", "import Lean\n")
+
+    command = ["bash", "admin/prove", "lean"]
+    valid = subprocess.run(command, cwd=root, env=env, capture_output=True, text=True)
+    assert valid.returncode == 42 and "reached rustc" in valid.stderr, valid
+
+    bad_files = {
+        "proofs/Rind/Subdir/Missing.lean": "import Lean\n",
+        "proofs/Rind/CommentOnly.lean": "/- module\n",
+        "proofs/Rind/Qualified.lean": "module.foo\n",
+        "proofs/verified-garbage/RindIsa/Prefix.lean": "module₁\n",
+    }
+    for path, source in bad_files.items():
+        write(root / path, source)
+    invalid = subprocess.run(command, cwd=root, env=env, capture_output=True, text=True)
+    assert invalid.returncode == 1, invalid
+    assert invalid.stderr.splitlines() == [
+        f"{path}: expected a leading `module` header" for path in sorted(bad_files)
+    ], invalid
+    assert "reached rustc" not in invalid.stderr, invalid
