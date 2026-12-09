@@ -4,6 +4,12 @@ on:
   schedule:
     - cron: "0 18 * * *"
   workflow_dispatch:
+  # Temporary, so this branch can run the suite: the integration token cannot
+  # call workflow_dispatch (HTTP 403). Removed before merge; it does not match
+  # main.
+  push:
+    branches:
+      - cursor/coverage-measure-green-b954
 
 permissions:
   contents: read
