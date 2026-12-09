@@ -6,7 +6,8 @@ name: ESP32-S3 SHA-512 layout
 # ESP-IDF places `.iram1` and `.dram1`, checks that only that ESP-IDF
 # build leaves `.flash.text`, records the IRAM block's size against its
 # ceiling, and runs the message load and FIPS 180-4 "abc" through both
-# builds on QEMU. The toolchain is the one the board image uses (espup rustc 1.97.0.0).
+# builds on QEMU. It fails on any register-register bltu/bgeu in a
+# compressor: a carry branch on secret words. The toolchain is the one the board image uses (espup rustc 1.97.0.0).
 # Weekly, at its own hour: see TESTING.md, "Scheduled workflows".
 on:
   schedule:

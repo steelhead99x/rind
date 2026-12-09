@@ -3393,7 +3393,11 @@ copies the portable proofs over it with the namespace renamed:
 - `Rind/Mcu/Sha512Rolled.lean`: the rolled block function computes
   FIPS 180-4's compression of each whole block in turn. `Last16` says the
   sixteen-word window holds the sixteen schedule words before the round,
-  wherever the loop is.
+  wherever the loop is. Its sums go through `low::generic::sum64::Sum64`,
+  which this build resolves to `Wide`, a `wrapping_add`. Xtensa resolves it
+  to `Split`, `u32` lanes with no branch on a carry, which no proof covers:
+  the host tests check it against `Wide` on edge and random operands, and
+  run both SHA-512 bodies over it.
 - `Rind/Mcu/Sha256Iram.lean`: the IRAM body computes FIPS 180-4's
   compression of each whole block in turn, with the same window invariant
   over its sixteen unrolled rounds and three passes of its schedule body.
