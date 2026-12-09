@@ -153,13 +153,20 @@ class Insn:
         self.addr, self.raw, self.text, self.relocs, self.paths = addr, raw, text, [], []
 
 
-def disassemble(arch, obj, keep, paths=None, shared=None):
+def reloc_symbol(target, shared, qualify):
+    """The name a relocation records for `target`: the table `shared` maps
+    its path to, otherwise the whole path when `qualify` and its last
+    component when not."""
+    return shared.get(target) or (target if qualify else target.split("::")[-1])
+
+
+def disassemble(arch, obj, keep, paths=None, shared=None, qualify=False):
     """The instructions of each function of `obj` that `keep` takes, by the
     demangled path's last component, with the relocations at each: its offset
-    in the instruction, its type, its symbol's last component, or the table
-    of VG's that `shared` maps its path to, and its addend, and in `paths`
-    each relocation's symbol by its whole path. Adds each function's path, by
-    its last component, to the dict `paths`."""
+    in the instruction, its type, its symbol's last component (the whole path
+    when `qualify`), or the table of VG's that `shared` maps its path to, and
+    its addend, and in `paths` each relocation's symbol by its whole path.
+    Adds each function's path, by its last component, to the dict `paths`."""
     flags = ["-M", "intel"] if arch == "x86_64" else ["--mattr=+all"]
     # `-z`: llvm-objdump otherwise prints a run of zero bytes as `...`.
     dis = run(["llvm-objdump", "-d", "-z", "-r", "-C", *flags, str(obj)])
@@ -190,7 +197,7 @@ def disassemble(arch, obj, keep, paths=None, shared=None):
             # that patches other bytes of them differs.
             off = int(m.group(1), 16) - cur[-1].addr
             target, addend = relocation_target(m.group(3), statics)
-            cur[-1].relocs.append((off, m.group(2), shared.get(target) or target.split("::")[-1],
+            cur[-1].relocs.append((off, m.group(2), reloc_symbol(target, shared, qualify),
                                    addend))
             cur[-1].paths.append(target)
             continue
@@ -618,6 +625,38 @@ def self_test():
         except SystemExit:
             continue
         fail(f"self-test: rind's {got} paired with VG's {want} as VG's shared table")
+    if "qualify" not in disassemble.__code__.co_varnames:
+        fail("self-test: disassemble takes qualify")
+    whole = "rind::low::x86_64::avx_ifma::vg_x25519_ifma::vg_x25519_ifma"
+    vendored = "rind::low::x86_64::vg::vg_gf25519_r64_invert::vg_gf25519_r64_invert"
+    if reloc_symbol(whole, {}, False) != "vg_x25519_ifma":
+        fail("self-test: a relocation's name is its last component")
+    if reloc_symbol(whole, {}, True) != whole:
+        fail("self-test: qualify keeps a relocation's whole path")
+    if reloc_symbol("rind::mid::p::TABLE", {"rind::mid::p::TABLE": "VG_T"}, True) != "VG_T":
+        fail("self-test: a shared table wins over qualify")
+    if vex_shown(whole) != "avx__vg_x25519_ifma" or vex_shown(vendored) != "vg_gf25519_r64_invert":
+        fail("self-test: avx_ifma callees take an avx__ name and vendored ones keep theirs")
+    # An avx_ifma routine calls one of its own and a static VG also defines.
+    # The static's bytes bind only when the want side names VG's path.
+    base = "rind::low::vg::VG_ED25519_VERIFY_BASE"
+    ins = Insn(0, "", "")
+    ins.relocs = [(0, "R_X86_64_PLT32", vex_shown(whole), 0),
+                  (1, "R_X86_64_PC32", vex_shown(base), 0)]
+    ins.paths = [whole, base]
+    vg_base = {"VG_ED25519_VERIFY_BASE": static("verified_garbage::VG_ED25519_VERIFY_BASE")}
+    rind_base = {"VG_ED25519_VERIFY_BASE": static(base)}
+    bind_statics("avx__caller", [ins], rind_base, vex_want([ins], vg_base), vg_base, set(),
+                 {"avx__vg_x25519_ifma": []}, {"avx__vg_x25519_ifma": whole})
+    rind_base["VG_ED25519_VERIFY_BASE"] = static(base, "01")
+    try:
+        bind_statics("avx__caller", [ins], rind_base, vex_want([ins], vg_base), vg_base, set(),
+                     {"avx__vg_x25519_ifma": []}, {"avx__vg_x25519_ifma": whole})
+    except SystemExit as e:
+        if base not in str(e):
+            fail(f"self-test: a differing avx_ifma static failed as {e}")
+    else:
+        fail("self-test: a differing avx_ifma static passed against VG's")
 
 
 def groups(arch, lines, insns):
@@ -695,6 +734,37 @@ def as_printed(want, got):
 AVX = "avx__"
 
 
+def vex_shown(target):
+    """A relocation of an `avx_ifma` function as the assembled VEX text names
+    it: `avx__` plus the last component when the symbol is that module's,
+    otherwise the last component."""
+    last = target.split("::")[-1]
+    if "::avx_ifma::" in target:
+        return AVX + last
+    return last
+
+
+def vex_want(insns, vg_statics):
+    """`insns` with each relocation's path as VG's build names the same
+    symbol, so `bind_statics` can check the statics an `avx_ifma` function
+    reaches. A callee in `avx_ifma` is rind's, under the `avx__` name both
+    sides use; a static takes VG's path; anything else is a routine of VG's
+    text, named by its last component."""
+    out = []
+    for insn in insns:
+        want = Insn(insn.addr, insn.raw, insn.text)
+        if len(insn.relocs) != len(insn.paths):
+            fail("a relocation has no path")
+        for (off, ty, name, addend), path in zip(insn.relocs, insn.paths):
+            want.relocs.append((off, ty, name, addend))
+            if "::avx_ifma::" not in path and name in vg_statics:
+                want.paths.append(vg_statics[name].path)
+            else:
+                want.paths.append(name)
+        out.append(want)
+    return out
+
+
 def check_vex(a, text, rind_names, rind_statics, vg_statics, bound, checked):
     """Checks each function of rind's `avx_ifma` module against `vg-print
     x86_64-vex`'s text of it, assembled, byte for byte, relocation for
@@ -736,23 +806,26 @@ def check_vex(a, text, rind_names, rind_statics, vg_statics, bound, checked):
     out.mkdir(exist_ok=True)
     assembled = disassemble(a.arch, assemble_text(a.arch, renamed, out), lambda path, name: name in renamed)
     mine = {}
+    avx_paths = {}
     for obj in a.rind:
+        # `qualify` keeps each relocation's whole path, so a callee in
+        # `avx_ifma` is distinguishable from VG's routine of the same name.
         for name, insns in disassemble(a.arch, obj, lambda path, name: "::avx_ifma::" in path,
-                                       qualify=True).items():
+                                       avx_paths, qualify=True).items():
             if AVX + name in mine:
                 fail(f"rind's build has two functions {name} in avx_ifma")
             for i in insns:
-                i.relocs = [(off, ty, AVX + tgt.split("::")[-1] if "::avx_ifma::" in tgt else tgt, add)
-                            for off, ty, tgt, add in i.relocs]
+                i.relocs = [(off, ty, vex_shown(tgt), add) for off, ty, tgt, add in i.relocs]
             mine[AVX + name] = insns
     if set(mine) != set(renamed):
         fail(f"rind's avx_ifma functions are {sorted(n[len(AVX):] for n in mine)}, but vg-print "
              f"x86_64-vex prints {sorted(ours)} other than as VG's or calling those")
     result = {}
+    checked_vex = {**checked, **{AVX + name: path for name, path in avx_paths.items()}}
     for name, lines in renamed.items():
         result[name] = compare(a.arch, name, lines, mine[name], assembled[name], "rind's build", exact=True)
-        bind_statics(name, mine[name], rind_statics, None, vg_statics, bound,
-                     {**text, **renamed}, checked | set(renamed))
+        bind_statics(name, mine[name], rind_statics, vex_want(mine[name], vg_statics), vg_statics,
+                     bound, {**text, **renamed}, checked_vex)
     print(f"admin/vg-bytes: {a.arch}: {len(mine)} functions of rind's avx_ifma are the text "
           f"vg-print x86_64-vex prints of them, which call {len(vex) - len(ours)} of VG's routines")
     return result
