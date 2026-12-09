@@ -1294,8 +1294,14 @@ mod tests {
                 libc::SECCOMP_RET_TRAP
             };
             assert_eq!(WIDE.load(Ordering::Relaxed), WIDE_UNSET);
-            let expected = read_midr().is_none_or(wide_from_midr);
-            let expected_alt2 = read_midr().is_some_and(cortex_a72);
+            // Detection reads `RIND_TEST_MIDR` when it is set, as
+            // `admin/ctgrind`'s narrow pass sets it, so expect the same part.
+            #[cfg(not(rind_fips))]
+            let midr = midr_fixture().unwrap_or_else(read_midr);
+            #[cfg(rind_fips)]
+            let midr = read_midr();
+            let expected = midr.is_none_or(wide_from_midr);
+            let expected_alt2 = midr.is_some_and(cortex_a72);
             match install_openat_filter(action) {
                 Ok(()) => {
                     let wide = wide_multiplier();
