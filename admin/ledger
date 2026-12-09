@@ -26,7 +26,7 @@
 # theorem rests on, through every definition it uses, are
 # `Rind/<Arch>/Axioms.lean`'s, which Lean checks when `admin/prove` builds.
 
-import collections, pathlib, re, subprocess, sys
+import collections, pathlib, re, shutil, subprocess, sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 PAGE = ROOT / "proofs" / "README.md"
@@ -196,24 +196,24 @@ def lean_files():
     out = subprocess.run(
         ["git", "-C", str(ROOT), "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", "proofs/*.lean"],
         capture_output=True,
-        text=True,
+        encoding="utf-8",
         check=True,
     ).stdout.split("\0")
     # A tracked file deleted or renamed in the working tree is still listed.
-    return [(f, strip((ROOT / f).read_text())) for f in sorted(set(out) - {""}) if (ROOT / f).exists()]
+    return [(f, strip((ROOT / f).read_text(encoding="utf-8"))) for f in sorted(set(out) - {""}) if (ROOT / f).exists()]
 
 
 def hand_models():
     """The Lean files `admin/prove` checks quote the Rust they model, by
     target directory."""
-    quoted = sorted(set(re.findall(r"^check_quote ([A-Za-z0-9_]+(?:/[A-Za-z0-9_]+)*)\b", (ROOT / "admin/prove").read_text(), re.M)))
+    quoted = sorted(set(re.findall(r"^check_quote ([A-Za-z0-9_]+(?:/[A-Za-z0-9_]+)*)\b", (ROOT / "admin/prove").read_text(encoding="utf-8"), re.M)))
     if not quoted:
         sys.exit("error: admin/prove has no check_quote lines, which admin/ledger lists the hand models from")
     by_dir = {}
     for q in quoted:
         path = ROOT / "proofs" / "Rind" / (q + ".lean")
         if not path.is_file():
-            sys.exit(f"error: admin/prove quotes into {path.relative_to(ROOT)}, which does not exist")
+            sys.exit(f"error: admin/prove quotes into {path.relative_to(ROOT).as_posix()}, which does not exist")
         directory, _, name = q.rpartition("/")
         by_dir.setdefault(directory or "Rind", []).append(name)
     return by_dir
@@ -255,7 +255,7 @@ def render():
             sys.exit(f"error: the ledger names `{file}:{name}`, which more than one axiom in it declares")
         return axioms.pop((file, name), 0) == 1
     rows = []
-    quoted = subprocess.check_output([ROOT / "admin/proof-quotes", "list"], text=True)
+    quoted = subprocess.check_output([sys.executable, ROOT / "admin/proof-quotes", "list"], text=True)
     by_source = {key: [] for key in QUOTED}
     for row in quoted.splitlines():
         source, file, name = row.split()
@@ -317,16 +317,17 @@ def replace(text, body):
 def main():
     match sys.argv[1:]:
         case ["check"]:
-            text = PAGE.read_text()
+            text = PAGE.read_text(encoding="utf-8")
             if HEADING + "\n" not in text:
                 sys.exit(f"error: proofs/README.md lacks the heading {HEADING!r}, which AUDIT.md links")
             if replace(text, render()) != text:
                 sys.exit("error: proofs/README.md's TCB & Axiom Ledger is stale; run `admin/ledger fix`")
-            if f"]({LINK})" not in AUDIT.read_text():
+            if f"]({LINK})" not in AUDIT.read_text(encoding="utf-8"):
                 sys.exit(f"error: AUDIT.md does not link {LINK}")
-            subprocess.run([ROOT / "admin/prove", "quotes"], check=True)
+            # Windows would otherwise run WSL's bash, where installed, before PATH's.
+            subprocess.run([shutil.which("bash"), ROOT / "admin/prove", "quotes"], check=True)
         case ["fix"]:
-            PAGE.write_text(replace(PAGE.read_text(), render()))
+            PAGE.write_text(replace(PAGE.read_text(encoding="utf-8"), render()), encoding="utf-8", newline="\n")
         case _:
             sys.exit("usage: admin/ledger check | fix")
 

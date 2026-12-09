@@ -35,9 +35,9 @@ class QuoteTests(unittest.TestCase):
 
     def replace(self, file, before, after):
         path = self.root / file
-        old = path.read_text()
+        old = path.read_text(encoding="utf-8")
         self.assertIn(before, old)
-        path.write_text(old.replace(before, after, 1))
+        path.write_text(old.replace(before, after, 1), encoding="utf-8")
 
     def test_mutated_quote(self):
         self.replace(MODULE, "procedure Compute_iv_stdcall(", "procedure Changed(")
@@ -75,13 +75,13 @@ class QuoteTests(unittest.TestCase):
 
     def test_commented_out_quote_beside_live_axiom(self):
         path = self.root / MODULE
-        text = path.read_text()
+        text = path.read_text(encoding="utf-8")
         keyword = text.index("axiom counter_block_spec ")
         doc = text.rindex("/--", 0, keyword)
         step = text.rindex("@[step]", doc, keyword)
         end = text.index("\n\n", keyword)
         # The quoted declaration is commented out; a live one has no docstring.
-        path.write_text(text[:doc] + "/-\n" + text[doc:end] + "\n-/\n\n" + text[step:end] + text[end:])
+        path.write_text(text[:doc] + "/-\n" + text[doc:end] + "\n-/\n\n" + text[step:end] + text[end:], encoding="utf-8")
         with self.assertRaisesRegex(ValueError, "counter_block_spec: expected the live axiom's docstring, found 0"):
             self.check(self.symbols)
 

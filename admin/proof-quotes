@@ -75,7 +75,7 @@ def unique(pattern, text, label, flags=0):
 
 def rust_wrapper(arch, module, wrapper):
     path = ROOT / f"rind/src/low/{arch}/{module}.rs"
-    text = re.sub(r"//[^\n]*|/\*.*?\*/", "", path.read_text(), flags=re.S)
+    text = re.sub(r"//[^\n]*|/\*.*?\*/", "", path.read_text(encoding="utf-8"), flags=re.S)
     # A wrapper may sit in a private module, as aarch64's scalar SHA-512 does;
     # its body ends at the brace at the indentation of its `fn`.
     return unique(
@@ -89,7 +89,7 @@ def asm_call(wrapper):
 
 def proof_symbols():
     """Use the symbols checked against the object code by admin/prove bytes."""
-    rows = subprocess.check_output([ROOT / "admin/prove-bytes", "list"], text=True)
+    rows = subprocess.check_output([sys.executable, ROOT / "admin/prove-bytes", "list"], text=True)
     symbols = {}
     for row in rows.splitlines():
         fields = row.split()
@@ -142,7 +142,7 @@ def comment_depths(text):
 
 def check_axiom(module, name, call, quotes):
     path = ROOT / f"proofs/Rind/{module}.lean"
-    text = path.read_text()
+    text = path.read_text(encoding="utf-8")
     depth = comment_depths(text)
     # Only the live declaration counts: one whose `axiom` keyword is code,
     # whose docstring opens at the top level, and which is the file's only
@@ -168,7 +168,7 @@ def check_axiom(module, name, call, quotes):
 def quote(path):
     # Upstream files retain their exact bytes. Do not carry their trailing
     # horizontal whitespace into Lean docstrings.
-    return LANGUAGES[path.suffix], "".join(line.rstrip(" \t") + "\n" for line in path.read_text().splitlines())
+    return LANGUAGES[path.suffix], "".join(line.rstrip(" \t") + "\n" for line in path.read_text(encoding="utf-8").splitlines())
 
 
 def source_quotes(root, entries):
@@ -176,7 +176,7 @@ def source_quotes(root, entries):
 
 
 def check_vale(symbols):
-    main = (VALE / "Main.ml").read_text()
+    main = (VALE / "Main.ml").read_text(encoding="utf-8")
     arch, module = "x86_64", "aes_gcm_avx"
     rust_prefix = f"rind::low::{arch}::{module}::"
     lean = f"low.{arch}.{module}"
@@ -225,14 +225,14 @@ def check_saw_x86():
         r'^let do_prove = true;$',
     )
     for file, setting in zip(SAW_X86_QUOTES, settings, strict=True):
-        unique(setting, (AWS / file).read_text(), f"{file}'s SAW verification setting", re.M)
+        unique(setting, (AWS / file).read_text(encoding="utf-8"), f"{file}'s SAW verification setting", re.M)
 
 
 def check_sha(symbols):
     check_saw_x86()
-    routine, proof_call, ops = ((AWS / file).read_text() for file in SHA_QUOTES[1:])
+    routine, proof_call, ops = ((AWS / file).read_text(encoding="utf-8") for file in SHA_QUOTES[1:])
     spec = "sha512_block_data_order_array_spec"
-    unique(rf"^let {spec} = do \{{", (AWS / SHA_QUOTES[0]).read_text(), "SAW spec")
+    unique(rf"^let {spec} = do \{{", (AWS / SHA_QUOTES[0]).read_text(encoding="utf-8"), "SAW spec")
     choices = unique(
         r'^let func = if eval_bool \{\{ARCH@@\[0\.\.2\] == "X86"\}\}\n'
         r' +then "(\w+)"\n +else if eval_bool \{\{MicroARCH == "neoverse_n1"\}\}\n +then "(\w+)"',
@@ -255,7 +255,7 @@ def check_sha(symbols):
             raise ValueError(f"{arch} {wrapper} calls {symbol}, but the SAW binding selects {proved}")
         entries = SHA_QUOTES + SAW_X86_QUOTES
         if arch == "aarch64":
-            program = (AWS / "sha512-program.ml").read_text()
+            program = (AWS / "sha512-program.ml").read_text(encoding="utf-8")
             unique(
                 r"^let \(sha512_block_data_order_start_address, sha512_block_data_order_dump\) =\n"
                 rf'  Elf.symbol_contents ~section_name:"\.symtab" "{symbol}" elf;;\n'
@@ -263,7 +263,7 @@ def check_sha(symbols):
                 r"  \(Elf.uint32_list_of_data sha512_block_data_order_dump\);;",
                 program, "NSym symbol binding", re.M,
             )
-            init = (AWS / "sha512-program-init.ml").read_text()
+            init = (AWS / "sha512-program-init.ml").read_text(encoding="utf-8")
             unique(r"^ +~program:Sha512_program\.sha512_block_data_order_bytes$", init, "NSym program binding", re.M)
             entries = SHA_QUOTES + NSYM_QUOTES
         check_axiom(SHA_MODULES[arch], f"{wrapper}_spec", f"low.{arch}.sha512.{lean} {args}", source_quotes(AWS, entries))
@@ -273,9 +273,9 @@ def main():
     match sys.argv[1:]:
         case ["rust", file, output]:
             path = Path(file)
-            quoted = "".join(text for lang, text in fences(path.read_text()) if lang == "rust")
+            quoted = "".join(text for lang, text in fences(path.read_text(encoding="utf-8")) if lang == "rust")
             check_quote(str(path), [("rust", quoted)], [("rust", sys.stdin.read())])
-            Path(output).write_text(quoted)
+            Path(output).write_text(quoted, encoding="utf-8", newline="\n")
         case ["check"]:
             symbols = proof_symbols()
             check_vale(symbols)

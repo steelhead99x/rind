@@ -146,7 +146,7 @@ def routines():
                     continue
                 module = os.path.relpath(os.path.join(parent, file[:-3]), low).replace(os.sep, "::")
                 source, sourced, inline = None, False, True
-                for line in open(os.path.join(parent, file)):
+                for line in open(os.path.join(parent, file), encoding="utf-8"):
                     m = SOURCE.match(line)
                     if m:
                         assert m.group(2) == s2n and not source, (file, line)
