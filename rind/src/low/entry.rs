@@ -41,6 +41,10 @@ fn check_dit() {
     }
     if let Some(on) = super::dit_on() {
         assert!(on, "secret computation with PSTATE.DIT clear");
+        #[expect(
+            clippy::arithmetic_side_effects,
+            reason = "one count per DIT check, and a debug run stays far below u64::MAX"
+        )]
         SECRET.set((live, checks + 1));
     }
 }
@@ -114,6 +118,10 @@ impl Entry {
         #[cfg(all(debug_assertions, rind_dit))]
         {
             let (live, checks) = SECRET.get();
+            #[expect(
+                clippy::arithmetic_side_effects,
+                reason = "one count per live secret Entry, which the stack bounds far below usize::MAX"
+            )]
             SECRET.set((live + 1, checks));
             check_dit();
         }
@@ -171,6 +179,10 @@ impl Drop for Entry {
             {
                 check_dit();
                 let (live, checks) = SECRET.get();
+                #[expect(
+                    clippy::arithmetic_side_effects,
+                    reason = "this secret Entry's constructor counted it, so the count is at least one"
+                )]
                 SECRET.set((live - 1, checks));
             }
             #[cfg(test)]

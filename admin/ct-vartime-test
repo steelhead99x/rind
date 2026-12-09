@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tests admin/ct-vartime's MXCSR control-flow scan on synthetic x86 code.
+"""Tests admin/ct-vartime's scans on synthetic code.
 
 Usage: admin/ct-vartime-test
 """
@@ -80,6 +80,51 @@ class Dispatch(unittest.TestCase):
         with self.assertRaises(SystemExit) as e:
             cv.mitigated(o, TEXT)
         self.assertIn("cannot follow", str(e.exception))
+
+
+def mul16_objects():
+    """One section per `MUL16` function, plus the planted RISC-V branch.
+    The planted long multiply is an `umull`; the others are plain adds."""
+    o = object.__new__(cv.Objects)
+    o.names = {}
+    o.entries = {}
+    o.local = {}
+    o.defined = {}
+    o.relocs = {}
+    o.labels = {}
+    o.insns = {}
+    for function, planted in cv.MUL16.items():
+        node = (MEMBER, function)
+        o.names[function] = function
+        o.labels[node] = [(0, function)]
+        o.insns[node] = [(0, "umull", "r0, r1, r2, r3") if planted else (0, "add", "r0, r1")]
+    branch = cv.SECRET_BRANCH
+    node = (MEMBER, branch)
+    o.names[branch] = branch
+    o.labels[node] = [(0, branch)]
+    o.insns[node] = [(0, "andi", "a2, a1, 1"), (4, "beqz", "a2, 0x8")]
+    return o
+
+
+class Mul16Scan(unittest.TestCase):
+    def test_scan_returns_five(self):
+        node = (MEMBER, ".text")
+        o = mul16_objects()
+        o.labels[node] = [(0, "f")]
+        o.insns[node] = []
+        for pattern, helpers in ((cv.LONG_MULTIPLY, cv.MUL_HELPERS), (cv.RISCV_MUL, None)):
+            findings, paths, reached, followed, switched = cv.scan(o, [node], pattern, helpers)
+            self.assertEqual(findings, {})
+            self.assertEqual(paths, {})
+            self.assertEqual(reached, 1)
+            self.assertEqual(followed, 0)
+            self.assertEqual(switched, set())
+
+    def test_check_mul16_unpacks_both_scans(self):
+        o = mul16_objects()
+        for target in ("thumbv6m-none-eabi+mul16", "riscv32i-unknown-none-elf+mul16"):
+            lines, failed = cv.check_mul16(o, target)
+            self.assertFalse(failed, "\n".join(lines))
 
 
 if __name__ == "__main__":

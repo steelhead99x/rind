@@ -85,11 +85,16 @@ pub(super) fn generate_key(
     }
 }
 
+// Never inlined, so the MXCSR mitigation it holds covers this search and
+// everything it calls, as `admin/ct-vartime` counts it. Trial division's
+// Barrett reduction vectorizes to `pmuludq` on the candidate.
+#[inline(never)]
 fn random_prime(
     size: RsaKeySize,
     candidate_random: &mut dyn RandomSource,
     checks_random: &mut dyn RandomSource,
 ) -> Result<super::RsaPosIntModP, Error> {
+    let _mcdt = low::Mcdt::enter();
     loop {
         match random_prime_one(size, candidate_random, checks_random) {
             Ok(Some(candidate)) => return Ok(candidate),
