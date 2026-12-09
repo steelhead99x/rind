@@ -4,7 +4,7 @@ public import Rind.X86_64.MlKemTables
 public import Rind.S2nMlKem
 public import Rind.MlKemPacking
 @[expose] public section
-open Aeneas Aeneas.Std Result rind.spec Spec Spec.MLKEM rind.spec.mlkem rind.spec.s2n
+open Aeneas Aeneas.Std Result rind.spec Spec Spec.MLKEM rind.spec.mlkem rind.spec.s2n rind.x86_64.mlkem
 
 /-!
 # ML-KEM's polynomial routines on x86_64 with AVX2
@@ -37,9 +37,9 @@ changes from its quote below. The constants the NTTs and the mulcache take are
 not: `MlKemTables` holds s2n-bignum's `qdata_full`, which `admin/prove` writes
 from its HOL Light sources, and the kernel checks rind's `Q_DATA` against it
 (`q_data_eq`). The rejection sampler's 4096-byte table is too long a literal
-for Lean to elaborate: its wrapper stays opaque, and `admin/prove` checks the
-table's text is s2n-bignum's and the wrapper's text the one `FunsExternal`
-quotes.
+for Lean to elaborate: the table and the assembly routine stay opaque, while
+the dispatching wrapper is translated, and `admin/prove` checks the table's
+text is s2n-bignum's. aarch64's wrapper stays opaque.
 
 ML-KEM-512 runs `mlkem_basemul_k2` and ML-KEM-1024 `mlkem_basemul_k4`, beside
 ML-KEM-768's `mlkem_basemul_k3`; ML-KEM-512 and ML-KEM-768 compress to 10 and 4
@@ -259,13 +259,15 @@ axiom mlkem_unpack_axiom (a : MlkemPoly) :
     low.x86_64.mlkem_unpack.mlkem_unpack a ⦃ r => ∀ i < 256, r.val[i]! = a.val[avxUnorder i]! ⦄
 
 /-- `MLKEM_REJ_UNIFORM_SUBROUTINE_CORRECT`, for an input a whole number of
-12-byte blocks, as it requires, about the wrapper with AVX2, whose table
-precondition `admin/prove` checks: it returns how many coefficients it kept
-and writes them, leaving the rest of `r` unspecified,
+12-byte blocks, as it requires, about the routine called with its table,
+the precondition `admin/prove` checks: it returns how many coefficients it
+kept and writes them, leaving the rest of `r` unspecified,
 https://github.com/awslabs/s2n-bignum/blob/ff331f43baabebaf6512620b2834db6b4739826a/x86/proofs/mlkem_rej_uniform_VARIABLE_TIME.ml#L1075 -/
-axiom mlkem_rej_uniform_vartime_axiom (hv : HasAvx2) (r : MlkemPoly) (input : Slice U8)
+axiom mlkem_rej_uniform_vartime_axiom (r : MlkemPoly) (input : Slice U8)
     (hlen : input.length % 12 = 0) :
-    low.x86_64.mlkem.mlkem_rej_uniform_vartime r input ⦃ res =>
+    (do
+      let t ← low.x86_64.mlkem.MLKEM_REJ_UNIFORM_TABLE
+      low.x86_64.mlkem_rej_uniform_vartime.mlkem_rej_uniform_vartime r input t) ⦃ res =>
       res.1.val = (rejOut input.val).length ∧
         ∀ i < (rejOut input.val).length, (res.2.val[i]!).val = (((rejOut input.val)[i]! : ℕ) : ℤ) ⦄
 
@@ -396,6 +398,17 @@ theorem run_avx2 {α : Type} (hv : HasAvx2) (f : Option low.x86_64.cpu.HaveAvx2 
     (do let o ← low.x86_64.cpu.HaveAvx2.check; f o) = g := by
   obtain ⟨t, ht⟩ := hv
   rw [ht, bind_ok, hg]
+
+/-- With AVX2, the rejection sampling wrapper runs s2n-bignum's routine with its table. -/
+theorem mlkem_rej_uniform_vartime_spec (hv : HasAvx2) (r : MlkemPoly) (input : Slice U8)
+    (hlen : input.length % 12 = 0) :
+    low.x86_64.mlkem.mlkem_rej_uniform_vartime r input ⦃ res =>
+      res.1.val = (rejOut input.val).length ∧
+        ∀ i < (rejOut input.val).length, (res.2.val[i]!).val = (((rejOut input.val)[i]! : ℕ) : ℤ) ⦄ := by
+  obtain ⟨t, ht⟩ := hv
+  unfold low.x86_64.mlkem.mlkem_rej_uniform_vartime
+  simp only [ht, bind_ok]
+  exact mlkem_rej_uniform_vartime_axiom r input hlen
 
 /-- `mlkem_ntt` is FIPS 203's `NTT`, of coefficients below `2 ^ 13` in
 magnitude in FIPS 203's order, written in the AVX2 layout. -/

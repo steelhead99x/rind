@@ -5,20 +5,21 @@ rind, a fork of Graviola, is distributed under the following three licenses:
 - MIT-0 license.
 
 You may use this software under the terms of any of these licenses,
-at your option, except for the third-party code listed below, which
+at your option, except for the third-party material listed below, which
 keeps the license given for it.
 
 Contributions are made under these licenses.
 
 --
 
-Third-party code
+Third-party material
 
-rind copies code from the projects below. Each copied file keeps its
-source's copyright lines and names its license in an
-SPDX-License-Identifier comment. The license texts follow this list.
-ALGORITHMS.md's Sources table names the same projects: a change that copies
-code from a new project updates both.
+rind copies code and proof excerpts from the projects below. Copied source
+files keep their copyright lines and name their licenses in
+SPDX-License-Identifier comments. The excerpt directories carry their
+upstream license files and notices. The license texts for the copied code
+follow this list. The Sources table in ALGORITHMS.md names the same projects:
+a change that copies code or proof excerpts from a new project updates both.
 
 Graviola <https://github.com/ctz/graviola>
 
@@ -115,6 +116,9 @@ HACL* <https://github.com/hacl-star/hacl-star>, Vale
   f557259007db9933442dde10aa995c1b00bd3446. Its gcm*_opt routines port
   OpenSSL's aesni-gcm-x86_64, which OpenSSL releases under Apache-2.0.
   proofs/Rind/Vale.lean translates the associated spec.
+  The same HACL* revision supplies the Vale excerpts in
+  proofs/upstream-statements/hacl-star and their copies in the
+  docstrings of proofs/Rind/X86_64/ValeAesGcm.lean.
   Copyright (c) 2016-2022 INRIA, CMU and Microsoft Corporation
   Copyright (c) 2022-2023 HACL* Contributors
   Copyright 2013-2016 The OpenSSL Project Authors
@@ -246,6 +250,17 @@ mldsa-native <https://github.com/pq-code-package/mldsa-native>
   Copyright (c) The mldsa-native project authors
   License: Apache-2.0 OR ISC OR MIT.
 
+aws-lc-verification <https://github.com/awslabs/aws-lc-verification>
+
+  What: the SAW and NSym SHA-512 proof excerpts under
+  proofs/upstream-statements/aws-lc-verification, at commit
+  797302470c1703cbb1a3a6fa98daffef0bfd3d80, and their copies in the
+  docstrings of proofs/Rind/X86_64/AwsLc.lean and
+  proofs/Rind/Aarch64/AwsLc.lean.
+  Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
+  License: Apache-2.0. The excerpt directory includes upstream's LICENSE
+  and NOTICE files.
+
 BoringSSL <https://boringssl.googlesource.com/boringssl>
 
   What: the files under rind/src/low/{x86_64,arm}/boringssl, which
@@ -348,13 +363,15 @@ pyca/verified-garbage <https://github.com/pyca/verified-garbage>
   ChaCha20-Poly1305 specs, and the RSA, ChaCha20, Ed25519, P-256, P-384, and
   PBKDF2 specs and contracts rind's proofs import or restate, with the MD5, SHA-1,
   SHA-2, and HMAC specs PBKDF2's import, and, for rind's leakage axioms, the
-  ML-KEM and ChaCha20-Poly1305 contracts and the implementation code (Impl/)
-  of the aarch64 SVE2 ChaCha20-Poly1305 and x86_64 ML-KEM-768 routines, with
-  the Impl/ and proof framework (Proof/Framework/) modules it imports,
+  ML-KEM, ChaCha20-Poly1305, and P-256 ECDH contracts and their code (Impl/)
+  of the aarch64 SVE2 ChaCha20-Poly1305, x86_64 ML-KEM-768, and x86_64
+  AVX-512 IFMA P-256 ECDH routines, with the Impl/, spec (Spec/), and proof
+  framework (Proof/Framework/) modules it imports,
   under proofs/verified-garbage/VerifiedGarbage, which admin/import-vg-models
   copies byte for byte from verified-garbage
-  at the same commit, so they carry no SPDX comment; this entry names
-  their license.
+  at the same commit. admin/import-vg-models --tables generates P-256's
+  Impl/P256/CombTable7.lean and GTable9.lean byte for byte. The modules
+  carry no SPDX comment, so this entry names their license.
   Copyright (c) Individual contributors.
   License: Apache-2.0 OR BSD-3-Clause, taken under Apache-2.0.
   verified-garbage has no NOTICE file.

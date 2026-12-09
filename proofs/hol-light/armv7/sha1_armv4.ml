@@ -8,6 +8,7 @@
    object, including the padding before the crypto-extension routine. *)
 needs "aarch32/proofs/base.ml";;
 needs "aarch32/proofs/consttime.ml";;
+needs "armv7/lib.ml";;
 needs "sha1_spec.ml";;
 
 let sha1_armv4_mc = define_assert_word_list "sha1_armv4_mc"
@@ -1607,37 +1608,11 @@ let SHA1_HW_LOOP = prove
     ENSURES_INIT_TAC "s0" THEN AARCH32_STEPS_TAC SHA1_ARMV4_EXEC [1] THEN
     ENSURES_FINAL_STATE_TAC THEN ASM_REWRITE_TAC[]]);;
 
-let SHA1_READ_BYTELIST_EQ_BYTES = prove
- (`!(x:int32) l k (s:aarch32state).
-        read (memory :> bytelist(x,k)) s = l <=>
-        LENGTH l = k /\
-        read (memory :> bytes(x,k)) s = num_of_bytelist l`,
-  REWRITE_TAC[READ_COMPONENT_COMPOSE; bytelist; through; read] THEN
-  MESON_TAC[NUM_OF_BYTELIST_OF_NUM_EQ; BYTELIST_OF_NUM_OF_BYTELIST;
-            READ_BYTES_BOUND_ALT; LENGTH_BYTELIST_OF_NUM]);;
-
-let SHA1_LOADED_BYTES32 = prove
- (`!(s:aarch32state) (a:int32) b0 b1 b2 b3.
-     bytes_loaded s a [b0;b1;b2;b3]
-     ==> read (memory :> bytes32 a) s = word(num_of_bytelist [b0;b1;b2;b3])`,
-  REWRITE_TAC[bytes_loaded; SHA1_READ_BYTELIST_EQ_BYTES] THEN
-  REWRITE_TAC[bytes32; asword; READ_COMPONENT_COMPOSE; through; read] THEN
-  CONV_TAC(ONCE_DEPTH_CONV LENGTH_CONV) THEN SIMP_TAC[]);;
-
 (* `aligned_bytes_loaded s (word pc) sha1_armv4_mc ==>
     read (memory :> bytes32 (word_add (word pc) (word off))) s = word v`,
-   the address of a shared round constant. *)
+   the address of a shared round constant (off > 0; offset 0 gives `word pc`). *)
 let SHA1_READ_RULE off =
-  let th = SPECL [`s:aarch32state`; `word pc:int32`; `sha1_armv4_mc`;
-                  mk_small_numeral off; `4`] aligned_bytes_loaded_sub_list in
-  let th = CONV_RULE (LAND_CONV (RAND_CONV DIVIDES_CONV) THENC
-             RAND_CONV (RAND_CONV (REWRITE_CONV[sha1_armv4_mc] THENC SUB_LIST_CONV) THENC
-                        REWR_CONV aligned_bytes_loaded)) th in
-  let th = MATCH_MP SHA1_LOADED_BYTES32 (CONJUNCT2 (UNDISCH (REWRITE_RULE[] th))) in
-  let th = CONV_RULE (RAND_CONV (RAND_CONV (REWRITE_CONV[num_of_bytelist] THENC
-                                            DEPTH_CONV WORD_NUM_RED_CONV THENC
-                                            NUM_REDUCE_CONV))) th in
-  GEN_ALL (DISCH_ALL th);;
+  REWRITE_RULE[WORD_ADD] (CODE_READ32_RULE sha1_armv4_mc off);;
 
 let SHA1_HW_CONSTANTS = map (fun k ->
   let th = SHA1_READ_RULE (1280+k) in
@@ -2587,36 +2562,6 @@ let sha1_safe_goal trace bound rr ww goal =
   let xs = filter (fun v -> mem v (frees claim)) (fst(strip_forall goal)) in
   list_mk_exists(fs,mk_conj(body,list_mk_forall(xs,claim)));;
 
-let SHA1_MEMACCESS_NIL = prove
- (`!rr ww. memaccess_inbounds ([]:aarch32_uarch_event list) rr ww`,
-  REWRITE_TAC[memaccess_inbounds_def; ALL]);;
-
-(* Each access of a list of concrete events inside its region, by the
-   assumptions. A skipped conditional load has length zero. *)
-let SHA1_CONCRETE_MEMACCESS_TAC =
-  DISCHARGE_CONCRETE_MEMACCESS_INBOUNDS_TAC THEN
-  REWRITE_TAC[CONTAINED_MODULO_TRIVIAL] THEN
-  REPEAT (DISJ1_TAC THEN CONTAINED_ASM_TAC ORELSE DISJ2_TAC ORELSE CONTAINED_ASM_TAC) THEN
-  NO_TAC;;
-
-(* A trace of concrete events around others' traces, each bounded by an
-   assumption. *)
-let SHA1_MEMACCESS_TAC =
-  REPEAT (MATCH_ACCEPT_TAC SHA1_MEMACCESS_NIL ORELSE FIRST_ASSUM ACCEPT_TAC ORELSE
-    (GEN_REWRITE_TAC I [MEMACCESS_INBOUNDS_APPEND] THEN CONJ_TAC) ORELSE
-    (GEN_REWRITE_TAC I [MEMACCESS_INBOUNDS_CONS] THEN CONJ_TAC THENL
-      [SHA1_CONCRETE_MEMACCESS_TAC; ALL_TAC])) THEN
-  NO_TAC;;
-
-(* Proves memaccess_inbounds e rr' ww' from th, memaccess_inbounds e rr ww,
-   when each region of rr and ww lies inside one of rr' and ww' by the
-   assumptions. *)
-let SHA1_MEMACCESS_WIDEN_TAC th =
-  MP_TAC th THEN MATCH_MP_TAC MEMACCESS_INBOUNDS_CONTAINED THEN
-  REWRITE_TAC[ALL; EX; contained] THEN REPEAT CONJ_TAC THEN
-  REPEAT (DISJ1_TAC THEN CONTAINED_ASM_TAC ORELSE DISJ2_TAC ORELSE CONTAINED_ASM_TAC) THEN
-  NO_TAC;;
-
 let sha1_neon_reads = `[sp:int32,64; state,20; data,64 * n; word (pc + 0x500):int32,16]`;;
 let sha1_neon_writes = `[sp:int32,64; state:int32,20]`;;
 
@@ -2648,7 +2593,7 @@ let SHA1_NEON_BLOCK_TRACE,SHA1_NEON_BLOCK_SAFE =
     TRY(EXPAND_TAC "blk1" THEN REWRITE_TAC[SHA1_NEON_NEXT_PTR]) THEN
     TRY(EXPAND_TAC "blk0") THEN SHA1_TRACE_WITNESS_TAC;
     REPEAT GEN_TAC THEN DISCH_TAC THEN COND_CASES_TAC THEN BETA_TAC THEN
-    SHA1_CONCRETE_MEMACCESS_TAC])));;
+    AARCH32_CONCRETE_MEMACCESS_TAC])));;
 
 let SHA1_NEON_BLOCK = sha1_forget_trace SHA1_NEON_BLOCK_TRACE;;
 
@@ -2716,7 +2661,7 @@ let SHA1_LOOP_EVENTS_SAFE = prove
      (!i. i < k ==> memaccess_inbounds (body i:aarch32_uarch_event list) rr ww)
      ==> memaccess_inbounds (sha1_armv4_loop_events head branch done_pc body n k) rr ww`,
   REPLICATE_TAC 7 GEN_TAC THEN INDUCT_TAC THEN
-  REWRITE_TAC[sha1_armv4_loop_events; SHA1_MEMACCESS_NIL] THEN DISCH_TAC THEN
+  REWRITE_TAC[sha1_armv4_loop_events; MEMACCESS_INBOUNDS_NIL] THEN DISCH_TAC THEN
   ONCE_REWRITE_TAC[MEMACCESS_INBOUNDS_CONS] THEN
   REWRITE_TAC[MEMACCESS_INBOUNDS_APPEND] THEN REPEAT CONJ_TAC THENL
    [DISCHARGE_CONCRETE_MEMACCESS_INBOUNDS_TAC;
@@ -2813,9 +2758,9 @@ let SHA1_NEON_SUBROUTINE_SAFE_TAC =
                 `n:num`; `word_add stk (word 80):int32`] SHA1_NEON_CORE_SAFE) THEN
   DISCH_THEN(fun th ->
     let e = hd(snd(strip_comb(concl th))) in
-    SUBGOAL_THEN (list_mk_icomb "memaccess_inbounds" [e;reads;writes]) ASSUME_TAC THENL
-     [SHA1_MEMACCESS_WIDEN_TAC th; ALL_TAC]) THEN
-  SHA1_MEMACCESS_TAC;;
+    ASSUME_TAC th THEN
+    AARCH32_MEMACCESS_WEAKEN_TAC (list_mk_icomb "memaccess_inbounds" [e;reads;writes])) THEN
+  AARCH32_LOOP_MEMACCESS_TAC;;
 
 (* The pop observes the saved registers, and its jump the return address. *)
 let SHA1_BLOCK_DATA_ORDER_NEON_SUBROUTINE_TRACE,SHA1_BLOCK_DATA_ORDER_NEON_SUBROUTINE_SAFE =

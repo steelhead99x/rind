@@ -3,11 +3,18 @@ target/
 .tmp/
 admin/build-cost-fixtures/*/Cargo.lock
 proofs/.lake/
+# What admin/import-vg-models --tables writes.
+proofs/verified-garbage/VerifiedGarbage/Impl/P256/CombTable7.lean
+proofs/verified-garbage/VerifiedGarbage/Impl/P256/GTable9.lean
 # What admin/prove writes.
 proofs/Rind/*/Types.lean
 proofs/Rind/*/Funs.lean
 proofs/Rind/*/Kdf/Types.lean
 proofs/Rind/*/Kdf/Funs.lean
+proofs/Rind/*/MlKem/Types.lean
+proofs/Rind/*/MlKem/Funs.lean
+proofs/Rind/Aarch64/MlKem/TypesExternal.lean
+proofs/Rind/Aarch64/MlKem/FunsExternal.lean
 proofs/Rind/Aarch64/X25519Bytes.lean
 proofs/Rind/Aarch64/X25519.lean
 proofs/Rind/Aarch64/P384.lean
@@ -95,6 +102,20 @@ proofs/Rind/Aarch64/MlDsaLoad.lean
 proofs/Rind/Aarch64/MlDsaSign.lean
 proofs/Rind/Aarch64/MlDsaSignFips.lean
 proofs/Rind/Aarch64/MlDsaSignApi.lean
+proofs/Rind/Aarch64/SlhDsaAddress.lean
+proofs/Rind/Aarch64/SlhDsaDigits.lean
+proofs/Rind/Aarch64/SlhDsaHash.lean
+proofs/Rind/Aarch64/SlhDsaVerify.lean
+proofs/Rind/Aarch64/SlhDsaChains.lean
+proofs/Rind/Aarch64/SlhDsaHt.lean
+proofs/Rind/Aarch64/SlhDsaMessage.lean
+proofs/Rind/Aarch64/SlhDsaShake.lean
+proofs/Rind/Aarch64/SlhDsaLanes.lean
+proofs/Rind/Aarch64/SlhDsaApi.lean
+proofs/Rind/Aarch64/SlhDsaTreehash.lean
+proofs/Rind/Aarch64/SlhDsaFors.lean
+proofs/Rind/Aarch64/SlhDsaXmss.lean
+proofs/Rind/Aarch64/SlhDsaSign.lean
 proofs/Rind/Portable/QuicDispatch.lean
 proofs/Rind/Portable/DigestAlgorithm.lean
 proofs/Rind/Portable/DigestDispatch.lean

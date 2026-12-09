@@ -1,5 +1,6 @@
 import Cosim.Progs
 import Cosim.ProgsX86_64
+import Cosim.ProgsX86_64P256
 import AvxIfma.Progs
 import Lean
 import VerifiedGarbage.TCB.AArch64.Print
@@ -91,7 +92,8 @@ def x86_64Routines : List (String × Prog X86_64.isa) :=
    ("vg_mlkem768_encaps_avx", Cosim.ProgsX86_64.encapsAvx),
    ("vg_mlkem768_encaps_h_avx", Cosim.ProgsX86_64.encapsHAvx),
    ("vg_mlkem768_encaps", Cosim.ProgsX86_64.encapsBase),
-   ("vg_mlkem768_encaps_h", Cosim.ProgsX86_64.encapsHBase)]
+   ("vg_mlkem768_encaps_h", Cosim.ProgsX86_64.encapsHBase),
+   ("vg_ecdh_p256_ifma", Cosim.ProgsX86_64.ecdhP256Ifma)]
 
 /-- VG's code that `AvxIfma` re-encodes, printed so `admin/vg-bytes` checks it
 is VG's text. rind states no leakage axiom of it (`AvxIfma` proves the

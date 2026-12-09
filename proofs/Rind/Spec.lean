@@ -1,5 +1,6 @@
 module
 public import Aeneas
+public import ForHumans.Specs.X25519
 public import Mathlib.Data.Nat.Digits.Defs
 public import Mathlib.Data.ZMod.Basic
 open Aeneas Aeneas.Std
@@ -9,8 +10,8 @@ open Aeneas Aeneas.Std
 # What rind computes
 
 The functional spec the proofs state rind's results against: how bytes and
-limbs encode numbers, X25519 itself, and the NIST curves' group law with
-P-256's, each as HOL Light defines it for s2n-bignum's theorems, and ChaCha20, QUIC header protection,
+limbs encode numbers, RFC 7748's X25519, the NIST curves' group law as HOL
+Light defines it for s2n-bignum's theorems, and ChaCha20, QUIC header protection,
 Poly1305, ChaCha20-Poly1305, and XChaCha20-Poly1305, transliterated from their
 RFCs and draft-irtf-cfrg-xchacha-03.
 -/
@@ -35,17 +36,15 @@ reads them. -/
 def pairNat (xy : List U64) : Nat × Nat :=
   (wordsNat (xy.take 4), wordsNat ((xy.drop 4).take 4))
 
-/-- RFC 7748's X25519 of a scalar and a u-coordinate, each read as a number,
-including the scalar's clamping and the u-coordinate's top-bit mask: HOL
-Light's `rfcx25519`, defined in `EC/x25519.ml` at
-https://github.com/jrh13/hol-light/blob/217dd32e798d98926d3ab81ed3dfcdf435831e1f/EC/x25519.ml#L608
-and proven there to be the u-coordinate of the scalar multiple on Curve25519.
-
-It is opaque here: nothing is assumed of it beyond the routine contracts in
-`Rind.<Arch>.S2nBignum`, which restate s2n-bignum's theorems about it, and
-`Rind.Armv7.Curve25519`'s `ladder_neon_spec`, which restates rind's HOL Light
-theorem about BoringSSL's NEON ladder. -/
-opaque rfcx25519 : Nat → Nat → Nat
+/-- RFC 7748 §5 X25519 on the little-endian values of the scalar and
+u-coordinate. Use BAIF's Montgomery ladder on all 255 bits of the clamped
+scalar, with bit 255 of the coordinate cleared before reduction modulo p.
+The final affine coordinate is zero when its projective denominator is zero.
+The HOL Light vocabulary mapping used by the assembly contracts is recorded
+in the trust base. -/
+def rfcx25519 (k u : Nat) : Nat :=
+  curve25519.encodeU (curve25519.montgomery.ladder 255 (curve25519.clamp k)
+    ((u % 2 ^ 255 : Nat) : ZMod curve25519.p))
 
 /-! ## The NIST curves' group law
 

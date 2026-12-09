@@ -52,6 +52,7 @@ Every `UPSTREAM.md` entry, in its order.
 | aws-lc-sys targets the SDK's iOS version | not rerun | needs an iOS toolchain | 3 |
 | curve25519-dalek cannot compile without SSE | existing report | dalek-cryptography/curve25519-dalek#601, open since 2023-11-15 | - |
 | nixpkgs' Lean cannot read Mathlib's cache | reproduced | 2026-12-02, x86_64 Linux and aarch64 macOS: nixpkgs' `leantar` 0.1.19 rejects the same Mathlib v4.35.0 archive with `bad .ltar file` that Lean's bundled 0.1.20 unpacks. The old decoder lacks the new module output descriptors. | 2 |
+| release-plz does not report the uploaded crate digest | feature request, not posted | as the entry says | - |
 | acvptool sends ML-DSA's externalMu for the external interface | draft ready | v5.15.0 (still latest) and `main` d313cb9c: `ml_dsa.go` lines 156 and 222 unchanged, `modulewrapper.cc`'s comment unchanged; open #3451 regenerates the test files without touching `ml_dsa.go`; no existing report; not rerun end to end | 1 |
 | Dependabot's Cargo lockfile updates skip its cooldown | existing report (half) | dependabot/dependabot-core#16428 (open) covers declared `[workspace.dependencies]` crates only; #16936 (open) reworks Cargo lockfile resolution and may change it | 2 |
 | Some GitHub arm64 runners lack AArch32 | not rerun | no report in actions/runner-images or partner-runner-images; needs drawing such a runner | 3 |

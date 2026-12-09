@@ -1,0 +1,26 @@
+let sha512_block_data_order_array_spec = do {
+  // Precondition: The function uses the AVX+shrd code path
+  global_alloc_init cap_sym {{ machine_cap }};
+
+  // Precondition: `state_ptr` points to an array of 8 64 bit integers
+  (state, state_ptr) <- ptr_to_fresh "state" (llvm_array 8 i64);
+
+  // Precondition: `data_ptr` points to const memory that contains `num`
+  // message blocks
+  num <- crucible_fresh_var "num" i64;
+  let len = {{ num * `SHA512_CBLOCK }};
+  (data, data_ptr) <- ptr_to_fresh_array_readonly "data" len;
+
+  crucible_precond {{ len != 0 }};
+
+  // Call function with `state_ptr`, `data_ptr`, and `num`
+  crucible_execute_func [state_ptr, data_ptr, (crucible_term num)];
+
+  // Postcondition: The function has not changed the variable that decides the AVX+shrd code path
+  global_points_to cap_sym {{ machine_cap }};
+
+  // Postcondition: The data pointed to by `state_ptr` is equivalent to the
+  // return value of the processBlock_Common Cryptol spec function applied to `state`
+  // and `data`.
+  crucible_points_to state_ptr (crucible_term {{ processBlocks state data 0 num }});
+};

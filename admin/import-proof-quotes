@@ -1,0 +1,144 @@
+#!/usr/bin/env python3
+"""Import the pinned excerpts that the Vale, SAW, and NSym axioms quote.
+
+Usage: admin/import-proof-quotes [--check] [--output-dir <directory>] <hacl-star|aws-lc-verification> [<upstream clone>]
+
+The clone is required to import or to compare against the original Git
+objects. Without a clone, --check verifies the recorded revision and SHA-256
+of each excerpt and license offline. CI also checks against the owning Git
+repositories. A range includes its first and last lines without rewriting
+whitespace. An omitted range copies the entire file.
+"""
+
+import argparse
+import hashlib
+from pathlib import Path
+import re
+import subprocess
+import sys
+
+ROOT = Path(__file__).resolve().parent.parent
+DEST = ROOT / "proofs/upstream-statements"
+REV = "797302470c1703cbb1a3a6fa98daffef0bfd3d80"
+
+VALE = "vale/code/crypto/aes/x64"
+ENCRYPT = f"{VALE}/Vale.AES.X64.GCMencryptOpt.vaf"
+DECRYPT = f"{VALE}/Vale.AES.X64.GCMdecryptOpt.vaf"
+SAW = "SAW/proof/SHA512"
+NSYM = "NSym/proof/proofs/SHA512"
+UNBOUNDED = f"{NSYM}/sha512_block_data_order_unbounded.ml"
+
+# Each name on disk, its upstream path, and the inclusive lines to copy.
+EXCERPTS = {
+    "hacl-star": [
+        ("LICENSE", "vale/LICENSE"),
+        ("Compute_iv_stdcall.vaf", ENCRYPT, 1850, 1955),
+        ("Gcm_blocks_stdcall.vaf", ENCRYPT, 1562, 1786),
+        ("Gcm_blocks_decrypt_stdcall.vaf", DECRYPT, 764, 987),
+        ("Main.ml", f"{VALE}/Main.ml", 9, 13),
+    ],
+    "aws-lc-verification": [
+        ("LICENSE", "LICENSE"),
+        ("NOTICE", "NOTICE"),
+        ("SHA512-common-specs.saw", f"{SAW}/SHA512-common-specs.saw", 101, 126),
+        ("SHA512-common-routine.saw", f"{SAW}/SHA512-common.saw", 35, 39),
+        ("SHA512-common-verify.saw", f"{SAW}/SHA512-common.saw", 61, 74),
+        ("asm-helpers.saw", "SAW/proof/common/asm_helpers.saw", 26, 31),
+        ("SHA512-common-include.saw", f"{SAW}/SHA512-common.saw", 14, 14),
+        ("SHA512-include.saw", f"{SAW}/SHA512.saw", 6, 6),
+        ("verify-SHA512-x86.saw", f"{SAW}/verify-SHA512-x86.saw", 8, 10),
+        ("x86_64-sandybridge+.saw", f"{SAW}/x86_64-sandybridge+.saw", 10, 15),
+        ("asm-switch.saw", "SAW/proof/common/asm_helpers.saw", 8, 13),
+        ("do-prove.saw", "SAW/proof/common/helpers.saw", 73, 73),
+        ("sha512-initial-state.ml", UNBOUNDED, 26, 33),
+        ("sha512-precondition.ml", UNBOUNDED, 52, 56),
+        ("sha512-postcondition.ml", UNBOUNDED, 191, 212),
+        ("sha512-memory.ml", f"{NSYM}/sha512_block_data_order_init.ml", 75, 89),
+        ("sha512-program-init.ml", f"{NSYM}/sha512_block_data_order_init.ml", 66, 68),
+        ("sha512-program.ml", f"{NSYM}/sha512_program.ml", 52, 55),
+    ],
+}
+
+
+def git(clone, *args):
+    return subprocess.check_output(["git", "-C", clone, *args])
+
+
+def revision(name):
+    if name == "aws-lc-verification":
+        return REV
+    return re.search(r'^REV = "([a-f0-9]{40})"$', (ROOT / "admin/import-hacl").read_text(), re.M)[1]
+
+
+def digest(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def manifest(pin, files):
+    return (pin + "\n" + "".join(f"{digest(data)}  {file}\n" for file, data in sorted(files.items()))).encode()
+
+
+def from_upstream(name, pin, clone):
+    if git(clone, "rev-parse", f"{pin}^{{commit}}").decode().strip() != pin:
+        raise ValueError(f"{clone} does not hold the pinned commit {pin}")
+    if name == "aws-lc-verification":
+        gitlink = git(clone, "ls-tree", pin, "src").split()[:3]
+        aws_lc = subprocess.check_output([ROOT / "admin/prove-bytes", "aws-lc-revision"]).strip()
+        if gitlink != [b"160000", b"commit", aws_lc]:
+            raise ValueError(f"{pin}'s src submodule is not the revision admin/prove-bytes checks")
+        # admin/proof-quotes reads one binding of each flag that makes SAW
+        # prove the x86 routine rather than assume it; a rebinding elsewhere
+        # in the scripts could override it.
+        for flag in ("do_prove", "asm_switch"):
+            found = git(clone, "grep", "-c", "-E", rf"^\s*let {flag}\b", pin, "--", "SAW").decode().splitlines()
+            if sum(int(row.rsplit(":", 1)[1]) for row in found) != 1:
+                raise ValueError(f"{pin}'s SAW scripts do not bind {flag} exactly once")
+    files = {}
+    for file, path, *lines in EXCERPTS[name]:
+        data = git(clone, "show", f"{pin}:{path}")
+        if lines:
+            first, last = lines
+            source = data.splitlines(keepends=True)
+            if len(source) < last:
+                raise ValueError(f"{pin}:{path} has no line {last}")
+            # A Vale excerpt is a procedure's whole signature: the next line
+            # opens its body, so a shifted range cannot drop a clause.
+            if file.endswith(".vaf") and source[last:last + 1] != [b"{\n"]:
+                raise ValueError(f"{pin}:{path}:{last + 1} does not open the procedure's body")
+            data = b"".join(source[first - 1:last])
+        files[file] = data
+    return files
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--check", action="store_true")
+    parser.add_argument("--output-dir", type=Path, default=DEST)
+    parser.add_argument("name", choices=EXCERPTS)
+    parser.add_argument("clone", nargs="?")
+    args = parser.parse_args()
+    if not args.check and not args.clone:
+        parser.error("importing requires an upstream clone")
+    pin = revision(args.name)
+    dest = args.output_dir / args.name
+    pins = dest / "SHA256SUMS"
+    if args.clone:
+        files = from_upstream(args.name, pin, args.clone)
+        if not args.check:
+            dest.mkdir(parents=True, exist_ok=True)
+            for file, data in {**files, pins.name: manifest(pin, files)}.items():
+                (dest / file).write_bytes(data)
+        else:
+            for file, data in files.items():
+                if (dest / file).read_bytes() != data:
+                    raise ValueError(f"{dest / file} differs from the upstream excerpt at {pin}")
+    files = {excerpt[0]: (dest / excerpt[0]).read_bytes() for excerpt in EXCERPTS[args.name]}
+    if pins.read_bytes() != manifest(pin, files):
+        raise ValueError(f"{dest} differs from SHA256SUMS at {pin}; reimport the pinned excerpts")
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (OSError, ValueError, subprocess.CalledProcessError) as error:
+        sys.exit(f"admin/import-proof-quotes: {error}")

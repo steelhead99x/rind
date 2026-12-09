@@ -45,7 +45,12 @@ on:
       - Cargo.lock
       - .cargo/config.toml
       - proofs/**
+      - admin/ledger
       - admin/prove
+      - admin/proof-quotes
+      - admin/proof-quotes-test
+      - admin/import-proof-quotes
+      - admin/import-hacl
       - admin/lean-modules
       - admin/kernel-replay.lean
       - admin/prove-bytes
@@ -366,6 +371,11 @@ jobs:
       # Three Lake workers saved 1.7 GiB at the peak of the module build.
       # Kernel replay fits admin/prove's four-worker default.
       RIND_PROVE_BUILD_THREADS: "3"
+      # Two translations at once, not admin/prove's three on 16 GB: four
+      # Charon and Aeneas runs peaked at 7.8 GB together on a 24-thread host,
+      # so two stay well under the runner's memory with Charon's builds beside
+      # them. Lake starts only after every translation finishes.
+      RIND_PROVE_TRANSLATIONS: "2"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -375,6 +385,9 @@ jobs:
 
       - name: Test the dalek proof checks
         run: nix develop .#prove --command python3 admin/dalek-test
+
+      - name: Test the upstream quote checks
+        run: nix develop .#prove --command python3 admin/proof-quotes-test
 
       - name: Key
         id: key

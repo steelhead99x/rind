@@ -1,0 +1,123 @@
+#!/usr/bin/env python3
+"""Check which standard-library models are tested and which targets import them."""
+
+from collections import Counter
+import json
+from pathlib import Path
+import re
+import subprocess
+import sys
+
+ROOT = Path(__file__).resolve().parents[2]
+PROOFS = ROOT / "proofs"
+ENDIAN = "Rind.CoreLittleEndian"
+ENDIAN_MODELS = {"core.num.U64.to_ne_bytes", "core.num.U64.from_ne_bytes", "core.num.U64.to_be"}
+# The formatter is opaque in Aeneas, so this model only returns the same
+# unobservable token with success. The remaining items only alias types.
+NON_EXECUTABLE = {
+    "core.fmt.Formatter.debug_c_like_enum_write_str",
+    "core.mem.manually_drop.ManuallyDrop",
+    "core.num.niche_types.NonZeroU32Inner",
+    "core.num.nonzero.NonZero",
+}
+
+IDENT = r"(?:[\w']+|«[^»]+»)(?:\.(?:[\w']+|«[^»]+»))*"
+DECL = re.compile(rf"(?<![\w.])(?:def|abbrev)\s+({IDENT})")
+# Charon also names implementations of core traits after the receiver, such
+# as U8.Insts, Shared0Slice.Insts, or Mut1A.Insts. A rind type's receiver keeps
+# its crate path, such as high.<...>.Insts, so any unqualified receiver of a
+# core trait implementation is a standard-library model.
+CORE_IMPL = re.compile(r"^(?:[\w']+|«[^»]+»)\.Insts\.Core")
+# Suppress strings and both kinds of comments, including nested doc comments,
+# before scanning declarations. A quoted Lean identifier remains a token.
+LEX = re.compile(r'«[^»]+»|--[^\n]*|/-|"(?:[^"\\]|\\.)*"')
+BLOCK = re.compile(r"/-|-/")
+
+
+def lean_code(path):
+    source = path.read_text(encoding="utf-8")
+    code = []
+    cursor = 0
+    while match := LEX.search(source, cursor):
+        code.append(source[cursor:match.start()])
+        cursor = match.end()
+        if match.group().startswith("«"):
+            code.append(match.group())
+            continue
+        if match.group() == "/-":
+            depth = 1
+            while depth:
+                marker = BLOCK.search(source, cursor)
+                if marker is None:
+                    raise SystemExit(f"{path}: unterminated Lean comment")
+                cursor = marker.end()
+                depth += 1 if marker.group() == "/-" else -1
+        code.append(" ")
+    return "".join(code) + source[cursor:]
+
+
+def core_definitions():
+    shared = set(DECL.findall(lean_code(PROOFS / "Rind/Core.lean")))
+    endian = set(DECL.findall(lean_code(PROOFS / "Rind/CoreLittleEndian.lean")))
+    if ENDIAN_MODELS - endian or ENDIAN_MODELS & shared:
+        raise SystemExit(f"native-endian definitions must live in {ENDIAN}: {sorted(ENDIAN_MODELS)}")
+    return shared | endian
+
+
+def coverage():
+    definitions = core_definitions()
+    stale = NON_EXECUTABLE - definitions
+    if stale:
+        raise SystemExit(f"stale non-executable core model exemption: {sorted(stale)}")
+    # Only tracked files are hand-written. admin/prove also makes target
+    # copies from these files which can be stale in an existing checkout.
+    paths = subprocess.check_output(
+        ["git", "ls-files", "-z", "--", "proofs/Rind/**/FunsExternal.lean"], cwd=ROOT
+    ).decode().split("\0")
+    for path in filter(None, paths):
+        code = lean_code(ROOT / path)
+        local = [
+            name for name in (n.removeprefix("_root_.") for n in DECL.findall(code))
+            if (name.startswith(("core.", "alloc.")) or CORE_IMPL.match(name))
+            and not name.startswith("core.core_arch.")
+        ]
+        if local or re.search(rf"\bnamespace\s+({IDENT}\.)?(core|alloc)(?:\.|\s|$)", code):
+            raise SystemExit(f"{path}: place the standard-library models in Rind.Core: {local}")
+    registered = Counter(sys.stdin.read().splitlines())
+    missing = (definitions - NON_EXECUTABLE) - registered.keys()
+    extra = registered.keys() - (definitions - NON_EXECUTABLE)
+    duplicate = sorted(name for name, count in registered.items() if count != 1)
+    if missing or extra or duplicate:
+        raise SystemExit(
+            f"core model coverage mismatch\n"
+            f"  missing: {sorted(missing)}\n  extra: {sorted(extra)}\n  duplicate: {duplicate}"
+        )
+    print(f"proof-core-models: {len(registered)} registered differential models")
+
+
+def query(*args):
+    try:
+        return subprocess.check_output(["lake", "query", *args], cwd=PROOFS, text=True)
+    except subprocess.CalledProcessError as err:
+        raise SystemExit(f"proof-core-models: Lake import query failed ({err.returncode})") from None
+
+
+def endianness():
+    core_definitions()
+    modules = query("--text", "Rind:modules").splitlines()
+    for target in ("Portable", "Mcu"):
+        names = [m for m in modules if m.startswith(f"Rind.{target}.")]
+        if not names:
+            raise SystemExit(f"proof-core-models: no {target} modules to check")
+        imports = query("--json", *(f"+{m}:transImports" for m in names)).splitlines()
+        if len(imports) != len(names):
+            raise SystemExit(f"proof-core-models: incomplete {target} import graph")
+        for module, closure in zip(names, imports, strict=True):
+            if ENDIAN in json.loads(closure):
+                raise SystemExit(f"{module} transitively imports {ENDIAN}")
+        print(f"proof-core-models: checked imports of {len(names)} {target} modules")
+
+
+if len(sys.argv) != 2 or sys.argv[1] not in ("coverage", "endianness"):
+    raise SystemExit("usage: admin/spec-tests/check-core-models coverage|endianness")
+{"coverage": coverage, "endianness": endianness}[sys.argv[1]]()

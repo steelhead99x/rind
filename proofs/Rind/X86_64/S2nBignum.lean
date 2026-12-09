@@ -979,22 +979,18 @@ proofs on VG's routines are in `Rind.X86_64.Ed25519Ifma`, and on rind's
 AVX-IFMA re-encoding of its verification in `Rind.X86_64.Ed25519AvxIfma`. -/
 def NoCurveIfma : Prop := low.x86_64.curve25519_ifma.Curve25519Ifma.check = ok none
 
-open Classical in
-/-- RFC 7748's X25519, as the variable-point ladder's dispatch computes it
-where `CurveIfmaLadder o`: VG's spec, `vgX25519`, on the CPUs that run VG's
-routine or rind's AVX-IFMA re-encoding of it, and HOL Light's `rfcx25519` on
-the rest. -/
-noncomputable def cpuX25519 (o : Option low.x86_64.curve25519_ifma.Curve25519Ifma) : Nat → Nat → Nat :=
-  if o.isSome ∨ ∃ a, AvxIfma (some a) then vgX25519 else rfcx25519
+/-- RFC 7748's X25519, common to every proven path of the variable-point
+ladder's dispatch: s2n-bignum's, VG's, and rind's AVX-IFMA re-encoding of
+VG's. -/
+def cpuX25519 (_ : Option low.x86_64.curve25519_ifma.Curve25519Ifma) : Nat → Nat → Nat :=
+  rfcx25519
 
 /-- X25519 of a scalar and the base point, 9, as the dispatch computes it
-where `CurveIfma o`: VG's spec on the CPUs that run VG's routines, and HOL
-Light's on the rest, those with AVX-IFMA alone included, whose base-point
-routine is s2n-bignum's. armv7, whose proofs are this target's renamed, also
-runs its public key on other code than its shared secret. -/
-def cpuX25519Base : Option low.x86_64.curve25519_ifma.Curve25519Ifma → Nat → Nat
-  | none, k => rfcx25519 k 9
-  | some _, k => vgX25519 k 9
+where `CurveIfma o`: `rfcx25519` at 9 on every path. armv7, whose proofs
+are this target's renamed, runs its public key on other code than its shared
+secret, so the shared proofs name this apart. -/
+def cpuX25519Base (_ : Option low.x86_64.curve25519_ifma.Curve25519Ifma) (k : Nat) : Nat :=
+  rfcx25519 k 9
 
 /-- The 32 bytes of four words' number, read back, are the number. -/
 theorem decodeLE_encodeLE_words (w : Std.Array U64 4#usize) :
@@ -1028,27 +1024,15 @@ theorem curve25519_x25519_mux_spec {o : Option low.x86_64.curve25519_ifma.Curve2
   rcases o with _ | ifma
   · obtain ⟨a, ha⟩ := ha rfl
     rw [ha, ht]
+    simp only [cpuX25519]
     rcases a with _ | avx
-    · have hl : cpuX25519 none = rfcx25519 := by
-        unfold cpuX25519
-        rw [if_neg]
-        rintro (h | ⟨a, h⟩)
-        · cases h
-        · cases Result.ok_injective (h.symm.trans ha)
-      rw [hl]
-      cases t <;> step*
-    · have hl : cpuX25519 none = vgX25519 := by
-        unfold cpuX25519
-        exact if_pos (Or.inr ⟨avx, ha⟩)
-      step as ⟨r, hr⟩
-      rw [hl, ← decodeLE_encodeLE_words r, hr]
-      rfl
-  · have hl : cpuX25519 (some ifma) = vgX25519 := by
-      unfold cpuX25519
-      exact if_pos (Or.inl rfl)
-    step as ⟨r, hr⟩
-    rw [hl, ← decodeLE_encodeLE_words r, hr]
-    rfl
+    · cases t <;> step*
+    · step as ⟨r, hr⟩
+      rw [← decodeLE_encodeLE_words r, hr]
+      exact vgX25519_eq_rfcx25519 _ _
+  · step as ⟨r, hr⟩
+    rw [← decodeLE_encodeLE_words r, hr]
+    exact vgX25519_eq_rfcx25519 _ _
 
 @[step]
 theorem curve25519_x25519base_mux_spec {o : Option low.x86_64.curve25519_ifma.Curve25519Ifma} (h : Runs) (hi : CurveIfma o) (res scalar : Std.Array U64 4#usize) :
@@ -1062,7 +1046,7 @@ theorem curve25519_x25519base_mux_spec {o : Option low.x86_64.curve25519_ifma.Cu
     cases t <;> step*
   · step as ⟨r, hr⟩
     rw [← decodeLE_encodeLE_words r, hr, ← encodeLE_nine]
-    rfl
+    exact vgX25519_eq_rfcx25519 _ _
 
 @[step]
 theorem edwards25519_decode_mux_spec (h : Runs) (z : Std.Array U64 8#usize)

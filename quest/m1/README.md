@@ -19,8 +19,8 @@ stays secure if 256-bit elliptic curves fall, as
 (moved from `m4/pq` once its ML-KEM-1024 and ML-DSA-87 proof prerequisites
 landed; maintainer, 2026-12-06, `/quest-import`). `cfrg-hybrids` has moved here
 too. Quests a claim holds cannot move, and an m1 quest cannot require an m4 one,
-so `m4/verified/`'s `xwing-tiers` stays in m4 until its two remaining claimed
-blockers (`xwing-aarch64`, `mlkem-portable`) merge
+so `m4/verified/`'s `xwing-tiers` stays in m4 until its last claimed blocker
+(`xwing-aarch64`) merges
 ([move-pq-hybrids-to-m1](/quest/m1/move-pq-hybrids-to-m1.md)).
 m1 also holds the proofs that give TLS 1.3's post-quantum operations, ML-KEM
 and one-shot ML-DSA, the strict ✓, ranked behind only m0's urgent fixes

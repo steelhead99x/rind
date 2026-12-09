@@ -61,6 +61,7 @@ pub const SECTIONS: &[Section] = &[
         mlkem::<rind::kem::MlKem512>(run, "512", 1, 2)
     }),
     ("xwing", "mlkem.c", xwing),
+    ("core", "rest", crate::core_models::run),
     ("mldsa87.0", "mldsa.a", |run| {
         mldsa::<rind::ml_dsa::MlDsa87>(run, "87", 0, 4)
     }),
@@ -1885,7 +1886,115 @@ fn ecdsa(run: &mut Run) {
 
 // ## Curve25519
 
+fn x25519_acvp(run: &mut Run, base: &str) {
+    for (file, private, public) in [
+        ("XECDH-keyGen-RFC7748", "privateKey", "publicKey"),
+        ("XECDH-SSC-RFC7748", "privateIut", "publicIut"),
+    ] {
+        run.source(&format!("acvp/{file}"));
+        let path = run.path(&format!("../acvp/{file}.json"));
+        let text = std::fs::read_to_string(&path)
+            .unwrap_or_else(|e| panic!("spec-tests: {}: {e}", path.display()));
+        let json: Value = serde_json::from_str(&text).unwrap();
+        for group in json["testGroups"].as_array().unwrap() {
+            assert_eq!(js(group, "curve"), "Curve25519");
+            for t in group["tests"].as_array().unwrap() {
+                let label = label(file, t);
+                let k = jh(t, private);
+                run.check(Vector, &label, &["x25519", &k, base], &jh(t, public));
+                if file == "XECDH-SSC-RFC7748" {
+                    assert_eq!(t["testPassed"].as_bool(), Some(true));
+                    run.check(
+                        Vector,
+                        &label,
+                        &["x25519", &k, &jh(t, "publicServer")],
+                        &jh(t, "z"),
+                    );
+                }
+            }
+        }
+    }
+}
+
+fn x25519_edges(run: &mut Run, base: &[u8; 32]) {
+    run.source("X25519 encoding edges");
+    let key = |k: &[u8; 32]| {
+        rind::agreement::PrivateKey::from_scalar(&rind::agreement::X25519, k).unwrap()
+    };
+    // These scalar pairs differ in all five bits changed by clamping.
+    for raw in [[0; 32], [0xff; 32]] {
+        let mut clamped = raw;
+        clamped[0] &= 248;
+        clamped[31] = (clamped[31] & 127) | 64;
+        let mut flipped = clamped;
+        flipped[0] ^= 7;
+        flipped[31] ^= 192;
+        let want = hex(key(&raw).public_key().as_ref());
+        for k in [clamped, flipped] {
+            run.check(
+                Rind,
+                "scalar clamp",
+                &["x25519", &hex(&k), &hex(base)],
+                &want,
+            );
+        }
+    }
+
+    // Check all 19 non-canonical representatives in the masked domain,
+    // with bit 255 both clear and set. Residues 0 and 1 have small order.
+    let k = [0xff; 32];
+    let key = key(&k);
+    // rind runs on the same non-canonical bytes the spec does, and both must
+    // also give rind's answer for the canonical residue.
+    let agree = |u: &[u8; 32]| match key.agree(u) {
+        Ok(shared) => hex(shared.as_ref()),
+        Err(_) => hex(&[0; 32]),
+    };
+    for residue in 0..19 {
+        let mut canonical = [0; 32];
+        canonical[0] = residue;
+        let reduced = agree(&canonical);
+        for high_bit in [0, 128] {
+            let mut u = [0xff; 32];
+            u[0] = 0xed + residue;
+            u[31] = 0x7f | high_bit;
+            let label = format!("u = p + {residue}, high bit {}", high_bit != 0);
+            let request = ["x25519", &hex(&k), &hex(&u)];
+            run.check(Rind, &label, &request, &agree(&u));
+            run.check(Rind, &format!("{label}, canonical"), &request, &reduced);
+            if residue <= 1 {
+                run.check(Vector, &label, &request, &hex(&[0; 32]));
+            }
+        }
+    }
+}
+
 fn x25519(run: &mut Run) {
+    let mut base = [0; 32];
+    base[0] = 9;
+    let base_hex = hex(&base);
+    run.source("RFC 7748 §5.2");
+    for (k, u, want) in [
+        (
+            "a546e36bf0527c9d3b16154b82465edd62144c0ac1fc5a18506a2244ba449ac4",
+            "e6db6867583030db3594c1a424b15f7c726624ec26b3353b10a903a6d0ab1c4c",
+            "c3da55379de9c6908e94ea4df28d084f32eccf03491c71f754b4075577a28552",
+        ),
+        (
+            "4b66e9d4d1b4673c5ad22691957d6af5c11b6421e0ea01d42ca4169e7918ba0d",
+            "e5210f12786811d3f4b7959d0538ae2c31dbe7106fc03c3efc4cd549c715a493",
+            "95cbde9476e8907d7aade45cb4b873f88b595a68799fa152e6f8f7647aac7957",
+        ),
+        (
+            &base_hex,
+            &base_hex,
+            "422c8e7a6227d7bca1350b3e2bb7279f7897b87bb6854b783c60e80311ae3079",
+        ),
+    ] {
+        run.check(Vector, "RFC 7748 §5.2", &["x25519", k, u], want);
+    }
+    x25519_acvp(run, &base_hex);
+    x25519_edges(run, &base);
     let file = "x25519_test";
     for (_, t) in wycheproof(run, file) {
         if unhex(js(&t, "public")).len() != 32 || unhex(js(&t, "private")).len() != 32 {
@@ -1898,7 +2007,6 @@ fn x25519(run: &mut Run) {
             &jh(&t, "shared"),
         );
     }
-    let base = hex(&[[9u8].as_slice(), &[0; 31]].concat());
     for _ in 0..run.random {
         let k = run.rng.bytes(32);
         let u = run.rng.bytes(32);
@@ -1906,7 +2014,7 @@ fn x25519(run: &mut Run) {
         run.check(
             Rind,
             "random",
-            &["x25519", &hex(&k), &base],
+            &["x25519", &hex(&k), &base_hex],
             &hex(key.public_key().as_ref()),
         );
         // rind refuses exactly a peer of small order, whose shared secret

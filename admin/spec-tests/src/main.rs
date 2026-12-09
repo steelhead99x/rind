@@ -1,11 +1,13 @@
 //! Tests the Lean specs `proofs/README.md`'s trust base trusts as
 //! transliterations of their standards: runs each, as the compiled
 //! `spec-server` answers, on its algorithm's published vectors from
-//! `thirdparty/vectors/` and, for ML-DSA and SLH-DSA, `thirdparty/acvp/`, and
+//! `thirdparty/vectors/` and, for ML-DSA, SLH-DSA, and X25519, `thirdparty/acvp/`, and
 //! on random inputs from a fixed seed compared with rind's output, and fails
 //! on any disagreement. `admin/prove spec-tests` runs it.
 //!
 //! Usage: `spec-tests <spec-server> <vectors dir> <seed> <random cases per test> [full]`
+//! Use `admin/prove spec-tests` to build the niche Rust oracle for the core
+//! section, or set `SPEC_TESTS_NICHE_CLONE` to the compiled oracle for standalone runs.
 //!
 //! `SPEC_TESTS_GROUP=<group>` runs only the sections of one of `GROUPS`, which
 //! `prove.yml` runs as the rows of its `spec-tests` job, each on its own
@@ -28,6 +30,7 @@
 //! the filters in `cases` admit runs.
 
 mod cases;
+mod core_models;
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -40,7 +43,7 @@ use std::time::Instant;
 /// The most cases a vector file runs without `full`.
 pub const SAMPLE: usize = 400;
 
-/// Every request the server answers, so a test that stops running fails.
+/// Every cryptography request, alongside the core model registry.
 const SPECS: &[&str] = &[
     "sha1",
     "sha256",
@@ -124,6 +127,10 @@ pub const GROUPS: &[&str] = &[
     "rest",
 ];
 
+fn specs() -> impl Iterator<Item = &'static str> {
+    SPECS.iter().copied().chain(core_models::names())
+}
+
 fn family(group: &str) -> &str {
     group.split_once('.').map_or(group, |(family, _)| family)
 }
@@ -185,6 +192,13 @@ const NO_RANDOM: &[&str] = &[
 fn answer_word(w: &str) -> bool {
     matches!(w, "-" | "none" | "offcurve" | "badkey" | "infinity")
         || (!w.is_empty() && w.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')))
+}
+
+fn valid_reply(request: &str, line: &str) -> bool {
+    if line == "panic" {
+        return core_models::names().any(|model| model == request);
+    }
+    line.split(' ').all(answer_word)
 }
 
 /// The spec server, a child process answering a line per request.
@@ -249,7 +263,7 @@ impl Server {
             panic!("spec-tests: {} answered {line:?} unterminated", words[0]);
         };
         let line = line.to_owned();
-        if line.is_empty() || !line.split(' ').all(answer_word) {
+        if !valid_reply(words[0], &line) {
             panic!("spec-tests: {} answered {line:?}", words[0]);
         }
         line
@@ -259,10 +273,10 @@ impl Server {
 /// Where a case comes from.
 #[derive(Clone, Copy)]
 pub enum From {
-    /// A published vector, with its expected answer or, where it carries
-    /// none, rind's.
+    /// A fixed case, with its published answer or the Rust oracle's answer.
     Vector,
-    /// A random input, with rind's answer.
+    /// A random input, with rind's answer, or the Rust oracle's for the core
+    /// models.
     Rind,
 }
 
@@ -443,9 +457,18 @@ struct Report {
 fn main() -> ExitCode {
     // The paths stay OS strings, which need not be UTF-8.
     let args: Vec<std::ffi::OsString> = std::env::args_os().collect();
+    if args.len() == 2 && args[1] == "--list-core-models" {
+        for name in core_models::names() {
+            println!("{name}");
+        }
+        return ExitCode::SUCCESS;
+    }
     if !(5..=6).contains(&args.len()) || (args.len() == 6 && args[5] != "full") {
         eprintln!(
             "usage: spec-tests <spec-server> <vectors dir> <seed> <random cases per test> [full]"
+        );
+        eprintln!(
+            "the core section requires SPEC_TESTS_NICHE_CLONE; admin/prove spec-tests sets it"
         );
         return ExitCode::from(2);
     }
@@ -505,6 +528,11 @@ fn main() -> ExitCode {
     if sections.is_empty() {
         eprintln!("spec-tests: no sections to run");
         return ExitCode::from(2);
+    }
+
+    let core_selected = sections.iter().any(|(name, ..)| *name == "core");
+    if core_selected {
+        core_models::install_panic_hook();
     }
 
     // The slowest sections first, so the longest one starts at once.
@@ -573,7 +601,7 @@ fn main() -> ExitCode {
                         // runs on vectors, so another section's of the same
                         // spec, such as another ML-KEM set's, cannot stand in.
                         for (spec, [v, r]) in &run.counts {
-                            if SPECS.contains(&spec.as_str()) && family_of(spec) != family(section_group) {
+                            if family_of(spec) != family(section_group) {
                                 failures.push(format!(
                                     "{name}: {spec} belongs to the {} family, not {section_group}'s",
                                     family_of(spec)
@@ -637,22 +665,26 @@ fn main() -> ExitCode {
 
     println!(
         "{:<28} {:>8} {:>8} {:>8}",
-        "spec", "vectors", "rind", "seconds"
+        "spec", "vectors", "random", "seconds"
     );
-    for spec in SPECS.iter().filter(|s| group.is_none_or(|g| covers(g, s))) {
-        let [v, r] = counts.get(*spec).copied().unwrap_or_default();
-        let t = times.get(*spec).copied().unwrap_or_default();
-        println!("{spec:<28} {v:>8} {r:>8} {t:>8.1}");
-        // Every spec runs on published vectors, and on random inputs unless
+    for spec in specs().filter(|s| group.is_none_or(|g| covers(g, s))) {
+        let [v, r] = counts.get(spec).copied().unwrap_or_default();
+        let t = times.get(spec).copied().unwrap_or_default();
+        if only.is_none() || v + r > 0 {
+            println!("{spec:<28} {v:>8} {r:>8} {t:>8.1}");
+        }
+        // Each model runs on fixed inputs and on random inputs unless
         // `NO_RANDOM` lists it.
-        if only.is_none() && (v == 0 || (r == 0 && random > 0 && !NO_RANDOM.contains(spec))) {
+        if (only.is_none() || (core_selected && core_models::names().any(|name| name == spec)))
+            && (v == 0 || (r == 0 && random > 0 && !NO_RANDOM.contains(&spec)))
+        {
             eprintln!("spec-tests: {spec} ran on too few cases");
             ok = false;
         }
     }
     for spec in counts.keys() {
-        if !SPECS.contains(&spec.as_str()) {
-            eprintln!("spec-tests: {spec} is not in SPECS");
+        if !specs().any(|name| name == spec) {
+            eprintln!("spec-tests: {spec} is not a registered spec");
             ok = false;
         }
     }
@@ -672,6 +704,15 @@ fn main() -> ExitCode {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn panic_replies_require_a_registered_core_model() {
+        let model = "core.num.Usize.div_ceil";
+        assert!(super::valid_reply(model, "panic"));
+        assert!(!super::valid_reply(model, "panic 0"));
+        assert!(!super::valid_reply("core.unregistered", "panic"));
+        assert!(!super::valid_reply("hmac", "panic"));
+    }
+
     /// `prove.yml` runs each group, and no other: a group left out of its
     /// matrix would never run.
     #[test]

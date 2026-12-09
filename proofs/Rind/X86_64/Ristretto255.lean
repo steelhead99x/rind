@@ -161,6 +161,25 @@ theorem ristretto255_to_bytes (h : Runs) (held : low.entry.Entry.assert_held = o
   intro b hb
   exact hb.trans ((value _).trans ha)
 
+open Classical curve25519 Fe25519 in
+/-- The identity test at any nonzero projective scale is RFC 9496's equality
+with the identity: `X` or `Y` is zero exactly when `P` is 4-torsion. -/
+theorem ristretto255_is_identity (held : low.entry.Entry.assert_held = ok ())
+    (P : curve25519.edwards.Point) (z : ZMod p) (hz : z ≠ 0) :
+    mid.ristretto255.Element.is_identity (pack (Fe25519.repr (z * P.x)) (Fe25519.repr (z * P.y))
+      (Fe25519.repr z) (Fe25519.repr (z * (P.x * P.y)))) =
+      ok (if edwards.Rel P 0 then 1#u64 else 0#u64) := by
+  let coords := Array.make 4#usize [Fe25519.repr (z * P.x), Fe25519.repr (z * P.y),
+    Fe25519.repr z, Fe25519.repr (z * (P.x * P.y))]
+  have ix : Array.index_usize coords 0#usize = ok (Fe25519.repr (z * P.x)) := by rfl
+  have iy : Array.index_usize coords 1#usize = ok (Fe25519.repr (z * P.y)) := by rfl
+  dsimp only [coords] at ix iy
+  have rel : edwards.Rel P 0 ↔ P.x = 0 ∨ P.y = 0 := by
+    rw [TwistedEdwardsModel.rel_iff_sub_mem, sub_zero, TwistedEdwardsModel.mem_torsionBy_four_iff]
+  simp only [mid.ristretto255.Element.is_identity, held, coordinates, ix, iy, bind_ok, zero_eq, Fe25519.eq,
+    mul_eq_zero, hz, false_or, rel]
+  by_cases hx : P.x = 0 <;> by_cases hy : P.y = 0 <;> simp [hx, hy] <;> rfl
+
 /-- Clearing the last byte's high bit reduces the 256-bit integer modulo 2²⁵⁵. -/
 private theorem masked_leNat (bytes : Std.Array U8 32#usize) (last : U8)
     (hlast : last = bytes.val[31]'(by simp)) :

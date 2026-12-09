@@ -1,7 +1,8 @@
 module
 public import Rind.X86_64.Funs
+public import Rind.X86_64.MlKem.Types
 @[expose] public section
-open Aeneas Aeneas.Std Result
+open Aeneas Aeneas.Std Result rind.x86_64.mlkem
 
 /-!
 # X-Wing's composition, modelled by hand

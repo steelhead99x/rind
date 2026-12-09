@@ -2,21 +2,20 @@
 
 ## Goal
 
-`quest/m4/verified/xwing-tiers.md` moves to `quest/m1/xwing-tiers.md` once its three claimed `m4` proof blockers merge and delete themselves, and `quest/m1/README.md` drops its temporary list of `m4`-held post-quantum quests.
+`quest/m4/verified/xwing-tiers.md` moves to `quest/m1/xwing-tiers.md` once its remaining claimed `m4` proof blockers merge and delete themselves, and `quest/m1/README.md` drops its temporary list of `m4`-held post-quantum quests.
 
 Non-goals: modifying any of the in-flight proof PRs or moving quests before their `m4` requirements merge.
 
 ## Plan
 
 - Five blockers from [kixel-ai/rind#1475](https://github.com/kixel-ai/rind/issues/1475) have already merged and deleted their quests (`mlkem-construction`, `mlkem1024-sampler-8x`, `mlkem-512-1024`, `avx-ifma-curve25519`, and `ml-dsa`). Decided 2026-12-06 (maintainer, `/quest-import` Round 1 Goal 8): ✅ move both `cfrg-hybrids.md` and `cnsa2-announce.md` into `quest/m1/` immediately once their proof prerequisites landed (rejected: leaving `cnsa2-announce.md` in `m4/pq`).
-- The two remaining `m4` blockers required by `quest/m4/verified/xwing-tiers.md` are claimed by open PRs that delete their quests on merge:
+- `quest/m4/verified/mlkem-vg.md` and `quest/m4/verified/mlkem-portable.md` merged with [kixel-ai/rind#1558](https://github.com/kixel-ai/rind/pull/1558) and [kixel-ai/rind#1575](https://github.com/kixel-ai/rind/pull/1575) and deleted themselves. The one remaining `m4` blocker required by `quest/m4/verified/xwing-tiers.md` is claimed by an open PR that deletes its quest on merge:
   - `quest/m4/verified/xwing-aarch64.md` ([kixel-ai/rind#1548](https://github.com/kixel-ai/rind/pull/1548))
-  - `quest/m4/verified/mlkem-portable.md` ([kixel-ai/rind#1575](https://github.com/kixel-ai/rind/pull/1575))
-- Once both PRs merge (leaving `xwing-tiers.md` with no `m4` requirements), run `quest mv quest/m4/verified/xwing-tiers.md quest/m1/xwing-tiers.md`, remove the temporary `m4`-wait paragraph from `quest/m1/README.md`, run `quest check`, and delete this quest.
+- Once that PR merges (leaving `xwing-tiers.md` with no `m4` requirements), run `quest mv quest/m4/verified/xwing-tiers.md quest/m1/xwing-tiers.md`, remove the temporary `m4`-wait paragraph from `quest/m1/README.md`, run `quest check`, and delete this quest.
 
 ## Parked
 
-- until [kixel-ai/rind#1548](https://github.com/kixel-ai/rind/pull/1548) and [kixel-ai/rind#1575](https://github.com/kixel-ai/rind/pull/1575) merge and delete the two `m4` blockers required by `xwing-tiers.md` - `m1` cannot list `m4` quests under `## Required`, so unpark once `xwing-aarch64.md` and `mlkem-portable.md` are gone from `quest/m4/verified/`.
+- until [kixel-ai/rind#1548](https://github.com/kixel-ai/rind/pull/1548) merges and deletes the last `m4` blocker required by `xwing-tiers.md` - `m1` cannot list `m4` quests under `## Required`, so unpark once `xwing-aarch64.md` is gone from `quest/m4/verified/`.
 
 ## Closes
 

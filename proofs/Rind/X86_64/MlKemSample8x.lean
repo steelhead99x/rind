@@ -3,7 +3,7 @@ public import Rind.X86_64.MlKemTail
 public import Rind.X86_64.Keccak8Avx512
 public import Rind.X86_64.MlKemCbd
 @[expose] public section
-open Aeneas Aeneas.Std Result rind.spec Spec Spec.MLKEM rind.spec.mlkem rind.simd
+open Aeneas Aeneas.Std Result rind.spec Spec Spec.MLKEM rind.spec.mlkem rind.simd rind.x86_64.mlkem
 
 /-!
 # ML-KEM-1024's eight-way AVX-512 matrix sampling

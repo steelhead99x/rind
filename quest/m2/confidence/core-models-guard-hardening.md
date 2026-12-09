@@ -1,0 +1,19 @@
+# [S] check-core-models catches new native-endian models and shadowing on every push
+
+## Goal
+
+Harden `admin/spec-tests/check-core-models`, which [#1545](https://github.com/kixel-ai/rind/pull/1545) adds, so a misplaced standard-library model fails on the commit that adds it: its native-endian guard rejects any `_ne_bytes` or `to_`/`from_` `be`/`le` model in shared `proofs/Rind/Core.lean` by name, not just the three it knows today; its `FunsExternal.lean` shadowing scan runs in `prove.yml`'s per-push `lean` job, not only in the nightly `spec-tests` rows; no `spec-tests` row compiles `admin/spec-tests/niche-clone.rs` on Charon's nightly; and the spec-test docs describe the `core` section. Non-goals: banning explicit-endian operations such as `to_le_bytes` or `from_be_bytes` (they are endian-independent), and changing which models the `core` section tests beyond the niche clone.
+
+## Plan
+
+Decided 2026-12-08 (maintainer, `/quest-run` import of [#1681](https://github.com/kixel-ai/rind/issues/1681)): ✅ a new [S] quest in `quest/m2/confidence/` after [#1545](https://github.com/kixel-ai/rind/pull/1545) lands (rejected: folding these fixes into #1545, which they do not block; closing the issue).
+
+- **Native-endian guard by name.** `core_definitions()` keeps the exact `ENDIAN_MODELS` check (those three must live in `Rind/CoreLittleEndian.lean`) and also fails on any definition in shared `Core.lean` matching `_ne_bytes$` or `\.(to|from)_(be|le)$`. The anchored `$` keeps `to_le_bytes`, `from_be_bytes`, and the like legal in `Core.lean`. The error names `Rind.CoreLittleEndian` as the home for native-endian items, and `coverage`'s missing-model message stops sending such items to `Rind.Core`.
+- **Shadowing scan per push.** Split the `FunsExternal.lean` scan out of `coverage` into its own function and call it from `endianness`, which the `lean` job already runs (`admin/prove`'s `lean` step runs `../admin/spec-tests/check-core-models endianness`). It needs only `git ls-files` and the source text, no Lake build, so it adds no measurable time to `lean`. `coverage` stays in `spec-tests`, since it needs the compiled `spec-tests --list-core-models`.
+- **Niche-clone oracle: exempt and delete.** The Lean model `core.num.niche_types.NonZeroU32Inner.Insts.CoreCloneClone.clone` is `ok x` on a `Std.U32` alias, so the oracle checks the identity function at the cost of a nightly `rustc` build with `#![feature(temporary_niche_types)]` in every row. Add the clone to `NON_EXECUTABLE` (its comment says why: the identity on a type alias), delete `admin/spec-tests/niche-clone.rs`, the `NICHE_CLONE` entry and its `Server` in `src/core_models.rs`, `SPEC_TESTS_NICHE_CLONE`, and the `charon toolchain-path` `rustc` call in `admin/prove`'s `spec_tests`. The `core` section then needs no Charon toolchain.
+- **Docs.** Restore the "or rind's" case in `From::Vector`'s doc (`admin/spec-tests/src/main.rs`, near line 274 on #1545's head), which CCTV's ed25519 edge cases still use. Describe the `core` section in the spec-test docs (`admin/spec-tests/src/main.rs`'s module doc, `admin/prove`'s `spec_tests` comment, and `proofs/README.md`'s "The spec tests" section): what it compares (`Rind/Core.lean`'s models against a Rust oracle built with `overflow-checks = true`), that it runs in the `rest` group, and that it needs no Charon toolchain once the niche oracle is gone.
+- **Verify** each guard fails on a scratch edit before restoring it: a new `core.num.U128.from_ne_bytes` in `Core.lean`, a `_root_.core.*` definition in a `FunsExternal.lean` (caught by `admin/prove lean`'s `endianness` step), and an existing target-local `core.core_arch.*` helper still passing. Run `admin/prove lean` and `SPEC_TESTS_GROUP=rest admin/prove spec-tests` on the final head.
+
+## Closes
+
+- [#1681](https://github.com/kixel-ai/rind/issues/1681)
