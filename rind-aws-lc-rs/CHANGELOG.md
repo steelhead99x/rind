@@ -17,7 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- *(rind-rustls,rind-aws-lc-rs)* [**breaking**] drop the adapters' fips feature ([#1477](https://github.com/kixel-ai/rind/pull/1477)); not in steelhead99x/rind, which keeps `fips`
+- *(rind-rustls,rind-aws-lc-rs)* [**breaking**] drop the adapters' fips feature ([#1477](https://github.com/kixel-ai/rind/pull/1477)); steelhead99x/rind kept `fips` in this release
 - *(rind-aws-lc-rs)* the fips scatter seal reserves fallibly, and the RSA test checks which keys the module refuses ([#1257](https://github.com/kixel-ai/rind/pull/1257))
 - take upstream changes since the pins (2026-11-28 run) ([#1183](https://github.com/kixel-ai/rind/pull/1183))
 

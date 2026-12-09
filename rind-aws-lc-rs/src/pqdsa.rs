@@ -6,11 +6,7 @@ use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::fmt;
 
-// With `fips`, the approved services run in rind-fips's module, whose API is
-// rind's less what FIPS 140-3 does not approve.
 use rind::ml_dsa::{self, MlDsa44, MlDsa65, MlDsa87};
-#[cfg(feature = "fips")]
-use rind_fips as rind;
 
 use crate::digest::Digest;
 use crate::encoding::{AsDer, Pkcs8V1Der, PublicKeyX509Der};
@@ -520,8 +516,8 @@ fn parses_as_other_private_key(pkcs8: &[u8]) -> bool {
     match oid {
         // RFC 8410 Ed25519.
         [0x2b, 0x65, 0x70] => rind::ed25519::KeyPair::from_pkcs8(document).is_ok(),
-        // RFC 8410 X25519, which the module leaves out, so with `fips` the
-        // probe parses in rind, where the adapter's X25519 runs too.
+        // RFC 8410 X25519. The probe parses in rind, where this adapter's
+        // X25519 runs.
         [0x2b, 0x65, 0x6e] => {
             ::rind::agreement::PrivateKey::from_pkcs8(&::rind::agreement::X25519, document).is_ok()
         }
@@ -569,7 +565,7 @@ fn rsa_pss_private_key(pkcs8: &[u8]) -> bool {
     if !pss_parameters_ok(parts.parameters) {
         return false;
     }
-    // In rind with `fips` too, as in `rsa_private_key`.
+    // Parsed in rind, as in `rsa_private_key`.
     ::rind::rsa::KeyPair::from_pkcs1(parts.private_key).is_ok()
         || unbacked_rsa_size(parts.private_key)
 }
@@ -617,9 +613,8 @@ fn rsa_private_key(pkcs8: &[u8]) -> bool {
     if parts.has_public_key || parts.parameters != [0x05, 0x00] {
         return false;
     }
-    // This asks how aws-lc parses, not what the module approves, so with
-    // `fips` it runs in rind: rind-fips refuses a modulus of an odd number
-    // of bits, which aws-lc parses.
+    // This asks how aws-lc parses, including a modulus of an odd number of
+    // bits, which aws-lc parses and rind-fips would refuse.
     ::rind::rsa::KeyPair::from_pkcs8(pkcs8).is_ok() || unbacked_rsa_size(parts.private_key)
 }
 

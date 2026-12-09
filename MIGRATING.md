@@ -62,8 +62,8 @@ binary patches it throughout its tree on aws-lc-rs 1.x.
 | `HKDF_SHA256`, `HKDF_SHA384`, `HKDF_SHA512` | the same |
 | `HKDF_SHA1_FOR_LEGACY_USE_ONLY` | `legacy::HKDF_SHA1` |
 | `Prk::new_less_safe(HKDF_SHA256, prk)` | `Prk::new(&HKDF_SHA256, prk)` |
-| `prk.expand(info, alg)?`, for a key | the same, which never fails in rind; rind-fips refuses an empty `info`, where rind-aws-lc-rs's `fips` build follows aws-lc-rs and derives it |
-| `prk.expand(info, len)?.fill(out)?`, with your own `KeyType` for `len` | `prk.fill(info, out)?`, failing with `Error::WrongLength` beyond 255 hash outputs; rind-fips also refuses an empty `info`, where rind-aws-lc-rs's `fips` build follows aws-lc-rs and derives it |
+| `prk.expand(info, alg)?`, for a key | the same, which never fails in rind; rind-fips refuses an empty `info` |
+| `prk.expand(info, len)?.fill(out)?`, with your own `KeyType` for `len` | `prk.fill(info, out)?`, failing with `Error::WrongLength` beyond 255 hash outputs; rind-fips also refuses an empty `info` |
 | your own `KeyType` | none: it is sealed, for an `aead`, `aead::quic`, `hmac`, or `hkdf` algorithm |
 | `UnboundKey::from(okm)`, `HeaderProtectionKey::from(okm)`, `hmac::Key::from(okm)`, `Prk::from(okm)` | `aead::Key::from(okm)`, `HeaderProtectionKey::from(okm)`, `hmac::Key::from(okm)`, `Prk::from(okm)` with `&HKDF_SHA256` |
 | `Salt::from(okm)` | none |
@@ -435,7 +435,7 @@ AES-KWP, which each call names.
 | `pkcs8::Document` | `encoding::Pkcs8`, `encoding::Spki` |
 | `encoding`'s `AsDer`, `AsBigEndian`, and `AsRawBytes` | a key pair's `to_pkcs8()` and a public key's `to_spki()`; an ECDSA key pair's `to_sec1()` and `to_scalar()`, and an Ed25519 key pair's `to_pkcs8v1()` and `to_seed()`; other raw keys none |
 | `io::Positive`, `io::der`, `iv::FixedLength`, `test`, `test_file!`, `unstable`, and ring's `deprecated_test` | none |
-| The `fips` feature, `try_fips_mode`, `fips_mode` | [rind-fips](rind-fips/README.md), rind's API less what FIPS 140-3 does not approve: `use rind_fips as rind`; every call it offers is approved |
+| The `fips` feature, `try_fips_mode`, `fips_mode` | none released: [rind-fips](rind-fips/README.md), unpublished and not validated, is rind's API less what FIPS 140-3 does not approve: `use rind_fips as rind`; every call it offers is approved |
 | `try_fips_self_test`, `fips_version` | rind-fips's `self_test()`, which aborts on a failure, and `version()` |
 | `init`, `try_fips_cpu_jitter_entropy`, `fips_cpu_jitter_entropy`, `awslc_version` | none: rind has no C library to initialize, and its FIPS module takes entropy from the OS |
 
@@ -483,10 +483,9 @@ rustls-webpki's `aws-lc-rs` feature, and rcgen's `aws_lc_rs` feature build
 on the patch. Rustls's default `tls12` feature requires `tls_prf`, which the
 published rind-aws-lc-rs 1.0.3 lacks. The patch fixture exercises TLS 1.2
 with the adapter from this checkout ([`sh/patch.sh`](sh/patch.sh)). The
-adapter accepts every aws-lc-rs feature, `fips` included on glibc Linux
-x86_64 and aarch64, where it runs what rind-fips approves in its module,
-and wipes keys as aws-lc-rs does. The patch has no `fips` feature: in a tree
-that enables it, Cargo keeps crates.io's aws-lc-rs and warns that the patch
+adapter accepts every aws-lc-rs feature but `fips`, since rind has no
+validated FIPS 140-3 module, and wipes keys as aws-lc-rs does. In a tree that
+enables `fips`, Cargo keeps crates.io's aws-lc-rs and warns that the patch
 was not used. Its
 [README](rind-aws-lc-rs/README.md) lists the items it leaves out, such as
 SHA-224 and the PKCS#1 v1.5 encryption keys, and where it behaves
@@ -648,8 +647,8 @@ install ring's if nothing is installed first.
 | Crate | What ties it | On rind |
 |---|---|---|
 | quinn 0.11, quinn-proto 0.11, h3-quinn | `rustls` is an alias for `rustls-ring`; the Retry tag, reset key, and token key call ring or aws-lc-rs | **Patch**: the default `rustls-ring`, or noq on rind-rustls |
-| noq 1.4 | default `ring` | **rind-rustls**: `rustls` without `ring`, plus the caller's `HmacKey` and `HandshakeTokenKey` on rind's HMAC, HKDF, and AES-256-GCM. With `rind-rustls/fips`, whose module seals QUIC packets only on path 0, leave multipath off, as noq's `TransportConfig` defaults: no `max_concurrent_multipath_paths` above 0, and no `max_remote_nat_traversal_addresses`, which turns it on. noq unwraps the seal, so a FIPS build with multipath panics on its second path |
-| iroh 1.4 | default `tls-ring` picks the provider | **rind-rustls**, without `fips`: `default-features = false`, `Endpoint::builder().crypto_provider(..)` with AES-256-GCM moved to the front: `let mut p = rind_rustls::default_provider(); p.cipher_suites.sort_by_key(\|s\| s.suite() != CipherSuite::TLS13_AES_256_GCM_SHA384);`. iroh seals Retry tokens with the first TLS 1.3 suite and a 32-byte key, and where rind has AES hardware its default order starts with AES-128-GCM, so issuing a Retry panics. Keep AES-128-GCM in the list, since noq needs it for QUIC Initial packets. iroh-relay's `server` enables ring. Unsupported with `rind-rustls/fips`: iroh always turns on noq's multipath, and its `max_concurrent_multipath_paths` ignores a value below 9, so a FIPS build panics once it opens a second path |
+| noq 1.4 | default `ring` | **rind-rustls**: `rustls` without `ring`, plus the caller's `HmacKey` and `HandshakeTokenKey` on rind's HMAC, HKDF, and AES-256-GCM |
+| iroh 1.4 | default `tls-ring` picks the provider | **rind-rustls**: `default-features = false`, `Endpoint::builder().crypto_provider(..)` with AES-256-GCM moved to the front: `let mut p = rind_rustls::default_provider(); p.cipher_suites.sort_by_key(\|s\| s.suite() != CipherSuite::TLS13_AES_256_GCM_SHA384);`. iroh seals Retry tokens with the first TLS 1.3 suite and a 32-byte key, and where rind has AES hardware its default order starts with AES-128-GCM, so issuing a Retry panics. Keep AES-128-GCM in the list, since noq needs it for QUIC Initial packets. iroh-relay's `server` enables ring |
 | wtransport 0.7 | needs `ring` or `aws-lc-rs`, and quinn's defaults | **Patch**: the default `ring` |
 | s2n-quic 1 | s2n-quic-crypto always links aws-lc-rs | **Patch**: `default-features = false` with `provider-tls-rustls` and `provider-address-token-default`, which built on 2026-12-01 with no aws-lc-sys. With rustls's `tls12` enabled, see the [release limit](#rind-aws-lc-rs). The default s2n-tls is C. |
 | quiche 0.30 | BoringSSL | Unsupported: C |
