@@ -76,7 +76,8 @@ fn karatsuba_sqr_32(z: &mut [u64], x: &[u64], m: &[u64], n0: u64) {
 fn redc_8n(z: &mut [u64], product: &mut [u64], m: &[u64], n0: u64) {
     let carry = super::bignum_emontredc_8n::bignum_emontredc_8n(product, m, n0);
     let (_, reduced) = product.split_at(m.len());
-    let ge = carry | (1 - super::bignum_cmp_lt::bignum_cmp_lt(reduced, m));
+    // `bignum_cmp_lt` returns 0 or 1 (`cset`), so xor 1 is its complement and cannot overflow.
+    let ge = carry | (super::bignum_cmp_lt::bignum_cmp_lt(reduced, m) ^ 1);
     super::bignum_optsub::bignum_optsub(z, reduced, m, ge);
 }
 
