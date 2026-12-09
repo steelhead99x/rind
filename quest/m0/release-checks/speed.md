@@ -14,7 +14,7 @@ Decided 2026-12-01 by the maintainer (the cross-repo release model, [kixel-ai/qu
 - ✅ Run them on the self-hosted `public` (or `private`) runner class, not GitHub-hosted.
 - ✅ Cache aggressively: the shared `mbx` remote compile cache, Quest's task-result cache, and the Nix binary cache.
 - ✅ Shard long suites.
-- ✅ Keep slow signal-only work out of the release checks: miri, mutants, fuzz, coverage's measurement, benches, the AVX-512 and other SDE tiers (`x86-cpu`), the long proofs, and long measurements. `prove` runs in them only through Quest's task cache, so unchanged proofs are cache hits.
+- ✅ Keep slow signal-only work out of the release checks: miri, mutants, fuzz, coverage's measurement, benches, the AVX-512 and other SDE tiers (`x86-cpu`), the long proofs, and long measurements. `prove` runs in them in `mode: strict` through Quest's task cache, reusing only matching strict verdicts (never `--fast` / `lean-fast-*` passes that skipped `kernel-replay` or external Lean kernels) and running strict verification on any cache miss.
 - ✅ No emulation in the release checks. armv6, armv7 and Android's arm, armv7 and aarch64 test binaries move to a Raspberry Pi 5 `public-aarch32` class ([aarch32-pi](/quest/m0/release-checks/aarch32-pi.md)). s390x, the big-endian leg, moves to IBM's free actionspz runners ([s390x-ibm](/quest/m0/release-checks/s390x-ibm.md)). The powerpc, powerpc64, riscv64, riscv64-musl and loongarch64 qemu legs leave the release checks for batch or weekly signal, since s390x covers big-endian and i686 and armv7 cover 32-bit.
 - ✅ `i686-windows` runs on the self-hosted Windows class with `mbx` caching (kixel-ai/dotfiles' `quest/m0/runner-classes/windows.md`), or is cut to a fast subset.
 - ✅ x86_64 macOS leaves CI.

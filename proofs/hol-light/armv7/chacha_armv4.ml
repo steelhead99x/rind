@@ -23,6 +23,7 @@
    the key, wrapping 32-bit block counter and nonce. *)
 
 needs "aarch32/proofs/base.ml";;
+needs "armv7/lib.ml";;
 needs "aarch32/proofs/consttime.ml";;
 needs "common/chacha20poly1305.ml";;
 
@@ -2337,40 +2338,14 @@ let CHACHA_LEN_TAC =
 (* A conversion on an ensures theorem's precondition. *)
 let CHACHA_PRE_CONV conv = RAND_CONV(RATOR_CONV(RATOR_CONV(RAND_CONV conv)));;
 
-(* The constants' words, .Lchacha_sigma, which the code reads at pc. *)
-let CHACHA_READ_BYTELIST_EQ_BYTES = prove
- (`!(x:int32) l k (s:aarch32state).
-        read (memory :> bytelist(x,k)) s = l <=>
-        LENGTH l = k /\
-        read (memory :> bytes(x,k)) s = num_of_bytelist l`,
-  REWRITE_TAC[READ_COMPONENT_COMPOSE; bytelist; through; read] THEN
-  MESON_TAC[NUM_OF_BYTELIST_OF_NUM_EQ; BYTELIST_OF_NUM_OF_BYTELIST;
-            READ_BYTES_BOUND_ALT; LENGTH_BYTELIST_OF_NUM]);;
-
-let CHACHA_LOADED_BYTES32 = prove
- (`!(s:aarch32state) (a:int32) b0 b1 b2 b3.
-     bytes_loaded s a [b0;b1;b2;b3]
-     ==> read (memory :> bytes32 a) s = word(num_of_bytelist [b0;b1;b2;b3])`,
-  REWRITE_TAC[bytes_loaded; CHACHA_READ_BYTELIST_EQ_BYTES] THEN
-  REWRITE_TAC[bytes32; asword; READ_COMPONENT_COMPOSE; through; read] THEN
-  CONV_TAC(ONCE_DEPTH_CONV LENGTH_CONV) THEN SIMP_TAC[]);;
-
-(* `aligned_bytes_loaded s (word pc) chacha_armv4_mc ==>
+(* The constants' words, .Lchacha_sigma, which the code reads at pc:
+   `aligned_bytes_loaded s (word pc) chacha_armv4_mc ==>
     read (memory :> bytes32 (word_add (word pc) (word off))) s = word v`,
-   the address as LDM forms it. *)
+   the address as LDM forms it (`word pc` at offset 0). *)
 let CHACHA_READ_RULE off =
-  let th = SPECL [`s:aarch32state`; `word pc:int32`; `chacha_armv4_mc`;
-                  mk_small_numeral off; `4`] aligned_bytes_loaded_sub_list in
-  let th = CONV_RULE (LAND_CONV (RAND_CONV DIVIDES_CONV) THENC
-             RAND_CONV (RAND_CONV (REWRITE_CONV[chacha_armv4_mc] THENC SUB_LIST_CONV) THENC
-                        REWR_CONV aligned_bytes_loaded)) th in
-  let th = MATCH_MP CHACHA_LOADED_BYTES32 (CONJUNCT2 (UNDISCH (REWRITE_RULE[] th))) in
-  let th = CONV_RULE (RAND_CONV (RAND_CONV (REWRITE_CONV[num_of_bytelist] THENC
-                                            DEPTH_CONV WORD_NUM_RED_CONV THENC
-                                            NUM_REDUCE_CONV))) th in
-  GEN_ALL (DISCH_ALL th);;
+  REWRITE_RULE[WORD_ADD] (CODE_READ32_RULE chacha_armv4_mc off);;
 
-let CHACHA_SIGMA = map (REWRITE_RULE[WORD_ADD_0] o CHACHA_READ_RULE) [0; 4; 8; 12];;
+let CHACHA_SIGMA = map CHACHA_READ_RULE [0; 4; 8; 12];;
 
 (* ------------------------------------------------------------------------- *)
 (* The whole integer routine, as rind calls it: in place, on a nonempty      *)
@@ -2432,7 +2407,7 @@ let CHACHA20_CTR32_NOHW_SUBROUTINE_CORRECT = prove
   ENSURES_EXISTING_PRESERVED_TAC `SP` THEN
   MAP_EVERY (fun c -> ENSURES_PRESERVED_TAC ("init_" ^ fst(dest_const c)) c)
     [`R4`; `R5`; `R6`; `R7`; `R8`; `R9`; `R10`; `R11`] THEN
-  REWRITE_TAC[CHACHA_READ_BYTELIST_EQ_BYTES; CHACHA_BNUM_BYTELIST] THEN
+  REWRITE_TAC[READ_BYTELIST_EQ_BYTES; CHACHA_BNUM_BYTELIST] THEN
   REWRITE_TAC(!simulation_precanon_thms) THEN
   ENSURES_INIT_TAC "s0" THEN CHACHA_LEN_TAC THEN
   CHACHA_WORDS_TAC `read (memory :> bytes (keyp,32)) s0 = x` 8 THEN
@@ -3238,7 +3213,7 @@ let CHACHA_NEON_PROLOGUE_TAC =
   MAP_EVERY (fun c -> ENSURES_PRESERVED_TAC ("init_" ^ fst(dest_const c)) c)
     [`R4`; `R5`; `R6`; `R7`; `R8`; `R9`; `R10`; `R11`; `Q4`; `Q5`; `Q6`; `Q7`] THEN
   GHOST_INTRO_TAC `q13:int128` `read Q13` THEN GHOST_INTRO_TAC `q14:int128` `read Q14` THEN
-  REWRITE_TAC[CHACHA_READ_BYTELIST_EQ_BYTES; CHACHA_BNUM_BYTELIST] THEN
+  REWRITE_TAC[READ_BYTELIST_EQ_BYTES; CHACHA_BNUM_BYTELIST] THEN
   REWRITE_TAC(!simulation_precanon_thms) THEN
   ENSURES_INIT_TAC "s0" THEN CHACHA_LEN_TAC THEN
   CHACHA_WORDS_TAC `read (memory :> bytes (keyp,32)) s0 = x` 8 THEN

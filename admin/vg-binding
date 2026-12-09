@@ -444,12 +444,16 @@ def main():
         )
     print(f"admin/vg-binding: {named} routines named by axioms, at VG {rev[:12]}")
     project = ROOT / "proofs/verified-garbage"
+    # `vg-print` reaches P-256's point tables, which git ignores, so write
+    # them first, as `admin/prove` does, for a run on a fresh checkout.
+    subprocess.run([ROOT / "admin/import-vg-models", "--tables"], check=True)
     # Build only the printer and the contract modules the leakage axioms import.
     subprocess.run(
         [
             "lake", "build", "vg-print",
             "+VerifiedGarbage.Spec.Ctr.Contract",
             "+VerifiedGarbage.Spec.ChaCha20Poly1305.Contract",
+            "+VerifiedGarbage.Spec.Ecdh.P256",
             "+VerifiedGarbage.Spec.Gcm.Powers8",
             "+VerifiedGarbage.Spec.MlKem.Contract",
             "+VerifiedGarbage.Spec.MlKem.EncapsH",

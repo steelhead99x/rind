@@ -266,7 +266,7 @@ theorem be16 (x : Usize) (hx : x.val < 65536) :
     (core.num.U16.to_be_bytes (UScalar.cast .U16 x)).val = i2osp2 x.val := by
   have hb := core.num.U16.to_be_bytes.step_spec (UScalar.cast .U16 x)
   simp only [lift, WP.spec_ok] at hb
-  rw [hb, rind.vale.toBEBytes_eq 2 rfl]
+  rw [hb, rind.spec.toBEBytes_eq 2 rfl]
   have hv : (UScalar.cast UScalarTy.U16 x).bv.toNat = x.val := by
     rw [UScalar.bv_toNat, UScalar.cast_val_eq]; simp only [UScalarTy.U16_numBits_eq]
     apply Nat.mod_eq_of_lt; omega
@@ -284,7 +284,7 @@ theorem len_prefix_spec (x : Slice U8) (hx : x.length ≤ 65535) :
   have hb := core.num.U16.to_be_bytes.step_spec (UScalar.cast .U16 x.len)
   simp only [lift, WP.spec_ok] at hb
   simp only [lift, hm, massert, hle, ↓reduceIte, bind_ok, WP.spec_ok, hb]
-  rw [rind.vale.toBEBytes_eq 2 rfl]
+  rw [rind.spec.toBEBytes_eq 2 rfl]
   have hv : (UScalar.cast UScalarTy.U16 x.len).bv.toNat = x.length := by
     rw [UScalar.bv_toNat, UScalar.cast_val_eq]; simp only [UScalarTy.U16_numBits_eq, Slice.len_val]
     apply Nat.mod_eq_of_lt; omega

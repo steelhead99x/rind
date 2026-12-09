@@ -7,6 +7,7 @@
 (* The bitsliced cipher and CTR32 of aws-lc, as rind's build emits them.     *)
 (* ========================================================================= *)
 
+needs "armv7/lib.ml";;
 needs "aarch32/proofs/consttime.ml";;
 needs "armv7/neon_aes_lemmas.ml";;
 needs "armv7/bsaes_schedule.ml";;
@@ -1928,31 +1929,8 @@ let BSAES_FINAL_REG = prove
 (* The code's VTBL tables.                                                   *)
 (* ------------------------------------------------------------------------- *)
 
-let BSAES_LOADED_BYTES64 = prove
- (`!(s:aarch32state) (a:int32) b0 b1 b2 b3 b4 b5 b6 b7.
-     bytes_loaded s a [b0;b1;b2;b3;b4;b5;b6;b7]
-     ==> read (memory :> bytes64 a) s =
-         word(num_of_bytelist [b0;b1;b2;b3;b4;b5;b6;b7])`,
-  REWRITE_TAC[bytes_loaded; READ_COMPONENT_COMPOSE; bytelist; through; read] THEN
-  REPEAT GEN_TAC THEN
-  REWRITE_TAC[bytes64; asword; READ_COMPONENT_COMPOSE; through; read] THEN
-  MESON_TAC[NUM_OF_BYTELIST_OF_NUM_EQ; BYTELIST_OF_NUM_OF_BYTELIST;
-            READ_BYTES_BOUND_ALT; LENGTH_BYTELIST_OF_NUM;
-            LENGTH_CONV `LENGTH [b0;b1;b2;b3;b4;b5;b6;b7:byte]`]);;
-
 (* The doubleword the code holds at pc + off. *)
-let bsaes_read_rule off =
-  let th = SPECL [`s:aarch32state`; `word pc:int32`; lhs (concl bsaes_ctr32_mc);
-                  mk_small_numeral off; `8`]
-             aligned_bytes_loaded_sub_list in
-  let th = CONV_RULE (LAND_CONV (RAND_CONV DIVIDES_CONV) THENC
-             RAND_CONV (RAND_CONV (REWRITE_CONV[bsaes_ctr32_mc] THENC SUB_LIST_CONV) THENC
-                        REWR_CONV aligned_bytes_loaded)) th in
-  let th = MATCH_MP BSAES_LOADED_BYTES64 (CONJUNCT2 (UNDISCH (REWRITE_RULE[] th))) in
-  let th = CONV_RULE (RAND_CONV (RAND_CONV (REWRITE_CONV[num_of_bytelist] THENC
-                                            DEPTH_CONV WORD_NUM_RED_CONV THENC
-                                            NUM_REDUCE_CONV))) th in
-  REWRITE_RULE[GSYM WORD_ADD] th;;
+let bsaes_read_rule off = UNDISCH (SPEC_ALL (CODE_READ_RULE bsaes_ctr32_mc off));;
 
 (* .LSR, .LSRM0, .LM0, and .LREVM0SR, each as two doublewords, the second
    also at its first's address plus 8, as VLDM computes it. *)

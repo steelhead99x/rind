@@ -269,7 +269,7 @@ theorem le16 (n : U16) : (n.bv.toLEBytes.map (@UScalar.mk UScalarTy.U8)) = leByt
   · rfl
 
 theorem be16' (n : U16) : (n.bv.toBEBytes.map (@UScalar.mk UScalarTy.U8)) = (leBytesOf 2 n.val).reverse := by
-  rw [rind.vale.toBEBytes_eq 2 rfl, UScalar.bv_toNat]
+  rw [rind.spec.toBEBytes_eq 2 rfl, UScalar.bv_toNat]
   generalize n.val = v
   simp [leBytesOf, List.range_succ]
 

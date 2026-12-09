@@ -16,4 +16,4 @@ X25519 on rind's portable backend earns the ✓, from the agreement API down to 
 
 ## Related
 
-- [armv7's X25519 proof](/proofs/Rind/Armv7/Curve25519.lean) - this reuses its case for a CPU without NEON, where `cpuX25519` and `cpuX25519Base` are both dalek's
+- [armv7's X25519 proof](/proofs/Rind/Armv7/Curve25519.lean) - this reuses its case for a CPU without NEON, where `dalekX25519_eq_rfcx25519` connects dalek's byte spec to the common numeric result `rfcx25519` used by both `cpuX25519` and `cpuX25519Base`

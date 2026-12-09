@@ -23,6 +23,12 @@ with TemporaryDirectory(dir=scratch) as directory:
     for script in ("prove", "lean-modules"):
         shutil.copy2(ROOT / "admin" / script, root / "admin")
 
+    # The upstream quote checks `lean` runs first have their own test,
+    # admin/proof-quotes-test, so they pass here.
+    for script in ("import-proof-quotes", "proof-quotes"):
+        write(root / "admin" / script, "#!/bin/sh\nexit 0\n")
+        (root / "admin" / script).chmod(0o755)
+
     for tool in ("rustc", "lake"):
         stub = root / tool
         write(stub, f"#!/bin/sh\necho 'reached {tool}' >&2\nexit 42\n")

@@ -1,0 +1,55 @@
+name: Attest crate
+
+# Re-attests one crate already on crates.io, for a release whose own run
+# published it but never signed it (an index timeout, a download or signing
+# failure, a cancellation). Release signs only what its own run published;
+# this signs a separate registry-verification predicate under its own workflow
+# identity, which claims nothing about who built the archive. A dispatch is
+# watched by whoever started it, so alert.yml leaves it out.
+
+permissions:
+  contents: read
+
+on:
+  workflow_dispatch:
+    inputs:
+      crate:
+        description: Published crate@version to verify against the crates.io index and attest
+        required: true
+
+jobs:
+  attest:
+    name: Attest
+    runs-on: ubuntu-latest
+    if: ${{ github.repository_owner == 'kixel-ai' && github.ref == 'refs/heads/main' }}
+    # Only `main` can deploy to the environment, so a dispatch on another
+    # branch gets no signing identity. crates.io trusts only release.yml in
+    # it, and this job names none of its secrets.
+    environment: publish
+    permissions:
+      contents: read
+      # Sigstore signs with the job's OIDC identity.
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The source commit check walks main's first-parent history.
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: ./.github/actions/nix
+
+      - name: Verify the published crate
+        env:
+          CRATE: ${{ inputs.crate }}
+        run: |
+          nix develop --command sh/attest-existing-crate.sh "$CRATE" \
+            "$RUNNER_TEMP/crates" "$RUNNER_TEMP/crate-verification.json"
+
+      - name: Attest the verified registry archive
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: ${{ runner.temp }}/crates/*.crate
+          predicate-type: https://github.com/kixel-ai/rind/attestations/crates-io-archive/v1
+          predicate-path: ${{ runner.temp }}/crate-verification.json

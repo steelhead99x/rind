@@ -5,7 +5,7 @@ public import Rind.X86_64.CtEqual
 public import Rind.X86_64.VgMlKem
 public import Rind.VgMlKemSpec
 @[expose] public section
-open Aeneas Aeneas.Std Result rind.spec Spec Spec.MLKEM rind.spec.mlkem rind.spec.s2n
+open Aeneas Aeneas.Std Result rind.spec Spec Spec.MLKEM rind.spec.mlkem rind.spec.s2n rind.x86_64.mlkem
 
 /-!
 # ML-KEM's key encapsulation on x86_64

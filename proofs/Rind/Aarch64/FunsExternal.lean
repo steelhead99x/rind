@@ -1,6 +1,7 @@
 module
 public import Rind.RistrettoSelect
 public import Aeneas
+public import Rind.CoreLittleEndian
 public import Rind.Xmd.Model
 public import Rind.SumPasses
 public import Rind.FrostSort
@@ -25,13 +26,6 @@ as a hypothesis. `Rind.Aarch64.RsaMont` states the Linux contract for
 -/
 
 namespace rind.aarch64
-
--- Aeneas supplies the conversion functions but omits these two trait records.
-def core.convert.FromU64Bool : Aeneas.Std.core.convert.From U64 Bool :=
-  ⟨fun b => ok (Aeneas.Std.core.convert.num.FromU64Bool.from b)⟩
-
-def core.convert.FromU8Bool : Aeneas.Std.core.convert.From U8 Bool :=
-  ⟨fun b => ok (Aeneas.Std.core.convert.num.FromU8Bool.from b)⟩
 
 abbrev mid.edwards25519.merge_row := rind.ristretto.mergeRow
 
@@ -154,12 +148,6 @@ parameter set: their rows number 4, 5, or 7. -/
 opaque low.generic.mldsa_poly.mldsa_pointwise_acc :
   Array I32 256#usize → Slice low.generic.mldsa_poly.MldsaPoly →
     Slice low.generic.mldsa_poly.MldsaPoly → Result (Array I32 256#usize)
-
-/-- `u8::try_from(usize)`, which ML-DSA's context length takes, modelled as
-Aeneas's library models `u32::try_from(usize)`. -/
-def U8.Insts.CoreConvertTryFromUsizeTryFromIntError.try_from (i : Usize) :
-    Result (core.result.Result U8 core.num.error.TryFromIntError) :=
-  core.num.tryFromUScalar .U8 i
 
 /-- Which of ML-DSA's `Params` bounds on its three arrays is the one on `T`. -/
 class mid.mldsa.Params.ByteArrayOf (Self PK SK Sig T : Type _) where
@@ -747,72 +735,6 @@ def low.aarch64.aes_cbc.aese_chained (y b : core.core_arch.arm_shared.neon.uint8
     Result core.core_arch.arm_shared.neon.uint8x16_t :=
   core.core_arch.arm_shared.neon.generated.vaeseq_u8 y b
 
-/-! s2n-bignum's ML-KEM polynomial routines, whose contracts
-`Rind.Aarch64.MlKemRoutines` states: the NTTs, mulcache, and sampler take the
-tables the translated wrappers in `low::aarch64::mlkem` pass, and the rest
-are called directly. mlkem-native's NEON ciphertext compression follows,
-behind wrappers that take only the destination and polynomial, except
-`mlkem_compress_d5`'s, which also passes its table itself. -/
-
-opaque low.aarch64.mlkem_ntt.mlkem_ntt
-  : low.generic.mlkem.MlkemPoly → Array Std.I16 80#usize → Array Std.I16 384#usize →
-    Result low.generic.mlkem.MlkemPoly
-
-opaque low.aarch64.mlkem_intt.mlkem_intt
-  : low.generic.mlkem.MlkemPoly → Array Std.I16 80#usize → Array Std.I16 384#usize →
-    Result low.generic.mlkem.MlkemPoly
-
-opaque low.aarch64.mlkem_mulcache_compute.mlkem_mulcache_compute
-  : low.generic.mlkem.MlkemMulCache → low.generic.mlkem.MlkemPoly → Array Std.I16 128#usize →
-    Array Std.I16 128#usize → Result low.generic.mlkem.MlkemMulCache
-
-/-- The sampler behind its wrapper, which passes rind's table, too long a
-literal for Lean to elaborate: `admin/prove` checks the table's text is
-s2n-bignum's, and that the wrapper is this one, which passes it:
-
-```rust
-pub(crate) fn mlkem_rej_uniform_vartime(r: &mut MlkemPoly, input: &[u8]) -> u64 {
-    super::mlkem_rej_uniform_vartime::mlkem_rej_uniform_vartime(r, input, &MLKEM_REJ_UNIFORM_TABLE)
-}
-
-```
--/
-opaque low.aarch64.mlkem.mlkem_rej_uniform_vartime
-  : low.generic.mlkem.MlkemPoly → Slice Std.U8 → Result (Std.U64 × low.generic.mlkem.MlkemPoly)
-
-opaque low.aarch64.mlkem_basemul_k2.mlkem_basemul_k2
-  : low.generic.mlkem.MlkemPoly → Array low.generic.mlkem.MlkemPoly 2#usize →
-    Array low.generic.mlkem.MlkemPoly 2#usize → Array low.generic.mlkem.MlkemMulCache 2#usize → Result low.generic.mlkem.MlkemPoly
-
-opaque low.aarch64.mlkem_basemul_k3.mlkem_basemul_k3
-  : low.generic.mlkem.MlkemPoly → Array low.generic.mlkem.MlkemPoly 3#usize →
-    Array low.generic.mlkem.MlkemPoly 3#usize → Array low.generic.mlkem.MlkemMulCache 3#usize → Result low.generic.mlkem.MlkemPoly
-
-opaque low.aarch64.mlkem_basemul_k4.mlkem_basemul_k4
-  : low.generic.mlkem.MlkemPoly → Array low.generic.mlkem.MlkemPoly 4#usize →
-    Array low.generic.mlkem.MlkemPoly 4#usize → Array low.generic.mlkem.MlkemMulCache 4#usize → Result low.generic.mlkem.MlkemPoly
-
-opaque low.aarch64.mlkem_reduce.mlkem_reduce
-  : low.generic.mlkem.MlkemPoly → Result low.generic.mlkem.MlkemPoly
-
-opaque low.aarch64.mlkem_tobytes.mlkem_tobytes
-  : Array Std.U8 384#usize → low.generic.mlkem.MlkemPoly → Result (Array Std.U8 384#usize)
-
-opaque low.aarch64.mlkem_tomont.mlkem_tomont
-  : low.generic.mlkem.MlkemPoly → Result low.generic.mlkem.MlkemPoly
-
-opaque low.aarch64.mlkem.mlkem_compress_d4
-  : Array Std.U8 128#usize → low.generic.mlkem.MlkemPoly → Result (Array Std.U8 128#usize)
-
-opaque low.aarch64.mlkem.mlkem_compress_d5
-  : Array Std.U8 160#usize → low.generic.mlkem.MlkemPoly → Result (Array Std.U8 160#usize)
-
-opaque low.aarch64.mlkem.mlkem_compress_d10
-  : Array Std.U8 320#usize → low.generic.mlkem.MlkemPoly → Result (Array Std.U8 320#usize)
-
-opaque low.aarch64.mlkem.mlkem_compress_d11
-  : Array Std.U8 352#usize → low.generic.mlkem.MlkemPoly → Result (Array Std.U8 352#usize)
-
 /-! pyca/verified-garbage's ML-KEM-768 routines, behind their Rust wrappers,
 whose contracts `Rind.Aarch64.VgMlKem` states, and the check for the SHA-3
 instructions encapsulation needs. -/
@@ -1134,11 +1056,26 @@ def high.curve.P384.Insts.RindHighCurveCurveStaticPrivateKeyVerifyingKeyScalar.o
 opaque low.aarch64.p521_jmixadd.p521_jmixadd :
   Array Std.U64 27#usize → Array Std.U64 27#usize → Array Std.U64 18#usize → Result (Array Std.U64 27#usize)
 
-/-! SLH-DSA's multi-lane hashing: which kernel runs, the eight-way SHA-256
-entry point, and the multi-way SHAKE256 glue, whose function-pointer
-dispatch Aeneas cannot translate. No proof assumes anything about them yet. -/
+/-! SLH-DSA's multi-lane hashing: the eight-way SHA-256 entry point and the
+multi-way SHAKE256 glue, whose lane borrows and function-pointer dispatch
+Aeneas cannot translate. `Rind.Aarch64.SlhDsaGlue` models both, quoting their
+Rust, and its theorems take them to be those models (`SlhDsaGlue.Glue`). -/
 
-opaque low.generic.keccak4x.sha3_keccak8x_available : Result Bool
+/-- Whether SLH-DSA's SHAKE256 hashes eight lanes at once: never off
+x86_64, modelled by hand, since the translation leaves `crate::low` opaque.
+`admin/prove` fails unless this quote is still that Rust:
+
+```rust
+pub(crate) fn sha3_keccak8x_available() -> bool {
+    #[cfg(rind_backend = "x86_64")]
+    return super::super::x86_64::cpu::HaveAvx512Vl::check().is_some();
+    #[cfg(not(rind_backend = "x86_64"))]
+    false
+}
+
+```
+-/
+def low.generic.keccak4x.sha3_keccak8x_available : Result Bool := ok false
 
 opaque low.aarch64.sha256x8.sha256_finish_x8 :
   Array Std.U32 8#usize → Slice (Slice Std.U8) → Array Std.U8 8#usize →

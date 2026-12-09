@@ -329,33 +329,57 @@ let AARCH32_CMP_FLAGS_TAC ths =
 (* Constants the code holds.                                                 *)
 (* ------------------------------------------------------------------------- *)
 
+(* A list of bytes in memory is the number they spell. *)
+let READ_BYTELIST_EQ_BYTES = prove
+ (`!(x:int32) l k (s:aarch32state).
+        read (memory :> bytelist(x,k)) s = l <=>
+        LENGTH l = k /\
+        read (memory :> bytes(x,k)) s = num_of_bytelist l`,
+  REWRITE_TAC[READ_COMPONENT_COMPOSE; bytelist; through; read] THEN
+  MESON_TAC[NUM_OF_BYTELIST_OF_NUM_EQ; BYTELIST_OF_NUM_OF_BYTELIST;
+            READ_BYTES_BOUND_ALT; LENGTH_BYTELIST_OF_NUM]);;
+
+let LOADED_BYTES32 = prove
+ (`!(s:aarch32state) (a:int32) b0 b1 b2 b3.
+     bytes_loaded s a [b0;b1;b2;b3]
+     ==> read (memory :> bytes32 a) s = word(num_of_bytelist [b0;b1;b2;b3])`,
+  REWRITE_TAC[bytes_loaded; READ_BYTELIST_EQ_BYTES] THEN
+  REWRITE_TAC[bytes32; asword; READ_COMPONENT_COMPOSE; through; read] THEN
+  CONV_TAC(ONCE_DEPTH_CONV LENGTH_CONV) THEN SIMP_TAC[]);;
+
 let LOADED_BYTES64 = prove
  (`!(s:aarch32state) (a:int32) b0 b1 b2 b3 b4 b5 b6 b7.
      bytes_loaded s a [b0;b1;b2;b3;b4;b5;b6;b7]
      ==> read (memory :> bytes64 a) s =
          word(num_of_bytelist [b0;b1;b2;b3;b4;b5;b6;b7])`,
-  REWRITE_TAC[bytes_loaded; READ_COMPONENT_COMPOSE; bytelist; through; read] THEN
-  REPEAT GEN_TAC THEN
+  REWRITE_TAC[bytes_loaded; READ_BYTELIST_EQ_BYTES] THEN
   REWRITE_TAC[bytes64; asword; READ_COMPONENT_COMPOSE; through; read] THEN
-  MESON_TAC[NUM_OF_BYTELIST_OF_NUM_EQ; BYTELIST_OF_NUM_OF_BYTELIST;
-            READ_BYTES_BOUND_ALT; LENGTH_BYTELIST_OF_NUM;
-            LENGTH_CONV `LENGTH [b0;b1;b2;b3;b4;b5;b6;b7:byte]`]);;
+  CONV_TAC(ONCE_DEPTH_CONV LENGTH_CONV) THEN SIMP_TAC[]);;
 
-(* CODE_READ_RULE mc off: the doubleword at pc + off of the code mc, with
-   off a multiple of 4, given mc loaded at word pc. *)
-let CODE_READ_RULE mc off =
+(* CODE_READ_WIDTH_RULE n mc off: the n-byte word, n 4 or 8, at pc + off of
+   the code mc, with off a multiple of 4, given mc loaded at word pc:
+   `aligned_bytes_loaded s (word pc) mc ==>
+    read (memory :> bytesn (word (pc + off))) s = word v`. *)
+let CODE_READ_WIDTH_RULE n mc off =
+  if n <> 4 && n <> 8 then failwith "CODE_READ_WIDTH_RULE: width not 4 or 8" else
   let th = SPECL [`s:aarch32state`; `word pc:int32`; lhs(concl mc);
-                  mk_small_numeral off; `8`]
+                  mk_small_numeral off; mk_small_numeral n]
              aligned_bytes_loaded_sub_list in
   let th = CONV_RULE (LAND_CONV (RAND_CONV DIVIDES_CONV) THENC
              RAND_CONV (RAND_CONV (REWRITE_CONV[mc] THENC SUB_LIST_CONV) THENC
                         REWR_CONV aligned_bytes_loaded)) th in
-  let th = MATCH_MP LOADED_BYTES64 (CONJUNCT2 (UNDISCH (REWRITE_RULE[] th))) in
+  let lem = if n = 4 then LOADED_BYTES32 else LOADED_BYTES64 in
+  let th = MATCH_MP lem (CONJUNCT2 (UNDISCH (REWRITE_RULE[] th))) in
   let th = CONV_RULE (RAND_CONV (RAND_CONV (REWRITE_CONV[num_of_bytelist] THENC
                                             DEPTH_CONV WORD_NUM_RED_CONV THENC
                                             NUM_REDUCE_CONV))) th in
   let th = REWRITE_RULE[GSYM WORD_ADD; ADD_CLAUSES] th in
   GEN_ALL (DISCH_ALL th);;
+
+(* CODE_READ_RULE mc off and CODE_READ32_RULE mc off: the doubleword and
+   the word at pc + off of the code mc. *)
+let CODE_READ_RULE = CODE_READ_WIDTH_RULE 8;;
+let CODE_READ32_RULE = CODE_READ_WIDTH_RULE 4;;
 
 (* ------------------------------------------------------------------------- *)
 (* Traces.                                                                   *)
@@ -378,6 +402,14 @@ let MEMACCESS_INBOUNDS_NIL = prove
  (`!rr wr. memaccess_inbounds ([]:((A)address_uarch_event)list) rr wr`,
   REWRITE_TAC[memaccess_inbounds_def; ALL]);;
 
+(* Each access of a list of concrete events inside its region, by the
+   assumptions. A skipped conditional access has length zero. *)
+let AARCH32_CONCRETE_MEMACCESS_TAC : tactic =
+  DISCHARGE_CONCRETE_MEMACCESS_INBOUNDS_TAC THEN
+  REWRITE_TAC[CONTAINED_MODULO_TRIVIAL] THEN
+  REPEAT (DISJ1_TAC THEN CONTAINED_ASM_TAC ORELSE DISJ2_TAC ORELSE
+          CONTAINED_ASM_TAC) THEN NO_TAC;;
+
 (* A trace of concrete events and others' traces, such as a loop
    iteration's new events before ENUMERATEL i of them: each concrete access
    inside its region by the assumptions, then each other trace by an
@@ -386,10 +418,7 @@ let AARCH32_LOOP_MEMACCESS_TAC : tactic =
   REPEAT (MATCH_ACCEPT_TAC MEMACCESS_INBOUNDS_NIL ORELSE
     (GEN_REWRITE_TAC I [MEMACCESS_INBOUNDS_APPEND] THEN CONJ_TAC) ORELSE
     (GEN_REWRITE_TAC I [MEMACCESS_INBOUNDS_CONS] THEN CONJ_TAC THENL
-     [DISCHARGE_CONCRETE_MEMACCESS_INBOUNDS_TAC THEN
-      REPEAT (DISJ1_TAC THEN CONTAINED_ASM_TAC ORELSE DISJ2_TAC ORELSE
-              CONTAINED_ASM_TAC) THEN NO_TAC;
-      ALL_TAC])) THEN
+     [AARCH32_CONCRETE_MEMACCESS_TAC; ALL_TAC])) THEN
   DISCHARGE_MEMACCESS_INBOUNDS_USING_ASM_TAC;;
 
 (* Proves tm, memaccess_inbounds e rr' wr', from the assumption

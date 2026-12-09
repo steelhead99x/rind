@@ -175,7 +175,7 @@ why = "order"
 hol = "rfcx25519"
 type = "num#num->num"
 lean = "(rind.spec.rfcx25519 {0} {1})"
-why = "`rind.spec.rfcx25519` is opaque and stands for HOL Light's `rfcx25519` (EC/x25519.ml), curried, as `Rind/Spec.lean` documents"
+why = "`rind.spec.rfcx25519` is the executable RFC 7748 ladder; its equivalence with HOL Light's `rfcx25519` (EC/x25519.ml), curried, is a trust-base row in `proofs/README.md`"
 
 [[vocab]]
 hol = "p_256"

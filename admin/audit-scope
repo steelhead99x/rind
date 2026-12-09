@@ -64,7 +64,7 @@ LEAN_MODEL = re.compile(
     r"|AesModesBytes|AesKw|Rsa|Ed25519|MlKem|MlKemPacking|S2nChaCha20Poly1305|S2nMlKem|S2nSha256|S2nSha512"
     r"|HolSha1)\.lean$"
     r"|/(SignatureBuffer|GcmKey|HkdfExpand|AesGcmModel)\.lean$"
-    r"|/Argon2/(Memory|Spec)\.lean$"
+    r"|/Argon2/(Spec|TraversalSpec)\.lean$"
 )
 LEAN_AXIOMS = "Lean TCB: files that state axioms"
 LEAN_MODELS = "Lean TCB: hand models, ISA models, and transliterated specs"

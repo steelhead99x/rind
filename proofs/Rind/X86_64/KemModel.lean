@@ -1,7 +1,7 @@
 module
-public import Rind.X86_64.Funs
+public import Rind.X86_64.MlKem.Funs
 @[expose] public section
-open Aeneas Aeneas.Std Result
+open Aeneas Aeneas.Std Result rind.x86_64.mlkem
 
 /-!
 # The KEM API and ML-KEM's parameter sets, modelled by hand

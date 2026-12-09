@@ -296,19 +296,6 @@ def core.slice.Slice.last_chunk {T : Type _} (N : Std.Usize) (s : Slice T) :
       simp [Slice.length] at h ⊢; omega)))
   else Std.Result.ok none
 
-/-- `u64::to_ne_bytes`, little-endian on rind's proven targets, x86_64 and
-aarch64. -/
-def core.num.U64.to_ne_bytes (x : Std.U64) : Result (Array Std.U8 8#usize) :=
-  Std.Result.ok (core.num.U64.to_le_bytes x)
-
-/-- `u64::from_ne_bytes`, little-endian on rind's proven targets. -/
-def core.num.U64.from_ne_bytes (a : Array Std.U8 8#usize) : Result Std.U64 :=
-  Std.Result.ok (core.num.U64.from_le_bytes a)
-
-/-- `u64::to_be`, which swaps the bytes on rind's little-endian targets. -/
-def core.num.U64.to_be (x : Std.U64) : Result Std.U64 :=
-  Std.Result.ok (core.num.U64.from_le_bytes (core.num.U64.to_be_bytes x))
-
 /-- `usize::next_multiple_of`: the least multiple of `b` at least `a`, which
 panics for a zero `b` and, as Aeneas's arithmetic does, on overflow. -/
 def core.num.Usize.next_multiple_of (a b : Std.Usize) : Result Std.Usize := do
@@ -452,6 +439,31 @@ def core.fmt.Formatter.debug_c_like_enum_write_str (fmt : core.fmt.Formatter) (_
     (_offset : Std.Usize) : Result (core.result.Result Unit core.fmt.Error × core.fmt.Formatter) :=
   Std.Result.ok (.Ok (), fmt)
 
+/-- `NonZeroU32Inner`: the `u32` a `NonZeroU32` holds. -/
+abbrev core.num.niche_types.NonZeroU32Inner : Type := Std.U32
+
+/-- `NonZero<T>`: its `T`, which Rust keeps nonzero and no proof relies on. -/
+abbrev core.num.nonzero.NonZero (T : Type) (_Inner : Type) : Type := T
+
+/-- `NonZeroU32Inner`'s `Clone`. -/
+def core.num.niche_types.NonZeroU32Inner.Insts.CoreCloneClone.clone
+    (x : core.num.niche_types.NonZeroU32Inner) : Result core.num.niche_types.NonZeroU32Inner :=
+  ok x
+
+/-- `NonZero::get`. The unused `ZeroablePrimitive` dictionary is generated
+separately inside each target's namespace. -/
+def core.num.nonzero.NonZero.get {T Dictionary : Type}
+    (_ : Dictionary) (x : T) :
+    Result T :=
+  ok x
+
+-- Aeneas supplies the conversion functions but omits these two trait records.
+def core.convert.FromU64Bool : Aeneas.Std.core.convert.From U64 Bool :=
+  ⟨fun b => ok (Aeneas.Std.core.convert.num.FromU64Bool.from b)⟩
+
+def core.convert.FromU8Bool : Aeneas.Std.core.convert.From U8 Bool :=
+  ⟨fun b => ok (Aeneas.Std.core.convert.num.FromU8Bool.from b)⟩
+
 /-- `core::array::IntoIter<T, N>`: the elements not yet yielded, in order. -/
 structure core.array.iter.IntoIter (T : Type _) (N : Std.Usize) where
   rest : List T
@@ -528,6 +540,11 @@ partial_fixpoint
 def I32.Insts.CoreConvertFromU8.from (x : Std.U8) : Result Std.I32 :=
   ok ⟨x.bv.setWidth _⟩
 
+/-- `u8::try_from(usize)`, used to validate ML-DSA's context length. -/
+def U8.Insts.CoreConvertTryFromUsizeTryFromIntError.try_from (i : Usize) :
+    Result (core.result.Result U8 core.num.error.TryFromIntError) :=
+  core.num.tryFromUScalar .U8 i
+
 /-- `<Option<T> as Default>::default`: `None`. -/
 def core.option.Option.Insts.CoreDefaultDefault.default (T : Type _) : Result (Option T) :=
   ok none
@@ -536,6 +553,14 @@ def core.option.Option.Insts.CoreDefaultDefault.default (T : Type _) : Result (O
 def alloc.vec.Vec.into_boxed_slice {T : Type _} (_A : Type _) (v : alloc.vec.Vec T) :
     Result (Slice T) :=
   ok (alloc.vec.Vec.deref v)
+
+/-- Unsigned wrapping division and remainder use the ordinary operations.
+A zero divisor fails, where Rust panics. -/
+def core.num.U32.wrapping_div (x y : Std.U32) : Result Std.U32 := x / y
+
+def core.num.U32.wrapping_rem (x y : Std.U32) : Result Std.U32 := x % y
+
+def core.num.U64.wrapping_rem (x y : Std.U64) : Result Std.U64 := x % y
 
 /-- `<&T as AsRef<U>>::as_ref`: `T`'s, since Aeneas erases the reference. -/
 def Shared0T.Insts.CoreConvertAsRef.as_ref {T U : Type _} (inst : core.convert.AsRef T U) (x : T) :

@@ -65,35 +65,11 @@ pub(crate) fn argon2id(
         h.update(&(input.len() as u32).to_le_bytes());
         h.update(input);
     }
-    let mut h0 = [0u8; blake2b::MAX_OUT_LEN + 8];
-    h.finish(&mut h0[..blake2b::MAX_OUT_LEN]);
-
-    let mut bytes = [0u8; BLOCK_BYTES];
-    for lane in 0..cost.lanes {
-        for column in 0..2u32 {
-            h0[64..68].copy_from_slice(&column.to_le_bytes());
-            h0[68..].copy_from_slice(&lane.to_le_bytes());
-            long_hash(&[&h0], &mut bytes);
-            let mut block = Block::ZERO;
-            for (word, bytes) in block.0.iter_mut().zip(bytes.as_chunks::<8>().0) {
-                *word = u64::from_le_bytes(*bytes);
-            }
-            memory.push(lane as usize, block);
-        }
-    }
+    let mut h0 = [0u8; blake2b::MAX_OUT_LEN];
+    h.finish(&mut h0);
 
     // Picked once, so no block checks the CPU again.
-    let g = Argon2Kernel::new();
-    for pass in 0..cost.passes {
-        for slice in 0..SYNC_POINTS {
-            // A slice's segments reference only each other's earlier slices,
-            // so filling them one after another gives what filling them in
-            // parallel would.
-            for lane in 0..cost.lanes {
-                geometry.fill_segment(g, &mut memory, pass, slice, lane);
-            }
-        }
-    }
+    geometry.fill(Argon2Kernel::new(), &mut memory, &h0);
 
     // The xor of each lane's last block, indexed rather than through
     // `chunks_exact`, whose `len % chunk` the compiler folds away only in
@@ -112,6 +88,7 @@ pub(crate) fn argon2id(
             *last ^= word;
         }
     }
+    let mut bytes = [0u8; BLOCK_BYTES];
     for (bytes, word) in bytes.as_chunks_mut::<8>().0.iter_mut().zip(&last.0) {
         *bytes = word.to_le_bytes();
     }
@@ -148,6 +125,25 @@ impl Geometry {
             passes: cost.passes,
             segment_len,
             lane_len: segment_len * SYNC_POINTS,
+        }
+    }
+
+    // Seeds each lane's first two blocks from `h0`, then makes the passes.
+    fn fill(&self, g: Argon2Kernel, memory: &mut Memory, h0: &[u8; blake2b::MAX_OUT_LEN]) {
+        for lane in 0..self.lanes {
+            for column in 0..2u32 {
+                memory.push(lane as usize, seed_block(h0, column, lane));
+            }
+        }
+        for pass in 0..self.passes {
+            for slice in 0..SYNC_POINTS {
+                // A slice's segments reference only each other's earlier slices,
+                // so filling them one after another gives what filling them in
+                // parallel would.
+                for lane in 0..self.lanes {
+                    self.fill_segment(g, memory, pass, slice, lane);
+                }
+            }
         }
     }
 
@@ -288,14 +284,26 @@ impl Geometry {
     }
 }
 
+// The block H'(H0 || column || lane) that seeds `lane` at `column`.
+fn seed_block(h0: &[u8; blake2b::MAX_OUT_LEN], column: u32, lane: u32) -> Block {
+    let mut bytes = [0u8; BLOCK_BYTES];
+    long_hash(
+        &[h0, &column.to_le_bytes(), &lane.to_le_bytes()],
+        &mut bytes,
+    );
+    let mut block = Block::ZERO;
+    for (word, bytes) in block.0.iter_mut().zip(bytes.as_chunks::<8>().0) {
+        *word = u64::from_le_bytes(*bytes);
+    }
+    block
+}
+
 // The next 128 data-independent references: G(0, G(0, input)), after
-// counting `input` up.
-#[expect(
-    clippy::arithmetic_side_effects,
-    reason = "word 6 counts the address blocks of one segment, under 2^32"
-)]
+// counting `input` up. Word 6 counts the address blocks of one segment, under
+// 2^32, so it never wraps; wrapping spares `proofs/Rind/Argon2/Traversal.lean`
+// carrying that bound.
 fn next_addresses(g: Argon2Kernel, input: &mut Block) -> Block {
-    input.0[6] += 1;
+    input.0[6] = input.0[6].wrapping_add(1);
     g.g(&Block::ZERO, &g.g(&Block::ZERO, input))
 }
 

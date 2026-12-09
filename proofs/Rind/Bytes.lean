@@ -131,6 +131,22 @@ theorem take_setSlice! {α : Type _} (r s : List α) (i : Nat) (hs : i + s.lengt
 
 /-! Big-endian, as little-endian reversed. -/
 
+/-- A whole-byte word encodes each power-of-256 digit from the most significant. -/
+theorem toBEBytes_eq {w : Nat} (m : Nat) (hw : w = 8 * m) (x : BitVec w) :
+    x.toBEBytes = (List.range m).map fun i => BitVec.ofNat 8 (x.toNat / 256 ^ (m - 1 - i)) := by
+  apply List.ext_getElem (by simp; omega)
+  intro i h1 h2
+  have hi : i < m := by simpa using h2
+  have hl : x.toLEBytes.length = m := by simp; omega
+  apply BitVec.eq_of_getElem_eq
+  intro j hj
+  simp only [BitVec.toBEBytes, List.getElem_reverse, List.getElem_map, List.getElem_range]
+  rw [BitVec.getElem_toLEBytes_eq_getElem _ _ _ _ hj (by rw [hl]; omega)]
+  have hp : 256 ^ (m - 1 - i) = 2 ^ (8 * (m - 1 - i)) := by rw [pow_mul]; norm_num
+  simp only [BitVec.getElem_eq_testBit_toNat, BitVec.toNat_ofNat, Nat.testBit_mod_two_pow, hp,
+    Nat.testBit_div_two_pow, hj, decide_true, Bool.true_and, hl]
+  congr 1; omega
+
 /-- Bytes read as a big-endian bit vector are the number they encode. -/
 theorem toNat_fromBEBytes (a : List U8) : (BitVec.fromBEBytes (a.map (·.bv))).toNat = beNat a := by
   rw [BitVec.fromBEBytes, BitVec.toNat_cast, toNat_fromLEBytes]

@@ -715,8 +715,8 @@ AVX-IFMA. -/
 def CurveIfmaLadder (o : Option low.aarch64.curve25519_ifma.Curve25519Ifma) : Prop :=
   CurveIfma o
 
-/-- RFC 7748's X25519 as x86_64's dispatch computes it where `CurveIfma o`,
-which on aarch64 is s2n-bignum's, HOL Light's `rfcx25519`, for any `o`. -/
+/-- RFC 7748's X25519 on every aarch64 CPU. The s2n-bignum contracts use
+the HOL Light definition equivalence in `proofs/README.md`'s trust base. -/
 def cpuX25519 (_ : Option low.aarch64.curve25519_ifma.Curve25519Ifma) : Nat → Nat → Nat := rfcx25519
 
 /-- X25519 of a scalar and the base point, 9: `cpuX25519 o` at 9, the spec

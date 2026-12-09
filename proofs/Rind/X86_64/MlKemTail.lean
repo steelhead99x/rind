@@ -3,7 +3,7 @@ public import Rind.X86_64.MlKemCoding
 public import Rind.X86_64.Sha3
 public import Rind.MlKemSample
 @[expose] public section
-open Aeneas Aeneas.Std Result rind.spec Spec Spec.MLKEM rind.spec.mlkem
+open Aeneas Aeneas.Std Result rind.spec Spec Spec.MLKEM rind.spec.mlkem rind.x86_64.mlkem
 
 /-!
 # What ML-KEM's matrix sampling runs on every target
@@ -330,6 +330,8 @@ theorem shake_input_spec (rho : Std.Array U8 32#usize) (transposed : Bool) (i j 
   split
   · step as ⟨a, ha⟩
     step as ⟨a1, ha1⟩
+    step as ⟨pad, hpad⟩
+    subst hpad
     step as ⟨a2, ha2⟩
     rw [ha2, ha1, ha, shake_pad_byte_eq]
     simp only [Std.Array.set_val_eq, hb]
@@ -337,6 +339,8 @@ theorem shake_input_spec (rho : Std.Array U8 32#usize) (transposed : Bool) (i j 
     rfl
   · step as ⟨a, ha⟩
     step as ⟨a1, ha1⟩
+    step as ⟨pad, hpad⟩
+    subst hpad
     step as ⟨a2, ha2⟩
     rw [ha2, ha1, ha, shake_pad_byte_eq]
     simp only [Std.Array.set_val_eq, hb]

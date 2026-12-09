@@ -271,15 +271,6 @@ opaque mid.p521.PublicKey.from_x962_uncompressed
 opaque mid.p521.PrivateKey.diffie_hellman
   : mid.p521.PrivateKey → mid.p521.PublicKey → Result (core.result.Result mid.p521.SharedSecret error.Error)
 
-/-- `u32::wrapping_div`, `u32::wrapping_rem`, and `u64::wrapping_rem`, which
-only HACL*'s Poly1305 calls: unsigned division cannot wrap, so they are `/`
-and `%`, which fail on a zero divisor, where Rust panics. -/
-def core.num.U32.wrapping_div (x y : Std.U32) : Result Std.U32 := x / y
-
-def core.num.U32.wrapping_rem (x y : Std.U32) : Result Std.U32 := x % y
-
-def core.num.U64.wrapping_rem (x y : Std.U64) : Result Std.U64 := x % y
-
 /-- `TryFromIntError`'s `Debug`, which only the message of a panic
 `Hacl::add_bytes` never takes reads. -/
 opaque core.num.error.TryFromIntError.Insts.CoreFmtDebug.fmt :

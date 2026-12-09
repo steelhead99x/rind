@@ -173,26 +173,11 @@ theorem be128_drop (n k : Nat) :
   intro i h1 h2
   simp only [be128, List.getElem_drop, List.getElem_map, List.getElem_range, Nat.sub_add_eq]
 
-theorem toBEBytes_eq {w : Nat} (m : Nat) (hw : w = 8 * m) (x : BitVec w) :
-    x.toBEBytes = (List.range m).map fun i => BitVec.ofNat 8 (x.toNat / 256 ^ (m - 1 - i)) := by
-  apply List.ext_getElem (by simp; omega)
-  intro i h1 h2
-  have hi : i < m := by simpa using h2
-  have hl : x.toLEBytes.length = m := by simp; omega
-  apply BitVec.eq_of_getElem_eq
-  intro j hj
-  simp only [BitVec.toBEBytes, List.getElem_reverse, List.getElem_map, List.getElem_range]
-  rw [BitVec.getElem_toLEBytes_eq_getElem _ _ _ _ hj (by rw [hl]; omega)]
-  have hp : 256 ^ (m - 1 - i) = 2 ^ (8 * (m - 1 - i)) := by rw [pow_mul]; norm_num
-  simp only [BitVec.getElem_eq_testBit_toNat, BitVec.toNat_ofNat, Nat.testBit_mod_two_pow, hp,
-    Nat.testBit_div_two_pow, hj, decide_true, Bool.true_and, hl]
-  congr 1; omega
-
 theorem toBEBytes_64 (x : BitVec 64) : x.toBEBytes = be64 x.toNat := by
-  rw [toBEBytes_eq 8 rfl, be64, be128_drop]
+  rw [rind.spec.toBEBytes_eq 8 rfl, be64, be128_drop]
 
 theorem toBEBytes_32 (x : BitVec 32) : x.toBEBytes = be32 x.toNat := by
-  rw [toBEBytes_eq 4 rfl, be32, be128_drop]
+  rw [rind.spec.toBEBytes_eq 4 rfl, be32, be128_drop]
 
 theorem ofBe_foldl (l : List (BitVec 8)) (acc : Nat) :
     l.foldl (fun a b => 256 * a + b.toNat) acc =
