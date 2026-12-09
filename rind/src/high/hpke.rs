@@ -492,8 +492,10 @@ fn decapsulate<A: kem::Algorithm>(
     key: &kem::DecapsulationKey<A>,
     enc: &[u8],
 ) -> Result<SharedSecret, Error> {
-    let ciphertext =
-        kem::Ciphertext::<A>::new(enc).map_err(|_| Error::from(KeyFormatError::WrongLength))?;
+    let ciphertext = kem::Ciphertext::<A>::new(enc).map_err(|err| match err {
+        Error::WrongLength => KeyFormatError::WrongLength.into(),
+        err => err,
+    })?;
     Ok(SharedSecret::kem(
         kem,
         key.decapsulate(&ciphertext).as_ref(),
@@ -594,7 +596,8 @@ impl PublicKey {
     /// section 7.1.1, and draft-ietf-hpke-pq's): X25519's 32 bytes, any
     /// value; a NIST curve's uncompressed point, refused off the curve; or a
     /// post-quantum encapsulation key, refused unless its ML-KEM key passes
-    /// FIPS 203's modulus check.
+    /// FIPS 203's modulus check and, for MLKEM768-P256 and MLKEM1024-P384,
+    /// its NIST half is an uncompressed point on the curve.
     pub fn new(kem: &'static Kem, bytes: &[u8]) -> Result<Self, Error> {
         let key = match &kem.kind {
             KemKind::Dh(dh) => {
@@ -846,9 +849,10 @@ impl Recipient {
     /// zeroes. Beside what [`PublicKey::new`] parses, `enc` may be a
     /// compressed or hybrid NIST point, as aws-lc-rs takes one, which the key
     /// schedule hashes as sent. For a post-quantum KEM, `enc` is a ciphertext,
-    /// refused only at the wrong length: implicit rejection decapsulates any
-    /// other to an unrelated secret, so a tampered one fails at the first
-    /// [`Self::open_in_place`].
+    /// refused only at the wrong length or, for MLKEM768-P256 and
+    /// MLKEM1024-P384, when its NIST half is not an uncompressed point on the
+    /// curve: any other decapsulates, a tampered one to an unrelated secret,
+    /// so it fails at the first [`Self::open_in_place`].
     pub fn new(
         suite: Suite,
         private_key: &PrivateKey,
@@ -2305,10 +2309,27 @@ mod tests {
                 rejected(Exporter::sender(&HKDF_SHA256, &public_key, b"").map(|_| ()));
                 rejected(Recipient::new(suite, &private_key, &small_order, b"").map(|_| ()));
             } else {
-                // Every coefficient of ML-KEM's key is 4095, at or above q.
-                rejected(PublicKey::new(kem, &vec![0xff; bytes.len()]).map(|_| ()));
+                // The first two coefficients of ML-KEM's key are 4095, at or
+                // above q.
+                let mut modulus = bytes.to_vec();
+                modulus[..3].fill(0xff);
+                rejected(PublicKey::new(kem, &modulus).map(|_| ()));
                 let short = vec![1; kem.private_len() - 1];
                 rejected(PrivateKey::from_bytes(kem, &short).map(|_| ()));
+            }
+            if matches!(kem.kind, KemKind::MlKem768P256 | KemKind::MlKem1024P384) {
+                // The NIST half comes last, and is refused for what it is.
+                let not_on_curve = |result: Result<(), Error>| {
+                    let reason = KeyFormatError::NotOnCurve.into();
+                    assert_eq!(result.err(), Some(reason), "{kem:?}");
+                };
+                let mut off_curve = bytes.to_vec();
+                *off_curve.last_mut().unwrap() ^= 1;
+                not_on_curve(PublicKey::new(kem, &off_curve).map(|_| ()));
+                let (enc, _) = Sender::new(suite, public_key, b"").unwrap();
+                let mut off_curve = enc.as_ref().to_vec();
+                *off_curve.last_mut().unwrap() ^= 1;
+                not_on_curve(Recipient::new(suite, &private_key, &off_curve, b"").map(|_| ()));
             }
             rejected(PrivateKey::from_bytes(kem, &vec![1; kem.private_len() + 1]).map(|_| ()));
         }

@@ -361,8 +361,10 @@ where
         let (ek_pq, ek_t) = bytes.split_at(prefix(EK, ELEMENT));
         let mlkem_bytes = <C::Kem as Params>::EncapKeyBytes::from_slice(ek_pq)
             .ok_or(KeyFormatError::WrongLength)?;
-        let mlkem = mlkem::EncapKey::from_bytes(&mlkem_bytes)?;
+        // The point first: `mlkem::EncapKey` leaves its decoded form's wipe to
+        // its holder, so nothing may fail after it is decoded.
         let point = C::parse_public(ek_t)?;
+        let mlkem = mlkem::EncapKey::from_bytes(&mlkem_bytes)?;
         Ok(Self {
             bytes,
             point,
