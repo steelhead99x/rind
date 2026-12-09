@@ -297,3 +297,10 @@ impl Drop for SharedSecret {
         low::zeroise(&mut self.0);
     }
 }
+
+#[cfg(test)]
+#[test]
+fn shared_secret_debug_omits_the_bytes() {
+    let secret = SharedSecret([0; 32]);
+    assert_eq!(format!("{secret:?}"), "SharedSecret(..)");
+}

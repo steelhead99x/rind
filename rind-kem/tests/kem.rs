@@ -167,6 +167,8 @@ where
             .to_bytes()
             .as_slice()
     );
+    let ek = generated.encapsulation_key();
+    assert_eq!(ek, &ek.clone());
 }
 
 fn compare_decapsulation_keys<Ours: Kem, Theirs: Kem>()

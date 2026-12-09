@@ -235,6 +235,7 @@ fn bad_shares_are_identified() {
     for suite in SUITES {
         let (shares, commitment) = deal(suite, 3, 4).unwrap();
         let (package, mut signature_shares) = sign(&shares, &[0, 1, 3], b"message");
+        assert!(std::ptr::eq(signature_shares[0].suite(), suite));
         // Participant 2's share, with 1 added to its scalar.
         let _entry = Entry::new_public();
         let bad = &signature_shares[1];

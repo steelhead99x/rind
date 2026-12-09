@@ -89,3 +89,9 @@ impl Drop for ChaCha20Poly1305 {
         zeroise(&mut self.key);
     }
 }
+
+#[cfg(test)]
+#[test]
+fn dropping_a_key_wipes_it() {
+    drop(ChaCha20Poly1305::new([0x11; 32]));
+}

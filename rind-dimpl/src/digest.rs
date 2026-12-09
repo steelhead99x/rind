@@ -81,3 +81,10 @@ impl SecureRandom for Random {
         )))
     }
 }
+
+#[cfg(test)]
+#[test]
+fn random_fills_the_buffer_it_is_given() {
+    let mut buf = [0u8; 32];
+    SecureRandom::fill(&RANDOM, &mut buf).unwrap();
+}

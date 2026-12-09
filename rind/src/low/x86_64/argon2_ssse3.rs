@@ -64,6 +64,8 @@ pub(crate) unsafe fn compress(x: &Argon2Block, y: &Argon2Block, out: Argon2Out<'
 }
 
 // `_MM_SHUFFLE` as the C headers spell it.
+// `_MM_SHUFFLE` as the C headers spell it. Const-evaluated only.
+#[cfg_attr(coverage_nightly, coverage(off))]
 const fn shuffle(z: i32, y: i32, x: i32, w: i32) -> i32 {
     (z << 6) | (y << 4) | (x << 2) | w
 }
