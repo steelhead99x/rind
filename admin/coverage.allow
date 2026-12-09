@@ -52,9 +52,5 @@ rind-rustls/src/sign.rs MlDsa::sign
 # `coverage_attribute` feature, so it cannot be `coverage(off)`.
 rind-rustls/src/kx_group/mlkem.rs MlKem::new
 
-# Zen 5's lazy verified-garbage AES-GCM key. Hosted runners and SDE's Diamond
-# Rapids model are not Zen 5, so the closure never runs.
-rind/src/low/x86_64/ghash.rs GhashTableAvx512::new
-
 # `#[ignore]` helpers `admin/ct-qemu` runs. The coverage suite does not.
 rind/src/low/aarch64/schedules.rs qemu_seed trace_ecdh warm_detection ct_qemu_x25519 ct_qemu_ecdh_p256 ct_qemu_ecdh_p384 ct_qemu_ecdh_p521 ct_qemu_ed25519 ct_qemu_mont16 ct_qemu_mont32 trace_mont words_into
