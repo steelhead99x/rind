@@ -172,8 +172,6 @@ hpke-rs-crypto = "0.8"
 # `hazmat` feature only documents.
 libcrux-kem = { version = "0.0.10", default-features = false }
 x-wing = { version = "0.1.1", default-features = false }
-# SHAKE256 for the CFRG hybrid differential test. SHA3-256 is `sha3`'s.
-shake = "0.1"
 # SPAKE2+ differential tests. aws-lc-rs has no SPAKE2+.
 pakery-crypto = { version = "0.6.2", default-features = false, features = ["std", "p256"] }
 pakery-spake2plus = { version = "0.6.2", default-features = false, features = ["std", "test-utils"] }
