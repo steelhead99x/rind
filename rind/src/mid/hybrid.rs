@@ -553,7 +553,7 @@ mod tests {
         let key = CurveP256::random_scalar(&seed).unwrap();
         let mut expect = [0u8; 32];
         expect[31] = 1;
-        assert_eq!(key.secret_bytes(), expect);
+        assert_eq!(low::ct::into_public(key.secret_bytes()), expect);
     }
 
     #[test]
