@@ -156,8 +156,8 @@ const EXPECTED: [(&str, u64); 4] = [
 ];
 
 /// Under `fips` the module's keys, hashes, and ML-KEM allocate out of this
-/// count, which makes 7 fewer allocations than above with nothing for
-/// [`mlkem768`] to subtract; the counts are the same on every CPU tier.
+/// count, so there is nothing for [`mlkem768`] to subtract, and the counts
+/// are the same on every CPU tier.
 #[cfg(feature = "fips")]
 const EXPECTED: [(&str, u64); 4] = [
     ("ecdsa-p256", 238),

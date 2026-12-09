@@ -3576,7 +3576,7 @@ def report(hosts, tiers, verified, gaps, sizes=None):
             "thread on all of a dedicated host's logical CPUs at once, each thread with its own client and server, "
             "and give the "
             "machine's time per handshake; each host's text gives rind-rustls's throughput there over its "
-            "one-thread rate. A full handshake over rind-rustls's default provider, both peers, makes 245 heap "
+            "one-thread rate. A full handshake over rind-rustls's default provider, both peers, makes 207 heap "
             "allocations with an ECDSA P-256 certificate on x86_64, which `rind-rustls/tests/allocations.rs` pins. "
             "Over rustls's aws-lc-rs provider it makes 214 through Rust's allocator and about 90 more in AWS-LC's C "
             "code, which only a process-wide count such as valgrind's sees (2026-11-13).",
