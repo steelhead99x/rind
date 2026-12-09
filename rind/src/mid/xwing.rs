@@ -125,7 +125,7 @@ impl DecapKey {
         let ss_x = self
             .x
             .diffie_hellman_unchecked(&x25519::PublicKey::from_array(&ct_x));
-        SharedSecret(combiner(ss_m.as_ref(), &ss_x.0, &ct_x, &self.pk_x, &LABEL))
+        combiner(ss_m.as_ref(), &ss_x.0, &ct_x, &self.pk_x)
     }
 }
 
@@ -216,7 +216,7 @@ impl EncapKey {
         ciphertext.bytes[..MLKEM_CIPHERTEXT_LEN].copy_from_slice(ct_m.as_ref());
         ciphertext.bytes[MLKEM_CIPHERTEXT_LEN..].copy_from_slice(&ct_x);
         (
-            SharedSecret(combiner(ss_m.as_ref(), &ss_x.0, &ct_x, &self.pk_x, &LABEL)),
+            combiner(ss_m.as_ref(), &ss_x.0, &ct_x, &self.pk_x),
             ciphertext,
         )
     }
@@ -232,25 +232,16 @@ impl Clone for EncapKey {
     }
 }
 
-/// The CG framework's `C2PRICombiner`, SHA3-256 of
-/// `ss_PQ || ss_T || ct_T || ek_T || label`.
-///
-/// X-Wing's label is [`LABEL`]; MLKEM768-P256 and MLKEM1024-P384 pass their
-/// own. X-Wing's inputs fit one SHA3-256 block. The NIST hybrids do not.
-pub(crate) fn combiner(
-    ss_pq: &[u8],
-    ss_t: &[u8],
-    ct_t: &[u8],
-    ek_t: &[u8],
-    label: &[u8],
-) -> [u8; 32] {
+/// The draft's `Combiner`: SHA3-256 of `ss_M || ss_X || ct_X || pk_X ||
+/// XWingLabel`, which fits one block of the sponge.
+fn combiner(ss_m: &[u8; 32], ss_x: &[u8; 32], ct_x: &[u8; 32], pk_x: &[u8; 32]) -> SharedSecret {
     let mut h = Sha3_256Context::new();
-    h.update(ss_pq);
-    h.update(ss_t);
-    h.update(ct_t);
-    h.update(ek_t);
-    h.update(label);
-    h.finish()
+    h.update(ss_m);
+    h.update(ss_x);
+    h.update(ct_x);
+    h.update(pk_x);
+    h.update(&LABEL);
+    SharedSecret(h.finish())
 }
 
 /// An X-Wing ciphertext, the draft's `ct`: ML-KEM-768's, then X25519's.

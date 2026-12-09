@@ -4,8 +4,9 @@
 //! and P-384 that draft-irtf-cfrg-concrete-hybrid-kems defines.
 //!
 //! See <https://datatracker.ietf.org/doc/draft-irtf-cfrg-concrete-hybrid-kems/>.
-//! The combiner is X-Wing's, in [`super::xwing`]. The elliptic-curve
-//! arithmetic is rind's own. Nothing here branches on a secret except the
+//! The combiner is the one [`super::xwing`] uses, kept apart since `proofs/`
+//! states X-Wing's over its fixed lengths. The elliptic-curve arithmetic is
+//! rind's own. Nothing here branches on a secret except the
 //! in-range bit of a NIST scalar, which [`crate::mid::p256::Scalar`] already
 //! publishes: a rejected candidate says nothing of the one kept.
 
@@ -15,8 +16,7 @@ use crate::error::{Error, KeyFormatError};
 use crate::low;
 use crate::mid::mlkem::{self, FixedArray, Message, MlKem768, MlKem1024, Params};
 use crate::mid::rng::{RandomSource, SystemRandom};
-use crate::mid::sha3::Shake256Sponge;
-use crate::mid::xwing::combiner;
+use crate::mid::sha3::{Sha3_256Context, Shake256Sponge};
 use crate::mid::{p256, p384};
 
 /// A NIST curve as the draft's nominal group.
@@ -276,7 +276,7 @@ where
         let ss_pq = self.mlkem.decaps(&ct_pq);
         let mut ss_t = [0u8; SS];
         C::write_secret(&self.scalar, &ciphertext.point, &mut ss_t);
-        SharedSecret(combiner(ss_pq.as_ref(), &ss_t, ct_t, &self.pk, C::LABEL))
+        combiner(ss_pq.as_ref(), &ss_t, ct_t, &self.pk, C::LABEL)
     }
 }
 
@@ -410,7 +410,7 @@ where
         ct_t_out.copy_from_slice(&ct_t);
         let (_, ek_t) = self.bytes.split_at(prefix(EK, ELEMENT));
         Ok((
-            SharedSecret(combiner(ss_pq.as_ref(), &ss_t, &ct_t, ek_t, C::LABEL)),
+            combiner(ss_pq.as_ref(), &ss_t, &ct_t, ek_t, C::LABEL),
             Ciphertext { bytes, point },
         ))
     }
@@ -517,6 +517,24 @@ impl<C: Curve, const ELEMENT: usize, const CT: usize> AsRef<[u8]> for Ciphertext
     fn as_ref(&self) -> &[u8] {
         &self.bytes
     }
+}
+
+/// The CG framework's `C2PRICombiner`: SHA3-256 of
+/// `ss_PQ || ss_T || ct_T || ek_T || label`.
+fn combiner(
+    ss_pq: &[u8; 32],
+    ss_t: &[u8],
+    ct_t: &[u8],
+    ek_t: &[u8],
+    label: &[u8],
+) -> SharedSecret {
+    let mut h = Sha3_256Context::new();
+    h.update(ss_pq);
+    h.update(ss_t);
+    h.update(ct_t);
+    h.update(ek_t);
+    h.update(label);
+    SharedSecret(h.finish())
 }
 
 /// A 32-byte shared secret, wiped on drop.
