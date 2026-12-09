@@ -225,8 +225,8 @@ impl Algorithm for XWing {
         xwing::DecapKey::generate()
     }
 
-    fn from_seed(_: Internal, seed: &Self::Seed) -> Self::DecapKey {
-        xwing::DecapKey::from_seed(seed)
+    fn from_seed(_: Internal, seed: &Self::Seed) -> Result<Self::DecapKey, Error> {
+        Ok(xwing::DecapKey::from_seed(seed))
     }
 
     fn public_key(_: Internal, key: &Self::DecapKey) -> Self::EncapKey {
@@ -256,8 +256,8 @@ impl Algorithm for XWing {
         key.encaps()
     }
 
-    fn parse_ciphertext(_: Internal, bytes: &[u8]) -> Option<Self::Ciphertext> {
-        xwing::Ciphertext::from_slice(bytes)
+    fn parse_ciphertext(_: Internal, bytes: &[u8]) -> Result<Self::Ciphertext, Error> {
+        xwing::Ciphertext::from_slice(bytes).ok_or(Error::WrongLength)
     }
 
     fn free_decoded(_: Internal, key: &mut Self::EncapKey) {
@@ -451,8 +451,10 @@ def high.kem.XWing.generate :
   mid.xwing.DecapKey.generate M
 
 /-- `XWing::from_seed`. -/
-def high.kem.XWing.from_seed (seed : Std.Array U8 32#usize) : Result (mid.xwing.DecapKey M) :=
-  mid.xwing.DecapKey.from_seed M seed
+def high.kem.XWing.from_seed (seed : Std.Array U8 32#usize) :
+    Result (core.result.Result (mid.xwing.DecapKey M) error.Error) := do
+  let key ← mid.xwing.DecapKey.from_seed M seed
+  ok (.Ok key)
 
 /-- `XWing::public_key`. -/
 def high.kem.XWing.public_key (key : mid.xwing.DecapKey M) : Result (mid.xwing.EncapKey M) :=
@@ -479,7 +481,11 @@ def high.kem.XWing.encapsulate (key : mid.xwing.EncapKey M) :
   mid.xwing.EncapKey.encaps M key
 
 /-- `XWing::parse_ciphertext`. -/
-def high.kem.XWing.parse_ciphertext (bytes : Slice U8) : Result (Option mid.xwing.Ciphertext) :=
-  mid.xwing.Ciphertext.from_slice bytes
+def high.kem.XWing.parse_ciphertext (bytes : Slice U8) :
+    Result (core.result.Result mid.xwing.Ciphertext error.Error) := do
+  let o ← mid.xwing.Ciphertext.from_slice bytes
+  match o with
+  | none => ok (.Err .WrongLength)
+  | some c => ok (.Ok c)
 
 end rind.x86_64
