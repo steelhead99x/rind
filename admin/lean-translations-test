@@ -1,0 +1,135 @@
+#!/usr/bin/env python3
+"""Exercise scoped lean's family selection and the arguments around it."""
+
+import os
+import shutil
+import stat
+import subprocess
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def write(path, source):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(source, encoding="utf-8")
+
+
+def prove(*args, env=None):
+    return subprocess.run(
+        ["bash", "admin/prove", *args],
+        cwd=ROOT,
+        env=env if env is not None else os.environ.copy(),
+        capture_output=True,
+        text=True,
+    )
+
+
+bad_name = prove("lean", "not a module")
+assert bad_name.returncode == 2 and "not a Lean module name" in bad_name.stderr, bad_name
+
+missing = prove("lean", "Rind.NoSuch")
+assert missing.returncode == 1 and "no Lean module Rind.NoSuch" in missing.stderr, missing
+
+translate_only = os.environ.copy()
+translate_only["PROVE_TRANSLATE_ONLY"] = "1"
+partial = prove("lean", "Rind.X86_64.AesGcm", env=translate_only)
+assert partial.returncode == 2 and "PROVE_TRANSLATE_ONLY requires a whole lean run" in partial.stderr, partial
+
+server_on_lean = os.environ.copy()
+server_on_lean["SPEC_TESTS_SERVER"] = "/bin/true"
+refused = prove("lean", env=server_on_lean)
+assert refused.returncode == 2 and "only spec-tests takes SPEC_TESTS_SERVER" in refused.stderr, refused
+
+absent = os.environ.copy()
+absent["SPEC_TESTS_SERVER"] = "/no/such/spec-server"
+gone = prove("spec-tests", env=absent)
+assert gone.returncode == 1 and "must be an executable file" in gone.stderr, gone
+
+scratch = ROOT / ".tmp"
+scratch.mkdir(exist_ok=True)
+with TemporaryDirectory(dir=scratch) as directory:
+    plain = Path(directory) / "spec-server"
+    plain.write_text("", encoding="utf-8")
+    plain.chmod(stat.S_IRUSR | stat.S_IWUSR)
+    unexecutable = os.environ.copy()
+    unexecutable["SPEC_TESTS_SERVER"] = str(plain)
+    denied = prove("spec-tests", env=unexecutable)
+    assert denied.returncode == 1 and "must be an executable file" in denied.stderr, denied
+
+extra = prove("spec-server", "again")
+assert extra.returncode == 2, extra
+extra_tests = prove("spec-tests", "again")
+assert extra_tests.returncode == 2, extra_tests
+
+
+def select(*modules):
+    result = subprocess.run(
+        ["admin/lean-translations", *modules], cwd=root, capture_output=True, text=True
+    )
+    assert result.returncode == 0, result
+    return result.stdout.split()
+
+
+with TemporaryDirectory(dir=scratch) as directory:
+    root = Path(directory)
+    (root / "admin").mkdir()
+    shutil.copy2(ROOT / "admin/lean-translations", root / "admin")
+    shutil.copy2(ROOT / ".gitignore", root)
+    subprocess.run(["git", "init", "--quiet"], cwd=root, check=True)
+
+    rind = root / "proofs/Rind"
+    write(rind / "Slice.lean", "module\n")
+    write(rind / "X86_64/Simd.lean", "module\npublic import Rind.Slice\n")
+    write(rind / "X86_64/AeadDispatch.lean", "module\npublic import Rind.X86_64.Funs\n")
+    write(
+        rind / "X86_64/AesGcm.lean",
+        "module\npublic import Rind.X86_64.Simd\npublic import Rind.X86_64.AeadDispatch\n",
+    )
+    write(rind / "Der/Spec.lean", "module\nimport all Rind.Der.Funs\n")
+    write(rind / "Aarch64/Spec.lean", "module\nimport Rind.Aarch64.X25519\n")
+    write(rind / "ScopedCheck.lean", "module\npublic meta import Rind.X86_64.AesGcm\n")
+
+    # On a cold checkout, a root outside the translated namespaces still
+    # selects the families of the generated modules its imports reach.
+    assert select("Rind.ScopedCheck") == ["Der", "Sha256x8Ops", "X86_64"]
+    assert select("Rind.Der.Spec") == ["Der"]
+    # Untracked hand-written modules are walked, not taken for generated ones.
+    assert select("Rind.X86_64.Simd") == []
+    # A generated module present on a warm checkout is still generated.
+    write(rind / "X86_64/Funs.lean", "module\n")
+    write(rind / "Aarch64/X25519.lean", "module\n")
+    assert select("Rind.X86_64.AesGcm") == ["Der", "Sha256x8Ops", "X86_64"]
+    assert select("Rind.Aarch64.Spec", "Rind.Der.Spec") == ["Aarch64", "Der"]
+
+    # A copy of an x86_64 proof is that proof's imports renamed, so it selects
+    # the copy's target and not x86_64's extraction.
+    write(rind / "X86_64/KemModel.lean", "module\npublic import Rind.X86_64.Funs\n")
+    write(rind / "Aarch64/KemCheck.lean", "module\npublic import Rind.Aarch64.KemModel\n")
+    assert select("Rind.Aarch64.KemCheck") == ["Aarch64", "Der"]
+    write(rind / "X86_64/Sha.lean", "module\npublic import Rind.X86_64.Funs\n")
+    write(rind / "Mcu/ShaCheck.lean", "module\npublic import Rind.Mcu.Sha\n")
+    assert select("Rind.Mcu.ShaCheck") == ["Mcu"]
+    write(rind / "Portable/Note.lean", "module\npublic import Rind.Portable.Funs\n")
+    assert select("Rind.Portable.Note") == ["Der", "Portable"]
+    write(rind / "Armv7/Note.lean", "module\npublic import Rind.Armv7.Funs\n")
+    assert select("Rind.Armv7.Note") == ["Armv7"]
+    write(rind / "Argon2/Note.lean", "module\npublic import Rind.Argon2.Funs\n")
+    assert select("Rind.Argon2.Note") == ["Argon2"]
+
+    write(rind / "Typo.lean", "module\nimport Rind.Missing\n")
+    typo = subprocess.run(
+        ["admin/lean-translations", "Rind.Typo"], cwd=root, capture_output=True, text=True
+    )
+    assert typo.returncode == 1 and "Rind.Missing is neither in proofs/ nor a translation" in typo.stderr, typo
+
+smoke = subprocess.run(
+    ["admin/lean-translations", "Rind.X86_64.AesGcm"],
+    cwd=ROOT,
+    capture_output=True,
+    text=True,
+)
+assert smoke.returncode == 0, smoke
+assert "X86_64" in smoke.stdout.split(), smoke
+assert "Aarch64" not in smoke.stdout.split(), smoke

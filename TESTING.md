@@ -524,7 +524,9 @@ On aarch64 macOS, `nix develop .#prove --command admin/prove lean` translates
 every target and builds the Lean proofs, so a proof iterates without a
 dispatched `prove` run. It cannot run the intrinsic vectors, which need an
 x86_64 Linux CPU with AVX2, so it names them as not run and exits nonzero, and
-it computes no cache key. The HOL Light proofs, `vg`, and the cosimulation are
+it computes no cache key. `admin/prove lean <Module>`, such as
+`Rind.X86_64.AesGcm`, builds that module and skips translations its imports
+do not reach. The HOL Light proofs, `vg`, and the cosimulation are
 not run on macOS.
 
 ## Scheduled workflows

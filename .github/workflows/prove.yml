@@ -363,31 +363,76 @@ jobs:
           check: lean
           key: ${{ steps.key.outputs.key }}
 
+  # Links `spec-server` once for the spec tests' rows below. Linking
+  # compiles every Mathlib module it imports to C, about 15 minutes that
+  # Mathlib's cache does not save, which each row used to repeat. The cache
+  # keeps those `.c` and `.o` files across runs whose toolchain and manifest
+  # match; a changed proof restores the previous objects and rebuilds what
+  # moved. A dispatch naming `spec-tests` runs this job too
+  # (`sh/select-jobs.sh` still prints only the named job).
+  spec-server-build:
+    needs: select
+    if: ${{ !cancelled() && (!inputs.jobs || contains(fromJSON(needs.select.outputs.jobs || '[]'), 'spec-server-build') || contains(fromJSON(needs.select.outputs.jobs || '[]'), 'spec-tests')) && github.event_name != 'push' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/nix
+
+      - name: Restore Mathlib objects
+        id: mathlib
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            proofs/.lake/build/ir
+            proofs/.lake/build/lib
+          key: spec-server-${{ hashFiles('proofs/lean-toolchain', 'proofs/lake-manifest.json', 'proofs/lakefile.toml') }}-${{ hashFiles('proofs/**/*.lean', 'proofs/**/*.toml') }}
+          restore-keys: spec-server-${{ hashFiles('proofs/lean-toolchain', 'proofs/lake-manifest.json', 'proofs/lakefile.toml') }}-
+
+      - name: Link spec-server
+        run: nix develop .#prove --command admin/prove spec-server
+
+      - name: Save Mathlib objects
+        if: github.ref == 'refs/heads/main' && steps.mathlib.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            proofs/.lake/build/ir
+            proofs/.lake/build/lib
+          key: spec-server-${{ hashFiles('proofs/lean-toolchain', 'proofs/lake-manifest.json', 'proofs/lakefile.toml') }}-${{ hashFiles('proofs/**/*.lean', 'proofs/**/*.toml') }}
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: spec-server
+          path: proofs/.lake/build/bin/spec-server
+          if-no-files-found: error
+
   # The spec tests, on every vector the driver's filters admit and on random
-  # inputs from the run's own seed. Linking `spec-server` compiles every
-  # Mathlib module it imports to C, about 15 minutes that Mathlib's cache does
-  # not save, so this job keeps that out of the lean job's time.
+  # inputs from the run's own seed, against `spec-server-build`'s binary.
   #
   # The tests took 11,600 s of one core's time, 3,570 s of it in one ML-KEM-1024
-  # section, which with the 18-minute build took 77 to 79 minutes of the 90
-  # and twice ran past them. Each row runs one group of the driver's sections
+  # section. Each row runs one group of the driver's sections
   # (`GROUPS` in `admin/spec-tests/src/main.rs`) on its own runner, the
   # sections split so that none takes over about 15 minutes, so a row takes
-  # the 17 to 27-minute build plus the group's sections over four cores, 10 to
-  # 22 minutes on the runners measured, and each group checks its family's
-  # specs. ML-KEM's sections filled one runner's four cores for 28 minutes, so
-  # three groups share them. ML-DSA's are two groups, `mldsa.a`, ML-DSA-87's
-  # four sections, and `mldsa.b`, ML-DSA-65's three and ML-DSA-44's two, whose
-  # rows took 37 and 32 minutes on the runners (2026-12-02): the build, then
-  # about 7 minutes of sections, each at most 7.3. SLH-DSA's sets are two
-  # groups of three `f` and three `s` sets, whose rows took 35 and 40 minutes
-  # on the runners (2026-12-01): the build, then 16 to 17 minutes of sections,
-  # the slowest SHAKE-256f's at 15. The slowest row took 50 minutes of the 90,
-  # which the runners' speed, up to 1.6 times as much between runs, makes room
-  # for. The driver prints each section's time.
+  # the group's sections over four cores, 10 to 22 minutes on the runners
+  # measured, and each group checks its family's specs. ML-KEM's sections
+  # filled one runner's four cores for 28 minutes, so three groups share them.
+  # ML-DSA's are two groups, `mldsa.a`, ML-DSA-87's four sections, and
+  # `mldsa.b`, ML-DSA-65's three and ML-DSA-44's two, whose rows took 37 and
+  # 32 minutes on the runners (2026-12-02) including the link this job no
+  # longer repeats, then about 7 minutes of sections, each at most 7.3.
+  # SLH-DSA's sets are two groups of three `f` and three `s` sets, whose rows
+  # took 35 and 40 minutes on the runners (2026-12-01) including that link,
+  # then 16 to 17 minutes of sections, the slowest SHAKE-256f's at 15. The
+  # 90 minutes is that section time plus the old link, which the runners'
+  # speed, up to 1.6 times as much between runs, makes room for. The driver
+  # prints each section's time.
   spec-tests:
-    needs: select
-    if: ${{ !cancelled() && (!inputs.jobs || contains(fromJSON(needs.select.outputs.jobs || '[]'), 'spec-tests')) && github.event_name != 'push' }}
+    needs: [select, spec-server-build]
+    if: ${{ !cancelled() && (!inputs.jobs || contains(fromJSON(needs.select.outputs.jobs || '[]'), 'spec-tests')) && github.event_name != 'push' && needs.spec-server-build.result == 'success' }}
     strategy:
       fail-fast: false
       matrix:
@@ -402,9 +447,18 @@ jobs:
 
       - uses: ./.github/actions/nix
 
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: spec-server
+          path: ${{ runner.temp }}/spec-server
+
+      # An artifact keeps no file mode.
       - name: Test the specs
-        run: nix develop .#prove --command admin/prove spec-tests
+        run: |
+          chmod +x "$SPEC_TESTS_SERVER"
+          nix develop .#prove --command admin/prove spec-tests
         env:
+          SPEC_TESTS_SERVER: ${{ runner.temp }}/spec-server/spec-server
           SPEC_TESTS_FULL: 1
           SPEC_TESTS_GROUP: ${{ matrix.group }}
           SPEC_TESTS_SEED: ${{ github.run_id }}

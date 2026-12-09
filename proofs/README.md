@@ -17,6 +17,11 @@ push to main that changes rind's source or these files. A failure gates no
 merge; it alerts, and a release publishes only once these proofs passed on
 the code it releases.
 
+`admin/prove lean Rind.X86_64.AesGcm` builds that module and the translations
+its imports reach, then stops. It skips the other targets' translations, the
+intrinsic vectors, and the kernel replay, and it writes no cache key, so it
+is not a pass of `lean`.
+
 `lakefile.toml` turns on Lake's artifact cache, which lives in the Lean
 toolchain's directory under `~/.elan` and every checkout of a user shares, so
 a new worktree hard-links, or across filesystems copies, the Mathlib and
@@ -3820,8 +3825,10 @@ Beyond Lean's kernel:
 
 `admin/spec-tests` tests the transliterations above against what they
 transliterate. `admin/prove spec-tests` builds the specs into an executable,
-`Rind/SpecTest/Server.lean`'s `spec-server`, and the driver runs each on its
-algorithm's published vectors in `thirdparty/vectors/` (CAVP's, Wycheproof's,
+`Rind/SpecTest/Server.lean`'s `spec-server`, unless `SPEC_TESTS_SERVER` names
+one already linked. `admin/prove spec-server` only links that executable,
+which the `prove` workflow does once and passes to every spec-test row. The
+driver runs each spec on its algorithm's published vectors in `thirdparty/vectors/` (CAVP's, Wycheproof's,
 CCTV's, aws-lc's, and the RFCs' own), and ML-DSA's and SLH-DSA's ACVP vectors in
 `thirdparty/acvp/`, and on random inputs from a fixed seed
 compared with rind's output, and fails on any disagreement. The seed
