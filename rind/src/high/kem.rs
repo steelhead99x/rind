@@ -6,6 +6,7 @@ use core::panic::{RefUnwindSafe, UnwindSafe};
 use crate::Error;
 use crate::error::KeyFormatError;
 use crate::low;
+use crate::mid::hybrid;
 use crate::mid::mlkem::{self, FixedArray, Params};
 pub use crate::mid::mlkem::{MlKem512, MlKem768, MlKem1024};
 use crate::mid::xwing;
@@ -18,15 +19,27 @@ use crate::mid::xwing;
 #[derive(Debug)]
 pub enum XWing {}
 
+/// MLKEM768-P256: P-256 and ML-KEM-768, as
+/// draft-irtf-cfrg-concrete-hybrid-kems defines it.
+#[derive(Debug)]
+pub enum MlKem768P256 {}
+
+/// MLKEM1024-P384: P-384 and ML-KEM-1024, as
+/// draft-irtf-cfrg-concrete-hybrid-kems defines it.
+#[derive(Debug)]
+pub enum MlKem1024P384 {}
+
 mod sealed {
     pub trait Sealed {}
     impl<P: super::Params> Sealed for P {}
     impl Sealed for super::XWing {}
+    impl Sealed for super::MlKem768P256 {}
+    impl Sealed for super::MlKem1024P384 {}
 }
 
 /// A key encapsulation algorithm: an ML-KEM parameter set, [`MlKem512`],
-/// [`MlKem768`], or [`MlKem1024`], or [`XWing`], the hybrid of X25519 and
-/// ML-KEM-768.
+/// [`MlKem768`], or [`MlKem1024`], or a hybrid, [`XWing`], [`MlKem768P256`],
+/// or [`MlKem1024P384`].
 ///
 /// Each key, ciphertext, and secret names its algorithm, so a ciphertext of
 /// one fails to compile against a key of another.
@@ -53,7 +66,7 @@ pub trait Algorithm: sealed::Sealed + fmt::Debug + Sized + Plain {
     #[doc(hidden)]
     fn generate(_: Internal) -> Result<(Self::DecapKey, Self::Seed), Error>;
     #[doc(hidden)]
-    fn from_seed(_: Internal, seed: &Self::Seed) -> Self::DecapKey;
+    fn from_seed(_: Internal, seed: &Self::Seed) -> Result<Self::DecapKey, Error>;
     #[doc(hidden)]
     fn public_key(_: Internal, key: &Self::DecapKey) -> Self::EncapKey;
     #[doc(hidden)]
@@ -72,7 +85,7 @@ pub trait Algorithm: sealed::Sealed + fmt::Debug + Sized + Plain {
         key: &Self::EncapKey,
     ) -> Result<(Self::SharedSecret, Self::Ciphertext), Error>;
     #[doc(hidden)]
-    fn parse_ciphertext(_: Internal, bytes: &[u8]) -> Option<Self::Ciphertext>;
+    fn parse_ciphertext(_: Internal, bytes: &[u8]) -> Result<Self::Ciphertext, Error>;
     /// Wipes and frees what a key holds only decoded, so that its holder's
     /// drop can wipe the rest of its value.
     #[doc(hidden)]
@@ -125,8 +138,8 @@ impl<P: Params> Algorithm for P {
         mlkem::DecapKey::generate()
     }
 
-    fn from_seed(_: Internal, seed: &Self::Seed) -> Self::DecapKey {
-        mlkem::DecapKey::from_seed(seed)
+    fn from_seed(_: Internal, seed: &Self::Seed) -> Result<Self::DecapKey, Error> {
+        Ok(mlkem::DecapKey::from_seed(seed))
     }
 
     fn public_key(_: Internal, key: &Self::DecapKey) -> Self::EncapKey {
@@ -157,8 +170,8 @@ impl<P: Params> Algorithm for P {
         key.encaps()
     }
 
-    fn parse_ciphertext(_: Internal, bytes: &[u8]) -> Option<Self::Ciphertext> {
-        mlkem::Ciphertext::from_slice(bytes)
+    fn parse_ciphertext(_: Internal, bytes: &[u8]) -> Result<Self::Ciphertext, Error> {
+        mlkem::Ciphertext::from_slice(bytes).ok_or(Error::WrongLength)
     }
 
     fn free_decoded(_: Internal, key: &mut Self::EncapKey) {
@@ -183,8 +196,8 @@ impl Algorithm for XWing {
         xwing::DecapKey::generate()
     }
 
-    fn from_seed(_: Internal, seed: &Self::Seed) -> Self::DecapKey {
-        xwing::DecapKey::from_seed(seed)
+    fn from_seed(_: Internal, seed: &Self::Seed) -> Result<Self::DecapKey, Error> {
+        Ok(xwing::DecapKey::from_seed(seed))
     }
 
     fn public_key(_: Internal, key: &Self::DecapKey) -> Self::EncapKey {
@@ -214,8 +227,8 @@ impl Algorithm for XWing {
         key.encaps()
     }
 
-    fn parse_ciphertext(_: Internal, bytes: &[u8]) -> Option<Self::Ciphertext> {
-        xwing::Ciphertext::from_slice(bytes)
+    fn parse_ciphertext(_: Internal, bytes: &[u8]) -> Result<Self::Ciphertext, Error> {
+        xwing::Ciphertext::from_slice(bytes).ok_or(Error::WrongLength)
     }
 
     fn free_decoded(_: Internal, key: &mut Self::EncapKey) {
@@ -226,6 +239,78 @@ impl Algorithm for XWing {
         key.free_decoded();
     }
 }
+
+macro_rules! nist_hybrid {
+    ($marker:ty, $decap:ty, $encap:ty, $ct:ty) => {
+        impl Algorithm for $marker {
+            type DecapKey = $decap;
+            type EncapKey = $encap;
+            type Ciphertext = $ct;
+            type SharedSecret = hybrid::SharedSecret;
+            type Seed = [u8; 32];
+
+            fn generate(_: Internal) -> Result<(Self::DecapKey, Self::Seed), Error> {
+                <$decap>::generate()
+            }
+
+            fn from_seed(_: Internal, seed: &Self::Seed) -> Result<Self::DecapKey, Error> {
+                <$decap>::from_seed(seed)
+            }
+
+            fn public_key(_: Internal, key: &Self::DecapKey) -> Self::EncapKey {
+                key.encapsulation_key()
+            }
+
+            fn decapsulate(
+                _: Internal,
+                key: &Self::DecapKey,
+                ciphertext: &Self::Ciphertext,
+            ) -> Self::SharedSecret {
+                key.decaps(ciphertext)
+            }
+
+            fn parse_encapsulation_key(_: Internal, bytes: &[u8]) -> Result<Self::EncapKey, Error> {
+                <$encap>::from_bytes(bytes)
+            }
+
+            fn encapsulation_key_bytes(_: Internal, key: &Self::EncapKey) -> &[u8] {
+                key.as_bytes()
+            }
+
+            fn encapsulate(
+                _: Internal,
+                key: &Self::EncapKey,
+            ) -> Result<(Self::SharedSecret, Self::Ciphertext), Error> {
+                key.encaps()
+            }
+
+            fn parse_ciphertext(_: Internal, bytes: &[u8]) -> Result<Self::Ciphertext, Error> {
+                <$ct>::parse(bytes)
+            }
+
+            fn free_decoded(_: Internal, key: &mut Self::EncapKey) {
+                key.free_decoded();
+            }
+
+            fn free_decap_decoded(_: Internal, key: &mut Self::DecapKey) {
+                key.free_decoded();
+            }
+        }
+    };
+}
+
+nist_hybrid!(
+    MlKem768P256,
+    hybrid::DecapP256,
+    hybrid::EncapP256,
+    hybrid::CiphertextP256
+);
+nist_hybrid!(
+    MlKem1024P384,
+    hybrid::DecapP384,
+    hybrid::EncapP384,
+    hybrid::CiphertextP384
+);
 
 /// A decapsulation key, which decapsulates any number of ciphertexts, and
 /// its encapsulation key; wiped on drop.
@@ -267,13 +352,14 @@ impl<A: Algorithm> DecapsulationKey<A> {
 
     /// Expands a seed into its key: 64 bytes for ML-KEM, FIPS 203's
     /// `d || z`, as `ML-KEM.KeyGen_internal` takes it, and 32 for X-Wing,
-    /// the draft's private key, as `GenerateKeyPairDerand` takes it.
+    /// MLKEM768-P256, and MLKEM1024-P384, the draft's private key.
     ///
-    /// Fails with [`Error::KeyRejected`] for any other length.
+    /// Fails with [`Error::KeyRejected`] for any other length, and for a
+    /// hybrid seed whose NIST scalar sampling rejects every candidate.
     pub fn from_seed(seed: &[u8]) -> Result<Self, Error> {
         let seed = A::Seed::from_slice(seed).ok_or(KeyFormatError::WrongLength)?;
         Ok(Self::from_parts(
-            A::from_seed(Internal(()), &seed),
+            A::from_seed(Internal(()), &seed)?,
             Some(seed),
         ))
     }
@@ -404,8 +490,10 @@ pub struct EncapsulationKey<A: Algorithm> {
 impl<A: Algorithm> EncapsulationKey<A> {
     /// Parses a peer's encapsulation key.
     ///
-    /// Fails with [`Error::KeyRejected`] for the wrong length, or if its
-    /// ML-KEM key fails FIPS-203's modulus check.
+    /// Fails with [`Error::KeyRejected`] for the wrong length, if its
+    /// ML-KEM key fails FIPS-203's modulus check, or, for MLKEM768-P256 and
+    /// MLKEM1024-P384, if the traditional half is not an uncompressed point
+    /// on the curve.
     pub fn new(bytes: &[u8]) -> Result<Self, Error> {
         A::parse_encapsulation_key(Internal(()), bytes).map(|key| Self { key })
     }
@@ -427,6 +515,32 @@ impl EncapsulationKey<XWing> {
     ) -> (Ciphertext<XWing>, SharedSecret<XWing>) {
         let (secret, ciphertext) = self.key.encaps_internal(eseed);
         (Ciphertext(ciphertext), SharedSecret(secret))
+    }
+}
+
+#[cfg(test)]
+impl EncapsulationKey<MlKem768P256> {
+    /// `EncapsDerand` with the draft's randomness: ML-KEM's message, then
+    /// P-256's 128-byte scalar seed.
+    pub(crate) fn encapsulate_with(
+        &self,
+        randomness: &[u8; hybrid::P256_RANDOM],
+    ) -> Result<(Ciphertext<MlKem768P256>, SharedSecret<MlKem768P256>), Error> {
+        let (secret, ciphertext) = self.key.encaps_derand(randomness)?;
+        Ok((Ciphertext(ciphertext), SharedSecret(secret)))
+    }
+}
+
+#[cfg(test)]
+impl EncapsulationKey<MlKem1024P384> {
+    /// `EncapsDerand` with the draft's randomness: ML-KEM's message, then
+    /// P-384's 48-byte scalar seed.
+    pub(crate) fn encapsulate_with(
+        &self,
+        randomness: &[u8; hybrid::P384_RANDOM],
+    ) -> Result<(Ciphertext<MlKem1024P384>, SharedSecret<MlKem1024P384>), Error> {
+        let (secret, ciphertext) = self.key.encaps_derand(randomness)?;
+        Ok((Ciphertext(ciphertext), SharedSecret(secret)))
     }
 }
 
@@ -471,7 +585,14 @@ const _: () = {
             assert!(size_of::<Result<DecapsulationKey<$a>, Error>>() < 8192);
         )*};
     }
-    small!(MlKem512, MlKem768, MlKem1024, XWing);
+    small!(
+        MlKem512,
+        MlKem768,
+        MlKem1024,
+        XWing,
+        MlKem768P256,
+        MlKem1024P384
+    );
 };
 
 // Each field's drop wipes it, so a decapsulation key must hold no padding
@@ -487,7 +608,14 @@ const _: () = {
             );
         )*};
     }
-    unpadded!(MlKem512, MlKem768, MlKem1024, XWing);
+    unpadded!(
+        MlKem512,
+        MlKem768,
+        MlKem1024,
+        XWing,
+        MlKem768P256,
+        MlKem1024P384
+    );
 };
 
 /// The 32 secret random bytes one encapsulation turns into its shared
@@ -554,11 +682,11 @@ impl<A: Algorithm> Ciphertext<A> {
     /// Takes a ciphertext the peer sent.
     ///
     /// Fails with [`Error::WrongLength`] unless it is the algorithm's
-    /// length.
+    /// length. MLKEM768-P256 and MLKEM1024-P384 also fail with
+    /// [`Error::KeyRejected`] when the traditional half is not an
+    /// uncompressed point on the curve.
     pub fn new(bytes: &[u8]) -> Result<Self, Error> {
-        A::parse_ciphertext(Internal(()), bytes)
-            .map(Self)
-            .ok_or(Error::WrongLength)
+        A::parse_ciphertext(Internal(()), bytes).map(Self)
     }
 }
 
@@ -1279,13 +1407,325 @@ mod tests {
                 0x0040 => check::<MlKem512>(&v, encaps),
                 0x0041 => check::<MlKem768>(&v, encaps),
                 0x0042 => check::<MlKem1024>(&v, encaps),
+                0x0050 => check::<MlKem768P256>(&v, |key, randomness| {
+                    let randomness = randomness.try_into().unwrap();
+                    let (ciphertext, secret) = key.encapsulate_with(&randomness).unwrap();
+                    (secret_bytes(&secret), ciphertext)
+                }),
+                0x0051 => check::<MlKem1024P384>(&v, |key, randomness| {
+                    let randomness = randomness.try_into().unwrap();
+                    let (ciphertext, secret) = key.encapsulate_with(&randomness).unwrap();
+                    (secret_bytes(&secret), ciphertext)
+                }),
                 0x647a => check::<XWing>(&v, xwing_encaps),
                 id => panic!("unexpected KEM {id:#06x}"),
             }
             ids.push(v.kem_id);
         }
         ids.sort_unstable();
-        assert_eq!(ids, [0x0040, 0x0041, 0x0042, 0x0042, 0x647a, 0x647a]);
+        assert_eq!(
+            ids,
+            [
+                0x0040, 0x0041, 0x0042, 0x0042, 0x0050, 0x0050, 0x0051, 0x647a, 0x647a
+            ]
+        );
+    }
+
+    #[derive(Deserialize)]
+    struct ConcreteHybridFile {
+        mlkem768_p256: Vec<ConcreteHybridVector>,
+        mlkem1024_p384: Vec<ConcreteHybridVector>,
+    }
+
+    #[derive(Deserialize)]
+    struct ConcreteHybridVector {
+        #[serde(with = "hex::serde")]
+        seed: Vec<u8>,
+        #[serde(with = "hex::serde")]
+        randomness: Vec<u8>,
+        #[serde(with = "hex::serde")]
+        encapsulation_key: Vec<u8>,
+        #[serde(with = "hex::serde")]
+        decapsulation_key: Vec<u8>,
+        #[serde(with = "hex::serde")]
+        ciphertext: Vec<u8>,
+        #[serde(with = "hex::serde")]
+        shared_secret: Vec<u8>,
+    }
+
+    fn concrete_hybrid<A>(
+        vectors: &[ConcreteHybridVector],
+        encapsulate: impl Fn(&EncapsulationKey<A>, &[u8]) -> (Ciphertext<A>, SharedSecret<A>),
+    ) where
+        A: Algorithm,
+    {
+        assert_eq!(vectors.len(), 10);
+        for (i, v) in vectors.iter().enumerate() {
+            assert_eq!(v.seed, v.decapsulation_key, "{i}");
+            let key = DecapsulationKey::<A>::from_seed(&v.seed).unwrap();
+            assert_eq!(key.public_key().as_ref(), v.encapsulation_key, "{i}");
+            assert_eq!(seed_bytes(&key), v.seed, "{i}");
+
+            let ek = EncapsulationKey::<A>::new(&v.encapsulation_key).unwrap();
+            let (ciphertext, secret) = encapsulate(&ek, &v.randomness);
+            assert_eq!(ciphertext.as_ref(), v.ciphertext, "{i}");
+            assert_eq!(secret_bytes(&secret), v.shared_secret, "{i}");
+            assert_eq!(
+                decapsulate(&key, &v.ciphertext).unwrap(),
+                v.shared_secret,
+                "{i}"
+            );
+        }
+    }
+
+    /// draft-irtf-cfrg-concrete-hybrid-kems's test vectors: key generation
+    /// from the seed, encapsulation of `randomness`, and decapsulation.
+    #[test]
+    fn concrete_hybrid_draft_vectors() {
+        let file: ConcreteHybridFile =
+            serde_json::from_reader(thirdparty("concrete-hybrid-kems/test-vectors.json")).unwrap();
+        concrete_hybrid::<MlKem768P256>(&file.mlkem768_p256, |key, randomness| {
+            let randomness = randomness.try_into().unwrap();
+            key.encapsulate_with(&randomness).unwrap()
+        });
+        concrete_hybrid::<MlKem1024P384>(&file.mlkem1024_p384, |key, randomness| {
+            let randomness = randomness.try_into().unwrap();
+            key.encapsulate_with(&randomness).unwrap()
+        });
+    }
+
+    /// A point that is the right length but not on the curve is refused, as
+    /// is a ciphertext whose traditional half is not.
+    #[test]
+    fn hybrid_refuses_off_curve_points() {
+        fn check<A: Algorithm>(element: usize) {
+            let key = DecapsulationKey::<A>::generate().unwrap();
+            let mut pk = key.public_key().as_ref().to_vec();
+            let point = pk.len() - element;
+            pk[point] ^= 0x01;
+            assert!(matches!(
+                EncapsulationKey::<A>::new(&pk),
+                Err(Error::KeyRejected(_))
+            ));
+            let (ciphertext, _) = key.public_key().encapsulate().unwrap();
+            let mut ct = ciphertext.as_ref().to_vec();
+            let point = ct.len() - element;
+            ct[point] ^= 0x01;
+            assert!(matches!(
+                Ciphertext::<A>::new(&ct),
+                Err(Error::KeyRejected(_))
+            ));
+        }
+        check::<MlKem768P256>(65);
+        check::<MlKem1024P384>(97);
+    }
+
+    /// Under `admin/ctgrind`, memcheck fails this if key generation,
+    /// encapsulation, or decapsulation branches on or indexes by the seed
+    /// or a secret derived from it.
+    #[test]
+    fn hybrid_stays_secret() {
+        fn check<A: Algorithm>() {
+            let key = DecapsulationKey::<A>::generate().unwrap();
+            let (ciphertext, secret) = key.public_key().encapsulate().unwrap();
+            let decapsulated = key.decapsulate(&ciphertext);
+            let loaded = DecapsulationKey::<A>::from_seed(key.to_seed().unwrap().as_ref()).unwrap();
+            let again = loaded.decapsulate(&ciphertext);
+            let mut bytes = ciphertext.as_ref().to_vec();
+            bytes[0] ^= 1;
+            let rejected = key.decapsulate(&Ciphertext::new(&bytes).unwrap());
+            assert_eq!(secret_bytes(&decapsulated), secret_bytes(&secret));
+            assert_eq!(secret_bytes(&again), secret_bytes(&secret));
+            assert_ne!(secret_bytes(&rejected), secret_bytes(&secret));
+        }
+        check::<MlKem768P256>();
+        check::<MlKem1024P384>();
+    }
+
+    /// The hybrids against RustCrypto's ML-KEM, P-256, and P-384, composed
+    /// as the CFRG draft specifies. aws-lc-rs has neither KEM. Each side is
+    /// given the same seed and encapsulation randomness.
+    #[cfg(not(any(miri, target_family = "wasm")))]
+    #[test]
+    fn hybrid_matches_rustcrypto() {
+        use ml_kem::kem::{Decapsulate, KeyExport};
+        use ml_kem::{B32, MlKem768, MlKem1024};
+        use p256::elliptic_curve::sec1::ToSec1Point;
+        use sha3::{Digest, Sha3_256};
+        use shake::{ExtendableOutput, Update, XofReader};
+
+        fn declassify(bytes: &[u8]) -> Vec<u8> {
+            let mut bytes = bytes.to_vec();
+            low::ct::public_slice(&mut bytes);
+            bytes
+        }
+
+        fn shake256(seed: &[u8], out: &mut [u8]) {
+            let mut hasher = shake::Shake256::default();
+            hasher.update(seed);
+            hasher.finalize_xof().read(out);
+        }
+
+        fn combiner(ss_pq: &[u8], ss_t: &[u8], ct_t: &[u8], ek_t: &[u8], label: &[u8]) -> [u8; 32] {
+            let mut hasher = Sha3_256::new();
+            Digest::update(&mut hasher, ss_pq);
+            Digest::update(&mut hasher, ss_t);
+            Digest::update(&mut hasher, ct_t);
+            Digest::update(&mut hasher, ek_t);
+            Digest::update(&mut hasher, label);
+            hasher.finalize().into()
+        }
+
+        fn scalar(seed: &[u8], len: usize) -> Vec<u8> {
+            for candidate in seed.chunks_exact(len) {
+                let ok = if len == 32 {
+                    p256::SecretKey::from_slice(candidate).is_ok()
+                } else {
+                    p384::SecretKey::from_slice(candidate).is_ok()
+                };
+                if ok {
+                    return candidate.to_vec();
+                }
+            }
+            panic!("RandomScalar rejected every candidate");
+        }
+
+        fn public_point(scalar_bytes: &[u8]) -> Vec<u8> {
+            if scalar_bytes.len() == 32 {
+                p256::SecretKey::from_slice(scalar_bytes)
+                    .unwrap()
+                    .public_key()
+                    .to_sec1_point(false)
+                    .as_bytes()
+                    .to_vec()
+            } else {
+                p384::SecretKey::from_slice(scalar_bytes)
+                    .unwrap()
+                    .public_key()
+                    .to_sec1_point(false)
+                    .as_bytes()
+                    .to_vec()
+            }
+        }
+
+        fn dh(scalar_bytes: &[u8], peer: &[u8]) -> Vec<u8> {
+            if scalar_bytes.len() == 32 {
+                let secret = p256::SecretKey::from_slice(scalar_bytes).unwrap();
+                let peer = p256::PublicKey::from_sec1_bytes(peer).unwrap();
+                p256::ecdh::diffie_hellman(secret.to_nonzero_scalar(), peer.as_affine())
+                    .raw_secret_bytes()
+                    .as_slice()
+                    .to_vec()
+            } else {
+                let secret = p384::SecretKey::from_slice(scalar_bytes).unwrap();
+                let peer = p384::PublicKey::from_sec1_bytes(peer).unwrap();
+                p384::ecdh::diffie_hellman(secret.to_nonzero_scalar(), peer.as_affine())
+                    .raw_secret_bytes()
+                    .as_slice()
+                    .to_vec()
+            }
+        }
+
+        fn p256(seed: &[u8; 32], randomness: &[u8; 160]) {
+            let ours = DecapsulationKey::<MlKem768P256>::from_seed(seed).unwrap();
+            let mut expanded = [0u8; 192];
+            shake256(seed, &mut expanded);
+            let dk =
+                ml_kem::DecapsulationKey::<MlKem768>::from_seed(expanded[..64].try_into().unwrap());
+            let ek_pq = KeyExport::to_bytes(dk.encapsulation_key());
+            let sk = scalar(&expanded[64..], 32);
+            let ek_t = public_point(&sk);
+            let mut ek = ek_pq.as_slice().to_vec();
+            ek.extend_from_slice(&ek_t);
+            assert_eq!(ours.public_key().as_ref(), ek);
+
+            let message = B32::try_from(&randomness[..32]).unwrap();
+            let (ct_pq, ss_pq) = dk.encapsulation_key().encapsulate_deterministic(&message);
+            let esk = scalar(&randomness[32..], 32);
+            let ct_t = public_point(&esk);
+            let ss_t = dh(&esk, &ek_t);
+            let mut ct = ct_pq.as_slice().to_vec();
+            ct.extend_from_slice(&ct_t);
+            let ss = combiner(ss_pq.as_slice(), &ss_t, &ct_t, &ek_t, b"MLKEM768-P256");
+
+            let (ct_ours, ss_ours) = EncapsulationKey::<MlKem768P256>::new(&ek)
+                .unwrap()
+                .encapsulate_with(randomness)
+                .unwrap();
+            assert_eq!(ct_ours.as_ref(), ct.as_slice());
+            assert_eq!(declassify(ss_ours.as_ref()), ss);
+
+            let ss_dec = declassify(ours.decapsulate(&Ciphertext::new(&ct).unwrap()).as_ref());
+            assert_eq!(ss.as_slice(), ss_dec.as_slice());
+            let ct_m = ml_kem::Ciphertext::<MlKem768>::try_from(&ct_ours.as_ref()[..1088]).unwrap();
+            let ss_pq = Decapsulate::decapsulate(&dk, &ct_m);
+            let ss_t = dh(&sk, &ct_ours.as_ref()[1088..]);
+            let ss = combiner(
+                ss_pq.as_slice(),
+                &ss_t,
+                &ct_ours.as_ref()[1088..],
+                &ek_t,
+                b"MLKEM768-P256",
+            );
+            assert_eq!(ss.as_slice(), ss_dec.as_slice());
+        }
+
+        fn p384(seed: &[u8; 32], randomness: &[u8; 80]) {
+            let ours = DecapsulationKey::<MlKem1024P384>::from_seed(seed).unwrap();
+            let mut expanded = [0u8; 112];
+            shake256(seed, &mut expanded);
+            let dk = ml_kem::DecapsulationKey::<MlKem1024>::from_seed(
+                expanded[..64].try_into().unwrap(),
+            );
+            let ek_pq = KeyExport::to_bytes(dk.encapsulation_key());
+            let sk = scalar(&expanded[64..], 48);
+            let ek_t = public_point(&sk);
+            let mut ek = ek_pq.as_slice().to_vec();
+            ek.extend_from_slice(&ek_t);
+            assert_eq!(ours.public_key().as_ref(), ek);
+
+            let message = B32::try_from(&randomness[..32]).unwrap();
+            let (ct_pq, ss_pq) = dk.encapsulation_key().encapsulate_deterministic(&message);
+            let esk = scalar(&randomness[32..], 48);
+            let ct_t = public_point(&esk);
+            let ss_t = dh(&esk, &ek_t);
+            let mut ct = ct_pq.as_slice().to_vec();
+            ct.extend_from_slice(&ct_t);
+            let ss = combiner(ss_pq.as_slice(), &ss_t, &ct_t, &ek_t, b"MLKEM1024-P384");
+
+            let (ct_ours, ss_ours) = EncapsulationKey::<MlKem1024P384>::new(&ek)
+                .unwrap()
+                .encapsulate_with(randomness)
+                .unwrap();
+            assert_eq!(ct_ours.as_ref(), ct.as_slice());
+            assert_eq!(declassify(ss_ours.as_ref()), ss);
+
+            let ss_dec = declassify(ours.decapsulate(&Ciphertext::new(&ct).unwrap()).as_ref());
+            assert_eq!(ss.as_slice(), ss_dec.as_slice());
+            let ct_m =
+                ml_kem::Ciphertext::<MlKem1024>::try_from(&ct_ours.as_ref()[..1568]).unwrap();
+            let ss_pq = Decapsulate::decapsulate(&dk, &ct_m);
+            let ss_t = dh(&sk, &ct_ours.as_ref()[1568..]);
+            let ss = combiner(
+                ss_pq.as_slice(),
+                &ss_t,
+                &ct_ours.as_ref()[1568..],
+                &ek_t,
+                b"MLKEM1024-P384",
+            );
+            assert_eq!(ss.as_slice(), ss_dec.as_slice());
+        }
+
+        for i in 1..=4u8 {
+            let mut seed = [0u8; 32];
+            seed[0] = i;
+            let mut randomness = [0u8; 160];
+            shake256(&[i, 1], &mut randomness);
+            p256(&seed, &randomness);
+            let mut randomness = [0u8; 80];
+            shake256(&[i, 2], &mut randomness);
+            p384(&seed, &randomness);
+        }
     }
 
     // What X-Wing refuses: a key, ciphertext, or seed of the wrong length,
