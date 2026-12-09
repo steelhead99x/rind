@@ -2,12 +2,33 @@
 //! is split, empty parts and an empty message included, for each scheme:
 //! ECDSA and ML-DSA, which rind streams, and Ed25519 and RSA, which it joins.
 
+#[cfg(any(
+    feature = "ed25519",
+    feature = "p256",
+    feature = "p384",
+    feature = "p521",
+    feature = "ml-dsa",
+))]
 use signature::{MultipartSigner, MultipartVerifier, Signer, Verifier};
 
+#[cfg(any(
+    feature = "ed25519",
+    feature = "p256",
+    feature = "p384",
+    feature = "p521",
+    feature = "ml-dsa",
+))]
 const MESSAGE: &[u8] = b"a message of some fifty bytes, split every which way";
 
 /// `message` split at each point, with empty parts around and between the
 /// halves, and as no parts at all where it is empty.
+#[cfg(any(
+    feature = "ed25519",
+    feature = "p256",
+    feature = "p384",
+    feature = "p521",
+    feature = "ml-dsa",
+))]
 fn splits(message: &[u8]) -> Vec<Vec<&[u8]>> {
     let mut splits = vec![vec![message]];
     for at in 0..=message.len() {
@@ -23,6 +44,13 @@ fn splits(message: &[u8]) -> Vec<Vec<&[u8]>> {
 
 /// Signs every split of each message in parts and whole, and checks each
 /// verifies the other way, and that a changed part fails.
+#[cfg(any(
+    feature = "ed25519",
+    feature = "p256",
+    feature = "p384",
+    feature = "p521",
+    feature = "ml-dsa",
+))]
 fn check<S, K, V>(key: &K, public: &V)
 where
     K: Signer<S> + MultipartSigner<S>,
@@ -42,6 +70,7 @@ where
     }
 }
 
+#[cfg(any(feature = "p256", feature = "p384", feature = "p521"))]
 macro_rules! ecdsa {
     ($test:ident, $module:ident, $len:expr) => {
         #[test]
@@ -56,10 +85,14 @@ macro_rules! ecdsa {
     };
 }
 
+#[cfg(feature = "p256")]
 ecdsa!(ecdsa_p256, p256, 32);
+#[cfg(feature = "p384")]
 ecdsa!(ecdsa_p384, p384, 48);
+#[cfg(feature = "p521")]
 ecdsa!(ecdsa_p521, p521, 66);
 
+#[cfg(feature = "ed25519")]
 #[test]
 fn ed25519() {
     use rind_signature::ed25519::SigningKey;
@@ -72,6 +105,7 @@ fn ed25519() {
     }
 }
 
+#[cfg(feature = "ml-dsa")]
 #[test]
 fn ml_dsa() {
     use rind_signature::ml_dsa::{MlDsa44, Seed, SigningKey};
@@ -81,6 +115,7 @@ fn ml_dsa() {
 
 /// `ed25519_dalek::SigningKey::verify` is inherent, so it needs no
 /// `Verifier` in scope: this module imports none.
+#[cfg(feature = "ed25519")]
 mod inherent {
     use rind_signature::ed25519::SigningKey;
 
