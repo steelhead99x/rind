@@ -75,6 +75,7 @@ verified-garbage's routines re-encoded for it ✓.
 | ML-KEM-512, ML-KEM-1024 | s2n-bignum ✓ + mlkem-native ✓ + Graviola ✓ | mlkem-native ⚡ + s2n-bignum ✓ |  |  |  |
 | ML-KEM-768 | verified-garbage ✓ | mlkem-native ⚡ + s2n-bignum ✓ + verified-garbage |  |  |  |
 | X-Wing, over the rows it builds on | rind |  |  |  |  |
+| MLKEM768-P256, MLKEM1024-P384, over the rows they build on | rind |  |  |  |  |
 | ML-DSA-44, ML-DSA-65, ML-DSA-87 | s2n-bignum ✓ + mldsa-native ✓ | mldsa-native ⚡ + s2n-bignum ✓ |  |  |  |
 | SLH-DSA, over the SHA-2 and SHA-3 rows it builds on | SPHINCS+ + XKCP ✓ + rind | SPHINCS+ |  |  |  |
 | RSA signatures, OAEP, blind signatures, key generation | s2n-bignum ✓ + aws-lc ⚡ + rind ⚡ + verified-garbage | s2n-bignum ✓ + aws-lc ⚡ |  |  |  |
@@ -188,6 +189,7 @@ with portable Rust in place of the assembly armv7 runs regardless.
 | ML-KEM-512, ML-KEM-1024 | s2n-bignum ✓ + mlkem-native ✓ + Graviola ✓ |  | mlkem-native ⚡ + OpenSSL ⚡ + Graviola ⚡ | mlkem-native ⚡ + rind + Graviola ⚡ |
 | ML-KEM-768 | s2n-bignum ✓ + mlkem-native ✓ + Graviola ✓ + verified-garbage ✓ | s2n-bignum ✓ + mlkem-native ✓ + Graviola ✓ | mlkem-native ⚡ + OpenSSL ⚡ + Graviola ⚡ | mlkem-native ⚡ + rind + Graviola ⚡ |
 | X-Wing, over the rows it builds on | rind |  |  |  |
+| MLKEM768-P256, MLKEM1024-P384, over the rows they build on | rind |  |  |  |
 | ML-DSA-44, ML-DSA-65, ML-DSA-87 | s2n-bignum ✓ + mldsa-native ✓ |  | mldsa-native ⚡ + OpenSSL ⚡ | mldsa-native ⚡ + rind |
 | SLH-DSA, over the SHA-2 and SHA-3 rows it builds on | SPHINCS+ + rind | SPHINCS+ |  |  |
 | RSA signatures, OAEP, blind signatures, key generation | s2n-bignum ✓ + aws-lc ⚡ + Graviola ⚡ + verified-garbage |  | aws-lc ⚡ + Graviola ⚡ + rind ⚡ | Graviola ⚡ + rind ⚡ |
@@ -1102,6 +1104,31 @@ combiner still binds both public keys and the ciphertext. BoringSSL and
 libcrux refuse it, as RFC 9180 does for DHKEM, and the CFRG has yet to choose
 one behavior for the draft.
 
+### MLKEM768-P256 and MLKEM1024-P384
+[draft-irtf-cfrg-concrete-hybrid-kems] pairs ML-KEM-768 with P-256 and
+ML-KEM-1024 with P-384 in X-Wing's construction, again from rows above with no
+arithmetic of their own. The draft is not final, so a later revision may
+change either KEM; rind passes the test vectors of revision 04.
+
+SHAKE256 expands the 32-byte seed into ML-KEM's `d` and `z` and the bytes the
+NIST curve's private scalar is sampled from. SHA3-256 then combines the two
+secrets, the ephemeral and recipient's uncompressed points, and the KEM's name
+as its label, in two blocks for P-256 and three for P-384. The decapsulation
+key keeps the expanded keys, as X-Wing's does. Each half runs the routines
+[ML-KEM](#ml-kem) and [ECC](#ecc) choose for the CPU. [`proofs/`](proofs/README.md)
+does not cover either hybrid's composition.
+
+Sampling follows the draft's `RandomScalar`. P-256 keeps the first of four
+32-byte candidates from 1 to n - 1, and P-384 has one 48-byte candidate. Which
+candidates are refused is public, and says nothing of the one kept. If none is
+in range, which the draft bounds below 2^-128 for P-256 and 2^-192 for P-384,
+key generation or encapsulation fails.
+
+Unlike X-Wing's X25519 half, a NIST half can be malformed: `rind::kem` refuses
+an encapsulation key or a ciphertext whose point is not uncompressed and on
+the curve when it parses it, while a tampered ML-KEM half still decapsulates
+to an unrelated secret.
+
 ### ML-DSA
 ML-DSA-44, ML-DSA-65, and ML-DSA-87 share one FIPS 204 construction (key
 generation, signing, verification, and the key and signature encodings): a
@@ -1599,6 +1626,7 @@ XChaCha20-Poly1305 on every armv7 CPU.
 [HACL\*]: https://github.com/hacl-star/hacl-star
 [libcrux]: https://github.com/cryspen/libcrux
 [draft-connolly-cfrg-xwing-kem]: https://datatracker.ietf.org/doc/draft-connolly-cfrg-xwing-kem/
+[draft-irtf-cfrg-concrete-hybrid-kems]: https://datatracker.ietf.org/doc/draft-irtf-cfrg-concrete-hybrid-kems/
 [mlkem-native]: https://github.com/pq-code-package/mlkem-native
 [mldsa-native]: https://github.com/pq-code-package/mldsa-native
 [aws-lc]: https://github.com/aws/aws-lc
