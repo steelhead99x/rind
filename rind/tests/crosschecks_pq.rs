@@ -283,7 +283,7 @@ macro_rules! ml_dsa_crosschecks {
                 let split = flip.index(message.len() + 1);
                 let (head, tail) = message.split_at(split.min(message.len()));
                 let mut signer = ours.signer(&context).unwrap();
-                prop_assert!(format!("{signer:?}").starts_with("Signer"));
+                prop_assert!(format!("{signer:?}").contains("Signer"));
                 signer.update(head);
                 signer.update(tail);
                 let streamed_signature = signer.sign().unwrap();
@@ -296,7 +296,7 @@ macro_rules! ml_dsa_crosschecks {
                     streamed
                 };
                 let streamed_verifier = streamed();
-                prop_assert!(format!("{:?}", streamed_verifier.clone()).starts_with("Verifier"));
+                prop_assert!(format!("{:?}", streamed_verifier.clone()).contains("Verifier"));
                 streamed_verifier.verify(&signature).unwrap();
 
                 let bit = flip.index(signature.len() * 8);

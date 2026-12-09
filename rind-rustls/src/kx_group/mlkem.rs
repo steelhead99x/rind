@@ -27,7 +27,6 @@ pub(super) type MlKem768 = MlKem<kem::MlKem768>;
 pub(super) type MlKem1024 = MlKem<kem::MlKem1024>;
 
 impl<A: kem::Algorithm> MlKem<A> {
-    #[cfg_attr(coverage_nightly, coverage(off))] // const-evaluated only
     pub(super) const fn new(group: NamedGroup) -> Self {
         Self {
             group,

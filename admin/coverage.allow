@@ -47,6 +47,11 @@ rind-rustls/src/hpke.rs build
 # signature tests do not provoke: rind signed with that key.
 rind-rustls/src/sign.rs MlDsa::sign
 
+# `MlKem::new` is a const constructor. Every caller evaluates it while
+# compiling, so coverage never sees it run. rind-rustls has no
+# `coverage_attribute` feature, so it cannot be `coverage(off)`.
+rind-rustls/src/kx_group/mlkem.rs MlKem::new
+
 # Zen 5's lazy verified-garbage AES-GCM key. Hosted runners and SDE's Diamond
 # Rapids model are not Zen 5, so the closure never runs.
 rind/src/low/x86_64/ghash.rs GhashTableAvx512::new
