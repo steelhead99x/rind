@@ -296,7 +296,7 @@ fn quic_packets_agree_with_aws_lc_rs_from_any_packet_number() {
 #[test]
 fn hkdf_expand_agrees_with_aws_lc_rs_for_any_info() {
     use rustls::crypto::aws_lc_rs::cipher_suite as aws;
-    use rustls::crypto::tls13::{Hkdf, HkdfExpander};
+    use rustls::crypto::tls13::{Hkdf, HkdfExpander, OkmBlock};
 
     let pairs = [
         (
@@ -336,6 +336,31 @@ fn hkdf_expand_agrees_with_aws_lc_rs_for_any_info() {
             assert_eq!(hash_len, b.hash_len());
             for (x, y) in [(&a, &b), (&z_a, &z_b), (&c, &d)] {
                 check_expanders(x.as_ref(), y.as_ref(), &infos, hash_len);
+            }
+            // `hmac_sign` keys HMAC with the expanded block. The same block
+            // signs the same messages on both providers.
+            for message in [b"".as_slice(), b"a", b"hello", &[0u8; 80][..]] {
+                assert_eq!(
+                    ours.hmac_sign(&okm, message).as_ref(),
+                    theirs.hmac_sign(&okm, message).as_ref(),
+                    "{message:?}"
+                );
+            }
+        }
+        // A key that did not come from expand: empty, short, and each hash length.
+        for (label, key) in [
+            ("empty", OkmBlock::new(&[])),
+            ("short", OkmBlock::new(&[0x11; 7])),
+            ("sha256", OkmBlock::new(&[0x22; 32])),
+            ("sha384", OkmBlock::new(&[0x33; 48])),
+            ("max", OkmBlock::new(&[0x44; OkmBlock::MAX_LEN])),
+        ] {
+            for message in [b"".as_slice(), b"message", &[0x55; 96][..]] {
+                assert_eq!(
+                    ours.hmac_sign(&key, message).as_ref(),
+                    theirs.hmac_sign(&key, message).as_ref(),
+                    "{label} {message:?}"
+                );
             }
         }
     }

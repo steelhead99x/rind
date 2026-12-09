@@ -1,11 +1,7 @@
 use alloc::boxed::Box;
 
 use rustls::crypto;
-#[cfg(not(feature = "fips"))]
-use rustls::crypto::tls13::HkdfUsingHmac;
-#[cfg(feature = "fips")]
-use rustls::crypto::tls13::OutputLengthError;
-use rustls::crypto::tls13::{Hkdf as RustlsHkdf, HkdfExpander, OkmBlock};
+use rustls::crypto::tls13::{Hkdf as RustlsHkdf, HkdfExpander, OkmBlock, OutputLengthError};
 
 #[cfg(feature = "fips")]
 use crate::backend::hkdf;
@@ -17,30 +13,34 @@ pub static SHA256: Hmac = Hmac(&hmac::HMAC_SHA256);
 
 pub static SHA384: Hmac = Hmac(&hmac::HMAC_SHA384);
 
-/// TLS 1.3's HKDF over [`SHA256`] or [`SHA384`]. Under `fips` it runs in the
-/// module, which keeps each extracted key inside it, as rustls's aws-lc-rs
-/// provider does with AWS-LC; rustls's `HkdfUsingHmac` would extract and
-/// expand in rustls's own code and hold the keys there.
+/// TLS 1.3's HKDF over [`SHA256`] or [`SHA384`].
+///
+/// The pseudorandom key stays in an HMAC key wiped on drop, so a heap block
+/// freed with it no longer holds the key. Under `fips` extraction runs in the
+/// module, which keeps each key inside it; an empty `info`, which the module
+/// refuses, is derived from a second key in rind. An absent salt is `HashLen`
+/// zero bytes, as the trait asks.
 pub struct Hkdf {
     #[cfg(not(feature = "fips"))]
-    inner: HkdfUsingHmac<'static>,
+    algorithm: &'static rind::hkdf::Algorithm,
     #[cfg(feature = "fips")]
     algorithm: &'static hkdf::Algorithm,
     /// rind's HKDF, for the empty `info` the module refuses.
     #[cfg(feature = "fips")]
     rind: &'static rind::hkdf::Algorithm,
-    #[cfg(feature = "fips")]
     hmac: &'static hmac::Algorithm,
 }
 
 #[cfg(not(feature = "fips"))]
 pub static HKDF_SHA256: Hkdf = Hkdf {
-    inner: HkdfUsingHmac(&SHA256),
+    algorithm: &rind::hkdf::HKDF_SHA256,
+    hmac: &hmac::HMAC_SHA256,
 };
 
 #[cfg(not(feature = "fips"))]
 pub static HKDF_SHA384: Hkdf = Hkdf {
-    inner: HkdfUsingHmac(&SHA384),
+    algorithm: &rind::hkdf::HKDF_SHA384,
+    hmac: &hmac::HMAC_SHA384,
 };
 
 #[cfg(feature = "fips")]
@@ -57,32 +57,89 @@ pub static HKDF_SHA384: Hkdf = Hkdf {
     hmac: &hmac::HMAC_SHA384,
 };
 
+/// `len` zero bytes: RFC 5869's absent salt, and TLS 1.3's zero IKM.
+///
+/// A request longer than [`OkmBlock::MAX_LEN`] gets the whole buffer. SHA-256
+/// and SHA-384 outputs are 32 and 48 bytes, and HMAC treats every all-zero
+/// salt shorter than its block the same way, so that buffer is still an
+/// absent salt.
+fn zeroes(len: usize) -> &'static [u8] {
+    static ZEROES: [u8; OkmBlock::MAX_LEN] = [0; OkmBlock::MAX_LEN];
+    ZEROES.get(..len).unwrap_or(&ZEROES)
+}
+
 #[cfg(not(feature = "fips"))]
-impl RustlsHkdf for Hkdf {
-    fn extract_from_zero_ikm(&self, salt: Option<&[u8]>) -> Box<dyn HkdfExpander> {
-        self.inner.extract_from_zero_ikm(salt)
-    }
-
-    fn extract_from_secret(&self, salt: Option<&[u8]>, secret: &[u8]) -> Box<dyn HkdfExpander> {
-        self.inner.extract_from_secret(salt, secret)
-    }
-
-    fn expander_for_okm(&self, okm: &OkmBlock) -> Box<dyn HkdfExpander> {
-        self.inner.expander_for_okm(okm)
-    }
-
-    fn hmac_sign(&self, key: &OkmBlock, message: &[u8]) -> crypto::hmac::Tag {
-        self.inner.hmac_sign(key, message)
+impl Hkdf {
+    /// HKDF-Extract into a [`rind::hkdf::Prk`]. An absent salt is `HashLen`
+    /// zero bytes; an empty one is passed through, which HMAC pads the same way.
+    fn extract(&self, salt: Option<&[u8]>, secret: &[u8]) -> Box<dyn HkdfExpander> {
+        let salt = match salt {
+            Some(salt) => salt,
+            None => zeroes(self.hmac.tag_len()),
+        };
+        // rind's HKDF-Extract returns Ok for every salt and secret.
+        let prk = rind::hkdf::Salt::new(self.algorithm, salt)
+            .extract(secret)
+            .expect("rind extracts with any salt");
+        Box::new(Expander {
+            prk,
+            len: self.hmac.tag_len(),
+        })
     }
 }
 
-/// `len` zero bytes, RFC 5869's absent salt and TLS 1.3's zero IKM.
-#[cfg(feature = "fips")]
-fn zeroes(len: usize) -> &'static [u8] {
-    static ZEROES: [u8; OkmBlock::MAX_LEN] = [0; OkmBlock::MAX_LEN];
-    ZEROES
-        .get(..len)
-        .expect("a hash output is at most OkmBlock::MAX_LEN")
+#[cfg(not(feature = "fips"))]
+impl RustlsHkdf for Hkdf {
+    fn extract_from_zero_ikm(&self, salt: Option<&[u8]>) -> Box<dyn HkdfExpander> {
+        self.extract(salt, zeroes(self.hmac.tag_len()))
+    }
+
+    fn extract_from_secret(&self, salt: Option<&[u8]>, secret: &[u8]) -> Box<dyn HkdfExpander> {
+        self.extract(salt, secret)
+    }
+
+    fn expander_for_okm(&self, okm: &OkmBlock) -> Box<dyn HkdfExpander> {
+        Box::new(Expander {
+            prk: rind::hkdf::Prk::new(self.algorithm, okm.as_ref()),
+            len: self.hmac.tag_len(),
+        })
+    }
+
+    fn hmac_sign(&self, key: &OkmBlock, message: &[u8]) -> crypto::hmac::Tag {
+        let key = hmac::Key::new(self.hmac, key.as_ref());
+        crypto::hmac::Tag::new(hmac::sign(&key, message).as_ref())
+    }
+}
+
+/// A pseudorandom key held as an HMAC key, wiped on drop.
+#[cfg(not(feature = "fips"))]
+struct Expander {
+    prk: rind::hkdf::Prk,
+    len: usize,
+}
+
+#[cfg(not(feature = "fips"))]
+impl HkdfExpander for Expander {
+    fn expand_slice(&self, info: &[&[u8]], output: &mut [u8]) -> Result<(), OutputLengthError> {
+        self.prk.fill(info, output).map_err(|_| OutputLengthError)
+    }
+
+    fn expand_block(&self, info: &[&[u8]]) -> OkmBlock {
+        let mut buf = [0u8; OkmBlock::MAX_LEN];
+        // HMAC-SHA256 and HMAC-SHA384 tags are 32 and 48 bytes, at most OkmBlock::MAX_LEN.
+        let output = buf
+            .get_mut(..self.len)
+            .expect("a hash output fits in OkmBlock");
+        // One hash output is under the 255-block limit, and rind accepts every info.
+        self.prk
+            .fill(info, output)
+            .expect("one block is far under the 255-block limit");
+        OkmBlock::new(output)
+    }
+
+    fn hash_len(&self) -> usize {
+        self.len
+    }
 }
 
 #[cfg(feature = "fips")]
