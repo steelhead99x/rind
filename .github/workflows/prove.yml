@@ -55,6 +55,8 @@ on:
       - admin/assembly-wrapper-bindings
       - admin/lean-modules
       - admin/kernel-replay.lean
+      - admin/external-kernels
+      - admin/axiom-pins.lean
       - admin/prove-fork-dependents
       - admin/prove-fork-dependents-test
       - admin/prove-bytes
@@ -84,6 +86,8 @@ on:
       - flake.nix
       - flake.lock
       - thirdparty/s2n-bignum/**
+      - thirdparty/nanoda/**
+      - thirdparty/con-ron/**
       - .github/workflows/prove.yml
       - .github/actions/nix/**
       - .github/actions/prove/**
