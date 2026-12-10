@@ -1383,12 +1383,14 @@ PY
 # its fixtures check that both kernels reject
 # `proofs/KernelReplayFixture.lean`'s theorem, refuse an axiom they were not
 # allowed, accept a proof from an allowed one and reject an ill-typed theorem
-# over it. Both kernels then check every group, each allowed exactly the
-# pinned axioms the export holds. From `proofs/`, after `kernel_replay` wrote
-# the groups.
+# over it, and that the audit admits only the axioms
+# `proofs/AxiomPinFixture.lean` pins. Both kernels then check every group,
+# each allowed exactly the pinned axioms the export holds. From `proofs/`,
+# after `kernel_replay` wrote the groups.
 external_kernels() {
     local dir=$1
     lake env lean -o "$dir/ExternalKernelFixture.olean" ExternalKernelFixture.lean
+    lake env lean -o "$dir/AxiomPinFixture.olean" AxiomPinFixture.lean
     LEAN_PATH=$dir lake env ../admin/external-kernels --fixtures
     lake env ../admin/external-kernels "$dir/export"
 }
@@ -4261,7 +4263,7 @@ rind_isa
 } >"$out/dalek.lock"
 # A host that skipped the vectors has no key to save.
 if [[ ${#skipped[@]} -eq 0 ]]; then
-    result_shell=prove result_key lean admin/prove admin/lean-modules admin/spec-tests/check-core-models admin/kernel-replay.lean admin/external-kernels thirdparty/nanoda thirdparty/con-ron admin/simd-vectors.rs admin/avx512-vectors.rs \
+    result_shell=prove result_key lean admin/prove admin/lean-modules admin/spec-tests/check-core-models admin/kernel-replay.lean admin/external-kernels admin/axiom-pins.lean thirdparty/nanoda thirdparty/con-ron admin/simd-vectors.rs admin/avx512-vectors.rs \
         admin/assembly-wrapper-bindings admin/test-assembly-axioms.lean admin/test-hol-axioms.lean \
         admin/import-dalek admin/dalek-closure proofs "$out/SimdVectors.lean" "$out/rind-isa/got" "$out/dalek.lock"
 fi

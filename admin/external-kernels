@@ -20,10 +20,10 @@
 # - the export holds every declaration the group names;
 # - every axiom in it is Lean's own (`propext`, `Classical.choice`,
 #   `Quot.sound`), one `bv_decide` adds for a certificate, or one that a pin
-#   in `Rind/` or `verified-garbage/` names, a `#print axioms` under
-#   `#guard_msgs` or armv7's `#bv_axioms`, so no declaration rests on
-#   `sorryAx` or an axiom no pin names;
-# - `nanoda_bin` from the fork accepts it, allowing only the axioms it holds;
+#   some group's build checked admits, as `admin/axiom-pins.lean` finds them,
+#   and never `sorryAx`, even pinned. An axiom is known by its full name and
+#   the module that declares it, since groups can share a name;
+# - `nanoda_bin` from the fork accepts it, allowing only those axioms;
 # - `con-ron --verified` from the fork accepts it, permitting the same axioms.
 # It checks every group and runs the kernels even on an export that fails
 # the audit, so one run names every failure.
@@ -34,7 +34,11 @@
 # refuses an axiom it was not allowed, accepts a proof from an allowed one,
 # and rejects an ill-typed theorem over it. A rejection counts only when the
 # same export without the rejected declaration passes, since `nanoda_bin`
-# panics without naming it.
+# panics without naming it. With `AxiomPinFixture` there too, it fails unless
+# the audit admits the axiom that fixture pins and rejects one a comment pins,
+# one of a later theorem a pin's identifier now names, another with a pinned
+# one's short name, another module's with its full name, and a pinned
+# `sorryAx`, which `con-ron` must refuse as well.
 #
 # Each group's roots export in batches of at most
 # `RIND_PROVE_EXTERNAL_KERNELS_BATCH` (default 2000), and a batch on which a
@@ -95,56 +99,22 @@ def render(name):
     return ".".join(str(c) for c in name)
 
 
-# A pin names an axiom as Lean prints it, relative to the file's namespaces
-# and opens, so each name it pins stands for itself under every prefix those
-# give, the root included.
-PIN = re.compile(r"depends on axioms: \[([^\]]*)\]")
-BV_AXIOMS = re.compile(r"^#bv_axioms\s+\S+((?:[ \t]+[^\s-]\S*|\n[ \t]+[^\s-]\S*)*)", re.M)
 # The axioms `bv_decide` adds, one a certificate Lean's compiled LRAT checker
 # accepted, which `#bv_axioms` admits by this name as `x86_64`'s pins list them.
 BV_DECIDE = "._native.bv_decide.ax_"
 
 
-def prefixes(text):
-    """The namespaces a name in `text` may be relative to: the root, each
-    namespace it opens a section of, and each it `open`s, alone or in one of
-    those namespaces."""
-    spaces, opened, stack = {()}, set(), []
-    for line in text.splitlines():
-        words = line.split("--")[0].split()
-        if not words:
-            continue
-        if words[0] == "namespace" and len(words) > 1:
-            stack.append(parse_name(words[1]))
-            spaces.add(sum(stack, ()))
-        elif words[0] == "end" and len(words) > 1 and stack and parse_name(words[1]) == stack[-1]:
-            stack.pop()
-        elif words[0] == "open":
-            for w in words[1:]:
-                if w in ("in", "hiding", "renaming") or w.startswith("("):
-                    break
-                opened.add(parse_name(w))
-    return spaces | {s + o for s in spaces for o in opened}
-
-
-def pinned():
-    """The axioms a pin in `Rind/` or `verified-garbage/` names, each fully
-    qualified under every prefix it may be relative to."""
-    names = set()
-    for path in sorted([*pathlib.Path("Rind").rglob("*.lean"), *pathlib.Path("verified-garbage").rglob("*.lean")]):
-        if ".lake" in path.parts:
-            continue
-        text = path.read_text()
-        pins = [n for m in PIN.finditer(text) for n in m.group(1).split(",")]
-        pins += [n for m in BV_AXIOMS.finditer(text) for n in m.group(1).split()]
-        if pins:
-            pre = prefixes(text)
-            names |= {p + parse_name(n.strip()) for n in pins if n.strip() for p in pre}
-    return names
-
-
-def is_allowed(axiom, allowed):
-    return axiom in allowed or len(render(axiom).split(BV_DECIDE)) == 2
+def unpinned(axioms, spec, pins):
+    """The `axioms` of an export of the group `spec` that the audit rejects:
+    those no pin admits, where `pins` holds each admitted axiom's module and
+    name, and `sorryAx`."""
+    owners = {tuple(name): module for module, name in spec["axioms"]}
+    return {
+        a
+        for a in axioms
+        if a == ("sorryAx",)
+        or not (a in STANDARD or len(render(a).split(BV_DECIDE)) == 2 or (owners.get(a), a) in pins)
+    }
 
 
 def parse_size(text, what):
@@ -237,6 +207,23 @@ def run(label, argv, stdin=None, stdout=None):
         what = "a stack overflow" if "overflowed its stack" in text else f"the {memory_cap()[0]} memory cap"
         raise ResourceLimit(f"{label} stopped at {what}")
     return returncode, text
+
+
+def pinned(groups):
+    """The axioms the pins in `groups`' modules admit, each as its module and
+    its name. A group's own modules are those no earlier group replays, so
+    this reads each once."""
+    pins = set()
+    with tempfile.TemporaryDirectory() as dir:
+        out = pathlib.Path(dir) / "pins"
+        for group, spec in groups:
+            lean = ["lean", "--run", str(pathlib.Path(__file__).resolve().with_name("axiom-pins.lean"))]
+            status, text = run(f"axiom-pins {group}", [*lean, str(out), *spec["members"]])
+            if status != 0:
+                sys.stderr.write(text)
+                raise SystemExit(f"external-kernels: cannot read the axiom pins of group {group}")
+            pins |= {(module, tuple(name)) for module, name in json.loads(out.read_text())}
+    return pins
 
 
 def export(modules, roots, path):
@@ -412,8 +399,8 @@ class Group:
     """One group's check: what its exports declare and rest on, and its
     failures."""
 
-    def __init__(self, group):
-        self.group = group
+    def __init__(self, group, spec, pins):
+        self.group, self.spec, self.pins = group, spec, pins
         self.declared, self.axioms, self.failures, self.exports = set(), set(), [], 0
 
     def check(self, modules, roots, label):
@@ -438,7 +425,7 @@ class Group:
                 self.declared |= declared
                 self.axioms |= axioms
                 try:
-                    self.kernels(path, axioms, which)
+                    self.kernels(path, axioms - unpinned(axioms, self.spec, self.pins), which)
                 except ResourceLimit as e:
                     return self.limit(modules, roots, label, e, e.kernels)
         finally:
@@ -479,16 +466,15 @@ class Group:
             raise ResourceLimit("; ".join(str(e) for _, e in stopped), [k for k, _ in stopped])
 
 
-def check_group(group, allowed):
+def check_group(group, spec, pins):
     """Checks one group, returning "accepted" or the failures, after running
     both kernels even on an export that fails the audit, so one run reports
     every failure."""
-    spec = json.loads(group.read_text())
     want = {tuple(d) for d in spec["declarations"]}
     if not want:
         return "accepted"
     log(f"group {group.stem}: {len(want)} declarations, {len(spec['roots'])} roots, from {' '.join(spec['modules'])}")
-    g = Group(group)
+    g = Group(group, spec, pins)
     g.check(spec["modules"], spec["roots"], "0")
     missing = want - g.declared
     if missing:
@@ -501,10 +487,10 @@ def check_group(group, allowed):
     # kernel stopped on still counts its declarations.
     if missing:
         g.failures.append(f"group {group.stem}'s export lacks {len(missing)} of its declarations, such as {render(min(missing, key=str))}")
-    bad = {a for a in g.axioms if not is_allowed(a, allowed)}
+    bad = unpinned(g.axioms, spec, pins)
     if bad:
         names = ", ".join(sorted(render(a) for a in bad))
-        g.failures.append(f"group {group.stem}'s declarations rest on axioms no pin in Rind/ or verified-garbage/ names: {names}")
+        g.failures.append(f"group {group.stem}'s declarations rest on axioms no checked pin admits: {names}")
     log(f"group {group.stem}: {len(g.declared)} declarations in {g.exports} exports, axioms beyond Lean's own: {len(g.axioms - STANDARD)}")
     for f in g.failures:
         log(f)
@@ -559,8 +545,51 @@ def con_ron_rejects(path, decl, permitted):
     expect(status == 0 and CON_RON_OK.search(text) is not None, f"con-ron accepts the export of {decl} without it", text)
 
 
+def audit_fixtures(dir):
+    """The tests of the audit `--fixtures` describes, on the groups the kernel
+    replay writes for the fixtures, two since they share an axiom's name."""
+    replay = str(pathlib.Path(__file__).resolve().with_name("kernel-replay.lean"))
+    roots = pathlib.Path(dir) / "roots"
+    roots.mkdir()
+    # The replay itself rejects `ExternalKernelFixture`'s ill-typed theorem.
+    status, text = run("kernel-replay of the axiom fixtures", ["lean", "--run", replay, f"--roots={roots}", "Rind.Armv7.BvAxioms", "AxiomPinFixture", "ExternalKernelFixture"])
+    rejected = "the kernel rejects a declaration of one of #[ExternalKernelFixture]"
+    expect(status == 1 and rejected in text and text.count("kernel-replay: ") == 1, "the kernel replay writes the axiom fixtures' groups", text)
+    specs = {spec["modules"][0]: spec for spec in (json.loads(p.read_text()) for p in roots.glob("*.json"))}
+    expect(len(specs) == 2, "fixtures that declare one name are two groups")
+    pins = pinned([("axiom fixture", specs["AxiomPinFixture"])])
+
+    def rests_on(module, decl):
+        axioms = audit(fixture(dir, module, decl))[1]
+        return axioms, unpinned(axioms, specs[module], pins)
+
+    for decl, axiom in (
+        ("PinFixture.A.pinned", ("PinFixture", "A", "shared")),
+        ("PinFixture.sameName", ("pinnedAssumption",)),
+        ("PinFixture.Open.Shadowed.bv", ("PinFixture", "bv")),
+        ("PinFixture.Open.Shadowed.guarded", ("PinFixture", "guarded")),
+    ):
+        axioms, bad = rests_on("AxiomPinFixture", decl)
+        expect(axiom in axioms and not bad, f"the audit admits {decl}'s axiom, which a checked pin names")
+    for what, module, decl, axiom in (
+        ("an axiom only a comment pins", "AxiomPinFixture", "PinFixture.onlyCommented", ("PinFixture", "commented")),
+        ("an axiom with a pinned one's short name", "AxiomPinFixture", "PinFixture.B.unpinned", ("PinFixture", "B", "shared")),
+        ("another module's axiom with a pinned one's name", "ExternalKernelFixture", "usesPin", ("pinnedAssumption",)),
+        ("a later theorem's axiom, which a #bv_axioms identifier now names", "AxiomPinFixture", "Shadowed.bv", ("PinFixture", "laterBv")),
+        ("a later theorem's axiom, which a #print axioms identifier now names", "AxiomPinFixture", "Shadowed.guarded", ("PinFixture", "laterGuarded")),
+        ("sorryAx, though pinned", "AxiomPinFixture", "PinFixture.sorried", ("sorryAx",)),
+    ):
+        expect(rests_on(module, decl)[1] == {axiom}, f"the audit rejects {what}")
+    # What a group's export permits, so no kernel accepts what the audit rejects.
+    path = fixture(dir, "AxiomPinFixture", "PinFixture.sorried")
+    axioms = audit(path)[1]
+    status, text = con_ron(path, axioms - unpinned(axioms, specs["AxiomPinFixture"], pins), "sorried")
+    expect(status == 2 and "(sorryAx)" in text, "con-ron refuses the pinned sorryAx", text)
+
+
 def fixtures(dir):
     """The negative tests `--fixtures` describes."""
+    audit_fixtures(dir)
     pin = STANDARD | {("pinnedAssumption",)}
     unchecked = fixture(dir, "KernelReplayFixture", "unchecked")
     nanoda_rejects(unchecked, "unchecked", STANDARD)
@@ -611,11 +640,15 @@ def main():
     groups = sorted(pathlib.Path(args[0]).glob("*.json"), key=lambda p: int(p.stem))
     if not groups:
         raise SystemExit(f"external-kernels: {args[0]} names no group")
-    allowed = STANDARD | pinned()
+    specs = {g: json.loads(g.read_text()) for g in groups}
+    try:
+        pins = pinned([(g.stem, spec) for g, spec in specs.items()])
+    except ResourceLimit as e:
+        raise SystemExit(f"external-kernels: resource limit: {e}")
     failures = []
-    for g in groups:
+    for g, spec in specs.items():
         try:
-            verdict = check_group(g, allowed)
+            verdict = check_group(g, spec, pins)
         except ResourceLimit as e:
             verdict = [f"group {g.stem}: resource limit: {e}"]
         except SystemExit as e:

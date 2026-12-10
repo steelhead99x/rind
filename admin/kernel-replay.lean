@@ -23,8 +23,9 @@ chunks without checking them, since their own chunks check them.
 
 Given `--roots=<dir>` first, it also writes `<dir>/<n>.json` for the `n`th
 group, for `admin/external-kernels`: the group's leaves, which import every
-module it replays, the declarations of those modules an external kernel must
-check, and the fewest of them as roots whose export holds the rest.
+module it replays, those modules, the declarations of theirs an external
+kernel must check, the fewest of them as roots whose export holds the rest,
+and each axiom the group's environment holds with the module that declares it.
 -/
 
 open Lean
@@ -144,8 +145,10 @@ whose leaves are `leaves`: every declaration of theirs an external kernel can
 check, all but unsafe and partial definitions, which no kernel checks, and
 axioms, which one checks where a declaration uses one; and as roots for
 `leanexport`, those of them no other uses, but constructors and recursors,
-which their inductive's export holds, so the export of the roots holds all. -/
-def exportRoots (mods : Std.HashMap Name Replayed) (leaves order : Array Name) : Json := Id.run do
+which their inductive's export holds, so the export of the roots holds all.
+The axioms are those of `members`, every module of the group's closure, since
+an earlier group may replay the module that declares one. -/
+def exportRoots (mods : Std.HashMap Name Replayed) (leaves members order : Array Name) : Json := Id.run do
   let decls := order.flatMap fun m => mods[m]!.constants.filter fun (_, ci) =>
     match ci with
     | .axiomInfo _ => false
@@ -156,8 +159,12 @@ def exportRoots (mods : Std.HashMap Name Replayed) (leaves order : Array Name) :
   let roots := decls.filterMap fun (n, ci) => match ci with
     | .ctorInfo _ | .recInfo _ => none
     | _ => if used.contains n then none else some (toString n)
+  let axioms := members.flatMap fun m => mods[m]!.constants.filterMap fun (n, ci) =>
+    if ci matches .axiomInfo _ then some (Json.arr #[toString m, Json.arr (nameJson n)]) else none
   return Json.mkObj [
     ("modules", toJson (leaves.map toString)),
+    ("members", toJson (order.map toString)),
+    ("axioms", Json.arr axioms),
     ("roots", toJson roots),
     ("declarations", toJson (decls.map fun (n, _) => nameJson n))]
 
@@ -209,7 +216,7 @@ unsafe def main (args : List String) : IO UInt32 := do
     let order := members.filter (!done.contains ·)
     done := order.foldl NameSet.insert done
     if let some dir := rootsDir then
-      IO.FS.writeFile s!"{dir}/{n}.json" (exportRoots mods ls order).compress
+      IO.FS.writeFile s!"{dir}/{n}.json" (exportRoots mods ls members order).compress
     -- What the group's modules import from outside the arguments.
     let mut imports : Array Import := #[]
     let mut seen : NameSet := {}

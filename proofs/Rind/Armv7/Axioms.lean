@@ -14,6 +14,7 @@ public import Rind.Armv7.GcmKey
 public import Rind.Armv7.GhashNeon
 public import Rind.Armv7.DigestApi
 public import Rind.Armv7.Poly1305Mac
+public meta import Rind.Armv7.BvAxioms
 @[expose] public section
 open rind.armv7
 
@@ -228,18 +229,6 @@ the AEAD API's and the custom-IV key's theorems above `AesGcm`. `AesGcm::new`
 and the theorems that key through it also rest on the crypto extension's and
 NEON's axioms below.
 -/
-
-open Lean Elab Command in
-/-- Fails unless the theorem rests only on Lean's axioms, `bv_decide`'s, and
-the ones named after it. -/
-elab "#bv_axioms " id:ident extra:ident* : command => do
-  let thm ← liftCoreM <| realizeGlobalConstNoOverloadWithInfo id
-  let allowed ← liftCoreM <| extra.toList.mapM realizeGlobalConstNoOverloadWithInfo
-  let axs ← liftCoreM <| collectAxioms thm
-  let other := axs.filter fun a =>
-    a != ``propext && a != ``Classical.choice && a != ``Quot.sound && !allowed.contains a &&
-      (a.toString.splitOn "._native.bv_decide.ax_").length != 2
-  unless other.isEmpty do throwError "{thm} depends on axioms: {other}"
 
 #bv_axioms sha256_context_new
 #bv_axioms sha256_digest sha256_block_data_order_hw_spec sha256_block_data_order_neon_spec sha256_block_data_order_nohw_spec
