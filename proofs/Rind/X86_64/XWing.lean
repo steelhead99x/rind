@@ -602,7 +602,7 @@ theorem xwing_parse_ciphertext (s : Slice U8) :
   step with ciphertext_from_slice_spec s as ⟨o, ho⟩
   split at ho
   · obtain ⟨c, rfl, hc⟩ := ho
-    exact (WP.spec_ok _).2 (by simpa [*] using hc)
+    exact (WP.spec_ok _).2 (by simp [*])
   · subst ho
     exact (WP.spec_ok _).2 (by simp [*])
 

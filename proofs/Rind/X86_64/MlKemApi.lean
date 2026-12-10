@@ -121,9 +121,9 @@ theorem params_set (ps : ParameterSet) : IsSet ps (params ps) := by
 
 theorem alg_SeedInst (ps : ParameterSet) : (alg ps).SeedInst = mid.mlkem.FixedArray.array U8 64#usize := rfl
 theorem alg_generate (ps : ParameterSet) : (alg ps).generate = mid.mlkem.DecapKey.generate (params ps) := rfl
-theorem alg_from_seed (ps : ParameterSet) : (alg ps).from_seed = fun seed => do
+theorem alg_from_seed (ps : ParameterSet) : (alg ps).from_seed = (fun seed => do
     let key ← mid.mlkem.DecapKey.from_seed (params ps) seed
-    ok (.Ok key) := rfl
+    ok (.Ok key)) := rfl
 theorem alg_public_key (ps : ParameterSet) :
     (alg ps).public_key = mid.mlkem.DecapKey.encapsulation_key (params ps) := rfl
 theorem alg_decapsulate (ps : ParameterSet) : (alg ps).decapsulate = mid.mlkem.DecapKey.decaps (params ps) := rfl
@@ -131,11 +131,9 @@ theorem alg_encapsulate (ps : ParameterSet) : (alg ps).encapsulate = mid.mlkem.E
 theorem alg_ciphertext_as_ref (ps : ParameterSet) :
     (alg ps).ciphertext_as_ref = mid.mlkem.Ciphertext.as_ref (params ps) := rfl
 theorem alg_parse_ciphertext (ps : ParameterSet) :
-    (alg ps).parse_ciphertext = fun bytes => do
+    (alg ps).parse_ciphertext = (fun bytes => do
       let o ← mid.mlkem.Ciphertext.from_slice (params ps) bytes
-      match o with
-      | none => ok (.Err .WrongLength)
-      | some c => ok (.Ok c) := rfl
+      core.option.Option.ok_or o .WrongLength) := rfl
 theorem alg_shared_secret_as_ref (ps : ParameterSet) (s : high.kem.SharedSecret (alg ps)) :
     (alg ps).shared_secret_as_ref s = ok s := rfl
 theorem alg_encapsulation_key_bytes (ps : ParameterSet) (ek : (alg ps).EncapKey) :

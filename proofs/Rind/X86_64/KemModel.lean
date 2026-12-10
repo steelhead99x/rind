@@ -967,9 +967,7 @@ which name the impl's, unify with the `Params` impl's. -/
   encapsulate := mid.mlkem.EncapKey.encaps P
   parse_ciphertext bytes := do
     let o ← mid.mlkem.Ciphertext.from_slice P bytes
-    match o with
-    | none => ok (.Err .WrongLength)
-    | some c => ok (.Ok c)
+    core.option.Option.ok_or o .WrongLength
 
 variable (A : high.kem.Algorithm)
 

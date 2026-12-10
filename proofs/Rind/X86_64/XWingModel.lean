@@ -484,8 +484,6 @@ def high.kem.XWing.encapsulate (key : mid.xwing.EncapKey M) :
 def high.kem.XWing.parse_ciphertext (bytes : Slice U8) :
     Result (core.result.Result mid.xwing.Ciphertext error.Error) := do
   let o ← mid.xwing.Ciphertext.from_slice bytes
-  match o with
-  | none => ok (.Err .WrongLength)
-  | some c => ok (.Ok c)
+  core.option.Option.ok_or o .WrongLength
 
 end rind.x86_64
