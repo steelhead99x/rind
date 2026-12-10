@@ -38,7 +38,7 @@
 # the audit admits the axiom that fixture pins and rejects one a comment pins,
 # one of a later theorem a pin's identifier now names, another with a pinned
 # one's short name, another module's with its full name, and a pinned
-# `sorryAx`, which `con-ron` must refuse as well.
+# `sorryAx`, and unless both kernels refuse an axiom the audit rejects.
 #
 # Each group's roots export in batches of at most
 # `RIND_PROVE_EXTERNAL_KERNELS_BATCH` (default 2000), and a batch on which a
@@ -580,11 +580,14 @@ def audit_fixtures(dir):
         ("sorryAx, though pinned", "AxiomPinFixture", "PinFixture.sorried", ("sorryAx",)),
     ):
         expect(rests_on(module, decl)[1] == {axiom}, f"the audit rejects {what}")
-    # What a group's export permits, so no kernel accepts what the audit rejects.
-    path = fixture(dir, "AxiomPinFixture", "PinFixture.sorried")
-    axioms = audit(path)[1]
-    status, text = con_ron(path, axioms - unpinned(axioms, specs["AxiomPinFixture"], pins), "sorried")
-    expect(status == 2 and "(sorryAx)" in text, "con-ron refuses the pinned sorryAx", text)
+    # A group permits its kernels only what the audit admits.
+    for decl, failures in (
+        ("PinFixture.A.pinned", []),
+        ("PinFixture.onlyCommented", ["nanoda_bin did not accept permits.0.ndjson", "con-ron did not accept permits.0.ndjson"]),
+    ):
+        group = Group(pathlib.Path(dir) / "permits.json", specs["AxiomPinFixture"], pins)
+        group.check(["AxiomPinFixture"], [decl], "0")
+        expect(group.failures == failures, f"both kernels {'refuse' if failures else 'accept'} {decl}, by what the audit admits", str(group.failures))
 
 
 def fixtures(dir):
