@@ -299,13 +299,12 @@ fn detect() -> u8 {
         | (if dit { DIT } else { 0 });
     // Apple's barrier after setting DIT, and a `rind_dit_barrier="apple"`
     // build anywhere, use `sb` where the core has it.
-    let features = features
+    features
         | if test_toggle("sb", detected!("sb")) {
             SB
         } else {
             0
-        };
-    features
+        }
 }
 
 /// `RIND_CPU_DISABLE_wide_mul` selects the narrow schedules, and
@@ -613,7 +612,10 @@ mod dit {
                 any(target_vendor = "apple", rind_fips, target_os = "linux")
             )
         )),
-        allow(dead_code)
+        allow(
+            dead_code,
+            reason = "only the tests call it where barrier_after_set does not"
+        )
     )]
     #[inline(always)]
     pub(super) fn apple_barrier() {
@@ -643,7 +645,10 @@ mod dit {
                 any(target_vendor = "apple", rind_fips, target_os = "linux")
             )
         )),
-        allow(dead_code)
+        allow(
+            dead_code,
+            reason = "only the tests call it where apple_barrier does not"
+        )
     )]
     #[target_feature(enable = "sb")]
     pub(super) fn speculation_barrier() {
@@ -704,12 +709,16 @@ pub(in crate::low) fn prefetch_ro<T>(ptr: *const T) {
 /// native run leaves the variable unset and execs the binary itself.
 #[cfg(all(test, any(debug_assertions, rind_cpu_disable, unix)))]
 pub(super) fn reexec() -> std::process::Command {
-    let exe = std::env::current_exe().unwrap();
+    let exe = std::env::current_exe().expect("the test binary's path");
     let Ok(runner) = std::env::var("CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_RUNNER") else {
         return std::process::Command::new(exe);
     };
     let mut parts = runner.split_whitespace();
-    let mut cmd = std::process::Command::new(parts.next().unwrap());
+    let mut cmd = std::process::Command::new(
+        parts
+            .next()
+            .expect("CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_RUNNER names a program"),
+    );
     cmd.args(parts);
     cmd.arg(exe);
     cmd

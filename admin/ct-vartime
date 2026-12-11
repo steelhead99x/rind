@@ -1625,9 +1625,9 @@ def check_mul16(objects, target):
             lines.append("FAIL {}: not found".format(function))
             failed = True
             continue
-        findings, paths, reached, _ = scan(objects, starts, LONG_MULTIPLY, MUL_HELPERS)
+        findings, paths, reached, _, _ = scan(objects, starts, LONG_MULTIPLY, MUL_HELPERS)
         if riscv:
-            more, more_paths, reached, _ = scan(objects, starts, RISCV_MUL)
+            more, more_paths, reached, _, _ = scan(objects, starts, RISCV_MUL)
             for function_name, counts in more.items():
                 findings[function_name].update(counts)
                 paths.setdefault(function_name, more_paths[function_name])
