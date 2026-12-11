@@ -6,7 +6,7 @@ On Cortex-A72 and Cortex-A76, `cpu::narrow_p256_core` sends P-256 key generation
 
 ## Plan
 
-[steelhead99x/rind#141](https://github.com/steelhead99x/rind/pull/141) made the selection. On a Linux host where `MIDR_EL1` names a Cortex-A72 or A76 and every CPU in sysfs names the same part, `P256::check_public_key` and `P256::check_ecdh` in `low/aarch64/p256_vg.rs` return `None`, so rind's own code runs instead of pyca/verified-garbage's (VG's). Verification keeps VG's routine everywhere. Measured on a Pi 4 and a Pi 5 against `main`, rind's routines took 0.71 to 0.94 of VG's time for keygen, ECDH, and signing.
+[steelhead99x/rind#141](https://github.com/steelhead99x/rind/pull/141) made the selection. On a Linux host where `MIDR_EL1` names a Cortex-A72 or A76 and every CPU in sysfs names the same part, `P256::check_public_key` and `P256::check_ecdh` in `low/aarch64/p256_vg.rs` return `None`, so rind's own code runs instead of pyca/verified-garbage's (VG's). Verification keeps VG's routine everywhere. Measured on a Pi 4 and a Pi 5 against `main` at 0bf486bcb ([board results](https://github.com/steelhead99x/rind/pull/141#issuecomment-7560864824)), rind's routines took 0.709 to 0.945 of VG's time for keygen, ECDH, and signing.
 
 Decided 2026-12-11 (maintainer, [#141](https://github.com/steelhead99x/rind/pull/141#issuecomment-7637065673)): ✅ land the selection before this proof, as AGENTS.md says ("run the fastest and plan its proof"), and track the proof here (rejected: holding #141 until it was proven). ✅ keep the sysfs check that every CPU is the same core, with the seccomp limit documented in PLATFORMS.md (rejected: selecting from `MIDR_EL1` alone).
 
