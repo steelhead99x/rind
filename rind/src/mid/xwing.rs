@@ -299,8 +299,9 @@ impl Drop for SharedSecret {
 }
 
 #[cfg(test)]
+#[cfg_attr(coverage_nightly, coverage(off))]
 #[test]
 fn shared_secret_debug_omits_the_bytes() {
     let secret = SharedSecret([0; 32]);
-    assert!(format!("{secret:?}").contains("SharedSecret"));
+    assert_eq!(format!("{secret:?}"), "SharedSecret(..)");
 }

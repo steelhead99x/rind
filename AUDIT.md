@@ -384,8 +384,10 @@ Functions no test runs: the nightly `coverage` workflow fails on a
 published function that no tier runs, unless `admin/coverage.allow` gives
 a reason. It allows the unpublished rind-fips and rind-openssl and rind's
 FIPS code, which only rind-fips runs; the decryption keys' wipes that drop
-glue never reaches; error arms for failures no test can cause; and
-rind-rustls's error builder for a rustls without `std`, which no test builds.
+glue never reaches; error arms for failures no test can cause; rind-rustls's
+ML-KEM constructor, which only constant evaluation runs, and its error builder
+for a rustls without `std`, which no test builds; and the ignored test helpers
+`admin/ct-qemu` runs.
 
 ## `unsafe`
 

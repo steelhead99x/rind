@@ -95,8 +95,9 @@ portable=(-p rind -p rind-rustls -p rind-jsonwebtoken -p rind-object-store -p ri
 armv7=("${portable[@]}" -p rind-aws-lc-rs -p rind-str0m)
 
 # One CPU-mask or SDE rerun. Arguments before `--` are NAME=VALUE assignments
-# for `env`; arguments after are `cargo test`'s. The instrumented build is the
-# one `show-env` already produced, shared by every rerun.
+# for `env`; arguments after are `cargo test`'s. Every rerun shares the target
+# directory and `show-env`'s instrumentation, but one that selects fewer
+# packages may rebuild dependencies with fewer features, inside its bound.
 rerun() {
     local bound=$1
     shift

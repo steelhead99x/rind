@@ -425,7 +425,7 @@ adapters under `cargo test`, and on the native tier also rind-dart under
 `dart test` and pyrind under `sh/python.sh test`, leaving out the tools
 (rind-bench, rind-cpuid, rind-timing, and the fuzzer). The native tier runs
 the suites as the nightly jobs do, with `SLOW_TESTS=1`, and the tests that
-reach a CPU's own code again under each CPU tier `build.yml` tests (on
+reach a CPU's own code again under most CPU tiers `build.yml` tests (on
 x86_64, under Intel SDE too), so a plain `cargo llvm-cov` reports less;
 `portable` forces the portable backend on x86_64 Linux, and `armv7` runs
 `just armv7`'s three tiers.
@@ -445,12 +445,13 @@ and with thread races; the functions and copies each tier runs there are the
 same from run to run, so they still count. Its log lists each
 unrun function and gap as `path:line`, each tier's log carries llvm-cov's
 table, and its `coverage.baseline` artifact holds the run's counts, to
-commit when tests cover more. A test module's functions don't count. Three
+commit when tests cover more. A test module's functions don't count. Four
 kinds of function are marked `coverage(off)`, each with a comment saying why:
 those only constant evaluation runs, such as a table builder behind a
 `const`; no-op markers, such as `low::ct`'s release-build ones, whose copies
-track their callers rather than any missing test; and `cfg(test)` helpers
-outside a test module.
+track their callers rather than any missing test; code only some hosted
+runners' CPUs run, such as the GHASH key only Zen 5 builds; and `cfg(test)`
+helpers outside a test module.
 
 ## Running the tools
 

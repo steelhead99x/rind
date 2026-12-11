@@ -87,4 +87,5 @@ impl SecureRandom for Random {
 fn random_fills_the_buffer_it_is_given() {
     let mut buf = [0u8; 32];
     SecureRandom::fill(&RANDOM, &mut buf).unwrap();
+    assert_ne!(buf, [0u8; 32]);
 }
