@@ -690,9 +690,9 @@ cfg_if::cfg_if! {
         pub(crate) use aarch64::ghash;
         pub(crate) use aarch64::p256_montjadd::p256_montjadd;
         pub(crate) use aarch64::p256_montjdouble::p256_montjdouble;
-        pub(crate) use aarch64::p256_montjmixadd::p256_montjmixadd;
-        pub(crate) use aarch64::p256_scalarmul::p256_scalarmul;
-        pub(crate) use aarch64::p256_scalarmulbase::p256_scalarmulbase;
+        pub(crate) use aarch64::wide_mux::p256_montjmixadd;
+        pub(crate) use aarch64::wide_mux::p256_scalarmul;
+        pub(crate) use aarch64::wide_mux::p256_scalarmulbase;
         pub(crate) use aarch64::p384_montjadd::p384_montjadd;
         pub(crate) use aarch64::p384_montjmixadd::p384_montjmixadd;
         pub(crate) use aarch64::p384_montjdouble::p384_montjdouble;

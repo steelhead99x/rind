@@ -342,6 +342,206 @@ fn test_toggle(id: &str, detected: bool) -> bool {
     detected && !crate::low::cpu_denied(id)
 }
 
+static WIDE: AtomicU8 = AtomicU8::new(WIDE_UNSET);
+const WIDE_UNSET: u8 = 0;
+const WIDE_NARROW: u8 = 1;
+const WIDE_ALT: u8 = 2;
+/// [`narrow_p256_core`]'s choice.
+static P256: AtomicU8 = AtomicU8::new(PICK_UNSET);
+const PICK_UNSET: u8 = 0;
+const PICK_OFF: u8 = 1;
+const PICK_ON: u8 = 2;
+
+/// Whether this core should run s2n-bignum's `_alt` schedules.
+///
+/// Those are written for cores that issue `umulh` widely. The narrow
+/// schedules run only for a core whose `MIDR_EL1` names Cortex-A72,
+/// Cortex-A76, or Neoverse N1. Every other core keeps `_alt`, including one
+/// this crate does not recognise, which is what aarch64 ran before the
+/// dispatch. Both schedules are correct on every core.
+///
+/// The part is read here, on the first call, and not from
+/// [`HaveCryptoExt`], [`HaveSha3`], or [`HaveSve2`]. None of those reads
+/// opens a file.
+#[inline]
+pub(crate) fn wide_multiplier() -> bool {
+    match WIDE.load(Ordering::Relaxed) {
+        WIDE_UNSET => detect_wide_once(),
+        WIDE_ALT => true,
+        _ => false,
+    }
+}
+
+/// Whether this core is one where rind's own narrow P-256 routines were
+/// measured faster than verified-garbage's: a Cortex-A72 (the Pi 4's core)
+/// or a Cortex-A76 (the Pi 5's), on the narrow schedules. Neoverse N1 is
+/// narrow too, but no timing of it exists, so P-256 keeps VG's routines
+/// there.
+///
+/// Cached apart from [`wide_multiplier`], because on Linux the first call
+/// reads every CPU's `midr_el1` from sysfs (see [`homogeneous_p256_host`]):
+/// that file access happens only on the first P-256 key generation, ECDH,
+/// or signing, never in the detection X25519, Ed25519, or P-384 share.
+#[inline]
+pub(crate) fn narrow_p256_core() -> bool {
+    match P256.load(Ordering::Relaxed) {
+        PICK_UNSET => detect_p256_once(),
+        PICK_ON => true,
+        _ => false,
+    }
+}
+
+#[cold]
+#[inline(never)]
+fn detect_wide_once() -> bool {
+    let wide = detect_wide_multiplier();
+    WIDE.store(if wide { WIDE_ALT } else { WIDE_NARROW }, Ordering::Relaxed);
+    wide
+}
+
+/// The narrow P-256 routines need the narrow schedules (so a forced `_alt`
+/// keeps VG) and a Cortex-A72 or A76 on every CPU.
+#[cold]
+#[inline(never)]
+fn detect_p256_once() -> bool {
+    let narrow = !wide_multiplier() && detect_p256_narrow();
+    P256.store(if narrow { PICK_ON } else { PICK_OFF }, Ordering::Relaxed);
+    narrow
+}
+
+/// Whether `MIDR_EL1` names a Cortex-A72 or A76 and every CPU sysfs lists
+/// names the same part. Unlike [`detect_wide_multiplier`], this opens files
+/// on Linux; only [`narrow_p256_core`] calls it.
+fn detect_p256_narrow() -> bool {
+    #[cfg(all(rind_std, target_os = "linux"))]
+    {
+        read_midr().is_some_and(|midr| p256_narrow_from_midr(midr) && homogeneous_p256_host(midr))
+    }
+    #[cfg(not(all(rind_std, target_os = "linux")))]
+    false
+}
+
+/// Apple's cores are wide. On Linux, so is every part except the known
+/// narrow ones.
+///
+/// Called only from [`wide_multiplier`], never from an AES, SHA, NEON, or
+/// SVE2 check. Linux reads `MIDR_EL1` with `mrs` when `AT_HWCAP` has
+/// `HWCAP_CPUID`; the kernel emulates that read, so detection makes no
+/// system call and opens no file, and a seccomp filter that kills `open`
+/// cannot fire here. A kernel without `HWCAP_CPUID` (before Linux 4.11),
+/// Android (`target_os` is not `linux`), Windows on ARM, FreeBSD, and a
+/// build without `std` (`rind_std` unset, which has no `getauxval`) never
+/// see a part, so they stay on `_alt` rather than guessing a narrow core.
+///
+/// This is the read aws-lc makes (`crypto/fipsmodule/cpucap/cpu_aarch64_linux.c`
+/// lines 19-23 and 74-75 at `5ed12cce`), gated on the same bit, which says
+/// the kernel emulates the read. Valgrind clears that bit, so under valgrind
+/// this sees no part and picks `_alt`; `admin/ctgrind` forces each schedule
+/// instead (UPSTREAM.md, "Valgrind hides HWCAP_CPUID from aarch64
+/// programs"). Like aws-lc, it sees the
+/// core the first call ran on. On a chip that mixes core types, the choice
+/// follows that core and is then cached; both schedules are correct and
+/// constant time on every core, so only speed depends on it.
+fn detect_wide_multiplier() -> bool {
+    #[cfg(all(rind_std, target_os = "linux"))]
+    {
+        read_midr().is_none_or(wide_from_midr)
+    }
+    #[cfg(not(all(rind_std, target_os = "linux")))]
+    true
+}
+
+/// Check every CPU the kernel exposes, including CPUs outside this thread's
+/// current affinity. A missing MIDR leaves the process-wide dispatch on VG.
+#[cfg(all(rind_std, target_os = "linux"))]
+fn homogeneous_p256_host(midr: u64) -> bool {
+    const IMPLEMENTER_AND_PART: u64 = 0xff00_fff0;
+    let Ok(cpus) = std::fs::read_dir("/sys/devices/system/cpu") else {
+        return false;
+    };
+    let mut found = false;
+    for entry in cpus {
+        let Ok(entry) = entry else { return false };
+        let name = entry.file_name();
+        let Some(index) = name.to_str().and_then(|name| name.strip_prefix("cpu")) else {
+            continue;
+        };
+        if index.is_empty() || !index.bytes().all(|byte| byte.is_ascii_digit()) {
+            continue;
+        }
+        let Ok(value) = std::fs::read_to_string(entry.path().join("regs/identification/midr_el1"))
+        else {
+            return false;
+        };
+        let Ok(candidate) = u64::from_str_radix(value.trim().trim_start_matches("0x"), 16) else {
+            return false;
+        };
+        if candidate & IMPLEMENTER_AND_PART != midr & IMPLEMENTER_AND_PART {
+            return false;
+        }
+        found = true;
+    }
+    found
+}
+
+/// `MIDR_EL1`, or `None` when the kernel does not emulate EL0 reads of the
+/// ID registers.
+#[cfg(all(rind_std, target_os = "linux"))]
+fn read_midr() -> Option<u64> {
+    // SAFETY: `getauxval` reads the auxiliary vector the kernel passed at
+    // exec. It makes no system call.
+    let hwcap = unsafe { libc::getauxval(libc::AT_HWCAP) };
+    if hwcap & libc::HWCAP_CPUID == 0 {
+        return None;
+    }
+    let midr: u64;
+    // SAFETY: with `HWCAP_CPUID` set, Linux traps and emulates an EL0 read
+    // of `MIDR_EL1` (Documentation/arch/arm64/cpu-feature-registers.rst),
+    // so this does not fault.
+    unsafe {
+        core::arch::asm!(
+            "mrs {}, midr_el1",
+            out(reg) midr,
+            options(nomem, nostack, preserves_flags)
+        );
+    }
+    Some(midr)
+}
+
+/// Whether `midr` names a Cortex-A72 or Cortex-A76.
+#[cfg(any(all(rind_std, target_os = "linux"), test))]
+fn p256_narrow_from_midr(midr: u64) -> bool {
+    (midr >> 24) & 0xff == 0x41 && matches!((midr >> 4) & 0xfff, 0xd08 | 0xd0b)
+}
+
+/// Whether the core `midr` names should run the `_alt` schedules.
+///
+/// The implementer is bits 31:24 and the part number bits 15:4. Variant,
+/// architecture, and revision do not change the multiplier, so they are
+/// ignored.
+#[cfg(any(all(rind_std, target_os = "linux"), test))]
+fn wide_from_midr(midr: u64) -> bool {
+    !narrow_part((midr >> 24) & 0xff, (midr >> 4) & 0xfff)
+}
+
+/// `MIDR_EL1` implementer and part.
+///
+/// Cortex-A72 (`0xd08`), Cortex-A76 (`0xd0b`), and Neoverse N1 (`0xd0c`)
+/// are the narrow parts. A76 is the Pi 5's core. N1 is the same multiplier
+/// class, and SUPERCOP measured the narrow schedules faster there. A72 is
+/// the same lightly pipelined `umulh`. Anything else, including Neoverse
+/// V1 (`0xd40`), N2 (`0xd49`), V2 (`0xd4f`), V3 (`0xd84`), Apple (`0x61`),
+/// and Microsoft Cobalt 100 (`0x6d` / `0xd49`), is not narrow.
+///
+/// aws-lc's `CRYPTO_is_ARMv8_wide_multiplier_capable` allowlists only V1,
+/// V2, V3, and Apple, and defaults to the narrow schedules. This crate
+/// defaults to `_alt`, and keeps N2 and Cobalt there because `_alt` was
+/// measured faster on N2.
+#[cfg(any(all(rind_std, target_os = "linux"), test))]
+fn narrow_part(implementer: u64, part: u64) -> bool {
+    implementer == 0x41 && matches!(part, 0xd08 | 0xd0b | 0xd0c)
+}
+
 /// Read-only prefetch hint.
 pub(in crate::low) fn prefetch_ro<T>(ptr: *const T) {
     // SAFETY: inline assembly
