@@ -424,10 +424,11 @@ the published code its own tests run on one tier: the `rind` crate and its
 adapters under `cargo test`, and on the native tier also rind-dart under
 `dart test` and pyrind under `sh/python.sh test`, leaving out the tools
 (rind-bench, rind-cpuid, rind-timing, and the fuzzer). The native tier runs
-the suites as the nightly jobs do, with `SLOW_TESTS=1`, and again under each
-CPU tier `build.yml` tests (on x86_64, under Intel SDE too), so a plain
-`cargo llvm-cov` reports less; `portable` forces the portable backend on
-x86_64 Linux, and `armv7` runs `just armv7`'s three tiers.
+the suites as the nightly jobs do, with `SLOW_TESTS=1`, and the tests that
+reach a CPU's own code again under each CPU tier `build.yml` tests (on
+x86_64, under Intel SDE too), so a plain `cargo llvm-cov` reports less;
+`portable` forces the portable backend on x86_64 Linux, and `armv7` runs
+`just armv7`'s three tiers.
 
 The nightly `coverage` workflow measures the native tier on x86_64 Linux,
 aarch64 Linux, and macOS, the portable tier, and armv7, then its `gate` job

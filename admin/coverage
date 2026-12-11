@@ -123,18 +123,19 @@ rerun() {
 #
 # SDE's Diamond Rapids model supplies AVX-512, AVX-512 IFMA, FP16, and the
 # Intel schedules a hosted runner may lack. Both SDE passes run rind's library
-# tests and skip SLH-DSA's ACVP parameter sets. Those sets exercise the
-# parameter-set logic the unmasked SLOW_TESTS pass already ran; under SDE they
-# do not finish inside 2h. `sign_verify_round_trip` still runs: it is the SHAKE
-# sign that takes eight lanes on Diamond Rapids and four when AVX-512 is
-# denied. The eight-way Keccak kernel's own tests run with the rest of the
-# library. rind-fips is absent throughout: its module refuses a CPU masked
-# below its baseline.
+# tests and skip SLH-DSA's ACVP key generation and signing, which under SDE do
+# not finish inside 2h and which the unmasked SLOW_TESTS pass already ran. The
+# SHAKE sets hash eight lanes with AVX-512 and four without, so the first pass
+# keeps ACVP's verification vectors (20 minutes under SDE on a hosted runner):
+# on a runner without AVX-512 nothing else checks the eight-lane path against
+# signatures rind did not make. The second pass hashes the four lanes the
+# AVX-512 denial above already checked, so it skips them too.
+# `sign_verify_round_trip` signs on both. rind-fips is absent throughout: its
+# module refuses a CPU masked below its baseline.
 x86_reruns() {
     local rind_all=(-p rind)
     local rind_lib=(-p rind --lib)
     local no_aes=(-p rind -p rind-rustls -p rind-dimpl -p rind-str0m)
-    local slh_acvp=(-- --skip mid::slhdsa::tests::acvp_)
 
     # SHA extensions off, and the Intel vendor bit clear: SHA-NI falls back to
     # the AVX2 and SSSE3 SHA routines, and MCDT and Ed25519 verification take
@@ -164,14 +165,14 @@ x86_reruns() {
     rerun 2h RIND_CPU_DISABLE_ssse3=1 -- "${rind_all[@]}"
     # Diamond Rapids, for the AVX-512 and Intel paths this runner may lack.
     rerun 2h CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER="sde -dmr --" -- \
-        "${rind_lib[@]}" "${slh_acvp[@]}"
+        "${rind_lib[@]}" -- --skip mid::slhdsa::tests::acvp_key_gen --skip mid::slhdsa::tests::acvp_sig_gen
     # The same model with AVX-512 denied: the VAES kernels and AVX-IFMA
     # Curve25519, which an AVX-512 runner's own pass never takes. Runners
     # without VAES cover those kernels here too.
     rerun 2h \
         RIND_CPU_DISABLE_avx512f=1 RIND_CPU_DISABLE_avx512bw=1 \
         CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER="sde -dmr --" \
-        -- "${rind_lib[@]}" "${slh_acvp[@]}"
+        -- "${rind_lib[@]}" -- --skip mid::slhdsa::tests::acvp_
 }
 
 # aarch64 denials. Same split as x86_64: rind for every denial, and the three
