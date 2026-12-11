@@ -24,7 +24,7 @@ What is not settled is FIPS honesty. IG C.H's scenario 5 names TLS 1.3's monoton
 
 Once the lab answers:
 
-- Adopt the bounded replay window if the lab accepts it under IG C.H for QUIC and `rind-rustls`'s adapter `fips` wiring (`ModulePacketKey`, `tests/fips.rs`, dropped from `main` by [#1477](https://github.com/kixel-ai/rind/pull/1477) and from this fork with it, while FIPS is parked) has been restored on the target branch: out-of-order sealing is what rustls's aws-lc-rs FIPS provider does, so a provider that refuses it is not a swap.
+- Adopt the bounded replay window if the lab accepts it under IG C.H for QUIC and `rind-rustls`'s adapter `fips` wiring (`ModulePacketKey`, `tests/fips.rs`, dropped from `main` by [#1477](https://github.com/kixel-ai/rind/pull/1477) and from this fork with it ([owner, 2026-12-11](https://github.com/steelhead99x/rind/pull/475#issuecomment-7637065078)), while FIPS is parked) has been restored on the target branch: out-of-order sealing is what rustls's aws-lc-rs FIPS provider does, so a provider that refuses it is not a swap.
 - Refuse it, and have rind-rustls's FIPS provider document that QUIC packets must be sealed in increasing order, if the lab holds that only a counter satisfies scenario 5: the window's extra state is then a compliance risk that outweighs the ordering failure.
 - Apply the lab's answer on Initial keys to either ordering policy. If the lab counts nonce repetition after reinstallation, seal Initial packets outside the approved service and document this in rind-rustls's README. This decision applies only to QUIC.
 
