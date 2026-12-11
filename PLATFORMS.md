@@ -48,7 +48,9 @@ them. Builds for `x86_64` macOS are untested.
   first core is a Cortex-A72 or Cortex-A76 and every CPU sysfs lists names
   the same part; a mixed chip, or one whose sysfs cannot be read, keeps
   verified-garbage's. That check reads sysfs once, on the first P-256 key
-  generation, ECDH, or signing, and no other detection opens a file.
+  generation, ECDH, or signing, and no other detection opens a file. On those
+  two cores, a process whose seccomp filter kills or traps on `openat` must run
+  one such operation, such as generating a key, before it installs the filter.
 - `x86_64` runs on every x86_64 CPU. It needs a target that enables SSE2,
   as every one with an OS does; `x86_64-unknown-none` and
   `x86_64-unknown-uefi` disable it and run the portable backend. Without `aes` and `pclmulqdq`, as on
