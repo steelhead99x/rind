@@ -95,6 +95,12 @@ BRANCH1 = {
     "bltui", "bgeui", "bbci", "bbsi", "loop", "loopnez", "loopgtz",
 }
 LOOPS = {"loop", "loopnez", "loopgtz"}
+# Adds and subtracts of two registers, which make a frame address from `a1`
+# and an index.
+INDEXED = {"add", "add.n", "addx2", "addx4", "addx8", "sub", "subx2", "subx4", "subx8"}
+# What each register holds when the function starts: nothing in its frame
+# but `a1`.
+ENTRY = frozenset("nfp:a{}".format(n) for n in range(16) if n != 1)
 LOADS = {"l32i", "l32i.n", "l8ui", "l16ui", "l16si", "l32e", "l32ai"}
 STORES = {"s32i", "s32i.n", "s8i", "s16i", "s32e", "s32ri"}
 ENDS = {"ret", "ret.n", "retw", "retw.n", "jx", "ill", "ill.n"}
@@ -343,22 +349,33 @@ def secret_branches(insns):
             preds[s].append(i)
 
     def frame(taint, reg):
-        """The offsets from `a1` that `reg` may hold, with None for a value
-        that is not one on some path, or {0} for `a1` itself."""
+        """The offsets from `a1` that `reg` may hold: None for a value that is
+        not in the frame on some path, "?" for a frame address at an offset
+        this does not know, or {0} for `a1` itself."""
         if reg == SP:
             return {0}
-        offs = {int(t.split(":")[2]) for t in taint if t.startswith("fp:{}:".format(reg))}
+        offs = set()
+        for t in taint:
+            if t.startswith("fp:{}:".format(reg)):
+                o = t.split(":")[2]
+                offs.add("?" if o == "?" else int(o))
         if offs and "nfp:" + reg in taint:
             offs.add(None)
         return offs
 
     def set_frame(taint, reg, offs):
-        """`reg` now holds `a1` plus one of `offs`, or no such value."""
+        """`reg` now holds `a1` plus one of `offs`, or no such value. More
+        offsets than a frame address takes on straight-line code, as a
+        pointer stepping through a stack array in a loop collects, widen
+        to an unknown one, so the taint settles."""
         for t in [t for t in taint if t.startswith("fp:{}:".format(reg))]:
             taint.discard(t)
         taint.discard("nfp:" + reg)
         if not offs:
             taint.add("nfp:" + reg)
+        # An unknown offset covers every known one, so this only grows.
+        if "?" in offs or len([o for o in offs if isinstance(o, int)]) > 8:
+            offs = {o for o in offs if not isinstance(o, int)} | {"?"}
         for o in offs:
             taint.add("nfp:" + reg if o is None else "fp:{}:{}".format(reg, o))
 
@@ -366,7 +383,7 @@ def secret_branches(insns):
         """Whether a load reads a tainted stack byte, or None for a load not
         known to read the stack."""
         offs = frame(taint, ops[1]) if len(ops) >= 3 else set()
-        if not offs or None in offs:
+        if not offs or None in offs or "?" in offs:
             return None
         if "sp*" in taint:
             return True
@@ -391,6 +408,10 @@ def secret_branches(insns):
             elif len(ops) >= 3 and ops[0] in taint:
                 for o in frame(taint, ops[1]):
                     if o is None:
+                        continue
+                    if o == "?":
+                        # Somewhere in the frame: every slot may hold it.
+                        taint.add("sp*")
                         continue
                     try:
                         taint.update(stack_bytes(mnemonic, [ops[0], SP, str(o + int(ops[2], 0))]))
@@ -423,9 +444,11 @@ def secret_branches(insns):
             taint.discard(regs[0])
             if src_tainted:
                 taint.add(regs[0])
-            set_frame(taint, regs[0], {None if o is None else o + imm for o in offs})
+            set_frame(taint, regs[0], {o + imm if isinstance(o, int) else o for o in offs})
             return taint
-        if mnemonic in ("mov", "mov.n") and len(regs) == 2 and regs[0] != SP:
+        # The wide `mov` is `or` of a register with itself, as binutils prints it.
+        is_move = mnemonic in ("mov", "mov.n") or (mnemonic == "or" and len(regs) == 3 and regs[1] == regs[2])
+        if is_move and len(regs) >= 2 and regs[0] != SP:
             offs = frame(taint, regs[1])
             src_tainted = regs[1] in taint
             taint.discard(regs[0])
@@ -441,6 +464,18 @@ def secret_branches(insns):
         if not regs:
             return taint
         dest, sources = regs[0], regs[1:]
+        bases = [r for r in sources if frame(taint, r) - {None}]
+        if mnemonic in INDEXED and dest != SP and bases:
+            # A frame address plus or minus a register, as an indexed stack
+            # array's: in the frame, at an offset this does not follow, or
+            # not in it where the base may not be.
+            tainted = any(r in taint for r in sources)
+            maybe_not = any(None in frame(taint, r) for r in bases)
+            taint.discard(dest)
+            if tainted:
+                taint.add(dest)
+            set_frame(taint, dest, {"?"} | ({None} if maybe_not else set()))
+            return taint
         # Conditional moves keep the destination's old value on one path.
         if mnemonic.startswith("mov") and mnemonic not in ("mov", "mov.n", "movi", "movi.n"):
             sources = regs
@@ -451,11 +486,19 @@ def secret_branches(insns):
         set_frame(taint, dest, set())
         return taint
 
+    def into(i):
+        """What reaches instruction `i`: its predecessors' state, and at the
+        entry, or where no path leads, the registers' state at entry."""
+        incoming = set().union(*(out[p] for p in preds[i]))
+        if i == 0 or not preds[i]:
+            incoming |= ENTRY
+        return incoming
+
     out = [frozenset() for _ in insns]
     for _ in range(256):
         changed = False
         for i, (_, mnemonic, text) in enumerate(insns):
-            incoming = set().union(*(out[p] for p in preds[i])) if preds[i] else set()
+            incoming = into(i)
             new = frozenset(transfer(incoming, mnemonic, text))
             if new != out[i]:
                 out[i], changed = new, True
@@ -467,7 +510,7 @@ def secret_branches(insns):
     for i, (off, mnemonic, text) in enumerate(insns):
         if mnemonic not in BRANCH1 and mnemonic not in BRANCH2:
             continue
-        incoming = set().union(*(out[p] for p in preds[i])) if preds[i] else set()
+        incoming = into(i)
         regs = [op for op in operands(text) if REG.match(op)]
         cond = regs[:2] if mnemonic in BRANCH2 else regs[:1]
         if any(r in incoming for r in cond):
@@ -726,6 +769,44 @@ def self_test():
             c: addi a2, a2, 4
             12: retw.n
         """.format(loop))) == ["6: beqz a9, 9"], loop
+    # A register that holds an incoming pointer on one path and a frame
+    # address on the other reads memory that may not be the stack.
+    assert secret_branches(fixture("""
+        0: beqz a4, 6
+        3: addi a3, a1, 16
+        6: l32i a10, a3, 0
+        9: beqz a10, c
+        c: retw.n
+    """)) == ["9: beqz a10, c"]
+    # A copy of a1 made with `or`, the wide `mov`, carries its frame.
+    assert secret_branches(fixture("""
+        0: l32i a8, a2, 0
+        3: or a9, a1, a1
+        6: s32i a8, a9, 8
+        9: l32i a10, a1, 8
+        c: beqz a10, f
+        f: retw.n
+    """)) == ["c: beqz a10, f"]
+    # A secret stored into an indexed stack array taints every slot.
+    assert secret_branches(fixture("""
+        0: l32i a8, a2, 0
+        3: addx4 a9, a11, a1
+        6: s32i a8, a9, 0
+        9: l32i a10, a1, 40
+        c: beqz a10, f
+        f: retw.n
+    """)) == ["c: beqz a10, f"]
+    # A pointer stepping through a stack array in a loop settles.
+    assert secret_branches(fixture("""
+        0: addi a9, a1, 16
+        3: movi a11, 0
+        6: loop a3, f
+        9: s32i a11, a9, 0
+        c: addi a9, a9, 4
+        f: l32i a10, a1, 16
+        12: beqz a10, 15
+        15: retw.n
+    """)) == []
     # A call through a register resolves through the literal its `l32r`
     # loads, and not across another write to the register or a jump in.
     pools = {(".literal.f", 4): "__udivdi3", (".literal.f", 8): ".text._RNvCs0_1a3tag"}
@@ -761,7 +842,7 @@ def main():
         sys.exit("usage: admin/esp32s3-poly1305 [--self-test]")
     for tool in (RUSTC, CARGO, OBJDUMP, CXXFILT):
         if not os.path.exists(tool):
-            sys.exit("missing {}: install the toolchain as .github/workflows/esp32s3-sha256-layout.yml does".format(tool))
+            sys.exit("missing {}: run admin/esp32s3-toolchain".format(tool))
     failed = False
     for target, std, flags in TARGETS:
         for opt in ("3", '"s"', '"z"'):

@@ -6,19 +6,21 @@
 # under $RIND_ESP_ROOT, ~/.espressif by default, where
 # admin/esp32s3-poly1305 and admin/esp32s3-sha256-layout look for it. Every
 # download is a pinned release asset, checked against its SHA-256 before it
-# is extracted or run. An install that already holds this rustc and gcc is
-# left as it is. x86_64 Linux only, as the release assets are.
+# is extracted or run. An install this finished, which writes its stamp
+# last, is left as it is; one it did not finish is redone. x86_64 Linux
+# only, as the release assets are.
 set -eu
 
 root=${RIND_ESP_ROOT:-$HOME/.espressif}
 rustc="$root/rust-nightly-x86_64-unknown-linux-gnu/rustc/bin/rustc"
 gcc="$root/xtensa-esp-elf/bin/xtensa-esp32s3-elf-gcc"
+stamp="$root/.rind-esp32s3-toolchain-1.97.0.0-esp-16.1.0_20260609"
 
 if [ "$(uname -sm)" != "Linux x86_64" ]; then
   echo "esp32s3-toolchain: the release assets are for x86_64 Linux, not $(uname -sm)" >&2
   exit 1
 fi
-if [ -x "$gcc" ] && [ -x "$rustc" ] && "$rustc" --version | grep -q '(1\.97\.0\.0)'; then
+if [ -f "$stamp" ] && [ -x "$gcc" ] && [ -x "$rustc" ]; then
   "$rustc" --version
   exit 0
 fi
@@ -57,3 +59,4 @@ ln -sfn "$stdlib" \
   "$root/rust-nightly-x86_64-unknown-linux-gnu/rustc/lib/rustlib/x86_64-unknown-linux-gnu/lib"
 "$rustc" --version
 "$gcc" --version | head -1
+touch "$stamp"

@@ -150,8 +150,13 @@ module msrv '^(rind[^/]*/(src/|build\.rs$|Cargo\.toml$)|rind[^/]*/([^/]+/)+(src/
 # Variable-time instructions in rind's release builds, which a change to its
 # code, dependencies, toolchain, or the scan itself can bring. A change under
 # one backend's low/ directory scans only that backend's targets.
-module vartime '^(rind/(src/|Cargo\.toml$|build\.rs$)|Cargo\.(toml|lock)$|flake\.(nix|lock)$|admin/(ct-vartime|esp32s3-(poly1305|toolchain)))' \
+module vartime '^(rind/(src/|Cargo\.toml$|build\.rs$)|Cargo\.(toml|lock)$|flake\.(nix|lock)$|admin/(ct-vartime|esp32s3-poly1305))' \
     tools='nix' heavy
+# The ESP32-S3's scan of the 26-bit Poly1305, which needs the esp toolchain
+# admin/esp32s3-toolchain installs. Over a diff before a PR, since the merge
+# queue's groups need not pay for it and the weekly workflow scans main.
+module esp32s3 '^(rind/src/low/(generic/poly1305_32|vartime_planted)\.rs|admin/esp32s3-(poly1305|toolchain))$' \
+    tools='curl python3 sha256sum tar xz' pr heavy
 # rind-dart's Dart package, whose build hook compiles the crate into a target
 # directory of its own.
 module dart '^rind-dart/' \
@@ -928,18 +933,9 @@ step() {
                 )
             fi
             run nix develop .#ct-vartime --command admin/ct-vartime-test
-            # The ESP32-S3's scan needs the esp toolchain, which
-            # admin/esp32s3-toolchain installs on x86_64 Linux. A change to
-            # the 26-bit Poly1305, the scan, or its toolchain runs it there;
-            # otherwise only its fixtures run, which need only Python, and
-            # the weekly workflow scans the rest.
-            if [[ -z "$all" ]] && [[ "$(uname -sm)" == "Linux x86_64" ]] &&
-                grep -qE '^(rind/src/low/generic/poly1305_32\.rs|rind/src/low/vartime_planted\.rs|admin/esp32s3-(poly1305|toolchain))$' "$changed"; then
-                run admin/esp32s3-toolchain
-                run python3 admin/esp32s3-poly1305
-            else
-                run nix develop .#ct-vartime --command admin/esp32s3-poly1305 --self-test
-            fi
+            # The ESP32-S3's fixtures need only Python; the esp32s3 module
+            # runs its scan.
+            run nix develop .#ct-vartime --command admin/esp32s3-poly1305 --self-test
             run nix develop .#ct-vartime --command admin/ct-vartime "${targets[@]}"
             ;;
         check:structure) run admin/structure ;;
@@ -952,6 +948,19 @@ step() {
         check:deny) run cargo deny --locked check ;;
         check:vet) run cargo vet --locked ;;
         check:versions) run sh/adapter-versions.sh ;;
+        check:esp32s3)
+            run python3 admin/esp32s3-poly1305 --self-test
+            # The toolchain's release assets are for x86_64 Linux only.
+            if [[ "$(uname -sm)" == "Linux x86_64" ]]; then
+                run admin/esp32s3-toolchain
+                run python3 admin/esp32s3-poly1305
+            elif [[ -n "${CI_STRICT:-}" ]]; then
+                echo "error: check:esp32s3 needs an x86_64 Linux host for the esp toolchain" >&2
+                return 1
+            else
+                echo "check:esp32s3: skipping the scan, whose toolchain is for x86_64 Linux" >&2
+            fi
+            ;;
         check:semver)
             run bash sh/test-semver.sh
             # Reuse the diff base so a second PR lookup cannot fall back to

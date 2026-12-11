@@ -16,7 +16,7 @@
 #
 # Needs the esp rustc the board image uses (1.97.0.0, 8ea53bcd7) and the
 # xtensa-esp-elf binutils. Defaults are under $HOME/.espressif, which is
-# where .github/workflows/esp32s3-sha256-layout.yml installs them.
+# where admin/esp32s3-toolchain installs them.
 #
 #   admin/esp32s3-sha256-layout
 #   admin/esp32s3-sha256-layout --image path/to/sha2.elf --map path/to/sha2.map
@@ -95,7 +95,7 @@ grep -F 'all(rind_backend = "portable", not(rind_sha256_iram))' \
 
 for tool in "$rustc" "$cargo" "$objdump" "$readelf" "$nm" "$ar" "$gcc" "$ld" "$py"; do
   if [ ! -e "$tool" ]; then
-    printf 'missing %s\ninstall the toolchain as .github/workflows/esp32s3-sha256-layout.yml does\n' "$tool" >&2
+    printf 'missing %s\nrun admin/esp32s3-toolchain\n' "$tool" >&2
     exit 1
   fi
 done
