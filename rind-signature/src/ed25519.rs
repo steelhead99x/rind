@@ -112,7 +112,7 @@ impl Verifier<Signature> for VerifyingKey {
 
 impl MultipartVerifier<Signature> for VerifyingKey {
     fn multipart_verify(&self, msg: &[&[u8]], signature: &Signature) -> Result<(), Error> {
-        self.verify(&crate::joined(msg)?, signature)
+        self.verify(&msg.concat(), signature)
     }
 }
 
@@ -125,12 +125,6 @@ pub struct SigningKey {
 }
 
 impl SigningKey {
-    /// Verifies `signature` over `message` with this key's public half, as
-    /// `ed25519_dalek::SigningKey::verify` does, without `Verifier` in scope.
-    pub fn verify(&self, message: &[u8], signature: &Signature) -> Result<(), Error> {
-        Verifier::verify(self, message, signature)
-    }
-
     /// The key a 32-byte seed makes.
     pub fn from_bytes(secret_key: &SecretKey) -> Self {
         Self::try_from(secret_key.as_slice()).expect("a 32-byte seed is a key")
@@ -267,7 +261,7 @@ impl Signer<Signature> for SigningKey {
 
 impl MultipartSigner<Signature> for SigningKey {
     fn try_multipart_sign(&self, msg: &[&[u8]]) -> Result<Signature, Error> {
-        self.try_sign(&crate::joined(msg)?)
+        self.try_sign(&msg.concat())
     }
 }
 
