@@ -262,9 +262,8 @@ module quest '^(quest/|flake\.lock$)' \
 # alert.yml must watch every workflow that runs outside a pull request, every
 # third-party action must be pinned, every scheduled workflow must run whole
 # when the release check dispatches it, and every job of a workflow that takes
-# `jobs` must honor it. The release check also runs the Release workflow's
-# attestation steps against fixtures, so the scripts they call select it.
-module gh '^(\.github/|sh/(alert|attest-existing-crate|cargo-publish|crate-provenance|crate-subject|pins|provenance|release|release-check|select-jobs|test-release-attestation)\.sh$)' \
+# `jobs` must honor it.
+module gh '^(\.github/|sh/(alert|pins|release-check|select-jobs)\.sh$)' \
     tools='actionlint yq jq' check
 # The tool versions CI installs by hand agree with themselves, and just's with
 # the nixpkgs flake.lock locks (sh/tool-pins.sh); a flake.lock bump that moves

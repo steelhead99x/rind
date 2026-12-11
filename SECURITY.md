@@ -76,18 +76,13 @@ points scanners here.
   advisories, licenses, and sources.
 - **Provenance.** A release attests, through GitHub's artifact attestations
   (SLSA build provenance signed through Sigstore), the `.crate` files it
-  published to crates.io after checking the registry archive against a
-  publisher-generated digest, pyrind's and pyrind-cryptography's files on PyPI,
+  published to crates.io, pyrind's and pyrind-cryptography's files on PyPI,
   and rind-dart's and rind-openssl's prebuilt libraries on their GitHub
-  releases. The first resolved dependency names the commit that started the
-  run. A separate dependency, when present, names the artifact's source.
-  For crates, the predicate also maps archive names to source commits in `buildDefinition.externalParameters.crateSources`.
-  Check build provenance with `gh attestation verify <file> --repo kixel-ai/rind`.
-  Cargo keeps downloads under `~/.cargo/registry/cache/`. A crate whose
-  signing failed after the workflow uploaded it is signed later only when
-  crates.io records that upload as this repository's trusted publishing and
-  a rebuild from its commit on main reproduces the archive byte for byte. A
-  crate published by hand is never signed.
+  releases. The provenance's first resolved dependency is the commit that
+  started the run, and a second, when present, is the ref and commit the file
+  was built from. Check a file with `gh attestation verify <file> --repo
+  kixel-ai/rind`; cargo keeps each crate it downloaded under
+  `~/.cargo/registry/cache/`.
 - **Reproducible builds.** Each build of rind-dart's and rind-openssl's
   prebuilt libraries and pyrind's wheels, nightly and for a release, runs
   twice from a clean target directory, and a release stops unless both match

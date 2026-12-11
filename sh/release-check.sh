@@ -9,8 +9,7 @@
 # PR defaults to the open release-plz PR. Each run tests the PR's head on
 # every row its schedule runs, so the result covers every crate and target.
 # `--check`, which `just ci` runs, fails a scheduled workflow that a dispatch
-# would not run whole and exercises the Release workflow's attestation steps
-# with local fixtures.
+# would not run whole.
 set -euo pipefail
 
 usage="usage: sh/release-check.sh --check | [PR]"
@@ -92,9 +91,6 @@ if [[ "${1:-}" == --check ]]; then
             errors=1
         fi
     done <<<"$(scheduled)"
-    if ((errors == 0)); then
-        bash sh/test-release-attestation.sh
-    fi
     exit "$errors"
 fi
 [[ $# -le 1 ]] || {

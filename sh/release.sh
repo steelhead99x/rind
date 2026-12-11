@@ -16,18 +16,6 @@ before=${1:-}
 
 release-plz release-pr --git-token "$GITHUB_TOKEN"
 
-cargo_wrapper=()
-publish_dir=
-if [[ -n "${CRATE_SUBJECTS:-}" ]]; then
-    publish_dir=$(mktemp -d)
-    export CARGO_PUBLISH_BIN
-    CARGO_PUBLISH_BIN=$(command -v "${CARGO:-cargo}")
-    # The publish loop checks out older release commits.
-    install -m 755 sh/cargo-publish.sh "$publish_dir/cargo"
-    install -m 755 sh/crate-subject.sh "$publish_dir/crate-subject.sh"
-    cargo_wrapper=(env "CARGO=$publish_dir/cargo")
-fi
-
 range=(--max-count=1 HEAD)
 [[ -z "$before" ]] || range=("$before..HEAD")
 # First parents only: an upstream merge is one commit of `main`, not every
@@ -35,12 +23,8 @@ range=(--max-count=1 HEAD)
 commits=$(git rev-list --first-parent --reverse "${range[@]}")
 
 start=$(git symbolic-ref --quiet --short HEAD || git rev-parse HEAD)
-restore_checkout() {
-    if [[ -n "$publish_dir" ]]; then rm -rf -- "$publish_dir"; fi
-    git checkout --quiet "$start"
-}
-trap restore_checkout EXIT
+trap 'git checkout --quiet "$start"' EXIT
 for commit in $commits; do
     git checkout --quiet --detach "$commit"
-    "${cargo_wrapper[@]}" release-plz release --git-token "$GITHUB_TOKEN"
+    release-plz release --git-token "$GITHUB_TOKEN"
 done
