@@ -24,7 +24,9 @@
 # again with `RIND_CPU_DISABLE_wide_mul=1` and with `RIND_CPU_FORCE_wide_mul=1`,
 # each checked to take effect first: either host would otherwise prove only
 # its own schedule. A test may force the CPU check of a routine in
-# `CONTRACTS`, which this stubs, to check the Rust around it on any CPU.
+# `CONTRACTS`, which this stubs, to check the Rust around it on a CPU without
+# that routine's features, though not without those of the code the region
+# runs natively, such as P-256's ADX.
 #
 # Run it in `nix develop .#binsec`.
 
@@ -134,28 +136,44 @@ UNDECODED = {
 
 # pyca/verified-garbage's routines whose leakage rind imports as VG's proven
 # contract, `proofs/Rind/<Arch>/Vg*Ct.lean`, and which BINSEC cannot decode,
-# by name: how many pointer arguments each takes, the (argument, length) of
-# each output it writes, and the (argument, offset, length) of each input its
-# contract lets its trace depend on, besides the pointers. A test forces the
-# CPU check that picks them, so that BINSEC checks the Rust around them, which
-# replaces each with a stub that loads through every pointer and branches on
-# each bit its contract leaks, so that a secret pointer or leaked byte
+# by name: each argument, as `PTR`, a pointer to a nonempty object, `LEN`, a
+# length its contract leaks, or the index of the `LEN` argument that gives
+# the length of what the pointer points to; the (argument, length) of each
+# output it writes, the length an int or `LEN` for the length its pointer's
+# argument names; and the (argument, offset, length) of each input its
+# contract lets its trace depend on, besides the pointers and lengths. A
+# test forces the CPU check that picks them, so that BINSEC checks the Rust
+# around them, which replaces each with a stub that loads through every
+# pointer (a sized one only when its length is nonzero, since an empty
+# slice's pointer dangles), branches on each bit of each length and of each
+# byte its contract leaks, so that a secret pointer, length, or leaked byte
 # fails, writes fresh secret bytes to each output, and returns success, 1.
 # gdb's native run, whose CPU may lack their features, returns 1 at once and
 # writes nothing. Each fails only on public data, which the stubs' success
 # fixes. So a check passes only if the Rust that calls the routine gives it
-# public pointers and public leaked bytes, and branches on and indexes by
+# public pointers, lengths, and leaked bytes, and branches on and indexes by
 # none of the secrets it gives or takes.
+PTR, LEN = "ptr", "len"
 CONTRACTS = {
     "x86_64": {
         # (seed, ek, dk, scratch), (dk, ct, key, scratch), (ek, m, key, ct,
         # scratch), and (ek, h, m, key, ct, scratch), each leaking `ρ`, the
         # last 32 bytes of `ek`, which `dk` holds after `dkPKE`:
         # `Rind.X86_64.VgMlKem768Ct`.
-        "vg_mlkem768_keygen_avx512": (4, [(1, 1184), (2, 2400)], []),
-        "vg_mlkem768_decaps_avx512": (4, [(2, 32)], [(0, 2304, 32)]),
-        "vg_mlkem768_encaps_avx512": (5, [(2, 32), (3, 1088)], [(0, 1152, 32)]),
-        "vg_mlkem768_encaps_h_avx512": (6, [(3, 32), (4, 1088)], [(0, 1152, 32)]),
+        "vg_mlkem768_keygen_avx512": ([PTR] * 4, [(1, 1184), (2, 2400)], []),
+        "vg_mlkem768_decaps_avx512": ([PTR] * 4, [(2, 32)], [(0, 2304, 32)]),
+        "vg_mlkem768_encaps_avx512": ([PTR] * 5, [(2, 32), (3, 1088)], [(0, 1152, 32)]),
+        "vg_mlkem768_encaps_h_avx512": ([PTR] * 6, [(3, 32), (4, 1088)], [(0, 1152, 32)]),
+        # (out, d, peer, scratch), leaking the peer's public key, all 65
+        # bytes: `Rind.X86_64.VgP256Ct`.
+        "vg_ecdh_p256_ifma": ([PTR] * 4, [(0, 32)], [(2, 0, 65)]),
+    },
+    "aarch64": {
+        # (key, nonce, aad, aad_len, data, len, tag), leaking the lengths,
+        # and open whether it returns 1, which the stub fixes:
+        # `Rind.Aarch64.VgChaCha20Poly1305Ct`.
+        "vg_chacha20_poly1305_seal_sve2": ([PTR, PTR, 3, LEN, 5, LEN, PTR], [(4, LEN), (6, 16)], []),
+        "vg_chacha20_poly1305_open_sve2": ([PTR, PTR, 3, LEN, 5, LEN, PTR], [(4, LEN)], []),
     },
 }
 
@@ -197,8 +215,8 @@ LIBC = ["memcpy", "memmove", "memset", "memcmp", "bcmp"]
 # where BINSEC still stops. The script stubs each encoding of these that the
 # test binary and glibc hold, since BINSEC matches an opcode byte for byte.
 # s2n-bignum's P-521 code sets the carry with `stc`, LLVM tests the portable
-# P-256 and P-384 for zero with `movmskps`, and loads and stores rind's AVX2
-# ChaCha20 state with `vinsertf128` and `vpermpd`, and aws-lc's AVX2 ML-DSA
+# P-256 and P-384 for zero with `movmskps`, and permutes lanes of the AVX2
+# Edwards arithmetic and ML-KEM with `vpermpd`, and aws-lc's AVX2 ML-DSA
 # moves lanes with `vmovshdup` and samples with `vmovmskps`. Intel's MXCSR
 # mitigation, `rind::low::Mcdt`, runs `stmxcsr` and `ldmxcsr` on a CPU that
 # needs it. glibc's `malloc` reads the thread pointer with `mrs`, vpaes and
@@ -234,17 +252,6 @@ def movmskps(ops, _):
     lanes = 8 if src[0] == "y" else 4
     bits = " :: ".join("{}{{{}}}".format(src, 32 * i + 31) for i in reversed(range(lanes)))
     return "{} := uext64 ({})".format(GP[dst], bits)
-
-
-def vinsertf128(ops, _):
-    """The 128 bits of `src` over the half of `low` the immediate selects."""
-    imm, src, low, dst = ops
-    if not imm.startswith("$") or not all(o.startswith("%") for o in (src, low, dst)):
-        return None
-    src, low, dst = (o.lstrip("%") for o in (src, low, dst))
-    if int(imm[1:], 16) & 1:
-        return "{} := {} :: {}{{127..0}}".format(dst, src, low)
-    return "{} := {}{{255..128}} :: {}".format(dst, low, src)
 
 
 def vpermpd(ops, _):
@@ -415,7 +422,7 @@ def ldmxcsr(ops, _):
 STUBS = {
     "x86_64": {"stc": lambda *_: "cf := true", "clc": lambda *_: "cf := false"}
     | {"stmxcsr": stmxcsr, "ldmxcsr": ldmxcsr}
-    | {"movmskps": movmskps, "vmovmskps": movmskps, "vinsertf128": vinsertf128, "vpermpd": vpermpd, "vmovshdup": vmovshdup}
+    | {"movmskps": movmskps, "vmovmskps": movmskps, "vpermpd": vpermpd, "vmovshdup": vmovshdup}
     | {"vbroadcastf128": vbroadcastf128, "vextractps": vextractps}
     | {"vextractf128": vextractf128},
     "aarch64": {"mrs": mrs, "tbl": tbl, "cnt": cnt, "fcsel": fcsel},
@@ -679,11 +686,19 @@ def contract_stubs(target, addrs):
         if name == GHASH:
             out += GHASH_STUB.format(addr=addr)
             continue
-        count, outputs, leaked = CONTRACTS[arch(target)][name]
-        args = ["vg{}".format(i) for i in range(count)]
+        kinds, outputs, leaked = CONTRACTS[arch(target)][name]
+        args = ["vg{}".format(i) for i in range(len(kinds))]
         out += "\nreplace {:#x} ({}) by\n".format(addr, ", ".join(args))
-        for a in args:
-            out += "  libc_i := uext{} @[{}]\n".format(word, a)
+        for a, kind in zip(args, kinds):
+            if kind == PTR:
+                out += "  libc_i := uext{} @[{}]\n".format(word, a)
+            elif kind == LEN:
+                # Each bit, so that a length with a secret part fails
+                # whatever the rest of it is.
+                for b in range(word):
+                    out += "  if {}{{{}}} then\n    libc_i := 0\n  end\n".format(a, b)
+            else:
+                out += "  if vg{} <> 0 then\n    libc_i := uext{} @[{}]\n  end\n".format(kind, word, a)
         for i, offset, size in leaked:
             out += "  for i<{}> in {} to {} do\n".format(word, offset, offset + size - 1)
             # Each bit, so that a byte whose secret part leaves it nonzero
@@ -692,7 +707,12 @@ def contract_stubs(target, addrs):
                 out += "    if @[vg{} + i]{{{}}} then\n      libc_i := 0\n    end\n".format(i, b)
             out += "  end\n"
         for i, size in outputs:
-            out += "  for i<{}> in 0 to {} do\n    @[vg{} + i] := secret\n  end\n".format(word, size - 1, i)
+            if size == LEN:
+                n = "vg{}".format(kinds[i])
+                out += "  if {} <> 0 then\n".format(n)
+                out += "    for i<{}> in 0 to {} - 1 do\n      @[vg{} + i] := secret\n    end\n  end\n".format(word, n, i)
+            else:
+                out += "  for i<{}> in 0 to {} do\n    @[vg{} + i] := secret\n  end\n".format(word, size - 1, i)
         out += "  return 1\nend\n"
     return out
 

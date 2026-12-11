@@ -1,5 +1,6 @@
 (*
- * SPDX-License-Identifier: Apache-2.0 OR ISC OR MIT-0
+ * Copyright 2010-2018 The OpenSSL Project Authors. All Rights Reserved.
+ * SPDX-License-Identifier: Apache-2.0
  *)
 
 (* ========================================================================= *)
@@ -583,3 +584,121 @@ let GCM_GHASH_NEON_SUBROUTINE_CORRECT = prove
   REWRITE_TAC[fst GCM_GHASH_NEON_EXEC] THEN
   AARCH32_ADD_RETURN_NOSTACK_TAC GCM_GHASH_NEON_EXEC
     (REWRITE_RULE[fst GCM_GHASH_NEON_EXEC] GCM_GHASH_NEON_CORRECT));;
+
+(* ------------------------------------------------------------------------- *)
+(* The trace.                                                                *)
+(* ------------------------------------------------------------------------- *)
+
+let GHASH_NEON_TRACE_STEPS_TAC = AARCH32_TRACE_STEPS_TAC GCM_GHASH_NEON_EXEC;;
+
+(* Block i's events, the newest first: the BNE, which loops while blocks
+   remain, after the loads of the block's two halves. *)
+let ghash_neon_block_events = new_definition
+ `ghash_neon_block_events n (inp:int32) pc i =
+    [EventJump (word (pc + 0x23c):int32, word (pc + if i + 1 < n then 0x20 else 0x240));
+     EventLoad (word_add (word_add inp (word(16 * i))) (word 8),8);
+     EventLoad (word_add inp (word(16 * i)),8)]`;;
+
+(* The n blocks of the loop from its head, past the BNE: the trace is a
+   function of the block count, the input's address, and pc, and each load
+   lands inside the input. *)
+let GHASH_NEON_LOOP_SAFE = prove
+ (`!n inp pc.
+     0 < n /\ 16 * n < 2 EXP 32 /\ aarch32_nowrap inp (16 * n)
+     ==> !e. ensures aarch32
+          (\s. aligned_bytes_loaded s (word pc) gcm_ghash_neon_mc /\
+               read PC s = word (pc + 0x20) /\
+               read R2 s = inp /\
+               read R3 s = word(16 * n) /\
+               read events s = e)
+          (\s. read PC s = word (pc + 0x240) /\
+               read events s = APPEND (ENUMERATEL n (ghash_neon_block_events n inp pc)) e /\
+               memaccess_inbounds (ENUMERATEL n (ghash_neon_block_events n inp pc))
+                 [inp,16 * n] [])
+          (MAYCHANGE [PC; R2; R3] ,,
+           MAYCHANGE [Q0; Q1; Q2; Q3; Q8; Q9; Q10; Q11] ,,
+           MAYCHANGE SOME_FLAGS ,, MAYCHANGE [events])`,
+  REPEAT GEN_TAC THEN DISCH_THEN(REPEAT_TCL CONJUNCTS_THEN ASSUME_TAC) THEN GEN_TAC THEN
+  REWRITE_TAC[SOME_FLAGS; fst GCM_GHASH_NEON_EXEC] THEN
+  ENSURES_WHILE_UP2_TAC `n:num` `pc + 0x20` `pc + 0x240`
+   `\i s. read R2 s = word_add inp (word(16 * i)) /\
+          read R3 s = word_sub (word(16 * n)) (word(16 * i)) /\
+          read events s = APPEND (ENUMERATEL i (ghash_neon_block_events n inp pc)) e /\
+          memaccess_inbounds (ENUMERATEL i (ghash_neon_block_events n inp pc))
+            [inp,16 * n] []` THEN
+  REPEAT CONJ_TAC THENL
+   [ASM_ARITH_TAC;
+
+    ENSURES_INIT_TAC "s0" THEN ENSURES_FINAL_STATE_TAC THEN
+    ASM_REWRITE_TAC[MULT_CLAUSES; WORD_ADD_0; WORD_SUB_0; ENUMERATEL; APPEND] THEN
+    DISCHARGE_MEMACCESS_INBOUNDS_TAC;
+
+    (* Block i: the SUBS leaves zero exactly at the last block, and the
+       stepper reads its flag as n <= i + 1, so the case split on i + 1 < n
+       decides the BNE. *)
+    X_GEN_TAC `i:num` THEN STRIP_TAC THEN
+    SUBGOAL_THEN `(i + 1 = n) <=> ~(i + 1 < n)` ASSUME_TAC THENL [ASM_ARITH_TAC; ALL_TAC] THEN
+    MP_TAC(SPECL [`n:num`; `i:num`] GHASH_LEN_STEP) THEN ASM_REWRITE_TAC[] THEN
+    DISCH_THEN(fun th -> ASSUME_TAC(CONJUNCT1 th) THEN
+      LABEL_TAC "zf" (REWRITE_RULE[CONJUNCT1 th] (CONJUNCT2 th))) THEN
+    (* As an assumption, i + 1 = n would rewrite i + 1 away in the last
+       block's postcondition, before ENUMERATEL_ADD1 can split it. *)
+    FIRST_X_ASSUM(K ALL_TAC o check ((=) `(i + 1 = n) <=> ~(i + 1 < n)`) o concl) THEN
+    SUBGOAL_THEN `word_add inp (word(16 * (i + 1))):int32 =
+                  word_add (word_add inp (word(16 * i))) (word 16)`
+    SUBST1_TAC THENL
+     [REWRITE_TAC[LEFT_ADD_DISTRIB; WORD_ADD; GSYM WORD_ADD_ASSOC] THEN CONV_TAC WORD_RULE;
+      ALL_TAC] THEN
+    SUBGOAL_THEN `aarch32_nowrap (word_add inp (word(16 * i)):int32) 16` ASSUME_TAC THENL
+     [MATCH_MP_TAC AARCH32_NOWRAP_OFFSET THEN EXISTS_TAC `16 * n` THEN
+      ASM_REWRITE_TAC[] THEN ASM_ARITH_TAC;
+      ALL_TAC] THEN
+    ABBREV_TAC `blk = word_add inp (word(16 * i)):int32` THEN
+    ENSURES_INIT_TAC "s0" THEN
+    GHASH_NEON_TRACE_STEPS_TAC (1--135) THEN
+    USE_THEN "zf" (fun th -> RULE_ASSUM_TAC(REWRITE_RULE[th])) THEN
+    DISJ_CASES_THEN (fun th -> RULE_ASSUM_TAC(REWRITE_RULE[th]) THEN ASSUME_TAC th)
+      (SPEC `i + 1 < n` EXCLUDED_MIDDLE) THEN
+    GHASH_NEON_TRACE_STEPS_TAC [136] THEN
+    ENSURES_FINAL_STATE_TAC THEN
+    TRY(FIRST_X_ASSUM(K ALL_TAC o check ((=) `i + 1 = n`) o concl)) THEN
+    ASM_REWRITE_TAC[ENUMERATEL_ADD1; ghash_neon_block_events; APPEND; GSYM APPEND_ASSOC] THEN
+    EXPAND_TAC "blk" THEN
+    AARCH32_LOOP_MEMACCESS_TAC;
+
+    ENSURES_INIT_TAC "s0" THEN ENSURES_FINAL_STATE_TAC THEN ASM_REWRITE_TAC[]]);;
+
+(* From entry to return: the trace is a function of the addresses, the block
+   count, pc, and the return address, and every access lands inside Xi, the
+   table, or the input. *)
+let GCM_GHASH_NEON_SAFE = REWRITE_RULE[RIGHT_IMP_EXISTS_THM; SKOLEM_THM] (prove
+ (`!n xi htable inp pc returnaddress.
+     0 < n /\ 16 * n < 2 EXP 32 /\
+     aligned 16 htable /\ aarch32_nowrap htable 16 /\
+     aarch32_nowrap xi 16 /\ aarch32_nowrap inp (16 * n) /\
+     nonoverlapping (word pc,0x254) (xi,16) /\
+     aarch32_bx_target returnaddress
+     ==> ?delta. !e. ensures aarch32
+          (\s. aligned_bytes_loaded s (word pc) gcm_ghash_neon_mc /\
+               read PC s = word pc /\
+               read LR s = returnaddress /\
+               C_ARGUMENTS [xi; htable; inp; word(16 * n)] s /\
+               read events s = e)
+          (\s. read PC s = returnaddress /\
+               read events s = APPEND delta e /\
+               memaccess_inbounds delta [xi,16; htable,16; inp,16 * n] [xi,16])
+          (\s s'. T)`,
+  REWRITE_TAC[C_ARGUMENTS; NONOVERLAPPING_CLAUSES; fst GCM_GHASH_NEON_EXEC] THEN
+  MAP_EVERY X_GEN_TAC [`n:num`; `xi:int32`; `htable:int32`; `inp:int32`; `pc:num`; `ret:int32`] THEN
+  DISCH_THEN(REPEAT_TCL CONJUNCTS_THEN ASSUME_TAC) THEN
+  MP_TAC(SPECL [`n:num`; `inp:int32`; `pc:num`] GHASH_NEON_LOOP_SAFE) THEN
+  ASM_REWRITE_TAC[] THEN DISCH_THEN(LABEL_TAC "loop") THEN
+  SAFE_META_EXISTS_TAC allowed_vars_e THEN GEN_TAC THEN
+  ENSURES_INIT_TAC "s0" THEN
+  GHASH_NEON_TRACE_STEPS_TAC (1--8) THEN
+  REMOVE_THEN "loop" (MP_TAC o SPEC `read events s8`) THEN
+  ASM_REWRITE_TAC[SOME_FLAGS; fst GCM_GHASH_NEON_EXEC] THEN
+  AARCH32_BIGSTEP_TAC GCM_GHASH_NEON_EXEC "s9" THEN
+  GHASH_NEON_TRACE_STEPS_TAC (10--14) THEN
+  ENSURES_FINAL_STATE_TAC THEN ASM_REWRITE_TAC[] THEN
+  CONJ_TAC THENL [EXISTS_E2_TAC allowed_vars_e; DISCHARGE_MEMACCESS_INBOUNDS_TAC]));;

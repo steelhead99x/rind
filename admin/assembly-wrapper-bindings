@@ -1,0 +1,175 @@
+#!/usr/bin/env python3
+"""Read the Rust calls and emit the register bindings for Lean's axiom generator."""
+
+import argparse
+import json
+from pathlib import Path
+import re
+import sys
+
+
+ROOT = Path(__file__).resolve().parent.parent
+AAPCS64 = ("x0", "x1", "x2", "x3", "x4", "x5", "x6", "x7")
+SYSV64 = ("rdi", "rsi", "rdx", "rcx", "r8", "r9")
+SHA_RUST = "rind/src/low/aarch64/sha256.rs"
+RSA_RUST = "rind/src/low/x86_64/mont.rs"
+RSA_MODEL = "proofs/Rind/X86_64/FunsExternal.lean"
+
+
+# Only the call syntax used by these wrappers is supported. Finding a new
+# control-flow shape or argument expression requires modeling it explicitly.
+CALL = re.compile(r'asm_call!\(unsafeextern"(\w+)"(\w+)\(([^\n]+?)\)\)(?=[,};])')
+
+
+def compact(text):
+    return re.sub(r"\s+", "", re.sub(r"//[^\n]*", "", text))
+
+
+def wrapper(source, name):
+    matches = re.findall(rf"^(?:unsafe )?fn {name}\([^\n]*\) \{{\n.*?^\}}", source, re.M | re.S)
+    if len(matches) != 1:
+        raise ValueError(f"expected exactly one wrapper {name}")
+    return matches[0]
+
+
+def check_callee(source, symbol, abi, parameters, result=""):
+    """Pin the naked function's ABI and parameter order as well as its callers."""
+    signatures = re.findall(
+        rf'^unsafe extern "([^"]+)" fn {symbol}\(([^)]*)\)\s*(?:->\s*([^{{]+))?\{{',
+        source, re.M,
+    )
+    actual = [(a, compact(p).rstrip(","), compact(r)) for a, p, r in signatures]
+    expect(symbol, actual, [(abi, parameters, result)])
+
+
+def calls(body, aliases):
+    """Read the C ABI, symbol, and argument origins in source order."""
+    found = []
+
+    def capture(match):
+        abi, symbol, args = match.groups()
+        found.append((abi, symbol, tuple(aliases.get(arg, arg) for arg in args.split(","))))
+        return "CALL"
+
+    return CALL.sub(capture, body), found
+
+
+def expect(name, rust, model):
+    if rust != model:
+        raise ValueError(f"{name}: unsupported Rust wrapper binding\n  Rust  {rust}\n  Model {model}")
+
+
+def sha():
+    name = "compress_hw"
+    source = (ROOT / SHA_RUST).read_text()
+    src = compact(wrapper(source, name))
+    body, invocations = calls(src, {})
+    expect(name, body, "unsafefncompress_hw(_:HaveCryptoExt,state:&mut[u32;8],blocks:&[u8]){unsafe{CALL}}")
+    expect(name, invocations, [("C", "sha256_block_data_order_hw", ("state", "blocks.as_ptr()", "blocks.len()/64"))])
+    check_callee(source, "sha256_block_data_order_hw", "C", "state:*mut[u32;8],data:*constu8,blocks:usize")
+    return invocations[0]
+
+
+def rsa():
+    parsed = []
+    source = (ROOT / RSA_RUST).read_text()
+    quotes = "\n".join(re.findall(r"^```rust\n(.*?)^```$", (ROOT / RSA_MODEL).read_text(), re.M | re.S))
+    for name, width, has_y in [("mul4x", 4, True), ("sqr8x", 8, False)]:
+        quote = wrapper(quotes, name)
+        expect(name, wrapper(source, name), quote)
+        signature, _, body = compact(quote).partition("){")
+        y_parameter = "y:&[u64]," if has_y else ""
+        expect(name, signature, f"fn{name}(z:&mut[u64],x:&[u64],{y_parameter}m:&[u64],n0:u64,adx:Option<HaveBmi2Adx>")
+        parameters = re.findall(r"([a-z]+):&\[u64\]", signature)
+        width_let, _, body = body.partition(";")
+        expect(name, width_let, "letk=m.len()")
+        aliases = {"k": width_let.removeprefix("letk=")}
+
+        assertion, _, body = body.partition(";")
+        y_len = "&&y.len()==k" if has_y else ""
+        expect(name, assertion, f"assert!(k>=8&&k.is_multiple_of({width})&&z.len()==k&&x.len()==k{y_len})")
+
+        # Only mul4x binds the four pointer locals before dispatch.
+        tuple_let = re.match(r"let\(([a-z,]+)\)=\(([^;]+)\);", body)
+        expect(name, tuple_let is not None, has_y)
+        if tuple_let:
+            names, values = (x.split(",") for x in tuple_let.groups())
+            expect(name, names, ["z", "x", "y", "m"])
+            aliases.update(zip(names, values, strict=True))
+            body = body[tuple_let.end():]
+
+        dispatch, invocations = calls(body, aliases)
+        expected_dispatch = (
+            "unsafe{matchadx{Some(_)=>CALL,None=>CALL,}};}"
+            if has_y else "matchadx{Some(_)=>unsafe{CALL},None=>unsafe{CALL},};}"
+        )
+        expect(name, dispatch, expected_dispatch)
+        z, x, y, m, n0, k = "z.as_mut_ptr()", "x.as_ptr()", "y.as_ptr()" if has_y else "0", "m.as_ptr()", "&n0", "m.len()"
+        adx = "mulx4x" if has_y else "sqrx8x"
+        expect(name, invocations, [("sysv64", f"bn_{fn}_mont", (z, x, y, m, n0, k)) for fn in (adx, name)])
+        third = "bp:*constu64" if has_y else "_unused:u64"
+        for abi, symbol, _ in invocations:
+            check_callee(source, symbol, abi, f"rp:*mutu64,ap:*constu64,{third},np:*constu64,n0:*constu64,num:usize", "i32")
+        parsed.extend((symbol, operands, parameters) for _, symbol, operands in invocations)
+    return parsed
+
+
+def declaration(folder, arch, stem, module, label, rust_path, source, call, output_arg, binding):
+    output = json.dumps(str(folder / arch / (stem + ".lean")))
+    return f'''#assembly_axiom {output}
+  "{module}" "{label}" "{rust_path}"
+  {source} {call} {output_arg}
+  ({binding})
+'''
+
+
+def emit(folder, sha_call, rsa_calls):
+    _, sha_symbol, args = sha_call
+    origins = dict(zip(args, AAPCS64))
+    block_count = next(arg for arg in args if arg.startswith("blocks.len()/"))
+    state, blocks, count = (origins[arg] for arg in ("state", "blocks.as_ptr()", block_count))
+    block_bytes = int(block_count.split("/")[1])
+    sha_module = "Rind.Aarch64.Sha256HwBinding"
+    sha_ns = "rind.aarch64.sha256hw"
+    sha_driver = declaration(
+        folder, "Aarch64", "Sha256Hw", sha_module, f"rind.aarch64.{sha_symbol}_spec_generated",
+        f"rind::low::aarch64::sha256::{sha_symbol}", f"{sha_ns}.{sha_symbol}_correct", f"{sha_ns}.wrapperCall", "state",
+        f"{sha_ns}.binding .{state} .{blocks} .{count} {block_bytes}",
+    )
+    (folder / "generate-aarch64-axioms.lean").write_text(f"import {sha_module}\n\n{sha_driver}")
+    rsa_module = "Rind.X86_64.RsaMontBinding"
+    rsa_ns = "rind.x86_64.montBinding"
+    rsa_drivers = []
+    for symbol, args, parameters in rsa_calls:
+        name = symbol.removeprefix("bn_").removesuffix("_mont")
+        origins = {arg: reg for reg, arg in zip(SYSV64, args, strict=True)}
+        shared = [(reg, arg.removesuffix(".as_ptr()")) for arg, reg in origins.items() if arg.endswith(".as_ptr()")]
+        params = " ".join(parameters)
+        slices = ", ".join(f"(.{reg}, {var})" for reg, var in shared)
+        [output] = [arg for arg in args if arg.endswith(".as_mut_ptr()")]
+        roles = ", ".join("." + origins[arg] for arg in (output, "m.as_ptr()", "&n0", "m.len()"))
+        operand_map = f"fun {params} => ⟨{roles}, [{slices}]⟩"
+        source_ns = name + "mont" if name.startswith("sqr") else name
+        rsa_drivers.append(declaration(
+            folder, "X86_64", name[0].upper() + name[1:], rsa_module,
+            f"rind.x86_64.{name}_spec_generated", f"rind::low::x86_64::mont::{symbol}",
+            f"rind.x86_64.{source_ns}.{symbol}_correct",
+            f"{rsa_ns}.{name}Call", output.removesuffix(".as_mut_ptr()"), f"{rsa_ns}.{name}Binding ({operand_map})",
+        ))
+    (folder / "generate-x86_64-axioms.lean").write_text(f"import {rsa_module}\n\n" + "\n".join(rsa_drivers))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--emit", type=Path, help="write Lean drivers using the validated Rust operands")
+    options = parser.parse_args()
+    try:
+        sha_call, rsa_calls = sha(), rsa()
+        if options.emit is not None:
+            emit(options.emit, sha_call, rsa_calls)
+    except ValueError as error:
+        sys.exit(f"admin/assembly-wrapper-bindings: {error}")
+
+
+if __name__ == "__main__":
+    main()

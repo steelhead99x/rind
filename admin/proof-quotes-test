@@ -1,0 +1,154 @@
+#!/usr/bin/env python3
+"""Exercise the upstream quote check with mutations in an isolated fixture."""
+
+from pathlib import Path
+import runpy
+import tempfile
+import unittest
+from unittest.mock import patch
+
+ROOT = Path(__file__).resolve().parent.parent
+CHECK = runpy.run_path(str(ROOT / "admin/proof-quotes"))
+MODULE = Path("proofs/Rind/X86_64/ValeAesGcm.lean")
+WRAPPER = Path("rind/src/low/x86_64/aes_gcm_avx.rs")
+
+
+class QuoteTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        # Each scan reads a whole source tree, which no test changes.
+        cls.symbols = CHECK["proof_symbols"]()
+        cls.ledger = runpy.run_path(str(ROOT / "admin/ledger"))
+        cls.lean = cls.ledger["lean_files"]()
+
+    def setUp(self):
+        scratch = ROOT / ".tmp"
+        scratch.mkdir(exist_ok=True)
+        work = self.enterContext(tempfile.TemporaryDirectory(dir=scratch))
+        self.root = Path(work)
+        for path in (MODULE, WRAPPER):
+            target = self.root / path
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes((ROOT / path).read_bytes())
+        self.check = CHECK["check_vale"]
+        self.enterContext(patch.dict(self.check.__globals__, {"ROOT": self.root}))
+
+    def replace(self, file, before, after):
+        path = self.root / file
+        old = path.read_text()
+        self.assertIn(before, old)
+        path.write_text(old.replace(before, after, 1))
+
+    def test_mutated_quote(self):
+        self.replace(MODULE, "procedure Compute_iv_stdcall(", "procedure Changed(")
+        with self.assertRaisesRegex(ValueError, "counter_block_spec: quote differs"):
+            self.check(self.symbols)
+
+    def test_quote_of_another_procedure_in_same_file(self):
+        vale = CHECK["VALE"]
+        quote = CHECK["quote"]
+        _, counter = quote(vale / "Compute_iv_stdcall.vaf")
+        _, encrypt = quote(vale / "Gcm_blocks_stdcall.vaf")
+        # Both are authentic excerpts from Vale.AES.X64.GCMencryptOpt.vaf.
+        self.replace(MODULE, counter, encrypt)
+        with self.assertRaisesRegex(ValueError, "counter_block_spec: quote differs"):
+            self.check(self.symbols)
+
+    def test_dispatch_calls_other_key_size(self):
+        self.replace(WRAPPER, "=> gcm128_encrypt_opt,", "=> gcm256_encrypt_opt,")
+        with self.assertRaisesRegex(ValueError, "gcm128_encrypt_opt_spec's Vale printer binding"):
+            self.check(self.symbols)
+
+    def test_excerpt_declares_another_procedure(self):
+        vale = CHECK["VALE"]
+        wrong = self.root / "wrong-vale-excerpts"
+        wrong.mkdir()
+        for file in vale.iterdir():
+            (wrong / file.name).write_bytes(file.read_bytes())
+        # Use another authentic declaration from the same source file,
+        # under the file name of the expected declaration.
+        other = (vale / "Compute_iv_stdcall.vaf").read_bytes()
+        (wrong / "Gcm_blocks_stdcall.vaf").write_bytes(other)
+        with patch.dict(self.check.__globals__, {"VALE": wrong}):
+            with self.assertRaisesRegex(ValueError, "does not declare the printer's procedure Gcm_blocks_stdcall"):
+                self.check(self.symbols)
+
+    def test_commented_out_quote_beside_live_axiom(self):
+        path = self.root / MODULE
+        text = path.read_text()
+        keyword = text.index("axiom counter_block_spec ")
+        doc = text.rindex("/--", 0, keyword)
+        step = text.rindex("@[step]", doc, keyword)
+        end = text.index("\n\n", keyword)
+        # The quoted declaration is commented out; a live one has no docstring.
+        path.write_text(text[:doc] + "/-\n" + text[doc:end] + "\n-/\n\n" + text[step:end] + text[end:])
+        with self.assertRaisesRegex(ValueError, "counter_block_spec: expected the live axiom's docstring, found 0"):
+            self.check(self.symbols)
+
+    def test_x86_uses_assumption_setting(self):
+        aws = CHECK["AWS"]
+        wrong = self.root / "wrong-saw-settings"
+        wrong.mkdir()
+        for file in CHECK["SAW_X86_QUOTES"]:
+            (wrong / file).write_bytes((aws / file).read_bytes())
+        (wrong / "do-prove.saw").write_text("let do_prove = false;\n")
+        check = CHECK["check_saw_x86"]
+        with patch.dict(check.__globals__, {"AWS": wrong}):
+            with self.assertRaisesRegex(ValueError, "do-prove.saw's SAW verification setting"):
+                check()
+
+    def test_ledger_detects_unlisted_escaped_axiom(self):
+        ledger = self.ledger
+        files = self.lean
+        render = ledger["render"]
+        for declaration in ("axiom «extra assumption» : True", "axiom«adjacent assumption» : True"):
+            escaped = ledger["strip"](declaration)
+            with self.subTest(declaration=declaration):
+                with patch.dict(render.__globals__, {"lean_files": lambda: files + [("proofs/Rind/Unexpected.lean", escaped)]}):
+                    with self.assertRaisesRegex(SystemExit, r"axioms in a file no group.*Unexpected\.lean"):
+                        render()
+
+    def test_ledger_ignores_identifiers_containing_axiom(self):
+        ledger = self.ledger
+        for name in ("axiom?", "axiom!", "axiomₓ", "℘axiom"):
+            with self.subTest(name=name):
+                self.assertIsNone(ledger["AXIOM"].search(f"def {name} : Bool := false"))
+
+    def test_ledger_distinguishes_escaped_axiom_names(self):
+        ledger = self.ledger
+        file = "proofs/Rind/Aarch64/Sha256Hw.lean"
+        distinct = "axiom «axiom» : True\naxiom «sorry native_decide» : True"
+        duplicate = "\nnamespace Other\naxiom «sorry native_decide» : True\nend Other"
+        masked = ledger["strip"](distinct)
+        self.assertIsNone(ledger["SORRY"].search(masked))
+        self.assertIsNone(ledger["NATIVE"].search(masked))
+        self.assertEqual(ledger["axiom_names"](file, masked), ["axiom", "«sorry native_decide»"])
+        # Lean accepts the same short name in two namespaces.
+        self.assertEqual(
+            ledger["axiom_names"](file, ledger["strip"](distinct + duplicate)),
+            ["axiom", "«sorry native_decide»", "«sorry native_decide»"],
+        )
+
+    def test_ledger_rejects_duplicate_quoted_names_only(self):
+        ledger = self.ledger
+        files = self.lean
+        render = ledger["render"]
+        other = "\nnamespace Other\naxiom {} : True\nend Other"
+
+        def with_extra(path, name, copies=1):
+            extra = ledger["strip"](other.format(name) * copies)
+            return [(f, t + extra if f == path else t) for f, t in files]
+
+        nsym = "proofs/Rind/Aarch64/AwsLc.lean"
+        with patch.dict(render.__globals__, {"lean_files": lambda: with_extra(nsym, "compress_aligned_spec")}):
+            with self.assertRaisesRegex(SystemExit, r"names `Aarch64/AwsLc\.lean:compress_aligned_spec`, which more than one axiom"):
+                render()
+        # A file the ledger groups by path may repeat a short name.
+        grouped = "proofs/Rind/Armv7/Sha256Entry.lean"
+        with patch.dict(render.__globals__, {"lean_files": lambda: files}):
+            plain = render()
+        with patch.dict(render.__globals__, {"lean_files": lambda: with_extra(grouped, "extra_spec", copies=2)}):
+            self.assertEqual(render(), plain)
+
+if __name__ == "__main__":
+    unittest.main()

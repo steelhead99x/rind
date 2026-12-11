@@ -7,7 +7,7 @@ open Aeneas Aeneas.Std Result rind.vale rind.simd Polynomial
 # rind's AVX-512 GHASH
 
 `Rind.X86_64.AesGcmModel`'s `_mul16`, `_mul_tail`, and `GhashTableAvx512::add`
-hash blocks as `ClmulTable::add` does, for a table of the key's 16 powers:
+hash blocks as `Clmul::add` does, for a table of the key's 16 powers:
 each lane sums schoolbook products of blocks with descending powers and folds
 the sum once by the reflected modulus, which is `Rind.Gf128`'s `reduce_sum`
 of the lane's products, and the lanes' folds are XORed.
@@ -218,14 +218,14 @@ theorem add_loop512_spec (H : P) (hH : Small H) (t : low.x86_64.ghash.GhashTable
 /-- `GhashTableAvx512::add` hashes the padded blocks of the bytes from the
 state `x`, for tables of `H`'s powers. -/
 theorem avx512_add_spec (H : P) (hH : Small H) (t : low.x86_64.ghash.GhashTableAvx512)
-    (ht : Avx512Powers H t) (htc : TableFor H t.clmul) (bytes : List U8) (x : BitVec 128) :
+    (ht : Avx512Powers H t) (htc : TableFor H t.vaes.lowPowers) (bytes : List U8) (x : BitVec 128) :
     ∃ y, low.x86_64.ghash.GhashTableAvx512.add t bytes x = ok y ∧
       toPoly y = ghashPoly H (toPoly x) ((padBlocks bytes).map toPoly) := by
   obtain ⟨y, hy, hyp⟩ := add_loop512_spec H hH t ht (chunksOf 256 bytes) x (fun c h => chunksOf_length_mem h)
-  obtain ⟨z, hz, hzp⟩ := clmul_add_spec H hH t.clmul htc (chunksRest 256 bytes) y
+  obtain ⟨z, hz, hzp⟩ := clmul_add_spec H hH t.vaes.lowPowers htc (chunksRest 256 bytes) y
   refine ⟨z, ?_, ?_⟩
   · rw [low.x86_64.ghash.GhashTableAvx512.add, low.x86_64.ghash.BYTESWAP, bind_ok, broadcast512_eq, bind_ok, hy,
-      bind_ok, hz]
+      bind_ok, low.x86_64.aes_gcm_vaes.VaesKernel.low_powers, bind_ok, hz]
   · rw [hzp, hyp, padBlocks_split256 bytes, List.map_append, ghashPoly_append]
 
 /-! ## `_mul_tail` -/

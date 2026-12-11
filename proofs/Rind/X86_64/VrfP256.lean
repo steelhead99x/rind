@@ -44,11 +44,17 @@ first counter's `vrfTry` that finds a point, or `none` if no counter up to
 noncomputable def vrfEncodeToCurve (pk alpha : List U8) : Option C :=
   (List.range 256).findSome? (vrfTry pk alpha)
 
+open Classical in
+/-- RFC 9381 section 5.5's `point_to_string`: SEC 1 section 2.3.3's string,
+compressed, which is the one byte 0x00 at infinity. -/
+noncomputable def vrfPointString (P : C) : List U8 :=
+  if P = 0 then [0#u8] else p256Sha256.serialize P
+
 /-- RFC 9381 section 5.4.3's `ECVRF_challenge_generation`: the first `cLen`
 bytes of the hash of the five points' strings. -/
 noncomputable def vrfChallenge (P1 P2 P3 P4 P5 : C) : List U8 :=
-  (sha256U8 ([1#u8, 2#u8] ++ p256Sha256.serialize P1 ++ p256Sha256.serialize P2 ++
-    p256Sha256.serialize P3 ++ p256Sha256.serialize P4 ++ p256Sha256.serialize P5 ++ [0#u8])).take 16
+  (sha256U8 ([1#u8, 2#u8] ++ vrfPointString P1 ++ vrfPointString P2 ++
+    vrfPointString P3 ++ vrfPointString P4 ++ vrfPointString P5 ++ [0#u8])).take 16
 
 /-- RFC 6979 section 3.2's seed for RFC 9381 section 5.4.2.1's nonce, for the
 secret scalar `x` and the message `h_string`: qlen and SHA-256's output are
@@ -99,16 +105,12 @@ open Classical in
 /-- RFC 9381 section 5.3's `ECVRF_verify`, steps 7 through 10, for the proof
 `pi` decoded to `Gamma`, `c`, and `s`, under the public key's point `Y` with
 `H` its encode-to-curve point: `ECVRF_proof_to_hash(pi)` if the challenge of
-`U = s*B - c*Y` and `V = s*H - c*Gamma` is `c`, and otherwise `none`. A `U` or
-`V` at infinity is refused, as rind's verifier refuses it, where the RFC would
-hash SEC 1's one-byte encoding of it: this departs from the RFC only on proofs
-no honest prover makes, since an honest proof's `U` and `V` are its nonce times
-`B` and `H`. -/
+`U = s*B - c*Y` and `V = s*H - c*Gamma` is `c`, and otherwise `none`. `U` or
+`V` at infinity hashes as `vrfPointString`'s one byte. -/
 noncomputable def vrfCheck (pi : List U8) (Y H Gamma : C) (c s : Nat) : Option (List U8) :=
   let U := s • gen - c • Y
   let V := s • H - c • Gamma
-  if U = 0 ∨ V = 0 then none
-  else if beNat (vrfChallenge Y H Gamma U V) = c then vrfProofToHash pi else none
+  if beNat (vrfChallenge Y H Gamma U V) = c then vrfProofToHash pi else none
 
 /-- RFC 9381 section 5.3's `ECVRF_verify` of the proof `pi` for the input
 `alpha` under the public key `pk`, once `vrfValidKey` has accepted it:
@@ -292,23 +294,6 @@ theorem generate_spec (sha : Sha256Blocks) (KV : List Byte × List Byte) (st : S
   · simpa [hmacDrbgBlock, hmacDrbgUpdate, he1, he2, he3, bv] using hst'
 
 /-! ## RFC 6979's nonce, `high::vrf::p256_nonce` -/
-
-/-- A loop whose every turn keeps `inv` meets `post` if it returns: no
-termination argument. -/
-theorem loop_dspec {α β : Type} (inv : α → Prop) (post : β → Prop)
-    (body : α → Result (ControlFlow α β))
-    (hBody : ∀ x, inv x → body x ⦃ r => match r with
-      | .done y => post y
-      | .cont x' => inv x' ⦄div) :
-    ∀ x, inv x → loop body x ⦃ post ⦄div := by
-  suffices h : ∀ x : {x // inv x}, loop body x.1 ⦃ post ⦄div from fun x hx => h ⟨x, hx⟩
-  dspec_induction loop
-  intro loop' ih x
-  apply WP.dspec_bind (hBody x.1 x.2)
-  intro r hr
-  cases r with
-  | cont x' => exact ih ⟨x', hr⟩
-  | done y => simpa using hr
 
 theorem sha256_ctx_new_spec : mid.sha2.Sha256Context.new ⦃ c => Sha256Ctx [] c ⦄ := by
   unfold mid.sha2.Sha256Context.new
@@ -698,6 +683,50 @@ theorem proof_len : high.vrf.P256_PROOF_LEN ⦃ i => i.val = 81 ⦄ := by
     mid.p256.FieldElement.BYTES
   step*
 
+/-- A point other than zero's string is its compression. -/
+theorem pointString_of_ne {P : C} (hP : P ≠ 0) : vrfPointString P = p256Sha256.serialize P := by
+  simp [vrfPointString, hP]
+
+/-- RFC 6979's nonce is from 1 to n - 1. -/
+theorem vrfNonce_range {x : Nat} {hStr : List U8} {k : Nat} (hk : vrfNonce x hStr = some k) :
+    0 < k ∧ k < n256 := by
+  unfold vrfNonce at hk
+  split at hk
+  · rename_i hex
+    cases hk
+    exact Nat.find_spec hex
+  · cases hk
+
+/-- `u` holds `X`'s compression, or is `none` at infinity. -/
+def StrOpt (X : C) (u : Option (Std.Array U8 33#usize)) : Prop :=
+  (X = 0 ∧ u = none) ∨ (X ≠ 0 ∧ ∃ a, u = some a ∧ a.val = p256Sha256.serialize X)
+
+/-- Mapping a point that is `none` exactly at infinity through
+`to_compressed` gives its compression, or `none`. -/
+theorem map_compressed (h : Runs) {F : Type} (fn : core.ops.function.FnOnce F mid.p256.Point (Std.Array U8 33#usize))
+    (f : F) (hfn : ∀ e, fn.call_once f e = mid.p256.Point.to_compressed e) (X : C) (o : Option mid.p256.Point)
+    (hz : X = 0 → o = none) (hnz : ¬X = 0 → ∃ e, o = some e ∧ ERep X e) :
+    core.option.Option.map fn o f ⦃ u => StrOpt X u ⦄ := by
+  by_cases hX : X = 0
+  · rw [hz hX]
+    simp [core.option.Option.map, StrOpt, hX]
+  · obtain ⟨e, rfl, he⟩ := hnz hX
+    simp only [core.option.Option.map, hfn]
+    step with to_compressed h X e he as ⟨a, ha⟩
+    exact Or.inr ⟨hX, a, rfl, ha⟩
+
+/-- `p256_point_string` is RFC 9381's `point_to_string`. -/
+theorem point_string_spec (X : C) (u : Option (Std.Array U8 33#usize)) (hu : StrOpt X u) :
+    high.vrf.p256_point_string u ⦃ s => s.val = vrfPointString X ∧ s.val.length ≤ 33 ⦄ := by
+  unfold high.vrf.p256_point_string
+  rcases hu with ⟨hX, rfl⟩ | ⟨hX, a, rfl, ha⟩
+  · simp only [WP.spec_ok, Array.val_to_slice, vrfPointString, ite_eq_left_of_eq_true _ _ (eq_true hX)]
+    unfold high.vrf.SEC1_IDENTITY
+    simp [Array.make]
+  · have hal : a.val.length = 33 := a.property
+    simp only [WP.spec_ok, Array.val_to_slice, vrfPointString, ite_eq_right_of_eq_false _ _ (eq_false hX)]
+    exact ⟨ha, by omega⟩
+
 theorem serialize_len (X : C) : (p256Sha256.serialize X).length = 33 := by
   simp [p256Sha256, OprfP256.compress, length_leBytesOf]
 
@@ -805,8 +834,14 @@ theorem prove_spec (h : Runs) (sha : Sha256Blocks) (kp : high.vrf.KeyPair) (x : 
     rw [hmsg] at hcc
     have hccl : cc.val.length = 32 := cc.property
     step as ⟨ch, hch, hchl⟩
+    have hgen : gen ≠ 0 := generator_ne
+    have hnr := vrfNonce_range hn
+    have hnn : n % n256 ≠ 0 := by rw [Nat.mod_eq_of_lt hnr.2]; omega
     have hchv : ch.val = vrfChallenge (x • gen) H (x • H) (n • gen) (n • H) := by
-      rw [hch, vrfChallenge, sha256U8, ← hcc, ofBv_bv]
+      rw [hch, vrfChallenge, pointString_of_ne (nsmul_ne_zero hgen x hxn),
+        pointString_of_ne hH0, pointString_of_ne hxH,
+        pointString_of_ne (nsmul_ne_zero hgen n hnn), pointString_of_ne (nsmul_ne_zero hH0 n hnn),
+        sha256U8, ← hcc, ofBv_bv]
       simp [List.slice, Array.val_to_slice]
     have hchl' : ch.val.length = 16 := by simpa [Slice.length] using hchl
     step with from_bytes_reduced ch (by have := beNat_lt ch.val; rw [hchl'] at this; omega)
@@ -955,14 +990,9 @@ theorem verify_spec (h : Runs) (sha : Sha256Blocks) (key : high.vrf.PublicKey) (
           rw [hUe] at hU0 hU
           generalize hR : vrfCheck (gs.val ++ cb.val ++ sb.val) Y H G (beNat cb.val) (beNat sb.val) = R
           unfold vrfCheck at hR
-          by_cases hUz : beNat sb.val • gen - beNat cb.val • Y = 0
-          · rw [hU0 hUz]
-            rw [ite_eq_left_of_eq_true _ _ (eq_true (Or.inl hUz))] at hR
-            subst hR
-            simp [
-              core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual]
-          obtain ⟨eU, rfl, heU⟩ := hU hUz
-          simp only [bind_ok]
+          step with map_compressed h
+            high.vrf.PublicKey.verify.closure.Insts.CoreOpsFunctionFnOnceTuplePointArrayU833 ()
+            (fun _ => rfl) _ o4 hU0 hU as ⟨u, hu⟩
           have hsum := point_public_mul_sum h
             (Array.Insts.CoreIterTraitsCollectIntoIteratorTIntoIter (mid.p256.Point × mid.p256.Scalar) 2#usize)
             (Array.make 2#usize [(hq, sc), (eG, mc)] (by simp)) _ (array_into_iter _)
@@ -981,15 +1011,9 @@ theorem verify_spec (h : Runs) (sha : Sha256Blocks) (key : high.vrf.PublicKey) (
             rw [neg_nsmul _ hclt, sub_eq_add_neg, add_comm]
           rw [hVe] at hsum
           step with hsum as ⟨o5, hV0, hV⟩
-          by_cases hVz : beNat sb.val • H - beNat cb.val • G = 0
-          · rw [hV0 hVz]
-            rw [ite_eq_left_of_eq_true _ _ (eq_true (Or.inr hVz))] at hR
-            subst hR
-            simp [
-              core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual]
-          obtain ⟨eV, rfl, heV⟩ := hV hVz
-          rw [ite_eq_right_of_eq_false _ _ (eq_false (not_or.mpr ⟨hUz, hVz⟩))] at hR
-          simp only [bind_ok]
+          step with map_compressed h
+            high.vrf.PublicKey.verify.closure_1.Insts.CoreOpsFunctionFnOnceTuplePointArrayU833 ()
+            (fun _ => rfl) _ o5 hV0 hV as ⟨v, hv⟩
           have hql : hstr.val.length = 33 := hstr.property
           have hbl : b.val.length = 33 := b.property
           step with sha256_ctx_new_spec as ⟨c0, hc0⟩
@@ -1004,31 +1028,25 @@ theorem verify_spec (h : Runs) (sha : Sha256Blocks) (key : high.vrf.PublicKey) (
           step as ⟨s5, hs5⟩
           step with sha256_ctx_update_spec sha _ c3 s5 hc3
             (by simp [Slice.length, hs2, hs3, hs4, hs5, hbl, hql, hgl]; omega) as ⟨c4, hc4⟩
-          step with to_compressed h _ eU heU as ⟨ua, hua⟩
-          have hual : ua.val.length = 33 := ua.property
-          step as ⟨s6, hs6⟩
+          step with point_string_spec _ u hu as ⟨s6, hs6, hual⟩
           step with sha256_ctx_update_spec sha _ c4 s6 hc4
-            (by simp [Slice.length, hs2, hs3, hs4, hs5, hs6, hbl, hql, hgl, hual]; omega) as ⟨c5, hc5⟩
-          step with to_compressed h _ eV heV as ⟨va, hva⟩
-          have hval : va.val.length = 33 := va.property
-          step as ⟨s7, hs7⟩
+            (by simp [Slice.length, hs2, hs3, hs4, hs5, hbl, hql, hgl]; omega) as ⟨c5, hc5⟩
+          step with point_string_spec _ v hv as ⟨s7, hs7, hval⟩
           step with sha256_ctx_update_spec sha _ c5 s7 hc5
-            (by simp [Slice.length, hs2, hs3, hs4, hs5, hs6, hs7, hbl, hql, hgl, hual, hval]; omega)
+            (by simp [Slice.length, hs2, hs3, hs4, hs5, hbl, hql, hgl]; omega)
             as ⟨c6, hc6⟩
           step as ⟨s8, hs8⟩
           step with sha256_ctx_update_spec sha _ c6 s8 hc6
-            (by simp [Slice.length, hs2, hs3, hs4, hs5, hs6, hs7, hs8, hbl, hql, hgl, hual, hval]; omega)
+            (by simp [Slice.length, hs2, hs3, hs4, hs5, hs8, hbl, hql, hgl]; omega)
             as ⟨c7, hc7⟩
           step with sha256_ctx_finish_spec sha _ c7 hc7
-            (by simp [hs2, hs3, hs4, hs5, hs6, hs7, hs8, hbl, hql, hgl, hual, hval]; omega)
+            (by simp [hs2, hs3, hs4, hs5, hs8, hbl, hql, hgl]; omega)
             as ⟨want, hwant⟩
-          have hua' : ua.val = p256Sha256.serialize (beNat sb.val • gen - beNat cb.val • Y) := hua
-          have hva' : va.val = p256Sha256.serialize (beNat sb.val • H - beNat cb.val • G) := hva
           have hmsg : [] ++ s2.val ++ s3.val ++ s4.val ++ s5.val ++ s6.val ++ s7.val ++ s8.val =
               [1#u8, 2#u8] ++ p256Sha256.serialize Y ++ p256Sha256.serialize H ++ p256Sha256.serialize G ++
-                p256Sha256.serialize (beNat sb.val • gen - beNat cb.val • Y) ++
-                p256Sha256.serialize (beNat sb.val • H - beNat cb.val • G) ++ [0#u8] := by
-            simp [hs2, hs3, hs4, hs5, hs6, hs7, hs8, Array.val_to_slice, hb, hYs, hHs, hGs, hua', hva',
+                vrfPointString (beNat sb.val • gen - beNat cb.val • Y) ++
+                vrfPointString (beNat sb.val • H - beNat cb.val • G) ++ [0#u8] := by
+            simp [hs2, hs3, hs4, hs5, hs6, hs7, hs8, Array.val_to_slice, hb, hYs, hHs, hGs,
               high.vrf.P256_SUITE, high.vrf.CHALLENGE, Array.make]
           rw [hmsg] at hwant
           have hwl : want.val.length = 32 := want.property
@@ -1036,7 +1054,8 @@ theorem verify_spec (h : Runs) (sha : Sha256Blocks) (key : high.vrf.PublicKey) (
             want.to_slice (by simp [Slice.length, Array.val_to_slice, hwl]) as ⟨w16, hw16, hw16l⟩
           have hwc : w16.val = vrfChallenge Y H G (beNat sb.val • gen - beNat cb.val • Y)
               (beNat sb.val • H - beNat cb.val • G) := by
-            rw [hw16, vrfChallenge, sha256U8, ← hwant, ofBv_bv]
+            rw [hw16, vrfChallenge, pointString_of_ne hY0, pointString_of_ne hH0, pointString_of_ne hG0,
+              sha256U8, ← hwant, ofBv_bv]
             simp [List.slice, Array.val_to_slice]
           have hw16l' : w16.val.length = 16 := by simpa [Slice.length] using hw16l
           step with vrf_challenge_eq w16 cb as ⟨beq, hbeq⟩

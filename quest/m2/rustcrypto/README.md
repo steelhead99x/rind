@@ -12,7 +12,7 @@ Why this one: much of the Rust ecosystem's crypto goes through RustCrypto (crate
 
 - Each trait adapter follows AGENTS.md's adapter rule and lists what rind cannot back in its README.
 - rind files no upstream PRs to get itself adopted (maintainer, 2026-11-11), and nothing here does.
-- Decided 2026-11-21 (maintainer, /quest-plan): ✅ support the previous major RustCrypto traits (`rind-digest 0.10.x`, `rind-aead 0.5.x`, `rind-signature 2.x`) from a maintenance branch after the current-major adapters land on `main` (rejected: workspace-excluded directories on `main` and waiting on the patch spike), matching [rind-rustls-0.24](/quest/m2/adoption/rind-rustls-0.24.md).
+- Decided 2026-11-21 (maintainer, /quest-plan): ✅ support the previous major RustCrypto traits (`rind-digest 0.10.x`, `rind-aead 0.5.x`, `rind-signature 2.x`) from a maintenance branch after the current-major adapters land on `main` (rejected: workspace-excluded directories on `main` and waiting on the patch spike), matching [rind-rustls-0.24](/quest/m3/rind-rustls-0.24.md).
 
 On 2026-12-03 the maintainer dropped the general-purpose Cargo patch product
 and rejected planning compatible shims in `rind-patch`. [Maintainer decision](https://github.com/kixel-ai/rind/pull/1443#issuecomment-7395269311)

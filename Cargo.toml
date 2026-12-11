@@ -58,6 +58,11 @@ lto = "off"
 # not. libc's hash then differs, and aws-lc-sys's C build runs once for each.
 debug = false
 
+# The core-model oracle must observe Rust's checked arithmetic panics in
+# the release build admin/prove uses.
+[profile.release.package.spec-tests]
+overflow-checks = true
+
 [profile.bench]
 lto = "thin"
 debug = true

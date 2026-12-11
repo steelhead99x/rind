@@ -10,7 +10,3 @@ P-256, P-384, and P-521 key agreement and ECDSA earn the ✓ on armv7.
 - Already proven: fiat-crypto's field operations, in Coq; its Rust printing step is unproven, as libcrux's is.
 - Route: Aeneas to Lean for rind's Rust, with each fiat-crypto function an axiom citing its Coq theorem at the pinned revision under the composition rule, and P-384's multiplication proven directly against the Montgomery spec. P-256's four assembly routines are proven on the AArch32 model, as [armv7's assembly is proven](/quest/m5/verified-armv7/assembly.md) plans. Reuse the x86_64 and aarch64 curve proofs' group lemmas (`proofs/Rind/NistGroup.lean`, `P384Multiples.lean`).
 - P-256's and P-384's verification `public_add_affine` adds first and relies on the mixed addition leaving z zero for equal or opposite points, which rind's formulas in `low/generic/p256.rs` (`jmixadd`) and `low/generic/p384.rs` (`p384_montjmixadd`) give by construction over fully reduced field elements (z = z1 times x2 z1² - x1, fully reduced); prove that of both too, as `proofs/hol-light/<arch>/p256_montjmixadd*.ml` and `p384_montjmixadd*.ml` prove it of s2n-bignum's routines.
-
-## Required
-
-- [P-521 ECDH and ECDSA are proven on x86_64 and aarch64](/quest/m4/verified/p521.md) - the curve lemmas, P-384's included, this reuses

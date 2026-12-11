@@ -13,4 +13,4 @@
 
 ## Related
 
-- [Ed25519 verification on AVX2 without ADX is proven](/quest/m4/verified/ed25519-avx2-verify.md) - x86_64's other tier, whose four-point multiplication is rind's port of curve25519-dalek's AVX2 backend
+- Ed25519 verification on AVX2 without ADX, proven upstream in kixel-ai/rind#1583 - x86_64's other tier, whose four-point multiplication is rind's port of curve25519-dalek's AVX2 backend

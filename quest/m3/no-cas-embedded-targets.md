@@ -1,26 +1,20 @@
-# [XS] Document and lint riscv32i, the no-compare-and-swap target without a multiplier
+# [S] Support targets without atomic compare-and-swap (thumbv6m, riscv32i)
 
 ## Goal
 
-`PLATFORMS.md` and `just bare-metal` name `riscv32i-unknown-none-elf` beside `riscv32imc-unknown-none-elf`, so both 32-bit targets without atomic compare-and-swap that [kixel-ai/rind#1578](https://github.com/kixel-ai/rind/issues/1578) asks for (`thumbv6m-none-eabi` and `riscv32i-unknown-none-elf`) are documented, linted, and scanned.
+`rind` compiles cleanly on 32-bit targets lacking atomic compare-and-swap (`thumbv6m-none-eabi` and `riscv32i-unknown-none-elf`), `PLATFORMS.md` documents their support, and `cross` plus `admin/ct-vartime` run their real rows.
 
 Non-goals: adding a `critical-section` feature flag or alternative caching API (keep one zero-dependency API way).
 
 ## Plan
 
-This fork already did most of what #1578 asks:
+Implements the maintainer's 2026-12-05 decision on [kixel-ai/rind#1572](https://github.com/kixel-ai/rind/pull/1572#issuecomment-7446028759) to defer real `thumbv6m-none-eabi` and `riscv32i-unknown-none-elf` `ct-vartime` rows until `ReuseCache` builds without atomic CAS.
 
-- rind builds on targets without compare-and-swap: `ReuseCache` recomputes there (`rind/src/low/generic/reuse_cache_without_cas.rs`, [steelhead99x/rind#154](https://github.com/steelhead99x/rind/pull/154)), and the opt-in `no-cas-ecdsa-cache` keeps ECDSA's tables with word loads and stores ([steelhead99x/rind#338](https://github.com/steelhead99x/rind/pull/338)).
-- `PLATFORMS.md` documents `thumbv6m-none-eabi` and `riscv32imc-unknown-none-elf`, and `sh/bare-metal.sh` lints both in debug and release.
-- `admin/ct-vartime` already scans the real triples: its `thumbv6m-none-eabi+mul16` and `riscv32i-unknown-none-elf+mul16` rows build each target as itself, with the 16-bit-half Poly1305 that `rind/build.rs` picks for it, not a forced cfg on another target.
-- `cargo build -p rind --lib --target riscv32i-unknown-none-elf` builds (checked 2026-12-06 in the `ct-vartime` shell).
-
-What is left: add `riscv32i-unknown-none-elf` to the default dev shell's Rust targets in `flake.nix` (today only the `ct-vartime` shell has it, so `just bare-metal` would fail), to `sh/bare-metal.sh`'s target list and to `PLATFORMS.md`'s list of targets without compare-and-swap, beside `riscv32imc`, and check that `sh/bare-metal-test.sh` still passes.
+- `rind/src/low/generic/reuse_cache.rs` unconditionally uses `AtomicU8::fetch_max` / `compare_exchange` (coordinate the `cfg(target_has_atomic = ...)` gate cleanly with whichever atomic width is live on `main`).
+- Add a `#[cfg(not(target_has_atomic = ...))]` zero-sized `ReuseCache<T>` implementation that recomputes on `get_or_build_now` and returns `None` on `get_or_build` (no new dependencies or Cargo features, matching `AGENTS.md`'s single-API rule).
+- `admin/prove` quote-checks `reuse_cache.rs` against the hand model in `proofs/Rind/ReuseCache.lean`, so update the quote and, if the CAS path's behaviour changes, the model.
+- Document `thumbv6m-none-eabi` and `riscv32i-unknown-none-elf` in `PLATFORMS.md`, add both to the `cross` check, and replace the forced-cfg stand-in rows in `admin/ct-vartime` with the real `thumbv6m-none-eabi` and `riscv32i-unknown-none-elf` rows.
 
 ## Closes
 
 - [#1578](https://github.com/kixel-ai/rind/issues/1578)
-
-## Related
-
-- [Replace ct-vartime's RISC-V bit-op heuristic with load-based taint analysis](/quest/m3/ct-vartime-riscv-taint.md) - sibling post-[kixel-ai/rind#1572](https://github.com/kixel-ai/rind/pull/1572) embedded follow-up

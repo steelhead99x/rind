@@ -117,9 +117,10 @@ The pins, as `admin/audit` renders them from the files that hold them, so
 | Upstream | Pin | Pinned in | What rind takes at it |
 |---|---|---|---|
 | aws-lc | `d313cb9ce001` | `admin/import-aws-lc` | copied and ported code |
+| aws-lc-verification | `797302470c17` | `admin/import-proof-quotes` | SAW and NSym SHA-512 proof excerpts |
 | BoringSSL | `a003590712db` | `admin/import-boringssl` | copied code |
 | OpenSSL | `2f4e3a5fec05` | `admin/import-openssl` | copied code |
-| HACL\* | `f557259007db` | `admin/import-hacl` | Vale's x86_64 AES-GCM |
+| HACL\* | `f557259007db` | `admin/import-hacl` | Vale's x86_64 AES-GCM and its proof excerpts |
 | pyca/verified-garbage | `7768cb5e9729` | `admin/import-vg` | copied code and the Lean ISA models its proofs rest on |
 | mlkem-native | `4d69d6b0358e` | `admin/import-mlkem-native` | aarch64 ML-KEM ciphertext compression, and the HOL Light proofs of it and of x86_64's |
 | s2n-bignum | `ff331f43baab` | `thirdparty/s2n-bignum/RIND.md` | assembly and the HOL Light proofs of it |
@@ -139,7 +140,7 @@ The pins, as `admin/audit` renders them from the files that hold them, so
 | draft-connolly-cfrg-xwing-kem | `984c2f7a93b8` | `admin/sync-vectors` | X-Wing test vectors |
 | draft-ietf-hpke-pq | `6433c8fce0b8` | `admin/sync-vectors` | ML-KEM and MLKEM768-X25519 test vectors |
 | cfg-if | 1.0.5 | `Cargo.lock` | a macro for `cfg` blocks |
-| curve25519-dalek | 5.1.0 | `Cargo.lock` | X25519, Ed25519, and ristretto255 on armv7 and the portable backend |
+| curve25519-dalek | 5.1.0 | `Cargo.lock` | X25519, Ed25519, ristretto255, and ECVRF's and FROST's edwards25519 arithmetic on armv7 and the portable backend |
 | fiat-crypto | 0.3.0 | `Cargo.lock` | the NIST curves' field arithmetic on armv7 and the portable backend |
 | getrandom | 0.4.3 | `Cargo.lock` | the operating system's random source |
 | libc | 0.2.191 | `Cargo.lock` | `getauxval`, for armv7's crypto extension bits |
@@ -297,7 +298,7 @@ Hand-written arithmetic no proof covers, by where it came from:
 
 - **aws-lc's, BoringSSL's, and OpenSSL's assembly** that rind runs without a
   ✓, such as RSAZ, the exponentiation's
-  `bn_power5` and `bn_powerx5`, the AVX2 and SHA512-instruction SHA-2, VAES AES-GCM, and all of
+  `bn_power5` and `bn_powerx5`, the AVX2 and SHA512-instruction SHA-2, VAES AES-GCM on macOS, and all of
   armv7's but its NEON GHASH, its NEON AES's `vpaes_set_encrypt_key`,
   `vpaes_encrypt_key_to_bsaes`, `vpaes_encrypt`,
   `vpaes_ctr32_encrypt_blocks`, and bsaes's in-place
@@ -307,19 +308,21 @@ Hand-written arithmetic no proof covers, by where it came from:
   correct and constant-time), its SHA-256 (functional and constant-time
   proofs on every tier), its SHA-384/512 (functional proofs on every tier,
   and a constant-time proof of the integer routine), its AES and GHASH with the
-  crypto extension (proven correct and constant-time, with its
-  decryption proven only against AESD and AESIMC rounds that no proof yet
-  shows invert the cipher), and BoringSSL's NEON
+  crypto extension (proven correct and constant-time, its decryption
+  shown in Lean to be FIPS 197's equivalent inverse cipher), and BoringSSL's NEON
   X25519. Vectors and fuzzing reach each on its tier; aws-lc-rs, which runs
   that code too, checks only the glue, and the independent oracle checks the
   routine. rind's structured copy of aws-lc's aarch64 ChaCha20-Poly1305 is
-  proven correct and constant-time for the Linux build's bytes, through the
-  trusted restatements `seal_aws_lc_spec` and `open_aws_lc_spec`, whose claim
-  that the wrappers meet the proofs' `Pre` is the point to read; Apple's
-  build of it, which `admin/apple-bytes` finds differs, has no proof. Its
+  proven correct and constant-time for the Linux build's bytes, which
+  `admin/apple-bytes` checks Apple's build holds too, through the trusted
+  restatements `seal_aws_lc_spec` and `open_aws_lc_spec`, whose claim that
+  the wrappers meet the proofs' `Pre` is the point to read. Its
   copies of aws-lc's x86_64 seal and open are proven constant-time but not
-  correct, and aws-lc-rs's originals check them; so are its copies of BoringSSL's AVX2
-  and AVX-512 AES-GCM update kernels, which aws-lc-rs checks.
+  correct, and aws-lc-rs's originals check them. Its copies of BoringSSL's AVX2
+  and AVX-512 AES-GCM update kernels are proven correct and constant-time for
+  the Linux build's bytes through the trusted restatements `avx2_update_spec`
+  and `avx512_update_spec`, whose claim that `VaesKernel::cipher` passes the
+  pointers and length the proofs' `Call` names is the point to read.
 - **Graviola's** code under AES, GHASH, SHA-256, HMAC, P-256, P-384,
   ML-KEM, and RSA, wherever ALGORITHMS.md names it. Vectors, differential
   tests independent of it, and fuzzing reach each.
@@ -333,19 +336,22 @@ Hand-written arithmetic no proof covers, by where it came from:
   portable arithmetic on edge-case limbs, as
   [TESTING.md](TESTING.md#vector-suites) describes.
 - **Ports to Rust**: mlkem-native's and mldsa-native's C, outside their CBMC
-  proofs; curve25519-dalek's AVX2 backend, for Ed25519 verification and
-  edwards25519's constant-time multiplication on x86_64 without ADX and on
-  Zen 3, and for Ed25519 verification on Coffee Lake U0; and aws-lc's
-  constant-time SSE2 AES and integer GHASH.
+  proofs; curve25519-dalek's AVX2 backend, for edwards25519's constant-time
+  multiplication on x86_64 without ADX and on Zen 3 (`proofs/` proves the
+  port's multi-scalar multiplication, which Ed25519 verification runs there
+  and on Coffee Lake U0); and aws-lc's
+  constant-time SSE2 AES and integer GHASH. armv7's no-NEON ports of the
+  integer AES and GHASH have functional proofs in Lean but still lack a
+  constant-time proof.
   `low::generic::mldsa_poly::backend_matches_port` checks the ML-DSA port
   against the AVX2 and Neon routines.
-- **curve25519-dalek's serial backend**, Ed25519 and ristretto255 on armv7
-  and the portable backend, and X25519 on the portable backend; armv7's
+- **curve25519-dalek's serial backend**, ristretto255 and ECVRF's and
+  FROST's edwards25519 arithmetic on armv7 and the portable backend, and
+  X25519 and Ed25519 on the portable backend; armv7's
   X25519, with BoringSSL's NEON ladder, which rind's HOL Light proof covers,
   earns its ✓. Beneficial AI Foundation's Lean proofs, which `proofs/`
   restates as axioms, cover the functions armv7's X25519 and Ed25519 call,
-  and Ed25519's proof covers every armv7 CPU, though it earns no ✓ until
-  `benchmarks/verified.toml` gives it armv7's rows. Nothing
+  and armv7's Ed25519, whose proof covers every armv7 CPU, earns its ✓. Nothing
   checks that the portable backend's 64-bit build is the code those proofs
   are about. On both, ristretto255's differential test compares dalek with
   itself, so beside RFC 9496's and RFC 9497's vectors only the textbook
@@ -412,8 +418,8 @@ counts out, since nearly every change to `low` moves them:
 | `rind/src/fips_rng.rs` | the FIPS build's DRBG handle and its test's `fork` | `SAFETY:` comments |
 | `rind/src/test.rs` | a test helper | `SAFETY:` comments |
 | `rind-aws-lc-rs/src` | `Send` and `Sync` for the KEM keys, bounded as aws-lc-rs bounds them | `SAFETY:` comments, and a compile-time check that what the keys hold is `Send` and `Sync` |
-| `rind-signature/src` | a cast that lends rind's public key, inside its key pair, as the `repr(transparent)` wrapper `VerifyingKey`, so `KeypairRef`'s `AsRef` borrows the copy the pair wipes on drop | `SAFETY:` comments, and `rind-signature/tests/zeroing.rs` |
-| `rind-kem/src` | a cast that lends rind's encapsulation key as its `repr(transparent)` wrapper | `SAFETY:` comment and `rind-kem/tests/zeroing.rs` |
+| `rind-signature/src` | a cast that lends rind's public key, inside its key pair, as the `repr(transparent)` wrapper `VerifyingKey`, so `KeypairRef`'s `AsRef` borrows the copy the pair wipes on drop | `SAFETY:` comments, and `rind-signature/tests/it/zeroing.rs` |
+| `rind-kem/src` | a cast that lends rind's encapsulation key as its `repr(transparent)` wrapper | `SAFETY:` comment and `rind-kem/tests/it/zeroing.rs` |
 | `rind-dart` | the C ABI Dart's FFI calls | `SAFETY:` comments, `dart test`, and ctgrind over its exports |
 | `rind-python` | Python's buffer protocol | `SAFETY:` comments |
 | `rind-openssl` | the C ABI OpenSSL's core calls, and the `OSSL_PARAM` arrays it passes | `SAFETY:` comments, `fuzz::openssl`, and OpenSSL's own tests with it loaded |

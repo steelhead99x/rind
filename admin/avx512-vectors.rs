@@ -7,7 +7,8 @@
 //! host, and reruns, failing if the output differs, on a CPU with these
 //! instructions. The eight-way ML-KEM sampler's, which also need VBMI and
 //! VBMI2, come last, after a marker line, and print only where the CPU has
-//! those.
+//! those. On a CPU without the rest it prints nothing and exits 2, which
+//! `admin/prove` reads as the CPU's answer rather than a failure.
 //!
 //! Usage: rustc --edition 2024 -O admin/avx512-vectors.rs && ./avx512-vectors
 
@@ -163,7 +164,7 @@ fn main() {
         };
         if !present {
             eprintln!("admin/avx512-vectors: this CPU lacks {feature}");
-            std::process::exit(1);
+            std::process::exit(2);
         }
     }
     let mut rng = Rng(0x7269_6e64);

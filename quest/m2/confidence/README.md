@@ -30,10 +30,12 @@ Four children joined on 2026-11-18, with the maintainer (/quest-plan), after a s
 - tests of the Lean specs against vectors and against rind;
 - the removal of dudect, which adds noise and no signal.
 
+[A one-off timing test on real Zen 5 and Zen 5c silicon](/quest/m3/ct-timing-zen5.md) joined on 2026-12-05 (contributor, /quest-plan); the maintainer confirmed it on 2026-12-09: one run by hand plus an ad hoc `admin/timing dudect` harness, with no workflow job.
+
 Three proof-trust children joined on 2026-12-04 (maintainer, `/quest-plan`), ahead of the correctness blog post:
 - independent external Lean kernel checking (`nanoda_bin` and `con-ron`, bundled in Lean 4.36.0) beside `admin/kernel-replay.lean`;
-- replacing `opaque rfcx25519` with a concrete, spec-tested RFC 7748 definition bridged to VG's and BAIF's specs;
-- differentially testing `Rind/Core.lean`'s hand-written stdlib models against a checked-arithmetic `rustc` oracle and guarding its little-endian definitions from leaking into `Rind/Portable/` or `Rind/Mcu/`.
+- replacing `opaque rfcx25519` with a concrete, spec-tested RFC 7748 definition (landed in [kixel-ai/rind#1544](https://github.com/kixel-ai/rind/pull/1544));
+- differentially testing `Rind/Core.lean`'s hand-written stdlib models against a checked-arithmetic `rustc` oracle and guarding where its definitions live through an elaborated `.olean` inventory (landed).
 
 - Fix what a check finds in its own quest's PR when it's small; otherwise plan a follow-up.
 - Slow suites run in their own workflows, not in `just ci`.

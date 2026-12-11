@@ -27,8 +27,8 @@ harness in `rind/src/low/abi.rs` checks that it does.
 
 s2n-bignum's proofs each assert the bytes of the object code they are about,
 as a list in the proof's source, which `define_assert_from_elf` checks
-against s2n-bignum's build. `check` reads that list in rind's fork, whose
-proofs of routines are upstream's at its base commit. mlkem-native's proofs
+against s2n-bignum's build. `check` reads that list in rind's fork. Its
+RIND.md lists the proofs changed from upstream. mlkem-native's proofs
 of its ML-KEM compressors assert theirs alike, which `check` reads at the
 revision `admin/import-mlkem-native` pins, along with the constant table each
 proof's precondition names: rind passes that table by pointer, so no
@@ -70,7 +70,16 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 S2N = os.path.join(ROOT, "thirdparty", "s2n-bignum")
 SOURCE = re.compile(r"^// Transliterated from s2n-bignum's ((x86|arm)/[\w/]+)\.S\.$")
-FN = re.compile(r"^pub\(crate\) (?:unsafe )?fn (\w+)")
+FN = re.compile(r"^(?:pub\(crate\) (?:unsafe )?fn (\w+)|unsafe fn (\w+_unchecked)\b)")
+# A checking wrapper, which `admin/parse-asm` emits for a routine that needs
+# its slices' lengths related: assertions, then a call of `<name>_unchecked`,
+# the transliterated routine, which follows it.
+CHECKING = re.compile(
+    r"pub\(crate\) fn (\w+)\(([^)]*)\)(?: -> \w+)? \{\n"
+    r"(?:    assert!\([^;\n]*\);\n)+"
+    r"    // SAFETY: [^\n]*\n"
+    r"    unsafe \{ \1_unchecked\(([\w, ]*)\) \}\n\}\n"
+)
 ARCHES = {"x86_64": "x86", "aarch64": "arm"}
 
 # aws-lc at the revision aws-lc-verification 797302470c1703cbb1a3a6fa98daffef0bfd3d80,
@@ -145,8 +154,9 @@ def routines():
                 if not file.endswith(".rs"):
                     continue
                 module = os.path.relpath(os.path.join(parent, file[:-3]), low).replace(os.sep, "::")
-                source, sourced, inline = None, False, True
-                for line in open(os.path.join(parent, file)):
+                text = open(os.path.join(parent, file)).read()
+                source, sourced, inline, wrapper = None, False, True, None
+                for i, line in enumerate(text.splitlines(keepends=True)):
                     m = SOURCE.match(line)
                     if m:
                         assert m.group(2) == s2n and not source, (file, line)
@@ -156,10 +166,42 @@ def routines():
                         inline = False
                     m = FN.match(line)
                     if m:
+                        name = m.group(1) or m.group(2)
+                        if m.group(2):
+                            # Only the routine a checking wrapper just above calls.
+                            assert source and wrapper == name[: -len("_unchecked")], (file, line)
+                        elif not source and (c := checking(text, line)):
+                            # The one function of a transliterated file that
+                            # names no source: it only checks, and calls the
+                            # routine that names one.
+                            wrapper = c
+                            source, inline = None, True
+                            continue
                         assert source or not sourced, (file, line)
                         if source:
-                            yield arch, f"rind::low::{arch}::{module}::{m.group(1)}", source, inline
-                        source, inline = None, True
+                            yield arch, f"rind::low::{arch}::{module}::{name}", source, inline
+                        source, inline, wrapper = None, True, None
+
+
+def checking(text, line):
+    """The name of the checking wrapper `line` starts, or None: its body is
+    assertions and a call of `<name>_unchecked` with its own arguments in
+    order, and the next function in `text` is that routine, with the same
+    parameters."""
+    start = text.index(line)
+    m = CHECKING.match(text, start)
+    if not m:
+        return None
+    name, params, args = m.groups()
+    names = [p.split(":")[0].strip() for p in filter(None, (p.strip() for p in params.split(",")))]
+    if [a.strip() for a in args.split(",") if a.strip()] != names:
+        return None
+    nxt = re.compile(r"^(?:pub\(crate\) )?(?:unsafe )?fn (\w+)\(([^)]*)\)", re.M).search(text, m.end())
+    if not nxt or nxt.group(1) != name + "_unchecked" or not nxt.group(0).startswith("unsafe fn "):
+        return None
+    if re.sub(r"\s+", " ", nxt.group(2)).strip(" ,") != re.sub(r"\s+", " ", params).strip(" ,"):
+        return None
+    return name
 
 
 # --- s2n-bignum's proofs, read as OCaml tokens.
@@ -488,6 +530,13 @@ def compare(arch, proof, rind, data, naked=False):
             diffs.add("vzeroupper")
     if len(rind) != exit + ("vzeroupper" in diffs):
         raise Check(f"{len(rind)} instructions in rind's code to {len(proof)} in the proven code")
+    if arch == "aarch64" and not naked and any(kind == "bl" for kind, _ in ptargets.values()):
+        # An inlined routine with local calls hoists its entry wrapper's
+        # return to the block exit. The local routines still return to BL.
+        returns = [i for i, insn in enumerate(proof) if bytes(insn.data) == ret]
+        if (not returns or rtargets.get(returns[0]) != ("b", exit)
+                or any(i >= len(rind) or bytes(rind[i].data) != ret for i in returns[1:])):
+            raise Check("an AArch64 block with local calls must redirect only its entry routine's ret")
     for i in range(exit):
         p, r = proof[i], rind[i]
         if i in ptargets or i in rtargets:
@@ -596,12 +645,6 @@ OPERAND = re.compile(r'\b(?:out|inout|lateout|inlateout)\("(\w+)"\)')
 # file, so `bignum_madd_n25519`'s exemption does not cover
 # `bignum_madd_n25519_narrow`, whose block does name X17.
 LOOSE = {
-    ("x86_64", "mlkem_unpack", "mlkem_unpack", "RAX"),
-    ("aarch64", "bignum_demont", "bignum_demont", "X12"),
-    ("aarch64", "bignum_demont", "bignum_demont", "X13"),
-    ("aarch64", "bignum_demont_p384", "bignum_demont_p384", "X11"),
-    ("aarch64", "bignum_demont_p384", "bignum_demont_p384", "X12"),
-    ("aarch64", "bignum_madd_n25519", "bignum_madd_n25519", "X17"),
 }
 
 # `arm/proofs/instruction.ml`. Q8-Q15's upper halves are the part of the
@@ -668,8 +711,10 @@ def clobbers(arch, path, source):
         return False
     *module, name = path.split("::")[1:]
     text = open(os.path.join(ROOT, "rind", "src", *module) + ".rs").read()
-    start = re.search(r"^pub\(crate\) (?:unsafe )?fn %s\b" % name, text, re.M).end()
+    start = re.search(r"^(?:pub\(crate\) )?(?:unsafe )?fn %s\b" % name, text, re.M).end()
     body = text[start : text.index("\n}\n", start)]
+    # LOOSE names a checking wrapper's routine by the wrapper.
+    name = name.removesuffix("_unchecked")
     declared = {register(arch, r) for r in OPERAND.findall(body)}
     named = {register(arch, r) for r in re.findall(r"\b[a-z]+\d*\b", body)}
     if 'clobber_abi("C")' in body:
@@ -710,6 +755,8 @@ def inventory(out):
         if inline:
             cell += "; inlinable, so unchecked"
         module, fn = path.split("::")[-2:]
+        # A checking wrapper's routine, by the wrapper's name.
+        fn = fn.removesuffix("_unchecked")
         cells.setdefault(fn if module == fn else f"{module}::{fn}", {})[arch] = cell
     rows = ["| Function | x86_64 | aarch64 |", "|---|---|---|"]
     for fn in sorted(cells):

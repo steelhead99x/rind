@@ -1,5 +1,6 @@
 module
 public import Rind.X86_64.Funs
+public import Rind.X86_64.Generated.S2nBignum
 public import Rind.X86_64.MlKemCoding
 public import Rind.X86_64.MlDsaTables
 public import Rind.MlDsaRounding
@@ -320,11 +321,11 @@ open MlDsaTables rind.spec.s2n rind.spec.s2n.mldsa
 def ints (a : Coeffs) : ℕ → ℤ := fun i => (a.val[i]!).val
 
 /-- The polynomial of `R_q` an array of coefficients holds. -/
-def toPoly (a : Coeffs) : Poly := poly (ints a)
+def toPoly (a : Coeffs) : Poly := mldsa.poly (ints a)
 
 theorem toPoly_get (a : Coeffs) (i : ℕ) (hi : i < 256) :
     (toPoly a)[i]! = ofInt (a.val[i]!).val :=
-  poly_get _ i hi
+  mldsa.poly_get _ i hi
 
 /-- `MLDSA_NTT_SUBROUTINE_CORRECT`, whose conclusion assumes the table and its
 input's coefficients at most `q - 1` in magnitude.
@@ -332,7 +333,7 @@ https://github.com/awslabs/s2n-bignum/blob/ff331f43baabebaf6512620b2834db6b47398
 axiom ntt_axiom (a : Coeffs) (qdata : Std.Array I32 624#usize)
     (hq : qdata.val.map (·.val) = completeQdata) (hb : ∀ i < 256, |(a.val[i]!).val| ≤ 8380416) :
     low.x86_64.mldsa_ntt.mldsa_ntt a qdata ⦃ r => ∀ i < 256,
-      (r.val[i]!).val ≡ forwardNtt (ints a) i [ZMOD 8380417] ∧ |(r.val[i]!).val| ≤ 42035261 ⦄
+      (r.val[i]!).val ≡ mldsa.forwardNtt (ints a) i [ZMOD 8380417] ∧ |(r.val[i]!).val| ≤ 42035261 ⦄
 
 /-- `MLDSA_INTT_SUBROUTINE_CORRECT`, whose conclusion assumes the table and its
 input's coefficients at most `q - 1` in magnitude.
@@ -340,7 +341,7 @@ https://github.com/awslabs/s2n-bignum/blob/ff331f43baabebaf6512620b2834db6b47398
 axiom intt_axiom (a : Coeffs) (qdata : Std.Array I32 624#usize)
     (hq : qdata.val.map (·.val) = completeQdata) (hb : ∀ i < 256, |(a.val[i]!).val| ≤ 8380416) :
     low.x86_64.mldsa_intt.mldsa_intt a qdata ⦃ r => ∀ i < 256,
-      (r.val[i]!).val ≡ inverseNtt (ints a) i [ZMOD 8380417] ∧ |(r.val[i]!).val| ≤ 8380416 ⦄
+      (r.val[i]!).val ≡ mldsa.inverseNtt (ints a) i [ZMOD 8380417] ∧ |(r.val[i]!).val| ≤ 8380416 ⦄
 
 /-- `MLDSA_POINTWISE_CORRECT`, whose conclusion assumes the table, rind's own
 proof of the wrapper's `asm!` block, as rind's build emits it, which ends where
@@ -355,11 +356,24 @@ axiom pointwise_axiom (c a b : Coeffs) (consts : Std.Array I32 16#usize)
         |(r.val[i]!).val| ≤ 8380416 ⦄
 
 /-- `MLDSA_NTTUNPACK_SUBROUTINE_CORRECT`: each coefficient `i` is the input's
-`nttunpack_unorder i`.
-https://github.com/awslabs/s2n-bignum/blob/ff331f43baabebaf6512620b2834db6b4739826a/x86/proofs/mldsa_nttunpack.ml#L516 -/
-axiom nttunpack_axiom (a : Coeffs) :
+`nttunpack_unorder i`, from `mldsa_nttunpack_generated`, which
+`admin/hol-axioms` generates from its statement, for the input's own words. -/
+theorem nttunpack_axiom (a : Coeffs) :
     low.x86_64.mldsa_nttunpack.mldsa_nttunpack a ⦃ r => ∀ i < 256,
-      r.val[i]! = a.val[nttunpackUnorder i]! ⦄
+      r.val[i]! = a.val[nttunpackUnorder i]! ⦄ :=
+  WP.spec_mono (mldsa_nttunpack_generated a) fun r h i hi => by
+    have hu : nttunpackUnorder i < 256 := by unfold nttunpackUnorder; omega
+    have hw := h (a.val.map (·.bv)) (by simp [List.map_map, Function.comp_def]) (by simp)
+    have hd := rind.spec.s2n.numOfWords_eq_digit hw i
+    rw [rind.spec.s2n.getElem!_map_of_lt _ _ (by simp; omega),
+      rind.spec.s2n.getElem!_map_of_lt _ _ (by rw [unpackNttunpack_length]; omega),
+      unpackNttunpack_getElem! _ hi, rind.spec.s2n.getElem!_map_of_lt _ _ (by simp; omega),
+      Nat.mod_eq_of_lt (r.val[i]!).bv.isLt, Nat.mod_eq_of_lt (a.val[nttunpackUnorder i]!).bv.isLt] at hd
+    have hb := BitVec.eq_of_toNat_eq hd
+    revert hb
+    generalize r.val[i]! = x
+    generalize a.val[nttunpackUnorder i]! = y
+    cases x; cases y; simp_all
 
 /-- `MLDSA_REDUCE_SUBROUTINE_CORRECT`, whose conclusion assumes its input's
 coefficients at most `0x7fbfffff`.
@@ -387,17 +401,52 @@ axiom chknorm_axiom (a : Coeffs) (bound : U64) (hbound : bound.val < 2 ^ 31)
 
 /-- `MLDSA_POLYZ_UNPACK_17_SUBROUTINE_CORRECT`, whose 18-bit words are the
 input's, least significant first, with its `ZUNPACK17_IVAL` applied: each
-coefficient is `2 ^ 17` minus its word.
-https://github.com/awslabs/s2n-bignum/blob/ff331f43baabebaf6512620b2834db6b4739826a/x86/proofs/mldsa_polyz_unpack_17.ml#L895 -/
-axiom polyzUnpack17_axiom (r : Coeffs) (b : Std.Array U8 576#usize) :
+coefficient is `2 ^ 17` minus its word. From `mldsa_polyz_unpack_17_generated`,
+which `admin/hol-axioms` generates from its statement, for the words the bytes
+encode. -/
+theorem polyzUnpack17_axiom (r : Coeffs) (b : Std.Array U8 576#usize) :
     low.x86_64.mldsa_polyz_unpack_17.mldsa_polyz_unpack_17 r b ⦃ r' => ∀ i < 256,
-      (r'.val[i]!).val = 2 ^ 17 - ((rind.spec.leNat b.val / 2 ^ (18 * i) % 2 ^ 18 : ℕ) : ℤ) ⦄
+      (r'.val[i]!).val = 2 ^ 17 - ((rind.spec.leNat b.val / 2 ^ (18 * i) % 2 ^ 18 : ℕ) : ℤ) ⦄ :=
+  WP.spec_mono (mldsa_polyz_unpack_17_generated r b) fun r' h i hi => by
+    have hw := (h ((rind.spec.s2n.wordsOfNum 18 256 (rind.spec.leNat b.val)).map (BitVec.ofNat 18))
+      (by simp [rind.spec.s2n.wordsOfNum])
+      (by rw [rind.spec.s2n.map_toNat_ofNat_wordsOfNum]
+          exact rind.spec.s2n.leNat_eq_numOfWords _ 18 256 (by norm_num) (by simp))).1
+    have hd := rind.spec.s2n.numOfWords_eq_digit hw i
+    rw [rind.spec.s2n.getElem!_map_of_lt _ _ (by simp; omega),
+      rind.spec.s2n.getElem!_map_of_lt _ _ (by simp [rind.spec.s2n.wordsOfNum]; omega),
+      rind.spec.s2n.getElem!_map_of_lt _ _ (by simp [rind.spec.s2n.wordsOfNum]; omega),
+      rind.spec.s2n.getElem!_map_of_lt _ _ (by simp [rind.spec.s2n.wordsOfNum]; omega),
+      rind.spec.s2n.wordsOfNum_getElem! _ _ _ hi] at hd
+    have hb := (r'.val[i]!).bv.isLt
+    have hx : rind.spec.leNat b.val / 2 ^ (18 * i) % 2 ^ 18 < 2 ^ 18 := Nat.mod_lt _ (by norm_num)
+    simp only [BitVec.toNat_sub, BitVec.toNat_setWidth, BitVec.toNat_ofNat] at hd
+    show (r'.val[i]!).bv.toInt = _
+    rw [BitVec.toInt_eq_toNat_cond]
+    split_ifs <;> omega
 
-/-- `MLDSA_POLYZ_UNPACK_19_SUBROUTINE_CORRECT`, likewise for 20-bit words.
-https://github.com/awslabs/s2n-bignum/blob/ff331f43baabebaf6512620b2834db6b4739826a/x86/proofs/mldsa_polyz_unpack_19.ml#L896 -/
-axiom polyzUnpack19_axiom (r : Coeffs) (b : Std.Array U8 640#usize) :
+/-- `MLDSA_POLYZ_UNPACK_19_SUBROUTINE_CORRECT`, likewise for 20-bit words, from
+`mldsa_polyz_unpack_19_generated`. -/
+theorem polyzUnpack19_axiom (r : Coeffs) (b : Std.Array U8 640#usize) :
     low.x86_64.mldsa_polyz_unpack_19.mldsa_polyz_unpack_19 r b ⦃ r' => ∀ i < 256,
-      (r'.val[i]!).val = 2 ^ 19 - ((rind.spec.leNat b.val / 2 ^ (20 * i) % 2 ^ 20 : ℕ) : ℤ) ⦄
+      (r'.val[i]!).val = 2 ^ 19 - ((rind.spec.leNat b.val / 2 ^ (20 * i) % 2 ^ 20 : ℕ) : ℤ) ⦄ :=
+  WP.spec_mono (mldsa_polyz_unpack_19_generated r b) fun r' h i hi => by
+    have hw := (h ((rind.spec.s2n.wordsOfNum 20 256 (rind.spec.leNat b.val)).map (BitVec.ofNat 20))
+      (by simp [rind.spec.s2n.wordsOfNum])
+      (by rw [rind.spec.s2n.map_toNat_ofNat_wordsOfNum]
+          exact rind.spec.s2n.leNat_eq_numOfWords _ 20 256 (by norm_num) (by simp))).1
+    have hd := rind.spec.s2n.numOfWords_eq_digit hw i
+    rw [rind.spec.s2n.getElem!_map_of_lt _ _ (by simp; omega),
+      rind.spec.s2n.getElem!_map_of_lt _ _ (by simp [rind.spec.s2n.wordsOfNum]; omega),
+      rind.spec.s2n.getElem!_map_of_lt _ _ (by simp [rind.spec.s2n.wordsOfNum]; omega),
+      rind.spec.s2n.getElem!_map_of_lt _ _ (by simp [rind.spec.s2n.wordsOfNum]; omega),
+      rind.spec.s2n.wordsOfNum_getElem! _ _ _ hi] at hd
+    have hb := (r'.val[i]!).bv.isLt
+    have hx : rind.spec.leNat b.val / 2 ^ (20 * i) % 2 ^ 20 < 2 ^ 20 := Nat.mod_lt _ (by norm_num)
+    simp only [BitVec.toNat_sub, BitVec.toNat_setWidth, BitVec.toNat_ofNat] at hd
+    show (r'.val[i]!).bv.toInt = _
+    rw [BitVec.toInt_eq_toNat_cond]
+    split_ifs <;> omega
 
 /-- The coefficients `REJ_SAMPLE` keeps from `bytes`: the first 256 of its
 24-bit words, least significant first, each reduced modulo `2 ^ 23`, that are
@@ -607,11 +656,11 @@ theorem layout_layout (i : ℕ) (hi : i < 256) : layout (layout i) = i := by
   exact nttunpackUnorder_invol i hi
 
 /-- The NTT-domain polynomial an array of coefficients holds, in FIPS 204's order. -/
-def nttPoly (a : Coeffs) : Poly := poly fun i => ints a (layout i)
+def nttPoly (a : Coeffs) : Poly := mldsa.poly fun i => ints a (layout i)
 
 theorem nttPoly_get (a : Coeffs) (i : ℕ) (hi : i < 256) :
     (nttPoly a)[i]! = ofInt (a.val[layout i]!).val :=
-  poly_get _ i hi
+  mldsa.poly_get _ i hi
 
 /-- The forward NTT is FIPS 204's `NTT`, for coefficients at most `q - 1` in
 magnitude, and leaves them at most `75423752`. -/
@@ -630,7 +679,7 @@ theorem mldsa_ntt_spec (havx : HasAvx2) (a : Coeffs) (hb : ∀ i < 256, |(a.val[
     unfold layout at this ⊢
     exact this
   rw [← getElem!_pos (nttPoly r) i hi, ← getElem!_pos (ntt (toPoly a)) i hi, nttPoly_get r i hi,
-    ofInt_of_modEq (hr _ hl).1, forwardNtt_eq _ _ hl, hinv, armForwardNtt_eq _ i hi]
+    ofInt_of_modEq (hr _ hl).1, mldsa.forwardNtt_eq _ _ hl, hinv, armForwardNtt_eq _ i hi]
   rfl
 
 /-- The inverse NTT is FIPS 204's `NTT⁻¹` times `2 ^ 32`, for coefficients at
@@ -644,7 +693,7 @@ theorem mldsa_intt_spec (havx : HasAvx2) (a : Coeffs) (hb : ∀ i < 256, |(a.val
   apply WP.spec_mono (intt_axiom a _ q_data_eq hb)
   intro r hr
   refine ⟨fun i hi => ?_, fun i hi => (hr i hi).2⟩
-  rw [toPoly_get r i hi, ofInt_of_modEq (hr i hi).1, inverseNtt_eq, armInverseNtt_eq _ i hi]
+  rw [toPoly_get r i hi, ofInt_of_modEq (hr i hi).1, mldsa.inverseNtt_eq, armInverseNtt_eq _ i hi]
   unfold nttPoly layout
   rfl
 

@@ -23,6 +23,26 @@ runs:
         key: ${{ inputs.key }}
         lookup-only: true
 
+    # A push that misses a HOL Light target's key restores main's last saved
+    # entry for the target, whose `hol-light-<arch>.d` holds a verdict for
+    # each proof that passed, and checks with `--fast`, which skips each
+    # proof whose verdict holds its current key.
+    - name: Prefix
+      id: prefix
+      if: steps.cache.outcome == 'success' && steps.cache.outputs.cache-hit != 'true' && startsWith(inputs.check, 'hol-light ')
+      shell: bash
+      env:
+        CHECK: ${{ inputs.check }}
+      run: echo "prefix=${CHECK// /-}-" >>"$GITHUB_OUTPUT"
+
+    - name: Restore verdicts
+      if: steps.prefix.outcome == 'success'
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: .tmp/prove/keys
+        key: ${{ inputs.key }}
+        restore-keys: ${{ steps.prefix.outputs.prefix }}
+
     # A key that differs from the one `keys` looked up would save an entry no
     # lookup finds, so every push to main would check it again without turning red.
     - name: Check
@@ -31,11 +51,12 @@ runs:
       env:
         CHECK: ${{ inputs.check }}
         LOOKED_UP: ${{ inputs.key }}
+        FAST: ${{ steps.prefix.outcome == 'success' && '--fast' || '' }}
       run: |
         if [[ $CHECK == lean ]]; then
           nix develop .#prove --command admin/prove lean
         else
-          nix develop .#hol-light --command admin/prove $CHECK
+          nix develop .#hol-light --command admin/prove $FAST $CHECK
         fi
         key=$(<".tmp/prove/keys/${CHECK// /-}")
         echo "checked $key"

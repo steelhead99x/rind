@@ -10,6 +10,8 @@ Moved from [the m4 verified epic](/quest/m4/verified/README.md) with the maintai
 
 Under `AGENTS.md`'s speed rule (maintainer, 2026-11-09: ✅ the fastest source, then its proof; rejected: verified code within about 10% on cold tiers, or everywhere), these tiers run their fastest source unproven until a quest here proves it. A verified source replaces one only where it measures as fast at every size.
 
-## Required
+Decided 2026-12-10 (maintainer, `/quest-plan` backlog audit): ✅ unlink `m5/verified/` from requiring [m5/verified-armv7](/quest/m5/verified-armv7/README.md) so non-armv7 cold-tier proofs and x86_64/aarch64 HOL Light porting are not blocked behind armv7 HOL Light work (rejected: keep `m5/verified/` blocked behind `verified-armv7`). The two portable Curve25519 quests keep their direct `Required` links to `baif-dalek-proofs.md`.
 
-- [armv7 is proven](/quest/m5/verified-armv7/README.md) - an AArch32 model, then armv7's assembly, curves, and Rust
+## Related
+
+- [armv7 is proven](/quest/m5/verified-armv7/README.md) - armv7's assembly, curves, and Rust proofs

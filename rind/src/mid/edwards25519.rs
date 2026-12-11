@@ -406,8 +406,8 @@ fn merge_row(point: &mut [u64; 16], row: &[u64; 16], mask: u64) {
 /// doublings for more, so every pass of a longer input takes them, even a
 /// last pass of the carry and one term. On x86_64 CPUs where
 /// `HaveAvx2::check_ed25519_verify` picks it, the paired routine is dalek's
-/// AVX2 port, which `quest/m4/verified/ed25519-avx2-verify.md` plans to prove;
-/// the proofs cover s2n-bignum's.
+/// AVX2 port; the proofs cover it and s2n-bignum's, for scalars below 2^255,
+/// as every `Scalar` is.
 impl super::SumPass for Point {
     type Point = Self;
     type Scalar = Scalar;

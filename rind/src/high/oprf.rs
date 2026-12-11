@@ -19,7 +19,7 @@ pub(crate) mod voprf;
 use core::fmt;
 
 use crate::error::{Error, KeyFormatError};
-use crate::low::{self, Entry, ct, ct_equal};
+use crate::low::{self, Entry, ct};
 use crate::mid::hash_to_curve::{Xmd, expand_message_xmd};
 use crate::mid::sha2::{Sha256Context, Sha384Context, Sha512Context};
 use crate::mid::{p256, p384, p521, ristretto255};
@@ -190,8 +190,7 @@ impl Group for Ristretto255 {
         let mut uniform = [0u8; 64];
         expand_message_xmd::<Sha512Context>(&[input], dst, &mut uniform)?;
         let element = ristretto255::Element::from_uniform_bytes(&uniform);
-        // Only the identity encodes to zeros.
-        match ct::into_public(ct_equal(&element.to_bytes(), &[0; 32])) {
+        match ct::into_public(element.is_identity()) == 1 {
             true => Err(IDENTITY_ERROR.into()),
             false => Ok(element),
         }

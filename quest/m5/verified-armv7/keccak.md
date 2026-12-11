@@ -12,4 +12,4 @@ The integer and NEON permutations used by SHA-3 and ML-KEM on ARMv7 are proven a
 
 ## Related
 
-- [ML-KEM's portable arithmetic](/quest/m4/verified/mlkem-portable.md) supplies the polynomial proof needed alongside this permutation for ARMv7 key generation and decapsulation.
+- [ARMv7 ML-KEM-768](/quest/m5/verified-armv7/mlkem768.md) composes this permutation with the portable polynomial arithmetic, which `proofs/Rind/X86_64/MlKemPortable*.lean` prove, for ARMv7 key generation and decapsulation.

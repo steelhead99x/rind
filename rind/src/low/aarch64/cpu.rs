@@ -159,9 +159,41 @@ impl HaveSha3 {
 pub(crate) struct HaveSve2(());
 
 impl HaveSve2 {
+    /// Passes on a thread [`force_vg_contracts`] forced, whatever the CPU
+    /// has, so that `admin/ct-binsec` checks the Rust around VG's stubbed
+    /// SVE2 ChaCha20-Poly1305.
     pub(crate) fn check() -> Option<Self> {
+        #[cfg(test)]
+        if FORCE_VG_CONTRACTS.get() {
+            return Some(Self(()));
+        }
         has(SVE2).then_some(Self(()))
     }
+}
+
+#[cfg(test)]
+std::thread_local! {
+    /// Whether [`HaveSve2::check`] passes on this thread whatever the CPU
+    /// has: for `admin/ct-binsec`, which stubs the VG
+    /// routines it picks by their contracts (its `CONTRACTS`), natively too,
+    /// so that BINSEC checks the Rust around them with SVE2 denied. Set only
+    /// by [`force_vg_contracts`].
+    static FORCE_VG_CONTRACTS: core::cell::Cell<bool> = const { core::cell::Cell::new(false) };
+}
+
+/// Makes [`HaveSve2::check`] pass on this thread from now on, in a test
+/// `admin/ct-binsec` runs: it sets `RIND_CT_BINSEC` and stubs VG's SVE2
+/// ChaCha20-Poly1305 seal and open, so neither runs on a CPU without SVE2.
+/// The forcing test must reach no other SVE2 routine, such as VG's ChaCha20,
+/// which it does not stub.
+#[cfg(test)]
+#[cfg_attr(coverage_nightly, coverage(off))]
+pub(crate) fn force_vg_contracts() {
+    assert!(
+        std::env::var_os("RIND_CT_BINSEC").is_some(),
+        "only admin/ct-binsec, which stubs VG's SVE2 routines, may force them"
+    );
+    FORCE_VG_CONTRACTS.set(true);
 }
 
 const CRYPTO_EXT: u8 = 1 << 1;

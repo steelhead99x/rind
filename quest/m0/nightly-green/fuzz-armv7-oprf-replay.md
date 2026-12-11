@@ -14,6 +14,10 @@ Decided 2026-12-06 (maintainer, `/quest-import` settling [kixel-ai/rind#1608](ht
 - Following `sh/fuzz-replay.sh:144`'s `RIND_FUZZ_SIGN_ONCE=1` precedent, add a replay env flag (set on tiers 2 and 3 in `sh/fuzz-replay.sh` for armv7) that skips the redundant `BigUint` group oracle while still running `rind`'s OPRF/VOPRF code and tier-dependent SHA-2 checks on every tier and keeping the full `BigUint` differential check on tier 1.
 - Verify `sh/fuzz-replay.sh armv7` runs cleanly under `qemu-arm` well within the 30-minute budget (expect ~3x speedup on `oprf`).
 
+## Hosts
+
+- linux - runs `qemu-arm` for armv7 replay verification
+
 ## Closes
 
 - [#1608](https://github.com/kixel-ai/rind/issues/1608)

@@ -11,3 +11,7 @@
 - Then cut the time at its cause, such as caching the compiled checker, splitting the cases across matrix rows the way `spec-tests` splits its groups, or making the simulator faster. Keep the 1,500 cases and every register the run checks. Raise `timeout-minutes` only if the measurement shows the job's real work needs it, and then from the slowest measured run with headroom, stating the measurement in the workflow comment as `hol-light-*` and `spec-tests` do.
 - Verify with three dispatched `cosim` runs, at least one on an AVX-512 runner, and record each run's time against the limit in the PR.
 - If the 6-hour batching in [one-nightly](/quest/m0/nightly-green/one-nightly.md) lands first, `cosim` runs from that entry point; the limit and the fix are the same.
+
+## Hosts
+
+- linux - `admin/prove cosim` runs HOL Light and x86_64/armv7 simulation on Linux

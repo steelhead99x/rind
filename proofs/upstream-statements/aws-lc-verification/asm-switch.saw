@@ -1,0 +1,6 @@
+include "../common/helpers.saw";
+
+// ARCH is either "X86_64":[6] or "AARCH64":[7], note they are of different types
+// We will get a type error if we directly compare ARCH with "X86_64"
+// when ARCH is set to be "AARCH64".
+let asm_switch = if eval_bool {{ARCH@@[0..2] == "X86"}} then true else false;

@@ -209,13 +209,24 @@ OFFSET           TYPE                     VALUE
 
 
 class Relocations(unittest.TestCase):
-    def read(self, text):
-        saved = ab.tool
+    def read(self, text, home=("__TEXT,__text", 0, 0), lo=0):
+        saved = ab.tool, ab.home
         ab.tool = lambda *a: text
+        ab.home = lambda obj, sym: home
         try:
-            return RELOCATIONS("obj", "f1", 0, 16)
+            return RELOCATIONS("obj", "f1", lo, lo + 16)
         finally:
-            ab.tool = saved
+            ab.tool, ab.home = saved
+
+    def test_an_elf_function_reads_its_own_section(self):
+        relocs = self.read(MACHO.replace("[__text]", "[.text.f2]") + ELF, home=(".text.f1", 0, 0))
+        self.assertEqual([(o, a) for o, _, _, a in sorted(relocs)], [(0, 0x40), (4, 0x40), (8, None), (12, None)])
+
+    def test_a_macho_section_of_its_own_counts_offsets_from_its_start(self):
+        text = MACHO.replace("[__text]", "[__text_f1]")
+        relocs = self.read(text, home=("__TEXT,__text_f1", 0x1000, 0x1000), lo=0x1000)
+        self.assertEqual(len(relocs), 4)
+        self.assertEqual(self.read(text), [])
 
     def test_a_macho_addend_record_folds_into_the_relocation_after_it(self):
         relocs = sorted(self.read(MACHO))
@@ -278,6 +289,50 @@ class Extraction(unittest.TestCase):
     def test_a_symbol_defined_twice_in_a_build_refuses(self):
         with self.assertRaises(SystemExit):
             ab.extract("x86_64", "x86_64-unknown-linux-gnu", "naked", "rind::low::f", {"rind::low::f": [("a.o", "f"), ("b.o", "f")]})
+
+
+class Sections(unittest.TestCase):
+    def setUp(self):
+        self.saved = (ab.tool, ab.symbols)
+        ab.tool = lambda *a: READOBJ
+        ab.symbols = lambda obj: [(0, "__TEXT,__text", None, "_g"), (0x40, "__TEXT,__text_f", None, "_f"), (0x80, "__TEXT,__text_f", None, ".Lfunc_end_f")]
+        ab.sections.cache_clear()
+
+    def tearDown(self):
+        ab.tool, ab.symbols = self.saved
+        ab.sections.cache_clear()
+
+    def test_a_function_starting_a_section_of_its_own_keeps_its_alignment(self):
+        self.assertEqual(ab.home("o", "_f"), ("__TEXT,__text_f", 0x40, 0x40))
+        self.assertEqual(ab.own_section("o", "_f"), 64)
+        self.assertEqual(ab.own_section("o", "_g"), 1)
+
+    def test_a_section_another_function_shares_promises_nothing(self):
+        ab.symbols = lambda obj: [(0x40, "__TEXT,__text_f", None, "_f"), (0x60, "__TEXT,__text_f", None, "_h")]
+        self.assertEqual(ab.own_section("o", "_f"), 1)
+
+    def test_an_elf_section_starts_at_zero(self):
+        ab.symbols = lambda obj: [(0x10, ".text.f", 32, "f")]
+        self.assertEqual(ab.home("o", "f"), (".text.f", 0, 0x10))
+
+
+READOBJ = """Sections [
+  Section {
+    Name: __text (5F 5F 74 65 78 74 00 00 00 00 00 00 00 00 00 00)
+    Segment: __TEXT (5F 5F 54 45 58 54 00 00 00 00 00 00 00 00 00 00)
+    Address: 0x0
+    Size: 0x3C
+    Alignment: 2
+  }
+  Section {
+    Name: __text_f (5F 5F 74 65 78 74 5F 66 00 00 00 00 00 00 00 00)
+    Segment: __TEXT (5F 5F 54 45 58 54 00 00 00 00 00 00 00 00 00 00)
+    Address: 0x40
+    Size: 0x40
+    Alignment: 6
+  }
+]
+"""
 
 
 class Layout(unittest.TestCase):

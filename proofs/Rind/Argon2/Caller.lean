@@ -125,35 +125,5 @@ theorem reference_compressReady (geometry : mid.argon2.Geometry) (pass : U32)
   rw [hcol]
   exact hready.2
 
-/-- At any iteration of the quoted traversal, the actual extracted reference
-selection supplies initialized and nonaliasing reads to the memory model.
-The prefix lengths here come from running the seed and fill loops up to
-this iteration. Both Argon2id address modes are covered by the arbitrary word. -/
-theorem traversal_compressReady (geometry : mid.argon2.Geometry) (pass : U32)
-    (slice : Usize) (lane : U32) (index : Usize) (word : U64)
-    (h64 : System.Platform.numBits = 64)
-    (hl : 0 < geometry.lanes.val) (hlmax : geometry.lanes.val < 2 ^ 24)
-    (hr : geometry.lane_reciprocal.val = reciprocal geometry.lanes.val)
-    (hsegment : 2 ≤ geometry.segment_len.val)
-    (hlen : geometry.lane_len.val = 4 * geometry.segment_len.val)
-    (hmem : geometry.lane_len.val < wordBase) (hslice : slice.val < 4)
-    (hfirst : firstIndex pass.val slice.val ≤ index.val) (hindex : index.val < geometry.segment_len.val)
-    (hlane : lane.val < geometry.lanes.val) :
-    let segment := geometry.segment_len.val
-    let destination := slice.val * segment + index.val
-    let previous := previousColumn segment destination
-    let set := prefixesBefore geometry.lanes.val segment pass.val slice.val lane.val index.val
-    geometry.reference pass slice lane index word ⦃ ref =>
-      ref.1.val < geometry.lanes.val ∧ destination < 4 * segment ∧
-      (if pass.val = 0 then destination = set lane.val else destination < set lane.val) ∧
-      previous < set lane.val ∧ ref.2.val < set ref.1.val ∧
-      previous ≠ destination ∧ (ref.1.val, ref.2.val) ≠ (lane.val, destination) ⦄ := by
-  apply WP.spec_mono (reference_compressReady geometry pass slice lane index word
-    h64 hl hlmax hr hsegment hlen hmem hslice hfirst hindex hlane)
-  intro ref h
-  have href := h.1
-  simpa only [prefixesBefore_eq_initialized hsegment hfirst hlane,
-    prefixesBefore_eq_initialized hsegment hfirst href] using h
-
 
 end Rind.Argon2

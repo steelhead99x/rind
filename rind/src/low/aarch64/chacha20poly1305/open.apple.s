@@ -1,6 +1,7 @@
 // Copyright (c) 2020, CloudFlare Ltd.
 // SPDX-License-Identifier: ISC
 //
+.align	6
 .cfi_startproc
 	stp	d8, d9, [sp, #-64]!
 .cfi_def_cfa_offset	64

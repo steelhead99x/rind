@@ -60,8 +60,9 @@ macro_rules! reduce {
 pub(crate) enum GhashTable {
     Clmul(ClmulTable),
     /// VAES without AVX-512: Vale's AES-GCM or the PCLMULQDQ path for short
-    /// messages, and BoringSSL's 256-bit kernel for long ones.
-    VaesAvx2(ClmulTable, VaesKernel, AvxKernel),
+    /// messages, and BoringSSL's 256-bit kernel for long ones, whose table
+    /// the PCLMULQDQ path reads as it is.
+    VaesAvx2(VaesKernel, AvxKernel),
     /// AVX and MOVBE without VAES: Vale's AES-GCM, and the PCLMULQDQ path
     /// for an AAD or message of 2^32 bytes or more, beyond Vale's proof.
     Avx(ClmulTable, AvxKernel),
@@ -82,21 +83,32 @@ impl GhashTable {
             };
         };
         if let Some(token) = HaveAvx512ForAesGcm::check() {
-            return Self::Avx512(GhashTableAvx512::new(h, hw, token));
+            return Self::Avx512(GhashTableAvx512::new(h, token));
         }
         if let Some(token) = HaveVaesAvx2ForAesGcm::check() {
             let vaes = VaesKernel::avx2(h, token);
-            let table = ClmulTable::from_powers(vaes.powers(), hw);
-            let vale = AvxKernel::new(&table, h, token.avx_movbe());
-            return Self::VaesAvx2(table, vaes, vale);
+            let vale = AvxKernel::new(Clmul(vaes.low_powers()), h, token.avx_movbe());
+            return Self::VaesAvx2(vaes, vale);
         }
         if let Some(token) = HaveAvxMovbeForAesGcm::check() {
             let table = ClmulTable::new(h, hw);
-            let kernel = AvxKernel::new(&table, h, token);
+            let kernel = AvxKernel::new(table.clmul(), h, token);
             return Self::Avx(table, kernel);
         }
 
         Self::Clmul(ClmulTable::new(h, hw))
+    }
+
+    /// The powers the PCLMULQDQ path multiplies by, on every CPU with
+    /// PCLMULQDQ.
+    pub(crate) fn clmul(&self) -> Option<Clmul<'_>> {
+        match self {
+            Self::Clmul(table) | Self::Avx(table, _) => Some(table.clmul()),
+            Self::VaesAvx2(vaes, _) | Self::Avx512(GhashTableAvx512 { vaes, .. }) => {
+                Some(Clmul(vaes.low_powers()))
+            }
+            Self::Ssse3(_) | Self::Nohw(_) => None,
+        }
     }
 }
 
@@ -121,59 +133,61 @@ impl Drop for GhashTable {
 // SAFETY: GhashTable is POD type
 impl low::generic::zeroise::Zeroable for GhashTable {}
 
-/// Powers of a GHASH key for PCLMULQDQ, which only a `HaveAesHardware` token
-/// builds.
+/// Powers of a GHASH key for PCLMULQDQ, on a CPU without VAES. Only a
+/// `HaveAesHardware` token builds one.
 #[derive(Clone)]
 pub(crate) struct ClmulTable {
-    /// H, H^2, H^3, H^4, ... H^8
+    /// H^8 down to H^1, as [`Clmul`] views them.
     powers: [__m128i; 8],
-
-    /// `powers_xor[i]` is `powers[i].lo64 ^ powers[i].hi64`
-    ///
-    /// This can be used directly in the middle Karatsuba term.
-    powers_xor: [__m128i; 8],
 }
 
 impl ClmulTable {
     pub(crate) fn new(h: u128, _: HaveAesHardware) -> Self {
-        // SAFETY: the token proves the CPU has PCLMULQDQ.
-        unsafe { Self::with_powers(&Self::powers(h)) }
-    }
-
-    /// The table for the powers a VAES kernel's table holds, H^n down to H^1
-    /// for some `n` of at least 8, so they are not computed twice.
-    pub(crate) fn from_powers(descending: &[__m128i], _: HaveAesHardware) -> Self {
-        let mut powers = [zero(); 8];
-        for (p, d) in powers.iter_mut().zip(descending.iter().rev()) {
-            *p = *d;
+        Self {
+            // SAFETY: the token proves the CPU has PCLMULQDQ.
+            powers: unsafe { Self::powers(h) },
         }
-        // SAFETY: the token proves the CPU has PCLMULQDQ.
-        unsafe { Self::with_powers(&powers) }
     }
 
-    /// H to H^8, multiplied as a tree, so the longest chain of dependent
-    /// multiplies is three rather than seven.
+    /// H^8 down to H^1, multiplied as a tree, so the longest chain of
+    /// dependent multiplies is three rather than seven.
     #[target_feature(enable = "pclmulqdq")]
     fn powers(h: u128) -> [__m128i; 8] {
         let h = gf128_big_endian(u128_to_m128i(h));
         let h2 = _mul(h, h);
         let (h3, h4) = (_mul(h2, h), _mul(h2, h2));
         let (h5, h6, h7, h8) = (_mul(h4, h), _mul(h4, h2), _mul(h4, h3), _mul(h4, h4));
-        [h, h2, h3, h4, h5, h6, h7, h8]
+        [h8, h7, h6, h5, h4, h3, h2, h]
     }
 
-    #[target_feature(enable = "pclmulqdq")]
-    fn with_powers(powers: &[__m128i; 8]) -> Self {
-        Self {
-            powers: *powers,
-            powers_xor: powers.map(|p| xor_halves(p)),
-        }
+    pub(crate) fn clmul(&self) -> Clmul<'_> {
+        Clmul(&self.powers)
+    }
+}
+
+/// Powers of a GHASH key, H^8 down to H^1, which the PCLMULQDQ path
+/// multiplies by: a view of a [`ClmulTable`], or of the table a VAES kernel
+/// already holds, so it is not copied. Each table it views proves the CPU has
+/// PCLMULQDQ.
+#[derive(Clone, Copy)]
+pub(crate) struct Clmul<'a>(pub(crate) &'a [__m128i; 8]);
+
+impl Clmul<'_> {
+    /// H^(8-i), and its halves XORed, the factor of the middle Karatsuba
+    /// term: one shuffle and XOR on the power already loaded, rather than a
+    /// third of the table to build at key setup and load here.
+    #[expect(clippy::indexing_slicing, reason = "i < 8 = powers.len()")]
+    #[inline(always)]
+    fn power(self, i: usize) -> (__m128i, __m128i) {
+        let h = self.0[i];
+        // SAFETY: every x86_64 CPU has SSE2
+        (h, unsafe { xor_halves(h) })
     }
 
     /// The GHASH key powers in the layout Vale's AES-GCM reads, for the
-    /// GHASH key `h` this table was made from.
-    pub(crate) fn vale_hkeys(&self, h: u128) -> [__m128i; 8] {
-        let [h1, h2, h3, h4, h5, h6, ..] = self.powers;
+    /// GHASH key `h` these are powers of.
+    pub(crate) fn vale_hkeys(self, h: u128) -> [__m128i; 8] {
+        let [.., h6, h5, h4, h3, h2, h1] = *self.0;
         [h1, h2, u128_to_m128i(h), h3, h4, zero(), h5, h6]
     }
 
@@ -181,7 +195,7 @@ impl ClmulTable {
     ///
     /// It is SSE-encoded on every CPU, as the by-8 AES-GCM kernel is.
     #[target_feature(enable = "pclmulqdq,ssse3")]
-    fn add(&self, bytes: &[u8], mut current: __m128i) -> __m128i {
+    fn add(self, bytes: &[u8], mut current: __m128i) -> __m128i {
         let (eight_blocks, remainder) = bytes.as_chunks::<128>();
 
         for chunk8 in eight_blocks {
@@ -207,9 +221,10 @@ impl ClmulTable {
 
     /// Multiplies `x` by H.
     #[target_feature(enable = "pclmulqdq")]
-    fn mul_h(&self, x: __m128i) -> __m128i {
+    fn mul_h(self, x: __m128i) -> __m128i {
         let (mut lo, mut mi, mut hi) = (zero(), zero(), zero());
-        mul!(lo, mi, hi, x, self.powers[0], self.powers_xor[0]);
+        let (h, hx) = self.power(7);
+        mul!(lo, mi, hi, x, h, hx);
         reduce!(lo, mi, hi)
     }
 
@@ -217,29 +232,30 @@ impl ClmulTable {
     /// the last: block `i` of `n` is multiplied by H^(n-i), so the sum needs
     /// one reduction rather than one per block.
     #[expect(
-        clippy::indexing_slicing,
+        clippy::arithmetic_side_effects,
         reason = "bytes is under eight blocks, so n <= 8, the number of powers"
     )]
     #[target_feature(enable = "pclmulqdq,ssse3")]
-    fn add_tail(&self, bytes: &[u8], current: __m128i) -> __m128i {
+    fn add_tail(self, bytes: &[u8], current: __m128i) -> __m128i {
         if bytes.is_empty() {
             return current;
         }
 
         let n = bytes.len().div_ceil(16);
-        let mut powers = self.powers[..n].iter().zip(&self.powers_xor[..n]).rev();
+        assert!(n <= 8);
+        let mut powers = (8 - n..8).map(|i| self.power(i));
 
         let (blocks, partial) = bytes.as_chunks::<16>();
         let (mut lo, mut mi, mut hi) = (zero(), zero(), zero());
         let mut x = current;
         for (block, (h, hx)) in blocks.iter().zip(&mut powers) {
             let b = _mm_xor_si128(x, load_be(block));
-            mul!(lo, mi, hi, b, *h, *hx);
+            mul!(lo, mi, hi, b, h, hx);
             x = zero();
         }
         if let Some((h, hx)) = powers.next() {
             let b = _mm_xor_si128(x, _mm_shuffle_epi8(load_partial(partial), BYTESWAP));
-            mul!(lo, mi, hi, b, *h, *hx);
+            mul!(lo, mi, hi, b, h, hx);
         }
         reduce!(lo, mi, hi)
     }
@@ -247,10 +263,9 @@ impl ClmulTable {
 
 #[derive(Clone)]
 pub(crate) struct GhashTableAvx512 {
-    /// For inputs too short to fill the 512-bit vectors.
-    pub(crate) clmul: ClmulTable,
     /// rind's copies of BoringSSL's 512-bit kernels, for long messages, whose
-    /// table also holds the powers the 512-bit multiplies here take.
+    /// table also holds the powers the 512-bit multiplies here take, and the
+    /// PCLMULQDQ path's, for inputs too short to fill the 512-bit vectors.
     pub(crate) vaes: VaesKernel,
     /// pyca/verified-garbage's key context, made on first use, for the
     /// messages its AES-GCM is faster at, on the CPUs where it is.
@@ -261,13 +276,11 @@ pub(crate) struct GhashTableAvx512 {
 }
 
 impl GhashTableAvx512 {
-    pub(crate) fn new(h: u128, hw: HaveAesHardware, token: HaveAvx512ForAesGcm) -> Self {
+    pub(crate) fn new(h: u128, token: HaveAvx512ForAesGcm) -> Self {
         let vaes = VaesKernel::avx512(h, token);
-        let clmul = ClmulTable::from_powers(vaes.powers(), hw);
         let zen5 = token.is_zen5();
         let vg = zen5.then(|| LazyVgKey::with(token.vg_anywhere()));
         Self {
-            clmul,
             vaes,
             vg,
             zen5,
@@ -314,7 +327,7 @@ impl GhashTableAvx512 {
 
         // A short input, such as AAD or the length block, has too few blocks
         // to fill vectors, so it is quicker to hash it by the PCLMULQDQ path.
-        self.clmul.add(remainder, current)
+        Clmul(self.vaes.low_powers()).add(remainder, current)
     }
 }
 
@@ -335,16 +348,14 @@ impl<'a> Ghash<'a> {
     ///
     /// `bytes` is zero-padded, if required.
     pub(crate) fn add(&mut self, bytes: &[u8]) {
-        self.current = match self.table {
-            GhashTable::Clmul(table)
-            | GhashTable::VaesAvx2(table, ..)
-            | GhashTable::Avx(table, _) => {
-                // SAFETY: only a `HaveAesHardware` token builds `table`,
-                // proving PCLMULQDQ.
-                unsafe { table.add(bytes, self.current) }
+        let clmul = match self.table {
+            GhashTable::Avx512(avx512) => {
+                // SAFETY: avx512.token proves features were dynamically checked
+                self.current = unsafe { avx512.add(bytes, self.current) };
+                return;
             }
-            // SAFETY: avx512.token proves features were dynamically checked
-            GhashTable::Avx512(avx512) => unsafe { avx512.add(bytes, self.current) },
+            GhashTable::Clmul(table) | GhashTable::Avx(table, _) => table.clmul(),
+            GhashTable::VaesAvx2(vaes, _) => Clmul(vaes.low_powers()),
             GhashTable::Ssse3(table) => {
                 return self.add_by(bytes, |xi, blocks| table.ghash(xi, blocks));
             }
@@ -352,6 +363,8 @@ impl<'a> Ghash<'a> {
                 return self.add_by(bytes, |xi, blocks| table.ghash(xi, blocks));
             }
         };
+        // SAFETY: each table `clmul` views proves PCLMULQDQ.
+        self.current = unsafe { clmul.add(bytes, self.current) };
     }
 
     /// Inputs `bytes`, zero-padded, by `ghash`, which folds whole blocks into
@@ -375,16 +388,12 @@ impl<'a> Ghash<'a> {
     /// Inputs GCM's last block: the bit lengths of the AAD and the message.
     pub(crate) fn add_lengths(&mut self, aad_len: usize, msg_len: usize) {
         let block = ((aad_len as u128 * 8) << 64) | (msg_len as u128 * 8);
-        let table = match self.table {
-            GhashTable::Clmul(table)
-            | GhashTable::VaesAvx2(table, ..)
-            | GhashTable::Avx(table, _)
-            | GhashTable::Avx512(GhashTableAvx512 { clmul: table, .. }) => table,
-            GhashTable::Ssse3(_) | GhashTable::Nohw(_) => return self.add(&block.to_be_bytes()),
+        let Some(clmul) = self.table.clmul() else {
+            return self.add(&block.to_be_bytes());
         };
-        // SAFETY: only a `HaveAesHardware` token builds `table`, proving
-        // PCLMULQDQ, and every x86_64 CPU has SSE2.
-        self.current = unsafe { table.mul_h(_mm_xor_si128(self.current, u128_to_m128i(block))) };
+        // SAFETY: each table `clmul` views proves PCLMULQDQ, and every x86_64
+        // CPU has SSE2.
+        self.current = unsafe { clmul.mul_h(_mm_xor_si128(self.current, u128_to_m128i(block))) };
     }
 
     /// The tag: the hash, in GCM's byte order, XORed with `mask`.
@@ -431,7 +440,7 @@ fn _mul(a: __m128i, b: __m128i) -> __m128i {
 #[inline]
 #[target_feature(enable = "pclmulqdq")]
 pub(crate) fn _mul8(
-    table: &ClmulTable,
+    table: Clmul<'_>,
     x1: __m128i,
     x2: __m128i,
     x3: __m128i,
@@ -442,14 +451,10 @@ pub(crate) fn _mul8(
     x8: __m128i,
 ) -> __m128i {
     let (mut lo, mut mi, mut hi) = (zero(), zero(), zero());
-    mul!(lo, mi, hi, x1, table.powers[7], table.powers_xor[7]);
-    mul!(lo, mi, hi, x2, table.powers[6], table.powers_xor[6]);
-    mul!(lo, mi, hi, x3, table.powers[5], table.powers_xor[5]);
-    mul!(lo, mi, hi, x4, table.powers[4], table.powers_xor[4]);
-    mul!(lo, mi, hi, x5, table.powers[3], table.powers_xor[3]);
-    mul!(lo, mi, hi, x6, table.powers[2], table.powers_xor[2]);
-    mul!(lo, mi, hi, x7, table.powers[1], table.powers_xor[1]);
-    mul!(lo, mi, hi, x8, table.powers[0], table.powers_xor[0]);
+    for (i, x) in [x1, x2, x3, x4, x5, x6, x7, x8].into_iter().enumerate() {
+        let (h, hx) = table.power(i);
+        mul!(lo, mi, hi, x, h, hx);
+    }
     reduce!(lo, mi, hi)
 }
 

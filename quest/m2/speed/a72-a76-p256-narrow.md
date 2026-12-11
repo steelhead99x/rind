@@ -8,7 +8,7 @@ On Cortex-A72 (Raspberry Pi 4) and Cortex-A76 (Raspberry Pi 5), P-256 key genera
 
 `main` takes VG's P-256 routines on every aarch64 core (`low/aarch64/p256_vg.rs`: "they measured faster than rind's on every aarch64 CPU"). [steelhead99x/rind#141](https://github.com/steelhead99x/rind/pull/141) (`perf/p256-keygen-aarch64`, a fork PR) carries the work and measured that claim false on the two Raspberry Pi cores. It began as "close the 1.05x keygen gap" and became a core-keyed selection; it merges `main` at `c9304441`, so the first step is to rerun its A/B at `main` now.
 
-The gap, from the fork's sweep of `main` (rind over aws-lc-rs, Pi 5, Cortex-A76): P-256 keygen 1.05, ECDSA keygen 1.08, ECDH 1.32 (stored key 1.39). `benchmarks/gaps.toml` has no entry for it because it covers the hosts in `benchmarks/data` (`desktop`, `kixtop`, `nixos`, `ovh-iad`, `ovh-sea`) and the weekly CPU tiers, and no Raspberry Pi is one of them, so this gap shows only in the fork's own runs.
+The gap, from the fork's sweep of `main` (rind over aws-lc-rs, Pi 5, Cortex-A76): P-256 keygen 1.05, ECDSA keygen 1.08, ECDH 1.32 (stored key 1.39). `benchmarks/gaps.toml` has no entry for it because it covers the report's hosts and the weekly CPU tiers, and none of them is a Raspberry Pi, so this gap shows only in the fork's own runs.
 
 Measured in #141, microseconds, median of per-round medians, one pinned core, a stand-alone harness with rind and aws-lc-rs 1.19 in one process, interleaved, the clock read before and after each run:
 

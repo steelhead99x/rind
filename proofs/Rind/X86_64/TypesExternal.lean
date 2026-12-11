@@ -1,6 +1,7 @@
 module
 public import Aeneas
 public import Rind.Core
+public import Rind.ReuseCache
 -- `FunsExternal` defines `der_to_fixed` as `Rind.Der`'s. Imported here, before
 -- this translation's types, since `@[discriminant]` names its instances
 -- outside any namespace, by the type's last component, and Lean numbers a
@@ -80,12 +81,12 @@ opaque low.x86_64.mlkem768_vg.KeyPair : Type
 opaque mid.md5.Md5State : Type
 
 /-- A value its owner builds once and keeps, whose atomics Aeneas cannot
-translate. -/
-opaque low.generic.reuse_cache.ReuseCache (T : Type) : Type
+translate: `Rind.ReuseCache`'s quoted model. -/
+abbrev low.generic.reuse_cache.ReuseCache := rind.reuseCache.ReuseCache
 
-/-- The HMAC-DRBG an ECDSA signature draws its nonces from, whose output the
+/-- The RFC 6979 generator an ECDSA signature draws its nonces from, whose output the
 functional spec leaves out. -/
-opaque high.hmac_drbg.HmacDrbg (H : Type _) (Clause0_Context : Type _) (Clause0_State : Type _) : Type
+opaque high.hmac_drbg.Rfc6979 (H : Type _) (Clause0_Context : Type _) (Clause0_State : Type _) : Type
 
 /-- An MD5 context, which no proof covers. -/
 opaque mid.md5.Md5Context : Type
@@ -119,12 +120,21 @@ opaque low.x86_64.vpaes_x86_64.VpaesDecKey : Type
 opaque low.x86_64.aes_nohw.NohwKey : Type
 opaque low.x86_64.ghash_ssse3_x86_64.Ssse3Table : Type
 opaque low.x86_64.ghash_nohw.NohwTable : Type
-opaque low.x86_64.aes_gcm_vaes.VaesKernel : Type
+inductive low.x86_64.aes_gcm_vaes.Width where
+  | Avx2 (token : low.x86_64.cpu.HaveVaesAvx2ForAesGcm)
+  | Avx512 (token : low.x86_64.cpu.HaveAvx512ForAesGcm)
+
+/-- The 16 consecutive blocks of the assembly table and its CPU token. -/
+structure low.x86_64.aes_gcm_vaes.VaesKernel where
+  htable : Fin 16 → BitVec 128
+  width : low.x86_64.aes_gcm_vaes.Width
 
 /-- pyca/verified-garbage's AES-GCM key context, which a key on Zen 5 makes on
 its first long message, and the cell that holds it. -/
 opaque low.x86_64.aes_gcm_vg.LazyVgKey : Type
-opaque low.x86_64.aes_gcm_vg.VgKey : Type
+structure low.x86_64.aes_gcm_vg.VgKey where
+  ctx : BitVec 64 → BitVec 8
+  rounds : Nat
 
 /-- A `&'static T` that a wiped value may hold, as `Rind.X86_64.Dispatch` models it:
 the `T`, since only the drop that wipes it leaves it `None`. -/

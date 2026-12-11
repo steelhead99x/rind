@@ -2,7 +2,7 @@
 
 ## Goal
 
-A FIPS build of rind-rustls seals QUIC packets in whatever order concurrent `&self` callers reach it, as rustls's aws-lc-rs provider does, through a `rind-fips` module service that builds each nonce itself, so a packet number sealed before a lower one no longer fails with `EncryptError`. Each installed key handle prevents nonce reuse with bounded state. The plan addresses reinstalled QUIC Initial keys separately. This is separate from [m3's QUIC packet path](/quest/m3/quic-path.md), which is about AES-GCM speed on AMD CPUs and has nothing to do with sealing order.
+A FIPS build of rind-rustls seals QUIC packets in whatever order concurrent `&self` callers reach it, as rustls's aws-lc-rs provider does, through a `rind-fips` module service that builds each nonce itself, so a packet number sealed before a lower one no longer fails with `EncryptError`. Each installed key handle prevents nonce reuse with bounded state. The plan addresses reinstalled QUIC Initial keys separately.
 
 ## Plan
 
@@ -27,13 +27,7 @@ Once the lab answers:
 - Adopt the bounded replay window if the lab accepts it under IG C.H for QUIC and `rind-rustls`'s adapter `fips` wiring (`ModulePacketKey`, `tests/fips.rs`, dropped from kixel-ai/rind's `main` by #1477 and kept in this fork, see [drop-adapter-fips-feature](/quest/m0/drop-adapter-fips-feature.md)) exists on the target branch: out-of-order sealing is what rustls's aws-lc-rs FIPS provider does, so a provider that refuses it is not a swap.
 - Refuse it, and have rind-rustls's FIPS provider document that QUIC packets must be sealed in increasing order, if the lab holds that only a counter satisfies scenario 5: the window's extra state is then a compliance risk that outweighs the ordering failure.
 - Apply the lab's answer on Initial keys to either ordering policy. If the lab counts nonce repetition after reinstallation, seal Initial packets outside the approved service and document this in rind-rustls's README. This decision applies only to QUIC.
-
-## Waiting
-
-- Maintainer: what to do with the quest once a CMVP lab, engaged when a consumer funds one, has ruled on the replay window under IG C.H and on reinstalled Initial keys. Record both answers before proceeding. The Initial-key answer applies to either ordering policy.
-  - Take it as written (Recommended) - the lab accepts the window and the Initial keys' path: the nonce is unique by construction and the module builds it, so the work lands as the Plan describes
-  - Take it for every key but Initial's - the lab accepts the window but counts a reinstalled Initial key's repeated nonce: Initial packets seal outside the approved service, which rind-rustls's README states
-  - Refuse it and document increasing order - the lab wants a counter: document increasing-order sealing and apply the lab's Initial-key answer separately
+- When FIPS is unparked and a CMVP lab rules on the replay window under IG C.H and reinstalled Initial keys, settle the choice among: (1) take it as written (Recommended if the lab accepts both), (2) take it for every key but Initial's, or (3) refuse it and document increasing order. (Removed from active `## Waiting` while parent epic `m5/fips` is parked.)
 
 ## Related
 

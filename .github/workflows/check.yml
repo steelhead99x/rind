@@ -38,4 +38,8 @@ jobs:
         uses: ./.github/actions/rust-cache
 
       - name: Check
+        # rind-fips's tests run on the module's shipped fat-LTO build, which
+        # a plain test build otherwise skips for speed.
+        env:
+          RIND_FIPS_RELEASE_MODULE: "1"
         run: nix develop --command just ci --all

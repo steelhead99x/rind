@@ -239,6 +239,8 @@ if __name__ == "__main__":
                 ("inout", "c.as_ptr() => _"),
             ],
             rust_decl="fn bignum_madd_n25519(z: &mut [u64; 4], x: &[u64; 4], y: &[u64; 4], c: &[u64; 4])",
+            # The AArch64 core theorem's frame permits X17.
+            extra_clobbers=("x17",),
         )
         parse_file(input, d)
 

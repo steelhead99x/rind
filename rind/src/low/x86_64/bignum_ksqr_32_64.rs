@@ -27,7 +27,6 @@ use crate::low::macros::*;
 // Microsoft x64 ABI:   RCX = z, RDX = x, R8 = t
 // ----------------------------------------------------------------------------
 
-// Transliterated from s2n-bignum's x86/fastmul/bignum_ksqr_32_64.S.
 /// Square, z := x^2
 ///
 /// Input x[32]; output z[64]; temporary buffer t[>=72]
@@ -36,10 +35,22 @@ use crate::low::macros::*;
 /// and using temporary buffer t for intermediate results. The size of 72
 /// is an overstatement for compatibility with the ARM version; it actually
 /// only uses 65 elements of t (64 + 1 for a suspended carry).
-#[inline(never)]
 pub(crate) fn bignum_ksqr_32_64(z: &mut [u64], x: &[u64], t: &mut [u64; 72]) {
     assert!(z.len() == 64);
     assert!(x.len() == 32);
+    // SAFETY: the arguments passed the assertions `bignum_ksqr_32_64_unchecked` needs.
+    unsafe { bignum_ksqr_32_64_unchecked(z, x, t) }
+}
+
+// Transliterated from s2n-bignum's x86/fastmul/bignum_ksqr_32_64.S.
+/// `bignum_ksqr_32_64` without its assertions: the `asm!` block alone, which
+/// `admin/prove` leaves opaque while it translates the checks.
+///
+/// # Safety
+///
+/// The arguments pass `bignum_ksqr_32_64`'s assertions.
+#[inline(never)]
+unsafe fn bignum_ksqr_32_64_unchecked(z: &mut [u64], x: &[u64], t: &mut [u64; 72]) {
     // SAFETY: inline assembly. see [crate::low::inline_assembly_safety] for safety info.
     unsafe {
         core::arch::asm!(
@@ -1098,10 +1109,8 @@ fn abi() {
         crate::test::skipped("needs adx and bmi2");
         return;
     }
-    crate::low::abi::call!(
-        bignum_ksqr_32_64,
-        &mut [0; 64],
-        &[1; 32],
-        &mut crate::low::abi::Aligned([0; 72]).0
-    );
+    // SAFETY: the arguments pass `bignum_ksqr_32_64`'s assertions.
+    unsafe {
+        crate::low::abi::call!(unsafe bignum_ksqr_32_64_unchecked, &mut [0; 64], &[1; 32], &mut crate::low::abi::Aligned([0; 72]).0);
+    }
 }

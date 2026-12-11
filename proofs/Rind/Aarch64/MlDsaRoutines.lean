@@ -377,11 +377,21 @@ def rejOut (bytes : List U8) : List ℕ :=
 24-byte blocks, as it requires: it returns how many coefficients it kept and
 writes them, leaving the rest of `r` unspecified.
 https://github.com/awslabs/s2n-bignum/blob/ff331f43baabebaf6512620b2834db6b4739826a/arm/proofs/mldsa_rej_uniform_VARIABLE_TIME.ml#L1545 -/
-axiom rejUniform_axiom (r : Coeffs) (buf : Slice U8) (t : Std.Array U8 256#usize)
+axiom rejUniform_unchecked_axiom (r : Coeffs) (buf : Slice U8) (t : Std.Array U8 256#usize)
+    (ht : t.val.map (·.val) = rejUniformTable) (hlen : buf.length % 24 = 0) :
+    low.aarch64.mldsa_rej_uniform_vartime.mldsa_rej_uniform_vartime_unchecked r buf t ⦃ res =>
+      res.1.val = (rejOut buf.val).length ∧
+        ∀ i < (rejOut buf.val).length, (res.2.val[i]!).val = (((rejOut buf.val)[i]! : ℕ) : ℤ) ⦄
+
+/-- `rejUniform_unchecked_axiom` through the wrapper, whose assertions its hypotheses pass. -/
+theorem rejUniform_axiom (r : Coeffs) (buf : Slice U8) (t : Std.Array U8 256#usize)
     (ht : t.val.map (·.val) = rejUniformTable) (hlen : buf.length % 24 = 0) :
     low.aarch64.mldsa_rej_uniform_vartime.mldsa_rej_uniform_vartime r buf t ⦃ res =>
       res.1.val = (rejOut buf.val).length ∧
-        ∀ i < (rejOut buf.val).length, (res.2.val[i]!).val = (((rejOut buf.val)[i]! : ℕ) : ℤ) ⦄
+        ∀ i < (rejOut buf.val).length, (res.2.val[i]!).val = (((rejOut buf.val)[i]! : ℕ) : ℤ) ⦄ := by
+  unfold low.aarch64.mldsa_rej_uniform_vartime.mldsa_rej_uniform_vartime
+  step*
+  exact rejUniform_unchecked_axiom r buf t ht hlen
 
 /-- The nibbles of `bytes`, least significant first. -/
 def nibbles (bytes : List U8) : List ℕ := wordsOfNum 4 (2 * bytes.length) (rind.spec.leNat bytes)

@@ -158,8 +158,9 @@ Where the hand-written lines are, and what the reviewer does with each:
   The HOL Light row counts the files of rind's s2n-bignum fork that rind wrote.
   The fork also edits upstream's x86 model files (`instruction.ml`, `decode.ml`,
   `x86.ml`, and `simulator.ml`, for `RORX`, `ANDN`, the SHA-NI instructions, and
-  others): those edits are in Phase 1 too, but are not counted, since the files
-  are upstream's. Read the diff from the base commit that
+  others) and upstream's x86_64 `mlkem_reduce` routine, in both syntaxes, and
+  its proof, for its VEX constant loads: those edits are in Phase 1 too, but
+  are not counted, since the files are upstream's. Read the diff from the base commit that
   [`thirdparty/s2n-bignum/RIND.md`](thirdparty/s2n-bignum/RIND.md) names, in the
   sections it lists.
 
@@ -242,30 +243,33 @@ restated as a work list:
    backend, ported to intrinsics.
 3. Imported assembly that runs without a proof: RSAZ, the exponentiation's
    `bn_power5` and `bn_powerx5`, the AVX2 SHA-2, VAES
-   AES-GCM, and all of armv7's but its NEON GHASH, its NEON AES's
+   AES-GCM on macOS, and all of armv7's but its NEON GHASH, its NEON AES's
    `vpaes_set_encrypt_key`, `vpaes_encrypt_key_to_bsaes`, `vpaes_encrypt`,
    `vpaes_ctr32_encrypt_blocks`, and bsaes's in-place
    `bsaes_ctr32_encrypt_blocks` from eight blocks on,
    its SHA-256 (functional and constant-time proofs on every tier), its
    SHA-384/512 (functional proofs on every tier, and a constant-time proof of
    the integer routine), its AES and GHASH with the crypto extension (functional and
-   constant-time proofs, though no proof yet shows its decryption's AESD
-   and AESIMC rounds invert the cipher), and BoringSSL's NEON X25519; Apple's build of
-   rind's structured copy of aws-lc's aarch64 ChaCha20-Poly1305, the
-   `.apple.s` files, whose bytes differ from the Linux build's the Lean
-   proofs cover; its copies of aws-lc's x86_64 AVX2 and SSE4.1
-   seal and open, read through `admin/chacha20poly1305-x86/generate`; and its copies of
-   BoringSSL's AVX2 and AVX-512 AES-GCM update kernels, read through
-   `admin/aes-gcm-x86/generate`. Lean proves the x86_64 copies constant-time
-   but not that they compute the AEAD or GCM.
+   constant-time proofs, its decryption shown in Lean to be FIPS 197's
+   equivalent inverse cipher), and BoringSSL's NEON X25519; its copies of aws-lc's x86_64 AVX2 and SSE4.1
+   seal and open, read through `admin/chacha20poly1305-x86/generate`, which
+   Lean proves constant-time but not that they compute the AEAD; and Apple's
+   build of its copies of BoringSSL's AVX2 and AVX-512 AES-GCM update
+   kernels, read through `admin/aes-gcm-x86/generate`, which Lean proves
+   constant-time and, as the Linux build emits them, GCM's GCTR and GHASH.
 4. The Lean trust base: for each restated axiom, that it is the upstream
-   theorem at the pinned revision with the preconditions rind's call sites
-   meet; for each hand model, that it is what the Rust it quotes does; for
+   theorem at the pinned revision, or for a proof rind's fork changes, as
+   [`thirdparty/s2n-bignum/RIND.md`](thirdparty/s2n-bignum/RIND.md) lists,
+   the fork's theorem, with the preconditions rind's call sites meet; for each hand model, that it is what the Rust it quotes does; for
    each transliterated spec, that it is the standard; and for
    `seal_aws_lc_spec` and `open_aws_lc_spec`, which restate rind's own Lean
    proofs of its aarch64 ChaCha20-Poly1305 copy, `seal_correct` and
    `open_correct`, that they state those theorems and that the wrappers meet
-   their precondition, `Pre`.
+   their precondition, `Pre`; and likewise for `avx2_update_spec` and
+   `avx512_update_spec`, which restate rind's proofs of its copies of
+   BoringSSL's AVX2 and AVX-512 AES-GCM update kernels, `aesgcmavx2asm.update`
+   and `aesgcmavx512asm.update`, that they state those theorems and that
+   `VaesKernel::cipher`'s calls meet their precondition, `Call`.
 5. `high`'s parsers and the `rind-rustls` boundary, as hostile-input code.
 6. CPU dispatch, `Mcdt`, and DIT: the code that decides which of the above runs
    and in what mode.
@@ -280,7 +284,8 @@ For both phases:
   s2n-bignum, HACL\*, Vale, fiat-crypto, and aws-lc-verification publish are
   taken as theorems, as the Lean proofs take them as axioms. The auditor
   checks that rind restates them faithfully and runs the object code they are
-  about.
+  about. The s2n-bignum proofs rind's fork changes, which its `RIND.md` lists,
+  are in scope, and `admin/prove hol-light` checks them.
 - Third-party crates rind links (`curve25519-dalek`, `fiat-crypto`,
   `getrandom`, `libcrux-*`, `libc`, `cfg-if`) beyond how rind calls them.
   [AUDIT.md's pins table](AUDIT.md#provenance) lists them.

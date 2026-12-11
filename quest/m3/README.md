@@ -3,10 +3,10 @@
 ## Goal
 
 Work deferred by priority or waiting on an outside party, an upstream release,
-or a consumer that does not exist yet.
+contributor-owned hardware, or a consumer that does not exist yet.
 
 ## Plan
 
-A quest gated on the outside world has a condition quest beside it, as the
-[quest guide](https://github.com/kixelated/quest) describes: the condition
-quest names how to check it and is deleted once it holds.
+Quests blocked on the outside world record their condition directly under
+`## Waiting` (see [kixel-ai/quest](https://github.com/kixel-ai/quest)), with a
+concrete command or URL to check whether the condition holds.

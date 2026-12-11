@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [12.1.0](https://github.com/kixel-ai/rind/compare/rind-jsonwebtoken-v12.0.1...rind-jsonwebtoken-v12.1.0) - 2026-12-11
+
+### Added
+
+- *(ecdsa)* PublicKey::new takes compressed and hybrid SEC 1 points ([#1638](https://github.com/kixel-ai/rind/pull/1638))
+
+### Other
+
+- *(tests)* collapse integration test binaries into tests/it ([#1765](https://github.com/kixel-ai/rind/pull/1765))
+
 ## [12.0.1](https://github.com/kixel-ai/rind/compare/rind-jsonwebtoken-v12.0.0...rind-jsonwebtoken-v12.0.1) - 2026-12-04
 
 ### Other

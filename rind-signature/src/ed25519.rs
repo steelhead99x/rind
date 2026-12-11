@@ -112,7 +112,7 @@ impl Verifier<Signature> for VerifyingKey {
 
 impl MultipartVerifier<Signature> for VerifyingKey {
     fn multipart_verify(&self, msg: &[&[u8]], signature: &Signature) -> Result<(), Error> {
-        self.verify(&msg.concat(), signature)
+        self.verify(&crate::concat(msg)?, signature)
     }
 }
 
@@ -128,6 +128,12 @@ impl SigningKey {
     /// The key a 32-byte seed makes.
     pub fn from_bytes(secret_key: &SecretKey) -> Self {
         Self::try_from(secret_key.as_slice()).expect("a 32-byte seed is a key")
+    }
+
+    /// Verifies `signature` over `message` under the public key, as
+    /// [`Verifier::verify`] does, without that trait in scope.
+    pub fn verify(&self, message: &[u8], signature: &Signature) -> Result<(), Error> {
+        self.verifying().verify(message, signature)
     }
 
     /// The seed, the bytes [`Self::from_bytes`] takes.
@@ -261,7 +267,7 @@ impl Signer<Signature> for SigningKey {
 
 impl MultipartSigner<Signature> for SigningKey {
     fn try_multipart_sign(&self, msg: &[&[u8]]) -> Result<Signature, Error> {
-        self.try_sign(&msg.concat())
+        self.try_sign(&crate::concat(msg)?)
     }
 }
 

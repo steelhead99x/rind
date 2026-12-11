@@ -3,9 +3,9 @@
 ## Goal
 
 Popular projects that gain from rind's pure-Rust build or its ECC speed, and
-whose crypto is less security-critical, can choose rind: through upstream
-feature or provider-hook PRs, `rind-*` adapters, and rind packages for other
-languages, with whatever rind itself lacks for them planned here too.
+whose crypto is less security-critical, can choose rind: through `rind-*`
+adapters and rind packages for other languages, with whatever rind itself lacks
+for them planned here too (rind files no upstream PRs to get itself adopted).
 
 ## Plan
 
@@ -13,11 +13,11 @@ Decided with the maintainer on 2026-11-04, in a planning interview. Settled;
 don't ask again (✅ is the chosen option):
 
 - Milestone: m2 ✅ / m3.
-- Targets: rind-str0m, opendal's provider-neutral hook, rustls 0.24,
-  Python, and Dart ✅. Node, React Native, Go, Java, .NET,
-  Swift, Zig, and C libraries are out: they need OpenSSL's breadth, which
-  [m4](/quest/m4/README.md) holds, or FIPS, parked in [m5](/quest/m5/fips/README.md), and rind wins there only on
-  asymmetric ECC.
+- Targets: rind-str0m, Python, and Dart (all landed), plus rustls 0.24 (moved
+  to [m3](/quest/m3/rind-rustls-0.24.md) while waiting on rustls 0.24.0) and
+  Curve448, incremental AEAD, and randomness docs. Node, React Native, Go,
+  Java, .NET, Swift, Zig, and C libraries stay out beyond `rind-openssl`, or
+  FIPS (parked in [m5](/quest/m5/fips/README.md)).
 - opendal needs no quest: it already ships
   `http-transport-reqwest-rustls-no-provider`
   ([apache/opendal#7582](https://github.com/apache/opendal/pull/7582)), which
@@ -45,13 +45,10 @@ don't ask again (✅ is the chosen option):
   None does; every notable graviola user (llrt, rusty-s3, wtx, oxish) picks it
   with an optional feature, and `[patch]` cannot swap in a crate of another
   name, so a `rind` feature beside theirs is the path.
-- Upstream PRs, issues, and discussions are outward-facing: each quest
-  prepares the change and its text, then asks the maintainer before posting
-  ✅ / starting the quest authorizes it. Posts carry the AI marker.
-- Core-stack maintainers decline young providers by name
-  ([quinn-rs/quinn#2253](https://github.com/quinn-rs/quinn/issues/2253),
-  [transact-rs/sqlx#4408](https://github.com/transact-rs/sqlx/issues/4408)),
-  so PRs to them are provider-neutral and stand on their own merits.
+- Any outward-facing issue or discussion in an external repository asks the
+  maintainer before posting and carries the AI marker. (The 2026-11-04 plan for
+  provider-neutral upstream adoption PRs was superseded by the 2026-11-11
+  decision above.)
 - Other-language packages live in this workspace as `rind-<consumer>` crates
   released by its CI ✅ / separate repositories; each language gets rind's own
   API and a second package with the popular library's interface ✅.
@@ -72,7 +69,7 @@ don't ask again (✅ is the chosen option):
   picked, so Node stays out as decided on 2026-11-04. Considered and left out,
   so don't raise them again without new evidence:
   - An adapter for rustls's 0.24 pre-releases: the
-    [rustls 0.24 adapter](/quest/m2/adoption/rind-rustls-0.24.md) waits for
+    [rustls 0.24 adapter](/quest/m3/rind-rustls-0.24.md) waits for
     the release, and the newest that day was 0.24.0-dev.3, whose provider API
     may still change.
   - SSH (russh, ssh-key): no consumer has asked, and OpenSSH's
@@ -83,20 +80,19 @@ don't ask again (✅ is the chosen option):
   - The primitives the most-downloaded crates would need next, in the order
     the audit read off crates.io that day: BLAKE3, BLAKE2, secp256k1, scrypt,
     AES-GCM-SIV, and AES-CCM. An algorithm outside the planned set gets a
-    quest when a consumer asks, as
-    [aws-lc-rs's extras](/quest/m3/parity/aws-lc-extras.md) do, and this
-    order is where to start when one does.
+    quest only when a consumer asks in a GitHub issue, and this order is where
+    to start when one does.
   - A watch list of projects that add a provider hook: nothing to build, and
     rind files no upstream PRs.
   - Distribution packages (Debian, Fedora, nixpkgs): no consumer has asked,
     and a library crate reaches them through whatever application ships it.
   - A C ABI, and Go, JVM, Swift, and .NET packages: out on 2026-11-04 for
     needing OpenSSL's breadth, and nothing has changed.
-- Decided 2026-11-21 (maintainer, /quest-plan): add `no_std + alloc` to
+- Decided 2026-11-21 (maintainer, /quest-plan; landed): add `no_std + alloc` to
   `rind-rustls` and `rind-aws-lc-rs` (beside the `m0` fix for `rind-ring`),
   close concrete parity gaps in `rind-rcgen`, `rind_cryptography`,
   `rind-ring`, and `rind-aws-lc-rs`, add optional `rand_core` and `zeroize`
-  trait impls on `rind`, and expose ML-KEM and ML-DSA in `rind-openssl` (`m4`).
+  trait impls on `rind`, and expose ML-KEM and ML-DSA in `rind-openssl`.
   Considered and left out: standalone `no_std` `rustls-webpki`, `noq`, and
   `instant-acme 0.9` adapters.
 

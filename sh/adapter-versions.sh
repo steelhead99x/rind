@@ -8,10 +8,25 @@
 # rind-openssl does for the OpenSSL 3 provider ABI its releases' libraries load
 # into, since release-plz would otherwise bump it to 4.0.0 on a breaking change.
 #
-# Usage: sh/adapter-versions.sh
+# Usage: sh/adapter-versions.sh [--list]
+#
+# --list prints the checked adapters' names instead, one per line.
 set -euo pipefail
 
+usage="usage: sh/adapter-versions.sh [--list]"
+if [[ $# -gt 1 || ($# -eq 1 && "$1" != --list) ]]; then
+    echo "$usage" >&2
+    exit 2
+fi
+
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
+
+adapters='.packages[]
+| select((.name | startswith("rind-")) and (.publish == null or .metadata.rind.upstream != null))'
+if [[ "${1:-}" == --list ]]; then
+    cargo metadata --no-deps --format-version 1 | jq -r "$adapters | .name"
+    exit
+fi
 
 # shellcheck disable=SC2016 # A jq program, not a shell expansion.
 program='
@@ -25,8 +40,7 @@ def breaking:
       else null end;
 def norm: gsub("-"; "_");
 
-.packages[]
-| select((.name | startswith("rind-")) and (.publish == null or .metadata.rind.upstream != null))
+'"$adapters"'
 | (.name | ltrimstr("rind-") | norm) as $upstream
 | ([.dependencies[] | select(.kind == null and ((.rename // .name) | norm) == $upstream) | .req]) as $reqs
 | (.metadata.rind.upstream // null) as $declared

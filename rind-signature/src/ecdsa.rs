@@ -8,7 +8,7 @@
 //! and message, and verifies under it.
 
 macro_rules! curve {
-    ($module:ident, $curve:ty, $field:ty, $algorithm:ident, $ecdh:ident) => {
+    ($module:ident, $curve:ty, $field:ty, $algorithm:ident, $ecdh:ident, $hash:ident) => {
         /// ECDSA on this curve.
         pub mod $module {
             /// The module path RustCrypto's curve crate puts its ECDSA types in.
@@ -20,6 +20,16 @@ macro_rules! curve {
                 use ::signature::{
                     KeypairRef, MultipartSigner, MultipartVerifier, Signer, Verifier,
                 };
+
+                /// The curve's hash of a message's parts in turn, so a multipart
+                /// message is signed and verified in constant memory.
+                fn digest(msg: &[&[u8]]) -> ::rind::digest::Digest {
+                    let mut context = ::rind::digest::Context::new(&::rind::digest::$hash);
+                    for part in msg {
+                        context.update(part);
+                    }
+                    context.finish()
+                }
 
                 /// A fixed-size signature, `r || s`.
                 pub type Signature = ::ecdsa::Signature<$curve>;
@@ -38,23 +48,20 @@ macro_rules! curve {
                     /// or compact, refused as rind refuses one that is not a point
                     /// on the curve.
                     ///
-                    /// rind's ECDSA key takes only the uncompressed point, so a
-                    /// compressed one is decompressed by rind's key agreement public
-                    /// key on the same curve, which checks it is on the curve. A
-                    /// compact one, `0x05 || x`, which `sec1` parses and RustCrypto's
-                    /// curves load, is the point at x whose y is the smaller of its
-                    /// two roots.
+                    /// A compact one, `0x05 || x`, which `sec1` parses and
+                    /// RustCrypto's curves load, is the point at x whose y is the
+                    /// smaller of its two roots.
                     pub fn from_sec1_bytes(bytes: &[u8]) -> Result<Self, Error> {
-                        // RustCrypto refuses a hybrid point, which rind's
-                        // key agreement public key takes.
+                        // RustCrypto refuses a hybrid point, which rind's ECDSA
+                        // public key takes.
                         if matches!(bytes.first(), Some(0x06 | 0x07)) {
                             return Err(Error::new());
                         }
                         let decode = |bytes: &[u8]| {
-                            ::rind::agreement::PublicKey::new(&::rind::agreement::$ecdh, bytes)
+                            ::rind::ecdsa::PublicKey::new(&::rind::ecdsa::verify::$algorithm, bytes)
                                 .map_err(|_| Error::new())
                         };
-                        let point = match bytes {
+                        let key = match bytes {
                             [0x05, x @ ..] => {
                                 if x.len() != core::mem::size_of::<$field>() {
                                     return Err(Error::new());
@@ -75,12 +82,7 @@ macro_rules! curve {
                             }
                             _ => decode(bytes)?,
                         };
-                        ::rind::ecdsa::PublicKey::new(
-                            &::rind::ecdsa::verify::$algorithm,
-                            point.as_ref(),
-                        )
-                        .map(|key| Self { key })
-                        .map_err(|_| Error::new())
+                        Ok(Self { key })
                     }
 
                     /// rind's public key as this wrapper, borrowed rather than
@@ -135,7 +137,9 @@ macro_rules! curve {
                         msg: &[&[u8]],
                         signature: &Signature,
                     ) -> Result<(), Error> {
-                        self.verify(&msg.concat(), signature)
+                        self.key
+                            .verify_digest(&digest(msg), &signature.to_bytes())
+                            .map_err(|_| Error::new())
                     }
                 }
 
@@ -152,7 +156,8 @@ macro_rules! curve {
                         msg: &[&[u8]],
                         signature: &DerSignature,
                     ) -> Result<(), Error> {
-                        self.verify(&msg.concat(), signature)
+                        let fixed = Signature::from_der(signature.as_bytes())?;
+                        self.multipart_verify(msg, &fixed)
                     }
                 }
 
@@ -274,7 +279,11 @@ macro_rules! curve {
 
                 impl MultipartSigner<Signature> for SigningKey {
                     fn try_multipart_sign(&self, msg: &[&[u8]]) -> Result<Signature, Error> {
-                        self.try_sign(&msg.concat())
+                        let signature = self
+                            .pair
+                            .sign_digest(&digest(msg))
+                            .map_err(|_| Error::new())?;
+                        Signature::from_slice(signature.as_ref())
                     }
                 }
 
@@ -287,7 +296,8 @@ macro_rules! curve {
 
                 impl MultipartSigner<DerSignature> for SigningKey {
                     fn try_multipart_sign(&self, msg: &[&[u8]]) -> Result<DerSignature, Error> {
-                        Signer::<DerSignature>::try_sign(self, &msg.concat())
+                        let fixed: Signature = self.try_multipart_sign(msg)?;
+                        Ok(fixed.to_der())
                     }
                 }
             }
@@ -301,7 +311,8 @@ curve!(
     ::p256::NistP256,
     ::p256::FieldBytes,
     P256_SHA256_FIXED,
-    ECDH_P256
+    ECDH_P256,
+    SHA256
 );
 #[cfg(feature = "p384")]
 curve!(
@@ -309,7 +320,8 @@ curve!(
     ::p384::NistP384,
     ::p384::FieldBytes,
     P384_SHA384_FIXED,
-    ECDH_P384
+    ECDH_P384,
+    SHA384
 );
 #[cfg(feature = "p521")]
 curve!(
@@ -317,5 +329,6 @@ curve!(
     ::p521::NistP521,
     ::p521::FieldBytes,
     P521_SHA512_FIXED,
-    ECDH_P521
+    ECDH_P521,
+    SHA512
 );

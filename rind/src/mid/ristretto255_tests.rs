@@ -61,6 +61,21 @@ fn rfc9496_multiples_of_the_generator() {
     }
 }
 
+/// `L - 1`, the scalar `-1`.
+const MINUS_ONE: &str = "ecd3f55c1a631258d69cf7a2def9de1400000000000000000000000000000010";
+
+#[test]
+fn identity() {
+    let minus_one = Scalar::from_canonical_bytes(&bytes(MINUS_ONE)).unwrap();
+    let g = Element::mul_base(&scalar(1));
+    assert_eq!(Element::mul_base(&scalar(0)).is_identity(), 1);
+    assert_eq!(Element::from_bytes(&[0; 32]).unwrap().is_identity(), 1);
+    assert_eq!(g.add(&g.mul(&minus_one)).is_identity(), 1);
+    for i in 1..MULTIPLES.len() {
+        assert_eq!(Element::mul_base(&scalar(i as u64)).is_identity(), 0);
+    }
+}
+
 #[test]
 fn rfc9496_invalid_encodings() {
     for encoding in [
@@ -290,6 +305,10 @@ proptest! {
         prop_assert_eq!(rs.to_bytes(), ds.to_bytes());
 
         prop_assert_eq!(pa.to_bytes(), da.compress().to_bytes());
+        // `a - a` keeps whatever 4-torsion the map's representative carries.
+        let minus_one = Scalar::from_canonical_bytes(&bytes(MINUS_ONE)).unwrap();
+        prop_assert_eq!(pa.add(&pa.mul(&minus_one)).is_identity(), 1);
+        prop_assert_eq!(pa.is_identity(), u64::from(da == curve25519_dalek::traits::Identity::identity()));
         prop_assert_eq!(pa.add(&pb).to_bytes(), (da + db).compress().to_bytes());
         prop_assert_eq!(pa.mul(&rs).to_bytes(), (da * ds).compress().to_bytes());
         prop_assert_eq!(Element::mul_base(&rs).to_bytes(), RistrettoPoint::mul_base(&ds).compress().to_bytes());
@@ -347,6 +366,7 @@ fn constant_time() {
     let scalar = Scalar::from_uniform_bytes(&low::ct::into_secret([0xa5; 64]));
     let canonical = Scalar::from_canonical_bytes(&low::ct::into_secret(scalar.to_bytes())).unwrap();
     let element = Element::from_uniform_bytes(&uniform);
+    assert_eq!(low::ct::into_public(element.is_identity()), 0);
     let product = element.mul(&canonical);
     let sum = product.add(&Element::mul_base(&scalar));
     let inverse = scalar.invert().unwrap();

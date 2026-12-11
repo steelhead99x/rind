@@ -4,7 +4,7 @@
 
 On x86_64 CPUs with AVX-512 IFMA (Granite Rapids, Emerald Rapids, Zen 5, and Zen 4), `chacha20poly1305` dispatches short seal and open lengths to rind's `seal_avx2`/`open_avx2` wherever it beats VG's IFMA routine, with `proofs/Rind/X86_64/ChaCha20Poly1305.lean`, `ALGORITHMS.md`, and `benchmarks/verified.toml` updated to match.
 
-Non-goals: mobile double-pumped Zen 5 512-bit dispatch (tracked separately in [kixel-ai/rind#1611](https://github.com/kixel-ai/rind/pull/1611)).
+Non-goals: mobile double-pumped Zen 5 512-bit dispatch (tracked separately in [Mobile Zen 5 measures its 512-bit kernels](/quest/m2/speed/zen5-mobile-512.md)).
 
 ## Plan
 
@@ -20,4 +20,3 @@ Non-goals: mobile double-pumped Zen 5 512-bit dispatch (tracked separately in [k
 ## Related
 
 - [aws-lc's ChaCha20-Poly1305 seal and open are proven on x86_64](/quest/m4/verified/chacha20-poly1305-x86/aead.md) - [kixel-ai/rind#1616](https://github.com/kixel-ai/rind/pull/1616) proves `seal_avx2`/`open_avx2`, keeping 32 B `✓` after this dispatch change
-- [Recheck VG 7768cb5e dispatch choices](/quest/m2/speed/vg-7768cb5e-dispatch.md) - sibling VG re-pin dispatch follow-up

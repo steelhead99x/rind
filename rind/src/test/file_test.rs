@@ -2,7 +2,7 @@
 
 //! A reader for BoringSSL's `FileTest` vector format, which aws-lc shares,
 //! for the files under `thirdparty/vectors`. The unit tests and
-//! `tests/aws_lc.rs` both include it.
+//! `tests/it/aws_lc.rs` both include it.
 
 /// One test of a vector file: its attributes, and the bracketed
 /// instructions in force.

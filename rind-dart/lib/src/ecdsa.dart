@@ -100,8 +100,9 @@ final class PublicKey extends _Handle {
         ),
       );
 
-  /// Parses an X9.62 uncompressed [point] for [algorithm], throwing
-  /// [RindError.keyRejected] for a malformed one or one off the curve.
+  /// Parses an X9.62 [point] for [algorithm], uncompressed, compressed, or
+  /// hybrid, throwing [RindError.keyRejected] for a malformed one or one off
+  /// the curve. [bytes] is always the uncompressed point.
   PublicKey(VerificationAlgorithm algorithm, Uint8List point)
     : this._parse(algorithm, 0, point);
 

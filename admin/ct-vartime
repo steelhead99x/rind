@@ -47,35 +47,41 @@
 # one inside must not. It also adds a `match` under the mitigation whose
 # arms multiply, whose jump table the scan must follow, and find nothing.
 #
-# The `+mul16` targets build Poly1305's products from 16-bit halves. build.rs
-# sets that for the Thumb-M triples, for ARMv4T and ARMv5TE (`rind_mul16_top`,
-# bit 31 set on each half), and for RISC-V without the M extension
-# (`rind_mul16_soft`, a shift-and-add). See `rind/src/low/generic/mul16.rs`.
-# The Thumb triples are scanned as themselves, so Thumb-1 and Thumb-2 cannot
-# hide a long multiply that armv7's A-profile code would not emit.
-# `armv5te-unknown-linux-gnueabi` is the top-bit path; `armv4t`, `thumbv4t`,
-# `thumbv5te`, and `arm-linux-androideabi` set the same cfg and the first
-# three have no prebuilt standard library here. `riscv32i-unknown-none-elf`
-# is the shift-and-add path; `riscv32e` sets the same cfg and has no prebuilt
-# standard library. armv7's portable build with the cfg forced is scanned
-# too, without the top or soft cfg, so its halves stay plain `mul`s. From
-# each function in MUL16, the scan follows calls as above and fails on a
+# The `+mul16` targets build the 26-bit Poly1305
+# (`rind/src/low/generic/poly1305_32.rs`) with `--cfg rind_poly1305_32`, on
+# the cores whose 32x32->64-bit multiply ends early, is missing, or is a
+# library call, where build.rs sets `rind_mul16` so each product is built
+# from 16-bit halves (`rind/src/low/generic/mul16.rs`): ARMv5TE
+# (`rind_mul16_top`, bit 31 set on each half); RISC-V without the M
+# extension (`rind_mul16_soft`, a shift-and-add), forced on `riscv32imac`
+# (the `+soft` row), whose compiler could fuse it back into `mul`, since rind
+# does not build for `riscv32i` or `thumbv6m`, which have no
+# compare-and-swap; and armv7's portable build with
+# the cfg forced, whose halves are plain `mul`s, as `thumbv6m`'s would be.
+# Those cores run HACL*'s Poly1305 until a board times this one, so the rows
+# scan the code they would switch to. `armv4t`, `thumbv4t`, `thumbv5te`, and
+# `arm-linux-androideabi` set the same cfgs as ARMv5TE and have no prebuilt
+# standard library. From each
+# function in MUL16, the scan follows calls as above and fails on a
 # 32x32->64-bit multiply, a call to a multiply routine, or, on RISC-V, a
-# multiply instruction. It must find the one planted. On ARMv5TE it also
+# multiply instruction, and must find the one planted. On ARMv5TE it also
 # requires every `mul` and `mla` in `blocks` and `finish` to take both
-# operands from `orr #0x80000000`: a plain `mul` of a raw half, or a `mul`
-# by five, ends early on ARM7TDMI and XScale, and the planted copies of
-# those must be rejected. On RV32I it rejects a conditional branch in those
-# functions whose condition is a masked bit, the shape a select on the
-# secret half lowers to, and the planted branch must be rejected. The
-# `+branch` row runs only that branch proof, on `riscv32imac`, whose 26-bit
-# limbs multiply with `mul` and `mulhu` but whose `finish` still selects
-# between h and h - p with a mask. A `none`
-# target gets getrandom's custom backend, because a library build cannot
-# name one.
-#
-# `admin/ct-vartime --self-test` checks those two proofs on fixtures and
-# does not build.
+# operands from `orr #0x80000000`: a plain `mul` of a raw half, or a `mul` by
+# five, ends early on ARM7TDMI and XScale, and the planted copies of those
+# must be rejected. On RISC-V it rejects a conditional branch in `blocks`
+# and `tag`, and the Poly1305 and mul16 functions they call, whose condition
+# may depend on a value loaded from memory other than the stack, through any
+# arithmetic and stack slot, the shape a select on a secret bit lowers to
+# without a conditional move (`secret_branches` says what it takes as
+# secret). An instruction it does not model fails the proof. It checks
+# `tag`, not `finish`, as `admin/esp32s3-poly1305` does: `finish` branches
+# on the public length of the last block, then calls `blocks` and `tag`. The
+# planted branch, on the mask `bit - 1` of a loaded bit, must be rejected.
+# The `+branch` row runs only that branch proof, on `riscv32imac`, whose
+# 26-bit limbs multiply with `mul` and `mulhu` but whose `tag` still selects
+# between h and h - p with a mask. A `none` target gets getrandom's custom
+# backend, since a library build cannot name one.
+# `admin/ct-vartime-test` checks those two proofs on fixtures.
 #
 # Run it in `nix develop .#ct-vartime`, which has llvm-objdump and each
 # target's standard library.
@@ -90,18 +96,16 @@ TARGETS = [
     # `sh/dispatch.sh` forces it, at 64 and 32 bits.
     "x86_64-unknown-linux-gnu+portable",
     "armv7-unknown-linux-gnueabihf+portable",
-    # Poly1305's products from 16-bit halves: the cores that set `rind_mul16`,
-    # and armv7's portable build with that cfg forced.
+    # The 26-bit Poly1305's products from 16-bit halves: the cores that set
+    # `rind_mul16`, and armv7's portable build with that cfg forced.
     "armv7-unknown-linux-gnueabihf+mul16",
-    "thumbv6m-none-eabi+mul16",
-    "thumbv7m-none-eabi+mul16",
-    "thumbv8m.base-none-eabi+mul16",
     "armv5te-unknown-linux-gnueabi+mul16",
-    "riscv32i-unknown-none-elf+mul16",
-    "riscv64imac-unknown-none-elf+mul16",
-    # The 32-bit RISC-V cores with a multiplier run the same 26-bit limbs on
-    # plain products. RISC-V has no cmov, so a select in them could become
-    # a branch: this row runs only the secret-branch proof.
+    # RV32I's shift-and-add, forced on `riscv32imac`: rind does not build
+    # for `riscv32i`, which has no compare-and-swap.
+    "riscv32imac-unknown-none-elf+soft",
+    # The 32-bit RISC-V cores with a multiplier run the same limbs on plain
+    # products. RISC-V has no conditional move, so a select in them could
+    # become a branch: this row runs only the secret-branch proof.
     "riscv32imac-unknown-none-elf+branch",
     # The architectures whose only backend is the portable one. ARMv6 is
     # 32-bit ARM before ARMv7, and big-endian powerpc64 the ELFv1 ABI, whose
@@ -122,7 +126,14 @@ ARCH = {
 }
 PORTABLE = '--cfg rind_portable --cfg curve25519_dalek_backend="serial"'
 # The flags of each backend a target's `+` suffix names.
-BACKENDS = {"": [], "portable": [PORTABLE], "mul16": [PORTABLE, "--cfg rind_mul16"], "branch": []}
+POLY1305_32 = "--cfg rind_poly1305_32"
+BACKENDS = {
+    "": [],
+    "portable": [PORTABLE],
+    "mul16": [PORTABLE, "--cfg rind_mul16", POLY1305_32],
+    "soft": [PORTABLE, POLY1305_32, "--cfg rind_mul16 --cfg rind_mul16_soft"],
+    "branch": [POLY1305_32],
+}
 
 # Instructions whose latency may depend on their operands: integer division,
 # and floating-point arithmetic, whose subnormal operands take a slow path.
@@ -315,7 +326,7 @@ HELPERS = re.compile(
     r"__aeabi_u?[il]?div(mod)?|__aeabi_[fd]div|__u?(div|mod|divmod)[sdt]i[34]|__div[sdt]f3"
 )
 
-# What the `+mul16` target refuses: A32 and T32's 32x32->64-bit multiplies,
+# What the `+mul16` targets refuse: A32 and T32's 32x32->64-bit multiplies,
 # which a Cortex-M3 ends early on small operands (Arm DDI 0337, "Cortex-M3
 # instructions"), as it does `umlal` and `smlal`, with the DSP extension's
 # long multiply-accumulates, and the compiler's 64-bit multiply routines,
@@ -341,8 +352,9 @@ RISCV_MUL_SAMPLES = (
 # so must hold a long multiply. `blocks` and `finish` are never inlined, so
 # each keeps its name. `blocks` holds the limb products. `finish` multiplies
 # only by five, through `times5`.
+BLOCKS = "<rind::low::generic::poly1305_32::Poly1305>::blocks"
 MUL16 = {
-    "<rind::low::generic::poly1305_32::Poly1305>::blocks": False,
+    BLOCKS: False,
     "<rind::low::generic::poly1305_32::Poly1305>::finish": False,
     "rind::low::vartime_planted::planted_long_multiply": True,
 }
@@ -352,7 +364,10 @@ EARLY_MUL = (
     "rind::low::vartime_planted::planted_raw_half_multiply",
     "rind::low::vartime_planted::planted_multiply_by_five",
 )
-# The branch the RV32I row must reject: `andi` of a secret bit, then `beqz`.
+# The functions RISC-V's secret-branch proof starts from, both never inlined.
+BRANCH_ROOTS = (BLOCKS, "rind::low::generic::poly1305_32::tag")
+# The branch the RV32I row must reject: `bnez` on the mask `bit - 1` of a
+# bit loaded from memory.
 SECRET_BRANCH = "rind::low::vartime_planted::planted_secret_branch"
 
 # Where a failed check panics or aborts, by name, as the standard library
@@ -413,48 +428,41 @@ def run(cmd, **kw):
 
 def scan_flags(target):
     """The backend flags for `target`, plus getrandom's stand-in on bare metal."""
-    flags = list(BACKENDS[target.partition("+")[2]])
-    # A library build cannot name getrandom's source. The same cfg as
-    # `sh/bare-metal.sh`.
-    if "-none" in target.partition("+")[0]:
+    triple, _, backend = target.partition("+")
+    flags = list(BACKENDS[backend])
+    # A library build cannot name getrandom's source, as `sh/dispatch.sh`'s
+    # bare-metal rows do not.
+    if "-none" in triple:
         flags.append('--cfg getrandom_backend="custom"')
-    if target == "riscv64imac-unknown-none-elf+mul16":
-        # Check build.rs's normal selection for the multiplier-free target.
-        flags.remove("--cfg rind_mul16")
-        flags.append("-C target-feature=-m,-zmmul")
     return flags
 
 
 def build(targets):
     """Each target's rlibs: rind's, then every other crate's it links."""
     libs = {target: ([], []) for target in targets}
-    # Targets that share flags share a build. A `none` triple does not share
-    # with the Linux triple of the same backend: getrandom's cfg differs.
+    # Each set of flags applies to the whole build, so each gets its own.
     groups = collections.defaultdict(list)
     for target in targets:
         groups[tuple(scan_flags(target))].append(target)
     for flags, group in groups.items():
         backend = group[0].partition("+")[2]
-        dirname = backend or "native"
-        if "-none" in group[0]:
-            dirname += "-none"
+        dirname = (backend or "native") + ("-none" if "-none" in group[0] else "")
         cmd = ["cargo", "build", "-p", "rind", "--lib", "--release"]
         cmd += ["--target-dir", "target/ct-vartime/" + dirname]
         cmd += ["--message-format=json-render-diagnostics"]
         triples = [t.partition("+")[0] for t in group]
         for triple in triples:
             cmd += ["--target", triple]
-        rustflags = [os.environ.get("RUSTFLAGS", ""), "--cfg rind_vartime_planted"]
-        rustflags += list(flags)
+        rustflags = [os.environ.get("RUSTFLAGS", ""), "--cfg rind_vartime_planted", *flags]
         env = dict(os.environ, RUSTFLAGS=" ".join(rustflags).strip())
         for line in run(cmd, env=env).splitlines():
             js = json.loads(line)
             if js.get("reason") != "compiler-artifact":
                 continue
             for path in js["filenames"]:
-                for triple in triples:
+                for target in group:
+                    triple = target.partition("+")[0]
                     if path.endswith(".rlib") and "/{}/".format(triple) in path:
-                        target = triple + ("+" + backend if backend else "")
                         libs[target][js["target"]["name"] != "rind"].append(path)
     for target in targets:
         if len(libs[target][0]) != 1:
@@ -539,10 +547,9 @@ class Objects:
         self.labels = collections.defaultdict(list)
         self.insns = collections.defaultdict(list)
         syntax = ["-M", "intel"] if arch == "x86" else []
-        # An ARMv5TE object's Tag_CPU_arch makes this llvm-objdump print
-        # `mul` and `umull` as `<unknown>`. They are the A32 encodings, which
-        # the ARMv7 triple decodes. `armv5te` is A32, so that triple matches
-        # the instruction width.
+        # An ARMv5TE object's Tag_CPU_arch makes llvm-objdump print `mul` and
+        # `umull` as `<unknown>`. They are the A32 encodings, which the ARMv7
+        # triple decodes.
         if arch == "armv5te":
             syntax += ["--triple=armv7-unknown-linux-gnueabihf"]
         section = None
@@ -850,22 +857,13 @@ def describe(counts):
     )
 
 
-
 ARM_CONDS = ("eq", "ne", "hs", "cs", "lo", "cc", "mi", "pl", "vs", "vc", "hi", "ls", "ge", "lt", "gt", "le", "al")
 ARM_REG = {
     **{f"r{n}": n for n in range(16)},
     "sb": 9, "sl": 10, "fp": 11, "ip": 12, "sp": 13, "lr": 14, "pc": 15,
 }
-# A conditional branch on a value produced by one of these is the select on a
-# secret bit that RV32I lowers to a branch. A length or a pointer is not.
-BIT_OP = {
-    "and", "andi", "or", "ori", "xor", "xori", "sll", "slli", "srl", "srli",
-    "sra", "srai", "slt", "slti", "sltu", "sltiu", "sub", "neg", "not", "xnor",
-    "andn", "orn", "c.and", "c.andi", "c.or", "c.xor", "c.sub", "c.slli",
-    "c.srli", "c.srai",
-}
-# A call clobbers the caller-saved registers. A bit left in one of them does
-# not survive into the value the callee returns.
+# The registers a call may write: the secret branch proof takes each to hold a
+# secret after one.
 RV_CLOBBER = {
     "ra", "t0", "t1", "t2", "t3", "t4", "t5", "t6",
     "a0", "a1", "a2", "a3", "a4", "a5", "a6", "a7",
@@ -877,22 +875,34 @@ RV_ONE_REG = {"beqz", "bnez", "bgez", "bltz", "blez", "bgtz", "c.beqz", "c.bnez"
 RV_REG = re.compile(r"^(?:a[0-7]|t[0-6]|s(?:[0-9]|1[01])|ra|gp|tp|fp|x(?:[1-9]|[12][0-9]|3[01]))$")
 
 
+# The ARM mnemonics the multiply proof reads, with or without `s`.
+ARM_KNOWN = {
+    "mul", "mla", "mls", "umull", "smull", "umlal", "smlal", "umaal", "orr",
+    "mov", "add", "sub", "and", "eor", "bic", "lsl", "lsr", "asr", "ror", "rsb",
+    "teq", "tst", "cmp", "cmn",
+}
+
+
+def arm_unflagged(mnem):
+    """`mnem` without the `s` that sets flags."""
+    return mnem[:-1] if mnem.endswith("s") and mnem[:-1] in ARM_KNOWN else mnem
+
+
 def arm_parts(text):
     """The base mnemonic, condition, operand list, and raw operands."""
     piece = text.split(None, 1)
     mnem = piece[0]
     ops = piece[1] if len(piece) > 1 else ""
     cond = ""
-    for code in sorted(ARM_CONDS, key=len, reverse=True):
-        if mnem.endswith(code) and len(mnem) > len(code):
-            cond = code
-            mnem = mnem[: -len(code)]
-            break
-    if mnem.endswith("s") and mnem[:-1] in {
-        "mul", "mla", "mls", "orr", "mov", "add", "sub", "and", "eor", "bic",
-        "lsl", "lsr", "asr", "ror", "rsb",
-    }:
-        mnem = mnem[:-1]
+    # `muls`, `umlal`, `teq`, and the like end in what reads as a condition,
+    # so a mnemonic this scan knows keeps its whole name.
+    if arm_unflagged(mnem) not in ARM_KNOWN:
+        for code in sorted(ARM_CONDS, key=len, reverse=True):
+            if mnem.endswith(code) and len(mnem) > len(code):
+                cond = code
+                mnem = mnem[: -len(code)]
+                break
+    mnem = arm_unflagged(mnem)
     operands = [op.strip() for op in ops.split(",")] if ops else []
     return mnem, cond, operands, ops
 
@@ -1252,221 +1262,220 @@ def branch_condition(mnemonic, operands):
     return regs[:2]
 
 
-# RISC-V's stores and loads, by mnemonic. `secret_branches` follows a secret
-# bit through a stack slot as through a register.
-RV_STORE = {"sb", "sh", "sw", "sd", "fsw", "c.sw", "c.swsp"}
-RV_LOAD = {"lb", "lbu", "lh", "lhu", "lw", "c.lw", "c.lwsp"}
+# The RV32IMC instructions `secret_branches` models besides branches, jumps,
+# and calls, by what they write, with the bytes each load and store moves.
+# llvm-objdump prints a compressed instruction as its full form, so the `c.`
+# spellings are the fixtures'.
+RV_STORE = {"sb": 1, "sh": 2, "sw": 4, "c.sw": 4, "c.swsp": 4}
+RV_LOAD = {"lb": 1, "lbu": 1, "lh": 2, "lhu": 2, "lw": 4, "c.lw": 4, "c.lwsp": 4}
+# A constant, or an address relative to the instruction, which is public.
+RV_CONST = {"li", "lui", "auipc", "c.li", "c.lui"}
+# Each writes its first operand from the registers after it.
+RV_ALU = {
+    "mv", "add", "addi", "sub", "neg", "and", "andi", "or", "ori", "xor", "xori", "not",
+    "sll", "slli", "srl", "srli", "sra", "srai", "slt", "slti", "sltu", "sltiu",
+    "seqz", "snez", "sltz", "sgtz", "mul", "mulh", "mulhu", "mulhsu",
+    "div", "divu", "rem", "remu", "andn", "orn", "xnor",
+    "zext.b", "zext.h", "sext.b", "sext.h", "c.mv", "c.addi4spn",
+}
+# The compressed forms that also read the register they write.
+RV_ALU_C = {
+    "c.add", "c.addi", "c.addi16sp", "c.and", "c.andi", "c.or", "c.xor", "c.sub",
+    "c.slli", "c.srli", "c.srai",
+}
+RV_CALL = {"jal", "jalr", "c.jal", "c.jalr", "call"}
+RV_JUMP = {"j", "c.j"}
+RV_RET = {"ret", "jr", "c.jr"}
+RV_NOP = {"nop", "c.nop", "unimp", "c.unimp"}
 
 
-def rv_stack_slot(ops):
-    """The `sp`-relative slot `imm(sp)` names, as a key no register name
+class Unproven(Exception):
+    """Why `secret_branches` could not decide a function: an instruction it
+    does not model, a jump out of it, or a taint that did not settle."""
+
+
+def rv_operands(operands):
+    return [op.strip() for op in operands.split(",")] if operands.strip() else []
+
+
+def rv_stack_bytes(width, ops):
+    """The `sp` bytes the access `imm(sp)` covers, as keys no register name
     matches, or None for any other address."""
     m = re.fullmatch(r"(-?(?:0x)?[0-9a-f]+)\(sp\)", ops[1]) if len(ops) >= 2 else None
-    return "sp+{}".format(int(m[1], 0)) if m else None
+    if not m:
+        return None
+    offset = int(m[1], 0)
+    return {"sp+{}".format(offset + n) for n in range(width)}
 
 
-def secret_branches(insns):
-    """Conditional branches whose condition is a masked or compared bit.
+def secret_branches(insns, entry_secret=False):
+    """The text of each conditional branch whose condition may depend on a
+    secret.
 
-    Returns None when an unconditional jump leaves the instructions, so the
-    scan does not treat that jump as falling through.
+    Every load is secret unless it reads a stack slot, which holds what was
+    last stored there byte by byte. Every instruction that computes a value
+    carries the secret of each register it reads into the register it
+    writes; a constant is public. A store through any base but `sp` changes
+    no slot unless the frame's address may reach it: when the base was
+    computed from `sp`, or the frame's address has been stored or handed to
+    a call, a secret stored there makes every slot secret. A call returns a
+    secret in every register the callee may write, and makes every slot
+    secret when it may reach the frame's address. With `entry_secret` the
+    arguments, in a0 to a7 and on the stack, are secret; otherwise they are
+    public, as `blocks`' pointers, count, and flag are.
+
+    Raises Unproven on an instruction it does not model, a jump that leaves
+    the instructions, or a taint that does not settle.
     """
     if not insns:
         return []
     index = {off: i for i, (off, _, _) in enumerate(insns)}
+
+    def target(operands):
+        for part in reversed(operands.replace(",", " ").split()):
+            if part.startswith("0x") or re.fullmatch(r"[0-9a-f]+", part):
+                try:
+                    return index.get(int(part, 16))
+                except ValueError:
+                    return None
+        return None
+
+    def text(mnemonic, operands):
+        return "{} {}".format(mnemonic, operands).rstrip()
+
+    slots = set()
     succs = [[] for _ in insns]
     for i, (_off, mnemonic, operands) in enumerate(insns):
-        if RV_BRANCH.fullmatch(mnemonic) or mnemonic in {"j", "jal"}:
-            tok = ""
-            for part in reversed(operands.replace(",", " ").split()):
-                if part.startswith("0x") or re.fullmatch(r"[0-9a-f]+", part):
-                    tok = part
-                    break
-            try:
-                target = index.get(int(tok, 16)) if tok else None
-            except ValueError:
-                target = None
-            if mnemonic == "j":
-                if target is None:
-                    return None
-                succs[i].append(target)
-            else:
-                if i + 1 < len(insns):
-                    succs[i].append(i + 1)
-                if target is not None:
-                    succs[i].append(target)
-        elif mnemonic in {"ret", "jr"}:
-            pass
-        elif i + 1 < len(insns):
-            succs[i].append(i + 1)
+        ops = rv_operands(operands)
+        width = RV_LOAD.get(mnemonic) or RV_STORE.get(mnemonic)
+        if width:
+            slots |= rv_stack_bytes(width, ops) or set()
+        fall = [i + 1] if i + 1 < len(insns) else []
+        if RV_BRANCH.fullmatch(mnemonic) or mnemonic in RV_JUMP:
+            to = target(operands)
+            if to is None:
+                raise Unproven("jumps out of the function at `{}`".format(text(mnemonic, operands)))
+            succs[i] = [to] if mnemonic in RV_JUMP else fall + [to]
+        elif mnemonic in RV_RET or (mnemonic == "jalr" and ops[:1] == ["zero"]):
+            # A return leaves the proof. An indirect jump goes where it
+            # cannot follow.
+            if mnemonic != "ret" and ops not in (["ra"], ["zero", "0(ra)"]):
+                raise Unproven("jumps indirectly at `{}`".format(text(mnemonic, operands)))
+        elif mnemonic not in {"unimp", "c.unimp"}:
+            succs[i] = fall
     preds = [[] for _ in insns]
     for i, ss in enumerate(succs):
         for dest in ss:
             preds[dest].append(i)
 
-    def transfer(bits, text):
-        bits = set(bits)
-        piece = text.split(None, 1)
-        mnem = piece[0]
-        ops = [op.strip() for op in (piece[1].split(",") if len(piece) > 1 else [])]
-        if mnem in {"jal", "jalr", "c.jal", "c.jalr"}:
-            bits.difference_update(RV_CLOBBER)
-            return bits
-        if not ops or not RV_REG.fullmatch(ops[0]):
-            return bits
-        rd = ops[0]
-        if mnem in RV_STORE:
-            # A secret bit spilled to the stack stays secret in its slot, and
-            # a public value stored over it clears it. A store through any
-            # other base may alias a slot, so it clears nothing.
-            slot = rv_stack_slot(ops)
-            if slot is not None:
-                if rd in bits:
-                    bits.add(slot)
-                else:
-                    bits.discard(slot)
-            return bits
-        if RV_BRANCH.fullmatch(mnem) or mnem in {"j", "jr", "ret"}:
-            return bits
-        bits.discard(rd)
-        if mnem in RV_LOAD and rv_stack_slot(ops) in bits:
-            bits.add(rd)
-        elif mnem in {"mv", "c.mv"} and len(ops) >= 2 and ops[1] in bits:
-            bits.add(rd)
-        elif mnem == "addi" and len(ops) >= 3 and ops[2] in {"0", "0x0"} and ops[1] in bits:
-            bits.add(rd)
-        elif mnem in BIT_OP:
-            bits.add(rd)
-        return bits
+    def unmodeled(mnemonic, operands):
+        return Unproven("holds `{}`, which the branch proof does not model".format(text(mnemonic, operands)))
+
+    def transfer(state, mnemonic, operands):
+        """The state after one instruction: each register or slot that may
+        hold a secret, as "&reg" each register that may hold the frame's
+        address, and "&escaped" once that address may be in memory."""
+        state = set(state)
+        ops = rv_operands(operands)
+
+        def frame(reg):
+            return reg == "sp" or "&" + reg in state
+
+        if RV_BRANCH.fullmatch(mnemonic) or mnemonic in RV_JUMP | RV_RET | RV_NOP:
+            return state
+        if mnemonic in RV_CALL:
+            if "&escaped" in state or any(frame("a{}".format(n)) for n in range(8)):
+                state |= slots | {"&escaped"}
+            state |= RV_CLOBBER
+            state -= {"&" + reg for reg in RV_CLOBBER}
+            return state
+        if mnemonic in RV_STORE:
+            if len(ops) != 2:
+                raise unmodeled(mnemonic, operands)
+            secret = ops[0] in state
+            if frame(ops[0]):
+                state.add("&escaped")
+            written = rv_stack_bytes(RV_STORE[mnemonic], ops)
+            if written is not None:
+                state = state | written if secret else state - written
+            else:
+                base = re.fullmatch(r"-?(?:0x)?[0-9a-f]*\((\w+)\)", ops[1])
+                if secret and (base is None or "&escaped" in state or frame(base[1])):
+                    state |= slots
+            return state
+        rd = ops[0] if ops else ""
+        if not (RV_REG.fullmatch(rd) or rd in {"sp", "zero"}):
+            raise unmodeled(mnemonic, operands)
+        points = False
+        if mnemonic in RV_LOAD:
+            read = rv_stack_bytes(RV_LOAD[mnemonic], ops)
+            secret = read is None or not state.isdisjoint(read)
+        elif mnemonic in RV_CONST:
+            secret = False
+        elif mnemonic in RV_ALU or mnemonic in RV_ALU_C:
+            sources = [op for op in ops[1:] if RV_REG.fullmatch(op) or op == "sp"]
+            if mnemonic in RV_ALU_C:
+                sources.append(rd)
+            secret = not state.isdisjoint(sources)
+            points = any(frame(src) for src in sources)
+        else:
+            raise unmodeled(mnemonic, operands)
+        if rd == "sp":
+            # Slots are keyed by their offset from `sp`, which the frame's
+            # `addi` moves. LLVM moves it only to open the frame, before the
+            # first slot is written, and to close it, after the last is read,
+            # so no slot is live across a move. Any other write to `sp` fails
+            # the proof.
+            if mnemonic == "c.addi16sp" or (mnemonic == "addi" and ops[1:2] == ["sp"]):
+                return state
+            raise unmodeled(mnemonic, operands)
+        if rd == "zero":
+            return state
+        state -= {rd, "&" + rd}
+        if secret:
+            state.add(rd)
+        if points:
+            state.add("&" + rd)
+        return state
+
+    entry = {"a{}".format(n) for n in range(8)} | slots if entry_secret else set()
+
+    def incoming(i):
+        merged = set(entry) if i == 0 else set()
+        for pred in preds[i]:
+            merged |= out[pred]
+        return merged
 
     out = [set() for _ in insns]
-    for _ in range(64):
-        changed = False
-        for i, (_off, mnemonic, operands) in enumerate(insns):
-            incoming = set()
-            for pred in preds[i]:
-                incoming |= out[pred]
-            new = transfer(incoming, "{} {}".format(mnemonic, operands).rstrip())
-            if new != out[i]:
-                out[i] = new
-                changed = True
-        if not changed:
+    work = collections.deque(range(len(insns)))
+    queued = set(work)
+    budget = 64 * len(insns)
+    for _ in range(budget):
+        if not work:
             break
-    else:
-        return None
-    found = []
-    for i, (_off, mnemonic, operands) in enumerate(insns):
-        if not RV_BRANCH.fullmatch(mnemonic):
-            continue
-        incoming = set()
-        for pred in preds[i]:
-            incoming |= out[pred]
-        if any(reg in incoming for reg in branch_condition(mnemonic, operands)):
-            found.append("{} {}".format(mnemonic, operands).rstrip())
-    return found
-
-
-def fixture_insns(text):
-    insns = []
-    auto = 0
-    for line in text.strip().splitlines():
-        line = line.strip()
-        if not line or line.startswith("#"):
-            continue
-        if re.match(r"^[0-9a-fx]+:", line):
-            off, rest = line.split(":", 1)
-            off = int(off, 16)
-            rest = rest.strip()
-        else:
-            off, rest = auto, line
-            auto += 4
-        piece = rest.split(None, 1)
-        insns.append((off, piece[0], piece[1] if len(piece) > 1 else ""))
-    return insns
-
-
-def self_test_mul16():
-    """The bit-31 proof rejects a raw half and a multiply by five, and the
-    branch proof rejects `beqz` on an `andi` of a secret bit."""
-    def proofs(text):
-        got = prove_multiplies(fixture_insns(text))
-        assert got is not None, text
-        return got
-
-    assert proofs("orr r0, r1, #-2147483648\norr r2, r3, #-2147483648\nmul r4, r0, r2") == [
-        ("mul r4, r0, r2", True)
+        i = work.popleft()
+        queued.discard(i)
+        _off, mnemonic, operands = insns[i]
+        new = transfer(incoming(i), mnemonic, operands)
+        if new != out[i]:
+            out[i] = new
+            for dest in succs[i]:
+                if dest not in queued:
+                    work.append(dest)
+                    queued.add(dest)
+    if work:
+        raise Unproven("did not settle in {} steps".format(budget))
+    return [
+        text(mnemonic, operands)
+        for i, (_off, mnemonic, operands) in enumerate(insns)
+        if RV_BRANCH.fullmatch(mnemonic)
+        and not incoming(i).isdisjoint(branch_condition(mnemonic, operands))
     ]
-    assert proofs(
-        "orr r0, r1, #0x80000000\nmov r4, r0\norr r2, r3, #-2147483648\nmul r5, r4, r2"
-    )[0][1]
-    assert proofs(
-        "orr r0, r1, #-2147483648\nstr r0, [sp, #4]\norr r2, r3, #-2147483648\n"
-        "ldr r4, [sp, #4]\nmul r5, r4, r2"
-    )[0][1]
-    assert proofs(
-        "orr r0, r1, #-2147483648\norr r2, r3, #-2147483648\nmla r4, r0, r2, r5"
-    )[0][1]
-    loop = proofs(
-        "0x0: orr r0, r1, #-2147483648\n0x4: str r0, [sp, #4]\n0x8: b 0x10\n"
-        "0x10: ldr r2, [sp, #4]\n0x14: orr r3, r4, #-2147483648\n"
-        "0x18: mul r5, r2, r3\n0x1c: b 0x10"
-    )
-    assert loop == [("mul r5, r2, r3", True)], loop
-    assert proofs(
-        "mov r2, #255\norr r2, r2, #65280\nand r3, r0, r2\nand r1, r1, r2\nmul r0, r1, r3"
-    ) == [("mul r0, r1, r3", False)]
-    assert proofs("mov r2, #5\nmul r1, r0, r2") == [("mul r1, r0, r2", False)]
-    assert proofs("orr r0, r0, #-2147483648\nmul r2, r0, r1") == [("mul r2, r0, r1", False)]
-    assert proofs("mov r3, #5\nmla r0, r1, r3, r2") == [("mla r0, r1, r3, r2", False)]
-    # Every register an instruction writes loses its proof, not only the
-    # first operand: `ldrd`, a long multiply, `pop`, and `ldmia sp!`.
-    top2 = "orr r4, r1, #-2147483648\norr r5, r1, #-2147483648\n"
-    assert not proofs(top2 + "ldrd r4, r5, [r0]\nmul r0, r5, r5")[0][1]
-    assert not proofs(top2 + "umull r4, r5, r2, r3\nmul r0, r5, r5")[0][1]
-    assert not proofs(top2 + "pop {r4, r5}\nmul r0, r5, r5")[0][1]
-    assert not proofs(top2 + "ldmia sp!, {r4, r5}\nmul r0, r5, r5")[0][1]
-    assert not proofs(top2 + "ldm r0, {r2, r5}\nmul r0, r5, r5")[0][1]
-    assert not proofs(top2 + "ldr r2, [r5], #4\nmul r0, r5, r5")[0][1]
-    # A slot loses its proof when a raw value is stored over it, by `strd`
-    # or through a register that points into the frame.
-    spill = "orr r2, r1, #-2147483648\nstr r2, [sp, #8]\nand r3, r1, #255\n"
-    reload = "ldr r4, [sp, #8]\norr r6, r1, #-2147483648\nmul r0, r4, r6"
-    assert not proofs(spill + "strd r3, r2, [sp, #8]\n" + reload)[0][1]
-    assert proofs("orr r2, r1, #-2147483648\nstrd r2, r2, [sp, #8]\nldrd r4, r5, [sp, #8]\nmul r0, r4, r5")[0][1]
-    assert not proofs(spill + "add r7, sp, #8\nstr r3, [r7]\n" + reload)[0][1]
-    assert not proofs("mov fp, sp\n" + spill + "str r3, [fp, #8]\n" + reload)[0][1]
-    assert not proofs("add r7, sp, #4\n" + spill + "str r3, [r7, #4]\n" + reload)[0][1]
-    assert proofs("add r7, sp, #4\n" + spill + "str r3, [r7, #8]\n" + reload)[0][1]
-    assert not proofs("mov r7, sp\nadd r7, r7, r0\n" + spill + "str r3, [r7]\n" + reload)[0][1]
-    # A callee handed a frame address, or a pointer loaded once one
-    # escaped, may store over a slot. A store through an argument may not.
-    assert not proofs(spill + "add r0, sp, #8\nbl 0x100\n" + reload)[0][1]
-    assert not proofs("add r1, sp, #8\nstr r1, [r0]\n" + spill + "ldr r5, [r0]\nstr r3, [r5]\n" + reload)[0][1]
-    assert proofs(spill + "str r3, [r0]\n" + reload)[0][1]
-
-    def branches(text):
-        got = secret_branches(fixture_insns(text))
-        assert got is not None, text
-        return got
-
-    assert branches("andi a2, a1, 1\nbeqz a2, 0x8") == ["beqz a2, 0x8"]
-    assert branches("andi a2, a1, 1\nmv a3, a2\nbnez a3, 0x10") == ["bnez a3, 0x10"]
-    assert branches("bnez a2, 0x8") == []
-    assert branches("lw s2, 0x38(a1)\nli a0, 0x11\nbgeu s2, a0, 0x20") == []
-    assert branches("slli a2, a1, 31\nbeqz a2, 0x8") == ["beqz a2, 0x8"]
-    assert branches("c.andi a2, 1\nc.beqz a2, 0x8") == ["c.beqz a2, 0x8"]
-    assert branches("andi a0, a1, 1\njalr ra\nbnez a0, 0x10") == []
-    assert branches("slli a2, a1, 1\nadd a2, a2, a0\nbnez a2, 0x8") == []
-    # A secret bit spilled to the stack and reloaded is still secret, and a
-    # public value stored over its slot is not.
-    assert branches("srli s0, t2, 31\nsw s0, 40(sp)\nlw s0, 40(sp)\nbnez s0, 0x8") == ["bnez s0, 0x8"]
-    assert branches("andi a2, a1, 1\nsw a2, 8(sp)\nli a3, 0\nsw a3, 8(sp)\nlw a2, 8(sp)\nbnez a2, 0x8") == []
-    assert branches("andi a2, a1, 1\nsw a2, 8(sp)\nsw a3, 0(a0)\nlw a2, 8(sp)\nbnez a2, 0x8") == ["bnez a2, 0x8"]
-    assert branches("andi a2, a1, 1\nsw a2, 8(sp)\nlw a2, 12(sp)\nbnez a2, 0x8") == []
 
 
 def section_spans(objects, node):
-    """Each function in section `node`, as (demangled name, instructions)."""
+    """Each function in section `node`, as (where, demangled name,
+    instructions), where `where` is the section and the function's start."""
     labels = objects.labels.get(node, [])
     insns = objects.insns.get(node, [])
     spans = []
@@ -1476,12 +1485,13 @@ def section_spans(objects, node):
             insn for insn in insns
             if insn[0] >= off and (end is None or insn[0] < end)
         ]
-        spans.append((objects.name(label), body))
+        spans.append(((node, off), objects.name(label), body))
     return spans
 
 
 def poly_bodies(objects, function):
-    """`function` and the Poly1305 or mul16 callees it reaches, not memcpy."""
+    """`function` and the Poly1305 or mul16 callees it reaches, not memcpy,
+    as `section_spans` gives them."""
     starts = [
         node for node, labels in objects.labels.items()
         if any(objects.name(label) == function for _, label in labels)
@@ -1509,18 +1519,19 @@ def find_bodies(objects, function):
     bodies = []
     for node, labels in objects.labels.items():
         if any(objects.name(label) == function for _, label in labels):
-            bodies.extend(body for name, body in section_spans(objects, node) if name == function)
+            bodies.extend(body for _, name, body in section_spans(objects, node) if name == function)
     return bodies
 
 
 def check_secret_branches(objects):
-    """The RISC-V secret-branch proof over `blocks` and `finish`, and its
-    planted branch: its report's lines, and whether it failed."""
+    """The RV32I secret-branch proof over BRANCH_ROOTS and the Poly1305 and
+    mul16 functions they call, and its planted branch: its report's lines,
+    and whether it failed."""
     lines = []
     failed = False
-    for function, planted in MUL16.items():
-        if planted:
-            continue
+    # By section and start, not name, so each copy of a function is checked.
+    seen = set()
+    for function in BRANCH_ROOTS:
         bodies = poly_bodies(objects, function)
         if not bodies:
             lines.append("FAIL {}: no instructions for the branch check".format(function))
@@ -1528,23 +1539,31 @@ def check_secret_branches(objects):
             continue
         bad = []
         broke = False
-        for name, body in bodies:
-            found = secret_branches(body)
-            if found is None:
-                lines.append("FAIL {}: a jump in {} left the branch proof".format(function, name))
+        for where, name, body in bodies:
+            if where in seen:
+                continue
+            seen.add(where)
+            try:
+                # Only `blocks`' arguments are known to be public.
+                found = secret_branches(body, entry_secret=name != BLOCKS)
+            except Unproven as e:
+                lines.append("FAIL {}: {} {}".format(function, name, e))
                 failed = True
                 broke = True
-            else:
-                bad.extend("{}: {}".format(name, text) for text in found)
+                continue
+            bad.extend("{}: {}".format(name, text) for text in found)
         if bad:
-            lines.append("FAIL {}: conditional branch on a secret bit".format(function))
+            lines.append("FAIL {}: conditional branch on a secret".format(function))
             for item in bad[:12]:
                 lines.append("       " + item)
             failed = True
         elif not broke:
-            lines.append("ok   {}: no conditional branch on a secret bit".format(function))
+            lines.append("ok   {}: no conditional branch on a secret".format(function))
     bodies = find_bodies(objects, SECRET_BRANCH)
-    found = secret_branches(bodies[0]) if len(bodies) == 1 else None
+    try:
+        found = secret_branches(bodies[0]) if len(bodies) == 1 else None
+    except Unproven:
+        found = None
     if not found:
         lines.append("FAIL {}: planted secret branch was not rejected".format(SECRET_BRANCH))
         failed = True
@@ -1569,7 +1588,7 @@ def check_early_operands(objects, target):
             bad = []
             seen = 0
             broke = False
-            for name, body in bodies:
+            for _, name, body in bodies:
                 proofs = prove_multiplies(body)
                 if proofs is None:
                     lines.append("FAIL {}: a branch in {} left the bit-31 proof".format(function, name))
@@ -1578,7 +1597,7 @@ def check_early_operands(objects, target):
                     continue
                 seen += len(proofs)
                 bad.extend("{}: {}".format(name, text) for text, ok in proofs if not ok)
-            own = [body for name, body in bodies if name == function]
+            own = [body for _, name, body in bodies if name == function]
             own_muls = 0
             for body in own:
                 proofs = prove_multiplies(body)
@@ -1657,11 +1676,11 @@ def check(tool, target, rind, others, public):
     arch = target.split("-")[0]
     arch = ARCH.get(arch, arch)
     objects = Objects(tool, arch, rind + others)
-    if target.endswith("+mul16"):
+    if target.endswith(("+mul16", "+soft")):
         return check_mul16(objects, target)
     if target.endswith("+branch"):
         lines, failed = check_secret_branches(objects)
-        return ["{}: checked {} functions for secret branches".format(target, len(MUL16) - 1)] + lines, failed
+        return ["{}: checked {} functions for secret branches".format(target, len(BRANCH_ROOTS))] + lines, failed
     roots = {m for m, _ in objects.insns if m.startswith(os.path.basename(rind[0]) + "(")}
     starts = [
         node for node in objects.insns
@@ -1741,16 +1760,11 @@ def main():
         assert MCDT.fullmatch(mnemonic), mnemonic
     for mnemonic in MCDT_SAMPLES[1].split():
         assert not MCDT.fullmatch(mnemonic), mnemonic
-    refused, allowed = LONG_MULTIPLY_SAMPLES
-    for mnemonic in refused.split():
-        assert LONG_MULTIPLY.fullmatch(mnemonic), mnemonic
-    for mnemonic in allowed.split():
-        assert not LONG_MULTIPLY.fullmatch(mnemonic), mnemonic
-    refused, allowed = RISCV_MUL_SAMPLES
-    for mnemonic in refused.split():
-        assert RISCV_MUL.fullmatch(mnemonic), mnemonic
-    for mnemonic in allowed.split():
-        assert not RISCV_MUL.fullmatch(mnemonic), mnemonic
+    for pattern, (refused, allowed) in ((LONG_MULTIPLY, LONG_MULTIPLY_SAMPLES), (RISCV_MUL, RISCV_MUL_SAMPLES)):
+        for mnemonic in refused.split():
+            assert pattern.fullmatch(mnemonic), mnemonic
+        for mnemonic in allowed.split():
+            assert not pattern.fullmatch(mnemonic), mnemonic
 
     tool = objdump()
     libs = build(targets)

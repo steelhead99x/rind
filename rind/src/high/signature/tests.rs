@@ -1010,20 +1010,24 @@ fn ecdsa_spki_decompresses() {
         let signature = pair.sign(b"message").unwrap();
         parsed.verify(b"message", signature.as_ref()).unwrap();
 
-        // `new` takes it uncompressed only, so a hybrid point is refused
-        // there, though `from_spki` takes one inside a `SubjectPublicKeyInfo`
-        // with its prefix's parity: the other is refused.
-        assert_eq!(
-            rejected(PublicKey::new(verification, &compressed)),
-            KeyFormatError::Compressed.into()
-        );
+        // `new` takes the same forms bare, each read as the uncompressed
+        // point, and a hybrid point only with its prefix's parity.
         let hybrid = [&[6 | (y[y.len() - 1] & 1)][..], &point[1..]].concat();
         let other_y = [&[7 ^ (y[y.len() - 1] & 1)][..], &point[1..]].concat();
-        assert!(PublicKey::new(verification, &hybrid).is_err());
-        let parsed = PublicKey::from_spki(verification, &spki(&hybrid)).unwrap();
-        assert_eq!(parsed.as_ref(), point);
-        assert_eq!(parsed.to_spki().as_ref(), spki(point));
-        parsed.verify(b"message", signature.as_ref()).unwrap();
+        for encoded in [&compressed, &hybrid] {
+            for parsed in [
+                PublicKey::new(verification, encoded).unwrap(),
+                PublicKey::from_spki(verification, &spki(encoded)).unwrap(),
+            ] {
+                assert_eq!(parsed.as_ref(), point);
+                assert_eq!(parsed.to_spki().as_ref(), spki(point));
+                parsed.verify(b"message", signature.as_ref()).unwrap();
+            }
+        }
+        assert_eq!(
+            rejected(PublicKey::new(verification, &other_y)),
+            KeyFormatError::PointEncoding.into()
+        );
         assert_eq!(
             rejected(PublicKey::from_spki(verification, &spki(&other_y))),
             KeyFormatError::PointEncoding.into()

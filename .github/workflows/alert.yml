@@ -19,7 +19,7 @@ on:
       - bench
       - build
       - dart-libraries
-      - ESP32-S3 SHA-256 layout
+      - ESP32-S3 SHA-256 layout and Poly1305
       - ESP32-S3 SHA-512 layout
       - Dart release
       - Check

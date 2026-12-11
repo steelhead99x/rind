@@ -8,7 +8,7 @@ Every benchmark row records the load it ran under, and the project knows, by mea
 
 Decided 2026-11-29 (maintainer, /quest-run): whether the report carries `shared`-load rows and an energy column is decided with the data, so it stays a `Maintainer:` item under Waiting until step 6 has measurements.
 
-Its first output is a measurement and a recommendation, not a code change; a maintainer decision appears under Waiting once the data supports one. It does not touch the gate's queue: the hosted-CI cuts of [CI stops making PRs wait](/quest/m0/ci-speed/README.md) landed with [kixel-ai/rind#893](https://github.com/kixel-ai/rind/pull/893), which merged on 2026-11-19, together with [kixel-ai/rind#906](https://github.com/kixel-ai/rind/pull/906) and [kixel-ai/rind#909](https://github.com/kixel-ai/rind/pull/909), so nothing here waits on them. They cut hosted job-hours; this quest is about the benchmark hosts' own load.
+Its first output is a measurement and a recommendation, not a code change; a maintainer decision appears under Waiting once the data supports one. It does not touch the gate's queue: the hosted-CI cuts of [CI stops making PRs wait](/quest/m1/ci-speed.md) landed with [kixel-ai/rind#893](https://github.com/kixel-ai/rind/pull/893), which merged on 2026-11-19, together with [kixel-ai/rind#906](https://github.com/kixel-ai/rind/pull/906) and [kixel-ai/rind#909](https://github.com/kixel-ai/rind/pull/909), so nothing here waits on them. They cut hosted job-hours; this quest is about the benchmark hosts' own load.
 
 Why it came up (measured on 2026-11-19, on a 24-core laptop that also ran the agents doing the benchmarking):
 
@@ -57,4 +57,4 @@ Decision rule, by which the work is taken or refused: take the whole of it if st
 ## Related
 
 - [Speed regressions fail the weekly bench by its second run after they land](/quest/m2/bench/README.md) - the bench epic whose rows this labels
-- [CI stops making PRs wait](/quest/m0/ci-speed/README.md) - cuts hosted job-hours; this quest is about the benchmark hosts' load
+- [CI stops making PRs wait](/quest/m1/ci-speed.md) - cuts hosted job-hours; this quest is about the benchmark hosts' load

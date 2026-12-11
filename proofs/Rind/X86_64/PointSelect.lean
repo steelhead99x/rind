@@ -361,4 +361,17 @@ theorem bignum_aff_point_select_p384_rows16 (hc : RunsSelect) :
   simp only [tableRow, h'] at this
   exact this
 
+/-- `bignum_aff_point_select_p521` on a 16-row table, in the form P-521's
+key generation takes it. -/
+theorem bignum_aff_point_select_p521_rows16 (hc : RunsSelect) :
+    ∀ (z : Std.Array U64 18#usize) (table : Slice U64) (index : U8), table.length = 288 →
+      low.x86_64.bignum_point_select.bignum_aff_point_select_p521 z table index ⦃ r =>
+        r.val = if 1 ≤ index.val ∧ index.val ≤ 16 then (table.val.drop (18 * (index.val - 1))).take 18
+          else List.replicate 18 0#u64 ⦄ := by
+  intro z table index h
+  have h' : table.val.length = 288 := h
+  have := bignum_aff_point_select_p521_spec hc z table index (by rw [h]; decide)
+  simp only [tableRow, h'] at this
+  exact this
+
 end rind.x86_64

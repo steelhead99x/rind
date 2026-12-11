@@ -58,12 +58,15 @@ LEAN_MODEL = re.compile(
     r"(Model|External|Dispatch|Compare|DigestAlgorithm|Simd|Avx512Vectors|Lanes512)\.lean$"
     # The NEON models by exact name, so a proof such as `ChaCha20Neon.lean` stays out.
     r"|/(Neon|NeonVectors)\.lean$"
+    # The `ReuseCache` hand model, by exact name.
+    r"|^proofs/Rind/ReuseCache\.lean$"
     r"|^proofs/Rind/(SymCrypt/|Portable/Keccak\.lean|Xmd/Rfc\.lean$)"
     # The specs `proofs/Rind` states its theorems against, at its top level.
     r"|^proofs/Rind/(Core|Spec|Bytes|HashSpec|GhashSpec|Gf128|Vale|ValeBytes|Lanes|Keccak|Sha2|AesInverse|Aes|AesModes"
-    r"|AesModesBytes|AesKw|Rsa|Ed25519|MlKem|MlKemPacking|S2nChaCha20Poly1305|S2nMlKem|S2nSha256|S2nSha512)\.lean$"
+    r"|AesModesBytes|AesKw|Rsa|Ed25519|MlKem|MlKemPacking|S2nChaCha20Poly1305|S2nMlKem|S2nSha256|S2nSha512"
+    r"|HolSha1)\.lean$"
     r"|/(SignatureBuffer|GcmKey|HkdfExpand|AesGcmModel)\.lean$"
-    r"|/Argon2/(Memory|Spec)\.lean$"
+    r"|/Argon2/(Spec|TraversalSpec)\.lean$"
 )
 LEAN_AXIOMS = "Lean TCB: files that state axioms"
 LEAN_MODELS = "Lean TCB: hand models, ISA models, and transliterated specs"
@@ -170,7 +173,7 @@ def classify(f):
         # The `cryptography` drop-ins are published packages of their own.
         shipped = p[1] in ("src", "lib", "python", "include", "module") or (
             p[1] == "cryptography" and p[2] in ("lib", "pyrind_cryptography")
-        ) or f in ("rind-dart/hook/build.dart", "rind-fips/build.rs")
+        ) or f in ("rind-dart/hook/build.dart", "rind-fips/build.rs", "rind-fips/build/hmac.rs")
         if f.endswith((".rs", ".dart", ".py", ".c", ".h")) and shipped:
             return "2", f"`{p[0]}`: " + {
                 "rind-python": "Python bindings and the `cryptography` drop-in",
@@ -207,6 +210,7 @@ def scan():
         ("1", "rind/build.rs"),
         ("2", "rind-dart/hook/build.dart"),
         ("2", "rind-fips/build.rs"),
+        ("2", "rind-fips/build/hmac.rs"),
     )
     missing = [f"{f} (Phase {ph})" for ph, f in required if (ph, f) not in inventory]
     if missing:

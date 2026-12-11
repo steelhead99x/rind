@@ -12,16 +12,18 @@
 //! and the key's length as an argument, in place of the output's pointer,
 //! which is the input's.
 //!
-//! Only the key setups, `gcm_init_vpclmulqdq_avx2` and `_avx512`, are formally
-//! verified (`proofs/Rind/X86_64/GcmInitAvx2.lean`, `GcmInitAvx512.lean`).
-//! `proofs/Rind/X86_64/AesGcmAvx2Asm.lean` and `AesGcmAvx512Asm.lean` prove
-//! that the update copies take the same branches and addresses, and the
-//! AVX-512 ones the same masks, in fault-free runs given the same key length,
-//! data length, and pointers, whatever the key's bytes, counter, accumulator,
-//! and data, but not yet that they compute GCM. The kernels' correctness rests
-//! on their use and testing in BoringSSL and Linux, the copies' on keeping
-//! BoringSSL's instructions, and on rind's tests of them against the portable
-//! GHASH, Wycheproof, and aws-lc-rs. All of them encrypt and decrypt in place.
+//! As rind's Linux build emits them, the key setups,
+//! `gcm_init_vpclmulqdq_avx2` and `_avx512`, are formally verified
+//! (`proofs/Rind/X86_64/GcmInitAvx2.lean`, `GcmInitAvx512.lean`), and so are
+//! the update copies: `proofs/Rind/X86_64/AesGcmAvx2Update.lean`
+//! and `AesGcmAvx512Update.lean` prove that they cipher the buffer in place
+//! from the counter block and hash it into the accumulator, and
+//! `AesGcmAvx2Asm.lean` and `AesGcmAvx512Asm.lean` that they take the same
+//! branches and addresses, and the AVX-512 ones the same masks, in fault-free
+//! runs given the same key length, data length, and pointers, whatever the
+//! key's bytes, counter, accumulator, and data. `VaesUpdate.lean` restates the
+//! update theorems about `cipher`'s calls, trusting that it passes the
+//! pointers and length they name. All of them encrypt and decrypt in place.
 
 use core::arch::x86_64::*;
 
@@ -84,13 +86,28 @@ impl VaesKernel {
     /// 256-bit kernel, after which its table holds their Karatsuba terms,
     /// and H^16 for the 512-bit one.
     pub(crate) fn powers(&self) -> &[__m128i] {
+        let halves = self.halves();
+        match self.width {
+            Width::Avx2(_) => &halves[0],
+            Width::Avx512(_) => halves.as_flattened(),
+        }
+    }
+
+    /// H^8 down to H^1, which the PCLMULQDQ path multiplies by: the 256-bit
+    /// kernel's first eight blocks, and the 512-bit kernel's last eight.
+    pub(crate) fn low_powers(&self) -> &[__m128i; 8] {
+        let [first, last] = self.halves();
+        match self.width {
+            Width::Avx2(_) => first,
+            Width::Avx512(_) => last,
+        }
+    }
+
+    /// The table's 16 blocks, eight to a half.
+    fn halves(&self) -> &[[__m128i; 8]; 2] {
         // SAFETY: an `Htable` is 16 blocks of 16 bytes, aligned for
         // `__m128i`, and every bit pattern is a valid `__m128i`.
-        let blocks: &[__m128i; 16] = unsafe { &*(&raw const self.htable).cast() };
-        match self.width {
-            Width::Avx2(_) => &blocks[..8],
-            Width::Avx512(_) => blocks,
-        }
+        unsafe { &*(&raw const self.htable).cast() }
     }
 
     /// Encrypts (if `ENC`) or decrypts `inout` in place, from the counter

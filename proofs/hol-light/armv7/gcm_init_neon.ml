@@ -1,5 +1,6 @@
 (*
- * SPDX-License-Identifier: Apache-2.0 OR ISC OR MIT-0
+ * Copyright 2010-2018 The OpenSSL Project Authors. All Rights Reserved.
+ * SPDX-License-Identifier: Apache-2.0
  *)
 
 (* ========================================================================= *)
@@ -10,7 +11,7 @@
    armv7 runs for GHASH without the crypto extension. Its theorems hold for
    a caller in A32 or T32, so they cover every armv7 target. *)
 
-needs "aarch32/proofs/base.ml";;
+needs "armv7/lib.ml";;
 needs "common/polyval_ghash.ml";;
 
 (* admin/prove writes the routine's bytes, as rind's release build for
@@ -92,3 +93,31 @@ let GCM_INIT_NEON_SUBROUTINE_CORRECT = prove
   REWRITE_TAC[fst GCM_INIT_NEON_EXEC] THEN
   AARCH32_ADD_RETURN_NOSTACK_TAC GCM_INIT_NEON_EXEC
     (REWRITE_RULE[fst GCM_INIT_NEON_EXEC] GCM_INIT_NEON_CORRECT));;
+
+(* The trace, the two loads of H, the store, and the return, is a function
+   of the addresses, pc, and the return address, and every access lands
+   inside H or the table. *)
+let GCM_INIT_NEON_SAFE = prove
+ (`exists f_events.
+     forall e htable hp pc returnaddress.
+       aarch32_nowrap hp 16 /\ aligned 16 htable /\ aarch32_nowrap htable 16 /\
+       nonoverlapping (word pc,0x38) (htable,16) /\
+       aarch32_bx_target returnaddress
+       ==> ensures aarch32
+            (\s. aligned_bytes_loaded s (word pc) gcm_init_neon_mc /\
+                 read PC s = word pc /\
+                 read LR s = returnaddress /\
+                 C_ARGUMENTS [htable; hp] s /\
+                 read events s = e)
+            (\s. read PC s = returnaddress /\
+                 exists e2.
+                   read events s = APPEND e2 e /\
+                   e2 = f_events htable hp pc returnaddress /\
+                   memaccess_inbounds e2 [hp,16] [htable,16])
+            (\s s'. T)`,
+  REWRITE_TAC[C_ARGUMENTS; fst GCM_INIT_NEON_EXEC; NONOVERLAPPING_CLAUSES] THEN
+  META_EXISTS_TAC THEN REPEAT STRIP_TAC THEN
+  ENSURES_INIT_TAC "s0" THEN
+  AARCH32_TRACE_STEPS_TAC GCM_INIT_NEON_EXEC (1--14) THEN
+  ENSURES_FINAL_STATE_TAC THEN ASM_REWRITE_TAC[] THEN
+  DISCHARGE_SAFETY_PROPERTY_TAC);;

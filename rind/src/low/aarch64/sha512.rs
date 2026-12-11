@@ -8,9 +8,9 @@
 //! VG proves its routine in Lean, over its own model of the instructions,
 //! which `admin/prove vg` cosimulates, against its contract
 //! `compressAArch64`. aws-lc-verification's NSym proof covers the scalar
-//! routine as aws-lc builds it for Linux, and `admin/prove-bytes` checks
-//! that rind's Linux build matches; that comparison excludes the Apple
-//! variant.
+//! Linux routine with eight-byte-aligned state and input, which
+//! `compress_nohw` passes it, copying input that is not aligned a block at a
+//! time. `admin/prove-bytes` checks rind's Linux bytes.
 
 use core::mem::MaybeUninit;
 
@@ -76,13 +76,87 @@ unsafe extern "C" fn compress_vg(
 
 /// As [`compress_hw`], with the scalar routine.
 ///
+/// aws-lc-verification's proof of that routine assumes its input is 8-byte
+/// aligned, so input that is not is copied, a block at a time, to the stack.
+///
 /// # Safety
 ///
 /// `blocks` must hold at least one whole block.
 unsafe fn compress_nohw(state: &mut [u64; 8], blocks: &[u8]) {
-    // SAFETY: `blocks` is `len / 128` readable blocks, at least one.
-    unsafe {
-        asm_call!(unsafe extern "C" sha512_block_data_order_nohw(state, blocks.as_ptr(), blocks.len() / 128))
+    if let Some(aligned) = Aligned::new(blocks) {
+        // SAFETY: `blocks` holds at least one whole block.
+        unsafe { compress_aligned(state, aligned) };
+        return;
+    }
+    let mut rest = blocks;
+    while let Some((block, tail)) = rest.split_first_chunk::<128>() {
+        let block = Block::new(*block);
+        // SAFETY: `block` is one whole block.
+        unsafe { compress_aligned(state, block.aligned()) };
+        rest = tail;
+    }
+}
+
+use aligned::{Aligned, Block, compress_aligned};
+
+/// The only way to the scalar routine. Lean's axiom for it holds of every
+/// `Aligned`, so the fields stay private here, where only an address check
+/// or an `align(8)` block builds one.
+mod aligned {
+    use super::sha512_block_data_order_nohw;
+
+    /// Bytes at an 8-byte-aligned address.
+    pub(super) struct Aligned<'a> {
+        bytes: &'a [u8],
+    }
+
+    impl<'a> Aligned<'a> {
+        /// `bytes`, if they start at an 8-byte-aligned address.
+        pub(super) fn new(bytes: &'a [u8]) -> Option<Self> {
+            match is_aligned(bytes) {
+                true => Some(Self { bytes }),
+                false => None,
+            }
+        }
+    }
+
+    /// Whether `bytes` start at an 8-byte-aligned address.
+    fn is_aligned(bytes: &[u8]) -> bool {
+        bytes.as_ptr().cast::<u64>().is_aligned()
+    }
+
+    /// One block, at an 8-byte-aligned address.
+    #[repr(C, align(8))]
+    pub(super) struct Block {
+        bytes: [u8; 128],
+    }
+
+    impl Block {
+        pub(super) fn new(bytes: [u8; 128]) -> Self {
+            Self { bytes }
+        }
+
+        pub(super) fn aligned(&self) -> Aligned<'_> {
+            Aligned { bytes: &self.bytes }
+        }
+    }
+
+    /// Runs the scalar routine on `blocks`.
+    ///
+    /// # Safety
+    ///
+    /// `blocks` must hold at least one whole block.
+    pub(super) unsafe fn compress_aligned(state: &mut [u64; 8], blocks: Aligned<'_>) {
+        // SAFETY: `blocks` is `len / 128` readable blocks, at least one, at
+        // an 8-byte-aligned address, as `Aligned` guarantees, and `state` is
+        // a `[u64; 8]`.
+        unsafe {
+            asm_call!(unsafe extern "C" sha512_block_data_order_nohw(
+                state,
+                blocks.bytes.as_ptr(),
+                blocks.bytes.len() / 128
+            ))
+        }
     }
 }
 
@@ -114,6 +188,33 @@ unsafe extern "C" fn sha512_block_data_order_nohw(
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
     use super::*;
+
+    // The scalar routine's proof assumes 8-byte-aligned input, so input at
+    // every other offset is staged on the stack; all agree with the portable
+    // SHA-512. Under `admin/ctgrind`, which hides SHA3 so this routine runs,
+    // neither path may branch on or index by the input.
+    #[test]
+    fn nohw_any_alignment() {
+        let mut bytes: Vec<u8> = (0..3 * 128 + 8u32)
+            .map(|i| (i.wrapping_mul(0x9e3779b9) >> 24) as u8)
+            .collect();
+        crate::low::ct::secret_slice(&mut bytes);
+        for n in 1..=3 {
+            for offset in 0..8 {
+                let blocks = &bytes[offset..offset + 128 * n];
+                let mut want = [0x0123456789abcdef_u64; 8];
+                for (i, w) in want.iter_mut().enumerate() {
+                    *w = w.rotate_left(8 * i as u32);
+                }
+                let mut got = want;
+                crate::low::generic::sha512::sha512_compress_blocks(&mut want, blocks);
+                // SAFETY: `blocks` holds `n` whole blocks, at least one.
+                unsafe { compress_nohw(&mut got, blocks) };
+                let (got, want) = crate::low::ct::into_public((got, want));
+                assert_eq!(got, want, "{n} blocks at offset {offset}");
+            }
+        }
+    }
 
     // Every other test sees only the routine the CPU picks, so the two are
     // checked against each other here: odd and even block counts, with

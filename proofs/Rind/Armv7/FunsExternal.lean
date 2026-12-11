@@ -6,8 +6,8 @@ open Aeneas Aeneas.Std Result
 set_option linter.dupNamespace false
 
 /-!
-The rind functions the armv7 translation leaves opaque. No proof assumes anything
-about them beyond what each theorem takes as a hypothesis.
+The rind functions the armv7 translation leaves opaque. Proofs use their
+explicit hypotheses and the restated contracts of the assembly they call.
 -/
 
 namespace rind.armv7
@@ -47,6 +47,18 @@ def low.generic.zeroise.zeroise {T : Type _} (_ZeroableInst : low.generic.zerois
     (v : Slice T) : Result (Slice T) :=
   ok (low.generic.zeroise.wiped v)
 
+/-! aws-lc's `sha1-armv4-large` routines, behind their Rust wrappers, which
+`Rind.Armv7.Sha1Entry` states. -/
+
+opaque low.arm.sha_armv4.sha1_compress_hw
+  : low.arm.cpu.HaveCryptoExt → Array Std.U32 5#usize → Slice Std.U8 → Result (Array Std.U32 5#usize)
+
+opaque low.arm.sha_armv4.sha1_compress_neon
+  : low.arm.cpu.HaveNeon → Array Std.U32 5#usize → Slice Std.U8 → Result (Array Std.U32 5#usize)
+
+opaque low.arm.sha_armv4.sha1_compress_nohw
+  : Array Std.U32 5#usize → Slice Std.U8 → Result (Array Std.U32 5#usize)
+
 /-! aws-lc's SHA-256 routines, behind their Rust wrappers, which
 `Rind.Armv7.Sha256Entry` states. -/
 
@@ -81,14 +93,6 @@ value. -/
 def low.generic.zeroise.ZeroableRef.new {T : Type} (value : T) :
     Result (low.generic.zeroise.ZeroableRef T) :=
   ok value
-
-/-! AES, whose header protection no proof covers. -/
-
-opaque mid.aes.Aes.new
-  : cipher.Algorithm → Slice Std.U8 → Result (core.result.Result mid.aes.Aes error.Error)
-
-opaque mid.aes.Aes.header_protection_mask
-  : mid.aes.Aes → Array Std.U8 16#usize → Result (Array Std.U8 5#usize)
 
 /-! curve25519-dalek's X25519, whose Beneficial AI Foundation theorems
 `Rind.Armv7.Dalek` restates, and BoringSSL's NEON ladder, `ladder_neon` below,
@@ -259,6 +263,11 @@ opaque mid.p384.PrivateKey.diffie_hellman
 
 opaque mid.p521.PrivateKey.new_random : Result (core.result.Result mid.p521.PrivateKey error.Error)
 
+/-- `p521::PrivateKey::from_draw`, which the agreement dispatch's key
+generation model, `Rind.Armv7.P521Dispatch`, names. -/
+opaque mid.p521.PrivateKey.from_draw
+  : Std.Array Std.U8 66#usize → Result (core.result.Result mid.p521.PrivateKey error.Error)
+
 opaque mid.p521.PrivateKey.public_key_uncompressed : mid.p521.PrivateKey → Result (Array Std.U8 133#usize)
 
 opaque mid.p521.PublicKey.from_x962_uncompressed
@@ -267,24 +276,14 @@ opaque mid.p521.PublicKey.from_x962_uncompressed
 opaque mid.p521.PrivateKey.diffie_hellman
   : mid.p521.PrivateKey → mid.p521.PublicKey → Result (core.result.Result mid.p521.SharedSecret error.Error)
 
-/-- `u32::wrapping_div`, `u32::wrapping_rem`, and `u64::wrapping_rem`, which
-only HACL*'s Poly1305 calls: unsigned division cannot wrap, so they are `/`
-and `%`, which fail on a zero divisor, where Rust panics. -/
-def core.num.U32.wrapping_div (x y : Std.U32) : Result Std.U32 := x / y
-
-def core.num.U32.wrapping_rem (x y : Std.U32) : Result Std.U32 := x % y
-
-def core.num.U64.wrapping_rem (x y : Std.U64) : Result Std.U64 := x % y
-
 /-- `TryFromIntError`'s `Debug`, which only the message of a panic
 `Hacl::add_bytes` never takes reads. -/
 opaque core.num.error.TryFromIntError.Insts.CoreFmtDebug.fmt :
     core.num.error.TryFromIntError → core.fmt.Formatter →
       Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
 
-/-! The CPU feature checks. `Rind.Armv7.AesGcm`'s theorems take each one's
-answer as a hypothesis: the crypto extension, or no feature, on the CPUs
-they are about. -/
+/-! The CPU feature checks. `Rind.Armv7.AesGcm`'s theorems take as a
+hypothesis that each check `AesGcm::new` reaches returns. -/
 
 opaque low.arm.cpu.HaveCryptoExt.check : Result (Option low.arm.cpu.HaveCryptoExt)
 
@@ -300,7 +299,8 @@ opaque low.arm.cpu.ct_compare_bytes : Slice Std.U8 → Slice Std.U8 → Result S
 
 /-! aws-lc's AES and GHASH assembly for the crypto extension, whose HOL Light
 proofs `Rind.Armv7.AesHw` and `Rind.Armv7.GhashV8` restate, and its AES for
-NEON, whose HOL Light proofs no Lean file restates yet. -/
+NEON, whose HOL Light proofs `Rind.Armv7.AesNeon` restates; `NeonKey::ctr32`,
+which splits the blocks between bsaes and vpaes, is translated. -/
 
 opaque low.arm.aesv8_armx.AesHwKey.Insts.CoreCloneClone.clone
   : low.arm.aesv8_armx.AesHwKey → Result low.arm.aesv8_armx.AesHwKey
@@ -313,6 +313,57 @@ opaque low.arm.aesv8_armx.AesHwKey.encrypt_block
 
 opaque low.arm.aesv8_armx.AesHwKey.ctr32
   : low.arm.aesv8_armx.AesHwKey → Array Std.U8 16#usize → Slice (Array Std.U8 16#usize) →
+    Result (Slice (Array Std.U8 16#usize))
+
+/-! CBC passes the same buffer as input and output and a copy of the IV.
+The assembly's next-IV writeback goes to that copy, which dies at return.
+`admin/prove` checks the wrapper and both direction selectors:
+
+```rust
+    pub(crate) fn cbc_encrypt(&self, iv: &[u8; 16], blocks: &mut [[u8; 16]]) {
+        // SAFETY: only a `HaveCryptoExt` token builds `self`.
+        unsafe { cbc(blocks, (self as *const Self).cast(), iv, 1) }
+    }
+
+    pub(crate) fn cbc_decrypt(&self, iv: &[u8; 16], blocks: &mut [[u8; 16]]) {
+        // SAFETY: only a `HaveCryptoExt` token builds `self`.
+        unsafe { cbc(blocks, (self as *const Self).cast(), iv, 0) }
+    }
+
+unsafe fn cbc(blocks: &mut [[u8; 16]], key: *const u8, iv: &[u8; 16], enc: i32) {
+    // The routine leaves the next IV here; CBC callers here start afresh.
+    let mut ivec = *iv;
+    let io = blocks.as_mut_ptr().cast::<u8>();
+    // SAFETY: `io` is `size_of_val(blocks)` readable and writable bytes,
+    // which aws-lc allows to alias, and the caller vouches for `key`. The
+    // routine returns at once for fewer than 16 bytes.
+    unsafe {
+        asm_call!(unsafe extern "C" aes_hw_cbc_encrypt(
+            io,
+            io,
+            size_of_val(blocks),
+            key,
+            &mut ivec,
+            enc,
+        ))
+    }
+}
+
+```
+-/
+
+opaque low.arm.aesv8_armx.AesHwKey.cbc_encrypt
+  : low.arm.aesv8_armx.AesHwKey → Array Std.U8 16#usize → Slice (Array Std.U8 16#usize) →
+    Result (Slice (Array Std.U8 16#usize))
+
+opaque low.arm.aesv8_armx.AesHwDecKey.new
+  : Slice Std.U8 → low.arm.cpu.HaveCryptoExt → Result low.arm.aesv8_armx.AesHwDecKey
+
+opaque low.arm.aesv8_armx.AesHwDecKey.decrypt_block
+  : low.arm.aesv8_armx.AesHwDecKey → Array Std.U8 16#usize → Result (Array Std.U8 16#usize)
+
+opaque low.arm.aesv8_armx.AesHwDecKey.cbc_decrypt
+  : low.arm.aesv8_armx.AesHwDecKey → Array Std.U8 16#usize → Slice (Array Std.U8 16#usize) →
     Result (Slice (Array Std.U8 16#usize))
 
 opaque low.arm.ghashv8_armx.GhashTable.Insts.CoreCloneClone.clone
@@ -334,8 +385,42 @@ opaque low.arm.vpaes_armv7.NeonKey.new
 opaque low.arm.vpaes_armv7.NeonKey.encrypt_block
   : low.arm.vpaes_armv7.NeonKey → Array Std.U8 16#usize → Result (Array Std.U8 16#usize)
 
-opaque low.arm.vpaes_armv7.NeonKey.ctr32
+opaque low.arm.vpaes_armv7.NeonKey.ctr32_bsaes
   : low.arm.vpaes_armv7.NeonKey → Array Std.U8 16#usize → Slice (Array Std.U8 16#usize) →
+    Result (Slice (Array Std.U8 16#usize))
+
+opaque low.arm.vpaes_armv7.NeonKey.ctr32_vpaes
+  : low.arm.vpaes_armv7.NeonKey → Array Std.U8 16#usize → Slice (Array Std.U8 16#usize) →
+    Result (Slice (Array Std.U8 16#usize))
+
+opaque low.arm.vpaes_armv7.NeonKey.cbc_encrypt
+  : low.arm.vpaes_armv7.NeonKey → Array Std.U8 16#usize → Slice (Array Std.U8 16#usize) →
+    Result (Slice (Array Std.U8 16#usize))
+
+opaque low.arm.vpaes_armv7.NeonDecKey.new
+  : Slice Std.U8 → low.arm.cpu.HaveNeon → Result low.arm.vpaes_armv7.NeonDecKey
+
+opaque low.arm.vpaes_armv7.NeonDecKey.decrypt_block
+  : low.arm.vpaes_armv7.NeonDecKey → Array Std.U8 16#usize → Result (Array Std.U8 16#usize)
+
+opaque low.arm.vpaes_armv7.NeonDecKey.cbc_decrypt
+  : low.arm.vpaes_armv7.NeonDecKey → Array Std.U8 16#usize → Slice (Array Std.U8 16#usize) →
+    Result (Slice (Array Std.U8 16#usize))
+
+/-! The modes of the portable tier reached by the backend dispatch. -/
+
+opaque low.portable.aes.AesDecKey.decrypt_block
+  : low.portable.aes.AesDecKey → Array Std.U8 16#usize → Result (Array Std.U8 16#usize)
+
+opaque low.portable.aes_ctr.apply
+  : low.portable.aes.AesKey → Array Std.U8 12#usize → U32 → Slice U8 → Result (Slice U8)
+
+opaque low.portable.aes_cbc.encrypt
+  : low.portable.aes.AesKey → Array Std.U8 16#usize → Slice (Array Std.U8 16#usize) →
+    Result (Slice (Array Std.U8 16#usize))
+
+opaque low.portable.aes_cbc.decrypt
+  : low.portable.aes.AesDecKey → Array Std.U8 16#usize → Slice (Array Std.U8 16#usize) →
     Result (Slice (Array Std.U8 16#usize))
 
 /-! aws-lc's GHASH for NEON, whose HOL Light proofs `Rind.Armv7.GhashNeon`

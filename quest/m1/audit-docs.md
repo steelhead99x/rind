@@ -8,6 +8,6 @@ Run the `docs` audit: `quest audit docs` prints what it checks, what each findin
 
 - docs
 
-## Required
+## Scheduled
 
-- [m0](/quest/m0/README.md) - the audit runs after it
+- 2026-12-26 - staggered after the 2026-12-10 backlog audit

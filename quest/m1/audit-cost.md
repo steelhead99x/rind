@@ -12,6 +12,6 @@ Mutation testing is out of scope: the maintainer chose on 2026-11-29 to delete i
 
 - cost
 
-## Required
+## Scheduled
 
-- [m0](/quest/m0/README.md) - the audit runs after it
+- 2026-12-15 - staggered after the 2026-12-10 backlog audit (velocity audits first)

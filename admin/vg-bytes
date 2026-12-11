@@ -545,18 +545,29 @@ def self_test():
     rind's build does not hold, to a static outside `vg` that shares a `vg`
     static's name, or to a static where VG's routine relocates to a
     same-named routine, or the reverse, and accepts one to a routine of both
-    and to the `vg` static VG's routine reaches."""
+    and to the `vg` static VG's routine reaches, and unless `mask_group` absorbs a
+    `kxorw k1, k1, k1` only into the two instructions VG's model prints it with."""
     def static(path, data="00"):
         st = Static()
         st.section, st.size, st.data, st.relocs, st.paths, st.path = \
             ".rodata." + path, len(data) // 2, data, [], [], path
         return st
-
     def routine(target):
         i = Insn(0, "", "")
         i.relocs.append((0, "R_X86_64_PLT32", target.split("::")[-1], 0))
         i.paths.append(target)
         return [i]
+    kxorw = "kxorw k1, k1, k1"
+    for want, lines in (
+        (3, ["kmovw k1, eax", "vpaddq ymm0 {k1}, ymm1, ymm2", kxorw]),
+        (3, ["vpcmpuq k1, ymm1, ymm2, 6", "kmovw eax, k1", kxorw]),
+        (2, ["kmovw k1, eax", "vmovdqu64 zmm0 {k1}{z}, ZMMWORD PTR [rdi]", kxorw]),
+        (2, ["kmovq k1, rax", "vmovdqu8 zmm0 {k1}{z}, ZMMWORD PTR [rdi]", kxorw]),
+        (2, ["vpcmpuw k1, zmm1, zmm2, 1", "kmovd eax, k1", kxorw]),
+        (2, ["vpcmpuq k1, ymm1, ymm2, 6", "kmovq rax, k1", kxorw]),
+    ):
+        if (got := mask_group(lines, 0)) != want:
+            fail(f"self-test: {lines[0]} then {lines[1]} grouped {got} lines, not {want}")
     text = {"vg_a": [], "vg_b": [], "K": []}
     rind = {"vg_a": "rind::vg::vg_a", "vg_b": "rind::vg::vg_b", "K": "rind::vg::K"}
     vg = {"vg_a": "verified_garbage::vg_a", "vg_b": "verified_garbage::vg_b",
@@ -659,6 +670,28 @@ def self_test():
         fail("self-test: a differing avx_ifma static passed against VG's")
 
 
+def mask_group(lines, i):
+    """How many lines from `i` VG's model prints as one instruction, where
+    `lines[i]` is a `kmov*`, `vpcmpuw` or `vpcmpuq`: the mask's move and the
+    instruction it masks or fills, and the `kxorw k1, k1, k1` that clears k1
+    after them only for the two that print it, `evMaskAddQ` (`kmovw k1, r32`,
+    a `vpaddq` masked by `{k1}`) and `evCmpUq` (`vpcmpuq k1, ...`, `kmovw
+    r32, k1`). A `kxorw` after another pair, such as `kLoad`'s or
+    `vpcmpltuw`'s, is an instruction of its own."""
+    n = 2
+    first = lines[i].split()[0]
+    second = lines[i + 1] if i + 1 < len(lines) else ""
+    clears = (
+        (first == "kmovw" and lines[i].split()[1] == "k1," and second.startswith("vpaddq ")
+         and "{k1}" in second)
+        or (first == "vpcmpuq" and lines[i].split()[1] == "k1," and second.startswith("kmovw ")
+            and second.endswith(", k1"))
+    )
+    if clears and i + n < len(lines) and lines[i + n] == "kxorw k1, k1, k1":
+        n += 1
+    return n
+
+
 def groups(arch, lines, insns):
     """The model's instructions in a routine: each its kind, its lines and
     its machine code; the lines of one the printer prints as several
@@ -688,12 +721,7 @@ def groups(arch, lines, insns):
             # RIP-relative, aarch64 `adrp` and `add`).
             kind = "sym"
         elif arch == "x86_64" and (mnemonic.startswith("kmov") or mnemonic in ("vpcmpuw", "vpcmpuq")):
-            # The mask's move and the instruction it masks or fills, and
-            # the clearing of k1 after them, which VG's model prints as one
-            # instruction (`evMaskAddQ`, `evCmpUq`).
-            n = 2
-            if i + n < len(lines) and lines[i + n] == "kxorw k1, k1, k1":
-                n += 1
+            n = mask_group(lines, i)
         elif mnemonic in ("push", "pop") and arch == "x86_64":
             while i + n < len(lines) and lines[i + n].split()[0] == mnemonic and \
                     (mnemonic == "push" or lines[i + n] == t):

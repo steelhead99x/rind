@@ -9,9 +9,11 @@ public import Rind.Armv7.HaclPoly1305Buffer
 public import Rind.Armv7.X25519
 public import Rind.Armv7.Ed25519
 public import Rind.Armv7.AesNohwKey
+public import Rind.Armv7.AesModes
 public import Rind.Armv7.GcmKey
 public import Rind.Armv7.GhashNeon
 public import Rind.Armv7.DigestApi
+public import Rind.Armv7.HmacApi
 public import Rind.Armv7.Poly1305Mac
 @[expose] public section
 open rind.armv7
@@ -22,10 +24,14 @@ Ed25519's rest on `Rind.Armv7.Dalek`'s restatements of Beneficial AI
 Foundation's theorems about the curve25519-dalek functions they call,
 X25519's agreement on `Rind.Armv7.Curve25519`'s restatement of the HOL Light
 proof of BoringSSL's NEON ladder too, and Ed25519's on
-`Rind.Armv7.Sha512Entry`'s of aws-lc's integer and NEON SHA-512 routines. The SHA-256
-dispatch rests on `Rind.Armv7.Sha256Entry`'s restatements of
+`Rind.Armv7.Sha512Entry`'s of aws-lc's integer and NEON SHA-512 routines. The SHA-1
+dispatch rests on `Rind.Armv7.Sha1Entry`'s restatements of
+`SHA1_BLOCK_DATA_ORDER_HW_SUBROUTINE_CORRECT`, `_NEON_`, and `_NOHW_`, and the
+SHA-256 dispatch on `Rind.Armv7.Sha256Entry`'s of
 `SHA256_BLOCK_DATA_ORDER_HW_SUBROUTINE_CORRECT`, `_NEON_`, and `_NOHW_`.
-The public digest proofs use the same restatements. The AES and GHASH
+The public digest proofs use the same restatements, and HMAC's over SHA-1
+and SHA-256 use both hashes', its `verify` the constant-time compares' too.
+The AES and GHASH
 axioms are below. A change here is a change to the trust base.
 -/
 
@@ -69,6 +75,33 @@ axioms are below. A change here is a change to the trust base.
 #guard_msgs in
 #print axioms hacl.mac_after_blocks
 
+/-- info: 'rind.armv7.sha1_compress_blocks_spec' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound,
+ sha1_block_data_order_hw_spec,
+ sha1_block_data_order_neon_spec,
+ sha1_block_data_order_nohw_spec] -/
+#guard_msgs in
+#print axioms sha1_compress_blocks_spec
+
+/-- info: 'rind.armv7.sha1_hashSpec' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound,
+ sha1_block_data_order_hw_spec,
+ sha1_block_data_order_neon_spec,
+ sha1_block_data_order_nohw_spec] -/
+#guard_msgs in
+#print axioms sha1_hashSpec
+
+/-- info: 'rind.armv7.sha1_context' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound,
+ sha1_block_data_order_hw_spec,
+ sha1_block_data_order_neon_spec,
+ sha1_block_data_order_nohw_spec] -/
+#guard_msgs in
+#print axioms sha1_context
+
 /-- info: 'rind.armv7.sha256_compress_blocks_spec' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
@@ -95,6 +128,122 @@ axioms are below. A change here is a change to the trust base.
  sha256_block_data_order_nohw_spec] -/
 #guard_msgs in
 #print axioms sha256_context
+
+/-- info: 'rind.armv7.hmac_sha1_sign' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound,
+ sha1_block_data_order_hw_spec,
+ sha1_block_data_order_neon_spec,
+ sha1_block_data_order_nohw_spec] -/
+#guard_msgs in
+#print axioms hmac_sha1_sign
+
+/-- info: 'rind.armv7.hmac_sha256_sign' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound,
+ sha256_block_data_order_hw_spec,
+ sha256_block_data_order_neon_spec,
+ sha256_block_data_order_nohw_spec] -/
+#guard_msgs in
+#print axioms hmac_sha256_sign
+
+/-- info: 'rind.armv7.key_new_spec' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound,
+ sha1_block_data_order_hw_spec,
+ sha1_block_data_order_neon_spec,
+ sha1_block_data_order_nohw_spec,
+ sha256_block_data_order_hw_spec,
+ sha256_block_data_order_neon_spec,
+ sha256_block_data_order_nohw_spec] -/
+#guard_msgs in
+#print axioms key_new_spec
+
+/-- info: 'rind.armv7.sign_spec' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound,
+ sha1_block_data_order_hw_spec,
+ sha1_block_data_order_neon_spec,
+ sha1_block_data_order_nohw_spec,
+ sha256_block_data_order_hw_spec,
+ sha256_block_data_order_neon_spec,
+ sha256_block_data_order_nohw_spec] -/
+#guard_msgs in
+#print axioms sign_spec
+
+/-- info: 'rind.armv7.context_with_key_spec' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound,
+ sha1_block_data_order_hw_spec,
+ sha1_block_data_order_neon_spec,
+ sha1_block_data_order_nohw_spec,
+ sha256_block_data_order_hw_spec,
+ sha256_block_data_order_neon_spec,
+ sha256_block_data_order_nohw_spec] -/
+#guard_msgs in
+#print axioms context_with_key_spec
+
+/-- info: 'rind.armv7.context_update_spec'' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound,
+ sha1_block_data_order_hw_spec,
+ sha1_block_data_order_neon_spec,
+ sha1_block_data_order_nohw_spec,
+ sha256_block_data_order_hw_spec,
+ sha256_block_data_order_neon_spec,
+ sha256_block_data_order_nohw_spec] -/
+#guard_msgs in
+#print axioms context_update_spec'
+
+/-- info: 'rind.armv7.context_sign_spec' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound,
+ sha1_block_data_order_hw_spec,
+ sha1_block_data_order_neon_spec,
+ sha1_block_data_order_nohw_spec,
+ sha256_block_data_order_hw_spec,
+ sha256_block_data_order_neon_spec,
+ sha256_block_data_order_nohw_spec] -/
+#guard_msgs in
+#print axioms context_sign_spec
+
+/-- info: 'rind.armv7.stream_clone_spec' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound,
+ sha1_block_data_order_hw_spec,
+ sha1_block_data_order_neon_spec,
+ sha1_block_data_order_nohw_spec,
+ sha256_block_data_order_hw_spec,
+ sha256_block_data_order_neon_spec,
+ sha256_block_data_order_nohw_spec] -/
+#guard_msgs in
+#print axioms stream_clone_spec
+
+/-- info: 'rind.armv7.hmac_sign' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound,
+ sha1_block_data_order_hw_spec,
+ sha1_block_data_order_neon_spec,
+ sha1_block_data_order_nohw_spec,
+ sha256_block_data_order_hw_spec,
+ sha256_block_data_order_neon_spec,
+ sha256_block_data_order_nohw_spec] -/
+#guard_msgs in
+#print axioms hmac_sign
+
+/-- info: 'rind.armv7.verify_spec' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound,
+ ct_compare_16_spec,
+ ct_compare_bytes_spec,
+ sha1_block_data_order_hw_spec,
+ sha1_block_data_order_neon_spec,
+ sha1_block_data_order_nohw_spec,
+ sha256_block_data_order_hw_spec,
+ sha256_block_data_order_neon_spec,
+ sha256_block_data_order_nohw_spec] -/
+#guard_msgs in
+#print axioms verify_spec
 
 /-- info: 'rind.armv7.x25519_generate' depends on axioms: [propext, Classical.choice, Quot.sound, dalek_mul_base_clamped_spec] -/
 #guard_msgs in
@@ -195,8 +344,8 @@ GHASH step. `#bv_axioms` fails on any other but the ones it names after the
 theorem: AES-GCM's tag check also rests on `Rind.Armv7.CtEqual`'s
 restatement of rind's HOL Light proofs of its constant-time compares. So do
 the AEAD API's and the custom-IV key's theorems above `AesGcm`. `AesGcm::new`
-and the theorems that key through it also rest on the crypto extension's
-axioms below.
+and the theorems that key through it also rest on the crypto extension's and
+NEON's axioms below.
 -/
 
 open Lean Elab Command in
@@ -222,19 +371,22 @@ elab "#bv_axioms " id:ident extra:ident* : command => do
 #bv_axioms new_schedule_spec
 #bv_axioms schedule_encrypt_block
 #bv_axioms aes_gcm_new_spec aes_hw_key_new_spec aes_hw_encrypt_block_spec aes_hw_ctr32_spec ghashv8_table_new_spec
-  ghashv8_table_ghash_spec
+  ghashv8_table_ghash_spec neon_key_new_spec neon_encrypt_block_spec neon_ctr32_bsaes_spec
+  neon_ctr32_vpaes_spec neon_table_new_spec neon_table_ghash_spec
 #bv_axioms aes_gcm_encrypt_spec
 #bv_axioms aes_gcm_decrypt_spec ct_compare_16_spec ct_compare_bytes_spec
 #bv_axioms aes_gcm_encrypt_any_spec
 #bv_axioms aes_gcm_decrypt_any_spec ct_compare_16_spec ct_compare_bytes_spec
 #bv_axioms aes_gcm_new aes_hw_key_new_spec aes_hw_encrypt_block_spec aes_hw_ctr32_spec ghashv8_table_new_spec
-  ghashv8_table_ghash_spec
+  ghashv8_table_ghash_spec neon_key_new_spec neon_encrypt_block_spec neon_ctr32_bsaes_spec
+  neon_ctr32_vpaes_spec neon_table_new_spec neon_table_ghash_spec
 #bv_axioms aes_gcm_seal
 #bv_axioms aes_gcm_seal_append_tag
 #bv_axioms aes_gcm_open_separate_tag ct_compare_16_spec ct_compare_bytes_spec
 #bv_axioms aes_gcm_open ct_compare_16_spec ct_compare_bytes_spec
 #bv_axioms gcm_key_new aes_hw_key_new_spec aes_hw_encrypt_block_spec aes_hw_ctr32_spec ghashv8_table_new_spec
-  ghashv8_table_ghash_spec
+  ghashv8_table_ghash_spec neon_key_new_spec neon_encrypt_block_spec neon_ctr32_bsaes_spec
+  neon_ctr32_vpaes_spec neon_table_new_spec neon_table_ghash_spec
 #bv_axioms gcm_key_seal
 #bv_axioms gcm_key_seal_append_tag
 #bv_axioms gcm_key_open_separate_tag ct_compare_16_spec ct_compare_bytes_spec
@@ -249,6 +401,26 @@ rind's HOL Light proofs of `gcm_init_neon` and `gcm_ghash_neon`.
 #bv_axioms neon_new_ghashFor neon_table_new_spec neon_table_ghash_spec
 
 /-!
+NEON AES's theorems also rest on `Rind.Armv7.AesNeon`'s restatements of
+rind's HOL Light proofs of `vpaes_set_encrypt_key`,
+`vpaes_encrypt_key_to_bsaes`, `vpaes_encrypt`, `vpaes_ctr32_encrypt_blocks`,
+and `bsaes_ctr32_encrypt_blocks`; the transliterations of their specs are
+proven Vale's with none.
+-/
+
+#bv_axioms aesFipsCipher_eq
+#bv_axioms fipsKeyExpansion_eq
+#bv_axioms neon_key_new_vale neon_key_new_spec
+#bv_axioms neon_encrypt_block_vale neon_encrypt_block_spec
+#bv_axioms neon_ctr32_bsaes_vale neon_ctr32_bsaes_spec
+#bv_axioms neon_ctr32_vpaes_vale neon_ctr32_vpaes_spec
+#bv_axioms bsaes_blocks_spec
+#bv_axioms vpaes_add32_spec
+#bv_axioms neon_ctr32_vale neon_ctr32_bsaes_spec neon_ctr32_vpaes_spec
+#bv_axioms neon_partsFor neon_encrypt_block_spec neon_ctr32_bsaes_spec neon_ctr32_vpaes_spec neon_table_ghash_spec
+#bv_axioms neon_new_spec neon_key_new_spec neon_encrypt_block_spec neon_table_new_spec neon_table_ghash_spec
+
+/-!
 The crypto extension's AES and GHASH theorems also rest on `Rind.Armv7.AesHw`'s
 and `Rind.Armv7.GhashV8`'s restatements of rind's HOL Light proofs of
 `aes_hw_set_encrypt_key`, `aes_hw_encrypt`, `aes_hw_ctr32_encrypt_blocks`,
@@ -258,6 +430,9 @@ proven Vale's with none.
 
 #bv_axioms aesv8Encrypt_eq
 #bv_axioms aesv8KeySchedule_eq
+#bv_axioms aesv8Decrypt_eq
+#bv_axioms aesv8DecKeySchedule_eq
+#bv_axioms aesv8Decrypt_schedule_eq
 #bv_axioms aesCtr32Block_rev
 #bv_axioms aes_hw_key_new_vale aes_hw_key_new_spec
 #bv_axioms aes_hw_encrypt_block_vale aes_hw_encrypt_block_spec
@@ -266,6 +441,23 @@ proven Vale's with none.
 #bv_axioms hw_ghashFor ghashv8_table_ghash_spec
 #bv_axioms hw_partsFor aes_hw_encrypt_block_spec aes_hw_ctr32_spec ghashv8_table_ghash_spec
 #bv_axioms hw_new_spec aes_hw_key_new_spec aes_hw_encrypt_block_spec ghashv8_table_new_spec
+
+/-! The AES block and modes APIs compose the same crypto-extension
+contracts with the decryption schedule, inverse block cipher, and CBC
+contracts. -/
+#bv_axioms aes_new aes_hw_key_new_spec
+#bv_axioms aes_encrypt_block aes_hw_encrypt_block_spec
+#bv_axioms aes_header_new aes_hw_key_new_spec
+#bv_axioms aes_header_mask aes_hw_encrypt_block_spec
+#bv_axioms mode_key_new aes_hw_key_new_spec
+#bv_axioms mode_dec_key_new aes_hw_dec_key_new_spec
+#bv_axioms mode_decrypt_block aes_hw_decrypt_block_spec
+#bv_axioms aes_hw_dec_key_new_vale aes_hw_dec_key_new_spec
+#bv_axioms aes_hw_decrypt_block_vale aes_hw_decrypt_block_spec
+#bv_axioms ctr_blocks_spec aes_hw_ctr32_spec
+#bv_axioms aes_ctr_apply_spec aes_hw_ctr32_spec
+#bv_axioms aes_cbc_encrypt_spec aes_hw_cbc_encrypt_spec
+#bv_axioms aes_cbc_decrypt_spec aes_hw_cbc_decrypt_spec
 
 /-! The constructor, streaming updates, and finalizer use the armv7 HOL
 Light contracts for the two assembly routines, including the in-place

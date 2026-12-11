@@ -49,10 +49,10 @@ let VPAES_TRANSFORM_OPT = prove
 (* _vpaes_key_preheat reads Rcon past the encrypt prefix, at 0x600, and
    the inverse tables from that prefix at 0xc0. *)
 let VPAES_RCON_LOAD = CONJ
-  (UNDISCH (SPEC_ALL (VPAES_READ_RULE vpaes_ctr32_mc 0x600)))
+  (UNDISCH (SPEC_ALL (CODE_READ_RULE vpaes_ctr32_mc 0x600)))
   (REWRITE_RULE[WORD_RULE
     `word (pc + 0x608):int32 = word_add (word (pc + 0x600)) (word 8)`]
-    (UNDISCH (SPEC_ALL (VPAES_READ_RULE vpaes_ctr32_mc 0x608))))
+    (UNDISCH (SPEC_ALL (CODE_READ_RULE vpaes_ctr32_mc 0x608))))
   |> DISCH_ALL;;
 
 let VPAES_KEY_PREHEAT_CORRECT = prove
@@ -285,7 +285,7 @@ let VPAES_LAST_KEY_INPUT = prove
 
 (* Two adjacent doublewords of the extracted code as a VLD1 table. *)
 let VPAES_TABLE_READ_RULE off =
-  let half i = UNDISCH(SPEC_ALL(VPAES_READ_RULE vpaes_ctr32_mc i)) in
+  let half i = UNDISCH(SPEC_ALL(CODE_READ_RULE vpaes_ctr32_mc i)) in
   let lo = half off and hi = half (off + 8) in
   let addr = rand(rand(rand(rator(lhs(concl lo))))) in
   let tm = vsubst [addr,`a:int32`] `read (memory :> bytes128 a) (s:aarch32state)` in

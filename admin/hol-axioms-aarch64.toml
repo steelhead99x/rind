@@ -1,0 +1,753 @@
+# AArch64 theorem bindings and vocabulary used by admin/hol-axioms.
+
+[[axiom]]
+name = "curve25519_x25519_spec_generated"
+wrapper = "rind::low::aarch64::curve25519_x25519::curve25519_x25519"
+file = "arm/proofs/curve25519_x25519_byte_alt.ml"
+theorem = "CURVE25519_X25519_BYTE_ALT_CORRECT"
+
+[[axiom]]
+name = "bignum_mod_n25519_spec_generated"
+wrapper = "rind::low::aarch64::bignum_mod_n25519::bignum_mod_n25519"
+file = "arm/proofs/bignum_mod_n25519.ml"
+theorem = "BIGNUM_MOD_N25519_CORRECT"
+
+[[axiom]]
+name = "bignum_sqr_p25519_spec_generated"
+wrapper = "rind::low::aarch64::bignum_sqr_p25519::bignum_sqr_p25519"
+file = "arm/proofs/bignum_sqr_p25519_alt.ml"
+theorem = "BIGNUM_SQR_P25519_ALT_CORRECT"
+
+[[axiom]]
+name = "bignum_neg_p25519_spec_generated"
+wrapper = "rind::low::aarch64::bignum_neg_p25519::bignum_neg_p25519"
+file = "arm/proofs/bignum_neg_p25519.ml"
+theorem = "BIGNUM_NEG_P25519_CORRECT"
+
+[[axiom]]
+name = "bignum_mul_p25519_spec_generated"
+wrapper = "rind::low::aarch64::bignum_mul_p25519::bignum_mul_p25519"
+file = "arm/proofs/bignum_mul_p25519_alt.ml"
+theorem = "BIGNUM_MUL_P25519_ALT_CORRECT"
+
+[[axiom]]
+name = "bignum_add_p25519_spec_generated"
+wrapper = "rind::low::aarch64::bignum_add_p25519::bignum_add_p25519"
+file = "arm/proofs/bignum_add_p25519.ml"
+theorem = "BIGNUM_ADD_P25519_CORRECT"
+
+[[axiom]]
+name = "bignum_sub_p25519_spec_generated"
+wrapper = "rind::low::aarch64::bignum_sub_p25519::bignum_sub_p25519"
+file = "arm/proofs/bignum_sub_p25519.ml"
+theorem = "BIGNUM_SUB_P25519_CORRECT"
+
+[[axiom]]
+name = "bignum_add_p521_spec_generated"
+wrapper = "rind::low::aarch64::bignum_add_p521::bignum_add_p521"
+file = "arm/proofs/bignum_add_p521.ml"
+theorem = "BIGNUM_ADD_P521_CORRECT"
+
+[[axiom]]
+name = "bignum_neg_p521_spec_generated"
+wrapper = "rind::low::aarch64::bignum_neg_p521::bignum_neg_p521"
+file = "arm/proofs/bignum_neg_p521.ml"
+theorem = "BIGNUM_NEG_P521_CORRECT"
+
+[[axiom]]
+name = "bignum_mod_n521_spec_generated"
+wrapper = "rind::low::aarch64::bignum_mod_n521::bignum_mod_n521"
+file = "arm/proofs/bignum_mod_n521_9.ml"
+theorem = "BIGNUM_MOD_N521_9_CORRECT"
+
+[[axiom]]
+name = "bignum_tomont_p256_spec_generated"
+wrapper = "rind::low::aarch64::bignum_tomont_p256::bignum_tomont_p256"
+file = "arm/proofs/bignum_tomont_p256.ml"
+theorem = "BIGNUM_TOMONT_P256_CORRECT"
+
+[[axiom]]
+name = "bignum_demont_p256_spec_generated"
+wrapper = "rind::low::aarch64::bignum_demont_p256::bignum_demont_p256"
+file = "arm/proofs/bignum_demont_p256.ml"
+theorem = "BIGNUM_DEMONT_P256_CORRECT"
+
+[[axiom]]
+name = "bignum_add_p256_spec_generated"
+wrapper = "rind::low::aarch64::bignum_add_p256::bignum_add_p256"
+file = "arm/proofs/bignum_add_p256.ml"
+theorem = "BIGNUM_ADD_P256_CORRECT"
+
+[[axiom]]
+name = "bignum_montmul_p256_spec_generated"
+wrapper = "rind::low::aarch64::bignum_montmul_p256::bignum_montmul_p256"
+file = "arm/proofs/bignum_montmul_p256_alt.ml"
+theorem = "BIGNUM_MONTMUL_P256_ALT_CORRECT"
+
+[[axiom]]
+name = "bignum_montsqr_p256_spec_generated"
+wrapper = "rind::low::aarch64::bignum_montsqr_p256::bignum_montsqr_p256"
+file = "arm/proofs/bignum_montsqr_p256_alt.ml"
+theorem = "BIGNUM_MONTSQR_P256_ALT_CORRECT"
+
+[[axiom]]
+name = "bignum_mod_n256_spec_generated"
+wrapper = "rind::low::aarch64::bignum_mod_n256::bignum_mod_n256"
+file = "arm/proofs/bignum_mod_n256_4.ml"
+theorem = "BIGNUM_MOD_N256_4_CORRECT"
+
+[[axiom]]
+name = "bignum_neg_p256_spec_generated"
+wrapper = "rind::low::aarch64::bignum_neg_p256::bignum_neg_p256"
+file = "arm/proofs/bignum_neg_p256.ml"
+theorem = "BIGNUM_NEG_P256_CORRECT"
+
+[[axiom]]
+name = "bignum_tomont_p384_spec_generated"
+wrapper = "rind::low::aarch64::bignum_tomont_p384::bignum_tomont_p384"
+file = "arm/proofs/bignum_tomont_p384.ml"
+theorem = "BIGNUM_TOMONT_P384_CORRECT"
+
+[[axiom]]
+name = "bignum_demont_p384_spec_generated"
+wrapper = "rind::low::aarch64::bignum_demont_p384::bignum_demont_p384"
+file = "arm/proofs/bignum_demont_p384.ml"
+theorem = "BIGNUM_DEMONT_P384_CORRECT"
+
+[[axiom]]
+name = "bignum_add_p384_spec_generated"
+wrapper = "rind::low::aarch64::bignum_add_p384::bignum_add_p384"
+file = "arm/proofs/bignum_add_p384.ml"
+theorem = "BIGNUM_ADD_P384_CORRECT"
+
+[[axiom]]
+name = "bignum_neg_p384_spec_generated"
+wrapper = "rind::low::aarch64::bignum_neg_p384::bignum_neg_p384"
+file = "arm/proofs/bignum_neg_p384.ml"
+theorem = "BIGNUM_NEG_P384_CORRECT"
+
+[[axiom]]
+name = "bignum_mod_n384_spec_generated"
+wrapper = "rind::low::aarch64::bignum_mod_n384::bignum_mod_n384"
+file = "arm/proofs/bignum_mod_n384_6.ml"
+theorem = "BIGNUM_MOD_N384_6_CORRECT"
+
+[[axiom]]
+name = "bignum_madd_n25519_spec_generated"
+wrapper = "rind::low::aarch64::bignum_madd_n25519::bignum_madd_n25519"
+file = "arm/proofs/bignum_madd_n25519_alt.ml"
+theorem = "BIGNUM_MADD_N25519_ALT_SUBROUTINE_CORRECT"
+core = "BIGNUM_MADD_N25519_ALT_CORRECT"
+
+[[axiom]]
+name = "bignum_mul_p521_spec_generated"
+wrapper = "rind::low::aarch64::bignum_mul_p521::bignum_mul_p521"
+file = "arm/proofs/bignum_mul_p521_alt.ml"
+theorem = "BIGNUM_MUL_P521_ALT_SUBROUTINE_CORRECT"
+core = "BIGNUM_MUL_P521_ALT_CORRECT"
+
+[[axiom]]
+name = "bignum_sqr_p521_spec_generated"
+wrapper = "rind::low::aarch64::bignum_sqr_p521::bignum_sqr_p521"
+file = "arm/proofs/bignum_sqr_p521_alt.ml"
+theorem = "BIGNUM_SQR_P521_ALT_SUBROUTINE_CORRECT"
+core = "BIGNUM_SQR_P521_ALT_CORRECT"
+
+[[axiom]]
+name = "bignum_montmul_p384_spec_generated"
+wrapper = "rind::low::aarch64::bignum_montmul_p384::bignum_montmul_p384"
+file = "arm/proofs/bignum_montmul_p384_alt.ml"
+theorem = "BIGNUM_MONTMUL_P384_ALT_SUBROUTINE_CORRECT"
+core = "BIGNUM_MONTMUL_P384_ALT_CORRECT"
+
+[[axiom]]
+name = "bignum_montsqr_p384_spec_generated"
+wrapper = "rind::low::aarch64::bignum_montsqr_p384::bignum_montsqr_p384"
+file = "arm/proofs/bignum_montsqr_p384_alt.ml"
+theorem = "BIGNUM_MONTSQR_P384_ALT_SUBROUTINE_CORRECT"
+core = "BIGNUM_MONTSQR_P384_ALT_CORRECT"
+
+[[axiom]]
+name = "bignum_invsqrt_p25519_spec_generated"
+wrapper = "rind::low::aarch64::bignum_invsqrt_p25519::bignum_invsqrt_p25519"
+file = "arm/proofs/bignum_invsqrt_p25519_alt.ml"
+theorem = "BIGNUM_INVSQRT_P25519_ALT_SUBROUTINE_CORRECT"
+core = "BIGNUM_INVSQRT_P25519_ALT_CORRECT"
+
+[[axiom]]
+name = "p256_scalarmul_spec_generated"
+wrapper = "rind::low::aarch64::p256_scalarmul::p256_scalarmul"
+file = "arm/proofs/p256_scalarmul_alt.ml"
+theorem = "P256_SCALARMUL_ALT_SUBROUTINE_CORRECT"
+core = "P256_SCALARMUL_ALT_CORRECT"
+
+[[axiom]]
+name = "p384_montjscalarmul_spec_generated"
+wrapper = "rind::low::aarch64::p384_montjscalarmul::p384_montjscalarmul"
+file = "arm/proofs/p384_montjscalarmul_alt.ml"
+theorem = "P384_MONTJSCALARMUL_ALT_SUBROUTINE_CORRECT"
+core = "P384_MONTJSCALARMUL_ALT_CORRECT"
+
+[[vocab]]
+hol = "p_25519"
+type = "num"
+lean = "rind.spec.p25519"
+import = "Rind.Ed25519"
+numeral = true
+why = "Ed25519's field prime, checked equal to HOL Light's definition"
+
+[[vocab]]
+hol = "p_384"
+type = "num"
+lean = "rind.spec.p384"
+import = "Rind.Nist"
+numeral = true
+why = "P-384's field prime, checked equal to HOL Light's definition"
+
+[[vocab]]
+hol = "p_521"
+type = "num"
+lean = "rind.spec.p521"
+import = "Rind.Nist"
+numeral = true
+why = "P-521's field prime, checked equal to HOL Light's definition"
+
+[[vocab]]
+hol = "n_256"
+type = "num"
+lean = "rind.spec.n256"
+numeral = true
+why = "P-256's group order, checked equal to HOL Light's definition"
+
+[[vocab]]
+hol = "n_384"
+type = "num"
+lean = "rind.spec.n384"
+import = "Rind.Nist"
+numeral = true
+why = "P-384's group order, checked equal to HOL Light's definition"
+
+[[vocab]]
+hol = "n_521"
+type = "num"
+lean = "rind.spec.n521"
+import = "Rind.Nist"
+numeral = true
+why = "P-521's group order, checked equal to HOL Light's definition"
+
+[[vocab]]
+shape = "(inverse_mod p_384 (EXP 2 384))"
+type = "num"
+lean = "rind.spec.p384RInv"
+import = "Rind.Nist"
+checks = "rind.spec.p384RInv < rind.spec.p384 ∧ 2 ^ 384 * rind.spec.p384RInv % rind.spec.p384 = 1"
+check = "rind.spec.p384RInv_spec"
+why = "HOL Light's inverse_mod is the unique inverse below P-384's odd field prime"
+
+[[vocab]]
+hol = "n_25519"
+type = "num"
+lean = "rind.spec.n25519"
+import = "Rind.Ed25519"
+numeral = true
+why = "Ed25519's group order, checked equal to HOL Light's definition"
+
+[[axiom]]
+name = "bignum_eq_spec_generated"
+wrapper = "rind::low::aarch64::bignum_eq::bignum_eq"
+file = "aarch64/bignum_eq.ml"
+rind = true
+theorem = "BIGNUM_EQ_CORRECT"
+
+[[axiom]]
+name = "curve25519_x25519base_spec_generated"
+wrapper = "rind::low::aarch64::curve25519_x25519base::curve25519_x25519base"
+file = "arm/proofs/curve25519_x25519base_byte_alt.ml"
+theorem = "CURVE25519_X25519BASE_BYTE_ALT_SUBROUTINE_CORRECT"
+core = "CURVE25519_X25519BASE_BYTE_ALT_CORRECT"
+
+[[axiom]]
+name = "bignum_cmp_lt_spec_generated"
+wrapper = "rind::low::aarch64::bignum_cmp_lt::bignum_cmp_lt"
+file = "arm/proofs/bignum_lt.ml"
+theorem = "BIGNUM_LT_CORRECT"
+
+[[axiom]]
+name = "bignum_mux_unchecked_spec_generated"
+wrapper = "rind::low::aarch64::bignum_mux::bignum_mux_unchecked"
+file = "arm/proofs/bignum_mux.ml"
+theorem = "BIGNUM_MUX_CORRECT"
+
+[[axiom]]
+name = "bignum_modadd_unchecked_spec_generated"
+wrapper = "rind::low::aarch64::bignum_modadd::bignum_modadd_unchecked"
+file = "arm/proofs/bignum_modadd.ml"
+theorem = "BIGNUM_MODADD_CORRECT"
+
+[[axiom]]
+name = "bignum_modsub_unchecked_spec_generated"
+wrapper = "rind::low::aarch64::bignum_modsub::bignum_modsub_unchecked"
+file = "arm/proofs/bignum_modsub.ml"
+theorem = "BIGNUM_MODSUB_CORRECT"
+
+[[axiom]]
+name = "bignum_modinv_unchecked_spec_generated"
+wrapper = "rind::low::aarch64::bignum_modinv::bignum_modinv_unchecked"
+file = "arm/proofs/bignum_modinv.ml"
+theorem = "BIGNUM_MODINV_CORRECT"
+
+[[vocab]]
+hol = "COND"
+type = "bool->num->num->num"
+lean = "(if {0} then {1} else {2})"
+why = "a conditional choice between natural numbers"
+
+[[vocab]]
+hol = "word"
+type = "num->(64)word"
+lean = "({0} % (2 ^ 64))"
+why = "a 64-bit word is represented as its unsigned value"
+
+[[vocab]]
+hol = "="
+type = "(64)word->(64)word->bool"
+lean = "({0} = {1})"
+why = "64-bit words are equal exactly when their unsigned values agree"
+
+[[vocab]]
+hol = "num_coprime"
+type = "num#num->bool"
+curry = true
+lean = "(Nat.Coprime {0} {1})"
+why = "both definitions express that the gcd is one"
+
+[[vocab]]
+hol = "num_mod"
+type = "num->num->num->bool"
+lean = "(Nat.ModEq {0})"
+why = "congruence is equality of natural-number remainders"
+
+[[vocab]]
+hol = "=="
+type = "num->num->(num->num->bool)->bool"
+lean = "({2} {0} {1})"
+why = "HOL Light's infix application for congruences passes both values to the relation"
+
+[[vocab]]
+hol = "ODD"
+type = "num->bool"
+lean = "({0} % 2 = 1)"
+why = "a natural number is odd exactly when its remainder modulo two is one"
+
+[[axiom]]
+name = "bignum_montmul_unchecked_spec_generated"
+wrapper = "rind::low::aarch64::bignum_montmul::bignum_montmul_unchecked"
+file = "arm/proofs/bignum_montmul.ml"
+theorem = "BIGNUM_MONTMUL_CORRECT"
+
+[[axiom]]
+name = "bignum_demont_unchecked_spec_generated"
+wrapper = "rind::low::aarch64::bignum_demont::bignum_demont_unchecked"
+file = "arm/proofs/bignum_demont.ml"
+theorem = "BIGNUM_DEMONT_CORRECT"
+
+[[vocab]]
+hol = "inverse_mod"
+type = "num->num->num"
+lean = "(rind.spec.holInverseMod {0} {1})"
+import = "Rind.HolInverseMod"
+why = "the same conditional and Hilbert choice among numbers whose product is congruent to the gcd"
+
+[[vocab]]
+hol = "num_divides"
+type = "num->num->bool"
+lean = "({0} ∣ {1})"
+why = "divisibility of natural numbers"
+
+[[axiom]]
+name = "bignum_inv_p256_spec_generated"
+wrapper = "rind::low::aarch64::bignum_inv_p256::bignum_inv_p256"
+file = "arm/proofs/bignum_inv_p256.ml"
+theorem = "BIGNUM_INV_P256_SUBROUTINE_CORRECT"
+core = "BIGNUM_INV_P256_CORRECT"
+
+[[axiom]]
+name = "bignum_inv_p384_spec_generated"
+wrapper = "rind::low::aarch64::bignum_inv_p384::bignum_inv_p384"
+file = "arm/proofs/bignum_inv_p384.ml"
+theorem = "BIGNUM_INV_P384_SUBROUTINE_CORRECT"
+core = "BIGNUM_INV_P384_CORRECT"
+
+[[axiom]]
+name = "bignum_inv_p521_spec_generated"
+wrapper = "rind::low::aarch64::bignum_inv_p521::bignum_inv_p521"
+file = "arm/proofs/bignum_inv_p521.ml"
+theorem = "BIGNUM_INV_P521_SUBROUTINE_CORRECT"
+core = "BIGNUM_INV_P521_CORRECT"
+
+[[axiom]]
+name = "p256_montjdouble_spec_generated"
+wrapper = "rind::low::aarch64::p256_montjdouble::p256_montjdouble"
+file = "arm/proofs/p256_montjdouble_alt.ml"
+theorem = "P256_MONTJDOUBLE_ALT_SUBROUTINE_CORRECT"
+core = "P256_MONTJDOUBLE_ALT_CORRECT"
+
+[[axiom]]
+name = "p256_montjadd_spec_generated"
+wrapper = "rind::low::aarch64::p256_montjadd::p256_montjadd"
+file = "arm/proofs/p256_montjadd_alt.ml"
+theorem = "P256_MONTJADD_ALT_SUBROUTINE_CORRECT"
+core = "P256_MONTJADD_ALT_CORRECT"
+
+[[axiom]]
+name = "p256_montjmixadd_unequal_spec_generated"
+wrapper = "rind::low::aarch64::p256_montjmixadd::p256_montjmixadd"
+file = "arm/proofs/p256_montjmixadd_alt.ml"
+theorem = "P256_MONTJMIXADD_ALT_SUBROUTINE_CORRECT"
+core = "P256_MONTJMIXADD_ALT_CORRECT"
+
+[[vocab]]
+shape = "(group_mul p256_group ?0 ?1)"
+type = "(int#int)option"
+lean = "(rind.spec.p256Add {0} {1})"
+why = "HOL Light EC/nistp256.ml defines the group on the curve, whose operations Rind.Spec restates"
+import = "Rind.Spec"
+
+[[vocab]]
+shape = "(group_inv p256_group ?0)"
+type = "(int#int)option"
+lean = "(rind.spec.p256Neg {0})"
+why = "HOL Light EC/nistp256.ml defines the group on the curve, whose operations Rind.Spec restates"
+import = "Rind.Spec"
+
+[[vocab]]
+hol = "represents_p256"
+type = "(int#int)option->num#num#num->bool"
+lean = "(rind.spec.p256Represents {0} {1})"
+why = "the reduced coordinates and curve point, in the representation the proof uses"
+import = "Rind.Spec"
+
+[[vocab]]
+hol = "represents2_p256"
+type = "(int#int)option->num#num->bool"
+lean = "(rind.spec.p256Represents2 {0} {1})"
+why = "the reduced coordinates and curve point, in the representation the proof uses"
+import = "Rind.Spec"
+
+[[axiom]]
+name = "p384_montjdouble_spec_generated"
+wrapper = "rind::low::aarch64::p384_montjdouble::p384_montjdouble"
+file = "arm/proofs/p384_montjdouble_alt.ml"
+theorem = "P384_MONTJDOUBLE_ALT_SUBROUTINE_CORRECT"
+core = "P384_MONTJDOUBLE_ALT_CORRECT"
+
+[[axiom]]
+name = "p384_montjadd_spec_generated"
+wrapper = "rind::low::aarch64::p384_montjadd::p384_montjadd"
+file = "arm/proofs/p384_montjadd_alt.ml"
+theorem = "P384_MONTJADD_ALT_SUBROUTINE_CORRECT"
+core = "P384_MONTJADD_ALT_CORRECT"
+
+[[axiom]]
+name = "p384_montjmixadd_unequal_spec_generated"
+wrapper = "rind::low::aarch64::p384_montjmixadd::p384_montjmixadd"
+file = "arm/proofs/p384_montjmixadd_alt.ml"
+theorem = "P384_MONTJMIXADD_ALT_SUBROUTINE_CORRECT"
+core = "P384_MONTJMIXADD_ALT_CORRECT"
+
+[[vocab]]
+shape = "(group_mul p384_group ?0 ?1)"
+type = "(int#int)option"
+lean = "(rind.spec.p384Add {0} {1})"
+why = "HOL Light EC/nistp384.ml defines the group on the curve, whose operations Rind.Nist restates"
+import = "Rind.Nist"
+
+[[vocab]]
+shape = "(group_inv p384_group ?0)"
+type = "(int#int)option"
+lean = "(rind.spec.p384Neg {0})"
+why = "HOL Light EC/nistp384.ml defines the group on the curve, whose operations Rind.Nist restates"
+import = "Rind.Nist"
+
+[[vocab]]
+hol = "represents_p384"
+type = "(int#int)option->num#num#num->bool"
+lean = "(rind.spec.p384Represents {0} {1})"
+why = "the reduced coordinates and curve point, in the representation the proof uses"
+import = "Rind.Nist"
+
+[[vocab]]
+hol = "represents2_p384"
+type = "(int#int)option->num#num->bool"
+lean = "(rind.spec.p384Represents2 {0} {1})"
+why = "the reduced coordinates and curve point, in the representation the proof uses"
+import = "Rind.Nist"
+
+[[axiom]]
+name = "p521_jdouble_spec_generated"
+wrapper = "rind::low::aarch64::p521_jdouble::p521_jdouble"
+file = "arm/proofs/p521_jdouble_alt.ml"
+theorem = "P521_JDOUBLE_ALT_SUBROUTINE_CORRECT"
+core = "P521_JDOUBLE_ALT_CORRECT"
+
+[[axiom]]
+name = "p521_jadd_spec_generated"
+wrapper = "rind::low::aarch64::p521_jadd::p521_jadd"
+file = "arm/proofs/p521_jadd_alt.ml"
+theorem = "P521_JADD_ALT_SUBROUTINE_CORRECT"
+core = "P521_JADD_ALT_CORRECT"
+
+[[axiom]]
+name = "p521_jmixadd_spec_generated"
+wrapper = "rind::low::aarch64::p521_jmixadd::p521_jmixadd"
+file = "arm/proofs/p521_jmixadd_alt.ml"
+theorem = "P521_JMIXADD_ALT_SUBROUTINE_CORRECT"
+core = "P521_JMIXADD_ALT_CORRECT"
+
+[[vocab]]
+shape = "(group_mul p521_group ?0 ?1)"
+type = "(int#int)option"
+lean = "(rind.spec.p521Add {0} {1})"
+why = "HOL Light EC/nistp521.ml defines the group on the curve, whose operations Rind.Nist restates"
+import = "Rind.Nist"
+
+[[vocab]]
+hol = "represents_p521"
+type = "(int#int)option->num#num#num->bool"
+lean = "(rind.spec.p521RepresentsCoords {0} {1})"
+why = "the reduced coordinates and curve point, in the representation the proof uses"
+import = "Rind.Nist"
+
+[[vocab]]
+hol = "represents2_p521"
+type = "(int#int)option->num#num->bool"
+lean = "(rind.spec.p521Represents2 {0} {1})"
+why = "the reduced coordinates and curve point, in the representation the proof uses"
+import = "Rind.Nist"
+
+[[vocab]]
+hol = "="
+type = "(int#int)option->(int#int)option->bool"
+lean = "({0} = {1})"
+why = "equality of elliptic-curve points, with NONE the point at infinity"
+
+[[vocab]]
+hol = "NONE"
+type = "(int#int)option"
+lean = "none"
+why = "the point at infinity"
+
+[[axiom]]
+name = "p256_montjmixadd_same_x_spec_generated"
+wrapper = "rind::low::aarch64::p256_montjmixadd::p256_montjmixadd"
+file = "aarch64/p256_montjmixadd.ml"
+rind = true
+theorem = "P256_MONTJMIXADD_ALT_SAME_X_SUBROUTINE_CORRECT"
+core = "P256_MONTJMIXADD_ALT_SAME_X_CORRECT"
+
+[[axiom]]
+name = "p384_montjmixadd_same_x_spec_generated"
+wrapper = "rind::low::aarch64::p384_montjmixadd::p384_montjmixadd"
+file = "aarch64/p384_montjmixadd.ml"
+rind = true
+theorem = "P384_MONTJMIXADD_ALT_SAME_X_SUBROUTINE_CORRECT"
+core = "P384_MONTJMIXADD_ALT_SAME_X_CORRECT"
+
+[[axiom]]
+name = "ct_compare_bytes_spec_generated"
+wrapper = "rind::low::aarch64::cpu::ct_compare_bytes"
+file = "aarch64/ct_compare_bytes.ml"
+rind = true
+theorem = "CT_COMPARE_BYTES_CORRECT"
+
+[[axiom]]
+name = "ct_compare_16_spec_generated"
+wrapper = "rind::low::aarch64::cpu::ct_compare_16"
+file = "aarch64/ct_compare_16.ml"
+rind = true
+theorem = "CT_COMPARE_16_CORRECT"
+
+[[vocab]]
+hol = "val"
+type = "(64)word->num"
+lean = "{0}"
+why = "the unsigned interpretation is how the generator represents 64-bit words"
+
+[[vocab]]
+hol = "="
+type = "bool->bool->bool"
+lean = "({0} ↔ {1})"
+why = "equality between propositions is logical equivalence"
+
+[[axiom]]
+name = "edwards25519_decode_spec_generated"
+wrapper = "rind::low::aarch64::edwards25519_decode::edwards25519_decode"
+file = "arm/proofs/edwards25519_decode_alt.ml"
+theorem = "EDWARDS25519_DECODE_ALT_SUBROUTINE_CORRECT"
+core = "EDWARDS25519_DECODE_ALT_CORRECT"
+
+[[axiom]]
+name = "edwards25519_scalarmulbase_spec_generated"
+wrapper = "rind::low::aarch64::edwards25519_scalarmulbase::edwards25519_scalarmulbase"
+file = "arm/proofs/edwards25519_scalarmulbase_alt.ml"
+theorem = "EDWARDS25519_SCALARMULBASE_ALT_SUBROUTINE_CORRECT"
+core = "EDWARDS25519_SCALARMULBASE_ALT_CORRECT"
+
+[[axiom]]
+name = "edwards25519_epadd_spec_generated"
+wrapper = "rind::low::aarch64::edwards25519_epadd::edwards25519_epadd"
+file = "arm/proofs/edwards25519_epadd_alt.ml"
+theorem = "EDWARDS25519_EPADD_ALT_SUBROUTINE_CORRECT"
+core = "EDWARDS25519_EPADD_ALT_CORRECT"
+
+[[axiom]]
+name = "edwards25519_epdouble_spec_generated"
+wrapper = "rind::low::aarch64::edwards25519_epdouble::edwards25519_epdouble"
+file = "arm/proofs/edwards25519_epdouble_alt.ml"
+theorem = "EDWARDS25519_EPDOUBLE_ALT_SUBROUTINE_CORRECT"
+core = "EDWARDS25519_EPDOUBLE_ALT_CORRECT"
+
+[[axiom]]
+name = "edwards25519_pdouble_spec_generated"
+wrapper = "rind::low::aarch64::edwards25519_pdouble::edwards25519_pdouble"
+file = "arm/proofs/edwards25519_pdouble_alt.ml"
+theorem = "EDWARDS25519_PDOUBLE_ALT_SUBROUTINE_CORRECT"
+core = "EDWARDS25519_PDOUBLE_ALT_CORRECT"
+
+[[vocab]]
+hol = "bitval"
+type = "bool->num"
+lean = "(if {0} then 1 else 0)"
+why = "the numeric value of a Boolean is 1 for true and 0 for false"
+
+[[vocab]]
+hol = "ed25519_validencode"
+type = "num->bool"
+lean = "(rind.spec.edValidEncode {0})"
+import = "Rind.Ed25519"
+why = "`edValidEncode` in `Rind/Ed25519.lean` transliterates s2n-bignum's definition: some point of `group_carrier edwards25519_group` (`edOnCurve`) whose `ed25519_encode` (`edEncode`) is the number"
+
+[[vocab]]
+shape = "(==> (ed25519_validencode ?0) (= ?1 (paired (modular_encode (, 256 p_25519)) (ed25519_decode ?0))))"
+type = "bool"
+lean = "(rind.spec.edValidEncode {0} → {1} = rind.spec.edModEncodePair (rind.spec.edDecode {0}))"
+import = "Rind.Ed25519"
+why = "for a valid encoding `n`, one point of the group encodes as it, since s2n-bignum's `ED25519_ENCODE_INJECTIVE` shows `ed25519_encode` is one-to-one on the group, so HOL Light's `@` in `ed25519_decode n` and Lean's `Classical.epsilon` in `edDecode n` pick that one point; `paired (modular_encode (256, p_25519))` maps each coordinate to its remainder mod p_25519, as `edModEncodePair` does"
+
+[[vocab]]
+shape = "(paired (modular_encode (, 256 p_25519)) ?0)"
+type = "num#num"
+lean = "(rind.spec.edModEncodePair {0})"
+import = "Rind.Ed25519"
+why = "`modular_encode (256, p_25519) x` is `num_of_int (x rem &p_25519)`, whose remainder is in [0, p) and so below 2^256; `edModEncodePair` in `Rind/Ed25519.lean` takes it of each coordinate with Lean's nonnegative `%`"
+
+[[vocab]]
+hol = "="
+type = "num#num->num#num->bool"
+lean = "({0} = {1})"
+why = "equality of both natural-number coordinates in order"
+
+[[vocab]]
+shape = "(group_pow edwards25519_group ?0 ?1)"
+type = "int#int"
+lean = "(rind.spec.edPow {0} {1})"
+import = "Rind.Ed25519"
+why = "`edPow` in `Rind/Ed25519.lean` transliterates `group_pow`: the identity `(0, 1)` at 0, and `group_mul edwards25519_group`, which `EDWARDS25519_GROUP` shows is `edwards_add` (`edMul`), of the point and the previous power"
+
+[[vocab]]
+hol = "E_25519"
+type = "int#int"
+lean = "rind.spec.edB"
+import = "Rind.Ed25519"
+why = "`edB` in `Rind/Ed25519.lean` is the numerals of `E_25519`'s definition in s2n-bignum's `EC/edwards25519.ml`"
+
+[[vocab]]
+shape = "(group_carrier edwards25519_group)"
+type = "int#int->bool"
+lean = "rind.spec.edOnCurve"
+import = "Rind.Ed25519"
+why = "`EDWARDS25519_GROUP` shows the carrier is `edwards_curve (integer_mod_ring p_25519, &e_25519, &d_25519)`: the points with coordinates in [0, p) satisfying the curve equation mod p, which `edOnCurve` in `Rind/Ed25519.lean` transliterates"
+
+[[vocab]]
+hol = "IN"
+type = "int#int->(int#int->bool)->bool"
+lean = "({1} {0})"
+why = "membership in a set defined by its characteristic predicate"
+
+[[vocab]]
+shape = "(edwards_add edwards25519 ?0 ?1)"
+type = "int#int"
+lean = "(rind.spec.edMul {0} {1})"
+import = "Rind.Ed25519"
+why = "`edwards25519` is `(integer_mod_ring p_25519, &e_25519, &d_25519)`, and `edMul` in `Rind/Ed25519.lean` transliterates `edwards_add` of it"
+
+[[vocab]]
+hol = "edwards25519_projective"
+type = "int#int->num#num#num->bool"
+lean = "(rind.spec.edProjectiveXyz {0} {1})"
+import = "Rind.Ed25519"
+why = "`edProjectiveXyz` in `Rind/Ed25519.lean` transliterates s2n-bignum's definition, `projective (integer_mod_ring p_25519) P (&X,&Y,&Z)`, with `ring_div` as the product with `ZMod`'s inverse"
+
+[[vocab]]
+hol = "edwards25519_exprojective"
+type = "int#int->num#num#num#num->bool"
+lean = "(rind.spec.edExprojectiveXyzw {0} {1})"
+import = "Rind.Ed25519"
+why = "`edExprojectiveXyzw` in `Rind/Ed25519.lean` transliterates s2n-bignum's definition, `exprojective (integer_mod_ring p_25519) P (&X,&Y,&Z,&W)`, with `ring_div` as the product with `ZMod`'s inverse"
+
+[[vocab]]
+shape = "(jacobi (, ?0 p_25519))"
+type = "int"
+lean = "(jacobiSym (({0} : Nat) : Int) rind.spec.p25519)"
+import = "Mathlib.NumberTheory.LegendreSymbol.JacobiSymbol"
+why = "HOL Light's `JACOBI_PRIME` gives `jacobi (a, p)` for a prime p as 0 when p divides a, 1 when a is a square mod p, and -1 otherwise, which is Mathlib's `legendreSym p a` and so its `jacobiSym a p` (`jacobiSym_eq_legendreSym`) for the prime p_25519 (`PRIME_P25519`)"
+
+[[vocab]]
+hol = "EVEN"
+type = "num->bool"
+lean = "(Even {0})"
+why = "both say the number is twice another"
+
+[[vocab]]
+hol = "IN"
+type = "(int#int)option->((int#int)option->bool)->bool"
+lean = "({1} {0})"
+why = "membership in a set defined by its characteristic predicate"
+
+[[vocab]]
+shape = "(group_carrier p256_group)"
+type = "(int#int)option->bool"
+lean = "rind.spec.p256OnCurve"
+why = "`P256_GROUP` shows the carrier is `weierstrass_curve` over `integer_mod_ring p_256` with P-256's coefficients, the point at infinity and the reduced points on the curve, which `nist.OnCurve` in `Rind/Spec.lean` transliterates"
+
+[[vocab]]
+shape = "(group_carrier p384_group)"
+type = "(int#int)option->bool"
+lean = "rind.spec.p384OnCurve"
+import = "Rind.Nist"
+why = "`P384_GROUP` shows the carrier is `weierstrass_curve` over `integer_mod_ring p_384` with P-384's coefficients, the point at infinity and the reduced points on the curve, which `nist.OnCurve` in `Rind/Spec.lean` transliterates"
+
+[[vocab]]
+shape = "(group_pow p256_group ?0 ?1)"
+type = "(int#int)option"
+lean = "(rind.spec.p256Pow {0} {1})"
+why = "`nist.pow` in `Rind/Spec.lean` transliterates `group_pow`: the identity, the point at infinity, at 0, and `group_mul p256_group`, which `P256_GROUP` shows is `weierstrass_add` (`nist.add`), of the point and the previous power"
+
+[[vocab]]
+shape = "(group_pow p384_group ?0 ?1)"
+type = "(int#int)option"
+lean = "(rind.spec.p384Pow {0} {1})"
+import = "Rind.Nist"
+why = "`nist.pow` in `Rind/Spec.lean` transliterates `group_pow`: the identity, the point at infinity, at 0, and `group_mul p384_group`, which `P384_GROUP` shows is `weierstrass_add` (`nist.add`), of the point and the previous power"
+
+[[vocab]]
+hol = "affinepoint_p256"
+type = "num#num->(int#int)option->bool"
+lean = "(rind.spec.p256Affine {0} {1})"
+why = "`p256Affine` in `Rind/Spec.lean` transliterates p256_scalarmul_alt.ml's definition: the point is `SOME` of the coordinates reduced mod p_256 (`modular_decode`)"
+
+[[vocab]]
+hol = "affinepointz_p256"
+type = "num#num->(int#int)option->bool"
+lean = "(rind.spec.p256AffineZ {0} {1})"
+why = "`p256AffineZ` in `Rind/Spec.lean` transliterates p256_scalarmul_alt.ml's definition: (0, 0) is the point at infinity, and otherwise as `affinepoint_p256`"

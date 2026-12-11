@@ -7,15 +7,15 @@ import AvxIfma.Plan
 `chkCode c A c'` walks VG's code `c` and the code rind runs, `c'`, together,
 and tracks, in `A` (`Abs`), what each vector register of `c'`'s machine, and
 each 32-byte slot of the frame `c'` adds around the ladder's loop, holds of
-`c`'s: a vector register of `c`'s (`Val.reg`), or zero (`Val.zero`). Each
+`c`'s: a vector register of `c`'s (`Val.reg`). Each
 instruction of `c` either has its counterpart in `c'` (`step`), which
 computes the same from the counterpart's registers, or is one of the
 vector-only instructions `c` runs alone (`vgOnly`), such as the wipe of
-`zmm16`–`zmm31`; `c'` may add its own saves, restores and zeroing between
-them (`vexOnly`). `AvxIfma.Sim` proves that a run of `c` gives a run of `c'`
+`zmm16`–`zmm31`; `c'` may add its own saves and restores between them
+(`vexOnly`). `AvxIfma.Sim` proves that a run of `c` gives a run of `c'`
 that ends with the same registers, flags, and memory, but for the vector
-registers, whose leakage is `c`'s with the addresses of the slots
-`c'` adds.
+registers and the bytes of the released frame no instruction has written
+since, whose leakage is `c`'s with the addresses of the slots `c'` adds.
 
 The checker is computable: `AvxIfma.Sim` evaluates it on the routines by
 `decide`.
@@ -33,16 +33,16 @@ def xidx : XReg → Nat
   | .xmm12 => 12 | .xmm13 => 13 | .xmm14 => 14 | .xmm15 => 15
 
 /-- What a location of the re-encoded code's machine holds of the original's
-state: the 256 bits of one of its vector registers, or zero. -/
+state: the 256 bits of one of its vector registers. -/
 inductive Val
   | reg (r : VReg)
-  | zero
   deriving DecidableEq, Repr
 
 /-- Where the two runs are: before the ladder's loop, where the re-encoded
 code has not yet added its frame (whose memory the original does not touch),
 inside the frame, or after it, where the two machines agree on everything
-but the vector registers. -/
+but the vector registers and the bytes of the released frame that no
+instruction has written since (`Abs.dlen`). -/
 inductive Mode
   | pre
   | frame
@@ -51,11 +51,17 @@ inductive Mode
 
 /-- What each `ymm` register of the re-encoded code's machine holds, by
 `xidx`, and each 32-byte slot of its frame (in `Mode.frame`, `planFrame / 32`
-of them; none otherwise). -/
+of them; none otherwise). After the frame (`Mode.post`), the machines'
+memory may differ in the `dlen` bytes from the frame's base, which hold what
+the re-encoded code saved there, and the stack pointer is `top` bytes above
+that base, with `dlen ≤ top`: so a call's return address and a frame below
+the stack pointer land outside those bytes, or overwrite them. -/
 structure Abs where
   mode : Mode
   regs : List (Option Val)
   slots : List (Option Val)
+  dlen : Nat := 0
+  top : Nat := 0
   deriving DecidableEq, Repr
 
 namespace Abs
@@ -80,7 +86,8 @@ def init : Abs :=
 
 /-- `A` knows at least what `B` knows. -/
 def le (A B : Abs) : Bool :=
-  A.mode == B.mode && A.regs.length == B.regs.length && A.slots.length == B.slots.length &&
+  A.mode == B.mode && A.dlen == B.dlen && A.top == B.top && A.regs.length == B.regs.length &&
+    A.slots.length == B.slots.length &&
     (List.zip A.regs B.regs).all (fun (a, b) => b.isNone || a == b) &&
     (List.zip A.slots B.slots).all (fun (a, b) => b.isNone || a == b)
 
@@ -240,13 +247,12 @@ def stepMem (A : Abs) : Instr → Instr → Option Abs
     else none
   | .vop .vzeroupper, .vop .vzeroupper =>
     -- Bits 255:128 of `ymm0`–`ymm15` are zeroed on both machines: a
-    -- register holding one of them, or zero, still does, and one holding
+    -- register holding one of them still does, and one holding
     -- one of `ymm16`–`ymm31` no longer does; a slot holding one of
     -- `ymm0`–`ymm15` no longer does.
     some { A with
       regs := A.regs.map fun v => match v with
         | some (.reg (.lo r)) => some (.reg (.lo r))
-        | some .zero => some .zero
         | _ => none
       slots := A.slots.map fun v => match v with
         | some (.reg (.lo _)) => none
@@ -264,7 +270,7 @@ def step (A : Abs) (i j : Instr) : Option Abs :=
   (stepVec A i j).orElse fun _ => (stepMem A i j).orElse fun _ => stepScalar A i j
 
 /-- An instruction of the re-encoded code alone: a save to a slot of the
-frame, a restore from one, or the zeroing of a register. -/
+frame, or a restore from one. -/
 def vexOnly (A : Abs) : Instr → Option Abs
   | .vmovdquStore .l256 m p =>
     match A.mode, slotOf m with
@@ -274,7 +280,6 @@ def vexOnly (A : Abs) : Instr → Option Abs
     match A.mode, slotOf m with
     | .frame, some k => some (A.setReg p (A.slot k))
     | _, _ => none
-  | .vop (.vbin .vpxor _ p a b) => if a == p && b == p then some (A.setReg p (some .zero)) else none
   | _ => none
 
 /-- A vector instruction of the original alone, which writes only one
@@ -309,14 +314,25 @@ def loopFix (f : Abs → Option Abs) : Nat → Abs → Option Abs
   | 0, _ => none
   | n + 1, I => (f I).bind fun O => if O.le I then some I else loopFix f n (I.meet O)
 
-/-- The frame's slots, each zero. -/
-def wiped (A : Abs) : Bool := A.slots.all (· == some .zero)
-
 /-- In the frame: its slots, none known yet. -/
 def Abs.enter (A : Abs) : Abs := { A with mode := .frame, slots := List.replicate (planFrame / 32) none }
 
-/-- After the frame. -/
-def Abs.leave (A : Abs) : Abs := { A with mode := .post, slots := [] }
+/-- After the frame: the machines may differ in all of its bytes, just below
+the stack pointer. -/
+def Abs.leave (A : Abs) : Abs := { A with mode := .post, slots := [], dlen := planFrame, top := planFrame }
+
+/-- In a function called after the frame: the call's return address, at the
+8 bytes below the stack pointer, is the same on both. -/
+def Abs.callee (A : Abs) : Abs := { A with top := A.top - 8, dlen := min A.dlen (A.top - 8) }
+
+/-- In a frame of `n` bytes pushed after the frame. -/
+def Abs.down (A : Abs) (n : Nat) : Abs := { A with top := A.top - n }
+
+/-- The bytes a frame's push `i` moves the stack pointer down by, if it is
+an `alloc`; the checker accepts no other after the frame. -/
+def allocLen : Instr → Nat
+  | .alloc n => n
+  | _ => 0
 
 /-- Whether `c'`, from a state `A` describes, does what `c` does, and if so
 what is known after both. -/
@@ -330,23 +346,27 @@ def chkCode : Prog isa → Abs → Prog isa → Option Abs
     else none
   | .loop b c, A, .frame i body j =>
     match body with
-    | .seq (.loop b' c') (.block w) =>
+    | .loop b' c' =>
       if A.mode = .pre ∧ i = .alloc planFrame ∧ j = .free planFrame ∧ c = c' then
         (loopFix (fun I => chkCode b I b') 4 A.enter).bind fun I =>
           if A.enter.le I then
-            (chkCode b I b').bind fun O => (chkBlock w.length O [] w).bind fun W =>
-              if wiped W ∧ W.mode = .frame then some W.leave else none
+            (chkCode b I b').bind fun O => if O.mode = .frame then some O.leave else none
           else none
       else none
     | _ => none
   | .call n b, A, .call n' b' =>
-    if A.mode = .post ∧ n = n' then
-      (chkCode b A b').bind fun A' => if A'.mode = .post then some A' else none
+    if A.mode = .post ∧ 8 ≤ A.top ∧ n = n' then
+      (chkCode b A.callee b').bind fun A' =>
+        if A'.mode = .post ∧ A'.top = A.top - 8 then some { A' with top := A.top } else none
     else none
   | .frame i b j, A, .frame i' b' j' =>
-    if A.mode = .post ∧ i = i' ∧ j = j' then
-      (chkCode b A b').bind fun A' => if A'.mode = .post then some A' else none
-    else none
+    match i, j with
+    | .alloc n, .free m =>
+      if A.mode = .post ∧ i' = .alloc n ∧ j' = .free m ∧ A.dlen + n ≤ A.top then
+        (chkCode b (A.down n) b').bind fun A' =>
+          if A'.mode = .post ∧ A'.top = A.top - n then some { A' with top := A.top } else none
+      else none
+    | _, _ => none
   | _, _, _ => none
 
 end AvxIfma

@@ -1,6 +1,6 @@
 [package]
 name = "rind-rustls"
-version = "0.23.5"
+version = "0.23.6"
 edition = "2024"
 repository = "https://github.com/kixel-ai/rind"
 homepage = "https://rind.kixel.ai"
@@ -18,7 +18,7 @@ features = ["aws_lc_rs"]
 skip = { fips = "rustls's own fips feature builds AWS-LC's FIPS module; rind's `fips` is built and tested on its own" }
 
 [dependencies]
-rind = { version = "0.5.0", path = "../rind", default-features = false, features = ["ml-dsa"] }
+rind = { version = "0.6.0", path = "../rind", default-features = false, features = ["ml-dsa"] }
 # The module behind the `fips` feature, on glibc Linux x86_64 and aarch64. It
 # is unpublished, so rind-rustls cannot be published with this dependency until
 # it is.

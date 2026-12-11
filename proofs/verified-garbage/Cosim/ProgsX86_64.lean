@@ -1,4 +1,5 @@
 module
+public import VerifiedGarbage.Impl.AesCtr.X86_64.Fn
 public import VerifiedGarbage.Impl.MlKem.X86_64.Fn
 public import VerifiedGarbage.Impl.Zeroize.X86_64
 public import VerifiedGarbage.Spec.MlKem.Contract
@@ -31,6 +32,10 @@ callee would show.
 namespace Cosim.ProgsX86_64
 
 open VG VG.Impl.MlKem.X86_64
+
+/-- `vg_aes_ctr_vaes`, whose contract is `Spec.Ctr.aesContract X86_64.abi 8`. -/
+def aesCtrVaes : Prog VG.X86_64.isa :=
+  Impl.AesCtr.X86_64.Fn.ctr .avx .vaes
 
 /-- `vg_mlkem768_keygen_avx512`, whose contract is `Spec.MlKem.keyGenContract X86_64.abi 56`. -/
 def keygenAvx512 : Prog VG.X86_64.isa :=

@@ -11,7 +11,7 @@ carries it without enabling that feature. Reported as
 ## Plan
 
 Planned by the maintainer on 2026-10-28.
-[kixelated/rind#16](https://github.com/kixelated/rind/pull/16) enabled the
+[kixel-ai/rind#16](https://github.com/kixel-ai/rind/pull/16) enabled the
 feature in `rind-dimpl` to keep the check. Once released, drop it from
 `rind-dimpl/Cargo.toml` in the PR that bumps dimpl, keeping the test that a
 mismatched scheme is refused.

@@ -1,5 +1,6 @@
 (*
- * SPDX-License-Identifier: Apache-2.0 OR ISC OR MIT-0
+ * Copyright 2015-2016 The OpenSSL Project Authors. All Rights Reserved.
+ * SPDX-License-Identifier: Apache-2.0
  *)
 
 (* ========================================================================= *)
@@ -21,6 +22,7 @@
    each VTBL lane folded until its index is a numeral and naming each
    round's intermediate values, and shows it computes those rounds. *)
 
+needs "armv7/lib.ml";;
 needs "aarch32/proofs/consttime.ml";;
 needs "common/fips197_192.ml";;
 needs "armv7/neon_aes_lemmas.ml";;
@@ -256,37 +258,11 @@ let () =
 (* Reading the code's tables.                                                *)
 (* ------------------------------------------------------------------------- *)
 
-let VPAES_LOADED_BYTES64 = prove
- (`!(s:aarch32state) (a:int32) b0 b1 b2 b3 b4 b5 b6 b7.
-     bytes_loaded s a [b0;b1;b2;b3;b4;b5;b6;b7]
-     ==> read (memory :> bytes64 a) s =
-         word(num_of_bytelist [b0;b1;b2;b3;b4;b5;b6;b7])`,
-  REWRITE_TAC[bytes_loaded; READ_COMPONENT_COMPOSE; bytelist; through; read] THEN
-  REPEAT GEN_TAC THEN
-  REWRITE_TAC[bytes64; asword; READ_COMPONENT_COMPOSE; through; read] THEN
-  MESON_TAC[NUM_OF_BYTELIST_OF_NUM_EQ; BYTELIST_OF_NUM_OF_BYTELIST;
-            READ_BYTES_BOUND_ALT; LENGTH_BYTELIST_OF_NUM; LENGTH_CONV `LENGTH [b0;b1;b2;b3;b4;b5;b6;b7:byte]`]);;
-
-(* The doubleword the given extraction holds at pc + off. *)
-let VPAES_READ_RULE code off =
-  let th = SPECL [`s:aarch32state`; `word pc:int32`; lhs (concl code);
-                  mk_small_numeral off; `8`]
-             aligned_bytes_loaded_sub_list in
-  let th = CONV_RULE (LAND_CONV (RAND_CONV DIVIDES_CONV) THENC
-             RAND_CONV (RAND_CONV (REWRITE_CONV[code] THENC SUB_LIST_CONV) THENC
-                        REWR_CONV aligned_bytes_loaded)) th in
-  let th = MATCH_MP VPAES_LOADED_BYTES64 (CONJUNCT2 (UNDISCH (REWRITE_RULE[] th))) in
-  let th = CONV_RULE (RAND_CONV (RAND_CONV (REWRITE_CONV[num_of_bytelist] THENC
-                                            DEPTH_CONV WORD_NUM_RED_CONV THENC
-                                            NUM_REDUCE_CONV))) th in
-  let th = REWRITE_RULE[GSYM WORD_ADD; ADD_CLAUSES] th in
-  GEN_ALL (DISCH_ALL th);;
-
 (* The doublewords the code holds from 0 to 0x1a8, at the addresses a load
    computes, pc + n or, for a load's second doubleword, its base plus 8. *)
 let VPAES_CONSTS =
   let offs = map (fun k -> 8 * k) (0--52) in
-  let ths = map (fun off -> SPEC_ALL (VPAES_READ_RULE vpaes_encrypt_mc off)) offs in
+  let ths = map (fun off -> SPEC_ALL (CODE_READ_RULE vpaes_encrypt_mc off)) offs in
   let concls = map (fun th -> rand(concl th)) ths in
   let alt = mapfilter (fun t ->
       let a = rand(rand(lhand(lhand t))) in

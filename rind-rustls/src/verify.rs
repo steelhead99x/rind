@@ -236,6 +236,11 @@ impl SignatureVerificationAlgorithm for Verify {
         signature: &[u8],
     ) -> Result<(), InvalidSignature> {
         match self.algorithm {
+            // RFC 5480 refuses a hybrid point in a certificate, as webpki
+            // does, though `PublicKey::new` takes one.
+            Algorithm::Ecdsa(..) if !matches!(public_key.first(), Some(0x02..=0x04)) => {
+                Err(rind::Error::BadSignature)
+            }
             Algorithm::Ecdsa(ecdh, algorithm) => ecdsa_key(ecdh, algorithm, public_key)
                 .and_then(|key| key.verify(message, signature)),
             Algorithm::Ed25519 => {
@@ -303,6 +308,19 @@ mod tests {
             algorithm
                 .verify_signature(public_key, &message, signature.as_ref())
                 .unwrap();
+            // Compressed verifies and hybrid is refused, as in webpki.
+            let parity = public_key[public_key.len() - 1] & 1;
+            let x = &public_key[1..public_key.len().div_ceil(2)];
+            let compressed = [&[0x02 | parity][..], x].concat();
+            algorithm
+                .verify_signature(&compressed, &message, signature.as_ref())
+                .unwrap();
+            let hybrid = [&[0x06 | parity][..], &public_key[1..]].concat();
+            assert!(
+                algorithm
+                    .verify_signature(&hybrid, &message, signature.as_ref())
+                    .is_err()
+            );
             for other in others {
                 assert!(
                     other

@@ -28,7 +28,8 @@ impl PublicKey {
         Err(crate::pickle_error())
     }
 
-    /// Parses an uncompressed SEC1 point for `algorithm`.
+    /// Parses a SEC1 point for `algorithm`, uncompressed, compressed, or
+    /// hybrid.
     #[new]
     fn new(algorithm: &Bound<'_, VerificationAlgorithm>, point: Bytes<'_>) -> PyResult<Self> {
         ecdsa::PublicKey::new(algorithm.get().inner, &point)

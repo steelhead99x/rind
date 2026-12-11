@@ -1,6 +1,7 @@
 (*
  * Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
- * SPDX-License-Identifier: Apache-2.0 OR ISC OR MIT-0
+ * Copyright 2015 The BoringSSL Authors
+ * SPDX-License-Identifier: Apache-2.0
  *)
 
 (* ========================================================================= *)

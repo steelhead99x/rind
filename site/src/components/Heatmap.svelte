@@ -5,7 +5,7 @@
 	// src/components/rind/timings.tsx, MIT or Apache-2.0) to a table, so a
 	// library a visitor hides takes its column with it. It renders on the
 	// server only; each square's title holds its time.
-	import { type Host, libraryName, ratio, report } from "../lib/benchmarks";
+	import { type Host, libraryName, proofMark, ratio, report } from "../lib/benchmarks";
 
 	interface Props {
 		libraries: string[];
@@ -17,16 +17,18 @@
 		const i = host.libraries.indexOf(lib);
 		return i < 0 ? null : (host.times[row]?.[i] ?? null);
 	};
-	// A square's speed bin, ringed when its code is verified.
+	// A square's speed bin, ringed by its proof's status where it has one.
 	const square = (host: Host, row: string, lib: string) => {
 		const c = cell(host, row, lib);
 		if (c === null) return "none";
-		return host.proofs[row]?.[lib] !== undefined ? `b${c[1]} v` : `b${c[1]}`;
+		const proof = host.proofs[row]?.[lib];
+		return proof !== undefined ? `b${c[1]} v ${report.verified[proof].status}` : `b${c[1]}`;
 	};
 	const title = (host: Host, row: string, lib: string) => {
 		const c = cell(host, row, lib);
 		if (c === null) return `${host.name}: not timed`;
-		const proof = host.proofs[row]?.[lib] !== undefined ? ", verified" : "";
+		const p = host.proofs[row]?.[lib];
+		const proof = p !== undefined ? `, ${proofMark(p).glyph} ${proofMark(p).meaning}` : "";
 		const over = host.fastest[row] && host.fastest[row] !== lib ? `, ${ratio(c[2])} the fastest` : "";
 		return `${host.name}: ${c[0]}${over}${proof}`;
 	};
@@ -51,7 +53,7 @@
 						{#each libraries as lib (lib)}
 							<td data-lib={lib} class={lib === "rind" ? "me" : undefined}>
 								{#each hosts as host (host.name)}
-									<i class={square(host, op.id, lib)} title={title(host, op.id, lib)}></i>
+									<i class={square(host, op.id, lib)} title={title(host, op.id, lib)} role="img"></i>
 								{/each}
 							</td>
 						{/each}
@@ -61,7 +63,7 @@
 		{/each}
 	</table>
 </div>
-<p class="heat-fine">Squares, left to right: {hosts.map((h) => h.name).join(", ")}. A ringed square is verified code; a blank one, not timed.</p>
+<p class="heat-fine">Squares, left to right: {hosts.map((h) => h.name).join(", ")}. A square ringed solid is code a proof fully covers (✓), dashed one whose proof rests on an assumption (?), and dotted one a proof covers only part of (◐); a blank one, not timed.</p>
 
 <style>
 	/* Global, under .heat, since a scoped style marks each of the thousands of squares. */
@@ -112,6 +114,12 @@
 		.heat i.v {
 			outline: 2px solid var(--fg);
 			outline-offset: -2px;
+		}
+		.heat i.v.assumed {
+			outline-style: dashed;
+		}
+		.heat i.v.partial {
+			outline-style: dotted;
 		}
 		.heat-fine {
 			color: var(--muted);

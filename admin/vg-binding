@@ -22,7 +22,9 @@ This checks the chain from rind's side, on the files at rind's pin of VG:
   same `Prog` constant `vg-print` uses when printing the routine's bytes.
 - No file of VG's `lean/VerifiedGarbage/` holds a `sorry` or an `axiom`:
   its test library, which nothing there may import, declares one on purpose
-  to test VG's audits.
+  to test VG's audits. Each `import` of those files names Lean, Mathlib or
+  their dependencies, or a file of that directory, so an imported helper
+  elsewhere cannot hide one.
 - Each root that `admin/import-vg` lists has its own binding or is explicitly
   `UNCOVERED`. Routines called only from other VG routines can be covered
   transitively. A routine an axiom covers must not be listed as uncovered.
@@ -55,17 +57,7 @@ DECL = re.compile(r"^\s*(?:@\[[^\]]*\]\s*)*(?:(?:private|protected|noncomputable
 # Routines rind vendors that no axiom covers, and why. A routine that calls
 # others covers them too.
 UNCOVERED = {
-    "x86_64": {
-        name: "rind's AVX-512 AES-GCM is not proven yet; [its quest](/quest/m4/verified/aes-gcm-x86-vaes.md) restates VG's"
-        for name in [
-            "vg_aes_gcm_prepare_vpclmul_avx512",
-            "vg_aes_gcm_seal_prepared_vaes_vpclmul_avx512",
-            "vg_aes_gcm_open_prepared_vaes_vpclmul_avx512",
-        ]
-    }
-    | {
-        "vg_aes_ctr_vaes": "rind's VAES AES-CTR is not proven yet; [its quest](/quest/m2/speed/vaes-aes-ctr-cbc.md) restates VG's",
-    },
+    "x86_64": {},
     "aarch64": {
         "vg_rsa_public_precompute": "rind's [aarch64 RSA proof](/quest/m4/verified/rsa-aarch64-end-to-end.md) is pending",
     },
@@ -130,6 +122,41 @@ def code_only(src, keep_lines=False):
             if newlines := src.count("\n", start, i):
                 out.append("\n" * newlines)
     return "".join(out)
+
+
+# Modules `import` may name in a file of VG's `VerifiedGarbage/`: Lean and
+# Mathlib with its own dependencies (VG requires only `mathlib`), and VG's own
+# `VerifiedGarbage.*`, the namespace the scan below covers. `VerifiedGarbageTest`
+# is not one: it declares a `sorry` on purpose.
+EXTERNAL_LIBS = {
+    "Init", "Std", "Lean", "Lake", "Mathlib", "Batteries", "Aesop", "Qq",
+    "Plausible", "ProofWidgets", "ImportGraph", "LeanSearchClient",
+}
+# Lean takes several `import`s on a line, so this finds the token anywhere in
+# the code, and a stray one outside the header fails loudly. A name it cannot
+# read, such as an escaped `«Helper»`, which `code_only` blanks, fails too.
+IMPORT = re.compile(r"(?<![\w.'])import[ \t]+(?:all[ \t]+)?(\S*)")
+
+
+def foreign_imports(lean_root, files):
+    """The `import`s of `files`, which are under `lean_root/VerifiedGarbage/`,
+    of a module that is neither a standard library (one VG holds no source of)
+    nor a file of that directory, which the scan for `sorry` and `axiom`
+    would not read."""
+    bad = []
+    for path in files:
+        for module in IMPORT.findall(code_only(path.read_text())):
+            root, _, rest = module.partition(".")
+            if not re.fullmatch(r"[A-Za-z_][\w.]*", module):
+                bad.append(f"{path.relative_to(lean_root)} imports a module it cannot read ({module!r})")
+                continue
+            # A directory of VG's own named like a library would shadow it.
+            if root in EXTERNAL_LIBS and not (lean_root / root).exists() and not (lean_root / (root + ".lean")).exists():
+                continue
+            if root == "VerifiedGarbage" and (lean_root / (module.replace(".", "/") + ".lean")).is_file():
+                continue
+            bad.append(f"{path.relative_to(lean_root)} imports {module}")
+    return bad
 
 
 def vg_text(vg, arch):
@@ -346,9 +373,12 @@ def main():
     importer = runpy.run_path(str(ROOT / "admin/import-vg"))
     rev, roots = importer["REV"], importer["ROOTS"]
 
+    files = sorted((vg / "lean" / "VerifiedGarbage").rglob("*.lean"))
+    if bad := foreign_imports(vg / "lean", files):
+        fail(f"a file of VG's lean/VerifiedGarbage/ imports a module the scan for sorry and axiom does not read: {'; '.join(bad)}")
     sorry = [
         str(p.relative_to(vg))
-        for p in sorted((vg / "lean" / "VerifiedGarbage").rglob("*.lean"))
+        for p in files
         if re.search(r"\b(sorry|admit)\b|" + AXIOM.pattern, code_only(p.read_text()))
     ]
     if sorry:
@@ -414,14 +444,17 @@ def main():
         )
     print(f"admin/vg-binding: {named} routines named by axioms, at VG {rev[:12]}")
     project = ROOT / "proofs/verified-garbage"
-    # `vg-print` imports VG's P-256 point tables, which Git ignores and
-    # `admin/import-vg-models --tables` writes.
+    # `vg-print` reaches P-256's point tables, which git ignores, so write
+    # them first, as `admin/prove` does, for a run on a fresh checkout.
     subprocess.run([ROOT / "admin/import-vg-models", "--tables"], check=True)
     # Build only the printer and the contract modules the leakage axioms import.
     subprocess.run(
         [
             "lake", "build", "vg-print",
+            "+VerifiedGarbage.Spec.Ctr.Contract",
             "+VerifiedGarbage.Spec.ChaCha20Poly1305.Contract",
+            "+VerifiedGarbage.Spec.Ecdh.P256",
+            "+VerifiedGarbage.Spec.Gcm.Powers8",
             "+VerifiedGarbage.Spec.MlKem.Contract",
             "+VerifiedGarbage.Spec.MlKem.EncapsH",
             "+VerifiedGarbage.Spec.Ecdh.P256",

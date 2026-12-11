@@ -133,12 +133,15 @@ esac
 if [[ $tier == native ]]; then
     # rind-dart's build hook runs cargo with only the environment Dart lets
     # through, which keeps PATH but drops show-env's wrapper variables, so a
-    # cargo ahead of the real one on PATH restores them.
+    # cargo ahead of the real one on PATH restores them. It runs the
+    # toolchain's own cargo, beside rustc: mbx's Cargo shim, which the dev
+    # shell puts first, takes the next cargo on PATH as the real one, which
+    # would be this wrapper again.
     cat > "$out/bin/cargo" <<EOF
 #!/bin/sh
 export RUSTC_BOOTSTRAP=1
 . "$out/env.sh"
-exec "$(command -v cargo)" "\$@"
+exec "$(dirname "$(command -v rustc)")/cargo" "\$@"
 EOF
     chmod +x "$out/bin/cargo"
     # The hook caches its build, which must be this instrumented one, and no

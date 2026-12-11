@@ -3,7 +3,7 @@ public import Rind.X86_64.MlKemTail
 public import Rind.X86_64.Keccak8Avx512
 public import Rind.X86_64.MlKemCbd
 @[expose] public section
-open Aeneas Aeneas.Std Result rind.spec Spec Spec.MLKEM rind.spec.mlkem rind.simd
+open Aeneas Aeneas.Std Result rind.spec Spec Spec.MLKEM rind.spec.mlkem rind.simd rind.x86_64.mlkem
 
 /-!
 # ML-KEM-1024's eight-way AVX-512 matrix sampling
@@ -22,9 +22,10 @@ and the tail sponge of each with fewer continues after them;
 polynomial is SHAKE128's first 256 candidates (`Sampled`), which
 `sampleNTT_sampled` shows is FIPS 203's `SampleNTT`; and `sample_ntt_spec`
 that `sample_ntt` writes ML-KEM-1024's matrix, or its transpose, so.
-The matrix theorem assumes the SHA-3 entry guard and dispatch (`RunsSha3`),
-that the CPU selects the eight-way sampler (`RunsMlKem8x`), and that
-`SampleNTT` finishes on each input (`Halts`), as aarch64's proof does.
+The matrix theorem assumes the SHA-3 entry guard and dispatch (`RunsSha3`) and
+that the CPU selects the eight-way sampler (`RunsMlKem8x`); it returns
+`SampleNTT`'s matrix when `SampleNTT` finishes on every input (`Halts`), and
+diverges without failing or panicking otherwise.
 `sample_poly_ntt_8x`'s four-way fallback, over s2n-bignum's AVX2 rejection
 sampling, is `Rind.X86_64.MlKemSample`'s `samples8x_fallback`, which
 `samples8x_any` composes with this file's `samples8x` for either answer of
@@ -1190,17 +1191,98 @@ theorem sample_poly_ntt_8x_spec (h : RunsSha3) (h8 : RunsMlKem8x) (M : ℕ → L
   simp only
   exact tails_fill_spec h M hH outs tails ht
 
+/-- The tail-filling loop without a termination hypothesis: it never fails, and
+if it returns, `SampleNTT` finishes on each of the eight inputs. -/
+theorem tails_fill_dspec (h : RunsSha3) (M : ℕ → List Byte)
+    (outputs : Std.Array MlkemPoly 8#usize) (tails : low.x86_64.mlkem_sample_poly_ntt_8x.Tails)
+    (ht : ∀ p < 8, Filled (acc (M p) 504) 0 (outputs.val[p]!).val (tails.used.val[p]!).val ∧
+      ((tails.used.val[p]!).val < 256 →
+        keccakF (sbl (tails.states.val[p]!).val) = keccakF^[3] (shake128Absorbed (M p)))) :
+    mid.mlkem.sample_ntt.sample_poly_ntt_8x_loop { start := 0#usize, «end» := 8#usize } outputs tails ⦃ _ =>
+      ∀ p < 8, Halts (M p) ⦄div := by
+  unfold mid.mlkem.sample_ntt.sample_poly_ntt_8x_loop
+  refine range_loop_dspec 8 (fun n (_ : Std.Array MlkemPoly 8#usize) => ∀ p < n, Halts (M p))
+    (fun _ => ∀ p < 8, Halts (M p)) _ ?_ { start := 0#usize, «end» := 8#usize } outputs rfl (Nat.zero_le _)
+    (fun p hp => absurd hp (Nat.not_lt_zero _))
+  rintro it o he hs hdone
+  unfold mid.mlkem.sample_ntt.sample_poly_ntt_8x_loop.body
+  step as ⟨o', it1, ho, he1⟩
+  split_ifs at ho with hlt
+  · obtain ⟨rfl, hst⟩ := ho
+    simp only
+    have hp8 : it.start.val < 8 := by omega
+    obtain ⟨hf, hstate⟩ := ht _ hp8
+    step as ⟨u, hu⟩
+    have huv : u = tails.used.val[it.start.val]! := by rw [hu, getElem!_pos]
+    rw [← huv] at hf hstate
+    rw [n_eq]
+    split
+    · rename_i hlt256
+      have hu256 : u.val < 256 := by scalar_tac
+      step as ⟨a, ha⟩
+      have hav : a = tails.states.val[it.start.val]! := by rw [ha, getElem!_pos]
+      simp only [mid.sha3.SqueezingSponge.new, bind_ok]
+      step as ⟨a1, back, ha1, hback⟩
+      step as ⟨s, back1, hs1, hs1l, hback1⟩
+      have hlen : (acc (M it.start.val) 504).length = u.val := by
+        obtain ⟨_, h2, _⟩ := hf; simp at h2; omega
+      have hsq : Squeezing ({ s := a } : mid.sha3.SqueezingSponge 168#usize) shakePad (M it.start.val) 3 := by
+        show keccakF (sbl a.val) = _
+        rw [hav]; exact hstate hu256
+      have hsl : s.length = 256 - u.val := by rw [hs1l]
+      step with tail_case_dspec h (M it.start.val) 3 _ hsq s as ⟨sp, s1, _, T, hT⟩
+      apply (WP.dspec_ok _).2; dsimp only
+      refine ⟨by rw [he1]; exact he, hst, hp8, fun p hp => ?_⟩
+      by_cases hpi : p = it.start.val
+      · subst hpi
+        refine ⟨T, ?_⟩
+        rw [show 168 * 3 = 504 from rfl, hlen, hsl] at hT
+        omega
+      · exact hdone p (by omega)
+    · rename_i hge
+      have hu256 : ¬ u.val < 256 := by scalar_tac
+      apply (WP.dspec_ok _).2; dsimp only
+      refine ⟨by rw [he1]; exact he, hst, hp8, fun p hp => ?_⟩
+      by_cases hpi : p = it.start.val
+      · subst hpi
+        obtain ⟨h1, h2, _⟩ := hf
+        simp at h1 h2
+        exact ⟨168, by rw [show 3 * 168 = 504 from rfl]; omega⟩
+      · exact hdone p (by omega)
+  · obtain ⟨rfl, _⟩ := ho
+    apply (WP.dspec_ok _).2
+    have : it.start.val = 8 := by omega
+    rwa [this] at hdone
+
+/-- `sample_poly_ntt_8x` without a termination hypothesis: it never fails, and
+if it returns, `SampleNTT` finishes on each of its eight inputs. -/
+theorem sample_poly_ntt_8x_dspec (h : RunsSha3) (h8 : RunsMlKem8x) (M : ℕ → List Byte)
+    (inputs : Std.Array (Std.Array U8 40#usize) 8#usize) (hin : Inputs8 inputs M)
+    (outputs : Std.Array MlkemPoly 8#usize) :
+    mid.mlkem.sample_ntt.sample_poly_ntt_8x inputs outputs ⦃ _ => ∀ p < 8, Halts (M p) ⦄div := by
+  unfold mid.mlkem.sample_ntt.sample_poly_ntt_8x
+  refine WP.dspec_bind (WP.spec_dspec _ _ _ (mlkem_sample_poly_ntt_8x_spec h8 M inputs hin outputs)) ?_
+  rintro ⟨o, outs⟩ ⟨tails, ho, ht⟩
+  subst ho
+  simp only
+  exact tails_fill_dspec h M outs tails ht
+
 /-- `sample_poly_ntt_8x` writes SHAKE128's first 256 candidates below `q` on
-each of its eight inputs: on a CPU with the eight-way sampler, by
-`sample_poly_ntt_8x_spec`, and on one without, by the four-way sampler's on
-each half (`Rind.X86_64.MlKemSample`). -/
+each of its eight inputs when `SampleNTT` finishes on each, and never fails,
+proving `Halts` of each on return: on a CPU with the eight-way sampler, by
+`sample_poly_ntt_8x_spec` and `sample_poly_ntt_8x_dspec`, and on one without,
+by the four-way sampler's on each half (`Rind.X86_64.MlKemSample`). -/
 def Samples8x : Prop :=
-  ∀ (M : ℕ → List Byte), (∀ p < 8, Halts (M p)) → ∀ (inputs : Std.Array (Std.Array U8 40#usize) 8#usize),
+  ∀ (M : ℕ → List Byte) (inputs : Std.Array (Std.Array U8 40#usize) 8#usize),
     Inputs8 inputs M → ∀ (outputs : Std.Array MlkemPoly 8#usize),
-    mid.mlkem.sample_ntt.sample_poly_ntt_8x inputs outputs ⦃ r => ∀ p < 8, Sampled (M p) (r.val[p]!).val ⦄
+    ((∀ p < 8, Halts (M p)) →
+      mid.mlkem.sample_ntt.sample_poly_ntt_8x inputs outputs ⦃ r => ∀ p < 8, Sampled (M p) (r.val[p]!).val ⦄) ∧
+    mid.mlkem.sample_ntt.sample_poly_ntt_8x inputs outputs ⦃ _ => ∀ p < 8, Halts (M p) ⦄div
 
 theorem samples8x (h : RunsSha3) (h8 : RunsMlKem8x) : Samples8x :=
-  fun M hH inputs hin outputs => sample_poly_ntt_8x_spec h h8 M hH inputs hin outputs
+  fun M inputs hin outputs =>
+    ⟨fun hH => sample_poly_ntt_8x_spec h h8 M hH inputs hin outputs,
+     sample_poly_ntt_8x_dspec h h8 M inputs hin outputs⟩
 
 /-! ## `sample_ntt` of ML-KEM-1024's matrix -/
 
@@ -1284,9 +1366,9 @@ theorem sample_ntt_8x_spec (hs8 : Samples8x) (rho : Std.Array U8 32#usize)
     step with MlKemCbd.unwrap_mut_spec core.fmt.DebugTryFromSliceError _ as ⟨outs, uback, houts, huback⟩
     subst houts
     have hrl : (bv rho.val).length = 32 := by rw [bv_length]; exact rho.property
-    step with hs8 (fun u => matMsg (bv rho.val) transposed 4 (d.val + u))
-      (fun u hu => hH _ (by omega)) ins
-      (fun u hu => ⟨by rw [matMsg_length, hrl], hins u hu⟩) _ as ⟨outs1, hv⟩
+    step with (hs8 (fun u => matMsg (bv rho.val) transposed 4 (d.val + u)) ins
+      (fun u hu => ⟨by rw [matMsg_length, hrl], hins u hu⟩) _).1
+      (fun u hu => hH _ (by omega)) as ⟨outs1, hv⟩
     have hval : (back (tback (uback outs1))).val = o.val.setSlice! d.val outs1.val := by
       rw [hback, Slice.setSlice!_val, huback, htback]
     refine ⟨⟨?_, ?_, ?_, ?_, ?_, ?_⟩, ?_⟩ <;> try dsimp only
@@ -1316,6 +1398,74 @@ theorem sample_ntt_8x_spec (hs8 : Samples8x) (rho : Std.Array U8 32#usize)
     rw [hd16] at hs'
     exact ⟨hl', hs'⟩
 
+/-- `sample_ntt_8x`'s loop state without termination: `done` polynomials
+sampled, a multiple of eight, each halting. -/
+def MatInv8Halts (rho : Std.Array U8 32#usize) (transposed : Bool)
+    (s : Slice MlkemPoly × U8 × U8 × Usize) : Prop :=
+  s.1.length = 16 ∧ s.2.2.2.val ≤ 16 ∧ s.2.2.2.val % 8 = 0 ∧ s.2.1.val = s.2.2.2.val / 4 ∧
+    s.2.2.1.val = s.2.2.2.val % 4 ∧ ∀ p < s.2.2.2.val, Halts (matMsg (bv rho.val) transposed 4 p)
+
+/-- `sample_ntt_8x` without a termination hypothesis: it never fails, and if it
+returns, `SampleNTT` finishes on all sixteen matrix inputs. -/
+theorem sample_ntt_8x_dspec (hs8 : Samples8x) (rho : Std.Array U8 32#usize)
+    (transposed : Bool) (out : Slice MlkemPoly) (i j : U8) (done : Usize)
+    (hinv : MatInv8Halts rho transposed (out, i, j, done)) :
+    mid.mlkem.sample_ntt.sample_ntt_8x_loop0 rho transposed out i j done ⦃ r =>
+      r.length = 16 ∧ ∀ p < 16, Halts (matMsg (bv rho.val) transposed 4 p) ⦄div := by
+  unfold mid.mlkem.sample_ntt.sample_ntt_8x_loop0
+  refine loop_dspec (MatInv8Halts rho transposed)
+    (fun (r : Slice MlkemPoly) => r.length = 16 ∧ ∀ p < 16, Halts (matMsg (bv rho.val) transposed 4 p)) _ ?_
+    (out, i, j, done) hinv
+  rintro ⟨o, i', j', d⟩ ⟨hl', hd', h8d, hi', hj', hs'⟩
+  simp only at hl' hd' h8d hi' hj' hs' ⊢
+  unfold mid.mlkem.sample_ntt.sample_ntt_8x_loop0.body
+  step as ⟨i1, hi1⟩
+  split
+  · rename_i hle
+    have hle' : d.val + 8 ≤ 16 := by
+      have : i1.val ≤ o.length := by scalar_tac
+      omega
+    step with inputs8_loop_spec rho transposed d.val hle' i' j' hi' hj' _ as ⟨i3, j1, ins, hi3, hj1, hins⟩
+    step as ⟨i4, hi4⟩
+    step as ⟨s, back, _, hsl, hback⟩
+    step with MlKemCbd.try_from_mut_spec 8#usize s (by rw [hsl]; scalar_tac) as ⟨r1, tback, hr1, htback⟩
+    subst hr1
+    step with MlKemCbd.unwrap_mut_spec core.fmt.DebugTryFromSliceError _ as ⟨outs, uback, houts, huback⟩
+    subst houts
+    have hrl : (bv rho.val).length = 32 := by rw [bv_length]; exact rho.property
+    step with (hs8 (fun u => matMsg (bv rho.val) transposed 4 (d.val + u)) ins
+      (fun u hu => ⟨by rw [matMsg_length, hrl], hins u hu⟩) _).2 as ⟨outs1, hv⟩
+    apply (WP.dspec_ok _).2; dsimp only [MatInv8Halts]
+    refine ⟨?_, by omega, by omega, by rw [hi3, hi4], by rw [hj1, hi4], fun p hp => ?_⟩
+    · rw [hback, Slice.setSlice!_length]; exact hl'
+    · by_cases hpd : p < d.val
+      · exact hs' p hpd
+      · have := hv (p - d.val) (by omega)
+        rwa [show d.val + (p - d.val) = p by omega] at this
+  · rename_i hle
+    simp only [WP.dspec_ok]
+    have hd16 : d.val = 16 := by
+      have : ¬ i1.val ≤ o.length := by scalar_tac
+      have : o.length = 16 := hl'
+      omega
+    rw [hd16] at hs'
+    exact ⟨hl', hs'⟩
+
+/-- `sample_ntt` of ML-KEM-1024's matrix without a termination hypothesis: it
+never fails, and if it returns, `SampleNTT` finishes on all sixteen inputs. -/
+theorem sample_ntt_dspec (hs8 : Samples8x) (rho : Std.Array U8 32#usize) (transposed : Bool)
+    (out : Slice MlkemPoly) (hl : out.length = 16) :
+    mid.mlkem.sample_ntt.sample_ntt rho transposed out ⦃ r =>
+      r.length = 16 ∧ ∀ p < 16, Halts (matMsg (bv rho.val) transposed 4 p) ⦄div := by
+  unfold mid.mlkem.sample_ntt.sample_ntt
+  have hrank : mid.mlkem.rank (Slice.len out) = ok 4#usize := by
+    unfold mid.mlkem.rank
+    rw [Slice.len_val, hl]
+    rfl
+  simp only [hrank, bind_ok, ite_true]
+  exact sample_ntt_8x_dspec hs8 rho transposed out 0#u8 0#u8 0#usize
+    ⟨hl, by simp, by simp, by simp, by simp, fun p hp => absurd hp (by simp)⟩
+
 /-- `sample_ntt` of ML-KEM-1024's matrix, row by row, or of its transpose,
 where `sample_poly_ntt_8x` samples: each polynomial is SHAKE128's first 256
 candidates below `q` on its input. -/
@@ -1341,16 +1491,20 @@ open scoped Spec.Notations in
 /-- `sample_ntt` of ML-KEM-1024's matrix on a CPU with what the eight-way
 sampler needs: polynomial `4i + j` is FIPS 203's `SampleNTT(ρ ‖ j ‖ i)`, the
 matrix's entry in row `i` and column `j`, or for the transpose
-`SampleNTT(ρ ‖ i ‖ j)`, given that `SampleNTT` finishes on each. -/
+`SampleNTT(ρ ‖ i ‖ j)`, exactly when `SampleNTT` finishes on each, and
+diverging otherwise without failing or panicking. -/
 theorem sample_ntt_fips (h : RunsSha3) (h8 : RunsMlKem8x) (rho : Std.Array U8 32#usize) (ρ : 𝔹 32)
     (hρ : bv rho.val = ρ.toList) (transposed : Bool) (out : Slice MlkemPoly)
-    (hl : out.length = 16)
-    (hH : ∀ i : ℕ, i < 4 → ∀ j : ℕ, j < 4 → Halts (ρ ‖ #v[((if transposed then i else j : ℕ) : Byte)] ‖
-      #v[((if transposed then j else i : ℕ) : Byte)]).toList) :
-    mid.mlkem.sample_ntt.sample_ntt rho transposed out ⦃ r =>
-      ∀ i : ℕ, i < 4 → ∀ j : ℕ, j < 4 → Holds 0 3328 256 (r.val[4 * i + j]!).val
-        (SampleNTT (ρ ‖ #v[((if transposed then i else j : ℕ) : Byte)] ‖
-          #v[((if transposed then j else i : ℕ) : Byte)])) ⦄ := by
+    (hl : out.length = 16) :
+    ((∀ i : ℕ, i < 4 → ∀ j : ℕ, j < 4 → Halts (ρ ‖ #v[((if transposed then i else j : ℕ) : Byte)] ‖
+        #v[((if transposed then j else i : ℕ) : Byte)]).toList) →
+      mid.mlkem.sample_ntt.sample_ntt rho transposed out ⦃ r =>
+        ∀ i : ℕ, i < 4 → ∀ j : ℕ, j < 4 → Holds 0 3328 256 (r.val[4 * i + j]!).val
+          (SampleNTT (ρ ‖ #v[((if transposed then i else j : ℕ) : Byte)] ‖
+            #v[((if transposed then j else i : ℕ) : Byte)])) ⦄) ∧
+    (¬ (∀ i : ℕ, i < 4 → ∀ j : ℕ, j < 4 → Halts (ρ ‖ #v[((if transposed then i else j : ℕ) : Byte)] ‖
+        #v[((if transposed then j else i : ℕ) : Byte)]).toList) →
+      mid.mlkem.sample_ntt.sample_ntt rho transposed out ⦃ _ => False ⦄div) := by
   have hmsg (i j : ℕ) (hj : j < 4) :
       matMsg (bv rho.val) transposed 4 (4 * i + j) = (ρ ‖ #v[((if transposed then i else j : ℕ) : Byte)] ‖
         #v[((if transposed then j else i : ℕ) : Byte)]).toList := by
@@ -1358,16 +1512,23 @@ theorem sample_ntt_fips (h : RunsSha3) (h8 : RunsMlKem8x) (rho : Std.Array U8 32
     unfold matMsg
     rw [show (4 * i + j) / 4 = i by omega, show (4 * i + j) % 4 = j by omega]
     cases transposed <;> simp
-  apply WP.spec_mono (sample_ntt_spec (samples8x h h8) rho transposed out hl (fun p hp => by
-    have := hH (p / 4) (by omega) (p % 4) (by omega)
-    rwa [← hmsg _ _ (by omega), show 4 * (p / 4) + p % 4 = p by omega] at this))
-  intro r ⟨_, hr⟩ i hi4 j hj4 c hc
-  have hs := hr (4 * i + j) (by omega) c hc
-  rw [hmsg _ _ hj4] at hs
-  have hlt := sampled_lt _ c hc (hH i hi4 j hj4)
-  refine ⟨by rw [hs]; omega, by rw [hs]; omega, ?_⟩
-  rw [hs, getElem!_pos (SampleNTT _) c hc, sampleNTT_sampled _ (hH i hi4 j hj4) c hc]
-  simp
+  constructor
+  · intro hH
+    apply WP.spec_mono (sample_ntt_spec (samples8x h h8) rho transposed out hl (fun p hp => by
+      have := hH (p / 4) (by omega) (p % 4) (by omega)
+      rwa [← hmsg _ _ (by omega), show 4 * (p / 4) + p % 4 = p by omega] at this))
+    intro r ⟨_, hr⟩ i hi4 j hj4 c hc
+    have hs := hr (4 * i + j) (by omega) c hc
+    rw [hmsg _ _ hj4] at hs
+    have hlt := sampled_lt _ c hc (hH i hi4 j hj4)
+    refine ⟨by rw [hs]; omega, by rw [hs]; omega, ?_⟩
+    rw [hs, getElem!_pos (SampleNTT _) c hc, sampleNTT_sampled _ (hH i hi4 j hj4) c hc]
+    simp
+  · intro hn
+    refine dspec_false_of_not (WP.dspec_mono (sample_ntt_dspec (samples8x h h8) rho transposed out hl) ?_) hn
+    intro r ⟨_, hr⟩ i hi4 j hj4
+    have := hr (4 * i + j) (by omega)
+    rwa [hmsg i j hj4] at this
 
 end MlKemSample8x
 

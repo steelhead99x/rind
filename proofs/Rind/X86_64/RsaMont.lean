@@ -1,4 +1,8 @@
 module
+public import Rind.X86_64.Generated.Mul4x
+public import Rind.X86_64.Generated.Mulx4x
+public import Rind.X86_64.Generated.Sqr8x
+public import Rind.X86_64.Generated.Sqrx8x
 public import Rind.X86_64.S2nBignum
 public import Rind.RsaLemmas
 @[expose] public section
@@ -12,14 +16,14 @@ and the modulus's width. With BMI2 and ADX at 16 and 32 words they run
 s2n-bignum's Karatsuba routines and 8n reduction, which `karatsuba_products`
 proves from s2n-bignum's theorems. From eight words at a multiple of four
 they run aws-lc's `bn_mul4x_mont`, or with BMI2 and ADX its
-`bn_mulx4x_mont`, whose Lean proofs `mul4x_spec` and `mulx4x_spec` restate,
-and squaring at a multiple of eight, with BMI2 and ADX rind's copy of its
-`bn_sqr8x_mont` over `bn_sqrx8x_internal`, whose Lean proof `sqrx8x_spec`
-restates, and without them rind's copy over `bn_sqr8x_internal`, whose Lean
-proof `sqr8x_spec` restates. Every other width runs aws-lc's
-`bn_mul_mont_nohw`, whose HOL Light proof `nohw_spec` restates, so
-`mont_products` proves every width on every CPU. `MontArgs` bounds every
-width below `2^29` words, the most `bn_mulx4x_mont` takes.
+`bn_mulx4x_mont`. Squaring at a multiple of eight runs rind's copy of
+`bn_sqr8x_mont`, with `bn_sqrx8x_internal` when BMI2 and ADX are present
+and `bn_sqr8x_internal` otherwise. The specs of these four wrappers use
+axioms generated from rind's Lean proofs. Every other width runs aws-lc's
+`bn_mul_mont_nohw`, whose HOL Light proof `nohw_spec` restates.
+`mont_products` proves every width on every CPU for the byte-checked Linux
+build once `HaveBmi2Adx.check` returns. `MontArgs` bounds every width below `2^29` words, the most
+`bn_mulx4x_mont` takes.
 
 rind's HOL Light proof `BN_MUL_MONT_NOHW_SUBROUTINE_CORRECT`, in
 `proofs/hol-light/x86_64/bn_mul_mont_nohw.ml` at rind's commit, is of the
@@ -65,9 +69,9 @@ def MontProducts (k : Nat) : Prop :=
 from two words and fewer than `2^32`, with `n0` the `-m⁻¹ mod 2^64` of `m`,
 and `x·y ≤ 2^(64k)·m`, the result is `x·y/2^(64k)` modulo `m`: every `i`
 with `2^(64k)·i ≡ 1 (mod m)` gives `i·x·y mod m`,
-`proofs/hol-light/x86_64/bn_mul_mont_nohw.ml`. -/
+`proofs/hol-light/x86_64/bn_mul_mont_nohw.ml` on the byte-checked Linux build. -/
 @[step]
-axiom nohw_spec (z x y m : Slice U64) (n0 : U64) (hx : x.length = z.length)
+axiom nohw_spec (z x y m : Slice U64) (n0 : U64) (hlinux : LinuxBuild) (hx : x.length = z.length)
     (hy : y.length = z.length) (hm : m.length = z.length) (hk : 2 ≤ z.length)
     (hbig : z.length < 2 ^ 32) (hn0 : (wordsNat m.val * n0.val + 1) % 2 ^ 64 = 0) :
     low.x86_64.mont.nohw z x y m n0 ⦃ r =>
@@ -108,18 +112,23 @@ theorem MontResult.of_inverse {x y m r : List U64} {n0 : U64} (hargs : MontArgs 
     _ ≡ 1 * (wordsNat x * wordsNat y) [MOD wordsNat m] := Nat.ModEq.mul_right _ h1
     _ = wordsNat x * wordsNat y := one_mul _
 
-/-- `bn_mul_mont_nohw` returns the Montgomery product of its arguments. -/
-theorem nohw_result (z x y m : Slice U64) (n0 : U64) (hz : z.length = m.length)
+/-- `bn_mul_mont_nohw` returns the Montgomery product of its arguments on the byte-checked Linux build. -/
+theorem nohw_result (z x y m : Slice U64) (n0 : U64) (hlinux : LinuxBuild) (hz : z.length = m.length)
     (hargs : MontArgs x.val y.val m.val n0) :
     low.x86_64.mont.nohw z x y m n0 ⦃ r => MontResult x.val y.val m.val r.val ⦄ := by
   obtain ⟨hx, hy, hk2, hk32, -, hn0, -⟩ := id hargs
   have hm : m.length = z.length := hz.symm
   have hzl : z.length = m.val.length := hz
-  apply WP.spec_mono (nohw_spec z x y m n0 (by simp only [Slice.length] at *; omega)
+  apply WP.spec_mono (nohw_spec z x y m n0 hlinux (by simp only [Slice.length] at *; omega)
     (by simp only [Slice.length] at *; omega) hm (by omega) (by omega) hn0)
   rintro r ⟨hrl, hr⟩
   rw [hz] at hrl hr
   exact MontResult.of_inverse hargs hrl hr
+
+private theorem lowWordInverse {n w : Nat} (h : (n * w + 1) % 2 ^ 64 = 0) :
+    ((n % 2 ^ 64) * w + 1) % 2 ^ 64 = 0 := by
+  rw [← h]
+  exact (Nat.mod_modEq n (2 ^ 64)).mul_right w |>.add_right 1
 
 /-! ## aws-lc's `bn_mul4x_mont` -/
 
@@ -138,15 +147,18 @@ stack holds, as Aeneas's model takes every call's frame to; `x`, `y`, and
 `m` are shared slices outside that frame; and `n0` is read through a
 reference to the word `mul4x` passes, in its caller's frame above the
 stack pointer. `admin/prove lean` checks that the theorem's program is the
-Linux build's object; Apple's build assembles its own copy,
-`bn_mul4x_mont.apple.s`, which no check compares. The restatement, and that
-the wrapper passes the pointers and width the theorem names, are trusted. -/
+Linux build's object. `LinuxBuild` names the build it covers. `admin/prove lean` checks the
+binding's operands against the Rust call; its entry assumptions (the frame
+below the stack pointer and the regions' separation) and the dispatch
+`FunsExternal` models are trusted. -/
 @[step]
-axiom mul4x_spec (z x y m : Slice U64) (n0 : U64) (hz : z.length = m.length)
+theorem mul4x_spec (z x y m : Slice U64) (n0 : U64) (hlinux : LinuxBuild) (hz : z.length = m.length)
     (hx : x.length = m.length) (hy : y.length = m.length) (h8 : 8 ≤ m.length) (h4 : m.length % 4 = 0)
     (hbig : m.length < 2 ^ 32) (hn0 : (wordsNat m.val * n0.val + 1) % 2 ^ 64 = 0)
     (hxm : wordsNat x.val < wordsNat m.val) :
-    low.x86_64.mont.mul4x z x y m n0 none ⦃ r => MontResult x.val y.val m.val r.val ⦄
+    low.x86_64.mont.mul4x z x y m n0 none ⦃ r => MontResult x.val y.val m.val r.val ⦄ := by
+  simpa [low.x86_64.mont.mul4x, MontResult, hz, hx, hy, h8, h4, Slice.length] using
+    mul4x_spec_generated z x y m n0 hlinux hz hx hy h8 h4 hbig (lowWordInverse hn0) hxm
 
 /-- `bn_mulx4x_mont_correct`, rind's Lean theorem in
 `Rind/X86_64/Mulx4xProof.lean`, which the same build checks: the naked
@@ -161,26 +173,29 @@ theorem needs `k < 2^29`, which `MontArgs` bounds.
 Its hypotheses hold for every such call `mul4x` makes, as `mul4x_spec`'s
 do, but that the frame the routine owns is of up to `8k + 248` bytes below
 the stack pointer. `admin/prove lean` checks that the theorem's program is
-the Linux build's object; Apple's build assembles its own copy,
-`bn_mulx4x_mont.apple.s`, which no check compares. The restatement, and that
-the wrapper passes the pointers and width the theorem names, are trusted. -/
+the Linux build's object. `LinuxBuild` names the build it covers. `admin/prove lean` checks the
+binding's operands against the Rust call; its entry assumptions (the frame
+below the stack pointer and the regions' separation) and the dispatch
+`FunsExternal` models are trusted. -/
 @[step]
-axiom mulx4x_spec (z x y m : Slice U64) (n0 : U64) (t : low.x86_64.cpu.HaveBmi2Adx)
-    (hz : z.length = m.length) (hx : x.length = m.length) (hy : y.length = m.length) (h8 : 8 ≤ m.length)
+theorem mulx4x_spec (z x y m : Slice U64) (n0 : U64) (t : low.x86_64.cpu.HaveBmi2Adx)
+    (hlinux : LinuxBuild) (hz : z.length = m.length) (hx : x.length = m.length) (hy : y.length = m.length) (h8 : 8 ≤ m.length)
     (h4 : m.length % 4 = 0) (hbig : m.length < 2 ^ 29) (hn0 : (wordsNat m.val * n0.val + 1) % 2 ^ 64 = 0)
     (hxm : wordsNat x.val < wordsNat m.val) :
-    low.x86_64.mont.mul4x z x y m n0 (some t) ⦃ r => MontResult x.val y.val m.val r.val ⦄
+    low.x86_64.mont.mul4x z x y m n0 (some t) ⦃ r => MontResult x.val y.val m.val r.val ⦄ := by
+  simpa [low.x86_64.mont.mul4x, MontResult, hz, hx, hy, h8, h4, Slice.length] using
+    mulx4x_spec_generated z x y m n0 t hlinux hz hx hy h8 h4 hbig (lowWordInverse hn0) hxm
 
 /-- `mul4x` returns the Montgomery product of its arguments: by
 `mul4x_spec` without BMI2 and ADX and `mulx4x_spec` with them. -/
 theorem mul4x_result (z x y m : Slice U64) (n0 : U64) (adx : Option low.x86_64.cpu.HaveBmi2Adx)
-    (hz : z.length = m.length) (h8 : 8 ≤ m.length) (h4 : m.length % 4 = 0)
+    (hlinux : LinuxBuild) (hz : z.length = m.length) (h8 : 8 ≤ m.length) (h4 : m.length % 4 = 0)
     (hargs : MontArgs x.val y.val m.val n0) :
     low.x86_64.mont.mul4x z x y m n0 adx ⦃ r => MontResult x.val y.val m.val r.val ⦄ := by
   obtain ⟨hx, hy, -, hbig, -, hn0, hxm, -⟩ := hargs
   cases adx with
-  | none => exact mul4x_spec z x y m n0 hz hx hy h8 h4 (lt_trans hbig (by norm_num)) hn0 hxm
-  | some t => exact mulx4x_spec z x y m n0 t hz hx hy h8 h4 hbig hn0 hxm
+  | none => exact mul4x_spec z x y m n0 hlinux hz hx hy h8 h4 (lt_trans hbig (by norm_num)) hn0 hxm
+  | some t => exact mulx4x_spec z x y m n0 t hlinux hz hx hy h8 h4 hbig hn0 hxm
 
 /-! ## rind's `bn_sqrx8x_mont` and `bn_sqr8x_mont` -/
 
@@ -199,15 +214,18 @@ Its hypotheses hold for every such call `sqr8x` makes, as `mulx4x_spec`'s
 do, but that the frame the routine owns is of up to `48k + 184` bytes below
 the stack pointer, and that the stack pointer is below `2^63`, as every
 user-space stack on x86_64 is. `admin/prove lean` checks that the theorems'
-programs are the Linux build's objects; Apple's build assembles the same
-source, which no check compares. The restatement, and that the wrapper
-passes the pointers and width the theorem names, are trusted. -/
+programs are the Linux build's objects. `LinuxBuild` names the build it covers. `admin/prove lean` checks the
+binding's operands against the Rust call; its entry assumptions (the frame
+below the stack pointer and the regions' separation) and the dispatch
+`FunsExternal` models are trusted. -/
 @[step]
-axiom sqrx8x_spec (z x m : Slice U64) (n0 : U64) (t : low.x86_64.cpu.HaveBmi2Adx)
-    (hz : z.length = m.length) (hx : x.length = m.length) (h8 : 8 ≤ m.length)
+theorem sqrx8x_spec (z x m : Slice U64) (n0 : U64) (t : low.x86_64.cpu.HaveBmi2Adx)
+    (hlinux : LinuxBuild) (hz : z.length = m.length) (hx : x.length = m.length) (h8 : 8 ≤ m.length)
     (h8m : m.length % 8 = 0) (hbig : m.length < 2 ^ 29) (hn0 : (wordsNat m.val * n0.val + 1) % 2 ^ 64 = 0)
     (hxm : wordsNat x.val < wordsNat m.val) :
-    low.x86_64.mont.sqr8x z x m n0 (some t) ⦃ r => MontResult x.val x.val m.val r.val ⦄
+    low.x86_64.mont.sqr8x z x m n0 (some t) ⦃ r => MontResult x.val x.val m.val r.val ⦄ := by
+  simpa [low.x86_64.mont.sqr8x, MontResult, hz, hx, h8, h8m, Slice.length] using
+    sqrx8x_spec_generated z x m n0 t hlinux hz hx h8 h8m hbig (lowWordInverse hn0) hxm
 
 /-- `bn_sqr8x_mont_correct`, rind's Lean theorem in
 `Rind/X86_64/Sqr8xInternal.lean`, which the same build checks: the naked
@@ -221,26 +239,29 @@ pyca/verified-garbage's x86_64 model, write to `z` the Montgomery square of
 bounds, and that `m` ends below the top of the address space, as no Rust
 slice's end is null.
 `admin/prove lean` checks that the theorems' programs are the Linux build's
-objects; Apple's build assembles the same source, which no check compares.
-The restatement, and that the wrapper passes the pointers and width the
-theorem names, are trusted. -/
+objects. `LinuxBuild` names the build it covers. `admin/prove lean` checks the
+binding's operands against the Rust call; its entry assumptions (the frame
+below the stack pointer and the regions' separation) and the dispatch
+`FunsExternal` models are trusted. -/
 @[step]
-axiom sqr8x_spec (z x m : Slice U64) (n0 : U64)
-    (hz : z.length = m.length) (hx : x.length = m.length) (h8 : 8 ≤ m.length)
+theorem sqr8x_spec (z x m : Slice U64) (n0 : U64)
+    (hlinux : LinuxBuild) (hz : z.length = m.length) (hx : x.length = m.length) (h8 : 8 ≤ m.length)
     (h8m : m.length % 8 = 0) (hbig : m.length < 2 ^ 29) (hn0 : (wordsNat m.val * n0.val + 1) % 2 ^ 64 = 0)
     (hxm : wordsNat x.val < wordsNat m.val) :
-    low.x86_64.mont.sqr8x z x m n0 none ⦃ r => MontResult x.val x.val m.val r.val ⦄
+    low.x86_64.mont.sqr8x z x m n0 none ⦃ r => MontResult x.val x.val m.val r.val ⦄ := by
+  simpa [low.x86_64.mont.sqr8x, MontResult, hz, hx, h8, h8m, Slice.length] using
+    sqr8x_spec_generated z x m n0 hlinux hz hx h8 h8m hbig (lowWordInverse hn0) hxm
 
 /-- `sqr8x` returns the Montgomery square of its argument: by `sqrx8x_spec`
 with BMI2 and ADX, and by `sqr8x_spec` without them. -/
 theorem sqr8x_result (z x m : Slice U64) (n0 : U64) (adx : Option low.x86_64.cpu.HaveBmi2Adx)
-    (hz : z.length = m.length) (h8 : 8 ≤ m.length) (h8m : m.length % 8 = 0)
+    (hlinux : LinuxBuild) (hz : z.length = m.length) (h8 : 8 ≤ m.length) (h8m : m.length % 8 = 0)
     (hargs : MontArgs x.val x.val m.val n0) :
     low.x86_64.mont.sqr8x z x m n0 adx ⦃ r => MontResult x.val x.val m.val r.val ⦄ := by
   obtain ⟨hx, -, -, hbig, -, hn0, hxm, -⟩ := id hargs
   cases adx with
-  | none => exact sqr8x_spec z x m n0 hz hx h8 h8m hbig hn0 hxm
-  | some t => exact sqrx8x_spec z x m n0 t hz hx h8 h8m hbig hn0 hxm
+  | none => exact sqr8x_spec z x m n0 hlinux hz hx h8 h8m hbig hn0 hxm
+  | some t => exact sqrx8x_spec z x m n0 t hlinux hz hx h8 h8m hbig hn0 hxm
 
 /-! ## s2n-bignum's 8n reduction, `redc_8n` -/
 
@@ -353,8 +374,8 @@ local syntax "mont_awslc_sqr" : tactic
 set_option hygiene false in
 macro_rules
   | `(tactic| mont_awslc) => `(tactic| first
-    | exact mul4x_result _ _ _ _ _ _ hz (by scalar_tac) (of_multiple hlen ‹_› ‹_›) hargs
-    | exact nohw_result _ _ _ _ _ hz hargs
+    | exact mul4x_result _ _ _ _ _ _ hlinux hz (by scalar_tac) (of_multiple hlen ‹_› ‹_›) hargs
+    | exact nohw_result _ _ _ _ _ hlinux hz hargs
     | (split <;> mont_awslc)
     | (step with core.num.Usize.is_multiple_of.spec; mont_awslc)
     | (exfalso; scalar_tac))
@@ -362,9 +383,9 @@ macro_rules
 set_option hygiene false in
 macro_rules
   | `(tactic| mont_awslc_sqr) => `(tactic| first
-    | exact sqr8x_result _ _ _ _ _ hz (by scalar_tac) (of_multiple hlen ‹_› ‹_›) hargs
-    | exact mul4x_result _ _ _ _ _ _ hz (by scalar_tac) (of_multiple hlen ‹_› ‹_›) hargs
-    | exact nohw_result _ _ _ _ _ hz hargs
+    | exact sqr8x_result _ _ _ _ _ hlinux hz (by scalar_tac) (of_multiple hlen ‹_› ‹_›) hargs
+    | exact mul4x_result _ _ _ _ _ _ hlinux hz (by scalar_tac) (of_multiple hlen ‹_› ‹_›) hargs
+    | exact nohw_result _ _ _ _ _ hlinux hz hargs
     | (split <;> mont_awslc_sqr)
     | (step with core.num.Usize.is_multiple_of.spec; mont_awslc_sqr)
     | (exfalso; scalar_tac))
@@ -372,7 +393,7 @@ macro_rules
 set_option maxHeartbeats 1000000 in
 theorem mont_mul_spec (z x y m : Slice U64) (n0 : U64) (o : Option low.x86_64.cpu.HaveBmi2Adx)
     (hcheck : low.x86_64.cpu.HaveBmi2Adx.check = ok o)
-    (hz : z.length = m.length) (hargs : MontArgs x.val y.val m.val n0) :
+    (hlinux : LinuxBuild) (hz : z.length = m.length) (hargs : MontArgs x.val y.val m.val n0) :
     low.x86_64.mont.mont_mul z x y m n0 ⦃ r => MontResult x.val y.val m.val r.val ⦄ := by
   obtain ⟨hx, hy, hk2, -⟩ := id hargs
   unfold low.x86_64.mont.mont_mul
@@ -390,7 +411,7 @@ theorem mont_mul_spec (z x y m : Slice U64) (n0 : U64) (o : Option low.x86_64.cp
 set_option maxHeartbeats 1000000 in
 theorem mont_sqr_spec (z x m : Slice U64) (n0 : U64) (o : Option low.x86_64.cpu.HaveBmi2Adx)
     (hcheck : low.x86_64.cpu.HaveBmi2Adx.check = ok o)
-    (hz : z.length = m.length) (hargs : MontArgs x.val x.val m.val n0) :
+    (hlinux : LinuxBuild) (hz : z.length = m.length) (hargs : MontArgs x.val x.val m.val n0) :
     low.x86_64.mont.mont_sqr z x m n0 ⦃ r => MontResult x.val x.val m.val r.val ⦄ := by
   obtain ⟨hx, -, hk2, -⟩ := id hargs
   unfold low.x86_64.mont.mont_sqr
@@ -430,11 +451,11 @@ theorem karatsuba_products {k : Nat} (o : Option low.x86_64.cpu.HaveBmi2Adx)
       exact karatsuba_sqr_spec z x m n0 (by omega) (by omega) hargs
 
 /-- rind's Montgomery products at width `k` return their results for every
-call whose arguments meet `MontArgs`, at every width, whichever `o` the CPU
-check returns. -/
+call whose arguments meet `MontArgs` on the byte-checked Linux build, at
+every width, whichever `o` the CPU check returns. -/
 theorem mont_products {k : Nat} (o : Option low.x86_64.cpu.HaveBmi2Adx)
-    (hcheck : low.x86_64.cpu.HaveBmi2Adx.check = ok o) : MontProducts k :=
-  ⟨fun z x y m n0 hm hz hargs => mont_mul_spec z x y m n0 o hcheck (by rw [hm, hz]) hargs,
-    fun z x m n0 hm hz hargs => mont_sqr_spec z x m n0 o hcheck (by rw [hm, hz]) hargs⟩
+    (hcheck : low.x86_64.cpu.HaveBmi2Adx.check = ok o) (hlinux : LinuxBuild) : MontProducts k :=
+  ⟨fun z x y m n0 hm hz hargs => mont_mul_spec z x y m n0 o hcheck hlinux (by rw [hm, hz]) hargs,
+    fun z x m n0 hm hz hargs => mont_sqr_spec z x m n0 o hcheck hlinux (by rw [hm, hz]) hargs⟩
 
 end rind.x86_64

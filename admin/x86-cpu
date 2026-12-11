@@ -69,9 +69,9 @@ _AVX512 += ["AVX512_ML_KEM", "AVX512_RSA"]
 
 # One SDE model for each distinct set of dispatch paths: its name, its SDE
 # flag, and the paths it takes. Each comment names the other models that
-# select the same set, per the scans `sde-scan` saves in `admin/x86-cpus`. SDE
-# reports no `MCDT_NO` for any model, Arrow Lake's included, so every model
-# needs `rind/src/low/mcdt.rs`'s guard.
+# select the same set, per the scans `sde-scan` saves in `admin/x86-cpus`.
+# `rind/src/low/mcdt.rs`'s guard is a path too: SDE reports `MCDT_NO` for
+# Arrow, Lunar, Panther, and Nova Lake, which skip it, and for no other model.
 MODELS = [
     # Prescott, a Pentium 4, lacks SSSE3, so it runs every slowest path:
     # aws-lc's SSE2 AES and integer GHASH, SHA-1, and SHA-256, HACL*'s ChaCha20
@@ -110,8 +110,7 @@ MODELS = [
     ("Skylake server", "skx", _AVX2 + ["BMI2_ADX", "MCDT"]),
     # Cannon Lake adds SHA and AVX-512 IFMA, but lacks VAES and AVX-512 VBMI2,
     # so it runs Skylake server's paths with SHA-1 and SHA-256 on the SHA
-    # extensions, and RSA on pyca/verified-garbage's IFMA routines, but
-    # 3072-bit signing on aws-lc's dual AVX-512 RSAZ.
+    # extensions, and RSA on pyca/verified-garbage's IFMA routines.
     ("Cannon Lake", "cnl", _AVX2 + ["BMI2_ADX", "SHA", "AVX512_RSA", "MCDT"]),
     # Alder Lake adds VAES without AVX-512, so AES-GCM runs on 256-bit
     # vectors. Meteor and Raptor Lake select the same paths.
@@ -119,19 +118,19 @@ MODELS = [
     # Arrow Lake adds AVX-IFMA without AVX-512, so X25519 and Ed25519
     # verification run pyca/verified-garbage's routines re-encoded for it. It
     # has the SHA512 instructions, which rind does not run: SHA-384 and
-    # SHA-512 take the AVX2 routine, as on Alder Lake. Lunar and Panther Lake,
-    # and Sierra and Clearwater Forest, select the same paths.
+    # SHA-512 take the AVX2 routine, as on Alder Lake. It reports `MCDT_NO`, so
+    # it runs without the guard. Lunar and Panther Lake select the same paths.
     (
         "Arrow Lake",
         "arl",
-        _AVX2 + ["BMI2_ADX", "SHA", "VAES_AES_GCM", "AVX_IFMA_CURVE25519", "MCDT"],
+        _AVX2 + ["BMI2_ADX", "SHA", "VAES_AES_GCM", "AVX_IFMA_CURVE25519"],
     ),
-    # Granite Rapids limited to 256-bit AVX10 hides AVX-512F, so it selects
-    # Alder Lake's paths, checking that rind takes no AVX-512 path there.
+    # Sierra Forest runs Arrow Lake's paths with the guard, as it reports no
+    # `MCDT_NO`. Clearwater Forest selects the same paths.
     (
-        "Granite Rapids (AVX10.1 / 256VL)",
-        "gnr256",
-        _AVX2 + ["BMI2_ADX", "SHA", "VAES_AES_GCM", "MCDT"],
+        "Sierra Forest",
+        "srf",
+        _AVX2 + ["BMI2_ADX", "SHA", "VAES_AES_GCM", "AVX_IFMA_CURVE25519", "MCDT"],
     ),
     # Ice Lake server runs AVX-512 AES-GCM, ML-KEM, and RSA and lacks FP16.
     # Ice Lake and Tiger Lake select the same paths.
@@ -142,6 +141,9 @@ MODELS = [
     # Diamond Rapids selects Granite Rapids' paths. It also has the SHA512
     # instructions, which rind does not run.
     ("Diamond Rapids", "dmr", _AVX512 + ["FP16_VG_HMAC", "MCDT"]),
+    # Nova Lake runs Diamond Rapids' paths without the guard, as it reports
+    # `MCDT_NO`.
+    ("Nova Lake", "nvl", _AVX512 + ["FP16_VG_HMAC"]),
 ]
 
 # excludes 32-bit only parts
@@ -175,13 +177,13 @@ KNOWN_CPUS = [
     ("-spr", "Sapphire Rapids"),
     ("-emr", "Emerald Rapids"),
     ("-gnr", "Granite Rapids"),
-    ("-gnr256", "Granite Rapids (AVX10.1 / 256VL)"),
     ("-dmr", "Diamond Rapids"),
     ("-srf", "Sierra Forest"),
     ("-arl", "Arrow Lake"),
     ("-lnl", "Lunar Lake"),
     ("-ptl", "Panther Lake"),
     ("-cwf", "Clearwater Forest"),
+    ("-nvl", "Nova Lake"),
 ]
 
 
@@ -281,6 +283,8 @@ elif mode == "markdown-table":
         js = json.load(open(f))
         data.append(js)
 
+    # Windows would otherwise end each line with CRLF.
+    sys.stdout.reconfigure(newline="\n")
     print("# x86-64 CPU compatibility")
     print()
     print(

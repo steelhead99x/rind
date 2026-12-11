@@ -1,4 +1,5 @@
 module
+public import RindIsa.AArch64.AesGcm8x192
 public import RindIsa.AArch64.ChaCha20Poly1305
 public import RindIsa.AArch64.GhashNeon
 public import RindIsa.AArch64.Sha256Hw
@@ -42,6 +43,14 @@ def proven : List Proven :=
      prog := ChaCha20Poly1305.openProg,
      statics := [(ChaCha20Poly1305.constsName, "rind::low::aarch64::chacha20poly1305::CHACHA20_CONSTS",
        ChaCha20Poly1305.consts)] }]
+
+/-- Loops rind proves ahead of their functions, paired with the function's
+Rust path. `rind-asm` prints each body and back branch for `admin/prove lean`
+to match in the build. `vg-cosim --rind` checks their instructions and
+branch conditions. -/
+def provenLoops : List (String × VG.Prog isa) :=
+  [("rind::low::aarch64::aes_gcm::aesv8_gcm_8x_enc_192", AesGcm8x192.encMainLoop),
+   ("rind::low::aarch64::aes_gcm::aesv8_gcm_8x_dec_192", AesGcm8x192.decMainLoop)]
 
 end Rind.AArch64
 

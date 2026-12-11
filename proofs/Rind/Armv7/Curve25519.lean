@@ -12,14 +12,10 @@ open Aeneas Aeneas.Std Result rind.spec
 `x25519_NEON`, where the CPU has NEON and on curve25519-dalek otherwise, and
 its public key on dalek on every CPU. `proofs/hol-light/armv7/x25519_neon.ml`
 proves the ladder on s2n-bignum's AArch32 model of the bytes rind's build
-emits: it writes HOL Light's `rfcx25519` of the scalar and the point. This
-states what each returns in the terms `Rind.Armv7.X25519`, x86_64's proof
-with the target renamed, reads them in. `NeonCheck o`, that the NEON check
-returned `o`, takes the place of x86_64's IFMA check; the shared secret's
-`cpuX25519 o` is dalek's X25519 as BAIF's theorems, which `Rind.Armv7.Dalek`
-restates, state it for `none` and the ladder's theorem's `rfcx25519` for
-`some _`; and the public key's `cpuX25519Base o` is dalek's on every CPU. So
-those theorems hold on every CPU.
+emits. `NeonCheck o`, that the NEON check returned `o`, takes the place
+of x86_64's IFMA check in `Rind.Armv7.X25519`. Both exchange paths and the
+public-key path compute `rind.spec.rfcx25519`; BAIF's ladder is related to it
+by `dalekX25519_eq_rfcx25519`.
 
 Trusted: `ladder_neon_spec`'s restatement of the ladder's theorem, at rind's
 commit, and that each call meets that theorem's premises, which every call
@@ -46,17 +42,11 @@ reads no input. -/
 def NeonCheck (o : Option low.arm.cpu.HaveNeon) : Prop :=
   low.arm.cpu.HaveNeon.check = ok o
 
-/-- RFC 7748's X25519 of a scalar and a u-coordinate, as the shared secret's
-code where `NeonCheck o` is proven to compute it: BAIF's spec of dalek's on a
-CPU without NEON, and HOL Light's `rfcx25519`, which the ladder's theorem
-states, on one with it. -/
-def cpuX25519 : Option low.arm.cpu.HaveNeon → Nat → Nat → Nat
-  | none => dalekX25519
-  | some _ => rfcx25519
+/-- RFC 7748's X25519, common to both dispatch paths. -/
+def cpuX25519 (_ : Option low.arm.cpu.HaveNeon) : Nat → Nat → Nat := rfcx25519
 
-/-- X25519 of a scalar and the base point, 9, as the public key's code is
-proven to compute it on every CPU: BAIF's spec of dalek's. -/
-def cpuX25519Base (_ : Option low.arm.cpu.HaveNeon) (k : Nat) : Nat := dalekX25519 k 9
+/-- X25519 of a scalar and the base point, 9, on every CPU. -/
+def cpuX25519Base (_ : Option low.arm.cpu.HaveNeon) (k : Nat) : Nat := rfcx25519 k 9
 
 /-- `X25519_NEON_SUBROUTINE_CORRECT`: `ladder_neon` passes the routine the
 scalar's and the point's 32 bytes, which it reads as their little-endian
@@ -108,13 +98,13 @@ theorem portable_from_bytes_spec (b : Std.Array U8 32#usize) :
 /-- dalek's ladder, on the 32 little-endian bytes of the words. -/
 theorem portable_x25519_spec (res scalar point : Std.Array U64 4#usize) :
     low.portable.curve25519.curve25519_x25519 res scalar point ⦃ r =>
-      wordsNat r.val = dalekX25519 (wordsNat scalar.val) (wordsNat point.val) ⦄ := by
+      wordsNat r.val = rfcx25519 (wordsNat scalar.val) (wordsNat point.val) ⦄ := by
   unfold low.portable.curve25519.curve25519_x25519
   step as ⟨u, hu⟩
   step as ⟨k, hk⟩
   step as ⟨m, hm⟩
   step as ⟨r, hr⟩
-  rw [hr, ← hk, ← hu]
+  rw [hr, ← hk, ← hu, ← dalekX25519_eq_rfcx25519]
   exact dalekX25519_eq k u m hm
 
 /-- The base point's multiple, which runs on dalek on every CPU. -/
@@ -126,7 +116,7 @@ theorem curve25519_x25519base_spec (_hi : NeonCheck o) (res scalar : Std.Array U
   step as ⟨k, hk⟩
   step as ⟨m, hm⟩
   step as ⟨r, hr⟩
-  rw [hr, cpuX25519Base, ← hk]
+  rw [hr, cpuX25519Base, ← hk, ← dalekX25519_eq_rfcx25519]
   exact dalekX25519_base_eq k m hm
 
 /-- The dispatch runs the NEON ladder on a CPU with NEON, on the 32

@@ -1,6 +1,6 @@
 name: Release
 
-# The job writes through the GitHub App token, never GITHUB_TOKEN.
+# Releases use the GitHub App token. Attestations use the scoped Actions token.
 permissions:
   contents: read
 
@@ -28,10 +28,10 @@ on:
       - ".github/workflows/release.yml"
   workflow_dispatch:
     inputs:
-      # Where `main` stood before a release whose crates still need attesting,
-      # such as after a fix to this workflow; empty covers only main's head.
+      # Where `main` stood before a release that still needs publishing, such
+      # as after a fix to this workflow; empty covers only main's head.
       before:
-        description: Commit of main to release and attest the commits after
+        description: Commit of main to release the commits after
         required: false
         default: ""
 
@@ -46,9 +46,9 @@ jobs:
     runs-on: ubuntu-latest
     if: ${{ github.repository_owner == 'kixel-ai' && github.ref == 'refs/heads/main' }}
     # GitHub's limit for a hosted job: prove's run may take 30 minutes for its
-    # keys and up to 300 for HOL Light x86_64, prove.yml's limits, after
+    # keys and up to 150 for HOL Light x86_64, prove.yml's limits, after
     # queueing for runners.
-    timeout-minutes: 360
+    timeout-minutes: 210
     permissions:
       contents: read
       # To read prove's runs.
@@ -83,7 +83,9 @@ jobs:
       # release-plz exchanges the job's OIDC token for a short-lived crates.io
       # publish token (trusted publishing).
       id-token: write
+      attestations: write
     outputs:
+      completed: ${{ steps.pypi.outputs.completed }}
       pyrind: ${{ steps.pypi.outputs.pyrind }}
       pyrind-commit: ${{ steps.pypi.outputs.pyrind-commit }}
       pyrind-cryptography: ${{ steps.pypi.outputs.pyrind-cryptography }}
@@ -107,17 +109,55 @@ jobs:
       - uses: ./.github/actions/nix
 
       - name: Release
-        run: nix develop --command just release "$BEFORE"
+        id: publish
+        run: |
+          nix develop --command just release "$BEFORE"
+          echo "completed=true" >>"$GITHUB_OUTPUT"
         env:
           # `main` before this push, so a release PR that landed mid-batch still
           # publishes; a dispatch's `before`, empty by default.
           BEFORE: ${{ github.event.before || inputs.before }}
           GITHUB_TOKEN: ${{ steps.generate-token.outputs.token }}
+          CRATE_SUBJECTS: ${{ runner.temp }}/release-crates
+
+      # A later publish or GitHub Release can fail after an earlier upload.
+      # Sign the verified archives the publish step staged before it stopped.
+      - name: Describe staged crate builds
+        id: crate-subjects
+        if: ${{ !cancelled() && (steps.publish.outcome == 'success' || steps.publish.outcome == 'failure') }}
+        run: |
+          nix develop --command sh/crate-provenance.sh "$RUNNER_TEMP/release-crates" >"$RUNNER_TEMP/crate-provenance.json"
+          if [[ -s "$RUNNER_TEMP/crate-provenance.json" ]]; then
+            echo "present=true" >>"$GITHUB_OUTPUT"
+          fi
+
+      - name: Attest published crates
+        if: ${{ !cancelled() && steps.crate-subjects.outputs.present == 'true' }}
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: ${{ runner.temp }}/release-crates/*.crate
+          predicate-type: https://slsa.dev/provenance/v1
+          predicate-path: ${{ runner.temp }}/crate-provenance.json
+
+      # sh/cargo-publish.sh leaves a marker for an upload it could not verify,
+      # and sh/release.sh one for a release-plz report it could not reconcile.
+      - name: Fail on missing crate attestations
+        if: ${{ !cancelled() && (steps.publish.outcome == 'success' || steps.publish.outcome == 'failure') }}
+        shell: bash
+        run: |
+          shopt -s nullglob
+          missing=("$RUNNER_TEMP/release-crates"/.missing.*)
+          if ((${#missing[@]})); then
+            cat -- "${missing[@]}"
+            echo "::error::One or more published crates lack verified attestation subjects"
+            exit 1
+          fi
 
       # release-plz tags pyrind's version rather than publishing it, and does
       # not know pyrind-cryptography.
       - name: Find unpublished PyPI releases
         id: pypi
+        if: ${{ !cancelled() && steps.publish.outputs.completed == 'true' }}
         run: |
           for package in pyrind pyrind-cryptography; do
             ref=$(nix develop --command sh/pypi-unpublished.sh "$package")
@@ -131,6 +171,7 @@ jobs:
               echo "pyrind-commit=$commit" >>"$GITHUB_OUTPUT"
             fi
           done
+          echo "completed=true" >>"$GITHUB_OUTPUT"
 
   # release-plz tags rind-openssl and creates its release, without the
   # libraries, which build from the commit the tag names. Its own job, outside
@@ -138,6 +179,7 @@ jobs:
   openssl:
     name: Find an unattached rind-openssl release
     needs: release
+    if: ${{ !cancelled() && needs.release.outputs.completed == 'true' }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -163,81 +205,10 @@ jobs:
             echo "commit=$(git rev-parse --verify "refs/tags/$tag^{commit}")" >>"$GITHUB_OUTPUT"
           fi
 
-  # crates.io keeps no provenance, so GitHub holds an attestation for each
-  # .crate a release published, which `gh attestation verify` checks against
-  # the copy cargo downloads, naming the release commit it was built from.
-  # Read from crates.io rather than from what this run published, so a rerun
-  # after a partial release still attests them. Its own job, outside
-  # `release`, so a crates.io outage here holds back no PyPI release.
-  crates:
-    name: Find released crates
-    needs: release
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    outputs:
-      crates: ${{ steps.crates.outputs.crates }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-
-      - uses: ./.github/actions/nix
-
-      - name: Find the released crates
-        id: crates
-        run: |
-          crates=$(nix develop --command sh/released-crates.sh "$BEFORE")
-          echo "crates=$crates" >>"$GITHUB_OUTPUT"
-        env:
-          BEFORE: ${{ github.event.before || inputs.before }}
-
-  crates-attest:
-    name: Attest crates
-    needs: crates
-    if: needs.crates.outputs.crates != '[]'
-    runs-on: ubuntu-latest
-    environment: publish
-    permissions:
-      contents: read
-      id-token: write
-      attestations: write
-    strategy:
-      matrix:
-        release: ${{ fromJSON(needs.crates.outputs.crates) }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      # The bytes crates.io serves, which `cargo publish` waited to see
-      # published.
-      - name: Download the released crates
-        env:
-          CRATES: ${{ toJSON(matrix.release.crates) }}
-        run: |
-          mkdir "$RUNNER_TEMP/crates"
-          jq -r '.[] | "\(.name) \(.version)"' <<<"$CRATES" | while read -r name version; do
-            curl --fail --silent --show-error --output "$RUNNER_TEMP/crates/$name-$version.crate" \
-              "https://static.crates.io/crates/$name/$name-$version.crate"
-          done
-
-      - name: Describe the build
-        env:
-          COMMIT: ${{ matrix.release.commit }}
-        run: sh/provenance.sh "$COMMIT" refs/heads/main >"$RUNNER_TEMP/provenance.json"
-
-      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
-        with:
-          subject-path: ${{ runner.temp }}/crates/*.crate
-          predicate-type: https://slsa.dev/provenance/v1
-          predicate-path: ${{ runner.temp }}/provenance.json
-
   pyrind-wheels:
     name: pyrind wheels
     needs: release
-    if: needs.release.outputs.pyrind != ''
+    if: ${{ !cancelled() && needs.release.outputs.completed == 'true' && needs.release.outputs.pyrind != '' }}
     permissions:
       contents: read
     uses: ./.github/workflows/python.yml
@@ -250,6 +221,7 @@ jobs:
   pyrind-publish:
     name: pyrind to PyPI
     needs: [release, pyrind-wheels]
+    if: ${{ !cancelled() && needs.pyrind-wheels.result == 'success' }}
     runs-on: ubuntu-latest
     environment: publish
     permissions:
@@ -296,7 +268,7 @@ jobs:
     needs: [release, pyrind-publish]
     # After pyrind-publish, so a release of both installs the new pyrind
     # below, but also when pyrind-publish is skipped for having nothing to do.
-    if: ${{ !cancelled() && needs.release.result == 'success' && needs.release.outputs.pyrind-cryptography != '' && needs.pyrind-publish.result != 'failure' }}
+    if: ${{ !cancelled() && needs.release.outputs.completed == 'true' && needs.release.outputs.pyrind-cryptography != '' && needs.pyrind-publish.result != 'failure' }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -334,6 +306,10 @@ jobs:
   pyrind-cryptography-publish:
     name: pyrind-cryptography to PyPI
     needs: pyrind-cryptography-build
+    # A failed crate attestation fails `release` after its tags exist, so
+    # every job below it names the one result it needs instead of relying on
+    # the implicit success() over all its ancestors.
+    if: ${{ !cancelled() && needs.pyrind-cryptography-build.result == 'success' }}
     runs-on: ubuntu-latest
     environment: publish
     permissions:
@@ -358,7 +334,7 @@ jobs:
   openssl-libraries:
     name: rind-openssl libraries
     needs: openssl
-    if: needs.openssl.outputs.tag != ''
+    if: ${{ !cancelled() && needs.openssl.result == 'success' && needs.openssl.outputs.tag != '' }}
     permissions:
       contents: read
     uses: ./.github/workflows/openssl-libraries.yml
@@ -374,6 +350,7 @@ jobs:
   openssl-release:
     name: rind-openssl release
     needs: [openssl, openssl-libraries]
+    if: ${{ !cancelled() && needs.openssl-libraries.result == 'success' }}
     runs-on: ubuntu-latest
     environment: publish
     permissions:

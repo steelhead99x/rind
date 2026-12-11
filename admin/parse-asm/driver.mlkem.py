@@ -136,6 +136,9 @@ if __name__ == "__main__":
                 ("inout", "a.0.as_mut_ptr() => _"),
             ],
             rust_decl="fn mlkem_unpack(a: &mut %s)" % POLY,
+            # s2n-bignum's frame lets the routine change RAX, which its
+            # instructions never name, so the clobber scan can't find it.
+            return_map=("out", "_"),
             abi_args=[POLY_MUT],
         )
         parse_file(input, d)

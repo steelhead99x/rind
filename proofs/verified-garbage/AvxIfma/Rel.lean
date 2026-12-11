@@ -10,13 +10,15 @@ re-encoded code adds around the ladder's loop, `planFrame` bytes below the
 stack pointer the loop runs with.
 
 Before the frame (`Mode.pre`), the two agree on everything but `F`, which
-the original's regions do not overlap and whose bytes in the original are
-those the frame's release will leave (`lose` of the zeroed frame, with the
-re-encoded code's unknowns), and the unknowns, of which the re-encoded code
-has the `planFrame / 4` that release takes first. In the frame
-(`Mode.frame`), the re-encoded code's stack pointer is `planFrame` lower,
-and `F` is its first writable region. After it (`Mode.post`), they agree on
-everything. In each, every location `A` knows holds what it says.
+the original's regions do not overlap, and the unknowns, of which the
+re-encoded code has the `planFrame / 4` that the frame's release takes
+first. In the frame (`Mode.frame`), the re-encoded code's stack pointer is
+`planFrame` lower, and `F` is its first writable region. After it
+(`Mode.post`), they agree on everything but the `A.dlen` bytes from `F`'s
+base, what the re-encoded code saved in its frame and nothing has written
+since, which the original's regions do not overlap, and the stack pointer is
+`A.top` bytes above that base. In each, every location `A` knows holds what
+it says.
 -/
 
 namespace AvxIfma
@@ -26,11 +28,11 @@ open VG VG.X86_64
 /-- What a `Val` stands for in the original's state. -/
 def Val.get (s : State) : Val → BitVec 256
   | .reg r => s.vy r
-  | .zero => 0
 
 /-- The memory the two machines may disagree on. -/
-def Fof (F : Region) : Mode → Region
-  | .post => ⟨0, 0⟩
+def Fof (F : Region) (A : Abs) : Region :=
+  match A.mode with
+  | .post => ⟨F.base, A.dlen⟩
   | _ => F
 
 def δof : Mode → BitVec 64
@@ -42,13 +44,12 @@ def Wof (F : Region) : Mode → List Region
   | _ => []
 
 structure Rel (F : Region) (A : Abs) (s t : State) : Prop where
-  srel : SRel (Fof F A.mode) (δof A.mode) (Wof F A.mode) s t
+  srel : SRel (Fof F A) (δof A.mode) (Wof F A.mode) s t
   mxcsr : t.mxcsr = s.mxcsr
   syms : t.syms = s.syms
   floc : A.mode ≠ .post →
     F = ⟨s.gpr .rsp - BitVec.ofNat 64 planFrame, planFrame⟩ ∧ planFrame ≤ (s.gpr .rsp).toNat
-  fmem : A.mode ≠ .post → ∀ x, F.Contains x 1 →
-    s.mem x = lose (fun _ => 0) F.base planFrame t.unknowns x
+  stack : A.mode = .post → F.base.toNat + A.top = (s.gpr .rsp).toNat ∧ A.dlen ≤ A.top
   unk : A.mode ≠ .post → ∀ n, s.unknowns n = t.unknowns (n + planFrame / 4)
   unkPost : A.mode = .post → t.unknowns = s.unknowns
   regsLen : A.regs.length = 16
@@ -98,6 +99,12 @@ theorem slot_setSlot (A : Abs) (j k : Nat) (hj : j < A.slots.length) (v : Option
     (A.setSlot j v).reg p = A.reg p := rfl
 
 @[simp] theorem kill_mode (A : Abs) (r : VReg) : (A.kill r).mode = A.mode := rfl
+@[simp] theorem kill_dlen (A : Abs) (r : VReg) : (A.kill r).dlen = A.dlen := rfl
+@[simp] theorem kill_top (A : Abs) (r : VReg) : (A.kill r).top = A.top := rfl
+@[simp] theorem setReg_dlen (A : Abs) (p : XReg) (v : Option Val) : (A.setReg p v).dlen = A.dlen := rfl
+@[simp] theorem setReg_top (A : Abs) (p : XReg) (v : Option Val) : (A.setReg p v).top = A.top := rfl
+@[simp] theorem setSlot_dlen (A : Abs) (j : Nat) (v : Option Val) : (A.setSlot j v).dlen = A.dlen := rfl
+@[simp] theorem setSlot_top (A : Abs) (j : Nat) (v : Option Val) : (A.setSlot j v).top = A.top := rfl
 @[simp] theorem setReg_mode (A : Abs) (p : XReg) (v : Option Val) : (A.setReg p v).mode = A.mode := rfl
 @[simp] theorem setSlot_mode (A : Abs) (j : Nat) (v : Option Val) : (A.setSlot j v).mode = A.mode := rfl
 @[simp] theorem kill_regs_length (A : Abs) (r : VReg) : (A.kill r).regs.length = A.regs.length := by
@@ -114,6 +121,12 @@ theorem slot_setSlot (A : Abs) (j k : Nat) (hj : j < A.slots.length) (v : Option
     (A.setSlot j v).regs.length = A.regs.length := rfl
 
 end Abs
+
+@[simp] theorem Fof_kill (F : Region) (A : Abs) (r : VReg) : Fof F (A.kill r) = Fof F A := rfl
+@[simp] theorem Fof_setReg (F : Region) (A : Abs) (p : XReg) (v : Option Val) :
+    Fof F (A.setReg p v) = Fof F A := rfl
+@[simp] theorem Fof_setSlot (F : Region) (A : Abs) (j : Nat) (v : Option Val) :
+    Fof F (A.setSlot j v) = Fof F A := rfl
 
 /-! ## Vector writes -/
 
@@ -153,10 +166,9 @@ theorem Rel.vgWrite {F : Region} {A : Abs} {s s₁ t : State} (h : Rel F A s t) 
   have get : ∀ w : Val, w ≠ .reg d → w.get s₁ = w.get s := by
     intro w hw; cases w with
     | reg r => exact hd r fun e => hw (e ▸ rfl)
-    | zero => rfl
-  obtain ⟨⟨g, rs, cf, zf, sf, of, rd, wr, mem, sep⟩, mx, sy, floc, fmem, unk, unkP, rl, sl, vr, vs⟩ := h
+  obtain ⟨⟨g, rs, cf, zf, sf, of, rd, wr, mem, sep⟩, mx, sy, floc, stk, unk, unkP, rl, sl, vr, vs⟩ := h
   refine ⟨⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
-  all_goals try simp only [Abs.kill_mode, hv.gpr, hv.cf, hv.zf, hv.sf, hv.of, hv.mem, hv.rd, hv.wr,
+  all_goals try simp only [Abs.kill_mode, Abs.kill_dlen, Abs.kill_top, Fof_kill, hv.gpr, hv.cf, hv.zf, hv.sf, hv.of, hv.mem, hv.rd, hv.wr,
     hv.unknowns, hv.mxcsr, hv.syms, Abs.kill_regs_length, Abs.kill_slots_length]
   all_goals first | assumption | skip
   · intro p w hw; rw [Abs.reg_kill] at hw; split at hw
@@ -171,9 +183,9 @@ original's state, if anything. -/
 theorem Rel.vexWrite {F : Region} {A : Abs} {s t t₁ : State} (h : Rel F A s t) (hv : VecOnly t t₁)
     (p : XReg) (hp : ∀ q, q ≠ p → t₁.ymm q = t.ymm q) (v : Option Val)
     (hval : ∀ w, v = some w → t₁.ymm p = w.get s) : Rel F (A.setReg p v) s t₁ := by
-  obtain ⟨⟨g, rs, cf, zf, sf, of, rd, wr, mem, sep⟩, mx, sy, floc, fmem, unk, unkP, rl, sl, vr, vs⟩ := h
+  obtain ⟨⟨g, rs, cf, zf, sf, of, rd, wr, mem, sep⟩, mx, sy, floc, stk, unk, unkP, rl, sl, vr, vs⟩ := h
   refine ⟨⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
-  all_goals try simp only [Abs.setReg_mode, hv.gpr, hv.cf, hv.zf, hv.sf, hv.of, hv.mem, hv.rd, hv.wr,
+  all_goals try simp only [Abs.setReg_mode, Abs.setReg_dlen, Abs.setReg_top, Fof_setReg, hv.gpr, hv.cf, hv.zf, hv.sf, hv.of, hv.mem, hv.rd, hv.wr,
     hv.unknowns, hv.mxcsr, hv.syms, Abs.setReg_regs_length, Abs.setReg_slots_length, Abs.setReg_slot]
   all_goals first | assumption | skip
   · intro q w hw; rw [Abs.reg_setReg _ rl] at hw; split at hw
