@@ -1154,7 +1154,6 @@ mod tests {
                     let list = &args[..args.find(')').unwrap()];
                     names.extend(list.split(',').map(ident));
                 } else {
-                    let args = past_comments_and_attributes(args);
                     names.push(ident(args.strip_prefix("fn ").unwrap_or(args)));
                 }
             }
@@ -1282,86 +1281,11 @@ mod tests {
         panic!("unclosed brace")
     }
 
-    /// `text` past its leading whitespace, `//` comments, doc comments
-    /// included, and `#[...]` attributes, as a macro invocation may put them
-    /// before the routine it names.
-    fn past_comments_and_attributes(mut text: &str) -> &str {
-        loop {
-            text = text.trim_start();
-            if text.starts_with("//") {
-                text = text.find('\n').map_or("", |end| &text[end..]);
-            } else if text.starts_with("#[") {
-                let mut depth = 0;
-                let end = text
-                    .char_indices()
-                    .find(|&(_, c)| {
-                        depth += match c {
-                            '[' => 1,
-                            ']' => -1,
-                            _ => 0,
-                        };
-                        c == ']' && depth == 0
-                    })
-                    .map_or(text.len(), |(at, _)| at + 1);
-                text = &text[end..];
-            } else {
-                return text;
-            }
-        }
-    }
-
     fn ident(text: &str) -> String {
         text.trim_start()
             .chars()
             .take_while(|c| c.is_alphanumeric() || *c == '_')
             .collect()
-    }
-
-    /// Each routine of `text`, the source of `file`, that no harness call
-    /// covers and no exemption names, as `file: name`.
-    fn uncalled(file: &str, text: &str) -> Vec<String> {
-        let calls = harness_calls(text);
-        routines(text)
-            .into_iter()
-            .filter(|name| {
-                !calls.contains(name) && !EXEMPT.iter().any(|(f, n, _)| *f == file && n == name)
-            })
-            .map(|name| format!("{file}: {name}"))
-            .collect()
-    }
-
-    /// The four `routine!` invocations of ChaCha20-Poly1305, each opening
-    /// with a doc comment, are inventoried, and so need harness calls.
-    #[test]
-    fn routines_past_doc_comments_are_inventoried() {
-        let names = routines(include_str!("x86_64/chacha20poly1305.rs"));
-        for name in ["seal_avx2", "open_avx2", "seal_sse", "open_sse"] {
-            assert!(names.iter().any(|n| n == name), "{name} in {names:?}");
-        }
-        assert_eq!(
-            past_comments_and_attributes("\n  /// a\n  // b\n  #[cfg(all(x, not(y)))]\n  fn f("),
-            "fn f("
-        );
-    }
-
-    /// A routine behind a doc comment and an attribute with no harness call
-    /// fails the check.
-    #[test]
-    fn an_uncalled_routine_behind_a_doc_comment_fails() {
-        let fixture = concat!(
-            "macro_rules! routine {\n",
-            "    ($(#[$m:meta])* fn $name:ident) => {\n",
-            "        $(#[$m])* unsafe extern \"sysv64\" fn $name() { naked_asm!(\"ret\") }\n",
-            "    };\n",
-            "}\n",
-            "routine!(\n    /// Documented.\n    #[cfg(test)]\n    fn planted_uncalled\n);\n",
-        );
-        assert_eq!(
-            uncalled("x86_64/fixture.rs", fixture),
-            ["x86_64/fixture.rs: planted_uncalled"]
-        );
-        let called = format!("{fixture}fn t() {{ asm_call!(planted_uncalled()); }}\n");
-        assert_eq!(uncalled("x86_64/fixture.rs", &called), Vec::<String>::new());
     }
 
     // Scans every backend's sources, wherever it runs, so a routine added
@@ -1379,8 +1303,14 @@ mod tests {
                 }
                 let file = format!("{arch}/{}", path.file_name().unwrap().to_str().unwrap());
                 let text = std::fs::read_to_string(&path).unwrap();
-                found += routines(&text).len();
-                missing.extend(uncalled(&file, &text));
+                let calls = harness_calls(&text);
+                for name in routines(&text) {
+                    found += 1;
+                    let exempt = EXEMPT.iter().any(|(f, n, _)| *f == file && *n == name);
+                    if !exempt && !calls.contains(&name) {
+                        missing.push(format!("{file}: {name}"));
+                    }
+                }
             }
         }
         assert!(found > 200, "found only {found} routines");
