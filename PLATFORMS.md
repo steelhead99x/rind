@@ -51,9 +51,12 @@ them. Builds for `x86_64` macOS are untested.
   verified-garbage's. That check reads sysfs once, on the first P-256 ECDH,
   agreement or ECDSA key generation or key load (from a scalar, PKCS#8, or SEC 1),
   public key derivation, or ECDSA signing, and no other detection opens a
-  file; verification and public key parsing never read it. On those
-  two cores, a process whose seccomp filter kills or traps on `openat` must run
-  one such operation, such as generating a key, before it installs the filter.
+  file; in rind itself, verification and public key parsing never read it.
+  The FIPS module's known-answer tests load a P-256 key, sign, and run ECDH,
+  so there the first ECDSA verification or ECDH on any curve reads it too. On
+  those two cores, a process whose seccomp filter kills or traps on `openat`
+  must run one such operation, such as generating a key, or under the FIPS
+  module `rind_fips::self_test()`, before it installs the filter.
 - `x86_64` runs on every x86_64 CPU. It needs a target that enables SSE2,
   as every one with an OS does; `x86_64-unknown-none` and
   `x86_64-unknown-uefi` disable it and run the portable backend. Without `aes` and `pclmulqdq`, as on

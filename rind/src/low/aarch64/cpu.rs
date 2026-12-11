@@ -201,8 +201,9 @@ pub(crate) fn wide_multiplier() -> bool {
 /// reads every CPU's `midr_el1` from sysfs (see [`homogeneous_p256_host`]):
 /// that file access happens only on the first P-256 ECDH, agreement or
 /// ECDSA key generation or loading, public key derivation, or ECDSA signing
-/// (the callers of `p256_vg::P256::check_public_key` and `check_ecdh`), never
-/// in the detection X25519, Ed25519, or P-384 share.
+/// (the callers of `p256_vg::P256::check_public_key` and `check_ecdh`, which
+/// the FIPS module's ECDSA and ECDH self-tests reach on any curve), never in
+/// the detection X25519, Ed25519, or P-384 share.
 #[inline]
 pub(crate) fn narrow_p256_core() -> bool {
     match P256.load(Ordering::Relaxed) {
