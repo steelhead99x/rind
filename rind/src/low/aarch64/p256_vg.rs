@@ -47,7 +47,7 @@ impl P256 {
     /// [`Self::check`], for the public key's derivation, which measured
     /// faster than rind's too.
     pub(crate) fn check_public_key() -> Option<Self> {
-        Self::check()
+        None
     }
 
     /// The public key `dG` of the private key `d`, big-endian, as an X9.62
