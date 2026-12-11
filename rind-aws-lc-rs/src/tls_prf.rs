@@ -2,9 +2,6 @@
 //! as TLS 1.2 and [RFC 7627](https://www.rfc-editor.org/rfc/rfc7627)'s extended
 //! master secret use it.
 //!
-//! `P_hash` is built here on [`hmac`], so with `fips` each HMAC runs in the
-//! module, though the PRF itself is not a module service.
-//!
 //! # Example
 //!
 //! ```rust

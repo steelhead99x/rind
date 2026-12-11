@@ -190,8 +190,6 @@ fn kem() {
 }
 
 /// A decapsulation key's saved bytes, and the key loaded from them.
-// With `fips` the module saves and loads no decapsulation key.
-#[cfg(not(feature = "fips"))]
 #[test]
 fn kem_key_bytes() {
     let bytes = kem::DecapsulationKey::generate(&kem::ML_KEM_768)

@@ -50,18 +50,6 @@ impl Algorithm {
         }
     }
 
-    /// With `fips`, the module's algorithm, which approves ECDH alone:
-    /// X25519 stays in rind, as in aws-lc-rs's FIPS build.
-    #[cfg(feature = "fips")]
-    fn module(&self) -> Option<&'static rind_fips::agreement::Algorithm> {
-        match self.id {
-            AlgorithmId::EcdhP256 => Some(&rind_fips::agreement::ECDH_P256),
-            AlgorithmId::EcdhP384 => Some(&rind_fips::agreement::ECDH_P384),
-            AlgorithmId::EcdhP521 => Some(&rind_fips::agreement::ECDH_P521),
-            AlgorithmId::X25519 => None,
-        }
-    }
-
     fn private_key_len(&self) -> usize {
         match self.id {
             AlgorithmId::EcdhP256 | AlgorithmId::X25519 => 32,

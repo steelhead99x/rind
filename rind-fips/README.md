@@ -88,5 +88,4 @@ These are in `rind` but not here, since FIPS 140-3 does not approve them:
 
 Nor is there a `TlsRecordOpeningKey`, as aws-lc-rs has: opening a TLS 1.3
 record checks nothing that opening any AES-GCM message doesn't, so
-`aead::Key` opens them, and a FIPS build of rind-aws-lc-rs wraps it to back
-aws-lc-rs's type.
+`aead::Key` opens them.
