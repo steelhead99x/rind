@@ -950,15 +950,17 @@ step() {
         check:versions) run sh/adapter-versions.sh ;;
         check:esp32s3)
             run python3 admin/esp32s3-poly1305 --self-test
-            # The toolchain's release assets are for x86_64 Linux only.
+            # The toolchain's release assets are for x86_64 Linux only, so
+            # elsewhere the fixtures decide and the weekly workflow scans. It
+            # installs into a cache of its own, never a developer's
+            # ~/.espressif, which it would otherwise extract over.
             if [[ "$(uname -sm)" == "Linux x86_64" ]]; then
-                run admin/esp32s3-toolchain
-                run python3 admin/esp32s3-poly1305
-            elif [[ -n "${CI_STRICT:-}" ]]; then
-                echo "error: check:esp32s3 needs an x86_64 Linux host for the esp toolchain" >&2
-                return 1
+                RIND_ESP_ROOT=${XDG_CACHE_HOME:-$HOME/.cache}/rind/esp32s3-1.97.0.0 \
+                    run admin/esp32s3-toolchain
+                RIND_ESP_ROOT=${XDG_CACHE_HOME:-$HOME/.cache}/rind/esp32s3-1.97.0.0 \
+                    run python3 admin/esp32s3-poly1305
             else
-                echo "check:esp32s3: skipping the scan, whose toolchain is for x86_64 Linux" >&2
+                echo "check:esp32s3: scanned only by its fixtures here; the esp toolchain is for x86_64 Linux" >&2
             fi
             ;;
         check:semver)

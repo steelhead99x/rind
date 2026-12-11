@@ -496,8 +496,9 @@ through its literal's relocation, on any branch in `tag`, and on a branch in
 carry of a `u64` add, which LLVM emits there as a branch. Its taint follows
 stack slots written through a copy of `a1` and a zero-overhead loop's
 return to its start. A PR that changes `poly1305_32.rs`, the scan, or its
-toolchain runs it on x86_64 Linux; otherwise `check:vartime` runs its
-fixtures and the weekly workflow scans.
+toolchain runs it on x86_64 Linux, installing the toolchain into
+`~/.cache/rind/esp32s3-1.97.0.0` rather than `~/.espressif`; elsewhere, and
+for other changes, its fixtures run and the weekly workflow scans.
 The weekly `ctgrind` workflow's `profile` job reruns the valgrind suites and
 BINSEC on x86_64 as consumers often build rind: with thin LTO, and at
 `opt-level = "z"` with fat LTO and one codegen unit, where LLVM divides by a
