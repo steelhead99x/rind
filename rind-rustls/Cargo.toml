@@ -1,6 +1,6 @@
 [package]
 name = "rind-rustls"
-version = "0.23.5"
+version = "0.23.6"
 edition = "2024"
 repository = "https://github.com/kixel-ai/rind"
 homepage = "https://rind.kixel.ai"
