@@ -527,11 +527,6 @@ mod dit {
         (out & DIT == DIT) as u32
     }
 
-    // Not inlined: `admin/dit-disasm` follows every path from this `msr`, and
-    // an inlined copy lets the caller's own code interleave with the barrier
-    // choice. On main, inlined at 320 sites on aarch64-apple-darwin, one in
-    // `hmac::Keying<LegacySha1>::with_key` showed a path with no barrier.
-    #[inline(never)]
     #[target_feature(enable = "dit")]
     pub(super) fn write(on: u32) {
         if on > 0 {

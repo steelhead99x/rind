@@ -104,14 +104,17 @@ def build(name, target, flags):
 
 
 def functions(tool, rlib):
-    """Each function's instructions: a list of (address, mnemonic, operands,
-    relocation symbol), in order."""
+    """Each function and its instructions: (name, [(address, mnemonic,
+    operands, relocation symbol)]), in order. Names repeat: each Mach-O object
+    in the rlib has an `ltmp0`, and its addresses overlap the others', so
+    merging them would follow a branch into another object's code."""
     out = run([tool, "-d", "-r", "-C", "--no-show-raw-insn", rlib], stderr=subprocess.DEVNULL)
-    funcs, current = {}, None
+    funcs, current = [], None
     for line in out.splitlines():
         m = FUNCTION.match(line)
         if m:
-            current = funcs.setdefault(m[2], [])
+            current = []
+            funcs.append((m[2], current))
             continue
         if current is None:
             continue
@@ -253,9 +256,9 @@ def check(tool, name, target, flags, expected):
     rlib = build(name, target, flags)
     sites, failures, seen_all = 0, [], set()
     funcs = functions(tool, rlib)
-    holders = [insns for func, insns in funcs.items() if "speculation_barrier" in func]
+    holders = [insns for func, insns in funcs if "speculation_barrier" in func]
     callee_has_sb = bool(holders) and all(any(m == "sb" for _, m, _, _ in i) for i in holders)
-    for func, insns in sorted(funcs.items()):
+    for func, insns in sorted(funcs, key=lambda f: f[0]):
         for i, (addr, mnem, ops, _) in enumerate(insns):
             if mnem != "msr" or ops.replace(" ", "").lower() != "dit,#0x1":
                 continue
