@@ -431,7 +431,7 @@ AES-KWP, which each call names.
 | aws-lc-rs | rind |
 |---|---|
 | `cmac`, `kdf` (KBKDF and SSKDF) | none; [aws-lc-rs extras](quest/m3/parity/aws-lc-extras.md) |
-| `tls_prf` | the same API in the [rind-aws-lc-rs](#rind-aws-lc-rs) checkout, pending release |
+| `tls_prf` | the same API in [rind-aws-lc-rs](#rind-aws-lc-rs) 1.0.4 or later |
 | `pkcs8::Document` | `encoding::Pkcs8`, `encoding::Spki` |
 | `encoding`'s `AsDer`, `AsBigEndian`, and `AsRawBytes` | a key pair's `to_pkcs8()` and a public key's `to_spki()`; an ECDSA key pair's `to_sec1()` and `to_scalar()`, and an Ed25519 key pair's `to_pkcs8v1()` and `to_seed()`; other raw keys none |
 | `io::Positive`, `io::der`, `iv::FixedLength`, `test`, `test_file!`, `unstable`, and ring's `deprecated_test` | none |
@@ -480,8 +480,8 @@ that `cargo tree -i aws-lc-rs` prints only `aws-lc-rs v1.999.0` from
 rind-patch and `cargo tree -i aws-lc-sys` finds no package: an exact or
 bounded requirement can keep the original. rustls's `aws_lc_rs` provider,
 rustls-webpki's `aws-lc-rs` feature, and rcgen's `aws_lc_rs` feature build
-on the patch. Rustls's default `tls12` feature requires `tls_prf`, which the
-published rind-aws-lc-rs 1.0.3 lacks. The patch fixture exercises TLS 1.2
+on the patch. Rustls's default `tls12` feature requires `tls_prf`, which
+rind-aws-lc-rs has from 1.0.4 on. The patch fixture exercises TLS 1.2
 with the adapter from this checkout ([`sh/patch.sh`](sh/patch.sh)). The
 adapter accepts every aws-lc-rs feature but `fips`, since rind has no
 validated FIPS 140-3 module, and wipes keys as aws-lc-rs does. In a tree that

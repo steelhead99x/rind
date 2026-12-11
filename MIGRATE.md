@@ -69,8 +69,8 @@ the old backend's feature in otherwise the same command.
    alone may keep it, unless the tree needs the patch, which replaces
    dev-dependencies' aws-lc-rs too. When the tree enables rustls's
    `aws_lc_rs` and `tls12` features together, including through its
-   defaults, the shim needs a released rind-aws-lc-rs that exports
-   `tls_prf`. Version 1.0.3 does not export it. Cargo unifies features
+   defaults, the shim needs rind-aws-lc-rs 1.0.4 or later, which
+   exports `tls_prf`. Cargo unifies features
    enabled anywhere in the tree, including `tls12` from rind-rustls's
    defaults.
 
@@ -184,9 +184,9 @@ Commit as you go, with messages in the project's style.
 ## 3. Verify
 
 1. Confirm nothing that ships links ring or aws-lc-rs: for each feature set
-   the project ships, or a library's rind feature, the three `cargo tree`
-   commands from the survey print no dependency path, or only
-   dev-dependencies. With the ring patch, `-i ring` instead prints
+   the project ships, or a library's rind feature, the `-i ring`,
+   `-i aws-lc-rs`, and `-i aws-lc-sys` commands that open the survey print no
+   dependency path, or only dev-dependencies. With the ring patch, `-i ring` instead prints
    `ring v0.17.999` from rind-patch and no other ring. With the aws-lc-rs
    patch, `-i aws-lc-rs` prints only `aws-lc-rs v1.999.0` from rind-patch,
    and `-i aws-lc-sys` and `-i aws-lc-fips-sys` still find no package.

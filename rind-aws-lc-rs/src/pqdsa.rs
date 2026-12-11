@@ -614,7 +614,7 @@ fn rsa_private_key(pkcs8: &[u8]) -> bool {
         return false;
     }
     // This asks how aws-lc parses, including a modulus of an odd number of
-    // bits, which aws-lc parses and rind-fips would refuse.
+    // bits.
     ::rind::rsa::KeyPair::from_pkcs8(pkcs8).is_ok() || unbacked_rsa_size(parts.private_key)
 }
 
