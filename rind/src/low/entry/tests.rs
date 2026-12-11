@@ -973,23 +973,30 @@ fn a_thread_spawned_under_a_guard_holds_nothing() {
 #[cfg(all(debug_assertions, rind_dit, unix))]
 static SIGNALLED: std::sync::Mutex<Vec<Option<bool>>> = std::sync::Mutex::new(Vec::new());
 
-/// A signal handler that makes a secret call, and one that sets DIT and
-/// returns with it set. Test-only: it locks a mutex, which is not
-/// async-signal-safe in general, but the signal is raised synchronously on
-/// a thread that holds no lock.
+/// A signal handler that makes a secret call. On Linux it then sets DIT and
+/// returns with it set, which the kernel's signal return undoes. Test-only:
+/// it locks a mutex, which is not async-signal-safe in general, but the
+/// signal is raised synchronously on a thread that holds no lock.
 #[cfg(all(debug_assertions, rind_dit, unix))]
 extern "C" fn on_signal(_: libc::c_int) {
     let found = dit_on();
     drop(super::Entry::new_secret());
     let left = dit_on();
-    let _ = crate::low::enter_cpu_state();
+    // Apple's sigreturn leaves PSTATE.DIT as the handler left it, so setting
+    // it here would change the interrupted code. Linux restores the
+    // interrupted PSTATE, DIT included, even when the handler returns with
+    // DIT set.
+    if !cfg!(target_vendor = "apple") {
+        let _ = crate::low::enter_cpu_state();
+    }
     SIGNALLED.lock().unwrap().extend([found, left]);
 }
 
 /// A signal handler that runs rind under a guard, or outside one, leaves the
-/// interrupted code's DIT as it was: rind restores what the handler found,
-/// and the kernel's signal return restores the interrupted PSTATE, DIT
-/// included, even after a handler that left DIT set.
+/// interrupted code's DIT as it was. rind restores what the handler found.
+/// On Linux the kernel's signal return also restores the interrupted PSTATE,
+/// DIT included, even after a handler that left DIT set. Apple's sigreturn
+/// does not, so the handler there does not leave DIT set.
 #[cfg(all(debug_assertions, rind_dit, unix))]
 #[test]
 fn a_signal_handler_leaves_the_interrupted_dit() {
