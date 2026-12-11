@@ -521,13 +521,7 @@ impl<C: Curve, const ELEMENT: usize, const CT: usize> AsRef<[u8]> for Ciphertext
 
 /// The CG framework's `C2PRICombiner`: SHA3-256 of
 /// `ss_PQ || ss_T || ct_T || ek_T || label`.
-fn combiner(
-    ss_pq: &[u8; 32],
-    ss_t: &[u8],
-    ct_t: &[u8],
-    ek_t: &[u8],
-    label: &[u8],
-) -> SharedSecret {
+fn combiner(ss_pq: &[u8; 32], ss_t: &[u8], ct_t: &[u8], ek_t: &[u8], label: &[u8]) -> SharedSecret {
     let mut h = Sha3_256Context::new();
     h.update(ss_pq);
     h.update(ss_t);
