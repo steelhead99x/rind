@@ -335,7 +335,7 @@ link = "https://github.com/kixel-ai/rind/blob/main/proofs/Rind/X86_64/P256Signat
 library = "rind"
 operations = ["p256-ecdsa-verify", "p256-ecdsa-verify-der"]
 arch = "aarch64"
-proof = "rind's Lean proof of P-256 ECDSA verification, including DER signature decoding, composed with pyca/verified-garbage's Lean proof of vg_ecdsa_p256_verify, which rind runs on every aarch64 CPU"
+proof = "rind's Lean proof, through Aeneas and hand models of the function-pointer dispatch, which Aeneas cannot translate, of its signature API's P-256 ECDSA verification with SHA-256, of fixed-length signatures and of DER signatures, whose decoding rind's Lean proof shows accepts exactly DER's encoding of two integers, composed with pyca/verified-garbage's Lean proof of vg_ecdsa_p256_verify, which rind runs on every aarch64 CPU, whose instructions rind cosimulates against its ISA models, and rind's Lean proof that its SEC 1 and FIPS 186-5 specs are HOL Light's"
 link = "https://github.com/kixel-ai/rind/blob/main/proofs/Rind/X86_64/P256Signature.lean"
 
 [[verified]]
