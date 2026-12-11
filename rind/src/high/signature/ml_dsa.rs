@@ -422,9 +422,7 @@ impl Drop for Seed {
 fn streaming_signer_and_verifier_can_be_named_and_copied() {
     let key = KeyPair::<MlDsa44>::from_seed(&[7; 32]).unwrap();
     let signer = key.signer(b"ctx").unwrap();
-    let _ = signer.clone();
-    assert!(format!("{signer:?}").contains("Signer"));
+    assert!(format!("{:?}", signer.clone()).contains("Signer"));
     let verifier = key.public_key().verifier(b"ctx").unwrap();
-    let copied = verifier.clone();
-    assert!(format!("{copied:?}").contains("Verifier"));
+    assert!(format!("{:?}", verifier.clone()).contains("Verifier"));
 }
