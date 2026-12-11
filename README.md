@@ -216,8 +216,14 @@ releasing it when the closure returns or unwinds. Each rind call already
 toggles DIT at most once, however much it computes inside.
 
 After setting DIT, rind runs the speculation barrier Apple asks for on
-Apple's platforms: `sb` where the core has it, else `dsb nsh; isb sy`. On
-any other aarch64 core it runs none, which is what the Arm architecture
+Apple's cores: `sb` where the core has it, else `dsb nsh; isb sy`. It
+runs on Apple's own platforms and after every DIT set on aarch64 Linux,
+whatever the core, since Linux also runs on Apple silicon, bare or in a
+VM. Picking Apple's cores from `MIDR_EL1` there would put a branch before
+the barrier, and a mispredicted branch would skip it speculatively. Linux
+sets DIT only where the kernel reports it. On Android, the one other OS
+where Rust's detection finds DIT (not Windows or the BSDs), it runs none,
+which is what the Arm architecture
 requires (Arm ARM DDI 0487 M.d, sections C5.1.3.3 and B1.5.6): a write to
 PSTATE.DIT takes effect in program order, and instructions run
 speculatively after it count as running with DIT set. There, the guarantee

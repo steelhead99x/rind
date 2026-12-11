@@ -404,9 +404,9 @@ fn detect_wide_multiplier() -> bool {
     true
 }
 
-/// `RIND_TEST_MIDR=a72|narrow|wide|none` stands in for `MIDR_EL1`: a
-/// Cortex-A72 r0p3, a Cortex-A76 r4p1, a Neoverse V1 r1p1, or a kernel
-/// without `HWCAP_CPUID`.
+/// `RIND_TEST_MIDR=a72|narrow|wide|apple|none` stands in for `MIDR_EL1`: a
+/// Cortex-A72 r0p3, a Cortex-A76 r4p1, a Neoverse V1 r1p1, an Apple M1
+/// Firestorm r1p0, or a kernel without `HWCAP_CPUID`.
 /// Not in the FIPS module, where no variable names the part.
 #[cfg(all(
     rind_std,
@@ -419,6 +419,7 @@ fn midr_fixture() -> Option<Option<u64>> {
         Some("a72") => Some(0x410f_d083),
         Some("narrow") => Some(0x414f_d0b1),
         Some("wide") => Some(0x411f_d401),
+        Some("apple") => Some(0x611f_0230),
         Some("none") => None,
         _ => return None,
     };
@@ -538,16 +539,25 @@ mod dit {
     }
 
     /// The barrier after `msr DIT, #1`: Apple's sequence on Apple's targets
-    /// (and in the FIPS module's code), none on any other aarch64 target.
+    /// (and in the FIPS module's code), and on every aarch64 Linux target,
+    /// whatever the core. Linux runs on Apple silicon, bare or in a VM
+    /// (Asahi, OrbStack, UTM), where `aarch64-unknown-linux-gnu` is still
+    /// the core Apple's advice is for. Choosing by `MIDR_EL1` would put a
+    /// branch between the `msr` and the barrier, and a mispredicted branch
+    /// would run the caller's code speculatively with no barrier, so Linux
+    /// does not branch: every DIT set there is followed by the barrier.
+    /// Whether DIT is set at all still depends on the kernel reporting it.
+    /// Elsewhere no barrier runs: of the other targets, rind finds DIT only
+    /// on Android (PLATFORMS.md).
     ///
     /// The Arm architecture needs none. "Writes to PSTATE occur in program
     /// order without the need for additional synchronization" (Arm ARM DDI
     /// 0487 M.d, C5.1.3.3), and "Instructions speculatively executed between
     /// the change of PSTATE.DIT from 0 to 1 and the change of PSTATE.DIT from
     /// 1 to 0 are considered part of the data-independent-time sequence of
-    /// code" (B1.5.6). So on a core that is not Apple's, rind relies on that
-    /// architectural rule alone. No core other than Apple's has been tested
-    /// for it here. The sources are in benchmarks/apple-dit-barrier.md.
+    /// code" (B1.5.6). Off Linux and Apple's targets rind relies on that
+    /// rule alone. No core other than Apple's has been tested for it here.
+    /// The sources are in benchmarks/apple-dit-barrier.md.
     ///
     /// Apple asks for a speculation barrier after setting DIT: "To ensure
     /// that subsequent instruction timing reflects the updated DIT processor
@@ -580,7 +590,7 @@ mod dit {
             rind_dit_barrier = "apple",
             all(
                 not(any(rind_dit_barrier = "isb", rind_dit_barrier = "none")),
-                any(target_vendor = "apple", rind_fips)
+                any(target_vendor = "apple", rind_fips, target_os = "linux")
             )
         ))]
         apple_barrier();
@@ -599,7 +609,7 @@ mod dit {
             rind_dit_barrier = "apple",
             all(
                 not(any(rind_dit_barrier = "isb", rind_dit_barrier = "none")),
-                any(target_vendor = "apple", rind_fips)
+                any(target_vendor = "apple", rind_fips, target_os = "linux")
             )
         )),
         allow(
@@ -632,7 +642,7 @@ mod dit {
             rind_dit_barrier = "apple",
             all(
                 not(any(rind_dit_barrier = "isb", rind_dit_barrier = "none")),
-                any(target_vendor = "apple", rind_fips)
+                any(target_vendor = "apple", rind_fips, target_os = "linux")
             )
         )),
         allow(
@@ -1126,13 +1136,19 @@ mod tests {
     #[cfg(target_os = "linux")]
     #[test]
     fn detected_value_matches_midr() {
+        // A `RIND_TEST_MIDR` fixture stands in for the register, so with one
+        // set for the whole binary the picks follow it, not this host.
+        #[cfg(all(any(debug_assertions, rind_cpu_disable), not(rind_fips)))]
+        let fixture = midr_fixture().is_some();
+        #[cfg(not(all(any(debug_assertions, rind_cpu_disable), not(rind_fips))))]
+        let fixture = false;
         // On a big.LITTLE host the thread can move between cores, and each
         // core reads its own MIDR_EL1. Compare only when both reads around
         // the detection agree.
         let midr = read_midr();
         let detected = detect_wide_multiplier();
         let alt2 = detect_keccak_alt2();
-        if read_midr() == midr {
+        if !fixture && read_midr() == midr {
             assert_eq!(detected, midr.is_none_or(wide_from_midr));
             assert_eq!(alt2, midr.is_some_and(cortex_a72));
         }
@@ -1155,7 +1171,8 @@ mod tests {
     }
 
     /// `a72` is Cortex-A72, `narrow` is Cortex-A76, `wide` is Neoverse V1,
-    /// `none` has no `HWCAP_CPUID`. Only `a72` runs `_alt2`.
+    /// `apple` is an M1 core, `none` has no `HWCAP_CPUID`. Only `a72` runs
+    /// `_alt2`.
     #[cfg(all(
         target_os = "linux",
         any(debug_assertions, rind_cpu_disable),
@@ -1172,7 +1189,7 @@ mod tests {
             println!("{CHILD} {mode}");
             return;
         }
-        for mode in ["a72", "narrow", "wide", "none"] {
+        for mode in ["a72", "narrow", "wide", "apple", "none"] {
             let stdout = run_child(
                 concat!(module_path!(), "::midr_fixture_selects_the_schedule"),
                 &[(CHILD, "1"), ("RIND_TEST_MIDR", mode)],

@@ -70,9 +70,12 @@ Outside the model:
 - Power, electromagnetic, and acoustic analysis, and physical access.
 - Speculative execution beyond what the constant-time rule gives: only
   secret-independent control flow and addresses stand against it. The one
-  speculation barrier rind adds follows setting DIT on Apple's platforms, as
-  Apple asks, so no instruction after it runs speculatively without DIT. On
-  other aarch64 cores, where rind sets DIT too, it adds none and relies on
+  speculation barrier rind adds follows setting DIT on Apple's cores, as
+  Apple asks, so no instruction after it runs speculatively without DIT:
+  on Apple's platforms, and after every DIT set on aarch64 Linux whatever
+  the core, since Linux runs on Apple silicon too and a branch on the part
+  could be mispredicted. On Android, where rind sets DIT too (it finds
+  none on Windows or the BSDs; PLATFORMS.md), it adds none and relies on
   the Arm architecture (Arm ARM DDI 0487 M.d, C5.1.3.3 and B1.5.6),
   untested on hardware. The FIPS module's code keeps Apple's barrier on
   every target, its glibc Linux cores included. `admin/dit-disasm` checks
