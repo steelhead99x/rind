@@ -15,4 +15,3 @@ Split from [chacha20-poly1305-portable](/quest/m5/verified/chacha20-poly1305-por
 ## Related
 
 - [ChaCha20-Poly1305 is proven on x86_64 without SSE4.1](/quest/m5/verified/chacha20-poly1305-portable.md) - sibling proof for x86_64 scalar `poly1305.rs`
-- [The ESP32-S3 Poly1305 scan covers the shipping target and the code paths it misses](/quest/m2/confidence/esp32s3-poly1305-scan-gaps.md) - constant-time binary scan for `poly1305_32.rs` on ESP32-S3

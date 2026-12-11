@@ -150,7 +150,7 @@ module msrv '^(rind[^/]*/(src/|build\.rs$|Cargo\.toml$)|rind[^/]*/([^/]+/)+(src/
 # Variable-time instructions in rind's release builds, which a change to its
 # code, dependencies, toolchain, or the scan itself can bring. A change under
 # one backend's low/ directory scans only that backend's targets.
-module vartime '^(rind/(src/|Cargo\.toml$|build\.rs$)|Cargo\.(toml|lock)$|flake\.(nix|lock)$|admin/(ct-vartime|esp32s3-poly1305))' \
+module vartime '^(rind/(src/|Cargo\.toml$|build\.rs$)|Cargo\.(toml|lock)$|flake\.(nix|lock)$|admin/(ct-vartime|esp32s3-(poly1305|toolchain)))' \
     tools='nix' heavy
 # rind-dart's Dart package, whose build hook compiles the crate into a target
 # directory of its own.
@@ -928,9 +928,18 @@ step() {
                 )
             fi
             run nix develop .#ct-vartime --command admin/ct-vartime-test
-            # The ESP32-S3's scan needs the esp toolchain, which its weekly
-            # workflow installs; its branch proof needs only Python.
-            run nix develop .#ct-vartime --command admin/esp32s3-poly1305 --self-test
+            # The ESP32-S3's scan needs the esp toolchain, which
+            # admin/esp32s3-toolchain installs on x86_64 Linux. A change to
+            # the 26-bit Poly1305, the scan, or its toolchain runs it there;
+            # otherwise only its fixtures run, which need only Python, and
+            # the weekly workflow scans the rest.
+            if [[ -z "$all" ]] && [[ "$(uname -sm)" == "Linux x86_64" ]] &&
+                grep -qE '^(rind/src/low/generic/poly1305_32\.rs|rind/src/low/vartime_planted\.rs|admin/esp32s3-(poly1305|toolchain))$' "$changed"; then
+                run admin/esp32s3-toolchain
+                run python3 admin/esp32s3-poly1305
+            else
+                run nix develop .#ct-vartime --command admin/esp32s3-poly1305 --self-test
+            fi
             run nix develop .#ct-vartime --command admin/ct-vartime "${targets[@]}"
             ;;
         check:structure) run admin/structure ;;

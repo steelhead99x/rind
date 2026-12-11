@@ -485,12 +485,19 @@ on the widening multiply and does not pass `rind_mul16`, so these rows are
 the scan of that path.
 `admin/esp32s3-poly1305` is the ESP32-S3's row, which runs the 26-bit
 Poly1305, since rustc's LLVM cannot disassemble Xtensa: with the esp
-toolchain it builds rind at opt-level 3, s, and z, and fails on a division,
-floating-point arithmetic, or a call to a multiply, division, or
-floating-point routine in `Poly1305::blocks`, `finish`, and
-`poly1305_32::tag`, on any branch in `tag`, and on a branch in `blocks` on a
-value loaded from memory other than the stack, such as the carry of a
-`u64` add, which LLVM emits there as a branch.
+toolchain (`admin/esp32s3-toolchain` installs it) it builds rind for
+`xtensa-esp32s3-espidf`, the build that ships, and `xtensa-esp32s3-none-elf`
+at opt-level 3, s, and z, and fails on a division, floating-point
+arithmetic, or a call to a multiply, division, or floating-point routine in
+`Poly1305::blocks`, `finish`, and `poly1305_32::tag`, or in what `finish`
+reaches besides them, on a call through a register it cannot resolve
+through its literal's relocation, on any branch in `tag`, and on a branch in
+`blocks` on a value loaded from memory other than the stack, such as the
+carry of a `u64` add, which LLVM emits there as a branch. Its taint follows
+stack slots written through a copy of `a1` and a zero-overhead loop's
+return to its start. A PR that changes `poly1305_32.rs`, the scan, or its
+toolchain runs it on x86_64 Linux; otherwise `check:vartime` runs its
+fixtures and the weekly workflow scans.
 The weekly `ctgrind` workflow's `profile` job reruns the valgrind suites and
 BINSEC on x86_64 as consumers often build rind: with thin LTO, and at
 `opt-level = "z"` with fat LTO and one codegen unit, where LLVM divides by a

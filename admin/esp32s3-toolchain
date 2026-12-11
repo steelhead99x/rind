@@ -1,0 +1,59 @@
+#!/usr/bin/env bash
+# Usage: admin/esp32s3-toolchain
+#
+# Installs the toolchain the ESP32-S3 board image uses (esp rustc 1.97.0.0,
+# its standard library's sources, and the xtensa-esp-elf binutils and gcc)
+# under $RIND_ESP_ROOT, ~/.espressif by default, where
+# admin/esp32s3-poly1305 and admin/esp32s3-sha256-layout look for it. Every
+# download is a pinned release asset, checked against its SHA-256 before it
+# is extracted or run. An install that already holds this rustc and gcc is
+# left as it is. x86_64 Linux only, as the release assets are.
+set -eu
+
+root=${RIND_ESP_ROOT:-$HOME/.espressif}
+rustc="$root/rust-nightly-x86_64-unknown-linux-gnu/rustc/bin/rustc"
+gcc="$root/xtensa-esp-elf/bin/xtensa-esp32s3-elf-gcc"
+
+if [ "$(uname -sm)" != "Linux x86_64" ]; then
+  echo "esp32s3-toolchain: the release assets are for x86_64 Linux, not $(uname -sm)" >&2
+  exit 1
+fi
+if [ -x "$gcc" ] && [ -x "$rustc" ] && "$rustc" --version | grep -q '(1\.97\.0\.0)'; then
+  "$rustc" --version
+  exit 0
+fi
+
+mkdir -p "$root"
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+base=https://github.com/esp-rs/rust-build/releases/download/v1.97.0.0
+curl -fsSL -o "$work/rust.tar.xz" "$base/rust-1.97.0.0-x86_64-unknown-linux-gnu.tar.xz"
+curl -fsSL -o "$work/rust-src.tar.xz" "$base/rust-src-1.97.0.0.tar.xz"
+curl -fsSL -o "$work/xtensa.tar.xz" \
+  https://github.com/espressif/crosstool-NG/releases/download/esp-16.1.0_20260609/xtensa-esp-elf-16.1.0_20260609-x86_64-linux-gnu.tar.xz
+# SHA-256 digests published with these pinned GitHub release assets.
+(cd "$work" && sha256sum -c) <<'EOF'
+a99bfee69221e9ff6d86388f6811ee688cd405e6a0400a3cd1784e8d463e9d99  rust.tar.xz
+568d688b9f8f332ec4d04657544fad23e99ce11e9e6cf5835979e68a28c68b73  rust-src.tar.xz
+f708752ebb35cab21f184b2574114ed1187619db0edb8a4ba913c06ca2fa675e  xtensa.tar.xz
+EOF
+tar -xJf "$work/rust.tar.xz" -C "$root"
+tar -xJf "$work/xtensa.tar.xz" -C "$root"
+if [ ! -x "$gcc" ]; then
+  found=$(find "$root" -type f -name xtensa-esp32s3-elf-gcc | head -1)
+  test -n "$found"
+  ln -sfn "$(dirname "$(dirname "$found")")" "$root/xtensa-esp-elf"
+fi
+mkdir -p "$work/src"
+tar -xJf "$work/rust-src.tar.xz" -C "$work/src"
+core=$(find "$work/src" -type d -path '*/library/core' | head -1)
+test -n "$core"
+sys="$root/rust-nightly-x86_64-unknown-linux-gnu/rustc/lib/rustlib/src"
+mkdir -p "$sys"
+rm -rf "$sys/rust"
+cp -a "$(dirname "$(dirname "$core")")" "$sys/rust"
+stdlib="$root/rust-nightly-x86_64-unknown-linux-gnu/rust-std-x86_64-unknown-linux-gnu/lib/rustlib/x86_64-unknown-linux-gnu/lib"
+ln -sfn "$stdlib" \
+  "$root/rust-nightly-x86_64-unknown-linux-gnu/rustc/lib/rustlib/x86_64-unknown-linux-gnu/lib"
+"$rustc" --version
+"$gcc" --version | head -1
