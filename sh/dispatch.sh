@@ -155,8 +155,11 @@ module vartime '^(rind/(src/|Cargo\.toml$|build\.rs$)|Cargo\.(toml|lock)$|flake\
 # The ESP32-S3's scan of the 26-bit Poly1305, which needs the esp toolchain
 # admin/esp32s3-toolchain installs. Over a diff before a PR, since the merge
 # queue's groups need not pay for it and the weekly workflow scans main.
+# Elsewhere it runs only the fixtures, which need only Python.
+esp32s3_tools=python3
+[[ "$(uname -sm)" != "Linux x86_64" ]] || esp32s3_tools+=' curl sha256sum tar xz'
 module esp32s3 '^(rind/src/low/(generic/poly1305_32|vartime_planted)\.rs|admin/esp32s3-(poly1305|toolchain))$' \
-    tools='curl python3 sha256sum tar xz' pr heavy
+    tools="$esp32s3_tools" pr heavy
 # rind-dart's Dart package, whose build hook compiles the crate into a target
 # directory of its own.
 module dart '^rind-dart/' \
