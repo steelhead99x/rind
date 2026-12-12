@@ -590,7 +590,10 @@ fn spake2plus() {
 
 #[test]
 fn mlkem() {
-    use rind::kem::{Algorithm, DecapsulationKey, MlKem512, MlKem768, MlKem1024, XWing};
+    use rind::kem::{
+        Algorithm, DecapsulationKey, MlKem512, MlKem768, MlKem768P256, MlKem1024, MlKem1024P384,
+        XWing,
+    };
     fn check<A: Algorithm>() {
         assert_zeroed("ML-KEM key generation", || {
             DecapsulationKey::<A>::generate().unwrap()
@@ -608,6 +611,8 @@ fn mlkem() {
     check::<MlKem768>();
     check::<MlKem1024>();
     check::<XWing>();
+    check::<MlKem768P256>();
+    check::<MlKem1024P384>();
 }
 
 #[test]
@@ -615,8 +620,8 @@ fn hpke() {
     use rind::hpke::{
         AES_128_GCM, AES_256_GCM, CHACHA20_POLY1305, DHKEM_P256_HKDF_SHA256,
         DHKEM_P384_HKDF_SHA384, DHKEM_P521_HKDF_SHA512, DHKEM_X25519_HKDF_SHA256, Exporter,
-        HKDF_SHA256, HKDF_SHA384, HKDF_SHA512, ML_KEM_512, ML_KEM_768, ML_KEM_1024,
-        MLKEM768_X25519, PrivateKey, Recipient, Sender, Suite,
+        HKDF_SHA256, HKDF_SHA384, HKDF_SHA512, ML_KEM_512, ML_KEM_768, ML_KEM_1024, MLKEM768_P256,
+        MLKEM768_X25519, MLKEM1024_P384, PrivateKey, Recipient, Sender, Suite,
     };
     for kem in [
         &DHKEM_X25519_HKDF_SHA256,
@@ -627,6 +632,8 @@ fn hpke() {
         &ML_KEM_768,
         &ML_KEM_1024,
         &MLKEM768_X25519,
+        &MLKEM768_P256,
+        &MLKEM1024_P384,
     ] {
         assert_zeroed("HPKE key generation", || PrivateKey::generate(kem).unwrap());
         let ikms = [[1u8; 64], [2u8; 64]];

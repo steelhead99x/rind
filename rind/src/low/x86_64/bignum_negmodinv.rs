@@ -95,7 +95,6 @@ macro_rules! ishort {
     };
 }
 
-// Transliterated from s2n-bignum's x86/generic/bignum_negmodinv.S.
 /// Negated modular inverse, z := (-1/x) mod 2^{64k}
 ///
 /// Input x[k]; output z[k]
@@ -105,9 +104,21 @@ macro_rules! ishort {
 /// x * z + 1 == 0 (mod 2^{64 * k})
 ///
 /// but is not necessarily reduced mod x.
-#[inline(never)]
 pub(crate) fn bignum_negmodinv(z: &mut [u64], x: &[u64]) {
     assert!(z.len() == x.len());
+    // SAFETY: the arguments passed the assertions `bignum_negmodinv_unchecked` needs.
+    unsafe { bignum_negmodinv_unchecked(z, x) }
+}
+
+// Transliterated from s2n-bignum's x86/generic/bignum_negmodinv.S.
+/// `bignum_negmodinv` without its assertions: the `asm!` block alone, which
+/// `admin/prove` leaves opaque while it translates the checks.
+///
+/// # Safety
+///
+/// The arguments pass `bignum_negmodinv`'s assertions.
+#[inline(never)]
+unsafe fn bignum_negmodinv_unchecked(z: &mut [u64], x: &[u64]) {
     // SAFETY: inline assembly. see [crate::low::inline_assembly_safety] for safety info.
     unsafe {
         core::arch::asm!(
@@ -258,5 +269,8 @@ pub(crate) fn bignum_negmodinv(z: &mut [u64], x: &[u64]) {
 #[cfg_attr(coverage_nightly, coverage(off))]
 #[test]
 fn abi() {
-    crate::low::abi::call!(bignum_negmodinv, &mut [0; 4], &[u64::MAX; 4]);
+    // SAFETY: the arguments pass `bignum_negmodinv`'s assertions.
+    unsafe {
+        crate::low::abi::call!(unsafe bignum_negmodinv_unchecked, &mut [0; 4], &[u64::MAX; 4]);
+    }
 }

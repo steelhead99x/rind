@@ -20,13 +20,6 @@ git_release_latest = true
 name = "rind-python"
 git_only = true
 
-# rind-openssl, whose libraries .github/workflows/release.yml attaches to the
-# release this creates. It never goes to crates.io, so its versions come from
-# tags.
-[[package]]
-name = "rind-openssl"
-git_only = true
-
 # Trusted publishing cannot create a crate. The maintainer publishes each
 # first version by hand and then removes its entry.
 [[package]]
@@ -48,7 +41,7 @@ release = false
 # rind-aws-lc-rs and rind-rustls, whose optional `fips` feature depends on the
 # unpublished rind-fips: crates.io refuses a package that depends on a crate it
 # lacks, even optionally. Their entries come out when rind-fips is published or
-# the feature moves to a published crate (quest/m5/fips/rustls-signatures.md).
+# the feature moves to a published crate.
 [[package]]
 name = "rind-aws-lc-rs"
 release = false
@@ -56,7 +49,6 @@ release = false
 [[package]]
 name = "rind-rustls"
 release = false
-
 # Corrections to a release's notes live here, on `main`, never as commits on
 # the release PR's branch: release-plz closes and reopens a PR that carries a
 # commit of its own, so each merge to `main` would drop them. Everything below
@@ -112,9 +104,6 @@ pyrind takes the shape rind 0.4 did: `pyrind.signature` is gone, and `pyrind.ecd
 | `rsa.EncryptingKey(algorithm, der)`, PKCS#1 or SPKI | `rsa.EncryptingKey(algorithm, der)`, PKCS#1 only, or `rsa.EncryptingKey.from_spki(algorithm, der)` |
 | `key_wrap.AesKek.wrap(key)`, `unwrap(wrapped)` | `wrap_key(key_wrap.Mode.KW, key)`, `unwrap_key(key_wrap.Mode.KW, wrapped)` |
 | `key_wrap.AesKek.wrap_padded(key)`, `unwrap_padded(wrapped)` | `wrap_key(key_wrap.Mode.KWP, key)`, `unwrap_key(key_wrap.Mode.KWP, wrapped)` |
-{% endif -%}
-{% if package == "rind-openssl" and version == "3.0.1" %}
-With `ec = 1`, rind refuses the EC `group` names OpenSSL 3's default provider refuses: `secp256r1`, `NIST P-256`, `NIST P-384`, `NIST P-521`, and the curves' OID strings. Name the curves `prime256v1` or `P-256`, `secp384r1` or `P-384`, and `secp521r1` or `P-521`.
 {% endif -%}
 {% for group, commits in commits | group_by(attribute="group") %}
 ### {{ group | upper_first }}

@@ -1,0 +1,41 @@
+# ESP-IDF firmware for rind's ESP32-S3 SHA-512 on the SHA peripheral
+# (`esp32s3-sha512-hardware`, steelhead99x/rind#442).
+#
+# admin/hw/esp32s3-sha512-hw.sh builds it twice, with the `hw` feature (which
+# turns on rind's `esp32s3-sha512-hardware`) and without, flashes each image
+# and reads the console. Each image checks rind's SHA-512 against FIPS 180-4's
+# known answers and RustCrypto's `sha2` over many lengths, alignments, memory
+# regions, and update splits, beside a concurrent mbedTLS task; then times
+# rind's and ESP-IDF mbedTLS's SHA-512 at 16, 243, 1,500 and 16,384 bytes;
+# then restarts once and checks the DMA retry with every GDMA TX channel held.
+[package]
+name = "rind-esp32s3-sha512-hw"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+# Not a member of rind's workspace: it builds only for xtensa-esp32s3-espidf.
+[workspace]
+
+[features]
+hw = ["rind/esp32s3-sha512-hardware"]
+
+[dependencies]
+rind = { path = "../../../rind", default-features = false }
+esp-idf-sys = { version = "=0.37.2", features = ["binstart"] }
+# The independent software reference the digests are compared with.
+sha2 = { version = "=0.10.9", default-features = false }
+
+[build-dependencies]
+embuild = "=0.33.7"
+
+[profile.release]
+opt-level = 3
+# Symbols, so the script can tell from the ELF which backend rind linked.
+debug = true
+codegen-units = 16
+
+# Xtensa LLVM fails register allocation in this dependency at -O3.
+# Rind's SHA-512 keeps the release profile's optimization level.
+[profile.release.package.libcrux-hacl-rs]
+opt-level = "z"

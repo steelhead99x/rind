@@ -10,7 +10,9 @@ models, and encodes it. `admin/prove vg` checks each instruction of VG's code
 that rind can run against the CPU through those models, so a proof of VG's
 about a routine rind vendors rests on a model this has checked. This copies
 the modules the cosimulation and those theorems need, `ROOTS` and every
-module they import, byte for byte as REV holds them, whatever the clone's
+module they import, byte for byte as REV holds them. `--tables` generates
+the two P-256 tables locally, and `--check` compares the generated text.
+The import reads the pinned Git objects, whatever the clone's
 working tree holds, and deletes any other file under
 `proofs/verified-garbage/VerifiedGarbage`, so the copy is VG's at REV; the
 cosimulation beside it, `Cosim/`, is rind's own and left alone.
@@ -18,10 +20,8 @@ cosimulation beside it, `Cosim/`, is rind's own and left alone.
 
 The modules of `TABLES` are not copied: they are tables of curve points,
 which `--tables` writes from a few lines of arithmetic here (and needs no
-clone), so `admin/prove` writes them before Lean builds; the copy mode writes
-them too. Either other mode fails unless what `--tables` writes is VG's
-module byte for byte. On a fresh checkout, run `--tables` (or the copy mode)
-before a Lean build by hand.
+clone), so `admin/prove` writes them before Lean builds. Either other mode
+fails unless what `--tables` writes is VG's module byte for byte.
 
 REV is `admin/import-vg`'s, the commit rind's VG code comes from, so moving
 that pin fails `--check` until the models move with it.
@@ -50,8 +50,13 @@ ROOTS = [
 ] + [
     # The specs whose functions rind's axioms about VG's routines state.
     "VerifiedGarbage.Spec.ChaCha20Poly1305",
+    "VerifiedGarbage.Spec.Gcm.Powers8",
+    "VerifiedGarbage.Spec.Gcm.Prepared",
     "VerifiedGarbage.Spec.MlKem",
     "VerifiedGarbage.Spec.Rsa.PrivatePrecompute",
+    # The memory model's lemmas, which rind's proofs of its copies of
+    # BoringSSL's AVX2 and AVX-512 AES-GCM update kernels use.
+    "VerifiedGarbage.Proof.Framework.Mem",
     # FIPS 204, which admin/spec-tests runs and rind's ML-DSA theorems are
     # to state, though rind runs none of VG's ML-DSA routines.
     "VerifiedGarbage.Spec.MlDsa",
@@ -93,14 +98,30 @@ ROOTS = [
     "VerifiedGarbage.Impl.Zeroize.X86_64",
     "VerifiedGarbage.Spec.MlKem.Contract",
     "VerifiedGarbage.Spec.MlKem.EncapsH",
+    # x86_64 P-256 IFMA ECDH as emitted, including its cleanup.
+    # Rind.X86_64.VgP256Ct states its contract over this Prog.
+    "VerifiedGarbage.Impl.Ecdh.P256.X86_64.Ifma",
     # AES-CBC's contracts, whose decryption contract
     # proofs/verified-garbage/RindIsa/Spec/Cbc.lean restates for a key
     # schedule of the equivalent inverse cipher, as rind's AES-NI keys hold it.
     "VerifiedGarbage.Spec.Cbc.Contract",
-    # x86_64 P-256 ECDH with AVX512_IFMA: the code (`Prog`) as VG registers
-    # it, the function as emitted with its cleanup (`Fn.exchangeP256Ifma`),
-    # which proofs/Rind/X86_64/VgP256Ct.lean states `ConstantTime` of.
-    "VerifiedGarbage.Impl.Ecdh.P256.X86_64.Ifma",
+    # InvMixColumns linearity for the equivalent inverse cipher proof.
+    "VerifiedGarbage.Proof.Aes.InvRounds",
+    "VerifiedGarbage.Proof.Aes.KeyExp",
+    "VerifiedGarbage.Proof.Aes.X86_64.AesNi.Dec",
+    "VerifiedGarbage.Proof.Aes.X86_64.Vaes.Rounds",
+    # The unchanged loads and CBC chaining stores in rind's VAES routine.
+    "VerifiedGarbage.Proof.AesCbc.X86_64.VaesDecrypt",
+    # AES-CTR's 128-bit counter contract and the x86_64 function as emitted.
+    "VerifiedGarbage.Spec.Ctr.Contract",
+    "VerifiedGarbage.Impl.AesCtr.X86_64.Fn",
+    "VerifiedGarbage.Proof.AesCtr.Inc",
+    # aarch64 AES-GCM's seal and open with powers and its PMULL store of the
+    # powers: the functions as emitted with their cleanup, from VG's `Impl/`,
+    # which proofs/Rind/Aarch64/VgAesGcmCt.lean states `ConstantTime` of
+    # under Spec.Gcm.Powers8's contracts.
+    "VerifiedGarbage.Impl.AesGcm.AArch64.Fn",
+    "VerifiedGarbage.Impl.Gcm.AArch64.Fn",
     # x86_64 X25519 and Ed25519 verification with AVX512_IFMA: the code
     # (`Prog`) of `vg_x25519_exchange_ifma` and `vg_ed25519_verify_avx2_ifma`
     # as VG registers them, the function as emitted with its cleanup, from
@@ -234,37 +255,30 @@ def path_of(module):
     return os.path.join(*module.split(".")) + ".lean"
 
 
-def write_tables():
-    """Writes the modules of `TABLES` into the copy."""
-    # Each table is written whole to a file of its own in Lake's ignored
-    # build directory, on the same filesystem but outside the tree
-    # `--check` scans, then moved into place: a Lean build alongside never
-    # reads half a table, two runs at once never share a file, and an
-    # interrupted one leaves nothing `--check` would call stale.
-    staging = os.path.join(DEST, ".lake", "tables")
-    os.makedirs(staging, exist_ok=True)
-    for module, table in TABLES.items():
-        dest = os.path.join(DEST, path_of(module))
-        os.makedirs(os.path.dirname(dest), exist_ok=True)
-        fd, tmp = tempfile.mkstemp(dir=staging, suffix=".lean")
-        try:
-            # UTF-8 whatever the locale, as `--check` compares.
-            with os.fdopen(fd, "wb") as f:
-                f.write(table().encode())
-            os.chmod(tmp, 0o644)
-            os.replace(tmp, dest)
-        except BaseException:
-            if os.path.exists(tmp):
-                os.unlink(tmp)
-            raise
-
-
 def main():
     args = sys.argv[1:]
-    if "--tables" in args:
-        if args != ["--tables"]:
-            sys.exit(__doc__.strip().split("\n\n")[1])
-        write_tables()
+    if args == ["--tables"]:
+        # Each table is written whole to a file of its own in Lake's ignored
+        # build directory, on the same filesystem but outside the tree
+        # `--check` scans, then moved into place: a Lean build alongside never
+        # reads half a table, two runs at once never share a file, and an
+        # interrupted one leaves nothing `--check` would call stale.
+        staging = os.path.join(DEST, ".lake", "tables")
+        os.makedirs(staging, exist_ok=True)
+        for module, table in TABLES.items():
+            dest = os.path.join(DEST, path_of(module))
+            os.makedirs(os.path.dirname(dest), exist_ok=True)
+            fd, tmp = tempfile.mkstemp(dir=staging, suffix=".lean")
+            try:
+                # UTF-8 whatever the locale, as `--check` compares.
+                with os.fdopen(fd, "wb") as f:
+                    f.write(table().encode())
+                os.chmod(tmp, 0o644)
+                os.replace(tmp, dest)
+            except BaseException:
+                if os.path.exists(tmp):
+                    os.unlink(tmp)
+                raise
         return
     check = args[:1] == ["--check"]
     if check:
@@ -280,7 +294,7 @@ def main():
         if module in want:
             continue
         want[module] = subprocess.run(
-            ["git", "--no-replace-objects", "-C", clone, "show", f"{REV}:lean/{path_of(module)}"],
+            ["git", "--no-replace-objects", "-C", clone, "show", f"{REV}:lean/{module.replace('.', '/')}.lean"],
             check=True, stdout=subprocess.PIPE,
         ).stdout
         todo += IMPORT.findall(want[module].decode())
@@ -320,10 +334,6 @@ def main():
         stale.append(rel)
         if not check:
             os.remove(os.path.join(DEST, rel))
-    if not check:
-        # Checked against VG above, so a Lean build by hand after an import
-        # finds them.
-        write_tables()
 
     if check and stale:
         for rel in stale:

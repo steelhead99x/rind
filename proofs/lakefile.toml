@@ -8,7 +8,8 @@ defaultTargets = ["Rind"]
 enableArtifactCache = true
 restoreAllArtifacts = true
 
-# pyca/verified-garbage's models and the `Spec` modules its theorems state,
+# pyca/verified-garbage's models, the `Spec` modules its theorems state, and
+# the memory lemmas rind's proofs of BoringSSL's AES-GCM update kernels use,
 # which `admin/import-vg-models` vendors, for the axioms restating them.
 [[require]]
 name = "verified-garbage"

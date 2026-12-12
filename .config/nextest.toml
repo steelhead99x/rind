@@ -101,8 +101,6 @@ test(/::digest::tests::acvp_sha256$/)
 | test(/::chacha20::tests::vg_counter_limit$/)
 | test(/::adx_mux::tests::alt_matches_bmi2_adx$/)
 | test(/::aes_ctr::tests::paths_match$/)
-| test(/::aes_gcm::tests::failed_cache_allocation_falls_back$/)
-| test(/::aes_gcm::tests::failed_clone_allocation_falls_back$/)
 | test(/::aes_gcm_avx::tests::setup_matches_vale$/)
 | test(/::argon2_avx512::tests::matches_portable$/)
 | test(/::bignum_demont_p256::abi$/)
@@ -234,3 +232,9 @@ slow-timeout = { period = "300s", terminate-after = 10 }
 # measured: the VOPRF round trip on x86_64, 6332 s.
 [profile.default-miri]
 slow-timeout = { period = "600s", terminate-after = 24 }
+
+# quest.toml's `rs` task: the default profile with a JUnit report, which Quest
+# splits into each crate's pass (sh/dispatch.sh copies it out of the target
+# directory).
+[profile.quest.junit]
+path = "junit.xml"

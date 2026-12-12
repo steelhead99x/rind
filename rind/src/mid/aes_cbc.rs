@@ -8,8 +8,8 @@ use crate::Error;
 use crate::cipher::Algorithm;
 use crate::low::{self, AesDecKey, AesKey, Entry, Zeroable, aes_cbc, zeroise_value};
 
-/// An AES key that encrypts in CBC mode, as WebCrypto's AES-CBC, pyca's
-/// `modes.CBC`, and Dart's `AesCbc` do; wiped on drop.
+/// An AES key for CBC mode, as in WebCrypto's AES-CBC and pyca's
+/// `modes.CBC`. The key is wiped on drop.
 ///
 /// CBC is unauthenticated, so anyone who can alter a ciphertext and learn
 /// whether it decrypted can decrypt it: Vaudenay's padding oracle needs only

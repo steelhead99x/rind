@@ -66,7 +66,8 @@ class DalekProof(unittest.TestCase):
     def test_unreviewed_patch_set_stops_prove_before_translation(self):
         admin = self.work / "admin"
         admin.mkdir()
-        shutil.copyfile(ROOT / "admin/prove", admin / "prove")
+        for name in ("prove", "memory-budget"):
+            shutil.copyfile(ROOT / "admin" / name, admin / name)
         (self.work / "proofs/hol-light").mkdir(parents=True)
         shutil.copyfile(ROOT / "proofs/hol-light/objects.txt", self.work / "proofs/hol-light/objects.txt")
         for name in ("upstream", "import-dalek"):
@@ -77,7 +78,7 @@ class DalekProof(unittest.TestCase):
         patches.mkdir(parents=True)
         (patches / "unreviewed.patch").write_bytes(b"unreviewed patch\n")
         result = subprocess.run(
-            ["bash", "admin/prove", "dalek"],
+            [shutil.which("bash"), "admin/prove", "dalek"],
             cwd=self.work, env={**os.environ, "DALEK_AENEAS": str(self.work / "unused")},
             capture_output=True, text=True, encoding="utf-8",
         )

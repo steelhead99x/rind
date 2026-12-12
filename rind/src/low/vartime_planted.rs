@@ -4,6 +4,8 @@
 //! finds nothing fails, and for the x86_64 backend one under Intel's MXCSR
 //! mitigation that it must not, and two beside it that it must. Only that scan builds with `--cfg rind_vartime_planted`.
 //! One more switches through a jump table under the mitigation, which the scan must follow.
+//! The rest are the multiplies and the branch the 26-bit Poly1305's scans must
+//! refuse where build.rs sets `rind_mul16`.
 
 /// A divide instruction, or on a 32-bit target, a call to the compiler's
 /// 64-bit division routine.
@@ -23,9 +25,9 @@ fn planted_float(secret: f64, by: f64) -> f64 {
 }
 
 /// A 32x32->64-bit multiply, `umull` on 32-bit ARM, which a Cortex-M3 ends
-/// early on small operands. The scan of the `rind_mul16` build, which
-/// refuses every long multiply in Poly1305's `blocks` and `finish`, must
-/// find it where it refuses them.
+/// early on small operands, and a library call on the cores without it. The
+/// scan of the `rind_mul16` builds, which refuses every long multiply in the
+/// 26-bit Poly1305's `blocks` and `finish`, must find it.
 fn planted_long_multiply(secret: u32, by: u32) -> u64 {
     u64::from(secret) * u64::from(by)
 }
@@ -47,29 +49,55 @@ fn planted_multiply_by_five(secret: u32) -> u32 {
     core::hint::black_box(secret).wrapping_mul(factor)
 }
 
-/// The branch base RISC-V can emit for a select on a secret bit. The scan
-/// must reject it. The instructions are written out so the compiler cannot
-/// turn them back into a shift.
-#[cfg(any(target_arch = "riscv32", target_arch = "riscv64"))]
+/// The branch RV32I can emit for a select on a secret bit: the mask
+/// `bit - 1` of a bit of a secret loaded from memory, tested for zero. The
+/// RV32I scan must reject it. The instructions are written out so the
+/// compiler cannot turn them back into a shift.
+#[cfg(target_arch = "riscv32")]
 #[inline(never)]
-fn planted_secret_branch(mut secret: u32, addend: u32) -> u32 {
-    let mut bit = 0u32;
-    // SAFETY: the instructions read only the named registers and write
-    // `secret` and `bit`. There is no memory operand.
+fn planted_secret_branch(secret: &u32, addend: u32) -> u32 {
+    let out: u32;
+    // SAFETY: the instructions read `*secret`, a valid `u32`, and write
+    // only `out`.
     unsafe {
         core::arch::asm!(
-            "andi {bit}, {secret}, 1",
-            "beqz {bit}, 2f",
-            "mv {secret}, {addend}",
+            "lw {out}, 0({secret})",
+            "andi {out}, {out}, 1",
+            "addi {out}, {out}, -1",
+            "bnez {out}, 2f",
+            "mv {out}, {addend}",
             "2:",
-            bit = out(reg) bit,
-            secret = inout(reg) secret,
+            out = out(reg) out,
+            secret = in(reg) secret,
             addend = in(reg) addend,
-            options(nomem, nostack),
+            options(nostack, readonly),
         );
     }
-    let _ = bit;
-    secret
+    out
+}
+
+/// A branch on a bit of a secret loaded from memory, which
+/// `admin/esp32s3-poly1305` must reject on Xtensa.
+#[cfg(target_arch = "xtensa")]
+#[inline(never)]
+fn planted_xtensa_branch(secret: &u32, addend: u32) -> u32 {
+    let out: u32;
+    // SAFETY: the instructions read `*secret`, a valid `u32`, and write
+    // only `out`.
+    unsafe {
+        core::arch::asm!(
+            "l32i {out}, {secret}, 0",
+            "extui {out}, {out}, 0, 1",
+            "beqz {out}, 2f",
+            "mov {out}, {addend}",
+            "2:",
+            out = out(reg) out,
+            secret = in(reg) secret,
+            addend = in(reg) addend,
+            options(nostack, readonly),
+        );
+    }
+    out
 }
 
 // Nothing calls them, so these keep them in rind's rlib.
@@ -85,9 +113,12 @@ static LONG_MULTIPLY: fn(u32, u32) -> u64 = planted_long_multiply;
 static RAW_HALF_MULTIPLY: fn(u32, u32) -> u32 = planted_raw_half_multiply;
 #[used]
 static MULTIPLY_BY_FIVE: fn(u32) -> u32 = planted_multiply_by_five;
-#[cfg(any(target_arch = "riscv32", target_arch = "riscv64"))]
+#[cfg(target_arch = "riscv32")]
 #[used]
-static SECRET_BRANCH: fn(u32, u32) -> u32 = planted_secret_branch;
+static SECRET_BRANCH: fn(&u32, u32) -> u32 = planted_secret_branch;
+#[cfg(target_arch = "xtensa")]
+#[used]
+static XTENSA_BRANCH: fn(&u32, u32) -> u32 = planted_xtensa_branch;
 
 #[cfg(rind_backend = "x86_64")]
 use core::arch::x86_64::{

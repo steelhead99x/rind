@@ -1,0 +1,2 @@
+# Preserve whitespace in byte-for-byte proof source excerpts.
+** -text whitespace=-blank-at-eol,-blank-at-eof

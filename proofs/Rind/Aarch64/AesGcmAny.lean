@@ -63,7 +63,7 @@ theorem aes_gcm_encrypt_any_spec (he : ∃ e, low.entry.Entry.new_secret = ok e)
         r.1 = .Ok () ∧ r.2.1.length = inout.length ∧ r.2.2.length = tag_out.length ∧
           bvs r.2.1.val = out.1 ∧ bvs r.2.2.val = out.2.take tag_out.length ⦄ := by
   obtain ⟨e, he⟩ := he
-  obtain ⟨hk, t, hkey, hhk, hgt, ht, hsha⟩ := hg
+  obtain ⟨hk, t, hkey, hhk, hgt, ht, hsha, -⟩ := hg
   obtain ⟨key, gh⟩ := g
   simp only at hkey hgt
   subst hkey hgt
@@ -122,7 +122,7 @@ theorem aes_gcm_decrypt_any_spec (he : ∃ e, low.entry.Entry.new_secret = ok e)
         if out.2 then r.1 = .Ok () ∧ bvs r.2.val = out.1
         else r.1 = .Err .DecryptFailed ∧ r.2.val = List.replicate inout.length 0#u8 ⦄ := by
   obtain ⟨e, he⟩ := he
-  obtain ⟨hk, t, hkey, hhk, hgt, ht, hsha⟩ := hg
+  obtain ⟨hk, t, hkey, hhk, hgt, ht, hsha, -⟩ := hg
   obtain ⟨key, gh⟩ := g
   simp only at hkey hgt
   subst hkey hgt

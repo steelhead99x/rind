@@ -36,6 +36,9 @@ OPAQUE=78597fc81b7947470eccadedbd5469f8350e52d1
 XWING=984c2f7a93b8f8d8f8073ebb53f9f4ce50b5babd
 # draft-ietf-hpke-pq's repository, whose `test-vectors.json` is its Appendix A.
 HPKE_PQ=6433c8fce0b8b749dfc86c1095081a88698ccfab
+# draft-irtf-cfrg-concrete-hybrid-kems's repository, whose `test-vectors.json`
+# is the draft's test-vector appendix.
+CONCRETE_HYBRID=e76e1939fb5bec71d3d6c206de20ca2c008f1f80
 
 # aws-lc's copy of each file BoringSSL also has holds every BoringSSL vector
 # for rind's algorithms, so BoringSSL contributes only its own files.
@@ -366,9 +369,12 @@ swap rfc9807
 # X-Wing's three vectors, as the draft's repository holds them.
 fetch dconnolly/draft-connolly-cfrg-xwing-kem "$XWING" xwing spec/test-vectors.json
 
-# Base-mode draft vectors for the three ML-KEM parameter sets and X-Wing, one per line.
+# MLKEM768-P256 and MLKEM1024-P384, plus the draft's X25519 hybrid.
+fetch cfrg/draft-irtf-cfrg-concrete-hybrid-kems "$CONCRETE_HYBRID" concrete-hybrid-kems test-vectors.json
+
+# Base-mode draft vectors for ML-KEM, X-Wing, MLKEM768-P256, and MLKEM1024-P384, one per line.
 stage hpke-pq
 curl --fail --silent --show-error --location \
     "https://raw.githubusercontent.com/hpkewg/hpke-pq/$HPKE_PQ/test-vectors.json" |
-    jq -c '.[] | select(.mode == 0 and (.kem_id == 64 or .kem_id == 65 or .kem_id == 66 or .kem_id == 25722))' >hpke-pq.new/test-vectors.json
+    jq -c '.[] | select(.mode == 0 and (.kem_id == 64 or .kem_id == 65 or .kem_id == 66 or .kem_id == 80 or .kem_id == 81 or .kem_id == 25722))' >hpke-pq.new/test-vectors.json
 swap hpke-pq

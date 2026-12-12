@@ -25,12 +25,7 @@ const NEEDLE_LEN: usize = 16;
 /// Counts the blocks freed while `drop` runs that still hold the first
 /// bytes of `secret`.
 fn leaks(secret: &[u8], drop: impl FnOnce()) -> usize {
-    let needle = &secret[..NEEDLE_LEN];
-    let ((), blocks) = freed::freed(drop);
-    blocks
-        .iter()
-        .filter(|block| block.windows(NEEDLE_LEN).any(|w| w == needle))
-        .count()
+    freed::leaks(&[&secret[..NEEDLE_LEN]], drop)
 }
 
 /// Bytes unlikely to appear anywhere else.

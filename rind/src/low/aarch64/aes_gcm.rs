@@ -494,9 +494,11 @@ fn stitched<const ENC: bool>(
 /// ciphertext into `xi`, the running GHASH in `Ghash::state`'s byte order,
 /// and advances `ivec` past them. `bits` is a whole number of blocks.
 ///
-/// The aws-lc assembly is not formally verified: its correctness rests on
-/// its use and testing in OpenSSL and aws-lc, and on rind's tests of it
-/// against vpaes and NEON GHASH, Wycheproof, and aws-lc-rs.
+/// The main loops of the aws-lc assembly, as rind's Linux build emits them,
+/// are proven in Lean (`proofs/Rind/Aarch64/AesGcm8x192MainLoop.lean`); the
+/// rest of it, and Apple's build, is not formally verified: its correctness rests on its use and testing in OpenSSL
+/// and aws-lc, and on rind's tests of it against vpaes and NEON GHASH,
+/// Wycheproof, and aws-lc-rs.
 macro_rules! gcm_8x {
     ($name:ident) => {
         #[unsafe(naked)]
@@ -650,6 +652,39 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    #[ignore = "admin/ct-qemu runs it under qemu"]
+    fn ct_qemu_aes_gcm_vg() {
+        use crate::low::aarch64::ct_qemu;
+
+        let seed = ct_qemu::seed().to_le_bytes();
+        let bytes = |n| seed.iter().cycle().copied().take(n).collect::<Vec<u8>>();
+        let token = HaveCryptoExt::check().expect("the crypto extension");
+        let key = AesKey::new(&bytes(24));
+        assert!(matches!(key, AesKey::Hw(HwKey::Aes192(_))));
+        let h = key.encrypt_block(&[0; 16]);
+        let mut table = PmullTable::new(u128::from_be_bytes(h), token);
+        table.eight_way = None;
+        let table = GhashTable::Pmull(table);
+        let nonce = bytes(12).try_into().unwrap();
+        let aad = bytes(13);
+        let plain = bytes(16 * SHORT_OPEN_BLOCKS + 1);
+        let mut msg = plain.clone();
+        // The first seal also builds the cached key context and GHASH powers.
+        let tag = ct_qemu::traced(|| seal(&key, &table, &nonce, &aad, &mut msg));
+        let cipher = msg.clone();
+        let mut wrong = tag;
+        wrong[15] ^= 1;
+        assert!(!ct_qemu::traced(|| open(
+            &key, &table, &nonce, &aad, &mut msg, &wrong
+        )));
+        assert_eq!(msg, cipher);
+        assert!(ct_qemu::traced(|| open(
+            &key, &table, &nonce, &aad, &mut msg, &tag
+        )));
+        assert_eq!(msg, plain);
     }
 
     // Valgrind hides SHA3, so `admin/ctgrind` never reaches the eight-way

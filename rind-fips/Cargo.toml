@@ -25,21 +25,17 @@ __ctgrind = []
 # testing only.
 __acvp = []
 
-[build-dependencies]
-# Hashes the built module for its integrity test.
-rind = { path = "../rind" }
-
 [dev-dependencies]
 # The reference the services are checked against.
 rind = { path = "../rind" }
-# Wycheproof's vectors, read by `tests/wycheproof.rs`.
+# Wycheproof's vectors, read by `tests/it/wycheproof.rs`.
 hex = { version = "0.4", features = ["serde"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # Requests reach valgrind only once `rind/__ctgrind` turns on crabgrind's default
 # features, as `admin/ctgrind fips` does; otherwise they build as no-ops.
 crabgrind = { version = "0.4", default-features = false }
-# The differential reference of `tests/crosschecks.rs`, as rind's is. aws-lc
+# The differential reference of `tests/it/crosschecks.rs`, as rind's is. aws-lc
 # does not build for wasm, where the module does not build either.
 [target.'cfg(not(target_family = "wasm"))'.dev-dependencies]
 aws-lc-rs = { version = "1.19", default-features = false, features = ["alloc", "prebuilt-nasm", "non-fips"] }

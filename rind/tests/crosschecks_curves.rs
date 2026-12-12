@@ -310,6 +310,8 @@ macro_rules! ec_crosschecks {
                     let parsed = ecdsa::PublicKey::from_spki(&verify::$ours_asn1, &compressed_spki)
                         .unwrap();
                     prop_assert_eq!(parsed.as_ref(), point);
+                    let parsed = ecdsa::PublicKey::new(&verify::$ours_asn1, compressed).unwrap();
+                    prop_assert_eq!(parsed.as_ref(), point);
 
                     let ours_agreeing = rind::agreement::PrivateKey::from_scalar(
                         ecdh,
@@ -326,10 +328,10 @@ macro_rules! ec_crosschecks {
                     .unwrap();
                     prop_assert_eq!(ours_secret.as_ref(), &theirs_secret[..]);
 
-                    // A hybrid point, which aws-lc-rs takes for ECDH and
-                    // ECDSA alike, and refuses with the other `y` parity.
-                    // rind takes it for ECDH, and for ECDSA inside a
-                    // `SubjectPublicKeyInfo`, but not as a bare ECDSA key.
+                    // A hybrid point, which aws-lc-rs and rind take for ECDH
+                    // and ECDSA alike, bare or inside a
+                    // `SubjectPublicKeyInfo`, and refuse with the other `y`
+                    // parity.
                     let parity = point[point.len() - 1] & 1;
                     let hybrid = [&[0x06 | parity][..], &point[1..]].concat();
                     let other_y = [&[0x07 ^ parity][..], &point[1..]].concat();
@@ -357,13 +359,15 @@ macro_rules! ec_crosschecks {
                             let ours_secret = ours_agreeing.agree(parsed.as_ref()).unwrap();
                             prop_assert_eq!(ours_secret.as_ref(), &theirs_secret[..]);
                         }
-                        prop_assert!(ecdsa::PublicKey::new(&verify::$ours_asn1, encoded).is_err());
-                        let ours_key =
-                            ecdsa::PublicKey::from_spki(&verify::$ours_asn1, &spki(encoded));
-                        prop_assert_eq!(ours_key.is_ok(), takes);
-                        if let Ok(key) = ours_key {
-                            prop_assert_eq!(key.as_ref(), point);
-                            prop_assert!(key.verify(b"message", signature.as_ref()).is_ok());
+                        for ours_key in [
+                            ecdsa::PublicKey::new(&verify::$ours_asn1, encoded),
+                            ecdsa::PublicKey::from_spki(&verify::$ours_asn1, &spki(encoded)),
+                        ] {
+                            prop_assert_eq!(ours_key.is_ok(), takes);
+                            if let Ok(key) = ours_key {
+                                prop_assert_eq!(key.as_ref(), point);
+                                prop_assert!(key.verify(b"message", signature.as_ref()).is_ok());
+                            }
                         }
                         prop_assert_eq!(
                             UnparsedPublicKey::new(&$asn1, encoded)
@@ -374,9 +378,8 @@ macro_rules! ec_crosschecks {
                     }
                 }
 
-                /// A key pair's public key loads compressed, as aws-lc-rs
-                /// takes it, but only with its own `y` parity. A hybrid point
-                /// is refused, though aws-lc-rs takes it.
+                /// A key pair's public key loads compressed or hybrid, as
+                /// aws-lc-rs takes it, but only with its own `y` parity.
                 #[test]
                 fn public_key_forms(_case in any::<u8>()) {
                     let key = EcdsaKeyPair::generate(&$asn1_signing).unwrap();
@@ -387,10 +390,11 @@ macro_rules! ec_crosschecks {
                     let (x, y) = point[1..].split_at(point.len() / 2);
                     let parity = y[y.len() - 1] & 1;
 
-                    for (encoded, ours_takes, theirs_takes) in [
-                        ([&[0x02 | parity][..], x].concat(), true, true),
-                        ([&[0x03 ^ parity][..], x].concat(), false, false),
-                        ([&[0x06 | parity][..], x, y].concat(), false, true),
+                    for (encoded, takes) in [
+                        ([&[0x02 | parity][..], x].concat(), true),
+                        ([&[0x03 ^ parity][..], x].concat(), false),
+                        ([&[0x06 | parity][..], x, y].concat(), true),
+                        ([&[0x07 ^ parity][..], x, y].concat(), false),
                     ] {
                         let sec1 = crate::der(0x30, &[
                             &[0x02, 0x01, 0x01][..],
@@ -415,7 +419,7 @@ macro_rules! ec_crosschecks {
                             ecdsa::KeyPair::from_pkcs8(&sign::$ours_asn1, &pkcs8),
                         ];
                         for ours in ours {
-                            prop_assert_eq!(ours.is_ok(), ours_takes, "{:02x?}", encoded);
+                            prop_assert_eq!(ours.is_ok(), takes, "{:02x?}", encoded);
                             if let Ok(ours) = ours {
                                 let ours = ours.public_key();
                                 prop_assert_eq!(ours.as_ref(), point);
@@ -426,7 +430,7 @@ macro_rules! ec_crosschecks {
                             rind::agreement::PrivateKey::from_sec1(ecdh, &sec1),
                             rind::agreement::PrivateKey::from_pkcs8(ecdh, &pkcs8),
                         ] {
-                            prop_assert_eq!(ours.is_ok(), ours_takes, "{:02x?}", encoded);
+                            prop_assert_eq!(ours.is_ok(), takes, "{:02x?}", encoded);
                             if let Ok(ours) = ours {
                                 let ours = ours.public_key();
                                 prop_assert_eq!(ours.as_ref(), point);
@@ -440,7 +444,7 @@ macro_rules! ec_crosschecks {
                             EcdsaKeyPair::from_pkcs8(&$asn1_signing, &pkcs8),
                         ];
                         for theirs in theirs {
-                            prop_assert_eq!(theirs.is_ok(), theirs_takes, "{:02x?}", encoded);
+                            prop_assert_eq!(theirs.is_ok(), takes, "{:02x?}", encoded);
                         }
                     }
                 }

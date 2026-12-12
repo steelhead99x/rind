@@ -1,5 +1,6 @@
 (*
- * SPDX-License-Identifier: Apache-2.0 OR ISC OR MIT-0
+ * Copyright (c) 2014, Google Inc.
+ * SPDX-License-Identifier: ISC
  *)
 
 (* aws-lc's two-lane Poly1305 routines, from the first instruction of

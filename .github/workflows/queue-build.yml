@@ -1,16 +1,15 @@
 name: Queue build
 
 # The merge queue's build of a group, on kixel-ai's self-hosted `public`
-# runners, and rind's tests on aarch64 Linux, on the Mac mini's runner (a VM
-# admin/mac-mini-runners sets up). Only queue.yml and queue-pr.yml call it,
-# both at main. The `public` runner group admits only the workflows on
-# dotfiles' allowlist (nixos/modules/ci-public-workflows.nix), this one at
-# refs/heads/main among them, so no other workflow can reach those runners,
-# and a PR's edit to this file runs only after it lands. The Mac mini's
-# rind-queue group admits only this workflow too.
+# runners, and rind's tests on aarch64 Linux, on its `public-linux-arm64`
+# runner (the Mac mini's VM, which dotfiles' mini/ sets up). Only queue.yml and
+# queue-pr.yml call it, both at main. Those runner groups admit only the
+# workflows on dotfiles' allowlist (nixos/modules/ci-public-workflows.nix and
+# mini/), this one at refs/heads/main among them, so no other workflow can
+# reach those runners, and a PR's edit to this file runs only after it lands.
 # queue-pr.yml's call runs on every pull request, a fork's included, so the
-# groups admit those calls too: each job's `if` on the merge group is all that
-# keeps them off the runners. It uses no local action, since main's copy runs
+# groups admit those calls too: each job's `if` on the merge group and this
+# repository is all that keeps them off the runners. It uses no local action, since main's copy runs
 # against every group's tree, so a PR that moved or deleted one could not
 # land. The tree's own setup belongs in `just ci`.
 on:
@@ -39,18 +38,71 @@ jobs:
     timeout-minutes: 60
     env:
       BASE: ${{ github.event.merge_group.base_sha }}
-      # A failure ejects the group whatever else fails, so stop at the first.
-      CHECK_FAIL_FAST: 1
-      # Run the host's tests and quick lints, plus the browser build when a
-      # diff touches admin/wasm-fixture/. The rest of `rs` and the slower
-      # modules run in check.yml's nightly run, since every group waits on
-      # this build.
+      # Run quest.toml's pr tier: the host's tests and quick lints, plus the
+      # FIPS crates' and the wasm fixture's own checks when a diff touches
+      # them. It stops at the first failure, which ejects the group whatever
+      # else fails, and reuses no pass from the runner's disk. The rest of
+      # `rs` and the slower tasks run in check.yml's nightly run, since every
+      # group waits on this build.
       CHECK_QUEUE: 1
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           fetch-depth: 0
+      # Only main's merge queue writes the runner's persistent mbx store: a
+      # maintainer picked each group's PR, so nothing unreviewed writes it. The
+      # job's own condition already admits only merge_group; this also pins the
+      # caller and main's queue.
+      - name: Require main's merge queue
+        if: ${{ !(github.workflow == 'Queue' && startsWith(github.ref, 'refs/heads/gh-readonly-queue/main/')) }}
+        run: |
+          echo "::error::The persistent mbx store requires Queue on main's merge queue." >&2
+          exit 1
+      # mbx keys every compilation on its compiler, target, and inputs, so the
+      # runner's store serves every group without a cache key of ours, and its
+      # managed target, outside the checkout, survives the checkout's clean.
+      # The host's runner slot (dotfiles' ci-slot/) supplies the store, the
+      # managed target root, their bounds, and job-boundary collection, in
+      # both the environment and mbx's global config.
+      # With no `version`, the action runs the mbx the slot puts
+      # on PATH (dotfiles' nix/mbx.nix, which dotfiles' `bin/repo-settings
+      # check` keeps workflows from pinning), so a bump there needs no PR here.
+      # 1.31.0 is the floor: older versions mishandle build-script outputs and
+      # nested target directories, such as target/fips-module
+      # (jdx/mr-boxington#896, jdx/mr-boxington#993).
+      - uses: jdx/mr-boxington-action@03efec5a4a796908e6d590288858f9781069173b # v1.8.1
+        id: mbx
+        with:
+          backend: local
+      # The runner keeps managed targets and learned incremental state across
+      # jobs, and Cargo trusts whatever outputs it finds there. State another
+      # mbx version left is not trusted, so it goes before the first build on a
+      # new version; the shared store stays. Each workspace has its own stamp.
+      - name: Drop another mbx version's private state
+        env:
+          VERSION: ${{ steps.mbx.outputs.mbx-version }}
+        run: |
+          : "${VERSION:?the mbx action reported no version}"
+          stamp="$HOME/.cache/rind-mbx-versions$RUNNER_WORKSPACE"
+          if [ "$(cat "$stamp" 2>/dev/null)" != "$VERSION" ]; then
+            mbx clean --under "$RUNNER_WORKSPACE"
+            mkdir -p "${stamp%/*}"
+            printf '%s\n' "$VERSION" > "$stamp"
+          fi
+      # The shim is how mbx reaches Cargo; the action only puts `mbx` on PATH.
+      # flake.nix finds the shim through `mbx setup --status` and puts it ahead
+      # of each dev shell's pinned toolchain. The shim existing is the
+      # assertion: a setup that quietly did nothing would build cold and still
+      # pass.
+      - name: Cargo shim
+        run: |
+          mbx setup --yes
+          shim=$(mbx setup --status 2>/dev/null | sed -n '1s/.*: //p' || true)
+          if [ ! -x "$shim" ]; then
+            echo "::error::mbx setup installed no Cargo shim: $(mbx setup --status 2>&1)"
+            exit 1
+          fi
       - name: Check and test the merge group
         # Every group waits on this build, so it waits only for memory, never
         # behind the host's agent load.
@@ -60,19 +112,21 @@ jobs:
 
   # The x86_64 build above runs the tests only on x86_64, so this runs them
   # natively on aarch64, where rind runs its own assembly and dispatch, which
-  # two PRs can break together. It runs only the `rs` module, whose result
-  # depends on the host; the lints and other targets' builds do not. It reports
+  # two PRs can break together. Of the affected tasks it runs only `rs` and
+  # `fips`, whose results depend on the host; the lints and other targets'
+  # builds do not. It reports
   # its own context, which main's ruleset requires, as it does `Build`'s. A
   # macOS-only break two PRs make together shows first in the nightly `build`.
   linux-aarch64:
     name: Build aarch64 Linux
-    if: github.event_name == 'merge_group'
-    runs-on: [self-hosted, rind-queue-linux]
+    # The same guards as `Build`: both runner groups are shared, so a sibling
+    # repository's merge group calling this workflow must get no runner.
+    if: github.repository == 'kixel-ai/rind' && github.event_name == 'merge_group'
+    runs-on: [self-hosted, public-linux-arm64]
     timeout-minutes: 60
     env:
       BASE: ${{ github.event.merge_group.base_sha }}
-      CHECK_FAIL_FAST: 1
-      CHECK_MODULES: rs
+      CHECK_MODULES: rs fips
       # The tests alone, as the build above runs them. The rest of `rs`
       # reaches aarch64 Linux only in the nightly `build`.
       CHECK_QUEUE: 1

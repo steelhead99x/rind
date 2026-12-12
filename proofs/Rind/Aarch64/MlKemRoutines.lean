@@ -4,7 +4,7 @@ public import Rind.Aarch64.MlKemTables
 public import Rind.S2nMlKem
 public import Rind.MlKemPacking
 @[expose] public section
-open Aeneas Aeneas.Std Result rind.spec Spec Spec.MLKEM rind.spec.mlkem rind.spec.s2n
+open Aeneas Aeneas.Std Result rind.spec Spec Spec.MLKEM rind.spec.mlkem rind.spec.s2n rind.aarch64.mlkem
 
 /-!
 # ML-KEM's polynomial routines on aarch64

@@ -2,7 +2,7 @@
 
 PR numbers below are written `steelhead99x/rind#N` (the fork). They name: #82, the narrow-multiplier schedules (merged as `847a3e3c`); #163, NEON and SSSE3 Argon2 fills on by default (head `fc4d7df0`); #128 and #188, retiring aarch64's proven double scalar multiplication; #187, AES-192-GCM on aws-lc's four-way kernel; #141, P-256 aarch64 keygen; #193, the armv7 ChaCha20 keystream schedule.
 
-`admin/bench-report` times only the hosts in its `HOSTS` table (`nixos`, `desktop`, `nixos2`, `kixtop`, `ovh-iad`, `ovh-sea`), so a Raspberry Pi 4 cannot appear in `BENCHMARKS.md` without changing that settled list. This note records one Pi 4 B run as indicative numbers outside the report, in the style of `benchmarks/armv7-sha256.md`. Nothing in `benchmarks/data` or `BENCHMARKS.md` uses it. Its job is to say what rind does on a core with no AES, PMULL, SHA, or SHA-3 instructions (see `quest/m5/verified/aarch64-no-crypto.md` and [PLATFORMS.md](../PLATFORMS.md)).
+`admin/bench-report` times only the hosts in its `HOSTS` table (`nixos`, `desktop`, `nixos2`, `kixtop`, `ovh-iad`, `ovh-sea`), so a Raspberry Pi 4 cannot appear in `BENCHMARKS.md` without changing that settled list. This note records one Pi 4 B run as indicative numbers outside the report, in the style of `benchmarks/armv7-sha256.md`. Nothing in `benchmarks/data` or `BENCHMARKS.md` uses it. Its job is to say what rind does on a core with no AES, PMULL, SHA, or SHA-3 instructions (see `quest/m3/verified/aarch64-no-crypto.md` and [PLATFORMS.md](../PLATFORMS.md)).
 
 ## Method
 

@@ -1,0 +1,295 @@
+#!/usr/bin/env python3
+"""Check the code fences in hand models and the seven upstream axioms."""
+
+import difflib
+from pathlib import Path
+import re
+import subprocess
+import sys
+
+ROOT = Path(__file__).resolve().parent.parent
+SOURCES = ROOT / "proofs/upstream-statements"
+VALE = SOURCES / "hacl-star"
+AWS = SOURCES / "aws-lc-verification"
+VALE_MODULE = "X86_64/ValeAesGcm"
+SHA_MODULES = {"x86_64": "X86_64/AwsLc", "aarch64": "Aarch64/AwsLc"}
+SHA_QUOTES = (
+    "SHA512-common-specs.saw",
+    "SHA512-common-routine.saw",
+    "SHA512-common-verify.saw",
+    "asm-helpers.saw",
+)
+SAW_X86_QUOTES = (
+    "verify-SHA512-x86.saw",
+    "x86_64-sandybridge+.saw",
+    "SHA512-include.saw",
+    "SHA512-common-include.saw",
+    "asm-switch.saw",
+    "do-prove.saw",
+)
+NSYM_QUOTES = (
+    "sha512-initial-state.ml",
+    "sha512-precondition.ml",
+    "sha512-memory.ml",
+    "sha512-postcondition.ml",
+    "sha512-program-init.ml",
+    "sha512-program.ml",
+)
+AEAD = [
+    ("true", "128", "encrypt", "Gcm_blocks_stdcall"),
+    ("true", "256", "encrypt", "Gcm_blocks_stdcall"),
+    ("false", "128", "decrypt", "Gcm_blocks_decrypt_stdcall"),
+    ("false", "256", "decrypt", "Gcm_blocks_decrypt_stdcall"),
+]
+GROUPS = {
+    "vale": [(VALE_MODULE, "counter_block_spec")]
+    + [(VALE_MODULE, f"gcm{bits}_{op}_opt_spec") for _, bits, op, _ in AEAD],
+    "saw": [(SHA_MODULES["x86_64"], "compress_avx_spec")],
+    "nsym": [(SHA_MODULES["aarch64"], "compress_aligned_spec")],
+}
+LANGUAGES = {".vaf": "vale", ".saw": "saw", ".ml": "ocaml"}
+
+
+def fences(text):
+    return re.findall(r"^```(\w+)\n(.*?)^```$", text, re.M | re.S)
+
+
+def check_quote(label, quoted, expected):
+    if quoted == expected:
+        return
+    diff = "".join(difflib.unified_diff(
+        [line for lang, text in quoted for line in [f"```{lang}\n", *text.splitlines(keepends=True), "```\n"]],
+        [line for lang, text in expected for line in [f"```{lang}\n", *text.splitlines(keepends=True), "```\n"]],
+        fromfile=label,
+        tofile="source",
+    ))
+    raise ValueError(f"{label}: quote differs from the bound source\n{diff}")
+
+
+def unique(pattern, text, label, flags=0):
+    matches = list(re.finditer(pattern, text, flags))
+    if len(matches) != 1:
+        raise ValueError(f"{label}: expected one match, found {len(matches)}")
+    return matches[0]
+
+
+def rust_wrapper(arch, module, wrapper):
+    path = ROOT / f"rind/src/low/{arch}/{module}.rs"
+    text = re.sub(r"//[^\n]*|/\*.*?\*/", "", path.read_text(), flags=re.S)
+    # A wrapper may sit in a private module, as aarch64's scalar SHA-512 does;
+    # its body ends at the brace at the indentation of its `fn`.
+    return unique(
+        rf"^( *)(?:pub(?:\([\w ]+\))? )?(?:unsafe )?fn {wrapper}\b.*?\n\1}}", text, f"{path}:{wrapper}", re.M | re.S
+    )[0]
+
+
+def asm_call(wrapper):
+    return unique(r'\basm_call!\(unsafe extern "(?:C|sysv64)" (\w+)\(', wrapper, "Rust wrapper asm_call")[1]
+
+
+def proof_symbols():
+    """Use the symbols checked against the object code by admin/prove bytes."""
+    rows = subprocess.check_output([sys.executable, ROOT / "admin/prove-bytes", "list"], text=True)
+    symbols = {}
+    for row in rows.splitlines():
+        fields = row.split()
+        if fields[1] == "naked":
+            arch, _, rust, _, obj, sym = fields
+            symbols[arch, rust, obj] = sym
+    return symbols
+
+
+def proof_symbol(symbols, arch, path, obj):
+    if (arch, path, obj) not in symbols:
+        raise ValueError(f"{path}: admin/prove bytes does not check this routine against {obj}")
+    return symbols[arch, path, obj]
+
+
+def comment_depths(text):
+    """The nesting depth of Lean comments at each offset: `--` to the end
+    of the line, nested `/- -/` blocks, and string literals, whose text opens
+    no comment. Unlike `admin/ledger`'s `strip`, it does not know character
+    literals, raw strings, or `«»` names, so one of those holding a quote
+    mark makes the check fail rather than pass."""
+    depth = [0] * (len(text) + 1)
+    level = 0
+    i, n = 0, len(text)
+    while i < n:
+        if level == 0 and text.startswith("--", i):
+            j = text.find("\n", i)
+            j = n if j < 0 else j
+            depth[i:j] = [1] * (j - i)
+            i = j
+        elif text.startswith("/-", i):
+            depth[i] = depth[i + 1] = level
+            level += 1
+            i += 2
+        elif level and text.startswith("-/", i):
+            level -= 1
+            depth[i] = depth[i + 1] = level + 1
+            i += 2
+        elif level == 0 and text[i] == '"':
+            j = i + 1
+            while j < n and text[j] != '"':
+                j += 2 if text[j] == "\\" else 1
+            depth[i:j + 1] = [1] * (min(j + 1, n) - i)
+            i = j + 1
+        else:
+            depth[i] = level
+            i += 1
+    return depth
+
+
+def check_axiom(module, name, call, quotes):
+    path = ROOT / f"proofs/Rind/{module}.lean"
+    text = path.read_text()
+    depth = comment_depths(text)
+    # Only the live declaration counts: one whose `axiom` keyword is code,
+    # whose docstring opens at the top level, and which is the file's only
+    # live axiom of that name.
+    live = [m.start() for m in re.finditer(rf"(?<![\w'.])axiom\s+{re.escape(name)}(?![\w'])", text) if depth[m.start()] == 0]
+    if len(live) != 1:
+        raise ValueError(f"{module}.{name}: expected one live axiom, found {len(live)}")
+    docs = [
+        m for m in re.finditer(
+            rf"/--((?:(?!-/).)*?)-/\s*@\[step\]\s*(?P<keyword>axiom) {re.escape(name)}\b(.*?)(?=^\S|\Z)",
+            text, re.M | re.S,
+        )
+        if depth[m.start()] == 0 and m.start("keyword") == live[0]
+    ]
+    if len(docs) != 1:
+        raise ValueError(f"{module}.{name}: expected the live axiom's docstring, found {len(docs)}")
+    doc = docs[0]
+    # The wrapper and (for Vale) its mode and key are part of the binding.
+    unique(rf"^    {re.escape(call)} ⦃", doc[3], f"{module}.{name}'s Lean wrapper", re.M)
+    check_quote(f"{module}.{name}", fences(doc[1]), quotes)
+
+
+def quote(path):
+    # Upstream files retain their exact bytes. Do not carry their trailing
+    # horizontal whitespace into Lean docstrings.
+    return LANGUAGES[path.suffix], "".join(line.rstrip(" \t") + "\n" for line in path.read_text().splitlines())
+
+
+def source_quotes(root, entries):
+    return [quote(root / entry) for entry in entries]
+
+
+def check_vale(symbols):
+    main = (VALE / "Main.ml").read_text()
+    arch, module = "x86_64", "aes_gcm_avx"
+    rust_prefix = f"rind::low::{arch}::{module}::"
+    lean = f"low.{arch}.{module}"
+    aead = rust_wrapper(arch, module, "aead")
+    if asm_call(aead) != "routine":
+        raise ValueError("Vale aead: the wrapper no longer calls the selected routine")
+    dispatch = unique(r"let routine: Aead = match \(ENC, key\) \{([^}]+)\};", aead, "Vale aead dispatch")[1]
+    cases = [
+        ("counter_block_spec", asm_call(rust_wrapper(arch, module, "counter_block")),
+         "Compute_iv_stdcall", "", 6, f"{lean}.counter_block nonce iv hkeys t"),
+    ]
+    for enc, bits, op, procedure in AEAD:
+        symbol = unique(rf"^\s*\({enc}, HwKey::Aes{bits}\(_\)\) => (\w+),$", dispatch, f"Vale {op} AES-{bits}", re.M)[1]
+        cases.append(
+            (f"gcm{bits}_{op}_opt_spec", symbol, procedure, f" Vale_AES_AES_common_s.AES_{bits}",
+             17, f"{lean}.aead {enc} (.Aes{bits} k) hkeys b t")
+        )
+    for name, routine, procedure, alg, nargs, call in cases:
+        symbol = proof_symbol(symbols, arch, rust_prefix + routine, "vale.o")
+        # Main.ml is Vale's printer registration: both code and codegen
+        # result select the exact procedure and algorithm.
+        upstream_module = "GCMdecryptOpt" if "decrypt" in procedure else "GCMencryptOpt"
+        # Escape each name, so a `.` in it matches only itself.
+        path, sym, proc, algo = (re.escape(x) for x in (f"Vale_AES_X64_{upstream_module}.va_", symbol, procedure, alg))
+        binding = unique(
+            rf'^    \("{sym}", +\(fun win -> {path}code_{proc} win{algo}, '
+            rf'{path}codegen_success_{proc} win{algo}\), {nargs}, false\);\n',
+            main, f"{name}'s Vale printer binding", re.M,
+        )[0]
+        statement = quote(VALE / f"{procedure}.vaf")
+        if not statement[1].startswith(f"procedure {procedure}("):
+            raise ValueError(f"{name}: the Vale excerpt does not declare the printer's procedure {procedure}")
+        check_axiom(VALE_MODULE, name, call, [statement, ("ocaml", binding)])
+
+
+def check_saw_x86():
+    # Follow the x86 SHA-512 entrypoint through the common script, its
+    # architecture switch, and the shared flag controlling proof vs assumption.
+    settings = (
+        r'^include "x86_64-sandybridge\+\.saw";\ninclude "SHA512\.saw";$',
+        r'^let ARCH = "X86_64";$',
+        r'^include "SHA512-common\.saw";$',
+        r'^include "\.\./common/asm_helpers\.saw";$',
+        r'^include "\.\./common/helpers\.saw";\n(?s:.*?)'
+        r'^let asm_switch = if eval_bool \{\{ARCH@@\[0\.\.2\] == "X86"\}\} then true else false;$',
+        r'^let do_prove = true;$',
+    )
+    for file, setting in zip(SAW_X86_QUOTES, settings, strict=True):
+        unique(setting, (AWS / file).read_text(), f"{file}'s SAW verification setting", re.M)
+
+
+def check_sha(symbols):
+    check_saw_x86()
+    routine, proof_call, ops = ((AWS / file).read_text() for file in SHA_QUOTES[1:])
+    spec = "sha512_block_data_order_array_spec"
+    unique(rf"^let {spec} = do \{{", (AWS / SHA_QUOTES[0]).read_text(), "SAW spec")
+    choices = unique(
+        r'^let func = if eval_bool \{\{ARCH@@\[0\.\.2\] == "X86"\}\}\n'
+        r' +then "(\w+)"\n +else if eval_bool \{\{MicroARCH == "neoverse_n1"\}\}\n +then "(\w+)"',
+        routine, "SAW architecture dispatch",
+    )
+    unique(rf'^sha512_block_data_order_array_ov <- llvm_verify_or_assume_fixpoint_asm m "[^"]+" func\n'
+           rf'(?s:.*?)^  {spec}$', proof_call, "SAW routine/spec binding", re.M)
+    unique(r'^let llvm_verify_or_assume_fixpoint_asm m bin func globals pathsat loop spec tactic =\n'
+           r'if asm_switch\n  then if do_prove\n'
+           r'       then llvm_verify_fixpoint_x86 m bin func globals pathsat loop spec tactic\n'
+           r'       else crucible_llvm_unsafe_assume_spec m func spec\n'
+           r'  else crucible_llvm_unsafe_assume_spec m func spec;$', ops, "SAW verify/assume binding", re.M)
+    for arch, wrapper, lean, args, obj, proved in (
+        ("x86_64", "compress_avx", "compress_avx", "t state blocks", "sha512-x86_64.o", choices[1]),
+        ("aarch64", "compress_aligned", "aligned.compress_aligned", "state blocks", "sha512-armv8.o", choices[2]),
+    ):
+        rust = asm_call(rust_wrapper(arch, "sha512", wrapper))
+        symbol = proof_symbol(symbols, arch, f"rind::low::{arch}::sha512::{rust}", obj)
+        if symbol != proved:
+            raise ValueError(f"{arch} {wrapper} calls {symbol}, but the SAW binding selects {proved}")
+        entries = SHA_QUOTES + SAW_X86_QUOTES
+        if arch == "aarch64":
+            program = (AWS / "sha512-program.ml").read_text()
+            unique(
+                r"^let \(sha512_block_data_order_start_address, sha512_block_data_order_dump\) =\n"
+                rf'  Elf.symbol_contents ~section_name:"\.symtab" "{symbol}" elf;;\n'
+                r"let sha512_block_data_order_bytes =\n"
+                r"  \(Elf.uint32_list_of_data sha512_block_data_order_dump\);;",
+                program, "NSym symbol binding", re.M,
+            )
+            init = (AWS / "sha512-program-init.ml").read_text()
+            unique(r"^ +~program:Sha512_program\.sha512_block_data_order_bytes$", init, "NSym program binding", re.M)
+            entries = SHA_QUOTES + NSYM_QUOTES
+        check_axiom(SHA_MODULES[arch], f"{wrapper}_spec", f"low.{arch}.sha512.{lean} {args}", source_quotes(AWS, entries))
+
+
+def main():
+    match sys.argv[1:]:
+        case ["rust", file, output]:
+            path = Path(file)
+            quoted = "".join(text for lang, text in fences(path.read_text()) if lang == "rust")
+            check_quote(str(path), [("rust", quoted)], [("rust", sys.stdin.read())])
+            Path(output).write_text(quoted)
+        case ["check"]:
+            symbols = proof_symbols()
+            check_vale(symbols)
+            check_sha(symbols)
+        case ["list"]:
+            for group, axioms in GROUPS.items():
+                for module, name in axioms:
+                    print(group, module + ".lean", name)
+        case _:
+            sys.exit("usage: admin/proof-quotes check | list | rust <model.lean> <output.rs>")
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (KeyError, OSError, ValueError, subprocess.CalledProcessError) as error:
+        sys.exit(f"admin/proof-quotes: {error}")

@@ -464,12 +464,6 @@ fn agree<A, B, E: std::fmt::Debug>(
     }
 }
 
-/// The `privateKey` of the PKCS#8 document `input`.
-fn pkcs8_private_key(input: &[u8]) -> Option<&[u8]> {
-    let (tag, private_key) = elements(sequence(input)?).nth(2)?;
-    (tag == 0x04).then_some(private_key)
-}
-
 /// Whether the PKCS#8 document `input` is version 2 with no `publicKey`.
 fn pkcs8_v2_without_public_key(input: &[u8]) -> bool {
     let Some(contents) = sequence(input) else {
@@ -479,16 +473,8 @@ fn pkcs8_v2_without_public_key(input: &[u8]) -> bool {
     fields.next() == Some((0x02, &[1][..])) && !fields.any(|(tag, _)| tag == 0x81)
 }
 
-/// The public key of the SEC1 `ECPrivateKey` `input`.
-fn sec1_public_key(input: &[u8]) -> Option<&[u8]> {
-    let (_, field) = elements(sequence(input)?).find(|(tag, _)| *tag == 0xa1)?;
-    let (tag, bits, _) = element(field)?;
-    (tag == 0x03).then_some(bits)?.strip_prefix(&[0])
-}
-
-/// Whether `point` is in X9.62's hybrid form, which aws-lc-rs takes, and rind
-/// takes as an agreement key and inside an ECDSA key's `SubjectPublicKeyInfo`,
-/// but refuses as a bare ECDSA key and in a key pair's loaders.
+/// Whether `point` is in X9.62's hybrid form, which aws-lc-rs and rind take
+/// and RustCrypto does not.
 fn hybrid(point: &[u8]) -> bool {
     matches!(point.first(), Some(6 | 7))
 }
@@ -513,8 +499,7 @@ fn split(input: &[u8]) -> Option<(&[u8], &[u8])> {
 fn ecdsa_pkcs8(curve: &Curve, input: &[u8]) {
     let ours = ecdsa::KeyPair::from_pkcs8(curve.ours, input);
     let theirs = theirs::EcdsaKeyPair::from_pkcs8(curve.theirs, input);
-    let point = pkcs8_private_key(input).and_then(sec1_public_key);
-    let refused = trailing(input) || point.is_some_and(hybrid);
+    let refused = trailing(input);
     let ecdh = ours_ecdh::PrivateKey::from_pkcs8(curve.ecdh.ours, input);
     same_key(&ours, &ecdh);
     agree_ecdsa(curve, ours, theirs, refused.into());
@@ -545,7 +530,7 @@ fn ecdsa_sec1(curve: &Curve, input: &[u8]) {
     // aws-lc-rs's loader also takes PKCS#8; rind's caller always knows which
     // of the two it holds.
     let pkcs8 = theirs::EcdsaKeyPair::from_pkcs8(curve.theirs, input).is_ok();
-    let refused = pkcs8 || trailing(input) || sec1_public_key(input).is_some_and(hybrid);
+    let refused = pkcs8 || trailing(input);
     let ecdh = ours_ecdh::PrivateKey::from_sec1(curve.ecdh.ours, input);
     same_key(&ours, &ecdh);
     agree_ecdsa(curve, ours, theirs, refused.into());
@@ -647,7 +632,7 @@ fn ecdsa_scalar(curve: &Curve, input: &[u8]) {
     let theirs = theirs::EcdsaKeyPair::from_private_key_and_public_key(curve.theirs, scalar, point);
     // aws-lc-rs takes leading zeros added or stripped, though its docs
     // require the curve's length.
-    let refused = scalar.len() != curve.scalar_len || hybrid(point);
+    let refused = scalar.len() != curve.scalar_len;
     agree_ecdsa(curve, ours, theirs, refused.into());
 }
 
@@ -702,10 +687,12 @@ fn agree_ecdsa(
     let spki = ours.public_key().to_spki();
     assert_eq!((curve.ecdh.spki)(spki.as_ref()).as_deref(), Some(point));
 
-    // The scalar loads with the point uncompressed or compressed.
+    // The scalar loads with the point uncompressed, compressed, or hybrid.
     let (x, y) = point[1..].split_at(point.len() / 2);
-    let compressed = [&[0x02 | (y[y.len() - 1] & 1)][..], x].concat();
-    for point in [point, &compressed] {
+    let parity = y[y.len() - 1] & 1;
+    let compressed = [&[0x02 | parity][..], x].concat();
+    let hybrid = [&[0x06 | parity][..], &point[1..]].concat();
+    for point in [point, &compressed, &hybrid] {
         ecdsa::KeyPair::from_scalar_and_public_key(curve.ours, scalar.as_ref(), point).unwrap();
         theirs::EcdsaKeyPair::from_private_key_and_public_key(curve.theirs, scalar.as_ref(), point)
             .unwrap();
@@ -717,18 +704,22 @@ fn agree_ecdsa(
 fn ecdsa_public(curve: &Curve, input: &[u8]) {
     let ours = ecdsa::PublicKey::new(curve.ours_verify, input);
     let theirs = theirs::ParsedPublicKey::new(curve.theirs_verify, input);
-    // rind takes only the uncompressed point here: no consumer sends another
-    // form, and a compressed one would cost a square root.
-    let compressed = matches!(input.first(), Some(2 | 3));
-    let refused = compressed || hybrid(input) || spki(input);
-    agree(&ours, &theirs, refused.into());
+    // aws-lc-rs takes a `SubjectPublicKeyInfo` here too.
+    agree(&ours, &theirs, spki(input).into());
     let Ok(ours) = ours else {
         return;
     };
-    assert_eq!(ours.as_ref(), input);
+    // A compressed or hybrid point is read as the uncompressed one, which
+    // RustCrypto reads it as too.
+    if input.first() == Some(&4) {
+        assert_eq!(ours.as_ref(), input);
+    }
     let again = ecdsa::PublicKey::new(curve.ours_verify, ours.as_ref()).unwrap();
-    assert_eq!(again.as_ref(), input);
-    assert_eq!((curve.ecdh.point)(input).as_deref(), Some(input));
+    assert_eq!(again.as_ref(), ours.as_ref());
+    assert_eq!(
+        (curve.ecdh.point)(&rustcrypto_point(input)).as_deref(),
+        Some(ours.as_ref())
+    );
 }
 
 fn rsa_private(

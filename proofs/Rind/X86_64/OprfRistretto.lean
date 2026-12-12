@@ -369,7 +369,7 @@ theorem mul_base (h : Runs) (held : low.entry.Entry.assert_held = ok ()) (n : Na
   rw [hq, hs.1]
   exact ⟨even_nsmul even_basepoint n, n • basepoint, rel_refl _, decoded_rep _⟩
 
-theorem public_mul_base_add (h : Runs) (held : low.entry.Entry.assert_held = ok ()) (hmsm : Msm.MsmS2n)
+theorem public_mul_base_add (h : Runs) (held : low.entry.Entry.assert_held = ok ()) (hmsm : Msm.MsmRuns)
     (g : Nat) (P : curve25519.edwards.Point) (e : mid.ristretto255.Element) (p : Nat)
     (sg sp : mid.edwards25519.Scalar) (he : ERep P e) (hg : SRep g sg) (hp : SRep p sp) :
     G.public_mul_base_add sg e sp ⦃ o =>
@@ -380,7 +380,11 @@ theorem public_mul_base_add (h : Runs) (held : low.entry.Entry.assert_held = ok 
   unfold high.oprf.Ristretto255.Insts.RindHighOprfGroupSha512ContextScalarElement.public_mul_base_add
     mid.ristretto255.Element.public_mul_base_add
   obtain ⟨hP, Q, hPQ, hQ⟩ := he
-  step with Edwards25519.public_mul_base_add_spec h hmsm e (toG Q) hQ sg sp as ⟨r, hr⟩
+  step with Edwards25519.public_mul_base_add_spec h hmsm e (toG Q) hQ sg sp
+    -- BEGIN mux
+    (by rw [hp.1]; exact lt_trans hp.2 (by decide))
+    -- END mux
+    as ⟨r, hr⟩
   rw [hg.1, hp.1, ← toG_basepoint, ← toG_nsmul, ← toG_nsmul, ← toG_add] at hr
   have he' : ERep (g • basepoint + p • P) r :=
     ⟨even_add (even_nsmul even_basepoint g) (even_nsmul hP p), _,
@@ -429,7 +433,25 @@ theorem sum_reps (terms : List (curve25519.edwards.Point × Nat)) (xs : List Ed2
     · simp only [Msm.inputs, List.map_cons, List.zipWith_cons_cons, List.prod_cons, List.sum_cons] at hin ⊢
       rw [toG_add, toG_nsmul, ← hin]
 
-theorem public_mul_sum (h : Runs) (held : low.entry.Entry.assert_held = ok ()) (hmsm : Msm.MsmS2n)
+-- BEGIN mux
+/-- Each term's scalar is below `2^255`. -/
+theorem scalars_lt {α : Type} (P : α × Nat → Ed25519Sum.Term → Prop) (terms : List (α × Nat))
+    (xs : List Ed25519Sum.Term) (hF : List.Forall₂ (fun pn es => P pn es ∧ SRep pn.2 es.2) terms xs) :
+    ∀ n < xs.length, wordsNat (xs[n]!).2.val < 2 ^ 255 := by
+  induction hF with
+  | nil => intro n hn; exact absurd hn (by simp)
+  | cons hr _ ih =>
+    intro n hn
+    cases n with
+    | zero =>
+      rw [List.getElem!_cons_zero, hr.2.1]
+      exact lt_trans hr.2.2 (by decide)
+    | succ n =>
+      rw [List.getElem!_cons_succ]
+      exact ih n (by simpa using hn)
+-- END mux
+
+theorem public_mul_sum (h : Runs) (held : low.entry.Entry.assert_held = ok ()) (hmsm : Msm.MsmRuns)
     {T I : Type} (ii : core.iter.traits.collect.IntoIterator T (mid.ristretto255.Element × mid.edwards25519.Scalar) I)
     (t : T) (it : I) (hit : ii.into_iter t = ok it) (xs : List (mid.ristretto255.Element × mid.edwards25519.Scalar))
     (hy : rind.publicSum.Yields ii.iteratorInst.next it xs) (terms : List (curve25519.edwards.Point × Nat))
@@ -443,6 +465,9 @@ theorem public_mul_sum (h : Runs) (held : low.entry.Entry.assert_held = ok ()) (
   unfold high.oprf.Ristretto255.Insts.RindHighOprfGroupSha512ContextScalarElement.public_mul_sum
   obtain ⟨Qs, hl, hreps, hev, hrel, hin⟩ := sum_reps terms xs hF
   step with Ed25519Sum.ristretto_mul_sum_spec h hmsm ii t it hit xs hy (Qs.map toG) (by simp [hl]) hreps
+    -- BEGIN mux
+    (scalars_lt (fun pn es => ERep pn.1 es.1) terms xs hF)
+    -- END mux
     as ⟨r, hr⟩
   rw [hin] at hr
   rw [foldl_sum, zero_add]
@@ -569,7 +594,7 @@ theorem basepoint_not_rel : ¬curve25519.edwards.Rel basepoint 0 := by
 
 /-- `Ristretto255` meets `Lawful` against ristretto255-SHA512. -/
 noncomputable def lawful (h : Runs) (h64 : System.Platform.numBits = 64) (sha : RunsSha512)
-    (hmsm : Msm.MsmS2n) (hmul : Edwards25519.MulAvx2) : Oprf.Lawful G ristretto255 where
+    (hmsm : Msm.MsmRuns) (hmul : Edwards25519.MulAvx2) : Oprf.Lawful G ristretto255 where
   Rep := ERep
   ScRep := SRep
   nameBytes := high.oprf.Ristretto255.Insts.RindHighOprfGroupSha512ContextScalarElement.NAME
@@ -649,7 +674,7 @@ def BlindHolds (blind : high.oprf.Blind) (input : List U8) (b : Nat) : Prop :=
 
 /-- `ServerKey::derive`: `DeriveKeyPair(seed, info)`'s private key. -/
 theorem server_derive (h : Runs) (h64 : System.Platform.numBits = 64) (sha : RunsSha512)
-    (hmsm : Msm.MsmS2n) (hmul : Edwards25519.MulAvx2) (suite : high.oprf.Suite)
+    (hmsm : Msm.MsmRuns) (hmul : Edwards25519.MulAvx2) (suite : high.oprf.Suite)
     (hs : suite.id = .Ristretto255Sha512) (seed info : Slice U8) (hseed : seed.length ≤ 2 ^ 19) :
     high.oprf.ServerKey.derive suite seed info ⦃ r =>
       if info.length ≤ 65534 then
@@ -682,7 +707,7 @@ theorem server_derive (h : Runs) (h64 : System.Platform.numBits = 64) (sha : Run
 
 /-- `ServerKey::blind_evaluate`: `BlindEvaluate(skS, blindedElement)`. -/
 theorem server_blind_evaluate (h : Runs) (h64 : System.Platform.numBits = 64) (sha : RunsSha512)
-    (hmsm : Msm.MsmS2n) (hmul : Edwards25519.MulAvx2) (key : high.oprf.ServerKey) (n : Nat)
+    (hmsm : Msm.MsmRuns) (hmul : Edwards25519.MulAvx2) (key : high.oprf.ServerKey) (n : Nat)
     (hk : KeyHolds key n) (blinded : Slice U8) :
     high.oprf.ServerKey.blind_evaluate key blinded ⦃ r =>
       if blinded.length = 32 then
@@ -702,7 +727,7 @@ theorem server_blind_evaluate (h : Runs) (h64 : System.Platform.numBits = 64) (s
 
 /-- `ServerKey::evaluate`: `Evaluate(skS, input)`. -/
 theorem server_evaluate (h : Runs) (h64 : System.Platform.numBits = 64) (sha : RunsSha512)
-    (hmsm : Msm.MsmS2n) (hmul : Edwards25519.MulAvx2) (key : high.oprf.ServerKey) (n : Nat)
+    (hmsm : Msm.MsmRuns) (hmul : Edwards25519.MulAvx2) (key : high.oprf.ServerKey) (n : Nat)
     (hk : KeyHolds key n) (input : Slice U8) :
     high.oprf.ServerKey.evaluate key input ⦃ r =>
       if input.length ≤ 65534 then
@@ -721,7 +746,7 @@ theorem server_evaluate (h : Runs) (h64 : System.Platform.numBits = 64) (sha : R
 
 /-- `Blind::finalize`: `Finalize(input, blind, evaluatedElement)`. -/
 theorem blind_finalize (h : Runs) (h64 : System.Platform.numBits = 64) (sha : RunsSha512)
-    (hmsm : Msm.MsmS2n) (hmul : Edwards25519.MulAvx2) (blind : high.oprf.Blind) (input : List U8) (b : Nat)
+    (hmsm : Msm.MsmRuns) (hmul : Edwards25519.MulAvx2) (blind : high.oprf.Blind) (input : List U8) (b : Nat)
     (hb : BlindHolds blind input b) (evaluated : Slice U8) :
     high.oprf.Blind.finalize blind evaluated ⦃ r =>
       if evaluated.length = 32 then
@@ -862,7 +887,7 @@ theorem scalar_random (h : Runs) (hfill : ∀ s : Slice U8, ∃ r, getrandom.fil
 /-- `Blind::new`: `Blind(input)` with the scalar the system source draws, as
 `Oprf.Sampled` says. -/
 theorem blind_new (h : Runs) (h64 : System.Platform.numBits = 64) (sha : RunsSha512)
-    (hmsm : Msm.MsmS2n) (hmul : Edwards25519.MulAvx2) (suite : high.oprf.Suite)
+    (hmsm : Msm.MsmRuns) (hmul : Edwards25519.MulAvx2) (suite : high.oprf.Suite)
     (hs : suite.id = .Ristretto255Sha512) (input : Slice U8)
     (hfill : ∀ s : Slice U8, ∃ r, getrandom.fill s = ok r) :
     high.oprf.Blind.new suite input ⦃ res =>
@@ -938,7 +963,7 @@ def VBlindHolds (blind : high.oprf.voprf.Blind) (input : List U8) (b : Nat) (C :
     Oprf.Holds vs.encoded (ristretto255.serialize C) ∧ ¬curve25519.edwards.Rel C 0
 
 theorem server_key_new (h : Runs) (h64 : System.Platform.numBits = 64) (sha : RunsSha512)
-    (hmsm : Msm.MsmS2n) (hmul : Edwards25519.MulAvx2)
+    (hmsm : Msm.MsmRuns) (hmul : Edwards25519.MulAvx2)
     (k : high.oprf.Key high.oprf.Ristretto255 mid.sha2.Sha512Context mid.edwards25519.Scalar
       mid.ristretto255.Element) (n : Nat) (hk : SRep n k.k) (hn : n ≠ 0) :
     high.oprf.voprf.ServerKey.new G
@@ -956,7 +981,7 @@ theorem server_key_new (h : Runs) (h64 : System.Platform.numBits = 64) (sha : Ru
 /-- VOPRF `ServerKey::derive`: `DeriveKeyPair(seed, info)` in the VOPRF
 mode. -/
 theorem voprf_server_derive (h : Runs) (h64 : System.Platform.numBits = 64) (sha : RunsSha512)
-    (hmsm : Msm.MsmS2n) (hmul : Edwards25519.MulAvx2) (suite : high.oprf.Suite)
+    (hmsm : Msm.MsmRuns) (hmul : Edwards25519.MulAvx2) (suite : high.oprf.Suite)
     (hs : suite.id = .Ristretto255Sha512) (seed info : Slice U8) (hseed : seed.length ≤ 2 ^ 19) :
     high.oprf.voprf.ServerKey.derive suite seed info ⦃ r =>
       if info.length ≤ 65534 then
@@ -988,7 +1013,7 @@ theorem voprf_server_derive (h : Runs) (h64 : System.Platform.numBits = 64) (sha
 encoded blinded elements, with the nonce the system source draws, as
 `Oprf.Sampled` says. -/
 theorem voprf_server_blind_evaluate (h : Runs) (h64 : System.Platform.numBits = 64) (sha : RunsSha512)
-    (hmsm : Msm.MsmS2n) (hmul : Edwards25519.MulAvx2) (key : high.oprf.voprf.ServerKey) (n : Nat)
+    (hmsm : Msm.MsmRuns) (hmul : Edwards25519.MulAvx2) (key : high.oprf.voprf.ServerKey) (n : Nat)
     (hk : VKeyHolds key n) (blinded : Slice U8)
     (hfill : ∀ s : Slice U8, ∃ r, getrandom.fill s = ok r) :
     high.oprf.voprf.ServerKey.blind_evaluate key blinded ⦃ res =>
@@ -1024,7 +1049,7 @@ theorem voprf_server_blind_evaluate (h : Runs) (h64 : System.Platform.numBits = 
 
 /-- VOPRF `ServerKey::evaluate`: `Evaluate(skS, input)` in the VOPRF mode. -/
 theorem voprf_server_evaluate (h : Runs) (h64 : System.Platform.numBits = 64) (sha : RunsSha512)
-    (hmsm : Msm.MsmS2n) (hmul : Edwards25519.MulAvx2) (key : high.oprf.voprf.ServerKey) (n : Nat)
+    (hmsm : Msm.MsmRuns) (hmul : Edwards25519.MulAvx2) (key : high.oprf.voprf.ServerKey) (n : Nat)
     (hk : VKeyHolds key n) (input : Slice U8) :
     high.oprf.voprf.ServerKey.evaluate key input ⦃ r =>
       if input.length ≤ 65534 then
@@ -1043,7 +1068,7 @@ theorem voprf_server_evaluate (h : Runs) (h64 : System.Platform.numBits = 64) (s
 
 /-- VOPRF `PublicKey::new`: `DeserializeElement`. -/
 theorem public_key_new (h : Runs) (h64 : System.Platform.numBits = 64) (sha : RunsSha512)
-    (hmsm : Msm.MsmS2n) (hmul : Edwards25519.MulAvx2) (suite : high.oprf.Suite)
+    (hmsm : Msm.MsmRuns) (hmul : Edwards25519.MulAvx2) (suite : high.oprf.Suite)
     (hs : suite.id = .Ristretto255Sha512) (bytes : Slice U8) :
     high.oprf.voprf.PublicKey.new suite bytes ⦃ r =>
       if bytes.length = 32 then
@@ -1078,7 +1103,7 @@ theorem public_key_new (h : Runs) (h64 : System.Platform.numBits = 64) (sha : Ru
 /-- VOPRF `Blind::new`: `Blind(input)` in the VOPRF mode, with the scalar the
 system source draws, as `Oprf.Sampled` says. -/
 theorem voprf_blind_new (h : Runs) (h64 : System.Platform.numBits = 64) (sha : RunsSha512)
-    (hmsm : Msm.MsmS2n) (hmul : Edwards25519.MulAvx2) (suite : high.oprf.Suite)
+    (hmsm : Msm.MsmRuns) (hmul : Edwards25519.MulAvx2) (suite : high.oprf.Suite)
     (hs : suite.id = .Ristretto255Sha512) (input : Slice U8)
     (hfill : ∀ s : Slice U8, ∃ r, getrandom.fill s = ok r) :
     high.oprf.voprf.Blind.new suite input ⦃ res =>
@@ -1123,7 +1148,7 @@ theorem voprf_blind_new (h : Runs) (h64 : System.Platform.numBits = 64) (sha : R
     exact Or.inl rfl
 
 theorem pick_states (h : Runs) (h64 : System.Platform.numBits = 64) (sha : RunsSha512)
-    (hmsm : Msm.MsmS2n) (hmul : Edwards25519.MulAvx2) {bls : List high.oprf.voprf.Blind}
+    (hmsm : Msm.MsmRuns) (hmul : Edwards25519.MulAvx2) {bls : List high.oprf.voprf.Blind}
     {reqs : List ((List U8 × Nat) × curve25519.edwards.Point)}
     (hb : List.Forall₂ (fun bl (x : (List U8 × Nat) × curve25519.edwards.Point) =>
       VBlindHolds bl x.1.1 x.1.2 x.2) bls reqs) :
@@ -1142,7 +1167,7 @@ theorem pick_states (h : Runs) (h64 : System.Platform.numBits = 64) (sha : RunsS
 /-- VOPRF `Blind::finalize_batch`: `Finalize` over the batch of the client's
 requests, each its input and blind with the blinded element it sent. -/
 theorem voprf_blind_finalize_batch (h : Runs) (h64 : System.Platform.numBits = 64) (sha : RunsSha512)
-    (hmsm : Msm.MsmS2n) (hmul : Edwards25519.MulAvx2) (blinds : alloc.vec.Vec high.oprf.voprf.Blind)
+    (hmsm : Msm.MsmRuns) (hmul : Edwards25519.MulAvx2) (blinds : alloc.vec.Vec high.oprf.voprf.Blind)
     (reqs : List ((List U8 × Nat) × curve25519.edwards.Point))
     (hb : List.Forall₂ (fun bl (x : (List U8 × Nat) × curve25519.edwards.Point) =>
       VBlindHolds bl x.1.1 x.1.2 x.2) blinds.val reqs)
@@ -1174,7 +1199,7 @@ theorem voprf_blind_finalize_batch (h : Runs) (h64 : System.Platform.numBits = 6
 /-- VOPRF `Blind::finalize`: `Finalize` of one request, its input and blind
 with the blinded element `C` it sent. -/
 theorem voprf_blind_finalize (h : Runs) (h64 : System.Platform.numBits = 64) (sha : RunsSha512)
-    (hmsm : Msm.MsmS2n) (hmul : Edwards25519.MulAvx2) (blind : high.oprf.voprf.Blind) (input : List U8)
+    (hmsm : Msm.MsmRuns) (hmul : Edwards25519.MulAvx2) (blind : high.oprf.voprf.Blind) (input : List U8)
     (b : Nat) (C : curve25519.edwards.Point) (hb : VBlindHolds blind input b C) (pk : high.oprf.voprf.PublicKey)
     (B : curve25519.edwards.Point) (hpk : PubHolds pk B) (evaluated proof : Slice U8) :
     high.oprf.voprf.Blind.finalize blind evaluated proof pk ⦃ r =>

@@ -1,6 +1,11 @@
 {
   description = "rind - fast, formally verified cryptography for MoQ";
 
+  nixConfig = {
+    extra-substituters = [ "https://nix.kixel.quest" ];
+    extra-trusted-public-keys = [ "nix.kixel.quest-2:VxG5pPqlpBKsAoH+pudaBvTehL5DRBbkMtblKZnK8qY=" ];
+  };
+
   inputs = {
     # quest's nixpkgs, so every repository's dev shell gets the same C compiler and mbx
     # shares build scripts, proc-macros, and the crates built on them across repositories.
@@ -20,9 +25,8 @@
     # instructions under the Valgrind its own nixpkgs pins, and times the
     # native rows and the benchmark report's hosts. Bumping the rev can move
     # every count, and a new Valgrind starts new series: keep its nixpkgs, not
-    # ours. rind-bench/Cargo.toml pins its `swole` harness: move both together,
-    # and check admin/bench-report's SWOLE_BENCH_FLAGS still match its bench.rs.
-    swole.url = "github:kixel-ai/swole/b031d30e870b4925e5dd44deece539e0ebad8f75";
+    # ours. rind-bench/Cargo.toml pins its `swole` harness: move both together.
+    swole.url = "github:kixel-ai/swole/80e06eb967c0a7833a9a289ebac687eb301f1b91";
   };
 
   outputs =
@@ -264,29 +268,6 @@
             '';
             installPhase = "install -D dit-qemu-plugin.so $out/lib/dit-qemu-plugin.so";
           };
-
-          # OpenSSL's `evp_test` and its X25519, Ed25519, ML-KEM, ML-DSA, ECDSA,
-          # and ECDH data, from the source of the OpenSSL the dev shell has.
-          # `sh/openssl.sh` runs them with rind-openssl loaded and preferred.
-          # A static build, so the test runs the library it was built with,
-          # and the default provider inside it.
-          openssl-evp-test = pkgs.stdenv.mkDerivation {
-            pname = "openssl-evp-test";
-            inherit (pkgs.openssl) version src;
-            nativeBuildInputs = [ pkgs.perl ];
-            configurePhase = "perl Configure no-shared no-docs";
-            # Naming the target skips the headers `make` generates first.
-            buildPhase = ''
-              make -j$NIX_BUILD_CORES build_generated
-              make -j$NIX_BUILD_CORES test/evp_test
-            '';
-            installPhase = ''
-              install -D test/evp_test $out/bin/evp_test
-              install -D -t $out/share/evp_test test/recipes/30-test_evp_data/evppkey_{ecx,ecx_sigalg,ecx_kem,mismatch_ecx,ecc,ecdh,ecdsa,ecdsa_sigalg,mismatch}.txt
-              install -D -t $out/share/evp_test test/recipes/30-test_evp_data/evppkey_ml_{kem,dsa}_*.txt
-            '';
-          };
-
           # Intel SDE, which `x86-cpu.yml`, `coverage.yml`, `admin/x86-cpu`,
           # and `admin/ct-sde` run to emulate Intel CPU models. Its license allows use and
           # redistribution only unmodified, so its 64-bit launcher runs as
@@ -296,15 +277,14 @@
           # Ubuntu's AppArmor denies the sandbox its user namespace until
           # `kernel.apparmor_restrict_unprivileged_userns=0`, as the workflows set.
           # See UPSTREAM.md, "Ubuntu's AppArmor denies Intel SDE's sandbox".
+          # A bump reruns `admin/x86-cpu sde-scan`, regroups its MODELS, and
+          # retries the reproductions of UPSTREAM.md's other Intel SDE entries.
           sde = pkgs.buildFHSEnv {
             name = "sde";
             runScript = "${
-              pkgs.fetchFromGitHub {
-                owner = "ctz";
-                repo = "intel-sde";
-                # SDE 9.53.0.
-                rev = "1e06cc8cf49bb3b9004737e4f69bcf12f80e0bca";
-                hash = "sha256-KjemFD8imYo22rlnfKQbRPfmuMdVNaljqQSwyQxzo90=";
+              pkgs.fetchzip {
+                url = "https://downloadmirror.intel.com/924984/sde-external-10.13.1-2026-07-28-lin.tar.xz";
+                hash = "sha256-m4mHRhvHIwiJqr2p8MlPlbwYEB15svgsSQnOVPn38Xs=";
               }
             }/sde64";
           };
@@ -324,6 +304,14 @@
                 src = pkgs.fetchurl {
                   url = "https://github.com/ifazk/mula/releases/download/${version}/mula-${version}.tbz";
                   hash = "sha256-Hw7kKspz4zRZeWuqJgY7+C0pDLb0xyPT58mg5Y8eDXI=";
+                };
+              };
+              # nixpkgs has 0.0.13, which cannot decode `vinsertf128`.
+              unisim_archisec = ocaml.unisim_archisec.overrideAttrs rec {
+                version = "0.0.14";
+                src = pkgs.fetchurl {
+                  url = "https://github.com/binsec/unisim_archisec/releases/download/${version}/unisim_archisec-${version}.tbz";
+                  hash = "sha256-Rhi/V52lAGSksDmItcxdB5bt5nF/duR+GSirJCfZqwQ=";
                 };
               };
             in
@@ -348,7 +336,7 @@
                 ocaml.dune-site
                 ocaml.toml
                 mula
-                ocaml.unisim_archisec
+                unisim_archisec
                 ocaml.bitwuzla-cxx
               ];
               postInstall = ''
@@ -392,9 +380,15 @@
           # develop` keeps the caller's SSL_CERT_FILE over `env`.
           # Charon and Aeneas, which `admin/prove` runs to translate rind's
           # Rust to Lean, from Aeneas's nightly release, which ships the two
-          # built together. Bump the tag, all three hashes, and `rust-charon` with
-          # `proofs/lakefile.toml`'s Aeneas revision.
+          # built together. Bump the tag, all three hashes, `rust-charon`, and
+          # `aeneas-windows-hash` with `proofs/lakefile.toml`'s Aeneas revision.
           aeneas-release = "nightly-2026.11.29-b434e6e";
+          # On Windows, where nix does not run, `admin/windows-shell` takes the
+          # pair from kixel-ai/aeneas's release `rind-<tag>` instead: upstream's
+          # tag with rind's Windows patches, built by that fork's `rind-windows`
+          # workflow, as UPSTREAM.md's "Charon and Aeneas" describes. This is its
+          # `aeneas-windows-x86_64.tar.gz`'s hash.
+          aeneas-windows-hash = "sha256-IGXpf/A/CErFTVMkibvo13hcUa5YvRSy31eYLqsW490=";
           # `target` is the release asset's `aeneas-<target>.tar.gz`.
           aeneas-tarball = {
             x86_64-linux = {
@@ -533,8 +527,12 @@
           # `admin/import-dalek`'s REV, with the nightly its Charon's
           # `rust-toolchain` names. `admin/prove dalek` runs them, from
           # `$DALEK_AENEAS`, to check that the dalek rind builds translates
-          # to the code those proofs are about.
+          # to the code those proofs are about. Bump it with
+          # `aeneas-dalek-windows-hash`, from kixel-ai/aeneas's Windows release
+          # of the new tag.
           aeneas-dalek-release = "nightly-2026.11.10-0d21a9e";
+          # Windows' build of it, as `aeneas-windows-hash` describes.
+          aeneas-dalek-windows-hash = "sha256-bXBc3k0ncmUqzKWhLdVN51s0zXyMClP1Ix57H3SLn4U=";
           rust-charon-dalek = mk-rust-charon "2026-09-17";
           aeneas-dalek = aeneas.overrideAttrs (old: {
             version = aeneas-dalek-release;
@@ -621,20 +619,38 @@
             unset cargo_bin
           '';
 
-          # `nix develop` points `$out` at `<checkout>/outputs/out`, and
-          # stdenv's setup then links every binary with an RPATH under it,
-          # which no shell installs anything into. That checkout path moves a
-          # benchmark binary's layout, so Valgrind's counts would differ
-          # between two checkouts; NIX_NO_SELF_RPATH drops it.
+          # Puts mbx's Cargo shim ahead of the shell's toolchain on any host
+          # that set one up, so Cargo builds through mbx's shared compile
+          # cache and managed target, the merge queue's included. A nested
+          # `nix develop .#<shell>` prepends its own toolchain, so the shim's
+          # directory moves back to the front rather than staying where an
+          # outer shell put it. `setup --status` names the shim on its first
+          # line even when it is missing, and its exit code also fails over
+          # unrelated setup, so only the shim existing decides.
+          mbx-shim = ''
+            if command -v mbx >/dev/null; then
+              shim=$(mbx setup --status 2>/dev/null | sed -n '1s/.*: //p' || true)
+              if [ -x "$shim" ]; then
+                shim_dir=''${shim%/*}
+                PATH=":$PATH:"
+                PATH=''${PATH//":$shim_dir:"/:}
+                PATH=''${PATH#:}
+                export PATH="$shim_dir:''${PATH%:}"
+                unset shim_dir
+              fi
+              unset shim
+            fi
+          '';
+
           mkDevShell =
             args:
             pkgs.mkShell (
               args
               // {
-                shellHook = dev-cargo-path + (args.shellHook or "");
-                env = (args.env or { }) // {
-                  NIX_NO_SELF_RPATH = "1";
-                };
+                # `nix develop` sets $out inside the checkout, where these shells install nothing.
+                NIX_NO_SELF_RPATH = "1";
+                # The shim last, so nothing a shell's own hook adds goes ahead of it.
+                shellHook = dev-cargo-path + (args.shellHook or "") + mbx-shim;
               }
             );
 
@@ -704,16 +720,13 @@
                   cargo-nextest
                   cargo-semver-checks
                   # Linters used by `just check` and `just fix`, which skip a
-                  # module whose tools aren't on $PATH. CI sets CI_STRICT=1, which
-                  # turns that skip into an error (see sh/dispatch.sh).
+                  # module whose tools aren't on $PATH; `just ci`'s tasks fail
+                  # instead (see sh/dispatch.sh).
                   shellcheck
                   actionlint
                   # sh/alert.sh reads the workflows.
                   yq-go
                   nixfmt
-                  # admin/bench-report-test runs the script that holds a
-                  # leased host.
-                  flock
                   cargo-modules
                   rustfmt-unstable
                   quest-cli
@@ -818,16 +831,6 @@
               ];
             };
 
-            # The `dart` module of `just ci` runs rind-dart's Dart package
-            # in it. Its own shell, since the SDK would add over 200 MB to
-            # the closure every CI job downloads.
-            dart = mkDevShell {
-              packages = [
-                rust-toolchain
-                pkgs.dart
-              ];
-            };
-
             # `coverage.yml` runs `admin/coverage` in it. On x86_64 Linux it
             # adds `sde`, for the pass that covers the AVX-512 paths, and on
             # Linux the armv7 shell's toolchain, for the armv7 tier.
@@ -843,9 +846,6 @@
                 # aws-lc-rs builds C.
                 pkgs.cmake
                 pkgs.pkg-config
-                pkgs.openssl
-                # rind-dart's tests.
-                pkgs.dart
                 pkgs.git
               ]
               ++ python-shell.packages
@@ -883,16 +883,6 @@
                 };
               };
 
-            # `just ci` runs `sh/openssl.sh` in it, which builds rind-openssl
-            # and runs OpenSSL's `evp_test` with it.
-            openssl = mkDevShell {
-              packages = [
-                rust-toolchain
-                pkgs.jq
-              ];
-              env.OPENSSL_EVP_TEST = openssl-evp-test;
-            };
-
             # `admin/dit-disasm` runs in it: llvm-objdump, and the standard
             # library of the aarch64 targets whose barrier after setting DIT
             # it reads, Apple's and one that is not.
@@ -908,7 +898,6 @@
                 pkgs.python3
               ];
             };
-
             # `admin/prove` and the prove workflow run in it. Lake fetches the
             # Lean toolchain that `proofs/lean-toolchain` names, whose bundled
             # `leantar` reads Mathlib's cache, which nixpkgs' Lean could not.
@@ -1007,10 +996,8 @@
                 rust-stable.minimal
                 pkgs.valgrind
                 pkgs.cargo-nextest
-                # crabgrind finds valgrind's headers through it, and
-                # rind-openssl's tests OpenSSL's.
+                # crabgrind finds valgrind's headers through it.
                 pkgs.pkg-config
-                pkgs.openssl
               ];
 
               env.LIBCLANG_PATH = "${pkgs.llvmPackages.libclang.lib}/lib";
@@ -1259,15 +1246,6 @@
               # rind takes its ADX routines anyway, as under `admin/ctgrind`.
               # See UPSTREAM.md, "Valgrind hides ADX from `cpuid`".
               env.VALGRIND_BUG_494162 = "1";
-              # swole's preload fixes the randomness reaching glibc, but
-              # aws-lc seeds its DRBG from CPU jitter, timed on the host's
-              # clock, and mixes in RDRAND, which Valgrind runs on the host.
-              # Building it without jitter and masking RDRAND (CPUID.1:ECX
-              # bit 30) leaves it only the preloaded getrandom, so its rows,
-              # and every row whose inputs it makes, such as ML-DSA's
-              # rejection loop, repeat exactly.
-              env.AWS_LC_SYS_NO_JITTER_ENTROPY = "1";
-              env.OPENSSL_ia32cap = "~0x4000000000000000";
               # swole lists the benchmarks natively, where that forced
               # ADX would fault on a CPU without it, such as Haswell.
               shellHook = ''

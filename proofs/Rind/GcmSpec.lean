@@ -275,6 +275,24 @@ theorem ksByte_inc (alg : Algorithm) (kw : List (BitVec 32)) (J : Quad32) (n i :
   rw [ksByte, ksByte, inc32_inc32, show n + i / 16 = (16 * n + i) / 16 by omega,
     show i % 16 = (16 * n + i) % 16 by omega]
 
+/-- Splitting at a whole-block boundary advances the tail's counter by the
+number of blocks already consumed. -/
+theorem gctr_at_block_boundary (icb : Quad32) (alg : Algorithm) (kw : List (BitVec 32))
+    (bulk tail : List (BitVec 8)) (hb : bulk.length % 16 = 0) :
+    gctrEncrypt icb (bulk ++ tail) alg kw =
+      gctrEncrypt icb bulk alg kw ++ gctrEncrypt (inc32 icb (bulk.length / 16)) tail alg kw := by
+  symm
+  apply eq_gctr
+  · simp only [List.length_append, length_gctrEncrypt]
+  · intro j hj
+    by_cases h : j < bulk.length
+    · rw [getElem!_append_of_lt _ _ (by rwa [length_gctrEncrypt]), getElem!_append_of_lt _ _ h,
+        gctr_getElem! _ _ _ _ h]
+    · have ht : j - bulk.length < tail.length := by simp only [List.length_append] at hj; omega
+      rw [getElem!_append_of_ge _ _ (by rw [length_gctrEncrypt]; omega), length_gctrEncrypt,
+        getElem!_append_of_ge _ _ (by omega), gctr_getElem! _ _ _ _ ht, ksByte_inc,
+        show 16 * (bulk.length / 16) + (j - bulk.length) = j by omega]
+
 /-! ## Chunks -/
 
 theorem getElem!_flatMapN {N : Usize} (hN : 0 < N.val) (l : List (Std.Array U8 N)) {j : Nat}

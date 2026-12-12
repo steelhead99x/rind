@@ -1,6 +1,6 @@
 (*
  * Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
- * SPDX-License-Identifier: Apache-2.0 OR ISC OR MIT-0
+ * SPDX-License-Identifier: Apache-2.0 OR ISC
  *)
 
 (* ========================================================================= *)
@@ -11,10 +11,12 @@
    proof, about the asm! block in rind's
    low::x86_64::mldsa_pointwise_acc_l4::mldsa_pointwise_acc_l4, without
    upstream's hypothesis that the two inputs do not overlap, which the Rust
-   wrapper's two shared borrows do not promise. The routine only reads them,
-   and upstream's tactic, given the two more steps below, proves the theorem
-   without it. See UPSTREAM.md, "s2n-bignum's ML-DSA pointwise multiplication
-   theorems assume disjoint inputs".
+   wrapper's two shared borrows do not promise. The routine only reads them.
+   Where upstream's tactic steps through all 16 iterations of the loop at
+   once, MLDSA_POINTWISE_ACC_L4_BODY steps through one, and
+   x86_64/mldsa_pointwise_acc_lib.ml carries it around the loop, which
+   needs no disjointness either. See UPSTREAM.md, "s2n-bignum's ML-DSA
+   pointwise multiplication theorems assume disjoint inputs".
 
    The block is upstream's routine with VZEROUPPER in place of its final RET,
    since the Rust function around it returns and rustc cannot see the block's
@@ -28,6 +30,7 @@
 
 needs "x86/proofs/base.ml";;
 needs "common/mlkem_mldsa.ml";;
+needs "x86_64/mldsa_pointwise_acc_lib.ml";;
 needs "x86_64/mldsa_pointwise_acc_qdata.ml";;
 
 (* admin/prove writes the block's bytes, as rind's release build emits them,
@@ -199,6 +202,49 @@ let MLDSA_POINTWISE_ACC_L4_EXEC = X86_MK_EXEC_RULE mldsa_pointwise_acc_l4_mc;;
 (* Correctness proof                                                         *)
 (* ========================================================================= *)
 
+(* One iteration of the loop, from its pointers ai, bi, and ci, which the
+   iterations advance by 64 from a, b, and c: the 16 coefficients it stores at
+   ci, from the words at offsets 1024 * k + 4 * j of ai and bi, x k j and
+   y k j. *)
+let MLDSA_POINTWISE_ACC_L4_BODY = prove
+ (`forall ai bi ci (x:num->num->int32) (y:num->num->int32) i pc.
+    i < 16 /\
+    aligned 32 ai /\ aligned 32 bi /\ aligned 32 ci /\
+    nonoverlapping (word pc, 0x1D8) (ci, 64) /\
+    (forall k. k < 4 ==> forall j. j < 16 ==> abs(ival(x k j)) <= &8380416) /\
+    (forall k. k < 4 ==> forall j. j < 16 ==> abs(ival(y k j)) <= &75423752)
+    ==> ensures x86
+          (\s. bytes_loaded s (word pc) mldsa_pointwise_acc_l4_mc /\
+               read RIP s = word(pc + 0xf) /\
+               read RSI s = ai /\ read RDX s = bi /\ read RDI s = ci /\
+               read RAX s = word i /\
+               read YMM0 s = word_duplicate (word 58728449:int32) /\
+               read YMM1 s = word_duplicate (word 8380417:int32) /\
+               (forall k. k < 4 ==> forall j. j < 16 ==>
+                 read(memory :> bytes32(word_add ai (word(1024 * k + 4 * j)))) s =
+                 x k j) /\
+               (forall k. k < 4 ==> forall j. j < 16 ==>
+                 read(memory :> bytes32(word_add bi (word(1024 * k + 4 * j)))) s =
+                 y k j))
+          (\s. read RIP s = word(pc + 0x1cf) /\
+               read RSI s = word_add ai (word 64) /\
+               read RDX s = word_add bi (word 64) /\
+               read RDI s = word_add ci (word 64) /\
+               read RAX s = word(i + 1) /\
+               (read CF s <=> i + 1 < 16) /\
+               (forall j. j < 16 ==>
+                 let z = read(memory :> bytes32(word_add ci (word(4 * j)))) s in
+                 (ival z == (ival(x 0 j) * ival(y 0 j) + ival(x 1 j) * ival(y 1 j) +
+                         ival(x 2 j) * ival(y 2 j) + ival(x 3 j) * ival(y 3 j)) *
+                            &(inverse_mod 8380417 4294967296)) (mod &8380417) /\
+                 abs(ival z) <= &8380416))
+          (MAYCHANGE [RIP; RSI; RDX; RDI; RAX] ,,
+           MAYCHANGE [ZMM2; ZMM3; ZMM4; ZMM5; ZMM6; ZMM7; ZMM8; ZMM9;
+                      ZMM10; ZMM11; ZMM12; ZMM13] ,,
+           MAYCHANGE SOME_FLAGS ,, MAYCHANGE [events] ,,
+           MAYCHANGE [memory :> bytes(ci, 64)])`,
+  MLDSA_ACC_X86_BODY_TAC MLDSA_POINTWISE_ACC_L4_EXEC 4 87);;
+
 let MLDSA_POINTWISE_ACC_L4_CORRECT = prove
  (`forall c a b consts x y pc.
     aligned 32 c /\
@@ -237,163 +283,5 @@ let MLDSA_POINTWISE_ACC_L4_CORRECT = prove
                       ZMM8; ZMM9; ZMM10; ZMM11; ZMM12; ZMM13; ZMM14; ZMM15] ,,
            MAYCHANGE [RAX] ,, MAYCHANGE SOME_FLAGS ,,
            MAYCHANGE [memory :> bytes(c, 1024)])`,
-
-  MAP_EVERY X_GEN_TAC
-    [`c:int64`; `a:int64`; `b:int64`; `consts:int64`;
-     `x:num->int32`; `y:num->int32`; `pc:num`] THEN
-  REWRITE_TAC[MAYCHANGE_REGS_AND_FLAGS_PERMITTED_BY_ABI; C_ARGUMENTS;
-              NONOVERLAPPING_CLAUSES; ALL] THEN
-  DISCH_THEN(REPEAT_TCL CONJUNCTS_THEN ASSUME_TAC) THEN
-  GLOBALIZE_PRECONDITION_TAC THEN
-  SUBGOAL_THEN
-    `forall i. i < 1024 ==> abs(ival((x:num->int32) i)) <= &75423752`
-    ASSUME_TAC THENL
-  [GEN_TAC THEN DISCH_TAC THEN
-   MATCH_MP_TAC INT_LE_TRANS THEN EXISTS_TAC `&8380416:int` THEN
-   CONJ_TAC THENL [ASM_MESON_TAC[]; CONV_TAC INT_REDUCE_CONV];
-   ALL_TAC] THEN
-  CONV_TAC(RATOR_CONV(LAND_CONV(ONCE_DEPTH_CONV EXPAND_CASES_CONV))) THEN
-  CONV_TAC NUM_REDUCE_CONV THEN
-  REPEAT STRIP_TAC THEN
-  REWRITE_TAC [SOME_FLAGS; fst MLDSA_POINTWISE_ACC_L4_EXEC] THEN
-
-  GHOST_INTRO_TAC `init_ymm0:int256` `read YMM0` THEN
-  GHOST_INTRO_TAC `init_ymm1:int256` `read YMM1` THEN
-  GHOST_INTRO_TAC `init_ymm2:int256` `read YMM2` THEN
-  GHOST_INTRO_TAC `init_ymm3:int256` `read YMM3` THEN
-  GHOST_INTRO_TAC `init_ymm4:int256` `read YMM4` THEN
-  GHOST_INTRO_TAC `init_ymm5:int256` `read YMM5` THEN
-  GHOST_INTRO_TAC `init_ymm6:int256` `read YMM6` THEN
-  GHOST_INTRO_TAC `init_ymm7:int256` `read YMM7` THEN
-  GHOST_INTRO_TAC `init_ymm8:int256` `read YMM8` THEN
-  GHOST_INTRO_TAC `init_ymm9:int256` `read YMM9` THEN
-  GHOST_INTRO_TAC `init_ymm10:int256` `read YMM10` THEN
-  GHOST_INTRO_TAC `init_ymm11:int256` `read YMM11` THEN
-  GHOST_INTRO_TAC `init_ymm12:int256` `read YMM12` THEN
-  GHOST_INTRO_TAC `init_ymm13:int256` `read YMM13` THEN
-  GHOST_INTRO_TAC `init_ymm14:int256` `read YMM14` THEN
-  GHOST_INTRO_TAC `init_ymm15:int256` `read YMM15` THEN
-
-  MAP_EVERY (fun n ->
-    let vname = "init_c" ^ string_of_int n in
-    GHOST_INTRO_TAC (mk_var(vname, `:int256`))
-      (subst[mk_small_numeral(32*n),`n:num`]
-        `read (memory :> bytes256(word_add c (word n)))`))
-    (0--31) THEN
-  ENSURES_INIT_TAC "s0" THEN
-
-  MP_TAC(end_itlist CONJ (map (fun n ->
-    READ_MEMORY_MERGE_CONV 3 (subst[mk_small_numeral(32*n),`n:num`]
-      `read (memory :> bytes256(word_add a (word n))) s0`)) (0--127))) THEN
-  ASM_REWRITE_TAC[WORD_ADD_0] THEN
-  CONV_TAC(LAND_CONV WORD_REDUCE_CONV) THEN
-  STRIP_TAC THEN
-
-  MP_TAC(end_itlist CONJ (map (fun n ->
-    READ_MEMORY_MERGE_CONV 3 (subst[mk_small_numeral(32*n),`n:num`]
-      `read (memory :> bytes256(word_add b (word n))) s0`)) (0--127))) THEN
-  ASM_REWRITE_TAC[WORD_ADD_0] THEN
-  CONV_TAC(LAND_CONV WORD_REDUCE_CONV) THEN
-  STRIP_TAC THEN
-
-  DISCARD_MATCHING_ASSUMPTIONS [`read (memory :> bytes32 a) s = x`] THEN
-
-  FIRST_X_ASSUM(MP_TAC o CONV_RULE (LAND_CONV WORDLIST_FROM_MEMORY_CONV)) THEN
-  REWRITE_TAC[mldsa_pointwise_acc_consts; MAP; CONS_11] THEN
-  STRIP_TAC THEN
-  MP_TAC(end_itlist CONJ (map (fun n ->
-    READ_MEMORY_MERGE_CONV 3 (subst[mk_small_numeral(32*n),`n:num`]
-      `read (memory :> bytes256(word_add consts (word n))) s0`)) (0--1))) THEN
-  ASM_REWRITE_TAC[WORD_ADD_0] THEN
-  DISCARD_MATCHING_ASSUMPTIONS [`read (memory :> bytes32 consts) s = z`] THEN
-  CONV_TAC(LAND_CONV WORD_REDUCE_CONV) THEN
-  STRIP_TAC THEN
-
-  (* Product bounds (tight: 8380416 * 75423752 = 632082418040832) *)
-  SUBGOAL_THEN
-   `forall i. i < 1024 ==>
-     abs(ival(word_mul (word_sx ((x:num->int32) i):int64)
-                       (word_sx ((y:num->int32) i):int64))) <= &632082418040832`
-   ASSUME_TAC THENL
-  [REPEAT STRIP_TAC THEN
-   MP_TAC(ISPECL [`(x:num->int32) i`; `(y:num->int32) i`] IVAL_WORD_MUL_SX32_64) THEN
-   ANTS_TAC THENL
-    [ASM_MESON_TAC[]; DISCH_THEN(fun th -> REWRITE_TAC[th])] THEN
-   REWRITE_TAC[INT_ABS_MUL] THEN
-   MATCH_MP_TAC INT_LE_TRANS THEN EXISTS_TAC `&8380416 * &75423752:int` THEN
-   CONJ_TAC THENL
-    [MATCH_MP_TAC INT_LE_MUL2 THEN REWRITE_TAC[INT_ABS_POS] THEN ASM_MESON_TAC[];
-     CONV_TAC INT_REDUCE_CONV];
-   ALL_TAC] THEN
-
-  MAP_EVERY (fun n -> X86_STEPS_TAC MLDSA_POINTWISE_ACC_L4_EXEC [n] THEN
-                      SIMD_SIMPLIFY_TAC[mldsa_pointwise_montred])
-        (1--1413) THEN
-  ENSURES_FINAL_STATE_TAC THEN
-  ASM_REWRITE_TAC[] THEN
-
-  REPEAT(FIRST_X_ASSUM(STRIP_ASSUME_TAC o
-    CONV_RULE(READ_MEMORY_SPLIT_CONV 3) o
-    check (can (term_match [] `read qqq s1413:int256 = xxx`) o concl))) THEN
-
-  CONV_TAC(TOP_DEPTH_CONV EXPAND_CASES_CONV) THEN
-  CONV_TAC(DEPTH_CONV NUM_MULT_CONV THENC DEPTH_CONV NUM_ADD_CONV) THEN
-  REWRITE_TAC[WORD_ADD_0] THEN
-  ASM_REWRITE_TAC[WORD_ADD_0] THEN ASM_REWRITE_TAC[] THEN
-  CONV_TAC(TOP_DEPTH_CONV let_CONV) THEN
-  CONV_TAC(TOP_DEPTH_CONV WORD_SIMPLE_SUBWORD_CONV) THEN
-  REWRITE_TAC[USHR32_SUBWORD; DUP32_SUBWORD] THEN
-  REWRITE_TAC[Q_MUL_COMM; GSYM mldsa_pointwise_montred] THEN
-  REWRITE_TAC[WORD_JOIN_SUBWORD] THEN
-
-  W(fun (asl,w) ->
-    let lfn = PROCESS_BOUND_ASSUMPTIONS
-      (CONJUNCTS(tryfind (CONV_RULE EXPAND_CASES_CONV o snd) asl))
-    in
-    (* Pre-compute 1024 ival_mul theorems via ISPECL + assumption lookup *)
-    let ival_mul_thms = Array.init 1024 (fun i ->
-      let iterm = mk_small_numeral i in
-      let xi = mk_comb(`x:num->int32`, iterm) in
-      let yi = mk_comb(`y:num->int32`, iterm) in
-      let th = ISPECL [xi; yi] IVAL_WORD_MUL_SX32_64 in
-      let ante = lhand(concl th) in
-      let ante_x, ante_y = dest_conj ante in
-      let ilt = ARITH_RULE(mk_comb(mk_comb(`(<):num->num->bool`, iterm), `1024`)) in
-      let prove_bound bt =
-        tryfind (fun (_,ath) ->
-          try let a' = SPEC iterm ath in
-              let a'' = MP a' ilt in
-              if aconv (concl a'') bt then a'' else failwith ""
-          with Failure _ -> failwith "") asl in
-      MP th (CONJ (prove_bound ante_x) (prove_bound ante_y))) in
-    (* Extract 256 coefficient pairs from the goal conjunction *)
-    let rec pair_up = function
-      | a :: b :: rest -> mk_conj(a,b) :: pair_up rest
-      | [x] -> [x] | [] -> [] in
-    let pairs = pair_up (conjuncts w) in
-    (* Prove each pair independently *)
-    let prove_pair idx pair =
-      let mr = rand(lhand(rator(lhand pair))) in
-      let cb_th = ASM_CONGBOUND_RULE lfn mr in
-      let relevant_ival = map (fun k -> ival_mul_thms.(idx + 256 * k)) [0;1;2;3] in
-      let (_,sgs,just) = (
-        MP_TAC cb_th THEN
-        MATCH_MP_TAC MONO_AND THEN CONJ_TAC THENL
-         [REWRITE_TAC[INVERSE_MOD_CONV `inverse_mod 8380417 4294967296`] THEN
-          MATCH_MP_TAC(REWRITE_RULE[IMP_CONJ_ALT] INT_CONG_TRANS) THEN
-          REWRITE_TAC[GSYM INT_REM_EQ; o_THM; mldsa_pointwise_acc_l4;
-                       INVERSE_MOD_CONV `inverse_mod 8380417 4294967296`] THEN
-          CONV_TAC INT_REM_DOWN_CONV THEN
-          CONV_TAC(DEPTH_CONV NUM_ADD_CONV) THEN
-          REWRITE_TAC relevant_ival THEN
-          CONV_TAC(DEPTH_CONV NUM_ADD_CONV) THEN
-          AP_THM_TAC THEN AP_TERM_TAC THEN INT_ARITH_TAC;
-          REWRITE_TAC[INT_ABS_BOUNDS] THEN
-          MATCH_MP_TAC(INT_ARITH
-           `l':int <= l /\ u <= u'
-            ==> l <= x /\ x <= u ==> l' <= x /\ x <= u'`) THEN
-          CONV_TAC INT_REDUCE_CONV]) (asl, pair) in
-      if sgs <> [] then failwith ("prove_pair " ^ string_of_int idx)
-      else just null_inst [] in
-    let all_thms = map2 prove_pair (0--255) pairs in
-    ACCEPT_TAC(end_itlist CONJ all_thms)));;
+  MLDSA_ACC_X86_CORRECT_TAC MLDSA_POINTWISE_ACC_L4_EXEC 4 mldsa_pointwise_acc_l4
+    MLDSA_POINTWISE_ACC_L4_BODY 0x1cf);;

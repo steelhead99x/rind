@@ -1,6 +1,6 @@
 [package]
 name = "rind"
-version = "0.5.0"
+version = "0.6.0"
 edition = "2024"
 repository = "https://github.com/kixel-ai/rind"
 homepage = "https://rind.kixel.ai"
@@ -246,15 +246,7 @@ name = "crosschecks_symmetric"
 required-features = ["ml-dsa", "slh-dsa"]
 
 [[test]]
-name = "debug"
-required-features = ["ml-dsa", "slh-dsa"]
-
-[[test]]
 name = "heap_scratch"
-required-features = ["ml-dsa", "slh-dsa"]
-
-[[test]]
-name = "wycheproof"
 required-features = ["ml-dsa", "slh-dsa"]
 
 [[test]]

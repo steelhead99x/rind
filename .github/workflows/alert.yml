@@ -18,16 +18,13 @@ on:
     workflows:
       - bench
       - build
-      - dart-libraries
-      - ESP32-S3 SHA-256 layout
+      - ESP32-S3 SHA-256 layout and Poly1305
       - ESP32-S3 SHA-512 layout
-      - Dart release
       - Check
       - coverage
       - ctgrind
       - fuzz
       - miri
-      - openssl-libraries
       - prove
       - python
       - quality lints
@@ -52,16 +49,15 @@ jobs:
     # change (Scorecard's) started it, whichever workflow it is, not a dispatch, since whoever dispatched one is already
     # watching it: prove's runs on a push to main, which gate no merge, name
     # the commit that broke a proof here. Release alerts however it ran: it
-    # follows the queue's pushes to main, which nobody watches. So do Site
-    # deploy, which a merge to main starts, and Dart release, which a tag push
-    # starts with nobody watching. A cancellation posts only when a job hit
+    # follows the queue's pushes to main, which nobody watches. So does
+    # Site deploy. A cancellation posts only when a job hit
     # its time limit (`sh/alert.sh timed-out`), since a newer run or a hand
     # cancel stops a run as a matter of course. Queue failures stay on the PR
     # and go to the queue watcher and fixer.
     if: >-
       contains(fromJSON('["failure", "timed_out", "cancelled"]'), github.event.workflow_run.conclusion) &&
       (contains(fromJSON('["schedule", "push", "branch_protection_rule"]'), github.event.workflow_run.event) ||
-      contains(fromJSON('["Release", "Dart release", "Site deploy"]'), github.event.workflow_run.name))
+      contains(fromJSON('["Release", "Site deploy"]'), github.event.workflow_run.name))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     # A fork without the secret, such as steelhead99x/rind, skips the post

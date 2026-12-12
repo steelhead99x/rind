@@ -238,17 +238,33 @@ macro_rules! vmask {
     };
 }
 
-// Transliterated from s2n-bignum's arm/generic/bignum_copy_row_from_table_32.S.
 /// Given table: uint64_t[height*32], copy table[idx*32...(idx+1)*32-1]
 /// into z[0..row-1].
 ///
 /// This function is constant-time with respect to the value of `idx`. This is
 /// achieved by reading the whole table and using the bit-masking to get the
 /// `idx`-th row.
-#[inline(never)]
 pub(crate) fn bignum_copy_row_from_table_32(z: &mut [u64], table: &[u64], height: u64, index: u64) {
     assert!(z.len() == 32);
     assert!(height.checked_mul(32) == Some(table.len() as u64));
+    // SAFETY: the arguments passed the assertions `bignum_copy_row_from_table_32_unchecked` needs.
+    unsafe { bignum_copy_row_from_table_32_unchecked(z, table, height, index) }
+}
+
+// Transliterated from s2n-bignum's arm/generic/bignum_copy_row_from_table_32.S.
+/// `bignum_copy_row_from_table_32` without its assertions: the `asm!` block alone, which
+/// `admin/prove` leaves opaque while it translates the checks.
+///
+/// # Safety
+///
+/// The arguments pass `bignum_copy_row_from_table_32`'s assertions.
+#[inline(never)]
+unsafe fn bignum_copy_row_from_table_32_unchecked(
+    z: &mut [u64],
+    table: &[u64],
+    height: u64,
+    index: u64,
+) {
     // SAFETY: inline assembly. see [crate::low::inline_assembly_safety] for safety info.
     unsafe {
         core::arch::asm!(
@@ -386,5 +402,8 @@ pub(crate) fn bignum_copy_row_from_table_32(z: &mut [u64], table: &[u64], height
 #[cfg_attr(coverage_nightly, coverage(off))]
 #[test]
 fn abi() {
-    crate::low::abi::call!(bignum_copy_row_from_table_32, &mut [0; 32], &[7; 96], 3, 2);
+    // SAFETY: the arguments pass `bignum_copy_row_from_table_32`'s assertions.
+    unsafe {
+        crate::low::abi::call!(unsafe bignum_copy_row_from_table_32_unchecked, &mut [0; 32], &[7; 96], 3, 2);
+    }
 }

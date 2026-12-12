@@ -65,7 +65,10 @@ LABEL = re.compile(r"(?<![\w.$])(L\d+)(?![\w$])")
 def header(name, source):
     # The AEAD routines interleave the six blocks as OpenSSL's do, from Vale's
     # port of them in vale/code/thirdPartyPorts/OpenSSL.
-    port = ["# Ports OpenSSL's aesni-gcm-x86_64: Copyright 2013-2016 The OpenSSL Project Authors."]
+    port = [
+        "# Copyright 2013-2016 The OpenSSL Project Authors",
+        "# Ports OpenSSL's aesni-gcm-x86_64.",
+    ]
     return [
         "# Copyright (c) 2016-2022 INRIA, CMU and Microsoft Corporation",
         "# Copyright (c) 2022-2023 HACL* Contributors",

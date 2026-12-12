@@ -14,7 +14,9 @@ pub(crate) fn decode<'a>(
     parameters: Option<asn1::Any<'_>>,
 ) -> Result<&'a [u8], Error> {
     let spki: pkix::SubjectPublicKeyInfo<'_> = asn1::decode_key(der)?;
-    if !spki.algorithm.algorithm.is_one_of(algorithms) || spki.algorithm.parameters != parameters {
+    if !spki.algorithm.algorithm.is_one_of(algorithms)
+        || !asn1::same_any(spki.algorithm.parameters, parameters).1
+    {
         return Err(KeyFormatError::MismatchedSpkiAlgorithm.into());
     }
     Ok(spki.subjectPublicKey.as_octets())

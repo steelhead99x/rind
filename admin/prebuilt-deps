@@ -11,7 +11,7 @@ import tempfile
 import tomllib
 from pathlib import Path
 
-PACKAGES = ("rind-python", "rind-openssl", "rind-dart")
+PACKAGES = ("rind-python",)
 STABLE_VERSION = r"[0-9]+\.[0-9]+\.[0-9]+"
 
 
@@ -48,7 +48,7 @@ def release_floor(root, previous, package):
     )
     versions = re.findall(rf"^{prefix}({STABLE_VERSION})$", tags, re.MULTILINE)
     changelog = previous / package / "CHANGELOG.md"
-    if package != "rind-dart" and changelog.is_file():
+    if changelog.is_file():
         # A merged release-plz PR has cut its release even while the publish
         # job still waits for proofs and has not created the tag.
         versions.extend(
@@ -93,16 +93,6 @@ def check(base):
                     file=sys.stderr,
                 )
                 status = 1
-            if package == "rind-dart":
-                dart_version = subprocess.check_output(
-                    ["yq", "-er", ".version", "rind-dart/pubspec.yaml"], cwd=root, text=True
-                ).strip()
-                if new != dart_version:
-                    print(
-                        f"{package}: set rind-dart/pubspec.yaml to the same new version as Cargo.toml.",
-                        file=sys.stderr,
-                    )
-                    status = 1
     return status
 
 

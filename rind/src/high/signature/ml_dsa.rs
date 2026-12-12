@@ -62,8 +62,8 @@ impl<P: ParameterSet> PublicKey<P> {
     /// Parses FIPS 204's encoding of a public key: any bytes of the
     /// parameter set's length are one.
     pub fn new(bytes: &[u8]) -> Result<Self, Error> {
-        // Not `.map(Self)`: see UPSTREAM.md, "Aeneas names a generic function
-        // item's impl after its type parameter".
+        // Not `.map(Self)`: see UPSTREAM.md, "Aeneas names a function item's
+        // impl after a type parameter".
         Ok(Self(mldsa::PublicKey::from_bytes(bytes)?))
     }
 
@@ -153,7 +153,7 @@ impl<P: ParameterSet> KeyPair<P> {
     /// Generates a key pair from the system random source.
     pub fn generate() -> Result<Self, Error> {
         // Not `.map(Self::from_parts)`: see UPSTREAM.md, "Aeneas names a
-        // generic function item's impl after its type parameter".
+        // function item's impl after a type parameter".
         let parts = mldsa::KeyPair::generate()?;
         Ok(Self::from_parts(parts))
     }
@@ -415,4 +415,21 @@ impl Drop for Seed {
     fn drop(&mut self) {
         low::zeroise(&mut self.0);
     }
+}
+
+#[cfg(test)]
+#[cfg_attr(coverage_nightly, coverage(off))]
+#[test]
+fn streaming_signer_and_verifier_can_be_named_and_copied() {
+    let key = KeyPair::<MlDsa44>::from_seed(&[7; 32]).unwrap();
+    let signer = key.signer(b"ctx").unwrap();
+    assert_eq!(
+        format!("{:?}", signer.clone()),
+        "Signer { algorithm: ML-DSA-44, .. }"
+    );
+    let verifier = key.public_key().verifier(b"ctx").unwrap();
+    assert_eq!(
+        format!("{:?}", verifier.clone()),
+        "Verifier { algorithm: ML-DSA-44, .. }"
+    );
 }

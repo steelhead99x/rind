@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.23.6](https://github.com/kixel-ai/rind/compare/rind-rustls-v0.23.5...rind-rustls-v0.23.6) - 2026-12-11
+
+### Added
+
+- *(ecdsa)* PublicKey::new takes compressed and hybrid SEC 1 points ([#1638](https://github.com/kixel-ai/rind/pull/1638))
+- *(hpke)* [**breaking**] HPKE's post-quantum KEMs ([#1442](https://github.com/kixel-ai/rind/pull/1442))
+
+### Fixed
+
+- *(rind-rustls)* TLS 1.3 HKDF on rind::hkdf, leaving no unwiped heap PRK ([#1639](https://github.com/kixel-ai/rind/pull/1639))
+- *(rind-rustls)* import SignatureScheme only where wasm builds use it ([#1600](https://github.com/kixel-ai/rind/pull/1600))
+
+### Other
+
+- *(tests)* collapse integration test binaries into tests/it ([#1765](https://github.com/kixel-ai/rind/pull/1765))
+- *(release)* set rind-rustls 0.23.6, rind-openmls 0.6.2, rind-openssl 3.0.1 by hand ([#1747](https://github.com/kixel-ai/rind/pull/1747))
+- cut redundant tests, duplicated test scaffolding, and unread CI machinery ([#1552](https://github.com/kixel-ai/rind/pull/1552))
+
 ## [0.23.5](https://github.com/kixel-ai/rind/compare/rind-rustls-v0.23.4...rind-rustls-v0.23.5) - 2026-12-04
 
 ### Added

@@ -13,7 +13,7 @@ use super::agreement;
 use super::digest::Digest;
 use super::hkdf::{self, Prk};
 use super::hmac;
-use super::kem::{self, MlKem512, MlKem768, MlKem1024, XWing};
+use super::kem::{self, MlKem512, MlKem768, MlKem768P256, MlKem1024, MlKem1024P384, XWing};
 use super::signature::Buffer;
 use crate::error::{Error, KeyFormatError};
 use crate::mid::sha3::Shake256Sponge;
@@ -33,6 +33,8 @@ enum KemKind {
     MlKem768,
     MlKem1024,
     XWing,
+    MlKem768P256,
+    MlKem1024P384,
 }
 
 /// A DHKEM's group, KDF, and encodings.
@@ -55,7 +57,7 @@ impl Kem {
         match &self.kind {
             KemKind::Dh(dh) => dh.scalar_len,
             KemKind::MlKem512 | KemKind::MlKem768 | KemKind::MlKem1024 => 64,
-            KemKind::XWing => 32,
+            KemKind::XWing | KemKind::MlKem768P256 | KemKind::MlKem1024P384 => 32,
         }
     }
 }
@@ -144,6 +146,22 @@ pub static MLKEM768_X25519: Kem = Kem {
     id: 0x647a,
     name: "MLKEM768-X25519",
     kind: KemKind::XWing,
+};
+
+/// MLKEM768-P256, which is [`MlKem768P256`](crate::kem::MlKem768P256)
+/// (draft-ietf-hpke-pq section 4).
+pub static MLKEM768_P256: Kem = Kem {
+    id: 0x0050,
+    name: "MLKEM768-P256",
+    kind: KemKind::MlKem768P256,
+};
+
+/// MLKEM1024-P384, which is [`MlKem1024P384`](crate::kem::MlKem1024P384)
+/// (draft-ietf-hpke-pq section 4).
+pub static MLKEM1024_P384: Kem = Kem {
+    id: 0x0051,
+    name: "MLKEM1024-P384",
+    kind: KemKind::MlKem1024P384,
 };
 
 /// The KDF of a suite's key schedule (RFC 9180 section 7.2).
@@ -243,6 +261,8 @@ enum Decap {
     MlKem768(low::ZeroableBox<kem::DecapsulationKey<MlKem768>>),
     MlKem1024(low::ZeroableBox<kem::DecapsulationKey<MlKem1024>>),
     XWing(low::ZeroableBox<kem::DecapsulationKey<XWing>>),
+    MlKem768P256(low::ZeroableBox<kem::DecapsulationKey<MlKem768P256>>),
+    MlKem1024P384(low::ZeroableBox<kem::DecapsulationKey<MlKem1024P384>>),
 }
 
 impl low::Zeroable for Decap {}
@@ -256,6 +276,8 @@ impl Decap {
             Self::MlKem768(key) => key.free(),
             Self::MlKem1024(key) => key.free(),
             Self::XWing(key) => key.free(),
+            Self::MlKem768P256(key) => key.free(),
+            Self::MlKem1024P384(key) => key.free(),
         }
     }
 }
@@ -280,6 +302,12 @@ impl PrivateKey {
             }
             KemKind::XWing => {
                 Decap::XWing(low::ZeroableBox::new(kem::DecapsulationKey::generate()?))
+            }
+            KemKind::MlKem768P256 => {
+                Decap::MlKem768P256(low::ZeroableBox::new(kem::DecapsulationKey::generate()?))
+            }
+            KemKind::MlKem1024P384 => {
+                Decap::MlKem1024P384(low::ZeroableBox::new(kem::DecapsulationKey::generate()?))
             }
         };
         Ok(Self::new(kem, key))
@@ -331,8 +359,8 @@ impl PrivateKey {
     /// Loads a key for `kem` from its serialization (RFC 9180 section
     /// 7.1.2, and draft-ietf-hpke-pq's): X25519's 32 bytes, any value; a
     /// NIST curve's big-endian scalar, exactly the curve's length and refused
-    /// unless it is from 1 to n - 1; ML-KEM's 64-byte seed, `d || z`; or
-    /// MLKEM768-X25519's 32-byte seed.
+    /// unless it is from 1 to n - 1; ML-KEM's 64-byte seed, `d || z`; or a
+    /// hybrid's 32-byte seed (MLKEM768-X25519, MLKEM768-P256, MLKEM1024-P384).
     pub fn from_bytes(kem: &'static Kem, bytes: &[u8]) -> Result<Self, Error> {
         let _entry = low::Entry::new_secret();
         let key = match &kem.kind {
@@ -350,6 +378,12 @@ impl PrivateKey {
                 kem::DecapsulationKey::from_seed(bytes)?,
             )),
             KemKind::XWing => Decap::XWing(low::ZeroableBox::new(
+                kem::DecapsulationKey::from_seed(bytes)?,
+            )),
+            KemKind::MlKem768P256 => Decap::MlKem768P256(low::ZeroableBox::new(
+                kem::DecapsulationKey::from_seed(bytes)?,
+            )),
+            KemKind::MlKem1024P384 => Decap::MlKem1024P384(low::ZeroableBox::new(
                 kem::DecapsulationKey::from_seed(bytes)?,
             )),
         };
@@ -374,6 +408,8 @@ impl PrivateKey {
             Decap::MlKem768(key) => seed(key.get()),
             Decap::MlKem1024(key) => seed(key.get()),
             Decap::XWing(key) => seed(key.get()),
+            Decap::MlKem768P256(key) => seed(key.get()),
+            Decap::MlKem1024P384(key) => seed(key.get()),
         }
     }
 
@@ -401,6 +437,12 @@ impl PrivateKey {
             }
             Decap::XWing(key) => {
                 Encap::XWing(low::ZeroableBox::new(key.get().public_key().clone()))
+            }
+            Decap::MlKem768P256(key) => {
+                Encap::MlKem768P256(low::ZeroableBox::new(key.get().public_key().clone()))
+            }
+            Decap::MlKem1024P384(key) => {
+                Encap::MlKem1024P384(low::ZeroableBox::new(key.get().public_key().clone()))
             }
         };
         let public = PublicKey {
@@ -433,22 +475,27 @@ impl PrivateKey {
             Decap::MlKem768(key) => decapsulate(kem, key.get(), enc),
             Decap::MlKem1024(key) => decapsulate(kem, key.get(), enc),
             Decap::XWing(key) => decapsulate(kem, key.get(), enc),
+            Decap::MlKem768P256(key) => decapsulate(kem, key.get(), enc),
+            Decap::MlKem1024P384(key) => decapsulate(kem, key.get(), enc),
         }
     }
 }
 
 /// A post-quantum KEM's `Decap`, whose shared secret is HPKE's.
 ///
-/// A ciphertext of the wrong length is refused, as draft-ietf-hpke-pq's
-/// `DecapError`; any other decapsulates, a tampered one to an unrelated
-/// secret, so its first message fails to open.
+/// A ciphertext of the wrong length, or a hybrid ciphertext whose
+/// traditional half is not an uncompressed point on the curve, is refused,
+/// as draft-ietf-hpke-pq's `DecapError`. Any other decapsulates, a tampered
+/// ML-KEM half to an unrelated secret, so its first message fails to open.
 fn decapsulate<A: kem::Algorithm>(
     kem: &'static Kem,
     key: &kem::DecapsulationKey<A>,
     enc: &[u8],
 ) -> Result<SharedSecret, Error> {
-    let ciphertext =
-        kem::Ciphertext::<A>::new(enc).map_err(|_| Error::from(KeyFormatError::WrongLength))?;
+    let ciphertext = kem::Ciphertext::<A>::new(enc).map_err(|err| match err {
+        Error::WrongLength => KeyFormatError::WrongLength.into(),
+        err => err,
+    })?;
     Ok(SharedSecret::kem(
         kem,
         key.decapsulate(&ciphertext).as_ref(),
@@ -523,6 +570,8 @@ enum Encap {
     MlKem768(low::ZeroableBox<kem::EncapsulationKey<MlKem768>>),
     MlKem1024(low::ZeroableBox<kem::EncapsulationKey<MlKem1024>>),
     XWing(low::ZeroableBox<kem::EncapsulationKey<XWing>>),
+    MlKem768P256(low::ZeroableBox<kem::EncapsulationKey<MlKem768P256>>),
+    MlKem1024P384(low::ZeroableBox<kem::EncapsulationKey<MlKem1024P384>>),
 }
 
 impl low::Zeroable for Encap {}
@@ -536,6 +585,8 @@ impl Encap {
             Self::MlKem768(key) => key.free(),
             Self::MlKem1024(key) => key.free(),
             Self::XWing(key) => key.free(),
+            Self::MlKem768P256(key) => key.free(),
+            Self::MlKem1024P384(key) => key.free(),
         }
     }
 }
@@ -545,7 +596,8 @@ impl PublicKey {
     /// section 7.1.1, and draft-ietf-hpke-pq's): X25519's 32 bytes, any
     /// value; a NIST curve's uncompressed point, refused off the curve; or a
     /// post-quantum encapsulation key, refused unless its ML-KEM key passes
-    /// FIPS 203's modulus check.
+    /// FIPS 203's modulus check and, for MLKEM768-P256 and MLKEM1024-P384,
+    /// its NIST half is an uncompressed point on the curve.
     pub fn new(kem: &'static Kem, bytes: &[u8]) -> Result<Self, Error> {
         let key = match &kem.kind {
             KemKind::Dh(dh) => {
@@ -574,6 +626,12 @@ impl PublicKey {
             }
             KemKind::XWing => {
                 Encap::XWing(low::ZeroableBox::new(kem::EncapsulationKey::new(bytes)?))
+            }
+            KemKind::MlKem768P256 => {
+                Encap::MlKem768P256(low::ZeroableBox::new(kem::EncapsulationKey::new(bytes)?))
+            }
+            KemKind::MlKem1024P384 => {
+                Encap::MlKem1024P384(low::ZeroableBox::new(kem::EncapsulationKey::new(bytes)?))
             }
         };
         Ok(Self {
@@ -616,6 +674,8 @@ impl PublicKey {
             Encap::MlKem768(key) => encapsulate(kem, key.get())?,
             Encap::MlKem1024(key) => encapsulate(kem, key.get())?,
             Encap::XWing(key) => encapsulate(kem, key.get())?,
+            Encap::MlKem768P256(key) => encapsulate(kem, key.get())?,
+            Encap::MlKem1024P384(key) => encapsulate(kem, key.get())?,
         };
         Ok((EncapsulatedKey(enc), secret))
     }
@@ -641,6 +701,8 @@ impl AsRef<[u8]> for PublicKey {
             Encap::MlKem768(key) => key.get().as_ref(),
             Encap::MlKem1024(key) => key.get().as_ref(),
             Encap::XWing(key) => key.get().as_ref(),
+            Encap::MlKem768P256(key) => key.get().as_ref(),
+            Encap::MlKem1024P384(key) => key.get().as_ref(),
         }
     }
 }
@@ -787,9 +849,10 @@ impl Recipient {
     /// zeroes. Beside what [`PublicKey::new`] parses, `enc` may be a
     /// compressed or hybrid NIST point, as aws-lc-rs takes one, which the key
     /// schedule hashes as sent. For a post-quantum KEM, `enc` is a ciphertext,
-    /// refused only at the wrong length: implicit rejection decapsulates any
-    /// other to an unrelated secret, so a tampered one fails at the first
-    /// [`Self::open_in_place`].
+    /// refused only at the wrong length or, for MLKEM768-P256 and
+    /// MLKEM1024-P384, when its NIST half is not an uncompressed point on the
+    /// curve: any other decapsulates, a tampered one to an unrelated secret,
+    /// so it fails at the first [`Self::open_in_place`].
     pub fn new(
         suite: Suite,
         private_key: &PrivateKey,
@@ -1229,7 +1292,7 @@ mod tests {
     use super::*;
     use crate::test::{Expected, wycheproof_groups};
 
-    const KEMS: [&Kem; 8] = [
+    const KEMS: [&Kem; 10] = [
         &DHKEM_X25519_HKDF_SHA256,
         &DHKEM_P256_HKDF_SHA256,
         &DHKEM_P384_HKDF_SHA384,
@@ -1238,6 +1301,8 @@ mod tests {
         &ML_KEM_768,
         &ML_KEM_1024,
         &MLKEM768_X25519,
+        &MLKEM768_P256,
+        &MLKEM1024_P384,
     ];
     const KDFS: [&Kdf; 3] = [&HKDF_SHA256, &HKDF_SHA384, &HKDF_SHA512];
     const AEADS: [&Aead; 3] = [&AES_128_GCM, &AES_256_GCM, &CHACHA20_POLY1305];
@@ -1272,6 +1337,8 @@ mod tests {
             KemKind::MlKem768 => 1184,
             KemKind::MlKem1024 => 1568,
             KemKind::XWing => 1216,
+            KemKind::MlKem768P256 => 1249,
+            KemKind::MlKem1024P384 => 1665,
         }
     }
 
@@ -1346,6 +1413,22 @@ mod tests {
             Encap::XWing(key) => {
                 let eseed = ikm_e.try_into().map_err(|_| Error::WrongLength)?;
                 let (ciphertext, secret) = key.get().encapsulate_with(&eseed);
+                Ok((
+                    EncapsulatedKey(Enc::kem(ciphertext.as_ref())),
+                    SharedSecret::kem(kem, secret.as_ref()),
+                ))
+            }
+            Encap::MlKem768P256(key) => {
+                let randomness = ikm_e.try_into().map_err(|_| Error::WrongLength)?;
+                let (ciphertext, secret) = key.get().encapsulate_with(&randomness)?;
+                Ok((
+                    EncapsulatedKey(Enc::kem(ciphertext.as_ref())),
+                    SharedSecret::kem(kem, secret.as_ref()),
+                ))
+            }
+            Encap::MlKem1024P384(key) => {
+                let randomness = ikm_e.try_into().map_err(|_| Error::WrongLength)?;
+                let (ciphertext, secret) = key.get().encapsulate_with(&randomness)?;
                 Ok((
                     EncapsulatedKey(Enc::kem(ciphertext.as_ref())),
                     SharedSecret::kem(kem, secret.as_ref()),
@@ -1561,7 +1644,9 @@ mod tests {
                 (0x0040, 1, 1),
                 (0x0041, 1, 1),
                 (0x0042, 2, 2),
-                (0x647a, 1, 3)
+                (0x0050, 1, 1),
+                (0x647a, 1, 3),
+                (0x0051, 2, 2)
             ]
         );
     }
@@ -2224,10 +2309,27 @@ mod tests {
                 rejected(Exporter::sender(&HKDF_SHA256, &public_key, b"").map(|_| ()));
                 rejected(Recipient::new(suite, &private_key, &small_order, b"").map(|_| ()));
             } else {
-                // Every coefficient of ML-KEM's key is 4095, at or above q.
-                rejected(PublicKey::new(kem, &vec![0xff; bytes.len()]).map(|_| ()));
+                // The first two coefficients of ML-KEM's key are 4095, at or
+                // above q.
+                let mut modulus = bytes.to_vec();
+                modulus[..3].fill(0xff);
+                rejected(PublicKey::new(kem, &modulus).map(|_| ()));
                 let short = vec![1; kem.private_len() - 1];
                 rejected(PrivateKey::from_bytes(kem, &short).map(|_| ()));
+            }
+            if matches!(kem.kind, KemKind::MlKem768P256 | KemKind::MlKem1024P384) {
+                // The NIST half comes last, and is refused for what it is.
+                let not_on_curve = |result: Result<(), Error>| {
+                    let reason = KeyFormatError::NotOnCurve.into();
+                    assert_eq!(result.err(), Some(reason), "{kem:?}");
+                };
+                let mut off_curve = bytes.to_vec();
+                *off_curve.last_mut().unwrap() ^= 1;
+                not_on_curve(PublicKey::new(kem, &off_curve).map(|_| ()));
+                let (enc, _) = Sender::new(suite, public_key, b"").unwrap();
+                let mut off_curve = enc.as_ref().to_vec();
+                *off_curve.last_mut().unwrap() ^= 1;
+                not_on_curve(Recipient::new(suite, &private_key, &off_curve, b"").map(|_| ()));
             }
             rejected(PrivateKey::from_bytes(kem, &vec![1; kem.private_len() + 1]).map(|_| ()));
         }
@@ -2409,6 +2511,7 @@ mod tests {
             format!("{key:?}"),
             "PrivateKey { kem: DHKEM(P-384, HKDF-SHA384), .. }"
         );
+        assert_eq!(format!("{:?}", key.to_bytes()), "PrivateKeyBytes(..)");
         let suite = Suite {
             kdf: &HKDF_SHA384,
             aead: &AES_256_GCM,

@@ -138,7 +138,8 @@ class GCM(ModeWithInitializationVector, ModeWithAuthenticationTag):
             raise ValueError("initialization_vector must be between 8 and 128 bytes (64 and 1024 bits).")
         self._initialization_vector = initialization_vector
         if tag is not None:
-            _keys.check_bytes("tag", tag)
+            if not isinstance(tag, bytes):
+                raise TypeError("tag must be bytes")
             if min_tag_length < 4:
                 raise ValueError("min_tag_length must be >= 4")
             if len(tag) < min_tag_length:

@@ -1099,9 +1099,9 @@ impl SigningKey {
         c: &PosInt<N>,
         signature: &'a mut [u8],
     ) -> Result<&'a [u8], Error> {
-        let signature = signature
-            .get_mut(..self.0.modulus_len_bytes())
-            .ok_or(Error::WrongLength)?;
+        let Some(signature) = signature.get_mut(..self.0.modulus_len_bytes()) else {
+            return Err(Error::WrongLength);
+        };
         i2osp(c, signature)?;
         Ok(signature)
     }
@@ -1261,7 +1261,7 @@ mod tests {
             SigningKey::from_pkcs1_der(include_bytes!("rsa/rsa8192.der")),
         ];
         let mut drbg = HmacDrbg::<hash::Sha256>::new(b"ifma_matches_rind", b"", b"");
-        let (mut public_ran, mut crt_ran, mut crt_3072) = (0, 0, false);
+        let (mut public_ran, mut crt_ran) = (0, 0);
         let mut cpu = false;
         for key in keys {
             let key = key.unwrap();
@@ -1296,16 +1296,14 @@ mod tests {
                 };
                 assert!(got.pub_equals(&want), "{k}-byte modulus");
                 crt_ran += 1;
-                crt_3072 |= k == 384;
             }
         }
         if cpu {
             // The 2048-, 3072-, and 4096-bit keys, and the 2048-bit one whose
             // q is above p, each with e = 65537 alone, for the public
-            // operation; for the CRT too, but for the 3072-bit key on CPUs
-            // without AVX512_FP16.
+            // operation; for the CRT too.
             assert_eq!(public_ran, 4 * 11);
-            assert_eq!(crt_ran, (3 + usize::from(crt_3072)) * 11);
+            assert_eq!(crt_ran, 4 * 11);
         }
     }
 
@@ -1381,6 +1379,30 @@ mod tests {
         let private_key = SigningKey::from_pkcs1_der(include_bytes!("rsa/rsa2048.der")).unwrap();
 
         check_all_algs(&mut [0u8; 256], &private_key, &private_key.public_key());
+    }
+
+    /// RFC 8017 refuses a signature representative not below the modulus,
+    /// which the IFMA routine and rind's own arithmetic each check.
+    #[test]
+    fn verify_rejects_signature_not_below_modulus() {
+        let private_key = SigningKey::from_pkcs1_der(include_bytes!("rsa/rsa2048.der")).unwrap();
+        let public_key = private_key.public_key();
+        let mut modulus = [0u8; 256];
+        private_key
+            .0
+            .public_key()
+            .modulus()
+            .to_bytes_fixed(&mut modulus);
+        for signature in [modulus, [0xff; 256]] {
+            assert_eq!(
+                public_key.verify_pkcs1_sha256(&signature, b"hello"),
+                Err(Error::BadSignature)
+            );
+            assert_eq!(
+                public_key.verify_pss_sha256(Some(PssSalt::Hash), &signature, b"hello"),
+                Err(Error::BadSignature)
+            );
+        }
     }
 
     #[test]

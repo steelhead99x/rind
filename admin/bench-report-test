@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tests admin/bench-report's rendering on synthetic results, and its lease.
+"""Tests admin/bench-report's rendering on synthetic results, and its host script.
 
 Usage: admin/bench-report-test
 """
@@ -27,10 +27,16 @@ from unittest import mock
 # The script has no .py name to cache bytecode under.
 sys.dont_write_bytecode = True
 HERE = os.path.dirname(os.path.abspath(__file__))
-loader = importlib.machinery.SourceFileLoader("bench_report", os.path.join(HERE, "bench-report"))
-spec = importlib.util.spec_from_loader("bench_report", loader)
-br = importlib.util.module_from_spec(spec)
-loader.exec_module(br)
+
+
+def load():
+    loader = importlib.machinery.SourceFileLoader("bench_report", os.path.join(HERE, "bench-report"))
+    module = importlib.util.module_from_spec(importlib.util.spec_from_loader("bench_report", loader))
+    loader.exec_module(module)
+    return module
+
+
+br = load()
 
 ZEN3 = {"intel": 0, "adx": 1, "aes": 1, "vaes": 1, "avx2": 1, "sha": 1}
 COFFEE_LAKE = {"intel": 1, "adx": 1, "aes": 1, "vaes": 0, "avx2": 1, "sha": 0}
@@ -162,27 +168,27 @@ class Render(unittest.TestCase):
     def test_overview_marks_each_measured_square(self):
         svg = br.overview_svg(hosts(), VERIFIED, "light")
         titles = squares(svg)
-        # nixos: x25519 3 + aes 2; desktop: aes 2; kixtop: x25519 2; ovh-iad
-        # is unmeasured, so it has no squares.
+        # nixos: x25519 3 + aes 2; desktop: aes 2; kixtop: x25519 2.
+        # Unmeasured hosts have no squares.
         self.assertEqual(len(titles), 9)
         self.assertIn("left to right: nixos, desktop, kixtop.", svg)
         # Only the libraries some host timed get a column.
         self.assertIn(">OpenSSL<", svg)
         self.assertNotIn(">graviola<", svg)
         self.assertIn("X25519, OpenSSL on nixos: 300.00 µs, 10.00× the fastest", titles)
-        self.assertIn("X25519, ring on nixos: 33.00 µs, 1.10× the fastest; verified: any-arch proof", titles)
+        self.assertIn("X25519, ring on nixos: 33.00 µs, 1.10× the fastest; ✓ fully proven: any-arch proof", titles)
 
     def test_verified_follows_cpu_and_os(self):
-        titles = [t for t in squares(br.overview_svg(hosts(), VERIFIED, "dark")) if "verified" in t]
+        titles = [t for t in squares(br.overview_svg(hosts(), VERIFIED, "dark")) if "proven" in t]
         # Zen 3 has ADX but VAES; Coffee Lake lacks VAES; kixtop is macOS;
         # an entry without an arch holds on both.
         self.assertEqual(
             sorted(titles),
             [
-                "AES-256-GCM seal, 16 KB, rind on desktop: 2.00 µs, 1.00× the fastest; verified: aes proof",
-                "X25519, rind on nixos: 30.00 µs, 1.00× the fastest; verified: x86 proof",
-                "X25519, ring on kixtop: 40.00 µs, 2.00× the fastest; verified: any-arch proof",
-                "X25519, ring on nixos: 33.00 µs, 1.10× the fastest; verified: any-arch proof",
+                "AES-256-GCM seal, 16 KB, rind on desktop: 2.00 µs, 1.00× the fastest; ✓ fully proven: aes proof",
+                "X25519, rind on nixos: 30.00 µs, 1.00× the fastest; ✓ fully proven: x86 proof",
+                "X25519, ring on kixtop: 40.00 µs, 2.00× the fastest; ✓ fully proven: any-arch proof",
+                "X25519, ring on nixos: 33.00 µs, 1.10× the fastest; ✓ fully proven: any-arch proof",
             ],
         )
 
@@ -239,6 +245,32 @@ class Render(unittest.TestCase):
         self.assertEqual(set(br.DIT_MODES), set(br.COLUMNS) - set(br.VARIANTS))
         self.assertTrue(all(br.LIBRARIES[held] == held for held in br.VARIANTS))
         self.assertTrue(all(base in br.COLUMNS for base in br.VARIANTS.values()))
+
+    def test_marks_each_status_in_tooltip_svg_and_table(self):
+        verified = [
+            {"library": "rind", "operations": ["x25519-ecdh"], "arch": "x86_64", "status": "assumed", "note": "n", "proof": "a", "link": "l"},
+            {"library": "ring", "operations": ["x25519-ecdh"], "status": "partial", "note": "glue", "proof": "r", "link": "l"},
+        ]
+        svg = br.overview_svg(hosts(), verified, "light")
+        titles = squares(svg)
+        self.assertIn("X25519, rind on nixos: 30.00 µs, 1.00× the fastest; ? proven under an assumption: a (n)", titles)
+        self.assertIn("X25519, ring on nixos: 33.00 µs, 1.10× the fastest; ◐ partly proven: r (glue)", titles)
+        # The legend's marks carry their meaning as an accessible label; the squares' tooltips name theirs.
+        for meaning in ["fully proven", "proven under an assumption", "partly proven"]:
+            self.assertEqual(svg.count(f'aria-label="{meaning}"'), 1)
+        md = br.report(hosts(), None, verified, [])[br.REPORT]
+        self.assertIn("| X25519 | 30.00 µs ? | - | 33.00 µs ◐ | 300.00 µs |", md)
+        self.assertIn("| ? | rind | `x25519-ecdh` | x86_64 | [a](l). Not a ✓: n |", md)
+
+    def test_shows_the_strongest_mark_that_holds(self):
+        partial = {"library": "rind", "operations": ["x25519-ecdh"], "arch": "x86_64", "status": "partial", "note": "n", "proof": "p", "link": "l"}
+        full = {"library": "rind", "operations": ["x25519-ecdh"], "arch": "x86_64", "cpu": ["adx"], "proof": "f", "link": "l"}
+        nixos = hosts()["nixos"]
+        for table in [[partial, full], [full, partial]]:
+            self.assertIs(br.proof_for(table, "rind", "x25519-ecdh", nixos), full)
+        # Without ADX, only the partial entry holds.
+        no_adx = nixos | {"rind_cpu": {"cpuid": ZEN3 | {"adx": 0}}}
+        self.assertIs(br.proof_for([partial, full], "rind", "x25519-ecdh", no_adx), partial)
 
     def test_fastest_bin_holds_within_ten_percent(self):
         self.assertEqual(br.bin_of(1.0, br.SPEED_BINS), 0)
@@ -324,23 +356,11 @@ class Render(unittest.TestCase):
         md = files[br.REPORT]
         self.assertIn("on three machines", md)
         self.assertIn("Not timed on `kixtop`: full handshake, X25519MLKEM768, ", md)
-        self.assertIn("Not measured yet: `fedora`, `mini`, `ovh-iad`, `ovh-sea`.", md)
-        self.assertNotIn("`ovh-iad` |", md)
+        self.assertIn("Not measured yet: `fedora`, `mini`.", md)
+        self.assertNotIn("`fedora` |", md)
         self.assertIn("No weekly results yet.", md)
         self.assertIn("| Operation | rind | aws-lc-rs | ring | OpenSSL |", md)
         self.assertIn("| X25519 | 30.00 µs ✓ | - | 33.00 µs ✓ | 300.00 µs |", md)
-
-    def test_build_cost_names_each_program_binary_size_measures(self):
-        sizes = {
-            "url": "https://github.com/kixel-ai/rind/actions/runs/1",
-            "date": "2026-11-28T12:23:00Z",
-            "commit": "0" * 40,
-            "rustc": "rustc 1.98.1",
-            "target": "x86_64-unknown-linux-gnu",
-            "bytes": {"rind": 893481, "rustls": 3836722},
-        }
-        md = br.report(hosts(), None, VERIFIED, [], sizes)[br.REPORT]
-        self.assertIn("| rind | 893,481 |\n| rustls + rind-rustls | 3,836,722 |", md)
 
     def test_reads_a_benchmark_name_as_its_report_row(self):
         for name, id in [
@@ -361,15 +381,22 @@ class Render(unittest.TestCase):
         out = {
             "samples": [
                 {"commit": "0" * 40, "metrics": {"a.rs::x25519_ecdh::rind": {"time (x86_64-1)": {"value": 9.0}}}},
-                {"metrics": {"a.rs::x25519_ecdh::rind": {"time (x86_64-1)": {"value": 7.5}}}},
+                {
+                    "metrics": {
+                        "a.rs::x25519_ecdh::rind": {"time (x86_64-1)": {"value": 7.5}},
+                        "a.rs::x25519_ecdh::ring": {"own time (x86_64-1)": {"value": 8.5}},
+                    }
+                },
             ],
-            "units": {"time (x86_64-1)": "ns"},
+            "units": {"time (x86_64-1)": "ns", "own time (x86_64-1)": "ns"},
         }
         with tempfile.TemporaryDirectory() as d:
             path = os.path.join(d, "out.json")
             with open(path, "w") as f:
                 json.dump(out, f)
-            self.assertEqual(br.swole_times(path), [{"id": "x25519-ecdh/rind", "ns": 7.5}])
+            self.assertEqual(
+                br.swole_times(path), [{"id": "x25519-ecdh/rind", "ns": 7.5}, {"id": "x25519-ecdh/ring", "ns": 8.5}]
+            )
 
     def test_leaves_out_a_library_the_cpu_lacks_features_for(self):
         everyone = hosts()
@@ -418,6 +445,12 @@ class Render(unittest.TestCase):
         self.assertEqual(data["verified"][3]["os"], "linux")
         self.assertEqual(data["verified"][3]["platform"], "aarch64 on Linux")
         self.assertEqual(data["rule"], br.VERIFIED_RULE)
+        self.assertEqual(data["verified"][0]["status"], "full")
+        self.assertNotIn("note", data["verified"][0])
+        self.assertEqual(list(data["marks"]), ["full", "assumed", "partial"])
+        self.assertEqual(data["marks"]["assumed"], {"glyph": "?", "meaning": "proven under an assumption"})
+        marked = [VERIFIED[0] | {"status": "partial", "note": "n"}]
+        self.assertEqual(br.site_data(h, None, marked, [])["verified"][0]["note"], "n")
 
     def test_svgs_are_well_formed(self):
         import xml.etree.ElementTree as ET
@@ -481,6 +514,21 @@ class PinnedCpus(unittest.TestCase):
         self.assertIsNone(br.swole_pmu_cpus("CPUs: 4\nkernel.perf_event_paranoid: 4\n"))
 
 
+class Cleanup(unittest.TestCase):
+    def check(self, name):
+        """`render --check` with no results, beside a file `name`."""
+        with tempfile.TemporaryDirectory() as d:
+            open(os.path.join(d, name), "w").close()
+            with mock.patch.multiple(br, REPORT_DIR=d, DATA_DIR=d, REPORT=os.path.join(d, "BENCHMARKS.md")):
+                br.render(mock.Mock(collection=None, check=True, adopt=None))
+
+    def test_claims_only_the_svgs_it_names(self):
+        with self.assertRaises(SystemExit):
+            self.check("old.svg")
+        # Windows matches a glob's pattern without case, and render deletes what it claims.
+        self.check("baseline.SVG")
+
+
 class Verified(unittest.TestCase):
     def load(self, text):
         with tempfile.NamedTemporaryFile("w", suffix=".toml", delete=False) as f:
@@ -507,6 +555,9 @@ class Verified(unittest.TestCase):
         self.assertEqual(len(self.load(self.entry(arch='"armv7"', cpu=None))), 1)
         # rind-cpuid reads armv7's NEON and crypto extension bits.
         self.assertEqual(len(self.load(self.entry(arch='"armv7"', cpu='["neon", "aes", "!crc32"]'))), 1)
+        for status in ["assumed", "partial"]:
+            self.assertEqual(len(self.load(self.entry(status=f'"{status}"', note='"why"'))), 1)
+        self.assertEqual(len(self.load(self.entry(status='"full"'))), 1)
 
     def test_accepts_weekly_update_rows_without_weekly_results(self):
         entry = self.entry(operations='["sha256-updates/1B", "sha256-updates/16B"]', arch='"armv7"')
@@ -516,6 +567,7 @@ class Verified(unittest.TestCase):
         for fields in [
             {"library": '"rustls"'},
             {"operations": '["x25519"]'},
+            {"operations": '["X25519-ECDH"]'},
             {"operations": '["aes256-gcm/8B"]'},
             {"arch": '"riscv64"'},
             {"arch": '"armv7"', "cpu": '["avx2"]'},
@@ -525,6 +577,12 @@ class Verified(unittest.TestCase):
             {"link": '"http://example.com"'},
             {"proof": None},
             {"platform": '"x86_64"'},
+            {"status": '"proven"', "note": '"n"'},
+            {"status": '"assumed"'},
+            {"status": '"partial"'},
+            {"note": '"n"'},
+            {"status": '"full"', "note": '"n"'},
+            {"status": '"partial"', "note": '" "'},
         ]:
             with self.subTest(fields=fields), self.assertRaises(SystemExit):
                 self.load(self.entry(**fields))
@@ -565,23 +623,70 @@ class Verified(unittest.TestCase):
         ]:
             h = {"cpu": {"arch": "x86_64"}, "os": "Linux", "rind_cpu": {"cpuid": ifma | {"zen4": zen4}}}
             for row in rows:
-                self.assertIsNotNone(br.proof_for(table, "rind", row, h), (zen4, row))
+                self.assertEqual(br.status_of(br.proof_for(table, "rind", row, h)), "full", (zen4, row))
+        # Below 800 bytes on Zen 4, only the glue's proof holds.
         h = {"cpu": {"arch": "x86_64"}, "os": "Linux", "rind_cpu": {"cpuid": ifma | {"zen4": 1}}}
-        self.assertIsNone(br.proof_for(table, "rind", "chacha20poly1305/32B", h))
+        self.assertEqual(br.status_of(br.proof_for(table, "rind", "chacha20poly1305/32B", h)), "partial")
 
-    def test_unproven_avx2_ed25519_verification_has_no_tick(self):
-        adx = dict.fromkeys(["avx", "avx2", "bmi1", "bmi2", "popcnt", "ssse3", "adx"], 1) | {"avx512ifma": 0, "avxifma": 0}
+    def test_intel_mac_uses_the_proofs_for_its_cpu(self):
         table = br.load_verified()
-        for cpu, earns in [
-            ({"zen3": 0}, True),
-            ({"zen3": 1}, False),
-            ({"intel": 1}, True),
-            ({"intel": 1, "coffee_lake_u0": 0}, True),
-            ({"intel": 1, "coffee_lake_u0": 1}, False),
+        features = dict.fromkeys(["intel", "ssse3", "sse4.1", "avx", "aes", "pclmulqdq", "movbe"], 1)
+        for avx2 in [0, 1]:
+            cpu = features | dict.fromkeys(["avx2", "bmi1", "bmi2", "popcnt"], avx2) | {"sha": 0, "vaes": 0}
+            h = {"cpu": {"arch": "x86_64"}, "os": "macOS", "rind_cpu": {"cpuid": cpu}}
+            for row in ["sha512/16KB", "p256-ecdh", "aes128-gcm-open/32B", "sha256/16KB"]:
+                with self.subTest(avx2=avx2, row=row):
+                    # Without AVX2 or SHA-NI, SHA-256 still runs an unproven block function.
+                    status = "partial" if not avx2 and row == "sha256/16KB" else "full"
+                    entry = br.proof_for(table, "rind", row, h)
+                    self.assertIsNotNone(entry)
+                    self.assertEqual(br.status_of(entry), status)
+
+    def test_aarch64_sha512_with_and_without_sha3_is_full(self):
+        table = br.load_verified()
+        for sha3, status in [(1, "full"), (0, "full")]:
+            # A wide core: narrow ones run Ed25519's `_narrow` schedules, which no proof covers.
+            h = {"cpu": {"arch": "aarch64"}, "os": "Linux", "rind_cpu": {"cpuid": {"sha3": sha3, "wide_mul": 1}}}
+            for row in ["sha512/16KB", "hmac-sha512/1350B", "ed25519-sign", "vrf-edwards25519-verify", "oprf-ristretto255-blind"]:
+                with self.subTest(sha3=sha3, row=row):
+                    self.assertEqual(br.status_of(br.proof_for(table, "rind", row, h)), status)
+
+    def test_avx2_port_earns_its_tick_only_when_measured_since_its_proof(self):
+        avx2 = dict.fromkeys(["avx", "avx2", "bmi1", "bmi2", "popcnt", "ssse3"], 1) | {"avx512ifma": 0, "avxifma": 0}
+        verify = ["ed25519-verify", "vrf-edwards25519-verify"]
+        oprf = ["oprf-ristretto255-evaluate"]
+        # kixel-ai/rind#1583, which landed the port's proven form, and its parent.
+        proven = "8eda2eee025a0c9c404a486a305ddb023ea20c61"
+        table = br.load_verified()
+        # Which rows earn the ✓ at any commit, and which only from the proof on;
+        # off the port, the OPRF multiplies on its unproven constant-time AVX2 port.
+        for cpu, always, since in [
+            ({"adx": 1, "zen3": 0}, verify + oprf, []),
+            ({"adx": 1, "intel": 1}, verify + oprf, []),
+            ({"adx": 1, "intel": 1, "coffee_lake_u0": 0}, verify + oprf, []),
+            ({"adx": 0}, [], verify),
+            ({"adx": 1, "zen3": 1}, [], verify),
+            ({"adx": 1, "intel": 1, "coffee_lake_u0": 1}, [], verify + oprf),
         ]:
-            with self.subTest(cpu=cpu):
-                h = {"cpu": {"arch": "x86_64"}, "os": "Linux", "rind_cpu": {"cpuid": adx | cpu}}
-                self.assertEqual(br.proof_for(table, "rind", "ed25519-verify", h) is not None, earns)
+            for commit, earning in [(f"{proven}^", always), (proven, always + since), ("HEAD", always + since)]:
+                h = {"commit": commit, "cpu": {"arch": "x86_64"}, "os": "Linux", "rind_cpu": {"cpuid": avx2 | cpu}}
+                for row in verify + oprf:
+                    with self.subTest(cpu=cpu, commit=commit, row=row):
+                        e = br.proof_for(table, "rind", row, h)
+                        self.assertEqual(e is not None and br.status_of(e) == "full", row in earning)
+
+    def test_p521_earns_its_tick_only_when_measured_since_its_proof(self):
+        # The proven comb and twin multiplication first ran in kixel-ai/rind#1551.
+        proven = "8babc5bc7e7fd0c1f318a616d63d7fb9226870b7"
+        table = br.load_verified()
+        for arch in ["x86_64", "aarch64"]:
+            for commit, mark in [("", None), (f"{proven}^", None), (proven, "✓"), ("HEAD", "✓")]:
+                h = {"commit": commit, "cpu": {"arch": arch}, "os": "Linux"}
+                for row in ["p521-ecdh", "p521-ecdsa-sign", "p521-ecdsa-verify", "p521-ecdsa-verify-der"]:
+                    with self.subTest(arch=arch, commit=commit, row=row):
+                        proof = br.proof_for(table, "rind", row, h)
+                        self.assertEqual(br.mark_of(proof) if proof else None, mark)
+
 
     def test_since_gates_result_ticks_but_not_the_current_code(self):
         # A result measured before `since` ran other code, so it earns no
@@ -594,7 +699,6 @@ class Verified(unittest.TestCase):
         self.assertIsNone(br.proof_for(table, "rind", "x", h))
         self.assertIs(br.proof_for(table, "rind", "x", h, current=True), table[0])
         self.assertIs(br.proof_for(table, "rind", "x", h | {"commit": head}), table[0])
-
 
 class Gaps(unittest.TestCase):
     def setUp(self):
@@ -645,7 +749,7 @@ class Gaps(unittest.TestCase):
             gaps = self.load(self.X25519, self.SHA256, {**self.GCM, "on": on})
             self.assertIn("| AES-256-GCM seal, 16 KB | `desktop` E-cores | 1.20× (aws-lc-rs) | r |", "\n".join(br.gap_table(gaps)))
         # A core type with no gap is no gap, so its entry is refused, and so is a gap with no entry.
-        for on in ['["desktop P-cores"]', '["ovh-iad E-cores"]', '["kixtop E-cores"]']:
+        for on in ['["desktop P-cores"]', '["unlisted E-cores"]', '["kixtop E-cores"]']:
             with self.subTest(on=on), self.assertRaises(SystemExit):
                 self.load(self.X25519, self.SHA256, {**self.GCM, "on": on})
         with self.assertRaises(SystemExit):
@@ -687,7 +791,7 @@ class Gaps(unittest.TestCase):
         gaps = self.load(self.X25519, self.SHA256)
         self.assertEqual([round(r, 2) for _, c in gaps for r, _ in c.values()], [1.5, 1.25])
         table = "\n".join(br.gap_table(gaps))
-        self.assertIn("| X25519 | `nixos` | 1.50× (ring) | [m3: deferred](quest/m3/README.md) |", table)
+        self.assertIn("| X25519 | `nixos` | 1.50× (ring) | [m3: cold-tier proofs and retiring HOL Light](quest/m3/README.md) |", table)
         self.assertIn("| `sha256/*/64B` | x86_64 tier | 1.25× (ring) | r |", table)
         # A reason's pipe stays inside its cell.
         piped = self.load(self.X25519, {**self.SHA256, "reason": '"- a | b"'})
@@ -788,14 +892,15 @@ class Gaps(unittest.TestCase):
             br.load_gaps(br.load_hosts(br.DATA_DIR), json.load(f))
 
 
+@unittest.skipIf(sys.platform == "win32", "collection needs Unix")
 class HostScript(unittest.TestCase):
     def run_script(self, cmd):
-        """The host script's exit status and output on the host "vps" here."""
+        """The host script's exit status and output, run here."""
         archive = io.BytesIO()
         with tarfile.open(fileobj=archive, mode="w") as tar:
             tar.addfile(tarfile.TarInfo("file"), io.BytesIO())
         ran = subprocess.run(
-            ["sh", "-c", br.host_script("vps", self.work, cmd)], input=archive.getvalue(), capture_output=True
+            ["sh", "-c", br.host_script(self.work, cmd)], input=archive.getvalue(), capture_output=True
         )
         return ran.returncode, ran.stdout
 
@@ -803,32 +908,11 @@ class HostScript(unittest.TestCase):
         d = tempfile.TemporaryDirectory()
         self.addCleanup(d.cleanup)
         self.work = os.path.join(d.name, "work")
-        self.lock = os.path.join(d.name, "lock")
-        self.addCleanup(setattr, br, "COLLECT_HOSTS", br.COLLECT_HOSTS)
 
     def test_removes_its_copy_and_keeps_the_rest(self):
-        br.COLLECT_HOSTS = {"vps": {"jobs": 1}}
         os.makedirs(os.path.join(self.work, "target"))
         self.assertEqual(self.run_script("echo $(ls) > result.json"), (0, b"file\n"))
         self.assertEqual(os.listdir(self.work), ["target"])
-
-    # The lease is flock(1), which macOS does not ship.
-    @unittest.skipUnless(shutil.which("flock"), "needs flock(1)")
-    def test_holds_the_lease_through_the_run_and_its_cleanup(self):
-        br.COLLECT_HOSTS = {"vps": {"jobs": 1, "lease": self.lock}}
-        # Another run's lease: its work stays.
-        os.makedirs(os.path.join(self.work, "target"))
-        with open(self.lock, "w") as held:
-            fcntl.flock(held, fcntl.LOCK_EX)
-            self.assertEqual(self.run_script("true"), (br.LEASE_HELD, b""))
-        self.assertTrue(os.path.isdir(os.path.join(self.work, "target")))
-        # Ours: the run sees the lease held and its copy, and nothing is left
-        # once it lets go.
-        status, out = self.run_script(f"flock -n {self.lock} true; echo $? $(ls) > result.json")
-        self.assertEqual((status, out), (0, b"1 file\n"))
-        self.assertFalse(os.path.exists(self.work))
-        with open(self.lock) as other:
-            fcntl.flock(other, fcntl.LOCK_EX | fcntl.LOCK_NB)
 
 
 ALIEN = "intel-core-ultra-9-275hx"
@@ -1087,8 +1171,6 @@ class AnyHost(unittest.TestCase):
                 "fedora",
                 "kixtop",
                 "mini",
-                "ovh-iad",
-                "ovh-sea",
                 "amd-ryzen-7-255",
                 "jetson-orin-nano",
             ],
@@ -3076,6 +3158,24 @@ class Reserve(unittest.TestCase):
         with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
             br.reserved_cpus([0, 1], self.smt(1))
 
+    @unittest.skipIf(sys.platform == "win32", "collection needs Unix")
+    def test_holds_the_lock_until_its_file_closes(self):
+        import fcntl
+
+        with tempfile.TemporaryDirectory() as home, mock.patch.dict(os.environ, HOME=home):
+            lock = br.reserve_lock()
+            with open(os.path.join(home, br.REMOTE_DIR, "reserve.lock")) as other:
+                with self.assertRaises(BlockingIOError):
+                    fcntl.flock(other, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                lock.close()
+                fcntl.flock(other, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+    @unittest.skipIf(sys.platform == "win32", "collection needs Unix")
+    def test_counts_its_childrens_cpu_time(self):
+        before = br.children_seconds()
+        subprocess.run([sys.executable, "-c", "pass"], check=True)
+        self.assertGreater(br.children_seconds(), before)
+
 
 class Demote(unittest.TestCase):
     """Demotion.to_background() over ps snapshots."""
@@ -3189,6 +3289,17 @@ class Comparison(unittest.TestCase):
         ]
         table = br.comparison_table(hosts(), verified)
         self.assertIn("[x86_64: Ed25519 (some CPUs)]", table[2])
+
+    def test_marks_an_assumed_algorithm_and_leaves_out_a_partial_one(self):
+        verified = [
+            {"library": "rind", "operations": ["x25519-ecdh"], "arch": "x86_64", "status": "assumed", "note": "n", "proof": "p", "link": "l"},
+            {"library": "rind", "operations": ["aes256-gcm/*"], "arch": "x86_64", "status": "partial", "note": "n", "proof": "p", "link": "l"},
+            # A full proof outranks one under an assumption on another CPU.
+            {"library": "rind", "operations": ["x25519-ecdh"], "arch": "aarch64", "cpu": ["sha3"], "proof": "p", "link": "l"},
+            {"library": "rind", "operations": ["x25519-ecdh"], "arch": "aarch64", "cpu": ["!sha3"], "status": "assumed", "note": "n", "proof": "p", "link": "l"},
+        ]
+        table = br.comparison_table(hosts(), verified)
+        self.assertIn("[aarch64: X25519 (some CPUs); x86_64: X25519 ?]", table[2])
 
     def test_an_unmeasured_library_reads_not_measured(self):
         _, rows = self.cells(hosts())

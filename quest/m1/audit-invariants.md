@@ -8,6 +8,6 @@ Run the `invariants` audit: `quest audit invariants` prints what it checks, what
 
 - invariants
 
-## Required
+## Scheduled
 
-- [m0](/quest/m0/README.md) - the audit runs after it
+- 2026-12-23 - staggered after the 2026-12-10 backlog audit

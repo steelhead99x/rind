@@ -1,6 +1,6 @@
 [package]
 name = "rind-aead"
-version = "0.6.0"
+version = "0.6.1"
 edition = "2024"
 repository = "https://github.com/kixel-ai/rind"
 homepage = "https://rind.kixel.ai"
@@ -22,7 +22,7 @@ getrandom = ["aead/getrandom"]
 rand_core = ["aead/rand_core"]
 
 [dependencies]
-rind = { version = "0.5.0", path = "../rind", default-features = false }
+rind = { version = "0.6.0", path = "../rind", default-features = false }
 aead = { version = "0.6.1", default-features = false }
 
 [dev-dependencies]

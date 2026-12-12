@@ -1,0 +1,1491 @@
+# The Lean axioms `admin/hol-axioms` generates from HOL Light theorems, and the
+# vocabulary it translates their statements with. Both are trusted: the trust
+# base in proofs/README.md lists them.
+#
+# Each `[[axiom]]` is one generated axiom about one opaque Rust wrapper:
+# - `name`: the axiom's name, in the target's namespace. The hand-written
+#   statement it replaces stays a theorem under the old name, proven from it.
+# - `wrapper`: the Rust function, whose `asm!` block the theorem is about: for
+#   a routine whose slices' lengths are related, the `<name>_unchecked` routine
+#   its checking wrapper calls, whose read of one slice at another's length
+#   becomes a hypothesis relating the two that the wrapper's assertions pass.
+# - `file`: the proof file under `thirdparty/s2n-bignum`, which must be
+#   `admin/prove-bytes`' proof of the routine the wrapper transliterates.
+# - `theorem`: the theorem the axiom restates.
+# - `core`: for a block inlined without its `ret`, the routine's core theorem,
+#   whose frame names the registers its body writes.
+#
+# Each `[[vocab]]` maps one HOL Light constant, at one type, or one closed
+# term, to Lean:
+# - `hol`: the constant's name, or for a term (`shape`), the term with each
+#   application in parentheses and `?0`, `?1`, ... for the subterms it takes,
+#   which become `{0}`, `{1}`, ... in its Lean.
+# - `type`: the constant's HOL Light type, `->` for functions and `#` for
+#   pairs, right-associated.
+# - `lean`: the Lean it becomes, with `{0}`, `{1}`, ... for its arguments, a
+#   pair's components counted separately.
+# - `numeral`: the constant is defined as a numeral, which the generated file
+#   checks the Lean is equal to.
+# - `check`: a Lean term proving `checks`, which the generated file states, for
+#   an entry whose equivalence is shown that way.
+# - `curry`: the constant takes a pair, which must be written out, and its Lean
+#   takes the pair's components as separate arguments.
+# - `import`: the Lean module that defines the Lean, if not `Rind.Spec`.
+# - `why`: why the Lean means what the HOL Light means.
+
+[[axiom]]
+name = "curve25519_x25519_spec_generated"
+wrapper = "rind::low::x86_64::curve25519_x25519::curve25519_x25519"
+file = "x86/proofs/curve25519_x25519.ml"
+theorem = "CURVE25519_X25519_SUBROUTINE_CORRECT"
+core = "CURVE25519_X25519_CORRECT"
+
+[[axiom]]
+name = "curve25519_x25519_alt_spec_generated"
+wrapper = "rind::low::x86_64::curve25519_x25519_alt::curve25519_x25519_alt"
+file = "x86/proofs/curve25519_x25519_alt.ml"
+theorem = "CURVE25519_X25519_ALT_SUBROUTINE_CORRECT"
+core = "CURVE25519_X25519_ALT_CORRECT"
+
+[[axiom]]
+name = "curve25519_x25519base_spec_generated"
+wrapper = "rind::low::x86_64::curve25519_x25519base::curve25519_x25519base"
+file = "x86/proofs/curve25519_x25519base.ml"
+theorem = "CURVE25519_X25519BASE_SUBROUTINE_CORRECT"
+core = "CURVE25519_X25519BASE_CORRECT"
+
+[[axiom]]
+name = "curve25519_x25519base_alt_spec_generated"
+wrapper = "rind::low::x86_64::curve25519_x25519base_alt::curve25519_x25519base_alt"
+file = "x86/proofs/curve25519_x25519base_alt.ml"
+theorem = "CURVE25519_X25519BASE_ALT_SUBROUTINE_CORRECT"
+core = "CURVE25519_X25519BASE_ALT_CORRECT"
+
+[[axiom]]
+name = "bignum_montmul_p256_spec_generated"
+wrapper = "rind::low::x86_64::bignum_montmul_p256::bignum_montmul_p256"
+file = "x86/proofs/bignum_montmul_p256.ml"
+theorem = "BIGNUM_MONTMUL_P256_SUBROUTINE_CORRECT"
+core = "BIGNUM_MONTMUL_P256_CORRECT"
+
+[[axiom]]
+name = "bignum_eq_spec_generated"
+wrapper = "rind::low::x86_64::bignum_eq::bignum_eq"
+file = "x86/proofs/bignum_eq.ml"
+theorem = "BIGNUM_EQ_SUBROUTINE_CORRECT"
+core = "BIGNUM_EQ_CORRECT"
+
+[[axiom]]
+name = "edwards25519_decode_spec_generated"
+wrapper = "rind::low::x86_64::edwards25519_decode::edwards25519_decode"
+file = "x86/proofs/edwards25519_decode.ml"
+theorem = "EDWARDS25519_DECODE_SUBROUTINE_CORRECT"
+core = "EDWARDS25519_DECODE_CORRECT"
+
+[[axiom]]
+name = "bignum_madd_n25519_spec_generated"
+wrapper = "rind::low::x86_64::bignum_madd_n25519::bignum_madd_n25519"
+file = "x86/proofs/bignum_madd_n25519.ml"
+theorem = "BIGNUM_MADD_N25519_SUBROUTINE_CORRECT"
+core = "BIGNUM_MADD_N25519_CORRECT"
+
+[[axiom]]
+name = "edwards25519_decode_alt_spec_generated"
+wrapper = "rind::low::x86_64::edwards25519_decode_alt::edwards25519_decode_alt"
+file = "x86/proofs/edwards25519_decode_alt.ml"
+theorem = "EDWARDS25519_DECODE_ALT_SUBROUTINE_CORRECT"
+core = "EDWARDS25519_DECODE_ALT_CORRECT"
+
+[[axiom]]
+name = "bignum_madd_n25519_alt_spec_generated"
+wrapper = "rind::low::x86_64::bignum_madd_n25519_alt::bignum_madd_n25519_alt"
+file = "x86/proofs/bignum_madd_n25519_alt.ml"
+theorem = "BIGNUM_MADD_N25519_ALT_SUBROUTINE_CORRECT"
+core = "BIGNUM_MADD_N25519_ALT_CORRECT"
+
+[[axiom]]
+name = "bignum_mod_n25519_spec_generated"
+wrapper = "rind::low::x86_64::bignum_mod_n25519::bignum_mod_n25519"
+file = "x86/proofs/bignum_mod_n25519.ml"
+theorem = "BIGNUM_MOD_N25519_SUBROUTINE_CORRECT"
+core = "BIGNUM_MOD_N25519_CORRECT"
+
+[[axiom]]
+name = "bignum_add_p25519_spec_generated"
+wrapper = "rind::low::x86_64::bignum_add_p25519::bignum_add_p25519"
+file = "x86/proofs/bignum_add_p25519.ml"
+theorem = "BIGNUM_ADD_P25519_SUBROUTINE_CORRECT"
+core = "BIGNUM_ADD_P25519_CORRECT"
+
+[[axiom]]
+name = "bignum_sub_p25519_spec_generated"
+wrapper = "rind::low::x86_64::bignum_sub_p25519::bignum_sub_p25519"
+file = "x86/proofs/bignum_sub_p25519.ml"
+theorem = "BIGNUM_SUB_P25519_SUBROUTINE_CORRECT"
+core = "BIGNUM_SUB_P25519_CORRECT"
+
+[[axiom]]
+name = "bignum_sqr_p25519_spec_generated"
+wrapper = "rind::low::x86_64::bignum_sqr_p25519::bignum_sqr_p25519"
+file = "x86/proofs/bignum_sqr_p25519.ml"
+theorem = "BIGNUM_SQR_P25519_SUBROUTINE_CORRECT"
+core = "BIGNUM_SQR_P25519_CORRECT"
+
+[[axiom]]
+name = "bignum_sqr_p25519_alt_spec_generated"
+wrapper = "rind::low::x86_64::bignum_sqr_p25519_alt::bignum_sqr_p25519_alt"
+file = "x86/proofs/bignum_sqr_p25519_alt.ml"
+theorem = "BIGNUM_SQR_P25519_ALT_SUBROUTINE_CORRECT"
+core = "BIGNUM_SQR_P25519_ALT_CORRECT"
+
+[[axiom]]
+name = "bignum_add_p521_spec_generated"
+wrapper = "rind::low::x86_64::bignum_add_p521::bignum_add_p521"
+file = "x86/proofs/bignum_add_p521.ml"
+theorem = "BIGNUM_ADD_P521_SUBROUTINE_CORRECT"
+core = "BIGNUM_ADD_P521_CORRECT"
+
+[[axiom]]
+name = "bignum_neg_p521_spec_generated"
+wrapper = "rind::low::x86_64::bignum_neg_p521::bignum_neg_p521"
+file = "x86/proofs/bignum_neg_p521.ml"
+theorem = "BIGNUM_NEG_P521_SUBROUTINE_CORRECT"
+core = "BIGNUM_NEG_P521_CORRECT"
+
+[[axiom]]
+name = "bignum_inv_p521_spec_generated"
+wrapper = "rind::low::x86_64::bignum_inv_p521::bignum_inv_p521"
+file = "x86/proofs/bignum_inv_p521.ml"
+theorem = "BIGNUM_INV_P521_SUBROUTINE_CORRECT"
+core = "BIGNUM_INV_P521_CORRECT"
+
+[[axiom]]
+name = "bignum_mul_p521_spec_generated"
+wrapper = "rind::low::x86_64::bignum_mul_p521::bignum_mul_p521"
+file = "x86/proofs/bignum_mul_p521.ml"
+theorem = "BIGNUM_MUL_P521_SUBROUTINE_CORRECT"
+core = "BIGNUM_MUL_P521_CORRECT"
+
+[[axiom]]
+name = "bignum_mul_p521_alt_spec_generated"
+wrapper = "rind::low::x86_64::bignum_mul_p521_alt::bignum_mul_p521_alt"
+file = "x86/proofs/bignum_mul_p521_alt.ml"
+theorem = "BIGNUM_MUL_P521_ALT_SUBROUTINE_CORRECT"
+core = "BIGNUM_MUL_P521_ALT_CORRECT"
+
+[[axiom]]
+name = "bignum_sqr_p521_spec_generated"
+wrapper = "rind::low::x86_64::bignum_sqr_p521::bignum_sqr_p521"
+file = "x86/proofs/bignum_sqr_p521.ml"
+theorem = "BIGNUM_SQR_P521_SUBROUTINE_CORRECT"
+core = "BIGNUM_SQR_P521_CORRECT"
+
+[[axiom]]
+name = "bignum_sqr_p521_alt_spec_generated"
+wrapper = "rind::low::x86_64::bignum_sqr_p521_alt::bignum_sqr_p521_alt"
+file = "x86/proofs/bignum_sqr_p521_alt.ml"
+theorem = "BIGNUM_SQR_P521_ALT_SUBROUTINE_CORRECT"
+core = "BIGNUM_SQR_P521_ALT_CORRECT"
+
+[[axiom]]
+name = "bignum_mod_n521_spec_generated"
+wrapper = "rind::low::x86_64::bignum_mod_n521::bignum_mod_n521"
+file = "x86/proofs/bignum_mod_n521_9.ml"
+theorem = "BIGNUM_MOD_N521_9_SUBROUTINE_CORRECT"
+core = "BIGNUM_MOD_N521_9_CORRECT"
+
+[[axiom]]
+name = "bignum_mod_n521_alt_spec_generated"
+wrapper = "rind::low::x86_64::bignum_mod_n521_alt::bignum_mod_n521_alt"
+file = "x86/proofs/bignum_mod_n521_9_alt.ml"
+theorem = "BIGNUM_MOD_N521_9_ALT_SUBROUTINE_CORRECT"
+core = "BIGNUM_MOD_N521_9_ALT_CORRECT"
+
+[[axiom]]
+name = "p521_jadd_spec_generated"
+wrapper = "rind::low::x86_64::p521_jadd::p521_jadd"
+file = "x86/proofs/p521_jadd.ml"
+theorem = "P521_JADD_SUBROUTINE_CORRECT"
+core = "P521_JADD_CORRECT"
+
+[[axiom]]
+name = "p521_jadd_alt_spec_generated"
+wrapper = "rind::low::x86_64::p521_jadd_alt::p521_jadd_alt"
+file = "x86/proofs/p521_jadd_alt.ml"
+theorem = "P521_JADD_ALT_SUBROUTINE_CORRECT"
+core = "P521_JADD_ALT_CORRECT"
+
+[[axiom]]
+name = "p521_jdouble_spec_generated"
+wrapper = "rind::low::x86_64::p521_jdouble::p521_jdouble"
+file = "x86/proofs/p521_jdouble.ml"
+theorem = "P521_JDOUBLE_SUBROUTINE_CORRECT"
+core = "P521_JDOUBLE_CORRECT"
+
+[[axiom]]
+name = "p521_jdouble_alt_spec_generated"
+wrapper = "rind::low::x86_64::p521_jdouble_alt::p521_jdouble_alt"
+file = "x86/proofs/p521_jdouble_alt.ml"
+theorem = "P521_JDOUBLE_ALT_SUBROUTINE_CORRECT"
+core = "P521_JDOUBLE_ALT_CORRECT"
+
+[[axiom]]
+name = "bignum_neg_p25519_spec_generated"
+wrapper = "rind::low::x86_64::bignum_neg_p25519::bignum_neg_p25519"
+file = "x86/proofs/bignum_neg_p25519.ml"
+theorem = "BIGNUM_NEG_P25519_SUBROUTINE_CORRECT"
+core = "BIGNUM_NEG_P25519_CORRECT"
+
+[[axiom]]
+name = "bignum_mul_p25519_spec_generated"
+wrapper = "rind::low::x86_64::bignum_mul_p25519::bignum_mul_p25519"
+file = "x86/proofs/bignum_mul_p25519.ml"
+theorem = "BIGNUM_MUL_P25519_SUBROUTINE_CORRECT"
+core = "BIGNUM_MUL_P25519_CORRECT"
+
+[[axiom]]
+name = "bignum_mul_p25519_alt_spec_generated"
+wrapper = "rind::low::x86_64::bignum_mul_p25519_alt::bignum_mul_p25519_alt"
+file = "x86/proofs/bignum_mul_p25519_alt.ml"
+theorem = "BIGNUM_MUL_P25519_ALT_SUBROUTINE_CORRECT"
+core = "BIGNUM_MUL_P25519_ALT_CORRECT"
+
+[[axiom]]
+name = "edwards25519_epadd_spec_generated"
+wrapper = "rind::low::x86_64::edwards25519_epadd::edwards25519_epadd"
+file = "x86/proofs/edwards25519_epadd.ml"
+theorem = "EDWARDS25519_EPADD_SUBROUTINE_CORRECT"
+core = "EDWARDS25519_EPADD_CORRECT"
+
+[[axiom]]
+name = "edwards25519_epadd_alt_spec_generated"
+wrapper = "rind::low::x86_64::edwards25519_epadd_alt::edwards25519_epadd_alt"
+file = "x86/proofs/edwards25519_epadd_alt.ml"
+theorem = "EDWARDS25519_EPADD_ALT_SUBROUTINE_CORRECT"
+core = "EDWARDS25519_EPADD_ALT_CORRECT"
+
+[[axiom]]
+name = "edwards25519_epdouble_spec_generated"
+wrapper = "rind::low::x86_64::edwards25519_epdouble::edwards25519_epdouble"
+file = "x86/proofs/edwards25519_epdouble.ml"
+theorem = "EDWARDS25519_EPDOUBLE_SUBROUTINE_CORRECT"
+core = "EDWARDS25519_EPDOUBLE_CORRECT"
+
+[[axiom]]
+name = "edwards25519_epdouble_alt_spec_generated"
+wrapper = "rind::low::x86_64::edwards25519_epdouble_alt::edwards25519_epdouble_alt"
+file = "x86/proofs/edwards25519_epdouble_alt.ml"
+theorem = "EDWARDS25519_EPDOUBLE_ALT_SUBROUTINE_CORRECT"
+core = "EDWARDS25519_EPDOUBLE_ALT_CORRECT"
+
+[[axiom]]
+name = "edwards25519_pdouble_spec_generated"
+wrapper = "rind::low::x86_64::edwards25519_pdouble::edwards25519_pdouble"
+file = "x86/proofs/edwards25519_pdouble.ml"
+theorem = "EDWARDS25519_PDOUBLE_SUBROUTINE_CORRECT"
+core = "EDWARDS25519_PDOUBLE_CORRECT"
+
+[[axiom]]
+name = "edwards25519_pdouble_alt_spec_generated"
+wrapper = "rind::low::x86_64::edwards25519_pdouble_alt::edwards25519_pdouble_alt"
+file = "x86/proofs/edwards25519_pdouble_alt.ml"
+theorem = "EDWARDS25519_PDOUBLE_ALT_SUBROUTINE_CORRECT"
+core = "EDWARDS25519_PDOUBLE_ALT_CORRECT"
+
+[[axiom]]
+name = "bignum_tomont_p256_spec_generated"
+wrapper = "rind::low::x86_64::bignum_tomont_p256::bignum_tomont_p256"
+file = "x86/proofs/bignum_tomont_p256.ml"
+theorem = "BIGNUM_TOMONT_P256_SUBROUTINE_CORRECT"
+core = "BIGNUM_TOMONT_P256_CORRECT"
+
+[[axiom]]
+name = "bignum_tomont_p256_alt_spec_generated"
+wrapper = "rind::low::x86_64::bignum_tomont_p256_alt::bignum_tomont_p256_alt"
+file = "x86/proofs/bignum_tomont_p256_alt.ml"
+theorem = "BIGNUM_TOMONT_P256_ALT_SUBROUTINE_CORRECT"
+core = "BIGNUM_TOMONT_P256_ALT_CORRECT"
+
+[[axiom]]
+name = "bignum_demont_p256_spec_generated"
+wrapper = "rind::low::x86_64::bignum_demont_p256::bignum_demont_p256"
+file = "x86/proofs/bignum_demont_p256.ml"
+theorem = "BIGNUM_DEMONT_P256_SUBROUTINE_CORRECT"
+core = "BIGNUM_DEMONT_P256_CORRECT"
+
+[[axiom]]
+name = "bignum_demont_p256_alt_spec_generated"
+wrapper = "rind::low::x86_64::bignum_demont_p256_alt::bignum_demont_p256_alt"
+file = "x86/proofs/bignum_demont_p256_alt.ml"
+theorem = "BIGNUM_DEMONT_P256_ALT_SUBROUTINE_CORRECT"
+core = "BIGNUM_DEMONT_P256_ALT_CORRECT"
+
+[[axiom]]
+name = "bignum_add_p256_spec_generated"
+wrapper = "rind::low::x86_64::bignum_add_p256::bignum_add_p256"
+file = "x86/proofs/bignum_add_p256.ml"
+theorem = "BIGNUM_ADD_P256_SUBROUTINE_CORRECT"
+core = "BIGNUM_ADD_P256_CORRECT"
+
+[[axiom]]
+name = "bignum_montmul_p256_alt_spec_generated"
+wrapper = "rind::low::x86_64::bignum_montmul_p256_alt::bignum_montmul_p256_alt"
+file = "x86/proofs/bignum_montmul_p256_alt.ml"
+theorem = "BIGNUM_MONTMUL_P256_ALT_SUBROUTINE_CORRECT"
+core = "BIGNUM_MONTMUL_P256_ALT_CORRECT"
+
+[[axiom]]
+name = "bignum_montsqr_p256_spec_generated"
+wrapper = "rind::low::x86_64::bignum_montsqr_p256::bignum_montsqr_p256"
+file = "x86/proofs/bignum_montsqr_p256.ml"
+theorem = "BIGNUM_MONTSQR_P256_SUBROUTINE_CORRECT"
+core = "BIGNUM_MONTSQR_P256_CORRECT"
+
+[[axiom]]
+name = "bignum_montsqr_p256_alt_spec_generated"
+wrapper = "rind::low::x86_64::bignum_montsqr_p256_alt::bignum_montsqr_p256_alt"
+file = "x86/proofs/bignum_montsqr_p256_alt.ml"
+theorem = "BIGNUM_MONTSQR_P256_ALT_SUBROUTINE_CORRECT"
+core = "BIGNUM_MONTSQR_P256_ALT_CORRECT"
+
+[[axiom]]
+name = "p256_scalarmul_spec_generated"
+wrapper = "rind::low::x86_64::p256_scalarmul::p256_scalarmul"
+file = "x86/proofs/p256_scalarmul.ml"
+theorem = "P256_SCALARMUL_SUBROUTINE_CORRECT"
+core = "P256_SCALARMUL_CORRECT"
+
+[[axiom]]
+name = "p256_scalarmul_alt_spec_generated"
+wrapper = "rind::low::x86_64::p256_scalarmul_alt::p256_scalarmul_alt"
+file = "x86/proofs/p256_scalarmul_alt.ml"
+theorem = "P256_SCALARMUL_ALT_SUBROUTINE_CORRECT"
+core = "P256_SCALARMUL_ALT_CORRECT"
+
+[[axiom]]
+name = "bignum_mod_n256_spec_generated"
+wrapper = "rind::low::x86_64::bignum_mod_n256::bignum_mod_n256"
+file = "x86/proofs/bignum_mod_n256_4.ml"
+theorem = "BIGNUM_MOD_N256_4_SUBROUTINE_CORRECT"
+core = "BIGNUM_MOD_N256_4_CORRECT"
+
+[[axiom]]
+name = "bignum_inv_p256_spec_generated"
+wrapper = "rind::low::x86_64::bignum_inv_p256::bignum_inv_p256"
+file = "x86/proofs/bignum_inv_p256.ml"
+theorem = "BIGNUM_INV_P256_SUBROUTINE_CORRECT"
+core = "BIGNUM_INV_P256_CORRECT"
+
+[[axiom]]
+name = "bignum_neg_p256_spec_generated"
+wrapper = "rind::low::x86_64::bignum_neg_p256::bignum_neg_p256"
+file = "x86/proofs/bignum_neg_p256.ml"
+theorem = "BIGNUM_NEG_P256_SUBROUTINE_CORRECT"
+core = "BIGNUM_NEG_P256_CORRECT"
+
+[[axiom]]
+name = "p256_montjadd_spec_generated"
+wrapper = "rind::low::x86_64::p256_montjadd::p256_montjadd"
+file = "x86/proofs/p256_montjadd.ml"
+theorem = "P256_MONTJADD_SUBROUTINE_CORRECT"
+core = "P256_MONTJADD_CORRECT"
+
+[[axiom]]
+name = "p256_montjadd_alt_spec_generated"
+wrapper = "rind::low::x86_64::p256_montjadd_alt::p256_montjadd_alt"
+file = "x86/proofs/p256_montjadd_alt.ml"
+theorem = "P256_MONTJADD_ALT_SUBROUTINE_CORRECT"
+core = "P256_MONTJADD_ALT_CORRECT"
+
+[[axiom]]
+name = "p256_montjdouble_spec_generated"
+wrapper = "rind::low::x86_64::p256_montjdouble::p256_montjdouble"
+file = "x86/proofs/p256_montjdouble.ml"
+theorem = "P256_MONTJDOUBLE_SUBROUTINE_CORRECT"
+core = "P256_MONTJDOUBLE_CORRECT"
+
+[[axiom]]
+name = "p256_montjdouble_alt_spec_generated"
+wrapper = "rind::low::x86_64::p256_montjdouble_alt::p256_montjdouble_alt"
+file = "x86/proofs/p256_montjdouble_alt.ml"
+theorem = "P256_MONTJDOUBLE_ALT_SUBROUTINE_CORRECT"
+core = "P256_MONTJDOUBLE_ALT_CORRECT"
+
+[[axiom]]
+name = "p256_montjmixadd_spec_generated"
+wrapper = "rind::low::x86_64::p256_montjmixadd::p256_montjmixadd"
+file = "x86/proofs/p256_montjmixadd.ml"
+theorem = "P256_MONTJMIXADD_SUBROUTINE_CORRECT"
+core = "P256_MONTJMIXADD_CORRECT"
+
+[[axiom]]
+name = "p256_montjmixadd_alt_spec_generated"
+wrapper = "rind::low::x86_64::p256_montjmixadd_alt::p256_montjmixadd_alt"
+file = "x86/proofs/p256_montjmixadd_alt.ml"
+theorem = "P256_MONTJMIXADD_ALT_SUBROUTINE_CORRECT"
+core = "P256_MONTJMIXADD_ALT_CORRECT"
+
+[[axiom]]
+name = "bignum_tomont_p384_spec_generated"
+wrapper = "rind::low::x86_64::bignum_tomont_p384::bignum_tomont_p384"
+file = "x86/proofs/bignum_tomont_p384.ml"
+theorem = "BIGNUM_TOMONT_P384_SUBROUTINE_CORRECT"
+core = "BIGNUM_TOMONT_P384_CORRECT"
+
+[[axiom]]
+name = "bignum_tomont_p384_alt_spec_generated"
+wrapper = "rind::low::x86_64::bignum_tomont_p384_alt::bignum_tomont_p384_alt"
+file = "x86/proofs/bignum_tomont_p384_alt.ml"
+theorem = "BIGNUM_TOMONT_P384_ALT_SUBROUTINE_CORRECT"
+core = "BIGNUM_TOMONT_P384_ALT_CORRECT"
+
+[[axiom]]
+name = "bignum_demont_p384_spec_generated"
+wrapper = "rind::low::x86_64::bignum_demont_p384::bignum_demont_p384"
+file = "x86/proofs/bignum_demont_p384.ml"
+theorem = "BIGNUM_DEMONT_P384_SUBROUTINE_CORRECT"
+core = "BIGNUM_DEMONT_P384_CORRECT"
+
+[[axiom]]
+name = "bignum_demont_p384_alt_spec_generated"
+wrapper = "rind::low::x86_64::bignum_demont_p384_alt::bignum_demont_p384_alt"
+file = "x86/proofs/bignum_demont_p384_alt.ml"
+theorem = "BIGNUM_DEMONT_P384_ALT_SUBROUTINE_CORRECT"
+core = "BIGNUM_DEMONT_P384_ALT_CORRECT"
+
+[[axiom]]
+name = "bignum_add_p384_spec_generated"
+wrapper = "rind::low::x86_64::bignum_add_p384::bignum_add_p384"
+file = "x86/proofs/bignum_add_p384.ml"
+theorem = "BIGNUM_ADD_P384_SUBROUTINE_CORRECT"
+core = "BIGNUM_ADD_P384_CORRECT"
+
+[[axiom]]
+name = "bignum_montmul_p384_spec_generated"
+wrapper = "rind::low::x86_64::bignum_montmul_p384::bignum_montmul_p384"
+file = "x86/proofs/bignum_montmul_p384.ml"
+theorem = "BIGNUM_MONTMUL_P384_SUBROUTINE_CORRECT"
+core = "BIGNUM_MONTMUL_P384_CORRECT"
+
+[[axiom]]
+name = "bignum_montmul_p384_alt_spec_generated"
+wrapper = "rind::low::x86_64::bignum_montmul_p384_alt::bignum_montmul_p384_alt"
+file = "x86/proofs/bignum_montmul_p384_alt.ml"
+theorem = "BIGNUM_MONTMUL_P384_ALT_SUBROUTINE_CORRECT"
+core = "BIGNUM_MONTMUL_P384_ALT_CORRECT"
+
+[[axiom]]
+name = "bignum_montsqr_p384_spec_generated"
+wrapper = "rind::low::x86_64::bignum_montsqr_p384::bignum_montsqr_p384"
+file = "x86/proofs/bignum_montsqr_p384.ml"
+theorem = "BIGNUM_MONTSQR_P384_SUBROUTINE_CORRECT"
+core = "BIGNUM_MONTSQR_P384_CORRECT"
+
+[[axiom]]
+name = "bignum_montsqr_p384_alt_spec_generated"
+wrapper = "rind::low::x86_64::bignum_montsqr_p384_alt::bignum_montsqr_p384_alt"
+file = "x86/proofs/bignum_montsqr_p384_alt.ml"
+theorem = "BIGNUM_MONTSQR_P384_ALT_SUBROUTINE_CORRECT"
+core = "BIGNUM_MONTSQR_P384_ALT_CORRECT"
+
+[[axiom]]
+name = "bignum_inv_p384_spec_generated"
+wrapper = "rind::low::x86_64::bignum_inv_p384::bignum_inv_p384"
+file = "x86/proofs/bignum_inv_p384.ml"
+theorem = "BIGNUM_INV_P384_SUBROUTINE_CORRECT"
+core = "BIGNUM_INV_P384_CORRECT"
+
+[[axiom]]
+name = "p384_montjscalarmul_spec_generated"
+wrapper = "rind::low::x86_64::p384_montjscalarmul::p384_montjscalarmul"
+file = "x86/proofs/p384_montjscalarmul.ml"
+theorem = "P384_MONTJSCALARMUL_SUBROUTINE_CORRECT"
+core = "P384_MONTJSCALARMUL_CORRECT"
+
+[[axiom]]
+name = "p384_montjscalarmul_alt_spec_generated"
+wrapper = "rind::low::x86_64::p384_montjscalarmul_alt::p384_montjscalarmul_alt"
+file = "x86/proofs/p384_montjscalarmul_alt.ml"
+theorem = "P384_MONTJSCALARMUL_ALT_SUBROUTINE_CORRECT"
+core = "P384_MONTJSCALARMUL_ALT_CORRECT"
+
+[[axiom]]
+name = "p384_montjadd_spec_generated"
+wrapper = "rind::low::x86_64::p384_montjadd::p384_montjadd"
+file = "x86/proofs/p384_montjadd.ml"
+theorem = "P384_MONTJADD_SUBROUTINE_CORRECT"
+core = "P384_MONTJADD_CORRECT"
+
+[[axiom]]
+name = "p384_montjadd_alt_spec_generated"
+wrapper = "rind::low::x86_64::p384_montjadd_alt::p384_montjadd_alt"
+file = "x86/proofs/p384_montjadd_alt.ml"
+theorem = "P384_MONTJADD_ALT_SUBROUTINE_CORRECT"
+core = "P384_MONTJADD_ALT_CORRECT"
+
+[[axiom]]
+name = "p384_montjdouble_spec_generated"
+wrapper = "rind::low::x86_64::p384_montjdouble::p384_montjdouble"
+file = "x86/proofs/p384_montjdouble.ml"
+theorem = "P384_MONTJDOUBLE_SUBROUTINE_CORRECT"
+core = "P384_MONTJDOUBLE_CORRECT"
+
+[[axiom]]
+name = "p384_montjdouble_alt_spec_generated"
+wrapper = "rind::low::x86_64::p384_montjdouble_alt::p384_montjdouble_alt"
+file = "x86/proofs/p384_montjdouble_alt.ml"
+theorem = "P384_MONTJDOUBLE_ALT_SUBROUTINE_CORRECT"
+core = "P384_MONTJDOUBLE_ALT_CORRECT"
+
+[[axiom]]
+name = "p384_montjmixadd_spec_generated"
+wrapper = "rind::low::x86_64::p384_montjmixadd::p384_montjmixadd"
+file = "x86/proofs/p384_montjmixadd.ml"
+theorem = "P384_MONTJMIXADD_SUBROUTINE_CORRECT"
+core = "P384_MONTJMIXADD_CORRECT"
+
+[[axiom]]
+name = "p384_montjmixadd_alt_spec_generated"
+wrapper = "rind::low::x86_64::p384_montjmixadd_alt::p384_montjmixadd_alt"
+file = "x86/proofs/p384_montjmixadd_alt.ml"
+theorem = "P384_MONTJMIXADD_ALT_SUBROUTINE_CORRECT"
+core = "P384_MONTJMIXADD_ALT_CORRECT"
+
+[[axiom]]
+name = "bignum_neg_p384_spec_generated"
+wrapper = "rind::low::x86_64::bignum_neg_p384::bignum_neg_p384"
+file = "x86/proofs/bignum_neg_p384.ml"
+theorem = "BIGNUM_NEG_P384_SUBROUTINE_CORRECT"
+core = "BIGNUM_NEG_P384_CORRECT"
+
+[[axiom]]
+name = "bignum_mod_n384_spec_generated"
+wrapper = "rind::low::x86_64::bignum_mod_n384::bignum_mod_n384"
+file = "x86/proofs/bignum_mod_n384_6.ml"
+theorem = "BIGNUM_MOD_N384_6_SUBROUTINE_CORRECT"
+core = "BIGNUM_MOD_N384_6_CORRECT"
+
+[[axiom]]
+name = "bignum_bitsize_spec_generated"
+wrapper = "rind::low::x86_64::bignum_bitsize::bignum_bitsize"
+file = "x86/proofs/bignum_bitsize.ml"
+theorem = "BIGNUM_BITSIZE_SUBROUTINE_CORRECT"
+core = "BIGNUM_BITSIZE_CORRECT"
+
+[[axiom]]
+name = "bignum_digitsize_spec_generated"
+wrapper = "rind::low::x86_64::bignum_digitsize::bignum_digitsize"
+file = "x86/proofs/bignum_digitsize.ml"
+theorem = "BIGNUM_DIGITSIZE_SUBROUTINE_CORRECT"
+core = "BIGNUM_DIGITSIZE_CORRECT"
+
+[[axiom]]
+name = "p521_jmixadd_spec_generated"
+wrapper = "rind::low::x86_64::p521_jmixadd::p521_jmixadd"
+file = "x86/proofs/p521_jmixadd.ml"
+theorem = "P521_JMIXADD_SUBROUTINE_CORRECT"
+core = "P521_JMIXADD_CORRECT"
+
+[[axiom]]
+name = "p521_jmixadd_alt_spec_generated"
+wrapper = "rind::low::x86_64::p521_jmixadd_alt::p521_jmixadd_alt"
+file = "x86/proofs/p521_jmixadd_alt.ml"
+theorem = "P521_JMIXADD_ALT_SUBROUTINE_CORRECT"
+core = "P521_JMIXADD_ALT_CORRECT"
+
+[[axiom]]
+name = "mlkem_reduce_generated"
+wrapper = "rind::low::x86_64::mlkem_reduce::mlkem_reduce"
+file = "x86/proofs/mlkem_reduce.ml"
+theorem = "MLKEM_REDUCE_SUBROUTINE_CORRECT"
+core = "MLKEM_REDUCE_CORRECT"
+
+# Logic.
+
+[[axiom]]
+name = "bignum_cmp_lt_spec_generated"
+wrapper = "rind::low::x86_64::bignum_cmp_lt::bignum_cmp_lt"
+file = "x86/proofs/bignum_lt.ml"
+theorem = "BIGNUM_LT_SUBROUTINE_CORRECT"
+core = "BIGNUM_LT_CORRECT"
+
+[[axiom]]
+name = "bignum_add_spec_generated"
+wrapper = "rind::low::x86_64::bignum_add::bignum_add"
+file = "x86/proofs/bignum_add.ml"
+theorem = "BIGNUM_ADD_SUBROUTINE_CORRECT"
+core = "BIGNUM_ADD_CORRECT"
+
+[[axiom]]
+name = "mlkem_tomont_generated"
+wrapper = "rind::low::x86_64::mlkem_tomont::mlkem_tomont"
+file = "x86/proofs/mlkem_tomont.ml"
+theorem = "MLKEM_TOMONT_SUBROUTINE_CORRECT"
+core = "MLKEM_TOMONT_CORRECT"
+
+[[axiom]]
+name = "mlkem_basemul_k2_generated"
+wrapper = "rind::low::x86_64::mlkem_basemul_k2::mlkem_basemul_k2"
+file = "x86/proofs/mlkem_basemul_k2.ml"
+theorem = "MLKEM_BASEMUL_K2_SUBROUTINE_CORRECT"
+core = "MLKEM_BASEMUL_K2_CORRECT"
+
+[[axiom]]
+name = "mlkem_basemul_k3_generated"
+wrapper = "rind::low::x86_64::mlkem_basemul_k3::mlkem_basemul_k3"
+file = "x86/proofs/mlkem_basemul_k3.ml"
+theorem = "MLKEM_BASEMUL_K3_SUBROUTINE_CORRECT"
+core = "MLKEM_BASEMUL_K3_CORRECT"
+
+[[axiom]]
+name = "mlkem_basemul_k4_generated"
+wrapper = "rind::low::x86_64::mlkem_basemul_k4::mlkem_basemul_k4"
+file = "x86/proofs/mlkem_basemul_k4.ml"
+theorem = "MLKEM_BASEMUL_K4_SUBROUTINE_CORRECT"
+core = "MLKEM_BASEMUL_K4_CORRECT"
+
+[[axiom]]
+name = "mlkem_frombytes_generated"
+wrapper = "rind::low::x86_64::mlkem_frombytes::mlkem_frombytes"
+file = "x86/proofs/mlkem_frombytes.ml"
+theorem = "MLKEM_FROMBYTES_SUBROUTINE_CORRECT"
+core = "MLKEM_FROMBYTES_CORRECT"
+
+[[axiom]]
+name = "mlkem_unpack_generated"
+wrapper = "rind::low::x86_64::mlkem_unpack::mlkem_unpack"
+file = "x86/proofs/mlkem_unpack.ml"
+theorem = "MLKEM_UNPACK_SUBROUTINE_CORRECT"
+core = "MLKEM_UNPACK_CORRECT"
+
+[[axiom]]
+name = "mldsa_nttunpack_generated"
+wrapper = "rind::low::x86_64::mldsa_nttunpack::mldsa_nttunpack"
+file = "x86/proofs/mldsa_nttunpack.ml"
+theorem = "MLDSA_NTTUNPACK_SUBROUTINE_CORRECT"
+core = "MLDSA_NTTUNPACK_CORRECT"
+
+[[axiom]]
+name = "mldsa_polyz_unpack_17_generated"
+wrapper = "rind::low::x86_64::mldsa_polyz_unpack_17::mldsa_polyz_unpack_17"
+file = "x86/proofs/mldsa_polyz_unpack_17.ml"
+theorem = "MLDSA_POLYZ_UNPACK_17_SUBROUTINE_CORRECT"
+core = "MLDSA_POLYZ_UNPACK_17_CORRECT"
+
+[[axiom]]
+name = "mldsa_polyz_unpack_19_generated"
+wrapper = "rind::low::x86_64::mldsa_polyz_unpack_19::mldsa_polyz_unpack_19"
+file = "x86/proofs/mldsa_polyz_unpack_19.ml"
+theorem = "MLDSA_POLYZ_UNPACK_19_SUBROUTINE_CORRECT"
+core = "MLDSA_POLYZ_UNPACK_19_CORRECT"
+
+[[axiom]]
+name = "word_recip_spec_generated"
+wrapper = "rind::low::x86_64::word_recip::word_recip"
+file = "x86/proofs/word_recip.ml"
+theorem = "WORD_RECIP_SUBROUTINE_CORRECT"
+core = "WORD_RECIP_CORRECT"
+
+[[axiom]]
+name = "bignum_mux_unchecked_spec_generated"
+wrapper = "rind::low::x86_64::bignum_mux::bignum_mux_unchecked"
+file = "x86/proofs/bignum_mux.ml"
+theorem = "BIGNUM_MUX_SUBROUTINE_CORRECT"
+core = "BIGNUM_MUX_CORRECT"
+
+[[vocab]]
+hol = "/\\"
+type = "bool->bool->bool"
+lean = "({0} ∧ {1})"
+why = "conjunction"
+
+[[vocab]]
+hol = "\\/"
+type = "bool->bool->bool"
+lean = "({0} ∨ {1})"
+why = "disjunction"
+
+[[vocab]]
+hol = "==>"
+type = "bool->bool->bool"
+lean = "({0} → {1})"
+why = "implication"
+
+[[vocab]]
+hol = "~"
+type = "bool->bool"
+lean = "(¬{0})"
+why = "negation"
+
+[[vocab]]
+hol = "T"
+type = "bool"
+lean = "True"
+why = "truth"
+
+[[vocab]]
+hol = "F"
+type = "bool"
+lean = "False"
+why = "falsity"
+
+[[vocab]]
+hol = "="
+type = "num->num->bool"
+lean = "({0} = {1})"
+why = "equality of numbers"
+
+# Natural-number arithmetic. HOL Light's `num` is Lean's `Nat`, and both
+# truncate subtraction at zero and take `m DIV 0 = 0` and `m MOD 0 = m`
+# (HOL Light's `DIVISION_0`).
+
+[[vocab]]
+hol = "+"
+type = "num->num->num"
+lean = "({0} + {1})"
+why = "addition"
+
+[[vocab]]
+hol = "-"
+type = "num->num->num"
+lean = "({0} - {1})"
+why = "truncated subtraction"
+
+[[vocab]]
+hol = "*"
+type = "num->num->num"
+lean = "({0} * {1})"
+why = "multiplication"
+
+[[vocab]]
+hol = "DIV"
+type = "num->num->num"
+lean = "({0} / {1})"
+why = "floor division, 0 when dividing by 0"
+
+[[vocab]]
+hol = "MOD"
+type = "num->num->num"
+lean = "({0} % {1})"
+why = "remainder, the dividend when dividing by 0"
+
+[[vocab]]
+hol = "EXP"
+type = "num->num->num"
+lean = "({0} ^ {1})"
+why = "power"
+
+[[vocab]]
+hol = "<"
+type = "num->num->bool"
+lean = "({0} < {1})"
+why = "order"
+
+[[vocab]]
+hol = "<="
+type = "num->num->bool"
+lean = "({0} ≤ {1})"
+why = "order"
+
+[[vocab]]
+hol = ">"
+type = "num->num->bool"
+lean = "({0} > {1})"
+why = "order"
+
+[[vocab]]
+hol = ">="
+type = "num->num->bool"
+lean = "({0} ≥ {1})"
+why = "order"
+
+[[vocab]]
+hol = "COND"
+type = "bool->num->num->num"
+lean = "(if {0} then {1} else {2})"
+why = "`if b then x else y`, whose condition Lean must decide, or the axiom does not elaborate"
+
+# Integers. HOL Light's `int` is Lean's `Int`.
+
+[[vocab]]
+hol = "="
+type = "int->int->bool"
+lean = "({0} = {1})"
+why = "equality of integers"
+
+[[vocab]]
+hol = "int_of_num"
+type = "num->int"
+lean = "(({0} : Nat) : Int)"
+why = "`&`, the integer a number is"
+
+[[vocab]]
+hol = "int_sub"
+type = "int->int->int"
+lean = "({0} - {1})"
+why = "subtraction"
+
+[[vocab]]
+hol = "rem"
+type = "int->int->int"
+lean = "({0} % {1})"
+why = "HOL Light's `rem` is the remainder in [0, |n|) for nonzero n, and m itself for n = 0 (`INT_DIVISION_0`), as Lean's `Int.emod`, which `%` on `Int` is"
+
+# Curves and fields.
+
+[[vocab]]
+hol = "rfcx25519"
+type = "num#num->num"
+lean = "(rind.spec.rfcx25519 {0} {1})"
+curry = true
+why = "`rind.spec.rfcx25519` is the executable RFC 7748 ladder; its equivalence with HOL Light's `rfcx25519` (EC/x25519.ml), curried, is a trust-base row in `proofs/README.md`"
+
+[[vocab]]
+hol = "p_256"
+type = "num"
+lean = "rind.spec.p256"
+numeral = true
+why = "P-256's field prime, checked equal to HOL Light's definition"
+
+# Points. HOL Light's `(int#int)option` is `rind.spec.nist.Point`, `NONE` the
+# point at infinity. Its coordinates are `Nat`s: each `represents` bounds a
+# point's to `[0, p)`, so a statement over every HOL Light point holds of the
+# points it reaches, and quantifies over no others.
+
+[[vocab]]
+hol = "="
+type = "(int#int)option->(int#int)option->bool"
+lean = "({0} = {1})"
+why = "equality of points"
+
+[[vocab]]
+hol = "NONE"
+type = "(int#int)option"
+lean = "(none : rind.spec.nist.Point)"
+why = "the point at infinity"
+
+[[vocab]]
+hol = "represents_p256"
+type = "(int#int)option->num#num#num->bool"
+lean = "(rind.spec.p256Represents {0} {1})"
+why = "`p256Represents` in `Rind/Spec.lean` transliterates s2n-bignum's definition, which it cites"
+
+[[vocab]]
+hol = "represents2_p256"
+type = "(int#int)option->num#num->bool"
+lean = "(rind.spec.p256Represents2 {0} {1})"
+why = "`p256Represents2` in `Rind/Spec.lean` transliterates s2n-bignum's definition, which it cites"
+
+[[vocab]]
+shape = "(group_mul p256_group ?0 ?1)"
+type = "(int#int)option"
+lean = "(rind.spec.p256Add {0} {1})"
+why = "HOL Light's `P256_GROUP` proves `group_mul p256_group` is `weierstrass_add` over the integers mod the curve's prime with its `a`, which `nist.add` in `Rind/Spec.lean` transliterates, reading `a` as `p - 3` and never reading `b`"
+
+[[vocab]]
+hol = "represents_p384"
+type = "(int#int)option->num#num#num->bool"
+lean = "(rind.spec.p384Represents {0} {1})"
+import = "Rind.Nist"
+why = "`p384Represents` in `Rind/Nist.lean` transliterates s2n-bignum's definition, which it cites"
+
+[[vocab]]
+hol = "represents2_p384"
+type = "(int#int)option->num#num->bool"
+lean = "(rind.spec.p384Represents2 {0} {1})"
+import = "Rind.Nist"
+why = "`p384Represents2` in `Rind/Nist.lean` transliterates s2n-bignum's definition, which it cites"
+
+[[vocab]]
+shape = "(group_mul p384_group ?0 ?1)"
+type = "(int#int)option"
+lean = "(rind.spec.p384Add {0} {1})"
+import = "Rind.Nist"
+why = "HOL Light's `P384_GROUP` proves `group_mul p384_group` is `weierstrass_add` over the integers mod the curve's prime with its `a`, which `nist.add` in `Rind/Spec.lean` transliterates, reading `a` as `p - 3` and never reading `b`"
+
+[[vocab]]
+hol = "represents_p521"
+type = "(int#int)option->num#num#num->bool"
+lean = "(rind.spec.p521RepresentsXyz {0} {1})"
+import = "Rind.Nist"
+why = "`p521RepresentsXyz` in `Rind/Nist.lean` transliterates s2n-bignum's definition, which it cites"
+
+[[vocab]]
+hol = "represents2_p521"
+type = "(int#int)option->num#num->bool"
+lean = "(rind.spec.p521Represents2Xy {0} {1})"
+import = "Rind.Nist"
+why = "`p521Represents2Xy` in `Rind/Nist.lean` transliterates s2n-bignum's definition, which it cites"
+
+[[vocab]]
+shape = "(group_mul p521_group ?0 ?1)"
+type = "(int#int)option"
+lean = "(rind.spec.p521Add {0} {1})"
+import = "Rind.Nist"
+why = "HOL Light's `P521_GROUP` proves `group_mul p521_group` is `weierstrass_add` over the integers mod the curve's prime with its `a`, which `nist.add` in `Rind/Spec.lean` transliterates, reading `a` as `p - 3` and never reading `b`"
+
+
+[[vocab]]
+shape = "(IN ?0 (group_carrier p256_group))"
+type = "bool"
+lean = "(rind.spec.p256OnCurve {0})"
+why = "HOL Light's `P256_GROUP` proves `group_carrier p256_group` is `weierstrass_curve` over the integers mod the curve's prime with its `a` and `b`, which `nist.OnCurve` in `Rind/Spec.lean` transliterates"
+
+[[vocab]]
+shape = "(IN ?0 (group_carrier p384_group))"
+type = "bool"
+lean = "(rind.spec.p384OnCurve {0})"
+import = "Rind.Nist"
+why = "HOL Light's `P384_GROUP` proves `group_carrier p384_group` is `weierstrass_curve` over the integers mod the curve's prime with its `a` and `b`, which `nist.OnCurve` in `Rind/Spec.lean` transliterates"
+
+[[vocab]]
+shape = "(group_pow p256_group ?0 ?1)"
+type = "(int#int)option"
+lean = "(rind.spec.p256Pow {0} {1})"
+why = "`group_pow` multiplies `group_id` by the point n times (`group_pow G x 0 = group_id G`, `group_pow G x (SUC n) = group_mul G x (group_pow G x n)`), as `nist.pow` does with `nist.add`, the group law `P256_GROUP` gives, from `none`, which `P256_GROUP` shows is `group_id p256_group`"
+
+[[vocab]]
+shape = "(group_pow p384_group ?0 ?1)"
+type = "(int#int)option"
+lean = "(rind.spec.p384Pow {0} {1})"
+import = "Rind.Nist"
+why = "`group_pow` multiplies `group_id` by the point n times, as `nist.pow` does with `nist.add`, the group law `P384_GROUP` gives, from `none`, which `P384_GROUP` shows is `group_id p384_group`"
+
+[[vocab]]
+hol = "affinepoint_p256"
+type = "num#num->(int#int)option->bool"
+lean = "(rind.spec.p256Affine {0} {1})"
+why = "`p256Affine` in `Rind/Spec.lean` transliterates s2n-bignum's definition, which it cites"
+
+[[vocab]]
+hol = "affinepointz_p256"
+type = "num#num->(int#int)option->bool"
+lean = "(rind.spec.p256AffineZ {0} {1})"
+why = "`p256AffineZ` in `Rind/Spec.lean` transliterates s2n-bignum's definition, which it cites"
+
+[[vocab]]
+hol = "lowdigits"
+type = "num->num->num"
+lean = "({0} % 2 ^ (64 * {1}))"
+why = "`lowdigits n i` is `n MOD 2 EXP (64 * i)` by its definition in s2n-bignum's `common/bignum.ml`"
+
+[[vocab]]
+hol = "bitsize"
+type = "num->num"
+lean = "(Nat.size {0})"
+import = "Mathlib.Data.Nat.Size"
+why = "`bitsize n` is the least `i` with `n < 2 EXP i` (s2n-bignum's `common/bignum.ml`), which Mathlib's `Nat.size_le` (`n.size ≤ i ↔ n < 2 ^ i`) shows `Nat.size n` is"
+
+[[vocab]]
+hol = "digitsize"
+type = "num->num"
+lean = "((Nat.size {0} + 63) / 64)"
+import = "Mathlib.Data.Nat.Size"
+why = "`digitsize n` is the least `i` with `n < 2 EXP (64 * i)` (s2n-bignum's `common/bignum.ml`): by `Nat.size_le`, the least `i` with `Nat.size n ≤ 64 * i`, which is `Nat.size n` divided by 64 and rounded up"
+
+# edwards25519. HOL Light's `int#int` points are `rind.spec.EdPoint`.
+
+[[vocab]]
+shape = "(IN ?0 (group_carrier edwards25519_group))"
+type = "bool"
+lean = "(rind.spec.edOnCurve {0})"
+import = "Rind.Ed25519"
+why = "HOL Light's `EDWARDS25519_GROUP` proves the group's carrier is `edwards_curve (integer_mod_ring p_25519, &e_25519, &d_25519)`, which `edOnCurve` in `Rind/Ed25519.lean` transliterates"
+
+[[vocab]]
+shape = "(edwards_add edwards25519 ?0 ?1)"
+type = "int#int"
+lean = "(rind.spec.edMul {0} {1})"
+import = "Rind.Ed25519"
+why = "`edwards25519` is `(integer_mod_ring p_25519, &e_25519, &d_25519)`, and `edMul` in `Rind/Ed25519.lean` transliterates `edwards_add` of it"
+
+[[vocab]]
+hol = "edwards25519_projective"
+type = "int#int->num#num#num->bool"
+lean = "(rind.spec.edProjectiveXyz {0} {1})"
+import = "Rind.Ed25519"
+why = "`edProjectiveXyz` in `Rind/Ed25519.lean` transliterates s2n-bignum's definition, `projective (integer_mod_ring p_25519) P (&X,&Y,&Z)`, which it cites"
+
+[[vocab]]
+hol = "edwards25519_exprojective"
+type = "int#int->num#num#num#num->bool"
+lean = "(rind.spec.edExprojectiveXyzw {0} {1})"
+import = "Rind.Ed25519"
+why = "`edExprojectiveXyzw` in `Rind/Ed25519.lean` transliterates s2n-bignum's definition, `exprojective (integer_mod_ring p_25519) P (&X,&Y,&Z,&W)`, which it cites"
+
+[[vocab]]
+hol = "p_25519"
+type = "num"
+lean = "rind.spec.p25519"
+numeral = true
+import = "Rind.Ed25519"
+why = "the field prime of curve25519 and edwards25519, checked equal to HOL Light's definition"
+
+[[vocab]]
+hol = "n_25519"
+type = "num"
+lean = "rind.spec.n25519"
+numeral = true
+import = "Rind.Ed25519"
+why = "the order of edwards25519's base point, checked equal to HOL Light's definition"
+
+[[vocab]]
+hol = "n_256"
+type = "num"
+lean = "rind.spec.n256"
+numeral = true
+why = "P-256's group order, checked equal to HOL Light's definition"
+
+[[vocab]]
+hol = "p_384"
+type = "num"
+lean = "rind.spec.p384"
+numeral = true
+import = "Rind.Nist"
+why = "P-384's field prime, checked equal to HOL Light's definition"
+
+[[vocab]]
+hol = "n_384"
+type = "num"
+lean = "rind.spec.n384"
+numeral = true
+import = "Rind.Nist"
+why = "P-384's group order, checked equal to HOL Light's definition"
+
+[[vocab]]
+hol = "p_521"
+type = "num"
+lean = "rind.spec.p521"
+numeral = true
+import = "Rind.Nist"
+why = "P-521's field prime, checked equal to HOL Light's definition"
+
+[[vocab]]
+hol = "n_521"
+type = "num"
+lean = "rind.spec.n521"
+numeral = true
+import = "Rind.Nist"
+why = "P-521's group order, checked equal to HOL Light's definition"
+
+[[vocab]]
+shape = "(COND (num_divides p_256 ?0) 0 (inverse_mod p_256 ?0))"
+arch = "x86_64"
+type = "num"
+lean = "(if rind.spec.p256 ∣ {0} then 0 else rind.spec.nist.inv rind.spec.p256 ({0} % rind.spec.p256))"
+why = "`p_256` is prime, so for `n` it does not divide, `inverse_mod p_256 n` is the one number below it whose product with `n` is 1 mod it, as HOL Light's `INVERSE_MOD_UNIQUE` says, and `nist.inv` picks the one number below it whose product with `n % p_256` is 1 mod it"
+
+[[vocab]]
+shape = "(COND (num_divides p_384 ?0) 0 (inverse_mod p_384 ?0))"
+arch = "x86_64"
+type = "num"
+lean = "(if rind.spec.p384 ∣ {0} then 0 else rind.spec.nist.inv rind.spec.p384 ({0} % rind.spec.p384))"
+import = "Rind.Nist"
+why = "`p_384` is prime, so for `n` it does not divide, `inverse_mod p_384 n` is the one number below it whose product with `n` is 1 mod it, as HOL Light's `INVERSE_MOD_UNIQUE` says, and `nist.inv` picks the one number below it whose product with `n % p_384` is 1 mod it"
+
+[[vocab]]
+shape = "(COND (num_divides p_521 ?0) 0 (inverse_mod p_521 ?0))"
+arch = "x86_64"
+type = "num"
+lean = "(if rind.spec.p521 ∣ {0} then 0 else rind.spec.nist.inv rind.spec.p521 ({0} % rind.spec.p521))"
+import = "Rind.Nist"
+why = "`p_521` is prime, so for `n` it does not divide, `inverse_mod p_521 n` is the one number below it whose product with `n` is 1 mod it, as HOL Light's `INVERSE_MOD_UNIQUE` says, and `nist.inv` picks the one number below it whose product with `n % p_521` is 1 mod it"
+
+[[vocab]]
+shape = "(inverse_mod p_384 (EXP 2 384))"
+type = "num"
+lean = "rind.spec.p384RInv"
+checks = "rind.spec.p384RInv < rind.spec.p384 ∧ 2 ^ 384 * rind.spec.p384RInv % rind.spec.p384 = 1"
+check = "rind.spec.p384RInv_spec"
+import = "Rind.Nist"
+why = "HOL Light's `inverse_mod n a` is the number below `n` whose product with `a` is 1 mod `n` when they are coprime, and `p_384` is odd, so it is the one number this example describes"
+
+[[vocab]]
+shape = "(inverse_mod p_256 (EXP 2 256))"
+type = "num"
+lean = "rind.spec.p256RInv"
+checks = "rind.spec.p256RInv < rind.spec.p256 ∧ 2 ^ 256 * rind.spec.p256RInv % rind.spec.p256 = 1"
+check = "rind.spec.p256RInv_spec"
+why = "HOL Light's `inverse_mod n a` is the number below `n` whose product with `a` is 1 mod `n` when they are coprime, and `p_256` is odd, so it is the one number this example describes"
+
+[[vocab]]
+hol = "ed25519_validencode"
+type = "num->bool"
+lean = "(rind.spec.edValidEncode {0})"
+import = "Rind.Ed25519"
+why = "`edValidEncode` in `Rind/Ed25519.lean` transliterates s2n-bignum's definition, some point of `group_carrier edwards25519_group` (`edOnCurve`) whose `ed25519_encode` (`edEncode`) is the number, which it cites"
+
+[[vocab]]
+shape = "(==> (ed25519_validencode ?0) (= ?1 (paired (modular_encode (, 256 p_25519)) (ed25519_decode ?0))))"
+type = "bool"
+lean = "(rind.spec.edValidEncode {0} → {1} = rind.spec.edModEncodePair (rind.spec.edDecode {0}))"
+import = "Rind.Ed25519"
+why = "when `n` is a valid encoding, one point of the group encodes as it, since s2n-bignum's `ED25519_ENCODE_INJECTIVE` shows `ed25519_encode` is one-to-one on the group, so HOL Light's `@` in `ed25519_decode n` and Lean's `Classical.epsilon` in `edDecode n` pick that one point; `paired (modular_encode (256, p_25519))` maps each coordinate to `num_of_int (x rem &p_25519)`, as `edModEncodePair` does with Lean's nonnegative `%`"
+
+[[vocab]]
+hol = "ival"
+type = "(16)word->int"
+lean = "{0}.toInt"
+why = "`ival w` is the 16-bit word `w` read as two's complement, as `BitVec.toInt` reads its bits"
+
+[[vocab]]
+hol = "ival"
+type = "(32)word->int"
+lean = "{0}.toInt"
+why = "`ival w` is the 32-bit word `w` read as two's complement, as `BitVec.toInt` reads its bits"
+
+[[vocab]]
+hol = "int_lt"
+type = "int->int->bool"
+lean = "({0} < {1})"
+why = "`<` on integers"
+
+[[vocab]]
+hol = "int_le"
+type = "int->int->bool"
+lean = "({0} ≤ {1})"
+why = "`<=` on integers"
+
+[[vocab]]
+hol = "int_abs"
+type = "int->int"
+lean = "|{0}|"
+why = "`abs`, an integer's absolute value"
+
+[[vocab]]
+hol = "int_add"
+type = "int->int->int"
+lean = "({0} + {1})"
+why = "`+` on integers"
+
+[[vocab]]
+hol = "int_mul"
+type = "int->int->int"
+lean = "({0} * {1})"
+why = "`*` on integers"
+
+[[vocab]]
+hol = "int_neg"
+type = "int->int"
+lean = "(-{0})"
+why = "`--`, an integer's negation"
+
+# Words and lists of them. A HOL Light `(N)word` is Lean's `BitVec N`, which
+# an `N`-bit scalar's `.bv` is.
+
+[[vocab]]
+hol = "="
+type = "(16)word->(16)word->bool"
+lean = "({0} = {1})"
+why = "equality of 16-bit words"
+
+[[vocab]]
+hol = "="
+type = "((16)word)list->((16)word)list->bool"
+lean = "({0} = {1})"
+why = "equality of lists of 16-bit words"
+
+[[vocab]]
+hol = "="
+type = "(64)word->(64)word->bool"
+lean = "({0} = {1})"
+why = "equality of 64-bit words"
+
+[[vocab]]
+hol = "word"
+type = "num->(64)word"
+lean = "(BitVec.ofNat 64 {0})"
+why = "`word n` is `n` mod 2^64 as a 64-bit word, as `BitVec.ofNat` reads it"
+
+[[vocab]]
+hol = "int_pow"
+type = "int->num->int"
+lean = "({0} ^ {1})"
+why = "`pow`, an integer to a natural power"
+
+[[vocab]]
+shape = "(== ?0 ?1 (int_mod ?2))"
+type = "bool"
+lean = "({0} ≡ {1} [ZMOD {2}])"
+why = "`(x == y) (mod n)` is `int_mod n x y`, `n divides (x - y)`, which `Int.ModEq n x y` is equivalent to (`Int.modEq_iff_dvd`, with the difference negated)"
+
+[[vocab]]
+shape = "(o ival ?0)"
+type = "num->int"
+lean = "(fun k => ({0} k).toInt)"
+why = "`ival o x` reads each word `x` gives as two's complement, as `BitVec.toInt` reads its bits, at any width"
+
+# ML-KEM. s2n-bignum's ML-KEM specs, which `Rind/S2nMlKem.lean` transliterates
+# at the revision `thirdparty/s2n-bignum` pins, citing each.
+
+[[vocab]]
+shape = "(MAP iword ?0)"
+type = "((16)word)list"
+lean = "({0}.map (BitVec.ofInt 16))"
+why = "`iword x` is the 16-bit word `x` is congruent to modulo `2 ^ 16`, as `BitVec.ofInt 16 x` is"
+
+[[vocab]]
+hol = "qdata_full"
+type = "(int)list"
+lean = "rind.x86_64.MlKemTables.qdataFull"
+import = "Rind.X86_64.MlKemTables"
+why = "`admin/prove` writes `qdataFull` from `qdata_full`'s definition in `x86/proofs/mlkem_ntt.ml`"
+
+[[vocab]]
+hol = "avx2_forward_ntt"
+type = "(num->int)->num->int"
+lean = "(rind.spec.s2n.avx2ForwardNtt {0} {1})"
+import = "Rind.S2nMlKem"
+why = "`avx2ForwardNtt` in `Rind/S2nMlKem.lean` transliterates `avx2_forward_ntt`"
+
+[[vocab]]
+hol = "avx2_inverse_ntt"
+type = "(num->int)->num->int"
+lean = "(rind.spec.s2n.avx2InverseNtt {0} {1})"
+import = "Rind.S2nMlKem"
+why = "`avx2InverseNtt` in `Rind/S2nMlKem.lean` transliterates `avx2_inverse_ntt`"
+
+[[vocab]]
+hol = "avx2_mulcache"
+type = "(num->int)->num->int"
+lean = "(rind.spec.s2n.avx2Mulcache {0} {1})"
+import = "Rind.S2nMlKem"
+why = "`avx2Mulcache` in `Rind/S2nMlKem.lean` transliterates `avx2_mulcache`"
+
+[[vocab]]
+hol = "tomont_3329"
+type = "(num->int)->num->int"
+lean = "(rind.spec.s2n.tomont3329 {0} {1})"
+import = "Rind.S2nMlKem"
+why = "`tomont3329` in `Rind/S2nMlKem.lean` transliterates `tomont_3329`"
+
+[[vocab]]
+hol = "pmulaccred0"
+type = "int->int->int->int->int->int->int->int->int->int->int"
+lean = "(rind.spec.s2n.pmulaccred0K2 {0} {1} {2} {3} {4} {5} {6} {7} {8} {9})"
+import = "Rind.S2nMlKem"
+why = "`pmulaccred0K2` in `Rind/S2nMlKem.lean` transliterates `x86/proofs/mlkem_basemul_k2.ml`'s `pmulaccred0`"
+
+[[vocab]]
+hol = "pmulaccred0_odd"
+type = "int->int->int->int->int->int->int->int->int->int->int"
+lean = "(rind.spec.s2n.pmulaccred0OddK2 {0} {1} {2} {3} {4} {5} {6} {7} {8} {9})"
+import = "Rind.S2nMlKem"
+why = "`pmulaccred0OddK2` in `Rind/S2nMlKem.lean` transliterates `x86/proofs/mlkem_basemul_k2.ml`'s `pmulaccred0_odd`"
+
+[[vocab]]
+hol = "pmulaccred1"
+type = "int->int->int->int->int->int->int->int->int->int->int"
+lean = "(rind.spec.s2n.pmulaccred1K2 {0} {1} {2} {3} {4} {5} {6} {7} {8} {9})"
+import = "Rind.S2nMlKem"
+why = "`pmulaccred1K2` in `Rind/S2nMlKem.lean` transliterates `x86/proofs/mlkem_basemul_k2.ml`'s `pmulaccred1`"
+
+[[vocab]]
+hol = "pmulaccred0_k3"
+type = "int->int->int->int->int->int->int->int->int->int->int->int->int->int->int->int"
+lean = "(rind.spec.s2n.pmulaccred0K3 {0} {1} {2} {3} {4} {5} {6} {7} {8} {9} {10} {11} {12} {13} {14})"
+import = "Rind.S2nMlKem"
+why = "`pmulaccred0K3` in `Rind/S2nMlKem.lean` transliterates `x86/proofs/mlkem_basemul_k3.ml`'s `pmulaccred0_k3`"
+
+[[vocab]]
+hol = "pmulaccred0_odd_k3"
+type = "int->int->int->int->int->int->int->int->int->int->int->int->int->int->int->int"
+lean = "(rind.spec.s2n.pmulaccred0OddK3 {0} {1} {2} {3} {4} {5} {6} {7} {8} {9} {10} {11} {12} {13} {14})"
+import = "Rind.S2nMlKem"
+why = "`pmulaccred0OddK3` in `Rind/S2nMlKem.lean` transliterates `x86/proofs/mlkem_basemul_k3.ml`'s `pmulaccred0_odd_k3`"
+
+[[vocab]]
+hol = "pmulaccred1_k3"
+type = "int->int->int->int->int->int->int->int->int->int->int->int->int->int->int->int"
+lean = "(rind.spec.s2n.pmulaccred1K3 {0} {1} {2} {3} {4} {5} {6} {7} {8} {9} {10} {11} {12} {13} {14})"
+import = "Rind.S2nMlKem"
+why = "`pmulaccred1K3` in `Rind/S2nMlKem.lean` transliterates `x86/proofs/mlkem_basemul_k3.ml`'s `pmulaccred1_k3`"
+
+[[vocab]]
+hol = "pmulaccred0_k4"
+type = "int->int->int->int->int->int->int->int->int->int->int->int->int->int->int->int->int->int->int->int->int"
+lean = "(rind.spec.s2n.pmulaccred0K4 {0} {1} {2} {3} {4} {5} {6} {7} {8} {9} {10} {11} {12} {13} {14} {15} {16} {17} {18} {19})"
+import = "Rind.S2nMlKem"
+why = "`pmulaccred0K4` in `Rind/S2nMlKem.lean` transliterates `x86/proofs/mlkem_basemul_k4.ml`'s `pmulaccred0_k4`"
+
+[[vocab]]
+hol = "pmulaccred0_odd_k4"
+type = "int->int->int->int->int->int->int->int->int->int->int->int->int->int->int->int->int->int->int->int->int"
+lean = "(rind.spec.s2n.pmulaccred0OddK4 {0} {1} {2} {3} {4} {5} {6} {7} {8} {9} {10} {11} {12} {13} {14} {15} {16} {17} {18} {19})"
+import = "Rind.S2nMlKem"
+why = "`pmulaccred0OddK4` in `Rind/S2nMlKem.lean` transliterates `x86/proofs/mlkem_basemul_k4.ml`'s `pmulaccred0_odd_k4`"
+
+[[vocab]]
+hol = "pmulaccred1_k4"
+type = "int->int->int->int->int->int->int->int->int->int->int->int->int->int->int->int->int->int->int->int->int"
+lean = "(rind.spec.s2n.pmulaccred1K4 {0} {1} {2} {3} {4} {5} {6} {7} {8} {9} {10} {11} {12} {13} {14} {15} {16} {17} {18} {19})"
+import = "Rind.S2nMlKem"
+why = "`pmulaccred1K4` in `Rind/S2nMlKem.lean` transliterates `x86/proofs/mlkem_basemul_k4.ml`'s `pmulaccred1_k4`"
+
+[[vocab]]
+hol = "num_of_wordlist"
+type = "((12)word)list->num"
+lean = "(rind.spec.s2n.numOfWords 12 ({0}.map (·.toNat)))"
+import = "Rind.MlKemPacking"
+why = "`num_of_wordlist` (`common/wordlist.ml`) is the number whose 12-bit digits, least significant first, are the words' values, as `numOfWords 12` in `Rind/MlKemPacking.lean` is of the words' `toNat`s, each below `2 ^ 12`"
+
+[[vocab]]
+hol = "num_of_wordlist"
+type = "((16)word)list->num"
+lean = "(rind.spec.s2n.numOfWords 16 ({0}.map (·.toNat)))"
+import = "Rind.MlKemPacking"
+why = "`num_of_wordlist` (`common/wordlist.ml`) is the number whose 16-bit digits, least significant first, are the words' values, as `numOfWords 16` in `Rind/MlKemPacking.lean` is of the words' `toNat`s, each below `2 ^ 16`"
+
+[[vocab]]
+hol = "num_of_wordlist"
+type = "((18)word)list->num"
+lean = "(rind.spec.s2n.numOfWords 18 ({0}.map (·.toNat)))"
+import = "Rind.MlKemPacking"
+why = "`num_of_wordlist` (`common/wordlist.ml`) is the number whose 18-bit digits, least significant first, are the words' values, as `numOfWords 18` in `Rind/MlKemPacking.lean` is of the words' `toNat`s, each below `2 ^ 18`"
+
+[[vocab]]
+hol = "num_of_wordlist"
+type = "((20)word)list->num"
+lean = "(rind.spec.s2n.numOfWords 20 ({0}.map (·.toNat)))"
+import = "Rind.MlKemPacking"
+why = "`num_of_wordlist` (`common/wordlist.ml`) is the number whose 20-bit digits, least significant first, are the words' values, as `numOfWords 20` in `Rind/MlKemPacking.lean` is of the words' `toNat`s, each below `2 ^ 20`"
+
+[[vocab]]
+hol = "num_of_wordlist"
+type = "((32)word)list->num"
+lean = "(rind.spec.s2n.numOfWords 32 ({0}.map (·.toNat)))"
+import = "Rind.MlKemPacking"
+why = "`num_of_wordlist` (`common/wordlist.ml`) is the number whose 32-bit digits, least significant first, are the words' values, as `numOfWords 32` in `Rind/MlKemPacking.lean` is of the words' `toNat`s, each below `2 ^ 32`"
+
+[[vocab]]
+hol = "LENGTH"
+type = "((18)word)list->num"
+lean = "{0}.length"
+why = "a list's length"
+
+[[vocab]]
+hol = "LENGTH"
+type = "((20)word)list->num"
+lean = "{0}.length"
+why = "a list's length"
+
+[[vocab]]
+hol = "LENGTH"
+type = "((32)word)list->num"
+lean = "{0}.length"
+why = "a list's length"
+
+[[vocab]]
+hol = "val"
+type = "(16)word->num"
+lean = "{0}.toNat"
+why = "`val w` is the 16-bit word `w` read as unsigned, as `BitVec.toNat` reads its bits"
+
+[[vocab]]
+hol = "val"
+type = "(32)word->num"
+lean = "{0}.toNat"
+why = "`val w` is the 32-bit word `w` read as unsigned, as `BitVec.toNat` reads its bits"
+
+[[vocab]]
+hol = "EL"
+type = "num->((32)word)list->(32)word"
+lean = "({1}[{0}]!)"
+why = "`EL i l` is `l`'s element `i`, as `l[i]!` is where `i < LENGTH l`; beyond it `EL` is `HD` of an iterate of `TL []`, both of which HOL Light leaves unspecified, so a theorem holds whatever their values, including `TL [] = []` and `HD []` the zero word, where `EL` past the end is `l[i]!`'s default"
+
+[[vocab]]
+shape = "(MAP word_zx ?0)"
+type = "((16)word)list"
+lean = "({0}.map (BitVec.setWidth 16))"
+why = "`word_zx w` is `word (val w)`, `w`'s value modulo `2 ^ 16`, as `BitVec.setWidth 16` keeps its low 16 bits"
+
+[[vocab]]
+shape = "(MAP zunpack17 ?0)"
+type = "((32)word)list"
+lean = "({0}.map (fun x => BitVec.ofNat 32 (2 ^ 17) - x.setWidth 32))"
+why = "`zunpack17 x` is `word_sub (word (2 EXP 17)) (word_zx x)` (`common/mlkem_mldsa.ml`), the 32-bit difference of `2 ^ 17` and `x` zero-extended, as `BitVec`'s `-` and `setWidth 32` compute it"
+
+[[vocab]]
+shape = "(MAP zunpack19 ?0)"
+type = "((32)word)list"
+lean = "({0}.map (fun x => BitVec.ofNat 32 (2 ^ 19) - x.setWidth 32))"
+why = "`zunpack19 x` is `word_sub (word (2 EXP 19)) (word_zx x)` (`common/mlkem_mldsa.ml`), the 32-bit difference of `2 ^ 19` and `x` zero-extended, as `BitVec`'s `-` and `setWidth 32` compute it"
+
+[[vocab]]
+hol = "unpermute_list"
+type = "((12)word)list->((12)word)list"
+lean = "(rind.spec.s2n.unpermuteList {0})"
+import = "Rind.S2nMlKem"
+why = "`unpermuteList` in `Rind/S2nMlKem.lean` transliterates `x86/proofs/mlkem_frombytes.ml`'s and `mlkem_unpack.ml`'s `unpermute_list`, reading `EL` beyond the list as Lean's default, as `EL` says"
+
+[[vocab]]
+hol = "unpermute_list"
+type = "((16)word)list->((16)word)list"
+lean = "(rind.spec.s2n.unpermuteList {0})"
+import = "Rind.S2nMlKem"
+why = "`unpermuteList` in `Rind/S2nMlKem.lean` transliterates `x86/proofs/mlkem_frombytes.ml`'s and `mlkem_unpack.ml`'s `unpermute_list`, reading `EL` beyond the list as Lean's default, as `EL` says"
+
+[[vocab]]
+hol = "unpack_nttunpack"
+type = "((32)word)list->((32)word)list"
+lean = "(rind.spec.s2n.mldsa.unpackNttunpack {0})"
+import = "Rind.S2nMlDsa"
+why = "`unpackNttunpack` in `Rind/S2nMlDsa.lean` transliterates `x86/proofs/mldsa_nttunpack.ml`'s `unpack_nttunpack`, reading `EL` beyond the list as Lean's default, as `EL` says"
+
+[[vocab]]
+hol = "LENGTH"
+type = "((12)word)list->num"
+lean = "{0}.length"
+why = "a list's length"
+
+[[vocab]]
+hol = "LENGTH"
+type = "((16)word)list->num"
+lean = "{0}.length"
+why = "a list's length"
+
+[[vocab]]
+hol = "bit"
+type = "num->(64)word->bool"
+lean = "({1}.getLsbD {0})"
+why = "`bit i w` is bit `i` of the 64-bit word `w`, false at and above 64, as `BitVec.getLsbD` reads it"
+
+# Reals. HOL Light's `real` is Mathlib's `ℝ`; both take `x / 0 = 0`
+# (`REAL_DIV_0`, `div_zero`).
+
+[[vocab]]
+hol = "real_of_num"
+type = "num->real"
+lean = "(({0} : ℕ) : ℝ)"
+import = "Mathlib.Data.Real.Basic"
+why = "`&`, the real a number is"
+
+[[vocab]]
+hol = "real_add"
+type = "real->real->real"
+lean = "({0} + {1})"
+why = "`+` on reals"
+
+[[vocab]]
+hol = "real_div"
+type = "real->real->real"
+lean = "({0} / {1})"
+why = "`/` on reals, 0 when dividing by 0"
+
+[[vocab]]
+hol = "real_pow"
+type = "real->num->real"
+lean = "({0} ^ {1})"
+why = "`pow`, a real to a natural power"
+
+[[vocab]]
+hol = "real_lt"
+type = "real->real->bool"
+lean = "({0} < {1})"
+why = "`<` on reals"
+
+[[vocab]]
+hol = "real_le"
+type = "real->real->bool"
+lean = "({0} ≤ {1})"
+why = "`<=` on reals"

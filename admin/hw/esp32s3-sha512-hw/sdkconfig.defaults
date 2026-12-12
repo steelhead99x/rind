@@ -1,0 +1,19 @@
+# The PR's conditions: 240 MHz, no watchdog in the five-second windows.
+CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_240=y
+CONFIG_ESP_TASK_WDT_EN=n
+CONFIG_ESP_INT_WDT=n
+CONFIG_ESP_MAIN_TASK_STACK_SIZE=32768
+CONFIG_PTHREAD_TASK_STACK_SIZE_DEFAULT=16384
+CONFIG_PM_ENABLE=n
+# Console on the USB Serial/JTAG port.
+CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y
+CONFIG_ESP_CONSOLE_SECONDARY_NONE=y
+# Octal PSRAM, used only when asked for by capability, so the harness can
+# hash from external RAM while every other buffer stays internal. A board
+# without it boots anyway and the PSRAM check reports SKIP.
+CONFIG_SPIRAM=y
+CONFIG_SPIRAM_MODE_OCT=y
+CONFIG_SPIRAM_IGNORE_NOTFOUND=y
+CONFIG_SPIRAM_USE_CAPS_ALLOC=y
+# mbedTLS on the SHA peripheral, ESP-IDF's default, as the comparison.
+CONFIG_MBEDTLS_HARDWARE_SHA=y
