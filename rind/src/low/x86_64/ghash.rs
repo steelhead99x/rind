@@ -260,12 +260,19 @@ pub(crate) struct GhashTableAvx512 {
     pub(crate) token: HaveAvx512ForAesGcm,
 }
 
+/// Zen 5's verified-garbage key. Marked off because only that CPU builds it,
+/// and a hosted runner is Zen 5 on some nights and not others.
+#[cfg_attr(coverage_nightly, coverage(off))]
+fn zen5_vg_key(zen5: bool, token: HaveAvx512ForAesGcm) -> Option<LazyVgKey> {
+    zen5.then(|| LazyVgKey::with(token.vg_anywhere()))
+}
+
 impl GhashTableAvx512 {
     pub(crate) fn new(h: u128, hw: HaveAesHardware, token: HaveAvx512ForAesGcm) -> Self {
         let vaes = VaesKernel::avx512(h, token);
         let clmul = ClmulTable::from_powers(vaes.powers(), hw);
         let zen5 = token.is_zen5();
-        let vg = zen5.then(|| LazyVgKey::with(token.vg_anywhere()));
+        let vg = zen5_vg_key(zen5, token);
         Self {
             clmul,
             vaes,

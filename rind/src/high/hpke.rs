@@ -2511,6 +2511,7 @@ mod tests {
             format!("{key:?}"),
             "PrivateKey { kem: DHKEM(P-384, HKDF-SHA384), .. }"
         );
+        assert_eq!(format!("{:?}", key.to_bytes()), "PrivateKeyBytes(..)");
         let suite = Suite {
             kdf: &HKDF_SHA384,
             aead: &AES_256_GCM,
