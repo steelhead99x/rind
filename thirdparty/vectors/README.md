@@ -31,8 +31,12 @@ IETF contributions, under [BCP 78].
 
 `xwing/spec/test-vectors.json` holds the three vectors of
 [draft-connolly-cfrg-xwing-kem]'s Appendix C, from the draft's repository at
-the revision `admin/sync-vectors` pins. `hpke-pq/test-vectors.json` holds
-[draft-ietf-hpke-pq]'s base-mode vectors for ML-KEM-512, ML-KEM-768, ML-KEM-1024, and MLKEM768-X25519,
+the revision `admin/sync-vectors` pins. `concrete-hybrid-kems/test-vectors.json`
+holds [draft-irtf-cfrg-concrete-hybrid-kems]'s vectors for MLKEM768-P256,
+MLKEM768-X25519, and MLKEM1024-P384, from that draft's repository at the
+revision `admin/sync-vectors` pins. `hpke-pq/test-vectors.json` holds
+[draft-ietf-hpke-pq]'s base-mode vectors for ML-KEM-512, ML-KEM-768, ML-KEM-1024,
+MLKEM768-P256, MLKEM1024-P384, and MLKEM768-X25519,
 one per line, from its repository at the revision `admin/sync-vectors` pins.
 They are IETF contributions, under [BCP 78].
 
@@ -85,5 +89,6 @@ curve25519's, which rind does not offer. They are IETF contributions, under
 [RFC 9807]: https://www.rfc-editor.org/rfc/rfc9807.html
 [blind-rsa-signatures]: https://github.com/jedisct1/rust-blind-rsa-signatures
 [draft-connolly-cfrg-xwing-kem]: https://datatracker.ietf.org/doc/draft-connolly-cfrg-xwing-kem/
+[draft-irtf-cfrg-concrete-hybrid-kems]: https://datatracker.ietf.org/doc/draft-irtf-cfrg-concrete-hybrid-kems/
 [draft-ietf-hpke-pq]: https://datatracker.ietf.org/doc/draft-ietf-hpke-pq/
 [BCP 78]: https://www.rfc-editor.org/info/bcp78

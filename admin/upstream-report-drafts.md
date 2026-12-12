@@ -165,17 +165,24 @@ Which of these, if any, would you like, and would you prefer them in this order?
 
 #### kixel-ai/rind
 
-Offers of three fork changes to kixel-ai/rind, the upstream the fork syncs from, checked against its `main` at 5b877a5b on 2026-12-05. They are offers, not bug reports, so CONTRIBUTING.md#upstream routes them here, and AGENTS.md forbids filing them to unblock rind. That rule supersedes the earlier placement of the SHA-1 offer in kixel-reports (the m2 quest, deleted once every finding was filed) ([steelhead99x/rind#412](https://github.com/steelhead99x/rind/pull/412)), as decided on [steelhead99x/rind#432](https://github.com/steelhead99x/rind/pull/432). They wait, as the other offers do, for the maintainer to say rind is mature enough to offer its changes. The OPAQUE offer replaced a private-advisory draft, which the maintainer dropped on 2026-12-05 ([steelhead99x/rind#435](https://github.com/steelhead99x/rind/pull/435)), and was rechecked that day at 5b877a5bb77aa2308734b8703d71ed891e16653b.
+Offers of fork changes to kixel-ai/rind (three when written; the Zen 5 cache offer is now withdrawn), the upstream the fork syncs from, checked against its `main` at 5b877a5b on 2026-12-05. They are offers, not bug reports, so CONTRIBUTING.md#upstream routes them here, and AGENTS.md forbids filing them to unblock rind. That rule supersedes the earlier placement of the SHA-1 offer in kixel-reports (the m2 quest, deleted once every finding was filed) ([steelhead99x/rind#412](https://github.com/steelhead99x/rind/pull/412)), as decided on [steelhead99x/rind#432](https://github.com/steelhead99x/rind/pull/432). They wait, as the other offers do, for the maintainer to say rind is mature enough to offer its changes. The OPAQUE offer replaced a private-advisory draft, which the maintainer dropped on 2026-12-05 ([steelhead99x/rind#435](https://github.com/steelhead99x/rind/pull/435)), and was rechecked that day at 5b877a5bb77aa2308734b8703d71ed891e16653b.
 
-##### Zen 5 AES-GCM cache
+##### Zen 5 AES-GCM cache (withdrawn)
+
+Withdrawn: the fork no longer has this change. The sync with kixel-ai/rind 308677eb ([steelhead99x/rind#481](https://github.com/steelhead99x/rind/pull/481)) dropped it in favor of upstream's `LazyVgKey`. That `LazyVgKey` is infallible, and upstream's `proofs/Rind/X86_64/VgAesGcmModel.lean` quotes it and proves it: the fallible form changes `get` to return an `Option`, which that proof does not cover. Like upstream, the fork now aborts if this allocation fails. The draft below is kept as a record of what was offered.
 
 Title: aes-gcm: the Zen 5 key cache aborts when it cannot allocate; the fork falls back to BoringSSL's kernel
 
-`LazyVgKey::init` (`rind/src/low/x86_64/aes_gcm_vg.rs:59`) and its `Clone` (`aes_gcm_vg.rs:100`) allocate VG's key context with `Box::new`, so on a Zen 5 key's first record of at least `VG_FROM` (9,216 bytes, `rind/src/low/x86_64/aes_gcm.rs:589`), or when a key whose cache is already made is cloned, a refused allocation aborts the process, including while opening a record whose tag is invalid. The context is an optional speedup: BoringSSL's kernel handles the same record.
+`LazyVgKey::init` (`rind/src/low/x86_64/aes_gcm_vg.rs:59`) and its `Clone` (`aes_gcm_vg.rs:100`) allocate VG's key context with `Box::new`. So on a Zen 5 key's first record of at least `VG_FROM` (9,216 bytes, `rind/src/low/x86_64/aes_gcm.rs:589`), or when a key whose cache is already made is cloned, a refused allocation aborts the process, including while opening a record whose tag is invalid. The context is an optional speedup: BoringSSL's kernel handles the same record.
 
-steelhead99x/rind allocates it with `alloc` instead ([steelhead99x/rind#375](https://github.com/steelhead99x/rind/pull/375), and [bbbbd634](https://github.com/steelhead99x/rind/commit/bbbbd634808e6230a0c0e8faa4d6c9594e823f4e) for the clone). A failed allocation stores a `FAILED` marker in the cell, so that key, and its clones, run BoringSSL's kernel from then on without retrying. Its test `failed_cache_allocation_falls_back` uses a global allocator that refuses `VgKey`'s layout. A mutation that stops storing the marker makes the test fail. The constant-time harness's first open with an invalid tag and a refused allocation (`traced_first_open_without_cache`) passes natively. This was not run on Zen 5 hardware or under SDE.
+Until that sync, steelhead99x/rind allocated it with `alloc` instead ([steelhead99x/rind#375](https://github.com/steelhead99x/rind/pull/375), and [bbbbd634](https://github.com/steelhead99x/rind/commit/bbbbd634808e6230a0c0e8faa4d6c9594e823f4e) for the clone):
 
-The win is robustness, not speed: records never take the new path unless an allocation fails. The proofs' `FunsExternal.lean` signature for `get` changes to return an `Option`. We are glad to send it as a pull request.
+- A failed allocation stored a `FAILED` marker in the cell, so that key and its clones ran BoringSSL's kernel from then on without retrying.
+- Its test `failed_cache_allocation_falls_back` used a global allocator that refuses `VgKey`'s layout, and a mutation that stopped storing the marker made the test fail.
+- The constant-time harness's first open with an invalid tag and a refused allocation (`traced_first_open_without_cache`) passed natively.
+- It was never run on Zen 5 hardware or under SDE.
+
+The gain was robustness, not speed: records never took the new path unless an allocation failed. Sending it upstream now would also mean extending upstream's proof to the `Option`.
 
 (Written by Claude Opus 5.5)
 

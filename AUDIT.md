@@ -138,7 +138,8 @@ The pins, as `admin/audit` renders them from the files that hold them, so
 | RFC 9591 | `127452b93acb` | `admin/sync-vectors` | FROST test vectors |
 | RFC 9807 | `78597fc81b79` | `admin/sync-vectors` | OPAQUE test vectors |
 | draft-connolly-cfrg-xwing-kem | `984c2f7a93b8` | `admin/sync-vectors` | X-Wing test vectors |
-| draft-ietf-hpke-pq | `6433c8fce0b8` | `admin/sync-vectors` | ML-KEM and MLKEM768-X25519 test vectors |
+| draft-irtf-cfrg-concrete-hybrid-kems | `e76e1939fb5b` | `admin/sync-vectors` | MLKEM768-P256 and MLKEM1024-P384 test vectors |
+| draft-ietf-hpke-pq | `6433c8fce0b8` | `admin/sync-vectors` | ML-KEM and hybrid KEM test vectors |
 | cfg-if | 1.0.5 | `Cargo.lock` | a macro for `cfg` blocks |
 | curve25519-dalek | 5.1.0 | `Cargo.lock` | X25519, Ed25519, ristretto255, and ECVRF's and FROST's edwards25519 arithmetic on armv7 and the portable backend |
 | fiat-crypto | 0.3.0 | `Cargo.lock` | the NIST curves' field arithmetic on armv7 and the portable backend |
@@ -390,8 +391,10 @@ Functions no test runs: the nightly `coverage` workflow fails on a
 published function that no tier runs, unless `admin/coverage.allow` gives
 a reason. It allows the unpublished rind-fips and rind-openssl and rind's
 FIPS code, which only rind-fips runs; the decryption keys' wipes that drop
-glue never reaches; error arms for failures no test can cause; and
-rind-rustls's error builder for a rustls without `std`, which no test builds.
+glue never reaches; error arms for failures no test can cause; rind-rustls's
+ML-KEM constructor, which only constant evaluation runs, and its error builder
+for a rustls without `std`, which no test builds; and the ignored test helpers
+`admin/ct-qemu` runs.
 
 ## `unsafe`
 

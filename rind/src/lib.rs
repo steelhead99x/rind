@@ -155,14 +155,17 @@ pub mod agreement {
     };
 }
 
-/// Key encapsulation: ML-KEM-512, ML-KEM-768, ML-KEM-1024, and X-Wing.
+/// Key encapsulation: ML-KEM-512, ML-KEM-768, ML-KEM-1024, and the hybrids
+/// X-Wing, MLKEM768-P256, and MLKEM1024-P384.
 ///
 /// Each type names its algorithm, so a ciphertext of one fails to compile
 /// against a key of another. [`XWing`](kem::XWing) is the hybrid of X25519
 /// and ML-KEM-768 that draft-connolly-cfrg-xwing-kem specifies (HPKE's
-/// MLKEM768-X25519, KEM 0x647A), and its keys work as ML-KEM's do, but for
-/// FIPS 203's expanded decapsulation key, which only ML-KEM has: its private
-/// key is its 32-byte seed alone.
+/// MLKEM768-X25519, KEM 0x647A). [`MlKem768P256`](kem::MlKem768P256) and
+/// [`MlKem1024P384`](kem::MlKem1024P384) are draft-irtf-cfrg-concrete-hybrid-kems's
+/// CG hybrids (HPKE's KEMs 0x0050 and 0x0051). A hybrid's keys work as
+/// ML-KEM's do, but for FIPS 203's expanded decapsulation key, which only
+/// ML-KEM has: its private key is its 32-byte seed alone.
 ///
 /// X-Wing takes the draft's text on an all-zero X25519 secret, from an
 /// encapsulation key or a ciphertext whose X25519 half has a small order:
@@ -203,13 +206,15 @@ pub mod agreement {
 pub mod kem {
     pub use crate::high::kem::{
         Algorithm, Ciphertext, DecapsulationKey, DecapsulationKeyBytes, EncapsulationKey, Message,
-        MlKem, MlKem512, MlKem768, MlKem1024, Seed, SharedSecret, XWing,
+        MlKem, MlKem512, MlKem768, MlKem768P256, MlKem1024, MlKem1024P384, Seed, SharedSecret,
+        XWing,
     };
 }
 
 /// Hybrid public key encryption: [RFC 9180]'s base mode and secret export,
 /// over DHKEM with X25519, P-256, P-384, and P-521, and [draft-ietf-hpke-pq]'s
-/// ML-KEM-512, ML-KEM-768, ML-KEM-1024, and MLKEM768-X25519 (X-Wing).
+/// ML-KEM-512, ML-KEM-768, ML-KEM-1024, MLKEM768-X25519 (X-Wing),
+/// MLKEM768-P256, and MLKEM1024-P384.
 ///
 /// A [`hpke::Sender`] encapsulates a fresh secret to a recipient's public
 /// key and seals messages in order; the [`hpke::Recipient`] holding the
@@ -255,8 +260,8 @@ pub mod hpke {
         AES_128_GCM, AES_256_GCM, Aead, CHACHA20_POLY1305, DHKEM_P256_HKDF_SHA256,
         DHKEM_P384_HKDF_SHA384, DHKEM_P521_HKDF_SHA512, DHKEM_X25519_HKDF_SHA256, EncapsulatedKey,
         Exporter, HKDF_SHA256, HKDF_SHA384, HKDF_SHA512, Kdf, Kem, ML_KEM_512, ML_KEM_768,
-        ML_KEM_1024, MLKEM768_X25519, PrivateKey, PrivateKeyBytes, PublicKey, Recipient, Sender,
-        Suite,
+        ML_KEM_1024, MLKEM768_P256, MLKEM768_X25519, MLKEM1024_P384, PrivateKey, PrivateKeyBytes,
+        PublicKey, Recipient, Sender, Suite,
     };
 }
 

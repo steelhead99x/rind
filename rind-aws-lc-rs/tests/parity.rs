@@ -1673,6 +1673,14 @@ fn nearby_edges() {
             &pkcs8(0, &alg, &der(0x04, &vec![0x22; expanded - 1]), &[]),
             Some("err:InvalidEncoding"),
         );
+        let null = algorithm(&oid, Some(&der(0x05, &[])));
+        check_pkcs8(
+            &mut report,
+            &format!("{name} seed null parameter"),
+            65,
+            &pkcs8(0, &null, &der(0x80, &[0x11; 64]), &[]),
+            Some("err:InvalidEncoding"),
+        );
     }
     report.finish();
 }

@@ -1381,6 +1381,30 @@ mod tests {
         check_all_algs(&mut [0u8; 256], &private_key, &private_key.public_key());
     }
 
+    /// RFC 8017 refuses a signature representative not below the modulus,
+    /// which the IFMA routine and rind's own arithmetic each check.
+    #[test]
+    fn verify_rejects_signature_not_below_modulus() {
+        let private_key = SigningKey::from_pkcs1_der(include_bytes!("rsa/rsa2048.der")).unwrap();
+        let public_key = private_key.public_key();
+        let mut modulus = [0u8; 256];
+        private_key
+            .0
+            .public_key()
+            .modulus()
+            .to_bytes_fixed(&mut modulus);
+        for signature in [modulus, [0xff; 256]] {
+            assert_eq!(
+                public_key.verify_pkcs1_sha256(&signature, b"hello"),
+                Err(Error::BadSignature)
+            );
+            assert_eq!(
+                public_key.verify_pss_sha256(Some(PssSalt::Hash), &signature, b"hello"),
+                Err(Error::BadSignature)
+            );
+        }
+    }
+
     #[test]
     fn verify_rejects_signature_not_modulus_length() {
         // RFC 8017 requires a signature of exactly k octets.  A zero byte

@@ -189,6 +189,9 @@ fn edges() {
     ] {
         inputs.push([&[0x02, value.len() as u8][..], value].concat());
     }
+    // A long-form length with no length byte, and a BIT STRING without its
+    // unused-bits byte.
+    inputs.extend([vec![0x30, 0x81], vec![0x03, 0x00]]);
     for input in inputs {
         same(&input).unwrap();
     }

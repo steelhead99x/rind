@@ -37,6 +37,7 @@ pub(super) mod edwards25519;
 #[cfg(any(rind_backend = "x86_64", rind_backend = "aarch64"))]
 pub(super) mod half_size;
 pub(super) mod hash_to_curve;
+pub(super) mod hybrid;
 pub(super) mod md5;
 #[cfg(feature = "ml-dsa")]
 pub(super) mod mldsa;

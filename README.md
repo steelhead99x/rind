@@ -123,9 +123,10 @@ ring and aws-lc-rs item to rind's.
 ### Directly
 
 The `rind` crate covers AEADs, key agreement and KEMs (including ML-KEM,
-X-Wing, and HPKE), signatures (ECDSA, Ed25519, RSA, ML-DSA, SLH-DSA, blind
-RSA, and FROST), hashes, MACs, KDFs, password hashing and PAKEs, OPRFs,
-VRFs, and AES key wrap; [docs.rs][docs] documents every module. Each
+X-Wing, MLKEM768-P256, MLKEM1024-P384, and HPKE), signatures (ECDSA,
+Ed25519, RSA, ML-DSA, SLH-DSA, blind RSA, and FROST), hashes, MACs, KDFs,
+password hashing and PAKEs, OPRFs, VRFs, and AES key wrap;
+[docs.rs][docs] documents every module. Each
 algorithm is a constant or a type and each key type has one role, so misuse
 fails to compile:
 
