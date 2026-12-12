@@ -281,6 +281,8 @@ them. Builds for `x86_64` macOS are untested.
   The peripheral's timing does not depend on its input, so the hardware
   path has no constant-time check beyond the Rust that feeds it, whose
   branches depend only on addresses and lengths.
+  No CI job runs it; `admin/hw/esp32s3-sha512-hw.sh` checks and times it
+  on an ESP32-S3 board (TESTING.md, Running the tools).
   RSA and the NIST curves run on 64-bit limbs on 64-bit targets and on
   `wasm32` built with `-C target-feature=+wide-arithmetic` (stable from Rust
   1.101), whose 128-bit products take one or two multiply instructions, and
