@@ -291,6 +291,23 @@ theorem seal_vg_failed (hk : low.x86_64.aes.HwKey) (t : low.x86_64.ghash.GhashTa
   unfold low.x86_64.aes_gcm.seal
   simp only [hv, hg, bind_ok]
 
+/-- On a failed cell, the Rust open dispatcher is BoringSSL's path: `tagged`'s
+tag, compared in constant time with the one received, as a table without a
+VG cell runs. -/
+theorem open_vg_failed (hk : low.x86_64.aes.HwKey) (t : low.x86_64.ghash.GhashTableAvx512)
+    (cell : low.x86_64.aes_gcm_vg.LazyVgKey) (hcell : t.vg = some cell) (hf : VgCellFailed cell)
+    (nonce : Std.Array U8 12#usize) (aad inout : Slice U8) (tag : Std.Array U8 16#usize) :
+    low.x86_64.aes_gcm.open (.Hw hk) (.Avx512 t) nonce aad inout tag = (do
+      let (a, out) ← low.x86_64.aes_gcm.tagged false (.Hw hk) (.Avx512 t) nonce aad inout
+      let s ← lift (Std.Array.to_slice a)
+      let s1 ← lift (Std.Array.to_slice tag)
+      let b ← low.generic.ct_equal.ct_equal s s1
+      ok (b, out)) := by
+  obtain ⟨_, hv, rfl⟩ := spec_eq_ok (vale_avx512_none false hk t aad inout)
+  obtain ⟨_, hg, rfl⟩ := spec_eq_ok (vg_failed_none hk t cell hcell hf inout.len)
+  unfold low.x86_64.aes_gcm.open
+  simp only [hv, hg, bind_ok]
+
 /-- On a made cell, the dispatcher's VG lookup returns the context the cell
 holds, as before the cell could fail, and the record runs VG's routine. -/
 theorem vg_made_some (hk : low.x86_64.aes.HwKey) (alg : Algorithm) (raw : List (BitVec 8))
@@ -319,7 +336,7 @@ theorem seal_vg_dispatch (hk : low.x86_64.aes.HwKey) (alg : Algorithm) (raw : Li
   unfold low.x86_64.aes_gcm.seal
   apply WP.spec_bind (vale_avx512_none true hk table aad inout)
   rintro _ rfl
-  simp only [low.x86_64.aes_gcm.vg, hcell, ite_eq_left hvg, hget, Std.bind_assoc, bind_ok]
+  simp only [low.x86_64.aes_gcm.vg, hcell, ite_eq_left hvg, hget, bind_ok]
   exact vg_seal_spec vk alg raw hlen hkr hp nonce aad inout
 
 /-- On the VG branch, where the cell returned a context, the Rust open
@@ -339,7 +356,7 @@ theorem open_vg_dispatch (hk : low.x86_64.aes.HwKey) (alg : Algorithm) (raw : Li
   unfold low.x86_64.aes_gcm.open
   apply WP.spec_bind (vale_avx512_none false hk table aad inout)
   rintro _ rfl
-  simp only [low.x86_64.aes_gcm.vg, hcell, ite_eq_left hvg, hget, Std.bind_assoc, bind_ok]
+  simp only [low.x86_64.aes_gcm.vg, hcell, ite_eq_left hvg, hget, bind_ok]
   exact vg_open_spec vk alg raw hlen hkr hp nonce aad inout tag
 
 /-- The VG sealing branch, where the cell returned a context, preserves the

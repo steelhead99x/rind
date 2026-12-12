@@ -3586,9 +3586,15 @@ selects Vale.
 `Rind/X86_64/VgAesGcm.lean` composes the prepared verified-garbage
 contracts on the Zen 5 VG branch of `encrypt` and `decrypt`
 (`aes_gcm_encrypt_vg`, `aes_gcm_decrypt_vg`). `LazyVgKey::get` is opaque, and
-the prepare axiom states what it returns only on a cell `VgCellFor` its key,
-empty or holding that key's context (`Rind/X86_64/VgAesGcmModel.lean`, which
-quotes the Rust); `VaesReady` carries that invariant from `AesGcm::new`,
+the prepare axiom states what it returns only on a cell `VgCellFor` its key:
+empty, holding that key's context, or failed, holding the marker the cell
+stores when the context could not be allocated
+(`Rind/X86_64/VgAesGcmModel.lean`, which quotes the Rust). It returns `None`
+on a failed cell and the context on a made one, so a failed cell always
+takes BoringSSL's path (`vg_failed_none`, `seal_vg_failed`,
+`open_vg_failed`), a made one VG's (`vg_made_some`), and a `None` from an
+empty cell the same BoringSSL path;
+`VaesReady` carries that invariant from `AesGcm::new`,
 taking that `LazyVgKey::with` makes an empty cell (`RunsVaesAesGcm`). The
 context `VgKey::new` makes satisfies VG's key contract (`vg_get_key_rounds`),
 and VG's AES and GCM specs agree with Vale's (`Rind/VgGcm.lean`'s
