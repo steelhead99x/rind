@@ -3,14 +3,21 @@
 //! one-shot seals of the same message, which the sealer's separate
 //! counter-mode and MAC passes trail.
 
+#[cfg(target_arch = "xtensa")]
+fn main() {}
+
+#[cfg(not(target_arch = "xtensa"))]
 mod common;
 
+#[cfg(not(target_arch = "xtensa"))]
 use common::{AAD, Buf, Dit, NONCE, Size};
 
 /// The message every row seals.
+#[cfg(not(target_arch = "xtensa"))]
 const LEN: usize = 16384;
 
 /// The sizes of the pieces the sealer takes the message in.
+#[cfg(not(target_arch = "xtensa"))]
 const PIECES: [Size; 5] = [
     Size::new(16, "16B"),
     Size::new(64, "64B"),
@@ -20,6 +27,7 @@ const PIECES: [Size; 5] = [
 ];
 
 /// A key, the message it seals in place, and the piece size.
+#[cfg(not(target_arch = "xtensa"))]
 struct Seal {
     key: rind::aead::Key,
     buf: Buf,
@@ -28,6 +36,7 @@ struct Seal {
 
 macro_rules! sealer {
     ($module:ident, $alg:ident, $len:literal) => {
+        #[cfg(not(target_arch = "xtensa"))]
         mod $module {
             use swole::bench;
 
@@ -63,6 +72,7 @@ sealer!(aes128_gcm_sealer, AES_128_GCM, 16);
 sealer!(aes256_gcm_sealer, AES_256_GCM, 32);
 sealer!(chacha20poly1305_sealer, CHACHA20_POLY1305, 32);
 
+#[cfg(not(target_arch = "xtensa"))]
 fn main() {
     swole::main();
 }
