@@ -224,13 +224,7 @@ UNSAFE = [
         "a cast that lends rind's encapsulation key as its `repr(transparent)` wrapper",
         "`SAFETY:` comment and `rind-kem/tests/it/zeroing.rs`",
     ),
-    ("rind-dart/", "the C ABI Dart's FFI calls", "`SAFETY:` comments, `dart test`, and ctgrind over its exports"),
     ("rind-python/", "Python's buffer protocol", "`SAFETY:` comments"),
-    (
-        "rind-openssl/",
-        "the C ABI OpenSSL's core calls, and the `OSSL_PARAM` arrays it passes",
-        "`SAFETY:` comments, `fuzz::openssl`, and OpenSSL's own tests with it loaded",
-    ),
     ("rind-fips/", "the unpublished FIPS module's C ABI", "out of scope until published"),
 ]
 

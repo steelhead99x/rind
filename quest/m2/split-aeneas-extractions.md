@@ -43,4 +43,4 @@ Progress (2026-11-28, [kixel-ai/rind#1182](https://github.com/kixel-ai/rind/pull
 ## Related
 
 - [Aeneas translation cache and SSH-shared Lake outputs](https://github.com/kixel-ai/rind/pull/1138) - shared cross-host cache work
-- [rind's HOL Light proofs are ported to Lean](/quest/m5/verified/hol-light-to-lean.md) - porting ~54k lines of x86_64/aarch64 HOL Light proofs to Lean will also benefit from split extractions
+- [rind's HOL Light proofs are ported to Lean](/quest/m3/verified/hol-light-to-lean.md) - porting ~54k lines of x86_64/aarch64 HOL Light proofs to Lean will also benefit from split extractions

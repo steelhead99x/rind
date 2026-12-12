@@ -478,13 +478,14 @@ loads, the key pair its integers are, with its public key the `(n, e)` it
 holds, which meets `KeyOk` with `e` in at most eight bytes. Loading writes no
 encoding of the public key. -/
 theorem rsa_key_pair_from_pkcs8_spec (h : Runs) (hheld : low.entry.Entry.assert_held = ok ())
-    (hifma : IfmaCheckReturns) (hlinux : LinuxBuild)
+    (hifma : IfmaCheckReturns)
+    (hlinux : ∀ o, low.x86_64.cpu.HaveBmi2Adx.check = ok o → o.isSome → LinuxBuild)
     (der : Slice U8) :
     high.signature.rsa.KeyPair.from_pkcs8 der ⦃ r =>
       KeyPairLoad rind.der.pkcs8PrivateComponents der.val r ⦄ := by
   obtain ⟨-, -, ⟨t, ht⟩, -⟩ := id h
   exact rsa_key_pair_load h _ _ _ (signing_key_from_pkcs8_der_spec h hheld hifma der
-    fun _ _ => mont_products t ht hlinux)
+    fun _ _ => mont_products t ht (hlinux t ht))
 
 /-- `KeyPair::from_pkcs1`: refused unless `der` is PKCS#1 `RSAPrivateKey`
 DER, as `privateComponents` decodes it, and otherwise, if it loads, the key
@@ -492,13 +493,14 @@ pair its integers are, with its public key the `(n, e)` it holds, which
 meets `KeyOk` with `e` in at most eight bytes. Loading writes no encoding of
 the public key. -/
 theorem rsa_key_pair_from_pkcs1_spec (h : Runs) (hheld : low.entry.Entry.assert_held = ok ())
-    (hifma : IfmaCheckReturns) (hlinux : LinuxBuild)
+    (hifma : IfmaCheckReturns)
+    (hlinux : ∀ o, low.x86_64.cpu.HaveBmi2Adx.check = ok o → o.isSome → LinuxBuild)
     (der : Slice U8) :
     high.signature.rsa.KeyPair.from_pkcs1 der ⦃ r =>
       KeyPairLoad rind.der.privateComponents der.val r ⦄ := by
   obtain ⟨-, -, ⟨t, ht⟩, -⟩ := id h
   exact rsa_key_pair_load h _ _ _ (signing_key_from_pkcs1_der_spec h hheld hifma der
-    fun _ _ => mont_products t ht hlinux)
+    fun _ _ => mont_products t ht (hlinux t ht))
 
 /-- `KeyPair::from_components(&KeyPairComponents { .. })`: a key pair it
 returns holds the two-prime RSA private key its big-endian integers are,

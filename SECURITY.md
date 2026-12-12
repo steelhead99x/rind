@@ -77,10 +77,9 @@ points scanners here.
 - **Provenance.** A release attests, through GitHub's artifact attestations
   (SLSA build provenance signed through Sigstore), the `.crate` files it
   published to crates.io after checking the registry archive against a
-  publisher-generated digest, pyrind's and pyrind-cryptography's files on PyPI,
-  and rind-dart's and rind-openssl's prebuilt libraries on their GitHub
-  releases. The first resolved dependency names the commit that started the
-  run. A separate dependency, when present, names the artifact's source.
+  publisher-generated digest, and pyrind's and pyrind-cryptography's files on
+  PyPI. The first resolved dependency names the commit that started the run.
+  A separate dependency, when present, names the artifact's source.
   For crates, the predicate also maps archive names to source commits in `buildDefinition.externalParameters.crateSources`.
   Check build provenance with `gh attestation verify <file> --repo kixel-ai/rind`.
   Cargo keeps downloads under `~/.cargo/registry/cache/`. The separate Attest
@@ -88,9 +87,8 @@ points scanners here.
   signed it, records registry checksum verification under the distinct predicate
   `https://github.com/kixel-ai/rind/attestations/crates-io-archive/v1`, which
   can be passed to `gh attestation verify --predicate-type`.
-- **Reproducible builds.** Each build of rind-dart's and rind-openssl's
-  prebuilt libraries and pyrind's wheels, nightly and for a release, runs
-  twice from a clean target directory, and a release stops unless both match
+- **Reproducible builds.** Each build of pyrind's wheels, nightly and for a
+  release, runs twice from a clean target directory, and a release stops unless both match
   bit for bit. Both builds run on one runner, at the same paths and with the
   same toolchain: the Apple libraries record their build path, and the release
   takes the Rust stable of its day.
@@ -103,7 +101,7 @@ points scanners here.
 
 Below 1.0, only the latest release of each package rind publishes gets fixes:
 the `rind` crate and its `rind-<consumer>` adapter crates on crates.io, and its
-packages on pub.dev and PyPI. A fix lands on `main` and ships as a new release
+packages on PyPI. A fix lands on `main` and ships as a new release
 of each package it affects, through the release PR that release-plz opens from
 `main`. rind keeps no release branch below 1.0 except `rustcrypto-prev`, which
 backports fixes to `rind-digest` 0.10, `rind-aead` 0.5, and `rind-signature` 2
@@ -117,13 +115,8 @@ months after the new major's first release, on a `release/<major>.<minor>`
 branch, such as `release/1.4`, that release-plz opens its release PR from.
 Every other earlier release takes the fix by upgrading.
 
-A fix reaches crates.io, `pyrind` on PyPI, and rind-openssl's prebuilt
-libraries when the release PR merges.
+A fix reaches crates.io and `pyrind` on PyPI when the release PR merges.
 `pyrind-cryptography`'s version is bumped by hand, so a fix confined to it
 publishes once its version is bumped and the `pyrind` it requires is released.
-The Dart packages
-on pub.dev publish from their own `rind-dart-v<version>` and
-`rind-cryptography-v<version>` tags, so a fix reaches them once those tags'
-workflows finish.
 
 A fixed vulnerability gets a GitHub security advisory and a RustSec advisory.

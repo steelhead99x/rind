@@ -7,7 +7,7 @@ verified-garbage (VG) proves its assembly in Lean and prints each routine as
 a Rust naked function in `crates/verified-garbage-asm-<arch>/src`, and each
 table its routines load as a `static`. This copies the items rind runs, the
 `ROOTS` below and every item they reach through a `sym` operand, one file per
-item, with four mechanical edits:
+item, with these mechanical edits:
 
 - each `sym` path, which names the item's module in VG's crate, becomes
   `super::<item's file>::<item>`;
@@ -16,6 +16,8 @@ item, with four mechanical edits:
 - on x86_64, each `.base64 "..."` line, which the assembler of rind's MSRV
   rejects, becomes `.byte` lines of the same bytes; see UPSTREAM.md,
   "Rust 1.90's assembler cannot read verified-garbage's `.base64`";
+- on Apple silicon, the SHA-256 block function gets its own Mach-O section
+  so its loop's 64-byte alignment also aligns its entry, as on ELF;
 - `vg/mod.rs` declares the items, with VG's `Table` type and the
   `vg_sym_page!` and `vg_sym_pageoff!` macros its aarch64 items use.
 
@@ -302,6 +304,8 @@ def import_arch(vg, arch, roots):
     for name in names:
         source, text = items[name]
         text = rewrite(arch, text)
+        if arch == "aarch64" and name == "vg_sha256_compress_sha2":
+            text = '#[cfg_attr(target_vendor = "apple", unsafe(link_section = "__TEXT,__text_vg_sha256"))]\n' + text
         body = HEADER.format(rev=REV, arch=arch, source="src/" + source)
         if source.startswith("consts"):
             body += "\nuse super::Table;\n"

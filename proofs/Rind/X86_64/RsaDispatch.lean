@@ -440,7 +440,7 @@ The model departs from the Rust in these ways, and adds no axiom:
 - `to_spki`, `modulus_len`, `modulus_bits`, `pkcs1_der`, `PublicKey`'s
   `AsRef`, `KeyPair::generate`, `prime_bits`, and `to_pkcs8`, which no
   theorem here is about, are not modelled; `generate`'s key waits on
-  [its quest](/quest/m4/verified/rsa-sign.md).
+  [its quest](/quest/m1/rsa-sign.md).
 
 Drops are not modelled, as everywhere in the translation.
 -/

@@ -17,5 +17,5 @@ Decided 2026-12-11 (maintainer, on [kixel-ai/rind#1782](https://github.com/kixel
 
 ## Related
 
-- [Remaining pyca/verified-garbage routines gain Lean leakage contracts](/quest/m4/tcb/leakage-contracts-remaining.md) - applies the same retirement to VG's other routines
-- [rind runs pyca/verified-garbage's proven code wherever it is fastest](/quest/m2/verified-garbage/README.md) - the epic whose leakage-contract decisions this finishes for ChaCha20-Poly1305
+- [Remaining pyca/verified-garbage routines gain Lean leakage contracts](/quest/m2/tcb/leakage-contracts-remaining.md) - applies the same retirement to VG's other routines
+- [rind runs pyca/verified-garbage's proven code wherever it is fastest](/quest/m5/verified-garbage/README.md) - the epic whose leakage-contract decisions this finishes for ChaCha20-Poly1305

@@ -38,12 +38,12 @@ jobs:
     timeout-minutes: 60
     env:
       BASE: ${{ github.event.merge_group.base_sha }}
-      # A failure ejects the group whatever else fails, so stop at the first.
-      CHECK_FAIL_FAST: 1
-      # Run the host's tests and quick lints, plus the browser build when a
-      # diff touches admin/wasm-fixture/. The rest of `rs` and the slower
-      # modules run in check.yml's nightly run, since every group waits on
-      # this build.
+      # Run quest.toml's pr tier: the host's tests and quick lints, plus the
+      # FIPS crates' and the wasm fixture's own checks when a diff touches
+      # them. It stops at the first failure, which ejects the group whatever
+      # else fails, and reuses no pass from the runner's disk. The rest of
+      # `rs` and the slower tasks run in check.yml's nightly run, since every
+      # group waits on this build.
       CHECK_QUEUE: 1
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -64,15 +64,14 @@ jobs:
       # managed target, outside the checkout, survives the checkout's clean.
       # The host's runner slot (dotfiles' ci-slot/) supplies the store, the
       # managed target root, their bounds, and job-boundary collection, in
-      # both the environment and mbx's global config: Dart's build hooks drop
-      # MBX_* variables, so the Cargo that rind-dart's hook runs reads only
-      # that config. With no `version`, the action runs the mbx the slot puts
+      # both the environment and mbx's global config.
+      # With no `version`, the action runs the mbx the slot puts
       # on PATH (dotfiles' nix/mbx.nix, which dotfiles' `bin/repo-settings
       # check` keeps workflows from pinning), so a bump there needs no PR here.
       # 1.31.0 is the floor: older versions mishandle build-script outputs and
       # nested target directories, such as target/fips-module
       # (jdx/mr-boxington#896, jdx/mr-boxington#993).
-      - uses: jdx/mr-boxington-action@b3ef673bd77c5426927fe8836c6185cdae04c2dd # v1.7.4
+      - uses: jdx/mr-boxington-action@03efec5a4a796908e6d590288858f9781069173b # v1.8.1
         id: mbx
         with:
           backend: local
@@ -113,8 +112,9 @@ jobs:
 
   # The x86_64 build above runs the tests only on x86_64, so this runs them
   # natively on aarch64, where rind runs its own assembly and dispatch, which
-  # two PRs can break together. It runs only the `rs` module, whose result
-  # depends on the host; the lints and other targets' builds do not. It reports
+  # two PRs can break together. Of the affected tasks it runs only `rs` and
+  # `fips`, whose results depend on the host; the lints and other targets'
+  # builds do not. It reports
   # its own context, which main's ruleset requires, as it does `Build`'s. A
   # macOS-only break two PRs make together shows first in the nightly `build`.
   linux-aarch64:
@@ -126,8 +126,7 @@ jobs:
     timeout-minutes: 60
     env:
       BASE: ${{ github.event.merge_group.base_sha }}
-      CHECK_FAIL_FAST: 1
-      CHECK_MODULES: rs
+      CHECK_MODULES: rs fips
       # The tests alone, as the build above runs them. The rest of `rs`
       # reaches aarch64 Linux only in the nightly `build`.
       CHECK_QUEUE: 1

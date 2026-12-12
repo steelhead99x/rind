@@ -51,6 +51,11 @@ GROUPS = [
         "published proofs, and rind's fork's edit of x86_64's `mlkem_reduce` proof, which `admin/prove hol-light` checks; `admin/prove bytes` regenerates each axiom from its theorem's statement with `admin/hol-axioms`, whose vocabulary, dropped conjuncts, and frame check are trusted, fails on any difference, and checks rind's build emits the code they are about",
     ),
     (
+        r"Armv7/Generated/HolLight\.lean",
+        "rind's AArch32 HOL Light theorems of its assembly, generated from their statements",
+        "rind's proofs in `proofs/hol-light/armv7/`, whose committed statements `admin/prove hol-light` checks against the proven theorems and the bytes rind's Linux build emits; `admin/prove bytes` regenerates each axiom from its theorem's statement with `admin/hol-axioms-armv7`, whose vocabulary, Rust bindings, and frame check are trusted, and fails on any difference",
+    ),
+    (
         r"(X86_64|Aarch64)/(S2nBignum|S2nInvSqrt|MlDsaRoutines)\.lean",
         "s2n-bignum's HOL Light theorems of its assembly, and rind's own of code it runs",
         "published proofs, and rind's in `proofs/hol-light/`, which `admin/prove hol-light` checks; `admin/prove bytes` checks rind's build emits the code they are about",
@@ -73,7 +78,7 @@ GROUPS = [
     (
         r"X86_64/AesCbcVaesFfi\.lean",
         "the Rust call to rind's VAES AES-CBC decryption",
-        "the call binding to the System V contract in `RindIsa/X86_64/AesCbcVaes.lean`; `admin/prove lean` checks that rind's Linux build emits the modeled bytes",
+        "the call binding to the System V contract in `RindIsa/X86_64/AesCbcVaes.lean`. `admin/prove lean` checks the modeled bytes on Linux and `admin/apple-bytes` compares Apple's copy",
     ),
     (
         r"Armv7/Dalek\.lean",
@@ -81,7 +86,7 @@ GROUPS = [
         "published proofs; `admin/prove dalek` checks that every definition the restated functions reach in armv7's configuration is the text BAIF's proofs are about, but for one pinned pair that differs only in local names",
     ),
     (
-        r"(X86_64/(AesModesLow|CtEqual|RsaMont|ShaBlocks|Sha256Shaext|ChaCha20Cipher)|Armv7/(AesHw|AesNeon|ChaCha20Cipher|Curve25519|GhashNeon|GhashV8|Poly1305Asm|Sha1Entry|Sha256Entry|Sha512Entry))\.lean",
+        r"(X86_64/(AesModesLow|CtEqual|RsaMont|ShaBlocks|Sha256Shaext|ChaCha20Cipher)|Armv7/(AesHw|AesNeon|ChaCha20Cipher|GhashNeon|GhashV8|Poly1305Asm|Sha1Entry|Sha256Entry|Sha512Entry))\.lean",
         "rind's own HOL Light proofs of its assembly",
         "rind's proofs in `proofs/hol-light/`, checked against the bytes rind's build emits",
     ),
@@ -103,7 +108,7 @@ GROUPS = [
     (
         r"Aarch64/RsaMont\.lean",
         "rind's combined HOL Light theorem for the aarch64 Montgomery product",
-        "`BN_MUL_MONT_SUBROUTINE_CORRECT` in `proofs/hol-light/aarch64/bn_mul_mont.ml`; `admin/prove hol-light aarch64` checks the Linux object code and the address bounds are trusted in Lean",
+        "`BN_MUL_MONT_SUBROUTINE_CORRECT` in `proofs/hol-light/aarch64/bn_mul_mont.ml`; `admin/prove hol-light aarch64` checks the Linux object code and `admin/apple-bytes` compares Apple's copy. Lean trusts the address bounds on both",
     ),
 ]
 QUOTED = {

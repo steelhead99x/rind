@@ -1,14 +1,16 @@
-# m4: long-term
+# m4: adoption, layout, and deferred external waits
 
 ## Goal
 
-The long-term work of a complete, fully verified library: every hot tier of
-x86_64 and aarch64 proven with vendored VG proofs
-([m4/verified](/quest/m4/verified/README.md)), deeper TCB hardening and
-binary-level proofs ([m4/tcb](/quest/m4/tcb/README.md)), and the correctness
-announcement once hot-tier proofs complete.
+Adoption beyond MoQ ([adoption](/quest/m4/adoption/README.md)), workspace
+layout cleanup ([repo-layout](/quest/m4/repo-layout/README.md)), and work
+deferred by priority or waiting on an outside party, an upstream release, a
+final standard (FN-DSA, HQC, CFRG hybrid KEMs), or contributor-owned hardware.
 
 ## Plan
 
-- `rind-openssl` (OpenSSL 3 provider) and the protocol/PQ primitives have landed; FIPS 140-3 is parked in [m5](/quest/m5/fips/README.md).
-- Rescoped 2026-12-10 (maintainer, `/quest-plan` backlog audit): ✅ split deeper TCB hardening into [m4/tcb](/quest/m4/tcb/README.md) so [correctness-announcement](/quest/m4/correctness-announcement.md) gates on hot-tier proof completeness and vendored VG proofs (rejected: keeping TCB epics inside `m4/verified/`).
+Quests blocked on the outside world record their condition directly under
+`## Waiting` (see [kixel-ai/quest](https://github.com/kixel-ai/quest)), with a
+concrete command or URL to check whether the condition holds. Ranked behind
+formal verification (`m1` through `m3`) and ahead of performance and parked
+work (`m5`).

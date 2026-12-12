@@ -15,5 +15,5 @@ Decided 2026-12-07 (maintainer, `/quest-plan`): ✅ build a reusable Lean `RindI
 
 ## Related
 
-- [x86_64 P-521 replaces microcoded shrd via RindIsa peephole proofs](/quest/m2/speed/p521-shrd-free.md) - applies this prover across all 13 P-521 routines to close the desktop E-core gap
-- [rind's HOL Light proofs are ported to Lean](/quest/m5/verified/hol-light-to-lean.md) - long-term unification of upstream HOL Light proofs with `RindIsa`
+- [x86_64 P-521 replaces microcoded shrd via RindIsa peephole proofs](/quest/m5/speed/p521-shrd-free.md) - applies this prover across all 13 P-521 routines to close the desktop E-core gap
+- [rind's HOL Light proofs are ported to Lean](/quest/m3/verified/hol-light-to-lean.md) - long-term unification of upstream HOL Light proofs with `RindIsa`

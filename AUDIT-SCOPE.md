@@ -27,8 +27,7 @@ shape the second.
 - **Phase 2** is the rest of what rind publishes: ML-DSA, SLH-DSA,
   Argon2id, ristretto255, hash-to-curve, the protocols (OPRF, FROST,
   SPAKE2+, OPAQUE, ECVRF, blind RSA), the other adapters, and the
-  bindings (`rind-python`, `rind-dart`, `rind-openssl`), which add `unsafe`
-  and a C ABI. `rind-fips` is in it only once it is published.
+  bindings (`rind-python`), which add `unsafe` and a C ABI. `rind-fips` is in it only once it is published.
 
 The ML-DSA and SLH-DSA PKCS#8 loaders are in Phase 1: `rind-rustls` enables
 rind's `ml-dsa` feature and loads every PKCS#8 key through rind, so a hostile
@@ -51,9 +50,9 @@ reads them faster.
 
 ### Inventory
 
-Counts are physical lines of tracked files at `4f4909ef`, from
-`admin/audit-scope table`; they are a dated snapshot, which no check keeps
-current, so rerun it at the commit the audit names.
+Counts come from `admin/audit-scope table` at `4f4909ef`, excluding removed
+packages. They count physical lines of tracked files. Rerun the command
+at the commit the audit names.
 `admin/audit-scope files [1|2]` prints every file in a phase with its area,
 lines, and whether it is generated, tab-separated, for an auditor's own
 spreadsheet. "Generated" is code an importer or `admin/parse-asm` writes, or
@@ -116,13 +115,11 @@ Lean `axiom` declarations: 173 in 25 files. `sorry`: 0.
 | `low/generic`: ML-DSA signing and verifying, and Argon2, kernels | 1 | 255 | 0 |
 | `low/x86_64`: ML-DSA signing and verifying, and Argon2, kernels | 8 | 225 | 2,272 |
 | `mid`: KDF, hash-to-curve, and ristretto255 | 10 | 2,978 | 0 |
-| `rind-dart`: Dart FFI and the `cryptography` drop-in | 27 | 7,140 | 0 |
 | `rind-fips`: FIPS module (unpublished) | 38 | 10,662 | 0 |
-| `rind-openssl`: OpenSSL 3 provider | 7 | 2,618 | 0 |
 | `rind-python`: Python bindings and the `cryptography` drop-in | 48 | 5,382 | 0 |
 | `rind` FIPS build glue | 3 | 1,345 | 0 |
 | other `rind-<consumer>` adapters | 60 | 13,092 | 0 |
-| **Total** | **221** | **53,364** | **3,313** |
+| **Total** | **187** | **43,606** | **3,313** |
 
 ### Phase 1 in more detail
 
@@ -237,13 +234,13 @@ restated as a work list:
    ALGORITHMS.md, such as parts of P-384 and P-521, x86_64 SHA-256, the
    portable RSA multiplication (its Montgomery products on 64-bit limbs too,
    whose proof is parked until
-   quest/m4/verified/rsa-verify-portable-four-product.md), and armv7 Ed25519.
+   quest/m1/rsa-verify-portable-four-product.md), and armv7 Ed25519.
 2. Code ported by hand from C or from another Rust backend: aws-lc's
    constant-time SSE2 AES and integer GHASH, and curve25519-dalek's AVX2
    backend, ported to intrinsics.
 3. Imported assembly that runs without a proof: RSAZ, the exponentiation's
-   `bn_power5` and `bn_powerx5`, the AVX2 SHA-2, VAES
-   AES-GCM on macOS, and all of armv7's but its NEON GHASH, its NEON AES's
+   `bn_power5` and `bn_powerx5`, x86_64's scalar SHA-512, and all of
+   armv7's but its NEON GHASH, its NEON AES's
    `vpaes_set_encrypt_key`, `vpaes_encrypt_key_to_bsaes`, `vpaes_encrypt`,
    `vpaes_ctr32_encrypt_blocks`, and bsaes's in-place
    `bsaes_ctr32_encrypt_blocks` from eight blocks on,
@@ -253,10 +250,7 @@ restated as a work list:
    constant-time proofs, its decryption shown in Lean to be FIPS 197's
    equivalent inverse cipher), and BoringSSL's NEON X25519; its copies of aws-lc's x86_64 AVX2 and SSE4.1
    seal and open, read through `admin/chacha20poly1305-x86/generate`, which
-   Lean proves constant-time but not that they compute the AEAD; and Apple's
-   build of its copies of BoringSSL's AVX2 and AVX-512 AES-GCM update
-   kernels, read through `admin/aes-gcm-x86/generate`, which Lean proves
-   constant-time and, as the Linux build emits them, GCM's GCTR and GHASH.
+   Lean proves constant-time but not that they compute the AEAD.
 4. The Lean trust base: for each restated axiom, that it is the upstream
    theorem at the pinned revision, or for a proof rind's fork changes, as
    [`thirdparty/s2n-bignum/RIND.md`](thirdparty/s2n-bignum/RIND.md) lists,

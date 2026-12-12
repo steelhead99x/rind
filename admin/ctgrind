@@ -138,21 +138,11 @@ run_suites() {
 
 # Each adapter's `ctgrind` module of `tests/it` marks the secrets it hands
 # rind, while rind's hooks mark the keys rind generates or parses; the filter
-# leaves out the binary's other modules. rind-openssl's is a binary of its
-# own, since it sets OpenSSL's process-wide secure heap. Python's tests run
-# through its extension, not a Rust lib test binary, which would need
-# libpython.
-#
-# rind-openssl's tests link the target's OpenSSL, which the armv7 jobs'
-# cross toolchain lacks, as `build.yml`'s cross targets do. Its glue is the
-# same Rust on every target, and the unit suite checks rind's armv7 code.
+# leaves out the binary's other modules. Python's tests run through its
+# extension, not a Rust lib test binary, which would need libpython.
 if [ "$suite" = all ] || [ "$suite" = adapters ]; then
-    case " $* " in
-        *armv7-unknown-linux-gnueabihf*) set -- --exclude rind-openssl "$@" ;;
-        *) set -- --test ctgrind "$@" ;;
-    esac
     cargo nextest run --workspace --exclude rind --exclude rind-python --exclude rind-fips --lib --test it --features rind/__ctgrind \
-        -E 'kind(lib) | binary(=ctgrind) | (binary(=it) & test(/^ctgrind::/))' "$@"
+        -E 'kind(lib) | (binary(=it) & test(/^ctgrind::/))' "$@"
 fi
 
 # The FIPS module as it ships, built with rind's hooks: its test marks the

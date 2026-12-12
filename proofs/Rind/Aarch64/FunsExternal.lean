@@ -21,7 +21,7 @@ The rind functions the aarch64 translation leaves opaque, beside those
 `Rind.Aarch64.ChaCha20NeonModel`, and `Rind.Aarch64.Sha256x4Model` model.
 No proof assumes anything about them beyond the axioms
 `Rind.Aarch64.Axioms` lists for each theorem and what each theorem takes
-as a hypothesis. `Rind.Aarch64.RsaMont` states the Linux contract for
+as a hypothesis. `Rind.Aarch64.RsaMont` states the contract for
 `bn_mul_mont`.
 -/
 

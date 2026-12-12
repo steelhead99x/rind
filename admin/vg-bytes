@@ -33,14 +33,17 @@ one line per distinct instruction of the model: its kind (`insn`, `branch`,
 than one, joined by `; `), and its machine code in hex.
 
 Usage: admin/vg-bytes <vg-checkout> <x86_64|aarch64> <out-dir> [--progs <file>] [--vex-progs <file>]
-       [--rind <rind-object>...]
+       [--rind <rind-object>...] [--smoke]
+       admin/vg-bytes --self-test
 """
 
 import argparse
 import collections
+from contextlib import contextmanager
 import re
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 TRIPLE = {"x86_64": "x86_64-unknown-linux-gnu", "aarch64": "aarch64-unknown-linux-gnu"}
@@ -539,6 +542,17 @@ def bind_statics(name, got, got_statics, want, want_statics, bound, text, checke
         bound.add(n)
 
 
+@contextmanager
+def rejects(message):
+    try:
+        yield
+    except SystemExit as e:
+        if message not in str(e):
+            raise
+    else:
+        fail(f"self-test: expected rejection with {message!r}")
+
+
 def self_test():
     """Fails unless `bind_statics` rejects a relocation to a symbol that is
     no static and no routine of the text, to a routine of the text that
@@ -668,6 +682,49 @@ def self_test():
             fail(f"self-test: a differing avx_ifma static failed as {e}")
     else:
         fail("self-test: a differing avx_ifma static passed against VG's")
+
+    # A static's bytes must match too, not only its name and size.
+    def bind_k(data):
+        bind_statics("vg_a", routine("rind::low::vg::K"), {"K": static("rind::low::vg::K", data)},
+                     routine("verified_garbage::K"), {"K": static("verified_garbage::K", "0011")},
+                     set(), text, rind, vg)
+
+    bind_k("0011")
+    for changed in ("0010", "00"):
+        with rejects("K"):
+            bind_k(changed)
+
+    # A one-bit change can even leave the disassembly identical. rind's
+    # copy must still match the exact encoding the cosimulation runs.
+    xor = "xor eax, eax"
+    with rejects("instruction 0"):
+        compare("x86_64", "vg_a", [xor], [Insn(0, "33c0", xor)], [Insn(0, "31c0", xor)],
+                "rind's build", exact=True)
+    tail = [Insn(2, "90", "nop"), Insn(3, "c3", "ret")]
+    with rejects("goes to"):
+        compare("x86_64", "vg_a", ["je 1f", "nop", "1:", "ret"],
+                [Insn(0, "7400", "je 0x2 <vg_a+2>"), *tail],
+                [Insn(0, "7401", "je 0x3 <vg_a+3>"), *tail], "VG's compiled code")
+
+
+@contextmanager
+def flipped_object(a, vendored_by_obj):
+    """Change the first instruction of a routine both targets vendor, then disassemble again."""
+    name = "vg_chacha20_block"
+    for obj, routines in zip(a.rind, vendored_by_obj):
+        if name not in routines:
+            continue
+        data = bytearray(obj.read_bytes())
+        code = bytes.fromhex("".join(i.raw for i in routines[name]))
+        if data.count(code) != 1:
+            fail(f"self-test: cannot locate a unique {name} in {obj}")
+        data[data.index(code)] ^= 1
+        with tempfile.TemporaryDirectory(dir=a.out) as tmp:
+            changed = Path(tmp) / obj.name
+            changed.write_bytes(data)
+            yield changed, name
+        return
+    fail(f"self-test: no object defines {name}")
 
 
 def mask_group(lines, i):
@@ -821,7 +878,7 @@ def check_vex(a, text, rind_names, rind_statics, vg_statics, bound, checked):
                 ours[name] = lines
                 grew = True
     for name in vex:
-        if name not in ours and name not in rind_names:
+        if name not in ours and name not in checked:
             fail(f"vg-print x86_64-vex's {name} is VG's text, but rind's build has no such routine")
     if not ours:
         fail(f"{a.vex_progs} prints only VG's text")
@@ -885,12 +942,15 @@ def check_progs(a, text):
 
 
 def main():
+    if sys.argv[1:] == ["--self-test"]:
+        return self_test()
     p = argparse.ArgumentParser()
     p.add_argument("vg", type=Path)
     p.add_argument("arch", choices=sorted(TRIPLE))
     p.add_argument("out", type=Path)
     p.add_argument("--rind", type=Path, nargs="+", default=[],
                    help="the objects of rind's release build, whose vendored routines to check")
+    p.add_argument("--smoke", action="store_true", help="check a flipped byte in a copy of a rind object")
     p.add_argument("--progs", type=Path,
                    help="`vg-print`'s output: the text of each `Prog` rind's leakage axioms are about")
     p.add_argument("--vex-progs", type=Path,
@@ -943,7 +1003,6 @@ def main():
                 if t.startswith(".p2align "):
                     counts["align"] += 1
                     seen.setdefault(("insn", t), ("insn", [t], NOP))
-    rind_checked = 0
     printed = check_progs(a, text) if a.progs else {}
     # The Rust dispatchers' own statics, `CHOSEN` in each, are no routine's.
     vg_statics, _ = data_symbols(vg_obj, lambda path: "::dispatch::" not in path)
@@ -976,26 +1035,35 @@ def main():
     def vendored_here(path, name):
         return "::avx_ifma::" not in path and (name in text or "::vg::" in path)
 
+    def read_vendored(obj, paths=None):
+        return disassemble(a.arch, obj, vendored_here, paths, SHARED[a.arch])
+
     checked = {}
     vendored_by_obj = []
     for obj in a.rind:
         paths = {}
-        vendored_by_obj.append(
-            disassemble(a.arch, obj, vendored_here, paths, SHARED[a.arch]))
+        vendored_by_obj.append(read_vendored(obj, paths))
         for name, path in paths.items():
             if name in checked:
                 fail(f"rind's build has two routines named {name}: {checked[name]} and {path}")
             checked[name] = path
     rind_names = set()
-    for vendored in vendored_by_obj:
+
+    def check_vendored(vendored):
         for name, insns in vendored.items():
             if name not in text:
                 fail(f"rind's {name} is not a routine of VG's text at this commit")
             compare(a.arch, name, text[name], insns, compiled[name], "rind's build", exact=True)
             bind_statics(name, insns, rind_statics, compiled[name], vg_statics, bound, text, checked,
                          vg_routines, SHARED[a.arch], shared_statics)
-            rind_checked += 1
             rind_names.add(name)
+
+    for vendored in vendored_by_obj:
+        check_vendored(vendored)
+    if a.smoke:
+        with flipped_object(a, vendored_by_obj) as (changed, name):
+            with rejects(f"{name}: instruction 0,"):
+                check_vendored(read_vendored(changed))
     if a.vex_progs:
         if not a.rind:
             fail("--vex-progs needs --rind")
@@ -1003,7 +1071,7 @@ def main():
                                       checked).values():
             add_groups(lines, insns)
     for name in printed:
-        if a.rind and name not in rind_names:
+        if a.rind and name not in checked:
             fail(f"{name} is the text of a `Prog` rind states an axiom about, but rind's build has no such routine")
 
     for (t, vg_raw, llvm_raw), k in sorted(ENCODINGS.items()):
@@ -1017,7 +1085,7 @@ def main():
     print(f"admin/vg-bytes: {a.arch}: {len(bound)} statics the vendored routines reach are "
           f"VG's, byte for byte and relocation for relocation")
     print(f"admin/vg-bytes: {a.arch}: {len(text)} routines, every instruction of VG's compiled code "
-          f"is its text; {rind_checked} of rind's routines checked; "
+          f"is its text; {sum(map(len, vendored_by_obj))} of rind's routines checked; "
           + ", ".join(f"{k} {v}" for k, v in sorted(counts.items()))
           + f"; {sum(1 for k in seen.values() if k[0] in ('insn', 'branch', 'call'))} distinct to cosimulate")
 

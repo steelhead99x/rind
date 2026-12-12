@@ -234,8 +234,8 @@ axioms are below. A change here is a change to the trust base.
 /-- info: 'rind.armv7.verify_spec' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- ct_compare_16_spec,
- ct_compare_bytes_spec,
+ ct_compare_16_spec_generated,
+ ct_compare_bytes_spec_generated,
  sha1_block_data_order_hw_spec,
  sha1_block_data_order_neon_spec,
  sha1_block_data_order_nohw_spec,
@@ -261,7 +261,7 @@ axioms are below. A change here is a change to the trust base.
  Classical.choice,
  Quot.sound,
  dalek_mul_clamped_spec,
- ladder_neon_spec] -/
+ ladder_neon_spec_generated] -/
 #guard_msgs in
 #print axioms x25519_agree
 
@@ -341,8 +341,9 @@ The bitsliced AES's theorems rest on Lean's own axioms and on the ones
 accepted a SAT solver's certificate for one bit-vector identity of the S-box
 circuit, a round step, a key schedule step, the batch layout, or a counter or
 GHASH step. `#bv_axioms` fails on any other but the ones it names after the
-theorem: AES-GCM's tag check also rests on `Rind.Armv7.CtEqual`'s
-restatement of rind's HOL Light proofs of its constant-time compares. So do
+theorem: AES-GCM's tag check also rests on the axioms
+`Rind.Armv7.Generated.HolLight` generates from rind's HOL Light proofs of
+its constant-time compares. So do
 the AEAD API's and the custom-IV key's theorems above `AesGcm`. `AesGcm::new`
 and the theorems that key through it also rest on the crypto extension's and
 NEON's axioms below.
@@ -374,23 +375,23 @@ elab "#bv_axioms " id:ident extra:ident* : command => do
   ghashv8_table_ghash_spec neon_key_new_spec neon_encrypt_block_spec neon_ctr32_bsaes_spec
   neon_ctr32_vpaes_spec neon_table_new_spec neon_table_ghash_spec
 #bv_axioms aes_gcm_encrypt_spec
-#bv_axioms aes_gcm_decrypt_spec ct_compare_16_spec ct_compare_bytes_spec
+#bv_axioms aes_gcm_decrypt_spec ct_compare_16_spec_generated ct_compare_bytes_spec_generated
 #bv_axioms aes_gcm_encrypt_any_spec
-#bv_axioms aes_gcm_decrypt_any_spec ct_compare_16_spec ct_compare_bytes_spec
+#bv_axioms aes_gcm_decrypt_any_spec ct_compare_16_spec_generated ct_compare_bytes_spec_generated
 #bv_axioms aes_gcm_new aes_hw_key_new_spec aes_hw_encrypt_block_spec aes_hw_ctr32_spec ghashv8_table_new_spec
   ghashv8_table_ghash_spec neon_key_new_spec neon_encrypt_block_spec neon_ctr32_bsaes_spec
   neon_ctr32_vpaes_spec neon_table_new_spec neon_table_ghash_spec
 #bv_axioms aes_gcm_seal
 #bv_axioms aes_gcm_seal_append_tag
-#bv_axioms aes_gcm_open_separate_tag ct_compare_16_spec ct_compare_bytes_spec
-#bv_axioms aes_gcm_open ct_compare_16_spec ct_compare_bytes_spec
+#bv_axioms aes_gcm_open_separate_tag ct_compare_16_spec_generated ct_compare_bytes_spec_generated
+#bv_axioms aes_gcm_open ct_compare_16_spec_generated ct_compare_bytes_spec_generated
 #bv_axioms gcm_key_new aes_hw_key_new_spec aes_hw_encrypt_block_spec aes_hw_ctr32_spec ghashv8_table_new_spec
   ghashv8_table_ghash_spec neon_key_new_spec neon_encrypt_block_spec neon_ctr32_bsaes_spec
   neon_ctr32_vpaes_spec neon_table_new_spec neon_table_ghash_spec
 #bv_axioms gcm_key_seal
 #bv_axioms gcm_key_seal_append_tag
-#bv_axioms gcm_key_open_separate_tag ct_compare_16_spec ct_compare_bytes_spec
-#bv_axioms gcm_key_open ct_compare_16_spec ct_compare_bytes_spec
+#bv_axioms gcm_key_open_separate_tag ct_compare_16_spec_generated ct_compare_bytes_spec_generated
+#bv_axioms gcm_key_open ct_compare_16_spec_generated ct_compare_bytes_spec_generated
 
 /-!
 NEON GHASH's theorems also rest on `Rind.Armv7.GhashNeon`'s restatements of
@@ -478,9 +479,9 @@ the constant-time compares'. -/
 #bv_axioms chacha20poly1305.chacha20_poly1305_seal_append_tag chacha.nohw_spec chacha.neon_spec poly1305.square_spec
   poly1305.addmulmod_spec poly1305.neon2_blocks_spec
 #bv_axioms chacha20poly1305.chacha20_poly1305_open_separate_tag chacha.nohw_spec chacha.neon_spec poly1305.square_spec
-  poly1305.addmulmod_spec poly1305.neon2_blocks_spec ct_compare_16_spec ct_compare_bytes_spec
+  poly1305.addmulmod_spec poly1305.neon2_blocks_spec ct_compare_16_spec_generated ct_compare_bytes_spec_generated
 #bv_axioms chacha20poly1305.chacha20_poly1305_open chacha.nohw_spec chacha.neon_spec poly1305.square_spec poly1305.addmulmod_spec
-  poly1305.neon2_blocks_spec ct_compare_16_spec ct_compare_bytes_spec
+  poly1305.neon2_blocks_spec ct_compare_16_spec_generated ct_compare_bytes_spec_generated
 
 /-! `cipher::ChaCha20` rests on the two ChaCha20 contracts alone, and
 XChaCha20-Poly1305's theorems on what ChaCha20-Poly1305's do: HChaCha20 is
@@ -493,4 +494,4 @@ HACL*'s Rust, proven with no axiom. -/
 #bv_axioms chacha20poly1305.randomized_nonce_key_seal_append_tag_vec chacha.nohw_spec chacha.neon_spec
   poly1305.square_spec poly1305.addmulmod_spec poly1305.neon2_blocks_spec
 #bv_axioms chacha20poly1305.randomized_nonce_key_open chacha.nohw_spec chacha.neon_spec poly1305.square_spec
-  poly1305.addmulmod_spec poly1305.neon2_blocks_spec ct_compare_16_spec ct_compare_bytes_spec
+  poly1305.addmulmod_spec poly1305.neon2_blocks_spec ct_compare_16_spec_generated ct_compare_bytes_spec_generated

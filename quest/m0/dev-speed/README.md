@@ -4,7 +4,7 @@
 
 After every child quest merges, verify and record the end-to-end before-and-after CPU time, wall time, and peak RSS across `just check`, `just ci`, and both merge-queue jobs (`Queue build / Build` on x86_64 and `Queue build / Build aarch64 Linux`), targeting ~10x less compile/check CPU and ~7x lower peak `rustc` RSS (~2-3s / ~0.35 GiB local check, ~15-20s / ~0.5 GiB local `just ci`, and ~12-18s merge-queue builds) with zero loss of test, lint, FIPS, or proof coverage. Only if measured `mid/` or `high/` edits still miss the ~2-3s local target after `rind-low` and the non-split quests land, plan follow-ups for splitting `mid`/`high` into family crates or packing `naked_asm!(.byte ...)` into pre-assembled objects.
 
-Non-goals: duplicating `quest.toml` task caching ([quest-task-cache](/quest/m0/quest-task-cache.md)), ARM64 `mbx` remote cache rollout ([queue-mbx-remote-cache](/quest/m1/queue-mbx-remote-cache.md)), or release-gate sharding ([release-checks-speed](/quest/m1/release-checks-speed.md)); changing `rind`'s public crate API; weakening constant-time, FIPS, or formal proof checks.
+Non-goals: duplicating `quest.toml` task caching (quest-task-cache), ARM64 `mbx` remote cache rollout ([queue-mbx-remote-cache](/quest/m1/queue-mbx-remote-cache.md)), or release-gate sharding ([release-checks-speed](/quest/m1/release-checks-speed.md)); changing `rind`'s public crate API; weakening constant-time, FIPS, or formal proof checks.
 
 ## Plan
 
@@ -27,7 +27,6 @@ Closing verification steps once all children land:
 
 ## Related
 
-- [Adopt quest.toml task caching for local and merge-queue checks](/quest/m0/quest-task-cache.md) - complementary content-addressed pass caching
 - [Inherit runner remote mbx cache and add mbx to aarch64 in queue-build.yml](/quest/m1/queue-mbx-remote-cache.md) - companion compile-cache rollout on ARM64
 - [Measure CI and the thinner merge gate after ci-speed's changes](/quest/m1/ci-speed.md) - merge-queue measurement baseline
 - [kixel-ai/dotfiles#861](https://github.com/kixel-ai/dotfiles/issues/861) - content-addressed Nix dev-shell env cache (`nix-env-snap`)

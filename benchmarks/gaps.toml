@@ -23,12 +23,12 @@
 [[gap]]
 operations = ["chacha20poly1305/*/16KB", "chacha20poly1305-open/*/16KB", "xchacha20poly1305/*/16KB"]
 on = ["no AES-NI", "SSE2"]
-quest = "/quest/m2/speed/sse2-poly1305.md"
+quest = "/quest/m5/speed/sse2-poly1305.md"
 
 [[gap]]
 operations = ["sha1/*", "hmac-sha1/*"]
 on = ["portable"]
-quest = "/quest/m2/speed/portable-sha1.md"
+quest = "/quest/m5/speed/portable-sha1.md"
 
 [[gap]]
 operations = ["aes*-kw-unwrap/*/16B", "aes*-kwp-unwrap/*/16B", "aes*-kw-unwrap/*/32B"]
@@ -38,12 +38,12 @@ reason = "Unwrapping a short key takes a fixed 30 to 55 ns more than aws-lc-rs o
 [[gap]]
 operations = ["mlkem768-keygen"]
 on = ["desktop", "kixtop", "mini"]
-quest = "/quest/m2/speed/mlkem768-keygen-lazy-decode.md"
+quest = "/quest/m5/speed/mlkem768-keygen-lazy-decode.md"
 
 [[gap]]
 operations = ["quic-header-protection/aes128", "quic-header-protection/aes256"]
 on = ["kixtop", "mini"]
-quest = "/quest/m2/speed/aarch64-quic-header-protection.md"
+quest = "/quest/m5/speed/aarch64-quic-header-protection.md"
 
 [[gap]]
 operations = ["aes256-gcm/1350B"]
@@ -112,4 +112,4 @@ reason = "Not reproduced: only the November 28 weekly run, which these tier colu
 [[gap]]
 operations = ["oprf-ristretto255-blind"]
 on = ["amd-ryzen-7-255"]
-quest = "/quest/m2/speed/amd-ryzen-7-255-oprf-blind.md"
+quest = "/quest/m5/speed/amd-ryzen-7-255-oprf-blind.md"

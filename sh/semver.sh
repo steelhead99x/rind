@@ -67,7 +67,6 @@ touch "$cache"
 find "$caches" -mindepth 1 -maxdepth 1 -type d -mtime +7 -exec rm -rf {} + 2>/dev/null || true
 
 status=0
-# Unpublished adapters too: release-plz versions rind-openssl from its tags.
 if grep -qE '^[a-z]+(\([^)]*\))?!:' <<<"$subjects"; then
     for adapter in $adapters; do
         grep -q "^$adapter/" <<<"$changed" || continue

@@ -1,6 +1,11 @@
 {
   description = "rind - fast, formally verified cryptography for MoQ";
 
+  nixConfig = {
+    extra-substituters = [ "https://nix.kixel.quest" ];
+    extra-trusted-public-keys = [ "nix.kixel.quest-2:VxG5pPqlpBKsAoH+pudaBvTehL5DRBbkMtblKZnK8qY=" ];
+  };
+
   inputs = {
     # quest's nixpkgs, so every repository's dev shell gets the same C compiler and mbx
     # shares build scripts, proc-macros, and the crates built on them across repositories.
@@ -263,29 +268,6 @@
             '';
             installPhase = "install -D dit-qemu-plugin.so $out/lib/dit-qemu-plugin.so";
           };
-
-          # OpenSSL's `evp_test` and its X25519, Ed25519, ML-KEM, ML-DSA, ECDSA,
-          # and ECDH data, from the source of the OpenSSL the dev shell has.
-          # `sh/openssl.sh` runs them with rind-openssl loaded and preferred.
-          # A static build, so the test runs the library it was built with,
-          # and the default provider inside it.
-          openssl-evp-test = pkgs.stdenv.mkDerivation {
-            pname = "openssl-evp-test";
-            inherit (pkgs.openssl) version src;
-            nativeBuildInputs = [ pkgs.perl ];
-            configurePhase = "perl Configure no-shared no-docs";
-            # Naming the target skips the headers `make` generates first.
-            buildPhase = ''
-              make -j$NIX_BUILD_CORES build_generated
-              make -j$NIX_BUILD_CORES test/evp_test
-            '';
-            installPhase = ''
-              install -D test/evp_test $out/bin/evp_test
-              install -D -t $out/share/evp_test test/recipes/30-test_evp_data/evppkey_{ecx,ecx_sigalg,ecx_kem,mismatch_ecx,ecc,ecdh,ecdsa,ecdsa_sigalg,mismatch}.txt
-              install -D -t $out/share/evp_test test/recipes/30-test_evp_data/evppkey_ml_{kem,dsa}_*.txt
-            '';
-          };
-
           # Intel SDE, which `x86-cpu.yml`, `coverage.yml`, `admin/x86-cpu`,
           # and `admin/ct-sde` run to emulate Intel CPU models. Its license allows use and
           # redistribution only unmodified, so its 64-bit launcher runs as
@@ -738,8 +720,8 @@
                   cargo-nextest
                   cargo-semver-checks
                   # Linters used by `just check` and `just fix`, which skip a
-                  # module whose tools aren't on $PATH. CI sets CI_STRICT=1, which
-                  # turns that skip into an error (see sh/dispatch.sh).
+                  # module whose tools aren't on $PATH; `just ci`'s tasks fail
+                  # instead (see sh/dispatch.sh).
                   shellcheck
                   actionlint
                   # sh/alert.sh reads the workflows.
@@ -849,16 +831,6 @@
               ];
             };
 
-            # The `dart` module of `just ci` runs rind-dart's Dart package
-            # in it. Its own shell, since the SDK would add over 200 MB to
-            # the closure every CI job downloads.
-            dart = mkDevShell {
-              packages = [
-                rust-toolchain
-                pkgs.dart
-              ];
-            };
-
             # `coverage.yml` runs `admin/coverage` in it. On x86_64 Linux it
             # adds `sde`, for the pass that covers the AVX-512 paths, and on
             # Linux the armv7 shell's toolchain, for the armv7 tier.
@@ -874,9 +846,6 @@
                 # aws-lc-rs builds C.
                 pkgs.cmake
                 pkgs.pkg-config
-                pkgs.openssl
-                # rind-dart's tests.
-                pkgs.dart
                 pkgs.git
               ]
               ++ python-shell.packages
@@ -914,16 +883,6 @@
                 };
               };
 
-            # `just ci` runs `sh/openssl.sh` in it, which builds rind-openssl
-            # and runs OpenSSL's `evp_test` with it.
-            openssl = mkDevShell {
-              packages = [
-                rust-toolchain
-                pkgs.jq
-              ];
-              env.OPENSSL_EVP_TEST = openssl-evp-test;
-            };
-
             # `admin/dit-disasm` runs in it: llvm-objdump, and the standard
             # library of the aarch64 targets whose barrier after setting DIT
             # it reads, Apple's and one that is not.
@@ -939,7 +898,6 @@
                 pkgs.python3
               ];
             };
-
             # `admin/prove` and the prove workflow run in it. Lake fetches the
             # Lean toolchain that `proofs/lean-toolchain` names, whose bundled
             # `leantar` reads Mathlib's cache, which nixpkgs' Lean could not.
@@ -1038,10 +996,8 @@
                 rust-stable.minimal
                 pkgs.valgrind
                 pkgs.cargo-nextest
-                # crabgrind finds valgrind's headers through it, and
-                # rind-openssl's tests OpenSSL's.
+                # crabgrind finds valgrind's headers through it.
                 pkgs.pkg-config
-                pkgs.openssl
               ];
 
               env.LIBCLANG_PATH = "${pkgs.llvmPackages.libclang.lib}/lib";

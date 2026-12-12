@@ -202,7 +202,7 @@ them. Builds for `x86_64` macOS are untested.
   and on `x86_64`,
   where `--cfg rind_portable` forces it. `just ci --all`, nightly, also compiles the
   library for `wasm32-wasip2` and `wasm32-unknown-unknown` (its `cross`
-  module), and every published adapter for both, with rind-rustls's and
+  task), and every published adapter for both, with rind-rustls's and
   rind-ring's tests for each (`wasm`); `CHECK_MODULES='cross wasm' just ci`
   does so over a branch's diff. `wasm32-unknown-unknown` enables `getrandom/wasm_js`
   for JavaScript randomness, as rind-ring's `wasm32_unknown_unknown_js` does
@@ -275,7 +275,7 @@ them. Builds for `x86_64` macOS are untested.
   adapter built on it, uses the peripheral with the same task-only
   restriction: that includes OPAQUE's Ristretto255 transcript, P-521
   signing in `rind-aws-lc-rs` and multipart P-521 signing in
-  `rind-signature`, ECDSA in `rind-openssl`, the SHA-512 of `rind-ring`
+  `rind-signature`, the SHA-512 of `rind-ring`
   and `rind-python`, and `rind-digest`'s `Sha512`, so also RustCrypto's
   `Hmac<Sha512>` built on it.
   The peripheral's timing does not depend on its input, so the hardware

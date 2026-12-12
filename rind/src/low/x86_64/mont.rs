@@ -140,6 +140,10 @@ fn nohw(z: &mut [u64], x: &[u64], y: &[u64], m: &[u64], n0: u64) {
 // registers. Each returns 1, which tells aws-lc's C it ran.
 
 #[unsafe(naked)]
+#[cfg_attr(
+    target_vendor = "apple",
+    unsafe(link_section = "__TEXT,__text_bn_mul4x")
+)]
 unsafe extern "sysv64" fn bn_mul4x_mont(
     rp: *mut u64,
     ap: *const u64,
@@ -164,6 +168,10 @@ unsafe extern "sysv64" fn bn_mul4x_mont(
 /// BMI2 and ADX: rind's structured copy of aws-lc's, which `proofs/` proves.
 /// It ignores its third argument, aws-lc's `mulx_adx_capable`.
 #[unsafe(naked)]
+#[cfg_attr(
+    target_vendor = "apple",
+    unsafe(link_section = "__TEXT,__text_bn_sqr8x")
+)]
 unsafe extern "sysv64" fn bn_sqr8x_mont(
     rp: *mut u64,
     ap: *const u64,
@@ -196,6 +204,10 @@ unsafe extern "sysv64" fn bn_sqr8x_mont(
 /// ADX: rind's structured copy of aws-lc's, which `proofs/` proves. It
 /// ignores its third argument, aws-lc's `mulx_adx_capable`.
 #[unsafe(naked)]
+#[cfg_attr(
+    target_vendor = "apple",
+    unsafe(link_section = "__TEXT,__text_bn_sqrx8x")
+)]
 unsafe extern "sysv64" fn bn_sqrx8x_mont(
     rp: *mut u64,
     ap: *const u64,
@@ -229,6 +241,10 @@ unsafe extern "sysv64" fn bn_sqrx8x_mont(
 /// `bn_power5` call this: rind's structured copy of aws-lc's, which
 /// `proofs/` proves.
 #[unsafe(naked)]
+#[cfg_attr(
+    target_vendor = "apple",
+    unsafe(link_section = "__TEXT,__text_sqr8x_i")
+)]
 pub(super) unsafe extern "sysv64" fn bn_sqr8x_internal() {
     // As `bn_sqrx8x_internal`'s below.
     #[cfg(not(target_vendor = "apple"))]
@@ -248,10 +264,13 @@ pub(super) unsafe extern "sysv64" fn bn_sqr8x_internal() {
 /// `bn_sqrx8x_mont` and `bn_powerx5` call, likewise: rind's structured copy
 /// of aws-lc's, which `proofs/` proves.
 #[unsafe(naked)]
+#[cfg_attr(
+    target_vendor = "apple",
+    unsafe(link_section = "__TEXT,__text_sqrx8x_i")
+)]
 pub(super) unsafe extern "sysv64" fn bn_sqrx8x_internal() {
-    // aws-lc's alignment, which raises the section's on ELF but would pad
-    // after the label on Mach-O, whose functions share one, as
-    // `admin/import-aws-lc` says; and its CFI, which Apple's flavor lacks.
+    // On Mach-O the loops' own alignment already aligns the whole section.
+    // Apple's flavor also lacks the CFI frame.
     #[cfg(not(target_vendor = "apple"))]
     core::arch::naked_asm!(
         ".align 32",
@@ -287,6 +306,10 @@ unsafe extern "sysv64" fn bn_mulx4x_mont(
 }
 
 #[unsafe(naked)]
+#[cfg_attr(
+    target_vendor = "apple",
+    unsafe(link_section = "__TEXT,__text_bn_nohw")
+)]
 unsafe extern "sysv64" fn bn_mul_mont_nohw(
     rp: *mut u64,
     ap: *const u64,

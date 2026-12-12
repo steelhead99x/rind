@@ -1,6 +1,7 @@
 # The repository files outside site/ that the site reads, or links with an
-# anchor or line range, so an edit to one can change or break it. sh/dispatch.sh
-# runs the site's check on any diff that touches one, and scripts/check.ts fails
+# anchor or line range, so an edit to one can change or break it. quest.toml's
+# site task lists each among its paths (sh/test-dispatch.sh checks), so `just
+# ci` runs the site's check on any diff that touches one, and scripts/check.ts fails
 # when the build, or a routed adapter's README, needs one this lacks. An extra
 # entry only costs a site check on that file's edits.
 README.md

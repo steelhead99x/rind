@@ -95,6 +95,10 @@ fn mul_mont(z: &mut [u64], x: &[u64], y: &[u64], m: &[u64], n0: u64) {
 
 /// Returns 1, which tells aws-lc's C it ran.
 #[unsafe(naked)]
+#[cfg_attr(
+    target_vendor = "apple",
+    unsafe(link_section = "__TEXT,__text_bn_mont")
+)]
 unsafe extern "C" fn bn_mul_mont(
     rp: *mut u64,
     ap: *const u64,

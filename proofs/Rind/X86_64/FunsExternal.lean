@@ -1270,7 +1270,8 @@ opaque low.x86_64.bignum_copy_row_from_table.bignum_copy_row_from_table_unchecke
   : Slice Std.U64 → Slice Std.U64 → Std.U64 → Std.U64 → Std.U64 → Result (Slice Std.U64)
 
 /-! aws-lc's Montgomery products, behind their Rust wrappers, which
-`Rind.X86_64.RsaMont` proves on `LinuxBuild`. `nohw_spec` restates rind's
+`Rind.X86_64.RsaMont` proves under `LinuxBuild` only for `bn_mulx4x_mont`.
+`nohw_spec` restates rind's
 HOL Light proof of `bn_mul_mont_nohw`. The other four calls use wrapper
 axioms generated from rind's Lean proofs. -/
 

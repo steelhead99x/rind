@@ -5204,14 +5204,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "rind-dart"
-version = "0.3.0"
-dependencies = [
- "crabgrind 0.4.0",
- "rind",
-]
-
-[[package]]
 name = "rind-digest"
 version = "0.11.1"
 dependencies = [
@@ -5233,11 +5225,12 @@ dependencies = [
  "p256 0.14.0",
  "p384 0.14.0",
  "pem",
+ "pem-rfc7468 1.0.0",
  "rcgen",
  "rind",
- "rustls-pki-types",
  "serde_json",
  "x509-cert",
+ "zeroize",
 ]
 
 [[package]]
@@ -5308,10 +5301,8 @@ dependencies = [
  "rand_core 0.6.4",
  "rcgen",
  "rind",
- "rind-dart",
  "rind-dimpl",
  "rind-fips",
- "rind-openssl",
  "rind-python",
  "rind-rcgen",
  "rind-rustls",
@@ -5360,12 +5351,14 @@ version = "0.14.6"
 dependencies = [
  "async-trait",
  "aws-lc-rs",
+ "base64ct",
  "crabgrind 0.4.0",
  "http",
  "object_store",
  "rind",
  "rustls-pki-types",
  "tokio",
+ "zeroize",
 ]
 
 [[package]]
@@ -5380,17 +5373,6 @@ dependencies = [
  "openmls_traits",
  "rind",
  "tls_codec",
-]
-
-[[package]]
-name = "rind-openssl"
-version = "3.0.1"
-dependencies = [
- "crabgrind 0.4.0",
- "openssl-sys",
- "rind",
- "serde_json",
- "zeroize",
 ]
 
 [[package]]
@@ -5463,6 +5445,7 @@ dependencies = [
  "tokio",
  "tokio-rustls",
  "wasm-bindgen-test",
+ "zeroize",
 ]
 
 [[package]]

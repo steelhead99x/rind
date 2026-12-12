@@ -1427,7 +1427,7 @@ vg() {
     hold scratch
     build_asm "$arch"
     rind_index "$arch" >/dev/null
-    admin/vg-bytes "$upstream" "$arch" "$dir" "${progs[@]}" --rind "$out/asm/$arch-units"/*.rcgu.o
+    admin/vg-bytes "$upstream" "$arch" "$dir" "${progs[@]}" --smoke --rind "$out/asm/$arch-units"/*.rcgu.o
     release scratch
     rustc --edition 2024 -O -o "$dir/runner" admin/vg-cosim-runner.rs
     # A case that faults must name its instruction and fail the run, on the
@@ -1826,13 +1826,19 @@ spec_tests() {
     [[ -n $spec_server ]] || release lake
 }
 
+# Print the same 16-byte rows as rind-asm for a function or inline block.
+rind_text() {
+    od -An -v -tx1 -w16 "$1" | awk '{ $1 = $1; gsub(/ /, ""); printf "text %04x %s\n", 16 * (NR - 1), $0 }'
+}
+
 # Checks that each function rind proves in its own extension of VG's AArch64
 # and x86_64 models, `proofs/verified-garbage/RindIsa/`, is in rind's build
 # the machine code its theorem is about: `rind-asm` prints each function's
 # words and relocations on aarch64, and its bytes on x86_64, from the program
 # the theorem names, and the words each static it reads begins with; this
 # prints the same of rind's release build, from the object `asm_function`
-# writes, or on x86_64 the function's own section, and the statics
+# writes, or on x86_64 the function's own section, inline assembly blocks
+# from `asm_block` (including every byte, rejecting relocations), and the statics
 # `rind_static` writes, and fails unless the two are the same. Each aarch64
 # loop rind proves ahead of its function (`provenLoops`), including its
 # closing branch, must be words in a row of that function's, which must have
@@ -1869,10 +1875,15 @@ rind_isa() {
     done <"$dir/want"
     while read -r kind a b c; do
         case $kind in
-        function)
+        function | block)
             n=$((n + 1))
             arch=${a#rind::low::} arch=${arch%%::*}
-            echo "function $a"
+            echo "$kind $a"
+            if [[ $kind == block ]]; then
+                asm_block "$arch" "$a" "$dir/$n.text"
+                rind_text "$dir/$n.text"
+                continue
+            fi
             if [[ $arch == x86_64 ]]; then
                 read -r obj sym <<<"$(rind_symbol x86_64 "$a")"
                 read -r section _ size < <(symbol_bounds "$obj" "$sym")
@@ -1882,7 +1893,7 @@ rind_isa() {
                     return 1
                 fi
                 "$tools/llvm-objcopy" --dump-section="$section=$dir/$n.text" "$obj" "$dir/$n.o"
-                od -An -v -tx1 -w16 "$dir/$n.text" | awk '{ $1 = $1; gsub(/ /, ""); printf "text %04x %s\n", 16 * (NR - 1), $0 }'
+                rind_text "$dir/$n.text"
                 relocations "$obj" "$section" | while read -r off type target; do
                     base=${target%%[-+]0x*} rodata=
                     if [[ $type == R_X86_64_PLT32 ]]; then
@@ -2260,6 +2271,7 @@ bytes() {
         relocation_data "${found%% *}" "$dir/$arch/$name.bin.relocs" "$dir/$arch/$name.bin.data" "$arch"
     done <"$dir/routines"
     admin/prove-bytes check "$dir"
+    admin/prove-bytes-test --smoke "$dir"
     admin/apple-bytes check
     release scratch
     hold hol-axioms
@@ -2313,37 +2325,20 @@ fi
 # kill, a retry in this checkout still waits for their last writes.
 hold lean
 
-# Each hand model quotes the Rust it models. Fail if that Rust has changed, so
-# the model is reviewed with every change to it: print the first item each line
-# starts, from that line to the closing one at its indentation, or to the `;`
-# that ends an item whose first line ends with `=` or `;`, then a blank line.
-items() {
-    local file=$1
-    shift
-    for start in "$@"; do
-        awk -v s="$start" '
-            !p && index($0, s) == 1 { p = 1; ind = substr($0, 1, match($0, /[^ ]/) - 1); eq = /=$/; one = /;$/ }
-            p { print }
-            p && (one || index($0, ind "}") == 1 || (ind == "" && /^[^ }].*;$/) || (eq && /;$/)) { print ""; exit }' "$file"
-    done
-}
-check_quote() {
-    [[ ${#modules[@]} -eq 0 ]] || return 0
-    local path=$1 model=${1#*/}
-    mkdir -p "$(dirname "$out/$model.rs")"
-    shift
-    "$@" | admin/proof-quotes rust "proofs/Rind/$path.lean" "$out/$model.rs"
-}
+source admin/check-quote.sh
 check_quote Aarch64/Sha256HwBinding items rind/src/low/aarch64/sha256.rs 'unsafe fn compress_hw('
 admin/assembly-wrapper-bindings
-items rind/src/high/agreement.rs 'pub struct Algorithm ' 'pub static X25519:' \
-    'pub static ECDH_P256:' 'pub static ECDH_P384:' 'pub static ECDH_P521:' 'pub struct PrivateKey {' \
-    'impl PrivateKey {' 'struct Keyed<' 'struct Ops<' 'impl<K: Agree> Keyed<K> {' >"$out/agreement.rs"
-items rind/src/low/generic/zeroise.rs 'pub(crate) struct ZeroableRef<' 'impl<T> ZeroableRef<T> {' >"$out/zeroise.rs"
-items rind/src/aead/quic.rs 'pub struct Algorithm ' 'impl Algorithm {' 'pub static CHACHA20:' \
-    'impl HeaderProtectionKey {' 'struct Masker<' 'type MaskFn<' 'impl<C: Mask> Masker<C> {' >"$out/quic.rs"
-items rind/src/aead/quic.rs 'pub static AES_128:' 'pub static AES_256:' >"$out/quic-aes.rs"
-items rind/src/cipher.rs 'pub static AES_128:' 'pub static AES_256:' >"$out/cipher.rs"
+if [[ ${#modules[@]} -eq 0 ]]; then
+    items rind/src/high/agreement.rs 'pub struct Algorithm ' 'pub static X25519:' \
+        'pub static ECDH_P256:' 'pub static ECDH_P384:' 'pub static ECDH_P521:' 'pub struct PrivateKey {' \
+        'impl PrivateKey {' 'struct Keyed<' 'struct Ops<' 'impl<K: Agree> Keyed<K> {' >"$out/agreement.rs"
+    items rind/src/low/generic/zeroise.rs 'pub(crate) struct ZeroableRef<' 'impl<T> ZeroableRef<T> {' >"$out/zeroise.rs"
+    items rind/src/aead/quic.rs 'pub struct Algorithm ' 'impl Algorithm {' 'pub static CHACHA20:' \
+        'impl HeaderProtectionKey {' 'struct Masker<' 'type MaskFn<' 'impl<C: Mask> Masker<C> {' >"$out/quic.rs"
+    items rind/src/aead/quic.rs 'pub static AES_128:' 'pub static AES_256:' >"$out/quic-aes.rs"
+    items rind/src/cipher.rs 'pub static AES_128:' 'pub static AES_256:' >"$out/cipher.rs"
+    cat "$out/quic.rs" "$out/quic-aes.rs" >"$out/quic-all.rs"
+fi
 check_quote X86_64/Dispatch cat "$out/agreement.rs" "$out/zeroise.rs" "$out/quic-aes.rs" "$out/cipher.rs"
 check_quote X86_64/QuicDispatch cat "$out/zeroise.rs" "$out/quic.rs"
 p256_items() {
@@ -2678,7 +2673,6 @@ only_quoted() {
 }
 only_quoted rind/src/high/agreement.rs "$out/agreement.rs" '\bOps\b'
 only_quoted rind/src/high/agreement.rs "$out/agreement.rs" '= Algorithm \{'
-cat "$out/quic.rs" "$out/quic-aes.rs" >"$out/quic-all.rs"
 only_quoted rind/src/aead/quic.rs "$out/quic-all.rs" 'Masker(<[^>]*>)? *\{'
 only_quoted rind/src/aead/quic.rs "$out/quic-all.rs" '\.mask *=[^=]'
 only_quoted rind/src/high/digest.rs "$out/DigestDispatch.rs" '\bOps\b'
@@ -4453,18 +4447,18 @@ for file in QuicDispatch DigestAlgorithm DigestDispatch Sha512Context Sha512 Cha
 done
 # RSA verification's portable proofs, which admin/prove wrote from x86_64's
 # over `RsaMont.lean`, are parked in `proofs/parked/`, outside the `Rind`
-# library's glob, until quest/m4/verified/rsa-verify-portable-four-product.md
+# library's glob, until quest/m1/rsa-verify-portable-four-product.md
 # reproves them over the four-product `mul_add`. Copies an earlier run wrote
 # would still match the glob, so they go.
 rm -f proofs/Rind/Portable/{RsaPublic,RsaBytes,RsaIfma,RsaVerify,RsaPss,RsaKey,SignatureBuffer,RsaDispatch}.lean
-# armv7's header-protection, agreement, AEAD, and compares' models and its
-# ChaCha20, X25519, AEAD, and SHA-512 context proofs are x86_64's with the
-# target renamed. X25519's are over `Rind.Armv7.Curve25519`'s dispatch where
+# armv7's header-protection, agreement, and AEAD models and its ChaCha20,
+# X25519, AEAD, and SHA-512 context proofs are x86_64's with the target
+# renamed. X25519's are over `Rind.Armv7.Curve25519`'s dispatch where
 # x86_64's are over s2n-bignum's: the CPU check that picks the routine is
-# NEON's. armv7's compares live in `low::arm::cpu`. SHA-512's context is over
-# `Rind/Armv7/Sha512Entry.lean`'s block-function contract, as the portable
-# backend's is.
-for file in QuicDispatch Dispatch P256Dispatch P384Dispatch P521Dispatch ChaCha20 CtEqual X25519Bytes X25519 Blockwise DigestAlgorithm \
+# NEON's. SHA-512's context is over `Rind/Armv7/Sha512Entry.lean`'s
+# block-function contract, as the portable backend's is. armv7's compares are
+# its own `CtEqual.lean`, over its generated axioms.
+for file in QuicDispatch Dispatch P256Dispatch P384Dispatch P521Dispatch ChaCha20 X25519Bytes X25519 Blockwise DigestAlgorithm \
     Sha512Context AeadDispatch AeadVec AesGcmApi GcmKey; do
     sed 's/X86_64/Armv7/g; s/x86_64/armv7/g; s/low\.armv7\.cpu/low.arm.cpu/g; s/Rind\.Armv7\.S2nBignum/Rind.Armv7.Curve25519/; s/low\.armv7\.curve25519_ifma\.Curve25519Ifma/low.arm.cpu.HaveNeon/g; s/CurveIfmaLadder/NeonCheck/g; s/CurveIfma/NeonCheck/g; s/Rind\.Armv7\.AwsLc/Rind.Armv7.Sha512Entry/' \
         "proofs/Rind/X86_64/$file.lean" >"proofs/Rind/Armv7/$file.lean"
@@ -4484,6 +4478,14 @@ for file in HmacDispatch HmacApi; do
     sed '/^-- BEGIN other hashes$/,/^-- END other hashes$/d; s/X86_64/Armv7/g; s/x86_64/armv7/g' \
         "proofs/Rind/X86_64/$file.lean" >"proofs/Rind/Armv7/$file.lean"
 done
+# armv7's `ct_equal_spec` takes the length fitting the 32-bit argument
+# register, which `verify` discharges from the digest's length of at most 64.
+sed -i 's/(ct_equal_spec hh s t)/(ct_equal_spec hh s t (by obtain ⟨_, -, hnv, hn64⟩ := output_len_eq d.algorithm; omega))/' \
+    proofs/Rind/Armv7/HmacApi.lean
+if ! grep -q 'ct_equal_spec hh s t (by' proofs/Rind/Armv7/HmacApi.lean; then
+    echo "admin/prove: proofs/Rind/X86_64/HmacApi.lean no longer calls ct_equal_spec as armv7's copy rewrites" >&2
+    exit 1
+fi
 # armv7 proves no X-Wing, and its translation does not reach X-Wing's X25519
 # key wrappers, so its X25519 copy leaves out their theorems.
 sed -i '/-- BEGIN xwing/,/-- END xwing/d' proofs/Rind/Armv7/X25519.lean
@@ -4736,7 +4738,7 @@ rind_isa
 # A host that skipped the vectors, or Windows, has no key to save.
 if [[ ${#skipped[@]} -eq 0 && -z ${RIND_WINDOWS_SHELL:-} ]]; then
     result_shell=prove result_key lean admin/prove admin/lean-modules admin/memory-budget admin/spec-tests/check-core-models admin/spec-tests/list-core-models.lean admin/kernel-replay.lean admin/simd-vectors.rs admin/avx512-vectors.rs \
-        admin/assembly-wrapper-bindings admin/test-assembly-axioms.lean admin/test-hol-axioms.lean \
+        admin/check-quote.sh admin/assembly-wrapper-bindings admin/test-assembly-axioms.lean admin/test-hol-axioms.lean \
         admin/import-dalek admin/dalek-closure proofs "$out/SimdVectors.lean" "$out/rind-isa/got" "$out/dalek.lock"
 fi
 [[ -z $key_only ]] || exit 0

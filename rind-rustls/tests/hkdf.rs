@@ -165,12 +165,7 @@ static ALLOCATOR: freed::Record = freed::Record;
 /// Counts the blocks freed on this thread while `op` runs that still hold
 /// the first bytes of `secret`.
 fn leaks(secret: &[u8], op: impl FnOnce()) -> usize {
-    let needle = &secret[..NEEDLE_LEN];
-    let ((), blocks) = freed::freed(op);
-    blocks
-        .iter()
-        .filter(|block| block.windows(NEEDLE_LEN).any(|w| w == needle))
-        .count()
+    freed::leaks(&[&secret[..NEEDLE_LEN]], op)
 }
 
 /// HKDF-Extract's pseudorandom key, HMAC keyed with the salt.

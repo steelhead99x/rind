@@ -1,6 +1,7 @@
 module
 public import Rind.Armv7.X25519Bytes
 public import Rind.Armv7.Dalek
+public import Rind.Armv7.Generated.HolLight
 import Mathlib.Data.LawfulXor.Basic
 @[expose] public section
 open Aeneas Aeneas.Std Result rind.spec
@@ -17,11 +18,10 @@ of x86_64's IFMA check in `Rind.Armv7.X25519`. Both exchange paths and the
 public-key path compute `rind.spec.rfcx25519`; BAIF's ladder is related to it
 by `dalekX25519_eq_rfcx25519`.
 
-Trusted: `ladder_neon_spec`'s restatement of the ladder's theorem, at rind's
-commit, and that each call meets that theorem's premises, which every call
-safe Rust makes does: the three buffers are 32 bytes each, do not wrap the
-address space, and are clear of the code, the return address is an A32 or
-T32 `bx` target, the AAPCS keeps sp 4-aligned, and the 832 bytes below sp
+The generated axiom checks the Rust call against the ladder theorem's
+machine premises: the three buffers are 32 bytes each and do not wrap the
+address space, the output is clear of the code, the return address is an A32
+or T32 `bx` target, the AAPCS keeps sp 4-aligned, and the 832 bytes below sp
 that the routine's frame may use neither wrap the address space nor overlap
 the code or the buffers. HOL Light's separate
 `X25519_NEON_SUBROUTINE_SAFE` proves the ladder's secret-independent
@@ -53,9 +53,10 @@ scalar's and the point's 32 bytes, which it reads as their little-endian
 numbers, and returns the 32 bytes it writes, the little-endian bytes of
 `rfcx25519` of those numbers. -/
 @[step]
-axiom ladder_neon_spec (neon : low.arm.cpu.HaveNeon) (scalar point : Std.Array U8 32#usize) :
+theorem ladder_neon_spec (neon : low.arm.cpu.HaveNeon) (scalar point : Std.Array U8 32#usize) :
     low.arm.curve25519.ladder_neon neon scalar point ⦃ r =>
-      leNat r.val = rfcx25519 (leNat scalar.val) (leNat point.val) ⦄
+      leNat r.val = rfcx25519 (leNat scalar.val) (leNat point.val) ⦄ :=
+  ladder_neon_spec_generated neon scalar point
 
 @[step]
 theorem new_secret_spec (h : Runs) : low.entry.Entry.new_secret ⦃ _ => True ⦄ := by

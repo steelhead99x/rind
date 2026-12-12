@@ -188,9 +188,7 @@ KNOWN_CPUS = [
 
 
 def build():
-    """Builds the release tests and lists them in TESTS.
-
-    Returns them and the libraries they load."""
+    """Builds the release tests, lists them in TESTS, and returns them."""
     # rind-fips is left out: its module refuses CPUs below its baseline, as
     # most of SDE's models are. `cargo test` also runs the doc tests, which
     # this leaves to the native runs: none asserts a CPU path, and each path
@@ -202,7 +200,7 @@ def build():
         check=True,
         encoding="utf-8",
     ).stdout
-    tests, libraries = [], []
+    tests = []
     for line in out.splitlines():
         message = json.loads(line)
         if message["reason"] != "compiler-artifact":
@@ -214,16 +212,9 @@ def build():
                     os.path.relpath(os.path.dirname(message["manifest_path"])),
                 )
             )
-        # A workspace crate's shared library, which its tests load from
-        # beside them, as rind-openssl's do.
-        elif (
-            message["package_id"].startswith("path+file:")
-            and "cdylib" in message["target"]["kind"]
-        ):
-            libraries += [f for f in message["filenames"] if f.endswith(".so")]
     with open(TESTS, "w") as f:
         f.writelines(f"{exe}\t{package}\n" for exe, package in tests)
-    return tests, libraries
+    return tests
 
 
 def tests():
@@ -329,14 +320,12 @@ elif mode == "matrix":
         )
     )
 elif mode == "archive":
-    tests, libraries = build()
+    tests = build()
     with tarfile.open(ARCHIVE, "w") as tar:
         tar.add(TESTS)
-        for path in [exe for exe, _ in tests] + libraries:
-            tar.add(os.path.relpath(path))
-    print(
-        f"Archived {len(tests)} test binaries and {len(libraries)} libraries in {ARCHIVE}"
-    )
+        for exe, _ in tests:
+            tar.add(exe)
+    print(f"Archived {len(tests)} test binaries in {ARCHIVE}")
 elif mode == "test":
     flag, *args = sys.argv[2:]
     model = next((m for m in MODELS if "-" + m[1] == flag), None)

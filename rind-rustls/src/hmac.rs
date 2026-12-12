@@ -7,10 +7,14 @@ use rustls::crypto::tls13::{HkdfExpander, OkmBlock, OutputLengthError};
 
 use crate::backend::{hkdf, hmac};
 
+/// The HMAC behind TLS 1.2's PRF; TLS 1.3's HKDF signs with `rind::hmac` itself.
+#[cfg(feature = "tls12")]
 pub struct Hmac(&'static hmac::Algorithm);
 
+#[cfg(feature = "tls12")]
 pub static SHA256: Hmac = Hmac(&hmac::HMAC_SHA256);
 
+#[cfg(feature = "tls12")]
 pub static SHA384: Hmac = Hmac(&hmac::HMAC_SHA384);
 
 /// TLS 1.3's HKDF over [`SHA256`] or [`SHA384`]. Under `fips` it runs in the
@@ -244,6 +248,7 @@ impl HkdfExpander for Expander {
     }
 }
 
+#[cfg(feature = "tls12")]
 impl crypto::hmac::Hmac for Hmac {
     fn with_key(&self, key: &[u8]) -> Box<dyn crypto::hmac::Key> {
         Box::new(Key(hmac::Key::new(self.0, key)))
@@ -259,8 +264,10 @@ impl crypto::hmac::Hmac for Hmac {
     }
 }
 
+#[cfg(feature = "tls12")]
 struct Key(hmac::Key);
 
+#[cfg(feature = "tls12")]
 impl crypto::hmac::Key for Key {
     fn sign_concat(&self, first: &[u8], middle: &[&[u8]], last: &[u8]) -> crypto::hmac::Tag {
         let mut ctx = hmac::Context::with_key(&self.0);

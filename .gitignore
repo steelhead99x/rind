@@ -208,7 +208,6 @@ proofs/Rind/Armv7/P521Dispatch.lean
 proofs/Rind/Armv7/X25519Bytes.lean
 proofs/Rind/Armv7/X25519.lean
 proofs/Rind/Armv7/ChaCha20.lean
-proofs/Rind/Armv7/CtEqual.lean
 proofs/Rind/Armv7/Blockwise.lean
 proofs/Rind/Armv7/DigestAlgorithm.lean
 proofs/Rind/Armv7/DigestDispatch.lean

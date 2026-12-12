@@ -122,6 +122,10 @@ fn hw_cbc(key: *const u8, iv: &[u8; 16], blocks: &mut [[u8; 16]], encrypt: bool)
 // It takes the System V ABI on every OS, since its text is aws-lc's ELF and
 // Mach-O flavors, which read their arguments from its registers.
 #[unsafe(naked)]
+#[cfg_attr(
+    target_vendor = "apple",
+    unsafe(link_section = "__TEXT,__text_aes_cbc")
+)]
 unsafe extern "sysv64" fn aes_hw_cbc_encrypt(
     input: *const u8,
     output: *mut u8,

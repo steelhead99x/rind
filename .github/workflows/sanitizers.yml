@@ -34,8 +34,7 @@ jobs:
       # allocator. No C dependency is instrumented, since aws-lc-sys only is
       # when asked, so no second runtime is linked. `-rdynamic` exports the
       # runtime, which is linked statically into each test, to the libraries
-      # it loads, as OpenSSL does rind-openssl's provider; clang exports it
-      # the same way. `rind_cpu_disable` lets the release build honour the
+      # it loads; clang exports it the same way. `rind_cpu_disable` lets the release build honour the
       # denied tiers.
       RUSTFLAGS: "-Zsanitizer=address -Clink-arg=-rdynamic --cfg rind_cpu_disable"
       # Leaks are not checked: tests leak on purpose, and a forked child
@@ -50,11 +49,11 @@ jobs:
           persist-credentials: false
 
       - name: Install nightly toolchain
-        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
         with:
           toolchain: nightly
 
-      - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
+      - uses: taiki-e/install-action@b581dad4aab2de49d9f6c9a8dfadeeef765c8960 # v2.90.13
         with:
           tool: cargo-nextest@0.9.152
 
@@ -92,12 +91,12 @@ jobs:
           persist-credentials: false
 
       - name: Install nightly toolchain
-        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
         with:
           toolchain: nightly
           components: rust-src
 
-      - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
+      - uses: taiki-e/install-action@b581dad4aab2de49d9f6c9a8dfadeeef765c8960 # v2.90.13
         with:
           tool: cargo-nextest@0.9.152
 

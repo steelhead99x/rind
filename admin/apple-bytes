@@ -26,15 +26,15 @@ functions), and every pyca/verified-garbage `vg_*` function rind defines, and th
 statics their proofs read through a register; a row covers one whose upstream
 or Rust name its proof names. A routine is covered on macOS only if its bytes match and they would
 match in any layout: on Linux each naked function has a section of its own,
-whose alignment the routine's own `.p2align` sets, but Mach-O puts them all in
+whose alignment the routine's own `.p2align` sets, but by default Mach-O puts them in
 one `__text` and promises the entry only the alignment rustc writes before it
 (4 bytes), so an alignment inside the routine above that pads by wherever the
 entry lands, and an `asm!` block by wherever rustc places it in its function.
 A naked function that starts a Mach-O section of its own (`link_section`,
 named `__text<suffix>` so this reads it as code) keeps that section's
-alignment at its entry wherever the linker puts it, as on Linux.
-Such a routine matching here (as x86_64's `sha512_block_data_order_avx` does
-at 16 codegen units) promises nothing about another build.
+alignment at its entry wherever the linker puts it. For these functions
+also check that Mach-O preserves at least the ELF section's alignment, even
+when the loops inside need less.
 
 A routine that differs or matches only in this layout passes only if
 `UNCHECKED` says why no row without `os = "linux"` runs it, and no such row
@@ -217,11 +217,11 @@ def is_text(section):
 
 @functools.cache
 def sections(obj):
-    """`obj`'s Mach-O sections, by `SEGMENT,name`, as (address, alignment in
-    bytes). An ELF object's sections each start at 0, so it needs none."""
+    """Sections by name (`SEGMENT,name` on Mach-O), as (address, alignment
+    in bytes). ELF gives the alignment in bytes, Mach-O as a power of two."""
     out, name, segment, address = {}, None, None, None
     for line in tool("llvm-readobj", "--sections", obj).splitlines():
-        if m := re.match(r"^\s*(Name|Segment|Address|Alignment): (\S+)", line):
+        if m := re.match(r"^\s*(Name|Segment|Address|Alignment|AddressAlignment): (\S+)", line):
             key, value = m.groups()
             if key == "Name":
                 name = value
@@ -229,6 +229,8 @@ def sections(obj):
                 segment = value
             elif key == "Address":
                 address = int(value, 16)
+            elif key == "AddressAlignment":
+                out[name] = (address, int(value))
             else:
                 out[f"{segment},{name}"] = (address, 1 << int(value))
     return out
@@ -568,10 +570,13 @@ def extract(arch, triple, kind, path, found):
         sys.exit(f"admin/apple-bytes: {path} is defined {len(found[path])} times in the {triple} build; admin/prove's rind_symbol refuses that too")
     obj, sym = found[path][0]
     apple = "apple" in triple
+    own = 1
     if kind == "naked":
         insns = trim(disassemble(arch, obj, sym))
         body, entry = assembly(triple, obj, sym) if apple else ([], 1)
-        layout = fragile(body, max(entry, own_section(obj, sym)) if apple else entry)
+        if apple:
+            own = own_section(obj, sym)
+        layout = fragile(body, max(entry, own))
     else:
         insns, block = asm_block(arch, triple, obj, sym)
         # rustc places a block wherever its function's code puts it, so any
@@ -580,7 +585,7 @@ def extract(arch, triple, kind, path, found):
     if not insns:
         return None
     data, relocs, statics = masked(arch, triple, insns, obj, sym)
-    return {"insns": insns, "data": data, "relocs": relocs, "statics": statics, "entry": insns[0][0], "fragile": layout}
+    return {"insns": insns, "data": data, "relocs": relocs, "statics": statics, "entry": insns[0][0], "fragile": layout, "own": own}
 
 
 @functools.cache
@@ -642,6 +647,12 @@ def compare(arch, kind, path, linux_idx, apple_idx):
         return "differs", f"{why}: linux {len(lin['data'])} B, apple {len(app['data'])} B, apple entry at {app['entry'] % 64} mod 64"
     if app["fragile"]:
         return "fragile", f"{len(lin['data'])} B, but it aligns to {app['fragile']} B inside, more than Apple's layout promises it, so another build moves its padding"
+    if app["own"] > 1:
+        obj, sym = linux_idx[path][0]
+        section, _, _ = home(obj, sym)
+        alignment = sections(obj)[section][1]
+        if app["own"] < alignment:
+            return "differs", f"entry alignment: linux {alignment} B, apple {app['own']} B"
     return "same", f"{len(lin['data'])} B"
 
 
@@ -674,33 +685,9 @@ def check(args):
 # nothing checked; an entry whose routine now matches fails too, so the list
 # stays exact.
 UNCHECKED = {
-    ("aarch64", "bn_mul_mont"): "RSA's Montgomery products, which no aarch64 row covers",
-    ("aarch64", "sha512_block_data_order_nohw"): "SHA-512 without its instructions, which Apple's targets enable at compile time, so only its rows that say os = \"linux\" run it",
-    ("aarch64", "vg_sha256_compress_sha2"): "PBKDF2-HMAC-SHA256's block function, which no row covers",
-    ("x86_64", "aes_gcm_dec_update_vaes_avx2"): "AES-GCM with VAES, whose row says os = \"linux\"",
-    ("x86_64", "aes_gcm_enc_update_vaes_avx2"): "AES-GCM with VAES, whose row says os = \"linux\"",
-    ("x86_64", "aes_hw_cbc_encrypt"): "AES-CBC, which no row covers",
-    ("x86_64", "aes_hw_ctr32_encrypt_blocks"): "AES-CTR, which no row covers",
-    ("x86_64", "bn_mul4x_mont"): "RSA's Montgomery products outside the Karatsuba ones the RSA rows name",
-    ("x86_64", "bn_mul_mont_nohw"): "RSA's Montgomery products outside the Karatsuba ones the RSA rows name",
-    ("x86_64", "bn_mulx4x_mont"): "RSA's Montgomery products outside the Karatsuba ones the RSA rows name",
-    ("x86_64", "bn_sqr8x_internal"): "RSA's Montgomery products outside the Karatsuba ones the RSA rows name",
-    ("x86_64", "bn_sqr8x_mont"): "RSA's Montgomery products outside the Karatsuba ones the RSA rows name",
-    ("x86_64", "bn_sqrx8x_internal"): "RSA's Montgomery products outside the Karatsuba ones the RSA rows name",
-    ("x86_64", "bn_sqrx8x_mont"): "RSA's Montgomery products outside the Karatsuba ones the RSA rows name",
-    ("x86_64", "chacha20_ctr32_ssse3_4x"): "ChaCha20 without AVX2, which no row covers",
-    ("x86_64", "compute_iv_stdcall"): "AES-GCM with AVX and MOVBE, whose row says os = \"linux\"",
-    ("x86_64", "ecp_nistz256_point_add_affine"): "P-256, whose x86_64 rows say os = \"linux\"",
-    ("x86_64", "ecp_nistz256_point_add_affinex"): "P-256, whose x86_64 rows say os = \"linux\"",
-    ("x86_64", "gcm128_decrypt_opt"): "AES-GCM with AVX and MOVBE, whose row says os = \"linux\"",
-    ("x86_64", "gcm128_encrypt_opt"): "AES-GCM with AVX and MOVBE, whose row says os = \"linux\"",
-    ("x86_64", "gcm256_decrypt_opt"): "AES-GCM with AVX and MOVBE, whose row says os = \"linux\"",
-    ("x86_64", "gcm256_encrypt_opt"): "AES-GCM with AVX and MOVBE, whose row says os = \"linux\"",
-    ("x86_64", "seal_avx2"): "aws-lc's ChaCha20-Poly1305, which runs without AVX-512 IFMA or on Zen 4 below 800 bytes, where no row covers it",
-    ("x86_64", "seal_sse"): "aws-lc's ChaCha20-Poly1305 without AVX2, where no row covers it",
-    ("x86_64", "sha256_block_data_order_avx2"): "SHA-256 with AVX2, whose rows say os = \"linux\"",
-    ("x86_64", "sha512_block_data_order_avx"): "SHA-512 with AVX, whose rows say os = \"linux\"",
-    ("x86_64", "sha512_block_data_order_avx2"): "SHA-512 with AVX2, whose rows say os = \"linux\"",
+    ("aarch64", "sha512_block_data_order_nohw"): "Apple's targets enable SHA-512 at compile time, so only the Linux rows run the scalar routine",
+    ("x86_64", "bn_mulx4x_mont"): "Apple's copy includes an attribution string after the return. The RSA rows use Karatsuba",
+    ("x86_64", "chacha20_ctr32_ssse3_4x"): "the proof also needs ZERO and ROT16 in one fixed layout, which Mach-O does not guarantee. No row covers this path",
 }
 
 

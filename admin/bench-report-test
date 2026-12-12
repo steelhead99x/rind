@@ -628,6 +628,20 @@ class Verified(unittest.TestCase):
         h = {"cpu": {"arch": "x86_64"}, "os": "Linux", "rind_cpu": {"cpuid": ifma | {"zen4": 1}}}
         self.assertEqual(br.status_of(br.proof_for(table, "rind", "chacha20poly1305/32B", h)), "partial")
 
+    def test_intel_mac_uses_the_proofs_for_its_cpu(self):
+        table = br.load_verified()
+        features = dict.fromkeys(["intel", "ssse3", "sse4.1", "avx", "aes", "pclmulqdq", "movbe"], 1)
+        for avx2 in [0, 1]:
+            cpu = features | dict.fromkeys(["avx2", "bmi1", "bmi2", "popcnt"], avx2) | {"sha": 0, "vaes": 0}
+            h = {"cpu": {"arch": "x86_64"}, "os": "macOS", "rind_cpu": {"cpuid": cpu}}
+            for row in ["sha512/16KB", "p256-ecdh", "aes128-gcm-open/32B", "sha256/16KB"]:
+                with self.subTest(avx2=avx2, row=row):
+                    # Without AVX2 or SHA-NI, SHA-256 still runs an unproven block function.
+                    status = "partial" if not avx2 and row == "sha256/16KB" else "full"
+                    entry = br.proof_for(table, "rind", row, h)
+                    self.assertIsNotNone(entry)
+                    self.assertEqual(br.status_of(entry), status)
+
     def test_aarch64_sha512_with_and_without_sha3_is_full(self):
         table = br.load_verified()
         for sha3, status in [(1, "full"), (0, "full")]:
@@ -661,13 +675,18 @@ class Verified(unittest.TestCase):
                         e = br.proof_for(table, "rind", row, h)
                         self.assertEqual(e is not None and br.status_of(e) == "full", row in earning)
 
-    def test_p521_has_no_tick_until_measured_since_its_proof(self):
+    def test_p521_earns_its_tick_only_when_measured_since_its_proof(self):
+        # The proven comb and twin multiplication first ran in kixel-ai/rind#1551.
+        proven = "8babc5bc7e7fd0c1f318a616d63d7fb9226870b7"
         table = br.load_verified()
         for arch in ["x86_64", "aarch64"]:
-            h = {"cpu": {"arch": arch}, "os": "Linux", "rind_cpu": {"cpuid": {}}}
-            for row in ["p521-ecdh", "p521-ecdsa-sign", "p521-ecdsa-verify", "p521-ecdsa-verify-der"]:
-                with self.subTest(arch=arch, row=row):
-                    self.assertIsNone(br.proof_for(table, "rind", row, h))
+            for commit, mark in [("", None), (f"{proven}^", None), (proven, "✓"), ("HEAD", "✓")]:
+                h = {"commit": commit, "cpu": {"arch": arch}, "os": "Linux"}
+                for row in ["p521-ecdh", "p521-ecdsa-sign", "p521-ecdsa-verify", "p521-ecdsa-verify-der"]:
+                    with self.subTest(arch=arch, commit=commit, row=row):
+                        proof = br.proof_for(table, "rind", row, h)
+                        self.assertEqual(br.mark_of(proof) if proof else None, mark)
+
 
     def test_since_gates_result_ticks_but_not_the_current_code(self):
         # A result measured before `since` ran other code, so it earns no
@@ -772,7 +791,7 @@ class Gaps(unittest.TestCase):
         gaps = self.load(self.X25519, self.SHA256)
         self.assertEqual([round(r, 2) for _, c in gaps for r, _ in c.values()], [1.5, 1.25])
         table = "\n".join(br.gap_table(gaps))
-        self.assertIn("| X25519 | `nixos` | 1.50× (ring) | [m3: deferred](quest/m3/README.md) |", table)
+        self.assertIn("| X25519 | `nixos` | 1.50× (ring) | [m3: cold-tier proofs and retiring HOL Light](quest/m3/README.md) |", table)
         self.assertIn("| `sha256/*/64B` | x86_64 tier | 1.25× (ring) | r |", table)
         # A reason's pipe stays inside its cell.
         piped = self.load(self.X25519, {**self.SHA256, "reason": '"- a | b"'})

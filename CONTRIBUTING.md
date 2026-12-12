@@ -57,17 +57,22 @@ families it touches, by the map in `admin/test-scope.toml`, and skips the
 dependents too unless it changes a public signature or a file other than Rust
 source; a test added to
 `rind/tests/`, or a primitive's new file, needs its entry there, which `just
-check` checks. `just ci` runs the pre-PR gate over the same diff, adding
-the Rust targets' other builds and the docs, the site, and the semver marks.
-`just ci` and the merge queue test every dependent, but for such a scoped
-change leave out each one whose families in the map's `[adapters]` it touches
-none of; a crate that starts calling another family needs its entry updated,
-which every check of Rust crates checks. `just ci --all` runs every module over
-the whole tree, the cross, MSRV, wasm, no-std, adapter-API, constant-time,
-structure, Python, Dart, OpenSSL, patch, and `admin/build-cost` fixture modules
-among them. The full matrix runs nightly. `CHECK_MODULES=cross just ci` runs one
-module over the diff. Each runs three modules at a time (`sh/dispatch.sh` lists
-the `CHECK_*` variables that change that); the
+check` checks; a crate that starts calling another family needs its entry in
+the map's `[adapters]` updated, which `just check` checks too. `just check`
+runs three modules at a time (`sh/dispatch.sh` lists the `CHECK_*` variables
+that change that).
+`just ci` runs the pre-PR gate over the same diff: the tasks in
+[`quest.toml`](quest.toml) the diff reaches, through `quest test` (`sh/ci.sh`).
+Its `pr` tier is the merge queue's set, which tests every crate the diff
+changes and every dependent; `just ci` adds the Rust targets' other builds and
+the docs (`rs-extended`), the site, and the semver marks. Quest keeps each
+passing task's result on this host, keyed on what it reads, so a rerun on
+unchanged inputs, such as the pre-push hook's after a `just ci`, takes
+seconds. `just ci --all` runs every task over the whole tree with no reuse,
+the cross, MSRV, wasm, no-std, adapter-API, constant-time, structure, Python,
+patch, and `admin/build-cost` fixture tasks among them. The
+full matrix runs nightly. `CHECK_MODULES=cross just ci` runs one task over the
+diff. The
 scheduled workflows' tools are in [TESTING.md](TESTING.md#running-the-tools),
 including scoped Lean builds for proof development.
 
@@ -88,8 +93,7 @@ Each crate's integration test files are modules of one binary,
 dependencies again. A file keeps a `tests/NAME.rs` binary of its own when it
 is its crate's only one, or when it cannot share a process with the others:
 it installs a `#[global_allocator]` or a process-wide default, forks while no
-other test may run, or changes a library's global state, as rind-openssl's
-secure heap test does. An adapter's constant-time checks are `tests/it`'s
+other test may run, or changes a library's global state. An adapter's constant-time checks are `tests/it`'s
 `ctgrind` module, whose marks are no-ops outside valgrind; `admin/ctgrind`
 runs that module alone.
 
@@ -153,7 +157,7 @@ Have at least these sections:
 For PRs you write, run `just check` before every push and `just ci` before opening a PR, marking it ready, or pushing to a ready PR. CI runs no checks on pull requests. The queue and `just release-check` cover release-plz's release PR.
 
 For Dependabot PRs, inspect the lockfile diff and confirm the PR leaves the review tools and their configuration untouched. Run `sh/cooldown.sh <base>` and `cargo vet --locked` on the PR's head for local review. Run `just ci` only in the merge queue or in a disposable VM or container with a clean home, no tokens, and no SSH agent. Dependency updates can run new build scripts and tests. Check the [prebuilt version rules](#releases) before queueing a lockfile update.
-Compare `just ci-select <base>` with `CHECK_QUEUE=1 just ci-select <base>` to see which applicable checks the queue omits, counting `rs` among them when selected, since the queue's stops at the tests. If any are omitted, run `just ci <base>` in the disposable runner before picking the PR.
+Compare `just ci-select <base>` with `CHECK_QUEUE=1 just ci-select <base>` to see which applicable checks the queue omits (`rs-extended`, `semver`, and `site` are the only ones it can). If any are omitted, run `just ci <base>` in the disposable runner before picking the PR.
 
 Never run an outside contributor's PR (its author lacks write access) on your own host: its `justfile`, build scripts, and tests run with your credentials. Its first run is the merge queue's, after the maintainer has read it and picked it. To test trusted code on another platform, such as macOS, run the checks on a host that has it over SSH.
 
@@ -161,7 +165,7 @@ The scheduled workflows run as [TESTING.md](TESTING.md#scheduled-workflows) list
 PRs land on `main` through GitHub's merge queue, one PR at a time, as squash commits.
 Queue the reviewed head with `quest merge <pr> --land <sha>` (`/quest-merge` does this).
 `queue-pr.yml`'s `pull_request_target` run reports the required `Queue build / Build` check as a skipped job on each push to or edit of a pull request, a fork's included, running `main`'s copy with read access only, without checking out the PR or starting a runner; a head pushed with a `GITHUB_TOKEN` starts no run, so edit its PR's title or body to report it, and GitHub starts no `pull_request_target` run for a fork branch named like a SHA, so open that PR again from another branch. `queue.yml` runs only for the merge group, so no pull request's run can hide the group's checks. The merge group runs `just ci` against the merge group's base on the self-hosted runner, and that job's own result decides the group, unless a fork PR pushed at the group's public commit reports its skipped contexts there: accepted, since a group holds only picked PRs (see `queue-pr.yml`).
-It runs the host's Rust tests, but for `rind-fips`'s on a `rind` change that touches no FIPS code (`fips_touched` in `sh/dispatch.sh`), which a check of the module's code under its cfg replaces, and the quick repository lints (`CHECK_QUEUE` in `sh/dispatch.sh`). Changes under `admin/wasm-fixture/` also lint the fixture and published adapters for `wasm32-unknown-unknown`, where the fixture's dependencies are enabled. The rest of `rs` (the other targets' builds, rind's feature sets, the FIPS module unless its crates change, the doc tests, and the docs) and the slower `pr` modules run locally in `just ci` before the PR and again in `check.yml`'s nightly run, where a break two PRs make only together shows and alerts. The remaining checks, including the Intel SDE models, `regenerate`, and `prove`, run on schedule.
+It runs `quest.toml`'s `pr` tier with no pass reused from the runner's disk (`CHECK_QUEUE` in `sh/ci.sh`): the host's Rust tests of every crate the group changes and their dependents, and the quick repository lints. Changes to the FIPS crates also check the module under its cfg and answer ACVP offline (`fips`), and changes under `admin/wasm-fixture/` also lint the fixture and published adapters for `wasm32-unknown-unknown`, where the fixture's dependencies are enabled (`wasm-fixture`). The rest of `rs` (`rs-extended`: the other targets' builds, rind's feature sets, the FIPS module on a change to rind, the doc tests, and the docs) and the slower nightly tasks run locally in `just ci` before the PR and again in `check.yml`'s nightly run, where a break two PRs make only together shows and alerts. The remaining checks, including the Intel SDE models, `regenerate`, and `prove`, run on schedule.
 Beside it, `Queue build / Build aarch64 Linux` runs the group's tests natively on aarch64, on the `public-linux-arm64` runner, a VM on the maintainer's Mac mini that kixel-ai's dotfiles sets up, and is reported as skipped on pull requests the same way; main's ruleset requires its context too, so it fails the group as `Build` does.
 These builds live in `.github/workflows/queue-build.yml`, which the merge group calls from `main`, so a PR's edit to it runs only after the PR lands.
 A PR the queue drops for a failed build or a conflict gets a Codex fixer, which requeues it or hands it back with a diagnosis.
@@ -206,7 +210,7 @@ A PR that adds such a workaround adds its entry there and names the entry in the
 # Releases
 
 `just ci` runs `sh/semver.sh` over each published crate a PR changes ([STABILITY.md](STABILITY.md#checked-before-every-release)): a breaking change to `rind` needs `!` in the PR title, and an adapter's needs `!` with the adapter's name as the scope, as in `fix(rind-ring)!:`, or a move to its upstream's next breaking release.
-A PR with any `!` also sets the next version of every adapter it changes by hand (its next patch, or its upstream's next breaking release), rind-openssl included, even when the adapter only follows a rind rename; a version already newer than the adapter's latest release tag stands.
+A PR with any `!` also sets the next version of every adapter it changes by hand (its next patch, or its upstream's next breaking release), even when the adapter only follows a rind rename; a version already newer than the adapter's latest release tag stands.
 
 release-plz opens a release PR from `main`, and publishing happens only when that PR merges.
 release-plz manages crate versions, with the manual bumps described below.
@@ -215,7 +219,6 @@ Release-plz regenerates the notes from commit titles on every run, so a correcti
 Delete an entry once its release ships.
 It creates a GitHub Release for each tag it pushes, with its changelog entry as the body, and only rind's marked latest.
 If creating one fails, the release job stops there and alerts, leaving later crates and pyrind's PyPI upload undone. Rerun the failed `Release` run, which finishes them but skips the tag already pushed, then create that tag's Release by hand with `gh release create <tag> --verify-tag --latest=false --title <tag> --notes-file <its CHANGELOG.md entry>`, passing `--latest` for rind's.
-A `rind-openssl-v*` tag without its Release fails only the run's `Find an unattached rind-openssl release` job; once the Release exists, rerun that run's failed jobs, which attach its prebuilt libraries (`sh/openssl-unreleased.sh`).
 A rerun uses the workflow and scripts as of the release's commit, so when one of them caused the failure, land the fix, then run `gh workflow run release.yml --ref main -f before=<the release commit's parent>`. That run uploads whatever pyrind and pyrind-cryptography release PyPI lacks (`sh/pypi-unpublished.sh`) and publishes any crate the release left undone.
 The publish job hashes the `cargo package` archive and uses that digest to check the crates.io download immediately after Cargo succeeds. It attests the verified archives in the same job, including on a partial release. A missing attestation fails the job after release-plz has finished creating tags and GitHub Releases for its successful publishes.
 Rerunning the job cannot sign a crate an earlier attempt published, since release-plz skips that version and the publisher's digest stayed in that attempt's runner, so the rerun passes with it unsigned.
@@ -225,24 +228,23 @@ If the error says the crates.io checksum differs from the publisher's archive, c
 `sh/package-preflight.sh` packages every crate the next release could publish in one `cargo package`, verifying each against its siblings' archives, so a manifest error or missing build input in a late adapter shows before `rind` uploads; it needs no crates.io credentials and uploads nothing.
 
 A release PR merges only after `just release-check` passes at its head, so nothing publishes that the full suite has not passed.
-It dispatches every scheduled workflow but `bench`, `dart-libraries`, and `Scorecard` on the PR's branch, so each runs its whole scheduled matrix on the head, and waits for them all, which takes as long as the slowest.
+It dispatches every scheduled workflow but `bench` and `Scorecard` on the PR's branch, so each runs its whole scheduled matrix on the head, and waits for them all, which takes as long as the slowest.
 An agent merging a release PR, as `/quest-merge` does, runs it first.
 It records the result as the `release-check` status on the head the runs tested, so a release-plz update to the PR needs a new run.
-A release PR that raises rind's minor version also waits for a refresh of the benchmark report (maintainer, 2026-11-09), planned as a quest from `quest/m2/bench-report-refresh.md`'s last version in git history and run as [Updating this report](BENCHMARKS.md#updating-this-report) describes, so the report measures what ships.
+A release PR that raises rind's minor version also waits for a refresh of the benchmark report (maintainer, 2026-11-09), planned as a quest from `quest/m5/bench-report-refresh.md`'s last version in git history and run as [Updating this report](BENCHMARKS.md#updating-this-report) describes, so the report measures what ships.
 `just ci` fails a scheduled workflow that a dispatch would not run whole.
 Before a release PR's commit publishes, `release.yml`'s Proofs job waits for a `prove` run on `main` with the commit's inputs to pass (`sh/release-proved.sh`): that run checked the bytes, the cosimulation, and every HOL Light and Lean proof of the released code that main had not passed on the same inputs. A failure there stops the release and alerts. After a flake, rerun that `prove` run's failed jobs, then the failed `Release` run; a real failure needs a fix on main and a new release PR.
 
 Each published `rind-<consumer>` adapter's version begins with the breaking part of the upstream version it adapts (major.minor below 1.0, major from 1.0 on), so rind-rustls 0.23.x adapts rustls 0.23; the rest of the version is the adapter's own.
 `sh/adapter-versions.sh`, in `just ci`, fails when the two drift.
-rind-openssl, unpublished, declares OpenSSL 3 as its upstream, so the same check keeps its major at 3, the provider ABI its libraries load into: a `!` PR that changes it sets its next 3.x version by hand, which release-plz then releases as is.
 An adapter's API is its upstream's, so it changes only with upstream's; the PR that moves an adapter to upstream's next breaking release sets the adapter's version to match.
 release-plz cannot cap a bump: a breaking change it finds in an adapter, by cargo-semver-checks or a `!` commit that touches the adapter's files, makes its release PR propose the next breaking version, which that check then fails. `sh/semver.sh` catches the `!` in the PR that carries it.
 A change that restores upstream's API fixes a bug: set its patch version by hand, and the maintainer yanks the divergent releases if needed. Hold or revert any other breaking change.
 A version set by hand ahead of the published one is kept as is, and the next release PR publishes it.
 
-A `Cargo.lock` update that changes the production dependencies of `rind-python`,
-`rind-openssl`, or `rind-dart` needs a stable version in the affected
-`Cargo.toml` ahead of its latest release. Keep an already pending version, and
+A `Cargo.lock` update that changes the production dependencies of `rind-python`
+needs a stable version in its `Cargo.toml` ahead of its latest release. Keep
+an already pending version, and
 use the planned version from an open release PR when it proposes a larger bump.
 For a dependency fix alone with no release planned, set the next patch version.
 Run `cargo update --workspace` after editing versions. The merge queue checks
@@ -259,12 +261,6 @@ each crate's last release tag. If the batch has a breaking change and a
 pending version is too low, set the required version on `main` under the
 crate's version policy. For a pending pre-1.0 pyrind patch that would carry
 a breaking change, raise the minor version. Check the regenerated release PR.
-
-For Dart, keep `rind-dart/pubspec.yaml` at the same version and record the
-change in `rind-dart/CHANGELOG.md`. The maintainer pushes the
-`rind-dart-v<version>` tag on the commit that will ship after the merge queue
-drains and the matching `rind` version is available on crates.io. This lets
-queued fixes sharing the pending version land before it is tagged.
 
 The release job publishes through crates.io trusted publishing, so no registry token is stored: crates.io issues a short-lived token only to `release.yml` running in the `publish` environment, which only `main` can deploy to.
 Trusted publishing cannot create a crate, so the maintainer publishes a new crate's first version by hand from `main` before the release PR that would publish it merges.

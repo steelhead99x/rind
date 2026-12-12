@@ -43,7 +43,7 @@ HIGH_PQ_LOADERS = re.compile(r"^signature/(ml_dsa|slh_dsa)\.rs$")
 # Other crates, by directory: Phase 1 is the TLS provider boundary, Phase 2
 # the bindings and the FIPS module, and the rest are adapters over rind's own
 # API.
-BINDINGS = ("rind-python", "rind-dart", "rind-openssl", "rind-fips")
+BINDINGS = ("rind-python", "rind-fips")
 OUT = (
     "rind-bench", "rind-cpuid", "rind-timing", "rind-acvp", "fuzz", "admin", "sh", "site",
     "benchmarks", "quest", ".github", "thirdparty", "patch", "t3.json",
@@ -170,15 +170,15 @@ def classify(f):
     if p[0] == "rind-rustls":
         return ("1", "`rind-rustls`: the TLS provider") if p[1] == "src" and f.endswith(".rs") else None
     if p[0] in BINDINGS:
-        # The `cryptography` drop-ins are published packages of their own.
-        shipped = p[1] in ("src", "lib", "python", "include", "module") or (
-            p[1] == "cryptography" and p[2] in ("lib", "pyrind_cryptography")
-        ) or f in ("rind-dart/hook/build.dart", "rind-fips/build.rs", "rind-fips/build/hmac.rs")
-        if f.endswith((".rs", ".dart", ".py", ".c", ".h")) and shipped:
+        # The Python `cryptography` drop-in ships as a separate package.
+        shipped = (
+            p[1] in ("src", "python", "include", "module")
+            or f.startswith("rind-python/cryptography/pyrind_cryptography/")
+            or f in ("rind-fips/build.rs", "rind-fips/build/hmac.rs")
+        )
+        if f.endswith((".rs", ".py", ".c", ".h")) and shipped:
             return "2", f"`{p[0]}`: " + {
                 "rind-python": "Python bindings and the `cryptography` drop-in",
-                "rind-dart": "Dart FFI and the `cryptography` drop-in",
-                "rind-openssl": "OpenSSL 3 provider",
                 "rind-fips": "FIPS module (unpublished)",
             }[p[0]]
         return None
@@ -208,7 +208,6 @@ def scan():
     inventory = {(ph, f) for ph, _, f, _, _ in rows}
     required = (
         ("1", "rind/build.rs"),
-        ("2", "rind-dart/hook/build.dart"),
         ("2", "rind-fips/build.rs"),
         ("2", "rind-fips/build/hmac.rs"),
     )

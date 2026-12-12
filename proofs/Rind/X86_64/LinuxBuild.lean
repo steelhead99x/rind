@@ -13,11 +13,11 @@ axioms restating those proofs take `LinuxBuild`.
 namespace rind.x86_64
 
 /-- rind's build is the `x86_64-unknown-linux-gnu` target's, whose objects
-`admin/prove` checks. It covers the HOL Light proofs of aws-lc's SSSE3
-ChaCha20, AES-NI AES-CTR and AES-CBC, the RSA Montgomery fallback, and the
-Lean proofs of the RSA 4x and 8x routines. Apple's, musl's, and every other
-target's builds are outside it: nothing states it, and a caller on another
-target must not claim it. -/
+`admin/prove` checks. The HOL Light proof of aws-lc's SSSE3 ChaCha20
+requires a fixed layout for its two tables. The Lean proof of
+`bn_mulx4x_mont` covers a shorter section than Apple's copy.
+Nothing states this hypothesis, and a caller on another target must not
+claim it. -/
 opaque LinuxBuild : Prop
 
 end rind.x86_64

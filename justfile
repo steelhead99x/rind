@@ -8,23 +8,24 @@
 default:
     just --list
 
-# check and ci cover only the crates the branch changed plus everything
-# depending on them, and `--all` the whole workspace; check also narrows rind's
-# tests to the primitives it changed (admin/test-scope), leaving out rind's
-# dependents for such a change, and ci those calling none of them. BASE defaults to the PR base, then a main
+# check covers only the crates the branch changed plus everything depending on
+# them, and `--all` the whole workspace, narrowing rind's tests to the
+# primitives it changed (admin/test-scope) and leaving out rind's dependents
+# for such a change. ci runs quest.toml's tasks the diff reaches, reusing this
+# host's passes for the same inputs. BASE defaults to the PR base, then a main
 # upstream, then origin/main.
 
 # Format, lint, and test what the branch changed since BASE, plus its dependents, and run the quick repository lints.
 check $BASE="":
     sh/dispatch.sh check "$BASE"
 
-# Run the pre-PR gate over the branch diff against BASE; missing tools fail.
+# Run the pre-PR gate over the branch diff against BASE, or every task with `--all`.
 ci $BASE="":
-    CI_STRICT=1 sh/dispatch.sh ci "$BASE"
+    sh/ci.sh "$BASE"
 
-# Report the modules CI selects, without running them.
+# Report the tasks ci runs, without running them.
 ci-select $BASE="":
-    sh/dispatch.sh ci "$BASE" --query
+    sh/ci.sh "$BASE" --query
 
 # Auto-fix lint and formatting for what the branch changed since BASE.
 fix $BASE="":

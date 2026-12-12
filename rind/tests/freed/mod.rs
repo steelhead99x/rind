@@ -48,6 +48,23 @@ unsafe impl GlobalAlloc for Record {
     }
 }
 
+/// Counts the blocks freed on this thread while `op` runs that still hold
+/// any of `needles`.
+// Not `expect`: `heap_scratch.rs` includes this module and compares the
+// blocks itself, while the adapters' zeroing tests call this.
+#[allow(dead_code, reason = "unused by heap_scratch.rs alone")]
+pub fn leaks(needles: &[&[u8]], op: impl FnOnce()) -> usize {
+    let ((), blocks) = freed(op);
+    blocks
+        .iter()
+        .filter(|block| {
+            needles
+                .iter()
+                .any(|needle| block.windows(needle.len()).any(|w| w == *needle))
+        })
+        .count()
+}
+
 /// Runs `op`, returning its result and the blocks it freed on this thread, in
 /// the order it freed them. The result is dropped after the recording stops.
 pub fn freed<R>(op: impl FnOnce() -> R) -> (R, Vec<Vec<u8>>) {

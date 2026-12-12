@@ -295,6 +295,7 @@ copyright = [
   "Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.",
 ]
 files = [
+  "proofs/verified-garbage/RindIsa/AArch64/MlDsa.lean",
   "rind/src/low/aarch64/mldsa_caddq.rs",
   "rind/src/low/aarch64/mldsa_chknorm.rs",
   "rind/src/low/aarch64/mldsa_decompose_32.rs",
@@ -425,6 +426,8 @@ files = [
 license = "Apache-2.0 OR ISC OR MIT"
 copyright = ["Copyright (c) The mlkem-native project authors"]
 files = [
+  "proofs/verified-garbage/RindIsa/AArch64/MlKemCompress.lean",
+  "proofs/verified-garbage/RindIsa/X86_64/MlKemCompress.lean",
   "rind/src/low/generic/mlkem_poly.rs",
   "rind/src/low/x86_64/mlkem_compress.rs",
 ]
@@ -462,6 +465,7 @@ files = ["rind/src/low/x86_64/ghash_ssse3_x86_64.rs"]
 license = "Apache-2.0 OR ISC OR MIT"
 copyright = ["Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved."]
 files = [
+  "proofs/verified-garbage/RindIsa/X86_64/MlDsa.lean",
   "rind/src/low/x86_64/mldsa_caddq.rs",
   "rind/src/low/x86_64/mldsa_chknorm.rs",
   "rind/src/low/x86_64/mldsa_decompose_32.rs",

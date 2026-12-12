@@ -127,6 +127,10 @@ fn vg_ctr128(key: &HwKey, _: HaveVaesForVgAesCtr, mut ctr: [u8; 16], run: &mut [
 // It takes the System V ABI on every OS, since its text is aws-lc's ELF and
 // Mach-O flavors, which read their arguments from its registers.
 #[unsafe(naked)]
+#[cfg_attr(
+    target_vendor = "apple",
+    unsafe(link_section = "__TEXT,__text_aes_ctr")
+)]
 unsafe extern "sysv64" fn aes_hw_ctr32_encrypt_blocks(
     input: *const u8,
     output: *mut u8,

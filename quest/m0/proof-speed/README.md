@@ -27,5 +27,5 @@ Non-goals: weakening release-gate soundness, moving async `main` batches off hos
 ## Related
 
 - [split-aeneas-extractions](/quest/m2/split-aeneas-extractions.md) - splits monolithic `Funs.lean` extractions per algorithm family
-- [external-lean-kernels](/quest/m2/confidence/external-lean-kernels.md) - runs `nanoda_bin` and `con-ron` alongside `kernel-replay` in strict mode
+- [external-lean-kernels](/quest/m1/external-lean-kernels.md) - runs `nanoda_bin` and `con-ron` alongside `kernel-replay` in strict mode
 - [release-checks speed](/quest/m1/release-checks-speed.md) - self-hosted release-gate runner policy and warm task cache

@@ -3,7 +3,7 @@
 from pyrind import pbkdf2 as _pbkdf2
 
 from pyrind_cryptography.exceptions import AlreadyFinalized
-from pyrind_cryptography.hazmat.primitives import hashes
+from pyrind_cryptography.hazmat.primitives import _keys, hashes
 from pyrind_cryptography.hazmat.primitives.kdf import _OneShot
 
 _RIND = {
@@ -26,6 +26,7 @@ class PBKDF2HMAC(_OneShot):
         self._iterations = iterations
 
     def _secret(self, key_material):
+        _keys.check_bytes("key_material", key_material)
         if self._used:
             raise AlreadyFinalized("PBKDF2 instances can only be used once.")
         self._used = True

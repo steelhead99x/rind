@@ -4,4 +4,5 @@
 //! test executable per crate rather than one per file.
 
 mod ctgrind;
+mod pem;
 mod sign;

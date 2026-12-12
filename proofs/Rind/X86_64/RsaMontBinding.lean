@@ -76,7 +76,7 @@ def abiBinding (z m : Slice U64) (n0 : U64) (s s' : S) (r : Slice U64)
       ⟨Nat, value s'.vg.mem rp, val (limbs s'.vg.mem rp) k, wordsNat r.val⟩,
       ⟨Nat, (words s.vg.mem np 0).toNat, (limbs s.vg.mem np 0).toNat, wordsNat m.val % 2 ^ 64⟩,
       ⟨Nat, (s.vg.mem.readW n0p 64).toNat, (s.vg.mem.readW n0p 64).toNat, n0.val⟩] ++ sharedReads
-    premises := [LinuxBuild, z.length = m.length] ++ sharedLengths
+    premises := [z.length = m.length] ++ sharedLengths
     pub := ([operands.output] ++ operands.shared.map Prod.fst ++ [operands.inverse, operands.width, .rsp]).map
       fun reg => ⟨_, addr reg⟩ }
 
@@ -87,7 +87,9 @@ def mul4xBinding (call : Slice U64 → Slice U64 → Slice U64 → Operands)
 def mulx4xBinding (call : Slice U64 → Slice U64 → Slice U64 → Operands)
     (z x y m : Slice U64) (n0 : U64) (_t : low.x86_64.cpu.HaveBmi2Adx)
     (s s' : S) (r : Slice U64) : Binding :=
-  abiBinding z m n0 s s' r (call x y m) (8 * num s + 248) 64 false
+  -- Only the BMI2/ADX multiplier still has a different Mach-O object.
+  let binding := abiBinding z m n0 s s' r (call x y m) (8 * num s + 248) 64 false
+  { binding with premises := LinuxBuild :: binding.premises }
 
 def sqr8xBinding (call : Slice U64 → Slice U64 → Operands)
     (z x m : Slice U64) (n0 : U64) (s s' : S) (r : Slice U64) : Binding :=

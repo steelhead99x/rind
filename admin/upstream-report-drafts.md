@@ -29,7 +29,6 @@ Every `UPSTREAM.md` entry, in its order.
 | cpufeatures reports SHA3 from SHA-512 alone | existing report | RustCrypto/utils#1627, fixed on master by #1565, not yet released | - |
 | Memcheck blames a public flag on a secret carry | existing report (armv7); draft ready (x86_64) | armv7: KDE 270709 (UNCONFIRMED since 2011) is the same mechanism; x86_64: master's `stc` builds flags under `CC_OP_COPY`, and `amd64g_calculate_rflags_c` has no COPY spec rule; no report for it; not rerun standalone | 2 |
 | Valgrind cannot unwind std's frame-pointer entries on armv7 | existing report (probably) | KDE 489143 (UNCONFIRMED): Rust armv7 binaries draw `ExtabEntryDecode` error -10 since Rust 1.79 turned on std's frame pointers (rust-lang/rust#122646); `readexidx.c` unchanged through master; now linked; a comment draft is below | 2 |
-| Memcheck flags OpenSSL's name map on aarch64 | not rerun | needs an aarch64 host with nixpkgs' OpenSSL 3.5.9; rind already suppresses it (kixel-ai/rind#842); the cause may be OpenSSL's or memcheck's | 3 |
 | Valgrind on ARM does not fault guard pages | not rerun | needs an ARM host; searches found only unrelated bugs | 3 |
 | BINSEC cannot decode much of what rind runs | feature request, not posted | BINSEC 0.11.3 (2026-08-26) still current and `master` unchanged since; none of its 70 issues covers it; one coverage request covers this entry and the next two; not rerun | - |
 | BINSEC cannot decode instructions admin/ct-binsec stubs | posted (`cnt`) | [binsec/binsec#72](https://github.com/binsec/binsec/issues/72) (2026-12-09): `cnt` lifts to an operator BINSEC's parser rejects; the rest are feature requests, not posted | - |
@@ -44,8 +43,6 @@ Every `UPSTREAM.md` entry, in its order.
 | dmtcp_command fails a checkpoint that succeeds | dropped | still fails on 4.2.0; fixed on DMTCP's `main` (8678983d67), not yet released | - |
 | Mathlib's cache unpacks a copy into each checkout | feature request, not posted | as the entry says | - |
 | cross's i686 Android image cannot run its binaries natively | posted | [cross-rs/cross#1826](https://github.com/cross-rs/cross/issues/1826) (2026-12-09): cross's seccomp profile names no architectures | - |
-| Flutter's iOS simulator test run hangs when its log stream attaches late | existing report | flutter/flutter#181771, fixed by #193142; in beta 3.51.0-0.2.pre, not in stable 3.50.1 (2026-11-20), so the beta workaround stays | - |
-| Flutter's debug JIT crashes under the Android emulator's ARM translation | existing report | flutter/flutter#91701 | - |
 | LeakSanitizer deadlocks under Intel SDE | no public tracker | as the entry says | - |
 | Intel SDE aborts Go's acvptool | no public tracker | as the entry says | - |
 | aws-lc cannot deny 32-bit ARM features at run time | feature request, not posted | `main` d313cb9c's `cpu_arm_linux.c` last changed 2026-05-22 and reads no environment variable; #3792 (2026-11-20) fixed the override parsing for x86, aarch64 and ppc64le only; no existing report | - |

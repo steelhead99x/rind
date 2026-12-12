@@ -25,6 +25,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 loader = importlib.machinery.SourceFileLoader("hol_axioms", os.path.join(ROOT, "admin", "hol-axioms"))
 spec = importlib.util.spec_from_loader("hol_axioms", loader)
 ha = importlib.util.module_from_spec(spec)
+sys.modules[spec.name] = ha
 loader.exec_module(ha)
 
 
@@ -498,7 +499,29 @@ def arm_short_read(stmts):
     stmts[key] = replace(th, read, replace(read, regs[2], regs[0]))
 
 
+def armv7_widened(theorem, pred, old, new):
+    """ARMv7's `theorem` with the numeral `old` in its first subterm `pred`
+    holds of made `new`."""
+    def mutate(stmts):
+        key = ha.statement_key("armv7", "theorem", theorem)
+        site = find(stmts[key], pred)
+        stmts[key] = replace(stmts[key], site, replace(site, ("N", old), ("N", new)))
+    return mutate
+
+
 CASES = [
+    (
+        "an ARMv7 prefix compare whose return word is bounded only after the wrapper's `as u8`",
+        lambda s, m: armv7_widened("CT_COMPARE_BYTES_CORRECT",
+                                   lambda t: (a := ha.app(t, "<", 2)) is not None and a[1] == ("N", 256), 256, 257)(s),
+        "must bound the full return word",
+    ),
+    (
+        "an ARMv7 routine reaching below the stack its caller leaves it",
+        lambda s, m: armv7_widened("X25519_NEON_SUBROUTINE_CORRECT",
+                                   lambda t: ha.app(t, "word_sub", 2) is not None, 832, 836)(s),
+        "stack access exceeds the callee's frame",
+    ),
     (
         "a theorem citing the wrong routine",
         lambda s, m: m["axiom"][4].update(file="x86/proofs/bignum_montmul_p256_alt.ml", theorem="BIGNUM_MONTMUL_P256_ALT_SUBROUTINE_CORRECT"),
