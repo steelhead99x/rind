@@ -33,7 +33,9 @@
 #   ldproxy, python3, network for ESP-IDF v5.5.1's first download into
 #   ~/.espressif and the firmware's crates, the xtensa-esp-elf binutils
 #   (admin/esp32s3-toolchain.sh, or RIND_XTENSA_BIN), and for step 3
-#   espflash and the board on RIND_S3_PORT.
+#   espflash and the board on RIND_S3_PORT, best given as its
+#   /dev/serial/by-id/ path, which survives the board re-enumerating after
+#   a reset.
 # Takes: a few minutes to build (about 20 the first time, for ESP-IDF); step
 #   3 about 4 minutes per image at the default rounds and window.
 # Writes: .tmp/hw/esp32s3-sha512-hw-<time>/ with summary.md (the PR's
@@ -67,7 +69,7 @@ for tool in "$nm" "$readelf"; do
 done
 port=${RIND_S3_PORT:-}
 if [[ -n $port ]]; then
-    hw_need_tools espflash stty timeout
+    hw_need_tools espflash stty
     [[ -c $port ]] || hw_refuse "RIND_S3_PORT=$port is not a serial device"
 fi
 rounds=${RIND_FW_ROUNDS:-3}
@@ -78,7 +80,8 @@ hw_preflight_done
 
 hw_setup
 head=$(git -C "$HW_ROOT" rev-parse HEAD)
-dirty=$(git -C "$HW_ROOT" status --porcelain -- rind admin/hw/esp32s3-sha512-hw | head -c1)
+dirty=
+[[ -z $(git -C "$HW_ROOT" status --porcelain -- rind admin/hw/esp32s3-sha512-hw) ]] || dirty=1
 hw_say "rind at $head${dirty:+ (with uncommitted changes)}"
 fw=$HW_ROOT/admin/hw/esp32s3-sha512-hw
 mkdir -p "$HW_RUN/images"
@@ -114,7 +117,9 @@ for image in "${built[@]}"; do
     [[ -z $iram ]] || iram=$((16#$iram))
     # Any symbol of the driver module: its DMA_DISABLED static survives
     # inlining even if compress does not.
-    if "$nm" -C "$elf" | grep -q 'rind::low::esp32s3_sha512::'; then has=1; else has=0; fi
+    # grep reads all of nm's output: with -q it would stop at the first
+    # match, nm would die of SIGPIPE, and pipefail would fail a good build.
+    if "$nm" -C "$elf" | grep 'rind::low::esp32s3_sha512::' >/dev/null; then has=1; else has=0; fi
     want=$([[ $image == hw ]] && echo 1 || echo 0)
     verdict=ok
     [[ $has == "$want" ]] || { verdict=WRONG; failed=1; }
@@ -235,7 +240,9 @@ for image in ("hw", "sw"):
         problems.append(f"DMA retry digests: {dma}")
     elif image == "hw":
         # The SDK retries the allocation for 1,000 ms in 100 ms steps.
-        if dma.get("held", 0) < 1 or dma["first"][0] < 900_000:
+        if dma.get("held", 0) < 1:
+            problems.append("held no GDMA TX channel, so the retry was not exercised")
+        elif dma["first"][0] < 900_000:
             problems.append(f"first call with GDMA held took {dma['first'][0]} us, want the ~1 s allocation wait")
         if max(dma["second"][0], dma["third"][0], dma["released"][0]) > 100_000:
             problems.append("a later call paid the allocation wait again")
