@@ -145,7 +145,9 @@ fn main() {
     }
 
     let arch = env::var("CARGO_CFG_TARGET_ARCH").expect("cargo sets the target arch");
-    if matches!(arch.as_str(), "powerpc" | "powerpc64") && rustc_minor().is_some_and(|minor| minor >= 95) {
+    if matches!(arch.as_str(), "powerpc" | "powerpc64")
+        && rustc_minor().is_some_and(|minor| minor >= 95)
+    {
         println!("cargo::rustc-cfg=rind_asm_powerpc");
     }
 
