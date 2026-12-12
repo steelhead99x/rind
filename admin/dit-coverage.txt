@@ -24,6 +24,9 @@ aead::Nonce::from_sequence public computes on public parameters only
 aead::RandomizedNonceKey::new delegates to XChaCha20Poly1305::new, which enter
 aead::RandomizedNonceKey::open_in_place delegates to decrypt, which enter
 aead::RandomizedNonceKey::seal_in_place_append_tag delegates to fill, encrypt, which enter
+aead::Sealer::finish delegates to the matching AES-GCM or ChaCha20-Poly1305 sealer operation, which enters
+aead::Sealer::new delegates to the matching AES-GCM or ChaCha20-Poly1305 sealer operation, which enters
+aead::Sealer::update delegates to the matching AES-GCM or ChaCha20-Poly1305 sealer operation, which enters
 fips/acvp::-::ml_dsa_key_gen delegates to from_seed, which enter
 fips/acvp::-::ml_kem_check_encapsulation_key delegates to encapsulation_key, which enter
 fips/acvp::-::ml_kem_decap delegates to decapsulation_key, decaps, which enter
