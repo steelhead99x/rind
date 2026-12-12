@@ -1,20 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0 OR ISC OR MIT-0
 
 //! ChaCha20-Poly1305 in one pass: pyca/verified-garbage's AVX-512 IFMA
-//! routines, imported by `admin/import-vg`, where the CPU has AVX512_IFMA,
-//! at every length, since they matched or beat aws-lc's at every size
-//! measured on Zen 5 and Granite Rapids; on Zen 4, only from 800 bytes
-//! sealing and 512 opening, below which aws-lc's were faster. On Arrow Lake,
-//! Intel's one measured core with AVX2 but no AVX-512, VG's AVX2 routines,
-//! from the lengths `cpu::INTEL_AVX2_SEAL_FROM` and `INTEL_AVX2_OPEN_FROM`
-//! name (see `HaveVgChaCha20Poly1305::check_seal`). Otherwise rind's
-//! structured copies of aws-lc's `chacha20_poly1305_x86_64`, which
-//! interleaves ChaCha20 with Poly1305, written by
-//! `admin/chacha20poly1305-x86/generate`: its AVX2 halves, `seal_avx2` and
-//! `open_avx2`, where the CPU has AVX2, and its SSE4.1 halves, `seal_sse` and
-//! `open_sse`, otherwise; CPUs with AVX-512 but no IFMA, which no measurement
-//! covered, keep the AVX2 ones too. Without SSE4.1, ChaCha20 and Poly1305 run
-//! in separate passes, Poly1305's long runs in `poly1305_sse2`'s lanes.
+//! routines, imported by `admin/import-vg`, run at the public-length cutoffs
+//! selected by the CPU dispatcher. On Arrow Lake without AVX-512, VG's AVX2
+//! routines run from `cpu::INTEL_AVX2_SEAL_FROM` and `INTEL_AVX2_OPEN_FROM`.
+//! Otherwise rind's structured copies of aws-lc's `chacha20_poly1305_x86_64`
+//! run the AVX2 or SSE4.1 half where the CPU has the required features.
+//! Where neither one pass can run, ChaCha20 and Poly1305 run in separate
+//! passes, with long Poly1305 runs in `poly1305_sse2`'s lanes.
 //!
 //! VG proves in Lean that its routines meet RFC 8439 and take the same
 //! branches and memory addresses whatever the key, nonce, and data, but for
@@ -40,7 +33,7 @@
 //! VG's routines zero their stack scratch before returning, which AGENTS.md
 //! allows an imported proven routine: VG defines each routine with that
 //! wipe, offers none without it, and its proofs are of the instructions as
-//! emitted. Where they run, they outrun aws-lc's code with that cost included.
+//! emitted. The crossover measurements include that wipe.
 
 use super::cpu::{HaveAvx2, HaveSse41, HaveVgChaCha20Poly1305, VgChaCha20Poly1305};
 use super::vg::vg_chacha20_poly1305_open_avx2::vg_chacha20_poly1305_open_avx2;
@@ -428,26 +421,15 @@ mod tests {
         assert_eq!(crate::low::mcdt::mxcsr(), before);
     }
 
-    // The dispatch picks a path by length on Zen 4 and on Arrow Lake, so
-    // every length around where it switches takes it, as
-    // well as the paths above.
+    // Exercise the public-length dispatch on both sides of every cutoff.
     #[test]
     fn dispatch_matches() {
         use crate::low::x86_64::cpu::{INTEL_AVX2_OPEN_FROM, INTEL_AVX2_SEAL_FROM};
         let key = [7u8; 32];
         let nonce = [9u8; 12];
-        let max = 1100
-            .max(INTEL_AVX2_SEAL_FROM + 10)
-            .max(INTEL_AVX2_OPEN_FROM + 10);
+        let max = 1100.max(INTEL_AVX2_SEAL_FROM).max(INTEL_AVX2_OPEN_FROM) + 1;
         let input: Vec<u8> = (0..max).map(|i| (i * 13 + 5) as u8).collect();
-        let near = |len: usize, from: usize| len.abs_diff(from) <= 10;
-        for len in (0..=max).filter(|&len| {
-            len % 7 == 0
-                || near(len, 510)
-                || near(len, 800)
-                || near(len, INTEL_AVX2_SEAL_FROM)
-                || near(len, INTEL_AVX2_OPEN_FROM)
-        }) {
+        for len in 0..=max {
             let mut sealed = input[..len].to_vec();
             let tag = separate::seal(&key, &nonce, b"aad", &mut sealed);
             let mut ours = input[..len].to_vec();

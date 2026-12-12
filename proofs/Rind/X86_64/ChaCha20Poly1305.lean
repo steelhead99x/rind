@@ -15,9 +15,9 @@ which `RunsSeal` and `RunsOpen` state. CPUs that pass
 `HaveVgChaCha20Poly1305`'s `check_seal` or `check_open` for the
 message's length run pyca/verified-garbage's IFMA or AVX2 one pass, whose
 theorems `Rind.X86_64.VgChaCha20Poly1305` imports as axioms, so on them the
-theorems here earn the ✓: with AVX-512 IFMA every length, but on Zen 4 a
-seal of fewer than 800 bytes and an open of fewer than 512, and on Arrow Lake
-from the lengths `cpu::INTEL_AVX2_SEAL_FROM` and `INTEL_AVX2_OPEN_FROM` name.
+theorems here earn the ✓ at the selected lengths. The IFMA cutoffs depend
+on the CPU family and whether the AVX2 one pass can run. Arrow Lake uses
+VG's AVX2 variant at the lengths the Rust dispatch names.
 CPUs that fail the check and pass `HaveSse41`'s run rind's structured copies
 of aws-lc's one-pass seal and open, its AVX2 half or its SSE4.1 one, which
 the theorems take as the hypothesis `OnePass`: that they compute RFC 8439's
@@ -71,8 +71,7 @@ def RunsSeal (len : Nat) : Prop :=
       (∃ s, low.x86_64.cpu.HaveSse41.check = ok (some s)) ∧
       (∃ a, low.x86_64.cpu.HaveAvx2.check = ok a) ∧ OnePass)
 
-/-- As `RunsSeal`, for an open of `len` bytes, whose dispatch reads
-`check_open`. -/
+/-- As `RunsSeal`, using `check_open` for the CPU family's open cutoff. -/
 def RunsOpen (len : Nat) : Prop :=
   (∃ e, low.entry.Entry.new_secret = ok e) ∧ low.entry.Entry.assert_held = ok () ∧
   ((∃ t, ∀ l : Usize, l.val = len →

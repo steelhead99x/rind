@@ -150,7 +150,8 @@ element decoding multiplies by a scalar to check the subgroup;
 FROST(ristretto255, SHA-512) takes `MsmRuns`.
 ChaCha20-Poly1305's one pass also takes rind's copies of aws-lc's
 seal and open as the hypotheses `RunsSeal` and `RunsOpen`, which no axiom states, whose `OnePass`
-takes them on CPUs without IFMA, and on Zen 4 for short messages, and the AEAD API above it takes the one pass
+takes them on CPUs without IFMA, and below the family cutoffs
+`check_seal` and `check_open` select (see ALGORITHMS.md), and the AEAD API above it takes the one pass
 as the hypotheses `Seals` and `Opens`. The separate-pass theorems
 `seals_separate` and `opens_separate` take `RunsSeparateSeal` and
 `RunsSeparateOpen` respectively, and prove Graviola's scalar Poly1305 they

@@ -512,9 +512,11 @@ pub(crate) enum VgChaCha20Poly1305 {
 }
 
 impl HaveVgChaCha20Poly1305 {
+    const IFMA: u32 = AVX | AVX2 | AVX512F | AVX512VL | AVX512IFMA;
+
     /// VG's IFMA routines, where the CPU has what they need.
     pub(crate) fn ifma() -> Option<Self> {
-        has(AVX | AVX2 | AVX512F | AVX512VL | AVX512IFMA).then_some(Self(VgChaCha20Poly1305::Ifma))
+        has(Self::IFMA).then_some(Self(VgChaCha20Poly1305::Ifma))
     }
 
     /// VG's AVX2 routines, where the CPU has what they need.
@@ -527,28 +529,19 @@ impl HaveVgChaCha20Poly1305 {
         self.0
     }
 
-    /// The VG routines that seal `len` bytes on this CPU, if any: the IFMA
-    /// ones wherever the CPU has them, but for fewer than 800 bytes on AMD's
-    /// family 19h, of whose CPUs only Zen 4 has AVX-512 IFMA, and there
-    /// aws-lc's AVX2 one pass seals those faster, by up to 1.14x (see
-    /// [`runs_vg`]); and the AVX2 ones on Arrow Lake, Intel's one measured
-    /// core with AVX2 but no AVX-512, from [`INTEL_AVX2_SEAL_FROM`] bytes.
-    /// Other Intel cores without AVX-512, such as Haswell, keep aws-lc's,
-    /// where VG's own API measured slower at 1350 bytes.
+    /// Select VG's seal by CPU features and public message length.
     pub(crate) fn check_seal(len: usize) -> Option<Self> {
-        Self::check_len(len, 800, INTEL_AVX2_SEAL_FROM)
+        Self::check_len(len, true, INTEL_AVX2_SEAL_FROM)
     }
 
-    /// As [`check_seal`](Self::check_seal), for an open: on family 19h from
-    /// 512 bytes, and on Arrow Lake from
-    /// [`intel_avx2_open_from`].
+    /// Select VG's open by CPU features and public message length.
     pub(crate) fn check_open(len: usize) -> Option<Self> {
-        Self::check_len(len, 512, intel_avx2_open_from())
+        Self::check_len(len, false, intel_avx2_open_from())
     }
 
-    fn check_len(len: usize, family_19h_from: usize, intel_avx2_from: usize) -> Option<Self> {
+    fn check_len(len: usize, seal: bool, intel_avx2_from: usize) -> Option<Self> {
         match Self::ifma() {
-            Some(ifma) => runs_vg(has(FAMILY_19H), len, family_19h_from).then_some(ifma),
+            Some(ifma) => runs_vg(features(), len, seal).then_some(ifma),
             // Intel's CPUs with AVX-512 but no IFMA, which no measurement
             // covered, and other vendors' without AVX-512, where the two
             // codes were level on Zen 3, keep aws-lc's.
@@ -580,21 +573,25 @@ pub(crate) const fn intel_avx2_open_from() -> usize {
     }
 }
 
-/// Whether VG's IFMA ChaCha20-Poly1305 runs a message of `len` bytes, where
-/// it runs none on AMD's family 19h below `vg_from`. In `bench` runs on a
-/// Zen 4 EPYC 9V74, VG's routines under rind's glue took 1.07 to 1.04 of
-/// aws-lc's AVX2 routine's time sealing 32 to 512 bytes and 1.05 to 1.11
-/// opening up to 256, and 0.99 and 0.90 at 1200, so from there they run. A
-/// sweep of 16 to 16384 bytes put VG at 1.03 to 1.14 of aws-lc's through 320
-/// bytes, both ways, but at 0.90 to 0.92 sealing 384 to 448 bytes, and
-/// opening at 1.06 to 1.13 to 448 and 0.78 to 1.00 from 512 but for 992 to
-/// 1088, up to 1.11; sealing from 800 bytes it took 0.78 to 1.05. The two
-/// codes' costs step at different blocks, which makes the crossover ragged;
-/// each limit leaves the benchmark's sizes on the faster side. Every other
-/// CPU with AVX-512 IFMA runs VG's at every length: on Granite Rapids and Zen
-/// 5 it matched or beat aws-lc's at each size measured.
-fn runs_vg(family_19h: bool, len: usize, vg_from: usize) -> bool {
-    !family_19h || len >= vg_from
+/// Select VG at the short-message crossovers in kixel-ai/rind#1526.
+/// Share the shorter cutoff across the two measured Intel generations.
+/// Keep VG if the CPU family is unknown or the AVX2 one pass cannot run.
+fn runs_vg(features: u32, len: usize, seal: bool) -> bool {
+    const IFMA: u32 = HaveVgChaCha20Poly1305::IFMA;
+    if features & IFMA != IFMA {
+        return false;
+    }
+    const ONE_PASS_AVX2: u32 = AVX2_KERNELS | SSE41;
+    if features & ONE_PASS_AVX2 != ONE_PASS_AVX2 {
+        return true;
+    }
+    let (seal_from, open_from) = match features & (INTEL | FAMILY_19H | FAMILY_1AH) {
+        INTEL => (705, 449),
+        FAMILY_19H => (865, 577),
+        FAMILY_1AH => (321, 321),
+        _ => return true,
+    };
+    len >= if seal { seal_from } else { open_from }
 }
 
 /// Proof that the CPU has AES-NI and PCLMULQDQ, and the SSSE3 and SSE4.1
@@ -1076,6 +1073,25 @@ mod tests {
     use crate::low::abi::call;
 
     #[test]
+    fn chacha20poly1305_dispatch_cutoffs() {
+        let both = HaveVgChaCha20Poly1305::IFMA | AVX2_KERNELS | SSE41;
+        for (family, seal_from, open_from) in [
+            (INTEL, 705, 449),
+            (FAMILY_19H, 865, 577),
+            (FAMILY_1AH, 321, 321),
+        ] {
+            let features = family | both;
+            assert!(!runs_vg(features, seal_from - 1, true));
+            assert!(runs_vg(features, seal_from, true));
+            assert!(!runs_vg(features, open_from - 1, false));
+            assert!(runs_vg(features, open_from, false));
+            assert!(!runs_vg(features & !AVX512IFMA, usize::MAX, true));
+            assert!(runs_vg(features & !BMI2, 0, false));
+        }
+        assert!(runs_vg(both, 0, true));
+    }
+
+    #[test]
     fn abi() {
         let mut bytes = [0xffu8; 100];
         // SAFETY: `bytes` is 100 writable bytes, and every x86_64 CPU has
@@ -1322,38 +1338,38 @@ mod tests {
         };
     }
 
-    /// VG's IFMA ChaCha20-Poly1305 runs wherever the CPU has IFMA, its AVX2
-    /// one only on Arrow Lake from its lengths, and
-    /// aws-lc's everywhere else: on this host, and denied down to the tier
-    /// below.
+    /// The VG AVX2 branch is limited to Arrow Lake and the measured sizes.
     #[test]
     fn vg_chacha20poly1305_runs_by_cpu_and_length() {
         let ifma = available!("avx", "avx2") && available!("avx512f", "avx512vl", "avx512ifma");
+        let one_pass_avx2 = available!("bmi1", "bmi2", "popcnt", "ssse3", "sse4.1");
         let intel_avx2 =
             !ifma && has(ARROW_LAKE) && available!("avx", "avx2") && !available!("avx512f");
-        let family_19h = has(FAMILY_19H);
-        let lens = [0, 1, 511, 512, 799, 800, 1200, 16384];
-        let near =
-            [INTEL_AVX2_SEAL_FROM, INTEL_AVX2_OPEN_FROM].map(|from| [from.saturating_sub(1), from]);
-        for len in lens.into_iter().chain(near.into_iter().flatten()) {
-            let expect = |family_19h_from, intel_from| match () {
-                _ if ifma && (!family_19h || len >= family_19h_from) => {
-                    Some(VgChaCha20Poly1305::Ifma)
-                }
+        let (seal_from, open_from) = if one_pass_avx2 {
+            match features() & (INTEL | FAMILY_19H | FAMILY_1AH) {
+                INTEL => (705, 449),
+                FAMILY_19H => (865, 577),
+                FAMILY_1AH => (321, 321),
+                _ => (0, 0),
+            }
+        } else {
+            (0, 0)
+        };
+        for len in 0..=INTEL_AVX2_SEAL_FROM.max(INTEL_AVX2_OPEN_FROM) + 1 {
+            let expect = |ifma_from, intel_from| match () {
+                _ if ifma && len >= ifma_from => Some(VgChaCha20Poly1305::Ifma),
                 _ if intel_avx2 && len >= intel_from => Some(VgChaCha20Poly1305::Avx2),
                 _ => None,
             };
             let seal = HaveVgChaCha20Poly1305::check_seal(len).map(HaveVgChaCha20Poly1305::routine);
             let open = HaveVgChaCha20Poly1305::check_open(len).map(HaveVgChaCha20Poly1305::routine);
-            assert_eq!(seal, expect(800, INTEL_AVX2_SEAL_FROM), "seal {len}");
-            // Written out rather than read from `intel_avx2_open_from`, so a
-            // mutant of it changes only the dispatch.
-            let open_from = if cfg!(feature = "__ctgrind") {
+            assert_eq!(seal, expect(seal_from, INTEL_AVX2_SEAL_FROM), "seal {len}");
+            let intel_open_from = if cfg!(feature = "__ctgrind") {
                 usize::MAX
             } else {
                 INTEL_AVX2_OPEN_FROM
             };
-            assert_eq!(open, expect(512, open_from), "open {len}");
+            assert_eq!(open, expect(open_from, intel_open_from), "open {len}");
         }
     }
 

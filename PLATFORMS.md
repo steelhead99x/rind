@@ -86,7 +86,9 @@ them. Builds for `x86_64` macOS are untested.
   Arrow Lake, X25519 and Ed25519 verification with a public key loaded from
   its bytes run [verified-garbage]'s AVX-512 IFMA routines re-encoded for it. With `avx512ifma`, as on Ice Lake,
   Sapphire Rapids, and AMD's Zen 4 and 5, ChaCha20-Poly1305 runs
-  [verified-garbage]'s assembly (on Zen 4 from 800 bytes sealing and 512 opening, below which aws-lc's is faster), RSA-2048 and 4096 signing and
+  [verified-garbage]'s assembly at the
+  [lengths selected by the dispatcher](ALGORITHMS.md#symmetric-cryptography).
+  RSA-2048 and 4096 signing and
   the public operation of 2048-, 3072-, and 4096-bit moduli with
   e = 65537 run [verified-garbage]'s routines, and RSA-3072 signing too,
   and aws-lc's dual AVX-512 RSAZ for the 2945- to 3008-bit and 3969- to

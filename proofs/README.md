@@ -3848,17 +3848,17 @@ where a proof covers the one pass, and
 separate ChaCha20 and Poly1305 passes.
 
 On x86_64, `Rind/X86_64/ChaCha20Poly1305.lean`'s `seals` and `opens` prove
-them at every length, assuming `RunsSeal` or `RunsOpen` of that length: rind's
-CPU-feature checks find what VG's IFMA routines need there, which Zen 4's
-`check_seal` and `check_open` deny to a seal of fewer than 800 bytes and an
-open of fewer than 512, or find SSE4.1 but not that and
-`OnePass` holds, that rind's structured copies of aws-lc's one-pass routines,
+them at every length, assuming `RunsSeal` or `RunsOpen` of that length.
+`check_seal` and `check_open` select VG's one-pass routines by CPU features and
+[message length](../ALGORITHMS.md#symmetric-cryptography). When the check
+declines VG and the SSE4.1 check passes, `OnePass` assumes that rind's
+structured copies of aws-lc's one-pass routines,
 each half, compute RFC 8439's AEAD, which no proof covers yet;
 `Rind/X86_64/ChaCha20Poly1305Asm.lean` proves the copies constant-time,
 `Rind/X86_64/ChaCha20Poly1305Poly.lean` their Poly1305 block step, and
 [the ChaCha20-Poly1305 quest](/quest/m1/chacha20-poly1305-x86/aead.md)
-owns the rest, on rind's x86_64 model against `Rind/Spec.lean`. On CPUs with IFMA, but for Zen 4 at the
-short lengths above, they rest instead on
+owns the rest, on rind's x86_64 model against `Rind/Spec.lean`. When
+the dispatch selects VG's IFMA or Arrow Lake AVX2 variant, they rest on
 the axioms `vg_chacha20_poly1305_seal_spec` and
 `vg_chacha20_poly1305_open_spec` in `Rind/X86_64/VgChaCha20Poly1305.lean`,
 which restate VG's theorems and from which `seal_vg_spec` and
