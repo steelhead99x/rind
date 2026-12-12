@@ -91,7 +91,9 @@
    "pmull": 1,
    "sha2": 1,
    "sha3": 0,
-   "sve2": 0
+   "sve2": 0,
+   "wide_mul": 1,
+   "p256_vg": 1
   }
  },
  "refused": {},
