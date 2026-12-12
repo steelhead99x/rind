@@ -1,0 +1,54 @@
+#!/usr/bin/env python3
+"""Check coverage on the x86_64 start images the runner actually receives."""
+
+from itertools import combinations, product
+from pathlib import Path
+import struct
+import subprocess
+import sys
+import tempfile
+
+
+def cases(exe, text, code, seed):
+    with tempfile.TemporaryDirectory() as tmp:
+        groups, stream = Path(tmp) / "groups", Path(tmp) / "stream"
+        groups.write_text(f"insn\t{text}\t{code}\n")
+        result = subprocess.run([exe, "x86_64", groups, "1", str(seed), "", stream],
+                                check=True, stderr=subprocess.PIPE, text=True)
+        data = stream.read_bytes()
+    # One block and one random case, then the directed cases.
+    size, = struct.unpack_from("<I", data, 5)
+    width = 2 * size + 2
+    pos = 9 + 1 + 2 + len(text) + 1 + 2 + len(bytes.fromhex(code))
+    count, = struct.unpack_from("<I", data, pos)
+    assert len(data) == pos + 4 + count * width + 1
+    assert f"skipped {1456 + 1 - count} directed cases on model faults" in result.stderr, result.stderr
+    return [data[i:i + size] for i in range(pos + 4, len(data) - 1, width)]
+
+
+def check(exe):
+    a = cases(exe, "adc rax, rbx", "4811d8", 1)
+    b = cases(exe, "adc rax, rbx", "4811d8", 2)
+    assert a[0] != b[0] and a[1:] == b[1:]
+    rows = [struct.unpack_from("<16QI", img) for img in a[1:]]
+    pool = [0, 1, 2, 2**63 - 1, 2**63, 2**64 - 2, 2**64 - 1]
+    want = set(product(pool, pool, range(16)))
+    for i, j in combinations(range(16), 2):
+        assert {(r[i], r[j], r[16]) for r in rows} == want, (i, j)
+    for i in range(32):
+        start = 136 + 64 * i
+        values = {struct.unpack_from("<8Q", img, start) for img in a[1:]}
+        assert (0,) * 8 in values and (2**64 - 1,) * 8 in values
+        assert any(len(set(v)) == 8 for v in values)
+    for i in range(8):
+        masks = {struct.unpack_from("<Q", img, 136 + 32 * 64 + 8 * i)[0] for img in a[1:]}
+        assert {0, 2**64 - 1} <= masks and any(m.bit_count() == 1 for m in masks)
+    loads = cases(exe, "mov rax, QWORD PTR [rbx]", "488b03", 1)
+    assert 1 < len(loads) < len(a)
+    addresses = {struct.unpack_from("<Q", img, 24)[0] for img in loads[1:]}
+    base = 0x1040000000 + 512
+    assert {base, base + 1024 - 8} <= addresses and any(x % 8 for x in addresses)
+
+
+if __name__ == "__main__":
+    check(sys.argv[1])

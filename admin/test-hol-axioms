@@ -15,6 +15,7 @@ statement stronger than its generated axiom does not follow from it.
 import copy
 import importlib.machinery
 import importlib.util
+import json
 import os
 import sys
 import tempfile
@@ -866,13 +867,56 @@ def register_effects():
         sys.exit(f"admin/test-hol-axioms: unsafe decoded instruction {ha.show(ha.term(instruction))}")
 
 
+def renamed(j):
+    """A printed term with each variable and type variable renamed."""
+    match j[0]:
+        case "V" | "U":
+            return [j[0], "r" + j[1], *map(renamed, j[2:])]
+        case "C":
+            return ["C", j[1], renamed(j[2])]
+        case "T":
+            return ["T", j[1], [renamed(a) for a in j[2]]]
+        case "N":
+            return j
+        case _:
+            return [j[0], *map(renamed, j[1:])]
+
+
+def definitions_agree(path):
+    """Programs that print one definition differently fail `statements`,
+    unless the two differ only in names a benign redefinition may change."""
+    lines = open(path).readlines()
+    records = [json.loads(line) for line in lines]
+    # A non-numeral definition with a binder, such as `edwards25519_exprojective`'s.
+    d = next((r for r in records if r["kind"] == "definition" and '"L"' in json.dumps(r["concl"])), None)
+    if d is None:
+        print("admin/test-hol-axioms: no program printed a definition with a binder", file=sys.stderr)
+        return True
+    failed = False
+    negated = ["A", ["C", "~", ["T", "fun", [["T", "bool", []], ["T", "bool", []]]]], d["concl"]]
+    for what, concl, want in (("a different", negated, "conflicting statements"), ("a renamed", renamed(d["concl"]), None)):
+        with tempfile.NamedTemporaryFile("w", suffix=".json") as f:
+            f.writelines(lines)
+            f.write(json.dumps(dict(d, concl=concl)) + "\n")
+            f.flush()
+            try:
+                ha.statements(f.name)
+                got = None
+            except ha.Untranslatable as e:
+                got = str(e)
+        if (want is None) != (got is None) or (want and want not in got):
+            print(f"admin/test-hol-axioms: {what} definition of {d['name']} from a second program gave {got}", file=sys.stderr)
+            failed = True
+    return failed
+
+
 def main():
     if len(sys.argv) != 2:
         sys.exit(__doc__.split("\n\n")[1])
     register_effects()
     stmts = ha.statements(sys.argv[1])
+    failed = definitions_agree(sys.argv[1])
     base = ha.manifest()
-    failed = False
     for what, mutate, want in CASES:
         # Parsed terms are immutable. Only the instructions outside a
         # core theorem are mutated in place.

@@ -1245,17 +1245,13 @@ hol_light_inline() {
 }
 
 # Compiles `dir/name-inlined.ml`, which `hol_light_inline` writes, into
-# `dir/name.native`, as s2n-bignum's `tools/build-proof.sh` compiles each of
-# its proofs.
+# `dir/name.native`, as s2n-bignum's `tools/proof_batch/compiler.py` compiles
+# each of its proofs: the native compiler with linear-scan allocation takes a
+# seventh of `tools/build-proof.sh`'s `ocamlopt.byte`'s time on a file's one
+# huge initialization function, within the default stack.
 hol_light_compile() {
     local dir=$1 name=$2
-    local compiler=(ocamlopt.byte)
-    # The combined statement printer has one enormous initializer. Use
-    # proof_batch's linear scan to avoid a dense graph of its live values.
-    if [[ $name == axioms* ]]; then
-        compiler=(ocamlopt.opt -linscan)
-    fi
-    OCAMLRUNPARAM=l=2000000000 "${compiler[@]}" -pp "$("$HOLLIGHT_DIR/hol.sh" -pp)" \
+    ocamlopt.opt -linscan -pp "$("$HOLLIGHT_DIR/hol.sh" -pp)" \
         -I "$HOLLIGHT_DIR" -I +unix -c hol_lib.cmxa "$dir/$name-inlined.ml" -o "$dir/$name.cmx" -w -a || return
     ocamlfind ocamlopt -package zarith,unix -linkpkg hol_lib.cmxa -I "$HOLLIGHT_DIR" \
         "$dir/$name.cmx" -o "$dir/$name.native"
@@ -1399,8 +1395,8 @@ cosim_stop() {
 # that VG's machine code, and each routine rind vendors, is the text VG's
 # proofs are about; and the cosimulation, which runs each distinct
 # instruction of VG's code, for `VG_COSIM_CASES` random states each from the
-# seed `VG_COSIM_SEED`, on this CPU, or where it lacks a feature the
-# instruction needs, under Intel SDE or qemu-aarch64, and fails unless every
+# seed `VG_COSIM_SEED` plus directed x86_64 cases, on this CPU, or where it
+# lacks a required feature, under Intel SDE or qemu-aarch64. It checks every
 # end state is the one VG's model gives; also each instruction of the
 # functions rind proves in its own extension of that model
 # (`proofs/verified-garbage/RindIsa/`). The groups split into a fixed number
@@ -1408,7 +1404,7 @@ cosim_stop() {
 # every machine.
 vg() {
     local dir=$out/vg upstream=.tmp/upstream/verified-garbage arch emu
-    local cases=${VG_COSIM_CASES:-4} seed=${VG_COSIM_SEED:-1} parts=16 cpu emulated part failed=0
+    local cases=${VG_COSIM_CASES:-4} seed=${VG_COSIM_SEED:-1} parts=16 cpu emulated part vg_status=0
     local cosim=proofs/verified-garbage/.lake/build/bin/vg-cosim
     arch=$(uname -m)
     case $arch in
@@ -1473,26 +1469,40 @@ vg() {
             return 1
         fi
     done
+    if [[ $arch == x86_64 ]]; then
+        admin/test-vg-cosim "$cosim"
+    fi
     cpu=$("$dir/runner" --features)
     emulated=$("${emu[@]}" "$dir/runner" --features)
     split -n l/$parts -d -a 2 "$dir/groups.tsv" "$dir/part."
     local pids=() pid
     for part in $(seq -f %02g 0 $((parts - 1))); do
-        "$cosim" "$arch" "$dir/part.$part" "$cases" $((seed * parts + 10#$part)) \
-            "$cpu" "$dir/part.$part.cpu" "$emulated" "$dir/part.$part.emu" &
+        vg_part "$dir/part.$part" $((seed * parts + 10#$part)) &
         pids+=($!)
     done
-    # The instructions of the functions rind proves in its own extension of
-    # VG's model of this target too, as one more part.
-    "$cosim" "$arch" --rind "$cases" $((seed * parts + parts)) \
-        "$cpu" "$dir/part.rind.cpu" "$emulated" "$dir/part.rind.emu" &
+    vg_part --rind $((seed * parts + parts)) &
     pids+=($!)
     for pid in "${pids[@]}"; do
-        wait "$pid" || failed=1
+        wait "$pid" || vg_status=1
     done
-    "$dir/runner" "$dir"/part.*.cpu || failed=1
-    "${emu[@]}" "$dir/runner" "$dir"/part.*.emu || failed=1
-    return $failed
+    return $vg_status
+}
+
+# Stream each part straight to its runners. Directed images alone take
+# 12.5 MB per x86_64 instruction. Wait for both readers even on failure so
+# a mismatch or a CPU fault fails the job as surely as a generator error.
+vg_part() {
+    local cpu_fd emu_fd cpu_pid emu_pid vg_status=0
+    exec {cpu_fd}> >("$dir/runner")
+    cpu_pid=$!
+    exec {emu_fd}> >("${emu[@]}" "$dir/runner")
+    emu_pid=$!
+    "$cosim" "$arch" "$1" "$cases" "$2" \
+        "$cpu" "/dev/fd/$cpu_fd" "$emulated" "/dev/fd/$emu_fd" || vg_status=1
+    exec {cpu_fd}>&- {emu_fd}>&-
+    wait "$cpu_pid" || vg_status=1
+    wait "$emu_pid" || vg_status=1
+    return $vg_status
 }
 
 # The functions of curve25519-dalek whose theorems in Beneficial AI
@@ -2176,6 +2186,46 @@ routine_layout() {
     rm "$dest.section" "$dest.o"
 }
 
+# Stops process `pid` and everything it started.
+stop_tree() {
+    local pid=$1 child
+    # Stop the parent before looking for children so it cannot start another
+    # command. Resume a stopped process after giving it a pending TERM.
+    kill -STOP "$pid" 2>/dev/null || return 0
+    while read -r child; do
+        stop_tree "$child"
+    done < <(ps -Ao pid=,ppid= | awk -v parent="$pid" '$2 == parent { print $1 }')
+    kill -TERM "$pid" 2>/dev/null || true
+    kill -CONT "$pid" 2>/dev/null || true
+}
+# Stops every background job and its descendants, and waits for them, so none
+# outlives this script holding a lock it inherited.
+cancel_jobs() {
+    local pid
+    local -a pids
+    # A second signal during cleanup must not exit between a worker's STOP
+    # and CONT, which would leave it stopped and holding its lock.
+    trap '' HUP INT QUIT TERM
+    # Only live workers: a finished one bash has reaped may have a recycled PID.
+    mapfile -t pids < <(jobs -rp; jobs -sp)
+    for pid in "${pids[@]}"; do
+        stop_tree "$pid"
+    done
+    for pid in "${pids[@]}"; do
+        wait "$pid" || true
+    done
+}
+# Until `trap - EXIT HUP INT QUIT TERM`, cancels the background jobs when this
+# script exits. A non-interactive shell's background jobs ignore INT and
+# QUIT, so a Ctrl-C reaches only this script.
+cancel_on_exit() {
+    trap cancel_jobs EXIT
+    trap 'exit 129' HUP
+    trap 'exit 130' INT
+    trap 'exit 131' QUIT
+    trap 'exit 143' TERM
+}
+
 # The Lean axioms `admin/hol-axioms` generates from the statements of the HOL
 # Light theorems `admin/hol-axioms.toml` cites, checked against the committed
 # files on every run. The statements are cached under a key that hashes the
@@ -2187,7 +2237,8 @@ routine_layout() {
 # the prove workflow's `bytes` job reads to save the entries on hosted
 # runners, which have no artifact cache.
 hol_axioms() {
-    local dir=$out/hol-axioms root=$PWD system key source name stmt
+    local dir=$out/hol-axioms root=$PWD system common source name stmt i pid slots status start begin=$SECONDS
+    local names=() keys=() pids=() failed=0
     # The generator cites upstream's proof files, and the fork's where its
     # RIND.md lists them, which `hol_light_fork` checks, so the fork may
     # change only those.
@@ -2203,38 +2254,83 @@ hol_axioms() {
         [[ ! -f $stmt ]] || cat "$stmt" >>"$dir/all-statements.json"
     done
     system=$(nix eval --impure --raw --expr builtins.currentSystem)
-    mkdir -p "$out/keys"
-    : >"$out/keys/hol-axioms"
-    for source in "$dir"/axioms*.ml; do
+    common=$({
+        nix eval --raw ".#devShells.$system.hol-light.drvPath"
+        declare -f hol_axioms_print hol_light_compile
+        files_hash thirdparty/s2n-bignum
+    })
+    for source in "$dir"/axioms_*.ml; do
         name=${source##*/}
         name=${name%.ml}
+        mkdir -p "$dir/$name"
         (cd "$dir" && HOLLIGHT_LOAD_PATH="$root/$dir/generated:$root/thirdparty/s2n-bignum" \
-            ocaml "$HOLLIGHT_DIR/inline_load.ml" "$name.ml" "$name-inlined.ml" >&2)
-        key=hol-axioms-$({
-            nix eval --raw ".#devShells.$system.hol-light.drvPath"
-            declare -f hol_axioms_print hol_light_compile
-            files_hash thirdparty/s2n-bignum
-            if [[ $name == axioms_mlkem_native ]]; then
+            ocaml "$HOLLIGHT_DIR/inline_load.ml" "$name.ml" "$name/$name-inlined.ml" >&2)
+        names+=("$name")
+        keys+=("hol-axioms-$({
+            echo "$common"
+            if [[ $name == *_mlkem_native ]]; then
                 files_hash admin/import-mlkem-native .tmp/upstream/mlkem-native/proofs/hol_light
             fi
-            rooted_hash "$dir/$name-inlined.ml"
-        } | sha256sum | cut -d' ' -f1)
-        cached "$key" "$dir/$name-statements" hol_axioms_print "$dir" "$name" || return
-        echo "$key" >>"$out/keys/hol-axioms"
-        cat "$dir/$name-statements/statements.json" >>"$dir/all-statements.json"
+            rooted_hash "$dir/$name/$name-inlined.ml"
+        } | sha256sum | cut -d' ' -f1)")
     done
+    # Each printer works in its own directory, since each writes
+    # `statements.json` to its working directory, and holds one of the
+    # tokens in the pipe `slots` while it compiles and runs. A compile peaks
+    # near 4 GiB and a run near 2 GiB, so a token takes 4 GiB of the run's
+    # memory budget: three on a hosted runner's 16 GiB.
+    mkfifo "$dir/slots"
+    exec {slots}<>"$dir/slots"
+    rm "$dir/slots"
+    for ((i = $(jobs_fitting 4 0); i > 0; i--)); do
+        echo >&"$slots"
+    done
+    cancel_on_exit
+    for i in "${!names[@]}"; do
+        {
+            read -r -u "$slots" || exit
+            status=0
+            cached "${keys[i]}" "$dir/${names[i]}/statements" hol_axioms_print "$dir/${names[i]}" "${names[i]}" || status=$?
+            echo >&"$slots"
+            exit "$status"
+        } &
+        pids+=($!)
+    done
+    for pid in "${pids[@]}"; do
+        wait "$pid" || failed=1
+    done
+    trap - EXIT HUP INT QUIT TERM
+    exec {slots}>&-
+    # In the programs' order, so the comparison reads the same file
+    # whichever finished first; a key only for a printer that passed, whose
+    # entry the workflow saves even when another failed.
+    mkdir -p "$out/keys"
+    : >"$out/keys/hol-axioms"
+    for i in "${!names[@]}"; do
+        if [[ -f $translations/${keys[i]}.tar.gz ]]; then
+            echo "${keys[i]}" >>"$out/keys/hol-axioms"
+            cat "$dir/${names[i]}/statements/statements.json" >>"$dir/all-statements.json"
+        fi
+    done
+    if ((failed)); then
+        echo "admin/prove: a HOL Light statement printer failed" >&2
+        return 1
+    fi
+    start=$SECONDS
     admin/hol-axioms check "$dir/all-statements.json" "$dir/lean"
     admin/test-hol-axioms "$dir/all-statements.json"
+    echo "admin/prove: HOL Light statements printed in $((start - begin)) s, checked in $((SECONDS - start)) s" >&2
 }
 
-# Assembles each s2n-bignum object `$1/axioms-inlined.ml` reads from its
-# source, as s2n-bignum's Makefile does, `.obj` with Windows's ABI, so
+# Assembles each s2n-bignum object `$1/$2-inlined.ml` reads from its source,
+# as s2n-bignum's Makefile does, `.obj` with Windows's ABI, so
 # `define_assert_from_elf` checks the bytes its proof lists, then compiles and
-# runs the program and puts its `statements.json` in its cache directory.
+# runs the program `$2` in `$1` and puts its `statements.json` in its cache
+# directory.
 hol_axioms_print() {
-    local dir=$1 name=$2 obj abi arch='x86|arm'
+    local dir=$1 name=$2 obj abi arch='x86|arm' start compiled
     # Some proof comments quote another project's object paths.
-    [[ $name != axioms_mlkem_native ]] || arch=x86_64
+    [[ $name != *_mlkem_native ]] || arch=x86_64
     for obj in $(grep -oE '"('"$arch"')/[A-Za-z0-9_/]+\.(o|obj)"' "$dir/$name-inlined.ml" | tr -d '"' | sort -u); do
         mkdir -p "$dir/$(dirname "$obj")"
         if [[ $obj == x86_64/* ]]; then
@@ -2250,11 +2346,14 @@ hol_axioms_print() {
                 x86_64-linux-gnu-as -o "$dir/$obj" || return
         fi
     done
+    start=$SECONDS
     hol_light_compile "$dir" "$name" || return
+    compiled=$SECONDS
     (cd "$dir" && "./$name.native" >"$name.log" 2>&1) || { tail -40 "$dir/$name.log" >&2; return 1; }
-    mv "$dir/statements.json" "$dir/$name-statements/"
+    echo "admin/prove: $name compiled in $((compiled - start)) s, printed in $((SECONDS - compiled)) s" >&2
+    mv "$dir/statements.json" "$dir/statements/" || return
     # Tells the prove workflow this run printed them, so it saves them.
-    touch "$dir/printed"
+    touch "$out/hol-axioms/printed"
 }
 
 # Each routine rind imports with a published proof, against the object code
@@ -3307,39 +3406,9 @@ translations_running=()
 translations_failed=()
 declare -A translations_reaped=()
 translation_slots=${RIND_PROVE_TRANSLATIONS:-$(jobs_fitting 4 0)}
-stop_translation() {
-    local pid=$1 child
-    # Stop the parent before looking for children so it cannot start another
-    # command. Resume a stopped process after giving it a pending TERM.
-    kill -STOP "$pid" 2>/dev/null || return 0
-    while read -r child; do
-        stop_translation "$child"
-    done < <(ps -Ao pid=,ppid= | awk -v parent="$pid" '$2 == parent { print $1 }')
-    kill -TERM "$pid" 2>/dev/null || true
-    kill -CONT "$pid" 2>/dev/null || true
-}
-cancel_translations() {
-    local pid
-    local -a pids
-    # A second signal during cleanup must not exit between a worker's STOP
-    # and CONT, which would leave it stopped and holding the `lean` lock.
-    trap '' HUP INT QUIT TERM
-    # Only live workers: a finished one bash has reaped may have a recycled PID.
-    mapfile -t pids < <(jobs -rp; jobs -sp)
-    for pid in "${pids[@]}"; do
-        stop_translation "$pid"
-    done
-    for pid in "${pids[@]}"; do
-        wait "$pid" || true
-    done
-}
 # Keep workers in the caller's process group so a group kill also reaches
 # every translation. The traps cover signals sent to this script alone.
-trap 'cancel_translations' EXIT
-trap 'exit 129' HUP
-trap 'exit 130' INT
-trap 'exit 131' QUIT
-trap 'exit 143' TERM
+cancel_on_exit
 # Waits for any one running translation, and records it if it failed.
 reap_translation() {
     local pid= status=0 job
@@ -4253,8 +4322,23 @@ translating extract_argon2
 # The AEAD key's conversion from HKDF's output, which the portable backend,
 # having no AEAD model, leaves out.
 aead_key_from=(--start-from '{impl core::convert::From for crate::aead::Key}')
-translating extract_kdf x86_64 X86_64 "${aead_key_from[@]}"
-translating extract_kdf aarch64 Aarch64 "${aead_key_from[@]}" --include crate::mid::pbkdf2_vg \
+# HPKE's key schedule above HKDF, which the portable backend, having no AEAD
+# model, leaves out too: RFC 9180's `LabeledExtract` and `LabeledExpand`, a
+# DHKEM's `ExtractAndExpand`, and base mode's `KeySchedule` and `Export`,
+# which `proofs/Rind/X86_64/Hpke.lean` proves. The schedule starts with
+# the shared secret, so it needs no agreement or SHAKE256 translation.
+hpke=(
+    --start-from crate::high::hpke::SharedSecret::dh
+    --start-from crate::high::hpke::SharedSecret::kem
+    --start-from crate::high::hpke::KeySchedule::new
+    --start-from crate::high::hpke::KeySchedule::exporter
+    --start-from crate::high::hpke::schedule
+    --start-from crate::high::hpke::Exporter::schedule
+    --start-from crate::high::hpke::Exporter::export
+    --opaque crate::high::agreement
+)
+translating extract_kdf x86_64 X86_64 "${aead_key_from[@]}" "${hpke[@]}"
+translating extract_kdf aarch64 Aarch64 "${aead_key_from[@]}" "${hpke[@]}" --include crate::mid::pbkdf2_vg \
     --include 'crate::mid::sha1::_::BLOCK_SZ' --include 'crate::mid::sha1::_::OUTPUT_SZ' \
     --include 'crate::mid::sha2::_::BLOCK_SZ' --include 'crate::mid::sha2::_::OUTPUT_SZ'
 translating extract_armv7
@@ -4528,12 +4612,14 @@ if translates Aarch64; then
         exit 1
     fi
 fi
-# So does `HkdfAead`, whose AES-GCM proofs are over aarch64's `AesGcmAead`.
-sed 's/X86_64/Aarch64/g; s/x86_64/aarch64/g
-    s/^public import Rind\.Aarch64\.AesGcmApi$/public import Rind.Aarch64.AesGcmAead/
-    s/(h : RunsAesGcm)/(h : RunsAesGcm alg)/
-    s/(rind\.aarch64\.aes_gcm_new h alg /(rind.aarch64.aes_gcm_new alg h /' \
-    proofs/Rind/X86_64/HkdfAead.lean >proofs/Rind/Aarch64/HkdfAead.lean
+# Both key schedules use aarch64's algorithm-specific AES-GCM precondition.
+for file in HkdfAead Hpke; do
+    sed 's/X86_64/Aarch64/g; s/x86_64/aarch64/g
+        s/^public import Rind\.Aarch64\.AesGcmApi$/public import Rind.Aarch64.AesGcmAead/
+        s/(h : RunsAesGcm)/(h : RunsAesGcm alg)/
+        s/(rind\.aarch64\.aes_gcm_new h alg /(rind.aarch64.aes_gcm_new alg h /' \
+        "proofs/Rind/X86_64/$file.lean" >"proofs/Rind/Aarch64/$file.lean"
+done
 if translates Aarch64; then
     if [[ $(grep -cF '(h : RunsAesGcm alg)' proofs/Rind/Aarch64/HkdfAead.lean) != 2 ]] ||
         ! grep -qx 'public import Rind.Aarch64.AesGcmAead' proofs/Rind/Aarch64/HkdfAead.lean ||

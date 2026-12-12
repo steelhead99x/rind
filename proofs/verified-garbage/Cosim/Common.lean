@@ -3,9 +3,8 @@
 
 The random source, the layout the runner (`admin/vg-cosim-runner.rs`) maps,
 and the stream of cases it reads. Each case is an instruction's machine code
-and, for each of a number of random states, the state it starts in and the
-one VG's model says it ends in, which the runner compares with what the CPU
-leaves.
+and, for each input, the state it starts in and the one VG's model says it
+ends in, which the runner compares with what the CPU leaves.
 -/
 
 namespace Cosim
