@@ -530,7 +530,7 @@ theorem powers_spec (h : BitVec 128) :
 
 /-! ## Products summed before one reduction
 
-`_mul8`, `ClmulTable::add_tail`, and `mul_h` XOR several Karatsuba products'
+`_mul8`, `Clmul::add_tail`, and `mul_h` XOR several Karatsuba products'
 terms together and reduce once, `reduceModel`. The reduction is linear, so the
 result is the sum of the products' own reductions (`reduce_sum`), and a
 product of data with a shifted key is Vale's `gf128_mul_rev` of the data and

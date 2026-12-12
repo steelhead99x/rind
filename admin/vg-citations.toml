@@ -6,6 +6,26 @@
 # and the declarations choosing its variant. Internals name their own proof.
 
 [x86_64]
+vg_aes_gcm_prepare_vpclmul_avx512 = [
+    "Proof/Gcm/X86_64/PrepareScrub.lean:theorem z_scrubbed :",
+    "Artifacts/AesGcm/X86_64.lean:Spec.Gcm.prepareApi.artifact X86_64.target {\nsuffix := \"_vpclmul_avx512\"\ncode := Impl.Gcm.X86_64.Fn.prepareZ\nverified := Proof.Gcm.X86_64.PrepareScrub.z_scrubbed",
+]
+vg_aes_gcm_seal_prepared_vaes_vpclmul_avx512 = [
+    "Proof/AesGcm/X86_64/Leaves.lean:theorem sealR_scrubbed (",
+    "Artifacts/AesGcm/X86_64.lean:Spec.Gcm.sealPreparedApi.artifact X86_64.target {\nsuffix := v.impl.suffix\ncode := Impl.AesGcm.X86_64.placeSealArgs (\"vg_aes_gcm_seal_blocks_prepared\" ++ v.impl.suffix)\n(Impl.AesGcm.X86_64.Fn.sealP v.lv 48 v.impl.short v.impl.fin (v.impl.withBlk (sealBlkR v)) v.impl.callees)\nverified := Proof.AesGcm.X86_64.OneBlocks.place_verified _ (Proof.AesGcm.X86_64.sealR_scrubbed v)",
+    "Proof/Variants/AesGcm/X86_64.lean:def vaesVpclmulAvx512 :",
+]
+vg_aes_gcm_open_prepared_vaes_vpclmul_avx512 = [
+    "Proof/AesGcm/X86_64/Leaves.lean:theorem openR_scrubbed (",
+    "Artifacts/AesGcm/X86_64.lean:Spec.Gcm.openPreparedApi.artifact X86_64.target {\nsuffix := v.impl.suffix\ncode := Impl.AesGcm.X86_64.Fn.openP v.lvA 48 v.impl.short (v.impl.withBlk (blkR v)) v.impl.callees\nverified := Proof.AesGcm.X86_64.openR_scrubbed v",
+    "Proof/Variants/AesGcm/X86_64.lean:def vaesVpclmulAvx512 :",
+]
+vg_aes_ctr_vaes = [
+    "Proof/Aes/X86_64/FinalScrub.lean:theorem ctr_scrubbed (",
+    "Artifacts/AesCtr/X86_64.lean:Spec.Ctr.aesApi.artifact X86_64.target {\nsuffix := v.suffix\ncode := Impl.AesCtr.X86_64.Fn.ctr v.level v.callee\nverified := Proof.Aes.X86_64.FinalScrub.ctr_scrubbed v",
+    "Proof/Variants/AesCtr32/X86_64.lean:def vaes :",
+    "Proof/Aes/X86_64/Variant.lean:def vaes : Ctr32Impl where",
+]
 vg_chacha20_init = [
     "Proof/ChaCha20/X86_64/ScrubInit.lean:theorem init_scrubbed :",
     "Artifacts/ChaCha20/X86_64.lean:Spec.ChaCha20.initApi.artifact X86_64.target {\ncode := Impl.ChaCha20.X86_64.Fn.init\nverified := Proof.ChaCha20.X86_64.Scrub.init_scrubbed",

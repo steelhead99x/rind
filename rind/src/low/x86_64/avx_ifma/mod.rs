@@ -9,15 +9,13 @@
 //! three 256-bit accumulators in ymm16 to ymm18, which VEX cannot name, it
 //! renames each live range onto a ymm register dead throughout it, or keeps it
 //! in that register while a 96-byte stack frame around the ladder's loop (not
-//! the red zone, which Windows lacks) saves what it displaces, and zeroes the
-//! frame after the loop, since the proof below needs both machines' stacks
-//! equal once the frame is freed. AGENTS.md's clause keeping a proven
-//! routine's wipes covers this one, until
-//! `quest/m4/verified/x25519-ifma-spill-wipe.md` extends the proof to drop
-//! it. No other instruction, branch, or memory access changes, but for the
-//! exchange routine's closing wipe of zmm16 to zmm31,
-//! which it drops, since nothing writes them. The frame only moves the
-//! stack down by its size, which each routine's stated stack bound counts.
+//! the red zone, which Windows lacks) saves what it displaces. As AGENTS.md
+//! asks of stack temporaries, nothing wipes the frame once it is freed: the
+//! proof below shows no instruction after the loop reads those bytes. No
+//! other instruction, branch, or memory access changes, but for the exchange
+//! routine's closing wipe of zmm16 to zmm31, which it drops, since nothing
+//! writes them. The frame only moves the stack down by its size, which each
+//! routine's stated stack bound counts.
 //!
 //! `proofs/verified-garbage/AvxIfma/` proves the exchange meets VG's X25519
 //! contract, functional and constant-time, from VG's Lean theorem of its own

@@ -1,5 +1,6 @@
 module
 public import Rind.Aarch64.RistrettoMul
+public import Rind.Aarch64.Generated.S2nBignum
 public import Rind.Aarch64.NistKeys
 public import Rind.Aarch64.NistSuites
 public import Rind.Aarch64.NistScalars
@@ -11,6 +12,9 @@ public import Rind.Aarch64.Ristretto255
 public import Rind.Ristretto255
 public import Rind.Aarch64.P384
 public import Rind.Aarch64.P384Keygen
+public import Rind.Aarch64.P521
+public import Rind.Aarch64.P521Keygen
+public import Rind.Aarch64.P521KeyLoad
 public import Rind.Aarch64.Sha512
 public import Rind.Aarch64.Pbkdf2
 public import Rind.Aarch64.Pbkdf2Vg
@@ -30,11 +34,15 @@ public import Rind.Aarch64.FrostRistretto
 public import Rind.Aarch64.Sha3
 public import Rind.Aarch64.P256Signature
 public import Rind.Aarch64.P384Signature
+public import Rind.Aarch64.P521Signature
 public import Rind.Aarch64.KeyLoad
+public import Rind.Aarch64.EcdsaPublicKey
 public import Rind.Aarch64.AesModesLow
 public import Rind.Aarch64.AesKw
 public import Rind.Aarch64.AesModesApi
 public import Rind.Aarch64.MlKemCoding
+public import Rind.Aarch64.MlKemCompressCt
+public import Rind.Aarch64.MlDsaCt
 public import Rind.Aarch64.MlDsaRoutines
 public import Rind.Aarch64.MlDsaVerifyFips
 public import Rind.Aarch64.MlDsaApi
@@ -59,10 +67,12 @@ public import Rind.Aarch64.VgChaCha20Poly1305
 public import Rind.Aarch64.ChaCha20Neon
 public import Rind.Aarch64.RsaMont
 public import Rind.Aarch64.VgChaCha20Poly1305Ct
+public import Rind.Aarch64.VgAesGcmCt
 public import Rind.Aarch64.VgAesGcm
 public import Rind.Aarch64.XWing
+public import Rind.Aarch64.XWingNoSha3
 public import Rind.Aarch64.Sha256x4
-public import Rind.Aarch64.MlKemVgEncaps
+public import Rind.Aarch64.SlhDsaSign
 @[expose] public section
 open rind.aarch64
 
@@ -76,13 +86,11 @@ unpacking, and uniform sampling; for the SHA-512 family, for HMAC,
 HKDF, and PBKDF2, which cover SHA-384 and SHA-512, and for Ed25519's hashes,
 aws-lc's scalar routine's in `Rind.Aarch64.AwsLc` and, on the SHA-512
 instructions, pyca/verified-garbage's Lean proof of its block function,
-which `Rind.Aarch64.VgSha512` restates; the restatement in
-`Rind.Aarch64.Sha256Hw` of rind's Lean proof of SHA-256's routine for the
-crypto extension, a trusted axiom: the kernel checks the proof,
-`sha256_block_data_order_hw_correct`, but not the restatement, since Aeneas
-cannot reach the routine through the opaque wrapper, for the theorems over
-every HMAC algorithm; rind's HOL Light proofs of its
-constant-time compares in `Rind.Aarch64.CtEqual` for HMAC's and PBKDF2's
+which `Rind.Aarch64.VgSha512` restates; the generated axiom in `Rind.Aarch64.Generated.Sha256Hw`
+for SHA-256 with the crypto extension, which `admin/prove lean` derives from
+`sha256_block_data_order_hw_correct`, for the theorems over every HMAC
+algorithm; rind's HOL Light proofs of its
+constant-time compares in `Rind.Aarch64.CtEqualBindings` for HMAC's and PBKDF2's
 `verify`, key wrap's `unwrap` and `unwrap_padded`, AES-GCM's open, ML-KEM-768's
 decapsulation and decapsulation key parsing, and ML-DSA's verification; for P-256's public
 key, ECDH, and ECDSA verification, pyca/verified-garbage's Lean proofs of its
@@ -92,10 +100,7 @@ verification, pyca/verified-garbage's Lean proofs of its routines, which
 `Rind.Aarch64.VgP384` restates; for PBKDF2 on
 pyca/verified-garbage's routines, its contracts in `Rind.Aarch64.VgPbkdf2`;
 for ML-KEM-768, s2n-bignum's and mlkem-native's contracts for its routines in
-`Rind.Aarch64.MlKemRoutines`, SHA-3's for its hashes, and, for its
-encapsulation key check and encapsulation on the SHA-3 instructions,
-pyca/verified-garbage's contracts in `Rind.Aarch64.VgMlKem`, which
-`Rind.Aarch64.MlKemVgEncaps` composes with rind's glue; and nothing else.
+`Rind.Aarch64.MlKemRoutines`, and SHA-3's for its hashes; and nothing else.
 P-384's comb table select rests on no axiom, only on the hand model in
 `Rind.Aarch64.PointSelectModel`. The PMULL GHASH's table and `Ghash::add`, and
 AES-GCM's counter blocks and its `tagged_from` and `tagged` on short messages
@@ -108,10 +113,13 @@ one, `KernelBuffersLow` in the hand model. AES-192 past the short path, proven
 only on cores without SHA3, runs pyca/verified-garbage's routines, whose
 three axioms in `Rind.Aarch64.VgAesGcm` the `seal` and `open` proofs, and the
 AEAD API above them, rest on; `composed`, the AES-CTR and GHASH it replaced
-there, rests on no axiom. Those three axioms state VG's contracts in `Rind.Vale`'s
-`gcmEncrypt` and `gcmDecrypt`, so they trust, beyond VG's proofs, that VG's AES-GCM
-spec is the same NIST function, and that `LazyVgKey::get` builds the key context
-VG's `KeyRepr` and `Powers8Repr` describe: no Lean theorem here proves either.
+there, rests on no axiom. Those three axioms state VG's contracts over VG's own
+spec, which `Rind.VgGcm` proves is `Rind.Vale`'s `gcmEncrypt` and `gcmDecrypt`
+for AES-192. Beyond VG's proofs they trust a hand model of `VgKey::new`
+(`VgCtxOf`), from which the key context's `KeyRepr` is proven, and that
+`LazyVgKey::get` returns that context on a cell empty or holding that key's
+(`VgCellFor`), which `RunsAesGcm` and `aes_gcm_clone_spec` take as hypotheses
+of the opaque cell's `new` and `clone`.
 ML-KEM's decompression, message coding, CBD sampling, and 12-bit unpacking
 rest on no axiom; its noise sampling, `sample_poly_cbd`, rests on SHAKE256's.
 ChaCha20-Poly1305's one pass on pyca/verified-garbage's SVE2 and NEON
@@ -120,26 +128,31 @@ routines rests on the axioms restating its theorems for them in
 of its constant-time compares where aws-lc's runs; at the lengths rind's
 copy of aws-lc's routines runs, it rests on the restatement in
 `Rind.Aarch64.ChaCha20Poly1305` of rind's Lean proofs of that copy, a
-trusted axiom each for seal and open, which take `LinuxBuild` since the
-proofs are of the Linux build's bytes: the kernel checks the proofs,
+trusted axiom each for seal and open, whose bytes `admin/prove lean` checks
+in the Linux build and `admin/apple-bytes` in Apple's: the kernel checks the proofs,
 `seal_correct` and `open_correct`, but not the restatement, since Aeneas
 cannot reach the routines through their opaque wrappers. The AEAD API above
 it rests on none, taking the one pass as the hypotheses `Seals` and `Opens`.
 Its two axioms that VG's SVE2 routines are constant time under their contracts,
 in `Rind.Aarch64.VgChaCha20Poly1305Ct`, are used by no theorem about rind's
 wrappers.
+So are the three that VG's AES-GCM routines for AES-192 are, in
+`Rind.Aarch64.VgAesGcmCt`.
 X-Wing's construction rests on X25519's and SHA-3's axioms and the hand
 model in `Rind.Aarch64.XWingModel`; it takes ML-KEM-768's operations as
-contracts, hypotheses no axiom states.
+contracts, hypotheses no axiom states. The concrete no-SHA3 API proofs
+discharge them with the ML-KEM contracts above.
 ML-DSA's key generation rests on SHA-3's axioms and s2n-bignum's ML-DSA
 routines' in `Rind.Aarch64.MlDsaRoutines`, `Mcdt::enter` returning, and
-`IsSet`; its key pair API also on the entry guard and `ReuseCache::new`
-returning, and the `Params` impl's `keygen` (`IsKeygen`), which the macro
-`Rind.Aarch64.MlDsaApi` quotes writes. The random draw `KeyPair::generate`
-expands is a hypothesis, outside the functional spec.
-ML-DSA's verification rests also on SHA-3's axioms, and takes as hypotheses,
-which no axiom states, that `ReuseCache::get_or_build` returns nothing or what
-its builder returns (`Kept`), that `ReuseCache::new`, the entry guard, and
+`IsSet`; its key pair API also on the entry guard returning, on
+`Rind.ReuseCache`'s hand model of the expansion cache, and the
+`Params` impl's `keygen` (`IsKeygen`), which the macro `Rind.Aarch64.MlDsaApi`
+quotes writes. The random draw `KeyPair::generate` expands is a hypothesis,
+outside the functional spec.
+ML-DSA's verification rests also on SHA-3's axioms and on `Rind.ReuseCache`'s
+hand model of the key's expansion cache, takes a key whose cache owns its
+build (`Owned`), which loading the key establishes, and takes as hypotheses,
+which no axiom states, that the entry guard and
 `Mcdt::enter`, which does nothing on aarch64, return, and, since Aeneas cannot
 translate a parameter set's `Params` impl, what the impl is (`IsSet`,
 `IsImpl`), a hand model of the macro `Rind.Aarch64.MlDsaApi` quotes, which
@@ -153,10 +166,20 @@ transmutes in `Rind.Aarch64.ChaCha20NeonModel`, which nothing runs.
 Four-way SHA-256 compression also uses those intrinsic models and the
 quote-checked block model in `Rind.Aarch64.Sha256x4Model`.
 RSA's Montgomery products rest on the axiom in `Rind.Aarch64.RsaMont` that
-restates rind's HOL Light proof of aws-lc's `bn_mul_mont`. The axiom and the
-derived theorems take `LinuxBuild` as a hypothesis. The axiom is over slices
-and trusts that Linux user-space addresses leave room for the 4x path's
-`x + 32` and `m + 32` additions. The `rsa-aarch64-end-to-end` quest tracks macOS.
+restates rind's HOL Light proof of aws-lc's `bn_mul_mont`. `admin/apple-bytes`
+checks that Apple's build holds the same bytes. The axiom trusts that Linux
+and macOS user-space addresses leave room for the 4x path's `x + 32` and
+`m + 32` additions.
+SLH-DSA's key generation, signing, private key loading, and verification,
+for every parameter set, rest on SHA-256's, the SHA-512 family's, and SHA-3's
+axioms above. They take as hypotheses, which no axiom states, that each
+hash's dispatch runs those routines (`Sha256Blocks`, `RunsSha512`,
+`RunsSha3`), that the entry guard returns, what the parameter set's `Params`
+impl is (`Consts`, `IsBytes`), since Aeneas cannot translate it, and that the
+multilane hash glue, which Aeneas cannot translate either, is its models in
+`Rind.Aarch64.SlhDsaGlue` (`Glue`), which `admin/prove` quote-checks against
+the Rust. The random draws `KeyPair::generate` and `KeyPair::sign` take are
+hypotheses, outside the functional spec.
 A change here is a change to the trust base.
 -/
 
@@ -164,31 +187,37 @@ A change here is a change to the trust base.
 #guard_msgs in
 #print axioms vrf_split_proof
 
-/-- info: 'rind.aarch64.vrf_edwards_response' depends on axioms: [propext, Classical.choice, Quot.sound, bignum_cmp_lt_spec] -/
+/-- info: 'rind.aarch64.vrf_edwards_response' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound,
+ bignum_cmp_lt_spec_generated] -/
 #guard_msgs in
 #print axioms vrf_edwards_response
 
-/-- info: 'rind.aarch64.vrf_edwards_challenge' depends on axioms: [propext, Classical.choice, Quot.sound, bignum_cmp_lt_spec] -/
+/-- info: 'rind.aarch64.vrf_edwards_challenge' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound,
+ bignum_cmp_lt_spec_generated] -/
 #guard_msgs in
 #print axioms vrf_edwards_challenge
 
 /-- info: 'rind.aarch64.vrf_p256_response' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- bignum_eq_spec,
- bignum_mod_n256_spec] -/
+ bignum_eq_spec_generated,
+ bignum_mod_n256_spec_generated] -/
 #guard_msgs in
 #print axioms vrf_p256_response
 
 /-- info: 'rind.aarch64.Edwards25519.encode_to_curve_spec' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- bignum_mul_p25519_spec,
- bignum_sqr_p25519_spec,
- compress_nohw_spec,
- edwards25519_decode_spec,
- edwards25519_epdouble_spec,
- edwards25519_pdouble_spec,
+ bignum_mul_p25519_spec_generated,
+ bignum_sqr_p25519_spec_generated,
+ compress_aligned_spec,
+ edwards25519_decode_spec_generated,
+ edwards25519_epdouble_spec_generated,
+ edwards25519_pdouble_spec_generated,
  vg_sha512_compress_sha512_spec] -/
 #guard_msgs in
 #print axioms Edwards25519.encode_to_curve_spec
@@ -196,11 +225,11 @@ A change here is a change to the trust base.
 /-- info: 'rind.aarch64.Edwards25519.proof_to_hash_spec' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- bignum_mul_p25519_spec,
- bignum_sqr_p25519_spec,
- compress_nohw_spec,
- edwards25519_epdouble_spec,
- edwards25519_pdouble_spec,
+ bignum_mul_p25519_spec_generated,
+ bignum_sqr_p25519_spec_generated,
+ compress_aligned_spec,
+ edwards25519_epdouble_spec_generated,
+ edwards25519_pdouble_spec_generated,
  vg_sha512_compress_sha512_spec] -/
 #guard_msgs in
 #print axioms Edwards25519.proof_to_hash_spec
@@ -208,12 +237,12 @@ A change here is a change to the trust base.
 /-- info: 'rind.aarch64.Edwards25519.from_seed_spec' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- bignum_mod_n25519_spec,
- bignum_mul_p25519_spec,
- bignum_sqr_p25519_spec,
- compress_nohw_spec,
- edwards25519_decode_spec,
- edwards25519_scalarmulbase_spec,
+ bignum_mod_n25519_spec_generated,
+ bignum_mul_p25519_spec_generated,
+ bignum_sqr_p25519_spec_generated,
+ compress_aligned_spec,
+ edwards25519_decode_spec_generated,
+ edwards25519_scalarmulbase_spec_generated,
  vg_sha512_compress_sha512_spec] -/
 #guard_msgs in
 #print axioms Edwards25519.from_seed_spec
@@ -221,28 +250,28 @@ A change here is a change to the trust base.
 /-- info: 'rind.aarch64.Edwards25519.public_key_new_spec' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- bignum_eq_spec,
- bignum_mul_p25519_spec,
- edwards25519_decode_spec] -/
+ bignum_eq_spec_generated,
+ bignum_mul_p25519_spec_generated,
+ edwards25519_decode_spec_generated] -/
 #guard_msgs in
 #print axioms Edwards25519.public_key_new_spec
 
 /-- info: 'rind.aarch64.Edwards25519.prove_spec' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- bignum_cmp_lt_spec,
- bignum_madd_n25519_spec,
- bignum_mod_n25519_spec,
- bignum_mul_p25519_spec,
- bignum_mux_spec,
- bignum_neg_p25519_spec,
- bignum_sqr_p25519_spec,
- compress_nohw_spec,
- edwards25519_decode_spec,
- edwards25519_epadd_spec,
- edwards25519_epdouble_spec,
- edwards25519_pdouble_spec,
- edwards25519_scalarmulbase_spec,
+ bignum_cmp_lt_spec_generated,
+ bignum_madd_n25519_spec_generated,
+ bignum_mod_n25519_spec_generated,
+ bignum_mul_p25519_spec_generated,
+ bignum_mux_unchecked_spec_generated,
+ bignum_neg_p25519_spec_generated,
+ bignum_sqr_p25519_spec_generated,
+ compress_aligned_spec,
+ edwards25519_decode_spec_generated,
+ edwards25519_epadd_spec_generated,
+ edwards25519_epdouble_spec_generated,
+ edwards25519_pdouble_spec_generated,
+ edwards25519_scalarmulbase_spec_generated,
  vg_sha512_compress_sha512_spec] -/
 #guard_msgs in
 #print axioms Edwards25519.prove_spec
@@ -250,15 +279,15 @@ A change here is a change to the trust base.
 /-- info: 'rind.aarch64.Edwards25519.verify_spec' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- bignum_cmp_lt_spec,
- bignum_mul_p25519_spec,
- bignum_neg_p25519_spec,
- bignum_sqr_p25519_spec,
- compress_nohw_spec,
- edwards25519_decode_spec,
- edwards25519_epadd_spec,
- edwards25519_epdouble_spec,
- edwards25519_pdouble_spec,
+ bignum_cmp_lt_spec_generated,
+ bignum_mul_p25519_spec_generated,
+ bignum_neg_p25519_spec_generated,
+ bignum_sqr_p25519_spec_generated,
+ compress_aligned_spec,
+ edwards25519_decode_spec_generated,
+ edwards25519_epadd_spec_generated,
+ edwards25519_epdouble_spec_generated,
+ edwards25519_pdouble_spec_generated,
  vg_sha512_compress_sha512_spec] -/
 #guard_msgs in
 #print axioms Edwards25519.verify_spec
@@ -266,32 +295,32 @@ A change here is a change to the trust base.
 /-- info: 'rind.aarch64.VrfP256.encode_to_curve_spec' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- bignum_add_p256_spec,
- bignum_cmp_lt_spec,
- bignum_demont_p256_spec,
- bignum_montmul_p256_spec,
- bignum_montsqr_p256_spec,
- bignum_mux_spec,
- bignum_neg_p256_spec,
- bignum_tomont_p256_spec,
- sha256_block_data_order_hw_spec] -/
+ bignum_add_p256_spec_generated,
+ bignum_cmp_lt_spec_generated,
+ bignum_demont_p256_spec_generated,
+ bignum_montmul_p256_spec_generated,
+ bignum_montsqr_p256_spec_generated,
+ bignum_mux_unchecked_spec_generated,
+ bignum_neg_p256_spec_generated,
+ bignum_tomont_p256_spec_generated,
+ sha256_block_data_order_hw_spec_generated] -/
 #guard_msgs in
 #print axioms VrfP256.encode_to_curve_spec
 
 /-- info: 'rind.aarch64.VrfP256.proof_to_hash_spec' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- sha256_block_data_order_hw_spec] -/
+ sha256_block_data_order_hw_spec_generated] -/
 #guard_msgs in
 #print axioms VrfP256.proof_to_hash_spec
 
 /-- info: 'rind.aarch64.VrfP256.from_seed_spec' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- bignum_demont_p256_spec,
- bignum_eq_spec,
- bignum_mod_n256_spec,
- bignum_tomont_p256_spec,
+ bignum_demont_p256_spec_generated,
+ bignum_eq_spec_generated,
+ bignum_mod_n256_spec_generated,
+ bignum_tomont_p256_spec_generated,
  p256_scalarmulbase_spec] -/
 #guard_msgs in
 #print axioms VrfP256.from_seed_spec
@@ -299,84 +328,83 @@ A change here is a change to the trust base.
 /-- info: 'rind.aarch64.VrfP256.public_key_new_spec' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- bignum_add_p256_spec,
- bignum_cmp_lt_spec,
- bignum_demont_p256_spec,
- bignum_montmul_p256_spec,
- bignum_montsqr_p256_spec,
- bignum_mux_spec,
- bignum_neg_p256_spec,
- bignum_tomont_p256_spec] -/
+ bignum_add_p256_spec_generated,
+ bignum_cmp_lt_spec_generated,
+ bignum_demont_p256_spec_generated,
+ bignum_montmul_p256_spec_generated,
+ bignum_montsqr_p256_spec_generated,
+ bignum_mux_unchecked_spec_generated,
+ bignum_neg_p256_spec_generated,
+ bignum_tomont_p256_spec_generated] -/
 #guard_msgs in
 #print axioms VrfP256.public_key_new_spec
 
 /-- info: 'rind.aarch64.VrfP256.prove_spec' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- bignum_add_p256_spec,
- bignum_cmp_lt_spec,
- bignum_demont_p256_spec,
- bignum_demont_spec,
- bignum_eq_spec,
- bignum_mod_n256_spec,
- bignum_modadd_spec,
- bignum_montmul_p256_spec,
- bignum_montmul_spec,
- bignum_montsqr_p256_spec,
- bignum_mux_spec,
- bignum_neg_p256_spec,
- bignum_tomont_p256_spec,
- p256_scalarmul_spec,
+ bignum_add_p256_spec_generated,
+ bignum_cmp_lt_spec_generated,
+ bignum_demont_p256_spec_generated,
+ bignum_demont_unchecked_spec_generated,
+ bignum_eq_spec_generated,
+ bignum_mod_n256_spec_generated,
+ bignum_modadd_unchecked_spec_generated,
+ bignum_montmul_p256_spec_generated,
+ bignum_montmul_unchecked_spec_generated,
+ bignum_montsqr_p256_spec_generated,
+ bignum_mux_unchecked_spec_generated,
+ bignum_neg_p256_spec_generated,
+ bignum_tomont_p256_spec_generated,
+ p256_scalarmul_spec_generated,
  p256_scalarmulbase_spec,
- sha256_block_data_order_hw_spec] -/
+ sha256_block_data_order_hw_spec_generated] -/
 #guard_msgs in
 #print axioms VrfP256.prove_spec
 
 /-- info: 'rind.aarch64.VrfP256.verify_spec' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- bignum_add_p256_spec,
- bignum_cmp_lt_spec,
- bignum_demont_p256_spec,
- bignum_eq_spec,
- bignum_inv_p256_spec,
- bignum_mod_n256_spec,
- bignum_modsub_spec,
- bignum_montmul_p256_spec,
- bignum_montsqr_p256_spec,
- bignum_mux_spec,
- bignum_neg_p256_spec,
- bignum_tomont_p256_spec,
- p256_montjadd_spec,
- p256_montjdouble_spec,
- p256_montjmixadd_spec,
- sha256_block_data_order_hw_spec] -/
+ bignum_add_p256_spec_generated,
+ bignum_cmp_lt_spec_generated,
+ bignum_demont_p256_spec_generated,
+ bignum_eq_spec_generated,
+ bignum_inv_p256_spec_generated,
+ bignum_mod_n256_spec_generated,
+ bignum_modsub_unchecked_spec_generated,
+ bignum_montmul_p256_spec_generated,
+ bignum_montsqr_p256_spec_generated,
+ bignum_mux_unchecked_spec_generated,
+ bignum_neg_p256_spec_generated,
+ bignum_tomont_p256_spec_generated,
+ p256_montjadd_spec_generated,
+ p256_montjdouble_spec_generated,
+ p256_montjmixadd_same_x_spec_generated,
+ p256_montjmixadd_unequal_spec_generated,
+ sha256_block_data_order_hw_spec_generated] -/
 #guard_msgs in
 #print axioms VrfP256.verify_spec
 
 /-- info: 'rind.aarch64.OprfRistretto.server_derive' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- bignum_add_p25519_spec,
- bignum_cmp_lt_spec,
- bignum_eq_spec,
- bignum_invsqrt_p25519_spec,
- bignum_madd_n25519_spec,
- bignum_mod_n25519_spec,
- bignum_modinv_spec,
- bignum_modsub_spec,
- bignum_mul_p25519_spec,
- bignum_mux_spec,
- bignum_neg_p25519_spec,
- bignum_sqr_p25519_spec,
- bignum_sub_p25519_spec,
- compress_nohw_spec,
- ct_compare_16_spec,
- ct_compare_bytes_spec,
- edwards25519_epadd_spec,
- edwards25519_epdouble_spec,
- edwards25519_pdouble_spec,
- edwards25519_scalarmulbase_spec,
+ bignum_add_p25519_spec_generated,
+ bignum_cmp_lt_spec_generated,
+ bignum_eq_spec_generated,
+ bignum_invsqrt_p25519_spec_generated,
+ bignum_madd_n25519_spec_generated,
+ bignum_mod_n25519_spec_generated,
+ bignum_modinv_unchecked_spec_generated,
+ bignum_modsub_unchecked_spec_generated,
+ bignum_mul_p25519_spec_generated,
+ bignum_mux_unchecked_spec_generated,
+ bignum_neg_p25519_spec_generated,
+ bignum_sqr_p25519_spec_generated,
+ bignum_sub_p25519_spec_generated,
+ compress_aligned_spec,
+ edwards25519_epadd_spec_generated,
+ edwards25519_epdouble_spec_generated,
+ edwards25519_pdouble_spec_generated,
+ edwards25519_scalarmulbase_spec_generated,
  vg_sha512_compress_sha512_spec] -/
 #guard_msgs in
 #print axioms OprfRistretto.server_derive
@@ -384,26 +412,24 @@ A change here is a change to the trust base.
 /-- info: 'rind.aarch64.OprfRistretto.server_blind_evaluate' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- bignum_add_p25519_spec,
- bignum_cmp_lt_spec,
- bignum_eq_spec,
- bignum_invsqrt_p25519_spec,
- bignum_madd_n25519_spec,
- bignum_mod_n25519_spec,
- bignum_modinv_spec,
- bignum_modsub_spec,
- bignum_mul_p25519_spec,
- bignum_mux_spec,
- bignum_neg_p25519_spec,
- bignum_sqr_p25519_spec,
- bignum_sub_p25519_spec,
- compress_nohw_spec,
- ct_compare_16_spec,
- ct_compare_bytes_spec,
- edwards25519_epadd_spec,
- edwards25519_epdouble_spec,
- edwards25519_pdouble_spec,
- edwards25519_scalarmulbase_spec,
+ bignum_add_p25519_spec_generated,
+ bignum_cmp_lt_spec_generated,
+ bignum_eq_spec_generated,
+ bignum_invsqrt_p25519_spec_generated,
+ bignum_madd_n25519_spec_generated,
+ bignum_mod_n25519_spec_generated,
+ bignum_modinv_unchecked_spec_generated,
+ bignum_modsub_unchecked_spec_generated,
+ bignum_mul_p25519_spec_generated,
+ bignum_mux_unchecked_spec_generated,
+ bignum_neg_p25519_spec_generated,
+ bignum_sqr_p25519_spec_generated,
+ bignum_sub_p25519_spec_generated,
+ compress_aligned_spec,
+ edwards25519_epadd_spec_generated,
+ edwards25519_epdouble_spec_generated,
+ edwards25519_pdouble_spec_generated,
+ edwards25519_scalarmulbase_spec_generated,
  vg_sha512_compress_sha512_spec] -/
 #guard_msgs in
 #print axioms OprfRistretto.server_blind_evaluate
@@ -411,26 +437,24 @@ A change here is a change to the trust base.
 /-- info: 'rind.aarch64.OprfRistretto.server_evaluate' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- bignum_add_p25519_spec,
- bignum_cmp_lt_spec,
- bignum_eq_spec,
- bignum_invsqrt_p25519_spec,
- bignum_madd_n25519_spec,
- bignum_mod_n25519_spec,
- bignum_modinv_spec,
- bignum_modsub_spec,
- bignum_mul_p25519_spec,
- bignum_mux_spec,
- bignum_neg_p25519_spec,
- bignum_sqr_p25519_spec,
- bignum_sub_p25519_spec,
- compress_nohw_spec,
- ct_compare_16_spec,
- ct_compare_bytes_spec,
- edwards25519_epadd_spec,
- edwards25519_epdouble_spec,
- edwards25519_pdouble_spec,
- edwards25519_scalarmulbase_spec,
+ bignum_add_p25519_spec_generated,
+ bignum_cmp_lt_spec_generated,
+ bignum_eq_spec_generated,
+ bignum_invsqrt_p25519_spec_generated,
+ bignum_madd_n25519_spec_generated,
+ bignum_mod_n25519_spec_generated,
+ bignum_modinv_unchecked_spec_generated,
+ bignum_modsub_unchecked_spec_generated,
+ bignum_mul_p25519_spec_generated,
+ bignum_mux_unchecked_spec_generated,
+ bignum_neg_p25519_spec_generated,
+ bignum_sqr_p25519_spec_generated,
+ bignum_sub_p25519_spec_generated,
+ compress_aligned_spec,
+ edwards25519_epadd_spec_generated,
+ edwards25519_epdouble_spec_generated,
+ edwards25519_pdouble_spec_generated,
+ edwards25519_scalarmulbase_spec_generated,
  vg_sha512_compress_sha512_spec] -/
 #guard_msgs in
 #print axioms OprfRistretto.server_evaluate
@@ -438,26 +462,24 @@ A change here is a change to the trust base.
 /-- info: 'rind.aarch64.OprfRistretto.blind_finalize' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- bignum_add_p25519_spec,
- bignum_cmp_lt_spec,
- bignum_eq_spec,
- bignum_invsqrt_p25519_spec,
- bignum_madd_n25519_spec,
- bignum_mod_n25519_spec,
- bignum_modinv_spec,
- bignum_modsub_spec,
- bignum_mul_p25519_spec,
- bignum_mux_spec,
- bignum_neg_p25519_spec,
- bignum_sqr_p25519_spec,
- bignum_sub_p25519_spec,
- compress_nohw_spec,
- ct_compare_16_spec,
- ct_compare_bytes_spec,
- edwards25519_epadd_spec,
- edwards25519_epdouble_spec,
- edwards25519_pdouble_spec,
- edwards25519_scalarmulbase_spec,
+ bignum_add_p25519_spec_generated,
+ bignum_cmp_lt_spec_generated,
+ bignum_eq_spec_generated,
+ bignum_invsqrt_p25519_spec_generated,
+ bignum_madd_n25519_spec_generated,
+ bignum_mod_n25519_spec_generated,
+ bignum_modinv_unchecked_spec_generated,
+ bignum_modsub_unchecked_spec_generated,
+ bignum_mul_p25519_spec_generated,
+ bignum_mux_unchecked_spec_generated,
+ bignum_neg_p25519_spec_generated,
+ bignum_sqr_p25519_spec_generated,
+ bignum_sub_p25519_spec_generated,
+ compress_aligned_spec,
+ edwards25519_epadd_spec_generated,
+ edwards25519_epdouble_spec_generated,
+ edwards25519_pdouble_spec_generated,
+ edwards25519_scalarmulbase_spec_generated,
  vg_sha512_compress_sha512_spec] -/
 #guard_msgs in
 #print axioms OprfRistretto.blind_finalize
@@ -465,26 +487,24 @@ A change here is a change to the trust base.
 /-- info: 'rind.aarch64.OprfRistretto.blind_new' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- bignum_add_p25519_spec,
- bignum_cmp_lt_spec,
- bignum_eq_spec,
- bignum_invsqrt_p25519_spec,
- bignum_madd_n25519_spec,
- bignum_mod_n25519_spec,
- bignum_modinv_spec,
- bignum_modsub_spec,
- bignum_mul_p25519_spec,
- bignum_mux_spec,
- bignum_neg_p25519_spec,
- bignum_sqr_p25519_spec,
- bignum_sub_p25519_spec,
- compress_nohw_spec,
- ct_compare_16_spec,
- ct_compare_bytes_spec,
- edwards25519_epadd_spec,
- edwards25519_epdouble_spec,
- edwards25519_pdouble_spec,
- edwards25519_scalarmulbase_spec,
+ bignum_add_p25519_spec_generated,
+ bignum_cmp_lt_spec_generated,
+ bignum_eq_spec_generated,
+ bignum_invsqrt_p25519_spec_generated,
+ bignum_madd_n25519_spec_generated,
+ bignum_mod_n25519_spec_generated,
+ bignum_modinv_unchecked_spec_generated,
+ bignum_modsub_unchecked_spec_generated,
+ bignum_mul_p25519_spec_generated,
+ bignum_mux_unchecked_spec_generated,
+ bignum_neg_p25519_spec_generated,
+ bignum_sqr_p25519_spec_generated,
+ bignum_sub_p25519_spec_generated,
+ compress_aligned_spec,
+ edwards25519_epadd_spec_generated,
+ edwards25519_epdouble_spec_generated,
+ edwards25519_pdouble_spec_generated,
+ edwards25519_scalarmulbase_spec_generated,
  vg_sha512_compress_sha512_spec] -/
 #guard_msgs in
 #print axioms OprfRistretto.blind_new
@@ -492,26 +512,24 @@ A change here is a change to the trust base.
 /-- info: 'rind.aarch64.OprfRistretto.voprf_server_derive' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- bignum_add_p25519_spec,
- bignum_cmp_lt_spec,
- bignum_eq_spec,
- bignum_invsqrt_p25519_spec,
- bignum_madd_n25519_spec,
- bignum_mod_n25519_spec,
- bignum_modinv_spec,
- bignum_modsub_spec,
- bignum_mul_p25519_spec,
- bignum_mux_spec,
- bignum_neg_p25519_spec,
- bignum_sqr_p25519_spec,
- bignum_sub_p25519_spec,
- compress_nohw_spec,
- ct_compare_16_spec,
- ct_compare_bytes_spec,
- edwards25519_epadd_spec,
- edwards25519_epdouble_spec,
- edwards25519_pdouble_spec,
- edwards25519_scalarmulbase_spec,
+ bignum_add_p25519_spec_generated,
+ bignum_cmp_lt_spec_generated,
+ bignum_eq_spec_generated,
+ bignum_invsqrt_p25519_spec_generated,
+ bignum_madd_n25519_spec_generated,
+ bignum_mod_n25519_spec_generated,
+ bignum_modinv_unchecked_spec_generated,
+ bignum_modsub_unchecked_spec_generated,
+ bignum_mul_p25519_spec_generated,
+ bignum_mux_unchecked_spec_generated,
+ bignum_neg_p25519_spec_generated,
+ bignum_sqr_p25519_spec_generated,
+ bignum_sub_p25519_spec_generated,
+ compress_aligned_spec,
+ edwards25519_epadd_spec_generated,
+ edwards25519_epdouble_spec_generated,
+ edwards25519_pdouble_spec_generated,
+ edwards25519_scalarmulbase_spec_generated,
  vg_sha512_compress_sha512_spec] -/
 #guard_msgs in
 #print axioms OprfRistretto.voprf_server_derive
@@ -519,26 +537,24 @@ A change here is a change to the trust base.
 /-- info: 'rind.aarch64.OprfRistretto.voprf_server_blind_evaluate' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- bignum_add_p25519_spec,
- bignum_cmp_lt_spec,
- bignum_eq_spec,
- bignum_invsqrt_p25519_spec,
- bignum_madd_n25519_spec,
- bignum_mod_n25519_spec,
- bignum_modinv_spec,
- bignum_modsub_spec,
- bignum_mul_p25519_spec,
- bignum_mux_spec,
- bignum_neg_p25519_spec,
- bignum_sqr_p25519_spec,
- bignum_sub_p25519_spec,
- compress_nohw_spec,
- ct_compare_16_spec,
- ct_compare_bytes_spec,
- edwards25519_epadd_spec,
- edwards25519_epdouble_spec,
- edwards25519_pdouble_spec,
- edwards25519_scalarmulbase_spec,
+ bignum_add_p25519_spec_generated,
+ bignum_cmp_lt_spec_generated,
+ bignum_eq_spec_generated,
+ bignum_invsqrt_p25519_spec_generated,
+ bignum_madd_n25519_spec_generated,
+ bignum_mod_n25519_spec_generated,
+ bignum_modinv_unchecked_spec_generated,
+ bignum_modsub_unchecked_spec_generated,
+ bignum_mul_p25519_spec_generated,
+ bignum_mux_unchecked_spec_generated,
+ bignum_neg_p25519_spec_generated,
+ bignum_sqr_p25519_spec_generated,
+ bignum_sub_p25519_spec_generated,
+ compress_aligned_spec,
+ edwards25519_epadd_spec_generated,
+ edwards25519_epdouble_spec_generated,
+ edwards25519_pdouble_spec_generated,
+ edwards25519_scalarmulbase_spec_generated,
  vg_sha512_compress_sha512_spec] -/
 #guard_msgs in
 #print axioms OprfRistretto.voprf_server_blind_evaluate
@@ -546,26 +562,24 @@ A change here is a change to the trust base.
 /-- info: 'rind.aarch64.OprfRistretto.voprf_server_evaluate' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- bignum_add_p25519_spec,
- bignum_cmp_lt_spec,
- bignum_eq_spec,
- bignum_invsqrt_p25519_spec,
- bignum_madd_n25519_spec,
- bignum_mod_n25519_spec,
- bignum_modinv_spec,
- bignum_modsub_spec,
- bignum_mul_p25519_spec,
- bignum_mux_spec,
- bignum_neg_p25519_spec,
- bignum_sqr_p25519_spec,
- bignum_sub_p25519_spec,
- compress_nohw_spec,
- ct_compare_16_spec,
- ct_compare_bytes_spec,
- edwards25519_epadd_spec,
- edwards25519_epdouble_spec,
- edwards25519_pdouble_spec,
- edwards25519_scalarmulbase_spec,
+ bignum_add_p25519_spec_generated,
+ bignum_cmp_lt_spec_generated,
+ bignum_eq_spec_generated,
+ bignum_invsqrt_p25519_spec_generated,
+ bignum_madd_n25519_spec_generated,
+ bignum_mod_n25519_spec_generated,
+ bignum_modinv_unchecked_spec_generated,
+ bignum_modsub_unchecked_spec_generated,
+ bignum_mul_p25519_spec_generated,
+ bignum_mux_unchecked_spec_generated,
+ bignum_neg_p25519_spec_generated,
+ bignum_sqr_p25519_spec_generated,
+ bignum_sub_p25519_spec_generated,
+ compress_aligned_spec,
+ edwards25519_epadd_spec_generated,
+ edwards25519_epdouble_spec_generated,
+ edwards25519_pdouble_spec_generated,
+ edwards25519_scalarmulbase_spec_generated,
  vg_sha512_compress_sha512_spec] -/
 #guard_msgs in
 #print axioms OprfRistretto.voprf_server_evaluate
@@ -573,26 +587,24 @@ A change here is a change to the trust base.
 /-- info: 'rind.aarch64.OprfRistretto.public_key_new' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- bignum_add_p25519_spec,
- bignum_cmp_lt_spec,
- bignum_eq_spec,
- bignum_invsqrt_p25519_spec,
- bignum_madd_n25519_spec,
- bignum_mod_n25519_spec,
- bignum_modinv_spec,
- bignum_modsub_spec,
- bignum_mul_p25519_spec,
- bignum_mux_spec,
- bignum_neg_p25519_spec,
- bignum_sqr_p25519_spec,
- bignum_sub_p25519_spec,
- compress_nohw_spec,
- ct_compare_16_spec,
- ct_compare_bytes_spec,
- edwards25519_epadd_spec,
- edwards25519_epdouble_spec,
- edwards25519_pdouble_spec,
- edwards25519_scalarmulbase_spec,
+ bignum_add_p25519_spec_generated,
+ bignum_cmp_lt_spec_generated,
+ bignum_eq_spec_generated,
+ bignum_invsqrt_p25519_spec_generated,
+ bignum_madd_n25519_spec_generated,
+ bignum_mod_n25519_spec_generated,
+ bignum_modinv_unchecked_spec_generated,
+ bignum_modsub_unchecked_spec_generated,
+ bignum_mul_p25519_spec_generated,
+ bignum_mux_unchecked_spec_generated,
+ bignum_neg_p25519_spec_generated,
+ bignum_sqr_p25519_spec_generated,
+ bignum_sub_p25519_spec_generated,
+ compress_aligned_spec,
+ edwards25519_epadd_spec_generated,
+ edwards25519_epdouble_spec_generated,
+ edwards25519_pdouble_spec_generated,
+ edwards25519_scalarmulbase_spec_generated,
  vg_sha512_compress_sha512_spec] -/
 #guard_msgs in
 #print axioms OprfRistretto.public_key_new
@@ -600,26 +612,24 @@ A change here is a change to the trust base.
 /-- info: 'rind.aarch64.OprfRistretto.voprf_blind_new' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- bignum_add_p25519_spec,
- bignum_cmp_lt_spec,
- bignum_eq_spec,
- bignum_invsqrt_p25519_spec,
- bignum_madd_n25519_spec,
- bignum_mod_n25519_spec,
- bignum_modinv_spec,
- bignum_modsub_spec,
- bignum_mul_p25519_spec,
- bignum_mux_spec,
- bignum_neg_p25519_spec,
- bignum_sqr_p25519_spec,
- bignum_sub_p25519_spec,
- compress_nohw_spec,
- ct_compare_16_spec,
- ct_compare_bytes_spec,
- edwards25519_epadd_spec,
- edwards25519_epdouble_spec,
- edwards25519_pdouble_spec,
- edwards25519_scalarmulbase_spec,
+ bignum_add_p25519_spec_generated,
+ bignum_cmp_lt_spec_generated,
+ bignum_eq_spec_generated,
+ bignum_invsqrt_p25519_spec_generated,
+ bignum_madd_n25519_spec_generated,
+ bignum_mod_n25519_spec_generated,
+ bignum_modinv_unchecked_spec_generated,
+ bignum_modsub_unchecked_spec_generated,
+ bignum_mul_p25519_spec_generated,
+ bignum_mux_unchecked_spec_generated,
+ bignum_neg_p25519_spec_generated,
+ bignum_sqr_p25519_spec_generated,
+ bignum_sub_p25519_spec_generated,
+ compress_aligned_spec,
+ edwards25519_epadd_spec_generated,
+ edwards25519_epdouble_spec_generated,
+ edwards25519_pdouble_spec_generated,
+ edwards25519_scalarmulbase_spec_generated,
  vg_sha512_compress_sha512_spec] -/
 #guard_msgs in
 #print axioms OprfRistretto.voprf_blind_new
@@ -627,26 +637,24 @@ A change here is a change to the trust base.
 /-- info: 'rind.aarch64.OprfRistretto.voprf_blind_finalize_batch' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- bignum_add_p25519_spec,
- bignum_cmp_lt_spec,
- bignum_eq_spec,
- bignum_invsqrt_p25519_spec,
- bignum_madd_n25519_spec,
- bignum_mod_n25519_spec,
- bignum_modinv_spec,
- bignum_modsub_spec,
- bignum_mul_p25519_spec,
- bignum_mux_spec,
- bignum_neg_p25519_spec,
- bignum_sqr_p25519_spec,
- bignum_sub_p25519_spec,
- compress_nohw_spec,
- ct_compare_16_spec,
- ct_compare_bytes_spec,
- edwards25519_epadd_spec,
- edwards25519_epdouble_spec,
- edwards25519_pdouble_spec,
- edwards25519_scalarmulbase_spec,
+ bignum_add_p25519_spec_generated,
+ bignum_cmp_lt_spec_generated,
+ bignum_eq_spec_generated,
+ bignum_invsqrt_p25519_spec_generated,
+ bignum_madd_n25519_spec_generated,
+ bignum_mod_n25519_spec_generated,
+ bignum_modinv_unchecked_spec_generated,
+ bignum_modsub_unchecked_spec_generated,
+ bignum_mul_p25519_spec_generated,
+ bignum_mux_unchecked_spec_generated,
+ bignum_neg_p25519_spec_generated,
+ bignum_sqr_p25519_spec_generated,
+ bignum_sub_p25519_spec_generated,
+ compress_aligned_spec,
+ edwards25519_epadd_spec_generated,
+ edwards25519_epdouble_spec_generated,
+ edwards25519_pdouble_spec_generated,
+ edwards25519_scalarmulbase_spec_generated,
  vg_sha512_compress_sha512_spec] -/
 #guard_msgs in
 #print axioms OprfRistretto.voprf_blind_finalize_batch
@@ -654,26 +662,24 @@ A change here is a change to the trust base.
 /-- info: 'rind.aarch64.OprfRistretto.voprf_blind_finalize' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- bignum_add_p25519_spec,
- bignum_cmp_lt_spec,
- bignum_eq_spec,
- bignum_invsqrt_p25519_spec,
- bignum_madd_n25519_spec,
- bignum_mod_n25519_spec,
- bignum_modinv_spec,
- bignum_modsub_spec,
- bignum_mul_p25519_spec,
- bignum_mux_spec,
- bignum_neg_p25519_spec,
- bignum_sqr_p25519_spec,
- bignum_sub_p25519_spec,
- compress_nohw_spec,
- ct_compare_16_spec,
- ct_compare_bytes_spec,
- edwards25519_epadd_spec,
- edwards25519_epdouble_spec,
- edwards25519_pdouble_spec,
- edwards25519_scalarmulbase_spec,
+ bignum_add_p25519_spec_generated,
+ bignum_cmp_lt_spec_generated,
+ bignum_eq_spec_generated,
+ bignum_invsqrt_p25519_spec_generated,
+ bignum_madd_n25519_spec_generated,
+ bignum_mod_n25519_spec_generated,
+ bignum_modinv_unchecked_spec_generated,
+ bignum_modsub_unchecked_spec_generated,
+ bignum_mul_p25519_spec_generated,
+ bignum_mux_unchecked_spec_generated,
+ bignum_neg_p25519_spec_generated,
+ bignum_sqr_p25519_spec_generated,
+ bignum_sub_p25519_spec_generated,
+ compress_aligned_spec,
+ edwards25519_epadd_spec_generated,
+ edwards25519_epdouble_spec_generated,
+ edwards25519_pdouble_spec_generated,
+ edwards25519_scalarmulbase_spec_generated,
  vg_sha512_compress_sha512_spec] -/
 #guard_msgs in
 #print axioms OprfRistretto.voprf_blind_finalize
@@ -681,26 +687,27 @@ A change here is a change to the trust base.
 /-- info: 'rind.aarch64.OprfP384.server_derive' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- bignum_add_p384_spec,
- bignum_demont_p384_spec,
- bignum_demont_spec,
- bignum_eq_spec,
- bignum_inv_p384_spec,
- bignum_mod_n384_spec,
- bignum_modadd_spec,
- bignum_modinv_spec,
- bignum_modsub_spec,
- bignum_montmul_p384_spec,
- bignum_montmul_spec,
- bignum_montsqr_p384_spec,
- bignum_mux_spec,
- bignum_neg_p384_spec,
- bignum_tomont_p384_spec,
- compress_nohw_spec,
- p384_montjadd_spec,
- p384_montjdouble_spec,
- p384_montjmixadd_spec,
- p384_montjscalarmul_spec,
+ bignum_add_p384_spec_generated,
+ bignum_demont_p384_spec_generated,
+ bignum_demont_unchecked_spec_generated,
+ bignum_eq_spec_generated,
+ bignum_inv_p384_spec_generated,
+ bignum_mod_n384_spec_generated,
+ bignum_modadd_unchecked_spec_generated,
+ bignum_modinv_unchecked_spec_generated,
+ bignum_modsub_unchecked_spec_generated,
+ bignum_montmul_p384_spec_generated,
+ bignum_montmul_unchecked_spec_generated,
+ bignum_montsqr_p384_spec_generated,
+ bignum_mux_unchecked_spec_generated,
+ bignum_neg_p384_spec_generated,
+ bignum_tomont_p384_spec_generated,
+ compress_aligned_spec,
+ p384_montjadd_spec_generated,
+ p384_montjdouble_spec_generated,
+ p384_montjmixadd_same_x_spec_generated,
+ p384_montjmixadd_unequal_spec_generated,
+ p384_montjscalarmul_spec_generated,
  vg_sha512_compress_sha512_spec] -/
 #guard_msgs in
 #print axioms OprfP384.server_derive
@@ -708,26 +715,27 @@ A change here is a change to the trust base.
 /-- info: 'rind.aarch64.OprfP384.server_blind_evaluate' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- bignum_add_p384_spec,
- bignum_demont_p384_spec,
- bignum_demont_spec,
- bignum_eq_spec,
- bignum_inv_p384_spec,
- bignum_mod_n384_spec,
- bignum_modadd_spec,
- bignum_modinv_spec,
- bignum_modsub_spec,
- bignum_montmul_p384_spec,
- bignum_montmul_spec,
- bignum_montsqr_p384_spec,
- bignum_mux_spec,
- bignum_neg_p384_spec,
- bignum_tomont_p384_spec,
- compress_nohw_spec,
- p384_montjadd_spec,
- p384_montjdouble_spec,
- p384_montjmixadd_spec,
- p384_montjscalarmul_spec,
+ bignum_add_p384_spec_generated,
+ bignum_demont_p384_spec_generated,
+ bignum_demont_unchecked_spec_generated,
+ bignum_eq_spec_generated,
+ bignum_inv_p384_spec_generated,
+ bignum_mod_n384_spec_generated,
+ bignum_modadd_unchecked_spec_generated,
+ bignum_modinv_unchecked_spec_generated,
+ bignum_modsub_unchecked_spec_generated,
+ bignum_montmul_p384_spec_generated,
+ bignum_montmul_unchecked_spec_generated,
+ bignum_montsqr_p384_spec_generated,
+ bignum_mux_unchecked_spec_generated,
+ bignum_neg_p384_spec_generated,
+ bignum_tomont_p384_spec_generated,
+ compress_aligned_spec,
+ p384_montjadd_spec_generated,
+ p384_montjdouble_spec_generated,
+ p384_montjmixadd_same_x_spec_generated,
+ p384_montjmixadd_unequal_spec_generated,
+ p384_montjscalarmul_spec_generated,
  vg_sha512_compress_sha512_spec] -/
 #guard_msgs in
 #print axioms OprfP384.server_blind_evaluate
@@ -735,26 +743,27 @@ A change here is a change to the trust base.
 /-- info: 'rind.aarch64.OprfP384.server_evaluate' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- bignum_add_p384_spec,
- bignum_demont_p384_spec,
- bignum_demont_spec,
- bignum_eq_spec,
- bignum_inv_p384_spec,
- bignum_mod_n384_spec,
- bignum_modadd_spec,
- bignum_modinv_spec,
- bignum_modsub_spec,
- bignum_montmul_p384_spec,
- bignum_montmul_spec,
- bignum_montsqr_p384_spec,
- bignum_mux_spec,
- bignum_neg_p384_spec,
- bignum_tomont_p384_spec,
- compress_nohw_spec,
- p384_montjadd_spec,
- p384_montjdouble_spec,
- p384_montjmixadd_spec,
- p384_montjscalarmul_spec,
+ bignum_add_p384_spec_generated,
+ bignum_demont_p384_spec_generated,
+ bignum_demont_unchecked_spec_generated,
+ bignum_eq_spec_generated,
+ bignum_inv_p384_spec_generated,
+ bignum_mod_n384_spec_generated,
+ bignum_modadd_unchecked_spec_generated,
+ bignum_modinv_unchecked_spec_generated,
+ bignum_modsub_unchecked_spec_generated,
+ bignum_montmul_p384_spec_generated,
+ bignum_montmul_unchecked_spec_generated,
+ bignum_montsqr_p384_spec_generated,
+ bignum_mux_unchecked_spec_generated,
+ bignum_neg_p384_spec_generated,
+ bignum_tomont_p384_spec_generated,
+ compress_aligned_spec,
+ p384_montjadd_spec_generated,
+ p384_montjdouble_spec_generated,
+ p384_montjmixadd_same_x_spec_generated,
+ p384_montjmixadd_unequal_spec_generated,
+ p384_montjscalarmul_spec_generated,
  vg_sha512_compress_sha512_spec] -/
 #guard_msgs in
 #print axioms OprfP384.server_evaluate
@@ -762,26 +771,27 @@ A change here is a change to the trust base.
 /-- info: 'rind.aarch64.OprfP384.blind_finalize' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- bignum_add_p384_spec,
- bignum_demont_p384_spec,
- bignum_demont_spec,
- bignum_eq_spec,
- bignum_inv_p384_spec,
- bignum_mod_n384_spec,
- bignum_modadd_spec,
- bignum_modinv_spec,
- bignum_modsub_spec,
- bignum_montmul_p384_spec,
- bignum_montmul_spec,
- bignum_montsqr_p384_spec,
- bignum_mux_spec,
- bignum_neg_p384_spec,
- bignum_tomont_p384_spec,
- compress_nohw_spec,
- p384_montjadd_spec,
- p384_montjdouble_spec,
- p384_montjmixadd_spec,
- p384_montjscalarmul_spec,
+ bignum_add_p384_spec_generated,
+ bignum_demont_p384_spec_generated,
+ bignum_demont_unchecked_spec_generated,
+ bignum_eq_spec_generated,
+ bignum_inv_p384_spec_generated,
+ bignum_mod_n384_spec_generated,
+ bignum_modadd_unchecked_spec_generated,
+ bignum_modinv_unchecked_spec_generated,
+ bignum_modsub_unchecked_spec_generated,
+ bignum_montmul_p384_spec_generated,
+ bignum_montmul_unchecked_spec_generated,
+ bignum_montsqr_p384_spec_generated,
+ bignum_mux_unchecked_spec_generated,
+ bignum_neg_p384_spec_generated,
+ bignum_tomont_p384_spec_generated,
+ compress_aligned_spec,
+ p384_montjadd_spec_generated,
+ p384_montjdouble_spec_generated,
+ p384_montjmixadd_same_x_spec_generated,
+ p384_montjmixadd_unequal_spec_generated,
+ p384_montjscalarmul_spec_generated,
  vg_sha512_compress_sha512_spec] -/
 #guard_msgs in
 #print axioms OprfP384.blind_finalize
@@ -789,26 +799,27 @@ A change here is a change to the trust base.
 /-- info: 'rind.aarch64.OprfP384.blind_new' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- bignum_add_p384_spec,
- bignum_demont_p384_spec,
- bignum_demont_spec,
- bignum_eq_spec,
- bignum_inv_p384_spec,
- bignum_mod_n384_spec,
- bignum_modadd_spec,
- bignum_modinv_spec,
- bignum_modsub_spec,
- bignum_montmul_p384_spec,
- bignum_montmul_spec,
- bignum_montsqr_p384_spec,
- bignum_mux_spec,
- bignum_neg_p384_spec,
- bignum_tomont_p384_spec,
- compress_nohw_spec,
- p384_montjadd_spec,
- p384_montjdouble_spec,
- p384_montjmixadd_spec,
- p384_montjscalarmul_spec,
+ bignum_add_p384_spec_generated,
+ bignum_demont_p384_spec_generated,
+ bignum_demont_unchecked_spec_generated,
+ bignum_eq_spec_generated,
+ bignum_inv_p384_spec_generated,
+ bignum_mod_n384_spec_generated,
+ bignum_modadd_unchecked_spec_generated,
+ bignum_modinv_unchecked_spec_generated,
+ bignum_modsub_unchecked_spec_generated,
+ bignum_montmul_p384_spec_generated,
+ bignum_montmul_unchecked_spec_generated,
+ bignum_montsqr_p384_spec_generated,
+ bignum_mux_unchecked_spec_generated,
+ bignum_neg_p384_spec_generated,
+ bignum_tomont_p384_spec_generated,
+ compress_aligned_spec,
+ p384_montjadd_spec_generated,
+ p384_montjdouble_spec_generated,
+ p384_montjmixadd_same_x_spec_generated,
+ p384_montjmixadd_unequal_spec_generated,
+ p384_montjscalarmul_spec_generated,
  vg_sha512_compress_sha512_spec] -/
 #guard_msgs in
 #print axioms OprfP384.blind_new
@@ -816,26 +827,27 @@ A change here is a change to the trust base.
 /-- info: 'rind.aarch64.OprfP384.voprf_server_derive' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- bignum_add_p384_spec,
- bignum_demont_p384_spec,
- bignum_demont_spec,
- bignum_eq_spec,
- bignum_inv_p384_spec,
- bignum_mod_n384_spec,
- bignum_modadd_spec,
- bignum_modinv_spec,
- bignum_modsub_spec,
- bignum_montmul_p384_spec,
- bignum_montmul_spec,
- bignum_montsqr_p384_spec,
- bignum_mux_spec,
- bignum_neg_p384_spec,
- bignum_tomont_p384_spec,
- compress_nohw_spec,
- p384_montjadd_spec,
- p384_montjdouble_spec,
- p384_montjmixadd_spec,
- p384_montjscalarmul_spec,
+ bignum_add_p384_spec_generated,
+ bignum_demont_p384_spec_generated,
+ bignum_demont_unchecked_spec_generated,
+ bignum_eq_spec_generated,
+ bignum_inv_p384_spec_generated,
+ bignum_mod_n384_spec_generated,
+ bignum_modadd_unchecked_spec_generated,
+ bignum_modinv_unchecked_spec_generated,
+ bignum_modsub_unchecked_spec_generated,
+ bignum_montmul_p384_spec_generated,
+ bignum_montmul_unchecked_spec_generated,
+ bignum_montsqr_p384_spec_generated,
+ bignum_mux_unchecked_spec_generated,
+ bignum_neg_p384_spec_generated,
+ bignum_tomont_p384_spec_generated,
+ compress_aligned_spec,
+ p384_montjadd_spec_generated,
+ p384_montjdouble_spec_generated,
+ p384_montjmixadd_same_x_spec_generated,
+ p384_montjmixadd_unequal_spec_generated,
+ p384_montjscalarmul_spec_generated,
  vg_sha512_compress_sha512_spec] -/
 #guard_msgs in
 #print axioms OprfP384.voprf_server_derive
@@ -843,26 +855,27 @@ A change here is a change to the trust base.
 /-- info: 'rind.aarch64.OprfP384.voprf_server_blind_evaluate' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- bignum_add_p384_spec,
- bignum_demont_p384_spec,
- bignum_demont_spec,
- bignum_eq_spec,
- bignum_inv_p384_spec,
- bignum_mod_n384_spec,
- bignum_modadd_spec,
- bignum_modinv_spec,
- bignum_modsub_spec,
- bignum_montmul_p384_spec,
- bignum_montmul_spec,
- bignum_montsqr_p384_spec,
- bignum_mux_spec,
- bignum_neg_p384_spec,
- bignum_tomont_p384_spec,
- compress_nohw_spec,
- p384_montjadd_spec,
- p384_montjdouble_spec,
- p384_montjmixadd_spec,
- p384_montjscalarmul_spec,
+ bignum_add_p384_spec_generated,
+ bignum_demont_p384_spec_generated,
+ bignum_demont_unchecked_spec_generated,
+ bignum_eq_spec_generated,
+ bignum_inv_p384_spec_generated,
+ bignum_mod_n384_spec_generated,
+ bignum_modadd_unchecked_spec_generated,
+ bignum_modinv_unchecked_spec_generated,
+ bignum_modsub_unchecked_spec_generated,
+ bignum_montmul_p384_spec_generated,
+ bignum_montmul_unchecked_spec_generated,
+ bignum_montsqr_p384_spec_generated,
+ bignum_mux_unchecked_spec_generated,
+ bignum_neg_p384_spec_generated,
+ bignum_tomont_p384_spec_generated,
+ compress_aligned_spec,
+ p384_montjadd_spec_generated,
+ p384_montjdouble_spec_generated,
+ p384_montjmixadd_same_x_spec_generated,
+ p384_montjmixadd_unequal_spec_generated,
+ p384_montjscalarmul_spec_generated,
  vg_sha512_compress_sha512_spec] -/
 #guard_msgs in
 #print axioms OprfP384.voprf_server_blind_evaluate
@@ -870,26 +883,27 @@ A change here is a change to the trust base.
 /-- info: 'rind.aarch64.OprfP384.voprf_server_evaluate' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- bignum_add_p384_spec,
- bignum_demont_p384_spec,
- bignum_demont_spec,
- bignum_eq_spec,
- bignum_inv_p384_spec,
- bignum_mod_n384_spec,
- bignum_modadd_spec,
- bignum_modinv_spec,
- bignum_modsub_spec,
- bignum_montmul_p384_spec,
- bignum_montmul_spec,
- bignum_montsqr_p384_spec,
- bignum_mux_spec,
- bignum_neg_p384_spec,
- bignum_tomont_p384_spec,
- compress_nohw_spec,
- p384_montjadd_spec,
- p384_montjdouble_spec,
- p384_montjmixadd_spec,
- p384_montjscalarmul_spec,
+ bignum_add_p384_spec_generated,
+ bignum_demont_p384_spec_generated,
+ bignum_demont_unchecked_spec_generated,
+ bignum_eq_spec_generated,
+ bignum_inv_p384_spec_generated,
+ bignum_mod_n384_spec_generated,
+ bignum_modadd_unchecked_spec_generated,
+ bignum_modinv_unchecked_spec_generated,
+ bignum_modsub_unchecked_spec_generated,
+ bignum_montmul_p384_spec_generated,
+ bignum_montmul_unchecked_spec_generated,
+ bignum_montsqr_p384_spec_generated,
+ bignum_mux_unchecked_spec_generated,
+ bignum_neg_p384_spec_generated,
+ bignum_tomont_p384_spec_generated,
+ compress_aligned_spec,
+ p384_montjadd_spec_generated,
+ p384_montjdouble_spec_generated,
+ p384_montjmixadd_same_x_spec_generated,
+ p384_montjmixadd_unequal_spec_generated,
+ p384_montjscalarmul_spec_generated,
  vg_sha512_compress_sha512_spec] -/
 #guard_msgs in
 #print axioms OprfP384.voprf_server_evaluate
@@ -897,26 +911,27 @@ A change here is a change to the trust base.
 /-- info: 'rind.aarch64.OprfP384.public_key_new' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- bignum_add_p384_spec,
- bignum_demont_p384_spec,
- bignum_demont_spec,
- bignum_eq_spec,
- bignum_inv_p384_spec,
- bignum_mod_n384_spec,
- bignum_modadd_spec,
- bignum_modinv_spec,
- bignum_modsub_spec,
- bignum_montmul_p384_spec,
- bignum_montmul_spec,
- bignum_montsqr_p384_spec,
- bignum_mux_spec,
- bignum_neg_p384_spec,
- bignum_tomont_p384_spec,
- compress_nohw_spec,
- p384_montjadd_spec,
- p384_montjdouble_spec,
- p384_montjmixadd_spec,
- p384_montjscalarmul_spec,
+ bignum_add_p384_spec_generated,
+ bignum_demont_p384_spec_generated,
+ bignum_demont_unchecked_spec_generated,
+ bignum_eq_spec_generated,
+ bignum_inv_p384_spec_generated,
+ bignum_mod_n384_spec_generated,
+ bignum_modadd_unchecked_spec_generated,
+ bignum_modinv_unchecked_spec_generated,
+ bignum_modsub_unchecked_spec_generated,
+ bignum_montmul_p384_spec_generated,
+ bignum_montmul_unchecked_spec_generated,
+ bignum_montsqr_p384_spec_generated,
+ bignum_mux_unchecked_spec_generated,
+ bignum_neg_p384_spec_generated,
+ bignum_tomont_p384_spec_generated,
+ compress_aligned_spec,
+ p384_montjadd_spec_generated,
+ p384_montjdouble_spec_generated,
+ p384_montjmixadd_same_x_spec_generated,
+ p384_montjmixadd_unequal_spec_generated,
+ p384_montjscalarmul_spec_generated,
  vg_sha512_compress_sha512_spec] -/
 #guard_msgs in
 #print axioms OprfP384.public_key_new
@@ -924,26 +939,27 @@ A change here is a change to the trust base.
 /-- info: 'rind.aarch64.OprfP384.voprf_blind_new' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- bignum_add_p384_spec,
- bignum_demont_p384_spec,
- bignum_demont_spec,
- bignum_eq_spec,
- bignum_inv_p384_spec,
- bignum_mod_n384_spec,
- bignum_modadd_spec,
- bignum_modinv_spec,
- bignum_modsub_spec,
- bignum_montmul_p384_spec,
- bignum_montmul_spec,
- bignum_montsqr_p384_spec,
- bignum_mux_spec,
- bignum_neg_p384_spec,
- bignum_tomont_p384_spec,
- compress_nohw_spec,
- p384_montjadd_spec,
- p384_montjdouble_spec,
- p384_montjmixadd_spec,
- p384_montjscalarmul_spec,
+ bignum_add_p384_spec_generated,
+ bignum_demont_p384_spec_generated,
+ bignum_demont_unchecked_spec_generated,
+ bignum_eq_spec_generated,
+ bignum_inv_p384_spec_generated,
+ bignum_mod_n384_spec_generated,
+ bignum_modadd_unchecked_spec_generated,
+ bignum_modinv_unchecked_spec_generated,
+ bignum_modsub_unchecked_spec_generated,
+ bignum_montmul_p384_spec_generated,
+ bignum_montmul_unchecked_spec_generated,
+ bignum_montsqr_p384_spec_generated,
+ bignum_mux_unchecked_spec_generated,
+ bignum_neg_p384_spec_generated,
+ bignum_tomont_p384_spec_generated,
+ compress_aligned_spec,
+ p384_montjadd_spec_generated,
+ p384_montjdouble_spec_generated,
+ p384_montjmixadd_same_x_spec_generated,
+ p384_montjmixadd_unequal_spec_generated,
+ p384_montjscalarmul_spec_generated,
  vg_sha512_compress_sha512_spec] -/
 #guard_msgs in
 #print axioms OprfP384.voprf_blind_new
@@ -951,26 +967,27 @@ A change here is a change to the trust base.
 /-- info: 'rind.aarch64.OprfP384.voprf_blind_finalize_batch' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- bignum_add_p384_spec,
- bignum_demont_p384_spec,
- bignum_demont_spec,
- bignum_eq_spec,
- bignum_inv_p384_spec,
- bignum_mod_n384_spec,
- bignum_modadd_spec,
- bignum_modinv_spec,
- bignum_modsub_spec,
- bignum_montmul_p384_spec,
- bignum_montmul_spec,
- bignum_montsqr_p384_spec,
- bignum_mux_spec,
- bignum_neg_p384_spec,
- bignum_tomont_p384_spec,
- compress_nohw_spec,
- p384_montjadd_spec,
- p384_montjdouble_spec,
- p384_montjmixadd_spec,
- p384_montjscalarmul_spec,
+ bignum_add_p384_spec_generated,
+ bignum_demont_p384_spec_generated,
+ bignum_demont_unchecked_spec_generated,
+ bignum_eq_spec_generated,
+ bignum_inv_p384_spec_generated,
+ bignum_mod_n384_spec_generated,
+ bignum_modadd_unchecked_spec_generated,
+ bignum_modinv_unchecked_spec_generated,
+ bignum_modsub_unchecked_spec_generated,
+ bignum_montmul_p384_spec_generated,
+ bignum_montmul_unchecked_spec_generated,
+ bignum_montsqr_p384_spec_generated,
+ bignum_mux_unchecked_spec_generated,
+ bignum_neg_p384_spec_generated,
+ bignum_tomont_p384_spec_generated,
+ compress_aligned_spec,
+ p384_montjadd_spec_generated,
+ p384_montjdouble_spec_generated,
+ p384_montjmixadd_same_x_spec_generated,
+ p384_montjmixadd_unequal_spec_generated,
+ p384_montjscalarmul_spec_generated,
  vg_sha512_compress_sha512_spec] -/
 #guard_msgs in
 #print axioms OprfP384.voprf_blind_finalize_batch
@@ -978,26 +995,27 @@ A change here is a change to the trust base.
 /-- info: 'rind.aarch64.OprfP384.voprf_blind_finalize' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- bignum_add_p384_spec,
- bignum_demont_p384_spec,
- bignum_demont_spec,
- bignum_eq_spec,
- bignum_inv_p384_spec,
- bignum_mod_n384_spec,
- bignum_modadd_spec,
- bignum_modinv_spec,
- bignum_modsub_spec,
- bignum_montmul_p384_spec,
- bignum_montmul_spec,
- bignum_montsqr_p384_spec,
- bignum_mux_spec,
- bignum_neg_p384_spec,
- bignum_tomont_p384_spec,
- compress_nohw_spec,
- p384_montjadd_spec,
- p384_montjdouble_spec,
- p384_montjmixadd_spec,
- p384_montjscalarmul_spec,
+ bignum_add_p384_spec_generated,
+ bignum_demont_p384_spec_generated,
+ bignum_demont_unchecked_spec_generated,
+ bignum_eq_spec_generated,
+ bignum_inv_p384_spec_generated,
+ bignum_mod_n384_spec_generated,
+ bignum_modadd_unchecked_spec_generated,
+ bignum_modinv_unchecked_spec_generated,
+ bignum_modsub_unchecked_spec_generated,
+ bignum_montmul_p384_spec_generated,
+ bignum_montmul_unchecked_spec_generated,
+ bignum_montsqr_p384_spec_generated,
+ bignum_mux_unchecked_spec_generated,
+ bignum_neg_p384_spec_generated,
+ bignum_tomont_p384_spec_generated,
+ compress_aligned_spec,
+ p384_montjadd_spec_generated,
+ p384_montjdouble_spec_generated,
+ p384_montjmixadd_same_x_spec_generated,
+ p384_montjmixadd_unequal_spec_generated,
+ p384_montjscalarmul_spec_generated,
  vg_sha512_compress_sha512_spec] -/
 #guard_msgs in
 #print axioms OprfP384.voprf_blind_finalize
@@ -1005,632 +1023,658 @@ A change here is a change to the trust base.
 /-- info: 'rind.aarch64.OprfP256.server_derive' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- bignum_add_p256_spec,
- bignum_cmp_lt_spec,
- bignum_demont_p256_spec,
- bignum_demont_spec,
- bignum_eq_spec,
- bignum_inv_p256_spec,
- bignum_mod_n256_spec,
- bignum_modadd_spec,
- bignum_modinv_spec,
- bignum_modsub_spec,
- bignum_montmul_p256_spec,
- bignum_montmul_spec,
- bignum_montsqr_p256_spec,
- bignum_mux_spec,
- bignum_neg_p256_spec,
- bignum_tomont_p256_spec,
- p256_montjadd_spec,
- p256_montjdouble_spec,
- p256_montjmixadd_spec,
- p256_scalarmul_spec,
+ bignum_add_p256_spec_generated,
+ bignum_cmp_lt_spec_generated,
+ bignum_demont_p256_spec_generated,
+ bignum_demont_unchecked_spec_generated,
+ bignum_eq_spec_generated,
+ bignum_inv_p256_spec_generated,
+ bignum_mod_n256_spec_generated,
+ bignum_modadd_unchecked_spec_generated,
+ bignum_modinv_unchecked_spec_generated,
+ bignum_modsub_unchecked_spec_generated,
+ bignum_montmul_p256_spec_generated,
+ bignum_montmul_unchecked_spec_generated,
+ bignum_montsqr_p256_spec_generated,
+ bignum_mux_unchecked_spec_generated,
+ bignum_neg_p256_spec_generated,
+ bignum_tomont_p256_spec_generated,
+ p256_montjadd_spec_generated,
+ p256_montjdouble_spec_generated,
+ p256_montjmixadd_same_x_spec_generated,
+ p256_montjmixadd_unequal_spec_generated,
+ p256_scalarmul_spec_generated,
  p256_scalarmulbase_spec,
- sha256_block_data_order_hw_spec] -/
+ sha256_block_data_order_hw_spec_generated] -/
 #guard_msgs in
 #print axioms OprfP256.server_derive
 
 /-- info: 'rind.aarch64.OprfP256.server_blind_evaluate' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- bignum_add_p256_spec,
- bignum_cmp_lt_spec,
- bignum_demont_p256_spec,
- bignum_demont_spec,
- bignum_eq_spec,
- bignum_inv_p256_spec,
- bignum_mod_n256_spec,
- bignum_modadd_spec,
- bignum_modinv_spec,
- bignum_modsub_spec,
- bignum_montmul_p256_spec,
- bignum_montmul_spec,
- bignum_montsqr_p256_spec,
- bignum_mux_spec,
- bignum_neg_p256_spec,
- bignum_tomont_p256_spec,
- p256_montjadd_spec,
- p256_montjdouble_spec,
- p256_montjmixadd_spec,
- p256_scalarmul_spec,
+ bignum_add_p256_spec_generated,
+ bignum_cmp_lt_spec_generated,
+ bignum_demont_p256_spec_generated,
+ bignum_demont_unchecked_spec_generated,
+ bignum_eq_spec_generated,
+ bignum_inv_p256_spec_generated,
+ bignum_mod_n256_spec_generated,
+ bignum_modadd_unchecked_spec_generated,
+ bignum_modinv_unchecked_spec_generated,
+ bignum_modsub_unchecked_spec_generated,
+ bignum_montmul_p256_spec_generated,
+ bignum_montmul_unchecked_spec_generated,
+ bignum_montsqr_p256_spec_generated,
+ bignum_mux_unchecked_spec_generated,
+ bignum_neg_p256_spec_generated,
+ bignum_tomont_p256_spec_generated,
+ p256_montjadd_spec_generated,
+ p256_montjdouble_spec_generated,
+ p256_montjmixadd_same_x_spec_generated,
+ p256_montjmixadd_unequal_spec_generated,
+ p256_scalarmul_spec_generated,
  p256_scalarmulbase_spec,
- sha256_block_data_order_hw_spec] -/
+ sha256_block_data_order_hw_spec_generated] -/
 #guard_msgs in
 #print axioms OprfP256.server_blind_evaluate
 
 /-- info: 'rind.aarch64.OprfP256.server_evaluate' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- bignum_add_p256_spec,
- bignum_cmp_lt_spec,
- bignum_demont_p256_spec,
- bignum_demont_spec,
- bignum_eq_spec,
- bignum_inv_p256_spec,
- bignum_mod_n256_spec,
- bignum_modadd_spec,
- bignum_modinv_spec,
- bignum_modsub_spec,
- bignum_montmul_p256_spec,
- bignum_montmul_spec,
- bignum_montsqr_p256_spec,
- bignum_mux_spec,
- bignum_neg_p256_spec,
- bignum_tomont_p256_spec,
- p256_montjadd_spec,
- p256_montjdouble_spec,
- p256_montjmixadd_spec,
- p256_scalarmul_spec,
+ bignum_add_p256_spec_generated,
+ bignum_cmp_lt_spec_generated,
+ bignum_demont_p256_spec_generated,
+ bignum_demont_unchecked_spec_generated,
+ bignum_eq_spec_generated,
+ bignum_inv_p256_spec_generated,
+ bignum_mod_n256_spec_generated,
+ bignum_modadd_unchecked_spec_generated,
+ bignum_modinv_unchecked_spec_generated,
+ bignum_modsub_unchecked_spec_generated,
+ bignum_montmul_p256_spec_generated,
+ bignum_montmul_unchecked_spec_generated,
+ bignum_montsqr_p256_spec_generated,
+ bignum_mux_unchecked_spec_generated,
+ bignum_neg_p256_spec_generated,
+ bignum_tomont_p256_spec_generated,
+ p256_montjadd_spec_generated,
+ p256_montjdouble_spec_generated,
+ p256_montjmixadd_same_x_spec_generated,
+ p256_montjmixadd_unequal_spec_generated,
+ p256_scalarmul_spec_generated,
  p256_scalarmulbase_spec,
- sha256_block_data_order_hw_spec] -/
+ sha256_block_data_order_hw_spec_generated] -/
 #guard_msgs in
 #print axioms OprfP256.server_evaluate
 
 /-- info: 'rind.aarch64.OprfP256.blind_finalize' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- bignum_add_p256_spec,
- bignum_cmp_lt_spec,
- bignum_demont_p256_spec,
- bignum_demont_spec,
- bignum_eq_spec,
- bignum_inv_p256_spec,
- bignum_mod_n256_spec,
- bignum_modadd_spec,
- bignum_modinv_spec,
- bignum_modsub_spec,
- bignum_montmul_p256_spec,
- bignum_montmul_spec,
- bignum_montsqr_p256_spec,
- bignum_mux_spec,
- bignum_neg_p256_spec,
- bignum_tomont_p256_spec,
- p256_montjadd_spec,
- p256_montjdouble_spec,
- p256_montjmixadd_spec,
- p256_scalarmul_spec,
+ bignum_add_p256_spec_generated,
+ bignum_cmp_lt_spec_generated,
+ bignum_demont_p256_spec_generated,
+ bignum_demont_unchecked_spec_generated,
+ bignum_eq_spec_generated,
+ bignum_inv_p256_spec_generated,
+ bignum_mod_n256_spec_generated,
+ bignum_modadd_unchecked_spec_generated,
+ bignum_modinv_unchecked_spec_generated,
+ bignum_modsub_unchecked_spec_generated,
+ bignum_montmul_p256_spec_generated,
+ bignum_montmul_unchecked_spec_generated,
+ bignum_montsqr_p256_spec_generated,
+ bignum_mux_unchecked_spec_generated,
+ bignum_neg_p256_spec_generated,
+ bignum_tomont_p256_spec_generated,
+ p256_montjadd_spec_generated,
+ p256_montjdouble_spec_generated,
+ p256_montjmixadd_same_x_spec_generated,
+ p256_montjmixadd_unequal_spec_generated,
+ p256_scalarmul_spec_generated,
  p256_scalarmulbase_spec,
- sha256_block_data_order_hw_spec] -/
+ sha256_block_data_order_hw_spec_generated] -/
 #guard_msgs in
 #print axioms OprfP256.blind_finalize
 
 /-- info: 'rind.aarch64.OprfP256.blind_new' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- bignum_add_p256_spec,
- bignum_cmp_lt_spec,
- bignum_demont_p256_spec,
- bignum_demont_spec,
- bignum_eq_spec,
- bignum_inv_p256_spec,
- bignum_mod_n256_spec,
- bignum_modadd_spec,
- bignum_modinv_spec,
- bignum_modsub_spec,
- bignum_montmul_p256_spec,
- bignum_montmul_spec,
- bignum_montsqr_p256_spec,
- bignum_mux_spec,
- bignum_neg_p256_spec,
- bignum_tomont_p256_spec,
- p256_montjadd_spec,
- p256_montjdouble_spec,
- p256_montjmixadd_spec,
- p256_scalarmul_spec,
+ bignum_add_p256_spec_generated,
+ bignum_cmp_lt_spec_generated,
+ bignum_demont_p256_spec_generated,
+ bignum_demont_unchecked_spec_generated,
+ bignum_eq_spec_generated,
+ bignum_inv_p256_spec_generated,
+ bignum_mod_n256_spec_generated,
+ bignum_modadd_unchecked_spec_generated,
+ bignum_modinv_unchecked_spec_generated,
+ bignum_modsub_unchecked_spec_generated,
+ bignum_montmul_p256_spec_generated,
+ bignum_montmul_unchecked_spec_generated,
+ bignum_montsqr_p256_spec_generated,
+ bignum_mux_unchecked_spec_generated,
+ bignum_neg_p256_spec_generated,
+ bignum_tomont_p256_spec_generated,
+ p256_montjadd_spec_generated,
+ p256_montjdouble_spec_generated,
+ p256_montjmixadd_same_x_spec_generated,
+ p256_montjmixadd_unequal_spec_generated,
+ p256_scalarmul_spec_generated,
  p256_scalarmulbase_spec,
- sha256_block_data_order_hw_spec] -/
+ sha256_block_data_order_hw_spec_generated] -/
 #guard_msgs in
 #print axioms OprfP256.blind_new
 
 /-- info: 'rind.aarch64.OprfP256.voprf_server_derive' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- bignum_add_p256_spec,
- bignum_cmp_lt_spec,
- bignum_demont_p256_spec,
- bignum_demont_spec,
- bignum_eq_spec,
- bignum_inv_p256_spec,
- bignum_mod_n256_spec,
- bignum_modadd_spec,
- bignum_modinv_spec,
- bignum_modsub_spec,
- bignum_montmul_p256_spec,
- bignum_montmul_spec,
- bignum_montsqr_p256_spec,
- bignum_mux_spec,
- bignum_neg_p256_spec,
- bignum_tomont_p256_spec,
- p256_montjadd_spec,
- p256_montjdouble_spec,
- p256_montjmixadd_spec,
- p256_scalarmul_spec,
+ bignum_add_p256_spec_generated,
+ bignum_cmp_lt_spec_generated,
+ bignum_demont_p256_spec_generated,
+ bignum_demont_unchecked_spec_generated,
+ bignum_eq_spec_generated,
+ bignum_inv_p256_spec_generated,
+ bignum_mod_n256_spec_generated,
+ bignum_modadd_unchecked_spec_generated,
+ bignum_modinv_unchecked_spec_generated,
+ bignum_modsub_unchecked_spec_generated,
+ bignum_montmul_p256_spec_generated,
+ bignum_montmul_unchecked_spec_generated,
+ bignum_montsqr_p256_spec_generated,
+ bignum_mux_unchecked_spec_generated,
+ bignum_neg_p256_spec_generated,
+ bignum_tomont_p256_spec_generated,
+ p256_montjadd_spec_generated,
+ p256_montjdouble_spec_generated,
+ p256_montjmixadd_same_x_spec_generated,
+ p256_montjmixadd_unequal_spec_generated,
+ p256_scalarmul_spec_generated,
  p256_scalarmulbase_spec,
- sha256_block_data_order_hw_spec] -/
+ sha256_block_data_order_hw_spec_generated] -/
 #guard_msgs in
 #print axioms OprfP256.voprf_server_derive
 
 /-- info: 'rind.aarch64.OprfP256.voprf_server_blind_evaluate' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- bignum_add_p256_spec,
- bignum_cmp_lt_spec,
- bignum_demont_p256_spec,
- bignum_demont_spec,
- bignum_eq_spec,
- bignum_inv_p256_spec,
- bignum_mod_n256_spec,
- bignum_modadd_spec,
- bignum_modinv_spec,
- bignum_modsub_spec,
- bignum_montmul_p256_spec,
- bignum_montmul_spec,
- bignum_montsqr_p256_spec,
- bignum_mux_spec,
- bignum_neg_p256_spec,
- bignum_tomont_p256_spec,
- p256_montjadd_spec,
- p256_montjdouble_spec,
- p256_montjmixadd_spec,
- p256_scalarmul_spec,
+ bignum_add_p256_spec_generated,
+ bignum_cmp_lt_spec_generated,
+ bignum_demont_p256_spec_generated,
+ bignum_demont_unchecked_spec_generated,
+ bignum_eq_spec_generated,
+ bignum_inv_p256_spec_generated,
+ bignum_mod_n256_spec_generated,
+ bignum_modadd_unchecked_spec_generated,
+ bignum_modinv_unchecked_spec_generated,
+ bignum_modsub_unchecked_spec_generated,
+ bignum_montmul_p256_spec_generated,
+ bignum_montmul_unchecked_spec_generated,
+ bignum_montsqr_p256_spec_generated,
+ bignum_mux_unchecked_spec_generated,
+ bignum_neg_p256_spec_generated,
+ bignum_tomont_p256_spec_generated,
+ p256_montjadd_spec_generated,
+ p256_montjdouble_spec_generated,
+ p256_montjmixadd_same_x_spec_generated,
+ p256_montjmixadd_unequal_spec_generated,
+ p256_scalarmul_spec_generated,
  p256_scalarmulbase_spec,
- sha256_block_data_order_hw_spec] -/
+ sha256_block_data_order_hw_spec_generated] -/
 #guard_msgs in
 #print axioms OprfP256.voprf_server_blind_evaluate
 
 /-- info: 'rind.aarch64.OprfP256.voprf_server_evaluate' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- bignum_add_p256_spec,
- bignum_cmp_lt_spec,
- bignum_demont_p256_spec,
- bignum_demont_spec,
- bignum_eq_spec,
- bignum_inv_p256_spec,
- bignum_mod_n256_spec,
- bignum_modadd_spec,
- bignum_modinv_spec,
- bignum_modsub_spec,
- bignum_montmul_p256_spec,
- bignum_montmul_spec,
- bignum_montsqr_p256_spec,
- bignum_mux_spec,
- bignum_neg_p256_spec,
- bignum_tomont_p256_spec,
- p256_montjadd_spec,
- p256_montjdouble_spec,
- p256_montjmixadd_spec,
- p256_scalarmul_spec,
+ bignum_add_p256_spec_generated,
+ bignum_cmp_lt_spec_generated,
+ bignum_demont_p256_spec_generated,
+ bignum_demont_unchecked_spec_generated,
+ bignum_eq_spec_generated,
+ bignum_inv_p256_spec_generated,
+ bignum_mod_n256_spec_generated,
+ bignum_modadd_unchecked_spec_generated,
+ bignum_modinv_unchecked_spec_generated,
+ bignum_modsub_unchecked_spec_generated,
+ bignum_montmul_p256_spec_generated,
+ bignum_montmul_unchecked_spec_generated,
+ bignum_montsqr_p256_spec_generated,
+ bignum_mux_unchecked_spec_generated,
+ bignum_neg_p256_spec_generated,
+ bignum_tomont_p256_spec_generated,
+ p256_montjadd_spec_generated,
+ p256_montjdouble_spec_generated,
+ p256_montjmixadd_same_x_spec_generated,
+ p256_montjmixadd_unequal_spec_generated,
+ p256_scalarmul_spec_generated,
  p256_scalarmulbase_spec,
- sha256_block_data_order_hw_spec] -/
+ sha256_block_data_order_hw_spec_generated] -/
 #guard_msgs in
 #print axioms OprfP256.voprf_server_evaluate
 
 /-- info: 'rind.aarch64.OprfP256.public_key_new' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- bignum_add_p256_spec,
- bignum_cmp_lt_spec,
- bignum_demont_p256_spec,
- bignum_demont_spec,
- bignum_eq_spec,
- bignum_inv_p256_spec,
- bignum_mod_n256_spec,
- bignum_modadd_spec,
- bignum_modinv_spec,
- bignum_modsub_spec,
- bignum_montmul_p256_spec,
- bignum_montmul_spec,
- bignum_montsqr_p256_spec,
- bignum_mux_spec,
- bignum_neg_p256_spec,
- bignum_tomont_p256_spec,
- p256_montjadd_spec,
- p256_montjdouble_spec,
- p256_montjmixadd_spec,
- p256_scalarmul_spec,
+ bignum_add_p256_spec_generated,
+ bignum_cmp_lt_spec_generated,
+ bignum_demont_p256_spec_generated,
+ bignum_demont_unchecked_spec_generated,
+ bignum_eq_spec_generated,
+ bignum_inv_p256_spec_generated,
+ bignum_mod_n256_spec_generated,
+ bignum_modadd_unchecked_spec_generated,
+ bignum_modinv_unchecked_spec_generated,
+ bignum_modsub_unchecked_spec_generated,
+ bignum_montmul_p256_spec_generated,
+ bignum_montmul_unchecked_spec_generated,
+ bignum_montsqr_p256_spec_generated,
+ bignum_mux_unchecked_spec_generated,
+ bignum_neg_p256_spec_generated,
+ bignum_tomont_p256_spec_generated,
+ p256_montjadd_spec_generated,
+ p256_montjdouble_spec_generated,
+ p256_montjmixadd_same_x_spec_generated,
+ p256_montjmixadd_unequal_spec_generated,
+ p256_scalarmul_spec_generated,
  p256_scalarmulbase_spec,
- sha256_block_data_order_hw_spec] -/
+ sha256_block_data_order_hw_spec_generated] -/
 #guard_msgs in
 #print axioms OprfP256.public_key_new
 
 /-- info: 'rind.aarch64.OprfP256.voprf_blind_new' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- bignum_add_p256_spec,
- bignum_cmp_lt_spec,
- bignum_demont_p256_spec,
- bignum_demont_spec,
- bignum_eq_spec,
- bignum_inv_p256_spec,
- bignum_mod_n256_spec,
- bignum_modadd_spec,
- bignum_modinv_spec,
- bignum_modsub_spec,
- bignum_montmul_p256_spec,
- bignum_montmul_spec,
- bignum_montsqr_p256_spec,
- bignum_mux_spec,
- bignum_neg_p256_spec,
- bignum_tomont_p256_spec,
- p256_montjadd_spec,
- p256_montjdouble_spec,
- p256_montjmixadd_spec,
- p256_scalarmul_spec,
+ bignum_add_p256_spec_generated,
+ bignum_cmp_lt_spec_generated,
+ bignum_demont_p256_spec_generated,
+ bignum_demont_unchecked_spec_generated,
+ bignum_eq_spec_generated,
+ bignum_inv_p256_spec_generated,
+ bignum_mod_n256_spec_generated,
+ bignum_modadd_unchecked_spec_generated,
+ bignum_modinv_unchecked_spec_generated,
+ bignum_modsub_unchecked_spec_generated,
+ bignum_montmul_p256_spec_generated,
+ bignum_montmul_unchecked_spec_generated,
+ bignum_montsqr_p256_spec_generated,
+ bignum_mux_unchecked_spec_generated,
+ bignum_neg_p256_spec_generated,
+ bignum_tomont_p256_spec_generated,
+ p256_montjadd_spec_generated,
+ p256_montjdouble_spec_generated,
+ p256_montjmixadd_same_x_spec_generated,
+ p256_montjmixadd_unequal_spec_generated,
+ p256_scalarmul_spec_generated,
  p256_scalarmulbase_spec,
- sha256_block_data_order_hw_spec] -/
+ sha256_block_data_order_hw_spec_generated] -/
 #guard_msgs in
 #print axioms OprfP256.voprf_blind_new
 
 /-- info: 'rind.aarch64.OprfP256.voprf_blind_finalize_batch' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- bignum_add_p256_spec,
- bignum_cmp_lt_spec,
- bignum_demont_p256_spec,
- bignum_demont_spec,
- bignum_eq_spec,
- bignum_inv_p256_spec,
- bignum_mod_n256_spec,
- bignum_modadd_spec,
- bignum_modinv_spec,
- bignum_modsub_spec,
- bignum_montmul_p256_spec,
- bignum_montmul_spec,
- bignum_montsqr_p256_spec,
- bignum_mux_spec,
- bignum_neg_p256_spec,
- bignum_tomont_p256_spec,
- p256_montjadd_spec,
- p256_montjdouble_spec,
- p256_montjmixadd_spec,
- p256_scalarmul_spec,
+ bignum_add_p256_spec_generated,
+ bignum_cmp_lt_spec_generated,
+ bignum_demont_p256_spec_generated,
+ bignum_demont_unchecked_spec_generated,
+ bignum_eq_spec_generated,
+ bignum_inv_p256_spec_generated,
+ bignum_mod_n256_spec_generated,
+ bignum_modadd_unchecked_spec_generated,
+ bignum_modinv_unchecked_spec_generated,
+ bignum_modsub_unchecked_spec_generated,
+ bignum_montmul_p256_spec_generated,
+ bignum_montmul_unchecked_spec_generated,
+ bignum_montsqr_p256_spec_generated,
+ bignum_mux_unchecked_spec_generated,
+ bignum_neg_p256_spec_generated,
+ bignum_tomont_p256_spec_generated,
+ p256_montjadd_spec_generated,
+ p256_montjdouble_spec_generated,
+ p256_montjmixadd_same_x_spec_generated,
+ p256_montjmixadd_unequal_spec_generated,
+ p256_scalarmul_spec_generated,
  p256_scalarmulbase_spec,
- sha256_block_data_order_hw_spec] -/
+ sha256_block_data_order_hw_spec_generated] -/
 #guard_msgs in
 #print axioms OprfP256.voprf_blind_finalize_batch
 
 /-- info: 'rind.aarch64.OprfP256.voprf_blind_finalize' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- bignum_add_p256_spec,
- bignum_cmp_lt_spec,
- bignum_demont_p256_spec,
- bignum_demont_spec,
- bignum_eq_spec,
- bignum_inv_p256_spec,
- bignum_mod_n256_spec,
- bignum_modadd_spec,
- bignum_modinv_spec,
- bignum_modsub_spec,
- bignum_montmul_p256_spec,
- bignum_montmul_spec,
- bignum_montsqr_p256_spec,
- bignum_mux_spec,
- bignum_neg_p256_spec,
- bignum_tomont_p256_spec,
- p256_montjadd_spec,
- p256_montjdouble_spec,
- p256_montjmixadd_spec,
- p256_scalarmul_spec,
+ bignum_add_p256_spec_generated,
+ bignum_cmp_lt_spec_generated,
+ bignum_demont_p256_spec_generated,
+ bignum_demont_unchecked_spec_generated,
+ bignum_eq_spec_generated,
+ bignum_inv_p256_spec_generated,
+ bignum_mod_n256_spec_generated,
+ bignum_modadd_unchecked_spec_generated,
+ bignum_modinv_unchecked_spec_generated,
+ bignum_modsub_unchecked_spec_generated,
+ bignum_montmul_p256_spec_generated,
+ bignum_montmul_unchecked_spec_generated,
+ bignum_montsqr_p256_spec_generated,
+ bignum_mux_unchecked_spec_generated,
+ bignum_neg_p256_spec_generated,
+ bignum_tomont_p256_spec_generated,
+ p256_montjadd_spec_generated,
+ p256_montjdouble_spec_generated,
+ p256_montjmixadd_same_x_spec_generated,
+ p256_montjmixadd_unequal_spec_generated,
+ p256_scalarmul_spec_generated,
  p256_scalarmulbase_spec,
- sha256_block_data_order_hw_spec] -/
+ sha256_block_data_order_hw_spec_generated] -/
 #guard_msgs in
 #print axioms OprfP256.voprf_blind_finalize
 
 /-- info: 'rind.aarch64.FrostP256.deal_with' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- bignum_add_p256_spec,
- bignum_cmp_lt_spec,
- bignum_demont_p256_spec,
- bignum_demont_spec,
- bignum_eq_spec,
- bignum_inv_p256_spec,
- bignum_mod_n256_spec,
- bignum_modadd_spec,
- bignum_modinv_spec,
- bignum_modsub_spec,
- bignum_montmul_p256_spec,
- bignum_montmul_spec,
- bignum_montsqr_p256_spec,
- bignum_mux_spec,
- bignum_neg_p256_spec,
- bignum_tomont_p256_spec,
- p256_montjadd_spec,
- p256_montjdouble_spec,
- p256_montjmixadd_spec,
+ bignum_add_p256_spec_generated,
+ bignum_cmp_lt_spec_generated,
+ bignum_demont_p256_spec_generated,
+ bignum_demont_unchecked_spec_generated,
+ bignum_eq_spec_generated,
+ bignum_inv_p256_spec_generated,
+ bignum_mod_n256_spec_generated,
+ bignum_modadd_unchecked_spec_generated,
+ bignum_modinv_unchecked_spec_generated,
+ bignum_modsub_unchecked_spec_generated,
+ bignum_montmul_p256_spec_generated,
+ bignum_montmul_unchecked_spec_generated,
+ bignum_montsqr_p256_spec_generated,
+ bignum_mux_unchecked_spec_generated,
+ bignum_neg_p256_spec_generated,
+ bignum_tomont_p256_spec_generated,
+ p256_montjadd_spec_generated,
+ p256_montjdouble_spec_generated,
+ p256_montjmixadd_same_x_spec_generated,
+ p256_montjmixadd_unequal_spec_generated,
  p256_scalarmulbase_spec,
- sha256_block_data_order_hw_spec] -/
+ sha256_block_data_order_hw_spec_generated] -/
 #guard_msgs in
 #print axioms FrostP256.deal_with
 
 /-- info: 'rind.aarch64.FrostP256.commit_with' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- bignum_add_p256_spec,
- bignum_cmp_lt_spec,
- bignum_demont_p256_spec,
- bignum_demont_spec,
- bignum_eq_spec,
- bignum_inv_p256_spec,
- bignum_mod_n256_spec,
- bignum_modadd_spec,
- bignum_modinv_spec,
- bignum_modsub_spec,
- bignum_montmul_p256_spec,
- bignum_montmul_spec,
- bignum_montsqr_p256_spec,
- bignum_mux_spec,
- bignum_neg_p256_spec,
- bignum_tomont_p256_spec,
- p256_montjadd_spec,
- p256_montjdouble_spec,
- p256_montjmixadd_spec,
+ bignum_add_p256_spec_generated,
+ bignum_cmp_lt_spec_generated,
+ bignum_demont_p256_spec_generated,
+ bignum_demont_unchecked_spec_generated,
+ bignum_eq_spec_generated,
+ bignum_inv_p256_spec_generated,
+ bignum_mod_n256_spec_generated,
+ bignum_modadd_unchecked_spec_generated,
+ bignum_modinv_unchecked_spec_generated,
+ bignum_modsub_unchecked_spec_generated,
+ bignum_montmul_p256_spec_generated,
+ bignum_montmul_unchecked_spec_generated,
+ bignum_montsqr_p256_spec_generated,
+ bignum_mux_unchecked_spec_generated,
+ bignum_neg_p256_spec_generated,
+ bignum_tomont_p256_spec_generated,
+ p256_montjadd_spec_generated,
+ p256_montjdouble_spec_generated,
+ p256_montjmixadd_same_x_spec_generated,
+ p256_montjmixadd_unequal_spec_generated,
  p256_scalarmulbase_spec,
- sha256_block_data_order_hw_spec] -/
+ sha256_block_data_order_hw_spec_generated] -/
 #guard_msgs in
 #print axioms FrostP256.commit_with
 
 /-- info: 'rind.aarch64.FrostP256.package_new' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- bignum_add_p256_spec,
- bignum_cmp_lt_spec,
- bignum_demont_p256_spec,
- bignum_demont_spec,
- bignum_eq_spec,
- bignum_inv_p256_spec,
- bignum_mod_n256_spec,
- bignum_modadd_spec,
- bignum_modinv_spec,
- bignum_modsub_spec,
- bignum_montmul_p256_spec,
- bignum_montmul_spec,
- bignum_montsqr_p256_spec,
- bignum_mux_spec,
- bignum_neg_p256_spec,
- bignum_tomont_p256_spec,
- p256_montjadd_spec,
- p256_montjdouble_spec,
- p256_montjmixadd_spec,
+ bignum_add_p256_spec_generated,
+ bignum_cmp_lt_spec_generated,
+ bignum_demont_p256_spec_generated,
+ bignum_demont_unchecked_spec_generated,
+ bignum_eq_spec_generated,
+ bignum_inv_p256_spec_generated,
+ bignum_mod_n256_spec_generated,
+ bignum_modadd_unchecked_spec_generated,
+ bignum_modinv_unchecked_spec_generated,
+ bignum_modsub_unchecked_spec_generated,
+ bignum_montmul_p256_spec_generated,
+ bignum_montmul_unchecked_spec_generated,
+ bignum_montsqr_p256_spec_generated,
+ bignum_mux_unchecked_spec_generated,
+ bignum_neg_p256_spec_generated,
+ bignum_tomont_p256_spec_generated,
+ p256_montjadd_spec_generated,
+ p256_montjdouble_spec_generated,
+ p256_montjmixadd_same_x_spec_generated,
+ p256_montjmixadd_unequal_spec_generated,
  p256_scalarmulbase_spec,
- sha256_block_data_order_hw_spec] -/
+ sha256_block_data_order_hw_spec_generated] -/
 #guard_msgs in
 #print axioms FrostP256.package_new
 
 /-- info: 'rind.aarch64.FrostP256.sign' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- bignum_add_p256_spec,
- bignum_cmp_lt_spec,
- bignum_demont_p256_spec,
- bignum_demont_spec,
- bignum_eq_spec,
- bignum_inv_p256_spec,
- bignum_mod_n256_spec,
- bignum_modadd_spec,
- bignum_modinv_spec,
- bignum_modsub_spec,
- bignum_montmul_p256_spec,
- bignum_montmul_spec,
- bignum_montsqr_p256_spec,
- bignum_mux_spec,
- bignum_neg_p256_spec,
- bignum_tomont_p256_spec,
- ct_compare_16_spec,
- ct_compare_bytes_spec,
- p256_montjadd_spec,
- p256_montjdouble_spec,
- p256_montjmixadd_spec,
+ bignum_add_p256_spec_generated,
+ bignum_cmp_lt_spec_generated,
+ bignum_demont_p256_spec_generated,
+ bignum_demont_unchecked_spec_generated,
+ bignum_eq_spec_generated,
+ bignum_inv_p256_spec_generated,
+ bignum_mod_n256_spec_generated,
+ bignum_modadd_unchecked_spec_generated,
+ bignum_modinv_unchecked_spec_generated,
+ bignum_modsub_unchecked_spec_generated,
+ bignum_montmul_p256_spec_generated,
+ bignum_montmul_unchecked_spec_generated,
+ bignum_montsqr_p256_spec_generated,
+ bignum_mux_unchecked_spec_generated,
+ bignum_neg_p256_spec_generated,
+ bignum_tomont_p256_spec_generated,
+ ct_compare_16_spec_generated,
+ ct_compare_bytes_spec_generated,
+ p256_montjadd_spec_generated,
+ p256_montjdouble_spec_generated,
+ p256_montjmixadd_same_x_spec_generated,
+ p256_montjmixadd_unequal_spec_generated,
  p256_scalarmulbase_spec,
- sha256_block_data_order_hw_spec] -/
+ sha256_block_data_order_hw_spec_generated] -/
 #guard_msgs in
 #print axioms FrostP256.sign
 
 /-- info: 'rind.aarch64.FrostP256.verify_share' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- bignum_add_p256_spec,
- bignum_cmp_lt_spec,
- bignum_demont_p256_spec,
- bignum_demont_spec,
- bignum_eq_spec,
- bignum_inv_p256_spec,
- bignum_mod_n256_spec,
- bignum_modadd_spec,
- bignum_modinv_spec,
- bignum_modsub_spec,
- bignum_montmul_p256_spec,
- bignum_montmul_spec,
- bignum_montsqr_p256_spec,
- bignum_mux_spec,
- bignum_neg_p256_spec,
- bignum_tomont_p256_spec,
- p256_montjadd_spec,
- p256_montjdouble_spec,
- p256_montjmixadd_spec,
+ bignum_add_p256_spec_generated,
+ bignum_cmp_lt_spec_generated,
+ bignum_demont_p256_spec_generated,
+ bignum_demont_unchecked_spec_generated,
+ bignum_eq_spec_generated,
+ bignum_inv_p256_spec_generated,
+ bignum_mod_n256_spec_generated,
+ bignum_modadd_unchecked_spec_generated,
+ bignum_modinv_unchecked_spec_generated,
+ bignum_modsub_unchecked_spec_generated,
+ bignum_montmul_p256_spec_generated,
+ bignum_montmul_unchecked_spec_generated,
+ bignum_montsqr_p256_spec_generated,
+ bignum_mux_unchecked_spec_generated,
+ bignum_neg_p256_spec_generated,
+ bignum_tomont_p256_spec_generated,
+ p256_montjadd_spec_generated,
+ p256_montjdouble_spec_generated,
+ p256_montjmixadd_same_x_spec_generated,
+ p256_montjmixadd_unequal_spec_generated,
  p256_scalarmulbase_spec,
- sha256_block_data_order_hw_spec] -/
+ sha256_block_data_order_hw_spec_generated] -/
 #guard_msgs in
 #print axioms FrostP256.verify_share
 
 /-- info: 'rind.aarch64.FrostP256.aggregate' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- bignum_add_p256_spec,
- bignum_cmp_lt_spec,
- bignum_demont_p256_spec,
- bignum_demont_spec,
- bignum_eq_spec,
- bignum_inv_p256_spec,
- bignum_mod_n256_spec,
- bignum_modadd_spec,
- bignum_modinv_spec,
- bignum_modsub_spec,
- bignum_montmul_p256_spec,
- bignum_montmul_spec,
- bignum_montsqr_p256_spec,
- bignum_mux_spec,
- bignum_neg_p256_spec,
- bignum_tomont_p256_spec,
- p256_montjadd_spec,
- p256_montjdouble_spec,
- p256_montjmixadd_spec,
+ bignum_add_p256_spec_generated,
+ bignum_cmp_lt_spec_generated,
+ bignum_demont_p256_spec_generated,
+ bignum_demont_unchecked_spec_generated,
+ bignum_eq_spec_generated,
+ bignum_inv_p256_spec_generated,
+ bignum_mod_n256_spec_generated,
+ bignum_modadd_unchecked_spec_generated,
+ bignum_modinv_unchecked_spec_generated,
+ bignum_modsub_unchecked_spec_generated,
+ bignum_montmul_p256_spec_generated,
+ bignum_montmul_unchecked_spec_generated,
+ bignum_montsqr_p256_spec_generated,
+ bignum_mux_unchecked_spec_generated,
+ bignum_neg_p256_spec_generated,
+ bignum_tomont_p256_spec_generated,
+ p256_montjadd_spec_generated,
+ p256_montjdouble_spec_generated,
+ p256_montjmixadd_same_x_spec_generated,
+ p256_montjmixadd_unequal_spec_generated,
  p256_scalarmulbase_spec,
- sha256_block_data_order_hw_spec] -/
+ sha256_block_data_order_hw_spec_generated] -/
 #guard_msgs in
 #print axioms FrostP256.aggregate
 
 /-- info: 'rind.aarch64.FrostP256.verify' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- bignum_add_p256_spec,
- bignum_cmp_lt_spec,
- bignum_demont_p256_spec,
- bignum_demont_spec,
- bignum_eq_spec,
- bignum_inv_p256_spec,
- bignum_mod_n256_spec,
- bignum_modadd_spec,
- bignum_modinv_spec,
- bignum_modsub_spec,
- bignum_montmul_p256_spec,
- bignum_montmul_spec,
- bignum_montsqr_p256_spec,
- bignum_mux_spec,
- bignum_neg_p256_spec,
- bignum_tomont_p256_spec,
- p256_montjadd_spec,
- p256_montjdouble_spec,
- p256_montjmixadd_spec,
+ bignum_add_p256_spec_generated,
+ bignum_cmp_lt_spec_generated,
+ bignum_demont_p256_spec_generated,
+ bignum_demont_unchecked_spec_generated,
+ bignum_eq_spec_generated,
+ bignum_inv_p256_spec_generated,
+ bignum_mod_n256_spec_generated,
+ bignum_modadd_unchecked_spec_generated,
+ bignum_modinv_unchecked_spec_generated,
+ bignum_modsub_unchecked_spec_generated,
+ bignum_montmul_p256_spec_generated,
+ bignum_montmul_unchecked_spec_generated,
+ bignum_montsqr_p256_spec_generated,
+ bignum_mux_unchecked_spec_generated,
+ bignum_neg_p256_spec_generated,
+ bignum_tomont_p256_spec_generated,
+ p256_montjadd_spec_generated,
+ p256_montjdouble_spec_generated,
+ p256_montjmixadd_same_x_spec_generated,
+ p256_montjmixadd_unequal_spec_generated,
  p256_scalarmulbase_spec,
- sha256_block_data_order_hw_spec] -/
+ sha256_block_data_order_hw_spec_generated] -/
 #guard_msgs in
 #print axioms FrostP256.verify
 
 /-- info: 'rind.aarch64.FrostP256.public_key_new' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- bignum_add_p256_spec,
- bignum_cmp_lt_spec,
- bignum_demont_p256_spec,
- bignum_demont_spec,
- bignum_eq_spec,
- bignum_inv_p256_spec,
- bignum_mod_n256_spec,
- bignum_modadd_spec,
- bignum_modinv_spec,
- bignum_modsub_spec,
- bignum_montmul_p256_spec,
- bignum_montmul_spec,
- bignum_montsqr_p256_spec,
- bignum_mux_spec,
- bignum_neg_p256_spec,
- bignum_tomont_p256_spec,
- p256_montjadd_spec,
- p256_montjdouble_spec,
- p256_montjmixadd_spec,
- p256_scalarmulbase_spec,
- sha256_block_data_order_hw_spec] -/
+ bignum_add_p256_spec_generated,
+ bignum_cmp_lt_spec_generated,
+ bignum_demont_p256_spec_generated,
+ bignum_eq_spec_generated,
+ bignum_mod_n256_spec_generated,
+ bignum_montmul_p256_spec_generated,
+ bignum_montsqr_p256_spec_generated,
+ bignum_mux_unchecked_spec_generated,
+ bignum_neg_p256_spec_generated,
+ bignum_tomont_p256_spec_generated] -/
 #guard_msgs in
 #print axioms FrostP256.public_key_new
 
 /-- info: 'rind.aarch64.FrostP256.vss_new' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- bignum_add_p256_spec,
- bignum_cmp_lt_spec,
- bignum_demont_p256_spec,
- bignum_demont_spec,
- bignum_eq_spec,
- bignum_inv_p256_spec,
- bignum_mod_n256_spec,
- bignum_modadd_spec,
- bignum_modinv_spec,
- bignum_modsub_spec,
- bignum_montmul_p256_spec,
- bignum_montmul_spec,
- bignum_montsqr_p256_spec,
- bignum_mux_spec,
- bignum_neg_p256_spec,
- bignum_tomont_p256_spec,
- p256_montjadd_spec,
- p256_montjdouble_spec,
- p256_montjmixadd_spec,
- p256_scalarmulbase_spec,
- sha256_block_data_order_hw_spec] -/
+ bignum_add_p256_spec_generated,
+ bignum_cmp_lt_spec_generated,
+ bignum_demont_p256_spec_generated,
+ bignum_eq_spec_generated,
+ bignum_mod_n256_spec_generated,
+ bignum_montmul_p256_spec_generated,
+ bignum_montsqr_p256_spec_generated,
+ bignum_mux_unchecked_spec_generated,
+ bignum_neg_p256_spec_generated,
+ bignum_tomont_p256_spec_generated] -/
 #guard_msgs in
 #print axioms FrostP256.vss_new
 
 /-- info: 'rind.aarch64.FrostP256.from_scalar' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- bignum_add_p256_spec,
- bignum_cmp_lt_spec,
- bignum_demont_p256_spec,
- bignum_demont_spec,
- bignum_eq_spec,
- bignum_inv_p256_spec,
- bignum_mod_n256_spec,
- bignum_modadd_spec,
- bignum_modinv_spec,
- bignum_modsub_spec,
- bignum_montmul_p256_spec,
- bignum_montmul_spec,
- bignum_montsqr_p256_spec,
- bignum_mux_spec,
- bignum_neg_p256_spec,
- bignum_tomont_p256_spec,
- p256_montjadd_spec,
- p256_montjdouble_spec,
- p256_montjmixadd_spec,
- p256_scalarmulbase_spec,
- sha256_block_data_order_hw_spec] -/
+ bignum_add_p256_spec_generated,
+ bignum_cmp_lt_spec_generated,
+ bignum_demont_p256_spec_generated,
+ bignum_demont_unchecked_spec_generated,
+ bignum_eq_spec_generated,
+ bignum_inv_p256_spec_generated,
+ bignum_mod_n256_spec_generated,
+ bignum_modadd_unchecked_spec_generated,
+ bignum_montmul_p256_spec_generated,
+ bignum_montmul_unchecked_spec_generated,
+ bignum_montsqr_p256_spec_generated,
+ bignum_mux_unchecked_spec_generated,
+ bignum_neg_p256_spec_generated,
+ bignum_tomont_p256_spec_generated,
+ p256_montjdouble_spec_generated,
+ p256_montjmixadd_same_x_spec_generated,
+ p256_montjmixadd_unequal_spec_generated,
+ p256_scalarmulbase_spec] -/
 #guard_msgs in
 #print axioms FrostP256.from_scalar
+
+/-- info: 'rind.aarch64.FrostP256.commitments_new' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound,
+ bignum_add_p256_spec_generated,
+ bignum_cmp_lt_spec_generated,
+ bignum_demont_p256_spec_generated,
+ bignum_eq_spec_generated,
+ bignum_mod_n256_spec_generated,
+ bignum_montmul_p256_spec_generated,
+ bignum_montsqr_p256_spec_generated,
+ bignum_mux_unchecked_spec_generated,
+ bignum_neg_p256_spec_generated,
+ bignum_tomont_p256_spec_generated] -/
+#guard_msgs in
+#print axioms FrostP256.commitments_new
+
+/-- info: 'rind.aarch64.FrostP256.share_new' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound,
+ bignum_add_p256_spec_generated,
+ bignum_cmp_lt_spec_generated,
+ bignum_demont_p256_spec_generated,
+ bignum_eq_spec_generated,
+ bignum_mod_n256_spec_generated,
+ bignum_montmul_p256_spec_generated,
+ bignum_montsqr_p256_spec_generated,
+ bignum_mux_unchecked_spec_generated,
+ bignum_neg_p256_spec_generated,
+ bignum_tomont_p256_spec_generated] -/
+#guard_msgs in
+#print axioms FrostP256.share_new
 
 /-- info: 'rind.aarch64.FrostRistretto.deal_with' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- bignum_add_p25519_spec,
- bignum_cmp_lt_spec,
- bignum_eq_spec,
- bignum_invsqrt_p25519_spec,
- bignum_madd_n25519_spec,
- bignum_mod_n25519_spec,
- bignum_modinv_spec,
- bignum_modsub_spec,
- bignum_mul_p25519_spec,
- bignum_mux_spec,
- bignum_neg_p25519_spec,
- bignum_sqr_p25519_spec,
- bignum_sub_p25519_spec,
- compress_nohw_spec,
- edwards25519_epadd_spec,
- edwards25519_epdouble_spec,
- edwards25519_pdouble_spec,
- edwards25519_scalarmulbase_spec,
+ bignum_add_p25519_spec_generated,
+ bignum_cmp_lt_spec_generated,
+ bignum_eq_spec_generated,
+ bignum_invsqrt_p25519_spec_generated,
+ bignum_madd_n25519_spec_generated,
+ bignum_mod_n25519_spec_generated,
+ bignum_modinv_unchecked_spec_generated,
+ bignum_modsub_unchecked_spec_generated,
+ bignum_mul_p25519_spec_generated,
+ bignum_mux_unchecked_spec_generated,
+ bignum_neg_p25519_spec_generated,
+ bignum_sqr_p25519_spec_generated,
+ bignum_sub_p25519_spec_generated,
+ compress_aligned_spec,
+ edwards25519_epadd_spec_generated,
+ edwards25519_epdouble_spec_generated,
+ edwards25519_pdouble_spec_generated,
+ edwards25519_scalarmulbase_spec_generated,
  vg_sha512_compress_sha512_spec] -/
 #guard_msgs in
 #print axioms FrostRistretto.deal_with
@@ -1638,24 +1682,24 @@ A change here is a change to the trust base.
 /-- info: 'rind.aarch64.FrostRistretto.commit_with' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- bignum_add_p25519_spec,
- bignum_cmp_lt_spec,
- bignum_eq_spec,
- bignum_invsqrt_p25519_spec,
- bignum_madd_n25519_spec,
- bignum_mod_n25519_spec,
- bignum_modinv_spec,
- bignum_modsub_spec,
- bignum_mul_p25519_spec,
- bignum_mux_spec,
- bignum_neg_p25519_spec,
- bignum_sqr_p25519_spec,
- bignum_sub_p25519_spec,
- compress_nohw_spec,
- edwards25519_epadd_spec,
- edwards25519_epdouble_spec,
- edwards25519_pdouble_spec,
- edwards25519_scalarmulbase_spec,
+ bignum_add_p25519_spec_generated,
+ bignum_cmp_lt_spec_generated,
+ bignum_eq_spec_generated,
+ bignum_invsqrt_p25519_spec_generated,
+ bignum_madd_n25519_spec_generated,
+ bignum_mod_n25519_spec_generated,
+ bignum_modinv_unchecked_spec_generated,
+ bignum_modsub_unchecked_spec_generated,
+ bignum_mul_p25519_spec_generated,
+ bignum_mux_unchecked_spec_generated,
+ bignum_neg_p25519_spec_generated,
+ bignum_sqr_p25519_spec_generated,
+ bignum_sub_p25519_spec_generated,
+ compress_aligned_spec,
+ edwards25519_epadd_spec_generated,
+ edwards25519_epdouble_spec_generated,
+ edwards25519_pdouble_spec_generated,
+ edwards25519_scalarmulbase_spec_generated,
  vg_sha512_compress_sha512_spec] -/
 #guard_msgs in
 #print axioms FrostRistretto.commit_with
@@ -1663,24 +1707,24 @@ A change here is a change to the trust base.
 /-- info: 'rind.aarch64.FrostRistretto.package_new' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- bignum_add_p25519_spec,
- bignum_cmp_lt_spec,
- bignum_eq_spec,
- bignum_invsqrt_p25519_spec,
- bignum_madd_n25519_spec,
- bignum_mod_n25519_spec,
- bignum_modinv_spec,
- bignum_modsub_spec,
- bignum_mul_p25519_spec,
- bignum_mux_spec,
- bignum_neg_p25519_spec,
- bignum_sqr_p25519_spec,
- bignum_sub_p25519_spec,
- compress_nohw_spec,
- edwards25519_epadd_spec,
- edwards25519_epdouble_spec,
- edwards25519_pdouble_spec,
- edwards25519_scalarmulbase_spec,
+ bignum_add_p25519_spec_generated,
+ bignum_cmp_lt_spec_generated,
+ bignum_eq_spec_generated,
+ bignum_invsqrt_p25519_spec_generated,
+ bignum_madd_n25519_spec_generated,
+ bignum_mod_n25519_spec_generated,
+ bignum_modinv_unchecked_spec_generated,
+ bignum_modsub_unchecked_spec_generated,
+ bignum_mul_p25519_spec_generated,
+ bignum_mux_unchecked_spec_generated,
+ bignum_neg_p25519_spec_generated,
+ bignum_sqr_p25519_spec_generated,
+ bignum_sub_p25519_spec_generated,
+ compress_aligned_spec,
+ edwards25519_epadd_spec_generated,
+ edwards25519_epdouble_spec_generated,
+ edwards25519_pdouble_spec_generated,
+ edwards25519_scalarmulbase_spec_generated,
  vg_sha512_compress_sha512_spec] -/
 #guard_msgs in
 #print axioms FrostRistretto.package_new
@@ -1688,26 +1732,26 @@ A change here is a change to the trust base.
 /-- info: 'rind.aarch64.FrostRistretto.sign' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- bignum_add_p25519_spec,
- bignum_cmp_lt_spec,
- bignum_eq_spec,
- bignum_invsqrt_p25519_spec,
- bignum_madd_n25519_spec,
- bignum_mod_n25519_spec,
- bignum_modinv_spec,
- bignum_modsub_spec,
- bignum_mul_p25519_spec,
- bignum_mux_spec,
- bignum_neg_p25519_spec,
- bignum_sqr_p25519_spec,
- bignum_sub_p25519_spec,
- compress_nohw_spec,
- ct_compare_16_spec,
- ct_compare_bytes_spec,
- edwards25519_epadd_spec,
- edwards25519_epdouble_spec,
- edwards25519_pdouble_spec,
- edwards25519_scalarmulbase_spec,
+ bignum_add_p25519_spec_generated,
+ bignum_cmp_lt_spec_generated,
+ bignum_eq_spec_generated,
+ bignum_invsqrt_p25519_spec_generated,
+ bignum_madd_n25519_spec_generated,
+ bignum_mod_n25519_spec_generated,
+ bignum_modinv_unchecked_spec_generated,
+ bignum_modsub_unchecked_spec_generated,
+ bignum_mul_p25519_spec_generated,
+ bignum_mux_unchecked_spec_generated,
+ bignum_neg_p25519_spec_generated,
+ bignum_sqr_p25519_spec_generated,
+ bignum_sub_p25519_spec_generated,
+ compress_aligned_spec,
+ ct_compare_16_spec_generated,
+ ct_compare_bytes_spec_generated,
+ edwards25519_epadd_spec_generated,
+ edwards25519_epdouble_spec_generated,
+ edwards25519_pdouble_spec_generated,
+ edwards25519_scalarmulbase_spec_generated,
  vg_sha512_compress_sha512_spec] -/
 #guard_msgs in
 #print axioms FrostRistretto.sign
@@ -1715,24 +1759,24 @@ A change here is a change to the trust base.
 /-- info: 'rind.aarch64.FrostRistretto.verify_share' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- bignum_add_p25519_spec,
- bignum_cmp_lt_spec,
- bignum_eq_spec,
- bignum_invsqrt_p25519_spec,
- bignum_madd_n25519_spec,
- bignum_mod_n25519_spec,
- bignum_modinv_spec,
- bignum_modsub_spec,
- bignum_mul_p25519_spec,
- bignum_mux_spec,
- bignum_neg_p25519_spec,
- bignum_sqr_p25519_spec,
- bignum_sub_p25519_spec,
- compress_nohw_spec,
- edwards25519_epadd_spec,
- edwards25519_epdouble_spec,
- edwards25519_pdouble_spec,
- edwards25519_scalarmulbase_spec,
+ bignum_add_p25519_spec_generated,
+ bignum_cmp_lt_spec_generated,
+ bignum_eq_spec_generated,
+ bignum_invsqrt_p25519_spec_generated,
+ bignum_madd_n25519_spec_generated,
+ bignum_mod_n25519_spec_generated,
+ bignum_modinv_unchecked_spec_generated,
+ bignum_modsub_unchecked_spec_generated,
+ bignum_mul_p25519_spec_generated,
+ bignum_mux_unchecked_spec_generated,
+ bignum_neg_p25519_spec_generated,
+ bignum_sqr_p25519_spec_generated,
+ bignum_sub_p25519_spec_generated,
+ compress_aligned_spec,
+ edwards25519_epadd_spec_generated,
+ edwards25519_epdouble_spec_generated,
+ edwards25519_pdouble_spec_generated,
+ edwards25519_scalarmulbase_spec_generated,
  vg_sha512_compress_sha512_spec] -/
 #guard_msgs in
 #print axioms FrostRistretto.verify_share
@@ -1740,24 +1784,24 @@ A change here is a change to the trust base.
 /-- info: 'rind.aarch64.FrostRistretto.aggregate' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- bignum_add_p25519_spec,
- bignum_cmp_lt_spec,
- bignum_eq_spec,
- bignum_invsqrt_p25519_spec,
- bignum_madd_n25519_spec,
- bignum_mod_n25519_spec,
- bignum_modinv_spec,
- bignum_modsub_spec,
- bignum_mul_p25519_spec,
- bignum_mux_spec,
- bignum_neg_p25519_spec,
- bignum_sqr_p25519_spec,
- bignum_sub_p25519_spec,
- compress_nohw_spec,
- edwards25519_epadd_spec,
- edwards25519_epdouble_spec,
- edwards25519_pdouble_spec,
- edwards25519_scalarmulbase_spec,
+ bignum_add_p25519_spec_generated,
+ bignum_cmp_lt_spec_generated,
+ bignum_eq_spec_generated,
+ bignum_invsqrt_p25519_spec_generated,
+ bignum_madd_n25519_spec_generated,
+ bignum_mod_n25519_spec_generated,
+ bignum_modinv_unchecked_spec_generated,
+ bignum_modsub_unchecked_spec_generated,
+ bignum_mul_p25519_spec_generated,
+ bignum_mux_unchecked_spec_generated,
+ bignum_neg_p25519_spec_generated,
+ bignum_sqr_p25519_spec_generated,
+ bignum_sub_p25519_spec_generated,
+ compress_aligned_spec,
+ edwards25519_epadd_spec_generated,
+ edwards25519_epdouble_spec_generated,
+ edwards25519_pdouble_spec_generated,
+ edwards25519_scalarmulbase_spec_generated,
  vg_sha512_compress_sha512_spec] -/
 #guard_msgs in
 #print axioms FrostRistretto.aggregate
@@ -1765,24 +1809,24 @@ A change here is a change to the trust base.
 /-- info: 'rind.aarch64.FrostRistretto.verify' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- bignum_add_p25519_spec,
- bignum_cmp_lt_spec,
- bignum_eq_spec,
- bignum_invsqrt_p25519_spec,
- bignum_madd_n25519_spec,
- bignum_mod_n25519_spec,
- bignum_modinv_spec,
- bignum_modsub_spec,
- bignum_mul_p25519_spec,
- bignum_mux_spec,
- bignum_neg_p25519_spec,
- bignum_sqr_p25519_spec,
- bignum_sub_p25519_spec,
- compress_nohw_spec,
- edwards25519_epadd_spec,
- edwards25519_epdouble_spec,
- edwards25519_pdouble_spec,
- edwards25519_scalarmulbase_spec,
+ bignum_add_p25519_spec_generated,
+ bignum_cmp_lt_spec_generated,
+ bignum_eq_spec_generated,
+ bignum_invsqrt_p25519_spec_generated,
+ bignum_madd_n25519_spec_generated,
+ bignum_mod_n25519_spec_generated,
+ bignum_modinv_unchecked_spec_generated,
+ bignum_modsub_unchecked_spec_generated,
+ bignum_mul_p25519_spec_generated,
+ bignum_mux_unchecked_spec_generated,
+ bignum_neg_p25519_spec_generated,
+ bignum_sqr_p25519_spec_generated,
+ bignum_sub_p25519_spec_generated,
+ compress_aligned_spec,
+ edwards25519_epadd_spec_generated,
+ edwards25519_epdouble_spec_generated,
+ edwards25519_pdouble_spec_generated,
+ edwards25519_scalarmulbase_spec_generated,
  vg_sha512_compress_sha512_spec] -/
 #guard_msgs in
 #print axioms FrostRistretto.verify
@@ -1790,97 +1834,102 @@ A change here is a change to the trust base.
 /-- info: 'rind.aarch64.FrostRistretto.public_key_new' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- bignum_add_p25519_spec,
- bignum_cmp_lt_spec,
- bignum_eq_spec,
- bignum_invsqrt_p25519_spec,
- bignum_madd_n25519_spec,
- bignum_mod_n25519_spec,
- bignum_modinv_spec,
- bignum_modsub_spec,
- bignum_mul_p25519_spec,
- bignum_mux_spec,
- bignum_neg_p25519_spec,
- bignum_sqr_p25519_spec,
- bignum_sub_p25519_spec,
- compress_nohw_spec,
- edwards25519_epadd_spec,
- edwards25519_epdouble_spec,
- edwards25519_pdouble_spec,
- edwards25519_scalarmulbase_spec,
- vg_sha512_compress_sha512_spec] -/
+ bignum_add_p25519_spec_generated,
+ bignum_cmp_lt_spec_generated,
+ bignum_eq_spec_generated,
+ bignum_invsqrt_p25519_spec_generated,
+ bignum_mul_p25519_spec_generated,
+ bignum_mux_unchecked_spec_generated,
+ bignum_neg_p25519_spec_generated,
+ bignum_sqr_p25519_spec_generated,
+ bignum_sub_p25519_spec_generated] -/
 #guard_msgs in
 #print axioms FrostRistretto.public_key_new
 
 /-- info: 'rind.aarch64.FrostRistretto.vss_new' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- bignum_add_p25519_spec,
- bignum_cmp_lt_spec,
- bignum_eq_spec,
- bignum_invsqrt_p25519_spec,
- bignum_madd_n25519_spec,
- bignum_mod_n25519_spec,
- bignum_modinv_spec,
- bignum_modsub_spec,
- bignum_mul_p25519_spec,
- bignum_mux_spec,
- bignum_neg_p25519_spec,
- bignum_sqr_p25519_spec,
- bignum_sub_p25519_spec,
- compress_nohw_spec,
- edwards25519_epadd_spec,
- edwards25519_epdouble_spec,
- edwards25519_pdouble_spec,
- edwards25519_scalarmulbase_spec,
- vg_sha512_compress_sha512_spec] -/
+ bignum_add_p25519_spec_generated,
+ bignum_cmp_lt_spec_generated,
+ bignum_eq_spec_generated,
+ bignum_invsqrt_p25519_spec_generated,
+ bignum_mul_p25519_spec_generated,
+ bignum_mux_unchecked_spec_generated,
+ bignum_neg_p25519_spec_generated,
+ bignum_sqr_p25519_spec_generated,
+ bignum_sub_p25519_spec_generated] -/
 #guard_msgs in
 #print axioms FrostRistretto.vss_new
 
 /-- info: 'rind.aarch64.FrostRistretto.from_scalar' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- bignum_add_p25519_spec,
- bignum_cmp_lt_spec,
- bignum_eq_spec,
- bignum_invsqrt_p25519_spec,
- bignum_madd_n25519_spec,
- bignum_mod_n25519_spec,
- bignum_modinv_spec,
- bignum_modsub_spec,
- bignum_mul_p25519_spec,
- bignum_mux_spec,
- bignum_neg_p25519_spec,
- bignum_sqr_p25519_spec,
- bignum_sub_p25519_spec,
- compress_nohw_spec,
- edwards25519_epadd_spec,
- edwards25519_epdouble_spec,
- edwards25519_pdouble_spec,
- edwards25519_scalarmulbase_spec,
- vg_sha512_compress_sha512_spec] -/
+ bignum_add_p25519_spec_generated,
+ bignum_cmp_lt_spec_generated,
+ bignum_eq_spec_generated,
+ bignum_invsqrt_p25519_spec_generated,
+ bignum_madd_n25519_spec_generated,
+ bignum_mul_p25519_spec_generated,
+ bignum_mux_unchecked_spec_generated,
+ bignum_neg_p25519_spec_generated,
+ bignum_sqr_p25519_spec_generated,
+ bignum_sub_p25519_spec_generated,
+ edwards25519_epadd_spec_generated,
+ edwards25519_epdouble_spec_generated,
+ edwards25519_pdouble_spec_generated,
+ edwards25519_scalarmulbase_spec_generated] -/
 #guard_msgs in
 #print axioms FrostRistretto.from_scalar
+
+/-- info: 'rind.aarch64.FrostRistretto.commitments_new' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound,
+ bignum_add_p25519_spec_generated,
+ bignum_cmp_lt_spec_generated,
+ bignum_eq_spec_generated,
+ bignum_invsqrt_p25519_spec_generated,
+ bignum_mul_p25519_spec_generated,
+ bignum_mux_unchecked_spec_generated,
+ bignum_neg_p25519_spec_generated,
+ bignum_sqr_p25519_spec_generated,
+ bignum_sub_p25519_spec_generated] -/
+#guard_msgs in
+#print axioms FrostRistretto.commitments_new
+
+/-- info: 'rind.aarch64.FrostRistretto.share_new' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound,
+ bignum_add_p25519_spec_generated,
+ bignum_cmp_lt_spec_generated,
+ bignum_eq_spec_generated,
+ bignum_invsqrt_p25519_spec_generated,
+ bignum_mul_p25519_spec_generated,
+ bignum_mux_unchecked_spec_generated,
+ bignum_neg_p25519_spec_generated,
+ bignum_sqr_p25519_spec_generated,
+ bignum_sub_p25519_spec_generated] -/
+#guard_msgs in
+#print axioms FrostRistretto.share_new
 
 /-- info: 'rind.aarch64.FrostEd25519.deal_with' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- bignum_cmp_lt_spec,
- bignum_eq_spec,
- bignum_madd_n25519_spec,
- bignum_mod_n25519_spec,
- bignum_modinv_spec,
- bignum_modsub_spec,
- bignum_mul_p25519_spec,
- bignum_mux_spec,
- bignum_neg_p25519_spec,
- bignum_sqr_p25519_spec,
- compress_nohw_spec,
- edwards25519_decode_spec,
- edwards25519_epadd_spec,
- edwards25519_epdouble_spec,
- edwards25519_pdouble_spec,
- edwards25519_scalarmulbase_spec,
+ bignum_cmp_lt_spec_generated,
+ bignum_eq_spec_generated,
+ bignum_madd_n25519_spec_generated,
+ bignum_mod_n25519_spec_generated,
+ bignum_modinv_unchecked_spec_generated,
+ bignum_modsub_unchecked_spec_generated,
+ bignum_mul_p25519_spec_generated,
+ bignum_mux_unchecked_spec_generated,
+ bignum_neg_p25519_spec_generated,
+ bignum_sqr_p25519_spec_generated,
+ compress_aligned_spec,
+ edwards25519_decode_spec_generated,
+ edwards25519_epadd_spec_generated,
+ edwards25519_epdouble_spec_generated,
+ edwards25519_pdouble_spec_generated,
+ edwards25519_scalarmulbase_spec_generated,
  vg_sha512_compress_sha512_spec] -/
 #guard_msgs in
 #print axioms FrostEd25519.deal_with
@@ -1888,22 +1937,22 @@ A change here is a change to the trust base.
 /-- info: 'rind.aarch64.FrostEd25519.commit_with' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- bignum_cmp_lt_spec,
- bignum_eq_spec,
- bignum_madd_n25519_spec,
- bignum_mod_n25519_spec,
- bignum_modinv_spec,
- bignum_modsub_spec,
- bignum_mul_p25519_spec,
- bignum_mux_spec,
- bignum_neg_p25519_spec,
- bignum_sqr_p25519_spec,
- compress_nohw_spec,
- edwards25519_decode_spec,
- edwards25519_epadd_spec,
- edwards25519_epdouble_spec,
- edwards25519_pdouble_spec,
- edwards25519_scalarmulbase_spec,
+ bignum_cmp_lt_spec_generated,
+ bignum_eq_spec_generated,
+ bignum_madd_n25519_spec_generated,
+ bignum_mod_n25519_spec_generated,
+ bignum_modinv_unchecked_spec_generated,
+ bignum_modsub_unchecked_spec_generated,
+ bignum_mul_p25519_spec_generated,
+ bignum_mux_unchecked_spec_generated,
+ bignum_neg_p25519_spec_generated,
+ bignum_sqr_p25519_spec_generated,
+ compress_aligned_spec,
+ edwards25519_decode_spec_generated,
+ edwards25519_epadd_spec_generated,
+ edwards25519_epdouble_spec_generated,
+ edwards25519_pdouble_spec_generated,
+ edwards25519_scalarmulbase_spec_generated,
  vg_sha512_compress_sha512_spec] -/
 #guard_msgs in
 #print axioms FrostEd25519.commit_with
@@ -1911,22 +1960,22 @@ A change here is a change to the trust base.
 /-- info: 'rind.aarch64.FrostEd25519.package_new' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- bignum_cmp_lt_spec,
- bignum_eq_spec,
- bignum_madd_n25519_spec,
- bignum_mod_n25519_spec,
- bignum_modinv_spec,
- bignum_modsub_spec,
- bignum_mul_p25519_spec,
- bignum_mux_spec,
- bignum_neg_p25519_spec,
- bignum_sqr_p25519_spec,
- compress_nohw_spec,
- edwards25519_decode_spec,
- edwards25519_epadd_spec,
- edwards25519_epdouble_spec,
- edwards25519_pdouble_spec,
- edwards25519_scalarmulbase_spec,
+ bignum_cmp_lt_spec_generated,
+ bignum_eq_spec_generated,
+ bignum_madd_n25519_spec_generated,
+ bignum_mod_n25519_spec_generated,
+ bignum_modinv_unchecked_spec_generated,
+ bignum_modsub_unchecked_spec_generated,
+ bignum_mul_p25519_spec_generated,
+ bignum_mux_unchecked_spec_generated,
+ bignum_neg_p25519_spec_generated,
+ bignum_sqr_p25519_spec_generated,
+ compress_aligned_spec,
+ edwards25519_decode_spec_generated,
+ edwards25519_epadd_spec_generated,
+ edwards25519_epdouble_spec_generated,
+ edwards25519_pdouble_spec_generated,
+ edwards25519_scalarmulbase_spec_generated,
  vg_sha512_compress_sha512_spec] -/
 #guard_msgs in
 #print axioms FrostEd25519.package_new
@@ -1934,24 +1983,24 @@ A change here is a change to the trust base.
 /-- info: 'rind.aarch64.FrostEd25519.sign' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- bignum_cmp_lt_spec,
- bignum_eq_spec,
- bignum_madd_n25519_spec,
- bignum_mod_n25519_spec,
- bignum_modinv_spec,
- bignum_modsub_spec,
- bignum_mul_p25519_spec,
- bignum_mux_spec,
- bignum_neg_p25519_spec,
- bignum_sqr_p25519_spec,
- compress_nohw_spec,
- ct_compare_16_spec,
- ct_compare_bytes_spec,
- edwards25519_decode_spec,
- edwards25519_epadd_spec,
- edwards25519_epdouble_spec,
- edwards25519_pdouble_spec,
- edwards25519_scalarmulbase_spec,
+ bignum_cmp_lt_spec_generated,
+ bignum_eq_spec_generated,
+ bignum_madd_n25519_spec_generated,
+ bignum_mod_n25519_spec_generated,
+ bignum_modinv_unchecked_spec_generated,
+ bignum_modsub_unchecked_spec_generated,
+ bignum_mul_p25519_spec_generated,
+ bignum_mux_unchecked_spec_generated,
+ bignum_neg_p25519_spec_generated,
+ bignum_sqr_p25519_spec_generated,
+ compress_aligned_spec,
+ ct_compare_16_spec_generated,
+ ct_compare_bytes_spec_generated,
+ edwards25519_decode_spec_generated,
+ edwards25519_epadd_spec_generated,
+ edwards25519_epdouble_spec_generated,
+ edwards25519_pdouble_spec_generated,
+ edwards25519_scalarmulbase_spec_generated,
  vg_sha512_compress_sha512_spec] -/
 #guard_msgs in
 #print axioms FrostEd25519.sign
@@ -1959,22 +2008,22 @@ A change here is a change to the trust base.
 /-- info: 'rind.aarch64.FrostEd25519.verify_share' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- bignum_cmp_lt_spec,
- bignum_eq_spec,
- bignum_madd_n25519_spec,
- bignum_mod_n25519_spec,
- bignum_modinv_spec,
- bignum_modsub_spec,
- bignum_mul_p25519_spec,
- bignum_mux_spec,
- bignum_neg_p25519_spec,
- bignum_sqr_p25519_spec,
- compress_nohw_spec,
- edwards25519_decode_spec,
- edwards25519_epadd_spec,
- edwards25519_epdouble_spec,
- edwards25519_pdouble_spec,
- edwards25519_scalarmulbase_spec,
+ bignum_cmp_lt_spec_generated,
+ bignum_eq_spec_generated,
+ bignum_madd_n25519_spec_generated,
+ bignum_mod_n25519_spec_generated,
+ bignum_modinv_unchecked_spec_generated,
+ bignum_modsub_unchecked_spec_generated,
+ bignum_mul_p25519_spec_generated,
+ bignum_mux_unchecked_spec_generated,
+ bignum_neg_p25519_spec_generated,
+ bignum_sqr_p25519_spec_generated,
+ compress_aligned_spec,
+ edwards25519_decode_spec_generated,
+ edwards25519_epadd_spec_generated,
+ edwards25519_epdouble_spec_generated,
+ edwards25519_pdouble_spec_generated,
+ edwards25519_scalarmulbase_spec_generated,
  vg_sha512_compress_sha512_spec] -/
 #guard_msgs in
 #print axioms FrostEd25519.verify_share
@@ -1982,22 +2031,22 @@ A change here is a change to the trust base.
 /-- info: 'rind.aarch64.FrostEd25519.aggregate' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- bignum_cmp_lt_spec,
- bignum_eq_spec,
- bignum_madd_n25519_spec,
- bignum_mod_n25519_spec,
- bignum_modinv_spec,
- bignum_modsub_spec,
- bignum_mul_p25519_spec,
- bignum_mux_spec,
- bignum_neg_p25519_spec,
- bignum_sqr_p25519_spec,
- compress_nohw_spec,
- edwards25519_decode_spec,
- edwards25519_epadd_spec,
- edwards25519_epdouble_spec,
- edwards25519_pdouble_spec,
- edwards25519_scalarmulbase_spec,
+ bignum_cmp_lt_spec_generated,
+ bignum_eq_spec_generated,
+ bignum_madd_n25519_spec_generated,
+ bignum_mod_n25519_spec_generated,
+ bignum_modinv_unchecked_spec_generated,
+ bignum_modsub_unchecked_spec_generated,
+ bignum_mul_p25519_spec_generated,
+ bignum_mux_unchecked_spec_generated,
+ bignum_neg_p25519_spec_generated,
+ bignum_sqr_p25519_spec_generated,
+ compress_aligned_spec,
+ edwards25519_decode_spec_generated,
+ edwards25519_epadd_spec_generated,
+ edwards25519_epdouble_spec_generated,
+ edwards25519_pdouble_spec_generated,
+ edwards25519_scalarmulbase_spec_generated,
  vg_sha512_compress_sha512_spec] -/
 #guard_msgs in
 #print axioms FrostEd25519.aggregate
@@ -2005,17 +2054,17 @@ A change here is a change to the trust base.
 /-- info: 'rind.aarch64.FrostEd25519.verify' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- bignum_cmp_lt_spec,
- bignum_eq_spec,
- bignum_madd_n25519_spec,
- bignum_mod_n25519_spec,
- bignum_mul_p25519_spec,
- bignum_neg_p25519_spec,
- compress_nohw_spec,
- edwards25519_decode_spec,
- edwards25519_epadd_spec,
- edwards25519_epdouble_spec,
- edwards25519_pdouble_spec,
+ bignum_cmp_lt_spec_generated,
+ bignum_eq_spec_generated,
+ bignum_madd_n25519_spec_generated,
+ bignum_mod_n25519_spec_generated,
+ bignum_mul_p25519_spec_generated,
+ bignum_neg_p25519_spec_generated,
+ compress_aligned_spec,
+ edwards25519_decode_spec_generated,
+ edwards25519_epadd_spec_generated,
+ edwards25519_epdouble_spec_generated,
+ edwards25519_pdouble_spec_generated,
  vg_sha512_compress_sha512_spec] -/
 #guard_msgs in
 #print axioms FrostEd25519.verify
@@ -2023,81 +2072,105 @@ A change here is a change to the trust base.
 /-- info: 'rind.aarch64.FrostEd25519.public_key_new' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- bignum_cmp_lt_spec,
- bignum_eq_spec,
- bignum_madd_n25519_spec,
- bignum_mod_n25519_spec,
- bignum_modinv_spec,
- bignum_modsub_spec,
- bignum_mul_p25519_spec,
- bignum_mux_spec,
- bignum_neg_p25519_spec,
- bignum_sqr_p25519_spec,
- compress_nohw_spec,
- edwards25519_decode_spec,
- edwards25519_epadd_spec,
- edwards25519_epdouble_spec,
- edwards25519_pdouble_spec,
- edwards25519_scalarmulbase_spec,
- vg_sha512_compress_sha512_spec] -/
+ bignum_cmp_lt_spec_generated,
+ bignum_eq_spec_generated,
+ bignum_modsub_unchecked_spec_generated,
+ bignum_mul_p25519_spec_generated,
+ bignum_mux_unchecked_spec_generated,
+ bignum_neg_p25519_spec_generated,
+ bignum_sqr_p25519_spec_generated,
+ edwards25519_decode_spec_generated,
+ edwards25519_epadd_spec_generated,
+ edwards25519_epdouble_spec_generated,
+ edwards25519_pdouble_spec_generated] -/
 #guard_msgs in
 #print axioms FrostEd25519.public_key_new
 
 /-- info: 'rind.aarch64.FrostEd25519.vss_new' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- bignum_cmp_lt_spec,
- bignum_eq_spec,
- bignum_madd_n25519_spec,
- bignum_mod_n25519_spec,
- bignum_modinv_spec,
- bignum_modsub_spec,
- bignum_mul_p25519_spec,
- bignum_mux_spec,
- bignum_neg_p25519_spec,
- bignum_sqr_p25519_spec,
- compress_nohw_spec,
- edwards25519_decode_spec,
- edwards25519_epadd_spec,
- edwards25519_epdouble_spec,
- edwards25519_pdouble_spec,
- edwards25519_scalarmulbase_spec,
- vg_sha512_compress_sha512_spec] -/
+ bignum_cmp_lt_spec_generated,
+ bignum_eq_spec_generated,
+ bignum_modsub_unchecked_spec_generated,
+ bignum_mul_p25519_spec_generated,
+ bignum_mux_unchecked_spec_generated,
+ bignum_neg_p25519_spec_generated,
+ bignum_sqr_p25519_spec_generated,
+ edwards25519_decode_spec_generated,
+ edwards25519_epadd_spec_generated,
+ edwards25519_epdouble_spec_generated,
+ edwards25519_pdouble_spec_generated] -/
 #guard_msgs in
 #print axioms FrostEd25519.vss_new
 
 /-- info: 'rind.aarch64.FrostEd25519.from_scalar' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- bignum_cmp_lt_spec,
- bignum_eq_spec,
- bignum_madd_n25519_spec,
- bignum_mod_n25519_spec,
- bignum_modinv_spec,
- bignum_modsub_spec,
- bignum_mul_p25519_spec,
- bignum_mux_spec,
- bignum_neg_p25519_spec,
- bignum_sqr_p25519_spec,
- compress_nohw_spec,
- edwards25519_decode_spec,
- edwards25519_epadd_spec,
- edwards25519_epdouble_spec,
- edwards25519_pdouble_spec,
- edwards25519_scalarmulbase_spec,
- vg_sha512_compress_sha512_spec] -/
+ bignum_cmp_lt_spec_generated,
+ bignum_eq_spec_generated,
+ bignum_madd_n25519_spec_generated,
+ bignum_modsub_unchecked_spec_generated,
+ bignum_mul_p25519_spec_generated,
+ bignum_mux_unchecked_spec_generated,
+ bignum_neg_p25519_spec_generated,
+ bignum_sqr_p25519_spec_generated,
+ edwards25519_decode_spec_generated,
+ edwards25519_epadd_spec_generated,
+ edwards25519_epdouble_spec_generated,
+ edwards25519_pdouble_spec_generated,
+ edwards25519_scalarmulbase_spec_generated] -/
 #guard_msgs in
 #print axioms FrostEd25519.from_scalar
+
+/-- info: 'rind.aarch64.FrostEd25519.commitments_new' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound,
+ bignum_cmp_lt_spec_generated,
+ bignum_eq_spec_generated,
+ bignum_modsub_unchecked_spec_generated,
+ bignum_mul_p25519_spec_generated,
+ bignum_mux_unchecked_spec_generated,
+ bignum_neg_p25519_spec_generated,
+ bignum_sqr_p25519_spec_generated,
+ edwards25519_decode_spec_generated,
+ edwards25519_epadd_spec_generated,
+ edwards25519_epdouble_spec_generated,
+ edwards25519_pdouble_spec_generated] -/
+#guard_msgs in
+#print axioms FrostEd25519.commitments_new
+
+/-- info: 'rind.aarch64.FrostEd25519.share_new' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound,
+ bignum_cmp_lt_spec_generated,
+ bignum_eq_spec_generated,
+ bignum_modsub_unchecked_spec_generated,
+ bignum_mul_p25519_spec_generated,
+ bignum_mux_unchecked_spec_generated,
+ bignum_neg_p25519_spec_generated,
+ bignum_sqr_p25519_spec_generated,
+ edwards25519_decode_spec_generated,
+ edwards25519_epadd_spec_generated,
+ edwards25519_epdouble_spec_generated,
+ edwards25519_pdouble_spec_generated] -/
+#guard_msgs in
+#print axioms FrostEd25519.share_new
 
 /-- info: 'rind.aarch64.sha256x4.block_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in
 #print axioms rind.aarch64.sha256x4.block_spec
 
-/-- info: 'rind.aarch64.x25519_generate' depends on axioms: [propext, Classical.choice, Quot.sound, curve25519_x25519base_spec] -/
+/-- info: 'rind.aarch64.x25519_generate' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound,
+ curve25519_x25519base_spec_generated] -/
 #guard_msgs in
 #print axioms x25519_generate
 
-/-- info: 'rind.aarch64.x25519_from_scalar' depends on axioms: [propext, Classical.choice, Quot.sound, curve25519_x25519base_spec] -/
+/-- info: 'rind.aarch64.x25519_from_scalar' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound,
+ curve25519_x25519base_spec_generated] -/
 #guard_msgs in
 #print axioms x25519_from_scalar
 
@@ -2108,8 +2181,8 @@ A change here is a change to the trust base.
 /-- info: 'rind.aarch64.x25519_agree' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- bignum_eq_spec,
- curve25519_x25519_spec] -/
+ bignum_eq_spec_generated,
+ curve25519_x25519_spec_generated] -/
 #guard_msgs in
 #print axioms x25519_agree
 
@@ -2120,13 +2193,13 @@ A change here is a change to the trust base.
 /-- info: 'rind.aarch64.p256_generate' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- bignum_add_p256_spec,
- bignum_demont_p256_spec,
- bignum_eq_spec,
- bignum_mod_n256_spec,
- bignum_montmul_p256_spec,
- bignum_montsqr_p256_spec,
- bignum_tomont_p256_spec,
+ bignum_add_p256_spec_generated,
+ bignum_demont_p256_spec_generated,
+ bignum_eq_spec_generated,
+ bignum_mod_n256_spec_generated,
+ bignum_montmul_p256_spec_generated,
+ bignum_montsqr_p256_spec_generated,
+ bignum_tomont_p256_spec_generated,
  p256_scalarmulbase_spec,
  vg_p256_public_key_spec] -/
 #guard_msgs in
@@ -2135,13 +2208,13 @@ A change here is a change to the trust base.
 /-- info: 'rind.aarch64.p256_from_scalar' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- bignum_add_p256_spec,
- bignum_demont_p256_spec,
- bignum_eq_spec,
- bignum_mod_n256_spec,
- bignum_montmul_p256_spec,
- bignum_montsqr_p256_spec,
- bignum_tomont_p256_spec,
+ bignum_add_p256_spec_generated,
+ bignum_demont_p256_spec_generated,
+ bignum_eq_spec_generated,
+ bignum_mod_n256_spec_generated,
+ bignum_montmul_p256_spec_generated,
+ bignum_montsqr_p256_spec_generated,
+ bignum_tomont_p256_spec_generated,
  p256_scalarmulbase_spec,
  vg_p256_public_key_spec] -/
 #guard_msgs in
@@ -2150,13 +2223,13 @@ A change here is a change to the trust base.
 /-- info: 'rind.aarch64.p256_from_pkcs8' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- bignum_add_p256_spec,
- bignum_demont_p256_spec,
- bignum_eq_spec,
- bignum_mod_n256_spec,
- bignum_montmul_p256_spec,
- bignum_montsqr_p256_spec,
- bignum_tomont_p256_spec,
+ bignum_add_p256_spec_generated,
+ bignum_demont_p256_spec_generated,
+ bignum_eq_spec_generated,
+ bignum_mod_n256_spec_generated,
+ bignum_montmul_p256_spec_generated,
+ bignum_montsqr_p256_spec_generated,
+ bignum_tomont_p256_spec_generated,
  p256_scalarmulbase_spec,
  vg_p256_public_key_spec] -/
 #guard_msgs in
@@ -2165,13 +2238,13 @@ A change here is a change to the trust base.
 /-- info: 'rind.aarch64.p256_from_sec1' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- bignum_add_p256_spec,
- bignum_demont_p256_spec,
- bignum_eq_spec,
- bignum_mod_n256_spec,
- bignum_montmul_p256_spec,
- bignum_montsqr_p256_spec,
- bignum_tomont_p256_spec,
+ bignum_add_p256_spec_generated,
+ bignum_demont_p256_spec_generated,
+ bignum_eq_spec_generated,
+ bignum_mod_n256_spec_generated,
+ bignum_montmul_p256_spec_generated,
+ bignum_montsqr_p256_spec_generated,
+ bignum_tomont_p256_spec_generated,
  p256_scalarmulbase_spec,
  vg_p256_public_key_spec] -/
 #guard_msgs in
@@ -2184,13 +2257,13 @@ A change here is a change to the trust base.
 /-- info: 'rind.aarch64.p256_agree' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- bignum_add_p256_spec,
- bignum_demont_p256_spec,
- bignum_eq_spec,
- bignum_montmul_p256_spec,
- bignum_montsqr_p256_spec,
- bignum_tomont_p256_spec,
- p256_scalarmul_spec,
+ bignum_add_p256_spec_generated,
+ bignum_demont_p256_spec_generated,
+ bignum_eq_spec_generated,
+ bignum_montmul_p256_spec_generated,
+ bignum_montsqr_p256_spec_generated,
+ bignum_tomont_p256_spec_generated,
+ p256_scalarmul_spec_generated,
  vg_p256_ecdh_spec] -/
 #guard_msgs in
 #print axioms p256_agree
@@ -2202,18 +2275,19 @@ A change here is a change to the trust base.
 /-- info: 'rind.aarch64.p384_generate' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- bignum_add_p384_spec,
- bignum_demont_p384_spec,
- bignum_eq_spec,
- bignum_inv_p384_spec,
- bignum_mod_n384_spec,
- bignum_montmul_p384_spec,
- bignum_montsqr_p384_spec,
- bignum_mux_spec,
- bignum_neg_p384_spec,
- bignum_tomont_p384_spec,
- p384_montjdouble_spec,
- p384_montjmixadd_spec,
+ bignum_add_p384_spec_generated,
+ bignum_demont_p384_spec_generated,
+ bignum_eq_spec_generated,
+ bignum_inv_p384_spec_generated,
+ bignum_mod_n384_spec_generated,
+ bignum_montmul_p384_spec_generated,
+ bignum_montsqr_p384_spec_generated,
+ bignum_mux_unchecked_spec_generated,
+ bignum_neg_p384_spec_generated,
+ bignum_tomont_p384_spec_generated,
+ p384_montjdouble_spec_generated,
+ p384_montjmixadd_same_x_spec_generated,
+ p384_montjmixadd_unequal_spec_generated,
  vg_p384_public_key_spec] -/
 #guard_msgs in
 #print axioms p384_generate
@@ -2221,18 +2295,19 @@ A change here is a change to the trust base.
 /-- info: 'rind.aarch64.p384_from_scalar' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- bignum_add_p384_spec,
- bignum_demont_p384_spec,
- bignum_eq_spec,
- bignum_inv_p384_spec,
- bignum_mod_n384_spec,
- bignum_montmul_p384_spec,
- bignum_montsqr_p384_spec,
- bignum_mux_spec,
- bignum_neg_p384_spec,
- bignum_tomont_p384_spec,
- p384_montjdouble_spec,
- p384_montjmixadd_spec,
+ bignum_add_p384_spec_generated,
+ bignum_demont_p384_spec_generated,
+ bignum_eq_spec_generated,
+ bignum_inv_p384_spec_generated,
+ bignum_mod_n384_spec_generated,
+ bignum_montmul_p384_spec_generated,
+ bignum_montsqr_p384_spec_generated,
+ bignum_mux_unchecked_spec_generated,
+ bignum_neg_p384_spec_generated,
+ bignum_tomont_p384_spec_generated,
+ p384_montjdouble_spec_generated,
+ p384_montjmixadd_same_x_spec_generated,
+ p384_montjmixadd_unequal_spec_generated,
  vg_p384_public_key_spec] -/
 #guard_msgs in
 #print axioms p384_from_scalar
@@ -2240,18 +2315,19 @@ A change here is a change to the trust base.
 /-- info: 'rind.aarch64.p384_from_pkcs8' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- bignum_add_p384_spec,
- bignum_demont_p384_spec,
- bignum_eq_spec,
- bignum_inv_p384_spec,
- bignum_mod_n384_spec,
- bignum_montmul_p384_spec,
- bignum_montsqr_p384_spec,
- bignum_mux_spec,
- bignum_neg_p384_spec,
- bignum_tomont_p384_spec,
- p384_montjdouble_spec,
- p384_montjmixadd_spec,
+ bignum_add_p384_spec_generated,
+ bignum_demont_p384_spec_generated,
+ bignum_eq_spec_generated,
+ bignum_inv_p384_spec_generated,
+ bignum_mod_n384_spec_generated,
+ bignum_montmul_p384_spec_generated,
+ bignum_montsqr_p384_spec_generated,
+ bignum_mux_unchecked_spec_generated,
+ bignum_neg_p384_spec_generated,
+ bignum_tomont_p384_spec_generated,
+ p384_montjdouble_spec_generated,
+ p384_montjmixadd_same_x_spec_generated,
+ p384_montjmixadd_unequal_spec_generated,
  vg_p384_public_key_spec] -/
 #guard_msgs in
 #print axioms p384_from_pkcs8
@@ -2259,18 +2335,19 @@ A change here is a change to the trust base.
 /-- info: 'rind.aarch64.p384_from_sec1' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- bignum_add_p384_spec,
- bignum_demont_p384_spec,
- bignum_eq_spec,
- bignum_inv_p384_spec,
- bignum_mod_n384_spec,
- bignum_montmul_p384_spec,
- bignum_montsqr_p384_spec,
- bignum_mux_spec,
- bignum_neg_p384_spec,
- bignum_tomont_p384_spec,
- p384_montjdouble_spec,
- p384_montjmixadd_spec,
+ bignum_add_p384_spec_generated,
+ bignum_demont_p384_spec_generated,
+ bignum_eq_spec_generated,
+ bignum_inv_p384_spec_generated,
+ bignum_mod_n384_spec_generated,
+ bignum_montmul_p384_spec_generated,
+ bignum_montsqr_p384_spec_generated,
+ bignum_mux_unchecked_spec_generated,
+ bignum_neg_p384_spec_generated,
+ bignum_tomont_p384_spec_generated,
+ p384_montjdouble_spec_generated,
+ p384_montjmixadd_same_x_spec_generated,
+ p384_montjmixadd_unequal_spec_generated,
  vg_p384_public_key_spec] -/
 #guard_msgs in
 #print axioms p384_from_sec1
@@ -2282,14 +2359,14 @@ A change here is a change to the trust base.
 /-- info: 'rind.aarch64.p384_agree' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- bignum_add_p384_spec,
- bignum_demont_p384_spec,
- bignum_eq_spec,
- bignum_inv_p384_spec,
- bignum_montmul_p384_spec,
- bignum_montsqr_p384_spec,
- bignum_tomont_p384_spec,
- p384_montjscalarmul_spec] -/
+ bignum_add_p384_spec_generated,
+ bignum_demont_p384_spec_generated,
+ bignum_eq_spec_generated,
+ bignum_inv_p384_spec_generated,
+ bignum_montmul_p384_spec_generated,
+ bignum_montsqr_p384_spec_generated,
+ bignum_tomont_p384_spec_generated,
+ p384_montjscalarmul_spec_generated] -/
 #guard_msgs in
 #print axioms p384_agree
 
@@ -2304,7 +2381,7 @@ A change here is a change to the trust base.
 /-- info: 'rind.aarch64.sha512_family_digest' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- compress_nohw_spec,
+ compress_aligned_spec,
  vg_sha512_compress_sha512_spec] -/
 #guard_msgs in
 #print axioms sha512_family_digest
@@ -2312,7 +2389,7 @@ A change here is a change to the trust base.
 /-- info: 'rind.aarch64.sha512_family_context' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- compress_nohw_spec,
+ compress_aligned_spec,
  vg_sha512_compress_sha512_spec] -/
 #guard_msgs in
 #print axioms sha512_family_context
@@ -2320,14 +2397,14 @@ A change here is a change to the trust base.
 /-- info: 'rind.aarch64.expand_message_xmd_sha256' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- sha256_block_data_order_hw_spec] -/
+ sha256_block_data_order_hw_spec_generated] -/
 #guard_msgs in
 #print axioms expand_message_xmd_sha256
 
 /-- info: 'rind.aarch64.expand_message_xmd_sha384' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- compress_nohw_spec,
+ compress_aligned_spec,
  vg_sha512_compress_sha512_spec] -/
 #guard_msgs in
 #print axioms expand_message_xmd_sha384
@@ -2335,7 +2412,7 @@ A change here is a change to the trust base.
 /-- info: 'rind.aarch64.expand_message_xmd_sha512' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- compress_nohw_spec,
+ compress_aligned_spec,
  vg_sha512_compress_sha512_spec] -/
 #guard_msgs in
 #print axioms expand_message_xmd_sha512
@@ -2343,8 +2420,8 @@ A change here is a change to the trust base.
 /-- info: 'rind.aarch64.key_new_spec' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- compress_nohw_spec,
- sha256_block_data_order_hw_spec,
+ compress_aligned_spec,
+ sha256_block_data_order_hw_spec_generated,
  vg_sha512_compress_sha512_spec] -/
 #guard_msgs in
 #print axioms key_new_spec
@@ -2352,8 +2429,8 @@ A change here is a change to the trust base.
 /-- info: 'rind.aarch64.sign_spec' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- compress_nohw_spec,
- sha256_block_data_order_hw_spec,
+ compress_aligned_spec,
+ sha256_block_data_order_hw_spec_generated,
  vg_sha512_compress_sha512_spec] -/
 #guard_msgs in
 #print axioms sign_spec
@@ -2361,10 +2438,10 @@ A change here is a change to the trust base.
 /-- info: 'rind.aarch64.verify_spec' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- compress_nohw_spec,
- ct_compare_16_spec,
- ct_compare_bytes_spec,
- sha256_block_data_order_hw_spec,
+ compress_aligned_spec,
+ ct_compare_16_spec_generated,
+ ct_compare_bytes_spec_generated,
+ sha256_block_data_order_hw_spec_generated,
  vg_sha512_compress_sha512_spec] -/
 #guard_msgs in
 #print axioms verify_spec
@@ -2372,8 +2449,8 @@ A change here is a change to the trust base.
 /-- info: 'rind.aarch64.context_with_key_spec' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- compress_nohw_spec,
- sha256_block_data_order_hw_spec,
+ compress_aligned_spec,
+ sha256_block_data_order_hw_spec_generated,
  vg_sha512_compress_sha512_spec] -/
 #guard_msgs in
 #print axioms context_with_key_spec
@@ -2381,8 +2458,8 @@ A change here is a change to the trust base.
 /-- info: 'rind.aarch64.context_update_spec'' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- compress_nohw_spec,
- sha256_block_data_order_hw_spec,
+ compress_aligned_spec,
+ sha256_block_data_order_hw_spec_generated,
  vg_sha512_compress_sha512_spec] -/
 #guard_msgs in
 #print axioms context_update_spec'
@@ -2390,8 +2467,8 @@ A change here is a change to the trust base.
 /-- info: 'rind.aarch64.context_sign_spec' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- compress_nohw_spec,
- sha256_block_data_order_hw_spec,
+ compress_aligned_spec,
+ sha256_block_data_order_hw_spec_generated,
  vg_sha512_compress_sha512_spec] -/
 #guard_msgs in
 #print axioms context_sign_spec
@@ -2399,8 +2476,8 @@ A change here is a change to the trust base.
 /-- info: 'rind.aarch64.kdf.salt_extract_spec' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- compress_nohw_spec,
- sha256_block_data_order_hw_spec,
+ compress_aligned_spec,
+ sha256_block_data_order_hw_spec_generated,
  vg_sha512_compress_sha512_spec] -/
 #guard_msgs in
 #print axioms kdf.salt_extract_spec
@@ -2408,8 +2485,8 @@ A change here is a change to the trust base.
 /-- info: 'rind.aarch64.kdf.prk_fill_spec' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- compress_nohw_spec,
- sha256_block_data_order_hw_spec,
+ compress_aligned_spec,
+ sha256_block_data_order_hw_spec_generated,
  vg_sha512_compress_sha512_spec] -/
 #guard_msgs in
 #print axioms kdf.prk_fill_spec
@@ -2417,8 +2494,8 @@ A change here is a change to the trust base.
 /-- info: 'rind.aarch64.kdf.hkdf_fill' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- compress_nohw_spec,
- sha256_block_data_order_hw_spec,
+ compress_aligned_spec,
+ sha256_block_data_order_hw_spec_generated,
  vg_sha512_compress_sha512_spec] -/
 #guard_msgs in
 #print axioms kdf.hkdf_fill
@@ -2426,8 +2503,8 @@ A change here is a change to the trust base.
 /-- info: 'rind.aarch64.kdf.prk_new_fill' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- compress_nohw_spec,
- sha256_block_data_order_hw_spec,
+ compress_aligned_spec,
+ sha256_block_data_order_hw_spec_generated,
  vg_sha512_compress_sha512_spec] -/
 #guard_msgs in
 #print axioms kdf.prk_new_fill
@@ -2435,8 +2512,8 @@ A change here is a change to the trust base.
 /-- info: 'rind.aarch64.kdf.aead_key_from_spec' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- compress_nohw_spec,
- sha256_block_data_order_hw_spec,
+ compress_aligned_spec,
+ sha256_block_data_order_hw_spec_generated,
  vg_sha512_compress_sha512_spec] -/
 #guard_msgs in
 #print axioms kdf.aead_key_from_spec
@@ -2444,8 +2521,8 @@ A change here is a change to the trust base.
 /-- info: 'rind.aarch64.kdf.aead_key_from_chacha20_poly1305_spec' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- compress_nohw_spec,
- sha256_block_data_order_hw_spec,
+ compress_aligned_spec,
+ sha256_block_data_order_hw_spec_generated,
  vg_sha512_compress_sha512_spec] -/
 #guard_msgs in
 #print axioms kdf.aead_key_from_chacha20_poly1305_spec
@@ -2453,8 +2530,8 @@ A change here is a change to the trust base.
 /-- info: 'rind.aarch64.kdf.derive_spec' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- compress_nohw_spec,
- sha256_block_data_order_hw_spec,
+ compress_aligned_spec,
+ sha256_block_data_order_hw_spec_generated,
  vg_sha512_compress_sha512_spec] -/
 #guard_msgs in
 #print axioms kdf.derive_spec
@@ -2462,10 +2539,10 @@ A change here is a change to the trust base.
 /-- info: 'rind.aarch64.kdf.verify_spec' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- compress_nohw_spec,
- ct_compare_16_spec,
- ct_compare_bytes_spec,
- sha256_block_data_order_hw_spec,
+ compress_aligned_spec,
+ ct_compare_16_spec_generated,
+ ct_compare_bytes_spec_generated,
+ sha256_block_data_order_hw_spec_generated,
  vg_sha512_compress_sha512_spec] -/
 #guard_msgs in
 #print axioms kdf.verify_spec
@@ -2473,8 +2550,8 @@ A change here is a change to the trust base.
 /-- info: 'rind.aarch64.kdf.secret_new_spec' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- compress_nohw_spec,
- sha256_block_data_order_hw_spec,
+ compress_aligned_spec,
+ sha256_block_data_order_hw_spec_generated,
  vg_sha512_compress_sha512_spec] -/
 #guard_msgs in
 #print axioms kdf.secret_new_spec
@@ -2482,8 +2559,8 @@ A change here is a change to the trust base.
 /-- info: 'rind.aarch64.kdf.secret_derive_spec' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- compress_nohw_spec,
- sha256_block_data_order_hw_spec,
+ compress_aligned_spec,
+ sha256_block_data_order_hw_spec_generated,
  vg_pbkdf2_hmac_sha1_sha2_spec,
  vg_pbkdf2_hmac_sha256_sha2_spec,
  vg_pbkdf2_hmac_sha384_sha512_spec,
@@ -2495,10 +2572,10 @@ A change here is a change to the trust base.
 /-- info: 'rind.aarch64.kdf.secret_verify_spec' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- compress_nohw_spec,
- ct_compare_16_spec,
- ct_compare_bytes_spec,
- sha256_block_data_order_hw_spec,
+ compress_aligned_spec,
+ ct_compare_16_spec_generated,
+ ct_compare_bytes_spec_generated,
+ sha256_block_data_order_hw_spec_generated,
  vg_pbkdf2_hmac_sha1_sha2_spec,
  vg_pbkdf2_hmac_sha256_sha2_spec,
  vg_pbkdf2_hmac_sha384_sha512_spec,
@@ -2518,8 +2595,8 @@ A change here is a change to the trust base.
 /-- info: 'rind.aarch64.ed25519_generate' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- compress_nohw_spec,
- edwards25519_scalarmulbase_spec,
+ compress_aligned_spec,
+ edwards25519_scalarmulbase_spec_generated,
  vg_sha512_compress_sha512_spec] -/
 #guard_msgs in
 #print axioms ed25519_generate
@@ -2527,8 +2604,8 @@ A change here is a change to the trust base.
 /-- info: 'rind.aarch64.ed25519_from_seed_and_public_key' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- compress_nohw_spec,
- edwards25519_scalarmulbase_spec,
+ compress_aligned_spec,
+ edwards25519_scalarmulbase_spec_generated,
  vg_sha512_compress_sha512_spec] -/
 #guard_msgs in
 #print axioms ed25519_from_seed_and_public_key
@@ -2536,10 +2613,10 @@ A change here is a change to the trust base.
 /-- info: 'rind.aarch64.ed25519_sign' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- bignum_madd_n25519_spec,
- bignum_mod_n25519_spec,
- compress_nohw_spec,
- edwards25519_scalarmulbase_spec,
+ bignum_madd_n25519_spec_generated,
+ bignum_mod_n25519_spec_generated,
+ compress_aligned_spec,
+ edwards25519_scalarmulbase_spec_generated,
  vg_sha512_compress_sha512_spec] -/
 #guard_msgs in
 #print axioms ed25519_sign
@@ -2551,16 +2628,16 @@ A change here is a change to the trust base.
 /-- info: 'rind.aarch64.ed25519_key_pair_verify' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- bignum_cmp_lt_spec,
- bignum_madd_n25519_spec,
- bignum_mod_n25519_spec,
- bignum_mul_p25519_spec,
- bignum_neg_p25519_spec,
- compress_nohw_spec,
- edwards25519_decode_spec,
- edwards25519_epadd_spec,
- edwards25519_epdouble_spec,
- edwards25519_pdouble_spec,
+ bignum_cmp_lt_spec_generated,
+ bignum_madd_n25519_spec_generated,
+ bignum_mod_n25519_spec_generated,
+ bignum_mul_p25519_spec_generated,
+ bignum_neg_p25519_spec_generated,
+ compress_aligned_spec,
+ edwards25519_decode_spec_generated,
+ edwards25519_epadd_spec_generated,
+ edwards25519_epdouble_spec_generated,
+ edwards25519_pdouble_spec_generated,
  vg_sha512_compress_sha512_spec] -/
 #guard_msgs in
 #print axioms ed25519_key_pair_verify
@@ -2568,17 +2645,17 @@ A change here is a change to the trust base.
 /-- info: 'rind.aarch64.ed25519_public_key_new' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- bignum_cmp_lt_spec,
- bignum_eq_spec,
- bignum_madd_n25519_spec,
- bignum_mod_n25519_spec,
- bignum_mul_p25519_spec,
- bignum_neg_p25519_spec,
- compress_nohw_spec,
- edwards25519_decode_spec,
- edwards25519_epadd_spec,
- edwards25519_epdouble_spec,
- edwards25519_pdouble_spec,
+ bignum_cmp_lt_spec_generated,
+ bignum_eq_spec_generated,
+ bignum_madd_n25519_spec_generated,
+ bignum_mod_n25519_spec_generated,
+ bignum_mul_p25519_spec_generated,
+ bignum_neg_p25519_spec_generated,
+ compress_aligned_spec,
+ edwards25519_decode_spec_generated,
+ edwards25519_epadd_spec_generated,
+ edwards25519_epdouble_spec_generated,
+ edwards25519_pdouble_spec_generated,
  vg_sha512_compress_sha512_spec] -/
 #guard_msgs in
 #print axioms ed25519_public_key_new
@@ -2586,13 +2663,13 @@ A change here is a change to the trust base.
 /-- info: 'rind.aarch64.p256_ecdsa_generate' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- bignum_add_p256_spec,
- bignum_demont_p256_spec,
- bignum_eq_spec,
- bignum_mod_n256_spec,
- bignum_montmul_p256_spec,
- bignum_montsqr_p256_spec,
- bignum_tomont_p256_spec,
+ bignum_add_p256_spec_generated,
+ bignum_demont_p256_spec_generated,
+ bignum_eq_spec_generated,
+ bignum_mod_n256_spec_generated,
+ bignum_montmul_p256_spec_generated,
+ bignum_montsqr_p256_spec_generated,
+ bignum_tomont_p256_spec_generated,
  p256_scalarmulbase_spec,
  vg_p256_public_key_spec] -/
 #guard_msgs in
@@ -2601,13 +2678,13 @@ A change here is a change to the trust base.
 /-- info: 'rind.aarch64.p256_ecdsa_from_scalar_and_public_key' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- bignum_add_p256_spec,
- bignum_demont_p256_spec,
- bignum_eq_spec,
- bignum_mod_n256_spec,
- bignum_montmul_p256_spec,
- bignum_montsqr_p256_spec,
- bignum_tomont_p256_spec,
+ bignum_add_p256_spec_generated,
+ bignum_demont_p256_spec_generated,
+ bignum_eq_spec_generated,
+ bignum_mod_n256_spec_generated,
+ bignum_montmul_p256_spec_generated,
+ bignum_montsqr_p256_spec_generated,
+ bignum_tomont_p256_spec_generated,
  p256_scalarmulbase_spec,
  vg_p256_public_key_spec] -/
 #guard_msgs in
@@ -2616,13 +2693,13 @@ A change here is a change to the trust base.
 /-- info: 'rind.aarch64.p256_ecdsa_from_pkcs8' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- bignum_add_p256_spec,
- bignum_demont_p256_spec,
- bignum_eq_spec,
- bignum_mod_n256_spec,
- bignum_montmul_p256_spec,
- bignum_montsqr_p256_spec,
- bignum_tomont_p256_spec,
+ bignum_add_p256_spec_generated,
+ bignum_demont_p256_spec_generated,
+ bignum_eq_spec_generated,
+ bignum_mod_n256_spec_generated,
+ bignum_montmul_p256_spec_generated,
+ bignum_montsqr_p256_spec_generated,
+ bignum_tomont_p256_spec_generated,
  p256_scalarmulbase_spec,
  vg_p256_public_key_spec] -/
 #guard_msgs in
@@ -2631,13 +2708,13 @@ A change here is a change to the trust base.
 /-- info: 'rind.aarch64.p256_ecdsa_from_sec1' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- bignum_add_p256_spec,
- bignum_demont_p256_spec,
- bignum_eq_spec,
- bignum_mod_n256_spec,
- bignum_montmul_p256_spec,
- bignum_montsqr_p256_spec,
- bignum_tomont_p256_spec,
+ bignum_add_p256_spec_generated,
+ bignum_demont_p256_spec_generated,
+ bignum_eq_spec_generated,
+ bignum_mod_n256_spec_generated,
+ bignum_montmul_p256_spec_generated,
+ bignum_montsqr_p256_spec_generated,
+ bignum_tomont_p256_spec_generated,
  p256_scalarmulbase_spec,
  vg_p256_public_key_spec] -/
 #guard_msgs in
@@ -2646,19 +2723,19 @@ A change here is a change to the trust base.
 /-- info: 'rind.aarch64.p256_ecdsa_sign' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- bignum_add_p256_spec,
- bignum_demont_p256_spec,
- bignum_demont_spec,
- bignum_eq_spec,
- bignum_mod_n256_spec,
- bignum_modadd_spec,
- bignum_modinv_spec,
- bignum_montmul_p256_spec,
- bignum_montmul_spec,
- bignum_montsqr_p256_spec,
- bignum_tomont_p256_spec,
+ bignum_add_p256_spec_generated,
+ bignum_demont_p256_spec_generated,
+ bignum_demont_unchecked_spec_generated,
+ bignum_eq_spec_generated,
+ bignum_mod_n256_spec_generated,
+ bignum_modadd_unchecked_spec_generated,
+ bignum_modinv_unchecked_spec_generated,
+ bignum_montmul_p256_spec_generated,
+ bignum_montmul_unchecked_spec_generated,
+ bignum_montsqr_p256_spec_generated,
+ bignum_tomont_p256_spec_generated,
  p256_scalarmulbase_spec,
- sha256_block_data_order_hw_spec,
+ sha256_block_data_order_hw_spec_generated,
  vg_p256_public_key_spec] -/
 #guard_msgs in
 #print axioms p256_ecdsa_sign
@@ -2670,21 +2747,22 @@ A change here is a change to the trust base.
 /-- info: 'rind.aarch64.p256_ecdsa_key_pair_verify' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- bignum_demont_p256_spec,
- bignum_demont_spec,
- bignum_eq_spec,
- bignum_inv_p256_spec,
- bignum_mod_n256_spec,
- bignum_modinv_spec,
- bignum_montmul_p256_spec,
- bignum_montmul_spec,
- bignum_montsqr_p256_spec,
- bignum_neg_p256_spec,
- bignum_tomont_p256_spec,
- p256_montjadd_spec,
- p256_montjdouble_spec,
- p256_montjmixadd_spec,
- sha256_block_data_order_hw_spec,
+ bignum_demont_p256_spec_generated,
+ bignum_demont_unchecked_spec_generated,
+ bignum_eq_spec_generated,
+ bignum_inv_p256_spec_generated,
+ bignum_mod_n256_spec_generated,
+ bignum_modinv_unchecked_spec_generated,
+ bignum_montmul_p256_spec_generated,
+ bignum_montmul_unchecked_spec_generated,
+ bignum_montsqr_p256_spec_generated,
+ bignum_neg_p256_spec_generated,
+ bignum_tomont_p256_spec_generated,
+ p256_montjadd_spec_generated,
+ p256_montjdouble_spec_generated,
+ p256_montjmixadd_same_x_spec_generated,
+ p256_montjmixadd_unequal_spec_generated,
+ sha256_block_data_order_hw_spec_generated,
  vg_p256_verify_spec] -/
 #guard_msgs in
 #print axioms p256_ecdsa_key_pair_verify
@@ -2692,22 +2770,25 @@ A change here is a change to the trust base.
 /-- info: 'rind.aarch64.p256_ecdsa_public_key_new' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- bignum_add_p256_spec,
- bignum_demont_p256_spec,
- bignum_demont_spec,
- bignum_eq_spec,
- bignum_inv_p256_spec,
- bignum_mod_n256_spec,
- bignum_modinv_spec,
- bignum_montmul_p256_spec,
- bignum_montmul_spec,
- bignum_montsqr_p256_spec,
- bignum_neg_p256_spec,
- bignum_tomont_p256_spec,
- p256_montjadd_spec,
- p256_montjdouble_spec,
- p256_montjmixadd_spec,
- sha256_block_data_order_hw_spec,
+ bignum_add_p256_spec_generated,
+ bignum_cmp_lt_spec_generated,
+ bignum_demont_p256_spec_generated,
+ bignum_demont_unchecked_spec_generated,
+ bignum_eq_spec_generated,
+ bignum_inv_p256_spec_generated,
+ bignum_mod_n256_spec_generated,
+ bignum_modinv_unchecked_spec_generated,
+ bignum_montmul_p256_spec_generated,
+ bignum_montmul_unchecked_spec_generated,
+ bignum_montsqr_p256_spec_generated,
+ bignum_mux_unchecked_spec_generated,
+ bignum_neg_p256_spec_generated,
+ bignum_tomont_p256_spec_generated,
+ p256_montjadd_spec_generated,
+ p256_montjdouble_spec_generated,
+ p256_montjmixadd_same_x_spec_generated,
+ p256_montjmixadd_unequal_spec_generated,
+ sha256_block_data_order_hw_spec_generated,
  vg_p256_verify_spec] -/
 #guard_msgs in
 #print axioms p256_ecdsa_public_key_new
@@ -2728,6 +2809,14 @@ A change here is a change to the trust base.
 #guard_msgs in
 #print axioms rind.der.pkcs1Components_der
 
+/-- info: 'rind.der.privateComponents_der' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms rind.der.privateComponents_der
+
+/-- info: 'rind.der.pkcs8PrivateComponents_der' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms rind.der.pkcs8PrivateComponents_der
+
 /-- info: 'rind.der.readSpki_der' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in
 #print axioms rind.der.readSpki_der
@@ -2735,22 +2824,25 @@ A change here is a change to the trust base.
 /-- info: 'rind.aarch64.p256_ecdsa_public_key_new_asn1' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- bignum_add_p256_spec,
- bignum_demont_p256_spec,
- bignum_demont_spec,
- bignum_eq_spec,
- bignum_inv_p256_spec,
- bignum_mod_n256_spec,
- bignum_modinv_spec,
- bignum_montmul_p256_spec,
- bignum_montmul_spec,
- bignum_montsqr_p256_spec,
- bignum_neg_p256_spec,
- bignum_tomont_p256_spec,
- p256_montjadd_spec,
- p256_montjdouble_spec,
- p256_montjmixadd_spec,
- sha256_block_data_order_hw_spec,
+ bignum_add_p256_spec_generated,
+ bignum_cmp_lt_spec_generated,
+ bignum_demont_p256_spec_generated,
+ bignum_demont_unchecked_spec_generated,
+ bignum_eq_spec_generated,
+ bignum_inv_p256_spec_generated,
+ bignum_mod_n256_spec_generated,
+ bignum_modinv_unchecked_spec_generated,
+ bignum_montmul_p256_spec_generated,
+ bignum_montmul_unchecked_spec_generated,
+ bignum_montsqr_p256_spec_generated,
+ bignum_mux_unchecked_spec_generated,
+ bignum_neg_p256_spec_generated,
+ bignum_tomont_p256_spec_generated,
+ p256_montjadd_spec_generated,
+ p256_montjdouble_spec_generated,
+ p256_montjmixadd_same_x_spec_generated,
+ p256_montjmixadd_unequal_spec_generated,
+ sha256_block_data_order_hw_spec_generated,
  vg_p256_verify_spec] -/
 #guard_msgs in
 #print axioms p256_ecdsa_public_key_new_asn1
@@ -2758,18 +2850,19 @@ A change here is a change to the trust base.
 /-- info: 'rind.aarch64.p384_ecdsa_generate' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- bignum_add_p384_spec,
- bignum_demont_p384_spec,
- bignum_eq_spec,
- bignum_inv_p384_spec,
- bignum_mod_n384_spec,
- bignum_montmul_p384_spec,
- bignum_montsqr_p384_spec,
- bignum_mux_spec,
- bignum_neg_p384_spec,
- bignum_tomont_p384_spec,
- p384_montjdouble_spec,
- p384_montjmixadd_spec,
+ bignum_add_p384_spec_generated,
+ bignum_demont_p384_spec_generated,
+ bignum_eq_spec_generated,
+ bignum_inv_p384_spec_generated,
+ bignum_mod_n384_spec_generated,
+ bignum_montmul_p384_spec_generated,
+ bignum_montsqr_p384_spec_generated,
+ bignum_mux_unchecked_spec_generated,
+ bignum_neg_p384_spec_generated,
+ bignum_tomont_p384_spec_generated,
+ p384_montjdouble_spec_generated,
+ p384_montjmixadd_same_x_spec_generated,
+ p384_montjmixadd_unequal_spec_generated,
  vg_p384_public_key_spec] -/
 #guard_msgs in
 #print axioms p384_ecdsa_generate
@@ -2777,18 +2870,19 @@ A change here is a change to the trust base.
 /-- info: 'rind.aarch64.p384_ecdsa_from_scalar_and_public_key' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- bignum_add_p384_spec,
- bignum_demont_p384_spec,
- bignum_eq_spec,
- bignum_inv_p384_spec,
- bignum_mod_n384_spec,
- bignum_montmul_p384_spec,
- bignum_montsqr_p384_spec,
- bignum_mux_spec,
- bignum_neg_p384_spec,
- bignum_tomont_p384_spec,
- p384_montjdouble_spec,
- p384_montjmixadd_spec,
+ bignum_add_p384_spec_generated,
+ bignum_demont_p384_spec_generated,
+ bignum_eq_spec_generated,
+ bignum_inv_p384_spec_generated,
+ bignum_mod_n384_spec_generated,
+ bignum_montmul_p384_spec_generated,
+ bignum_montsqr_p384_spec_generated,
+ bignum_mux_unchecked_spec_generated,
+ bignum_neg_p384_spec_generated,
+ bignum_tomont_p384_spec_generated,
+ p384_montjdouble_spec_generated,
+ p384_montjmixadd_same_x_spec_generated,
+ p384_montjmixadd_unequal_spec_generated,
  vg_p384_public_key_spec] -/
 #guard_msgs in
 #print axioms p384_ecdsa_from_scalar_and_public_key
@@ -2796,18 +2890,19 @@ A change here is a change to the trust base.
 /-- info: 'rind.aarch64.p384_ecdsa_from_pkcs8' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- bignum_add_p384_spec,
- bignum_demont_p384_spec,
- bignum_eq_spec,
- bignum_inv_p384_spec,
- bignum_mod_n384_spec,
- bignum_montmul_p384_spec,
- bignum_montsqr_p384_spec,
- bignum_mux_spec,
- bignum_neg_p384_spec,
- bignum_tomont_p384_spec,
- p384_montjdouble_spec,
- p384_montjmixadd_spec,
+ bignum_add_p384_spec_generated,
+ bignum_demont_p384_spec_generated,
+ bignum_eq_spec_generated,
+ bignum_inv_p384_spec_generated,
+ bignum_mod_n384_spec_generated,
+ bignum_montmul_p384_spec_generated,
+ bignum_montsqr_p384_spec_generated,
+ bignum_mux_unchecked_spec_generated,
+ bignum_neg_p384_spec_generated,
+ bignum_tomont_p384_spec_generated,
+ p384_montjdouble_spec_generated,
+ p384_montjmixadd_same_x_spec_generated,
+ p384_montjmixadd_unequal_spec_generated,
  vg_p384_public_key_spec] -/
 #guard_msgs in
 #print axioms p384_ecdsa_from_pkcs8
@@ -2815,18 +2910,19 @@ A change here is a change to the trust base.
 /-- info: 'rind.aarch64.p384_ecdsa_from_sec1' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- bignum_add_p384_spec,
- bignum_demont_p384_spec,
- bignum_eq_spec,
- bignum_inv_p384_spec,
- bignum_mod_n384_spec,
- bignum_montmul_p384_spec,
- bignum_montsqr_p384_spec,
- bignum_mux_spec,
- bignum_neg_p384_spec,
- bignum_tomont_p384_spec,
- p384_montjdouble_spec,
- p384_montjmixadd_spec,
+ bignum_add_p384_spec_generated,
+ bignum_demont_p384_spec_generated,
+ bignum_eq_spec_generated,
+ bignum_inv_p384_spec_generated,
+ bignum_mod_n384_spec_generated,
+ bignum_montmul_p384_spec_generated,
+ bignum_montsqr_p384_spec_generated,
+ bignum_mux_unchecked_spec_generated,
+ bignum_neg_p384_spec_generated,
+ bignum_tomont_p384_spec_generated,
+ p384_montjdouble_spec_generated,
+ p384_montjmixadd_same_x_spec_generated,
+ p384_montjmixadd_unequal_spec_generated,
  vg_p384_public_key_spec] -/
 #guard_msgs in
 #print axioms p384_ecdsa_from_sec1
@@ -2834,23 +2930,24 @@ A change here is a change to the trust base.
 /-- info: 'rind.aarch64.p384_ecdsa_sign' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- bignum_add_p384_spec,
- bignum_demont_p384_spec,
- bignum_demont_spec,
- bignum_eq_spec,
- bignum_inv_p384_spec,
- bignum_mod_n384_spec,
- bignum_modadd_spec,
- bignum_modinv_spec,
- bignum_montmul_p384_spec,
- bignum_montmul_spec,
- bignum_montsqr_p384_spec,
- bignum_mux_spec,
- bignum_neg_p384_spec,
- bignum_tomont_p384_spec,
- compress_nohw_spec,
- p384_montjdouble_spec,
- p384_montjmixadd_spec,
+ bignum_add_p384_spec_generated,
+ bignum_demont_p384_spec_generated,
+ bignum_demont_unchecked_spec_generated,
+ bignum_eq_spec_generated,
+ bignum_inv_p384_spec_generated,
+ bignum_mod_n384_spec_generated,
+ bignum_modadd_unchecked_spec_generated,
+ bignum_modinv_unchecked_spec_generated,
+ bignum_montmul_p384_spec_generated,
+ bignum_montmul_unchecked_spec_generated,
+ bignum_montsqr_p384_spec_generated,
+ bignum_mux_unchecked_spec_generated,
+ bignum_neg_p384_spec_generated,
+ bignum_tomont_p384_spec_generated,
+ compress_aligned_spec,
+ p384_montjdouble_spec_generated,
+ p384_montjmixadd_same_x_spec_generated,
+ p384_montjmixadd_unequal_spec_generated,
  vg_p384_public_key_spec,
  vg_sha512_compress_sha512_spec] -/
 #guard_msgs in
@@ -2863,21 +2960,22 @@ A change here is a change to the trust base.
 /-- info: 'rind.aarch64.p384_ecdsa_key_pair_verify' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- bignum_demont_p384_spec,
- bignum_demont_spec,
- bignum_eq_spec,
- bignum_inv_p384_spec,
- bignum_mod_n384_spec,
- bignum_modinv_spec,
- bignum_montmul_p384_spec,
- bignum_montmul_spec,
- bignum_montsqr_p384_spec,
- bignum_neg_p384_spec,
- bignum_tomont_p384_spec,
- compress_nohw_spec,
- p384_montjadd_spec,
- p384_montjdouble_spec,
- p384_montjmixadd_spec,
+ bignum_demont_p384_spec_generated,
+ bignum_demont_unchecked_spec_generated,
+ bignum_eq_spec_generated,
+ bignum_inv_p384_spec_generated,
+ bignum_mod_n384_spec_generated,
+ bignum_modinv_unchecked_spec_generated,
+ bignum_montmul_p384_spec_generated,
+ bignum_montmul_unchecked_spec_generated,
+ bignum_montsqr_p384_spec_generated,
+ bignum_neg_p384_spec_generated,
+ bignum_tomont_p384_spec_generated,
+ compress_aligned_spec,
+ p384_montjadd_spec_generated,
+ p384_montjdouble_spec_generated,
+ p384_montjmixadd_same_x_spec_generated,
+ p384_montjmixadd_unequal_spec_generated,
  vg_p384_verify_spec,
  vg_sha512_compress_sha512_spec] -/
 #guard_msgs in
@@ -2886,22 +2984,24 @@ A change here is a change to the trust base.
 /-- info: 'rind.aarch64.p384_ecdsa_public_key_new' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- bignum_add_p384_spec,
- bignum_demont_p384_spec,
- bignum_demont_spec,
- bignum_eq_spec,
- bignum_inv_p384_spec,
- bignum_mod_n384_spec,
- bignum_modinv_spec,
- bignum_montmul_p384_spec,
- bignum_montmul_spec,
- bignum_montsqr_p384_spec,
- bignum_neg_p384_spec,
- bignum_tomont_p384_spec,
- compress_nohw_spec,
- p384_montjadd_spec,
- p384_montjdouble_spec,
- p384_montjmixadd_spec,
+ bignum_add_p384_spec_generated,
+ bignum_demont_p384_spec_generated,
+ bignum_demont_unchecked_spec_generated,
+ bignum_eq_spec_generated,
+ bignum_inv_p384_spec_generated,
+ bignum_mod_n384_spec_generated,
+ bignum_modinv_unchecked_spec_generated,
+ bignum_montmul_p384_spec_generated,
+ bignum_montmul_unchecked_spec_generated,
+ bignum_montsqr_p384_spec_generated,
+ bignum_mux_unchecked_spec_generated,
+ bignum_neg_p384_spec_generated,
+ bignum_tomont_p384_spec_generated,
+ compress_aligned_spec,
+ p384_montjadd_spec_generated,
+ p384_montjdouble_spec_generated,
+ p384_montjmixadd_same_x_spec_generated,
+ p384_montjmixadd_unequal_spec_generated,
  vg_p384_verify_spec,
  vg_sha512_compress_sha512_spec] -/
 #guard_msgs in
@@ -2910,26 +3010,182 @@ A change here is a change to the trust base.
 /-- info: 'rind.aarch64.p384_ecdsa_public_key_new_asn1' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- bignum_add_p384_spec,
- bignum_demont_p384_spec,
- bignum_demont_spec,
- bignum_eq_spec,
- bignum_inv_p384_spec,
- bignum_mod_n384_spec,
- bignum_modinv_spec,
- bignum_montmul_p384_spec,
- bignum_montmul_spec,
- bignum_montsqr_p384_spec,
- bignum_neg_p384_spec,
- bignum_tomont_p384_spec,
- compress_nohw_spec,
- p384_montjadd_spec,
- p384_montjdouble_spec,
- p384_montjmixadd_spec,
+ bignum_add_p384_spec_generated,
+ bignum_demont_p384_spec_generated,
+ bignum_demont_unchecked_spec_generated,
+ bignum_eq_spec_generated,
+ bignum_inv_p384_spec_generated,
+ bignum_mod_n384_spec_generated,
+ bignum_modinv_unchecked_spec_generated,
+ bignum_montmul_p384_spec_generated,
+ bignum_montmul_unchecked_spec_generated,
+ bignum_montsqr_p384_spec_generated,
+ bignum_mux_unchecked_spec_generated,
+ bignum_neg_p384_spec_generated,
+ bignum_tomont_p384_spec_generated,
+ compress_aligned_spec,
+ p384_montjadd_spec_generated,
+ p384_montjdouble_spec_generated,
+ p384_montjmixadd_same_x_spec_generated,
+ p384_montjmixadd_unequal_spec_generated,
  vg_p384_verify_spec,
  vg_sha512_compress_sha512_spec] -/
 #guard_msgs in
 #print axioms p384_ecdsa_public_key_new_asn1
+
+/-- info: 'rind.aarch64.p521_ecdsa_generate' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound,
+ bignum_add_p521_spec_generated,
+ bignum_eq_spec_generated,
+ bignum_inv_p521_spec_generated,
+ bignum_mod_n521_spec_generated,
+ bignum_mul_p521_spec_generated,
+ bignum_mux_unchecked_spec_generated,
+ bignum_neg_p521_spec_generated,
+ bignum_sqr_p521_spec_generated,
+ p521_jdouble_spec_generated,
+ p521_jmixadd_spec_generated] -/
+#guard_msgs in
+#print axioms p521_ecdsa_generate
+
+/-- info: 'rind.aarch64.p521_ecdsa_from_scalar_and_public_key' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound,
+ bignum_add_p521_spec_generated,
+ bignum_eq_spec_generated,
+ bignum_inv_p521_spec_generated,
+ bignum_mod_n521_spec_generated,
+ bignum_mul_p521_spec_generated,
+ bignum_mux_unchecked_spec_generated,
+ bignum_neg_p521_spec_generated,
+ bignum_sqr_p521_spec_generated,
+ p521_jdouble_spec_generated,
+ p521_jmixadd_spec_generated] -/
+#guard_msgs in
+#print axioms p521_ecdsa_from_scalar_and_public_key
+
+/-- info: 'rind.aarch64.p521_ecdsa_from_pkcs8' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound,
+ bignum_add_p521_spec_generated,
+ bignum_eq_spec_generated,
+ bignum_inv_p521_spec_generated,
+ bignum_mod_n521_spec_generated,
+ bignum_mul_p521_spec_generated,
+ bignum_mux_unchecked_spec_generated,
+ bignum_neg_p521_spec_generated,
+ bignum_sqr_p521_spec_generated,
+ p521_jdouble_spec_generated,
+ p521_jmixadd_spec_generated] -/
+#guard_msgs in
+#print axioms p521_ecdsa_from_pkcs8
+
+/-- info: 'rind.aarch64.p521_ecdsa_from_sec1' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound,
+ bignum_add_p521_spec_generated,
+ bignum_eq_spec_generated,
+ bignum_inv_p521_spec_generated,
+ bignum_mod_n521_spec_generated,
+ bignum_mul_p521_spec_generated,
+ bignum_mux_unchecked_spec_generated,
+ bignum_neg_p521_spec_generated,
+ bignum_sqr_p521_spec_generated,
+ p521_jdouble_spec_generated,
+ p521_jmixadd_spec_generated] -/
+#guard_msgs in
+#print axioms p521_ecdsa_from_sec1
+
+/-- info: 'rind.aarch64.p521_ecdsa_sign' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound,
+ bignum_add_p521_spec_generated,
+ bignum_demont_unchecked_spec_generated,
+ bignum_eq_spec_generated,
+ bignum_inv_p521_spec_generated,
+ bignum_mod_n521_spec_generated,
+ bignum_modadd_unchecked_spec_generated,
+ bignum_modinv_unchecked_spec_generated,
+ bignum_montmul_unchecked_spec_generated,
+ bignum_mul_p521_spec_generated,
+ bignum_mux_unchecked_spec_generated,
+ bignum_neg_p521_spec_generated,
+ bignum_sqr_p521_spec_generated,
+ compress_aligned_spec,
+ p521_jdouble_spec_generated,
+ p521_jmixadd_spec_generated,
+ vg_sha512_compress_sha512_spec] -/
+#guard_msgs in
+#print axioms p521_ecdsa_sign
+
+/-- info: 'rind.aarch64.p521_ecdsa_key_pair_public_key' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms p521_ecdsa_key_pair_public_key
+
+/-- info: 'rind.aarch64.p521_ecdsa_key_pair_verify' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound,
+ bignum_demont_unchecked_spec_generated,
+ bignum_eq_spec_generated,
+ bignum_inv_p521_spec_generated,
+ bignum_mod_n521_spec_generated,
+ bignum_modinv_unchecked_spec_generated,
+ bignum_montmul_unchecked_spec_generated,
+ bignum_mul_p521_spec_generated,
+ bignum_neg_p521_spec_generated,
+ bignum_sqr_p521_spec_generated,
+ compress_aligned_spec,
+ p521_jadd_spec_generated,
+ p521_jdouble_spec_generated,
+ p521_jmixadd_spec_generated,
+ vg_sha512_compress_sha512_spec] -/
+#guard_msgs in
+#print axioms p521_ecdsa_key_pair_verify
+
+/-- info: 'rind.aarch64.p521_ecdsa_public_key_new' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound,
+ bignum_add_p521_spec_generated,
+ bignum_demont_unchecked_spec_generated,
+ bignum_eq_spec_generated,
+ bignum_inv_p521_spec_generated,
+ bignum_mod_n521_spec_generated,
+ bignum_modinv_unchecked_spec_generated,
+ bignum_montmul_unchecked_spec_generated,
+ bignum_mul_p521_spec_generated,
+ bignum_mux_unchecked_spec_generated,
+ bignum_neg_p521_spec_generated,
+ bignum_sqr_p521_spec_generated,
+ compress_aligned_spec,
+ p521_jadd_spec_generated,
+ p521_jdouble_spec_generated,
+ p521_jmixadd_spec_generated,
+ vg_sha512_compress_sha512_spec] -/
+#guard_msgs in
+#print axioms p521_ecdsa_public_key_new
+
+/-- info: 'rind.aarch64.p521_ecdsa_public_key_new_asn1' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound,
+ bignum_add_p521_spec_generated,
+ bignum_demont_unchecked_spec_generated,
+ bignum_eq_spec_generated,
+ bignum_inv_p521_spec_generated,
+ bignum_mod_n521_spec_generated,
+ bignum_modinv_unchecked_spec_generated,
+ bignum_montmul_unchecked_spec_generated,
+ bignum_mul_p521_spec_generated,
+ bignum_mux_unchecked_spec_generated,
+ bignum_neg_p521_spec_generated,
+ bignum_sqr_p521_spec_generated,
+ compress_aligned_spec,
+ p521_jadd_spec_generated,
+ p521_jdouble_spec_generated,
+ p521_jmixadd_spec_generated,
+ vg_sha512_compress_sha512_spec] -/
+#guard_msgs in
+#print axioms p521_ecdsa_public_key_new_asn1
 
 /-- info: 'rind.aarch64.sha3_family_digest' depends on axioms: [propext,
  Classical.choice,
@@ -3046,8 +3302,8 @@ A change here is a change to the trust base.
 /-- info: 'rind.aarch64.kek_unwrap_spec' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- ct_compare_16_spec,
- ct_compare_bytes_spec] -/
+ ct_compare_16_spec_generated,
+ ct_compare_bytes_spec_generated] -/
 #guard_msgs in
 #print axioms kek_unwrap_spec
 
@@ -3058,8 +3314,8 @@ A change here is a change to the trust base.
 /-- info: 'rind.aarch64.kek_unwrap_padded_spec' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- ct_compare_16_spec,
- ct_compare_bytes_spec] -/
+ ct_compare_16_spec_generated,
+ ct_compare_bytes_spec_generated] -/
 #guard_msgs in
 #print axioms kek_unwrap_padded_spec
 
@@ -3070,8 +3326,8 @@ A change here is a change to the trust base.
 /-- info: 'rind.aarch64.kek_unwrap_key_spec' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- ct_compare_16_spec,
- ct_compare_bytes_spec] -/
+ ct_compare_16_spec_generated,
+ ct_compare_bytes_spec_generated] -/
 #guard_msgs in
 #print axioms kek_unwrap_key_spec
 
@@ -3106,6 +3362,22 @@ A change here is a change to the trust base.
 /-- info: 'rind.aarch64.aes_cbc_decrypting_key_decrypt_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in
 #print axioms aes_cbc_decrypting_key_decrypt_spec
+
+/-- info: 'rind.aarch64.MlKemCompress.d4_constant_time' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms MlKemCompress.d4_constant_time
+
+/-- info: 'rind.aarch64.MlKemCompress.d5_constant_time' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms MlKemCompress.d5_constant_time
+
+/-- info: 'rind.aarch64.MlKemCompress.d10_constant_time' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms MlKemCompress.d10_constant_time
+
+/-- info: 'rind.aarch64.MlKemCompress.d11_constant_time' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms MlKemCompress.d11_constant_time
 
 /-- info: 'rind.aarch64.MlKemCoding.decompress_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in
@@ -3240,8 +3512,8 @@ A change here is a change to the trust base.
 /-- info: 'rind.aarch64.MlKemKem.decaps_rind_fips' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- ct_compare_16_spec,
- ct_compare_bytes_spec,
+ ct_compare_16_spec_generated,
+ ct_compare_bytes_spec_generated,
  sha3_keccak2_f1600_spec,
  sha3_keccak4_f1600_alt_spec,
  sha3_keccak4_f1600_spec,
@@ -3262,32 +3534,11 @@ A change here is a change to the trust base.
 #guard_msgs in
 #print axioms MlKemKem.decaps_rind_fips
 
-/-- info: 'rind.aarch64.MlKemKem.keygen_mitigated_fips' depends on axioms: [propext,
- Classical.choice,
- Quot.sound,
- sha3_keccak2_f1600_spec,
- sha3_keccak4_f1600_alt_spec,
- sha3_keccak4_f1600_spec,
- sha3_keccak_f1600_alt2_spec,
- sha3_keccak_f1600_alt_spec,
- sha3_keccak_f1600_spec,
- MlKemRoutines.mlkem_basemul_k2_axiom,
- MlKemRoutines.mlkem_basemul_k3_axiom,
- MlKemRoutines.mlkem_basemul_k4_axiom,
- MlKemRoutines.mlkem_mulcache_compute_axiom,
- MlKemRoutines.mlkem_ntt_axiom,
- MlKemRoutines.mlkem_reduce_axiom,
- MlKemRoutines.mlkem_rej_uniform_vartime_axiom,
- MlKemRoutines.mlkem_tobytes_axiom,
- MlKemRoutines.mlkem_tomont_axiom] -/
-#guard_msgs in
-#print axioms MlKemKem.keygen_mitigated_fips
-
 /-- info: 'rind.aarch64.MlKemKem.decaps_mitigated_fips' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- ct_compare_16_spec,
- ct_compare_bytes_spec,
+ ct_compare_16_spec_generated,
+ ct_compare_bytes_spec_generated,
  sha3_keccak2_f1600_spec,
  sha3_keccak4_f1600_alt_spec,
  sha3_keccak4_f1600_spec,
@@ -3317,6 +3568,7 @@ A change here is a change to the trust base.
  sha3_keccak_f1600_alt2_spec,
  sha3_keccak_f1600_alt_spec,
  sha3_keccak_f1600_spec,
+ vg_mlkem768_encaps_spec,
  MlKemRoutines.mlkem_basemul_k2_axiom,
  MlKemRoutines.mlkem_basemul_k3_axiom,
  MlKemRoutines.mlkem_basemul_k4_axiom,
@@ -3341,6 +3593,7 @@ A change here is a change to the trust base.
  sha3_keccak_f1600_alt2_spec,
  sha3_keccak_f1600_alt_spec,
  sha3_keccak_f1600_spec,
+ vg_mlkem768_check_ek_spec,
  MlKemRoutines.mlkem_reduce_axiom,
  MlKemRoutines.mlkem_rej_uniform_vartime_axiom,
  MlKemRoutines.mlkem_tobytes_axiom] -/
@@ -3364,8 +3617,8 @@ A change here is a change to the trust base.
 /-- info: 'rind.aarch64.MlKemDecapKey.parse_mitigated_fips' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- ct_compare_16_spec,
- ct_compare_bytes_spec,
+ ct_compare_16_spec_generated,
+ ct_compare_bytes_spec_generated,
  sha3_keccak2_f1600_spec,
  sha3_keccak4_f1600_alt_spec,
  sha3_keccak4_f1600_spec,
@@ -3378,11 +3631,32 @@ A change here is a change to the trust base.
 #guard_msgs in
 #print axioms MlKemDecapKey.parse_mitigated_fips
 
-/-- info: 'rind.aarch64.MlKemDecapKey.decaps_parsed_fips' depends on axioms: [propext,
+/-- info: 'rind.aarch64.MlKemDecapKey.keygen_mitigated_fips' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- ct_compare_16_spec,
- ct_compare_bytes_spec,
+ sha3_keccak2_f1600_spec,
+ sha3_keccak4_f1600_alt_spec,
+ sha3_keccak4_f1600_spec,
+ sha3_keccak_f1600_alt2_spec,
+ sha3_keccak_f1600_alt_spec,
+ sha3_keccak_f1600_spec,
+ MlKemRoutines.mlkem_basemul_k2_axiom,
+ MlKemRoutines.mlkem_basemul_k3_axiom,
+ MlKemRoutines.mlkem_basemul_k4_axiom,
+ MlKemRoutines.mlkem_mulcache_compute_axiom,
+ MlKemRoutines.mlkem_ntt_axiom,
+ MlKemRoutines.mlkem_reduce_axiom,
+ MlKemRoutines.mlkem_rej_uniform_vartime_axiom,
+ MlKemRoutines.mlkem_tobytes_axiom,
+ MlKemRoutines.mlkem_tomont_axiom] -/
+#guard_msgs in
+#print axioms MlKemDecapKey.keygen_mitigated_fips
+
+/-- info: 'rind.aarch64.MlKemDecapKey.decaps_undecoded_fips' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound,
+ ct_compare_16_spec_generated,
+ ct_compare_bytes_spec_generated,
  sha3_keccak2_f1600_spec,
  sha3_keccak4_f1600_alt_spec,
  sha3_keccak4_f1600_spec,
@@ -3399,7 +3673,34 @@ A change here is a change to the trust base.
  MlKemRoutines.mlkem_intt_axiom,
  MlKemRoutines.mlkem_mulcache_compute_axiom,
  MlKemRoutines.mlkem_ntt_axiom,
- MlKemRoutines.mlkem_reduce_axiom] -/
+ MlKemRoutines.mlkem_reduce_axiom,
+ MlKemRoutines.mlkem_rej_uniform_vartime_axiom] -/
+#guard_msgs in
+#print axioms MlKemDecapKey.decaps_undecoded_fips
+
+/-- info: 'rind.aarch64.MlKemDecapKey.decaps_parsed_fips' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound,
+ ct_compare_16_spec_generated,
+ ct_compare_bytes_spec_generated,
+ sha3_keccak2_f1600_spec,
+ sha3_keccak4_f1600_alt_spec,
+ sha3_keccak4_f1600_spec,
+ sha3_keccak_f1600_alt2_spec,
+ sha3_keccak_f1600_alt_spec,
+ sha3_keccak_f1600_spec,
+ MlKemRoutines.mlkem_basemul_k2_axiom,
+ MlKemRoutines.mlkem_basemul_k3_axiom,
+ MlKemRoutines.mlkem_basemul_k4_axiom,
+ MlKemRoutines.mlkem_compress_d10_axiom,
+ MlKemRoutines.mlkem_compress_d11_axiom,
+ MlKemRoutines.mlkem_compress_d4_axiom,
+ MlKemRoutines.mlkem_compress_d5_axiom,
+ MlKemRoutines.mlkem_intt_axiom,
+ MlKemRoutines.mlkem_mulcache_compute_axiom,
+ MlKemRoutines.mlkem_ntt_axiom,
+ MlKemRoutines.mlkem_reduce_axiom,
+ MlKemRoutines.mlkem_rej_uniform_vartime_axiom] -/
 #guard_msgs in
 #print axioms MlKemDecapKey.decaps_parsed_fips
 
@@ -3452,8 +3753,8 @@ A change here is a change to the trust base.
 /-- info: 'rind.aarch64.MlKemApi.decapsulate_fips' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- ct_compare_16_spec,
- ct_compare_bytes_spec,
+ ct_compare_16_spec_generated,
+ ct_compare_bytes_spec_generated,
  sha3_keccak2_f1600_spec,
  sha3_keccak4_f1600_alt_spec,
  sha3_keccak4_f1600_spec,
@@ -3470,15 +3771,16 @@ A change here is a change to the trust base.
  MlKemRoutines.mlkem_intt_axiom,
  MlKemRoutines.mlkem_mulcache_compute_axiom,
  MlKemRoutines.mlkem_ntt_axiom,
- MlKemRoutines.mlkem_reduce_axiom] -/
+ MlKemRoutines.mlkem_reduce_axiom,
+ MlKemRoutines.mlkem_rej_uniform_vartime_axiom] -/
 #guard_msgs in
 #print axioms MlKemApi.decapsulate_fips
 
 /-- info: 'rind.aarch64.MlKemApi.new_fips' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- ct_compare_16_spec,
- ct_compare_bytes_spec,
+ ct_compare_16_spec_generated,
+ ct_compare_bytes_spec_generated,
  sha3_keccak2_f1600_spec,
  sha3_keccak4_f1600_alt_spec,
  sha3_keccak4_f1600_spec,
@@ -3500,6 +3802,7 @@ A change here is a change to the trust base.
  sha3_keccak_f1600_alt2_spec,
  sha3_keccak_f1600_alt_spec,
  sha3_keccak_f1600_spec,
+ vg_mlkem768_check_ek_spec,
  MlKemRoutines.mlkem_reduce_axiom,
  MlKemRoutines.mlkem_rej_uniform_vartime_axiom,
  MlKemRoutines.mlkem_tobytes_axiom] -/
@@ -3515,6 +3818,7 @@ A change here is a change to the trust base.
  sha3_keccak_f1600_alt2_spec,
  sha3_keccak_f1600_alt_spec,
  sha3_keccak_f1600_spec,
+ vg_mlkem768_encaps_spec,
  MlKemRoutines.mlkem_basemul_k2_axiom,
  MlKemRoutines.mlkem_basemul_k3_axiom,
  MlKemRoutines.mlkem_basemul_k4_axiom,
@@ -3539,6 +3843,7 @@ A change here is a change to the trust base.
  sha3_keccak_f1600_alt2_spec,
  sha3_keccak_f1600_alt_spec,
  sha3_keccak_f1600_spec,
+ vg_mlkem768_encaps_spec,
  MlKemRoutines.mlkem_basemul_k2_axiom,
  MlKemRoutines.mlkem_basemul_k3_axiom,
  MlKemRoutines.mlkem_basemul_k4_axiom,
@@ -3737,8 +4042,8 @@ A change here is a change to the trust base.
  aes256_gcm_dec_spec,
  aes256_gcm_enc_alt_spec,
  aes256_gcm_enc_spec,
- ct_compare_16_spec,
- ct_compare_bytes_spec,
+ ct_compare_16_spec_generated,
+ ct_compare_bytes_spec_generated,
  vg_aes_gcm_open_with_powers_aes_spec,
  vg_aes_gcm_store_powers_aes_spec] -/
 #guard_msgs in
@@ -3755,8 +4060,8 @@ A change here is a change to the trust base.
  aes256_gcm_dec_spec,
  aes256_gcm_enc_alt_spec,
  aes256_gcm_enc_spec,
- ct_compare_16_spec,
- ct_compare_bytes_spec,
+ ct_compare_16_spec_generated,
+ ct_compare_bytes_spec_generated,
  vg_aes_gcm_open_with_powers_aes_spec,
  vg_aes_gcm_store_powers_aes_spec] -/
 #guard_msgs in
@@ -3809,8 +4114,8 @@ A change here is a change to the trust base.
  aes256_gcm_dec_spec,
  aes256_gcm_enc_alt_spec,
  aes256_gcm_enc_spec,
- ct_compare_16_spec,
- ct_compare_bytes_spec,
+ ct_compare_16_spec_generated,
+ ct_compare_bytes_spec_generated,
  vg_aes_gcm_open_with_powers_aes_spec,
  vg_aes_gcm_store_powers_aes_spec] -/
 #guard_msgs in
@@ -3827,8 +4132,8 @@ A change here is a change to the trust base.
  aes256_gcm_dec_spec,
  aes256_gcm_enc_alt_spec,
  aes256_gcm_enc_spec,
- ct_compare_16_spec,
- ct_compare_bytes_spec,
+ ct_compare_16_spec_generated,
+ ct_compare_bytes_spec_generated,
  vg_aes_gcm_open_with_powers_aes_spec,
  vg_aes_gcm_store_powers_aes_spec] -/
 #guard_msgs in
@@ -3872,8 +4177,8 @@ A change here is a change to the trust base.
 /-- info: 'rind.aarch64.chacha20_poly1305_open_aws_lc_spec' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- ct_compare_16_spec,
- ct_compare_bytes_spec,
+ ct_compare_16_spec_generated,
+ ct_compare_bytes_spec_generated,
  open_aws_lc_spec] -/
 #guard_msgs in
 #print axioms chacha20_poly1305_open_aws_lc_spec
@@ -3890,41 +4195,13 @@ A change here is a change to the trust base.
 /-- info: 'rind.aarch64.opens' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- ct_compare_16_spec,
- ct_compare_bytes_spec,
+ ct_compare_16_spec_generated,
+ ct_compare_bytes_spec_generated,
  open_aws_lc_spec,
  vg_chacha20_poly1305_open_neon_spec,
  vg_chacha20_poly1305_open_sve2_spec] -/
 #guard_msgs in
 #print axioms opens
-
-/-- info: 'rind.aarch64.seals_sve2' depends on axioms: [propext,
- Classical.choice,
- Quot.sound,
- vg_chacha20_poly1305_seal_sve2_spec] -/
-#guard_msgs in
-#print axioms seals_sve2
-
-/-- info: 'rind.aarch64.opens_sve2' depends on axioms: [propext,
- Classical.choice,
- Quot.sound,
- vg_chacha20_poly1305_open_sve2_spec] -/
-#guard_msgs in
-#print axioms opens_sve2
-
-/-- info: 'rind.aarch64.seals_neon' depends on axioms: [propext,
- Classical.choice,
- Quot.sound,
- vg_chacha20_poly1305_seal_neon_spec] -/
-#guard_msgs in
-#print axioms seals_neon
-
-/-- info: 'rind.aarch64.opens_neon' depends on axioms: [propext,
- Classical.choice,
- Quot.sound,
- vg_chacha20_poly1305_open_neon_spec] -/
-#guard_msgs in
-#print axioms opens_neon
 
 /-- info: 'rind.aarch64.chacha20_poly1305_new' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in
@@ -3987,6 +4264,27 @@ A change here is a change to the trust base.
 #guard_msgs in
 #print axioms vg_chacha20_poly1305_open_sve2_ct
 
+/-- info: 'rind.aarch64.vg_aes_gcm_seal_with_powers_aes_ct' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound,
+ vg_aes_gcm_seal_with_powers_aes_ct] -/
+#guard_msgs in
+#print axioms vg_aes_gcm_seal_with_powers_aes_ct
+
+/-- info: 'rind.aarch64.vg_aes_gcm_open_with_powers_aes_ct' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound,
+ vg_aes_gcm_open_with_powers_aes_ct] -/
+#guard_msgs in
+#print axioms vg_aes_gcm_open_with_powers_aes_ct
+
+/-- info: 'rind.aarch64.vg_aes_gcm_store_powers_aes_ct' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound,
+ vg_aes_gcm_store_powers_aes_ct] -/
+#guard_msgs in
+#print axioms vg_aes_gcm_store_powers_aes_ct
+
 /-- info: 'rind.spec.ristretto255.decode_with_invsqrt' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in
 #print axioms rind.spec.ristretto255.decode_with_invsqrt
@@ -4014,58 +4312,58 @@ A change here is a change to the trust base.
 /-- info: 'rind.aarch64.RistrettoMul.mul_s2n' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- bignum_mux_spec,
- bignum_neg_p25519_spec,
- edwards25519_epadd_spec,
- edwards25519_epdouble_spec,
- edwards25519_pdouble_spec] -/
+ bignum_mux_unchecked_spec_generated,
+ bignum_neg_p25519_spec_generated,
+ edwards25519_epadd_spec_generated,
+ edwards25519_epdouble_spec_generated,
+ edwards25519_pdouble_spec_generated] -/
 #guard_msgs in
 #print axioms RistrettoMul.mul_s2n
 
 /-- info: 'rind.aarch64.RistrettoMul.mul' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- bignum_mux_spec,
- bignum_neg_p25519_spec,
- edwards25519_epadd_spec,
- edwards25519_epdouble_spec,
- edwards25519_pdouble_spec] -/
+ bignum_mux_unchecked_spec_generated,
+ bignum_neg_p25519_spec_generated,
+ edwards25519_epadd_spec_generated,
+ edwards25519_epdouble_spec_generated,
+ edwards25519_pdouble_spec_generated] -/
 #guard_msgs in
 #print axioms RistrettoMul.mul
 
 /-- info: 'rind.aarch64.P256.Swu.hash_to_key' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- bignum_add_p256_spec,
- bignum_demont_p256_spec,
- bignum_eq_spec,
- bignum_inv_p256_spec,
- bignum_montmul_p256_spec,
- bignum_montsqr_p256_spec,
- bignum_mux_spec,
- bignum_neg_p256_spec,
- bignum_tomont_p256_spec,
- p256_montjadd_spec,
- p256_montjdouble_spec,
- sha256_block_data_order_hw_spec] -/
+ bignum_add_p256_spec_generated,
+ bignum_demont_p256_spec_generated,
+ bignum_eq_spec_generated,
+ bignum_inv_p256_spec_generated,
+ bignum_montmul_p256_spec_generated,
+ bignum_montsqr_p256_spec_generated,
+ bignum_mux_unchecked_spec_generated,
+ bignum_neg_p256_spec_generated,
+ bignum_tomont_p256_spec_generated,
+ p256_montjadd_spec_generated,
+ p256_montjdouble_spec_generated,
+ sha256_block_data_order_hw_spec_generated] -/
 #guard_msgs in
 #print axioms P256.Swu.hash_to_key
 
 /-- info: 'rind.aarch64.P384.Swu.hash_to_key' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- bignum_add_p384_spec,
- bignum_demont_p384_spec,
- bignum_eq_spec,
- bignum_inv_p384_spec,
- bignum_montmul_p384_spec,
- bignum_montsqr_p384_spec,
- bignum_mux_spec,
- bignum_neg_p384_spec,
- bignum_tomont_p384_spec,
- compress_nohw_spec,
- p384_montjadd_spec,
- p384_montjdouble_spec,
+ bignum_add_p384_spec_generated,
+ bignum_demont_p384_spec_generated,
+ bignum_eq_spec_generated,
+ bignum_inv_p384_spec_generated,
+ bignum_montmul_p384_spec_generated,
+ bignum_montsqr_p384_spec_generated,
+ bignum_mux_unchecked_spec_generated,
+ bignum_neg_p384_spec_generated,
+ bignum_tomont_p384_spec_generated,
+ compress_aligned_spec,
+ p384_montjadd_spec_generated,
+ p384_montjdouble_spec_generated,
  vg_sha512_compress_sha512_spec] -/
 #guard_msgs in
 #print axioms P384.Swu.hash_to_key
@@ -4073,76 +4371,169 @@ A change here is a change to the trust base.
 /-- info: 'rind.aarch64.P521.Swu.hash_to_key' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- bignum_add_p521_spec,
- bignum_eq_spec,
- bignum_inv_p521_spec,
- bignum_mul_p521_spec,
- bignum_mux_spec,
- bignum_neg_p521_spec,
- bignum_sqr_p521_spec,
- compress_nohw_spec,
- p521_jadd_spec,
- p521_jdouble_spec,
+ bignum_add_p521_spec_generated,
+ bignum_eq_spec_generated,
+ bignum_inv_p521_spec_generated,
+ bignum_mul_p521_spec_generated,
+ bignum_mux_unchecked_spec_generated,
+ bignum_neg_p521_spec_generated,
+ bignum_sqr_p521_spec_generated,
+ compress_aligned_spec,
+ p521_jadd_spec_generated,
+ p521_jdouble_spec_generated,
  vg_sha512_compress_sha512_spec] -/
 #guard_msgs in
 #print axioms P521.Swu.hash_to_key
 
+/-- info: 'rind.aarch64.P521.Swu.as_affine_spec' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound,
+ bignum_inv_p521_spec_generated,
+ bignum_mul_p521_spec_generated,
+ bignum_sqr_p521_spec_generated] -/
+#guard_msgs in
+#print axioms P521.Swu.as_affine_spec
+
+/-- info: 'rind.aarch64.p521_agree' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound,
+ bignum_add_p521_spec_generated,
+ bignum_eq_spec_generated,
+ bignum_inv_p521_spec_generated,
+ bignum_mul_p521_spec_generated,
+ bignum_sqr_p521_spec_generated,
+ p521_jscalarmul_spec] -/
+#guard_msgs in
+#print axioms p521_agree
+
+/-- info: 'rind.aarch64.p521_shared_secret' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms p521_shared_secret
+
+/-- info: 'rind.aarch64.p521_generate' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound,
+ bignum_add_p521_spec_generated,
+ bignum_eq_spec_generated,
+ bignum_inv_p521_spec_generated,
+ bignum_mod_n521_spec_generated,
+ bignum_mul_p521_spec_generated,
+ bignum_mux_unchecked_spec_generated,
+ bignum_neg_p521_spec_generated,
+ bignum_sqr_p521_spec_generated,
+ p521_jdouble_spec_generated,
+ p521_jmixadd_spec_generated] -/
+#guard_msgs in
+#print axioms p521_generate
+
+/-- info: 'rind.aarch64.p521_from_scalar' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound,
+ bignum_add_p521_spec_generated,
+ bignum_eq_spec_generated,
+ bignum_inv_p521_spec_generated,
+ bignum_mod_n521_spec_generated,
+ bignum_mul_p521_spec_generated,
+ bignum_mux_unchecked_spec_generated,
+ bignum_neg_p521_spec_generated,
+ bignum_sqr_p521_spec_generated,
+ p521_jdouble_spec_generated,
+ p521_jmixadd_spec_generated] -/
+#guard_msgs in
+#print axioms p521_from_scalar
+
+/-- info: 'rind.aarch64.p521_from_pkcs8' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound,
+ bignum_add_p521_spec_generated,
+ bignum_eq_spec_generated,
+ bignum_inv_p521_spec_generated,
+ bignum_mod_n521_spec_generated,
+ bignum_mul_p521_spec_generated,
+ bignum_mux_unchecked_spec_generated,
+ bignum_neg_p521_spec_generated,
+ bignum_sqr_p521_spec_generated,
+ p521_jdouble_spec_generated,
+ p521_jmixadd_spec_generated] -/
+#guard_msgs in
+#print axioms p521_from_pkcs8
+
+/-- info: 'rind.aarch64.p521_from_sec1' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound,
+ bignum_add_p521_spec_generated,
+ bignum_eq_spec_generated,
+ bignum_inv_p521_spec_generated,
+ bignum_mod_n521_spec_generated,
+ bignum_mul_p521_spec_generated,
+ bignum_mux_unchecked_spec_generated,
+ bignum_neg_p521_spec_generated,
+ bignum_sqr_p521_spec_generated,
+ p521_jdouble_spec_generated,
+ p521_jmixadd_spec_generated] -/
+#guard_msgs in
+#print axioms p521_from_sec1
+
+/-- info: 'rind.aarch64.p521_public_key' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms p521_public_key
+
 /-- info: 'rind.aarch64.ristretto255_from_bytes' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- bignum_add_p25519_spec,
- bignum_cmp_lt_spec,
- bignum_eq_spec,
- bignum_invsqrt_p25519_spec,
- bignum_mul_p25519_spec,
- bignum_mux_spec,
- bignum_neg_p25519_spec,
- bignum_sqr_p25519_spec,
- bignum_sub_p25519_spec] -/
+ bignum_add_p25519_spec_generated,
+ bignum_cmp_lt_spec_generated,
+ bignum_eq_spec_generated,
+ bignum_invsqrt_p25519_spec_generated,
+ bignum_mul_p25519_spec_generated,
+ bignum_mux_unchecked_spec_generated,
+ bignum_neg_p25519_spec_generated,
+ bignum_sqr_p25519_spec_generated,
+ bignum_sub_p25519_spec_generated] -/
 #guard_msgs in
 #print axioms ristretto255_from_bytes
 
 /-- info: 'rind.aarch64.ristretto255_to_bytes' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- bignum_add_p25519_spec,
- bignum_invsqrt_p25519_spec,
- bignum_mul_p25519_spec,
- bignum_mux_spec,
- bignum_neg_p25519_spec,
- bignum_sqr_p25519_spec,
- bignum_sub_p25519_spec] -/
+ bignum_add_p25519_spec_generated,
+ bignum_invsqrt_p25519_spec_generated,
+ bignum_mul_p25519_spec_generated,
+ bignum_mux_unchecked_spec_generated,
+ bignum_neg_p25519_spec_generated,
+ bignum_sqr_p25519_spec_generated,
+ bignum_sub_p25519_spec_generated] -/
 #guard_msgs in
 #print axioms ristretto255_to_bytes
 
 /-- info: 'rind.aarch64.ristretto255_mul_base' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- bignum_mul_p25519_spec,
- edwards25519_scalarmulbase_spec] -/
+ bignum_mul_p25519_spec_generated,
+ edwards25519_scalarmulbase_spec_generated] -/
 #guard_msgs in
 #print axioms ristretto255_mul_base
 
 /-- info: 'rind.aarch64.ristretto255_from_uniform_bytes' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- bignum_add_p25519_spec,
- bignum_cmp_lt_spec,
- bignum_eq_spec,
- bignum_mul_p25519_spec,
- bignum_mux_spec,
- bignum_neg_p25519_spec,
- bignum_sqr_p25519_spec,
- bignum_sub_p25519_spec,
- edwards25519_epadd_spec] -/
+ bignum_add_p25519_spec_generated,
+ bignum_cmp_lt_spec_generated,
+ bignum_eq_spec_generated,
+ bignum_mul_p25519_spec_generated,
+ bignum_mux_unchecked_spec_generated,
+ bignum_neg_p25519_spec_generated,
+ bignum_sqr_p25519_spec_generated,
+ bignum_sub_p25519_spec_generated,
+ edwards25519_epadd_spec_generated] -/
 #guard_msgs in
 #print axioms ristretto255_from_uniform_bytes
 
 /-- info: 'rind.aarch64.ristretto255_hash_to_scalar' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- bignum_mod_n25519_spec,
- compress_nohw_spec,
+ bignum_mod_n25519_spec_generated,
+ compress_aligned_spec,
  vg_sha512_compress_sha512_spec] -/
 #guard_msgs in
 #print axioms ristretto255_hash_to_scalar
@@ -4150,19 +4541,16 @@ A change here is a change to the trust base.
 /-- info: 'rind.aarch64.ristretto255_hash_to_group' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- bignum_add_p25519_spec,
- bignum_cmp_lt_spec,
- bignum_eq_spec,
- bignum_invsqrt_p25519_spec,
- bignum_mul_p25519_spec,
- bignum_mux_spec,
- bignum_neg_p25519_spec,
- bignum_sqr_p25519_spec,
- bignum_sub_p25519_spec,
- compress_nohw_spec,
- ct_compare_16_spec,
- ct_compare_bytes_spec,
- edwards25519_epadd_spec,
+ bignum_add_p25519_spec_generated,
+ bignum_cmp_lt_spec_generated,
+ bignum_eq_spec_generated,
+ bignum_mul_p25519_spec_generated,
+ bignum_mux_unchecked_spec_generated,
+ bignum_neg_p25519_spec_generated,
+ bignum_sqr_p25519_spec_generated,
+ bignum_sub_p25519_spec_generated,
+ compress_aligned_spec,
+ edwards25519_epadd_spec_generated,
  vg_sha512_compress_sha512_spec] -/
 #guard_msgs in
 #print axioms ristretto255_hash_to_group
@@ -4170,44 +4558,44 @@ A change here is a change to the trust base.
 /-- info: 'rind.aarch64.P256.Swu.hash_to_curve' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- bignum_add_p256_spec,
- bignum_demont_p256_spec,
- bignum_eq_spec,
- bignum_montmul_p256_spec,
- bignum_montsqr_p256_spec,
- bignum_mux_spec,
- bignum_neg_p256_spec,
- bignum_tomont_p256_spec,
- p256_montjadd_spec,
- p256_montjdouble_spec,
- sha256_block_data_order_hw_spec] -/
+ bignum_add_p256_spec_generated,
+ bignum_demont_p256_spec_generated,
+ bignum_eq_spec_generated,
+ bignum_montmul_p256_spec_generated,
+ bignum_montsqr_p256_spec_generated,
+ bignum_mux_unchecked_spec_generated,
+ bignum_neg_p256_spec_generated,
+ bignum_tomont_p256_spec_generated,
+ p256_montjadd_spec_generated,
+ p256_montjdouble_spec_generated,
+ sha256_block_data_order_hw_spec_generated] -/
 #guard_msgs in
 #print axioms P256.Swu.hash_to_curve
 
 /-- info: 'rind.aarch64.P256.hash_to_scalar' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- bignum_mod_n256_spec,
- bignum_modadd_spec,
- bignum_montmul_spec,
- sha256_block_data_order_hw_spec] -/
+ bignum_mod_n256_spec_generated,
+ bignum_modadd_unchecked_spec_generated,
+ bignum_montmul_unchecked_spec_generated,
+ sha256_block_data_order_hw_spec_generated] -/
 #guard_msgs in
 #print axioms P256.hash_to_scalar
 
 /-- info: 'rind.aarch64.P384.Swu.hash_to_curve' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- bignum_add_p384_spec,
- bignum_demont_p384_spec,
- bignum_eq_spec,
- bignum_montmul_p384_spec,
- bignum_montsqr_p384_spec,
- bignum_mux_spec,
- bignum_neg_p384_spec,
- bignum_tomont_p384_spec,
- compress_nohw_spec,
- p384_montjadd_spec,
- p384_montjdouble_spec,
+ bignum_add_p384_spec_generated,
+ bignum_demont_p384_spec_generated,
+ bignum_eq_spec_generated,
+ bignum_montmul_p384_spec_generated,
+ bignum_montsqr_p384_spec_generated,
+ bignum_mux_unchecked_spec_generated,
+ bignum_neg_p384_spec_generated,
+ bignum_tomont_p384_spec_generated,
+ compress_aligned_spec,
+ p384_montjadd_spec_generated,
+ p384_montjdouble_spec_generated,
  vg_sha512_compress_sha512_spec] -/
 #guard_msgs in
 #print axioms P384.Swu.hash_to_curve
@@ -4215,10 +4603,10 @@ A change here is a change to the trust base.
 /-- info: 'rind.aarch64.P384.hash_to_scalar' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- bignum_mod_n384_spec,
- bignum_modadd_spec,
- bignum_montmul_spec,
- compress_nohw_spec,
+ bignum_mod_n384_spec_generated,
+ bignum_modadd_unchecked_spec_generated,
+ bignum_montmul_unchecked_spec_generated,
+ compress_aligned_spec,
  vg_sha512_compress_sha512_spec] -/
 #guard_msgs in
 #print axioms P384.hash_to_scalar
@@ -4226,15 +4614,15 @@ A change here is a change to the trust base.
 /-- info: 'rind.aarch64.P521.Swu.hash_to_curve' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- bignum_add_p521_spec,
- bignum_eq_spec,
- bignum_mul_p521_spec,
- bignum_mux_spec,
- bignum_neg_p521_spec,
- bignum_sqr_p521_spec,
- compress_nohw_spec,
- p521_jadd_spec,
- p521_jdouble_spec,
+ bignum_add_p521_spec_generated,
+ bignum_eq_spec_generated,
+ bignum_mul_p521_spec_generated,
+ bignum_mux_unchecked_spec_generated,
+ bignum_neg_p521_spec_generated,
+ bignum_sqr_p521_spec_generated,
+ compress_aligned_spec,
+ p521_jadd_spec_generated,
+ p521_jdouble_spec_generated,
  vg_sha512_compress_sha512_spec] -/
 #guard_msgs in
 #print axioms P521.Swu.hash_to_curve
@@ -4242,10 +4630,10 @@ A change here is a change to the trust base.
 /-- info: 'rind.aarch64.P521.hash_to_scalar' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- bignum_mod_n521_spec,
- bignum_modadd_spec,
- bignum_montmul_spec,
- compress_nohw_spec,
+ bignum_mod_n521_spec_generated,
+ bignum_modadd_unchecked_spec_generated,
+ bignum_montmul_unchecked_spec_generated,
+ compress_aligned_spec,
  vg_sha512_compress_sha512_spec] -/
 #guard_msgs in
 #print axioms P521.hash_to_scalar
@@ -4269,6 +4657,18 @@ A change here is a change to the trust base.
 /-- info: 'rind.aarch64.affine_or_small_order_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in
 #print axioms affine_or_small_order_spec
+
+/-- info: 'rind.aarch64.MlDsaCt.pointwise_acc_l4_ct' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms MlDsaCt.pointwise_acc_l4_ct
+
+/-- info: 'rind.aarch64.MlDsaCt.pointwise_acc_l5_ct' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms MlDsaCt.pointwise_acc_l5_ct
+
+/-- info: 'rind.aarch64.MlDsaCt.pointwise_acc_l7_ct' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms MlDsaCt.pointwise_acc_l7_ct
 
 /-- info: 'rind.aarch64.MlDsaRoutines.decompose32_spec' depends on axioms: [propext,
  Classical.choice,
@@ -4324,7 +4724,7 @@ A change here is a change to the trust base.
  MlDsaRoutines.pointwiseAccL7_axiom,
  MlDsaRoutines.rejEta2_axiom,
  MlDsaRoutines.rejEta4_axiom,
- MlDsaRoutines.rejUniform_axiom] -/
+ MlDsaRoutines.rejUniform_unchecked_axiom] -/
 #guard_msgs in
 #print axioms MlDsaKeygen.keygen_44
 
@@ -4345,7 +4745,7 @@ A change here is a change to the trust base.
  MlDsaRoutines.pointwiseAccL7_axiom,
  MlDsaRoutines.rejEta2_axiom,
  MlDsaRoutines.rejEta4_axiom,
- MlDsaRoutines.rejUniform_axiom] -/
+ MlDsaRoutines.rejUniform_unchecked_axiom] -/
 #guard_msgs in
 #print axioms MlDsaKeygen.keygen_65
 
@@ -4366,7 +4766,7 @@ A change here is a change to the trust base.
  MlDsaRoutines.pointwiseAccL7_axiom,
  MlDsaRoutines.rejEta2_axiom,
  MlDsaRoutines.rejEta4_axiom,
- MlDsaRoutines.rejUniform_axiom] -/
+ MlDsaRoutines.rejUniform_unchecked_axiom] -/
 #guard_msgs in
 #print axioms MlDsaKeygen.keygen_87
 
@@ -4387,7 +4787,7 @@ A change here is a change to the trust base.
  MlDsaRoutines.pointwiseAccL7_axiom,
  MlDsaRoutines.rejEta2_axiom,
  MlDsaRoutines.rejEta4_axiom,
- MlDsaRoutines.rejUniform_axiom] -/
+ MlDsaRoutines.rejUniform_unchecked_axiom] -/
 #guard_msgs in
 #print axioms MlDsaKeyPair.from_seed_44
 
@@ -4408,7 +4808,7 @@ A change here is a change to the trust base.
  MlDsaRoutines.pointwiseAccL7_axiom,
  MlDsaRoutines.rejEta2_axiom,
  MlDsaRoutines.rejEta4_axiom,
- MlDsaRoutines.rejUniform_axiom] -/
+ MlDsaRoutines.rejUniform_unchecked_axiom] -/
 #guard_msgs in
 #print axioms MlDsaKeyPair.from_seed_65
 
@@ -4429,7 +4829,7 @@ A change here is a change to the trust base.
  MlDsaRoutines.pointwiseAccL7_axiom,
  MlDsaRoutines.rejEta2_axiom,
  MlDsaRoutines.rejEta4_axiom,
- MlDsaRoutines.rejUniform_axiom] -/
+ MlDsaRoutines.rejUniform_unchecked_axiom] -/
 #guard_msgs in
 #print axioms MlDsaKeyPair.from_seed_87
 
@@ -4450,7 +4850,7 @@ A change here is a change to the trust base.
  MlDsaRoutines.pointwiseAccL7_axiom,
  MlDsaRoutines.rejEta2_axiom,
  MlDsaRoutines.rejEta4_axiom,
- MlDsaRoutines.rejUniform_axiom] -/
+ MlDsaRoutines.rejUniform_unchecked_axiom] -/
 #guard_msgs in
 #print axioms MlDsaKeyPair.generate_44
 
@@ -4471,7 +4871,7 @@ A change here is a change to the trust base.
  MlDsaRoutines.pointwiseAccL7_axiom,
  MlDsaRoutines.rejEta2_axiom,
  MlDsaRoutines.rejEta4_axiom,
- MlDsaRoutines.rejUniform_axiom] -/
+ MlDsaRoutines.rejUniform_unchecked_axiom] -/
 #guard_msgs in
 #print axioms MlDsaKeyPair.generate_65
 
@@ -4492,7 +4892,7 @@ A change here is a change to the trust base.
  MlDsaRoutines.pointwiseAccL7_axiom,
  MlDsaRoutines.rejEta2_axiom,
  MlDsaRoutines.rejEta4_axiom,
- MlDsaRoutines.rejUniform_axiom] -/
+ MlDsaRoutines.rejUniform_unchecked_axiom] -/
 #guard_msgs in
 #print axioms MlDsaKeyPair.generate_87
 
@@ -4513,7 +4913,7 @@ A change here is a change to the trust base.
  MlDsaRoutines.pointwiseAccL7_axiom,
  MlDsaRoutines.rejEta2_axiom,
  MlDsaRoutines.rejEta4_axiom,
- MlDsaRoutines.rejUniform_axiom] -/
+ MlDsaRoutines.rejUniform_unchecked_axiom] -/
 #guard_msgs in
 #print axioms MlDsaKeyPair.from_seed_44_returns
 
@@ -4534,7 +4934,7 @@ A change here is a change to the trust base.
  MlDsaRoutines.pointwiseAccL7_axiom,
  MlDsaRoutines.rejEta2_axiom,
  MlDsaRoutines.rejEta4_axiom,
- MlDsaRoutines.rejUniform_axiom] -/
+ MlDsaRoutines.rejUniform_unchecked_axiom] -/
 #guard_msgs in
 #print axioms MlDsaKeyPair.from_seed_65_returns
 
@@ -4555,7 +4955,7 @@ A change here is a change to the trust base.
  MlDsaRoutines.pointwiseAccL7_axiom,
  MlDsaRoutines.rejEta2_axiom,
  MlDsaRoutines.rejEta4_axiom,
- MlDsaRoutines.rejUniform_axiom] -/
+ MlDsaRoutines.rejUniform_unchecked_axiom] -/
 #guard_msgs in
 #print axioms MlDsaKeyPair.from_seed_87_returns
 
@@ -4576,7 +4976,7 @@ A change here is a change to the trust base.
  MlDsaRoutines.pointwiseAccL7_axiom,
  MlDsaRoutines.rejEta2_axiom,
  MlDsaRoutines.rejEta4_axiom,
- MlDsaRoutines.rejUniform_axiom] -/
+ MlDsaRoutines.rejUniform_unchecked_axiom] -/
 #guard_msgs in
 #print axioms MlDsaKeyPair.generate_44_returns
 
@@ -4597,7 +4997,7 @@ A change here is a change to the trust base.
  MlDsaRoutines.pointwiseAccL7_axiom,
  MlDsaRoutines.rejEta2_axiom,
  MlDsaRoutines.rejEta4_axiom,
- MlDsaRoutines.rejUniform_axiom] -/
+ MlDsaRoutines.rejUniform_unchecked_axiom] -/
 #guard_msgs in
 #print axioms MlDsaKeyPair.generate_65_returns
 
@@ -4618,15 +5018,15 @@ A change here is a change to the trust base.
  MlDsaRoutines.pointwiseAccL7_axiom,
  MlDsaRoutines.rejEta2_axiom,
  MlDsaRoutines.rejEta4_axiom,
- MlDsaRoutines.rejUniform_axiom] -/
+ MlDsaRoutines.rejUniform_unchecked_axiom] -/
 #guard_msgs in
 #print axioms MlDsaKeyPair.generate_87_returns
 
 /-- info: 'rind.aarch64.MlDsaLoad.from_secret_key_44' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- ct_compare_16_spec,
- ct_compare_bytes_spec,
+ ct_compare_16_spec_generated,
+ ct_compare_bytes_spec_generated,
  sha3_keccak2_f1600_spec,
  sha3_keccak4_f1600_alt_spec,
  sha3_keccak4_f1600_spec,
@@ -4640,15 +5040,15 @@ A change here is a change to the trust base.
  MlDsaRoutines.pointwiseAccL4_axiom,
  MlDsaRoutines.pointwiseAccL5_axiom,
  MlDsaRoutines.pointwiseAccL7_axiom,
- MlDsaRoutines.rejUniform_axiom] -/
+ MlDsaRoutines.rejUniform_unchecked_axiom] -/
 #guard_msgs in
 #print axioms MlDsaLoad.from_secret_key_44
 
 /-- info: 'rind.aarch64.MlDsaLoad.from_secret_key_65' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- ct_compare_16_spec,
- ct_compare_bytes_spec,
+ ct_compare_16_spec_generated,
+ ct_compare_bytes_spec_generated,
  sha3_keccak2_f1600_spec,
  sha3_keccak4_f1600_alt_spec,
  sha3_keccak4_f1600_spec,
@@ -4662,15 +5062,15 @@ A change here is a change to the trust base.
  MlDsaRoutines.pointwiseAccL4_axiom,
  MlDsaRoutines.pointwiseAccL5_axiom,
  MlDsaRoutines.pointwiseAccL7_axiom,
- MlDsaRoutines.rejUniform_axiom] -/
+ MlDsaRoutines.rejUniform_unchecked_axiom] -/
 #guard_msgs in
 #print axioms MlDsaLoad.from_secret_key_65
 
 /-- info: 'rind.aarch64.MlDsaLoad.from_secret_key_87' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- ct_compare_16_spec,
- ct_compare_bytes_spec,
+ ct_compare_16_spec_generated,
+ ct_compare_bytes_spec_generated,
  sha3_keccak2_f1600_spec,
  sha3_keccak4_f1600_alt_spec,
  sha3_keccak4_f1600_spec,
@@ -4684,15 +5084,15 @@ A change here is a change to the trust base.
  MlDsaRoutines.pointwiseAccL4_axiom,
  MlDsaRoutines.pointwiseAccL5_axiom,
  MlDsaRoutines.pointwiseAccL7_axiom,
- MlDsaRoutines.rejUniform_axiom] -/
+ MlDsaRoutines.rejUniform_unchecked_axiom] -/
 #guard_msgs in
 #print axioms MlDsaLoad.from_secret_key_87
 
 /-- info: 'rind.aarch64.MlDsaLoad.from_secret_key_44_returns' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- ct_compare_16_spec,
- ct_compare_bytes_spec,
+ ct_compare_16_spec_generated,
+ ct_compare_bytes_spec_generated,
  sha3_keccak2_f1600_spec,
  sha3_keccak4_f1600_alt_spec,
  sha3_keccak4_f1600_spec,
@@ -4706,15 +5106,15 @@ A change here is a change to the trust base.
  MlDsaRoutines.pointwiseAccL4_axiom,
  MlDsaRoutines.pointwiseAccL5_axiom,
  MlDsaRoutines.pointwiseAccL7_axiom,
- MlDsaRoutines.rejUniform_axiom] -/
+ MlDsaRoutines.rejUniform_unchecked_axiom] -/
 #guard_msgs in
 #print axioms MlDsaLoad.from_secret_key_44_returns
 
 /-- info: 'rind.aarch64.MlDsaLoad.from_secret_key_65_returns' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- ct_compare_16_spec,
- ct_compare_bytes_spec,
+ ct_compare_16_spec_generated,
+ ct_compare_bytes_spec_generated,
  sha3_keccak2_f1600_spec,
  sha3_keccak4_f1600_alt_spec,
  sha3_keccak4_f1600_spec,
@@ -4728,15 +5128,15 @@ A change here is a change to the trust base.
  MlDsaRoutines.pointwiseAccL4_axiom,
  MlDsaRoutines.pointwiseAccL5_axiom,
  MlDsaRoutines.pointwiseAccL7_axiom,
- MlDsaRoutines.rejUniform_axiom] -/
+ MlDsaRoutines.rejUniform_unchecked_axiom] -/
 #guard_msgs in
 #print axioms MlDsaLoad.from_secret_key_65_returns
 
 /-- info: 'rind.aarch64.MlDsaLoad.from_secret_key_87_returns' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- ct_compare_16_spec,
- ct_compare_bytes_spec,
+ ct_compare_16_spec_generated,
+ ct_compare_bytes_spec_generated,
  sha3_keccak2_f1600_spec,
  sha3_keccak4_f1600_alt_spec,
  sha3_keccak4_f1600_spec,
@@ -4750,7 +5150,7 @@ A change here is a change to the trust base.
  MlDsaRoutines.pointwiseAccL4_axiom,
  MlDsaRoutines.pointwiseAccL5_axiom,
  MlDsaRoutines.pointwiseAccL7_axiom,
- MlDsaRoutines.rejUniform_axiom] -/
+ MlDsaRoutines.rejUniform_unchecked_axiom] -/
 #guard_msgs in
 #print axioms MlDsaLoad.from_secret_key_87_returns
 
@@ -5049,8 +5449,8 @@ A change here is a change to the trust base.
 /-- info: 'rind.aarch64.MlDsaVerifyFips.verify_mu_44' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- ct_compare_16_spec,
- ct_compare_bytes_spec,
+ ct_compare_16_spec_generated,
+ ct_compare_bytes_spec_generated,
  sha3_keccak2_f1600_spec,
  sha3_keccak4_f1600_alt_spec,
  sha3_keccak4_f1600_spec,
@@ -5067,7 +5467,7 @@ A change here is a change to the trust base.
  MlDsaRoutines.pointwise_axiom,
  MlDsaRoutines.polyzUnpack17_axiom,
  MlDsaRoutines.polyzUnpack19_axiom,
- MlDsaRoutines.rejUniform_axiom,
+ MlDsaRoutines.rejUniform_unchecked_axiom,
  MlDsaRoutines.useHint32_axiom,
  MlDsaRoutines.useHint88_axiom] -/
 #guard_msgs in
@@ -5076,8 +5476,8 @@ A change here is a change to the trust base.
 /-- info: 'rind.aarch64.MlDsaVerifyFips.verify_mu_65' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- ct_compare_16_spec,
- ct_compare_bytes_spec,
+ ct_compare_16_spec_generated,
+ ct_compare_bytes_spec_generated,
  sha3_keccak2_f1600_spec,
  sha3_keccak4_f1600_alt_spec,
  sha3_keccak4_f1600_spec,
@@ -5094,7 +5494,7 @@ A change here is a change to the trust base.
  MlDsaRoutines.pointwise_axiom,
  MlDsaRoutines.polyzUnpack17_axiom,
  MlDsaRoutines.polyzUnpack19_axiom,
- MlDsaRoutines.rejUniform_axiom,
+ MlDsaRoutines.rejUniform_unchecked_axiom,
  MlDsaRoutines.useHint32_axiom,
  MlDsaRoutines.useHint88_axiom] -/
 #guard_msgs in
@@ -5103,8 +5503,8 @@ A change here is a change to the trust base.
 /-- info: 'rind.aarch64.MlDsaVerifyFips.verify_mu_87' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- ct_compare_16_spec,
- ct_compare_bytes_spec,
+ ct_compare_16_spec_generated,
+ ct_compare_bytes_spec_generated,
  sha3_keccak2_f1600_spec,
  sha3_keccak4_f1600_alt_spec,
  sha3_keccak4_f1600_spec,
@@ -5121,7 +5521,7 @@ A change here is a change to the trust base.
  MlDsaRoutines.pointwise_axiom,
  MlDsaRoutines.polyzUnpack17_axiom,
  MlDsaRoutines.polyzUnpack19_axiom,
- MlDsaRoutines.rejUniform_axiom,
+ MlDsaRoutines.rejUniform_unchecked_axiom,
  MlDsaRoutines.useHint32_axiom,
  MlDsaRoutines.useHint88_axiom] -/
 #guard_msgs in
@@ -5130,8 +5530,8 @@ A change here is a change to the trust base.
 /-- info: 'rind.aarch64.MlDsaVerifyFips.verify_internal_44' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- ct_compare_16_spec,
- ct_compare_bytes_spec,
+ ct_compare_16_spec_generated,
+ ct_compare_bytes_spec_generated,
  sha3_keccak2_f1600_spec,
  sha3_keccak4_f1600_alt_spec,
  sha3_keccak4_f1600_spec,
@@ -5148,17 +5548,17 @@ A change here is a change to the trust base.
  MlDsaRoutines.pointwise_axiom,
  MlDsaRoutines.polyzUnpack17_axiom,
  MlDsaRoutines.polyzUnpack19_axiom,
- MlDsaRoutines.rejUniform_axiom,
+ MlDsaRoutines.rejUniform_unchecked_axiom,
  MlDsaRoutines.useHint32_axiom,
  MlDsaRoutines.useHint88_axiom] -/
 #guard_msgs in
 #print axioms MlDsaVerifyFips.verify_internal_44
 
-/-- info: 'rind.aarch64.MlDsaVerifyFips.verify_internal_65' depends on axioms: [propext,
+/-- info: 'rind.aarch64.MlDsaVerifyFips.verify_internal_44_returns' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- ct_compare_16_spec,
- ct_compare_bytes_spec,
+ ct_compare_16_spec_generated,
+ ct_compare_bytes_spec_generated,
  sha3_keccak2_f1600_spec,
  sha3_keccak4_f1600_alt_spec,
  sha3_keccak4_f1600_spec,
@@ -5175,17 +5575,44 @@ A change here is a change to the trust base.
  MlDsaRoutines.pointwise_axiom,
  MlDsaRoutines.polyzUnpack17_axiom,
  MlDsaRoutines.polyzUnpack19_axiom,
- MlDsaRoutines.rejUniform_axiom,
+ MlDsaRoutines.rejUniform_unchecked_axiom,
+ MlDsaRoutines.useHint32_axiom,
+ MlDsaRoutines.useHint88_axiom] -/
+#guard_msgs in
+#print axioms MlDsaVerifyFips.verify_internal_44_returns
+
+/-- info: 'rind.aarch64.MlDsaVerifyFips.verify_internal_65' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound,
+ ct_compare_16_spec_generated,
+ ct_compare_bytes_spec_generated,
+ sha3_keccak2_f1600_spec,
+ sha3_keccak4_f1600_alt_spec,
+ sha3_keccak4_f1600_spec,
+ sha3_keccak_f1600_alt2_spec,
+ sha3_keccak_f1600_alt_spec,
+ sha3_keccak_f1600_spec,
+ MlDsaRoutines.caddq_axiom,
+ MlDsaRoutines.chknorm_axiom,
+ MlDsaRoutines.intt_axiom,
+ MlDsaRoutines.ntt_axiom,
+ MlDsaRoutines.pointwiseAccL4_axiom,
+ MlDsaRoutines.pointwiseAccL5_axiom,
+ MlDsaRoutines.pointwiseAccL7_axiom,
+ MlDsaRoutines.pointwise_axiom,
+ MlDsaRoutines.polyzUnpack17_axiom,
+ MlDsaRoutines.polyzUnpack19_axiom,
+ MlDsaRoutines.rejUniform_unchecked_axiom,
  MlDsaRoutines.useHint32_axiom,
  MlDsaRoutines.useHint88_axiom] -/
 #guard_msgs in
 #print axioms MlDsaVerifyFips.verify_internal_65
 
-/-- info: 'rind.aarch64.MlDsaVerifyFips.verify_internal_87' depends on axioms: [propext,
+/-- info: 'rind.aarch64.MlDsaVerifyFips.verify_internal_65_returns' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- ct_compare_16_spec,
- ct_compare_bytes_spec,
+ ct_compare_16_spec_generated,
+ ct_compare_bytes_spec_generated,
  sha3_keccak2_f1600_spec,
  sha3_keccak4_f1600_alt_spec,
  sha3_keccak4_f1600_spec,
@@ -5202,17 +5629,44 @@ A change here is a change to the trust base.
  MlDsaRoutines.pointwise_axiom,
  MlDsaRoutines.polyzUnpack17_axiom,
  MlDsaRoutines.polyzUnpack19_axiom,
- MlDsaRoutines.rejUniform_axiom,
+ MlDsaRoutines.rejUniform_unchecked_axiom,
+ MlDsaRoutines.useHint32_axiom,
+ MlDsaRoutines.useHint88_axiom] -/
+#guard_msgs in
+#print axioms MlDsaVerifyFips.verify_internal_65_returns
+
+/-- info: 'rind.aarch64.MlDsaVerifyFips.verify_internal_87' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound,
+ ct_compare_16_spec_generated,
+ ct_compare_bytes_spec_generated,
+ sha3_keccak2_f1600_spec,
+ sha3_keccak4_f1600_alt_spec,
+ sha3_keccak4_f1600_spec,
+ sha3_keccak_f1600_alt2_spec,
+ sha3_keccak_f1600_alt_spec,
+ sha3_keccak_f1600_spec,
+ MlDsaRoutines.caddq_axiom,
+ MlDsaRoutines.chknorm_axiom,
+ MlDsaRoutines.intt_axiom,
+ MlDsaRoutines.ntt_axiom,
+ MlDsaRoutines.pointwiseAccL4_axiom,
+ MlDsaRoutines.pointwiseAccL5_axiom,
+ MlDsaRoutines.pointwiseAccL7_axiom,
+ MlDsaRoutines.pointwise_axiom,
+ MlDsaRoutines.polyzUnpack17_axiom,
+ MlDsaRoutines.polyzUnpack19_axiom,
+ MlDsaRoutines.rejUniform_unchecked_axiom,
  MlDsaRoutines.useHint32_axiom,
  MlDsaRoutines.useHint88_axiom] -/
 #guard_msgs in
 #print axioms MlDsaVerifyFips.verify_internal_87
 
-/-- info: 'rind.aarch64.MlDsaApi.verify_44' depends on axioms: [propext,
+/-- info: 'rind.aarch64.MlDsaVerifyFips.verify_internal_87_returns' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- ct_compare_16_spec,
- ct_compare_bytes_spec,
+ ct_compare_16_spec_generated,
+ ct_compare_bytes_spec_generated,
  sha3_keccak2_f1600_spec,
  sha3_keccak4_f1600_alt_spec,
  sha3_keccak4_f1600_spec,
@@ -5229,17 +5683,44 @@ A change here is a change to the trust base.
  MlDsaRoutines.pointwise_axiom,
  MlDsaRoutines.polyzUnpack17_axiom,
  MlDsaRoutines.polyzUnpack19_axiom,
- MlDsaRoutines.rejUniform_axiom,
+ MlDsaRoutines.rejUniform_unchecked_axiom,
+ MlDsaRoutines.useHint32_axiom,
+ MlDsaRoutines.useHint88_axiom] -/
+#guard_msgs in
+#print axioms MlDsaVerifyFips.verify_internal_87_returns
+
+/-- info: 'rind.aarch64.MlDsaApi.verify_44' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound,
+ ct_compare_16_spec_generated,
+ ct_compare_bytes_spec_generated,
+ sha3_keccak2_f1600_spec,
+ sha3_keccak4_f1600_alt_spec,
+ sha3_keccak4_f1600_spec,
+ sha3_keccak_f1600_alt2_spec,
+ sha3_keccak_f1600_alt_spec,
+ sha3_keccak_f1600_spec,
+ MlDsaRoutines.caddq_axiom,
+ MlDsaRoutines.chknorm_axiom,
+ MlDsaRoutines.intt_axiom,
+ MlDsaRoutines.ntt_axiom,
+ MlDsaRoutines.pointwiseAccL4_axiom,
+ MlDsaRoutines.pointwiseAccL5_axiom,
+ MlDsaRoutines.pointwiseAccL7_axiom,
+ MlDsaRoutines.pointwise_axiom,
+ MlDsaRoutines.polyzUnpack17_axiom,
+ MlDsaRoutines.polyzUnpack19_axiom,
+ MlDsaRoutines.rejUniform_unchecked_axiom,
  MlDsaRoutines.useHint32_axiom,
  MlDsaRoutines.useHint88_axiom] -/
 #guard_msgs in
 #print axioms MlDsaApi.verify_44
 
-/-- info: 'rind.aarch64.MlDsaApi.verify_65' depends on axioms: [propext,
+/-- info: 'rind.aarch64.MlDsaApi.verify_44_returns' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- ct_compare_16_spec,
- ct_compare_bytes_spec,
+ ct_compare_16_spec_generated,
+ ct_compare_bytes_spec_generated,
  sha3_keccak2_f1600_spec,
  sha3_keccak4_f1600_alt_spec,
  sha3_keccak4_f1600_spec,
@@ -5256,17 +5737,44 @@ A change here is a change to the trust base.
  MlDsaRoutines.pointwise_axiom,
  MlDsaRoutines.polyzUnpack17_axiom,
  MlDsaRoutines.polyzUnpack19_axiom,
- MlDsaRoutines.rejUniform_axiom,
+ MlDsaRoutines.rejUniform_unchecked_axiom,
+ MlDsaRoutines.useHint32_axiom,
+ MlDsaRoutines.useHint88_axiom] -/
+#guard_msgs in
+#print axioms MlDsaApi.verify_44_returns
+
+/-- info: 'rind.aarch64.MlDsaApi.verify_65' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound,
+ ct_compare_16_spec_generated,
+ ct_compare_bytes_spec_generated,
+ sha3_keccak2_f1600_spec,
+ sha3_keccak4_f1600_alt_spec,
+ sha3_keccak4_f1600_spec,
+ sha3_keccak_f1600_alt2_spec,
+ sha3_keccak_f1600_alt_spec,
+ sha3_keccak_f1600_spec,
+ MlDsaRoutines.caddq_axiom,
+ MlDsaRoutines.chknorm_axiom,
+ MlDsaRoutines.intt_axiom,
+ MlDsaRoutines.ntt_axiom,
+ MlDsaRoutines.pointwiseAccL4_axiom,
+ MlDsaRoutines.pointwiseAccL5_axiom,
+ MlDsaRoutines.pointwiseAccL7_axiom,
+ MlDsaRoutines.pointwise_axiom,
+ MlDsaRoutines.polyzUnpack17_axiom,
+ MlDsaRoutines.polyzUnpack19_axiom,
+ MlDsaRoutines.rejUniform_unchecked_axiom,
  MlDsaRoutines.useHint32_axiom,
  MlDsaRoutines.useHint88_axiom] -/
 #guard_msgs in
 #print axioms MlDsaApi.verify_65
 
-/-- info: 'rind.aarch64.MlDsaApi.verify_87' depends on axioms: [propext,
+/-- info: 'rind.aarch64.MlDsaApi.verify_65_returns' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- ct_compare_16_spec,
- ct_compare_bytes_spec,
+ ct_compare_16_spec_generated,
+ ct_compare_bytes_spec_generated,
  sha3_keccak2_f1600_spec,
  sha3_keccak4_f1600_alt_spec,
  sha3_keccak4_f1600_spec,
@@ -5283,11 +5791,65 @@ A change here is a change to the trust base.
  MlDsaRoutines.pointwise_axiom,
  MlDsaRoutines.polyzUnpack17_axiom,
  MlDsaRoutines.polyzUnpack19_axiom,
- MlDsaRoutines.rejUniform_axiom,
+ MlDsaRoutines.rejUniform_unchecked_axiom,
+ MlDsaRoutines.useHint32_axiom,
+ MlDsaRoutines.useHint88_axiom] -/
+#guard_msgs in
+#print axioms MlDsaApi.verify_65_returns
+
+/-- info: 'rind.aarch64.MlDsaApi.verify_87' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound,
+ ct_compare_16_spec_generated,
+ ct_compare_bytes_spec_generated,
+ sha3_keccak2_f1600_spec,
+ sha3_keccak4_f1600_alt_spec,
+ sha3_keccak4_f1600_spec,
+ sha3_keccak_f1600_alt2_spec,
+ sha3_keccak_f1600_alt_spec,
+ sha3_keccak_f1600_spec,
+ MlDsaRoutines.caddq_axiom,
+ MlDsaRoutines.chknorm_axiom,
+ MlDsaRoutines.intt_axiom,
+ MlDsaRoutines.ntt_axiom,
+ MlDsaRoutines.pointwiseAccL4_axiom,
+ MlDsaRoutines.pointwiseAccL5_axiom,
+ MlDsaRoutines.pointwiseAccL7_axiom,
+ MlDsaRoutines.pointwise_axiom,
+ MlDsaRoutines.polyzUnpack17_axiom,
+ MlDsaRoutines.polyzUnpack19_axiom,
+ MlDsaRoutines.rejUniform_unchecked_axiom,
  MlDsaRoutines.useHint32_axiom,
  MlDsaRoutines.useHint88_axiom] -/
 #guard_msgs in
 #print axioms MlDsaApi.verify_87
+
+/-- info: 'rind.aarch64.MlDsaApi.verify_87_returns' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound,
+ ct_compare_16_spec_generated,
+ ct_compare_bytes_spec_generated,
+ sha3_keccak2_f1600_spec,
+ sha3_keccak4_f1600_alt_spec,
+ sha3_keccak4_f1600_spec,
+ sha3_keccak_f1600_alt2_spec,
+ sha3_keccak_f1600_alt_spec,
+ sha3_keccak_f1600_spec,
+ MlDsaRoutines.caddq_axiom,
+ MlDsaRoutines.chknorm_axiom,
+ MlDsaRoutines.intt_axiom,
+ MlDsaRoutines.ntt_axiom,
+ MlDsaRoutines.pointwiseAccL4_axiom,
+ MlDsaRoutines.pointwiseAccL5_axiom,
+ MlDsaRoutines.pointwiseAccL7_axiom,
+ MlDsaRoutines.pointwise_axiom,
+ MlDsaRoutines.polyzUnpack17_axiom,
+ MlDsaRoutines.polyzUnpack19_axiom,
+ MlDsaRoutines.rejUniform_unchecked_axiom,
+ MlDsaRoutines.useHint32_axiom,
+ MlDsaRoutines.useHint88_axiom] -/
+#guard_msgs in
+#print axioms MlDsaApi.verify_87_returns
 
 /-- info: 'rind.aarch64.MlDsaApi.new_spec' depends on axioms: [propext,
  Classical.choice,
@@ -5319,7 +5881,7 @@ A change here is a change to the trust base.
 /-- info: 'rind.aarch64.XWing.xwing_generate' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- curve25519_x25519base_spec,
+ curve25519_x25519base_spec_generated,
  sha3_keccak_f1600_alt2_spec,
  sha3_keccak_f1600_alt_spec,
  sha3_keccak_f1600_spec] -/
@@ -5329,7 +5891,7 @@ A change here is a change to the trust base.
 /-- info: 'rind.aarch64.XWing.xwing_from_seed' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- curve25519_x25519base_spec,
+ curve25519_x25519base_spec_generated,
  sha3_keccak_f1600_alt2_spec,
  sha3_keccak_f1600_alt_spec,
  sha3_keccak_f1600_spec] -/
@@ -5351,8 +5913,8 @@ A change here is a change to the trust base.
 /-- info: 'rind.aarch64.XWing.xwing_encapsulate' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- curve25519_x25519_spec,
- curve25519_x25519base_spec,
+ curve25519_x25519_spec_generated,
+ curve25519_x25519base_spec_generated,
  sha3_keccak_f1600_alt2_spec,
  sha3_keccak_f1600_alt_spec,
  sha3_keccak_f1600_spec] -/
@@ -5366,7 +5928,7 @@ A change here is a change to the trust base.
 /-- info: 'rind.aarch64.XWing.xwing_decapsulate' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- curve25519_x25519_spec,
+ curve25519_x25519_spec_generated,
  sha3_keccak_f1600_alt2_spec,
  sha3_keccak_f1600_alt_spec,
  sha3_keccak_f1600_spec] -/
@@ -5385,16 +5947,93 @@ A change here is a change to the trust base.
 #guard_msgs in
 #print axioms mont_products
 
-/-- info: 'rind.aarch64.MlKemVg.parse_mitigated_vg_fips' depends on axioms: [propext,
+/-- info: 'rind.aarch64.SlhDsaApi.api_verify_spec' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- vg_mlkem768_check_ek_spec] -/
+ compress_aligned_spec,
+ sha256_block_data_order_hw_spec_generated,
+ sha3_keccak2_f1600_spec,
+ sha3_keccak4_f1600_alt_spec,
+ sha3_keccak4_f1600_spec,
+ sha3_keccak_f1600_alt2_spec,
+ sha3_keccak_f1600_alt_spec,
+ sha3_keccak_f1600_spec,
+ vg_sha512_compress_sha512_spec] -/
 #guard_msgs in
-#print axioms MlKemVg.parse_mitigated_vg_fips
+#print axioms SlhDsaApi.api_verify_spec
 
-/-- info: 'rind.aarch64.MlKemVg.encaps_mitigated_vg_fips' depends on axioms: [propext,
+/-- info: 'rind.aarch64.SlhDsaSign.api_sign_spec' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
+ compress_aligned_spec,
+ sha256_block_data_order_hw_spec_generated,
+ sha3_keccak2_f1600_spec,
+ sha3_keccak4_f1600_alt_spec,
+ sha3_keccak4_f1600_spec,
+ sha3_keccak_f1600_alt2_spec,
+ sha3_keccak_f1600_alt_spec,
+ sha3_keccak_f1600_spec,
+ vg_sha512_compress_sha512_spec] -/
+#guard_msgs in
+#print axioms SlhDsaSign.api_sign_spec
+
+/-- info: 'rind.aarch64.SlhDsaSign.api_generate_spec' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound,
+ compress_aligned_spec,
+ sha256_block_data_order_hw_spec_generated,
+ sha3_keccak2_f1600_spec,
+ sha3_keccak4_f1600_alt_spec,
+ sha3_keccak4_f1600_spec,
+ sha3_keccak_f1600_alt2_spec,
+ sha3_keccak_f1600_alt_spec,
+ sha3_keccak_f1600_spec,
+ vg_sha512_compress_sha512_spec] -/
+#guard_msgs in
+#print axioms SlhDsaSign.api_generate_spec
+
+/-- info: 'rind.aarch64.SlhDsaSign.from_secret_key_spec' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound,
+ compress_aligned_spec,
+ sha256_block_data_order_hw_spec_generated,
+ sha3_keccak2_f1600_spec,
+ sha3_keccak4_f1600_alt_spec,
+ sha3_keccak4_f1600_spec,
+ sha3_keccak_f1600_alt2_spec,
+ sha3_keccak_f1600_alt_spec,
+ sha3_keccak_f1600_spec,
+ vg_sha512_compress_sha512_spec] -/
+#guard_msgs in
+#print axioms SlhDsaSign.from_secret_key_spec
+
+/-- info: 'rind.aarch64.XWingNoSha3.keygen' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound,
+ curve25519_x25519base_spec_generated,
+ sha3_keccak2_f1600_spec,
+ sha3_keccak4_f1600_alt_spec,
+ sha3_keccak4_f1600_spec,
+ sha3_keccak_f1600_alt2_spec,
+ sha3_keccak_f1600_alt_spec,
+ sha3_keccak_f1600_spec,
+ MlKemRoutines.mlkem_basemul_k2_axiom,
+ MlKemRoutines.mlkem_basemul_k3_axiom,
+ MlKemRoutines.mlkem_basemul_k4_axiom,
+ MlKemRoutines.mlkem_mulcache_compute_axiom,
+ MlKemRoutines.mlkem_ntt_axiom,
+ MlKemRoutines.mlkem_reduce_axiom,
+ MlKemRoutines.mlkem_rej_uniform_vartime_axiom,
+ MlKemRoutines.mlkem_tobytes_axiom,
+ MlKemRoutines.mlkem_tomont_axiom] -/
+#guard_msgs in
+#print axioms XWingNoSha3.keygen
+
+/-- info: 'rind.aarch64.XWingNoSha3.encapsulate' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound,
+ curve25519_x25519_spec_generated,
+ curve25519_x25519base_spec_generated,
  sha3_keccak2_f1600_spec,
  sha3_keccak4_f1600_alt_spec,
  sha3_keccak4_f1600_spec,
@@ -5413,27 +6052,23 @@ A change here is a change to the trust base.
  MlKemRoutines.mlkem_mulcache_compute_axiom,
  MlKemRoutines.mlkem_ntt_axiom,
  MlKemRoutines.mlkem_reduce_axiom,
- MlKemRoutines.mlkem_rej_uniform_vartime_axiom] -/
+ MlKemRoutines.mlkem_rej_uniform_vartime_axiom,
+ MlKemRoutines.mlkem_tobytes_axiom] -/
 #guard_msgs in
-#print axioms MlKemVg.encaps_mitigated_vg_fips
+#print axioms XWingNoSha3.encapsulate
 
-/-- info: 'rind.aarch64.MlKemVg.encapsulation_key_new_vg_fips' depends on axioms: [propext,
+/-- info: 'rind.aarch64.XWingNoSha3.decapsulate' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
- vg_mlkem768_check_ek_spec] -/
-#guard_msgs in
-#print axioms MlKemVg.encapsulation_key_new_vg_fips
-
-/-- info: 'rind.aarch64.MlKemVg.encapsulate_vg_fips' depends on axioms: [propext,
- Classical.choice,
- Quot.sound,
+ ct_compare_16_spec_generated,
+ ct_compare_bytes_spec_generated,
+ curve25519_x25519_spec_generated,
  sha3_keccak2_f1600_spec,
  sha3_keccak4_f1600_alt_spec,
  sha3_keccak4_f1600_spec,
  sha3_keccak_f1600_alt2_spec,
  sha3_keccak_f1600_alt_spec,
  sha3_keccak_f1600_spec,
- vg_mlkem768_encaps_spec,
  MlKemRoutines.mlkem_basemul_k2_axiom,
  MlKemRoutines.mlkem_basemul_k3_axiom,
  MlKemRoutines.mlkem_basemul_k4_axiom,
@@ -5447,9 +6082,31 @@ A change here is a change to the trust base.
  MlKemRoutines.mlkem_reduce_axiom,
  MlKemRoutines.mlkem_rej_uniform_vartime_axiom] -/
 #guard_msgs in
-#print axioms MlKemVg.encapsulate_vg_fips
+#print axioms XWingNoSha3.decapsulate
 
-/-- info: 'rind.aarch64.MlKemVg.message_encapsulate_vg_fips' depends on axioms: [propext,
+/-- info: 'rind.aarch64.XWingNoSha3.from_seed' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound,
+ curve25519_x25519base_spec_generated,
+ sha3_keccak2_f1600_spec,
+ sha3_keccak4_f1600_alt_spec,
+ sha3_keccak4_f1600_spec,
+ sha3_keccak_f1600_alt2_spec,
+ sha3_keccak_f1600_alt_spec,
+ sha3_keccak_f1600_spec,
+ MlKemRoutines.mlkem_basemul_k2_axiom,
+ MlKemRoutines.mlkem_basemul_k3_axiom,
+ MlKemRoutines.mlkem_basemul_k4_axiom,
+ MlKemRoutines.mlkem_mulcache_compute_axiom,
+ MlKemRoutines.mlkem_ntt_axiom,
+ MlKemRoutines.mlkem_reduce_axiom,
+ MlKemRoutines.mlkem_rej_uniform_vartime_axiom,
+ MlKemRoutines.mlkem_tobytes_axiom,
+ MlKemRoutines.mlkem_tomont_axiom] -/
+#guard_msgs in
+#print axioms XWingNoSha3.from_seed
+
+/-- info: 'rind.aarch64.XWingNoSha3.parse_encapsulation_key' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
  sha3_keccak2_f1600_spec,
@@ -5458,26 +6115,8 @@ A change here is a change to the trust base.
  sha3_keccak_f1600_alt2_spec,
  sha3_keccak_f1600_alt_spec,
  sha3_keccak_f1600_spec,
- vg_mlkem768_encaps_spec,
- MlKemRoutines.mlkem_basemul_k2_axiom,
- MlKemRoutines.mlkem_basemul_k3_axiom,
- MlKemRoutines.mlkem_basemul_k4_axiom,
- MlKemRoutines.mlkem_compress_d10_axiom,
- MlKemRoutines.mlkem_compress_d11_axiom,
- MlKemRoutines.mlkem_compress_d4_axiom,
- MlKemRoutines.mlkem_compress_d5_axiom,
- MlKemRoutines.mlkem_intt_axiom,
- MlKemRoutines.mlkem_mulcache_compute_axiom,
- MlKemRoutines.mlkem_ntt_axiom,
  MlKemRoutines.mlkem_reduce_axiom,
- MlKemRoutines.mlkem_rej_uniform_vartime_axiom] -/
+ MlKemRoutines.mlkem_rej_uniform_vartime_axiom,
+ MlKemRoutines.mlkem_tobytes_axiom] -/
 #guard_msgs in
-#print axioms MlKemVg.message_encapsulate_vg_fips
-
-/-- info: 'rind.aarch64.MlKemVgSpec.encapsInternal_vg' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs in
-#print axioms MlKemVgSpec.encapsInternal_vg
-
-/-- info: 'rind.aarch64.MlKemVgSpec.ekCheck_vg' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs in
-#print axioms MlKemVgSpec.ekCheck_vg
+#print axioms XWingNoSha3.parse_encapsulation_key

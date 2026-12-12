@@ -1,3 +1,6 @@
+-- Copyright (c) 2020, CloudFlare Ltd.
+-- SPDX-License-Identifier: ISC
+
 module
 public import RindIsa.AArch64
 @[expose] public section

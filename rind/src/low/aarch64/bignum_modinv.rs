@@ -229,7 +229,6 @@ macro_rules! e8 {
     };
 }
 
-// Transliterated from s2n-bignum's arm/generic/bignum_modinv.S.
 /// Invert modulo m, z = (1/a) mod b, assuming b is an odd number > 1, coprime a
 ///
 /// Inputs a[k], b[k]; output z[k]; temporary buffer t[>=3*k]
@@ -237,7 +236,6 @@ macro_rules! e8 {
 /// k-digit (digit=64 bits) "z := a^-1 mod b" (modular inverse of a modulo b)
 /// using t as a temporary buffer (t at least 3*k words = 24*k bytes), and
 /// assuming that a and b are coprime *and* that b is an odd number > 1.
-#[inline(never)]
 #[expect(
     clippy::arithmetic_side_effects,
     reason = "a u64 slice is at most isize::MAX / 8 words long, so sums and small multiples of lengths fit in usize"
@@ -246,6 +244,19 @@ pub(crate) fn bignum_modinv(z: &mut [u64], a: &[u64], b: &[u64], t: &mut [u64]) 
     assert!(z.len() == a.len());
     assert!(z.len() == b.len());
     assert!(z.len() * 3 <= t.len());
+    // SAFETY: the arguments passed the assertions `bignum_modinv_unchecked` needs.
+    unsafe { bignum_modinv_unchecked(z, a, b, t) }
+}
+
+// Transliterated from s2n-bignum's arm/generic/bignum_modinv.S.
+/// `bignum_modinv` without its assertions: the `asm!` block alone, which
+/// `admin/prove` leaves opaque while it translates the checks.
+///
+/// # Safety
+///
+/// The arguments pass `bignum_modinv`'s assertions.
+#[inline(never)]
+unsafe fn bignum_modinv_unchecked(z: &mut [u64], a: &[u64], b: &[u64], t: &mut [u64]) {
     // SAFETY: inline assembly. see [crate::low::inline_assembly_safety] for safety info.
     unsafe {
         core::arch::asm!(
@@ -789,11 +800,8 @@ pub(crate) fn bignum_modinv(z: &mut [u64], a: &[u64], b: &[u64], t: &mut [u64]) 
 #[cfg_attr(coverage_nightly, coverage(off))]
 #[test]
 fn abi() {
-    crate::low::abi::call!(
-        bignum_modinv,
-        &mut [0; 4],
-        &[3; 4],
-        &[u64::MAX; 4],
-        &mut [0; 12]
-    );
+    // SAFETY: the arguments pass `bignum_modinv`'s assertions.
+    unsafe {
+        crate::low::abi::call!(unsafe bignum_modinv_unchecked, &mut [0; 4], &[3; 4], &[u64::MAX; 4], &mut [0; 12]);
+    }
 }

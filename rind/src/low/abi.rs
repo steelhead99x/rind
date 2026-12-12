@@ -355,7 +355,7 @@ static STATE: Shared = Shared(UnsafeCell::new(State::CANARIES));
 /// Holds the lock every checked call runs under, so a test can fork with no
 /// other thread inside one: the child would inherit the lock held forever.
 /// Only `fips_rng`'s test forks, which builds with every algorithm.
-#[cfg(all(feature = "ml-dsa", feature = "slh-dsa"))]
+#[cfg(all(feature = "ml-dsa", feature = "slh-dsa", unix, not(miri)))]
 pub(crate) fn hold() -> std::sync::MutexGuard<'static, ()> {
     LOCK.lock().unwrap_or_else(PoisonError::into_inner)
 }
@@ -1149,12 +1149,11 @@ mod tests {
                     continue;
                 }
                 let args = text[at + name.len() + 1..].trim_start();
-                let args = args[1..].trim_start();
+                let args = skip_trivia(&args[1..]);
                 if lists {
                     let list = &args[..args.find(')').unwrap()];
-                    names.extend(list.split(',').map(ident));
+                    names.extend(list.split(',').map(|name| ident(skip_trivia(name))));
                 } else {
-                    let args = past_comments_and_attributes(args);
                     names.push(ident(args.strip_prefix("fn ").unwrap_or(args)));
                 }
             }
@@ -1282,28 +1281,26 @@ mod tests {
         panic!("unclosed brace")
     }
 
-    /// `text` past its leading whitespace, `//` comments, doc comments
-    /// included, and `#[...]` attributes, as a macro invocation may put them
-    /// before the routine it names.
-    fn past_comments_and_attributes(mut text: &str) -> &str {
+    /// `text` past leading whitespace, `//` comments (doc comments too), and
+    /// `#[...]` attributes, which may precede a macro invocation's first
+    /// argument.
+    fn skip_trivia(mut text: &str) -> &str {
         loop {
             text = text.trim_start();
             if text.starts_with("//") {
-                text = text.find('\n').map_or("", |end| &text[end..]);
+                text = text.find('\n').map_or("", |at| &text[at..]);
             } else if text.starts_with("#[") {
                 let mut depth = 0;
                 let end = text
                     .char_indices()
+                    .skip(1)
                     .find(|&(_, c)| {
-                        depth += match c {
-                            '[' => 1,
-                            ']' => -1,
-                            _ => 0,
-                        };
-                        c == ']' && depth == 0
+                        depth += i32::from(c == '[') - i32::from(c == ']');
+                        depth == 0
                     })
-                    .map_or(text.len(), |(at, _)| at + 1);
-                text = &text[end..];
+                    .expect("unclosed attribute")
+                    .0;
+                text = &text[end + 1..];
             } else {
                 return text;
             }
@@ -1317,51 +1314,77 @@ mod tests {
             .collect()
     }
 
-    /// Each routine of `text`, the source of `file`, that no harness call
-    /// covers and no exemption names, as `file: name`.
-    fn uncalled(file: &str, text: &str) -> Vec<String> {
-        let calls = harness_calls(text);
-        routines(text)
-            .into_iter()
-            .filter(|name| {
-                !calls.contains(name) && !EXEMPT.iter().any(|(f, n, _)| *f == file && n == name)
-            })
-            .map(|name| format!("{file}: {name}"))
-            .collect()
-    }
-
-    /// The four `routine!` invocations of ChaCha20-Poly1305, each opening
-    /// with a doc comment, are inventoried, and so need harness calls.
-    #[test]
-    fn routines_past_doc_comments_are_inventoried() {
-        let names = routines(include_str!("x86_64/chacha20poly1305.rs"));
-        for name in ["seal_avx2", "open_avx2", "seal_sse", "open_sse"] {
-            assert!(names.iter().any(|n| n == name), "{name} in {names:?}");
+    const ROUTINE_MACRO: &str = r#"
+macro_rules! routine {
+    ($(#[$doc:meta])* $name:ident) => {
+        $(#[$doc])*
+        unsafe extern "sysv64" fn $name() {
+            core::arch::naked_asm!("ret");
         }
+    };
+}
+"#;
+
+    // A doc comment, line comment, or attribute before the name must not
+    // hide the routine from the inventory.
+    #[test]
+    fn routines_skip_comments_and_attributes_in_a_macro_invocation() {
+        let text = format!(
+            "{ROUTINE_MACRO}
+routine!(plain);
+routine!(
+    /// Documented.
+    /// Twice.
+    documented
+);
+routine!(
+    // Commented.
+    #[cfg(any(a, b))]
+    #[inline(never)]
+    attributed
+);
+routine!(#[cfg(a)] fn spelled);
+"
+        );
         assert_eq!(
-            past_comments_and_attributes("\n  /// a\n  // b\n  #[cfg(all(x, not(y)))]\n  fn f("),
-            "fn f("
+            routines(&text),
+            ["attributed", "documented", "plain", "spelled"]
         );
     }
 
-    /// A routine behind a doc comment and an attribute with no harness call
-    /// fails the check.
+    // The four ChaCha20-Poly1305 routines carry doc comments inside their
+    // `routine!` calls.
     #[test]
-    fn an_uncalled_routine_behind_a_doc_comment_fails() {
-        let fixture = concat!(
-            "macro_rules! routine {\n",
-            "    ($(#[$m:meta])* fn $name:ident) => {\n",
-            "        $(#[$m])* unsafe extern \"sysv64\" fn $name() { naked_asm!(\"ret\") }\n",
-            "    };\n",
-            "}\n",
-            "routine!(\n    /// Documented.\n    #[cfg(test)]\n    fn planted_uncalled\n);\n",
+    fn routines_inventory_the_x86_64_chacha20poly1305_routines() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("src/low/x86_64/chacha20poly1305.rs");
+        let text = std::fs::read_to_string(path).unwrap();
+        let found = routines(&text);
+        for name in ["seal_avx2", "open_avx2", "seal_sse", "open_sse"] {
+            assert!(found.iter().any(|f| f == name), "{name} not inventoried");
+        }
+    }
+
+    // A routine the inventory finds but no `asm_call!` exercises is the
+    // failure `every_routine_has_a_harness_call` reports.
+    #[test]
+    fn an_inventoried_routine_without_a_harness_call_is_reported() {
+        let text = format!(
+            "{ROUTINE_MACRO}
+routine!(
+    /// Never called.
+    orphan
+);
+routine!(called);
+fn test() {{ asm_call!(called, ()); }}
+"
         );
-        assert_eq!(
-            uncalled("x86_64/fixture.rs", fixture),
-            ["x86_64/fixture.rs: planted_uncalled"]
-        );
-        let called = format!("{fixture}fn t() {{ asm_call!(planted_uncalled()); }}\n");
-        assert_eq!(uncalled("x86_64/fixture.rs", &called), Vec::<String>::new());
+        let calls = harness_calls(&text);
+        let uncalled: Vec<_> = routines(&text)
+            .into_iter()
+            .filter(|name| !calls.contains(name))
+            .collect();
+        assert_eq!(uncalled, ["orphan"]);
     }
 
     // Scans every backend's sources, wherever it runs, so a routine added
@@ -1379,8 +1402,14 @@ mod tests {
                 }
                 let file = format!("{arch}/{}", path.file_name().unwrap().to_str().unwrap());
                 let text = std::fs::read_to_string(&path).unwrap();
-                found += routines(&text).len();
-                missing.extend(uncalled(&file, &text));
+                let calls = harness_calls(&text);
+                for name in routines(&text) {
+                    found += 1;
+                    let exempt = EXEMPT.iter().any(|(f, n, _)| *f == file && *n == name);
+                    if !exempt && !calls.contains(&name) {
+                        missing.push(format!("{file}: {name}"));
+                    }
+                }
             }
         }
         assert!(found > 200, "found only {found} routines");

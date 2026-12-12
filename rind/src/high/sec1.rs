@@ -41,17 +41,39 @@ pub(crate) fn uncompressed<'a>(
 /// its last byte already gives, so one that disagrees is refused. The curve's
 /// parser then checks the length and that the point is on the curve.
 pub(crate) fn hybrid<'a>(encoded: &[u8], output: &'a mut [u8]) -> Result<&'a [u8], Error> {
-    let (&prefix, coordinates) = encoded.split_first().ok_or(KeyFormatError::WrongLength)?;
-    if !matches!(prefix, 0x06 | 0x07) || coordinates.last().is_none_or(|y| y & 1 != prefix & 1) {
+    if !is_hybrid(encoded) {
         return Err(KeyFormatError::PointEncoding.into());
     }
-    let point = output
-        .get_mut(..encoded.len())
-        .ok_or(KeyFormatError::WrongLength)?;
-    let (tag, rest) = point.split_first_mut().ok_or(KeyFormatError::WrongLength)?;
-    *tag = 0x04;
-    rest.copy_from_slice(coordinates);
+    // A `let`-`else` rather than `ok_or` and `?`, which Aeneas cannot
+    // translate for a mutable borrow.
+    let Some(point) = output.get_mut(..encoded.len()) else {
+        return Err(KeyFormatError::WrongLength.into());
+    };
+    point.copy_from_slice(encoded);
+    // Indexed rather than through `split_first_mut`, whose reborrow Aeneas
+    // cannot translate.
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "point is as long as encoded, which is_hybrid found nonempty"
+    )]
+    {
+        point[0] = 0x04;
+    }
     Ok(point)
+}
+
+/// Whether `encoded` is a hybrid point whose prefix agrees with its last
+/// byte's parity.
+///
+/// Apart from [`hybrid`], whose output borrow Aeneas cannot carry through
+/// this test's branches, so `proofs/` can prove `ecdsa::PublicKey::new`.
+fn is_hybrid(encoded: &[u8]) -> bool {
+    match encoded.split_first() {
+        Some((&prefix @ (0x06 | 0x07), coordinates)) => {
+            coordinates.last().is_some_and(|y| y & 1 == prefix & 1)
+        }
+        _ => false,
+    }
 }
 
 /// A decoded `ECPrivateKey`: its scalar's bytes, and the public key it
@@ -151,13 +173,14 @@ pub(crate) fn encode_pkcs8<'a>(
     .map(|bytes| &*bytes)
 }
 
-/// Whether `encoded`, an X9.62 uncompressed or compressed point, is
+/// Whether `encoded`, an X9.62 uncompressed, compressed, or hybrid point, is
 /// `uncompressed`.
 ///
 /// A compressed point is `x` and the parity of `y`, which name at most
 /// one point, so comparing them with `uncompressed`'s matches exactly the
-/// encodings that decompress to it, with no square root. A hybrid point
-/// is refused.
+/// encodings that decompress to it, with no square root. A hybrid point is
+/// both coordinates and, again, the parity of `y`, which must agree with
+/// them, as [`hybrid`] requires.
 pub(crate) fn is_public_key(uncompressed: &[u8], encoded: &[u8]) -> bool {
     let Some((_, xy)) = uncompressed.split_first() else {
         return false;
@@ -166,6 +189,9 @@ pub(crate) fn is_public_key(uncompressed: &[u8], encoded: &[u8]) -> bool {
     match encoded.split_first() {
         Some((&tag @ (0x02 | 0x03), compressed)) => {
             compressed == x && y.last().is_some_and(|y| tag == 0x02 | (y & 1))
+        }
+        Some((&tag @ (0x06 | 0x07), coordinates)) => {
+            coordinates == xy && y.last().is_some_and(|y| tag == 0x06 | (y & 1))
         }
         _ => encoded == uncompressed,
     }

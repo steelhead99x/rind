@@ -1,5 +1,6 @@
 (*
- * SPDX-License-Identifier: Apache-2.0 OR ISC OR MIT-0
+ * Copyright 2009-2016 The OpenSSL Project Authors. All Rights Reserved.
+ * SPDX-License-Identifier: Apache-2.0
  *)
 
 (* ========================================================================= *)

@@ -83,6 +83,14 @@ impl Element {
         self.0.compress().to_bytes()
     }
 
+    /// 1 if `self` is the identity, else 0, in constant time: dalek's `==`
+    /// is its `ct_eq`.
+    pub(crate) fn is_identity(&self) -> u64 {
+        use curve25519_dalek::traits::Identity;
+        low::Entry::assert_held();
+        u64::from(self.0 == RistrettoPoint::identity())
+    }
+
     /// RFC 9496 4.3.4's one-way map from 64 uniformly random bytes.
     pub(crate) fn from_uniform_bytes(bytes: &[u8; 64]) -> Self {
         low::Entry::assert_held();

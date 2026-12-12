@@ -51,3 +51,9 @@ CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-target}/rind-no-cas-cache" \
 CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-target}/rind-limb32" \
     CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS="$CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS --cfg rind_limb=\"32\"" \
     SLOW_TESTS=1 cargo nextest run -p rind --test heap_scratch --locked --release --target "$target" -E 'test(=rsa_generate)'
+
+# 64-bit targets run Graviola's 64-bit-limb Poly1305; `rind_limb="32"` selects the 26-bit
+# one the ESP32-S3 runs, so its AEADs meet Wycheproof's edge-case Poly1305
+# vectors and aws-lc-rs here too.
+export CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS="$CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS --cfg rind_limb=\"32\""
+cargo nextest run -p rind --locked --release --target "$target" --test it --test crosschecks_symmetric -E 'test(/poly1305/)'

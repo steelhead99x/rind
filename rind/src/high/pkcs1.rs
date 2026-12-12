@@ -94,10 +94,17 @@ pub(crate) static DIGESTINFO_SHA512: &[u8] = &[
 /// `s_len` is the salt length, which `rng` fills.
 ///
 /// A salt too long for `emLen` is refused as the key's size.
+///
+/// The checked ranges use `get_mut` with explicit matches, as UPSTREAM.md's
+/// "Aeneas crashes on a checked mutable split" describes. `rng` is generic
+/// rather than `&mut dyn RandomSource` because Aeneas cannot translate calls
+/// through `&dyn` ([AeneasVerif/aeneas#1500]).
+///
+/// [AeneasVerif/aeneas#1500]: https://github.com/AeneasVerif/aeneas/issues/1500
 pub(crate) fn encode_pss_sig<H: Hash>(
     out: &mut [u8],
     em_bits: usize,
-    rng: &mut dyn RandomSource,
+    rng: &mut (impl RandomSource + ?Sized),
     hash: &[u8],
     s_len: usize,
 ) -> Result<(), Error> {
@@ -108,48 +115,61 @@ pub(crate) fn encode_pss_sig<H: Hash>(
     // (by caller)
 
     // 3.  If emLen < hLen + sLen + 2, output "encoding error" and stop.
-    // (as DB's length, emLen - hLen - 1, and PS's, DB's less sLen + 1,
-    // both not negative)
-    let refused = || Error::from(KeyFormatError::RsaModulus);
+    let refused = Error::from(KeyFormatError::RsaModulus);
     let h_len = hash.len();
     let em_len = out.len();
-    let db_len = em_len.checked_sub(h_len).and_then(|len| len.checked_sub(1));
-    let db_len = db_len.ok_or_else(refused)?;
-    let ps_len = db_len.checked_sub(s_len).and_then(|len| len.checked_sub(1));
-    let ps_len = ps_len.ok_or_else(refused)?;
+    let Some(non_hash_len) = em_len.checked_sub(h_len) else {
+        return Err(refused);
+    };
+    let Some(db_len) = non_hash_len.checked_sub(1) else {
+        return Err(refused);
+    };
+    let Some(salt_start) = db_len.checked_sub(s_len) else {
+        return Err(refused);
+    };
+    let Some(ps_len) = salt_start.checked_sub(1) else {
+        return Err(refused);
+    };
 
     // 7.  Generate an octet string PS consisting of emLen - sLen - hLen - 2
-    //     zero octets.  The length of PS may be 0.
-    // 8.  Let DB = PS || 0x01 || salt; DB is an octet string of length
-    //     emLen - hLen - 1.
+    //     zero octets. The length of PS may be 0.
+    // 8.  Let DB = PS || 0x01 || salt.
     // (laid out first, so step 4 writes the salt in place)
-    let (db, h_bc) = out.split_at_mut_checked(db_len).ok_or_else(refused)?;
-    let (ps, ps_sep_salt) = db.split_at_mut_checked(ps_len).ok_or_else(refused)?;
-    let (ps_sep, salt) = ps_sep_salt.split_first_mut().ok_or_else(refused)?;
+    let Some(ps) = out.get_mut(..ps_len) else {
+        return Err(refused);
+    };
     ps.fill(0x00);
-    *ps_sep = 0x01;
+    let Some(separator) = out.get_mut(ps_len) else {
+        return Err(refused);
+    };
+    *separator = 0x01;
 
     // 4.  Generate a random octet string salt of length sLen; if sLen = 0,
     //     then salt is the empty string.
+    let Some(salt) = out.get_mut(salt_start..db_len) else {
+        return Err(refused);
+    };
     rng.fill(salt)?;
 
-    // 5.  Let
-    //       M' = (0x)00 00 00 00 00 00 00 00 || mHash || salt;
-    //     M' is an octet string of length 8 + hLen + sLen with eight
-    //     initial zero octets.
-    let m_prime = [&[0u8; 8], hash, &*salt];
-
-    // 6.  Let H = Hash(M'), an octet string of length hLen.
+    // 5.  Let M' = (0x)00 00 00 00 00 00 00 00 || mHash || salt.
+    // 6.  Let H = Hash(M').
+    let Some(salt) = out.get(salt_start..db_len) else {
+        return Err(refused);
+    };
     let mut ctx = H::new();
-    for d in m_prime {
-        ctx.update(d);
-    }
+    ctx.update(&[0u8; 8]);
+    ctx.update(hash);
+    ctx.update(salt);
     let h = ctx.finish();
-    assert_eq!(h.as_ref().len(), h_len);
+    let h = h.as_ref();
+    assert_eq!(h.len(), h_len);
 
     // 9.  Let dbMask = MGF(H, emLen - hLen - 1).
     // 10. Let maskedDB = DB \xor dbMask.
-    mgf1_xor::<H>(h.as_ref(), h_len, db);
+    let Some(db) = out.get_mut(..db_len) else {
+        return Err(refused);
+    };
+    mgf1_xor::<H>(h, h_len, db);
 
     // 11. Set the leftmost 8emLen - emBits bits of the leftmost octet in
     //     maskedDB to zero.
@@ -158,14 +178,23 @@ pub(crate) fn encode_pss_sig<H: Hash>(
         reason = "callers pass em_len = ceil(em_bits / 8), so 8 em_len - em_bits is 0 to 7"
     )]
     let top_mask = u8::MAX >> (8 * em_len - em_bits);
-    if let Some(first) = db.first_mut() {
-        *first &= top_mask;
-    }
+    let Some(first) = out.get_mut(0) else {
+        return Err(refused);
+    };
+    *first &= top_mask;
 
     // 12. Let EM = maskedDB || H || 0xbc.
-    let (bc, h_out) = h_bc.split_last_mut().ok_or_else(refused)?;
-    h_out.copy_from_slice(h.as_ref());
-    *bc = 0xbc;
+    let Some(trailer_offset) = em_len.checked_sub(1) else {
+        return Err(refused);
+    };
+    let Some(h_out) = out.get_mut(db_len..trailer_offset) else {
+        return Err(refused);
+    };
+    h_out.copy_from_slice(h);
+    let Some(trailer) = out.get_mut(trailer_offset) else {
+        return Err(refused);
+    };
+    *trailer = 0xbc;
 
     // 13. Output EM.
     Ok(())

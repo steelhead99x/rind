@@ -8,6 +8,6 @@ Run the `code` audit: `quest audit code` prints what it checks, what each findin
 
 - code
 
-## Required
+## Scheduled
 
-- [m0](/quest/m0/README.md) - the audit runs after it
+- 2026-12-18 - staggered after the 2026-12-10 backlog audit

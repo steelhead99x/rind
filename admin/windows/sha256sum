@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# sha256sum(1) printing what GNU's prints on Linux, `<hash>  <name>`: Git for
+# Windows' reads every file in binary mode and marks it so, `<hash> *<name>`,
+# and rind's scripts compare and hash those lines.
+set -o pipefail
+/usr/bin/sha256sum "$@" | sed 's/^\([0-9a-f]\{64\}\) \*/\1  /'

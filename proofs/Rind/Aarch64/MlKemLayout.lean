@@ -2,7 +2,7 @@ module
 public import Rind.Aarch64.MlKemRoutines
 public import Rind.Aarch64.MlKemGeneric
 @[expose] public section
-open Aeneas Aeneas.Std Result rind.spec Spec Spec.MLKEM rind.spec.mlkem rind.spec.s2n
+open Aeneas Aeneas.Std Result rind.spec Spec Spec.MLKEM rind.spec.mlkem rind.spec.s2n rind.aarch64.mlkem
 
 /-!
 # ML-KEM's routines on aarch64, as both targets' proofs take them
@@ -12,8 +12,7 @@ open Aeneas Aeneas.Std Result rind.spec Spec Spec.MLKEM rind.spec.mlkem rind.spe
 file's names, which `Rind.X86_64.MlKemLayout` gives x86_64's meaning: a
 polynomial in the NTT domain sits in memory in `lay`'s order, which on
 aarch64 is FIPS 203's, and the routines run where `Simd` holds, which on
-aarch64 is always. Key generation runs rind's arithmetic where `NoVgKeyPair`
-holds, which on aarch64 is always too (`noVgKeyPair`).
+aarch64 is always.
 -/
 
 namespace rind.aarch64
@@ -25,12 +24,6 @@ open low.generic.mlkem (MlkemPoly MlkemMulCache)
 
 /-- What the CPU needs for the routines below: aarch64's need nothing. -/
 def Simd : Prop := True
-
-/-- pyca/verified-garbage's key generation and decapsulation do not run here:
-their check, which aarch64 takes from the generic backend, finds no token. -/
-def NoVgKeyPair : Prop := low.generic.mlkem768_vg.KeyPair.check = ok none
-
-theorem noVgKeyPair : NoVgKeyPair := rfl
 
 /-- The NTT-domain coefficient memory slot `p` holds: FIPS 203's own order. -/
 def lay (p : ℕ) : ℕ := p

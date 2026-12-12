@@ -1,6 +1,6 @@
 [package]
 name = "rind-aws-lc-rs"
-version = "1.0.4"
+version = "1.1.0"
 edition = "2024"
 repository = "https://github.com/kixel-ai/rind"
 homepage = "https://rind.kixel.ai"
@@ -95,7 +95,7 @@ test_logging = []
 unstable = []
 
 [dependencies]
-rind = { version = "0.5.0", path = "../rind", default-features = false, features = ["ml-dsa"] }
+rind = { version = "0.6.0", path = "../rind", default-features = false, features = ["ml-dsa"] }
 # rind-fips is unpublished, so a published rind-aws-lc-rs cannot yet carry
 # this dependency until rind-fips is published: see the README.
 rind-fips = { version = "0.1.0", path = "../rind-fips", optional = true }

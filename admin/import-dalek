@@ -33,11 +33,12 @@ DEST = os.path.join(ADMIN, "..", "proofs", "curve25519-dalek")
 LEAN = "curve25519-dalek/lean"
 
 # RFC 7748's X25519 and RFC 8032's edwards25519 as BAIF states them, the
-# conversion of Aeneas's byte arrays to the vectors they take, and BAIF's
-# lemmas about the base point and the encoding, which `Rind.DalekEdwards`
-# reads BAIF's Edwards specs in rind's terms with.
+# lemmas relating X25519's byte and numeric definitions, the conversion
+# of Aeneas's byte arrays to vectors, and the base-point and encoding
+# lemmas `Rind.DalekEdwards` uses.
 ROOTS = [
     "ForHumans.Specs.X25519",
+    "Proofs.Curve25519.X25519",
     "ForHumans.Specs.Edwards",
     "Proofs.Helpers.RistrettoCompress",
     "Proofs.Curve25519.Ristretto.Map",
@@ -52,8 +53,9 @@ OWN = ("ForHumans.", "Proofs.")
 IMPORT = re.compile(r"^(?:public )?(?:meta )?import (?:all )?([A-Za-z0-9_.]+)\b", re.M)
 
 
+# Paths here are git's, with `/` on every host, as `git show` names them.
 def path_of(module):
-    return os.path.join(*module.split(".")) + ".lean"
+    return "/".join(module.split(".")) + ".lean"
 
 
 def show(clone, path):
@@ -94,7 +96,7 @@ def main():
     stale = []
     for root, _, names in os.walk(DEST):
         for name in names:
-            path = os.path.relpath(os.path.join(root, name), DEST)
+            path = os.path.relpath(os.path.join(root, name), DEST).replace(os.sep, "/")
             if path not in files:
                 stale.append(path)
     changed = []

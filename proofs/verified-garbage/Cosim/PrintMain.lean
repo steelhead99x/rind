@@ -1,5 +1,6 @@
 import Cosim.Progs
 import Cosim.ProgsX86_64
+import Cosim.ProgsX86_64P256
 import AvxIfma.Progs
 import Lean
 import VerifiedGarbage.Impl.Ecdh.P256.X86_64.Ifma
@@ -75,11 +76,15 @@ def printRoutines {M : ISA} (E : Emitter M) (routines : List (String × Prog M))
   return ok
 
 def aarch64Routines : List (String × Prog AArch64.isa) :=
-  [("vg_chacha20_poly1305_seal_sve2", Cosim.Progs.chacha20Poly1305SealSve2),
+  [("vg_aes_gcm_seal_with_powers_aes", Cosim.Progs.aesGcmSealWithPowers),
+   ("vg_aes_gcm_open_with_powers_aes", Cosim.Progs.aesGcmOpenWithPowers),
+   ("vg_aes_gcm_store_powers_aes", Cosim.Progs.aesGcmStorePowers),
+   ("vg_chacha20_poly1305_seal_sve2", Cosim.Progs.chacha20Poly1305SealSve2),
    ("vg_chacha20_poly1305_open_sve2", Cosim.Progs.chacha20Poly1305OpenSve2)]
 
 def x86_64Routines : List (String × Prog X86_64.isa) :=
-  [("vg_mlkem768_keygen_avx512", Cosim.ProgsX86_64.keygenAvx512),
+  [("vg_aes_ctr_vaes", Cosim.ProgsX86_64.aesCtrVaes),
+   ("vg_mlkem768_keygen_avx512", Cosim.ProgsX86_64.keygenAvx512),
    ("vg_mlkem768_encaps_h_avx512", Cosim.ProgsX86_64.encapsHAvx512),
    ("vg_mlkem768_encaps_avx512", Cosim.ProgsX86_64.encapsAvx512),
    ("vg_mlkem768_decaps_avx512", Cosim.ProgsX86_64.decapsAvx512),
@@ -89,7 +94,7 @@ def x86_64Routines : List (String × Prog X86_64.isa) :=
    ("vg_mlkem768_encaps_h_avx", Cosim.ProgsX86_64.encapsHAvx),
    ("vg_mlkem768_encaps", Cosim.ProgsX86_64.encapsBase),
    ("vg_mlkem768_encaps_h", Cosim.ProgsX86_64.encapsHBase),
-   ("vg_ecdh_p256_ifma", VG.Impl.Ecdh.X86_64.Fn.exchangeP256Ifma)]
+   ("vg_ecdh_p256_ifma", Cosim.ProgsX86_64.ecdhP256Ifma)]
 
 /-- VG's code that `AvxIfma` re-encodes, printed so `admin/vg-bytes` checks it
 is VG's text. rind states no leakage axiom of it (`AvxIfma` proves the

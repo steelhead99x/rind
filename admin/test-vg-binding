@@ -142,6 +142,34 @@ class TestBinding(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, f"roots lack a direct binding: {sha512}"):
             BINDING["check_roots"](arch, roots, mine, covered)
 
+    def test_import_must_stay_in_scanned_tree(self):
+        with tempfile.TemporaryDirectory(prefix="vg-imports-", dir=ROOT / ".tmp") as tmp:
+            lean = pathlib.Path(tmp)
+            (lean / "VerifiedGarbage").mkdir()
+            (lean / "VerifiedGarbage/A.lean").write_text("import Mathlib.Tactic\nimport all Init.Data.Nat.Bitwise.Basic\n")
+            (lean / "VerifiedGarbage/B.lean").write_text("/- import Helper -/\n-- import Other\nimport VerifiedGarbage.A\n")
+            files = sorted((lean / "VerifiedGarbage").glob("*.lean"))
+            self.assertEqual(BINDING["foreign_imports"](lean, files), [])
+            for module in ("Helper", "VerifiedGarbageTest.Aes", "VerifiedGarbage.Missing", "MathlibFork.X"):
+                for header in ("import VerifiedGarbage.B\nimport {}\n", "import VerifiedGarbage.B import {}\n"):
+                    with self.subTest(module=module, header=header):
+                        (lean / "VerifiedGarbage/C.lean").write_text(header.format(module))
+                        files = sorted((lean / "VerifiedGarbage").glob("*.lean"))
+                        self.assertEqual(BINDING["foreign_imports"](lean, files),
+                                         [f"VerifiedGarbage/C.lean imports {module}"])
+            (lean / "VerifiedGarbage/D.lean").write_text("import VerifiedGarbage.A import \u00abHelper\u00bb\n")
+            self.assertEqual(
+                BINDING["foreign_imports"](lean, [lean / "VerifiedGarbage/D.lean"]),
+                ["VerifiedGarbage/D.lean imports a module it cannot read ('')"],
+            )
+            # A directory of VG's own under a library's name shadows the library.
+            (lean / "Mathlib").mkdir()
+            (lean / "VerifiedGarbage/C.lean").write_text("import Mathlib.Tactic\n")
+            self.assertEqual(
+                BINDING["foreign_imports"](lean, files),
+                [f"VerifiedGarbage/{f}.lean imports Mathlib.Tactic" for f in "AC"],
+            )
+
     def test_swapped_compiled_programs(self):
         path = pathlib.Path("Rind/Aarch64/VgChaCha20Poly1305Ct.lean")
         module = ".".join(path.with_suffix("").parts)

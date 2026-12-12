@@ -2,16 +2,15 @@
 // SPDX-License-Identifier: Apache-2.0 OR ISC OR MIT-0
 // Originally from cifra
 
-//! ChaCha20. Where the CPU has SVE2, pyca/verified-garbage's SVE2 routine
-//! from 128 bytes; otherwise its NEON routine from three blocks to four and
-//! from 448 bytes, both imported by `admin/import-vg`. Elsewhere, rind's
-//! NEON code, four blocks at a time, then cifra's one block at a time in
-//! general-purpose registers; HACL*'s rounds in its place took 1.07x its time
-//! at 32 bytes on Neoverse N2. VG's NEON routine takes what follows its wide
-//! loops one block at a time, XORing byte by byte, which lost to rind's code
-//! by up to 1.14x on Neoverse N2 between 257 and 447 bytes, and both routines
-//! set up a 768-byte streaming state, which lost by up to 1.31x below 128
-//! bytes.
+//! ChaCha20. pyca/verified-garbage's SVE2 and NEON routines, imported by
+//! `admin/import-vg`, at the lengths where they took less time than rind's
+//! NEON code (see `cipher`); elsewhere, rind's NEON code, four blocks at a
+//! time, then cifra's one block at a time in general-purpose registers;
+//! HACL*'s rounds in its place took 1.07x its time at 32 bytes on Neoverse
+//! N2. Both of VG's routines set up a 768-byte streaming state, which loses
+//! to rind's code on short buffers, below each routine's first range, and
+//! both lose between their ranges, where the NEON routine takes what follows
+//! its wide loops one block at a time, XORing byte by byte.
 //!
 //! verified-garbage proves its routines correct and constant time in Lean,
 //! over its own models of the instructions, which `admin/prove vg`
@@ -79,8 +78,17 @@ impl ChaCha20 {
     /// The 32-bit counter must not pass 2^32 - 1, which callers rule out
     /// with `mid::chacha20::check_counter`.
     pub(crate) fn cipher(&mut self, buffer: &mut [u8]) {
+        // VG's routines run at the lengths where they took less time than
+        // rind's code at VG `7768cb5e`, in an interleaved sweep of every
+        // length to 2112 bytes: its SVE2 routine where it did on a Neoverse
+        // N2 (0.53-0.997 of rind's time; up to 2.3x slower below 192 bytes,
+        // 1.22x from 256 to 383, and 1.02x from 416 to 447), and its NEON routine where it did on
+        // both an Apple M5 Pro and the N2 with SVE2 unused (0.57-0.998; on
+        // the N2 up to 2.3x slower below 512 bytes and 1.07x between the
+        // ranges).
         match (self.sve2, buffer.len()) {
-            (Some(_), VG_SVE2_MIN_LEN..) | (None, 192..=256 | VG_NEON_MIN_LEN..) => {
+            (Some(_), 192..=255 | 384..=415 | 448..)
+            | (None, 512..=543 | 640..=655 | 704..=815 | 896..=927 | 960..) => {
                 cipher_vg(self.sve2, &self.key, &self.counter_nonce, buffer)
             }
             _ => cipher_neon(&self.key, &self.counter_nonce, buffer),
@@ -89,12 +97,6 @@ impl ChaCha20 {
             self.counter_nonce[0].wrapping_add(buffer.len().div_ceil(64) as u32);
     }
 }
-
-/// The length from which VG's SVE2 routine runs.
-const VG_SVE2_MIN_LEN: usize = 128;
-/// The length from which VG's NEON routine runs; it also runs from three
-/// blocks to four, past which its one-block tail loses.
-const VG_NEON_MIN_LEN: usize = 448;
 
 /// rind's NEON code: four blocks at a time, then cifra's one block at a time
 /// in general-purpose registers.

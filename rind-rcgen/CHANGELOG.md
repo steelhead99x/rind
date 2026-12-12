@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.14.6](https://github.com/kixel-ai/rind/compare/rind-rcgen-v0.14.5...rind-rcgen-v0.14.6) - 2026-12-11
+
+### Added
+
+- *(ecdsa)* PublicKey::new takes compressed and hybrid SEC 1 points ([#1638](https://github.com/kixel-ai/rind/pull/1638))
+
+### Other
+
+- *(tests)* collapse integration test binaries into tests/it ([#1765](https://github.com/kixel-ai/rind/pull/1765))
+
 ## [0.14.5](https://github.com/kixel-ai/rind/compare/rind-rcgen-v0.14.4...rind-rcgen-v0.14.5) - 2026-12-04
 
 ### Fixed

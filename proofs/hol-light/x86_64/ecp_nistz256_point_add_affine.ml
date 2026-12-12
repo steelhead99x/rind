@@ -1,5 +1,9 @@
 (*
- * SPDX-License-Identifier: Apache-2.0 OR ISC OR MIT-0
+ * Copyright 2014-2016 The OpenSSL Project Authors. All Rights Reserved.
+ * Copyright (c) 2014, Intel Corporation. All Rights Reserved.
+ * Copyright (c) 2015 CloudFlare, Inc.
+ * Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
+ * SPDX-License-Identifier: Apache-2.0
  *)
 
 (* ========================================================================= *)
@@ -26,9 +30,9 @@
      the epilogue.
    The field algebra that ties the helpers' results to the group law is
    s2n-bignum's, from x86/proofs/p256_montjmixadd.ml. The bytes are the
-   Linux build's: Apple's text aligns the helpers to 32 bytes but not the
-   entry, so its calls can reach them at other offsets, which this does not
-   cover. *)
+   Linux build's. On Apple the routine starts its own 32-byte aligned
+   section, so its calls reach the helpers at the same offsets.
+   admin/apple-bytes checks both builds. *)
 
 needs "x86/proofs/base.ml";;
 needs "common/ecencoding.ml";;

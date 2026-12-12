@@ -1,7 +1,7 @@
 module
-public import Rind.X86_64.Funs
+public import Rind.X86_64.KemModel
 @[expose] public section
-open Aeneas Aeneas.Std Result
+open Aeneas Aeneas.Std Result rind.x86_64.mlkem
 
 /-!
 # X-Wing's composition, modelled by hand
@@ -214,6 +214,20 @@ impl Ciphertext {
     }
 }
 
+impl AsRef<[u8]> for Ciphertext {
+    fn as_ref(&self) -> &[u8] {
+        &self.bytes
+    }
+}
+
+pub struct SharedSecret([u8; 32]);
+
+impl AsRef<[u8; 32]> for SharedSecret {
+    fn as_ref(&self) -> &[u8; 32] {
+        &self.0
+    }
+}
+
 impl Algorithm for XWing {
     type DecapKey = xwing::DecapKey;
     type EncapKey = xwing::EncapKey;
@@ -229,13 +243,14 @@ impl Algorithm for XWing {
         Ok(xwing::DecapKey::from_seed(seed))
     }
 
-    fn public_key(_: Internal, key: &Self::DecapKey) -> Self::EncapKey {
+    fn public_key(_: Internal, key: &mut Self::DecapKey) -> Self::EncapKey {
         key.encapsulation_key()
     }
 
     fn decapsulate(
         _: Internal,
         key: &Self::DecapKey,
+        _: &Self::EncapKey,
         ciphertext: &Self::Ciphertext,
     ) -> Self::SharedSecret {
         key.decaps(ciphertext)
@@ -485,5 +500,26 @@ def high.kem.XWing.parse_ciphertext (bytes : Slice U8) :
     Result (core.result.Result mid.xwing.Ciphertext error.Error) := do
   let o ← mid.xwing.Ciphertext.from_slice bytes
   core.option.Option.ok_or o .WrongLength
+
+/-- `impl Algorithm for XWing`, as used by the generic KEM wrappers. -/
+@[reducible] def high.kem.xwing : high.kem.Algorithm where
+  DecapKey := mid.xwing.DecapKey M
+  EncapKey := mid.xwing.EncapKey M
+  Ciphertext := mid.xwing.Ciphertext
+  SharedSecret := mid.xwing.SharedSecret
+  Seed := Std.Array U8 32#usize
+  SeedInst := mid.mlkem.FixedArray.array U8 32#usize
+  ciphertext_as_ref c := ok (Std.Array.to_slice c.bytes)
+  shared_secret_as_ref s := ok s
+  generate := high.kem.XWing.generate M
+  from_seed := high.kem.XWing.from_seed M
+  public_key key := do
+    let ek ← high.kem.XWing.public_key M key
+    ok (ek, key)
+  decapsulate key _ := high.kem.XWing.decapsulate M key
+  parse_encapsulation_key := high.kem.XWing.parse_encapsulation_key M
+  encapsulation_key_bytes := high.kem.XWing.encapsulation_key_bytes M
+  encapsulate := high.kem.XWing.encapsulate M
+  parse_ciphertext := high.kem.XWing.parse_ciphertext
 
 end rind.x86_64

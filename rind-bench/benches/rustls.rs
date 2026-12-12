@@ -159,18 +159,57 @@ impl Provider {
     }
 }
 
-/// The client and server configs for a key, or `None` where the provider
-/// cannot sign with it.
-#[cfg(not(target_arch = "xtensa"))]
+/// A key from `rind-rustls/tests/keys`, embedded so the benchmark can run outside the checkout.
+struct KeyFixture {
+    name: &'static str,
+    chain: &'static [u8],
+    private_key: &'static [u8],
+    ca: &'static [u8],
+}
+
+macro_rules! key_fixture {
+    ($name:literal) => {
+        &KeyFixture {
+            name: $name,
+            chain: include_bytes!(concat!(
+                "../../rind-rustls/tests/keys/",
+                $name,
+                "/end.fullchain"
+            )),
+            private_key: include_bytes!(concat!(
+                "../../rind-rustls/tests/keys/",
+                $name,
+                "/end.key"
+            )),
+            ca: include_bytes!(concat!("../../rind-rustls/tests/keys/", $name, "/ca.cert")),
+        }
+    };
+}
+
+const ECDSA_P256: &KeyFixture = key_fixture!("ecdsa-p256");
+const KEYS: [&KeyFixture; 10] = [
+    ECDSA_P256,
+    key_fixture!("ecdsa-p384"),
+    key_fixture!("ecdsa-p521"),
+    key_fixture!("ed25519"),
+    key_fixture!("rsa-2048"),
+    key_fixture!("rsa-3072"),
+    key_fixture!("rsa-4096"),
+    key_fixture!("ml-dsa-44"),
+    key_fixture!("ml-dsa-65"),
+    key_fixture!("ml-dsa-87"),
+];
+
+/// Client and server configs for this key, or `None` where the provider cannot sign with it.
 fn configs(
     provider: CryptoProvider,
-    key: Key,
+    key: &KeyFixture,
     resumption: bool,
 ) -> Option<(Arc<ClientConfig>, Arc<ServerConfig>)> {
     let chain = CertificateDer::pem_slice_iter(key.chain)
         .collect::<Result<Vec<_>, _>>()
         .unwrap();
-    let private_key = PrivateKeyDer::from_pem_slice(key.key).unwrap();
+    let private_key = PrivateKeyDer::from_pem_slice(key.private_key).unwrap();
     let mut roots = RootCertStore::empty();
     roots
         .add(CertificateDer::from_pem_slice(key.ca).unwrap())
@@ -263,7 +302,7 @@ struct Configs {
 struct Handshake {
     provider: Provider,
     group: (&'static str, NamedGroup),
-    key: Key,
+    key: &'static KeyFixture,
     /// Whether the row is one of several keys, so named by the key.
     by_key: bool,
 }
@@ -289,51 +328,6 @@ const GROUPS: [(&str, NamedGroup); 5] = [
     ("secp521r1", NamedGroup::secp521r1),
 ];
 
-/// A key in `rind-rustls/tests/keys`, embedded so that the binary runs from
-/// any directory and names no checkout path, which would move its layout and
-/// so its instruction counts.
-#[derive(Clone, Copy)]
-#[cfg(not(target_arch = "xtensa"))]
-struct Key {
-    name: &'static str,
-    chain: &'static [u8],
-    key: &'static [u8],
-    ca: &'static [u8],
-}
-
-#[cfg(not(target_arch = "xtensa"))]
-macro_rules! keys {
-    ($($name:literal),* $(,)?) => {
-        [$(Key {
-            name: $name,
-            chain: include_bytes!(concat!("../../rind-rustls/tests/keys/", $name, "/end.fullchain")),
-            key: include_bytes!(concat!("../../rind-rustls/tests/keys/", $name, "/end.key")),
-            ca: include_bytes!(concat!("../../rind-rustls/tests/keys/", $name, "/ca.cert")),
-        }),*]
-    };
-}
-
-#[cfg(not(target_arch = "xtensa"))]
-const KEYS: [Key; 10] = keys![
-    "ecdsa-p256",
-    "ecdsa-p384",
-    "ecdsa-p521",
-    "ed25519",
-    "rsa-2048",
-    "rsa-3072",
-    "rsa-4096",
-    "ml-dsa-44",
-    "ml-dsa-65",
-    "ml-dsa-87",
-];
-
-/// The key the rows not named by their key use.
-#[cfg(not(target_arch = "xtensa"))]
-const ECDSA_P256: Key = KEYS[0];
-#[cfg(not(target_arch = "xtensa"))]
-const _: () = assert!(matches!(ECDSA_P256.name.as_bytes(), b"ecdsa-p256"));
-
-#[cfg(not(target_arch = "xtensa"))]
 impl Handshake {
     /// Each provider over each group, with an ECDSA P-256 certificate, where
     /// the provider offers the group.

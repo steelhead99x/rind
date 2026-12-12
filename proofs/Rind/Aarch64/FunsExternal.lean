@@ -1,6 +1,7 @@
 module
 public import Rind.RistrettoSelect
 public import Aeneas
+public import Rind.CoreLittleEndian
 public import Rind.Xmd.Model
 public import Rind.SumPasses
 public import Rind.FrostSort
@@ -20,18 +21,11 @@ The rind functions the aarch64 translation leaves opaque, beside those
 `Rind.Aarch64.ChaCha20NeonModel`, and `Rind.Aarch64.Sha256x4Model` model.
 No proof assumes anything about them beyond the axioms
 `Rind.Aarch64.Axioms` lists for each theorem and what each theorem takes
-as a hypothesis. `Rind.Aarch64.RsaMont` states the Linux contract for
+as a hypothesis. `Rind.Aarch64.RsaMont` states the contract for
 `bn_mul_mont`.
 -/
 
 namespace rind.aarch64
-
--- Aeneas supplies the conversion functions but omits these two trait records.
-def core.convert.FromU64Bool : Aeneas.Std.core.convert.From U64 Bool :=
-  ⟨fun b => ok (Aeneas.Std.core.convert.num.FromU64Bool.from b)⟩
-
-def core.convert.FromU8Bool : Aeneas.Std.core.convert.From U8 Bool :=
-  ⟨fun b => ok (Aeneas.Std.core.convert.num.FromU8Bool.from b)⟩
 
 abbrev mid.edwards25519.merge_row := rind.ristretto.mergeRow
 
@@ -139,7 +133,7 @@ opaque low.aarch64.mldsa_polyz_unpack_17.mldsa_polyz_unpack_17 :
 opaque low.aarch64.mldsa_polyz_unpack_19.mldsa_polyz_unpack_19 :
   Array I32 256#usize → Array U8 640#usize → Array U8 64#usize → Result (Array I32 256#usize)
 
-opaque low.aarch64.mldsa_rej_uniform_vartime.mldsa_rej_uniform_vartime :
+opaque low.aarch64.mldsa_rej_uniform_vartime.mldsa_rej_uniform_vartime_unchecked :
   Array I32 256#usize → Slice U8 → Array U8 256#usize → Result (U64 × Array I32 256#usize)
 
 opaque low.aarch64.mldsa_rej_uniform_eta2_vartime.mldsa_rej_uniform_eta2_vartime :
@@ -154,12 +148,6 @@ parameter set: their rows number 4, 5, or 7. -/
 opaque low.generic.mldsa_poly.mldsa_pointwise_acc :
   Array I32 256#usize → Slice low.generic.mldsa_poly.MldsaPoly →
     Slice low.generic.mldsa_poly.MldsaPoly → Result (Array I32 256#usize)
-
-/-- `u8::try_from(usize)`, which ML-DSA's context length takes, modelled as
-Aeneas's library models `u32::try_from(usize)`. -/
-def U8.Insts.CoreConvertTryFromUsizeTryFromIntError.try_from (i : Usize) :
-    Result (core.result.Result U8 core.num.error.TryFromIntError) :=
-  core.num.tryFromUScalar .U8 i
 
 /-- Which of ML-DSA's `Params` bounds on its three arrays is the one on `T`. -/
 class mid.mldsa.Params.ByteArrayOf (Self PK SK Sig T : Type _) where
@@ -245,7 +233,7 @@ opaque low.aarch64.sha3_keccak4_f1600_alt.sha3_keccak4_f1600
   : Array (Array Std.U64 25#usize) 4#usize → Array Std.U64 24#usize →
     Result (Array (Array Std.U64 25#usize) 4#usize)
 
-opaque low.aarch64.bignum_modsub.bignum_modsub :
+opaque low.aarch64.bignum_modsub.bignum_modsub_unchecked :
   Slice Std.U64 → Slice Std.U64 → Slice Std.U64 → Slice Std.U64 → Result (Slice Std.U64)
 
 opaque low.aarch64.bignum_add_p521.bignum_add_p521 :
@@ -271,6 +259,9 @@ opaque low.aarch64.p521_jadd.p521_jadd :
 
 opaque low.aarch64.p521_jdouble.p521_jdouble :
   Array Std.U64 27#usize → Array Std.U64 27#usize → Result (Array Std.U64 27#usize)
+
+opaque low.aarch64.p521_jscalarmul.p521_jscalarmul :
+  Array Std.U64 27#usize → Array Std.U64 9#usize → Array Std.U64 27#usize → Result (Array Std.U64 27#usize)
 
 opaque low.aarch64.bignum_eq.bignum_eq
   : Slice Std.U64 → Slice Std.U64 → Result Bool
@@ -326,23 +317,23 @@ opaque low.aarch64.p256_montjmixadd.p256_montjmixadd
   Array Std.U64 12#usize → Array Std.U64 12#usize → Array Std.U64 8#usize →
     Result (Array Std.U64 12#usize)
 
-opaque low.aarch64.bignum_modadd.bignum_modadd
+opaque low.aarch64.bignum_modadd.bignum_modadd_unchecked
   :
   Slice Std.U64 → Slice Std.U64 → Slice Std.U64 → Slice Std.U64 →
     Result (Slice Std.U64)
 
-opaque low.aarch64.bignum_montmul.bignum_montmul
+opaque low.aarch64.bignum_montmul.bignum_montmul_unchecked
   :
   Slice Std.U64 → Slice Std.U64 → Slice Std.U64 → Slice Std.U64 →
     Result (Slice Std.U64)
 
-opaque low.aarch64.bignum_montsqr.bignum_montsqr
+opaque low.aarch64.bignum_montsqr.bignum_montsqr_unchecked
   : Slice Std.U64 → Slice Std.U64 → Slice Std.U64 → Result (Slice Std.U64)
 
-opaque low.aarch64.bignum_demont.bignum_demont
+opaque low.aarch64.bignum_demont.bignum_demont_unchecked
   : Slice Std.U64 → Slice Std.U64 → Slice Std.U64 → Result (Slice Std.U64)
 
-opaque low.aarch64.bignum_modinv.bignum_modinv
+opaque low.aarch64.bignum_modinv.bignum_modinv_unchecked
   :
   Slice Std.U64 → Slice Std.U64 → Slice Std.U64 → Slice Std.U64 →
     Result ((Slice Std.U64) × (Slice Std.U64))
@@ -360,8 +351,26 @@ opaque low.aarch64.sha512.compress_hw
   low.aarch64.cpu.HaveSha3 → Array Std.U64 8#usize → Slice Std.U8 → Result
     (Array Std.U64 8#usize)
 
-opaque low.aarch64.sha512.compress_nohw
-  : Array Std.U64 8#usize → Slice Std.U8 → Result (Array Std.U64 8#usize)
+opaque low.aarch64.sha512.aligned.compress_aligned
+  : Array Std.U64 8#usize → low.aarch64.sha512.aligned.Aligned → Result (Array Std.U64 8#usize)
+
+/-- Whether a slice starts at an 8-byte-aligned address, which the
+translation's slices, lists of their elements, do not record. No proof assumes
+anything about it, so each covers both answers. -/
+opaque sha512.addressAligned : Slice Std.U8 → Bool
+
+/-- `is_aligned`, which Aeneas cannot translate, modelled by hand: it reads
+the slice's address and never fails.
+
+```rust
+    fn is_aligned(bytes: &[u8]) -> bool {
+        bytes.as_ptr().cast::<u64>().is_aligned()
+    }
+
+```
+-/
+def low.aarch64.sha512.aligned.is_aligned (bytes : Slice Std.U8) : Result Bool :=
+  ok (sha512.addressAligned bytes)
 
 /-! s2n-bignum's Ed25519 routines, transliterated to inline assembly. -/
 
@@ -434,44 +443,42 @@ opaque high.curve.P256.Insts.RindHighCurveCurveStaticPrivateKeyVerifyingKeyScala
   {T0 : Type _} (midrngRandomSourceInst : mid.rng.RandomSource T0) :
   T0 → Result ((core.result.Result mid.p256.StaticPrivateKey error.Error) × T0)
 
-/-! The HMAC-DRBG an ECDSA signature draws its nonces from. -/
+/-! The RFC 6979 generator an ECDSA signature draws its nonces from. -/
 
-opaque high.hmac_drbg.HmacDrbg.new
+opaque high.hmac_drbg.Rfc6979.new
   {H : Type _} {Clause0_Context : Type _} {Clause0_State : Type _}
   (hashHashInst : high.hash.Hash H Clause0_Context Clause0_State) :
   Slice Std.U8 → Slice Std.U8 → Slice Std.U8 →
-    Result (high.hmac_drbg.HmacDrbg H Clause0_Context Clause0_State)
+    Result (high.hmac_drbg.Rfc6979 H Clause0_Context Clause0_State)
 
-opaque high.hmac_drbg.HmacDrbg.Insts.RindMidRngRandomSource.fill
+opaque high.hmac_drbg.Rfc6979.Insts.RindMidRngRandomSource.fill
   {H : Type _} {Clause0_Context : Type _} {Clause0_State : Type _}
   (hashHashInst : high.hash.Hash H Clause0_Context Clause0_State) :
-  high.hmac_drbg.HmacDrbg H Clause0_Context Clause0_State → Slice Std.U8 →
-    Result ((core.result.Result Unit error.Error) × (high.hmac_drbg.HmacDrbg H
+  high.hmac_drbg.Rfc6979 H Clause0_Context Clause0_State → Slice Std.U8 →
+    Result ((core.result.Result Unit error.Error) × (high.hmac_drbg.Rfc6979 H
     Clause0_Context Clause0_State) × (Slice Std.U8))
 
-/-! The verifying key's caches of P, ..., 15P and 17P, ..., 31P, which ECDSA
-verification's theorems take what they need of as a hypothesis. -/
+/-! `ReuseCache`, the verifying keys' caches of P, ..., 15P and 17P, ...,
+31P, the signing key's of its encoded public key, and ML-DSA's verifying
+key's of its expansion: `Rind.ReuseCache`'s quoted model. -/
 
-opaque low.generic.reuse_cache.ReuseCache.new
-  {T : Type _} (coredefaultDefaultInst : core.default.Default T) :
-  Result (low.generic.reuse_cache.ReuseCache T)
+abbrev low.generic.reuse_cache.ReuseCache.new {T : Type}
+    (coredefaultDefaultInst : core.default.Default T) :=
+  rind.reuseCache.new coredefaultDefaultInst
 
-opaque low.generic.reuse_cache.ReuseCache.get_or_build_now
-  {T : Type _} {T1 : Type _} (coremarkerCopyInst : core.marker.Copy T)
-  (coredefaultDefaultInst : core.default.Default T)
-  (coreopsfunctionFnOnceT1TupleTInst : core.ops.function.FnOnce T1 Unit T) :
-  low.generic.reuse_cache.ReuseCache T → T1 → Result T
+abbrev low.generic.reuse_cache.ReuseCache.get_or_build_now {T T1 : Type}
+    (_coremarkerCopyInst : core.marker.Copy T) (_coredefaultDefaultInst : core.default.Default T)
+    (coreopsfunctionFnOnceT1TupleTInst : core.ops.function.FnOnce T1 Unit T) :=
+  rind.reuseCache.get_or_build_now coreopsfunctionFnOnceT1TupleTInst
 
-opaque low.generic.reuse_cache.ReuseCache.get_or_build
-  {T : Type _} {T1 : Type _} (coredefaultDefaultInst : core.default.Default T)
-  (coreopsfunctionFnOnceT1TupleTInst : core.ops.function.FnOnce T1 Unit T) :
-  low.generic.reuse_cache.ReuseCache T → T1 → Result (Option T)
+abbrev low.generic.reuse_cache.ReuseCache.get_or_build {T T1 : Type}
+    (_coredefaultDefaultInst : core.default.Default T)
+    (coreopsfunctionFnOnceT1TupleTInst : core.ops.function.FnOnce T1 Unit T) :=
+  rind.reuseCache.get_or_build coreopsfunctionFnOnceT1TupleTInst
 
-opaque low.generic.reuse_cache.ReuseCache.Insts.CoreCloneClone.clone
-  {T : Type _} (coremarkerCopyInst : core.marker.Copy T)
-  (coredefaultDefaultInst : core.default.Default T) :
-  low.generic.reuse_cache.ReuseCache T → Result
-    (low.generic.reuse_cache.ReuseCache T)
+abbrev low.generic.reuse_cache.ReuseCache.Insts.CoreCloneClone.clone {T : Type}
+    (_coremarkerCopyInst : core.marker.Copy T) (coredefaultDefaultInst : core.default.Default T) :=
+  rind.reuseCache.clone coredefaultDefaultInst
 
 /-! The wipe a drop runs, which no theorem calls. -/
 
@@ -530,7 +537,8 @@ opaque low.aarch64.sha1.sha1_compress_blocks
   : Array Std.U32 5#usize → Slice Std.U8 → Result (Array Std.U32 5#usize)
 
 /-! aws-lc's SHA-256 routines, behind their Rust wrappers. `Rind.Aarch64.Sha256Hw`
-states the first's contract, rind's HOL Light proof's theorem. -/
+proves the first's contract from the axiom `Rind.Aarch64.Generated.Sha256Hw`,
+which `admin/prove lean` generates from rind's Lean proof of the routine. -/
 
 opaque low.aarch64.sha256.compress_hw
   :
@@ -593,7 +601,7 @@ opaque low.aarch64.bignum_montsqr_p384.bignum_montsqr_p384
   Array Std.U64 6#usize → Array Std.U64 6#usize → Result (Array Std.U64
     6#usize)
 
-opaque low.aarch64.bignum_mux.bignum_mux
+opaque low.aarch64.bignum_mux.bignum_mux_unchecked
   :
   Std.U64 → Slice Std.U64 → Slice Std.U64 → Slice Std.U64 → Result
     (Slice Std.U64)
@@ -658,6 +666,11 @@ opaque high.curve.P384.Insts.RindHighCurveCurveStaticPrivateKeyVerifyingKeyScala
   {T0 : Type _} (midrngRandomSourceInst : mid.rng.RandomSource T0) :
   T0 → Result ((core.result.Result mid.p384.StaticPrivateKey error.Error) × T0)
 
+/-- P-521's ECDSA key generation, which the signing theorems model. -/
+opaque high.curve.P521.Insts.RindHighCurveCurveStaticPrivateKeyVerifyingKeyScalar.generate_random_key
+  {T0 : Type _} (midrngRandomSourceInst : mid.rng.RandomSource T0) :
+  T0 → Result ((core.result.Result mid.p521.StaticPrivateKey error.Error) × T0)
+
 /-! Whether the CPU runs pyca/verified-garbage's P-256, which reads no input,
 and its routines behind their Rust wrappers, whose contracts
 `Rind.Aarch64.VgP256` states. -/
@@ -693,30 +706,6 @@ opaque mid.p384.PrivateKey.new_random
 `dyn RandomSource`, which its protocols' theorems take as an input. -/
 
 opaque mid.p521.Scalar.random : Result (core.result.Result mid.p521.Scalar error.Error)
-
-/-! P-521's scalar multiplications, which stay opaque until the P-521 proofs
-cover them: by the generator through its comb table, by a point through
-s2n-bignum's `p521_jscalarmul`, and the public twin multiplication. -/
-
-opaque mid.p521.JacobianPoint.base_multiply : mid.p521.Scalar → Result mid.p521.JacobianPoint
-
-opaque mid.p521.JacobianPoint.multiply
-  : mid.p521.Scalar → mid.p521.AffinePoint → Result mid.p521.JacobianPoint
-
-opaque mid.p521.JacobianPoint.public_twin_multiply
-  : mid.p521.Scalar → mid.p521.Scalar → Slice (Array mid.p521.AffinePoint 8#usize) →
-    Result mid.p521.JacobianPoint
-
-opaque mid.p521.PrivateKey.public_key_uncompressed
-  : mid.p521.PrivateKey → Result (Array Std.U8 133#usize)
-
-opaque mid.p521.PrivateKey.diffie_hellman
-  :
-  mid.p521.PrivateKey → mid.p521.PublicKey → Result (core.result.Result
-    mid.p521.SharedSecret error.Error)
-
-opaque mid.p521.PublicKey.from_x962_uncompressed
-  : Slice Std.U8 → Result (core.result.Result mid.p521.PublicKey error.Error)
 
 /-! NEON's AES, which CPUs without the crypto extension run, and which no proof covers. -/
 
@@ -756,77 +745,8 @@ def low.aarch64.aes_cbc.aese_chained (y b : core.core_arch.arm_shared.neon.uint8
     Result core.core_arch.arm_shared.neon.uint8x16_t :=
   core.core_arch.arm_shared.neon.generated.vaeseq_u8 y b
 
-/-! s2n-bignum's ML-KEM polynomial routines, whose contracts
-`Rind.Aarch64.MlKemRoutines` states: the NTTs, mulcache, and sampler take the
-tables the translated wrappers in `low::aarch64::mlkem` pass, and the rest
-are called directly. mlkem-native's NEON ciphertext compression follows,
-behind wrappers that take only the destination and polynomial, except
-`mlkem_compress_d5`'s, which also passes its table itself. -/
-
-opaque low.aarch64.mlkem_ntt.mlkem_ntt
-  : low.generic.mlkem.MlkemPoly → Array Std.I16 80#usize → Array Std.I16 384#usize →
-    Result low.generic.mlkem.MlkemPoly
-
-opaque low.aarch64.mlkem_intt.mlkem_intt
-  : low.generic.mlkem.MlkemPoly → Array Std.I16 80#usize → Array Std.I16 384#usize →
-    Result low.generic.mlkem.MlkemPoly
-
-opaque low.aarch64.mlkem_mulcache_compute.mlkem_mulcache_compute
-  : low.generic.mlkem.MlkemMulCache → low.generic.mlkem.MlkemPoly → Array Std.I16 128#usize →
-    Array Std.I16 128#usize → Result low.generic.mlkem.MlkemMulCache
-
-/-- The sampler behind its wrapper, which passes rind's table, too long a
-literal for Lean to elaborate: `admin/prove` checks the table's text is
-s2n-bignum's, and that the wrapper is this one, which passes it:
-
-```rust
-pub(crate) fn mlkem_rej_uniform_vartime(r: &mut MlkemPoly, input: &[u8]) -> u64 {
-    super::mlkem_rej_uniform_vartime::mlkem_rej_uniform_vartime(r, input, &MLKEM_REJ_UNIFORM_TABLE)
-}
-
-```
--/
-opaque low.aarch64.mlkem.mlkem_rej_uniform_vartime
-  : low.generic.mlkem.MlkemPoly → Slice Std.U8 → Result (Std.U64 × low.generic.mlkem.MlkemPoly)
-
-opaque low.aarch64.mlkem_basemul_k2.mlkem_basemul_k2
-  : low.generic.mlkem.MlkemPoly → Array low.generic.mlkem.MlkemPoly 2#usize →
-    Array low.generic.mlkem.MlkemPoly 2#usize → Array low.generic.mlkem.MlkemMulCache 2#usize → Result low.generic.mlkem.MlkemPoly
-
-opaque low.aarch64.mlkem_basemul_k3.mlkem_basemul_k3
-  : low.generic.mlkem.MlkemPoly → Array low.generic.mlkem.MlkemPoly 3#usize →
-    Array low.generic.mlkem.MlkemPoly 3#usize → Array low.generic.mlkem.MlkemMulCache 3#usize → Result low.generic.mlkem.MlkemPoly
-
-opaque low.aarch64.mlkem_basemul_k4.mlkem_basemul_k4
-  : low.generic.mlkem.MlkemPoly → Array low.generic.mlkem.MlkemPoly 4#usize →
-    Array low.generic.mlkem.MlkemPoly 4#usize → Array low.generic.mlkem.MlkemMulCache 4#usize → Result low.generic.mlkem.MlkemPoly
-
-opaque low.aarch64.mlkem_reduce.mlkem_reduce
-  : low.generic.mlkem.MlkemPoly → Result low.generic.mlkem.MlkemPoly
-
-opaque low.aarch64.mlkem_tobytes.mlkem_tobytes
-  : Array Std.U8 384#usize → low.generic.mlkem.MlkemPoly → Result (Array Std.U8 384#usize)
-
-opaque low.aarch64.mlkem_tomont.mlkem_tomont
-  : low.generic.mlkem.MlkemPoly → Result low.generic.mlkem.MlkemPoly
-
-opaque low.aarch64.mlkem.mlkem_compress_d4
-  : Array Std.U8 128#usize → low.generic.mlkem.MlkemPoly → Result (Array Std.U8 128#usize)
-
-opaque low.aarch64.mlkem.mlkem_compress_d5
-  : Array Std.U8 160#usize → low.generic.mlkem.MlkemPoly → Result (Array Std.U8 160#usize)
-
-opaque low.aarch64.mlkem.mlkem_compress_d10
-  : Array Std.U8 320#usize → low.generic.mlkem.MlkemPoly → Result (Array Std.U8 320#usize)
-
-opaque low.aarch64.mlkem.mlkem_compress_d11
-  : Array Std.U8 352#usize → low.generic.mlkem.MlkemPoly → Result (Array Std.U8 352#usize)
-
 /-! pyca/verified-garbage's ML-KEM-768 routines, behind their Rust wrappers,
-whose contracts `Rind.Aarch64.VgMlKem` states, and the check for the SHA-3
-instructions encapsulation needs. -/
-
-opaque low.aarch64.mlkem768_vg.Encaps.check : Result (Option low.aarch64.mlkem768_vg.Encaps)
+whose contracts `Rind.Aarch64.VgMlKem` states. -/
 
 /-- VG's key generation and decapsulation, which never run on aarch64: the
 token proving they do is an empty enum, which `check` never returns. -/
@@ -959,12 +879,8 @@ opaque high.curve.P521.Insts.RindHighAgreementAgreePrivateKey.encode_scalar
   : mid.p521.PrivateKey → Slice Std.U8 →
     Result ((core.result.Result (Slice Std.U8) error.Error) × (Slice Std.U8))
 
-opaque high.curve.P521.Insts.RindHighAgreementAgreePrivateKey.load
-  : high.agreement.Algorithm → high.agreement.Source →
-    Result (core.result.Result (mid.p521.PrivateKey × high.agreement.PublicKey) error.Error)
-
 /-! The constant-time compares behind `low::generic::ct_equal`, whose inline
-assembly `Rind.Aarch64.CtEqual` states HOL Light's theorems about. -/
+assembly `Rind.Aarch64.CtEqualBindings` states HOL Light's theorems about. -/
 
 opaque low.aarch64.cpu.ct_compare_16
   : Array Std.U8 16#usize → Array Std.U8 16#usize → Result Std.Usize
@@ -972,19 +888,8 @@ opaque low.aarch64.cpu.ct_compare_16
 opaque low.aarch64.cpu.ct_compare_bytes : Slice Std.U8 → Slice Std.U8 → Result Std.U8
 
 
-/-! Curve routines `low::aarch64::wide_mux` also exports that nothing above
-names. The translation leaves `crate::low` opaque, so each is named here for
-the abbrev below; the others are declared above. The type is the one Aeneas
-gives the Rust signature: a `&mut` buffer is an argument and the result, and a
-returned word is the result's first component. -/
-
 opaque low.aarch64.p521_jmixadd.p521_jmixadd :
   Array Std.U64 27#usize → Array Std.U64 27#usize → Array Std.U64 18#usize → Result (Array Std.U64 27#usize)
-
-opaque low.aarch64.p521_jscalarmul.p521_jscalarmul
-  :
-  Array Std.U64 27#usize → Array Std.U64 9#usize → Array Std.U64 27#usize →
-    Result (Array Std.U64 27#usize)
 
 /-! `low::aarch64::wide_mux` picks each routine's `_alt` or narrow schedule by
 the core's multiplier, which the translation cannot see. This model is the
@@ -1181,11 +1086,32 @@ def high.curve.P384.Insts.RindHighCurveCurveStaticPrivateKeyVerifyingKeyScalar.o
   let o ← rind.der.high.asn1.oid.secp384r1
   ok (oidOfDer o)
 
-/-! SLH-DSA's multi-lane hashing: which kernel runs, the eight-way SHA-256
-entry point, and the multi-way SHAKE256 glue, whose function-pointer
-dispatch Aeneas cannot translate. No proof assumes anything about them yet. -/
+/-- `P521::oid`, `Rind.Der`'s `secp521r1`; its clone is the identity. -/
+def high.curve.P521.Insts.RindHighCurveCurveStaticPrivateKeyVerifyingKeyScalar.oid :
+    Result high.asn1.ObjectId := do
+  let o ← rind.der.high.asn1.oid.secp521r1
+  ok (oidOfDer o)
 
-opaque low.generic.keccak4x.sha3_keccak8x_available : Result Bool
+/-! SLH-DSA's multi-lane hashing: the eight-way SHA-256 entry point and the
+multi-way SHAKE256 glue, whose lane borrows and function-pointer dispatch
+Aeneas cannot translate. `Rind.Aarch64.SlhDsaGlue` models both, quoting their
+Rust, and its theorems take them to be those models (`SlhDsaGlue.Glue`). -/
+
+/-- Whether SLH-DSA's SHAKE256 hashes eight lanes at once: never off
+x86_64, modelled by hand, since the translation leaves `crate::low` opaque.
+`admin/prove` fails unless this quote is still that Rust:
+
+```rust
+pub(crate) fn sha3_keccak8x_available() -> bool {
+    #[cfg(rind_backend = "x86_64")]
+    return super::super::x86_64::cpu::HaveAvx512Vl::check().is_some();
+    #[cfg(not(rind_backend = "x86_64"))]
+    false
+}
+
+```
+-/
+def low.generic.keccak4x.sha3_keccak8x_available : Result Bool := ok false
 
 opaque low.aarch64.sha256x8.sha256_finish_x8 :
   Array Std.U32 8#usize → Slice (Slice Std.U8) → Array Std.U8 8#usize →

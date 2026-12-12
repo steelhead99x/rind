@@ -120,7 +120,6 @@ macro_rules! e8 {
     };
 }
 
-// Transliterated from s2n-bignum's arm/generic/bignum_demont.S.
 /// Convert from (almost-)Montgomery form z := (x / 2^{64k}) mod m
 ///
 /// Inputs x[k], m[k]; output z[k]
@@ -128,10 +127,22 @@ macro_rules! e8 {
 /// Does z := (x / 2^{64k}) mod m, hence mapping out of Montgomery domain.
 /// In other words, this is a k-fold Montgomery reduction with same-size input.
 /// This can handle almost-Montgomery inputs, i.e. any k-digit bignum.
-#[inline(never)]
 pub(crate) fn bignum_demont(z: &mut [u64], x: &[u64], m: &[u64]) {
     assert!(z.len() == x.len());
     assert!(z.len() == m.len());
+    // SAFETY: the arguments passed the assertions `bignum_demont_unchecked` needs.
+    unsafe { bignum_demont_unchecked(z, x, m) }
+}
+
+// Transliterated from s2n-bignum's arm/generic/bignum_demont.S.
+/// `bignum_demont` without its assertions: the `asm!` block alone, which
+/// `admin/prove` leaves opaque while it translates the checks.
+///
+/// # Safety
+///
+/// The arguments pass `bignum_demont`'s assertions.
+#[inline(never)]
+unsafe fn bignum_demont_unchecked(z: &mut [u64], x: &[u64], m: &[u64]) {
     // SAFETY: inline assembly. see [crate::low::inline_assembly_safety] for safety info.
     unsafe {
         core::arch::asm!(
@@ -240,6 +251,8 @@ pub(crate) fn bignum_demont(z: &mut [u64], x: &[u64], m: &[u64]) {
         // clobbers
         out("x10") _,
         out("x11") _,
+        out("x12") _,
+        out("x13") _,
         out("x4") _,
         out("x5") _,
         out("x6") _,
@@ -254,5 +267,8 @@ pub(crate) fn bignum_demont(z: &mut [u64], x: &[u64], m: &[u64]) {
 #[cfg_attr(coverage_nightly, coverage(off))]
 #[test]
 fn abi() {
-    crate::low::abi::call!(bignum_demont, &mut [0; 4], &[1; 4], &[u64::MAX; 4]);
+    // SAFETY: the arguments pass `bignum_demont`'s assertions.
+    unsafe {
+        crate::low::abi::call!(unsafe bignum_demont_unchecked, &mut [0; 4], &[1; 4], &[u64::MAX; 4]);
+    }
 }

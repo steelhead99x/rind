@@ -248,8 +248,9 @@ ARM_IMPORTS = [
         "dir": "crypto/poly1305",
         "tag": "poly1305",
         "notice": [
+            "Copyright (c) 2014, Google Inc.",
             "Public domain: the neon2 version in SUPERCOP by D. J. Bernstein and",
-            "Peter Schwabe, as BoringSSL imported it. Copyright (c) 2014, Google Inc.",
+            "Peter Schwabe, as BoringSSL imported it.",
             "SPDX-License-Identifier: ISC",
         ],
         "local": "._",
@@ -464,9 +465,9 @@ IMPORTS_64 = [
     },
     # RSAZ's dual exponentiation, which aws-lc runs for the CRT of RSA-2048,
     # 3072, and 4096 with AVX-512 IFMA, and rind for the keys
-    # pyca/verified-garbage's CRT does not take: RSA-3072 without AVX512_FP16,
-    # where VG's measured slower, and a modulus a word narrower than its two
-    # primes, which rind's 2048-bit floor leaves only for 4096-bit-class keys.
+    # pyca/verified-garbage's CRT does not take: a modulus a word narrower than
+    # its two primes, which rind's 2048-bit floor leaves only for 3072- and
+    # 4096-bit-class keys.
     # Products on 256-bit vectors over 52-bit limbs, two moduli at once, and
     # the gather of a table entry for each. `ones` runs on through `zeros`.
     # The two sizes' tables match, so the 4k import checks its against the

@@ -1,7 +1,7 @@
 ---
 // One host's or tier's times: a row per operation, a column per library, each
 // cell its time, its time over the fastest's, its proof, and rind's gap.
-import { type Host, libraryName, marks, ratio, type Tier } from "../lib/benchmarks";
+import { type Host, libraryName, marks, proofMark, ratio, type Tier } from "../lib/benchmarks";
 
 interface Props {
 	times: Host | Tier;
@@ -45,8 +45,12 @@ const proofs = "proofs" in t ? t.proofs : undefined;
 												<small title={`${ratio(c[2])} the time of the fastest, ${libraryName(t.fastest[r.id])}`}>{ratio(c[2])}</small>
 											)}
 											{m.proof !== undefined && (
-												<a href={`#proof-${m.proof + 1}`} title="Verified code: its proof">
-													✓
+												<a
+													href={`#proof-${m.proof + 1}`}
+													title={`${proofMark(m.proof).meaning}: its proof`}
+													aria-label={`${proofMark(m.proof).meaning}: its proof`}
+												>
+													{proofMark(m.proof).glyph}
 												</a>
 											)}
 											{m.gap !== undefined && (

@@ -1,5 +1,6 @@
 (*
- * SPDX-License-Identifier: Apache-2.0 OR ISC OR MIT-0
+ * Copyright 2007-2016 The OpenSSL Project Authors. All Rights Reserved.
+ * SPDX-License-Identifier: Apache-2.0
  *)
 
 (* ========================================================================= *)
@@ -33,6 +34,7 @@
    state and the 752 bytes below SP, writing only the last two. *)
 
 needs "aarch32/proofs/base.ml";;
+needs "armv7/lib.ml";;
 needs "x86/proofs/utils/sha512_spec.ml";;
 needs "aarch32/proofs/consttime.ml";;
 
@@ -1626,43 +1628,6 @@ let () =
 (* Reading K512 from the code.                                               *)
 (* ------------------------------------------------------------------------- *)
 
-let SHA512_READ_BYTELIST_EQ_BYTES = prove
- (`!(x:int32) l k (s:aarch32state).
-        read (memory :> bytelist(x,k)) s = l <=>
-        LENGTH l = k /\
-        read (memory :> bytes(x,k)) s = num_of_bytelist l`,
-  REWRITE_TAC[READ_COMPONENT_COMPOSE; bytelist; through; read] THEN
-  MESON_TAC[NUM_OF_BYTELIST_OF_NUM_EQ; BYTELIST_OF_NUM_OF_BYTELIST;
-            READ_BYTES_BOUND_ALT; LENGTH_BYTELIST_OF_NUM]);;
-
-let SHA512_LOADED_BYTES64 = prove
- (`!(s:aarch32state) (a:int32) b0 b1 b2 b3 b4 b5 b6 b7.
-     bytes_loaded s a [b0;b1;b2;b3;b4;b5;b6;b7]
-     ==> read (memory :> bytes64 a) s =
-         word(num_of_bytelist [b0;b1;b2;b3;b4;b5;b6;b7])`,
-  REWRITE_TAC[bytes_loaded; SHA512_READ_BYTELIST_EQ_BYTES] THEN
-  REWRITE_TAC[bytes64; asword; READ_COMPONENT_COMPOSE; through; read] THEN
-  CONV_TAC(ONCE_DEPTH_CONV LENGTH_CONV) THEN SIMP_TAC[]);;
-
-(* SHA512_ARMV4_READ64 off: the doubleword the code holds at pc + off,
-   `aligned_bytes_loaded s (word pc) sha512_armv4_mc ==>
-    read (memory :> bytes64 (word (pc + off))) s = word v`. *)
-let SHA512_ARMV4_READ64 =
-  let mc_th = sha512_armv4_mc in
-  fun off ->
-    let th = SPECL [`s:aarch32state`; `word pc:int32`; `sha512_armv4_mc`;
-                    mk_small_numeral off; `8`]
-               aligned_bytes_loaded_sub_list in
-    let th = CONV_RULE (LAND_CONV (RAND_CONV DIVIDES_CONV) THENC
-               RAND_CONV (RAND_CONV (REWRITE_CONV[mc_th] THENC SUB_LIST_CONV) THENC
-                          REWR_CONV aligned_bytes_loaded)) th in
-    let th = MATCH_MP SHA512_LOADED_BYTES64 (CONJUNCT2 (UNDISCH (REWRITE_RULE[] th))) in
-    let th = CONV_RULE (RAND_CONV (RAND_CONV (REWRITE_CONV[num_of_bytelist] THENC
-                                              DEPTH_CONV WORD_NUM_RED_CONV THENC
-                                              NUM_REDUCE_CONV))) th in
-    let th = REWRITE_RULE[GSYM WORD_ADD; ADD_CLAUSES] th in
-    GEN_ALL (DISCH_ALL th);;
-
 (* K512's 80 constants, as VLD1.64 reads them. *)
 let SHA512_K_LOADS =
   let kel t = mk_comb(mk_comb(`EL:num->int64 list->int64`, mk_small_numeral t),
@@ -1677,7 +1642,7 @@ let SHA512_K_LOADS =
            list_mk_conj(map fact (0--79))),
     DISCH_TAC THEN
     MAP_EVERY (fun t -> MP_TAC(SPECL [`pc:num`; `s:aarch32state`]
-                                 (SHA512_ARMV4_READ64 (8 * t)))) (0--79) THEN
+                                 (CODE_READ_RULE sha512_armv4_mc (8 * t)))) (0--79) THEN
     ASM_REWRITE_TAC[WORD_ADD] THEN REPEAT(DISCH_THEN SUBST1_TAC) THEN
     REWRITE_TAC[sha512_constants] THEN CONV_TAC(DEPTH_CONV EL_CONV) THEN
     CONV_TAC WORD_REDUCE_CONV);;

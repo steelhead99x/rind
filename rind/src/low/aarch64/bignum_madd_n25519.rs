@@ -269,6 +269,7 @@ pub(crate) fn bignum_madd_n25519(z: &mut [u64; 4], x: &[u64; 4], y: &[u64; 4], c
         out("x14") _,
         out("x15") _,
         out("x16") _,
+        out("x17") _,
         out("x20") _,
         out("x4") _,
         out("x5") _,

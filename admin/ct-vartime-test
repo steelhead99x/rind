@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Tests admin/ct-vartime's scans on synthetic code.
+"""Tests admin/ct-vartime's MXCSR control-flow scan on synthetic x86 code,
+and its 26-bit Poly1305 proofs on synthetic ARMv5TE and RISC-V code.
 
 Usage: admin/ct-vartime-test
 """
@@ -8,6 +9,7 @@ import collections
 import importlib.machinery
 import importlib.util
 import os
+import re
 import sys
 import unittest
 
@@ -82,49 +84,255 @@ class Dispatch(unittest.TestCase):
         self.assertIn("cannot follow", str(e.exception))
 
 
-def mul16_objects():
-    """One section per `MUL16` function, plus the planted RISC-V branch.
-    The planted long multiply is an `umull`; the others are plain adds."""
-    o = object.__new__(cv.Objects)
-    o.names = {}
-    o.entries = {}
-    o.local = {}
-    o.defined = {}
-    o.relocs = {}
-    o.labels = {}
-    o.insns = {}
-    for function, planted in cv.MUL16.items():
-        node = (MEMBER, function)
-        o.names[function] = function
-        o.labels[node] = [(0, function)]
-        o.insns[node] = [(0, "umull", "r0, r1, r2, r3") if planted else (0, "add", "r0, r1")]
-    branch = cv.SECRET_BRANCH
-    node = (MEMBER, branch)
-    o.names[branch] = branch
-    o.labels[node] = [(0, branch)]
-    o.insns[node] = [(0, "andi", "a2, a1, 1"), (4, "beqz", "a2, 0x8")]
-    return o
+def fixture_insns(text):
+    """Instructions as [(offset, mnemonic, operands)], from lines that may
+    start with their offset; the rest are four bytes apart."""
+    insns = []
+    auto = 0
+    for line in text.strip().splitlines():
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        if re.match(r"^[0-9a-fx]+:", line):
+            off, rest = line.split(":", 1)
+            off = int(off, 16)
+            rest = rest.strip()
+        else:
+            off, rest = auto, line
+            auto += 4
+        piece = rest.split(None, 1)
+        insns.append((off, piece[0], piece[1] if len(piece) > 1 else ""))
+    return insns
 
 
-class Mul16Scan(unittest.TestCase):
-    def test_scan_returns_five(self):
-        node = (MEMBER, ".text")
-        o = mul16_objects()
-        o.labels[node] = [(0, "f")]
-        o.insns[node] = []
-        for pattern, helpers in ((cv.LONG_MULTIPLY, cv.MUL_HELPERS), (cv.RISCV_MUL, None)):
-            findings, paths, reached, followed, switched = cv.scan(o, [node], pattern, helpers)
-            self.assertEqual(findings, {})
-            self.assertEqual(paths, {})
-            self.assertEqual(reached, 1)
-            self.assertEqual(followed, 0)
-            self.assertEqual(switched, set())
+class Mul16(unittest.TestCase):
+    def test_bit31_proof(self):
+        """The ARMv5TE proof accepts a `mul` whose operands both come from
+        `orr #0x80000000`, through copies and stack slots, and rejects a raw
+        half, a multiply by five, and a slot or register a later write
+        clobbers."""
+        def proofs(text):
+            got = cv.prove_multiplies(fixture_insns(text))
+            assert got is not None, text
+            return got
 
-    def test_check_mul16_unpacks_both_scans(self):
-        o = mul16_objects()
-        for target in ("thumbv6m-none-eabi+mul16", "riscv32i-unknown-none-elf+mul16"):
-            lines, failed = cv.check_mul16(o, target)
-            self.assertFalse(failed, "\n".join(lines))
+        assert proofs("orr r0, r1, #-2147483648\norr r2, r3, #-2147483648\nmul r4, r0, r2") == [
+            ("mul r4, r0, r2", True)
+        ]
+        assert proofs(
+            "orr r0, r1, #0x80000000\nmov r4, r0\norr r2, r3, #-2147483648\nmul r5, r4, r2"
+        )[0][1]
+        assert proofs(
+            "orr r0, r1, #-2147483648\nstr r0, [sp, #4]\norr r2, r3, #-2147483648\n"
+            "ldr r4, [sp, #4]\nmul r5, r4, r2"
+        )[0][1]
+        assert proofs(
+            "orr r0, r1, #-2147483648\norr r2, r3, #-2147483648\nmla r4, r0, r2, r5"
+        )[0][1]
+        loop = proofs(
+            "0x0: orr r0, r1, #-2147483648\n0x4: str r0, [sp, #4]\n0x8: b 0x10\n"
+            "0x10: ldr r2, [sp, #4]\n0x14: orr r3, r4, #-2147483648\n"
+            "0x18: mul r5, r2, r3\n0x1c: b 0x10"
+        )
+        assert loop == [("mul r5, r2, r3", True)], loop
+        assert proofs(
+            "mov r2, #255\norr r2, r2, #65280\nand r3, r0, r2\nand r1, r1, r2\nmul r0, r1, r3"
+        ) == [("mul r0, r1, r3", False)]
+        assert proofs("mov r2, #5\nmul r1, r0, r2") == [("mul r1, r0, r2", False)]
+        assert proofs("orr r0, r0, #-2147483648\nmul r2, r0, r1") == [("mul r2, r0, r1", False)]
+        assert proofs("mov r3, #5\nmla r0, r1, r3, r2") == [("mla r0, r1, r3, r2", False)]
+        # Every register an instruction writes loses its proof, not only the
+        # first operand: `ldrd`, a long multiply, `pop`, and `ldmia sp!`.
+        top2 = "orr r4, r1, #-2147483648\norr r5, r1, #-2147483648\n"
+        assert not proofs(top2 + "ldrd r4, r5, [r0]\nmul r0, r5, r5")[0][1]
+        assert not proofs(top2 + "umull r4, r5, r2, r3\nmul r0, r5, r5")[0][1]
+        assert not proofs(top2 + "pop {r4, r5}\nmul r0, r5, r5")[0][1]
+        assert not proofs(top2 + "ldmia sp!, {r4, r5}\nmul r0, r5, r5")[0][1]
+        assert not proofs(top2 + "ldm r0, {r2, r5}\nmul r0, r5, r5")[0][1]
+        assert not proofs(top2 + "ldr r2, [r5], #4\nmul r0, r5, r5")[0][1]
+        # A slot loses its proof when a raw value is stored over it, by `strd`
+        # or through a register that points into the frame.
+        spill = "orr r2, r1, #-2147483648\nstr r2, [sp, #8]\nand r3, r1, #255\n"
+        reload = "ldr r4, [sp, #8]\norr r6, r1, #-2147483648\nmul r0, r4, r6"
+        assert not proofs(spill + "strd r3, r2, [sp, #8]\n" + reload)[0][1]
+        assert proofs("orr r2, r1, #-2147483648\nstrd r2, r2, [sp, #8]\nldrd r4, r5, [sp, #8]\nmul r0, r4, r5")[0][1]
+        assert not proofs(spill + "add r7, sp, #8\nstr r3, [r7]\n" + reload)[0][1]
+        assert not proofs("mov fp, sp\n" + spill + "str r3, [fp, #8]\n" + reload)[0][1]
+        assert not proofs("add r7, sp, #4\n" + spill + "str r3, [r7, #4]\n" + reload)[0][1]
+        assert proofs("add r7, sp, #4\n" + spill + "str r3, [r7, #8]\n" + reload)[0][1]
+        assert not proofs("mov r7, sp\nadd r7, r7, r0\n" + spill + "str r3, [r7]\n" + reload)[0][1]
+        # A callee handed a frame address, or a pointer loaded once one
+        # escaped, may store over a slot. A store through an argument may not.
+        assert not proofs(spill + "add r0, sp, #8\nbl 0x100\n" + reload)[0][1]
+        assert not proofs("add r1, sp, #8\nstr r1, [r0]\n" + spill + "ldr r5, [r0]\nstr r3, [r5]\n" + reload)[0][1]
+        assert proofs(spill + "str r3, [r0]\n" + reload)[0][1]
+
+    def test_secret_branch_proof(self):
+        """The RISC-V proof rejects a branch on a value loaded from memory
+        other than the stack, through any arithmetic, registers, stack slots,
+        and calls, and accepts one on an argument, a length, or a pointer."""
+        def fx(text):
+            """The instructions, and a `ret` after them to branch to."""
+            return fixture_insns(text if re.search(r"^\s*0x", text, re.M) else text + "\nret")
+
+        def branches(text, entry_secret=False):
+            return cv.secret_branches(fx(text), entry_secret)
+
+        load = "lw a1, 0(a0)\n"
+        # The two shapes the bit-op heuristic missed (#1591): the mask
+        # `bit - 1` of a loaded bit, and the sign of a sum of loaded words.
+        assert branches(load + "andi a2, a1, 1\naddi a2, a2, -1\nbnez a2, 0x10") == ["bnez a2, 0x10"]
+        assert branches(load + "lw a3, 4(a0)\nadd a0, a1, a3\nbltz a0, 0x10") == ["bltz a0, 0x10"]
+        assert branches(load + "andi a2, a1, 1\nbeqz a2, 0xc") == ["beqz a2, 0xc"]
+        assert branches(load + "andi a2, a1, 1\nmv a3, a2\nbnez a3, 0x10") == ["bnez a3, 0x10"]
+        assert branches(load + "slli a2, a1, 31\nbeqz a2, 0xc") == ["beqz a2, 0xc"]
+        assert branches(load + "mulhu a2, a1, a1\nbltu a2, a1, 0xc") == ["bltu a2, a1, 0xc"]
+        assert branches("lbu a2, 3(a0)\nc.andi a2, 1\nc.beqz a2, 0xc") == ["c.beqz a2, 0xc"]
+        assert branches(load + "c.add a2, a1\nc.bnez a2, 0xc") == ["c.bnez a2, 0xc"]
+        # On a loop's back edge, a value the previous pass loaded.
+        assert branches(
+            "0x0: li a2, 0\n0x4: bnez a2, 0x10\n0x8: lw a2, 0(a0)\n0xc: j 0x4\n0x10: ret"
+        ) == ["bnez a2, 0x10"]
+        # Arguments and constants are public, and so are lengths and
+        # pointers computed from them, as a public length's `slli; add; bnez`.
+        assert branches("bnez a2, 0x4") == []
+        assert branches("slli a2, a1, 4\nadd a2, a2, a0\nbnez a2, 0xc") == []
+        assert branches("andi a2, a1, 1\naddi a2, a2, -1\nbnez a2, 0xc") == []
+        # A loop over public blocks, whose end is spilled and reloaded, with
+        # secret arithmetic beside it.
+        assert branches("""
+            0x00: slli a2, a2, 4
+            0x04: add a2, a2, a1
+            0x08: sw a2, 0x24(sp)
+            0x0c: lw t0, 0x10(a0)
+            0x10: lw a3, 0(a1)
+            0x14: add t0, t0, a3
+            0x18: srli a4, t0, 26
+            0x1c: and t0, t0, a4
+            0x20: addi a1, a1, 16
+            0x24: lw a5, 0x24(sp)
+            0x28: bne a1, a5, 0x10
+            0x2c: sw t0, 0x10(a0)
+            0x30: ret
+        """) == []
+        # Every load through a pointer is secret, a length or count too.
+        assert branches("lw s2, 0x38(a1)\nli a0, 0x11\nbgeu s2, a0, 0xc") == ["bgeu s2, a0, 0xc"]
+        # A callee may be handed secrets in its arguments and on the stack.
+        assert branches("andi a2, a0, 1\nbeqz a2, 0x8", entry_secret=True) == ["beqz a2, 0x8"]
+        assert branches("lw a2, 0x10(sp)\nbeqz a2, 0x8", entry_secret=True) == ["beqz a2, 0x8"]
+        assert branches("sw zero, 0x10(sp)\nlw a2, 0x10(sp)\nbeqz a2, 0xc", entry_secret=True) == []
+        # A secret loaded value spilled to the stack and reloaded is still
+        # secret, and a public value stored over its slot is not.
+        spill = load + "sw a1, 8(sp)\n"
+        assert branches(spill + "lw a2, 8(sp)\nbnez a2, 0x10") == ["bnez a2, 0x10"]
+        assert branches(spill + "li a3, 0\nsw a3, 8(sp)\nlw a2, 8(sp)\nbnez a2, 0x18") == []
+        assert branches(spill + "sw zero, 8(sp)\nlw a2, 8(sp)\nbnez a2, 0x14") == []
+        assert branches(spill + "lw a2, 12(sp)\nbnez a2, 0x10") == []
+        # A byte reload from inside a secret word is secret; a public byte
+        # stored over another byte of it clears only that byte.
+        assert branches(spill + "sb zero, 8(sp)\nlbu a2, 11(sp)\nbnez a2, 0x14") == ["bnez a2, 0x14"]
+        assert branches(spill + "sw zero, 8(sp)\nlbu a2, 11(sp)\nbnez a2, 0x14") == []
+        # A store through a pointer the frame's address cannot reach leaves
+        # each slot as it was. Through one computed from `sp`, or any once
+        # that address is in memory, a secret makes every slot secret.
+        public_slot = "sw a2, 8(sp)\n" + load
+        assert branches(public_slot + "sw a1, 4(a0)\nlw a3, 8(sp)\nbnez a3, 0x14") == []
+        assert branches(
+            "addi a4, sp, 12\n" + public_slot + "sw a1, 0(a4)\nlw a3, 8(sp)\nbnez a3, 0x18"
+        ) == ["bnez a3, 0x18"]
+        assert branches(
+            "addi a4, sp, 12\nsw a4, 0(a5)\n" + public_slot + "sw a1, 4(a0)\nlw a3, 8(sp)\nbnez a3, 0x1c"
+        ) == ["bnez a3, 0x1c"]
+        # A call returns secrets in the registers it may write, keeps the
+        # callee-saved ones, and writes secrets to every slot when it may
+        # reach the frame, as `memcpy` into a stack buffer does.
+        assert branches("jalr ra\nbnez a0, 0x8") == ["bnez a0, 0x8"]
+        assert branches(load + "andi a0, a1, 1\njalr ra\nli a0, 0\nbnez a0, 0x14") == []
+        assert branches("mv s0, a2\njalr ra\nbnez s0, 0xc") == []
+        assert branches("sw a2, 8(sp)\njalr ra\nlw a3, 8(sp)\nbnez a3, 0x10") == []
+        assert branches(
+            "sw zero, 8(sp)\naddi a0, sp, 8\njalr ra\nlw a3, 8(sp)\nbnez a3, 0x14"
+        ) == ["bnez a3, 0x14"]
+        # An instruction the proof does not model fails it, as does an
+        # indirect jump, a branch out of the function, or a taint that does
+        # not settle, each saying which.
+        for text, why in (
+            ("csrr a0, mcycle\nbnez a0, 0x8", "holds `csrr a0, mcycle`, which the branch proof does not model"),
+            ("fence\nbnez a0, 0x8", "holds `fence`, which the branch proof does not model"),
+            ("sub sp, sp, a0", "holds `sub sp, sp, a0`, which the branch proof does not model"),
+            ("jr a5", "jumps indirectly at `jr a5`"),
+            ("bnez a0, 0x100", "jumps out of the function at `bnez a0, 0x100`"),
+        ):
+            with self.assertRaisesRegex(cv.Unproven, "^" + re.escape(why) + "$"):
+                branches(text)
+
+    def test_secret_branch_budget(self):
+        """A taint still moving when the step budget runs out fails the proof
+        as unsettled. Each pass of this loop moves the secret one slot down
+        a chain of `n`, so a long chain outlasts the budget."""
+        def chain(n):
+            moves = "".join("lw t1, {}(sp)\nsw t1, {}(sp)\n".format(4 * k, 4 * (k - 1)) for k in range(1, n + 1))
+            loop = "lw t0, 0(a0)\n" + moves + "sw t0, {}(sp)\n".format(4 * n)
+            end = 4 * (2 * n + 4)
+            return fixture_insns(loop + "bnez a1, {:#x}\nj 0x0\nret".format(end))
+        assert cv.secret_branches(chain(8)) == []
+        with self.assertRaisesRegex(cv.Unproven, "^did not settle in "):
+            cv.secret_branches(chain(80))
+
+    def test_secret_branch_roots(self):
+        """The RISC-V driver checks `blocks` and `tag` with every Poly1305 or
+        mul16 function they call, each copy of one by its own section, and
+        rejects a branch on a secret in any."""
+        blocks, tag = cv.BRANCH_ROOTS
+        helper = "rind::low::generic::mul16::mul16"
+        planted = "lw a1, 0(a0)\nandi a1, a1, 1\naddi a1, a1, -1\nbnez a1, 0x14\nmv a1, a2\nret"
+
+        class Stub:
+            """`Objects` with one function per section, each named as its
+            section, calling the sections listed with it."""
+            def __init__(self, funcs):
+                self.labels = {node: [(0, name)] for node, (name, _, _) in funcs.items()}
+                self.insns = {node: fixture_insns(text) for node, (_, text, _) in funcs.items()}
+                self.relocs = {node: [(0, to) for to in calls] for node, (_, _, calls) in funcs.items()}
+
+            def name(self, label):
+                return label
+
+            def section_name(self, node):
+                return self.labels[node][0][1]
+
+            def resolve(self, _member, target):
+                return target
+
+        def check(tag_body, second_copy):
+            a, b = ("a.o", ".text.helper"), ("b.o", ".text.helper")
+            return cv.check_secret_branches(Stub({
+                ("a.o", ".text.blocks"): (blocks, "bnez a2, 0x4\nret", [a]),
+                ("b.o", ".text.tag"): (tag, tag_body, [b]),
+                a: (helper, "ret", []),
+                b: (helper, second_copy, []),
+                ("c.o", ".text.planted"): (cv.SECRET_BRANCH, planted, []),
+            }))
+
+        lines, failed = check("ret", "ret")
+        assert not failed, lines
+        # `tag` is handed secrets, so a branch on its arguments is one.
+        lines, failed = check("bnez a0, 0x4\nret", "ret")
+        assert failed and "{}: bnez a0, 0x4".format(tag) in "\n".join(lines), lines
+        # A second copy of a helper, named as the first, is checked too.
+        lines, failed = check("ret", "bnez a0, 0x4\nret")
+        assert failed and "{}: bnez a0, 0x4".format(helper) in "\n".join(lines), lines
+
+    def test_arm_parts(self):
+        """A mnemonic ending in what reads as a condition keeps its name."""
+        assert cv.arm_parts("muls r0, r1, r2")[:2] == ("mul", "")
+        assert cv.arm_parts("mulls r0, r1, r2")[:2] == ("mul", "ls")
+        assert cv.arm_parts("mls r0, r1, r2, r3")[:2] == ("mls", "")
+        assert cv.arm_parts("umlal r4, r5, r1, r2")[:2] == ("umlal", "")
+        assert cv.arm_parts("teq r0, r1")[:2] == ("teq", "")
+        assert cv.arm_parts("movs r0, r1")[:2] == ("mov", "")
+        assert cv.arm_parts("bls 0x20")[:2] == ("b", "ls")
+        assert cv.arm_parts("bicne r0, r0, r1")[:2] == ("bic", "ne")
 
 
 if __name__ == "__main__":

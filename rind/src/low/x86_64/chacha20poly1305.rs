@@ -226,9 +226,10 @@ static CONSTS: Consts = Consts {
 /// tag in `rax` and `rdx` where aws-lc writes it to `data`, which spares it
 /// reloading `data`'s address from its frame.
 macro_rules! routine {
-    ($(#[$doc:meta])* $name:ident, $file:literal) => {
+    ($(#[$doc:meta])* $name:ident, $file:literal $(, $section:literal, $align:literal)?) => {
         $(#[$doc])*
         #[unsafe(naked)]
+        $(#[cfg_attr(target_vendor = "apple", unsafe(link_section = $section))])?
         unsafe extern "sysv64" fn $name(
             out: *mut u8,
             input: *const u8,
@@ -237,10 +238,8 @@ macro_rules! routine {
             aad_len: usize,
             data: *const Data,
         ) -> u128 {
-            // aws-lc's alignment, which raises the section's on ELF but
-            // would pad after the label on Mach-O, whose functions share
-            // one, as `admin/import-aws-lc` says; and its CFI, which Apple's
-            // flavor lacks.
+            // Only the seal routines align loops. Give them the ELF entry
+            // alignment on Mach-O too, in a section each so it pads nothing.
             #[cfg(not(target_vendor = "apple"))]
             core::arch::naked_asm!(
                 ".align 64",
@@ -253,6 +252,7 @@ macro_rules! routine {
             );
             #[cfg(target_vendor = "apple")]
             core::arch::naked_asm!(
+                $($align,)?
                 include_str!(concat!("chacha20poly1305/", $file, ".apple.s")),
                 chacha20_consts = sym CONSTS,
                 options(att_syntax),
@@ -264,7 +264,7 @@ macro_rules! routine {
 routine!(
     /// Seals with the AVX2 half, `sealAvx2` in Lean.
     seal_avx2,
-    "seal_avx2"
+    "seal_avx2", "__TEXT,__text_seal_avx2", ".p2align 6"
 );
 routine!(
     /// Opens with the AVX2 half, `openAvx2` in Lean.
@@ -274,7 +274,7 @@ routine!(
 routine!(
     /// Seals with the SSE4.1 half, `sealSse` in Lean.
     seal_sse,
-    "seal_sse"
+    "seal_sse", "__TEXT,__text_seal_sse", ".p2align 6"
 );
 routine!(
     /// Opens with the SSE4.1 half, `openSse` in Lean.

@@ -43,6 +43,9 @@ fn main() {
     // Family 1Ah is Zen 5's, whose AES-GCM runs verified-garbage's AVX-512
     // code for long messages.
     let zen5 = amd && family == 0x1a;
+    // Family 1Ah model 44h, Zen 5's Granite Ridge die, where RSA-2048's CRT
+    // takes verified-garbage's form for two 512-bit multipliers.
+    let desktop_zen5 = amd && eax1 & 0x0fff_0ff0 == 0x00b4_0f40;
 
     // Every feature `rind/src/low/x86_64/cpu.rs` reads, so the scans show
     // which dispatch paths each CPU selects, plus `sha512`, which rind records
@@ -53,6 +56,7 @@ fn main() {
         ("zen3", zen3),
         ("zen4", zen4),
         ("zen5", zen5),
+        ("desktop_zen5", desktop_zen5),
         ("adx", is_x86_feature_detected!("adx")),
         ("aes", is_x86_feature_detected!("aes")),
         ("vaes", is_x86_feature_detected!("vaes")),
@@ -80,9 +84,16 @@ fn main() {
     ];
     let has = |name| cpuid.iter().any(|&(n, v)| n == name && v);
 
-    let avx512_aes_gcm = ["avx512f", "avx512bw", "avx512vl", "vaes", "vpclmulqdq"]
-        .into_iter()
-        .all(has);
+    let avx512_aes_gcm = [
+        "avx512f",
+        "avx512bw",
+        "avx512vl",
+        "vaes",
+        "vpclmulqdq",
+        "bmi2",
+    ]
+    .into_iter()
+    .all(has);
 
     let cpuid = cpuid
         .iter()

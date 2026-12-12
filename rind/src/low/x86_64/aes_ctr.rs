@@ -79,42 +79,58 @@ fn hw_ctr32(key: &HwKey, ivec: &[u8; 16], inout: &mut [[u8; 16]]) {
 /// the next run at `ivec`'s first 12 bytes again. The counter is public, as
 /// VG's constant-time theorem and aws-lc's routine, which splits there too,
 /// let it be.
-fn vg_ctr32(key: &HwKey, _: HaveVaesForVgAesCtr, ivec: &[u8; 16], mut inout: &mut [[u8; 16]]) {
-    let (schedule, rounds) = key.vg_schedule();
+fn vg_ctr32(key: &HwKey, token: HaveVaesForVgAesCtr, ivec: &[u8; 16], mut inout: &mut [[u8; 16]]) {
     let ivec = u128::from_be_bytes(*ivec);
     let nonce = ivec & !u128::from(u32::MAX);
     let mut counter = ivec as u32;
-    let mut scratch = Scratch::<272>::new();
     while !inout.is_empty() {
-        // Up to the wrap: 2^32 - counter blocks, which cannot wrap a u64.
-        let to_wrap = usize::try_from(u64::from(!counter).wrapping_add(1)).unwrap_or(usize::MAX);
-        let len = inout.len().min(to_wrap);
-        let (run, rest) = core::mem::take(&mut inout).split_at_mut(len);
-        let mut ctr = (nonce | u128::from(counter)).to_be_bytes();
-        // SAFETY: `schedule` is 240 readable bytes holding the FIPS 197 key
-        // schedule for `rounds` rounds, 10, 12, or 14 (`HwKey::vg_schedule`);
-        // `ctr`, `run`, and `scratch` are distinct Rust objects of 16 bytes,
-        // `run.len()` blocks, and 2176 bytes, none of which overlaps another,
-        // `schedule`, or the stack below the return address. The token
-        // proves the CPU has AVX, SSSE3, AES-NI, AVX2, and VAES.
-        unsafe {
-            asm_call!(unsafe extern "sysv64" vg_aes_ctr_vaes(
-                schedule,
-                rounds,
-                &mut ctr,
-                run.as_mut_ptr(),
-                run.len(),
-                scratch.as_mut_ptr(),
-            ))
-        };
-        counter = counter.wrapping_add(run.len() as u32);
+        let len = vg_run_len(counter, inout.len());
+        let (run, rest) = inout.split_at_mut(len);
+        let ctr = (nonce | u128::from(counter)).to_be_bytes();
+        vg_ctr128(key, token, ctr, run);
+        counter = counter.wrapping_add(len as u32);
         inout = rest;
+    }
+}
+
+/// Number of blocks in the next run, up to the 32-bit wrap.
+#[inline(always)]
+fn vg_run_len(counter: u32, blocks: usize) -> usize {
+    // 2^32 - counter blocks, which cannot wrap a u64.
+    let to_wrap = usize::try_from(u64::from(!counter).wrapping_add(1)).unwrap_or(usize::MAX);
+    blocks.min(to_wrap)
+}
+
+/// XORs one run of whole blocks with VG's 128-bit counter.
+#[inline(always)]
+fn vg_ctr128(key: &HwKey, _: HaveVaesForVgAesCtr, mut ctr: [u8; 16], run: &mut [[u8; 16]]) {
+    let (schedule, rounds) = key.vg_schedule();
+    let mut scratch = Scratch::<272>::new();
+    // SAFETY: `schedule` is 240 readable bytes holding the FIPS 197 key
+    // schedule for `rounds` rounds, 10, 12, or 14 (`HwKey::vg_schedule`);
+    // `ctr`, `run`, and `scratch` are distinct Rust objects of 16 bytes,
+    // `run.len()` blocks, and 2176 bytes, none of which overlaps another,
+    // `schedule`, or the stack below the return address. The token
+    // proves the CPU has AVX, SSSE3, AES-NI, AVX2, and VAES.
+    unsafe {
+        asm_call!(unsafe extern "sysv64" vg_aes_ctr_vaes(
+            schedule,
+            rounds,
+            &mut ctr,
+            run.as_mut_ptr(),
+            run.len(),
+            scratch.as_mut_ptr(),
+        ))
     }
 }
 
 // It takes the System V ABI on every OS, since its text is aws-lc's ELF and
 // Mach-O flavors, which read their arguments from its registers.
 #[unsafe(naked)]
+#[cfg_attr(
+    target_vendor = "apple",
+    unsafe(link_section = "__TEXT,__text_aes_ctr")
+)]
 unsafe extern "sysv64" fn aes_hw_ctr32_encrypt_blocks(
     input: *const u8,
     output: *mut u8,

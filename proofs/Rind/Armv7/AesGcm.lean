@@ -5,11 +5,13 @@ public import Rind.Armv7.GhashNohw
 public import Rind.Armv7.CtEqual
 public import Rind.Armv7.AesHw
 public import Rind.Armv7.GhashV8
+public import Rind.Armv7.AesNeon
+public import Rind.Armv7.GhashNeon
 @[expose] public section
 open Aeneas Aeneas.Std Result rind.vale rind.simd Polynomial
 
 /-!
-# AES-GCM on armv7 with the crypto extension, or with neither it nor NEON
+# AES-GCM on armv7
 
 `mid/portable/aes_gcm.rs`'s `Portable`: aws-lc's bitsliced AES in 32-bit
 words, `Rind.Armv7.AesNohwCtr`'s counter mode, and its integer GHASH,
@@ -17,18 +19,20 @@ words, `Rind.Armv7.AesNohwCtr`'s counter mode, and its integer GHASH,
 `tagged` for any `Parts` whose table hashes, whose `encrypt_block` is AES, whose
 `ctr` is GCTR, and whose `pass` is the trait's default; `Portable` is proven to
 be one, and so is any `Arm` whose block key encrypts and counts as AES and
-whose table hashes (`arm_partsFor`), so the NEON composition needs only those.
-The crypto extension's `Arm` is one, over `Rind.Armv7.AesHw`'s and
-`Rind.Armv7.GhashV8`'s restatements of rind's HOL Light proofs of aws-lc's
-`aesv8-armx` and `ghashv8-armx` routines (`hw_partsFor`).
-`AesGcm::new`, with the CPU checks finding the crypto extension, keys that
-`Arm`, and finding neither extension, keys `Portable`.
+whose table hashes (`arm_partsFor`). The crypto extension's `Arm` is one, over
+`Rind.Armv7.AesHw`'s and `Rind.Armv7.GhashV8`'s restatements of rind's HOL
+Light proofs of aws-lc's `aesv8-armx` and `ghashv8-armx` routines
+(`hw_partsFor`), and so is NEON's, over `Rind.Armv7.AesNeon`'s and
+`Rind.Armv7.GhashNeon`'s of its `vpaes-armv7`, `bsaes-armv7`, and
+`ghash-armv4` routines (`neon_partsFor`).
+`AesGcm::new` keys the crypto extension's `Arm` when the CPU checks find it,
+NEON's when they find NEON alone, and `Portable` otherwise.
 On any tier whose `Parts` are `PartsFor`, which `GcmReady` names, `AesGcm`'s
 `encrypt`, `decrypt`, and `encrypt_any` are Vale's `gcm_encrypt_LE` and
 `gcm_decrypt_LE`, and `decrypt_any` is `gcmDecryptTrunc`,
 which compares only the first `tag.length` bytes of the tag, all of them for
-`decrypt`, over `Rind.Armv7.CtEqual`'s restatement of HOL Light's proofs of the
-compares.
+`decrypt`, over `Rind.Armv7.CtEqual`, which derives the compares' statements from the
+axioms generated from their HOL Light proofs.
 -/
 
 local notation "P" => Polynomial (ZMod 2)
@@ -36,9 +40,6 @@ local notation "P" => Polynomial (ZMod 2)
 namespace rind.armv7
 
 open low.portable.aes_nohw low.portable.ghash_nohw
-
-/-- Bytes as the specs take them. -/
-abbrev bvs (l : List U8) : List (BitVec 8) := l.map (·.bv)
 
 /-! ## Blocks -/
 
@@ -812,9 +813,143 @@ theorem hw_new_spec (alg : Algorithm) (key : Slice U8) (hk : KeyLen alg key.leng
   refine ⟨hk1, ?_⟩
   rw [ht, blockBE, hh, ← blockQ_load, blockQ_zero]
 
+/-! ## NEON's `Arm` -/
+
+/-- A table holding the twist of `h` hashes as GHASH does under `h`. -/
+theorem neon_ghashFor (h : BitVec 128) (t : low.arm.ghash_armv4.NeonTable) (ht : neonTableValue t = rind.s2n.ghashTwist h) :
+    GhashFor (toPoly h) low.arm.ghash_armv4.NeonTable.Insts.RindMidAes_gcmGhash t := fun xi input => by
+  apply WP.spec_mono (neon_table_ghash_spec t h ht xi input)
+  intro r hr
+  rw [hr, rind.s2n.toPoly_nistGhash, List.map_map, Function.comp_def]
+
+/-- `NeonTable::new` builds a table that hashes as GHASH does under `h`. -/
+theorem neon_new_ghashFor (h : Std.Array U8 16#usize) (token : low.arm.cpu.HaveNeon) :
+    low.arm.ghash_armv4.NeonTable.new h token ⦃ t =>
+      GhashFor (toPoly (blockBE h.val)) low.arm.ghash_armv4.NeonTable.Insts.RindMidAes_gcmGhash t ⦄ :=
+  WP.spec_mono (neon_table_new_spec h token) fun t ht => neon_ghashFor _ t ht
+
+/-- `bsaes_blocks` picks no blocks or at least eight, and at most `n`. -/
+theorem bsaes_blocks_spec (n : Usize) :
+    low.arm.vpaes_armv7.bsaes_blocks n ⦃ r => r.val ≤ n.val ∧ (r.val = 0 ∨ 8 ≤ r.val) ⦄ := by
+  unfold low.arm.vpaes_armv7.bsaes_blocks
+  step as ⟨t, ht⟩
+  split
+  · simp
+  · split
+    · step as ⟨r, hr⟩
+      scalar_tac
+    · simp only [WP.spec_ok]
+      scalar_tac
+
+/-- `vpaes_armv7::add32` is `aes_gcm::add32` of the count's low 32 bits. -/
+theorem vpaes_add32_spec (J : Quad32) (block : Std.Array U8 16#usize) (hb : blockQ block = reverseBytesQuad32 J)
+    (n : Usize) : low.arm.vpaes_armv7.add32 block n ⦃ r => blockQ r = reverseBytesQuad32 (inc32 J n.val) ⦄ := by
+  have e : low.arm.vpaes_armv7.add32 block n = mid.aes_gcm.add32 block (UScalar.cast .U32 n) := by
+    simp only [low.arm.vpaes_armv7.add32, mid.aes_gcm.add32, lift, bind_ok]
+  rw [e]
+  apply WP.spec_mono (add32_spec J block hb _)
+  intro r hr
+  rw [hr, UScalar.cast_val_eq, UScalarTy.U32_numBits_eq, inc32_mod]
+
+/-- `NeonKey::ctr32` under a key keyed with `kw`: bsaes over the run
+`bsaes_blocks` picks and vpaes over the rest, from the counter `add32` steps
+past it, XOR in Vale's AES of the counter blocks `inc32` counts from `J`. -/
+theorem neon_ctr32_vale (alg : Algorithm) (kw : List (BitVec 32)) (k : low.arm.vpaes_armv7.NeonKey)
+    (hk : NeonKeyed alg kw k) (J : Quad32) (ivec : Std.Array U8 16#usize)
+    (hiv : loadBytes ivec.val = reverseBytesQuad32 J) (blocks : Slice (Std.Array U8 16#usize)) :
+    low.arm.vpaes_armv7.NeonKey.ctr32 k ivec blocks ⦃ r => r.length = blocks.length ∧
+      ∀ i < blocks.length, loadBytes r.val[i]!.val =
+        loadBytes blocks.val[i]!.val ^^^ aesEncrypt alg kw (reverseBytesQuad32 (inc32 J i)) ⦄ := by
+  unfold low.arm.vpaes_armv7.NeonKey.ctr32
+  dsimp only
+  apply WP.spec_bind (bsaes_blocks_spec _)
+  rintro m ⟨hmn, hm8⟩
+  rw [Slice.len_val] at hmn
+  apply WP.spec_bind (core.slice.Slice.split_at_mut.spec blocks m hmn)
+  rintro ⟨⟨bulk, rest⟩, back⟩ ⟨hbl, hrl, hbv, hrv, hback⟩
+  dsimp only at hbl hrl hbv hrv hback ⊢
+  apply WP.spec_bind (core.slice.Slice.is_empty_spec bulk)
+  rintro b hb
+  refine WP.spec_bind (Pₘ := fun bulk1 => bulk1.length = bulk.length ∧ ∀ i < bulk.length,
+    loadBytes bulk1.val[i]!.val = loadBytes bulk.val[i]!.val ^^^ aesEncrypt alg kw (reverseBytesQuad32 (inc32 J i)))
+    ?_ ?_
+  · rcases b with _ | _
+    · simp only [Bool.false_eq_true, ↓reduceIte]
+      have : bulk.length ≠ 0 := by rw [Ne, ← hb]; simp
+      exact neon_ctr32_bsaes_vale alg kw k hk J ivec hiv bulk (by omega)
+    · simp only [↓reduceIte, WP.spec_ok]
+      have : bulk.length = 0 := by rw [← hb]
+      exact ⟨trivial, fun i hi => by omega⟩
+  rintro bulk1 ⟨hb1l, hb1v⟩
+  have fin : ∀ rest1 : Slice (Std.Array U8 16#usize), rest1.length = rest.length →
+      (∀ i < rest.length, loadBytes rest1.val[i]!.val =
+        loadBytes rest.val[i]!.val ^^^ aesEncrypt alg kw (reverseBytesQuad32 (inc32 J (m.val + i)))) →
+      (back (bulk1, rest1)).length = blocks.length ∧ ∀ i < blocks.length,
+        loadBytes (back (bulk1, rest1)).val[i]!.val =
+          loadBytes blocks.val[i]!.val ^^^ aesEncrypt alg kw (reverseBytesQuad32 (inc32 J i)) := by
+    intro rest1 hl hv
+    obtain ⟨hv', hl'⟩ := hback bulk1 rest1 (by rw [hb1l, hbl]) (by rw [hl, hrl])
+    refine ⟨hl', fun i hi => ?_⟩
+    have e1 : bulk1.val.length = m.val := by rw [← hbl, ← hb1l]
+    rw [hv']
+    by_cases him : i < m.val
+    · rw [getElem!_append_of_lt _ _ (by omega), hb1v i (by omega), hbv, getElem!_take_lt _ him]
+    · rw [getElem!_append_of_ge _ _ (by omega), e1, hv (i - m.val) (by omega), hrv, List.getElem!_drop,
+        show m.val + (i - m.val) = i by omega]
+  apply WP.spec_bind (core.slice.Slice.is_empty_spec rest)
+  rintro b1 hb1
+  rcases b1 with _ | _
+  · simp only [Bool.false_eq_true, ↓reduceIte]
+    apply WP.spec_bind (vpaes_add32_spec J ivec (by rw [blockQ_load, hiv]) (Slice.len bulk1))
+    intro a ha
+    rw [Slice.len_val, hb1l, hbl] at ha
+    apply WP.spec_bind (neon_ctr32_vpaes_vale alg kw k hk (inc32 J m.val) a (by rw [← blockQ_load, ha]) rest)
+    rintro rest1 ⟨hl, hv⟩
+    simp only [WP.spec_ok]
+    exact fin rest1 hl fun i hi => by rw [hv i hi, inc32_inc32]
+  · simp only [↓reduceIte, WP.spec_ok]
+    have : rest.length = 0 := by rw [← hb1]
+    exact fin rest rfl fun i hi => by omega
+
+/-- A NEON `Arm` keyed with `kw`: its key `NeonKeyed`, and its table hashing
+under AES's encryption of the zero block. -/
+def NeonFor (alg : Algorithm) (kw : List (BitVec 32))
+    (a : mid.aes_gcm.Arm low.arm.vpaes_armv7.NeonKey low.arm.ghash_armv4.NeonTable) : Prop :=
+  NeonKeyed alg kw a.key ∧
+    GhashFor (polyLE (aesEncrypt alg kw (mkfour 0 0 0 0))) low.arm.ghash_armv4.NeonTable.Insts.RindMidAes_gcmGhash a.table
+
+theorem neon_partsFor (alg : Algorithm) (kw : List (BitVec 32))
+    (a : mid.aes_gcm.Arm low.arm.vpaes_armv7.NeonKey low.arm.ghash_armv4.NeonTable) (h : NeonFor alg kw a) :
+    PartsFor alg kw (mid.aes_gcm.Arm.Insts.RindMidAes_gcmParts
+      low.arm.vpaes_armv7.NeonKey.Insts.RindMidAes_gcmBlocksKey
+      low.arm.ghash_armv4.NeonTable.Insts.RindMidAes_gcmGhash) a := by
+  apply arm_partsFor
+  · intro b
+    apply WP.spec_mono (neon_encrypt_block_vale alg kw a.key h.1 b)
+    intro r hr
+    rw [blockQ_load, blockQ_load, hr]
+  · intro J ivec hiv blocks
+    apply WP.spec_mono (neon_ctr32_vale alg kw a.key h.1 J ivec (by rw [← blockQ_load, hiv]) blocks)
+    rintro r ⟨hl, hr⟩
+    refine ⟨hl, fun q hq m hm => ?_⟩
+    rw [← byte_blockQ _ hm, ← byte_blockQ _ hm, blockQ_load, blockQ_load, hr q hq, byte_xor, ksByte,
+      show (16 * q + m) / 16 = q by omega, show (16 * q + m) % 16 = m by omega]
+  · exact h.2
+
+/-- `Arm::neon` keys NEON's `Arm` with the key's words. -/
+theorem neon_new_spec (alg : Algorithm) (key : Slice U8) (hk : KeyLen alg key.length)
+    (token : low.arm.cpu.HaveNeon) :
+    mid.aes_gcm.ArmNeonKeyNeonTable.neon key token ⦃ a => NeonFor alg (seqNat8ToSeqNat32LE (bvs key.val)) a ⦄ := by
+  unfold mid.aes_gcm.ArmNeonKeyNeonTable.neon
+  step with neon_key_new_vale alg key hk token as ⟨k, hk1⟩
+  step with neon_encrypt_block_vale alg _ k hk1 _ as ⟨h, hh⟩
+  step with neon_new_ghashFor h token as ⟨t, ht⟩
+  refine ⟨hk1, ?_⟩
+  rw [blockBE, hh, ← blockQ_load, blockQ_zero] at ht
+  exact ht
+
 /-- An `AesGcm` keyed with `kw`, on any tier: the `Parts` it runs hash,
-encrypt, and count as GCM's do. `aes_gcm_new_spec` makes one on `Portable` or
-the crypto extension's `Arm`; the NEON tier needs only `PartsFor` its own `Arm`. -/
+encrypt, and count as GCM's do, as `aes_gcm_new_spec` proves of each. -/
 def GcmReady (alg : Algorithm) (kw : List (BitVec 32)) : mid.aes_gcm.AesGcm → Prop
   | .Portable p => PartsFor alg kw mid.aes_gcm.Portable.Insts.RindMidAes_gcmPartsNohwTable p
   | .Neon a => PartsFor alg kw (mid.aes_gcm.Arm.Insts.RindMidAes_gcmParts
@@ -824,18 +959,17 @@ def GcmReady (alg : Algorithm) (kw : List (BitVec 32)) : mid.aes_gcm.AesGcm → 
       low.arm.aesv8_armx.AesHwKey.Insts.RindMidAes_gcmBlocksKey
       low.arm.ghashv8_armx.GhashTable.Insts.RindMidAes_gcmGhash) a
 
-/-- rind runs proven AES-GCM on this CPU: its entry guards pass, and its CPU
-checks find the crypto extension, so it keys that `Arm`, or neither the crypto
-extension nor NEON, so it keys `Portable`, the tiers whose `Parts` are proven.
-None reads an input. -/
+/-- rind runs proven AES-GCM on this CPU: its entry guards pass and its CPU
+checks return, finding the crypto extension, or not and then checking for
+NEON. Every tier `AesGcm::new` picks is proven. None reads an input. -/
 def RunsAesGcm : Prop :=
   (∃ e, low.entry.Entry.new_secret = ok e) ∧
   ((∃ t, low.arm.cpu.HaveCryptoExt.check = ok (some t)) ∨
-    (low.arm.cpu.HaveCryptoExt.check = ok none ∧ low.arm.cpu.HaveNeon.check = ok none))
+    (low.arm.cpu.HaveCryptoExt.check = ok none ∧ ∃ o, low.arm.cpu.HaveNeon.check = ok o))
 
-/-- `AesGcm::new`, finding the crypto extension, keys its `Arm`, and finding
-neither it nor NEON, keys `Portable`, each with the key's words, which the
-theorem states as `GcmReady`, all that `encrypt` and `decrypt` need. -/
+/-- `AesGcm::new` keys the crypto extension's `Arm`, NEON's, or `Portable`,
+whichever the CPU checks pick, with the key's words, which the theorem states
+as `GcmReady`, all that `encrypt` and `decrypt` need. -/
 theorem aes_gcm_new_spec (h : RunsAesGcm) (alg : Algorithm) (key : Slice U8) (hk : KeyLen alg key.length) :
     mid.aes_gcm.AesGcm.new key ⦃ g => GcmReady alg (seqNat8ToSeqNat32LE (bvs key.val)) g ⦄ := by
   obtain ⟨⟨e, he⟩, hcpu⟩ := h
@@ -846,13 +980,20 @@ theorem aes_gcm_new_spec (h : RunsAesGcm) (alg : Algorithm) (key : Slice U8) (hk
     { «end» := key.len } (by scalar_tac) as ⟨s, back, hs, hsl, hback⟩
   step with core.slice.Slice.copy_from_slice.step_spec _ s key (by rw [hsl]; simp) as ⟨s1, hs1⟩
   rw [hs1]
-  rcases hcpu with ⟨t, hce⟩ | ⟨hce, hneon⟩
+  rcases hcpu with ⟨t, hce⟩ | ⟨hce, o, hneon⟩
   · simp only [low.ct.secret_slice, bind_ok, hce]
     step with hw_new_spec alg key hk t as ⟨a, ha⟩
     exact hw_partsFor alg _ a ha
   simp only [low.ct.secret_slice, bind_ok, hce, hneon]
-  step with portable_new_spec alg key hk as ⟨p, hp⟩
-  exact portable_partsFor alg _ p hp
+  cases o with
+  | some t =>
+    simp only
+    step with neon_new_spec alg key hk t as ⟨a, ha⟩
+    exact neon_partsFor alg _ a ha
+  | none =>
+    simp only
+    step with portable_new_spec alg key hk as ⟨p, hp⟩
+    exact portable_partsFor alg _ p hp
 
 /-! ## The refusals -/
 
@@ -1029,7 +1170,8 @@ theorem aes_gcm_decrypt_spec (he : ∃ e, low.entry.Entry.new_secret = ok e)
     obtain ⟨want, out⟩ := res
     simp only [Bool.false_eq_true, ite_false, Array.val_to_slice] at hl hout htag
     step*
-    apply WP.spec_bind (ct_equal_spec hheld _ _)
+    refine WP.spec_bind (ct_equal_spec hheld _ _ ?_) ?_
+    · simp
     rintro b rfl
     simp only [Array.val_to_slice]
     have hb : (gcmDecrypt alg (seqNat32ToSeqNat8LE kw) (nonce.val.map (·.bv)) (inout.val.map (·.bv))
@@ -1140,7 +1282,7 @@ theorem aes_gcm_decrypt_any_spec (he : ∃ e, low.entry.Entry.new_secret = ok e)
     obtain ⟨want, out⟩ := res
     simp only [Bool.false_eq_true, ite_false] at hlen hout htag
     step with index_tag want tag.len (by rw [Slice.len_val]; exact htl) as ⟨s, hs1, hs2⟩
-    step with ct_equal_spec hheld s tag as ⟨b, hb0⟩
+    step with ct_equal_spec hheld s tag (by rw [hs2, Slice.len_val]; omega) as ⟨b, hb0⟩
     subst hb0
     simp only [or_false, hiv, ite_false]
     have hb : (gcmDecryptTrunc alg (seqNat32ToSeqNat8LE kw) (iv.val.map (·.bv)) (inout.val.map (·.bv))

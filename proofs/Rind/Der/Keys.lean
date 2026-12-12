@@ -1,6 +1,5 @@
 module
 public import Rind.Der.Oid
-import all Aeneas.Std.Core.Cmp -- Unfold PartialEq.ne.default in opt_any_ne_spec.
 @[expose] public section
 open Aeneas Aeneas.Std Result rind.spec
 
@@ -985,20 +984,27 @@ theorem decode_rsa_public_key_spec (der : Slice U8) :
   step with rsa_public_key_spec der as ⟨r, hr⟩
   rcases r with v | e <;> simp_all [error.Error.Insts.CoreConvertFromKeyFormatError.from]
 
-theorem any_eq_spec (a b : high.asn1.Any) :
-    high.asn1.Any.Insts.CoreCmpPartialEqAny.eq a b = ok (decide (anyV a = anyV b)) := by
-  cases a <;> cases b <;> simp [high.asn1.Any.Insts.CoreCmpPartialEqAny.eq, anyV]
-  rename_i x y
-  rcases x with ⟨xb, xu⟩
-  rcases y with ⟨yb, yu⟩
-  simp [Std.Array.eq_iff]
+/-- `[u8] == [u8]`. -/
+theorem bytes_eq_spec (s t : Slice U8) :
+    core.slice.cmp.PartialEqSlice.eq core.cmp.PartialEqU8 s t ⦃ b => b = decide (s.val = t.val) ⦄ := by
+  apply WP.spec_mono (core.slice.cmp.PartialEqSlice.eq_homo_spec _ s t
+    (fun x y => by simp [liftFun2]))
+  intro b hb
+  rw [Slice.eq_iff] at hb
+  cases b <;> simp_all
 
-theorem opt_any_ne_spec (a b : Option high.asn1.Any) :
-    core.cmp.PartialEq.ne.trait_default
-      (core.option.Option.Insts.CoreCmpPartialEqOption high.asn1.Any.Insts.CoreCmpPartialEqAny) a b
-      = ok (decide (a.map anyV ≠ b.map anyV)) := by
-  simp only [core.cmp.PartialEq.ne.trait_default, core.cmp.PartialEq.ne.default]
-  cases a <;> cases b <;> simp [core.option.Option.Insts.CoreCmpPartialEqOption.eq, any_eq_spec]
+/-- `asn1::same_any`: its first argument, and whether the two are equal, as
+`anyV` sees them. -/
+theorem same_any_spec (a b : Option high.asn1.Any) :
+    high.asn1.same_any a b ⦃ r => r = (a, decide (a.map anyV = b.map anyV)) ⦄ := by
+  unfold high.asn1.same_any
+  rcases a with _ | a <;> rcases b with _ | b <;> simp
+  · cases a <;> simp
+  cases a <;> cases b <;> simp [anyV]
+  · step with bytes_eq_spec as ⟨r, hr⟩; simp [hr]
+  · step with bytes_eq_spec as ⟨r, hr⟩; simp [hr]
+  · step with bytes_eq_spec as ⟨r, hr⟩; simp [hr]
+  · step with oid_eq_spec as ⟨r, hr⟩; simp [hr]
 
 theorem pkcs8_version_eq (a : high.asn1.pkix.Pkcs8Version) :
     high.asn1.pkix.Pkcs8Version.Insts.CoreCmpPartialEqPkcs8Version.eq a .Pkcs8v1 =
@@ -1043,8 +1049,10 @@ theorem pkcs8_decode_spec (slice : Slice U8) (algorithms : Slice high.asn1.Objec
       step with is_one_of_spec ka algorithms.val algorithms rfl as ⟨b, hb⟩
       subst hb
       by_cases hm : ka ∈ algorithms.val
-      · simp only [hm, decide_true, ite_true, opt_any_ne_spec, bind_ok]
-        by_cases hp : kp.map anyV = parameters.map anyV
+      · simp only [hm, decide_true, ite_true]
+        step with same_any_spec kp parameters as ⟨r, hr⟩
+        subst_vars
+        by_cases hp : r.map anyV = parameters.map anyV
         · simp [hp, decodePkcs8, hd, oakV, hm]
         · simp [hp, decodePkcs8, hd, oakV, hm]
       · simp [hm, decodePkcs8, hd, oakV]
@@ -1138,7 +1146,9 @@ theorem spki_decode_spec (der : Slice U8) (algorithms : Slice high.asn1.ObjectId
     step with is_one_of_spec ka algorithms.val algorithms rfl as ⟨b, hb⟩
     subst hb
     by_cases hm : ka ∈ algorithms.val
-    · simp only [hm, decide_true, ite_true, opt_any_ne_spec, bind_ok]
+    · simp only [hm, decide_true, ite_true]
+      step with same_any_spec kp parameters as ⟨r, hr⟩
+      subst hr
       by_cases hp : kp.map anyV = parameters.map anyV
       · simp [hp, decodeSpki, hd, spkiV, hm, high.asn1.BitString.as_octets]
       · simp [hp, decodeSpki, hd, spkiV, hm, error.Error.Insts.CoreConvertFromKeyFormatError.from]
@@ -1651,10 +1661,10 @@ theorem privateComponents_der {l : List U8} {k : RsaPrivV} (h : privateComponent
     ← derUInt_of_minimal hm7 hdq, ← derUInt_of_minimal hm8 hqi]
   simp
 
-/-- What `pkcs8_private_components` accepts is DER: a `OneAsymmetricKey` of
-`rsaEncryption`, `id-RSAES-OAEP`, or `id-ea-rsa` with NULL parameters and no
-public key, whose private key is the DER `RSAPrivateKey` of the integers it
-returns. -/
+/-- What `pkcs8_private_components` accepts is DER but for its `attributes`,
+whose contents are opaque octets: a `OneAsymmetricKey` of `rsaEncryption`,
+`id-RSAES-OAEP`, or `id-ea-rsa` with NULL parameters and no public key,
+whose private key is the DER `RSAPrivateKey` of the integers it returns. -/
 theorem pkcs8PrivateComponents_der {l : List U8} {k : RsaPrivV}
     (h : pkcs8PrivateComponents l = some k) :
     ∃ o, l = encOak o ∧ o.alg ∈ [rsaEncryptionOid, rsaesOaepOid, eaRsaOid] ∧

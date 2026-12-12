@@ -10,7 +10,10 @@ open Aeneas Aeneas.Std Result rind.spec rind.spec.frost rind.spec.xmd
 `high::frost`'s `P256` group meets `Rind.X86_64.FrostGroup`'s `Lawful`
 contract against `suite`, RFC 9591 section 6.4's FROST(P-256, SHA-256) over
 Mathlib's group of the curve's points, so the generic protocol theorems hold
-of it. Elements and scalars are held as in `Rind.X86_64.OprfP256`.
+of it. Elements and scalars are held as in `Rind.X86_64.OprfP256`. The wire
+decoders (`public_key_new`, `vss_new`, `commitments_new`, `share_new`) are
+proven over `decodeLawful` and `from_scalar` over `vssLawful`, neither of
+which takes the hashing hypotheses (`Sha256Blocks`, 64-bit `usize`).
 
 `admin/prove` writes the aarch64 copy by renaming the target.
 -/
@@ -332,28 +335,54 @@ theorem identifier_new (h : Runs) (b : Slice U8) :
 
 theorem order_gt : 2 ^ 16 < n256 := by simp [n256]
 
-noncomputable def lawful (h : Runs) (h64 : System.Platform.numBits = 64) (sha : Sha256Blocks) :
-    Frost.Lawful FG suite .P256Sha256 where
+/-- `P256` meets `DecodeLawful` against FROST(P-256, SHA-256), under none of
+the hashing hypotheses `lawful` takes. -/
+noncomputable def decodeLawful (h : Runs) : Frost.DecodeLawful FG suite .P256Sha256 where
   Rep := ERep
   ScRep := SRep
-  context := high.frost.P256.Insts.RindHighFrostGroupScalarPointSha256Context.CONTEXT
-  context_ok := rfl
-  context_val := context_val
-  context_len := by simp [Slice.length, context_val, contextString]
   elementLen := 33#usize
   elementLen_ok := elementLen_ok
   elementLen_le := by decide
   elementLen_pos := by decide
-  little_ok := by with_unfolding_all rfl
   suite_ok := by with_unfolding_all rfl
   order_gt := order_gt
   order_le := by simp [suite, n256]
-  order_prime := prime_n256
-  order_nsmul := order_nsmul
-  generator_ne := generator_ne
   serialize_len := serialize_len
   deserialize_serialize := fun b P hd => deserialize_serialize b P hd
   deserialize_of_ne := decompress_compress
+  scalar_from_bytes := fun b => by
+    apply WP.spec_mono (scalar_from_bytes b)
+    intro o
+    cases suite.deserializeScalar b.val <;> exact id
+  element_from_bytes := fun b hb => by
+    apply WP.spec_mono (element_from_bytes h b (by simpa using hb))
+    intro o
+    cases suite.deserialize b.val <;> exact id
+  identifier_new := identifier_new h
+
+/-- `P256` meets `VssLawful` against FROST(P-256, SHA-256). -/
+noncomputable def vssLawful (h : Runs) : Frost.VssLawful FG suite .P256Sha256 where
+  toDecodeLawful := decodeLawful h
+  little_ok := by with_unfolding_all rfl
+  order_prime := prime_n256
+  order_nsmul := order_nsmul
+  generator_ne := generator_ne
+  scRep_lt := fun _ _ (hs : SRep _ _) => hs.2
+  is_zero := is_zero
+  mul_add := mul_add h
+  element_from_checked := element_from_checked h
+  element_to_bytes := element_to_bytes h
+  mul_base := fun n s hs _ => mul_base h n s hs
+  public_mul_sum := public_mul_sum h
+
+/-- `P256` meets `Lawful` against FROST(P-256, SHA-256). -/
+noncomputable def lawful (h : Runs) (h64 : System.Platform.numBits = 64) (sha : Sha256Blocks) :
+    Frost.Lawful FG suite .P256Sha256 where
+  toVssLawful := vssLawful h
+  context := high.frost.P256.Insts.RindHighFrostGroupScalarPointSha256Context.CONTEXT
+  context_ok := rfl
+  context_val := context_val
+  context_len := by simp [Slice.length, context_val, contextString]
   outputLen := 32#usize
   output_ok := by with_unfolding_all rfl
   output_le := by decide
@@ -383,26 +412,10 @@ noncomputable def lawful (h : Runs) (h64 : System.Platform.numBits = 64) (sha : 
     hash_to_scalar_tag h h64 sha tag
       (by rcases htag with ht | ht <;> simp [Slice.length, ht, rhoTag, nonceTag]) msg hm
   hash_challenge := fun msg hm => hash_challenge h h64 sha msg hm
-  scRep_lt := fun _ _ hs => hs.2
-  is_zero := is_zero
   invert := invert
   neg := neg
-  mul_add := mul_add h
-  scalar_from_bytes := fun b => by
-    apply WP.spec_mono (scalar_from_bytes b)
-    intro o
-    cases suite.deserializeScalar b.val <;> exact id
   scalar_to_bytes := scalar_to_bytes
-  element_from_bytes := fun b hb => by
-    apply WP.spec_mono (element_from_bytes h b (by simpa using hb))
-    intro o
-    cases suite.deserialize b.val <;> exact id
-  element_from_checked := element_from_checked h
-  element_to_bytes := element_to_bytes h
-  mul_base := fun n s hs _ => mul_base h n s hs
   public_mul_base_add := public_mul_base_add h
-  public_mul_sum := public_mul_sum h
-  identifier_new := identifier_new h
 
 /-! ## The public API -/
 
@@ -509,28 +522,46 @@ theorem verify (h : Runs) (h64 : System.Platform.numBits = 64) (sha : Sha256Bloc
   apply Frost.verify_spec h (lawful h h64 sha) <;> first | rfl | decide | assumption | exact fun _ => rfl
 
 /-- `PublicKey::new`: section 6's `DeserializeElement` of the bytes. -/
-theorem public_key_new (h : Runs) (h64 : System.Platform.numBits = 64) (sha : Sha256Blocks) (bytes : Slice U8) :
+theorem public_key_new (h : Runs) (bytes : Slice U8) :
     high.frost.PublicKey.new { id := .P256Sha256 } bytes ⦃ r =>
       (∀ P, suite.deserialize bytes.val = some P → ∃ pk, r = .Ok pk ∧ PkRep suite .P256Sha256 P pk) ∧
       (suite.deserialize bytes.val = none → ∃ e, r = .Err e) ⦄ := by
-  apply Frost.public_key_new_spec h (lawful h h64 sha) <;> first | rfl | decide | assumption | exact fun _ => rfl
+  apply Frost.public_key_new_spec h (decodeLawful h) <;> first | rfl | decide | assumption | exact fun _ => rfl
 
 /-- `VssCommitment::new`: the VSS commitment the bytes encode, as Appendix
 C.2's `vss_verify` takes it. -/
-theorem vss_new (h : Runs) (h64 : System.Platform.numBits = 64) (sha : Sha256Blocks) (bytes : Slice U8) :
+theorem vss_new (h : Runs) (bytes : Slice U8) :
     high.frost.VssCommitment.new { id := .P256Sha256 } bytes ⦃ r =>
       (VssOk suite bytes.val → ∃ v Cs, r = .Ok v ∧ VssRep suite .P256Sha256 Cs v ∧ v.bytes.val = bytes.val) ∧
       (¬ VssOk suite bytes.val → ∃ e, r = .Err e) ⦄ := by
-  apply Frost.vss_new_spec h (lawful h h64 sha) <;> first | rfl | decide | assumption | exact fun _ => rfl
+  apply Frost.vss_new_spec h (decodeLawful h) <;> first | rfl | decide | assumption | exact fun _ => rfl
 
 /-- `SigningShare::from_scalar`: participant `i`'s signing share, if the
 scalar passes Appendix C.2's `vss_verify` against the VSS commitment. -/
-theorem from_scalar (h : Runs) (h64 : System.Platform.numBits = 64) (sha : Sha256Blocks) (Cs : List suite.E) (v : high.frost.VssCommitment)
+theorem from_scalar (h : Runs) (Cs : List suite.E) (v : high.frost.VssCommitment)
     (hv : VssRep suite .P256Sha256 Cs v) (i : Nat) (id : high.frost.Identifier) (hid : IdRep suite .P256Sha256 i id) (scalar : Slice U8) :
     high.frost.SigningShare.from_scalar id scalar v ⦃ r =>
       (∀ sk, suite.deserializeScalar scalar.val = some sk → sk ≠ 0 → suite.vssVerify i sk Cs →
         ∃ share, r = .Ok share ∧ ShareRep suite .P256Sha256 i sk (Cs.headD 0) Cs.length share) ∧
       ((¬ ∃ sk, suite.deserializeScalar scalar.val = some sk ∧ sk ≠ 0 ∧ suite.vssVerify i sk Cs) → ∃ e, r = .Err e) ⦄ := by
-  apply Frost.from_scalar_spec h (lawful h h64 sha) <;> first | rfl | decide | assumption | exact fun _ => rfl
+  apply Frost.from_scalar_spec h (vssLawful h) <;> first | rfl | decide | assumption | exact fun _ => rfl
+
+/-- `Commitments::new`: participant `c.1`'s commitments `c`, if the bytes
+encode them, in the form `package_new` takes. -/
+theorem commitments_new (h : Runs) (bytes : Slice U8) :
+    high.frost.Commitments.new { id := .P256Sha256 } bytes ⦃ r =>
+      (∀ c, bytes.val = Frost.comBytes suite c → 0 < c.1 → c.1 < suite.order → c.2.1 ≠ 0 → c.2.2 ≠ 0 →
+        ∃ x, r = .Ok x ∧ ComRep suite .P256Sha256 c x) ∧
+      (¬ Frost.ComOk suite bytes.val → ∃ e, r = .Err e) ⦄ :=
+  Frost.commitments_new_spec h (decodeLawful h) bytes rfl
+
+/-- `SignatureShare::new`: participant `i`'s share `z`, if the bytes encode
+it, in the form `verify_share` and `aggregate` take. -/
+theorem share_new (h : Runs) (bytes : Slice U8) :
+    high.frost.SignatureShare.new { id := .P256Sha256 } bytes ⦃ r =>
+      (∀ i z, bytes.val = suite.serializeScalar i ++ suite.serializeScalar z → 0 < i → i < suite.order →
+        z < suite.order → ∃ s, r = .Ok s ∧ SigShareRep suite .P256Sha256 i z s) ∧
+      (¬ Frost.SigShareOk suite bytes.val → ∃ e, r = .Err e) ⦄ :=
+  Frost.share_new_spec h (decodeLawful h) bytes (Frost.scalar_from_bytes_isSome (decodeLawful h))
 
 end rind.x86_64.FrostP256

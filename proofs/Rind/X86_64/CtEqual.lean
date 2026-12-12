@@ -13,8 +13,9 @@ each axiom here restates one of those theorems, at rind's commit, about the
 opaque Rust wrapper around the block. The restatement, and that the wrapper
 passes the arguments the theorem names, are trusted. Each file's `_SAFE`
 theorem proves the block's loads and branches depend only on the
-addresses and lengths, which no Lean theorem states. `admin/prove` writes
-the aarch64 and armv7 proofs from this file by renaming the target.
+addresses and lengths, which no Lean theorem states. `admin/prove` renames
+the target for armv7 and copies the proof from `ct_equal_diff` onward for
+AArch64, which has its own bindings.
 -/
 
 namespace rind.x86_64

@@ -9,6 +9,9 @@ import { read, repoUrl } from "./repo";
 // than the host's; or why there is none.
 export type VerifiedCell = number | { other_os: number } | "unproven" | "untimed" | "refused";
 
+// A proof's mark: ✓ whole code proven, ? proven under an assumption, ◐ part proven.
+export type Status = "full" | "assumed" | "partial";
+
 // A time as the report writes it, its speed bin, and its time over the fastest's.
 export type Cell = [time: string, bin: number, ratio: number] | null;
 
@@ -89,8 +92,10 @@ export interface Gap {
 export interface Report {
 	schema: 1;
 	slower: number;
-	// What earns a ✓, which BENCHMARKS.md and the verified page both state.
+	// What each mark means, which BENCHMARKS.md and the verified page both state.
 	rule: string;
+	// Each mark's glyph and meaning, strongest first.
+	marks: Record<Status, { glyph: string; meaning: string }>;
 	bins: { to: number | null; label: string; color: string }[];
 	// rind's times that are the fastest or within 10%, and of how many.
 	standing: [number, number];
@@ -114,6 +119,9 @@ export interface Report {
 		operations: string[];
 		platform: string;
 		os?: "linux" | "macos";
+		status: Status;
+		// Why the entry falls short of a ✓, for every status but full.
+		note?: string;
 		proof: string;
 		link: string;
 	}[];
@@ -180,6 +188,12 @@ export const commitUrl = (sha: string) => `${repoUrl}/commit/${sha}`;
 export const questUrl = (path: string) => `${repoUrl}/blob/main${path}`;
 export const ratio = (r: number) => `${r.toFixed(2)}×`;
 
+// A proof's mark, by its index in `verified`.
+export const proofMark = (proof: number) => report.marks[report.verified[proof].status];
+
+// A proof's text, then why it falls short of a ✓, if it does.
+export const proofNote = (v: Report["verified"][number]) => (v.note ? ` Not a ✓: ${v.note}.` : "");
+
 // What each library's cell in a row says beyond its time: whether it counts
 // as the fastest, its proof, and rind's gap.
 export function marks(t: Times & { proofs?: Host["proofs"] }, row: string, lib: string) {
@@ -222,7 +236,7 @@ function cellText(t: Times & { proofs?: Host["proofs"] }, r: string, lib: string
 	const m = marks(t, r, lib);
 	const parts = [m.fastest ? `**${cell[0]}**` : cell[0]];
 	if (!m.fastest && t.fastest[r]) parts.push(`(${ratio(cell[2])})`);
-	if (m.proof !== undefined) parts.push("✓");
+	if (m.proof !== undefined) parts.push(proofMark(m.proof).glyph);
 	if (m.gap !== undefined) parts.push(`gap ${m.gap + 1}`);
 	return parts.join(" ");
 }
@@ -302,7 +316,7 @@ function markdown(): string {
 		`# ${title}`,
 		lead,
 		standingLine,
-		`Each cell is the library's time, then its time over the fastest's where it is not the fastest. The fastest is in bold, ✓ marks code a published formal proof covers, and "gap N" names rind's gap in Known gaps. The full report, with its method, is [BENCHMARKS.md](${reportUrl}).`,
+		`Each cell is the library's time, then its time over the fastest's where it is not the fastest. The fastest is in bold, ✓ marks code a published formal proof covers, ? one whose proof rests on an assumption, ◐ one a proof covers only part of, and "gap N" names rind's gap in Known gaps. The full report, with its method, is [BENCHMARKS.md](${reportUrl}).`,
 		"## Hosts",
 		table(
 			["Host", "CPU", "OS", "Measured"],
@@ -323,12 +337,13 @@ function markdown(): string {
 		"## Verified code",
 		report.rule,
 		table(
-			["Library", "Operations", "Platform", "Proof"],
+			["Mark", "Library", "Operations", "Platform", "Proof"],
 			report.verified.map((v) => [
+				report.marks[v.status].glyph,
 				libraryName(v.library),
 				v.operations.map((o) => `\`${o}\``).join(", "),
 				v.platform,
-				link(v.proof, v.link),
+				`${link(v.proof, v.link)}.${proofNote(v)}`,
 			]),
 		),
 	].join("\n\n")}\n`;

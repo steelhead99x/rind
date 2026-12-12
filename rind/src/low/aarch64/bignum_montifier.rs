@@ -108,7 +108,6 @@ macro_rules! q {
     };
 }
 
-// Transliterated from s2n-bignum's arm/generic/bignum_montifier.S.
 /// Compute "montification" constant z := 2^{128k} mod m
 ///
 /// Input m[k]; output z[k]; temporary buffer t[>=k]
@@ -117,10 +116,22 @@ macro_rules! q {
 /// This is called "montifier" because given any other k-digit number x,
 /// whether or not it's reduced modulo m, it can be mapped to its Montgomery
 /// representation (2^{64k} * x) mod m just by Montgomery multiplication by z.
-#[inline(never)]
 pub(crate) fn bignum_montifier(z: &mut [u64], m: &[u64], t: &mut [u64]) {
     assert!(z.len() == m.len());
     assert!(z.len() <= t.len());
+    // SAFETY: the arguments passed the assertions `bignum_montifier_unchecked` needs.
+    unsafe { bignum_montifier_unchecked(z, m, t) }
+}
+
+// Transliterated from s2n-bignum's arm/generic/bignum_montifier.S.
+/// `bignum_montifier` without its assertions: the `asm!` block alone, which
+/// `admin/prove` leaves opaque while it translates the checks.
+///
+/// # Safety
+///
+/// The arguments pass `bignum_montifier`'s assertions.
+#[inline(never)]
+unsafe fn bignum_montifier_unchecked(z: &mut [u64], m: &[u64], t: &mut [u64]) {
     // SAFETY: inline assembly. see [crate::low::inline_assembly_safety] for safety info.
     unsafe {
         core::arch::asm!(
@@ -548,5 +559,8 @@ pub(crate) fn bignum_montifier(z: &mut [u64], m: &[u64], t: &mut [u64]) {
 #[cfg_attr(coverage_nightly, coverage(off))]
 #[test]
 fn abi() {
-    crate::low::abi::call!(bignum_montifier, &mut [0; 4], &[u64::MAX; 4], &mut [0; 4]);
+    // SAFETY: the arguments pass `bignum_montifier`'s assertions.
+    unsafe {
+        crate::low::abi::call!(unsafe bignum_montifier_unchecked, &mut [0; 4], &[u64::MAX; 4], &mut [0; 4]);
+    }
 }

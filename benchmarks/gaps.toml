@@ -23,12 +23,12 @@
 [[gap]]
 operations = ["chacha20poly1305/*/16KB", "chacha20poly1305-open/*/16KB", "xchacha20poly1305/*/16KB"]
 on = ["no AES-NI", "SSE2"]
-quest = "/quest/m2/speed/sse2-poly1305.md"
+quest = "/quest/m5/speed/sse2-poly1305.md"
 
 [[gap]]
 operations = ["sha1/*", "hmac-sha1/*"]
 on = ["portable"]
-quest = "/quest/m2/speed/portable-sha1.md"
+quest = "/quest/m5/speed/portable-sha1.md"
 
 [[gap]]
 operations = ["aes*-kw-unwrap/*/16B", "aes*-kwp-unwrap/*/16B", "aes*-kw-unwrap/*/32B"]
@@ -37,18 +37,13 @@ reason = "Unwrapping a short key takes a fixed 30 to 55 ns more than aws-lc-rs o
 
 [[gap]]
 operations = ["mlkem768-keygen"]
-on = ["nixos", "desktop", "ovh-iad", "ovh-sea", "kixtop", "mini"]
-quest = "/quest/m2/speed/mlkem768-keygen-lazy-decode.md"
+on = ["desktop", "kixtop", "mini"]
+quest = "/quest/m5/speed/mlkem768-keygen-lazy-decode.md"
 
 [[gap]]
 operations = ["quic-header-protection/aes128", "quic-header-protection/aes256"]
-on = ["mini"]
-quest = "/quest/m2/speed/aarch64-quic-header-protection.md"
-
-[[gap]]
-operations = ["oprf-ristretto255-blind"]
-on = ["ovh-iad", "ovh-sea"]
-reason = "Measured before [kixel-ai/rind#943](https://github.com/kixel-ai/rind/pull/943), which runs curve25519-dalek's AVX2 formulas for the multiplication without ADX, as on these Haswell VPSs. On `nixos` with ADX denied, as on Haswell, it took blinding to 0.85 of the time before, which brings this row within 10% of RustCrypto's by this data's times. The next refresh rechecks it."
+on = ["kixtop", "mini"]
+quest = "/quest/m5/speed/aarch64-quic-header-protection.md"
 
 [[gap]]
 operations = ["aes256-gcm/1350B"]
@@ -56,9 +51,9 @@ on = ["fedora"]
 reason = "The Zen 5 dispatch brought the 1350-byte AES-256-GCM seal to about 0.9× verified-garbage's time on `fedora` with both 13-byte and 32-byte AAD. The next refresh rechecks the older data. [kixel-ai/rind#1429](https://github.com/kixel-ai/rind/pull/1429)"
 
 [[gap]]
-operations = ["aes*-gcm*/16KB"]
+operations = ["rsa2048-pkcs1-sha256-verify"]
 on = ["fedora"]
-reason = "Measured before [kixel-ai/rind#1139](https://github.com/kixel-ai/rind/pull/1139), which runs pyca/verified-garbage's AVX-512 seal and open on Zen 5 (from 6 KB then, 9 KB since [kixel-ai/rind#1253](https://github.com/kixel-ai/rind/pull/1253)): under rind's API on `fedora` it took 16 KB seals to 0.90 to 0.94 of the time before and opens to 0.88 to 0.94, which brings these rows within 10% of VG's own API by this data's times. The next refresh rechecks them."
+reason = "1.11× pyca/verified-garbage's time on `fedora` (5.70 against 5.15 µs), measured before [kixel-ai/rind#1437](https://github.com/kixel-ai/rind/pull/1437) moved IFMA verification onto verified-garbage's precomputed key block. Three collections of a commit with that change measured 1.01×, 1.03×, and 1.01×, but `fedora` had 23 to 28 other CPUs busy for each, so they stayed out of the report. The next refresh rechecks it."
 
 [[gap]]
 operations = ["aes*-gcm*/16KB"]
@@ -72,22 +67,12 @@ operations = [
     "rustls-bulk/aes128-gcm", "rustls-bulk/aes256-gcm",
 ]
 on = ["desktop E-cores"]
-reason = "AES-256-GCM at 1350 B takes 1.14 to 1.15× aws-lc-rs's time, and the AES-128/256 seals and opens at 16 KB take 1.23 to 1.36×. The rustls bulk rows, which seal and open full 16 KB records, take 1.22 to 1.25×. VG's 16 KB API rows here take 1.03 to 1.05× rind's time. The lead comes from aws-lc's 128-bit six-block stitched kernel: under rind's glue it took 0.73 to 0.82× the time of rind's BoringSSL VAES AVX2 kernel on the E-cores but 1.38 to 1.71× on the P-cores, and rind's HACL* Vale kernel of the same design behaved alike. A thread can run on either core type, so rind keeps BoringSSL's kernel. [kixel-ai/rind#1520](https://github.com/kixel-ai/rind/pull/1520)"
-
-[[gap]]
-operations = ["chacha20poly1305/32B"]
-on = ["fedora"]
-reason = "Noise: 1.11× pyca/verified-garbage's time on `fedora` (160 against 145 ns) in its first run on two reserved cores, with the other 28 of 32 CPUs busy, but 1.06× in a recheck of the same commit (153 ns) and 1.03× in its quiet run of 2026-11-24, and rind runs the same code at every size, where 1350 B and 16 KB stayed within 10%."
-
-[[gap]]
-operations = ["mlkem768-decaps"]
-on = ["fedora"]
-reason = "1.13× graviola's time on `fedora` (5.06 against 4.44 µs) in its first run on two reserved cores, and 1.13× in a recheck, against 1.03× in its quiet run of 2026-11-24 (4.24 against 4.12). rind runs pyca/verified-garbage's AVX-512 decapsulation here, whose own row took 4.71 µs (1.07× rind's glue, against 1.01× then), and no change to that path's code landed between the runs. Every library slowed with the other 28 of 32 CPUs busy, graviola's AVX2 code least (8%, against VG's 13% and rind's 19%), so the host's shared power budget is the likely cause; the next refresh rechecks it, and a second run at this margin gets a quest."
+reason = "AES-256-GCM at 1350 B takes 1.12 to 1.15× aws-lc-rs's time, and the AES-128/256 seals and opens at 16 KB take 1.23 to 1.36×. The rustls bulk rows, which seal and open full 16 KB records, take 1.22 to 1.23×. VG's 16 KB API rows here take 1.04 to 1.06× rind's time. The lead comes from aws-lc's 128-bit six-block stitched kernel: under rind's glue it took 0.73 to 0.82× the time of rind's BoringSSL VAES AVX2 kernel on the E-cores but 1.38 to 1.71× on the P-cores, and rind's HACL* Vale kernel of the same design behaved alike. A thread can run on either core type, so rind keeps BoringSSL's kernel. [kixel-ai/rind#1520](https://github.com/kixel-ai/rind/pull/1520)"
 
 [[gap]]
 operations = ["p384-ecdsa-sign"]
-on = ["ovh-iad", "desktop", "nixos"]
-reason = "1.11× pyca/verified-garbage's time on `ovh-iad` (66.2 against 59.5 µs), and 1.08× in its other quiet run of the same commit. On `desktop` it takes 1.17× on the P-cores (19.7 against 16.9 µs) and 1.16× on the E-cores (31.3 against 27.1 µs). `nixos` measured 1.08× (29.7 against 27.4 µs), `ovh-sea` 1.06×, and `fedora` 1.09× (19.1 against 17.4 µs). Both desktop core types use VG's `d·G` for each signature's `k·G` ([kixel-ai/rind#847](https://github.com/kixel-ai/rind/pull/847)). Rind deliberately hedges the RFC 6979 nonce with fresh randomness for each signature, and VG derives it deterministically."
+on = ["desktop", "fedora"]
+reason = "1.17× pyca/verified-garbage's time on `desktop`'s P-cores (19.7 against 16.9 µs) and 1.16× on its E-cores (31.4 against 27.1 µs), and 1.11× on `fedora` (18.4 against 16.6 µs), where three busier collections of a later commit measured 1.06 to 1.13×. `nixos` measured 1.08× (27.7 against 25.7 µs). rind already runs VG's `d·G` for each signature's `k·G` ([kixel-ai/rind#847](https://github.com/kixel-ai/rind/pull/847)), so the difference is in rind's other steps, among them its hedged nonce: fresh randomness for each signature, as aws-lc-rs draws, where VG derives its nonce deterministically by RFC 6979. That behavior is deliberate, so it stays."
 
 [[gap]]
 operations = ["p521-ecdh", "p521-ecdsa-sign", "p521-ecdsa-verify", "p521-ecdsa-verify-der"]
@@ -97,12 +82,12 @@ reason = "Skymont E-cores run `shrd r64, r64, imm8` from microcode, at about 15 
 [[gap]]
 operations = ["rsa2048-pkcs1-sha256-sign", "rsa2048-pss-sha256-sign"]
 on = ["desktop E-cores"]
-reason = "Rind takes 1.41 to 1.42× OpenSSL 3.5.9's time on the E-cores and 0.86 to 0.89× on the P-cores. OpenSSL's lead comes from its AVX-IFMA dual CRT path: with AVX-IFMA masked, OpenSSL took about 1.34× rind's time on the E-cores, and on the P-cores the masked build signed 10 to 13% faster than the native one. That P-core cost rules out an AVX-IFMA tier for rind. [kixel-ai/rind#1508](https://github.com/kixel-ai/rind/pull/1508)"
+reason = "Rind takes 1.42 to 1.43× OpenSSL 3.5.9's time on the E-cores and 0.83 to 0.91× on the P-cores. OpenSSL's lead comes from its AVX-IFMA dual CRT path: with AVX-IFMA masked, OpenSSL took about 1.34× rind's time on the E-cores, and on the P-cores the masked build signed 10 to 13% faster than the native one. That P-core cost rules out an AVX-IFMA tier for rind. [kixel-ai/rind#1508](https://github.com/kixel-ai/rind/pull/1508)"
 
 [[gap]]
-operations = ["sha3-256/64B"]
-on = ["ovh-iad"]
-reason = "Noise: other tenants share `ovh-iad`'s VPS, whose load the report cannot see. rind took 539 ns against pyca/verified-garbage's 482 (1.12×), where its previous refresh measured 498 against the same 482 (1.03×) on the same SHA-3 code, and `ovh-sea` measured 1.03× (472 against 457), with SHA3-512 at 64 B 1.05× on both. The next refresh rechecks it."
+operations = ["chacha20poly1305/32B"]
+on = ["mini"]
+reason = "ring's 32-byte seal on `mini`'s M5 Pro swings with the build while rind's holds: ring 0.17.14 took 129 to 132 ns in three quiet collections of `f5a6f4784`, against 148 to 152 ns at `8008a0744`, while rind took 150 to 152 ns at both. On `kixtop`'s M4 at `f5a6f4784`, ring took 152.5 ns and rind 151.0. Every longer size is within 10%. The next refresh rechecks it."
 
 [[gap]]
 operations = ["chacha20poly1305/32B", "chacha20poly1305/16KB"]
@@ -117,7 +102,7 @@ reason = "pyca/verified-garbage uses the SHA-512 instructions for SHA-512 and th
 [[gap]]
 operations = ["dit-per-call/*"]
 on = ["kixtop", "mini"]
-reason = "Deliberate: these rows time rind without a `rind::cpu::Dit::hold()` guard, so it sets DIT around each call, which took 33 to 43 ns a call on `kixtop`'s Apple M4 (52.3 against 9.33 ns to seal 32 B with AES-128-GCM while holding it, 187 against 154 with ChaCha20-Poly1305) and 42 to 44 ns on `mini`'s M5 Pro (54.2 against 9.84 ns, 193 against 151). The other libraries leave DIT off, so their times buy no data-independent timing. A caller making many short calls holds the guard, as MoQ does, and rind's own rows show that cost gone."
+reason = "Deliberate: these rows time rind without a `rind::cpu::Dit::hold()` guard, so it sets DIT around each call, which took about 40 ns a call on both `kixtop`'s Apple M4 (55.7 against 15.4 ns to seal 32 B with AES-128-GCM while holding it, 190 against 151 with ChaCha20-Poly1305) and `mini`'s M5 Pro (53.2 against 13.5 ns, 192 against 151). The other libraries leave DIT off, so their times buy no data-independent timing. A caller making many short calls holds the guard, as MoQ does, and rind's own rows show that cost gone."
 
 [[gap]]
 operations = ["aes*-cbc-decrypt/*/32B"]
@@ -127,4 +112,4 @@ reason = "Not reproduced: only the November 28 weekly run, which these tier colu
 [[gap]]
 operations = ["oprf-ristretto255-blind"]
 on = ["amd-ryzen-7-255"]
-quest = "/quest/m2/speed/amd-ryzen-7-255-oprf-blind.md"
+quest = "/quest/m5/speed/amd-ryzen-7-255-oprf-blind.md"

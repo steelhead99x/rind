@@ -221,7 +221,13 @@ impl VerificationAlgorithm for EcdsaVerificationAlgorithm {
         msg: untrusted::Input<'_>,
         signature: untrusted::Input<'_>,
     ) -> Result<(), error::Unspecified> {
-        let key = rind::ecdsa::PublicKey::new(self.rind, public_key.as_slice_less_safe());
+        let public_key = public_key.as_slice_less_safe();
+        // ring takes the point uncompressed only, where rind also takes it
+        // compressed or hybrid.
+        if public_key.first() != Some(&0x04) {
+            return Err(error::Unspecified);
+        }
+        let key = rind::ecdsa::PublicKey::new(self.rind, public_key);
         verified(
             key.and_then(|key| {
                 key.verify(msg.as_slice_less_safe(), signature.as_slice_less_safe())
@@ -351,7 +357,7 @@ impl EcdsaKeyPair {
         let key =
             rind::ecdsa::KeyPair::from_pkcs8(alg.rind, pkcs8).map_err(error::KeyRejected::rind)?;
         // ring requires the public key, uncompressed, where rind also takes
-        // it compressed.
+        // it compressed or hybrid.
         match der::ecdsa_pkcs8_public_key(pkcs8) == Some(key.public_key().as_ref()) {
             true => Ok(Self::new(key)),
             false => Err(error::KeyRejected::invalid_encoding()),
@@ -370,7 +376,7 @@ impl EcdsaKeyPair {
         let key =
             rind::ecdsa::KeyPair::from_scalar_and_public_key(alg.rind, private_key, public_key)
                 .map_err(error::KeyRejected::rind)?;
-        // rind also takes the point compressed, which ring refuses.
+        // rind also takes the point compressed or hybrid, which ring refuses.
         match key.public_key().as_ref() == public_key {
             true => Ok(Self::new(key)),
             false => Err(error::KeyRejected::inconsistent_components()),

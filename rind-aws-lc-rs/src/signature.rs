@@ -373,8 +373,8 @@ enum EcdsaSignatureFormat {
 /// An ECDSA verification algorithm: a curve, a hash, and a signature
 /// encoding.
 ///
-/// It takes a public key as an X9.62 point, uncompressed or compressed, or
-/// as a `SubjectPublicKeyInfo`, as aws-lc-rs does.
+/// It takes a public key as an X9.62 point, uncompressed, compressed, or
+/// hybrid, or as a `SubjectPublicKeyInfo`, as aws-lc-rs does.
 #[derive(Debug, Eq, PartialEq)]
 pub struct EcdsaVerificationAlgorithm {
     id: EcdsaCurve,
@@ -419,16 +419,6 @@ impl EcdsaVerificationAlgorithm {
             EcdsaCurve::ECDSA_P521 => &spki::P521,
         })
     }
-
-    /// ECDH on the same curve, whose parser reads a compressed or hybrid
-    /// point as the uncompressed one it names.
-    fn ecdh(&self) -> &'static rind::agreement::Algorithm {
-        match self.id {
-            EcdsaCurve::ECDSA_P256 => &rind::agreement::ECDH_P256,
-            EcdsaCurve::ECDSA_P384 => &rind::agreement::ECDH_P384,
-            EcdsaCurve::ECDSA_P521 => &rind::agreement::ECDH_P521,
-        }
-    }
 }
 
 impl private::Verify for EcdsaVerificationAlgorithm {
@@ -437,18 +427,9 @@ impl private::Verify for EcdsaVerificationAlgorithm {
         // A `SubjectPublicKeyInfo` that names the curve, as aws-lc reads
         // one, or else the raw point.
         let point = self.spki().key(public_key).unwrap_or(public_key);
-        match point.first() {
-            // Which rind's ECDSA key takes uncompressed only: its key
-            // agreement public key reads each into the point it names.
-            Some(0x02 | 0x03 | 0x06 | 0x07) => {
-                let point = rind::agreement::PublicKey::new(self.ecdh(), point)
-                    .map_err(KeyRejected::rind)?;
-                rind::ecdsa::PublicKey::new(algorithm, point.as_ref())
-            }
-            _ => rind::ecdsa::PublicKey::new(algorithm, point),
-        }
-        .map(ParsedKey::Ecdsa)
-        .map_err(KeyRejected::rind)
+        rind::ecdsa::PublicKey::new(algorithm, point)
+            .map(ParsedKey::Ecdsa)
+            .map_err(KeyRejected::rind)
     }
 
     fn verify_parsed(

@@ -49,6 +49,30 @@ def avx2Reorder (i : ℕ) : ℕ :=
   let q := 16 * (i / 32) + i % 16
   2 * avx2NttOrder q + r
 
+/-- `avx_order`, from `x86/proofs/mlkem_tobytes.ml`, `mlkem_frombytes.ml`, and
+`mlkem_unpack.ml`, which define it alike. -/
+def avxOrder (i : ℕ) : ℕ := i / 128 * 128 + 16 * (i % 128 % 8) + i % 128 / 8
+
+/-- `avx_unorder`, from `x86/proofs/mlkem_frombytes.ml` and `mlkem_unpack.ml`. -/
+def avxUnorder (i : ℕ) : ℕ := i / 128 * 128 + 8 * (i % 128 % 16) + i % 128 / 16
+
+/-- `permute_list`: entry `i` is `l`'s at `avx_order i`, past `l`'s end
+Lean's default, where HOL Light's `EL` is unspecified. -/
+def permuteList {α : Type} [Inhabited α] (l : List α) : List α :=
+  (List.range 256).map fun i => l[avxOrder i]!
+
+/-- `unpermute_list`: entry `i` is `l`'s at `avx_unorder i`, as `permuteList`
+reads it. -/
+def unpermuteList {α : Type} [Inhabited α] (l : List α) : List α :=
+  (List.range 256).map fun i => l[avxUnorder i]!
+
+theorem unpermuteList_length {α : Type} [Inhabited α] (l : List α) : (unpermuteList l).length = 256 := by
+  simp [unpermuteList]
+
+theorem unpermuteList_getElem! {α : Type} [Inhabited α] (l : List α) {i : ℕ} (hi : i < 256) :
+    (unpermuteList l)[i]! = l[avxUnorder i]! := by
+  simp [unpermuteList, getElem!_pos, hi]
+
 /-- `tomont_3329`. -/
 def tomont3329 (a : ℕ → ℤ) : ℕ → ℤ := fun i => (2 ^ 16 * a i) % 3329
 

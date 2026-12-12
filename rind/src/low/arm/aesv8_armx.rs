@@ -9,12 +9,13 @@
 //! instructions: the encryption schedule and cipher, which
 //! `Rind/Armv7/AesHw.lean` proves are FIPS 197's as Vale states it, and the
 //! decryption schedule and inverse cipher, in the order and form of FIPS 197's
-//! equivalent inverse cipher with AESD and AESIMC, which no proof yet shows
-//! inverts the cipher. `aes_hw_ctr32_encrypt_blocks.ml` and
-//! `aes_hw_cbc_encrypt.ml` prove CTR and CBC on the same model, in place as
-//! rind calls them: CTR XORs each block with the cipher of its counter block,
-//! and CBC encrypts or decrypts the blocks as SP 800-38A chains them, leaving
-//! the last ciphertext block as the next IV. Each file's `_SAFE` theorems
+//! equivalent inverse cipher with AESD and AESIMC, which
+//! `Rind/Armv7/AesHw.lean` proves compute it.
+//! `aes_hw_ctr32_encrypt_blocks.ml` and `aes_hw_cbc_encrypt.ml` prove CTR and
+//! CBC on the same model, in place as rind calls them: CTR XORs each block
+//! with the cipher of its counter block, and CBC encrypts or decrypts the
+//! blocks as SP 800-38A chains them, leaving the last ciphertext block as the
+//! next IV. Each file's `_SAFE` theorems
 //! prove that the routine's branches and memory accesses are a function of
 //! its addresses, key length, block count, and CBC's direction, and stay
 //! inside its buffers, key schedule, IV, stack arguments, and frame, or, for

@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# flock(1)'s `flock [-n | -u] <fd>`, the form `admin/prove` and
+# `admin/windows-shell` lock with, for Git for Windows, which has no flock:
+# Perl's flock(2) locks the open file description the descriptor shares with
+# the caller, as flock(1)'s does, so the lock outlives this process.
+set -euo pipefail
+mode=LOCK_EX
+case ${1:-} in
+-n)
+    mode='LOCK_EX | LOCK_NB'
+    shift
+    ;;
+-u)
+    mode=LOCK_UN
+    shift
+    ;;
+esac
+if [[ $# -ne 1 || ! $1 =~ ^[0-9]+$ ]]; then
+    echo "admin/windows/flock: takes only [-n | -u] <fd>" >&2
+    exit 64
+fi
+exec perl -MFcntl=:flock -e "open(my \$fh, '>&=', \$ARGV[0]) or die \"flock: \$ARGV[0]: \$!\n\"; flock(\$fh, $mode) or exit 1" "$1"

@@ -6,10 +6,15 @@
 //! (`poly.c`, `poly_k.c`, `compress.c`, and `sampling.c`, as aws-lc
 //! 5ed12cce0fd4453f2f63300d44325ed14f845d6f vendors it), whose contracts
 //! s2n-bignum's routines share. mlkem-native's CBMC proofs of its C do not
-//! cover this port; rind's tests check it against s2n-bignum's AVX2 routines.
+//! cover this port; `proofs/Rind/X86_64/MlKemPortable*.lean` prove it against
+//! FIPS 203 over Aeneas's translation, and rind's tests check it against
+//! s2n-bignum's AVX2 routines.
 //!
 //! Coefficient arithmetic wraps: the bounds rule out overflow, and a debug
-//! build's overflow check would branch on secret values.
+//! build's overflow check would branch on secret values. Loops are counted,
+//! not zipped or chunked: the proof is about Aeneas's translation, which takes
+//! no iterator adapter. The NTT's layers group their counted loops so that
+//! LLVM vectorizes them as well as it did the zipped ones (see `ntt_layer`).
 
 use super::mlkem::{MlkemMulCache, MlkemPoly};
 
@@ -49,66 +54,113 @@ fn barrett_reduce(a: i16) -> i16 {
     a.wrapping_sub((t as i16).wrapping_mul(Q))
 }
 
-/// Forward number-theoretic transform from ML-KEM, in natural order.
+/// One forward layer of the NTT: the butterflies of each block of `2 * len`
+/// coefficients, from root index `k`, `chunk` coefficients at a time and
+/// within a block `tile` butterflies at a time.
+///
+/// The NTT calls it with constants, which LLVM unrolls into straight-line code
+/// it then vectorizes. `chunk` keeps the outer loop below the 16 iterations
+/// at which LLVM's loop vectorizer would vectorize across blocks, which
+/// gathers and scatters each coefficient, and `tile` keeps a long block's
+/// butterflies in runs it vectorizes well.
+#[inline(always)]
 #[expect(
     clippy::indexing_slicing,
     clippy::arithmetic_side_effects,
-    reason = "len is a power of two at most 128, so 2 * len <= 256, and k counts the 127 blocks of all levels from 1, ending at 127 < ZETAS.len()"
+    reason = "len and tile are powers of two with tile <= len <= 128, and chunk a multiple of 2 * len dividing 256, so every block lies in [0, 256), j + len < start + 2 * len <= 256, and k counts the 128 / len blocks from k, ending at most at 128 = ZETAS.len()"
 )]
-pub(crate) fn mlkem_ntt(r: &mut MlkemPoly) {
-    let mut k = 1;
-    let mut len = 128;
-    while len >= 2 {
-        for block in r.0.chunks_exact_mut(2 * len) {
+fn ntt_layer(r: &mut MlkemPoly, k: usize, len: usize, chunk: usize, tile: usize) {
+    let mut k = k;
+    let mut c = 0;
+    while c < 256 {
+        let mut start = c;
+        while start < c + chunk {
             let zeta = ZETAS[k];
             k += 1;
-            let (lo, hi) = block.split_at_mut(len);
-            for (lo, hi) in lo.iter_mut().zip(hi.iter_mut()) {
-                let t = fqmul(*hi, zeta);
-                *hi = lo.wrapping_sub(t);
-                *lo = lo.wrapping_add(t);
+            let mut j0 = start;
+            while j0 < start + len {
+                for j in j0..j0 + tile {
+                    let t = fqmul(r.0[j + len], zeta);
+                    r.0[j + len] = r.0[j].wrapping_sub(t);
+                    r.0[j] = r.0[j].wrapping_add(t);
+                }
+                j0 += tile;
             }
+            start += 2 * len;
         }
-        len >>= 1;
+        c += chunk;
+    }
+}
+
+/// Forward number-theoretic transform from ML-KEM, in natural order: seven
+/// layers, each `chunk` and `tile` measured fastest on x86_64 without AVX2.
+pub(crate) fn mlkem_ntt(r: &mut MlkemPoly) {
+    ntt_layer(r, 1, 128, 256, 16);
+    ntt_layer(r, 2, 64, 128, 16);
+    ntt_layer(r, 4, 32, 64, 16);
+    ntt_layer(r, 8, 16, 32, 16);
+    ntt_layer(r, 16, 8, 32, 8);
+    ntt_layer(r, 32, 4, 32, 4);
+    ntt_layer(r, 64, 2, 32, 2);
+}
+
+/// One inverse layer of the NTT, as `ntt_layer`, from root index `k` down.
+#[inline(always)]
+#[expect(
+    clippy::indexing_slicing,
+    clippy::arithmetic_side_effects,
+    reason = "blocks and tiles as ntt_layer; k starts with 128 / len <= k < 128 = ZETAS.len() and counts the 128 / len blocks down, so every lookup is in bounds and k ends at least at 0"
+)]
+fn intt_layer(r: &mut MlkemPoly, k: usize, len: usize, chunk: usize, tile: usize) {
+    let mut k = k;
+    let mut c = 0;
+    while c < 256 {
+        let mut start = c;
+        while start < c + chunk {
+            let zeta = ZETAS[k];
+            k -= 1;
+            let mut j0 = start;
+            while j0 < start + len {
+                for j in j0..j0 + tile {
+                    let t = r.0[j];
+                    r.0[j] = barrett_reduce(t.wrapping_add(r.0[j + len]));
+                    r.0[j + len] = fqmul(r.0[j + len].wrapping_sub(t), zeta);
+                }
+                j0 += tile;
+            }
+            start += 2 * len;
+        }
+        c += chunk;
     }
 }
 
 /// Inverse number-theoretic transform from ML-KEM, in natural order, mapping
-/// the result into the Montgomery domain.
-#[expect(
-    clippy::indexing_slicing,
-    clippy::arithmetic_side_effects,
-    reason = "len is a power of two at most 128, so 2 * len <= 256, and k counts the 127 blocks of all levels down from 127, ending at 1"
-)]
+/// the result into the Montgomery domain: seven layers, as `mlkem_ntt`.
 pub(crate) fn mlkem_intt(r: &mut MlkemPoly) {
     const F: i16 = 1441; // 2^32 / 128 mod q
     for x in r.0.iter_mut() {
         *x = fqmul(*x, F);
     }
-    let mut k = 127;
-    let mut len = 2;
-    while len <= 128 {
-        for block in r.0.chunks_exact_mut(2 * len) {
-            let zeta = ZETAS[k];
-            k -= 1;
-            let (lo, hi) = block.split_at_mut(len);
-            for (lo, hi) in lo.iter_mut().zip(hi.iter_mut()) {
-                let t = *lo;
-                *lo = barrett_reduce(t.wrapping_add(*hi));
-                *hi = fqmul(hi.wrapping_sub(t), zeta);
-            }
-        }
-        len <<= 1;
-    }
+    intt_layer(r, 127, 2, 32, 2);
+    intt_layer(r, 63, 4, 32, 4);
+    intt_layer(r, 31, 8, 32, 8);
+    intt_layer(r, 15, 16, 32, 16);
+    intt_layer(r, 7, 32, 64, 16);
+    intt_layer(r, 3, 64, 128, 16);
+    intt_layer(r, 1, 128, 256, 16);
 }
 
 /// Precompute the mulcache data for a polynomial in the NTT domain.
+#[expect(
+    clippy::indexing_slicing,
+    clippy::arithmetic_side_effects,
+    reason = "i < 64, so 64 + i < 128 = ZETAS.len(), 2 * i + 1 < 128, and 4 * i + 3 < 256"
+)]
 pub(crate) fn mlkem_mulcache_compute(x: &mut MlkemMulCache, a: &MlkemPoly) {
-    let (x, _) = x.0.as_chunks_mut::<2>();
-    let (a, _) = a.0.as_chunks::<4>();
-    for ((x, a), zeta) in x.iter_mut().zip(a).zip(&ZETAS[64..]) {
-        x[0] = fqmul(a[1], *zeta);
-        x[1] = fqmul(a[3], zeta.wrapping_neg());
+    for i in 0..64 {
+        let zeta = ZETAS[64 + i];
+        x.0[2 * i] = fqmul(a.0[4 * i + 1], zeta);
+        x.0[2 * i + 1] = fqmul(a.0[4 * i + 3], zeta.wrapping_neg());
     }
 }
 
@@ -150,7 +202,7 @@ pub(crate) fn mlkem_basemul_k4(
 #[expect(
     clippy::indexing_slicing,
     clippy::arithmetic_side_effects,
-    reason = "i < 128, so 2 * i + 1 < 256, a polynomial's length, and i < 128, a mulcache's"
+    reason = "i < 128, so 2 * i + 1 < 256, a polynomial's length, and i < 128, a mulcache's, and k < K"
 )]
 fn basemul<const K: usize>(
     r: &mut MlkemPoly,
@@ -161,11 +213,11 @@ fn basemul<const K: usize>(
     for i in 0..128 {
         let mut t0 = 0i32;
         let mut t1 = 0i32;
-        for ((a, b), bt) in a.iter().zip(b).zip(bt) {
-            let (a0, a1) = (a.0[2 * i] as i32, a.0[2 * i + 1] as i32);
-            let (b0, b1) = (b.0[2 * i] as i32, b.0[2 * i + 1] as i32);
+        for k in 0..K {
+            let (a0, a1) = (a[k].0[2 * i] as i32, a[k].0[2 * i + 1] as i32);
+            let (b0, b1) = (b[k].0[2 * i] as i32, b[k].0[2 * i + 1] as i32);
             t0 = t0
-                .wrapping_add(a1.wrapping_mul(bt.0[i] as i32))
+                .wrapping_add(a1.wrapping_mul(bt[k].0[i] as i32))
                 .wrapping_add(a0.wrapping_mul(b0));
             t1 = t1
                 .wrapping_add(a0.wrapping_mul(b1))
@@ -193,14 +245,17 @@ pub(crate) fn mlkem_tomont(r: &mut MlkemPoly) {
 }
 
 /// Pack ML-KEM polynomial coefficients as 12-bit numbers.
+#[expect(
+    clippy::indexing_slicing,
+    clippy::arithmetic_side_effects,
+    reason = "i < 128, so 3 * i + 2 < 384 and 2 * i + 1 < 256"
+)]
 pub(crate) fn mlkem_tobytes(r: &mut [u8; 384], a: &MlkemPoly) {
-    let (r, _) = r.as_chunks_mut::<3>();
-    let (a, _) = a.0.as_chunks::<2>();
-    for (r, a) in r.iter_mut().zip(a) {
-        let (t0, t1) = (a[0] as u16, a[1] as u16);
-        r[0] = t0 as u8;
-        r[1] = ((t0 >> 8) | (t1 << 4)) as u8;
-        r[2] = (t1 >> 4) as u8;
+    for i in 0..128 {
+        let (t0, t1) = (a.0[2 * i] as u16, a.0[2 * i + 1] as u16);
+        r[3 * i] = t0 as u8;
+        r[3 * i + 1] = ((t0 >> 8) | (t1 << 4)) as u8;
+        r[3 * i + 2] = (t1 >> 4) as u8;
     }
 }
 
@@ -211,26 +266,24 @@ pub(crate) fn mlkem_tobytes(r: &mut [u8; 384], a: &MlkemPoly) {
 #[expect(
     clippy::indexing_slicing,
     clippy::arithmetic_side_effects,
-    reason = "the loop stops once ctr reaches 256 = r.len(), and the second write checks it first, so ctr < 256 at each write"
+    reason = "the loop runs while ctr < 256 = r.len() and pos + 3 <= input.len(), and the second write checks ctr first, so each index is in bounds"
 )]
 pub(crate) fn mlkem_rej_uniform_vartime(r: &mut MlkemPoly, input: &[u8]) -> u64 {
-    let r = &mut r.0;
     let mut ctr = 0;
-    let (chunks, _) = input.as_chunks::<3>();
-    for b in chunks {
-        if ctr == r.len() {
-            break;
-        }
-        let v0 = (b[0] as i16 | ((b[1] as i16) << 8)) & 0xfff;
-        let v1 = ((b[1] >> 4) as i16 | ((b[2] as i16) << 4)) & 0xfff;
+    let mut pos = 0;
+    while ctr < 256 && pos + 3 <= input.len() {
+        let (b0, b1, b2) = (input[pos], input[pos + 1], input[pos + 2]);
+        let v0 = (b0 as i16 | ((b1 as i16) << 8)) & 0xfff;
+        let v1 = ((b1 >> 4) as i16 | ((b2 as i16) << 4)) & 0xfff;
         if v0 < Q {
-            r[ctr] = v0;
+            r.0[ctr] = v0;
             ctr += 1;
         }
-        if ctr < r.len() && v1 < Q {
-            r[ctr] = v1;
+        if ctr < 256 && v1 < Q {
+            r.0[ctr] = v1;
             ctr += 1;
         }
+        pos += 3;
     }
     ctr as u64
 }

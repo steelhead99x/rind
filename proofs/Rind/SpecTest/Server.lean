@@ -1,5 +1,6 @@
 module
 public import Rind.S2nSha256
+public import Rind.SpecTest.Core
 public import Rind.SpecTest.S2nSha512
 public import Rind.SpecTest.Sha2
 public import Rind.Sha3
@@ -21,11 +22,11 @@ public import Rind.Xmd.Rfc
 The executable `admin/spec-tests` drives: it reads one request a line on
 stdin, a spec's name and its inputs, and answers each with the spec's output
 on one line. Byte strings are lowercase hex, `-` for none, and numbers
-decimal. A spec that does not run, or runs too slowly to test on every
-vector, is run through the twin `Rind.SpecTest` proves equal to it, and an opaque constant through the stand-in
-`Rind.SpecTest.Upstream` gives it. An answer the spec does not define, such
-as a point off the curve, is a word saying why; a request this cannot parse
-answers `error`, which fails the driver.
+decimal. `Rind.SpecTest` supplies executable twins proven equal to specs
+that cannot run at vector-test scale. Ed25519 uses the executable group
+operations in `Rind.SpecTest.Upstream`.
+An undefined result, such as a point off the curve, gets a word explaining
+the refusal. A malformed request gets `error`, which fails the driver.
 -/
 
 open Aeneas Aeneas.Std rind.spec
@@ -79,6 +80,21 @@ def hashOf : String → Except String ((List Byte → List Byte) × Nat × Nat)
   | "sha384" => pure (ofU8 ∘ sha384C ∘ toU8, 128, 48)
   | "sha512" => pure (ofU8 ∘ sha512C ∘ toU8, 128, 64)
   | h => throw s!"no hash {h}"
+
+/-- RFC 8017's `DigestInfo` prefix for a hash, by name. -/
+def digestInfoOf : String → Except String (List Byte)
+  | "sha1" => pure rsa.digestInfoSha1
+  | "sha256" => pure rsa.digestInfoSha256
+  | "sha384" => pure rsa.digestInfoSha384
+  | "sha512" => pure rsa.digestInfoSha512
+  | h => throw s!"no DigestInfo for {h}"
+
+/-- A two-prime RSA key's CRT values from its private exponent: `d mod
+(p - 1)`, `d mod (q - 1)`, and `q⁻¹ mod p` by Fermat, for a prime `p`, as RFC
+8017 section 3.2 defines them. The vectors give `d` alone, and rind's keys
+hold the same values. -/
+def crtOf (d p q : Nat) : Nat × Nat × Nat :=
+  (d % (p - 1), d % (q - 1), powMod p (p.log2 + 1) q (p - 2))
 
 /-- SHA-256 over s2n-bignum's block function: FIPS 180-4's padding, its
 words, and `sha256_hash_blocks` from the initial value. -/
@@ -364,20 +380,30 @@ def answer (args : List String) : Except String String := do
       c + ([0, 2 ^ 255].filter fun sign => (decodeC (sign + y)).isSome).length) 0
     return bool (ok && count == 8)
   | ["x25519", k, u] =>
-    return hex (ofU8 (leBytesOf 32 (upstream.x25519 (leNat (toU8 (← unhex k))) (leNat (toU8 (← unhex u))))))
+    return hex (ofU8 (leBytesOf 32 (rfcx25519 (leNat (toU8 (← unhex k))) (leNat (toU8 (← unhex u))))))
   | ["rsa-pkcs1-verify", h, n, e, m, s] =>
     let (H, _, _) ← hashOf h
-    let di ← match h with
-      | "sha1" => pure rsa.digestInfoSha1
-      | "sha256" => pure rsa.digestInfoSha256
-      | "sha384" => pure rsa.digestInfoSha384
-      | "sha512" => pure rsa.digestInfoSha512
-      | _ => throw s!"no DigestInfo for {h}"
+    let di ← digestInfoOf h
     return bool (rsa.pkcs1v15VerifyC (beNum (← unhex n)) (beNum (← unhex e)) H di (← unhex m) (← unhex s))
   | ["rsa-pss-verify", h, n, e, m, s, sLen] =>
     let (H, _, len) ← hashOf h
     return bool (rsa.pssVerifyC (beNum (← unhex n)) (beNum (← unhex e)) H len (← unhex m) (← unhex s)
       (← nat sLen))
+  | ["rsa-pkcs1-sign", h, n, d, p, q, m] =>
+    let (H, _, _) ← hashOf h
+    let di ← digestInfoOf h
+    let (p, q) := (beNum (← unhex p), beNum (← unhex q))
+    let (dP, dQ, qInv) := crtOf (beNum (← unhex d)) p q
+    return match rsa.pkcs1v15SignC (beNum (← unhex n)) p q dP dQ qInv H di (← unhex m) with
+      | some S => hex S
+      | none => "none"
+  | ["rsa-pss-sign", h, n, d, p, q, m, salt] =>
+    let (H, _, len) ← hashOf h
+    let (p, q) := (beNum (← unhex p), beNum (← unhex q))
+    let (dP, dQ, qInv) := crtOf (beNum (← unhex d)) p q
+    return match rsa.pssSignC (beNum (← unhex n)) p q dP dQ qInv H len (← unhex m) (← unhex salt) with
+      | some S => hex S
+      | none => "none"
   | ["mlkem-keygen", set, d, z] =>
     let p ← paramOf set
     let (ek, dk) := Spec.MLKEM.KeyGen_internalC p (← vec 32 (← unhex d)) (← vec 32 (← unhex z))
@@ -398,13 +424,13 @@ def answer (args : List String) : Except String String := do
     | none => return "badkey"
   -- X-Wing over RFC 7748's ladder, as `x25519` runs it.
   | ["xwing-keygen", sk] =>
-    return hex (xwing.publicKeyC (upstream.x25519 · 9) (← vec 32 (← unhex sk))).toList
+    return hex (xwing.publicKeyC (rfcx25519 · 9) (← vec 32 (← unhex sk))).toList
   | ["xwing-encaps", pk, eseed] =>
-    match xwing.encapsulateDerandC upstream.x25519 (upstream.x25519 · 9) (← vec 1216 (← unhex pk)) (← vec 64 (← unhex eseed)) with
+    match xwing.encapsulateDerandC rfcx25519 (rfcx25519 · 9) (← vec 1216 (← unhex pk)) (← vec 64 (← unhex eseed)) with
     | some (ss, ct) => return s!"{hex ss.toList} {hex ct.toList}"
     | none => return "badkey"
   | ["xwing-decaps", sk, ct] =>
-    return hex (xwing.decapsulateC upstream.x25519 (upstream.x25519 · 9) (← vec 1120 (← unhex ct)) (← vec 32 (← unhex sk))).toList
+    return hex (xwing.decapsulateC rfcx25519 (rfcx25519 · 9) (← vec 1120 (← unhex ct)) (← vec 32 (← unhex sk))).toList
   | ["mldsa-keygen", set, xi] =>
     let p ← mldsaOf set
     match VG.Spec.MlDsa.keyGenInternal p VG.Spec.MlDsa.minBounds (← unhexN 32 xi) with
@@ -445,6 +471,9 @@ def answer (args : List String) : Except String String := do
   | ["slhdsa-verify", set, "external", pk, m, ctx, sig] =>
     let p ← slhOf set
     return bool (slhdsa.verify p (← unhex m) (← unhex sig) (← unhex ctx) (← unhex pk))
+  | [op, a, b, x, y] =>
+    rind.spec.coreModel.answer hex op (toU8 (← unhex a)) (toU8 (← unhex b))
+      (← nat x) (← nat y)
   | _ => throw s!"no request {args}"
 
 end rind.spec.server

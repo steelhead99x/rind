@@ -51,14 +51,18 @@ trap 'rm -rf -- "$packing"' EXIT
 # Use cargo package's public output directory. cargo publish uses the same
 # packaging code for this single package but exposes no supported file path.
 # Keep the diagnostics out of Cargo's output: release-plz checks it for
-# errors even when the command succeeded.
-digest=''
-if CARGO_TARGET_DIR="$packing" "$CARGO_PUBLISH_BIN" package --no-verify \
+# errors even when the command succeeded. Without the digest the crate could
+# never get build provenance, so stop before uploading it.
+if ! CARGO_TARGET_DIR="$packing" "$CARGO_PUBLISH_BIN" package --no-verify \
     --registry crates-io --manifest-path "$manifest" --package "$name" "${features[@]}" \
-    >>"$marker" 2>&1 &&
-    sha=$(sha256sum <"$packing/package/$package.crate" 2>>"$marker"); then
-    digest=${sha%% *}
+    >>"$marker" 2>&1 ||
+    ! sha=$(sha256sum <"$packing/package/$package.crate" 2>>"$marker"); then
+    cat -- "$marker" >&2
+    printf 'error: could not hash the package for %s@%s, so it was not published\n' "$name" "$version" >&2
+    rm -f -- "$marker"
+    exit 1
 fi
+digest=${sha%% *}
 
 status=0
 "$CARGO_PUBLISH_BIN" "${args[@]}" "${registry[@]}" || status=$?
@@ -66,9 +70,8 @@ if ((status != 0)); then
     rm -f -- "$marker" || true
     exit "$status"
 fi
-if [[ -n "$digest" ]] &&
-    "$(dirname "$0")/crate-subject.sh" "$name@$version" "$CRATE_SUBJECTS" "$commit" "$digest" \
-        >>"$marker" 2>&1; then
+if "$(dirname "$0")/crate-subject.sh" "$name@$version" "$CRATE_SUBJECTS" "$commit" "$digest" \
+    >>"$marker" 2>&1; then
     if ! rm -- "$marker" 2>/dev/null; then
         printf 'warning: could not clear the pending attestation for %s@%s\n' "$name" "$version" >&2
     fi

@@ -11,11 +11,14 @@ for `admin/prove lean` to compare with rind's build: for each, a line
 `function <Rust path>`, then on aarch64 one line `insn <word>` for each
 instruction word, in hex, one `reloc <byte offset> <type> <symbol>` for each
 relocation, and one `static <symbol> <Rust path> <bytes>` for each static,
-the bytes it must begin with, in hex; on x86_64 one line `text <offset>
-<bytes>` for each 16 bytes of its section, in hex, one `reloc <byte offset>
+the bytes it must begin with, in hex, then for each of `provenLoops` a
+line `loop <Rust path> <words>`, its body and closing branch in hex,
+comma-separated, which the function must contain in a row; on x86_64 one line
+`text <offset> <bytes>` for each 16 bytes of its section, in hex, one `reloc <byte offset>
 <type> <symbol><addend>` for each relocation, its addend as `llvm-objdump`
 prints it (`-0x4`), and the statics as on aarch64, a call's relocation
-naming the callee by its Rust path. It fails if an instruction reads a
+naming the callee by its Rust path. Both targets also print each inline
+assembly block as `block <Rust path>` followed by its `text` lines. It fails if an instruction reads a
 static the function does not list with its words, or if a call is of other
 than a function it proves, by the same program.
 -/
@@ -28,6 +31,13 @@ def hex (n w : Nat) : String :=
 def leHex {w : Nat} (n : Nat) (ws : List (BitVec w)) : String :=
   String.join (ws.map fun x => String.join ((List.range n).map fun i => hex 2 (x.toNat >>> (8 * i))))
 
+/-- Print a function or inline block in 16-byte rows. -/
+def printText (bytes : List Nat) : IO Unit := do
+  let bs := bytes.toArray
+  for i in [0:bs.size:16] do
+    let row := bs.extract i (i + 16)
+    IO.println s!"text {hex 4 i} {String.join (row.toList.map (hex 2))}"
+
 def aarch64 : IO UInt32 := do
   for p in Rind.AArch64.proven do
     let some (ws, rs) := Rind.AArch64.function p.prog
@@ -39,6 +49,15 @@ def aarch64 : IO UInt32 := do
       IO.println s!"reloc {r.off} {r.type} {r.sym}"
     for (sym, path, words) in p.statics do
       IO.println s!"static {sym} {path} {leHex 4 words}"
+  for (path, prog) in Rind.AArch64.provenLoops do
+    let some (ws, []) := Rind.AArch64.layout prog 0
+      | IO.eprintln s!"rind-asm: the loop in {path} does not encode without relocations"; return 1
+    IO.println s!"loop {path} {",".intercalate (ws.map (hex 8))}"
+  for (path, prog) in Rind.AArch64.provenBlocks do
+    let some (ws, []) := Rind.AArch64.layout prog 0
+      | IO.eprintln s!"rind-asm: the block in {path} does not encode without relocations"; return 1
+    IO.println s!"block {path}"
+    printText (ws.flatMap (VG.X86_64.Enc.le 4))
   return 0
 
 /-- A relocation's addend as `llvm-objdump -r` prints it after its target:
@@ -67,12 +86,16 @@ def x86_64 : IO UInt32 := do
       if (Rind.X86_64.function b q.ret).map (·.1) != (Rind.X86_64.function q.prog q.ret).map (·.1) then
         IO.eprintln s!"rind-asm: {p.path} calls {n} as a program other than its own"; return 1
     IO.println s!"function {p.path}"
-    for i in List.range ((bs.length + 15) / 16) do
-      IO.println s!"text {hex 4 (16 * i)} {String.join (((bs.drop (16 * i)).take 16).map (hex 2))}"
+    printText bs
     for r in rs do
       IO.println s!"reloc {r.off} {r.type} {r.sym}{addend r.addend}"
     for (sym, path, words) in p.statics do
       IO.println s!"static {sym} {path} {leHex 8 words}"
+  for (path, prog) in Rind.X86_64.provenBlocks do
+    let some (bs, []) := Rind.X86_64.layout prog 0
+      | IO.eprintln s!"rind-asm: the block in {path} does not encode without relocations"; return 1
+    IO.println s!"block {path}"
+    printText bs
   return 0
 
 def main : List String → IO UInt32

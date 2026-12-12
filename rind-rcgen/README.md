@@ -44,18 +44,17 @@ PKCS#1 serializes to DER as given, not as PKCS#8, and `serialize_pem` labels
 it `PRIVATE KEY` all the same, as rcgen's does. Where it differs:
 
 - An ECDSA key whose curve is given by explicit parameters rather than its
-  name, or whose public point is in X9.62's hybrid form, fails to load,
-  where AWS-LC loads it: rind reads only named curves and compressed or
-  uncompressed points.
+  name fails to load, where AWS-LC loads it: rind reads only named curves.
 - No P-521 or ML-DSA keys: rcgen names their algorithms only with its
   `aws_lc_rs` feature, which builds AWS-LC, so a P-521 key fails to load
   with `CouldNotParseKeyPair`.
 - `RsaKeySize` is this crate's, for the same reason, with rcgen's variants.
 - An unsupported algorithm returns `UnsupportedSignatureAlgorithm` where rcgen panics.
 - PEM whose base64 is malformed returns `PemError` with rind's description, not the `base64` crate's.
+- A PEM header line without a colon returns `PemError("invalid header")`, and mismatched BEGIN and END tags `PemError("mismatching BEGIN and END tags")`, naming neither the line nor the tags, which may hold a private key's base64.
 
 The `pem` feature, on by default as rcgen's is, adds the PEM methods.
-Keys and the key pair's DER copy are wiped on drop.
+Keys and the key pair's DER copy are wiped on drop, as are DER handed over by value and the base64 and DER the PEM methods decode.
 The `zeroize` feature, as rcgen's, implements `Zeroize` for `KeyPair`, clearing its DER copy.
 
 ## WebAssembly

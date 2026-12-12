@@ -107,8 +107,9 @@ impl<P: Params> MultipartVerifier<Signature<P>> for VerifyingKey<P> {
         for part in msg {
             verifier.update(part);
         }
+        let encoded = signature.encode();
         verifier
-            .verify(signature.encode().as_slice())
+            .verify(encoded.as_slice())
             .map_err(|_| Error::new())
     }
 }
@@ -202,10 +203,14 @@ impl<P: Params> KeypairRef for SigningKey<P> {
 impl<P: Params> Signer<Signature<P>> for SigningKey<P> {
     fn try_sign(&self, msg: &[u8]) -> Result<Signature<P>, Error> {
         let signature = self.pair.sign(b"", msg).map_err(|_| Error::new())?;
-        let encoded =
-            EncodedSignature::<P>::try_from(signature.as_ref()).map_err(|_| Error::new())?;
-        Signature::decode(&encoded).ok_or_else(Error::new)
+        decode_signature(signature.as_ref())
     }
+}
+
+/// rind's signature as `ml_dsa`'s.
+fn decode_signature<P: Params>(signature: &[u8]) -> Result<Signature<P>, Error> {
+    let encoded = EncodedSignature::<P>::try_from(signature).map_err(|_| Error::new())?;
+    Signature::decode(&encoded).ok_or_else(Error::new)
 }
 
 impl<P: Params> MultipartSigner<Signature<P>> for SigningKey<P> {
@@ -215,9 +220,7 @@ impl<P: Params> MultipartSigner<Signature<P>> for SigningKey<P> {
             signer.update(part);
         }
         let signature = signer.sign().map_err(|_| Error::new())?;
-        let encoded =
-            EncodedSignature::<P>::try_from(signature.as_ref()).map_err(|_| Error::new())?;
-        Signature::decode(&encoded).ok_or_else(Error::new)
+        decode_signature(signature.as_ref())
     }
 }
 

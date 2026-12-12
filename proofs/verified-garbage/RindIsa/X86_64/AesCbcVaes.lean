@@ -1,5 +1,11 @@
+-- Copyright (c) Individual contributors.
+-- SPDX-License-Identifier: Apache-2.0 OR BSD-3-Clause
+
 module
+public import RindIsa.Spec.Cbc
 public import RindIsa.X86_64
+public import VerifiedGarbage.Impl.AesCbc.X86_64.VaesDecrypt
+public import VerifiedGarbage.TCB.X86_64.Target
 @[expose] public section
 
 /-!
@@ -37,6 +43,26 @@ namespace Rind.X86_64.AesCbcVaes
 
 open VG VG.X86_64
 
+/-- The System V arguments and memory in rind's extension of the x86_64 model. -/
+def sysv : Abi Rind.X86_64.isa where
+  ptrBits := VG.X86_64.abi.ptrBits
+  args ws := (VG.X86_64.abi.args ws).map (· ∘ State.vg)
+  argArea ws s := VG.X86_64.abi.argArea ws s.vg
+  reserved n s := VG.X86_64.abi.reserved n s.vg
+  wf ws n s := VG.X86_64.abi.wf ws n s.vg
+  pub s t := VG.X86_64.abi.pub s.vg t.vg
+  mem s := VG.X86_64.abi.mem s.vg
+  rd s := VG.X86_64.abi.rd s.vg
+  wr s := VG.X86_64.abi.wr s.vg
+  ret s := VG.X86_64.abi.ret s.vg
+  retExt := VG.X86_64.abi.retExt
+  sym := VG.X86_64.abi.sym.map (· ∘ State.vg)
+  alignsBufs := VG.X86_64.abi.alignsBufs
+  mode s := VG.X86_64.abi.mode s.vg
+
+/-- The function's contract in rind's model, with the transformed key schedule. -/
+def contract : Contract Rind.X86_64.isa := Rind.Spec.Cbc.aesDecryptInvContract sysv
+
 /-- `[b + d]` -/
 def at_ (b : Reg) (d : Int) : MemOp := { base := b, disp := d }
 
@@ -62,41 +88,34 @@ each block register `b`. -/
 def keyOp256 (regs : List XReg) (op : VBinOp) (a : MemOp) : List Instr :=
   .vg (.vbroadcasti128 .xmm8 a) :: regs.map fun b => .vg (.vop (.vbin op .l256 b b .xmm8))
 
+/-- The additional middle rounds for AES-192 and AES-256. -/
+def extraRounds (dec : MemOp → List Instr) : Prog isa :=
+  .ite (.vg .e) (.block [])
+    (.seq (.block [.vg (.alu .cmp .rsi (.imm 12))])
+      (.seq (.ite (.vg .e) (.block []) (.block (dec (middle 13) ++ dec (middle 12))))
+        (.block (dec (middle 11) ++ dec (middle 10)))))
+
 /-- The inverse cipher, from the instructions that apply a round key: `pre`
 the first, `dec` a middle one, `decLast` the last. It branches on `rounds`
 around rounds 10 to 13. -/
 def rounds (pre dec decLast : MemOp → List Instr) : Prog isa :=
   .seq (.block (pre first ++ [.vg (.alu .cmp .rsi (.imm 10))]))
-    (.seq
-      (.ite (.vg .e) (.block [])
-        (.seq (.block [.vg (.alu .cmp .rsi (.imm 12))])
-          (.seq (.ite (.vg .e) (.block []) (.block (dec (middle 13) ++ dec (middle 12))))
-            (.block (dec (middle 11) ++ dec (middle 10))))))
+    (.seq (extraRounds dec)
       (.block ((List.range 9).flatMap (fun j => dec (middle (9 - j))) ++ decLast last)))
 
 /-- The inverse cipher on both lanes of each block register. -/
 def aesDec256 (regs : List XReg) : Prog isa :=
   rounds (keyOp256 regs .vpxor) (keyOp256 regs .vaesdec) (keyOp256 regs .vaesdeclast)
 
-/-- XOR the chaining value into the block register `b`, the plaintext of
-block `j`, reload the chaining value from the ciphertext block `j`, and
-store the plaintext over it. -/
-def finishVex (b : XReg) (j : Nat) : List Instr :=
-  [.vg (.vop (.vbin .vpxor .l128 b b .xmm15)),
-   .vg (.vmovdquLoad .l128 .xmm15 (at_ .rdx (16 * j))),
-   .vg (.vmovdquStore .l128 (at_ .rdx (16 * j)) b)]
-
-/-- Each block register's two blocks, the upper extracted to `xmm14`. -/
-def finishData256 : List XReg → Nat → List Instr
-  | [], _ => []
-  | b :: bs, j => [.vg (.vop (.vextracti128 .xmm14 b 1))] ++
-      finishVex b (2 * j) ++ finishVex .xmm14 (2 * j + 1) ++ finishData256 bs (j + 1)
+/-- XOR and store each block register's two blocks, with the upper extracted
+to `xmm14`, keeping each ciphertext in `xmm15` for the next block. -/
+def finishData256 (rs : List XReg) (j : Nat) : List Instr :=
+  (VG.Impl.AesCbc.X86_64.VaesDecrypt.finishData rs j).map Instr.vg
 
 /-- Load the data blocks `rdx + 32 (j + i)` and the next into the block
 registers, two in each. -/
-def loadData256 : List XReg → Nat → List Instr
-  | [], _ => []
-  | b :: bs, j => .vg (.vmovdquLoad .l256 b (at_ .rdx (32 * j))) :: loadData256 bs (j + 1)
+def loadData256 (rs : List XReg) (j : Nat) : List Instr :=
+  (VG.Impl.Aes.X86_64.VaesBlocks.loadData rs j).map Instr.vg
 
 def blocks16 : Prog isa :=
   .seq (.block (loadData256 regs8 0))
@@ -115,18 +134,14 @@ def keyOp128 (regs : List XReg) (op : XBinOp) (a : MemOp) : List Instr :=
 def aesDec128 (regs : List XReg) : Prog isa :=
   rounds (keyOp128 regs .pxor) (keyOp128 regs .aesdec) (keyOp128 regs .aesdeclast)
 
-/-- As `finishVex`, in legacy SSE. -/
-def finish (b : XReg) (j : Nat) : List Instr :=
-  [.vg (.xop (.bin .pxor b .xmm15)), .vg (.movdquLoad .xmm15 (at_ .rdx (16 * j))),
-   .vg (.movdquStore (at_ .rdx (16 * j)) b)]
+/-- XOR and store the blocks in order, with each ciphertext kept in `xmm15`
+for the next block. -/
+def finishData128 (rs : List XReg) (j : Nat) : List Instr :=
+  (VG.Impl.AesCbc.X86_64.Decrypt.finishData rs j).map Instr.vg
 
-def finishData128 : List XReg → Nat → List Instr
-  | [], _ => []
-  | b :: bs, j => finish b j ++ finishData128 bs (j + 1)
-
-def loadData128 : List XReg → Nat → List Instr
-  | [], _ => []
-  | b :: bs, j => .vg (.movdquLoad b (at_ .rdx (16 * j))) :: loadData128 bs (j + 1)
+/-- Load each block into a legacy SSE register. -/
+def loadData128 (rs : List XReg) (j : Nat) : List Instr :=
+  (VG.Impl.Aes.X86_64.AesNi.loadData rs j).map Instr.vg
 
 def group (rs : List XReg) (advance : List Instr) : Prog isa :=
   .seq (.block (loadData128 rs 0)) (.seq (aesDec128 rs) (.block (finishData128 rs 0 ++ advance)))

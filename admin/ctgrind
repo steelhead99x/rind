@@ -26,9 +26,10 @@ set -e
 # ChaCha20-Poly1305, X25519, Ed25519, and P-256 ECDH go unchecked here. `admin/ct-sde` checks
 # them under Intel SDE, all but Graviola's AVX-512 sampler for ML-KEM-512,
 # ML-KEM-1024, and ML-KEM-768's fallback from pyca/verified-garbage, which
-# samples only the public matrix, and verified-garbage's AVX-512 ML-KEM-768,
-# whose leakage is its proven contract (`Rind.X86_64.VgMlKem768Ct`) and whose
-# Rust `admin/ct-binsec` checks with the routines stubbed.
+# samples only the public matrix, and verified-garbage's AVX-512 ML-KEM-768
+# and IFMA P-256 ECDH, whose leakage is their proven contract
+# (`Rind.X86_64.VgMlKem768Ct`, `Rind.X86_64.VgP256Ct`) and whose Rust
+# `admin/ct-binsec` checks with the routines stubbed.
 # See UPSTREAM.md, "Valgrind cannot run x86_64's newest extensions".
 #
 # On aarch64 it hides SHA3, which rind takes for its eight-way AES-GCM
@@ -129,24 +130,19 @@ targets_aarch64() {
 }
 
 # rind's unit tests mark its secrets through the `__ctgrind` hooks.
-# `tests/wycheproof.rs` stays out; TESTING.md says why, above "Tiers".
+# `tests/it/wycheproof.rs` stays out; TESTING.md says why, above "Tiers".
 run_suites() {
     if [ "$suite" = all ] || [ "$suite" = unit ]; then
         cargo nextest run -p rind --lib --features __ctgrind "$@"
     fi
 
-# Each adapter's ctgrind test marks the secrets it hands rind, while rind's
-# hooks mark the keys rind generates or parses. Python's tests run through
-# its extension, not a Rust lib test binary, which would need libpython.
-#
-# rind-openssl's tests link the target's OpenSSL, which the armv7 jobs'
-# cross toolchain lacks, as `build.yml`'s cross targets do. Its glue is the
-# same Rust on every target, and the unit suite checks rind's armv7 code.
+# Each adapter's `ctgrind` module of `tests/it` marks the secrets it hands
+# rind, while rind's hooks mark the keys rind generates or parses; the filter
+# leaves out the binary's other modules. Python's tests run through its
+# extension, not a Rust lib test binary, which would need libpython.
 if [ "$suite" = all ] || [ "$suite" = adapters ]; then
-    case " $* " in
-        *armv7-unknown-linux-gnueabihf*) set -- --exclude rind-openssl "$@" ;;
-    esac
-    cargo nextest run --workspace --exclude rind --exclude rind-python --exclude rind-fips --lib --test ctgrind --features rind/__ctgrind "$@"
+    cargo nextest run --workspace --exclude rind --exclude rind-python --exclude rind-fips --lib --test it --features rind/__ctgrind \
+        -E 'kind(lib) | (binary(=it) & test(/^ctgrind::/))' "$@"
 fi
 
 # The FIPS module as it ships, built with rind's hooks: its test marks the

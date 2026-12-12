@@ -32,7 +32,9 @@ pub(crate) struct Encaps(HaveSha3);
 
 impl Encaps {
     pub(crate) fn check() -> Option<Self> {
-        HaveSha3::check().map(Self)
+        // Not `.map(Self)`: see UPSTREAM.md, "Aeneas names a function item's
+        // impl after a type parameter".
+        Some(Self(HaveSha3::check()?))
     }
 
     /// FIPS 203's encapsulation key check (section 7.2): whether every

@@ -4,9 +4,10 @@
 #
 # `check` fails unless the generated part of proofs/README.md's TCB & Axiom
 # Ledger, between its two markers, is the one this renders from the Lean
-# files, and `fix` rewrites it. The ledger lists every Lean file that declares
-# an `axiom`, by the source it restates, and the hand models of Rust Aeneas
-# cannot translate, from the quotes `admin/prove` checks.
+# files, and `fix` rewrites it. The ledger groups Lean axioms by the source
+# they restate, by file, but names by declaration the seven Vale, SAW, and
+# NSym axioms whose upstream quotes `admin/prove quotes` checks. It also lists
+# the hand models of Rust Aeneas cannot translate from the quotes `admin/prove` checks.
 #
 # It holds no counts: they change with most proofs, so a checked count would
 # go stale whenever another pull request lands first, as AUDIT-SCOPE.md's
@@ -17,13 +18,15 @@
 # - a `sorry`, or a `native_decide`, which no proof may hold;
 # - an axiom in a file no group below describes, so a new axiom says what it
 #   trusts, and a group that lists a file with none;
+# - a quoted axiom `admin/proof-quotes list` names that its file lacks or
+#   declares more than once, or a failing `admin/prove quotes`;
 # - AUDIT.md without a link to the ledger.
 #
 # This is a scan of the text, with comments and strings removed. The axioms a
 # theorem rests on, through every definition it uses, are
 # `Rind/<Arch>/Axioms.lean`'s, which Lean checks when `admin/prove` builds.
 
-import pathlib, re, subprocess, sys
+import collections, pathlib, re, shutil, subprocess, sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 PAGE = ROOT / "proofs" / "README.md"
@@ -37,6 +40,21 @@ LINK = "proofs/README.md#tcb--axiom-ledger"
 # the files that hold its axioms (a regex on the path under `proofs/Rind/`).
 # The first group that matches a file takes it.
 GROUPS = [
+    (
+        r"Aarch64/Generated/S2nBignum\.lean",
+        "s2n-bignum's HOL Light theorems of its assembly, and rind's own of code it runs, generated from their statements",
+        "published proofs, and rind's in `proofs/hol-light/`, whose committed statements `admin/prove hol-light` checks against the proven theorems; `admin/prove bytes` regenerates each axiom from its theorem's statement with `admin/hol-axioms`, whose vocabulary, dropped conjuncts, and frame check are trusted, fails on any difference, and checks rind's build emits the code they are about",
+    ),
+    (
+        r"X86_64/Generated/S2nBignum\.lean",
+        "s2n-bignum's HOL Light theorems of its assembly, generated from their statements",
+        "published proofs, and rind's fork's edit of x86_64's `mlkem_reduce` proof, which `admin/prove hol-light` checks; `admin/prove bytes` regenerates each axiom from its theorem's statement with `admin/hol-axioms`, whose vocabulary, dropped conjuncts, and frame check are trusted, fails on any difference, and checks rind's build emits the code they are about",
+    ),
+    (
+        r"Armv7/Generated/HolLight\.lean",
+        "rind's AArch32 HOL Light theorems of its assembly, generated from their statements",
+        "rind's proofs in `proofs/hol-light/armv7/`, whose committed statements `admin/prove hol-light` checks against the proven theorems and the bytes rind's Linux build emits; `admin/prove bytes` regenerates each axiom from its theorem's statement with `admin/hol-axioms-armv7`, whose vocabulary, Rust bindings, and frame check are trusted, and fails on any difference",
+    ),
     (
         r"(X86_64|Aarch64)/(S2nBignum|S2nInvSqrt|MlDsaRoutines)\.lean",
         "s2n-bignum's HOL Light theorems of its assembly, and rind's own of code it runs",
@@ -58,94 +76,139 @@ GROUPS = [
         "rind's proof in `proofs/verified-garbage/AvxIfma/` and published proofs; `admin/prove vg` builds the proof, `admin/vg-bytes` checks rind runs the bytes of the code it is about, and the cosimulation runs the VEX forms",
     ),
     (
+        r"X86_64/AesCbcVaesFfi\.lean",
+        "the Rust call to rind's VAES AES-CBC decryption",
+        "the call binding to the System V contract in `RindIsa/X86_64/AesCbcVaes.lean`. `admin/prove lean` checks the modeled bytes on Linux and `admin/apple-bytes` compares Apple's copy",
+    ),
+    (
         r"Armv7/Dalek\.lean",
         "Beneficial AI Foundation's Lean theorems of curve25519-dalek, in its X25519 and Edwards specs that `admin/import-dalek` vendors",
         "published proofs; `admin/prove dalek` checks that every definition the restated functions reach in armv7's configuration is the text BAIF's proofs are about, but for one pinned pair that differs only in local names",
     ),
     (
-        r"X86_64/ValeAesGcm\.lean",
-        "Vale's procedures for HACL\\*'s AES-GCM",
-        "published proofs; `admin/prove bytes` checks the object code",
+        r"(X86_64/(AesModesLow|CtEqual|RsaMont|ShaBlocks|Sha256Shaext|ChaCha20Cipher)|Armv7/(AesHw|AesNeon|ChaCha20Cipher|GhashNeon|GhashV8|Poly1305Asm|Sha1Entry|Sha256Entry|Sha512Entry))\.lean",
+        "rind's own HOL Light proofs of its assembly",
+        "rind's proofs in `proofs/hol-light/`, checked against the bytes rind's build emits",
     ),
     (
-        r"(X86_64|Aarch64)/AwsLc\.lean",
-        "aws-lc-verification's NSym proof of SHA-384/512 (aarch64) and rind's HOL Light proof of the AVX2 routine (x86_64)",
-        "a published proof and rind's own; `admin/prove bytes` and `admin/prove hol-light` check the object code",
+        r"X86_64/VaesUpdate\.lean",
+        "rind's Lean proofs of its copies of BoringSSL's AVX2 and AVX-512 AES-GCM update kernels (x86_64)",
+        "rind's proofs in `Rind/X86_64/AesGcmAvx2Update.lean` and `Rind/X86_64/AesGcmAvx512Update.lean`, checked against the bytes rind's build emits",
     ),
     (
-        r"(X86_64/(AesModesLow|CtEqual|RsaMont|ShaBlocks|Sha256Shaext|ChaCha20Cipher)|Aarch64/(Sha256Hw|ChaCha20Poly1305)|Armv7/(AesHw|ChaCha20Cipher|Curve25519|GhashNeon|GhashV8|Poly1305Asm|Sha256Entry|Sha512Entry))\.lean",
-        "rind's own HOL Light proofs of its assembly, and rind's Lean proofs of the SHA-256 crypto-extension routine and its copy of aws-lc's NEON ChaCha20-Poly1305 seal and open (aarch64) and `bn_mul4x_mont`, `bn_mulx4x_mont`, `bn_sqrx8x_mont`, and `bn_sqr8x_mont` (x86_64)",
-        "rind's proofs, in `proofs/hol-light/`, `Rind/Aarch64/Sha256HwAsm.lean`, `Rind/Aarch64/ChaCha20Poly1305Seal.lean`, `Rind/Aarch64/ChaCha20Poly1305Open.lean`, `Rind/X86_64/Mul4xProof.lean`, `Rind/X86_64/Mulx4xProof.lean`, `Rind/X86_64/Sqrx8xInternal.lean`, and `Rind/X86_64/Sqr8xInternal.lean`, checked against the bytes rind's build emits",
+        r"(Aarch64/Generated/Sha256Hw|X86_64/Generated/(Mul4x|Mulx4x|Sqr8x|Sqrx8x))\.lean",
+        "rind's Lean proofs of the SHA-256 crypto-extension routine and the RSA 4x multiplication and 8x squaring routines",
+        "`admin/prove lean` derives the wrapper statements from the checked proofs, checks the wrappers' Rust, and checks the assembly against the bytes rind's build emits",
+    ),
+    (
+        r"Aarch64/ChaCha20Poly1305\.lean",
+        "rind's Lean proofs of its copy of aws-lc's NEON ChaCha20-Poly1305 seal and open (aarch64)",
+        "rind's proofs in `Rind/Aarch64/ChaCha20Poly1305Seal.lean` and `Rind/Aarch64/ChaCha20Poly1305Open.lean`, checked against the bytes rind's build emits",
     ),
     (
         r"Aarch64/RsaMont\.lean",
         "rind's combined HOL Light theorem for the aarch64 Montgomery product",
-        "`BN_MUL_MONT_SUBROUTINE_CORRECT` in `proofs/hol-light/aarch64/bn_mul_mont.ml`; `admin/prove hol-light aarch64` checks the Linux object code and the address bounds are trusted in Lean",
+        "`BN_MUL_MONT_SUBROUTINE_CORRECT` in `proofs/hol-light/aarch64/bn_mul_mont.ml`; `admin/prove hol-light aarch64` checks the Linux object code and `admin/apple-bytes` compares Apple's copy. Lean trusts the address bounds on both",
     ),
 ]
+QUOTED = {
+    "vale": "Vale's procedures for HACL\\*'s AES-GCM",
+    "saw": "aws-lc-verification's SAW proof of SHA-512 (x86_64 AVX)",
+    "nsym": "aws-lc-verification's NSym proof of SHA-512 (aarch64 scalar)",
+}
+OWN = {("X86_64/AwsLc.lean", "sha512_block_data_order_avx2_spec")}
 
 # `native_decide` and its spellings, which trust Lean's compiled code to decide
 # a proposition as the kernel would.
 NATIVE = re.compile(r"\bnative_decide\b|\bdecide(?:\s+\+\w+)*\s+\+native\b|\(\s*native\s*:=\s*true\s*\)")
 
-# `axiom` is a keyword, so any use not part of a longer name declares one,
-# whatever precedes it: modifiers, attributes, or `open Foo in`.
-AXIOM = re.compile(r"(?<![\w.'])axiom\s+\S+")
+# Lean's isIdRest (Init.Meta.Defs), plus the separator in a qualified name.
+IDENT = (
+    r"A-Za-z0-9_'.!?"
+    r"\u00c0-\u00d6\u00d8-\u00f6\u00f8-\u017f"
+    r"\u0391-\u039f\u03a1-\u03a2\u03a4-\u03a9\u03b1-\u03ba\u03bc-\u03fb"
+    r"\u1d62-\u1d6a\u1f00-\u1ffe\u2080-\u2089\u2090-\u209c\u2100-\u214f\u2c7c"
+    r"\U0001d49c-\U0001d59f"
+)
+AXIOM = re.compile(rf"(?<![{IDENT}])axiom(?![{IDENT}])")
+AXIOM_NAME = re.compile(r"\s*([^\s(:]+)")
+ESCAPED_NAME = re.compile(r"«([0-9a-f]*)»")
 SORRY = re.compile(r"\b(?:sorry|admit|sorryAx)\b")
 
 
-# A character literal, which may hold a double quote.
-CHAR = re.compile(r"'(?:\\(?:x[0-9a-fA-F]{2}|u\{[0-9a-fA-F]+\}|.)|[^\\'\n])'")
-
-# A raw string literal, whose quotes need no escape, closed by a quote and as
-# many `#` as opened it.
-RAW = re.compile(r'r(#*)"')
+# What can open a span `strip` masks: a comment, an escaped name, a string, a
+# raw string (whose quotes need no escape, closed by a quote and as many `#` as
+# opened it), or a whole character literal (which may hold a double quote).
+OPEN = re.compile(
+    r"""--|/-|«|"|r#*"|'(?:\\(?:x[0-9a-fA-F]{2}|u\{[0-9a-fA-F]+\}|.)|[^\\'\n])'"""
+)
+NESTED = re.compile(r"/-|-/")
+# The rest of a string literal, up to the end of the text if nothing closes it.
+STRING = re.compile(r'[^"\\]*(?:\\.?[^"\\]*)*"?', re.S)
 
 
 def strip(src):
-    """`src` without Lean's comments, which nest, and string literals."""
+    """Mask comments, string literals, and escaped identifier text."""
+    # No piece may be empty: the last one's end is the last character emitted.
     out = []
-    i = 0
     n = len(src)
-    while i < n:
-        if src.startswith("--", i):
+    copied = i = 0
+    # Each step jumps to the next opening, since a step per character takes
+    # seconds over every proof.
+    while opening := OPEN.search(src, i):
+        at, i = opening.span()
+        token = opening[0]
+        if token[0] in "r'":
+            # An `r` or `'` that continues an identifier opens nothing.
+            before = src[at - 1] if at > copied else out[-1][-1] if out else " "
+            if before.isalnum() or before in ("_'." if token[0] == "r" else "_'"):
+                i = at + 1
+                continue
+        if at > copied:
+            out.append(src[copied:at])
+        if token == "--":
             j = src.find("\n", i)
             i = n if j < 0 else j
-        elif src.startswith("/-", i):
+        elif token == "/-":
             depth = 1
-            i += 2
-            while i < n and depth:
-                if src.startswith("/-", i):
-                    depth += 1
-                    i += 2
-                elif src.startswith("-/", i):
-                    depth -= 1
-                    i += 2
-                else:
-                    i += 1
+            while depth:
+                edge = NESTED.search(src, i)
+                if not edge:
+                    i = n
+                    break
+                depth += 1 if edge[0] == "/-" else -1
+                i = edge.end()
             out.append(" ")
-        elif src[i] == "«":
+        elif token == "«":
             j = src.find("»", i)
+            # Hex preserves the name without leaving keywords or spaces in
+            # the text the declaration and tactic scans read.
+            name = src[i : j if j >= 0 else n].encode().hex()
+            out.append(f"«{name}»")
             i = n if j < 0 else j + 1
-            out.append(" ")
-        elif src[i] == "r" and RAW.match(src, i) and not (out and (out[-1][-1].isalnum() or out[-1][-1] in "_'.")):
-            m = RAW.match(src, i)
-            end = src.find('"' + m.group(1), m.end())
-            i = n if end < 0 else end + 1 + len(m.group(1))
-            out.append(" ")
-        elif src[i] == "'" and CHAR.match(src, i) and not (out and (out[-1][-1].isalnum() or out[-1][-1] in "_'")):
-            i = CHAR.match(src, i).end()
-            out.append(" ")
-        elif src[i] == '"':
-            i += 1
-            while i < n and src[i] != '"':
-                i += 2 if src[i] == "\\" else 1
-            i += 1
+        elif token == '"':
+            i = STRING.match(src, i).end()
             out.append('""')
+        elif token[0] == "r":
+            close = '"' + token[1:-1]
+            j = src.find(close, i)
+            i = n if j < 0 else j + len(close)
+            out.append(" ")
         else:
-            out.append(src[i])
-            i += 1
+            out.append(" ")
+        copied = i
+    if copied < n:
+        out.append(src[copied:])
     return "".join(out)
+
+
+def declaration_name(masked):
+    """Restore escaped components after finding the declaration."""
+    def component(match):
+        name = bytes.fromhex(match[1]).decode()
+        return name if "." not in name and re.fullmatch(rf"[{IDENT}]+", name) else f"«{name}»"
+
+    return ESCAPED_NAME.sub(component, masked)
 
 
 def lean_files():
@@ -162,7 +225,7 @@ def lean_files():
 def hand_models():
     """The Lean files `admin/prove` checks quote the Rust they model, by
     target directory."""
-    quoted = sorted(set(re.findall(r"^check_quote ([A-Za-z0-9_]+(?:/[A-Za-z0-9_]+)?)\b", (ROOT / "admin/prove").read_text(), re.M)))
+    quoted = sorted(set(re.findall(r"^check_quote ([A-Za-z0-9_]+(?:/[A-Za-z0-9_]+)*)\b", (ROOT / "admin/prove").read_text(), re.M)))
     if not quoted:
         sys.exit("error: admin/prove has no check_quote lines, which admin/ledger lists the hand models from")
     by_dir = {}
@@ -175,17 +238,63 @@ def hand_models():
     return by_dir
 
 
+def axiom_names(file, text):
+    """Axiom names in one masked file, one per declaration.
+
+    Two namespaces may each declare the same short name, so a name may repeat;
+    only the axioms the ledger names by declaration must be unique.
+    """
+    names = []
+    for keyword in AXIOM.finditer(text):
+        match = AXIOM_NAME.match(text, keyword.end())
+        if not match:
+            sys.exit(f"error: cannot read an axiom declaration in {file}")
+        names.append(declaration_name(match[1]))
+    return names
+
+
 def render():
     files = lean_files()
-    sorries = [f for f, t in files if SORRY.search(t)]
+    # Few files hold a word these patterns need, and finding none is far
+    # quicker than running the pattern.
+    sorries = [f for f, t in files if ("sorry" in t or "admit" in t) and SORRY.search(t)]
     if sorries:
         sys.exit(f"error: sorry in {', '.join(sorries)}; no proof may hold one")
-    natives = [f for f, t in files if NATIVE.search(t)]
+    natives = [f for f, t in files if "native" in t and NATIVE.search(t)]
     if natives:
         sys.exit(f"error: native_decide in {', '.join(natives)}; prove it with decide or bv_decide, which the kernel or an LRAT certificate checks")
 
-    unplaced = {f.removeprefix("proofs/Rind/") for f, t in files if AXIOM.search(t)}
+    axioms = collections.Counter(
+        (file.removeprefix("proofs/Rind/"), name)
+        for file, text in files
+        if "axiom" in text
+        for name in axiom_names(file, text)
+    )
+
+    def named(file, name):
+        """Take the one axiom the ledger names by declaration."""
+        if axioms[(file, name)] > 1:
+            sys.exit(f"error: the ledger names `{file}:{name}`, which more than one axiom in it declares")
+        return axioms.pop((file, name), 0) == 1
     rows = []
+    quoted = subprocess.check_output([sys.executable, ROOT / "admin/proof-quotes", "list"], text=True)
+    by_source = {key: [] for key in QUOTED}
+    for row in quoted.splitlines():
+        source, file, name = row.split()
+        if source not in by_source:
+            sys.exit(f"error: the ledger has no group for quoted axioms from `{source}`")
+        if not named(file, name):
+            sys.exit(f"error: the ledger expects a quoted axiom `{file}:{name}`")
+        by_source[source].append(f"`{file.removesuffix('.lean')}::{name}`")
+    for source, what in QUOTED.items():
+        listed = ", ".join(by_source[source])
+        if not listed:
+            sys.exit(f"error: the ledger expects quoted axioms for {what}")
+        rows.append(f"| {what} | {listed} | `admin/prove quotes` checks the docstring excerpts and wrapper bindings. `admin/prove bytes` checks the upstream pins and object code. |")
+    if not all([named(*key) for key in OWN]):
+        sys.exit("error: the ledger expects the AVX2 SHA-512 axiom of rind's own proof")
+    rows.append("| rind's HOL Light proof of OpenSSL's AVX2 SHA-512 | `X86_64/AwsLc::sha512_block_data_order_avx2_spec` | `admin/prove hol-light` checks rind's proof against the object code. |")
+    unplaced = {f for f, _ in axioms}
     for pattern, what, status in GROUPS:
         mine = {f for f in unplaced if re.fullmatch(pattern, f)}
         if not mine:
@@ -201,9 +310,9 @@ def render():
         )
 
     lines = [
-        "Every Lean file that declares an `axiom`, by the source it restates; no file holds a `sorry`:",
+        "Lean axioms grouped by source. Each quoted upstream axiom is listed by declaration.",
         "",
-        "| Restates | Files under `proofs/Rind/` | Checked |",
+        "| Restates | Under `proofs/Rind/` | Checked |",
         "|---|---|---|",
         *rows,
     ]
@@ -237,10 +346,14 @@ def main():
                 sys.exit("error: proofs/README.md's TCB & Axiom Ledger is stale; run `admin/ledger fix`")
             if f"]({LINK})" not in AUDIT.read_text():
                 sys.exit(f"error: AUDIT.md does not link {LINK}")
+            # Through bash, which Windows' Python cannot find from the shebang, and
+            # by its PATH, which Windows otherwise searches after System32.
+            subprocess.run([shutil.which("bash"), ROOT / "admin/prove", "quotes"], check=True)
         case ["fix"]:
             PAGE.write_text(replace(PAGE.read_text(), render()))
         case _:
             sys.exit("usage: admin/ledger check | fix")
 
 
-main()
+if __name__ == "__main__":
+    main()

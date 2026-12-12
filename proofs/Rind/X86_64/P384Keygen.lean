@@ -1028,6 +1028,12 @@ theorem encode_public_key_spec (h : Runs) (hvg : RunsP384) (k : mid.p384.Private
 their specs. -/
 theorem p384Agree_random : high.agreement.p384Agree.random = mid.p384.PrivateKey.generate := rfl
 
+/-- The translated `Agree::random` calls `new_random`, which
+`Rind.X86_64.P384Dispatch` models as `generate`, so `p384Agree` replaces only that
+call: a change to the macro's `random` fails here. -/
+theorem p384Agree_translated_random :
+    high.curve.P384.Insts.RindHighAgreementAgreePrivateKey.random = mid.p384.PrivateKey.new_random := rfl
+
 theorem p384Agree_load :
     high.agreement.p384Agree.load = high.curve.P384.Insts.RindHighAgreementAgreePrivateKey.load := rfl
 

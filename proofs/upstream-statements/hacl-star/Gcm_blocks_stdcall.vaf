@@ -1,0 +1,225 @@
+procedure Gcm_blocks_stdcall(
+        inline win:bool,
+        inline alg:algorithm,
+
+        ghost auth_b:buffer128,
+        ghost auth_bytes:nat64,
+        ghost auth_num:nat64,
+        ghost keys_b:buffer128,
+        ghost iv_b:buffer128,
+        ghost iv:supported_iv_LE,
+        ghost hkeys_b:buffer128,
+
+        ghost abytes_b:buffer128,
+        ghost in128x6_b:buffer128,
+        ghost out128x6_b:buffer128,
+        ghost len128x6_num:nat64,
+        ghost in128_b:buffer128,
+        ghost out128_b:buffer128,
+        ghost len128_num:nat64,
+        ghost inout_b:buffer128,
+        ghost plain_num:nat64,
+
+        ghost scratch_b:buffer128,
+        ghost tag_b:buffer128,
+
+        ghost key:seq(nat32))
+    {:public}
+    {:quick}
+    {:exportSpecs}
+    {:options z3rlimit(1600)}
+    lets
+        auth_ptr :=         if win then rcx else rdi;
+        auth_num_bytes :=   if win then rdx else rsi;
+        auth_len :=         if win then r8 else rdx;
+        keys_ptr :=         if win then r9 else rcx;
+
+        iv_ptr :=           if win then load_stack64(rsp + 32 + 8 + 0, stack) else r8;
+        xip    :=           if win then load_stack64(rsp + 32 + 8 + 8, stack) else r9;
+
+        abytes_ptr      := if win then load_stack64(rsp + 40 + 16, stack) else load_stack64(rsp + 8 + 0, stack);
+        in128x6_ptr     := if win then load_stack64(rsp + 40 + 24, stack) else load_stack64(rsp + 8 + 8, stack);
+        out128x6_ptr    := if win then load_stack64(rsp + 40 + 32, stack) else load_stack64(rsp + 8 + 16, stack);
+        len128x6        := if win then load_stack64(rsp + 40 + 40, stack) else load_stack64(rsp + 8 + 24, stack);
+        in128_ptr       := if win then load_stack64(rsp + 40 + 48, stack) else load_stack64(rsp + 8 + 32, stack);
+        out128_ptr      := if win then load_stack64(rsp + 40 + 56, stack) else load_stack64(rsp + 8 + 40, stack);
+        len128          := if win then load_stack64(rsp + 40 + 64, stack) else load_stack64(rsp + 8 + 48, stack);
+        inout_ptr       := if win then load_stack64(rsp + 40 + 72, stack) else load_stack64(rsp + 8 + 56, stack);
+        plain_num_bytes := if win then load_stack64(rsp + 40 + 80, stack) else load_stack64(rsp + 8 + 64, stack);
+        scratch_ptr     := if win then load_stack64(rsp + 40 + 88, stack) else load_stack64(rsp + 8 + 72, stack);
+        tag_ptr         := if win then load_stack64(rsp + 40 + 96, stack) else load_stack64(rsp + 8 + 80, stack);
+        
+        hash @= xmm8;
+    reads
+        heap0; heap7;
+    modifies
+        rax; rbx; rcx; rdx; rdi; rsi; rsp; rbp; r8; r9; r10; r11; r12; r13; r14; r15;
+        xmm0; xmm1; xmm2; xmm3; xmm4; xmm5; xmm6; xmm7; xmm8; xmm9; xmm10; xmm11; xmm12; xmm13; xmm14; xmm15;
+        memLayout; heap1; heap2; heap3; heap4; heap5; heap6; efl; stack; stackTaint;
+    requires
+        aesni_enabled && pclmulqdq_enabled && avx_enabled && sse_enabled && movbe_enabled;
+
+        rsp == init_rsp(stack);
+        is_initial_heap(memLayout, mem);
+
+        // Valid buffers and pointers
+        !win ==> valid_stack_slot64(rsp + 8 + 0, stack, Public, stackTaint);
+        !win ==> valid_stack_slot64(rsp + 8 + 8, stack, Public, stackTaint);
+        !win ==> valid_stack_slot64(rsp + 8 + 16, stack, Public, stackTaint);
+        !win ==> valid_stack_slot64(rsp + 8 + 24, stack, Public, stackTaint);
+        !win ==> valid_stack_slot64(rsp + 8 + 32, stack, Public, stackTaint);
+        !win ==> valid_stack_slot64(rsp + 8 + 40, stack, Public, stackTaint);
+        !win ==> valid_stack_slot64(rsp + 8 + 48, stack, Public, stackTaint);
+        !win ==> valid_stack_slot64(rsp + 8 + 56, stack, Public, stackTaint);
+        !win ==> valid_stack_slot64(rsp + 8 + 64, stack, Public, stackTaint);
+        !win ==> valid_stack_slot64(rsp + 8 + 72, stack, Public, stackTaint);
+        !win ==> valid_stack_slot64(rsp + 8 + 80, stack, Public, stackTaint);
+
+        win ==> valid_stack_slot64(rsp + 40 + 0, stack, Public, stackTaint);
+        win ==> valid_stack_slot64(rsp + 40 + 8, stack, Public, stackTaint);
+        win ==> valid_stack_slot64(rsp + 40 + 16, stack, Public, stackTaint);
+        win ==> valid_stack_slot64(rsp + 40 + 24, stack, Public, stackTaint);
+        win ==> valid_stack_slot64(rsp + 40 + 32, stack, Public, stackTaint);
+        win ==> valid_stack_slot64(rsp + 40 + 40, stack, Public, stackTaint);
+        win ==> valid_stack_slot64(rsp + 40 + 48, stack, Public, stackTaint);
+        win ==> valid_stack_slot64(rsp + 40 + 56, stack, Public, stackTaint);
+        win ==> valid_stack_slot64(rsp + 40 + 64, stack, Public, stackTaint);
+        win ==> valid_stack_slot64(rsp + 40 + 72, stack, Public, stackTaint);
+        win ==> valid_stack_slot64(rsp + 40 + 80, stack, Public, stackTaint);
+        win ==> valid_stack_slot64(rsp + 40 + 88, stack, Public, stackTaint);
+        win ==> valid_stack_slot64(rsp + 40 + 96, stack, Public, stackTaint);
+
+        auth_len == auth_num;
+        auth_num_bytes == auth_bytes;
+        len128x6 == len128x6_num;
+        len128 == len128_num;
+        plain_num_bytes == plain_num;
+
+        validSrcAddrs128(mem,     auth_ptr,     auth_b, auth_len, memLayout, Secret);
+        validSrcAddrs128(mem,   abytes_ptr,   abytes_b,        1, memLayout, Secret);
+        validDstAddrs128(mem,       iv_ptr,       iv_b,        1, memLayout, Public);
+        validSrcAddrs128(mem,  in128x6_ptr,  in128x6_b, len128x6, memLayout, Secret);
+        validDstAddrs128(mem, out128x6_ptr, out128x6_b, len128x6, memLayout, Secret);
+        validSrcAddrs128(mem,    in128_ptr,    in128_b,   len128, memLayout, Secret);
+        validDstAddrs128(mem,   out128_ptr,   out128_b,   len128, memLayout, Secret);
+        validDstAddrs128(mem,    inout_ptr,    inout_b,        1, memLayout, Secret);
+        validDstAddrs128(mem,  scratch_ptr,  scratch_b,        9, memLayout, Secret);
+        validSrcAddrs128(mem,          xip,    hkeys_b,        8, memLayout, Secret);
+        validDstAddrs128(mem,      tag_ptr,      tag_b,        1, memLayout, Secret);
+
+        buffer_disjoints128(tag_b, list(keys_b, auth_b, abytes_b, iv_b, in128x6_b, out128x6_b, in128_b, out128_b, inout_b, scratch_b, hkeys_b));
+        buffer_disjoints128(iv_b, list(keys_b, auth_b, abytes_b, in128x6_b, out128x6_b, in128_b, out128_b, inout_b, scratch_b, hkeys_b));
+        buffer_disjoints128(scratch_b, list(keys_b, auth_b, abytes_b, in128x6_b, out128x6_b, in128_b, out128_b, inout_b, hkeys_b));
+        buffer_disjoints128(inout_b, list(keys_b, auth_b, abytes_b, in128x6_b, out128x6_b, in128_b, out128_b, hkeys_b));
+        buffer_disjoints128(auth_b, list(keys_b, abytes_b, hkeys_b));
+        buffer_disjoints128(abytes_b, list(keys_b, hkeys_b));
+        buffer_disjoints128(out128x6_b, list(keys_b, auth_b, abytes_b, hkeys_b, in128_b, inout_b));
+        buffer_disjoints128(in128x6_b, list(keys_b, auth_b, abytes_b, hkeys_b, in128_b, inout_b));
+        buffer_disjoints128(out128_b, list(keys_b, auth_b, abytes_b, hkeys_b, in128x6_b, out128x6_b, inout_b));
+        buffer_disjoints128(in128_b, list(keys_b, auth_b, abytes_b, hkeys_b, in128x6_b, out128x6_b, inout_b));
+        buffers_disjoint128(in128x6_b, out128x6_b) || in128x6_b == out128x6_b;
+        buffers_disjoint128(in128_b, out128_b) || in128_b == out128_b;
+
+            auth_ptr + 0x10*auth_len < pow2_64;
+         in128x6_ptr + 0x10*len128x6 < pow2_64;
+        out128x6_ptr + 0x10*len128x6 < pow2_64;
+           in128_ptr + 0x10*len128   < pow2_64;
+          out128_ptr + 0x10*len128   < pow2_64;
+           inout_ptr + 0x10          < pow2_64;
+
+        buffer_length(auth_b) == auth_len;
+        buffer_length(abytes_b) == 1;
+        buffer_length(in128x6_b) == buffer_length(out128x6_b);
+        buffer_length(in128_b) == buffer_length(out128_b);
+        buffer_length(in128x6_b) == len128x6;
+        buffer_length(in128_b) == len128;
+        buffer_length(inout_b) == 1;
+
+        plain_num_bytes < pow2_32;
+        auth_num_bytes < pow2_32;
+        xip + 0x20 < pow2_64;
+
+        buffer_addr(keys_b, mem) + 0x80 < pow2_64;
+
+        // len128x6 is # of 128-bit blocks that come in 6-block chunks
+        len128x6 % 6 == 0;
+        len128x6 > 0 ==> len128x6 >= 18;
+        12 + len128x6 + 6 < pow2_32;
+
+        len128x6 * (128/8) + len128 * (128/8) <= plain_num_bytes < len128x6 * (128/8) + len128 * (128/8) + 128/8;
+        auth_len * (128/8) <= auth_num_bytes < auth_len * (128/8) + 128/8;
+
+        // GCTR reqs
+        alg = AES_128 || alg = AES_256;
+        is_aes_key_LE(alg, key);
+        buffer128_as_seq(mem, keys_b) == key_to_round_keys_LE(alg, key);
+        validSrcAddrs128(mem, keys_ptr, keys_b, nr(alg) + 1, memLayout, Secret);
+
+        // GCM reqs
+        hkeys_reqs_pub(s128(mem, hkeys_b), reverse_bytes_quad32(aes_encrypt_LE(alg, key, Mkfour(0,0,0,0))));
+        let h_LE  := aes_encrypt_LE(alg, key, Mkfour(0, 0, 0, 0));
+        let iv_BE := old(buffer128_read(iv_b, 0, mem));
+        iv_BE == compute_iv_BE(h_LE, iv);
+
+    ensures
+        modifies_mem(loc_union(loc_buffer(tag_b),
+                     loc_union(loc_buffer(iv_b),
+                     loc_union(loc_buffer(scratch_b),
+                     loc_union(loc_buffer(out128x6_b),
+                     loc_union(loc_buffer(out128_b),
+                               loc_buffer(inout_b)))))), old(mem), mem);
+
+        // Semantics
+        old(plain_num_bytes) < pow2_32;
+        old(auth_num_bytes) < pow2_32;
+
+        let iv_BE := old(buffer128_read(iv_b, 0, mem));
+
+        let auth_raw_quads := old(append(s128(mem, auth_b), s128(mem, abytes_b)));
+        let auth_bytes := slice(le_seq_quad32_to_bytes(auth_raw_quads), 0, old(auth_num_bytes));
+        let plain_raw_quads := old(append(append(s128(mem, in128x6_b), s128(mem, in128_b)), s128(mem, inout_b)));
+        let plain_bytes := slice(le_seq_quad32_to_bytes(plain_raw_quads), 0, old(plain_num_bytes));
+        let cipher_raw_quads := append(append(s128(mem, out128x6_b), s128(mem, out128_b)), s128(mem, inout_b));
+        let cipher_bytes := slice(le_seq_quad32_to_bytes(cipher_raw_quads), 0, old(plain_num_bytes));
+
+        length(auth_bytes)  < pow2_32 /\
+        length(plain_bytes) < pow2_32 /\
+        is_aes_key(alg, seq_nat32_to_seq_nat8_LE(key)) /\
+        cipher_bytes ==
+            gcm_encrypt_LE(alg, seq_nat32_to_seq_nat8_LE(key), iv,
+                           plain_bytes, auth_bytes)._1 /\
+        le_quad32_to_bytes(buffer128_read(tag_b, 0, mem)) ==
+            gcm_encrypt_LE(alg, seq_nat32_to_seq_nat8_LE(key), iv,
+                           plain_bytes, auth_bytes)._2;
+
+        // Calling convention for caller/callee saved registers
+        rsp == old(rsp);
+
+        // Windows:
+        win ==> rbx == old(rbx);
+        win ==> rbp == old(rbp);
+        win ==> rdi == old(rdi);
+        win ==> rsi == old(rsi);
+        win ==> r12 == old(r12);
+        win ==> r13 == old(r13);
+        win ==> r14 == old(r14);
+        win ==> r15 == old(r15);
+
+        win ==> xmm6  == old(xmm6);
+        win ==> xmm7  == old(xmm7);
+        win ==> xmm8  == old(xmm8);
+        win ==> xmm9  == old(xmm9);
+        win ==> xmm10 == old(xmm10);
+        win ==> xmm11 == old(xmm11);
+        win ==> xmm12 == old(xmm12);
+        win ==> xmm13 == old(xmm13);
+        win ==> xmm14 == old(xmm14);
+        win ==> xmm15 == old(xmm15);
+
+        // Linux:
+        !win ==> rbx == old(rbx);
+        !win ==> rbp == old(rbp);
+        !win ==> r12 == old(r12);
+        !win ==> r13 == old(r13);
+        !win ==> r14 == old(r14);
+        !win ==> r15 == old(r15);

@@ -11,13 +11,14 @@ use crate::Error;
 use crate::low::zeroise;
 use crate::mid::rng::RandomSource;
 
-/// SP 800-90A's HMAC_DRBG: RFC 6979's ECDSA nonces, and the FIPS module's
-/// random generator.
+/// SP 800-90A's HMAC_DRBG: the FIPS module's random generator.
+#[cfg(any(test, rind_fips))]
 pub(crate) struct HmacDrbg<H: Hash> {
     state: State<H>,
     reseed_counter: u64,
 }
 
+#[cfg(any(test, rind_fips))]
 impl<H: Hash> HmacDrbg<H> {
     /// SP 800-90A section 10.1.2.3's instantiate.
     pub(crate) fn new(entropy_input: &[u8], nonce: &[u8], personalization_string: &[u8]) -> Self {
@@ -29,7 +30,6 @@ impl<H: Hash> HmacDrbg<H> {
     }
 
     /// SP 800-90A section 10.1.2.4's reseed.
-    #[cfg(any(test, rind_fips))]
     pub(crate) fn reseed(&mut self, entropy_input: &[u8], additional_input: &[u8]) {
         // 1. seed_material = entropy_input || additional_input.
         // 2. (Key, V) = HMAC_DRBG_Update (seed_material, Key, V).
@@ -51,16 +51,15 @@ impl<H: Hash> HmacDrbg<H> {
     }
 
     /// Wipes K and V, the secret state.
-    #[cfg(any(test, rind_fips))]
     pub(crate) fn zeroise(&mut self) {
         zeroise(self.state.k.as_mut());
         zeroise(self.state.v.as_mut());
     }
 }
 
-/// HMAC_DRBG's `Key` and `V` without its reseed counter: RFC 6979 section
-/// 3.2's generator, which ECVRF's P-256 nonce runs directly, since RFC 6979
-/// draws without limit.
+/// HMAC_DRBG's `Key` and `V` without its reseed counter, since RFC 6979
+/// section 3.2's generator draws without limit. ECVRF's P-256 nonce runs it
+/// directly; ECDSA signing runs it through [`Rfc6979`].
 ///
 /// Its update takes the provided data in three pieces rather than a slice of
 /// them, which Aeneas cannot translate a loop over, so Lean proves the nonce.
@@ -74,7 +73,7 @@ impl<H: Hash> State<H> {
     /// SP 800-90A section 10.1.2.3's instantiate, steps 1 to 4, with
     /// `seed_material = entropy_input || nonce || personalization_string`.
     ///
-    /// Named apart from [`HmacDrbg::new`], which `admin/prove` keeps opaque
+    /// Named apart from [`Rfc6979::new`], which `admin/prove` keeps opaque
     /// by its name, since Charon's patterns cannot tell two impls' `new` apart.
     pub(crate) fn instantiate(
         entropy_input: &[u8],
@@ -158,6 +157,57 @@ impl<H: Hash> State<H> {
     }
 }
 
+/// RFC 6979 section 3.2's generator as ECDSA signing draws its nonces: the
+/// output of [`State::generate`] with no additional input, but with each
+/// draw's closing update (SP 800-90A section 10.1.2.5 step 6), which signing
+/// almost never needs, run at the start of the next draw, under the key that
+/// draw's blocks share.
+pub(crate) struct Rfc6979<H: Hash> {
+    state: State<H>,
+    drawn: bool,
+}
+
+impl<H: Hash> Rfc6979<H> {
+    /// [`State::instantiate`].
+    pub(crate) fn new(entropy_input: &[u8], nonce: &[u8], personalization_string: &[u8]) -> Self {
+        Self {
+            state: State::instantiate(entropy_input, nonce, personalization_string),
+            drawn: false,
+        }
+    }
+}
+
+impl<H: Hash> RandomSource for Rfc6979<H> {
+    #[expect(
+        clippy::arithmetic_side_effects,
+        clippy::indexing_slicing,
+        reason = "filled < out.len(), and each block takes at most hashlen = v.len() bytes of out"
+    )]
+    fn fill(&mut self, out: &mut [u8]) -> Result<(), Error> {
+        let state = &mut self.state;
+        if self.drawn {
+            // The last draw's update with no provided data.
+            state.round(0, &[], &[], &[]);
+        }
+        let key = HmacKey::<H>::with_key(state.k.as_ref());
+
+        // Steps 3 to 5, as in [`State::generate`].
+        let hashlen = state.v.as_ref().len();
+        let mut filled = 0;
+        while filled < out.len() {
+            // V = HMAC (Key, V).
+            state.v = key.sign(state.v.as_ref());
+            let left = out.len() - filled;
+            let take = if left < hashlen { left } else { hashlen };
+            out[filled..filled + take].copy_from_slice(&state.v.as_ref()[..take]);
+            filled += take;
+        }
+        self.drawn = true;
+        Ok(())
+    }
+}
+
+#[cfg(any(test, rind_fips))]
 impl<H: Hash> RandomSource for HmacDrbg<H> {
     fn fill(&mut self, out: &mut [u8]) -> Result<(), Error> {
         // 1. If reseed_counter > reseed_interval, then
@@ -264,6 +314,25 @@ mod tests {
         );
     }
 
+    /// Two 48-byte draws of signing's generator, so the second runs the
+    /// first's deferred update.
+    fn nonces<H: Hash>(key: &[u8]) -> [u8; 96] {
+        let mut nonces = Rfc6979::<H>::new(key, &[0xa5; 48], b"");
+        let mut out = [0u8; 96];
+        let (first, second) = out.split_at_mut(48);
+        nonces.fill(first).unwrap();
+        nonces.fill(second).unwrap();
+        out
+    }
+
+    #[test]
+    fn rfc6979_secret_key() {
+        let mut key = [0x5a; 48];
+        let wanted = nonces::<Sha384>(&key);
+        crate::low::ct::secret_slice(&mut key);
+        assert_eq!(crate::low::ct::into_public(nonces::<Sha384>(&key)), wanted);
+    }
+
     #[cfg(rind_backend = "x86_64")]
     #[test]
     #[ignore = "admin/ct-sde runs it under Intel SDE"]
@@ -280,6 +349,8 @@ mod tests {
             (
                 draw::<Sha384>(entropy, reseed),
                 draw::<Sha512>(entropy, reseed),
+                nonces::<Sha384>(entropy),
+                nonces::<Sha512>(entropy),
             )
         });
     }
@@ -298,6 +369,28 @@ mod tests {
         assert!(wiped);
     }
 
+    /// Signing's generator draws what HmacDrbg does, block by block and
+    /// draw by draw, for outputs shorter than, as long as, and longer than a
+    /// block.
+    #[test]
+    fn rfc6979_matches_hmac_drbg() {
+        fn check<H: Hash>() {
+            for len in [1, 20, 32, 48, 64, 66, 100] {
+                let mut drbg = HmacDrbg::<H>::new(&[1; 32], &[2; 48], b"extra");
+                let mut nonces = Rfc6979::<H>::new(&[1; 32], &[2; 48], b"extra");
+                for _ in 0..4 {
+                    let (mut want, mut got) = (vec![0; len], vec![0; len]);
+                    drbg.fill(&mut want).unwrap();
+                    nonces.fill(&mut got).unwrap();
+                    assert_eq!(got, want, "{len}");
+                }
+            }
+        }
+        check::<Sha256>();
+        check::<Sha384>();
+        check::<Sha512>();
+    }
+
     #[test]
     fn rfc6979_example() {
         let x =
@@ -305,7 +398,7 @@ mod tests {
         let h1 =
             b"\x01\x79\x5E\xDF\x0D\x54\xDB\x76\x0F\x15\x6D\x0D\xAC\x04\xC0\x32\x2B\x3A\x20\x42\x24";
 
-        let mut ctx = HmacDrbg::<Sha256>::new(x, h1, &[]);
+        let mut ctx = Rfc6979::<Sha256>::new(x, h1, &[]);
         let mut t1 = [0u8; 32];
         ctx.fill(&mut t1).unwrap();
         assert_eq!(&t1, b"\x93\x05\xA4\x6D\xE7\xFF\x8E\xB1\x07\x19\x4D\xEB\xD3\xFD\x48\xAA\x20\xD5\xE7\x65\x6C\xBE\x0E\xA6\x9D\x2A\x8D\x4E\x7C\x67\x31\x4A");

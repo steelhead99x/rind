@@ -62,14 +62,14 @@ open Classical in
 `n` whose X9.62 uncompressed public key for a scalar is `pub` and whose
 compression is `compress`, for the big-endian scalar `sk` and the public key
 `pk`, if any, the container holds: refused unless the scalar is in [1, n) and
-`pk`, if present, is its public key, uncompressed or compressed; otherwise a
-key `K` states for that scalar. -/
+`pk`, if present, is its public key, uncompressed, compressed, or hybrid;
+otherwise a key `K` states for that scalar. -/
 def ecLoad {α : Type} (n : Nat) (pub : Nat → List U8 → Prop) (compress : List U8 → List U8)
     (K : α → Nat → Prop) (sk : List U8) (pk : Option (List U8))
     (r : core.result.Result α error.Error) : Prop :=
   if 0 < beNat sk ∧ beNat sk < n then
     ∃ b, pub (beNat sk) b ∧
-      if ∀ p, pk = some p → p = b ∨ p = compress b then ∃ k, r = .Ok k ∧ K k (beNat sk)
+      if ∀ p, pk = some p → p = b ∨ p = compress b ∨ p = x962Hybrid b then ∃ k, r = .Ok k ∧ K k (beNat sk)
       else r = .Err (.KeyRejected .MismatchedSec1PublicKey)
   else r = .Err (.KeyRejected .ScalarOutOfRange)
 
@@ -167,7 +167,8 @@ namespace P256
 
 /-- `sec1::is_public_key` of a key's own uncompressed public key. -/
 theorem is_own_public_key_spec (s enc : Slice U8) (d : Nat) (hs : p256PublicKey d s.val) :
-    high.sec1.is_public_key s enc ⦃ b => b ↔ enc.val = s.val ∨ enc.val = x962Compress s.val ⦄ := by
+    high.sec1.is_public_key s enc ⦃ b => b ↔ enc.val = s.val ∨ enc.val = x962Compress s.val ∨
+      enc.val = x962Hybrid s.val ⦄ := by
   obtain ⟨hl, h4, -⟩ := hs
   obtain ⟨xy, hxy⟩ : ∃ xy, s.val = 4#u8 :: xy := by
     revert h4; cases s.val with
@@ -294,7 +295,7 @@ theorem keyed_private_key_spec (k : mid.p256.PrivateKey) (pk : high.agreement.Pu
 /-! ### The signature API -/
 
 /-- What `SigningKey::from_decoded` makes of a decoded SEC 1 key. -/
-theorem from_decoded_spec (h : Runs) (hvg : RunsP256) (hc : Cached) (d : high.sec1.Decoded) :
+theorem from_decoded_spec (h : Runs) (hvg : RunsP256) (d : high.sec1.Decoded) :
     high.ecdsa.SigningKey.from_decoded P256C d ⦃ r =>
       ecLoad n256 p256PublicKey x962Compress SigningKeyOf d.private_key.val
         (d.public_key.map (·.val)) r ⦄ := by
@@ -309,16 +310,16 @@ theorem from_decoded_spec (h : Runs) (hvg : RunsP256) (hc : Cached) (d : high.se
     simp only [core.result.Result.map, P.Insts.CoreOpsFunctionFnOnceTuplePrivateKeyStaticPrivateKey.call_once,
       mid.p256.StaticPrivateKey.constructor, bind_ok, core.result.Result.Insts.CoreOpsTry.branch]
     have hk' : scNat k.scalar = beNat d.private_key.val := hk
-    step with signing_new_spec hc k (hk' ▸ hin.1) (hk' ▸ hin.2) as ⟨key, hkey⟩
+    step with signing_new_spec k (hk' ▸ hin.1) (hk' ▸ hin.2) as ⟨key, hkey⟩
     rw [hk'] at hkey
     rcases hpub : d.public_key with _ | enc
-    · obtain ⟨ep, -, hpk⟩ := WP.spec_exists (public_key_bytes_spec h hvg hc key _ hkey)
+    · obtain ⟨ep, -, hpk⟩ := WP.spec_exists (public_key_bytes_spec h hvg key _ hkey)
       simp only [WP.spec_ok, Option.map_none]
       refine ⟨_, hpk, ?_⟩
       rw [ite_eq_left (by simp)]
       exact ⟨_, rfl, hkey⟩
     · simp only [Option.map_some]
-      step with is_public_key_spec h hvg hc key _ hkey enc as ⟨b, B, hB, hb⟩
+      step with is_public_key_spec h hvg key _ hkey enc as ⟨b, B, hB, hb⟩
       split
       · rename_i hbt
         simp only [WP.spec_ok]
@@ -334,7 +335,7 @@ theorem from_decoded_spec (h : Runs) (hvg : RunsP256) (hc : Cached) (d : high.se
     simp [core.result.Result.map, core.result.Result.Insts.CoreOpsTry.branch,
       core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual]
 
-theorem from_pkcs8_der_spec (h : Runs) (hvg : RunsP256) (hc : Cached) (der : Slice U8) :
+theorem from_pkcs8_der_spec (h : Runs) (hvg : RunsP256) (der : Slice U8) :
     high.ecdsa.SigningKey.from_pkcs8_der P256C der ⦃ r =>
       ecLoadDer n256 p256PublicKey x962Compress SigningKeyOf
         (rind.der.decodeSec1Pkcs8 rind.der.prime256v1Oid) der.val r ⦄ := by
@@ -347,12 +348,12 @@ theorem from_pkcs8_der_spec (h : Runs) (hvg : RunsP256) (hc : Cached) (der : Sli
   rcases r with d | e
   · rw [hr]
     simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
-    exact from_decoded_spec h hvg hc d
+    exact from_decoded_spec h hvg d
   · rw [hr]
     simp [core.result.Result.Insts.CoreOpsTry.branch,
       core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual]
 
-theorem from_sec1_der_spec (h : Runs) (hvg : RunsP256) (hc : Cached) (der : Slice U8) :
+theorem from_sec1_der_spec (h : Runs) (hvg : RunsP256) (der : Slice U8) :
     high.ecdsa.SigningKey.from_sec1_der P256C der ⦃ r =>
       ecLoadDer n256 p256PublicKey x962Compress SigningKeyOf
         (rind.der.decodeSec1 rind.der.prime256v1Oid) der.val r ⦄ := by
@@ -365,7 +366,7 @@ theorem from_sec1_der_spec (h : Runs) (hvg : RunsP256) (hc : Cached) (der : Slic
   rcases r with d | e
   · rw [hr]
     simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
-    exact from_decoded_spec h hvg hc d
+    exact from_decoded_spec h hvg d
   · rw [hr]
     simp [core.result.Result.Insts.CoreOpsTry.branch,
       core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual]
@@ -376,7 +377,8 @@ namespace P384
 
 /-- `sec1::is_public_key` of a key's own uncompressed public key. -/
 theorem is_own_public_key_spec (s enc : Slice U8) (d : Nat) (hs : p384PublicKey d s.val) :
-    high.sec1.is_public_key s enc ⦃ b => b ↔ enc.val = s.val ∨ enc.val = x962Compress384 s.val ⦄ := by
+    high.sec1.is_public_key s enc ⦃ b => b ↔ enc.val = s.val ∨ enc.val = x962Compress384 s.val ∨
+      enc.val = x962Hybrid s.val ⦄ := by
   obtain ⟨hl, h4, -⟩ := hs
   obtain ⟨xy, hxy⟩ : ∃ xy, s.val = 4#u8 :: xy := by
     revert h4; cases s.val with
@@ -503,7 +505,7 @@ theorem keyed_private_key_spec (k : mid.p384.PrivateKey) (pk : high.agreement.Pu
 /-! ### The signature API -/
 
 /-- What `SigningKey::from_decoded` makes of a decoded SEC 1 key. -/
-theorem from_decoded_spec (h : Runs) (hvg : RunsP384) (hc : P384.Cached) (d : high.sec1.Decoded) :
+theorem from_decoded_spec (h : Runs) (hvg : RunsP384) (d : high.sec1.Decoded) :
     high.ecdsa.SigningKey.from_decoded P384C d ⦃ r =>
       ecLoad n384 p384PublicKey x962Compress384 SigningKeyOf384 d.private_key.val
         (d.public_key.map (·.val)) r ⦄ := by
@@ -517,16 +519,16 @@ theorem from_decoded_spec (h : Runs) (hvg : RunsP384) (hc : P384.Cached) (d : hi
   · obtain ⟨k, rfl, hk⟩ := hr
     simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
     have hk' : scNat k.scalar = beNat d.private_key.val := hk
-    step with signing_new_spec hc k (hk' ▸ hin.1) (hk' ▸ hin.2) as ⟨key, hkey⟩
+    step with signing_new_spec k (hk' ▸ hin.1) (hk' ▸ hin.2) as ⟨key, hkey⟩
     rw [hk'] at hkey
     rcases hpub : d.public_key with _ | enc
-    · obtain ⟨ep, -, hpk⟩ := WP.spec_exists (public_key_bytes_spec h hvg hc key _ hkey)
+    · obtain ⟨ep, -, hpk⟩ := WP.spec_exists (public_key_bytes_spec h hvg key _ hkey)
       simp only [WP.spec_ok, Option.map_none]
       refine ⟨_, hpk, ?_⟩
       rw [ite_eq_left (by simp)]
       exact ⟨_, rfl, hkey⟩
     · simp only [Option.map_some]
-      step with is_public_key_spec h hvg hc key _ hkey enc as ⟨b, B, hB, hb⟩
+      step with is_public_key_spec h hvg key _ hkey enc as ⟨b, B, hB, hb⟩
       split
       · rename_i hbt
         simp only [WP.spec_ok]
@@ -542,7 +544,7 @@ theorem from_decoded_spec (h : Runs) (hvg : RunsP384) (hc : P384.Cached) (d : hi
     simp [core.result.Result.Insts.CoreOpsTry.branch,
       core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, core.convert.FromSame.from]
 
-theorem from_pkcs8_der_spec (h : Runs) (hvg : RunsP384) (hc : P384.Cached) (der : Slice U8) :
+theorem from_pkcs8_der_spec (h : Runs) (hvg : RunsP384) (der : Slice U8) :
     high.ecdsa.SigningKey.from_pkcs8_der P384C der ⦃ r =>
       ecLoadDer n384 p384PublicKey x962Compress384 SigningKeyOf384
         (rind.der.decodeSec1Pkcs8 rind.der.secp384r1Oid) der.val r ⦄ := by
@@ -555,12 +557,12 @@ theorem from_pkcs8_der_spec (h : Runs) (hvg : RunsP384) (hc : P384.Cached) (der 
   rcases r with d | e
   · rw [hr]
     simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
-    exact from_decoded_spec h hvg hc d
+    exact from_decoded_spec h hvg d
   · rw [hr]
     simp [core.result.Result.Insts.CoreOpsTry.branch,
       core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual]
 
-theorem from_sec1_der_spec (h : Runs) (hvg : RunsP384) (hc : P384.Cached) (der : Slice U8) :
+theorem from_sec1_der_spec (h : Runs) (hvg : RunsP384) (der : Slice U8) :
     high.ecdsa.SigningKey.from_sec1_der P384C der ⦃ r =>
       ecLoadDer n384 p384PublicKey x962Compress384 SigningKeyOf384
         (rind.der.decodeSec1 rind.der.secp384r1Oid) der.val r ⦄ := by
@@ -573,7 +575,7 @@ theorem from_sec1_der_spec (h : Runs) (hvg : RunsP384) (hc : P384.Cached) (der :
   rcases r with d | e
   · rw [hr]
     simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
-    exact from_decoded_spec h hvg hc d
+    exact from_decoded_spec h hvg d
   · rw [hr]
     simp [core.result.Result.Insts.CoreOpsTry.branch,
       core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual]
@@ -630,18 +632,18 @@ theorem p256_from_sec1 (h : Runs) (hvg : RunsP256) (der : Slice U8) :
 decodes, as `decodeSec1Pkcs8` states, to a key on P-256 whose private key,
 read big-endian, is in [1, n), with no public key or its own, and otherwise
 a key pair holding that scalar and its public key. -/
-theorem p256_ecdsa_from_pkcs8 (h : Runs) (hvg : RunsP256) (hheld : Held) (hc : Cached) (der : Slice U8) :
+theorem p256_ecdsa_from_pkcs8 (h : Runs) (hvg : RunsP256) (hheld : Held) (der : Slice U8) :
     high.signature.ecdsa.KeyPair.from_pkcs8 high.signature.ecdsa.sign.P256_SHA256_FIXED der ⦃ r =>
       ecLoadDer n256 p256PublicKey x962Compress EcdsaKeyPairOf
         (rind.der.decodeSec1Pkcs8 rind.der.prime256v1Oid) der.val r ⦄ := by
   unfold high.signature.ecdsa.KeyPair.from_pkcs8 high.signature.ecdsa.sign.P256_SHA256_FIXED
     high.signature.ecdsa.KeyPair.load_p256_sha256_fixed
   simp only
-  step with P256.from_pkcs8_der_spec h hvg hc der as ⟨r, hr⟩
+  step with P256.from_pkcs8_der_spec h hvg der as ⟨r, hr⟩
   rcases r with signing | e
   · obtain ⟨d, hd⟩ := ecLoadDer_ok hr
     simp only
-    apply WP.spec_mono (P256.load_tail_spec h hvg hheld hc signing d hd)
+    apply WP.spec_mono (P256.load_tail_spec h hvg hheld signing d hd)
     rintro r ⟨kp, rfl, hkp⟩
     refine ecLoadDer_ok_map ?_ hr
     intro d' hd'
@@ -653,18 +655,18 @@ theorem p256_ecdsa_from_pkcs8 (h : Runs) (hvg : RunsP256) (hheld : Held) (hc : C
 
 /-- An ECDSA P-256 key pair loaded from SEC 1: as `p256_ecdsa_from_pkcs8`,
 decoded as `decodeSec1` states. -/
-theorem p256_ecdsa_from_sec1 (h : Runs) (hvg : RunsP256) (hheld : Held) (hc : Cached) (der : Slice U8) :
+theorem p256_ecdsa_from_sec1 (h : Runs) (hvg : RunsP256) (hheld : Held) (der : Slice U8) :
     high.signature.ecdsa.KeyPair.from_sec1 high.signature.ecdsa.sign.P256_SHA256_FIXED der ⦃ r =>
       ecLoadDer n256 p256PublicKey x962Compress EcdsaKeyPairOf
         (rind.der.decodeSec1 rind.der.prime256v1Oid) der.val r ⦄ := by
   unfold high.signature.ecdsa.KeyPair.from_sec1 high.signature.ecdsa.sign.P256_SHA256_FIXED
     high.signature.ecdsa.KeyPair.load_p256_sha256_fixed
   simp only
-  step with P256.from_sec1_der_spec h hvg hc der as ⟨r, hr⟩
+  step with P256.from_sec1_der_spec h hvg der as ⟨r, hr⟩
   rcases r with signing | e
   · obtain ⟨d, hd⟩ := ecLoadDer_ok hr
     simp only
-    apply WP.spec_mono (P256.load_tail_spec h hvg hheld hc signing d hd)
+    apply WP.spec_mono (P256.load_tail_spec h hvg hheld signing d hd)
     rintro r ⟨kp, rfl, hkp⟩
     refine ecLoadDer_ok_map ?_ hr
     intro d' hd'
@@ -724,18 +726,18 @@ theorem p384_from_sec1 (h : Runs) (hvg : RunsP384) (der : Slice U8) :
 decodes, as `decodeSec1Pkcs8` states, to a key on P-384 whose private key,
 read big-endian, is in [1, n), with no public key or its own, and otherwise
 a key pair holding that scalar and its public key. -/
-theorem p384_ecdsa_from_pkcs8 (h : Runs) (hvg : RunsP384) (hheld : Held) (hc : P384.Cached) (der : Slice U8) :
+theorem p384_ecdsa_from_pkcs8 (h : Runs) (hvg : RunsP384) (hheld : Held) (der : Slice U8) :
     high.signature.ecdsa.KeyPair.from_pkcs8 high.signature.ecdsa.sign.P384_SHA384_FIXED der ⦃ r =>
       ecLoadDer n384 p384PublicKey x962Compress384 EcdsaKeyPairOf384
         (rind.der.decodeSec1Pkcs8 rind.der.secp384r1Oid) der.val r ⦄ := by
   unfold high.signature.ecdsa.KeyPair.from_pkcs8 high.signature.ecdsa.sign.P384_SHA384_FIXED
     high.signature.ecdsa.KeyPair.load_p384_sha384_fixed
   simp only
-  step with P384.from_pkcs8_der_spec h hvg hc der as ⟨r, hr⟩
+  step with P384.from_pkcs8_der_spec h hvg der as ⟨r, hr⟩
   rcases r with signing | e
   · obtain ⟨d, hd⟩ := ecLoadDer_ok hr
     simp only
-    apply WP.spec_mono (P384.load_tail_spec h hvg hheld hc signing d hd)
+    apply WP.spec_mono (P384.load_tail_spec h hvg hheld signing d hd)
     rintro r ⟨kp, rfl, hkp⟩
     refine ecLoadDer_ok_map ?_ hr
     intro d' hd'
@@ -747,18 +749,18 @@ theorem p384_ecdsa_from_pkcs8 (h : Runs) (hvg : RunsP384) (hheld : Held) (hc : P
 
 /-- An ECDSA P-384 key pair loaded from SEC 1: as `p384_ecdsa_from_pkcs8`,
 decoded as `decodeSec1` states. -/
-theorem p384_ecdsa_from_sec1 (h : Runs) (hvg : RunsP384) (hheld : Held) (hc : P384.Cached) (der : Slice U8) :
+theorem p384_ecdsa_from_sec1 (h : Runs) (hvg : RunsP384) (hheld : Held) (der : Slice U8) :
     high.signature.ecdsa.KeyPair.from_sec1 high.signature.ecdsa.sign.P384_SHA384_FIXED der ⦃ r =>
       ecLoadDer n384 p384PublicKey x962Compress384 EcdsaKeyPairOf384
         (rind.der.decodeSec1 rind.der.secp384r1Oid) der.val r ⦄ := by
   unfold high.signature.ecdsa.KeyPair.from_sec1 high.signature.ecdsa.sign.P384_SHA384_FIXED
     high.signature.ecdsa.KeyPair.load_p384_sha384_fixed
   simp only
-  step with P384.from_sec1_der_spec h hvg hc der as ⟨r, hr⟩
+  step with P384.from_sec1_der_spec h hvg der as ⟨r, hr⟩
   rcases r with signing | e
   · obtain ⟨d, hd⟩ := ecLoadDer_ok hr
     simp only
-    apply WP.spec_mono (P384.load_tail_spec h hvg hheld hc signing d hd)
+    apply WP.spec_mono (P384.load_tail_spec h hvg hheld signing d hd)
     rintro r ⟨kp, rfl, hkp⟩
     refine ecLoadDer_ok_map ?_ hr
     intro d' hd'

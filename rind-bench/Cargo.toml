@@ -57,7 +57,7 @@ slh-dsa = "=0.2.0-rc.5"
 spake2plus = "0.1"
 # The benchmark harness tracks the runner's swole pin in flake.lock so the
 # harness and runner move together.
-swole = { git = "https://github.com/kixel-ai/swole", rev = "b031d30e870b4925e5dd44deece539e0ebad8f75" }
+swole = { git = "https://github.com/kixel-ai/swole", rev = "80e06eb967c0a7833a9a289ebac687eb301f1b91" }
 # The release on RustCrypto's current curves; 0.5 is on the previous ones.
 voprf = { version = "=0.6.0-pre.2", default-features = false, features = ["ristretto255-ciphersuite"] }
 vrf-rfc9381 = { version = "0.0.7", features = ["edwards25519", "p256"] }

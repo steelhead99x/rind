@@ -71,15 +71,26 @@ macro_rules! c {
     };
 }
 
-// Transliterated from s2n-bignum's arm/generic/bignum_modsub.S.
 /// Subtract modulo m, z := (x - y) mod m, assuming x and y reduced
 ///
 /// Inputs x[k], y[k], m[k]; output z[k]
-#[inline(never)]
 pub(crate) fn bignum_modsub(z: &mut [u64], x: &[u64], y: &[u64], m: &[u64]) {
     assert!(z.len() == x.len());
     assert!(z.len() == y.len());
     assert!(z.len() == m.len());
+    // SAFETY: the arguments passed the assertions `bignum_modsub_unchecked` needs.
+    unsafe { bignum_modsub_unchecked(z, x, y, m) }
+}
+
+// Transliterated from s2n-bignum's arm/generic/bignum_modsub.S.
+/// `bignum_modsub` without its assertions: the `asm!` block alone, which
+/// `admin/prove` leaves opaque while it translates the checks.
+///
+/// # Safety
+///
+/// The arguments pass `bignum_modsub`'s assertions.
+#[inline(never)]
+unsafe fn bignum_modsub_unchecked(z: &mut [u64], x: &[u64], y: &[u64], m: &[u64]) {
     // SAFETY: inline assembly. see [crate::low::inline_assembly_safety] for safety info.
     unsafe {
         core::arch::asm!(
@@ -134,5 +145,8 @@ pub(crate) fn bignum_modsub(z: &mut [u64], x: &[u64], y: &[u64], m: &[u64]) {
 #[cfg_attr(coverage_nightly, coverage(off))]
 #[test]
 fn abi() {
-    crate::low::abi::call!(bignum_modsub, &mut [0; 4], &[1; 4], &[2; 4], &[u64::MAX; 4]);
+    // SAFETY: the arguments pass `bignum_modsub`'s assertions.
+    unsafe {
+        crate::low::abi::call!(unsafe bignum_modsub_unchecked, &mut [0; 4], &[1; 4], &[2; 4], &[u64::MAX; 4]);
+    }
 }

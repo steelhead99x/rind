@@ -79,6 +79,21 @@ pub fn all() -> Vec<Key> {
             EncodingKey::from_ec_der(pair.to_pkcs8().as_ref()),
             DecodingKey::from_ec_der(pair.public_key().to_spki().as_ref()),
         ));
+        // And the bare point compressed, or in X9.62's hybrid form.
+        let point = pair.public_key().as_ref();
+        let (x, y) = point[1..].split_at(point.len() / 2);
+        let parity = y[y.len() - 1] & 1;
+        for (origin, key) in [
+            ("rind, compressed", [&[0x02 | parity][..], x].concat()),
+            ("rind, hybrid", [&[0x06 | parity][..], &point[1..]].concat()),
+        ] {
+            keys.push(Key::new(
+                algorithm,
+                origin,
+                EncodingKey::from_ec_der(pair.to_pkcs8().as_ref()),
+                DecodingKey::from_ec_der(&key),
+            ));
+        }
     }
     keys.push(aws_lc_ecdsa(
         Algorithm::ES256,

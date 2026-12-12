@@ -1,0 +1,41 @@
+# ARMv7 theorem bindings and vocabulary used by admin/hol-axioms, which
+# `admin/hol-axioms-armv7` translates. Every theorem is rind's own, in
+# `proofs/hol-light/armv7/`. `binding` names the Rust wrapper shape the
+# translator matches exactly, `routine` the symbol whose bytes the proof
+# asserts, and `stack` the bytes below the incoming stack pointer the routine
+# may use.
+
+[[axiom]]
+name = "ct_compare_16_spec_generated"
+wrapper = "rind::low::arm::cpu::ct_compare_16"
+file = "armv7/ct_compare_16.ml"
+rind = true
+theorem = "CT_COMPARE_16_CORRECT"
+binding = "compare_array"
+routine = "ct_compare_16"
+
+[[axiom]]
+name = "ct_compare_bytes_spec_generated"
+wrapper = "rind::low::arm::cpu::ct_compare_bytes"
+file = "armv7/ct_compare_bytes.ml"
+rind = true
+theorem = "CT_COMPARE_BYTES_CORRECT"
+binding = "compare_prefix"
+routine = "ct_compare_bytes"
+stack = 8 # push of R4 and LR
+
+[[axiom]]
+name = "ladder_neon_spec_generated"
+wrapper = "rind::low::arm::curve25519::ladder_neon"
+file = "armv7/x25519_neon.ml"
+rind = true
+theorem = "X25519_NEON_SUBROUTINE_CORRECT"
+binding = "neon_array_out"
+routine = "x25519_NEON"
+stack = 832 # D8-D15, 736 bytes of scratch rounded down to 32, and saved SP
+
+[[vocab]]
+hol = "="
+type = "bool->bool->bool"
+lean = "({0} ↔ {1})"
+why = "equality between propositions is logical equivalence"

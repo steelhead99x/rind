@@ -27,8 +27,8 @@ harness in `rind/src/low/abi.rs` checks that it does.
 
 s2n-bignum's proofs each assert the bytes of the object code they are about,
 as a list in the proof's source, which `define_assert_from_elf` checks
-against s2n-bignum's build. `check` reads that list in rind's fork, whose
-proofs of routines are upstream's at its base commit. mlkem-native's proofs
+against s2n-bignum's build. `check` reads that list in rind's fork. Its
+RIND.md lists the proofs changed from upstream. mlkem-native's proofs
 of its ML-KEM compressors assert theirs alike, which `check` reads at the
 revision `admin/import-mlkem-native` pins, along with the constant table each
 proof's precondition names: rind passes that table by pointer, so no
@@ -64,13 +64,23 @@ which rind's, without the padding its alignment adds, must start.
 """
 
 import os
+from pathlib import Path
 import re
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 S2N = os.path.join(ROOT, "thirdparty", "s2n-bignum")
 SOURCE = re.compile(r"^// Transliterated from s2n-bignum's ((x86|arm)/[\w/]+)\.S\.$")
-FN = re.compile(r"^pub\(crate\) (?:unsafe )?fn (\w+)")
+FN = re.compile(r"^(?:pub\(crate\) (?:unsafe )?fn (\w+)|unsafe fn (\w+_unchecked)\b)")
+# A checking wrapper, which `admin/parse-asm` emits for a routine that needs
+# its slices' lengths related: assertions, then a call of `<name>_unchecked`,
+# the transliterated routine, which follows it.
+CHECKING = re.compile(
+    r"pub\(crate\) fn (\w+)\(([^)]*)\)(?: -> \w+)? \{\n"
+    r"(?:    assert!\([^;\n]*\);\n)+"
+    r"    // SAFETY: [^\n]*\n"
+    r"    unsafe \{ \1_unchecked\(([\w, ]*)\) \}\n\}\n"
+)
 ARCHES = {"x86_64": "x86", "aarch64": "arm"}
 
 # aws-lc at the revision aws-lc-verification 797302470c1703cbb1a3a6fa98daffef0bfd3d80,
@@ -145,8 +155,9 @@ def routines():
                 if not file.endswith(".rs"):
                     continue
                 module = os.path.relpath(os.path.join(parent, file[:-3]), low).replace(os.sep, "::")
-                source, sourced, inline = None, False, True
-                for line in open(os.path.join(parent, file)):
+                text = Path(parent, file).read_text()
+                source, sourced, inline, wrapper = None, False, True, None
+                for i, line in enumerate(text.splitlines(keepends=True)):
                     m = SOURCE.match(line)
                     if m:
                         assert m.group(2) == s2n and not source, (file, line)
@@ -156,10 +167,42 @@ def routines():
                         inline = False
                     m = FN.match(line)
                     if m:
+                        name = m.group(1) or m.group(2)
+                        if m.group(2):
+                            # Only the routine a checking wrapper just above calls.
+                            assert source and wrapper == name[: -len("_unchecked")], (file, line)
+                        elif not source and (c := checking(text, line)):
+                            # The one function of a transliterated file that
+                            # names no source: it only checks, and calls the
+                            # routine that names one.
+                            wrapper = c
+                            source, inline = None, True
+                            continue
                         assert source or not sourced, (file, line)
                         if source:
-                            yield arch, f"rind::low::{arch}::{module}::{m.group(1)}", source, inline
-                        source, inline = None, True
+                            yield arch, f"rind::low::{arch}::{module}::{name}", source, inline
+                        source, inline, wrapper = None, True, None
+
+
+def checking(text, line):
+    """The name of the checking wrapper `line` starts, or None: its body is
+    assertions and a call of `<name>_unchecked` with its own arguments in
+    order, and the next function in `text` is that routine, with the same
+    parameters."""
+    start = text.index(line)
+    m = CHECKING.match(text, start)
+    if not m:
+        return None
+    name, params, args = m.groups()
+    names = [p.split(":")[0].strip() for p in filter(None, (p.strip() for p in params.split(",")))]
+    if [a.strip() for a in args.split(",") if a.strip()] != names:
+        return None
+    nxt = re.compile(r"^(?:pub\(crate\) )?(?:unsafe )?fn (\w+)\(([^)]*)\)", re.M).search(text, m.end())
+    if not nxt or nxt.group(1) != name + "_unchecked" or not nxt.group(0).startswith("unsafe fn "):
+        return None
+    if re.sub(r"\s+", " ", nxt.group(2)).strip(" ,") != re.sub(r"\s+", " ", params).strip(" ,"):
+        return None
+    return name
 
 
 # --- s2n-bignum's proofs, read as OCaml tokens.
@@ -214,7 +257,7 @@ def proven(arch, source):
 
 def asserted(arch, path, obj):
     """The instructions of the object code `obj` the proof at `path` asserts."""
-    text = open(path).read()
+    text = Path(path).read_text()
     m = re.search(
         r"define_assert(_relocs)?_from_elf\b(?:(?!;;).)*?\"\w+_mc\"\s*" + re.escape(f'"{obj}"'), text, re.S
     )
@@ -282,7 +325,7 @@ def listed(toks, arch):
 def constant_data(source):
     """The bytes of the constant data s2n-bignum's `source` defines: its
     `.quad`s after the label that ends `_constant`, through its `.size`."""
-    text = open(os.path.join(S2N, source + ".S")).read()
+    text = Path(S2N, source + ".S").read_text()
     m = re.search(r"\.size S2N_BN_SYMBOL\((\w+_constant)\), (\d+)", text)
     label = text.index(f"S2N_BN_SYMBOL({m.group(1)}):")
     data = b""
@@ -301,7 +344,7 @@ def constant_data(source):
 def mlkem_native_constant(path, name):
     """The bytes of the list of byte values that mlkem-native's HOL Light
     file at `path` defines as `name`."""
-    text = open(os.path.join(MLKEM_NATIVE, path)).read()
+    text = Path(MLKEM_NATIVE, path).read_text()
     m = re.search(r"`%s:(?:int|byte) list = (?:MAP word )?\[([^\]]*)\]`" % name, text)
     if not m:
         raise Check(f"{path} defines no byte list {name}")
@@ -321,10 +364,10 @@ def split_target(target):
 
 def built(arch, base):
     """The instructions `admin/prove` wrote to `base`, with its layout."""
-    data = open(base, "rb").read()
-    starts = [int(x) for x in open(base + ".insns").read().split()]
+    data = Path(base).read_bytes()
+    starts = [int(x) for x in Path(base + ".insns").read_text().split()]
     relocs = {}
-    for line in open(base + ".relocs"):
+    for line in Path(base + ".relocs").read_text().splitlines():
         off, kind, target = line.split()
         relocs[int(off)] = (kind, target)
     insns = []
@@ -488,6 +531,13 @@ def compare(arch, proof, rind, data, naked=False):
             diffs.add("vzeroupper")
     if len(rind) != exit + ("vzeroupper" in diffs):
         raise Check(f"{len(rind)} instructions in rind's code to {len(proof)} in the proven code")
+    if arch == "aarch64" and not naked and any(kind == "bl" for kind, _ in ptargets.values()):
+        # An inlined routine with local calls hoists its entry wrapper's
+        # return to the block exit. The local routines still return to BL.
+        returns = [i for i, insn in enumerate(proof) if bytes(insn.data) == ret]
+        if (not returns or rtargets.get(returns[0]) != ("b", exit)
+                or any(i >= len(rind) or bytes(rind[i].data) != ret for i in returns[1:])):
+            raise Check("an AArch64 block with local calls must redirect only its entry routine's ret")
     for i in range(exit):
         p, r = proof[i], rind[i]
         if i in ptargets or i in rtargets:
@@ -562,7 +612,7 @@ def safe_theorem(arch, source, proof):
     """The `_SAFE` theorem of s2n-bignum's that covers the routine as rind
     runs it, or None: its subroutine theorem, of the code with the landing
     pad rind's aarch64 build drops if the proof's has one."""
-    text = open(os.path.join(S2N, ARCHES[arch], "proofs", os.path.basename(source) + ".ml")).read()
+    text = Path(S2N, ARCHES[arch], "proofs", os.path.basename(source) + ".ml").read_text()
     noibt = arch == "aarch64" and bytes(proof[0].data) == ARM_BTI_C
     found = [
         t
@@ -596,12 +646,6 @@ OPERAND = re.compile(r'\b(?:out|inout|lateout|inlateout)\("(\w+)"\)')
 # file, so `bignum_madd_n25519`'s exemption does not cover
 # `bignum_madd_n25519_narrow`, whose block does name X17.
 LOOSE = {
-    ("x86_64", "mlkem_unpack", "mlkem_unpack", "RAX"),
-    ("aarch64", "bignum_demont", "bignum_demont", "X12"),
-    ("aarch64", "bignum_demont", "bignum_demont", "X13"),
-    ("aarch64", "bignum_demont_p384", "bignum_demont_p384", "X11"),
-    ("aarch64", "bignum_demont_p384", "bignum_demont_p384", "X12"),
-    ("aarch64", "bignum_madd_n25519", "bignum_madd_n25519", "X17"),
 }
 
 # `arm/proofs/instruction.ml`. Q8-Q15's upper halves are the part of the
@@ -642,7 +686,7 @@ def maychange(arch, source):
     """The registers the proof of `source` lets it change, or None when its
     only theorems are of the subroutine, which let it change any register
     the ABI does."""
-    text = open(os.path.join(S2N, ARCHES[arch], "proofs", os.path.basename(source) + ".ml")).read()
+    text = Path(S2N, ARCHES[arch], "proofs", os.path.basename(source) + ".ml").read_text()
     m = re.search(r"^let (?!LOCAL_)(?:(?!SUBROUTINE)\w)+_CORRECT = (?:time )?prove\b[^`]*`([^`]*)`", text, re.M)
     if not m or "MAYCHANGE_REGS_AND_FLAGS_PERMITTED_BY_ABI" in m.group(1):
         return None
@@ -667,9 +711,11 @@ def clobbers(arch, path, source):
     if regs is None:
         return False
     *module, name = path.split("::")[1:]
-    text = open(os.path.join(ROOT, "rind", "src", *module) + ".rs").read()
-    start = re.search(r"^pub\(crate\) (?:unsafe )?fn %s\b" % name, text, re.M).end()
+    text = Path(ROOT, "rind", "src", *module).with_suffix(".rs").read_text()
+    start = re.search(r"^(?:pub\(crate\) )?(?:unsafe )?fn %s\b" % name, text, re.M).end()
     body = text[start : text.index("\n}\n", start)]
+    # LOOSE names a checking wrapper's routine by the wrapper.
+    name = name.removesuffix("_unchecked")
     declared = {register(arch, r) for r in OPERAND.findall(body)}
     named = {register(arch, r) for r in re.findall(r"\b[a-z]+\d*\b", body)}
     if 'clobber_abi("C")' in body:
@@ -710,6 +756,8 @@ def inventory(out):
         if inline:
             cell += "; inlinable, so unchecked"
         module, fn = path.split("::")[-2:]
+        # A checking wrapper's routine, by the wrapper's name.
+        fn = fn.removesuffix("_unchecked")
         cells.setdefault(fn if module == fn else f"{module}::{fn}", {})[arch] = cell
     rows = ["| Function | x86_64 | aarch64 |", "|---|---|---|"]
     for fn in sorted(cells):
@@ -721,7 +769,7 @@ def table_size(path):
     """The size of the one table the naked function at `path` names as a
     `sym` operand, from its type: a struct around an array of integers."""
     parts = path.split("::")
-    text = open(os.path.join(ROOT, "rind", "src", *parts[1:-1]) + ".rs").read()
+    text = Path(ROOT, "rind", "src", *parts[1:-1]).with_suffix(".rs").read_text()
     body = text[text.index(f"fn {parts[-1]}(") :]
     body = body[: body.index("\n}\n")]
     (name,) = set(re.findall(r"\b\w+ = sym (\w+)", body))
@@ -788,7 +836,7 @@ def main():
             data = set()
             diffs = compare(arch, proven(arch, source), built(arch, base + ".bin"), data)
             for _, sym in data:
-                if open(os.path.join(base + ".bin.data", sym), "rb").read() != constant_data(source):
+                if Path(base + ".bin.data", sym).read_bytes() != constant_data(source):
                     raise Check(f"{sym} differs from {source}.S's constant data")
             print(f"{arch} {name}: {', '.join(sorted(diffs)) or 'identical'}")
         except Check as e:
@@ -806,8 +854,8 @@ def main():
             if len(data) > 1:
                 raise Check(f"{len(data)} tables, where the check handles one")
             for ptarget, rtarget in data:
-                want = open(os.path.join(base + ".proof.data", ptarget), "rb").read()
-                got = open(os.path.join(base + ".bin.data", rtarget), "rb").read()
+                want = Path(base + ".proof.data", ptarget).read_bytes()
+                got = Path(base + ".bin.data", rtarget).read_bytes()
                 # rind's table without the padding its alignment adds, which
                 # must start the upstream's: its sized object, or else the
                 # rest of its section.
@@ -824,14 +872,14 @@ def main():
         try:
             if os.path.exists(base + ".absent"):
                 raise Check("rind's build defines no such function")
-            text = open(os.path.join(MLKEM_NATIVE, proof)).read()
+            text = Path(MLKEM_NATIVE, proof).read_text()
             diffs = compare(arch, asserted(arch, os.path.join(MLKEM_NATIVE, proof), obj), built(arch, base + ".bin"), set(), naked=True)
             if table:
                 static, consts, const = table
                 # The proof's precondition names the table it reads.
                 if not re.search(r"\b%s\b" % const, text):
                     raise Check(f"{proof} names no {const}")
-                if open(base + ".table", "rb").read() != mlkem_native_constant(consts, const):
+                if Path(base + ".table").read_bytes() != mlkem_native_constant(consts, const):
                     raise Check(f"{static} differs from {consts}'s {const}")
             print(f"{arch} {name}: {', '.join(sorted(diffs)) or 'identical'}")
         except Check as e:
@@ -839,7 +887,7 @@ def main():
             failed += 1
     if failed:
         sys.exit(f"admin/prove-bytes: {failed} routines differ from their proofs' code")
-    text = open(os.path.join(ROOT, "ALGORITHMS.md")).read()
+    text = Path(ROOT, "ALGORITHMS.md").read_text()
     start, end = text.index(INVENTORY[0]) + len(INVENTORY[0]), text.index(INVENTORY[1])
     if text[start:end].strip() != inventory(out).strip():
         sys.exit(f"admin/prove-bytes: ALGORITHMS.md's inventory is stale; `admin/prove-bytes inventory {out}` prints it")

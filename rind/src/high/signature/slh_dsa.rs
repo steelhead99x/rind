@@ -150,7 +150,10 @@ impl<P: ParameterSet> KeyPair<P> {
 
     /// Generates a key pair from the system random source.
     pub fn generate() -> Result<Self, Error> {
-        slhdsa::KeyPair::generate().map(Self::from_pair)
+        // Not `.map(Self::from_pair)`: see UPSTREAM.md, "Aeneas names a
+        // function item's impl after a type parameter".
+        let pair = slhdsa::KeyPair::generate()?;
+        Ok(Self::from_pair(pair))
     }
 
     /// Loads a PKCS#8 SLH-DSA key (RFC 9909), refused if it carries a public

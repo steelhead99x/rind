@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.26.1](https://github.com/kixel-ai/rind/compare/rind-str0m-v0.26.0...rind-str0m-v0.26.1) - 2026-12-11
+
+### Other
+
+- *(tests)* collapse integration test binaries into tests/it ([#1765](https://github.com/kixel-ai/rind/pull/1765))
+- cut redundant tests, duplicated test scaffolding, and unread CI machinery ([#1552](https://github.com/kixel-ai/rind/pull/1552))
+
 ## [0.26.0](https://github.com/kixel-ai/rind/compare/rind-str0m-v0.25.3...rind-str0m-v0.26.0) - 2026-12-04
 
 ### Added

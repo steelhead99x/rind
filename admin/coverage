@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Measures how much of the published code its tests run on one tier: the
-# rind crate and its adapters under `cargo test`, and natively also rind-dart
-# under `dart test` and pyrind (rind-python) under `sh/python.sh test`. The
-# tools, rind-bench, rind-cpuid, rind-timing, and the fuzzer, are left out.
+# rind crate and its adapters under `cargo test`, and natively also pyrind
+# (rind-python) under `sh/python.sh test`. It leaves out rind-bench,
+# rind-cpuid, rind-timing, and the fuzzer.
 # Runs in the `coverage` dev shell.
 #
 # Usage: admin/coverage [TIER], where TIER is
@@ -74,10 +74,10 @@ fi
 target=$(cargo metadata --format-version 1 --no-deps | jq -r .target_directory)
 out=$target/coverage
 # The report reads objects only from the profile's directory, and only
-# executables, so the Dart and Python libraries are installed here.
+# executables, so the Python library is installed here.
 objects=$target/debug/coverage
 rm -rf "$out" "$objects"
-mkdir -p "$out/bin" "$objects"
+mkdir -p "$out" "$objects"
 cargo llvm-cov show-env --sh "${OPTIONS[@]}" "${cross[@]}" > "$out/env.sh"
 # shellcheck source=/dev/null
 source "$out/env.sh"
@@ -211,34 +211,6 @@ case $tier in
 esac
 
 if [[ $tier == native ]]; then
-    # rind-dart's build hook runs cargo with only the environment Dart lets
-    # through, which keeps PATH but drops show-env's wrapper variables, so a
-    # cargo ahead of the real one on PATH restores them.
-    cat > "$out/bin/cargo" <<EOF
-#!/bin/sh
-export RUSTC_BOOTSTRAP=1
-. "$out/env.sh"
-exec "$(command -v cargo)" "\$@"
-EOF
-    chmod +x "$out/bin/cargo"
-    # The hook caches its build, which must be this instrumented one, and no
-    # later `dart test` may reuse it.
-    dart_build() {
-        rm -rf rind-dart/.dart_tool/hooks_runner
-    }
-    dart_build
-    trap dart_build EXIT
-    (cd rind-dart && dart pub get && PATH="$out/bin:$PATH" dart test)
-    # `dart test` loads a copy it deletes afterwards, so take the library from
-    # the one build output the hook just recorded.
-    hook_outputs=(rind-dart/.dart_tool/hooks_runner/rind/*/output.json)
-    if [[ ${#hook_outputs[@]} -ne 1 || ! -f ${hook_outputs[0]} ]]; then
-        echo "expected one rind build hook output, found: ${hook_outputs[*]}" >&2
-        exit 1
-    fi
-    dart_library=$(jq -er '[.assets[] | select(.type == "code_assets/code") | .encoding.file] | if length == 1 then .[0] else error("expected one code asset, found \(length)") end' "${hook_outputs[0]}")
-    install -m 755 "$dart_library" "$objects/"
-
     sh/python.sh test
     install -m 755 "$target"/pyrind/site/pyrind/_rind.*.so "$objects/"
 fi

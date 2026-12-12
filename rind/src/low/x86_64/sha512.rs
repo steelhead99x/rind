@@ -104,6 +104,10 @@ static K512: Table = Table(include!("aws_lc/sha512-x86_64.K512.rs"));
 // from its registers.
 
 #[unsafe(naked)]
+#[cfg_attr(
+    target_vendor = "apple",
+    unsafe(link_section = "__TEXT,__text_sha512_a2")
+)]
 unsafe extern "sysv64" fn sha512_block_data_order_avx2(
     state: *mut [u64; 8],
     data: *const u8,
@@ -124,6 +128,10 @@ unsafe extern "sysv64" fn sha512_block_data_order_avx2(
 }
 
 #[unsafe(naked)]
+#[cfg_attr(
+    target_vendor = "apple",
+    unsafe(link_section = "__TEXT,__text_sha512_a")
+)]
 unsafe extern "sysv64" fn sha512_block_data_order_avx(
     state: *mut [u64; 8],
     data: *const u8,
@@ -137,6 +145,7 @@ unsafe extern "sysv64" fn sha512_block_data_order_avx(
     );
     #[cfg(target_vendor = "apple")]
     core::arch::naked_asm!(
+        ".p2align 6",
         include_str!("aws_lc/sha512_block_data_order_avx.apple.s"),
         K512 = sym K512,
         options(att_syntax),

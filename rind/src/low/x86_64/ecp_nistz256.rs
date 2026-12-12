@@ -14,8 +14,8 @@
 //! returns either input for the other's infinity. The proofs assume the
 //! System V ABI's 16-byte stack alignment at the call, which the routines'
 //! `movdqa` spills need, and `POLY`'s, which two `pand`s that read it need.
-//! Apple's text aligns the helpers to 32 bytes but not the entry, so its
-//! calls can reach them at other offsets, and no proof covers it.
+//! Each Apple section starts with its routine, so the helpers' 32-byte
+//! alignment aligns the entry too. `admin/apple-bytes` checks both builds.
 
 use super::cpu::HaveBmi2Adx;
 
@@ -52,8 +52,9 @@ static POLY: Poly = Poly(include!("aws_lc/p256-x86_64-asm.poly.rs"));
 /// the System V ABI on every OS, since its text is aws-lc's ELF and Mach-O
 /// flavors.
 macro_rules! p256_routine {
-    ($name:ident) => {
+    ($name:ident, $section:literal) => {
         #[unsafe(naked)]
+        #[cfg_attr(target_vendor = "apple", unsafe(link_section = $section))]
         unsafe extern "sysv64" fn $name(r: *mut [u64; 12], a: *const [u64; 12], b: *const [u64; 8]) {
             #[cfg(not(target_vendor = "apple"))]
             core::arch::naked_asm!(
@@ -71,8 +72,8 @@ macro_rules! p256_routine {
     };
 }
 
-p256_routine!(ecp_nistz256_point_add_affine);
-p256_routine!(ecp_nistz256_point_add_affinex);
+p256_routine!(ecp_nistz256_point_add_affine, "__TEXT,__text_p256_add");
+p256_routine!(ecp_nistz256_point_add_affinex, "__TEXT,__text_p256_addx");
 
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]

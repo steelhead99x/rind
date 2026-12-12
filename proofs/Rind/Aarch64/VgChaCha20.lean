@@ -9,9 +9,10 @@ open VG.Spec.ChaCha20 (bytesAt keyAt leftAt restAt keystreamOf wordLE)
 # `cipher::ChaCha20` on aarch64, on pyca/verified-garbage's routines
 
 `cipher::ChaCha20` runs pyca/verified-garbage's (VG's) routines over the
-whole request: where the CPU has SVE2, `vg_chacha20_apply_sve2` from 128
-bytes, and otherwise `vg_chacha20_apply_neon` from 192 to 256 bytes and from
-448, each after `vg_chacha20_init`. Every other request runs rind's NEON
+whole request: where the CPU has SVE2, `vg_chacha20_apply_sve2` from 192 to
+255 bytes, from 384 to 415, and from 448, and otherwise
+`vg_chacha20_apply_neon` from 512 to 543 bytes, from 640 to 655, from 704 to
+815, from 896 to 927, and from 960, each after `vg_chacha20_init`. Every other request runs rind's NEON
 code. The axioms below restate VG's Lean theorems about those three
 routines about the Rust wrappers that call them, `VgState::init`,
 `VgState::apply_neon`, and `VgState::apply_sve2`, over VG's own spec,

@@ -574,6 +574,7 @@ class RustDriver:
         hoist=None,
         several_exits=False,
         abi_args=None,
+        extra_clobbers=(),
     ):
         self.macro_pass.emit_rust_function(name, rust_decl)
         self.formatter.emit_rust_function(
@@ -587,6 +588,7 @@ class RustDriver:
             hoist=hoist,
             several_exits=several_exits,
             abi_args=abi_args,
+            extra_clobbers=extra_clobbers,
         )
 
     def add_const_symbol(self, sym, shared=False, same_as=None):
@@ -675,6 +677,7 @@ class RustFormatter(Dispatcher):
         hoist=None,
         several_exits=False,
         abi_args=None,
+        extra_clobbers=(),
     ):
         # A function with several exits runs to the end of its input: each
         # `ret` branches to one label there, where rustc's epilogue follows.
@@ -689,6 +692,7 @@ class RustFormatter(Dispatcher):
             assertions,
             func_attrs,
             several_exits,
+            extra_clobbers,
         )
 
     def set_att_syntax(self, att_syntax):
@@ -911,7 +915,9 @@ use crate::low::macros::*;
                     assertions,
                     func_attrs,
                     several_exits,
+                    extra_clobbers,
                 ) = defn
+                self.function_state.clobbers.update(extra_clobbers)
                 self.function_state.parameter_map = parameter_map
                 self.function_state.return_map = return_map
                 self.function_state.rust_decl = rust_decl
@@ -922,46 +928,83 @@ use crate::low::macros::*;
 
             if not self.function_state.skip:
                 self.harness.append(
-                    (rust_decl, func_attrs, self.abi_args.get(name))
+                    (rust_decl, func_attrs, self.abi_args.get(name), bool(assertions))
                 )
                 locals = ""
                 if self.function_state.return_value:
                     rtype, rname, _ = self.function_state.return_value
                     locals = "let %s: %s;" % (rname, rtype)
-                for a in assertions:
-                    locals += "assert!(%s);" % a
 
                 print("", file=self.output)
 
+                comment = self.massage_current_function_comment()
+                self.current_function_comment = []
+                visibility = "pub(crate) "
+                if assertions:
+                    name = parse_rust_decl(rust_decl)[0]
+                    self.emit_checking_wrapper(name, rust_decl, func_attrs, assertions, comment)
+                    comment = [
+                        "`%s` without its assertions: the `asm!` block alone, which" % name,
+                        "`admin/prove` leaves opaque while it translates the checks.",
+                        "",
+                        "# Safety",
+                        "",
+                        "The arguments pass `%s`'s assertions." % name,
+                    ]
+                    visibility = ""
+                    rust_decl = unchecked_decl(rust_decl)
+
                 # `admin/prove bytes` reads it to find the routine's proof.
                 print("// Transliterated from s2n-bignum's %s." % self.source, file=self.output)
-                for c in self.massage_current_function_comment():
+                for c in comment:
                     print("/// " + c, file=self.output)
-                self.current_function_comment = []
 
                 # LLVM costs inline assembly as free, so it would copy a
                 # routine of thousands of instructions into every caller.
                 print("#[inline(never)]", file=self.output)
 
-                # A precondition that adds or multiplies slice lengths.
-                if any(re.search(r" [-+*] ", a) for a in assertions):
-                    print(
-                        '#[expect(clippy::arithmetic_side_effects, reason = "a u64 slice is at most isize::MAX / 8 words long, so sums and small multiples of lengths fit in usize")]',
-                        file=self.output,
-                    )
-
                 print(
-                    """%spub(crate) %s {
+                    """%s%s%s {
                     %s
                     // SAFETY: inline assembly. see [crate::low::inline_assembly_safety] for safety info.
                     unsafe { core::arch::asm!("""
                     % (
                         self.function_state.func_attrs,
-                        self.function_state.rust_decl,
+                        visibility,
+                        rust_decl,
                         locals,
                     ),
                     file=self.output,
                 )
+
+    def emit_checking_wrapper(self, name, rust_decl, func_attrs, assertions, comment):
+        """Emits `name`, which checks the slice lengths its routine needs,
+        panicking otherwise, then calls `<name>_unchecked`, the routine. The
+        wrapper is not `#[inline(never)]`, so a caller pays one call, not two;
+        `admin/prove` translates its checks, and `admin/prove-bytes` lets it
+        alone of a transliterated file's functions name no source."""
+        assert not func_attrs and not rust_decl.lstrip().startswith("unsafe "), (
+            "%s: a checking wrapper calls a safe routine" % name
+        )
+        _, params = parse_rust_decl(rust_decl)
+        args = parse_rust_decl_names(rust_decl)
+        for c in comment:
+            print("/// " + c, file=self.output)
+        # A precondition that adds or multiplies slice lengths.
+        if any(re.search(r" [-+*] ", a) for a in assertions):
+            print(
+                '#[expect(clippy::arithmetic_side_effects, reason = "a u64 slice is at most isize::MAX / 8 words long, so sums and small multiples of lengths fit in usize")]',
+                file=self.output,
+            )
+        print("pub(crate) %s {" % rust_decl, file=self.output)
+        for a in assertions:
+            print("    assert!(%s);" % a, file=self.output)
+        print(
+            "    // SAFETY: the arguments passed the assertions `%s_unchecked` needs.\n"
+            "    unsafe { %s_unchecked(%s) }\n}\n"
+            % (name, name, ", ".join(args)),
+            file=self.output,
+        )
 
     def on_comment(self, comment):
         if self.current_constant_array:
@@ -1247,7 +1290,7 @@ use crate::low::macros::*;
         """Emits the test that calls each function through
         `crate::low::abi`, on CPUs with the features its instructions need."""
         assert len(self.harness) <= 1, "one harness test per file"
-        for rust_decl, func_attrs, abi_args in self.harness:
+        for rust_decl, func_attrs, abi_args, checked in self.harness:
             name, params = parse_rust_decl(rust_decl)
             if abi_args is None:
                 abi_args = ABI_ARGS.get(name, [None] * len(params))
@@ -1276,8 +1319,16 @@ fn abi() {""",
                     f'if !{detected} {{\ncrate::test::skipped("needs {required}");\nreturn;\n}}',
                     file=self.output,
                 )
-            call = ", ".join([name] + abi_args)
-            if func_attrs or rust_decl.lstrip().startswith("unsafe "):
+            # A checking wrapper's routine, called as the block's own function,
+            # with arguments that pass the wrapper's assertions.
+            call = ", ".join([name + "_unchecked" if checked else name] + abi_args)
+            if checked:
+                print(
+                    "// SAFETY: the arguments pass `%s`'s assertions.\n"
+                    "unsafe { crate::low::abi::call!(unsafe %s); }" % (name, call),
+                    file=self.output,
+                )
+            elif func_attrs or rust_decl.lstrip().startswith("unsafe "):
                 print(
                     "// SAFETY: the CPU has the features checked above.\n"
                     "unsafe { crate::low::abi::call!(unsafe %s); }" % call,
@@ -1286,6 +1337,23 @@ fn abi() {""",
             else:
                 print("crate::low::abi::call!(%s);" % call, file=self.output)
             print("}", file=self.output)
+
+
+def parse_rust_decl_names(rust_decl):
+    """Returns a declaration's parameters' names."""
+    m = re.fullmatch(r"\s*(?:unsafe )?fn (\w+)\((.*)\)(\s*->.*)?\s*", rust_decl, re.S)
+    assert m, rust_decl
+    names = re.findall(r"(?:^|,)\s*(\w+)\s*:", m.group(2))
+    assert len(names) == len(parse_rust_decl(rust_decl)[1]), rust_decl
+    return names
+
+
+def unchecked_decl(rust_decl):
+    """The declaration of `<name>_unchecked`, the routine a checking wrapper
+    calls: `rust_decl`'s, renamed and `unsafe`."""
+    m = re.fullmatch(r"(\s*)fn (\w+)\(", rust_decl[: rust_decl.index("(") + 1], re.S)
+    assert m, rust_decl
+    return "%sunsafe fn %s_unchecked%s" % (m.group(1), m.group(2), rust_decl[m.end() - 1 :])
 
 
 def parse_rust_decl(rust_decl):
@@ -1389,7 +1457,7 @@ def default_abi_arg(name, ty):
 # definitions and label blocks getting moved around by fn hoisting.
 def macro_fixup_pass(rust_output, rust_input, macro_defs, macro_exps):
     # Rust regex matchers
-    function = re.compile(r"^pub\(crate\) fn (?P<name>[a-zA-Z0-9_]+)\(")
+    function = re.compile(r"^(?:pub\(crate\) )?(?:unsafe )?fn (?P<name>[a-zA-Z0-9_]+)\(")
     macro_def = re.compile(r"^macro_rules! (?P<name>[a-zA-Z0-9_]+) {$")
     label_def = re.compile(
         r"^Q!\(Label!\(\"(?P<name>[a-zA-Z0-9_]+)\", (?P<id>\d+)\) \":\"\),$"

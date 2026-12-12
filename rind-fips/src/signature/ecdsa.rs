@@ -117,8 +117,12 @@ pub struct PublicKey {
 }
 
 impl PublicKey {
-    /// Parses an X9.62 uncompressed point for `algorithm`, refusing a
-    /// malformed key, or a compressed point, before any signature arrives.
+    /// Parses an X9.62 point for `algorithm`, uncompressed, compressed, or
+    /// hybrid, refusing a malformed key before any signature arrives.
+    ///
+    /// A compressed or hybrid point is decompressed: the key's bytes are
+    /// always the uncompressed point. A hybrid point whose prefix disagrees
+    /// with the parity of its y is refused.
     pub fn new(algorithm: &VerificationAlgorithm, point: &[u8]) -> Result<Self, Error> {
         Ok(Self {
             key: Key::new(algorithm.id, point)?,
@@ -130,7 +134,8 @@ impl PublicKey {
     /// DER, naming `id-ecPublicKey` and the algorithm's curve, refusing one
     /// that names another.
     ///
-    /// Its point may be compressed (RFC 5480), which this decompresses.
+    /// Its point is read as [`Self::new`] reads one: it may be compressed
+    /// (RFC 5480) or hybrid.
     pub fn from_spki(algorithm: &VerificationAlgorithm, der: &[u8]) -> Result<Self, Error> {
         Ok(Self {
             key: Key::from_spki(algorithm.id, der)?,
@@ -302,8 +307,8 @@ impl KeyPair {
     }
 
     /// Loads a fixed-length big-endian private scalar, refused unless
-    /// `public_key`, an X9.62 uncompressed or compressed point, is its public
-    /// key.
+    /// `public_key`, an X9.62 uncompressed, compressed, or hybrid point, is
+    /// its public key.
     ///
     /// This suits a JWK's `d` and `x`/`y`; prefer [`Self::from_pkcs8`] for
     /// stored keys.

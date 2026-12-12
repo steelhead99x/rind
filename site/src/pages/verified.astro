@@ -29,7 +29,7 @@ import * as v from "../lib/verified";
 
 		<section>
 			<h2>Summary</h2>
-			<p>Operations a proof covers, of the {v.operationCount} the benchmarks time, by library and host.</p>
+			<p>{v.summaryLead}</p>
 			<div class="scroll">
 				<table>
 					<thead>
@@ -54,8 +54,8 @@ import * as v from "../lib/verified";
 										<a href={`#${lib.id}`}>{lib.name}</a>
 									</th>
 									{v.hosts.map((_, i) => (
-										<td class:list={["count", { none: v.provenCount(lib.id, i) === 0 }]}>
-											{v.provenCount(lib.id, i)}
+										<td class:list={["count", { none: v.countText(lib.id, i) === "0" }]}>
+											{v.countText(lib.id, i)}
 										</td>
 									))}
 								</tr>
@@ -103,7 +103,9 @@ import * as v from "../lib/verified";
 															{shown.proof === undefined ? (
 																shown.text
 															) : (
-																<a href={`#${v.proofId(shown.proof)}`}>{shown.text}</a>
+																<a href={`#${v.proofId(shown.proof)}`} aria-label={shown.label}>
+																	{shown.text}
+																</a>
 															)}
 														</td>
 													);
@@ -126,12 +128,15 @@ import * as v from "../lib/verified";
 				{
 					v.proofs.map((p, i) => (
 						<li id={v.proofId(i)}>
+							<span role="img" aria-label={v.marks[p.status].meaning} title={v.marks[p.status].meaning}>
+								{v.marks[p.status].glyph}
+							</span>{" "}
 							<strong>{p.library}</strong>, {p.operations.map((o, j) => (
 								<>
 									{j > 0 && ", "}
 									<code>{o}</code>
 								</>
-							))}, on {p.platform}: <a href={p.link}>{p.proof}</a>
+							))}, on {p.platform}: <a href={p.link}>{p.proof}</a>{p.note && `. Not a ✓: ${p.note}.`}
 						</li>
 					))
 				}
@@ -200,15 +205,20 @@ import * as v from "../lib/verified";
 		font-variant-numeric: tabular-nums;
 	}
 	.none,
+	.partial,
 	.unproven,
 	.untimed,
 	.refused,
 	.other-os {
 		color: var(--muted);
 	}
-	.proven {
+	.full,
+	.assumed {
 		background: var(--surface);
 		font-weight: 600;
+	}
+	.assumed {
+		font-style: italic;
 	}
 	.section {
 		background: var(--surface);
