@@ -14,7 +14,7 @@ binary patches it throughout its tree on aws-lc-rs 1.x.
 | aws-lc-rs | rind |
 |---|---|
 | A `&'static` algorithm, or an `hmac::Algorithm` or `hkdf::Algorithm` by value | always `&'static` |
-| A `&dyn SecureRandom` argument | none: rind draws from the system's random source itself |
+| A `&dyn SecureRandom` argument | none: rind draws through getrandom, from the system's random source by default (see [rand](#rand)) |
 | A `_FOR_LEGACY_USE_ONLY` suffix | a `legacy` submodule, such as `digest::legacy::SHA1` |
 | An allocated `Document`, `Vec`, or `Box` output | an owned value of fixed capacity, such as `encoding::Pkcs8` |
 | `error::Unspecified`, `error::KeyRejected` | `rind::Error`, by kind of call (see [error](#error)) |
@@ -369,7 +369,10 @@ aws-lc-rs's is `Unspecified`. Both refuse keys below 2048 bits.
 
 ## rand
 
-No rind call takes a random source, so there is nothing to pass one to.
+No rind call takes a random source, so there is nothing to pass one to. An
+application supplies its own source through getrandom's backends instead,
+as the README's [Supplying randomness](README.md#supplying-randomness)
+shows.
 
 | aws-lc-rs | rind |
 |---|---|

@@ -15,7 +15,7 @@ Decided 2026-12-01 and 2026-12-02 by the maintainer (the cross-repo release mode
 - ✅ Cache aggressively: the shared `mbx` remote compile cache, Quest's task-result cache, and the Nix binary cache.
 - ✅ Shard long suites.
 - ✅ Keep slow signal-only work out of the release checks: miri, fuzz, coverage's measurement, benches, the AVX-512 and other SDE tiers (`x86-cpu`), the long proofs, and long measurements (mutation testing was deleted in [kixel-ai/rind#1208](https://github.com/kixel-ai/rind/pull/1208)). `prove` runs in them in `mode: strict` through Quest's task cache, reusing only matching strict verdicts (never `--fast` / `lean-fast-*` passes that skipped `kernel-replay` or external Lean kernels) and running strict verification on any cache miss.
-- ✅ No emulation in the release checks. armv7 and Android's arm, armv7 and aarch64 test binaries move to a Raspberry Pi 5 `public-aarch32` class ([aarch32-pi](/quest/m1/release-aarch32-pi.md)). s390x, the big-endian leg, moves to IBM's free actionspz runners ([s390x-ibm](/quest/m1/release-s390x-ibm.md)). The remaining retained qemu legs (`powerpc` and `riscv64`) leave the release checks for batch or weekly signal, while `armv6`, `armv6-softfloat`, `powerpc64`, `powerpc64le`, `riscv64-musl`, `loongarch64`, and `qemu (i686)` are retired by [trim-qemu-matrix](/quest/m0/slim-down/trim-qemu-matrix.md) (32-bit x86 stays covered by `i686-windows` and `android (i686-linux-android)`). Similarly, `acvp`, `dart*`, `openmls`, `python`, and `openssl-libraries` are retired by [slim-down](/quest/m0/slim-down/README.md).
+- ✅ No emulation in the release checks. armv7 and Android's arm, armv7 and aarch64 test binaries move to a Raspberry Pi 5 `public-aarch32` class ([aarch32-pi](/quest/m1/release-aarch32-pi.md)). s390x, the big-endian leg, moves to IBM's free actionspz runners ([s390x-ibm](/quest/m1/release-s390x-ibm.md)). The remaining retained qemu legs (`powerpc` and `riscv64`) leave the release checks for batch or weekly signal, while `armv6`, `armv6-softfloat`, `powerpc64`, `powerpc64le`, `riscv64-musl`, `loongarch64`, and `qemu (i686)` were retired by [kixel-ai/rind#1815](https://github.com/kixel-ai/rind/pull/1815) (32-bit x86 stays covered by `i686-windows` and `android (i686-linux-android)`). Similarly, `acvp`, `dart*`, `openmls`, `python`, and `openssl-libraries` are retired by [slim-down](/quest/m0/slim-down/README.md).
 - ✅ `i686-windows` runs on the self-hosted Windows class with `mbx` caching (kixel-ai/dotfiles' `quest/m0/runner-classes/windows.md`), or is cut to a fast subset.
 - ✅ x86_64 macOS has left CI (already removed from `.github/workflows/`).
 
@@ -35,18 +35,14 @@ Measured job times: median and maximum minutes over successful scheduled runs on
 | `build (windows-11-arm)` (build) | windows-11-arm | 36 / 37 | no | hosted (no self-hosted Windows on Arm); shard |
 | `build (ubuntu-latest, nightly)` (build) | ubuntu-latest | 36 / 40 | no | `public`; shard |
 | `build (macos-latest)` (build) | macos-latest | 34 / 36 | no | hosted macOS; shard |
-| `qemu (armv6)`, `qemu (armv6-softfloat)` (build) | ubuntu-latest | 31, 26 / 48 | qemu | `public-aarch32` |
-| `qemu (riscv64-musl)`, `qemu (riscv64)` (build) | ubuntu-latest | 28, 25 / 43 | qemu | signal |
 | `armv7` (build) | ubuntu-24.04-arm | 27 / 30 | partly (qemu tiers) | `public-aarch32`, every tier native |
+| `qemu (riscv64)` (build) | ubuntu-latest | 25 / 43 or less | qemu | signal |
 | `android (aarch64-linux-android)` (build) | ubuntu-latest | 20 to 24 / 25 | qemu-user | `public-aarch32` |
 | `build (ubuntu-24.04-arm)` (build) | ubuntu-24.04-arm | 23 / 28 | no | `public` aarch64 or hosted arm |
 | `qemu (s390x)` (build) | ubuntu-latest | 22 / 27 | qemu | IBM actionspz s390x, native |
 | `Check` (check) | ubuntu-24.04 | 22 / 45 | no | `public`; `mbx` and task cache |
 | `asan (ubuntu-latest)` (sanitizers) | ubuntu-latest | 22 / 26 | no | `public` |
-| `qemu (powerpc64)`, `qemu (powerpc64le)` (build) | ubuntu-latest | 18, 16 / 24 | qemu | signal |
 | `musl (x86_64)`, `musl (aarch64)` (build) | ubuntu-latest, -arm | 15, 12 / 19 | no | `public` |
-| `qemu (loongarch64)` (build) | ubuntu-latest | 14 / 19 | qemu | signal |
-| `qemu (i686)` (build) | ubuntu-latest | 14 / 17 | no (runs natively) | `public` |
 | `acvp` (build) | ubuntu-24.04, -arm | 14, 8 / 16 | no | `public` |
 | `wasm` (build) | ubuntu-latest | 13 / 19 | wasmtime and Node, not CPU emulation | `public` |
 | `portable` (build) | ubuntu-latest | 12 / 18 | no | `public` |
@@ -63,7 +59,6 @@ Today the release checks' critical path is `i686-windows` at about two hours. Af
 - Every leg in the release checks takes a runner-class input (`runs-on`), so the same reusable suite runs on our classes from `release-checks.yml` and on GitHub-hosted runners from the scheduled batches, which public async work stays on (kixel-ai/dotfiles' runner-class epic).
 - Caching: build through `mbx` everywhere, as the merge queue does, with the remote cache the self-hosted classes share. Record each suite's task-cache key inputs in `quest.toml` so a candidate skips a leg whose inputs a batch already passed. A key covers more than files: the target, the test configuration (profile, features, `RIND_CPU_DISABLE_*` tier), and the runner capabilities the leg exercises, such as native versus emulated execution and the CPU features `admin/prove`'s `cosim` key already records (SHA extensions, AVX-512). So a hosted qemu pass never stands in for a native Pi leg, and an AVX-512 runner's pass never stands in for one without it. Pull Nix closures from the binary cache instead of building dev shells per job.
 - Android's x86_64 and i686 test binaries run under `cross`'s images today. Run them natively on the x86_64 `public` class against a bionic userspace (the NDK ships no runnable linker), as [aarch32-pi](/quest/m1/release-aarch32-pi.md) plans for the arm ones, or move them to signal if that doesn't work. x86_64's already run natively inside `cross`'s image, whose bionic userspace serves; [android-i686-native](/quest/m0/release-checks/android-i686-native.md) does the same for i686.
-- `qemu (i686)` is retired by [trim-qemu-matrix](/quest/m0/slim-down/trim-qemu-matrix.md); 32-bit x86 coverage stays on `i686-windows` and `android (i686-linux-android)`.
 - `cosim` runs s2n-bignum's x86 simulator to check rind's additions against the real CPU. That is the check itself, not emulating a missing CPU, so it stays a keyed `prove` check behind the task cache.
 - Measure the release checks on a dispatch after each move and record the table's after column in the PR.
 
@@ -78,5 +73,5 @@ Today the release checks' critical path is `i686-windows` at about two hours. Af
 ## Related
 
 - [android-i686-native](/quest/m0/release-checks/android-i686-native.md) - runs the i686 Android leg natively inside cross's image
-- [aarch32-pi](/quest/m1/release-aarch32-pi.md) - the armv6, armv7 and Android ARM legs' native runner
+- [aarch32-pi](/quest/m1/release-aarch32-pi.md) - the armv7 and Android ARM legs' native runner
 - [s390x-ibm](/quest/m1/release-s390x-ibm.md) - the big-endian leg's native runner

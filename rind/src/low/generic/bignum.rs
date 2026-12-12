@@ -287,7 +287,7 @@ pub(super) fn nonzero(x: u64) -> u64 {
 ///
 /// On a 64-bit target a word is one register, and the carry comes from
 /// `overflowing_add`'s flags, which LLVM keeps branch-free inside the chain
-/// (ctgrind checks riscv64, s390x, and powerpc64); each chain hides the carry
+/// (ctgrind checks riscv64 and s390x); each chain hides the carry
 /// it returns, since LLVM can turn a flag it sees reach a select into a
 /// branch where the CPU has no conditional move, as on powerpc64. Taking it
 /// from top bits there too would cost a word five more instructions.

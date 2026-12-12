@@ -4,7 +4,7 @@
 
 Replace duplicated crate, target, portable-`RUSTFLAGS`, and CPU-tier lists across scripts, `flake.nix`, and `.github/workflows/` with metadata-driven single sources of truth (fixing `sh/portable.sh`'s missing `rind-aws-lc-rs` and `rind-str0m` drift, covering `admin/coverage`'s copy as well, sorting `Cargo.toml` workspace members, and adding missing `audit-as-crates-io = false` entries for RustCrypto adapters in `supply-chain/config.toml`), and extract repeated GitHub Actions setup steps into reusable composite actions without altering what any workflow job runs or invalidating proof cache keys.
 
-Non-goals: moving workspace crates or scripts to new directories, modifying `.github/workflows/prove.yml` (whose edits stay consolidated in [unify-tools-and-thirdparty](/quest/m4/repo-layout/unify-tools-and-thirdparty.md) so HOL Light and Lean cache keys invalidate only once), changing what any test or CI job checks (including keeping `site-deploy.yml` build-only), or duplicating [derive-adapter-families](/quest/m0/dev-speed/derive-adapter-families.md).
+Non-goals: moving workspace crates or scripts to new directories, modifying `.github/workflows/prove.yml` (whose edits stay consolidated in [unify-tools-and-thirdparty](/quest/m4/repo-layout/unify-tools-and-thirdparty.md) so HOL Light and Lean cache keys invalidate only once), changing what any test or CI job checks (including keeping `site-deploy.yml` build-only).
 
 ## Plan
 

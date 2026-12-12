@@ -158,16 +158,15 @@
 
           # A shell that builds `target`, a target with no rind assembly, and
           # runs its tests under qemu-user, as `just qemu` does, or natively
-          # where the host can, as x86_64 runs i686. `cross` is the nixpkgs
-          # cross set whose C toolchain the tests' aws-lc-rs dev-dependency
-          # builds with; rind itself needs none. `cpu`, if set, is the core
-          # qemu emulates, so it traps any newer instruction. `rustflags`, if
-          # set, is passed to every build for `target`, its doctests included.
+          # where the host can, as an aarch64 host runs the aarch64 shell's.
+          # `cross` is the nixpkgs cross set whose C toolchain the tests'
+          # aws-lc-rs dev-dependency builds with; rind itself needs none.
+          # `rustflags`, if set, is passed to every build for `target`, its
+          # doctests included.
           qemu-shell =
             {
               target,
               cross,
-              cpu ? null,
               rustflags ? null,
             }:
             let
@@ -200,7 +199,6 @@
               // pkgs.lib.optionalAttrs (!native) {
                 "CARGO_TARGET_${var}_RUNNER" = "qemu-${cross.stdenv.hostPlatform.qemuArch}";
               }
-              // pkgs.lib.optionalAttrs (cpu != null) { QEMU_CPU = cpu; }
               // pkgs.lib.optionalAttrs (rustflags != null) {
                 "CARGO_TARGET_${var}_RUSTFLAGS" = rustflags;
                 # Cargo hands rustdoc, which links the doctests, only these.
@@ -1162,67 +1160,22 @@
               cross = pkgs.pkgsCross.s390x;
             };
 
-            # `just qemu i686` tests the portable backend on 32-bit x86 in it,
-            # natively on an x86_64 host.
-            i686 = qemu-shell {
-              target = "i686-unknown-linux-gnu";
-              cross = pkgs.pkgsCross.gnu32;
-            };
-
-            # `just qemu riscv64` and `just qemu riscv64-musl` test the
-            # portable backend on riscv64gc Linux, glibc and musl, in them.
+            # `just qemu riscv64` tests the portable backend on riscv64gc
+            # Linux in it.
             riscv64 = qemu-shell {
               target = "riscv64gc-unknown-linux-gnu";
               cross = pkgs.pkgsCross.riscv64;
             };
-            riscv64-musl = qemu-shell {
-              target = "riscv64gc-unknown-linux-musl";
-              cross = pkgs.pkgsCross.riscv64-musl;
-            };
 
-            # `just qemu loongarch64` tests the portable backend on
-            # loongarch64 Linux in it.
-            loongarch64 = qemu-shell {
-              target = "loongarch64-unknown-linux-gnu";
-              cross = pkgs.pkgsCross.loongarch64-linux;
-            };
-
-            # `just qemu armv6` and `just qemu armv6-softfloat` test the
-            # portable backend on the ARM1176 of the Raspberry Pi 1 and Zero.
-            # Rust builds `arm-unknown-linux-gnueabi` for ARMv6 too, and the
-            # ARMv5TE glibc it links against runs there.
-            armv6 = qemu-shell {
-              target = "arm-unknown-linux-gnueabihf";
-              cross = pkgs.pkgsCross.raspberryPi;
-              cpu = "arm1176";
-            };
-            armv6-softfloat = qemu-shell {
-              target = "arm-unknown-linux-gnueabi";
-              cross = pkgs.pkgsCross.armv5tel-multiplatform;
-              cpu = "arm1176";
-            };
-
-            # `just qemu powerpc64le`, `just qemu powerpc64`, and `just qemu
-            # powerpc` test the portable backend on PowerPC Linux in them,
-            # the last two big-endian. Rust's powerpc64 target uses the ELFv1
-            # ABI, unlike nixpkgs' default `ppc64`. Rust links both big-endian
-            # targets with its own lld, which refuses ELFv1 objects, and on
-            # 32-bit PowerPC supports only the Secure PLT: nixpkgs' ppc32 gcc
-            # is built without `--enable-secureplt`, so its objects, its
-            # `crtbeginS.o` included, use the BSS PLT, which lld links without
-            # error into a binary that crashes. GNU ld handles both. gcc obeys
-            # the last `-fuse-ld`, so a trailing one picks GNU ld.
-            # See UPSTREAM.md, "rust-lld cannot link ELFv1" and "lld links
-            # BSS-PLT objects into a crashing ppc32 binary".
-            powerpc64le = qemu-shell {
-              target = "powerpc64le-unknown-linux-gnu";
-              cross = pkgs.pkgsCross.powernv;
-            };
-            powerpc64 = qemu-shell {
-              target = "powerpc64-unknown-linux-gnu";
-              cross = pkgs.pkgsCross.ppc64-elfv1;
-              rustflags = "-C link-arg=-fuse-ld=bfd";
-            };
+            # `just qemu powerpc` tests the portable backend on big-endian
+            # 32-bit PowerPC Linux in it. Rust links the target with its own
+            # lld, which on 32-bit PowerPC supports only the Secure PLT:
+            # nixpkgs' ppc32 gcc is built without `--enable-secureplt`, so
+            # its objects, its `crtbeginS.o` included, use the BSS PLT, which
+            # lld links without error into a binary that crashes. GNU ld
+            # handles it. gcc obeys the last `-fuse-ld`, so a trailing one
+            # picks GNU ld. See UPSTREAM.md, "lld links BSS-PLT objects into
+            # a crashing ppc32 binary".
             powerpc = qemu-shell {
               target = "powerpc-unknown-linux-gnu";
               cross = pkgs.pkgsCross.ppc32;

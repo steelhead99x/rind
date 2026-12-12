@@ -4,7 +4,7 @@
 
 The release checks' big-endian leg, today `build.yml`'s `qemu (s390x)` (22 minutes median, 27 at most, on `ubuntu-latest` under qemu-user), runs natively on an IBM actionspz s390x runner, on kixel-ai/rind only, and its time there is recorded against the qemu run. The scheduled batches may keep the qemu leg as signal or use the same runner, whichever the runner's terms allow.
 
-Non-goals: the other qemu legs (powerpc, powerpc64, powerpc64le, riscv64, riscv64-musl, loongarch64), which leave the release checks for signal ([speed](/quest/m1/release-checks-speed.md)).
+Non-goals: the other qemu legs (powerpc and riscv64), which leave the release checks for signal ([speed](/quest/m1/release-checks-speed.md)).
 
 ## Plan
 

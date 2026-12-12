@@ -57,10 +57,8 @@ families it touches, by the map in `admin/test-scope.toml`, and skips the
 dependents too unless it changes a public signature or a file other than Rust
 source; a test added to
 `rind/tests/`, or a primitive's new file, needs its entry there, which `just
-check` checks; a crate that starts calling another family needs its entry in
-the map's `[adapters]` updated, which `just check` checks too. `just check`
-runs three modules at a time (`sh/dispatch.sh` lists the `CHECK_*` variables
-that change that).
+check` checks. `just check` runs three modules at a time (`sh/dispatch.sh`
+lists the `CHECK_*` variables that change that).
 `just ci` runs the pre-PR gate over the same diff: the tasks in
 [`quest.toml`](quest.toml) the diff reaches, through `quest test` (`sh/ci.sh`).
 Its `pr` tier is the merge queue's set, which tests every crate the diff

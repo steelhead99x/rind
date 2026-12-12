@@ -55,19 +55,11 @@ Each upstream rind changes, with where its fork is vendored and where the list o
 - **Reported:** [rust-lang/rust-clippy#17566](https://github.com/rust-lang/rust-clippy/issues/17566), the same false positive on targets without native thread-local support.
 - **Goes when:** the pinned Espressif toolchain's Clippy accepts those const initializers, so the ESP-IDF row can run Clippy too.
 
-### rust-lld cannot link ELFv1
-
-- **Breaks:** since Rust 1.92 ([rust-lang/rust#147626](https://github.com/rust-lang/rust/pull/147626)), Rust links every `*-linux-gnu` cross target with its bundled rust-lld, `powerpc64-unknown-linux-gnu` among them, but rust-lld supports only ELFv2, so every link fails with `ABI version 1 is not supported` on glibc's `Scrt1.o`.
-- **Reproduce:** `cargo build --target powerpc64-unknown-linux-gnu` of any binary with Rust 1.98 in `nix develop .#powerpc64`, without the flag below.
-- **Workaround:** the `powerpc64` shell in `flake.nix` passes `-C link-arg=-fuse-ld=bfd`, which gcc obeys over rustc's own `-fuse-ld`, so GNU ld links. Found in [kixel-ai/rind#554](https://github.com/kixel-ai/rind/pull/554).
-- **Reported:** no; Rust's LLM policy bans LLM-written issues, so it waits for the maintainer's own words (rust-lang/rust, for the target's default linker).
-- **Goes when:** Rust's powerpc64 target links with the system linker by default, or lld supports ELFv1.
-
 ### lld links BSS-PLT objects into a crashing ppc32 binary
 
 - **Breaks:** nixpkgs' `pkgsCross.ppc32` gcc is built without `--enable-secureplt`, so its objects, its `crtbeginS.o` included, use the BSS PLT. lld supports only the Secure PLT, yet links those objects without error into a binary that crashes. GNU ld detects them and copes.
 - **Reproduce:** `int main(void) { return 0; }` built with that gcc and `-fuse-ld=lld` crashes at exit under qemu-ppc, and runs with GNU ld.
-- **Workaround:** the `powerpc` shell in `flake.nix` passes `-C link-arg=-fuse-ld=bfd`, as for powerpc64. Diagnosed in [kixel-ai/rind#580](https://github.com/kixel-ai/rind/pull/580).
+- **Workaround:** the `powerpc` shell in `flake.nix` passes `-C link-arg=-fuse-ld=bfd`, which gcc obeys over rustc's own `-fuse-ld`, so GNU ld links. Diagnosed in [kixel-ai/rind#580](https://github.com/kixel-ai/rind/pull/580).
 - **Reported:** no; LLVM's AI policy needs the poster's own words, and the maintainer declined to post it (2026-12-09). nixpkgs' gcc only keeps GCC's own default, so that half is a preference, not a bug.
 - **Goes when:** lld refuses or handles BSS-PLT objects and nixpkgs' ppc32 gcc emits the Secure PLT, or Rust links powerpc with the system linker.
 

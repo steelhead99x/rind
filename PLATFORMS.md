@@ -2,12 +2,11 @@
 
 rind has assembly for `aarch64`, `x86_64`, and 32-bit `arm` from ARMv7 on, and
 a portable Rust backend for every other architecture. CI tests Linux (glibc
-and musl) and Windows on `x86_64` and `aarch64`, macOS on `aarch64`, Linux and
+and musl) and Windows on `x86_64` and `aarch64`, macOS on `aarch64`,
 Windows on 32-bit `x86`, iOS in the simulator on `aarch64`, Android on `aarch64`,
 `armv7`, ARMv5TE, `x86_64`, and 32-bit `x86`, all but `x86_64` under qemu, and
-Linux on `armv7`, ARMv6, big-endian `s390x`, `riscv64gc` (glibc and musl),
-`loongarch64`, `powerpc64le`, and big-endian `powerpc64` and `powerpc` under
-qemu. CI builds for iOS devices and the `x86_64` iOS simulator without running
+Linux on `armv7`, big-endian `s390x`, `riscv64gc`, and big-endian 32-bit
+`powerpc` under qemu. CI builds for iOS devices and the `x86_64` iOS simulator without running
 them. Builds for `x86_64` macOS are untested.
 
 - The `aarch64` assembly backend requires NEON, which every aarch64 target
@@ -193,13 +192,10 @@ them. Builds for `x86_64` macOS are untested.
   rind-dimpl prefer ChaCha20-Poly1305. Stable Rust shows a build script an
   ARM target's version only in its triple, so `arm-unknown-linux-gnueabihf`
   runs the portable backend even when built for a newer core. CI tests it on
-  32-bit `x86` (`i686`), and under qemu on big-endian `s390x`, on `riscv64gc`
-  (scalar only: rind uses neither the vector nor the scalar crypto
-  extensions), on `loongarch64`, on `arm-unknown-linux-gnueabi` and
-  `arm-unknown-linux-gnueabihf` on qemu's ARMv6 core (the ARM1176 of the
-  Raspberry Pi 1 and Zero), on `arm-linux-androideabi`, which Rust builds for
-  ARMv5TE, on `powerpc64le` and big-endian `powerpc64` and `powerpc` Linux,
-  and on `x86_64`,
+  32-bit `x86` (`i686`, on Windows and Android), and under qemu on big-endian
+  `s390x`, on `riscv64gc` (scalar only: rind uses neither the vector nor the
+  scalar crypto extensions), on big-endian 32-bit `powerpc` Linux, on
+  `arm-linux-androideabi`, which Rust builds for ARMv5TE, and on `x86_64`,
   where `--cfg rind_portable` forces it. `just ci --all`, nightly, also compiles the
   library for `wasm32-wasip2` and `wasm32-unknown-unknown` (its `cross`
   task), and every published adapter for both, with rind-rustls's and
@@ -303,11 +299,10 @@ rind-aws-lc-rs as it is, though aws-lc-rs needs `std`; CI builds all three
 for `x86_64-unknown-none`. Without an OS:
 
 - rind draws random bytes from [getrandom], which has no source there until
-  the caller supplies one: pass `--cfg getrandom_backend="custom"` to every
-  crate, through `RUSTFLAGS` or the target's `rustflags` in
-  `.cargo/config.toml` rather than `cargo rustc`, and define
-  `__getrandom_v03_custom` in the application, as getrandom's documentation
-  says.
+  the caller supplies one through its custom backend, as the README's
+  [Supplying randomness](README.md#supplying-randomness) shows. Pass the cfg
+  through `RUSTFLAGS` or the target's `rustflags` in `.cargo/config.toml`
+  rather than `cargo rustc`, so it reaches every crate.
 - The x86_64 backend, which a target needs SSE2 for (`x86_64-unknown-none`
   runs the portable one), reads `cpuid` and XCR0 itself, as `std` does, so it
   takes a vector path only where the CPU has it and XCR0 says its registers
@@ -467,7 +462,7 @@ runs it, also branch in X25519's ladder, on each scalar bit's test against
 `Option`'s niche, which `opt-level = 3` folds away, as rind's own workspace
 builds it (`Cargo.toml`).
 rind's own portable code compiles without a secret branch on `powerpc`,
-`powerpc64`, `riscv64gc`, and `s390x`, as ctgrind checks under qemu in release
+`riscv64gc`, and `s390x`, as ctgrind checks under qemu in release
 and debug builds, though only from Rust 1.95 on PowerPC, whose inline assembly
 rind's value barrier needs: before it, the barrier is `core::hint::black_box`,
 which LLVM honors only as a hint.

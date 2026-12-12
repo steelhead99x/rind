@@ -16,7 +16,6 @@ Every `UPSTREAM.md` entry, in its order.
 | blind-rsa-signatures (fork's bug fix) | posted | [jedisct1/rust-blind-rsa-signatures#19](https://github.com/jedisct1/rust-blind-rsa-signatures/issues/19) (2026-12-09) | - |
 | elliptic-curve (fork offer) | not drafted | added by kixel-ai/rind#1298: the `coeff` calls in `Weierstrass/Generic.lean` and `Weierstrass/Iso.lean` that Mathlib v4.36 broke; recheck upstream's newest revision on Mathlib v4.36 before drafting | 2 |
 | Charon and Aeneas (fork's bug fixes) | posted | [AeneasVerif/charon#1720](https://github.com/AeneasVerif/charon/issues/1720) and [AeneasVerif/aeneas#1644](https://github.com/AeneasVerif/aeneas/issues/1644) (2026-12-10) | - |
-| rust-lld cannot link ELFv1 | not posted | Rust's LLM policy bans LLM-written issues; reproduces on Rust 1.100.1 and the 2026-12-09 nightly. Since 1.92 (rust-lang/rust#147626) every `*-linux-gnu` cross target links with rust-lld | - |
 | lld links BSS-PLT objects into a crashing ppc32 binary | not posted | reproduced on LLD 23.1.7 (2026-12-09); LLVM's AI policy needs the poster's own words, and the maintainer declined | - |
 | Build scripts cannot see ARM's v7 target feature | existing report | rust-lang/rust#150246, the tracking issue for `arm_target_feature` (open); now linked from the entry | - |
 | Rust 1.90's assembler cannot read verified-garbage's .base64 | not a bug | rind's MSRV choice, as the entry says | - |

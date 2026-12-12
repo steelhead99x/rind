@@ -474,11 +474,10 @@ step() {
             # shellcheck disable=SC2206 # Quest's `-p <package ID>` pairs
             packages=(${QUEST_CARGO_PACKAGES:?})
             clippy_wrapper
-            # admin/test-scope.toml's [adapters] and [modules] against the
-            # crates depending on rind, which a crate edit can outdate and
-            # `just check` leans on to skip adapters. No diff, so it checks the
-            # map alone.
-            run python3 admin/test-scope adapters /dev/null ''
+            # admin/test-scope.toml's [modules] against rind's root, and
+            # sh/select.sh's selections against the families derived for each
+            # crate depending on rind, which a crate edit can change.
+            run python3 admin/test-scope selections
             # A unit test admin/test-scope.toml names may have been renamed by
             # an edit that selects no `scope` task. Listed with the run's
             # package and target arguments, so the two share a build.

@@ -17,13 +17,13 @@ paths = ["**/*.rs", "**/Cargo.toml", ".rustfmt.toml", ".rustfmt.unstable.toml"]
 run = "sh/dispatch.sh task format"
 
 # The host's tests of the crates a change reaches and their dependents, linted
-# by clippy as they build, and admin/test-scope.toml's [adapters] against the
-# crates depending on rind. A change to the map itself runs scope, which
-# checks it whole, so the map is no input that would rerun every crate. Its
-# paths name every member crate's directory, which selects the task, and the
-# files outside them its tests read. Quest keeps each batch's pass on this
-# host only, since it keys a pass on the CPU architecture, not on the
-# runtime-dispatched features (AVX-512, VAES, IFMA) the tests exercise.
+# by clippy as they build, and sh/select.sh's selections against the families
+# derived for the crates depending on rind. A change to the map itself runs
+# scope, which checks it whole, so the map is no input that would rerun every
+# crate. Its paths name every member crate's directory, which selects the
+# task, and the files outside them its tests read. Quest keeps each batch's
+# pass on this host only, since it keys a pass on the CPU architecture, not on
+# the runtime-dispatched features (AVX-512, VAES, IFMA) the tests exercise.
 [tests.rs]
 tier = "pr"
 workspace = "cargo"

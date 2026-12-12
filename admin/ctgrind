@@ -102,8 +102,8 @@ targets=$(echo "${targets:-${CARGO_BUILD_TARGET:-$host}}" | sed "s/host-tuple/$h
 # See UPSTREAM.md, "cpufeatures reports SHA3 from SHA-512 alone".
 #
 # Cargo ignores a target's `CARGO_TARGET_<triple>_RUSTFLAGS` once `RUSTFLAGS`
-# is set, which would drop a dev shell's link flags, such as the PowerPC
-# shells' `-fuse-ld=bfd`, without which 32-bit PowerPC's test binary crashes at
+# is set, which would drop a dev shell's link flags, such as the powerpc
+# shell's `-fuse-ld=bfd`, without which 32-bit PowerPC's test binary crashes at
 # exit. So the caller's `RUSTFLAGS` and this flag join each target's own.
 rustflags="${RUSTFLAGS:+$RUSTFLAGS }--cfg keccak_backend=\"soft\""
 unset RUSTFLAGS

@@ -13,11 +13,11 @@
 # it is tested whenever one of them changes; `*` for every family. Each must
 # list at least the families of the files it re-exports from.
 #
-# [adapters]: each workspace crate depending on rind, and the families the
-# [modules] its Rust files name reach, exactly; or `*` for one tested on every
-# change to rind, as the broad adapters, benches, fuzz targets, and FIPS
-# crates are. sh/select.sh leaves a crate out when a diff changes only other
-# families' private code; `[]` crates run only for a change no family scopes.
+# Each workspace crate depending on rind and not `broad` is tested for the
+# families the [modules] its Rust files' rind paths name reach, which
+# admin/test-scope derives: sh/select.sh leaves it out when a diff changes
+# only other families' private code, and one reaching no family runs only for
+# a change no family scopes.
 #
 # [units]: unit tests that run a family's primitive from another family's
 # module, and so belong to it too, as HPKE's suites run its AEADs.
@@ -34,6 +34,12 @@
 # module path and all, is checked against rind's unit tests on every run of
 # them, since renaming a unit test or its module changes no file this map's
 # self-test watches.
+
+# The crates depending on rind tested on every change to it, since they reach
+# rind other than through the paths their Rust files name: bench and fuzz
+# targets include rind sources, spec tests compare against Lean, and the
+# FIPS crates cover the FIPS build of rind.
+broad = ["rind-bench", "rind-fips", "rind-fips-module", "rind-fuzz", "spec-tests"]
 
 [families]
 aes = ['aes[\w-]*', 'vpaes[\w-]*', 'bsaes[\w-]*', 'ghash[\w-]*', 'gcm\w*', 'compute_iv_stdcall', 'ctr', 'quic']
@@ -103,29 +109,6 @@ cipher = ["aes", "chacha"]
 key_wrap = ["aes"]
 cpu = []
 rand = []
-
-[adapters]
-rind-aead = ["aes", "chacha"]
-rind-aws-lc-rs = ["*"]
-rind-bench = ["*"]
-rind-digest = ["hash", "sha3"]
-rind-dimpl = ["aes", "chacha", "curve25519", "hash", "mldsa", "p256", "p384", "p521", "rsa", "sha3", "slhdsa"]
-rind-fips = ["*"]
-rind-fips-module = ["*"]
-rind-fuzz = ["*"]
-rind-jsonwebtoken = ["curve25519", "hash", "p256", "p384", "p521", "rsa", "sha3"]
-rind-kem = ["curve25519", "mlkem", "sha3"]
-rind-object-store = ["hash", "rsa", "sha3"]
-rind-openmls = ["aes", "chacha", "curve25519", "hash", "hpke", "mlkem", "p256", "p384", "p521", "sha3"]
-rind-python = ["*"]
-rind-rand-core = []
-rind-rcgen = ["curve25519", "hash", "mldsa", "p256", "p384", "p521", "rsa", "sha3", "slhdsa"]
-rind-ring = ["*"]
-rind-rustls = ["*"]
-rind-signature = ["curve25519", "hash", "mldsa", "p256", "p384", "p521", "rsa", "sha3"]
-rind-str0m = ["aes", "chacha", "curve25519", "hash", "mldsa", "p256", "p384", "p521", "rsa", "sha3", "slhdsa"]
-rind-timing = ["hash", "rsa"]
-spec-tests = ["*"]
 
 [units]
 "high::hpke::tests::every_suite_round_trips" = ["aes", "chacha", "hash", "curve25519", "p256", "p384", "p521", "mlkem", "sha3"]
