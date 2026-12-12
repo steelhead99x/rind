@@ -146,7 +146,7 @@ done
 # notice rind dropping the gate. Without it the none-elf S3 build fails on
 # the message-load asm. rustfmt wraps the attribute: strip whitespace.
 tr -d ' \n' <"$root/rind/src/lib.rs" |
-  grep -F '#![cfg_attr(any(all(target_arch="xtensa",target_os="espidf"),all(rind_esp32s3,feature="esp32s3-sha512-unrolled")),feature(asm_experimental_arch))]' \
+  grep -F '#![cfg_attr(target_arch="xtensa",feature(asm_experimental_arch))]' \
     >/dev/null || {
   printf 'esp32s3-sha512-layout: rind/src/lib.rs no longer enables asm_experimental_arch for the ESP32-S3 unrolled body\n' >&2
   exit 1

@@ -27,6 +27,7 @@ use std::time::{Duration, Instant};
 
 #[cfg(not(target_arch = "xtensa"))]
 use common::Size;
+#[cfg(not(target_arch = "xtensa"))]
 #[cfg(target_os = "linux")]
 use rustix::thread::{CpuSet, sched_getaffinity, sched_setaffinity};
 #[cfg(not(target_arch = "xtensa"))]
@@ -159,6 +160,7 @@ impl Provider {
     }
 }
 
+#[cfg(not(target_arch = "xtensa"))]
 /// A key from `rind-rustls/tests/keys`, embedded so the benchmark can run outside the checkout.
 struct KeyFixture {
     name: &'static str,
@@ -186,7 +188,9 @@ macro_rules! key_fixture {
     };
 }
 
+#[cfg(not(target_arch = "xtensa"))]
 const ECDSA_P256: &KeyFixture = key_fixture!("ecdsa-p256");
+#[cfg(not(target_arch = "xtensa"))]
 const KEYS: [&KeyFixture; 10] = [
     ECDSA_P256,
     key_fixture!("ecdsa-p384"),
@@ -200,6 +204,7 @@ const KEYS: [&KeyFixture; 10] = [
     key_fixture!("ml-dsa-87"),
 ];
 
+#[cfg(not(target_arch = "xtensa"))]
 /// Client and server configs for this key, or `None` where the provider cannot sign with it.
 fn configs(
     provider: CryptoProvider,
@@ -328,6 +333,7 @@ const GROUPS: [(&str, NamedGroup); 5] = [
     ("secp521r1", NamedGroup::secp521r1),
 ];
 
+#[cfg(not(target_arch = "xtensa"))]
 impl Handshake {
     /// Each provider over each group, with an ECDSA P-256 certificate, where
     /// the provider offers the group.

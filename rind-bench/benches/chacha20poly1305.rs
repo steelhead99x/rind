@@ -76,6 +76,7 @@ impl<K> Seal<K> {
     }
 }
 
+#[cfg(not(target_arch = "xtensa"))]
 mod chacha20poly1305 {
     use swole::bench;
 
