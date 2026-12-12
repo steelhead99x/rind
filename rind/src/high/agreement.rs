@@ -668,6 +668,14 @@ mod tests {
     use crate::test::{Acvp, Expected, wycheproof};
 
     #[test]
+    fn algorithms_compare_by_id() {
+        assert_eq!(X25519, X25519);
+        assert_ne!(X25519, ECDH_P256);
+        assert_ne!(ECDH_P256, ECDH_P384);
+        assert_ne!(ECDH_P384, ECDH_P521);
+    }
+
+    #[test]
     fn acvp_x25519_key_gen() {
         for group in crate::test::acvp("XECDH-keyGen-RFC7748") {
             for test in group.tests() {

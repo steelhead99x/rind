@@ -17,8 +17,9 @@ stays secure if 256-bit elliptic curves fall, as
 [the NSA's advisory](https://words.filippo.io/nsa-advisory/) suggests they may
 (maintainer, 2026-12-02), and [cnsa2-announce](/quest/m1/cnsa2-announce.md)
 (moved from `m4/pq` once its ML-KEM-1024 and ML-DSA-87 proof prerequisites
-landed; maintainer, 2026-12-06, `/quest-import`). `cfrg-hybrids` has moved here
-too. Quests a claim holds cannot move, and an m1 quest cannot require an m4 one,
+landed; maintainer, 2026-12-06, `/quest-import`). MLKEM768-P256 and
+MLKEM1024-P384 have landed.
+Quests a claim holds cannot move, and an m1 quest cannot require an m4 one,
 so `m4/verified/`'s `xwing-tiers` stays in m4 until its two remaining claimed
 blockers (`xwing-aarch64` and `mlkem-portable`; this fork finished `mlkem-vg`)
 merge

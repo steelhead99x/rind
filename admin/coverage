@@ -84,38 +84,118 @@ source "$out/env.sh"
 cargo llvm-cov clean --workspace
 
 # Each run is `cargo test`, not nextest, whose process per test would write a
-# profile per test: thousands per run, from show-env's `%p` pattern. Its hang
-# bound is the whole run's, about twice the slowest healthy one: the full
-# workspace under SDE, 61 minutes on an ubuntu-latest runner.
+# profile per test: thousands per run, from show-env's `%p` pattern. `timeout`
+# bounds each command; 124 is that bound. The unmasked workspace keeps 2h,
+# about twice a healthy hosted run. The CPU reruns below are scoped so the
+# same bound holds: an unscoped SDE workspace was still inside SLH-DSA's ACVP
+# sets when 2h expired (steelhead99x/rind run 47998257426).
 tests=(--workspace --exclude rind-bench --exclude rind-cpuid --exclude rind-fuzz --exclude rind-timing)
-# rind-fips's module refuses a CPU masked below its baseline.
-denied=("${tests[@]}" --exclude rind-fips)
 # The adapters sh/portable.sh and sh/armv7.sh test on those backends.
 portable=(-p rind -p rind-rustls -p rind-jsonwebtoken -p rind-object-store -p rind-rcgen -p rind-rand-core -p rind-ring -p rind-digest -p rind-aead -p rind-kem -p rind-signature -p rind-dimpl -p rind-openmls)
 armv7=("${portable[@]}" -p rind-aws-lc-rs -p rind-str0m)
 
+# One CPU-mask or SDE rerun. Arguments before `--` are NAME=VALUE assignments
+# for `env`; arguments after are `cargo test`'s. Every rerun shares the target
+# directory and `show-env`'s instrumentation, but one that selects fewer
+# packages may rebuild dependencies with fewer features, inside its bound.
+rerun() {
+    local bound=$1
+    shift
+    local -a envset=()
+    while [[ $# -gt 0 && $1 != -- ]]; do
+        envset+=("$1")
+        shift
+    done
+    if [[ ${1:-} != -- ]]; then
+        echo "error: rerun: expected -- before cargo test arguments" >&2
+        exit 1
+    fi
+    shift
+    env "${envset[@]}" timeout "$bound" cargo test --locked "$@"
+}
+
+# x86_64 denials and Intel SDE. The unmasked workspace pass has already run
+# every test on this CPU. Each denial re-runs rind, the crate whose primitives
+# consult the denied feature (the Have* tokens in low/x86_64/cpu.rs), including
+# its integration vectors. Adapter crates branch on the CPU only to order
+# cipher suites when AES hardware is absent, so only that denial also runs
+# rind-rustls, rind-dimpl, and rind-str0m: str0m's DTLS handshake under
+# rind-dimpl's reordered preference.
+#
+# SDE's Diamond Rapids model supplies AVX-512, AVX-512 IFMA, FP16, and the
+# Intel schedules a hosted runner may lack. Both SDE passes run rind's library
+# tests and skip SLH-DSA's ACVP key generation and signing, which under SDE do
+# not finish inside 2h and which the unmasked SLOW_TESTS pass already ran. The
+# SHAKE sets hash eight lanes with AVX-512 and four without, so the first pass
+# keeps ACVP's verification vectors (20 minutes under SDE on a hosted runner):
+# on a runner without AVX-512 nothing else checks the eight-lane path against
+# signatures rind did not make. The second pass hashes the four lanes the
+# AVX-512 denial above already checked, so it skips them too.
+# `sign_verify_round_trip` signs on both. rind-fips is absent throughout: its
+# module refuses a CPU masked below its baseline.
+x86_reruns() {
+    local rind_all=(-p rind)
+    local rind_lib=(-p rind --lib)
+    local no_aes=(-p rind -p rind-rustls -p rind-dimpl -p rind-str0m)
+
+    # SHA extensions off, and the Intel vendor bit clear: SHA-NI falls back to
+    # the AVX2 and SSSE3 SHA routines, and MCDT and Ed25519 verification take
+    # the other vendor's schedule.
+    rerun 2h RIND_CPU_DISABLE_sha=1 RIND_CPU_DISABLE_intel=1 -- "${rind_all[@]}"
+    # AVX-512 and VAES off: the AVX-512 AES-GCM, ML-KEM, RSA-IFMA, ChaCha,
+    # Keccak, Argon2, and HMAC-SHA-384/512 kernels, and the VAES AES kernels,
+    # fall back. SLH-DSA SHAKE uses four lanes.
+    rerun 2h RIND_CPU_DISABLE_avx512bw=1 RIND_CPU_DISABLE_avx512f=1 RIND_CPU_DISABLE_vaes=1 -- "${rind_all[@]}"
+    # ADX off, AVX2 still on (Haswell): s2n-bignum's `_alt` routines and the
+    # Montgomery and RSAZ twins.
+    rerun 2h RIND_CPU_DISABLE_adx=1 -- "${rind_all[@]}"
+    # AVX2 off: SSE4.1 ChaCha20-Poly1305, SSSE3 ChaCha and SHA, scalar SHA-512,
+    # the portable ML-KEM arithmetic, and the SSE2 selects.
+    rerun 2h RIND_CPU_DISABLE_avx2=1 RIND_CPU_DISABLE_sha=1 RIND_CPU_DISABLE_intel=1 -- "${rind_all[@]}"
+    # AVX off: AES-GCM and GHASH without VEX encoding, AES-NI CTR, AVX SHA off.
+    rerun 2h RIND_CPU_DISABLE_avx=1 -- "${rind_all[@]}"
+    # AES-NI, PCLMULQDQ, AVX, and SSE4.1 off: vpaes and SSSE3 GHASH, ChaCha and
+    # Poly1305 in separate passes, and the adapters that then prefer
+    # ChaCha20-Poly1305.
+    rerun 2h \
+        RIND_CPU_DISABLE_aes=1 RIND_CPU_DISABLE_pclmulqdq=1 \
+        RIND_CPU_DISABLE_avx=1 RIND_CPU_DISABLE_sse41=1 \
+        -- "${no_aes[@]}"
+    # SSSE3 off: integer SHA-1 and SHA-256, SSE2 AES, integer GHASH, and
+    # HACL*'s ChaCha20.
+    rerun 2h RIND_CPU_DISABLE_ssse3=1 -- "${rind_all[@]}"
+    # Diamond Rapids, for the AVX-512 and Intel paths this runner may lack.
+    rerun 2h CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER="sde -dmr --" -- \
+        "${rind_lib[@]}" -- --skip mid::slhdsa::tests::acvp_key_gen --skip mid::slhdsa::tests::acvp_sig_gen
+    # The same model with AVX-512 denied: the VAES kernels and AVX-IFMA
+    # Curve25519, which an AVX-512 runner's own pass never takes. Runners
+    # without VAES cover those kernels here too.
+    rerun 2h \
+        RIND_CPU_DISABLE_avx512f=1 RIND_CPU_DISABLE_avx512bw=1 \
+        CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER="sde -dmr --" \
+        -- "${rind_lib[@]}" -- --skip mid::slhdsa::tests::acvp_
+}
+
+# aarch64 denials. Same split as x86_64: rind for every denial, and the three
+# cipher-suite adapters when AES hardware is off. SHA-3, SVE2, and SB off
+# selects the by-4 AES-GCM and Keccak kernels, NEON ChaCha20-Poly1305, and
+# Apple's DIT barrier without `sb`. The crypto extension off selects vpaes,
+# NEON GHASH, and scalar SHA-1 and SHA-256.
+aarch64_reruns() {
+    local rind_all=(-p rind)
+    local no_aes=(-p rind -p rind-rustls -p rind-dimpl -p rind-str0m)
+    rerun 2h RIND_CPU_DISABLE_sha3=1 RIND_CPU_DISABLE_sve2=1 RIND_CPU_DISABLE_sb=1 -- "${rind_all[@]}"
+    rerun 2h RIND_CPU_DISABLE_aes=1 RIND_CPU_DISABLE_pmull=1 RIND_CPU_DISABLE_sha2=1 -- "${no_aes[@]}"
+}
+
 case $tier in
     native)
         env SLOW_TESTS=1 timeout 2h cargo test --locked "${tests[@]}"
-        # The tiers build.yml tests, each of which reaches a fallback only a
-        # CPU without the denied features runs. SDE without AVX-512 reaches
-        # the VAES kernels, which some hosted runners lack.
+        # Fallbacks the runner's own CPU never takes, and SDE for features
+        # this host may lack. Scoped in x86_reruns and aarch64_reruns.
         case $(uname -m) in
-            x86_64)
-                env RIND_CPU_DISABLE_sha=1 RIND_CPU_DISABLE_intel=1 timeout 2h cargo test --locked "${denied[@]}"
-                env RIND_CPU_DISABLE_avx512bw=1 RIND_CPU_DISABLE_avx512f=1 RIND_CPU_DISABLE_vaes=1 timeout 2h cargo test --locked "${denied[@]}"
-                env RIND_CPU_DISABLE_adx=1 timeout 2h cargo test --locked "${denied[@]}"
-                env RIND_CPU_DISABLE_avx2=1 RIND_CPU_DISABLE_sha=1 RIND_CPU_DISABLE_intel=1 timeout 2h cargo test --locked "${denied[@]}"
-                env RIND_CPU_DISABLE_avx=1 timeout 2h cargo test --locked "${denied[@]}"
-                env RIND_CPU_DISABLE_aes=1 RIND_CPU_DISABLE_pclmulqdq=1 RIND_CPU_DISABLE_avx=1 RIND_CPU_DISABLE_sse41=1 timeout 2h cargo test --locked "${denied[@]}"
-                env RIND_CPU_DISABLE_ssse3=1 timeout 2h cargo test --locked "${denied[@]}"
-                env CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER="sde -dmr --" timeout 2h cargo test --locked "${tests[@]}"
-                env RIND_CPU_DISABLE_avx512f=1 RIND_CPU_DISABLE_avx512bw=1 CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER="sde -dmr --" timeout 2h cargo test --locked -p rind --lib
-                ;;
-            arm|arm64|aarch64)
-                env RIND_CPU_DISABLE_sha3=1 RIND_CPU_DISABLE_sve2=1 RIND_CPU_DISABLE_sb=1 timeout 2h cargo test --locked "${denied[@]}"
-                env RIND_CPU_DISABLE_aes=1 RIND_CPU_DISABLE_pmull=1 RIND_CPU_DISABLE_sha2=1 timeout 2h cargo test --locked "${denied[@]}"
-                ;;
+            x86_64) x86_reruns ;;
+            arm|arm64|aarch64) aarch64_reruns ;;
         esac
         ;;
     portable)

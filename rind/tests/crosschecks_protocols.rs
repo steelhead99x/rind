@@ -22,11 +22,13 @@ mod hpke {
         (&DHKEM_P256_HKDF_SHA256, KemAlgorithm::DhKemP256),
         (&DHKEM_P384_HKDF_SHA384, KemAlgorithm::DhKemP384),
     ];
-    const PQ_KEMS: [(&Kem, KemAlgorithm); 4] = [
+    const PQ_KEMS: [(&Kem, KemAlgorithm); 6] = [
         (&ML_KEM_512, KemAlgorithm::MlKem512),
         (&ML_KEM_768, KemAlgorithm::MlKem768),
         (&ML_KEM_1024, KemAlgorithm::MlKem1024),
         (&MLKEM768_X25519, KemAlgorithm::XWingDraft06),
+        (&MLKEM768_P256, KemAlgorithm::MlKem768P256),
+        (&MLKEM1024_P384, KemAlgorithm::MlKem1024P384),
     ];
     const KDFS: [(&Kdf, KdfAlgorithm); 3] = [
         (&HKDF_SHA256, KdfAlgorithm::HkdfSha256),

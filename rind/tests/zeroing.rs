@@ -367,7 +367,10 @@ fn vrf() {
 
 #[test]
 fn mlkem() {
-    use rind::kem::*;
+    use rind::kem::{
+        Algorithm, DecapsulationKey, Message, MlKem512, MlKem768, MlKem768P256, MlKem1024,
+        MlKem1024P384, XWing,
+    };
     fn check<A: Algorithm>() {
         let key = DecapsulationKey::<A>::generate().unwrap();
         check_zeroed_on_drop(Box::pin(key.public_key().clone()));
@@ -388,6 +391,8 @@ fn mlkem() {
     check::<MlKem768>();
     check::<MlKem1024>();
     check::<XWing>();
+    check::<MlKem768P256>();
+    check::<MlKem1024P384>();
 
     // FIPS 203's expanded form, which only ML-KEM has.
     macro_rules! expanded {
@@ -417,6 +422,8 @@ fn hpke() {
         &ML_KEM_768,
         &ML_KEM_1024,
         &MLKEM768_X25519,
+        &MLKEM768_P256,
+        &MLKEM1024_P384,
     ] {
         let key = PrivateKey::generate(kem).unwrap();
         // Each AEAD keys the sealing contexts differently.

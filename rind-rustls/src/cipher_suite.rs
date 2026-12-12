@@ -163,6 +163,17 @@ mod tests {
     use super::{TLS13_AES_128_GCM_SHA256, TLS13_AES_256_GCM_SHA384};
 
     #[test]
+    fn aes_gcm_and_hmac_report_fips_only_inside_the_module() {
+        use rustls::crypto::cipher::Tls13AeadAlgorithm;
+        use rustls::crypto::hmac::Hmac;
+
+        assert_eq!(crate::aead::AES_128_GCM.fips(), cfg!(feature = "fips"));
+        assert_eq!(crate::aead::AES_256_GCM.fips(), cfg!(feature = "fips"));
+        assert_eq!(crate::hmac::SHA256.fips(), cfg!(feature = "fips"));
+        assert_eq!(crate::hmac::SHA384.fips(), cfg!(feature = "fips"));
+    }
+
+    #[test]
     fn aes_gcm_confidentiality_limit_is_two_to_the_24() {
         // `1 << 24` mutated to `1 >> 24` is zero, which also stalls a handshake.
         // The value is the one rustls's aws-lc-rs provider uses for AES-GCM.

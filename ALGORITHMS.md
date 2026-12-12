@@ -75,6 +75,7 @@ verified-garbage's routines re-encoded for it ✓.
 | ML-KEM-512, ML-KEM-1024 | s2n-bignum ✓ + mlkem-native ✓ + Graviola ✓ | mlkem-native ⚡ + s2n-bignum ✓ |  |  |  |
 | ML-KEM-768 | verified-garbage ✓ | mlkem-native ⚡ + s2n-bignum ✓ + verified-garbage |  |  |  |
 | X-Wing, over the rows it builds on | rind |  |  |  |  |
+| MLKEM768-P256, MLKEM1024-P384, over the rows they build on | rind |  |  |  |  |
 | ML-DSA-44, ML-DSA-65, ML-DSA-87 | s2n-bignum ✓ + mldsa-native ✓ | mldsa-native ⚡ + s2n-bignum ✓ |  |  |  |
 | SLH-DSA, over the SHA-2 and SHA-3 rows it builds on | SPHINCS+ + XKCP ✓ + rind | SPHINCS+ |  |  |  |
 | RSA signatures, OAEP, blind signatures, key generation | s2n-bignum ✓ + aws-lc ⚡ + rind ⚡ + verified-garbage | s2n-bignum ✓ + aws-lc ⚡ |  |  |  |
@@ -188,6 +189,7 @@ with portable Rust in place of the assembly armv7 runs regardless.
 | ML-KEM-512, ML-KEM-1024 | s2n-bignum ✓ + mlkem-native ✓ + Graviola ✓ |  | mlkem-native ⚡ + OpenSSL ⚡ + Graviola ⚡ | mlkem-native ⚡ + rind + Graviola ⚡ |
 | ML-KEM-768 | s2n-bignum ✓ + mlkem-native ✓ + Graviola ✓ + verified-garbage ✓ | s2n-bignum ✓ + mlkem-native ✓ + Graviola ✓ | mlkem-native ⚡ + OpenSSL ⚡ + Graviola ⚡ | mlkem-native ⚡ + rind + Graviola ⚡ |
 | X-Wing, over the rows it builds on | rind |  |  |  |
+| MLKEM768-P256, MLKEM1024-P384, over the rows they build on | rind |  |  |  |
 | ML-DSA-44, ML-DSA-65, ML-DSA-87 | s2n-bignum ✓ + mldsa-native ✓ |  | mldsa-native ⚡ + OpenSSL ⚡ | mldsa-native ⚡ + rind |
 | SLH-DSA, over the SHA-2 and SHA-3 rows it builds on | SPHINCS+ + rind | SPHINCS+ |  |  |
 | RSA signatures, OAEP, blind signatures, key generation | s2n-bignum ✓ + aws-lc ⚡ + Graviola ⚡ + verified-garbage |  | aws-lc ⚡ + Graviola ⚡ + rind ⚡ | Graviola ⚡ + rind ⚡ |
@@ -828,9 +830,10 @@ P-256 runs [verified-garbage]'s routines instead where they measured faster
 than rind's at every size, each a whole operation on encoded keys under
 rind's key types and glue: ECDH, which validates the peer's point again, and
 ECDSA verification of the hash's leftmost 256 bits, on x86_64 with BMI2 and
-ADX (and AVX and AVX2), over 52-bit limbs with AVX-512 IFMA, and on every
-aarch64 CPU; and a public key's derivation on aarch64, on Intel, and with
-AVX-512 IFMA. In CI, rind's time over aws-lc-rs's fell to 0.87 of what it
+ADX (and AVX and AVX2), over 52-bit limbs with AVX-512 IFMA. On aarch64,
+verification always uses VG. ECDH and public-key derivation use VG on
+aarch64 unless a Cortex-A72 or A76 selects the narrow schedules. On x86_64,
+public-key derivation uses VG on Intel and with AVX-512 IFMA. In CI, rind's time over aws-lc-rs's fell to 0.87 of what it
 was for ECDH and to 0.66 to 0.80 for verification on x86_64 with IFMA, and
 to 0.85 to 0.97 for every P-256 row on Neoverse N2. On an Arrow Lake core a public key's derivation took 0.88 of rind's time and
 0.92 on Zen 5, but 1.02 to 1.06 on Zen 3, so AMD CPUs without IFMA keep
@@ -839,6 +842,14 @@ nonce and arithmetic and takes VG's derivation only for the nonce's point.
 Without ADX VG measured slower, so rind's code runs there. rind's P-256
 proofs cover both: they compose VG's theorems about its routines with
 rind's proof of the glue around them, as `proofs/README.md` describes.
+
+On Cortex-A72 and Cortex-A76, the narrow s2n-bignum routines handle ECDH,
+public-key derivation, and signing's nonce point. Their routine proofs do
+not yet compose with rind's end-to-end Lean proof. On the A76, VG took
+1.05× aws-lc-rs's time for key generation and 1.32× for ECDH, and the
+narrow routines took 0.87× and 0.94×; VG's signing was already ahead
+(0.71×), and the narrow routines cut it to 0.61×. On the A72, VG's ECDH
+took 1.05×. Neoverse N1 keeps VG because P-256 was not timed there.
 
 P384 base point multiplication uses a comb of 20 tables of 16 affine points
 (a 30KB constant table) over 5-bit Booth windows, as aws-lc does. Variable
@@ -1101,6 +1112,31 @@ ciphertext of small order, as any other, and `rind::kem` follows it: the
 combiner still binds both public keys and the ciphertext. BoringSSL and
 libcrux refuse it, as RFC 9180 does for DHKEM, and the CFRG has yet to choose
 one behavior for the draft.
+
+### MLKEM768-P256 and MLKEM1024-P384
+[draft-irtf-cfrg-concrete-hybrid-kems] pairs ML-KEM-768 with P-256 and
+ML-KEM-1024 with P-384 in X-Wing's construction, again from rows above with no
+arithmetic of their own. The draft is not final, so a later revision may
+change either KEM; rind passes the test vectors of revision 04.
+
+SHAKE256 expands the 32-byte seed into ML-KEM's `d` and `z` and the bytes the
+NIST curve's private scalar is sampled from. SHA3-256 then combines the two
+secrets, the ephemeral and recipient's uncompressed points, and the KEM's name
+as its label, in two blocks for P-256 and three for P-384. The decapsulation
+key keeps the expanded keys, as X-Wing's does. Each half runs the routines
+[ML-KEM](#ml-kem) and [ECC](#ecc) choose for the CPU. [`proofs/`](proofs/README.md)
+does not cover either hybrid's composition.
+
+Sampling follows the draft's `RandomScalar`. P-256 keeps the first of four
+32-byte candidates from 1 to n - 1, and P-384 has one 48-byte candidate. Which
+candidates are refused is public, and says nothing of the one kept. If none is
+in range, which the draft bounds below 2^-128 for P-256 and 2^-192 for P-384,
+key generation or encapsulation fails.
+
+Unlike X-Wing's X25519 half, a NIST half can be malformed: `rind::kem` refuses
+an encapsulation key or a ciphertext whose point is not uncompressed and on
+the curve when it parses it, while a tampered ML-KEM half still decapsulates
+to an unrelated secret.
 
 ### ML-DSA
 ML-DSA-44, ML-DSA-65, and ML-DSA-87 share one FIPS 204 construction (key
@@ -1599,6 +1635,7 @@ XChaCha20-Poly1305 on every armv7 CPU.
 [HACL\*]: https://github.com/hacl-star/hacl-star
 [libcrux]: https://github.com/cryspen/libcrux
 [draft-connolly-cfrg-xwing-kem]: https://datatracker.ietf.org/doc/draft-connolly-cfrg-xwing-kem/
+[draft-irtf-cfrg-concrete-hybrid-kems]: https://datatracker.ietf.org/doc/draft-irtf-cfrg-concrete-hybrid-kems/
 [mlkem-native]: https://github.com/pq-code-package/mlkem-native
 [mldsa-native]: https://github.com/pq-code-package/mldsa-native
 [aws-lc]: https://github.com/aws/aws-lc

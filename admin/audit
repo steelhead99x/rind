@@ -58,7 +58,8 @@ PINS = [
     ("RFC 9591", "FROST test vectors", "admin/sync-vectors", rf"^FROST={SHA}$"),
     ("RFC 9807", "OPAQUE test vectors", "admin/sync-vectors", rf"^OPAQUE={SHA}$"),
     ("draft-connolly-cfrg-xwing-kem", "X-Wing test vectors", "admin/sync-vectors", rf"^XWING={SHA}$"),
-    ("draft-ietf-hpke-pq", "ML-KEM and MLKEM768-X25519 test vectors", "admin/sync-vectors", rf"^HPKE_PQ={SHA}$"),
+    ("draft-irtf-cfrg-concrete-hybrid-kems", "MLKEM768-P256 and MLKEM1024-P384 test vectors", "admin/sync-vectors", rf"^CONCRETE_HYBRID={SHA}$"),
+    ("draft-ietf-hpke-pq", "ML-KEM and hybrid KEM test vectors", "admin/sync-vectors", rf"^HPKE_PQ={SHA}$"),
 ]
 
 

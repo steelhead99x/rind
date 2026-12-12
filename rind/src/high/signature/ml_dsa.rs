@@ -416,3 +416,20 @@ impl Drop for Seed {
         low::zeroise(&mut self.0);
     }
 }
+
+#[cfg(test)]
+#[cfg_attr(coverage_nightly, coverage(off))]
+#[test]
+fn streaming_signer_and_verifier_can_be_named_and_copied() {
+    let key = KeyPair::<MlDsa44>::from_seed(&[7; 32]).unwrap();
+    let signer = key.signer(b"ctx").unwrap();
+    assert_eq!(
+        format!("{:?}", signer.clone()),
+        "Signer { algorithm: ML-DSA-44, .. }"
+    );
+    let verifier = key.public_key().verifier(b"ctx").unwrap();
+    assert_eq!(
+        format!("{:?}", verifier.clone()),
+        "Verifier { algorithm: ML-DSA-44, .. }"
+    );
+}
