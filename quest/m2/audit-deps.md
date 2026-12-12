@@ -2,11 +2,7 @@
 
 ## Goal
 
-Run the `deps` audit: `quest audit deps` prints what it checks, what each finding becomes, and how to plan its next run.
-
-## Audit
-
-- deps
+Audit the repository's dependency pins, record actionable findings, and update the baseline for the next run.
 
 ## Plan
 
