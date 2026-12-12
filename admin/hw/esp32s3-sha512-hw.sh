@@ -136,6 +136,9 @@ if [[ -n $port ]]; then
         : >"$cap"
         end=$((SECONDS + deadline))
         reader=
+        # Ctrl-C or any exit mid-capture must not leave a reader on the
+        # port; hw_setup's cleanup still runs after it.
+        trap '[[ -n $reader ]] && kill "$reader" 2>/dev/null; hw_cleanup' EXIT
         while ((SECONDS < end)) && ! grep -aq '^DONE' "$cap"; do
             if [[ -z $reader ]] || ! kill -0 "$reader" 2>/dev/null; then
                 reader=
@@ -150,7 +153,9 @@ if [[ -n $port ]]; then
             kill "$reader" 2>/dev/null || true
             wait "$reader" 2>/dev/null || true
         fi
+        reader=
     done
+    trap hw_cleanup EXIT
 fi
 
 python3 - "$HW_RUN" "$head" "$dirty" "$port" "$(hostname)" "$(date -u +%Y-%m-%dT%H:%MZ)" "$failed" \
