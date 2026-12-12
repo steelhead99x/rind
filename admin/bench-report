@@ -2073,7 +2073,7 @@ CPU_FEATURES = {
         "avx", "avx2", "avx512f", "avx512dq", "avx512ifma", "avxifma", "avx512bw", "avx512vl", "avx512vbmi", "avx512vbmi2",
         "avx512fp16", "sha", "sha512",
     },
-    "aarch64": {"aes", "dit", "neon", "pmull", "sha2", "sha3", "sve2", "wide_mul"},
+    "aarch64": {"aes", "dit", "neon", "p256_vg", "pmull", "sha2", "sha3", "sve2", "wide_mul"},
     "armv7": {"neon", "aes", "pmull", "sha1", "sha2", "crc32"},
 }
 
@@ -2334,6 +2334,11 @@ def measured_since(since, commit):
     )
 
 
+# A commit on main from before any aarch64 core ran rind's own P-256 routines
+# for key derivation, ECDH, and signing: it and its ancestors ran VG's there.
+P256_VG_ONLY = "2490ea5c3a2ec00877775bad739b761fa9626a45"
+
+
 def proof_for(verified, library, row, host, any_os=False, current=False):
     """The entry that verifies a library's code for an operation on a host,
     or with `any_os`, on the same CPU under any OS: of those that match, the
@@ -2342,6 +2347,14 @@ def proof_for(verified, library, row, host, any_os=False, current=False):
     result measured at or after an entry's `since`; with `current`, as the
     verified page asks of the code the host runs today, it does not."""
     cpuid = host.get("rind_cpu", {}).get("cpuid", {})
+    arch = host_arch(host)
+    if arch == "aarch64" and "p256_vg" not in cpuid and (
+        host_os(host) == "macos" or (not current and measured_since(host.get("commit", ""), P256_VG_ONLY))
+    ):
+        # A probe from before `p256_vg` says nothing of P-256's backend, so
+        # only macOS, which always runs VG, and a result measured before the
+        # selection existed are known to have run it.
+        cpuid = {**cpuid, "p256_vg": 1}
     # Reports from before the Coffee Lake U0 gate measured the old dispatch.
     cpuid = {"coffee_lake_u0": 0} | cpuid
     # Reports from before rind-cpuid read `zen3` lack it; an Intel CPU is none.
@@ -2349,7 +2362,7 @@ def proof_for(verified, library, row, host, any_os=False, current=False):
         cpuid = {"zen3": 0} | cpuid
     best = None
     for e in verified:
-        if e["library"] != library or e.get("arch", host_arch(host)) != host_arch(host):
+        if e["library"] != library or e.get("arch", arch) != arch:
             continue
         if not any_os and e.get("os", host_os(host)) != host_os(host):
             continue

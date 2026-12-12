@@ -1812,7 +1812,7 @@ theorem x_scalar_spec (k : mid.p256.StaticPrivateKey) (h : Runs) (hvg : RunsP256
     mid.p256.StaticPrivateKey.public_key_x_scalar k ⦃ r => scNat r = x % n256 ⦄ := by
   unfold mid.p256.StaticPrivateKey.public_key_x_scalar mid.p256.AffineMontPoint.x_scalar
   step
-  obtain ⟨-, t, ht⟩ := hvg
+  obtain ⟨-, ⟨t, ht⟩, -⟩ := hvg
   simp only [ht, bind_ok]
   rcases t with _ | vg
   swap

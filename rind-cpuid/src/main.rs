@@ -117,11 +117,11 @@ fn main() {
     let sha2 = is_aarch64_feature_detected!("sha2");
     let sha3 = is_aarch64_feature_detected!("sha3");
     let sve2 = is_aarch64_feature_detected!("sve2");
-    let wide_mul = wide_multiplier();
+    let (wide_mul, p256_vg) = scalar_mul_backends();
 
     println!(
         "{{ \"cpuid\": {{ \"aes\": {}, \"dit\": {}, \"neon\": {}, \"pmull\": {}, \
-        \"sha2\": {}, \"sha3\": {}, \"sve2\": {}, \"wide_mul\": {} }} }}",
+        \"sha2\": {}, \"sha3\": {}, \"sve2\": {}, \"wide_mul\": {}, \"p256_vg\": {} }} }}",
         aes as u8,
         dit as u8,
         neon as u8,
@@ -130,34 +130,25 @@ fn main() {
         sha3 as u8,
         sve2 as u8,
         wide_mul as u8,
+        p256_vg as u8,
     );
 }
 
-/// Whether rind's aarch64 backend runs s2n-bignum's `_alt` (wide-multiplier)
-/// schedules on this core, as a release build of rind picks them: the narrow
-/// ones run only on Linux, when the kernel emulates EL0 reads of `MIDR_EL1`
-/// (`HWCAP_CPUID`) and the register names Cortex-A72, Cortex-A76, or
-/// Neoverse N1. Every other core and OS keeps `_alt`.
-///
-/// This repeats `read_midr` and `narrow_part` in
-/// `rind/src/low/aarch64/cpu.rs`; keep the part list in step with
-/// `narrow_part`. It reports the core, so it does not see the debug-only
-/// `RIND_CPU_DISABLE_wide_mul` and `RIND_CPU_FORCE_wide_mul`, which a release
-/// build compiles out, or the portable backend, which has no `_alt` schedule.
+/// Reports the wide-multiplier schedule rind picks on the core this runs on,
+/// and whether rind keeps VG for P-256 key derivation, ECDH, and signing on
+/// this host, by the library's rule.
 #[cfg(target_arch = "aarch64")]
-fn wide_multiplier() -> bool {
+fn scalar_mul_backends() -> (bool, bool) {
     #[cfg(target_os = "linux")]
     {
-        // SAFETY: `getauxval` reads the auxiliary vector the kernel passed at
-        // exec. It makes no system call.
+        // SAFETY: getauxval reads the auxiliary vector passed at exec.
         let hwcap = unsafe { libc::getauxval(libc::AT_HWCAP) };
         if hwcap & libc::HWCAP_CPUID == 0 {
-            return true;
+            return (true, true);
         }
+        // Linux announced EL0 access to MIDR_EL1 through HWCAP_CPUID.
         let midr: u64;
-        // SAFETY: with `HWCAP_CPUID` set, Linux traps and emulates an EL0
-        // read of `MIDR_EL1` (Documentation/arch/arm64/cpu-feature-registers.rst),
-        // so this does not fault.
+        // SAFETY: Linux emulates the EL0 read when HWCAP_CPUID is set.
         unsafe {
             core::arch::asm!(
                 "mrs {}, midr_el1",
@@ -165,13 +156,52 @@ fn wide_multiplier() -> bool {
                 options(nomem, nostack, preserves_flags)
             );
         }
-        // Implementer is bits 31:24 and part number bits 15:4; Arm is 0x41.
-        let implementer = (midr >> 24) & 0xff;
-        let part = (midr >> 4) & 0xfff;
-        !(implementer == 0x41 && matches!(part, 0xd08 | 0xd0b | 0xd0c))
+        let part = ((midr >> 24) & 0xff == 0x41).then_some((midr >> 4) & 0xfff);
+
+        // Keep the lists and the host rule in sync with
+        // `detect_wide_multiplier` and `detect_p256_narrow` in
+        // rind/src/low/aarch64/cpu.rs. Neoverse N1 uses narrow multiplication
+        // but keeps VG for P-256, and rind's own P-256 runs only when every
+        // CPU sysfs lists names the same Cortex-A72 or A76.
+        let wide = !matches!(part, Some(0xd08 | 0xd0b | 0xd0c));
+        let narrow_p256 = matches!(part, Some(0xd08 | 0xd0b)) && homogeneous_host(midr);
+        (wide, !narrow_p256)
     }
     #[cfg(not(target_os = "linux"))]
-    true
+    (true, true)
+}
+
+/// Whether every CPU under /sys/devices/system/cpu reports a `midr_el1` with
+/// `midr`'s implementer and part, as rind's `homogeneous_p256_host` asks.
+#[cfg(all(target_arch = "aarch64", target_os = "linux"))]
+fn homogeneous_host(midr: u64) -> bool {
+    const IMPLEMENTER_AND_PART: u64 = 0xff00_fff0;
+    let Ok(cpus) = std::fs::read_dir("/sys/devices/system/cpu") else {
+        return false;
+    };
+    let mut found = false;
+    for entry in cpus {
+        let Ok(entry) = entry else { return false };
+        let name = entry.file_name();
+        let Some(index) = name.to_str().and_then(|name| name.strip_prefix("cpu")) else {
+            continue;
+        };
+        if index.is_empty() || !index.bytes().all(|byte| byte.is_ascii_digit()) {
+            continue;
+        }
+        let Ok(value) = std::fs::read_to_string(entry.path().join("regs/identification/midr_el1"))
+        else {
+            return false;
+        };
+        let Ok(candidate) = u64::from_str_radix(value.trim().trim_start_matches("0x"), 16) else {
+            return false;
+        };
+        if candidate & IMPLEMENTER_AND_PART != midr & IMPLEMENTER_AND_PART {
+            return false;
+        }
+        found = true;
+    }
+    found
 }
 
 /// 32-bit ARM Linux and Android: the features the kernel reports to a 32-bit

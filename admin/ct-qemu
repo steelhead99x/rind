@@ -165,7 +165,11 @@ EXPECT_SCHEDULE = "low::aarch64::cpu::tests::detects_the_expected_cpu"
 def expect_schedule(target, exe, extra, wide):
     """Fails unless `exe`, run with `extra`, picks the `_alt` schedules
     when `wide` and the narrow ones otherwise."""
-    env = dict(os.environ, RIND_TEST_ARM_WIDE_MUL="1" if wide else "0")
+    env = dict(
+        os.environ,
+        RIND_TEST_ARM_WIDE_MUL="1" if wide else "0",
+        RIND_TEST_ARM_NARROW_P256="0" if wide else "1",
+    )
     env.update(extra)
     cmd = qemu(target) + [exe, "--exact", EXPECT_SCHEDULE, "--test-threads=1"]
     run = subprocess.run(cmd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding="utf-8")
@@ -209,7 +213,7 @@ def main():
     ):
         passes = [
             ("wide", {"RIND_CPU_FORCE_wide_mul": "1"}),
-            ("narrow", {"RIND_CPU_DISABLE_wide_mul": "1"}),
+            ("narrow", {"RIND_CPU_DISABLE_wide_mul": "1", "RIND_TEST_MIDR": "narrow"}),
         ]
         for label, extra in passes:
             expect_schedule(target, exe, extra, label == "wide")

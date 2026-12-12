@@ -182,6 +182,10 @@ keccak_requested=${RIND_CPU_DISABLE_keccak_alt2+set}${RIND_CPU_FORCE_keccak_alt2
 # both run whatever the host, and `RIND_TEST_ARM_WIDE_MUL` makes
 # `detects_the_expected_cpu` check that each pass got the one it forced.
 # `--cfg rind_cpu_disable` keeps the variables alive in a `--release` build.
+# The narrow pass also sets `RIND_TEST_MIDR=narrow`, so the P-256 selection
+# that follows the core (rind's own keygen, signing, and ECDH on a Cortex-A72
+# or A76, VG's elsewhere) runs both ways under valgrind, and
+# `RIND_TEST_ARM_NARROW_P256` checks that each pass took the one it meant to.
 # The FIPS module honours only the denial, never a force, so its first pass
 # forces nothing and asserts nothing. The portable backend has no narrow
 # schedule, so a `rind_portable` run takes one pass, but for the fips suite,
@@ -198,7 +202,7 @@ portable_requested() {
     [ "$suite" != fips ] && env | grep -q '^[A-Z0-9_]*RUSTFLAGS=.*rind_portable'
 }
 if [ -n "$schedule_requested" ] || ! targets_aarch64 "$@" || portable_requested; then
-    [ -n "$schedule_requested" ] || unset RIND_TEST_ARM_WIDE_MUL
+    [ -n "$schedule_requested" ] || unset RIND_TEST_ARM_WIDE_MUL RIND_TEST_ARM_NARROW_P256
     run_suites "$@"
     exit
 fi
@@ -221,7 +225,7 @@ if [ "$suite" = fips ]; then
     echo "ctgrind: detected multiplier (the FIPS module honours no force)" >&2
     (
         set -e
-        unset RIND_TEST_ARM_WIDE_MUL
+        unset RIND_TEST_ARM_WIDE_MUL RIND_TEST_ARM_NARROW_P256
         run_suites "$@"
     )
 else
@@ -229,7 +233,7 @@ else
     (
         set -e
         # shellcheck disable=SC2030 # each pass's variables end with it
-        export RIND_CPU_FORCE_wide_mul=1 RIND_TEST_ARM_WIDE_MUL=1
+        export RIND_CPU_FORCE_wide_mul=1 RIND_TEST_ARM_WIDE_MUL=1 RIND_TEST_ARM_NARROW_P256=0
         # shellcheck disable=SC2030 # as above
         [ -n "$keccak_requested" ] || export RIND_TEST_ARM_KECCAK_ALT2=0
         run_suites "$@"
@@ -241,6 +245,12 @@ echo "ctgrind: narrow multiplier (RIND_CPU_DISABLE_wide_mul=1), Keccak-f _alt2" 
     set -e
     # shellcheck disable=SC2031 # as above
     export RIND_CPU_DISABLE_wide_mul=1 RIND_TEST_ARM_WIDE_MUL=0
+    # Valgrind hides MIDR, so the ordinary suite names a Cortex-A76 to
+    # cover P-256's narrow key derivation and ECDH paths. The FIPS module
+    # compiles out this fixture.
+    if [ "$suite" != fips ]; then
+        export RIND_TEST_MIDR=narrow RIND_TEST_ARM_NARROW_P256=1
+    fi
     if [ "$suite" != fips ] && [ -z "$keccak_requested" ]; then
         # shellcheck disable=SC2031 # as above
         export RIND_CPU_FORCE_keccak_alt2=1 RIND_TEST_ARM_KECCAK_ALT2=1
