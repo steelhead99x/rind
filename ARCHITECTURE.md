@@ -51,10 +51,10 @@ The modules:
   load from a scalar, PKCS#8, or SEC1, and export as a scalar or PKCS#8, and
   peer keys parsed from a point, compressed or not, or a
   `SubjectPublicKeyInfo`.
-- `kem`: ML-KEM-512, ML-KEM-768, ML-KEM-1024, and X-Wing.
+- `kem`: ML-KEM-512, ML-KEM-768, ML-KEM-1024, X-Wing, MLKEM768-P256, and MLKEM1024-P384.
 - `hpke`: RFC 9180's base mode and secret export, over DHKEM with X25519,
   P-256, P-384, and P-521, draft-ietf-hpke-pq's ML-KEM-512, ML-KEM-768,
-  ML-KEM-1024, and MLKEM768-X25519 (X-Wing), HKDF, and the AEADs: a
+  ML-KEM-1024, MLKEM768-X25519 (X-Wing), MLKEM768-P256, and MLKEM1024-P384, HKDF, and the AEADs: a
   recipient's keys, and sender, recipient, and export-only contexts.
 - `rsa`: RSA PKCS#1 v1.5 and PSS signatures, with SHA-1 and 1024-bit keys
   under `verify::legacy` for old signatures, and RSA-OAEP encryption and
