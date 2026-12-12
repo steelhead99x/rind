@@ -149,8 +149,10 @@ fn hmac_sign() {
 
 #[test]
 fn fips() {
+    // Under rind's `fips` feature the HKDF runs in rind-fips's module, which
+    // the non-FIPS aws-lc-rs provider compared here does not.
     for (ours, theirs) in pairs() {
-        assert_eq!(ours.fips(), theirs.fips());
+        assert_eq!(ours.fips(), cfg!(feature = "fips") || theirs.fips());
     }
 }
 
