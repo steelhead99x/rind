@@ -121,7 +121,7 @@ macro_rules! reduce {
                 return;
             }
             GhashTable::Clmul(table) | GhashTable::Avx(table, _) => table.clmul(),
-            GhashTable::VaesAvx2(vaes, _) => Clmul(vaes.low_powers()),
+            GhashTable::VaesAvx2(vaes, _) => vaes.low_powers(),
             GhashTable::Ssse3(table) => {
                 return self.add_by(bytes, |xi, blocks| table.ghash(xi, blocks));
             }
@@ -129,7 +129,8 @@ macro_rules! reduce {
                 return self.add_by(bytes, |xi, blocks| table.ghash(xi, blocks));
             }
         };
-        // SAFETY: each table `clmul` views proves PCLMULQDQ.
+        // SAFETY: only a `HaveAesHardware` token builds a `Clmul`, which
+        // proves PCLMULQDQ and SSSE3.
         self.current = unsafe { clmul.add(bytes, self.current) };
     }
 
@@ -414,11 +415,9 @@ impl GhashTableAvx512 {
     /// H^16, H^15, ... H^1: descending, so a tail of `n` blocks multiplies
     /// by the last `n`.
     fn powers(&self) -> &[__m512i; 4] {
-        let powers = self.vaes.powers();
-        assert_eq!(powers.len(), 16);
-        // SAFETY: the 512-bit kernel's table holds 16 powers, 64-byte
+        // SAFETY: 16 `__m128i` are four `__m512i`, the table is 64-byte
         // aligned as `__m512i` needs, and any bits are a valid `__m512i`.
-        unsafe { &*powers.as_ptr().cast() }
+        unsafe { &*core::ptr::from_ref(self.vaes.powers()).cast() }
     }
 
     #[target_feature(enable = "vpclmulqdq,avx512bw,avx512f,avx512vl")]
@@ -450,7 +449,7 @@ impl GhashTableAvx512 {
 
         // A short input, such as AAD or the length block, has too few blocks
         // to fill vectors, so it is quicker to hash it by the PCLMULQDQ path.
-        Clmul(self.vaes.low_powers()).add(remainder, current)
+        self.vaes.low_powers().add(remainder, current)
     }
 }
 
@@ -1132,8 +1131,7 @@ def bytes512 (v : BitVec 512) : List U8 :=
 def low.x86_64.ghash.GhashTableAvx512.powers (self : low.x86_64.ghash.GhashTableAvx512) :
     Result (List core.core_arch.x86.__m512i) := do
   let p ← low.x86_64.aes_gcm_vaes.VaesKernel.powers self.vaes
-  if p.val.length = 16 then ok ((List.range 4).map fun i => ofLanes128 fun j => p.val[4 * i + j]!)
-  else fail .panic
+  ok ((List.range 4).map fun i => ofLanes128 fun j => p.val[4 * i + j]!)
 
 /-- `ghash::TERNARY_XOR`. -/
 def low.x86_64.ghash.ternaryXor : Std.I32 := 150#i32

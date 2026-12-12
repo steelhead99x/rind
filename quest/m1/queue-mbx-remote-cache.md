@@ -8,7 +8,9 @@ Non-goals: changing merge-queue runner groups, changing `CHECK_QUEUE=1` test sco
 
 ## Plan
 
-Settled 2026-12-10 (maintainer, [kixel-ai/rind#1750](https://github.com/kixel-ai/rind/pull/1750)): keep this quest sequenced after [queue-warm-measure](/quest/m1/queue-warm-measure.md)'s post-[kixel-ai/rind#1746](https://github.com/kixel-ai/rind/pull/1746) local-mbx write window (`2026-12-12`), and provision `mbx` and its cache configuration on `public-linux-arm64` in `kixel-ai/dotfiles` before enabling the ARM workflow steps.
+Settled 2026-12-10 (maintainer, [kixel-ai/rind#1750](https://github.com/kixel-ai/rind/pull/1750)): sequenced after the post-[kixel-ai/rind#1746](https://github.com/kixel-ai/rind/pull/1746) local-mbx write window, now [measured](https://github.com/kixel-ai/rind/pull/1746#issuecomment-7648731928); provision `mbx` and its cache configuration on `public-linux-arm64` in `kixel-ai/dotfiles` before enabling the ARM workflow steps.
+
+Decided 2026-12-12 (maintainer, /quest-run): Phase 1 proceeds now, independent of [queue-cold-targets](/quest/m0/dev-speed/queue-cold-targets.md) ([kixel-ai/rind#1840](https://github.com/kixel-ai/rind/pull/1840#issuecomment-7657806101)); remote hits still cut the compile time of the third of builds that start cold, and queue-cold-targets fixes that rewrite separately.
 
 Verified state on `main`, in `jdx/mr-boxington-action` v1.7.4 (`b3ef673bd77c5426927fe8836c6185cdae04c2dd`), and in `kixel-ai/dotfiles`:
 
@@ -20,13 +22,9 @@ Verified state on `main`, in `jdx/mr-boxington-action` v1.7.4 (`b3ef673bd77c5426
 
 Implementation guidance (two-phase rollout):
 
-- **Phase 1 (x86_64 `Build`, after [queue-warm-measure](/quest/m1/queue-warm-measure.md) completes):** switch `backend: local` to `backend: remote` (leaving `remote-url`, `server-url`, `namespace`, `token`, `token-file`, and `remote-mode` unset so the slot's `MBX_REMOTE_*` env is inherited). Keep the `Require main's merge queue` guard, the >= 1.31.0 floor note, the per-workspace version-stamp `mbx clean --under "$RUNNER_WORKSPACE"`, and the `mbx setup --yes` executable-shim assertion. Update `queue-build.yml`'s comments to reflect remote cache inheritance.
+- **Phase 1 (x86_64 `Build`, now that the local-mbx write window is measured):** switch `backend: local` to `backend: remote` (leaving `remote-url`, `server-url`, `namespace`, `token`, `token-file`, and `remote-mode` unset so the slot's `MBX_REMOTE_*` env is inherited). Keep the `Require main's merge queue` guard, the >= 1.31.0 floor note, the per-workspace version-stamp `mbx clean --under "$RUNNER_WORKSPACE"`, and the `mbx setup --yes` executable-shim assertion. Update `queue-build.yml`'s comments to reflect remote cache inheritance.
 - **Phase 2 (`Build aarch64 Linux`, only after `public-linux-arm64` is provisioned in `kixel-ai/dotfiles`):** do not add `mbx` steps to `linux-aarch64` while `public-linux-arm64` lacks `mbx` and its cache config, because a mandatory `mbx setup --yes` shim check or missing remote config would fail every merge group. First provision `mbx` on `PATH`, bounded store/target config (`MBX_CACHE_DIR`, `MBX_TARGET_ROOT`, `MBX_GC_AUTO=false`, job-boundary `mbx gc`), and remote-cache settings (`MBX_REMOTE_URL`, `MBX_REMOTE_NAMESPACE`, `MBX_REMOTE_TOKEN_FILE`, `MBX_REMOTE_TRUST_WRITES=true`) in `kixel-ai/dotfiles`' `mini/public-linux-arm64-guest.sh`, and verify live on `mini-public-linux-arm64` (`mbx --version` and `mbx doctor --json`). Only after that runner rollout is live, add the matching `Require main's merge queue` guard, `jdx/mr-boxington-action` (`backend: remote`, no `version:` pin), version-stamp cleanup, and `mbx setup --yes` executable-shim assertion to `linux-aarch64`. If Phase 1 lands before `public-linux-arm64` is provisioned, rewrite this quest to Phase 2 with a `## Waiting` entry on `kixel-ai/dotfiles` rather than enabling unprovisioned ARM steps.
 - After each phase lands on `main`, inspect merge-group logs for `Build` (and `Build aarch64 Linux` after Phase 2) to verify `mbx doctor` reports the remote cache ready, remote `mbx` cache hits occur, and wall time / disk writes improve.
-
-## Required
-
-- [Measure the merge queue's writes once it builds through mbx](/quest/m1/queue-warm-measure.md) - completes #1746's 2026-12-12 local-mbx write baseline before enabling remote cache on `Build`
 
 ## Related
 

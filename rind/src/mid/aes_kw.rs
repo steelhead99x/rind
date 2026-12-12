@@ -6,7 +6,9 @@ use core::mem::ManuallyDrop;
 
 use crate::Error;
 use crate::cipher::Algorithm;
-use crate::low::{self, AesDecKey, AesKey, Entry, Zeroable, ct_equal, zeroise_value};
+use crate::low::{
+    self, AesDecKey, AesKey, Entry, Zeroable, ct_equal, ct_equal_word, zeroise_value,
+};
 
 /// RFC 3394's default initial value, which unwrapping checks.
 const IV: [u8; 8] = [0xa6; 8];
@@ -252,7 +254,10 @@ impl AesKek {
         // last block, and every byte after it is zero, checked without
         // branching on any. Each folds into the one word revealed, since the
         // compiler splits `a & b` of two bools into a branch on each.
-        let claimed = u64::from(u32::from_be_bytes(*aiv.last_chunk().unwrap()));
+        // `claimed` is hidden, or the compiler, knowing it fits 32 bits, reads
+        // each `past` below as a comparison and branches on it where the CPU
+        // has no conditional move.
+        let claimed = black_box(u64::from(u32::from_be_bytes(*aiv.last_chunk().unwrap())));
         let mut bad = black_box((key.len() as u64).wrapping_sub(claimed) >> 3);
         #[allow(
             clippy::needless_range_loop,
@@ -263,7 +268,9 @@ impl AesKek {
             let past = ((i as u64).wrapping_sub(claimed) >> 63).wrapping_sub(1);
             bad |= black_box(past & u64::from(key[i]));
         }
-        bad |= black_box(u64::from(!ct_equal(&aiv[..4], &AIV)));
+        // The AIV's verdict stays secret until `bad` is revealed, so no
+        // check above becomes a branch of its own.
+        bad |= ct_equal_word(&aiv[..4], &AIV) ^ 1;
 
         if low::ct::into_public(black_box(bad)) == 0 {
             low::ct::public_slice(key);

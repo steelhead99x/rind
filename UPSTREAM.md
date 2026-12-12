@@ -15,8 +15,8 @@ Each upstream rind changes, with where its fork is vendored and where the list o
 
 - **Breaks:** s2n-bignum's HOL Light x86_64 model cannot decode some instructions of aws-lc's ChaCha20-Poly1305 and ChaCha20 routines, or the SHA extensions rind's SHA-256 blocks run, its SHA-256 and SHA-512 specs are in pull requests not yet merged, and it has no AArch32 model, so those routines and armv7's assembly cannot be proven on it.
 - **Fork:** `thirdparty/s2n-bignum`, upstream's whole tree at the base its `RIND.md` names (maintainer, 2026-11-13, on [kixel-ai/rind#701](https://github.com/kixel-ai/rind/pull/701)).
-- **Changes:** listed in [its `RIND.md`](/thirdparty/s2n-bignum/RIND.md), which `admin/regenerate` checks lists every file that differs from upstream's: the model additions of [awslabs/s2n-bignum#450](https://github.com/awslabs/s2n-bignum/pull/450), the SHA extensions among them, rind's own additions, both cosimulated against the CPU, rind's AArch32 model in `aarch32/`, cosimulated against qemu-arm, rind's ChaCha20-Poly1305 spec, the VEX constant loads of x86_64's `mlkem_reduce` and its proof, and the specs of [awslabs/s2n-bignum#415](https://github.com/awslabs/s2n-bignum/pull/415) and [#420](https://github.com/awslabs/s2n-bignum/pull/420).
-- **Offered:** no. #415, #420, and #450 are upstream's own open pull requests; rind's own changes need the maintainer's approval to post ([kixel-ai/rind#448](https://github.com/kixel-ai/rind/pull/448)), which [upstream-reports](/quest/m5/upstream-reports.md) asks for.
+- **Changes:** listed in [its `RIND.md`](/thirdparty/s2n-bignum/RIND.md), which `admin/regenerate` checks lists every file that differs from upstream's: the model additions of [awslabs/s2n-bignum#450](https://github.com/awslabs/s2n-bignum/pull/450), the SHA extensions among them, rind's own additions, both cosimulated against the CPU, rind's AArch32 model in `aarch32/`, cosimulated against qemu-arm, rind's ChaCha20-Poly1305 spec, the VEX constant loads of x86_64's `mlkem_reduce` and its proof, the 384-byte output extent in the `mlkem_tobytes` proof, and the specs of [awslabs/s2n-bignum#415](https://github.com/awslabs/s2n-bignum/pull/415) and [#420](https://github.com/awslabs/s2n-bignum/pull/420).
+- **Offered:** no. #415, #420, and #450 are upstream's own open pull requests; rind's own changes need the maintainer's approval to post ([kixel-ai/rind#448](https://github.com/kixel-ai/rind/pull/448)), which [upstream-reports](/quest/m5/upstream-reports.md) asks for. The `mlkem_tobytes` bound is reported as [awslabs/s2n-bignum#531](https://github.com/awslabs/s2n-bignum/issues/531) (maintainer, 2026-12-12, on [kixel-ai/rind#1807](https://github.com/kixel-ai/rind/pull/1807)).
 - **Goes when:** s2n-bignum merges each change and the fork's base moves past it.
 
 ### blind-rsa-signatures
@@ -90,7 +90,7 @@ Each upstream rind changes, with where its fork is vendored and where the list o
 ### The esp LLVM adds two `u64`s on Xtensa with a branch on the carry
 
 - **Breaks:** esp rustc 1.97.0.0 lowers a `u64` add on Xtensa to two `add`s and a `bltu` on the low half's carry, a branch on the operands, so a sum of secret products in `u64`s branches on the secret.
-- **Reproduce:** have `rind/src/low/generic/poly1305_32.rs`'s `reduce` take `reduce_wide` on Xtensa and run `admin/esp32s3-poly1305`: it reports a `bltu` on loaded values in `Poly1305::blocks` at opt-level 3, s, and z.
+- **Reproduce:** have `rind/src/low/generic/poly1305_32.rs`'s `reduce` take `reduce_wide` on Xtensa and run `nix develop .#esp32s3 --command admin/esp32s3-poly1305`: it reports a `bltu` on loaded values in `Poly1305::blocks` at opt-level 3, s, and z.
 - **Workaround:** `poly1305_32` sums in `u32` halves on Xtensa (`reduce_split`, `add_s_split`), and `admin/esp32s3-poly1305` checks there is no such branch.
 - **Reported:** no.
 - **Goes when:** Xtensa's LLVM backend adds with carry without a branch.
@@ -403,6 +403,20 @@ Each upstream rind changes, with where its fork is vendored and where the list o
 - **Reported:** no; the maintainer chose not to post a patch ([kixel-ai/rind#1449](https://github.com/kixel-ai/rind/pull/1449)).
 - **Goes when:** s2n-bignum drops the hypothesis and the fork's base moves past it, so the axioms can restate upstream's theorems, as they do the other routines', the seven proofs leave each target's HOL Light job along with `common/mldsa_pointwise_acc.ml` and the `mldsa_pointwise_acc_lib.ml` files, and ALGORITHMS.md's note goes.
 
+### HOL Light's Jacobi library makes untyped arithmetic real
+
+- **Breaks:** HOL Light's `Library/jacobi.ml` runs `prioritize_real()`, which leaves the parser reading untyped arithmetic as real numbers for every file loaded after it in the same session, so a later proof's natural-number subtraction parses as real and fails.
+- **Workaround:** `admin/hol-axioms-x86_64.toml` cites `bignum_invsqrt_p25519` and its `_alt`, whose proofs load `Library/jacobi.ml`, last in their `isolated` print session.
+- **Reported:** no; the library sets the parser's priority on purpose, as HOL Light's libraries do.
+- **Goes when:** each cited proof loads in a session of its own, or HOL Light's library restores the priority it changes.
+
+### s2n-bignum's ML-DSA ETA proofs leave `type_invention_error` enabled
+
+- **Breaks:** s2n-bignum's x86_64 `mldsa_rej_uniform_eta2_VARIABLE_TIME.ml` and `mldsa_rej_uniform_eta4_VARIABLE_TIME.ml` set `type_invention_error := true` globally and leave it set. `keccak_spec.ml`, loaded after them in the same session, then fails on its polymorphic shift lemma.
+- **Workaround:** `admin/hol-axioms-x86_64.toml` cites both ETA routines last in the default print session, after the Keccak routines.
+- **Reported:** no; upstream sets it on purpose for its own one-file proof runs.
+- **Goes when:** each cited proof loads in a session of its own, or upstream restores the flag after its proofs.
+
 ## Emulators
 
 ### cross's i686 Android image cannot run its binaries natively
@@ -451,6 +465,30 @@ Each upstream rind changes, with where its fork is vendored and where the list o
 - **Workaround:** `sh/dispatch.sh`'s `nostd` builds pass `--cfg curve25519_dalek_backend="serial"` for `x86_64-unknown-none`, and [PLATFORMS.md](PLATFORMS.md) tells callers to do the same.
 - **Reported:** [curve25519-dalek#601](https://github.com/dalek-cryptography/curve25519-dalek/issues/601).
 - **Goes when:** curve25519-dalek falls back to its serial backend where the target lacks SSE.
+
+### fiat-crypto's Rust selects with no value barrier
+
+- **Breaks:** fiat-crypto's printed Rust computes each `cmovznz` mask in the open, and its C printer's `--use-value-barrier` has no Rust counterpart, so LLVM turns the select into a branch on the secret flag where the target has no conditional move: riscv64 without Zicond, s390x before z196, and PowerPC without `isel`. Every NIST curve field operation, and every P-256 and P-384 scalar one, reaches one. Its `subborrowx` borrows are open too, and once a field addition is inlined, as P-256's is into hash-to-curve, LLVM rebuilds its conditional subtraction of the modulus, with the addition's carry out, as a comparison and branches on it on s390x. As rind's own code, its unwrapped `+`, `-`, and `*` would also branch on secret carries in debug builds.
+- **Reproduce:** `admin/ctgrind unit --target "$RIND_QEMU_TARGET" --release -- hash_to_curve` in kixel-ai/rind#859's `nix develop .#ctgrind-riscv64`, with the `fiat-crypto` 0.3.0 crate in place of `low/generic/fiat/`.
+- **Workaround:** `admin/import-fiat` vendors fiat-crypto's `fiat-rust/src` into `rind/src/low/generic/fiat/`, with each mask and each `subborrowx` borrow behind `low::ct::opaque`, and the arithmetic wrapping; `admin/import-fiat --check` undoes the edits to upstream's files.
+- **Reported:** no.
+- **Goes when:** fiat-crypto's Rust printer emits a value barrier and wrapping arithmetic, and a release carries them.
+
+### HACL\*'s Poly1305 finish selects with no value barrier
+
+- **Breaks:** libcrux-poly1305's `poly1305_finish` reduces the tag with krmllib's `eq_mask` and `gte_mask`, which LLVM reads as comparisons and turns into branches on the tag on s390x and 32-bit PowerPC.
+- **Reproduce:** `admin/ctgrind unit --target "$RIND_QEMU_TARGET" --release -- poly1305` in kixel-ai/rind#859's `nix develop .#ctgrind-s390x`, with `poly1305_finish` in `low/portable/mac_poly1305.rs` calling libcrux-hacl-rs's `fstar::uint64::eq_mask` and `gte_mask` again.
+- **Workaround:** `poly1305_finish` in `rind/src/low/portable/mac_poly1305.rs`, rind's copy of libcrux-poly1305 0.0.8's, takes its masks from copies of those two helpers at the end of that file, with their values hidden behind `low::ct::opaque`.
+- **Reported:** no.
+- **Goes when:** libcrux-poly1305 or libcrux-hacl-rs hides the masks behind a value barrier, and a release carries it. libcrux-hacl-rs 0.0.7 marks both helpers `#[inline(never)]` for this reason, which rests on LLVM's inlining and interprocedural choices rather than hiding the values.
+
+### subtle's comparisons branch on 32-bit PowerPC
+
+- **Breaks:** LLVM compiles subtle 2.6.1's integer `ct_eq` to a compare and branch where the target has no conditional move, ahead of subtle's own barrier. On 32-bit PowerPC, curve25519-dalek 5.1.0's `LookupTable::select` so branches on the secret window, as PLATFORMS.md details, as do its field-element `ct_eq` in `sqrt_ratio_i`, `Scalar::is_canonical`, and its `Scalar == Scalar`, on each byte compared.
+- **Reproduce:** `admin/ctgrind unit --target "$RIND_QEMU_TARGET" --release -- agreement::tests::agrees` in kixel-ai/rind#859's `nix develop .#ctgrind-powerpc`.
+- **Workaround:** `Scalar::is_zero`, `Scalar::invert`, and `Scalar::from_canonical_bytes` in `rind/src/mid/portable/edwards25519.rs` test for zero and canonicity without dalek's `==` or `is_canonical`; the table lookup and `sqrt_ratio_i` have none, and [PLATFORMS.md](PLATFORMS.md) states that residual.
+- **Reported:** no.
+- **Goes when:** subtle or curve25519-dalek keeps the comparison branch-free there.
 
 ### nixpkgs' Lean cannot read Mathlib's cache
 

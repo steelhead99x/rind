@@ -38,7 +38,8 @@ run time. [MIGRATING.md][migrating] maps each ring and aws-lc-rs item to it.
 
 The modules:
 
-- `aead`: AES-GCM and ChaCha20-Poly1305 keys with caller nonces, AES-GCM
+- `aead`: AES-GCM and ChaCha20-Poly1305 keys with caller nonces, a sealer
+  that takes one message's plaintext in pieces, AES-GCM
   keys with IVs of any length and truncated tags, as WebCrypto takes, an
   XChaCha20-Poly1305 key that picks random nonces, and QUIC header-protection
   keys.

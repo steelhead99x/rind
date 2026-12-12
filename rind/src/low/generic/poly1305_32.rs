@@ -1,16 +1,17 @@
 // SPDX-License-Identifier: Apache-2.0 OR ISC OR MIT-0
 
 //! Poly1305 in five 26-bit limbs held in `u32`s, for the portable backend on
-//! the 32-bit cores build.rs selects it for (`rind_poly1305_32`). Each limb
+//! the 32-bit cores build.rs selects it for (`rind_poly1305_32`), and for
+//! `aead::Sealer` on other 32-bit targets without NEON. Each limb
 //! product is one 32x32->64-bit multiply, which a 32-bit core does in one or
 //! two instructions (`mull` and `muluh` on Xtensa), where HACL*'s 26-bit
 //! limbs, which `portable::mac_poly1305` keeps in `u64`s, take 64-bit
 //! multiplies and adds a 32-bit compiler cannot always narrow.
 //!
 //! The radix and the carry chain are Andrew Moon's poly1305-donna-32 (public
-//! domain or MIT); the code is rind's. Nothing proves it. Its correctness
-//! argument is the bounds below, which keep every sum inside its type, and
-//! its tests: RFC 8439's and aws-lc's vectors, every carry out of the final
+//! domain or MIT). proofs/Rind/Mcu/Poly1305Stream.lean proves the Xtensa
+//! path against RFC 8439, including split products and both block loads.
+//! Tests cover RFC 8439's and aws-lc's vectors, every carry out of the final
 //! reduction, and agreement with HACL*'s verified Poly1305 and Graviola's
 //! 64-bit one over random keys, messages and splits.
 //!
@@ -66,11 +67,14 @@ impl Poly1305 {
         // Clamp r by ANDing it with 0x0ffffffc0ffffffc0ffffffc0fffffff (RFC
         // 8439 section 2.5.1), limb by limb: so r[0], r[1], r[2] and r[3]
         // < 2^26, and r[4] < 2^20.
-        let clamp = [0x3ff_ffff, 0x3ff_ff03, 0x3ff_c0ff, 0x3f0_3fff, 0x00f_ffff];
-        let mut r = limbs(le_words(r));
-        for (r, clamp) in r.iter_mut().zip(clamp) {
-            *r &= clamp;
-        }
+        let [r0, r1, r2, r3, r4] = limbs(le_words(r));
+        let r = [
+            r0 & 0x3ff_ffff,
+            r1 & 0x3ff_ff03,
+            r2 & 0x3ff_c0ff,
+            r3 & 0x3f0_3fff,
+            r4 & 0x00f_ffff,
+        ];
         Self {
             h: [0; 5],
             r,
@@ -100,12 +104,10 @@ impl Poly1305 {
     )]
     pub(crate) fn finish(mut self) -> [u8; 16] {
         // The short last block's 1 goes after its bytes, not at bit 128.
-        let mut block = [0u8; 16];
-        let tail = self.bw.peek_remaining().map(|tail| {
+        if let Some(tail) = self.bw.peek_remaining() {
+            let mut block = [0u8; 16];
             block[..tail.len()].copy_from_slice(tail);
             block[tail.len()] = 0x01;
-        });
-        if tail.is_some() {
             self.blocks(&[block], 0);
         }
         tag(&self.h, &self.s)
@@ -127,18 +129,15 @@ impl Poly1305 {
     #[inline(never)]
     fn blocks(&mut self, blocks: &[[u8; 16]], hibit: u32) {
         let mut st = Blocks::new(self, hibit);
-        #[cfg(any(target_arch = "xtensa", test))]
+        #[cfg(any(rind_poly1305_split, test))]
         let words = words::aligned(blocks.as_flattened());
-        #[cfg(not(any(target_arch = "xtensa", test)))]
+        #[cfg(not(any(rind_poly1305_split, test)))]
         let words: Option<&[u32]> = None;
         if let Some(words) = words {
-            for &[w0, w1, w2, w3] in words.as_chunks::<4>().0 {
-                st.block([
-                    u32::from_le(w0),
-                    u32::from_le(w1),
-                    u32::from_le(w2),
-                    u32::from_le(w3),
-                ]);
+            for &block in words.as_chunks::<4>().0 {
+                #[cfg(target_endian = "big")]
+                let block = block.map(u32::from_le);
+                st.block(block);
             }
         } else {
             for b in blocks {
@@ -277,11 +276,11 @@ fn tag(h: &[u32; 5], s: &[u32; 4]) -> [u8; 16] {
 /// checks.
 #[inline(always)]
 fn add_s(words: [u32; 4], s: [u32; 4]) -> [u8; 16] {
-    #[cfg(target_arch = "xtensa")]
+    #[cfg(rind_poly1305_split)]
     return add_s_split(words, s);
-    #[cfg(all(not(target_arch = "xtensa"), not(test)))]
+    #[cfg(all(not(rind_poly1305_split), not(test)))]
     return add_s_wide(words, s);
-    #[cfg(all(not(target_arch = "xtensa"), test))]
+    #[cfg(all(not(rind_poly1305_split), test))]
     return if tests::FORCE_SPLIT.with(|f| f.get()) {
         add_s_split(words, s)
     } else {
@@ -290,7 +289,7 @@ fn add_s(words: [u32; 4], s: [u32; 4]) -> [u8; 16] {
 }
 
 /// The sum with a `u64` carry, the plain form `add_s_split` is checked against.
-#[cfg(any(not(target_arch = "xtensa"), test))]
+#[cfg(any(not(rind_poly1305_split), test))]
 #[inline(always)]
 fn add_s_wide(words: [u32; 4], s: [u32; 4]) -> [u8; 16] {
     let mut tag = [0u8; 16];
@@ -307,7 +306,7 @@ fn add_s_wide(words: [u32; 4], s: [u32; 4]) -> [u8; 16] {
 
 /// The sum in 16-bit halves, so the carry is a shift of a `u32` sum: a `u64`
 /// add is a branch on its carry on Xtensa.
-#[cfg(any(target_arch = "xtensa", test))]
+#[cfg(any(rind_poly1305_split, test))]
 #[inline(always)]
 fn add_s_split([w0, w1, w2, w3]: [u32; 4], [s0, s1, s2, s3]: [u32; 4]) -> [u8; 16] {
     // Written out for each word, as a loop at opt-level s is a call to the
@@ -323,7 +322,7 @@ fn add_s_split([w0, w1, w2, w3]: [u32; 4], [s0, s1, s2, s3]: [u32; 4]) -> [u8; 1
 
 /// `word + s + carry` mod 2^32, as bytes, and its carry out. A closure would
 /// be a call at opt-level z.
-#[cfg(any(target_arch = "xtensa", test))]
+#[cfg(any(rind_poly1305_split, test))]
 #[inline(always)]
 fn add(word: u32, s: u32, carry: u32) -> ([u8; 4], u32) {
     let lo = (word & 0xffff).wrapping_add(s & 0xffff).wrapping_add(carry);
@@ -339,13 +338,13 @@ fn add(word: u32, s: u32, carry: u32) -> ([u8; 4], u32) {
 /// input within the bounds in `Blocks::block`, which a test checks.
 #[inline(always)]
 fn reduce(h: [u32; 5], r: [u32; 5], s: [u32; 4]) -> [u32; 5] {
-    #[cfg(target_arch = "xtensa")]
+    #[cfg(rind_poly1305_split)]
     return reduce_split(h, r, s);
-    #[cfg(all(not(target_arch = "xtensa"), not(test)))]
+    #[cfg(all(not(rind_poly1305_split), not(test)))]
     return reduce_wide(h, r, s);
     // A test can force the split form on the host, so the RFC 8439, aws-lc and
     // HACL* tests run it end to end.
-    #[cfg(all(not(target_arch = "xtensa"), test))]
+    #[cfg(all(not(rind_poly1305_split), test))]
     return if tests::FORCE_SPLIT.with(|f| f.get()) {
         reduce_split(h, r, s)
     } else {
@@ -355,7 +354,7 @@ fn reduce(h: [u32; 5], r: [u32; 5], s: [u32; 4]) -> [u32; 5] {
 
 /// `reduce` over 64-bit sums: five 26-bit products' sums in `u64`s, then
 /// the carry chain.
-#[cfg(any(not(target_arch = "xtensa"), test))]
+#[cfg(any(not(rind_poly1305_split), test))]
 #[inline(always)]
 fn reduce_wide(
     [mut h0, mut h1, mut h2, mut h3, mut h4]: [u32; 5],
@@ -417,7 +416,7 @@ fn reduce_wide(
 /// 8.4 * 10^8 and `4 * b` under 3.4 * 10^9. The carry in is split at bit 26
 /// so its low part adds to `a` without overflow. Every limb and carry equals
 /// `reduce_wide`'s.
-#[cfg(any(target_arch = "xtensa", test))]
+#[cfg(any(rind_poly1305_split, test))]
 #[inline(always)]
 fn reduce_split(h: [u32; 5], r: [u32; 5], s: [u32; 4]) -> [u32; 5] {
     let [r0, r1, r2, r3, r4] = r;
@@ -444,7 +443,7 @@ fn reduce_split(h: [u32; 5], r: [u32; 5], s: [u32; 4]) -> [u32; 5] {
 
 /// A limb of `a + 2^28 * b` plus the carry in `c`, and its carry out: see
 /// `reduce_split`.
-#[cfg(any(target_arch = "xtensa", test))]
+#[cfg(any(rind_poly1305_split, test))]
 #[inline(always)]
 fn carry(a: u32, b: u32, c: u32) -> (u32, u32) {
     let t = a.wrapping_add(c & MASK);
@@ -456,7 +455,7 @@ fn carry(a: u32, b: u32, c: u32) -> (u32, u32) {
 
 /// The sums of the low 28 bits of `h[i] * t[i] / 16` and of their high words,
 /// `h` already shifted up four bits, for `reduce_split`.
-#[cfg(any(target_arch = "xtensa", test))]
+#[cfg(any(rind_poly1305_split, test))]
 #[inline(always)]
 fn split([h0, h1, h2, h3, h4]: [u32; 5], [t0, t1, t2, t3, t4]: [u32; 5]) -> (u32, u32) {
     let a = mullo(h0, t0)
@@ -473,14 +472,14 @@ fn split([h0, h1, h2, h3, h4]: [u32; 5], [t0, t1, t2, t3, t4]: [u32; 5]) -> (u32
 }
 
 /// The low word of `a * b` shifted down four bits, `mull` on Xtensa.
-#[cfg(any(target_arch = "xtensa", test))]
+#[cfg(any(rind_poly1305_split, test))]
 #[inline(always)]
 fn mullo(a: u32, b: u32) -> u32 {
     a.wrapping_mul(b) >> 4
 }
 
 /// The high word of `a * b`, `muluh` on Xtensa.
-#[cfg(any(target_arch = "xtensa", test))]
+#[cfg(any(rind_poly1305_split, test))]
 #[inline(always)]
 fn mulhi(a: u32, b: u32) -> u32 {
     (u64::from(a).wrapping_mul(u64::from(b)) >> 32) as u32
@@ -489,7 +488,7 @@ fn mulhi(a: u32, b: u32) -> u32 {
 /// The sum of the 64-bit products of `a`'s and `b`'s limbs, pairwise, each
 /// one [`mul`]. Written out, not a loop: with `rind_mul16_soft` LLVM keeps a
 /// loop over the limbs, paying a counter and a branch for each product.
-#[cfg(any(not(target_arch = "xtensa"), test))]
+#[cfg(any(not(rind_poly1305_split), test))]
 #[inline(always)]
 fn dot(a: [u32; 5], b: [u32; 5]) -> u64 {
     mul(a[0], b[0])
@@ -509,7 +508,7 @@ fn dot(a: [u32; 5], b: [u32; 5]) -> u64 {
 /// is the same choice. Rust 1.98.1 ships no prebuilt MIPS standard library,
 /// so that codegen was not checked. See PLATFORMS.md.
 // Xtensa's `reduce_split` multiplies directly, so it has no use for this.
-#[cfg(all(not(rind_mul16), any(not(target_arch = "xtensa"), test)))]
+#[cfg(all(not(rind_mul16), any(not(rind_poly1305_split), test)))]
 #[inline(always)]
 fn mul(a: u32, b: u32) -> u64 {
     u64::from(a).wrapping_mul(u64::from(b))
@@ -592,7 +591,7 @@ impl Zeroable for Poly1305 {}
 
 // The word load's `unsafe` lives apart, as this file's `debug_assert!`s keep
 // it from sharing a file with any (`low::tests::no_debug_assert_beside_unsafe`).
-#[cfg(any(target_arch = "xtensa", test))]
+#[cfg(any(rind_poly1305_split, test))]
 #[path = "poly1305_32_words.rs"]
 mod words;
 

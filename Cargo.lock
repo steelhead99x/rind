@@ -1936,9 +1936,9 @@ checksum = "e4eba85ea1d0a966a983acd07deee566e67395d2d96b6fb39e62b5a833f1eb0b"
 
 [[package]]
 name = "graviola"
-version = "0.4.5"
+version = "0.4.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "bc0377ccc5ef095424121430046e475cf06658e23475b1af526655cfad0b86b2"
+checksum = "a6544c0fd153728df3d9b4e9ff0137db211bd2922dc42fa818b86b19960ef12f"
 dependencies = [
  "cfg-if",
  "getrandom 0.4.3",
@@ -2332,9 +2332,9 @@ dependencies = [
 
 [[package]]
 name = "http"
-version = "1.5.0"
+version = "1.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "918d3568bebf352712bc2ef3d46a8bcf1a75b373be6539de198e9105cbbf9ce0"
+checksum = "a07dc2d082802d1782faa5b3c8ac252f3a4fc89f51e76c3f37dc2d1a5b857c05"
 dependencies = [
  "bytes",
  "itoa",
@@ -4940,9 +4940,9 @@ dependencies = [
 
 [[package]]
 name = "rcgen"
-version = "0.14.10"
+version = "0.14.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8774e05a7d0de114588e6a28fe7e71694b82614ed569d86d8b389dfbc98b8ad8"
+checksum = "83cc7c8e8367375810f3aaec74e67c1eeecbd2a32efabeaaa7fd210dc61f0ceb"
 dependencies = [
  "aws-lc-rs",
  "pem",
@@ -5031,7 +5031,6 @@ dependencies = [
  "ctr 0.10.1",
  "curve25519-dalek 5.1.0",
  "embassy-time-queue-utils",
- "fiat-crypto 0.3.0",
  "fips205",
  "flate2",
  "frost-ed25519",
@@ -5183,6 +5182,8 @@ dependencies = [
  "rustls",
  "rustls-graviola",
  "rustls-openssl",
+ "serde",
+ "serde_json",
  "sha1",
  "sha2 0.11.3",
  "sha3 0.12.0",
@@ -5377,7 +5378,7 @@ dependencies = [
 
 [[package]]
 name = "rind-python"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "pyo3",
  "rind",
@@ -5781,9 +5782,9 @@ dependencies = [
 
 [[package]]
 name = "rustls"
-version = "0.23.46"
+version = "0.23.48"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "48e13bd8c0e9365c43cfa5c9e8f9ad49d3c8444926c9aac819e0e4dc503c8fdf"
+checksum = "86c8de8f13bac4bb046743409c751e2343621c0293a805c143ede57c5c95c3f8"
 dependencies = [
  "aws-lc-rs",
  "log",
@@ -5797,9 +5798,9 @@ dependencies = [
 
 [[package]]
 name = "rustls-graviola"
-version = "0.4.0"
+version = "0.4.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "bf5d0a370be690f7f1aa4e1b912fde3f5f9a5c53285062fd2d6ac1a52ab3e883"
+checksum = "79daba81c4eb8e5ff0cd7288a6b04ea571a5a8ecbc04e2f5d3361955b0293893"
 dependencies = [
  "graviola",
  "rustls",
@@ -6094,16 +6095,6 @@ dependencies = [
 
 [[package]]
 name = "sha3"
-version = "0.11.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "be176f1a57ce4e3d31c1a166222d9768de5954f811601fb7ca06fc8203905ce1"
-dependencies = [
- "digest 0.11.3",
- "keccak 0.2.2",
-]
-
-[[package]]
-name = "sha3"
 version = "0.12.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "bc9bad02c26382724b2d2692c6f179285e4b54eeecd7968f52a50059c3c11759"
@@ -6170,9 +6161,9 @@ checksum = "0c790de23124f9ab44544d7ac05d60440adc586479ce501c1d6d7da3cd8c9cf5"
 
 [[package]]
 name = "slh-dsa"
-version = "0.2.0-rc.5"
+version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "371c02fe34044d8866ddf7cb0e8204a87ef31a39f0408bed41c4253ea9dd61ed"
+checksum = "0dd7976c8380341ee0de5d3f492465e8dd7d4f8a8d77819676346de9143313a8"
 dependencies = [
  "const-oid 0.10.2",
  "digest 0.11.3",
@@ -6181,7 +6172,7 @@ dependencies = [
  "pkcs8 0.11.0",
  "rand_core 0.10.1",
  "sha2 0.11.3",
- "sha3 0.11.0",
+ "shake",
  "signature 3.0.0",
  "typenum",
  "zerocopy",
@@ -6221,8 +6212,10 @@ dependencies = [
 name = "spec-tests"
 version = "0.0.0"
 dependencies = [
+ "rfc6979 0.6.0",
  "rind",
  "serde_json",
+ "sha2 0.11.3",
  "shake",
 ]
 
@@ -6343,7 +6336,7 @@ checksum = "13c2bddecc57b384dee18652358fb23172facb8a2c51ccc10d74c157bdea3292"
 [[package]]
 name = "swole"
 version = "0.1.3"
-source = "git+https://github.com/kixel-ai/swole?rev=80e06eb967c0a7833a9a289ebac687eb301f1b91#80e06eb967c0a7833a9a289ebac687eb301f1b91"
+source = "git+https://github.com/kixel-ai/swole?rev=123c9e7f25515c13e8a911a6f2648db0c7ef8a64#123c9e7f25515c13e8a911a6f2648db0c7ef8a64"
 dependencies = [
  "inventory",
  "swole-macros",
@@ -6352,7 +6345,7 @@ dependencies = [
 [[package]]
 name = "swole-macros"
 version = "0.1.3"
-source = "git+https://github.com/kixel-ai/swole?rev=80e06eb967c0a7833a9a289ebac687eb301f1b91#80e06eb967c0a7833a9a289ebac687eb301f1b91"
+source = "git+https://github.com/kixel-ai/swole?rev=123c9e7f25515c13e8a911a6f2648db0c7ef8a64#123c9e7f25515c13e8a911a6f2648db0c7ef8a64"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -6416,7 +6409,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.3.4",
+ "getrandom 0.4.3",
  "once_cell",
  "rustix 1.1.6",
  "windows-sys 0.61.2",

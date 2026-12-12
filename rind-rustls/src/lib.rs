@@ -170,9 +170,9 @@ static CHACHA20_FIRST: &[SupportedCipherSuite] = &[
 #[cfg(not(feature = "fips"))]
 pub static DEFAULT_KX_GROUPS: &[&dyn SupportedKxGroup] = &[
     kx_group::X25519MLKEM768,
+    kx_group::SECP384R1,
     kx_group::X25519,
     kx_group::SECP256R1,
-    kx_group::SECP384R1,
 ];
 
 /// The key exchange groups [`default_provider`] offers, in its order: none
@@ -188,9 +188,9 @@ pub static DEFAULT_KX_GROUPS: &[&dyn SupportedKxGroup] = &[
 pub static ALL_KX_GROUPS: &[&dyn SupportedKxGroup] = &[
     kx_group::X25519MLKEM768,
     kx_group::SECP256R1MLKEM768,
+    kx_group::SECP384R1,
     kx_group::X25519,
     kx_group::SECP256R1,
-    kx_group::SECP384R1,
     kx_group::MLKEM768,
     kx_group::MLKEM1024,
 ];

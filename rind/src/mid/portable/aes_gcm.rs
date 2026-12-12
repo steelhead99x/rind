@@ -55,6 +55,34 @@ impl AesGcm {
         }
     }
 
+    /// XORs the AES-CTR keystream from counter block `nonce || counter`
+    /// into `inout`, a block's worth per counter, and the last block's
+    /// first bytes into a short tail.
+    pub(crate) fn ctr(&self, nonce: &[u8; 12], counter: u32, inout: &mut [u8]) {
+        let mut ivec = [0u8; 16];
+        let (n, c) = ivec.split_at_mut(12);
+        n.copy_from_slice(nonce);
+        c.copy_from_slice(&counter.to_be_bytes());
+        match self {
+            Self::Portable(key) => key.ctr(&ivec, inout),
+            #[cfg(rind_backend = "arm")]
+            Self::Neon(key) => key.ctr(&ivec, inout),
+            #[cfg(rind_backend = "arm")]
+            Self::Hw(key) => key.ctr(&ivec, inout),
+        };
+    }
+
+    /// Folds `blocks` into the GHASH state `xi`, in GCM's byte order.
+    pub(crate) fn ghash(&self, xi: &mut [u8; 16], blocks: &[[u8; 16]]) {
+        match self {
+            Self::Portable(key) => key.table().ghash(xi, blocks),
+            #[cfg(rind_backend = "arm")]
+            Self::Neon(key) => key.table().ghash(xi, blocks),
+            #[cfg(rind_backend = "arm")]
+            Self::Hw(key) => key.table().ghash(xi, blocks),
+        }
+    }
+
     /// Encrypts the given message.
     ///
     /// On entry, `cipher_inout` contains the plaintext of the message.

@@ -14,8 +14,11 @@ The raw casts and assembly calls in these Rust items are modeled by hand.
 The 16 blocks of the aligned table each represent two little-endian words.
 `avx2Block` and `avx512Block` give the blocks the two proved assembly
 initializers write into the zeroed table. The AVX2 view stops before the
-Karatsuba words. `halves` is the cast that splits the table into two arrays
-of eight blocks, which `powers` and `low_powers` index. `admin/prove` checks the quoted Rust.
+Karatsuba words. `powers` is the cast of the whole table, which only the
+AVX-512 table reads, and `halves` the cast that splits it into two arrays of
+eight blocks, which `low_powers` indexes. `Clmul::new` keeps only the array,
+dropping its zero-sized token, as `Clmul` is modeled. `admin/prove` checks the
+quoted Rust.
 
 ```rust
 /// Which kernel runs, decided once from the CPU's features.
@@ -64,19 +67,16 @@ pub(crate) struct VaesKernel {
         Self { htable, width }
     }
 
-    pub(crate) fn powers(&self) -> &[__m128i] {
-        let halves = self.halves();
-        match self.width {
-            Width::Avx2(_) => &halves[0],
-            Width::Avx512(_) => halves.as_flattened(),
-        }
+    pub(crate) fn powers(&self) -> &[__m128i; 16] {
+        // SAFETY: as `halves`'.
+        unsafe { &*(&raw const self.htable).cast() }
     }
 
-    pub(crate) fn low_powers(&self) -> &[__m128i; 8] {
+    pub(crate) fn low_powers(&self) -> Clmul<'_> {
         let [first, last] = self.halves();
         match self.width {
-            Width::Avx2(_) => first,
-            Width::Avx512(_) => last,
+            Width::Avx2(token) => Clmul::new(first, token.aes_hardware()),
+            Width::Avx512(token) => Clmul::new(last, token.aes_hardware()),
         }
     }
 
@@ -118,12 +118,9 @@ def VaesKernel.avx2 (h : U128) (t : low.x86_64.cpu.HaveVaesAvx2ForAesGcm) : Resu
 def VaesKernel.avx512 (h : U128) (t : low.x86_64.cpu.HaveAvx512ForAesGcm) : Result VaesKernel :=
   ok (VaesKernel.new h (.Avx512 t))
 
-/-- The width determines how much of the table is used as powers. -/
-def VaesKernel.powers (self : VaesKernel) : Result (Slice core.core_arch.x86.__m128i) :=
-  let blocks := match self.width with
-    | .Avx2 _ => List.ofFn fun i : Fin 8 => self.htable ⟨i.val, by omega⟩
-    | .Avx512 _ => List.ofFn self.htable
-  ok (Slice.from blocks (by dsimp only [blocks]; split <;> simp only [List.length_ofFn] <;> scalar_tac))
+/-- The whole table, which the AVX-512 kernel's holds as its sixteen powers. -/
+def VaesKernel.powers (self : VaesKernel) : Result (Std.Array core.core_arch.x86.__m128i 16#usize) :=
+  ok (Std.Array.make 16#usize (List.ofFn self.htable) (by simp))
 
 /-- H^8 down to H, which the PCLMULQDQ path multiplies by: the AVX2 table's
 first eight blocks, or the AVX-512 table's last eight. -/

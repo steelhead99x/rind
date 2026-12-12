@@ -33,6 +33,7 @@ PINS = [
     ("OpenSSL", "copied code", "admin/import-openssl", REV),
     ("HACL\\*", "Vale's x86_64 AES-GCM and its proof excerpts", "admin/import-hacl", REV),
     ("pyca/verified-garbage", "copied code and the Lean ISA models its proofs rest on", "admin/import-vg", REV),
+    ("fiat-crypto", "the NIST curves' field arithmetic on armv7 and the portable backend", "admin/import-fiat", REV),
     ("mlkem-native", "aarch64 ML-KEM ciphertext compression, and the HOL Light proofs of it and of x86_64's", "admin/import-mlkem-native", REV),
     (
         "s2n-bignum",
@@ -69,7 +70,6 @@ PINS = [
 CRATES = {
     "cfg-if": "a macro for `cfg` blocks",
     "curve25519-dalek": "X25519, Ed25519, ristretto255, and ECVRF's and FROST's edwards25519 arithmetic on armv7 and the portable backend",
-    "fiat-crypto": "the NIST curves' field arithmetic on armv7 and the portable backend",
     "getrandom": "the operating system's random source",
     "libc": "`getauxval`, for armv7's crypto extension bits",
     "libcrux-hacl-rs": "the runtime of the HACL\\* ChaCha20 setup and Poly1305 rind copied",

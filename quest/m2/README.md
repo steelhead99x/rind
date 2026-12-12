@@ -16,6 +16,6 @@ Holds all non-PQ/non-TLS hot-tier verification (`aes-gcm-aarch64-192`,
 `argon2`, `axiom-generation`, `aeneas-fn-pointers`, `re-audit`), deeper TCB
 hardening (`sail-lean-aarch64`, `x86-isa-hardening`, `elf-lifting`,
 `leakage-contracts-remaining`, `panic-freedom`), and remaining confidence work
-(`lean-spec-fuzzer`, `rfc-spec-tests`, `oss-fuzz`, `ct-portable-targets`,
-`rindisa-peephole-prover`). Adoption, repository layout, external waits, and
+(`lean-spec-fuzzer`, `oss-fuzz`, `ct-portable-targets`).
+Adoption, repository layout, external waits, and
 performance work sit in later milestones so verification stays first.

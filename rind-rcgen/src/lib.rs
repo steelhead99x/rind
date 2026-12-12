@@ -69,9 +69,9 @@ enum Key {
 }
 
 impl KeyPair {
-    /// Generates a random ECDSA P-256 key pair.
+    /// Generates a random ECDSA P-384 key pair.
     pub fn generate() -> Result<Self, Error> {
-        Self::generate_for(&PKCS_ECDSA_P256_SHA256)
+        Self::generate_for(&PKCS_ECDSA_P384_SHA384)
     }
 
     /// Generates a random key pair for `alg`: ECDSA P-256 or P-384, Ed25519,

@@ -6,8 +6,9 @@ open rind.spec
 
 /-!
 Known-answer tests of `Rind.HashSpec`, whose transliteration of the standards
-is trusted: FIPS 180-4's examples, RFC 4231's HMAC-SHA256 cases 2 and 6 (a key
-longer than a block), RFC 5869's A.1, and RFC 6070's second PBKDF2 case.
+is trusted: FIPS 180-4's examples, RFC 1321's test suite, RFC 4231's
+HMAC-SHA256 cases 2 and 6 (a key longer than a block), RFC 5869's A.1, and RFC
+6070's second PBKDF2 case.
 -/
 
 /-- The bytes `s` spells in hex. -/
@@ -30,6 +31,16 @@ def hmacSha256 := hmac sha256.hash 64
 #guard sha1.hash (ascii "abc") == hex "a9993e364706816aba3e25717850c26c9cd0d89d"
 #guard sha1.hash (ascii "abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq") ==
   hex "84983e441c3bd26ebaae4aa1f95129e5e54670f1"
+#guard md5.hash [] == hex "d41d8cd98f00b204e9800998ecf8427e"
+#guard md5.hash (ascii "a") == hex "0cc175b9c0f1b6a831c399e269772661"
+#guard md5.hash (ascii "abc") == hex "900150983cd24fb0d6963f7d28e17f72"
+#guard md5.hash (ascii "message digest") == hex "f96b697d7cb7938d525a2f31aaf161d0"
+#guard md5.hash (ascii "abcdefghijklmnopqrstuvwxyz") == hex "c3fcd3d76192e4007dfb496cca67e13b"
+#guard md5.hash (ascii "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789") ==
+  hex "d174ab98d277d9f5a5611c2c9f419d9f"
+#guard md5.hash (ascii
+    "12345678901234567890123456789012345678901234567890123456789012345678901234567890") ==
+  hex "57edf4a22be3c955ac49da2e2107b67a"
 #guard hmacSha256 (ascii "Jefe") (ascii "what do ya want for nothing?") ==
   hex "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843"
 #guard hmacSha256 (List.replicate 131 0xaa) (ascii "Test Using Larger Than Block-Size Key - Hash Key First") ==

@@ -449,6 +449,29 @@ this one faster there, so the cores below keep their exposure:
 - `x86_64` and 32-bit `x86`: VIA's Nano 2000 series ([BearSSL ctmul]). Intel
   lists `mul` and `imul` as data-independent-time ([Intel DOIT]).
 
+On 32-bit `powerpc`, rind's Curve25519 also branches on secrets whatever the
+core, in compiled code that is not rind's: LLVM compiles curve25519-dalek
+5.1.0's table lookup (`LookupTable::select`, `window.rs`), through subtle
+2.6.1's `u16::ct_eq`, to a compare and branch on the secret window, since the
+target has no conditional move (UPSTREAM.md, "subtle's comparisons branch
+on 32-bit PowerPC"). That lookup runs in every Edwards and
+ristretto255 multiplication, fixed-base and variable-base: Ed25519 key
+derivation and signing, X25519 public-key derivation, and ristretto255's for
+FROST, OPRF and VOPRF, and ECVRF-edwards25519. Its field-element `ct_eq`
+branches the same way inside `sqrt_ratio_i`, which ristretto255's encoding and
+hash-to-group run on secret elements, such as an OPRF's input and output, and
+inside ristretto255's equality, which hash-to-group's identity check runs on
+its secret result.
+Unoptimized builds of curve25519-dalek, wherever armv7 or the portable backend
+runs it, also branch in X25519's ladder, on each scalar bit's test against
+`Option`'s niche, which `opt-level = 3` folds away, as rind's own workspace
+builds it (`Cargo.toml`).
+rind's own portable code compiles without a secret branch on `powerpc`,
+`powerpc64`, `riscv64gc`, and `s390x`, as ctgrind checks under qemu in release
+and debug builds, though only from Rust 1.95 on PowerPC, whose inline assembly
+rind's value barrier needs: before it, the barrier is `core::hint::black_box`,
+which LLVM honors only as a hint.
+
 Intel guarantees the timing of the instructions it lists as data-independent
 ([Intel DOIT]) only on two conditions:
 

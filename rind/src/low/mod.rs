@@ -160,14 +160,25 @@ mod generic {
     pub(crate) mod order;
     // The 26-bit Poly1305's 32x32->64-bit products from 16-bit halves, where
     // that multiply ends early, is missing, or is a library call (build.rs).
-    #[cfg(any(all(rind_poly1305_32, rind_mul16), test))]
+    #[cfg(any(
+        all(
+            any(
+                rind_poly1305_32,
+                rind_backend = "arm",
+                all(rind_backend = "portable", target_pointer_width = "32")
+            ),
+            rind_mul16
+        ),
+        test
+    ))]
     pub(crate) mod mul16;
-    // x86_64's separate-pass Poly1305 and the 64-bit portable backend's.
-    // aarch64 runs Poly1305 only in aws-lc's one-pass ChaCha20-Poly1305,
-    // whose tests check it against this, as every backend's tests check
-    // `poly1305_32`.
+    // x86_64's and aarch64's separate-pass Poly1305, which sealing in
+    // pieces runs (aarch64 seals whole messages in aws-lc's one-pass
+    // ChaCha20-Poly1305, whose tests check it against this), and the 64-bit
+    // portable backend's. Every backend's tests check `poly1305_32`.
     #[cfg(any(
         rind_backend = "x86_64",
+        rind_backend = "aarch64",
         all(
             rind_backend = "portable",
             target_pointer_width = "64",
@@ -176,9 +187,16 @@ mod generic {
         test
     ))]
     pub(crate) mod poly1305;
-    // The portable backend's Poly1305 in 26-bit limbs held in `u32`s, where
-    // build.rs selects it (`rind_poly1305_32`), and in every backend's tests.
-    #[cfg(any(rind_poly1305_32, test))]
+    // Poly1305 in 26-bit limbs held in `u32`s: the portable backend's where
+    // build.rs selects it (`rind_poly1305_32`), and on 32-bit targets
+    // otherwise running HACL*'s, whose 2^32 - 1 byte cap a message sealed
+    // in pieces can pass, the sealer's. Every backend's tests check it.
+    #[cfg(any(
+        rind_poly1305_32,
+        rind_backend = "arm",
+        all(rind_backend = "portable", target_pointer_width = "32"),
+        test
+    ))]
     pub(crate) mod poly1305_32;
     #[cfg(target_has_atomic = "8")]
     pub(super) mod reuse_cache;
@@ -348,7 +366,7 @@ pub(crate) use generic::argon2::{Argon2Block, Argon2Memory};
 pub(crate) use generic::blockwise::{Blockwise, UpdateBlocks, pad, sha256_digest, split_tail};
 pub(crate) use generic::chacha20::{chacha20_block, hchacha20};
 pub(crate) use generic::ct_copy::{ct_copy, ct_select_i16};
-pub(crate) use generic::ct_equal::ct_equal;
+pub(crate) use generic::ct_equal::{ct_equal, ct_equal_word};
 #[cfg(any(rind_backend = "x86_64", rind_backend = "aarch64"))]
 pub(crate) use generic::edwards25519_msm::edwards25519_sum;
 #[cfg(test)]
@@ -360,7 +378,7 @@ pub(crate) use generic::keccak4x::{
 };
 pub(crate) use generic::md5::md5_compress_blocks;
 pub(crate) use generic::naf::public_naf;
-#[cfg(any(rind_backend = "x86_64", all(rind_backend = "aarch64", test)))]
+#[cfg(any(rind_backend = "x86_64", rind_backend = "aarch64"))]
 pub(crate) use generic::poly1305;
 #[cfg(target_has_atomic = "8")]
 pub(crate) use generic::reuse_cache::ReuseCache;
@@ -370,7 +388,9 @@ pub(crate) use generic::reuse_cache_without_cas::ReuseCache;
 pub(crate) use generic::verification_table::VerificationTable;
 #[cfg(rind_lazy_der)]
 pub(crate) use generic::wait_once::WaitOnce;
-pub(crate) use generic::zeroise::{Zeroable, ZeroableBox, ZeroableRef, zeroise, zeroise_value};
+pub(crate) use generic::zeroise::{
+    Zeroable, ZeroableBorrow, ZeroableBox, ZeroableRef, zeroise, zeroise_value,
+};
 pub(crate) use mcdt::Mcdt;
 #[cfg(rind_backend = "portable")]
 pub(crate) use portable::poly1305;

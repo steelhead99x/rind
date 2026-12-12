@@ -1,10 +1,8 @@
 #!/bin/sh
 set -e
 
-# Usage: admin/ctgrind [unit|adapters|fips] [cargo nextest run args...]
-# Runs every suite but fips unless one is named, so CI can run them in
-# parallel. fips checks the FIPS module, which refuses a CPU below its
-# baseline, so the CPU-masked runs leave it out.
+# Usage: admin/ctgrind [unit|adapters] [cargo nextest run args...]
+# Runs every suite unless one is named, so CI can run them in parallel.
 # Run it in `nix develop .#ctgrind`, which has the libclang and valgrind
 # headers crabgrind builds with.
 #
@@ -66,7 +64,7 @@ fi
 
 suite=all
 case "$1" in
-    unit | adapters | fips)
+    unit | adapters)
         suite=$1
         shift
         ;;
@@ -80,17 +78,40 @@ esac
 export VALGRIND_BUG_494162=1
 export CARGO_PROFILE_RELEASE_DEBUG=line-tables-only
 
+# valgrind's hang bound (.config/nextest.toml).
+export NEXTEST_PROFILE=ctgrind
+
+# Cargo builds every `--target` it is given (`host-tuple` is the host), else
+# `CARGO_BUILD_TARGET`, else the host, and runs each test binary through this
+# script.
+host=$(rustc -vV | sed -n 's/^host: //p')
+targets=
+prev=
+for arg in "$@"; do
+    case "$prev:$arg" in
+        --target:*) targets="$targets $arg" ;;
+        *:--target=*) targets="$targets ${arg#--target=}" ;;
+    esac
+    prev=$arg
+done
+targets=$(echo "${targets:-${CARGO_BUILD_TARGET:-$host}}" | sed "s/host-tuple/$host/g")
+
 # RustCrypto's Keccak, behind the ML-KEM and SHA-3 oracles in rind's unit
 # tests, would take its EOR3 kernel on aarch64, which valgrind cannot run:
 # cpufeatures reads SHA3 from the SHA-512 bit valgrind passes alone.
 # See UPSTREAM.md, "cpufeatures reports SHA3 from SHA-512 alone".
-export RUSTFLAGS="${RUSTFLAGS:+$RUSTFLAGS }--cfg keccak_backend=\"soft\""
-
-# valgrind's hang bound (.config/nextest.toml).
-export NEXTEST_PROFILE=ctgrind
-export CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER="$self --run"
-export CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_RUNNER="$self --run"
-export CARGO_TARGET_ARMV7_UNKNOWN_LINUX_GNUEABIHF_RUNNER="$self --run"
+#
+# Cargo ignores a target's `CARGO_TARGET_<triple>_RUSTFLAGS` once `RUSTFLAGS`
+# is set, which would drop a dev shell's link flags, such as the PowerPC
+# shells' `-fuse-ld=bfd`, without which 32-bit PowerPC's test binary crashes at
+# exit. So the caller's `RUSTFLAGS` and this flag join each target's own.
+rustflags="${RUSTFLAGS:+$RUSTFLAGS }--cfg keccak_backend=\"soft\""
+unset RUSTFLAGS
+for target in $targets; do
+    var=CARGO_TARGET_$(echo "$target" | tr a-z.- A-Z__)
+    eval "own=\${${var}_RUSTFLAGS-}"
+    export "${var}_RUSTFLAGS=${own:+$own }$rustflags" "${var}_RUNNER=$self --run"
+done
 
 # `--no-fail-fast` reports every test memcheck fails, not just the first.
 set -- --no-fail-fast "$@"
@@ -141,7 +162,7 @@ run_suites() {
 # leaves out the binary's other modules. Python's tests run through its
 # extension, not a Rust lib test binary, which would need libpython.
 if [ "$suite" = all ] || [ "$suite" = adapters ]; then
-    cargo nextest run --workspace --exclude rind --exclude rind-python --exclude rind-fips --lib --test it --features rind/__ctgrind \
+    cargo nextest run --workspace --exclude rind --exclude rind-python --lib --test it --features rind/__ctgrind \
         -E 'kind(lib) | (binary(=it) & test(/^ctgrind::/))' "$@"
 fi
 

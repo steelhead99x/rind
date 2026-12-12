@@ -343,9 +343,7 @@ let MLDSA_POINTWISE_ACC_L7_CORRECT = prove
     nonoverlapping (word pc, 0x2E3) (consts, 64) /\
     nonoverlapping (c, 1024) (a, 7168) /\
     nonoverlapping (c, 1024) (b, 7168) /\
-    nonoverlapping (c, 1024) (consts, 64) /\
-    nonoverlapping (a, 7168) (consts, 64) /\
-    nonoverlapping (b, 7168) (consts, 64)
+    nonoverlapping (c, 1024) (consts, 64)
     ==> ensures x86
           (\s. bytes_loaded s (word pc) mldsa_pointwise_acc_l7_mc /\
               read RIP s = word pc /\
@@ -364,7 +362,7 @@ let MLDSA_POINTWISE_ACC_L7_CORRECT = prove
                 (ival zi == mldsa_pointwise_acc_l7 (ival o x) (ival o y) i)
                   (mod &8380417) /\
                 abs(ival zi) <= &8380416))
-          (MAYCHANGE_REGS_AND_FLAGS_PERMITTED_BY_ABI ,,
+          (MAYCHANGE [RIP; RDI; RSI; RDX; RCX] ,, MAYCHANGE [events] ,,
            MAYCHANGE [ZMM0; ZMM1; ZMM2; ZMM3; ZMM4; ZMM5; ZMM6; ZMM7;
                       ZMM8; ZMM9; ZMM10; ZMM11; ZMM12; ZMM13; ZMM14; ZMM15] ,,
            MAYCHANGE [RAX] ,, MAYCHANGE SOME_FLAGS ,,

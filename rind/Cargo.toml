@@ -66,15 +66,14 @@ crabgrind = { version = "0.4", optional = true }
 zeroize = { version = "1.9", default-features = false, optional = true }
 
 # The portable backend, which armv7 builds on: libcrux's portable Rust, with
-# no C or intrinsics features enabled, fiat-crypto's for the NIST curves, and
-# curve25519-dalek's for X25519 and Ed25519. The cfg is build.rs's choice of
+# no C or intrinsics features enabled, and curve25519-dalek's for X25519 and
+# Ed25519. The cfg is build.rs's choice of
 # the arm or portable backend (or portable for aarch64 without NEON), which a
 # manifest cannot read. dalek's features are the ones Beneficial AI
 # Foundation's proofs of it build it with, which `admin/prove dalek` checks:
 # `zeroize` adds a wipe of the ladder's last bit, which those proofs cover.
 [target.'cfg(any(rind_portable, target_endian = "big", all(target_arch = "aarch64", not(target_feature = "neon")), all(target_arch = "x86_64", not(target_feature = "sse2")), not(any(target_arch = "x86_64", target_arch = "aarch64"))))'.dependencies]
 curve25519-dalek = { version = "5.1", default-features = false, features = ["alloc", "precomputed-tables", "zeroize"] }
-fiat-crypto = { version = "0.3", default-features = false }
 libcrux-hacl-rs = { version = "0.0.7", features = ["alloc"] }
 libcrux-macros = "0.0.4"
 
@@ -100,8 +99,6 @@ blake2 = { version = "0.11", default-features = false }
 libcrux-hacl-rs = { version = "0.0.7", features = ["alloc"] }
 # ristretto255's differential reference; aws-lc-rs has no ristretto255.
 curve25519-dalek = { version = "5.1", default-features = false, features = ["precomputed-tables"] }
-# Checks armv7's NIST curve arithmetic against s2n-bignum's on the other arches.
-fiat-crypto = { version = "0.3", default-features = false }
 # CCTV gzips its ML-KEM modulus vectors.
 flate2 = { version = "1.1.11", default-features = false, features = ["rust_backend"] }
 hex = { version = "0.4", features = ["serde"] }
@@ -155,8 +152,7 @@ ml-kem = { version = "0.3", default-features = false, features = ["hazmat"] }
 getrandom = { version = "0.4", features = ["sys_rng"] }
 rsa = { version = "0.10", features = ["pkcs1v15"] }
 # HACL*'s curves, which rind runs nowhere: the X25519 oracle on every tier,
-# Ed25519's except on the portable backend, where rind runs HACL*'s
-# SHA-512, and P-256's on armv7 and the portable backend, where rind and
+# Ed25519's, and P-256's on armv7 and the portable backend, where rind and
 # aws-lc-rs both run fiat-crypto's field arithmetic.
 libcrux-curve25519 = "0.0.10"
 libcrux-ed25519 = "0.0.11"
@@ -204,7 +200,7 @@ vrf-rfc9381 = { version = "0.0.7", default-features = false, features = ["p256"]
 fips205 = "0.5"
 # Encodes RustCrypto's SLH-DSA keys.
 pkcs8 = { version = "0.11", default-features = false, features = ["alloc"] }
-slh-dsa = "=0.2.0-rc.5"
+slh-dsa = "=0.2.0"
 # RFC 9591's FROST, which aws-lc-rs does not offer: the Zcash Foundation's
 # reference crates, with the `rand_core` their dealer and nonces draw from.
 frost-ed25519 = { version = "3", default-features = false }

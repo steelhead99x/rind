@@ -26,7 +26,7 @@
     # native rows and the benchmark report's hosts. Bumping the rev can move
     # every count, and a new Valgrind starts new series: keep its nixpkgs, not
     # ours. rind-bench/Cargo.toml pins its `swole` harness: move both together.
-    swole.url = "github:kixel-ai/swole/80e06eb967c0a7833a9a289ebac687eb301f1b91";
+    swole.url = "github:kixel-ai/swole/123c9e7f25515c13e8a911a6f2648db0c7ef8a64";
   };
 
   outputs =
@@ -497,6 +497,63 @@
             else
               aeneas-linux;
 
+          # The ESP32-S3 toolchain the board image builds with, which
+          # `devShells.esp32s3` holds for admin/esp32s3-poly1305 and
+          # admin/esp32s3-sha256-layout: esp-rs's rustc 1.97.0.0 (8ea53bcd7)
+          # with its cargo, host std, and the rust-src `-Z build-std` compiles
+          # core from, and Espressif's xtensa-esp-elf binutils and gcc. Both
+          # ship x86_64 Linux binaries, patched here to Nix's loader. Bump
+          # the versions and the three hashes together.
+          esp-rust-version = "1.97.0.0";
+          esp-rust = pkgs.stdenv.mkDerivation {
+            pname = "esp-rust";
+            version = esp-rust-version;
+            srcs = [
+              (pkgs.fetchurl {
+                url = "https://github.com/esp-rs/rust-build/releases/download/v${esp-rust-version}/rust-${esp-rust-version}-x86_64-unknown-linux-gnu.tar.xz";
+                hash = "sha256-qZv+5pIh6f9thjiPaBHuaIzUBeagQAo80XhOjUY+nZk=";
+              })
+              (pkgs.fetchurl {
+                url = "https://github.com/esp-rs/rust-build/releases/download/v${esp-rust-version}/rust-src-${esp-rust-version}.tar.xz";
+                hash = "sha256-Vo1oi5+PMy7E0EZXVE+tI+mc4R6ebPWDWXnmiijGi3M=";
+              })
+            ];
+            sourceRoot = ".";
+            nativeBuildInputs = [ pkgs.autoPatchelfHook ];
+            buildInputs = [
+              pkgs.stdenv.cc.cc.lib
+              pkgs.zlib
+            ];
+            # Stripping would rewrite the std rlibs' objects.
+            dontStrip = true;
+            # The installer's layout, merged: rustc's sysroot is the
+            # directory above its binary, so std and rust-src go beside it.
+            installPhase = ''
+              mkdir -p $out/lib/rustlib/src
+              for component in rustc cargo rust-std-x86_64-unknown-linux-gnu; do
+                cp -r rust-nightly-x86_64-unknown-linux-gnu/$component/. $out/
+              done
+              rm $out/manifest.in
+              cp -r rust-src-nightly/rust-src/lib/rustlib/src/rust $out/lib/rustlib/src/
+            '';
+          };
+          esp-xtensa = pkgs.stdenv.mkDerivation rec {
+            pname = "xtensa-esp-elf";
+            version = "16.1.0_20260609";
+            src = pkgs.fetchurl {
+              url = "https://github.com/espressif/crosstool-NG/releases/download/esp-${version}/xtensa-esp-elf-${version}-x86_64-linux-gnu.tar.xz";
+              hash = "sha256-9wh1Lrs1yrIfGEsldBFO0Rh2GdsO24pLqRPAbKL6Z14=";
+            };
+            nativeBuildInputs = [ pkgs.autoPatchelfHook ];
+            buildInputs = [
+              pkgs.stdenv.cc.cc.lib
+              pkgs.zlib
+            ];
+            # The host's strip would damage the Xtensa libraries.
+            dontStrip = true;
+            installPhase = "cp -r . $out";
+          };
+
           # HOL Light at the commit s2n-bignum's CI checks the fork's base
           # with, `HOLLIGHT_COMMIT` in its
           # `.github/actions/setup-hol-light/action.yml`: the
@@ -733,6 +790,9 @@
                   release-plz
                   # rind-acvp's tests answer ACVP's vector sets through it.
                   acvptool
+                  # admin/translation-cache-test, which the ledger module runs,
+                  # locks as admin/prove does.
+                  flock
                 ]
                 ++ python-shell.packages
                 ++ pkgs.lib.optionals (!pkgs.stdenv.hostPlatform.isDarwin) [
@@ -1208,6 +1268,20 @@
           # `rind-cpuid` under `sde` in it, and `admin/ct-sde` traces them.
           # SDE runs only on x86_64.
           // pkgs.lib.optionalAttrs (system == "x86_64-linux") {
+            # admin/esp32s3-poly1305 and admin/esp32s3-sha256-layout run in
+            # it, in quest.toml's `esp32s3-poly1305` and the weekly
+            # esp32s3-sha256-layout workflow: the esp toolchain above, which
+            # they find by these variables, and the Python they run. Its
+            # releases are x86_64 Linux builds, so the shell is too.
+            esp32s3 = mkDevShell {
+              packages = [ pkgs.python3 ];
+              env = {
+                RIND_ESP_RUSTC = "${esp-rust}/bin/rustc";
+                RIND_ESP_CARGO = "${esp-rust}/bin/cargo";
+                RIND_XTENSA_BIN = "${esp-xtensa}/bin";
+              };
+            };
+
             sde = mkDevShell {
               packages = with pkgs; [
                 rust-stable.minimal

@@ -380,7 +380,7 @@ impl OtherProvider {
     fn into_provider(self) -> Arc<CryptoProvider> {
         match self {
             #[cfg(not(target_family = "wasm"))]
-            Self::BaselineRing => ring::default_provider().into(),
+            Self::BaselineRing => super::ring_provider().into(),
             #[cfg(not(target_family = "wasm"))]
             Self::BaselineAwsLcRs => aws_lc_rs_provider::default_provider().into(),
             Self::SelfTest => all_provider().into(),

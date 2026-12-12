@@ -14,7 +14,7 @@ Decided 2026-12-09 (maintainer, `/quest-plan`):
 - ✅ Keep Lean proofs green in the same PR so `aes{128,256}-gcm/*` never loses its `✓` in `BENCHMARKS.md` (rejected: land speed first and defer Lean proofs to m4).
 
 Why:
-- `rind/src/aead.rs` already pays an indirect function-pointer call through `Sealer::ops` on every `seal` and `open`, solely for dead-code elimination between `AesGcm` and `ChaCha20Poly1305`.
+- `rind/src/aead.rs` already pays an indirect function-pointer call through `Expanded::ops` on every `seal` and `open`, solely for dead-code elimination between `AesGcm` and `ChaCha20Poly1305`.
 - Inside `low::aes_gcm`, every call then re-branches on properties that never change after `Key::new`: `AesKey` variant (`Aes128`/`Aes192`/`Aes256`/`Vpaes`/`Nohw`), `GhashTable` tier (`Avx512` with/without `zen5`, `VaesAvx2`, `Avx`, `Clmul`, `Ssse3`, `Nohw`, or aarch64 `Pmull` with/without SHA-3 capability vs `Neon`), and AES-192 dispatch (`long_aes192`). On aarch64, even a single AES-192 check previously cost short AES-128/256 packets 2-3 ns.
 
 Implementation:

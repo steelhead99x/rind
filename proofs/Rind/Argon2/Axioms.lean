@@ -49,9 +49,9 @@ public import Rind.Argon2.Traversal
 #guard_msgs in
 #print axioms Rind.Argon2.compress_spec
 
-/-- info: 'Rind.Argon2.fill_segment_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+/-- info: 'Rind.Argon2.fill_segments_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in
-#print axioms Rind.Argon2.fill_segment_spec
+#print axioms Rind.Argon2.fill_segments_spec
 
 /-- info: 'Rind.Argon2.fill_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in

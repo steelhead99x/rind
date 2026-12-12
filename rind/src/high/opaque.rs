@@ -814,7 +814,7 @@ impl ServerSetup {
             selected.split_at_mut(l.record()).0.copy_from_slice(bytes);
             let mut fake = [0u8; MAX_RECORD];
             fake.split_at_mut(l.npk).0.copy_from_slice(self.fake_public_key(l));
-            ct_copy(registered != 0, &mut selected, &fake);
+            ct_copy(u64::from(registered), &mut selected, &fake);
             // Which key was selected is not secret, only whether the account
             // exists; `respond` decodes the key as public data too.
             ct::public_slice(selected.split_at_mut(l.npk).0);
@@ -936,7 +936,7 @@ impl ServerSetup {
         rng.fill(first_nh_mut::<G>(&mut fake_masking_key))?;
         let mut masking_key = [0u8; MAX_HASH];
         first_nh_mut::<G>(&mut masking_key).copy_from_slice(stored_masking_key);
-        ct_copy(record.registered != 0, &mut masking_key, &fake_masking_key);
+        ct_copy(u64::from(record.registered), &mut masking_key, &fake_masking_key);
         // The masking key hides whether the account exists.
         ct::secret_slice(&mut masking_key);
         let masking_key = first_nh::<G>(&masking_key);

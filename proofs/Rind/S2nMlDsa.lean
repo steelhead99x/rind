@@ -89,6 +89,26 @@ theorem montInv_mul : montInv * 2 ^ 32 % 8380417 = 1 ∧ 0 ≤ montInv ∧ montI
 /-- `mldsa_pointwise`. -/
 def pointwise (f g : ℕ → ℤ) (i : ℕ) : ℤ := (f i * g i * montInv) % 8380417
 
+/-- HOL Light's `mldsa_pointwise_acc_l4`, whose `rem` is the remainder in `[0, q)`,
+as Lean's `%` on integers is.
+https://github.com/awslabs/s2n-bignum/blob/ff331f43baabebaf6512620b2834db6b4739826a/common/mlkem_mldsa.ml#L892 -/
+def holAccL4 (f g : ℕ → ℤ) (i : ℕ) : ℤ :=
+  ((f i * g i + f (i + 256) * g (i + 256) + f (i + 512) * g (i + 512) +
+    f (i + 768) * g (i + 768)) * montInv) % 8380417
+
+/-- HOL Light's `mldsa_pointwise_acc_l5`.
+https://github.com/awslabs/s2n-bignum/blob/ff331f43baabebaf6512620b2834db6b4739826a/common/mlkem_mldsa.ml#L900 -/
+def holAccL5 (f g : ℕ → ℤ) (i : ℕ) : ℤ :=
+  ((f i * g i + f (i + 256) * g (i + 256) + f (i + 512) * g (i + 512) +
+    f (i + 768) * g (i + 768) + f (i + 1024) * g (i + 1024)) * montInv) % 8380417
+
+/-- HOL Light's `mldsa_pointwise_acc_l7`.
+https://github.com/awslabs/s2n-bignum/blob/ff331f43baabebaf6512620b2834db6b4739826a/common/mlkem_mldsa.ml#L909 -/
+def holAccL7 (f g : ℕ → ℤ) (i : ℕ) : ℤ :=
+  ((f i * g i + f (i + 256) * g (i + 256) + f (i + 512) * g (i + 512) +
+    f (i + 768) * g (i + 768) + f (i + 1024) * g (i + 1024) +
+    f (i + 1280) * g (i + 1280) + f (i + 1536) * g (i + 1536)) * montInv) % 8380417
+
 /-! ## In `Zq` -/
 
 /-- s2n-bignum's coefficient function as a polynomial of `R_q`. -/

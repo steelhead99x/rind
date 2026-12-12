@@ -195,6 +195,9 @@ inputs = [
   "admin/assembly-wrapper-bindings",
   "admin/check-quote-test",
   "admin/check-quote.sh",
+  "admin/dalek-closure",
+  "admin/dalek-test",
+  "admin/import-dalek",
   "admin/import-hacl",
   "admin/import-proof-quotes",
   "admin/lean-modules",
@@ -212,6 +215,8 @@ inputs = [
   "admin/prove-bytes-test",
   "admin/prove-fork-dependents",
   "admin/prove-fork-dependents-test",
+  "admin/translation-cache-test",
+  "admin/translation-cache.sh",
   "admin/upstream",
   "admin/vg-bytes",
 ]
@@ -381,6 +386,35 @@ paths = [
   "admin/esp32s3-poly1305",
 ]
 run = "sh/dispatch.sh task vartime"
+
+# The ESP32-S3's 26-bit Poly1305 for variable-time instructions, routines, and
+# branches on secrets, on both of its targets (`vartime` runs only the scan's
+# self-test, as the esp toolchain is no part of its dev shell). It builds rind
+# with the esp toolchain flake.nix pins, in `nix develop .#esp32s3`, a shell
+# other than the default, so the pass is not kept. The paths are what Xtensa
+# compiles into the scanned functions (the Poly1305 and the helpers it
+# inlines), the planted fixtures, the cfg that selects it, and the scan. A
+# change to them runs it in the merge queue; the weekly esp32s3-sha256-layout
+# workflow runs it on main, so check.yml's nightly skips it (sh/dispatch.sh).
+[tests.esp32s3-poly1305]
+tier = "pr"
+os = ["linux"]
+paths = [
+  "rind/src/low/generic/poly1305_32*.rs",
+  "rind/src/low/generic/blockwise.rs",
+  "rind/src/low/generic/hide.rs",
+  "rind/src/low/generic/mul16.rs",
+  "rind/src/low/portable/poly1305.rs",
+  "rind/src/low/vartime_planted.rs",
+  "rind/build.rs",
+  "rind/Cargo.toml",
+  "Cargo.lock",
+  "admin/esp32s3-poly1305",
+  "flake.nix",
+  "flake.lock",
+]
+cache = false
+run = "sh/dispatch.sh task esp32s3-poly1305"
 
 # pyrind's Python tests and type stubs, against its built wheel, and
 # pyrind-cryptography's, with pyjwt's and joserfc's suites. rind's own changes

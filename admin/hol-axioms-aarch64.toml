@@ -314,31 +314,6 @@ type = "(64)word->(64)word->bool"
 lean = "({0} = {1})"
 why = "64-bit words are equal exactly when their unsigned values agree"
 
-[[vocab]]
-hol = "num_coprime"
-type = "num#num->bool"
-curry = true
-lean = "(Nat.Coprime {0} {1})"
-why = "both definitions express that the gcd is one"
-
-[[vocab]]
-hol = "num_mod"
-type = "num->num->num->bool"
-lean = "(Nat.ModEq {0})"
-why = "congruence is equality of natural-number remainders"
-
-[[vocab]]
-hol = "=="
-type = "num->num->(num->num->bool)->bool"
-lean = "({2} {0} {1})"
-why = "HOL Light's infix application for congruences passes both values to the relation"
-
-[[vocab]]
-hol = "ODD"
-type = "num->bool"
-lean = "({0} % 2 = 1)"
-why = "a natural number is odd exactly when its remainder modulo two is one"
-
 [[axiom]]
 name = "bignum_montmul_unchecked_spec_generated"
 wrapper = "rind::low::aarch64::bignum_montmul::bignum_montmul_unchecked"
@@ -350,19 +325,6 @@ name = "bignum_demont_unchecked_spec_generated"
 wrapper = "rind::low::aarch64::bignum_demont::bignum_demont_unchecked"
 file = "arm/proofs/bignum_demont.ml"
 theorem = "BIGNUM_DEMONT_CORRECT"
-
-[[vocab]]
-hol = "inverse_mod"
-type = "num->num->num"
-lean = "(rind.spec.holInverseMod {0} {1})"
-import = "Rind.HolInverseMod"
-why = "the same conditional and Hilbert choice among numbers whose product is congruent to the gcd"
-
-[[vocab]]
-hol = "num_divides"
-type = "num->num->bool"
-lean = "({0} ∣ {1})"
-why = "divisibility of natural numbers"
 
 [[axiom]]
 name = "bignum_inv_p256_spec_generated"
@@ -414,13 +376,6 @@ why = "HOL Light EC/nistp256.ml defines the group on the curve, whose operations
 import = "Rind.Spec"
 
 [[vocab]]
-shape = "(group_inv p256_group ?0)"
-type = "(int#int)option"
-lean = "(rind.spec.p256Neg {0})"
-why = "HOL Light EC/nistp256.ml defines the group on the curve, whose operations Rind.Spec restates"
-import = "Rind.Spec"
-
-[[vocab]]
 hol = "represents_p256"
 type = "(int#int)option->num#num#num->bool"
 lean = "(rind.spec.p256Represents {0} {1})"
@@ -459,13 +414,6 @@ core = "P384_MONTJMIXADD_ALT_CORRECT"
 shape = "(group_mul p384_group ?0 ?1)"
 type = "(int#int)option"
 lean = "(rind.spec.p384Add {0} {1})"
-why = "HOL Light EC/nistp384.ml defines the group on the curve, whose operations Rind.Nist restates"
-import = "Rind.Nist"
-
-[[vocab]]
-shape = "(group_inv p384_group ?0)"
-type = "(int#int)option"
-lean = "(rind.spec.p384Neg {0})"
 why = "HOL Light EC/nistp384.ml defines the group on the curve, whose operations Rind.Nist restates"
 import = "Rind.Nist"
 
@@ -573,12 +521,6 @@ type = "(64)word->num"
 lean = "{0}"
 why = "the unsigned interpretation is how the generator represents 64-bit words"
 
-[[vocab]]
-hol = "="
-type = "bool->bool->bool"
-lean = "({0} ↔ {1})"
-why = "equality between propositions is logical equivalence"
-
 [[axiom]]
 name = "edwards25519_decode_spec_generated"
 wrapper = "rind::low::aarch64::edwards25519_decode::edwards25519_decode"
@@ -635,33 +577,6 @@ import = "Rind.Ed25519"
 why = "for a valid encoding `n`, one point of the group encodes as it, since s2n-bignum's `ED25519_ENCODE_INJECTIVE` shows `ed25519_encode` is one-to-one on the group, so HOL Light's `@` in `ed25519_decode n` and Lean's `Classical.epsilon` in `edDecode n` pick that one point; `paired (modular_encode (256, p_25519))` maps each coordinate to its remainder mod p_25519, as `edModEncodePair` does"
 
 [[vocab]]
-shape = "(paired (modular_encode (, 256 p_25519)) ?0)"
-type = "num#num"
-lean = "(rind.spec.edModEncodePair {0})"
-import = "Rind.Ed25519"
-why = "`modular_encode (256, p_25519) x` is `num_of_int (x rem &p_25519)`, whose remainder is in [0, p) and so below 2^256; `edModEncodePair` in `Rind/Ed25519.lean` takes it of each coordinate with Lean's nonnegative `%`"
-
-[[vocab]]
-hol = "="
-type = "num#num->num#num->bool"
-lean = "({0} = {1})"
-why = "equality of both natural-number coordinates in order"
-
-[[vocab]]
-shape = "(group_pow edwards25519_group ?0 ?1)"
-type = "int#int"
-lean = "(rind.spec.edPow {0} {1})"
-import = "Rind.Ed25519"
-why = "`edPow` in `Rind/Ed25519.lean` transliterates `group_pow`: the identity `(0, 1)` at 0, and `group_mul edwards25519_group`, which `EDWARDS25519_GROUP` shows is `edwards_add` (`edMul`), of the point and the previous power"
-
-[[vocab]]
-hol = "E_25519"
-type = "int#int"
-lean = "rind.spec.edB"
-import = "Rind.Ed25519"
-why = "`edB` in `Rind/Ed25519.lean` is the numerals of `E_25519`'s definition in s2n-bignum's `EC/edwards25519.ml`"
-
-[[vocab]]
 shape = "(group_carrier edwards25519_group)"
 type = "int#int->bool"
 lean = "rind.spec.edOnCurve"
@@ -694,19 +609,6 @@ type = "int#int->num#num#num#num->bool"
 lean = "(rind.spec.edExprojectiveXyzw {0} {1})"
 import = "Rind.Ed25519"
 why = "`edExprojectiveXyzw` in `Rind/Ed25519.lean` transliterates s2n-bignum's definition, `exprojective (integer_mod_ring p_25519) P (&X,&Y,&Z,&W)`, with `ring_div` as the product with `ZMod`'s inverse"
-
-[[vocab]]
-shape = "(jacobi (, ?0 p_25519))"
-type = "int"
-lean = "(jacobiSym (({0} : Nat) : Int) rind.spec.p25519)"
-import = "Mathlib.NumberTheory.LegendreSymbol.JacobiSymbol"
-why = "HOL Light's `JACOBI_PRIME` gives `jacobi (a, p)` for a prime p as 0 when p divides a, 1 when a is a square mod p, and -1 otherwise, which is Mathlib's `legendreSym p a` and so its `jacobiSym a p` (`jacobiSym_eq_legendreSym`) for the prime p_25519 (`PRIME_P25519`)"
-
-[[vocab]]
-hol = "EVEN"
-type = "num->bool"
-lean = "(Even {0})"
-why = "both say the number is twice another"
 
 [[vocab]]
 hol = "IN"

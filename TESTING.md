@@ -53,7 +53,9 @@ A primitive is checked five ways:
   `admin/ct-vartime` scans the release builds for all of them. Where a cell
   cites s2n-bignum's `_SAFE` theorems, they prove the routines they cover
   constant time for every input, including variable-time instructions, and
-  `admin/prove bytes` checks that rind runs the code they are about.
+  `admin/prove bytes` checks that rind runs the code they are about, except
+  x86_64 `bignum_mul_p521`, whose rewrite `admin/prove lean` binds to them
+  through a Lean equivalence proof.
 - **Zeroing**: a `rind/tests/zeroing.rs` test that drops each value owning
   the primitive's secrets and fails on any of its
   bytes left nonzero. It runs on every tier, native runner, and Windows.
@@ -212,8 +214,7 @@ backend's tests under [Miri], forced on x86_64, again as
 big-endian `s390x-unknown-linux-gnu`, and as `i686-unknown-linux-gnu`, whose
 32-bit limbs and pointers no other Miri run takes. Miri fails a test on undefined behavior,
 such as a key type's wipe leaving an invalid value for the drop that follows,
-a misaligned or out-of-bounds pointer, or a data race in `ReuseCache`, `WaitOnce`, or the
-FIPS DRBG's registry, in rind
+a misaligned or out-of-bounds pointer, or a data race in `ReuseCache` or `WaitOnce`, in rind
 or in the libcrux, fiat-crypto, and curve25519-dalek code it calls; a
 byte-order assumption fails the test's own assertions on s390x. Miri runs no
 assembly, so the other backends are out. It runs weekly, not on pull
@@ -250,33 +251,22 @@ target; safegcd's tests record only 64-bit limbs, so i686 draws its own.
 
 The nightly `sanitizers` workflow runs the native backends' tests under
 the sanitizers Rust offers, for the Rust code Miri cannot run: the x86_64
-and aarch64 backends' glue and rind-fips's module, whose build script
-passes the sanitizer on. Neither sees inside assembly. rind compiles no C,
+and aarch64 backends' glue. Neither sees inside assembly. rind compiles no C,
 so UndefinedBehaviorSanitizer, a C compiler's, has nothing to check;
 Miri and debug builds' overflow checks find Rust's undefined behavior.
 
 - **AddressSanitizer**, on the x86_64 and arm64 runners, fails an
   out-of-bounds or freed access in the workspace's tests, then in rind's
   unit tests on each denied tier (`sh/cpu-tiers.sh`), whose fallbacks
-  include Rust ones. It leaves out the module's globals, since the
-  integrity test reads the module's whole image, and leaks, since tests
-  leak on purpose; the doctests, since a cross build's doctests cannot load
-  the module ([rust-lang/cargo#8531]). It links Rust's own runtime, which,
-  unlike Ubuntu's, locks its allocator across fork, so rind-fips's fork
-  tests' children do not deadlock in it.
-- **ThreadSanitizer**, on x86_64, fails a data race in rind's unit tests and
-  rind-fips's tests, among them those that share keys across threads
-  (`high::signature::keys_shared_across_threads`, rind-fips's
-  `keys_shared_across_threads`, which also frees a handle on a thread
-  other than its own), and the DRBG's threads that come and go
-  (`fips_rng::threads_come_and_go`). It leaves out rind-fips's fork tests,
-  whose children start threads after a multi-threaded fork or fork with a
-  raw system call; rind's own, whose children start no thread, run.
-
-rind-fips's `tests/raw_fork.rs` forks with a raw `clone`, which runs none of
-the module's fork handlers, and checks the child's draw differs from its
-parent's: every draw reseeds from the OS first, so a child needs no fork
-detection to diverge.
+  include Rust ones. It leaves out leaks, since tests leak on purpose, and
+  the doctests, since a cross build's doctests lose build scripts' library
+  directories ([rust-lang/cargo#8531]). It links Rust's own runtime, which,
+  unlike Ubuntu's, locks its allocator across fork, so a forked test child
+  does not deadlock in it.
+- **ThreadSanitizer**, on x86_64, fails a data race in rind's unit tests,
+  among them those that share keys across threads
+  (`high::signature::keys_shared_across_threads`). rind's fork tests, whose
+  children start no thread, run.
 
 ## Primitives
 
@@ -287,8 +277,8 @@ secret names a zeroing test, or says why it has none.
 
 | Primitive | Exports | Vectors | Fuzz target | Differential test | Independent oracle | Constant time | Zeroing |
 |---|---|---|---|---|---|---|---|
-| AES-GCM | `aead::{Algorithm, Key, Nonce, Tag, AES_128_GCM, AES_192_GCM, AES_256_GCM}`, `aead::gcm::{Iv, Key, Tag, TagLength}` | `aes_gcm_test`, `aes_gmac_test`, `cavp/gcm`, `aws_lc::aead`, `aws_lc::cipher`, `aws_lc::gcm`, ACVP: `aead::gcm::acvp` | `fuzz::aead`, with any IV and tag length | `crosschecks_symmetric::aead::aes_gcm`, `crosschecks_symmetric::aead::aes_gcm_every_length`, `crosschecks_symmetric::aead::aes_gcm_any_iv` | RustCrypto's `aes-gcm`; any IV and tag length: SP 800-38D's construction over RustCrypto's `aes`, `ghash`, and `ctr` | ctgrind: `low::x86_64::aes_gcm::paths_match`, `low::x86_64::aes_gcm::counter_wraps`, `low::aarch64::aes_gcm::kernels_match_composed`, armv7 and portable keys `mid::portable::aes_gcm::new`; SDE: `low::x86_64::aes_gcm::ct_sde_aes128_gcm`, `low::x86_64::aes_gcm::ct_sde_aes192_gcm`, `low::x86_64::aes_gcm::ct_sde_aes256_gcm`, `low::x86_64::aes_gcm::ct_sde_aes_gcm_vaes_avx2`; qemu: `mid::portable::aes_gcm::ct_qemu_aes_gcm`, and VG's AES-192 seal and open with a right and a wrong tag `low::aarch64::aes_gcm::ct_qemu_aes_gcm_vg`; Lean: the leakage of VG's aarch64 AES-GCM seal, open, and powers setup, axioms in proofs/Rind/Aarch64/VgAesGcmCt.lean restating pyca/verified-garbage's at 7768cb5e (the routines alone, not rind's Rust around them); proof: the branch and memory-access traces of armv7's crypto-extension [key setup](proofs/hol-light/armv7/aes_hw_set_key.ml), [CTR](proofs/hol-light/armv7/aes_hw_ctr32_encrypt_blocks.ml), and GHASH [init](proofs/hol-light/armv7/gcm_init_v8.ml) and [update](proofs/hol-light/armv7/gcm_ghash_v8.ml); BINSEC: `test::binsec::ct_binsec_aes_gcm`, with a Lean-proven leakage contract for the aarch64 NEON GHASH call | `zeroing::aead` |
-| ChaCha20-Poly1305 | `aead::{Algorithm, Key, Nonce, Tag, CHACHA20_POLY1305}` | `chacha20_poly1305_test`, `aws_lc::aead`, standalone Poly1305: `low::generic::poly1305::aws_lc`, `low::generic::poly1305_32::aws_lc`, `low::generic::poly1305_32::rfc8439`, `low::generic::poly1305_32::finish_carries_far` | `fuzz::aead` | `crosschecks_symmetric::aead::chacha20_poly1305` | RustCrypto's `chacha20poly1305` | ctgrind: the key `mid::chacha20poly1305::new`, `low::x86_64::chacha20poly1305::paths_match`, `low::aarch64::chacha20poly1305::matches_separate_passes`, `low::arm::chacha_armv4::neon_matches_nohw`, `low::arm::poly1305::neon_matches_portable`, `low::generic::poly1305_32::matches_hacl_and_generic`, `low::generic::mul16::matches_the_wide_product`; Lean: the leakage of VG's SVE2 seal and open on aarch64, axioms in proofs/Rind/Aarch64/VgChaCha20Poly1305Ct.lean restating pyca/verified-garbage's Fn.sealWhole and Fn.openZero at 7768cb5e (the routines alone, not rind's Rust around them), and of rind's copy of aws-lc's NEON seal and open on aarch64, proven in proofs/Rind/Aarch64/ChaCha20Poly1305Asm.lean (the routines alone); SDE: `low::x86_64::chacha20poly1305::ct_sde_chacha20poly1305` and, under Arrow Lake, `low::x86_64::chacha20poly1305::ct_sde_chacha20poly1305_vg_avx2`; qemu, which stays for that wrapper: `low::aarch64::chacha20poly1305::ct_qemu_chacha20poly1305`; BINSEC: `test::binsec::ct_binsec_chacha20_poly1305`, and on aarch64 the Rust around VG's SVE2 seal and open, each stubbed by its contract, `test::binsec::ct_binsec_chacha20_poly1305_vg` | `zeroing::aead` |
+| AES-GCM | `aead::{Algorithm, Key, Nonce, Sealer, Tag, AES_128_GCM, AES_192_GCM, AES_256_GCM}`, `aead::gcm::{Iv, Key, Tag, TagLength}` | `aes_gcm_test`, `aes_gmac_test`, `cavp/gcm`, `aws_lc::aead`, `aws_lc::cipher`, `aws_lc::gcm`, ACVP: `aead::gcm::acvp` | `fuzz::aead`, with any IV and tag length | `crosschecks_symmetric::aead::aes_gcm`, `crosschecks_symmetric::aead::aes_gcm_every_length`, `crosschecks_symmetric::aead::aes_gcm_any_iv` | RustCrypto's `aes-gcm`; any IV and tag length: SP 800-38D's construction over RustCrypto's `aes`, `ghash`, and `ctr` | ctgrind: `low::x86_64::aes_gcm::paths_match`, `low::x86_64::aes_gcm::counter_wraps`, `low::aarch64::aes_gcm::kernels_match_composed`, armv7 and portable keys `mid::portable::aes_gcm::new`; SDE: `low::x86_64::aes_gcm::ct_sde_aes128_gcm`, `low::x86_64::aes_gcm::ct_sde_aes192_gcm`, `low::x86_64::aes_gcm::ct_sde_aes256_gcm`, `low::x86_64::aes_gcm::ct_sde_aes_gcm_vaes_avx2`; qemu: `mid::portable::aes_gcm::ct_qemu_aes_gcm`, and VG's AES-192 seal and open with a right and a wrong tag `low::aarch64::aes_gcm::ct_qemu_aes_gcm_vg`; Lean: the leakage of VG's aarch64 AES-GCM seal, open, and powers setup, axioms in proofs/Rind/Aarch64/VgAesGcmCt.lean restating pyca/verified-garbage's at 7768cb5e (the routines alone, not rind's Rust around them); proof: the branch and memory-access traces of armv7's crypto-extension [key setup](proofs/hol-light/armv7/aes_hw_set_key.ml), [CTR](proofs/hol-light/armv7/aes_hw_ctr32_encrypt_blocks.ml), and GHASH [init](proofs/hol-light/armv7/gcm_init_v8.ml) and [update](proofs/hol-light/armv7/gcm_ghash_v8.ml); BINSEC: `test::binsec::ct_binsec_aes_gcm`, with a Lean-proven leakage contract for the aarch64 NEON GHASH call | `zeroing::aead` |
+| ChaCha20-Poly1305 | `aead::{Algorithm, Key, Nonce, Sealer, Tag, CHACHA20_POLY1305}` | `chacha20_poly1305_test`, `aws_lc::aead`, standalone Poly1305: `low::generic::poly1305::aws_lc`, `low::generic::poly1305_32::aws_lc`, `low::generic::poly1305_32::rfc8439`, `low::generic::poly1305_32::finish_carries_far` | `fuzz::aead` | `crosschecks_symmetric::aead::chacha20_poly1305` | RustCrypto's `chacha20poly1305` | ctgrind: the key `mid::chacha20poly1305::new`, `low::x86_64::chacha20poly1305::paths_match`, `low::aarch64::chacha20poly1305::matches_separate_passes`, `low::arm::chacha_armv4::neon_matches_nohw`, `low::arm::poly1305::neon_matches_portable`, `low::generic::poly1305_32::matches_hacl_and_generic`, `low::generic::mul16::matches_the_wide_product`; Lean: the leakage of VG's SVE2 seal and open on aarch64, axioms in proofs/Rind/Aarch64/VgChaCha20Poly1305Ct.lean restating pyca/verified-garbage's Fn.sealWhole and Fn.openZero at 7768cb5e (the routines alone, not rind's Rust around them), and of rind's copy of aws-lc's NEON seal and open on aarch64, proven in proofs/Rind/Aarch64/ChaCha20Poly1305Asm.lean (the routines alone); SDE: `low::x86_64::chacha20poly1305::ct_sde_chacha20poly1305` and, under Arrow Lake, `low::x86_64::chacha20poly1305::ct_sde_chacha20poly1305_vg_avx2`; qemu, which stays for that wrapper: `low::aarch64::chacha20poly1305::ct_qemu_chacha20poly1305`; BINSEC: `test::binsec::ct_binsec_chacha20_poly1305`, and on aarch64 the Rust around VG's SVE2 seal and open, each stubbed by its contract, `test::binsec::ct_binsec_chacha20_poly1305_vg` | `zeroing::aead` |
 | XChaCha20-Poly1305 | `aead::{RandomizedNonceKey, RandomNonce}` | `xchacha20_poly1305_test`, draft-irtf-cfrg-xchacha: `mid::xchacha20poly1305::test_vector`, `aws_lc::aead` | `fuzz::xchacha` | `crosschecks_symmetric::aead::xchacha20_poly1305` | RustCrypto's `chacha20poly1305` | ctgrind: the key `mid::xchacha20poly1305::new`, the rolled 32-bit body `low::generic::chacha20::rolled_hchacha_matches_rounds`; BINSEC: `test::binsec::ct_binsec_xchacha20_poly1305` | `zeroing::aead` |
 | QUIC header protection | `aead::quic::{Algorithm, AES_128, AES_256, CHACHA20, HeaderProtectionKey, SAMPLE_LEN}` | RFC 9001: `aead::quic::rfc9001` | `fuzz::cipher` | `crosschecks_symmetric::cipher::quic_header_protection_mask` | RFC 9001's masks over RustCrypto's `aes` and `chacha20` | ctgrind: AES's key, as below, and ChaCha20's `mid::chacha20::new`; qemu: `mid::aes::ct_qemu_aes`; BINSEC: `test::binsec::ct_binsec_quic_header_protection` | `zeroing::aead` |
 | AES block | `cipher::{Aes, Algorithm, AES_128, AES_192, AES_256}` | `aws_lc::aes`, `aws_lc::cipher`, ACVP: `mid::aes::acvp_ecb` | `fuzz::cipher` | `crosschecks_symmetric::cipher::aes_block` | RustCrypto's `aes` | ctgrind: `mid::aes::expand_key`, `mid::aes::encrypt_block`; qemu: `mid::aes::ct_qemu_aes`; proof: the branch and memory-access traces of armv7's crypto-extension [key setup](proofs/hol-light/armv7/aes_hw_set_key.ml) and [block cipher](proofs/hol-light/armv7/aes_hw_encrypt.ml); BINSEC: `test::binsec::ct_binsec_aes` | `zeroing::cipher` |
@@ -372,21 +362,12 @@ accesses and LeakSanitizer for leaks.
   conversion. It builds only under cargo fuzz, on 64-bit glibc Linux, and
   needs CPython 3.11 or later with its shared library: `LD_LIBRARY_PATH`
   and `PYTHONHOME` find one outside the loader's path.
-- `fuzz::fips` calls rind-fips's services, whose every call crosses the
-  module's C ABI. Under cargo fuzz, rind-fips's build script gives the module
-  the fuzzer's coverage and sanitizer flags, so libFuzzer and
-  AddressSanitizer see inside it. The module must refuse at least what rind
-  refuses, and give rind's bytes and verdicts where both accept. The module
-  loads from beside the target, or from the build's output.
 
-Run `cargo fuzz run python` or `cargo fuzz run fips` locally. `fuzz.yml`
-fuzzes both weekly. It replays `fips` only on tiers that keep the module's
-required CPU features and skips `python` under SDE. On armv7 it skips both
-targets because they compile to stubs. The portable run skips `python`
-because rind's own targets cover the same backend, and `fips` because the
-module ignores the portable cfg.
+`cargo fuzz run python` runs it locally. `fuzz.yml` fuzzes it weekly with
+the rest. It skips `python` under SDE, on armv7, where it compiles to a stub,
+and on the portable backend, which rind's own targets already cover.
 
-Binding fuzz targets: `fuzz::python`, `fuzz::fips`.
+Binding fuzz targets: `fuzz::python`.
 
 ## Coverage
 
@@ -475,12 +456,23 @@ on the widening multiply and does not pass `rind_mul16`, so these rows are
 the scan of that path.
 `admin/esp32s3-poly1305` is the ESP32-S3's row, which runs the 26-bit
 Poly1305, since rustc's LLVM cannot disassemble Xtensa: with the esp
-toolchain it builds rind at opt-level 3, s, and z, and fails on a division,
-floating-point arithmetic, or a call to a multiply, division, or
+toolchain (`nix develop .#esp32s3`, which `flake.nix` pins) it builds rind for
+`xtensa-esp32s3-none-elf` and for `xtensa-esp32s3-espidf`, the target
+firmware ships and the boards timed, at opt-level 3, s, and z, and fails on a
+division, floating-point arithmetic, or a call to a multiply, division, or
 floating-point routine in `Poly1305::blocks`, `finish`, and
-`poly1305_32::tag`, on any branch in `tag`, and on a branch in `blocks` on a
+`poly1305_32::tag` (a call's target is read from its literal, as Xtensa
+loads it), on any branch in `tag`, and on a branch in `blocks` on a
 value loaded from memory other than the stack, such as the carry of a
-`u64` add, which LLVM emits there as a branch.
+`u64` add, which LLVM emits there as a branch, followed through stores by
+registers derived from `a1` and around `loop`s, and on an indirect jump
+there, which it cannot follow. It must reject what
+`rind/src/low/vartime_planted.rs` plants for each of those. The `vartime` task
+runs only its self-test; a change to `poly1305_32.rs`, the helpers it
+inlines, the planted fixtures, the cfg that selects it, or the script runs the
+scan as the `esp32s3-poly1305` task, in the merge queue, and the weekly
+`esp32s3-sha256-layout` workflow runs it on main, which is why check.yml's
+nightly `--all` run skips it.
 The weekly `ctgrind` workflow's `profile` job reruns the valgrind suites and
 BINSEC on x86_64 as consumers often build rind: with thin LTO, and at
 `opt-level = "z"` with fat LTO and one codegen unit, where LLVM divides by a
@@ -511,8 +503,7 @@ removes.
 its assembly and the s2n-bignum proofs its fork changes, then translates the Rust under proof to Lean with Aeneas and
 checks the proofs in [`proofs/`](proofs/README.md).
 On aarch64 macOS, `nix develop .#prove --command admin/prove lean` translates
-every target and builds the Lean proofs, so a proof iterates without a
-dispatched `prove` run. It cannot run the intrinsic vectors, which need an
+every target and builds the Lean proofs. It cannot run the intrinsic vectors, which need an
 x86_64 CPU with AVX2, so it names them as not run and exits nonzero, and
 it computes no cache key. The HOL Light proofs, `vg`, and the cosimulation are
 not run on macOS.
@@ -523,8 +514,7 @@ provides what the `prove` dev shell does, Charon and Aeneas from
 kixel-ai/aeneas's Windows builds of the pinned releases
 ([UPSTREAM.md](UPSTREAM.md#charon-and-aeneas)). It writes the same
 translations as Linux and runs the intrinsic vectors, so it runs every Lean
-check, `dalek` too. Like macOS, it computes no cache key, which only the
-`prove` workflow on Linux reads. The HOL Light proofs, `vg`, the
+check, `dalek` too. Like macOS, it computes no cache key. The HOL Light proofs, `vg`, the
 cosimulation, and `bytes` are not run on Windows.
 
 On any host, `admin/prove lean Rind.X86_64.AesGcm` (any Lean modules) builds
@@ -562,9 +552,11 @@ GitHub delays most. `build`, `sanitizers`, `coverage`, `lints`, `prove`,
 and the merge queue's diff-scoped gate, and the one run of the `quest.toml`
 tasks, `rs-extended` among them, that the merge queue leaves out. OpenSSF `Scorecard` scores main on Monday and whenever branch
 protection changes, and runs only on main. `prove` also runs each push to main that reaches it,
-checking the bytes, and the HOL Light and Lean proofs and the cosimulation
+checking the bytes, and the HOL Light proofs and the cosimulation
 that main has not passed on the same inputs; a release waits for that run to
-pass. Each runs on demand with
+pass. No workflow checks the Lean proofs, which outgrew the hosted runner's
+90 minutes: run `admin/prove lean` locally until a self-hosted runner does,
+and no release publishes until then. Each runs on demand with
 `gh workflow run <name> --ref <branch>`; a dispatched `bench` measures every
 bench target unless `-f benches='aes_gcm sha2'` names the ones to measure,
 and each CPU-tier row then times only those of them it covers.

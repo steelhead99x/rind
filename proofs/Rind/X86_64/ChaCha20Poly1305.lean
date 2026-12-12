@@ -27,7 +27,7 @@ ciphertext and tag.
 one-pass composition still takes `OnePass`. CPUs that fail both feature
 checks run the separate passes. `Rind.X86_64.ChaCha20Poly1305Separate`
 proves those from `cipher_short_spec`, `cipher_all_spec`, and
-`Poly1305Mac`, the hypothesis for Graviola's Poly1305. This file does
+`Poly1305Mac`, the hypothesis for the scalar and SSE2 Poly1305 calls. This file does
 not import it because `VgChaCha20` already imports this one.
 -/
 

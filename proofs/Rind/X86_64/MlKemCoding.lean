@@ -3,6 +3,7 @@ public import Rind.X86_64.MlKem.Funs
 public import Rind.X86_64.Blockwise
 public import Rind.MlKemCoding
 public import Rind.Bytes
+public import Mathlib.Algebra.BigOperators.Fin
 @[expose] public section
 open Aeneas Aeneas.Std Result rind.spec Spec Spec.MLKEM rind.spec.mlkem rind.x86_64.mlkem
 
@@ -695,8 +696,9 @@ theorem to_message_bits_spec (self : mid.mlkem.Coeffs MlkemPoly mid.mlkem.Normal
         exact final _ hin
 
 /-! CBD sampling. `sample_cbd2` and `sample_cbd3` sum each run of `η` bits of
-a word at once, with masked adds whose fields are wide enough that none
-carries into the next; `cbd2_field` and `cbd3_field` show it by arithmetic. -/
+a byte or word at once, with masked adds whose fields are wide enough that
+none carries into the next: `cbd2_byte` checks every byte, and `cbd3_field`
+shows it by arithmetic. -/
 
 /-- A number whose only bit, if any, is bit 0, is that bit. -/
 theorem eq_toNat_of_testBit (y : ℕ) (b : Bool) (h : ∀ i, y.testBit i = (decide (i = 0) && b)) :
@@ -738,36 +740,11 @@ theorem add3_digit (A B C P b : ℕ) (hP : 0 < P) (hlo : A % P + B % P + C % P <
   rw [hab, Nat.add_mod, Nat.add_mod (A / P), Nat.mod_eq_of_lt (a := A / P % b + B / P % b) (by omega),
     Nat.mod_eq_of_lt hd]
 
-/-- `sample_cbd2`'s mask, `0x55555555`, keeps only bit 0 of each two-bit field. -/
-theorem M2_bit : ∀ k < 16, ∀ i < 2, (1431655765 : ℕ).testBit (2 * k + i) = decide (i = 0) := by decide
-
-/-- Below any field, twice `sample_cbd2`'s mask is still below the field. -/
-theorem M2_low : ∀ k < 16, 2 * ((1431655765 : ℕ) % 2 ^ (2 * k)) < 2 ^ (2 * k) := by decide
-
 /-- `sample_cbd3`'s mask, `0x249249`, keeps only bit 0 of each three-bit field. -/
 theorem M3_bit : ∀ k < 8, ∀ i < 3, (2396745 : ℕ).testBit (3 * k + i) = decide (i = 0) := by decide
 
 /-- Below any field, three times `sample_cbd3`'s mask is still below the field. -/
 theorem M3_low : ∀ k < 8, 3 * ((2396745 : ℕ) % 2 ^ (3 * k)) < 2 ^ (3 * k) := by decide
-
-/-- `sample_cbd2`'s masked add puts the sum of bits `2k` and `2k + 1` of `t`
-in its two-bit field `k`. -/
-theorem cbd2_field (t k : ℕ) (hk : k < 16) :
-    ((t &&& 1431655765) + ((t >>> 1) &&& 1431655765)) / 2 ^ (2 * k) % 2 ^ 2 =
-      (t.testBit (2 * k)).toNat + (t.testBit (2 * k + 1)).toNat := by
-  have hA := masked_field t _ (2 * k) 2 (by norm_num) (M2_bit k hk)
-  have hB := masked_field (t >>> 1) _ (2 * k) 2 (by norm_num) (M2_bit k hk)
-  rw [Nat.testBit_shiftRight, Nat.add_comm 1] at hB
-  have h := add3_digit (t &&& 1431655765) ((t >>> 1) &&& 1431655765) 0 (2 ^ (2 * k)) (2 ^ 2) (by positivity)
-    (by
-      have := masked_low t 1431655765 (2 * k)
-      have := masked_low (t >>> 1) 1431655765 (2 * k)
-      have := M2_low k hk
-      simp only [Nat.zero_mod, Nat.add_zero]; omega)
-    (by rw [hA, hB]; simp only [Nat.zero_div, Nat.zero_mod, Nat.add_zero]
-        cases t.testBit (2 * k) <;> cases t.testBit (2 * k + 1) <;> decide)
-  simp only [Nat.add_zero, Nat.zero_div, Nat.zero_mod] at h
-  rw [h, hA, hB]
 
 /-- `sample_cbd3`'s masked adds put the sum of bits `3k`, `3k + 1`, and
 `3k + 2` of `t` in its three-bit field `k`. -/
@@ -832,141 +809,124 @@ theorem cbd_holds {η : Η} {n : ℕ} (hn : η.val = n) (buf : List U8) (hlen : 
   push_cast
   rfl
 
-theorem sample_cbd2_inner_spec (i : Usize) (d : U32) (hi : i.val < 32)
-    (iter : core.ops.range.Range Usize) (out : MlkemPoly)
-    (he : iter.end.val = 8) (hs : iter.start.val = 0) :
-    mid.mlkem.sample_cbd2_loop0_loop0 iter out i d ⦃ r =>
-      (∀ p, 8 * i.val ≤ p → p < 8 * i.val + 8 →
-        (r.val[p]!).val = ((d.val / 2 ^ (2 * (2 * (p - 8 * i.val))) % 2 ^ 2 : ℕ) : ℤ) -
-          ((d.val / 2 ^ (2 * (2 * (p - 8 * i.val) + 1)) % 2 ^ 2 : ℕ) : ℤ)) ∧
-      ∀ p, ¬ (8 * i.val ≤ p ∧ p < 8 * i.val + 8) → r.val[p]! = out.val[p]! ⦄ := by
-  unfold mid.mlkem.sample_cbd2_loop0_loop0
-  apply range_loop 8 (fun j (o : MlkemPoly) =>
-    (∀ p, 8 * i.val ≤ p → p < 8 * i.val + j →
-      (o.val[p]!).val = ((d.val / 2 ^ (2 * (2 * (p - 8 * i.val))) % 2 ^ 2 : ℕ) : ℤ) -
-        ((d.val / 2 ^ (2 * (2 * (p - 8 * i.val) + 1)) % 2 ^ 2 : ℕ) : ℤ)) ∧
-    ∀ p, ¬ (8 * i.val ≤ p ∧ p < 8 * i.val + j) → o.val[p]! = out.val[p]!) _ _ iter out he (by omega)
-  · rw [hs]
-    exact ⟨fun p h1 h2 => by omega, fun p _ => rfl⟩
-  · intro it o he hs hinv
-    simp only
-    unfold mid.mlkem.sample_cbd2_loop0_loop0.body
-    step as ⟨o', it1, ho, he1⟩
-    split_ifs at ho with hlt
-    · obtain ⟨rfl, hst⟩ := ho
-      simp only
-      step as ⟨i1, hi1⟩
-      step as ⟨i2, hi2, _⟩
-      step as ⟨i3, hi3⟩
-      step as ⟨a, ha⟩
-      step as ⟨i4, hi4⟩
-      step as ⟨i5, hi5, _⟩
-      step as ⟨i6, hi6⟩
-      step as ⟨b, hb⟩
-      step as ⟨i7, hi7⟩
-      step as ⟨i8, hi8⟩
-      step as ⟨i9, hi9⟩
-      step as ⟨a1, ha1⟩
-      have hm3 : (3#u32).val = 2 ^ 2 - 1 := by decide
-      have hi1v : i1.val = 2 * (2 * it.start.val) := by scalar_tac
-      have hi4v : i4.val = 2 * (2 * it.start.val + 1) := by scalar_tac
-      have hi3v : i3.val = d.val / 2 ^ (2 * (2 * it.start.val)) % 2 ^ 2 := by
-        rw [hi3, UScalar.val_and, hi2, hi1v, Nat.shiftRight_eq_div_pow, hm3, Nat.and_two_pow_sub_one_eq_mod]
-      have hi6v : i6.val = d.val / 2 ^ (2 * (2 * it.start.val + 1)) % 2 ^ 2 := by
-        rw [hi6, UScalar.val_and, hi5, hi4v, Nat.shiftRight_eq_div_pow, hm3, Nat.and_two_pow_sub_one_eq_mod]
-      have hi3lt : i3.val < 4 := by rw [hi3v]; exact Nat.mod_lt _ (by norm_num)
-      have hi6lt : i6.val < 4 := by rw [hi6v]; exact Nat.mod_lt _ (by norm_num)
-      have hav : a.val = i3.val := by
-        rw [ha, UScalar.hcast_val_eq]; exact Int.bmod_eq_of_le (by simp) (by simp; omega)
-      have hbv : b.val = i6.val := by
-        rw [hb, UScalar.hcast_val_eq]; exact Int.bmod_eq_of_le (by simp) (by simp; omega)
-      have hi7v : i7.val = (i3.val : ℤ) - i6.val := by
-        rw [hi7, core.num.I16.wrapping_sub_val_eq, hav, hbv]
-        exact Int.bmod_eq_of_le (by simp; omega) (by simp; omega)
-      obtain ⟨hin, hout⟩ := hinv
-      have hidx : i9.val = 8 * i.val + it.start.val := by rw [hi9, hi8]
-      have hlen : 8 * i.val + it.start.val < o.val.length := by simp; omega
-      refine ⟨by rw [he1]; exact he, hst, by omega, fun p h1 h2 => ?_, fun p hp => ?_⟩
-      · rw [ha1, Array.set_val_eq, hidx]
-        by_cases hp : p = 8 * i.val + it.start.val
-        · subst hp
-          rw [getElem!_set_self _ _ _ hlen, hi7v, hi3v, hi6v,
-            show 8 * i.val + it.start.val - 8 * i.val = it.start.val by omega]
-        · rw [getElem!_set_ne _ _ _ _ (Ne.symm hp)]
-          exact hin p h1 (by omega)
-      · rw [ha1, Array.set_val_eq, hidx, getElem!_set_ne _ _ _ _ (by omega)]
-        exact hout p (by omega)
-    · obtain ⟨rfl, hst⟩ := ho
-      simp only [WP.spec_ok]
-      have : it.start.val = 8 := by omega
-      rw [this] at hinv
-      exact hinv
+/-- `sample_cbd2`'s masked add of byte `x` puts the sum of bits `2k` and
+`2k + 1` in its two-bit field `k`, checked for every byte. -/
+theorem cbd2_byte : ∀ x < 256,
+    (((x &&& 85) + ((x >>> 1) &&& 85)) % 256) &&& 3 = (x.testBit 0).toNat + (x.testBit 1).toNat ∧
+    ((((x &&& 85) + ((x >>> 1) &&& 85)) % 256) >>> 2) &&& 3 = (x.testBit 2).toNat + (x.testBit 3).toNat ∧
+    ((((x &&& 85) + ((x >>> 1) &&& 85)) % 256) >>> 4) &&& 3 = (x.testBit 4).toNat + (x.testBit 5).toNat ∧
+    (((x &&& 85) + ((x >>> 1) &&& 85)) % 256) >>> 6 = (x.testBit 6).toNat + (x.testBit 7).toNat := by
+  decide
+
+/-- Coefficient `2 * i + h` of `SamplePolyCBD_2`, for `h < 2`, from bits
+`4h` to `4h + 3` of byte `i`. -/
+theorem cbdVal2_byte (l : List U8) (i h : ℕ) (hh : h < 2) :
+    cbdVal 2 l (2 * i + h) =
+      (((l[i]!).val.testBit (4 * h)).toNat + ((l[i]!).val.testBit (4 * h + 1)).toNat : ℤ) -
+        (((l[i]!).val.testBit (4 * h + 2)).toNat + ((l[i]!).val.testBit (4 * h + 3)).toNat : ℤ) := by
+  simp only [cbdVal, Fin.sum_univ_two, Fin.val_zero, Fin.val_one, byteBit]
+  rw [show (2 * (2 * i + h) * 2 + 0) / 8 = i by omega, show (2 * (2 * i + h) * 2 + 1) / 8 = i by omega,
+    show (2 * (2 * i + h) * 2 + 2 + 0) / 8 = i by omega, show (2 * (2 * i + h) * 2 + 2 + 1) / 8 = i by omega,
+    show (2 * (2 * i + h) * 2 + 0) % 8 = 4 * h by omega, show (2 * (2 * i + h) * 2 + 1) % 8 = 4 * h + 1 by omega,
+    show (2 * (2 * i + h) * 2 + 2 + 0) % 8 = 4 * h + 2 by omega,
+    show (2 * (2 * i + h) * 2 + 2 + 1) % 8 = 4 * h + 3 by omega]
+  push_cast
+  ring
 
 theorem sample_cbd2_loop_spec (buf : Array U8 128#usize)
     (iter : core.ops.range.Range Usize) (out : MlkemPoly)
-    (he : iter.end.val = 32) (hs : iter.start.val = 0) :
-    mid.mlkem.sample_cbd2_loop0 iter buf out ⦃ r => ∀ p < 256, (r.val[p]!).val = cbdVal 2 buf.val p ⦄ := by
-  unfold mid.mlkem.sample_cbd2_loop0
-  apply WP.spec_mono (range_loop 32 (fun j (o : MlkemPoly) =>
-    ∀ p < 8 * j, (o.val[p]!).val = cbdVal 2 buf.val p) _ _ iter out he (by omega) (by rw [hs]; intro p hp; omega))
+    (he : iter.end.val = 128) (hs : iter.start.val = 0) :
+    mid.mlkem.sample_cbd2_loop iter buf out ⦃ r => ∀ p < 256, (r.val[p]!).val = cbdVal 2 buf.val p ⦄ := by
+  unfold mid.mlkem.sample_cbd2_loop
+  apply WP.spec_mono (range_loop 128 (fun j (o : MlkemPoly) =>
+    ∀ p < 2 * j, (o.val[p]!).val = cbdVal 2 buf.val p) _ _ iter out he (by omega) (by rw [hs]; intro p hp; omega))
   · intro r hr
     exact hr
   · intro it o he hs hinv
     simp only
-    unfold mid.mlkem.sample_cbd2_loop0.body
+    unfold mid.mlkem.sample_cbd2_loop.body
     step as ⟨o', it1, ho, he1⟩
     split_ifs at ho with hlt
     · obtain ⟨rfl, hst⟩ := ho
       simp only
+      step as ⟨b, hb⟩
       step as ⟨i1, hi1⟩
-      step as ⟨i2, hi2⟩
+      step as ⟨i2, hi2, _⟩
       step as ⟨i3, hi3⟩
+      step as ⟨d, hd⟩
       step as ⟨i4, hi4⟩
       step as ⟨i5, hi5⟩
-      step as ⟨i6, hi6⟩
+      step as ⟨i6, hi6, _⟩
       step as ⟨i7, hi7⟩
       step as ⟨i8, hi8⟩
-      step as ⟨t, ht⟩
       step as ⟨i9, hi9⟩
-      step as ⟨i10, hi10, _⟩
-      step as ⟨i11, hi11⟩
-      step as ⟨d, hd⟩
-      step with sample_cbd2_inner_spec it.start d (by omega) { start := 0#usize, «end» := 8#usize } o rfl rfl
-        as ⟨out1, hin1, hout1⟩
-      have htv : t.val = leNat [i2, i4, i6, i8] := val_of_fromLEBytes32 [i2, i4, i6, i8] t ht
-      have hw : ∀ k < 4, [i2, i4, i6, i8][k]! = buf.val[4 * it.start.val + k]! := by
-        intro k hk
-        have hb : 4 * it.start.val + k < buf.val.length := by simp; omega
-        rw [List.getElem!_eq_getElem?_getD (l := buf.val), List.getElem?_eq_getElem hb, Option.getD_some]
-        interval_cases k <;> simp [hi2, hi4, hi6, hi8, hi1, hi3, hi5, hi7]
-      have hbit : ∀ m < 32, t.val.testBit m =
-          (buf.val[(8 * (4 * it.start.val) + m) / 8]!).val.testBit ((8 * (4 * it.start.val) + m) % 8) := by
-        intro m hm
-        rw [htv]
-        exact word_bit _ _ _ 4 m hw (by omega)
-      have hM : (1431655765#u32).val = 1431655765 := rfl
-      have hi9v : i9.val = t.val &&& 1431655765 := by rw [hi9, UScalar.val_and, hM]
-      have hi11v : i11.val = (t.val >>> 1) &&& 1431655765 := by rw [hi11, UScalar.val_and, hi10, hM]
-      have hdv : d.val = (t.val &&& 1431655765) + ((t.val >>> 1) &&& 1431655765) := by
-        have h1 : t.val &&& 1431655765 ≤ 1431655765 := Nat.and_le_right
-        have h2 : (t.val >>> 1) &&& 1431655765 ≤ 1431655765 := Nat.and_le_right
-        rw [hd, core.num.U32.wrapping_add_val_eq, hi9v, hi11v]
-        exact Nat.mod_eq_of_lt (by simp [U32.size, U32.numBits]; omega)
+      step as ⟨i10, hi10⟩
+      step as ⟨a, ha⟩
+      step as ⟨i11, hi11, _⟩
+      step as ⟨i12, hi12⟩
+      step as ⟨i13, hi13⟩
+      step as ⟨i14, hi14, _⟩
+      step as ⟨i15, hi15⟩
+      step as ⟨i16, hi16⟩
+      step as ⟨i17, hi17⟩
+      step as ⟨a1, ha1⟩
+      have hx : b.val < 256 := by scalar_tac
+      have hM : (85#u8).val = 85 := rfl
+      have h3 : (3#u8).val = 3 := rfl
+      have hdv : d.val = ((b.val &&& 85) + ((b.val >>> 1) &&& 85)) % 256 := by
+        rw [hd, core.num.U8.wrapping_add_val_eq, hi1, hi3, UScalar.val_and, UScalar.val_and, hi2, hM,
+          UScalar.size_UScalarTyU8, U8.size, U8.numBits]
+        rfl
+      obtain ⟨c0, c1, c2, c3⟩ := cbd2_byte b.val hx
+      rw [← hdv] at c0 c1 c2 c3
+      have hi4v : i4.val = d.val &&& 3 := by rw [hi4, UScalar.val_and, h3]
+      have hi7v : i7.val = (d.val >>> 2) &&& 3 := by rw [hi7, UScalar.val_and, hi6, h3]
+      have hi12v : i12.val = (d.val >>> 4) &&& 3 := by rw [hi12, UScalar.val_and, hi11, h3]
+      have hi4lt : i4.val < 4 := by rw [hi4v]; exact Nat.lt_of_le_of_lt Nat.and_le_right (by norm_num)
+      have hi7lt : i7.val < 4 := by rw [hi7v]; exact Nat.lt_of_le_of_lt Nat.and_le_right (by norm_num)
+      have hi12lt : i12.val < 4 := by rw [hi12v]; exact Nat.lt_of_le_of_lt Nat.and_le_right (by norm_num)
+      have hi14lt : i14.val < 4 := by
+        rw [hi14, c3]
+        cases b.val.testBit 6 <;> cases b.val.testBit 7 <;> decide
+      have hi5v : i5.val = i4.val := by
+        rw [hi5, UScalar.hcast_val_eq]; exact Int.bmod_eq_of_le (by simp) (by simp; omega)
+      have hi8v : i8.val = i7.val := by
+        rw [hi8, UScalar.hcast_val_eq]; exact Int.bmod_eq_of_le (by simp) (by simp; omega)
+      have hi13v : i13.val = i12.val := by
+        rw [hi13, UScalar.hcast_val_eq]; exact Int.bmod_eq_of_le (by simp) (by simp; omega)
+      have hi15v : i15.val = i14.val := by
+        rw [hi15, UScalar.hcast_val_eq]; exact Int.bmod_eq_of_le (by simp) (by simp; omega)
+      have hi9v : i9.val = (i4.val : ℤ) - i7.val := by
+        rw [hi9, core.num.I16.wrapping_sub_val_eq, hi5v, hi8v]
+        exact Int.bmod_eq_of_le (by simp; omega) (by simp; omega)
+      have hi16v : i16.val = (i12.val : ℤ) - i14.val := by
+        rw [hi16, core.num.I16.wrapping_sub_val_eq, hi13v, hi15v]
+        exact Int.bmod_eq_of_le (by simp; omega) (by simp; omega)
+      have hbv : b = buf.val[it.start.val]! := by
+        have hlt' : it.start.val < buf.val.length := by simp; omega
+        rw [hb, List.getElem!_eq_getElem?_getD, List.getElem?_eq_getElem hlt', Option.getD_some]
+      have hlen : 2 * it.start.val + 1 < o.val.length := by simp; omega
       refine ⟨by rw [he1]; exact he, hst, by omega, fun p hp => ?_⟩
       rw [hst] at hp
-      by_cases hlo : 8 * it.start.val ≤ p
-      · rw [hin1 p hlo (by omega), hdv, cbd2_field _ _ (by omega), cbd2_field _ _ (by omega), cbdVal]
-        simp only [Fin.sum_univ_two, Fin.val_zero, Fin.val_one, byteBit]
-        rw [hbit _ (by omega), hbit _ (by omega), hbit _ (by omega), hbit _ (by omega),
-          show 8 * (4 * it.start.val) + 2 * (2 * (p - 8 * it.start.val)) = 2 * p * 2 + 0 by omega,
-          show 8 * (4 * it.start.val) + (2 * (2 * (p - 8 * it.start.val)) + 1) = 2 * p * 2 + 1 by omega,
-          show 8 * (4 * it.start.val) + 2 * (2 * (p - 8 * it.start.val) + 1) = 2 * p * 2 + 2 + 0 by omega,
-          show 8 * (4 * it.start.val) + (2 * (2 * (p - 8 * it.start.val) + 1) + 1) = 2 * p * 2 + 2 + 1 by omega]
-      · rw [hout1 p (by omega)]
-        exact hinv p (by omega)
+      rw [ha1, Array.set_val_eq, hi17, hi10]
+      by_cases hp1 : p = 2 * it.start.val + 1
+      · subst hp1
+        rw [getElem!_set_self _ _ _ (by simp [ha]; omega), hi16v, hi12v, hi14, c2, c3,
+          cbdVal2_byte _ _ 1 (by omega), ← hbv]
+        push_cast
+        ring_nf
+      · rw [getElem!_set_ne _ _ _ _ (Ne.symm hp1), ha, Array.set_val_eq, hi10]
+        by_cases hp0 : p = 2 * it.start.val
+        · subst hp0
+          rw [getElem!_set_self _ _ _ (by omega), hi9v, hi4v, hi7v, c0, c1,
+            show 2 * it.start.val = 2 * it.start.val + 0 by omega, cbdVal2_byte _ _ 0 (by omega), ← hbv]
+          push_cast
+          ring_nf
+        · rw [getElem!_set_ne _ _ _ _ (Ne.symm hp0)]
+          exact hinv p (by omega)
     · obtain ⟨rfl, hst⟩ := ho
       simp only [WP.spec_ok]
-      have : it.start.val = 32 := by omega
+      have : it.start.val = 128 := by omega
       rw [this] at hinv
       exact hinv
 
@@ -976,8 +936,8 @@ theorem sample_cbd2_spec {η : Η} (hη : η.val = 2) (buf : Array U8 128#usize)
       Holds (-2) 2 256 r.val (SamplePolyCBD (toVec (64 * η.val) buf.val (by rw [hη]; exact buf.property))) ⦄ := by
   unfold mid.mlkem.sample_cbd2
   step as ⟨i, hi⟩
-  have h32 : i.val = 32 := by rw [hi]; simp [mid.mlkem.N]
-  apply WP.spec_mono (sample_cbd2_loop_spec buf _ out h32 rfl)
+  have h128 : i.val = 128 := by rw [hi]; simp [mid.mlkem.N]
+  apply WP.spec_mono (sample_cbd2_loop_spec buf _ out h128 rfl)
   intro r hr
   exact cbd_holds hη buf.val _ r.val hr
 

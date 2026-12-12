@@ -50,14 +50,16 @@ p521 = { version = "0.14", features = ["ecdh", "getrandom"] }
 rind-jsonwebtoken = { path = "../rind-jsonwebtoken" }
 rind-rustls = { path = "../rind-rustls" }
 rsa = { version = "0.10", features = ["pkcs1v15"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
 sha1 = "0.11"
 sha2 = "0.11"
 sha3 = "0.12"
-slh-dsa = "=0.2.0-rc.5"
+slh-dsa = "=0.2.0"
 spake2plus = "0.1"
 # The benchmark harness tracks the runner's swole pin in flake.lock so the
 # harness and runner move together.
-swole = { git = "https://github.com/kixel-ai/swole", rev = "80e06eb967c0a7833a9a289ebac687eb301f1b91" }
+swole = { git = "https://github.com/kixel-ai/swole", rev = "123c9e7f25515c13e8a911a6f2648db0c7ef8a64" }
 # The release on RustCrypto's current curves; 0.5 is on the previous ones.
 voprf = { version = "=0.6.0-pre.2", default-features = false, features = ["ristretto255-ciphersuite"] }
 vrf-rfc9381 = { version = "0.0.7", features = ["edwards25519", "p256"] }
@@ -162,6 +164,10 @@ harness = false
 
 [[bench]]
 name = "chacha20poly1305"
+harness = false
+
+[[bench]]
+name = "aead_sealer"
 harness = false
 
 [[bench]]

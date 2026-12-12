@@ -6,7 +6,8 @@ use core::mem::ManuallyDrop;
 use crate::Error;
 use crate::low::{Entry, Zeroable, ZeroableRef, zeroise_value};
 use crate::mid::aes_gcm::AesGcm;
-use crate::mid::chacha20poly1305::ChaCha20Poly1305;
+use crate::mid::chacha20poly1305::{ChaCha20Poly1305, ChaCha20Poly1305Sealer};
+use crate::mid::gcm_sealer::GcmSealer;
 use crate::mid::rng::{RandomSource, SystemRandom};
 use crate::mid::xchacha20poly1305::XChaCha20Poly1305;
 
@@ -100,25 +101,25 @@ impl Algorithm {
 /// AES-128 in GCM mode, with a 16-byte key.
 pub static AES_128_GCM: Algorithm = Algorithm {
     id: AlgorithmId::Aes128Gcm,
-    expand: Sealer::<AesGcm>::expand,
+    expand: Expanded::<AesGcm>::expand,
 };
 
 /// AES-192 in GCM mode, with a 24-byte key.
 pub static AES_192_GCM: Algorithm = Algorithm {
     id: AlgorithmId::Aes192Gcm,
-    expand: Sealer::<AesGcm>::expand,
+    expand: Expanded::<AesGcm>::expand,
 };
 
 /// AES-256 in GCM mode, with a 32-byte key.
 pub static AES_256_GCM: Algorithm = Algorithm {
     id: AlgorithmId::Aes256Gcm,
-    expand: Sealer::<AesGcm>::expand,
+    expand: Expanded::<AesGcm>::expand,
 };
 
 /// ChaCha20-Poly1305 from RFC 8439, with a 32-byte key.
 pub static CHACHA20_POLY1305: Algorithm = Algorithm {
     id: AlgorithmId::ChaCha20Poly1305,
-    expand: Sealer::<ChaCha20Poly1305>::expand,
+    expand: Expanded::<ChaCha20Poly1305>::expand,
 };
 
 /// An AEAD key that seals with any nonce the caller gives it; wiped on drop.
@@ -225,6 +226,108 @@ impl Key {
     }
 }
 
+/// Seals one message in pieces as its plaintext arrives, for a message too
+/// large to buffer.
+///
+/// The pieces' ciphertexts in order, then [`Self::finish`]'s tag, are what
+/// [`Key::seal_in_place_separate_tag`] makes of the whole message, however it
+/// is split. It is not `Clone`, since a copy would encrypt two messages under
+/// one nonce, and it wipes its state on drop. Nothing opens in pieces: that
+/// would hand out plaintext before its tag is checked. Unlike [`Key`]'s
+/// one-shot calls, it links both algorithms' code into a program that uses
+/// it, whichever its keys are.
+///
+/// ```
+/// use rind::aead::*;
+///
+/// let key = Key::new(&AES_256_GCM, &[0x42; 32]).unwrap();
+/// let nonce = || Nonce::assume_unique_for_key([7; 12]);
+///
+/// let mut message = *b"hello, world";
+/// let (first, second) = message.split_at_mut(5);
+/// let mut sealer = Sealer::new(&key, nonce(), b"header").unwrap();
+/// sealer.update(first).unwrap();
+/// sealer.update(second).unwrap();
+/// let tag = sealer.finish();
+///
+/// let plaintext = key
+///     .open_in_place_separate_tag(nonce(), b"header", tag, &mut message)
+///     .unwrap();
+/// assert_eq!(plaintext, b"hello, world");
+/// ```
+pub struct Sealer<'a>(SealerState<'a>);
+
+// All-zero is the `AesGcm` variant of an all-zero `GcmSealer`, which
+// `Zeroable` requires to be valid.
+#[allow(
+    clippy::large_enum_variant,
+    reason = "fires only where Poly1305's state is large, and the sealer lives once per message"
+)]
+#[repr(u8)]
+enum SealerState<'a> {
+    AesGcm(GcmSealer<'a>),
+    ChaCha20Poly1305(ChaCha20Poly1305Sealer<'a>),
+}
+
+impl<'a> Sealer<'a> {
+    /// Starts sealing a message under `key` and `nonce`, authenticating `aad`.
+    ///
+    /// Fails with [`Error::WrongLength`] if `aad` is past AES-GCM's limit of
+    /// 2^61 - 1 bytes.
+    pub fn new(key: &'a Key, nonce: Nonce, aad: &[u8]) -> Result<Self, Error> {
+        Ok(Self(match &key.0 {
+            Inner::AesGcm(expanded) => {
+                SealerState::AesGcm(GcmSealer::new(&expanded.key, &nonce.0, aad)?)
+            }
+            Inner::ChaCha20Poly1305(expanded) => SealerState::ChaCha20Poly1305(
+                ChaCha20Poly1305Sealer::new(&expanded.key, &nonce.0, aad),
+            ),
+        }))
+    }
+
+    /// Encrypts the message's next piece in place, of any length.
+    ///
+    /// Fails with [`Error::WrongLength`], leaving `in_out` unchanged, if the
+    /// message would pass the algorithm's limit: 2^36 - 32 bytes for AES-GCM,
+    /// and 2^38 - 64 bytes for ChaCha20-Poly1305.
+    pub fn update(&mut self, in_out: &mut [u8]) -> Result<(), Error> {
+        match &mut self.0 {
+            SealerState::AesGcm(sealer) => sealer.update(in_out),
+            SealerState::ChaCha20Poly1305(sealer) => sealer.update(in_out),
+        }
+    }
+
+    /// Returns the message's tag.
+    pub fn finish(mut self) -> Tag {
+        Tag(match &mut self.0 {
+            SealerState::AesGcm(sealer) => sealer.finish(),
+            SealerState::ChaCha20Poly1305(sealer) => sealer.finish(),
+        })
+    }
+}
+
+impl Drop for Sealer<'_> {
+    fn drop(&mut self) {
+        // Wipes the discriminant and the space a smaller variant leaves
+        // unused, not only the variant's own state.
+        zeroise_value(self);
+    }
+}
+
+impl Zeroable for Sealer<'_> {}
+
+impl fmt::Debug for Sealer<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let algorithm = match &self.0 {
+            SealerState::AesGcm(sealer) => aes_gcm_id(sealer.key_len()),
+            SealerState::ChaCha20Poly1305(_) => AlgorithmId::ChaCha20Poly1305,
+        };
+        f.debug_struct("Sealer")
+            .field("algorithm", &algorithm)
+            .finish_non_exhaustive()
+    }
+}
+
 // All-zero is the `AesGcm` variant with an all-zero key and table and a
 // `None` `ZeroableRef`, which `Zeroable` requires to be valid: every other
 // field is a plain integer or vector. A cipher's drop does nothing but wipe
@@ -241,14 +344,15 @@ impl Key {
 #[derive(Clone)]
 #[repr(u8)]
 enum Inner {
-    AesGcm(Sealer<AesGcm>),
-    ChaCha20Poly1305(Sealer<ChaCha20Poly1305>),
+    AesGcm(Expanded<AesGcm>),
+    ChaCha20Poly1305(Expanded<ChaCha20Poly1305>),
 }
 
 /// An expanded key with its cipher's code, which it reaches only through
-/// `ops`: matching on [`Inner`] then names no cipher's code.
+/// `ops`: matching on [`Inner`] then names no cipher's code, but in
+/// [`Sealer::new`], which names both ciphers' sealers.
 #[derive(Clone)]
-struct Sealer<C: Cipher> {
+struct Expanded<C: Cipher> {
     key: ManuallyDrop<C>,
     ops: ZeroableRef<Ops<C>>,
 }
@@ -272,7 +376,7 @@ trait Cipher: Clone + 'static {
     /// Expands `key`, which the caller has checked is the algorithm's length.
     fn new(key: &[u8]) -> Self;
 
-    fn inner(sealer: Sealer<Self>) -> Inner;
+    fn inner(expanded: Expanded<Self>) -> Inner;
 
     /// Wipes and frees what the key keeps on the heap, before [`Inner`]'s
     /// whole-value wipe, which skips the key's drop.
@@ -295,7 +399,7 @@ trait Cipher: Clone + 'static {
     ) -> Result<(), Error>;
 }
 
-impl<C: Cipher> Sealer<C> {
+impl<C: Cipher> Expanded<C> {
     /// Expands `key` into an [`Inner`].
     ///
     /// Not inlined, so each function wraps a value in one layer, and LLVM
@@ -342,8 +446,8 @@ impl Cipher for AesGcm {
         Self::new(key)
     }
 
-    fn inner(sealer: Sealer<Self>) -> Inner {
-        Inner::AesGcm(sealer)
+    fn inner(expanded: Expanded<Self>) -> Inner {
+        Inner::AesGcm(expanded)
     }
 
     #[cfg(any(rind_backend = "x86_64", rind_backend = "aarch64"))]
@@ -381,8 +485,8 @@ impl Cipher for ChaCha20Poly1305 {
         Self::new(key.try_into().unwrap())
     }
 
-    fn inner(sealer: Sealer<Self>) -> Inner {
-        Inner::ChaCha20Poly1305(sealer)
+    fn inner(expanded: Expanded<Self>) -> Inner {
+        Inner::ChaCha20Poly1305(expanded)
     }
 
     fn seal(
@@ -410,16 +514,21 @@ impl fmt::Debug for Key {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         // An id, not the static, so formatting links no other cipher's code.
         let algorithm = match &self.0 {
-            Inner::AesGcm(sealer) => match sealer.key.key_len() {
-                16 => AlgorithmId::Aes128Gcm,
-                24 => AlgorithmId::Aes192Gcm,
-                _ => AlgorithmId::Aes256Gcm,
-            },
+            Inner::AesGcm(expanded) => aes_gcm_id(expanded.key.key_len()),
             Inner::ChaCha20Poly1305(_) => AlgorithmId::ChaCha20Poly1305,
         };
         f.debug_struct("Key")
             .field("algorithm", &algorithm)
             .finish_non_exhaustive()
+    }
+}
+
+/// The AES-GCM algorithm of a `key_len`-byte key.
+fn aes_gcm_id(key_len: usize) -> AlgorithmId {
+    match key_len {
+        16 => AlgorithmId::Aes128Gcm,
+        24 => AlgorithmId::Aes192Gcm,
+        _ => AlgorithmId::Aes256Gcm,
     }
 }
 
@@ -437,8 +546,8 @@ impl Inner {
     /// wipe of this, or of a value holding it, must first.
     fn release(&mut self) {
         match self {
-            Self::AesGcm(sealer) => Cipher::release(&mut *sealer.key),
-            Self::ChaCha20Poly1305(sealer) => Cipher::release(&mut *sealer.key),
+            Self::AesGcm(expanded) => Cipher::release(&mut *expanded.key),
+            Self::ChaCha20Poly1305(expanded) => Cipher::release(&mut *expanded.key),
         }
     }
 }

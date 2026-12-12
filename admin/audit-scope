@@ -164,22 +164,17 @@ def classify(f):
             if HIGH_PHASE2.search(name):
                 return "2", "`high`: protocols (OPRF, FROST, SPAKE2+, OPAQUE, VRF, blind RSA, KDFs)"
             return "1", "`high`: keys, signatures, encodings, and hashing"
-        if rest[0] in ("fips", "fips.rs", "fips_rng.rs"):
-            return "2", "`rind` FIPS build glue"
         return "1", "`rind` crate root: public API and errors"
     if p[0] == "rind-rustls":
         return ("1", "`rind-rustls`: the TLS provider") if p[1] == "src" and f.endswith(".rs") else None
     if p[0] in BINDINGS:
         # The Python `cryptography` drop-in ships as a separate package.
-        shipped = (
-            p[1] in ("src", "python", "include", "module")
-            or f.startswith("rind-python/cryptography/pyrind_cryptography/")
-            or f in ("rind-fips/build.rs", "rind-fips/build/hmac.rs")
+        shipped = p[1] in ("src", "python") or f.startswith(
+            "rind-python/cryptography/pyrind_cryptography/"
         )
         if f.endswith((".rs", ".py", ".c", ".h")) and shipped:
             return "2", f"`{p[0]}`: " + {
                 "rind-python": "Python bindings and the `cryptography` drop-in",
-                "rind-fips": "FIPS module (unpublished)",
             }[p[0]]
         return None
     if p[0].startswith("rind-") and p[0] not in OUT:
@@ -208,8 +203,6 @@ def scan():
     inventory = {(ph, f) for ph, _, f, _, _ in rows}
     required = (
         ("1", "rind/build.rs"),
-        ("2", "rind-fips/build.rs"),
-        ("2", "rind-fips/build/hmac.rs"),
     )
     missing = [f"{f} (Phase {ph})" for ph, f in required if (ph, f) not in inventory]
     if missing:

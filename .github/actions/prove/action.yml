@@ -3,7 +3,7 @@ description: Run an `admin/prove` check that the prove workflow caches, and on m
 
 inputs:
   check:
-    description: The check's `admin/prove` arguments, `hol-light <arch>`, `cosim`, or `lean`, which `admin/prove key` takes too.
+    description: The check's `admin/prove` arguments, `hol-light <arch>` or `cosim`, which `admin/prove key` takes too.
     required: true
   key:
     description: The key the workflow computed for the check, empty where it computed none.
@@ -13,7 +13,7 @@ runs:
   using: composite
   steps:
     # On a push to main, another run may have saved a HOL Light job's key
-    # since `keys` looked; `lean` and `cosim` look their keys up only here.
+    # since `keys` looked; `cosim` looks its key up only here.
     - name: Look up
       id: cache
       if: github.event_name == 'push' && inputs.key != ''
@@ -53,11 +53,7 @@ runs:
         LOOKED_UP: ${{ inputs.key }}
         FAST: ${{ steps.prefix.outcome == 'success' && '--fast' || '' }}
       run: |
-        if [[ $CHECK == lean ]]; then
-          nix develop .#prove --command admin/prove lean
-        else
-          nix develop .#hol-light --command admin/prove $FAST $CHECK
-        fi
+        nix develop .#hol-light --command admin/prove $FAST $CHECK
         key=$(<".tmp/prove/keys/${CHECK// /-}")
         echo "checked $key"
         if [[ -n $LOOKED_UP && $key != "$LOOKED_UP" ]]; then

@@ -5,10 +5,10 @@ use std::sync::Arc;
 
 use rustls::crypto::CryptoProvider;
 #[cfg(not(target_family = "wasm"))]
-use rustls::crypto::{aws_lc_rs, ring};
+use rustls::crypto::aws_lc_rs;
 use rustls::pki_types::pem::PemObject;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer};
-use rustls::quic::{self, Connection, DirectionalKeys, KeyChange, PacketKey, Version};
+use rustls::quic::{self, Connection, DirectionalKeys, KeyChange, PacketKey, Space, Version};
 use rustls::{CipherSuite, ClientConfig, RootCertStore, ServerConfig, Side, SupportedCipherSuite};
 #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
 use wasm_bindgen_test::wasm_bindgen_test as test;
@@ -16,7 +16,7 @@ use wasm_bindgen_test::wasm_bindgen_test as test;
 /// The providers rind runs against.
 #[cfg(not(target_family = "wasm"))]
 fn others() -> [CryptoProvider; 2] {
-    [aws_lc_rs::default_provider(), ring::default_provider()]
+    [aws_lc_rs::default_provider(), super::ring_provider()]
 }
 
 /// rustls's own providers build for neither wasm target, so there rind runs
@@ -61,15 +61,9 @@ fn all_suites() {
         rind_rustls::cipher_suite::TLS13_AES_256_GCM_SHA384,
         rind_rustls::cipher_suite::TLS13_CHACHA20_POLY1305_SHA256,
     ] {
-        let rind: Arc<_> = CryptoProvider {
-            cipher_suites: vec![suite],
-            ..all_provider()
-        }
-        .into();
         for other in others() {
-            let other = Arc::new(other);
-            handshake(suite, rind.clone(), other.clone(), Side::Client);
-            handshake(suite, other, rind.clone(), Side::Server);
+            handshake(suite, all_provider(), other.clone(), Side::Client);
+            handshake(suite, other, all_provider(), Side::Server);
         }
     }
 }
@@ -175,15 +169,20 @@ fn per_path_packets() {
 
 fn handshake(
     suite: SupportedCipherSuite,
-    client_provider: Arc<CryptoProvider>,
-    server_provider: Arc<CryptoProvider>,
+    mut client_provider: CryptoProvider,
+    server_provider: CryptoProvider,
     rind: Side,
 ) {
+    // Both peers need AES-128-GCM for Initial packets. Negotiate the suite
+    // under test by preferring the client's own implementation of it.
+    client_provider
+        .cipher_suites
+        .sort_by_key(|candidate| candidate.suite() != suite.suite());
     println!("{:?}: client {client_provider:?}", suite.suite());
 
     let mut client = Connection::Client(
         quic::ClientConnection::new(
-            client_config(client_provider),
+            client_config(client_provider.into()),
             Version::V1,
             "localhost".try_into().unwrap(),
             b"client params".to_vec(),
@@ -192,16 +191,21 @@ fn handshake(
     );
     let mut server = Connection::Server(
         quic::ServerConnection::new(
-            server_config(server_provider),
+            server_config(server_provider.into()),
             Version::V1,
             b"server params".to_vec(),
         )
         .unwrap(),
     );
 
-    assert!(step(&mut client, &mut server).is_none());
-    let server_hs = step(&mut server, &mut client).unwrap();
-    let client_hs = step(&mut client, &mut server).unwrap();
+    assert!(step(&mut client, &mut server, Space::Initial).is_none());
+    let server_hs = step(&mut server, &mut client, Space::Initial).unwrap_or_else(|| {
+        // A ring server requests P-384 when the client sent only hybrid
+        // and X25519 shares. TLS 1.3 permits one HelloRetryRequest.
+        assert!(step(&mut client, &mut server, Space::Initial).is_none());
+        step(&mut server, &mut client, Space::Initial).unwrap()
+    });
+    let client_hs = step(&mut client, &mut server, Space::Initial).unwrap();
     let (KeyChange::Handshake { keys: server_hs }, KeyChange::Handshake { keys: client_hs }) =
         (server_hs, client_hs)
     else {
@@ -209,8 +213,8 @@ fn handshake(
     };
     check_keys(&client_hs, &server_hs);
 
-    let server_1rtt = step(&mut server, &mut client).unwrap();
-    let client_1rtt = step(&mut client, &mut server).unwrap();
+    let server_1rtt = step(&mut server, &mut client, Space::Handshake).unwrap();
+    let client_1rtt = step(&mut client, &mut server, Space::Handshake).unwrap();
     assert!(!client.is_handshaking() && !server.is_handshaking());
     assert_eq!(client.negotiated_cipher_suite(), Some(suite));
     assert_eq!(server.negotiated_cipher_suite(), Some(suite));
@@ -263,7 +267,7 @@ fn handshake(
 }
 
 /// Drives `send` until it changes keys or runs dry, and feeds its output to `recv`.
-fn step(send: &mut Connection, recv: &mut Connection) -> Option<KeyChange> {
+fn step(send: &mut Connection, recv: &mut Connection, space: Space) -> Option<KeyChange> {
     let mut buf = Vec::new();
     let change = loop {
         let prev = buf.len();
@@ -274,7 +278,7 @@ fn step(send: &mut Connection, recv: &mut Connection) -> Option<KeyChange> {
             break None;
         }
     };
-    recv.read_hs(&buf).unwrap();
+    recv.read_hs_in_space(&buf, space).unwrap();
     assert_eq!(recv.alert(), None);
     change
 }

@@ -870,12 +870,12 @@ impl FixedPoint {
     fn select(&self, digit: u8) -> AffineMontPoint {
         let mut xy = [0; 8];
         // Fold zero to one. The mixed adder needs a finite second operand.
-        let digit = digit | (1 ^ ((digit | digit.wrapping_neg()) >> 7));
-        for (index, row) in (1u8..=15).zip(&self.0) {
-            let diff = index ^ digit;
-            // Keep the selector opaque so the compiler leaves the scan intact.
-            let nonzero = core::hint::black_box((diff | diff.wrapping_neg()) >> 7);
-            let mask = u64::from(nonzero).wrapping_sub(1);
+        // Each test is a hidden word, so the compiler can neither read it as
+        // a comparison nor skip the scan, which it would do with a branch on
+        // the secret digit where the CPU has no conditional move.
+        let digit = u64::from(digit) | low::ct::is_zero(u64::from(digit));
+        for (index, row) in (1u64..=15).zip(&self.0) {
+            let mask = low::ct::is_zero(index ^ digit).wrapping_neg();
             for (output, word) in xy.iter_mut().zip(row) {
                 *output |= word & mask;
             }
@@ -1425,9 +1425,15 @@ impl Scalar {
 
         // Whether a scalar is in range is public: a key or signature is refused
         // on it, and a rejected nonce candidate says nothing of the one accepted.
-        match low::ct::into_public(reduced.private_eq(&self) & !self.is_zero()) {
-            true => Ok(self),
-            false => Err(KeyFormatError::ScalarOutOfRange.into()),
+        // In words, 0 or 1, each hidden as it is widened: two bools merged
+        // become a condition register bit on PowerPC, which without `isel`
+        // it turns back into a word with a branch.
+        let equal = low::ct::opaque(u64::from(reduced.private_eq(&self)));
+        let zero = low::ct::opaque(u64::from(self.is_zero()));
+        let in_range = equal & (zero ^ 1);
+        match low::ct::into_public(in_range) {
+            1 => Ok(self),
+            _ => Err(KeyFormatError::ScalarOutOfRange.into()),
         }
     }
 

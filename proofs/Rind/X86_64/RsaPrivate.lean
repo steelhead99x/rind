@@ -747,13 +747,15 @@ theorem crt_ifma_spec (key : mid.rsa_priv.RsaPrivateKey) (hinv : PrivKeyInv key)
   omega
 
 theorem equals_spec {N : Usize} (x y : low.posint.PosInt N) (hx : x.used.val ≤ N.val) (hy : y.used.val ≤ N.val) :
-    low.posint.PosInt.equals x y ⦃ b =>
-      b = decide (wordsNat (lowWords x x.used) = wordsNat (lowWords y y.used)) ⦄ := by
+    low.posint.PosInt.equals x y ⦃ r =>
+      r.val = if wordsNat (lowWords x x.used) = wordsNat (lowWords y y.used) then 1 else 0 ⦄ := by
   unfold low.posint.PosInt.equals low.posint.PosInt.as_words
   step*
   have hs : s.val = lowWords x x.used := by simp [lowWords, s_post]
   have hs1 : s1.val = lowWords y y.used := by simp [lowWords, s1_post]
-  rw [b_post, hs, hs1]
+  have hc : (core.convert.num.FromU64Bool.from b).val = b.toNat := by cases b <;> rfl
+  rw [hc, b_post, hs, hs1]
+  split <;> simp_all
 
 /-- What `private_op` returns for `c`: refusing with `WrongLength` a `c` not
 below `n`, and otherwise RSASP1 of `c`, at `n`'s width, which raised to `e`
@@ -785,7 +787,7 @@ theorem fault_check_spec (key : mid.rsa_priv.RsaPrivateKey) (hinv : PrivKeyInv k
       | core.result.Result.Ok c2 => do
         let b2 ← low.posint.PosInt.equals c2 c
         let b3 ← low.ct.into_public b2
-        if b3 then ok (core.result.Result.Ok m) else ok (core.result.Result.Err error.Error.Fault)
+        if b3 = 1#u64 then ok (core.result.Result.Ok m) else ok (core.result.Result.Err error.Error.Fault)
       | core.result.Result.Err _ => ok (core.result.Result.Err error.Error.Fault)) ⦃ r =>
         PrivateOpResult key c r ⦄ := by
   have hpub := hinv.1
@@ -806,11 +808,18 @@ theorem fault_check_spec (key : mid.rsa_priv.RsaPrivateKey) (hinv : PrivKeyInv k
       rw [hc2u, hc2v, ← hmv, hmu]
     split
     · rename_i heq
-      rw [hb2, decide_eq_true_iff, hc2] at heq
+      have heq : wordsNat (lowWords c2 c2.used) = wordsNat (lowWords c c.used) := by
+        by_contra hne
+        have : b2.val = 0 := by rw [hb2, ite_eq_right hne]
+        rw [heq] at this; simp at this
+      rw [hc2] at heq
       simp only [WP.spec_ok]
       exact ⟨hlt, hmu, hmv, heq⟩
     · rename_i hne
-      rw [hb2, decide_eq_true_iff, hc2] at hne
+      have hne : wordsNat (lowWords c2 c2.used) ≠ wordsNat (lowWords c c.used) := by
+        intro heq
+        exact hne (UScalar.eq_of_val_eq (by rw [hb2, ite_eq_left heq]; rfl))
+      rw [hc2] at hne
       simp only [WP.spec_ok]
       exact Or.inr ⟨rfl, hlt, hne⟩
   · exfalso
@@ -840,9 +849,18 @@ theorem private_op_spec (havx : ∃ t, low.x86_64.cpu.HaveAvx2.check = ok t)
   subst hn
   step with less_than_spec c key.public.nInt hcu hnk as ⟨b, hb⟩
   split
+  · rename_i hge
+    have hge : wordsNat (lowWords key.public.nInt key.public.nInt.used) ≤ wordsNat (lowWords c c.used) := by
+      by_contra hc
+      have : b = 1#u64 := UScalar.eq_of_val_eq (by rw [hb, ite_eq_left (by omega)]; rfl)
+      simp [this] at hge
+    simp only [WP.spec_ok]
+    exact Or.inl ⟨rfl, hge⟩
   · rename_i hlt
     have hlt : wordsNat (lowWords c c.used) < wordsNat (lowWords key.public.nInt key.public.nInt.used) := by
-      simpa [hb] using hlt
+      by_contra hc
+      have : b = 0#u64 := UScalar.eq_of_val_eq (by rw [hb, ite_eq_right hc]; rfl)
+      revert hlt; rw [this]; decide
     unfold low.x86_64.rsa_ifma.IfmaCrt.runs
     by_cases hw : key.ifma.w = 0#usize
     · simp only [hw, bne_self_eq_false, bind_ok, Bool.false_eq_true, ↓reduceIte]
@@ -876,11 +894,6 @@ theorem private_op_spec (havx : ∃ t, low.x86_64.cpu.HaveAvx2.check = ok t)
         · omega
         · exact h0
       exact fault_check_spec key hinv hPn hifma c hcu hlt m hmu (hml.trans hmv) hmz
-  · rename_i hge
-    have hge : wordsNat (lowWords key.public.nInt key.public.nInt.used) ≤ wordsNat (lowWords c c.used) := by
-      simpa [hb] using hge
-    simp only [WP.spec_ok]
-    exact Or.inl ⟨rfl, hge⟩
 
 /-- `private_op_spec` for RSA-2048, primes of 16 words and a modulus of 32,
 with BMI2 and ADX, by either CRT: the Montgomery products at both widths are

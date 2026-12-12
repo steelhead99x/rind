@@ -364,6 +364,7 @@ files = [
   "rind/src/low/x86_64/mlkem_tobytes.rs",
   "rind/src/low/x86_64/mlkem_tomont.rs",
   "rind/src/low/x86_64/mlkem_unpack.rs",
+  "proofs/verified-garbage/RindIsa/X86_64/S2nMlKem.lean",
 ]
 
 [[source]]
@@ -512,7 +513,18 @@ copyright = [
   "Copyright (c) 2017-2024 The OpenSSL Project Authors",
   "Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.",
 ]
-files = ["rind/src/low/x86_64/sha3_keccak_f1600.rs"]
+files = [
+  "rind/src/low/x86_64/sha3_keccak_f1600.rs",
+  "proofs/verified-garbage/RindIsa/X86_64/S2nKeccak.lean",
+]
+
+[[source]]
+license = "Apache-2.0 OR ISC OR MIT-0"
+copyright = ["Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved."]
+files = [
+  "rind/src/low/x86_64/sha3_keccak4_f1600_alt.rs",
+  "proofs/verified-garbage/RindIsa/X86_64/S2nKeccak4.lean",
+]
 
 # Imports. The output headers name the exact upstream sources and revisions.
 
@@ -806,3 +818,8 @@ files = ["rind/src/low/x86_64/hacl/gcm*.s"]
 license = "Apache-2.0"
 copyright = ["Copyright 2005-2026 The OpenSSL Project Authors. All Rights Reserved."]
 files = ["rind/src/low/x86_64/openssl/*.s"]
+
+[[source]]
+license = "Apache-2.0 OR ISC OR MIT-0"
+copyright = ["Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved."]
+files = ["proofs/verified-garbage/RindIsa/X86_64/MulP521.lean"]

@@ -6,6 +6,7 @@
 
 use super::cpu::HaveNeon;
 use super::poly1305_arm::Poly1305Neon;
+use crate::low::generic::poly1305_32;
 use crate::low::portable::poly1305::Hacl;
 
 pub(crate) enum Poly1305 {
@@ -23,6 +24,46 @@ impl Poly1305 {
             // not measured. ChaCha20's setup links libcrux-hacl-rs and
             // libcrux-macros on this backend either way.
             None => Self::Portable(Hacl::new(key)),
+        }
+    }
+
+    pub(crate) fn add_bytes(&mut self, bytes: &[u8]) {
+        match self {
+            Self::Neon(p) => p.add_bytes(bytes),
+            Self::Portable(p) => p.add_bytes(bytes),
+        }
+    }
+
+    pub(crate) fn finish(self) -> [u8; 16] {
+        match self {
+            Self::Neon(p) => p.finish(),
+            Self::Portable(p) => p.finish(),
+        }
+    }
+}
+
+/// Poly1305 over any length, for a message sealed in pieces: as
+/// [`Poly1305`], but without NEON rind's 26-bit Poly1305, since HACL*'s
+/// refuses more than 2^32 - 1 bytes in all.
+// All zeroes is the `Neon` variant, discriminant 0, of an all-zero
+// `Poly1305Neon`, which `Zeroable` requires to be valid.
+#[repr(u8)]
+#[expect(
+    clippy::large_enum_variant,
+    reason = "a sealer holds one, inline, so boxing would only add an allocation"
+)]
+pub(crate) enum Unbounded {
+    Neon(Poly1305Neon),
+    Portable(poly1305_32::Poly1305),
+}
+
+impl crate::low::Zeroable for Unbounded {}
+
+impl Unbounded {
+    pub(crate) fn new(key: &[u8; 32]) -> Self {
+        match HaveNeon::check() {
+            Some(token) => Self::Neon(Poly1305Neon::new(key, token)),
+            None => Self::Portable(poly1305_32::Poly1305::new(key)),
         }
     }
 

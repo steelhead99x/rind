@@ -1,6 +1,8 @@
 module
 public import Rind.X86_64.Blockwise
 public import Rind.X86_64.Sha256Shaext
+import Rind.X86_64.Generated.S2nBignum
+import Rind.X86_64.HolBindings
 @[expose] public section
 open Aeneas Aeneas.Std Result rind.spec
 
@@ -8,14 +10,14 @@ open Aeneas Aeneas.Std Result rind.spec
 # SHA-1 and SHA-256's block functions on x86_64
 
 SHA-256's routines on the SHA extensions are proven: `Rind.X86_64.Sha256Shaext`
-restates their HOL Light proofs as axioms and proves the finish's padding. So is
+derives their contracts from generated axioms and proves the finish's padding. So is
 OpenSSL's AVX2 routine, `sha256_block_data_order_avx2`, which rind runs on CPUs
 with AVX2, BMI1, and BMI2 but not the SHA extensions: its HOL Light proof
 `SHA256_AVX2_SUBROUTINE_CORRECT`, in
 `proofs/hol-light/x86_64/sha256_block_data_order_avx2.ml` at rind's commit, that
 rind's naked function, as rind's Linux build emits it, computes s2n-bignum's
 `sha256_hash_blocks`, from awslabs/s2n-bignum#415 as rind's fork carries it, is
-restated below as an axiom about the Rust function `sha256_compress_blocks_avx2`
+the source of the generated axiom for `sha256_compress_blocks_avx2`
 around it, which this model translates for `x86_64-unknown-linux-gnu`. `admin/apple-bytes`
 checks that Apple's copy holds the same code and reads the same constants.
 No proof covers x86_64's other SHA-1 and SHA-256 block functions, so
@@ -59,13 +61,21 @@ pointer, where the routine keeps its frame, through the return address; `blocks`
 and the 64 bytes after it end below 2^64, as x86_64's user addresses do; the
 stack pointer is at least 1648, as page zero is never mapped; the linker places
 the table, which `K256`'s type aligns to 64 bytes, within the reach of the
-instructions that address it. The restatement, and that the function passes the
-pointers and block count the theorem names, are trusted. -/
-axiom sha256_compress_blocks_avx2_spec (t : low.x86_64.cpu.HaveAvx2)
+instructions that address it. The generator reads the pointers
+and block count from the call. -/
+theorem sha256_compress_blocks_avx2_spec (t : low.x86_64.cpu.HaveAvx2)
     (state : Std.Array U32 8#usize) (blocks : Slice U8) (hm : blocks.length % 64 = 0) :
     low.x86_64.sha256.sha256_compress_blocks_avx2 state blocks t ⦃ r =>
       words r.val = s2n.hashBlocks (fun i => rind.spec.words (((bv blocks.val).drop (64 * i)).take 64))
-        (words state.val) (blocks.length / 64) ⦄
+        (words state.val) (blocks.length / 64) ⦄ := by
+  apply WP.spec_mono (sha256_block_data_order_avx2_generated state blocks t hm)
+  intro r h
+  split at h
+  · rename_i he
+    rw [h, he]
+    rfl
+  · rw [shaStateWords _ (s2n.length_hashBlocks _ _ (by simp) _)] at h
+    exact h
 
 /-- The AVX2 block function compresses every whole block. -/
 theorem sha256_compress_blocks_avx2_compresses (t : low.x86_64.cpu.HaveAvx2) :

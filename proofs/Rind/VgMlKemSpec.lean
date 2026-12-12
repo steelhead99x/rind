@@ -32,7 +32,9 @@ A VG polynomial is a `Vector (Fin 3329) 256` and SymCrypt's a
 At ML-KEM-768 it composes them into the algorithms: where VG's K-PKE and
 internal algorithms finish, they compute SymCrypt's `K_PKE.KeyGen`,
 `K_PKE.Encrypt`, `K_PKE.Decrypt`, `KeyGen_internal`, `Encaps_internal`, and
-`Decaps_internal` (`kpkeKeyGen_eq` through `decapsInternal_eq`).
+`Decaps_internal` (`kpkeKeyGen_eq` through `decapsInternal_eq`). Success also
+witnesses that all nine unbounded samples finish, so if any diverges, VG
+must report its bound and rind must take the fallback.
 -/
 
 namespace rind.spec.vgMlKem
@@ -668,6 +670,14 @@ theorem sampleLoop_spec : ∀ (out : List Byte) (a r : List VG.Spec.MlKem.Zq), a
           obtain ⟨ih1, ih2⟩ := sampleLoop_spec out _ r (by omega) h
           exact ⟨by rw [ih1]; simp, by omega⟩
 
+/-- A successful bounded sample witnesses termination of the unbounded one. -/
+theorem sampleNTT_halts {iters : ℕ} {B : List Byte} {a : VG.Spec.MlKem.Poly}
+    (h : VG.Spec.MlKem.sampleNTT iters B = some a) : Halts B := by
+  obtain ⟨r, hr, -⟩ := Option.map_eq_some_iff.mp h
+  rw [xof_eq] at hr
+  exact ⟨iters, by simpa only [List.length_nil, Nat.zero_add] using
+    (sampleLoop_spec _ [] r (by simp) hr).2⟩
+
 /-- `SampleNTT`: where VG's loop finishes within `iters` iterations, it
 samples SymCrypt's polynomial. -/
 theorem sampleNTT_eq (iters : ℕ) (B : 𝔹 34) (a : VG.Spec.MlKem.Poly)
@@ -962,6 +972,69 @@ theorem encode_compress3 (d : ℕ) (u : PolyVector q (k .ML_KEM_768)) (h1 : 1 �
 theorem rho_768 (ek : 𝔹 (384 * k .ML_KEM_768 + 32)) :
     (ek.toList.drop (384 * 3)).take 32 = (slice ek (384 * k .ML_KEM_768) 32).toList := by
   rw [slice_toList]
+
+private theorem mapM_range_some {α : Type} {f : ℕ → Option α} {n : ℕ} {xs : List α}
+    (h : (List.range n).mapM f = some xs) (i : ℕ) (hi : i < n) : ∃ x, f i = some x := by
+  have hs := mapM_some _ _ _ h
+  have hi' : i < (List.range n).length := by simpa using hi
+  have hi'' : i < xs.length := by rwa [← hs.length_eq]
+  exact ⟨xs[i], by simpa using hs.get hi' hi''⟩
+
+/-- Each entry of a matrix VG returned finished within the same bound. -/
+theorem sampleMatrix_halts {n iters : ℕ} (ρ : 𝔹 32) {A : List (List VG.Spec.MlKem.Poly)}
+    (h : VG.Spec.MlKem.sampleMatrix n iters ρ.toList = some A) :
+    ∀ i : ℕ, i < n → ∀ j : ℕ, j < n → Halts (ρ ‖ #v[(j : Byte)] ‖ #v[(i : Byte)]).toList := by
+  intro i hi j hj
+  unfold VG.Spec.MlKem.sampleMatrix at h
+  obtain ⟨row, hrow⟩ := mapM_range_some h i hi
+  obtain ⟨a, ha⟩ := mapM_range_some hrow j hj
+  rw [append_toList, append_toList]
+  simpa using sampleNTT_halts ha
+
+/-- VG's key generation sampled the whole matrix from the first half of `G`. -/
+theorem keyGenInternal_halts {iters : ℕ} (d : 𝔹 32) {z : List Byte} {keys : List Byte × List Byte}
+    (h : VG.Spec.MlKem.keyGenInternal VG.Spec.MlKem.mlKem768 iters d.toList z = some keys) :
+    ∀ i : ℕ, i < 3 → ∀ j : ℕ, j < 3 →
+      Halts ((G (d ‖ #v[((3 : ℕ) : Byte)])).1 ‖ #v[(j : Byte)] ‖ #v[(i : Byte)]).toList := by
+  have e := G_eq (d ‖ #v[((3 : ℕ) : Byte)])
+  rw [← hashInput_768] at e
+  simp only [VG.Spec.MlKem.keyGenInternal, VG.Spec.MlKem.kpkeKeyGen, VG.Spec.MlKem.mlKem768,
+    e, Option.bind_eq_bind, Option.bind_eq_some_iff] at h
+  obtain ⟨_, ⟨_, hA, -⟩, -⟩ := h
+  exact sampleMatrix_halts _ hA
+
+private theorem kpkeEncrypt_halts {iters : ℕ} (ek : 𝔹 (384 * k .ML_KEM_768 + 32)) {m r c : List Byte}
+    (h : VG.Spec.MlKem.kpkeEncrypt VG.Spec.MlKem.mlKem768 iters ek.toList m r = some c) :
+    ∀ i : ℕ, i < 3 → ∀ j : ℕ, j < 3 →
+      Halts (slice ek (384 * k .ML_KEM_768) 32 ‖ #v[(i : Byte)] ‖ #v[(j : Byte)]).toList := by
+  simp only [VG.Spec.MlKem.kpkeEncrypt, VG.Spec.MlKem.mlKem768, rho_768,
+    Option.bind_eq_bind, Option.bind_eq_some_iff] at h
+  obtain ⟨_, hA, -⟩ := h
+  exact fun i hi j hj => sampleMatrix_halts _ hA j hj i hi
+
+/-- VG's encapsulation sampled the transpose from the encapsulation key. -/
+theorem encapsInternal_halts {iters : ℕ} (ek : 𝔹 (384 * k .ML_KEM_768 + 32))
+    {m : List Byte} {kc : List Byte × List Byte}
+    (h : VG.Spec.MlKem.encapsInternal VG.Spec.MlKem.mlKem768 iters ek.toList m = some kc) :
+    ∀ i : ℕ, i < 3 → ∀ j : ℕ, j < 3 →
+      Halts (slice ek (384 * k .ML_KEM_768) 32 ‖ #v[(i : Byte)] ‖ #v[(j : Byte)]).toList := by
+  simp only [VG.Spec.MlKem.encapsInternal, Option.bind_eq_bind, Option.bind_eq_some_iff] at h
+  obtain ⟨_, hc, -⟩ := h
+  exact kpkeEncrypt_halts ek hc
+
+/-- VG's re-encryption sampled the transpose even on implicit rejection. -/
+theorem decapsInternal_halts {iters : ℕ} (dk : 𝔹 (768 * k .ML_KEM_768 + 96)) {c K : List Byte}
+    (h : VG.Spec.MlKem.decapsInternal VG.Spec.MlKem.mlKem768 iters dk.toList c = some K) :
+    ∀ i : ℕ, i < 3 → ∀ j : ℕ, j < 3 →
+      Halts (slice (slice dk (384 * k .ML_KEM_768) (384 * k .ML_KEM_768 + 32) (by decide))
+        (384 * k .ML_KEM_768) 32 ‖ #v[(i : Byte)] ‖ #v[(j : Byte)]).toList := by
+  simp only [VG.Spec.MlKem.decapsInternal, Option.bind_eq_bind, Option.bind_eq_some_iff] at h
+  obtain ⟨_, hc, -⟩ := h
+  have hek : (dk.toList.drop (384 * VG.Spec.MlKem.mlKem768.k)).take (384 * VG.Spec.MlKem.mlKem768.k + 32) =
+      (slice dk (384 * k .ML_KEM_768) (384 * k .ML_KEM_768 + 32) (by decide)).toList := by
+    rw [slice_toList]; rfl
+  rw [hek] at hc
+  exact kpkeEncrypt_halts _ hc
 
 /-- `K-PKE.Encrypt` at ML-KEM-768: where VG's finishes, it computes SymCrypt's
 ciphertext. -/

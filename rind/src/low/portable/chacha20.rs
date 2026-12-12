@@ -30,11 +30,23 @@ impl ChaCha20 {
 }
 
 /// `bytes` as little-endian words.
+//
+// Aeneas cannot translate a zip of a mutable iterator and a shared one.
+#[expect(
+    clippy::arithmetic_side_effects,
+    clippy::indexing_slicing,
+    reason = "B == 4 * W, asserted at compile time, so 4 * i + 3 < B for i < W"
+)]
 fn words<const B: usize, const W: usize>(bytes: &[u8; B]) -> [u32; W] {
     const { assert!(B == 4 * W) };
     let mut words = [0; W];
-    for (w, b) in words.iter_mut().zip(bytes.as_chunks::<4>().0) {
-        *w = u32::from_le_bytes(*b);
+    for i in 0..W {
+        words[i] = u32::from_le_bytes([
+            bytes[4 * i],
+            bytes[4 * i + 1],
+            bytes[4 * i + 2],
+            bytes[4 * i + 3],
+        ]);
     }
     words
 }

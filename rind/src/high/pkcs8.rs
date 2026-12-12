@@ -19,9 +19,9 @@ impl<'a> Key<'a> {
     ///
     /// Any `attributes` are skipped, as aws-lc and ring do.
     ///
-    /// The caller must then  validate and process the `private_key()` value.
+    /// The caller must then validate and process the private key.
     ///
-    /// The caller may also validate and cross-check the `public_key()`, if present,
+    /// The caller may also validate and cross-check any supplied public key
     /// against the public key calculated from the private key.
     pub(crate) fn decode(
         slice: &'a [u8],
@@ -115,6 +115,17 @@ impl<'a> Key<'a> {
     /// used raw, depending on the type)
     pub(crate) fn public_key(&self) -> Option<&'a [u8]> {
         self.0.publicKey.0.as_ref().map(|x| x.as_octets())
+    }
+
+    /// The two key fields by value, so Aeneas need not translate the nested
+    /// borrow in `public_key`.
+    #[cfg(feature = "ml-dsa")]
+    pub(crate) fn into_parts(self) -> (&'a [u8], Option<&'a [u8]>) {
+        let private = self.0.privateKey.as_octets();
+        match &self.0.publicKey.0 {
+            Some(key) => (private, Some(key.as_octets())),
+            None => (private, None),
+        }
     }
 }
 

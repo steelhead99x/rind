@@ -44,7 +44,7 @@ let rind_axiom_decode off bytes =
    before the range of its core theorem `core`, and after each of its exits:
    `admin/hol-axioms` reads each exit's up to its first `ret`. *)
 let rind_axiom_outside name tmc core =
-  let body = snd (strip_forall (concl core)) in
+  let body = snd (strip_forall (snd (strip_exists (concl core)))) in
   let body = if is_imp body then snd (dest_imp body) else body in
   let ens = snd (strip_comb body) in
   let pre = el 1 ens and post = el 2 ens in
@@ -63,3 +63,13 @@ let rind_axiom_outside name tmc core =
      ",\"stops\":[" ^ String.concat "," (map string_of_int stops) ^ "]" ^
      ",\"prologue\":[" ^ String.concat "," (map insn (rind_axiom_decode 0 prologue)) ^
      "],\"epilogues\":[" ^ String.concat "," (map epilogue stops) ^ "]");;
+
+(* Where only a bounded core theorem exists, decode every instruction,
+   including local functions after the first return, with the HOL decoder.
+   The frame checker rejects unknown instruction effects. *)
+let rind_axiom_block name tmc =
+  let bytes = rhs (snd (strip_forall (concl tmc))) in
+  let insn (len, inst) =
+    "[" ^ string_of_int len ^ "," ^ rind_axiom_term inst ^ "]" in
+  rind_axiom_emit "block" name
+    ("\"instructions\":[" ^ String.concat "," (map insn (decode_all bytes)) ^ "]");;

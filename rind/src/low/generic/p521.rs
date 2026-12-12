@@ -26,7 +26,8 @@
 
 use super::fiat_p521::fiat_p521_loose_field_element as Loose;
 use super::fiat_p521::fiat_p521_tight_field_element as Fe;
-use super::{Limb, Wide, fiat_p521 as fp};
+use super::{Limb, Wide, fiat_p521 as fp, mont::sub_borrow};
+use crate::low::ct::opaque;
 
 /// fiat-crypto's limbs in a field element, which are not all full.
 const FE_LIMBS: usize = size_of::<Fe>() / size_of::<Limb>();
@@ -221,7 +222,7 @@ fn booth_w5(k: &[u64; 9]) -> impl Iterator<Item = (u8, u8)> {
                 (pair >> (bit % 8)) as u8 & 0x3f
             }
         };
-        let sign = !((value >> 5).wrapping_sub(1));
+        let sign = opaque(!((value >> 5).wrapping_sub(1)));
         let d = 63u8.wrapping_sub(value);
         let d = (d & sign) | (value & !sign);
         ((d >> 1).wrapping_add(d & 1), sign & 1)
@@ -565,15 +566,15 @@ fn add(x: &[Limb; LIMBS], y: &[Limb; LIMBS]) -> ([Limb; LIMBS], Limb) {
     reason = "from_fn gives i < LIMBS = x.len() = y.len()"
 )]
 fn sub(x: &[Limb; LIMBS], y: &[Limb; LIMBS]) -> ([Limb; LIMBS], Limb) {
-    let mut borrow = 0;
+    let mut borrow: Limb = 0;
     let r = core::array::from_fn(|i| {
-        let d = Wide::from(x[i])
-            .wrapping_sub(Wide::from(y[i]))
-            .wrapping_sub(borrow);
-        borrow = d >> (Wide::BITS - 1);
-        d as Limb
+        // Not a double-width subtraction's top bit, which LLVM lowers with a
+        // branch on s390x before z196 and on PowerPC without `isel`.
+        let d;
+        (d, borrow) = sub_borrow(x[i], y[i], borrow);
+        d
     });
-    (r, borrow as Limb)
+    (r, opaque(borrow))
 }
 
 /// `if_nonzero` if `flag` is 1, else `if_zero`.
@@ -668,13 +669,11 @@ fn fe(x: &[u64; 9]) -> Fe {
 fn words(x: &Fe) -> [u64; 9] {
     // Each limb of p is all ones across its width.
     let mask = |i: usize| -> Limb { (1 << (offset(i + 1) - offset(i))) - 1 };
-    let mut borrow: Wide = 0;
+    let mut borrow: Limb = 0;
     let mut r: [Limb; FE_LIMBS] = core::array::from_fn(|i| {
-        let d = Wide::from(x.0[i])
-            .wrapping_sub(Wide::from(mask(i)))
-            .wrapping_sub(borrow);
-        borrow = d >> (Wide::BITS - 1);
-        d as Limb & mask(i)
+        let d;
+        (d, borrow) = sub_borrow(x.0[i], mask(i), borrow);
+        d & mask(i)
     });
     let add_back = Limb::from(opaque(borrow as u8)).wrapping_neg();
     let mut carry: Limb = 0;
@@ -745,12 +744,12 @@ fn fe_opp(x: &Fe) -> Fe {
 /// 1 if `x` is nonzero mod p, else 0.
 fn nonzero(x: &Fe) -> u8 {
     let any = words(x).iter().fold(0, |acc, w| acc | w);
-    opaque(((any | any.wrapping_neg()) >> 63) as u8)
+    opaque(((any | opaque(any.wrapping_neg())) >> 63) as u8)
 }
 
 /// 1 if `x` is nonzero, else 0.
 fn nonzero_u8(x: u8) -> u8 {
-    opaque(((u32::from(x) | u32::from(x).wrapping_neg()) >> 31) as u8)
+    opaque(((u32::from(x) | opaque(u32::from(x).wrapping_neg())) >> 31) as u8)
 }
 
 /// `if_nonzero` if `flag` is 1, else `if_zero`.
@@ -771,13 +770,7 @@ fn select_point(flag: u8, if_zero: &[Fe; 3], if_nonzero: &[Fe; 3]) -> [Fe; 3] {
 
 /// All ones if `x` is nonzero, else zero.
 fn mask_nonzero(x: u64) -> u64 {
-    opaque(((x | x.wrapping_neg()) >> 63).wrapping_neg())
-}
-
-/// Hides that `x` is a flag or mask, so the optimiser cannot turn the
-/// arithmetic selecting with it into a secret-dependent branch or cmov.
-fn opaque<T>(x: T) -> T {
-    core::hint::black_box(x)
+    opaque(((x | opaque(x.wrapping_neg())) >> 63).wrapping_neg())
 }
 
 #[expect(clippy::indexing_slicing, reason = "p is 27 words, three chunks of 9")]

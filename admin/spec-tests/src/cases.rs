@@ -57,6 +57,7 @@ pub const SECTIONS: &[Section] = &[
     ("ed25519", "rest", ed25519),
     ("pbkdf2-sha1", "rest", |run| pbkdf2(run, "sha1")),
     ("ecdsa", "rest", ecdsa),
+    ("rfc6979", "rest", rfc6979),
     ("nist", "rest", nist),
     ("mldsa87.0", "rest", |run| {
         mldsa::<rind::ml_dsa::MlDsa87>(run, "87", 0, 4)
@@ -139,6 +140,7 @@ pub const SECTIONS: &[Section] = &[
     ("sha2-sha512", "rest", |run| sha2(run, "sha512")),
     ("sha2-sha512_256", "rest", |run| sha2(run, "sha512_256")),
     ("sha2-sha384", "rest", |run| sha2(run, "sha384")),
+    ("md5", "rest", md5),
     ("aes", "rest", aes),
     ("chacha", "rest", chacha),
     ("kdfs", "rest", kdfs),
@@ -528,6 +530,32 @@ fn sha2(run: &mut Run, only: &str) {
         algs.push(("sha1", &rind::digest::legacy::SHA1));
     }
     random_digests(run, &algs);
+}
+
+/// MD5 on RFC 1321's test suite, then random inputs.
+fn md5(run: &mut Run) {
+    run.source("RFC 1321");
+    for (m, md) in [
+        ("", "d41d8cd98f00b204e9800998ecf8427e"),
+        ("a", "0cc175b9c0f1b6a831c399e269772661"),
+        ("abc", "900150983cd24fb0d6963f7d28e17f72"),
+        ("message digest", "f96b697d7cb7938d525a2f31aaf161d0"),
+        (
+            "abcdefghijklmnopqrstuvwxyz",
+            "c3fcd3d76192e4007dfb496cca67e13b",
+        ),
+        (
+            "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789",
+            "d174ab98d277d9f5a5611c2c9f419d9f",
+        ),
+        (
+            "12345678901234567890123456789012345678901234567890123456789012345678901234567890",
+            "57edf4a22be3c955ac49da2e2107b67a",
+        ),
+    ] {
+        run.check(Vector, "RFC 1321", &["md5", &hex(m.as_bytes())], md);
+    }
+    random_digests(run, &[("md5", &rind::digest::legacy::MD5)]);
 }
 
 fn sha3(run: &mut Run) {
@@ -1943,6 +1971,135 @@ fn ecdsa(run: &mut Run) {
                 &["ecdsa-verify", c.name, &qx, &qy, &hex(&bad), &r0, &s0],
                 want,
             );
+        }
+    }
+}
+
+/// RFC 6979's Appendix A.2.5 to A.2.7 cases, and CCTV's, in the RFC's
+/// format: the curve, then the key `x`, then each hash and message's `k`,
+/// numbers running on to indented lines of hex, past the RFC's page breaks.
+fn rfc6979_cases(text: &str) -> Vec<(&'static Curve, String, String, String, String)> {
+    let mut cases = Vec::new();
+    let (mut c, mut x, mut hm) = (None, String::new(), None::<(String, String)>);
+    // The number being read, and where it goes.
+    let mut open: Option<(&str, String)> = None;
+    let mut close = |open: &mut Option<(&str, String)>,
+                     c: Option<&'static Curve>,
+                     x: &mut String,
+                     hm: &Option<(String, String)>| {
+        match open.take() {
+            Some(("x", v)) => *x = v,
+            Some(("k", v)) => {
+                if let (Some(c), Some((h, m))) = (c, hm) {
+                    cases.push((c, x.clone(), h.clone(), m.clone(), v));
+                }
+            }
+            _ => {}
+        }
+    };
+    for line in text.lines() {
+        let t = line.trim();
+        if t.is_empty() || line.starts_with("Pornin ") || line.starts_with("RFC 6979 ") {
+            continue;
+        }
+        if let Some((_, v)) = &mut open
+            && line.starts_with("     ")
+            && t.bytes().all(|b| b.is_ascii_hexdigit())
+        {
+            v.push_str(t);
+            continue;
+        }
+        close(&mut open, c, &mut x, &hm);
+        if let Some(name) = t.strip_prefix("curve: NIST ") {
+            c = CURVES.iter().find(|c| c.cavp == name);
+            hm = None;
+        } else if t.starts_with("A.") {
+            c = None;
+        } else if let Some(rest) = t.strip_prefix("With SHA-") {
+            let (bits, m) = rest.split_once(", message = \"").unwrap();
+            let m = m.strip_suffix("\":").unwrap();
+            hm = Some((format!("sha{bits}"), hex(m.as_bytes())));
+        } else if let Some(v) = t.strip_prefix("x = ") {
+            open = Some(("x", v.to_owned()));
+        } else if let Some(v) = t.strip_prefix("k = ") {
+            open = Some(("k", v.to_owned()));
+        }
+    }
+    close(&mut open, c, &mut x, &hm);
+    cases
+}
+
+/// RFC 6979's `k` on `c` under the hash `h` for the key `x` and message `m`,
+/// from RustCrypto's `rfc6979`, which shares no code with rind or the spec.
+fn rfc6979_oracle(c: &Curve, h: &str, x: &[u8], m: &[u8]) -> Vec<u8> {
+    use rfc6979::bigint::{Encoding, U256, U384, U576, Unsigned};
+    use sha2::{Digest, Sha256, Sha384, Sha512};
+
+    fn k<D, U>(order: &str, x: &[u8], m: &[u8]) -> Vec<u8>
+    where
+        D: Digest + rfc6979::hmac::digest::block_api::BlockSizeUser,
+        U: Unsigned + Encoding,
+    {
+        let order = unhex(order);
+        let mut q = vec![0; size_of::<U::Repr>() - order.len()];
+        q.extend_from_slice(&order);
+        let q = U::from_be_bytes(U::Repr::try_from(&q).unwrap());
+        let mut k = vec![0; x.len()];
+        rfc6979::KGenerator::<D, U>::new(x, &D::digest(m), &[], &q).fill_next_k(&mut k);
+        k
+    }
+    fn by_hash<U: Unsigned + Encoding>(h: &str, order: &str, x: &[u8], m: &[u8]) -> Vec<u8> {
+        match h {
+            "sha256" => k::<Sha256, U>(order, x, m),
+            "sha384" => k::<Sha384, U>(order, x, m),
+            "sha512" => k::<Sha512, U>(order, x, m),
+            _ => unreachable!("spec-tests: no RFC 6979 oracle for {h}"),
+        }
+    }
+    match c.name {
+        "p256" => by_hash::<U256>(h, c.order, x, m),
+        "p384" => by_hash::<U384>(h, c.order, x, m),
+        _ => by_hash::<U576>(h, c.order, x, m),
+    }
+}
+
+fn rfc6979(run: &mut Run) {
+    // Every NIST prime curve and hash the spec has, short of SHA-224.
+    for (rel, want) in [("rfc6979/rfc6979.txt", 24), ("cctv/RFC6979/README.md", 1)] {
+        run.source(rel);
+        let path = run.path(rel);
+        let text = std::fs::read_to_string(&path)
+            .unwrap_or_else(|e| panic!("spec-tests: {}: {e}", path.display()));
+        let cases: Vec<_> = rfc6979_cases(&text)
+            .into_iter()
+            .filter(|(_, _, h, _, _)| h != "sha224")
+            .collect();
+        assert_eq!(cases.len(), want, "spec-tests: {rel}'s RFC 6979 cases");
+        for (c, x, h, m, k) in cases {
+            run.check(
+                Vector,
+                rel,
+                &["rfc6979", c.name, &h, &fixed(&x, c.len), &m],
+                &fixed(&k, c.len),
+            );
+        }
+    }
+
+    // Every curve under every hash rind signs with, so that a candidate
+    // takes one to three PRF blocks.
+    for c in CURVES {
+        for h in ["sha256", "sha384", "sha512"] {
+            for _ in 0..run.random {
+                let x = nist_key(run, c).to_scalar();
+                let x = x.as_ref();
+                let m = run.rng.message(200);
+                run.check(
+                    Rind,
+                    "random",
+                    &["rfc6979", c.name, h, &hex(x), &hex(&m)],
+                    &hex(&rfc6979_oracle(c, h, x, &m)),
+                );
+            }
         }
     }
 }

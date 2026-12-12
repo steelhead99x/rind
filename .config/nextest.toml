@@ -14,11 +14,10 @@
 slow-timeout = { period = "60s", terminate-after = 15 }
 
 # RSA-8192 key generation, whose prime search takes a random time, ran past
-# 36 minutes in i686-windows's debug build of the portable backend; and
-# rind-acvp's offline answers, which with SLOW_TESTS hash 15 GiB on every CPU
-# path, 631 s on ubuntu-24.04. Every profile takes this override.
+# 36 minutes in i686-windows's debug build of the portable backend. Every
+# profile takes this override.
 [[profile.default.overrides]]
-filter = 'test(/rsa8192_/) | test(=rsa::key_generation_8192) | test(=every_cpu_path_answers_every_set)'
+filter = 'test(/rsa8192_/) | test(=rsa::key_generation_8192)'
 slow-timeout = { period = "120s", terminate-after = 60 }
 
 # A test that leaves something out prints `skipped: <why>` (rind's

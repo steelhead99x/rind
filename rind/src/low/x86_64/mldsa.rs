@@ -190,7 +190,7 @@ const fn rej_uniform_table() -> [u8; 2048] {
 pub(super) const MLDSA_REJ_UNIFORM_TABLE: [u8; 2048] = rej_uniform_table();
 
 /// A table the AVX2 routines read with aligned loads.
-#[repr(align(32))]
+#[repr(C, align(32))]
 pub(crate) struct Coeffs<const N: usize>(pub(super) [i32; N]);
 
 /// `q^-1 mod 2^32` and `q` in eight lanes each, as s2n-bignum's

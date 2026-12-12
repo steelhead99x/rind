@@ -28,6 +28,9 @@
 //! call. `--cfg rind_limb="32"` forces 32-bit limbs on a 64-bit target, so
 //! CI checks both widths on x86_64; like `rind_portable`, it is for testing.
 //!
+//! It sets `rind_asm_powerpc` on PowerPC where the compiler takes inline
+//! assembly there, which stable Rust does from 1.95, so `low::ct::opaque`
+//! can hide a value in its register rather than through memory.
 //! It sets `rind_sha256_iram` on ESP-IDF Xtensa, whose portable backend runs
 //! SHA-256 from internal RAM (`low/portable/sha256_iram.rs`). `admin/prove`
 //! forces it on a 32-bit host target, whose Charon build then translates the
@@ -46,6 +49,10 @@
 //! `thumbv6m`'s and `riscv32i`'s code as `armv7` and `riscv32imac` rows
 //! until rind builds without atomic compare-and-swap
 //! (https://github.com/kixel-ai/rind/issues/1578).
+//!
+//! `rind_poly1305_split` selects Xtensa's split sums and aligned loads.
+//! Charon cannot target Xtensa, so `admin/prove` forces the same selection
+//! on its little-endian 32-bit portable build.
 //!
 //! Where that Poly1305's 32x32->64-bit multiply ends early, is missing, or is
 //! a library call, it sets `rind_mul16`, so each limb product is built from
@@ -70,8 +77,8 @@
 //!
 //! And it sets `rind_lazy_der` where an RSA public key encodes its PKCS#1
 //! DER on first use, in a `low::WaitOnce`: Unix and Windows targets with
-//! `std` and compare-and-swap, but not ESP-IDF or another real-time OS, and
-//! not the FIPS module. Everywhere else the key encodes it at load.
+//! `std` and compare-and-swap, but not ESP-IDF or another real-time OS.
+//! Everywhere else the key encodes it at load.
 
 use std::env;
 use std::fs;
@@ -89,10 +96,12 @@ fn main() {
     // The SHA-512 layout probe sets this so it can link `sha512_load_probe`.
     println!("cargo::rustc-check-cfg=cfg(rind_sha512_load_probe)");
     println!("cargo::rustc-check-cfg=cfg(rind_std)");
+    println!("cargo::rustc-check-cfg=cfg(rind_asm_powerpc)");
     println!("cargo::rustc-check-cfg=cfg(rind_lazy_der)");
     println!("cargo::rustc-check-cfg=cfg(rind_no_cas_cache)");
     println!("cargo::rustc-check-cfg=cfg(rind_sha256_iram)");
     println!("cargo::rustc-check-cfg=cfg(rind_poly1305_32)");
+    println!("cargo::rustc-check-cfg=cfg(rind_poly1305_split)");
     println!("cargo::rustc-check-cfg=cfg(rind_mul16)");
     println!("cargo::rustc-check-cfg=cfg(rind_mul16_top)");
     println!("cargo::rustc-check-cfg=cfg(rind_mul16_soft)");
@@ -123,20 +132,23 @@ fn main() {
     // for it, which is safe only where the builder always runs again: a
     // general-purpose OS's threads. Bare metal, whose interrupt handler
     // would wait on the code it interrupted, ESP-IDF, QNX and the other real-time
-    // OSes, whose higher-priority task would wait on a lower one forever, and
-    // the FIPS module, whose child after `fork` inherits no lock a missing
-    // thread would release, encode at load instead.
+    // OSes, whose higher-priority task would wait on a lower one forever,
+    // encode at load instead.
     let family = env::var("CARGO_CFG_TARGET_FAMILY").unwrap_or_default();
     let general_os = family.split(',').any(|f| f == "unix" || f == "windows")
         && !matches!(
             os.as_str(),
             "espidf" | "nuttx" | "nto" | "vxworks" | "rtems" | "horizon" | "vita"
         );
-    if has_std && general_os && target_has_cas() && env::var_os("CARGO_CFG_RIND_FIPS").is_none() {
+    if has_std && general_os && target_has_cas() {
         println!("cargo::rustc-cfg=rind_lazy_der");
     }
 
     let arch = env::var("CARGO_CFG_TARGET_ARCH").expect("cargo sets the target arch");
+    if matches!(arch.as_str(), "powerpc" | "powerpc64") && rustc_minor().is_some_and(|minor| minor >= 95) {
+        println!("cargo::rustc-cfg=rind_asm_powerpc");
+    }
+
     let little = env::var("CARGO_CFG_TARGET_ENDIAN").is_ok_and(|e| e == "little");
     let forced = env::var_os("CARGO_CFG_RIND_PORTABLE").is_some();
     let enabled = |feature: &str| {
@@ -210,6 +222,10 @@ fn main() {
     let timed = target.starts_with("xtensa-esp32s3-");
     if backend == "portable" && !forced_poly1305_32 && (timed || limb32_forced) {
         println!("cargo::rustc-cfg=rind_poly1305_32");
+    }
+
+    if arch == "xtensa" {
+        println!("cargo::rustc-cfg=rind_poly1305_split");
     }
 
     let half = poly1305_half(&arch, &target, &os, &enabled);
