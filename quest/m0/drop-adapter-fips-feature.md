@@ -4,7 +4,7 @@
 
 `rind-rustls` and `rind-aws-lc-rs` publish ordinary releases to crates.io again via `release-plz` (unblocking MoQ fixes such as multipath QUIC and `rind` 0.5.0), and local `just check` no longer runs Linux FIPS adapter builds, because both adapters drop their `fips` feature and optional `rind-fips` dependency on `main`.
 
-Non-goal: deleting the standalone `rind-fips` crate or `rind-acvp` (tracked under the parked FIPS epic, which [retire-fips](/quest/m0/slim-down/retire-fips.md) now archives).
+Non-goal: deleting the standalone `rind-fips` crate or `rind-acvp` (tracked under the parked FIPS epic, which [upstream #1823](https://github.com/kixel-ai/rind/pull/1823) now archives).
 
 ## Plan
 
@@ -23,7 +23,7 @@ Decided 2026-12-02 (maintainer, `/quest-import`, settling [kixel-ai/rind#1333](h
 
 ## Related
 
-- [retire-fips](/quest/m0/slim-down/retire-fips.md) - the FIPS epic, parked on 2026-12-02, retired and archived
+- [upstream #1823](https://github.com/kixel-ai/rind/pull/1823) - the FIPS epic, parked on 2026-12-02, retired and archived
 
 ## Closes
 

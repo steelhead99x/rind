@@ -20,7 +20,7 @@ don't ask again (✅ is the chosen option):
   to [m3](/quest/m4/rind-rustls-0.24.md) while waiting on rustls 0.24.0) and
   Curve448, incremental AEAD, and randomness docs. Node, React Native, Go,
   Java, .NET, Swift, Zig, C libraries, and FIPS (archived off `main` by
-  [retire-fips](/quest/m0/slim-down/retire-fips.md)) stay out.
+  [upstream #1823](https://github.com/kixel-ai/rind/pull/1823)) stay out.
 - opendal needs no quest: it already ships
   `http-transport-reqwest-rustls-no-provider`
   ([apache/opendal#7582](https://github.com/apache/opendal/pull/7582)), which
