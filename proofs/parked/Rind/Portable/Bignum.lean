@@ -89,14 +89,9 @@ theorem cmp_lt_loop_spec (x y : Slice U64)
       rw [he] at hlt
       step as ⟨xi, hxi⟩
       step as ⟨yi, hyi⟩
-      step as ⟨diff, b1, hd1⟩
-      step as ⟨diff1, b2, hd2⟩
-      simp only [lift, bind_ok, WP.spec_ok]
-      have hstep := sub_step xi.val yi.val bw.val diff.val diff1.val b1 b2 xi.hBounds yi.hBounds hb
-        (by simpa [u64_size] using hd1) (by simpa [u64_size] using hd2)
-      rw [← from_bool_val] at hstep
+      step with bignum_sub_borrow_spec xi yi bw hb as ⟨diff1, b, hrb, hstep⟩
       have hc := sub_chain_step it.start.val hv hstep
-      refine ⟨by rw [hend1, he], by omega, by rw [from_bool_val]; cases (b1 || b2) <;> simp,
+      refine ⟨by rw [hend1, he], by omega, hrb,
         ⟨D + 2 ^ (64 * it.start.val) * diff1.val, ?_, ?_⟩, by omega⟩
       · rw [hst, show 64 * (it.start.val + 1) = 64 * it.start.val + 64 by ring, pow_add]
         have := diff1.hBounds
@@ -118,8 +113,10 @@ theorem bignum_cmp_lt_spec (x y : Slice U64) :
       r.val = if wordsNat x.val < wordsNat y.val then 1 else 0 ⦄ := by
   unfold low.generic.bignum.bignum_cmp_lt
   simp only [lift, bind_ok]
-  exact cmp_lt_loop_spec x y { start := 0#usize, «end» := core.cmp.impls.OrdUsize.max x.len y.len } 0#u64
-    (by simp [core.cmp.impls.OrdUsize.max_val]) (by simp) (by simp) ⟨0, by simp, by simp [wordsNat_nil]⟩
+  step with cmp_lt_loop_spec x y { start := 0#usize, «end» := core.cmp.impls.OrdUsize.max x.len y.len } 0#u64
+    (by simp [core.cmp.impls.OrdUsize.max_val]) (by simp) (by simp) ⟨0, by simp, by simp [wordsNat_nil]⟩ as ⟨b, hb⟩
+  simp only [low.ct.opaque, U64.Insts.RindLowCtOpaque.opaque, low.ct.opaque_u64, WP.spec_ok]
+  exact hb
 
 /-! ## `bignum_negmodinv` -/
 

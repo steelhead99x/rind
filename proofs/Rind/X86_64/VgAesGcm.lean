@@ -415,7 +415,7 @@ theorem aes_gcm_seal_of_encrypt (g : mid.aes_gcm.AesGcm) (alg : Algorithm) (raw 
           (bvs r.2.1.val, bvs r.2.2.val) = gcmEncrypt alg raw (bvs nonce.bytes.val) (bvs inout.val) (bvs aad.val) ⦄) :
     AesGcmSealSpec g alg raw nonce aad inout := by
   unfold AesGcmSealSpec
-  unfold aead.Key.seal_in_place_separate_tag aead.Sealer.seal
+  unfold aead.Key.seal_in_place_separate_tag aead.Expanded.seal
   simp only [mid.aes_gcm.AesGcm.Insts.RindAeadCipher.seal]
   apply WP.spec_bind (hencrypt _)
   rintro ⟨r, out, tag⟩ hr
@@ -448,7 +448,7 @@ theorem aes_gcm_open_of_decrypt (g : mid.aes_gcm.AesGcm) (alg : Algorithm) (raw 
         else r.1 = .Err .DecryptFailed ∧ r.2.val = List.replicate inout.length 0#u8 ⦄) :
     AesGcmOpenSpec g alg raw nonce aad tag inout := by
   unfold AesGcmOpenSpec
-  unfold aead.Key.open_in_place_separate_tag aead.Sealer.open
+  unfold aead.Key.open_in_place_separate_tag aead.Expanded.open
   simp only [mid.aes_gcm.AesGcm.Insts.RindAeadCipher.open]
   apply WP.spec_bind hdecrypt
   rintro ⟨r, out⟩ hr

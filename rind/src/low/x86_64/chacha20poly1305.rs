@@ -264,7 +264,9 @@ macro_rules! routine {
 routine!(
     /// Seals with the AVX2 half, `sealAvx2` in Lean.
     seal_avx2,
-    "seal_avx2", "__TEXT,__text_seal_avx2", ".p2align 6"
+    "seal_avx2",
+    "__TEXT,__text_seal_avx2",
+    ".p2align 6"
 );
 routine!(
     /// Opens with the AVX2 half, `openAvx2` in Lean.
@@ -274,7 +276,9 @@ routine!(
 routine!(
     /// Seals with the SSE4.1 half, `sealSse` in Lean.
     seal_sse,
-    "seal_sse", "__TEXT,__text_seal_sse", ".p2align 6"
+    "seal_sse",
+    "__TEXT,__text_seal_sse",
+    ".p2align 6"
 );
 routine!(
     /// Opens with the SSE4.1 half, `openSse` in Lean.

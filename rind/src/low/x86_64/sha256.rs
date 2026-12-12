@@ -469,7 +469,7 @@ use unload_state;
 
 /// The round constants, then the byte-swap mask that turns each big-endian
 /// word of a block, or of the digest, into a little-endian one.
-#[repr(align(16))]
+#[repr(C, align(16))]
 struct Aligned([u32; 68]);
 
 static K: Aligned = Aligned([

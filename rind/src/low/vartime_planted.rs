@@ -5,7 +5,9 @@
 //! mitigation that it must not, and two beside it that it must. Only that scan builds with `--cfg rind_vartime_planted`.
 //! One more switches through a jump table under the mitigation, which the scan must follow.
 //! The rest are the multiplies and the branch the 26-bit Poly1305's scans must
-//! refuse where build.rs sets `rind_mul16`.
+//! refuse where build.rs sets `rind_mul16`, and for Xtensa, `admin/esp32s3-poly1305`'s
+//! branch on a stored loaded bit and on one carried round a loop, and the
+//! division above, whose routine it must find through a literal.
 
 /// A divide instruction, or on a 32-bit target, a call to the compiler's
 /// 64-bit division routine.
@@ -100,6 +102,74 @@ fn planted_xtensa_branch(secret: &u32, addend: u32) -> u32 {
     out
 }
 
+/// The same branch on a loaded bit, with the load stored through a register
+/// derived from `a1` (the frame address `slot` is), reloaded through `a1` by
+/// the volatile read, and tested. `admin/esp32s3-poly1305` must follow the
+/// store, as it does one through `a1`, and reject it.
+#[cfg(target_arch = "xtensa")]
+#[inline(never)]
+fn planted_xtensa_stack_branch(secret: &u32, addend: u32) -> u32 {
+    let mut slot = 0u32;
+    let slot_address: *mut u32 = &raw mut slot;
+    // SAFETY: the instructions read *secret, a valid `u32`, and write
+    // only `slot`, through its address.
+    unsafe {
+        core::arch::asm!(
+            "l32i {bit}, {secret}, 0",
+            "extui {bit}, {bit}, 0, 1",
+            "s32i {bit}, {slot}, 0",
+            bit = out(reg) _,
+            secret = in(reg) secret,
+            slot = in(reg) slot_address,
+            options(nostack),
+        );
+    }
+    // SAFETY: `slot` is a valid `u32` that `asm!` wrote.
+    let bit = unsafe { core::ptr::read_volatile(&raw const slot) };
+    let out: u32;
+    // SAFETY: the instructions read and write registers only.
+    unsafe {
+        core::arch::asm!(
+            "beqz {bit}, 2f",
+            "mov {out}, {addend}",
+            "2:",
+            bit = in(reg) bit,
+            out = inout(reg) 0u32 => out,
+            addend = in(reg) addend,
+            options(nostack, nomem),
+        );
+    }
+    out
+}
+
+/// A branch on a value an earlier iteration of a zero-overhead loop loaded:
+/// the first iteration finds `acc` zero, so only the loop's edge from its end
+/// to its start carries the secret to the branch. `admin/esp32s3-poly1305`
+/// must give `loopnez` that edge and reject it.
+#[cfg(target_arch = "xtensa")]
+#[inline(never)]
+fn planted_xtensa_loop_branch(secret: &u32, count: u32) -> u32 {
+    let out: u32;
+    // SAFETY: the instructions read *secret, a valid `u32`, and write only
+    // registers.
+    unsafe {
+        core::arch::asm!(
+            "movi {acc}, 0",
+            "loopnez {count}, 3f",
+            "beqz {acc}, 2f",
+            "addi {acc}, {acc}, 1",
+            "2:",
+            "l32i {acc}, {secret}, 0",
+            "3:",
+            acc = out(reg) out,
+            count = in(reg) count,
+            secret = in(reg) secret,
+            options(nostack, readonly),
+        );
+    }
+    out
+}
+
 // Nothing calls them, so these keep them in rind's rlib.
 #[used]
 static DIVISION: fn(u64, u64) -> u64 = planted_division;
@@ -119,6 +189,12 @@ static SECRET_BRANCH: fn(&u32, u32) -> u32 = planted_secret_branch;
 #[cfg(target_arch = "xtensa")]
 #[used]
 static XTENSA_BRANCH: fn(&u32, u32) -> u32 = planted_xtensa_branch;
+#[cfg(target_arch = "xtensa")]
+#[used]
+static XTENSA_STACK_BRANCH: fn(&u32, u32) -> u32 = planted_xtensa_stack_branch;
+#[cfg(target_arch = "xtensa")]
+#[used]
+static XTENSA_LOOP_BRANCH: fn(&u32, u32) -> u32 = planted_xtensa_loop_branch;
 
 #[cfg(rind_backend = "x86_64")]
 use core::arch::x86_64::{

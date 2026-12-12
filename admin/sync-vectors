@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Copy the vector files rind's tests read from aws-lc, BoringSSL,
-# Wycheproof, CAVP, and CCTV, and RFC 9180's HPKE, RFC 9380's hash-to-curve,
-# RFC 9474's blind RSA, RFC 9497's OPRF, RFC 9591's FROST, RFC 9807's
-# OPAQUE, and the X-Wing and HPKE post-quantum drafts' vectors, into
-# thirdparty/vectors, from the revisions pinned here.
+# Wycheproof, CAVP, and CCTV, and RFC 6979's deterministic ECDSA, RFC 9180's
+# HPKE, RFC 9380's hash-to-curve, RFC 9474's blind RSA, RFC 9497's OPRF,
+# RFC 9591's FROST, RFC 9807's OPAQUE, and the X-Wing and HPKE post-quantum
+# drafts' vectors, into thirdparty/vectors, from the revisions pinned here.
 # The tests read a small part of each repository, so rind keeps copies of
 # those files rather than submodules. Bump a revision and rerun to update
 # them; each test opens its files by name and fails on a missing one, so a
@@ -258,6 +258,7 @@ cavp_files=(
 )
 cctv_files=(
     ML-KEM/README.md
+    RFC6979/README.md
     ed25519/LICENSE
     ML-KEM/intermediate/ML-KEM-1024.txt
     ML-KEM/intermediate/ML-KEM-512.txt
@@ -338,6 +339,12 @@ for file in P256_XMD:SHA-256_SSWU_RO_ P384_XMD:SHA-384_SSWU_RO_ P521_XMD:SHA-512
         "https://raw.githubusercontent.com/cfrg/draft-irtf-cfrg-hash-to-curve/$HASH_TO_CURVE/poc/vectors/$file.json"
 done
 swap rfc9380
+
+# The RFC's text, whose Appendix A.2 the spec tests parse.
+stage rfc6979
+curl --fail --silent --show-error --location --output rfc6979.new/rfc6979.txt \
+    https://www.rfc-editor.org/rfc/rfc6979.txt
+swap rfc6979
 
 stage rfc9474
 curl --fail --silent --show-error --location --output rfc9474.new/test-vectors.json \

@@ -27,7 +27,7 @@ shape the second.
 - **Phase 2** is the rest of what rind publishes: ML-DSA, SLH-DSA,
   Argon2id, ristretto255, hash-to-curve, the protocols (OPRF, FROST,
   SPAKE2+, OPAQUE, ECVRF, blind RSA), the other adapters, and the
-  bindings (`rind-python`), which add `unsafe` and a C ABI. `rind-fips` is in it only once it is published.
+  bindings (`rind-python`), which add `unsafe` and a C ABI.
 
 The ML-DSA and SLH-DSA PKCS#8 loaders are in Phase 1: `rind-rustls` enables
 rind's `ml-dsa` feature and loads every PKCS#8 key through rind, so a hostile
@@ -115,11 +115,9 @@ Lean `axiom` declarations: 173 in 25 files. `sorry`: 0.
 | `low/generic`: ML-DSA signing and verifying, and Argon2, kernels | 1 | 255 | 0 |
 | `low/x86_64`: ML-DSA signing and verifying, and Argon2, kernels | 8 | 225 | 2,272 |
 | `mid`: KDF, hash-to-curve, and ristretto255 | 10 | 2,978 | 0 |
-| `rind-fips`: FIPS module (unpublished) | 38 | 10,662 | 0 |
 | `rind-python`: Python bindings and the `cryptography` drop-in | 48 | 5,382 | 0 |
-| `rind` FIPS build glue | 3 | 1,345 | 0 |
 | other `rind-<consumer>` adapters | 60 | 13,092 | 0 |
-| **Total** | **187** | **43,606** | **3,313** |
+| **Total** | **146** | **31,599** | **3,313** |
 
 ### Phase 1 in more detail
 
@@ -213,7 +211,7 @@ by property.
 
 | Property | Machine-checked | Needs a human |
 |---|---|---|
-| Functional correctness of imported assembly | The published proofs of s2n-bignum and mlkem-native (HOL Light), HACL\* and Vale (F\*), fiat-crypto (Coq), and aws-lc-verification (SAW); for s2n-bignum's, mlkem-native's, Vale's, and aws-lc's routines `admin/prove bytes` checks that the release build holds the bytes the proof is about | That each proof's specification is the standard's, and that its preconditions hold at every call. Phase 1 does not re-prove upstream's theorems. |
+| Functional correctness of imported assembly | The published proofs of s2n-bignum and mlkem-native (HOL Light), HACL\* and Vale (F\*), fiat-crypto (Coq), and aws-lc-verification (SAW); for s2n-bignum's, mlkem-native's, Vale's, and aws-lc's routines `admin/prove bytes` checks that the release build holds the bytes the proof is about, except x86_64 `bignum_mul_p521`, whose rewrite `admin/prove lean` binds to its proof through a Lean equivalence and the trusted HOL-to-RindIsa correspondence in the [axiom ledger](proofs/README.md#tcb--axiom-ledger) | That each proof's specification is the standard's, and that its preconditions hold at every call. Phase 1 does not re-prove upstream's theorems. |
 | Functional correctness of rind's own assembly | rind's HOL Light proofs for the routines [`proofs/README.md`](proofs/README.md#hol-light-proofs) lists | Every hand-written routine without a proof (the ⚡ and "rind" cells of [ALGORITHMS.md](ALGORITHMS.md)), where vectors, differential tests, and fuzzing are the only checks. This is the largest Phase 1 item. |
 | Functional correctness of rind's Rust | Lean proofs over Charon and Aeneas's translation, for the operations [BENCHMARKS.md's verified code](BENCHMARKS.md#verified-code) lists | That the translation is faithful, that each hand model computes what the Rust it quotes does, that each restated upstream theorem is the upstream statement, and that each transliterated spec is the standard. These are the [trust base](proofs/README.md#trust-base). |
 | Correspondence of assembly to its call sites | `low::abi` (calling convention), `low::guard_pages` (bounds, on Unix), `admin/prove bytes` (clobbers and bytes) | The `asm!` operand constraints and `unsafe` contracts, which `low::inline_assembly_safety` argues; the `unsafe` blocks themselves ([AUDIT.md's table](AUDIT.md#unsafe)). |
@@ -222,7 +220,7 @@ by property.
 | Hostile input | Wycheproof and fuzzing against aws-lc-rs, adapter fuzz targets that edit handshakes in flight | Cost bounds "by design": that no parser, loop, or allocation scales with attacker-chosen length beyond what the API documents; the protocols whose only oracles are other Rust crates, not aws-lc (ECVRF, OPRF, blind RSA, SPAKE2+, FROST, OPAQUE). |
 | Wiping | `rind/tests/zeroing.rs` and `heap_scratch.rs` over the values they drop and the blocks they free | That every key type, and every heap scratch derived from a private key, is covered; that the wipe survives the optimizer in builds CI does not make. |
 | API misuse resistance | Types make some misuse a compile error; `admin/adapter-api` checks the adapters' public items against upstream | Whether a caller can still do the unsafe thing by the API's intended route: nonce handling, key reuse, error types that distinguish what they should not (oracles in RSA, ECDSA, and AEAD failures). |
-| Randomness | Random bytes have neither vectors nor a differential test | The `getrandom` use, behavior across `fork`, and the FIPS build's DRBG (`rind/src/fips_rng.rs`). |
+| Randomness | Random bytes have neither vectors nor a differential test | The `getrandom` use and behavior across `fork`. |
 | CPU dispatch | The tiers in [TESTING.md](TESTING.md#tiers) run under SDE and qemu | That every feature check selects only code the CPU, and the compile-time target, can run, and that no feature is assumed from another's presence. |
 
 ### Where Phase 1 should spend its time
@@ -284,10 +282,9 @@ For both phases:
   `getrandom`, `libcrux-*`, `libc`, `cfg-if`) beyond how rind calls them.
   [AUDIT.md's pins table](AUDIT.md#provenance) lists them.
 - Unpublished crates and tooling: `rind-bench`, `rind-cpuid`, `rind-timing`,
-  `rind-acvp`, the fuzz targets, the site, and `admin/` apart from the importers,
+  the fuzz targets, the site, and `admin/` apart from the importers,
   `admin/parse-asm`, and `admin/regenerate`, which the generated-code rule makes
-  the audited unit. `rind-fips` is out
-  until published, and FIPS 140-3 validation is a separate process.
+  the audited unit. FIPS 140-3 validation is a separate process.
 - The threat model's exclusions, listed above, and a flaw in a crate an
   adapter plugs into, such as rustls.
 - Supply chain and release engineering: whether a release's build is

@@ -241,6 +241,10 @@ fn loads_as_rcgen() {
 /// Each generates what the other loads, and refuses to generate alike.
 #[test]
 fn generates_as_rcgen() {
+    assert_eq!(
+        KeyPair::generate().unwrap().algorithm(),
+        rcgen::KeyPair::generate().unwrap().algorithm()
+    );
     for alg in ALGORITHMS {
         let ours = KeyPair::generate_for(alg).unwrap();
         let theirs = rcgen::KeyPair::generate_for(alg).unwrap();

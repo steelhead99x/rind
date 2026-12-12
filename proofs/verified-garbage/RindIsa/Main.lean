@@ -98,7 +98,17 @@ def x86_64 : IO UInt32 := do
     printText bs
   return 0
 
+/-- Original functions for the marked inline blocks, including the RET
+that s2n-bignum's HOL Light theorem covers. -/
+def originals : IO UInt32 := do
+  for p in Rind.X86_64.rewrites do
+    let some (bs, []) := Rind.X86_64.function p.original Rind.X86_64.plainRet
+      | IO.eprintln s!"rind-asm: {p.blockPath} original does not encode without relocations"; return 1
+    IO.println s!"{p.blockPath} {String.join (bs.map (hex 2))}"
+  return 0
+
 def main : List String → IO UInt32
   | ["aarch64"] => aarch64
   | ["x86_64"] => x86_64
-  | _ => do IO.eprintln "usage: rind-asm aarch64 | x86_64"; return 2
+  | ["originals"] => originals
+  | _ => do IO.eprintln "usage: rind-asm aarch64 | x86_64 | originals"; return 2

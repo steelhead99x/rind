@@ -28,6 +28,9 @@
 //! call. `--cfg rind_limb="32"` forces 32-bit limbs on a 64-bit target, so
 //! CI checks both widths on x86_64; like `rind_portable`, it is for testing.
 //!
+//! It sets `rind_asm_powerpc` on PowerPC where the compiler takes inline
+//! assembly there, which stable Rust does from 1.95, so `low::ct::opaque`
+//! can hide a value in its register rather than through memory.
 //! It sets `rind_sha256_iram` on ESP-IDF Xtensa, whose portable backend runs
 //! SHA-256 from internal RAM (`low/portable/sha256_iram.rs`). `admin/prove`
 //! forces it on a 32-bit host target, whose Charon build then translates the
@@ -46,6 +49,10 @@
 //! `thumbv6m`'s and `riscv32i`'s code as `armv7` and `riscv32imac` rows
 //! until rind builds without atomic compare-and-swap
 //! (https://github.com/kixel-ai/rind/issues/1578).
+//!
+//! `rind_poly1305_split` selects Xtensa's split sums and aligned loads.
+//! Charon cannot target Xtensa, so `admin/prove` forces the same selection
+//! on its little-endian 32-bit portable build.
 //!
 //! Where that Poly1305's 32x32->64-bit multiply ends early, is missing, or is
 //! a library call, it sets `rind_mul16`, so each limb product is built from
@@ -70,8 +77,8 @@
 //!
 //! And it sets `rind_lazy_der` where an RSA public key encodes its PKCS#1
 //! DER on first use, in a `low::WaitOnce`: Unix and Windows targets with
-//! `std` and compare-and-swap, but not ESP-IDF or another real-time OS, and
-//! not the FIPS module. Everywhere else the key encodes it at load.
+//! `std` and compare-and-swap, but not ESP-IDF or another real-time OS.
+//! Everywhere else the key encodes it at load.
 
 use std::env;
 use std::fs;
@@ -89,10 +96,12 @@ fn main() {
     // The SHA-512 layout probe sets this so it can link `sha512_load_probe`.
     println!("cargo::rustc-check-cfg=cfg(rind_sha512_load_probe)");
     println!("cargo::rustc-check-cfg=cfg(rind_std)");
+    println!("cargo::rustc-check-cfg=cfg(rind_asm_powerpc)");
     println!("cargo::rustc-check-cfg=cfg(rind_lazy_der)");
     println!("cargo::rustc-check-cfg=cfg(rind_no_cas_cache)");
     println!("cargo::rustc-check-cfg=cfg(rind_sha256_iram)");
     println!("cargo::rustc-check-cfg=cfg(rind_poly1305_32)");
+    println!("cargo::rustc-check-cfg=cfg(rind_poly1305_split)");
     println!("cargo::rustc-check-cfg=cfg(rind_mul16)");
     println!("cargo::rustc-check-cfg=cfg(rind_mul16_top)");
     println!("cargo::rustc-check-cfg=cfg(rind_mul16_soft)");
@@ -123,20 +132,23 @@ fn main() {
     // for it, which is safe only where the builder always runs again: a
     // general-purpose OS's threads. Bare metal, whose interrupt handler
     // would wait on the code it interrupted, ESP-IDF, QNX and the other real-time
-    // OSes, whose higher-priority task would wait on a lower one forever, and
-    // the FIPS module, whose child after `fork` inherits no lock a missing
-    // thread would release, encode at load instead.
+    // OSes, whose higher-priority task would wait on a lower one forever,
+    // encode at load instead.
     let family = env::var("CARGO_CFG_TARGET_FAMILY").unwrap_or_default();
     let general_os = family.split(',').any(|f| f == "unix" || f == "windows")
         && !matches!(
             os.as_str(),
             "espidf" | "nuttx" | "nto" | "vxworks" | "rtems" | "horizon" | "vita"
         );
-    if has_std && general_os && target_has_cas() && env::var_os("CARGO_CFG_RIND_FIPS").is_none() {
+    if has_std && general_os && target_has_cas() {
         println!("cargo::rustc-cfg=rind_lazy_der");
     }
 
     let arch = env::var("CARGO_CFG_TARGET_ARCH").expect("cargo sets the target arch");
+    if matches!(arch.as_str(), "powerpc" | "powerpc64") && rustc_minor() >= 95 {
+        println!("cargo::rustc-cfg=rind_asm_powerpc");
+    }
+
     let little = env::var("CARGO_CFG_TARGET_ENDIAN").is_ok_and(|e| e == "little");
     let forced = env::var_os("CARGO_CFG_RIND_PORTABLE").is_some();
     let enabled = |feature: &str| {
@@ -193,7 +205,6 @@ fn main() {
         println!("cargo::rustc-cfg=rind_esp32s3");
         if env::var("CARGO_CFG_TARGET_OS").is_ok_and(|os| os == "espidf")
             && env::var_os("CARGO_FEATURE_ESP32S3_SHA512_HARDWARE").is_some()
-            && env::var_os("CARGO_CFG_RIND_FIPS").is_none()
         {
             println!("cargo::rustc-cfg=rind_esp32s3_sha512_hardware");
         }
@@ -210,6 +221,10 @@ fn main() {
     let timed = target.starts_with("xtensa-esp32s3-");
     if backend == "portable" && !forced_poly1305_32 && (timed || limb32_forced) {
         println!("cargo::rustc-cfg=rind_poly1305_32");
+    }
+
+    if arch == "xtensa" {
+        println!("cargo::rustc-cfg=rind_poly1305_split");
     }
 
     let half = poly1305_half(&arch, &target, &os, &enabled);
@@ -296,7 +311,7 @@ fn poly1305_half(
 /// custom specification is unconfirmed. Either way this fails closed: an
 /// unconfirmed target keeps the uncached path, and the build warns.
 fn target_has_atomic_u32() -> bool {
-    if rustc_minor().is_some_and(|minor| minor >= 97) {
+    if rustc_minor() >= 97 {
         return env::var("CARGO_CFG_TARGET_HAS_ATOMIC_PRIMITIVE_ALIGNMENT").is_ok_and(|widths| {
             let widths: Vec<&str> = widths.split(',').collect();
             widths.contains(&"8") && widths.contains(&"32")
@@ -316,6 +331,21 @@ fn target_has_atomic_u32() -> bool {
     target_json_text().is_none()
         && !custom_target_unlocated()
         && env::var("TARGET").is_ok_and(|target| confirmed.contains(&target.as_str()))
+}
+
+/// The compiler's minor version, as 95 for `rustc 1.95.0`.
+fn rustc_minor() -> u32 {
+    let rustc = env::var_os("RUSTC").expect("cargo sets the compiler");
+    let out = std::process::Command::new(rustc)
+        .arg("--version")
+        .output()
+        .expect("the compiler runs");
+    let version = String::from_utf8(out.stdout).expect("the version is UTF-8");
+    version
+        .split(['.', ' '])
+        .nth(2)
+        .and_then(|minor| minor.parse().ok())
+        .unwrap_or_else(|| panic!("unrecognised compiler version {version:?}"))
 }
 
 /// Whether the 32-bit ARM target's triple names ARMv7 or later, as in
@@ -363,22 +393,6 @@ fn target_has_cas() -> bool {
 fn target_file_stem(target: &str) -> &str {
     let file = target.rsplit(['/', '\\']).next().unwrap_or(target);
     file.strip_suffix(".json").unwrap_or(file)
-}
-
-/// The minor version of the rustc Cargo builds with, from `rustc --version`.
-fn rustc_minor() -> Option<u32> {
-    let rustc = env::var_os("RUSTC").unwrap_or_else(|| "rustc".into());
-    let out = std::process::Command::new(rustc)
-        .arg("--version")
-        .output()
-        .ok()?;
-    let text = String::from_utf8(out.stdout).ok()?;
-    text.split_whitespace()
-        .nth(1)?
-        .split('.')
-        .nth(1)?
-        .parse()
-        .ok()
 }
 
 fn target_json_text() -> Option<String> {

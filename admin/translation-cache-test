@@ -1,0 +1,102 @@
+#!/usr/bin/env bash
+# Checks `cached` with a stand-in translator: runs that miss one key at once
+# translate it once and each get its output, a failed or killed run frees the
+# key, and another key translates while one is held.
+set -euo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+source admin/translation-cache.sh
+mkdir -p .tmp
+work=$(mktemp -d "$PWD/.tmp/translation-cache.XXXXXXXX")
+trap 'rm -rf "$work"' EXIT
+translations=$work/cache store='' store_token='' store_curl=()
+mkdir "$translations"
+mkfifo "$work/started" "$work/go"
+# Held open both ways, so a translator's read of `go` waits for a line rather
+# than for a writer, and the test's writes never wait for a reader.
+exec {go}<>"$work/go"
+
+# Counts its run in `$work/<key>.runs`, says it started, then waits for a line
+# on `go` before writing `$1/out`. Its own process, as Aeneas is, so a killed
+# run leaves it running.
+cat >"$work/translate" <<'END'
+#!/usr/bin/env bash
+set -euo pipefail
+work=$(dirname "$0")
+echo >>"$work/$2.runs"
+echo >"$work/started"
+read -r _ <"$work/go"
+echo "translated $2" >"$1/out"
+END
+chmod +x "$work/translate"
+translate=$work/translate
+fail() {
+    echo >>"$work/$2.runs"
+    return 1
+}
+runs() {
+    (($(wc -l <"$work/$1.runs") == $2)) || {
+        echo "expected $2 translations of $1, got $(wc -l <"$work/$1.runs")" >&2
+        exit 1
+    }
+}
+# Whether another process can take the key's lock now, on a descriptor as
+# admin/windows/flock requires.
+free() {
+    local fd status=0
+    exec {fd}>"$translations/$1.lock"
+    flock -n "$fd" || status=$?
+    exec {fd}>&-
+    return "$status"
+}
+
+# Two destinations miss one key: the second waits on the first's lock, then
+# unpacks its entry.
+cached same "$work/a" "$translate" "$work/a" same &
+a=$!
+read -r _ <"$work/started"
+if free same; then
+    echo "a translation leaves its key unlocked" >&2
+    exit 1
+fi
+cached same "$work/b" "$translate" "$work/b" same &
+b=$!
+# Meanwhile another key translates.
+cached other "$work/c" "$translate" "$work/c" other &
+c=$!
+read -r _ <"$work/started"
+echo >&"$go"
+echo >&"$go"
+wait "$a"
+wait "$b"
+wait "$c"
+runs same 1
+runs other 1
+diff -r "$work/a" "$work/b"
+grep -qx 'translated same' "$work/b/out"
+
+# A failed translation stores nothing and frees its key for the next run.
+if cached failed "$work/d" fail "$work/d" failed; then
+    echo "a failed translation succeeded" >&2
+    exit 1
+fi
+free failed || { echo "a failed translation holds its key" >&2; exit 1; }
+[[ ! -e $translations/failed.tar.gz ]]
+cached failed "$work/d" "$translate" "$work/d" failed &
+read -r _ <"$work/started"
+echo >&"$go"
+wait $!
+runs failed 2
+
+# A killed run frees its key though its translator lives on.
+cached killed "$work/e" "$translate" "$work/e" killed &
+read -r _ <"$work/started"
+kill -KILL $!
+{ wait $! || true; } 2>/dev/null
+free killed || { echo "a killed run's translator holds its key" >&2; exit 1; }
+echo >&"$go"
+cached killed "$work/f" "$translate" "$work/f" killed &
+read -r _ <"$work/started"
+echo >&"$go"
+wait $!
+runs killed 2
+grep -qx 'translated killed' "$work/f/out"

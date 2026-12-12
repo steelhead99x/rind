@@ -7,18 +7,18 @@ use super::digest::Digest;
 use super::hash::Hash;
 use super::hmac::HmacKey;
 use crate::Error;
-#[cfg(any(test, rind_fips))]
+#[cfg(test)]
 use crate::low::zeroise;
 use crate::mid::rng::RandomSource;
 
-/// SP 800-90A's HMAC_DRBG: the FIPS module's random generator.
-#[cfg(any(test, rind_fips))]
+/// SP 800-90A's full HMAC_DRBG, which tests use as a seeded random source.
+#[cfg(test)]
 pub(crate) struct HmacDrbg<H: Hash> {
     state: State<H>,
     reseed_counter: u64,
 }
 
-#[cfg(any(test, rind_fips))]
+#[cfg(test)]
 impl<H: Hash> HmacDrbg<H> {
     /// SP 800-90A section 10.1.2.3's instantiate.
     pub(crate) fn new(entropy_input: &[u8], nonce: &[u8], personalization_string: &[u8]) -> Self {
@@ -207,7 +207,7 @@ impl<H: Hash> RandomSource for Rfc6979<H> {
     }
 }
 
-#[cfg(any(test, rind_fips))]
+#[cfg(test)]
 impl<H: Hash> RandomSource for HmacDrbg<H> {
     fn fill(&mut self, out: &mut [u8]) -> Result<(), Error> {
         // 1. If reseed_counter > reseed_interval, then
@@ -226,8 +226,8 @@ mod tests {
     use super::*;
     use crate::high::hash::{Sha256, Sha384, Sha512};
 
-    /// CAVP's HMAC_DRBG vectors for the hashes ECDSA's nonces and the FIPS
-    /// module use: each instantiates, reseeds, and generates twice, checking
+    /// CAVP's HMAC_DRBG vectors for the hashes ECDSA's nonces use: each
+    /// instantiates, reseeds, and generates twice, checking
     /// the second output.
     #[test]
     fn cavp() {

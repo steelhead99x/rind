@@ -6,15 +6,16 @@ use core::hint::black_box;
 // The negations wrap, since a debug build's overflow check would branch on
 // the secret.
 
-/// Copy `if_false` into `output` if `cond` is false.
+/// Copy `if_false` into `output` if `cond` is 0, keeping `output` if it is 1.
+/// `cond` is a word, not a bool: PowerPC makes a bool a value with a branch.
 // Indexed rather than zipped, which Aeneas cannot translate.
 #[allow(
     clippy::needless_range_loop,
     reason = "indexes, for Aeneas, as the comment above says"
 )]
 #[expect(clippy::indexing_slicing, reason = "i < N, the length of both arrays")]
-pub(crate) fn ct_copy<const N: usize>(cond: bool, output: &mut [u8; N], if_false: &[u8; N]) {
-    let mask = (black_box(cond as i16).wrapping_neg() >> 8) as u8;
+pub(crate) fn ct_copy<const N: usize>(cond: u64, output: &mut [u8; N], if_false: &[u8; N]) {
+    let mask = black_box(cond).wrapping_neg() as u8;
     for i in 0..N {
         output[i] = if_false[i] ^ (mask & (output[i] ^ if_false[i]));
     }
@@ -41,10 +42,10 @@ mod tests {
         let if_false = [0xff, 0x00, 0x55, 0xaa, 0x80, 0x01];
 
         let mut kept = output;
-        ct_copy(true, &mut kept, &if_false);
+        ct_copy(1, &mut kept, &if_false);
         assert_eq!(kept, output);
 
-        ct_copy(false, &mut output, &if_false);
+        ct_copy(0, &mut output, &if_false);
         assert_eq!(output, if_false);
     }
 

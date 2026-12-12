@@ -9,6 +9,7 @@ use curve25519_dalek::edwards::{CompressedEdwardsY, EdwardsPoint};
 use crate::error::Error;
 use crate::low;
 use crate::mid::rng::{RandomSource, SystemRandom};
+use crate::mid::util;
 
 // Both are plain integer arrays in every dalek backend, so all zeroes is a
 // value they can hold.
@@ -170,10 +171,18 @@ impl Scalar {
     ///
     /// Whether it is below `L` is public; the value stays secret.
     pub(crate) fn from_canonical_bytes(bytes: &[u8; 32]) -> Option<Self> {
-        let s = curve25519_dalek::Scalar::from_canonical_bytes(*bytes);
-        let canonical = low::ct::into_public(bool::from(s.is_some()));
-        // `unwrap_or` selects in constant time, where `unwrap` branches.
-        canonical.then(|| Self(s.unwrap_or(curve25519_dalek::Scalar::ZERO)))
+        // rind compares against `L` itself: dalek's canonicity check goes
+        // through subtle's `ct_eq`, which branches on 32-bit PowerPC. A
+        // canonical scalar is its own reduction.
+        const ORDER: [u64; 4] = [
+            0x5812631a5cf5d3ed,
+            0x14def9dea2f79cd6,
+            0x0000000000000000,
+            0x1000000000000000,
+        ];
+        let canonical = low::bignum_cmp_lt(&util::little_endian_to_u64x4(bytes), &ORDER);
+        (low::ct::into_public(canonical) == 1)
+            .then(|| Self(curve25519_dalek::Scalar::from_bytes_mod_order(*bytes)))
     }
 
     /// Reduces 64 little-endian bytes modulo `L`.
@@ -214,7 +223,7 @@ impl Scalar {
     ///
     /// Whether `self` is zero is public; the value stays secret.
     pub(crate) fn invert(&self) -> Option<Self> {
-        let zero = low::ct::into_public(self.0 == curve25519_dalek::Scalar::ZERO);
+        let zero = low::ct::into_public(self.is_zero());
         (!zero).then(|| Self(self.0.invert()))
     }
 
@@ -227,10 +236,17 @@ impl Scalar {
         Self(-self.0)
     }
 
-    /// Whether this is zero, computed in constant time: dalek compares
-    /// scalars with `ct_eq`.
+    /// Whether this is zero, computed in constant time. Not dalek's `==`:
+    /// on 32-bit PowerPC, LLVM compiles subtle's byte comparisons to a branch
+    /// on each byte (see UPSTREAM.md, "subtle's comparisons branch on 32-bit
+    /// PowerPC").
     pub(crate) fn is_zero(&self) -> bool {
-        self.0 == curve25519_dalek::Scalar::ZERO
+        let any = self
+            .0
+            .as_bytes()
+            .iter()
+            .fold(0, |acc, b| acc | u64::from(*b));
+        low::ct::flag(low::ct::is_zero(any))
     }
 
     /// A uniformly random nonzero scalar: 64 bytes from the system's random
@@ -248,5 +264,35 @@ impl Scalar {
             }
         }
         Err(Error::RngFailed)
+    }
+}
+
+#[cfg(test)]
+#[cfg_attr(coverage_nightly, coverage(off))]
+mod tests {
+    use super::*;
+
+    /// `is_zero` and `invert` agree with dalek's comparison on zero, on `L`,
+    /// which reduces to it, and on each single bit below 252 (the higher ones
+    /// reduce to several), which a check of only some bytes would miss.
+    #[test]
+    fn is_zero_sees_every_bit() {
+        let order: [u8; 32] =
+            hex::decode("edd3f55c1a631258d69cf7a2def9de1400000000000000000000000000000010")
+                .unwrap()
+                .try_into()
+                .unwrap();
+        let mut inputs = vec![[0; 32], order];
+        for bit in 0..256 {
+            let mut bytes = [0; 32];
+            bytes[bit / 8] = 1 << (bit % 8);
+            inputs.push(bytes);
+        }
+        for bytes in inputs {
+            let s = curve25519_dalek::Scalar::from_bytes_mod_order(bytes);
+            let zero = s == curve25519_dalek::Scalar::ZERO;
+            assert_eq!(Scalar(s).is_zero(), zero, "{bytes:02x?}");
+            assert_eq!(Scalar(s).invert().is_none(), zero, "{bytes:02x?}");
+        }
     }
 }

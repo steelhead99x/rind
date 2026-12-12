@@ -4,7 +4,7 @@
 
 Replace duplicated crate, target, portable-`RUSTFLAGS`, and CPU-tier lists across scripts, `flake.nix`, and `.github/workflows/` with metadata-driven single sources of truth (fixing `sh/portable.sh`'s missing `rind-aws-lc-rs` and `rind-str0m` drift, covering `admin/coverage`'s copy as well, sorting `Cargo.toml` workspace members, and adding missing `audit-as-crates-io = false` entries for RustCrypto adapters in `supply-chain/config.toml`), and extract repeated GitHub Actions setup steps into reusable composite actions without altering what any workflow job runs or invalidating proof cache keys.
 
-Non-goals: moving workspace crates or scripts to new directories, modifying `.github/workflows/prove.yml` (whose edits stay consolidated in [unify-tools-and-thirdparty](/quest/m4/repo-layout/unify-tools-and-thirdparty.md) so HOL Light and Lean cache keys invalidate only once), changing what any test or CI job checks (including keeping `site-deploy.yml` build-only), or duplicating [derive-adapter-families](/quest/m0/dev-speed/derive-adapter-families.md).
+Non-goals: moving workspace crates or scripts to new directories, modifying `.github/workflows/prove.yml` (whose edits stay consolidated in [unify-tools-and-thirdparty](/quest/m4/repo-layout/unify-tools-and-thirdparty.md) so HOL Light and Lean cache keys invalidate only once), changing what any test or CI job checks (including keeping `site-deploy.yml` build-only).
 
 ## Plan
 
@@ -13,7 +13,7 @@ Settled 2026-12-11 (maintainer, `/quest-plan`): ✅ run metadata and CI deduplic
 Implementation guidance:
 
 1. **Workspace crate metadata (`[package.metadata.rind]`):**
-   - Extend the existing `package.metadata.rind.upstream` convention with explicit role/capability flags (`role = "core" | "adapter" | "binding" | "fips" | "internal"`, `nostd = true`, `wasm = true`, `prebuilt = true`, `adapter-api = ...`) across workspace manifests.
+   - Extend the existing `package.metadata.rind.upstream` convention with explicit role/capability flags (`role = "core" | "adapter" | "binding" | "internal"`, `nostd = true`, `wasm = true`, `prebuilt = true`, `adapter-api = ...`) across workspace manifests.
    - Add one `cargo metadata` query helper and replace all 13 copy-pasted `-p` crate lists across `sh/armv7.sh`, `sh/qemu.sh`, `sh/portable.sh` (fixing its 14-crate drift that omits `rind-aws-lc-rs` and `rind-str0m`), `admin/coverage`, and `.github/workflows/build.yml`, as well as hardcoded adapter regex lists in `sh/dispatch.sh` (`wasm`, `nostd`, `adapters`), `admin/prebuilt-deps`, and `admin/scan-license`.
    - Sort `Cargo.toml` workspace `members` and add `audit-as-crates-io = false` for `rind-aead`, `rind-digest`, `rind-kem`, and `rind-signature` in `supply-chain/config.toml` to match all other published adapters.
 2. **Centralize shared flags, targets, and CPU tiers:**

@@ -344,11 +344,18 @@ theorem booth_recode_w5_spec (v : U8) (hv : v.val < 64) :
     mid.p521.booth_recode_w5 v ⦃ d s => d.val = boothD v.val ∧ s.val = boothS v.val ⦄ := by
   unfold mid.p521.booth_recode_w5
   step*
+  -- `sign` passes through `ct::opaque`, the value itself, widened to a word
+  -- and back.
+  simp only [low.ct.opaque, U8.Insts.RindLowCtOpaque.opaque, low.ct.opaque_u32, bind_ok]
+  step*
+  have hx : UScalar.cast UScalarTy.U8 x = i2 := by
+    rw [UScalar.eq_equiv_bv_eq, x_post, UScalar.cast_bv_eq, UScalar.cast_bv_eq]
+    simp
   have hd : d2.bv = recodeD v.bv := by
-    simp [d2_post, i9_post1, i10_post1, d1_post1, i6_post1, i8_post1, i7_post, d_post, i5_post, i4_post,
-      i3_post, i2_post1, sign_post, i1_post, i_post1, recodeD, UScalar.cast_bv_eq]
-  have hs : i11.bv = recodeS v.bv := by
-    simp [i11_post1, sign_post, i1_post, i_post1, recodeS]
+    simp [d2_post, i11_post1, i10_post1, d1_post1, i9_post1, i8_post, i7_post1, d_post, i6_post, i3_post1,
+      i5_post, i4_post, hx, i2_post, i1_post, i_post1, recodeD, UScalar.cast_bv_eq]
+  have hs : i12.bv = recodeS v.bv := by
+    simp [i12_post1, hx, i2_post, i1_post, i_post1, recodeS]
   have h := recode_ok v.bv (by simpa using hv)
   simp only [UScalar.val, hd, hs]
   exact h
@@ -721,7 +728,8 @@ theorem into_range_check_spec (h : Runs) (sc : mid.p521.Scalar) :
       else r = .Err (.KeyRejected .ScalarOutOfRange) ⦄ := by
   unfold mid.p521.Scalar.into_range_check mid.p521.Scalar.is_zero
     mid.p521.Scalar.Insts.CoreDefaultDefault.default core.default.DefaultArray.default low.ct.into_public
-  simp only [core.convert.IntoFrom.into, error.Error.Insts.CoreConvertFromKeyFormatError.from]
+  simp only [core.convert.IntoFrom.into, error.Error.Insts.CoreConvertFromKeyFormatError.from, lift,
+    bind_ok, low.ct.opaque, U64.Insts.RindLowCtOpaque.opaque, low.ct.opaque_u64]
   step with reduce_mod_n_spec h sc as ⟨red, hred⟩
   step as ⟨b, hb⟩
   step as ⟨b1, hb1⟩
@@ -730,15 +738,28 @@ theorem into_range_check_spec (h : Runs) (sc : mid.p521.Scalar) :
     rw [hb, hred]; exact decide_eq_decide.mpr (Nat.mod_eq_iff_lt (by omega))
   have hb1v : b1 = decide (wordsNat sc.val = 0) := by
     rw [hb1]; congr 2
+  -- The verdict is a word, 1 exactly when `b` holds and `b1` does not.
+  have hword : core.convert.num.FromU64Bool.from b &&& (core.convert.num.FromU64Bool.from b1 ^^^ 1#u64) =
+      if b && !b1 then 1#u64 else 0#u64 := by
+    cases b <;> cases b1 <;> decide
+  rw [hword]
   subst hbv hb1v
   by_cases hr : 0 < wordsNat sc.val ∧ wordsNat sc.val < n521
   · have h0 : wordsNat sc.val ≠ 0 := by omega
-    simp [hr, h0]
+    simp only [hr, h0, decide_true, decide_false, Bool.not_false, Bool.and_self, ↓reduceIte]
+    split
+    · simp
+    · contradiction
   · simp only [hr, ↓reduceIte]
-    by_cases h0 : wordsNat sc.val = 0
-    · simp [h0]
-    · have : ¬ wordsNat sc.val < n521 := fun h => hr ⟨by omega, h⟩
-      simp [this, h0]
+    have hv : (decide (wordsNat sc.val < n521) && !decide (wordsNat sc.val = 0)) = false := by
+      by_cases h0 : wordsNat sc.val = 0
+      · simp [h0]
+      · have : ¬ wordsNat sc.val < n521 := fun h => hr ⟨by omega, h⟩
+        simp [this]
+    simp only [hv, Bool.false_eq_true, ↓reduceIte]
+    split
+    · contradiction
+    · simp
 
 theorem be_any_size_72_spec (s : Slice U8) (h : s.length = 72) :
     mid.util.big_endian_slice_any_size_to_u64x9 s ⦃ o =>

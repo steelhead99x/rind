@@ -4,6 +4,7 @@
 #        admin/test-scope units CARGO_ARGS...
 #        admin/test-scope check [--workspace | -p PACKAGE ...]
 #        admin/test-scope adapters CHANGED_FILE MERGE_BASE
+#        admin/test-scope selections
 #
 # Scopes `just check`'s rind tests to the primitive families a diff touches,
 # by the map in admin/test-scope.toml.
@@ -24,12 +25,18 @@
 # binary a crate's `test = false` leaves out.
 #
 # `adapters` prints, one per line, the workspace crates depending on rind
-# whose [adapters] families the diff touches none of, for sh/select.sh to
-# leave out: by the scoping `args` applies, so nothing when any changed path
-# under rind/ is not Rust source. It first fails unless [modules] and
-# [adapters] are complete and each narrow crate's families are those of the
-# rind paths its Rust files name, so a crate that starts calling another
-# family fails before it can be skipped wrongly.
+# whose families the diff touches none of, for sh/select.sh to leave out: by
+# the scoping `args` applies, so nothing when any changed path under rind/ is
+# not Rust source. A crate's families are those of the [modules] the rind
+# paths its Rust files name, so a crate that starts calling another family is
+# tested for it; every family for one the map's `broad` lists or one naming a
+# path [modules] lacks. It first fails unless [modules] lists every name rind
+# exports.
+#
+# `selections` fails unless sh/select.sh selects the crates SELECTIONS
+# expects. A crate edit can change the families derived for it, so `just ci`
+# and the merge queue run it on every change to a crate, where `check`, which
+# builds rind's tests, runs only on a change to the map or its tests.
 #
 # `check` fails unless the map covers every test and file, and sh/select.sh
 # selects the crates SELECTIONS expects: every test under
@@ -294,19 +301,19 @@ def workspace():
 
 
 def load_reach(families):
-    """The [modules] and [adapters] tables, after checking them against rind's
-    root and each crate depending on rind."""
+    """Each crate depending on rind and the families it reaches: `broad`'s
+    every family, and each other's those of the [modules] its Rust files'
+    rind paths name, after checking [modules] against rind's root."""
     data = tomllib.loads(MAP.read_text())
-    modules, adapters = data["modules"], data["adapters"]
+    modules, broad = data["modules"], data["broad"]
     known = set(families) | {WILDCARD}
     errors = []
-    for where, entries in (("modules", modules), ("adapters", adapters)):
-        for name, owners in entries.items():
-            for owner in owners:
-                if owner not in known:
-                    errors.append(f"[{where}] '{name}' names unknown family '{owner}'")
-            if WILDCARD in owners and len(owners) > 1:
-                errors.append(f"[{where}] '{name}' names '{WILDCARD}' beside other families")
+    for name, owners in modules.items():
+        for owner in owners:
+            if owner not in known:
+                errors.append(f"[modules] '{name}' names unknown family '{owner}'")
+        if WILDCARD in owners and len(owners) > 1:
+            errors.append(f"[modules] '{name}' names '{WILDCARD}' beside other families")
     paths = public_paths(families)
     for name in sorted(set(paths) - set(modules)):
         errors.append(f"rind exports {name}, which [modules] does not list")
@@ -316,14 +323,11 @@ def load_reach(families):
         if name in modules and WILDCARD not in modules[name] and (lost := lower - set(modules[name])):
             errors.append(f"[modules] '{name}' re-exports code of {sorted(lost)}, which it does not list")
     dirs, dependents = workspace()
-    for name in sorted(dependents - set(adapters)):
-        errors.append(f"{name} depends on rind but [adapters] does not list it")
-    for name in sorted(set(adapters) - dependents):
-        errors.append(f"[adapters] '{name}' is no workspace crate depending on rind")
+    for name in sorted(set(broad) - dependents):
+        errors.append(f"broad names {name}, which is no workspace crate depending on rind")
     nested = {d for d in dirs.values() if d != pathlib.Path(".")}
-    for name in sorted(set(adapters) & dependents):
-        if WILDCARD in adapters[name]:
-            continue
+    reach = {name: {WILDCARD} for name in dependents & set(broad)}
+    for name in sorted(dependents - set(reach)):
         crate = dirs[name]
         files = git("ls-files", "--cached", "--others", "--exclude-standard", "--", f"{crate}/*.rs").splitlines()
         derived = set()
@@ -332,36 +336,37 @@ def load_reach(families):
             # Deleted from the working tree but not yet from the index.
             if not (ROOT / path).is_file():
                 continue
-            # A crate nested in this one, such as rind-fips/module, is its own.
+            # A crate nested in this one is its own.
             if any(d != crate and d.is_relative_to(crate) and path.is_relative_to(d) for d in nested):
                 continue
             text = (ROOT / path).read_text()
             for used in rind_names(text):
                 if used in modules:
                     derived |= set(modules[used])
-                elif used == WILDCARD:
-                    derived.add(WILDCARD)
                 # A file naming another crate `rind`, as rind-signature's
                 # tests do rind_signature's modules, names its paths too.
-                elif not ALIASES_RIND.search(text):
-                    errors.append(f"{file} names rind::{used}, which [modules] does not list")
-        if WILDCARD in derived:
-            derived = {WILDCARD}
-        if derived != set(adapters[name]):
-            errors.append(f"[adapters] {name} = {sorted(adapters[name])}, but the rind paths its Rust files name reach {sorted(derived)}")
+                elif used != WILDCARD and ALIASES_RIND.search(text):
+                    continue
+                # rind exports nothing else [modules] lacks, so this is
+                # `rind` aliased, or text such as a comment naming
+                # `rind::low`: test the crate on every change rather than
+                # fail some later diff to rind/ over a file it never touched.
+                else:
+                    derived.add(WILDCARD)
+        reach[name] = {WILDCARD} if WILDCARD in derived else derived
     if errors:
         sys.exit("\n".join(f"error: {MAP.name}: {e}" for e in errors))
-    return modules, adapters
+    return reach
 
 
-def skipped(adapters, touched):
+def skipped(reach, touched):
     """The crates depending on rind that a change to the touched families leaves untouched."""
-    return sorted(name for name, owners in adapters.items() if WILDCARD not in owners and not touched & set(owners))
+    return sorted(name for name, owners in reach.items() if WILDCARD not in owners and not touched & owners)
 
 
 def adapters_command(changed_file, merge_base):
     families, _, _ = load()
-    _, adapters = load_reach(families)
+    reach = load_reach(families)
     changed = [line for line in pathlib.Path(changed_file).read_text().splitlines() if line]
     # A file under rind/ other than Rust source, such as a key a fuzz target
     # includes, reaches crates by no import.
@@ -369,7 +374,7 @@ def adapters_command(changed_file, merge_base):
         return
     touched, _ = scope(families, changed, merge_base)
     if touched is not None:
-        print("\n".join(skipped(adapters, touched)))
+        print("\n".join(skipped(reach, touched)))
 
 
 def units_command(cargo_args):
@@ -437,13 +442,13 @@ RIND_NAMES = [
 
 # What sh/select.sh selects for a diff: a private edit to ML-KEM, by a path
 # no commit holds so the checkout's own diff cannot add a signature change,
-# leaves out the crates calling no ML-KEM code; one to a file no family names
-# leaves out none.
+# leaves out the crates calling no ML-KEM code, rind-ring among them; one to a
+# file no family names leaves out none.
 SELECTIONS = [
-    # rind-rcgen's tests run on rind-rustls, which a change to rind reaches
-    # whatever its families; rind-str0m links only rind-rcgen's library.
+    # rind-rcgen's tests run on rind-rustls, which calls ML-KEM; rind-str0m
+    # links only rind-rcgen's library.
     ("rind/src/mid/mlkem_select_test.rs", {"rind-kem", "rind-openmls", "rind-aws-lc-rs", "rind-rustls", "rind-rcgen"},
-     {"rind-digest", "rind-aead", "rind-signature", "rind-jsonwebtoken", "rind-dimpl", "rind-object-store", "rind-rand-core", "rind-timing", "rind-str0m"}),
+     {"rind-digest", "rind-aead", "rind-signature", "rind-jsonwebtoken", "rind-dimpl", "rind-object-store", "rind-rand-core", "rind-timing", "rind-str0m", "rind-ring"}),
     ("rind/src/lib.rs", {"rind-digest", "rind-aead", "rind-signature", "rind-rand-core", "rind-kem"}, set()),
 ]
 
@@ -559,6 +564,10 @@ def main():
             args_command(changed_file, merge_base)
         case ["adapters", changed_file, merge_base]:
             adapters_command(changed_file, merge_base)
+        case ["selections"]:
+            load_reach(load()[0])
+            if errors := selection_errors():
+                sys.exit("\n".join(f"error: {e}" for e in errors))
         case ["units", *cargo_args] if cargo_args:
             units_command(cargo_args)
         case ["check", *cargo_args]:
@@ -572,7 +581,7 @@ def main():
             ]
             check_command(packages)
         case _:
-            sys.exit("usage: admin/test-scope args CHANGED_FILE MERGE_BASE | adapters CHANGED_FILE MERGE_BASE | units CARGO_ARGS... | check [--workspace | -p PACKAGE ...]")
+            sys.exit("usage: admin/test-scope args CHANGED_FILE MERGE_BASE | adapters CHANGED_FILE MERGE_BASE | selections | units CARGO_ARGS... | check [--workspace | -p PACKAGE ...]")
 
 
 if __name__ == "__main__":

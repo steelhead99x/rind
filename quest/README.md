@@ -19,7 +19,7 @@ audits. m2 holds the remaining hot-tier proofs, mechanical axiom generation,
 deeper TCB hardening (Arm ASL grounding, x86_64 ISA hardening, binary ELF
 lifting, panic freedom), assurance checks, and the correctness announcement. m3
 holds cold-tier proofs (armv7, portable, legacy/fallback tiers) and porting
-rind's HOL Light proofs to Lean. m4 holds adoption beyond MoQ, repository
+rind's HOL Light proofs to Lean. m4 holds adoption beyond MoQ, pre-1.0 public API cleanup, repository
 layout work, and items deferred by priority or waiting on outside parties,
 upstream releases, or standards. m5 holds performance work, benchmark refreshes,
 and offering rind's changes upstream.

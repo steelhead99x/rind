@@ -601,8 +601,8 @@ class Verified(unittest.TestCase):
             ("Linux", {"wide_mul": 0}, False),
         ]
         for os_name, cpuid, proven in cases:
-            # A commit this checkout lacks, so only the probe can earn the tick.
-            h = {"cpu": {"arch": "aarch64"}, "os": os_name, "rind_cpu": {"cpuid": cpuid}, "commit": "0" * 40}
+            # Measured after the selection existed, so only the probe can earn the tick.
+            h = {"cpu": {"arch": "aarch64"}, "os": os_name, "rind_cpu": {"cpuid": cpuid}, "main": "HEAD"}
             with self.subTest(os=os_name, cpuid=cpuid):
                 for row in ("p256-ecdh", "p256-ecdsa-sign"):
                     self.assertEqual(br.proof_for(table, "rind", row, h) is not None, proven)
@@ -610,7 +610,7 @@ class Verified(unittest.TestCase):
 
     def test_aarch64_p256_results_before_the_selection_ran_vg(self):
         table = br.load_verified()
-        h = {"cpu": {"arch": "aarch64"}, "os": "Linux", "rind_cpu": {"cpuid": {"wide_mul": 0}}, "commit": br.P256_VG_ONLY}
+        h = {"cpu": {"arch": "aarch64"}, "os": "Linux", "rind_cpu": {"cpuid": {"wide_mul": 0}}, "main": br.P256_VG_ONLY}
         self.assertIsNotNone(br.proof_for(table, "rind", "p256-ecdh", h))
         self.assertIsNone(br.proof_for(table, "rind", "p256-ecdh", h, current=True))
 
@@ -621,11 +621,11 @@ class Verified(unittest.TestCase):
             (0, ["chacha20poly1305/32B", "chacha20poly1305/1350B", "xchacha20poly1305/16KB"]),
             (1, ["chacha20poly1305/1350B", "chacha20poly1305/16KB", "xchacha20poly1305/1350B"]),
         ]:
-            h = {"cpu": {"arch": "x86_64"}, "os": "Linux", "rind_cpu": {"cpuid": ifma | {"zen4": zen4}}}
+            h = {"main": "HEAD", "cpu": {"arch": "x86_64"}, "os": "Linux", "rind_cpu": {"cpuid": ifma | {"zen4": zen4}}}
             for row in rows:
                 self.assertEqual(br.status_of(br.proof_for(table, "rind", row, h)), "full", (zen4, row))
         # Below 800 bytes on Zen 4, only the glue's proof holds.
-        h = {"cpu": {"arch": "x86_64"}, "os": "Linux", "rind_cpu": {"cpuid": ifma | {"zen4": 1}}}
+        h = {"main": "HEAD", "cpu": {"arch": "x86_64"}, "os": "Linux", "rind_cpu": {"cpuid": ifma | {"zen4": 1}}}
         self.assertEqual(br.status_of(br.proof_for(table, "rind", "chacha20poly1305/32B", h)), "partial")
 
     def test_intel_mac_uses_the_proofs_for_its_cpu(self):
@@ -633,7 +633,7 @@ class Verified(unittest.TestCase):
         features = dict.fromkeys(["intel", "ssse3", "sse4.1", "avx", "aes", "pclmulqdq", "movbe"], 1)
         for avx2 in [0, 1]:
             cpu = features | dict.fromkeys(["avx2", "bmi1", "bmi2", "popcnt"], avx2) | {"sha": 0, "vaes": 0}
-            h = {"cpu": {"arch": "x86_64"}, "os": "macOS", "rind_cpu": {"cpuid": cpu}}
+            h = {"main": "HEAD", "cpu": {"arch": "x86_64"}, "os": "macOS", "rind_cpu": {"cpuid": cpu}}
             for row in ["sha512/16KB", "p256-ecdh", "aes128-gcm-open/32B", "sha256/16KB"]:
                 with self.subTest(avx2=avx2, row=row):
                     # Without AVX2 or SHA-NI, SHA-256 still runs an unproven block function.
@@ -646,7 +646,7 @@ class Verified(unittest.TestCase):
         table = br.load_verified()
         for sha3, status in [(1, "full"), (0, "full")]:
             # A wide core: narrow ones run Ed25519's `_narrow` schedules, which no proof covers.
-            h = {"cpu": {"arch": "aarch64"}, "os": "Linux", "rind_cpu": {"cpuid": {"sha3": sha3, "wide_mul": 1}}}
+            h = {"main": "HEAD", "cpu": {"arch": "aarch64"}, "os": "Linux", "rind_cpu": {"cpuid": {"sha3": sha3, "wide_mul": 1}}}
             for row in ["sha512/16KB", "hmac-sha512/1350B", "ed25519-sign", "vrf-edwards25519-verify", "oprf-ristretto255-blind"]:
                 with self.subTest(sha3=sha3, row=row):
                     self.assertEqual(br.status_of(br.proof_for(table, "rind", row, h)), status)
@@ -669,24 +669,77 @@ class Verified(unittest.TestCase):
             ({"adx": 1, "intel": 1, "coffee_lake_u0": 1}, [], verify + oprf),
         ]:
             for commit, earning in [(f"{proven}^", always), (proven, always + since), ("HEAD", always + since)]:
-                h = {"commit": commit, "cpu": {"arch": "x86_64"}, "os": "Linux", "rind_cpu": {"cpuid": avx2 | cpu}}
+                h = {"main": commit, "cpu": {"arch": "x86_64"}, "os": "Linux", "rind_cpu": {"cpuid": avx2 | cpu}}
                 for row in verify + oprf:
                     with self.subTest(cpu=cpu, commit=commit, row=row):
                         e = br.proof_for(table, "rind", row, h)
                         self.assertEqual(e is not None and br.status_of(e) == "full", row in earning)
+
+    def test_rsa2048_proofs_follow_the_timed_loader_and_sha_route(self):
+        table = br.load_verified()
+        adx = {"bmi2": 1, "adx": 1}
+        sha = adx | {"sha": 1, "ssse3": 1, "sse4.1": 1}
+        avx2 = adx | {"sha": 0, "avx": 1, "avx2": 1, "bmi1": 1, "popcnt": 1, "ssse3": 1}
+
+        def full(row, cpu, main="HEAD", os="Linux"):
+            host = {"cpu": {"arch": "x86_64"}, "os": os, "rind_cpu": {"cpuid": cpu}, "main": main}
+            entry = br.proof_for(table, "rind", f"rsa2048-{row}", host)
+            return entry is not None and br.status_of(entry) == "full"
+
+        self.assertTrue(full("load-pkcs8", adx))
+        self.assertFalse(full("load-pkcs8", {"bmi2": 1}))
+        for op, since in [
+            ("verify", "871353c8f83b7d64ff0921f83751d12b990396ce"),
+            ("sign", "1d639fb01bbf24b258b454cdd01880e04025115e"),
+        ]:
+            pkcs1, pss = f"pkcs1-sha256-{op}", f"pss-sha256-{op}"
+            for row, cpu in [(pkcs1, adx), (pss, sha), (pss, avx2)]:
+                with self.subTest(row=row, cpu=cpu):
+                    self.assertFalse(full(row, cpu, since + "^"))
+                    self.assertTrue(full(row, cpu, since))
+                    self.assertFalse(full(row, cpu | {"bmi2": 0}))
+            self.assertFalse(full(pss, adx))
+            self.assertTrue(full(pss, avx2, os="macOS"))
 
     def test_p521_earns_its_tick_only_when_measured_since_its_proof(self):
         # The proven comb and twin multiplication first ran in kixel-ai/rind#1551.
         proven = "8babc5bc7e7fd0c1f318a616d63d7fb9226870b7"
         table = br.load_verified()
         for arch in ["x86_64", "aarch64"]:
-            for commit, mark in [("", None), (f"{proven}^", None), (proven, "✓"), ("HEAD", "✓")]:
-                h = {"commit": commit, "cpu": {"arch": arch}, "os": "Linux"}
+            for commit, mark in [(f"{proven}^", None), (proven, "✓"), ("HEAD", "✓")]:
+                h = {"main": commit, "cpu": {"arch": arch}, "os": "Linux"}
                 for row in ["p521-ecdh", "p521-ecdsa-sign", "p521-ecdsa-verify", "p521-ecdsa-verify-der"]:
                     with self.subTest(arch=arch, commit=commit, row=row):
                         proof = br.proof_for(table, "rind", row, h)
                         self.assertEqual(br.mark_of(proof) if proof else None, mark)
 
+    def test_dates_a_result_by_its_main_commit_alone(self):
+        # The timed commit, once its refresh branch is deleted, is in no
+        # checkout, so neither it nor its absence may change a mark.
+        proven = "8babc5bc7e7fd0c1f318a616d63d7fb9226870b7"
+        table = br.load_verified()
+        gone = "f" * 40
+        for main, mark in [(f"{proven}^", None), (proven, "✓")]:
+            h = {"commit": gone, "main": main, "cpu": {"arch": "x86_64"}, "os": "Linux"}
+            with self.subTest(main=main):
+                proof = br.proof_for(table, "rind", "p521-ecdh", h)
+                self.assertEqual(br.mark_of(proof) if proof else None, mark)
+        # A main this checkout lacks, or none, fails rather than drop the mark.
+        for h in [{"commit": proven}, {"commit": proven, "main": gone}]:
+            with self.subTest(h=h), self.assertRaises(SystemExit):
+                br.proof_for(table, "rind", "p521-ecdh", h | {"cpu": {"arch": "x86_64"}, "os": "Linux"})
+
+    def test_checked_in_hosts_name_their_main_commit(self):
+        for name, h in br.load_hosts(br.DATA_DIR).items():
+            with self.subTest(host=name):
+                self.assertTrue(br._git_commit(h["main"]))
+                self.assertTrue(br._is_ancestor(h["main"], "HEAD"))
+
+    def test_import_records_the_main_commit_after_the_timed_one(self):
+        proven = "8babc5bc7e7fd0c1f318a616d63d7fb9226870b7"
+        h = br.with_main({"host": "nixos", "commit": proven, "main": "stale", "status": "ok"})
+        self.assertEqual(list(h), ["host", "commit", "main", "status"])
+        self.assertEqual(h["main"], proven)
 
     def test_since_gates_result_ticks_but_not_the_current_code(self):
         # A result measured before `since` ran other code, so it earns no
@@ -695,10 +748,11 @@ class Verified(unittest.TestCase):
         head = subprocess.run(["git", "-C", br.ROOT, "rev-parse", "HEAD"], capture_output=True, text=True, check=True).stdout.strip()
         older = subprocess.run(["git", "-C", br.ROOT, "rev-parse", "HEAD~1"], capture_output=True, text=True, check=True).stdout.strip()
         table = [{"library": "rind", "operations": ["x"], "arch": "x86_64", "since": head}]
-        h = {"cpu": {"arch": "x86_64"}, "os": "Linux", "commit": older}
+        h = {"cpu": {"arch": "x86_64"}, "os": "Linux", "main": older}
         self.assertIsNone(br.proof_for(table, "rind", "x", h))
         self.assertIs(br.proof_for(table, "rind", "x", h, current=True), table[0])
-        self.assertIs(br.proof_for(table, "rind", "x", h | {"commit": head}), table[0])
+        self.assertIs(br.proof_for(table, "rind", "x", h | {"main": head}), table[0])
+
 
 class Gaps(unittest.TestCase):
     def setUp(self):
@@ -1095,6 +1149,15 @@ class CpuSlug(unittest.TestCase):
 
 
 class AnyHost(unittest.TestCase):
+    def setUp(self):
+        # These collections time made-up commits, which git cannot date, and
+        # these tests check where files go, not their `main`: import each
+        # result as it is, and fetch nothing.
+        for name, value in [("fetch_main", lambda: None), ("with_main", lambda host: host)]:
+            patcher = mock.patch.object(br, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
     def test_summary_render_and_import_take_a_host_outside_collect_hosts(self):
         self.assertNotIn(ALIEN, br.COLLECT_HOSTS)
         self.assertNotIn(RYZEN, br.COLLECT_HOSTS)

@@ -1,5 +1,6 @@
 module
 public import Aeneas
+public import Rind.Hide
 public import Rind.Armv7.Types
 @[expose] public section
 open Aeneas Aeneas.Std Result
@@ -11,6 +12,17 @@ explicit hypotheses and the restated contracts of the assembly they call.
 -/
 
 namespace rind.armv7
+
+/-- `low::ct::opaque_u64`, the value barrier `low::ct::opaque` runs: an empty
+inline assembly block, or `core::hint::black_box` where rind has none, that
+hides its operand from the compiler and returns it unchanged, so the identity
+here. -/
+def low.ct.opaque_u64 (x : Std.U64) : Result Std.U64 :=
+  ok x
+
+/-- `low::generic::hide::hide`, the barrier MD5's steps run, which
+`Rind.Hide` models. -/
+abbrev low.generic.hide.hide := rind.hide
 
 /-- Two equal input pointers multiply a lane by itself into a separate output. -/
 opaque low.arm.poly1305_arm.square (out x : low.arm.poly1305_arm.Fe1305x2) :
@@ -300,7 +312,8 @@ opaque low.arm.cpu.ct_compare_bytes : Slice Std.U8 → Slice Std.U8 → Result S
 /-! aws-lc's AES and GHASH assembly for the crypto extension, whose HOL Light
 proofs `Rind.Armv7.AesHw` and `Rind.Armv7.GhashV8` restate, and its AES for
 NEON, whose HOL Light proofs `Rind.Armv7.AesNeon` restates; `NeonKey::ctr32`,
-which splits the blocks between bsaes and vpaes, is translated. -/
+which splits the blocks between bsaes and vpaes, and `NeonKey::cbc_encrypt`,
+which chains `encrypt_block`, are translated. -/
 
 opaque low.arm.aesv8_armx.AesHwKey.Insts.CoreCloneClone.clone
   : low.arm.aesv8_armx.AesHwKey → Result low.arm.aesv8_armx.AesHwKey
@@ -390,10 +403,6 @@ opaque low.arm.vpaes_armv7.NeonKey.ctr32_bsaes
     Result (Slice (Array Std.U8 16#usize))
 
 opaque low.arm.vpaes_armv7.NeonKey.ctr32_vpaes
-  : low.arm.vpaes_armv7.NeonKey → Array Std.U8 16#usize → Slice (Array Std.U8 16#usize) →
-    Result (Slice (Array Std.U8 16#usize))
-
-opaque low.arm.vpaes_armv7.NeonKey.cbc_encrypt
   : low.arm.vpaes_armv7.NeonKey → Array Std.U8 16#usize → Slice (Array Std.U8 16#usize) →
     Result (Slice (Array Std.U8 16#usize))
 

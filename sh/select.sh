@@ -11,10 +11,11 @@
 # under rind/src/low/, outside the CPU dispatch every primitive shares: that
 # code is private, so rind's own tests cover it, and `just ci` still runs the
 # dependents. --merge-base, the diff's base, leaves out each crate depending
-# on rind whose families in admin/test-scope.toml's [adapters] the diff
-# changes none of, when it changes only private code of rind's families
-# (admin/test-scope adapters): the crate still compiles against rind, and
-# calls no code that changed. `--all` runs them all.
+# on rind that calls none of the families the diff changes, when it changes
+# only private code of rind's families (admin/test-scope adapters derives
+# each crate's families from the rind paths it names): the crate still
+# compiles against rind, and calls no code that changed. `--all` runs them
+# all.
 set -euo pipefail
 
 usage="usage: sh/select.sh CHANGED_FILE [ALL] [--lib|--no-dependents-on-low] [--merge-base REV]"
@@ -60,8 +61,8 @@ done < <(jq -r --arg root "$root/" '.packages[] | [(.manifest_path | ltrimstr($r
 
 declare -A selected=()
 while IFS= read -r path; do
-    # The innermost crate directory holding the path, so a nested crate such
-    # as rind-fips/module is selected rather than its parent.
+    # The innermost crate directory holding the path, so a nested crate is
+    # selected rather than its parent.
     dir=${path%/*}
     while [[ "$dir" == */* && -z "${dirs[$dir]:-}" ]]; do
         dir=${dir%/*}
@@ -77,19 +78,15 @@ done <"$changed"
 # Add workspace dependents until nothing new appears: each edge is a
 # dependency, its dependent, and whether only the dependent's tests use it.
 # A crate selected only for its tests changes no library its own dependents
-# link, so they are not selected through it. rind-fips's build script builds
-# rind-fips-module with a cargo of its own, an edge the metadata does not
-# show.
+# link, so they are not selected through it.
 edges=$(jq -r '.packages[] | .name as $n | .dependencies[] | select(.path != null) | [.name, $n, (.kind // "normal")] | @tsv' <<<"$metadata")
-edges+=$'\nrind-fips-module\trind-fips\tbuild'
 if [[ "$mode" == --no-dependents-on-low ]] && grep -q '^rind/' "$changed" &&
     ! grep '^rind/' "$changed" | grep -qvE '^rind/src/low/' &&
     ! grep -qE '^rind/src/low/((mod|entry|cpu|mcdt|mcdt_none|macros|abi|inline_assembly_safety)\.rs|abi/.+|[^/]+/(mod|cpu)\.rs)$' "$changed"; then
     edges=$(grep -v $'^rind\t' <<<"$edges")
 fi
-if [[ -n "$merge_base" ]]; then
-    # Run even for a diff that leaves rind alone, so a crate that starts
-    # naming another family fails here rather than being skipped wrongly.
+# A diff that leaves rind alone skips no crate through it, so needs no scan.
+if [[ -n "$merge_base" ]] && grep -q '^rind/' "$changed"; then
     skip=$(python3 admin/test-scope adapters "$changed" "$merge_base")
     if [[ -n "$skip" ]]; then
         edges=$(awk -F '\t' 'NR == FNR { skip[$0] = 1; next } !($1 == "rind" && $2 in skip)' <(printf '%s\n' "$skip") - <<<"$edges")

@@ -37,6 +37,7 @@ proofs/Rind/Aarch64/Sha512.lean
 proofs/Rind/Aarch64/ChaCha20.lean
 proofs/Rind/Aarch64/Blockwise.lean
 proofs/Rind/Aarch64/Sha.lean
+proofs/Rind/Aarch64/Md5.lean
 proofs/Rind/Aarch64/Hmac.lean
 proofs/Rind/Aarch64/SignatureBuffer.lean
 proofs/Rind/Aarch64/Ed25519.lean
@@ -107,6 +108,9 @@ proofs/Rind/Aarch64/MlDsaLoad.lean
 proofs/Rind/Aarch64/MlDsaSign.lean
 proofs/Rind/Aarch64/MlDsaSignFips.lean
 proofs/Rind/Aarch64/MlDsaSignApi.lean
+proofs/Rind/Aarch64/MlDsaStream.lean
+proofs/Rind/Aarch64/MlDsaPkcs8.lean
+proofs/Rind/Aarch64/MlDsaSpki.lean
 proofs/Rind/Aarch64/SlhDsaAddress.lean
 proofs/Rind/Aarch64/SlhDsaDigits.lean
 proofs/Rind/Aarch64/SlhDsaHash.lean
@@ -121,6 +125,23 @@ proofs/Rind/Aarch64/SlhDsaTreehash.lean
 proofs/Rind/Aarch64/SlhDsaFors.lean
 proofs/Rind/Aarch64/SlhDsaXmss.lean
 proofs/Rind/Aarch64/SlhDsaSign.lean
+proofs/Rind/Portable/KemModel.lean
+proofs/Rind/Portable/MlKemCoding.lean
+proofs/Rind/Portable/MlKemCbd.lean
+proofs/Rind/Portable/MlKemTail.lean
+proofs/Rind/Portable/MlKemGeneric.lean
+proofs/Rind/Portable/MlKemPortable.lean
+proofs/Rind/Portable/MlKemPortableNtt.lean
+proofs/Rind/Portable/MlKemPortableMul.lean
+proofs/Rind/Portable/MlKemPortableBytes.lean
+proofs/Rind/Portable/MlKemPoly.lean
+proofs/Rind/Portable/MlKemPke.lean
+proofs/Rind/Portable/MlKemEncrypt.lean
+proofs/Rind/Portable/MlKemSample.lean
+proofs/Rind/Portable/MlKemKeygen.lean
+proofs/Rind/Portable/MlKemKem.lean
+proofs/Rind/Portable/MlKemDecapKey.lean
+proofs/Rind/Portable/MlKemApi.lean
 proofs/Rind/Portable/QuicDispatch.lean
 proofs/Rind/Portable/DigestAlgorithm.lean
 proofs/Rind/Portable/DigestDispatch.lean
@@ -129,6 +150,7 @@ proofs/Rind/Portable/Sha512.lean
 proofs/Rind/Portable/ChaCha20.lean
 proofs/Rind/Portable/Blockwise.lean
 proofs/Rind/Portable/Sha.lean
+proofs/Rind/Portable/Md5.lean
 proofs/Rind/Portable/Sha3.lean
 proofs/Rind/Portable/Hmac.lean
 proofs/Rind/Portable/HmacDispatch.lean
@@ -154,8 +176,12 @@ proofs/Rind/Mcu/DigestDispatch.lean
 proofs/Rind/Mcu/Sha512Context.lean
 proofs/Rind/Mcu/Sha512.lean
 proofs/Rind/Mcu/ChaCha20.lean
+proofs/Rind/Mcu/ChaCha20Generic.lean
+proofs/Rind/Mcu/AeadDispatch.lean
+proofs/Rind/Mcu/AeadVec.lean
 proofs/Rind/Mcu/Blockwise.lean
 proofs/Rind/Mcu/Sha.lean
+proofs/Rind/Mcu/Md5.lean
 proofs/Rind/Mcu/Hmac.lean
 proofs/Rind/Mcu/HmacDispatch.lean
 proofs/Rind/Mcu/VgHmac.lean
@@ -187,6 +213,7 @@ proofs/Rind/Aarch64/AeadVec.lean
 proofs/Rind/Aarch64/ChaCha20Poly1305Api.lean
 proofs/Rind/Aarch64/XWingModel.lean
 proofs/Rind/Aarch64/XWing.lean
+proofs/Rind/Aarch64/XWingApi.lean
 proofs/Rind/Aarch64/KemModel.lean
 proofs/Rind/Aarch64/MlKemPoly.lean
 proofs/Rind/Aarch64/MlKemPke.lean
@@ -200,6 +227,7 @@ proofs/Rind/Aarch64/MlKemVgSpec.lean
 proofs/Rind/Aarch64/MlKemVgEncaps.lean
 proofs/Rind/Aarch64/GcmKey.lean
 proofs/Rind/Aarch64/HkdfAead.lean
+proofs/Rind/Aarch64/PanicFree.lean
 proofs/Rind/Armv7/QuicDispatch.lean
 proofs/Rind/Armv7/Dispatch.lean
 proofs/Rind/Armv7/P256Dispatch.lean
@@ -212,6 +240,7 @@ proofs/Rind/Armv7/Blockwise.lean
 proofs/Rind/Armv7/DigestAlgorithm.lean
 proofs/Rind/Armv7/DigestDispatch.lean
 proofs/Rind/Armv7/Sha.lean
+proofs/Rind/Armv7/Md5.lean
 proofs/Rind/Armv7/Hmac.lean
 proofs/Rind/Armv7/HmacDispatch.lean
 proofs/Rind/Armv7/HmacApi.lean

@@ -44,12 +44,25 @@ impl Md5State {
         let mut last = [[0u8; BLOCK_SZ]; 2];
         md5_compress_blocks(&mut h, pad(rest, bits.to_le_bytes(), &mut last));
 
-        let mut r = [0u8; Md5Context::OUTPUT_SZ];
-        for (out, word) in r.as_chunks_mut::<4>().0.iter_mut().zip(&h) {
-            *out = word.to_le_bytes();
-        }
-        r
+        digest(&h)
     }
+}
+
+/// MD5's digest of its chaining value `h`: each word, little-endian.
+// Indexes rather than zipping `as_chunks_mut`, which Aeneas cannot translate,
+// so `proofs/` can prove the encoding.
+#[inline(always)]
+#[expect(
+    clippy::arithmetic_side_effects,
+    clippy::indexing_slicing,
+    reason = "i < 4 = h.len(), so (i + 1) * 4 <= 16 = r.len()"
+)]
+fn digest(h: &[u32; 4]) -> [u8; Md5Context::OUTPUT_SZ] {
+    let mut r = [0u8; Md5Context::OUTPUT_SZ];
+    for (i, word) in h.iter().enumerate() {
+        r[i * 4..(i + 1) * 4].copy_from_slice(&word.to_le_bytes());
+    }
+    r
 }
 
 impl UpdateBlocks for Md5State {

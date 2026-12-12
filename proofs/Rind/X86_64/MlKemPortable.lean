@@ -178,9 +178,20 @@ theorem fqmul_spec (a b : I16) (hb : |b.val| ≤ 1664) :
   have := abs_le.mp h1
   exact ⟨by omega, by omega, h2⟩
 
+/-- The value barrier `low::ct::opaque` on an `i16` is the identity: it sign
+extends the value to a `u32` and truncates it back. -/
+private theorem opaque_i16 (x : I16) : low.ct.opaque I16.Insts.RindLowCtOpaque x = ok x := by
+  simp only [low.ct.opaque, I16.Insts.RindLowCtOpaque.opaque, low.ct.opaque_u32, lift, bind_ok]
+  congr 1
+  rw [IScalar.eq_equiv_bv_eq, UScalar.hcast_bv_eq, IScalar.hcast_bv_eq]
+  ext i hi
+  simp only [BitVec.getElem_setWidth, BitVec.getLsbD_signExtend]
+  simp [show i < 32 by simp at hi; omega, show i < 16 by simpa using hi, BitVec.getLsbD_eq_getElem]
+
 private def canonical (x : I16) : Result I16 := do
   let t ← barrett_reduce x
-  let sign ← t >>> 15#i32
+  let mask ← t >>> 15#i32
+  let sign ← low.ct.opaque I16.Insts.RindLowCtOpaque mask
   ok (core.num.I16.wrapping_add t (sign &&& Q))
 
 /-- Canonical representative of the same FIPS 203 coefficient. -/
@@ -191,6 +202,7 @@ private theorem canonical_spec (x : I16) : canonical x ⦃ y => Reduced x y ⦄ 
   unfold canonical
   step with barrett_reduce_spec as ⟨t, hlo, hhi, ht⟩
   step as ⟨sign, hs, _⟩
+  simp only [opaque_i16, bind_ok, WP.spec_ok]
   have hs' : sign.val = t.val / 32768 := by rw [hs, Int.shiftRight_eq_div_pow]; rfl
   unfold Reduced
   rw [core.num.I16.wrapping_add_val_eq]
@@ -252,6 +264,7 @@ theorem mlkem_tomont_spec (a : low.generic.mlkem.MlkemPoly) :
   simp only [WP.spec_ok, Array.from_slice_val a res.slice (by simpa using hr)]
   simpa [Slice.length] using hres
 
+-- BEGIN x86_64
 /-! ## Dispatch -/
 
 /-- The x86_64 canonical reduction wrapper uses the portable reduction without AVX2. -/
@@ -265,5 +278,6 @@ theorem mlkem_tomont_fallback_spec (a : low.generic.mlkem.MlkemPoly)
     (h : low.x86_64.cpu.HaveAvx2.check = ok none) :
     low.x86_64.mlkem.mlkem_tomont a ⦃ r => ∀ i < 256, Converted a.val[i]! r.val[i]! ⦄ := by
   simpa only [low.x86_64.mlkem.mlkem_tomont, h, bind_ok] using mlkem_tomont_spec a
+-- END x86_64
 
 end rind.x86_64.MlKemPortable

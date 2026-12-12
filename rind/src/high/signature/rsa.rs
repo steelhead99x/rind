@@ -347,8 +347,8 @@ struct RsaPublicKeyDer(Pkcs1Der, [u64; 0]);
 #[cfg(rind_lazy_der)]
 type Pkcs1Der = low::WaitOnce<Buffer<{ rsa::MAX_PUBLIC_KEY_LEN }>>;
 /// The PKCS#1 DER, encoded at load: without compare-and-swap no use could
-/// be the one to encode it later, and on bare metal, a real-time OS, or in
-/// the FIPS module a use waiting for another's encoding could wait forever.
+/// be the one to encode it later, and on bare metal or a real-time OS a use
+/// waiting for another's encoding could wait forever.
 #[cfg(not(rind_lazy_der))]
 type Pkcs1Der = Buffer<{ rsa::MAX_PUBLIC_KEY_LEN }>;
 
@@ -653,12 +653,7 @@ mod tests {
     /// holds only where build.rs sets `rind_lazy_der`, as it must for the
     /// x86_64 Linux build `admin/prove` translates.
     #[test]
-    #[cfg(all(
-        target_arch = "x86_64",
-        target_os = "linux",
-        target_env = "gnu",
-        not(rind_fips)
-    ))]
+    #[cfg(all(target_arch = "x86_64", target_os = "linux", target_env = "gnu"))]
     fn proven_build_encodes_lazily() {
         const { assert!(cfg!(rind_lazy_der)) };
     }

@@ -77,9 +77,6 @@ its key generation and decapsulation, run here. -/
 opaque low.x86_64.mlkem768_vg.Encaps : Type
 opaque low.x86_64.mlkem768_vg.KeyPair : Type
 
-/-- MD5's chaining state, which no proof covers. -/
-opaque mid.md5.Md5State : Type
-
 /-- A value its owner builds once and keeps, whose atomics Aeneas cannot
 translate: `Rind.ReuseCache`'s quoted model. -/
 abbrev low.generic.reuse_cache.ReuseCache := rind.reuseCache.ReuseCache
@@ -87,9 +84,6 @@ abbrev low.generic.reuse_cache.ReuseCache := rind.reuseCache.ReuseCache
 /-- The RFC 6979 generator an ECDSA signature draws its nonces from, whose output the
 functional spec leaves out. -/
 opaque high.hmac_drbg.Rfc6979 (H : Type _) (Clause0_Context : Type _) (Clause0_State : Type _) : Type
-
-/-- An MD5 context, which no proof covers. -/
-opaque mid.md5.Md5Context : Type
 
 /-- The token proving the CPU has AES-NI, PCLMULQDQ, SSSE3, and SSE4.1. -/
 opaque low.x86_64.cpu.HaveAesHardware : Type
@@ -165,9 +159,9 @@ nothing, since `Hashing::start` builds the only one, of `C`'s own
 @[reducible] def high.digest.Ops (_C : Type) : Type := Unit
 
 /-- An expanded AEAD key with its cipher's functions, as `Rind.X86_64.AeadDispatch`
-models it: the key, since `Sealer::expand` builds every one with `C`'s own
+models it: the key, since `Expanded::expand` builds every one with `C`'s own
 `seal` and `open`, which the model calls directly. -/
-@[reducible] def aead.Sealer (C : Type) : Type := C
+@[reducible] def aead.Expanded (C : Type) : Type := C
 
 /-- The token proving the CPU has AVX-512 F and VL, with what `HaveAvx2`
 proves: what pyca/verified-garbage's AVX-512 VL ChaCha20 needs. -/

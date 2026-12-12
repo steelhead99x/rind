@@ -47,11 +47,7 @@ elif [[ "$base" != --all ]]; then
     [[ -z "${CHECK_QUEUE:-}" ]] || owed='[]'
     names=$(jq -r --argjson owed "$owed" '.include[] | select(.tier == "pr" or (.task as $t | $owed | index($t))) | .task' <<<"$picked")
     while IFS= read -r name; do
-        # rs-extended runs the FIPS checks for every FIPS crate the diff
-        # reaches, so fips would repeat them.
-        if [[ -n "$name" && ! ("$name" == fips && $'\n'"$names"$'\n' == *$'\n'rs-extended$'\n'*) ]]; then
-            only+=("$name")
-        fi
+        [[ -z "$name" ]] || only+=("$name")
     done <<<"$names"
     # What a task's paths cannot say: admin/test-scope's map changes when a
     # file under rind/src/{low,mid,high}/ is added or deleted, a rename's two

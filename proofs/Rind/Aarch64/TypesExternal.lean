@@ -94,12 +94,6 @@ struct VgState(MaybeUninit<[u64; 96]>);
 -/
 @[reducible] def low.aarch64.chacha20.VgState : Type := Std.Array Std.U8 768#usize
 
-/-- MD5's chaining state, which no proof covers. -/
-opaque mid.md5.Md5State : Type
-
-/-- An MD5 context, which no proof covers. -/
-opaque mid.md5.Md5Context : Type
-
 /-- A `&'static T` that a wiped value may hold, as `Rind.Aarch64.Dispatch` models it:
 the `T`, since only the drop that wipes it leaves it `None`. -/
 @[reducible] def low.generic.zeroise.ZeroableRef (T : Type) : Type := T
@@ -129,8 +123,8 @@ nothing, since `Hashing::start` builds the only one, of `C`'s own
 @[reducible] def high.digest.Ops (_C : Type) : Type := Unit
 
 /-- An expanded AEAD key with its cipher's functions, as `Rind.Aarch64.AeadDispatch`
-models it: the key, since `Sealer::expand` builds every one with `C`'s own
+models it: the key, since `Expanded::expand` builds every one with `C`'s own
 `seal` and `open`, which the model calls directly. -/
-@[reducible] def aead.Sealer (C : Type) : Type := C
+@[reducible] def aead.Expanded (C : Type) : Type := C
 
 end rind.aarch64

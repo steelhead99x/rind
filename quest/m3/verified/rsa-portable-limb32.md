@@ -12,10 +12,6 @@ Found by [the portable backend's RSA verification](https://github.com/kixel-ai/r
 - Proof: `Rind/Portable/Mont.lean`'s lemmas over a limb width of either 32 or 64 bits rather than `U64`, and `limb32`'s `join` and `limbs`, which split the 64-bit words `PosInt` holds into limbs and back.
 - Report: add/update portable RSA verification entries in `benchmarks/verified.toml` naming both 64-bit and 32-bit limb proofs (no portable RSA entries exist in `verified.toml` yet; note `rind_lazy_der` in `rind/build.rs` enables lazy PKCS#1 encoding only on Unix and Windows, so `wasm32` and 32-bit MCUs eagerly call `to_pkcs1_der` in `PublicKey::new` unless `to_pkcs1_der` is also proven).
 
-## Required
-
-- [RSA SPKI and PKCS#8 key loading are proven](/quest/m1/der-keys-and-ecdsa-signatures.md) - encodes a public key's PKCS#1 DER on first use on Unix and Windows, so the portable verify rows' timed `PublicKey::new` runs no encoder there
-
 ## Related
 
 - [RSA signing is proven](/quest/m1/rsa-sign.md) - runs the same products for its private operation

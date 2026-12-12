@@ -23,12 +23,6 @@ opaque low.entry.Entry : Type
 /-- An AES key, whose header protection no proof covers. -/
 opaque mid.aes.Aes : Type
 
-/-- MD5's chaining state, which no proof covers. -/
-opaque mid.md5.Md5State : Type
-
-/-- An MD5 context, which no proof covers. -/
-opaque mid.md5.Md5Context : Type
-
 /-- A header-protection key with its cipher's mask, as
 `Rind.Portable.QuicDispatch` models it: the key, since `Masker::new` builds
 every one with `C`'s own `mask`, which the model calls directly. -/

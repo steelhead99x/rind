@@ -16,26 +16,6 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  # rind-fips's module answers ACVP's sets through rind-acvp on each of the
-  # runner's paths, with the large-data hash tests, 15 GiB a hash, which run
-  # only with SLOW_TESTS. x86-cpu.yml covers the AVX-512 paths under SDE.
-  acvp:
-    strategy:
-      matrix:
-        os: [ubuntu-24.04, ubuntu-24.04-arm]
-    runs-on: ${{ matrix.os }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - uses: ./.github/actions/nix
-
-      - name: Answer ACVP's sets
-        run: nix develop .#acvp --command cargo nextest run --release -p rind-acvp --features module --locked
-        env:
-          SLOW_TESTS: 1
-
   build:
     strategy:
       # Every row reports, so one platform's failure hides no other's.
@@ -87,12 +67,6 @@ jobs:
         run: cargo build -p rind --release
       - name: Run tests (release)
         run: env SLOW_TESTS=1 cargo nextest run --release -E 'not test(=high::kem::tests::cctv_accumulated)'
-      # Each self-test's failure, and on every call, that each service's
-      # stack stays within what it zeroes.
-      - name: Run FIPS break tests
-        if: runner.os == 'Linux'
-        run: cargo nextest run -p rind-fips --features __break_tests
-
       # Every tier checks the CPU dispatch and the short ML-KEM vector.
       # Each distinct ML-KEM-768 implementation runs the million cases once.
       - name: Artificial CPU feature tests
@@ -148,7 +122,7 @@ jobs:
         run: env SLOW_TESTS=1 cargo nextest run -p rind -p rind-rustls -p rind-jsonwebtoken -p rind-object-store -p rind-rcgen -p rind-rand-core -p rind-ring -p rind-digest -p rind-aead -p rind-kem -p rind-signature -p rind-aws-lc-rs -p rind-dimpl -p rind-openmls -p rind-str0m --release
 
   # 32-bit x86 Windows on the portable backend, which the x86_64 runner runs
-  # natively. The qemu job tests Linux's, and the android job Android's.
+  # natively. The android job tests Android's.
   i686-windows:
     runs-on: windows-latest
     env:
@@ -209,16 +183,16 @@ jobs:
       - name: Build and test
         run: nix develop .#wasm --command sh/wasm.sh
 
-  # Targets with no rind assembly, on the portable backend, under qemu-user
-  # where the runner cannot run them natively. Each entry names the flake dev
-  # shell that holds its target's toolchain. s390x, powerpc64, and powerpc are
-  # big-endian, the armv6 shells run on qemu's ARM1176, and the runner runs
-  # i686 natively.
+  # Targets with no rind assembly, on the portable backend, under qemu-user.
+  # Each entry names the flake dev shell that holds its target's toolchain:
+  # s390x for 64-bit big-endian, powerpc for 32-bit big-endian, and riscv64
+  # for 64-bit little-endian. 32-bit little-endian runs in the i686-windows
+  # and android jobs.
   qemu:
     strategy:
       fail-fast: false
       matrix:
-        shell: [s390x, riscv64, riscv64-musl, loongarch64, armv6, armv6-softfloat, powerpc64le, powerpc64, powerpc, i686]
+        shell: [s390x, powerpc, riscv64]
 
     runs-on: ubuntu-latest
     steps:

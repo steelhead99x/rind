@@ -110,6 +110,7 @@ impl Provider {
 
     fn provider(self) -> CryptoProvider {
         match self {
+            #[expect(deprecated, reason = "measure ring as a classical baseline")]
             Self::Ring => rustls::crypto::ring::default_provider(),
             Self::AwsLcRs => rustls::crypto::aws_lc_rs::default_provider(),
             Self::Rind => rind_rustls::default_provider(),

@@ -5,9 +5,10 @@ public import Aeneas
 /-!
 # What rind's hashes and their constructions compute
 
-SHA-1 and SHA-256, transliterated from FIPS 180-4, and HMAC, HKDF, and
-PBKDF2, transliterated from RFC 2104, RFC 5869, and RFC 8018 over any hash, in
-the shape of HACL*'s `Spec.Agile.HMAC` and `Spec.Agile.HKDF`.
+SHA-1 and SHA-256, transliterated from FIPS 180-4, MD5, from RFC 1321, and
+HMAC, HKDF, and PBKDF2, transliterated from RFC 2104, RFC 5869, and RFC 8018
+over any hash, in the shape of HACL*'s `Spec.Agile.HMAC` and
+`Spec.Agile.HKDF`.
 -/
 
 namespace rind.spec
@@ -117,6 +118,79 @@ def hash (message : List Byte) : List Byte :=
   ((blocks 64 (pad message)).foldl compress H0).flatMap BitVec.toBEBytes
 
 end sha1
+
+namespace md5
+
+/-- RFC 1321 section 3.1 and 3.2's padding of `message`: a 1 bit, then the
+fewest zero bits that leave room for the message's length in bits, modulo
+2^64, as a 64-bit number, low-order byte first, to end on a 512-bit boundary,
+then that length. -/
+def pad (message : List Byte) : List Byte :=
+  message ++ [0x80] ++ List.replicate ((64 - (message.length + 9) % 64) % 64) 0 ++
+    (BitVec.ofNat 64 (8 * message.length)).toLEBytes
+
+/-- A block's 32-bit words, each from four bytes low-order byte first, RFC
+1321 section 2. -/
+def words (block : List Byte) : List (BitVec 32) :=
+  (List.range (block.length / 4)).map fun i =>
+    BitVec.fromLEBytes [block[4 * i]!, block[4 * i + 1]!, block[4 * i + 2]!, block[4 * i + 3]!]
+
+/-- RFC 1321 section 3.3's initial buffer `A`, `B`, `C`, `D`. -/
+def H0 : List (BitVec 32) := [0x67452301, 0xefcdab89, 0x98badcfe, 0x10325476]
+
+/-- RFC 1321 section 3.4's auxiliary functions. -/
+def F (x y z : BitVec 32) : BitVec 32 := (x &&& y) ||| (~~~x &&& z)
+def G (x y z : BitVec 32) : BitVec 32 := (x &&& z) ||| (y &&& ~~~z)
+def H (x y z : BitVec 32) : BitVec 32 := x ^^^ y ^^^ z
+def I (x y z : BitVec 32) : BitVec 32 := y ^^^ (x ||| ~~~z)
+
+/-- RFC 1321 section 3.4's table: `T[i + 1]`, the integer part of
+`4294967296 * abs(sin(i + 1))`, for operation `i`, from 0. -/
+def T : List (BitVec 32) :=
+  [0xd76aa478, 0xe8c7b756, 0x242070db, 0xc1bdceee, 0xf57c0faf, 0x4787c62a, 0xa8304613, 0xfd469501,
+   0x698098d8, 0x8b44f7af, 0xffff5bb1, 0x895cd7be, 0x6b901122, 0xfd987193, 0xa679438e, 0x49b40821,
+   0xf61e2562, 0xc040b340, 0x265e5a51, 0xe9b6c7aa, 0xd62f105d, 0x02441453, 0xd8a1e681, 0xe7d3fbc8,
+   0x21e1cde6, 0xc33707d6, 0xf4d50d87, 0x455a14ed, 0xa9e3e905, 0xfcefa3f8, 0x676f02d9, 0x8d2a4c8a,
+   0xfffa3942, 0x8771f681, 0x6d9d6122, 0xfde5380c, 0xa4beea44, 0x4bdecfa9, 0xf6bb4b60, 0xbebfbc70,
+   0x289b7ec6, 0xeaa127fa, 0xd4ef3085, 0x04881d05, 0xd9d4d039, 0xe6db99e5, 0x1fa27cf8, 0xc4ac5665,
+   0xf4292244, 0x432aff97, 0xab9423a7, 0xfc93a039, 0x655b59c3, 0x8f0ccc92, 0xffeff47d, 0x85845dd1,
+   0x6fa87e4f, 0xfe2ce6e0, 0xa3014314, 0x4e0811a1, 0xf7537e82, 0xbd3af235, 0x2ad7d2bb, 0xeb86d391]
+
+/-- RFC 1321 section 3.4's four rounds of sixteen operations `[abcd k s i]`,
+each as its `(k, s)`, in order: `i` counts them, and the buffer words they take
+as `abcd` turn, `[ABCD]`, `[DABC]`, `[CDAB]`, `[BCDA]`, then again. -/
+def ops : List (Nat × Nat) :=
+  [(0, 7), (1, 12), (2, 17), (3, 22), (4, 7), (5, 12), (6, 17), (7, 22),
+   (8, 7), (9, 12), (10, 17), (11, 22), (12, 7), (13, 12), (14, 17), (15, 22),
+   (1, 5), (6, 9), (11, 14), (0, 20), (5, 5), (10, 9), (15, 14), (4, 20),
+   (9, 5), (14, 9), (3, 14), (8, 20), (13, 5), (2, 9), (7, 14), (12, 20),
+   (5, 4), (8, 11), (11, 16), (14, 23), (1, 4), (4, 11), (7, 16), (10, 23),
+   (13, 4), (0, 11), (3, 16), (6, 23), (9, 4), (12, 11), (15, 16), (2, 23),
+   (0, 6), (7, 10), (14, 15), (5, 21), (12, 6), (3, 10), (10, 15), (1, 21),
+   (8, 6), (15, 10), (6, 15), (13, 21), (4, 6), (11, 10), (2, 15), (9, 21)]
+
+/-- The auxiliary function of operation `t`'s round, from 0. -/
+def fn (t : Nat) : BitVec 32 → BitVec 32 → BitVec 32 → BitVec 32 :=
+  if t < 16 then F else if t < 32 then G else if t < 48 then H else I
+
+/-- One operation, `a = b + ((a + fn(b, c, d) + X[k] + T[i]) <<< s)`, on the
+buffer `r` as its `abcd`, then turned, so the next operation's `abcd` are
+this one's `d`, new `a`, `b`, and `c`. -/
+def op (X : List (BitVec 32)) (r : List (BitVec 32)) (t : Nat) : List (BitVec 32) :=
+  [r[3]!, r[1]! + (r[0]! + fn t r[1]! r[2]! r[3]! + X[ops[t]!.1]! + T[t]!).rotateLeft ops[t]!.2,
+    r[1]!, r[2]!]
+
+/-- RFC 1321 section 3.4: buffer `H` after one block. After 64 operations the
+buffer has turned back to `ABCD`. -/
+def compress (H : List (BitVec 32)) (block : List Byte) : List (BitVec 32) :=
+  List.zipWith (· + ·) ((List.range 64).foldl (op (words block)) H) H
+
+/-- RFC 1321: MD5 of a message, its buffer `A`, `B`, `C`, `D`, each low-order
+byte first, section 3.5. -/
+def hash (message : List Byte) : List Byte :=
+  ((blocks 64 (pad message)).foldl compress H0).flatMap BitVec.toLEBytes
+
+end md5
 
 /-- RFC 2104's HMAC of `text` under `key`, with hash `H` of `B`-byte blocks,
 as HACL*'s `Spec.Agile.HMAC.hmac`: a key longer than a block is hashed first,

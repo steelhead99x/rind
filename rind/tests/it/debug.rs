@@ -12,6 +12,7 @@ fn show(value: &impl core::fmt::Debug) -> String {
 fn aead() {
     use rind::aead::{
         AES_128_GCM, AES_192_GCM, AES_256_GCM, CHACHA20_POLY1305, Key, Nonce, RandomizedNonceKey,
+        Sealer,
     };
     for (algorithm, name) in [
         (&AES_128_GCM, "Aes128Gcm"),
@@ -25,6 +26,10 @@ fn aead() {
         );
         let key = Key::new(algorithm, &[0xff; 32][..algorithm.key_len()]).unwrap();
         assert_eq!(show(&key), format!("Key {{ algorithm: {name}, .. }}"));
+        let mut sealer =
+            Sealer::new(&key, Nonce::assume_unique_for_key([0xff; 12]), &[0xff]).unwrap();
+        sealer.update(&mut [0xff; 3]).unwrap();
+        assert_eq!(show(&sealer), format!("Sealer {{ algorithm: {name}, .. }}"));
     }
     let nonce = Nonce::assume_unique_for_key([0xff; 12]);
     assert_eq!(show(&nonce), "Nonce(..)");

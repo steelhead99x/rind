@@ -23,9 +23,11 @@
 //! bsaes's in-place CTR32 from eight blocks on, including its stack key
 //! conversion and eight-block cipher, against FIPS 197 and the CTR32 counter
 //! spec, with a secret-independent branch and memory-access trace.
-//! `proofs/Rind/Armv7/AesNeon.lean` restates the five in Lean, and
+//! `proofs/Rind/Armv7/AesNeon.lean` restates the five in Lean,
 //! `proofs/Rind/Armv7/AesGcm.lean` proves that `ctr32`'s split between them
-//! computes CTR and composes them into AES-GCM.
+//! computes CTR and composes them into AES-GCM, and
+//! `proofs/Rind/Armv7/AesModes.lean` that `cbc_encrypt` computes CBC and
+//! composes the block, CTR, and CBC encryption into `low::arm`'s modes.
 //! Decryption relies on upstream testing and rind's tests against portable
 //! code, Wycheproof, and aws-lc-rs.
 
@@ -225,11 +227,8 @@ impl NeonKey {
     /// `iv`, one block at a time, since each depends on the last.
     pub(crate) fn cbc_encrypt(&self, iv: &[u8; 16], blocks: &mut [[u8; 16]]) {
         let mut chain = *iv;
-        for block in blocks {
-            for (b, c) in block.iter_mut().zip(chain) {
-                *b ^= c;
-            }
-            chain = self.encrypt_block(block);
+        for block in blocks.iter_mut() {
+            chain = self.encrypt_block(&xor16(block, &chain));
             *block = chain;
         }
     }
@@ -345,6 +344,11 @@ fn add32(ivec: &[u8; 16], n: usize) -> [u8; 16] {
     let b = u128::from_be_bytes(*ivec);
     let ctr = (b as u32).wrapping_add(n as u32);
     (b & !0xffff_ffff | u128::from(ctr)).to_be_bytes()
+}
+
+/// `a` XOR `b`.
+fn xor16(a: &[u8; 16], b: &[u8; 16]) -> [u8; 16] {
+    (u128::from_be_bytes(*a) ^ u128::from_be_bytes(*b)).to_be_bytes()
 }
 
 /// `key`'s length in bits, which vpaes's key schedules take.

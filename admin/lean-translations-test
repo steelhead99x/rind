@@ -73,6 +73,9 @@ with TemporaryDirectory(dir=scratch) as directory:
     write(rind / "X86_64/KemModel.lean", "module\npublic import Rind.X86_64.MlKem.AssemblyExternal\n")
     write(rind / "Aarch64/KemCheck.lean", "module\npublic import Rind.Aarch64.KemModel\n")
     assert select("Rind.Aarch64.KemCheck") == ["Aarch64", "Aarch64.MlKem", "Der"]
+    write(rind / "Portable/MlKemLayout.lean", "module\npublic import Rind.Portable.MlKemPortable\n")
+    write(rind / "X86_64/MlKemPortable.lean", "module\npublic import Rind.X86_64.MlKem.Funs\n")
+    assert select("Rind.Portable.MlKemLayout") == ["Der", "Portable", "Portable.MlKem"]
     write(rind / "X86_64/MlKem/Funs.lean", "module\n")
     assert select("Rind.X86_64.MlKem.Funs") == ["Der", "Sha256x8Ops", "X86_64", "X86_64.MlKem"]
 

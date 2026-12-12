@@ -13,8 +13,9 @@ them; a `SubjectPublicKeyInfo` (RFC 5280), as `spki::decode` reads it; and an
 RSA public key, PKCS#1's `RSAPublicKey` (RFC 8017) alone or in a
 `SubjectPublicKeyInfo`, as `rsa::pkcs1_components` and `spki_components` read
 it; and an RSA private key, PKCS#1's `RSAPrivateKey` alone or in PKCS#8, as
-`rsa::private_components` and `pkcs8_private_components` read it. Its usizes
-are Aeneas's, of either width.
+`rsa::private_components` and `pkcs8_private_components` read it. The last
+section covers ML-DSA private keys in PKCS#8 (RFC 9881). The translation's
+usizes are Aeneas's, of either width.
 
 The first part states each function as a pure reader over byte lists, built
 on `EcdsaSig.lean`'s `readLen`, `readTlv`, and `readInt`: each returns `ok`
@@ -1249,6 +1250,23 @@ theorem sign_bit_eq (x : high.asn1.Integer) :
       by_cases hc : 128 ≤ b.val <;> simp [hc]
     simp [high.asn1.Integer.as_bytes, core.slice.Slice.first, h, isNeg, hb]
 
+/-- A byte widened to a word, as `private_components` reveals its sign bits,
+is zero exactly when the byte is. -/
+theorem from_u8_ne_zero (x : U8) :
+    (core.convert.num.FromU64U8.from x != 0#u64) = (x != 0#u8) := by
+  have h : (core.convert.num.FromU64U8.from x).val = x.val := by
+    show (BitVec.setWidth 64 x.bv).toNat = x.bv.toNat
+    rw [BitVec.toNat_setWidth]
+    exact Nat.mod_eq_of_lt (by have := x.bv.isLt; omega)
+  by_cases hx : x.val = 0
+  · have h0 : x = 0#u8 := UScalar.eq_of_val_eq (by simpa using hx)
+    have h1 : core.convert.num.FromU64U8.from x = 0#u64 := UScalar.eq_of_val_eq (by simp [h, hx])
+    rw [h1, h0]
+    rfl
+  · have h0 : x ≠ 0#u8 := fun he => hx (by simp [he])
+    have h1 : core.convert.num.FromU64U8.from x ≠ 0#u64 := fun he => hx (by rw [← h, he]; rfl)
+    rw [bne_iff_ne.mpr h1, bne_iff_ne.mpr h0]
+
 /-- `rsa::private_components`: an `RSAPrivateKey` of version 0, two-prime,
 whose integers are all nonnegative. -/
 def privateComponents (l : List U8) : Option RsaPrivV :=
@@ -1274,7 +1292,7 @@ theorem private_components_spec (bytes : Slice U8) :
   rcases r with k | e
   · have hd : readRsaPriv bytes.val = some (rsaPrivV k) := hr
     simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, is_negative_eq, sign_bit_eq,
-      lift, low.ct.into_public]
+      lift, low.ct.into_public, from_u8_ne_zero]
     rcases hv : k.version <;>
       simp [hv, privateComponents, hd, rsaPrivV, componentsV, high.asn1.Integer.as_bytes,
         error.Error.Insts.CoreConvertFromKeyFormatError.from]
@@ -1716,5 +1734,182 @@ theorem decodeSec1Pkcs8_der {curve : high.asn1.ObjectId} {l sk : List U8} {pk : 
   subst hp
   obtain ⟨e, he, hcurve, rfl, rfl⟩ := decodeSec1_der h
   exact ⟨k', e, (readOak_der ho).1, by simpa using hc.2.1, hc.2.2, hpub, he, hcurve, rfl, rfl⟩
+
+/-! ## RFC 9881 private keys -/
+
+/-- The three alternatives of RFC 9881's ML-DSA-PrivateKey. -/
+inductive MlDsaV where
+  | seed (ξ : List U8)
+  | expanded (sk : List U8)
+  | both (ξ sk : List U8)
+
+/-- The two OCTET STRINGs must exhaust the SEQUENCE. -/
+def readBoth (l : List U8) : Option (MlDsaV × List U8) :=
+  match readTlv 48#u8 l with
+  | some (body, t) =>
+    match readTlv 4#u8 body with
+    | some (ξ, rest) =>
+      match readTlv 4#u8 rest with
+      | some (sk, []) => some (.both ξ sk, t)
+      | _ => none
+    | _ => none
+  | _ => none
+
+/-- The seed alone has the primitive context-specific tag [0]. -/
+def readMlDsa (l : List U8) : Option (MlDsaV × List U8) :=
+  match l with
+  | [] => none
+  | b :: _ =>
+    if b = 128#u8 then
+      match readTlv 128#u8 l with | some (ξ, t) => some (.seed ξ, t) | none => none
+    else if b = 4#u8 then
+      match readTlv 4#u8 l with | some (sk, t) => some (.expanded sk, t) | none => none
+    else if b = 48#u8 then readBoth l else none
+
+/-- RFC 9881 in OneAsymmetricKey with absent parameters. -/
+def decodeMlDsa (oid : high.asn1.ObjectId) (l : List U8) : Option (MlDsaV × Option (List U8)) :=
+  match decodePkcs8 [oid] none l with
+  | some k => (whole readMlDsa k.key).map (·, k.pub)
+  | none => none
+
+/-- The CHOICE's contents without the parser's octet string wrappers. -/
+def mlDsaV : high.asn1.pkix.MlDsaPrivateKey → MlDsaV
+  | .Seed ξ => .seed ξ.octets.val
+  | .ExpandedKey sk => .expanded sk.octets.val
+  | .Both k => .both k.seed.octets.val k.expandedKey.octets.val
+
+theorem both_spec (p : high.asn1.Parser) :
+    high.asn1.Type.parse.default high.asn1.pkix.MlDsaSeedAndKey.Insts.RindHighAsn1Type p
+      ⦃ x => Reads readBoth (fun k => .both k.seed.octets.val k.expandedKey.octets.val) p.input.val x ⦄ := by
+  simp only [high.asn1.Type.parse.default, high.asn1.pkix.MlDsaSeedAndKey.Insts.RindHighAsn1Type.TAG,
+    high.asn1.Tag.SEQUENCE, bind_ok]
+  simp only [high.asn1.pkix.MlDsaSeedAndKey.Insts.RindHighAsn1Type.parse_with_tag, high.asn1.Parser.descend]
+  step with take_spec p 48#u8 as ⟨x1, h1⟩
+  obtain ⟨r, p1⟩ := x1
+  rcases r with ⟨tg, body⟩ | e
+  · simp only at h1
+    simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, high.asn1.Parser.new]
+    step with octets_default_spec { input := body } as ⟨r2, p2, h2⟩
+    rcases r2 with ξ | e
+    · step with octets_default_spec p2 as ⟨r3, p3, h3⟩
+      rcases r3 with sk | e
+      · rcases hp3 : p3.input.val with _ | ⟨y, ys⟩ <;>
+          simp_all [high.asn1.Parser.check_end, high.asn1.Parser.left, Reads, readBoth]
+      · simp_all [Reads, readBoth]
+    · simp_all [Reads, readBoth]
+  · simp_all [Reads, readBoth]
+
+theorem ml_dsa_parse_spec (p : high.asn1.Parser) :
+    high.asn1.Type.parse.default high.asn1.pkix.MlDsaPrivateKey.Insts.RindHighAsn1Type p
+      ⦃ x => Reads readMlDsa mlDsaV p.input.val x ⦄ := by
+  have htag : high.asn1.pkix.MlDsaPrivateKey.SEED = ok 128#u8 := by
+    simp +decide [high.asn1.pkix.MlDsaPrivateKey.SEED, high.asn1.Tag.context,
+      high.asn1.Tag.CONTEXT_SPECIFIC, lift]
+  simp only [high.asn1.Type.parse.default, high.asn1.pkix.MlDsaPrivateKey.Insts.RindHighAsn1Type.TAG, bind_ok]
+  simp only [high.asn1.pkix.MlDsaPrivateKey.Insts.RindHighAsn1Type.parse_with_tag, htag,
+    high.asn1.Parser.peek_tag, core.slice.Slice.first, bind_ok]
+  rcases hp : p.input.val with _ | ⟨b, l⟩
+  · simp [Reads, readMlDsa]
+  · simp [List.head?]
+    split
+    · step with octets_spec p 128#u8 as ⟨r, q, hr⟩
+      rcases r <;> simp only [Reads] at hr ⊢ <;> simp_all +decide [readMlDsa, mlDsaV]
+    · split
+      · step with octets_default_spec p as ⟨r, q, hr⟩
+        rcases r <;> simp only [Reads] at hr ⊢ <;> simp_all +decide [readMlDsa, mlDsaV]
+      · step with both_spec p as ⟨r, q, hr⟩
+        rcases r <;> simp only [Reads] at hr ⊢ <;> simp_all +decide [readMlDsa, mlDsaV]
+      · have e4 : b ≠ 4#u8 := by rintro rfl; simp_all +decide
+        have e48 : b ≠ 48#u8 := by rintro rfl; simp_all +decide
+        simp_all [Reads, readMlDsa]
+
+theorem ml_dsa_decode_pkcs8_spec (der : Slice U8) (oid : high.asn1.ObjectId) :
+    high.signature.ml_dsa.decode_pkcs8 der oid ⦃ r => match r with
+      | .Ok (k, pub) => decodeMlDsa oid der.val = some (mlDsaV k, pub.map (·.val))
+      | .Err _ => decodeMlDsa oid der.val = none ⦄ := by
+  unfold high.signature.ml_dsa.decode_pkcs8
+  step as ⟨s, hs⟩
+  step with pkcs8_decode_spec der s none as ⟨r, hr⟩
+  have h : s.val = [oid] := by rw [hs]; rfl
+  rw [h] at hr
+  rcases r with k | e
+  · obtain ⟨kv, ka, kk, ⟨attrs, u⟩, ⟨pub, u'⟩⟩ := k
+    cases u
+    cases u'
+    cases pub <;>
+      simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, high.pkcs8.Key.into_parts,
+        high.asn1.BitString.as_octets, high.asn1.OctetString.as_octets, uncurry_apply_pair]
+    all_goals
+      step with decode_key_reads high.asn1.pkix.MlDsaPrivateKey.Insts.RindHighAsn1Type readMlDsa mlDsaV
+        kk.octets rfl (ml_dsa_parse_spec _) as ⟨r2, hr2⟩
+      rcases r2 <;> simp_all [decodeMlDsa, oakV]
+  · simp_all [decodeMlDsa]
+
+/-- Inner DER bytes, independent of the outer PKCS#8 version and attributes. -/
+def encMlDsa : MlDsaV → List U8
+  | .seed ξ => derTlv 128#u8 ξ
+  | .expanded sk => derTlv 4#u8 sk
+  | .both ξ sk => derTlv 48#u8 (derTlv 4#u8 ξ ++ derTlv 4#u8 sk)
+
+theorem readMlDsa_sound {l t : List U8} {v : MlDsaV} (h : readMlDsa l = some (v, t)) :
+    l = encMlDsa v ++ t := by
+  rcases l with _ | ⟨b, l⟩
+  · simp [readMlDsa] at h
+  simp only [readMlDsa] at h
+  split_ifs at h
+  · rcases hr : readTlv 128#u8 (b :: l) with _ | ⟨ξ, r⟩ <;> rw [hr] at h <;> simp at h
+    obtain ⟨rfl, rfl⟩ := h
+    exact (readTlv_sound hr).1
+  · rcases hr : readTlv 4#u8 (b :: l) with _ | ⟨sk, r⟩ <;> rw [hr] at h <;> simp at h
+    obtain ⟨rfl, rfl⟩ := h
+    exact (readTlv_sound hr).1
+  · unfold readBoth at h
+    rcases he : readTlv 48#u8 (b :: l) with _ | ⟨body, r⟩ <;> rw [he] at h <;> simp only at h
+    · simp at h
+    rcases hs : readTlv 4#u8 body with _ | ⟨ξ, rest⟩ <;> rw [hs] at h <;> simp only at h
+    · simp at h
+    rcases hk : readTlv 4#u8 rest with _ | ⟨sk, _ | ⟨y, ys⟩⟩ <;> rw [hk] at h <;> simp at h
+    obtain ⟨rfl, rfl⟩ := h
+    rw [(readTlv_sound he).1, (readTlv_sound hs).1, (readTlv_sound hk).1, List.append_nil, encMlDsa]
+
+/-- Successful decoding accounts for every byte of both DER layers. -/
+theorem decodeMlDsa_der {oid : high.asn1.ObjectId} {l : List U8} {v : MlDsaV} {pub : Option (List U8)}
+    (h : decodeMlDsa oid l = some (v, pub)) :
+    ∃ k, l = encOak k ∧ k.alg = oid ∧ k.params = none ∧ (k.version = 0 → k.pub = none) ∧
+      k.key = encMlDsa v ∧ k.pub = pub := by
+  unfold decodeMlDsa decodePkcs8 at h
+  rcases ho : readOak l with _ | k <;> rw [ho] at h <;> simp only at h
+  · simp at h
+  split_ifs at h with hc
+  simp only [Option.map_eq_some_iff, Prod.mk.injEq] at h
+  obtain ⟨_, hv, rfl, rfl⟩ := h
+  exact ⟨k, (readOak_der ho).1, by simpa using hc.2.1, hc.2.2, hc.1,
+    whole_sound (fun _ _ _ h => readMlDsa_sound h) hv, rfl⟩
+
+/-! ## RFC 9881 public keys -/
+
+theorem ml_dsa_decode_spki_spec (der : Slice U8) (oid : high.asn1.ObjectId) :
+    high.signature.ml_dsa.decode_spki der oid ⦃ r => match r with
+      | .Ok s => decodeSpki [oid] none der.val = some s.val
+      | .Err _ => decodeSpki [oid] none der.val = none ⦄ := by
+  unfold high.signature.ml_dsa.decode_spki
+  step as ⟨s, hs⟩
+  have h : s.val = [oid] := by rw [hs]; rfl
+  step with spki_decode_spec der s none as ⟨r, hr⟩
+  rw [h] at hr
+  rcases r <;> simpa using hr
+
+/-- What `decodeSpki` accepts for one algorithm with absent parameters is
+exactly that `SubjectPublicKeyInfo`'s DER around the key it returns. -/
+theorem decodeSpki_der {oid : high.asn1.ObjectId} {l k : List U8}
+    (h : decodeSpki [oid] none l = some k) : l = encSpki ((oid, none), k) := by
+  unfold decodeSpki at h
+  rcases hr : readSpki l with _ | ⟨⟨a, p⟩, k'⟩ <;> rw [hr] at h <;> simp only at h
+  · simp at h
+  split_ifs at h with hc
+  simp only [List.mem_singleton] at hc
+  obtain ⟨rfl, rfl⟩ := hc
+  cases h
+  exact (readSpki_der hr).1
 
 end rind.der

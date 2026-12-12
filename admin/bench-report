@@ -64,7 +64,8 @@ overview SVGs the README shows, and benchmarks/report.json, the same
 report as data for the site's benchmarks page, from benchmarks/data, the verified code in
 benchmarks/verified.toml, and the decision on each gap in
 benchmarks/gaps.toml, first importing every measured host JSON of a collection
-given by `--from`. It fails on a gap over 10% without a
+given by `--from`, recording as its `main` the newest commit on origin/main
+its timed commit contains. It fails on a gap over 10% without a
 decision, or a decision that covers no gap the data measures. `--check` fails if they are out of
 date instead, and writes nothing, so it refuses `--from`. A gap's `on` may name any host that has a result, and any nightly
 tier.
@@ -2151,6 +2152,11 @@ TIER_ROWS = [
 # benchmark must match a row, so a new one cannot go unwatched.
 UNRANKED = [
     (r"frost-", "FROST has no comparison library in the benchmark"),
+    (
+        r"(aes(128|256)-gcm|chacha20poly1305)-sealer/",
+        "sealing in pieces: only rind is timed, as aws-lc-rs and ring offer no incremental seal; "
+        "ALGORITHMS.md compares it with the one-shot seal's rows",
+    ),
     (r"rsa\d+-key-generation", "RSA key generation: its time varies too much from run to run to rank"),
     (
         r"rsa\d+-load-(spki|pkcs8)/",
@@ -2267,10 +2273,10 @@ def load_verified(path=VERIFIED):
         entries = tomllib.load(f).get("verified", [])
     rows = [row_name(op) for op in OPERATIONS]
     # The weekly-only SHA-256 update rows use CHUNKS in rind-bench/benches/sha2.rs,
-    # the SHA-1 rows HASH_SIZES in rind-bench/benches/sha1.rs, and the
-    # HMAC-SHA1 rows HASH_SIZES in rind-bench/benches/hmac.rs.
+    # the SHA-1 and MD5 rows HASH_SIZES in rind-bench/benches/sha1.rs and
+    # md5.rs, and the HMAC-SHA1 rows HASH_SIZES in rind-bench/benches/hmac.rs.
     rows.extend(["sha256-updates/1B", "sha256-updates/16B"])
-    rows.extend(f"sha1/{size}" for size in ["32B", "64B", "1200B", "1350B", "8KB", "16KB"])
+    rows.extend(f"{hash}/{size}" for hash in ["sha1", "md5"] for size in ["32B", "64B", "1200B", "1350B", "8KB", "16KB"])
     rows.extend(f"hmac-sha1/{size}" for size in ["32B", "64B", "1200B", "1350B", "8KB", "16KB"])
     required = {"library", "operations", "proof", "link"}
     optional = {"arch", "cpu", "os", "since", "status", "note", "revision"}
@@ -2308,6 +2314,7 @@ def load_verified(path=VERIFIED):
     return entries
 
 
+@functools.cache
 def _git_commit(rev):
     """Whether `rev` names a commit in this checkout."""
     return (
@@ -2320,13 +2327,23 @@ def _git_commit(rev):
     )
 
 
+def measured_since(since, host):
+    """Whether a host's results ran code from `since` on, judged by `main`,
+    the newest commit on main the timed one contains, which `render --from`
+    records: a refresh times a commit on its own branch, which leaves the
+    history once that branch is squash-merged and deleted, so judging by it
+    would make the marks depend on which branches a checkout still has."""
+    main = host.get("main", "")
+    if not _git_commit(main):
+        fail(f"{host.get('host', 'a host')}: main {main!r} is no commit this checkout has; fetch its full history")
+    return _is_ancestor(since, main)
+
+
 @functools.cache
-def measured_since(since, commit):
-    """Whether a result measured at `commit` ran code from `since` on: a
-    commit this checkout lacks did not."""
+def _is_ancestor(ancestor, commit):
     return (
         subprocess.run(
-            ["git", "-C", ROOT, "merge-base", "--is-ancestor", since, commit],
+            ["git", "-C", ROOT, "merge-base", "--is-ancestor", ancestor, commit],
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
         ).returncode
@@ -2349,7 +2366,7 @@ def proof_for(verified, library, row, host, any_os=False, current=False):
     cpuid = host.get("rind_cpu", {}).get("cpuid", {})
     arch = host_arch(host)
     if arch == "aarch64" and "p256_vg" not in cpuid and (
-        host_os(host) == "macos" or (not current and measured_since(host.get("commit", ""), P256_VG_ONLY))
+        host_os(host) == "macos" or (not current and _is_ancestor(host.get("main", ""), P256_VG_ONLY))
     ):
         # A probe from before `p256_vg` says nothing of P-256's backend, so
         # only macOS, which always runs VG, and a result measured before the
@@ -2369,7 +2386,7 @@ def proof_for(verified, library, row, host, any_os=False, current=False):
         if not all(cpuid.get(f.removeprefix("!")) == (0 if f.startswith("!") else 1) for f in e.get("cpu", [])):
             continue
         # A result measured before the code the proof covers ran other code.
-        if not current and "since" in e and not measured_since(e["since"], host.get("commit", "")):
+        if not current and "since" in e and not measured_since(e["since"], host):
             continue
         # A proof audited at one revision says nothing of another a host times.
         versions = host.get("libraries", {}).get(library, {}).values()
@@ -3822,7 +3839,8 @@ def report(hosts, tiers, verified, gaps):
         "It skips any other host that is still busy, and writes their results and the hosts' details as JSON under",
         "`.tmp/bench-report/`. `admin/bench-report weekly` saves the latest weekly",
         "`bench` run's results and binary sizes, and `admin/bench-report render --from DIR` copies every",
-        "measured host JSON from that directory into `benchmarks/data/` and writes",
+        "measured host JSON from that directory into `benchmarks/data/`, recording in each the newest commit on a freshly",
+        "fetched `origin/main` its timed commit contains, which `verified.toml`'s `since` dates by, and writes",
         "`BENCHMARKS.md`, the overview SVGs, the README's comparison table, and the site's data (`benchmarks/report.json`).",
         "It reads `benchmarks/verified.toml` and `benchmarks/gaps.toml`, which must hold a quest or a reason for every gap over 10%.",
         "`render --check` fails if those files are out of date and writes nothing,",
@@ -4161,8 +4179,8 @@ def _write_imported(directory, name, host, dest):
     """Stores `host` at `dest`, keeping a generated alias's real slug."""
     slug = alias_target(host) or name
     if dest == name and "alias_of" not in host:
-        with open(os.path.join(directory, f"{name}.json")) as src:
-            _replace_data_file(dest, lambda f: shutil.copyfileobj(src, f))
+        # The collection's JSON, with the `main` this import recorded.
+        _dump_data_file(dest, host)
         return host
     body = dict(host)
     body["host"] = dest
@@ -4294,6 +4312,7 @@ def import_hosts(directory, adopt=()):
     place. Any other `adopt` name, an alias result, or a result older than
     the file or its same-tag aliases fails before anything is written.
     """
+    fetch_main()
     os.makedirs(DATA_DIR, exist_ok=True)
     existing = {}
     blocked = set()
@@ -4317,7 +4336,7 @@ def import_hosts(directory, adopt=()):
         if why:
             print(f"bench-report: {name}: not imported, {why}", file=sys.stderr)
         else:
-            copied[name] = host
+            copied[name] = with_main(host)
     adopt_hosts(adopt, existing, copied)
     for name, newer in sorted(superseded(copied).items()):
         print(f"bench-report: {name}: same machine as {newer}, not a second host", file=sys.stderr)
@@ -4349,6 +4368,31 @@ def import_hosts(directory, adopt=()):
             print(f"bench-report: {name}: same machine as {dest}, refreshed {dest}", file=sys.stderr)
         elif creating and dest != name:
             print(f"bench-report: {name}: same slug as another machine, imported as {dest}", file=sys.stderr)
+
+
+def fetch_main():
+    """Fetches origin/main, which `with_main` dates results by: a stale one
+    would date marks by an older merge base and drop them."""
+    try:
+        output(["git", "-C", ROOT, "fetch", "--quiet", "origin", "+refs/heads/main:refs/remotes/origin/main"])
+    except subprocess.CalledProcessError as e:
+        fail(f"cannot fetch origin/main to date the hosts' results: {e.stderr.strip()}")
+
+
+def with_main(host):
+    """A host's results with `main` after `commit`: the newest commit on
+    origin/main the timed commit contains, which `measured_since` judges by."""
+    try:
+        main = output(["git", "-C", ROOT, "merge-base", host["commit"], "origin/main"])
+    except subprocess.CalledProcessError as e:
+        fail(f"{host['host']}: no merge base of {host['commit']} and origin/main: {e.stderr.strip()}")
+    out = {}
+    for key, value in host.items():
+        if key != "main":
+            out[key] = value
+        if key == "commit":
+            out["main"] = main
+    return out
 
 
 def render(args):

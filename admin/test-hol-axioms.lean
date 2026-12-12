@@ -1,4 +1,4 @@
-import Rind.X86_64.S2nBignum
+import Rind.X86_64.Generated.S2nBignum
 open Aeneas Aeneas.Std rind.spec
 
 /-! `admin/prove lean` checks this file: a hand-written statement that says
@@ -22,6 +22,23 @@ example (z x y : Std.Array U64 4#usize) : True := by
     have : low.x86_64.bignum_montmul_p256.bignum_montmul_p256 z x y ⦃ r =>
         wordsNat r.val = p256RInv * wordsNat x.val * wordsNat y.val % p256 ⦄ := by
       simpa only [Nat.mul_assoc] using bignum_montmul_p256_spec_generated z x y
+  trivial
+
+-- The unchecked multiply needs every word its block reads. Changing
+-- only the input length from 16 to 15 must break the application.
+example (z x y : Slice U64) (t : Std.Array U64 32#usize)
+    (hz : z.length = 32) (hx : x.length = 16) (hy : y.length = 16) :
+    low.x86_64.bignum_kmul_16_32.bignum_kmul_16_32_unchecked z x y t ⦃ r =>
+      r.1.length = z.length ∧ wordsNat r.1.val = wordsNat x.val * wordsNat y.val ⦄ := by
+  apply bignum_kmul_16_32_unchecked_spec_generated <;> assumption
+
+set_option linter.unusedVariables false in
+example (z x y : Slice U64) (t : Std.Array U64 32#usize)
+    (hz : z.length = 32) (hx : x.length = 15) (hy : y.length = 16) : True := by
+  fail_if_success
+    have : low.x86_64.bignum_kmul_16_32.bignum_kmul_16_32_unchecked z x y t ⦃ r =>
+        r.1.length = z.length ∧ wordsNat r.1.val = wordsNat x.val * wordsNat y.val ⦄ := by
+      apply bignum_kmul_16_32_unchecked_spec_generated <;> assumption
   trivial
 
 end rind.x86_64

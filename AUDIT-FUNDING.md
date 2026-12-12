@@ -13,7 +13,7 @@ technical scope to attach.
 - The scope, with file and line counts and what is machine-checked versus
   human-reviewed: [AUDIT-SCOPE.md](AUDIT-SCOPE.md); the threat model, provenance,
   and checks: [AUDIT.md](AUDIT.md).
-- No C toolchain, memory-safe outside `low`, the FIPS build's DRBG handle, and the bindings:
+- No C toolchain, memory-safe outside `low` and the bindings:
   [AUDIT.md's `unsafe` table](AUDIT.md#unsafe), [BENCHMARKS.md's build cost](BENCHMARKS.md#build-cost).
 - Formal proofs, and the trust base they rest on:
   [BENCHMARKS.md's verified code](BENCHMARKS.md#verified-code),

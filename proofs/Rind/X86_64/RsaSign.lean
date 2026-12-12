@@ -306,7 +306,8 @@ private theorem to_bytes_spec {N : Usize} (p : low.posint.PosInt N) (out : Slice
     as ⟨o, hol, hov⟩
   exact ⟨o, rfl, by omega, hov⟩
 
-private theorem beNat_pos (l : List U8) (h : ∃ x ∈ l, x ≠ 0#u8) : 0 < beNat l := by
+/-- A nonzero byte makes the big-endian value positive. -/
+theorem beNat_pos (l : List U8) (h : ∃ x ∈ l, x ≠ 0#u8) : 0 < beNat l := by
   induction l with
   | nil => simp at h
   | cons a t ih =>

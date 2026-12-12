@@ -112,7 +112,8 @@ unsafe fn zero_bytes_sse2(ptr: *mut u8, len: usize) {
 #[inline(never)]
 pub(in crate::low) fn ct_compare_bytes(a: &[u8], b: &[u8]) -> u8 {
     let (len, a, b) = (a.len().min(b.len()), a.as_ptr(), b.as_ptr());
-    let acc: u32;
+    // The HOL precondition fixes all 64 bits, including on the empty path.
+    let acc: u64;
     // SAFETY: reads `len` bytes from `a` and `b`, which both hold.
     // Its registers are fixed, and it is never inlined, so its proof in
     // `proofs/hol-light/x86_64/ct_compare_bytes.ml` is of one copy.
@@ -132,7 +133,7 @@ pub(in crate::low) fn ct_compare_bytes(a: &[u8], b: &[u8]) -> u8 {
             inout("rdi") a => _,
             inout("rsi") b => _,
             inout("rdx") len => _,
-            inout("eax") 0u32 => acc,
+            inout("rax") 0u64 => acc,
             out("ecx") _,
             out("r8d") _,
             options(nostack, readonly),
@@ -195,6 +196,13 @@ impl HaveAvx512ForAesGcm {
         const { assert!(AVX512_AES_GCM & VG_AES_GCM == VG_AES_GCM) };
         HaveAvx512ForVgAesGcm(())
     }
+
+    /// AES-NI, PCLMULQDQ, SSSE3, and SSE4.1, which the key schedule and the
+    /// PCLMULQDQ path run.
+    pub(crate) fn aes_hardware(self) -> HaveAesHardware {
+        const { assert!(AVX512_AES_GCM & AES_HARDWARE == AES_HARDWARE) };
+        HaveAesHardware(())
+    }
 }
 
 /// Proof that the CPU has what pyca/verified-garbage's AVX-512 AES-GCM runs:
@@ -214,12 +222,22 @@ const VG_AES_GCM: u32 =
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct HaveVaesAvx2ForAesGcm(());
 
+/// What the 256-bit VAES AES-GCM kernel runs: the base, VPCLMULQDQ, and VAES.
+const VAES_AVX2_AES_GCM: u32 = AES_GCM_BASE | VPCLMULQDQ | VAES;
+
 impl HaveVaesAvx2ForAesGcm {
     pub(crate) fn check() -> Option<Self> {
-        match has(AES_GCM_BASE | VPCLMULQDQ | VAES) {
+        match has(VAES_AVX2_AES_GCM) {
             true => Some(Self(())),
             false => None,
         }
+    }
+
+    /// AES-NI, PCLMULQDQ, SSSE3, and SSE4.1, which the key schedule and the
+    /// PCLMULQDQ path run.
+    pub(crate) fn aes_hardware(self) -> HaveAesHardware {
+        const { assert!(VAES_AVX2_AES_GCM & AES_HARDWARE == AES_HARDWARE) };
+        HaveAesHardware(())
     }
 
     /// Vale's AES-GCM, for short messages, runs here too.
@@ -591,9 +609,12 @@ pub(crate) struct HaveAesHardware(());
 
 impl HaveAesHardware {
     pub(crate) fn check() -> Option<Self> {
-        has(AES | PCLMULQDQ | SSSE3 | SSE41).then_some(Self(()))
+        has(AES_HARDWARE).then_some(Self(()))
     }
 }
+
+/// What [`HaveAesHardware`] proves.
+const AES_HARDWARE: u32 = AES | PCLMULQDQ | SSSE3 | SSE41;
 
 /// Proof that the CPU has AVX, which aws-lc's AVX SHA routines use, and the
 /// SSSE3 they also use.
@@ -1021,31 +1042,6 @@ pub(crate) fn prefetch<T>(table: &[T], stride: usize) {
         _mm_prefetch(table.as_ptr().cast(), _MM_HINT_T0);
         _mm_prefetch(table.as_ptr().wrapping_add(stride).cast(), _MM_HINT_T0);
     }
-}
-
-/// The first CPU feature the FIPS module requires that this CPU lacks.
-///
-/// The module requires what every x86_64 server since Broadwell and Zen has,
-/// so the paths for older CPUs, which no tested CPU runs, need no ACVP run of
-/// their own: the SSE2 and vpaes AES, the integer and SSSE3 GHASH, and
-/// s2n-bignum's `_alt` routines for CPUs without ADX.
-#[cfg(rind_fips)]
-pub(crate) fn missing_cpu_feature() -> Option<&'static str> {
-    [
-        (AES, "aes"),
-        (PCLMULQDQ, "pclmulqdq"),
-        (SSSE3, "ssse3"),
-        (SSE41, "sse4.1"),
-        (POPCNT, "popcnt"),
-        (MOVBE, "movbe"),
-        (AVX, "avx"),
-        (AVX2, "avx2"),
-        (BMI1, "bmi1"),
-        (BMI2, "bmi2"),
-        (ADX, "adx"),
-    ]
-    .into_iter()
-    .find_map(|(bit, name)| (!has(bit)).then_some(name))
 }
 
 #[cfg(test)]

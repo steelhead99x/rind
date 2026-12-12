@@ -2,7 +2,7 @@
 
 ## Goal
 
-`admin/prove` and `.github/workflows/prove.yml` run fast on hosted `ubuntu-24.04` pushes, 6-hour batches, and local iteration (parallelized HOL Light with per-proof caching, faster ML-DSA accumulate tactics, cached `hol_axioms`, and `--fast` Lean builds), while preserving strict verification (fresh-kernel replay and external Lean kernels, reusing only matching strict verdicts through the release cache and running strict verification on any miss) for release gates and truly uncached strict runs for weekly checks. Once [prove-lean-time-limit](/quest/m0/nightly-green/prove-lean-time-limit.md) lands, this quest's PR measures before and after wall times across `hol-light-*`, `lean`, and `bytes` on hosted `ubuntu-24.04`, updates the timing comments in `.github/workflows/prove.yml`, and confirms every job finishes comfortably inside its time and memory limits.
+`admin/prove` and `.github/workflows/prove.yml` run fast on hosted `ubuntu-24.04` pushes, 6-hour batches, and local iteration (parallelized HOL Light with per-proof caching, faster ML-DSA accumulate tactics, cached `hol_axioms`, and `--fast` Lean builds), while preserving strict verification (fresh-kernel replay and external Lean kernels, reusing only matching strict verdicts through the release cache and running strict verification on any miss) for release gates and truly uncached strict runs for weekly checks. Once [prove-lean-time-limit](/quest/m0/nightly-green/prove-lean-time-limit.md) lands, this quest's PR measures before and after wall times across `hol-light-*` and `bytes` on hosted `ubuntu-24.04` and `lean` on its self-hosted runner, updates the timing comments in `.github/workflows/prove.yml`, and confirms every job finishes comfortably inside its time and memory limits.
 
 Non-goals: weakening release-gate soundness, moving async `main` batches off hosted `ubuntu-24.04` onto self-hosted agent hosts, or duplicating open PRs ([kixel-ai/rind#1172](https://github.com/kixel-ai/rind/pull/1172) for single `spec-server` build and scoped `admin/prove lean <Module>`, [kixel-ai/rind#1182](https://github.com/kixel-ai/rind/pull/1182) for split Aeneas extractions, and [kixel-ai/rind#1543](https://github.com/kixel-ai/rind/pull/1543) for external Lean kernels).
 
@@ -18,11 +18,11 @@ Non-goals: weakening release-gate soundness, moving async `main` batches off hos
   - **Fast (`push` / 6-hour `mode: push` / local `--fast`)**: runs `admin/prove --fast`, reading and writing per-proof HOL Light keys, `lean-fast-<hash>` (skipping `kernel-replay` and external Rust kernels), and hosted `actions/cache` for `.olean`s, Aeneas/`dalek` translations, and `hol_axioms`.
   - **Release gate (`release-checks.yml` / `sh/release-proved.sh` / `just release-check`)**: requires strict verdicts (`lean-<hash>` with `kernel-replay` and external kernels, every HOL Light proof verified, `bytes`, `cosim`), reusing matching strict cached verdicts when inputs are unchanged (preserving [release-checks speed](/quest/m1/release-checks-speed.md)'s ~20-minute aim) and running strict verification on any miss; never accepts a `lean-fast-<hash>` verdict.
   - **Weekly (`mode: full`, and pre-`one-nightly` nightly `schedule`)**: truly uncached strict run (reads no verdict or `hol_axioms` statement cache), rechecking every proof and replay from scratch and saving fresh strict keys on `main`.
-- After [prove-lean-time-limit](/quest/m0/nightly-green/prove-lean-time-limit.md) lands, measure one full uncached strict dispatch and one cached `--fast` push run on hosted `ubuntu-24.04`, record before/after wall times per job in the closing PR, and refresh the timing comments in `.github/workflows/prove.yml`.
+- After [prove-lean-time-limit](/quest/m0/nightly-green/prove-lean-time-limit.md) lands, measure one full uncached strict dispatch and one cached push run, record before/after wall times per job in the closing PR, and refresh the timing comments in `.github/workflows/prove.yml`.
 
 ## Required
 
-- [prove-lean-time-limit](/quest/m0/nightly-green/prove-lean-time-limit.md) - owns the `--fast` Lean driver, translation deduplication, and hosted `.olean`/translation caching, which the measurement covers
+- [prove-lean-time-limit](/quest/m0/nightly-green/prove-lean-time-limit.md) - brings the `lean` job back on a self-hosted runner, whose time the measurement covers
 
 ## Related
 

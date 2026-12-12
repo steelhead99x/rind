@@ -176,7 +176,7 @@ fn parses_pem_as_rcgen() {
 
 #[test]
 fn refusal_keeps_rinds_reason() {
-    let p256 = PrivatePkcs8KeyDer::from(KeyPair::generate().unwrap());
+    let p256 = PrivatePkcs8KeyDer::from(KeyPair::generate_for(&PKCS_ECDSA_P256_SHA256).unwrap());
     assert_eq!(
         KeyPair::from_pkcs8_der_and_sign_algo(&p256, &PKCS_ECDSA_P384_SHA384).unwrap_err(),
         Error::RingKeyRejected("mismatched PKCS#8 parameters".to_string())

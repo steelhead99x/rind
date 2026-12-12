@@ -1,8 +1,10 @@
 module
 public import Rind.X86_64.Funs
 public import Rind.X86_64.Blockwise
-public import Rind.S2nSha256
+public import Rind.X86_64.Sha256Padding
+import Rind.X86_64.Generated.S2nBignum
 public import Mathlib.Tactic.IntervalCases
+import Rind.X86_64.HolBindings
 @[expose] public section
 open Aeneas Aeneas.Std Result rind.spec
 
@@ -13,16 +15,15 @@ rind's HOL Light proofs `SHA256_COMPRESS_BLOCKS_SHAEXT_CORRECT` and
 `SHA256_FINISH_SHAEXT_CORRECT`, in `proofs/hol-light/x86_64/sha256_compress_blocks_shaext.ml`
 and `proofs/hol-light/x86_64/sha256_finish_shaext.ml` at rind's commit, that the `asm!` blocks
 in `sha256_compress_blocks_shaext` and `finish_padded`, as rind's build emits them, compute
-s2n-bignum's `sha256_hash_blocks`, restated as an axiom each about the Rust function around
-the block. `admin/prove` checks the HOL Light proofs against the bytes rind's release build
+s2n-bignum's `sha256_hash_blocks`, from which `admin/hol-axioms` generates a contract
+for each Rust wrapper. `admin/prove` checks the HOL Light proofs against the bytes rind's release build
 emits and the `K` table they read.
 
 The theorems' hypotheses hold for every call the functions allow: `K`'s type aligns it to
 16 bytes; the state is an allocation of its own, apart from the code; a slice's fewer than
 2^64 bytes hold fewer than 2^58 blocks; and `finish_padded`'s safety contract bounds the lane
-count by 4 and has the message hold the lanes the block reads. The restatements, that each
-function passes the registers its theorem names, and that `finish_padded` stores xmm2 and
-xmm1 as the digest's bytes, are trusted.
+count by 4 and has the message hold the lanes the block reads. The generator checks the registers each
+function passes and the stores of xmm2 and xmm1 into the digest.
 
 The padding around the finish's block is plain Rust, which `admin/prove` translates and this
 file proves: `padded_spec` gives the lanes `padded` and `ended` build, `shaextPadded_bytes`
@@ -32,39 +33,6 @@ that the block HOL Light's `sha256_shaext_padded` makes of them is a block of by
 -/
 
 namespace rind.x86_64.shaext
-
-/-! ## HOL Light's terms
-
-Transliterated from `sha256_finish_shaext.ml`: `word_bytereverse` is `bytereverse`,
-`word_subword x (i,32)` is `x.extractLsb' i 32`, `EL j t` is `t[j]!`, and `word 0` is `0`. -/
-
-/-- `word_bytereverse` on a 32-bit word. -/
-def bytereverse (w : BitVec 32) : BitVec 32 :=
-  w.extractLsb' 0 8 ++ w.extractLsb' 8 8 ++ w.extractLsb' 16 8 ++ w.extractLsb' 24 8
-
-/-- `sha256_shaext_lane`: a lane held as two little-endian registers, as its four words. -/
-def shaextLane (x y : BitVec 64) : List (BitVec 32) :=
-  [bytereverse (x.extractLsb' 0 32), bytereverse (x.extractLsb' 32 32),
-   bytereverse (y.extractLsb' 0 32), bytereverse (y.extractLsb' 32 32)]
-
-/-- `sha256_shaext_padded`: `r` of `t`'s lanes, at most three, the lane `x` and `y` hold,
-zeros, and `l` as the last lane's top word unless that lane is `x` and `y`. -/
-def shaextPadded (r : Nat) (t : List (BitVec 32)) (x y l : BitVec 64) : List (BitVec 32) :=
-  if r = 0 then
-    shaextLane x y ++ (shaextLane 0 0 ++ (shaextLane 0 0 ++ shaextLane 0 l))
-  else if r = 1 then
-    [t[0]!, t[1]!, t[2]!, t[3]!] ++ (shaextLane x y ++ (shaextLane 0 0 ++ shaextLane 0 l))
-  else if r = 2 then
-    [t[0]!, t[1]!, t[2]!, t[3]!, t[4]!, t[5]!, t[6]!, t[7]!] ++ (shaextLane x y ++ shaextLane 0 l)
-  else
-    [t[0]!, t[1]!, t[2]!, t[3]!, t[4]!, t[5]!, t[6]!, t[7]!, t[8]!, t[9]!, t[10]!, t[11]!] ++
-      shaextLane x y
-
-/-- `sha256_shaext_finish_blocks`: the message's `n` blocks, the padded one, and, when `r` is
-4, one of zeros and the length. -/
-def shaextFinishBlocks (m : Nat → List (BitVec 32)) (n r : Nat) (x y l : BitVec 64) (i : Nat) :
-    List (BitVec 32) :=
-  if i < n then m i else if i = n then shaextPadded r (m n) x y l else shaextPadded 0 (m n) 0 0 l
 
 /-! ## Bytes and words -/
 
@@ -475,17 +443,22 @@ open shaext
 /-- `SHA256_COMPRESS_BLOCKS_SHAEXT_CORRECT`: for `n` blocks, none included, whose `i`th block's
 `j`th word, read big-endian, is the `j`th word of `m i`, the state's eight words, read
 little-endian, become `sha256_hash_blocks m state n`. -/
-axiom sha256_compress_blocks_shaext_spec (t : low.x86_64.cpu.HaveSha256)
+theorem sha256_compress_blocks_shaext_spec (t : low.x86_64.cpu.HaveSha256)
     (state : Std.Array U32 8#usize) (blocks : Slice U8) (hm : blocks.length % 64 = 0) :
     low.x86_64.sha256.sha256_compress_blocks_shaext state blocks t ⦃ r =>
       words r.val = s2n.hashBlocks (fun i => rind.spec.words (((bv blocks.val).drop (64 * i)).take 64))
-        (words state.val) (blocks.length / 64) ⦄
+        (words state.val) (blocks.length / 64) ⦄ := by
+  apply WP.spec_mono (sha256_compress_blocks_shaext_generated state blocks t hm
+    (by have := length_lt_word blocks; omega))
+  intro r h
+  rw [shaStateWords _ (s2n.length_hashBlocks _ _ (by simp) _)] at h
+  exact h
 
 /-- `SHA256_FINISH_SHAEXT_CORRECT`: for the message's `n` whole blocks, a lane count `r` of at
 most 4 whose lanes the message holds after them, the end lane's words `x` and `y`, and the
 length's word `l`, xmm2 and xmm1 hold the big-endian bytes of `sha256_hash_blocks` of
 `sha256_shaext_finish_blocks`, over `n + 1` blocks, or `n + 2` when `r` is 4. -/
-axiom finish_padded_spec (state : Std.Array U32 8#usize) (message : Slice U8)
+theorem finish_padded_spec (state : Std.Array U32 8#usize) (message : Slice U8)
     (p : low.x86_64.sha256.Padded) (t : low.x86_64.cpu.HaveSha256) (hr : p.lanes.val ≤ 4)
     (hl : 16 * min p.lanes.val 3 ≤ message.length % 64) :
     low.x86_64.sha256.finish_padded state message p t ⦃ r =>
@@ -494,7 +467,12 @@ axiom finish_padded_spec (state : Std.Array U32 8#usize) (message : Slice U8)
           (message.length / 64) p.lanes.val p.«end».val[0]!.bv p.«end».val[1]!.bv p.length.bv)
         (words state.val)
         (if p.lanes.val = 4 then message.length / 64 + 2 else message.length / 64 + 1)).flatMap
-          BitVec.toBEBytes ⦄
+          BitVec.toBEBytes ⦄ := by
+  apply WP.spec_mono (sha256_finish_shaext_generated state message p t hl
+    (by have := length_lt_word message; omega) hr)
+  intro r h
+  rw [shaStateWords _ (s2n.length_hashBlocks _ _ (by simp) _)] at h
+  exact h
 
 /-- The SHA extensions' block function compresses every whole block. -/
 theorem sha256_compress_blocks_shaext_compresses (t : low.x86_64.cpu.HaveSha256) :

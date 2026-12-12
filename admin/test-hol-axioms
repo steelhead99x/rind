@@ -18,6 +18,7 @@ import importlib.util
 import os
 import sys
 import tempfile
+from types import SimpleNamespace
 
 sys.dont_write_bytecode = True
 
@@ -55,17 +56,18 @@ def x25519(stmts):
     return stmts[("theorem", "CURVE25519_X25519_SUBROUTINE_CORRECT")]
 
 
-def two_refs(stmts):
+def two_refs(stmts, theorem):
     """An antecedent that `scalar` and `point`, both `&` inputs, do not
     overlap, which the generator must not drop."""
-    th = x25519(stmts)
+    key = ("theorem", theorem)
+    th = stmts[key]
     old = find(th, lambda t: ha.app(t, "nonoverlapping", 2) is not None)
     nonoverlapping = ha.strip_comb(old)[0]
     new = ("A", ("A", nonoverlapping, range_of(th, "scalar")), range_of(th, "point"))
     imp = find(th, lambda t: ha.app(t, "==>", 2) is not None)
     conj = find(th, lambda t: ha.is_const(t, "/\\"))
     a = ha.app(imp, "==>", 2)
-    stmts[("theorem", "CURVE25519_X25519_SUBROUTINE_CORRECT")] = replace(
+    stmts[key] = replace(
         th, imp, ("A", ("A", ha.strip_comb(imp)[0], ("A", ("A", conj, new), a[0])), a[1]))
 
 
@@ -499,6 +501,48 @@ def arm_short_read(stmts):
     stmts[key] = replace(th, read, replace(read, regs[2], regs[0]))
 
 
+def repeated_pointer(stmts):
+    """One target of the P-256 dispatch requires p1 to be disjoint
+    from itself. Its axiom must retain that impossible condition."""
+    key = ("theorem", "ECP_NISTZ256_POINT_ADD_AFFINE_SUBROUTINE_CORRECT")
+    th = stmts[key]
+    stmts[key] = replace(th, range_of(th, "p2"), range_of(th, "p1"))
+
+
+def overrun_tobytes(stmts):
+    """Restore the upstream proof's 512-byte stack exclusion for 384 bytes."""
+    key = ("theorem", "MLKEM_TOBYTES_SUBROUTINE_CORRECT")
+    th = stmts[key]
+    c = find(th, lambda t: (a := ha.app(t, "nonoverlapping", 2)) and range_of(a[0], "stackpointer"))
+    r = range_of(c, "r")
+    stmts[key] = replace(th, c, replace(c, r, replace(r, ("N", 384), ("N", 512))))
+
+
+def repeat_events(stmts):
+    """Only the first read of events may bind its initial value."""
+    key = ("theorem", "MLDSA_CADDQ_SAFE")
+    th = stmts[key]
+    c = find(th, lambda t: ha.read_of(t, "events") is not None)
+    conj = find(th, lambda t: ha.is_const(t, "/\\"))
+    stmts[key] = replace(th, c, ("A", ("A", conj, c), c))
+
+
+def truncated_block(stmts):
+    key = ("block", "bignum_kmul_32_64")
+    block = stmts[key]
+    stmts[key] = dict(block, instructions=block["instructions"][:-1])
+
+
+def unprotected_return(stmts):
+    """Without the narrower core frame, the ABI frame allows a store
+    to the wrapper's return address. Change the core's output to an input."""
+    key = ("theorem", "BIGNUM_MUL_CORRECT")
+    th = stmts[key]
+    write = find(th, lambda t: ha.app(t, "bignum", 1) is not None)
+    read = find(th, lambda t: ha.app(t, "bignum_from_memory", 2) and range_of(t, "x"))
+    stmts[key] = replace(th, write, replace(write, range_of(write, "z"), range_of(read, "x")))
+
+
 def armv7_widened(theorem, pred, old, new):
     """ARMv7's `theorem` with the numeral `old` in its first subterm `pred`
     holds of made `new`."""
@@ -510,6 +554,31 @@ def armv7_widened(theorem, pred, old, new):
 
 
 CASES = [
+    (
+        "an impossible nonoverlap on one of two P-256 dispatch targets",
+        lambda s, m: repeated_pointer(s),
+        "the two P-256 dispatch targets have different contracts",
+    ),
+    (
+        "a loose return-slot frame without a core confined to the output",
+        lambda s, m: unprotected_return(s),
+        "do not protect the return address",
+    ),
+    (
+        "the upstream mlkem_tobytes range beyond the output",
+        lambda s, m: overrun_tobytes(s),
+        "outside",
+    ),
+    (
+        "a safety theorem whose trace is constrained a second time",
+        lambda s, m: repeat_events(s),
+        "may not hold of every run",
+    ),
+    (
+        "a decoded block stopping short of the last local return",
+        lambda s, m: truncated_block(s),
+        "does not cover the proof's instructions",
+    ),
     (
         "an ARMv7 prefix compare whose return word is bounded only after the wrapper's `as u8`",
         lambda s, m: armv7_widened("CT_COMPARE_BYTES_CORRECT",
@@ -538,8 +607,8 @@ CASES = [
         "the constant rfcx25519 : num#num->num is not in",
     ),
     (
-        "a dropped nonoverlapping between two & inputs",
-        lambda s, m: two_refs(s),
+        "a core theorem assuming nonoverlap between two & inputs",
+        lambda s, m: two_refs(s, "CURVE25519_X25519_CORRECT"),
         "scalar and point may overlap",
     ),
     (
@@ -683,9 +752,9 @@ CASES = [
         "but the block holds no local subroutine's",
     ),
     (
-        "a block with local subroutines and no core theorem",
+        "local subroutines with neither a core theorem nor decoded instructions",
         lambda s, m: entry(m, "edwards25519_decode_spec_generated").pop("core"),
-        "only a core theorem's range can show",
+        "no decoded block",
     ),
     (
         "an alignment the Rust type does not give",
@@ -724,6 +793,17 @@ CASES = [
 # or `bignum_modinv`'s buffer at least three times as long, which the
 # wrapper's assertions pass.
 LENGTH_HYPOTHESES = {
+    ("X86_64", "bignum_kmul_16_32_unchecked_spec_generated"): [
+        "x.val.length = 16 →",
+        "y.val.length = 16 →",
+        "z.val.length = 32 →",
+    ],
+    ("X86_64", "bignum_modinv_unchecked_spec_generated"): [
+        "a.val.length = b.val.length →",
+        "z.val.length = b.val.length →",
+        "3 * b.val.length ≤ t.val.length →",
+        "b.val.length < (2 ^ 57) →",
+    ],
     ("X86_64", "bignum_mux_unchecked_spec_generated"): [
         "x_if_p.val.length = z.val.length →",
         "y_if_not_p.val.length = z.val.length →",
@@ -751,18 +831,66 @@ WRAPPERS = [
 ]
 
 
+def register_effects():
+    """Exercise writes that a scan of explicit assembly operands misses."""
+    def application(name, *args):
+        t = ["C", name, ["U", "test"]]
+        for x in args:
+            t = ["A", t, x]
+        return t
+
+    def reg(name):
+        return application("Register", application(name))
+
+    def writes(instruction):
+        # One operation followed by a return, both decoded at the same
+        # boundaries as the object. The decoder itself runs on real code.
+        return ha.block_writes([(1, instruction), (1, application("RET"))], [SimpleNamespace(data=[0])] * 2, False)
+
+    pair = application(",", reg("rdx"), reg("rax"))
+    cases = [
+        (application("MUL2", pair, reg("rdi")), {"RAX", "RDX"}),
+        (application("MOVSB", application("T"), reg("rdi"), reg("rsi"), reg("rcx")), {"RDI", "RSI", "RCX"}),
+        (application("XCHG", reg("ah"), reg("r9d")), {"RAX", "R9"}),
+        (application("VZEROUPPER"), {f"ZMM{i}" for i in range(16)}),
+    ]
+    for instruction, expected in cases:
+        if writes(instruction) != expected:
+            sys.exit(f"admin/test-hol-axioms: wrong register writes for {ha.show(ha.term(instruction))}")
+    for instruction in (application("MOV", reg("unknown"), reg("rdi")), application("CALL", reg("rax")),
+                        application("CALL", application("Imm32", application("word", ["N", "1"])))):
+        try:
+            writes(instruction)
+        except ha.Untranslatable:
+            continue
+        sys.exit(f"admin/test-hol-axioms: unsafe decoded instruction {ha.show(ha.term(instruction))}")
+
+
 def main():
     if len(sys.argv) != 2:
         sys.exit(__doc__.split("\n\n")[1])
+    register_effects()
     stmts = ha.statements(sys.argv[1])
     base = ha.manifest()
     failed = False
     for what, mutate, want in CASES:
-        s, m = copy.deepcopy(stmts), copy.deepcopy(base)
+        # Parsed terms are immutable. Only the instructions outside a
+        # core theorem are mutated in place.
+        s = {k: copy.deepcopy(v) if k[0] == "outside" else v for k, v in stmts.items()}
+        m = copy.deepcopy(base)
         mutate(s, m)
         failed |= expect_failure(what, s, m, want)
-    failed |= arm_exits_at_helper(copy.deepcopy(stmts), base)
-    failed |= arm_constant_span(copy.deepcopy(stmts))
+    failed |= arm_exits_at_helper(stmts.copy(), base)
+    failed |= arm_constant_span(stmts.copy())
+    # The subroutine can keep a separation premise that the core cannot
+    # assume. These aligned inputs can overlap only at a common word.
+    s = stmts.copy()
+    two_refs(s, "CURVE25519_X25519_SUBROUTINE_CORRECT")
+    single = dict(base, axiom=[entry(base, "curve25519_x25519_spec_generated")])
+    contract = ha.generate(s, single)["X86_64/Generated/S2nBignum.lean"]
+    if "(scalar.val.map (·.bv)).all (fun x => !(point.val.map (·.bv)).contains x) = true →" not in contract:
+        print("admin/test-hol-axioms: dropped nonoverlap between scalar and point", file=sys.stderr)
+        failed = True
     for path, reg in (
         ("rind::low::x86_64::curve25519_x25519::curve25519_x25519", "RCX"),
         ("rind::low::aarch64::bignum_add_p25519::bignum_add_p25519", "X3"),

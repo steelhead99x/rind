@@ -60,6 +60,8 @@ def extCase (i : Rind.X86_64.Instr) : Gen (Option (Img × Img × Nat)) := do
     match i with
     | .push _ => img := img.setReg .rsp (windowBase + windowLen - 8 * (← below 4))
     | .aluRsp .add _ => img := img.setReg .rsp (windowBase + 8 * (← below 4))
+    | .movRsp r => img := img.setReg r (windowBase + windowLen - 8 * (← below 4))
+    | .notMem m | .vload _ _ m | .vstoreQ _ m _
     | .vpbroadcastdLoad _ m | .vpermqLoad _ m _
     | .lea _ m | .leaRsp m | .vpshufdLoad _ m _ | .imulMem _ m | .mulxD32 _ _ m | .pinsrb _ m _
     | .vmovdStore m _ | .vpextrw m _ _
@@ -115,7 +117,8 @@ def branchOf (c : Rind.X86_64.Cond) : Gen (Option (Img × Bool)) := do
 /-- The blocks of every proven x86_64 function and inline block, `n` cases
 each, with the CPU features each needs, or why there are none. -/
 def blocks (n : Nat) : Gen (Except String (List (Block × List String))) := do
-  let progs := Rind.X86_64.proven.map (·.prog) ++ Rind.X86_64.provenBlocks.map (·.2)
+  let progs := Rind.X86_64.proven.map (·.prog) ++ Rind.X86_64.provenBlocks.map (·.2) ++
+    Rind.X86_64.rewrites.map (·.original)
   let (is, cs) := progs.foldl
     (fun (is, cs) p => let (i, c) := parts p; (is ++ i, cs ++ c)) ([], [])
   let mut out := []

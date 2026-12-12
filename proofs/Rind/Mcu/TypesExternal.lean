@@ -20,14 +20,14 @@ opaque low.entry.Entry : Type
 /-- An AES key, whose header protection no proof covers. -/
 opaque mid.aes.Aes : Type
 
-/-- MD5's chaining state, which no proof covers. -/
-opaque mid.md5.Md5State : Type
-
-/-- An MD5 context, which no proof covers. -/
-opaque mid.md5.Md5Context : Type
-
 /-- A SHA-3 context, whose sponge no proof covers. -/
 opaque mid.sha3.Sha3Context (R : Std.Usize) (OUT : Std.Usize) : Type
+
+/-- The AEAD dispatch holds each expanded key with its cipher's own operations. -/
+@[reducible] def aead.Expanded (C : Type) : Type := C
+
+/-- AES-GCM keys are outside this translation. -/
+opaque mid.aes_gcm.AesGcm : Type
 
 /-- A header-protection key with its cipher's mask, as
 `Rind.Mcu.QuicDispatch` models it: the key, since `Masker::new` builds

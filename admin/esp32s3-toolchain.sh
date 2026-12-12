@@ -1,4 +1,4 @@
-# Sourced by admin/esp32s3-sha256-layout and admin/esp32s3-sha512-layout:
+# Sourced by admin/esp32s3-sha512-layout and the admin/hw board scripts:
 # the esp toolchain's paths, under $HOME/.espressif where
 # .github/actions/esp32s3-toolchain installs it unless RIND_ESP_* or
 # RIND_XTENSA_BIN say otherwise, and `esp_toolchain_env`.
