@@ -1061,15 +1061,16 @@ abbrev Avx512UpdateSpec (ENC : Bool) (hk : low.x86_64.aes.HwKey) (alg : Algorith
     low.x86_64.aes_gcm.use_avx512_kernel ENC hk t.zen5 inout.len = ok true →
     VaesCipherSpec ENC t.vaes hk alg kw (.Avx512 t) j0 y0 inout
 
-/-- When VG declines, AVX-512 sealing uses by-8, by-16, or the VAES wrapper
-under its contract, with the public length limits. -/
+/-- When VG declines, as on a short message, a table without a VG cell, or a
+cell whose context could not be allocated, AVX-512 sealing uses by-8, by-16,
+or the VAES wrapper under its contract, with the public length limits. -/
 theorem aes_gcm_encrypt_avx512_tagged (he : ∃ e, low.entry.Entry.new_secret = ok e)
     (hk : low.x86_64.aes.HwKey) (alg : Algorithm) (kw : List (BitVec 32)) (hkey : HwKeyIs alg kw hk)
     (t : low.x86_64.ghash.GhashTableAvx512)
     (ht : Avx512Powers (polyLE (aesEncrypt alg kw (mkfour 0 0 0 0))) t)
     (htc : TableFor (polyLE (aesEncrypt alg kw (mkfour 0 0 0 0))) t.vaes.lowPowers)
     (nonce : Std.Array U8 12#usize) (aad inout : Slice U8) (tag : Std.Array U8 16#usize)
-    (hvg : t.vg = none ∨ inout.len < low.x86_64.aes_gcm.VG_FROM)
+    (hvg : low.x86_64.aes_gcm.vg (.Hw hk) (.Avx512 t) inout.len ⦃ o => o = none ⦄)
     (hvaes : Avx512UpdateSpec true hk alg kw t inout) :
     mid.aes_gcm.AesGcm.encrypt ⟨.Hw hk, .Avx512 t⟩ nonce aad inout tag ⦃ r =>
       if 2 ^ 61 ≤ aad.length ∨ 2 ^ 36 - 32 < inout.length then
@@ -1078,7 +1079,7 @@ theorem aes_gcm_encrypt_avx512_tagged (he : ∃ e, low.entry.Entry.new_secret = 
         r.1 = .Ok () ∧ r.2.1.length = inout.length ∧ (bvs r.2.1.val, bvs r.2.2.val) =
           gcmEncrypt alg (seqNat32ToSeqNat8LE kw) (bvs nonce.val) (bvs inout.val) (bvs aad.val) ⦄ := by
   apply aes_gcm_encrypt_tagged he alg kw hk _ nonce aad inout tag (vale_avx512_none true hk t aad inout)
-    (vg_avx512_none hk t inout.len hvg)
+    hvg
   intro hmsg y0 hy
   apply tagged_from_of_cipher true hk alg kw hkey t.vaes.lowPowers htc _ (.inr ⟨t, rfl, rfl⟩) _ y0 hy aad inout hmsg
   exact cipher_avx512_dispatch true hk alg kw hkey t ht htc _ y0 hy aad inout (hvaes _ y0 hy)
@@ -1092,7 +1093,7 @@ theorem aes_gcm_decrypt_avx512_tagged (he : ∃ e, low.entry.Entry.new_secret = 
     (ht : Avx512Powers (polyLE (aesEncrypt alg kw (mkfour 0 0 0 0))) t)
     (htc : TableFor (polyLE (aesEncrypt alg kw (mkfour 0 0 0 0))) t.vaes.lowPowers)
     (nonce : Std.Array U8 12#usize) (aad inout : Slice U8) (tag : Std.Array U8 16#usize)
-    (hvg : t.vg = none ∨ inout.len < low.x86_64.aes_gcm.VG_FROM)
+    (hvg : low.x86_64.aes_gcm.vg (.Hw hk) (.Avx512 t) inout.len ⦃ o => o = none ⦄)
     (hvaes : Avx512UpdateSpec false hk alg kw t inout) :
     mid.aes_gcm.AesGcm.decrypt ⟨.Hw hk, .Avx512 t⟩ nonce aad inout tag ⦃ r =>
       if 2 ^ 61 ≤ aad.length ∨ 2 ^ 36 - 32 < inout.length then
@@ -1103,7 +1104,7 @@ theorem aes_gcm_decrypt_avx512_tagged (he : ∃ e, low.entry.Entry.new_secret = 
         if out.2 then r.1 = .Ok () ∧ bvs r.2.val = out.1
         else r.1 = .Err .DecryptFailed ∧ r.2.val = List.replicate inout.length 0#u8 ⦄ := by
   apply aes_gcm_decrypt_tagged he hheld alg kw hk _ nonce aad inout tag (vale_avx512_none false hk t aad inout)
-    (vg_avx512_none hk t inout.len hvg)
+    hvg
   intro hmsg y0 hy
   apply tagged_from_of_cipher false hk alg kw hkey t.vaes.lowPowers htc _ (.inr ⟨t, rfl, rfl⟩) _ y0 hy aad inout hmsg
   exact cipher_avx512_dispatch false hk alg kw hkey t ht htc _ y0 hy aad inout (hvaes _ y0 hy)

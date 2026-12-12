@@ -2398,8 +2398,8 @@ vaes_key_items() {
 check_quote X86_64/VaesKeyModel vaes_key_items
 vg_aes_gcm_items() {
     items rind/src/low/x86_64/aes_gcm_vg.rs 'pub(crate) struct LazyVgKey {' '    pub(crate) fn with(' \
-        '    pub(crate) fn get(' '    fn init(' 'pub(crate) struct VgKey {' '    fn new(' '    pub(crate) fn seal(' \
-        '    pub(crate) fn open('
+        'const FAILED:' '    fn ready(' 'fn place(' '    pub(crate) fn get(' '    fn init(' '    fn allocate(' \
+        'pub(crate) struct VgKey {' '    fn new(' '    pub(crate) fn seal(' '    pub(crate) fn open('
 }
 check_quote X86_64/VgAesGcmModel vg_aes_gcm_items
 aes_gcm_items() {

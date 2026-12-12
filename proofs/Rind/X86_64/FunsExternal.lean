@@ -318,11 +318,13 @@ opaque low.x86_64.aes_gcm_vg.LazyVgKey.Insts.CoreCloneClone.clone
 opaque low.x86_64.aes_gcm_vg.LazyVgKey.wipe
   : low.x86_64.aes_gcm_vg.LazyVgKey → Result low.x86_64.aes_gcm_vg.LazyVgKey
 
-/-- The context the cell holds, or the one it makes and stores for the key:
-`Rind.X86_64.VgAesGcm`'s prepare axiom states which, for a cell
-`VgCellFor` the key. -/
+/-- The context the cell holds, or the one it makes and stores for the key,
+or `None` if the cell holds the failure marker or allocating the context
+fails, which stores it: `Rind.X86_64.VgAesGcm`'s prepare axiom states which,
+for a cell `VgCellFor` the key. -/
 opaque low.x86_64.aes_gcm_vg.LazyVgKey.get
-  : low.x86_64.aes_gcm_vg.LazyVgKey → low.x86_64.aes.HwKey → Result low.x86_64.aes_gcm_vg.VgKey
+  : low.x86_64.aes_gcm_vg.LazyVgKey → low.x86_64.aes.HwKey →
+    Result (Option low.x86_64.aes_gcm_vg.VgKey)
 
 opaque low.x86_64.aes_gcm_vg.VgKey.seal
   : low.x86_64.aes_gcm_vg.VgKey → Std.Array U8 12#usize → Slice U8 → Slice U8 →
