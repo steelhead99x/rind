@@ -8,6 +8,8 @@
 # cache = false. `just check` keeps sh/dispatch.sh's own narrower map.
 
 [repo]
+# The flake derives shells from workspace MSRVs, the wasm lock, and the Bun pin.
+shell = ["Cargo.toml", "**/Cargo.toml", "Cargo.lock", "site/package.json"]
 # Every task runs the dispatcher.
 invalidate_all = ["sh/dispatch.sh"]
 
