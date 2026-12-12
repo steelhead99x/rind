@@ -1,8 +1,8 @@
 module
-public import Rind.Armv7.AesGcm
+public import Rind.Armv7.Funs
 public import Rind.S2nGcm
 @[expose] public section
-open Aeneas Aeneas.Std Result rind.vale rind.s2n Polynomial
+open Aeneas Aeneas.Std Result rind.vale rind.s2n
 
 /-!
 # GHASH on armv7's NEON
@@ -15,18 +15,19 @@ s2n-bignum's `ghash_twist` does, and the second folds whole blocks into the
 state as `nist_ghash` does under the key whose twist the table holds. Each
 axiom here restates one of those theorems, at rind's commit, about the opaque
 Rust wrapper around the routine, over `Rind.S2nGcm`'s transliterations of
-`ghash_twist` and `nist_ghash`, and `neon_new_ghashFor` composes them: the
-table `NeonTable::new` builds hashes as `GhashFor` asks.
+`ghash_twist` and `nist_ghash`. `Rind.Armv7.AesGcm` composes them into
+`GhashFor`: the table `NeonTable::new` builds hashes as GHASH does.
 
 Trusted: each restatement, and that each call meets its theorem's premises,
 which every call safe Rust makes does: the table is 16-byte aligned
 (`repr(align(16))`), no Rust object wraps the address space or overlaps the
-code, `ghash` skips the routine for no blocks, and a slice on armv7 spans
-fewer than 2^31 bytes, so `16 * n < 2 ^ 32`. Neither routine's constant time
-is proven.
+code, `ghash` skips the routine for no blocks, a slice on armv7 spans
+fewer than 2^31 bytes, so `16 * n < 2 ^ 32`, and the return address is an A32
+or T32 `bx` target. For each routine HOL Light also proves that the code,
+state, table and input addresses, block count, and caller's return address
+determine its trace through return (`GCM_INIT_NEON_SAFE`,
+`GCM_GHASH_NEON_SAFE`).
 -/
-
-local notation "P" => Polynomial (ZMod 2)
 
 namespace rind.armv7
 
@@ -54,17 +55,5 @@ axiom neon_table_ghash_spec (t : NeonTable) (h : BitVec 128) (ht : neonTableValu
     (xi : Std.Array U8 16#usize) (input : Slice (Std.Array U8 16#usize)) :
     NeonTable.ghash t xi input ⦃ r =>
       blockBE r.val = nistGhash h (blockBE xi.val) (input.val.map fun b => blockBE b.val) ⦄
-
-/-- A table holding the twist of `h` hashes as GHASH does under `h`. -/
-theorem neon_ghashFor (h : BitVec 128) (t : NeonTable) (ht : neonTableValue t = ghashTwist h) :
-    GhashFor (toPoly h) NeonTable.Insts.RindMidAes_gcmGhash t := fun xi input => by
-  apply WP.spec_mono (neon_table_ghash_spec t h ht xi input)
-  intro r hr
-  rw [hr, toPoly_nistGhash, List.map_map, Function.comp_def]
-
-/-- `NeonTable::new` builds a table that hashes as GHASH does under `h`. -/
-theorem neon_new_ghashFor (h : Std.Array U8 16#usize) (token : low.arm.cpu.HaveNeon) :
-    NeonTable.new h token ⦃ t => GhashFor (toPoly (blockBE h.val)) NeonTable.Insts.RindMidAes_gcmGhash t ⦄ :=
-  WP.spec_mono (neon_table_new_spec h token) fun t ht => neon_ghashFor _ t ht
 
 end rind.armv7

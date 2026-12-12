@@ -65,6 +65,19 @@ def inverseNtt (f : ℕ → ℤ) (k : ℕ) : ℤ :=
 of 64, lane and offset swap. -/
 def nttunpackUnorder (i : ℕ) : ℕ := 64 * (i / 64) + 8 * (i % 64 % 8) + i % 64 / 8
 
+/-- `unpack_nttunpack`, from `x86/proofs/mldsa_nttunpack.ml`: entry `i` is
+`l`'s at `nttunpack_unorder i`, past `l`'s end Lean's default, where HOL
+Light's `EL` is unspecified. -/
+def unpackNttunpack {α : Type} [Inhabited α] (l : List α) : List α :=
+  (List.range 256).map fun i => l[nttunpackUnorder i]!
+
+theorem unpackNttunpack_length {α : Type} [Inhabited α] (l : List α) : (unpackNttunpack l).length = 256 := by
+  simp [unpackNttunpack]
+
+theorem unpackNttunpack_getElem! {α : Type} [Inhabited α] (l : List α) {i : ℕ} (hi : i < 256) :
+    (unpackNttunpack l)[i]! = l[nttunpackUnorder i]! := by
+  simp [unpackNttunpack, getElem!_pos, hi]
+
 /-- `inverse_mod 8380417 4294967296`. -/
 def montInv : ℤ := 8265825
 

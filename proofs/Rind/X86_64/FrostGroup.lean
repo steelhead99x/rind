@@ -15,7 +15,11 @@ implementation `inst` of the suite `sid`: its constants, and each
 operation's contract against the suite `S`, with `Rep` relating `S`'s
 elements to the implementation's and `ScRep` its scalars. The theorems here
 prove the generic protocol code against `Rind.Frost` from those contracts
-alone, so each suite's proof is its instance's.
+alone, so each suite's proof is its instance's. `Lawful` extends
+`VssLawful`, what `SigningShare::from_scalar`'s VSS check needs, which extends
+`DecodeLawful`, what decoding FROST's wire values needs, so a theorem over a
+smaller contract holds of each suite under only the hypotheses that contract's
+instance takes.
 -/
 
 namespace rind.x86_64.Frost
@@ -37,32 +41,76 @@ def PkRep (S : Suite) (sid : high.frost.SuiteId) (P : S.E) (pk : high.frost.Publ
 def IdRep (S : Suite) (sid : high.frost.SuiteId) (i : Nat) (id : high.frost.Identifier) : Prop :=
   id.suite = sid ∧ id.bytes.val = S.serializeScalar i ∧ 0 < i ∧ i < S.order
 
-/-- What FROST needs of the group implementation `inst` of the suite `sid`
-against the suite `S`. -/
-structure Lawful {G Sc E H : Type} (inst : high.frost.Group G Sc E H) (S : Suite)
+/-- What decoding FROST's wire values needs of the group implementation `inst`
+of the suite `sid` against the suite `S`: the element length, the order's
+bounds, and canonical decoding of elements, scalars, and identifiers.
+`PublicKey::new`, `VssCommitment::new`, `Commitments::new`, and
+`SignatureShare::new` are proven from it alone, so they carry no hypothesis
+that only hashing or multiplication uses. -/
+structure DecodeLawful {G Sc E H : Type} (inst : high.frost.Group G Sc E H) (S : Suite)
     (sid : high.frost.SuiteId) where
   /-- An implementation element represents a suite element. -/
   Rep : S.E → E → Prop
   /-- An implementation scalar represents a number below the order. -/
   ScRep : Nat → Sc → Prop
-  context : Slice U8
-  context_ok : inst.CONTEXT = ok context
-  context_val : context.val = S.contextString
-  context_len : context.length ≤ 32
   elementLen : Usize
   elementLen_ok : inst.ELEMENT_LEN = ok elementLen
   elementLen_le : elementLen.val ≤ 33
   elementLen_pos : 0 < elementLen.val
-  little_ok : inst.LITTLE_ENDIAN = ok S.littleEndian
   suite_ok : inst.suite = ok { id := sid }
   order_gt : 2 ^ 16 < S.order
   order_le : S.order ≤ 2 ^ 256
-  order_prime : S.order.Prime
-  order_nsmul : ∀ P : S.E, S.order • P = 0
-  generator_ne : S.generator ≠ 0
   serialize_len : ∀ P, (S.serialize P).length = elementLen.val
   deserialize_serialize : ∀ b P, S.deserialize b = some P → S.serialize P = b ∧ P ≠ 0
   deserialize_of_ne : ∀ P, P ≠ 0 → S.deserialize (S.serialize P) = some P
+  scalar_from_bytes : ∀ b : Std.Array U8 32#usize, inst.scalar_from_bytes b ⦃ o =>
+    match S.deserializeScalar b.val with
+    | some n => ∃ s, o = some s ∧ ScRep n s
+    | none => o = none ⦄
+  element_from_bytes : ∀ b : Slice U8, b.length = elementLen.val → inst.element_from_bytes b ⦃ o =>
+    match S.deserialize b.val with
+    | some P => ∃ e, o = some e ∧ Rep P e
+    | none => o = none ⦄
+  /-- `Identifier::new` on the suite: a nonzero scalar's encoding. -/
+  identifier_new : ∀ b : Slice U8, high.frost.Identifier.new { id := sid } b ⦃ r =>
+    (∀ i, S.deserializeScalar b.val = some i → i ≠ 0 → ∃ id, r = .Ok id ∧ IdRep S sid i id) ∧
+    ((∀ i, S.deserializeScalar b.val = some i → i = 0) → ∃ e, r = .Err e) ⦄
+
+/-- What Appendix C.2's `vss_verify`, which `SigningShare::from_scalar` runs,
+needs beyond decoding: scalar arithmetic, encoding elements, multiplying the
+base point, and the public sum of the commitment's terms. -/
+structure VssLawful {G Sc E H : Type} (inst : high.frost.Group G Sc E H) (S : Suite)
+    (sid : high.frost.SuiteId) extends DecodeLawful inst S sid where
+  little_ok : inst.LITTLE_ENDIAN = ok S.littleEndian
+  order_prime : S.order.Prime
+  order_nsmul : ∀ P : S.E, S.order • P = 0
+  generator_ne : S.generator ≠ 0
+  scRep_lt : ∀ n s, ScRep n s → n < S.order
+  is_zero : ∀ n s, ScRep n s → inst.is_zero s ⦃ b => b = decide (n = 0) ⦄
+  mul_add : ∀ a b c sa sb sc, ScRep a sa → ScRep b sb → ScRep c sc →
+    inst.mul_add sa sb sc ⦃ t => ScRep ((a * b + c) % S.order) t ⦄
+  element_from_checked : ∀ P (b : Slice U8), b.val = S.serialize P → P ≠ 0 →
+    inst.element_from_checked b ⦃ o => ∃ e, o = some e ∧ Rep P e ⦄
+  element_to_bytes : ∀ P e, Rep P e → inst.element_to_bytes e ⦃ b => Padded b (S.serialize P) ⦄
+  mul_base : ∀ n s, ScRep n s → n ≠ 0 → inst.mul_base s ⦃ e => Rep (n • S.generator) e ⦄
+  public_mul_sum : ∀ {T I : Type} (ii : core.iter.traits.collect.IntoIterator T (E × Sc) I) (t : T) (it : I),
+    ii.into_iter t = ok it → ∀ xs, rind.publicSum.Yields ii.iteratorInst.next it xs →
+    ∀ terms : List (S.E × Nat),
+      List.Forall₂ (fun (pn : S.E × Nat) (es : E × Sc) => Rep pn.1 es.1 ∧ ScRep pn.2 es.2) terms xs →
+      (∀ pn ∈ terms, pn.1 ≠ 0) →
+      inst.public_mul_sum ii t ⦃ o =>
+        (terms.foldl (fun M pn => pn.2 • pn.1 + M) 0 = 0 → o = none) ∧
+        (terms.foldl (fun M pn => pn.2 • pn.1 + M) 0 ≠ 0 →
+          ∃ e, o = some e ∧ Rep (terms.foldl (fun M pn => pn.2 • pn.1 + M) 0) e) ⦄
+
+/-- What FROST needs of the group implementation `inst` of the suite `sid`
+against the suite `S`. -/
+structure Lawful {G Sc E H : Type} (inst : high.frost.Group G Sc E H) (S : Suite)
+    (sid : high.frost.SuiteId) extends VssLawful inst S sid where
+  context : Slice U8
+  context_ok : inst.CONTEXT = ok context
+  context_val : context.val = S.contextString
+  context_len : context.length ≤ 32
   outputLen : Usize
   output_ok : inst.midhash_to_curveXmdInst.OUTPUT = ok outputLen
   output_le : outputLen.val ≤ 64
@@ -80,42 +128,13 @@ structure Lawful {G Sc E H : Type} (inst : high.frost.Group G Sc E H) (S : Suite
       ∃ s, r = .Ok s ∧ ScRep (S.hashToScalar tag.val (msg.val.map (·.val)).flatten) s ⦄
   hash_challenge : ∀ msg : Std.Array (Slice U8) 3#usize, (msg.val.map (·.val)).flatten.length ≤ 2 ^ 34 →
     inst.hash_challenge msg ⦃ r => ∃ s, r = .Ok s ∧ ScRep (S.H2 (msg.val.map (·.val)).flatten) s ⦄
-  scRep_lt : ∀ n s, ScRep n s → n < S.order
-  is_zero : ∀ n s, ScRep n s → inst.is_zero s ⦃ b => b = decide (n = 0) ⦄
   invert : ∀ n s, ScRep n s → n ≠ 0 → inst.invert s ⦃ t => ScRep ((n : ZMod S.order)⁻¹).val t ⦄
   neg : ∀ n s, ScRep n s → inst.neg s ⦃ t => ScRep ((S.order - n) % S.order) t ⦄
-  mul_add : ∀ a b c sa sb sc, ScRep a sa → ScRep b sb → ScRep c sc →
-    inst.mul_add sa sb sc ⦃ t => ScRep ((a * b + c) % S.order) t ⦄
-  scalar_from_bytes : ∀ b : Std.Array U8 32#usize, inst.scalar_from_bytes b ⦃ o =>
-    match S.deserializeScalar b.val with
-    | some n => ∃ s, o = some s ∧ ScRep n s
-    | none => o = none ⦄
   scalar_to_bytes : ∀ n s, ScRep n s → inst.scalar_to_bytes s ⦃ a => a.val = S.serializeScalar n ⦄
-  element_from_bytes : ∀ b : Slice U8, b.length = elementLen.val → inst.element_from_bytes b ⦃ o =>
-    match S.deserialize b.val with
-    | some P => ∃ e, o = some e ∧ Rep P e
-    | none => o = none ⦄
-  element_from_checked : ∀ P (b : Slice U8), b.val = S.serialize P → P ≠ 0 →
-    inst.element_from_checked b ⦃ o => ∃ e, o = some e ∧ Rep P e ⦄
-  element_to_bytes : ∀ P e, Rep P e → inst.element_to_bytes e ⦃ b => Padded b (S.serialize P) ⦄
-  mul_base : ∀ n s, ScRep n s → n ≠ 0 → inst.mul_base s ⦃ e => Rep (n • S.generator) e ⦄
   public_mul_base_add : ∀ g P e p sg sp, Rep P e → P ≠ 0 → ScRep g sg → ScRep p sp →
     inst.public_mul_base_add sg e sp ⦃ o =>
       (g • S.generator + p • P = 0 → o = none) ∧
       (g • S.generator + p • P ≠ 0 → ∃ e', o = some e' ∧ Rep (g • S.generator + p • P) e') ⦄
-  public_mul_sum : ∀ {T I : Type} (ii : core.iter.traits.collect.IntoIterator T (E × Sc) I) (t : T) (it : I),
-    ii.into_iter t = ok it → ∀ xs, rind.publicSum.Yields ii.iteratorInst.next it xs →
-    ∀ terms : List (S.E × Nat),
-      List.Forall₂ (fun (pn : S.E × Nat) (es : E × Sc) => Rep pn.1 es.1 ∧ ScRep pn.2 es.2) terms xs →
-      (∀ pn ∈ terms, pn.1 ≠ 0) →
-      inst.public_mul_sum ii t ⦃ o =>
-        (terms.foldl (fun M pn => pn.2 • pn.1 + M) 0 = 0 → o = none) ∧
-        (terms.foldl (fun M pn => pn.2 • pn.1 + M) 0 ≠ 0 →
-          ∃ e, o = some e ∧ Rep (terms.foldl (fun M pn => pn.2 • pn.1 + M) 0) e) ⦄
-  /-- `Identifier::new` on the suite: a nonzero scalar's encoding. -/
-  identifier_new : ∀ b : Slice U8, high.frost.Identifier.new { id := sid } b ⦃ r =>
-    (∀ i, S.deserializeScalar b.val = some i → i ≠ 0 → ∃ id, r = .Ok id ∧ IdRep S sid i id) ∧
-    ((∀ i, S.deserializeScalar b.val = some i → i = 0) → ∃ e, r = .Err e) ⦄
 
 /-! ## Byte buffers -/
 
@@ -269,7 +288,7 @@ theorem le16 (n : U16) : (n.bv.toLEBytes.map (@UScalar.mk UScalarTy.U8)) = leByt
   · rfl
 
 theorem be16' (n : U16) : (n.bv.toBEBytes.map (@UScalar.mk UScalarTy.U8)) = (leBytesOf 2 n.val).reverse := by
-  rw [rind.vale.toBEBytes_eq 2 rfl, UScalar.bv_toNat]
+  rw [rind.spec.toBEBytes_eq 2 rfl, UScalar.bv_toNat]
   generalize n.val = v
   simp [leBytesOf, List.range_succ]
 
@@ -306,7 +325,7 @@ theorem serialize_of_deserializeScalar {S : Suite} {b : List U8} {z : Nat} (h : 
   · cases h
 
 /-- Bytes a scalar was checked from decode again. -/
-theorem from_bytes_expect (L : Lawful inst S sid) (a : Std.Array U8 32#usize) (n : Nat)
+theorem from_bytes_expect (L : DecodeLawful inst S sid) (a : Std.Array U8 32#usize) (n : Nat)
     (ha : a.val = S.serializeScalar n) (hn : n < S.order) (msg : Str) :
     (do let o ← inst.scalar_from_bytes a; core.option.Option.expect o msg) ⦃ s => L.ScRep n s ⦄ := by
   have hd := deserialize_serializeScalar S n hn L.order_le
@@ -316,12 +335,12 @@ theorem from_bytes_expect (L : Lawful inst S sid) (a : Std.Array U8 32#usize) (n
   obtain ⟨s, rfl, hs⟩ := ho
   simpa [core.option.Option.expect] using hs
 
-theorem scalar_spec (L : Lawful inst S sid) (a : Std.Array U8 32#usize) (n : Nat)
+theorem scalar_spec (L : DecodeLawful inst S sid) (a : Std.Array U8 32#usize) (n : Nat)
     (ha : a.val = S.serializeScalar n) (hn : n < S.order) :
     high.frost.scalar inst a ⦃ s => L.ScRep n s ⦄ :=
   from_bytes_expect L a n ha hn _
 
-theorem scalar_from_u16_spec (L : Lawful inst S sid) (n : U16) :
+theorem scalar_from_u16_spec (L : VssLawful inst S sid) (n : U16) :
     high.frost.scalar_from_u16 inst n ⦃ s => L.ScRep n.val s ⦄ := by
   have hn : n.val < 65536 := n.hBounds
   have ho := L.order_gt
@@ -337,7 +356,7 @@ theorem scalar_from_u16_spec (L : Lawful inst S sid) (n : U16) :
     simp only [lift, WP.spec_ok] at hb
     step with core.slice.Slice.copy_from_slice.step_spec _ s (core.num.U16.to_le_bytes n).to_slice
       (by simp [hsl, Slice.length]) as ⟨s2, hs2⟩
-    apply from_bytes_expect L _ n.val _ (by omega)
+    apply from_bytes_expect L.toDecodeLawful _ n.val _ (by omega)
     rw [hback, hs2, Array.val_to_slice, hb, le16, Suite.serializeScalar, ite_eq_left hle, leBytesOf_small _ hn]
     simp [Array.repeat, List.setSlice!]
   · rename_i hle
@@ -352,7 +371,7 @@ theorem scalar_from_u16_spec (L : Lawful inst S sid) (n : U16) :
     have hi' : i.val = 30 := by simp at hi; omega
     step with core.slice.Slice.copy_from_slice.step_spec _ s (core.num.U16.to_be_bytes n).to_slice
       (by simp [hsl, Slice.length, hi']) as ⟨s2, hs2⟩
-    apply from_bytes_expect L _ n.val _ (by omega)
+    apply from_bytes_expect L.toDecodeLawful _ n.val _ (by omega)
     rw [hback s2 (by simp [Slice.length] at hs2 ⊢; simp [hs2, hi']), hs2, Array.val_to_slice, hb, be16',
       Suite.serializeScalar, ite_eq_right hle, leBytesOf_small _ hn, hi']
     simp [Array.repeat]
@@ -360,11 +379,11 @@ theorem scalar_from_u16_spec (L : Lawful inst S sid) (n : U16) :
 theorem add_spec (L : Lawful inst S sid) (a b : Nat) (sa sb : Sc) (ha : L.ScRep a sa) (hb : L.ScRep b sb) :
     high.frost.add inst sa sb ⦃ t => L.ScRep ((a + b) % S.order) t ⦄ := by
   unfold high.frost.add
-  step with scalar_from_u16_spec L 1#u16 as ⟨t, ht⟩
+  step with scalar_from_u16_spec L.toVssLawful 1#u16 as ⟨t, ht⟩
   step with L.mul_add a 1 b sa t sb ha ht hb as ⟨r, hr⟩
   simpa using hr
 
-theorem mul_spec (L : Lawful inst S sid) (a b : Nat) (sa sb : Sc) (ha : L.ScRep a sa) (hb : L.ScRep b sb) :
+theorem mul_spec (L : VssLawful inst S sid) (a b : Nat) (sa sb : Sc) (ha : L.ScRep a sa) (hb : L.ScRep b sb) :
     high.frost.mul inst sa sb ⦃ t => L.ScRep (a * b % S.order) t ⦄ := by
   unfold high.frost.mul
   step with scalar_from_u16_spec L 0#u16 as ⟨t, ht⟩
@@ -373,7 +392,7 @@ theorem mul_spec (L : Lawful inst S sid) (a b : Nat) (sa sb : Sc) (ha : L.ScRep 
 
 /-! ## Elements -/
 
-theorem serialize_inj (L : Lawful inst S sid) {P Q : S.E} (hP : P ≠ 0) (hQ : Q ≠ 0)
+theorem serialize_inj (L : DecodeLawful inst S sid) {P Q : S.E} (hP : P ≠ 0) (hQ : Q ≠ 0)
     (h : S.serialize P = S.serialize Q) : P = Q := by
   have h1 := L.deserialize_of_ne P hP
   rw [h, L.deserialize_of_ne Q hQ] at h1
@@ -388,7 +407,7 @@ theorem nsmul_neg (L : Lawful inst S sid) (c : Nat) (hc : c < S.order) (P : S.E)
     apply eq_neg_of_add_eq_zero_left
     rw [← add_nsmul, Nat.sub_add_cancel hc.le, L.order_nsmul]
 
-theorem nsmul_ne_zero (L : Lawful inst S sid) {P : S.E} (hP : P ≠ 0) {n : Nat} (hn : n % S.order ≠ 0) :
+theorem nsmul_ne_zero (L : VssLawful inst S sid) {P : S.E} (hP : P ≠ 0) {n : Nat} (hn : n % S.order ≠ 0) :
     n • P ≠ 0 := by
   have := Fact.mk L.order_prime
   have ho := addOrderOf_eq_prime (L.order_nsmul P) hP
@@ -400,7 +419,7 @@ theorem nsmul_mod (L : Lawful inst S sid) (n : Nat) (P : S.E) : (n % S.order) �
   conv_rhs => rw [← Nat.mod_add_div n S.order]
   rw [add_nsmul, mul_nsmul, L.order_nsmul, nsmul_zero, add_zero]
 
-theorem element_spec (L : Lawful inst S sid) (P : S.E) (bytes : Slice U8) (hb : bytes.val = S.serialize P)
+theorem element_spec (L : VssLawful inst S sid) (P : S.E) (bytes : Slice U8) (hb : bytes.val = S.serialize P)
     (hP : P ≠ 0) :
     high.frost.element inst bytes ⦃ e => L.Rep P e ⦄ := by
   unfold high.frost.element
@@ -410,7 +429,7 @@ theorem element_spec (L : Lawful inst S sid) (P : S.E) (bytes : Slice U8) (hb : 
 
 /-- `DeserializeElement`, refusing a wrong length, into a buffer of the
 encoding. -/
-theorem decode_element_spec (L : Lawful inst S sid) (bytes : Slice U8) :
+theorem decode_element_spec (L : DecodeLawful inst S sid) (bytes : Slice U8) :
     high.frost.decode_element inst bytes ⦃ r =>
       if bytes.length = L.elementLen.val then
         match S.deserialize bytes.val with
@@ -522,7 +541,7 @@ theorem check_equation_spec (L : Lawful inst S sid) (z c : Nat) (sz sc : Sc) (hz
     subst hr
     have hd : S.serialize (z • S.generator + -(c • P)) = S.serialize R ↔ z • S.generator = R + c • P := by
       rw [hiff]
-      exact ⟨serialize_inj L h0 hR0, fun h => by rw [h]⟩
+      exact ⟨serialize_inj L.toDecodeLawful h0 hR0, fun h => by rw [h]⟩
     by_cases he : z • S.generator = R + c • P
     · simp [he]
     · simp [he, mt hd.mp he]
@@ -610,7 +629,7 @@ theorem verify_prime_order_spec (L : Lawful inst S sid) (P : S.E) (pk : high.fro
           simp only [bind_ok]
           unfold high.frost.PublicKey.Insts.CoreConvertAsRefSliceU8.as_ref
           step with as_ref_spec pk.bytes _ (padded_holds hpk (by simp; omega)) as ⟨s, hs⟩
-          step with element_spec L P s hs hP as ⟨t, ht⟩
+          step with element_spec L.toVssLawful P s hs hP as ⟨t, ht⟩
           step with check_equation_spec L z _ sz c hsz hc P R t e ht hP he hR0 as ⟨r, hr1, hr2⟩
           have hiff : SigOk S msg.val sig.val P ↔ z • S.generator = R + S.challenge R P msg.val • P := by
             constructor
@@ -645,13 +664,13 @@ def VssRep (S : Suite) (sid : high.frost.SuiteId) (Cs : List S.E) (v : high.fros
   v.suite = sid ∧ v.bytes.val = (Cs.map S.serialize).flatten ∧ (∀ C ∈ Cs, C ≠ 0) ∧
     2 ≤ Cs.length ∧ Cs.length < 2 ^ 16 ∧ v.min_signers.val = Cs.length ∧ PkRep S sid (Cs.headD 0) v.public_key
 
-theorem flatten_serialize_length (L : Lawful inst S sid) (Cs : List S.E) :
+theorem flatten_serialize_length (L : DecodeLawful inst S sid) (Cs : List S.E) :
     (Cs.map S.serialize).flatten.length = Cs.length * L.elementLen.val := by
   induction Cs with
   | nil => simp
   | cons C Cs ih => simp [L.serialize_len, Nat.succ_mul] at ih ⊢; omega
 
-theorem from_checked_spec (L : Lawful inst S sid) (Cs : List S.E) (bytes : alloc.vec.Vec U8)
+theorem from_checked_spec (L : DecodeLawful inst S sid) (Cs : List S.E) (bytes : alloc.vec.Vec U8)
     (hb : bytes.val = (Cs.map S.serialize).flatten) (hCs : ∀ C ∈ Cs, C ≠ 0) (hl : 2 ≤ Cs.length)
     (hl2 : Cs.length < 2 ^ 16) (m : U16) (hm : m.val = Cs.length) :
     high.frost.VssCommitment.from_checked inst bytes m ⦃ v => VssRep S sid Cs v ⦄ := by
@@ -710,13 +729,13 @@ theorem flatten_drop (S : Suite) (Cs : List S.E) (j : Nat) (hj : j < Cs.length) 
   rw [List.drop_eq_getElem_cons hj, List.map_cons, List.flatten_cons]
 
 /-- The public share loop's state after the first `j` coefficients. -/
-def ShareInv (L : Lawful inst S sid) (Cs : List S.E) (x : Nat) :
+def ShareInv (L : VssLawful inst S sid) (Cs : List S.E) (x : Nat) :
     Sc × alloc.vec.Vec E × alloc.vec.Vec Sc × Slice U8 → Prop
   | (power, points, pows, rest) => ∃ j ≤ Cs.length, rest.val = ((Cs.drop j).map S.serialize).flatten ∧
       L.ScRep (x ^ j % S.order) power ∧ List.Forall₂ L.Rep (Cs.take j) points.val ∧
       List.Forall₂ L.ScRep (powers S x j) pows.val
 
-theorem public_share_loop_spec (L : Lawful inst S sid) (Cs : List S.E) (hCs : ∀ C ∈ Cs, C ≠ 0)
+theorem public_share_loop_spec (L : VssLawful inst S sid) (Cs : List S.E) (hCs : ∀ C ∈ Cs, C ≠ 0)
     (hl : Cs.length < 2 ^ 16) (x : Nat) (sx : Sc) (hx : L.ScRep x sx)
     (power : Sc) (points : alloc.vec.Vec E) (pows : alloc.vec.Vec Sc) (rest : Slice U8)
     (hinv : ShareInv L Cs x (power, points, pows, rest)) :
@@ -760,7 +779,7 @@ theorem public_share_loop_spec (L : Lawful inst S sid) (Cs : List S.E) (hCs : �
 
 /-- `S_i'`, the public key share of `identifier` that the commitment gives,
 or `None` at the identity. -/
-theorem public_share_spec (L : Lawful inst S sid) (Cs : List S.E) (v : high.frost.VssCommitment)
+theorem public_share_spec (L : VssLawful inst S sid) (Cs : List S.E) (v : high.frost.VssCommitment)
     (hv : VssRep S sid Cs v) (i : Nat) (id : high.frost.Identifier) (hid : IdRep S sid i id) :
     high.frost.VssCommitment.public_share inst v id ⦃ o =>
       (S.publicShare Cs i = 0 → o = none) ∧
@@ -768,7 +787,7 @@ theorem public_share_spec (L : Lawful inst S sid) (Cs : List S.E) (v : high.fros
   obtain ⟨-, hb, hCs, hl, hl2, hm, -⟩ := hv
   obtain ⟨-, hidb, -, hio⟩ := hid
   unfold high.frost.VssCommitment.public_share high.frost.Identifier.scalar
-  step with scalar_spec L id.bytes i hidb hio as ⟨sx, hx⟩
+  step with scalar_spec L.toDecodeLawful id.bytes i hidb hio as ⟨sx, hx⟩
   step with scalar_from_u16_spec L 1#u16 as ⟨power, hp⟩
   simp only [lift, bind_ok, alloc.vec.Vec.deref]
   step with public_share_loop_spec L Cs hCs hl2 i sx hx power
@@ -803,7 +822,7 @@ theorem contains_usize (lo hi x : Usize) :
     simp [core.ops.range.RangeInclusive.contains, core.cmp.impls.PartialOrdUsize.le, h1]
 
 /-- The `k`th of a concatenation of encodings. -/
-theorem chunk_flatten (L : Lawful inst S sid) : ∀ (Cs : List S.E) (k : Nat) (_ : k < Cs.length),
+theorem chunk_flatten (L : DecodeLawful inst S sid) : ∀ (Cs : List S.E) (k : Nat) (_ : k < Cs.length),
     ((Cs.map S.serialize).flatten.drop (k * L.elementLen.val)).take L.elementLen.val = S.serialize Cs[k]
   | [], _, h => by simp at h
   | C :: Cs, 0, _ => by simp [← L.serialize_len C]
@@ -819,18 +838,18 @@ def VssOk (S : Suite) (bytes : List U8) : Prop :=
   ∃ Cs : List S.E, bytes = (Cs.map S.serialize).flatten ∧ (∀ C ∈ Cs, C ≠ 0) ∧ 2 ≤ Cs.length ∧ Cs.length < 2 ^ 16
 
 /-- The load loop's state after the first `k` coefficients. -/
-def LoadInv (L : Lawful inst S sid) (bytes : Slice U8) (count : Nat) (rest : Slice U8) : Prop :=
+def LoadInv (L : DecodeLawful inst S sid) (bytes : Slice U8) (count : Nat) (rest : Slice U8) : Prop :=
   ∃ k ≤ count, rest.val = bytes.val.drop (k * L.elementLen.val) ∧ ∃ Ps : List S.E, Ps.length = k ∧
     (∀ P ∈ Ps, P ≠ 0) ∧ bytes.val.take (k * L.elementLen.val) = (Ps.map S.serialize).flatten
 
-theorem vssOk_length (L : Lawful inst S sid) {bytes : List U8} {count : Nat}
+theorem vssOk_length (L : DecodeLawful inst S sid) {bytes : List U8} {count : Nat}
     (hc : bytes.length = count * L.elementLen.val) {Cs : List S.E} (hb : bytes = (Cs.map S.serialize).flatten) :
     Cs.length = count := by
   have hn0 := L.elementLen_pos
   rw [hb, flatten_serialize_length L] at hc
   exact Nat.eq_of_mul_eq_mul_right hn0 hc
 
-theorem load_loop_spec (L : Lawful inst S sid) (bytes : Slice U8) (count : Usize)
+theorem load_loop_spec (L : DecodeLawful inst S sid) (bytes : Slice U8) (count : Usize)
     (hc : bytes.length = count.val * L.elementLen.val) (h2 : 2 ≤ count.val) (h16 : count.val < 2 ^ 16)
     (rest : Slice U8) (hinv : LoadInv L bytes count.val rest) :
     high.frost.VssCommitment.load_loop inst L.elementLen bytes count rest ⦃ r =>
@@ -893,7 +912,7 @@ theorem load_loop_spec (L : Lawful inst S sid) (bytes : Slice U8) (count : Usize
 
 /-- `VssCommitment::new` on the group: 2 to `2^16 - 1` elements, none the
 identity. -/
-theorem load_spec (L : Lawful inst S sid) (bytes : Slice U8) :
+theorem load_spec (L : DecodeLawful inst S sid) (bytes : Slice U8) :
     high.frost.VssCommitment.load inst bytes ⦃ r =>
       (VssOk S bytes.val → ∃ v Cs, r = .Ok v ∧ VssRep S sid Cs v ∧ v.bytes.val = bytes.val) ∧
       (¬ VssOk S bytes.val → ∃ e, r = .Err e) ⦄ := by
@@ -938,7 +957,7 @@ theorem from_u16_spec (L : Lawful inst S sid) (n : U16) (hn : 0 < n.val) :
   have hlt : n.val < S.order := by have := L.order_gt; omega
   unfold high.frost.Identifier.from_u16
   simp only [L.suite_ok, bind_ok]
-  step with scalar_from_u16_spec L n as ⟨t, ht⟩
+  step with scalar_from_u16_spec L.toVssLawful n as ⟨t, ht⟩
   step with L.scalar_to_bytes _ t ht as ⟨a, ha⟩
   exact ⟨rfl, ha, hn, hlt⟩
 
@@ -970,7 +989,7 @@ theorem deal_commit_loop_spec (L : Lawful inst S sid) (ns : List Nat) (coeffs : 
       have hsl := L.serialize_len (ns[k] • S.generator)
       step with as_ref_spec b _ (padded_holds hb (by simp; omega)) as ⟨s1, hs1⟩
       have hvl : v.val.length = k * L.elementLen.val := by
-        have := flatten_serialize_length L ((ns.take k).map (· • S.generator))
+        have := flatten_serialize_length L.toDecodeLawful ((ns.take k).map (· • S.generator))
         simp only [List.map_map, Function.comp_def, List.length_map, List.length_take] at this
         rw [hv, this, Nat.min_eq_left hk]
       have hext : v.val.length + s1.val.length ≤ 2 ^ 16 * 33 := by
@@ -1084,8 +1103,8 @@ theorem deal_share_loop_spec (L : Lawful inst S sid) (ns : List Nat) (coeffs : S
       simp only [hne, Bool.false_eq_true, ↓reduceIte] at hsh
       step with from_u16_spec L it.start (by omega) as ⟨id, hid⟩
       unfold high.frost.Identifier.scalar
-      step with scalar_spec L id.bytes it.start.val hid.2.1 hid.2.2.2 as ⟨sx, hx⟩
-      step with scalar_from_u16_spec L 0#u16 as ⟨z, hz⟩
+      step with scalar_spec L.toDecodeLawful id.bytes it.start.val hid.2.1 hid.2.2.2 as ⟨sx, hx⟩
+      step with scalar_from_u16_spec L.toVssLawful 0#u16 as ⟨z, hz⟩
       simp only [core.slice.Slice.iter, core.iter.traits.iterator.Iterator.rev.trait_default,
         core.iter.traits.iterator.Iterator.rev.default, bind_ok]
       step with horner_loop_spec L ns coeffs hF it.start.val sx hx ⟨⟨coeffs, 0⟩⟩ z
@@ -1122,7 +1141,7 @@ theorem deal_with_spec (L : Lawful inst S sid) (coeffs : Slice Sc) (ns : List Na
     have hlt : n < S.order := by
       obtain ⟨i, hi, rfl⟩ := List.getElem_of_mem hn
       exact L.scRep_lt _ _ (hF.get hi (by omega))
-    exact nsmul_ne_zero L L.generator_ne (by rw [Nat.mod_eq_of_lt hlt]; exact hne n hn)
+    exact nsmul_ne_zero L.toVssLawful L.generator_ne (by rw [Nat.mod_eq_of_lt hlt]; exact hne n hn)
   unfold high.frost.deal_with
   simp only [L.elementLen_ok, bind_ok]
   step as ⟨i2, hi2⟩
@@ -1130,7 +1149,7 @@ theorem deal_with_spec (L : Lawful inst S sid) (coeffs : Slice Sc) (ns : List Na
   step with deal_commit_loop_spec L ns coeffs hF hne h16 ⟨coeffs, 0⟩ (alloc.vec.Vec.with_capacity U8 i2)
     ⟨0, by omega, rfl, by simp [alloc.vec.Vec.with_capacity]⟩ as ⟨c1, hc1⟩
   simp only [lift, bind_ok]
-  step with from_checked_spec L (ns.map (· • S.generator)) c1 hc1 hnz (by simpa using h2) (by simpa using h16)
+  step with from_checked_spec L.toDecodeLawful (ns.map (· • S.generator)) c1 hc1 hnz (by simpa using h2) (by simpa using h16)
     (UScalar.cast .U16 coeffs.len) (by rw [UScalar.cast_val_eq]; simp [hcl]; omega) as ⟨v, hv⟩
   step with core.ops.range.RangeInclusive.new_spec 1#u16 maxS as ⟨it, hs, he, hx⟩
   step with deal_share_loop_spec L ns coeffs hF h16 _ v hv.2.2.2.2.2.2 maxS it
@@ -1143,7 +1162,7 @@ theorem deal_with_spec (L : Lawful inst S sid) (coeffs : Slice Sc) (ns : List Na
 
 /-- `vss_verify` of the bytes `secret` as participant `i`'s share: they
 encode a nonzero scalar whose public key the commitment gives. -/
-theorem check_spec (L : Lawful inst S sid) (Cs : List S.E) (v : high.frost.VssCommitment)
+theorem check_spec (L : VssLawful inst S sid) (Cs : List S.E) (v : high.frost.VssCommitment)
     (hv : VssRep S sid Cs v) (i : Nat) (id : high.frost.Identifier) (hid : IdRep S sid i id)
     (secret : Std.Array U8 32#usize) :
     high.frost.SigningShare.check inst id secret v ⦃ r =>
@@ -1181,7 +1200,7 @@ theorem check_spec (L : Lawful inst S sid) (Cs : List S.E) (v : high.frost.VssCo
         have hiff : S.serialize (S.publicShare Cs i) = S.serialize (sk • S.generator) ↔
             S.vssVerify i sk Cs := by
           unfold Suite.vssVerify
-          exact ⟨fun h => (serialize_inj L hW hpk h).symm, fun h => by rw [h]⟩
+          exact ⟨fun h => (serialize_inj L.toDecodeLawful hW hpk h).symm, fun h => by rw [h]⟩
         by_cases hvv : S.vssVerify i sk Cs
         · simp [hiff.mpr hvv, hvv, h0]
         · simp [mt hiff.mp hvv, hvv, error.Error.Insts.CoreConvertFromKeyFormatError.from]
@@ -1199,7 +1218,7 @@ def NoncesRep (S : Suite) (sid : high.frost.SuiteId) (i sk : Nat) (P : S.E) (d e
     n.«hiding».val = S.serializeScalar d ∧ n.binding.val = S.serializeScalar e ∧ d < S.order ∧ e < S.order ∧
     ComRep S sid (i, d • S.generator, e • S.generator) n.commitments
 
-theorem commitments_len_spec (L : Lawful inst S sid) :
+theorem commitments_len_spec (L : DecodeLawful inst S sid) :
     high.frost.commitments_len inst ⦃ n => n.val = 32 + 2 * L.elementLen.val ⦄ := by
   have hle := L.elementLen_le
   unfold high.frost.commitments_len
@@ -1266,7 +1285,7 @@ theorem commit_with_spec (L : Lawful inst S sid) (i sk : Nat) (P : S.E) (t : Nat
     have he0 : e ≠ 0 := fun h => hz (Or.inr h)
     simp only [hd0, he0, decide_false, Bool.or_self, Bool.false_eq_true, ↓reduceIte]
     simp only [L.suite_ok, bind_ok]
-    step with commitments_len_spec L as ⟨cl, hcl⟩
+    step with commitments_len_spec L.toDecodeLawful as ⟨cl, hcl⟩
     unfold high.frost.Bytes.zeroed
     simp only [bind_ok]
     step with as_mut_spec { bytes := Std.Array.repeat 98#usize 0#u8, len := cl } (by simp; omega)
@@ -1281,8 +1300,8 @@ theorem commit_with_spec (L : Lawful inst S sid) (i sk : Nat) (P : S.E) (t : Nat
       as ⟨hop, bop, sb1, hhol, hbol, _, _, hsb1⟩
     have hell' : elp.length = 2 * L.elementLen.val := by rw [hell, hs11, hcl]; simp
     have hbol' : bop.length = L.elementLen.val := by rw [hbol, hell']; omega
-    have hdG := nsmul_ne_zero L L.generator_ne (by rw [Nat.mod_eq_of_lt hdl]; exact hd0)
-    have heG := nsmul_ne_zero L L.generator_ne (by rw [Nat.mod_eq_of_lt hel]; exact he0)
+    have hdG := nsmul_ne_zero L.toVssLawful L.generator_ne (by rw [Nat.mod_eq_of_lt hdl]; exact hd0)
+    have heG := nsmul_ne_zero L.toVssLawful L.generator_ne (by rw [Nat.mod_eq_of_lt hel]; exact he0)
     step with L.mul_base d dh hdh hd0 as ⟨t, ht⟩
     step with L.element_to_bytes _ t ht as ⟨b4, hb4⟩
     step with as_ref_spec b4 _ (padded_holds hb4 (by rw [L.serialize_len]; simp; omega)) as ⟨s13, hs13⟩
@@ -1320,7 +1339,7 @@ two elements, neither the identity. -/
 def ComOk (S : Suite) (b : List U8) : Prop :=
   ∃ c : Nat × S.E × S.E, b = comBytes S c ∧ 0 < c.1 ∧ c.1 < S.order ∧ c.2.1 ≠ 0 ∧ c.2.2 ≠ 0
 
-theorem comBytes_parts (L : Lawful inst S sid) (c : Nat × S.E × S.E) :
+theorem comBytes_parts (L : DecodeLawful inst S sid) (c : Nat × S.E × S.E) :
     (comBytes S c).length = 32 + 2 * L.elementLen.val ∧ (comBytes S c).take 32 = S.serializeScalar c.1 ∧
     ((comBytes S c).drop 32).take L.elementLen.val = S.serialize c.2.1 ∧
     ((comBytes S c).drop 32).drop L.elementLen.val = S.serialize c.2.2 := by
@@ -1335,7 +1354,7 @@ theorem comBytes_parts (L : Lawful inst S sid) (c : Nat × S.E × S.E) :
 
 /-- `Commitments::check`: a nonzero identifier and two elements, neither
 the identity. -/
-theorem commitments_check_spec (L : Lawful inst S sid) (bytes : Slice U8) :
+theorem commitments_check_spec (L : DecodeLawful inst S sid) (bytes : Slice U8) :
     high.frost.Commitments.check inst bytes ⦃ r =>
       (ComOk S bytes.val → r = .Ok ()) ∧ (¬ ComOk S bytes.val → ∃ e, r = .Err e) ⦄ := by
   have hle := L.elementLen_le
@@ -1399,13 +1418,13 @@ theorem commitments_check_spec (L : Lawful inst S sid) (bytes : Slice U8) :
 
 theorem comRep_padded (L : Lawful inst S sid) {c : Nat × S.E × S.E} {x : high.frost.Commitments}
     (hx : ComRep S sid c x) : Holds x.bytes (comBytes S c) :=
-  padded_holds hx.2.1 (by rw [(comBytes_parts L c).1]; have := L.elementLen_le; simp; omega)
+  padded_holds hx.2.1 (by rw [(comBytes_parts L.toDecodeLawful c).1]; have := L.elementLen_le; simp; omega)
 
 theorem commitments_split_spec (L : Lawful inst S sid) (c : Nat × S.E × S.E) (x : high.frost.Commitments)
     (hx : ComRep S sid c x) :
     high.frost.Commitments.split x ⦃ a s => a.val = S.serializeScalar c.1 ∧
       s.val = S.serialize c.2.1 ++ S.serialize c.2.2 ⦄ := by
-  have hp := comBytes_parts L c
+  have hp := comBytes_parts L.toDecodeLawful c
   unfold high.frost.Commitments.split
   step with as_ref_spec x.bytes _ (comRep_padded L hx) as ⟨s, hs⟩
   unfold core.slice.Slice.split_first_chunk
@@ -1432,8 +1451,8 @@ theorem commitments_elements_spec (L : Lawful inst S sid) (c : Nat × S.E × S.E
   simp only [L.elementLen_ok, bind_ok]
   step with core.slice.Slice.split_at.spec s L.elementLen (by simp [Slice.length, hs, h1])
     as ⟨hb, bb, _, _, hhv, hbv⟩
-  step with element_spec L c.2.1 hb (by rw [hhv, hs, ← h1, List.take_left]) hx.2.2.2.2.1 as ⟨t, ht⟩
-  step with element_spec L c.2.2 bb (by rw [hbv, hs, ← h1, List.drop_left]) hx.2.2.2.2.2 as ⟨t1, ht1⟩
+  step with element_spec L.toVssLawful c.2.1 hb (by rw [hhv, hs, ← h1, List.take_left]) hx.2.2.2.2.1 as ⟨t, ht⟩
+  step with element_spec L.toVssLawful c.2.2 bb (by rw [hbv, hs, ← h1, List.drop_left]) hx.2.2.2.2.2 as ⟨t1, ht1⟩
   exact ⟨t, t1, rfl, ht, ht1⟩
 
 /-! ## Signing packages -/
@@ -1473,7 +1492,7 @@ theorem encodeCommitments_length (L : Lawful inst S sid) (l : List (Nat × S.E �
   induction l with
   | nil => simp [Suite.encodeCommitments]
   | cons c l ih =>
-    have h := (comBytes_parts L c).1
+    have h := (comBytes_parts L.toDecodeLawful c).1
     unfold comBytes at h
     simp only [Suite.encodeCommitments, List.flatMap_cons, List.length_append, List.length_cons] at ih h ⊢
     rw [ih, h]; ring
@@ -1607,7 +1626,7 @@ theorem new_with_loop1_spec (L : Lawful inst S sid) (P : S.E) (pk : high.frost.P
         rw [← hscs.length_eq, length_flatMap_two _ (fun _ => rfl)]; simp [hzl]; omega
       have hbfl : bfs.val.length = it.i := by rw [← hbf.length_eq]; simp [hbl]; omega
       step with alloc.vec.Vec.push_spec pts D (by rw [hptl]; scalar_tac) as ⟨pts1, hp1⟩
-      step with scalar_from_u16_spec L 1#u16 as ⟨one, hone⟩
+      step with scalar_from_u16_spec L.toVssLawful 1#u16 as ⟨one, hone⟩
       step with alloc.vec.Vec.push_spec scs one (by rw [hscl]; scalar_tac) as ⟨scs1, hsc1⟩
       step with L.scalar_to_bytes _ rho hrho as ⟨a1, ha1⟩
       step with alloc.vec.Vec.push_spec bfs a1 (by rw [hbfl]; scalar_tac) as ⟨bfs1, hb1⟩
@@ -1983,11 +2002,11 @@ theorem lagrange_loop_spec (L : Lawful inst S sid) (l : List (Nat × S.E × S.E)
           exact hden
       · simp only [hki, decide_false, Bool.not_false, ↓reduceIte]
         unfold high.frost.Identifier.scalar
-        step with scalar_spec L xj.bytes l[it.i].1 hxjb hxo as ⟨x1, hx1⟩
-        step with mul_spec L _ _ num x1 hnum hx1 as ⟨n1, hn1⟩
+        step with scalar_spec L.toDecodeLawful xj.bytes l[it.i].1 hxjb hxo as ⟨x1, hx1⟩
+        step with mul_spec L.toVssLawful _ _ num x1 hnum hx1 as ⟨n1, hn1⟩
         step with L.neg i xi hxi as ⟨t, ht⟩
         step with add_spec L _ _ x1 t hx1 ht as ⟨t1, ht1⟩
-        step with mul_spec L _ _ den t1 hden ht1 as ⟨d1, hd1⟩
+        step with mul_spec L.toVssLawful _ _ den t1 hden ht1 as ⟨d1, hd1⟩
         refine ⟨⟨hit, by simp only; omega, ?_, ?_⟩, by omega⟩
         · simp only; rw [htk, List.filter_append]
           simp only [hki, List.filter_singleton, ne_eq, not_false_eq_true, decide_true, Bool.cond_true, List.map_append,
@@ -2016,8 +2035,8 @@ theorem lagrange_spec (L : Lawful inst S sid) (l : List (Nat × S.E × S.E)) (p 
   have : NeZero S.order := ⟨by omega⟩
   have : Fact S.order.Prime := ⟨L.order_prime⟩
   unfold high.frost.SigningPackage.lagrange high.frost.Identifier.scalar
-  step with scalar_spec L id.bytes i hid.2.1 hio as ⟨xi, hxi⟩
-  step with scalar_from_u16_spec L 1#u16 as ⟨one, hone⟩
+  step with scalar_spec L.toDecodeLawful id.bytes i hid.2.1 hio as ⟨xi, hxi⟩
+  step with scalar_from_u16_spec L.toVssLawful 1#u16 as ⟨one, hone⟩
   simp only [SharedAVec.Insts.CoreIterTraitsCollectIntoIteratorSharedATIter.into_iter, alloc.vec.Vec.deref,
     core.slice.Slice.iter, bind_ok]
   have hone' : L.ScRep (1 : ZMod S.order).val one := by
@@ -2039,7 +2058,7 @@ theorem lagrange_spec (L : Lawful inst S sid) (l : List (Nat × S.E × S.E)) (p 
     rw [ZMod.natCast_eq_natCast_iff', Nat.mod_eq_of_lt hco, Nat.mod_eq_of_lt hio] at this
     exact this
   step with L.invert _ den hden (by rwa [ne_eq, ZMod.val_eq_zero]) as ⟨t, ht⟩
-  step with mul_spec L _ _ num t hnum ht as ⟨r, hr⟩
+  step with mul_spec L.toVssLawful _ _ num t hnum ht as ⟨r, hr⟩
   unfold Suite.interpolatingValue
   rw [ZMod.val_mul]
   rw [ZMod.natCast_zmod_val] at hr
@@ -2055,8 +2074,8 @@ def SigShareRep (S : Suite) (sid : high.frost.SuiteId) (i z : Nat) (s : high.fro
 theorem comBytes_inj (L : Lawful inst S sid) {c c' : Nat × S.E × S.E}
     (hc : c.1 < S.order ∧ c.2.1 ≠ 0 ∧ c.2.2 ≠ 0) (hc' : c'.1 < S.order ∧ c'.2.1 ≠ 0 ∧ c'.2.2 ≠ 0)
     (h : comBytes S c = comBytes S c') : c = c' := by
-  have p := comBytes_parts L c
-  have p' := comBytes_parts L c'
+  have p := comBytes_parts L.toDecodeLawful c
+  have p' := comBytes_parts L.toDecodeLawful c'
   have h1 : S.serializeScalar c.1 = S.serializeScalar c'.1 := by rw [← p.2.1, ← p'.2.1, h]
   have h2 : S.serialize c.2.1 = S.serialize c'.2.1 := by rw [← p.2.2.1, ← p'.2.2.1, h]
   have h3 : S.serialize c.2.2 = S.serialize c'.2.2 := by rw [← p.2.2.2, ← p'.2.2.2, h]
@@ -2064,7 +2083,7 @@ theorem comBytes_inj (L : Lawful inst S sid) {c c' : Nat × S.E × S.E}
   have e1 : c.1 = c'.1 := by
     have := congrArg S.scalarNum h1
     rwa [scalarNum_serialize, scalarNum_serialize, Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)] at this
-  exact Prod.ext e1 (Prod.ext (serialize_inj L hc.2.1 hc'.2.1 h2) (serialize_inj L hc.2.2 hc'.2.2 h3))
+  exact Prod.ext e1 (Prod.ext (serialize_inj L.toDecodeLawful hc.2.1 hc'.2.1 h2) (serialize_inj L.toDecodeLawful hc.2.2 hc'.2.2 h3))
 
 theorem suite_eq_self (sid : high.frost.SuiteId) : ∃ s, high.frost.SuiteId.suite sid = ok s ∧
     high.frost.Suite.Insts.CoreCmpPartialEqSuite.eq s s = ok true := by
@@ -2150,13 +2169,13 @@ theorem sign_with_spec (L : Lawful inst S sid) (i sk : Nat) (P : S.E) (t d e : N
       have hrho := forall₂_getElem hbf hk3 hk2
       simp only [Bool.false_eq_true, ↓reduceIte,
         List.getElem?_eq_getElem hk2, core.option.Option.ok_or, bind_ok]
-      step with scalar_spec L _ _ hrho.1 hrho.2 as ⟨rho, hrho'⟩
-      step with scalar_spec L _ _ hch hco as ⟨c, hc⟩
+      step with scalar_spec L.toDecodeLawful _ _ hrho.1 hrho.2 as ⟨rho, hrho'⟩
+      step with scalar_spec L.toDecodeLawful _ _ hch hco as ⟨c, hc⟩
       step with lagrange_spec L l p hcs i share.identifier hid as ⟨lam, hlam⟩
-      step with mul_spec L _ _ lam c hlam hc as ⟨t0, ht0⟩
-      step with scalar_spec L _ _ hs.2.2.1 hs.2.2.2.1 as ⟨t1, ht1⟩
-      step with scalar_spec L _ _ hn.2.2.2.2.1 hn.2.2.2.2.2.2.1 as ⟨t2, ht2⟩
-      step with scalar_spec L _ _ hn.2.2.2.1 hn.2.2.2.2.2.1 as ⟨t3, ht3⟩
+      step with mul_spec L.toVssLawful _ _ lam c hlam hc as ⟨t0, ht0⟩
+      step with scalar_spec L.toDecodeLawful _ _ hs.2.2.1 hs.2.2.2.1 as ⟨t1, ht1⟩
+      step with scalar_spec L.toDecodeLawful _ _ hn.2.2.2.2.1 hn.2.2.2.2.2.2.1 as ⟨t2, ht2⟩
+      step with scalar_spec L.toDecodeLawful _ _ hn.2.2.2.1 hn.2.2.2.2.2.1 as ⟨t3, ht3⟩
       step with L.mul_add _ _ _ t2 rho t3 ht2 hrho' ht3 as ⟨t4, ht4⟩
       step with L.mul_add _ _ _ t0 t1 t4 ht0 ht1 ht4 as ⟨z, hz⟩
       simp only [L.suite_ok, bind_ok]
@@ -2223,7 +2242,7 @@ theorem signatureShare_z_spec (L : Lawful inst S sid) (i z : Nat) (s : high.fros
   have hl : s.bytes.val.length = 2 := s.bytes.property
   unfold high.frost.SignatureShare.z
   step as ⟨a, ha⟩
-  exact scalar_spec L a z (by rw [ha, ← hb.2, getElem!_pos s.bytes.val 1 (by omega)]) hs.2.2.2.2
+  exact scalar_spec L.toDecodeLawful a z (by rw [ha, ← hb.2, getElem!_pos s.bytes.val 1 (by omega)]) hs.2.2.2.2
 
 theorem sorted_nodup {l : List (Nat × S.E × S.E)} (hs : Sorted S l) : (l.map (·.1)).Nodup :=
   (List.pairwise_map.2 hs).imp Nat.ne_of_lt
@@ -2347,11 +2366,11 @@ theorem aggregate_loop_spec (L : Lawful inst S sid) (P : S.E) (l : List (Nat × 
       have hRl := L.serialize_len (S.groupCommitment P l msg)
       unfold high.frost.PublicKey.Insts.CoreConvertAsRefSliceU8.as_ref
       step with as_ref_spec p.group_commitment _ (padded_holds hgc (by rw [hRl]; simp; omega)) as ⟨sR, hsR⟩
-      step with element_spec L _ sR hsR hR as ⟨eR, heR⟩
+      step with element_spec L.toVssLawful _ sR hsR hR as ⟨eR, heR⟩
       step with as_ref_spec p.public_key.bytes _ (padded_holds hpk.2.1 (by rw [L.serialize_len]; simp; omega))
         as ⟨sP, hsP⟩
-      step with element_spec L P sP hsP hpk.2.2 as ⟨eP, heP⟩
-      step with scalar_spec L p.challenge _ hch hco as ⟨c, hc⟩
+      step with element_spec L.toVssLawful P sP hsP hpk.2.2 as ⟨eP, heP⟩
+      step with scalar_spec L.toDecodeLawful p.challenge _ hch hco as ⟨c, hc⟩
       step with check_equation_spec L _ _ z c hz hc P _ eP eR heP hpk.2.2 heR hR as ⟨r1, hr1a, hr1b⟩
       by_cases hv : S.verify msg (S.groupCommitment P l msg) (S.aggregateZ (zs.map (·.2))) P
       · rw [hr1a hv]
@@ -2395,7 +2414,7 @@ theorem aggregate_with_spec (L : Lawful inst S sid) (P : S.E) (l : List (Nat × 
   have hlen := hsh.length_eq
   unfold high.frost.SigningPackage.aggregate_with
   step as ⟨seen, hseen, _⟩
-  step with scalar_from_u16_spec L 0#u16 as ⟨z0, hz0⟩
+  step with scalar_from_u16_spec L.toVssLawful 0#u16 as ⟨z0, hz0⟩
   simp only [SharedSlice.Insts.CoreIterTraitsCollectIntoIteratorSharedIter.into_iter, bind_ok]
   refine aggregate_loop_spec L P l msg p hp hsort zs shares.val hsh hzl _ seen z0
     ⟨rfl, by simp, ?_, by simp, by simp, by simpa using hz0⟩
@@ -2440,7 +2459,7 @@ theorem verify_share_with_spec (L : Lawful inst S sid) (P : S.E) (l : List (Nat 
       rw [lookup_sorted _ hsort hk]
       rfl
     simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
-    step with public_share_spec L Cs v hv i id hid as ⟨o, ho1, ho2⟩
+    step with public_share_spec L.toVssLawful Cs v hv i id hid as ⟨o, ho1, ho2⟩
     by_cases hPK : S.publicShare Cs i = 0
     · rw [ho1 hPK]
       simp [core.option.Option.ok_or,
@@ -2457,8 +2476,8 @@ theorem verify_share_with_spec (L : Lawful inst S sid) (P : S.E) (l : List (Nat 
       simp [Std.Array.make] at hD' hF'
       subst D' F'
       simp only [List.getElem?_eq_getElem hk2]
-      step with scalar_from_u16_spec L 1#u16 as ⟨one, hone⟩
-      step with scalar_spec L _ _ hrho.1 hrho.2 as ⟨rho, hrho'⟩
+      step with scalar_from_u16_spec L.toVssLawful 1#u16 as ⟨one, hone⟩
+      step with scalar_spec L.toDecodeLawful _ _ hrho.1 hrho.2 as ⟨rho, hrho'⟩
       have hnz := hck.2.2.2.2
       step with L.public_mul_sum (Array.Insts.CoreIterTraitsCollectIntoIteratorTIntoIter (E × Sc) 2#usize)
         (Std.Array.make 2#usize [(D, one), (F, rho)] (by simp)) _ (rind.array_into_iter _) _ (rind.yields_array _)
@@ -2488,9 +2507,9 @@ theorem verify_share_with_spec (L : Lawful inst S sid) (P : S.E) (l : List (Nat 
       · obtain ⟨eC, rfl, heC⟩ := ho3b hC
         simp only [bind_ok]
         step with commitments_identifier_spec L _ _ hck as ⟨id2, hid2, _⟩
-        step with scalar_spec L _ _ hch hco as ⟨c, hc⟩
+        step with scalar_spec L.toDecodeLawful _ _ hch hco as ⟨c, hc⟩
         step with lagrange_spec L l p hcs _ id2 hid2 as ⟨lam, hlam⟩
-        step with mul_spec L _ _ c lam hc hlam as ⟨c', hc'⟩
+        step with mul_spec L.toVssLawful _ _ c lam hc hlam as ⟨c', hc'⟩
         step with signatureShare_z_spec L _ _ _ hs as ⟨t2, ht2⟩
         apply WP.spec_mono (check_equation_spec L _ _ t2 c' ht2 hc' _ _ ePK eC hePK hPK heC hC)
         rintro r ⟨hra, hrb⟩

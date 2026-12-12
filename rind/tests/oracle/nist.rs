@@ -20,7 +20,8 @@ pub(crate) trait Nist {
     fn agree(&self, scalar: &[u8], peer: &[u8]) -> Option<Vec<u8>>;
     /// A signature over a digest of the curve's own hash.
     fn sign(&self, scalar: &[u8], digest: &[u8]) -> Vec<u8>;
-    /// Whether a signature is over the digest.
+    /// Whether a signature is over the digest, under an uncompressed or
+    /// compressed public key.
     fn verify(&self, public_key: &[u8], digest: &[u8], signature: &[u8]) -> bool;
 }
 
@@ -121,8 +122,13 @@ impl Nist for P256 {
 
     fn verify(&self, public_key: &[u8], digest: &[u8], signature: &[u8]) -> bool {
         let mut raw = [0u8; 64];
+        let parsed = match public_key.len() {
+            65 => libcrux_p256::uncompressed_to_raw(public_key, &mut raw),
+            33 => libcrux_p256::compressed_to_raw(public_key, &mut raw),
+            _ => false,
+        };
         signature.len() == 64
-            && libcrux_p256::uncompressed_to_raw(public_key, &mut raw)
+            && parsed
             && libcrux_p256::ecdsa_verif_without_hash(
                 32,
                 digest,

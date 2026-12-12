@@ -1436,51 +1436,46 @@ end P256
 as every caller holds one; release builds compile it out. -/
 def Held : Prop := low.entry.Entry.assert_held = ok ()
 
-/-- A verifying key's caches of P, ..., 15P and 17P, ..., 31P, and a signing
-key's cache of its encoded public key, whose atomics Aeneas cannot translate:
-`ReuseCache::new` returns a cache, each cache holds only what its build
-returns, built from the key's own point or scalar, which never changes after
-the key is made, so whatever every such build's value satisfies,
-`get_or_build_now`'s value does, and `get_or_build`'s, unless `None`, and a
-clone, which copies a built value, returns. `get_or_build_now` on a signing
-key's cache returns, whatever its build, if that build does: x86_64's key
-check stores an encoding it has checked, `Rind.X86_64.P256KeyCheck`. -/
-structure Cached : Prop where
-  new : ∃ c, low.generic.reuse_cache.ReuseCache.new
-      (core.default.DefaultArray 8#usize mid.p256.AffineMontPoint.Insts.CoreDefaultDefault) = ok c
-  get_or_build_now : ∀ (key : mid.p256.VerifyingKey) (P : Std.Array mid.p256.AffineMontPoint 8#usize → Prop),
-    mid.p256.AffineMontPoint.public_odd_multiples key.point ⦃ P ⦄ →
-    low.generic.reuse_cache.ReuseCache.get_or_build_now
-      (Array.Insts.CoreMarkerCopy 8#usize mid.p256.AffineMontPoint.Insts.CoreMarkerCopy)
-      (core.default.DefaultArray 8#usize mid.p256.AffineMontPoint.Insts.CoreDefaultDefault)
-      mid.p256.VerifyingKey.raw_ecdsa_verify.closure.Insts.CoreOpsFunctionFnOnceTupleArrayAffineMontPoint8
-      key.odd_multiples key ⦃ P ⦄
-  get_or_build : ∀ (key : mid.p256.VerifyingKey) (odd : Std.Array mid.p256.AffineMontPoint 8#usize)
-      (P : Std.Array mid.p256.AffineMontPoint 8#usize → Prop),
-    mid.p256.AffineMontPoint.public_odd_multiples key.point ⦃ o =>
-      mid.p256.AffineMontPoint.public_more_odd_multiples o ⦃ P ⦄ ⦄ →
-    mid.p256.AffineMontPoint.public_more_odd_multiples odd ⦃ P ⦄ →
-    low.generic.reuse_cache.ReuseCache.get_or_build
-      (core.default.DefaultArray 8#usize mid.p256.AffineMontPoint.Insts.CoreDefaultDefault)
-      mid.p256.VerifyingKey.raw_ecdsa_verify.closure_1.Insts.CoreOpsFunctionFnOnceTupleArrayAffineMontPoint8
-      key.more_odd_multiples odd ⦃ r => r = none ∨ ∃ m, r = some m ∧ P m ⦄
-  clone : ∀ c, ∃ c', low.generic.reuse_cache.ReuseCache.Insts.CoreCloneClone.clone
-      (Array.Insts.CoreMarkerCopy 8#usize mid.p256.AffineMontPoint.Insts.CoreMarkerCopy)
-      (core.default.DefaultArray 8#usize mid.p256.AffineMontPoint.Insts.CoreDefaultDefault) c = ok c'
-  point_new : ∃ c, low.generic.reuse_cache.ReuseCache.new
-      high.ecdsa.EncodedPoint.Insts.CoreDefaultDefault = ok c
-  point_get_or_build_now : ∀ (key : P256SigningKey) (P : high.ecdsa.EncodedPoint → Prop),
-    high.ecdsa.SigningKey.public_key_uncompressed.closure.Insts.CoreOpsFunctionFnOnceTupleEncodedPoint.call_once
-      P256C key () ⦃ P ⦄ →
-    low.generic.reuse_cache.ReuseCache.get_or_build_now
-      high.ecdsa.EncodedPoint.Insts.CoreMarkerCopy high.ecdsa.EncodedPoint.Insts.CoreDefaultDefault
-      (high.ecdsa.SigningKey.public_key_uncompressed.closure.Insts.CoreOpsFunctionFnOnceTupleEncodedPoint P256C)
-      key.public_key key ⦃ P ⦄
-  point_get_or_build_now_any : ∀ {T : Type} (build : core.ops.function.FnOnce T Unit high.ecdsa.EncodedPoint)
-      (key : P256SigningKey) (t : T), build.call_once t () ⦃ _ => True ⦄ →
-    low.generic.reuse_cache.ReuseCache.get_or_build_now
-      high.ecdsa.EncodedPoint.Insts.CoreMarkerCopy high.ecdsa.EncodedPoint.Insts.CoreDefaultDefault
-      build key.public_key t ⦃ _ => True ⦄
+/-- A verifying key's caches of P, ..., 15P and 17P, ..., 31P own what
+builds from the key's point, which never changes after the key is made,
+return: `Rind.ReuseCache`'s invariant. -/
+def Caches (key : mid.p256.VerifyingKey) : Prop :=
+  rind.reuseCache.Owns key.odd_multiples (mid.p256.AffineMontPoint.public_odd_multiples key.point) ∧
+    rind.reuseCache.Owns key.more_odd_multiples (do
+      let o ← mid.p256.AffineMontPoint.public_odd_multiples key.point
+      mid.p256.AffineMontPoint.public_more_odd_multiples o)
+
+/-- The default multiples a verifying key's caches start from. -/
+theorem multiples_default : ∃ v, (core.default.DefaultArray 8#usize
+    mid.p256.AffineMontPoint.Insts.CoreDefaultDefault).default = ok v :=
+  ⟨_, by
+    simp [core.default.DefaultArray.default, mid.p256.AffineMontPoint.Insts.CoreDefaultDefault.default]
+    rfl⟩
+
+/-- `ReuseCache::new` of a verifying key's multiples returns a cache that
+owns every build. -/
+theorem multiples_cache_new : ∃ c, low.generic.reuse_cache.ReuseCache.new
+    (core.default.DefaultArray 8#usize mid.p256.AffineMontPoint.Insts.CoreDefaultDefault) = ok c ∧
+    ∀ b, rind.reuseCache.Owns c b :=
+  have ⟨v, hv⟩ := multiples_default
+  rind.reuseCache.new_exists _ v hv
+
+/-- `ReuseCache::new` of a signing key's encoded public key returns a cache
+that owns every build. -/
+theorem encoded_point_cache_new : ∃ c, low.generic.reuse_cache.ReuseCache.new
+    high.ecdsa.EncodedPoint.Insts.CoreDefaultDefault = ok c ∧ ∀ b, rind.reuseCache.Owns c b :=
+  rind.reuseCache.new_exists _ _ (by simp [high.ecdsa.EncodedPoint.Insts.CoreDefaultDefault.default]; rfl)
+
+/-- A clone of a verifying key owns its caches as the key does. -/
+theorem vk_clone_spec (key : mid.p256.VerifyingKey) (hc : Caches key) :
+    mid.p256.VerifyingKey.Insts.CoreCloneClone.clone key ⦃ key' =>
+      key'.point = key.point ∧ Caches key' ⦄ := by
+  obtain ⟨v, hv⟩ := multiples_default
+  unfold mid.p256.VerifyingKey.Insts.CoreCloneClone.clone
+  simp only [mid.p256.AffineMontPoint.Insts.CoreCloneClone.clone, bind_ok]
+  step with rind.reuseCache.clone_spec _ v hv key.odd_multiples _ hc.1 as ⟨rc, hrc⟩
+  step with rind.reuseCache.clone_spec _ v hv key.more_odd_multiples _ hc.2 as ⟨rc1, hrc1⟩
+  exact ⟨hrc, hrc1⟩
 
 namespace P256
 
@@ -1532,7 +1527,7 @@ theorem vg_verify_spec (h : Runs) (vg : low.x86_64.p256_vg.P256) (point : mid.p2
 
 /-- The ECDSA verification a key's raw check computes, for `r`, `s`, and
 `e` the signature's scalars and the hash's. -/
-theorem raw_verify_spec (_hr : Runs) (hvg : RunsP256) (hc : Cached) (key : mid.p256.VerifyingKey)
+theorem raw_verify_spec (_hr : Runs) (hvg : RunsP256) (key : mid.p256.VerifyingKey) (hc : Caches key)
     (Q : P256Point) (hQ : p256OnCurve Q) (hQo : P256OrderOf Q) (hpt : p256Represents2 Q (pairNat key.point.xy.val))
     (r s e : mid.p256.Scalar) (hr0 : 0 < scNat r) (hr : scNat r < n256) (hs0 : 0 < scNat s)
     (hs : scNat s < n256) (he : scNat e < n256) :
@@ -1557,9 +1552,14 @@ theorem raw_verify_spec (_hr : Runs) (hvg : RunsP256) (hc : Cached) (key : mid.p
   step with scalar_mont_mul_spec sm rm (by rw [hsm]; exact hlt _) (by rw [hrm]; exact hlt _) as ⟨s5, hs5⟩
   step as ⟨u2, hu2⟩
   have hodd_spec := odd_multiples_spec _hr key.point Q hQ hQo hpt
-  step with hc.get_or_build_now key _ hodd_spec as ⟨odd, hodd⟩
-  step with hc.get_or_build key odd _ (WP.spec_mono hodd_spec fun o ho => more_odd_spec _hr Q hQ hQo o ho)
-    (more_odd_spec _hr Q hQ hQo odd hodd) as ⟨more, hmore⟩
+  step with rind.reuseCache.get_or_build_now_spec
+    mid.p256.VerifyingKey.raw_ecdsa_verify.closure.Insts.CoreOpsFunctionFnOnceTupleArrayAffineMontPoint8
+    key.odd_multiples key _ hc.1 _ hodd_spec hodd_spec as ⟨odd, hodd⟩
+  step with rind.reuseCache.get_or_build_spec
+    mid.p256.VerifyingKey.raw_ecdsa_verify.closure_1.Insts.CoreOpsFunctionFnOnceTupleArrayAffineMontPoint8
+    key.more_odd_multiples odd _ hc.2 _
+    (WP.spec_bind hodd_spec fun o ho => more_odd_spec _hr Q hQ hQo o ho) (more_odd_spec _hr Q hQ hQo odd hodd)
+    as ⟨more, hmore⟩
   have hs' : (scNat s : ZMod n256) ≠ 0 := by
     rw [Ne, ZMod.natCast_eq_zero_iff]; exact Nat.not_dvd_of_pos_of_lt hs0 hs
   have hsinv : (scNat si : ZMod n256) = (scNat s : ZMod n256)⁻¹ := by
@@ -1636,9 +1636,9 @@ def x962Outcome {α : Type} (bytes : List U8) (good : α → Prop) (r : core.res
 
 /-- A verifying key for the point `Q`. -/
 def VKey (Q : P256Point) (key : mid.p256.VerifyingKey) : Prop :=
-  p256OnCurve Q ∧ Q ≠ none ∧ p256Represents2 Q (pairNat key.point.xy.val)
+  p256OnCurve Q ∧ Q ≠ none ∧ p256Represents2 Q (pairNat key.point.xy.val) ∧ Caches key
 
-theorem vk_from_x962_spec (h : Runs) (hheld : Held) (hc : Cached) (bytes : Slice U8) :
+theorem vk_from_x962_spec (h : Runs) (hheld : Held) (bytes : Slice U8) :
     mid.p256.VerifyingKey.from_x962_uncompressed bytes ⦃ r =>
       x962Outcome bytes.val (VKey (some (x962Coords bytes.val))) r ⦄ := by
   unfold mid.p256.VerifyingKey.from_x962_uncompressed
@@ -1656,10 +1656,10 @@ theorem vk_from_x962_spec (h : Runs) (hheld : Held) (hc : Cached) (bytes : Slice
       · by_cases hon : p256OnCurve (some (x962Coords bytes.val)) <;> simp only [hon, ↓reduceIte] at hr ⊢
         · obtain ⟨pk, rfl, hpk⟩ := hr
           simp only
-          obtain ⟨c, hcv⟩ := hc.new
+          obtain ⟨c, hcv, hco⟩ := multiples_cache_new
           rw [hcv]
           simp only [bind_ok, WP.spec_ok]
-          exact ⟨_, rfl, hon, by simp, hpk⟩
+          exact ⟨_, rfl, hon, by simp, hpk, hco _, hco _⟩
         · subst hr; simp
       · subst hr; simp
     · subst hr; simp
@@ -1710,7 +1710,7 @@ theorem hash_to_scalar_spec (dg : Slice U8) (hdg : 32 ≤ dg.length) :
   rw [hh32] at he
   exact ⟨e, rfl, he⟩
 
-theorem ecdsa_verify_spec (h : Runs) (hvg : RunsP256) (hc : Cached) {H Ctx St : Type}
+theorem ecdsa_verify_spec (h : Runs) (hvg : RunsP256) {H Ctx St : Type}
     (hinst : high.hash.SignatureHash H Ctx St)
     (key : high.ecdsa.VerifyingKey high.curve.P256 mid.p256.StaticPrivateKey mid.p256.VerifyingKey mid.p256.Scalar)
     (Q : P256Point) (hk : VKey Q key.public_key) (hQo : P256OrderOf Q) (msg sig dg : Slice U8)
@@ -1758,8 +1758,8 @@ theorem ecdsa_verify_spec (h : Runs) (hvg : RunsP256) (hc : Cached) {H Ctx St : 
         step with hash_to_scalar_spec dg hdg as ⟨r4, e, hr4, he⟩
         subst hr4
         simp only [bind_ok, mid.p256.VerifyingKey.Insts.RindHighCurvePublicKeyScalar.raw_ecdsa_verify]
-        obtain ⟨hQ, -, hpt⟩ := hk
-        apply WP.spec_mono (raw_verify_spec h hvg hc key.public_key Q hQ hQo hpt scr scs e
+        obtain ⟨hQ, -, hpt, hc⟩ := hk
+        apply WP.spec_mono (raw_verify_spec h hvg key.public_key hc Q hQ hQo hpt scr scs e
           (by unfold scNat; rw [hscr]; exact hra.1) (by unfold scNat; rw [hscr]; exact hra.2)
           (by unfold scNat; rw [hscs]; exact hsa.1) (by unfold scNat; rw [hscs]; exact hsa.2)
           (by rw [he]; exact Nat.mod_lt _ n256_pos))
@@ -1785,7 +1785,7 @@ theorem ecdsa_verify_spec (h : Runs) (hvg : RunsP256) (hc : Cached) {H Ctx St : 
     simp only [hne, ↓reduceIte, WP.spec_ok, hlen, false_and, not_false_eq_true, true_and, or_true]
 
 /-- `ecdsa::VerifyingKey::from_x962_uncompressed` at P-256. -/
-theorem ecdsa_vk_from_x962_spec (h : Runs) (hheld : Held) (hc : Cached) (bytes : Slice U8) :
+theorem ecdsa_vk_from_x962_spec (h : Runs) (hheld : Held) (bytes : Slice U8) :
     high.ecdsa.VerifyingKey.from_x962_uncompressed P256C bytes ⦃ r =>
       x962Outcome bytes.val (fun key => VKey (some (x962Coords bytes.val)) key.public_key) r ⦄ := by
   unfold high.ecdsa.VerifyingKey.from_x962_uncompressed
@@ -1793,7 +1793,7 @@ theorem ecdsa_vk_from_x962_spec (h : Runs) (hheld : Held) (hc : Cached) (bytes :
   simp only [P256C, 
     mid.p256.VerifyingKey.Insts.RindHighCurvePublicKeyScalar,
     mid.p256.VerifyingKey.Insts.RindHighCurvePublicKeyScalar.from_x962_uncompressed]
-  step with vk_from_x962_spec h hheld hc bytes as ⟨r, hr⟩
+  step with vk_from_x962_spec h hheld bytes as ⟨r, hr⟩
   simp only [core.result.Result.map,
     
     high.ecdsa.VerifyingKey.from_x962_uncompressed.closure.Insts.CoreOpsFunctionFnOnceTupleClause0_PublicKeyVerifyingKey.call_once]
@@ -1989,19 +1989,17 @@ theorem encode_spec (k : mid.p256.StaticPrivateKey) (out : Slice U8) (hl : 32 �
 
 end P256
 
-/-- The HMAC-DRBG an ECDSA signature draws its nonces from, whose wrapper the
+/-- The RFC 6979 generator an ECDSA signature draws its nonces from, which the
 translation leaves opaque, since the functional spec leaves randomness out:
-it is seeded, and draws, without panicking, and a draw never fails. A draw
-asserts that its reseed counter, one more than the draws it has made, is below
-2⁴⁸. -/
+it is seeded, and draws, without panicking, and a draw never fails. -/
 structure Drbg : Prop where
   seeds : ∀ {H C S : Type} (inst : high.hash.Hash H C S) (a b c : Slice U8),
-    ∃ g, high.hmac_drbg.HmacDrbg.new inst a b c = ok g
+    ∃ g, high.hmac_drbg.Rfc6979.new inst a b c = ok g
   draws : ∀ {H C S : Type} (inst : high.hash.Hash H C S) g (s : Slice U8),
-    ∃ g' s', high.hmac_drbg.HmacDrbg.Insts.RindMidRngRandomSource.fill inst g s = ok (.Ok (), g', s')
+    ∃ g' s', high.hmac_drbg.Rfc6979.Insts.RindMidRngRandomSource.fill inst g s = ok (.Ok (), g', s')
 
 theorem Drbg.draws_spec (hdrbg : Drbg) {H C S : Type} (inst : high.hash.Hash H C S) :
-    Draws (high.hmac_drbg.HmacDrbg.Insts.RindMidRngRandomSource inst) := by
+    Draws (high.hmac_drbg.Rfc6979.Insts.RindMidRngRandomSource inst) := by
   intro g s
   obtain ⟨g', s', hf⟩ := hdrbg.draws inst g s
   simp [hf]
@@ -2124,6 +2122,15 @@ end P256
 /-- The system random source, `getrandom::fill`, returns without panicking;
 what it draws the functional spec leaves out. -/
 def Fills : Prop := ∀ s : Slice U8, ∃ r, getrandom.fill s = ok r
+
+/-- The system source's draws: `getrandom::fill`'s failure is `RngFailed`. -/
+theorem system_draws (hfill : Fills) : Draws mid.rng.SystemRandom.Insts.RindMidRngRandomSource := by
+  intro rng s
+  obtain ⟨⟨fr, fs⟩, hf⟩ := hfill s
+  simp only [mid.rng.SystemRandom.Insts.RindMidRngRandomSource.fill, hf, bind_ok]
+  rcases fr with _ | e <;>
+    simp [core.result.Result.map_err,
+      mid.rng.RandomSourceSystemRandom.fill.closure.Insts.CoreOpsFunctionFnOnceTupleErrorError.call_once]
 
 namespace P256
 

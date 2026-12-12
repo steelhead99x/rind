@@ -1249,11 +1249,25 @@ def KeyLoaded (key : mid.rsa_pub.RsaPublicKey) (N E : Nat) : Prop :=
   PubKeyInv key ∧ wordsNat (lowWords key.nInt key.nInt.used) = N ∧ key.e.val = E ∧
     key.nInt.used.val = (N.size + 63) / 64
 
-/-- `RsaPublicKey::new` refuses exactly the big-endian modulus `n` and
-exponent that fail `KeyOk`, and otherwise loads the key they encode. -/
+/-- A loaded `(N, E)` key whose exponent is below `2^33` meets `KeyOk`:
+`PubKeyInv` gives the rest. -/
+theorem KeyLoaded.keyOk {key : mid.rsa_pub.RsaPublicKey} {N E : Nat} (hk : KeyLoaded key N E)
+    (hE : E < 2 ^ 33) : KeyOk N E := by
+  have hodd := hk.1.2.2.1
+  have heo := hk.1.2.2.2.2.2.1
+  have he3 := hk.1.2.2.2.2.2.2.1
+  have hmin := hk.1.2.2.2.2.2.2.2.1
+  have hmax := hk.1.2.2.2.2.2.2.2.2.1
+  rw [hk.2.1] at hodd hmin hmax
+  rw [hk.2.2.1] at heo he3
+  exact ⟨hodd, hmin, hmax, heo, by omega, hE⟩
+
+/-- `RsaPublicKey::new` loads the key its big-endian modulus `n` and its
+exponent encode, which is then below `2^33`, or refuses them when `KeyOk`
+fails. -/
 theorem rsa_public_key_new_spec (hrun : Runs) (h : low.entry.Entry.assert_held = ok ()) (n : Slice U8) (e : U64) :
     mid.rsa_pub.RsaPublicKey.new n e ⦃ r => match r with
-      | .Ok key => KeyLoaded key (beNat n.val) e.val ∧ key.e = e ∧ KeyOk (beNat n.val) e.val
+      | .Ok key => KeyLoaded key (beNat n.val) e.val ∧ key.e = e ∧ e.val < 2 ^ 33
       | .Err _ => ¬ KeyOk (beNat n.val) e.val ⦄ := by
   unfold mid.rsa_pub.RsaPublicKey.new
   simp only [h, bind_ok]
@@ -1429,7 +1443,7 @@ theorem rsa_public_key_new_spec (hrun : Runs) (h : low.entry.Entry.assert_held =
   have h := s4_post1 hodd3
   rw [hs2l, hs4, wordsNat_cons, wordsNat_nil, hs3] at h
   have hn0 : (N * i10.val + 1) % 2 ^ 64 = 0 := by simpa [Nat.add_mod, Nat.mul_mod] using h
-  refine ⟨⟨?_, hNv, rfl, hW⟩, hodd', hsz1, hsz2, by omega, he1', he33⟩
+  refine ⟨⟨?_, hNv, rfl, hW⟩, he33⟩
   unfold PubKeyInv
   dsimp only
   rw [hNv]
@@ -1503,11 +1517,12 @@ theorem public_exponent_spec (e : Slice U8) :
     exact ⟨fun _ => ⟨v, rfl, hv⟩, fun h => by scalar_tac⟩
 
 /-- `VerifyingKey::from_unsigned` loads the key its big-endian modulus and
-exponent encode, whose exponent is below `2^33`, or refuses them when `KeyOk`
-fails or the exponent takes more than eight bytes. -/
+exponent encode, which then meet `KeyOk` with the exponent in at most eight
+bytes, or refuses them when `KeyOk` fails or the exponent takes more than
+eight bytes. -/
 theorem from_unsigned_spec (h : Runs) (hheld : low.entry.Entry.assert_held = ok ()) (n e : Slice U8) :
     high.rsa.VerifyingKey.from_unsigned n e ⦃ r => match r with
-      | .Ok key => KeyLoaded key (beNat n.val) (beNat e.val) ∧ beNat e.val < 2 ^ 33
+      | .Ok key => KeyLoaded key (beNat n.val) (beNat e.val) ∧ e.length ≤ 8 ∧ KeyOk (beNat n.val) (beNat e.val)
       | .Err _ => ¬ (e.length ≤ 8 ∧ KeyOk (beNat n.val) (beNat e.val)) ⦄ := by
   unfold high.rsa.VerifyingKey.from_unsigned
   step with public_exponent_spec e as ⟨r2, hr2a, hr2b⟩
@@ -1516,9 +1531,10 @@ theorem from_unsigned_spec (h : Runs) (hheld : low.entry.Entry.assert_held = ok 
     simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
     step with rsa_public_key_new_spec h hheld n v as ⟨r3, hr3⟩
     split at hr3
-    · obtain ⟨hk, -, hkok⟩ := hr3
+    · obtain ⟨hk, -, h33⟩ := hr3
       simp only [bind_ok, WP.spec_ok]
-      rw [← hv]; exact ⟨hk, hkok.2.2.2.2.2⟩
+      rw [← hv]
+      exact ⟨hk, he, hk.keyOk h33⟩
     · simp only [bind_ok, core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
         core.convert.FromSame.from]
       simp only [bind_tc_ok, WP.spec_ok]
@@ -1535,7 +1551,7 @@ theorem from_unsigned_spec (h : Runs) (hheld : low.entry.Entry.assert_held = ok 
 component, and otherwise loads them as `from_unsigned` does. -/
 theorem from_components_spec (h : Runs) (hheld : low.entry.Entry.assert_held = ok ()) (n e : Slice U8) :
     high.rsa.VerifyingKey.from_components n e ⦃ r => match r with
-      | .Ok key => KeyLoaded key (beNat n.val) (beNat e.val) ∧ beNat e.val < 2 ^ 33
+      | .Ok key => KeyLoaded key (beNat n.val) (beNat e.val) ∧ e.length ≤ 8 ∧ KeyOk (beNat n.val) (beNat e.val)
       | .Err _ => ¬ (n.val.head? ≠ some 0#u8 ∧ e.val.head? ≠ some 0#u8 ∧ KeyOk (beNat n.val) (beNat e.val)) ⦄ := by
   unfold high.rsa.VerifyingKey.from_components
   step with new_public_spec h

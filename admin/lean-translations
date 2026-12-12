@@ -1,0 +1,74 @@
+#!/usr/bin/env bash
+# Prints, one per line, the translation families `admin/prove lean
+# <Module>...` runs for the given Lean modules, each named as its namespace
+# under `Rind`, such as `X86_64.MlKem`, and nothing when they need none.
+#
+# It walks each `Rind` module's imports and stops at each generated one: every
+# module `admin/prove` writes, a translation or a copy, is missing from a cold
+# checkout or ignored by git, while a new hand-written one is walked before
+# `git add`. A module whose imports reach only hand-written modules, such as
+# the SIMD and NEON models and the assembly proofs over `RindIsa`, needs no
+# translation. Each generated module reached selects its namespace's family
+# and the families that family's translation imports, which a cold checkout
+# has no generated sources to walk; a copy of an x86_64 proof is walked
+# through that proof's imports too.
+set -euo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+
+declare -A generated=()
+while read -r path; do
+    generated[$path]=1
+done < <(git ls-files --others --ignored --exclude-standard -- 'proofs/Rind/*.lean')
+
+hand_written() {
+    [[ -f $1 && -z ${generated[$1]:-} ]]
+}
+imports() {
+    sed -nE 's/^(public +)?(meta +)?import +(all +)?([A-Za-z0-9_.]+).*/\4/p' "$1"
+}
+
+declare -A seen=()
+stack=("$@")
+while ((${#stack[@]} > 0)); do
+    module=${stack[-1]}
+    unset 'stack[-1]'
+    [[ $module == Rind.* && -z ${seen[$module]:-} ]] || continue
+    seen[$module]=1
+    path="proofs/${module//./\/}.lean"
+    if hand_written "$path"; then
+        for dep in $(imports "$path"); do
+            stack+=("$dep")
+        done
+        continue
+    fi
+    # Another target's copy of an x86_64 proof is that proof with the target
+    # renamed, so it imports what that one does, renamed, such as aarch64's
+    # ML-KEM proofs importing its ML-KEM family.
+    target=${module#Rind.}
+    target=${target%%.*}
+    source="proofs/Rind/X86_64/${module#Rind.*.}"
+    source="${source//./\/}.lean"
+    if [[ $target =~ ^(Aarch64|Portable|Armv7|Mcu)$ ]] && hand_written "$source"; then
+        for dep in $(imports "$source"); do
+            stack+=("${dep/#Rind.X86_64./Rind.$target.}")
+        done
+    fi
+    # Add a family here when a namespace's translation gains an import of
+    # another's. A target's ML-KEM family imports the target's translation.
+    case "${module#Rind.}" in
+        X86_64.MlKem.*) echo X86_64.MlKem Sha256x8Ops X86_64 Der ;;
+        Aarch64.MlKem.*) echo Aarch64.MlKem Aarch64 Der ;;
+        X86_64.*) echo Sha256x8Ops X86_64 Der ;;
+        Aarch64.*) echo Aarch64 Der ;;
+        Portable.*) echo Portable Der ;;
+        Armv7.*) echo Armv7 ;;
+        Mcu.*) echo Mcu ;;
+        Der.*) echo Der ;;
+        Argon2.*) echo Argon2 ;;
+        Sha256x8Ops.*) echo Sha256x8Ops ;;
+        *)
+            echo "admin/lean-translations: $module is neither in proofs/ nor a translation" >&2
+            exit 1
+            ;;
+    esac
+done | tr ' ' '\n' | sort -u

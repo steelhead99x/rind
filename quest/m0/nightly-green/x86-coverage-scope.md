@@ -11,6 +11,10 @@ The x86_64 native coverage job finishes well within its GitHub Actions timeout w
 - Compare merged function, region, and branch coverage on the same commit against a complete un-scoped run (including adapter dispatch decisions and fallback paths) to confirm no coverage drops.
 - If the SDE pass still needs sharding after scoping, share one instrumented build across shards.
 
+## Hosts
+
+- linux - x86_64 coverage and Intel SDE runs require x86_64 Linux
+
 ## Related
 
 - [The nightly coverage gate passes, and stops failing on drift alone](/quest/m0/coverage-gate-baseline.md) - separate baseline-drift issue in the `gate` job

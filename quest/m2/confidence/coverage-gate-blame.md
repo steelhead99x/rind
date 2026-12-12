@@ -26,7 +26,3 @@ Decided 2026-12-05 (maintainer, `/quest-run`, [kixel-ai/rind#1168](https://githu
 ## Closes
 
 - [#1582](https://github.com/kixel-ai/rind/issues/1582)
-
-## Related
-
-- [merge-gate-batching](/quest/m0/ci-speed/merge-gate-batching.md) - moved checks off the merge gate into post-merge batches

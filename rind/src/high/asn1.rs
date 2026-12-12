@@ -176,6 +176,54 @@ pub(crate) enum Any<'a> {
     ObjectId(ObjectId),
 }
 
+/// `found`, and whether it equals `expected` as `==` says. Both are taken by
+/// value, and `found` handed back, since Aeneas cannot translate `Any`'s
+/// derived `PartialEq`, which reads the slices both sides borrow through a
+/// borrow of each (UPSTREAM.md, "Aeneas cannot translate several kinds of
+/// Rust"); the decoders compare parameters through this, which `proofs/`
+/// proves key loading over. The match on `found` lists every variant, so a
+/// new one fails to compile here until it is compared.
+pub(crate) fn same_any<'a>(
+    found: Option<Any<'a>>,
+    expected: Option<Any<'_>>,
+) -> (Option<Any<'a>>, bool) {
+    match found {
+        None => match expected {
+            None => (None, true),
+            Some(_) => (None, false),
+        },
+        Some(Any::Null(a)) => (Some(Any::Null(a)), matches!(expected, Some(Any::Null(_)))),
+        Some(Any::Integer(a)) => {
+            let same = match expected {
+                Some(Any::Integer(b)) => *a.twos_complement == *b.twos_complement,
+                _ => false,
+            };
+            (Some(Any::Integer(a)), same)
+        }
+        Some(Any::OctetString(a)) => {
+            let same = match expected {
+                Some(Any::OctetString(b)) => *a.octets == *b.octets,
+                _ => false,
+            };
+            (Some(Any::OctetString(a)), same)
+        }
+        Some(Any::BitString(a)) => {
+            let same = match expected {
+                Some(Any::BitString(b)) => *a.octets == *b.octets,
+                _ => false,
+            };
+            (Some(Any::BitString(a)), same)
+        }
+        Some(Any::ObjectId(a)) => {
+            let same = match expected {
+                Some(Any::ObjectId(b)) => a == b,
+                _ => false,
+            };
+            (Some(Any::ObjectId(a)), same)
+        }
+    }
+}
+
 impl<'a> Type<'a> for Any<'a> {
     fn parse_with_tag(p: &mut Parser<'a>, _: Tag) -> Result<Self, Error> {
         match p.peek_tag()?.0 {
@@ -1020,6 +1068,31 @@ pub(crate) mod pkix;
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn same_any_is_derived_eq() {
+        let values = [
+            None,
+            Some(Any::Null(Null)),
+            Some(Any::Integer(Integer {
+                twos_complement: &[1],
+            })),
+            Some(Any::Integer(Integer {
+                twos_complement: &[2],
+            })),
+            Some(Any::OctetString(OctetString { octets: &[1] })),
+            Some(Any::OctetString(OctetString { octets: &[2] })),
+            Some(Any::BitString(BitString { octets: &[1] })),
+            Some(Any::BitString(BitString { octets: &[2] })),
+            Some(Any::ObjectId(oid::id_sha256.clone())),
+            Some(Any::ObjectId(oid::id_prime256v1.clone())),
+        ];
+        for a in &values {
+            for b in &values {
+                assert_eq!(same_any(a.clone(), b.clone()), (a.clone(), a == b));
+            }
+        }
+    }
 
     #[test]
     fn test_integer_encoding() {

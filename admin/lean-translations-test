@@ -1,0 +1,81 @@
+#!/usr/bin/env python3
+"""Exercise admin/lean-translations's family selection on a scratch checkout."""
+
+import shutil
+import subprocess
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+ROOT = Path(__file__).resolve().parents[1]
+# Through bash from PATH, since Windows runs no shebang and looks in System32,
+# which may hold WSL's bash, first.
+BASH = shutil.which("bash")
+
+
+def write(path, source):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(source, encoding="utf-8")
+
+
+scratch = ROOT / ".tmp"
+scratch.mkdir(exist_ok=True)
+with TemporaryDirectory(dir=scratch) as directory:
+    root = Path(directory)
+    (root / "admin").mkdir()
+    shutil.copy2(ROOT / "admin/lean-translations", root / "admin")
+    shutil.copy2(ROOT / ".gitignore", root)
+    subprocess.run(["git", "init", "--quiet"], cwd=root, check=True)
+
+    def select(*modules):
+        result = subprocess.run(
+            [BASH, "admin/lean-translations", *modules], cwd=root, capture_output=True, text=True
+        )
+        assert result.returncode == 0, result
+        return result.stdout.split()
+
+    rind = root / "proofs/Rind"
+    write(rind / "Slice.lean", "module\n")
+    write(rind / "X86_64/Simd.lean", "module\npublic import Rind.Slice\n")
+    write(rind / "X86_64/AeadDispatch.lean", "module\npublic import Rind.X86_64.Funs\n")
+    write(rind / "X86_64/AesGcm.lean", "module\npublic import Rind.X86_64.Simd\npublic import Rind.X86_64.AeadDispatch\n")
+    write(rind / "Der/Spec.lean", "module\nimport all Rind.Der.Funs\n")
+    write(rind / "Aarch64/Spec.lean", "module\nimport Rind.Aarch64.X25519\n")
+    write(rind / "ScopedCheck.lean", "module\npublic meta import Rind.X86_64.AesGcm\n")
+
+    # On a cold checkout, a root outside the translated namespaces still
+    # selects the families of the generated modules its imports reach.
+    assert select("Rind.ScopedCheck") == ["Der", "Sha256x8Ops", "X86_64"]
+    assert select("Rind.Der.Spec") == ["Der"]
+    # Untracked hand-written modules are walked, not taken for generated ones.
+    assert select("Rind.X86_64.Simd") == []
+    # A generated module present on a warm checkout, a translation or a copy,
+    # is still generated.
+    write(rind / "X86_64/Funs.lean", "module\n")
+    write(rind / "Aarch64/X25519.lean", "module\n")
+    assert select("Rind.X86_64.AesGcm") == ["Der", "Sha256x8Ops", "X86_64"]
+    assert select("Rind.Aarch64.Spec", "Rind.Der.Spec") == ["Aarch64", "Der"]
+
+    # A target's ML-KEM family, walked from its hand-written assembly
+    # boundary, selects the family and the target's translation it imports.
+    # aarch64's family externals are copies, generated like translations.
+    write(rind / "X86_64/MlKem/TypesExternal.lean", "module\npublic import Rind.X86_64.Types\n")
+    write(rind / "X86_64/MlKem/AssemblyExternal.lean", "module\npublic import Rind.X86_64.Funs\npublic import Rind.X86_64.MlKem.Types\n")
+    write(rind / "X86_64/MlKemCoding.lean", "module\npublic import Rind.X86_64.MlKem.AssemblyExternal\n")
+    write(rind / "Aarch64/MlKem/AssemblyExternal.lean", "module\npublic import Rind.Aarch64.Funs\npublic import Rind.Aarch64.MlKem.Types\n")
+    write(rind / "Aarch64/MlKemCopy.lean", "module\npublic import Rind.Aarch64.MlKem.FunsExternal\n")
+    write(rind / "Aarch64/MlKemRoutines.lean", "module\npublic import Rind.Aarch64.MlKem.AssemblyExternal\n")
+    assert select("Rind.X86_64.MlKemCoding") == ["Der", "Sha256x8Ops", "X86_64", "X86_64.MlKem"]
+    assert select("Rind.X86_64.MlKem.TypesExternal") == ["Der", "Sha256x8Ops", "X86_64"]
+    assert select("Rind.Aarch64.MlKemRoutines") == ["Aarch64", "Aarch64.MlKem", "Der"]
+    assert select("Rind.Aarch64.MlKemCopy") == ["Aarch64", "Aarch64.MlKem", "Der"]
+    # aarch64's copy of an x86_64 proof imports what its source does,
+    # renamed, so it reaches aarch64's ML-KEM family through that source.
+    write(rind / "X86_64/KemModel.lean", "module\npublic import Rind.X86_64.MlKem.AssemblyExternal\n")
+    write(rind / "Aarch64/KemCheck.lean", "module\npublic import Rind.Aarch64.KemModel\n")
+    assert select("Rind.Aarch64.KemCheck") == ["Aarch64", "Aarch64.MlKem", "Der"]
+    write(rind / "X86_64/MlKem/Funs.lean", "module\n")
+    assert select("Rind.X86_64.MlKem.Funs") == ["Der", "Sha256x8Ops", "X86_64", "X86_64.MlKem"]
+
+    write(rind / "Typo.lean", "module\nimport Rind.Missing\n")
+    typo = subprocess.run([BASH, "admin/lean-translations", "Rind.Typo"], cwd=root, capture_output=True, text=True)
+    assert typo.returncode == 1 and "Rind.Missing is neither in proofs/ nor a translation" in typo.stderr, typo

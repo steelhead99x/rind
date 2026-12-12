@@ -98,6 +98,9 @@ mod generic {
     pub(crate) mod edwards25519_msm;
     #[cfg(test)]
     pub(crate) mod ghash;
+    // The register barrier MD5's steps and the 26-bit Poly1305 pass values
+    // through.
+    pub(super) mod hide;
     // The portable backend's public-key arithmetic on limbs of `rind_limb`
     // bits, whose 32-bit form armv7 shares, also built on both widths in
     // x86_64 and aarch64 tests to check each against s2n-bignum.
@@ -152,61 +155,36 @@ mod generic {
     // AVX2.
     #[cfg(not(rind_backend = "aarch64"))]
     pub(crate) mod mlkem_poly;
-    // The barrier Poly1305's 32-bit limbs and their 16-bit halves pass values
-    // through, so the compiler cannot branch on a mask or fuse the halves.
-    #[cfg(any(
-        all(
-            rind_backend = "portable",
-            any(target_pointer_width = "32", rind_limb = "32", rind_mul16)
-        ),
-        test
-    ))]
-    pub(crate) mod hide;
-    // Poly1305's 32x32->64-bit products from 16-bit halves where that
-    // multiply ends early, is missing, or is a library call (see build.rs).
-    // Only Poly1305 calls it.
-    #[cfg(any(
-        all(
-            any(rind_mul16, rind_mul16_top, rind_mul16_soft),
-            rind_backend = "portable",
-            any(target_pointer_width = "32", rind_limb = "32", rind_mul16)
-        ),
-        test
-    ))]
-    pub(crate) mod mul16;
-    // One SplitMix64 for the tests that need a reproducible stream.
-    #[cfg(test)]
-    pub(crate) mod splitmix;
     // The portable backend's group orders, picked from by modulus.
     #[cfg(any(rind_backend = "arm", rind_backend = "portable"))]
     pub(crate) mod order;
-    // x86_64's separate-pass Poly1305, around `x86_64::poly1305_sse2`'s
-    // lanes, and the 64-bit portable backend's.
+    // The 26-bit Poly1305's 32x32->64-bit products from 16-bit halves, where
+    // that multiply ends early, is missing, or is a library call (build.rs).
+    #[cfg(any(all(rind_poly1305_32, rind_mul16), test))]
+    pub(crate) mod mul16;
+    // x86_64's separate-pass Poly1305 and the 64-bit portable backend's.
     // aarch64 runs Poly1305 only in aws-lc's one-pass ChaCha20-Poly1305,
-    // whose tests check it against this, and every backend's tests check
-    // `poly1305_32` against it.
+    // whose tests check it against this, as every backend's tests check
+    // `poly1305_32`.
     #[cfg(any(
         rind_backend = "x86_64",
         all(
             rind_backend = "portable",
             target_pointer_width = "64",
-            not(any(rind_limb = "32", rind_mul16))
+            not(rind_poly1305_32)
         ),
         test
     ))]
     pub(crate) mod poly1305;
-    // The portable backend's Poly1305 on 32-bit targets, in 26-bit limbs,
-    // and on 64-bit ones without a widening multiply or forced for tests.
-    #[cfg(any(
-        all(
-            rind_backend = "portable",
-            any(target_pointer_width = "32", rind_limb = "32", rind_mul16)
-        ),
-        test
-    ))]
+    // The portable backend's Poly1305 in 26-bit limbs held in `u32`s, where
+    // build.rs selects it (`rind_poly1305_32`), and in every backend's tests.
+    #[cfg(any(rind_poly1305_32, test))]
     pub(crate) mod poly1305_32;
     #[cfg(target_has_atomic = "8")]
     pub(super) mod reuse_cache;
+    // One SplitMix64, for the tests that need a reproducible stream.
+    #[cfg(test)]
+    pub(crate) mod splitmix;
     // Where there is no compare-and-swap, and in tests to test it.
     #[cfg(any(not(target_has_atomic = "8"), test))]
     pub(super) mod reuse_cache_without_cas;
@@ -512,9 +490,8 @@ cfg_if::cfg_if! {
         #[cfg(test)]
         pub(crate) use x86_64::ct_sde;
         #[cfg(test)]
-        pub(crate) use x86_64::cpu::force_avx512_for_vg_mlkem;
-        #[cfg(test)]
-        #[cfg(feature = "ml-dsa")]
+        pub(crate) use x86_64::cpu::force_vg_contracts;
+        #[cfg(all(test, feature = "ml-dsa"))]
         pub(crate) use x86_64::cpu::HaveAvx512Vl;
         pub(crate) use x86_64::bignum_add::bignum_add;
         pub(crate) use x86_64::bignum_add_p25519::bignum_add_p25519;
@@ -659,6 +636,8 @@ cfg_if::cfg_if! {
         pub(crate) use aarch64::cpu::HaveCryptoExt;
         #[cfg(test)]
         pub(crate) use aarch64::ct_qemu;
+        #[cfg(test)]
+        pub(crate) use aarch64::cpu::force_vg_contracts;
         pub(crate) use aarch64::aes_gcm;
         pub(crate) use aarch64::bignum_add::bignum_add;
         pub(crate) use aarch64::bignum_add_p25519::bignum_add_p25519;

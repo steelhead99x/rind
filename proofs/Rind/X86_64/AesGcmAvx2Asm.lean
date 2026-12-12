@@ -25,8 +25,7 @@ Their statics are read by RIP-relative addressing, whose leak is the same in
 every run. `check` (`Rind/X86_64/Taint.lean`) shows it in a computation the
 kernel checks.
 
-That the kernels compute GCM's update is not yet proven: the quest
-`quest/m4/verified/aes-gcm-x86-vaes.md` owns that.
+`Rind/X86_64/AesGcmAvx2Update.lean` proves that the kernels compute GCM's update.
 -/
 
 namespace rind.x86_64.aesgcmavx2asm

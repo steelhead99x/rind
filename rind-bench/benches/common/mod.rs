@@ -217,6 +217,77 @@ pub fn vg_dit_held<O>(
     })
 }
 
+/// The nonce every AEAD row seals and opens under.
+pub const NONCE: [u8; 12] = [0; 12];
+
+/// A key, with the tag it opens under, and a ciphertext rind sealed under
+/// the same key. Opening consumes its ciphertext, so [`restore`], each
+/// row's `before` step, copies it back, untimed and uncounted, into a buffer
+/// a whole number of 4 KiB pages after it. Two separate heap buffers can
+/// instead land with the destination just past the source in a page, where
+/// Zen 3 and 4 run the `rep movsb` that glibc's memcpy can pick for 16 KB
+/// about 30x slower.
+pub struct Open<K> {
+    key: K,
+    pub aad: &'static [u8],
+    buf: Buf,
+    stride: usize,
+}
+
+impl<K> Open<K> {
+    /// Seals `row` with rind under `alg` and `key`, then makes the row's key
+    /// from the tag.
+    pub fn new(
+        row: Aead,
+        alg: &'static rind::aead::Algorithm,
+        key: &[u8],
+        make: impl FnOnce([u8; 16]) -> K,
+    ) -> Self {
+        let stride = row.len().next_multiple_of(4096);
+        let mut buf = Buf::zeros(stride + row.len());
+        let tag = rind::aead::Key::new(alg, key)
+            .unwrap()
+            .seal_in_place_separate_tag(
+                rind::aead::Nonce::assume_unique_for_key(NONCE),
+                row.aad,
+                &mut buf[..row.len()],
+            )
+            .unwrap();
+        Self {
+            key: make(tag.as_ref().try_into().unwrap()),
+            aad: row.aad,
+            buf,
+            stride,
+        }
+    }
+
+    /// The key, the ciphertext, and the buffer it is opened in.
+    pub fn parts(&mut self) -> (&mut K, &[u8], &mut [u8]) {
+        let (ct, pt) = self.buf.split_at_mut(self.stride);
+        (&mut self.key, &ct[..pt.len()], pt)
+    }
+}
+
+/// Copies the ciphertext over the buffer the last call opened it in, as
+/// swole's `before` step for every opening row. swole runs it before every
+/// call, timed or counted, batched or not, outside the count and the clock.
+/// Each row unwraps its open, so a call that found the last one's plaintext,
+/// which fails authentication, fails the run.
+///
+/// libcrux opens out of place and needs no copy, but takes this step too:
+/// swole's sampler times a row with a step one call at a time, and one
+/// without a step a whole sample at once, so every row of a table gets the
+/// same clock window, and the same buffers in cache when its call starts.
+pub fn restore<K>(open: &mut Open<K>) {
+    let (_, ct, pt) = open.parts();
+    pt.copy_from_slice(ct);
+}
+
+/// [`restore`], for rind's rows, which hold their input under a DIT guard.
+pub fn restore_dit<K>(open: &mut Dit<Open<K>>) {
+    restore::<K>(open);
+}
+
 /// `fixed`, an ECDSA signature's big-endian r and s, each half of it, as the
 /// DER `Ecdsa-Sig-Value` the `ASN1` algorithms take, as X.509 and TLS carry it.
 pub fn der_signature(fixed: &[u8]) -> Vec<u8> {

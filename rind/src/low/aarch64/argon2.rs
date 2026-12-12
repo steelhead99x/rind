@@ -1,9 +1,10 @@
+// Copyright (c) 2013-2026 Frank Denis
+// SPDX-License-Identifier: ISC
+//
 // Ported from libsodium's NEON Argon2 fill (blamka-round-neon.h and
-// argon2-fill-block-neon.c), Copyright (c) 2013-2026 Frank Denis, under the
-// ISC license, which ports the Argon2 reference implementation's SSSE3
+// argon2-fill-block-neon.c), which ports the Argon2 reference implementation's SSSE3
 // rounds, Copyright 2015 Daniel Dinu, Dmitry Khovratovich, Jean-Philippe
 // Aumasson, and Samuel Neves, under CC0-1.0.
-// SPDX-License-Identifier: ISC
 
 //! Argon2's compression function G on NEON.
 //!

@@ -1,18 +1,16 @@
-# m4: long-term
+# m4: adoption, layout, and deferred external waits
 
 ## Goal
 
-Work that takes rind beyond Rust consumers into the C ecosystem and
-regulated deployments (an OpenSSL provider; FIPS 140-3 moved to m5 on
-2026-12-03), and the long-term
-work of a complete, fully verified library: post-quantum and protocol
-building blocks, every path proven, and continuous testing (maintainer,
-2026-11-07). Planned, but
-after m2's adoption work and its own scoping.
+Adoption beyond MoQ ([adoption](/quest/m4/adoption/README.md)), workspace
+layout cleanup ([repo-layout](/quest/m4/repo-layout/README.md)), and work
+deferred by priority or waiting on an outside party, an upstream release, a
+final standard (FN-DSA, HQC, CFRG hybrid KEMs), or contributor-owned hardware.
 
 ## Plan
 
-Created by the maintainer on 2026-11-04, reversing the parity epic's
-2026-10-30 call that FIPS validation and anything exposing C were out of
-reach: Node, Python, Ruby, and nginx all run on OpenSSL 3, and a provider is
-the one route by which rind's faster ECC reaches them unchanged.
+Quests blocked on the outside world record their condition directly under
+`## Waiting` (see [kixel-ai/quest](https://github.com/kixel-ai/quest)), with a
+concrete command or URL to check whether the condition holds. Ranked behind
+formal verification (`m1` through `m3`) and ahead of performance and parked
+work (`m5`).

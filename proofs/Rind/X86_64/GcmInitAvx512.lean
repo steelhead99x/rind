@@ -55,25 +55,6 @@ theorem ternlog_78 (a b c : BitVec 128) : ternlog a b c 0x78 = a ^^^ (b &&& c) :
     decide_true, Bool.true_and]
   cases a.getLsbD i <;> cases b.getLsbD i <;> cases c.getLsbD i <;> simp
 
-/-- H^1, the key times `x`. -/
-def p1 (h : BitVec 128) : BitVec 128 := skBV h
-
-/-- H^2, H^1 squared. -/
-def p2 (h : BitVec 128) : BitVec 128 := mulModel (p1 h) (p1 h)
-
-/-- H^4, H^2 squared. -/
-def p4 (h : BitVec 128) : BitVec 128 := mulModel (p2 h) (p2 h)
-
-/-- The routine's powers of the key `h`: H^1 and H^2; H^3 and H^4, H^1 and H^2 times H^2; and from H^5 each the one
-four below times H^4. -/
-def pz (h : BitVec 128) : Nat → BitVec 128
-  | 0 => 0
-  | 1 => p1 h
-  | 2 => p2 h
-  | 3 => mulModel (p1 h) (p2 h)
-  | 4 => p4 h
-  | n + 5 => mulModel (pz h (n + 1)) (p4 h)
-
 theorem spec_mul {H : P} (hH : Small H) {a b : BitVec 128} {m n : Nat} (hm : 1 ≤ m) (hn : 1 ≤ n)
     (ha : toPoly a = shiftKey1 128 gf128ModulusLowTerms (gPower H m))
     (hb : toPoly b = shiftKey1 128 gf128ModulusLowTerms (gPower H n)) :
@@ -125,6 +106,21 @@ variable (g : G)
   cases o <;> simp only [ZOp.exec, setZ_wr]
 @[simp] theorem zexec_mxcsr (o : ZOp) : (o.exec g).mxcsr = g.mxcsr := by
   cases o <;> simp only [ZOp.exec, setZ_mxcsr]
+
+theorem zvexec_gpr (o : Rind.X86_64.ZVOp) : (o.exec g).gpr = g.gpr := by
+  cases o <;> simp only [Rind.X86_64.ZVOp.exec, State.setVz] <;> split <;> rfl
+
+theorem zvexec_mem (o : Rind.X86_64.ZVOp) : (o.exec g).mem = g.mem := by
+  cases o <;> simp only [Rind.X86_64.ZVOp.exec, State.setVz] <;> split <;> rfl
+
+theorem zvexec_rd (o : Rind.X86_64.ZVOp) : (o.exec g).rd = g.rd := by
+  cases o <;> simp only [Rind.X86_64.ZVOp.exec, State.setVz] <;> split <;> rfl
+
+theorem zvexec_wr (o : Rind.X86_64.ZVOp) : (o.exec g).wr = g.wr := by
+  cases o <;> simp only [Rind.X86_64.ZVOp.exec, State.setVz] <;> split <;> rfl
+
+theorem zvexec_mxcsr (o : Rind.X86_64.ZVOp) : (o.exec g).mxcsr = g.mxcsr := by
+  cases o <;> simp only [Rind.X86_64.ZVOp.exec, State.setVz] <;> split <;> rfl
 
 theorem zlane_0 (r : XReg) : g.zlane r 0 = g.lane r 0 := rfl
 theorem zlane_1 (r : XReg) : g.zlane r 1 = g.lane r 1 := rfl

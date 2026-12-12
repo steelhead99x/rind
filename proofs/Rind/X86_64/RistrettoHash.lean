@@ -1,6 +1,5 @@
 module
 public import Rind.X86_64.Ristretto255
-public import Rind.X86_64.CtEqual
 public import Rind.X86_64.Xmd
 @[expose] public section
 open Aeneas Aeneas.Std Result rind.spec rind.spec.xmd curve25519
@@ -81,26 +80,15 @@ theorem ristretto255_hash_to_group (h : Runs) (held : low.entry.Entry.assert_hel
     step with ristretto255_from_uniform_bytes h held as ⟨q, hq⟩
     rw [hw] at hq
     let P := Ristretto.fromUniformRepNat (leNat (ofBv b))
-    have even : Even P := Ristretto.even_fromUniformRepNat _
     obtain ⟨z, hz, eq⟩ := pack_of_exProjective P q hq
-    have encoded := ristretto255_to_bytes h held P even z hz
-    dsimp only at encoded
-    rw [← eq] at encoded
-    step with encoded as ⟨bytes, hbytes⟩
-    step with ct_equal_spec held as ⟨zero, hzero⟩
-    let zeros := Array.repeat 32#usize 0#u8
-    have zbytes : leNat zeros.val = 0 := by decide +kernel
-    have isId : bytes.val = zeros.val ↔ edwards.Rel P 0 := by
-      rw [← Ristretto.encodeRepNat_eq_iff even (by exact ⟨0, by simp⟩), Ristretto.encodeRepNat_zero,
-        ← hbytes, ← zbytes]
-      exact ⟨congrArg leNat, leNat_inj _ _ (by simp)⟩
-    simp only [low.ct.into_public, lift, bind_ok, hzero, Array.val_to_slice, decide_eq_true_eq]
-    change (if bytes.val = zeros.val then _ else _) ⦃ r => _ ⦄
+    have isId := ristretto255_is_identity held P z hz
+    rw [← eq] at isId
+    simp only [isId, low.ct.into_public, lift, bind_ok]
     by_cases id : edwards.Rel P 0
-    · rw [if_pos (isId.mpr id)]
+    · rw [if_pos id, if_pos rfl]
       simp [high.oprf.IDENTITY_ERROR, error.Error.Insts.CoreConvertFromKeyFormatError.from,
         P, id, WP.spec_ok] at *
-    · rw [if_neg (fun eq => id (isId.mp eq)), WP.spec_ok]
+    · rw [if_neg id, if_neg (show ¬(0#u64 = 1#u64) by decide), WP.spec_ok]
       exact ⟨fun hid => (id hid).elim, fun _ => ⟨q, rfl, hq⟩⟩
 
 end rind.x86_64

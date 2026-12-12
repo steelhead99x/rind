@@ -16,9 +16,10 @@ RFC 7748's X25519 is two parameters: `X`, the function of the numbers the
 scalar and the u-coordinate encode, little-endian, which clamps the scalar and
 masks the u-coordinate's top bit, as `Rind.Spec`'s `rfcx25519` is, and `Xb`,
 X25519 of a scalar and the base point, 9. The proofs pass the X25519 the CPU
-runs, whose base-point and ladder routines can be proven against different
-specs that no proof equates, as on x86_64 with AVX-IFMA alone; the spec tests
-RFC 7748 section 5's ladder for both, `Xb k` being `X k 9`.
+runs; every proven path supplies `rfcx25519` and `rfcx25519 · 9`, its
+base-point and ladder routines' specs proven equal to it where they differ, as
+on x86_64 with AVX-IFMA alone; the spec tests RFC 7748 section 5's ladder for
+both, `Xb k` being `X k 9`.
 
 The draft's `ML-KEM-768.Decapsulate` is FIPS 203's `ML-KEM.Decaps` without
 the decapsulation key check, which the draft does not require: its ciphertext

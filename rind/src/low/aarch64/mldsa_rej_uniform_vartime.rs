@@ -35,7 +35,6 @@ use crate::low::macros::*;
 // Standard ARM ABI: X0 = r, X1 = buf, X2 = buflen, X3 = table
 // ----------------------------------------------------------------------------
 
-// Transliterated from s2n-bignum's arm/mldsa/mldsa_rej_uniform_VARIABLE_TIME.S.
 /// Uniform rejection sampling for ML-DSA
 ///
 /// Inputs *buf (unsigned bytes), buflen, table (unsigned bytes); output r[256] (signed 32-bit words), return
@@ -50,10 +49,26 @@ use crate::low::macros::*;
 /// Like its ML-KEM counterpart, this is *not* a constant-time function. The
 /// time taken depends not only on the buffer size "buflen", but also how many
 /// elements of the buffer are needed to provide the 256 entries for the output.
-#[inline(never)]
 pub(crate) fn mldsa_rej_uniform_vartime(r: &mut [i32; 256], buf: &[u8], table: &[u8; 256]) -> u64 {
-    let ret: u64;
     assert!(buf.len().is_multiple_of(24));
+    // SAFETY: the arguments passed the assertions `mldsa_rej_uniform_vartime_unchecked` needs.
+    unsafe { mldsa_rej_uniform_vartime_unchecked(r, buf, table) }
+}
+
+// Transliterated from s2n-bignum's arm/mldsa/mldsa_rej_uniform_VARIABLE_TIME.S.
+/// `mldsa_rej_uniform_vartime` without its assertions: the `asm!` block alone, which
+/// `admin/prove` leaves opaque while it translates the checks.
+///
+/// # Safety
+///
+/// The arguments pass `mldsa_rej_uniform_vartime`'s assertions.
+#[inline(never)]
+unsafe fn mldsa_rej_uniform_vartime_unchecked(
+    r: &mut [i32; 256],
+    buf: &[u8],
+    table: &[u8; 256],
+) -> u64 {
+    let ret: u64;
     // SAFETY: inline assembly. see [crate::low::inline_assembly_safety] for safety info.
     unsafe {
         core::arch::asm!(
@@ -258,10 +273,8 @@ pub(crate) fn mldsa_rej_uniform_vartime(r: &mut [i32; 256], buf: &[u8], table: &
 #[cfg_attr(coverage_nightly, coverage(off))]
 #[test]
 fn abi() {
-    crate::low::abi::call!(
-        mldsa_rej_uniform_vartime,
-        &mut crate::low::abi::Aligned([0; 256]).0,
-        &[0x55; 840],
-        &super::mldsa::MLDSA_REJ_UNIFORM_TABLE
-    );
+    // SAFETY: the arguments pass `mldsa_rej_uniform_vartime`'s assertions.
+    unsafe {
+        crate::low::abi::call!(unsafe mldsa_rej_uniform_vartime_unchecked, &mut crate::low::abi::Aligned([0; 256]).0, &[0x55; 840], &super::mldsa::MLDSA_REJ_UNIFORM_TABLE);
+    }
 }

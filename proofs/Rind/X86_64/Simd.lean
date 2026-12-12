@@ -8,7 +8,7 @@ set_option linter.style.nameCheck false
 open Aeneas Aeneas.Std Result
 
 /-!
-# x86_64's vectors and the intrinsics rind's AES-GCM, ChaCha20, Keccak, point select, and RSA gather call
+# x86_64's vectors and the intrinsics rind's AES-GCM, ChaCha20, Keccak, point select, RSA gather, and Ed25519 AVX2 multiplication call
 
 `core::arch` implements each intrinsic with an LLVM builtin, which Aeneas
 cannot translate, so these model them by hand, each as Intel's Software
@@ -290,6 +290,41 @@ def core.core_arch.x86.avx2._mm256_srli_epi64 (IMM8 : Std.I32) (a : core.core_ar
     Result core.core_arch.x86.__m256i :=
   let n := IMM8.bv.toNat % 256
   ok (ofLanes64x4 fun i => if n > 63 then 0 else lane64x4 a i >>> n)
+
+/-- `_mm256_sub_epi32`, `VPSUBD`: each 32-bit lane's difference, wrapping. -/
+def core.core_arch.x86.avx2._mm256_sub_epi32 (a b : core.core_arch.x86.__m256i) :
+    Result core.core_arch.x86.__m256i :=
+  ok (ofLanes32x8 fun i => lane32x8 a i - lane32x8 b i)
+
+/-- `_mm256_sub_epi64`, `VPSUBQ`: each 64-bit lane's difference, wrapping. -/
+def core.core_arch.x86.avx2._mm256_sub_epi64 (a b : core.core_arch.x86.__m256i) :
+    Result core.core_arch.x86.__m256i :=
+  ok (ofLanes64x4 fun i => lane64x4 a i - lane64x4 b i)
+
+/-- `_mm256_mul_epu32`, `VPMULUDQ`: each 64-bit lane the product of the
+operands' low 32 bits there, unsigned. -/
+def core.core_arch.x86.avx2._mm256_mul_epu32 (a b : core.core_arch.x86.__m256i) :
+    Result core.core_arch.x86.__m256i :=
+  ok (ofLanes64x4 fun i => (lane32x8 a (2 * i)).setWidth 64 * (lane32x8 b (2 * i)).setWidth 64)
+
+/-- `_mm256_blend_epi32::<IMM8>`, `VPBLENDD`: 32-bit lane `i` is `b`'s where
+bit `i` of `IMM8` is set, and `a`'s where not. -/
+def core.core_arch.x86.avx2._mm256_blend_epi32 (IMM8 : Std.I32) (a b : core.core_arch.x86.__m256i) :
+    Result core.core_arch.x86.__m256i :=
+  ok (ofLanes32x8 fun i => if (IMM8.bv.toNat % 256).testBit i then lane32x8 b i else lane32x8 a i)
+
+/-- `_mm256_permutevar8x32_epi32`, `VPERMD`: 32-bit lane `i` is `a`'s lane
+that the low three bits of `b`'s lane `i` select. -/
+def core.core_arch.x86.avx2._mm256_permutevar8x32_epi32 (a b : core.core_arch.x86.__m256i) :
+    Result core.core_arch.x86.__m256i :=
+  ok (ofLanes32x8 fun i => lane32x8 a ((lane32x8 b i).toNat % 8))
+
+/-- `_mm256_srlv_epi32`, `VPSRLVD`: each 32-bit lane of `a` shifted right
+logically by the same lane of `count`, or zero past 31. -/
+def core.core_arch.x86.avx2._mm256_srlv_epi32 (a count : core.core_arch.x86.__m256i) :
+    Result core.core_arch.x86.__m256i :=
+  ok (ofLanes32x8 fun i =>
+    if (lane32x8 count i).toNat > 31 then 0 else lane32x8 a i >>> (lane32x8 count i).toNat)
 
 namespace rind.simd
 

@@ -3,7 +3,7 @@
 // benchmarks/verified.toml's proofs to the hosts and writes the result into
 // benchmarks/report.json, beside the benchmarks page's data, so the rule is
 // written once, in Python, and the page only draws it.
-import type { Host as ReportHost, VerifiedCell as Cell } from "./benchmarks";
+import type { Host as ReportHost, VerifiedCell as Cell, Status } from "./benchmarks";
 import { report } from "./benchmarks";
 import { link } from "./markdown";
 import { repoUrl } from "./repo";
@@ -25,11 +25,13 @@ export interface Proof {
 	operations: string[];
 	platform: string;
 	os?: "linux" | "macos";
+	status: Status;
+	note?: string;
 	proof: string;
 	link: string;
 }
 
-export const { rule } = report;
+export const { rule, marks } = report;
 
 const measured: ReportHost[] = report.hosts;
 export const hosts: Host[] = measured.map((h) => ({
@@ -64,12 +66,14 @@ export const osName = { linux: "Linux", macos: "macOS" } as const;
 export const proofId = (index: number) => `proof-${index + 1}`;
 
 export interface Shown {
-	// What the cell says: a ✓ only where a proof covers the operation here.
+	// What the cell says: a proof's mark only where it covers the operation here.
 	text: string;
-	// The cell's kind, which its style follows.
-	kind: "proven" | "other-os" | "unproven" | "untimed" | "refused";
+	// The cell's kind, which its style follows: a proof's status where one covers it here.
+	kind: Status | "other-os" | "unproven" | "untimed" | "refused";
 	// The proof the cell names, if any.
 	proof?: number;
+	// The cell's text in words, for a screen reader, where its mark is a glyph.
+	label?: string;
 	// What the cell means, in words.
 	title: string;
 }
@@ -77,21 +81,25 @@ export interface Shown {
 // What a library's cell for an operation on a host shows.
 export function show(cell: Cell, host: Host, library: string): Shown {
 	if (typeof cell === "number") {
-		const os = proofs[cell].os;
+		const p = proofs[cell];
+		const mark = marks[p.status];
 		return {
-			text: `✓ ${cell + 1}${os ? `, ${osName[os]} only` : ""}`,
-			kind: "proven",
+			text: `${mark.glyph} ${cell + 1}${p.os ? `, ${osName[p.os]} only` : ""}`,
+			kind: p.status,
 			proof: cell,
-			title: `proven on ${host.name}${os ? `, on ${osName[os]} only` : ""}: ${proofs[cell].proof}`,
+			label: `${mark.meaning}, proof ${cell + 1}${p.os ? `, ${osName[p.os]} only` : ""}`,
+			title: `${mark.meaning} on ${host.name}${p.os ? `, on ${osName[p.os]} only` : ""}: ${p.proof}${p.note ? `. Not a ✓: ${p.note}` : ""}`,
 		};
 	}
 	if (typeof cell === "object") {
-		const os = proofs[cell.other_os].os ?? host.os;
+		const p = proofs[cell.other_os];
+		const os = p.os ?? host.os;
 		return {
-			text: `${osName[os]} only (${cell.other_os + 1})`,
+			text: `${osName[os]} only (${marks[p.status].glyph} ${cell.other_os + 1})`,
 			kind: "other-os",
 			proof: cell.other_os,
-			title: `proven on this CPU under ${osName[os]}, but not under ${osName[host.os]}, which ${host.name} runs`,
+			label: `${osName[os]} only: ${marks[p.status].meaning}, proof ${cell.other_os + 1}`,
+			title: `${marks[p.status].meaning} on this CPU under ${osName[os]}, but not under ${osName[host.os]}, which ${host.name} runs`,
 		};
 	}
 	if (cell === "refused") {
@@ -104,9 +112,22 @@ export function show(cell: Cell, host: Host, library: string): Shown {
 	return { text: "no proof", kind: "unproven", title: `runs on ${host.name}, with no proof` };
 }
 
-// The number of operations a proof covers on a host, by library.
-export const provenCount = (library: string, host: number) =>
-	sections.flatMap((s) => s.rows).filter((r) => typeof r.cells[library][host] === "number").length;
+// The number of operations each status of proof covers on a host, for a library.
+export function provenCounts(library: string, host: number): Record<Status, number> {
+	const counts: Record<Status, number> = { full: 0, assumed: 0, partial: 0 };
+	for (const r of sections.flatMap((s) => s.rows)) {
+		const c = r.cells[library][host];
+		if (typeof c === "number") counts[proofs[c].status]++;
+	}
+	return counts;
+}
+
+// A summary cell: each status's count with its mark, or 0 where no proof covers any.
+export function countText(library: string, host: number): string {
+	const counts = provenCounts(library, host);
+	const parts = (Object.keys(marks) as Status[]).filter((s) => counts[s] > 0).map((s) => `${counts[s]} ${marks[s].glyph}`);
+	return parts.join(", ") || "0";
+}
 
 export const operationCount = sections.reduce((n, s) => n + s.rows.length, 0);
 
@@ -121,18 +142,21 @@ export const hostHeading = (h: Host) => `${h.name}: ${h.cpu}, ${osName[h.os]}`;
 // The page's prose, which its HTML and its Markdown twin both say.
 export const title = "Verified code, by CPU";
 export const intro = [
-	`Each operation the [benchmarks](${benchmarksMd}) time, for each library, on each benchmark host. A ✓ links the published formal proof that covers it there; every other cell says why it has none.`,
+	`Each operation the [benchmarks](${benchmarksMd}) time, for each library, on each benchmark host. A ✓, ?, or ◐ links the published formal proof that covers it there; every other cell says why it has none.`,
 	rule,
-	`A proof can be limited to an OS, where the bytes it checks are those of one OS's build: "Linux only" marks a ✓ that holds on that CPU under Linux and not under macOS, where [\`admin/apple-bytes\`](${repoUrl}/blob/main/admin/apple-bytes) finds that build's bytes differ from Linux's or depend on its layout. rind's proofs trust the tools and specifications its [trust base](${trustBase}) lists. The proofs come from [\`benchmarks/verified.toml\`](${verifiedToml}), and a proof that lands there shows here on the next build.`,
+	`A proof can be limited to an OS, where the bytes it checks are those of one OS's build: "Linux only" marks a proof that holds on that CPU under Linux and not under macOS, where [\`admin/apple-bytes\`](${repoUrl}/blob/main/admin/apple-bytes) finds that build's bytes differ from Linux's or depend on its layout. rind's proofs trust the tools and specifications its [trust base](${trustBase}) lists. The proofs come from [\`benchmarks/verified.toml\`](${verifiedToml}), and a proof that lands there shows here on the next build.`,
 ];
 export const legend: [string, string][] = [
-	["✓ 7", "a proof covers the operation on this host: the seventh under Proofs, below"],
-	["✓ 7, Linux only", "the seventh proof covers it here, under the OS it names and no other"],
-	["Linux only (7)", "the seventh proof covers this CPU under the OS it names, which this host doesn't run"],
+	["✓ 7", "a proof covers all the operation's code on this host: the seventh under Proofs, below"],
+	["? 7", "the seventh proof covers it here, but rests on an assumption it states and no proof discharges"],
+	["◐ 7", "the seventh proof covers a whole part of its code here, and nothing proves the rest"],
+	["? 7, Linux only", "the seventh proof covers it here, with its mark, under the OS it names and no other"],
+	["Linux only (✓ 7)", "the seventh proof covers this CPU under the OS it names, which this host doesn't run"],
 	["no proof", "the library runs the operation here, and nothing proves its code"],
 	["not timed", "no proof, and the host has no time for it: the library doesn't offer it, or the host's results predate its benchmark"],
 	["won't run", "the library refuses to start on this CPU, lacking a feature it requires"],
 ];
+export const summaryLead = `Operations a proof covers, of the ${operationCount} the benchmarks time, by library, host, and mark.`;
 export const proofsLead =
 	"Each proof, as `benchmarks/verified.toml` gives it. One for rind's portable backend, which runs where rind has no assembly, has no host column, since every host runs rind's assembly.";
 
@@ -141,10 +165,10 @@ export function markdown(): string {
 	const out = [`# ${title}`, ...intro, "## Legend", legend.map(([m, d]) => `- **${m}**: ${d}`).join("\n")];
 	out.push(
 		"## Summary",
-		`Operations a proof covers, of the ${operationCount} the benchmarks time, by library and host.`,
+		summaryLead,
 		table(
 			["Library", ...hosts.map(hostHeading)],
-			libraries.map((lib) => [lib.name, ...hosts.map((_, i) => String(provenCount(lib.id, i)))]),
+			libraries.map((lib) => [lib.name, ...hosts.map((_, i) => countText(lib.id, i))]),
 		),
 	);
 	for (const lib of libraries) {
@@ -171,7 +195,7 @@ export function markdown(): string {
 		proofs
 			.map(
 				(p, i) =>
-					`${i + 1}. <a id="${proofId(i)}"></a>**${p.library}**, ${p.operations.map((o) => `\`${o}\``).join(", ")}, on ${p.platform}: ${link(p.proof, p.link)}`,
+					`${i + 1}. <a id="${proofId(i)}"></a>${marks[p.status].glyph} **${p.library}**, ${p.operations.map((o) => `\`${o}\``).join(", ")}, on ${p.platform}: ${link(p.proof, p.link)}${p.note ? `. Not a ✓: ${p.note}` : ""}`,
 			)
 			.join("\n"),
 	);

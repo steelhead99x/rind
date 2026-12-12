@@ -1,0 +1,55 @@
+#!/usr/bin/env python3
+"""Check the license and copyright notices declared in upstream-licenses.toml."""
+
+from itertools import islice
+from pathlib import Path
+import re
+import sys
+import tomllib
+
+ROOT = Path(__file__).resolve().parent.parent
+SPDX = "SPDX-License-Identifier: "
+COMMENT = re.compile(r"^\s*(?://|--|#|@|\*)\s*")
+
+
+def main():
+    with (ROOT / "admin/upstream-licenses.toml").open("rb") as file:
+        manifest = tomllib.load(file)
+
+    errors = []
+    checked = set()
+    for source in manifest["source"]:
+        expected = SPDX + source["license"]
+        for pattern in source["files"]:
+            paths = sorted(ROOT.glob(pattern))
+            if not paths:
+                errors.append(f"{pattern}: no file matches the manifest")
+            for path in paths:
+                name = path.relative_to(ROOT)
+                if name in checked:
+                    errors.append(f"{name}: listed more than once")
+                    continue
+                checked.add(name)
+                with path.open(encoding="utf-8") as file:
+                    header = [COMMENT.sub("", line, count=1).rstrip() for line in islice(file, 24)]
+                identifiers = [line for line in header if line.startswith(SPDX)]
+                if identifiers != [expected]:
+                    actual = ", ".join(identifiers) or "none"
+                    errors.append(f"{name}: expected {expected}, found {actual}")
+                for notice in source["copyright"]:
+                    if notice not in header:
+                        errors.append(f"{name}: missing {notice}")
+
+    for pattern in manifest["imported"]:
+        for path in sorted(ROOT.glob(pattern)):
+            name = path.relative_to(ROOT)
+            if name not in checked:
+                errors.append(f"{name}: missing from upstream-licenses.toml")
+
+    for error in errors:
+        print(error, file=sys.stderr)
+    return bool(errors)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,10 +1,12 @@
-// SPDX-License-Identifier: Apache-2.0 OR ISC OR MIT-0
+// Copyright (c) 2008 The OpenSSL Project.  All rights reserved.
+// SPDX-License-Identifier: Apache-2.0
 
 //! GHASH on SSSE3 alone, using aws-lc's `ghash-ssse3-x86_64` routine, for
 //! CPUs without PCLMULQDQ.
 //!
 //! The assembly is aws-lc's, imported by `admin/import-aws-lc`, and the table
-//! setup ports aws-lc's `gcm_init_ssse3` from `crypto/fipsmodule/modes/gcm.c`.
+//! setup ports aws-lc's `gcm_init_ssse3` from `crypto/fipsmodule/modes/gcm.c`
+//! at the commit the importer pins.
 //! The routine multiplies by H four bits at a time, selecting each multiple
 //! with `pshufb` from rows it reads in a fixed order, so its timing is
 //! independent of the key and data. It is not formally verified: its

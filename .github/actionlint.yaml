@@ -2,6 +2,7 @@ self-hosted-runner:
   labels:
     - public
     - rind-queue-linux
+    - public-linux-arm64
 paths:
   # The fork's release.yml queues later pushes with `concurrency.queue`,
   # which actionlint has rejected as an unknown key.

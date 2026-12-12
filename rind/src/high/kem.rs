@@ -67,12 +67,16 @@ pub trait Algorithm: sealed::Sealed + fmt::Debug + Sized + Plain {
     fn generate(_: Internal) -> Result<(Self::DecapKey, Self::Seed), Error>;
     #[doc(hidden)]
     fn from_seed(_: Internal, seed: &Self::Seed) -> Result<Self::DecapKey, Error>;
+    /// The key's encapsulation key, which may take what the key holds
+    /// decoded, so that a key pair holds it once: `decapsulate` takes it
+    /// back with the key.
     #[doc(hidden)]
-    fn public_key(_: Internal, key: &Self::DecapKey) -> Self::EncapKey;
+    fn public_key(_: Internal, key: &mut Self::DecapKey) -> Self::EncapKey;
     #[doc(hidden)]
     fn decapsulate(
         _: Internal,
         key: &Self::DecapKey,
+        public: &Self::EncapKey,
         ciphertext: &Self::Ciphertext,
     ) -> Self::SharedSecret;
     #[doc(hidden)]
@@ -142,16 +146,17 @@ impl<P: Params> Algorithm for P {
         Ok(mlkem::DecapKey::from_seed(seed))
     }
 
-    fn public_key(_: Internal, key: &Self::DecapKey) -> Self::EncapKey {
-        key.encapsulation_key()
+    fn public_key(_: Internal, key: &mut Self::DecapKey) -> Self::EncapKey {
+        key.split_encapsulation_key()
     }
 
     fn decapsulate(
         _: Internal,
         key: &Self::DecapKey,
+        public: &Self::EncapKey,
         ciphertext: &Self::Ciphertext,
     ) -> Self::SharedSecret {
-        key.decaps(ciphertext)
+        key.decaps_with(public, ciphertext)
     }
 
     fn parse_encapsulation_key(_: Internal, bytes: &[u8]) -> Result<Self::EncapKey, Error> {
@@ -200,13 +205,14 @@ impl Algorithm for XWing {
         Ok(xwing::DecapKey::from_seed(seed))
     }
 
-    fn public_key(_: Internal, key: &Self::DecapKey) -> Self::EncapKey {
+    fn public_key(_: Internal, key: &mut Self::DecapKey) -> Self::EncapKey {
         key.encapsulation_key()
     }
 
     fn decapsulate(
         _: Internal,
         key: &Self::DecapKey,
+        _: &Self::EncapKey,
         ciphertext: &Self::Ciphertext,
     ) -> Self::SharedSecret {
         key.decaps(ciphertext)
@@ -257,13 +263,14 @@ macro_rules! nist_hybrid {
                 <$decap>::from_seed(seed)
             }
 
-            fn public_key(_: Internal, key: &Self::DecapKey) -> Self::EncapKey {
+            fn public_key(_: Internal, key: &mut Self::DecapKey) -> Self::EncapKey {
                 key.encapsulation_key()
             }
 
             fn decapsulate(
                 _: Internal,
                 key: &Self::DecapKey,
+                _: &Self::EncapKey,
                 ciphertext: &Self::Ciphertext,
             ) -> Self::SharedSecret {
                 key.decaps(ciphertext)
@@ -320,8 +327,8 @@ pub struct DecapsulationKey<A: Algorithm> {
     seed: SeedSlot<A>,
 }
 
-/// The seed a key was generated or loaded from, if it was: all zero bytes
-/// is none.
+/// The seed a key was generated or loaded from, if it was: `held` says
+/// whether it was, so all zero bytes are still a seed.
 struct SeedSlot<A: Algorithm> {
     bytes: A::Seed,
     /// Whether `bytes` holds a seed: a `u64` rather than a `bool` or a
@@ -331,10 +338,10 @@ struct SeedSlot<A: Algorithm> {
 }
 
 impl<A: Algorithm> DecapsulationKey<A> {
-    fn from_parts(key: A::DecapKey, seed: Option<A::Seed>) -> Self {
+    fn from_parts(mut key: A::DecapKey, seed: Option<A::Seed>) -> Self {
         Self {
             public: EncapsulationKey {
-                key: A::public_key(Internal(()), &key),
+                key: A::public_key(Internal(()), &mut key),
             },
             key,
             seed: SeedSlot {
@@ -387,7 +394,12 @@ impl<A: Algorithm> DecapsulationKey<A> {
     /// rejection, which X-Wing keeps), so the peer learns nothing until the
     /// secret is used.
     pub fn decapsulate(&self, ciphertext: &Ciphertext<A>) -> SharedSecret<A> {
-        SharedSecret(A::decapsulate(Internal(()), &self.key, &ciphertext.0))
+        SharedSecret(A::decapsulate(
+            Internal(()),
+            &self.key,
+            &self.public.key,
+            &ciphertext.0,
+        ))
     }
 }
 
@@ -742,7 +754,7 @@ mod tests {
     }
 
     // The seed and message vectors need crate access, so these live here
-    // rather than in `tests/wycheproof.rs`.
+    // rather than in `tests/it/wycheproof.rs`.
     #[derive(Deserialize, Debug)]
     struct KemTest {
         #[serde(rename = "tcId")]

@@ -1,0 +1,224 @@
+#!/usr/bin/env python3
+"""Check the ledger's scanner, rejected proofs, and published documentation.
+
+The comparison over every Lean file takes seconds, so `just check` runs
+StripTests only when admin/ledger or this file changes, or on everything.
+"""
+
+from itertools import product
+from pathlib import Path
+import re
+import runpy
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+ROOT = Path(__file__).resolve().parent.parent
+LEDGER = runpy.run_path(str(ROOT / "admin/ledger"))
+
+
+# A character literal, which may hold a double quote.
+CHAR = re.compile(r"'(?:\\(?:x[0-9a-fA-F]{2}|u\{[0-9a-fA-F]+\}|.)|[^\\'\n])'")
+
+# A raw string literal, whose quotes need no escape, closed by a quote and as
+# many `#` as opened it.
+RAW = re.compile(r'r(#*)"')
+
+
+def reference(src):
+    """`strip` one character at a time, as it was before it was fast."""
+    out = []
+    i = 0
+    n = len(src)
+    while i < n:
+        if src.startswith("--", i):
+            j = src.find("\n", i)
+            i = n if j < 0 else j
+        elif src.startswith("/-", i):
+            depth = 1
+            i += 2
+            while i < n and depth:
+                if src.startswith("/-", i):
+                    depth += 1
+                    i += 2
+                elif src.startswith("-/", i):
+                    depth -= 1
+                    i += 2
+                else:
+                    i += 1
+            out.append(" ")
+        elif src[i] == "«":
+            j = src.find("»", i)
+            # Hex preserves the name without leaving keywords or spaces in
+            # the text the declaration and tactic scans read.
+            name = src[i + 1 : j if j >= 0 else n].encode().hex()
+            out.append(f"«{name}»")
+            i = n if j < 0 else j + 1
+        elif src[i] == "r" and RAW.match(src, i) and not (out and (out[-1][-1].isalnum() or out[-1][-1] in "_'.")):
+            m = RAW.match(src, i)
+            end = src.find('"' + m.group(1), m.end())
+            i = n if end < 0 else end + 1 + len(m.group(1))
+            out.append(" ")
+        elif src[i] == "'" and CHAR.match(src, i) and not (out and (out[-1][-1].isalnum() or out[-1][-1] in "_'")):
+            i = CHAR.match(src, i).end()
+            out.append(" ")
+        elif src[i] == '"':
+            i += 1
+            while i < n and src[i] != '"':
+                i += 2 if src[i] == "\\" else 1
+            i += 1
+            out.append('""')
+        else:
+            out.append(src[i])
+            i += 1
+    return "".join(out)
+
+
+# Source text and what `strip` makes of it.
+CASES = [
+    ("", ""),
+    ("theorem a : b := c", "theorem a : b := c"),
+    # Comments.
+    ("a -- b\nc", "a \nc"),
+    ("a --", "a "),
+    ("a /- b -/ c", "a   c"),
+    ("a /- b /- c -/ d -/ e", "a   e"),
+    ("a /- b /- c -/ d", "a  "),
+    ("a /-", "a  "),
+    ("a /-/ b -/ c", "a   c"),
+    ("/- -- -/ a", "  a"),
+    ("-- /-\na", "\na"),
+    ('/- " -/ a', "  a"),
+    ("a -/ b", "a -/ b"),
+    # Strings.
+    ('a "b -- c" d', 'a "" d'),
+    (r'a "b\"c" d', 'a "" d'),
+    (r'a "b\\" d', 'a "" d'),
+    ('a "b\\\nc" d', 'a "" d'),
+    ('a "b', 'a ""'),
+    ('a "b\\', 'a ""'),
+    ('a "', 'a ""'),
+    # Raw strings.
+    (r'a r"b\" c', "a   c"),
+    ('a r#"b"c"# d', "a   d"),
+    ('a r##"b"#c"## d', "a   d"),
+    ('a r#"b"', "a  "),
+    ('r"a"', " "),
+    ("a r#b", "a r#b"),
+    ('for"a"', 'for""'),
+    ('h\'r"a"', 'h\'r""'),
+    ('x.r#"a"#', 'x.r#""#'),
+    # Character literals.
+    ("a '\"' b", "a   b"),
+    (r"a '\'' b", "a   b"),
+    (r"a '\x41' '\u{3b1}' '\n' b", "a       b"),
+    ("a 'bc' d", "a 'bc' d"),
+    ("a '", "a '"),
+    ("h' 'a' k'", "h'   k'"),
+    ("h'a'", "h'a'"),
+    ("h'\"'b\"", "h'\"\""),
+    (".'a'", ". "),
+    # Escaped names.
+    ("a «b c» d", "a «622063» d"),
+    ("«--»", "«2d2d»"),
+    ("«»", "«»"),
+    ("a «b", "a «62»"),
+    ("a «", "a «»"),
+    # An `r` or `'` goes by the last character kept, which the source's
+    # previous character is not after a comment, a string, or a name.
+    ("a-- b\n'c'", "a\n "),
+    ("a/- b -/'c'", "a  "),
+    ("'a/- b -/'c'", "'a  "),
+    ('"a"r"b"', '"" '),
+    ("«a»'b'", "«61» "),
+    ('«a»r"b"', "«61» "),
+    ("'a''b'", "  "),
+    ('r"a"r"b"', "  "),
+]
+
+# Everything `strip` tells apart.
+TOKENS = ["-", "/", "«", "»", "r", "#", '"', "'", "\\", "\n", "a", "_", ".", " ", "/-", "-/"]
+
+
+class StripTests(unittest.TestCase):
+    def compare(self, src):
+        # Not assertEqual, whose diff of a whole file takes minutes.
+        if LEDGER["strip"](src) != reference(src):
+            self.fail(f"strip and the reference differ on {src[:200]!r}")
+
+    def test_cases(self):
+        for src, masked in CASES:
+            with self.subTest(src=src):
+                self.assertEqual(LEDGER["strip"](src), masked)
+                self.assertEqual(reference(src), masked)
+
+    def test_every_short_text(self):
+        for length in range(5):
+            for tokens in product(TOKENS, repeat=length):
+                self.compare("".join(tokens))
+
+    def test_every_lean_file(self):
+        lean_files = LEDGER["lean_files"]
+        with patch.dict(lean_files.__globals__, {"strip": lambda src: src}):
+            sources = lean_files()
+        self.assertTrue(sources)
+        for file, src in sources:
+            with self.subTest(file=file):
+                self.compare(src)
+
+
+class RenderTests(unittest.TestCase):
+    def test_unlisted_axiom(self):
+        # An empty ledger needs no upstream statements or checked hand models.
+        render = LEDGER["render"]
+        prefix = '/- /- axiom -/ sorry -/\ndef «axiom» := r#"-- native_decide"#\n'
+        text = LEDGER["strip"](prefix + "axiom /- why -/ extra : True")
+        files = [("proofs/Rind/Unexpected.lean", text)]
+        self.enterContext(patch.dict(render.__globals__, lean_files=lambda: files, GROUPS=[],
+                                    OWN=set(), QUOTED={}, hand_models=lambda: {}))
+        self.enterContext(patch("subprocess.check_output", return_value=""))
+        with self.assertRaisesRegex(SystemExit, r"axioms in a file no group.*Unexpected\.lean"):
+            render()
+
+    def test_published_ledger(self):
+        scratch = ROOT / ".tmp"
+        scratch.mkdir(exist_ok=True)
+        root = Path(self.enterContext(tempfile.TemporaryDirectory(dir=scratch)))
+        page, audit = root / "README.md", root / "AUDIT.md"
+        main = LEDGER["main"]
+        self.enterContext(patch.dict(main.__globals__, PAGE=page, AUDIT=audit, render=lambda: "current"))
+        self.enterContext(patch.object(sys, "argv", ["ledger", "check"]))
+        self.enterContext(patch("subprocess.run"))  # admin/prove quotes has its own suite.
+        text = f'{LEDGER["HEADING"]}\n{LEDGER["BEGIN"]}\ncurrent\n{LEDGER["END"]}\n'
+        page.write_text(text)
+        audit.write_text(f'[ledger]({LEDGER["LINK"]})')
+        main()
+        page.write_text(text.replace("current", "stale"))
+        with self.assertRaisesRegex(SystemExit, "Ledger is stale"):
+            main()
+        page.write_text(text)
+        audit.write_text("[ledger](proofs/README.md)")
+        with self.assertRaisesRegex(SystemExit, r"AUDIT\.md does not link"):
+            main()
+
+    def test_rejects_unproven_steps(self):
+        render = LEDGER["render"]
+        for step, error in [
+            ("sorry", "sorry in"),
+            ("admit", "sorry in"),
+            ("exact sorryAx _", "sorry in"),
+            ("native_decide", "native_decide in"),
+            ("decide +native", "native_decide in"),
+            ("decide +kernel +native", "native_decide in"),
+            ("decide (native := true)", "native_decide in"),
+        ]:
+            text = LEDGER["strip"](f"theorem «--» : True := by /- /- nested -/ -/ {step}")
+            with self.subTest(step=step):
+                with patch.dict(render.__globals__, {"lean_files": lambda: [("proofs/Rind/Unexpected.lean", text)]}):
+                    with self.assertRaisesRegex(SystemExit, rf"{error} proofs/Rind/Unexpected\.lean"):
+                        render()
+
+
+if __name__ == "__main__":
+    unittest.main()

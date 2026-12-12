@@ -3,8 +3,8 @@
 // Content-Security-Policy that keeps it to its own origin and the social card
 // it names; a Markdown twin links the site's pages by their twins; and every
 // link into the site or the repository resolves, anchors included. And
-// inputs.txt, which sh/dispatch.sh reads to run the site's check only on diffs
-// that can change it, lists every repository file the build reads, and every
+// inputs.txt, whose files quest.toml's site task lists so `just ci` runs the
+// site's check only on diffs that can change it, lists every repository file the build reads, and every
 // one the build, or a routed adapter's README as its next release will publish
 // it, links with an anchor or line range.
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";

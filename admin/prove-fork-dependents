@@ -1,0 +1,144 @@
+#!/usr/bin/env python3
+"""Print the routines whose proofs rerun when s2n-bignum routines change.
+
+usage: prove-fork-dependents [--objects] FORK SUB ROUTINE...
+
+FORK is a copy of s2n-bignum, SUB its architecture directory (`x86` or `arm`),
+and each ROUTINE a changed one as `dir/name.S`, relative to `FORK/SUB`. Prints
+those and every routine whose proof composes theirs, directly or through
+others, one `dir/name.S` per line, sorted, and logs each one it adds to stderr.
+With `--objects`, prints instead those and each routine whose proof theirs load,
+for which the Makefile does not build the object code the loading proof reads.
+
+A proof composes another's theorem in either of two ways, and either suffices:
+the Makefile lists the other's `.native` among its prerequisites, or its
+`.ml` loads, directly or through the files it loads, the other's
+`SUB/proofs/name.ml`. The Makefile alone misses some: `p521_jscalarmul_alt`
+loads `bignum_mod_p521_9` but lists only `bignum_mod_n521_9`.
+
+Fails, so no dependent goes unchecked, when a ROUTINE names no routine, or a
+proof loads a file under a directory of FORK that lacks it.
+Loads from elsewhere are HOL Light's own library, which the fork cannot change.
+"""
+
+import re
+import sys
+from collections import defaultdict, namedtuple
+from pathlib import Path
+
+IMPORT = re.compile(r'\b(?:needs|loadt|loads)\s+"([^"]+)"')
+EDGE = re.compile(r"^(\S+)\.native\s*:(.*)$")
+
+
+class Error(Exception):
+    pass
+
+
+# The routines whose proofs rerun, and those whose object code they read.
+Rerun = namedtuple("Rerun", "proofs objects")
+
+
+def dependents(fork, sub, changed):
+    """The `Rerun` of `changed`, `dir/name.S` routines, as sets of `dir/name`."""
+    base = fork / sub
+    routines = {
+        f"{path.parent.name}/{path.stem}"
+        for path in base.glob("*/*.S")
+        if (base / "proofs" / f"{path.stem}.ml").is_file()
+    }
+    by_name = defaultdict(set)
+    for routine in routines:
+        by_name[routine.split("/")[1]].add(routine)
+
+    needs = defaultdict(set)
+    for line in makefile_lines(base / "Makefile"):
+        if edge := EDGE.match(line):
+            # A rule for a name with no routine, as upstream's x86 Makefile
+            # has for two x25519 byte variants it never added, reruns nothing.
+            needs[edge[1]].update(re.findall(r"(\S+)\.native\b", edge[2]))
+
+    imports = {}
+
+    def loads(path):
+        if path not in imports:
+            imports[path] = IMPORT.findall(path_text(fork / path))
+        return imports[path]
+
+    def reach(root):
+        # Every file a load of `root` runs, through any chain of loads.
+        found, pending = set(), [root]
+        while pending:
+            path = pending.pop()
+            for name in loads(path):
+                if (fork / name).is_file():
+                    if name not in found:
+                        found.add(name)
+                        pending.append(name)
+                elif "/" in name and (fork / name.split("/")[0]).is_dir():
+                    raise Error(f"{path} loads {name}, which {fork.name} lacks")
+        return found
+
+    loaded = {}
+    for routine in routines:
+        name = routine.split("/")[1]
+        loaded[routine] = set()
+        for file in reach(f"{sub}/proofs/{name}.ml"):
+            if m := re.fullmatch(rf"{re.escape(sub)}/proofs/([^/]+)\.ml", file):
+                loaded[routine] |= by_name.get(m[1], set()) - {routine}
+        needs[routine] |= loaded[routine]
+
+    users = defaultdict(set)
+    for user, used in needs.items():
+        if user in routines:
+            for routine in used:
+                users[routine].add(user)
+
+    closure = set()
+    pending = []
+    for routine in changed:
+        if not re.fullmatch(r"[^/]+/[^/]+\.S", routine) or routine[:-2] not in routines:
+            raise Error(f"{routine} names no routine of {sub}")
+        pending.append(routine[:-2])
+    while pending:
+        routine = pending.pop()
+        if routine not in closure:
+            closure.add(routine)
+            pending.extend(users[routine])
+    # A proof reads the object code of each routine proof it loads, which the
+    # Makefile builds only for the prerequisites it lists.
+    objects = closure.union(*(loaded[routine] for routine in closure))
+    return Rerun(closure, objects)
+
+
+def path_text(path):
+    return path.read_text(encoding="utf-8", errors="replace")
+
+
+def makefile_lines(path):
+    # A rule's prerequisites continue onto the next line after a backslash.
+    return re.sub(r"\\\n", " ", path_text(path)).splitlines()
+
+
+def main(argv):
+    if len(argv) < 4 or (argv[1] == "--objects" and len(argv) < 5):
+        print(__doc__, file=sys.stderr)
+        return 2
+    args = argv[1:]
+    objects = args[:1] == ["--objects"]
+    fork, sub, changed = Path(args[objects]), args[objects + 1], args[objects + 2 :]
+    try:
+        rerun = dependents(fork, sub, changed)
+    except Error as error:
+        print(f"admin/prove-fork-dependents: {error}", file=sys.stderr)
+        return 1
+    given = {routine[:-2] for routine in changed}
+    if not objects:
+        for routine in sorted(rerun.proofs - given):
+            print(f"admin/prove-fork-dependents: {routine}.S also reruns: it composes a changed routine", file=sys.stderr)
+    for routine in sorted(rerun.objects if objects else rerun.proofs):
+        print(f"{routine}.S")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

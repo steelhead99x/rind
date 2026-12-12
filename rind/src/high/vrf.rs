@@ -442,21 +442,21 @@ impl PublicKey {
                     p256_encode_to_curve(bytes, alpha).ok_or(Error::BadSignature)?;
                 let minus_c = p256::Scalar::from_bytes_reduced(c_bytes)?.neg();
                 // U = s * G - c * Y, and V = s * H - c * Gamma. No honest
-                // proof has either at infinity, whose encoding is not ptLen
-                // bytes, as the nonce is from 1 to n - 1.
+                // proof has either at infinity, as the nonce is from 1 to
+                // n - 1, but RFC 9381 still hashes its string there.
                 let u = point
                     .public_mul_base_add(&s, &minus_c)
-                    .ok_or(Error::BadSignature)?;
+                    .map(|u| u.to_compressed());
                 let v = p256::Point::public_mul_sum([(&h, &s), (&gamma, &minus_c)])
-                    .ok_or(Error::BadSignature)?;
+                    .map(|v| v.to_compressed());
                 let want = hash!(
                     Sha256Context,
                     &[P256_SUITE, CHALLENGE],
                     bytes,
                     &h_string,
                     gamma_string,
-                    &u.to_compressed(),
-                    &v.to_compressed(),
+                    p256_point_string(&u),
+                    p256_point_string(&v),
                     &[0],
                 );
                 match want[..CHALLENGE_LEN] == *c_bytes {
@@ -669,6 +669,18 @@ fn p256_nonce(x: &p256::Scalar, h_string: &[u8]) -> p256::Scalar {
     }
 }
 
+/// RFC 9381 5.5's `point_to_string` of a compressed point, `None` being the
+/// point at infinity: SEC 1 2.3.3's string, the one byte 0x00 at infinity.
+fn p256_point_string(point: &Option<[u8; p256::Point::COMPRESSED_BYTES]>) -> &[u8] {
+    match point {
+        Some(bytes) => bytes,
+        None => &SEC1_IDENTITY,
+    }
+}
+
+/// SEC 1 2.3.3's string of the point at infinity.
+const SEC1_IDENTITY: [u8; 1] = [0];
+
 /// RFC 9381 5.2's output, from `Gamma`'s encoding: the cofactor is 1.
 fn p256_proof_to_hash(gamma: &[u8; p256::Point::COMPRESSED_BYTES]) -> Output {
     let hash = hash!(Sha256Context, &[P256_SUITE, PROOF_TO_HASH], gamma, &[0]);
@@ -825,6 +837,36 @@ mod tests {
         ));
         assert_eq!(
             public_key.verify(&h(v.alpha), &proof).unwrap_err(),
+            Error::BadSignature
+        );
+    }
+
+    /// RFC 9381 5.3 hashes SEC 1's one-byte 0x00 for a `U` or `V` at
+    /// infinity. Under RFC 9381 B.1's first key `x` and input, `Gamma = x * H`
+    /// and `s = c * x` put both there. `GOOD`'s challenge `c` hashes 0x00 for
+    /// each, and verifies to that example's output, as `Gamma` is the same;
+    /// `BAD`'s hashes 33 zero bytes for each, and does not verify. Both were
+    /// computed with the `sha2` crate's SHA-256, which shares no code with
+    /// rind's, and are fixed here so the test runs where `sha2` does not build.
+    #[test]
+    fn verifies_u_and_v_at_infinity() {
+        const GOOD: &str = "035b5c726e8c0e2c488a107c600578ee75cb702343c153cb1eb8dec77f4b5071b4f5b8891fee7f7da5617dfc8ebc9504c9e311325ea727dbbeed47f9e2ed47f59104aabc2565239b7650d3cd39e20bed4a";
+        const BAD: &str = "035b5c726e8c0e2c488a107c600578ee75cb702343c153cb1eb8dec77f4b5071b4236f39955beec939e371a87d6633710c4df2fe9a0bcf2c047f4cdcc6ca6a3c85393841818b7291a5fc14298c283473ac";
+        let v = &VECTORS[0];
+        let public_key = PublicKey::new(v.algorithm, &h(v.public_key)).unwrap();
+        let alpha = h(v.alpha);
+
+        // `s` is `c * x`, so `U = s * G - c * Y` is at infinity.
+        let x = p256::Scalar::from_bytes_checked(&h(v.secret_key)).unwrap();
+        let good = h(GOOD);
+        let c = p256::Scalar::from_bytes_reduced(&good[33..49]).unwrap();
+        let zero = p256::Scalar::from_bytes_reduced(&[0; 32]).unwrap();
+        assert_eq!(good[49..], c.mul_add(&x, &zero).as_bytes());
+
+        let output = public_key.verify(&alpha, &good).unwrap();
+        assert_eq!(output.as_ref(), h(v.output));
+        assert_eq!(
+            public_key.verify(&alpha, &h(BAD)).unwrap_err(),
             Error::BadSignature
         );
     }

@@ -16,7 +16,7 @@ set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 upstream=.tmp/upstream
 
-for name in aws-lc boringssl openssl hacl-star verified-garbage mlkem-native s2n-bignum; do
+for name in aws-lc aws-lc-verification boringssl openssl hacl-star verified-garbage mlkem-native s2n-bignum; do
     admin/upstream "$name"
 done
 
@@ -35,6 +35,16 @@ if ! diff -u --label "$fork/RIND.md" --label "changed from upstream" <(echo "$li
     echo "admin/regenerate: $fork/RIND.md lists other files than those that differ from upstream's" >&2
     exit 1
 fi
+
+# Validate both sets of quote inputs before replacing either output.
+quotes=$(mktemp -d .tmp/proof-quotes.XXXXXX)
+trap 'rm -rf "$quotes"' EXIT
+admin/import-proof-quotes --output-dir "$quotes" hacl-star "$upstream/hacl-star"
+admin/import-proof-quotes --output-dir "$quotes" aws-lc-verification "$upstream/aws-lc-verification"
+for name in hacl-star aws-lc-verification; do
+    rm -rf "proofs/upstream-statements/$name"
+    mv "$quotes/$name" proofs/upstream-statements/
+done
 
 # Deleted first, so a file nothing regenerates shows as deleted.
 find rind/src/low/*/aws_lc rind/src/low/*/boringssl rind/src/low/*/openssl rind/src/low/*/hacl rind/src/low/*/vg rind/src/low/aarch64/mlkem_native rind/src/low/x86_64/chacha20poly1305 rind/src/low/x86_64/aes_gcm_vaes -type f -delete
@@ -64,6 +74,7 @@ admin/p384-precomp
 admin/p521-precomp
 
 generated=(rind/src proofs/verified-garbage/RindIsa/X86_64/ChaCha20Poly1305.lean
+    proofs/upstream-statements/hacl-star proofs/upstream-statements/aws-lc-verification
     proofs/verified-garbage/RindIsa/X86_64/AesGcmAvx2.lean proofs/verified-garbage/RindIsa/X86_64/AesGcmAvx512.lean
     proofs/verified-garbage/AvxIfma/Plan.lean)
 if [[ -n "$(git status --porcelain -- "${generated[@]}")" ]]; then

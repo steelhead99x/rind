@@ -41,44 +41,6 @@ theorem loop_ghost {α β : Type} (inv : ℕ → α → Prop) (post : β → Pro
       obtain ⟨n', hinv', hlt⟩ := hr
       exact ih (B - n') (by omega) n' rfl x' hinv'
 
-/-- A loop whose every turn keeps `inv` meets `post` if it returns: no
-termination argument. -/
-theorem loop_dspec {α β : Type} (inv : α → Prop) (post : β → Prop)
-    (body : α → Result (ControlFlow α β))
-    (hBody : ∀ x, inv x → body x ⦃ r => match r with
-      | .done y => post y
-      | .cont x' => inv x' ⦄div) :
-    ∀ x, inv x → loop body x ⦃ post ⦄div := by
-  suffices h : ∀ x : {x // inv x}, loop body x.1 ⦃ post ⦄div from fun x hx => h ⟨x, hx⟩
-  dspec_induction loop
-  intro loop' ih x
-  apply WP.dspec_bind (hBody x.1 x.2)
-  intro r hr
-  cases r with
-  | cont x' => exact ih ⟨x', hr⟩
-  | done y => simpa using hr
-
-/-- `range_loop'` without termination: if the loop returns, it meets `post`. -/
-theorem range_loop_dspec {σ τ : Type} (n : ℕ) (inv : ℕ → σ → Prop) (post : τ → Prop)
-    (body : core.ops.range.Range Usize × σ → Result (ControlFlow (core.ops.range.Range Usize × σ) τ))
-    (hbody : ∀ (it : core.ops.range.Range Usize) (s : σ), it.end.val = n → it.start.val ≤ n →
-      inv it.start.val s →
-      body (it, s) ⦃ r => match r with
-        | .done y => post y
-        | .cont x => x.1.end.val = n ∧ x.1.start.val = it.start.val + 1 ∧ it.start.val < n ∧
-            inv x.1.start.val x.2 ⦄div)
-    (it : core.ops.range.Range Usize) (s : σ) (he : it.end.val = n) (hs : it.start.val ≤ n)
-    (hinv : inv it.start.val s) :
-    loop body (it, s) ⦃ post ⦄div := by
-  refine loop_dspec (fun x => x.1.end.val = n ∧ x.1.start.val ≤ n ∧ inv x.1.start.val x.2) post body ?_
-    (it, s) ⟨he, hs, hinv⟩
-  rintro ⟨it, s⟩ ⟨he, hs, hinv⟩
-  apply WP.dspec_mono (hbody it s he hs hinv)
-  rintro (x | y) h
-  · obtain ⟨h1, h2, h3, h4⟩ := h
-    exact ⟨h1, by omega, h4⟩
-  · exact h
-
 /-- `loop_dspec` with a postcondition that depends on the starting state: each turn
 that continues hands its own on. -/
 theorem loop_dspec_dep {α β : Type} (inv : α → Prop) (post : α → β → Prop) (body : α → Result (ControlFlow α β))

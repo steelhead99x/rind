@@ -18,7 +18,7 @@ exponent's bytes, and the input's and the result's bytes or words.
 
 The `-- portable:` lines and the sections marked as this target's alone are
 kept for the portable backend's copy, which `admin/prove` no longer writes
-while that proof is parked (quest/m4/verified/rsa-verify-portable-four-product.md):
+while that proof is parked (quest/m1/rsa-verify-portable-four-product.md):
 its `public_op` has no IFMA path, and its `public_op_spec` takes no
 `IfmaCheckReturns`.
 -/

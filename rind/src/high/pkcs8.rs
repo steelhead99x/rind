@@ -28,7 +28,7 @@ impl<'a> Key<'a> {
         algorithms: &[&asn1::ObjectId],
         parameters: Option<asn1::Any<'_>>,
     ) -> Result<Self, Error> {
-        let oak: pkix::OneAsymmetricKey<'_> = asn1::decode_key(slice)?;
+        let mut oak: pkix::OneAsymmetricKey<'_> = asn1::decode_key(slice)?;
 
         if oak.version == pkix::Pkcs8Version::Pkcs8v1 && oak.publicKey.0.is_some() {
             return Err(KeyFormatError::UnsupportedPkcs8Version.into());
@@ -38,7 +38,9 @@ impl<'a> Key<'a> {
             return Err(KeyFormatError::MismatchedPkcs8Algorithm.into());
         }
 
-        if oak.privateKeyAlgorithm.parameters != parameters {
+        let (found, same) = asn1::same_any(oak.privateKeyAlgorithm.parameters, parameters);
+        oak.privateKeyAlgorithm.parameters = found;
+        if !same {
             return Err(KeyFormatError::MismatchedPkcs8Parameters.into());
         }
 

@@ -196,9 +196,8 @@ impl fmt::Debug for AesCtr {
     }
 }
 
-/// An AES key that encrypts in CBC mode, as WebCrypto's AES-CBC, pyca's
-/// `modes.CBC`, and Dart's `AesCbc` do; held in the module, which wipes it
-/// on drop.
+/// An AES key for CBC mode, as in WebCrypto's AES-CBC and pyca's
+/// `modes.CBC`. The module holds the key and wipes it on drop.
 ///
 /// CBC is unauthenticated, so anyone who can alter a ciphertext and learn
 /// whether it decrypted can decrypt it: Vaudenay's padding oracle needs only

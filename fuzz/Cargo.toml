@@ -32,7 +32,6 @@ curve25519-dalek = { version = "5.1", default-features = false }
 arrayvec = "0.7"
 dimpl = { version = "0.9", default-features = false, features = ["aws-lc-rs", "_crypto-common"] }
 rind-dimpl = { path = "../rind-dimpl" }
-rind-openssl = { path = "../rind-openssl" }
 rind-rcgen = { path = "../rind-rcgen" }
 rind-rustls = { path = "../rind-rustls" }
 rind-str0m = { path = "../rind-str0m" }
@@ -72,7 +71,7 @@ p521 = { version = "0.14", default-features = false, features = ["ecdh", "ecdsa"
 # The textbook curves in `rind/src/test/reference.rs`, the oracle on armv7
 # and the portable backend where every crate covering a curve runs rind's.
 num-bigint = "0.5"
-hpke-rs = { version = "0.8", default-features = false, features = ["hazmat", "rustcrypto", "std"] }
+hpke-rs = { version = "0.8", default-features = false, features = ["draft-ietf-hpke-pq", "hazmat", "libcrux", "rustcrypto", "std"] }
 # rind's fork: UPSTREAM.md's Forks, "blind-rsa-signatures".
 blind-rsa-signatures = { path = "../thirdparty/blind-rsa-signatures", default-features = false }
 akd_core = { version = "0.13", default-features = false, features = ["vrf"] }
@@ -99,10 +98,6 @@ x-wing = { version = "0.1.1", default-features = false }
 
 [dependencies.rind]
 path = "../rind"
-
-# The bindings whose C ABIs the `dart`, `python`, and `fips` targets drive.
-[dependencies.rind-dart]
-path = "../rind-dart"
 
 # CPython, linked only under cargo fuzz, so a workspace build needs no
 # libpython.
@@ -285,20 +280,6 @@ bench = false
 [[bin]]
 name = "str0m"
 path = "fuzzer/str0m.rs"
-test = false
-doc = false
-bench = false
-
-[[bin]]
-name = "openssl"
-path = "fuzzer/openssl.rs"
-test = false
-doc = false
-bench = false
-
-[[bin]]
-name = "dart"
-path = "fuzzer/dart.rs"
 test = false
 doc = false
 bench = false

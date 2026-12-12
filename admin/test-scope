@@ -2,7 +2,8 @@
 
 # Usage: admin/test-scope args CHANGED_FILE MERGE_BASE
 #        admin/test-scope units CARGO_ARGS...
-#        admin/test-scope check
+#        admin/test-scope check [--workspace | -p PACKAGE ...]
+#        admin/test-scope adapters CHANGED_FILE MERGE_BASE
 #
 # Scopes `just check`'s rind tests to the primitive families a diff touches,
 # by the map in admin/test-scope.toml.
@@ -22,22 +23,33 @@
 # rind, so the listing builds nothing that run does not, such as a test
 # binary a crate's `test = false` leaves out.
 #
-# `check` fails unless the map covers every test and file: every test under
+# `adapters` prints, one per line, the workspace crates depending on rind
+# whose [adapters] families the diff touches none of, for sh/select.sh to
+# leave out: by the scoping `args` applies, so nothing when any changed path
+# under rind/ is not Rust source. It first fails unless [modules] and
+# [adapters] are complete and each narrow crate's families are those of the
+# rind paths its Rust files name, so a crate that starts calling another
+# family fails before it can be skipped wrongly.
+#
+# `check` fails unless the map covers every test and file, and sh/select.sh
+# selects the crates SELECTIONS expects: every test under
 # rind/tests/ is listed, every listed test and unit test exists, every family
 # names a file, and, for each set of families a file under rind/src/{low,mid,
-# high}/ belongs to, `cargo nextest list` with that set's arguments selects
-# exactly the tests the map gives it. Build it as `just check` builds rind's
-# tests, under the same profile and wrapper, so the two share their build.
-# It takes no Cargo argument, since one such as `--features` would change the
-# test set the later listings compare with.
+# high}/ belongs to, nextest selects exactly the tests the map gives it.
+# Build it as `just check` builds rind's tests, under the same profile and
+# wrapper. Pass the same packages and Cargo targets to every listing to
+# keep Cargo's features and artifacts shared.
+# The inventory includes only rind's tests. When the shared build selects
+# other packages, also check rind's tests with only rind's Cargo features.
 
-import json, pathlib, re, subprocess, sys, tomllib
+import argparse, json, pathlib, re, subprocess, sys, tempfile, tomllib
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 MAP = pathlib.Path(__file__).with_suffix(".toml")
 LAYERS = ("low", "mid", "high")
 SHARED = "shared"
-NEXTEST = ["cargo", "nextest", "list", "--locked", "--cargo-profile", "test-fast", "--message-format", "json", "--run-ignored", "all"]
+TEST_PROFILE = "test-fast"
+NEXTEST = ["cargo", "nextest", "list", "--locked", "--cargo-profile", TEST_PROFILE, "--message-format", "json", "--run-ignored", "all"]
 
 
 def load():
@@ -79,16 +91,17 @@ def matches(entry, test):
 
 
 def binaries():
-    """The integration test targets, which Cargo finds as rind/tests/*.rs."""
-    return sorted(p.stem for p in (ROOT / "rind/tests").glob("*.rs"))
+    """The integration test targets, which Cargo finds as rind/tests/NAME.rs and rind/tests/NAME/main.rs."""
+    tests = ROOT / "rind/tests"
+    return sorted([p.stem for p in tests.glob("*.rs")] + [p.parent.name for p in tests.glob("*/main.rs")])
 
 
 def module_regex(families, names):
     return "(^|::)(" + "|".join(families[n].pattern for n in sorted(names)) + ")::"
 
 
-def arguments(families, units, tests, touched):
-    """Target selectors and a filter that run what the map gives the touched families."""
+def selection(families, units, tests, touched):
+    """Integration test targets and filter for the touched families."""
     owners = touched | {SHARED}
     others = set(families) - touched
     # A unit test runs unless only untouched families own it.
@@ -109,11 +122,8 @@ def arguments(families, units, tests, touched):
                 terms.append(f"(binary(={binary}) & test(/^{entry}/))")
             else:
                 terms.append(f"(binary(={binary}) & test(={entry}))")
-    selectors = ["--lib"]
-    for binary in binaries():
-        if not binary.startswith("crosschecks_") or binary in needed:
-            selectors += ["--test", binary]
-    return selectors + ["-E", " | ".join(terms)]
+    selected = [binary for binary in binaries() if not binary.startswith("crosschecks_") or binary in needed]
+    return selected, " | ".join(terms)
 
 
 # The first line of a public item, or of an impl, which changes the API it
@@ -199,9 +209,172 @@ def scope(families, changed, merge_base):
     return touched, None
 
 
+WILDCARD = "*"
+# A rind path an adapter names: `rind::NAME`, `::rind::NAME`, or a brace
+# group, `rind::{a, b::{c}}`, whose first segments are read separately.
+RIND_PATH = re.compile(r"(?<![\w:])(?:::)?rind::(\{|\*|\w+)")
+GROUP_NAME = re.compile(r"\w+|\*")
+ALIASES_RIND = re.compile(r"\buse\s+[\w:$]+\s+as\s+rind\s*;")
+# rind bound to another name, whose paths RIND_PATH cannot follow.
+RIND_ALIASED = re.compile(r"\b(?:use|extern\s+crate)\s+(?:::)?rind\s+as\s+\w+")
+
+
+def group_names(text, i):
+    """The first segment of each path in the brace group opening before text[i]."""
+    depth, expect, names = 1, True, []
+    while depth and i < len(text):
+        c = text[i]
+        if text.startswith("//", i):
+            i = text.find("\n", i) % (len(text) + 1)
+            continue
+        if c == "{":
+            depth += 1
+        elif c == "}":
+            depth -= 1
+        elif depth == 1 and c == ",":
+            expect = True
+        elif depth == 1 and expect and (m := GROUP_NAME.match(text, i)):
+            # `self` binds rind itself, whose later paths RIND_PATH reads,
+            # unless renamed, which it cannot follow.
+            if m.group() != "self":
+                names.append(m.group())
+            elif re.match(r"\s+as\b", text[m.end():]):
+                names.append(WILDCARD)
+            expect = False
+            i = m.end()
+            continue
+        i += 1
+    return names
+
+
+def rind_names(text):
+    """The names under rind's root a Rust file's paths start with."""
+    names = {WILDCARD} if RIND_ALIASED.search(text) else set()
+    for m in RIND_PATH.finditer(text):
+        names.update(group_names(text, m.end()) if m[1] == "{" else [m[1]])
+    return names
+
+
+def public_paths(families):
+    """Each name rind's root exports, and the families of the files under
+    rind/src/{low,mid,high}/ its re-exports come from: a lower bound on its
+    [modules] entry, which also counts the families its code calls into."""
+    found, current = {}, None
+    for line in (ROOT / "rind/src/lib.rs").read_text().splitlines():
+        if m := re.match(r"pub mod (\w+)\s*([{;])", line):
+            current = m[1] if m[2] == "{" else None
+            found[m[1]] = set()
+        elif m := re.match(r"pub use [\w:]*?(\{[^}]*\}|\w+);", line):
+            for name in re.findall(r"\w+", m[1]):
+                found[name] = set()
+        elif line == "}":
+            current = None
+        if current is None:
+            continue
+        for path in re.findall(r"(?:crate|super)::((?:low|mid|high)(?:::\w+)+)", line):
+            segments = path.split("::")
+            for k in range(len(segments), 1, -1):
+                base = ROOT / "rind/src" / "/".join(segments[:k])
+                file = base.with_suffix(".rs") if base.with_suffix(".rs").is_file() else base / "mod.rs"
+                if file.is_file():
+                    found[current] |= file_families(families, str(file.relative_to(ROOT))) or set()
+                    break
+    return found
+
+
+def workspace():
+    """Each workspace crate's directory, by name, and the names of those depending on rind."""
+    metadata = json.loads(subprocess.run(
+        ["cargo", "metadata", "--format-version", "1", "--no-deps", "--locked"],
+        cwd=ROOT, check=True, stdout=subprocess.PIPE, text=True,
+    ).stdout)
+    dirs = {p["name"]: pathlib.Path(p["manifest_path"]).parent.relative_to(ROOT) for p in metadata["packages"]}
+    dependents = {p["name"] for p in metadata["packages"] if any(d["name"] == "rind" and d.get("path") for d in p["dependencies"])}
+    return dirs, dependents
+
+
+def load_reach(families):
+    """The [modules] and [adapters] tables, after checking them against rind's
+    root and each crate depending on rind."""
+    data = tomllib.loads(MAP.read_text())
+    modules, adapters = data["modules"], data["adapters"]
+    known = set(families) | {WILDCARD}
+    errors = []
+    for where, entries in (("modules", modules), ("adapters", adapters)):
+        for name, owners in entries.items():
+            for owner in owners:
+                if owner not in known:
+                    errors.append(f"[{where}] '{name}' names unknown family '{owner}'")
+            if WILDCARD in owners and len(owners) > 1:
+                errors.append(f"[{where}] '{name}' names '{WILDCARD}' beside other families")
+    paths = public_paths(families)
+    for name in sorted(set(paths) - set(modules)):
+        errors.append(f"rind exports {name}, which [modules] does not list")
+    for name in sorted(set(modules) - set(paths)):
+        errors.append(f"[modules] '{name}' is nothing rind/src/lib.rs exports")
+    for name, lower in sorted(paths.items()):
+        if name in modules and WILDCARD not in modules[name] and (lost := lower - set(modules[name])):
+            errors.append(f"[modules] '{name}' re-exports code of {sorted(lost)}, which it does not list")
+    dirs, dependents = workspace()
+    for name in sorted(dependents - set(adapters)):
+        errors.append(f"{name} depends on rind but [adapters] does not list it")
+    for name in sorted(set(adapters) - dependents):
+        errors.append(f"[adapters] '{name}' is no workspace crate depending on rind")
+    nested = {d for d in dirs.values() if d != pathlib.Path(".")}
+    for name in sorted(set(adapters) & dependents):
+        if WILDCARD in adapters[name]:
+            continue
+        crate = dirs[name]
+        files = git("ls-files", "--cached", "--others", "--exclude-standard", "--", f"{crate}/*.rs").splitlines()
+        derived = set()
+        for file in files:
+            path = pathlib.Path(file)
+            # Deleted from the working tree but not yet from the index.
+            if not (ROOT / path).is_file():
+                continue
+            # A crate nested in this one, such as rind-fips/module, is its own.
+            if any(d != crate and d.is_relative_to(crate) and path.is_relative_to(d) for d in nested):
+                continue
+            text = (ROOT / path).read_text()
+            for used in rind_names(text):
+                if used in modules:
+                    derived |= set(modules[used])
+                elif used == WILDCARD:
+                    derived.add(WILDCARD)
+                # A file naming another crate `rind`, as rind-signature's
+                # tests do rind_signature's modules, names its paths too.
+                elif not ALIASES_RIND.search(text):
+                    errors.append(f"{file} names rind::{used}, which [modules] does not list")
+        if WILDCARD in derived:
+            derived = {WILDCARD}
+        if derived != set(adapters[name]):
+            errors.append(f"[adapters] {name} = {sorted(adapters[name])}, but the rind paths its Rust files name reach {sorted(derived)}")
+    if errors:
+        sys.exit("\n".join(f"error: {MAP.name}: {e}" for e in errors))
+    return modules, adapters
+
+
+def skipped(adapters, touched):
+    """The crates depending on rind that a change to the touched families leaves untouched."""
+    return sorted(name for name, owners in adapters.items() if WILDCARD not in owners and not touched & set(owners))
+
+
+def adapters_command(changed_file, merge_base):
+    families, _, _ = load()
+    _, adapters = load_reach(families)
+    changed = [line for line in pathlib.Path(changed_file).read_text().splitlines() if line]
+    # A file under rind/ other than Rust source, such as a key a fuzz target
+    # includes, reaches crates by no import.
+    if any(p.startswith("rind/") and not p.endswith(".rs") for p in changed):
+        return
+    touched, _ = scope(families, changed, merge_base)
+    if touched is not None:
+        print("\n".join(skipped(adapters, touched)))
+
+
 def units_command(cargo_args):
     _, units, _ = load()
-    lib = {name for binary, name in listing(cargo_args, packages=()) if binary == "rind"}
+    lib = {name for binary, name in listed_tests(suites(cargo_args, packages=())) if binary == "rind"}
     if stale := [name for name in units if name not in lib]:
         sys.exit("\n".join(f"error: {MAP.name}: [units] names {name}, which is no unit test of rind" for name in stale))
 
@@ -214,16 +387,21 @@ def args_command(changed_file, merge_base):
         print(f"test-scope: every rind test, since {why}", file=sys.stderr)
         return
     print(f"test-scope: rind's tests for {' '.join(sorted(touched))}", file=sys.stderr)
-    print("\n".join(arguments(families, units, tests, touched)))
+    selected, expression = selection(families, units, tests, touched)
+    selectors = [arg for binary in selected for arg in ("--test", binary)]
+    print("\n".join(["--lib", *selectors, "-E", expression]))
 
 
-def listing(args, packages=("-p", "rind")):
-    """Each test of rind's that `cargo nextest list` selects, as (binary, name)."""
+def suites(args, packages):
+    """The rind binary inventory from `cargo nextest list`."""
     out = subprocess.run(NEXTEST + [*packages, *args], cwd=ROOT, check=True, stdout=subprocess.PIPE, text=True).stdout
+    return [suite for suite in json.loads(out)["rust-suites"].values() if suite["package-name"] == "rind"]
+
+
+def listed_tests(suites):
+    """Each selected test as (binary, name)."""
     found = set()
-    for suite in json.loads(out)["rust-suites"].values():
-        if suite["package-name"] != "rind":
-            continue
+    for suite in suites:
         binary = suite["binary-name"] if suite["kind"] != "lib" else "rind"
         for name, case in suite["testcases"].items():
             if case["filter-match"]["status"] == "matches":
@@ -246,28 +424,87 @@ SIGNATURES = [
 ]
 
 
-def check_command():
-    families, units, tests = load()
+# Rust snippets and the names rind_names finds in each.
+RIND_NAMES = [
+    ("use rind::kem::MlKem768;\nrind::digest::sha256(b\"\");\n", {"kem", "digest"}),
+    ("use ::rind::{aead, signature::{Signer}};\n", {"aead", "signature"}),
+    ("use rind::{self, rand};\n", {"rand"}),
+    ("use rind::{self as crypto, rand};\n", {WILDCARD, "rand"}),
+    ("use rind as crypto;\ncrypto::kem::MlKem768::generate();\n", {WILDCARD}),
+    ("let message = b\"rind as an OpenSSL provider\";\n", set()),
+]
+
+
+# What sh/select.sh selects for a diff: a private edit to ML-KEM, by a path
+# no commit holds so the checkout's own diff cannot add a signature change,
+# leaves out the crates calling no ML-KEM code; one to a file no family names
+# leaves out none.
+SELECTIONS = [
+    # rind-rcgen's tests run on rind-rustls, which a change to rind reaches
+    # whatever its families; rind-str0m links only rind-rcgen's library.
+    ("rind/src/mid/mlkem_select_test.rs", {"rind-kem", "rind-openmls", "rind-aws-lc-rs", "rind-rustls", "rind-rcgen"},
+     {"rind-digest", "rind-aead", "rind-signature", "rind-jsonwebtoken", "rind-dimpl", "rind-object-store", "rind-rand-core", "rind-timing", "rind-str0m"}),
+    ("rind/src/lib.rs", {"rind-digest", "rind-aead", "rind-signature", "rind-rand-core", "rind-kem"}, set()),
+]
+
+
+def selection_errors():
     errors = []
+    for path, want, skip in SELECTIONS:
+        with tempfile.NamedTemporaryFile("w", suffix=".txt") as changed:
+            changed.write(f"{path}\n")
+            changed.flush()
+            out = subprocess.run(["sh/select.sh", changed.name, "", "--merge-base", "HEAD"], cwd=ROOT, check=True, stdout=subprocess.PIPE, text=True).stdout
+        got = set(out.split()) - {"-p"}
+        if lost := want - got:
+            errors.append(f"sh/select.sh skips {sorted(lost)} for a change to {path}")
+        if kept := skip & got:
+            errors.append(f"sh/select.sh selects {sorted(kept)} for a change to {path}")
+    return errors
+
+
+def check_command(packages):
+    families, units, tests = load()
+    load_reach(families)
+    errors = selection_errors()
+    for text, want in RIND_NAMES:
+        if rind_names(text) != want:
+            errors.append(f"rind_names finds {sorted(rind_names(text))}, not {sorted(want)}, in {text!r}")
     for text, want in SIGNATURES:
         if signature_lines(text) != want:
             errors.append(f"signature_lines finds {sorted(signature_lines(text))}, not {sorted(want)}, in {text!r}")
-    every = listing(["--tests"])
+    built = suites(["--tests", "-E", "package(=rind)"], packages)
+    if packages != ["-p", "rind"]:
+        # Other packages can enable dev-dependency features unavailable to a
+        # scoped `-p rind` run. Type-check that configuration without relinking
+        # the test binaries.
+        subprocess.run(
+            ["cargo", "check", "--locked", "--profile", TEST_PROFILE, "-p", "rind", "--tests"],
+            cwd=ROOT, check=True,
+        )
+    present = {suite["binary-name"] for suite in built if suite["kind"] == "test"}
+    if not any(suite["kind"] == "lib" for suite in built):
+        errors.append("the shared test build omits rind's library tests")
+    every = listed_tests(built)
     lib = {name for binary, name in every if binary == "rind"}
 
     listed = {binary for binary, _ in every if binary != "rind"}
     for binary in sorted(set(binaries()) - set(tests)):
-        errors.append(f"rind/tests/{binary}.rs has no [tests.{binary}] table")
+        errors.append(f"rind/tests/ target {binary} has no [tests.{binary}] table")
     for binary in sorted(set(tests) - set(binaries())):
-        errors.append(f"[tests.{binary}] names no file rind/tests/{binary}.rs")
+        errors.append(f"[tests.{binary}] names no rind/tests/ target")
     if listed - set(binaries()):
-        errors.append(f"nextest lists test binaries with no rind/tests/NAME.rs: {sorted(listed - set(binaries()))}")
+        errors.append(f"nextest lists test binaries rind/tests/ has no file for: {sorted(listed - set(binaries()))}")
     for binary, name in sorted(every):
         if binary != "rind" and not any(matches(e, name) for e in tests.get(binary, {})):
             errors.append(f"{binary}::{name} is in no family and not shared; list it under [tests.{binary}]")
     for binary, entries in tests.items():
         for entry in entries:
-            if entry != "*" and not any(b == binary and matches(entry, n) for b, n in every):
+            # A whole binary, or a whole file of one, may hold no test on this
+            # host, as tests/it/cpu.rs holds none off x86_64.
+            file = ROOT / f"rind/tests/{binary}/{entry.removesuffix('::')}.rs"
+            whole = entry == "*" or (entry.endswith("::") and file.is_file())
+            if not whole and not any(b == binary and matches(entry, n) for b, n in every):
                 errors.append(f"[tests.{binary}] '{entry}' matches no test")
     for name in units:
         if name not in lib:
@@ -282,6 +519,7 @@ def check_command():
     if errors:
         sys.exit("\n".join(f"error: {e}" for e in errors))
 
+    missing = set()
     for touched in sorted((s for s in sets if s), key=sorted):
         owners = touched | {SHARED}
         want = set()
@@ -292,13 +530,22 @@ def check_command():
                     want.add((binary, name))
             elif any(matches(e, name) and owners & set(f) for e, f in tests[binary].items()):
                 want.add((binary, name))
-        got = listing(arguments(families, units, tests, set(touched)))
+        selected, expression = selection(families, units, tests, set(touched))
+        absent = set(selected) - present
+        if absent:
+            missing.update(absent)
+            continue
+        # Apply the scoped run's Cargo target selection to the full test build.
+        targets = " | ".join(["kind(lib)", *(f"(kind(test) & binary(={name}))" for name in selected)])
+        got = listed_tests(suites(["--tests", "-E", f"package(=rind) & ({targets}) & ({expression})"], packages))
         label = f"{' '.join(sorted(touched))} (as for {sets[touched]})"
         for binary, name in sorted(want - got):
             errors.append(f"{label}: the scoped run skips {binary}::{name}")
         for binary, name in sorted(got - want):
             errors.append(f"{label}: the scoped run selects {binary}::{name}, which the map does not give it")
         print(f"test-scope: {label}: {len(got)} of {len(every)} tests", file=sys.stderr)
+    for binary in sorted(missing):
+        errors.append(f"the shared test build omits scoped rind/tests/ target {binary}")
     shared = sets.get(frozenset())
     if shared:
         print(f"test-scope: files in no family, such as {shared}, run every test", file=sys.stderr)
@@ -310,12 +557,22 @@ def main():
     match sys.argv[1:]:
         case ["args", changed_file, merge_base]:
             args_command(changed_file, merge_base)
+        case ["adapters", changed_file, merge_base]:
+            adapters_command(changed_file, merge_base)
         case ["units", *cargo_args] if cargo_args:
             units_command(cargo_args)
-        case ["check"]:
-            check_command()
+        case ["check", *cargo_args]:
+            parser = argparse.ArgumentParser(prog="admin/test-scope check")
+            selection = parser.add_mutually_exclusive_group()
+            selection.add_argument("--workspace", action="store_true")
+            selection.add_argument("-p", "--package", action="append")
+            args = parser.parse_args(cargo_args)
+            packages = ["--workspace"] if args.workspace else [
+                arg for name in (args.package or ["rind"]) for arg in ("-p", name)
+            ]
+            check_command(packages)
         case _:
-            sys.exit("usage: admin/test-scope args CHANGED_FILE MERGE_BASE | units CARGO_ARGS... | check")
+            sys.exit("usage: admin/test-scope args CHANGED_FILE MERGE_BASE | adapters CHANGED_FILE MERGE_BASE | units CARGO_ARGS... | check [--workspace | -p PACKAGE ...]")
 
 
 if __name__ == "__main__":

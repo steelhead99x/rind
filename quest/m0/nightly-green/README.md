@@ -20,17 +20,18 @@ Scheduled runs on `main`, 2026-11-23 to 2026-11-30, and what each failure was (f
 - `prove` on 2026-11-25: fixed. A `spec-tests` row hit its 90-minute limit before the five-way split; the rows now take 27 to 41 minutes.
 - `prove` pushes on 2026-11-30: fixed, but noted here because the nightly runs the same jobs. `lean` failed on Aeneas's translation of the derived `Clone` from [kixel-ai/rind#1227](https://github.com/kixel-ai/rind/pull/1227) ([run 46332910918](https://github.com/kixel-ai/rind/actions/runs/46332910918)), fixed by [kixel-ai/rind#1256](https://github.com/kixel-ai/rind/pull/1256). `keys` failed in `admin/apple-bytes` on an `X86_64_RELOC_SIGNED_1` relocation from 03:25 to 15:37 ([run 46452526891](https://github.com/kixel-ai/rind/actions/runs/46452526891)), fixed by [kixel-ai/rind#1277](https://github.com/kixel-ai/rind/pull/1277).
 
-Still red, on causes this epic's quests and requirements own:
+Still red or failing time limits, on causes this epic's children and requirements own:
 
-- `build` 3/7, latest [run 46324616672](https://github.com/kixel-ai/rind/actions/runs/46324616672): `i686-windows` fails `zeroing::mlkem` on X-Wing, and `build (windows-latest, stable)` and `build (ubuntu-latest, nightly)` kill `voprf::tests::largest_batch` at nextest's 900-second bound on the AVX-512-denied tier. The code fix (the AVX2 ristretto255 port runs straight-line, and the test no longer multiplies 65536 times) waits on a dispatched `build` to confirm it on hosted runners.
-- `coverage` 2/7: the `gate` job has failed against the baseline since 2026-11-26, and since 2026-11-29 the `measure (ubuntu-24.04-arm, armv7)` row fails X-Wing's zeroing too ([run 46325235411](https://github.com/kixel-ai/rind/actions/runs/46325235411)).
-- `prove`: `cosim` hit its 45-minute limit in 5 of 19 runs on `main` since 2026-11-27.
+- `build` (`voprf::tests::largest_batch` 900s timeout on AVX-512-denied debug tiers), `fuzz` (`replay-armv7` OPRF `BigUint` oracle timeout), and `miri` (`voprf::tests::round_trips` on `s390x`): all three paths leave `rind` when [remove-niche-protocols](/quest/m0/slim-down/remove-niche-protocols.md) lands.
+- `coverage`: the `gate` job baseline ([coverage-gate-baseline.md](/quest/m0/coverage-gate-baseline.md)) and x86 native timeout (`x86-coverage-scope.md`).
+- `prove`: `cosim` hits its 45-minute limit (`cosim-time-limit.md`), and `lean` hits its 90-minute / 16 GiB limits (`prove-lean-time-limit.md`).
+- `ctgrind` (`ct-binsec-stubs.md`) and `x86-cpu` (`x86-cpu-slhdsa-sde.md`), plus unifying scheduled runs under `one-nightly.md`.
 
 ## Required
 
 - [coverage-gate-baseline](/quest/m0/coverage-gate-baseline.md) - the coverage gate's baseline failure
+- [remove-niche-protocols](/quest/m0/slim-down/remove-niche-protocols.md) - deletes the VOPRF/OPRF code causing the `build`, `fuzz`, and `miri` timeouts
 
 ## Related
 
 - [release-checks](/quest/m0/release-checks/README.md) - what gates releases now
-- [merge-gate-batching](/quest/m0/ci-speed/merge-gate-batching.md) - moves checks off the merge queue into the batched runs this epic keeps green

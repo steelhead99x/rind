@@ -1808,7 +1808,7 @@ mod tests {
     }
 
     // The context and `mu` vectors need crate access, so these live here
-    // rather than in `tests/wycheproof.rs`.
+    // rather than in `tests/it/wycheproof.rs`.
     #[derive(serde::Deserialize)]
     struct WycheproofGroup {
         #[serde(default, rename = "privateSeed", with = "hex::serde")]

@@ -377,6 +377,8 @@ impl TryFrom<Vec<u8>> for KeyPair {
     /// Loads a private key, finding its algorithm and encoding as
     /// `rustls_pki_types` does; RSA keys sign with SHA-256.
     fn try_from(key: Vec<u8>) -> Result<Self, Error> {
+        // Wiped once loaded or refused, as aws-lc-rs's backend does.
+        let key = zeroize::Zeroizing::new(key);
         Self::try_from(key.as_slice())
     }
 }

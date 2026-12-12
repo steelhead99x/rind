@@ -45,7 +45,11 @@ impl PublicKey {
     pub(crate) fn decompress<'a>(bytes: &[u8], output: &'a mut [u8]) -> Result<&'a [u8], Error> {
         let _entry = low::Entry::new_public();
         let point = Affine::from_compressed(bytes)?;
-        let output = output.get_mut(..Self::BYTES).ok_or(Error::WrongLength)?;
+        // A `let`-`else` rather than `ok_or` and `?`, which Aeneas cannot
+        // translate for a mutable borrow, so `proofs/` can prove it.
+        let Some(output) = output.get_mut(..Self::BYTES) else {
+            return Err(Error::WrongLength);
+        };
         output.copy_from_slice(&point.to_uncompressed());
         Ok(output)
     }

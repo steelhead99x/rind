@@ -152,35 +152,12 @@ impl OpenMlsCrypto for RustCrypto {
             }
             _ => {
                 let (algorithm, _) = ecdsa(alg)?;
-                // openmls_rust_crypto takes a compressed point too, which rind
-                // decompresses only inside a `SubjectPublicKeyInfo`:
-                // SEQUENCE { SEQUENCE { id-ecPublicKey, curve }, BIT STRING point }.
-                if pk.len() > MAX_POINT_LEN {
-                    return Err(CryptoError::CryptoLibraryError);
-                }
-                // RustCrypto takes no hybrid point (`0x06`/`0x07`), which
-                // rind reads inside a `SubjectPublicKeyInfo`.
+                // RustCrypto, and so openmls_rust_crypto, takes no hybrid
+                // point (`0x06`/`0x07`), which rind reads.
                 if matches!(pk.first(), Some(0x06 | 0x07)) {
                     return Err(CryptoError::CryptoLibraryError);
                 }
-                #[expect(
-                    clippy::arithmetic_side_effects,
-                    reason = "the OID and curve are a few constant bytes"
-                )]
-                let id_len = EC_PUBLIC_KEY.len() + algorithm.curve.len();
-                #[expect(
-                    clippy::arithmetic_side_effects,
-                    reason = "pk.len() <= MAX_POINT_LEN was checked, so every DER length fits in a byte"
-                )]
-                let spki = [
-                    &[0x30, (5 + id_len + pk.len()) as u8, 0x30, id_len as u8],
-                    &EC_PUBLIC_KEY[..],
-                    algorithm.curve,
-                    &[0x03, 1 + pk.len() as u8, 0x00],
-                    pk,
-                ]
-                .concat();
-                ecdsa::PublicKey::from_spki(algorithm.verification, &spki)
+                ecdsa::PublicKey::new(algorithm.verification, pk)
                     .map(|key| key.verify(data, signature))
             }
         };
@@ -382,34 +359,24 @@ impl std::error::Error for RandError {}
 /// The longest ECDSA scalar, P-384's.
 const MAX_SCALAR_LEN: usize = 48;
 
-/// The longest ECDSA public key, P-384's uncompressed point.
-const MAX_POINT_LEN: usize = 1 + 2 * MAX_SCALAR_LEN;
-
-/// The DER of `id-ecPublicKey`'s OID.
-const EC_PUBLIC_KEY: [u8; 9] = [0x06, 0x07, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x02, 0x01];
-
 struct Ecdsa {
     signing: &'static ecdsa::SigningAlgorithm,
     verification: &'static ecdsa::VerificationAlgorithm,
-    /// The DER of the curve's OID.
-    curve: &'static [u8],
 }
 
 /// Returns the ECDSA algorithms for `alg`, with DER signatures as MLS
 /// carries them, and its scalar's length. P-521, like openmls_rust_crypto,
 /// is unsupported.
 fn ecdsa(alg: SignatureScheme) -> Result<(Ecdsa, usize), CryptoError> {
-    let (signing, verification, curve, scalar_len): (_, _, &[u8], _) = match alg {
+    let (signing, verification, scalar_len) = match alg {
         SignatureScheme::ECDSA_SECP256R1_SHA256 => (
             &ecdsa::sign::P256_SHA256_ASN1,
             &ecdsa::verify::P256_SHA256_ASN1,
-            &[0x06, 0x08, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x03, 0x01, 0x07],
             32,
         ),
         SignatureScheme::ECDSA_SECP384R1_SHA384 => (
             &ecdsa::sign::P384_SHA384_ASN1,
             &ecdsa::verify::P384_SHA384_ASN1,
-            &[0x06, 0x05, 0x2b, 0x81, 0x04, 0x00, 0x22],
             48,
         ),
         _ => return Err(CryptoError::UnsupportedSignatureScheme),
@@ -418,7 +385,6 @@ fn ecdsa(alg: SignatureScheme) -> Result<(Ecdsa, usize), CryptoError> {
         Ecdsa {
             signing,
             verification,
-            curve,
         },
         scalar_len,
     ))

@@ -30,7 +30,7 @@ binary patches it throughout its tree on aws-lc-rs 1.x.
 | `SHA256`, `SHA384`, `SHA512`, `SHA512_256` | the same |
 | `SHA1_FOR_LEGACY_USE_ONLY` | `legacy::SHA1` |
 | MD5 (in neither) | `legacy::MD5`, for hashing only: no HMAC, key derivation, or signature takes it |
-| `SHA224` (not in ring) | none; [aws-lc-rs extras](quest/m3/parity/aws-lc-extras.md) |
+| `SHA224` (not in ring) | none; open an issue if needed |
 | `SHA3_256`, `SHA3_384`, `SHA3_512` (not in ring) | the same |
 | `Algorithm::output_len()` | the same |
 | `Algorithm::block_len()`, `chaining_len()`, `MAX_BLOCK_LEN`, `MAX_CHAINING_LEN`, `MAX_OUTPUT_LEN`, `SHA*_OUTPUT_LEN` | none; `output_len()` gives each length |
@@ -49,7 +49,7 @@ binary patches it throughout its tree on aws-lc-rs 1.x.
 | `verify(key, data, tag)` | the same, failing with `Error::BadSignature` |
 | `HMAC_SHA256`, `HMAC_SHA384`, `HMAC_SHA512` | the same |
 | `HMAC_SHA1_FOR_LEGACY_USE_ONLY` | `legacy::HMAC_SHA1` |
-| `HMAC_SHA224` | none; [aws-lc-rs extras](quest/m3/parity/aws-lc-extras.md) |
+| `HMAC_SHA224` | none; open an issue if needed |
 | `Algorithm::digest_algorithm()` | none; `Algorithm::tag_len()` gives the output length |
 | `Signature`, `SigningContext`, `SigningKey`, `VerificationKey` (deprecated) | `Tag`, `Context`, `Key` |
 
@@ -100,7 +100,7 @@ reuses it. `verify` refuses a stored value shorter than the HMAC output with
 | `Algorithm::{key_len, tag_len, nonce_len}` | the same |
 | `NONCE_LEN`, `MAX_TAG_LEN`, `algorithm()` on each key | none; the `Algorithm` methods give each length |
 | `AES_128_GCM`, `AES_192_GCM`, `AES_256_GCM`, `CHACHA20_POLY1305` | the same |
-| `AES_128_GCM_SIV`, `AES_256_GCM_SIV` | none; [aws-lc-rs extras](quest/m3/parity/aws-lc-extras.md) |
+| `AES_128_GCM_SIV`, `AES_256_GCM_SIV` | none; open an issue if needed |
 | none | `gcm::Key::new(&cipher::AES_128, key, TagLength::Full)?`, for AES-GCM under an IV of any length, or with a tag cut to one of `TagLength`'s, as WebCrypto takes; its methods are `Key`'s, with an `Iv` for the nonce: `Iv::assume_unique_for_key(iv)?`, which refuses an empty IV |
 | `RandomizedNonceKey::new(&AES_256_GCM, key)`, with 96-bit random nonces | `RandomizedNonceKey::new(&key)`, XChaCha20-Poly1305 with 192-bit random nonces, which never collide in practice; rind-fips's keeps aws-lc-rs's AES-GCM, sealing at most 2^32 messages |
 | `RandomizedNonceKey::{seal_in_place_append_tag, open_in_place}` | the same, with the nonce a `RandomNonce` |
@@ -133,7 +133,7 @@ protocols with their own integrity protection need. ring has none.
 | `EncryptingKey::cbc`, `DecryptingKey::cbc`, unpadded | `encrypt_blocks(CbcIv::assume_unpredictable(iv), in_out)?` and `decrypt_blocks(&iv, in_out)?` on the keys above |
 | `AES_128`, `AES_192`, `AES_256` | the same |
 | `EncryptingKey::encrypt` and `PaddedBlockEncryptingKey::encrypt`, which pick a random IV | for CBC, `CbcIv::random()?`, read with `as_bytes` before encrypting; for CTR, pick the counter block with `rand::fill` |
-| `DES_EDE3_FOR_LEGACY_USE_ONLY` and the other DES, the ECB, CFB, and OFB modes, `StreamingEncryptingKey`, `StreamingDecryptingKey` | none; [aws-lc-rs extras](quest/m3/parity/aws-lc-extras.md) |
+| `DES_EDE3_FOR_LEGACY_USE_ONLY` and the other DES, the ECB, CFB, and OFB modes, `StreamingEncryptingKey`, `StreamingDecryptingKey` | none; open an issue if needed |
 | none | `Aes::new(&alg, key)?.encrypt_block(block)`, one AES block |
 | none | `ChaCha20::new(&key).apply_keystream(nonce, counter, in_out)?` |
 
@@ -234,7 +234,7 @@ for ECDSA and RSA, and version 2 only with its public key for Ed25519.
 | `ECDSA_P256_SHA256_ASN1` and the other verification constants | `ecdsa::verify::P256_SHA256_ASN1` and so on, which `ecdsa::PublicKey::new` takes |
 | `UnparsedPublicKey::verify_digest`, `ParsedPublicKey::verify_digest_sig`, `EcdsaKeyPair::sign_digest` | `ecdsa::PublicKey::verify_digest`, `ecdsa::KeyPair::sign_digest`, with SHA-256, SHA-384, or SHA-512; the digest's hash replaces the algorithm's, where aws-lc-rs refuses a mismatch |
 | ECDSA signing, or `_FIXED`, with another SHA-2 hash than the curve's own | `sign_digest(&digest::digest(&SHA384, m))` and `verify_digest`, with the curve's own constant for the encoding |
-| ECDSA with SHA-1, SHA-224, or SHA-3, or on secp256k1 (`P256K1`) | none; [aws-lc-rs extras](quest/m3/parity/aws-lc-extras.md) |
+| ECDSA with SHA-1, SHA-224, or SHA-3, or on secp256k1 (`P256K1`) | none; open an issue if needed |
 | `EcdsaKeyPair::from_pkcs8(alg, der)`, ring's `(alg, der, rng)` | `ecdsa::KeyPair::from_pkcs8(&alg, der)` |
 | `EcdsaKeyPair::from_private_key_and_public_key`, ring's with an `rng` | `from_scalar_and_public_key(&alg, scalar, public_key)`, with no random source |
 | `EcdsaKeyPair::from_private_key_der` | `from_sec1`, which refuses PKCS#8 |
@@ -242,17 +242,18 @@ for ECDSA and RSA, and version 2 only with its public key for Ed25519.
 | `EcdsaKeyPair::private_key().as_be_bytes()` (not in ring) | `to_scalar()`, an `ecdsa::Scalar` wiped on drop |
 | `EcdsaKeyPair::sign(rng, m)` | `sign(m)`, which takes no random source and returns an `ecdsa::Signature` |
 
-`ecdsa::PublicKey::new` refuses a compressed or hybrid point and a
-`SubjectPublicKeyInfo`, which aws-lc-rs takes. `from_spki` takes the latter,
-with its point compressed, hybrid, or neither, though not bytes after it or
-curve parameters written out, and `agreement::PublicKey::new` decompresses a
-bare compressed point and rewrites a hybrid one.
+`ecdsa::PublicKey::new` takes a point uncompressed, compressed, or hybrid,
+as aws-lc-rs does, but refuses a `SubjectPublicKeyInfo`, which aws-lc-rs
+takes. `from_spki` takes a `SubjectPublicKeyInfo`, with its point in any of
+those forms, though not bytes after it or curve parameters written out. ring
+takes only the uncompressed point, as rind-ring does; check for the `0x04`
+prefix to keep that.
 
-A key pair's loaders take its public key uncompressed or compressed, as
-aws-lc-rs does, but refuse a hybrid point, which aws-lc-rs takes; ring, and
-so rind-ring, takes only the uncompressed one. `from_scalar_and_public_key`
-refuses a scalar that is not exactly the curve's length, as ring does, where
-aws-lc-rs takes leading zeros added or stripped.
+A key pair's loaders take its public key uncompressed, compressed, or hybrid,
+as aws-lc-rs does; ring, and so rind-ring, takes only the uncompressed one.
+`from_scalar_and_public_key` refuses a scalar that is not exactly the
+curve's length, as ring does, where aws-lc-rs takes leading zeros added or
+stripped.
 
 ## ed25519
 
@@ -430,7 +431,7 @@ AES-KWP, which each call names.
 
 | aws-lc-rs | rind |
 |---|---|
-| `cmac`, `kdf` (KBKDF and SSKDF) | none; [aws-lc-rs extras](quest/m3/parity/aws-lc-extras.md) |
+| `cmac`, `kdf` (KBKDF and SSKDF) | none; open an issue if needed |
 | `tls_prf` | the same API in the [rind-aws-lc-rs](#rind-aws-lc-rs) checkout, pending release |
 | `pkcs8::Document` | `encoding::Pkcs8`, `encoding::Spki` |
 | `encoding`'s `AsDer`, `AsBigEndian`, and `AsRawBytes` | a key pair's `to_pkcs8()` and a public key's `to_spki()`; an ECDSA key pair's `to_sec1()` and `to_scalar()`, and an Ed25519 key pair's `to_pkcs8v1()` and `to_seed()`; other raw keys none |
@@ -544,7 +545,7 @@ release of one trait crate bumps only its
 own adapter. Each module keeps the path, names, and re-exports of the RustCrypto
 crate it stands in for, so a `use sha2::{Digest, Sha256}` becomes `use
 rind_digest::sha2::{Digest, Sha256}` and the rest of the code is unchanged;
-each crate's `tests/upstream.rs` builds its upstreams' examples that way. Each
+each crate's `tests/it/upstream.rs` builds its upstreams' examples that way. Each
 README lists what rind cannot back. A project on the previous trait majors
 (`digest` 0.10, `aead` 0.5, `signature` 2) takes `rind-digest` 0.10, `rind-aead` 0.5, and
 `rind-signature` 2, ports of these on the

@@ -8,6 +8,6 @@ Run the `ci` audit: `quest audit ci` prints what it checks, what each finding be
 
 - ci
 
-## Required
+## Scheduled
 
-- [m0](/quest/m0/README.md) - the audit runs after it
+- 2026-12-13 - staggered after the 2026-12-10 backlog audit (velocity audits first)

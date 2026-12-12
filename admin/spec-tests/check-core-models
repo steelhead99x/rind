@@ -1,0 +1,192 @@
+#!/usr/bin/env python3
+"""Check where standard-library models live, which are tested, and which targets import them."""
+
+from collections import Counter
+import json
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+from typing import NamedTuple
+
+ROOT = Path(__file__).resolve().parents[2]
+PROOFS = ROOT / "proofs"
+SHARED = "Rind.Core"
+ENDIAN = "Rind.CoreLittleEndian"
+ENDIAN_MODELS = {"core.num.U64.to_ne_bytes", "core.num.U64.from_ne_bytes", "core.num.U64.to_be"}
+# Any other native-endian model belongs there too. The anchor keeps the
+# explicit-endian operations, such as to_le_bytes or from_be_bytes, which
+# mean the same on every target, legal in Rind.Core.
+NATIVE_ENDIAN = re.compile(r"(?:_ne_bytes|\.(?:to|from)_(?:be|le))$")
+# The formatter is opaque in Aeneas, so this model only returns the same
+# unobservable token with success. NonZeroU32Inner aliases Std.U32, so its
+# Clone is the identity, which only a nightly rustc could compare with Rust's,
+# the type being unstable. The remaining items only alias types.
+NON_EXECUTABLE = {
+    "core.fmt.Formatter.debug_c_like_enum_write_str",
+    "core.mem.manually_drop.ManuallyDrop",
+    "core.num.niche_types.NonZeroU32Inner",
+    "core.num.niche_types.NonZeroU32Inner.Insts.CoreCloneClone.clone",
+    "core.num.nonzero.NonZero",
+}
+# The system random source, opaque so no proof can assume what it returns.
+RANDOM = {("getrandom.error.Error", "opaque"), ("getrandom.fill", "opaque")}
+
+# A standard-library model's name, at the root or in a `rind.<...>.` namespace.
+STD = re.compile(r"(?:rind\.(?:.+\.)?)?(?:core|alloc)\.")
+# Charon also names implementations of core and alloc traits after the
+# receiver, such as U8.Insts, Shared0Slice.Insts, or Mut1A.Insts. A rind type's
+# receiver keeps its crate path, such as high.<...>.Insts, and names a type the
+# proofs declare, so any other receiver is a standard-library type's. One more
+# name looks like a standard-library model's: a rind function item passed as
+# a value, whose FnOnce impl Aeneas names after a type parameter P (UPSTREAM.md,
+# "Aeneas names a function item's impl after a type parameter"); a hand model of
+# one is refused with that advice.
+STD_IMPL = re.compile(r"(?P<receiver>(?:rind\.(?:.+\.)?)?[^.]+)\.Insts\.(?:Core|Alloc)")
+FN_ITEM = re.compile(r"(?:rind\.(?:.+\.)?)?P\.Insts\.CoreOpsFunction")
+# The modules that hold the intrinsic models, core.core_arch's, one a target.
+INTRINSICS = {"Rind.Aarch64.Neon", "Rind.X86_64.Simd"}
+# Impls whose signatures name a target's own copy of a rind or core type, so
+# Rind.Core cannot hold them, by module, canonical name, and kind.
+TARGET_LOCAL = {
+    ("Rind.Der.FunsExternal", "rind.der.core.option.Option.Insts.CoreFmtDebug.fmt", "opaque"),
+    ("Rind.Der.FunsExternal", "rind.der.core.option.Option.Insts.RindHighAsn1Type.encoded_len", "opaque"),
+    ("Rind.Der.FunsExternal", "rind.der.core.option.Option.Insts.RindHighAsn1Type.encode_with_tag", "opaque"),
+    ("Rind.Armv7.FunsExternal", "rind.armv7.core.num.error.TryFromIntError.Insts.CoreFmtDebug.fmt", "opaque"),
+}
+
+
+class Declaration(NamedTuple):
+    kind: str
+    module: str
+    # As Lean stores it, and without a private declaration's prefix.
+    name: str
+    user: str
+
+
+def run(*args):
+    try:
+        return subprocess.check_output(args, cwd=PROOFS, stdin=subprocess.DEVNULL, encoding="utf-8")
+    except subprocess.CalledProcessError as err:
+        raise SystemExit(f"proof-core-models: {' '.join(args[:3])} failed ({err.returncode})") from None
+
+
+def inventory(modules, *flags):
+    """What `modules` declare, read from the build by list-core-models.lean."""
+    with tempfile.TemporaryDirectory() as scratch:
+        names = Path(scratch) / "modules"
+        names.write_text("\n".join(modules) + "\n", encoding="utf-8")
+        script = "../admin/spec-tests/list-core-models.lean"
+        lines = run("lake", "env", "lean", "--run", script, *flags, f"@{names}").splitlines()
+    rows = [line.split("\t") for line in lines]
+    read = [module for kind, module, *_ in rows if kind == "module"]
+    asked, got = Counter(modules), Counter(read)
+    if not modules or asked != got:
+        raise SystemExit(
+            f"proof-core-models: incomplete inventory, without {sorted(asked - got)}, extra {sorted(got - asked)}"
+        )
+    return [Declaration(*row) for row in rows if row[0] != "module"]
+
+
+def resolves(name, declared):
+    """Whether Lean finds `name`, a namespace and a name used in it, in `declared`.
+
+    A nested namespace's names reach the ones around it, as rind.x86_64.kdf's
+    high.digest.Digest is rind.x86_64's.
+    """
+    parts = name.split(".")
+    return any(
+        ".".join(parts[:outer] + parts[inner:]) in declared
+        for inner in range(len(parts)) for outer in range(inner + 1)
+    )
+
+
+def placement():
+    """Refuse a standard-library model outside Rind.Core and its endian half."""
+    declarations = inventory(run("lake", "query", "--text", "Rind:modules").splitlines())
+    endian = {d.user for d in declarations if d.module == ENDIAN}
+    misplaced = {d.user for d in declarations if d.module == SHARED and NATIVE_ENDIAN.search(d.user)}
+    if ENDIAN_MODELS - endian or misplaced:
+        raise SystemExit(
+            f"native-endian definitions must live in {ENDIAN}, not {SHARED}: "
+            f"{sorted(ENDIAN_MODELS - endian | misplaced)}"
+        )
+
+    declared = {d.user for d in declarations}
+    allowed = set()
+    errors = []
+    checked = [
+        # Aeneas writes the Funs and Types, with rind's impls on core types.
+        d for d in declarations
+        if d.module not in (SHARED, ENDIAN) and d.module.rpartition(".")[2] not in ("Funs", "Types")
+    ]
+    for d in checked:
+        fn_item = FN_ITEM.match(d.user)
+        impl = STD_IMPL.match(d.user)
+        if not (STD.match(d.user) or fn_item or (impl and not resolves(impl["receiver"], declared))):
+            continue
+        if d.module in INTRINSICS and d.user.startswith("core.core_arch."):
+            continue
+        if (key := (d.module, d.name, d.kind)) in TARGET_LOCAL:
+            allowed.add(key)
+            continue
+        if fn_item:
+            advice = "apply this function item directly instead of modelling its FnOnce impl (UPSTREAM.md)"
+        elif "core.core_arch." in d.user:
+            advice = f"place this intrinsic model in {' or '.join(sorted(INTRINSICS))}"
+        else:
+            advice = f"place this standard-library model in {ENDIAN if NATIVE_ENDIAN.search(d.user) else SHARED}"
+        errors.append(f"{d.module}: {advice}: {d.kind} {d.name}")
+    errors += [f"stale target-local exemption: {key}" for key in sorted(TARGET_LOCAL - allowed)]
+    if errors:
+        raise SystemExit("\n".join(errors))
+    print(
+        f"proof-core-models: checked where {len(checked)} declarations "
+        f"of {len({d.module for d in checked})} hand-written modules live"
+    )
+
+
+def coverage():
+    """Compare the models the driver lists on stdin with those the build holds."""
+    models = inventory([SHARED, ENDIAN], "--models")
+    random = {(d.user, d.kind) for d in models if d.user.startswith("getrandom.")}
+    if random != RANDOM:
+        raise SystemExit(f"getrandom models must be exactly the opaques {sorted(RANDOM)}, not {sorted(random)}")
+    # Types have no behaviour to compare.
+    definitions = {d.user for d in models if d.kind != "induct" and not d.user.startswith("getrandom.")}
+    stale = NON_EXECUTABLE - definitions
+    if stale:
+        raise SystemExit(f"stale non-executable core model exemption: {sorted(stale)}")
+    registered = Counter(sys.stdin.read().splitlines())
+    missing = (definitions - NON_EXECUTABLE) - registered.keys()
+    extra = registered.keys() - (definitions - NON_EXECUTABLE)
+    duplicate = sorted(name for name, count in registered.items() if count != 1)
+    if missing or extra or duplicate:
+        raise SystemExit(
+            f"core model coverage mismatch\n"
+            f"  missing: {sorted(missing)}\n  extra: {sorted(extra)}\n  duplicate: {duplicate}"
+        )
+    print(f"proof-core-models: {len(registered)} registered differential models")
+
+
+def imports():
+    """Refuse a native-endian model in what the endian-neutral targets import."""
+    modules = run("lake", "query", "--text", "Rind:modules").splitlines()
+    for target in ("Portable", "Mcu"):
+        names = [m for m in modules if m.startswith(f"Rind.{target}.")]
+        if not names:
+            raise SystemExit(f"proof-core-models: no {target} modules to check")
+        closures = run("lake", "query", "--json", *(f"+{m}:transImports" for m in names)).splitlines()
+        if len(closures) != len(names):
+            raise SystemExit(f"proof-core-models: incomplete {target} import graph")
+        for module, closure in zip(names, closures, strict=True):
+            if ENDIAN in json.loads(closure):
+                raise SystemExit(f"{module} transitively imports {ENDIAN}")
+        print(f"proof-core-models: checked imports of {len(names)} {target} modules")
+
+
+CHECKS = {"coverage": coverage, "imports": imports, "placement": placement}
+if len(sys.argv) != 2 or sys.argv[1] not in CHECKS:
+    raise SystemExit("usage: admin/spec-tests/check-core-models coverage|imports|placement")
+CHECKS[sys.argv[1]]()

@@ -15,9 +15,6 @@ namespace AvxIfma
 /-- The frame's size. -/
 def planFrame : Nat := 96
 
-/-- The register the frame is zeroed from after the loop. -/
-def planWipe : Nat := 5
-
 def plan : List Step := [
   ⟨73, [(0, 1)], [], []⟩,
   ⟨74, [(1, 2)], [], []⟩,

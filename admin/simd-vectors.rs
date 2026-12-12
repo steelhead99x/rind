@@ -128,6 +128,11 @@ fn shuffle256<const I: i32>(a: __m256i) -> __m256i {
 }
 
 #[target_feature(enable = "avx2")]
+fn blend32<const I: i32>(a: __m256i, b: __m256i) -> __m256i {
+    _mm256_blend_epi32::<I>(a, b)
+}
+
+#[target_feature(enable = "avx2")]
 fn permute2x128<const I: i32>(a: __m256i, b: __m256i) -> __m256i {
     _mm256_permute2x128_si256::<I>(a, b)
 }
@@ -261,7 +266,7 @@ private def checkVectors (start : Nat) (results : Array Bool) : IO Unit := do
 
     // Each 256-bit binary on pairs of 128-bit halves from `pairs`, and on a
     // vector against itself, where every lane compares equal.
-    let binary256: [(&str, Binary256); 13] = [
+    let binary256: [(&str, Binary256); 18] = [
         ("avx2._mm256_or_si256", |a, b| unsafe {
             _mm256_or_si256(a, b)
         }),
@@ -300,6 +305,21 @@ private def checkVectors (start : Nat) (results : Array Bool) : IO Unit := do
         }),
         ("avx2._mm256_unpackhi_epi64", |a, b| unsafe {
             _mm256_unpackhi_epi64(a, b)
+        }),
+        ("avx2._mm256_sub_epi32", |a, b| unsafe {
+            _mm256_sub_epi32(a, b)
+        }),
+        ("avx2._mm256_sub_epi64", |a, b| unsafe {
+            _mm256_sub_epi64(a, b)
+        }),
+        ("avx2._mm256_mul_epu32", |a, b| unsafe {
+            _mm256_mul_epu32(a, b)
+        }),
+        ("avx2._mm256_permutevar8x32_epi32", |a, b| unsafe {
+            _mm256_permutevar8x32_epi32(a, b)
+        }),
+        ("avx2._mm256_srlv_epi32", |a, b| unsafe {
+            _mm256_srlv_epi32(a, b)
         }),
     ];
     for (name, f) in binary256 {
@@ -364,6 +384,33 @@ private def checkVectors (start : Nat) (results : Array Bool) : IO Unit := do
                 );
             }
         }
+    }
+    // Shift counts around the lane width, which random lanes almost never are.
+    for _ in 0..RANDOM {
+        let a = v256(rng.u128(), rng.u128());
+        let counts: [u32; 8] = core::array::from_fn(|_| (rng.u64() % 40) as u32);
+        let counts = unsafe { transmute::<[u32; 8], __m256i>(counts) };
+        let r = unsafe { _mm256_srlv_epi32(a, counts) };
+        guard(
+            format!(
+                "core.core_arch.x86.avx2._mm256_srlv_epi32 {} {}",
+                q256(a),
+                q256(counts)
+            ),
+            q256(r),
+        );
+    }
+    for (imm, f) in imm8!(blend32).iter().enumerate() {
+        let (a, b) = (v256(rng.u128(), rng.u128()), v256(rng.u128(), rng.u128()));
+        let r = unsafe { f(a, b) };
+        guard(
+            format!(
+                "core.core_arch.x86.avx2._mm256_blend_epi32 ⟨{imm}#32⟩ {} {}",
+                q256(a),
+                q256(b)
+            ),
+            q256(r),
+        );
     }
     for (imm, f) in imm8!(permute2x128).iter().enumerate() {
         let (a, b) = (v256(rng.u128(), rng.u128()), v256(rng.u128(), rng.u128()));

@@ -23,6 +23,9 @@
 //! bsaes's in-place CTR32 from eight blocks on, including its stack key
 //! conversion and eight-block cipher, against FIPS 197 and the CTR32 counter
 //! spec, with a secret-independent branch and memory-access trace.
+//! `proofs/Rind/Armv7/AesNeon.lean` restates the five in Lean, and
+//! `proofs/Rind/Armv7/AesGcm.lean` proves that `ctr32`'s split between them
+//! computes CTR and composes them into AES-GCM.
 //! Decryption relies on upstream testing and rind's tests against portable
 //! code, Wycheproof, and aws-lc-rs.
 
@@ -171,35 +174,49 @@ impl NeonKey {
     pub(crate) fn ctr32(&self, ivec: &[u8; 16], inout: &mut [[u8; 16]]) {
         let (bulk, rest) = inout.split_at_mut(bsaes_blocks(inout.len()));
         if !bulk.is_empty() {
-            // One pointer for input and output, so neither reborrow
-            // invalidates the other.
-            let io = bulk.as_mut_ptr().cast::<u8>();
-            // SAFETY: `io` is `bulk.len()` readable and writable blocks,
-            // which aws-lc allows to alias, at least eight. Only a `HaveNeon`
-            // token builds `self`.
-            unsafe {
-                asm_call!(unsafe extern "C" bsaes_ctr32_encrypt_blocks(
-                    io,
-                    io,
-                    bulk.len(),
-                    &self.bsaes,
-                    ivec,
-                ))
-            }
+            // SAFETY: `bsaes_blocks` picks no blocks or at least eight.
+            unsafe { self.ctr32_bsaes(ivec, bulk) };
         }
-        if rest.is_empty() {
-            return;
+        if !rest.is_empty() {
+            self.ctr32_vpaes(&add32(ivec, bulk.len()), rest);
         }
-        let ivec = add32(ivec, bulk.len());
-        let io = rest.as_mut_ptr().cast::<u8>();
-        // SAFETY: as above, for `rest`.
+    }
+
+    /// bsaes's counter mode.
+    ///
+    /// # Safety
+    ///
+    /// `blocks` holds at least eight blocks, the counts bsaes's proofs
+    /// cover.
+    unsafe fn ctr32_bsaes(&self, ivec: &[u8; 16], blocks: &mut [[u8; 16]]) {
+        // One pointer for input and output, so neither reborrow invalidates
+        // the other.
+        let io = blocks.as_mut_ptr().cast::<u8>();
+        // SAFETY: `io` is `blocks.len()` readable and writable blocks, which
+        // aws-lc allows to alias, at least eight by the caller's contract.
+        // Only a `HaveNeon` token builds `self`.
+        unsafe {
+            asm_call!(unsafe extern "C" bsaes_ctr32_encrypt_blocks(
+                io,
+                io,
+                blocks.len(),
+                &self.bsaes,
+                ivec,
+            ))
+        }
+    }
+
+    /// vpaes's counter mode, one block at a time.
+    fn ctr32_vpaes(&self, ivec: &[u8; 16], blocks: &mut [[u8; 16]]) {
+        let io = blocks.as_mut_ptr().cast::<u8>();
+        // SAFETY: as in `ctr32_bsaes`, for any number of blocks.
         unsafe {
             asm_call!(unsafe extern "C" vpaes_ctr32_encrypt_blocks(
                 io,
                 io,
-                rest.len(),
+                blocks.len(),
                 &self.vpaes,
-                &ivec,
+                ivec,
             ))
         }
     }
@@ -307,22 +324,27 @@ impl low::generic::zeroise::Zeroable for NeonDecKey {}
 /// batch, which the per-call conversion of its schedule needs to pay off,
 /// then whole batches, and a final partial batch too from six blocks on,
 /// below which vpaes is faster one block at a time.
+#[expect(
+    clippy::arithmetic_side_effects,
+    reason = "blocks % 8 is at most blocks"
+)]
 fn bsaes_blocks(blocks: usize) -> usize {
-    match (blocks, blocks % 8) {
-        (..8, _) => 0,
-        (_, ..6) => blocks & !7,
-        _ => blocks,
+    let tail = blocks % 8;
+    if blocks < 8 {
+        0
+    } else if tail < 6 {
+        blocks - tail
+    } else {
+        blocks
     }
 }
 
 /// `ivec` with `n` added to its big-endian counter in its last four bytes,
 /// modulo 2^32.
 fn add32(ivec: &[u8; 16], n: usize) -> [u8; 16] {
-    let mut r = *ivec;
-    let [.., a, b, c, d] = *ivec;
-    let ctr = u32::from_be_bytes([a, b, c, d]).wrapping_add(n as u32);
-    r[12..].copy_from_slice(&ctr.to_be_bytes());
-    r
+    let b = u128::from_be_bytes(*ivec);
+    let ctr = (b as u32).wrapping_add(n as u32);
+    (b & !0xffff_ffff | u128::from(ctr)).to_be_bytes()
 }
 
 /// `key`'s length in bits, which vpaes's key schedules take.

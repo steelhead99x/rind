@@ -1,6 +1,6 @@
 [package]
 name = "rind-digest"
-version = "0.11.0"
+version = "0.11.1"
 edition = "2024"
 repository = "https://github.com/kixel-ai/rind"
 homepage = "https://rind.kixel.ai"
@@ -18,7 +18,7 @@ alloc = ["digest/alloc"]
 oid = ["digest/oid"]
 
 [dependencies]
-rind = { version = "0.5.0", path = "../rind", default-features = false }
+rind = { version = "0.6.0", path = "../rind", default-features = false }
 digest = { version = "0.11.3", default-features = false, features = ["mac"] }
 
 [dev-dependencies]

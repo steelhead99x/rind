@@ -51,36 +51,8 @@ pub(crate) struct PmullTable {
 
 impl PmullTable {
     pub(crate) fn new(h: u128, token: HaveCryptoExt) -> Self {
-        // SAFETY: this crate requires the `neon` cpu feature
-        let h = unsafe { gf128_big_endian(from_u128(h)) };
-        // A tree, so the longest chain of dependent multiplies is three
-        // rather than seven.
-        let h2 = mul(h, h, token);
-        let (h3, h4) = (mul(h2, h, token), mul(h2, h2, token));
-        let h5 = mul(h4, h, token);
-        let h6 = mul(h4, h2, token);
-        let h7 = mul(h4, h3, token);
-        let h8 = mul(h4, h4, token);
-
-        // SAFETY: this crate requires the `neon` cpu feature
-        let htable = unsafe {
-            let m = |a, b| vzip1q_u64(xor_halves(a), xor_halves(b));
-            [
-                vextq_u64(h, h, 1),
-                m(h, h2),
-                vextq_u64(h2, h2, 1),
-                vextq_u64(h3, h3, 1),
-                m(h3, h4),
-                vextq_u64(h4, h4, 1),
-                vextq_u64(h5, h5, 1),
-                m(h5, h6),
-                vextq_u64(h6, h6, 1),
-                vextq_u64(h7, h7, 1),
-                m(h7, h8),
-                vextq_u64(h8, h8, 1),
-            ]
-        };
-
+        // SAFETY: the token proves the CPU has PMULL, and rind requires NEON.
+        let htable = unsafe { htable(from_u128(h)) };
         let eight_way = HaveSha3::check();
         Self {
             htable,
@@ -88,6 +60,34 @@ impl PmullTable {
             vg: LazyVgKey::new(token),
         }
     }
+}
+
+/// [`PmullTable::htable`] for the GHASH key `h`, its powers multiplied as a
+/// tree, so the longest chain of dependent multiplies is three rather than
+/// seven. One function, so the multiplies inline and the independent ones
+/// interleave, and each operand's halves are swapped and XORed once.
+#[target_feature(enable = "neon,aes")]
+fn htable(h: uint64x2_t) -> [uint64x2_t; 12] {
+    let h = gf128_big_endian(h);
+    let h2 = _mul(h, h);
+    let (h3, h4) = (_mul(h2, h), _mul(h2, h2));
+    let (h5, h6, h7, h8) = (_mul(h4, h), _mul(h4, h2), _mul(h4, h3), _mul(h4, h4));
+
+    let m = |a, b| vzip1q_u64(xor_halves(a), xor_halves(b));
+    [
+        vextq_u64(h, h, 1),
+        m(h, h2),
+        vextq_u64(h2, h2, 1),
+        vextq_u64(h3, h3, 1),
+        m(h3, h4),
+        vextq_u64(h4, h4, 1),
+        vextq_u64(h5, h5, 1),
+        m(h5, h6),
+        vextq_u64(h6, h6, 1),
+        vextq_u64(h7, h7, 1),
+        m(h7, h8),
+        vextq_u64(h8, h8, 1),
+    ]
 }
 
 impl GhashTable {
@@ -229,12 +229,6 @@ impl<'a> Ghash<'a> {
 }
 
 #[inline]
-fn mul(a: uint64x2_t, b: uint64x2_t, _: HaveCryptoExt) -> uint64x2_t {
-    // SAFETY: the token proves the CPU has PMULL, and rind requires NEON.
-    unsafe { _mul(a, b) }
-}
-
-#[inline]
 fn mul8(
     table: &PmullTable,
     a: uint64x2_t,
@@ -291,6 +285,7 @@ macro_rules! reduce {
     }};
 }
 
+#[inline]
 #[target_feature(enable = "neon,aes")]
 fn _mul(a: uint64x2_t, b: uint64x2_t) -> uint64x2_t {
     let (mut lo, mut mi, mut hi) = (zero(), zero(), zero());

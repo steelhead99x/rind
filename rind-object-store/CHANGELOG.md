@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.14.6](https://github.com/kixel-ai/rind/compare/rind-object-store-v0.14.5...rind-object-store-v0.14.6) - 2026-12-11
+
+### Other
+
+- *(tests)* collapse integration test binaries into tests/it ([#1765](https://github.com/kixel-ai/rind/pull/1765))
+
 ## [0.14.5](https://github.com/kixel-ai/rind/compare/rind-object-store-v0.14.4...rind-object-store-v0.14.5) - 2026-12-04
 
 ### Other

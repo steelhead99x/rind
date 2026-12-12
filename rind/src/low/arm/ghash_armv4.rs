@@ -7,8 +7,11 @@
 //! 128-bit product from NEON's 8-bit polynomial multiplies, so its timing is
 //! independent of the key and data. `proofs/hol-light/armv7/gcm_init_neon.ml`
 //! and `gcm_ghash_neon.ml` prove, on s2n-bignum's AArch32 model, that the code
-//! rind links computes SP 800-38D's GHASH; no theorem yet covers its constant
-//! time.
+//! rind links computes SP 800-38D's GHASH. `GCM_INIT_NEON_SAFE` and
+//! `GCM_GHASH_NEON_SAFE` prove that their branches and memory accesses are a
+//! function of the addresses and block count, and stay inside the key, table,
+//! state, and input. `proofs/Rind/Armv7/GhashNeon.lean` restates the
+//! functional theorems in Lean, for AES-GCM.
 
 use super::cpu::HaveNeon;
 use crate::low;

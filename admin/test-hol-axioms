@@ -1,0 +1,881 @@
+#!/usr/bin/env python3
+"""Checks that `admin/hol-axioms` fails on each way a generated axiom could
+say more than its theorem.
+
+Usage: admin/test-hol-axioms <statements.json>
+
+`admin/prove bytes` runs it on the statements `admin/hol-axioms` translates,
+each case a copy of them, of the manifest, or of the Rust binding with one
+change, which must make the generator fail with the message given, or, for an
+edit to a generated file, the comparison. `admin/test-hol-axioms.lean`, which
+`admin/prove lean` runs, checks the last case the quest names: a hand-written
+statement stronger than its generated axiom does not follow from it.
+"""
+
+import copy
+import importlib.machinery
+import importlib.util
+import os
+import sys
+import tempfile
+
+sys.dont_write_bytecode = True
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+loader = importlib.machinery.SourceFileLoader("hol_axioms", os.path.join(ROOT, "admin", "hol-axioms"))
+spec = importlib.util.spec_from_loader("hol_axioms", loader)
+ha = importlib.util.module_from_spec(spec)
+sys.modules[spec.name] = ha
+loader.exec_module(ha)
+
+
+def find(t, pred):
+    """The first subterm of `t` that `pred` holds of."""
+    if pred(t):
+        return t
+    if t[0] in ("A", "L"):
+        return find(t[1], pred) or find(t[2], pred)
+    return None
+
+
+def replace(t, old, new):
+    if t == old:
+        return new
+    if t[0] in ("A", "L"):
+        return (t[0], replace(t[1], old, new), replace(t[2], old, new))
+    return t
+
+
+def range_of(th, name):
+    """The range `(name,n)` somewhere in `th`."""
+    return find(th, lambda t: (a := ha.app(t, ",", 2)) is not None and a[0][0] == "V" and a[0][1] == name)
+
+
+def x25519(stmts):
+    return stmts[("theorem", "CURVE25519_X25519_SUBROUTINE_CORRECT")]
+
+
+def two_refs(stmts):
+    """An antecedent that `scalar` and `point`, both `&` inputs, do not
+    overlap, which the generator must not drop."""
+    th = x25519(stmts)
+    old = find(th, lambda t: ha.app(t, "nonoverlapping", 2) is not None)
+    nonoverlapping = ha.strip_comb(old)[0]
+    new = ("A", ("A", nonoverlapping, range_of(th, "scalar")), range_of(th, "point"))
+    imp = find(th, lambda t: ha.app(t, "==>", 2) is not None)
+    conj = find(th, lambda t: ha.is_const(t, "/\\"))
+    a = ha.app(imp, "==>", 2)
+    stmts[("theorem", "CURVE25519_X25519_SUBROUTINE_CORRECT")] = replace(
+        th, imp, ("A", ("A", ha.strip_comb(imp)[0], ("A", ("A", conj, new), a[0])), a[1]))
+
+
+def writes_input(stmts):
+    """A frame that lets the routine write `scalar`, a `&` input."""
+    th = x25519(stmts)
+    res = find(th, lambda t: (a := ha.app(t, "bytes", 1)) is not None and (p := ha.app(a[0], ",", 2)) is not None and p[0] == ("V", "res", p[0][2]))
+    scalar = replace(res, range_of(res, "res"), range_of(th, "scalar"))
+    stmts[("theorem", "CURVE25519_X25519_SUBROUTINE_CORRECT")] = replace(th, res, scalar)
+
+
+def core_condition(stmts):
+    """A core theorem whose precondition reads `x` a second time, a condition
+    its runs need not meet."""
+    key = ("theorem", "BIGNUM_MONTMUL_P256_CORRECT")
+    th = stmts[key]
+    read = find(th, lambda t: (a := ha.app(t, "=", 2)) is not None and ha.app(a[0], "bignum_from_memory", 2) is not None)
+    conj = find(th, lambda t: ha.is_const(t, "/\\"))
+    stmts[key] = replace(th, read, ("A", ("A", conj, read), read))
+
+
+def core_fixes_code(stmts):
+    """A core theorem whose precondition reads a number into its code's
+    address, which fixes where the block runs."""
+    key = ("theorem", "BIGNUM_MONTMUL_P256_CORRECT")
+    th = stmts[key]
+    read = find(th, lambda t: (a := ha.app(t, "=", 2)) is not None and ha.app(a[0], "bignum_from_memory", 2) is not None)
+    pc = ha.app(find(th, lambda t: ha.app(t, "bytes_loaded", 3) is not None), "bytes_loaded", 3)[1][2]
+    stmts[key] = replace(th, ha.app(read, "=", 2)[1], pc)
+
+
+def one_pointer(stmts):
+    """`scalar` for `point` throughout, so `C_ARGUMENTS [res; scalar; scalar]`
+    needs the block to pass one pointer twice."""
+    th = x25519(stmts)
+    regs = ha.hol_list(ha.app(find(th, lambda t: ha.app(t, "C_ARGUMENTS", 2) is not None), "C_ARGUMENTS", 2)[0])
+    stmts[("theorem", "CURVE25519_X25519_SUBROUTINE_CORRECT")] = replace(th, regs[2], regs[1])
+
+
+def returns_to_result(stmts):
+    """`res` for `returnaddress` throughout, so the theorem covers only runs
+    whose return address is the result pointer."""
+    th = x25519(stmts)
+    slot = find(th, lambda t: (a := ha.app(t, "=", 2)) is not None and ha.app(a[0], "read", 2) is not None and
+                ha.app(ha.app(a[0], "read", 2)[0], ":>", 2) is not None and a[1][0] == "V" and a[1][1] == "returnaddress")
+    res = ha.app(range_of(th, "res"), ",", 2)[0]
+    stmts[("theorem", "CURVE25519_X25519_SUBROUTINE_CORRECT")] = replace(th, ha.app(slot, "=", 2)[1], res)
+
+
+def long_code(stmts):
+    """A code range of 4 GiB, which could reach a `&mut` argument."""
+    th = x25519(stmts)
+    code = find(th, lambda t: (a := ha.app(t, ",", 2)) is not None and ha.app(a[0], "word", 1) is not None and
+                ha.app(a[0], "word", 1)[0][0] == "V" and ha.app(a[0], "word", 1)[0][1] == "pc")
+    stmts[("theorem", "CURVE25519_X25519_SUBROUTINE_CORRECT")] = replace(th, code, ("A", code[1], ("N", 1 << 32)))
+
+
+def code_length(stmts):
+    """A code range `(word (pc + 4096), LENGTH mc)`, which reaches 4096 bytes
+    past the routine's code."""
+    th = x25519(stmts)
+    code = find(th, lambda t: (a := ha.app(t, ",", 2)) is not None and ha.app(a[0], "word", 1) is not None and
+                ha.app(a[0], "word", 1)[0][0] == "V" and ha.app(a[0], "word", 1)[0][1] == "pc")
+    start = ha.app(code, ",", 2)[0]
+    mc = ha.app(find(th, lambda t: ha.app(t, "bytes_loaded", 3) is not None), "bytes_loaded", 3)[2]
+    word = ha.strip_comb(start)[0]
+    moved = ("A", ("A", ("C", "word_add", None), start), ("A", word, ("N", 4096)))
+    length = ("A", ("C", "LENGTH", None), mc)
+    stmts[("theorem", "CURVE25519_X25519_SUBROUTINE_CORRECT")] = replace(th, code, ("A", ("A", ha.strip_comb(code)[0], moved), length))
+
+
+def read_twice(key, pred):
+    """The first precondition conjunct of `key`'s theorem that `pred` holds
+    of, stated twice."""
+
+    def mutate(stmts):
+        th = stmts[key]
+        c = find(th, pred)
+        conj = find(th, lambda t: ha.is_const(t, "/\\"))
+        stmts[key] = replace(th, c, ("A", ("A", conj, c), c))
+
+    return mutate
+
+
+def moved_split(stmts):
+    """Instructions outside the core theorem split a byte after its entry."""
+    stmts[("outside", "bignum_montmul_p256")]["start"] += 1
+
+
+def one_length(stmts):
+    """`m`, `x`'s length, for `n`, `y`'s, throughout `BIGNUM_EQ`, so
+    `C_ARGUMENTS [m; a; m; b]` needs the slices to be of one length."""
+    key = ("theorem", "BIGNUM_EQ_SUBROUTINE_CORRECT")
+    th = stmts[key]
+    regs = ha.hol_list(ha.app(find(th, lambda t: ha.app(t, "C_ARGUMENTS", 2) is not None), "C_ARGUMENTS", 2)[0])
+    stmts[key] = replace(th, regs[2], regs[0])
+
+
+def short_read(stmts):
+    """`BIGNUM_EQ` reading `y` for `x`'s length, which may not be its own."""
+    key = ("theorem", "BIGNUM_EQ_SUBROUTINE_CORRECT")
+    th = stmts[key]
+    regs = ha.hol_list(ha.app(find(th, lambda t: ha.app(t, "C_ARGUMENTS", 2) is not None), "C_ARGUMENTS", 2)[0])
+    read = find(th, lambda t: (a := ha.app(t, "bignum_from_memory", 2)) is not None and ha.app(a[0], ",", 2)[0] == regs[3])
+    stmts[key] = replace(th, read, replace(read, regs[2], regs[0]))
+
+
+def two_lengths(key):
+    """`key`'s theorem's `LENGTH l = 256` beside a `LENGTH l = 257`, which
+    no list meets."""
+
+    def mutate(stmts):
+        th = stmts[key]
+        c = find(th, lambda t: ha.length_of(t) is not None)
+        conj = find(th, lambda t: ha.is_const(t, "/\\"))
+        stmts[key] = replace(th, c, ("A", ("A", conj, c), replace(c, ("N", 256), ("N", 257))))
+
+    return mutate
+
+
+def exit_of_written_state(stmts):
+    """A core theorem whose exit reads RIP of a state it writes that RIP to,
+    which holds of every state, so it shows nowhere the block stops."""
+    key = ("theorem", "BIGNUM_MONTMUL_P256_CORRECT")
+    th = stmts[key]
+    reads = []
+    find(th, lambda t: ha.read_of(t, "RIP") is not None and reads.append(t))
+    # The postcondition's, after the precondition's entry.
+    stop = reads[-1]
+    (lhs, x) = ha.app(stop, "=", 2)
+    read, state = lhs[1], lhs[2]
+    write = ("A", ("A", ("A", ("C", "write", None), read[2]), x), state)
+    stmts[key] = replace(th, stop, ("A", ("A", stop[1][1], ("A", read, write)), x))
+
+
+def drops_result(stmts):
+    """`BIGNUM_EQ`'s postcondition without its `C_RETURN`, so it says nothing
+    of the result the wrapper returns."""
+    key = ("theorem", "BIGNUM_EQ_SUBROUTINE_CORRECT")
+    th = stmts[key]
+    ret = find(th, lambda t: (a := ha.app(t, "=", 2)) is not None and ha.app(a[0], "C_RETURN", 1) is not None)
+    rip = find(th, lambda t: ha.read_of(t, "RIP") is not None and ha.read_of(t, "RIP")[1] == "returnaddress")
+    stmts[key] = replace(th, ret, rip)
+
+
+def wrapper_fails(body, ret, want):
+    """Whether a wrapper of `body`, returning `ret`, fails to parse with
+    `want`, from a stand-in module under a temporary root."""
+    text = ("// Transliterated from s2n-bignum's x86/generic/bignum_eq.S.\n#[inline(never)]\n"
+            f"pub(crate) fn fake(x: &[u64]) -> {ret} {{\n{body}\n}}\n")
+    root = ha.ROOT
+    with tempfile.TemporaryDirectory() as tmp:
+        os.makedirs(os.path.join(tmp, "rind", "src", "low", "x86_64"))
+        with open(os.path.join(tmp, "rind", "src", "low", "x86_64", "fake.rs"), "w") as f:
+            f.write(text)
+        ha.ROOT = tmp
+        try:
+            ha.Wrapper("x86_64", "rind::low::x86_64::fake::fake")
+        except ha.Untranslatable as e:
+            if want in str(e):
+                return False
+            print(f"admin/test-hol-axioms: the wrapper `{body}` failed, but with: {e}", file=sys.stderr)
+            return True
+        finally:
+            ha.ROOT = root
+    print(f"admin/test-hol-axioms: the wrapper `{body}` passed", file=sys.stderr)
+    return True
+
+
+def code_after_ret(stmts):
+    """Instructions after `bignum_montmul_p256`'s `ret`, whose block holds
+    no local subroutine to reach them."""
+    out = stmts[("outside", "bignum_montmul_p256")]
+    off, n, _ = out["epilogues"][-1][-1]
+    out["epilogues"][-1].append([off + n, *out["epilogues"][-1][0][1:]])
+
+
+def moved_exit(stmts):
+    """`bignum_add`'s instructions outside its core theorem split a byte
+    after one of its three exits."""
+    stmts[("outside", "bignum_add")]["stops"][1] += 1
+
+
+def exit_without_ret(stmts):
+    """`bignum_add`'s first exit's instructions up to the code's end without
+    its `ret`, as an exit that falls through into the code after it would be."""
+    out = stmts[("outside", "bignum_add")]
+    out["epilogues"][0] = [i for i in out["epilogues"][0] if ha.strip_comb(ha.term(i[2]))[0][1] != "RET"]
+
+
+def moves_rsp(stmts):
+    """`WORD_RECIP`'s core theorem's frame with RSP, so nothing shows the
+    block keeps the RSP its postcondition leaves unstated."""
+    key = ("theorem", "WORD_RECIP_CORRECT")
+    th = stmts[key]
+    mc = find(th, lambda t: (a := ha.app(t, "MAYCHANGE", 1)) is not None and ha.app(a[0], "CONS", 2) is not None)
+    regs = ha.app(mc, "MAYCHANGE", 1)[0]
+    reg = ha.app(regs, "CONS", 2)[0]
+    stmts[key] = replace(th, regs, ("A", ("A", regs[1][1], ("C", "RSP", reg[2])), regs))
+
+
+def short_list(stmts):
+    """`MLDSA_POLYZ_UNPACK_17`'s 576 bytes as 255 18-bit words, which hold
+    fewer bits than it reads, so the list it binds may be of no such length."""
+    key = ("theorem", "MLDSA_POLYZ_UNPACK_17_CORRECT")
+    th = stmts[key]
+    old = find(th, lambda t: (a := ha.app(t, "=", 2)) is not None and ha.app(a[0], "LENGTH", 1) is not None)
+    stmts[key] = replace(th, old, replace(old, ha.app(old, "=", 2)[1], ("N", 255)))
+
+
+REDUCE = ("theorem", "MLKEM_REDUCE_SUBROUTINE_CORRECT")
+
+
+def overaligned(stmts):
+    """`aligned 64 a` for `MLKEM_REDUCE`'s `aligned 32 a`, which `MlkemPoly`'s
+    32-byte alignment does not give."""
+    th = stmts[REDUCE]
+    old = find(th, lambda t: ha.app(t, "aligned", 2) is not None)
+    stmts[REDUCE] = replace(th, old, ("A", ("A", ha.strip_comb(old)[0], ("N", 64)), ha.app(old, "aligned", 2)[1]))
+
+
+def past_the_array(stmts):
+    """`MLKEM_REDUCE`'s precondition binding `x` to 257 elements of a
+    256-element array."""
+    th = stmts[REDUCE]
+    old = find(th, lambda t: (a := ha.app(t, "<", 2)) is not None and a[1] == ("N", 256))
+    stmts[REDUCE] = replace(th, old, ("A", old[1], ("N", 257)))
+
+
+MUX = ("theorem", "BIGNUM_MUX_SUBROUTINE_CORRECT")
+
+
+def writes_shared_at_length(stmts):
+    """`BIGNUM_MUX`'s frame letting it write `x`, a `&` input, at `z`'s
+    length: a range at another slice's length is still `x`'s."""
+    th = stmts[MUX]
+    big = find(th, lambda t: (a := ha.app(t, "bignum", 1)) is not None and (p := ha.app(a[0], ",", 2)) is not None and
+               p[0][0] == "V" and p[0][1] == "z")
+    z = ha.app(ha.app(big, "bignum", 1)[0], ",", 2)[0]
+    stmts[MUX] = replace(th, big, replace(big, z, ("V", "x", z[2])))
+
+
+def arm_constant_span(stmts):
+    """Whether AArch64's `bignum_cmp_lt`, no checking wrapper's routine,
+    generates with `x` read whole at a constant 4 words, as `x.length = 4`, since
+    only a span at another slice's length needs that wrapper's assertions."""
+    key = ha.statement_key("aarch64", "theorem", "BIGNUM_LT_CORRECT")
+    th = stmts[key]
+    regs = ha.hol_list(ha.app(find(th, lambda t: ha.app(t, "C_ARGUMENTS", 2) is not None), "C_ARGUMENTS", 2)[0])
+    read = find(th, lambda t: (a := ha.app(t, ",", 2)) is not None and a[0] == regs[1])
+    stmts[key] = replace(th, read, replace(read, ha.app(read, ",", 2)[1], ("N", 4)))
+    try:
+        files = ha.generate(stmts)
+    except ha.Untranslatable as e:
+        print(f"admin/test-hol-axioms: a constant AArch64 span failed: {e}", file=sys.stderr)
+        return True
+    if not any("(x y : Slice U64) :\n    x.length = 4 →\n    low.aarch64.bignum_cmp_lt" in text for text in files.values()):
+        print("admin/test-hol-axioms: a constant AArch64 span did not give `x.length = 4`", file=sys.stderr)
+        return True
+    return False
+
+
+def twice_own_length(key):
+    """`key`'s ranges of `z` at `16 * val k` for `8 * val k`, twice its own
+    length, which only an empty `z` meets."""
+
+    def wide(t):
+        a = ha.app(t, ",", 2)
+        m = a and a[0][0] == "V" and a[0][1] == "z" and ha.app(a[1], "*", 2)
+        return bool(m) and ha.numeral(m[0]) == 8
+
+    def mutate(stmts):
+        th = stmts[key]
+        while (r := find(th, wide)) is not None:
+            n = ha.app(r, ",", 2)[1]
+            th = replace(th, r, replace(r, n, ("A", ("A", ha.strip_comb(n)[0], ("N", 16)), ha.app(n, "*", 2)[1])))
+        stmts[key] = th
+
+    return mutate
+
+
+def bytes_at_length():
+    """`bignum_mux_unchecked`'s `x_if_p` as a slice of bytes, which its read
+    of `k` words, `z`'s length, does not cover all of."""
+    init = ha.Wrapper.__init__
+
+    def patched(self, *args):
+        init(self, *args)
+        if self.name == "bignum_mux_unchecked":
+            self.args["x_if_p"] = ("ref", "u8", None)
+
+    ha.Wrapper.__init__ = patched
+    return init
+
+
+def unchecked_fails(decl, want):
+    """Whether a `<name>_unchecked` routine declared `decl` fails to parse
+    with `want`: only a private `unsafe fn` is a checking wrapper's routine."""
+    text = ("// Transliterated from s2n-bignum's x86/generic/bignum_eq.S.\n#[inline(never)]\n"
+            f"{decl} fake_unchecked(x: &[u64]) {{\n"
+            '    unsafe { core::arch::asm!("nop", inout("rdi") x.len() => _) }\n}\n')
+    root = ha.ROOT
+    with tempfile.TemporaryDirectory() as tmp:
+        os.makedirs(os.path.join(tmp, "rind", "src", "low", "x86_64"))
+        with open(os.path.join(tmp, "rind", "src", "low", "x86_64", "fake.rs"), "w") as f:
+            f.write(text)
+        ha.ROOT = tmp
+        try:
+            ha.Wrapper("x86_64", "rind::low::x86_64::fake::fake_unchecked")
+        except ha.Untranslatable as e:
+            if want in str(e):
+                return False
+            print(f"admin/test-hol-axioms: `{decl} fake_unchecked` failed, but with: {e}", file=sys.stderr)
+            return True
+        finally:
+            ha.ROOT = root
+    print(f"admin/test-hol-axioms: `{decl} fake_unchecked` passed", file=sys.stderr)
+    return True
+
+
+def entry(m, name):
+    return next(e for e in m["axiom"] if e["name"] == name)
+
+
+def frees_register(path, reg):
+    """A block that no longer declares a register the theorem may change."""
+    init = ha.Wrapper.__init__
+
+    def patched(self, *args):
+        init(self, *args)
+        if self.path == path:
+            self.written.discard(reg)
+
+    ha.Wrapper.__init__ = patched
+    return init
+
+
+def arm_exits_late(stmts):
+    key = ha.statement_key("aarch64", "theorem", "BIGNUM_ADD_P25519_CORRECT")
+    th = stmts[key]
+    post = ha.ensures(th, "arm")[3]
+    exit_pc = find(post, lambda t: ha.read_of(t, "PC", post[1]) is not None)
+    stmts[key] = replace(th, exit_pc, replace(exit_pc, ("N", 0x4c), ("N", 0x50)))
+
+def arm_exits_at_helper(stmts, manifest):
+    """Make the shifted exit a local helper's actual ret."""
+    arm_exits_late(stmts)
+    load = ha.load
+
+    def patched(path, name):
+        module = load(path, name)
+        if name == "prove_bytes":
+            proven = module.proven
+
+            def with_helper(arch, source):
+                insns = proven(arch, source)
+                if arch == "aarch64" and source == "arm/curve25519/bignum_add_p25519":
+                    # BL from the first instruction to the ret after the entry routine.
+                    call = 0x94000000 | len(insns)
+                    insns[0] = module.Insn(list(call.to_bytes(4, "little")))
+                    insns.append(module.Insn(list(module.ARM_RET)))
+                return insns
+
+            module.proven = with_helper
+        return module
+
+    ha.load = patched
+    try:
+        return expect_failure("a direct AArch64 theorem ending at a local ret", stmts, manifest,
+                              "is not a single exit condition at the stripped ret")
+    finally:
+        ha.load = load
+
+
+def arm_core_starts_early(stmts):
+    key = ha.statement_key("aarch64", "theorem", "BIGNUM_MONTMUL_P384_ALT_CORRECT")
+    th = stmts[key]
+    pre = ha.ensures(th, "arm")[2]
+    entry_pc = find(pre, lambda t: ha.read_of(t, "PC", pre[1]) is not None)
+    stmts[key] = replace(th, entry_pc, replace(entry_pc, ("N", 8), ("N", 4)))
+
+
+def arm_core_writes_saved_register(stmts):
+    key = ha.statement_key("aarch64", "theorem", "BIGNUM_MUL_P521_ALT_CORRECT")
+    th = stmts[key]
+    frame = ha.ensures(th, "arm")[4]
+    stack = range_of(frame, "stackpointer")
+    # The core has 64 bytes of scratch below the register saves. Extend its
+    # writable range another eight bytes into the lowest saved register.
+    stmts[key] = replace(th, frame, replace(frame, stack, ("A", stack[1], ("N", 72))))
+
+
+def arm_indeterminate_definition(stmts):
+    key = ha.statement_key("aarch64", "definition", "n_25519")
+    definition = stmts[key]
+    _, value = ha.app(definition, "=", 2)
+    if value[0] == "N":
+        stmts[key] = replace(definition, value, ("V", "unbound", ("T", "num", ())))
+        return
+    _, _, body = ha.app(value[1], "@", 1)[0]
+    _, equation = ha.strip_forall(body)
+    lhs, rhs = ha.app(equation, "=", 2)
+    # A choice witnessed by every function no longer fixes the numeral.
+    stmts[key] = replace(definition, equation, replace(equation, rhs, lhs))
+
+
+def arm_unguarded_decode(stmts):
+    key = ha.statement_key("aarch64", "theorem", "EDWARDS25519_DECODE_ALT_SUBROUTINE_CORRECT")
+    th = stmts[key]
+    guarded = find(th, lambda t: (i := ha.app(t, "==>", 2)) is not None and ha.app(i[0], "ed25519_validencode", 1) is not None)
+    # Without its validity hypothesis, HOL Light's and Lean's choices of a
+    # decoded point may differ.
+    stmts[key] = replace(th, guarded, ha.app(guarded, "==>", 2)[1])
+
+
+def arm_core_misaligned_stack(stmts):
+    key = ha.statement_key("aarch64", "theorem", "P256_SCALARMUL_ALT_CORRECT")
+    th = stmts[key]
+    pre = ha.ensures(th, "arm")[2]
+    sp = find(pre, lambda t: ha.read_of(t, "SP", pre[1]) is not None)
+    # A local subroutines' stack base 8 bytes off 16-byte alignment.
+    stmts[key] = replace(th, sp, replace(sp, ("N", 224), ("N", 232)))
+
+
+def arm_short_read(stmts):
+    """AArch64's `BIGNUM_LT` reading `y` for `x`'s length."""
+    key = ha.statement_key("aarch64", "theorem", "BIGNUM_LT_CORRECT")
+    th = stmts[key]
+    regs = ha.hol_list(ha.app(find(th, lambda t: ha.app(t, "C_ARGUMENTS", 2) is not None), "C_ARGUMENTS", 2)[0])
+    read = find(th, lambda t: (a := ha.app(t, "bignum_from_memory", 2)) is not None and ha.app(a[0], ",", 2)[0] == regs[3])
+    stmts[key] = replace(th, read, replace(read, regs[2], regs[0]))
+
+
+def armv7_widened(theorem, pred, old, new):
+    """ARMv7's `theorem` with the numeral `old` in its first subterm `pred`
+    holds of made `new`."""
+    def mutate(stmts):
+        key = ha.statement_key("armv7", "theorem", theorem)
+        site = find(stmts[key], pred)
+        stmts[key] = replace(stmts[key], site, replace(site, ("N", old), ("N", new)))
+    return mutate
+
+
+CASES = [
+    (
+        "an ARMv7 prefix compare whose return word is bounded only after the wrapper's `as u8`",
+        lambda s, m: armv7_widened("CT_COMPARE_BYTES_CORRECT",
+                                   lambda t: (a := ha.app(t, "<", 2)) is not None and a[1] == ("N", 256), 256, 257)(s),
+        "must bound the full return word",
+    ),
+    (
+        "an ARMv7 routine reaching below the stack its caller leaves it",
+        lambda s, m: armv7_widened("X25519_NEON_SUBROUTINE_CORRECT",
+                                   lambda t: ha.app(t, "word_sub", 2) is not None, 832, 836)(s),
+        "stack access exceeds the callee's frame",
+    ),
+    (
+        "a theorem citing the wrong routine",
+        lambda s, m: m["axiom"][4].update(file="x86/proofs/bignum_montmul_p256_alt.ml", theorem="BIGNUM_MONTMUL_P256_ALT_SUBROUTINE_CORRECT"),
+        "but `admin/prove bytes` checks",
+    ),
+    (
+        "a theorem from another routine's file",
+        lambda s, m: m["axiom"][0].update(theorem="CURVE25519_X25519_ALT_SUBROUTINE_CORRECT"),
+        "defines no theorem CURVE25519_X25519_ALT_SUBROUTINE_CORRECT",
+    ),
+    (
+        "a constant missing from the table",
+        lambda s, m: m.update(vocab=[v for v in m["vocab"] if v.get("hol") != "rfcx25519"]),
+        "the constant rfcx25519 : num#num->num is not in",
+    ),
+    (
+        "a dropped nonoverlapping between two & inputs",
+        lambda s, m: two_refs(s),
+        "scalar and point may overlap",
+    ),
+    (
+        "a core theorem precondition the block's runs need not meet",
+        lambda s, m: core_condition(s),
+        "may not hold of every run",
+    ),
+    (
+        "a core theorem precondition that fixes the code's address",
+        lambda s, m: core_fixes_code(s),
+        "binds `pc` in two roles",
+    ),
+    (
+        "one theorem variable for two pointer arguments",
+        lambda s, m: one_pointer(s),
+        "names both scalar and point",
+    ),
+    (
+        "a return address that is the result pointer",
+        lambda s, m: returns_to_result(s),
+        "binds `res` in two roles",
+    ),
+    (
+        "a code range longer than the routine",
+        lambda s, m: long_code(s),
+        "reaches outside the routine's",
+    ),
+    (
+        "a code range of the routine's length past its start",
+        lambda s, m: code_length(s),
+        "reaches outside the routine's",
+    ),
+    (
+        "a precondition reading RSP twice",
+        lambda s, m: read_twice(("theorem", "CURVE25519_X25519_SUBROUTINE_CORRECT"), lambda t: ha.read_of(t, "RSP") is not None)(s),
+        "reads RSP twice",
+    ),
+    (
+        "a precondition reading RIP twice",
+        lambda s, m: read_twice(("theorem", "CURVE25519_X25519_SUBROUTINE_CORRECT"), lambda t: ha.read_of(t, "RIP") is not None)(s),
+        "reads RIP twice",
+    ),
+    (
+        "a free list given two lengths",
+        lambda s, m: two_lengths(("theorem", "MLDSA_POLYZ_UNPACK_17_SUBROUTINE_CORRECT"))(s),
+        "no `l` may meet its premises",
+    ),
+    (
+        "a core theorem giving a list two lengths",
+        lambda s, m: two_lengths(("theorem", "MLDSA_POLYZ_UNPACK_17_CORRECT"))(s),
+        "gives `l` two lengths",
+    ),
+    (
+        "a core theorem exit reading RIP of another state",
+        lambda s, m: exit_of_written_state(s),
+        "entry or exit sets no RIP",
+    ),
+    (
+        "a core theorem loading its code twice",
+        lambda s, m: read_twice(("theorem", "BIGNUM_MONTMUL_P256_CORRECT"), lambda t: ha.app(t, "bytes_loaded", 3) is not None)(s),
+        "loads bignum_montmul_p256_tmc twice",
+    ),
+    (
+        "a prologue split elsewhere than the core theorem's entry",
+        lambda s, m: moved_split(s),
+        "split elsewhere than its entry and exits",
+    ),
+    (
+        "an exit split elsewhere than the core theorem's",
+        lambda s, m: moved_exit(s),
+        "split elsewhere than its entry and exits",
+    ),
+    (
+        "an exit whose epilogue does not end with a ret",
+        lambda s, m: exit_without_ret(s),
+        "does not end with a `ret`",
+    ),
+    (
+        "a postcondition leaving RSP unstated, whose core may move it",
+        lambda s, m: moves_rsp(s),
+        "no core theorem shows the block keeps RSP",
+    ),
+    (
+        "a list length whose words hold fewer bits than the read binding it",
+        lambda s, m: short_list(s),
+        "may not hold",
+    ),
+    (
+        "a frame that writes an input",
+        lambda s, m: writes_input(s),
+        "which is not a `&mut` argument's",
+    ),
+    (
+        "an AArch64 block whose theorem stops after the stripped ret",
+        lambda s, m: arm_exits_late(s),
+        "is not a single exit condition at the stripped ret",
+    ),
+    (
+        "an AArch64 core theorem that starts in the stack saves",
+        lambda s, m: arm_core_starts_early(s),
+        "leaves unequal prologue and epilogue instruction counts",
+    ),
+    (
+        "an AArch64 core frame that writes a saved register's stack slot",
+        lambda s, m: arm_core_writes_saved_register(s),
+        "the core frame may write a register's saved stack slot",
+    ),
+    (
+        "a decoded Ed25519 point without its encoding's validity",
+        lambda s, m: arm_unguarded_decode(s),
+        "the constant ed25519_decode : num->int#int is not in",
+    ),
+    (
+        "an AArch64 core whose local subroutines' stack is misaligned",
+        lambda s, m: arm_core_misaligned_stack(s),
+        "the precondition must bind SP to one variable",
+    ),
+    (
+        "a HOL Light definition whose choice does not fix its value",
+        lambda s, m: arm_indeterminate_definition(s),
+        "n_25519 has no definition as a numeral",
+    ),
+    (
+        "one theorem variable for two slices' lengths",
+        lambda s, m: one_length(s),
+        "is both y's length and another argument",
+    ),
+    (
+        "a slice read for another slice's length",
+        lambda s, m: short_read(s),
+        "cannot read",
+    ),
+    (
+        "an AArch64 slice read for another slice's length",
+        lambda s, m: arm_short_read(s),
+        "which only a checking wrapper's `<name>_unchecked` routine may take",
+    ),
+    (
+        "code after the epilogue's ret without a local subroutine",
+        lambda s, m: code_after_ret(s),
+        "but the block holds no local subroutine's",
+    ),
+    (
+        "a block with local subroutines and no core theorem",
+        lambda s, m: entry(m, "edwards25519_decode_spec_generated").pop("core"),
+        "only a core theorem's range can show",
+    ),
+    (
+        "an alignment the Rust type does not give",
+        lambda s, m: overaligned(s),
+        "the constant aligned",
+    ),
+    (
+        "elements read past the array",
+        lambda s, m: past_the_array(s),
+        "may reach outside a",
+    ),
+    (
+        "a postcondition that drops the wrapper's result",
+        lambda s, m: drops_result(s),
+        "returns a result the postcondition does not state",
+    ),
+    (
+        "a range at twice its slice's own length",
+        lambda s, m: twice_own_length(MUX)(s),
+        "at 2 times its own length, which holds only of an empty slice",
+    ),
+    (
+        "an AArch64 range at twice its slice's own length",
+        lambda s, m: twice_own_length(ha.statement_key("aarch64", "theorem", "BIGNUM_MUX_CORRECT"))(s),
+        "at 2 times its own length, which holds only of an empty slice",
+    ),
+    (
+        "a frame writing a `&` slice at another slice's length",
+        lambda s, m: writes_shared_at_length(s),
+        "which is not a `&mut` argument's",
+    ),
+]
+
+# The exact length hypotheses some checking wrappers' routines' axioms take:
+# each slice the theorem reads or writes at another's length, as long as it,
+# or `bignum_modinv`'s buffer at least three times as long, which the
+# wrapper's assertions pass.
+LENGTH_HYPOTHESES = {
+    ("X86_64", "bignum_mux_unchecked_spec_generated"): [
+        "x_if_p.val.length = z.val.length →",
+        "y_if_not_p.val.length = z.val.length →",
+    ],
+    ("Aarch64", "bignum_mux_unchecked_spec_generated"): [
+        "x_if_p.length = z.length →",
+        "y_if_not_p.length = z.length →",
+    ],
+    ("Aarch64", "bignum_modinv_unchecked_spec_generated"): [
+        "a.length = b.length →",
+        "3 * b.length ≤ t.length →",
+        "z.length = b.length →",
+        "b.length < (2 ^ 57) →",
+    ],
+}
+
+# Wrappers whose result the generator must not read: through an expression
+# outside RESULTS, through another register than the result's, and of
+# another type than the expression's.
+BLOCK = 'let ret: u64;\n    unsafe {{ core::arch::asm!("nop", inout("rdi") x.len() => _, out("{reg}") ret) }};\n    {tail}'
+WRAPPERS = [
+    (BLOCK.format(reg="rax", tail="ret == 1"), "bool", "more than its `asm!` block"),
+    (BLOCK.format(reg="rdx", tail="ret"), "u64", "writes a register back into the Rust"),
+    (BLOCK.format(reg="rax", tail="ret"), "usize", "more than its `asm!` block"),
+]
+
+
+def main():
+    if len(sys.argv) != 2:
+        sys.exit(__doc__.split("\n\n")[1])
+    stmts = ha.statements(sys.argv[1])
+    base = ha.manifest()
+    failed = False
+    for what, mutate, want in CASES:
+        s, m = copy.deepcopy(stmts), copy.deepcopy(base)
+        mutate(s, m)
+        failed |= expect_failure(what, s, m, want)
+    failed |= arm_exits_at_helper(copy.deepcopy(stmts), base)
+    failed |= arm_constant_span(copy.deepcopy(stmts))
+    for path, reg in (
+        ("rind::low::x86_64::curve25519_x25519::curve25519_x25519", "RCX"),
+        ("rind::low::aarch64::bignum_add_p25519::bignum_add_p25519", "X3"),
+    ):
+        init = frees_register(path, reg)
+        try:
+            failed |= expect_failure(f"a block omitting its {reg} clobber", stmts, base, f"may change {reg}")
+        finally:
+            ha.Wrapper.__init__ = init
+    init = bytes_at_length()
+    try:
+        failed |= expect_failure("a read of a byte slice at a word slice's length", stmts, base, "cannot read")
+    finally:
+        ha.Wrapper.__init__ = init
+    for body, ret, want in WRAPPERS:
+        failed |= wrapper_fails(body, ret, want)
+    for decl in ("fn", "pub(crate) unsafe fn"):
+        failed |= unchecked_fails(decl, "no `unsafe fn fake_unchecked(...)`")
+    # A struct's array passes as its field `.0`, and a bare array never does.
+    w = object.__new__(ha.Wrapper)
+    w.path, w.structs = "fake", {"a"}
+    w.prepared = {}
+    w.args = {"a": ("mut", "i16", 256), "b": ("mut", "i16", 256)}
+    w.inputs = {"RDI": "a.as_mut_ptr()", "RSI": "b.0.as_mut_ptr()", "RDX": "a.0.as_mut_ptr()"}
+    for reg in ("RDI", "RSI"):
+        try:
+            w.argument(reg)
+            print(f"admin/test-hol-axioms: `{w.inputs[reg]}` passed as an argument", file=sys.stderr)
+            failed = True
+        except ha.Untranslatable:
+            pass
+    if w.argument("RDX") != "a":
+        print("admin/test-hol-axioms: a struct's field `.0` did not bind its argument", file=sys.stderr)
+        failed = True
+    # A statement after the `asm!` block is not read as its operands.
+    try:
+        ha.split_top('"nop", in("rdi") z.as_mut_ptr()); z.fill(0')
+        print("admin/test-hol-axioms: a statement after the asm! block passed as its operands", file=sys.stderr)
+        failed = True
+    except ha.Untranslatable:
+        pass
+    # A bullet missing its closing backtick would otherwise hide the next.
+    try:
+        ha.changed_files("Base: `%s`\n\n## Changed files\n\n- `a.ml: one.\n- `b.ml`: two.\n" % ("0" * 40))
+        print("admin/test-hol-axioms: a RIND.md bullet missing its closing backtick passed", file=sys.stderr)
+        failed = True
+    except ha.Untranslatable:
+        pass
+    # `add rsp, -8` moves the stack pointer up 8 bytes, not 248.
+    def imm(op, n):
+        return ("A", ("C", op, None), ("A", ("C", "word", None), ("N", n)))
+
+    if (ha.immediate(imm("Imm8", 248)), ha.immediate(imm("Imm8", 8)), ha.immediate(imm("Imm32", 2**32 - 16))) != (-8, 8, -16):
+        print("admin/test-hol-axioms: an immediate is read without its sign", file=sys.stderr)
+        failed = True
+    # A premise keeps the parentheses that stop it reaching past its `→`.
+    for h, want in (
+        ("(∀ i, i < 256 → b i)", "(∀ i, i < 256 → b i)"),
+        ("(∃ i, b i)", "(∃ i, b i)"),
+        ("(a ↔ b)", "(a ↔ b)"),
+        ("(a → b)", "(a → b)"),
+        ("(a.val.length = 4)", "a.val.length = 4"),
+        ("((a → b) ∧ c)", "(a → b) ∧ c"),
+    ):
+        if ha.premise(h) != want:
+            print(f"admin/test-hol-axioms: premise {h} rendered as {ha.premise(h)}", file=sys.stderr)
+            failed = True
+    # An edit to an axiom in a committed generated file fails the comparison
+    # `check` makes, which reads the files back through `committed()`.
+    files = ha.generate(stmts, base)
+    for (arch, name), want in LENGTH_HYPOTHESES.items():
+        text = files[os.path.join(arch, "Generated", "S2nBignum.lean")]
+        block = text[text.index(f"axiom {name} ") :]
+        block = block[: block.index("\n\n")]
+        hyps = [line.strip() for line in block.split("\n") if line.endswith("→") and ".length" in line]
+        if hyps != want:
+            print(f"admin/test-hol-axioms: {arch}'s {name} takes {hyps}, not {want}", file=sys.stderr)
+            failed = True
+    root = ha.ROOT
+    for rel, text in files.items():
+        edited = text.replace("\naxiom ", "\naxiom edited_", 1)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "proofs", "Rind", rel)
+            os.makedirs(os.path.dirname(path))
+            # Another generator's directory, which `committed()` skips.
+            os.makedirs(os.path.join(os.path.dirname(path), "Other"))
+            with open(path, "w") as f:
+                f.write(edited)
+            ha.ROOT = tmp
+            try:
+                found = ha.differences(files, ha.committed())
+            finally:
+                ha.ROOT = root
+        if edited == text or found == []:
+            print(f"admin/test-hol-axioms: an edited {rel} passed the comparison", file=sys.stderr)
+            failed = True
+    if ha.differences(files, ha.committed()):
+        print("admin/test-hol-axioms: the committed generated files fail the comparison", file=sys.stderr)
+        failed = True
+    if failed:
+        sys.exit(1)
+
+
+def expect_failure(what, stmts, m, want):
+    try:
+        ha.generate(stmts, m)
+    except ha.Untranslatable as e:
+        if want in str(e):
+            return False
+        print(f"admin/test-hol-axioms: {what} failed, but with: {e}", file=sys.stderr)
+        return True
+    print(f"admin/test-hol-axioms: {what} passed the generator", file=sys.stderr)
+    return True
+
+
+main()

@@ -6,7 +6,6 @@
 //! rind's copies of BoringSSL's 512-bit kernels.
 
 use alloc::boxed::Box;
-use core::alloc::Layout;
 use core::ptr;
 use core::sync::atomic::{AtomicPtr, Ordering};
 
@@ -20,8 +19,7 @@ use crate::low;
 /// VG's key context for one AES key, made on the first message long enough
 /// to run VG's code: preparing it costs more than the rest of the key's
 /// setup, which QUIC runs for every connection, and most keys never see such
-/// a message. If the context cannot be allocated, the cell records that and
-/// later messages run BoringSSL's kernel instead of trying again.
+/// a message.
 ///
 /// All-zero bytes are the empty cell, so the key's whole-value wipe, after
 /// [`Self::wipe`] has wiped and freed the context, leaves one. A wipe that
@@ -34,10 +32,6 @@ pub(crate) struct LazyVgKey {
     token: HaveAvx512ForVgAesGcm,
 }
 
-/// Not a context. Stored when allocating one failed, so a later message does
-/// not try again.
-const FAILED: *mut VgKey = ptr::without_provenance_mut(usize::MAX);
-
 impl LazyVgKey {
     /// An empty cell, on any CPU VG's AES-GCM runs on.
     pub(crate) fn with(token: HaveAvx512ForVgAesGcm) -> Self {
@@ -48,86 +42,62 @@ impl LazyVgKey {
     }
 
     /// The context for `key`, the key this cell was made for, making it if
-    /// no call has. `None` if it could not be allocated: the cell remembers
-    /// that, and later calls stay `None`.
-    pub(crate) fn get(&self, key: &HwKey) -> Option<&VgKey> {
+    /// no call has.
+    pub(crate) fn get(&self, key: &HwKey) -> &VgKey {
         let ctx = self.ctx.load(Ordering::Acquire);
         if !ctx.is_null() {
-            return self.ready(ctx);
+            // SAFETY: a non-null pointer is a leaked `Box` this cell owns,
+            // freed only by `wipe`, which takes `&mut self`.
+            return unsafe { &*ctx };
         }
         self.init(key)
     }
 
-    /// A non-null cell: the context, or `None` when allocation failed.
-    fn ready(&self, ctx: *mut VgKey) -> Option<&VgKey> {
-        if ptr::eq(ctx, FAILED) {
-            None
-        } else {
-            // SAFETY: a pointer other than null and `FAILED` is a block from
-            // `place` this cell owns, freed only by `wipe`, which takes
-            // `&mut self`.
-            Some(unsafe { &*ctx })
-        }
-    }
-
     #[cold]
     #[inline(never)]
-    fn init(&self, key: &HwKey) -> Option<&VgKey> {
-        // One failure decides the key: a later record does not pay for
-        // another attempt.
-        let new = self.allocate(key);
+    fn init(&self, key: &HwKey) -> &VgKey {
+        let new = Box::into_raw(Box::new(VgKey::new(key, self.token)));
         // Two threads may race to make it: the first one stored wins, and
-        // the other wipes and frees its own. A failure stored first stands,
-        // and a context the loser allocated is freed.
+        // the other wipes and frees its own.
         match self
             .ctx
             .compare_exchange(ptr::null_mut(), new, Ordering::AcqRel, Ordering::Acquire)
         {
-            Ok(_) => self.ready(new),
+            // SAFETY: `new` is now this cell's, as above.
+            Ok(_) => unsafe { &*new },
             Err(won) => {
-                if !ptr::eq(new, FAILED) {
-                    // SAFETY: `new` came from `allocate` and was never shared.
-                    unsafe { free(new) };
+                // SAFETY: `new` came from `Box::into_raw` and was never
+                // shared; `won` is this cell's, as above.
+                unsafe {
+                    free(new);
+                    &*won
                 }
-                self.ready(won)
             }
         }
-    }
-
-    /// A fresh context, or `FAILED` if it could not be allocated.
-    fn allocate(&self, key: &HwKey) -> *mut VgKey {
-        place(|| VgKey::new(key, self.token))
     }
 
     /// Wipes and frees the context, if any, leaving the cell empty.
     pub(crate) fn wipe(&mut self) {
         let ctx = core::mem::replace(self.ctx.get_mut(), ptr::null_mut());
-        if !ctx.is_null() && !ptr::eq(ctx, FAILED) {
-            // SAFETY: a pointer other than null and `FAILED` is a block from
-            // `place` this cell owns, and `&mut self` means no reference to
-            // it is live.
+        if !ctx.is_null() {
+            // SAFETY: a non-null pointer is a leaked `Box` this cell owns,
+            // and `&mut self` means no reference to it is live.
             unsafe { free(ctx) };
         }
     }
 }
 
 /// A copy of the context, if one was made, in a block of the clone's own:
-/// a bitwise copy would share the block, which each cell's drop frees. The
-/// copy is allocated as the first fill's context is: if the block cannot be
-/// allocated, the clone holds `FAILED` and runs BoringSSL's kernel, rather
-/// than aborting.
+/// a bitwise copy would share the block, which each cell's drop frees.
 impl Clone for LazyVgKey {
     fn clone(&self) -> Self {
         let ctx = self.ctx.load(Ordering::Acquire);
-        // An empty cell's clone is empty, and a failed one's stays failed.
-        let ctx = if ctx.is_null() || ptr::eq(ctx, FAILED) {
-            ctx
+        let ctx = if ctx.is_null() {
+            ptr::null_mut()
         } else {
-            // SAFETY: a pointer other than null and `FAILED` is a block from
-            // `place` this cell owns, freed only by `wipe`, which takes
-            // `&mut self`.
-            let made = unsafe { &*ctx };
-            place(|| made.clone())
+            // SAFETY: a non-null pointer is a leaked `Box` this cell owns,
+            // freed only by `wipe`, which takes `&mut self`.
+            Box::into_raw(Box::new(unsafe { &*ctx }.clone()))
         };
         Self {
             ctx: AtomicPtr::new(ctx),
@@ -142,34 +112,13 @@ impl Drop for LazyVgKey {
     }
 }
 
-/// A block of its own holding `make()`'s context, or `FAILED` if the block
-/// could not be allocated, in which case `make` is not called. This is the
-/// one allocation of a context, for a cell's first fill and for a clone's
-/// copy: `Box::try_new` is still unstable (`allocator_api`), and `Box::new`
-/// aborts when allocation fails.
-fn place(make: impl FnOnce() -> VgKey) -> *mut VgKey {
-    let layout = Layout::new::<VgKey>();
-    // SAFETY: `VgKey` is not zero-sized, so `layout`'s size is not zero.
-    // A null return is failure; this does not abort.
-    let ptr = unsafe { alloc::alloc::alloc(layout).cast::<VgKey>() };
-    if ptr.is_null() {
-        return FAILED;
-    }
-    // SAFETY: `ptr` is a unique block of `layout`'s size, aligned for
-    // `VgKey`, and `VgKey` has no destructor.
-    unsafe { ptr.write(make()) };
-    ptr
-}
-
 /// Wipes and frees `ctx`.
 ///
 /// # Safety
 ///
-/// `ctx` came from `place`, is not `FAILED`, and nothing else refers to it.
+/// `ctx` came from `Box::into_raw`, and nothing else refers to it.
 unsafe fn free(ctx: *mut VgKey) {
-    // SAFETY: `place` allocated `ctx` from the global allocator with
-    // `VgKey`'s layout and wrote a `VgKey` to it, which is what `Box` owns,
-    // and the caller promises nothing else refers to it.
+    // SAFETY: as the caller promises.
     let mut ctx = unsafe { Box::from_raw(ctx) };
     low::zeroise_value(&mut *ctx);
 }
@@ -308,9 +257,9 @@ mod tests {
             unreachable!("AVX-512 CPUs have AES-NI");
         };
         let cell = LazyVgKey::with(token.vg_anywhere());
-        let won: *const VgKey = cell.get(key).unwrap();
-        assert_eq!(cell.init(key).unwrap() as *const VgKey, won);
-        assert_eq!(cell.get(key).unwrap() as *const VgKey, won);
+        let won: *const VgKey = cell.get(key);
+        assert_eq!(cell.init(key) as *const VgKey, won);
+        assert_eq!(cell.get(key) as *const VgKey, won);
     }
 
     // A clone of an empty cell is empty, and of a made one holds a copy of
@@ -327,13 +276,13 @@ mod tests {
         };
         let cell = LazyVgKey::with(token.vg_anywhere());
         assert!(cell.clone().ctx.load(Ordering::Acquire).is_null());
-        let made = cell.get(key).unwrap();
+        let made = cell.get(key);
         let clone = cell.clone();
         let copy = clone.ctx.load(Ordering::Acquire);
         assert_ne!(copy.cast_const(), made as *const VgKey);
-        // SAFETY: a non-null pointer is a block from `place` the clone owns.
+        // SAFETY: a non-null pointer is a leaked `Box` the clone owns.
         assert_eq!(unsafe { &*copy }.ctx, made.ctx);
-        assert_eq!(clone.get(key).unwrap().rounds, made.rounds);
+        assert_eq!(clone.get(key).rounds, made.rounds);
     }
 
     // Wiping frees the context and leaves the cell empty, as a whole-value
