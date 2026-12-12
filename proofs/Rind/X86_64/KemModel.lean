@@ -42,7 +42,7 @@ pub trait Algorithm: sealed::Sealed + fmt::Debug + Sized + Plain {
     #[doc(hidden)]
     fn generate(_: Internal) -> Result<(Self::DecapKey, Self::Seed), Error>;
     #[doc(hidden)]
-    fn from_seed(_: Internal, seed: &Self::Seed) -> Self::DecapKey;
+    fn from_seed(_: Internal, seed: &Self::Seed) -> Result<Self::DecapKey, Error>;
     #[doc(hidden)]
     fn public_key(_: Internal, key: &Self::DecapKey) -> Self::EncapKey;
     #[doc(hidden)]
@@ -61,7 +61,7 @@ pub trait Algorithm: sealed::Sealed + fmt::Debug + Sized + Plain {
         key: &Self::EncapKey,
     ) -> Result<(Self::SharedSecret, Self::Ciphertext), Error>;
     #[doc(hidden)]
-    fn parse_ciphertext(_: Internal, bytes: &[u8]) -> Option<Self::Ciphertext>;
+    fn parse_ciphertext(_: Internal, bytes: &[u8]) -> Result<Self::Ciphertext, Error>;
     /// Wipes and frees what a key holds only decoded, so that its holder's
     /// drop can wipe the rest of its value.
     #[doc(hidden)]
@@ -94,8 +94,8 @@ impl<P: Params> Algorithm for P {
         mlkem::DecapKey::generate()
     }
 
-    fn from_seed(_: Internal, seed: &Self::Seed) -> Self::DecapKey {
-        mlkem::DecapKey::from_seed(seed)
+    fn from_seed(_: Internal, seed: &Self::Seed) -> Result<Self::DecapKey, Error> {
+        Ok(mlkem::DecapKey::from_seed(seed))
     }
 
     fn public_key(_: Internal, key: &Self::DecapKey) -> Self::EncapKey {
@@ -126,8 +126,8 @@ impl<P: Params> Algorithm for P {
         key.encaps()
     }
 
-    fn parse_ciphertext(_: Internal, bytes: &[u8]) -> Option<Self::Ciphertext> {
-        mlkem::Ciphertext::from_slice(bytes)
+    fn parse_ciphertext(_: Internal, bytes: &[u8]) -> Result<Self::Ciphertext, Error> {
+        mlkem::Ciphertext::from_slice(bytes).ok_or(Error::WrongLength)
     }
 
     fn free_decoded(_: Internal, key: &mut Self::EncapKey) {
@@ -175,13 +175,14 @@ impl<A: Algorithm> DecapsulationKey<A> {
 
     /// Expands a seed into its key: 64 bytes for ML-KEM, FIPS 203's
     /// `d || z`, as `ML-KEM.KeyGen_internal` takes it, and 32 for X-Wing,
-    /// the draft's private key, as `GenerateKeyPairDerand` takes it.
+    /// MLKEM768-P256, and MLKEM1024-P384, the draft's private key.
     ///
-    /// Fails with [`Error::KeyRejected`] for any other length.
+    /// Fails with [`Error::KeyRejected`] for any other length, and for a
+    /// hybrid seed whose NIST scalar sampling rejects every candidate.
     pub fn from_seed(seed: &[u8]) -> Result<Self, Error> {
         let seed = A::Seed::from_slice(seed).ok_or(KeyFormatError::WrongLength)?;
         Ok(Self::from_parts(
-            A::from_seed(Internal(()), &seed),
+            A::from_seed(Internal(()), &seed)?,
             Some(seed),
         ))
     }
@@ -256,8 +257,10 @@ pub struct EncapsulationKey<A: Algorithm> {
 impl<A: Algorithm> EncapsulationKey<A> {
     /// Parses a peer's encapsulation key.
     ///
-    /// Fails with [`Error::KeyRejected`] for the wrong length, or if its
-    /// ML-KEM key fails FIPS-203's modulus check.
+    /// Fails with [`Error::KeyRejected`] for the wrong length, if its
+    /// ML-KEM key fails FIPS-203's modulus check, or, for MLKEM768-P256 and
+    /// MLKEM1024-P384, if the traditional half is not an uncompressed point
+    /// on the curve.
     pub fn new(bytes: &[u8]) -> Result<Self, Error> {
         A::parse_encapsulation_key(Internal(()), bytes).map(|key| Self { key })
     }
@@ -311,11 +314,11 @@ impl<A: Algorithm> Ciphertext<A> {
     /// Takes a ciphertext the peer sent.
     ///
     /// Fails with [`Error::WrongLength`] unless it is the algorithm's
-    /// length.
+    /// length. MLKEM768-P256 and MLKEM1024-P384 also fail with
+    /// [`Error::KeyRejected`] when the traditional half is not an
+    /// uncompressed point on the curve.
     pub fn new(bytes: &[u8]) -> Result<Self, Error> {
-        A::parse_ciphertext(Internal(()), bytes)
-            .map(Self)
-            .ok_or(Error::WrongLength)
+        A::parse_ciphertext(Internal(()), bytes).map(Self)
     }
 }
 
@@ -925,13 +928,13 @@ structure high.kem.Algorithm where
   ciphertext_as_ref : Ciphertext → Result (Slice U8)
   shared_secret_as_ref : SharedSecret → Result (Std.Array U8 32#usize)
   generate : Result (core.result.Result (DecapKey × Seed) error.Error)
-  from_seed : Seed → Result DecapKey
+  from_seed : Seed → Result (core.result.Result DecapKey error.Error)
   public_key : DecapKey → Result EncapKey
   decapsulate : DecapKey → Ciphertext → Result SharedSecret
   parse_encapsulation_key : Slice U8 → Result (core.result.Result EncapKey error.Error)
   encapsulation_key_bytes : EncapKey → Result (Slice U8)
   encapsulate : EncapKey → Result (core.result.Result (SharedSecret × Ciphertext) error.Error)
-  parse_ciphertext : Slice U8 → Result (Option Ciphertext)
+  parse_ciphertext : Slice U8 → Result (core.result.Result Ciphertext error.Error)
 
 /-- `impl<P: Params> Algorithm for P`. Reducible, so that the API's types,
 which name the impl's, unify with the `Params` impl's. -/
@@ -946,7 +949,9 @@ which name the impl's, unify with the `Params` impl's. -/
   ciphertext_as_ref := mid.mlkem.Ciphertext.as_ref P
   shared_secret_as_ref s := ok s
   generate := mid.mlkem.DecapKey.generate P
-  from_seed := mid.mlkem.DecapKey.from_seed P
+  from_seed seed := do
+    let key ← mid.mlkem.DecapKey.from_seed P seed
+    ok (.Ok key)
   public_key := mid.mlkem.DecapKey.encapsulation_key P
   decapsulate := mid.mlkem.DecapKey.decaps P
   parse_encapsulation_key bytes := do
@@ -960,7 +965,9 @@ which name the impl's, unify with the `Params` impl's. -/
     let b ← mid.mlkem.EncapKey.as_bytes key
     P.FixedArraySelf_EncapKeyBytesU8Inst.coreconvertAsRefSelfSliceInst.as_ref b
   encapsulate := mid.mlkem.EncapKey.encaps P
-  parse_ciphertext := mid.mlkem.Ciphertext.from_slice P
+  parse_ciphertext bytes := do
+    let o ← mid.mlkem.Ciphertext.from_slice P bytes
+    core.option.Option.ok_or o .WrongLength
 
 variable (A : high.kem.Algorithm)
 
@@ -1016,9 +1023,12 @@ def high.kem.DecapsulationKey.from_seed (seed : Slice U8) :
     let e ← error.Error.Insts.CoreConvertFromKeyFormatError.from .WrongLength
     ok (.Err e)
   | some s => do
-    let key ← A.from_seed s
-    let k ← high.kem.DecapsulationKey.from_parts A key (some s)
-    ok (.Ok k)
+    let r ← A.from_seed s
+    match r with
+    | .Err e => ok (.Err e)
+    | .Ok key => do
+      let k ← high.kem.DecapsulationKey.from_parts A key (some s)
+      ok (.Ok k)
 
 /-- `DecapsulationKey::to_seed`. -/
 def high.kem.DecapsulationKey.to_seed (self : high.kem.DecapsulationKey A) :
@@ -1066,10 +1076,10 @@ def high.kem.EncapsulationKey.as_ref (self : high.kem.EncapsulationKey A) : Resu
 /-- `Ciphertext::new`. -/
 def high.kem.Ciphertext.new (bytes : Slice U8) :
     Result (core.result.Result (high.kem.Ciphertext A) error.Error) := do
-  let o ← A.parse_ciphertext bytes
-  match o with
-  | none => ok (.Err .WrongLength)
-  | some c => ok (.Ok c)
+  let r ← A.parse_ciphertext bytes
+  match r with
+  | .Err e => ok (.Err e)
+  | .Ok c => ok (.Ok c)
 
 /-- `Ciphertext::as_ref`. -/
 def high.kem.Ciphertext.as_ref (self : high.kem.Ciphertext A) : Result (Slice U8) :=
