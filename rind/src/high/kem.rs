@@ -263,13 +263,14 @@ macro_rules! nist_hybrid {
                 <$decap>::from_seed(seed)
             }
 
-            fn public_key(_: Internal, key: &Self::DecapKey) -> Self::EncapKey {
+            fn public_key(_: Internal, key: &mut Self::DecapKey) -> Self::EncapKey {
                 key.encapsulation_key()
             }
 
             fn decapsulate(
                 _: Internal,
                 key: &Self::DecapKey,
+                _: &Self::EncapKey,
                 ciphertext: &Self::Ciphertext,
             ) -> Self::SharedSecret {
                 key.decaps(ciphertext)
