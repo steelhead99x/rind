@@ -618,8 +618,9 @@ theorem xwing_from_seed (h : Runs) (h3 : RunsSha3) (hi : CurveIfma o)
 theorem xwing_from_seed_div (h : Runs) (h3 : RunsSha3) (seed : Std.Array U8 32#usize)
     (hdiv : ∀ s : Std.Array U8 64#usize, arr s = slice (expanded (arr seed)) 0 64 →
       M.keygen_internal s ⦃ _ => False ⦄div) :
-    high.kem.XWing.from_seed M seed ⦃ _ => False ⦄div :=
-  from_seed_div M h h3 seed hdiv
+    high.kem.XWing.from_seed M seed ⦃ _ => False ⦄div := by
+  unfold high.kem.XWing.from_seed
+  exact WP.dspec_bind (from_seed_div M h h3 seed hdiv) (fun _ h => h.elim)
 
 /-- `XWing::public_key`: `GenerateKeyPairDerand`'s encapsulation key. -/
 theorem xwing_public_key (h : Runs) (Xb : ℕ → ℕ) (DkHolds : M.DecapKey → 𝔹 1184 → 𝔹 2400 → Prop)
@@ -765,7 +766,8 @@ theorem from_seed_api (h : Runs) (h3 : RunsSha3) (hi : CurveIfma o)
   · simp only [mid.mlkem.FixedArray.array, UScalar.ofNatCore_val_eq, hl, ↓reduceDIte, ite_true, bind_ok]
     let seed := Std.Array.make 32#usize input.val hl
     have hbytes : seed.val = input.val := Std.Array.make_val _ _ _
-    step with xwing_from_seed M h h3 hi DkHolds seed (hkg seed hbytes) as ⟨key, hk⟩
+    step with xwing_from_seed M h h3 hi DkHolds seed (hkg seed hbytes) as ⟨r, key, hr, hk⟩
+    subst hr
     step with from_parts_spec M DkHolds EkHolds h _ hp key seed hk as ⟨k, hp⟩
     exact ⟨k, seed, rfl, hbytes, hp⟩
   · simp [mid.mlkem.FixedArray.array, hl, error.Error.Insts.CoreConvertFromKeyFormatError.from]
