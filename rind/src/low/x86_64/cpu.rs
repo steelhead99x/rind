@@ -512,9 +512,11 @@ pub(crate) enum VgChaCha20Poly1305 {
 }
 
 impl HaveVgChaCha20Poly1305 {
+    const IFMA: u32 = AVX | AVX2 | AVX512F | AVX512VL | AVX512IFMA;
+
     /// VG's IFMA routines, where the CPU has what they need.
     pub(crate) fn ifma() -> Option<Self> {
-        has(AVX | AVX2 | AVX512F | AVX512VL | AVX512IFMA).then_some(Self(VgChaCha20Poly1305::Ifma))
+        has(Self::IFMA).then_some(Self(VgChaCha20Poly1305::Ifma))
     }
 
     /// VG's AVX2 routines, where the CPU has what they need.
@@ -528,27 +530,24 @@ impl HaveVgChaCha20Poly1305 {
     }
 
     /// The VG routines that seal `len` bytes on this CPU, if any: the IFMA
-    /// ones wherever the CPU has them, but for fewer than 800 bytes on AMD's
-    /// family 19h, of whose CPUs only Zen 4 has AVX-512 IFMA, and there
-    /// aws-lc's AVX2 one pass seals those faster, by up to 1.14x (see
-    /// [`runs_vg`]); and the AVX2 ones on Arrow Lake, Intel's one measured
-    /// core with AVX2 but no AVX-512, from [`INTEL_AVX2_SEAL_FROM`] bytes.
-    /// Other Intel cores without AVX-512, such as Haswell, keep aws-lc's,
-    /// where VG's own API measured slower at 1350 bytes.
+    /// ones where [`runs_vg`] picks them over aws-lc's AVX2 one pass, and the
+    /// AVX2 ones on Arrow Lake, Intel's one measured core with AVX2 but no
+    /// AVX-512, from [`INTEL_AVX2_SEAL_FROM`] bytes. Other Intel cores
+    /// without AVX-512, such as Haswell, keep aws-lc's, where VG's own API
+    /// measured slower at 1350 bytes.
     pub(crate) fn check_seal(len: usize) -> Option<Self> {
-        Self::check_len(len, 800, INTEL_AVX2_SEAL_FROM)
+        Self::check_len(len, true, INTEL_AVX2_SEAL_FROM)
     }
 
-    /// As [`check_seal`](Self::check_seal), for an open: on family 19h from
-    /// 512 bytes, and on Arrow Lake from
+    /// As [`check_seal`](Self::check_seal), for an open: on Arrow Lake from
     /// [`intel_avx2_open_from`].
     pub(crate) fn check_open(len: usize) -> Option<Self> {
-        Self::check_len(len, 512, intel_avx2_open_from())
+        Self::check_len(len, false, intel_avx2_open_from())
     }
 
-    fn check_len(len: usize, family_19h_from: usize, intel_avx2_from: usize) -> Option<Self> {
+    fn check_len(len: usize, seal: bool, intel_avx2_from: usize) -> Option<Self> {
         match Self::ifma() {
-            Some(ifma) => runs_vg(has(FAMILY_19H), len, family_19h_from).then_some(ifma),
+            Some(ifma) => runs_vg(features(), len, seal).then_some(ifma),
             // Intel's CPUs with AVX-512 but no IFMA, which no measurement
             // covered, and other vendors' without AVX-512, where the two
             // codes were level on Zen 3, keep aws-lc's.
@@ -580,21 +579,27 @@ pub(crate) const fn intel_avx2_open_from() -> usize {
     }
 }
 
-/// Whether VG's IFMA ChaCha20-Poly1305 runs a message of `len` bytes, where
-/// it runs none on AMD's family 19h below `vg_from`. In `bench` runs on a
-/// Zen 4 EPYC 9V74, VG's routines under rind's glue took 1.07 to 1.04 of
-/// aws-lc's AVX2 routine's time sealing 32 to 512 bytes and 1.05 to 1.11
-/// opening up to 256, and 0.99 and 0.90 at 1200, so from there they run. A
-/// sweep of 16 to 16384 bytes put VG at 1.03 to 1.14 of aws-lc's through 320
-/// bytes, both ways, but at 0.90 to 0.92 sealing 384 to 448 bytes, and
-/// opening at 1.06 to 1.13 to 448 and 0.78 to 1.00 from 512 but for 992 to
-/// 1088, up to 1.11; sealing from 800 bytes it took 0.78 to 1.05. The two
-/// codes' costs step at different blocks, which makes the crossover ragged;
-/// each limit leaves the benchmark's sizes on the faster side. Every other
-/// CPU with AVX-512 IFMA runs VG's at every length: on Granite Rapids and Zen
-/// 5 it matched or beat aws-lc's at each size measured.
-fn runs_vg(family_19h: bool, len: usize, vg_from: usize) -> bool {
-    !family_19h || len >= vg_from
+/// Whether VG's IFMA ChaCha20-Poly1305 runs a message of `len` bytes: at
+/// the short-message crossovers in kixel-ai/rind#1526, below which aws-lc's
+/// AVX2 one pass is faster, with the shorter cutoff shared across the two
+/// measured Intel generations. VG keeps every length if the CPU family is
+/// unknown or the AVX2 one pass cannot run.
+fn runs_vg(features: u32, len: usize, seal: bool) -> bool {
+    const IFMA: u32 = HaveVgChaCha20Poly1305::IFMA;
+    if features & IFMA != IFMA {
+        return false;
+    }
+    const ONE_PASS_AVX2: u32 = AVX2_KERNELS | SSE41;
+    if features & ONE_PASS_AVX2 != ONE_PASS_AVX2 {
+        return true;
+    }
+    let (seal_from, open_from) = match features & (INTEL | FAMILY_19H | FAMILY_1AH) {
+        INTEL => (705, 449),
+        FAMILY_19H => (865, 577),
+        FAMILY_1AH => (321, 321),
+        _ => return true,
+    };
+    len >= if seal { seal_from } else { open_from }
 }
 
 /// Proof that the CPU has AES-NI and PCLMULQDQ, and the SSSE3 and SSE4.1
@@ -1049,6 +1054,25 @@ pub(crate) fn prefetch<T>(table: &[T], stride: usize) {
 mod tests {
     use super::*;
     use crate::low::abi::call;
+
+    #[test]
+    fn chacha20poly1305_dispatch_cutoffs() {
+        let both = HaveVgChaCha20Poly1305::IFMA | AVX2_KERNELS | SSE41;
+        for (family, seal_from, open_from) in [
+            (INTEL, 705, 449),
+            (FAMILY_19H, 865, 577),
+            (FAMILY_1AH, 321, 321),
+        ] {
+            let features = family | both;
+            assert!(!runs_vg(features, seal_from - 1, true));
+            assert!(runs_vg(features, seal_from, true));
+            assert!(!runs_vg(features, open_from - 1, false));
+            assert!(runs_vg(features, open_from, false));
+            assert!(!runs_vg(features & !AVX512IFMA, usize::MAX, true));
+            assert!(runs_vg(features & !BMI2, 0, false));
+        }
+        assert!(runs_vg(both, 0, true));
+    }
 
     #[test]
     fn abi() {

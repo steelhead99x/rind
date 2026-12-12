@@ -457,6 +457,10 @@ const MODELS: &[Model] = &[
         |i| opt(u8::try_from(i.y as usize).ok(), number),
     ),
     (
+        "U16.Insts.CoreConvertTryFromUsizeTryFromIntError.try_from",
+        |i| opt(u16::try_from(i.y as usize).ok(), number),
+    ),
+    (
         "core.option.Option.Insts.CoreDefaultDefault.default",
         |_| opt(Option::<u8>::default(), number),
     ),
@@ -596,6 +600,8 @@ pub fn run(run: &mut Run) {
         (usize::MAX as u64, 2),
         (255, 255),
         (255, 256),
+        (0, 65535),
+        (0, 65536),
         (3, 1),
         (3, 9),
     ];

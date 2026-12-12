@@ -86,7 +86,9 @@ them. Builds for `x86_64` macOS are untested.
   Arrow Lake, X25519 and Ed25519 verification with a public key loaded from
   its bytes run [verified-garbage]'s AVX-512 IFMA routines re-encoded for it. With `avx512ifma`, as on Ice Lake,
   Sapphire Rapids, and AMD's Zen 4 and 5, ChaCha20-Poly1305 runs
-  [verified-garbage]'s assembly (on Zen 4 from 800 bytes sealing and 512 opening, below which aws-lc's is faster), RSA-2048 and 4096 signing and
+  [verified-garbage]'s assembly at the
+  [lengths selected by the dispatcher](ALGORITHMS.md#symmetric-cryptography).
+  RSA-2048 and 4096 signing and
   the public operation of 2048-, 3072-, and 4096-bit moduli with
   e = 65537 run [verified-garbage]'s routines, and RSA-3072 signing too,
   and aws-lc's dual AVX-512 RSAZ for the 2945- to 3008-bit and 3969- to
@@ -299,11 +301,10 @@ rind-aws-lc-rs as it is, though aws-lc-rs needs `std`; CI builds all three
 for `x86_64-unknown-none`. Without an OS:
 
 - rind draws random bytes from [getrandom], which has no source there until
-  the caller supplies one: pass `--cfg getrandom_backend="custom"` to every
-  crate, through `RUSTFLAGS` or the target's `rustflags` in
-  `.cargo/config.toml` rather than `cargo rustc`, and define
-  `__getrandom_v03_custom` in the application, as getrandom's documentation
-  says.
+  the caller supplies one through its custom backend, as the README's
+  [Supplying randomness](README.md#supplying-randomness) shows. Pass the cfg
+  through `RUSTFLAGS` or the target's `rustflags` in `.cargo/config.toml`
+  rather than `cargo rustc`, so it reaches every crate.
 - The x86_64 backend, which a target needs SSE2 for (`x86_64-unknown-none`
   runs the portable one), reads `cpuid` and XCR0 itself, as `std` does, so it
   takes a vector path only where the CPU has it and XCR0 says its registers

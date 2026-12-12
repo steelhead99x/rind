@@ -70,7 +70,7 @@ PINS = [
 CRATES = {
     "cfg-if": "a macro for `cfg` blocks",
     "curve25519-dalek": "X25519, Ed25519, ristretto255, and ECVRF's and FROST's edwards25519 arithmetic on armv7 and the portable backend",
-    "getrandom": "the operating system's random source",
+    "getrandom": "the random source: the operating system's by default",
     "libc": "`getauxval`, for armv7's crypto extension bits",
     "libcrux-hacl-rs": "the runtime of the HACL\\* ChaCha20 setup and Poly1305 rind copied",
     "libcrux-macros": "the loop macro in that ChaCha20 setup",

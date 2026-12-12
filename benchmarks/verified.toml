@@ -135,9 +135,9 @@
 # With AVX-512 IFMA, X25519 and Ed25519 run
 # pyca/verified-garbage's whole operations, SHA-512 included, whose Lean
 # proofs `proofs/` imports, under glue it proves. On x86_64 with AVX-512
-# IFMA, but on Zen 4 only from 800 bytes sealing and 512 opening, and on
-# aarch64 with SVE2, ChaCha20-Poly1305 and XChaCha20-Poly1305 run
-# pyca/verified-garbage's one pass, whose Lean proofs `proofs/` imports, under glue it proves. Without
+# IFMA at the lengths the dispatch selects, and on aarch64 with SVE2,
+# ChaCha20-Poly1305 and XChaCha20-Poly1305 run pyca/verified-garbage's one
+# pass, whose Lean proofs `proofs/` imports, under glue it proves. Without
 # SVE2, VG's NEON one pass runs at the lengths where it outruns aws-lc's,
 # 1350 bytes and 16 KiB among them, and rind's copy of aws-lc's at the rest,
 # which `proofs/` proves in Lean, so every row earns the ✓, on macOS too,
@@ -155,7 +155,7 @@
 # without the SHA extensions or AVX2 or on aarch64 without the crypto
 # extension, under padding and HMAC glue that `proofs/` proves, or
 # ChaCha20-Poly1305's one-pass routines, rind's copies of aws-lc's, on x86_64
-# CPUs without AVX-512 IFMA or on Zen 4 below those lengths, under glue
+# CPUs without AVX-512 IFMA or on the short-message AVX2 path, under glue
 # `proofs/` proves.
 #
 # ML-KEM-768's VG routines and rind's fallback earn ✓ together. A bounded
@@ -949,23 +949,13 @@ cpu = ["!sve2"]
 proof = "rind's Lean proof, through Aeneas and a hand model of the function-pointer dispatch Aeneas cannot translate, of its AEAD API's ChaCha20-Poly1305 and XChaCha20-Poly1305 key setup, seal, and open against RFC 8439 and draft-irtf-cfrg-xchacha-03, for every AAD and message length it takes, HChaCha20 over HACL*'s rounds included, down to the one pass rind runs on CPUs without SVE2: pyca/verified-garbage's vg_chacha20_poly1305_seal_neon and vg_chacha20_poly1305_open_neon at the lengths they outrun aws-lc's, composed with pyca/verified-garbage's Lean proofs of those routines against its model of its own machine code, which rind vendors, and rind's Lean proof that that project's RFC 8439 spec is its own, and at the rest rind's structured copy of aws-lc's chacha20_poly1305_seal and chacha20_poly1305_open, composed with rind's Lean proofs of that copy against RFC 8439, of the machine code rind's Linux build emits and its Apple build is checked to hold, on that model with the instructions rind adds to it, whose instructions rind cosimulates against the CPU, and with rind's HOL Light proofs of its constant-time tag compare"
 link = "https://github.com/kixel-ai/rind/blob/main/proofs/Rind/Aarch64/ChaCha20Poly1305.lean"
 
-[[verified]]
-library = "rind"
-operations = ["chacha20poly1305/*", "xchacha20poly1305/*"]
-arch = "x86_64"
-cpu = ["avx", "avx2", "avx512f", "avx512vl", "avx512ifma", "!zen4"]
-proof = "rind's Lean proof, through Aeneas and a hand model of the function-pointer dispatch Aeneas cannot translate, of its AEAD API's ChaCha20-Poly1305 and XChaCha20-Poly1305 key setup, seal, and open against RFC 8439 and draft-irtf-cfrg-xchacha-03, for every AAD and message length it takes, HChaCha20 over HACL*'s rounds included, down to pyca/verified-garbage's vg_chacha20_poly1305_seal_ifma and vg_chacha20_poly1305_open_ifma, which rind runs at every length on CPUs with AVX-512 IFMA, composed with pyca/verified-garbage's Lean proofs of those routines against its model of its own machine code, which rind vendors, whose instructions rind cosimulates against its ISA models, and rind's Lean proof that that project's RFC 8439 spec is its own"
-link = "https://github.com/kixel-ai/rind/blob/main/proofs/Rind/X86_64/ChaCha20Poly1305.lean"
-
-# On Zen 4, the unproven one pass, rind's copies of aws-lc's AVX2 seal and
-# open, seals fewer than 800 bytes and opens fewer than 512, so only
-# the sizes from 800 bytes earn the ✓.
+# The 1350-byte and 16 KiB report rows run VG on every IFMA family.
 [[verified]]
 library = "rind"
 operations = ["chacha20poly1305/1350B", "chacha20poly1305/16KB", "xchacha20poly1305/1350B", "xchacha20poly1305/16KB"]
 arch = "x86_64"
-cpu = ["avx", "avx2", "avx512f", "avx512vl", "avx512ifma", "zen4"]
-proof = "rind's Lean proof, through Aeneas and a hand model of the function-pointer dispatch Aeneas cannot translate, of its AEAD API's ChaCha20-Poly1305 and XChaCha20-Poly1305 key setup, seal, and open against RFC 8439 and draft-irtf-cfrg-xchacha-03, for every AAD and message length it takes, HChaCha20 over HACL*'s rounds included, down to pyca/verified-garbage's vg_chacha20_poly1305_seal_ifma and vg_chacha20_poly1305_open_ifma, which rind runs on Zen 4 for seals of 800 bytes or more and opens of 512 or more, composed with pyca/verified-garbage's Lean proofs of those routines against its model of its own machine code, which rind vendors, whose instructions rind cosimulates against its ISA models, and rind's Lean proof that that project's RFC 8439 spec is its own"
+cpu = ["avx", "avx2", "avx512f", "avx512vl", "avx512ifma"]
+proof = "rind's Lean proof, through Aeneas and a hand model of the function-pointer dispatch Aeneas cannot translate, of its AEAD API's ChaCha20-Poly1305 and XChaCha20-Poly1305 key setup, seal, and open against RFC 8439 and draft-irtf-cfrg-xchacha-03, for every AAD length it takes, HChaCha20 over HACL*'s rounds included, down to pyca/verified-garbage's vg_chacha20_poly1305_seal_ifma and vg_chacha20_poly1305_open_ifma, which rind runs at these sizes on every CPU with the listed features, composed with pyca/verified-garbage's Lean proofs of those routines against its model of its own machine code, which rind vendors, whose instructions rind cosimulates against its ISA models, and rind's Lean proof that that project's RFC 8439 spec is its own"
 link = "https://github.com/kixel-ai/rind/blob/main/proofs/Rind/X86_64/ChaCha20Poly1305.lean"
 
 # ECVRF-EDWARDS25519's proving and ristretto255's OPRF earn the ✓ on x86_64
@@ -1182,7 +1172,7 @@ library = "rind"
 operations = ["chacha20poly1305/*", "xchacha20poly1305/*"]
 arch = "x86_64"
 status = "partial"
-note = "the code rind runs below that glue on CPUs without AVX-512 IFMA, and on Zen 4 for seals under 800 bytes and opens under 512, rind's copies of aws-lc's one-pass routines among it, has no proof"
+note = "the code rind runs below that glue on CPUs without AVX-512 IFMA, and on IFMA CPUs for messages the dispatch sends to the AVX2 one pass, rind's copies of aws-lc's one-pass routines among it, has no proof"
 proof = "rind's Lean proof, through Aeneas and a hand model of the function-pointer dispatch Aeneas cannot translate, of its AEAD API's ChaCha20-Poly1305 and XChaCha20-Poly1305 key setup, seal, and open against RFC 8439 and draft-irtf-cfrg-xchacha-03, HChaCha20 over HACL*'s rounds included, given that the seal or open the dispatch runs computes RFC 8439's AEAD"
 link = "https://github.com/kixel-ai/rind/blob/main/proofs/Rind/X86_64/ChaCha20Poly1305Api.lean"
 

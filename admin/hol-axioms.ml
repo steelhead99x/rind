@@ -57,21 +57,30 @@ let rind_axiom_theorem name th =
     ("\"concl\":" ^ rind_axiom_term (concl (rind_axiom_expand th)));;
 
 (* `the_definitions` holds the equations `new_definition` and `define` return,
-   which for `define` differ from the kernel's: there the constant is the
-   choice `new_specification` makes, whose equation `define` then proves.
+   a definition by several clauses as their conjunction. For `define` it also
+   holds the choice of the constant by which `define` proves its clauses,
+   which this skips for the clauses, as an equal `new_definition` gives them.
    Several may define one constant, which HOL Light accepts only where they
-   agree, so a numeral any of them gives is the constant's value. *)
+   agree, so a numeral any of them gives is the constant's value. A program
+   whose files define none prints nothing. `admin/hol-axioms check` fails when
+   no program printed a numeral constant some axiom uses, or two programs
+   printed definitions one session would refuse as a redefinition. *)
 let rind_axiom_definition name =
-  let is_def th =
-    try let l = fst (dest_eq (snd (strip_forall (concl th)))) in
-        fst (dest_const (repeat rator l)) = name
+  let defines c =
+    try fst (dest_const (repeat rator (lhs (snd (strip_forall c))))) = name
     with Failure _ -> false in
-  let cs = setify (map concl (filter is_def (!the_definitions))) in
-  let numerals = filter (fun c -> is_numeral (rhs c)) cs in
+  let is_def th = exists defines (conjuncts (snd (strip_forall (concl th)))) in
+  let cs = itlist (fun c cs -> if exists (aconv c) cs then cs else c :: cs)
+    (map concl (filter is_def (!the_definitions))) [] in
+  let chosen c = try fst (dest_const (fst (strip_comb (rhs c)))) = "@" with Failure _ -> false in
+  let cs = match partition chosen cs with
+    | _, (_ :: _ as given) -> given
+    | choices, [] -> choices in
+  let numerals = filter (fun c -> can rhs c && is_numeral (rhs c)) cs in
   let values = setify (map (fun c -> string_of_num (dest_numeral (rhs c))) numerals) in
   match cs, values with
   | [c], _ | c :: _, [_] ->
       let c = if values = [] then c else hd numerals in
       rind_axiom_emit "definition" name ("\"concl\":" ^ rind_axiom_term c)
-  | [], _ when !rind_axiom_arch <> "x86_64" -> ()
+  | [], _ -> ()
   | _ -> failwith ("no single definition of " ^ name ^ ": " ^ String.concat "; " (map string_of_term cs));;

@@ -199,8 +199,9 @@ Outside it, as AUDIT.md lists: fault injection, power and electromagnetic
 analysis, speculative execution beyond the constant-time rule, a compromised
 toolchain or dependency, a compiler other than CI's, a CPU or operating system
 that breaks the constant-time assumptions [PLATFORMS.md](PLATFORMS.md)
-describes, the operating system's random source, and a caller's misuse the API
-permits. An auditor who finds the model wrong, or a promise with an
+describes, the random source rind trusts through `getrandom` (the operating
+system's by default, or the one the application builds getrandom with), and a
+caller's misuse the API permits. An auditor who finds the model wrong, or a promise with an
 unreasonable exception, should say so; the model is part of what is audited.
 
 ## What is machine-checked, and what needs a human

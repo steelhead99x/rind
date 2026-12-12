@@ -26,7 +26,7 @@ ciphertext. `check` (`Rind/X86_64/Taint.lean`) shows it in a computation the
 kernel checks.
 
 That the routines compute RFC 8439's seal and open is not yet proven: the
-quest `quest/m4/verified/chacha20-poly1305-x86/aead.md` owns that.
+quest `quest/m1/chacha20-poly1305-x86/aead.md` owns that.
 -/
 
 namespace rind.x86_64.chacha20poly1305asm

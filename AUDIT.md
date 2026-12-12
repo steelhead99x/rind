@@ -93,8 +93,10 @@ Outside the model:
   to 0.86× aws-lc-rs's. Intel's MXCSR-dependent timing is in the model: rind
   loads `0x1FBF` around the x86_64 code that reaches an affected multiply, and
   around every call on 32-bit x86.
-- The operating system's random source, which rind trusts through
-  `getrandom`, and an attacker who reads the process's memory while it runs.
+- The random source rind trusts through `getrandom`: the operating
+  system's by default, or the one the application builds getrandom with
+  ([Supplying randomness](README.md#supplying-randomness)).
+- An attacker who reads the process's memory while it runs.
 - A caller's misuse the API permits, such as repeating a nonce it passes.
 
 ## Provenance
@@ -140,7 +142,7 @@ The pins, as `admin/audit` renders them from the files that hold them, so
 | draft-ietf-hpke-pq | `6433c8fce0b8` | `admin/sync-vectors` | ML-KEM and hybrid KEM test vectors |
 | cfg-if | 1.0.5 | `Cargo.lock` | a macro for `cfg` blocks |
 | curve25519-dalek | 5.1.0 | `Cargo.lock` | X25519, Ed25519, ristretto255, and ECVRF's and FROST's edwards25519 arithmetic on armv7 and the portable backend |
-| getrandom | 0.4.3 | `Cargo.lock` | the operating system's random source |
+| getrandom | 0.4.3 | `Cargo.lock` | the random source: the operating system's by default |
 | libc | 0.2.191 | `Cargo.lock` | `getauxval`, for armv7's crypto extension bits |
 | libcrux-hacl-rs | 0.0.7 | `Cargo.lock` | the runtime of the HACL\* ChaCha20 setup and Poly1305 rind copied |
 | libcrux-macros | 0.0.4 | `Cargo.lock` | the loop macro in that ChaCha20 setup |
