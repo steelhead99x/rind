@@ -2327,6 +2327,11 @@ def proof_for(verified, library, row, host, any_os=False, current=False):
         # only macOS, which always runs VG, and a result measured before the
         # selection existed are known to have run it.
         cpuid = {**cpuid, "p256_vg": 1}
+    if arch == "aarch64" and "wide_mul" not in cpuid and host_os(host) == "macos":
+        # A probe from before `wide_mul` says nothing of the multiplier, but
+        # off Linux rind always takes the wide schedule (cpu.rs
+        # `detect_wide_multiplier`), so a macOS host ran it.
+        cpuid = {**cpuid, "wide_mul": 1}
     # Reports from before the Coffee Lake U0 gate measured the old dispatch.
     cpuid = {"coffee_lake_u0": 0} | cpuid
     # Reports from before rind-cpuid read `zen3` lack it; an Intel CPU is none.

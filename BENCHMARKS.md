@@ -819,10 +819,10 @@ Setting DIT around each call, as rind does for a caller holding no `rind::cpu::D
 | AES-128 header protection | 3 ns ✓ | 3 ns | 3 ns | - | - | - | - | 36 ns |
 | AES-256 header protection | 3 ns ✓ | 3 ns | 4 ns | - | - | - | - | 38 ns |
 | ChaCha20 header protection | 59 ns ✓ | 73 ns | 68 ns | - | - | - | - | 111 ns |
-| X25519 | 16.51 µs | 17.76 µs | 24.58 µs | 29.62 µs | 16.67 µs | 37.25 µs ✓ | 36.00 µs | 16.78 µs |
+| X25519 | 16.51 µs ✓ | 17.76 µs | 24.58 µs | 29.62 µs | 16.67 µs | 37.25 µs ✓ | 36.00 µs | 16.78 µs |
 | P-256 ECDH | 25.62 µs ✓ | 28.55 µs | 32.25 µs | 171.01 µs | 31.21 µs | 183.20 µs ✓ | 50.38 µs | 25.91 µs |
-| Ed25519 sign | 3.87 µs | 4.14 µs | 7.09 µs | 8.61 µs | 4.18 µs | 22.32 µs ✓ | 16.49 µs | 4.11 µs |
-| Ed25519 verify | 16.48 µs | 18.61 µs | 20.13 µs | 18.61 µs | 16.79 µs | 29.47 µs ✓ | 40.40 µs | 20.98 µs |
+| Ed25519 sign | 3.87 µs ✓ | 4.14 µs | 7.09 µs | 8.61 µs | 4.18 µs | 22.32 µs ✓ | 16.49 µs | 4.11 µs |
+| Ed25519 verify | 16.48 µs ✓ | 18.61 µs | 20.13 µs | 18.61 µs | 16.79 µs | 29.47 µs ✓ | 40.40 µs | 20.98 µs |
 | P-256 ECDSA sign | 6.87 µs ✓ | 11.32 µs | 11.01 µs | 36.93 µs | 8.80 µs | 67.38 µs ✓ | 12.45 µs | 6.65 µs |
 | P-256 ECDSA verify | 21.20 µs ✓ | 27.10 µs | 29.24 µs | 153.94 µs | 28.47 µs | 155.94 µs ✓ | - | 21.15 µs |
 | P-256 ECDSA verify, DER signature | - | - | - | - | - | - | 41.81 µs | - |
@@ -914,7 +914,7 @@ Setting DIT around each call, as rind does for a caller holding no `rind::cpu::D
 | VOPRF P-384 finalize | 462.60 µs ✓ | - | - | 2.77 ms | - | - | - | - |
 | ECVRF edwards25519 prove | 55.32 µs ✓ | - | - | 77.44 µs | - | - | - | - |
 | ECVRF edwards25519 verify | 68.58 µs ✓ | - | - | 84.43 µs | - | - | - | - |
-| ECVRF P-256 prove | 56.24 µs | - | - | 351.83 µs | - | - | - | - |
+| ECVRF P-256 prove | 56.24 µs ✓ | - | - | 351.83 µs | - | - | - | - |
 | ECVRF P-256 verify | 76.71 µs | - | - | 476.87 µs | - | - | - | - |
 | SPAKE2+ P-256 prover share | 27.52 µs | - | - | 265.46 µs | - | - | - | - |
 | SPAKE2+ P-256 verifier share and confirmation | 92.14 µs | - | - | 671.86 µs | - | - | - | - |
@@ -935,9 +935,9 @@ Setting DIT around each call, as rind does for a caller holding no `rind::cpu::D
 | AES-128-GCM seal, 1350 B, DIT set per call | 203 ns ✓ | - | - | - | - | - | - | - |
 | ChaCha20-Poly1305 seal, 32 B, DIT set per call | 187 ns | - | - | - | - | - | - | - |
 | ChaCha20-Poly1305 seal, 1350 B, DIT set per call | 750 ns ✓ | - | - | - | - | - | - | - |
-| X25519, DIT set per call | 16.56 µs | - | - | - | - | - | - | - |
-| Ed25519 sign, DIT set per call | 3.91 µs | - | - | - | - | - | - | - |
-| Ed25519 verify, DIT set per call | 16.60 µs | - | - | - | - | - | - | - |
+| X25519, DIT set per call | 16.56 µs ✓ | - | - | - | - | - | - | - |
+| Ed25519 sign, DIT set per call | 3.91 µs ✓ | - | - | - | - | - | - | - |
+| Ed25519 verify, DIT set per call | 16.60 µs ✓ | - | - | - | - | - | - | - |
 | P-256 ECDSA sign, DIT set per call | 6.92 µs ✓ | - | - | - | - | - | - | - |
 | P-256 ECDSA verify, DIT set per call | 21.03 µs ✓ | - | - | - | - | - | - | - |
 | one record, AES-128-GCM, 64 B, DIT set per call | 242 ns | - | - | - | - | - | - | - |
@@ -999,10 +999,10 @@ Setting DIT around each call, as rind does for a caller holding no `rind::cpu::D
 | AES-128 header protection | 4 ns ✓ | 3 ns | 4 ns | - | - | - | - | 36 ns |
 | AES-256 header protection | 4 ns ✓ | 4 ns | 4 ns | - | - | - | - | 37 ns |
 | ChaCha20 header protection | 58 ns ✓ | 70 ns | 67 ns | - | - | - | - | 103 ns |
-| X25519 | 15.54 µs | 16.76 µs | 24.32 µs | 27.27 µs | 15.55 µs | 33.46 µs ✓ | 28.58 µs | 15.97 µs |
+| X25519 | 15.54 µs ✓ | 16.76 µs | 24.32 µs | 27.27 µs | 15.55 µs | 33.46 µs ✓ | 28.58 µs | 15.97 µs |
 | P-256 ECDH | 24.05 µs ✓ | 26.85 µs | 29.98 µs | 128.33 µs | 27.45 µs | 170.71 µs ✓ | 44.06 µs | 24.41 µs |
-| Ed25519 sign | 3.61 µs | 3.83 µs | 6.51 µs | 8.31 µs | 3.87 µs | 20.02 µs ✓ | 13.31 µs | 3.83 µs |
-| Ed25519 verify | 14.90 µs | 16.68 µs | 18.67 µs | 16.99 µs | 14.93 µs | 27.23 µs ✓ | 33.90 µs | 18.49 µs |
+| Ed25519 sign | 3.61 µs ✓ | 3.83 µs | 6.51 µs | 8.31 µs | 3.87 µs | 20.02 µs ✓ | 13.31 µs | 3.83 µs |
+| Ed25519 verify | 14.90 µs ✓ | 16.68 µs | 18.67 µs | 16.99 µs | 14.93 µs | 27.23 µs ✓ | 33.90 µs | 18.49 µs |
 | P-256 ECDSA sign | 6.32 µs ✓ | 10.70 µs | 10.30 µs | 33.23 µs | 8.00 µs | 64.09 µs ✓ | 11.29 µs | 5.88 µs |
 | P-256 ECDSA verify | 19.86 µs ✓ | 24.97 µs | 26.88 µs | 97.65 µs | 24.81 µs | 143.25 µs ✓ | - | 19.74 µs |
 | P-256 ECDSA verify, DER signature | - | - | - | - | - | - | 39.64 µs | - |
@@ -1094,7 +1094,7 @@ Setting DIT around each call, as rind does for a caller holding no `rind::cpu::D
 | VOPRF P-384 finalize | 427.00 µs ✓ | - | - | 2.34 ms | - | - | - | - |
 | ECVRF edwards25519 prove | 48.99 µs ✓ | - | - | 67.81 µs | - | - | - | - |
 | ECVRF edwards25519 verify | 60.90 µs ✓ | - | - | 77.41 µs | - | - | - | - |
-| ECVRF P-256 prove | 51.16 µs | - | - | 260.75 µs | - | - | - | - |
+| ECVRF P-256 prove | 51.16 µs ✓ | - | - | 260.75 µs | - | - | - | - |
 | ECVRF P-256 verify | 69.77 µs | - | - | 334.94 µs | - | - | - | - |
 | SPAKE2+ P-256 prover share | 25.65 µs | - | - | 190.21 µs | - | - | - | - |
 | SPAKE2+ P-256 verifier share and confirmation | 85.08 µs | - | - | 476.22 µs | - | - | - | - |
@@ -1115,9 +1115,9 @@ Setting DIT around each call, as rind does for a caller holding no `rind::cpu::D
 | AES-128-GCM seal, 1350 B, DIT set per call | 194 ns ✓ | - | - | - | - | - | - | - |
 | ChaCha20-Poly1305 seal, 32 B, DIT set per call | 193 ns | - | - | - | - | - | - | - |
 | ChaCha20-Poly1305 seal, 1350 B, DIT set per call | 705 ns ✓ | - | - | - | - | - | - | - |
-| X25519, DIT set per call | 15.58 µs | - | - | - | - | - | - | - |
-| Ed25519 sign, DIT set per call | 3.64 µs | - | - | - | - | - | - | - |
-| Ed25519 verify, DIT set per call | 14.82 µs | - | - | - | - | - | - | - |
+| X25519, DIT set per call | 15.58 µs ✓ | - | - | - | - | - | - | - |
+| Ed25519 sign, DIT set per call | 3.64 µs ✓ | - | - | - | - | - | - | - |
+| Ed25519 verify, DIT set per call | 14.82 µs ✓ | - | - | - | - | - | - | - |
 | P-256 ECDSA sign, DIT set per call | 6.38 µs ✓ | - | - | - | - | - | - | - |
 | P-256 ECDSA verify, DIT set per call | 19.82 µs ✓ | - | - | - | - | - | - | - |
 | one record, AES-128-GCM, 64 B, DIT set per call | 208 ns | - | - | - | - | - | - | - |

@@ -559,6 +559,10 @@ class Verified(unittest.TestCase):
             h = {"cpu": {"arch": "aarch64"}, "os": "Linux", "rind_cpu": {"cpuid": cpuid}, "commit": "0" * 40}
             with self.subTest(cpuid=cpuid):
                 self.assertEqual(br.proof_for(table, "rind", "vrf-p256-prove", h) is not None, proven)
+        # A macOS probe from before `wide_mul` still ran the wide schedules:
+        # off Linux rind always selects them.
+        h = {"cpu": {"arch": "aarch64"}, "os": "macOS 15.1", "rind_cpu": {"cpuid": base}, "commit": "0" * 40}
+        self.assertIsNotNone(br.proof_for(table, "rind", "vrf-p256-prove", h))
 
     def test_aarch64_p256_results_before_the_selection_ran_vg(self):
         table = br.load_verified()
