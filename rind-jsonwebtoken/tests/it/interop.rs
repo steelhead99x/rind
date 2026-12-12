@@ -179,16 +179,6 @@ fn rsa_spki_verifies_on_both_providers() {
     }
 }
 
-/// The first DER element of `der`: its tag, its body, and what follows it.
-fn tlv(der: &[u8]) -> (u8, &[u8], &[u8]) {
-    let (len, at) = match der[1] {
-        0x81 => (der[2] as usize, 3),
-        0x82 => ((der[2] as usize) << 8 | der[3] as usize, 4),
-        len => (len as usize, 2),
-    };
-    (der[0], &der[at..at + len], &der[at + len..])
-}
-
 /// A DER element of `tag` holding `body`, under 65536 bytes.
 fn der(tag: u8, body: &[u8]) -> Vec<u8> {
     let len = body.len();
