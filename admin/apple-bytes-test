@@ -10,6 +10,7 @@ import importlib.util
 import os
 import sys
 import unittest
+from unittest.mock import patch
 
 # The script has no .py name to cache bytecode under.
 sys.dont_write_bytecode = True
@@ -314,6 +315,21 @@ class Sections(unittest.TestCase):
     def test_an_elf_section_starts_at_zero(self):
         ab.symbols = lambda obj: [(0x10, ".text.f", 32, "f")]
         self.assertEqual(ab.home("o", "f"), (".text.f", 0, 0x10))
+
+    def test_a_dedicated_section_must_keep_the_elf_entry_alignment_even_when_bytes_match(self):
+        # A 16-byte loop alignment can give identical padding at a 64-byte
+        # aligned entry while promising only 16 bytes in the next link.
+        elf = "Name: .text.f (1)\nAddress: 0x0\nAddressAlignment: 64"
+        ab.tool = lambda tool, option, obj: elf if obj == "elf" else READOBJ.replace("Alignment: 6", "Alignment: 4")
+        ab.symbols = lambda obj: [(0, ".text.f", 1, "f")] if obj == "elf" else [(0x40, "__TEXT,__text_f", None, "_f")]
+        with (
+            patch.object(ab, "disassemble", side_effect=[[[0, b"\xc3", "ret"]], [[0x40, b"\xc3", "ret"]]]),
+            patch.object(ab, "assembly", return_value=(["\t.p2align 4", "\tret"], 4)),
+            patch.object(ab, "relocations", return_value=[]),
+        ):
+            state, detail = ab.compare("x86_64", "naked", "f", {"f": [("elf", "f")]}, {"f": [("apple", "_f")]})
+        self.assertEqual(state, "differs")
+        self.assertIn("alignment", detail)
 
 
 READOBJ = """Sections [

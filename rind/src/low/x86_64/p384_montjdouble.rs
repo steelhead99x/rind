@@ -1062,6 +1062,7 @@ pub(crate) fn p384_montjdouble(p3: &mut [u64; 18], p1: &[u64; 18]) {
 fn abi() {
     if !(std::arch::is_x86_feature_detected!("adx") && std::arch::is_x86_feature_detected!("bmi2"))
     {
+        crate::test::skipped("needs adx and bmi2");
         return;
     }
     crate::low::abi::call!(

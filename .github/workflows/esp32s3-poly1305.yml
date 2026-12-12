@@ -1,0 +1,38 @@
+name: ESP32-S3 Poly1305
+
+# Scans rind's 26-bit Poly1305 on the ESP32-S3 for variable-time
+# instructions, routines, and branches on secrets (`admin/esp32s3-poly1305`)
+# on a PR that changes it, the scan, or the toolchain's paths or pins. The
+# weekly ESP32-S3 SHA-256 layout workflow scans main the same way.
+on:
+  pull_request:
+    paths:
+      - rind/src/low/generic/poly1305_32.rs
+      - rind/src/low/vartime_planted.rs
+      - admin/esp32s3-poly1305
+      - admin/esp32s3-toolchain.sh
+      - .github/actions/esp32s3-toolchain/**
+      - .github/workflows/esp32s3-poly1305.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: esp32s3-poly1305-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  scan:
+    runs-on: ubuntu-24.04
+    # Six cold builds: two targets at three opt-levels each, std included
+    # for ESP-IDF.
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/esp32s3-toolchain
+
+      - name: Check Poly1305
+        run: admin/esp32s3-poly1305

@@ -33,6 +33,7 @@ MODELS = {
     "hmac": "-arl",  # Arrow Lake: the SHA extensions, for HMAC-SHA1 and -SHA256.
     "_avx_ifma": "-arl",  # Arrow Lake: AVX-IFMA without AVX-512.
     "_ifma_": "-icx",  # Ice Lake server: AVX-512 IFMA without AVX512_FP16.
+    "_vg_avx2": "-arl",  # Arrow Lake: AVX2 without AVX-512, on Intel.
     "_nofp16_": "-icx",  # Ice Lake server, as above, for desktop Zen 5's 512-bit RSA form.
 }
 # Far below where the program maps its thread stacks and heaps.

@@ -239,6 +239,7 @@ pub(crate) fn bignum_tomont_p256(z: &mut [u64; 4], x: &[u64; 4]) {
 fn abi() {
     if !(std::arch::is_x86_feature_detected!("adx") && std::arch::is_x86_feature_detected!("bmi2"))
     {
+        crate::test::skipped("needs adx and bmi2");
         return;
     }
     crate::low::abi::call!(

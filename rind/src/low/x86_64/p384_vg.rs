@@ -97,8 +97,10 @@ mod tests {
 
     #[test]
     fn verify_matches_wycheproof() {
-        if let Some(vg) = Verify::check() {
-            crate::test::vg_ec::check_verify_p384(|public, e, sig| vg.ecdsa_verify(public, e, sig));
-        }
+        let Some(vg) = Verify::check() else {
+            crate::test::skipped("needs HaveBmi2Adx");
+            return;
+        };
+        crate::test::vg_ec::check_verify_p384(|public, e, sig| vg.ecdsa_verify(public, e, sig));
     }
 }

@@ -130,7 +130,7 @@ fn hmac() {
 
 #[test]
 fn kem() {
-    use rind::kem::{Algorithm, DecapsulationKey, MlKem768, XWing};
+    use rind::kem::{Algorithm, DecapsulationKey, MlKem768, MlKem768P256, MlKem1024P384, XWing};
     fn check<A: Algorithm>() {
         let key = DecapsulationKey::<A>::generate().unwrap();
         assert_eq!(format!("{key:?}"), "DecapsulationKey { .. }");
@@ -145,6 +145,8 @@ fn kem() {
     }
     check::<MlKem768>();
     check::<XWing>();
+    check::<MlKem768P256>();
+    check::<MlKem1024P384>();
     let key = DecapsulationKey::<MlKem768>::from_seed(&[0xff; 64]).unwrap();
     assert_eq!(show(&key.to_bytes()), "DecapsulationKeyBytes(..)");
 }

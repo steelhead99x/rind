@@ -27,7 +27,8 @@ fn others() -> [CryptoProvider; 1] {
 }
 
 /// Every cipher suite and group rind-rustls supports, which these interop tests
-/// drive.
+/// drive: under `fips` the default provider leaves out ChaCha20-Poly1305 and
+/// X25519, which peers such as ring offer first.
 fn all_provider() -> CryptoProvider {
     CryptoProvider {
         cipher_suites: rind_rustls::ALL_CIPHER_SUITES.to_vec(),
@@ -67,8 +68,8 @@ fn all_suites() {
         .into();
         for other in others() {
             let other = Arc::new(other);
-            handshake(suite, rind.clone(), other.clone());
-            handshake(suite, other, rind.clone());
+            handshake(suite, rind.clone(), other.clone(), Side::Client);
+            handshake(suite, other, rind.clone(), Side::Server);
         }
     }
 }
@@ -86,6 +87,8 @@ fn per_path_packets() {
         let Some(ours) = suite.tls13() else {
             continue;
         };
+        // Under `fips` the module seals the AES-GCM suites, and only path 0.
+        let only_path_0 = ours.quic.unwrap().fips();
         for other in others() {
             let theirs = other
                 .cipher_suites
@@ -93,20 +96,22 @@ fn per_path_packets() {
                 .find(|theirs| theirs.suite() == suite.suite())
                 .and_then(SupportedCipherSuite::tls13)
                 .unwrap();
-            let key = |suite: &'static rustls::Tls13CipherSuite| {
-                let keys = quic::Keys::initial(
-                    Version::V1,
-                    suite,
-                    suite.quic.unwrap(),
-                    b"per-path dcid",
-                    Side::Client,
-                );
-                keys.local.packet
-            };
-            let (here, there) = (key(ours), key(theirs));
             for path_id in PATH_IDS {
                 for packet_number in PACKET_NUMBERS {
                     let context = format!("{:?} path {path_id} pn {packet_number}", suite.suite());
+                    // A fresh key each time, since the module refuses a
+                    // packet number below one it sealed.
+                    let key = |suite: &'static rustls::Tls13CipherSuite| {
+                        let keys = quic::Keys::initial(
+                            Version::V1,
+                            suite,
+                            suite.quic.unwrap(),
+                            b"per-path dcid",
+                            Side::Client,
+                        );
+                        keys.local.packet
+                    };
+                    let (here, there) = (key(ours), key(theirs));
 
                     let mut expected = payload.to_vec();
                     let tag = there
@@ -124,15 +129,30 @@ fn per_path_packets() {
                     }
 
                     let mut sealed = payload.to_vec();
-                    let tag = here
-                        .encrypt_in_place_for_path(path_id, packet_number, header, &mut sealed)
-                        .unwrap();
-                    sealed.extend_from_slice(tag.as_ref());
-                    assert_eq!(sealed, expected, "{context}");
-                    let plain = there
-                        .decrypt_in_place_for_path(path_id, packet_number, header, &mut sealed)
-                        .unwrap();
-                    assert_eq!(plain, payload, "{context}");
+                    match here.encrypt_in_place_for_path(
+                        path_id,
+                        packet_number,
+                        header,
+                        &mut sealed,
+                    ) {
+                        Ok(tag) => {
+                            sealed.extend_from_slice(tag.as_ref());
+                            assert_eq!(sealed, expected, "{context}");
+                            let plain = there
+                                .decrypt_in_place_for_path(
+                                    path_id,
+                                    packet_number,
+                                    header,
+                                    &mut sealed,
+                                )
+                                .unwrap();
+                            assert_eq!(plain, payload, "{context}");
+                        }
+                        Err(error) => {
+                            assert!(only_path_0 && path_id != 0, "{context}: {error:?}");
+                            assert_eq!(error, rustls::Error::EncryptError, "{context}");
+                        }
+                    }
 
                     let open = |path_id, packet_number| {
                         let mut sealed = expected.clone();
@@ -157,6 +177,7 @@ fn handshake(
     suite: SupportedCipherSuite,
     client_provider: Arc<CryptoProvider>,
     server_provider: Arc<CryptoProvider>,
+    rind: Side,
 ) {
     println!("{:?}: client {client_provider:?}", suite.suite());
 
@@ -224,6 +245,21 @@ fn handshake(
         seal_open(&*client_next.local, &*server_next.remote);
         seal_open(&*server_next.local, &*client_next.remote);
     }
+
+    // Multipath nonces (draft-ietf-quic-multipath-11), which noq uses for every packet.
+    // Under `fips` rind seals the AES-GCM suites in the module, on path 0 only.
+    let module =
+        cfg!(feature = "fips") && suite.suite() != CipherSuite::TLS13_CHACHA20_POLY1305_SHA256;
+    seal_open_for_path(
+        &*client_1rtt.local.packet,
+        &*server_1rtt.remote.packet,
+        module && rind == Side::Client,
+    );
+    seal_open_for_path(
+        &*server_1rtt.local.packet,
+        &*client_1rtt.remote.packet,
+        module && rind == Side::Server,
+    );
 }
 
 /// Drives `send` until it changes keys or runs dry, and feeds its output to `recv`.
@@ -299,6 +335,53 @@ fn seal_open(send: &dyn PacketKey, recv: &dyn PacketKey) {
     packet.extend_from_slice(tag.as_ref());
     let plain = recv.decrypt_in_place(9, b"header", &mut packet).unwrap();
     assert_eq!(plain, b"after a key update");
+}
+
+/// Seals on paths and opens on the peer. `module_sends` marks a sender that
+/// seals in rind-fips's module, which seals on path 0 only.
+fn seal_open_for_path(send: &dyn PacketKey, recv: &dyn PacketKey, module_sends: bool) {
+    if module_sends {
+        // Above the packet number `check_keys` sealed under this key, as the
+        // module refuses one at or below it.
+        const PN: u64 = 0x1234_5679;
+        let mut packet = b"on a path".to_vec();
+        assert!(
+            send.encrypt_in_place_for_path(1, PN, b"header", &mut packet)
+                .is_err()
+        );
+        let tag = send
+            .encrypt_in_place_for_path(0, PN, b"header", &mut packet)
+            .unwrap();
+        packet.extend_from_slice(tag.as_ref());
+        let plain = recv
+            .decrypt_in_place_for_path(0, PN, b"header", &mut packet)
+            .unwrap();
+        assert_eq!(plain, b"on a path");
+        return;
+    }
+    for path_id in [0, 1, 7] {
+        let mut packet = b"on a path".to_vec();
+        let tag = send
+            .encrypt_in_place_for_path(path_id, 9, b"header", &mut packet)
+            .unwrap();
+        packet.extend_from_slice(tag.as_ref());
+
+        // Path id 0 is the single-path nonce. A nonzero id is not.
+        let mut single = b"on a path".to_vec();
+        let single_tag = send.encrypt_in_place(9, b"header", &mut single).unwrap();
+        single.extend_from_slice(single_tag.as_ref());
+        assert_eq!(packet == single, path_id == 0);
+
+        let mut wrong = packet.clone();
+        assert!(
+            recv.decrypt_in_place_for_path(path_id + 1, 9, b"header", &mut wrong)
+                .is_err()
+        );
+        let plain = recv
+            .decrypt_in_place_for_path(path_id, 9, b"header", &mut packet)
+            .unwrap();
+        assert_eq!(plain, b"on a path");
+    }
 }
 
 fn server_config(provider: Arc<CryptoProvider>) -> Arc<ServerConfig> {

@@ -144,6 +144,7 @@ pub(super) mod tests {
     #[test]
     fn alt_matches_bmi2_adx() {
         if super::HaveBmi2Adx::check().is_none() {
+            crate::test::skipped("needs HaveBmi2Adx");
             return;
         }
 

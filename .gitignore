@@ -196,6 +196,8 @@ proofs/Rind/Aarch64/MlKemKeygen.lean
 proofs/Rind/Aarch64/MlKemKem.lean
 proofs/Rind/Aarch64/MlKemDecapKey.lean
 proofs/Rind/Aarch64/MlKemApi.lean
+proofs/Rind/Aarch64/MlKemVgSpec.lean
+proofs/Rind/Aarch64/MlKemVgEncaps.lean
 proofs/Rind/Aarch64/GcmKey.lean
 proofs/Rind/Aarch64/HkdfAead.lean
 proofs/Rind/Armv7/QuicDispatch.lean
@@ -206,7 +208,6 @@ proofs/Rind/Armv7/P521Dispatch.lean
 proofs/Rind/Armv7/X25519Bytes.lean
 proofs/Rind/Armv7/X25519.lean
 proofs/Rind/Armv7/ChaCha20.lean
-proofs/Rind/Armv7/CtEqual.lean
 proofs/Rind/Armv7/Blockwise.lean
 proofs/Rind/Armv7/DigestAlgorithm.lean
 proofs/Rind/Armv7/DigestDispatch.lean
@@ -229,3 +230,4 @@ site/deploy/.wrangler/
 # LLVM coverage dumps a run with `-C instrument-coverage` writes into the
 # crate it tests.
 *.profraw
+*.orig

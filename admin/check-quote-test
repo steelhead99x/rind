@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+# Run the hand-model quote check on a pair of Rust items.
+set -euo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+source admin/check-quote.sh
+mkdir -p .tmp
+work=$(mktemp -d "$PWD/.tmp/quote.XXXXXXXX")
+trap 'rm -rf "$work"' EXIT
+mkdir -p "$work/admin" "$work/proofs/Rind"
+cp admin/proof-quotes "$work/admin/"
+cd "$work"
+modules=()
+out=out
+model=proofs/Rind/Model.lean
+
+quote() {
+    echo '```rust'
+    cat source.rs
+    echo '```'
+}
+check() {
+    check_quote Model items source.rs 'const A:' 'fn f('
+}
+reject() {
+    if check 2>error || ! grep -Fq "$1" error; then
+        echo "expected check_quote to reject with '$1'" >&2
+        cat error >&2
+        exit 1
+    fi
+}
+
+constant='const A: u8 = 1;'
+function_body='fn f() -> u8 {
+    A
+}'
+printf '%s\n\n' "$constant" "$function_body" >source.rs
+quote >"$model"
+check
+diff --strip-trailing-cr source.rs "$out/Model.rs"
+printf '%s\n\n' 'const A: u8 = 2;' "$function_body" >source.rs
+reject 'quote differs'
+echo 'no quote' >"$model"
+reject 'quote differs'
+
+# The remaining quote matches even though a requested item disappeared.
+printf '%s\n\n' "$constant" >source.rs
+quote >"$model"
+reject 'missing Rust item: fn f('

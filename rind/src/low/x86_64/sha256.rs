@@ -571,6 +571,10 @@ static K256: Table = Table(include!("aws_lc/sha256-x86_64.K256.rs"));
 // from its registers.
 
 #[unsafe(naked)]
+#[cfg_attr(
+    target_vendor = "apple",
+    unsafe(link_section = "__TEXT,__text_sha256_a2")
+)]
 unsafe extern "sysv64" fn sha256_block_data_order_avx2(
     state: *mut [u32; 8],
     data: *const u8,
@@ -584,6 +588,7 @@ unsafe extern "sysv64" fn sha256_block_data_order_avx2(
     );
     #[cfg(target_vendor = "apple")]
     core::arch::naked_asm!(
+        ".p2align 6",
         include_str!("openssl/sha256_block_data_order_avx2.apple.s"),
         K256 = sym K256,
         options(att_syntax),
@@ -713,6 +718,7 @@ mod tests {
     #[test]
     fn finish_matches_generic() {
         let Some(token) = HaveSha256::check() else {
+            crate::test::skipped("needs HaveSha256");
             return;
         };
         let bytes: Vec<u8> = (0..4 * 64u32)
@@ -738,6 +744,7 @@ mod tests {
     #[test]
     fn abi() {
         let Some(token) = HaveSha256::check() else {
+            crate::test::skipped("needs HaveSha256");
             return;
         };
         let message = [0x5a; 2 * 64 + 60];

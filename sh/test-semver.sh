@@ -45,14 +45,14 @@ printf '/bin/\n/cache/\n' >.gitignore
 crate rind 0.5.0
 crate rind-ring 0.17.5 $'[package.metadata.rind]\nupstream = "0.17"'
 crate rind-rustls 0.23.5 $'[package.metadata.rind]\nupstream = "0.23"'
-crate rind-openssl 3.0.9 $'publish = false\n[package.metadata.rind]\nupstream = "3"'
+crate rind-dimpl 0.9.9 $'[package.metadata.rind]\nupstream = "0.9"'
 # Never released, and not an adapter.
 crate rind-bench 0.1.0 'publish = false'
 git init -q --template= -b main
 commit 'Release'
 git tag rind-ring-v0.17.5
 git tag rind-rustls-v0.23.5
-git tag rind-openssl-v3.0.9
+git tag rind-dimpl-v0.9.9
 git tag rind-bench-v0.1.0
 
 # Branch from main, committing SUBJECT over edits to the source of each CRATE,
@@ -100,13 +100,13 @@ expect pass $'checked rind-rustls\nskipped rind'
 branch 'feat(hpke)!: rename' rind-rustls=0.23.4
 expect fail $'checked rind-rustls\nstale rind-rustls'
 # Versions order by number, not by text.
-branch 'feat(hpke)!: rename' rind-openssl=3.0.10
-expect pass ''
-branch 'feat(hpke)!: rename' rind-openssl
-expect fail 'stale rind-openssl'
+branch 'feat(hpke)!: rename' rind-dimpl=0.9.10
+expect pass 'checked rind-dimpl'
+branch 'feat(hpke)!: rename' rind-dimpl
+expect fail $'checked rind-dimpl\nstale rind-dimpl'
 # Each stale adapter is named at once.
-branch 'feat(hpke)!: rename' rind-openssl rind-ring rind-rustls
-expect fail $'checked rind-ring\nchecked rind-rustls\nstale rind-openssl\nstale rind-ring\nstale rind-rustls'
+branch 'feat(hpke)!: rename' rind-dimpl rind-ring rind-rustls
+expect fail $'checked rind-dimpl\nchecked rind-ring\nchecked rind-rustls\nstale rind-dimpl\nstale rind-ring\nstale rind-rustls'
 # A change to an adapter's tests alone owes its version too, but reaches no API.
 branch 'feat(hpke)!: rename' rind rind-rustls/tests
 expect fail $'skipped rind\nstale rind-rustls'
@@ -117,8 +117,8 @@ branch 'feat(hpke): rename' rind-rustls
 PR_TITLE='feat(hpke)!: rename' expect fail $'checked rind-rustls\nstale rind-rustls'
 # An unmarked branch, an untouched adapter, and a crate that is no adapter owe
 # no version.
-branch 'feat(hpke): rename' rind rind-openssl rind-rustls
-expect pass $'checked rind\nchecked rind-rustls'
+branch 'feat(hpke): rename' rind rind-dimpl rind-rustls
+expect pass $'checked rind\nchecked rind-dimpl\nchecked rind-rustls'
 branch 'feat(hpke)!: rename' rind rind-bench
 expect pass 'skipped rind'
 

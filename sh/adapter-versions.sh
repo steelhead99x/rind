@@ -4,9 +4,6 @@
 # from 1.0 on. The upstream version is the adapter's requirement on the
 # dependency named after it, or `package.metadata.rind.upstream` for an adapter
 # that implements its upstream's API without depending on it, as rind-ring does.
-# An unpublished adapter is checked too when it declares that upstream, as
-# rind-openssl does for the OpenSSL 3 provider ABI its releases' libraries load
-# into, since release-plz would otherwise bump it to 4.0.0 on a breaking change.
 #
 # Usage: sh/adapter-versions.sh [--list]
 #
@@ -22,7 +19,7 @@ fi
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
 adapters='.packages[]
-| select((.name | startswith("rind-")) and (.publish == null or .metadata.rind.upstream != null))'
+| select((.name | startswith("rind-")) and .publish == null)'
 if [[ "${1:-}" == --list ]]; then
     cargo metadata --no-deps --format-version 1 | jq -r "$adapters | .name"
     exit
@@ -57,5 +54,26 @@ def norm: gsub("-"; "_");
 errors=$(cargo metadata --no-deps --format-version 1 | jq -r "$program")
 if [[ -n "$errors" ]]; then
     echo "$errors" >&2
+    exit 1
+fi
+
+# rind-rustls calls `Nonce::for_path` and the QUIC multipath `PacketKey`
+# methods, which rustls 0.23.33 added. A lower caret compiles against an
+# older rustls and fails. The requirement is the first number in the req.
+rustls_req=$(cargo metadata --no-deps --format-version 1 | jq -r '
+  .packages[]
+  | select(.name == "rind-rustls")
+  | .dependencies[]
+  | select(.name == "rustls" and .kind == null)
+  | .req
+')
+rustls_min=${rustls_req#^}
+if [[ "$rustls_min" != 0.23.* ]]; then
+    echo "rind-rustls: rustls requirement ${rustls_req} is not 0.23" >&2
+    exit 1
+fi
+patch=${rustls_min#0.23.}
+if [[ ! "$patch" =~ ^[0-9]+$ ]] || (( patch < 33 )); then
+    echo "rind-rustls: rustls requirement ${rustls_req} is below 0.23.33 (Nonce::for_path)" >&2
     exit 1
 fi

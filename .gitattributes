@@ -5,4 +5,6 @@
 thirdparty/cavp-sha1/** -text
 thirdparty/vectors/cavp/** -text
 quest/**/*.md merge=quest
+# The CCTV verdicts parser expects LF; a CRLF checkout would leave `accept\r`.
+rind/tests/cctv/*.txt text eol=lf
 benchmarks/report.json linguist-generated

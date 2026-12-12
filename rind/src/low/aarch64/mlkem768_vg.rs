@@ -104,6 +104,7 @@ mod tests {
     #[test]
     fn variants_match_acvp() {
         let Some(vg) = Encaps::check() else {
+            crate::test::skipped("needs Encaps");
             return;
         };
         let mut ran = 0;

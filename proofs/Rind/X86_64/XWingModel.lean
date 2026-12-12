@@ -43,6 +43,12 @@ pub struct DecapKey {
 }
 
 impl DecapKey {
+    /// Wipes and frees the decoded form of ML-KEM's key, so that a key
+    /// pair's drop can wipe the rest of the key's value.
+    pub(crate) fn free_decoded(&mut self) {
+        self.mlkem.free_decoded();
+    }
+
     /// Generate a key from the system random source, the draft's
     /// `GenerateKeyPair`, and the seed it came from.
     ///
@@ -233,8 +239,8 @@ impl Algorithm for XWing {
         xwing::DecapKey::generate()
     }
 
-    fn from_seed(_: Internal, seed: &Self::Seed) -> Self::DecapKey {
-        xwing::DecapKey::from_seed(seed)
+    fn from_seed(_: Internal, seed: &Self::Seed) -> Result<Self::DecapKey, Error> {
+        Ok(xwing::DecapKey::from_seed(seed))
     }
 
     fn public_key(_: Internal, key: &mut Self::DecapKey) -> Self::EncapKey {
@@ -265,11 +271,15 @@ impl Algorithm for XWing {
         key.encaps()
     }
 
-    fn parse_ciphertext(_: Internal, bytes: &[u8]) -> Option<Self::Ciphertext> {
-        xwing::Ciphertext::from_slice(bytes)
+    fn parse_ciphertext(_: Internal, bytes: &[u8]) -> Result<Self::Ciphertext, Error> {
+        xwing::Ciphertext::from_slice(bytes).ok_or(Error::WrongLength)
     }
 
     fn free_decoded(_: Internal, key: &mut Self::EncapKey) {
+        key.free_decoded();
+    }
+
+    fn free_decap_decoded(_: Internal, key: &mut Self::DecapKey) {
         key.free_decoded();
     }
 }
@@ -289,9 +299,10 @@ The model departs from the Rust in these ways, and adds no axiom:
 - `expect` on `Ciphertext::from_slice` of 1,088 bytes and the
   `copy_from_slice` of ML-KEM's ciphertext, whose length `M` does not fix,
   panic as the Rust does.
-- `free_decoded` and the `Drop` impls, which wipe and free, and `Clone`,
-  which no theorem uses, are left out, as the translation leaves out every
-  drop. `Algorithm::free_decoded` is left out with them, and each other
+- Both keys' `free_decoded` and the `Drop` impls, which wipe and free, and
+  `Clone`, which no theorem uses, are left out, as the translation leaves out
+  every drop. `Algorithm::free_decoded` and `Algorithm::free_decap_decoded`
+  are left out with them, and each other
   `Algorithm` method drops its `Internal`, which holds nothing.
 -/
 
@@ -455,8 +466,10 @@ def high.kem.XWing.generate :
   mid.xwing.DecapKey.generate M
 
 /-- `XWing::from_seed`. -/
-def high.kem.XWing.from_seed (seed : Std.Array U8 32#usize) : Result (mid.xwing.DecapKey M) :=
-  mid.xwing.DecapKey.from_seed M seed
+def high.kem.XWing.from_seed (seed : Std.Array U8 32#usize) :
+    Result (core.result.Result (mid.xwing.DecapKey M) error.Error) := do
+  let key ← mid.xwing.DecapKey.from_seed M seed
+  ok (.Ok key)
 
 /-- `XWing::public_key`. -/
 def high.kem.XWing.public_key (key : mid.xwing.DecapKey M) : Result (mid.xwing.EncapKey M) :=
@@ -483,8 +496,10 @@ def high.kem.XWing.encapsulate (key : mid.xwing.EncapKey M) :
   mid.xwing.EncapKey.encaps M key
 
 /-- `XWing::parse_ciphertext`. -/
-def high.kem.XWing.parse_ciphertext (bytes : Slice U8) : Result (Option mid.xwing.Ciphertext) :=
-  mid.xwing.Ciphertext.from_slice bytes
+def high.kem.XWing.parse_ciphertext (bytes : Slice U8) :
+    Result (core.result.Result mid.xwing.Ciphertext error.Error) := do
+  let o ← mid.xwing.Ciphertext.from_slice bytes
+  core.option.Option.ok_or o .WrongLength
 
 /-- `impl Algorithm for XWing`, as used by the generic KEM wrappers. -/
 @[reducible] def high.kem.xwing : high.kem.Algorithm where

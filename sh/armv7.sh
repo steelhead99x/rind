@@ -2,7 +2,8 @@
 # Build, lint, and test the armv7 targets, as `just armv7` runs it inside the
 # flake's `armv7` dev shell. The gnueabihf tests run three times, to cover
 # each of rind's armv7 tiers, under qemu-user or, on an aarch64 host that runs
-# AArch32 code, natively for all but the Cortex-A15's.
+# AArch32 code, natively for all but the Cortex-A15's, which
+# RIND_ARMV7_NATIVE_A15=1 runs natively too (see sh/armv7-tiers.sh).
 set -euo pipefail
 
 if [[ -z "${CARGO_TARGET_ARMV7_UNKNOWN_LINUX_GNUEABIHF_RUNNER:-}" ]]; then

@@ -619,6 +619,7 @@ unsafe fn bignum_emontredc_8n_unchecked(z: &mut [u64], m: &[u64], w: u64) -> u64
 fn abi() {
     if !(std::arch::is_x86_feature_detected!("adx") && std::arch::is_x86_feature_detected!("bmi2"))
     {
+        crate::test::skipped("needs adx and bmi2");
         return;
     }
     // SAFETY: the arguments pass `bignum_emontredc_8n`'s assertions.

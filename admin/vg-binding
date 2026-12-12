@@ -59,7 +59,7 @@ DECL = re.compile(r"^\s*(?:@\[[^\]]*\]\s*)*(?:(?:private|protected|noncomputable
 UNCOVERED = {
     "x86_64": {},
     "aarch64": {
-        "vg_rsa_public_precompute": "rind's [aarch64 RSA proof](/quest/m4/verified/rsa-aarch64-end-to-end.md) is pending",
+        "vg_rsa_public_precompute": "rind's [aarch64 RSA proof](/quest/m1/rsa-aarch64-end-to-end.md) is pending",
     },
 }
 
@@ -457,6 +457,8 @@ def main():
             "+VerifiedGarbage.Spec.Gcm.Powers8",
             "+VerifiedGarbage.Spec.MlKem.Contract",
             "+VerifiedGarbage.Spec.MlKem.EncapsH",
+            "+VerifiedGarbage.Spec.Ecdh.P256",
+            "+VerifiedGarbage.Spec.EcKey.P256",
         ],
         cwd=project, check=True,
     )

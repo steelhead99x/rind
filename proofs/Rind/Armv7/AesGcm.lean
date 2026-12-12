@@ -31,8 +31,8 @@ On any tier whose `Parts` are `PartsFor`, which `GcmReady` names, `AesGcm`'s
 `encrypt`, `decrypt`, and `encrypt_any` are Vale's `gcm_encrypt_LE` and
 `gcm_decrypt_LE`, and `decrypt_any` is `gcmDecryptTrunc`,
 which compares only the first `tag.length` bytes of the tag, all of them for
-`decrypt`, over `Rind.Armv7.CtEqual`'s restatement of HOL Light's proofs of the
-compares.
+`decrypt`, over `Rind.Armv7.CtEqual`, which derives the compares' statements from the
+axioms generated from their HOL Light proofs.
 -/
 
 local notation "P" => Polynomial (ZMod 2)
@@ -1170,7 +1170,8 @@ theorem aes_gcm_decrypt_spec (he : ∃ e, low.entry.Entry.new_secret = ok e)
     obtain ⟨want, out⟩ := res
     simp only [Bool.false_eq_true, ite_false, Array.val_to_slice] at hl hout htag
     step*
-    apply WP.spec_bind (ct_equal_spec hheld _ _)
+    refine WP.spec_bind (ct_equal_spec hheld _ _ ?_) ?_
+    · simp
     rintro b rfl
     simp only [Array.val_to_slice]
     have hb : (gcmDecrypt alg (seqNat32ToSeqNat8LE kw) (nonce.val.map (·.bv)) (inout.val.map (·.bv))
@@ -1281,7 +1282,7 @@ theorem aes_gcm_decrypt_any_spec (he : ∃ e, low.entry.Entry.new_secret = ok e)
     obtain ⟨want, out⟩ := res
     simp only [Bool.false_eq_true, ite_false] at hlen hout htag
     step with index_tag want tag.len (by rw [Slice.len_val]; exact htl) as ⟨s, hs1, hs2⟩
-    step with ct_equal_spec hheld s tag as ⟨b, hb0⟩
+    step with ct_equal_spec hheld s tag (by rw [hs2, Slice.len_val]; omega) as ⟨b, hb0⟩
     subst hb0
     simp only [or_false, hiv, ite_false]
     have hb : (gcmDecryptTrunc alg (seqNat32ToSeqNat8LE kw) (iv.val.map (·.bv)) (inout.val.map (·.bv))

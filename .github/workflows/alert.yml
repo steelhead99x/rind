@@ -18,15 +18,13 @@ on:
     workflows:
       - bench
       - build
-      - dart-libraries
       - ESP32-S3 SHA-256 layout and Poly1305
-      - Dart release
+      - ESP32-S3 SHA-512 layout
       - Check
       - coverage
       - ctgrind
       - fuzz
       - miri
-      - openssl-libraries
       - prove
       - python
       - quality lints
@@ -37,6 +35,7 @@ on:
       - Release
       - timing
       - x86-cpu
+      - xtensa
     types:
       - completed
 
@@ -50,25 +49,34 @@ jobs:
     # change (Scorecard's) started it, whichever workflow it is, not a dispatch, since whoever dispatched one is already
     # watching it: prove's runs on a push to main, which gate no merge, name
     # the commit that broke a proof here. Release alerts however it ran: it
-    # follows the queue's pushes to main, which nobody watches. So do Site
-    # deploy, which a merge to main starts, and Dart release, which a tag push
-    # starts with nobody watching. A cancellation posts only when a job hit
+    # follows the queue's pushes to main, which nobody watches. So does
+    # Site deploy. A cancellation posts only when a job hit
     # its time limit (`sh/alert.sh timed-out`), since a newer run or a hand
     # cancel stops a run as a matter of course. Queue failures stay on the PR
     # and go to the queue watcher and fixer.
     if: >-
       contains(fromJSON('["failure", "timed_out", "cancelled"]'), github.event.workflow_run.conclusion) &&
       (contains(fromJSON('["schedule", "push", "branch_protection_rule"]'), github.event.workflow_run.event) ||
-      contains(fromJSON('["Release", "Dart release", "Site deploy"]'), github.event.workflow_run.name))
+      contains(fromJSON('["Release", "Site deploy"]'), github.event.workflow_run.name))
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    # A fork without the secret, such as steelhead99x/rind, skips the post
+    # instead of failing every run: a step's `if` cannot read `secrets`.
+    env:
+      HAS_WEBHOOK: ${{ secrets.DISCORD_WEBHOOK != '' }}
 
     steps:
+      - name: No webhook
+        if: env.HAS_WEBHOOK != 'true'
+        run: echo "::notice::DISCORD_WEBHOOK is not set on this repository, so no alert is posted"
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: env.HAS_WEBHOOK == 'true'
         with:
           persist-credentials: false
 
       - name: Post to Discord
+        if: env.HAS_WEBHOOK == 'true'
         env:
           DISCORD_WEBHOOK: ${{ secrets.DISCORD_WEBHOOK }}
           GH_TOKEN: ${{ github.token }}

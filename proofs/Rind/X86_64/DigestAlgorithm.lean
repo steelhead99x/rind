@@ -64,8 +64,11 @@ pub static SHA384: Algorithm = Algorithm {
 pub static SHA512: Algorithm = Algorithm {
     id: Id::Sha512,
     output_len: sha2::Sha512Context::OUTPUT_SZ,
+    #[cfg(not(rind_esp32s3_sha512_hardware))]
     hash: Sha512::hash,
-    start: Hashing::<Sha512Context>::start,
+    #[cfg(rind_esp32s3_sha512_hardware)]
+    hash: one_shot::<Sha512DigestContext>,
+    start: Hashing::<Sha512DigestContext>::start,
 };
 
 pub static SHA512_256: Algorithm = Algorithm {

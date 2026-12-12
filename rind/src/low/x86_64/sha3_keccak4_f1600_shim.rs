@@ -45,6 +45,7 @@ mod tests {
     #[test]
     fn scalar_matches_avx2() {
         if super::super::cpu::HaveAvx2::check().is_none() {
+            crate::test::skipped("needs HaveAvx2");
             return;
         }
         let rc = core::array::from_fn(|i| (i as u64).wrapping_mul(0x9e3779b97f4a7c15));

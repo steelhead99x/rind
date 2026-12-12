@@ -1,6 +1,11 @@
 {
   description = "rind - fast, formally verified cryptography for MoQ";
 
+  nixConfig = {
+    extra-substituters = [ "https://nix.kixel.quest" ];
+    extra-trusted-public-keys = [ "nix.kixel.quest-2:VxG5pPqlpBKsAoH+pudaBvTehL5DRBbkMtblKZnK8qY=" ];
+  };
+
   inputs = {
     # quest's nixpkgs, so every repository's dev shell gets the same C compiler and mbx
     # shares build scripts, proc-macros, and the crates built on them across repositories.
@@ -79,8 +84,14 @@
               "x86_64-unknown-linux-gnu"
               # Targets with no `std`, one per architecture rind has assembly for.
               "aarch64-unknown-none"
+              "aarch64-unknown-none-softfloat"
               "armv7a-none-eabi"
+              "armv7r-none-eabihf"
               "x86_64-unknown-none"
+              # Microcontrollers: M-profile (Thumb only), two without compare-and-swap.
+              "riscv32imc-unknown-none-elf"
+              "thumbv6m-none-eabi"
+              "thumbv7em-none-eabihf"
             ];
           };
 
@@ -243,28 +254,20 @@
             installPhase = "install -D ct-qemu-plugin.so $out/lib/ct-qemu-plugin.so";
           };
 
-          # OpenSSL's `evp_test` and its X25519, Ed25519, ML-KEM, ML-DSA, ECDSA,
-          # and ECDH data, from the source of the OpenSSL the dev shell has.
-          # `sh/openssl.sh` runs them with rind-openssl loaded and preferred.
-          # A static build, so the test runs the library it was built with,
-          # and the default provider inside it.
-          openssl-evp-test = pkgs.stdenv.mkDerivation {
-            pname = "openssl-evp-test";
-            inherit (pkgs.openssl) version src;
-            nativeBuildInputs = [ pkgs.perl ];
-            configurePhase = "perl Configure no-shared no-docs";
-            # Naming the target skips the headers `make` generates first.
+          # The plugin `admin/dit-qemu` loads into qemu-aarch64 to read
+          # PSTATE.DIT at every instruction, built like the tracer above.
+          dit-qemu-plugin = pkgs.stdenv.mkDerivation {
+            name = "dit-qemu-plugin";
+            src = ./admin/dit-qemu-plugin.c;
+            dontUnpack = true;
+            nativeBuildInputs = [ pkgs.pkg-config ];
+            buildInputs = [ pkgs.glib ];
             buildPhase = ''
-              make -j$NIX_BUILD_CORES build_generated
-              make -j$NIX_BUILD_CORES test/evp_test
+              $CC -O2 -shared -fPIC -Wall -Werror -I${pkgs.qemu-user}/include \
+                $(pkg-config --cflags glib-2.0) -o dit-qemu-plugin.so $src
             '';
-            installPhase = ''
-              install -D test/evp_test $out/bin/evp_test
-              install -D -t $out/share/evp_test test/recipes/30-test_evp_data/evppkey_{ecx,ecx_sigalg,ecx_kem,mismatch_ecx,ecc,ecdh,ecdsa,ecdsa_sigalg,mismatch}.txt
-              install -D -t $out/share/evp_test test/recipes/30-test_evp_data/evppkey_ml_{kem,dsa}_*.txt
-            '';
+            installPhase = "install -D dit-qemu-plugin.so $out/lib/dit-qemu-plugin.so";
           };
-
           # Intel SDE, which `x86-cpu.yml`, `coverage.yml`, `admin/x86-cpu`,
           # and `admin/ct-sde` run to emulate Intel CPU models. Its license allows use and
           # redistribution only unmodified, so its 64-bit launcher runs as
@@ -717,8 +720,8 @@
                   cargo-nextest
                   cargo-semver-checks
                   # Linters used by `just check` and `just fix`, which skip a
-                  # module whose tools aren't on $PATH. CI sets CI_STRICT=1, which
-                  # turns that skip into an error (see sh/dispatch.sh).
+                  # module whose tools aren't on $PATH; `just ci`'s tasks fail
+                  # instead (see sh/dispatch.sh).
                   shellcheck
                   actionlint
                   # sh/alert.sh reads the workflows.
@@ -810,9 +813,9 @@
               };
             };
 
-            # The nightly MSRV job builds in it. The workspace's rust-version
-            # names a minor release, which resolves to its latest patch, as
-            # rustup does. The extra targets let it check rind's other
+            # `just ci`'s msrv module builds in it. The workspace's
+            # rust-version names a minor release, which resolves to its latest
+            # patch, as rustup does. The extra targets let it check rind's other
             # backends and 32-bit x86, which `check` does without a C toolchain.
             msrv = mkDevShell {
               packages = [
@@ -825,16 +828,6 @@
                     "i686-unknown-linux-gnu"
                   ];
                 })
-              ];
-            };
-
-            # The `dart` module of `just ci` runs rind-dart's Dart package
-            # in it. Its own shell, since the SDK would add over 200 MB to
-            # the closure every CI job downloads.
-            dart = mkDevShell {
-              packages = [
-                rust-toolchain
-                pkgs.dart
               ];
             };
 
@@ -853,9 +846,6 @@
                 # aws-lc-rs builds C.
                 pkgs.cmake
                 pkgs.pkg-config
-                pkgs.openssl
-                # rind-dart's tests.
-                pkgs.dart
                 pkgs.git
               ]
               ++ python-shell.packages
@@ -893,16 +883,21 @@
                 };
               };
 
-            # `just ci` runs `sh/openssl.sh` in it, which builds rind-openssl
-            # and runs OpenSSL's `evp_test` with it.
-            openssl = mkDevShell {
+            # `admin/dit-disasm` runs in it: llvm-objdump, and the standard
+            # library of the aarch64 targets whose barrier after setting DIT
+            # it reads, Apple's and one that is not.
+            dit-disasm = pkgs.mkShell {
               packages = [
-                rust-toolchain
-                pkgs.jq
+                (rust-stable.minimal.override {
+                  extensions = [ "llvm-tools" ];
+                  targets = [
+                    "aarch64-unknown-linux-gnu"
+                    "aarch64-apple-darwin"
+                  ];
+                })
+                pkgs.python3
               ];
-              env.OPENSSL_EVP_TEST = openssl-evp-test;
             };
-
             # `admin/prove` and the prove workflow run in it. Lake fetches the
             # Lean toolchain that `proofs/lean-toolchain` names, whose bundled
             # `leantar` reads Mathlib's cache, which nixpkgs' Lean could not.
@@ -942,8 +937,13 @@
                     "aarch64-unknown-linux-gnu"
                     "armv7-unknown-linux-gnueabihf"
                     "arm-unknown-linux-gnueabihf"
+                    "thumbv6m-none-eabi"
+                    "thumbv7m-none-eabi"
+                    "thumbv8m.base-none-eabi"
                     "armv5te-unknown-linux-gnueabi"
+                    "riscv32i-unknown-none-elf"
                     "riscv32imac-unknown-none-elf"
+                    "riscv64imac-unknown-none-elf"
                     "i686-unknown-linux-gnu"
                     "loongarch64-unknown-linux-gnu"
                     "powerpc-unknown-linux-gnu"
@@ -996,10 +996,8 @@
                 rust-stable.minimal
                 pkgs.valgrind
                 pkgs.cargo-nextest
-                # crabgrind finds valgrind's headers through it, and
-                # rind-openssl's tests OpenSSL's.
+                # crabgrind finds valgrind's headers through it.
                 pkgs.pkg-config
-                pkgs.openssl
               ];
 
               env.LIBCLANG_PATH = "${pkgs.llvmPackages.libclang.lib}/lib";
@@ -1079,6 +1077,23 @@
               target = "aarch64-unknown-linux-gnu";
               cross = pkgs.pkgsCross.aarch64-multiplatform;
             };
+
+            # `admin/dit-qemu` runs the aarch64 tests in it under qemu's `max`
+            # CPU, which has FEAT_DIT, and the plugin that reads PSTATE.DIT at
+            # every instruction.
+            dit-qemu =
+              (qemu-shell {
+                target = "aarch64-unknown-linux-gnu";
+                cross = pkgs.pkgsCross.aarch64-multiplatform;
+                cpu = "max";
+              }).overrideAttrs
+                (old: {
+                  nativeBuildInputs = old.nativeBuildInputs ++ [
+                    pkgs.python3
+                    pkgs.qemu-user
+                  ];
+                  RIND_DIT_QEMU_PLUGIN = "${dit-qemu-plugin}/lib/dit-qemu-plugin.so";
+                });
 
             # `just qemu s390x` tests the portable backend on big-endian
             # s390x in it.

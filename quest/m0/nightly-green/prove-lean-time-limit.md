@@ -23,7 +23,7 @@ Approach:
 
 1. **`--fast` mode in `admin/prove`:**
    - Add `--fast` to `admin/prove` (leaving bare `admin/prove` and `admin/prove lean` strict by default).
-   - Under `--fast`, `admin/prove lean` still runs all quote checks, `rind_isa`, `admin/lean-modules`, `dalek` (via cache when `Cargo.lock` and `proofs/elliptic-curve` are unchanged), `lake build` (Lean's built-in C++ kernel still checks every changed module during elaboration), `test-hol-axioms.lean`, and `SimdVectors.lean`, but skips `kernel_replay` (and future external Rust kernels from [external-lean-kernels](/quest/m2/confidence/external-lean-kernels.md)).
+   - Under `--fast`, `admin/prove lean` still runs all quote checks, `rind_isa`, `admin/lean-modules`, `dalek` (via cache when `Cargo.lock` and `proofs/elliptic-curve` are unchanged), `lake build` (Lean's built-in C++ kernel still checks every changed module during elaboration), `test-hol-axioms.lean`, and `SimdVectors.lean`, but skips `kernel_replay` (and future external Rust kernels from [external-lean-kernels](/quest/m1/external-lean-kernels.md)).
    - Document `--fast` in `admin/prove`'s usage header, `CONTRIBUTING.md`, and `proofs/README.md` for local iteration.
 2. **Eliminate duplicate translation + add hosted `actions/cache`:**
    - Stop `prove.yml`'s `lean` job from running Charon/Aeneas and `rind_isa` twice on push cache misses (compute the key once, or pass the prepared translations/key directly into the prove step when the key misses).
@@ -43,6 +43,6 @@ Approach:
 ## Related
 
 - [proof-speed](/quest/m0/proof-speed/README.md) - overarching proof speedup epic
-- [external-lean-kernels](/quest/m2/confidence/external-lean-kernels.md) - runs `nanoda_bin` and `con-ron` alongside `kernel-replay` in strict mode only
+- [external-lean-kernels](/quest/m1/external-lean-kernels.md) - runs `nanoda_bin` and `con-ron` alongside `kernel-replay` in strict mode only
 - [release-checks](/quest/m0/release-checks/README.md) - self-hosted release verification suite
 - [one-nightly](/quest/m0/nightly-green/one-nightly.md) - folds `prove` into the unified scheduled batch

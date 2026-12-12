@@ -121,7 +121,8 @@ pub fn ml_kem_check_encapsulation_key<P: MlKemSet>(ek: &[u8]) -> Result<(), Erro
 /// The check is the hash's alone: an embedded encapsulation key that fails
 /// its own modulus check still passes, as section 7.3 has it.
 pub fn ml_kem_check_decapsulation_key<P: MlKemSet>(dk: &[u8]) -> Result<(), Error> {
-    let _entry = Entry::new_public();
+    // The key is copied whole, secret part included, so under DIT.
+    let _entry = Entry::new_secret();
     let dk =
         P::DecapKeyBytes::from_slice(dk).ok_or_else(|| Error::from(KeyFormatError::WrongLength))?;
     #[expect(

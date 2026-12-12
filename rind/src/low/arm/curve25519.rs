@@ -73,6 +73,7 @@ mod tests {
     #[test]
     fn neon_matches_dalek() {
         let Some(neon) = HaveNeon::check() else {
+            crate::test::skipped("needs HaveNeon");
             return;
         };
         let mut points = vec![[0u8; 32], [0xff; 32]];

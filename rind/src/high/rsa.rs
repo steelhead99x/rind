@@ -692,11 +692,23 @@ impl SigningKey {
     /// Key generation is a slow process, especially for larger key sizes.  As an indication,
     /// an 2048-bit key takes about 30 milliseconds, while an 8192-bit key may take 15 seconds or more.
     /// The time required is non-deterministic, and does not have an upper bound.
-    /// It is constant in the primes, revealing only which candidates are discarded.
+    /// It is constant in the primes, revealing only which candidates are discarded and, for one
+    /// with a small factor, the first group of small primes that divides it.
     pub(crate) fn generate(size: RsaKeySize) -> Result<Self, Error> {
         let _entry = Entry::new_secret();
         rsa_priv::RsaPrivateKey::generate(size, &mut SystemRandom, &mut SystemRandom)
             .map(SigningKey)
+    }
+
+    /// The key [`Self::generate`] makes from `seed`, for a trace whose two
+    /// runs must differ in the primes and not in the stack.
+    #[cfg(test)]
+    pub(crate) fn generate_seeded(size: RsaKeySize, seed: &[u8]) -> Result<Self, Error> {
+        use crate::high::hmac_drbg::HmacDrbg;
+        let _entry = Entry::new_secret();
+        let mut candidates = HmacDrbg::<hash::Sha256>::new(seed, b"ct-qemu-candidates", b"");
+        let mut witnesses = HmacDrbg::<hash::Sha256>::new(seed, b"ct-qemu-witnesses", b"");
+        rsa_priv::RsaPrivateKey::generate(size, &mut candidates, &mut witnesses).map(SigningKey)
     }
 
     /// The key [`Self::generate`] makes of the primes `p` and `q`, for
@@ -1138,6 +1150,46 @@ mod tests {
     use crate::mid::rng::SliceRandomSource;
     use crate::test::{Acvp, acvp};
 
+    /// The ct-qemu key is this helper. The same seed is the same public key,
+    /// a different seed is not, and the key signs.
+    #[test]
+    fn generate_seeded_follows_the_seed() {
+        fn spki(seed: &[u8]) -> Vec<u8> {
+            let key = SigningKey::generate_seeded(RsaKeySize::Rsa2048, seed).unwrap();
+            let mut buf = [0u8; 600];
+            key.public_key().to_spki_der(&mut buf).unwrap().to_vec()
+        }
+        let seed = b"0123456789abcdef";
+        assert_eq!(spki(seed), spki(seed));
+        assert_ne!(spki(seed), spki(b"fedcba9876543210"));
+        // The ct-qemu trace signs through `rsa::KeyPair`, after this encoding.
+        let signing = SigningKey::generate_seeded(RsaKeySize::Rsa2048, seed).unwrap();
+        let mut der = [0u8; MAX_PKCS8_LEN];
+        let key = crate::rsa::KeyPair::from_pkcs8(signing.to_pkcs8_der(&mut der).unwrap()).unwrap();
+        let signature = key.sign(&crate::rsa::sign::PKCS1_SHA256, b"ct").unwrap();
+        key.public_key()
+            .verify(&crate::rsa::verify::PKCS1_SHA256, b"ct", signature.as_ref())
+            .unwrap();
+    }
+
+    /// Signs under the narrow-multiplier schedules. Key generation stays
+    /// outside the trace; its public candidate loop is not the multiplication.
+    #[cfg(rind_backend = "aarch64")]
+    #[test]
+    #[ignore = "admin/ct-qemu runs it under qemu"]
+    fn ct_qemu_rsa() {
+        use crate::low::ct_qemu;
+        use crate::rsa::KeyPair as RsaKeyPair;
+        use crate::rsa::sign::PKCS1_SHA256 as RSA_PKCS1_SHA256;
+
+        let seed = ct_qemu::seed().to_le_bytes();
+        let bytes = |n: usize| seed.iter().cycle().take(n).copied().collect::<Vec<_>>();
+        let signing = SigningKey::generate_seeded(RsaKeySize::Rsa2048, &bytes(32)).unwrap();
+        let mut der = [0u8; MAX_PKCS8_LEN];
+        let key = RsaKeyPair::from_pkcs8(signing.to_pkcs8_der(&mut der).unwrap()).unwrap();
+        ct_qemu::traced(|| key.sign(&RSA_PKCS1_SHA256, &bytes(32)).unwrap());
+    }
+
     /// Verifies each test's signature under its group's key, returning
     /// `None` for a group whose public exponent rind refuses: above 33 bits,
     /// as aws-lc refuses.
@@ -1327,6 +1379,30 @@ mod tests {
         let private_key = SigningKey::from_pkcs1_der(include_bytes!("rsa/rsa2048.der")).unwrap();
 
         check_all_algs(&mut [0u8; 256], &private_key, &private_key.public_key());
+    }
+
+    /// RFC 8017 refuses a signature representative not below the modulus,
+    /// which the IFMA routine and rind's own arithmetic each check.
+    #[test]
+    fn verify_rejects_signature_not_below_modulus() {
+        let private_key = SigningKey::from_pkcs1_der(include_bytes!("rsa/rsa2048.der")).unwrap();
+        let public_key = private_key.public_key();
+        let mut modulus = [0u8; 256];
+        private_key
+            .0
+            .public_key()
+            .modulus()
+            .to_bytes_fixed(&mut modulus);
+        for signature in [modulus, [0xff; 256]] {
+            assert_eq!(
+                public_key.verify_pkcs1_sha256(&signature, b"hello"),
+                Err(Error::BadSignature)
+            );
+            assert_eq!(
+                public_key.verify_pss_sha256(Some(PssSalt::Hash), &signature, b"hello"),
+                Err(Error::BadSignature)
+            );
+        }
     }
 
     #[test]

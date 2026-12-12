@@ -1025,6 +1025,11 @@ mod tests {
         ("x86_64/rsa_ifma.rs", "crt_vg", DISPATCHED),
         ("x86_64/rsa_ifma.rs", "crt_vg512", DISPATCHED),
         (
+            "x86_64/poly1305_sse2.rs",
+            "pmuludq",
+            "one inlined multiply on compiler-allocated registers, which no ABI governs",
+        ),
+        (
             "x86_64/rsaz_avx512.rs",
             "rsaz_amm52x20_x2_ifma256",
             DISPATCHED,
@@ -1058,6 +1063,11 @@ mod tests {
             "aarch64/cpu.rs",
             "reads_dit",
             "a test, whose assembly only reads DIT",
+        ),
+        (
+            "aarch64/cpu.rs",
+            "read_midr",
+            "one `mrs` into a register the compiler allocates, which no ABI governs",
         ),
         (
             "aarch64/aes_cbc.rs",

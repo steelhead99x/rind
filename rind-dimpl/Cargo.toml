@@ -22,9 +22,11 @@ features = ["aws-lc-rs"]
 # Without it a custom provider cannot enforce that, and it adds only the DER
 # parsers this crate already needs to read certificates.
 dimpl = { version = "0.9", default-features = false, features = ["_crypto-common"] }
+# dimpl's own providers read PEM keys with it.
+pem-rfc7468 = { version = "1", default-features = false }
 rind = { version = "0.6.0", path = "../rind", default-features = false }
-rustls-pki-types = { version = "1.9", default-features = false, features = ["std"] }
 x509-cert = { version = "0.3", default-features = false }
+zeroize = "1.9"
 
 [dev-dependencies]
 aws-lc-rs = { version = "1.16", default-features = false, features = ["alloc", "prebuilt-nasm", "non-fips"] }

@@ -883,6 +883,8 @@ mod tests {
                 let signature = sk.sign_asn1::<hash::Sha256>(message, &mut buffer).unwrap();
                 vk.verify_asn1::<hash::Sha256>(message, signature).unwrap();
             }
+        } else {
+            skipped("1024 ASN.1 signatures without SLOW_TESTS");
         }
 
         let signature = sk.sign_asn1::<hash::Sha384>(message, &mut buffer).unwrap();

@@ -604,18 +604,23 @@ theorem xwing_generate_div (h : Runs) (h3 : RunsSha3)
     high.kem.XWing.generate M ⦃ _ => False ⦄div :=
   generate_div M h h3 u out hout hfill hdiv
 
-/-- `XWing::from_seed`: the draft's `expandDecapsulationKey`. -/
+/-- `XWing::from_seed`: the draft's `expandDecapsulationKey`, which no seed
+fails. -/
 theorem xwing_from_seed (h : Runs) (h3 : RunsSha3) (hi : CurveIfma o)
     (DkHolds : M.DecapKey → 𝔹 1184 → 𝔹 2400 → Prop) (seed : Std.Array U8 32#usize)
     (hkg : ∀ s : Std.Array U8 64#usize, arr s = slice (expanded (arr seed)) 0 64 → KeygenHolds M DkHolds s) :
-    high.kem.XWing.from_seed M seed ⦃ key => Expands M (cpuX25519Base o) DkHolds key (arr seed) ⦄ :=
-  from_seed_spec M h h3 hi DkHolds seed hkg
+    high.kem.XWing.from_seed M seed ⦃ r =>
+      ∃ key, r = .Ok key ∧ Expands M (cpuX25519Base o) DkHolds key (arr seed) ⦄ := by
+  unfold high.kem.XWing.from_seed
+  step with from_seed_spec M h h3 hi DkHolds seed hkg as ⟨key, hkey⟩
+  exact ⟨key, rfl, hkey⟩
 
 theorem xwing_from_seed_div (h : Runs) (h3 : RunsSha3) (seed : Std.Array U8 32#usize)
     (hdiv : ∀ s : Std.Array U8 64#usize, arr s = slice (expanded (arr seed)) 0 64 →
       M.keygen_internal s ⦃ _ => False ⦄div) :
-    high.kem.XWing.from_seed M seed ⦃ _ => False ⦄div :=
-  from_seed_div M h h3 seed hdiv
+    high.kem.XWing.from_seed M seed ⦃ _ => False ⦄div := by
+  unfold high.kem.XWing.from_seed
+  exact WP.dspec_bind (from_seed_div M h h3 seed hdiv) (fun _ h => h.elim)
 
 /-- `XWing::public_key`: `GenerateKeyPairDerand`'s encapsulation key. -/
 theorem xwing_public_key (h : Runs) (Xb : ℕ → ℕ) (DkHolds : M.DecapKey → 𝔹 1184 → 𝔹 2400 → Prop)
@@ -671,8 +676,14 @@ theorem xwing_encapsulate (h : Runs) (h3 : RunsSha3) (hb : CurveIfma o) (hi : Cu
 /-- `XWing::parse_ciphertext`: any 1,120 bytes, and nothing else. -/
 theorem xwing_parse_ciphertext (s : Slice U8) :
     high.kem.XWing.parse_ciphertext s ⦃ r =>
-      if s.length = 1120 then ∃ c, r = some c ∧ c.bytes.val = s.val else r = none ⦄ :=
-  ciphertext_from_slice_spec s
+      if s.length = 1120 then ∃ c, r = .Ok c ∧ c.bytes.val = s.val else r = .Err .WrongLength ⦄ := by
+  unfold high.kem.XWing.parse_ciphertext
+  step with ciphertext_from_slice_spec s as ⟨o, ho⟩
+  split at ho
+  · obtain ⟨c, rfl, hc⟩ := ho
+    exact (WP.spec_ok _).2 (by simp [*])
+  · subst ho
+    exact (WP.spec_ok _).2 (by simp [*])
 
 /-- `XWing::decapsulate`: the draft's `Decapsulate` of every ciphertext under
 the seed the key expands. -/
@@ -755,7 +766,8 @@ theorem from_seed_api (h : Runs) (h3 : RunsSha3) (hi : CurveIfma o)
   · simp only [mid.mlkem.FixedArray.array, UScalar.ofNatCore_val_eq, hl, ↓reduceDIte, ite_true, bind_ok]
     let seed := Std.Array.make 32#usize input.val hl
     have hbytes : seed.val = input.val := Std.Array.make_val _ _ _
-    step with xwing_from_seed M h h3 hi DkHolds seed (hkg seed hbytes) as ⟨key, hk⟩
+    step with xwing_from_seed M h h3 hi DkHolds seed (hkg seed hbytes) as ⟨r, key, hr, hk⟩
+    subst hr
     step with from_parts_spec M DkHolds EkHolds h _ hp key seed hk as ⟨k, hp⟩
     exact ⟨k, seed, rfl, hbytes, hp⟩
   · simp [mid.mlkem.FixedArray.array, hl, error.Error.Insts.CoreConvertFromKeyFormatError.from]

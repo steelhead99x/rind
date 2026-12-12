@@ -1,15 +1,16 @@
 #!/usr/bin/env python3
-"""Test admin/ledger's `strip` against the slow, simpler version it replaced,
-and that the ledger rejects each spelling of an unproven step.
+"""Check the ledger's scanner, rejected proofs, and published documentation.
 
-The comparison over every Lean file takes seconds, so `just check` runs this
-only when admin/ledger or this file changes, or on everything.
+The comparison over every Lean file takes seconds, so `just check` runs
+StripTests only when admin/ledger or this file changes, or on everything.
 """
 
 from itertools import product
 from pathlib import Path
 import re
 import runpy
+import sys
+import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -168,6 +169,39 @@ class StripTests(unittest.TestCase):
 
 
 class RenderTests(unittest.TestCase):
+    def test_unlisted_axiom(self):
+        # An empty ledger needs no upstream statements or checked hand models.
+        render = LEDGER["render"]
+        prefix = '/- /- axiom -/ sorry -/\ndef «axiom» := r#"-- native_decide"#\n'
+        text = LEDGER["strip"](prefix + "axiom /- why -/ extra : True")
+        files = [("proofs/Rind/Unexpected.lean", text)]
+        self.enterContext(patch.dict(render.__globals__, lean_files=lambda: files, GROUPS=[],
+                                    OWN=set(), QUOTED={}, hand_models=lambda: {}))
+        self.enterContext(patch("subprocess.check_output", return_value=""))
+        with self.assertRaisesRegex(SystemExit, r"axioms in a file no group.*Unexpected\.lean"):
+            render()
+
+    def test_published_ledger(self):
+        scratch = ROOT / ".tmp"
+        scratch.mkdir(exist_ok=True)
+        root = Path(self.enterContext(tempfile.TemporaryDirectory(dir=scratch)))
+        page, audit = root / "README.md", root / "AUDIT.md"
+        main = LEDGER["main"]
+        self.enterContext(patch.dict(main.__globals__, PAGE=page, AUDIT=audit, render=lambda: "current"))
+        self.enterContext(patch.object(sys, "argv", ["ledger", "check"]))
+        self.enterContext(patch("subprocess.run"))  # admin/prove quotes has its own suite.
+        text = f'{LEDGER["HEADING"]}\n{LEDGER["BEGIN"]}\ncurrent\n{LEDGER["END"]}\n'
+        page.write_text(text)
+        audit.write_text(f'[ledger]({LEDGER["LINK"]})')
+        main()
+        page.write_text(text.replace("current", "stale"))
+        with self.assertRaisesRegex(SystemExit, "Ledger is stale"):
+            main()
+        page.write_text(text)
+        audit.write_text("[ledger](proofs/README.md)")
+        with self.assertRaisesRegex(SystemExit, r"AUDIT\.md does not link"):
+            main()
+
     def test_rejects_unproven_steps(self):
         render = LEDGER["render"]
         for step, error in [
@@ -179,7 +213,7 @@ class RenderTests(unittest.TestCase):
             ("decide +kernel +native", "native_decide in"),
             ("decide (native := true)", "native_decide in"),
         ]:
-            text = LEDGER["strip"](f"theorem a : True := by {step}")
+            text = LEDGER["strip"](f"theorem «--» : True := by /- /- nested -/ -/ {step}")
             with self.subTest(step=step):
                 with patch.dict(render.__globals__, {"lean_files": lambda: [("proofs/Rind/Unexpected.lean", text)]}):
                     with self.assertRaisesRegex(SystemExit, rf"{error} proofs/Rind/Unexpected\.lean"):

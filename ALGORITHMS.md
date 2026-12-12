@@ -24,7 +24,7 @@ multiplication runs curve25519-dalek ✓ and the constant-time variable-point
 multiplication of ristretto255 and edwards25519 curve25519-dalek ⚡ (see
 below), and P-256 runs the no AVX2 column's code. Zen 3 runs both
 multiplications on curve25519-dalek with ADX too.
-CPUs with AVX2 but without SHA-NI run [OpenSSL]'s AVX2 SHA-256, and SLH-DSA's
+CPUs with AVX2 but without SHA-NI run [OpenSSL]'s verified ✓ AVX2 SHA-256, and SLH-DSA's
 SHA-2 sets [SPHINCS+]'s AVX2 eight-way SHA-256. CPUs with AVX2, BMI1, BMI2,
 POPCNT, and SSSE3 run [OpenSSL]'s verified ✓ AVX2 SHA-384 and SHA-512,
 including those with the SHA512 instructions, which rind does not run. Intel
@@ -34,7 +34,7 @@ CPUs without it run aws-lc's scalar SHA-384 and SHA-512. CPUs with AVX2 but with
 and decapsulation on s2n-bignum ✓ + mlkem-native ✓ + Graviola ✓, rind's
 construction proven for ML-KEM-768, and only its encapsulation
 on [verified-garbage] (see [ML-KEM](#ml-kem)), as CPUs without AVX2 do over
-mlkem-native's portable arithmetic. CPUs without AVX-512 IFMA run X25519 on s2n-bignum ✓, and Ed25519 on s2n-bignum ✓ + Graviola ✓ + rind ✓ where a verified SHA-512 routine runs (on Linux with AVX2 or Intel AVX without AVX2; see [ECC](#ecc)). With AVX2, Ed25519 verification's multiplication
+mlkem-native's portable arithmetic. CPUs without AVX-512 IFMA run X25519 on s2n-bignum ✓, and Ed25519 on s2n-bignum ✓ + Graviola ✓ + rind ✓ where a verified SHA-512 routine runs (with AVX2 or Intel AVX without AVX2; see [ECC](#ecc)). With AVX2, Ed25519 verification's multiplication
 runs curve25519-dalek ✓ without ADX and on Zen 3 and Coffee Lake U0.
 Without AVX-512 IFMA, ChaCha20-Poly1305 runs the no AVX2 column's aws-lc ⚡ (see
 [Symmetric cryptography](#symmetric-cryptography)). CPUs with AVX-IFMA but
@@ -43,13 +43,13 @@ verified-garbage's routines re-encoded for it ✓.
 
 | Algorithm | x86_64 | no AVX2 | no AVX | no AES-NI | SSE2 |
 |---|---|---|---|---|---|
-| AES-GCM | BoringSSL ✓ (x86_64-unknown-linux-gnu only) + HACL* ✓ + verified-garbage ✓ (Zen 5) + Graviola | aws-lc + rind | Graviola | aws-lc + rind |  |
-| AES block, AES-CTR | Graviola + aws-lc ✓ (x86_64-unknown-linux-gnu only) + verified-garbage ✓ (AES-CTR from four blocks) | Graviola + aws-lc ✓ (x86_64-unknown-linux-gnu only) |  | aws-lc |  |
+| AES-GCM | BoringSSL ✓ (GNU/Linux and macOS) + HACL* ✓ + verified-garbage ✓ (Zen 5) + Graviola | aws-lc + rind | Graviola | aws-lc + rind |  |
+| AES block, AES-CTR | Graviola + aws-lc ✓ (GNU/Linux and macOS) + verified-garbage ✓ (AES-CTR from four blocks) | Graviola + aws-lc ✓ (GNU/Linux and macOS) |  | aws-lc |  |
 | AES-KW, AES-KWP | Graviola + rind |  |  | aws-lc + rind |  |
-| AES-CBC | Graviola + aws-lc ✓ (x86_64-unknown-linux-gnu only) + rind ✓ (x86_64-unknown-linux-gnu only) | Graviola + aws-lc ✓ (x86_64-unknown-linux-gnu only) + rind |  | aws-lc + rind |  |
+| AES-CBC | Graviola + aws-lc ✓ (GNU/Linux and macOS) + rind ✓ (GNU/Linux and macOS) | Graviola + aws-lc ✓ (GNU/Linux and macOS) + rind |  | aws-lc + rind |  |
 | ChaCha20 | verified-garbage ✓ + Graviola ✓ + HACL* ✓ | aws-lc ✓ (x86_64-unknown-linux-gnu only) + HACL* ✓ |  |  | HACL* ✓ |
 | ChaCha20 (header protection) | HACL* ✓ + rind |  |  |  |  |
-| ChaCha20-Poly1305, XChaCha20-Poly1305 | verified-garbage ✓ + HACL* ✓ (+ aws-lc ⚡ on Zen 4 below 800 bytes sealing, 512 opening) | aws-lc ⚡ |  | HACL* ✓ + aws-lc ⚡ + Graviola ⚡ | HACL* ✓ + Graviola ⚡ |
+| ChaCha20-Poly1305, XChaCha20-Poly1305 | verified-garbage ✓ + HACL* ✓ (+ aws-lc ⚡ on Zen 4 below 800 bytes sealing, 512 opening) | aws-lc ⚡ |  | HACL* ✓ + aws-lc ⚡ + Graviola ⚡ | HACL* ✓ + aws-lc ⚡ + Graviola ⚡ |
 | MD5 | rind |  |  |  |  |
 | SHA-1 | rind | aws-lc |  |  |  |
 | SHA-256 | Graviola ⚡ + rind ⚡ | aws-lc ⚡ |  |  |  |
@@ -74,6 +74,7 @@ verified-garbage's routines re-encoded for it ✓.
 | ML-KEM-512, ML-KEM-1024 | s2n-bignum ✓ + mlkem-native ✓ + Graviola ✓ | mlkem-native ✓ + s2n-bignum ✓ + Graviola ✓ |  |  |  |
 | ML-KEM-768 | verified-garbage ✓ | mlkem-native ✓ + s2n-bignum ✓ + Graviola ✓ + verified-garbage ✓ |  |  |  |
 | X-Wing, over the rows it builds on | rind |  |  |  |  |
+| MLKEM768-P256, MLKEM1024-P384, over the rows they build on | rind |  |  |  |  |
 | ML-DSA-44, ML-DSA-65, ML-DSA-87 | s2n-bignum ✓ + mldsa-native ✓ | mldsa-native ⚡ + s2n-bignum ✓ |  |  |  |
 | SLH-DSA, over the SHA-2 and SHA-3 rows it builds on | SPHINCS+ ✓ + XKCP ✓ + rind | SPHINCS+ |  |  |  |
 | RSA signatures, OAEP, blind signatures, key generation | s2n-bignum ✓ + aws-lc ⚡ + rind ⚡ + verified-garbage | s2n-bignum ✓ + aws-lc ⚡ |  |  |  |
@@ -121,19 +122,28 @@ verified-garbage's routines re-encoded for it ✓.
   uses s2n-bignum. On an Arrow Lake core under load, it
   verified in 0.72 to 0.73× aws-lc-rs's time against 0.89 to 0.92×, 0.77 to
   0.83× against 0.86 to 0.88× with ADX denied, and 0.93× against 1.10× with
-  AVX2 denied as well. aarch64 runs it over the `_alt` point routines, which
-  `proofs/` composes as on x86_64, in place of s2n-bignum's proven
-  `edwards25519_scalarmuldouble_alt`: it verified in 0.48× aws-lc-rs's time
-  against 0.66× on GitHub's Neoverse N2 runner, 0.75× against 0.91× on an
-  Apple M4, and 0.71× against 0.88× on an Apple M5 Pro.
+  AVX2 denied as well. aarch64 runs it over the point routines
+  `edwards25519_epadd`, `edwards25519_epdouble`, `edwards25519_pdouble`, and
+  the field product `bignum_mul_p25519`. Wide cores run the proven `_alt`
+  routines, which `proofs/` composes as on x86_64, in place of s2n-bignum's
+  proven `edwards25519_scalarmuldouble_alt`, and narrow cores (Cortex-A72,
+  Cortex-A76, and Neoverse N1) run the `_narrow` schedules: it verified in
+  0.48× aws-lc-rs's time against 0.66× on GitHub's Neoverse N2 runner, 0.75×
+  against 0.91× on an Apple M4, and 0.71× against 0.88× on an Apple M5 Pro.
 - ChaCha20-Poly1305 without AES-NI and on SSE2, which lack SSE4.1: rind runs
-  Graviola's scalar Poly1305 there, and aws-lc BoringSSL's SSE2
-  `poly1305_vec.c`, which rind doesn't port for CPUs older than Westmere.
+  `poly1305_sse2`, a Rust port of BoringSSL's SSE2 `poly1305_vec.c` that
+  hashes runs of eight or more whole blocks two at a time in 26-bit limbs,
+  and Graviola's scalar Poly1305 for the rest.
 - ML-DSA: without AVX2, the FIPS 204 construction and the arithmetic run a
   Rust port of [mldsa-native]'s C, outside its CBMC proofs and, over the
   ported arithmetic, outside rind's, rather than [libcrux]'s ML-DSA, which
   measured slower at every parameter set, with AVX2 and on the portable
   backend (see [ML-DSA](#ml-dsa)).
+- SHA-384 and SHA-512: CPUs with the SHA512 instructions run [OpenSSL]'s
+  AVX2 routine rather than its routine for those instructions, which
+  measured 5.4x faster on Arrow Lake, as Intel lists no data-independent
+  timing for `VSHA512RNDS2`, `VSHA512MSG1`, or `VSHA512MSG2` (see
+  [Symmetric cryptography](#symmetric-cryptography)).
 
 aarch64 runs with the crypto extension, the SHA-512 and SHA-3
 instructions, and SVE2; no crypto denies them, as a Raspberry Pi 4 lacks
@@ -157,7 +167,7 @@ with portable Rust in place of the assembly armv7 runs regardless.
 | MD5 | rind |  |  |  |
 | SHA-1 | rind | aws-lc | aws-lc ✓ | rind |
 | SHA-256 | aws-lc ⚡ | aws-lc | aws-lc ✓ | aws-lc ✓, except ESP-IDF Xtensa, where rind's 16-round body ✓ runs from IRAM |
-| SHA-384, SHA-512, SHA-512/256 | verified-garbage ✓ | aws-lc ✓ | aws-lc ✓ | aws-lc ✓, except rind's rolled loop ✓ on 32-bit microcontrollers |
+| SHA-384, SHA-512, SHA-512/256 | verified-garbage ✓ | aws-lc ✓ | aws-lc ✓ | aws-lc ✓, except rind's rolled loop ✓ on 32-bit microcontrollers, whose `u32`-lane sums on Xtensa are tested but not proven, and its unrolled body, not proven, on ESP32-S3 with `esp32s3-sha512-unrolled`, in IRAM on ESP-IDF; ESP-IDF's SHA peripheral driver, not proven, for public SHA-512 on ESP32-S3 with `esp32s3-sha512-hardware` |
 | SHA3-256, SHA3-384, SHA3-512 | s2n-bignum ✓ + Graviola |  | OpenSSL ⚡ + Graviola | rind + Graviola |
 | HMAC | Graviola ⚡ |  |  |  |
 | HKDF | rind ⚡ |  |  |  |
@@ -178,10 +188,37 @@ with portable Rust in place of the assembly armv7 runs regardless.
 | ML-KEM-512, ML-KEM-1024 | s2n-bignum ✓ + mlkem-native ✓ + Graviola ✓ |  | mlkem-native ⚡ + OpenSSL ⚡ + Graviola ⚡ | mlkem-native ⚡ + rind + Graviola ⚡ |
 | ML-KEM-768 | s2n-bignum ✓ + mlkem-native ✓ + Graviola ✓ + verified-garbage ✓ | s2n-bignum ✓ + mlkem-native ✓ + Graviola ✓ | mlkem-native ⚡ + OpenSSL ⚡ + Graviola ⚡ | mlkem-native ⚡ + rind + Graviola ⚡ |
 | X-Wing, over the rows it builds on | rind |  |  |  |
+| MLKEM768-P256, MLKEM1024-P384, over the rows they build on | rind |  |  |  |
 | ML-DSA-44, ML-DSA-65, ML-DSA-87 | s2n-bignum ✓ + mldsa-native ✓ |  | mldsa-native ⚡ + OpenSSL ⚡ | mldsa-native ⚡ + rind |
 | SLH-DSA, over the SHA-2 and SHA-3 rows it builds on | SPHINCS+ ✓ + rind | SPHINCS+ |  |  |
 | RSA signatures, OAEP, blind signatures, key generation | s2n-bignum ✓ + aws-lc ⚡ + Graviola ⚡ + verified-garbage |  | aws-lc ⚡ + Graviola ⚡ + rind ⚡ | Graviola ⚡ + rind ⚡ |
 
+- aarch64 chooses s2n-bignum's schedule by the multiplier for X25519,
+  Ed25519, the P-256, P-384, and P-521 scalar multiplications, and RSA's
+  16- and 32-word products, which take s2n-bignum's Karatsuba routines on a
+  narrow core and `bn_mul_mont` on a wide one. Linux selects the narrow
+  schedules only when `MIDR_EL1`, read with `mrs` under `HWCAP_CPUID` as aws-lc does, names
+  Cortex-A72, Cortex-A76, or Neoverse N1. Apple, Neoverse V1, V2, V3, and N2,
+  Cobalt 100, and a core rind does not recognise keep the `_alt` schedules.
+  On a chip that mixes core types, the core that makes the first read
+  decides. The part is read only when a schedule that has a narrow twin is
+  first used, not when AES, SHA, or NEON is checked, and the read opens no
+  file. A kernel without `HWCAP_CPUID`, Android, and Windows on ARM never see
+  a part, so they do not switch to the narrow schedules. Each imported narrow
+  routine has a HOL Light correctness proof that embeds that object's bytes.
+  `admin/prove-bytes` checks those bytes against the routine's `asm!` block
+  in rind's release build, the comparison
+  [s2n-bignum's constant-time theorems](#s2n-bignums-constant-time-theorems)
+  describes. The inventory in that section is not that comparison: "none"
+  means s2n-bignum publishes no `_SUBROUTINE_SAFE` theorem for the routine.
+  `p256_scalarmul`, `p256_montjmixadd`, `p521_jadd`, and `p521_jmixadd`
+  are "none" on the narrow schedule and on the `_alt`
+  schedule each replaces. The narrow path has a per-routine correctness
+  proof and not yet rind's Lean composition: the Lean proofs of
+  X25519, Ed25519, and P-256 name the `_alt` routines, so those benchmark ✓
+  marks are the `_alt` cores. The SLOTHY field routines whose proofs are
+  equivalences to an asserted base program stay on `_alt`, because that check
+  needs the byte list.
 - AES header protection on aarch64 pays the same indirect call as AES-GCM
   key setup on x86_64.
 - armv7 without crypto: SHA-256 and SHA-1 run aws-lc's NEON routines, or
@@ -198,12 +235,70 @@ with portable Rust in place of the assembly armv7 runs regardless.
   1.04 and 1.72. RustCrypto's `sha2` and Graviola's portable SHA-256 measured slower
   still. [`proofs/`](proofs/README.md) proves the port in Lean against
   FIPS 180-4.
+- portable: SHA-1 is rind's own compression in `generic::sha1`, with all
+  80 rounds written out so every index into its 16-word schedule window is
+  a constant, the shape of aws-lc's integer `sha1_block_data_order_nohw`.
+  On x86_64 it ran about 6% fewer instructions a block than aws-lc's C and
+  took 0.95-0.98 of its time from 1200 B to 16 KB on a shared VM, where the
+  loop it replaced, which LLVM left partly rolled, took 1.01-1.11.
 - portable, 32-bit microcontrollers (ESP-IDF or no OS): SHA-384/512 is
   rind's rolled loop in `generic::sha512_rolled`, a few kilobytes of code
   for a small instruction cache. On a Seeed XIAO ESP32-S3 it took about
   0.033 of HACL*'s time, whose unrolled body, about 47 KiB in 32-bit
   codegen, missed that cache. [`proofs/`](proofs/README.md) proves it in
-  Lean against FIPS 180-4.
+  Lean against FIPS 180-4, with its sums as `wrapping_add`; on Xtensa they
+  are `generic::sum64`'s `u32` lanes, which tests check against
+  `wrapping_add` but no proof covers.
+- ESP32-S3 with ESP-IDF: `esp32s3-sha512-hardware` selects the SDK's SHA
+  peripheral driver for `rind::digest::SHA512`. The software compression
+  proofs do not cover the driver or the peripheral.
+- portable, ESP32-S3: 32-bit SHA-512 is that same rolled loop, in ordinary
+  flash text with `K` in flash `.rodata`. The `esp32s3-sha512-unrolled`
+  feature selects rind's unrolled body in `generic::sha512_esp32s3`
+  instead: sixteen-round groups with constant indexes and an `l32i` message
+  load, so no bounds check, iterator, or `memset` can outline into flash.
+  On ESP-IDF that block is in `.iram1` and `K` is in `.dram1`; the driver
+  `sha512_compress_blocks` stays in ordinary flash text, so the update path
+  is not a cache-off API. On `xtensa-esp32s3-none-elf` there is no IRAM
+  placement, so the feature leaves the unrolled body and `K` in ordinary
+  flash, where the body costs 17 KiB of flash text for a speed that, at
+  80 MHz, matched the IRAM placement (below); leave the feature off there
+  unless you need the speed. MEASURED object sizes (esp rustc 1.97.0.0,
+  8ea53bcd7; `.o` linked with the layout script's synthetic script, driver
+  included; board images were not built):
+
+  | Build | opt 3 | opt s | opt z |
+  | --- | --- | --- | --- |
+  | default, rolled, flash text | 1,373 | 1,425 | 1,405 |
+  | default, rolled, flash `.rodata` (K and 80 bytes of other constants) | 720 | 720 | 720 |
+  | `esp32s3-sha512-unrolled`, ESP-IDF, IRAM (block and pool) | 18,533 | 17,792 | 17,797 |
+  | `esp32s3-sha512-unrolled`, ESP-IDF, DRAM `K` | 640 | 640 | 640 |
+  | `esp32s3-sha512-unrolled`, none-elf, flash text | 18,633 | 17,889 | 17,897 |
+
+  Those sizes were measured before rind's SHA-2 moved to aws-lc's ports;
+  `admin/esp32s3-sha512-layout` prints the current ones. Board time, MEASURED
+  on one S3 at 80 MHz (interleaved controls within 0.1%, SHA-512 KATs
+  including one million `a` passing for rind and RustCrypto on every image):
+  rind SHA-512 at 16 B / 243 B / 1500 B / 16 KB, unrolled from flash
+  297.0 / 876.2 / 3,489 / 37,420 us; rolled default 322.8 / 954.9 / 3,797 /
+  40,725 us; unrolled in IRAM (bench-only placement on bare metal) 296.9 /
+  876.2 / 3,490 / 37,422 us. Unrolled from flash and from IRAM are equal
+  within 0.01% there: on that S3 and clock the cache hides flash. The
+  default trades about 8.7% of SHA-512 speed for 17,136 B of text. Earlier
+  runs at 240 MHz measured the IRAM body at 0.911 to 0.918 of the rolled
+  loop's cycles and unrolled from flash 11.3 to 13.1 times slower; why they
+  differ is not established. `admin/esp32s3-sha512-layout` checks the
+  default objects (no IRAM or DRAM section, no `l32i` byte swap, compressor
+  and driver under 4,096 bytes of text and literals at opt-level 3, s, and
+  z) and the unrolled ones (sections, the relocation allowlist, no call from
+  the block), prints the block's IRAM and literal-pool bytes and `K`'s 640
+  bytes of DRAM, fails above its `iram_ceiling`, 20,480 bytes, and runs on
+  QEMU's ESP32-S3 CPU the Xtensa message load, at byte offsets 1 and 3, and
+  FIPS 180-4's "abc" block through both builds' whole compressor. That run
+  is the emulator's model of the core, not a cycle count. Host FIPS 180-4
+  vectors, RFC 6234's one-million-`a` message included, cover both Rust
+  bodies and their equality on arbitrary chaining states; both are
+  straight-line over the block, and ctgrind marks the block secret.
 - portable, ESP-IDF Xtensa: SHA-256 is rind's own FIPS 180-4 compression
   in `low/portable/sha256_iram.rs`, sixteen rounds unrolled and the
   schedule body run three times, placed in IRAM with `K` in `.dram1`.
@@ -262,7 +357,7 @@ tests use [Wycheproof]'s vectors.
 | Source | How rind uses it | License | What is verified |
 |---|---|---|---|
 | [Graviola] | copied: rind began as a copy of it, and rind-rustls of its rustls-graviola; its aarch64 ChaCha20 and its Poly1305 began as [cifra], CC0-1.0; the ESP-IDF Xtensa SHA-256 window and round constants follow its portable SHA-256 | Apache-2.0 OR ISC OR MIT-0 | rind's own Lean proofs cover its ChaCha20 kernels, x86_64's two-block AVX2 kernel and aarch64's four-block NEON code, through Aeneas over rind's models of the intrinsics they call, which `admin/prove` tests against the CPU, and aarch64's one-block code in general-purpose registers, from cifra: each computes RFC 8439's keystream for its blocks and XORs it into the buffer. They also cover ML-KEM's FIPS 203 construction, from rind's KEM API down to the polynomial routines and SHA-3, where rind's arithmetic runs it: every operation of ML-KEM-512 and ML-KEM-1024 on aarch64 and on x86_64, ML-KEM-1024's AVX-512 eight-way matrix sampler included, and every operation of ML-KEM-768 on aarch64 and on x86_64, verified-garbage's routines included where they run: rind's own arithmetic refuses invalid inputs before sampling and returns FIPS 203's result exactly when `SampleNTT` finishes on every matrix input (diverging without failing or panicking otherwise), and only verified-garbage's fallback branches still assume `SampleNTT` finishes. They also cover the Graviola-derived Ed25519 (`high/ed25519.rs`), P-384 (`mid/p384.rs`), and ECDSA (`high/ecdsa.rs`) wrappers on x86_64 and aarch64 where the `rind` row below covers those operations. Nothing else of it is verified. |
-| rind | its own code | Apache-2.0 OR ISC OR MIT-0 | [`proofs/`](proofs/README.md) proves its rolled SHA-384/512 block function for 32-bit microcontrollers and its ESP-IDF Xtensa SHA-256 against FIPS 180-4 in Lean, the latter through the Rust its `asm!` rotates and block load stand in for, whose instructions it trusts; its Ed25519 signing and half-size verification glue on aarch64 (with the SHA-3 instructions, and on Linux without them; `proofs/Rind/X86_64/Ed25519.lean` and `Ed25519Verify.lean`, which `admin/prove` also writes for aarch64) and on x86_64 (on Linux with AVX2 or Intel AVX without AVX2, over s2n-bignum's routines and curve25519-dalek's AVX2 verification port); its Ed25519 on armv7, from its signature API down to the [curve25519-dalek] functions it calls and [aws-lc]'s SHA-384/512, whose own rows say what covers them; and its P-384 and P-521 ECDH and ECDSA glue, generator combs, and twin multiplications on x86_64 and aarch64 (`proofs/Rind/X86_64/P384Keygen.lean`, `P384Signature.lean`, `P521Keygen.lean`, `P521Signature.lean`, and their aarch64 copies), over s2n-bignum's and, for P-384, verified-garbage's routines, with the AVX2, SSE2, and NEON comb table select models tested against the CPU |
+| rind | its own code | Apache-2.0 OR ISC OR MIT-0 | [`proofs/`](proofs/README.md) proves its rolled SHA-384/512 block function for 32-bit microcontrollers, with its sums as `wrapping_add`, not the `u32`-lane sums Xtensa runs, which tests alone check, and its ESP-IDF Xtensa SHA-256 against FIPS 180-4 in Lean, the latter through the Rust its `asm!` rotates and block load stand in for, whose instructions it trusts; its Ed25519 signing and half-size verification glue on aarch64 (with the SHA-3 instructions, and on Linux without them; `proofs/Rind/X86_64/Ed25519.lean` and `Ed25519Verify.lean`, which `admin/prove` also writes for aarch64) and on x86_64 (with AVX2 or Intel AVX without AVX2, over s2n-bignum's routines and curve25519-dalek's AVX2 verification port); its Ed25519 on armv7, from its signature API down to the [curve25519-dalek] functions it calls and [aws-lc]'s SHA-384/512, whose own rows say what covers them; and its P-384 and P-521 ECDH and ECDSA glue, generator combs, and twin multiplications on x86_64 and aarch64 (`proofs/Rind/X86_64/P384Keygen.lean`, `P384Signature.lean`, `P521Keygen.lean`, `P521Signature.lean`, and their aarch64 copies), over s2n-bignum's and, for P-384, verified-garbage's routines, with the AVX2, SSE2, and NEON comb table select models tested against the CPU |
 | [Argon2's reference] | ported: its AVX-512F, AVX2, and SSSE3 BlaMka rounds, `blamka-round-opt.h`, to Rust intrinsics, for Argon2id on x86_64 CPUs with each | CC0-1.0 OR Apache-2.0, taken under CC0-1.0 | nothing |
 | [libsodium] | ported: its NEON Argon2 fill, `blamka-round-neon.h` and `argon2-fill-block-neon.c`, a port of the reference's SSSE3 rounds, to Rust intrinsics, for Argon2id on aarch64 | ISC; the fill's C CC0-1.0, as the reference's | nothing |
 | [s2n-bignum] | copied: its assembly for the elliptic curves, RSA, ML-KEM, ML-DSA, Keccak-f, and aarch64 AES-GCM, transliterated into Rust `asm!` by `admin/parse-asm`, which ends each x86_64 routine using 256-bit registers with `vzeroupper` | Apache-2.0 OR ISC OR MIT-0; its ML-KEM, ML-DSA, and aarch64 Keccak-f routines (from mlkem-native and mldsa-native) Apache-2.0 OR ISC OR MIT; its aarch64 AES-GCM `_alt` kernels and x86_64 single-state Keccak-f (from OpenSSL) Apache-2.0 | HOL Light proofs ([x86_64](thirdparty/s2n-bignum/x86/proofs), [aarch64](thirdparty/s2n-bignum/arm/proofs)) that each routine's object code computes its specified result for all inputs; some also prove that its memory accesses stay in bounds and that its branches and addresses depend on no secret. `admin/prove bytes` checks that rind's build of each routine holds the instructions its proof lists, with the differences [below](#s2n-bignums-constant-time-theorems), so the proofs are of rind's code. The aarch64 AES-GCM kernels' theorems cover the in-place calls rind makes. |
@@ -280,7 +375,7 @@ tests use [Wycheproof]'s vectors.
 | [ref-impl-simulation] | copied: its twisted Edwards group law, `DalekSim/Edwards.lean`, as [`proofs/Rind/Edwards.lean`](proofs/Rind/Edwards.lean), which rind's Ed25519 proofs build on; no shipped code | MIT | it is itself a Lean proof, which `admin/prove lean` checks |
 | [libsecp256k1] | ported: its constant-time safegcd inversion, `secp256k1_modinv32` and `secp256k1_modinv64`, to Rust, generalised from 256 bits to any length, for inversion modulo RSA moduli and edwards25519's group order and for coprimality on armv7 and the portable backend | MIT | nothing: Bernstein and Yang's paper and libsecp256k1's `doc/safegcd_implementation.md` argue its correctness, and [safegcd-bounds](https://github.com/sipa/safegcd-bounds/blob/master/genproofhd.md) proves, partly by computer, the divstep count rind runs for any length. rind's tests check it against s2n-bignum's, num-bigint's, and aws-lc's vectors. |
 | [fiat-crypto] | dependency | MIT OR Apache-2.0 OR BSD-1-Clause | [Coq proofs](https://github.com/mit-plv/fiat-crypto/tree/67316f05d771f7f2db62beede59e9b56406a9efd) that each generated field operation is correct. rind's point formulas, inversion, and table lookup over them are not covered. |
-| [verified-garbage] | copied, by `admin/import-vg`: its aarch64 SVE2 and NEON and x86_64 AVX-512 IFMA ChaCha20-Poly1305 seal and open, with the ChaCha20 and Poly1305 routines they call, its x86_64 ChaCha20 from 256 bytes on AVX2 and on AVX-512 VL, its aarch64 ChaCha20 on SVE2 and NEON, its x86_64 X25519 and Ed25519 for AVX-512 IFMA, with the SHA-512 and field and point routines they call, and the X25519 exchange and Ed25519 verification among them re-encoded for AVX-IFMA by `admin/avx-ifma` ✓, its x86_64 RSA public operation and CRT for AVX-512 IFMA, with the Montgomery product they call, its RSA `R² mod n` for a public modulus on x86_64 with BMI2 and ADX and on aarch64, its ML-KEM-768 encapsulation key check and encapsulation on x86_64 and on aarch64 with the SHA-3 instructions, and key generation and decapsulation on x86_64 with AVX-512, its aarch64 PBKDF2 over HMAC-SHA1 and HMAC-SHA256 with the crypto extension and over HMAC-SHA384 and HMAC-SHA512 with the SHA-512 instructions, its aarch64 SHA-384/512 block function for the SHA-512 instructions, its x86_64 HMAC-SHA384 and HMAC-SHA512 key setup for AVX-512 with AVX-512 FP16, and its P-256 public key derivation, ECDH, and ECDSA verification on x86_64 with BMI2 and ADX, ECDH and verification also for AVX-512 IFMA, and on aarch64, and its P-384 `d·G` on x86_64 and aarch64 and ECDSA verification on x86_64 with BMI2 and ADX and on aarch64, and its x86_64 AES-GCM seal and open with AVX-512, VAES, and VPCLMULQDQ, which rind runs on Zen 5 for long messages, its x86_64 AES-CTR with AVX2 and VAES, which rind runs from four blocks, and its aarch64 AES-GCM seal and open with the crypto extension, with the routine that writes their key's powers, which rind runs for AES-192 keys past the short path on cores without the SHA-3 instructions, with the Keccak, hash, arithmetic, and point routines and tables they call, as Rust naked functions, byte for byte but for `.base64` directives written out as `.byte`, which rind's minimum Rust cannot assemble; and, by `admin/import-vg-models` at the same commit, byte for byte, its Lean x86_64 and aarch64 ISA models, printers, and encoders, and the ML-KEM, SHA-3, Poly1305, and ChaCha20-Poly1305 specs, and the RSA, ChaCha20, X25519, Ed25519, P-256, P-384, and PBKDF2 specs and contracts, with the SHA-512 spec Ed25519's states and the MD5, SHA-1, SHA-2, and HMAC specs PBKDF2's take, that rind's proofs import or restate, and, for rind's leakage axioms, the ML-KEM, ChaCha20-Poly1305, and P-256 ECDH contracts and the implementation code (`Impl/`) of its aarch64 SVE2 ChaCha20-Poly1305 and x86_64 ML-KEM-768 and AVX-512 IFMA P-256 ECDH routines, with the `Impl/`, spec (`Spec/`), and proof framework (`Proof/Framework/`) modules it imports, and the AES, CTR, and CBC specs and contracts and VG's proofs of its AES rounds, key expansion, AES-CTR counter, and x86_64 AES-CBC decryption that rind's AES-CTR and AES-CBC proofs import, with the AES-mode, CMAC, GCM, and OCB specs and proofs they import, under `proofs/verified-garbage/`, with P-256's `CombTable7.lean` and `GTable9.lean` generated byte for byte by `admin/import-vg-models --tables`; and, adapted, its x86_64 AES-CBC decryption with AVX2 and VAES, `vg_aes_cbc_decrypt_unwiped_vaes`, which rind's Lean program `RindIsa/X86_64/AesCbcVaes.lean` restates reading the equivalent inverse cipher's key schedule rather than writing one from the forward schedule, and `admin/aes-cbc-vaes` encodes, which rind runs from sixteen blocks | Apache-2.0 OR BSD-3-Clause; the models taken under Apache-2.0 | [Lean proofs](https://github.com/pyca/verified-garbage/tree/7768cb5e97290ca61f29e75e8f22f4b267023554/lean) that each routine's machine code meets its contract (RFC 8439's for ChaCha20-Poly1305, RFC 7748's and RFC 8032's for X25519 and Ed25519, FIPS 203's for ML-KEM-768, SEC 1's, SP 800-56A's, and FIPS 186-5's for P-256's public keys, ECDH, and ECDSA verification, SEC 1's and FIPS 186-5's for P-384's public keys and ECDSA verification, RFC 8018's for PBKDF2, FIPS 180-4's for the SHA-384/512 block function, SP 800-38D's for AES-GCM, SP 800-38A's for AES-CTR and AES-CBC decryption), is memory safe, and takes the same branches and memory addresses whatever its secrets (but for whether ChaCha20-Poly1305's or AES-GCM's open authenticated, which their contracts let them reveal, and AES-GCM's count of prepared powers), over VG's own models of the instructions. The RSA routines rind runs are internal to VG, so their contracts are in its proofs rather than its trusted specification. `admin/prove vg` cosimulates those models for each instruction of VG's code, on the CPU or, where it lacks a feature, under Intel SDE or qemu-aarch64, but for `jmp`/`b`, static addresses, and a lone `ret`, which its bytes check covers, and checks that rind's copies are VG's text. rind claims no ✓ for this code until it imports the theorems: [`proofs/`](proofs/README.md) restates those of its x86_64 ChaCha20 as axioms, which so earns the ✓, and proves rind's Rust around them from 256 bytes, assuming the contract of rind's two-block AVX2 kernel, which runs a remainder of 65 to 255 bytes after the last whole 512-byte group, and that the CPU-feature checks find AVX2 or AVX-512 VL. It restates those of its aarch64 ChaCha20 as axioms too, which so earns the ✓, and proves rind's Rust around them on the requests they run, from 192 to 255 bytes, from 384 to 415, and from 448 with SVE2, and otherwise from 512 to 543, from 640 to 655, from 704 to 815, from 896 to 927, and from 960. It restates those of its x86_64 X25519 and Ed25519 as axioms too, which so earn the ✓, and proves rind's X25519 and Ed25519 API around them on CPUs with AVX-512 IFMA: the key types, which pass signing the digest and public key key-pair derivation wrote, and key loading. It imports those of its x86_64 RSA routines and proves rind's RSA verification and key loading around them, as well as SHA-256 signing for RSA-2048 keys with 1024-bit primes on x86_64 with BMI2 and ADX, PSS's where a proven SHA-256 routine runs, from PKCS#1 or PKCS#8 DER whose decoding its Lean proof covers, restates ML-KEM-768's as axioms and proves rind's encapsulation key check, encapsulation, key generation, and decapsulation around them, which earns `?` on the tiers where VG's routines run (encapsulation on x86_64 with and without AVX2 and on aarch64 with the SHA-3 instructions, and key generation and decapsulation on x86_64 with AVX-512, where only VG's fallback branch still assumes `SampleNTT` finishes), and restates its aarch64 SVE2 and NEON and its x86_64 AVX-512 IFMA ChaCha20-Poly1305's as axioms and proves rind's AEAD API around them, HChaCha20 over HACL*'s rounds included, which so earns the ✓, on aarch64 at every length with SVE2 and without it at the lengths the NEON routines run, and on x86_64 at every length with IFMA, but on Zen 4 from 800 bytes sealing and 512 opening. It restates those of its P-256 routines as axioms and proves rind's P-256 ECDH and ECDSA around them, which so earns the ✓, and those of its P-384 routines as axioms and proves rind's P-384 key generation and ECDSA around them, which so earns the ✓. It restates that of its aarch64 SHA-384/512 block function, which is internal to VG, so its contract is in its proofs, as an axiom and proves rind's SHA-384/512, and the HMAC, HKDF, and Ed25519 over it, around it, which so earns the ✓. It restates those of its x86_64 HMAC-SHA384 and HMAC-SHA512 key setup as axioms, which so earns the ✓, and proves rind's HMAC, HKDF, and PBKDF2 key setup over them to be the one `HmacKey::new` computes. It restates those of its aarch64 PBKDF2 as axioms, which so earns the ✓, and proves rind's key setup, derivation, and verification around them, whose hash of a secret past a block runs rind's SHA-256 and SHA-512 proofs but rind's unproven SHA-1. It restates those of its aarch64 AES-GCM as axioms over VG's own SP 800-38D spec, which it proves is the Vale-based one rind's proofs use for AES-192, proves from a hand model of `VgKey::new` that rind's key context holds the key schedule and hash subkey VG's contract names, and proves rind's AES-GCM API around them for AES-192 keys on cores without SHA-3, which so keeps the ✓ there; it restates their constant-time theorems as axioms too, which no theorem about rind's wrapper uses yet, so the wrapper's timing rests on `admin/ctgrind`, which suppresses every secret-dependent branch report inside VG's open, and on `ct_qemu_aes_gcm_vg`. It restates those of its x86_64 AES-CTR as axioms, which so earns the ✓, and proves rind's AES-CTR API around them from four blocks, with VG's AES spec proven the one rind's Vale-based proofs use. rind proves its adapted AES-CBC decryption meets VG's CBC contract over the equivalent inverse cipher, binds its Rust call to that contract by an axiom `admin/prove lean` checks the bytes of, and proves rind's AES-CBC API around it from sixteen blocks for the Linux build, which so earns the ✓ there. It restates those of its x86_64 AES-GCM as axioms too, with rind's proof that VG's AES-GCM spec is Vale's, and proves rind's AES-GCM API around them on Zen 5, which so earns the ✓ there. |
+| [verified-garbage] | copied, by `admin/import-vg`: its aarch64 SVE2 and NEON and x86_64 AVX-512 IFMA ChaCha20-Poly1305 seal and open, with the ChaCha20 and Poly1305 routines they call, its x86_64 ChaCha20 from 256 bytes on AVX2 and on AVX-512 VL, its aarch64 ChaCha20 on SVE2 and NEON, its x86_64 X25519 and Ed25519 for AVX-512 IFMA, with the SHA-512 and field and point routines they call, and the X25519 exchange and Ed25519 verification among them re-encoded for AVX-IFMA by `admin/avx-ifma` ✓, its x86_64 RSA public operation and CRT for AVX-512 IFMA, with the Montgomery product they call, its RSA `R² mod n` for a public modulus on x86_64 with BMI2 and ADX and on aarch64, its ML-KEM-768 encapsulation key check and encapsulation on x86_64 and on aarch64 with the SHA-3 instructions, and key generation and decapsulation on x86_64 with AVX-512, its aarch64 PBKDF2 over HMAC-SHA1 and HMAC-SHA256 with the crypto extension and over HMAC-SHA384 and HMAC-SHA512 with the SHA-512 instructions, its aarch64 SHA-384/512 block function for the SHA-512 instructions, its x86_64 HMAC-SHA384 and HMAC-SHA512 key setup for AVX-512 with AVX-512 FP16, and its P-256 public key derivation, ECDH, and ECDSA verification on x86_64 with BMI2 and ADX, ECDH and verification also for AVX-512 IFMA, and on aarch64, and its P-384 `d·G` on x86_64 and aarch64 and ECDSA verification on x86_64 with BMI2 and ADX and on aarch64, and its x86_64 AES-GCM seal and open with AVX-512, VAES, and VPCLMULQDQ, which rind runs on Zen 5 for long messages, its x86_64 AES-CTR with AVX2 and VAES, which rind runs from four blocks, and its aarch64 AES-GCM seal and open with the crypto extension, with the routine that writes their key's powers, which rind runs for AES-192 keys past the short path on cores without the SHA-3 instructions, with the Keccak, hash, arithmetic, and point routines and tables they call, as Rust naked functions, byte for byte but for `.base64` directives written out as `.byte`, which rind's minimum Rust cannot assemble; and, by `admin/import-vg-models` at the same commit, byte for byte, its Lean x86_64 and aarch64 ISA models, printers, and encoders, and the ML-KEM, SHA-3, Poly1305, and ChaCha20-Poly1305 specs, and the RSA, ChaCha20, X25519, Ed25519, P-256, P-384, and PBKDF2 specs and contracts, with the SHA-512 spec Ed25519's states and the MD5, SHA-1, SHA-2, and HMAC specs PBKDF2's take, that rind's proofs import or restate, and, for rind's leakage axioms, the ML-KEM, ChaCha20-Poly1305, and P-256 ECDH contracts and the implementation code (`Impl/`) of its aarch64 SVE2 ChaCha20-Poly1305 and x86_64 ML-KEM-768 and AVX-512 IFMA P-256 ECDH routines, with the `Impl/`, spec (`Spec/`), and proof framework (`Proof/Framework/`) modules it imports, and the AES, CTR, and CBC specs and contracts and VG's proofs of its AES rounds, key expansion, AES-CTR counter, and x86_64 AES-CBC decryption that rind's AES-CTR and AES-CBC proofs import, with the AES-mode, CMAC, GCM, and OCB specs and proofs they import, under `proofs/verified-garbage/`, with P-256's `CombTable7.lean` and `GTable9.lean` generated byte for byte by `admin/import-vg-models --tables`; and, adapted, its x86_64 AES-CBC decryption with AVX2 and VAES, `vg_aes_cbc_decrypt_unwiped_vaes`, which rind's Lean program `RindIsa/X86_64/AesCbcVaes.lean` restates reading the equivalent inverse cipher's key schedule rather than writing one from the forward schedule, and `admin/aes-cbc-vaes` encodes, which rind runs from sixteen blocks | Apache-2.0 OR BSD-3-Clause; the models taken under Apache-2.0 | [Lean proofs](https://github.com/pyca/verified-garbage/tree/7768cb5e97290ca61f29e75e8f22f4b267023554/lean) that each routine's machine code meets its contract (RFC 8439's for ChaCha20-Poly1305, RFC 7748's and RFC 8032's for X25519 and Ed25519, FIPS 203's for ML-KEM-768, SEC 1's, SP 800-56A's, and FIPS 186-5's for P-256's public keys, ECDH, and ECDSA verification, SEC 1's and FIPS 186-5's for P-384's public keys and ECDSA verification, RFC 8018's for PBKDF2, FIPS 180-4's for the SHA-384/512 block function, SP 800-38D's for AES-GCM, SP 800-38A's for AES-CTR and AES-CBC decryption), is memory safe, and takes the same branches and memory addresses whatever its secrets (but for whether ChaCha20-Poly1305's or AES-GCM's open authenticated, which their contracts let them reveal, and AES-GCM's count of prepared powers), over VG's own models of the instructions. The RSA routines rind runs are internal to VG, so their contracts are in its proofs rather than its trusted specification. `admin/prove vg` cosimulates those models for each instruction of VG's code, on the CPU or, where it lacks a feature, under Intel SDE or qemu-aarch64, but for `jmp`/`b`, static addresses, and a lone `ret`, which its bytes check covers, and checks that rind's copies are VG's text. rind claims no ✓ for this code until it imports the theorems: [`proofs/`](proofs/README.md) restates those of its x86_64 ChaCha20 as axioms, which so earns the ✓, and proves rind's Rust around them from 256 bytes, assuming the contract of rind's two-block AVX2 kernel, which runs a remainder of 65 to 255 bytes after the last whole 512-byte group, and that the CPU-feature checks find AVX2 or AVX-512 VL. It restates those of its aarch64 ChaCha20 as axioms too, which so earns the ✓, and proves rind's Rust around them on the requests they run, from 192 to 255 bytes, from 384 to 415, and from 448 with SVE2, and otherwise from 512 to 543, from 640 to 655, from 704 to 815, from 896 to 927, and from 960. It restates those of its x86_64 X25519 and Ed25519 as axioms too, which so earn the ✓, and proves rind's X25519 and Ed25519 API around them on CPUs with AVX-512 IFMA: the key types, which pass signing the digest and public key key-pair derivation wrote, and key loading. It imports those of its x86_64 RSA routines and proves rind's RSA verification and key loading around them, as well as SHA-256 signing for RSA-2048 keys with 1024-bit primes on x86_64 with BMI2 and ADX, PSS's where a proven SHA-256 routine runs, from PKCS#1 or PKCS#8 DER whose decoding its Lean proof covers, restates ML-KEM-768's as axioms and proves rind's encapsulation key check, encapsulation, key generation, and decapsulation around them, which earns `?` on the tiers where VG's routines run (encapsulation on x86_64 with and without AVX2 and on aarch64 with the SHA-3 instructions, and key generation and decapsulation on x86_64 with AVX-512, where only VG's fallback branch still assumes `SampleNTT` finishes), and restates its aarch64 SVE2 and NEON and its x86_64 AVX-512 IFMA ChaCha20-Poly1305's as axioms and proves rind's AEAD API around them, HChaCha20 over HACL*'s rounds included, which so earns the ✓, on aarch64 at every length with SVE2 and without it at the lengths the NEON routines run, and on x86_64 at every length with IFMA, but on Zen 4 from 800 bytes sealing and 512 opening. It restates those of its P-256 routines as axioms and proves rind's P-256 ECDH and ECDSA around them, which so earns the ✓, and those of its P-384 routines as axioms and proves rind's P-384 key generation and ECDSA around them, which so earns the ✓. It restates that of its aarch64 SHA-384/512 block function, which is internal to VG, so its contract is in its proofs, as an axiom and proves rind's SHA-384/512, and the HMAC, HKDF, and Ed25519 over it, around it, which so earns the ✓. It restates those of its x86_64 HMAC-SHA384 and HMAC-SHA512 key setup as axioms, which so earns the ✓, and proves rind's HMAC, HKDF, and PBKDF2 key setup over them to be the one `HmacKey::new` computes. It restates those of its aarch64 PBKDF2 as axioms, which so earns the ✓, and proves rind's key setup, derivation, and verification around them, whose hash of a secret past a block runs rind's SHA-256 and SHA-512 proofs but rind's unproven SHA-1. It restates those of its aarch64 AES-GCM as axioms over VG's own SP 800-38D spec, which it proves is the Vale-based one rind's proofs use for AES-192, proves from a hand model of `VgKey::new` that rind's key context holds the key schedule and hash subkey VG's contract names, and proves rind's AES-GCM API around them for AES-192 keys on cores without SHA-3, which so keeps the ✓ there; it restates their constant-time theorems as axioms too, which no theorem about rind's wrapper uses yet, so the wrapper's timing rests on `admin/ctgrind`, which suppresses every secret-dependent branch report inside VG's open, and on `ct_qemu_aes_gcm_vg`. It restates those of its x86_64 AES-CTR as axioms, which so earns the ✓, and proves rind's AES-CTR API around them from four blocks, with VG's AES spec proven the one rind's Vale-based proofs use. rind proves its adapted AES-CBC decryption meets VG's CBC contract over the equivalent inverse cipher, binds its Rust call to that contract by an axiom `admin/prove lean` checks the bytes of, and proves rind's AES-CBC API around it from sixteen blocks on Linux and macOS. It restates those of its x86_64 AES-GCM as axioms too, with rind's proof that VG's AES-GCM spec is Vale's, and proves rind's AES-GCM API around them on Zen 5, which so earns the ✓ there. |
 | [elliptic-curve] | copied, for the proofs only: its Lean library of elliptic curves, which the curve25519-dalek specs `proofs/curve25519-dalek` vendors state X25519 and edwards25519 over, as rind's fork in `proofs/elliptic-curve`, whose `RIND.md` lists rind's changes | Apache-2.0 | its own Lean proofs about the curves it defines; `admin/prove` builds and kernel-replays, with rind's, the modules BAIF's specs import |
 
 rind's own code is licensed under Apache-2.0 OR ISC OR MIT-0. Copied code
@@ -320,12 +415,16 @@ writes some commutative x86_64 instructions with their sources swapped.
 The table names, for each Rust function rind transliterates from s2n-bignum,
 the routine it runs on each target and the subroutine `_SAFE` theorem that
 covers it, or "none" where s2n-bignum proves none at the pinned revision.
-The `mldsa_pointwise_acc_l4`, `l5`, and `l7` theorems, and x86_64's
-`mldsa_pointwise` one, assume the routine's two inputs do not overlap, which
-the Rust wrappers' two shared borrows do not promise, so no theorem covers
-those routines' constant time on overlapping inputs (UPSTREAM.md,
-"s2n-bignum's ML-DSA pointwise multiplication theorems assume disjoint
-inputs").
+The `mldsa_pointwise_acc_l4`, `l5`, and `l7` theorems on both targets and
+`mldsa_pointwise` on x86_64 assume disjoint inputs, which the Rust wrappers'
+shared borrows need not provide. rind's [x86_64](proofs/Rind/X86_64/MlDsaCt.lean)
+and [aarch64](proofs/Rind/Aarch64/MlDsaCt.lean) Lean proofs cover these blocks
+even when the inputs overlap, plus x86_64's `mldsa_ntt`, `mldsa_intt`, and
+`mldsa_reduce`. For any two completed executions with the same public
+pointers, the branches and memory addresses agree. Inferring constant time
+from these traces also requires data-independent instruction timing.
+`admin/prove lean` checks the blocks byte for byte against rind's Linux
+release builds.
 
 <!-- admin/prove-bytes inventory -->
 | Function | x86_64 | aarch64 |
@@ -357,19 +456,21 @@ inputs").
 | `bignum_demont_p384` | `bignum_demont_p384`: none | `bignum_demont_p384`: none |
 | `bignum_demont_p384_alt` | `bignum_demont_p384_alt`: none | not imported |
 | `bignum_digitsize` | `bignum_digitsize`: none | `bignum_digitsize`: none |
-| `bignum_emontredc_8n` | `bignum_emontredc_8n`: none | not imported |
+| `bignum_emontredc_8n` | `bignum_emontredc_8n`: none | `bignum_emontredc_8n`: `BIGNUM_EMONTREDC_8N_SUBROUTINE_SAFE` |
 | `bignum_eq` | `bignum_eq`: none | `bignum_eq`: none |
 | `bignum_inv_p256` | `bignum_inv_p256`: none | `bignum_inv_p256`: none |
 | `bignum_inv_p384` | `bignum_inv_p384`: none | `bignum_inv_p384`: none |
 | `bignum_inv_p521` | `bignum_inv_p521`: `BIGNUM_INV_P521_SUBROUTINE_SAFE` | `bignum_inv_p521`: `BIGNUM_INV_P521_SUBROUTINE_SAFE` |
 | `bignum_invsqrt_p25519` | `bignum_invsqrt_p25519`: none | `bignum_invsqrt_p25519_alt`: none |
 | `bignum_invsqrt_p25519_alt` | `bignum_invsqrt_p25519_alt`: none | not imported |
-| `bignum_kmul_16_32` | `bignum_kmul_16_32`: none | not imported |
-| `bignum_kmul_32_64` | `bignum_kmul_32_64`: none | not imported |
-| `bignum_ksqr_16_32` | `bignum_ksqr_16_32`: none | not imported |
-| `bignum_ksqr_32_64` | `bignum_ksqr_32_64`: none | not imported |
+| `bignum_invsqrt_p25519_narrow::bignum_invsqrt_p25519` | not imported | `bignum_invsqrt_p25519`: none |
+| `bignum_kmul_16_32` | `bignum_kmul_16_32`: none | `bignum_kmul_16_32`: `BIGNUM_KMUL_16_32_SUBROUTINE_SAFE` |
+| `bignum_kmul_32_64` | `bignum_kmul_32_64`: none | `bignum_kmul_32_64`: `BIGNUM_KMUL_32_64_SUBROUTINE_SAFE` |
+| `bignum_ksqr_16_32` | `bignum_ksqr_16_32`: none | `bignum_ksqr_16_32`: `BIGNUM_KSQR_16_32_SUBROUTINE_SAFE` |
+| `bignum_ksqr_32_64` | `bignum_ksqr_32_64`: none | `bignum_ksqr_32_64`: `BIGNUM_KSQR_32_64_SUBROUTINE_SAFE` |
 | `bignum_madd_n25519` | `bignum_madd_n25519`: `BIGNUM_MADD_N25519_SUBROUTINE_SAFE` | `bignum_madd_n25519_alt`: `BIGNUM_MADD_N25519_ALT_SUBROUTINE_SAFE` |
 | `bignum_madd_n25519_alt` | `bignum_madd_n25519_alt`: `BIGNUM_MADD_N25519_ALT_SUBROUTINE_SAFE` | not imported |
+| `bignum_madd_n25519_narrow::bignum_madd_n25519` | not imported | `bignum_madd_n25519`: `BIGNUM_MADD_N25519_SUBROUTINE_SAFE` |
 | `bignum_mod_n25519` | `bignum_mod_n25519`: `BIGNUM_MOD_N25519_SUBROUTINE_SAFE` | `bignum_mod_n25519`: `BIGNUM_MOD_N25519_SUBROUTINE_SAFE` |
 | `bignum_mod_n256` | `bignum_mod_n256_4`: none | `bignum_mod_n256_4`: none |
 | `bignum_mod_n384` | `bignum_mod_n384_6`: none | `bignum_mod_n384_6`: none |
@@ -393,6 +494,7 @@ inputs").
 | `bignum_mul` | `bignum_mul`: none | `bignum_mul`: `BIGNUM_MUL_SUBROUTINE_SAFE` |
 | `bignum_mul_p25519` | `bignum_mul_p25519`: none | `bignum_mul_p25519_alt`: none |
 | `bignum_mul_p25519_alt` | `bignum_mul_p25519_alt`: none | not imported |
+| `bignum_mul_p25519_narrow::bignum_mul_p25519` | not imported | `bignum_mul_p25519`: none |
 | `bignum_mul_p521` | `bignum_mul_p521`: `BIGNUM_MUL_P521_SUBROUTINE_SAFE` | `bignum_mul_p521_alt`: `BIGNUM_MUL_P521_ALT_SUBROUTINE_SAFE` |
 | `bignum_mul_p521_alt` | `bignum_mul_p521_alt`: `BIGNUM_MUL_P521_ALT_SUBROUTINE_SAFE` | not imported |
 | `bignum_mux` | `bignum_mux`: none | `bignum_mux`: none |
@@ -404,6 +506,7 @@ inputs").
 | `bignum_optsub` | `bignum_optsub`: none | `bignum_optsub`: `BIGNUM_OPTSUB_SUBROUTINE_SAFE` |
 | `bignum_sqr_p25519` | `bignum_sqr_p25519`: none | `bignum_sqr_p25519_alt`: none |
 | `bignum_sqr_p25519_alt` | `bignum_sqr_p25519_alt`: none | not imported |
+| `bignum_sqr_p25519_narrow::bignum_sqr_p25519` | not imported | `bignum_sqr_p25519`: none |
 | `bignum_sqr_p521` | `bignum_sqr_p521`: `BIGNUM_SQR_P521_SUBROUTINE_SAFE` | `bignum_sqr_p521_alt`: `BIGNUM_SQR_P521_ALT_SUBROUTINE_SAFE` |
 | `bignum_sqr_p521_alt` | `bignum_sqr_p521_alt`: `BIGNUM_SQR_P521_ALT_SUBROUTINE_SAFE` | not imported |
 | `bignum_sub_p25519` | `bignum_sub_p25519`: none | `bignum_sub_p25519`: none |
@@ -413,18 +516,25 @@ inputs").
 | `bignum_tomont_p384_alt` | `bignum_tomont_p384_alt`: `BIGNUM_TOMONT_P384_ALT_SUBROUTINE_SAFE` | not imported |
 | `curve25519_x25519` | `curve25519_x25519`: `CURVE25519_X25519_SUBROUTINE_SAFE` | `curve25519_x25519_byte_alt`: `CURVE25519_X25519_BYTE_ALT_SUBROUTINE_SAFE` |
 | `curve25519_x25519_alt` | `curve25519_x25519_alt`: `CURVE25519_X25519_ALT_SUBROUTINE_SAFE` | not imported |
+| `curve25519_x25519_narrow::curve25519_x25519` | not imported | `curve25519_x25519_byte`: `CURVE25519_X25519_BYTE_SUBROUTINE_SAFE` |
 | `curve25519_x25519base` | `curve25519_x25519base`: `CURVE25519_X25519BASE_SUBROUTINE_SAFE` | `curve25519_x25519base_byte_alt`: `CURVE25519_X25519BASE_BYTE_ALT_SUBROUTINE_SAFE` |
 | `curve25519_x25519base_alt` | `curve25519_x25519base_alt`: `CURVE25519_X25519BASE_ALT_SUBROUTINE_SAFE` | not imported |
+| `curve25519_x25519base_narrow::curve25519_x25519base` | not imported | `curve25519_x25519base_byte`: `CURVE25519_X25519BASE_BYTE_SUBROUTINE_SAFE` |
 | `edwards25519_decode` | `edwards25519_decode`: `EDWARDS25519_DECODE_SUBROUTINE_SAFE` | `edwards25519_decode_alt`: `EDWARDS25519_DECODE_ALT_SUBROUTINE_SAFE` |
 | `edwards25519_decode_alt` | `edwards25519_decode_alt`: `EDWARDS25519_DECODE_ALT_SUBROUTINE_SAFE` | not imported |
+| `edwards25519_decode_narrow::edwards25519_decode` | not imported | `edwards25519_decode`: `EDWARDS25519_DECODE_SUBROUTINE_SAFE` |
 | `edwards25519_epadd` | `edwards25519_epadd`: none | `edwards25519_epadd_alt`: none |
 | `edwards25519_epadd_alt` | `edwards25519_epadd_alt`: none | not imported |
+| `edwards25519_epadd_narrow::edwards25519_epadd` | not imported | `edwards25519_epadd`: none |
 | `edwards25519_epdouble` | `edwards25519_epdouble`: none | `edwards25519_epdouble_alt`: none |
 | `edwards25519_epdouble_alt` | `edwards25519_epdouble_alt`: none | not imported |
+| `edwards25519_epdouble_narrow::edwards25519_epdouble` | not imported | `edwards25519_epdouble`: none |
 | `edwards25519_pdouble` | `edwards25519_pdouble`: none | `edwards25519_pdouble_alt`: none |
 | `edwards25519_pdouble_alt` | `edwards25519_pdouble_alt`: none | not imported |
+| `edwards25519_pdouble_narrow::edwards25519_pdouble` | not imported | `edwards25519_pdouble`: none |
 | `edwards25519_scalarmulbase` | `edwards25519_scalarmulbase`: `EDWARDS25519_SCALARMULBASE_SUBROUTINE_SAFE` | `edwards25519_scalarmulbase_alt`: `EDWARDS25519_SCALARMULBASE_ALT_SUBROUTINE_SAFE` |
 | `edwards25519_scalarmulbase_alt` | `edwards25519_scalarmulbase_alt`: `EDWARDS25519_SCALARMULBASE_ALT_SUBROUTINE_SAFE` | not imported |
+| `edwards25519_scalarmulbase_narrow::edwards25519_scalarmulbase` | not imported | `edwards25519_scalarmulbase`: `EDWARDS25519_SCALARMULBASE_SUBROUTINE_SAFE` |
 | `mldsa_caddq` | `mldsa_caddq`: `MLDSA_CADDQ_SUBROUTINE_SAFE` | `mldsa_caddq`: `MLDSA_CADDQ_SUBROUTINE_SAFE` |
 | `mldsa_chknorm` | `mldsa_chknorm`: `MLDSA_CHKNORM_SUBROUTINE_SAFE` | `mldsa_chknorm`: `MLDSA_CHKNORM_SUBROUTINE_SAFE` |
 | `mldsa_decompose_32` | `mldsa_decompose_32`: `MLDSA_DECOMPOSE_32_SUBROUTINE_SAFE` | `mldsa_decompose_32`: `MLDSA_DECOMPOSE_32_SUBROUTINE_SAFE` |
@@ -462,29 +572,39 @@ inputs").
 | `p256_montjdouble_alt` | `p256_montjdouble_alt`: `P256_MONTJDOUBLE_ALT_SUBROUTINE_SAFE` | not imported |
 | `p256_montjmixadd` | `p256_montjmixadd`: none | `p256_montjmixadd_alt`: none |
 | `p256_montjmixadd_alt` | `p256_montjmixadd_alt`: none | not imported |
+| `p256_montjmixadd_narrow::p256_montjmixadd` | not imported | `p256_montjmixadd`: none |
 | `p256_scalarmul` | `p256_scalarmul`: none | `p256_scalarmul_alt`: none |
 | `p256_scalarmul_alt` | `p256_scalarmul_alt`: none | not imported |
+| `p256_scalarmul_narrow::p256_scalarmul` | not imported | `p256_scalarmul`: none |
 | `p256_scalarmulbase` | not imported | `p256_scalarmulbase_alt`: none |
+| `p256_scalarmulbase_narrow::p256_scalarmulbase` | not imported | `p256_scalarmulbase`: none |
 | `p384_montjadd` | `p384_montjadd`: `P384_MONTJADD_SUBROUTINE_SAFE` | `p384_montjadd_alt`: `P384_MONTJADD_ALT_SUBROUTINE_SAFE` |
 | `p384_montjadd_alt` | `p384_montjadd_alt`: `P384_MONTJADD_ALT_SUBROUTINE_SAFE` | not imported |
 | `p384_montjdouble` | `p384_montjdouble`: `P384_MONTJDOUBLE_SUBROUTINE_SAFE` | `p384_montjdouble_alt`: `P384_MONTJDOUBLE_ALT_SUBROUTINE_SAFE` |
 | `p384_montjdouble_alt` | `p384_montjdouble_alt`: `P384_MONTJDOUBLE_ALT_SUBROUTINE_SAFE` | not imported |
 | `p384_montjmixadd` | `p384_montjmixadd`: none | `p384_montjmixadd_alt`: none |
 | `p384_montjmixadd_alt` | `p384_montjmixadd_alt`: none | not imported |
+| `p384_montjmixadd_narrow::p384_montjmixadd` | not imported | `p384_montjmixadd`: none |
 | `p384_montjscalarmul` | `p384_montjscalarmul`: `P384_MONTJSCALARMUL_SUBROUTINE_SAFE` | `p384_montjscalarmul_alt`: `P384_MONTJSCALARMUL_ALT_SUBROUTINE_SAFE` |
 | `p384_montjscalarmul_alt` | `p384_montjscalarmul_alt`: `P384_MONTJSCALARMUL_ALT_SUBROUTINE_SAFE` | not imported |
+| `p384_montjscalarmul_narrow::p384_montjscalarmul` | not imported | `p384_montjscalarmul`: `P384_MONTJSCALARMUL_SUBROUTINE_SAFE` |
 | `p521_jadd` | `p521_jadd`: `P521_JADD_SUBROUTINE_SAFE` | `p521_jadd_alt`: none |
 | `p521_jadd_alt` | `p521_jadd_alt`: `P521_JADD_ALT_SUBROUTINE_SAFE` | not imported |
+| `p521_jadd_narrow::p521_jadd` | not imported | `p521_jadd`: none |
 | `p521_jdouble` | `p521_jdouble`: `P521_JDOUBLE_SUBROUTINE_SAFE` | `p521_jdouble_alt`: `P521_JDOUBLE_ALT_SUBROUTINE_SAFE` |
 | `p521_jdouble_alt` | `p521_jdouble_alt`: `P521_JDOUBLE_ALT_SUBROUTINE_SAFE` | not imported |
+| `p521_jdouble_narrow::p521_jdouble` | not imported | `p521_jdouble`: `P521_JDOUBLE_SUBROUTINE_SAFE` |
 | `p521_jmixadd` | `p521_jmixadd`: none | `p521_jmixadd_alt`: none |
 | `p521_jmixadd_alt` | `p521_jmixadd_alt`: none | not imported |
+| `p521_jmixadd_narrow::p521_jmixadd` | not imported | `p521_jmixadd`: none |
 | `p521_jscalarmul` | `p521_jscalarmul`: `P521_JSCALARMUL_SUBROUTINE_SAFE` | `p521_jscalarmul_alt`: `P521_JSCALARMUL_ALT_SUBROUTINE_SAFE` |
 | `p521_jscalarmul_alt` | `p521_jscalarmul_alt`: `P521_JSCALARMUL_ALT_SUBROUTINE_SAFE` | not imported |
+| `p521_jscalarmul_narrow::p521_jscalarmul` | not imported | `p521_jscalarmul`: `P521_JSCALARMUL_SUBROUTINE_SAFE` |
 | `sha3_keccak2_f1600` | not imported | `sha3_keccak2_f1600`: `SHA3_KECCAK2_F1600_SUBROUTINE_SAFE` |
 | `sha3_keccak4_f1600` | not imported | `sha3_keccak4_f1600`: `SHA3_KECCAK4_F1600_SUBROUTINE_SAFE` |
 | `sha3_keccak4_f1600_alt::sha3_keccak4_f1600` | `sha3_keccak4_f1600_alt`: none | `sha3_keccak4_f1600_alt`: `SHA3_KECCAK4_F1600_ALT_SUBROUTINE_SAFE` |
 | `sha3_keccak_f1600` | `sha3_keccak_f1600`: none | `sha3_keccak_f1600`: `SHA3_KECCAK_F1600_SUBROUTINE_SAFE` |
+| `sha3_keccak_f1600_alt2::sha3_keccak_f1600` | not imported | `sha3_keccak_f1600_alt2`: `SHA3_KECCAK_F1600_ALT2_SUBROUTINE_SAFE` |
 | `sha3_keccak_f1600_alt::sha3_keccak_f1600` | not imported | `sha3_keccak_f1600_alt`: `SHA3_KECCAK_F1600_ALT_SUBROUTINE_SAFE` |
 | `word_recip` | `word_recip`: none | `word_recip`: none |
 <!-- end admin/prove-bytes inventory -->
@@ -512,10 +632,16 @@ portable backend runs it all in that Rust, over 64-bit limbs on 64-bit
 targets and 32-bit ones elsewhere: its Montgomery products below 16 limbs by
 rind's loop (Koç, Acar, and Kaliski's CIOS method), and wider ones and its
 squarings by forming the product, each square's cross products once, then
-reducing it, adding two rows a pass in two carry chains. Products split by
-Karatsuba's method from 32 limbs and squares from 64, as aws-lc's C does
-from 16 words. RSA signing and verification at 2048 to 8192 bits measured
-at 0.85 to 0.97× aws-lc's C time without assembly on x86_64.
+reducing it, adding two rows a pass in two carry chains. A single-row
+`x += y * u` issues each block of four products before that block's carry
+chain, and finishes a remainder of one to three limbs one limb at a time;
+blocking the two-row passes the same way measured up to 7% slower over
+64-bit limbs, so they stay a limb at a time. Products split by Karatsuba's
+method from 32 limbs and squares from 64, as aws-lc's C does from 16 words.
+RSA signing and verification at 2048 to 8192 bits measured at 0.78 to 0.93×
+aws-lc's C time without assembly on x86_64: each the median of eight
+`rind-bench` runs alternating with the code before the blocks, on a shared
+two-vCPU Xeon cloud VM.
 On x86_64 CPUs with AVX2 but without ADX, the private operation's exponentiation modulo each 1024-bit
 prime of RSA-2048 runs aws-lc's RSAZ, as aws-lc does there: Montgomery
 products on AVX2 over 29-bit limbs, and a 5-bit fixed window whose table
@@ -606,7 +732,18 @@ and whether the reply was good.
 RSA key generation is supported for five fixed key sizes between 2048-8192-bits.
 All generated keys have e = 0x10001 and, as in aws-lc, d reduced mod
 lcm(p - 1, q - 1).  Generation runs in constant time in the primes, revealing
-only which candidates it discards.
+only which candidates it discards and, for one trial division discards, the
+first group of small primes that divides it, as aws-lc's trial division
+stops at the first prime that divides.  Each candidate is first divided by
+the odd primes below 2^14, a remainder per group of primes whose product
+fits in 32 bits, which leaves about 12% of random odd candidates for
+Miller-Rabin against 17% for the 1024-bit product of the primes to 743 that
+`bignum_coprime` checked before.  Nearly all of generation's time is
+Miller-Rabin rounds on composites, so on a shared Sapphire Rapids VM
+(2026-12-05) RSA-2048's instruction count with fixed randomness fell 28%
+over 30 seeds, and mean CPU time per key, against aws-lc-rs's, went from
+51 to 42 ms (68) at 2048 bits over 200 keys, 174 to 152 ms (242) at 3072
+over 80, and 513 to 417 ms (752) at 4096 over 40.
 
 ### ECC
 On x86_64 and aarch64, all ECC field and scalar arithmetic are provided by
@@ -684,8 +821,15 @@ point multiplication is s2n-bignum's `p256_scalarmul` on both, whose proof
 covers the conversion back to affine coordinates.
 
 armv7 runs the aarch64 algorithms for P256 in portable Rust, over
-fiat-crypto's field and scalar arithmetic, except its Montgomery
-multiplication and squaring, which are rind's. LLVM compiles fiat-crypto's
+fiat-crypto's field and scalar arithmetic, except its field Montgomery
+multiplication and squaring, and its field addition and subtraction, which
+are [OpenSSL]'s `ecp_nistz256-armv4` assembly (`ecp_nistz256_mul_mont` and `ecp_nistz256_sqr_mont`: 450 cycles
+each on a Cortex-A7 against rind's 631 and 535), and its scalar Montgomery
+multiplication, which is rind's. The assembly is unproven, so the check mark
+on armv7's P-256 covers fiat-crypto's other arithmetic only, and the
+multiplication waits on a proof of that assembly. The Rust multiplication
+below, which the other 32-bit targets run, is tested against fiat-crypto
+and not proven either. LLVM compiles fiat-crypto's
 32-bit multiplication to save and restore the one carry flag 171 times a
 call, between its interleaved carry chains; rind's carry in 64-bit
 accumulators (`umaal`) instead, in 560 instructions run to fiat-crypto's
@@ -694,16 +838,17 @@ its bounds checks fail at every 32-bit limb count from 9 to 16. armv7's
 P384 runs rind's Montgomery multiplication and squaring the same way, in
 1,151 instructions to fiat-crypto's 2,254, over fiat-crypto's other field
 and scalar arithmetic. The portable backend runs the same on 32-bit
-targets, and on 64-bit ones over fiat-crypto's 64-bit arithmetic whole, its
-multiplication included.
+targets other than armv7, and on 64-bit ones over fiat-crypto's 64-bit
+arithmetic whole, its multiplication included.
 
 P-256 runs [verified-garbage]'s routines instead where they measured faster
 than rind's at every size, each a whole operation on encoded keys under
 rind's key types and glue: ECDH, which validates the peer's point again, and
 ECDSA verification of the hash's leftmost 256 bits, on x86_64 with BMI2 and
-ADX (and AVX and AVX2), over 52-bit limbs with AVX-512 IFMA, and on every
-aarch64 CPU; and a public key's derivation on aarch64, on Intel, and with
-AVX-512 IFMA. In CI, rind's time over aws-lc-rs's fell to 0.87 of what it
+ADX (and AVX and AVX2), over 52-bit limbs with AVX-512 IFMA. On aarch64,
+verification always uses VG. ECDH and public-key derivation use VG on
+aarch64 unless a Cortex-A72 or A76 selects the narrow schedules. On x86_64,
+public-key derivation uses VG on Intel and with AVX-512 IFMA. In CI, rind's time over aws-lc-rs's fell to 0.87 of what it
 was for ECDH and to 0.66 to 0.80 for verification on x86_64 with IFMA, and
 to 0.85 to 0.97 for every P-256 row on Neoverse N2. On an Arrow Lake core a public key's derivation took 0.88 of rind's time and
 0.92 on Zen 5, but 1.02 to 1.06 on Zen 3, so AMD CPUs without IFMA keep
@@ -712,6 +857,14 @@ nonce and arithmetic and takes VG's derivation only for the nonce's point.
 Without ADX VG measured slower, so rind's code runs there. rind's P-256
 proofs cover both: they compose VG's theorems about its routines with
 rind's proof of the glue around them, as `proofs/README.md` describes.
+
+On Cortex-A72 and Cortex-A76, the narrow s2n-bignum routines handle ECDH,
+public-key derivation, and signing's nonce point. Their routine proofs do
+not yet compose with rind's end-to-end Lean proof. On the A76, VG took
+1.05× aws-lc-rs's time for key generation and 1.32× for ECDH, and the
+narrow routines took 0.87× and 0.94×; VG's signing was already ahead
+(0.71×), and the narrow routines cut it to 0.61×. On the A72, VG's ECDH
+took 1.05×. Neoverse N1 keeps VG because P-256 was not timed there.
 
 P384 base point multiplication uses a comb of 20 tables of 16 affine points
 (a 30KB constant table) over 5-bit Booth windows, as aws-lc does. Variable
@@ -844,9 +997,11 @@ the same groups' constant-time multiplications for its 3DH key exchange,
 with HKDF, HMAC, and the transcript over the suite's SHA-2, and the client's
 Argon2id below. Registration, login, and the fake response to an unknown
 account run in constant time in the OPRF seed, the server's and client's
-private keys, and the masking key. The client's Argon2id stretch is not
-constant time in the password: after the first half of its first pass, its
-memory addresses depend on password-derived data. The client declassifies the
+private keys, and the masking key, and the server's login in whether the
+account exists (`account_presence_stays_secret`). The client's Argon2id
+stretch is not constant time in the password: after the first half of its
+first pass, its memory addresses depend on password-derived data. The
+client declassifies the
 server's public key it unmasks only once the envelope's tag has
 authenticated it. RFC 9807's vectors and the `opaque-ke` crate cover the
 composition; nothing in it is proven.
@@ -868,7 +1023,11 @@ ML-KEM-768 on aarch64 and on x86_64, where they run
 verified-garbage's routines as below. Ciphertext compression at each width (4, 5, 10, and 11
 bits) runs mlkem-native's AVX2 assembly with AVX2, and its verified NEON
 assembly on aarch64, which on Apple's M5 took 78 ns a polynomial against the
-Rust's 284 ns. Decompression, and ML-KEM-512's centered binomial sampling with
+Rust's 284 ns. For all eight compression routines, mlkem-native's HOL
+Light proofs cover the result and [rind's Lean proofs](proofs/README.md)
+cover the branches and memory addresses. BINSEC checks the Rust wrappers
+during decapsulation's re-encryption.
+Decompression, and ML-KEM-512's centered binomial sampling with
 eta 3, are Rust on every backend: mlkem-native's NEON decompression measured
 within 10 ns a polynomial of the proven Rust there.
 
@@ -953,7 +1112,10 @@ have some different options depending on CPU features:
   unit, and scalar code on others. On Neoverse N2 the scalar code measured 2.1x faster
   than the SHA3 instructions for SHA-3, and 1.1-1.3x for ML-KEM and ML-DSA,
   which run it one state at a time; mlkem-native and verified-garbage make
-  the same choice.
+  the same choice. On Cortex-A72, the Raspberry Pi 4's core, that scalar
+  code is s2n-bignum's `sha3_keccak_f1600_alt2`, compiled for that core,
+  which permutes in 0.67x the time there; it took 1.24x on Cortex-A76 and
+  1.14x on Cortex-A78AE, so only a `MIDR_EL1` naming Cortex-A72 picks it.
 - We have s2n-bignum's verified 4-wide Keccak-f on aarch64 cores other than
   Apple's, and Apple's without the SHA3 instructions, which runs one state in scalar code beside two NEON pairs, after
   [Becker and Kannwischer](https://eprint.iacr.org/2022/1243), so the scalar
@@ -983,6 +1145,31 @@ ciphertext of small order, as any other, and `rind::kem` follows it: the
 combiner still binds both public keys and the ciphertext. BoringSSL and
 libcrux refuse it, as RFC 9180 does for DHKEM, and the CFRG has yet to choose
 one behavior for the draft.
+
+### MLKEM768-P256 and MLKEM1024-P384
+[draft-irtf-cfrg-concrete-hybrid-kems] pairs ML-KEM-768 with P-256 and
+ML-KEM-1024 with P-384 in X-Wing's construction, again from rows above with no
+arithmetic of their own. The draft is not final, so a later revision may
+change either KEM; rind passes the test vectors of revision 04.
+
+SHAKE256 expands the 32-byte seed into ML-KEM's `d` and `z` and the bytes the
+NIST curve's private scalar is sampled from. SHA3-256 then combines the two
+secrets, the ephemeral and recipient's uncompressed points, and the KEM's name
+as its label, in two blocks for P-256 and three for P-384. The decapsulation
+key keeps the expanded keys, as X-Wing's does. Each half runs the routines
+[ML-KEM](#ml-kem) and [ECC](#ecc) choose for the CPU. [`proofs/`](proofs/README.md)
+does not cover either hybrid's composition.
+
+Sampling follows the draft's `RandomScalar`. P-256 keeps the first of four
+32-byte candidates from 1 to n - 1, and P-384 has one 48-byte candidate. Which
+candidates are refused is public, and says nothing of the one kept. If none is
+in range, which the draft bounds below 2^-128 for P-256 and 2^-192 for P-384,
+key generation or encapsulation fails.
+
+Unlike X-Wing's X25519 half, a NIST half can be malformed: `rind::kem` refuses
+an encapsulation key or a ciphertext whose point is not uncompressed and on
+the curve when it parses it, while a tampered ML-KEM half still decapsulates
+to an unrelated secret.
 
 ### ML-DSA
 ML-DSA-44, ML-DSA-65, and ML-DSA-87 share one FIPS 204 construction (key
@@ -1194,7 +1381,7 @@ routine ✓, verified-garbage's `vg_aes_cbc_decrypt_unwiped_vaes` changed to
 read the equivalent inverse cipher's schedule rind's AES-NI decryption keys
 hold, which took 0.55-0.63x aws-lc's routine's time from 1200 bytes to 16 KB
 on Arrow Lake; its constant time is proven, and that it computes CBC
-decryption is proven of the Linux build.
+decryption is proven for the bytes checked on Linux and macOS.
 
 AES-GCM has a stitched by-8 AES-CTR and a by-8 GHASH, SSE-encoded on every
 CPU: VEX encoding measured no faster with AVX, and without it, as on Westmere
@@ -1241,7 +1428,7 @@ message: Vale's opens measured 0.95-1.44x its time on Zen 5 (median 1.03x),
 1.00x), and its seals lost on all three.
 [`proofs/`](proofs/README.md) proves the AEAD API on VAES cores down to
 every path above: BoringSSL's update kernels and key setups, as rind's
-copies and Linux build hold them, Vale's short opens, the by-16 and by-8
+copies hold them on Linux and macOS, Vale's short opens, the by-16 and by-8
 paths, verified-garbage's on Zen 5, and the choice among them.
 The key records its CPU tier at setup.
 
@@ -1286,12 +1473,23 @@ configuration, which bitslices two blocks into 32-bit words, and for AES-GCM a
 port of aws-lc's `gcm_nohw.c` in its 32-bit configuration, composed the same
 way. A key expands both once, when it is made, holding its round keys
 bitsliced, and seals and opens in place. The portable backend always takes the
-paths without NEON and the extension, and runs both ports in their 64-bit
-configurations on 64-bit targets, four blocks into 64-bit words. On x86_64
-under `--cfg rind_portable` they measured 0.18x the time of the libcrux
-bitsliced block cipher they replaced for AES-GCM from 1200 bytes, and
-0.93-1.03x aws-lc's time there, whose C bitslices eight blocks into SSE2
-registers on that row; AES-CTR and CBC decryption measured 1.08-1.23x it.
+paths without NEON and the extension. On an x86 or x86_64 target that enables
+SSE2 at compile time, which is all of them but the soft-float
+`x86_64-unknown-none`, the UEFI targets, and i586, it runs the AES port in
+the SSE2 configuration x86_64 runs without SSSE3, eight blocks a pass, since
+AGENTS.md lets a backend require the CPU features its target enables at
+compile time. Its round keys then take 1.9 KiB. Elsewhere
+it runs both ports in their 64-bit configurations on 64-bit targets, four
+blocks into 64-bit words. Eight blocks in two `u64` lanes without
+intrinsics measured slower there: LLVM vectorizes none of the circuit, so it
+ran 95 instructions per CTR byte to four blocks' 88. Under `--cfg
+rind_portable` on x86_64, the four-block port measured 0.18x the time of the
+libcrux bitsliced block cipher it replaced for AES-GCM from 1200 bytes. On a
+shared 2-core VM the SSE2 one took 0.49-0.77x the four-block port's time for
+AES-GCM, AES-CTR, and CBC decryption at 1200 bytes and 16 KB, and 0.67-1.05x
+the time of aws-lc's C, which bitslices eight blocks into SSE2 registers on
+that row. NEON on aarch64, VSX on powerpc64le, and wasm's simd128 wait on
+measurements on their own targets (`quest/m5/speed/portable-aes-vectors`).
 
 AES-192 takes each of these paths with 12 rounds, but for three sources with
 no AES-192: Vale's AES-GCM, so x86_64 runs the by-8 code where Vale would
@@ -1407,7 +1605,13 @@ half otherwise, and on aarch64
 without SVE2, rind's structured copy of its NEON routine at the lengths VG's
 loses. x86_64 CPUs with AVX-512 IFMA run
 [verified-garbage]'s IFMA one-pass routines at every length instead, but
-AMD's Zen 4, below 800 bytes sealing and 512 opening. On
+AMD's Zen 4, below 800 bytes sealing and 512 opening, and Arrow Lake, by
+its model, runs its AVX2 seal and open from 1024 bytes: on `desktop`'s
+P-cores under rind's glue they took 0.91 (seal) and 0.87 (open) of aws-lc's
+AVX2 one pass's time at 16 KB, 0.94 and 0.98 at 1350 bytes, and were level
+at 512. Other Intel cores without AVX-512 keep aws-lc's: on the Haswell
+VPSes VG's own API sealed 1350 bytes in 1.14 to 1.15 µs against rind's
+1.05. On
 Granite Rapids in [run 44962459177], sealing 32 B to 16 KB under rind's glue
 took 1.00 to 0.58 of the time of aws-lc's AVX2 routine, and opening 0.89 to
 0.58; on `fedora`'s Zen 5, 0.97 to 0.62. On an EPYC 9V74 (Zen 4), VG's
@@ -1429,7 +1633,10 @@ took 0.95 of VG's time at 16 KB on Zen 5 but 1.06 on Granite Rapids, and
 twice it at 32 B, so rind does not take them. aws-lc's x86_64 routine reads
 its pick of half from `OPENSSL_ia32cap_P`; rind picks its copy of each half
 once per process, like its other paths. Without SSE4.1, ChaCha20 and
-Poly1305 run in separate passes, as in aws-lc. aarch64 CPUs with SVE2 run
+Poly1305 run in separate passes, as in aws-lc, and Poly1305 hashes runs of
+eight or more whole blocks two at a time in SSE2 lanes of 26-bit limbs, a
+Rust port of BoringSSL's `poly1305_vec.c` (`poly1305_sse2`), as aws-lc does, and the rest in
+Graviola's 64-bit limbs. aarch64 CPUs with SVE2 run
 [verified-garbage]'s one-pass routines instead, which rotate with SVE2's
 `xar`: at VG `7768cb5e`, on a Neoverse N2, they took 0.65 to 0.99 of
 aws-lc's time from 129 bytes but for opening 320 (1.01 to 1.03), were level
@@ -1468,6 +1675,7 @@ XChaCha20-Poly1305 on every armv7 CPU.
 [HACL\*]: https://github.com/hacl-star/hacl-star
 [libcrux]: https://github.com/cryspen/libcrux
 [draft-connolly-cfrg-xwing-kem]: https://datatracker.ietf.org/doc/draft-connolly-cfrg-xwing-kem/
+[draft-irtf-cfrg-concrete-hybrid-kems]: https://datatracker.ietf.org/doc/draft-irtf-cfrg-concrete-hybrid-kems/
 [mlkem-native]: https://github.com/pq-code-package/mlkem-native
 [mldsa-native]: https://github.com/pq-code-package/mldsa-native
 [aws-lc]: https://github.com/aws/aws-lc

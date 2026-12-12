@@ -65,6 +65,19 @@ impl Hacl {
     }
 }
 
+#[cfg(any(rind_backend = "arm", test))]
+impl Drop for Hacl {
+    fn drop(&mut self) {
+        // `p_key` is the one-time key, and `block_state` and `buf` derive from
+        // it and the message: one wipe of the whole value, as the 64-bit
+        // `generic::poly1305` does.
+        crate::low::zeroise_value(self);
+    }
+}
+
+#[cfg(any(rind_backend = "arm", test))]
+impl crate::low::Zeroable for Hacl {}
+
 #[cfg(test)]
 #[cfg(target_pointer_width = "64")]
 #[cfg_attr(coverage_nightly, coverage(off))]

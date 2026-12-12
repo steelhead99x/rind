@@ -10,19 +10,15 @@ for f in $(find rind/src/ -name *.rs -exec grep -L "SPDX-License-Identifier:" {}
   bad=1
 done
 
-# A crate's LICENSE is a symlink to the root's. pyrind and the Dart packages
-# keep copies, which must list every source the root lists: they ship rind's
-# code, so a copy that lags ships it without the notices. The copies and every
-# published crate's LICENSE are named, not only globbed from the ones that
-# exist, so a missing one fails the check and `fix` recreates it.
-copies=(rind-python/LICENSE rind-dart/LICENSE rind-dart/cryptography/LICENSE)
-files=("${copies[@]}" rind*/LICENSE)
+# pyrind ships a copy of the root license. The published crates ship
+# symlinks. Name each required file so a missing one fails the check.
+files=(rind-python/LICENSE rind*/LICENSE)
 for manifest in rind*/Cargo.toml; do
   grep -Eq '^publish *= *(false|\[\])' "$manifest" || files+=("${manifest%Cargo.toml}LICENSE")
 done
 for f in $(printf '%s\n' "${files[@]}" | sort -u); do
   cmp -s LICENSE "$f" && continue
-  if [[ ${1-} == fix && " ${copies[*]} " != *" $f "* ]]; then
+  if [[ ${1-} == fix && $f != rind-python/LICENSE ]]; then
     ln -sfn ../LICENSE "$f"
   elif [[ ${1-} == fix && ! -L $f ]]; then
     cp LICENSE "$f"

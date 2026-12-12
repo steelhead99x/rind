@@ -212,6 +212,7 @@ mod tests {
     #[test]
     fn interleaved_matches_serial() {
         let Some(token) = HaveCryptoExt::check() else {
+            crate::test::skipped("needs HaveCryptoExt");
             return;
         };
         let _entry = crate::low::Entry::new_secret();

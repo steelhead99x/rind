@@ -20,13 +20,35 @@ git_release_latest = true
 name = "rind-python"
 git_only = true
 
-# rind-openssl, whose libraries .github/workflows/release.yml attaches to the
-# release this creates. It never goes to crates.io, so its versions come from
-# tags.
+# Trusted publishing cannot create a crate. The maintainer publishes each
+# first version by hand and then removes its entry.
 [[package]]
-name = "rind-openssl"
-git_only = true
+name = "rind-digest"
+release = false
 
+[[package]]
+name = "rind-aead"
+release = false
+
+[[package]]
+name = "rind-kem"
+release = false
+
+[[package]]
+name = "rind-signature"
+release = false
+
+# rind-aws-lc-rs and rind-rustls, whose optional `fips` feature depends on the
+# unpublished rind-fips: crates.io refuses a package that depends on a crate it
+# lacks, even optionally. Their entries come out when rind-fips is published or
+# the feature moves to a published crate.
+[[package]]
+name = "rind-aws-lc-rs"
+release = false
+
+[[package]]
+name = "rind-rustls"
+release = false
 # Corrections to a release's notes live here, on `main`, never as commits on
 # the release PR's branch: release-plz closes and reopens a PR that carries a
 # commit of its own, so each merge to `main` would drop them. Everything below

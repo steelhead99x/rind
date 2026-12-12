@@ -163,6 +163,7 @@ pub(crate) fn bignum_demont_p384(z: &mut [u64; 6], x: &[u64; 6]) {
 #[test]
 fn abi() {
     if !std::arch::is_x86_feature_detected!("bmi2") {
+        crate::test::skipped("needs bmi2");
         return;
     }
     crate::low::abi::call!(

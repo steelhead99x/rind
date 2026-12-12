@@ -337,27 +337,41 @@ opaque low.generic.zeroise.zeroise_value {T : Type} (ZeroableInst : low.generic.
   T → Result T
 
 /-! `Rind.X86_64.VgChaCha20Poly1305` restates the contracts of
-pyca/verified-garbage's AVX-512 IFMA seal and open wrappers.
-`Rind.X86_64.ChaCha20Poly1305` assumes `OnePass` for the wrapper around
-rind's copies of aws-lc's SSE4.1 and AVX2 routines.
-When dispatch selects neither IFMA nor SSE4.1, the separate passes use the
-translated glue and Graviola's scalar Poly1305.
+pyca/verified-garbage's AVX-512 IFMA and AVX2 seal and open, behind one
+wrapper each. `Rind.X86_64.ChaCha20Poly1305` assumes `OnePass` for the
+wrapper around rind's copies of aws-lc's SSE4.1 and AVX2 routines.
+When dispatch selects neither VG nor SSE4.1, the separate passes use the
+translated glue and `low::generic::poly1305`: Graviola's scalar Poly1305,
+with runs of eight or more blocks in `poly1305_sse2`'s SSE2 lanes, opaque
+below.
 `Rind.X86_64.ChaCha20Poly1305Separate` proves the glue from
 `cipher_all_spec` and `cipher_short_spec`, assuming `Poly1305Mac`. -/
 
-opaque low.x86_64.cpu.HaveIfmaForVgChaCha20Poly1305.check_seal
-  : Std.Usize → Result (Option low.x86_64.cpu.HaveIfmaForVgChaCha20Poly1305)
+/-- `poly1305_sse2::PowerCache::new`: the empty cache. -/
+opaque low.x86_64.poly1305_sse2.PowerCache.new : Result low.x86_64.poly1305_sse2.PowerCache
 
-opaque low.x86_64.cpu.HaveIfmaForVgChaCha20Poly1305.check_open
-  : Std.Usize → Result (Option low.x86_64.cpu.HaveIfmaForVgChaCha20Poly1305)
+/-- `poly1305_sse2::blocks`: hashes runs of eight or more blocks two at a time
+in SSE2 lanes, returning the blocks it leaves, `h`, and the cache. Only
+`Poly1305Mac` in `Rind.X86_64.ChaCha20Poly1305Separate`, a hypothesis, says
+what the hash computes. -/
+opaque low.x86_64.poly1305_sse2.blocks
+  : Array Std.U64 3#usize → Array Std.U64 2#usize → low.x86_64.poly1305_sse2.PowerCache →
+    Slice (Array Std.U8 16#usize) →
+    Result (Slice (Array Std.U8 16#usize) × Array Std.U64 3#usize × low.x86_64.poly1305_sse2.PowerCache)
 
-opaque low.x86_64.chacha20poly1305.seal_ifma
-  : low.x86_64.cpu.HaveIfmaForVgChaCha20Poly1305 → Std.Array Std.U8 32#usize →
+opaque low.x86_64.cpu.HaveVgChaCha20Poly1305.check_seal
+  : Std.Usize → Result (Option low.x86_64.cpu.HaveVgChaCha20Poly1305)
+
+opaque low.x86_64.cpu.HaveVgChaCha20Poly1305.check_open
+  : Std.Usize → Result (Option low.x86_64.cpu.HaveVgChaCha20Poly1305)
+
+opaque low.x86_64.chacha20poly1305.seal_vg
+  : low.x86_64.cpu.HaveVgChaCha20Poly1305 → Std.Array Std.U8 32#usize →
     Std.Array Std.U8 12#usize → Slice Std.U8 → Slice Std.U8 →
     Result ((Std.Array Std.U8 16#usize) × (Slice Std.U8))
 
-opaque low.x86_64.chacha20poly1305.open_ifma
-  : low.x86_64.cpu.HaveIfmaForVgChaCha20Poly1305 → Std.Array Std.U8 32#usize →
+opaque low.x86_64.chacha20poly1305.open_vg
+  : low.x86_64.cpu.HaveVgChaCha20Poly1305 → Std.Array Std.U8 32#usize →
     Std.Array Std.U8 12#usize → Slice Std.U8 → Slice Std.U8 → Std.Array Std.U8 16#usize →
     Result (Bool × (Slice Std.U8))
 
@@ -1106,6 +1120,8 @@ opaque low.x86_64.p256_vg.P256.check : Result (Option low.x86_64.p256_vg.P256)
 
 opaque low.x86_64.p256_vg.P256.check_public_key : Result (Option low.x86_64.p256_vg.P256)
 
+opaque low.x86_64.p256_vg.P256.check_ecdh : Result (Option low.x86_64.p256_vg.P256)
+
 opaque low.x86_64.p256_vg.P256.public_key
   : low.x86_64.p256_vg.P256 → Array Std.U8 32#usize → Result (Option (Array Std.U8 65#usize))
 
@@ -1254,7 +1270,8 @@ opaque low.x86_64.bignum_copy_row_from_table.bignum_copy_row_from_table_unchecke
   : Slice Std.U64 → Slice Std.U64 → Std.U64 → Std.U64 → Std.U64 → Result (Slice Std.U64)
 
 /-! aws-lc's Montgomery products, behind their Rust wrappers, which
-`Rind.X86_64.RsaMont` proves on `LinuxBuild`. `nohw_spec` restates rind's
+`Rind.X86_64.RsaMont` proves under `LinuxBuild` only for `bn_mulx4x_mont`.
+`nohw_spec` restates rind's
 HOL Light proof of `bn_mul_mont_nohw`. The other four calls use wrapper
 axioms generated from rind's Lean proofs. -/
 

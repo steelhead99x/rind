@@ -6,8 +6,9 @@ use core::fmt;
 
 use super::hash::{
     Hash, HashContext, LegacySha1, Sha1Context, Sha256, Sha256Context, Sha384, Sha384Context,
-    Sha512, Sha512Context,
 };
+#[cfg(not(rind_esp32s3_sha512_hardware))]
+use super::hash::{Sha512, Sha512Context as Sha512DigestContext};
 use crate::low::{Entry, ct, ct_equal};
 use crate::mid::{md5, sha1, sha2, sha3};
 
@@ -89,11 +90,18 @@ pub static SHA384: Algorithm = Algorithm {
 };
 
 /// SHA-512, from [FIPS 180-4](https://nvlpubs.nist.gov/nistpubs/FIPS/NIST.FIPS.180-4.pdf).
+///
+/// On ESP32-S3 with the `esp32s3-sha512-hardware` feature, the ESP-IDF SHA
+/// driver can block. Call it from a task outside interrupt handlers and
+/// critical sections.
 pub static SHA512: Algorithm = Algorithm {
     id: Id::Sha512,
     output_len: sha2::Sha512Context::OUTPUT_SZ,
+    #[cfg(not(rind_esp32s3_sha512_hardware))]
     hash: Sha512::hash,
-    start: Hashing::<Sha512Context>::start,
+    #[cfg(rind_esp32s3_sha512_hardware)]
+    hash: one_shot::<Sha512DigestContext>,
+    start: Hashing::<Sha512DigestContext>::start,
 };
 
 /// SHA-512/256: SHA-512 with its own initial value, truncated to 256 bits, from [FIPS 180-4](https://nvlpubs.nist.gov/nistpubs/FIPS/NIST.FIPS.180-4.pdf).
@@ -184,7 +192,7 @@ enum State {
     Sha1(Hashing<Sha1Context>),
     Sha256(Hashing<Sha256Context>),
     Sha384(Hashing<Sha384Context>),
-    Sha512(Hashing<Sha512Context>),
+    Sha512(Hashing<Sha512DigestContext>),
     Sha512_256(Hashing<Sha512_256Context>),
     Sha3_256(Hashing<Sha3_256Context>),
     Sha3_384(Hashing<Sha3_384Context>),
@@ -310,10 +318,34 @@ variant!(
     Sha384,
     Sha384Context(sha2::Sha384Context::new())
 );
+#[cfg(not(rind_esp32s3_sha512_hardware))]
 variant!(
-    Sha512Context,
+    Sha512DigestContext,
     Sha512,
-    Sha512Context(sha2::Sha512Context::new())
+    Sha512DigestContext(sha2::Sha512Context::new())
+);
+
+/// SHA-512's context on the ESP32-S3's SHA peripheral.
+#[cfg(rind_esp32s3_sha512_hardware)]
+#[derive(Clone, Copy)]
+struct Sha512DigestContext(sha2::esp32s3::Context);
+
+#[cfg(rind_esp32s3_sha512_hardware)]
+impl HashContext for Sha512DigestContext {
+    fn update(&mut self, bytes: &[u8]) {
+        self.0.update(bytes)
+    }
+
+    fn finish(&self) -> Digest {
+        Digest::new(&SHA512, &self.0.finish())
+    }
+}
+
+#[cfg(rind_esp32s3_sha512_hardware)]
+variant!(
+    Sha512DigestContext,
+    Sha512,
+    Sha512DigestContext(sha2::esp32s3::Context::new())
 );
 variant!(
     Sha512_256Context,
@@ -534,6 +566,7 @@ mod tests {
     /// Runs an ACVP hash set: its messages, its Monte Carlo test, and, under
     /// SLOW_TESTS, its messages of 1 to 8 GiB.
     fn acvp_hash(name: &str, algorithm: &'static Algorithm) {
+        let mut left_out = 0;
         for group in acvp(name) {
             for test in group.tests() {
                 let len = test.int("len") / 8;
@@ -558,10 +591,15 @@ mod tests {
                         }
                         assert_eq!(ctx.finish().as_ref(), test.hex("md"));
                     }
-                    "LDT" => {}
+                    "LDT" => left_out += 1,
                     other => panic!("unexpected test type {other}"),
                 }
             }
+        }
+        if left_out > 0 {
+            skipped(&format!(
+                "{name}'s {left_out} large-message tests without SLOW_TESTS"
+            ));
         }
     }
 
@@ -782,10 +820,12 @@ mod tests {
     #[test]
     fn layout() {
         assert_eq!(align_of::<Context>(), 16);
-        for algorithm in [&SHA256, &SHA384, &SHA512, &SHA512_256] {
+        for algorithm in [&MD5, &SHA1, &SHA256, &SHA384, &SHA512, &SHA512_256] {
             let mut ctx = Context::new(algorithm);
             ctx.update(&[]);
             let context: *const u8 = match &ctx.0.state {
+                State::Md5(hashing) => core::ptr::from_ref(&hashing.context).cast(),
+                State::Sha1(hashing) => core::ptr::from_ref(&hashing.context).cast(),
                 State::Sha256(hashing) => core::ptr::from_ref(&hashing.context).cast(),
                 State::Sha384(hashing) => core::ptr::from_ref(&hashing.context).cast(),
                 State::Sha512(hashing) => core::ptr::from_ref(&hashing.context).cast(),
@@ -912,6 +952,8 @@ mod tests {
                     },
                 );
             }
+        } else {
+            skipped("the SHA-1, SHA-2, and SHA-3 Monte Carlo files without SLOW_TESTS");
         }
     }
 }

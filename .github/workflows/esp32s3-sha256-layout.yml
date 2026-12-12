@@ -30,8 +30,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Install the ESP32-S3 toolchain
-        run: admin/esp32s3-toolchain
+      - uses: ./.github/actions/esp32s3-toolchain
 
       - name: Check placement
         run: admin/esp32s3-sha256-layout

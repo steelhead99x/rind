@@ -1314,7 +1314,11 @@ fn abi() {""",
                 )
                 if len(features) > 1:
                     detected = "(%s)" % detected
-                print("if !%s { return; }" % detected, file=self.output)
+                required = " and ".join(features)
+                print(
+                    f'if !{detected} {{\ncrate::test::skipped("needs {required}");\nreturn;\n}}',
+                    file=self.output,
+                )
             # A checking wrapper's routine, called as the block's own function,
             # with arguments that pass the wrapper's assertions.
             call = ", ".join([name + "_unchecked" if checked else name] + abi_args)

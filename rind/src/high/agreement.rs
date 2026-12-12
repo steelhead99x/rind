@@ -196,6 +196,7 @@ impl PrivateKey {
 
     /// Encodes the private key as the scalar [`Self::from_scalar`] loads.
     pub fn to_scalar(&self) -> Scalar {
+        // Each curve converts its scalar's limbs to bytes.
         let _entry = low::Entry::new_secret();
         Scalar(Buffer::encode(|output| match &self.private {
             Private::X25519(key) => key.to_scalar(output),
@@ -291,13 +292,17 @@ struct Ops<K> {
 }
 
 impl<K: Agree> Keyed<K> {
+    // One `Entry` over making the key and encoding its public key, so the
+    // call toggles DIT once, not once for each.
     fn generate(algorithm: &'static Algorithm) -> Result<PrivateKey, Error> {
+        let _entry = low::Entry::new_secret();
         let key = K::random()?;
         let public = K::encode_public(&key, algorithm);
         Ok(Self::private_key(key, public))
     }
 
     fn load(algorithm: &'static Algorithm, source: Source<'_>) -> Result<PrivateKey, Error> {
+        let _entry = low::Entry::new_secret();
         let (key, public) = K::load(algorithm, source)?;
         Ok(Self::private_key(key, public))
     }
@@ -661,6 +666,14 @@ mod tests {
     use super::*;
     use crate::ecdsa::{KeyPair as EcdsaKeyPair, sign};
     use crate::test::{Acvp, Expected, wycheproof};
+
+    #[test]
+    fn algorithms_compare_by_id() {
+        assert_eq!(X25519, X25519);
+        assert_ne!(X25519, ECDH_P256);
+        assert_ne!(ECDH_P256, ECDH_P384);
+        assert_ne!(ECDH_P384, ECDH_P521);
+    }
 
     #[test]
     fn acvp_x25519_key_gen() {

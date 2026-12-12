@@ -22,14 +22,15 @@ Scheduled runs on `main`, 2026-11-23 to 2026-11-30, and what each failure was (f
 
 Still red or failing time limits, on causes this epic's children and requirements own:
 
-- `build`: `build (windows-latest, stable)` and `build (ubuntu-latest, nightly)` kill `voprf::tests::largest_batch` at nextest's 900-second bound on the AVX-512-denied tier (`voprf-avx2-debug.md`). (`i686-windows` and `coverage` armv7 X-Wing zeroing were fixed by [kixel-ai/rind#1601](https://github.com/kixel-ai/rind/pull/1601).)
+- `build` (`voprf::tests::largest_batch` 900s timeout on AVX-512-denied debug tiers), `fuzz` (`replay-armv7` OPRF `BigUint` oracle timeout), and `miri` (`voprf::tests::round_trips` on `s390x`): all three paths leave `rind` when [remove-niche-protocols](/quest/m0/slim-down/remove-niche-protocols.md) lands.
 - `coverage`: the `gate` job baseline ([coverage-gate-baseline.md](/quest/m0/coverage-gate-baseline.md)) and x86 native timeout (`x86-coverage-scope.md`).
 - `prove`: `cosim` hits its 45-minute limit (`cosim-time-limit.md`), and `lean` hits its 90-minute / 16 GiB limits (`prove-lean-time-limit.md`).
-- `ctgrind` (`ct-binsec-stubs.md`), `fuzz` (`fuzz-armv7-oprf-replay.md`), `miri` (`voprf-miri-scope.md`), and `x86-cpu` (`x86-cpu-slhdsa-sde.md`), plus unifying scheduled runs under `one-nightly.md`.
+- `ctgrind` (`ct-binsec-stubs.md`) and `x86-cpu` (`x86-cpu-slhdsa-sde.md`), plus unifying scheduled runs under `one-nightly.md`.
 
 ## Required
 
 - [coverage-gate-baseline](/quest/m0/coverage-gate-baseline.md) - the coverage gate's baseline failure
+- [remove-niche-protocols](/quest/m0/slim-down/remove-niche-protocols.md) - deletes the VOPRF/OPRF code causing the `build`, `fuzz`, and `miri` timeouts
 
 ## Related
 

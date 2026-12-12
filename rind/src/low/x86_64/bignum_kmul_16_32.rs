@@ -1011,6 +1011,7 @@ unsafe fn bignum_kmul_16_32_unchecked(z: &mut [u64], x: &[u64], y: &[u64], t: &m
 fn abi() {
     if !(std::arch::is_x86_feature_detected!("adx") && std::arch::is_x86_feature_detected!("bmi2"))
     {
+        crate::test::skipped("needs adx and bmi2");
         return;
     }
     // SAFETY: the arguments pass `bignum_kmul_16_32`'s assertions.

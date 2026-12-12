@@ -796,8 +796,9 @@ theorem bignum_mux_spec (p : U64) (z x y : Slice U64) (hx : x.length = z.length)
 
 aws-lc's mixed addition, which rind imports rather than takes from s2n-bignum,
 is proven in HOL Light, of the bytes rind's Linux build emits, in
-`proofs/hol-light/x86_64/`. Apple's text aligns its helpers but not its entry,
-so its calls can reach them at other offsets, which no proof covers. -/
+`proofs/hol-light/x86_64/`. Each Apple routine starts a 32-byte aligned
+section, so its calls reach the helpers at the same offsets. `admin/apple-bytes`
+checks the bytes, relocations and constants. -/
 
 /-- `ECP_NISTZ256_POINT_ADD_AFFINE_SUBROUTINE_CORRECT`, in
 `proofs/hol-light/x86_64/ecp_nistz256_point_add_affine.ml`, and

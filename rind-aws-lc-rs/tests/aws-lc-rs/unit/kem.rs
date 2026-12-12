@@ -29,6 +29,9 @@ fn ciphertext() {
     drop(ciphertext);
 }
 
+// rind-aws-lc-rs: with `fips` the module saves and loads no decapsulation key
+// (tests/fips.rs).
+#[cfg(not(feature = "fips"))]
 #[test]
 fn test_kem_serialize() {
     for algorithm in [&ML_KEM_512, &ML_KEM_768, &ML_KEM_1024] {
@@ -96,6 +99,9 @@ fn test_kem_wrong_sizes() {
     }
 }
 
+// rind-aws-lc-rs: with `fips` the module saves and loads no decapsulation key
+// (tests/fips.rs).
+#[cfg(not(feature = "fips"))]
 #[test]
 fn test_kem_e2e() {
     for algorithm in [&ML_KEM_512, &ML_KEM_768, &ML_KEM_1024] {
@@ -138,6 +144,9 @@ fn test_kem_e2e() {
     }
 }
 
+// rind-aws-lc-rs: with `fips` the module saves and loads no decapsulation key
+// (tests/fips.rs).
+#[cfg(not(feature = "fips"))]
 #[test]
 fn test_serialized_kem_e2e() {
     for algorithm in [&ML_KEM_512, &ML_KEM_768, &ML_KEM_1024] {
@@ -171,6 +180,9 @@ fn test_serialized_kem_e2e() {
     }
 }
 
+// rind-aws-lc-rs: with `fips` the module saves and loads no decapsulation key
+// (tests/fips.rs).
+#[cfg(not(feature = "fips"))]
 #[test]
 fn test_decapsulation_key_serialization_roundtrip() {
     for algorithm in [&ML_KEM_512, &ML_KEM_768, &ML_KEM_1024] {
@@ -227,6 +239,9 @@ fn test_decapsulation_key_zeroed_bytes() {
     }
 }
 
+// rind-aws-lc-rs: with `fips` the module saves and loads no decapsulation key
+// (tests/fips.rs).
+#[cfg(not(feature = "fips"))]
 #[test]
 fn test_cross_algorithm_key_rejection() {
     // Test that keys from one algorithm are rejected when used with a different algorithm

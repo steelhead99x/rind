@@ -122,7 +122,7 @@ TARGETS = [
 # Each target's VARTIME pattern, by the first part of its triple.
 ARCH = {
     "x86_64": "x86", "i686": "x86", "armv7": "arm", "powerpc64": "powerpc",
-    "powerpc64le": "powerpc", "riscv64gc": "riscv64",
+    "powerpc64le": "powerpc", "riscv64gc": "riscv64", "riscv64imac": "riscv64",
 }
 PORTABLE = '--cfg rind_portable --cfg curve25519_dalek_backend="serial"'
 # The flags of each backend a target's `+` suffix names.
@@ -543,7 +543,7 @@ class Objects:
             if name != ".opd":
                 self.names[code] = self.name(name)
 
-        # Each section's labels, and its instructions as (offset, mnemonic).
+        # Each section's labels, and its instructions as (offset, mnemonic, operands).
         self.labels = collections.defaultdict(list)
         self.insns = collections.defaultdict(list)
         syntax = ["-M", "intel"] if arch == "x86" else []
@@ -1733,6 +1733,10 @@ def check(tool, target, rind, others, public):
 
 
 def main():
+    self_test_mul16()
+    if len(sys.argv) > 1 and sys.argv[1] == "--self-test":
+        print("ct-vartime: self-test ok")
+        return
     sys.stdout.reconfigure(line_buffering=True)
     os.chdir(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
     targets = sys.argv[1:] or TARGETS

@@ -70,7 +70,7 @@ static COMPRESS_D5_TABLE: Table<32> = Table(include!("mlkem_native/compress_d5_t
 // mlkem-native's NEON compression, which its HOL Light proofs cover, as
 // `admin/import-mlkem-native` takes it.
 macro_rules! routine {
-    ($name:ident($($arg:ident: $ty:ty),*)) => {
+    ($name:ident($($arg:ident: $ty:ty),* $(,)?)) => {
         #[unsafe(naked)]
         unsafe extern "C" fn $name($($arg: $ty),*) {
             core::arch::naked_asm!(include_str!(concat!("mlkem_native/", stringify!($name), ".s")));
@@ -79,7 +79,13 @@ macro_rules! routine {
 }
 
 routine!(mlkem_poly_compress_d4_aarch64_asm(r: *mut [u8; 128], a: *const MlkemPoly));
-routine!(mlkem_poly_compress_d5_aarch64_asm(r: *mut [u8; 160], a: *const MlkemPoly, table: *const Table<32>));
+routine!(
+    mlkem_poly_compress_d5_aarch64_asm(
+        r: *mut [u8; 160],
+        a: *const MlkemPoly,
+        table: *const Table<32>,
+    )
+);
 routine!(mlkem_poly_compress_d10_aarch64_asm(r: *mut [u8; 320], a: *const MlkemPoly));
 routine!(mlkem_poly_compress_d11_aarch64_asm(r: *mut [u8; 352], a: *const MlkemPoly));
 

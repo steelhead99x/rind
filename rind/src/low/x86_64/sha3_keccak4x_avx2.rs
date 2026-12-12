@@ -457,6 +457,7 @@ mod tests {
     #[test]
     fn matches_one_state_at_a_time() {
         if HaveAvx2::check().is_none() {
+            crate::test::skipped("needs HaveAvx2");
             return;
         }
         let vl = HaveAvx512Vl::check().is_some();

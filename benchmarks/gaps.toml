@@ -23,12 +23,12 @@
 [[gap]]
 operations = ["chacha20poly1305/*/16KB", "chacha20poly1305-open/*/16KB", "xchacha20poly1305/*/16KB"]
 on = ["no AES-NI", "SSE2"]
-reason = "Without SSE4.1 rind runs Graviola's scalar Poly1305 rather than port BoringSSL's SSE2 `poly1305_vec.c` for CPUs older than Westmere, as ALGORITHMS.md records."
+quest = "/quest/m5/speed/sse2-poly1305.md"
 
 [[gap]]
 operations = ["sha1/*", "hmac-sha1/*"]
 on = ["portable"]
-reason = "rind's portable SHA-1 trails aws-lc's C by 1.15 to 1.30× from 1200 B up in [run 46185734689](https://github.com/kixel-ai/rind/actions/runs/46185734689). SHA-1 survives only for legacy signatures and HMAC-SHA-1, which are rare on targets without assembly, so it stays rather than take aws-lc's integer `sha1_block_data_order_nohw`, which armv7 without NEON already runs, as a speed quest."
+quest = "/quest/m5/speed/portable-sha1.md"
 
 [[gap]]
 operations = ["aes*-kw-unwrap/*/16B", "aes*-kwp-unwrap/*/16B", "aes*-kw-unwrap/*/32B"]
@@ -38,12 +38,12 @@ reason = "Unwrapping a short key takes a fixed 30 to 55 ns more than aws-lc-rs o
 [[gap]]
 operations = ["mlkem768-keygen"]
 on = ["desktop", "kixtop", "mini"]
-quest = "/quest/m2/speed/mlkem768-keygen-lazy-decode.md"
+quest = "/quest/m5/speed/mlkem768-keygen-lazy-decode.md"
 
 [[gap]]
 operations = ["quic-header-protection/aes128", "quic-header-protection/aes256"]
 on = ["kixtop", "mini"]
-quest = "/quest/m2/speed/aarch64-quic-header-protection.md"
+quest = "/quest/m5/speed/aarch64-quic-header-protection.md"
 
 [[gap]]
 operations = ["aes256-gcm/1350B"]
@@ -92,7 +92,7 @@ reason = "ring's 32-byte seal on `mini`'s M5 Pro swings with the build while rin
 [[gap]]
 operations = ["chacha20poly1305/32B", "chacha20poly1305/16KB"]
 on = ["desktop"]
-reason = "[kixel-ai/rind#1166](https://github.com/kixel-ai/rind/pull/1166) compared both AVX2 kernels under rind's glue. At 32 B, VG's seal took 1.07× aws-lc's time on the P-cores and 0.81× on the E-cores. At 16 KB those ratios reversed to 0.91× and 1.07×. This collection shows the same pattern in the libraries' APIs, with rind taking 1.12× VG's time at 32 B on the E-cores and 1.10× at 16 KB on the P-cores. A thread can run on either core type, so rind uses aws-lc's AVX2 one pass on both."
+reason = "rind seals and opens with pyca/verified-garbage's AVX2 ChaCha20-Poly1305 on Arrow Lake from 1024 bytes. Measured on `desktop` pinned to CPUs 2 and 3 as its refreshes are, median of 5, rind took 7453 ns against verified-garbage's 7401 (1.01x) and aws-lc-rs's 8428 to seal 16 KB, and 7381 against 7392 and 8334 to open it. [kixel-ai/rind#1166](https://github.com/kixel-ai/rind/pull/1166) measured VG losing on that chip's E-cores: under rind's glue, VG took 0.91 of aws-lc's time to seal 16 KB and 0.86 to open it on the P-cores, but 1.07 and 1.09 on the E-cores, which outnumber them 16 to 8, and 1.04 to 1.08 there at 1200 and 1350 B; at 512 B and below it lost on the P-cores, by up to 1.12, where it won on the E-cores. No length wins on both, and a thread runs on either, so the choice should be remeasured."
 
 [[gap]]
 operations = ["sha512/*", "hmac-sha384/*", "hmac-sha512/*", "hkdf-sha384/*", "hkdf-sha512/*"]
@@ -108,3 +108,8 @@ reason = "Deliberate: these rows time rind without a `rind::cpu::Dit::hold()` gu
 operations = ["aes*-cbc-decrypt/*/32B"]
 on = ["x86_64", "no AVX2", "no AVX"]
 reason = "Not reproduced: only the November 28 weekly run, which these tier columns still hold, timed it, on AMD's EPYC 7763 (Zen 3), 9V74 (Zen 4), and 9V45 (Zen 5). Twelve later hosted rows on those three CPUs, covering each tier on each but the 9V45 without AVX, took 0.57 to 0.89× aws-lc-rs's time with the same CBC code and harness; https://github.com/kixel-ai/rind/pull/1444 lists them and the Ryzen 9 5900XT and 9950X runs. Delete this entry once a tier refresh drops the gap."
+
+[[gap]]
+operations = ["oprf-ristretto255-blind"]
+on = ["amd-ryzen-7-255"]
+quest = "/quest/m5/speed/amd-ryzen-7-255-oprf-blind.md"

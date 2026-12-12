@@ -1886,6 +1886,7 @@ fn abi() {
         && std::arch::is_aarch64_feature_detected!("pmull")
         && std::arch::is_aarch64_feature_detected!("sha3"))
     {
+        crate::test::skipped("needs aes and pmull and sha3");
         return;
     }
     // SAFETY: the CPU has the features checked above.

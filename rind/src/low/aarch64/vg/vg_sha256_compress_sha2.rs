@@ -3,6 +3,7 @@
 // Copyright (c) Individual contributors.
 // SPDX-License-Identifier: Apache-2.0 OR BSD-3-Clause
 
+#[cfg_attr(target_vendor = "apple", unsafe(link_section = "__TEXT,__text_vg_sha256"))]
 /// An internal function of the verified functions of this crate (`VG.Rust.Internal`): code that they call, which is not itself an artifact. It has no contract of its own: the proof of each function that calls it covers its code, which the model runs for the call (`Code.call`), and the emitter checks that every call of it is of this code.
 ///
 /// # Safety

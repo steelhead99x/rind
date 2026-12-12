@@ -128,6 +128,7 @@ mod tests {
     #[test]
     fn hw_matches_nohw() {
         if HaveCryptoExt::check().is_none() {
+            crate::test::skipped("needs HaveCryptoExt");
             return;
         }
         let blocks: Vec<u8> = (0..5 * 64u32)

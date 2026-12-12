@@ -29,8 +29,7 @@ def RunsVaesAesGcm : Prop :=
   (∃ s, low.x86_64.cpu.HaveSsse3.check = ok s) ∧
   ((∃ token zen5 vg, low.x86_64.cpu.HaveAvx512ForAesGcm.check = ok (some token) ∧
       low.x86_64.cpu.HaveAvx512ForAesGcm.is_zen5 token = ok zen5 ∧
-      core.bool.Bool.then low.x86_64.ghash.GhashTableAvx512.new.closure.Insts.CoreOpsFunctionFnOnceTupleLazyVgKey
-        zen5 token = ok vg ∧ ∀ c, vg = some c → VgCellEmpty c) ∨
+      low.x86_64.ghash.zen5_vg_key zen5 token = ok vg ∧ ∀ c, vg = some c → VgCellEmpty c) ∨
     (low.x86_64.cpu.HaveAvx512ForAesGcm.check = ok none ∧
       ∃ token movbe, low.x86_64.cpu.HaveVaesAvx2ForAesGcm.check = ok (some token) ∧
         low.x86_64.cpu.HaveVaesAvx2ForAesGcm.avx_movbe token = ok movbe))

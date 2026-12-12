@@ -321,12 +321,24 @@ macro_rules! rsaz_routine {
     };
 }
 
-rsaz_routine!(rsaz_1024_sqr_avx2(r: *mut u64, a: *const u64, m: *const u64, n0: u64, count: i32), and_mask = AND_MASK);
-rsaz_routine!(rsaz_1024_mul_avx2(r: *mut u64, a: *const u64, b: *const u64, m: *const u64, n0: u64), and_mask = AND_MASK);
+rsaz_routine!(
+    rsaz_1024_sqr_avx2(r: *mut u64, a: *const u64, m: *const u64, n0: u64, count: i32),
+    and_mask = AND_MASK
+);
+rsaz_routine!(
+    rsaz_1024_mul_avx2(r: *mut u64, a: *const u64, b: *const u64, m: *const u64, n0: u64),
+    and_mask = AND_MASK
+);
 rsaz_routine!(rsaz_1024_norm2red_avx2(red: *mut u64, norm: *const u64));
 rsaz_routine!(rsaz_1024_red2norm_avx2(norm: *mut u64, red: *const u64));
-rsaz_routine!(rsaz_1024_scatter5_avx2(table: *mut u64, val: *const u64, i: u32), scatter_permd = SCATTER_PERMD);
-rsaz_routine!(rsaz_1024_gather5_avx2(val: *mut u64, table: *const u64, i: u32), scatter_permd = SCATTER_PERMD);
+rsaz_routine!(
+    rsaz_1024_scatter5_avx2(table: *mut u64, val: *const u64, i: u32),
+    scatter_permd = SCATTER_PERMD
+);
+rsaz_routine!(
+    rsaz_1024_gather5_avx2(val: *mut u64, table: *const u64, i: u32),
+    scatter_permd = SCATTER_PERMD
+);
 
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
@@ -373,23 +385,24 @@ mod tests {
             })
     }
 
-    proptest! {
-        #![proptest_config(ProptestConfig::with_cases(32))]
-
-        // Only CPUs without ADX run RSAZ, so on any with AVX2 this checks it
-        // against the exponentiation the others run.
-        #[test]
-        fn matches_mont_exp((m, x, e) in operands()) {
-            if let Some(token) = HaveAvx2::check() {
-                let [got, want] = both(token, &x, &e, &m);
-                prop_assert_eq!(got, want);
-            }
-        }
+    // Only CPUs without ADX run RSAZ, so on any with AVX2 this checks it
+    // against the exponentiation the others run.
+    #[test]
+    fn matches_mont_exp() {
+        let Some(token) = HaveAvx2::check() else {
+            crate::test::skipped("needs HaveAvx2");
+            return;
+        };
+        proptest!(ProptestConfig::with_cases(32), |((m, x, e) in operands())| {
+            let [got, want] = both(token, &x, &e, &m);
+            prop_assert_eq!(got, want);
+        });
     }
 
     #[test]
     fn aws_lc_mod_exp() {
         let Some(token) = HaveAvx2::check() else {
+            crate::test::skipped("needs HaveAvx2");
             return;
         };
         let mut ran = 0;

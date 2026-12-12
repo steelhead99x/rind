@@ -613,7 +613,10 @@ mod tests {
     /// return the buffer unencrypted; the last block itself is allowed.
     #[test]
     fn vg_counter_limit() {
-        let Some(t) = HaveAvx2::check() else { return };
+        let Some(t) = HaveAvx2::check() else {
+            crate::test::skipped("needs HaveAvx2");
+            return;
+        };
         let nonce = [u32::MAX, 0, 0, 0];
         let mut last = [0u8; 64];
         cipher_vg(Vg::Avx2(t), &[0; 8], &nonce, &mut last);

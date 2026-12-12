@@ -402,7 +402,7 @@ impl GhashTableAvx512 {
     pub(crate) fn new(h: u128, token: HaveAvx512ForAesGcm) -> Self {
         let vaes = VaesKernel::avx512(h, token);
         let zen5 = token.is_zen5();
-        let vg = zen5.then(|| LazyVgKey::with(token.vg_anywhere()));
+        let vg = zen5_vg_key(zen5, token);
         Self {
             vaes,
             vg,

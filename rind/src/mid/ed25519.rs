@@ -653,6 +653,7 @@ mod test {
     fn ifma_matches_rind() {
         let _entry = low::Entry::new_public();
         if low::Curve25519Ifma::check().is_none() {
+            crate::test::skipped("needs Curve25519Ifma");
             return;
         }
         let mut rng = TestRng::new(202611171);
@@ -692,6 +693,7 @@ mod test {
     fn avx_ifma_matches_rind() {
         let _entry = low::Entry::new_public();
         if low::Curve25519Ifma::check().is_some() || low::Curve25519AvxIfma::check().is_none() {
+            crate::test::skipped("needs Curve25519AvxIfma without Curve25519Ifma");
             return;
         }
         let mut rng = TestRng::new(202611181);

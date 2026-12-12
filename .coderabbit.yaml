@@ -1,0 +1,5 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+# Keep CodeRabbit's summary out of PR descriptions: editing a body voids the
+# security pass `quest review` recorded on it.
+reviews:
+  high_level_summary_in_walkthrough: true

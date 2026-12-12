@@ -1,6 +1,9 @@
 // Written for Graviola by Joe Birr-Pixton, 2024.
 // SPDX-License-Identifier: Apache-2.0 OR ISC OR MIT-0
 
+#[cfg(rind_esp32s3_sha512_hardware)]
+pub(crate) mod esp32s3_sha512;
+
 /// Calls an `extern` assembly routine, through `abi`'s trampoline in tests,
 /// which checks it preserves what its ABI says it must.
 #[cfg(test)]
@@ -177,10 +180,16 @@ mod generic {
     // build.rs selects it (`rind_poly1305_32`), and in every backend's tests.
     #[cfg(any(rind_poly1305_32, test))]
     pub(crate) mod poly1305_32;
+    #[cfg(target_has_atomic = "8")]
     pub(super) mod reuse_cache;
     // One SplitMix64, for the tests that need a reproducible stream.
     #[cfg(test)]
     pub(crate) mod splitmix;
+    // Where there is no compare-and-swap, and in tests to test it.
+    #[cfg(any(not(target_has_atomic = "8"), test))]
+    pub(super) mod reuse_cache_without_cas;
+    #[cfg(any(rind_no_cas_cache, test))]
+    pub(super) mod verification_table;
     #[cfg(rind_lazy_der)]
     pub(super) mod wait_once;
     // The portable backend's SHA-1 and SHA-256 (but ESP-IDF Xtensa's
@@ -219,17 +228,36 @@ mod generic {
     #[cfg(any(rind_backend = "portable", test))]
     pub(super) mod sha512;
     // Rolled SHA-512 on 32-bit microcontrollers (ESP-IDF or no OS), whose
-    // small instruction cache the unrolled body would crowd. Tests compile
+    // small instruction cache the unrolled body would crowd, unless the
+    // ESP32-S3 asks for its unrolled body. Tests compile
     // it everywhere and check it against FIPS 180-4.
+    #[cfg(any(
+        all(
+            rind_backend = "portable",
+            not(target_pointer_width = "64"),
+            any(target_os = "espidf", target_os = "none"),
+            not(all(rind_esp32s3, feature = "esp32s3-sha512-unrolled"))
+        ),
+        test
+    ))]
+    pub(super) mod sha512_rolled;
+    // `u64` sums without a branch on the carry, which LLVM's Xtensa backend
+    // emits for a plain `u64` add: the two SHA-512 bodies above and below
+    // sum through it.
     #[cfg(any(
         all(
             rind_backend = "portable",
             not(target_pointer_width = "64"),
             any(target_os = "espidf", target_os = "none")
         ),
+        rind_sha512_load_probe,
         test
     ))]
-    pub(super) mod sha512_rolled;
+    pub(super) mod sum64;
+    // The ESP32-S3's SHA-512: the rolled loop, or the unrolled IRAM body with
+    // `esp32s3-sha512-unrolled`. Tests compile it everywhere.
+    #[cfg(any(all(rind_backend = "portable", rind_esp32s3), test))]
+    pub(super) mod sha512_esp32s3;
     pub(super) mod zeroise;
 }
 
@@ -297,8 +325,11 @@ pub(crate) const fn cpu_enabled(enabled: u32, wanted: u32) -> bool {
     !CPU_DENIABLE && wanted & !enabled == 0
 }
 
-// Intel's MXCSR mitigation, where the instructions it covers exist: on x86
-// and x86_64 targets with SSE2, outside Miri, which runs no assembly.
+// Intel's MXCSR mitigation, where `stmxcsr` exists: x86 and x86_64 with
+// SSE2, outside Miri, which runs no assembly. `x86_64-unknown-none` leaves
+// SSE2 off, and `stmxcsr` raises `#UD` there when `CR4.OSFXSR` is clear.
+// Enabling SSE2, including the bare-metal lint's `+sse,+sse2,-soft-float`
+// row, selects the real guard.
 #[cfg_attr(
     not(all(
         any(target_arch = "x86_64", target_arch = "x86"),
@@ -331,7 +362,12 @@ pub(crate) use generic::md5::md5_compress_blocks;
 pub(crate) use generic::naf::public_naf;
 #[cfg(any(rind_backend = "x86_64", all(rind_backend = "aarch64", test)))]
 pub(crate) use generic::poly1305;
+#[cfg(target_has_atomic = "8")]
 pub(crate) use generic::reuse_cache::ReuseCache;
+#[cfg(not(target_has_atomic = "8"))]
+pub(crate) use generic::reuse_cache_without_cas::ReuseCache;
+#[cfg(rind_no_cas_cache)]
+pub(crate) use generic::verification_table::VerificationTable;
 #[cfg(rind_lazy_der)]
 pub(crate) use generic::wait_once::WaitOnce;
 pub(crate) use generic::zeroise::{Zeroable, ZeroableBox, ZeroableRef, zeroise, zeroise_value};
@@ -589,6 +625,8 @@ cfg_if::cfg_if! {
 
     } else if #[cfg(rind_backend = "aarch64")] {
         pub(in crate::low) use aarch64::cpu::{enter_cpu_state, zero_bytes, ct_compare_bytes, ct_compare_16, leave_cpu_state};
+        #[cfg(all(rind_dit, debug_assertions))]
+        pub(in crate::low) use aarch64::cpu::dit_on;
         pub(crate) use aarch64::argon2::Argon2Kernel;
         #[cfg(rind_fips)]
         pub(crate) use aarch64::cpu::missing_cpu_feature;
@@ -620,8 +658,8 @@ cfg_if::cfg_if! {
         pub(crate) use aarch64::bignum_inv_p256::bignum_inv_p256;
         pub(crate) use aarch64::bignum_inv_p384::bignum_inv_p384;
         pub(crate) use aarch64::bignum_inv_p521::bignum_inv_p521;
-        pub(crate) use aarch64::bignum_invsqrt_p25519::bignum_invsqrt_p25519;
-        pub(crate) use aarch64::bignum_madd_n25519::bignum_madd_n25519;
+        pub(crate) use aarch64::wide_mux::bignum_invsqrt_p25519;
+        pub(crate) use aarch64::wide_mux::bignum_madd_n25519;
         pub(crate) use aarch64::bignum_mod_n25519::bignum_mod_n25519;
         pub(crate) use aarch64::bignum_mod_n256::bignum_mod_n256;
         pub(crate) use aarch64::bignum_mod_n384::bignum_mod_n384;
@@ -637,7 +675,7 @@ cfg_if::cfg_if! {
         pub(crate) use aarch64::bignum_montsqr_p256::bignum_montsqr_p256;
         pub(crate) use aarch64::bignum_montsqr_p384::bignum_montsqr_p384;
         pub(crate) use aarch64::bignum_mul::bignum_mul;
-        pub(crate) use aarch64::bignum_mul_p25519::bignum_mul_p25519;
+        pub(crate) use aarch64::wide_mux::bignum_mul_p25519;
         pub(crate) use aarch64::bignum_mul_p521::bignum_mul_p521;
         pub(crate) use aarch64::bignum_mux::bignum_mux;
         pub(crate) use aarch64::bignum_neg_p25519::bignum_neg_p25519;
@@ -647,20 +685,20 @@ cfg_if::cfg_if! {
         pub(crate) use aarch64::bignum_negmodinv::bignum_negmodinv;
         pub(crate) use aarch64::bignum_optsub::bignum_optsub;
         pub(crate) use aarch64::word_recip::word_recip;
-        pub(crate) use aarch64::bignum_sqr_p25519::bignum_sqr_p25519;
+        pub(crate) use aarch64::wide_mux::bignum_sqr_p25519;
         pub(crate) use aarch64::bignum_sqr_p521::bignum_sqr_p521;
         pub(crate) use aarch64::bignum_sub_p25519::bignum_sub_p25519;
         pub(crate) use aarch64::bignum_tomont_p256::bignum_tomont_p256;
         pub(crate) use aarch64::bignum_tomont_p384::bignum_tomont_p384;
-        pub(crate) use aarch64::curve25519_x25519::curve25519_x25519;
-        pub(crate) use aarch64::curve25519_x25519base::curve25519_x25519base;
+        pub(crate) use aarch64::wide_mux::curve25519_x25519;
+        pub(crate) use aarch64::wide_mux::curve25519_x25519base;
         pub(crate) use aarch64::curve25519_avx_ifma::Curve25519AvxIfma;
         pub(crate) use aarch64::curve25519_ifma::Curve25519Ifma;
-        pub(crate) use aarch64::edwards25519_decode::edwards25519_decode;
-        pub(crate) use aarch64::edwards25519_epadd::edwards25519_epadd;
-        pub(crate) use aarch64::edwards25519_epdouble::edwards25519_epdouble;
-        pub(crate) use aarch64::edwards25519_pdouble::edwards25519_pdouble;
-        pub(crate) use aarch64::edwards25519_scalarmulbase::edwards25519_scalarmulbase;
+        pub(crate) use aarch64::wide_mux::edwards25519_decode;
+        pub(crate) use aarch64::wide_mux::edwards25519_epadd;
+        pub(crate) use aarch64::wide_mux::edwards25519_epdouble;
+        pub(crate) use aarch64::wide_mux::edwards25519_pdouble;
+        pub(crate) use aarch64::wide_mux::edwards25519_scalarmulbase;
         pub(crate) use generic::edwards25519_msm::edwards25519_msm;
         #[cfg(feature = "ml-dsa")]
         pub(crate) use aarch64::mldsa::{
@@ -692,17 +730,17 @@ cfg_if::cfg_if! {
         pub(crate) use aarch64::ghash;
         pub(crate) use aarch64::p256_montjadd::p256_montjadd;
         pub(crate) use aarch64::p256_montjdouble::p256_montjdouble;
-        pub(crate) use aarch64::p256_montjmixadd::p256_montjmixadd;
-        pub(crate) use aarch64::p256_scalarmul::p256_scalarmul;
-        pub(crate) use aarch64::p256_scalarmulbase::p256_scalarmulbase;
+        pub(crate) use aarch64::wide_mux::p256_montjmixadd;
+        pub(crate) use aarch64::wide_mux::p256_scalarmul;
+        pub(crate) use aarch64::wide_mux::p256_scalarmulbase;
         pub(crate) use aarch64::p384_montjadd::p384_montjadd;
-        pub(crate) use aarch64::p384_montjmixadd::p384_montjmixadd;
+        pub(crate) use aarch64::wide_mux::p384_montjmixadd;
         pub(crate) use aarch64::p384_montjdouble::p384_montjdouble;
-        pub(crate) use aarch64::p384_montjscalarmul::p384_montjscalarmul;
-        pub(crate) use aarch64::p521_jadd::p521_jadd;
-        pub(crate) use aarch64::p521_jdouble::p521_jdouble;
-        pub(crate) use aarch64::p521_jmixadd::p521_jmixadd;
-        pub(crate) use aarch64::p521_jscalarmul::p521_jscalarmul;
+        pub(crate) use aarch64::wide_mux::p384_montjscalarmul;
+        pub(crate) use aarch64::wide_mux::p521_jadd;
+        pub(crate) use aarch64::wide_mux::p521_jdouble;
+        pub(crate) use aarch64::wide_mux::p521_jmixadd;
+        pub(crate) use aarch64::wide_mux::p521_jscalarmul;
         pub(crate) use aarch64::sha1::{sha1_compress_blocks, sha1_compress_padded};
         pub(crate) use aarch64::sha256::{sha256_compress_blocks, sha256_finish};
         #[cfg(feature = "slh-dsa")]

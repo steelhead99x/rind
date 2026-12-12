@@ -9,7 +9,9 @@
 use crate::low::{Blockwise, Entry, UpdateBlocks, md5_compress_blocks, pad, split_tail};
 
 /// MD5's chaining value after a whole number of blocks.
+// `h` first: see `Md5Context`.
 #[derive(Clone, Copy)]
+#[repr(C)]
 pub(crate) struct Md5State {
     h: [u32; 4],
     // u64 so 32-bit targets can hash past 4 GiB; only its low 58 bits count.
@@ -65,7 +67,10 @@ impl UpdateBlocks for Md5State {
 }
 
 /// A context for incremental computation of MD5.
+// In this order for the reason `Sha256Context` is: `h` and the buffer lie on
+// 16-byte boundaries.
 #[derive(Clone, Copy)]
+#[repr(C)]
 pub(crate) struct Md5Context {
     state: Md5State,
     blockwise: Blockwise<{ Self::BLOCK_SZ }>,
@@ -102,6 +107,19 @@ impl Md5Context {
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
     use super::*;
+
+    // From where the context starts, `h` lies on a 16-byte boundary on
+    // 64-bit targets, and so does the buffer: `digest::Context` relies on it.
+    #[cfg(target_pointer_width = "64")]
+    #[test]
+    fn layout() {
+        fn offset<T>(base: &T, field: *const u8) -> usize {
+            field as usize - core::ptr::from_ref(base) as usize
+        }
+        let c = Md5Context::new();
+        assert_eq!(offset(&c, c.state.h.as_ptr().cast()), 0);
+        assert_eq!(offset(&c, c.blockwise.buffered().as_ptr()) % 16, 0);
+    }
 
     // The bit length overflows a 32-bit usize at 512 MiB, and the byte count
     // at 4 GiB.

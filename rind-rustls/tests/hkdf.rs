@@ -149,8 +149,10 @@ fn hmac_sign() {
 
 #[test]
 fn fips() {
+    // Under rind's `fips` feature the HKDF runs in rind-fips's module, which
+    // the non-FIPS aws-lc-rs provider compared here does not.
     for (ours, theirs) in pairs() {
-        assert_eq!(ours.fips(), theirs.fips());
+        assert_eq!(ours.fips(), cfg!(feature = "fips") || theirs.fips());
     }
 }
 
@@ -163,12 +165,7 @@ static ALLOCATOR: freed::Record = freed::Record;
 /// Counts the blocks freed on this thread while `op` runs that still hold
 /// the first bytes of `secret`.
 fn leaks(secret: &[u8], op: impl FnOnce()) -> usize {
-    let needle = &secret[..NEEDLE_LEN];
-    let ((), blocks) = freed::freed(op);
-    blocks
-        .iter()
-        .filter(|block| block.windows(NEEDLE_LEN).any(|w| w == needle))
-        .count()
+    freed::leaks(&[&secret[..NEEDLE_LEN]], op)
 }
 
 /// HKDF-Extract's pseudorandom key, HMAC keyed with the salt.

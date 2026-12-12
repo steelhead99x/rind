@@ -1,0 +1,18 @@
+name: Install just
+description: Install the pinned just for jobs outside the nix dev shell, which already provides it.
+
+runs:
+  using: composite
+  steps:
+    # A checksum-verified prebuilt, so it costs seconds rather than a
+    # `cargo install`. It must equal nixpkgs' just in flake.lock,
+    # which sh/tool-pins.sh checks.
+    - name: Use the NixOS runner toolchain
+      if: runner.environment == 'self-hosted'
+      shell: bash
+      run: just --version
+
+    - uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
+      if: runner.environment != 'self-hosted'
+      with:
+        tool: just@1.59.0

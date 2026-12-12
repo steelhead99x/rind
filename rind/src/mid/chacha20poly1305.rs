@@ -89,3 +89,12 @@ impl Drop for ChaCha20Poly1305 {
         zeroise(&mut self.key);
     }
 }
+
+/// Runs this drop, which the public AEAD key's own wipe skips.
+/// `rind/tests/zeroing.rs` checks that wipe's bytes.
+#[cfg(test)]
+#[cfg_attr(coverage_nightly, coverage(off))]
+#[test]
+fn a_key_drops() {
+    drop(ChaCha20Poly1305::new([0x11; 32]));
+}

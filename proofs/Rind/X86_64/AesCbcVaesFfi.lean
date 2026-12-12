@@ -1,7 +1,6 @@
 module
 public import Rind.X86_64.AesCbcVaesCorrect
 public import Rind.X86_64.FunsExternal
-public import Rind.X86_64.LinuxBuild
 public import Rind.VgCurve25519
 public import VerifiedGarbage.Proof.AesCbc.X86_64.Loop
 @[expose] public section
@@ -29,7 +28,7 @@ def vaesCbcSchedule : low.x86_64.aes.HwDecKey → List VG.Byte
   | .Aes192 k => k.round_keys.val.flatMap rind.vale.leQuad32ToBytes
   | .Aes256 k => k.round_keys.val.flatMap rind.vale.leQuad32ToBytes
 
-/-- The opaque wrapper performs one call to the checked Linux assembly. The
+/-- The opaque wrapper performs one call to the byte-checked assembly. The
 readable schedule and the uniquely borrowed blocks, local IV copy and local
 scratch supply `contract.pre`. The return copies only the blocks back into
 the Rust result. `hn` is Rust's bound on any object, `isize::MAX` bytes: it
@@ -37,7 +36,7 @@ leaves room in the address space for the blocks beside the schedule, IV,
 scratch and stack, so some state meets `contract.pre` and `h` cannot hold
 vacuously. -/
 axiom vaes_cbc_decrypt_ffi (k : low.x86_64.aes.HwDecKey) (token : low.x86_64.cpu.HaveVaesForAesCbc)
-    (iv : Std.Array U8 16#usize) (blocks : CbcBlocks) (hlinux : LinuxBuild) (hn : 16 * blocks.length ≤ Usize.max / 2)
+    (iv : Std.Array U8 16#usize) (blocks : CbcBlocks) (hn : 16 * blocks.length ≤ Usize.max / 2)
     (Q : CbcBlocks → Prop)
     (h : ∀ s : Rind.X86_64.State, contract.pre s →
       R s.vg = vaesCbcRounds k →
@@ -50,13 +49,13 @@ axiom vaes_cbc_decrypt_ffi (k : low.x86_64.aes.HwDecKey) (token : low.x86_64.cpu
 /-- The wrapper computes the CBC contract for the key whose transformed
 schedule it reads. -/
 theorem vaes_cbc_decrypt_spec (k : low.x86_64.aes.HwDecKey) (token : low.x86_64.cpu.HaveVaesForAesCbc)
-    (iv : Std.Array U8 16#usize) (blocks : CbcBlocks) (hlinux : LinuxBuild) (hn : 16 * blocks.length ≤ Usize.max / 2)
+    (iv : Std.Array U8 16#usize) (blocks : CbcBlocks) (hn : 16 * blocks.length ≤ Usize.max / 2)
     (key : List VG.Byte) (hk : key.length = 16 ∨ key.length = 24 ∨ key.length = 32)
     (hr : vaesCbcRounds k = VG.Spec.Aes.rounds (key.length / 4))
     (hs : vaesCbcSchedule k = Rind.Spec.Cbc.invExpandKey (vaesCbcRounds k) (VG.Spec.Aes.expandKey key)) :
     low.x86_64.aes_cbc.vaes_decrypt k token iv blocks ⦃ r => cbcBlockBytes r =
       VG.Spec.Cbc.decrypt (VG.Spec.Cbc.aesInv key) (bvs iv.val) (cbcBlockBytes blocks) ⦄ := by
-  apply vaes_cbc_decrypt_ffi k token iv blocks hlinux hn
+  apply vaes_cbc_decrypt_ffi k token iv blocks hn
   intro s hp hround hsch hiv hblocks
   refine VG.WP.mono (Rind.X86_64.AesCbcVaes.correct s hp) fun t ht r hout => ?_
   have hkey : Rind.Spec.Cbc.InvKeySchedule s.vg.mem (W s.vg) (R s.vg) key :=

@@ -245,8 +245,9 @@ macro_rules! kernel {
     (fn $name:ident($($arg:ident: $ty:ty),* $(,)?); $($op:ident = $table:ident),* $(,)?) => {
         kernel! { fn $name($($arg: $ty),*) in "boringssl"; $($op = $table),* }
     };
-    (fn $name:ident($($arg:ident: $ty:ty),* $(,)?) in $dir:literal; $($op:ident = $table:ident),* $(,)?) => {
+    (fn $name:ident($($arg:ident: $ty:ty),* $(,)?) in $dir:literal $(, $section:literal)?; $($op:ident = $table:ident),* $(,)?) => {
         #[unsafe(naked)]
+        $(#[cfg_attr(target_vendor = "apple", unsafe(link_section = $section))])?
         unsafe extern "sysv64" fn $name($($arg: $ty),*) {
             #[cfg(not(target_vendor = "apple"))]
             core::arch::naked_asm!(
@@ -277,7 +278,7 @@ kernel! {
         key: *const u8,
         state: *mut State,
         htable: *const Htable,
-    ) in "aes_gcm_vaes";
+    ) in "aes_gcm_vaes", "__TEXT,__text_vaes_enc";
     bswap_mask = AVX2_BSWAP_MASK,
     ctr_pattern = AVX2_CTR_PATTERN,
     gfpoly = AVX2_GFPOLY,
@@ -291,7 +292,7 @@ kernel! {
         key: *const u8,
         state: *mut State,
         htable: *const Htable,
-    ) in "aes_gcm_vaes";
+    ) in "aes_gcm_vaes", "__TEXT,__text_vaes_dec";
     bswap_mask = AVX2_BSWAP_MASK,
     ctr_pattern = AVX2_CTR_PATTERN,
     gfpoly = AVX2_GFPOLY,

@@ -176,6 +176,7 @@ mod tests {
     #[test]
     fn neon_matches_int() {
         let Some(neon) = HaveNeon::check() else {
+            crate::test::skipped("needs HaveNeon");
             return;
         };
         let mut want: [u64; 25] =

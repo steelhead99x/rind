@@ -25,9 +25,13 @@ pub(crate) fn check_ecdh(ecdh: impl Fn(&[u8; 32], &[u8; 65]) -> Option<[u8; 32]>
         result: Expected,
     }
 
-    let mut ran = 0;
-    for test in wycheproof::<Test>("ecdh_secp256r1_ecpoint_test.json") {
+    let tests = wycheproof::<Test>("ecdh_secp256r1_ecpoint_test.json");
+    let (total, mut ran, mut skipped) = (tests.len(), 0, 0);
+    for test in tests {
+        // A point not uncompressed, or of another curve, which VG's routine
+        // does not take.
         let Ok(public) = <[u8; 65]>::try_from(&test.public[..]) else {
+            skipped += 1;
             continue;
         };
         // An integer, which may have a sign byte.
@@ -47,7 +51,15 @@ pub(crate) fn check_ecdh(ecdh: impl Fn(&[u8; 32], &[u8; 65]) -> Option<[u8; 32]>
         }
         ran += 1;
     }
+    counted(total, ran, skipped, "points of another length");
+}
+
+/// Fails unless a file's `total` tests were each `ran` or `skipped`, for
+/// `why`, and some ran.
+fn counted(total: usize, ran: usize, skipped: usize, why: &str) {
+    println!("ran {ran}, skipped {skipped}: {why}");
     assert!(ran > 0);
+    assert_eq!(ran + skipped, total, "a test neither ran nor was skipped");
 }
 
 /// Checks `verify`, given an X9.62 uncompressed public key, a SHA-256 hash,
@@ -102,12 +114,15 @@ fn check_verify_vectors<const K: usize, const H: usize, const S: usize>(
         result: Expected,
     }
 
-    let mut ran = 0;
-    for group in wycheproof_groups::<Group>(file) {
+    let groups = wycheproof_groups::<Group>(file);
+    let total = groups.iter().map(|group| group.tests.len()).sum();
+    let (mut ran, mut skipped) = (0, 0);
+    for group in groups {
         let public: [u8; K] = group.public_key.uncompressed[..].try_into().unwrap();
         for test in group.tests {
             // A signature of another length is refused before VG's routine.
             let Ok(sig) = <[u8; S]>::try_from(&test.sig[..]) else {
+                skipped += 1;
                 continue;
             };
             let valid = verify(&public, &hash(&test.msg), &sig);
@@ -119,5 +134,5 @@ fn check_verify_vectors<const K: usize, const H: usize, const S: usize>(
             ran += 1;
         }
     }
-    assert!(ran > 0);
+    counted(total, ran, skipped, "signatures of another length");
 }

@@ -14,8 +14,10 @@ readme = "README.md"
 # object_store exposes its CryptoProvider only with a cloud backend enabled;
 # gcp-base is the one that adds no dependencies beyond the shared cloud-base.
 object_store = { version = "0.14", default-features = false, features = ["gcp-base"] }
+# Constant-time base64, for the PEM keys object_store hands over.
+base64ct = "1.8"
 rind = { version = "0.6.0", path = "../rind", default-features = false }
-rustls-pki-types = { version = "1.9", default-features = false, features = ["std"] }
+zeroize = "1.9"
 
 [dev-dependencies]
 aws-lc-rs = { version = "1.16", default-features = false, features = ["alloc", "prebuilt-nasm", "non-fips"] }
@@ -25,4 +27,6 @@ async-trait = "0.1"
 crabgrind = { version = "0.4", default-features = false }
 http = "1"
 object_store = { version = "0.14", default-features = false, features = ["aws-base", "azure-base", "gcp-base"] }
+# object_store's own providers read PEM keys with it: the differential reference.
+rustls-pki-types = { version = "1.9", default-features = false, features = ["std"] }
 tokio = { version = "1", features = ["macros", "rt"] }

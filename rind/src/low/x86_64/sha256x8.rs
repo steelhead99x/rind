@@ -254,6 +254,7 @@ mod tests {
     #[test]
     fn avx2_matches_serial() {
         let Some(token) = HaveAvx2::check() else {
+            crate::test::skipped("needs HaveAvx2");
             return;
         };
         let _entry = crate::low::Entry::new_secret();

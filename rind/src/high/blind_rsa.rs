@@ -130,7 +130,8 @@ impl KeyPair {
     ///
     /// This is slow: about 30 milliseconds for 2048 bits, and 15 seconds or
     /// more for 8192 bits, with no upper bound. Its timing reveals only which
-    /// candidate primes it discards.
+    /// candidate primes it discards and, for one with a small factor, the
+    /// first group of small primes that divides it.
     pub fn generate(algorithm: &'static Algorithm, size: RsaKeySize) -> Result<Self, Error> {
         Self::new(algorithm, rsa::SigningKey::generate(size)?)
     }

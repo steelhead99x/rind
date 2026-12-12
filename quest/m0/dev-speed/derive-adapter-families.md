@@ -2,7 +2,7 @@
 
 ## Goal
 
-`admin/test-scope adapters` derives each crate depending on `rind` from the `[modules]` its Rust files' `rind::` paths name, instead of checking a hand-kept `[adapters]` table for equality with that derivation. This deletes the duplicated table, narrows the broad adapters now marked `*` (`rind-ring`, `rind-openssl`, and others) by what they actually call, and lets `sh/select.sh` skip the scan when a diff leaves `rind/` alone.
+`admin/test-scope adapters` derives each crate depending on `rind` from the `[modules]` its Rust files' `rind::` paths name, instead of checking a hand-kept `[adapters]` table for equality with that derivation. This deletes the duplicated table, narrows the broad adapters now marked `*` (`rind-ring` and others) by what they actually call, and lets `sh/select.sh` skip the scan when a diff leaves `rind/` alone.
 
 ## Plan
 

@@ -41,20 +41,16 @@
 # one for each pattern above, and builds nothing.
 #
 # Needs the esp rustc the board image uses (1.97.0.0, 8ea53bcd7) and the
-# xtensa-esp-elf binutils, where admin/esp32s3-toolchain installs them, as
-# admin/esp32s3-sha256-layout does.
+# xtensa-esp-elf binutils, at the paths admin/esp32s3-toolchain.sh gives
+# admin/esp32s3-sha256-layout and admin/esp32s3-sha512-layout.
 
 import json, os, re, subprocess, sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-ESP = os.environ.get("RIND_ESP_ROOT", os.path.expanduser("~/.espressif"))
-HOST = "x86_64-unknown-linux-gnu" if sys.platform.startswith("linux") else "aarch64-apple-darwin"
-TOOLCHAIN = os.path.join(ESP, "rust-nightly-" + HOST)
-RUSTC = os.environ.get("RIND_ESP_RUSTC", os.path.join(TOOLCHAIN, "rustc/bin/rustc"))
-CARGO = os.environ.get("RIND_ESP_CARGO", os.path.join(TOOLCHAIN, "cargo/bin/cargo"))
-XTENSA_BIN = os.environ.get("RIND_XTENSA_BIN", os.path.join(ESP, "xtensa-esp-elf/bin"))
-OBJDUMP = os.path.join(XTENSA_BIN, "xtensa-esp32s3-elf-objdump")
-CXXFILT = os.path.join(XTENSA_BIN, "xtensa-esp32s3-elf-c++filt")
+TOOLCHAIN_SH = os.path.join(ROOT, "admin", "esp32s3-toolchain.sh")
+# Set by `toolchain`, from the paths admin/esp32s3-toolchain.sh gives the
+# layout scripts, so the three agree on where the toolchain is.
+RUSTC = CARGO = OBJDUMP = CXXFILT = None
 # Each target, with the standard library crates it builds and the flags it
 # needs: bare metal names getrandom's backend, which ESP-IDF provides.
 TARGETS = (
@@ -120,6 +116,16 @@ MEMBER = re.compile(r"^(\S+\.o):\s+file format")
 SECTION = re.compile(r"^Disassembly of section (\S+):$")
 # `objdump -t`'s function symbols: value, binding, section, symbol.
 SYMBOL = re.compile(r"^([0-9a-f]+)\s+(\S)\s+F\s+(\S+)\s+[0-9a-f]+\s+(\S+)$")
+
+
+def toolchain():
+    """The esp rustc, cargo, and binutils, as admin/esp32s3-toolchain.sh
+    names them: under $HOME/.espressif, or RIND_ESP_* and RIND_XTENSA_BIN."""
+    global RUSTC, CARGO, OBJDUMP, CXXFILT
+    show = '. "$1" && printf "%s\\n" "$rustc" "$cargo" "$xtensa_bin"'
+    RUSTC, CARGO, xtensa_bin = run(["sh", "-c", show, "sh", TOOLCHAIN_SH]).splitlines()
+    OBJDUMP = os.path.join(xtensa_bin, "xtensa-esp32s3-elf-objdump")
+    CXXFILT = os.path.join(xtensa_bin, "xtensa-esp32s3-elf-c++filt")
 
 
 def run(cmd, **kw):
@@ -840,9 +846,10 @@ def main():
         return
     if sys.argv[1:]:
         sys.exit("usage: admin/esp32s3-poly1305 [--self-test]")
+    toolchain()
     for tool in (RUSTC, CARGO, OBJDUMP, CXXFILT):
         if not os.path.exists(tool):
-            sys.exit("missing {}: run admin/esp32s3-toolchain".format(tool))
+            sys.exit("missing {}: install it as .github/actions/esp32s3-toolchain does".format(tool))
     failed = False
     for target, std, flags in TARGETS:
         for opt in ("3", '"s"', '"z"'):

@@ -224,6 +224,7 @@ done
 # dimpl key shares. Each input is a KeyShare whose Edit rewrites a fresh NIST
 # public key's SEC1 prefix from uncompressed 0x04 to hybrid form. The bytes
 # are the fuzzer input, not the share: the share is that edited public key.
+# rind-dimpl/tests/provider.rs decodes the same shapes.
 corpus=fuzz/corpus/dimpl
 mkdir -p "$corpus"
 printf '%s' '09a0ff97fbffffff970100000340002b01db0d250c0c06' | unhex >"$corpus/secp384r1-hybrid"

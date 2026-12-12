@@ -23,14 +23,14 @@ Three coverage children joined on 2026-11-12, with the maintainer, from the nigh
 
 Two constant-time children joined on 2026-11-12, with the maintainer, from reading pyca/verified-garbage: Intel's MXCSR-dependent timing and DOITM, and Apple's DIT barrier.
 
-Two children joined on 2026-11-14 from [the upstream-updates run](/quest/m2/upstream-updates.md): secret-branch checks for the portable-only targets, after libsodium's and RUSTSEC-2026-0426's compiler-inserted branches, and the HPKE revision's edge-case vectors.
+Two children joined on 2026-11-14 from [the upstream-updates run](/quest/m1/upstream-updates.md): secret-branch checks for the portable-only targets, after libsodium's and RUSTSEC-2026-0426's compiler-inserted branches, and the HPKE revision's edge-case vectors.
 
 Four children joined on 2026-11-18, with the maintainer (/quest-plan), after a survey of how other libraries verify themselves:
 - an oracle sharing no code with rind, one quest for the differential tests and one for the fuzz targets, since aws-lc-rs runs the same s2n-bignum, mlkem-native, and mldsa-native code on the hot tiers;
 - tests of the Lean specs against vectors and against rind;
 - the removal of dudect, which adds noise and no signal.
 
-[A one-off timing test on real Zen 5 and Zen 5c silicon](/quest/m3/ct-timing-zen5.md) joined on 2026-12-05 (contributor, /quest-plan); the maintainer confirmed it on 2026-12-09: one run by hand plus an ad hoc `admin/timing dudect` harness, with no workflow job.
+[A one-off timing test on real Zen 5 and Zen 5c silicon](/quest/m4/ct-timing-zen5.md) joined on 2026-12-05 (contributor, /quest-plan); the maintainer confirmed it on 2026-12-09: one run by hand plus an ad hoc `admin/timing dudect` harness, with no workflow job.
 
 Three proof-trust children joined on 2026-12-04 (maintainer, `/quest-plan`), ahead of the correctness blog post:
 - independent external Lean kernel checking (`nanoda_bin` and `con-ron`, bundled in Lean 4.36.0) beside `admin/kernel-replay.lean`;

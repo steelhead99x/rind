@@ -976,6 +976,7 @@ fn abi() {
     if !(std::arch::is_aarch64_feature_detected!("aes")
         && std::arch::is_aarch64_feature_detected!("pmull"))
     {
+        crate::test::skipped("needs aes and pmull");
         return;
     }
     // SAFETY: the CPU has the features checked above.

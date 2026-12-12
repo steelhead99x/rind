@@ -1,0 +1,4 @@
+# The 7-day cooldown .github/dependabot.yml sets, for the packages a bump newly
+# needs too: Dependabot's own cooldown holds back only the package it bumps.
+[install]
+minimumReleaseAge = 604800

@@ -664,6 +664,7 @@ pub(crate) fn mlkem_ntt(
 #[test]
 fn abi() {
     if !std::arch::is_x86_feature_detected!("avx2") {
+        crate::test::skipped("needs avx2");
         return;
     }
     crate::low::abi::call!(

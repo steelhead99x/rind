@@ -4,11 +4,15 @@
 use std::fs::File;
 use std::io::BufReader;
 
-use rind_aws_lc_rs::{error, hkdf};
+use aws_lc_rs::signature::KeyPair as _;
+use rind_aws_lc_rs::signature::KeyPair as _;
+use rind_aws_lc_rs::{error, hkdf, signature};
 use serde::Deserialize;
 
 #[derive(Deserialize)]
 struct TestFile {
+    #[serde(rename = "numberOfTests")]
+    number_of_tests: usize,
     #[serde(rename = "testGroups")]
     groups: Vec<TestGroup>,
 }
@@ -48,6 +52,7 @@ fn hkdf() {
         ))
         .unwrap_or_else(|_| panic!("failed to open {file}"));
         let tests: TestFile = serde_json::from_reader(BufReader::new(data)).unwrap();
+        let number_of_tests = tests.number_of_tests;
         let mut count = 0;
 
         for test in tests.groups.into_iter().flat_map(|group| group.tests) {
@@ -69,7 +74,145 @@ fn hkdf() {
             count += 1;
         }
         assert!(count > 0, "{file} has no tests");
+        assert_eq!(
+            count, number_of_tests,
+            "{file}: ran the wrong number of tests"
+        );
     }
+}
+
+/// ML-DSA key loading from the vendored Wycheproof signing vectors.
+///
+/// `sign_seed` loads [`signature::PqdsaKeyPair::from_seed`] and, when the
+/// vector has one, `from_pkcs8`. `sign_noseed` loads
+/// [`signature::PqdsaKeyPair::from_raw_private_key`]. The adapter signs with
+/// fresh randomness, so these vectors check the loaded key and its public
+/// key, not the signature bytes. A group whose key does not load must be
+/// refused with aws-lc-rs's reason.
+#[cfg(not(any(miri, target_family = "wasm")))]
+#[test]
+fn ml_dsa_sign() {
+    for (seed_file, noseed_file, ours, theirs) in [
+        (
+            "mldsa_44_sign_seed_test.json",
+            "mldsa_44_sign_noseed_test.json",
+            &signature::ML_DSA_44_SIGNING,
+            &aws_lc_rs::signature::ML_DSA_44_SIGNING,
+        ),
+        (
+            "mldsa_65_sign_seed_test.json",
+            "mldsa_65_sign_noseed_test.json",
+            &signature::ML_DSA_65_SIGNING,
+            &aws_lc_rs::signature::ML_DSA_65_SIGNING,
+        ),
+        (
+            "mldsa_87_sign_seed_test.json",
+            "mldsa_87_sign_noseed_test.json",
+            &signature::ML_DSA_87_SIGNING,
+            &aws_lc_rs::signature::ML_DSA_87_SIGNING,
+        ),
+    ] {
+        let file = sign_file(seed_file);
+        let mut skipped = 0;
+        for group in file.groups {
+            let seed = hex::decode(&group.private_seed).unwrap();
+            agree_key(
+                seed_file,
+                signature::PqdsaKeyPair::from_seed(ours, &seed),
+                aws_lc_rs::signature::PqdsaKeyPair::from_seed(theirs, &seed),
+                group.public_key.as_deref(),
+            );
+            if !group.private_key_pkcs8.is_empty() {
+                let pkcs8 = hex::decode(&group.private_key_pkcs8).unwrap();
+                agree_key(
+                    seed_file,
+                    signature::PqdsaKeyPair::from_pkcs8(ours, &pkcs8),
+                    aws_lc_rs::signature::PqdsaKeyPair::from_pkcs8(theirs, &pkcs8),
+                    group.public_key.as_deref(),
+                );
+            }
+            skipped += group.tests.len();
+        }
+        signatures_skipped(seed_file, skipped, file.number_of_tests);
+
+        let file = sign_file(noseed_file);
+        let mut skipped = 0;
+        for group in file.groups {
+            let raw = hex::decode(&group.private_key).unwrap();
+            agree_key(
+                noseed_file,
+                signature::PqdsaKeyPair::from_raw_private_key(ours, &raw),
+                aws_lc_rs::signature::PqdsaKeyPair::from_raw_private_key(theirs, &raw),
+                group.public_key.as_deref(),
+            );
+            skipped += group.tests.len();
+        }
+        signatures_skipped(noseed_file, skipped, file.number_of_tests);
+    }
+}
+
+/// Reports a signing file's tests skipped with their groups, which sign
+/// under each group's key, and fails unless they are its `numberOfTests`.
+fn signatures_skipped(file: &str, skipped: usize, number_of_tests: usize) {
+    assert!(skipped > 0, "{file} has no tests");
+    println!("skipped: {file}: {skipped} tests: the adapter signs with fresh randomness");
+    assert_eq!(
+        skipped, number_of_tests,
+        "{file}: skipped the wrong number of tests"
+    );
+}
+
+fn sign_file(file: &str) -> SignFile {
+    let data = File::open(format!(
+        "{}/../thirdparty/vectors/wycheproof/testvectors_v1/{file}",
+        env!("CARGO_MANIFEST_DIR")
+    ))
+    .unwrap_or_else(|_| panic!("failed to open {file}"));
+    serde_json::from_reader(BufReader::new(data)).unwrap()
+}
+
+fn agree_key(
+    file: &str,
+    ours: Result<signature::PqdsaKeyPair, error::KeyRejected>,
+    theirs: Result<aws_lc_rs::signature::PqdsaKeyPair, aws_lc_rs::error::KeyRejected>,
+    public_key: Option<&str>,
+) {
+    match (ours, theirs) {
+        (Ok(ours), Ok(theirs)) => {
+            let public = hex::decode(public_key.expect("a loaded key has a public key")).unwrap();
+            assert_eq!(ours.public_key().as_ref(), public.as_slice(), "{file}");
+            assert_eq!(theirs.public_key().as_ref(), public.as_slice(), "{file}");
+        }
+        (Err(ours), Err(theirs)) => {
+            assert_eq!(ours.description_(), theirs.description_(), "{file}: {ours}");
+        }
+        (ours, theirs) => panic!(
+            "{file}: ours {} theirs {}",
+            ours.as_ref().map(|_| "ok").unwrap_or("err"),
+            theirs.as_ref().map(|_| "ok").unwrap_or("err"),
+        ),
+    }
+}
+
+#[derive(Deserialize)]
+struct SignFile {
+    #[serde(rename = "numberOfTests")]
+    number_of_tests: usize,
+    #[serde(rename = "testGroups")]
+    groups: Vec<SignGroup>,
+}
+
+#[derive(Deserialize)]
+struct SignGroup {
+    #[serde(default, rename = "privateSeed")]
+    private_seed: String,
+    #[serde(default, rename = "privateKey")]
+    private_key: String,
+    #[serde(default, rename = "privateKeyPkcs8")]
+    private_key_pkcs8: String,
+    #[serde(default, rename = "publicKey")]
+    public_key: Option<String>,
+    tests: Vec<serde::de::IgnoredAny>,
 }
 
 /// A caller's own key type, which aws-lc-rs lets any crate define.

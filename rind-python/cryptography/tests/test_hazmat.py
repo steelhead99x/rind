@@ -7,6 +7,7 @@ import os
 import pathlib
 import unittest
 
+from cryptography import exceptions as pyca_exceptions
 from cryptography.hazmat.primitives import hashes as pyca_hashes
 from cryptography.hazmat.primitives import hmac as pyca_hmac
 from cryptography.hazmat.primitives import keywrap as pyca_keywrap
@@ -26,7 +27,7 @@ from cryptography.hazmat.primitives.kdf import hkdf as pyca_hkdf
 from cryptography.hazmat.primitives.kdf import pbkdf2 as pyca_pbkdf2
 from cryptography.hazmat.primitives.kdf import x963kdf as pyca_x963kdf
 
-from pyrind_cryptography import exceptions
+from pyrind_cryptography import _der, exceptions
 from pyrind_cryptography.hazmat.primitives import constant_time, hashes, hmac, keywrap, padding, serialization
 from pyrind_cryptography.hazmat.primitives.asymmetric import ec, ed448, ed25519, rsa, utils, x25519
 from pyrind_cryptography.hazmat.primitives.asymmetric import padding as asym_padding
@@ -43,6 +44,8 @@ ENC = serialization.Encoding
 PRIV = serialization.PrivateFormat
 PUB = serialization.PublicFormat
 NONE = serialization.NoEncryption()
+# What pyca refuses as a buffer, where `bytes(...)` would coerce the first two.
+NOT_BUFFERS = (16, [0] * 16, "a" * 16)
 
 
 def ours(name):
@@ -59,12 +62,12 @@ def pyca_format(value):
 
 
 def vectors(name):
+    """Each group and test of Wycheproof's `name`, and its `numberOfTests`."""
     path = VECTORS / f"{name}_test.json"
     if not path.exists():
         raise FileNotFoundError(f"{path} is missing; run: admin/sync-vectors")
-    for group in json.loads(path.read_text())["testGroups"]:
-        for test in group["tests"]:
-            yield group, test
+    file = json.loads(path.read_text())
+    return [(group, test) for group in file["testGroups"] for test in group["tests"]], file["numberOfTests"]
 
 
 def chunks(data, sizes=(1, 7, 16, 33)):
@@ -157,7 +160,10 @@ class Kdfs(unittest.TestCase):
 
     def test_hkdf_wycheproof(self):
         for size in (1, 256, 384, 512):
-            for group, test in vectors(f"hkdf_sha{size}"):
+            tests, number_of_tests = vectors(f"hkdf_sha{size}")
+            ran = 0
+            for group, test in tests:
+                ran += 1
                 name = f"SHA{size}"
                 ikm, salt, info = (bytes.fromhex(test[k]) for k in ("ikm", "salt", "info"))
                 with self.subTest(size=size, tcId=test["tcId"]):
@@ -167,6 +173,7 @@ class Kdfs(unittest.TestCase):
                         self.assertEqual(test["result"], "invalid")
                     else:
                         self.assertEqual(okm.hex(), test["okm"])
+            self.assertEqual(ran, number_of_tests, f"hkdf_sha{size}")
 
     def test_pbkdf2(self):
         for name in HMAC_HASHES:
@@ -222,6 +229,31 @@ class Kdfs(unittest.TestCase):
                         context.derive_into(b"k", bytes(32))
                     self.assertEqual(context.derive_into(b"k", buffer), 32)
                 self.assertEqual(actual, expected)
+
+
+    def test_non_buffer_key_material_allows_retry(self):
+        cases = (
+            (hkdf.HKDF, pyca_hkdf.HKDF, (None, None)),
+            (hkdf.HKDFExpand, pyca_hkdf.HKDFExpand, (None,)),
+            (pbkdf2.PBKDF2HMAC, pyca_pbkdf2.PBKDF2HMAC, (b"salt", 10)),
+            (concatkdf.ConcatKDFHash, pyca_concatkdf.ConcatKDFHash, (None,)),
+            (concatkdf.ConcatKDFHMAC, pyca_concatkdf.ConcatKDFHMAC, (None, None)),
+            (x963kdf.X963KDF, pyca_x963kdf.X963KDF, (None,)),
+        )
+        for our_class, their_class, args in cases:
+            for bad in NOT_BUFFERS:
+                with self.subTest(kdf=our_class.__name__, key_material=bad):
+                    kdf = our_class(hashes.SHA256(), 32, *args)
+                    pyca = their_class(pyca_hashes.SHA256(), 32, *args)
+                    for context in (pyca, kdf):
+                        with self.assertRaises(TypeError):
+                            context.derive(bad)
+                    self.assertEqual(kdf.derive(b"k"), pyca.derive(b"k"))
+            for buffer in (bytearray(b"k"), memoryview(b"k")):
+                with self.subTest(kdf=our_class.__name__, key_material=type(buffer).__name__):
+                    kdf = our_class(hashes.SHA256(), 32, *args)
+                    pyca = their_class(pyca_hashes.SHA256(), 32, *args)
+                    self.assertEqual(kdf.derive(buffer), pyca.derive(buffer))
 
 
 class Aeads(unittest.TestCase):
@@ -336,6 +368,67 @@ class Ciphers(unittest.TestCase):
                 with self.assertRaises(exceptions.AlreadyFinalized):
                     decryptor.finalize_with_tag(tag)
 
+    def test_non_buffer_data_leaves_context_unchanged(self):
+        key, iv, data, aad = os.urandom(16), os.urandom(16), os.urandom(32), os.urandom(9)
+
+        def encryptors(gcm):
+            ours = modes.GCM(iv[:12]) if gcm else modes.CBC(iv)
+            theirs = pyca_modes.GCM(iv[:12]) if gcm else pyca_modes.CBC(iv)
+            return Cipher(algorithms.AES(key), ours).encryptor(), PycaCipher(pyca_algorithms.AES(key), theirs).encryptor()
+
+        def finish(context, pieces):
+            return b"".join(context.update(piece) for piece in pieces) + context.finalize()
+
+        for gcm, inputs in itertools.product((False, True), (*NOT_BUFFERS, "buffers")):
+            with self.subTest(gcm=gcm, data=inputs):
+                actual, expected = encryptors(gcm)
+                pieces, aad_piece = (data,), aad
+                for context in (expected, actual):
+                    if inputs == "buffers":
+                        pieces, aad_piece = (bytearray(data[:16]), memoryview(data[16:])), bytearray(aad)
+                    else:
+                        calls = [context.update, lambda bad: context.update_into(bad, bytearray(64))]
+                        if gcm:
+                            calls.append(context.authenticate_additional_data)
+                        for call in calls:
+                            with self.assertRaises(TypeError):
+                                call(inputs)
+                    if gcm:
+                        context.authenticate_additional_data(aad_piece)
+                self.assertEqual(finish(actual, pieces), finish(expected, pieces))
+                if gcm:
+                    self.assertEqual(actual.tag, expected.tag)
+
+    def test_gcm_decryptor_refuses_a_second_or_non_bytes_tag(self):
+        key, iv, data = os.urandom(16), os.urandom(12), os.urandom(20)
+        encryptor = PycaCipher(pyca_algorithms.AES(key), pyca_modes.GCM(iv)).encryptor()
+        ciphertext = encryptor.update(data) + encryptor.finalize()
+        tag = encryptor.tag
+        wrong = bytes([tag[0] ^ 1]) + tag[1:]
+        cases = [(t, tag, ValueError) for t in (tag, wrong, b"")]
+        cases += [(t, tag, TypeError) for t in (*NOT_BUFFERS, bytearray(tag), memoryview(tag))]
+        cases += [(t, None, TypeError) for t in (*NOT_BUFFERS, bytearray(tag), memoryview(tag))]
+        for second, first, error in cases:
+            with self.subTest(constructed_with_tag=first is not None, tag=second):
+                actual = Cipher(algorithms.AES(key), modes.GCM(iv, first)).decryptor()
+                expected = PycaCipher(pyca_algorithms.AES(key), pyca_modes.GCM(iv, first)).decryptor()
+                for context, finalized in ((expected, pyca_exceptions.AlreadyFinalized), (actual, exceptions.AlreadyFinalized)):
+                    out = context.update(ciphertext)
+                    with self.assertRaises(error):
+                        context.finalize_with_tag(second)
+                    # The refusal leaves the context open, so the right tag still finishes it.
+                    out += context.finalize() if first else context.finalize_with_tag(tag)
+                    self.assertEqual(out, data)
+                    with self.assertRaises(finalized):
+                        context.finalize_with_tag(tag)
+                    with self.assertRaises(finalized):
+                        context.finalize()
+        for tag_buffer in (bytearray(tag), memoryview(tag)):
+            with self.subTest(constructor_tag=type(tag_buffer).__name__):
+                for gcm in (modes.GCM, pyca_modes.GCM):
+                    with self.assertRaises(TypeError):
+                        gcm(iv, tag_buffer)
+
     def test_update_into_refuses_a_buffer_before_advancing(self):
         key, iv, data = os.urandom(16), os.urandom(16), os.urandom(32)
         expected = Cipher(algorithms.AES(key), modes.CBC(iv)).encryptor().update(data)
@@ -360,7 +453,10 @@ class Ciphers(unittest.TestCase):
             Cipher(algorithms.AES(bytes(16)), modes.CBC(bytes(8)))
 
     def test_cbc_pkcs7_wycheproof(self):
-        for _, test in vectors("aes_cbc_pkcs5"):
+        tests, number_of_tests = vectors("aes_cbc_pkcs5")
+        ran = 0
+        for _, test in tests:
+            ran += 1
             key, iv, ct, msg = (bytes.fromhex(test[k]) for k in ("key", "iv", "ct", "msg"))
             with self.subTest(tcId=test["tcId"]):
                 decryptor = Cipher(algorithms.AES(key), modes.CBC(iv)).decryptor()
@@ -373,6 +469,7 @@ class Ciphers(unittest.TestCase):
                 else:
                     self.assertEqual(test["result"], "valid", test["comment"])
                     self.assertEqual(plain, msg)
+        self.assertEqual(ran, number_of_tests, "aes_cbc_pkcs5")
 
 
 class Padding(unittest.TestCase):
@@ -600,6 +697,85 @@ class Keys(unittest.TestCase):
                 self.assertEqual(pyca_key.decrypt(mirror.public_key().encrypt(b"secret", ours_oaep), theirs_oaep), b"secret")
                 with self.assertRaises(ValueError):
                     mirror.decrypt(bytes(256), ours_oaep)
+
+    def test_rsa_public_keys(self):
+        """RSA public keys from 1024 bits read every way pyca reads them, and verify with what rind does at their size."""
+        sha256 = hashes.SHA256()
+        pkcs1v15, pss = asym_padding.PKCS1v15(), asym_padding.PSS(asym_padding.MGF1(sha256), asym_padding.PSS.AUTO)
+        for bits in (1024, 2048):
+            pyca_key = pyca_rsa.generate_private_key(65537, bits)
+            pyca_public = pyca_key.public_key()
+            numbers = pyca_public.public_numbers()
+            spki = pyca_public.public_bytes(pyca_serialization.Encoding.DER, pyca_serialization.PublicFormat.SubjectPublicKeyInfo)
+            pkcs1 = pyca_public.public_bytes(pyca_serialization.Encoding.DER, pyca_serialization.PublicFormat.PKCS1)
+            pkcs1_pem = pyca_public.public_bytes(pyca_serialization.Encoding.PEM, pyca_serialization.PublicFormat.PKCS1)
+            keys = [
+                serialization.load_der_public_key(spki),
+                serialization.load_der_public_key(pkcs1),
+                serialization.load_pem_public_key(pkcs1_pem),
+                rsa.RSAPublicNumbers(numbers.e, numbers.n).public_key(),
+            ]
+            signed_pkcs1 = pyca_key.sign(b"m", pyca_asym_padding.PKCS1v15(), pyca_hashes.SHA256())
+            signed_pss = pyca_key.sign(b"m", pyca_asym_padding.PSS(pyca_asym_padding.MGF1(pyca_hashes.SHA256()), 32), pyca_hashes.SHA256())
+            for key in keys:
+                with self.subTest(bits=bits, key=keys.index(key)):
+                    self.assertEqual(key, keys[0])
+                    self.assertEqual(key.key_size, bits)
+                    self.assertEqual(key.public_numbers(), rsa.RSAPublicNumbers(numbers.e, numbers.n))
+                    self.assertEqual(key.public_bytes(ENC.DER, PUB.SubjectPublicKeyInfo), spki)
+                    self.assertEqual(key.public_bytes(ENC.DER, PUB.PKCS1), pkcs1)
+                    key.verify(signed_pkcs1, b"m", pkcs1v15, sha256)
+                    with self.assertRaises(exceptions.InvalidSignature):
+                        key.verify(signed_pkcs1, b"n", pkcs1v15, sha256)
+                    if bits >= 2048:
+                        key.verify(signed_pss, b"m", pss, sha256)
+                        continue
+                    # rind verifies keys under 2048 bits only with legacy
+                    # PKCS#1 v1.5, and refuses the key, not the signature, for
+                    # PSS, before it reads the signature.
+                    for signature in (signed_pss, b""):
+                        with self.assertRaises(exceptions.UnsupportedAlgorithm):
+                            key.verify(signature, b"m", pss, sha256)
+                    with self.assertRaises(exceptions.UnsupportedAlgorithm):
+                        key.verify(signed_pkcs1, b"m", pkcs1v15, hashes.SHA384())
+                    with self.assertRaises(exceptions.UnsupportedAlgorithm):
+                        key.encrypt(b"m", asym_padding.OAEP(asym_padding.MGF1(sha256), sha256, None))
+
+        # A size rind lacks is unsupported, whichever way it arrives; a key
+        # rind refuses for its exponent is malformed.
+        for n in ((1 << 1022) | 1, (1 << 8192) | 1):
+            pkcs1 = _der.sequence(_der.encode_integer(n), _der.encode_integer(65537))
+            for call in (
+                lambda: rsa.RSAPublicNumbers(65537, n).public_key(),
+                lambda: serialization.load_der_public_key(pkcs1),
+            ):
+                with self.assertRaises(exceptions.UnsupportedAlgorithm):
+                    call()
+        for e in (4, (1 << 33) + 1):
+            with self.assertRaises(ValueError):
+                rsa.RSAPublicNumbers(e, (1 << 2047) | 1).public_key()
+
+    def test_rsa_public_key_malformed_before_size(self):
+        """A malformed RSA public key is a ValueError, as on pyca, even when its modulus is a size rind lacks."""
+        with self.assertRaisesRegex(ValueError, "e must be odd"):
+            rsa.RSAPublicNumbers(4, (1 << 511) | 1).public_key()
+        with self.assertRaisesRegex(ValueError, "n must be odd"):
+            rsa.RSAPublicNumbers(3, 1 << 9000).public_key()
+        rsa_oid = _der.encode(_der.OID, bytes.fromhex("2a864886f70d010101"))
+
+        def spki(pkcs1, parameters=_der.encode(_der.NULL, b"")):
+            return _der.sequence(_der.sequence(rsa_oid, parameters), _der.encode(0x03, b"\x00" + pkcs1))
+
+        missing_e = _der.sequence(_der.encode_integer(5))
+        even_n = _der.sequence(_der.encode_integer(1 << 512), _der.encode_integer(65537))
+        odd_small = _der.sequence(_der.encode_integer((1 << 511) | 1), _der.encode_integer(65537))
+        for der in (spki(missing_e), missing_e, spki(even_n), even_n, spki(odd_small, _der.encode(0x02, b"\x00"))):
+            with self.subTest(der=der.hex()), self.assertRaises(ValueError):
+                serialization.load_der_public_key(der)
+        # A well-formed key of a size rind lacks stays unsupported.
+        for der in (spki(odd_small), odd_small):
+            with self.subTest(der=der.hex()), self.assertRaises(exceptions.UnsupportedAlgorithm):
+                serialization.load_der_public_key(der)
 
     def test_rsa_unsupported(self):
         key = rsa.generate_private_key(65537, 2048)

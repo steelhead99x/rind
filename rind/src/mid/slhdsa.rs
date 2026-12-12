@@ -1564,9 +1564,9 @@ mod tests {
         };
     }
 
-    /// Whether a group's parameter set is tested in this build.
-    fn runs(group: &serde_json::Value) -> bool {
-        !CTGRIND_DEBUG || group.str("parameterSet").ends_with("128f")
+    /// Whether the parameter set ACVP names `set` is tested in this build.
+    fn runs(set: &str) -> bool {
+        !CTGRIND_DEBUG || set.ends_with("128f")
     }
 
     /// How many tests of each keyGen and sigGen group run: the s sets build
@@ -1619,19 +1619,21 @@ mod tests {
             assert_eq!(loaded.public_key(), test.hex("pk"));
         }
         for group in acvp("SLH-DSA-keyGen-FIPS205") {
-            if !runs(&group) {
+            if !runs(group.str("parameterSet")) {
                 continue;
             }
             for test in group.tests().iter().take(per_group()) {
                 by_set!(group.str("parameterSet"), check(test));
             }
         }
+        if per_group() == 1 {
+            crate::test::skipped("every keyGen test past each group's first without SLOW_TESTS");
+        }
     }
 
-    /// Checks ACVP's sigGen groups for the parameter set ACVP names `set`.
-    /// Each set is its own test in the `acvp_sig_gen` module, so nextest
-    /// runs the sets in parallel and bounds each apart: an s set signs for
-    /// minutes in a debug build.
+    /// Checks ACVP's sigGen tests of the parameter set ACVP names `set`. Each
+    /// set is its own test, so nextest runs them in parallel and bounds each
+    /// alone: the SHAKE s sets sign for minutes in a debug build.
     fn acvp_sig_gen(set: &str) {
         fn check<P: Params>(group: &serde_json::Value, test: &serde_json::Value) {
             let key = KeyPair::<P>::from_secret_key(&test.hex("sk")).unwrap();
@@ -1646,42 +1648,103 @@ mod tests {
                 test.int("tcId")
             );
         }
-        let mut ran = false;
+        // Before reading the vectors, which valgrind takes long over.
+        if !runs(set) {
+            crate::test::skipped("every set but the 128f ones in ctgrind's debug build");
+            return;
+        }
+        let mut groups = 0;
         for group in acvp("SLH-DSA-sigGen-FIPS205") {
-            if group.str("parameterSet") != set || !runs(&group) {
+            let name = group.str("parameterSet");
+            assert!(SETS.contains(&name), "no sigGen test runs {name}");
+            if name != set {
                 continue;
             }
-            ran = true;
+            groups += 1;
             for test in group.tests().iter().take(per_group()) {
-                by_set!(set, check(&group, test));
+                by_set!(name, check(&group, test));
             }
         }
-        assert!(ran || CTGRIND_DEBUG, "no sigGen group for {set}");
+        assert!(groups > 0, "ACVP has no sigGen group for {set}");
+        if per_group() == 1 {
+            crate::test::skipped("every sigGen test past each group's first without SLOW_TESTS");
+        }
     }
 
-    mod acvp_sig_gen {
-        macro_rules! sets {
-            ($($name:ident: $set:literal,)*) => {$(
-                #[test]
-                fn $name() {
-                    super::acvp_sig_gen($set);
-                }
-            )*};
-        }
-        sets! {
-            sha2_128s: "SLH-DSA-SHA2-128s",
-            sha2_128f: "SLH-DSA-SHA2-128f",
-            sha2_192s: "SLH-DSA-SHA2-192s",
-            sha2_192f: "SLH-DSA-SHA2-192f",
-            sha2_256s: "SLH-DSA-SHA2-256s",
-            sha2_256f: "SLH-DSA-SHA2-256f",
-            shake_128s: "SLH-DSA-SHAKE-128s",
-            shake_128f: "SLH-DSA-SHAKE-128f",
-            shake_192s: "SLH-DSA-SHAKE-192s",
-            shake_192f: "SLH-DSA-SHAKE-192f",
-            shake_256s: "SLH-DSA-SHAKE-256s",
-            shake_256f: "SLH-DSA-SHAKE-256f",
-        }
+    /// The parameter sets the `acvp_sig_gen_*` tests below cover, one each.
+    const SETS: [&str; 12] = [
+        "SLH-DSA-SHA2-128s",
+        "SLH-DSA-SHA2-128f",
+        "SLH-DSA-SHA2-192s",
+        "SLH-DSA-SHA2-192f",
+        "SLH-DSA-SHA2-256s",
+        "SLH-DSA-SHA2-256f",
+        "SLH-DSA-SHAKE-128s",
+        "SLH-DSA-SHAKE-128f",
+        "SLH-DSA-SHAKE-192s",
+        "SLH-DSA-SHAKE-192f",
+        "SLH-DSA-SHAKE-256s",
+        "SLH-DSA-SHAKE-256f",
+    ];
+
+    #[test]
+    fn acvp_sig_gen_sha2_128s() {
+        acvp_sig_gen("SLH-DSA-SHA2-128s");
+    }
+
+    #[test]
+    fn acvp_sig_gen_sha2_128f() {
+        acvp_sig_gen("SLH-DSA-SHA2-128f");
+    }
+
+    #[test]
+    fn acvp_sig_gen_sha2_192s() {
+        acvp_sig_gen("SLH-DSA-SHA2-192s");
+    }
+
+    #[test]
+    fn acvp_sig_gen_sha2_192f() {
+        acvp_sig_gen("SLH-DSA-SHA2-192f");
+    }
+
+    #[test]
+    fn acvp_sig_gen_sha2_256s() {
+        acvp_sig_gen("SLH-DSA-SHA2-256s");
+    }
+
+    #[test]
+    fn acvp_sig_gen_sha2_256f() {
+        acvp_sig_gen("SLH-DSA-SHA2-256f");
+    }
+
+    #[test]
+    fn acvp_sig_gen_shake_128s() {
+        acvp_sig_gen("SLH-DSA-SHAKE-128s");
+    }
+
+    #[test]
+    fn acvp_sig_gen_shake_128f() {
+        acvp_sig_gen("SLH-DSA-SHAKE-128f");
+    }
+
+    #[test]
+    fn acvp_sig_gen_shake_192s() {
+        acvp_sig_gen("SLH-DSA-SHAKE-192s");
+    }
+
+    #[test]
+    fn acvp_sig_gen_shake_192f() {
+        acvp_sig_gen("SLH-DSA-SHAKE-192f");
+    }
+
+    #[test]
+    fn acvp_sig_gen_shake_256s() {
+        acvp_sig_gen("SLH-DSA-SHAKE-256s");
+    }
+
+    #[test]
+    fn acvp_sig_gen_shake_256f() {
+        acvp_sig_gen("SLH-DSA-SHAKE-256f");
     }
 
     #[test]
@@ -1703,7 +1766,7 @@ mod tests {
             );
         }
         for group in acvp("SLH-DSA-sigVer-FIPS205") {
-            if !runs(&group) {
+            if !runs(group.str("parameterSet")) {
                 continue;
             }
             for test in group.tests() {

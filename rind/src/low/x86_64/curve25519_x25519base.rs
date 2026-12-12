@@ -8897,6 +8897,7 @@ pub(super) static curve25519_x25519base_constant: [u64; 6072] = [
 fn abi() {
     if !(std::arch::is_x86_feature_detected!("adx") && std::arch::is_x86_feature_detected!("bmi2"))
     {
+        crate::test::skipped("needs adx and bmi2");
         return;
     }
     crate::low::abi::call!(

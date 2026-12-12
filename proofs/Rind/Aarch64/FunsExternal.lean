@@ -21,7 +21,7 @@ The rind functions the aarch64 translation leaves opaque, beside those
 `Rind.Aarch64.ChaCha20NeonModel`, and `Rind.Aarch64.Sha256x4Model` model.
 No proof assumes anything about them beyond the axioms
 `Rind.Aarch64.Axioms` lists for each theorem and what each theorem takes
-as a hypothesis. `Rind.Aarch64.RsaMont` states the Linux contract for
+as a hypothesis. `Rind.Aarch64.RsaMont` states the contract for
 `bn_mul_mont`.
 -/
 
@@ -218,6 +218,9 @@ opaque low.aarch64.sha3_keccak_f1600.sha3_keccak_f1600
 opaque low.aarch64.sha3_keccak_f1600_alt.sha3_keccak_f1600
   : Array Std.U64 25#usize → Array Std.U64 24#usize → Result (Array Std.U64 25#usize)
 
+opaque low.aarch64.sha3_keccak_f1600_alt2.sha3_keccak_f1600
+  : Array Std.U64 25#usize → Array Std.U64 24#usize → Result (Array Std.U64 25#usize)
+
 opaque low.aarch64.sha3_keccak2_f1600.sha3_keccak2_f1600
   : Array (Array Std.U64 25#usize) 2#usize → Array Std.U64 24#usize →
     Result (Array (Array Std.U64 25#usize) 2#usize)
@@ -410,7 +413,8 @@ opaque low.aarch64.bignum_cmp_lt.bignum_cmp_lt
   : Slice Std.U64 → Slice Std.U64 → Result Std.U64
 
 /-! The point routines and field product Ed25519 verification's half-size
-check runs. -/
+check runs. Wide cores run these `_alt` routines, which the aarch64
+verification proof composes; `low::aarch64::wide_mux` names them below. -/
 
 opaque low.aarch64.bignum_mul_p25519.bignum_mul_p25519
   :
@@ -520,6 +524,9 @@ opaque low.aarch64.cpu.HaveSha3.check_fast : Result (Option low.aarch64.cpu.Have
 opaque low.aarch64.cpu.HaveSha3.Insts.CoreCloneClone.clone
   : low.aarch64.cpu.HaveSha3 → Result low.aarch64.cpu.HaveSha3
 
+/-- Whether single-state Keccak-f runs `_alt2`, from `MIDR_EL1`. -/
+opaque low.aarch64.cpu.keccak_alt2 : Result Bool
+
 opaque low.aarch64.cpu.HaveCryptoExt.check : Result (Option low.aarch64.cpu.HaveCryptoExt)
 
 /-! SHA-1's block function, whose contract `Rind.Aarch64.ShaBlocks` states as a
@@ -548,6 +555,24 @@ opaque low.aarch64.mont.mul_mont
   :
   Slice Std.U64 → Slice Std.U64 → Slice Std.U64 → Slice Std.U64 →
     Std.U64 → Result (Slice Std.U64)
+
+/-! Whether the core multiplies wide, from `MIDR_EL1`, and the fork's
+Karatsuba products at 16 and 32 words, which `mont_mul` and `mont_sqr` run on
+the narrow cores; `Rind.Aarch64.RsaMont` covers only the wide ones. -/
+
+opaque low.aarch64.cpu.wide_multiplier : Result Bool
+
+opaque low.aarch64.mont.karatsuba_mul
+  : Slice Std.U64 → Slice Std.U64 → Slice Std.U64 → Slice Std.U64 → Std.U64 → Result (Slice Std.U64)
+
+opaque low.aarch64.mont.karatsuba_mul_32
+  : Slice Std.U64 → Slice Std.U64 → Slice Std.U64 → Slice Std.U64 → Std.U64 → Result (Slice Std.U64)
+
+opaque low.aarch64.mont.karatsuba_sqr
+  : Slice Std.U64 → Slice Std.U64 → Slice Std.U64 → Std.U64 → Result (Slice Std.U64)
+
+opaque low.aarch64.mont.karatsuba_sqr_32
+  : Slice Std.U64 → Slice Std.U64 → Slice Std.U64 → Std.U64 → Result (Slice Std.U64)
 
 /-! P-384's s2n-bignum routines, its table select, and `bignum_mux`. -/
 
@@ -653,6 +678,8 @@ and its routines behind their Rust wrappers, whose contracts
 opaque low.aarch64.p256_vg.P256.check : Result (Option low.aarch64.p256_vg.P256)
 
 opaque low.aarch64.p256_vg.P256.check_public_key : Result (Option low.aarch64.p256_vg.P256)
+
+opaque low.aarch64.p256_vg.P256.check_ecdh : Result (Option low.aarch64.p256_vg.P256)
 
 opaque low.aarch64.p256_vg.P256.public_key
   : low.aarch64.p256_vg.P256 → Array Std.U8 32#usize → Result (Option (Array Std.U8 65#usize))
@@ -860,6 +887,36 @@ opaque low.aarch64.cpu.ct_compare_16
 
 opaque low.aarch64.cpu.ct_compare_bytes : Slice Std.U8 → Slice Std.U8 → Result Std.U8
 
+
+opaque low.aarch64.p521_jmixadd.p521_jmixadd :
+  Array Std.U64 27#usize → Array Std.U64 27#usize → Array Std.U64 18#usize → Result (Array Std.U64 27#usize)
+
+/-! `low::aarch64::wide_mux` picks each routine's `_alt` or narrow schedule by
+the core's multiplier, which the translation cannot see. This model is the
+wide schedule: each mux name is the `_alt` function. The narrow schedules are
+outside this claim. -/
+
+abbrev low.aarch64.wide_mux.bignum_invsqrt_p25519 := @low.aarch64.bignum_invsqrt_p25519.bignum_invsqrt_p25519
+abbrev low.aarch64.wide_mux.bignum_madd_n25519 := @low.aarch64.bignum_madd_n25519.bignum_madd_n25519
+abbrev low.aarch64.wide_mux.bignum_mul_p25519 := @low.aarch64.bignum_mul_p25519.bignum_mul_p25519
+abbrev low.aarch64.wide_mux.bignum_sqr_p25519 := @low.aarch64.bignum_sqr_p25519.bignum_sqr_p25519
+abbrev low.aarch64.wide_mux.curve25519_x25519 := @low.aarch64.curve25519_x25519.curve25519_x25519
+abbrev low.aarch64.wide_mux.curve25519_x25519base := @low.aarch64.curve25519_x25519base.curve25519_x25519base
+abbrev low.aarch64.wide_mux.edwards25519_decode := @low.aarch64.edwards25519_decode.edwards25519_decode
+abbrev low.aarch64.wide_mux.edwards25519_epadd := @low.aarch64.edwards25519_epadd.edwards25519_epadd
+abbrev low.aarch64.wide_mux.edwards25519_epdouble := @low.aarch64.edwards25519_epdouble.edwards25519_epdouble
+abbrev low.aarch64.wide_mux.edwards25519_pdouble := @low.aarch64.edwards25519_pdouble.edwards25519_pdouble
+abbrev low.aarch64.wide_mux.edwards25519_scalarmulbase := @low.aarch64.edwards25519_scalarmulbase.edwards25519_scalarmulbase
+abbrev low.aarch64.wide_mux.p256_montjmixadd := @low.aarch64.p256_montjmixadd.p256_montjmixadd
+abbrev low.aarch64.wide_mux.p256_scalarmul := @low.aarch64.p256_scalarmul.p256_scalarmul
+abbrev low.aarch64.wide_mux.p256_scalarmulbase := @low.aarch64.p256_scalarmulbase.p256_scalarmulbase
+abbrev low.aarch64.wide_mux.p384_montjmixadd := @low.aarch64.p384_montjmixadd.p384_montjmixadd
+abbrev low.aarch64.wide_mux.p384_montjscalarmul := @low.aarch64.p384_montjscalarmul.p384_montjscalarmul
+abbrev low.aarch64.wide_mux.p521_jadd := @low.aarch64.p521_jadd.p521_jadd
+abbrev low.aarch64.wide_mux.p521_jdouble := @low.aarch64.p521_jdouble.p521_jdouble
+abbrev low.aarch64.wide_mux.p521_jmixadd := @low.aarch64.p521_jmixadd.p521_jmixadd
+abbrev low.aarch64.wide_mux.p521_jscalarmul := @low.aarch64.p521_jscalarmul.p521_jscalarmul
+
 /-! aws-lc's NEON GHASH table. -/
 
 opaque low.aarch64.ghash_neon_armv8.NeonTable.new
@@ -1034,9 +1091,6 @@ def high.curve.P521.Insts.RindHighCurveCurveStaticPrivateKeyVerifyingKeyScalar.o
     Result high.asn1.ObjectId := do
   let o ← rind.der.high.asn1.oid.secp521r1
   ok (oidOfDer o)
-
-opaque low.aarch64.p521_jmixadd.p521_jmixadd :
-  Array Std.U64 27#usize → Array Std.U64 27#usize → Array Std.U64 18#usize → Result (Array Std.U64 27#usize)
 
 /-! SLH-DSA's multi-lane hashing: the eight-way SHA-256 entry point and the
 multi-way SHAKE256 glue, whose lane borrows and function-pointer dispatch

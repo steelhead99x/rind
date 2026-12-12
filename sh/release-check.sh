@@ -21,10 +21,6 @@ declare -A skipped=(
     # Its gate compares one scheduled night on main with the one before, and
     # skips a dispatched run, which only measures.
     [bench]="measures speed; its gate runs only on main's schedule"
-    # It packages rind-dart against rind from crates.io at the version the
-    # release has yet to publish; dart-release.yml runs it after. build.yml's
-    # dart jobs test rind-dart from source.
-    [dart-libraries]="builds against the crates the release publishes"
     # Scorecard publishes only from the default branch, and scores the
     # repository rather than the release.
     [scorecard]="scores main and the repository's settings, not the release"

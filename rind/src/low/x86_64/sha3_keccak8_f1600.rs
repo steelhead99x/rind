@@ -535,6 +535,7 @@ mod tests {
     #[test]
     fn shake256_matches_one_state_at_a_time() {
         let Some(vl) = HaveAvx512Vl::check() else {
+            crate::test::skipped("needs HaveAvx512Vl");
             return;
         };
         let bytes: [u8; 1200] = core::array::from_fn(|i| {
