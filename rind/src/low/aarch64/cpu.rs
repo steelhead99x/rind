@@ -230,12 +230,11 @@ pub(crate) fn wide_multiplier() -> bool {
 /// there.
 ///
 /// Cached apart from [`wide_multiplier`], because on Linux the first call
-/// reads every CPU's `midr_el1` from sysfs (see [`homogeneous_p256_host`]):
-/// that file access happens only on the first P-256 ECDH, agreement or
-/// ECDSA key generation or loading, public key derivation, or ECDSA signing
-/// (the callers of `p256_vg::P256::check_public_key` and `check_ecdh`, which
-/// the FIPS module's ECDSA and ECDH self-tests reach on any curve), never in
-/// the detection X25519, Ed25519, or P-384 share.
+/// may check the CPUs' `midr_el1` values in sysfs (see [`homogeneous_p256_host`]).
+/// P-256 public key derivation and ECDH reach this through
+/// `p256_vg::P256::check_public_key` and `check_ecdh`, including in MLKEM768-P256
+/// and the FIPS module's ECDSA and ECDH self-tests. The detection shared by
+/// X25519, Ed25519, and P-384 opens no files.
 #[inline]
 pub(crate) fn narrow_p256_core() -> bool {
     match P256.load(Ordering::Relaxed) {

@@ -48,15 +48,16 @@ them. Builds for `x86_64` macOS are untested.
   narrow s2n-bignum routines rather than verified-garbage's only when that
   first core is a Cortex-A72 or Cortex-A76 and every CPU sysfs lists names
   the same part; a mixed chip, or one whose sysfs cannot be read, keeps
-  verified-garbage's. That check reads sysfs once, on the first P-256 ECDH,
-  agreement or ECDSA key generation or key load (from a scalar, PKCS#8, or SEC 1),
-  public key derivation, or ECDSA signing, and no other detection opens a
-  file; in rind itself, verification and public key parsing never read it.
-  The FIPS module's known-answer tests load a P-256 key, sign, and run ECDH,
-  so there the first ECDSA verification or ECDH on any curve reads it too. On
-  those two cores, a process whose seccomp filter kills or traps on `openat`
-  must run one such operation, such as generating a key, or under the FIPS
-  module `rind_fips::self_test()`, before it installs the filter.
+  verified-garbage's. The first P-256 ECDH or public key derivation checks
+  sysfs and caches the result. This includes agreement and ECDSA key
+  generation or loading, ECDSA signing, MLKEM768-P256 encapsulation, and
+  HPKE setup with P-256 DHKEM or MLKEM768-P256. Verification and public
+  key parsing in rind itself leave that check untouched. The FIPS module's
+  ECDSA and ECDH self-tests exercise P-256, so a FIPS call can trigger the
+  check even for another curve, including when it parses a public key.
+  On Cortex-A72 and Cortex-A76, before installing a seccomp filter that
+  kills or traps on `openat`, generate a P-256 key in rind or call
+  `rind_fips::self_test()` when using the FIPS module.
 - `x86_64` runs on every x86_64 CPU. It needs a target that enables SSE2,
   as every one with an OS does; `x86_64-unknown-none` and
   `x86_64-unknown-uefi` disable it and run the portable backend. Without `aes` and `pclmulqdq`, as on
