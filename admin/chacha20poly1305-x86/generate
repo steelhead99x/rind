@@ -16,10 +16,13 @@ registers, and the multiply-and-reduce, `PolyHashAd.mul` or `polyMulx`. The
 multiplies aws-lc spreads among ChaCha20's rounds stay unnamed. They name
 ChaCha20's rounds the same way, by the registers each takes: the column
 and diagonal rounds of one block, `colSse` and `diagSse`, or of two in a
-`ymm` register's lanes, `colAvx2` and `diagAvx2`. The rounds of the main
-loops and the AVX2 512-byte tails, which interleave four register groups
-(four blocks with SSE4.1, eight with AVX2) an instruction at a time, stay
-unnamed.
+`ymm` register's lanes, `colAvx2` and `diagAvx2`; and the halves on four
+register groups, four blocks with SSE4.1 and eight with AVX2, an
+instruction to each group in turn, `col4Sse`, `diag4Sse`, `col4Avx2`, and
+`diag4Avx2`, where they run whole, in the seals' init rounds and the first
+round of the AVX2 seal's main loop. The main loops and the AVX2 512-byte
+tails run the same halves with Poly1305's instructions spread among theirs,
+so there they stay unnamed.
 
 `admin/regenerate` runs it after `admin/import-aws-lc`, and fails if any
 output differs from the committed one. Each tree restates aws-lc's jumps and
@@ -167,7 +170,8 @@ def lean_params(name, header):
 
 # The Lean definitions the programs are written in, which the output copies
 # and the parts below are read from.
-HELPERS = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'helpers.lean')).read()
+# The generated file already gets the same notice from header.lean.
+HELPERS = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'helpers.lean')).read().split('\n\n', 1)[1]
 # Poly1305's parts that are fixed lists, as the Lean programs name them:
 # the multiply-and-reduce in its two forms, `mul`, as `poly_hash_ad_internal`
 # and the SSE4.1 halves run it, and `mulx`, as the AVX2 halves mostly do; and
@@ -183,6 +187,11 @@ POLY_PARTS = [
 # named where its terms appear with registers in place of the parameters,
 # the same register for each use of one.
 ROUND_PARTS = [(n,) + lean_params(n, HELPERS) for n in ('colSse', 'diagSse', 'colAvx2', 'diagAvx2')]
+# The halves on four register groups, which every copy runs on the same
+# registers, so they are fixed lists: named where they run whole, the init
+# rounds and the first round of the AVX2 seal's main loop; the main loops and the AVX2 512-byte tails spread Poly1305's
+# multiplies among their instructions, so there they stay unnamed.
+ROUND4_PARTS = [(lean_list(n, HELPERS), n) for n in ('col4Sse', 'diag4Sse', 'col4Avx2', 'diag4Avx2')]
 
 
 def round_part(terms, i, params, part):
@@ -235,7 +244,7 @@ def segments(terms):
     name, so that proofs run each once."""
     out, cur, i = [], [], 0
     while i < len(terms):
-        hit = next(((len(p), n, n) for p, n in POLY_PARTS if terms[i:i + len(p)] == p), None)
+        hit = next(((len(p), n, n) for p, n in POLY_PARTS + ROUND4_PARTS if terms[i:i + len(p)] == p), None)
         for n, params, part in ROUND_PARTS:
             rs = round_part(terms, i, params, part) if hit is None else None
             if rs:
@@ -870,7 +879,8 @@ def main(asm_dir, lean_path):
         out.append(f'/-- {what[0].upper() + what[1:]}, but for its `ret`. -/')
         out.append(f'def {lean_name} : Prog isa :=\n  open {ns} in\n  {term}\n')
         lean_progs.append('\n'.join(l for l in out if l is not None))
-    unnamed = [n for n in [n for _, n in POLY_PARTS] + ['PolyHashAd.addAt'] + [n for n, _, _ in ROUND_PARTS]
+    unnamed = [n for n in [n for _, n in POLY_PARTS + ROUND4_PARTS] + ['PolyHashAd.addAt']
+               + [n for n, _, _ in ROUND_PARTS]
                if not NAMED[n]]
     if unnamed:
         sys.exit(f'generate: no copy of {", ".join(unnamed)} found in the programs: has its Lean text changed?')

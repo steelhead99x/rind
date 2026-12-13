@@ -69,9 +69,9 @@ enum Key {
 }
 
 impl KeyPair {
-    /// Generates a random ECDSA P-256 key pair.
+    /// Generates a random ECDSA P-384 key pair.
     pub fn generate() -> Result<Self, Error> {
-        Self::generate_for(&PKCS_ECDSA_P256_SHA256)
+        Self::generate_for(&PKCS_ECDSA_P384_SHA384)
     }
 
     /// Generates a random key pair for `alg`: ECDSA P-256 or P-384, Ed25519,
@@ -377,6 +377,8 @@ impl TryFrom<Vec<u8>> for KeyPair {
     /// Loads a private key, finding its algorithm and encoding as
     /// `rustls_pki_types` does; RSA keys sign with SHA-256.
     fn try_from(key: Vec<u8>) -> Result<Self, Error> {
+        // Wiped once loaded or refused, as aws-lc-rs's backend does.
+        let key = zeroize::Zeroizing::new(key);
         Self::try_from(key.as_slice())
     }
 }

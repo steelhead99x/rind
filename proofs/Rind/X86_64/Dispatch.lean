@@ -1,6 +1,7 @@
 module
 public import Rind.X86_64.P256Dispatch
 public import Rind.X86_64.P384Dispatch
+public import Rind.X86_64.P521Dispatch
 public import Rind.X86_64.QuicDispatch
 @[expose] public section
 open Aeneas Aeneas.Std Result
@@ -264,6 +265,11 @@ As in the translation, `Keyed` and `Agree` take the curve marker `K` and its
 associated key type as separate type parameters.
 -/
 
+/- The translation's P-521 comb table is one 27 by 288 literal, which Lean's
+compiler leaves uncompiled, so P-521's `Agree` impl, and with it the dispatch
+that names it, is noncomputable. Nothing here is run. -/
+noncomputable section
+
 namespace rind.x86_64
 
 /-- `Keyed::<K>::private_key`, whose `ops` holds `K`'s own functions. -/
@@ -311,6 +317,11 @@ def high.agreement.p256Agree : high.agreement.Agree high.curve.P256 mid.p256.Pri
 def high.agreement.p384Agree : high.agreement.Agree high.curve.P384 mid.p384.PrivateKey :=
   { high.curve.P384.Insts.RindHighAgreementAgreePrivateKey with random := mid.p384.PrivateKey.generate }
 
+/-- P-521's `Agree` impl, with `random` the `p521::PrivateKey::new_random` that
+`Rind.X86_64.P521Dispatch` models. -/
+def high.agreement.p521Agree : high.agreement.Agree high.curve.P521 mid.p521.PrivateKey :=
+  { high.curve.P521.Insts.RindHighAgreementAgreePrivateKey with random := mid.p521.PrivateKey.generate }
+
 /-- An `Algorithm`'s `generate`, given the static itself, as `PrivateKey::generate`
 passes it. -/
 def high.agreement.Algorithm.generate (algorithm : high.agreement.Algorithm) :
@@ -319,7 +330,7 @@ def high.agreement.Algorithm.generate (algorithm : high.agreement.Algorithm) :
   | .X25519 => high.agreement.Keyed.generate high.agreement.X25519Curve.Insts.RindHighAgreementAgreePrivateKey algorithm
   | .ECDH_P256 => high.agreement.Keyed.generate high.agreement.p256Agree algorithm
   | .ECDH_P384 => high.agreement.Keyed.generate high.agreement.p384Agree algorithm
-  | .ECDH_P521 => high.agreement.Keyed.generate high.curve.P521.Insts.RindHighAgreementAgreePrivateKey algorithm
+  | .ECDH_P521 => high.agreement.Keyed.generate high.agreement.p521Agree algorithm
 
 /-- An `Algorithm`'s `load`, given the static itself, as `PrivateKey`'s loaders
 pass it. -/
@@ -331,8 +342,7 @@ def high.agreement.Algorithm.load (algorithm : high.agreement.Algorithm)
     high.agreement.Keyed.load high.agreement.X25519Curve.Insts.RindHighAgreementAgreePrivateKey algorithm source
   | .ECDH_P256 => high.agreement.Keyed.load high.agreement.p256Agree algorithm source
   | .ECDH_P384 => high.agreement.Keyed.load high.agreement.p384Agree algorithm source
-  | .ECDH_P521 =>
-    high.agreement.Keyed.load high.curve.P521.Insts.RindHighAgreementAgreePrivateKey algorithm source
+  | .ECDH_P521 => high.agreement.Keyed.load high.agreement.p521Agree algorithm source
 
 /-- The `X25519` static. -/
 def high.agreement.X25519 : high.agreement.Algorithm := .X25519
@@ -416,3 +426,5 @@ def aead.quic.AES_256 : aead.quic.Algorithm where
     | .Err e => ok (.Err e)
 
 end rind.x86_64
+
+end

@@ -233,7 +233,7 @@ jobs:
           persist-credentials: false
 
       - name: Install stable toolchain
-        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
         with:
           toolchain: stable
           targets: ${{ matrix.target }}
@@ -302,7 +302,7 @@ jobs:
 
       # Only rind, the libraries it is measured against, and
       # pyca/verified-garbage, whose code rind takes where it is faster:
-      # listed natively, then timed by swole.
+      # listed and timed by swole.
       # VG_CPU_FEATURES lists the features verified-garbage may use, so
       # `vg_deny` names those the CPU has, by its names, less those the tier
       # denies; it panics on a feature the CPU lacks, and on one named without
@@ -424,7 +424,7 @@ jobs:
           fi
           read -ra args <<<"${{ steps.select.outputs.args }}"
           cargo=("${config[@]}" "${args[@]}" --target ${{ matrix.target }})
-          admin/bench-report names --timed --match "$filter" "${cargo[@]}" >"$RUNNER_TEMP/benchmarks"
+          admin/bench-report names --match "$filter" "${cargo[@]}" >"$RUNNER_TEMP/benchmarks"
           swole bench --benchmarks "$RUNNER_TEMP/benchmarks" --out "$RUNNER_TEMP/times.json" -- -p rind-bench "${cargo[@]}"
         env:
           CARGO_TARGET_ARMV7_UNKNOWN_LINUX_GNUEABIHF_LINKER: arm-linux-gnueabihf-gcc
@@ -480,27 +480,6 @@ jobs:
                 (to_entries[] | .value as $v | ([$v["aws-lc-rs"], $v.ring, $v.rustcrypto] | map(select(.)) | min) as $best
                   | "| \(.key) | \($v.rind | time) | \($v["aws-lc-rs"] | time) | \($v.ring | time) | \($v.rustcrypto | time) | \(if $v.rind and $best then $v.rind / $best * 100 | round / 100 else "-" end) | \($v["verified-garbage"] | time) | \(if $v.rind and $v["verified-garbage"] then $v.rind / $v["verified-garbage"] * 100 | round / 100 else "-" end) |")' |
             tee -a "$GITHUB_STEP_SUMMARY"
-
-  # What rind and rind-rustls add to admin/build-cost-fixtures' programs, in
-  # the dev shell's toolchain, which `admin/bench-report weekly` puts in
-  # BENCHMARKS.md's build cost from scheduled runs alone.
-  binary-size:
-    if: inputs.benchmarks == '' && (github.event_name == 'schedule' || inputs.benches == '')
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - uses: ./.github/actions/nix
-
-      - name: Measure
-        run: nix develop --command admin/binary-size --json >binary-size.json
-
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: binary-size
-          path: binary-size.json
 
   # Fails the scheduled run, and so alerts, on a gap over 10% that
   # benchmarks/gaps.toml holds no decision for and that the previous

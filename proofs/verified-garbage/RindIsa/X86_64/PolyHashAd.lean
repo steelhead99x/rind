@@ -1,3 +1,6 @@
+-- Copyright (c) 2015, CloudFlare Ltd.
+-- SPDX-License-Identifier: ISC
+
 module
 public import RindIsa.X86_64
 @[expose] public section

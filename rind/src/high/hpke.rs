@@ -336,7 +336,7 @@ impl PrivateKey {
         let labels = Labels::kem(kem, dh.kdf);
         let dkp_prk = labels.extract_prk(b"", b"dkp_prk", ikm);
         let Some(mask) = dh.candidate_mask else {
-            labels.expand(&dkp_prk, b"sk", &[], bytes)?;
+            labels.expand(&dkp_prk, b"sk", b"", b"", bytes)?;
             return Self::from_bytes(kem, bytes);
         };
 
@@ -344,7 +344,7 @@ impl PrivateKey {
         // ECDSA nonce: a rejected one says nothing of the one kept.
         let mut result: Result<Self, Error> = Err(KeyFormatError::ScalarOutOfRange.into());
         for counter in 0..=255u8 {
-            labels.expand(&dkp_prk, b"candidate", &[&[counter]], bytes)?;
+            labels.expand(&dkp_prk, b"candidate", &[counter], b"", bytes)?;
             if let Some(first) = bytes.first_mut() {
                 *first &= mask;
             }
@@ -962,7 +962,8 @@ impl Exporter {
             &self.suite_id,
             &self.secret,
             b"sec",
-            &[exporter_context],
+            exporter_context,
+            b"",
             out,
         )
     }
@@ -1042,7 +1043,7 @@ impl SharedSecret {
         )]
         let secret = &mut bytes[..len];
         labels
-            .expand(&eae_prk, b"shared_secret", &[enc, pk_rm], secret)
+            .expand(&eae_prk, b"shared_secret", enc, pk_rm, secret)
             .expect("Nsecret is one hash output");
         Self { kem, bytes, len }
     }
@@ -1089,13 +1090,15 @@ impl KeySchedule {
     fn new(labels: &Labels, shared_secret: &SharedSecret, info: &[u8]) -> Self {
         const MODE_BASE: u8 = 0x00;
         let psk_id_hash = labels.extract(b"", b"psk_id_hash", b"");
+        let psk_id_hash = psk_id_hash.as_ref();
         let info_hash = labels.extract(b"", b"info_hash", info);
+        let info_hash = info_hash.as_ref();
         let mut context = [0u8; 1 + 2 * MAX_HASH_LEN];
-        let mut context_len = 0;
-        for part in [&[MODE_BASE][..], psk_id_hash.as_ref(), info_hash.as_ref()] {
-            context[context_len..context_len + part.len()].copy_from_slice(part);
-            context_len += part.len();
-        }
+        context[0] = MODE_BASE;
+        let info_start = 1 + psk_id_hash.len();
+        let context_len = info_start + info_hash.len();
+        context[1..info_start].copy_from_slice(psk_id_hash);
+        context[info_start..context_len].copy_from_slice(info_hash);
         Self {
             secret: labels.extract_prk(shared_secret.as_ref(), b"secret", b""),
             context,
@@ -1119,7 +1122,7 @@ impl KeySchedule {
         )]
         let secret = &mut secret[..labels.kdf.hash_len()];
         labels
-            .expand(&self.secret, b"exp", &[self.context()], secret)
+            .expand(&self.secret, b"exp", self.context(), b"", secret)
             .expect("Nh is one hash output");
         Exporter {
             secret: Prk::new(labels.kdf, secret),
@@ -1141,16 +1144,17 @@ fn schedule(suite: Suite, secret: &SharedSecret, info: &[u8]) -> (Sealing, Expor
     let key = &mut key[..algorithm.key_len()];
     let mut base_nonce = [0u8; NONCE_LEN];
     labels
-        .expand(&schedule.secret, b"key", &[schedule.context()], key)
-        .and_then(|()| {
-            labels.expand(
-                &schedule.secret,
-                b"base_nonce",
-                &[schedule.context()],
-                &mut base_nonce,
-            )
-        })
-        .expect("a key and nonce are shorter than one hash output");
+        .expand(&schedule.secret, b"key", schedule.context(), b"", key)
+        .expect("an AEAD key fits in one hash output");
+    labels
+        .expand(
+            &schedule.secret,
+            b"base_nonce",
+            schedule.context(),
+            b"",
+            &mut base_nonce,
+        )
+        .expect("a nonce is shorter than one hash output");
     let sealing = Sealing {
         key: aead::Key::new(algorithm, key).expect("the AEAD's key length"),
         base_nonce,
@@ -1208,9 +1212,10 @@ impl Labels {
     fn extract(&self, salt: &[u8], label: &[u8], ikm: &[u8]) -> Digest {
         let key = hmac::Key::new(self.kdf.hmac(), salt);
         let mut ctx = key.start();
-        for part in [VERSION, self.suite_id(), label, ikm] {
-            ctx.update(part);
-        }
+        ctx.update(VERSION);
+        ctx.update(self.suite_id());
+        ctx.update(label);
+        ctx.update(ikm);
         ctx.finish()
     }
 
@@ -1219,40 +1224,39 @@ impl Labels {
         Prk::new(self.kdf, self.extract(salt, label, ikm).as_ref())
     }
 
-    /// `LabeledExpand(prk, label, info, len(out))`, as [`labeled_expand`].
-    fn expand<const I: usize>(
+    /// `LabeledExpand(prk, label, info || info_tail, len(out))`, as
+    /// [`labeled_expand`].
+    fn expand(
         &self,
         prk: &Prk,
         label: &[u8],
-        info: &[&[u8]; I],
+        info: &[u8],
+        info_tail: &[u8],
         out: &mut [u8],
     ) -> Result<(), Error> {
-        labeled_expand(self.suite_id(), prk, label, info, out)
+        labeled_expand(self.suite_id(), prk, label, info, info_tail, out)
     }
 }
 
-/// `LabeledExpand(prk, label, info, len(out))` into `out`, `info` given as
-/// the parts it concatenates, at most two.
+/// `LabeledExpand(prk, label, info || info_tail, len(out))` into `out`: the
+/// info is given in two parts, as a DHKEM's `kem_context` is `enc || pk_rm`,
+/// and a caller with one passes an empty tail, which adds nothing.
 ///
 /// Fails with [`Error::WrongLength`], leaving `out` unchanged, past 255 hash
 /// outputs.
-fn labeled_expand<const I: usize>(
+fn labeled_expand(
     suite_id: &[u8],
     prk: &Prk,
     label: &[u8],
-    info: &[&[u8]; I],
+    info: &[u8],
+    info_tail: &[u8],
     out: &mut [u8],
 ) -> Result<(), Error> {
-    let len = u16::try_from(out.len())
-        .map_err(|_| Error::WrongLength)?
-        .to_be_bytes();
-    // An unused part is empty, which adds nothing to the concatenation.
-    const { assert!(I <= 2) };
-    let mut parts: [&[u8]; 6] = [&len, VERSION, suite_id, label, &[], &[]];
-    for (slot, part) in parts.iter_mut().skip(4).zip(info) {
-        *slot = part;
-    }
-    prk.fill(&parts, out)
+    let len = match u16::try_from(out.len()) {
+        Ok(len) => len.to_be_bytes(),
+        Err(_) => return Err(Error::WrongLength),
+    };
+    prk.fill(&[&len, VERSION, suite_id, label, info, info_tail], out)
 }
 
 /// draft-ietf-hpke-pq's `DeriveKeyPair` seed: `SHAKE256.LabeledDerive(ikm,
@@ -1936,7 +1940,7 @@ mod tests {
             ),
         ] {
             labels
-                .expand(&dkp_prk, b"candidate", &[&[counter]], &mut candidate)
+                .expand(&dkp_prk, b"candidate", &[counter], b"", &mut candidate)
                 .unwrap();
             candidate[0] &= dh.candidate_mask.unwrap();
             assert_eq!(public(&candidate), hex::decode(wanted).unwrap());

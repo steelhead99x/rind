@@ -1,0 +1,356 @@
+"""Translates AAPCS subroutine theorems about rind's own ARMv7 assembly, for
+`admin/hol-axioms`, which loads it with the entries `admin/hol-axioms-armv7.toml`
+lists and the statements `admin/prove hol-light armv7` checks are the proven
+ones in `proofs/hol-light/armv7/statements.json`."""
+
+import re
+from pathlib import Path
+
+# The ABI frame includes the instruction pointer and the model's trace.
+AAPCS = {
+    "PC", "R0", "R1", "R2", "R3", "R12", "LR", "NF", "ZF", "CF", "VF", "events",
+    *(f"Q{i}" for i in (*range(4), *range(8, 16))),
+}
+
+
+def compact(source):
+    return re.sub(r"\s+", "", source)
+
+
+class Binding:
+    """Read the supported Rust signatures, calls and result conversions."""
+
+    def __init__(self, hol, entry):
+        crate, layer, arch, module, name = entry["wrapper"].split("::")
+        if (crate, layer, arch) != ("rind", "low", "arm"):
+            raise hol.Untranslatable("the wrapper is outside low::arm")
+        file = Path(hol.ROOT, "rind/src/low/arm", module + ".rs")
+        source = re.sub(r"//[^\n]*", "", file.read_text())
+        fn = re.search(rf"\bfn {name}\(([^\n]*)\)\s*->\s*([^\n]+?)\s*\{{(.*?)\n\}}", source, re.S)
+        if not fn:
+            raise hol.Untranslatable(f"no wrapper function {entry['wrapper']}")
+        args, returns, body = map(compact, fn.groups())
+        routine = entry["routine"]
+        foreign = re.search(
+            rf'#\[link_name\s*=\s*aws_lc_symbol!\("{re.escape(routine)}"\)\]\s*'
+            r'fn (\w+)\(([^()]*)\)\s*(->[^;]+)?;', source,
+        )
+        if foreign is None or not re.search(r'unsafe extern "C"\s*\{[^}]*' + re.escape(foreign[0]), source):
+            raise hol.Untranslatable(f"no C declaration of {routine} in {file.name}")
+        called, c_args, c_ret = foreign.groups()
+        arguments = [re.fullmatch(r"\w+\s*:\s*(.+)", arg) for arg in hol.split_top(c_args)]
+        if not all(arguments):
+            raise hol.Untranslatable(f"unsupported C signature of {routine}")
+        c_args = [compact(arg[1]) for arg in arguments]
+        c_ret = compact(c_ret or "")
+        call = f'asm_call!(unsafeextern"C"{called}'
+        kind = entry["binding"]
+        self.fn = f"{layer}.{arch}.{module}.{name}"
+        self.binders = []
+        self.args = {}
+        self.registers = []
+        self.result_bits = None
+        self.stack_size = entry.get("stack", 0)
+        if kind == "compare_array":
+            if (args, returns, body, c_args, c_ret) != (
+                "a:&[u8;16],b:&[u8;16]", "usize", f"unsafe{{{call}(a,b))asusize}}",
+                ["*const[u8;16]"] * 2, "->u32",
+            ):
+                raise hol.Untranslatable("the fixed compare's Rust binding changed")
+            self.binders = [("a b", "Std.Array U8 16#usize")]
+            self.args = {"a": ("ref", 16), "b": ("ref", 16)}
+            self.registers = ["a", "b"]
+            self.result_bits = 32
+        elif kind == "compare_prefix":
+            if (args, returns, body, c_args, c_ret) != (
+                "a:&[u8],b:&[u8]", "u8",
+                f"letlen=a.len().min(b.len());letacc=unsafe{{{call}(a.as_ptr(),b.as_ptr(),len))}};accasu8",
+                ["*constu8", "*constu8", "usize"], "->u32",
+            ):
+                raise hol.Untranslatable("the prefix compare's Rust binding changed")
+            self.binders = [("a b", "Slice U8")]
+            self.length = "(min a.length b.length)"
+            self.args = {"a": ("ref", self.length), "b": ("ref", self.length)}
+            self.registers = ["a", "b", None]
+            self.result_bits = 8
+        elif kind == "neon_array_out":
+            if (args, returns, c_args, c_ret) != (
+                "_:HaveNeon,scalar:&[u8;32],point:&[u8;32]", "[u8;32]",
+                ["*mut[u8;32]", "*const[u8;32]", "*const[u8;32]"], "",
+            ) or body != f"letmutout=[0u8;32];unsafe{{{call}(&mutout,scalar,point))}};out":
+                raise hol.Untranslatable("the NEON ladder's Rust binding changed")
+            self.binders = [("neon", "low.arm.cpu.HaveNeon"), ("scalar point", "Std.Array U8 32#usize")]
+            self.args = {"r": ("mut", 32), "scalar": ("ref", 32), "point": ("ref", 32)}
+            self.registers = ["r", "scalar", "point"]
+        else:
+            raise hol.Untranslatable(f"unknown Rust binding {kind}")
+        self.invocation = " ".join([self.fn, *(names for names, _ in self.binders)])
+
+
+def generate(hol, entries, stmts, vocab):
+    class Axiom(hol.Axiom):
+        def __init__(self, entry):
+            self.arch = "armv7"
+            self.vocab = vocab
+            self.checks = []
+            self.result = "r"
+            self.wrapper = Binding(hol, entry)
+            self.addresses = {}
+            self.values = {}
+            thm = entry["theorem"]
+            th = stmts.get(hol.statement_key("armv7", "theorem", thm))
+            if th is None:
+                self.fail(f"no statement of {thm}")
+            source = Path(hol.ROOT, "proofs/hol-light", entry["file"])
+            self.code, self.code_size = self.checked_code(source, entry["routine"])
+            self.results = self.subroutine(th)
+            self.name = entry["name"]
+            line = hol.line_of(source, thm)
+            self.cite = f"`{thm}` in `{source.relative_to(hol.ROOT)}:{line}`"
+
+        def checked_code(self, source, routine):
+            name = source.stem
+            binary = f"{name}.bin"
+            rows = Path(hol.ROOT, "proofs/hol-light/objects.txt").read_text().splitlines()
+            if f"proof armv7 {binary} {routine}" not in rows:
+                self.fail(f"{binary} is not extracted from {routine}")
+            # The proof asserts that the object's bytes are this list's words.
+            definitions = re.findall(
+                rf'(?m)^let (\w+) =\s*define_assert_word_list "\1"\s*'
+                rf'\(term_of_bytes \(load_file "armv7/{re.escape(binary)}"\)\)\s*(\[.*?\]);;',
+                source.read_text(), re.S,
+            )
+            if len(definitions) != 1:
+                self.fail(f"{source.name} has no unique checked byte list for {binary}")
+            name, words = definitions[0]
+            prove_bytes = hol.load(str(Path(hol.ROOT, "admin", "prove-bytes")), "prove_bytes")
+            insns = prove_bytes.listed(list(prove_bytes.tokens(words)), "armv7")
+            return name, sum(len(i.data) for i in insns)
+
+        def register(self, conditions, state, reg):
+            found = []
+            for c in conditions:
+                eq = hol.app(c, "=", 2)
+                read = eq and hol.app(eq[0], "read", 2)
+                if read and hol.is_const(read[0], reg) and read[1] == state:
+                    found.append((c, eq[1]))
+            if len(found) != 1:
+                self.fail(f"expected one {reg} register binding")
+            conditions.remove(found[0][0])
+            return found[0][1]
+
+        def bind(self, conditions, predicate, state):
+            found = [(c, a[0]) for c in conditions
+                     if (a := hol.app(c, predicate, 2)) and a[1] == state]
+            if len(found) != 1:
+                self.fail(f"expected one {predicate} binding")
+            conditions.remove(found[0][0])
+            return found[0][1]
+
+        def address(self, t):
+            if t in self.addresses:
+                return self.addresses[t], 0
+            if (a := hol.app(t, "word_sub", 2)) and a[0] in self.addresses:
+                n = hol.app(a[1], "word", 1)
+                if n and (offset := hol.numeral(n[0])) is not None and offset < 2 ** 31:
+                    return self.addresses[a[0]], -offset
+            self.fail(f"unknown address {hol.show(t)}")
+
+        def natural(self, t):
+            if hol.app(t, "val", 1) == [self.count]:
+                return self.wrapper.length
+            if (a := hol.app(t, "LENGTH", 1)) and hol.is_const(a[0], self.code):
+                return self.code_size
+            n = hol.numeral(t)
+            if n is None or n >= 2 ** 31:
+                self.fail(f"unsupported range length {hol.show(t)}")
+            return n
+
+        def region(self, addr, length):
+            base, off = self.address(addr)
+            size = self.natural(length)
+            if base == "code":
+                if not isinstance(size, int) or off < 0 or off + size > self.code_size:
+                    self.fail("a code access exceeds the checked bytes")
+            elif base == "stack":
+                if not isinstance(size, int) or off < -self.wrapper.stack_size or off + size > 0:
+                    self.fail("a stack access exceeds the callee's frame")
+            else:
+                capacity = self.wrapper.args[base][1]
+                fits = (size <= capacity if isinstance(size, int) and isinstance(capacity, int)
+                        else size == capacity)
+                if off or not fits:
+                    self.fail(f"an access exceeds {base}'s checked extent")
+            return base, off, size
+
+        def pair_region(self, pair):
+            region = hol.app(pair, ",", 2)
+            if region is None:
+                self.fail(f"not an address and length: {hol.show(pair)}")
+            return self.region(*region)
+
+        def machine(self, c):
+            if hol.app(c, "aarch32_bx_target", 1) == [self.return_address]:
+                return True
+            if hol.app(c, "aligned", 2) == [("N", 4), self.sp]:
+                return True
+            if a := hol.app(c, "aarch32_nowrap", 2):
+                self.region(*a)
+                return True
+            if a := hol.app(c, "nonoverlapping", 2):
+                ra, rb = map(self.pair_region, a)
+                separated = {"stack"} | {a for a, (mode, _) in self.wrapper.args.items() if mode == "mut"}
+                if ra[0] == rb[0] or not ({ra[0], rb[0]} & separated):
+                    self.fail(f"the call does not establish {hol.show(c)}")
+                return True
+            return False
+
+        def read(self, t, env, state, result):
+            if hol.app(t, "C_RETURN", 1) == [state] and result and self.wrapper.result_bits:
+                return "r.val"
+            a = hol.app(t, "read", 2)
+            m = a and a[1] == state and hol.app(a[0], ":>", 2)
+            b = m and hol.is_const(m[0], "memory") and hol.app(m[1], "bytes", 1)
+            if not b:
+                return None
+            base, off, size = self.pair_region(b[0])
+            if base not in self.wrapper.args:
+                self.fail(f"{hol.show(t)} is not an argument read")
+            mode, capacity = self.wrapper.args[base]
+            if (base == "r") != (mode == "mut" and result):
+                self.fail(f"cannot observe {base} in this state")
+            expr = f"{base}.val" if isinstance(capacity, int) and size == capacity else f"({base}.val.take {size})"
+            return f"(rind.spec.leNat {expr})"
+
+        def element(self, t, env, state, result):
+            # The base reader's array-element reads need its wrapper tables,
+            # which no armv7 binding builds yet.
+            a = hol.app(t, "read", 2)
+            m = a and a[1] == state and hol.app(a[0], ":>", 2)
+            if m and hol.is_const(m[0], "memory") and any(hol.app(m[1], f"bytes{8 * n}", 1) for n in (1, 2, 4, 8)):
+                self.fail(f"{hol.show(t)} is an element read, which armv7's bindings do not translate")
+            return None
+
+        def to_lean(self, t, env, state=None, result=False):
+            if result and self.wrapper.result_bits:
+                if (a := hol.app(t, "=", 2)) and hol.app(a[0], "C_RETURN", 1) == [state]:
+                    if hol.app(a[1], "word", 1) != [("N", 0)]:
+                        self.fail("only the return word's zero test is supported")
+                    return "(r.val = 0)"
+                if (a := hol.app(t, "val", 1)) and hol.app(a[0], "C_RETURN", 1) == [state]:
+                    return "r.val"
+            return super().to_lean(t, env, state, result)
+
+        def use(self, vocab):
+            if vocab.get("numeral") or "check" in vocab:
+                self.fail(f"unchecked vocabulary entry {vocab.get('hol', vocab.get('shape'))}")
+
+        def subroutine(self, th):
+            variables, body = hol.strip_forall(th)
+            implication = hol.app(body, "==>", 2)
+            e = implication and hol.app(implication[1], "ensures", 4)
+            if not e or not hol.is_const(e[0], "aarch32") or e[1][0] != "L" or e[2][0] != "L":
+                self.fail("expected an AArch32 subroutine theorem")
+            pre, post = hol.conjuncts(e[1][2]), hol.conjuncts(e[2][2])
+            initial, final = e[1][1], e[2][1]
+            code = self.register(pre, initial, "PC")
+            self.return_address = self.register(pre, initial, "LR")
+            if self.register(post, final, "PC") != self.return_address:
+                self.fail("the routine does not return to its incoming LR")
+            self.sp = None
+            if self.wrapper.stack_size:
+                self.sp = self.register(pre, initial, "SP")
+            loaded = [c for c in pre if (a := hol.app(c, "aligned_bytes_loaded", 3))
+                      and a[:2] == [initial, code] and hol.is_const(a[2], self.code)]
+            if len(loaded) != 1 or not hol.app(code, "word", 1):
+                self.fail("the entry does not load the checked bytes")
+            pre.remove(loaded[0])
+            self.addresses[code] = "code"
+            self.count = None
+            regs = self.bind(pre, "C_ARGUMENTS", initial)
+            positions = hol.hol_list(regs)
+            if len(positions) != len(self.wrapper.registers):
+                self.fail("the C arguments and the Rust call have different arity")
+            roles = {hol.app(code, "word", 1)[0], self.return_address}
+            if self.sp:
+                roles.add(self.sp)
+                self.addresses[self.sp] = "stack"
+            if len(roles) != 2 + (self.sp is not None) or not roles.issubset(variables):
+                self.fail("the machine entries must be distinct bound variables")
+            for t, binding in zip(positions, self.wrapper.registers):
+                if t not in variables or t in roles:
+                    self.fail("the C arguments must be distinct bound variables")
+                roles.add(t)
+                if binding is None:
+                    self.count = t
+                else:
+                    self.addresses[t] = binding
+            conditions = [a for c in hol.conjuncts(implication[0]) for a in hol.expand_all(c)]
+            for c in conditions:
+                if not self.machine(c):
+                    self.fail(f"unsupported premise {hol.show(c)}")
+            env = {"values": self.values}
+            for c in pre:
+                eq = hol.app(c, "=", 2)
+                read = eq and self.read(eq[0], env, initial, False)
+                if not read or eq[1] not in variables or eq[1] in roles:
+                    self.fail(f"unsupported input observation {hol.show(c)}")
+                self.values[eq[1]] = read
+                roles.add(eq[1])
+            self.check_aapcs_frame(e[3])
+            if self.wrapper.result_bits == 8:
+                bounds = []
+                for c in post:
+                    a = hol.app(c, "<", 2)
+                    v = a and hol.app(a[0], "val", 1)
+                    if v and hol.app(v[0], "C_RETURN", 1) == [final] and a[1] == ("N", 256):
+                        bounds.append(c)
+                if len(bounds) != 1:
+                    self.fail("the theorem must bound the full return word before its Rust cast")
+                post.remove(bounds[0])
+            if not post:
+                self.fail("the theorem makes no observation of the result")
+            return [self.to_lean(c, env, final, True) for c in post]
+
+        def check_aapcs_frame(self, frame):
+            regs, mem = self.frame(frame)
+            if regs - AAPCS:
+                self.fail(f"the frame clobbers {', '.join(sorted(regs - AAPCS))} outside the AAPCS")
+            for m in mem:
+                base, _, _ = self.pair_region(m)
+                if base != "stack" and self.wrapper.args.get(base, ("ref",))[0] != "mut":
+                    self.fail(f"the frame writes immutable storage {base}")
+
+        def render(self):
+            binders = " ".join(f"({name} : {ty})" for name, ty in self.wrapper.binders)
+            # Only a lone clause loses its parentheses: `↔` binds looser than `∧`.
+            result = hol.strip_parens(self.results[0]) if len(self.results) == 1 else " ∧\n      ".join(self.results)
+            return [
+                f"/-- {self.cite}. Its bytes are those of armv7-unknown-linux-gnueabihf, checked by `admin/prove hol-light`. -/",
+                f"axiom {self.name} {binders} :",
+                *([f"    {self.wrapper.length} < 2 ^ 32 →"] if self.count is not None else []),
+                f"    {self.wrapper.invocation} ⦃ r =>",
+                f"      {result} ⦄",
+                "",
+            ]
+
+    lines = [
+        "module", f"{hol.HEADER}admin/hol-axioms-armv7.toml cites.",
+        "-- Do not edit: `admin/prove bytes` regenerates it and fails on any difference.",
+        "",
+        "public import Rind.Armv7.Funs",
+        "public import Rind.Spec",
+        "@[expose] public section",
+        "open Aeneas Aeneas.Std",
+        "",
+        "namespace rind.armv7",
+        "",
+    ]
+    for entry in entries:
+        try:
+            axiom = Axiom(entry)
+            lines += axiom.render()
+        except hol.Untranslatable as exc:
+            raise hol.Untranslatable(f"{entry['name']}: {exc}") from exc
+    lines += ["end rind.armv7", ""]
+    return {"Armv7/Generated/HolLight.lean": "\n".join(lines)}

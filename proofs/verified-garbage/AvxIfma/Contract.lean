@@ -23,13 +23,14 @@ theorem pre_parts {n : Nat} {s : M.State} (h : (sig.contract A (post := post) (s
     ∃ vals, A.args ((sig.words A.ptrBits).map (·.bits A.ptrBits)) = some vals ∧
       A.wf ((sig.words A.ptrBits).map (·.bits A.ptrBits)) n s ∧
       (∀ r ∈ A.reserved n s, ∀ r' ∈ A.rd s ++ A.wr s, r.Disjoint r') ∧
-      (∀ a ∈ Sig.bufs sig.params (vals s), a.2 = false → a.1 ∈ A.rd s) := by
+      (∀ a ∈ Sig.bufs sig.params (vals s), a.2 = false → a.1 ∈ A.rd s) ∧
+      (∀ a ∈ Sig.bufs sig.params (vals s), a.2 = true → a.1 ∈ A.wr s) := by
   simp only [Sig.contract] at h
   split at h
   · exact h.elim
   · next vals hv =>
     obtain ⟨wf, hrd, hwr, -, hres, -⟩ := h
-    refine ⟨vals, hv, wf, fun r hr r' hr' => ?_, fun a ha hf => ?_⟩
+    refine ⟨vals, hv, wf, fun r hr r' hr' => ?_, fun a ha hf => ?_, fun a ha hf => ?_⟩
     · rw [hrd, hwr] at hr'
       rcases List.mem_append.1 hr' with hr' | hr'
       · obtain ⟨a, ha, rfl⟩ := List.mem_map.1 hr'
@@ -37,6 +38,8 @@ theorem pre_parts {n : Nat} {s : M.State} (h : (sig.contract A (post := post) (s
       · obtain ⟨a, ha, rfl⟩ := List.mem_map.1 hr'
         exact hres r hr a (List.mem_filter.1 ha).1
     · rw [hrd]
+      exact List.mem_map.2 ⟨a, List.mem_filter.2 ⟨by simp [ha], by simp [hf]⟩, rfl⟩
+    · rw [hwr]
       exact List.mem_map.2 ⟨a, List.mem_filter.2 ⟨by simp [ha], by simp [hf]⟩, rfl⟩
 
 /-- The precondition at a stack of `n'` bytes on `s'`, from that at `n` on
@@ -115,17 +118,19 @@ theorem exchange_pre_parts {n : Nat} {s : State} (h : (exchangeContract VG.X86_6
     (n ≠ 0 → n ≤ (s.gpr .rsp).toNat) ∧
       (∀ r ∈ stackBelow (s.gpr .rsp) n, ∀ r' ∈ s.rd ++ s.wr, r.Disjoint r') ∧
       (⟨s.gpr .rsi, 32⟩ : Region) ∈ s.rd ∧ (⟨s.gpr .rdx, 32⟩ : Region) ∈ s.rd ∧
-      (∀ r' ∈ s.rd ++ s.wr, Region.Disjoint ⟨s.gpr .rsp, 8⟩ r') := by
-  obtain ⟨vals, hv, wf, res, rd⟩ := pre_parts h
+      (∀ r' ∈ s.rd ++ s.wr, Region.Disjoint ⟨s.gpr .rsp, 8⟩ r') ∧
+      (⟨s.gpr .rdi, 32⟩ : Region) ∈ s.wr := by
+  obtain ⟨vals, hv, wf, res, rd, wr⟩ := pre_parts h
   rw [exchange_args] at hv; cases hv
   refine ⟨fun hn => ?_, fun r hr => res r (List.mem_cons_of_mem _ hr),
     rd (⟨s.gpr .rsi, 32⟩, false) ?_ rfl, rd (⟨s.gpr .rdx, 32⟩, false) ?_ rfl,
-    res _ (List.mem_cons_self ..)⟩
+    res _ (List.mem_cons_self ..), wr (⟨s.gpr .rdi, 32⟩, true) ?_ rfl⟩
   · simp only [VG.X86_64.abi] at wf
     split at wf
     · match n, hn with
       | k + 1, _ => exact wf
     · next hc => exact absurd (by decide) hc
+  · simp [Sig.bufs, exchangeSig, Elem.size]
   · simp [Sig.bufs, exchangeSig, Elem.size]
   · simp [Sig.bufs, exchangeSig, Elem.size]
 

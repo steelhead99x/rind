@@ -327,11 +327,14 @@ theorem booth_recode_w5_spec (v : U8) (hv : v.val < 64) :
     mid.p384.booth_recode_w5 v ⦃ d s => d.val = boothD v.val ∧ s.val = boothS v.val ⦄ := by
   unfold mid.p384.booth_recode_w5
   step*
+  -- `sign` passes through `black_box`, the value itself.
+  simp only [core.hint.black_box, bind_ok]
+  step*
   have hd : d2.bv = recodeD v.bv := by
-    simp [d2_post, i9_post1, i10_post1, d1_post1, i6_post1, i8_post1, i7_post, d_post, i5_post, i4_post,
-      i3_post, i2_post1, sign_post, i1_post, i_post1, recodeD, UScalar.cast_bv_eq]
-  have hs : i11.bv = recodeS v.bv := by
-    simp [i11_post1, sign_post, i1_post, i_post1, recodeS]
+    simp [d2_post, i11_post1, i10_post1, d1_post1, i9_post1, i8_post, i7_post1, d_post, i6_post, i3_post1,
+      i5_post, i4_post, i2_post, i1_post, i_post1, recodeD, UScalar.cast_bv_eq]
+  have hs : i12.bv = recodeS v.bv := by
+    simp [i12_post1, i2_post, i1_post, i_post1, recodeS]
   have h := recode_ok v.bv (by simpa using hv)
   simp only [UScalar.val, hd, hs]
   exact h
@@ -712,7 +715,8 @@ theorem into_range_check_spec (sc : mid.p384.Scalar) :
       else r = .Err (.KeyRejected .ScalarOutOfRange) ⦄ := by
   unfold mid.p384.Scalar.into_range_check mid.p384.Scalar.is_zero
     mid.p384.Scalar.Insts.CoreDefaultDefault.default core.default.DefaultArray.default low.ct.into_public
-  simp only [core.convert.IntoFrom.into, error.Error.Insts.CoreConvertFromKeyFormatError.from]
+  simp only [core.convert.IntoFrom.into, error.Error.Insts.CoreConvertFromKeyFormatError.from, lift,
+    bind_ok, low.ct.opaque, U64.Insts.RindLowCtOpaque.opaque, low.ct.opaque_u64]
   step as ⟨red, hred⟩
   step as ⟨b, hb⟩
   step as ⟨b1, hb1⟩
@@ -721,15 +725,28 @@ theorem into_range_check_spec (sc : mid.p384.Scalar) :
     rw [hb, hred]; exact decide_eq_decide.mpr (Nat.mod_eq_iff_lt (by omega))
   have hb1v : b1 = decide (wordsNat sc.val = 0) := by
     rw [hb1]; congr 2
+  -- The verdict is a word, 1 exactly when `b` holds and `b1` does not.
+  have hword : core.convert.num.FromU64Bool.from b &&& (core.convert.num.FromU64Bool.from b1 ^^^ 1#u64) =
+      if b && !b1 then 1#u64 else 0#u64 := by
+    cases b <;> cases b1 <;> decide
+  rw [hword]
   subst hbv hb1v
   by_cases hr : 0 < wordsNat sc.val ∧ wordsNat sc.val < n384
   · have h0 : wordsNat sc.val ≠ 0 := by omega
-    simp [hr, h0]
+    simp only [hr, h0, decide_true, decide_false, Bool.not_false, Bool.and_self, ↓reduceIte]
+    split
+    · simp
+    · contradiction
   · simp only [hr, ↓reduceIte]
-    by_cases h0 : wordsNat sc.val = 0
-    · simp [h0]
-    · have : ¬ wordsNat sc.val < n384 := fun h => hr ⟨by omega, h⟩
-      simp [this, h0]
+    have hv : (decide (wordsNat sc.val < n384) && !decide (wordsNat sc.val = 0)) = false := by
+      by_cases h0 : wordsNat sc.val = 0
+      · simp [h0]
+      · have : ¬ wordsNat sc.val < n384 := fun h => hr ⟨by omega, h⟩
+        simp [this]
+    simp only [hv, Bool.false_eq_true, ↓reduceIte]
+    split
+    · contradiction
+    · simp
 
 theorem be_any_size_48_spec (s : Slice U8) (h : s.length = 48) :
     mid.util.big_endian_slice_any_size_to_u64x6 s ⦃ o =>
@@ -1027,6 +1044,12 @@ theorem encode_public_key_spec (h : Runs) (hvg : RunsP384) (k : mid.p384.Private
 /-- `p384Agree`'s fields, which the theorems below rewrite to, so `step` finds
 their specs. -/
 theorem p384Agree_random : high.agreement.p384Agree.random = mid.p384.PrivateKey.generate := rfl
+
+/-- The translated `Agree::random` calls `new_random`, which
+`Rind.X86_64.P384Dispatch` models as `generate`, so `p384Agree` replaces only that
+call: a change to the macro's `random` fails here. -/
+theorem p384Agree_translated_random :
+    high.curve.P384.Insts.RindHighAgreementAgreePrivateKey.random = mid.p384.PrivateKey.new_random := rfl
 
 theorem p384Agree_load :
     high.agreement.p384Agree.load = high.curve.P384.Insts.RindHighAgreementAgreePrivateKey.load := rfl

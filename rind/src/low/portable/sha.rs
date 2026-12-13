@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0 OR ISC OR MIT-0
 
-//! SHA-1 on rind's portable code in `generic`, as armv7 runs it without the
-//! crypto extension, and the SHA-2 family on aws-lc's C block functions in
+//! SHA-1 on rind's portable code in `generic`, and the SHA-2 family on aws-lc's C block functions in
 //! Rust, `generic::sha256` and `generic::sha512`. On x86_64 those took
 //! 0.83-0.93 of aws-lc's own C's time for SHA-256 and 0.94-1.00 for SHA-512
 //! from 32 B to 16 KB, where HACL*'s verified `Hacl_Hash_SHA2`, which this

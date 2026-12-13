@@ -1,7 +1,7 @@
 module
 public import Rind.X86_64.MlKemSample
 @[expose] public section
-open Aeneas Aeneas.Std Result rind.spec Spec Spec.MLKEM rind.spec.mlkem rind.spec.s2n
+open Aeneas Aeneas.Std Result rind.spec Spec Spec.MLKEM rind.spec.mlkem rind.spec.s2n rind.x86_64.mlkem
 
 /-!
 # x86_64's interleaved ML-KEM-768 key generation: the rows
@@ -15,9 +15,10 @@ for row 0, keygen's two remaining SHAKE256 noise samples, and for rows 1 and
 `shake128_keygen_row_noise_spec` and `shake128_keygen_row_hash_spec` state
 both lanes in FIPS 202's terms, over the four-way Keccak-f's contract
 (`keccak_nof4_f1600_spec`), and `keygen_row_noise_spec` and
-`keygen_row_hash_spec` the row's polynomials: each is FIPS 203's
-`SampleNTT` of its input, in the NTT domain's order, given that `SampleNTT`
-finishes on it (`Halts`).
+`keygen_row_hash_spec` and `keygen_row_noise_dspec` / `keygen_row_hash_dspec`
+the row's polynomials: each returns FIPS 203's `SampleNTT` of its inputs when
+`SampleNTT` finishes on them (`Halts`), and diverges without failing or
+panicking otherwise.
 -/
 
 namespace rind.x86_64
@@ -632,6 +633,119 @@ theorem keygen_row_hash_spec (hv : Simd) (h : RunsSha3) (rho : Std.Array U8 32#u
     (fun j hj => by rw [rowMsg_eq rho ρ hρ]; exact hH j hj) (row_holds rho ρ hρ row.val hH) smp hsm t ht output
     as ⟨t2, out, hout⟩
   exact ⟨hh, hout⟩
+
+/-- `keygen_unpack` without a termination hypothesis: it never fails, and if it
+returns, `SampleNTT` finishes on all three inputs and the row holds their
+unpacked polynomials. -/
+theorem keygen_unpack_dspec (hv : Simd) (h : RunsSha3) (M : ℕ → List Byte) (F : ℕ → Polynomial)
+    (hF : ∀ j < 3, Halts (M j) → ∀ out : List I16, Sampled (M j) out → Holds 0 3328 256 out (F j))
+    (samples : Std.Array (Std.Array U8 504#usize) 3#usize)
+    (hsm : ∀ j < 3, bv (samples.val[j]!).val = shake128 (M j) 504)
+    (tails : Std.Array (mid.sha3.SqueezingSponge 168#usize) 3#usize)
+    (ht : ∀ j < 3, Squeezing (tails.val[j]!) shakePad (M j) 3) (output : Std.Array Poly 3#usize) :
+    mid.mlkem.sample_ntt.keygen_unpack samples tails output ⦃ r =>
+      (∀ j < 3, Halts (M j)) ∧ ∀ j < 3, NHolds 0 3328 (r.2.val[j]!).val (F j) ⦄div := by
+  unfold mid.mlkem.sample_ntt.keygen_unpack mid.mlkem.sample_ntt.keygen_unpack_loop
+  refine range_loop_dspec 3 (fun i (s : Std.Array (mid.sha3.SqueezingSponge 168#usize) 3#usize ×
+      Std.Array Poly 3#usize) =>
+      (∀ j < i, Halts (M j)) ∧ (∀ j < i, NHolds 0 3328 (s.2.val[j]!).val (F j)) ∧
+      ∀ j, i ≤ j → j < 3 → Squeezing (s.1.val[j]!) shakePad (M j) 3)
+    (fun (r : Std.Array (mid.sha3.SqueezingSponge 168#usize) 3#usize × Std.Array Poly 3#usize) =>
+      (∀ j < 3, Halts (M j)) ∧ ∀ j < 3, NHolds 0 3328 (r.2.val[j]!).val (F j)) _ ?_
+    { start := 0#usize, «end» := 3#usize } (tails, output) (by simp) (by simp)
+    ⟨fun j hj => absurd hj (by simp), fun j hj => absurd hj (by simp), fun j _ hj => ht j hj⟩
+  rintro it ⟨tls, outs⟩ he hs ⟨hHdone, hdone, htls⟩
+  simp only at hHdone hdone htls ⊢
+  unfold mid.mlkem.sample_ntt.keygen_unpack_loop.body
+  step as ⟨o, it1, ho, he1⟩
+  split_ifs at ho with hlt
+  · obtain ⟨rfl, hst⟩ := ho
+    simp only
+    have ht3 : it.start.val < 3 := by omega
+    step as ⟨a, ha⟩
+    step as ⟨ss, back, hss, hback⟩
+    step as ⟨a1, back1, _, hback1⟩
+    have hsm' : bv a.val = shake128 (M it.start.val) 504 := by
+      rw [ha, ← getElem!_pos samples.val it.start.val (by simp; omega)]
+      exact hsm _ ht3
+    have hss' : Squeezing ss shakePad (M it.start.val) 3 := by
+      rw [hss, ← getElem!_pos tls.val it.start.val (by simp; omega)]
+      exact htls _ le_rfl ht3
+    step with dspec_of_spec_and_halts
+      (fun hH => sample_from_spec hv h (M it.start.val) hH a hsm' ss hss' a1)
+      (sample_from_dspec hv h (M it.start.val) a hsm' ss hss' a1) as ⟨ss1, a2, hHj, hv2⟩
+    step as ⟨a3, back2, ha3, hback2⟩
+    have ha3' : a3 = a2 := by
+      rw [ha3, hback1]
+      simp only [Std.Array.set_val_eq]
+      rw [← getElem!_pos _ it.start.val (by simp; omega), getElem!_set_self _ _ _ (by simp; omega)]
+    step with poly_unpack_spec hv a3 0 3328 (F it.start.val) (by rw [ha3']; exact hF _ ht3 hHj _ hv2) as ⟨a4, ha4⟩
+    apply (WP.dspec_ok _).2; dsimp only
+    refine ⟨by rw [he1]; exact he, hst, ht3, fun j hj => ?_, fun j hj => ?_, fun j hj hj3 => ?_⟩
+    · by_cases hji : j = it.start.val
+      · subst hji; exact hHj
+      · exact hHdone j (by omega)
+    · rw [hback2, hback1, Std.Array.set_val_eq, Std.Array.set_val_eq, List.set_set]
+      by_cases hji : j = it.start.val
+      · subst hji
+        rw [getElem!_set_self _ _ _ (by simp; omega)]
+        exact ha4
+      · rw [getElem!_set_ne _ _ _ _ (Ne.symm hji)]
+        exact hdone j (by omega)
+    · rw [hback, Std.Array.set_val_eq, getElem!_set_ne _ _ _ _ (by omega)]
+      exact htls j (by omega) hj3
+  · obtain ⟨rfl, _⟩ := ho
+    apply (WP.dspec_ok _).2
+    have : it.start.val = 3 := by omega
+    rw [this] at hHdone hdone
+    exact ⟨hHdone, hdone⟩
+
+/-- `keygen_row_noise` without a termination hypothesis. -/
+theorem keygen_row_noise_dspec (hv : Simd) (h : RunsSha3) (rho : Std.Array U8 32#usize) (ρ : 𝔹 32)
+    (hρ : bv rho.val = ρ.toList) (row : U8) (i : ℕ) (hi : row.val = i)
+    (seed : Std.Array U8 32#usize) (noise : Std.Array (Std.Array U8 128#usize) 2#usize)
+    (output : Std.Array Poly 3#usize) :
+    mid.mlkem.sample_ntt.keygen_row_noise rho row seed noise output ⦃ r =>
+      (∀ j : ℕ, j < 3 → Halts (ρ ‖ #v[(j : Byte)] ‖ #v[(i : Byte)]).toList) ∧
+        (∀ n < 2, bv (r.1.val[n]!).val = shake256 (prfInput seed n) 128) ∧
+        ∀ j : ℕ, j < 3 → NHolds 0 3328 (r.2.val[j]!).val (SampleNTT (ρ ‖ #v[(j : Byte)] ‖ #v[(i : Byte)])) ⦄div := by
+  subst hi
+  unfold mid.mlkem.sample_ntt.keygen_row_noise
+  step with keygen_inputs_spec rho row as ⟨inputs, hin⟩
+  step with shake128_keygen_row_noise_spec h _ inputs hin seed noise _ as ⟨t, n1, smp, ht, hn, hsm⟩
+  step with keygen_unpack_dspec hv h (rowMsg rho row.val)
+    (fun j => SampleNTT (ρ ‖ #v[(j : Byte)] ‖ #v[((row.val : ℕ) : Byte)]))
+    (fun j hj hHj out hs => by
+      rw [rowMsg_eq rho ρ hρ] at hHj hs
+      exact sampled_holds _ hHj out hs) smp hsm t ht output as ⟨t2, out, hH, hout⟩
+  apply (WP.dspec_ok _).2
+  refine ⟨fun j hj => ?_, hn, hout⟩
+  have := hH j hj
+  rwa [rowMsg_eq rho ρ hρ] at this
+
+/-- `keygen_row_hash` without a termination hypothesis. -/
+theorem keygen_row_hash_dspec (hv : Simd) (h : RunsSha3) (rho : Std.Array U8 32#usize) (ρ : 𝔹 32)
+    (hρ : bv rho.val = ρ.toList) (row : U8) (i : ℕ) (hi : row.val = i)
+    (hash : mid.sha3.Sha3Context 136#usize 32#usize) (m : List U8) (hc : Sha3Hashed hash m)
+    (hm : m.length % 136 = 0) (blocks : Slice (Std.Array U8 136#usize)) (hbl : blocks.length ≤ 3)
+    (output : Std.Array Poly 3#usize) :
+    mid.mlkem.sample_ntt.keygen_row_hash rho row hash blocks output ⦃ r =>
+      (∀ j : ℕ, j < 3 → Halts (ρ ‖ #v[(j : Byte)] ‖ #v[(i : Byte)]).toList) ∧
+        Sha3Hashed r.1 (m ++ blocks.val.flatMap (·.val)) ∧
+        ∀ j : ℕ, j < 3 → NHolds 0 3328 (r.2.val[j]!).val (SampleNTT (ρ ‖ #v[(j : Byte)] ‖ #v[(i : Byte)])) ⦄div := by
+  subst hi
+  unfold mid.mlkem.sample_ntt.keygen_row_hash
+  step with keygen_inputs_spec rho row as ⟨inputs, hin⟩
+  step with shake128_keygen_row_hash_spec h _ inputs hin hash m hc hm blocks hbl _ as ⟨t, hash1, smp, ht, hh, hsm⟩
+  step with keygen_unpack_dspec hv h (rowMsg rho row.val)
+    (fun j => SampleNTT (ρ ‖ #v[(j : Byte)] ‖ #v[((row.val : ℕ) : Byte)]))
+    (fun j hj hHj out hs => by
+      rw [rowMsg_eq rho ρ hρ] at hHj hs
+      exact sampled_holds _ hHj out hs) smp hsm t ht output as ⟨t2, out, hH, hout⟩
+  apply (WP.dspec_ok _).2
+  refine ⟨fun j hj => ?_, hh, hout⟩
+  have := hH j hj
+  rwa [rowMsg_eq rho ρ hρ] at this
 
 /-! ## Lists the interleaved key generation assembles -/
 

@@ -1,0 +1,151 @@
+#!/usr/bin/env python3
+"""Exercise the dependents `admin/prove` reruns, on a fixture and the real fork."""
+
+import runpy
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+DEPENDENTS = runpy.run_path(str(ROOT / "admin/prove-fork-dependents"))
+FORK = ROOT / "thirdparty/s2n-bignum"
+
+NEEDS_HELPER = 'needs "x86/proofs/helper.ml";;\n'
+NEEDS_ALONE = 'needs "x86/proofs/alone.ml";;\n'
+NEEDS_BASE = 'needs "x86/proofs/base.ml";;\n'
+
+MAKEFILE = """\
+%.correct: %.native ; run
+d/user.native: d/base.native
+d/wide.native: \
+    d/base.native d/other.native
+d/ghost.native: d/base.native
+"""
+
+
+def dependents(fork, sub, *changed):
+    return sorted(DEPENDENTS["dependents"](fork, sub, list(changed)).proofs)
+
+
+def objects(fork, sub, *changed):
+    return sorted(DEPENDENTS["dependents"](fork, sub, list(changed)).objects)
+
+
+class FixtureTests(unittest.TestCase):
+    def setUp(self):
+        work = tempfile.TemporaryDirectory()
+        self.addCleanup(work.cleanup)
+        self.fork = Path(work.name)
+        self.write("x86/Makefile", MAKEFILE)
+        for name in ("base", "other", "user", "wide", "top", "loader", "alone", "viahelper"):
+            self.routine(name)
+        # `user` composes `base` as the Makefile says, `top` composes `user`
+        # only as its proof loads it, `loader` loads `base` and nothing else.
+        self.write("x86/proofs/user.ml", 'needs "x86/proofs/base.ml";;\n')
+        self.write("x86/proofs/top.ml", 'needs "x86/proofs/user.ml";;\n')
+        self.write("x86/proofs/loader.ml", 'needs "x86/proofs/base.ml";;\nloadt "Library/words.ml";;\n')
+        # A proof reaches a routine's proof through a file that is no routine.
+        self.write("x86/proofs/helper.ml", 'needs "x86/proofs/other.ml";;\n')
+        self.write("x86/proofs/viahelper.ml", 'needs "x86/proofs/helper.ml";;\n')
+
+    def write(self, path, text=""):
+        path = self.fork / path
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+
+    def routine(self, name):
+        self.write(f"x86/d/{name}.S")
+        self.write(f"x86/proofs/{name}.ml")
+
+    def test_isolated(self):
+        self.assertEqual(dependents(self.fork, "x86", "d/alone.S"), ["d/alone"])
+
+    def test_makefile_dependent(self):
+        self.assertEqual(
+            dependents(self.fork, "x86", "d/other.S"),
+            ["d/other", "d/viahelper", "d/wide"],
+        )
+
+    def test_import_only_dependent(self):
+        self.assertIn("d/loader", dependents(self.fork, "x86", "d/base.S"))
+
+    def test_transitive_dependent(self):
+        # `top` reaches `base` only through `user`, whose own edge is the Makefile's.
+        self.assertEqual(
+            dependents(self.fork, "x86", "d/base.S"),
+            ["d/base", "d/loader", "d/top", "d/user", "d/wide"],
+        )
+
+    def test_import_through_a_file_that_is_no_routine(self):
+        self.assertIn("d/viahelper", dependents(self.fork, "x86", "d/other.S"))
+
+    def test_rule_without_routine_reruns_nothing(self):
+        self.assertNotIn("d/ghost", dependents(self.fork, "x86", "d/base.S"))
+
+    def test_unknown_routine_fails(self):
+        with self.assertRaisesRegex(DEPENDENTS["Error"], "d/nope.S names no routine"):
+            dependents(self.fork, "x86", "d/nope.S")
+
+    def test_missing_fork_file_fails(self):
+        self.write("x86/proofs/alone.ml", 'needs "x86/proofs/gone.ml";;\n')
+        with self.assertRaisesRegex(DEPENDENTS["Error"], "gone.ml"):
+            dependents(self.fork, "x86", "d/alone.S")
+
+    def test_objects_include_loaded_proofs_the_makefile_does_not_build(self):
+        # `loader` loads `base` only by import, so its proof reads base's objects.
+        self.assertEqual(
+            objects(self.fork, "x86", "d/base.S"),
+            ["d/base", "d/loader", "d/top", "d/user", "d/wide"],
+        )
+        self.assertEqual(objects(self.fork, "x86", "d/loader.S"), ["d/base", "d/loader"])
+
+    def test_cycle_members_each_reach_the_whole_cycle(self):
+        self.write("x86/proofs/alone.ml", NEEDS_HELPER)
+        self.write("x86/proofs/helper.ml", NEEDS_ALONE + NEEDS_BASE)
+        self.assertIn("d/alone", dependents(self.fork, "x86", "d/base.S"))
+
+    def test_import_cycle_terminates(self):
+        self.write("x86/proofs/alone.ml", 'needs "x86/proofs/alone.ml";;\n')
+        self.assertEqual(dependents(self.fork, "x86", "d/alone.S"), ["d/alone"])
+
+
+class ForkTests(unittest.TestCase):
+    def test_isolated_routine(self):
+        self.assertEqual(
+            dependents(FORK, "x86", "mlkem/mlkem_reduce.S"), ["mlkem/mlkem_reduce"]
+        )
+
+    def test_makefile_dependent_and_transitive_dependent(self):
+        # `p521_jscalarmul` lists `p521_jadd`, which lists `bignum_mul_p521`.
+        found = dependents(FORK, "x86", "p521/bignum_mul_p521.S")
+        self.assertIn("p521/p521_jadd", found)
+        self.assertIn("p521/p521_jscalarmul", found)
+
+    def test_import_only_dependent(self):
+        # The Makefile lists only `bignum_mod_n521_9` for this one.
+        self.assertIn(
+            "p521/p521_jscalarmul_alt",
+            dependents(FORK, "x86", "p521/bignum_mod_p521_9.S"),
+        )
+        # Its proof loads `bignum_mod_n521_9_alt`, which the Makefile never builds.
+        self.assertIn(
+            "p521/bignum_mod_n521_9_alt",
+            objects(FORK, "x86", "p521/bignum_mod_p521_9.S"),
+        )
+
+    def test_every_proof_resolves(self):
+        # One call over every routine reads every proof's loads, so a load the
+        # fork lacks fails here rather than on the day a change reaches it.
+        for sub in ("x86", "arm"):
+            routines = [
+                f"{path.parent.name}/{path.name}"
+                for path in sorted((FORK / sub).glob("*/*.S"))
+                if (FORK / sub / "proofs" / f"{path.stem}.ml").is_file()
+            ]
+            self.assertEqual(
+                dependents(FORK, sub, *routines), sorted(r[:-2] for r in routines)
+            )
+
+
+if __name__ == "__main__":
+    unittest.main()

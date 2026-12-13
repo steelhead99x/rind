@@ -711,6 +711,10 @@ theorem hashBlocks_congr {m m' : Nat → List (BitVec 32)} (H : List (BitVec 32)
 
 /-! ## The routine -/
 
+/-- A caller's blocks up to its declared count. No memory represents later blocks. -/
+def inputBlocks (s : Rind.AArch64.State) (i : Nat) : List (BitVec 32) :=
+  if i < (s.vg.gpr .x2).toNat then msgs s.vg.mem (s.vg.gpr .x1) i else []
+
 /-- The eight words of the state at `a`, each read little-endian, as the
 caller's `uint32_t[8]` holds them. -/
 def words8 (m : Mem) (a : Addr) : List (BitVec 32) :=
@@ -765,7 +769,7 @@ unchanged; and the registers AAPCS64 makes the callee save, the stack pointer
 and the return address in `x30` among them, are as they were, with `x29`. -/
 structure Post (s s' : Rind.AArch64.State) : Prop where
   state : words8 s'.vg.mem (s.vg.gpr .x0) =
-    s2n.hashBlocks (msgs s.vg.mem (s.vg.gpr .x1)) (words8 s.vg.mem (s.vg.gpr .x0)) (s.vg.gpr .x2).toNat
+    s2n.hashBlocks (inputBlocks s) (words8 s.vg.mem (s.vg.gpr .x0)) (s.vg.gpr .x2).toNat
   mem : ∀ a, ¬ (stateR s).Contains a 1 → ¬ (frameR s).Contains a 1 → s'.vg.mem a = s.vg.mem a
   abi : VG.AArch64.abiPreserved s.vg s'.vg
   x29 : s'.x29 = s.x29
@@ -864,7 +868,10 @@ theorem correct (s : Rind.AArch64.State) (h : Pre s) :
   refine ⟨s₃, ?_, ⟨?_, fun a ha hf => ?_, ⟨fun r hr => ?_, ?_, fun r hr => ?_⟩, ?_⟩⟩
   · have := Exec.seq (Exec.block e₁) (Exec.seq e₂ (Exec.block e₃))
     rwa [hx0₂, hsp₂, hx1₁, hx3₁] at this
-  · rw [hm₃, hx0₂, f₂.mem, words8_write, hv0₂, hv1₂]
+  · have bounded : s2n.hashBlocks (inputBlocks s) (words8 s.vg.mem (s.vg.gpr .x0)) (s.vg.gpr .x2).toNat =
+        s2n.hashBlocks (msgs s.vg.mem (s.vg.gpr .x1)) (words8 s.vg.mem (s.vg.gpr .x0)) (s.vg.gpr .x2).toNat :=
+      hashBlocks_congr _ (by intro i hi; simp [inputBlocks, hi])
+    rw [bounded, hm₃, hx0₂, f₂.mem, words8_write, hv0₂, hv1₂]
     simp only [abcd, efgh, vword_ofVWords_0, vword_ofVWords_1, vword_ofVWords_2, vword_ofVWords_3]
     exact list8 _ (s2n.length_hashBlocks _ _ (by simp [words8]) _)
   · rw [hm₃, hx0₂, state_other _ _ _ _ _ ha, f₂.mem, hm₁, frame_other _ _ _ _ _ hf]

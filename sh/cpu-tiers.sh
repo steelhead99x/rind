@@ -100,7 +100,7 @@ for tier in "${tiers[@]}"; do
         if [[ $tier == *RIND_CPU_DISABLE_aes=1* ]]; then
             tests+=' | package(=rind-rustls) | package(=rind-dimpl) | package(=rind-str0m)'
         fi
-        env "${mask[@]}" cargo nextest run --workspace --exclude rind-fips \
+        env "${mask[@]}" cargo nextest run --workspace \
             --cargo-profile test-fast -E "$tests"
         env "${mask[@]}" "${release_tests[@]}"
     else

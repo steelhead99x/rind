@@ -1,9 +1,9 @@
 module
-public import Rind.X86_64.Funs
+public import Rind.X86_64.MlKem.Funs
 public import Rind.MlKem
 @[expose] public section
 
-open Aeneas Aeneas.Std Result Spec.MLKEM
+open Aeneas Aeneas.Std Result Spec.MLKEM rind.x86_64.mlkem
 
 /-!
 # Portable ML-KEM coefficient reduction and Montgomery conversion
@@ -15,16 +15,16 @@ rind's Rust and use FIPS 203's field `Zq` (§2.4.1).
 
 namespace rind.x86_64.MlKemPortable
 
-open low.generic.mlkem_poly
+open mlkem.low.generic.mlkem_poly
 
-private theorem i16_bounds (a : I16) : -32768 ≤ a.val ∧ a.val < 32768 := by
+theorem i16_bounds (a : I16) : -32768 ≤ a.val ∧ a.val < 32768 := by
   scalar_tac
 
-private theorem bmod16_eq {a : ℤ} (lo : -32768 ≤ a) (hi : a < 32768) :
+theorem bmod16_eq {a : ℤ} (lo : -32768 ≤ a) (hi : a < 32768) :
     a.bmod 65536 = a :=
   Aeneas.Arith.Int.bmod_pow2_eq_of_inBounds 15 a lo hi
 
-private theorem bmod32_eq {a : ℤ} (lo : -2147483648 ≤ a) (hi : a < 2147483648) :
+theorem bmod32_eq {a : ℤ} (lo : -2147483648 ≤ a) (hi : a < 2147483648) :
     a.bmod 4294967296 = a :=
   Aeneas.Arith.Int.bmod_pow2_eq_of_inBounds 31 a lo hi
 
@@ -70,11 +70,13 @@ theorem barrett_reduce_spec (a : I16) :
   rw [bmod16_eq (by omega) (by omega)]
   exact ⟨hr.1, hr.2, by push_cast; norm_num⟩
 
-/-- Montgomery reduction gives a representative of `a * 2⁻¹⁶` in
-`[-3328, 3328]` for the input interval used by the portable arithmetic. -/
-theorem montgomery_reduce_spec (a : I32) (ha : -109084672 < a.val ∧ a.val < 109084672) :
+/-- Montgomery reduction gives a representative of `a * 2⁻¹⁶` for any input
+whose difference from `t * q` cannot overflow: `65536 * r` is `a` less a
+multiple `t * q` of `q` with `|t| ≤ 2 ^ 15`. -/
+theorem montgomery_reduce_spec' (a : I32) (ha : |a.val| ≤ 2038398975) :
     montgomery_reduce a ⦃ r =>
-      -3328 ≤ r.val ∧ r.val ≤ 3328 ∧ (65536 : Zq) * (r.val : Zq) = (a.val : Zq) ⦄ := by
+      |65536 * r.val - a.val| ≤ 109084672 ∧ (65536 : Zq) * (r.val : Zq) = (a.val : Zq) ⦄ := by
+  have ha' := abs_le.mp ha
   unfold montgomery_reduce
   step as ⟨lo, hlo⟩
   have hl : (lo.val : ℤ) = a.val % 65536 := by
@@ -117,13 +119,49 @@ theorem montgomery_reduce_spec (a : I32) (ha : -109084672 < a.val ∧ a.val < 10
     rfl
   have hexact : 65536 * quotient.val = difference.val := by
     rw [hqr, Int.mul_ediv_cancel_of_dvd hdiv]
-  have hbounds : -3328 ≤ quotient.val ∧ quotient.val ≤ 3328 := by omega
+  have hbounds : -32768 ≤ quotient.val ∧ quotient.val < 32768 := by omega
   simp only [IScalar.cast_val_eq, show (2 ^ min IScalarTy.I16.numBits IScalarTy.I32.numBits : ℕ) = 65536 by decide]
-  rw [bmod16_eq (by omega) (by omega)]
-  refine ⟨hbounds.1, hbounds.2, ?_⟩
+  rw [bmod16_eq hbounds.1 hbounds.2]
+  refine ⟨abs_le.mpr ⟨by omega, by omega⟩, ?_⟩
   have hcast := congrArg (fun x : ℤ => (x : Zq)) (hexact.trans hd)
   push_cast at hcast
   simpa using hcast
+
+/-- Montgomery reduction gives a representative of `a * 2⁻¹⁶` in
+`[-3328, 3328]` for the input interval used by the portable arithmetic. -/
+theorem montgomery_reduce_spec (a : I32) (ha : -109084672 < a.val ∧ a.val < 109084672) :
+    montgomery_reduce a ⦃ r =>
+      -3328 ≤ r.val ∧ r.val ≤ 3328 ∧ (65536 : Zq) * (r.val : Zq) = (a.val : Zq) ⦄ := by
+  apply WP.spec_mono (montgomery_reduce_spec' a (abs_le.mpr ⟨by omega, by omega⟩))
+  intro r ⟨hb, hc⟩
+  have := abs_le.mp hb
+  exact ⟨by omega, by omega, hc⟩
+
+/-- Field multiplication, scaled by `2^-16`: `65536 * r` is `a * b` less a
+multiple `t * q` of `q` with `|t| ≤ 2 ^ 15`. -/
+theorem fqmul_spec' (a b : I16) :
+    fqmul a b ⦃ r =>
+      |65536 * r.val - a.val * b.val| ≤ 109084672 ∧
+        (65536 : Zq) * (r.val : Zq) = (a.val : Zq) * (b.val : Zq) ⦄ := by
+  have ha := i16_bounds a
+  have hb := i16_bounds b
+  have haa : |a.val| ≤ 32768 := abs_le.mpr ⟨ha.1, by omega⟩
+  have hbb : |b.val| ≤ 32768 := abs_le.mpr ⟨hb.1, by omega⟩
+  have hbound : |a.val * b.val| ≤ 1073741824 := by
+    rw [abs_mul]
+    exact mul_le_mul haa hbb (abs_nonneg _) (by decide)
+  have hab := abs_le.mp hbound
+  unfold fqmul
+  step as ⟨a32, ha32⟩
+  step as ⟨b32, hb32⟩
+  step as ⟨p, hp⟩
+  have hprod : p.val = a.val * b.val := by
+    rw [hp, core.num.I32.wrapping_mul_val_eq]
+    simp only [ha32, hb32, IScalar.val_mod_pow_greater_numBits _ _ (by decide : IScalarTy.I16.numBits ≤ IScalarTy.I32.numBits)]
+    exact bmod32_eq (by omega) (by omega)
+  apply WP.spec_mono (montgomery_reduce_spec' p (abs_le.mpr ⟨by omega, by omega⟩))
+  intro r hr
+  exact ⟨by rw [← hprod]; exact hr.1, by rw [hr.2, hprod, Int.cast_mul]⟩
 
 /-- Field multiplication by a centered constant, scaled by `2^-16`. -/
 theorem fqmul_spec (a b : I16) (hb : |b.val| ≤ 1664) :
@@ -135,21 +173,25 @@ theorem fqmul_spec (a b : I16) (hb : |b.val| ≤ 1664) :
     rw [abs_mul]
     exact mul_le_mul haa hb (abs_nonneg _) (by decide)
   have hab := abs_le.mp hbound
-  unfold fqmul
-  step as ⟨a32, ha32⟩
-  step as ⟨b32, hb32⟩
-  step as ⟨p, hp⟩
-  have hprod : p.val = a.val * b.val := by
-    rw [hp, core.num.I32.wrapping_mul_val_eq]
-    simp only [ha32, hb32, IScalar.val_mod_pow_greater_numBits _ _ (by decide : IScalarTy.I16.numBits ≤ IScalarTy.I32.numBits)]
-    exact bmod32_eq (by omega) (by omega)
-  apply WP.spec_mono (montgomery_reduce_spec p (by rw [hprod]; omega))
-  intro r hr
-  exact ⟨hr.1, hr.2.1, by rw [hr.2.2, hprod, Int.cast_mul]⟩
+  apply WP.spec_mono (fqmul_spec' a b)
+  intro r ⟨h1, h2⟩
+  have := abs_le.mp h1
+  exact ⟨by omega, by omega, h2⟩
+
+/-- The value barrier `low::ct::opaque` on an `i16` is the identity: it sign
+extends the value to a `u32` and truncates it back. -/
+private theorem opaque_i16 (x : I16) : low.ct.opaque I16.Insts.RindLowCtOpaque x = ok x := by
+  simp only [low.ct.opaque, I16.Insts.RindLowCtOpaque.opaque, low.ct.opaque_u32, lift, bind_ok]
+  congr 1
+  rw [IScalar.eq_equiv_bv_eq, UScalar.hcast_bv_eq, IScalar.hcast_bv_eq]
+  ext i hi
+  simp only [BitVec.getElem_setWidth, BitVec.getLsbD_signExtend]
+  simp [show i < 32 by simp at hi; omega, show i < 16 by simpa using hi, BitVec.getLsbD_eq_getElem]
 
 private def canonical (x : I16) : Result I16 := do
   let t ← barrett_reduce x
-  let sign ← t >>> 15#i32
+  let mask ← t >>> 15#i32
+  let sign ← low.ct.opaque I16.Insts.RindLowCtOpaque mask
   ok (core.num.I16.wrapping_add t (sign &&& Q))
 
 /-- Canonical representative of the same FIPS 203 coefficient. -/
@@ -160,6 +202,7 @@ private theorem canonical_spec (x : I16) : canonical x ⦃ y => Reduced x y ⦄ 
   unfold canonical
   step with barrett_reduce_spec as ⟨t, hlo, hhi, ht⟩
   step as ⟨sign, hs, _⟩
+  simp only [opaque_i16, bind_ok, WP.spec_ok]
   have hs' : sign.val = t.val / 32768 := by rw [hs, Int.shiftRight_eq_div_pow]; rfl
   unfold Reduced
   rw [core.num.I16.wrapping_add_val_eq]
@@ -221,6 +264,7 @@ theorem mlkem_tomont_spec (a : low.generic.mlkem.MlkemPoly) :
   simp only [WP.spec_ok, Array.from_slice_val a res.slice (by simpa using hr)]
   simpa [Slice.length] using hres
 
+-- BEGIN x86_64
 /-! ## Dispatch -/
 
 /-- The x86_64 canonical reduction wrapper uses the portable reduction without AVX2. -/
@@ -234,5 +278,6 @@ theorem mlkem_tomont_fallback_spec (a : low.generic.mlkem.MlkemPoly)
     (h : low.x86_64.cpu.HaveAvx2.check = ok none) :
     low.x86_64.mlkem.mlkem_tomont a ⦃ r => ∀ i < 256, Converted a.val[i]! r.val[i]! ⦄ := by
   simpa only [low.x86_64.mlkem.mlkem_tomont, h, bind_ok] using mlkem_tomont_spec a
+-- END x86_64
 
 end rind.x86_64.MlKemPortable

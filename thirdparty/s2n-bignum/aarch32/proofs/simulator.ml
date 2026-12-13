@@ -1037,8 +1037,14 @@ let aarch32_seed =
 Printf.printf "AArch32 cosimulation seed %d\n" aarch32_seed;;
 Random.init aarch32_seed;;
 
+(* RIND_AARCH32_DIRECTED=0 skips the directed cases, so a campaign split
+   across processes runs them in one alone. *)
+let aarch32_directed =
+  if sematest_getenv "RIND_AARCH32_DIRECTED" = Some "0" then []
+  else directed_cases;;
+
 let start_time = Unix.gettimeofday () in
-let tested = run_directed_cases start_time 0 directed_cases in
+let tested = run_directed_cases start_time 0 aarch32_directed in
 let tested =
   if sematest_finished time_limit_sec case_limit start_time tested then tested
   else run_random_simulations start_time tested in

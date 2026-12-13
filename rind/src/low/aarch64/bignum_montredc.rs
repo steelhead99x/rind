@@ -137,7 +137,6 @@ macro_rules! e8 {
     };
 }
 
-// Transliterated from s2n-bignum's arm/generic/bignum_montredc.S.
 /// Montgomery reduce, z := (x' / 2^{64p}) MOD m
 ///
 /// Inputs x[n], m[k], p; output z[k]
@@ -146,9 +145,21 @@ macro_rules! e8 {
 /// is the lowest (p+k) digits of x, assuming x' <= 2^{64p} * m. That is,
 /// p-fold Montgomery reduction w.r.t. a k-digit modulus m giving a k-digit
 /// answer.
-#[inline(never)]
 pub(crate) fn bignum_montredc(z: &mut [u64], x: &[u64], m: &[u64], p: u64) {
     assert!(z.len() == m.len());
+    // SAFETY: the arguments passed the assertions `bignum_montredc_unchecked` needs.
+    unsafe { bignum_montredc_unchecked(z, x, m, p) }
+}
+
+// Transliterated from s2n-bignum's arm/generic/bignum_montredc.S.
+/// `bignum_montredc` without its assertions: the `asm!` block alone, which
+/// `admin/prove` leaves opaque while it translates the checks.
+///
+/// # Safety
+///
+/// The arguments pass `bignum_montredc`'s assertions.
+#[inline(never)]
+unsafe fn bignum_montredc_unchecked(z: &mut [u64], x: &[u64], m: &[u64], p: u64) {
     // SAFETY: inline assembly. see [crate::low::inline_assembly_safety] for safety info.
     unsafe {
         core::arch::asm!(
@@ -306,5 +317,8 @@ pub(crate) fn bignum_montredc(z: &mut [u64], x: &[u64], m: &[u64], p: u64) {
 #[cfg_attr(coverage_nightly, coverage(off))]
 #[test]
 fn abi() {
-    crate::low::abi::call!(bignum_montredc, &mut [0; 4], &[1; 8], &[u64::MAX; 4], 1);
+    // SAFETY: the arguments pass `bignum_montredc`'s assertions.
+    unsafe {
+        crate::low::abi::call!(unsafe bignum_montredc_unchecked, &mut [0; 4], &[1; 8], &[u64::MAX; 4], 1);
+    }
 }

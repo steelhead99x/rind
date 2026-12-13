@@ -3,7 +3,7 @@ public import Rind.X86_64.MlKemCoding
 public import Rind.X86_64.Sha3
 public import Rind.MlKemSample
 @[expose] public section
-open Aeneas Aeneas.Std Result rind.spec Spec Spec.MLKEM rind.spec.mlkem
+open Aeneas Aeneas.Std Result rind.spec Spec Spec.MLKEM rind.spec.mlkem rind.x86_64.mlkem
 
 /-!
 # What ML-KEM's matrix sampling runs on every target
@@ -309,6 +309,67 @@ theorem tail_case_spec (h : RunsSha3) (M : List Byte) (T c : ℕ) (sponge : mid.
         (r.2.val[k]!).val = (((acc M (3 * T))[(acc M (168 * c)).length + k]! : ℕ) : ℤ) ⦄ :=
   tail_loop_spec h M T _ _ c rfl sponge output 0#usize hs ⟨by simp, by simp, fun k hk => by simp at hk⟩ hT
 
+/-- `tail_case`'s loop without a termination hypothesis: it never fails, and if
+it returns, `SHAKE128(M)` holds at least `base + len` candidates below `q`. -/
+theorem tail_loop_dspec (h : RunsSha3) (M : List Byte) (base len : ℕ) :
+    ∀ c (sponge : mid.sha3.SqueezingSponge 168#usize) (output : Slice I16) (done : Usize),
+      Squeezing sponge shakePad M c → output.length = len →
+      Filled (acc M (168 * c)) base output.val done.val →
+      mid.mlkem.sample_ntt.tail_case_loop0 sponge output done ⦃ r =>
+        r.2.length = len ∧ ∃ T, base + len ≤ (acc M (3 * T)).length ⦄div := by
+  intro c sponge output done hs hlen hf
+  unfold mid.mlkem.sample_ntt.tail_case_loop0
+  refine loop_dspec
+    (fun (x : mid.sha3.SqueezingSponge 168#usize × Slice I16 × Usize) =>
+      ∃ c, Squeezing x.1 shakePad M c ∧ x.2.1.length = len ∧
+        Filled (acc M (168 * c)) base x.2.1.val x.2.2.val)
+    (fun (r : mid.sha3.SqueezingSponge 168#usize × Slice I16) =>
+      r.2.length = len ∧ ∃ T, base + len ≤ (acc M (3 * T)).length) _ ?_
+    (sponge, output, done) ⟨c, hs, hlen, hf⟩
+  rintro ⟨sp, out, d⟩ ⟨c', hs', hlen', hf'⟩
+  apply WP.spec_dspec
+  unfold mid.mlkem.sample_ntt.tail_case_loop0.body
+  dsimp only
+  split
+  · rename_i hlt
+    step with Std.Array.to_slice_mut_spec as ⟨s, back, hsv, hback⟩
+    have hsl : s.length = 168 := by simp [Slice.length, hsv]
+    step with squeezing_squeeze_spec h (R := 168#usize) (by decide) sp shakePad M c' hs' s
+      as ⟨sp1, s1, hl1, hout1, hsq1⟩
+    step with shake128_r_bytes as ⟨i1, hi1⟩
+    step as ⟨i2, hi2⟩
+    have hbv : (back s1).val = s1.val := by
+      rw [hback, Std.Array.from_slice_val _ _ (by rw [← Slice.length, hl1, hsl]; rfl)]
+    have hb : Block M c' (back s1).val := by
+      rw [hbv]
+      refine block_of_squeeze M c' s1.val ?_
+      rw [hout1, hsl]
+    have hf0 : Filled (acc M (3 * (56 * c' + 0))) base out.val d.val := by
+      rw [show 3 * (56 * c' + 0) = 168 * c' by ring]; exact hf'
+    step with tail_inner_spec M c' (back s1) hb base { start := 0#usize, «end» := i2 }
+      (by simp; omega) (by simp) out d hf0 as ⟨out1, d1, hl2, hf2⟩
+    refine ⟨c' + 1, ?_, by rw [hl2, hlen'], ?_⟩
+    · rw [hsl] at hsq1; exact hsq1
+    · rw [show 168 * (c' + 1) = 3 * (56 * c' + 56) by ring]; exact hf2
+  · rename_i hlt
+    have hlt' : ¬ d.val < out.length := by scalar_tac
+    apply (WP.spec_ok _).2
+    dsimp only at hlen' hf'
+    obtain ⟨hd, hb, _⟩ := hf'
+    have hol : out.length = out.val.length := rfl
+    refine ⟨hlen', 56 * c', ?_⟩
+    rw [show 3 * (56 * c') = 168 * c' by ring]
+    omega
+
+/-- `tail_case` without a termination hypothesis: it never fails, and if it
+returns, `SHAKE128(M)` holds the needed candidates below `q`. -/
+theorem tail_case_dspec (h : RunsSha3) (M : List Byte) (c : ℕ) (sponge : mid.sha3.SqueezingSponge 168#usize)
+    (hs : Squeezing sponge shakePad M c) (output : Slice I16) :
+    mid.mlkem.sample_ntt.tail_case sponge output ⦃ r =>
+      r.2.length = output.length ∧ ∃ T, (acc M (168 * c)).length + output.length ≤ (acc M (3 * T)).length ⦄div :=
+  tail_loop_dspec h M (acc M (168 * c)).length output.length c sponge output 0#usize hs rfl
+    ⟨by simp, by simp, fun k hk => by simp at hk⟩
+
 
 /-- `out` holds SHAKE128's first 256 candidates below `q` on `M`. -/
 def Sampled (M : List Byte) (out : List I16) : Prop :=
@@ -330,6 +391,8 @@ theorem shake_input_spec (rho : Std.Array U8 32#usize) (transposed : Bool) (i j 
   split
   · step as ⟨a, ha⟩
     step as ⟨a1, ha1⟩
+    step as ⟨pad, hpad⟩
+    subst hpad
     step as ⟨a2, ha2⟩
     rw [ha2, ha1, ha, shake_pad_byte_eq]
     simp only [Std.Array.set_val_eq, hb]
@@ -337,6 +400,8 @@ theorem shake_input_spec (rho : Std.Array U8 32#usize) (transposed : Bool) (i j 
     rfl
   · step as ⟨a, ha⟩
     step as ⟨a1, ha1⟩
+    step as ⟨pad, hpad⟩
+    subst hpad
     step as ⟨a2, ha2⟩
     rw [ha2, ha1, ha, shake_pad_byte_eq]
     simp only [Std.Array.set_val_eq, hb]

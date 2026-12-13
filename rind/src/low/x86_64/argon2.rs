@@ -61,6 +61,22 @@ impl Argon2Kernel {
             Self::Portable => portable(x, y, out),
         }
     }
+
+    /// Fetches `block`'s 16 cache lines toward L1, whatever its kernel.
+    #[inline(always)]
+    pub(in crate::low) fn prefetch(self, block: *const Argon2Block) {
+        for offset in (0..size_of::<Argon2Block>()).step_by(64) {
+            #[allow(
+                unused_unsafe,
+                reason = "`_mm_prefetch` is safe on newer Rust but `unsafe` on the 1.90 MSRV"
+            )]
+            // SAFETY: a prefetch never faults and is not architecturally
+            // visible, whatever the address.
+            unsafe {
+                _mm_prefetch(block.cast::<i8>().wrapping_add(offset), _MM_HINT_T0)
+            };
+        }
+    }
 }
 
 #[target_feature(enable = "avx2")]

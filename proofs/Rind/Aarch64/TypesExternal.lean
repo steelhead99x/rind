@@ -1,6 +1,7 @@
 module
 public import Aeneas
 public import Rind.Core
+public import Rind.ReuseCache
 -- `FunsExternal` defines `der_to_fixed` as `Rind.Der`'s. Imported here, before
 -- this translation's types, since `@[discriminant]` names its instances
 -- outside any namespace, by the type's last component, and Lean numbers a
@@ -52,12 +53,12 @@ among them. -/
 opaque low.aarch64.cpu.HaveCryptoExt : Type
 
 /-- A value its owner builds once and keeps, whose atomics Aeneas cannot
-translate. -/
-opaque low.generic.reuse_cache.ReuseCache (T : Type) : Type
+translate: `Rind.ReuseCache`'s quoted model. -/
+abbrev low.generic.reuse_cache.ReuseCache := rind.reuseCache.ReuseCache
 
-/-- The HMAC-DRBG an ECDSA signature draws its nonces from, whose output the
+/-- The RFC 6979 generator an ECDSA signature draws its nonces from, whose output the
 functional spec leaves out. -/
-opaque high.hmac_drbg.HmacDrbg (H : Type _) (Clause0_Context : Type _) (Clause0_State : Type _) : Type
+opaque high.hmac_drbg.Rfc6979 (H : Type _) (Clause0_Context : Type _) (Clause0_State : Type _) : Type
 
 /-- The NEON AES keys aarch64 CPUs without the crypto extension run. -/
 opaque low.aarch64.vpaes_armv8.VpaesKey : Type
@@ -70,10 +71,6 @@ opaque low.aarch64.aes_gcm_vg.VgKey : Type
 /-- aws-lc's NEON GHASH table, which aarch64 CPUs without the crypto extension run. -/
 opaque low.aarch64.ghash_neon_armv8.NeonTable : Type
 opaque low.aarch64.vpaes_armv8.VpaesDecKey : Type
-
-/-- The token proving pyca/verified-garbage's ML-KEM-768 encapsulation runs
-here: the CPU has the SHA-3 instructions. -/
-opaque low.aarch64.mlkem768_vg.Encaps : Type
 
 /-- The token proving pyca/verified-garbage's ML-KEM-768 key generation and
 decapsulation run here, which they never do on aarch64: an empty enum. -/
@@ -96,12 +93,6 @@ struct VgState(MaybeUninit<[u64; 96]>);
 ```
 -/
 @[reducible] def low.aarch64.chacha20.VgState : Type := Std.Array Std.U8 768#usize
-
-/-- MD5's chaining state, which no proof covers. -/
-opaque mid.md5.Md5State : Type
-
-/-- An MD5 context, which no proof covers. -/
-opaque mid.md5.Md5Context : Type
 
 /-- A `&'static T` that a wiped value may hold, as `Rind.Aarch64.Dispatch` models it:
 the `T`, since only the drop that wipes it leaves it `None`. -/
@@ -132,8 +123,8 @@ nothing, since `Hashing::start` builds the only one, of `C`'s own
 @[reducible] def high.digest.Ops (_C : Type) : Type := Unit
 
 /-- An expanded AEAD key with its cipher's functions, as `Rind.Aarch64.AeadDispatch`
-models it: the key, since `Sealer::expand` builds every one with `C`'s own
+models it: the key, since `Expanded::expand` builds every one with `C`'s own
 `seal` and `open`, which the model calls directly. -/
-@[reducible] def aead.Sealer (C : Type) : Type := C
+@[reducible] def aead.Expanded (C : Type) : Type := C
 
 end rind.aarch64

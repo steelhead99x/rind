@@ -159,9 +159,41 @@ impl HaveSha3 {
 pub(crate) struct HaveSve2(());
 
 impl HaveSve2 {
+    /// Passes on a thread [`force_vg_contracts`] forced, whatever the CPU
+    /// has, so that `admin/ct-binsec` checks the Rust around VG's stubbed
+    /// SVE2 ChaCha20-Poly1305.
     pub(crate) fn check() -> Option<Self> {
+        #[cfg(test)]
+        if FORCE_VG_CONTRACTS.get() {
+            return Some(Self(()));
+        }
         has(SVE2).then_some(Self(()))
     }
+}
+
+#[cfg(test)]
+std::thread_local! {
+    /// Whether [`HaveSve2::check`] passes on this thread whatever the CPU
+    /// has: for `admin/ct-binsec`, which stubs the VG
+    /// routines it picks by their contracts (its `CONTRACTS`), natively too,
+    /// so that BINSEC checks the Rust around them with SVE2 denied. Set only
+    /// by [`force_vg_contracts`].
+    static FORCE_VG_CONTRACTS: core::cell::Cell<bool> = const { core::cell::Cell::new(false) };
+}
+
+/// Makes [`HaveSve2::check`] pass on this thread from now on, in a test
+/// `admin/ct-binsec` runs: it sets `RIND_CT_BINSEC` and stubs VG's SVE2
+/// ChaCha20-Poly1305 seal and open, so neither runs on a CPU without SVE2.
+/// The forcing test must reach no other SVE2 routine, such as VG's ChaCha20,
+/// which it does not stub.
+#[cfg(test)]
+#[cfg_attr(coverage_nightly, coverage(off))]
+pub(crate) fn force_vg_contracts() {
+    assert!(
+        std::env::var_os("RIND_CT_BINSEC").is_some(),
+        "only admin/ct-binsec, which stubs VG's SVE2 routines, may force them"
+    );
+    FORCE_VG_CONTRACTS.set(true);
 }
 
 const CRYPTO_EXT: u8 = 1 << 1;
@@ -198,9 +230,11 @@ pub(crate) fn wide_multiplier() -> bool {
 /// there.
 ///
 /// Cached apart from [`wide_multiplier`], because on Linux the first call
-/// reads every CPU's `midr_el1` from sysfs (see [`homogeneous_p256_host`]):
-/// that file access happens only on the first P-256 key generation, ECDH,
-/// or signing, never in the detection X25519, Ed25519, or P-384 share.
+/// may check the CPUs' `midr_el1` values in sysfs (see [`homogeneous_p256_host`]).
+/// P-256 public key derivation and ECDH reach this through
+/// `p256_vg::P256::check_public_key` and `check_ecdh`, including in
+/// MLKEM768-P256. The detection shared by X25519, Ed25519, and P-384 opens no
+/// files.
 #[inline]
 pub(crate) fn narrow_p256_core() -> bool {
     match P256.load(Ordering::Relaxed) {
@@ -331,7 +365,7 @@ fn detect() -> u8 {
 /// `RIND_CPU_DISABLE_wide_mul` selects the narrow schedules, and
 /// `RIND_CPU_FORCE_wide_mul` the `_alt` ones, in a debug build or a release
 /// build with `--cfg rind_cpu_disable`. A release build without that cfg
-/// compiles both reads out, and the FIPS module compiles out the force.
+/// compiles both reads out.
 /// Disable wins.
 ///
 /// `_alt` is scalar base Armv8 and runs on every core rind supports, so
@@ -365,7 +399,7 @@ fn detect_p256_once() -> bool {
 fn detect_p256_narrow() -> bool {
     #[cfg(all(rind_std, target_os = "linux"))]
     {
-        #[cfg(all(any(debug_assertions, rind_cpu_disable), not(rind_fips)))]
+        #[cfg(any(debug_assertions, rind_cpu_disable))]
         if let Some(midr) = midr_fixture() {
             return midr.is_some_and(p256_narrow_from_midr);
         }
@@ -397,7 +431,7 @@ fn detect_keccak_once() -> bool {
 fn detect_keccak_alt2() -> bool {
     #[cfg(all(rind_std, target_os = "linux"))]
     {
-        #[cfg(all(any(debug_assertions, rind_cpu_disable), not(rind_fips)))]
+        #[cfg(any(debug_assertions, rind_cpu_disable))]
         if let Some(midr) = midr_fixture() {
             return midr.is_some_and(cortex_a72);
         }
@@ -439,9 +473,9 @@ fn detect_wide_multiplier() -> bool {
     #[cfg(all(rind_std, target_os = "linux"))]
     {
         // A debug build, or a release one with `--cfg rind_cpu_disable`, can
-        // name a fixture instead of the host's register. Release builds and
-        // the FIPS module, which builds with that cfg, compile this out.
-        #[cfg(all(any(debug_assertions, rind_cpu_disable), not(rind_fips)))]
+        // name a fixture instead of the host's register. Release builds
+        // compile this out.
+        #[cfg(any(debug_assertions, rind_cpu_disable))]
         if let Some(midr) = midr_fixture() {
             return midr.is_none_or(wide_from_midr);
         }
@@ -487,13 +521,7 @@ fn homogeneous_p256_host(midr: u64) -> bool {
 /// `RIND_TEST_MIDR=a72|narrow|wide|none` stands in for `MIDR_EL1`: a
 /// Cortex-A72 r0p3, a Cortex-A76 r4p1, a Neoverse V1 r1p1, or a kernel
 /// without `HWCAP_CPUID`.
-/// Not in the FIPS module, where no variable names the part.
-#[cfg(all(
-    rind_std,
-    target_os = "linux",
-    any(debug_assertions, rind_cpu_disable),
-    not(rind_fips)
-))]
+#[cfg(all(rind_std, target_os = "linux", any(debug_assertions, rind_cpu_disable)))]
 fn midr_fixture() -> Option<Option<u64>> {
     let midr = match std::env::var("RIND_TEST_MIDR").ok().as_deref() {
         Some("a72") => Some(0x410f_d083),
@@ -623,8 +651,8 @@ mod dit {
         }
     }
 
-    /// The barrier after `msr DIT, #1`: Apple's sequence on Apple's targets
-    /// (and in the FIPS module's code), none on any other aarch64 target.
+    /// The barrier after `msr DIT, #1`: Apple's sequence on Apple's targets,
+    /// none on any other aarch64 target.
     ///
     /// The Arm architecture needs none. "Writes to PSTATE occur in program
     /// order without the need for additional synchronization" (Arm ARM DDI
@@ -652,9 +680,6 @@ mod dit {
     /// elsewhere, as graviola and the Linux kernel (`SET_PSTATE_DIT` at
     /// `kernel_entry`, Linux 6.2) do everywhere.
     ///
-    /// The FIPS module's code keeps Apple's sequence on every target, so on
-    /// its glibc Linux cores too, and refuses the measuring cfgs below.
-    ///
     /// `--cfg rind_dit_barrier="apple"` runs Apple's sequence on any target,
     /// `--cfg rind_dit_barrier="isb"` runs `isb sy` alone, and
     /// `--cfg rind_dit_barrier="none"` no barrier. All three are measuring
@@ -666,7 +691,7 @@ mod dit {
             rind_dit_barrier = "apple",
             all(
                 not(any(rind_dit_barrier = "isb", rind_dit_barrier = "none")),
-                any(target_vendor = "apple", rind_fips)
+                target_vendor = "apple"
             )
         ))]
         apple_barrier();
@@ -685,7 +710,7 @@ mod dit {
             rind_dit_barrier = "apple",
             all(
                 not(any(rind_dit_barrier = "isb", rind_dit_barrier = "none")),
-                any(target_vendor = "apple", rind_fips)
+                target_vendor = "apple"
             )
         )),
         allow(
@@ -718,7 +743,7 @@ mod dit {
             rind_dit_barrier = "apple",
             all(
                 not(any(rind_dit_barrier = "isb", rind_dit_barrier = "none")),
-                any(target_vendor = "apple", rind_fips)
+                target_vendor = "apple"
             )
         )),
         allow(
@@ -732,12 +757,6 @@ mod dit {
         unsafe { core::arch::asm!("sb", options(nostack, preserves_flags)) }
     }
 }
-
-// `--cfg rind_dit_barrier` is for measuring only (`dit::barrier_after_set`),
-// so the FIPS module, whose code keeps Apple's barrier on every target,
-// refuses the values that run less than it.
-#[cfg(all(rind_fips, any(rind_dit_barrier = "isb", rind_dit_barrier = "none")))]
-compile_error!("rind_dit_barrier is a measuring prototype; the FIPS module keeps Apple's barrier");
 
 /// Whether PSTATE.DIT is set, or `None` on a CPU where rind sets none, for
 /// the debug checks in `low::entry`.
@@ -753,16 +772,15 @@ fn test_toggle(id: &str, detected: bool) -> bool {
 }
 
 /// Whether `RIND_CPU_FORCE_<id>` is set, in a debug build or a release one
-/// with `--cfg rind_cpu_disable`, outside the FIPS module, where no variable
-/// forces a feature on inside its boundary. Silent, like
+/// with `--cfg rind_cpu_disable`. Silent, like
 /// [`crate::low::cpu_denied`], since detection runs inside any call.
-#[cfg(all(rind_std, any(debug_assertions, rind_cpu_disable), not(rind_fips)))]
+#[cfg(all(rind_std, any(debug_assertions, rind_cpu_disable)))]
 fn cpu_forced(id: &str) -> bool {
     std::env::var_os(std::format!("RIND_CPU_FORCE_{id}")).is_some()
 }
 
-/// Forces nothing, in a release build, without an OS, or in the FIPS module.
-#[cfg(not(all(rind_std, any(debug_assertions, rind_cpu_disable), not(rind_fips))))]
+/// Forces nothing, in a release build or without an OS.
+#[cfg(not(all(rind_std, any(debug_assertions, rind_cpu_disable))))]
 #[inline(always)]
 fn cpu_forced(_id: &str) -> bool {
     false
@@ -798,16 +816,6 @@ pub(super) fn reexec() -> std::process::Command {
     cmd.args(parts);
     cmd.arg(exe);
     cmd
-}
-
-/// The first CPU feature the FIPS module requires that this CPU lacks.
-///
-/// The module requires the crypto extension, which every core it is tested
-/// on has, so its vpaes and NEON GHASH paths, which no tested core runs,
-/// need no ACVP run of their own.
-#[cfg(rind_fips)]
-pub(crate) fn missing_cpu_feature() -> Option<&'static str> {
-    (features() & CRYPTO_EXT == 0).then_some("aes, pmull, and sha2")
 }
 
 #[cfg(test)]
@@ -997,15 +1005,11 @@ mod tests {
             println!("{CHILD} done");
             return;
         }
-        let cases: &[(&str, bool, bool)] = if cfg!(rind_fips) {
-            &[("scalar", true, true), ("scalar", true, false)]
-        } else {
-            &[
-                ("scalar", true, true),
-                ("alt2", false, true),
-                ("scalar", true, false),
-            ]
-        };
+        let cases: &[(&str, bool, bool)] = &[
+            ("scalar", true, true),
+            ("alt2", false, true),
+            ("scalar", true, false),
+        ];
         for &(mode, disable, force) in cases {
             let mut cmd = reexec();
             let test = concat!(module_path!(), "::keccak_alt2_env_overrides");
@@ -1032,7 +1036,7 @@ mod tests {
 
     // The override is process-wide, so each case is a child. Disable wins
     // over force. A release build without `--cfg rind_cpu_disable` compiles
-    // the read out, and this test with it. The FIPS module reads no force.
+    // the read out, and this test with it.
     #[cfg(any(debug_assertions, rind_cpu_disable))]
     #[test]
     fn wide_mul_env_overrides() {
@@ -1042,15 +1046,11 @@ mod tests {
             println!("{CHILD} done");
             return;
         }
-        let cases: &[(&str, bool, bool)] = if cfg!(rind_fips) {
-            &[("narrow", true, true), ("narrow", true, false)]
-        } else {
-            &[
-                ("narrow", true, true),
-                ("wide", false, true),
-                ("narrow", true, false),
-            ]
-        };
+        let cases: &[(&str, bool, bool)] = &[
+            ("narrow", true, true),
+            ("wide", false, true),
+            ("narrow", true, false),
+        ];
         for &(mode, disable, force) in cases {
             let mut cmd = reexec();
             // `--exact` matches the harness name, not the function's last
@@ -1090,8 +1090,6 @@ mod tests {
             let _ = HaveCryptoExt::check();
             let _ = HaveSha3::check();
             let _ = HaveSve2::check();
-            #[cfg(rind_fips)]
-            let _ = missing_cpu_feature();
             assert_eq!(WIDE.load(Ordering::Relaxed), WIDE_UNSET);
             assert_eq!(KECCAK.load(Ordering::Relaxed), PICK_UNSET);
             assert_eq!(P256.load(Ordering::Relaxed), PICK_UNSET);
@@ -1262,11 +1260,7 @@ mod tests {
 
     /// `a72` is Cortex-A72, `narrow` is Cortex-A76, `wide` is Neoverse V1,
     /// `none` has no `HWCAP_CPUID`. Only `a72` runs `_alt2`.
-    #[cfg(all(
-        target_os = "linux",
-        any(debug_assertions, rind_cpu_disable),
-        not(rind_fips)
-    ))]
+    #[cfg(all(target_os = "linux", any(debug_assertions, rind_cpu_disable)))]
     #[test]
     fn midr_fixture_selects_the_schedule() {
         const CHILD: &str = "RIND_TEST_MIDR_CHILD";
@@ -1305,10 +1299,7 @@ mod tests {
             assert_eq!(WIDE.load(Ordering::Relaxed), WIDE_UNSET);
             // Detection reads `RIND_TEST_MIDR` when it is set, as
             // `admin/ctgrind`'s narrow pass sets it, so expect the same part.
-            #[cfg(not(rind_fips))]
             let midr = midr_fixture().unwrap_or_else(read_midr);
-            #[cfg(rind_fips)]
-            let midr = read_midr();
             let expected = midr.is_none_or(wide_from_midr);
             let expected_alt2 = midr.is_some_and(cortex_a72);
             match install_openat_filter(action) {

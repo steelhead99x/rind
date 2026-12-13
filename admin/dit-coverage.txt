@@ -24,19 +24,9 @@ aead::Nonce::from_sequence public computes on public parameters only
 aead::RandomizedNonceKey::new delegates to XChaCha20Poly1305::new, which enter
 aead::RandomizedNonceKey::open_in_place delegates to decrypt, which enter
 aead::RandomizedNonceKey::seal_in_place_append_tag delegates to fill, encrypt, which enter
-fips/acvp::-::ml_dsa_key_gen delegates to from_seed, which enter
-fips/acvp::-::ml_kem_check_encapsulation_key delegates to encapsulation_key, which enter
-fips/acvp::-::ml_kem_decap delegates to decapsulation_key, decaps, which enter
-fips::-::broken public reads the test-only break switch
-fips::-::check_rsa_modulus public checks a public modulus length
-fips::-::digest delegates to crate::digest::Digest::new, which enter
-fips::-::error_code public maps an error to its code
-fips::-::error_from_code public maps a code to its error
-fips::-::fail public reports a failed self-test and aborts
-fips::-::hold_drbgs delegates to crate::fips_rng::hold, which enter
-fips::-::missing_cpu_feature delegates to crate::low::missing_cpu_feature, which enter
-fips::-::zeroise_drbgs delegates to crate::fips_rng::zeroise_all, which enter
-fips::DrbgHold::release_in_child delegates to crate::fips_rng::forked, which enter
+aead::Sealer::finish delegates to GcmSealer::finish or ChaCha20Poly1305Sealer::finish, which enter
+aead::Sealer::new delegates to GcmSealer::new or ChaCha20Poly1305Sealer::new, which enter
+aead::Sealer::update delegates to GcmSealer::update or ChaCha20Poly1305Sealer::update, which enter
 high/agreement::PrivateKey::agree delegates to agree, which enter
 high/agreement::PrivateKey::algorithm accessor returns the algorithm
 high/agreement::PrivateKey::from_pkcs8 delegates to the curve's load, which enters

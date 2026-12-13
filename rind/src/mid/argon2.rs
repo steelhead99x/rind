@@ -16,6 +16,11 @@ const ARGON2ID: u32 = 2;
 const SYNC_POINTS: usize = 4;
 const BLOCK_BYTES: usize = 1024;
 const ADDRESSES_PER_BLOCK: usize = 128;
+// The most lanes filled in lockstep, each holding its 2 KiB address stream on
+// the stack.
+const LOCKSTEP: usize = 4;
+// How many blocks ahead a lane prefetches its data-independent references.
+const PREFETCH_AHEAD: usize = 4;
 
 /// Argon2id's cost, already checked against RFC 9106's limits.
 #[derive(Clone, Copy, Debug)]
@@ -65,35 +70,11 @@ pub(crate) fn argon2id(
         h.update(&(input.len() as u32).to_le_bytes());
         h.update(input);
     }
-    let mut h0 = [0u8; blake2b::MAX_OUT_LEN + 8];
-    h.finish(&mut h0[..blake2b::MAX_OUT_LEN]);
-
-    let mut bytes = [0u8; BLOCK_BYTES];
-    for lane in 0..cost.lanes {
-        for column in 0..2u32 {
-            h0[64..68].copy_from_slice(&column.to_le_bytes());
-            h0[68..].copy_from_slice(&lane.to_le_bytes());
-            long_hash(&[&h0], &mut bytes);
-            let mut block = Block::ZERO;
-            for (word, bytes) in block.0.iter_mut().zip(bytes.as_chunks::<8>().0) {
-                *word = u64::from_le_bytes(*bytes);
-            }
-            memory.push(lane as usize, block);
-        }
-    }
+    let mut h0 = [0u8; blake2b::MAX_OUT_LEN];
+    h.finish(&mut h0);
 
     // Picked once, so no block checks the CPU again.
-    let g = Argon2Kernel::new();
-    for pass in 0..cost.passes {
-        for slice in 0..SYNC_POINTS {
-            // A slice's segments reference only each other's earlier slices,
-            // so filling them one after another gives what filling them in
-            // parallel would.
-            for lane in 0..cost.lanes {
-                geometry.fill_segment(g, &mut memory, pass, slice, lane);
-            }
-        }
-    }
+    geometry.fill(Argon2Kernel::new(), &mut memory, &h0);
 
     // The xor of each lane's last block, indexed rather than through
     // `chunks_exact`, whose `len % chunk` the compiler folds away only in
@@ -112,6 +93,7 @@ pub(crate) fn argon2id(
             *last ^= word;
         }
     }
+    let mut bytes = [0u8; BLOCK_BYTES];
     for (bytes, word) in bytes.as_chunks_mut::<8>().0.iter_mut().zip(&last.0) {
         *bytes = word.to_le_bytes();
     }
@@ -151,71 +133,141 @@ impl Geometry {
         }
     }
 
+    // Seeds each lane's first two blocks from `h0`, then makes the passes.
+    fn fill(&self, g: Argon2Kernel, memory: &mut Memory, h0: &[u8; blake2b::MAX_OUT_LEN]) {
+        for lane in 0..self.lanes {
+            for column in 0..2u32 {
+                memory.push(lane as usize, seed_block(h0, column, lane));
+            }
+        }
+        for pass in 0..self.passes {
+            for slice in 0..SYNC_POINTS {
+                // A slice's segments reference only each other's earlier slices,
+                // so filling them in groups, each group's in lockstep, gives
+                // what filling them in parallel would.
+                let mut group = 0;
+                while group < self.lanes {
+                    let end = self.group_end(group);
+                    self.fill_segments(g, memory, pass, slice, group, end);
+                    group = end;
+                }
+            }
+        }
+    }
+
+    // The lane after the lockstep group starting at `group`.
+    #[expect(
+        clippy::arithmetic_side_effects,
+        reason = "fill passes group < lanes, so lanes - group is positive, and group + LOCKSTEP < lanes where taken"
+    )]
+    fn group_end(&self, group: u32) -> u32 {
+        match self.lanes - group > LOCKSTEP as u32 {
+            true => group + LOCKSTEP as u32,
+            false => self.lanes,
+        }
+    }
+
+    // Fills the segments of lanes `group` up to `end`, at most `LOCKSTEP`
+    // of them, a block of each in turn, so a lane's next reference,
+    // prefetched once its block is written, loads while the other lanes
+    // compress.
     #[expect(
         clippy::arithmetic_side_effects,
         clippy::indexing_slicing,
-        reason = "lanes * lane_len is at most memory_kib, a u32; slice < SYNC_POINTS and index < segment_len, so column < lane_len, at least 8; and index % ADDRESSES_PER_BLOCK indexes a block's 128 words"
+        reason = "lanes * lane_len is at most memory_kib, a u32; slice < SYNC_POINTS and index < segment_len, so column < lane_len, at least 8; group <= lane < end <= group + LOCKSTEP; and index % ADDRESSES_PER_BLOCK, plus PREFETCH_AHEAD where checked below 128, indexes a block's 128 words"
     )]
-    fn fill_segment(
+    fn fill_segments(
         &self,
         g: Argon2Kernel,
         memory: &mut Memory,
         pass: u32,
         slice: usize,
-        lane: u32,
+        group: u32,
+        end: u32,
     ) {
         // Argon2id takes its first pass's first half of references from a
         // stream that depends only on public values, and the rest from the
         // memory itself.
         let independent = pass == 0 && slice < SYNC_POINTS / 2;
-        let mut input = Block::ZERO;
-        let mut addresses = Block::ZERO;
-        if independent {
-            input.0[..6].copy_from_slice(&[
-                pass as u64,
-                lane as u64,
-                slice as u64,
-                (self.lanes as usize * self.lane_len) as u64,
-                self.passes as u64,
-                ARGON2ID as u64,
-            ]);
-        }
-
+        // Each lane's address stream: its input and current 128 references.
+        // Spelled out, since Aeneas translates no repeat of a constant.
+        let mut inputs: [Block; LOCKSTEP] = [Block::ZERO, Block::ZERO, Block::ZERO, Block::ZERO];
+        let mut addresses: [Block; LOCKSTEP] = [Block::ZERO, Block::ZERO, Block::ZERO, Block::ZERO];
         // The first two blocks of each lane were set from H0.
         let first = if pass == 0 && slice == 0 { 2 } else { 0 };
-        if independent && first != 0 {
-            addresses = next_addresses(g, &mut input);
+        // A branch inside the loop rather than around it, so Aeneas
+        // translates the fill below once.
+        for lane in group..end {
+            if independent {
+                let stream = (lane - group) as usize;
+                inputs[stream].0[..6].copy_from_slice(&[
+                    pass as u64,
+                    lane as u64,
+                    slice as u64,
+                    (self.lanes as usize * self.lane_len) as u64,
+                    self.passes as u64,
+                    ARGON2ID as u64,
+                ]);
+                if first != 0 {
+                    addresses[stream] = next_addresses(g, &mut inputs[stream]);
+                }
+            }
         }
 
         for index in first..self.segment_len {
             let column = slice * self.segment_len + index;
-            let random = match independent {
-                true => {
-                    if index % ADDRESSES_PER_BLOCK == 0 {
-                        addresses = next_addresses(g, &mut input);
+            for lane in group..end {
+                let stream = (lane - group) as usize;
+                let random = match independent {
+                    true => {
+                        let word = index % ADDRESSES_PER_BLOCK;
+                        if word == 0 {
+                            addresses[stream] = next_addresses(g, &mut inputs[stream]);
+                        }
+                        // The stream is public, so a lane also prefetches a
+                        // few of its own blocks ahead, which one lane needs.
+                        let ahead = index + PREFETCH_AHEAD;
+                        if word + PREFETCH_AHEAD < ADDRESSES_PER_BLOCK && ahead < self.segment_len {
+                            let random = addresses[stream].0[word + PREFETCH_AHEAD];
+                            memory.prefetch(g, self.reference(pass, slice, lane, ahead, random));
+                        }
+                        addresses[stream].0[word]
                     }
-                    addresses.0[index % ADDRESSES_PER_BLOCK]
-                }
-                // The one place Argon2 indexes by a secret: the leak that
-                // buys its resistance to time-memory trade-offs, which
-                // RFC 9106 and RFC 9807 accept, and `AGENTS.md` excepts.
-                false => {
-                    let previous = match column {
-                        0 => self.lane_len - 1,
-                        _ => column - 1,
-                    };
-                    low::ct::into_public(memory.block(lane as usize, previous).0[0])
-                }
-            };
+                    false => self.previous_word(memory, lane, column),
+                };
 
-            let (reference_lane, reference_column) =
-                self.reference(pass, slice, lane, index, random);
-            memory.compress(
-                g,
-                (lane as usize, column),
-                (reference_lane as usize, reference_column),
-            );
+                let (reference_lane, reference_column) =
+                    self.reference(pass, slice, lane, index, random);
+                memory.compress(
+                    g,
+                    (lane as usize, column),
+                    (reference_lane as usize, reference_column),
+                );
+
+                // The block just written picks the lane's next reference,
+                // which loads while the group's other lanes compress.
+                if !independent && index + 1 < self.segment_len {
+                    let random = self.previous_word(memory, lane, column + 1);
+                    memory.prefetch(g, self.reference(pass, slice, lane, index + 1, random));
+                }
+            }
         }
+    }
+
+    // The one place Argon2 indexes by a secret: the first word of the block
+    // before `column`, the leak that buys its resistance to time-memory
+    // trade-offs, which RFC 9106 and RFC 9807 accept, and `AGENTS.md`
+    // excepts.
+    #[expect(
+        clippy::arithmetic_side_effects,
+        reason = "lane_len >= 8, and column < lane_len"
+    )]
+    fn previous_word(&self, memory: &Memory, lane: u32, column: usize) -> u64 {
+        let previous = match column {
+            0 => self.lane_len - 1,
+            _ => column - 1,
+        };
+        low::ct::into_public(memory.block(lane as usize, previous).0[0])
     }
 
     #[inline]
@@ -288,14 +340,26 @@ impl Geometry {
     }
 }
 
+// The block H'(H0 || column || lane) that seeds `lane` at `column`.
+fn seed_block(h0: &[u8; blake2b::MAX_OUT_LEN], column: u32, lane: u32) -> Block {
+    let mut bytes = [0u8; BLOCK_BYTES];
+    long_hash(
+        &[h0, &column.to_le_bytes(), &lane.to_le_bytes()],
+        &mut bytes,
+    );
+    let mut block = Block::ZERO;
+    for (word, bytes) in block.0.iter_mut().zip(bytes.as_chunks::<8>().0) {
+        *word = u64::from_le_bytes(*bytes);
+    }
+    block
+}
+
 // The next 128 data-independent references: G(0, G(0, input)), after
-// counting `input` up.
-#[expect(
-    clippy::arithmetic_side_effects,
-    reason = "word 6 counts the address blocks of one segment, under 2^32"
-)]
+// counting `input` up. Word 6 counts the address blocks of one segment, under
+// 2^32, so it never wraps; wrapping spares `proofs/Rind/Argon2/Traversal.lean`
+// carrying that bound.
 fn next_addresses(g: Argon2Kernel, input: &mut Block) -> Block {
-    input.0[6] += 1;
+    input.0[6] = input.0[6].wrapping_add(1);
     g.g(&Block::ZERO, &g.g(&Block::ZERO, input))
 }
 

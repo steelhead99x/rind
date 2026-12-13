@@ -298,6 +298,77 @@ theorem affine (h : Runs) (x y z : ZMod p521) (hz : z ≠ 0) (pt : mid.p521.Jaco
   have yy : y * (z⁻¹ ^ 2 * z⁻¹) = y / z^3 := by simp [div_eq_mul_inv, pow_succ, mul_assoc]
   rw [xx, yy]
 
+private theorem affine_coordinates (h : Runs) (x y z : ZMod p521) (pt : mid.p521.JacobianPoint)
+    (bytes : pt.xyz.val = (repr x).val ++ (repr y).val ++ (repr z).val) :
+    mid.p521.JacobianPoint.as_affine pt ⦃ out => out.xy.val =
+      (repr (x / z^2)).val ++ (repr (y / z^3)).val ⦄ := by
+  by_cases hz : z = 0
+  · subst z
+    unfold mid.p521.JacobianPoint.as_affine mid.p521.JacobianPoint.as_affine_by
+    step with jac_z_spec pt as ⟨az, haz⟩
+    have ez : az = repr 0 := by
+      apply Std.Array.ext
+      simpa [bytes, List.drop_append, List.take_of_length_le] using haz
+    simp only [ez, invert, inv_zero, bind_ok, sqr h, mul h, zero_mul,
+      zero_pow (by decide : 2 ≠ 0)]
+    step with jac_x_spec pt as ⟨ax, hax⟩
+    have ex : ax = repr x := by
+      apply Std.Array.ext
+      simpa [bytes, List.take_of_length_le] using hax
+    simp only [ex, mul h, mul_zero, bind_ok]
+    step with jac_y_spec pt as ⟨ay, hay⟩
+    have ey : ay = repr y := by
+      apply Std.Array.ext
+      simpa [bytes, List.drop_append, List.take_of_length_le] using hay
+    simp only [ey, mul h, mul_zero, bind_ok, div_zero, zero_pow (by decide : 3 ≠ 0)]
+    exact affine_xy _ _
+  · exact affine h x y z hz pt bytes
+
+private theorem repr_words (w : List U64) (hlen : w.length = 9) (hw : wordsNat w < p521) :
+    (repr (wordsNat w : ZMod p521)).val = w := by
+  apply rsa.wordsNat_inj _ _ (by simp [hlen])
+  rw [value, ZMod.val_natCast_of_lt hw]
+
+/-- Normalize reduced Jacobian coordinates to the corresponding affine coordinates.
+At infinity, where the input's Z coordinate is zero, the operation returns (0, 0). -/
+@[step]
+theorem as_affine_spec (h : Runs) (pt : mid.p521.JacobianPoint) (P : nist.Point)
+    (hrep : p521Represents P pt.xyz.val) :
+    mid.p521.JacobianPoint.as_affine pt ⦃ out =>
+      let x := wordsNat (out.xy.val.take 9)
+      let y := wordsNat ((out.xy.val.drop 9).take 9)
+      x < p521 ∧ y < p521 ∧ (x, y) = P.getD (0, 0) ⦄ := by
+  let X := pt.xyz.val.take 9
+  let Y := (pt.xyz.val.drop 9).take 9
+  let Z := (pt.xyz.val.drop 18).take 9
+  have hlen : pt.xyz.val.length = 27 := pt.xyz.property
+  obtain ⟨hX, hY, hZ, hP⟩ := hrep
+  change wordsNat X < p521 at hX
+  change wordsNat Y < p521 at hY
+  change wordsNat Z < p521 at hZ
+  change nist.ofJacobian p521 (wordsNat X) (wordsNat Y) (wordsNat Z) = P at hP
+  have bytes : pt.xyz.val =
+      (repr (wordsNat X)).val ++ (repr (wordsNat Y)).val ++ (repr (wordsNat Z)).val := by
+    rw [repr_words X (by simp [X, hlen]) hX, repr_words Y (by simp [Y, hlen]) hY,
+      repr_words Z (by simp [Z, hlen]) hZ]
+    have tail : Z = (pt.xyz.val.drop 9).drop 9 := by
+      simp [Z, List.drop_drop, hlen, List.take_of_length_le]
+    rw [tail, List.append_assoc]
+    change pt.xyz.val = pt.xyz.val.take 9 ++
+      ((pt.xyz.val.drop 9).take 9 ++ (pt.xyz.val.drop 9).drop 9)
+    simp only [List.take_append_drop]
+  apply WP.spec_mono (affine_coordinates h (wordsNat X) (wordsNat Y) (wordsNat Z) pt bytes)
+  intro out coords
+  dsimp only
+  rw [coords, List.take_left' (by simp), List.drop_left' (by simp),
+    List.take_of_length_le (by simp), value, value, ← hP]
+  exact ⟨ZMod.val_lt _, ZMod.val_lt _, by
+    unfold nist.ofJacobian
+    split_ifs with hz
+    · change wordsNat Z = 0 at hz
+      simp [hz]
+    · simp [div_eq_mul_inv]⟩
+
 /-- The key stores both reduced affine coordinates in the suite's field representation. -/
 def KeyResult (P : nist.Point) (r : core.result.Result mid.p521.PublicKey error.Error) : Prop :=
   match P with

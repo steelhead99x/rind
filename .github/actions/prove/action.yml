@@ -3,7 +3,7 @@ description: Run an `admin/prove` check that the prove workflow caches, and on m
 
 inputs:
   check:
-    description: The check's `admin/prove` arguments, `hol-light <arch>`, `cosim`, or `lean`, which `admin/prove key` takes too.
+    description: The check's `admin/prove` arguments, `hol-light <arch>` or `cosim`, which `admin/prove key` takes too.
     required: true
   key:
     description: The key the workflow computed for the check, empty where it computed none.
@@ -13,7 +13,7 @@ runs:
   using: composite
   steps:
     # On a push to main, another run may have saved a HOL Light job's key
-    # since `keys` looked; `lean` and `cosim` look their keys up only here.
+    # since `keys` looked; `cosim` looks its key up only here.
     - name: Look up
       id: cache
       if: github.event_name == 'push' && inputs.key != ''
@@ -23,6 +23,26 @@ runs:
         key: ${{ inputs.key }}
         lookup-only: true
 
+    # A push that misses a HOL Light target's key restores main's last saved
+    # entry for the target, whose `hol-light-<arch>.d` holds a verdict for
+    # each proof that passed, and checks with `--fast`, which skips each
+    # proof whose verdict holds its current key.
+    - name: Prefix
+      id: prefix
+      if: steps.cache.outcome == 'success' && steps.cache.outputs.cache-hit != 'true' && startsWith(inputs.check, 'hol-light ')
+      shell: bash
+      env:
+        CHECK: ${{ inputs.check }}
+      run: echo "prefix=${CHECK// /-}-" >>"$GITHUB_OUTPUT"
+
+    - name: Restore verdicts
+      if: steps.prefix.outcome == 'success'
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: .tmp/prove/keys
+        key: ${{ inputs.key }}
+        restore-keys: ${{ steps.prefix.outputs.prefix }}
+
     # A key that differs from the one `keys` looked up would save an entry no
     # lookup finds, so every push to main would check it again without turning red.
     - name: Check
@@ -31,12 +51,9 @@ runs:
       env:
         CHECK: ${{ inputs.check }}
         LOOKED_UP: ${{ inputs.key }}
+        FAST: ${{ steps.prefix.outcome == 'success' && '--fast' || '' }}
       run: |
-        if [[ $CHECK == lean ]]; then
-          nix develop .#prove --command admin/prove lean
-        else
-          nix develop .#hol-light --command admin/prove $CHECK
-        fi
+        nix develop .#hol-light --command admin/prove $FAST $CHECK
         key=$(<".tmp/prove/keys/${CHECK// /-}")
         echo "checked $key"
         if [[ -n $LOOKED_UP && $key != "$LOOKED_UP" ]]; then

@@ -320,6 +320,13 @@ theorem secp384r1_spec : high.asn1.oid.secp384r1 ⦃ o => o = secp384r1Oid ⦄ :
   unfold high.asn1.oid.secp384r1
   exact oid_const_spec _ _ _ _ (by decide) (by decide) (by simp)
 
+/-- `1.3.132.0.35`, RFC 5480's P-521. -/
+def secp521r1Oid : high.asn1.ObjectId := mkOid [0x2b#u8, 0x81#u8, 0x04#u8, 0x00#u8, 0x23#u8]
+
+theorem secp521r1_spec : high.asn1.oid.secp521r1 ⦃ o => o = secp521r1Oid ⦄ := by
+  unfold high.asn1.oid.secp521r1
+  exact oid_const_spec _ _ _ _ (by decide) (by decide) (by simp)
+
 /-- `1.2.840.113549.1.1.1`, RFC 8017's RSA key. -/
 def rsaEncryptionOid : high.asn1.ObjectId := mkOid [0x2a#u8, 0x86#u8, 0x48#u8, 0x86#u8, 0xf7#u8, 0x0d#u8, 0x01#u8, 0x01#u8, 0x01#u8]
 
@@ -339,6 +346,30 @@ def eaRsaOid : high.asn1.ObjectId := mkOid [0x55#u8, 0x08#u8, 0x01#u8, 0x01#u8]
 
 theorem id_ea_rsa_spec : high.asn1.oid.id_ea_rsa ⦃ o => o = eaRsaOid ⦄ := by
   unfold high.asn1.oid.id_ea_rsa
+  exact oid_const_spec _ _ _ _ (by decide) (by decide) (by simp)
+
+/-- `2.16.840.1.101.3.4.3.17`, RFC 9881's ML-DSA-44. -/
+def mlDsa44Oid : high.asn1.ObjectId :=
+  mkOid [0x60#u8, 0x86#u8, 0x48#u8, 1#u8, 0x65#u8, 3#u8, 4#u8, 3#u8, 17#u8]
+
+theorem id_ml_dsa_44_spec : high.asn1.oid.id_ml_dsa_44 ⦃ o => o = mlDsa44Oid ⦄ := by
+  unfold high.asn1.oid.id_ml_dsa_44
+  exact oid_const_spec _ _ _ _ (by decide) (by decide) (by simp)
+
+/-- `2.16.840.1.101.3.4.3.18`, RFC 9881's ML-DSA-65. -/
+def mlDsa65Oid : high.asn1.ObjectId :=
+  mkOid [0x60#u8, 0x86#u8, 0x48#u8, 1#u8, 0x65#u8, 3#u8, 4#u8, 3#u8, 18#u8]
+
+theorem id_ml_dsa_65_spec : high.asn1.oid.id_ml_dsa_65 ⦃ o => o = mlDsa65Oid ⦄ := by
+  unfold high.asn1.oid.id_ml_dsa_65
+  exact oid_const_spec _ _ _ _ (by decide) (by decide) (by simp)
+
+/-- `2.16.840.1.101.3.4.3.19`, RFC 9881's ML-DSA-87. -/
+def mlDsa87Oid : high.asn1.ObjectId :=
+  mkOid [0x60#u8, 0x86#u8, 0x48#u8, 1#u8, 0x65#u8, 3#u8, 4#u8, 3#u8, 19#u8]
+
+theorem id_ml_dsa_87_spec : high.asn1.oid.id_ml_dsa_87 ⦃ o => o = mlDsa87Oid ⦄ := by
+  unfold high.asn1.oid.id_ml_dsa_87
   exact oid_const_spec _ _ _ _ (by decide) (by decide) (by simp)
 
 /-! ## Comparing identifiers -/

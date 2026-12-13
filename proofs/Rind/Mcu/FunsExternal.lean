@@ -2,6 +2,7 @@ module
 public import Aeneas
 public import Rind.Mcu.Types
 public import Rind.Mcu.Compare
+public import Rind.Mcu.Poly1305Model
 public import Rind.Mcu.Sha256IramModel
 @[expose] public section
 open Aeneas Aeneas.Std Result
@@ -16,6 +17,13 @@ beyond what each theorem takes as a hypothesis.
 
 namespace rind.mcu
 
+/-- `low::ct::opaque_u64`, the value barrier `low::ct::opaque` runs: an empty
+inline assembly block, or `core::hint::black_box` where rind has none, that
+hides its operand from the compiler and returns it unchanged, so the identity
+here. -/
+def low.ct.opaque_u64 (x : Std.U64) : Result Std.U64 :=
+  ok x
+
 /-! SHA-1's block function, whose contract `Rind.Mcu.ShaBlocks` states as
 a hypothesis. -/
 
@@ -29,6 +37,10 @@ opaque low.entry.Entry.new_secret : Result low.entry.Entry
 /-- Whether an entry guard is held, which a debug build asserts. -/
 opaque low.entry.Entry.assert_held : Result Unit
 
+/-- The wipe in Poly1305's drop. Aeneas ignores drops. -/
+opaque low.generic.zeroise.zeroise_value {T : Type} (ZeroableInst : low.generic.zeroise.Zeroable T) :
+  T → Result T
+
 /-! AES, which no proof covers on this backend. -/
 
 opaque mid.aes.Aes.new
@@ -39,19 +51,6 @@ opaque mid.aes.Aes.encrypt_block
 
 opaque mid.aes.Aes.header_protection_mask
   : mid.aes.Aes → Array Std.U8 16#usize → Result (Array Std.U8 5#usize)
-
-/-! MD5, which no proof covers. -/
-
-opaque mid.md5.Md5State.new : Result mid.md5.Md5State
-
-opaque mid.md5.Md5State.finish_with
-  : mid.md5.Md5State → Slice Std.U8 → Result (Array Std.U8 16#usize)
-
-opaque mid.md5.Md5Context.new : Result mid.md5.Md5Context
-
-opaque mid.md5.Md5Context.update : mid.md5.Md5Context → Slice Std.U8 → Result mid.md5.Md5Context
-
-opaque mid.md5.Md5Context.finish : mid.md5.Md5Context → Result (Array Std.U8 16#usize)
 
 /-! SHA-3, whose sponge this translation leaves out. -/
 

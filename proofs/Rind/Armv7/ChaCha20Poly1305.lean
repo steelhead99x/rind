@@ -467,7 +467,8 @@ theorem open_spec (hheld : low.entry.Entry.assert_held = ok ()) (key : Std.Array
   rintro _ rfl
   refine WP.spec_bind (Pₘ := fun s => s = tag.to_slice) ((WP.spec_ok _).mpr rfl) ?_
   rintro _ rfl
-  refine WP.spec_bind (ct_equal_spec hheld _ _) ?_
+  refine WP.spec_bind (ct_equal_spec hheld _ _ ?_) ?_
+  · simp
   rintro b rfl
   refine (WP.spec_ok _).mpr ⟨hl, ?_, hpt⟩
   rw [ite_eq_right Bool.false_ne_true] at htag
@@ -551,7 +552,7 @@ theorem chacha20_poly1305_new (key : Slice U8) :
   · have hne : ¬ key.len ≠ aead.CHACHA20_POLY1305.key_len := by
       intro hne; apply hne; scalar_tac
     rw [ite_eq_right hne]
-    simp only [aead.CHACHA20_POLY1305, aead.Sealer.expand,
+    simp only [aead.CHACHA20_POLY1305, aead.Expanded.expand,
       mid.chacha20poly1305.ChaCha20Poly1305.Insts.RindAeadCipher.new,
       mid.chacha20poly1305.ChaCha20Poly1305.Insts.RindAeadCipher.inner,
       mid.chacha20poly1305.ChaCha20Poly1305.new, low.ct.secret_slice]
@@ -580,7 +581,7 @@ theorem chacha20_poly1305_seal (he : ∃ e, low.entry.Entry.new_secret = ok e)
         (bvs r.2.val, bvs tag.bytes.val) =
           chacha20poly1305.seal key (bvs nonce.bytes.val) (bvs aad.val) (bvs in_out.val) ⦄ := by
   obtain ⟨c, rfl, rfl⟩ := hk
-  unfold aead.Key.seal_in_place_separate_tag aead.Sealer.seal
+  unfold aead.Key.seal_in_place_separate_tag aead.Expanded.seal
   simp only [mid.chacha20poly1305.ChaCha20Poly1305.Insts.RindAeadCipher.seal]
   apply WP.spec_bind (encrypt_spec he c nonce.bytes aad in_out _ ho (macData_fits aad in_out live))
   rintro ⟨_, out, tag⟩ ⟨rfl, hlen, hout⟩
@@ -622,7 +623,7 @@ theorem chacha20_poly1305_open_separate_tag (he : ∃ e, low.entry.Entry.new_sec
       if out.2 then r.1 = .Ok r.2 ∧ bvs r.2.val = out.1
       else r.1 = .Err .DecryptFailed ∧ r.2.val = List.replicate in_out.length 0#u8 ⦄ := by
   obtain ⟨c, rfl, rfl⟩ := hk
-  unfold aead.Key.open_in_place_separate_tag aead.Sealer.open
+  unfold aead.Key.open_in_place_separate_tag aead.Expanded.open
   simp only [mid.chacha20poly1305.ChaCha20Poly1305.Insts.RindAeadCipher.open]
   apply WP.spec_bind (decrypt_spec he hheld c nonce.bytes aad in_out tag.bytes ho
     (macData_fits aad in_out live))

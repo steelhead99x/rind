@@ -3,8 +3,8 @@
 // Content-Security-Policy that keeps it to its own origin and the social card
 // it names; a Markdown twin links the site's pages by their twins; and every
 // link into the site or the repository resolves, anchors included. And
-// inputs.txt, which sh/dispatch.sh reads to run the site's check only on diffs
-// that can change it, lists every repository file the build reads, and every
+// inputs.txt, whose files quest.toml's site task lists so `just ci` runs the
+// site's check only on diffs that can change it, lists every repository file the build reads, and every
 // one the build, or a routed adapter's README as its next release will publish
 // it, links with an anchor or line range.
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
@@ -47,6 +47,7 @@ const listed = new Set(pages.map((p) => p.path));
 for (const page of built) if (!listed.has(page)) fail(`${page} is built but missing from src/lib/pages.ts`);
 const llms = text("/llms.txt");
 const sitemap = text("/sitemap.xml");
+if (!text("/robots.txt").includes(`Sitemap: ${origin}/sitemap.xml`)) fail("robots.txt must point at the canonical sitemap");
 for (const page of pages) {
 	if (!built.includes(page.path)) fail(`${page.path} is listed in src/lib/pages.ts but not built`);
 	if (!files.includes(twinPath(page))) fail(`${page.path} has no Markdown twin at ${twinPath(page)}`);
@@ -54,9 +55,19 @@ for (const page of pages) {
 	if (!sitemap.includes(`<loc>${origin}${page.path}</loc>`)) fail(`sitemap.xml does not list ${page.path}`);
 }
 
+// A function of a file that runs once per file: a page can take hundreds of
+// links into itself, and each would otherwise read and parse it again.
+function once<T>(of: (file: string) => T): (file: string) => T {
+	const seen = new Map<string, T>();
+	return (file) => {
+		if (!seen.has(file)) seen.set(file, of(file));
+		return seen.get(file) as T;
+	};
+}
+
 // The ids a built page's anchors can name: the ids in its HTML, or in a
 // Markdown twin's, plus the anchors of the twin's headings.
-function ids(file: string): Set<string> {
+const ids = once((file: string): Set<string> => {
 	const out = new Set(
 		[...tags(text(file))].flatMap(([, attrs]) => attrs.filter(([name]) => name === "id").map(([, value]) => value)),
 	);
@@ -65,11 +76,11 @@ function ids(file: string): Set<string> {
 		walkTokens(lex(text(file)), (t) => void (t.type === "heading" && out.add(slug(t as Tokens.Heading))));
 	}
 	return out;
-}
+});
 
 // GitHub's anchor for each heading of a repository Markdown file, and each id
 // or name its HTML gives, such as `<a name="x">`.
-function anchors(file: string): Set<string> {
+const anchors = once((file: string): Set<string> => {
 	const slug = slugger();
 	const out = new Set<string>();
 	const tokens = Lexer.lex(readFileSync(path.join(root, file), "utf8"));
@@ -82,7 +93,7 @@ function anchors(file: string): Set<string> {
 		}
 	});
 	return out;
-}
+});
 
 const blob = new RegExp(`^${repoUrl}/(?:blob|tree)/main/([^#?]+)`);
 const raw = /^https:\/\/raw\.githubusercontent\.com\/kixel-ai\/rind\/main\/([^#?]+)/;

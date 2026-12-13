@@ -156,6 +156,40 @@ theorem etaAccepted_byte (η : ℕ) (z : U8) :
     etaAccepted η [z.bv] = (coeffFromHalfByte η (z.val % 16)).toList ++ (coeffFromHalfByte η (z.val / 16)).toList := by
   simp [etaAccepted]
 
+/-- `below t b` is 1 if `t < b` and 0 otherwise, for both below `2^31`:
+the sign of `t - b` behind the barrier the proofs model as the identity. -/
+theorem mldsa_below_spec (t b : U32) (ht : t.val < 2 ^ 31) (hb : b.val < 2 ^ 31) :
+    low.generic.mldsa_poly.below t b ⦃ r => r.val = if t.val < b.val then 1 else 0 ⦄ := by
+  unfold low.generic.mldsa_poly.below
+  simp only [lift, bind_ok, low.ct.opaque, U32.Insts.RindLowCtOpaque.opaque, low.ct.opaque_u32]
+  step as ⟨r, hr, _⟩
+  rw [hr, Nat.shiftRight_eq_div_pow, core.num.U32.wrapping_sub_val_eq]
+  simp only [UScalar.size, UScalarTy.numBits]
+  split_ifs with h
+  · rw [Nat.mod_eq_of_lt (by omega)]; omega
+  · rw [show t.val + (2 ^ 32 - b.val) = (t.val - b.val) + 2 ^ 32 by omega, Nat.add_mod_right,
+      Nat.mod_eq_of_lt (by omega)]
+    omega
+
+/-- `mldsa_below_spec` as an equation, for `simp` to rewrite with. -/
+theorem mldsa_below_eq (t b : U32) (ht : t.val < 2 ^ 31) (hb : b.val < 2 ^ 31) :
+    low.generic.mldsa_poly.below t b = ok (if t.val < b.val then 1#u32 else 0#u32) := by
+  have h := mldsa_below_spec t b ht hb
+  generalize low.generic.mldsa_poly.below t b = m at h ⊢
+  cases m with
+  | ret r =>
+    have h' := (WP.spec_ok (p := fun r : U32 => r.val = if t.val < b.val then 1 else 0) r).mp h
+    show ok r = _
+    congr 1
+    apply UScalar.eq_of_val_eq
+    rw [h']
+    split <;> rfl
+  | vis e k => exact ((WP.spec_vis e k).mp h).elim
+  | div => exact (WP.spec_div.mp h).elim
+
+theorem u32_ite_one_eq_one (c : Prop) [Decidable c] : ((if c then 1#u32 else 0#u32) = 1#u32) = c := by
+  by_cases h : c <;> simp [h]
+
 /-- The portable loop adds `RejBoundedPoly`'s coefficients from byte `i` of
 `buf` to `r`. -/
 theorem rej_eta_loop_spec (ETA : U32) (hη : ETA.val = 2 ∨ ETA.val = 4) (bound : U32)
@@ -190,7 +224,11 @@ theorem rej_eta_loop_spec (ETA : U32) (hη : ETA.val = 2 ∨ ETA.val = 4) (bound
     have hhi : (core.convert.num.FromU32U8.from i5).val = z.val / 16 := by
       rw [core.convert.num.FromU32U8.from_val_eq, hi5, Nat.shiftRight_eq_div_pow]
     set E := W ++ etaAccepted ETA.val (bv (buf.val.take i.val)) with hE
-    simp only [low.generic.mldsa_poly.below, low.ct.into_public, bind_ok, decide_eq_true_eq]
+    have hbd : bound.val < 2 ^ 31 := by rw [hb, etaBound]; split <;> omega
+    have hlo31 : (core.convert.num.FromU32U8.from (z &&& 15#u8)).val < 2 ^ 31 := by rw [hlo]; omega
+    have hhi31 : (core.convert.num.FromU32U8.from i5).val < 2 ^ 31 := by rw [hhi]; omega
+    simp only [mldsa_below_eq _ _ hlo31 hbd, mldsa_below_eq _ _ hhi31 hbd, low.ct.into_public, bind_ok,
+      u32_ite_one_eq_one]
     refine WP.spec_bind (Pₘ := fun p : Coeffs × Usize =>
       FilledZ (E ++ (coeffFromHalfByte ETA.val (z.val % 16)).toList) p.1 p.2.val ∧ p.2.val ≤ 256) ?_ ?_
     · split_ifs with hlt

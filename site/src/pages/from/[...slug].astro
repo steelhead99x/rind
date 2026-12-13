@@ -19,31 +19,20 @@ const parts = segments(lex(page.markdown()));
 ---
 
 <Base page={page} title={`${page.title} | rind`}>
-	<header>
-		<a href="/">
-			<picture>
-				<source srcset="/wordmark.svg" media="(prefers-color-scheme: dark)" />
-				<img src="/wordmark-light.svg" width="96" height="77" alt="rind" />
-			</picture>
-		</a>
-	</header>
 	<main>
 		{parts.map((part) => ("code" in part ? <CodeBlock code={part.code} lang={part.lang} /> : <Fragment set:html={part.html} />))}
 	</main>
 </Base>
 
 <style>
-	header,
 	main {
 		max-width: 60rem;
 		margin: 0 auto;
 		padding: 0 1.25rem;
 	}
-	header {
-		padding-top: 1.5rem;
-	}
 	main {
-		padding-bottom: 4rem;
+		padding-block: 1.5rem 4rem;
+		overflow-wrap: anywhere;
 	}
 	main :global(h1) {
 		font-size: clamp(1.5rem, 4vw, 2.25rem);

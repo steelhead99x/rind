@@ -74,14 +74,14 @@ impl Exponents {
         // 64 * len, and d is at least one.
         let mut borrow = 1;
         let mut high = 0;
-        for (i, word) in k.d[..len * 2].iter().enumerate() {
-            let (word, b) = word.overflowing_sub(borrow);
-            borrow = u64::from(b);
+        for (i, &word) in k.d[..len * 2].iter().enumerate() {
+            let diff;
+            (diff, borrow) = sub_borrow(word, 0, borrow);
             if i >= len {
-                high |= word;
+                high |= diff;
             }
         }
-        match ok && ct::into_public(high != 0) {
+        match ok && ct::into_public(ct::is_zero(high)) == 0 {
             true => Some(k),
             false => None,
         }
@@ -200,10 +200,7 @@ fn divide_exact_odd(x: &mut [u64], g: &[u64], out: &mut [u64]) {
         let odd = mask(bit);
         let mut borrow = 0;
         for (x, g) in x.iter_mut().zip(g) {
-            let (r, b1) = x.overflowing_sub(g & odd);
-            let (r, b2) = r.overflowing_sub(borrow);
-            *x = r;
-            borrow = u64::from(b1 | b2);
+            (*x, borrow) = sub_borrow(*x, g & odd, borrow);
         }
         shift_right_1(x, u64::MAX);
         out[i / 64] |= bit << (i % 64);
@@ -219,7 +216,7 @@ fn divide_exact_odd(x: &mut [u64], g: &[u64], out: &mut [u64]) {
 fn invert_e(m: &[u64], out: &mut [u64]) -> bool {
     // 2 ^ 64 = 1 (mod e), so m is congruent to the sum of its words.
     let x = reduce_e(m.iter().fold(0, |sum, w| sum.wrapping_add(reduce_e(*w))));
-    if ct::into_public(x == 0) {
+    if ct::into_public(ct::is_zero(x)) == 1 {
         return false;
     }
 
@@ -267,10 +264,9 @@ fn divide_exact_e(x: &mut [u64]) {
 
     let mut borrow = 0u64;
     for x in x.iter_mut() {
-        let (s, b) = x.overflowing_sub(borrow);
+        let (s, b) = sub_borrow(*x, borrow, 0);
         *x = s.wrapping_mul(E_INV);
-        borrow =
-            ((u128::from(*x).wrapping_mul(u128::from(E)) >> 64) as u64).wrapping_add(u64::from(b));
+        borrow = ((u128::from(*x).wrapping_mul(u128::from(E)) >> 64) as u64).wrapping_add(b);
     }
 }
 
@@ -289,18 +285,15 @@ fn reduce_e(v: u64) -> u64 {
         .wrapping_sub(digit(v, 3));
     // Below 2e, as v's second digit is below 8.
     let v = digit(v, 0).wrapping_add(E).wrapping_sub(digit(v, 1));
-    let (r, borrow) = v.overflowing_sub(E);
-    r.wrapping_add(E & mask(u64::from(borrow)))
+    let (r, borrow) = sub_borrow(v, E, 0);
+    r.wrapping_add(E & mask(borrow))
 }
 
 /// Writes `x - y` to `out`, returning the borrow.
 fn sub(out: &mut [u64], x: &[u64], y: &[u64]) -> u64 {
     let mut borrow = 0;
     for ((out, x), y) in out.iter_mut().zip(x).zip(y) {
-        let (r, b1) = x.overflowing_sub(*y);
-        let (r, b2) = r.overflowing_sub(borrow);
-        *out = r;
-        borrow = u64::from(b1 | b2);
+        (*out, borrow) = sub_borrow(*x, *y, borrow);
     }
     borrow
 }
@@ -326,10 +319,29 @@ fn shift_right_1(x: &mut [u64], keep: u64) {
     }
 }
 
-/// All ones for one and zero for zero, through `black_box` so the compiler
-/// cannot turn the select it feeds into a branch.
+/// `x - y - borrow` and its borrow, for a `borrow` of zero or one, hidden.
+/// A 64-bit target takes the borrow from `overflowing_sub`'s flags, as
+/// `low::posint`'s `sub_borrow` does.
+#[cfg(target_pointer_width = "64")]
+fn sub_borrow(x: u64, y: u64, borrow: u64) -> (u64, u64) {
+    let (diff, b1) = x.overflowing_sub(y);
+    let (diff, b2) = diff.overflowing_sub(borrow);
+    (diff, ct::opaque(u64::from(b1 | b2)))
+}
+
+/// `x - y - borrow` and its borrow, hidden, with the borrow taken from the
+/// operands' top bits (Hacker's Delight 2-13): LLVM compiles an overflow
+/// flag to a branch on 32-bit PowerPC.
+#[cfg(not(target_pointer_width = "64"))]
+fn sub_borrow(x: u64, y: u64, borrow: u64) -> (u64, u64) {
+    let diff = x.wrapping_sub(y).wrapping_sub(borrow);
+    (diff, ct::opaque(((!x & y) | (!(x ^ y) & diff)) >> 63))
+}
+
+/// All ones for one and zero for zero, hidden so the compiler cannot turn
+/// the select it feeds into a branch.
 fn mask(bit: u64) -> u64 {
-    core::hint::black_box(0u64.wrapping_sub(bit))
+    ct::opaque(0u64.wrapping_sub(ct::opaque(bit)))
 }
 
 /// Writes `a * b` to `out`, as wide as both.

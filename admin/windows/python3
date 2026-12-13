@@ -1,0 +1,4 @@
+#!/bin/sh
+# `python3` in `admin/windows-shell`, where Windows' own is the Microsoft
+# Store's stub: the Python it found, RIND_PYTHON.
+exec "$RIND_PYTHON" "$@"

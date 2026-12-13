@@ -7,7 +7,7 @@ open Aeneas Aeneas.Std Result rind.vale rind.simd
 /-!
 # SP 800-38A's modes on blocks and counters
 
-What both targets' proofs of AES-CTR and AES-CBC share, and `admin/prove`'s
+What the translated proofs of AES-CTR and AES-CBC share, and `admin/prove`'s
 copies of `Rind.X86_64.AesModesApi` use: the counter blocks CTR's big-endian
 counter reaches, CBC's chaining over whole blocks as a routine's per-block
 theorem states it, and `as_chunks_mut`'s chunks. Nothing here is a target's.
@@ -150,6 +150,59 @@ theorem getElem!_flatMap16 (l : List (Std.Array U8 16#usize)) {j : Nat} (hj : j 
       have e2 : j % 16 = (j - 16) % 16 := by omega
       rw [e1, e2]
       simp [List.getElem!_eq_getElem?_getD]
+
+/-! ## Writes to CTR's counter and tail buffers -/
+
+/-- The four Rust counter bytes encode the word in big-endian order. -/
+theorem bvs_toBEBytes32 (x : U32) : (x.bv.toBEBytes.map (@UScalar.mk UScalarTy.U8)).map (·.bv) = be32 x.val := by
+  rw [be32_eq]
+  simp only [List.map_map]
+  simp [BitVec.toBEBytes, BitVec.toLEBytes]
+  and_intros <;> apply BitVec.eq_of_toNat_eq <;>
+    simp [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow] <;> omega
+
+/-- An in-bounds byte read commutes with conversion to a bit vector. -/
+theorem getElem!_bvs (l : List U8) {j : Nat} (hj : j < l.length) : (l.map (·.bv))[j]! = (l[j]!).bv := by
+  simp [hj]
+
+/-- A block whose bytes, read little-endian, are another's XORed with `K`
+holds that block's bytes XORed with `K`'s. -/
+theorem getElem_of_load_xor {o i : Std.Array U8 16#usize} {K : Quad32}
+    (h : loadBytes o.val = loadBytes i.val ^^^ K) {k : Nat} (hk : k < 16) :
+    (o.val[k]!).bv = (i.val[k]!).bv ^^^ (leQuad32ToBytes K)[k]! := by
+  have ho : o.val.length = 16 := o.property
+  have hi : i.val.length = 16 := i.property
+  have := congrArg (byte · k) h
+  simp only [byte_xor, loadBytes, byte_leBytesToQuad32 _ hk] at this
+  rw [leQuad32ToBytes_getElem! _ hk, ← getElem!_bvs _ (by omega), ← getElem!_bvs _ (by omega)]
+  exact this
+
+/-- The counter block loads as a nonce followed by a big-endian counter. -/
+theorem load_nonce_counter (nonce : Std.Array U8 12#usize) (a : List U8) (c : U32)
+    (ha : a = c.bv.toBEBytes.map (@UScalar.mk UScalarTy.U8)) :
+    loadBytes (nonce.val ++ a) = leBytesToQuad32 (nonce.val.map (·.bv) ++ be32 c.val) := by
+  rw [loadBytes, List.map_append, ha, bvs_toBEBytes32]
+
+/-- The nonce and count writes fill the initial counter block. -/
+theorem nonce_counter_write (nonce : Std.Array U8 12#usize) (x : List U8) (hx : x.length = 4) :
+    ((Std.Array.repeat 16#usize 0#u8).val.setSlice! 0 nonce.val).setSlice! 12 x = nonce.val ++ x := by
+  have hn : nonce.val.length = 12 := nonce.property
+  simp [List.setSlice!, Std.Array.repeat_val, hn, hx, List.take_of_length_le]
+
+/-- Updating the final four bytes preserves the nonce. -/
+theorem counter_rewrite (n x y : List U8) (hn : n.length = 12) (hx : x.length = 4) (hy : y.length = 4) :
+    (n ++ y).setSlice! 12 x = n ++ x := by
+  simp [List.setSlice!, hn, hx, hy]
+
+/-- The temporary tail block has the input tail at its start. -/
+theorem tail_buf_byte (t : List U8) (ht : t.length ≤ 16) {m : Nat} (hm : m < t.length) :
+    ((Std.Array.repeat 16#usize 0#u8).val.setSlice! 0 t)[m]! = t[m]! := by
+  rw [List.getElem!_setSlice!_middle _ _ _ _ ⟨by omega, by omega, by simp [Std.Array.repeat_val]; omega⟩]
+  simp
+
+/-- A counter word fills four bytes. -/
+theorem toBEBytes_length (c : U32) : (c.bv.toBEBytes.map (@UScalar.mk UScalarTy.U8)).length = 4 := by
+  simp [BitVec.toBEBytes, BitVec.toLEBytes]
 
 /-! ## CBC's chaining -/
 

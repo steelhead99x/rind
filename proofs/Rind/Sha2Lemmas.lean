@@ -1,11 +1,30 @@
 module
 public import Rind.Sha2
+public import Rind.HashSpec
 @[expose] public section
 open Aeneas Aeneas.Std
 
 /-! Facts about `Rind.Sha2`'s spec that the proofs use. -/
 
 namespace rind.spec
+
+/-- SHA-256's compression preserves the eight-word chaining state. -/
+theorem sha256_compress_length (H : List (BitVec 32)) (b : List Byte) (h : H.length = 8) :
+    (sha256.compress H b).length = 8 := by
+  simp only [sha256.compress, List.length_zipWith, h]
+  rw [show 64 = 63 + 1 from rfl, List.range_succ, List.foldl_append]
+  simp
+
+/-- SHA-256 returns 32 bytes for every message. -/
+theorem sha256_hash_length (M : List Byte) : (sha256.hash M).length = 32 := by
+  have hFold (s : List (BitVec 32)) (B : List (List Byte)) (h : s.length = 8) :
+      (B.foldl sha256.compress s).length = 8 := by
+    induction B generalizing s with
+    | nil => exact h
+    | cons b B ih => exact ih _ (sha256_compress_length s b h)
+  simp only [sha256.hash, List.length_flatMap, BitVec.toBEBytes_length]
+  rw [List.map_const', List.sum_replicate, hFold _ _ (by simp [sha256.H0])]
+  rfl
 
 /-- No slice reaches 2^64 elements. -/
 theorem slice_length_lt {α : Type _} (s : Slice α) : s.length < 2 ^ 64 := by

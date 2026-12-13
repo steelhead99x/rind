@@ -176,21 +176,21 @@ theorem length_blocksAll : ∀ (chunks : List (List U8)), (∀ c ∈ chunks, c.l
     omega
 
 /-- `_mul8` of eight vectors' bytes reversed, the first XORed with `current`. -/
-def hashChunk (t : low.x86_64.ghash.ClmulTable) (current : BitVec 128) (hs : List (BitVec 128)) :
+def hashChunk (t : low.x86_64.ghash.Clmul) (current : BitVec 128) (hs : List (BitVec 128)) :
     BitVec 128 :=
   reduceAll ((tailInputs current (hs.map reverseBytesQuad32)).zip (powersDesc t 8))
 
-theorem mul8_hash (H : P) (t : low.x86_64.ghash.ClmulTable) (ht : TableFor H t) (current : BitVec 128)
+theorem mul8_hash (H : P) (t : low.x86_64.ghash.Clmul) (ht : TableFor H t) (current : BitVec 128)
     (hs : List (BitVec 128)) (h8 : hs.length = 8) :
     low.x86_64.ghash._mul8 t (current ^^^ reverseBytesQuad32 hs[0]!) (reverseBytesQuad32 hs[1]!)
       (reverseBytesQuad32 hs[2]!) (reverseBytesQuad32 hs[3]!) (reverseBytesQuad32 hs[4]!)
       (reverseBytesQuad32 hs[5]!) (reverseBytesQuad32 hs[6]!) (reverseBytesQuad32 hs[7]!) =
       ok (hashChunk t current hs) := by
-  rw [mul8_eq H t ht, hashChunk]
+  rw [mul8_eq t, hashChunk]
   conv_rhs => rw [eight hs h8]
   rfl
 
-theorem hashChunks_spec (H : P) (hH : Small H) (t : low.x86_64.ghash.ClmulTable) (ht : TableFor H t) :
+theorem hashChunks_spec (H : P) (hH : Small H) (t : low.x86_64.ghash.Clmul) (ht : TableFor H t) :
     ∀ (n : Nat) (hs : List (BitVec 128)) (current : BitVec 128), hs.length = 8 * n →
       toPoly ((chunksOf 8 hs).foldl (hashChunk t) current) =
         ghashPoly H (toPoly current) (hs.map (toPoly ∘ reverseBytesQuad32))
@@ -217,7 +217,7 @@ variable {f l : BitVec 128} {rks : List (BitVec 128)} {alg : Algorithm} {kw : Li
   (henc : ∀ c, low.x86_64.aes_gcm.encrypt c f rks l = ok (aesEncrypt alg kw c))
 include henc
 
-theorem by8_loop_eq (ENC : Bool) (H : P) (t : low.x86_64.ghash.ClmulTable) (ht : TableFor H t) (icb : Quad32) :
+theorem by8_loop_eq (ENC : Bool) (H : P) (t : low.x86_64.ghash.Clmul) (ht : TableFor H t) (icb : Quad32) :
     ∀ (chunks : List (List U8)), (∀ c ∈ chunks, c.length = 128) → ∀ (i : Nat) (current : BitVec 128),
       low.x86_64.aes_gcm.by8_loop ENC t f rks l chunks (swap (inc32 icb i)) current =
         ok (swap (inc32 icb (i + 8 * chunks.length)),
@@ -252,19 +252,22 @@ end loop
 
 /-! ## Bytes and blocks -/
 
-/-- A GHASH table whose hashing is `ClmulTable::add` with `t`. -/
-def ClmulOf (g : low.x86_64.ghash.GhashTable) (t : low.x86_64.ghash.ClmulTable) : Prop :=
-  g = .Clmul t ∨ (∃ a, g = .Avx t a) ∨ ∃ a b, g = .VaesAvx2 t a b
+/-- A GHASH table whose hashing is `Clmul::add` with `t`. -/
+def ClmulOf (g : low.x86_64.ghash.GhashTable) (t : low.x86_64.ghash.Clmul) : Prop :=
+  g = .Clmul ⟨t⟩ ∨ (∃ a, g = .Avx ⟨t⟩ a) ∨ ∃ a b, g = .VaesAvx2 a b ∧ a.lowPowers = t
 
-theorem addBytes_clmul (g : low.x86_64.ghash.Ghash) (t : low.x86_64.ghash.ClmulTable) (hg : ClmulOf g.table t)
+theorem addBytes_clmul (g : low.x86_64.ghash.Ghash) (t : low.x86_64.ghash.Clmul) (hg : ClmulOf g.table t)
     (bytes : List U8) :
     low.x86_64.ghash.Ghash.addBytes g bytes =
       (do
-        let current ← low.x86_64.ghash.ClmulTable.add t bytes g.current
+        let current ← low.x86_64.ghash.Clmul.add t bytes g.current
         ok { g with current }) := by
   obtain ⟨tb, cur⟩ := g
   simp only at hg
-  rcases hg with rfl | ⟨a, rfl⟩ | ⟨a, b, rfl⟩ <;> rfl
+  rcases hg with rfl | ⟨a, rfl⟩ | ⟨a, b, rfl, rfl⟩
+  · rfl
+  · rfl
+  · simp only [low.x86_64.ghash.Ghash.addBytes, low.x86_64.aes_gcm_vaes.VaesKernel.low_powers, bind_ok]
 
 theorem length_bytes (q : BitVec 128) : (low.x86_64.aes_gcm.bytes q).length = 16 := by
   simp [low.x86_64.aes_gcm.bytes, storeBytes, leQuad32ToBytes]
@@ -373,14 +376,14 @@ def GhashOf (H : P) (tb : low.x86_64.ghash.GhashTable) : Prop :=
     toPoly y = ghashPoly H (toPoly c) ((padBlocks b).map toPoly)
 
 theorem ClmulOf.ghashOf {H : P} (hH : Small H) {tb : low.x86_64.ghash.GhashTable}
-    {t : low.x86_64.ghash.ClmulTable} (ht : TableFor H t) (hg : ClmulOf tb t) : GhashOf H tb := fun c b => by
+    {t : low.x86_64.ghash.Clmul} (ht : TableFor H t) (hg : ClmulOf tb t) : GhashOf H tb := fun c b => by
   obtain ⟨y, hy, hyp⟩ := clmul_add_spec H hH t ht b c
   exact ⟨y, by rw [addBytes_clmul ⟨tb, c⟩ t hg, hy, bind_ok], hyp⟩
 
 /-- `by8`, for any table whose hashing is GHASH with `H`: Vale's GCTR from the
 counter after `j0`, and GHASH over the AAD's and the ciphertext's padded blocks. -/
 theorem by8_spec_of (ENC : Bool) (hk : low.x86_64.aes.HwKey) (alg : Algorithm) (kw : List (BitVec 32))
-    (hkey : HwKeyIs alg kw hk) (H : P) (hH : Small H) (t : low.x86_64.ghash.ClmulTable) (ht : TableFor H t)
+    (hkey : HwKeyIs alg kw hk) (H : P) (hH : Small H) (t : low.x86_64.ghash.Clmul) (ht : TableFor H t)
     (ghash : low.x86_64.ghash.Ghash) (hgh : GhashOf H ghash.table) (j0 : Quad32) (y0 : Std.Array U8 16#usize)
     (hy : loadBytes y0.val = reverseBytesQuad32 j0) (aad inout : Slice U8) :
     ∃ g out, low.x86_64.aes_gcm.by8 ENC hk t ghash y0 aad inout = ok (g, out) ∧ g.table = ghash.table ∧
@@ -445,7 +448,7 @@ theorem by8_spec_of (ENC : Bool) (hk : low.x86_64.aes.HwKey) (alg : Algorithm) (
 /-- `by8`: Vale's GCTR from the counter after `j0`, and GHASH over the AAD's
 and the ciphertext's padded blocks. -/
 theorem by8_spec (ENC : Bool) (hk : low.x86_64.aes.HwKey) (alg : Algorithm) (kw : List (BitVec 32))
-    (hkey : HwKeyIs alg kw hk) (H : P) (hH : Small H) (t : low.x86_64.ghash.ClmulTable) (ht : TableFor H t)
+    (hkey : HwKeyIs alg kw hk) (H : P) (hH : Small H) (t : low.x86_64.ghash.Clmul) (ht : TableFor H t)
     (ghash : low.x86_64.ghash.Ghash) (hg : ClmulOf ghash.table t) (j0 : Quad32) (y0 : Std.Array U8 16#usize)
     (hy : loadBytes y0.val = reverseBytesQuad32 j0) (aad inout : Slice U8) :
     ∃ g out, low.x86_64.aes_gcm.by8 ENC hk t ghash y0 aad inout = ok (g, out) ∧ g.table = ghash.table ∧

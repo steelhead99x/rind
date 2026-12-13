@@ -6,7 +6,7 @@ use super::curve::{
     Curve, MAX_SCALAR_LEN, MAX_UNCOMPRESSED_PUBLIC_KEY_LEN, PrivateKey, PublicKey, Scalar,
 };
 use super::hash::{Hash, SignatureHash};
-use super::hmac_drbg::HmacDrbg;
+use super::hmac_drbg::Rfc6979;
 use super::sec1;
 use crate::error::{Error, KeyFormatError};
 use crate::low::{Entry, ReuseCache};
@@ -114,8 +114,8 @@ impl<C: Curve> SigningKey<C> {
     }
 
     /// Load an ECDSA private key from its fixed-length big-endian scalar,
-    /// checking it against `public_key`, an X9.62 uncompressed or compressed
-    /// point.
+    /// checking it against `public_key`, an X9.62 uncompressed, compressed, or
+    /// hybrid point.
     pub(crate) fn from_private_key_and_public_key(
         private_key: &[u8],
         public_key: &[u8],
@@ -132,10 +132,10 @@ impl<C: Curve> SigningKey<C> {
         }
     }
 
-    /// Whether `encoded`, an X9.62 uncompressed or compressed point, is this
-    /// key's public key, as [`sec1::is_public_key`] decides, or for an
-    /// uncompressed point the curve's `public_key_is_uncompressed` where it
-    /// has one.
+    /// Whether `encoded`, an X9.62 uncompressed, compressed, or hybrid point,
+    /// is this key's public key, as [`sec1::is_public_key`] decides, or for
+    /// an uncompressed point the curve's `public_key_is_uncompressed` where
+    /// it has one.
     fn is_public_key(&self, encoded: &[u8]) -> bool {
         // Kept as the public key once it matches, so it is not derived again.
         // Indexed rather than matched on a slice pattern, which Aeneas cannot
@@ -198,19 +198,6 @@ impl<C: Curve> SigningKey<C> {
         let mut random = [0u8; 16];
         SystemRandom.fill(&mut random)?;
         self.rfc6979_sign_with_random::<H>(message, &random, signature)
-    }
-
-    /// [`Self::sign()`] with `random` in place of the system's, so the FIPS
-    /// module's self-test knows its answer. Compiled as `crate::fips` is.
-    #[cfg(all(any(test, rind_fips), feature = "ml-dsa", feature = "slh-dsa"))]
-    pub(crate) fn sign_with_random<'a, H: SignatureHash>(
-        &self,
-        message: &[u8],
-        random: &[u8; 16],
-        signature: &'a mut [u8],
-    ) -> Result<&'a [u8], Error> {
-        let _entry = Entry::new_secret();
-        self.rfc6979_sign_with_random::<H>(message, random, signature)
     }
 
     /// ECDSA signing, returning a DER-encoded ASN.1 signature.
@@ -316,7 +303,7 @@ impl<C: Curve> SigningKey<C> {
         let e = hash_to_scalar::<C>(hash.as_ref())?;
         let mut e_bytes = [0u8; MAX_SCALAR_LEN];
         e.write_bytes(&mut e_bytes[..C::Scalar::LEN_BYTES]);
-        let mut rng = HmacDrbg::<H>::new(
+        let mut rng = Rfc6979::<H>::new(
             encoded_private_key,
             &e_bytes[..C::Scalar::LEN_BYTES],
             random,
@@ -354,7 +341,7 @@ impl<C: Curve> SigningKey<C> {
         let e = hash_to_scalar::<C>(digest)?;
         let mut e_bytes = [0u8; MAX_SCALAR_LEN];
         e.write_bytes(&mut e_bytes[..C::Scalar::LEN_BYTES]);
-        let mut rng = HmacDrbg::<H>::new(
+        let mut rng = Rfc6979::<H>::new(
             encoded_private_key,
             &e_bytes[..C::Scalar::LEN_BYTES],
             random,

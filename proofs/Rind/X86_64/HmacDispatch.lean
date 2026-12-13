@@ -381,6 +381,10 @@ The model departs from the Rust in four ways, and adds no axiom:
   the translation leaves out every drop.
 - `Entry::assert_secret_held` is left out: it checks only in debug test
   builds, which the translation is not of.
+
+`admin/prove` generates the armv7 model with only the SHA-1 and SHA-256
+statics, keys, and computations, which armv7's translation reaches: there
+the model says nothing of HMAC-SHA384 or HMAC-SHA512.
 -/
 
 namespace rind.x86_64
@@ -391,26 +395,32 @@ abbrev Sha1Hash := high.hash.LegacySha1.Insts.RindHighHashHashSha1ContextSha1Sta
 /-- SHA-256's `Hash` impl. -/
 abbrev Sha256Hash := high.hash.Sha256.Insts.RindHighHashHashSha256ContextSha256State
 
+-- BEGIN other hashes
 /-- SHA-384's `Hash` impl. -/
 abbrev Sha384Hash := high.hash.Sha384.Insts.RindHighHashHashSha384ContextSha384State
 
 /-- SHA-512's `Hash` impl. -/
 abbrev Sha512Hash := high.hash.Sha512.Insts.RindHighHashHashSha512ContextSha512State
+-- END other hashes
 
 /-- `&'static Algorithm`: which of `high::hmac`'s statics. -/
 inductive high.hmac.Algorithm where
   | HMAC_SHA1
   | HMAC_SHA256
+-- BEGIN other hashes
   | HMAC_SHA384
   | HMAC_SHA512
+-- END other hashes
 deriving DecidableEq
 
 /-- `Algorithm::tag_len`: the `OUTPUT_SZ` each static names. -/
 def high.hmac.Algorithm.tag_len : high.hmac.Algorithm → Result Std.Usize
   | .HMAC_SHA1 => ok 20#usize
   | .HMAC_SHA256 => ok 32#usize
+-- BEGIN other hashes
   | .HMAC_SHA384 => ok 48#usize
   | .HMAC_SHA512 => ok 64#usize
+-- END other hashes
 
 /-- The `HMAC_SHA1` static. -/
 def high.hmac.HMAC_SHA1 : Result high.hmac.Algorithm := ok .HMAC_SHA1
@@ -418,18 +428,22 @@ def high.hmac.HMAC_SHA1 : Result high.hmac.Algorithm := ok .HMAC_SHA1
 /-- The `HMAC_SHA256` static. -/
 def high.hmac.HMAC_SHA256 : Result high.hmac.Algorithm := ok .HMAC_SHA256
 
+-- BEGIN other hashes
 /-- The `HMAC_SHA384` static. -/
 def high.hmac.HMAC_SHA384 : Result high.hmac.Algorithm := ok .HMAC_SHA384
 
 /-- The `HMAC_SHA512` static. -/
 def high.hmac.HMAC_SHA512 : Result high.hmac.Algorithm := ok .HMAC_SHA512
+-- END other hashes
 
 /-- `Keyed`, each variant's `Keying<H>` as its key. -/
 inductive high.hmac.Keyed where
   | Sha1 (key : high.hmac.HmacKey high.hash.LegacySha1 high.hash.Sha1Context high.hash.Sha1State)
   | Sha256 (key : high.hmac.HmacKey high.hash.Sha256 high.hash.Sha256Context high.hash.Sha256State)
+-- BEGIN other hashes
   | Sha384 (key : high.hmac.HmacKey high.hash.Sha384 high.hash.Sha384Context high.hash.Sha384State)
   | Sha512 (key : high.hmac.HmacKey high.hash.Sha512 high.hash.Sha512Context high.hash.Sha512State)
+-- END other hashes
 
 /-- `Key`. -/
 @[reducible] def high.hmac.Key := high.hmac.Keyed
@@ -438,8 +452,10 @@ inductive high.hmac.Keyed where
 inductive high.hmac.Tagged where
   | Sha1 (hmac : high.hmac.Hmac high.hash.LegacySha1 high.hash.Sha1Context high.hash.Sha1State)
   | Sha256 (hmac : high.hmac.Hmac high.hash.Sha256 high.hash.Sha256Context high.hash.Sha256State)
+-- BEGIN other hashes
   | Sha384 (hmac : high.hmac.Hmac high.hash.Sha384 high.hash.Sha384Context high.hash.Sha384State)
   | Sha512 (hmac : high.hmac.Hmac high.hash.Sha512 high.hash.Sha512Context high.hash.Sha512State)
+-- END other hashes
 
 /-- `Streaming`. -/
 @[reducible] def high.hmac.Streaming := high.hmac.Tagged
@@ -464,12 +480,14 @@ def high.hmac.Algorithm.key :
   | .HMAC_SHA256, key => do
     let key ← high.hmac.HmacKey.with_key Sha256Hash key
     ok (.Sha256 key)
+-- BEGIN other hashes
   | .HMAC_SHA384, key => do
     let key ← high.hmac.HmacKey.with_key Sha384Hash key
     ok (.Sha384 key)
   | .HMAC_SHA512, key => do
     let key ← high.hmac.HmacKey.with_key Sha512Hash key
     ok (.Sha512 key)
+-- END other hashes
 
 /-- `Keyed::sign`, through `Keying::sign`'s `ops.sign`, `HmacKey::sign`. -/
 def high.hmac.Keyed.sign (self : high.hmac.Keyed) (data : Slice Std.U8) :
@@ -477,8 +495,10 @@ def high.hmac.Keyed.sign (self : high.hmac.Keyed) (data : Slice Std.U8) :
   match self with
   | .Sha1 key => high.hmac.HmacKey.sign Sha1Hash key data
   | .Sha256 key => high.hmac.HmacKey.sign Sha256Hash key data
+-- BEGIN other hashes
   | .Sha384 key => high.hmac.HmacKey.sign Sha384Hash key data
   | .Sha512 key => high.hmac.HmacKey.sign Sha512Hash key data
+-- END other hashes
 
 /-- `Keyed::chain`, through `Keying::chain`'s `ops.chain`, the hash's `CHAIN`:
 `HmacKey::chain`, or SHA-256's `HmacKey::chain_sha256`. -/
@@ -487,8 +507,10 @@ def high.hmac.Keyed.chain (self : high.hmac.Keyed) (t : high.digest.Digest) (ite
   match self with
   | .Sha1 key => high.hmac.HmacKey.chain Sha1Hash key t iterations
   | .Sha256 key => high.hmac.HmacKeySha256Sha256ContextSha256State.chain_sha256 key t iterations
+-- BEGIN other hashes
   | .Sha384 key => high.hmac.HmacKey.chain Sha384Hash key t iterations
   | .Sha512 key => high.hmac.HmacKey.chain Sha512Hash key t iterations
+-- END other hashes
 
 /-- `Keyed::start`, through `Keying::start`'s `ops.start`, `Tagging::start`. -/
 def high.hmac.Keyed.start : high.hmac.Keyed → Result high.hmac.Streaming
@@ -498,12 +520,14 @@ def high.hmac.Keyed.start : high.hmac.Keyed → Result high.hmac.Streaming
   | .Sha256 key => do
     let hmac ← high.hmac.HmacKey.start Sha256Hash key
     ok (.Sha256 hmac)
+-- BEGIN other hashes
   | .Sha384 key => do
     let hmac ← high.hmac.HmacKey.start Sha384Hash key
     ok (.Sha384 hmac)
   | .Sha512 key => do
     let hmac ← high.hmac.HmacKey.start Sha512Hash key
     ok (.Sha512 hmac)
+-- END other hashes
 
 /-- `Key::new`. -/
 def high.hmac.Key.new (algorithm : high.hmac.Algorithm) (key_value : Slice Std.U8) :
@@ -524,8 +548,10 @@ def high.hmac.Key.start (self : high.hmac.Key) : Result high.hmac.Streaming :=
 def high.hmac.Key.algorithm : high.hmac.Key → Result high.hmac.Algorithm
   | .Sha1 _ => ok .HMAC_SHA1
   | .Sha256 _ => ok .HMAC_SHA256
+-- BEGIN other hashes
   | .Sha384 _ => ok .HMAC_SHA384
   | .Sha512 _ => ok .HMAC_SHA512
+-- END other hashes
 
 /-- `Streaming::update`, through `Tagging::update`'s `ops.update`, a closure
 calling `Hmac::update`. -/
@@ -538,19 +564,23 @@ def high.hmac.Streaming.update (self : high.hmac.Streaming) (data : Slice Std.U8
   | .Sha256 hmac => do
     let hmac ← high.hmac.Hmac.update Sha256Hash high.hmac.sliceAsRef hmac data
     ok (.Sha256 hmac)
+-- BEGIN other hashes
   | .Sha384 hmac => do
     let hmac ← high.hmac.Hmac.update Sha384Hash high.hmac.sliceAsRef hmac data
     ok (.Sha384 hmac)
   | .Sha512 hmac => do
     let hmac ← high.hmac.Hmac.update Sha512Hash high.hmac.sliceAsRef hmac data
     ok (.Sha512 hmac)
+-- END other hashes
 
 /-- `Streaming::finish`, through `Tagging::finish`'s `ops.finish`, `Hmac::finish`. -/
 def high.hmac.Streaming.finish : high.hmac.Streaming → Result high.digest.Digest
   | .Sha1 hmac => high.hmac.Hmac.finish Sha1Hash hmac
   | .Sha256 hmac => high.hmac.Hmac.finish Sha256Hash hmac
+-- BEGIN other hashes
   | .Sha384 hmac => high.hmac.Hmac.finish Sha384Hash hmac
   | .Sha512 hmac => high.hmac.Hmac.finish Sha512Hash hmac
+-- END other hashes
 
 /-- `Streaming::sign`, through `Tagging::sign`'s `ops.sign`, `Hmac::sign`. -/
 def high.hmac.Streaming.sign : high.hmac.Streaming → Result (high.digest.Digest × high.hmac.Streaming)
@@ -560,12 +590,14 @@ def high.hmac.Streaming.sign : high.hmac.Streaming → Result (high.digest.Diges
   | .Sha256 hmac => do
     let r ← high.hmac.Hmac.sign Sha256Hash hmac
     ok (r.1, .Sha256 r.2)
+-- BEGIN other hashes
   | .Sha384 hmac => do
     let r ← high.hmac.Hmac.sign Sha384Hash hmac
     ok (r.1, .Sha384 r.2)
   | .Sha512 hmac => do
     let r ← high.hmac.Hmac.sign Sha512Hash hmac
     ok (r.1, .Sha512 r.2)
+-- END other hashes
 
 /-- `Streaming`'s derived `Clone`, through `Tagging`'s, which clones the `Hmac`. -/
 def high.hmac.Streaming.Insts.CoreCloneClone.clone : high.hmac.Streaming → Result high.hmac.Streaming
@@ -575,12 +607,14 @@ def high.hmac.Streaming.Insts.CoreCloneClone.clone : high.hmac.Streaming → Res
   | .Sha256 hmac => do
     let hmac ← high.hmac.Hmac.Insts.CoreCloneClone.clone Sha256Hash hmac
     ok (.Sha256 hmac)
+-- BEGIN other hashes
   | .Sha384 hmac => do
     let hmac ← high.hmac.Hmac.Insts.CoreCloneClone.clone Sha384Hash hmac
     ok (.Sha384 hmac)
   | .Sha512 hmac => do
     let hmac ← high.hmac.Hmac.Insts.CoreCloneClone.clone Sha512Hash hmac
     ok (.Sha512 hmac)
+-- END other hashes
 
 /-- `Context::with_key`. -/
 def high.hmac.Context.with_key (key : high.hmac.Key) : Result high.hmac.Context := do

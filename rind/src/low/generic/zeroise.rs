@@ -47,6 +47,26 @@ impl<T> Copy for ZeroableRef<T> {}
 
 impl<T> Zeroable for ZeroableRef<T> {}
 
+/// A `&'a T` that a wiped value may hold, as [`ZeroableRef`] for a borrow:
+/// all-bits-zero is `None`.
+///
+/// It is `Some` from construction until the drop that wipes it.
+pub(crate) struct ZeroableBorrow<'a, T>(Option<&'a T>);
+
+impl<'a, T> ZeroableBorrow<'a, T> {
+    pub(crate) fn new(value: &'a T) -> Self {
+        Self(Some(value))
+    }
+
+    pub(crate) fn get(&self) -> &'a T {
+        self.0.expect("wiped only on drop")
+    }
+}
+
+// `Option<&T>` is `None` at all-bits-zero, as the null pointer optimization
+// guarantees.
+impl<T> Zeroable for ZeroableBorrow<'_, T> {}
+
 /// A `Box<T>` that a wiped value may hold: all-bits-zero is `None`.
 ///
 /// It is `Some` from construction until its holder's drop calls

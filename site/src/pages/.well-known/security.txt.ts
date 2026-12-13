@@ -14,6 +14,7 @@ export const GET: APIRoute = () =>
 			`Expires: ${new Date(Date.now() + days * 24 * 60 * 60 * 1000).toISOString()}`,
 			"Preferred-Languages: en",
 			`Canonical: ${origin}/.well-known/security.txt`,
+			"Canonical: https://rind.kixel.ai/.well-known/security.txt",
 			`Policy: ${repoUrl}/blob/main/SECURITY.md`,
 		].join("\n") + "\n",
 	);

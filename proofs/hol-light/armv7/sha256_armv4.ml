@@ -1,5 +1,6 @@
 (*
- * SPDX-License-Identifier: Apache-2.0 OR ISC OR MIT-0
+ * Copyright 2007-2016 The OpenSSL Project Authors. All Rights Reserved.
+ * SPDX-License-Identifier: Apache-2.0
  *)
 
 (* ========================================================================= *)
@@ -31,9 +32,17 @@
    The three SUBROUTINE_TRACE theorems give the loads, stores and jumps
    from entry through return as a function of the public code, state and
    message addresses, block count, incoming stack pointer and caller's
-   return address. Only the final jump uses the return address. *)
+   return address. Only the final jump uses the return address.
+
+   SHA256_BLOCK_DATA_ORDER_NOHW_SUBROUTINE_SAFE and
+   SHA256_BLOCK_DATA_ORDER_NEON_SUBROUTINE_SAFE bound those two routines'
+   traces, which hold their conditional loads and store: every load lies
+   in the stack region, the state, the message, K256 with its terminator,
+   or the NEON routine's literal, and every store in the stack region or
+   the state. *)
 
 needs "aarch32/proofs/base.ml";;
+needs "armv7/lib.ml";;
 needs "aarch32/proofs/consttime.ml";;
 needs "x86/proofs/utils/sha256_spec.ml";;
 
@@ -1929,56 +1938,6 @@ let () =
               "\nnot\n" ^ expected);;
 
 (* ------------------------------------------------------------------------- *)
-(* Reading the code's own words: the literal and K256.                       *)
-(* ------------------------------------------------------------------------- *)
-
-let SHA256_READ_BYTELIST_EQ_BYTES = prove
- (`!(x:int32) l k (s:aarch32state).
-        read (memory :> bytelist(x,k)) s = l <=>
-        LENGTH l = k /\
-        read (memory :> bytes(x,k)) s = num_of_bytelist l`,
-  REWRITE_TAC[READ_COMPONENT_COMPOSE; bytelist; through; read] THEN
-  MESON_TAC[NUM_OF_BYTELIST_OF_NUM_EQ; BYTELIST_OF_NUM_OF_BYTELIST;
-            READ_BYTES_BOUND_ALT; LENGTH_BYTELIST_OF_NUM]);;
-
-let SHA256_LOADED_BYTES32 = prove
- (`!(s:aarch32state) (a:int32) b0 b1 b2 b3.
-     bytes_loaded s a [b0;b1;b2;b3]
-     ==> read (memory :> bytes32 a) s = word(num_of_bytelist [b0;b1;b2;b3])`,
-  REWRITE_TAC[bytes_loaded; SHA256_READ_BYTELIST_EQ_BYTES] THEN
-  REWRITE_TAC[bytes32; asword; READ_COMPONENT_COMPOSE; through; read] THEN
-  CONV_TAC(ONCE_DEPTH_CONV LENGTH_CONV) THEN SIMP_TAC[]);;
-
-let SHA256_LOADED_BYTES64 = prove
- (`!(s:aarch32state) (a:int32) b0 b1 b2 b3 b4 b5 b6 b7.
-     bytes_loaded s a [b0;b1;b2;b3;b4;b5;b6;b7]
-     ==> read (memory :> bytes64 a) s =
-         word(num_of_bytelist [b0;b1;b2;b3;b4;b5;b6;b7])`,
-  REWRITE_TAC[bytes_loaded; SHA256_READ_BYTELIST_EQ_BYTES] THEN
-  REWRITE_TAC[bytes64; asword; READ_COMPONENT_COMPOSE; through; read] THEN
-  CONV_TAC(ONCE_DEPTH_CONV LENGTH_CONV) THEN SIMP_TAC[]);;
-
-(* SHA256_ARMV4_READ_RULE n off: the n-bit word the code holds at pc + off,
-   `aligned_bytes_loaded s (word pc) sha256_armv4_mc ==>
-    read (memory :> bytesn (word (pc + off))) s = word v`. *)
-let SHA256_ARMV4_READ_RULE =
-  let mc_th = sha256_armv4_mc in
-  fun n off ->
-    let th = SPECL [`s:aarch32state`; `word pc:int32`; `sha256_armv4_mc`;
-                    mk_small_numeral off; mk_small_numeral (n / 8)]
-               aligned_bytes_loaded_sub_list in
-    let th = CONV_RULE (LAND_CONV (RAND_CONV DIVIDES_CONV) THENC
-               RAND_CONV (RAND_CONV (REWRITE_CONV[mc_th] THENC SUB_LIST_CONV) THENC
-                          REWR_CONV aligned_bytes_loaded)) th in
-    let th = MATCH_MP (if n = 32 then SHA256_LOADED_BYTES32 else SHA256_LOADED_BYTES64)
-                      (CONJUNCT2 (UNDISCH (REWRITE_RULE[] th))) in
-    let th = CONV_RULE (RAND_CONV (RAND_CONV (REWRITE_CONV[num_of_bytelist] THENC
-                                              DEPTH_CONV WORD_NUM_RED_CONV THENC
-                                              NUM_REDUCE_CONV))) th in
-    let th = REWRITE_RULE[GSYM WORD_ADD; ADD_CLAUSES] th in
-    GEN_ALL (DISCH_ALL th);;
-
-(* ------------------------------------------------------------------------- *)
 (* The crypto extension's SHA-256 steps as FIPS 180-4's rounds and schedule. *)
 (* ------------------------------------------------------------------------- *)
 
@@ -2226,7 +2185,7 @@ let SHA256_HW_K_LOADS =
            list_mk_conj(map fact (0--31))),
     DISCH_TAC THEN
     MAP_EVERY (fun k -> MP_TAC(SPECL [`pc:num`; `s:aarch32state`]
-                                 (SHA256_ARMV4_READ_RULE 64 (8 * k)))) (0--31) THEN
+                                 (CODE_READ_RULE sha256_armv4_mc (8 * k)))) (0--31) THEN
     ASM_REWRITE_TAC[WORD_ADD] THEN REPEAT(DISCH_THEN SUBST1_TAC) THEN
     REWRITE_TAC[sha256_constants] THEN CONV_TAC(DEPTH_CONV EL_CONV) THEN
     CONV_TAC WORD_REDUCE_CONV);;
@@ -2393,7 +2352,7 @@ let SHA256_HW_BLOCK_CORRECT = prove
 
 (* K256's offset, the literal before the routine, and its shift of the
    block count. *)
-let SHA256_HW_LITERAL = SHA256_ARMV4_READ_RULE 32 6912;;
+let SHA256_HW_LITERAL = CODE_READ32_RULE sha256_armv4_mc 6912;;
 
 let SHA256_HW_SHL6 = prove
  (`!n. word_shl (word n:int32) 6 = word (64 * n)`,
@@ -2768,7 +2727,7 @@ let SHA256_ARMV4_K_WORDS =
            list_mk_conj(map fact (0--64))),
     DISCH_TAC THEN
     MAP_EVERY (fun t -> MP_TAC(SPECL [`pc:num`; `s:aarch32state`]
-                                 (SHA256_ARMV4_READ_RULE 32 (4 * t)))) (0--64) THEN
+                                 (CODE_READ32_RULE sha256_armv4_mc (4 * t)))) (0--64) THEN
     ASM_REWRITE_TAC[WORD_ADD; ADD_CLAUSES] THEN REPEAT(DISCH_THEN SUBST1_TAC) THEN
     REWRITE_TAC[sha256_constants] THEN CONV_TAC(DEPTH_CONV EL_CONV) THEN
     CONV_TAC WORD_REDUCE_CONV);;
@@ -2950,18 +2909,41 @@ let sha256_forget_trace th =
   GENL (butlast xs) (DISCH h
     (MATCH_MP SHA256_FORGET_TRACE (GEN (last xs) (UNDISCH th))));;
 
+(* Each conditional load or store records an access whether or not it
+   runs, of length zero when skipped, and an armv7 proof bounds it: the
+   integer routine's `ldreq r3, [sp, #0x40]`, and the NEON routine's
+   `strne r1, [sp, #0x44]`, `ldrne r2, [sp]`, and `ldreq sp, [sp, #0x4c]`.
+   So each block's specification also bounds its trace. sha256_safe_goal
+   states sha256_trace_goal's claim and, given `bound` of the premise, that
+   every load of the witness lies inside one of the regions rr and every
+   store inside one of ww. *)
+let sha256_safe_goal trace bound rr ww goal =
+  let fs,body = strip_exists (sha256_trace_goal trace goal) in
+  let claim = mk_imp(bound,list_mk_icomb "memaccess_inbounds" [trace;rr;ww]) in
+  let xs = filter (fun v -> mem v (frees claim)) (fst(strip_forall goal)) in
+  list_mk_exists(fs,mk_conj(body,list_mk_forall(xs,claim)));;
+
+(* A block's accesses stay in the frame, the state, the message, and K256
+   with its terminator. *)
+let sha256_nohw_reads = `[sp:int32,76; state,32; data,64 * n; word pc:int32,260]`;;
+let sha256_nohw_writes = `[sp:int32,76; state:int32,32]`;;
+
 (* The block's 1,911 instructions: the first sixteen rounds, then the next
    48 in three passes of their loop, unrolled, then the feed-forward. *)
-let SHA256_NOHW_BLOCK_TRACE = new_specification ["sha256_nohw_block_events"] (prove
- (sha256_trace_goal
+let SHA256_NOHW_BLOCK_TRACE,SHA256_NOHW_BLOCK_SAFE =
+  CONJ_PAIR(new_specification ["sha256_nohw_block_events"] (prove
+ (sha256_safe_goal
    `f (pc:num) (sp:int32) (state:int32) (data:int32) (i:num):aarch32_uarch_event list`
-   SHA256_NOHW_BLOCK_GOAL,
-  META_EXISTS_TAC THEN SHA256_NOHW_BLOCK_SETUP_TAC THEN
-  SHA256_NOHW_STEPS_TAC (1--1911) THEN
-  ENSURES_FINAL_STATE_TAC THEN ASM_REWRITE_TAC[] THEN
-  REWRITE_TAC[VAL_EQ_0; WORD_SUB_EQ_0] THEN EXPAND_TAC "blk" THEN
-  ASM_SIMP_TAC[SHA256_ARMV4_LAST] THEN EXPAND_TAC "blk" THEN
-  SHA256_TRACE_WITNESS_TAC));;
+   `i < n` sha256_nohw_reads sha256_nohw_writes SHA256_NOHW_BLOCK_GOAL,
+  META_EXISTS_TAC THEN CONJ_TAC THENL
+   [SHA256_NOHW_BLOCK_SETUP_TAC THEN
+    SHA256_NOHW_STEPS_TAC (1--1911) THEN
+    ENSURES_FINAL_STATE_TAC THEN ASM_REWRITE_TAC[] THEN
+    REWRITE_TAC[VAL_EQ_0; WORD_SUB_EQ_0] THEN EXPAND_TAC "blk" THEN
+    ASM_SIMP_TAC[SHA256_ARMV4_LAST] THEN EXPAND_TAC "blk" THEN
+    SHA256_TRACE_WITNESS_TAC;
+    REPEAT GEN_TAC THEN DISCH_TAC THEN BETA_TAC THEN
+    AARCH32_CONCRETE_MEMACCESS_TAC])));;
 
 let SHA256_NOHW_BLOCK = sha256_forget_trace SHA256_NOHW_BLOCK_TRACE;;
 
@@ -3025,6 +3007,20 @@ let sha256_armv4_loop_events = new_recursive_definition num_RECURSION
    CONS (EventJump (word branch:int32,word (if SUC i = n then done_pc else head)))
      (APPEND (body i) (sha256_armv4_loop_events head branch done_pc body n i)))`;;
 
+(* A loop's branches access no memory, so its blocks' bounds bound it. *)
+let SHA256_LOOP_EVENTS_SAFE = prove
+ (`!head branch done_pc body n rr ww k.
+     (!i. i < k ==> memaccess_inbounds (body i:aarch32_uarch_event list) rr ww)
+     ==> memaccess_inbounds (sha256_armv4_loop_events head branch done_pc body n k) rr ww`,
+  REPLICATE_TAC 7 GEN_TAC THEN INDUCT_TAC THEN
+  REWRITE_TAC[sha256_armv4_loop_events; MEMACCESS_INBOUNDS_NIL] THEN DISCH_TAC THEN
+  ONCE_REWRITE_TAC[MEMACCESS_INBOUNDS_CONS] THEN
+  REWRITE_TAC[MEMACCESS_INBOUNDS_APPEND] THEN REPEAT CONJ_TAC THENL
+   [DISCHARGE_CONCRETE_MEMACCESS_INBOUNDS_TAC;
+    FIRST_X_ASSUM(MATCH_MP_TAC o check (is_forall o concl)) THEN ARITH_TAC;
+    FIRST_X_ASSUM(MATCH_MP_TAC o check (is_imp o concl)) THEN
+    REPEAT STRIP_TAC THEN FIRST_X_ASSUM MATCH_MP_TAC THEN ASM_ARITH_TAC]);;
+
 (* The functional loop invariant also states ZF at the branch. The trace
    loop executes the branch in its iteration, so only the data invariant
    and the event history are needed at its head. *)
@@ -3077,6 +3073,13 @@ let SHA256_NOHW_CORE_TRACE = prove
                SHA256_NOHW_BLOCK_TRACE));;
 
 let SHA256_NOHW_CORE = sha256_forget_trace SHA256_NOHW_CORE_TRACE;;
+
+let SHA256_NOHW_CORE_SAFE = prove
+ (list_mk_forall([`pc:num`; `sp:int32`; `state:int32`; `data:int32`; `n:num`],
+    list_mk_icomb "memaccess_inbounds"
+      [mk_comb(sha256_nohw_loop_events,`n:num`); sha256_nohw_reads; sha256_nohw_writes]),
+  REPEAT GEN_TAC THEN MATCH_MP_TAC SHA256_LOOP_EVENTS_SAFE THEN
+  REPEAT STRIP_TAC THEN MATCH_MP_TAC SHA256_NOHW_BLOCK_SAFE THEN ASM_REWRITE_TAC[]);;
 
 (* From the routine's entry to its return, over the message as one region.
    The prologue pushes R0-R2, R4-R11, and LR into the 48 bytes below SP and
@@ -3220,6 +3223,33 @@ let SHA256_BLOCK_DATA_ORDER_NOHW_SUBROUTINE_TRACE = prove
 
 let SHA256_BLOCK_DATA_ORDER_NOHW_SUBROUTINE_CORRECT =
   sha256_forget_trace SHA256_BLOCK_DATA_ORDER_NOHW_SUBROUTINE_TRACE;;
+
+(* The trace's loads stay in the 112 bytes below SP, the state, the
+   message, and K256 with its terminator, and its stores in the stack
+   region and the state. *)
+let SHA256_BLOCK_DATA_ORDER_NOHW_SUBROUTINE_SAFE = prove
+ (list_mk_forall([`pc:num`; `state:int32`; `data:int32`; `n:num`;
+                  `stackpointer:int32`; `returnaddress:int32`],
+    list_mk_icomb "memaccess_inbounds"
+     [sha256_nohw_trace;
+      `[word_sub stackpointer (word 112):int32,112; state,32; data,64 * n;
+        word pc:int32,260]`;
+      `[word_sub stackpointer (word 112):int32,112; state:int32,32]`]),
+  REPEAT GEN_TAC THEN
+  REWRITE_TAC[WORD_RULE `word_sub (sp:int32) (word 36) =
+                         word_add (word_sub sp (word 112)) (word 76)`;
+              WORD_RULE `word_sub (sp:int32) (word 48) =
+                         word_add (word_sub sp (word 112)) (word 64)`] THEN
+  SPEC_TAC(`word_sub stackpointer (word 112):int32`,`stk:int32`) THEN GEN_TAC THEN
+  MP_TAC(SPECL [`pc:num`; `stk:int32`; `state:int32`; `data:int32`; `n:num`]
+               SHA256_NOHW_CORE_SAFE) THEN
+  DISCH_TAC THEN
+  AARCH32_MEMACCESS_WEAKEN_TAC
+   (list_mk_icomb "memaccess_inbounds"
+     [vsubst [`stk:int32`,`sp:int32`] (mk_comb(sha256_nohw_loop_events,`n:num`));
+      `[stk:int32,112; state,32; data,64 * n; word pc:int32,260]`;
+      `[stk:int32,112; state:int32,32]`]) THEN
+  AARCH32_LOOP_MEMACCESS_TAC);;
 
 
 (* ------------------------------------------------------------------------- *)
@@ -3510,29 +3540,38 @@ let SHA256_NEON_MORE_TAC =
   ASM_REWRITE_TAC[] THEN STRIP_TAC THEN
   ABBREV_TAC `blk1 = word_add data (word (64 * (i + 1))):int32`;;
 
+let sha256_neon_reads = `[sp:int32,80; state,32; data,64 * n; word pc:int32,260]`;;
+let sha256_neon_writes = `[sp:int32,80; state:int32,32]`;;
+
 (* The block's 1,514 instructions: three passes of the loop that runs 48
    rounds while it schedules the next 48 words, unrolled, then the last
-   sixteen rounds, while it loads the next block, and the feed-forward. *)
-let SHA256_NEON_BLOCK_TRACE = new_specification ["sha256_neon_block_events"] (prove
- (sha256_trace_goal
+   sixteen rounds, while it loads the next block, and the feed-forward. Its
+   accesses stay in the frame, the state, the message, and K256 with its
+   terminator. *)
+let SHA256_NEON_BLOCK_TRACE,SHA256_NEON_BLOCK_SAFE =
+  CONJ_PAIR(new_specification ["sha256_neon_block_events"] (prove
+ (sha256_safe_goal
    `f (pc:num) (sp:int32) (state:int32) (data:int32) (n:num) (i:num) (osp:int32)
       :aarch32_uarch_event list`
-   SHA256_NEON_BLOCK_GOAL,
+   `i < n` sha256_neon_reads sha256_neon_writes SHA256_NEON_BLOCK_GOAL,
   CONCRETIZE_F_EVENTS_TAC
    `\(pc:num) (sp:int32) (state:int32) (data:int32) (n:num) (i:num) (osp:int32).
       if i + 1 = n then f_ev_last pc sp state data n i osp
       else f_ev_more pc sp state data n i osp :aarch32_uarch_event list` THEN
-  REPEAT META_EXISTS_TAC THEN SHA256_NEON_BLOCK_SETUP_TAC THEN
-  MAP_EVERY SHA256_NEON_STEP_TAC (1--1192) THEN
-  FIRST_X_ASSUM(ASSUME_TAC o
-    REWRITE_RULE[MP (SPECL [`data:int32`;`i:num`;`n:num`] SHA256_NEON_XOR_LAST)
-                    (CONJ (ASSUME `i < n`) (ASSUME `64 * n < 2 EXP 32`))] o
-    check sha256_is_zf) THEN
-  ASM_CASES_TAC `i + 1 = n` THENL [SHA256_NEON_LAST_TAC; SHA256_NEON_MORE_TAC] THEN
-  MAP_EVERY SHA256_NEON_STEP_TAC (1193--1514) THEN
-  ENSURES_FINAL_STATE_TAC THEN ASM_REWRITE_TAC[] THEN
-  TRY(EXPAND_TAC "blk1" THEN REWRITE_TAC[SHA256_NEON_NEXT_PTR]) THEN
-  TRY(EXPAND_TAC "blk0") THEN SHA256_TRACE_WITNESS_TAC));;
+  REPEAT META_EXISTS_TAC THEN CONJ_TAC THENL
+   [SHA256_NEON_BLOCK_SETUP_TAC THEN
+    MAP_EVERY SHA256_NEON_STEP_TAC (1--1192) THEN
+    FIRST_X_ASSUM(ASSUME_TAC o
+      REWRITE_RULE[MP (SPECL [`data:int32`;`i:num`;`n:num`] SHA256_NEON_XOR_LAST)
+                      (CONJ (ASSUME `i < n`) (ASSUME `64 * n < 2 EXP 32`))] o
+      check sha256_is_zf) THEN
+    ASM_CASES_TAC `i + 1 = n` THENL [SHA256_NEON_LAST_TAC; SHA256_NEON_MORE_TAC] THEN
+    MAP_EVERY SHA256_NEON_STEP_TAC (1193--1514) THEN
+    ENSURES_FINAL_STATE_TAC THEN ASM_REWRITE_TAC[] THEN
+    TRY(EXPAND_TAC "blk1" THEN REWRITE_TAC[SHA256_NEON_NEXT_PTR]) THEN
+    TRY(EXPAND_TAC "blk0") THEN SHA256_TRACE_WITNESS_TAC;
+    REPEAT GEN_TAC THEN DISCH_TAC THEN COND_CASES_TAC THEN BETA_TAC THEN
+    AARCH32_CONCRETE_MEMACCESS_TAC])));;
 
 let SHA256_NEON_BLOCK = sha256_forget_trace SHA256_NEON_BLOCK_TRACE;;
 
@@ -3607,6 +3646,14 @@ let SHA256_NEON_CORE_TRACE = prove
 
 let SHA256_NEON_CORE = sha256_forget_trace SHA256_NEON_CORE_TRACE;;
 
+let SHA256_NEON_CORE_SAFE = prove
+ (list_mk_forall([`pc:num`; `sp:int32`; `state:int32`; `data:int32`; `n:num`; `osp:int32`],
+    list_mk_icomb "memaccess_inbounds"
+      [mk_comb(sha256_neon_loop_events,`n:num`); sha256_neon_reads; sha256_neon_writes]),
+  REPEAT GEN_TAC THEN MATCH_MP_TAC SHA256_LOOP_EVENTS_SAFE THEN
+  REPEAT STRIP_TAC THEN BETA_TAC THEN
+  MATCH_MP_TAC SHA256_NEON_BLOCK_SAFE THEN ASM_REWRITE_TAC[]);;
+
 (* BIC's rounding down to 16 subtracts the low four bits. *)
 let SHA256_NEON_ALIGN_DOWN = prove
  (`!y:int32. word_and y (word 4294967280) = word_sub y (word_and y (word 15)) /\
@@ -3643,7 +3690,7 @@ let SHA256_NEON_FRAME_BASE = prove
     ASM_REWRITE_TAC[] THEN ASM_ARITH_TAC]);;
 
 (* The literal the routine adds its own address to for K256's. *)
-let SHA256_NEON_LITERAL = SHA256_ARMV4_READ_RULE 32 3808;;
+let SHA256_NEON_LITERAL = CODE_READ32_RULE sha256_armv4_mc 3808;;
 
 let SHA256_NEON_K256_ADDR = prove
  (`!pc. word_add (word (pc + 3876)) (word 4294963420):int32 = word pc`,
@@ -3795,6 +3842,40 @@ let SHA256_BLOCK_DATA_ORDER_NEON_SUBROUTINE_TRACE = prove
 
 let SHA256_BLOCK_DATA_ORDER_NEON_SUBROUTINE_CORRECT =
   sha256_forget_trace SHA256_BLOCK_DATA_ORDER_NEON_SUBROUTINE_TRACE;;
+
+(* The trace's loads stay in the 136 bytes below SP, the state, the
+   message, K256 with its terminator, and the literal before the routine,
+   and its stores in the stack region and the state. The aligned frame
+   lies inside the stack region. *)
+let SHA256_BLOCK_DATA_ORDER_NEON_SUBROUTINE_SAFE = prove
+ (list_mk_forall([`pc:num`; `state:int32`; `data:int32`; `n:num`;
+                  `stackpointer:int32`; `returnaddress:int32`],
+    mk_imp(`0 < n`,
+     list_mk_icomb "memaccess_inbounds"
+      [sha256_neon_trace;
+       `[word_sub stackpointer (word 136):int32,136; state,32; data,64 * n;
+         word pc:int32,260; word (pc + 0xee0):int32,4]`;
+       `[word_sub stackpointer (word 136):int32,136; state:int32,32]`])),
+  REPEAT GEN_TAC THEN DISCH_TAC THEN
+  REWRITE_TAC[WORD_RULE `word_sub (sp:int32) (word 120) =
+                         word_add (word_sub sp (word 136)) (word 16)`;
+              WORD_RULE `word_sub (sp:int32) (word 40) =
+                         word_add (word_sub sp (word 136)) (word 96)`] THEN
+  SPEC_TAC(`word_sub stackpointer (word 136):int32`,`stk:int32`) THEN GEN_TAC THEN
+  X_CHOOSE_THEN `d:num` STRIP_ASSUME_TAC (SPEC `stk:int32` SHA256_NEON_FRAME_BASE) THEN
+  ASM_REWRITE_TAC[sha256_neon_entry_events; MAP; APPEND] THEN
+  MP_TAC(SPECL [`pc:num`; `word_add stk (word d):int32`; `state:int32`; `data:int32`;
+                `n:num`; `word_add stk (word 96):int32`] SHA256_NEON_CORE_SAFE) THEN
+  DISCH_TAC THEN
+  AARCH32_MEMACCESS_WEAKEN_TAC
+   (list_mk_icomb "memaccess_inbounds"
+     [vsubst [`word_add stk (word d):int32`,`sp:int32`;
+              `word_add stk (word 96):int32`,`osp:int32`]
+        (mk_comb(sha256_neon_loop_events,`n:num`));
+      `[stk:int32,136; state,32; data,64 * n; word pc:int32,260;
+        word (pc + 0xee0):int32,4]`;
+      `[stk:int32,136; state:int32,32]`]) THEN
+  AARCH32_LOOP_MEMACCESS_TAC);;
 
 (* The event model prepends observations, so K256's last load comes first. *)
 let sha256_hw_k_events = new_definition

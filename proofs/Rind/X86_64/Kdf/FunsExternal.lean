@@ -11,21 +11,18 @@ or rind defines it. -/
 
 namespace rind.x86_64.kdf
 
-/-- `NonZeroU32Inner`'s `Clone`. -/
-def core.num.niche_types.NonZeroU32Inner.Insts.CoreCloneClone.clone
-    (x : core.num.niche_types.NonZeroU32Inner) : Result core.num.niche_types.NonZeroU32Inner :=
-  ok x
-
-/-- `NonZero::get`. -/
-def core.num.nonzero.NonZero.get {T Inner : Type}
-    (_ : core.num.nonzero.ZeroablePrimitive T Inner) (x : core.num.nonzero.NonZero T Inner) :
-    Result T :=
-  ok x
-
 /-- `Digest`'s derived `Clone`, which copies its algorithm and bytes. -/
 def high.digest.Digest.Insts.CoreCloneClone.clone (d : high.digest.Digest) :
     Result high.digest.Digest :=
   ok d
+
+-- BEGIN aead (requires the target's HPKE translation, which needs its AEAD model)
+/-- Wiping a value, which no proof observes: the translation ignores drops.
+HPKE's `Exporter` drops through it, under this translation's own copy of the
+`Zeroable` trait. -/
+opaque low.generic.zeroise.zeroise_value {T : Type} (ZeroableInst : low.generic.zeroise.Zeroable T) :
+  T → Result T
+-- END aead
 
 -- BEGIN vg (x86_64 and portable only: aarch64 translates `mid::pbkdf2_vg`)
 /-! PBKDF2 on pyca/verified-garbage's routine (`mid::pbkdf2_vg`), which no CPU

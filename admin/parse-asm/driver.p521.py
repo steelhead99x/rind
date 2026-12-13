@@ -1,3 +1,5 @@
+import peephole
+
 from driver import (
     Architecture_aarch64,
     Architecture_amd64,
@@ -19,7 +21,10 @@ def emit(arch, source_dir, out_dir, source, name, rust_decl, parameters, hoist=N
             rust_decl=rust_decl,
             hoist=hoist,
         )
-        parse_file(input, d)
+        if source_dir == "x86" and source == "bignum_mul_p521":
+            peephole.multiply(input, d)
+        else:
+            parse_file(input, d)
 
 
 def emit_all(arch, source_dir, out_dir, alt, suffix="", only_mulx=False):

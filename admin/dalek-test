@@ -66,19 +66,29 @@ class DalekProof(unittest.TestCase):
     def test_unreviewed_patch_set_stops_prove_before_translation(self):
         admin = self.work / "admin"
         admin.mkdir()
-        shutil.copyfile(ROOT / "admin/prove", admin / "prove")
+        for name in ("prove", "memory-budget", "translation-cache.sh"):
+            shutil.copyfile(ROOT / "admin" / name, admin / name)
         (self.work / "proofs/hol-light").mkdir(parents=True)
         shutil.copyfile(ROOT / "proofs/hol-light/objects.txt", self.work / "proofs/hol-light/objects.txt")
-        for name in ("upstream", "import-dalek"):
-            script = admin / name
+        # A no-op `flock`, since this private directory needs no lock.
+        stubs = self.work / "bin"
+        stubs.mkdir()
+        for script in (admin / "upstream", admin / "import-dalek", stubs / "flock"):
             script.write_text("#!/usr/bin/env bash\nexit 0\n", encoding="utf-8")
             script.chmod(0o755)
         patches = self.work / ".tmp/upstream/curve25519-dalek/curve25519-dalek/lean/translation-patches"
         patches.mkdir(parents=True)
         (patches / "unreviewed.patch").write_bytes(b"unreviewed patch\n")
         result = subprocess.run(
-            ["bash", "admin/prove", "dalek"],
-            cwd=self.work, env={**os.environ, "DALEK_AENEAS": str(self.work / "unused")},
+            [shutil.which("bash"), "admin/prove", "dalek"],
+            cwd=self.work,
+            env={
+                **os.environ,
+                "DALEK_AENEAS": str(self.work / "unused"),
+                "PATH": f"{stubs}{os.pathsep}{os.environ['PATH']}",
+                # Not the host's artifact cache, whose token it may lack.
+                "XDG_CONFIG_HOME": str(self.work / "config"),
+            },
             capture_output=True, text=True, encoding="utf-8",
         )
         self.assertNotEqual(result.returncode, 0)
