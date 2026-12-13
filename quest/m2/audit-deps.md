@@ -2,11 +2,7 @@
 
 ## Goal
 
-Run the `deps` audit: `quest audit deps` prints what it checks, what each finding becomes, and how to plan its next run.
-
-## Audit
-
-- deps
+Audit every dependency, pin, and tool version the repository takes, proposing updates, removals, or follow-up quests for what lags or is unused, and update the baseline for the next run.
 
 ## Plan
 
@@ -20,6 +16,10 @@ Baseline from the 2026-11-21 run (m1), which covered releases through that date;
 - `python.yml`'s `cryptography==` pin needs a wheel on each runner that installs it: pyca/cryptography 51 added Windows on Arm wheels (so that row can drop `pyca: "0"` once the pin takes 51), and none since 48.0.1 serve Intel macOS. The `mypy` pin's `librt` and `ast-serialize` have no armv7 wheels, so that container skips stubtest.
 - A dependency a grep finds no use of may still be used: `fuzz` compiles `rind/tests/oracle/*.rs` and `rind/src/test/reference.rs` through `#[path]`, so `libcrux-ed25519` and `libcrux-p256` show no use in `fuzz/`; macros name `p384`, `p521`, and the `frost-*` crates; `md-5`'s library is `md5`. Remove it and `cargo check --all-targets` before calling it unused.
 - Left out: Lean, Aeneas, and Mathlib pins (the proof re-audit's), and Nix packages the shells take from nixpkgs.
+
+## Role
+
+- advice
 
 ## Required
 
