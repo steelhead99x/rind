@@ -81,11 +81,11 @@ pub(crate) fn sub(x: &[u32; 8], y: &[u32; 8]) -> [u32; 8] {
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
-    use crate::low::generic::limb32::fiat_p256 as fp;
     use fp::fiat_p256_montgomery_domain_field_element as Fe;
     use proptest::prelude::*;
 
     use super::*;
+    use crate::low::generic::limb32::fiat_p256 as fp;
 
     /// p_256, least significant word first.
     const P: [u32; 8] = [
