@@ -5,7 +5,6 @@ public import Rind.Portable.Pbkdf2
 public import Rind.Portable.ChaCha20
 public import Rind.Portable.Sha3
 public import Rind.Portable.MlKem
-public import Rind.Portable.PanicFree
 @[expose] public section
 open rind.portable
 

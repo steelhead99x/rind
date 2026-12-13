@@ -4238,8 +4238,9 @@ stated within that constructor's post, for every key it returns.
 - aarch64: `admin/prove` writes x86_64's file without its RSA and AVX-512
   IFMA sections, which aarch64 has no proof of yet, and its copy of
   `XWingApi.lean` gives X-Wing's with and without SHA-3;
-- the portable backend, in `Rind/Portable/PanicFree.lean`: RSA public keys
-  and their SHA-256 verification;
+- the portable backend: none while its RSA proofs are parked, with
+  `parked/Rind/Portable/PanicFree.lean` (RSA public keys and their SHA-256
+  verification) beside them;
 - armv7, in `Rind/Armv7/PanicFree.lean`: X25519 agreement, Ed25519 public
   keys and verification, and AES-GCM, GCM, ChaCha20-Poly1305, and
   XChaCha20-Poly1305 opening.
