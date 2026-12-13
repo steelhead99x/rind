@@ -14,12 +14,13 @@
 # - Apple's targets (`aarch64-apple-darwin`): in `sb`, or in `dsb nsh` then
 #   `isb`, and both appear, since which one runs depends on FEAT_SB at run
 #   time. That is Apple's documented sequence.
-# - Other aarch64 targets (`aarch64-unknown-linux-gnu`): in no barrier at
-#   all. The Arm
-#   architecture needs none (Arm ARM DDI 0487 M.d, C5.1.3.3 and B1.5.6).
-# - `--cfg rind_dit_barrier="apple"` on Linux: Apple's sequence again. A scan
-#   that read no barrier would pass the row above for nothing; this one must
-#   find both.
+# - Other aarch64 targets (`aarch64-unknown-linux-gnu`): in Apple's sequence
+#   on every path. A branch on the part can be mispredicted on Apple silicon
+#   running Linux, so no path may skip the barrier. `--cfg
+#   rind_dit_barrier="none"` is the build that has none.
+# - `--cfg rind_dit_barrier="apple"` on Linux: Apple's sequence only, with no
+#   path that skips it.
+# - `--cfg rind_dit_barrier="none"` on Linux: no barrier on any path.
 #
 # Each build must hold at least one `msr DIT, #1`, so a build that sets DIT
 # nowhere fails rather than passing, and each site must have at least one
@@ -32,19 +33,28 @@
 
 import json, os, re, subprocess, sys
 
-# (name, target, extra RUSTFLAGS, expected endings)
+# (name, target, extra RUSTFLAGS, expected endings). Every path from a site
+# must end in an expected ending, so on Linux an exit that skips the barrier
+# fails even when another path reaches it.
 SB, DSB_ISB, NONE = "sb", "dsb nsh; isb", "no barrier"
 # A call to the function holding `sb`, which `check` counts as `sb` only once
 # it has seen an `sb` in that function's own instructions.
 SB_CALL = "a call to speculation_barrier"
 BUILDS = [
     ("apple", "aarch64-apple-darwin", "", {SB, DSB_ISB}),
-    ("linux", "aarch64-unknown-linux-gnu", "", {NONE}),
+    ("linux", "aarch64-unknown-linux-gnu", "", {SB, DSB_ISB}),
     (
         "linux-apple-barrier",
         "aarch64-unknown-linux-gnu",
         '--cfg rind_dit_barrier="apple"',
         {SB, DSB_ISB},
+    ),
+    # The measuring build that drops the barrier: none on any path.
+    (
+        "linux-no-barrier",
+        "aarch64-unknown-linux-gnu",
+        '--cfg rind_dit_barrier="none"',
+        {NONE},
     ),
 ]
 
@@ -94,14 +104,17 @@ def build(name, target, flags):
 
 
 def functions(tool, rlib):
-    """Each function's instructions: a list of (address, mnemonic, operands,
-    relocation symbol), in order."""
+    """Each function and its instructions: (name, [(address, mnemonic,
+    operands, relocation symbol)]), in order. Names repeat: each Mach-O object
+    in the rlib has an `ltmp0`, and its addresses overlap the others', so
+    merging them would follow a branch into another object's code."""
     out = run([tool, "-d", "-r", "-C", "--no-show-raw-insn", rlib], stderr=subprocess.DEVNULL)
-    funcs, current = {}, None
+    funcs, current = [], None
     for line in out.splitlines():
         m = FUNCTION.match(line)
         if m:
-            current = funcs.setdefault(m[2], [])
+            current = []
+            funcs.append((m[2], current))
             continue
         if current is None:
             continue
@@ -219,6 +232,15 @@ def self_test():
             {NONE},
             True,
         ),
+        (
+            "Linux: sb, else dsb nsh; isb, with one path that skips both",
+            [msr, (0x4, "ldrb", "w8, [x9]", None), (0x8, "cbz", "w8, 0x20 <f+0x20>", None),
+             (0xC, "tbz", "w10, #0x4, 0x18 <f+0x18>", None), (0x10, "sb", "", None),
+             (0x14, "ret", "", None), (0x18, "dsb", "nsh", None), (0x1C, "isb", "", None),
+             (0x20, "ret", "", None)],
+            {SB, DSB_ISB},
+            False,
+        ),
     ]
     bad = []
     for name, insns, expected, passes in planted:
@@ -234,9 +256,9 @@ def check(tool, name, target, flags, expected):
     rlib = build(name, target, flags)
     sites, failures, seen_all = 0, [], set()
     funcs = functions(tool, rlib)
-    holders = [insns for func, insns in funcs.items() if "speculation_barrier" in func]
+    holders = [insns for func, insns in funcs if "speculation_barrier" in func]
     callee_has_sb = bool(holders) and all(any(m == "sb" for _, m, _, _ in i) for i in holders)
-    for func, insns in sorted(funcs.items()):
+    for func, insns in sorted(funcs, key=lambda f: f[0]):
         for i, (addr, mnem, ops, _) in enumerate(insns):
             if mnem != "msr" or ops.replace(" ", "").lower() != "dit,#0x1":
                 continue

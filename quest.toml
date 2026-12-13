@@ -476,8 +476,10 @@ tier = "pr"
 paths = ["rind/src/", "admin/dit-coverage", "admin/dit-coverage.txt"]
 run = "sh/dispatch.sh task dit"
 
-# The barrier after `msr DIT, #1` in rind's aarch64 release builds, in the
-# dit-disasm dev shell, so the pass is not kept.
+# The barrier after `msr DIT, #1` in rind's aarch64 release builds: Apple's
+# sequence on Apple's targets and on aarch64 Linux. Only the measuring `none`
+# build has no barrier (admin/dit-disasm). It runs in the dit-disasm dev
+# shell, so the pass is not kept.
 [tests.ditbarrier]
 tier = "nightly"
 os = ["linux"]

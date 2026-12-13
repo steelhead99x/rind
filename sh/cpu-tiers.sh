@@ -64,8 +64,8 @@ case "${host%%-*}" in
             # the by-4 AES-GCM and Keccak-f kernels for cores without SHA3,
             # and aws-lc's NEON ChaCha20-Poly1305 for those without SVE2, such
             # as Neoverse N1, failing a run whose OS hides the crypto
-            # extension, and on Apple silicon the `dsb nsh; isb sy` barrier
-            # after DIT for cores without `sb`
+            # extension, and on Apple silicon and Linux the `dsb nsh; isb sy`
+            # barrier after DIT for cores without `sb`
             "RIND_CPU_DISABLE_sha3=1 RIND_CPU_DISABLE_sve2=1 RIND_CPU_DISABLE_sb=1 RIND_TEST_ARM_CRYPTO_EXT=1 RIND_TEST_ARM_SVE2=0"
             # vpaes, NEON GHASH, and scalar SHA-1 and SHA-256 for cores
             # without the crypto extension, such as the Raspberry Pi 4's
