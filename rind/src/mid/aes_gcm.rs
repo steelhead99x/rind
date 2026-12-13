@@ -3,7 +3,7 @@
 
 use super::aes::{check_gcm_iv, check_gcm_lengths, expand_key};
 use crate::Error;
-use crate::low::ghash::GhashTable;
+use crate::low::ghash::{Ghash, GhashTable};
 use crate::low::{self, AesKey, Entry, aes_gcm, ct_equal};
 
 /// An AES-GCM key.
@@ -37,6 +37,31 @@ impl AesGcm {
         let gh = GhashTable::new(u128::from_be_bytes(key.encrypt_block(&[0; 16])));
 
         Self { key, gh }
+    }
+
+    /// XORs the AES-CTR keystream from counter block `nonce || counter`
+    /// into `inout`, a block's worth per counter, and the last block's
+    /// first bytes into a short tail.
+    pub(crate) fn ctr(&self, nonce: &[u8; 12], counter: u32, inout: &mut [u8]) {
+        low::aes_ctr::apply(&self.key, nonce, counter, inout);
+    }
+
+    /// Folds `blocks` into the GHASH state `xi`, in GCM's byte order.
+    pub(crate) fn ghash(&self, xi: &mut [u8; 16], blocks: &[[u8; 16]]) {
+        let mut ghash = Ghash::new(&self.gh);
+        #[cfg(rind_backend = "x86_64")]
+        ghash.set_xi(xi);
+        #[cfg(rind_backend = "aarch64")]
+        ghash.set_state(*xi);
+        ghash.add(blocks.as_flattened());
+        #[cfg(rind_backend = "x86_64")]
+        {
+            *xi = ghash.xi();
+        }
+        #[cfg(rind_backend = "aarch64")]
+        {
+            *xi = ghash.state();
+        }
     }
 
     /// Encrypts the given message.

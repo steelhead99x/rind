@@ -90,7 +90,7 @@ impl Secret {
     ///
     /// Give each password its own `salt`, such as 16 random bytes stored with
     /// the key, so an attacker's guesses at one cannot be reused on another.
-    /// The lanes are filled one after another, on the calling thread.
+    /// The lanes are filled on the calling thread, with no other threads.
     ///
     /// Fails with [`Error::WrongLength`] if `out` is shorter than the 4 bytes
     /// RFC 9106 allows, `salt` is shorter than 8 bytes, or `out`, the

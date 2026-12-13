@@ -59,12 +59,13 @@ refresh a few operations' numbers for `summary`; `render` refuses to import
 such a partial collection, since it would replace the host's other rows.
 
 `weekly` saves the latest weekly `bench` run's results on main, with gh, as
-the report's CPU tiers. `render` writes BENCHMARKS.md and the
-overview SVGs the README shows, and benchmarks/report.json, the same
-report as data for the site's benchmarks page, from benchmarks/data, the verified code in
+the report's CPU tiers. `render` writes BENCHMARKS.md, its overview SVGs,
+the README's benchmarks and the site's benchmarks/report.json
+from benchmarks/data, the verified code in
 benchmarks/verified.toml, and the decision on each gap in
 benchmarks/gaps.toml, first importing every measured host JSON of a collection
-given by `--from`. It fails on a gap over 10% without a
+given by `--from`, recording as its `main` the newest commit on origin/main
+its timed commit contains. It fails on a gap over 10% without a
 decision, or a decision that covers no gap the data measures. `--check` fails if they are out of
 date instead, and writes nothing, so it refuses `--from`. A gap's `on` may name any host that has a result, and any nightly
 tier.
@@ -111,6 +112,7 @@ import shlex
 import shutil
 import signal
 import socket
+import statistics
 import subprocess
 import sys
 import tempfile
@@ -208,208 +210,118 @@ REMOTE_DIR = ".cache/rind-bench-report"
 # naming the row it repeats.
 DIT_PER_CALL = "dit-per-call/"
 
-# The report's operations by section, most common first, as benchmark IDs
-# (see `bench_id`) with `{lib}` in the library's place. Each is timed for every library
-# rind-bench has a row for.
-SECTIONS = [
-    # Both peers in one process.
-    (
-        "TLS 1.3 with rustls",
-        [
-            "rustls-full-handshake-group/x25519mlkem768/{lib}",
-            "rustls-full-handshake-group/x25519/{lib}",
-            "rustls-full-handshake-group/secp256r1/{lib}",
-            "rustls-full-handshake-key/ed25519/{lib}",
-            "rustls-full-handshake-key/rsa-2048/{lib}",
-            "rustls-resumed-handshake/x25519/{lib}",
-            "rustls-full-handshake-threads/x25519/{lib}",
-            "rustls-resumed-handshake-threads/x25519/{lib}",
-            "rustls-bulk/aes128-gcm/{lib}",
-            "rustls-bulk/aes256-gcm/{lib}",
-            "rustls-bulk/chacha20poly1305/{lib}",
-            *(
-                f"rustls-records/{suite}/{{lib}}/{size}"
-                for suite in ["aes128-gcm", "chacha20poly1305"]
-                for size in ["64B", "256B", "1KB"]
-            ),
-        ],
-    ),
-    (
-        "AEADs",
-        [
-            f"{aead}/{{lib}}/{size}"
-            for aead in [
-                "aes128-gcm",
-                "aes128-gcm-open",
-                "aes256-gcm",
-                "aes256-gcm-open",
-                "chacha20poly1305",
-                "xchacha20poly1305",
+# Each family is one expandable row on the homepage and one row in the
+# README. Keep protocol timings separate from the primitives they call.
+TLS = {
+    "Record protection": {
+        **{
+            f"AES-{bits}-GCM": [
+                f"aes{bits}-gcm{suffix}/{{lib}}/{size}"
+                for suffix in ["", "-open"] for size in ["32B", "1350B", "16KB"]
             ]
-            for size in ["32B", "1350B", "16KB"]
+            for bits in [128, 256]
+        },
+        "ChaCha20-Poly1305": [f"chacha20poly1305/{{lib}}/{size}" for size in ["32B", "1350B", "16KB"]],
+    },
+    "Key exchange": {
+        "X25519": ["x25519-ecdh/{lib}"],
+        **{f"ECDH P-{bits}": [f"p{bits}-ecdh/{{lib}}"] for bits in [256, 384, 521]},
+        **{
+            f"ML-KEM-{level}": [f"mlkem{level}-{step}/{{lib}}" for step in ["keygen", "encaps", "decaps"]]
+            for level in [768, 1024, 512]
+        },
+    },
+    "Signatures and certificates": {
+        "Ed25519": ["ed25519-sign/{lib}", "ed25519-verify/{lib}"],
+        **{
+            f"ECDSA P-{bits}": [f"p{bits}-ecdsa-{step}/{{lib}}" for step in ["sign", "verify", "verify-der"]]
+            for bits in [256, 384, 521]
+        },
+        "RSA-PSS": ["rsa2048-pss-sha256-sign/{lib}", "rsa2048-pss-sha256-verify/{lib}"],
+        # TLS 1.3 permits PKCS#1 v1.5 in the certificate chain, not CertificateVerify.
+        "RSA PKCS#1 v1.5": ["rsa2048-pkcs1-sha256-sign/{lib}", "rsa2048-pkcs1-sha256-verify/{lib}"],
+        "ECDSA key loading": [
+            f"p{bits}-ecdsa-load-{encoding}/{{lib}}" for bits in [256, 384] for encoding in ["pkcs8", "sec1"]
         ],
-    ),
-    (
-        "QUIC header protection",
-        [f"quic-header-protection/{cipher}/{{lib}}" for cipher in ["aes128", "aes256", "chacha20"]],
-    ),
-    ("Key agreement", ["x25519-ecdh/{lib}", "p256-ecdh/{lib}"]),
-    (
-        "Signatures",
-        [
-            "ed25519-sign/{lib}",
-            "ed25519-verify/{lib}",
-            "p256-ecdsa-sign/{lib}",
-            "p256-ecdsa-verify/{lib}",
-            "p256-ecdsa-verify-der/{lib}",
-            "p256-ecdsa-load-pkcs8/{lib}",
-            "p256-ecdsa-load-sec1/{lib}",
+        "RSA key loading": ["rsa2048-load-spki/{lib}", "rsa2048-load-pkcs8/{lib}"],
+    },
+    "Post-quantum signatures": {
+        **{
+            f"ML-DSA-{level}": [f"mldsa{level}-{step}/{{lib}}" for step in ["keygen", "sign", "verify", "load-verify"]]
+            for level in [44, 65, 87]
+        },
+        "SLH-DSA (draft)": [
+            f"slhdsa-{variant}-{step}/{{lib}}"
+            for variant in ["sha2-128s", "sha2-128f", "shake-128f"]
+            for step in ["keygen", "sign", "verify"]
         ],
-    ),
-    (
-        "Hashes and KDFs",
-        [
-            *(
-                f"{hash}/{{lib}}/{size}"
-                for hash in ["sha256", "sha512", "sha3-256", "sha3-512", "sha1", "md5"]
-                for size in ["64B", "1350B", "16KB"]
-            ),
-            *(
-                f"hmac-sha{bits}/{{lib}}/{size}"
-                for bits in ["256", "384", "512"]
-                for size in ["64B", "1350B"]
-            ),
-            *(
-                f"hkdf-sha{bits}/{step}/{{lib}}"
-                for bits in ["256", "384", "512"]
-                for step in ["extract-expand", "expand"]
-            ),
-        ],
-    ),
-    (
-        "RSA",
-        [
-            "rsa2048-pkcs1-sha256-sign/{lib}",
-            "rsa2048-pkcs1-sha256-verify/{lib}",
-            "rsa2048-pss-sha256-sign/{lib}",
-            "rsa2048-pss-sha256-verify/{lib}",
-            "rsa2048-load-spki/{lib}",
-            "rsa2048-load-pkcs8/{lib}",
-        ],
-    ),
-    (
-        "ML-KEM",
-        [
-            "mlkem768-keygen/{lib}",
-            "mlkem768-encaps/{lib}",
-            "mlkem768-decaps/{lib}",
-            "mlkem1024-keygen/{lib}",
-            "mlkem1024-encaps/{lib}",
-            "mlkem1024-decaps/{lib}",
-            "mlkem512-keygen/{lib}",
-            "mlkem512-encaps/{lib}",
-            "mlkem512-decaps/{lib}",
-        ],
-    ),
-    (
-        "X-Wing",
-        [
-            "xwing-keygen/{lib}",
-            "xwing-encaps/{lib}",
-            "xwing-decaps/{lib}",
-        ],
-    ),
-    (
-        "ML-DSA",
-        [
-            "mldsa65-keygen/{lib}",
-            "mldsa65-sign/{lib}",
-            "mldsa65-verify/{lib}",
-            "mldsa65-load-verify/{lib}",
-            "mldsa87-keygen/{lib}",
-            "mldsa87-sign/{lib}",
-            "mldsa87-verify/{lib}",
-            "mldsa87-load-verify/{lib}",
-            "mldsa44-keygen/{lib}",
-            "mldsa44-sign/{lib}",
-            "mldsa44-verify/{lib}",
-            "mldsa44-load-verify/{lib}",
-        ],
-    ),
-    (
-        "P-384 and P-521",
-        [
-            "p384-ecdh/{lib}",
-            "p384-ecdsa-sign/{lib}",
-            "p384-ecdsa-verify/{lib}",
-            "p384-ecdsa-verify-der/{lib}",
-            "p384-ecdsa-load-pkcs8/{lib}",
-            "p384-ecdsa-load-sec1/{lib}",
-            "p521-ecdh/{lib}",
-            "p521-ecdsa-sign/{lib}",
-            "p521-ecdsa-verify/{lib}",
-            "p521-ecdsa-verify-der/{lib}",
-        ],
-    ),
-    (
-        "HPKE",
-        [
+    },
+    # SHA-512 also occurs in TLS signatures and the P-521 HPKE suite for ECH.
+    "Hashes and key derivation": {
+        **{f"SHA-{bits}": [f"sha{bits}/{{lib}}/{size}" for size in ["64B", "1350B", "16KB"]] for bits in [256, 512]},
+        "HMAC": [f"hmac-sha{bits}/{{lib}}/{size}" for bits in [256, 384, 512] for size in ["64B", "1350B"]],
+        "HKDF": [f"hkdf-sha{bits}/{step}/{{lib}}" for bits in [256, 384, 512] for step in ["extract-expand", "expand"]],
+        # rind-bench times these on every device, so the report keeps them.
+        "SHA-1": [f"sha1/{{lib}}/{size}" for size in ["64B", "1350B", "16KB"]],
+        "MD5": [f"md5/{{lib}}/{size}" for size in ["64B", "1350B", "16KB"]],
+    },
+    "Encrypted ClientHello and QUIC": {
+        "HPKE for ECH": [
             "hpke-x25519-setup-sender/{lib}",
             "hpke-x25519-setup-recipient/{lib}",
             "hpke-x25519-aes128-gcm-seal/{lib}/1350B",
             "hpke-x25519-aes128-gcm-open/{lib}/1350B",
         ],
-    ),
-    (
-        "Blind RSA",
-        [
-            "blind-rsa2048-blind/{lib}",
-            "blind-rsa2048-sign/{lib}",
-            "blind-rsa2048-finalize/{lib}",
-            "blind-rsa2048-verify/{lib}",
+        "QUIC headers": [f"quic-header-protection/{cipher}/{{lib}}" for cipher in ["aes128", "aes256", "chacha20"]],
+    },
+    # Both peers in one process.
+    "TLS 1.3 with rustls": {
+        "X25519MLKEM768": ["rustls-full-handshake-group/x25519mlkem768/{lib}"],
+        "Handshakes": [
+            "rustls-full-handshake-group/x25519/{lib}",
+            "rustls-full-handshake-group/secp256r1/{lib}",
+            "rustls-full-handshake-key/ed25519/{lib}",
+            "rustls-full-handshake-key/rsa-2048/{lib}",
+            "rustls-full-handshake-threads/x25519/{lib}",
         ],
-    ),
-    (
-        "OPRF",
-        [
-            f"{mode}-{group}-{step}/{{lib}}"
-            for mode, group in [("oprf", "ristretto255"), ("voprf", "p384")]
-            for step in ["blind", "evaluate", "finalize"]
+        "Resumption": ["rustls-resumed-handshake/x25519/{lib}", "rustls-resumed-handshake-threads/x25519/{lib}"],
+        "Transfers": [f"rustls-bulk/{suite}/{{lib}}" for suite in ["aes128-gcm", "aes256-gcm", "chacha20poly1305"]],
+        "Records": [
+            f"rustls-records/{suite}/{{lib}}/{size}"
+            for suite in ["aes128-gcm", "chacha20poly1305"] for size in ["64B", "256B", "1KB"]
         ],
-    ),
-    (
-        "VRF",
-        [f"vrf-{curve}-{step}/{{lib}}" for curve in ["edwards25519", "p256"] for step in ["prove", "verify"]],
-    ),
-    (
-        "SPAKE2+",
-        [f"spake2plus-p256-{side}-{step}/{{lib}}" for step in ["start", "finish"] for side in ["prover", "verifier"]],
-    ),
-    ("Argon2id", ["argon2id-16MiB-t1-p1/{lib}", "argon2id-64MiB-t3-p4/{lib}"]),
-    (
-        "SLH-DSA",
-        [
-            f"slhdsa-{set}-{step}/{{lib}}"
-            for set in ["sha2-128s", "sha2-128f", "shake-128f"]
-            for step in ["keygen", "sign", "verify"]
-        ],
-    ),
-    # rind's rows again, timed without `Dit::hold()`, so they pay the DIT
-    # toggle rind makes around each call, as a caller holding no guard does.
-    # rind-bench times them on aarch64 alone.
-    (
-        "rind setting DIT around each call",
-        [
-            *(f"{DIT_PER_CALL}{aead}/{{lib}}/{size}" for aead in ["aes128-gcm", "chacha20poly1305"] for size in ["32B", "1350B"]),
-            f"{DIT_PER_CALL}x25519-ecdh/{{lib}}",
-            f"{DIT_PER_CALL}ed25519-sign/{{lib}}",
-            f"{DIT_PER_CALL}ed25519-verify/{{lib}}",
-            f"{DIT_PER_CALL}p256-ecdsa-sign/{{lib}}",
-            f"{DIT_PER_CALL}p256-ecdsa-verify/{{lib}}",
-            f"{DIT_PER_CALL}rustls-records/aes128-gcm/{{lib}}/64B",
-        ],
-    ),
-]
+    },
+}
+
+# Benchmark IDs (see `bench_id`) with `{lib}` in the library's place.
+OTHER = {
+    "XChaCha20-Poly1305": [f"xchacha20poly1305/{{lib}}/{size}" for size in ["32B", "1350B", "16KB"]],
+    "SHA-3": [f"sha3-{bits}/{{lib}}/{size}" for bits in [256, 512] for size in ["64B", "1350B", "16KB"]],
+    "X-Wing": [f"xwing-{step}/{{lib}}" for step in ["keygen", "encaps", "decaps"]],
+    "Blind RSA": [f"blind-rsa2048-{step}/{{lib}}" for step in ["blind", "sign", "finalize", "verify"]],
+    "OPRF / VOPRF": [
+        f"{mode}-{group}-{step}/{{lib}}"
+        for mode, group in [("oprf", "ristretto255"), ("voprf", "p384")]
+        for step in ["blind", "evaluate", "finalize"]
+    ],
+    "ECVRF": [f"vrf-{curve}-{step}/{{lib}}" for curve in ["edwards25519", "p256"] for step in ["prove", "verify"]],
+    "SPAKE2+": [
+        f"spake2plus-p256-{side}-{step}/{{lib}}" for step in ["start", "finish"] for side in ["prover", "verifier"]
+    ],
+    "Argon2id": ["argon2id-16MiB-t1-p1/{lib}", "argon2id-64MiB-t3-p4/{lib}"],
+    # On aarch64, repeat these calls without holding Dit::hold() across calls.
+    "DIT per call": [
+        *(f"{DIT_PER_CALL}{aead}/{{lib}}/{size}" for aead in ["aes128-gcm", "chacha20poly1305"] for size in ["32B", "1350B"]),
+        f"{DIT_PER_CALL}x25519-ecdh/{{lib}}",
+        f"{DIT_PER_CALL}ed25519-sign/{{lib}}",
+        f"{DIT_PER_CALL}ed25519-verify/{{lib}}",
+        f"{DIT_PER_CALL}p256-ecdsa-sign/{{lib}}",
+        f"{DIT_PER_CALL}p256-ecdsa-verify/{{lib}}",
+        f"{DIT_PER_CALL}rustls-records/aes128-gcm/{{lib}}/64B",
+    ],
+}
+GROUPS = {**TLS, "Other algorithms": OTHER}
+SECTIONS = [(name, [op for ops in families.values() for op in ops]) for name, families in GROUPS.items()]
 OPERATIONS = [op for _, ops in SECTIONS for op in ops]
 
 # Each library's name in the report, from the row names rind-bench keeps for
@@ -1761,7 +1673,7 @@ SITE_DATA = os.path.join(REPORT_DIR, "report.json")
 REPO = "kixel-ai/rind"
 THREADED_TLS_ROWS = {f"rustls-{kind}-handshake-threads/x25519/*" for kind in ("full", "resumed")}
 
-# The report's columns, in order, by library.
+# Public libraries, in tie-breaking order.
 COLUMNS = {
     "rind": "rind",
     "aws-lc-rs": "aws-lc-rs",
@@ -1770,8 +1682,6 @@ COLUMNS = {
     "graviola": "graviola",
     "libcrux": "libcrux",
     "openssl": "OpenSSL",
-    "verified-garbage": "verified-garbage",
-    "verified-garbage-dit-held": "verified-garbage (DIT held)",
 }
 
 # Rows that time a library's own code another way, by that library. Each
@@ -2101,11 +2011,9 @@ TIERS = [
 # others offers.
 BASELINES = ["aws-lc-rs", "ring", "rustcrypto"]
 
-# Libraries the weekly bench also times, which the tier tables rank rind
-# against like the baselines but the gate never counts: a cell where
-# pyca/verified-garbage's proven code is faster gets a quest that switches
-# rind to it, not an alert. The hosts' report counts it like any other library.
-TIMED = ["verified-garbage"]
+# Keep research implementations in collections, local comparisons and
+# internal gap tracking. Exclude them from published rankings and the gate.
+TIMED = ["verified-garbage", "verified-garbage-dit-held"]
 
 # The CPU-tier rows, as patterns over a weekly benchmark ID with `*` in the
 # library's place.
@@ -2151,6 +2059,11 @@ TIER_ROWS = [
 # benchmark must match a row, so a new one cannot go unwatched.
 UNRANKED = [
     (r"frost-", "FROST has no comparison library in the benchmark"),
+    (
+        r"(aes(128|256)-gcm|chacha20poly1305)-sealer/",
+        "sealing in pieces: only rind is timed, as aws-lc-rs and ring offer no incremental seal; "
+        "ALGORITHMS.md compares it with the one-shot seal's rows",
+    ),
     (r"rsa\d+-key-generation", "RSA key generation: its time varies too much from run to run to rank"),
     (
         r"rsa\d+-load-(spki|pkcs8)/",
@@ -2267,10 +2180,10 @@ def load_verified(path=VERIFIED):
         entries = tomllib.load(f).get("verified", [])
     rows = [row_name(op) for op in OPERATIONS]
     # The weekly-only SHA-256 update rows use CHUNKS in rind-bench/benches/sha2.rs,
-    # the SHA-1 rows HASH_SIZES in rind-bench/benches/sha1.rs, and the
-    # HMAC-SHA1 rows HASH_SIZES in rind-bench/benches/hmac.rs.
+    # the SHA-1 and MD5 rows HASH_SIZES in rind-bench/benches/sha1.rs and
+    # md5.rs, and the HMAC-SHA1 rows HASH_SIZES in rind-bench/benches/hmac.rs.
     rows.extend(["sha256-updates/1B", "sha256-updates/16B"])
-    rows.extend(f"sha1/{size}" for size in ["32B", "64B", "1200B", "1350B", "8KB", "16KB"])
+    rows.extend(f"{hash}/{size}" for hash in ["sha1", "md5"] for size in ["32B", "64B", "1200B", "1350B", "8KB", "16KB"])
     rows.extend(f"hmac-sha1/{size}" for size in ["32B", "64B", "1200B", "1350B", "8KB", "16KB"])
     required = {"library", "operations", "proof", "link"}
     optional = {"arch", "cpu", "os", "since", "status", "note", "revision"}
@@ -2280,7 +2193,7 @@ def load_verified(path=VERIFIED):
             fail(f"{where}: unknown keys {', '.join(sorted(set(e) - required - optional))}")
         if required - set(e):
             fail(f"{where}: missing {', '.join(sorted(required - set(e)))}")
-        if e["library"] not in COLUMNS:
+        if e["library"] not in COLUMNS and e["library"] not in TIMED:
             fail(f"{where}: unknown library {e['library']}")
         if e.get("arch", "x86_64") not in CPU_FEATURES:
             fail(f"{where}: unknown arch {e['arch']}")
@@ -2308,6 +2221,7 @@ def load_verified(path=VERIFIED):
     return entries
 
 
+@functools.cache
 def _git_commit(rev):
     """Whether `rev` names a commit in this checkout."""
     return (
@@ -2320,13 +2234,23 @@ def _git_commit(rev):
     )
 
 
+def measured_since(since, host):
+    """Whether a host's results ran code from `since` on, judged by `main`,
+    the newest commit on main the timed one contains, which `render --from`
+    records: a refresh times a commit on its own branch, which leaves the
+    history once that branch is squash-merged and deleted, so judging by it
+    would make the marks depend on which branches a checkout still has."""
+    main = host.get("main", "")
+    if not _git_commit(main):
+        fail(f"{host.get('host', 'a host')}: main {main!r} is no commit this checkout has; fetch its full history")
+    return _is_ancestor(since, main)
+
+
 @functools.cache
-def measured_since(since, commit):
-    """Whether a result measured at `commit` ran code from `since` on: a
-    commit this checkout lacks did not."""
+def _is_ancestor(ancestor, commit):
     return (
         subprocess.run(
-            ["git", "-C", ROOT, "merge-base", "--is-ancestor", since, commit],
+            ["git", "-C", ROOT, "merge-base", "--is-ancestor", ancestor, commit],
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
         ).returncode
@@ -2349,7 +2273,7 @@ def proof_for(verified, library, row, host, any_os=False, current=False):
     cpuid = host.get("rind_cpu", {}).get("cpuid", {})
     arch = host_arch(host)
     if arch == "aarch64" and "p256_vg" not in cpuid and (
-        host_os(host) == "macos" or (not current and measured_since(host.get("commit", ""), P256_VG_ONLY))
+        host_os(host) == "macos" or (not current and _is_ancestor(host.get("main", ""), P256_VG_ONLY))
     ):
         # A probe from before `p256_vg` says nothing of P-256's backend, so
         # only macOS, which always runs VG, and a result measured before the
@@ -2369,7 +2293,7 @@ def proof_for(verified, library, row, host, any_os=False, current=False):
         if not all(cpuid.get(f.removeprefix("!")) == (0 if f.startswith("!") else 1) for f in e.get("cpu", [])):
             continue
         # A result measured before the code the proof covers ran other code.
-        if not current and "since" in e and not measured_since(e["since"], host.get("commit", "")):
+        if not current and "since" in e and not measured_since(e["since"], host):
             continue
         # A proof audited at one revision says nothing of another a host times.
         versions = host.get("libraries", {}).get(library, {}).values()
@@ -2662,13 +2586,6 @@ def tier_rows(tier, rivals):
     return out
 
 
-def tier_rivals(tier):
-    """The libraries the tier tables rank rind against. The portable tier
-    leaves out verified-garbage, which runs its baseline assembly there, code
-    rind's portable backend can never take."""
-    return BASELINES + ([] if tier_name(tier) == "portable" else TIMED)
-
-
 def tier_name(tier):
     """The tier's TIERS name, which benchmarks/gaps.toml decides on whatever
     CPU the runner drew."""
@@ -2938,10 +2855,49 @@ def grid_layout():
     return label_width, 66
 
 
+FAMILY = {row_name(op): family for group in GROUPS.values() for family, ops in group.items() for op in ops}
+TLS_ROWS = {row_name(op) for section, ops in SECTIONS if section in TLS for op in ops}
+
+
+def measured_cases(hosts):
+    """Keep full precision for the comparison, even when the displayed medians round to a tie."""
+    return [
+        (i, row, cells)
+        for i, host in enumerate(hosts)
+        for row, cells in times(host).items()
+        if row in FAMILY and "rind" in cells
+    ]
+
+
+def shared_tls(cases, libraries):
+    """Compare the same TLS operation, size and CPU for every library."""
+    return [case for case in cases if case[1] in TLS_ROWS and all(lib in case[2] for lib in libraries)]
+
+
+def relative_time(cases, library):
+    """Time relative to rind, also rind's throughput relative to the library."""
+    return statistics.geometric_mean(c[library] / c["rind"] for _, _, c in cases)
+
+
 def columns(*hosts):
-    """The report's columns with a time on any of these hosts."""
+    """Show rustls providers first. Count families once regardless of input sizes or CPUs."""
     timed = {r["library"] for h in hosts for r in h["results"]}
-    return [lib for lib in COLUMNS if lib in timed]
+    cases = measured_cases(hosts)
+    common = shared_tls(cases, timed)
+
+    def order(lib):
+        rows = {row for _, row, cells in cases if row in TLS_ROWS and lib in cells}
+        rustls = any(row.startswith("rustls-") for row in rows)
+        coverage = len({FAMILY[row] for row in rows})
+        return (not rustls, -coverage, relative_time(common, lib) if common else 1)
+
+    return sorted((lib for lib in COLUMNS if lib in timed), key=order)
+
+
+def host_columns(host, order):
+    """Keep columns in the same order when switching CPUs."""
+    timed = {r["library"] for r in host["results"]}
+    return [lib for lib in order if lib in timed]
 
 
 def header_lines(name):
@@ -2977,7 +2933,7 @@ def standing(hosts):
 
 def overview_svg(hosts, verified, theme):
     """Operations by library, each cell a square per host, colored by its time
-    over the fastest library's on that host, under how often rind leads."""
+    over the fastest library's on that host."""
     svg = Svg(theme)
     shown = shown_names(hosts)
     libs_shown = columns(*hosts.values())
@@ -2988,8 +2944,7 @@ def overview_svg(hosts, verified, theme):
     top += 28
     host_times = {name: times(h) for name, h in hosts.items()}
 
-    lead, timed = standing(hosts)
-    headline = f"rind is the fastest, or within 10% of it, in {lead} of its {timed} times"
+    headline = "Speed and proof coverage by operation"
     svg.text(12, 22, headline, size=18, weight="bold")
     x = max(speed_legend(svg, 12, 46), 12 + text_width(headline, 18) + 12)
     width = max(x, label_width + cell * len(names) + 12)
@@ -3016,9 +2971,7 @@ def overview_svg(hosts, verified, theme):
                     proof = proof_for(verified, VARIANTS.get(lib, lib), row, hosts[name])
                     title = f"{label(row)}, {COLUMNS[lib]} on {name}: {human(libs[lib])}, {ratio:.2f}× the fastest"
                     if proof:
-                        title += f"; {mark_label(proof)}: {proof['proof']}"
-                        if "note" in proof:
-                            title += f" ({proof['note']})"
+                        title += f"; {mark_label(proof)}"
                     svg.rect(sx, y + 3, SQUARE, SQUARE, fill, title)
                     if proof:
                         svg.mark(sx + 1.5, y + 4.5, SQUARE - 3, fill, status_of(proof))
@@ -3091,8 +3044,8 @@ VERIFIED_RULE = (
     "precondition of an imported theorem that no proof shows every call meets. A ◐ means a published proof "
     "covers a whole part of that code and not the rest, such as a proven routine under unproven glue, or "
     "proven glue over an unproven routine. A cell with none of these has no proof: proofs of memory safety "
-    "alone, or of pieces such as field arithmetic under unproven point formulas, earn no mark. Each ? and ◐ "
-    "says why it falls short of a ✓."
+    "alone, or of pieces such as field arithmetic under unproven point formulas, earn no mark. The coverage "
+    "page explains each ? and ◐."
 )
 
 
@@ -3125,9 +3078,9 @@ def scaling(host):
     return [f"rind-rustls on all {host['cpu']['logical_cpus']} logical CPUs runs {and_list(parts)} its one-thread rate.", ""]
 
 
-def host_table(host, verified):
+def host_table(host, verified, order):
     host_times = times(host)
-    libs_shown = columns(host)
+    libs_shown = host_columns(host, order)
     lines = [
         "| Operation | " + " | ".join(COLUMNS[lib] for lib in libs_shown) + " |",
         "|---|" + "---|" * len(libs_shown),
@@ -3188,10 +3141,13 @@ def comparison_table(hosts, verified):
     timed = [name for name, _ in ALGORITHMS if any(name in names for names in offered.values())]
     lines = [
         f"| Library | Build tools beyond rustc | Lacks, of the {len(timed)} algorithms benchmarked "
-        "| Formally verified | Fastest, or within 10% |",
-        "|---|---|---|---|---|",
+        "| Formally verified |",
+        "|---|---|---|---|",
     ]
-    for lib, link in COMPARED.items():
+    for lib in dict.fromkeys([*columns(*hosts.values()), *COMPARED]):
+        if lib not in COMPARED:
+            continue
+        link = COMPARED[lib]
         tools, built = set(), False
         for h in hosts.values():
             cost = h.get("build_cost") or {}
@@ -3241,25 +3197,13 @@ def comparison_table(hosts, verified):
             )
             for arch in sorted(proven, key=lambda arch: (arch != "all", arch))
         ]
-        lead = timings = 0
-        for h in hosts.values():
-            t = times(h)
-            for row in t:
-                # Only rind times a DIT-per-call row; the rest are the held row's.
-                if row.startswith(DIT_PER_CALL) and lib != "rind":
-                    continue
-                libs = ranked_against(t, row)
-                if lib in libs and any(other != lib and other not in VARIANTS for other in libs):
-                    timings += 1
-                    lead += libs[lib] / libs[fastest(libs)] <= SLOWER
         name = COLUMNS[lib] if lib == "rind" else f"[{COLUMNS[lib]}]({link})"
         # Absolute, since crates.io and docs.rs show the README too.
         benchmarks = f"https://github.com/{REPO}/blob/main/BENCHMARKS.md"
         lines.append(
             f"| {name} | [{(', '.join(sorted(tools)) or 'none') if built else UNMEASURED}]({benchmarks}#build-cost) "
             f"| {(', '.join(lacks) or 'none') if offered[lib] else UNMEASURED} "
-            f"| [{'; '.join(arches) or 'none'}]({benchmarks}#verified-code) "
-            f"| [{f'{lead} of its {timings} times' if timings else UNMEASURED}]({benchmarks}#speed) |"
+            f"| [{'; '.join(arches) or 'none'}]({benchmarks}#verified-code) |"
         )
     return lines
 
@@ -3276,12 +3220,116 @@ def readme_with_comparison(lines, path=README):
     return head + start + "\n" + "\n".join(lines) + "\n" + end + tail
 
 
+def readme_benchmarks(data, hosts):
+    """Compare every family, then put all the raw times under each CPU."""
+    def row(host, op, title):
+        # Two times can tie after rounding. Use the winner the report ranked.
+        values = []
+        for lib, cell in zip(host["libraries"], host["times"][op], strict=True):
+            if not cell:
+                values.append("-")
+                continue
+            time = cell[0]
+            if host["fastest"].get(op) == lib:
+                time = f"**{time}**"
+            if (index := host["proofs"].get(op, {}).get(lib)) is not None:
+                time += " " + data["marks"][data["verified"][index]["status"]]["glyph"]
+            values.append(time)
+        return f"| {title} | " + " | ".join(values) + " |"
+
+    def cpu(host):
+        return re.sub(r"\((R|TM)\)| \d+-Core Processor$", "", host["cpu"])
+
+    libs = columns(*hosts)
+    cases = measured_cases(hosts)
+    common = shared_tls(cases, libs)
+
+    def score(lib, group):
+        group = [case for case in group if lib in case[2]]
+        if not group:
+            return "-"
+        ratio = relative_time(group, lib)
+        statuses = set()
+        for i, op, _ in group:
+            index = data["hosts"][i]["proofs"].get(op, {}).get(lib)
+            statuses.add(data["verified"][index]["status"] if index is not None else None)
+        mark = ""
+        if statuses == {"full"}:
+            mark = " ✓"
+        elif statuses <= {"full", "assumed"}:
+            mark = " ?"
+        elif statuses != {None}:
+            mark = " ◐"
+        return f"{ratio:.2f}×{mark}"
+
+    def scores(title, group):
+        return f"| {title} | " + " | ".join(score(lib, group) for lib in libs) + " |"
+
+    lines = []
+    if common:
+        comparisons = []
+        for lib in ["aws-lc-rs", "openssl"]:
+            if lib in libs:
+                percent = round(100 * (relative_time(common, lib) - 1))
+                if percent:
+                    direction = "faster" if percent > 0 else "slower"
+                    comparisons.append(f"**{abs(percent)}% {direction} than {COLUMNS[lib]}**")
+                else:
+                    comparisons.append(f"within 1% of {COLUMNS[lib]}")
+        if comparisons:
+            count = len({i for i, _, _ in common})
+            lines += [
+                f"Across TLS 1.3 primitives, Rind is {and_list(comparisons)}.",
+                "",
+                f"Geometric mean of throughput ratios across {len(common)} matched cases on {count} "
+                f"CPU{'s' if count != 1 else ''}. Only cases every library ran count toward the overall result.",
+                "",
+            ]
+    if cases:
+        lines += [
+            "Each row compares time to Rind on matching inputs. Lower is better.",
+            "",
+            "| Algorithm | " + " | ".join(COLUMNS[lib] for lib in libs) + " |",
+            "|---|" + "---:|" * len(libs),
+        ]
+        if common:
+            lines.append(scores("TLS 1.3 overall", common))
+        by_family = collections.defaultdict(list)
+        for case in cases:
+            by_family[FAMILY[case[1]]].append(case)
+        for section, families in GROUPS.items():
+            if any(name in by_family for name in families):
+                lines.append(f"| **{section}** |" + " |" * len(libs))
+                lines.extend(scores(name, by_family[name]) for name in families if name in by_family)
+        lines.append("")
+    lines += [
+        "✓ means fully proven, ? proven under an assumption, and ◐ partly proven.",
+        "",
+        "Expand a CPU for median times. **Bold** marks the fastest time. A dash means no measurement.",
+    ]
+    for h in data["hosts"]:
+        libs = h["libraries"]
+        lines.extend([
+            "",
+            "<details>",
+            f"<summary>{cpu(h)} · all operations</summary>",
+            "",
+            "| Operation | " + " | ".join(COLUMNS[lib] for lib in libs) + " |",
+            "|---|" + "---:|" * len(libs),
+            *(row(h, o["id"], o["label"]) for group in data["sections"]
+              for o in group["operations"] if o["id"] in h["times"]),
+            "",
+            "</details>",
+        ])
+    return lines
+
+
 def tier_table(tiers):
     columns = tier_columns(tiers)
     by_key = {}
     for t in tiers["tiers"]:
         column = tier_column(t)
-        for key, (ratio, *_) in tier_rows(t, tier_rivals(t)).items():
+        for key, (ratio, *_) in tier_rows(t, BASELINES).items():
             by_key.setdefault(key, {})[column] = ratio
     lines = ["| Benchmark | " + " | ".join(columns) + " |", "|---|" + "---|" * len(columns)]
     for key in sorted(by_key):
@@ -3301,7 +3349,7 @@ def site_data(hosts, tiers, verified, gaps):
 
     def cells(libraries, libs, best):
         return [
-            [human(libs[lib]), bin_of(libs[lib] / best, SPEED_BINS), round(libs[lib] / best, 2)]
+            [human(libs[lib]), bin_of(libs[lib] / best, SPEED_BINS), libs[lib] / best]
             if lib in libs
             else None
             for lib in libraries
@@ -3335,6 +3383,7 @@ def site_data(hosts, tiers, verified, gaps):
 
     def host_data(name):
         h = hosts[name]
+        host_times = times(h)
         out = {
             "name": name,
             "cpu": h["cpu"]["model"],
@@ -3349,18 +3398,17 @@ def site_data(hosts, tiers, verified, gaps):
             "note": host_note(name, h),
             "scaling": " ".join(scaling(h)).strip() or None,
             "refused": {lib: [f.upper() for f in missing] for lib, missing in h.get("refused", {}).items()},
-            "libraries": columns(h),
+            "libraries": host_columns(h, proven),
             "times": {},
             "fastest": {},
             "proofs": {},
             # Every operation's cell for each library, timed or not, for the verified page.
             "grid": {
-                row_name(op): {lib: grid_cell(h, times(h), lib, row_name(op)) for lib in proven}
+                row_name(op): {lib: grid_cell(h, host_times, lib, row_name(op)) for lib in proven}
                 for op in OPERATIONS
             },
             "gaps": {},
         }
-        host_times = times(h)
         for row, libs in host_times.items():
             if row not in rows:
                 continue
@@ -3416,9 +3464,9 @@ def site_data(hosts, tiers, verified, gaps):
             # The TIERS name benchmarks/gaps.toml decides on.
             "tier": name,
             "cpu": t["cpu"],
-            "libraries": [lib for lib in ["rind", *BASELINES, *TIMED] if lib in timed],
+            "libraries": [lib for lib in ordered if lib in timed and lib in ["rind", *BASELINES]],
             # The libraries its fastest is drawn from.
-            "rivals": ["rind", *tier_rivals(t)],
+            "rivals": ["rind", *BASELINES],
             "times": {},
             "fastest": {},
             "gaps": {},
@@ -3447,6 +3495,7 @@ def site_data(hosts, tiers, verified, gaps):
             groups.append({"name": f"Not ranked: {why}", "benchmarks": group})
         return [g for g in groups if g["benchmarks"]]
 
+    ordered = dict.fromkeys([*proven, *COLUMNS])
     data = {
         "schema": 1,
         "slower": SLOWER,
@@ -3458,9 +3507,15 @@ def site_data(hosts, tiers, verified, gaps):
             for edge, text, color in zip(SPEED_BINS + [None], SPEED_LABELS, SPEED)
         ],
         "standing": standing(hosts),
-        "libraries": [{"id": lib, "name": COLUMNS[lib], "variant_of": VARIANTS.get(lib)} for lib in COLUMNS],
+        "libraries": [{"id": lib, "name": COLUMNS[lib], "variant_of": VARIANTS.get(lib)} for lib in ordered],
         "sections": [
-            {"name": section, "operations": [{"id": row_name(op), "label": label(row_name(op))} for op in ops]}
+            {
+                "name": section,
+                "operations": [
+                    {"id": row, "label": label(row), "family": FAMILY[row]}
+                    for row in map(row_name, ops)
+                ],
+            }
             for section, ops in SECTIONS
         ],
         "hosts": [host_data(name) for name in shown_names(hosts)],
@@ -3485,7 +3540,7 @@ def site_data(hosts, tiers, verified, gaps):
         order = tier_columns(tiers)
         data["tiers"] = {
             # The libraries any tier's fastest is drawn from.
-            "rivals": ["rind", *BASELINES, *TIMED],
+            "rivals": ["rind", *BASELINES],
             "run": tiers["run"],
             "url": tiers["url"],
             "date": tiers["date"][:10],
@@ -3570,7 +3625,7 @@ def methodology(hosts, shown):
         "|---|---|---|",
     ]
     libs = {lib: None for host in shown for lib in hosts[host].get("libraries", {})}
-    for lib in libs:
+    for lib in dict.fromkeys([*columns(*hosts.values()), *libs]):
         crates = {c: None for host in shown for c in hosts[host].get("libraries", {}).get(lib, {})}
         for crate in crates:
             by_version = {}
@@ -3590,9 +3645,38 @@ def methodology(hosts, shown):
     return md
 
 
+def public_host(host):
+    """Project a collection onto the published libraries without altering
+    the measurements used by the engineering tools."""
+    out = host | {"results": [r for r in host["results"] if r["library"] not in TIMED]}
+    for field in ("libraries", "refused"):
+        if field in host:
+            out[field] = {k: v for k, v in host[field].items() if k not in TIMED}
+    if "e_cores" in host:
+        out["e_cores"] = public_host(host["e_cores"])
+    if (cost := host.get("build_cost")) and cost["status"] == "ok":
+        out["build_cost"] = cost | {"builds": [b for b in cost["builds"] if b["name"] not in TIMED]}
+    return out
+
+
 def report(hosts, tiers, verified, gaps):
     """BENCHMARKS.md, the overview SVGs, the site's data, and the README with its
     comparison, by path."""
+    hosts = {name: public_host(h) for name, h in hosts.items()}
+    verified = [e for e in verified if e["library"] not in TIMED]
+    # The full collection has already passed load_gaps. Removing a rival
+    # can shrink or close a gap, or change which library leads it.
+    public = gaps_of(hosts, tiers)
+    published = []
+    for entry, covered in gaps:
+        visible = {k: public[k] for k in covered if k in public}
+        if visible:
+            patterns = [
+                pattern for pattern in entry["operations"]
+                if any(fnmatch.fnmatchcase(op, pattern) for op, _ in visible)
+            ]
+            published.append((entry | {"operations": patterns}, visible))
+    gaps = published
     files = {}
     shown = shown_names(hosts)
     words = ["no", "one", "two", "three", "four", "five", "six"]
@@ -3634,7 +3718,9 @@ def report(hosts, tiers, verified, gaps):
         md += [
             "## Speed",
             "",
-            "Each row is one operation and each column one library. Each cell holds a square per host, colored "
+            "Libraries measured with rustls come first. Within each group, libraries with timings for more TLS 1.3 "
+            "families come first. Ties go to the lower geometric mean time on TLS cases all libraries share. "
+            "Each case pairs the same operation, message size and CPU. Each cell holds a square per host, colored "
             "by that library's time over the fastest library's on the same host, as the legend shows. A shield in "
             "a square marks a proof: whole with a check where it covers all the code (✓), with a question mark "
             "where it rests on an assumption (?), and half filled where it covers only part (◐). Each square's tooltip, in the SVG opened on its own, gives its time; "
@@ -3660,6 +3746,7 @@ def report(hosts, tiers, verified, gaps):
         ]
         for theme, suffix in (("light", ""), ("dark", "-dark")):
             files[f"overview{suffix}.svg"] = overview_svg(hosts, verified, theme)
+    order = columns(*hosts.values())
     for name in shown:
         h = hosts[name]
         note = host_note(name, h)
@@ -3683,7 +3770,7 @@ def report(hosts, tiers, verified, gaps):
             "<details>",
             f"<summary>Times on {name}</summary>",
             "",
-            *host_table(h, verified),
+            *host_table(h, verified, order),
             "",
             "</details>",
             "",
@@ -3697,7 +3784,7 @@ def report(hosts, tiers, verified, gaps):
                     "<details>",
                     f"<summary>Times on {name}'s E-cores</summary>",
                     "",
-                    *host_table(h | h["e_cores"], verified),
+                    *host_table(h | h["e_cores"], verified, order),
                     "",
                     "</details>",
                     "",
@@ -3714,8 +3801,7 @@ def report(hosts, tiers, verified, gaps):
             "and X25519) and of a rustls client per provider, by `admin/build-cost`: the median of three builds with an empty target directory and a warm "
             "download cache, their CPU time, the stripped binary's size, the build tools it needs beyond rustc "
             "and a linker, and the crates it compiles. The system OpenSSL build leaves the library itself out of "
-            "its size; the vendored build is the static figure. verified-garbage has no P-256 key generation, so "
-            "its binary imports a random scalar instead, and no rustls provider, so it has no rustls build.",
+            "its size. The vendored build includes it.",
             "",
         ]
     for name in shown:
@@ -3748,16 +3834,11 @@ def report(hosts, tiers, verified, gaps):
             "no SHA-3 without the SHA-512 and SHA-3 instructions, no crypto without any of them, armv7 in 32-bit "
             "mode on the same core, and armv7 NEON there without the crypto extension. portable times rind's portable "
             "backend, forced with `--cfg rind_portable`, against aws-lc's C built without assembly; ring has no "
-            "such build, and verified-garbage runs its assembly there, so both sit that tier out.",
+            "such build.",
             "",
-            "The table gives rind's time over the fastest of aws-lc-rs, ring, and verified-garbage for each "
-            "benchmark. Ring sits out tiers that deny a feature, since it can't be denied one. Argon2id, "
-            "SLH-DSA, and the protocols, which neither aws-lc-rs nor ring offers, are timed against RustCrypto "
-            "instead, on the x86_64, aarch64, and armv7 columns alone, since RustCrypto's CPU detection can't be "
-            "denied a feature. Known gaps "
-            "compares a tier against aws-lc-rs, ring, and RustCrypto. A benchmark where only verified-garbage beats "
-            "rind gets a quest to switch to the proven code. A blank means the tier has no comparable result "
-            "for that benchmark.",
+            "Each cell divides rind’s time by the lowest time among aws-lc-rs, ring and RustCrypto for that "
+            "benchmark. Ring sits out tiers that deny a CPU feature. RustCrypto runs on x86_64, aarch64 and "
+            "armv7 for algorithms the other two lack. A blank means the tier has no comparable result.",
             "",
             f"From [run {tiers['run']}]({tiers['url']}), {tiers['date'][:10]} at {commit_link(tiers['commit'])}, "
             f"on {', '.join(cpus)}.",
@@ -3781,10 +3862,9 @@ def report(hosts, tiers, verified, gaps):
     md += [
         "## Known gaps",
         "",
-        "Each operation where another library is more than 10% faster than rind, on a host's native path or a "
-        "CPU tier, and what is decided: a quest that closes it, or the reason "
-        "it stays. `benchmarks/gaps.toml` holds this table, and `admin/bench-report render` refuses a gap it "
-        "lacks or an entry that is no longer a gap.",
+        "Each row names a published comparison where another library is more than 10% faster than rind, "
+        "and links the quest to close the gap or explains why it stays. "
+        "`admin/bench-report render` checks the full collection against `benchmarks/gaps.toml` before filtering.",
         "",
         "The CPU tiers rank every weekly benchmark but these, so none of them is a gap, whatever its cell:",
         "",
@@ -3794,17 +3874,16 @@ def report(hosts, tiers, verified, gaps):
         "",
         "## Verified code",
         "",
-        f"{VERIFIED_RULE} `benchmarks/verified.toml` holds this table.",
+        f"{VERIFIED_RULE} [Browse proof coverage and assumptions by CPU](https://rind.kixel.me/verified).",
         "",
         "| Mark | Library | Operations | Platform | Proof |",
         "|---|---|---|---|---|",
     ]
-    for e in verified:
+    for i, e in enumerate(verified, 1):
         ops = ", ".join(f"`{p}`" for p in e["operations"])
-        note = f" Not a ✓: {cell_text(e['note'])}" if "note" in e else ""
         md.append(
             f"| {mark_of(e)} | {COLUMNS[e['library']]} | {ops} | {platform_of(e)} "
-            f"| [{cell_text(e['proof'])}]({e['link']}).{note} |"
+            f"| [Source]({e['link']}) · [Coverage](https://rind.kixel.me/verified#proof-{i}) |"
         )
     md += [
         "",
@@ -3822,7 +3901,8 @@ def report(hosts, tiers, verified, gaps):
         "It skips any other host that is still busy, and writes their results and the hosts' details as JSON under",
         "`.tmp/bench-report/`. `admin/bench-report weekly` saves the latest weekly",
         "`bench` run's results and binary sizes, and `admin/bench-report render --from DIR` copies every",
-        "measured host JSON from that directory into `benchmarks/data/` and writes",
+        "measured host JSON from that directory into `benchmarks/data/`, recording in each the newest commit on a freshly",
+        "fetched `origin/main` its timed commit contains, which `verified.toml`'s `since` dates by, and writes",
         "`BENCHMARKS.md`, the overview SVGs, the README's comparison table, and the site's data (`benchmarks/report.json`).",
         "It reads `benchmarks/verified.toml` and `benchmarks/gaps.toml`, which must hold a quest or a reason for every gap over 10%.",
         "`render --check` fails if those files are out of date and writes nothing,",
@@ -3858,8 +3938,18 @@ def report(hosts, tiers, verified, gaps):
     ]
     files = {os.path.join(REPORT_DIR, k): v for k, v in files.items()}
     files[REPORT] = "\n".join(md)
-    files[SITE_DATA] = json.dumps(site_data(hosts, tiers, verified, gaps), ensure_ascii=False, separators=(",", ":")) + "\n"
-    files[README] = readme_with_comparison(comparison_table(hosts, verified))
+    data = site_data(hosts, tiers, verified, gaps)
+    files[SITE_DATA] = json.dumps(data, ensure_ascii=False, separators=(",", ":")) + "\n"
+    files[README] = readme_with_comparison([
+        *readme_benchmarks(data, [hosts[n] for n in shown]),
+        "",
+        "<details>",
+        "<summary>Compare build tools, algorithms and proof coverage</summary>",
+        "",
+        *comparison_table(hosts, verified),
+        "",
+        "</details>",
+    ])
     return files
 
 
@@ -4161,8 +4251,8 @@ def _write_imported(directory, name, host, dest):
     """Stores `host` at `dest`, keeping a generated alias's real slug."""
     slug = alias_target(host) or name
     if dest == name and "alias_of" not in host:
-        with open(os.path.join(directory, f"{name}.json")) as src:
-            _replace_data_file(dest, lambda f: shutil.copyfileobj(src, f))
+        # The collection's JSON, with the `main` this import recorded.
+        _dump_data_file(dest, host)
         return host
     body = dict(host)
     body["host"] = dest
@@ -4294,6 +4384,7 @@ def import_hosts(directory, adopt=()):
     place. Any other `adopt` name, an alias result, or a result older than
     the file or its same-tag aliases fails before anything is written.
     """
+    fetch_main()
     os.makedirs(DATA_DIR, exist_ok=True)
     existing = {}
     blocked = set()
@@ -4317,7 +4408,7 @@ def import_hosts(directory, adopt=()):
         if why:
             print(f"bench-report: {name}: not imported, {why}", file=sys.stderr)
         else:
-            copied[name] = host
+            copied[name] = with_main(host)
     adopt_hosts(adopt, existing, copied)
     for name, newer in sorted(superseded(copied).items()):
         print(f"bench-report: {name}: same machine as {newer}, not a second host", file=sys.stderr)
@@ -4349,6 +4440,31 @@ def import_hosts(directory, adopt=()):
             print(f"bench-report: {name}: same machine as {dest}, refreshed {dest}", file=sys.stderr)
         elif creating and dest != name:
             print(f"bench-report: {name}: same slug as another machine, imported as {dest}", file=sys.stderr)
+
+
+def fetch_main():
+    """Fetches origin/main, which `with_main` dates results by: a stale one
+    would date marks by an older merge base and drop them."""
+    try:
+        output(["git", "-C", ROOT, "fetch", "--quiet", "origin", "+refs/heads/main:refs/remotes/origin/main"])
+    except subprocess.CalledProcessError as e:
+        fail(f"cannot fetch origin/main to date the hosts' results: {e.stderr.strip()}")
+
+
+def with_main(host):
+    """A host's results with `main` after `commit`: the newest commit on
+    origin/main the timed commit contains, which `measured_since` judges by."""
+    try:
+        main = output(["git", "-C", ROOT, "merge-base", host["commit"], "origin/main"])
+    except subprocess.CalledProcessError as e:
+        fail(f"{host['host']}: no merge base of {host['commit']} and origin/main: {e.stderr.strip()}")
+    out = {}
+    for key, value in host.items():
+        if key != "main":
+            out[key] = value
+        if key == "commit":
+            out["main"] = main
+    return out
 
 
 def render(args):
@@ -4431,7 +4547,7 @@ def gate(args):
     previous = gaps_of({}, run_tiers(args.previous)) if args.previous else None
     entries = gap_entries(GAPS)
     # A benchmark only TIMED libraries rival, such as ChaCha20 without
-    # Poly1305, has a comparison in the report and no gap to gate on.
+    # Poly1305, has a measurement but no public comparison to gate on.
     unbaselined = sorted(
         {
             f"{key} on {tier_column(t)}"

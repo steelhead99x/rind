@@ -2,6 +2,7 @@ module
 public import Rind.Armv7.X25519Bytes
 public import Rind.Armv7.Dalek
 public import Rind.Armv7.Generated.HolLight
+public import Rind.Armv7.CtEqual
 import Mathlib.Data.LawfulXor.Basic
 @[expose] public section
 open Aeneas Aeneas.Std Result rind.spec
@@ -202,8 +203,19 @@ theorem bignum_eq_spec (x y : Slice U64) (hl : x.length = y.length) :
   simp only [lift, bind_ok, hxy, hmax]
   step with bignum_eq_loop_spec x y hl { start := 0#usize, «end» := y.len } 0#u64
     (by simpa [Slice.len, Slice.length] using hl.symm) (by simp) (by simp) as ⟨d, hd⟩
-  simp only [core.hint.black_box, bind_ok, WP.spec_ok]
-  rw [decide_eq_decide, hd, wordsNat_inj x.val y.val hl]
+  step as ⟨z, hz⟩
+  simp only [low.ct.flag, low.ct.opaque, U64.Insts.RindLowCtOpaque.opaque, low.ct.opaque_u64,
+    lift, bind_ok, WP.spec_ok]
+  have hz1 : z &&& 1#u64 = 1#u64 ↔ d = 0#u64 := by
+    have hd0 : d = 0#u64 ↔ d.val = 0 :=
+      ⟨fun h => by simp [h], fun h => UScalar.eq_of_val_eq (by simpa using h)⟩
+    rw [hd0]
+    by_cases h0 : d.val = 0
+    · have : z = 1#u64 := UScalar.eq_of_val_eq (by simp [hz, h0])
+      simp [this, h0]; decide
+    · have : z = 0#u64 := UScalar.eq_of_val_eq (by simp [hz, h0])
+      simp [this, h0]
+  rw [decide_eq_decide, hz1, hd, wordsNat_inj x.val y.val hl]
   constructor
   · intro h
     apply List.ext_getElem?

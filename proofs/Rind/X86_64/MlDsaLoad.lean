@@ -560,6 +560,22 @@ theorem skDecode_t0 (p : Params) (sk : List Byte) (t0 : List IPoly) (o : ℕ)
       intro i hi; have := hb t ht i hi
       simp only [show d = 13 from rfl] at this ⊢; norm_num at this ⊢; exact this)).trans (List.map_id' _)
 
+/-- Three verdict words, each 1 if its condition holds and 0 if not, have
+and 1 exactly where all three conditions hold. -/
+theorem and3_word_eq_one (a b c : U64) (pa pb pc : Prop) [Decidable pa] [Decidable pb] [Decidable pc]
+    (ha : a.val = if pa then 1 else 0) (hb : b.val = if pb then 1 else 0)
+    (hc : c.val = if pc then 1 else 0) :
+    decide (a &&& b &&& c = 1#u64) = (decide pa && decide pb && decide pc) := by
+  have key : ∀ (w : U64) (q : Prop) [Decidable q], w.val = (if q then 1 else 0) →
+      w = if q then 1#u64 else 0#u64 := by
+    intro w q _ hw
+    apply UScalar.eq_of_val_eq
+    rw [hw]
+    split <;> rfl
+  rw [key a pa ha, key b pb hb, key c pc hc]
+  by_cases h1 : pa <;> by_cases h2 : pb <;> by_cases h3 : pc <;>
+    simp only [h1, h2, h3, ite_true, ite_false] <;> decide
+
 set_option maxHeartbeats 1000000 in
 /-- `public_key_from_secret` writes the public key private key `sk` gives, and
 returns `true` just if `sk` passes mldsa-native's checks, leaving in `expanded`
@@ -740,7 +756,7 @@ theorem public_key_from_secret_spec (havx : MlDsaRoutines.HasAvx2) (h : RunsSha3
   step with sk_t0_spec P K L EP hK hL hEP hKv hL7 hEP8 as ⟨i8, hi8⟩
   step with core.slice.index.SliceIndexRangeFromUsizeSlice.index.step_spec { start := i8 } sk
     (by show i8.val ≤ sk.length; rw [hi8, hskl]; clear * -; omega) as ⟨s16, hs16, hs16l⟩
-  step with ct_equal_spec h.2.1 s15 s16 as ⟨t0m, ht0m⟩
+  step with ct_equal_word_spec h.2.1 s15 s16 as ⟨t0w, ht0w⟩
   step with sponge_new_spec 136#usize (by decide) 31#u8 as ⟨sp, hsp⟩
   step with sponge_absorb_spec h (by decide) sp [] hsp _ as ⟨sp1, hsp1⟩
   step with shake_new_spec (by decide) sp1 _ hsp1 as ⟨xof, hxof⟩
@@ -750,7 +766,7 @@ theorem public_key_from_secret_spec (havx : MlDsaRoutines.HasAvx2) (h : RunsSha3
   step with core.slice.index.SliceIndexRangeUsizeSlice.index.step_spec { start := i9, «end» := i10 } sk
     (by show i9.val ≤ i10.val; rw [hi9, hi10]; decide)
     (by show i10.val ≤ sk.length; rw [hi10, hskl]; clear * -; omega) as ⟨s21, hs21, hs21l⟩
-  step with ct_equal_spec h.2.1 _ s21 as ⟨trm, htrm⟩
+  step with ct_equal_word_spec h.2.1 _ s21 as ⟨trw, htrw⟩
   simp only [public_slice_ok, bind_ok]
   step as ⟨i11, hi11⟩
   have hsb := hsback s10 t01 hs10l (by rw [hct3, hb8l, hi7, hi6, hi2, hel]; clear * -; omega)
@@ -788,6 +804,7 @@ theorem public_key_from_secret_spec (havx : MlDsaRoutines.HasAvx2) (h : RunsSha3
       rw [abs_le]
       omega
   step with ntt_all_spec havx s22 hs22bd as ⟨s23, hs23l, hs23⟩
+  step with is_zero_spec oor as ⟨inr, hinr⟩
   simp only [low.ct.into_public, bind_ok, WP.spec_ok]
   -- What `skDecode` gives of `sk`
   have hdec1 : (skDecode p (bv sk.val)).2.2.2.1 = s1 := by rw [skDecode_s1, ← hEPp, hpl, hpη, hs1d]
@@ -838,25 +855,32 @@ theorem public_key_from_secret_spec (havx : MlDsaRoutines.HasAvx2) (h : RunsSha3
         rw [Nat.zero_add, hs14l, hrl]; clear * - hKv; omega),
       List.slice, List.take_zero, List.nil_append, List.drop_zero, Nat.sub_zero, hi5,
       List.take_left' (by rw [hs14l, Nat.mul_comm])]
-  have ht0v : t0m = true ↔ (bv sk.val).drop (128 + 32 * bitlen (2 * p.η) * (p.ℓ + p.k)) =
+  have ht0v : decide (s15.val = s16.val) = true ↔ (bv sk.val).drop (128 + 32 * bitlen (2 * p.η) * (p.ℓ + p.k)) =
       ((tVec Ahat s1 s2).map fun ti => ti.map fun c => (power2Round c).2).flatMap
         (bitPack · (2 ^ (d - 1) - 1) (2 ^ (d - 1))) := by
-    rw [ht0m, decide_eq_true_iff, ← bv_eq_iff, hs15v, hct2, hs16, hi8, bv, List.map_drop, ← bv, ← hEPp, hpl, hpk,
+    rw [decide_eq_true_iff, ← bv_eq_iff, hs15v, hct2, hs16, hi8, bv, List.map_drop, ← bv, ← hEPp, hpl, hpk,
       t0_bytes_eq _ _ _ K.val (by rw [hAl, hpk]) hs2l, ← hs1Hat, eq_comm]
   have hs19v : ((Std.Array.repeat 64#usize 0#u8).from_slice s19).to_slice.val = s19.val := by
     rw [Std.Array.val_to_slice, Std.Array.from_slice_val _ _ (by
       rw [show s19.val.length = s19.length from rfl, hs19l]; simp [Std.Array.to_slice, Slice.length])]
-  have htrv : trm = true ↔ (skDecode p (bv sk.val)).2.2.1 = H (pkOfSk p Ahat (bv sk.val)) 64 := by
+  have htrv : decide (((Std.Array.repeat 64#usize 0#u8).from_slice s19).to_slice.val = s21.val) = true ↔
+      (skDecode p (bv sk.val)).2.2.1 = H (pkOfSk p Ahat (bv sk.val)) 64 := by
     have hl64 : (Std.Array.repeat 64#usize 0#u8).to_slice.length = 64 := by
       simp [Std.Array.to_slice, Slice.length]
     have hs21v : bv s21.val = ((bv sk.val).drop 64).take 64 := by
       rw [hs21, hi9, hi10, List.slice]
       simp [bv, List.map_take, List.map_drop]
-    rw [htrm, decide_eq_true_iff, hs19v, ← bv_eq_iff, hs19, List.drop_zero, Nat.zero_add, hl64, List.nil_append,
+    rw [decide_eq_true_iff, hs19v, ← bv_eq_iff, hs19, List.drop_zero, Nat.zero_add, hl64, List.nil_append,
       hpkv, hs21v, hdectr, H, vgSha3.shake256_eq_vg, eq_comm]
     rfl
-  have hvalid : (decide (oor = 0#u64) && t0m && trm) = true ↔ SkValid p Ahat (bv sk.val) := by
-    rw [Bool.and_eq_true, Bool.and_eq_true, hoorv, ht0v, htrv, skValid_eq, hdec1, hdec2, and_assoc, and_assoc]
+  have hinr' : inr.val = if oor = 0#u64 then 1 else 0 := by
+    rw [hinr]
+    by_cases h0 : oor.val = 0
+    · rw [if_pos h0, if_pos (UScalar.eq_of_val_eq (by simp [h0]))]
+    · rw [if_neg h0, if_neg (fun h' => h0 (by simp [h']))]
+  have hvalid : decide (inr &&& t0w &&& trw = 1#u64) = true ↔ SkValid p Ahat (bv sk.val) := by
+    rw [and3_word_eq_one inr t0w trw _ _ _ hinr' ht0w htrw, Bool.and_eq_true, Bool.and_eq_true, hoorv, ht0v, htrv,
+      skValid_eq, hdec1, hdec2, and_assoc, and_assoc]
   refine ⟨hpkv, ?_, hvalid, ?_⟩
   · rw [show (back11 s13).length = (back11 s13).val.length from rfl, hback11, List.length_setSlice!,
       show (back5 ((Std.Array.repeat 32#usize 0#u8).from_slice sr).to_slice).val.length =

@@ -23,7 +23,6 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.."
 slow=(
     aead::gcm::tests::cavp
     aead::tests::from_sequence_rfc9180
-    fips::tests::ml_kem_and_ml_dsa_keys_match_acvp
     high::agreement::tests::agrees
     high::agreement::tests::cavp_ecdh
     high::agreement::tests::decompresses_points

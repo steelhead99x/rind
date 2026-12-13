@@ -545,6 +545,11 @@ def U8.Insts.CoreConvertTryFromUsizeTryFromIntError.try_from (i : Usize) :
     Result (core.result.Result U8 core.num.error.TryFromIntError) :=
   core.num.tryFromUScalar .U8 i
 
+/-- `u16::try_from(usize)`, used to encode HPKE's `LabeledExpand` length. -/
+def U16.Insts.CoreConvertTryFromUsizeTryFromIntError.try_from (i : Usize) :
+    Result (core.result.Result U16 core.num.error.TryFromIntError) :=
+  core.num.tryFromUScalar .U16 i
+
 /-- `<Option<T> as Default>::default`: `None`. -/
 def core.option.Option.Insts.CoreDefaultDefault.default (T : Type _) : Result (Option T) :=
   ok none

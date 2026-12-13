@@ -15,7 +15,8 @@
 
 #[cfg(any(not(rind_backend = "arm"), test))]
 use super::p256::P;
-use super::p256::{Fe, Fs, N, opaque, select_words, split, sub};
+use super::p256::{Fe, Fs, N, select_words, split, sub};
+use crate::low::ct::opaque;
 
 /// `x * y / 2^256 mod p_256`, for `x` and `y` below p.
 ///

@@ -21,7 +21,6 @@ export const html = (blocks: Token[]): string => Parser.parse(blocks);
 // One line of Markdown in a table cell, such as a gap's reason, read as
 // inline text, as GitHub reads a cell: a leading `-` is no list.
 export const cell = (text: string): string => Parser.parseInline(Lexer.lexInline(text, { gfm: true }));
-export const inlineHtml = (inline: Token[]): string => Parser.parseInline(inline);
 
 // Blocks as their source wrote them, so a fragment of a document says exactly
 // what the document does.
@@ -30,13 +29,6 @@ export const blocks = (tokens: Token[]): string =>
 		.filter((t) => t.type !== "space")
 		.map((t) => t.raw.replace(/\n+$/, ""))
 		.join("\n\n");
-
-// Spans as their source wrote them.
-export const spans = (tokens: Token[]): string =>
-	tokens
-		.map((t) => t.raw)
-		.join("")
-		.trim();
 
 // The definitions in `source`, wherever it nests them, of the links `tokens`
 // resolve, so a fragment of it reads on its own. They are matched by target, so

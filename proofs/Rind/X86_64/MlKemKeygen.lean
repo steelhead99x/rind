@@ -484,10 +484,10 @@ theorem matMsg_untransposed (rho : List Byte) (K i j : ℕ) (hj : j < K) :
 `SampleNTT(ρ ‖ j ‖ i)`, the matrix's entry in row `i` and column `j`, given
 that `SampleNTT` finishes on each. -/
 theorem sample_spec (hv : Simd) (h : RunsSha3) (ps : ParameterSet) (h8x : Probes8x (k ps))
-    (inst : mid.mlkem.FixedArray (Mat ps) Poly) (hi : IsArray inst)
+    (inst : mid.mlkem.FixedArray (Mat ps) Poly) (hi : IsArray inst) (self : Mat ps × core.marker.PhantomData mid.mlkem.Ntt)
     (rho : Std.Array U8 32#usize) (ρ : 𝔹 32) (hρ : bv rho.val = ρ.toList)
     (hH : ∀ i : ℕ, i < k ps → ∀ j : ℕ, j < k ps → Halts (ρ ‖ #v[(j : Byte)] ‖ #v[(i : Byte)]).toList) :
-    mid.mlkem.CoeffsMNtt.sample inst rho false ⦃ r =>
+    mid.mlkem.CoeffsMNtt.sample inst self rho false ⦃ r =>
       ∀ i : ℕ, i < k ps → ∀ j : ℕ, j < k ps →
         NHolds 0 3328 (r.1.val[(k ps : ℕ) * i + j]!).val (SampleNTT (ρ ‖ #v[(j : Byte)] ‖ #v[(i : Byte)])) ⦄ := by
   have hk := k_bounds ps
@@ -502,7 +502,7 @@ theorem sample_spec (hv : Simd) (h : RunsSha3) (ps : ParameterSet) (h8x : Probes
     rfl
   have hdiv (p : ℕ) (hp : p < (k ps : ℕ) * k ps) : p / k ps < k ps := by
     rw [Nat.div_lt_iff_lt_mul hK]; exact hp
-  apply WP.spec_mono (coeffs_sample_spec hv h ps h8x inst hi rho false
+  apply WP.spec_mono (coeffs_sample_spec hv h ps h8x inst hi self rho false
     (fun p => SampleNTT (ρ ‖ #v[((p % k ps : ℕ) : Byte)] ‖ #v[((p / k ps : ℕ) : Byte)]))
     (fun p hp out hs => sampled_holds _ (hH _ (hdiv p hp) _ (Nat.mod_lt _ hK)) out (by rw [← hmsg]; exact hs))
     (fun p hp => by rw [hmsg]; exact hH _ (hdiv p hp) _ (Nat.mod_lt _ hK)))
@@ -519,13 +519,13 @@ theorem sample_spec (hv : Simd) (h : RunsSha3) (ps : ParameterSet) (h8x : Probes
 /-- `Coeffs::sample` of a set's matrix without a termination hypothesis: it
 never fails, and if it returns, `SampleNTT` finishes on every entry. -/
 theorem sample_dspec (hv : Simd) (h : RunsSha3) (ps : ParameterSet) (h8x : Probes8x (k ps))
-    (inst : mid.mlkem.FixedArray (Mat ps) Poly) (hi : IsArray inst)
+    (inst : mid.mlkem.FixedArray (Mat ps) Poly) (hi : IsArray inst) (self : Mat ps × core.marker.PhantomData mid.mlkem.Ntt)
     (rho : Std.Array U8 32#usize) (ρ : 𝔹 32) (hρ : bv rho.val = ρ.toList) :
-    mid.mlkem.CoeffsMNtt.sample inst rho false ⦃ _ =>
+    mid.mlkem.CoeffsMNtt.sample inst self rho false ⦃ _ =>
       ∀ i : ℕ, i < k ps → ∀ j : ℕ, j < k ps → Halts (ρ ‖ #v[(j : Byte)] ‖ #v[(i : Byte)]).toList ⦄div := by
   have hk := k_bounds ps
   have hK : 0 < (k ps : ℕ) := by omega
-  refine WP.dspec_mono (coeffs_sample_dspec hv h ps h8x inst hi rho false) ?_
+  refine WP.dspec_mono (coeffs_sample_dspec hv h ps h8x inst hi self rho false) ?_
   intro _ hr i hi' j hj'
   have hij := mul_succ_le (k ps) i (k ps) hi'
   have := hr ((k ps : ℕ) * i + j) (by omega)
@@ -669,8 +669,9 @@ theorem kpke_keygen_interleaved_spec (hv : Simd) (h : RunsSha3) {X : Type}
     rw [hcbd]
   have hmax9 : 9 ≤ Usize.max := by scalar_tac
   unfold mid.mlkem.DecapKey.kpke_keygen_interleaved
-  simp only [zero_eq _ hP.mat, zero_eq _ hP.vec, hP.mat.as_mut, hP.vec.as_mut, hP.ek.filled, hP.ek.as_mut,
-    hP.ek.as_ref, bind_ok]
+  simp only [zero_eq _ hP.vec, hP.mat.as_mut, hP.vec.as_mut, hP.ek.filled, hP.ek.as_mut, hP.ek.as_ref,
+    bind_ok]
+  rw [MlKemSample.boxed_eq P hP]
   apply spec_bind_ok
   -- `Â`'s rows, as three arrays of three polynomials.
   step as ⟨s, sback, hsv, hsl, hsback⟩
@@ -953,8 +954,9 @@ theorem kpke_keygen_interleaved_dspec (hv : Simd) (h : RunsSha3) {X : Type}
     unfold kgT kgS; simp only [hcbd]
   have hmax9 : 9 ≤ Usize.max := by scalar_tac
   unfold mid.mlkem.DecapKey.kpke_keygen_interleaved
-  simp only [zero_eq _ hP.mat, zero_eq _ hP.vec, hP.mat.as_mut, hP.vec.as_mut, hP.ek.filled, hP.ek.as_mut,
-    hP.ek.as_ref, bind_ok]
+  simp only [zero_eq _ hP.vec, hP.mat.as_mut, hP.vec.as_mut, hP.ek.filled, hP.ek.as_mut, hP.ek.as_ref,
+    bind_ok]
+  rw [MlKemSample.boxed_eq P hP]
   refine WP.dspec_bind ((WP.dspec_ok _).2 rfl) ?_; rintro _ rfl
   step as ⟨s, sback, hsv, hsl, _⟩
   step with as_chunks_mut_spec 3#usize s (by decide) as ⟨rows, rest, cback, hrl, _, _, _⟩
@@ -1178,7 +1180,9 @@ theorem kpke_keygen_spec (hv : Simd) (h : RunsSha3) (ps : ParameterSet) (h8x : P
   rw [ite_eq_right hi]
   -- END x86_64
   -- `Â`.
-  step with sample_spec hv h ps h8x P.FixedArraySelf_MatrixMlkemPolyInst hP.mat _ ρ hrho hH as ⟨a_hat, ha_hat⟩
+  rw [MlKemSample.boxed_eq P hP, bind_ok]
+  step with sample_spec hv h ps h8x P.FixedArraySelf_MatrixMlkemPolyInst hP.mat
+    (Std.Array.repeat (kkU ps) (Std.Array.repeat 256#usize 0#i16), ()) _ ρ hrho hH as ⟨a_hat, ha_hat⟩
   obtain ⟨ahat, ⟨⟩⟩ := a_hat
   -- `s` and `e`.
   set sg := Std.Array.from (n := 32#usize) sigma.val hsl' with hsg
@@ -1355,7 +1359,9 @@ theorem kpke_keygen_dspec (hv : Simd) (h : RunsSha3) (ps : ParameterSet) (h8x : 
     exact kpke_keygen_interleaved_dspec hv h P hP _ _ ρ σ hrho hsig
   rw [ite_eq_right hi]
   -- END x86_64
-  step with sample_dspec hv h ps h8x P.FixedArraySelf_MatrixMlkemPolyInst hP.mat _ ρ hrho as ⟨_, hH'⟩
+  rw [MlKemSample.boxed_eq P hP, bind_ok]
+  step with sample_dspec hv h ps h8x P.FixedArraySelf_MatrixMlkemPolyInst hP.mat
+    (Std.Array.repeat (kkU ps) (Std.Array.repeat 256#usize 0#i16), ()) _ ρ hrho as ⟨_, hH'⟩
   exact absurd hH' hH
 
 /-- `ByteDecode_12` undoes `ByteEncode_12`. -/

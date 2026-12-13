@@ -1,5 +1,7 @@
 module
 public import Rind.X86_64.AesCipher
+public import Rind.X86_64.AesModesSpec
+import Rind.X86_64.Generated.S2nBignum
 public import Rind.AesModesBytes
 public import Rind.Bytes
 public import Rind.X86_64.VgAesCtr
@@ -13,8 +15,8 @@ open Aeneas Aeneas.Std Result rind.vale rind.simd rind.modes
 
 `low::x86_64::aes_ctr::apply` and `low::x86_64::aes_cbc::{encrypt, decrypt}`
 run aws-lc's `aes_hw_ctr32_encrypt_blocks` and `aes_hw_cbc_encrypt` for a key
-`expand_key` or `AesDecKey::new` expanded on the AES instructions. The axioms
-below restate rind's HOL Light theorems of both routines, as rind's
+`expand_key` or `AesDecKey::new` expanded on the AES instructions. The theorems
+below follow from the generated contracts of both routines, as rind's
 `x86_64-unknown-linux-gnu` build emits them:
 `proofs/hol-light/x86_64/aes_hw_ctr32_encrypt_blocks.ml` proves CTR and
 `proofs/hol-light/x86_64/aes_hw_cbc_encrypt.ml` CBC encryption and decryption.
@@ -24,69 +26,16 @@ layout. Each axiom states its block's result in
 `aes_hw_decrypt`, and `aes_ctr32_block`: the round keys `ks`, read
 little-endian from the `AES_KEY` 16 bytes apart, and its round count `r`, the
 32-bit word at byte 240, with `ks` of length `r + 2` and `r` 9, 11, or 13. The
-axioms restate those theorems about the Rust wrappers `hw_ctr32`,
-`hw_encrypt`, and `hw_decrypt`, over Lean's definitions here of
-`aes_hw_encrypt`, `aes_hw_decrypt`, and `aes_ctr32_block`. Trusted: the
-restatement; that HOL Light's `aesenc`, `aesenclast`, `aesdec`, and
-`aesdeclast` (s2n-bignum's `x86/proofs/aes.ml`) are `Rind.X86_64.Simd`'s
-`_mm_aesenc_si128` and the others, both Intel's definitions; and that each
-wrapper passes the pointers, count, and direction the theorem names, its key's
-round keys and `rounds` field being the `AES_KEY`'s, 256 bytes of its own, and
-its distinct borrows the theorem's disjoint buffer, key, IV, and stack. The rest is proven: that
+generator checks each wrapper's pointers, count, direction, and key layout.
+It maps the HOL Light operations to `Rind.X86_64.AesModesSpec`. The correspondence
+between HOL Light's `aesenc`, `aesenclast`, `aesdec`, and `aesdeclast` and the
+instructions of `Rind.X86_64.Simd` is trusted. This file proves that
 those blocks are FIPS 197's cipher and inverse cipher of the key, through
 `Rind.X86_64.AesKey`, and that `ctr::blocks` and the wrappers compute
 `Rind.AesModes`'s SP 800-38A modes.
 -/
 
 namespace rind.x86_64
-
-/-! ## HOL Light's specs, over Lean's models of the instructions -/
-
-/-- HOL Light's `aes_hw_encrypt`: the block XORed with the first round key,
-`AESENC` with each round key but the first and last, then `AESENCLAST` with
-the last. `evalRound` is `_mm_aesenc_si128` (`aesenc_eq`), and
-`shiftRows (subBytes s) ^^^ k` is `_mm_aesenclast_si128` (`aesenclast_eq`). -/
-def aesHwEncrypt (ks : List Quad32) (b : Quad32) : Quad32 :=
-  shiftRows (subBytes (ks.tail.dropLast.foldl evalRound (b ^^^ ks.head!))) ^^^ ks.getLast!
-
-/-- HOL Light's `aes_hw_decrypt`: the same with `AESDEC` and `AESDECLAST`.
-`eqInvRound` is `_mm_aesdec_si128` (`aesdec_eq`), and
-`invShiftRows (invSubBytes s) ^^^ k` is `_mm_aesdeclast_si128`
-(`invSubBytes_invShiftRows`). -/
-def aesHwDecrypt (ks : List Quad32) (b : Quad32) : Quad32 :=
-  invShiftRows (invSubBytes (ks.tail.dropLast.foldl eqInvRound (b ^^^ ks.head!))) ^^^ ks.getLast!
-
-/-- HOL Light's `word_bytereverse` on a 32-bit word. -/
-def bswap32 (w : BitVec 32) : BitVec 32 :=
-  w.extractLsb' 0 8 ++ w.extractLsb' 8 8 ++ w.extractLsb' 16 8 ++ w.extractLsb' 24 8
-
-/-- HOL Light's `aes_ctr32_block`: the counter block `i` after `iv`, whose top
-32 bits, bytes 12 to 15 read big-endian, add `i` modulo `2^32`. -/
-def aesCtr32Block (iv : Quad32) (i : Nat) : Quad32 :=
-  bswap32 (bswap32 (iv.extractLsb' 96 32) + BitVec.ofNat 32 i) ++ iv.extractLsb' 0 96
-
-/-- An `AES_KEY`'s round keys and round count, as the HOL Light theorems
-require them: `r + 2` round keys, `r` being 9, 11, or 13. -/
-def HwSchedule (ks : List Quad32) (r : Nat) : Prop :=
-  ks.length = r + 2 ∧ (r = 9 ∨ r = 11 ∨ r = 13)
-
-/-- An AES-NI encryption key's `rounds`, its `AES_KEY`'s round count. -/
-def hwRounds : low.x86_64.aes.HwKey → Nat
-  | .Aes128 k => k.rounds.val
-  | .Aes192 k => k.rounds.val
-  | .Aes256 k => k.rounds.val
-
-/-- The round keys an AES-NI decryption key holds, as its `AES_KEY` holds them. -/
-def hwDecRoundKeys : low.x86_64.aes.HwDecKey → List Quad32
-  | .Aes128 k => k.round_keys.val
-  | .Aes192 k => k.round_keys.val
-  | .Aes256 k => k.round_keys.val
-
-/-- An AES-NI decryption key's `rounds`, its `AES_KEY`'s round count. -/
-def hwDecRounds : low.x86_64.aes.HwDecKey → Nat
-  | .Aes128 k => k.rounds.val
-  | .Aes192 k => k.rounds.val
-  | .Aes256 k => k.rounds.val
 
 /-! ## The routines, restated -/
 
@@ -96,12 +45,13 @@ def hwDecRounds : low.x86_64.aes.HwDecKey → Nat
 little-endian, becomes itself XORed with `aes_hw_encrypt ks
 (aes_ctr32_block iv i)`, for `iv` the counter block read little-endian. -/
 @[step]
-axiom hw_ctr32_spec (k : low.x86_64.aes.HwKey) (ivec : Std.Array U8 16#usize)
+theorem hw_ctr32_spec (k : low.x86_64.aes.HwKey) (ivec : Std.Array U8 16#usize)
     (blocks : Slice (Std.Array U8 16#usize)) (hk : HwSchedule (hwRoundKeys k) (hwRounds k))
     (hn : 16 * blocks.length < 2 ^ 64) :
     low.x86_64.aes_ctr.hw_ctr32 k ivec blocks ⦃ r => r.length = blocks.length ∧
       ∀ i < blocks.length, loadBytes r.val[i]!.val = loadBytes blocks.val[i]!.val ^^^
-        aesHwEncrypt (hwRoundKeys k) (aesCtr32Block (loadBytes ivec.val) i) ⦄
+        aesHwEncrypt (hwRoundKeys k) (aesCtr32Block (loadBytes ivec.val) i) ⦄ :=
+  aes_hw_ctr32_encrypt_blocks_generated k ivec blocks hk hn
 
 /-- `aes_hw_cbc_encrypt`'s theorem for encryption, which
 `proofs/hol-light/x86_64/aes_hw_cbc_encrypt.ml` proves as
@@ -109,13 +59,14 @@ axiom hw_ctr32_spec (k : low.x86_64.aes.HwKey) (ivec : Std.Array U8 16#usize)
 little-endian, becomes `aes_hw_encrypt ks` of itself XORed with the IV for the
 first and the previous output block for the rest. -/
 @[step]
-axiom hw_cbc_encrypt_spec (k : low.x86_64.aes.HwKey) (iv : Std.Array U8 16#usize)
+theorem hw_cbc_encrypt_spec (k : low.x86_64.aes.HwKey) (iv : Std.Array U8 16#usize)
     (blocks : Slice (Std.Array U8 16#usize)) (hk : HwSchedule (hwRoundKeys k) (hwRounds k))
     (hn : 16 * blocks.length < 2 ^ 64) :
     low.x86_64.aes_cbc.hw_encrypt k iv blocks ⦃ r => r.length = blocks.length ∧
       ∀ i < blocks.length, loadBytes r.val[i]!.val = aesHwEncrypt (hwRoundKeys k)
         (loadBytes blocks.val[i]!.val ^^^
-          if i = 0 then loadBytes iv.val else loadBytes r.val[i - 1]!.val) ⦄
+          if i = 0 then loadBytes iv.val else loadBytes r.val[i - 1]!.val) ⦄ :=
+  hw_encrypt_generated k iv blocks hk hn
 
 /-- `aes_hw_cbc_encrypt`'s theorem for decryption, which
 `proofs/hol-light/x86_64/aes_hw_cbc_encrypt.ml` proves as
@@ -123,13 +74,14 @@ axiom hw_cbc_encrypt_spec (k : low.x86_64.aes.HwKey) (iv : Std.Array U8 16#usize
 little-endian, becomes `aes_hw_decrypt ks` of itself XORed with the IV for the
 first and the previous input block for the rest. -/
 @[step]
-axiom hw_cbc_decrypt_spec (k : low.x86_64.aes.HwDecKey) (iv : Std.Array U8 16#usize)
+theorem hw_cbc_decrypt_spec (k : low.x86_64.aes.HwDecKey) (iv : Std.Array U8 16#usize)
     (blocks : Slice (Std.Array U8 16#usize)) (hk : HwSchedule (hwDecRoundKeys k) (hwDecRounds k))
     (hn : 16 * blocks.length < 2 ^ 64) :
     low.x86_64.aes_cbc.hw_decrypt k iv blocks ⦃ r => r.length = blocks.length ∧
       ∀ i < blocks.length, loadBytes r.val[i]!.val =
         aesHwDecrypt (hwDecRoundKeys k) (loadBytes blocks.val[i]!.val) ^^^
-          if i = 0 then loadBytes iv.val else loadBytes blocks.val[i - 1]!.val ⦄
+          if i = 0 then loadBytes iv.val else loadBytes blocks.val[i - 1]!.val ⦄ :=
+  hw_decrypt_generated k iv blocks hk hn
 
 /-! ## The block cipher -/
 

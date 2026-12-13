@@ -118,9 +118,11 @@
 <style>
 	.picker {
 		display: grid;
+		grid-template-columns: minmax(0, 1fr);
 		gap: 1rem;
 	}
 	fieldset {
+		min-width: 0;
 		border: 1px solid var(--border);
 		border-radius: 0.75rem;
 		padding: 0.5rem 1rem 0.75rem;
@@ -150,7 +152,8 @@
 		border: 1px solid var(--border);
 		border-radius: 999px;
 		cursor: pointer;
-		white-space: nowrap;
+		flex-wrap: wrap;
+		font-size: 0.92rem;
 	}
 	label:has(input:checked) {
 		background: var(--surface);

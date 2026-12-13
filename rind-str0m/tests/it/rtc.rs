@@ -188,13 +188,17 @@ fn dtls13_rind_server() {
     connect(false, DtlsVersion::Dtls13);
 }
 
-/// The generated certificate's fingerprint is its SHA-256, as browsers check.
+/// DTLS uses a P-256 key and advertises the certificate's SHA-256 fingerprint.
 #[test]
 fn generated_certificate() {
     let provider = rind_str0m::default_provider();
     let cert = provider.dtls_provider.generate_certificate().unwrap();
     let again = provider.dtls_provider.generate_certificate().unwrap();
     assert_ne!(cert.certificate, again.certificate);
+    assert!(matches!(
+        rind::KeyPair::from_pkcs8(&cert.private_key),
+        Ok(rind::KeyPair::EcdsaP256(_))
+    ));
 
     let mut rtc = Rtc::builder()
         .set_crypto_provider(Arc::new(provider))

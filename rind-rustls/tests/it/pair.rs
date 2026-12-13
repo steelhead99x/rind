@@ -15,8 +15,7 @@ use rustls::{
 use wasm_bindgen_test::wasm_bindgen_test as test;
 
 /// Every cipher suite and group rind-rustls supports, which these interop tests
-/// drive: under `fips` the default provider leaves out ChaCha20-Poly1305 and
-/// X25519, which peers such as ring offer first.
+/// drive.
 fn all_provider() -> CryptoProvider {
     CryptoProvider {
         cipher_suites: rind_rustls::ALL_CIPHER_SUITES.to_vec(),
@@ -380,7 +379,7 @@ impl OtherProvider {
     fn into_provider(self) -> Arc<CryptoProvider> {
         match self {
             #[cfg(not(target_family = "wasm"))]
-            Self::BaselineRing => ring::default_provider().into(),
+            Self::BaselineRing => super::ring_provider().into(),
             #[cfg(not(target_family = "wasm"))]
             Self::BaselineAwsLcRs => aws_lc_rs_provider::default_provider().into(),
             Self::SelfTest => all_provider().into(),

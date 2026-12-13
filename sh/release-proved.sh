@@ -3,8 +3,10 @@
 # PR's commit that `main` gained since BEFORE, as sh/release.sh walks them,
 # waits for a run of the prove workflow on main whose inputs are the release
 # commit's, and fails unless one passed. Such a run checked the bytes, every
-# HOL Light and Lean proof main had not passed on the same inputs, and the
-# cosimulation: what the release's proofs rest on. The nightly's model and
+# HOL Light proof main had not passed on the same inputs, and the
+# cosimulation. Until prove.yml has a `lean` job again, run on a self-hosted
+# runner (quest/m0/nightly-green/prove-lean-time-limit.md), nothing checks the
+# Lean proofs, so every release fails here instead. The nightly's model and
 # spec tests (`vg`, `neon`, `spec-tests`) are left to `just release-check`.
 # release.yml runs this before publishing.
 #
@@ -32,6 +34,12 @@ for commit in $(git rev-list --first-parent --reverse "${range[@]}"); do
     # commit on main, GitHub lists only the merged one that landed it.
     branches=$(gh api "repos/$GH_REPO/commits/$commit/pulls" --jq '.[].head.ref')
     grep -q '^release-plz-' <<<"$branches" || continue
+
+    git show "$commit:.github/workflows/prove.yml" | yq -e '.jobs.lean' >/dev/null || {
+        echo "error: release $commit is blocked: prove.yml has no lean job, so no workflow checks the Lean proofs." >&2
+        echo "Releases wait for the self-hosted strict Lean job: quest/m0/nightly-green/prove-lean-time-limit.md" >&2
+        exit 1
+    }
 
     # Each glob as a pathspec, from the workflow as of the commit.
     mapfile -t paths < <(git show "$commit:.github/workflows/prove.yml" | yq -r '.on.push.paths[] | ":(glob)" + .')

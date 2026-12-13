@@ -12,9 +12,9 @@
 
 README.md names three conditions, and each is open work:
 
-- The API takes one shape. The per-algorithm signature modules landed in [kixel-ai/rind#781](https://github.com/kixel-ai/rind/pull/781), and the API epic's remaining changes have since landed.
-- Every key type loads, exports, and names things the same way.
-- No breaking change is planned. rind 0.4.0 shipped every one planned by then, on 2026-11-29.
+- The API takes one shape. The per-algorithm signature modules landed in [kixel-ai/rind#781](https://github.com/kixel-ai/rind/pull/781), and the remaining pre-1.0 API cleanup quests are tracked in [quest/m4/api-cleanup/](quest/m4/api-cleanup/README.md).
+- Every key type loads, exports, and names things the same way (covered by [quest/m4/api-cleanup/](quest/m4/api-cleanup/README.md)).
+- No breaking change is planned. The remaining pre-1.0 breaking changes are tracked in [quest/m0/slim-down/remove-niche-protocols.md](quest/m0/slim-down/remove-niche-protocols.md) and [quest/m4/api-cleanup/](quest/m4/api-cleanup/README.md).
 
 1.0 also requires two things README.md does not say:
 

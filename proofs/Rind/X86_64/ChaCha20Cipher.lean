@@ -2,6 +2,8 @@ module
 public import Rind.X86_64.ChaCha20Avx2
 public import Rind.X86_64.ChaCha20Generic
 public import Rind.X86_64.LinuxBuild
+import Rind.X86_64.Generated.S2nBignum
+import Rind.X86_64.HolBindings
 @[expose] public section
 open Aeneas Aeneas.Std Result rind.spec
 
@@ -23,16 +25,15 @@ For aws-lc's SSSE3 routine, rind proves the routine itself: its HOL Light
 proof `CHACHA20_CTR32_SSSE3_4X_SUBROUTINE_CORRECT`, in
 `proofs/hol-light/x86_64/chacha20_ctr32_ssse3_4x.ml` at rind's commit, that
 rind's naked function, as rind's Linux build emits it, computes s2n-bignum's
-`chacha20_encrypt` in place on a nonempty buffer, restated as the axiom
-`chacha20_ctr32_ssse3_4x_spec` about the Rust wrapper `cipher_ssse3_4x`
-around it. `admin/prove` checks the HOL Light proof against the object code
+`chacha20_encrypt` in place on a nonempty buffer, gives the generated
+axiom from which `chacha20_ctr32_ssse3_4x_spec` follows. `admin/prove` checks the HOL Light proof against the object code
 rind's release build emits, its instructions, relocations, and the table they
 read, on s2n-bignum's x86 model with the instructions rind adds to it, which
 `admin/prove cosim` checks against the CPU, but for the `rep ret` (`F3 C3`) the
 routine returns with, which the proof steps as `RET` and cosimulation omits
 because the return leaves its harness. The safety contract itself
 asks only for a nonempty buffer; the theorem's other hypotheses hold of every
-call for facts outside it, trusted like the restatement: the buffer is a live
+call under the generator's platform assumptions. In particular, the buffer is a live
 `&mut [u8]` allocation, so it overlaps neither the code, the table, nor the
 336 bytes from the 328 below the stack pointer, where the routine keeps its
 frame, through the return address (the call's own frame, which the buffer
@@ -40,8 +41,8 @@ predates), and it ends at or below 2^64, as x86_64's user addresses do; the
 ABI aligns the stack pointer to 16 bytes before the call; and the linker
 places the table, which its type aligns to 16 bytes, within the reach of the
 five instructions that address it. The 32-bit block counter wraps, in the
-routine and in the spec alike. The restatement, and that the wrapper passes
-the key, counter, nonce, and buffer the theorem names, are trusted.
+routine and in the spec alike. The generator checks the key, counter, nonce,
+and buffer arguments against the wrapper.
 
 The proof is of the `x86_64-unknown-linux-gnu` build's object only. Apple's build assembles its own
 copy, `ChaCha20_ctr32_ssse3_4x.apple.s`, which lacks the entry's `.align 32`,
@@ -64,12 +65,14 @@ open low.x86_64.chacha20 (VgState)
 keystream into a nonempty buffer in place, the block counter wrapping, in
 rind's Linux build: the proof is of that object only. -/
 @[step]
-axiom chacha20_ctr32_ssse3_4x_spec (t : low.x86_64.cpu.HaveSsse3) (key : Std.Array U32 8#usize)
+theorem chacha20_ctr32_ssse3_4x_spec (t : low.x86_64.cpu.HaveSsse3) (key : Std.Array U32 8#usize)
     (counter_nonce : Std.Array U32 4#usize) (buffer : Slice U8) (hlinux : LinuxBuild)
     (hn : 0 < buffer.length) :
     low.x86_64.chacha20.cipher_ssse3_4x t key counter_nonce buffer ⦃ r =>
       bvs r.val = chacha20.encrypt (wordBytes key.val) counter_nonce.val[0]!.bv
-        (wordBytes (counter_nonce.val.drop 1)) (bvs buffer.val) ⦄
+        (wordBytes (counter_nonce.val.drop 1)) (bvs buffer.val) ⦄ := by
+  exact WP.spec_mono (chacha20_ctr32_ssse3_4x_generated t key counter_nonce buffer hlinux hn
+    (length_lt_word buffer)) fun _ h => h.2
 
 /-- `cipher` XORs RFC 8439's keystream into the buffer, for as many blocks as
 remain before the block counter wraps, on whichever routine it picks: VG's

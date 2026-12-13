@@ -70,7 +70,7 @@ impl<P: ParameterSet> PublicKey<P> {
     /// Parses a public key from its `SubjectPublicKeyInfo` DER, which names
     /// the parameter set's OID (RFC 9881).
     pub fn from_spki(der: &[u8]) -> Result<Self, Error> {
-        Self::new(spki::decode(der, &[P::ALGORITHM.oid], None)?)
+        Self::new(decode_spki(der, P::ALGORITHM.oid)?)
     }
 
     /// Encodes the public key as a `SubjectPublicKeyInfo` naming its
@@ -142,6 +142,21 @@ pub struct KeyPair<P: ParameterSet> {
     public: PublicKey<P>,
 }
 
+/// The FIPS 204 public key in a `SubjectPublicKeyInfo` naming `oid` with
+/// absent parameters (RFC 9881).
+fn decode_spki<'a>(der: &'a [u8], oid: &asn1::ObjectId) -> Result<&'a [u8], Error> {
+    spki::decode(der, &[oid], None)
+}
+
+/// The RFC 9881 private key and optional RFC 5958 public key.
+fn decode_pkcs8<'a>(
+    der: &'a [u8],
+    oid: &asn1::ObjectId,
+) -> Result<(pkix::MlDsaPrivateKey<'a>, Option<&'a [u8]>), Error> {
+    let (private, public) = pkcs8::Key::decode(der, &[oid], None)?.into_parts();
+    Ok((asn1::decode_key(private)?, public))
+}
+
 impl<P: ParameterSet> KeyPair<P> {
     fn from_parts((pair, public): (mldsa::KeyPair<P>, mldsa::PublicKey<P>)) -> Self {
         Self {
@@ -188,8 +203,7 @@ impl<P: ParameterSet> KeyPair<P> {
     /// or both, which must agree.
     pub fn from_pkcs8(der: &[u8]) -> Result<Self, Error> {
         let _entry = low::Entry::new_secret();
-        let p8 = pkcs8::Key::decode(der, &[P::ALGORITHM.oid], None)?;
-        let private_key: pkix::MlDsaPrivateKey<'_> = asn1::decode_key(p8.private_key())?;
+        let (private_key, public_key) = decode_pkcs8(der, P::ALGORITHM.oid)?;
         let key = match private_key {
             pkix::MlDsaPrivateKey::Seed(seed) => Self::from_seed(seed.as_octets())?,
             pkix::MlDsaPrivateKey::ExpandedKey(key) => {
@@ -204,7 +218,7 @@ impl<P: ParameterSet> KeyPair<P> {
                 key
             }
         };
-        match p8.public_key() {
+        match public_key {
             Some(public_key) if public_key != key.public.as_ref() => {
                 Err(KeyFormatError::MismatchedPkcs8PublicKey.into())
             }

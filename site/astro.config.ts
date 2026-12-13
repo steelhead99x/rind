@@ -1,10 +1,10 @@
 import path from "node:path";
 import svelte from "@astrojs/svelte";
 import { defineConfig } from "astro/config";
-import { root, sources } from "./src/lib/repo";
+import { origin, root, sources } from "./src/lib/repo";
 
 export default defineConfig({
-	site: "https://rind.kixel.ai",
+	site: origin,
 	output: "static",
 	// `/` writes index.html, and a later `/from/ring` writes from/ring.html,
 	// beside its twin from/ring.md.

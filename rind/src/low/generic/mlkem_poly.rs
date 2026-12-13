@@ -232,7 +232,9 @@ fn basemul<const K: usize>(
 pub(crate) fn mlkem_reduce(r: &mut MlkemPoly) {
     for x in r.0.iter_mut() {
         let t = barrett_reduce(*x);
-        *x = t.wrapping_add((t >> 15) & Q);
+        // The mask is hidden so the conditional add cannot become a branch on
+        // the coefficient, as in `mldsa_poly::negative_mask`.
+        *x = t.wrapping_add(crate::low::ct::opaque(t >> 15) & Q);
     }
 }
 

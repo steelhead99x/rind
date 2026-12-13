@@ -8,7 +8,7 @@ Each instruction of VG's code, as its assembly file prints it, is parsed
 back into every `Instr` whose text (`Instr.asm`) is exactly that line: so
 which instruction of the model the text means is VG's printer's, not this
 parser's, which may be loose. Each is then run in the model from random
-states, and the runner runs its machine code from the same states.
+and directed states, and the runner runs its machine code from the same states.
 -/
 
 namespace Cosim.X86_64
@@ -415,18 +415,35 @@ def Img.state (i : Img) (ret : Nat := 0) : State :=
     unknowns := fun n => if n = 0 then BitVec.ofNat 64 ret else 0
     syms := fun _ => 0 }
 
+private def snapshot (mem : Mem) : ByteArray := Id.run do
+  let mut d := ByteArray.emptyWithCapacity dataLen
+  for o in [0:dataLen] do
+    d := d.push (mem (BitVec.ofNat 64 (dataBase + o))).toNat.toUInt8
+  return d
+
 /-- The image of the model's state `s`, and which of its flags are defined
 (bit 0 CF, 1 ZF, 2 SF, 3 OF); the opmask registers 0, as the model has none,
 and the runner compares them only where bit 4 says. -/
-def ofState (s : State) : Img × Nat :=
+def ofState (img : Img) (before s : State) (span : Option (MemOp × Nat) := none) : Img × Nat :=
   let flag (f : Option Bool) := f.getD false
   let mask := (if s.cf.isSome then 1 else 0) + (if s.zf.isSome then 2 else 0) +
     (if s.sf.isSome then 4 else 0) + (if s.of.isSome then 8 else 0)
   let data := Id.run do
-    let mut d := ByteArray.emptyWithCapacity dataLen
-    for o in [0:dataLen] do
-      d := d.push (s.mem (BitVec.ofNat 64 (dataBase + o))).toNat.toUInt8
-    return d
+    -- For a contiguous store, read just the bytes the model can change
+    -- (storeSpan_preserves). The runner still compares the whole image.
+    if let some (m, width) := span then
+      let a := before.ea m
+      let start := (a - BitVec.ofNat 64 dataBase).toNat
+      let mut d := img.data
+      for j in [0:width] do
+        d := d.set! (start + j) (s.mem (a + BitVec.ofNat 64 j)).toNat.toUInt8
+      return d
+    -- Most other instructions keep the same memory function. A new
+    -- function gets a full comparison even for an unexpected write.
+    let after := Thunk.mk fun _ => snapshot s.mem
+    let same := withPtrEq before.mem s.mem (fun _ => snapshot before.mem == after.get)
+      (by intro h; simp [after, Thunk.get, h])
+    return if same then img.data else after.get
   ({ gpr := regs.toArray.map s.gpr
      cf := flag s.cf, zf := flag s.zf, sf := flag s.sf, of := flag s.of
      mxcsr := s.mxcsr
@@ -450,6 +467,47 @@ def randomImg : Gen Img := do
            mxcsr := BitVec.ofNat 32 ((← below 65536))
            zmm, k, data := ← bytes dataLen }
 
+/-- In either base-seven digit of a register number, give digit r the pool
+entry a + r*b mod 7. Two distinct registers differ in at least one digit.
+There the two equations for a and b have a unique solution for any pair
+of entries since 7 is prime. Share the b = 0 rows between digits. This
+bounds the stream at (7 + 2*7*6)*16 = 1456 extra cases per instruction. -/
+def directed : Array (Img × Nat) := Id.run do
+  let pool : Array (BitVec 64) :=
+    #[0, 1, 2, 0x7fffffffffffffff, 0x8000000000000000, -2, -1]
+  let mut data := ByteArray.emptyWithCapacity dataLen
+  for j in [0:dataLen] do
+    data := data.push (j + j / 256).toUInt8
+  let mut images : Array (Img × Nat) := #[]
+  for divisor in [1, 7] do
+    for b in [0:7] do
+      if divisor == 7 && b == 0 then continue
+      for a in [0:7] do
+        let gpr := regs.toArray.map fun r => pool[(a + r.idx / divisor * b) % 7]!
+        for f in [0:16] do
+          let n := images.size
+          let zmm := vregs.toArray.mapIdx fun r _ =>
+            match (n + r) % 3 with
+            | 0 => (0 : BitVec 512)
+            | 1 => -1
+            | _ => BitVec.ofNat 512 (((List.range 8).foldl fun v j =>
+                (v <<< 64) + (8 * r + j + 1) * 0x0101010101010101) 0)
+          let k := (Array.range 8).map fun r =>
+            match (n / 3 + r) % 3 with
+            | 0 => (0 : BitVec 64)
+            | 1 => 1 <<< (n / 9 % 64)
+            | _ => -1
+          let img : Img :=
+            { gpr, cf := f.testBit 0, zf := f.testBit 1, sf := f.testBit 2, of := f.testBit 3,
+              mxcsr := 0x1f80, zmm, k, data }
+          -- Include the last legal start for each scalar and vector width.
+          -- Wider accesses there exercise the model's fault path.
+          let offsets := #[0, 1, windowLen - 64, windowLen - 32, windowLen - 16,
+                           windowLen - 8, windowLen - 4, windowLen - 2, windowLen - 1]
+          let offset := offsets[(n + n / 16) % offsets.size]!
+          images := images.push (img, offset)
+  return images
+
 def Img.setReg (i : Img) (r : Reg) (v : Nat) : Img := { i with gpr := i.gpr.set! r.idx (BitVec.ofNat 64 v) }
 
 def Img.poke (i : Img) (a : Nat) (v : Nat) (n : Nat) : Img := Id.run do
@@ -463,10 +521,12 @@ def Img.poke (i : Img) (a : Nat) (v : Nat) (n : Nat) : Img := Id.run do
 /-- The memory operands of `i` (`Instr.memOps`). -/
 def memOps (i : Instr) : List MemOp := i.memOps
 
-/-- Points the memory operand `m` of a case at the window, by its base
-register: the access at `ea` of up to 64 bytes, at a random offset. -/
-def placeMem (img : Img) (m : MemOp) : Gen Img := do
-  let a := windowBase + (← below (windowLen - 64))
+/-- Only random placements round down for an alignment requirement.
+A directed unaligned access the model permits must reach the CPU. -/
+def placeMem (img : Img) (m : MemOp) (offset : Option Nat := none) (align : Nat := 1) : Gen Img := do
+  let a ← match offset with
+    | some o => pure (windowBase + o)
+    | none => do pure (windowBase + (← below (windowLen - 64)) / align * align)
   let idx := match m.index with
     | some r => (img.gpr[r.idx]!).toNat * m.scale
     | none => 0
@@ -488,14 +548,16 @@ def tblOffsets (m : MemOp) : List Nat :=
 
 /-- The words of a table instruction's static, at `m`'s base: random, and
 in memory at the address read, so the CPU reads what the model does. -/
-def placeTbl (img : Img) (m : MemOp) (need : Nat) : Gen (Option (Img × List (BitVec 64))) := do
+def placeTbl (img : Img) (m : MemOp) (need : Nat) (offset : Option Nat) : Gen (Option (Img × List (BitVec 64))) := do
   let offs := tblOffsets m
   if offs.isEmpty then return none
   let off := offs[← below offs.length]!
   let mut img := img
   if let some r := m.index then
     img := img.setReg r (((off : Int) - m.disp) / (m.scale : Int)).toNat
-  let a := windowBase + 8 * (← below ((windowLen - 64) / 8))
+  let a ← match offset with
+    | some o => pure (windowBase + min o (windowLen - 8 * need))
+    | none => do pure (windowBase + 8 * (← below ((windowLen - 64) / 8)))
   let words := off / 8 + need + (← below 4)
   let mut ws := #[]
   for _ in [0:words] do
@@ -531,38 +593,60 @@ def run (i : Instr) (s : State) : Option State :=
   | .free n => let s₁ := { s with unknowns := fun _ => 0, wr := ⟨s.gpr .rsp, n⟩ :: s.wr }; pop i s₁ s₁
   | _ => exec i s
 
-/-- A case of the straight-line instruction `i`: a start image and the
-model's end image with its defined flags. Retries a state the model faults
-in, as one whose memory operand wraps into its index. -/
-def insnCase (i : Instr) : Gen (Option (Instr × Img × Img × Nat)) := do
-  for _ in [0:32] do
-    let mut img ← randomImg
-    let mut i := i
-    let mut ok := true
-    match tblOf i with
-    | some (m, need) =>
-      match ← placeTbl img m need with
-      | some (img', ws) => img := img'; i := withWords i ws
-      | none => ok := false
-    | none =>
-      for m in memOps i do
-        img ← placeMem img m
-    -- A frame's pushes from the top of the window, its pops from the bottom.
-    match i with
-    | .push _ => img := img.setReg .rsp (windowBase + windowLen - 8 * (← below 4))
-    | .pop _ _ => img := img.setReg .rsp (windowBase + 8 * (← below 4))
-    | _ => pure ()
-    if let .ldmxcsr m := i then
-      -- A value with its reserved bits clear, which the model loads.
-      img := img.poke ((img.state.ea m).toNat) (← below 65536) 4
-    if !ok then continue
-    let s := match tblOf i with
-      | some (m, _) => { img.state with syms := fun _ => img.state.gpr m.base }
-      | none => img.state
-    if let some s' := run i s then
-      let (out, mask) := ofState s'
-      return some (i, img, out, mask)
-  return none
+/-- The address and width of VG's common contiguous stores. -/
+private def storeSpan : Instr → Option (MemOp × Nat)
+  | .store m _ => some (m, 8)
+  | .store32 m _ => some (m, 4)
+  | .store16 m _ => some (m, 2)
+  | .store8 m _ => some (m, 1)
+  | .movdquStore m _ | .vmovdquStore .l128 m _ => some (m, 16)
+  | .vmovdquStore .l256 m _ | .evStore m _ => some (m, 32)
+  | .vmovdqu32Store m _ => some (m, 64)
+  | _ => none
+
+private theorem storeSpan_preserves {i : Instr} {s t : State} {m : MemOp} {n : Nat}
+    (hs : storeSpan i = some (m, n)) (hr : run i s = some t)
+    (x : Addr) (outside : ¬ (x - s.ea m).toNat < n) : t.mem x = s.mem x := by
+  unfold storeSpan at hs
+  split at hs <;> cases hs
+  all_goals
+    simp only [run, exec, State.store64, State.store32, State.store16, State.store8,
+      State.store128, State.store256, State.store512] at hr
+    split at hr <;> cases hr
+    simp only [Mem.writeW, Mem.write, Nat.reduceDiv, ite_eq_right outside]
+
+/-- A push writes below the starting stack pointer, a pop reads above it. -/
+def stackPointer (offset : Option Nat) (width : Nat) (push : Bool) : Gen Nat := do
+  if let some o := offset then
+    return windowBase + min o (windowLen - width) + (if push then width else 0)
+  let d := 8 * (← below 4)
+  return if push then windowBase + windowLen - d else windowBase + d
+
+/-- Run one straight-line instruction from a start image, placing its operands. -/
+def insnCase (i : Instr) (img : Img) (offset : Option Nat) : Gen (Option (Img × Img × Nat)) := do
+  let mut img := img
+  let mut i := i
+  match tblOf i with
+  | some (m, need) =>
+    let some (placed, ws) ← placeTbl img m need offset | return none
+    img := placed
+    i := withWords i ws
+  | none =>
+    for m in memOps i do
+      img ← placeMem img m offset
+  match i with
+  | .push rs => img := img.setReg .rsp (← stackPointer offset (8 * rs.length) true)
+  | .pop _ n => img := img.setReg .rsp (← stackPointer offset (8 * n) false)
+  | .ldmxcsr m =>
+    -- A value with its reserved bits clear, which the model loads.
+    img := img.poke ((img.state.ea m).toNat) (← below 65536) 4
+  | _ => pure ()
+  let s := match tblOf i with
+    | some (m, _) => { img.state with syms := fun _ => img.state.gpr m.base }
+    | none => img.state
+  let some s' := run i s | return none
+  let (out, mask) := ofState img s s' (storeSpan i)
+  return some (img, out, mask)
 
 /-- A case of a branch on `c`: taken or not, and nothing else changed. -/
 def branchCase (c : Cond) : Gen (Option (Img × Bool)) := do
@@ -588,7 +672,7 @@ def callCase (code : ByteArray) (i : Option Instr) : Gen (Option (Img × Img)) :
     if icall i s != some (BitVec.ofNat 64 targetAddr) then return none
   let some s₁ := call s | return none
   let some s' := ret s₁ s₁ | return none
-  return some (img, (ofState s').1)
+  return some (img, (ofState img s s').1)
 
 def rel32 (from_ : Nat) : ByteArray := pushLE .empty (((targetAddr : Int) - from_) % 2 ^ 32).toNat 4
 
@@ -603,6 +687,26 @@ def callRel : ByteArray := ByteArray.mk #[0xE8] ++ rel32 (insnAddr + 5)
 def caseBytes (start out : Img) (marker : Bool) (mask : Nat) : ByteArray :=
   (start.encode ++ out.encode).push (if marker then 1 else 0) |>.push mask.toUInt8
 
+/-- Keep all n random successes, retrying only those. Each directed image
+gets one attempt with its own fixed seed for table words and other setup.
+A model fault omits that case, counted by the caller from the shortfall. -/
+def insnCases (n : Nat) (attempt : Img → Option Nat → Gen (Option (Img × Img × Nat))) :
+    Gen (Option (Array ByteArray)) := do
+  let mut cases := #[]
+  for _ in [0:n] do
+    let mut found := false
+    for _ in [0:32] do
+      if let some (img, out, mask) ← attempt (← randomImg) none then
+        cases := cases.push (caseBytes img out false mask)
+        found := true
+        break
+    if !found then return none
+  for h : j in [0:directed.size] do
+    let (img, offset) := directed[j]
+    if let some (start, out, mask) := (attempt img offset).run' j.toUInt64 then
+      cases := cases.push (caseBytes start out false mask)
+  return some cases
+
 /-- `vpmadd52luq` or `vpmadd52huq` on ymm registers, of which VEX encodes
 the same instruction. -/
 def isMadd52 : Instr → Bool
@@ -610,7 +714,8 @@ def isMadd52 : Instr → Bool
   | _ => false
 
 /-- The blocks of one group of lines of VG's code, with the CPU features
-each needs, `n` cases each; or why there are none. Lines that only the
+each needs, `n` random cases each plus directed straight-line cases; or
+why there are none. Lines that only the
 linker or the assembler give meaning (a static's address, a jump) have
 none. -/
 def blocks (kind : String) (lines : List String) (code : ByteArray) (n : Nat) :
@@ -652,11 +757,8 @@ def blocks (kind : String) (lines : List String) (code : ByteArray) (n : Nat) :
         continue
       if let some (m, _) := tblOf i then
         if (tblOffsets m).isEmpty then continue
-      let mut cases := #[]
-      for _ in [0:n] do
-        let some (_, img, o, mask) ← insnCase i
-          | return .error s!"{text}: the model faults in every state tried ({repr i})"
-        cases := cases.push (caseBytes img o false mask)
+      let some cases ← insnCases n (insnCase i)
+        | return .error s!"{text}: the model faults in every state tried ({repr i})"
       out := out ++ [({ text, kind := .insn, code, cases }, if vex then ["avxifma"] else i.requires)]
     if out.isEmpty then return .error s!"{text}: the model faults in every state tried"
     return .ok out

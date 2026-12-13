@@ -2,14 +2,11 @@
 resolver = "2"
 members = [
   "rind",
-  "rind-acvp",
   "rind-aws-lc-rs",
   "rind-bench",
   "rind-cpuid",
   "rind-timing",
   "rind-dimpl",
-  "rind-fips",
-  "rind-fips/module",
   "rind-object-store",
   "rind-openmls",
   "rind-rand-core",
@@ -66,19 +63,16 @@ lto = "thin"
 debug = true
 
 # Debug builds of these dependencies branch on secrets, which ctgrind refuses:
-# fiat-crypto's plain arithmetic is proven never to overflow but still checks
-# the flags, as does base64ct's on 8-bit values in 16-bit lanes, curve25519-dalek
-# checks its arithmetic and asserts on scalar digits, and subtle asserts that
-# each `Choice` is 0 or 1. dalek's X25519 ladder also loops over the scalar's
-# bits as an iterator of `bool`, testing each secret bit against `None`'s
-# niche, which a bit never equals, until optimization folds the test away:
-# `opt-level = 1` does not, so dalek takes release's level. crypto-bigint's
-# word arithmetic, which rind-signature's RSA import runs to take `q⁻¹ mod p`
-# out of Montgomery form, checks double-word sums its comments prove cannot
-# overflow.
-[profile.dev.package.fiat-crypto]
-overflow-checks = false
-
+# base64ct checks the overflow flags of its arithmetic on 8-bit values in
+# 16-bit lanes, curve25519-dalek checks its arithmetic and asserts on scalar
+# digits, and subtle asserts that each `Choice` is 0 or 1. dalek's X25519
+# ladder also loops over the scalar's bits as an iterator of `bool`, testing
+# each secret bit against `None`'s niche, which a bit never equals, until
+# optimization folds the test away: `opt-level = 1` does not, so dalek takes
+# release's level. crypto-bigint's word arithmetic, which rind-signature's RSA
+# import runs to take `q⁻¹ mod p` out of Montgomery form, checks double-word
+# sums its comments prove cannot overflow. rind's copy of fiat-crypto wraps
+# instead (admin/import-fiat).
 [profile.dev.package.base64ct]
 overflow-checks = false
 

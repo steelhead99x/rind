@@ -1,20 +1,21 @@
 ---
+import { cpuName } from "../lib/benchmarks";
 import Base from "../layouts/Base.astro";
 import { html, lex } from "../lib/markdown";
 import { verifiedPage } from "../lib/pages";
 import * as v from "../lib/verified";
 ---
 
-<Base page={verifiedPage} title="rind: verified code, by CPU">
+<Base page={verifiedPage} title={`rind · ${v.title}`}>
 	<header>
-		<p class="back"><a href="/">rind</a></p>
 		<h1>{v.title}</h1>
-		<Fragment set:html={html(lex(v.intro.join("\n\n")))} />
+		<Fragment set:html={html(lex(v.intro[0]))} />
 	</header>
 
 	<main>
-		<section>
-			<h2>Legend</h2>
+		<details class="definitions">
+			<summary>How to read the proofs</summary>
+			<Fragment set:html={html(lex(v.intro.slice(1).join("\n\n")))} />
 			<dl class="legend">
 				{
 					v.legend.map(([mark, meaning]) => (
@@ -25,10 +26,9 @@ import * as v from "../lib/verified";
 					))
 				}
 			</dl>
-		</section>
+		</details>
 
 		<section>
-			<h2>Summary</h2>
 			<p>{v.summaryLead}</p>
 			<div class="scroll">
 				<table>
@@ -38,8 +38,7 @@ import * as v from "../lib/verified";
 							{
 								v.hosts.map((h) => (
 									<th scope="col">
-										<code>{h.name}</code>
-										<span class="cpu">{h.cpu}</span>
+										{cpuName(h.cpu)}
 										<span class="cpu">{v.osName[h.os]}</span>
 									</th>
 								))
@@ -80,7 +79,7 @@ import * as v from "../lib/verified";
 										<th scope="col">Operation</th>
 										{v.hosts.map((h) => (
 											<th scope="col" title={v.hostHeading(h)}>
-												<code>{h.name}</code>
+												{cpuName(h.cpu)}
 												<span class="cpu">{v.osName[h.os]}</span>
 											</th>
 										))}
@@ -148,15 +147,22 @@ import * as v from "../lib/verified";
 <style>
 	header,
 	main {
-		max-width: 72rem;
+		width: var(--page);
 		margin: 0 auto;
-		padding: 0 1.25rem;
 	}
 	header {
 		padding-top: 2rem;
 	}
-	.back {
+	h1 {
+		font-size: clamp(2.25rem, 4vw, 3.5rem);
 		margin: 0;
+	}
+	header :global(p), .definitions {
+		max-width: 54rem;
+	}
+	.definitions summary {
+		color: var(--accent);
+		font-weight: 550;
 	}
 	main {
 		padding-bottom: 3rem;
@@ -169,7 +175,7 @@ import * as v from "../lib/verified";
 		gap: 1rem;
 	}
 	.legend dt {
-		min-width: 8rem;
+		min-width: min(8rem, 24%);
 		font-weight: 600;
 	}
 	.legend dd {
@@ -179,13 +185,14 @@ import * as v from "../lib/verified";
 		overflow-x: auto;
 	}
 	table {
+		width: 100%;
 		border-collapse: collapse;
 		font-size: 0.9rem;
 	}
 	th,
 	td {
 		border-bottom: 1px solid var(--border);
-		padding: 0.3rem 0.6rem;
+		padding: 0.55rem 0.6rem;
 		text-align: left;
 		vertical-align: top;
 	}
@@ -201,7 +208,7 @@ import * as v from "../lib/verified";
 		font-size: 0.85em;
 	}
 	.count {
-		text-align: right;
+		white-space: nowrap;
 		font-variant-numeric: tabular-nums;
 	}
 	.none,
@@ -227,12 +234,19 @@ import * as v from "../lib/verified";
 	summary {
 		cursor: pointer;
 	}
+	section summary {
+		margin-bottom: 1rem;
+	}
 	summary h2 {
 		display: inline;
 		font-size: 1.35rem;
 	}
 	.proofs li {
-		margin-bottom: 0.5rem;
+		margin-bottom: 1.2rem;
 		overflow-wrap: anywhere;
+	}
+	.proofs li:target {
+		background: var(--surface);
+		outline: 0.5rem solid var(--surface);
 	}
 </style>

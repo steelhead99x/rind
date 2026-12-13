@@ -1,4 +1,6 @@
 module
+public import Rind.Aarch64.Md5
+public import Rind.Aarch64.PanicFree
 public import Rind.Aarch64.RistrettoMul
 public import Rind.Aarch64.Generated.S2nBignum
 public import Rind.Aarch64.NistKeys
@@ -50,6 +52,8 @@ public import Rind.Aarch64.MlDsaKeygen
 public import Rind.Aarch64.MlDsaKeyPair
 public import Rind.Aarch64.MlDsaSignApi
 public import Rind.Aarch64.MlDsaLoad
+public import Rind.Aarch64.MlDsaPkcs8
+public import Rind.Aarch64.MlDsaSpki
 public import Rind.Aarch64.MlKemGeneric
 public import Rind.Aarch64.MlKemPke
 public import Rind.Aarch64.MlKemEncrypt
@@ -62,6 +66,7 @@ public import Rind.Aarch64.AesGcm
 public import Rind.Aarch64.AesGcmLong
 public import Rind.Aarch64.GcmKey
 public import Rind.Aarch64.HkdfAead
+public import Rind.Aarch64.Hpke
 public import Rind.Aarch64.ChaCha20Poly1305
 public import Rind.Aarch64.VgChaCha20Poly1305
 public import Rind.Aarch64.ChaCha20Neon
@@ -69,8 +74,7 @@ public import Rind.Aarch64.RsaMont
 public import Rind.Aarch64.VgChaCha20Poly1305Ct
 public import Rind.Aarch64.VgAesGcmCt
 public import Rind.Aarch64.VgAesGcm
-public import Rind.Aarch64.XWing
-public import Rind.Aarch64.XWingNoSha3
+public import Rind.Aarch64.XWingDispatch
 public import Rind.Aarch64.Sha256x4
 public import Rind.Aarch64.SlhDsaSign
 @[expose] public section
@@ -100,7 +104,11 @@ verification, pyca/verified-garbage's Lean proofs of its routines, which
 `Rind.Aarch64.VgP384` restates; for PBKDF2 on
 pyca/verified-garbage's routines, its contracts in `Rind.Aarch64.VgPbkdf2`;
 for ML-KEM-768, s2n-bignum's and mlkem-native's contracts for its routines in
-`Rind.Aarch64.MlKemRoutines`, and SHA-3's for its hashes; and nothing else.
+`Rind.Aarch64.MlKemRoutines`, SHA-3's for its hashes, and VG's contracts in
+`Rind.Aarch64.VgMlKem` for the key check and encapsulation with SHA-3
+instructions. `Rind.VgMlKemSpec` proves that a successful matrix sample
+witnesses termination on every entry, so the fallback needs no termination
+assumption.
 P-384's comb table select rests on no axiom, only on the hand model in
 `Rind.Aarch64.PointSelectModel`. The PMULL GHASH's table and `Ghash::add`, and
 AES-GCM's counter blocks and its `tagged_from` and `tagged` on short messages
@@ -140,8 +148,8 @@ So are the three that VG's AES-GCM routines for AES-192 are, in
 `Rind.Aarch64.VgAesGcmCt`.
 X-Wing's construction rests on X25519's and SHA-3's axioms and the hand
 model in `Rind.Aarch64.XWingModel`; it takes ML-KEM-768's operations as
-contracts, hypotheses no axiom states. The concrete no-SHA3 API proofs
-discharge them with the ML-KEM contracts above.
+contracts, hypotheses no axiom states. `XWingApi` discharges them with
+the ML-KEM proofs above, including VG on cores with SHA3.
 ML-DSA's key generation rests on SHA-3's axioms and s2n-bignum's ML-DSA
 routines' in `Rind.Aarch64.MlDsaRoutines`, `Mcdt::enter` returning, and
 `IsSet`; its key pair API also on the entry guard returning, on
@@ -180,6 +188,9 @@ multilane hash glue, which Aeneas cannot translate either, is its models in
 `Rind.Aarch64.SlhDsaGlue` (`Glue`), which `admin/prove` quote-checks against
 the Rust. The random draws `KeyPair::generate` and `KeyPair::sign` take are
 hypotheses, outside the functional spec.
+MD5's digest API rests on no axiom, only on `Rind.Hide`'s hand model of
+the optimiser barrier its steps run; `RunsMd5`, its hypothesis, states only
+its entry checks.
 A change here is a change to the trust base.
 -/
 
@@ -2546,6 +2557,46 @@ A change here is a change to the trust base.
  vg_sha512_compress_sha512_spec] -/
 #guard_msgs in
 #print axioms kdf.verify_spec
+
+/-- info: 'rind.aarch64.kdf.shared_secret_dh_spec' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound,
+ compress_aligned_spec,
+ sha256_block_data_order_hw_spec_generated,
+ vg_sha512_compress_sha512_spec] -/
+#guard_msgs in
+#print axioms kdf.shared_secret_dh_spec
+
+/-- info: 'rind.aarch64.kdf.shared_secret_kem_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms kdf.shared_secret_kem_spec
+
+/-- info: 'rind.aarch64.kdf.exporter_export_spec' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound,
+ compress_aligned_spec,
+ sha256_block_data_order_hw_spec_generated,
+ vg_sha512_compress_sha512_spec] -/
+#guard_msgs in
+#print axioms kdf.exporter_export_spec
+
+/-- info: 'rind.aarch64.kdf.exporter_schedule_spec' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound,
+ compress_aligned_spec,
+ sha256_block_data_order_hw_spec_generated,
+ vg_sha512_compress_sha512_spec] -/
+#guard_msgs in
+#print axioms kdf.exporter_schedule_spec
+
+/-- info: 'rind.aarch64.kdf.schedule_spec' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound,
+ compress_aligned_spec,
+ sha256_block_data_order_hw_spec_generated,
+ vg_sha512_compress_sha512_spec] -/
+#guard_msgs in
+#print axioms kdf.schedule_spec
 
 /-- info: 'rind.aarch64.kdf.secret_new_spec' depends on axioms: [propext,
  Classical.choice,
@@ -5158,6 +5209,174 @@ A change here is a change to the trust base.
 #guard_msgs in
 #print axioms MlDsaLoad.keyGen_loads
 
+/-- info: 'rind.der.decodeMlDsa_der' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms rind.der.decodeMlDsa_der
+
+/-- info: 'rind.der.ml_dsa_decode_pkcs8_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms rind.der.ml_dsa_decode_pkcs8_spec
+
+/-- info: 'rind.aarch64.MlDsaStream.wrong_length' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound,
+ sha3_keccak_f1600_alt2_spec,
+ sha3_keccak_f1600_alt_spec,
+ sha3_keccak_f1600_spec] -/
+#guard_msgs in
+#print axioms MlDsaStream.wrong_length
+
+/-- info: 'rind.aarch64.MlDsaStream.sign_mu' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound,
+ sha3_keccak_f1600_alt2_spec,
+ sha3_keccak_f1600_alt_spec,
+ sha3_keccak_f1600_spec] -/
+#guard_msgs in
+#print axioms MlDsaStream.sign_mu
+
+/-- info: 'rind.aarch64.MlDsaStream.verify_mu' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound,
+ sha3_keccak_f1600_alt2_spec,
+ sha3_keccak_f1600_alt_spec,
+ sha3_keccak_f1600_spec] -/
+#guard_msgs in
+#print axioms MlDsaStream.verify_mu
+
+/-- info: 'rind.aarch64.MlDsaStream.sign_eq' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound,
+ sha3_keccak_f1600_alt2_spec,
+ sha3_keccak_f1600_alt_spec,
+ sha3_keccak_f1600_spec] -/
+#guard_msgs in
+#print axioms MlDsaStream.sign_eq
+
+/-- info: 'rind.aarch64.MlDsaStream.verify_eq' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound,
+ sha3_keccak_f1600_alt2_spec,
+ sha3_keccak_f1600_alt_spec,
+ sha3_keccak_f1600_spec] -/
+#guard_msgs in
+#print axioms MlDsaStream.verify_eq
+
+/-- info: 'rind.aarch64.MlDsaPkcs8.from_pkcs8_44' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound,
+ ct_compare_16_spec_generated,
+ ct_compare_bytes_spec_generated,
+ sha3_keccak2_f1600_spec,
+ sha3_keccak4_f1600_alt_spec,
+ sha3_keccak4_f1600_spec,
+ sha3_keccak_f1600_alt2_spec,
+ sha3_keccak_f1600_alt_spec,
+ sha3_keccak_f1600_spec,
+ MlDsaRoutines.caddq_axiom,
+ MlDsaRoutines.chknorm_axiom,
+ MlDsaRoutines.intt_axiom,
+ MlDsaRoutines.ntt_axiom,
+ MlDsaRoutines.pointwiseAccL4_axiom,
+ MlDsaRoutines.pointwiseAccL5_axiom,
+ MlDsaRoutines.pointwiseAccL7_axiom,
+ MlDsaRoutines.rejEta2_axiom,
+ MlDsaRoutines.rejEta4_axiom,
+ MlDsaRoutines.rejUniform_unchecked_axiom] -/
+#guard_msgs in
+#print axioms MlDsaPkcs8.from_pkcs8_44
+
+/-- info: 'rind.aarch64.MlDsaPkcs8.from_pkcs8_65' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound,
+ ct_compare_16_spec_generated,
+ ct_compare_bytes_spec_generated,
+ sha3_keccak2_f1600_spec,
+ sha3_keccak4_f1600_alt_spec,
+ sha3_keccak4_f1600_spec,
+ sha3_keccak_f1600_alt2_spec,
+ sha3_keccak_f1600_alt_spec,
+ sha3_keccak_f1600_spec,
+ MlDsaRoutines.caddq_axiom,
+ MlDsaRoutines.chknorm_axiom,
+ MlDsaRoutines.intt_axiom,
+ MlDsaRoutines.ntt_axiom,
+ MlDsaRoutines.pointwiseAccL4_axiom,
+ MlDsaRoutines.pointwiseAccL5_axiom,
+ MlDsaRoutines.pointwiseAccL7_axiom,
+ MlDsaRoutines.rejEta2_axiom,
+ MlDsaRoutines.rejEta4_axiom,
+ MlDsaRoutines.rejUniform_unchecked_axiom] -/
+#guard_msgs in
+#print axioms MlDsaPkcs8.from_pkcs8_65
+
+/-- info: 'rind.aarch64.MlDsaPkcs8.from_pkcs8_87' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound,
+ ct_compare_16_spec_generated,
+ ct_compare_bytes_spec_generated,
+ sha3_keccak2_f1600_spec,
+ sha3_keccak4_f1600_alt_spec,
+ sha3_keccak4_f1600_spec,
+ sha3_keccak_f1600_alt2_spec,
+ sha3_keccak_f1600_alt_spec,
+ sha3_keccak_f1600_spec,
+ MlDsaRoutines.caddq_axiom,
+ MlDsaRoutines.chknorm_axiom,
+ MlDsaRoutines.intt_axiom,
+ MlDsaRoutines.ntt_axiom,
+ MlDsaRoutines.pointwiseAccL4_axiom,
+ MlDsaRoutines.pointwiseAccL5_axiom,
+ MlDsaRoutines.pointwiseAccL7_axiom,
+ MlDsaRoutines.rejEta2_axiom,
+ MlDsaRoutines.rejEta4_axiom,
+ MlDsaRoutines.rejUniform_unchecked_axiom] -/
+#guard_msgs in
+#print axioms MlDsaPkcs8.from_pkcs8_87
+
+/-- info: 'rind.der.ml_dsa_decode_spki_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms rind.der.ml_dsa_decode_spki_spec
+
+/-- info: 'rind.der.decodeSpki_der' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms rind.der.decodeSpki_der
+
+/-- info: 'rind.aarch64.MlDsaSpki.from_spki_44' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound,
+ sha3_keccak_f1600_alt2_spec,
+ sha3_keccak_f1600_alt_spec,
+ sha3_keccak_f1600_spec] -/
+#guard_msgs in
+#print axioms MlDsaSpki.from_spki_44
+
+/-- info: 'rind.aarch64.MlDsaSpki.from_spki_65' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound,
+ sha3_keccak_f1600_alt2_spec,
+ sha3_keccak_f1600_alt_spec,
+ sha3_keccak_f1600_spec] -/
+#guard_msgs in
+#print axioms MlDsaSpki.from_spki_65
+
+/-- info: 'rind.aarch64.MlDsaSpki.from_spki_87' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound,
+ sha3_keccak_f1600_alt2_spec,
+ sha3_keccak_f1600_alt_spec,
+ sha3_keccak_f1600_spec] -/
+#guard_msgs in
+#print axioms MlDsaSpki.from_spki_87
+
+/-- info: 'rind.aarch64.MlDsaSpki.loads_der' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms MlDsaSpki.loads_der
+
+/-- info: 'rind.aarch64.MlDsaSpki.holds_verifies' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms MlDsaSpki.holds_verifies
+
 /-- info: 'rind.aarch64.MlDsaSignFips.sign_mu_44' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
@@ -6007,7 +6226,7 @@ A change here is a change to the trust base.
 #guard_msgs in
 #print axioms SlhDsaSign.from_secret_key_spec
 
-/-- info: 'rind.aarch64.XWingNoSha3.keygen' depends on axioms: [propext,
+/-- info: 'rind.aarch64.XWingApi.keygen' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
  curve25519_x25519base_spec_generated,
@@ -6027,9 +6246,9 @@ A change here is a change to the trust base.
  MlKemRoutines.mlkem_tobytes_axiom,
  MlKemRoutines.mlkem_tomont_axiom] -/
 #guard_msgs in
-#print axioms XWingNoSha3.keygen
+#print axioms XWingApi.keygen
 
-/-- info: 'rind.aarch64.XWingNoSha3.encapsulate' depends on axioms: [propext,
+/-- info: 'rind.aarch64.XWingApi.encapsulate' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
  curve25519_x25519_spec_generated,
@@ -6040,6 +6259,7 @@ A change here is a change to the trust base.
  sha3_keccak_f1600_alt2_spec,
  sha3_keccak_f1600_alt_spec,
  sha3_keccak_f1600_spec,
+ vg_mlkem768_check_ek_spec,
  vg_mlkem768_encaps_spec,
  MlKemRoutines.mlkem_basemul_k2_axiom,
  MlKemRoutines.mlkem_basemul_k3_axiom,
@@ -6055,9 +6275,9 @@ A change here is a change to the trust base.
  MlKemRoutines.mlkem_rej_uniform_vartime_axiom,
  MlKemRoutines.mlkem_tobytes_axiom] -/
 #guard_msgs in
-#print axioms XWingNoSha3.encapsulate
+#print axioms XWingApi.encapsulate
 
-/-- info: 'rind.aarch64.XWingNoSha3.decapsulate' depends on axioms: [propext,
+/-- info: 'rind.aarch64.XWingApi.decapsulate' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
  ct_compare_16_spec_generated,
@@ -6082,9 +6302,9 @@ A change here is a change to the trust base.
  MlKemRoutines.mlkem_reduce_axiom,
  MlKemRoutines.mlkem_rej_uniform_vartime_axiom] -/
 #guard_msgs in
-#print axioms XWingNoSha3.decapsulate
+#print axioms XWingApi.decapsulate
 
-/-- info: 'rind.aarch64.XWingNoSha3.from_seed' depends on axioms: [propext,
+/-- info: 'rind.aarch64.XWingApi.from_seed' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
  curve25519_x25519base_spec_generated,
@@ -6104,11 +6324,635 @@ A change here is a change to the trust base.
  MlKemRoutines.mlkem_tobytes_axiom,
  MlKemRoutines.mlkem_tomont_axiom] -/
 #guard_msgs in
-#print axioms XWingNoSha3.from_seed
+#print axioms XWingApi.from_seed
 
-/-- info: 'rind.aarch64.XWingNoSha3.parse_encapsulation_key' depends on axioms: [propext,
+/-- info: 'rind.aarch64.XWingApi.parse_encapsulation_key' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
+ sha3_keccak2_f1600_spec,
+ sha3_keccak4_f1600_alt_spec,
+ sha3_keccak4_f1600_spec,
+ sha3_keccak_f1600_alt2_spec,
+ sha3_keccak_f1600_alt_spec,
+ sha3_keccak_f1600_spec,
+ vg_mlkem768_check_ek_spec,
+ MlKemRoutines.mlkem_reduce_axiom,
+ MlKemRoutines.mlkem_rej_uniform_vartime_axiom,
+ MlKemRoutines.mlkem_tobytes_axiom] -/
+#guard_msgs in
+#print axioms XWingApi.parse_encapsulation_key
+
+/-- info: 'rind.aarch64.XWingApi.from_seed_panic_free' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound,
+ curve25519_x25519base_spec_generated,
+ sha3_keccak2_f1600_spec,
+ sha3_keccak4_f1600_alt_spec,
+ sha3_keccak4_f1600_spec,
+ sha3_keccak_f1600_alt2_spec,
+ sha3_keccak_f1600_alt_spec,
+ sha3_keccak_f1600_spec,
+ MlKemRoutines.mlkem_basemul_k2_axiom,
+ MlKemRoutines.mlkem_basemul_k3_axiom,
+ MlKemRoutines.mlkem_basemul_k4_axiom,
+ MlKemRoutines.mlkem_mulcache_compute_axiom,
+ MlKemRoutines.mlkem_ntt_axiom,
+ MlKemRoutines.mlkem_reduce_axiom,
+ MlKemRoutines.mlkem_rej_uniform_vartime_axiom,
+ MlKemRoutines.mlkem_tobytes_axiom,
+ MlKemRoutines.mlkem_tomont_axiom] -/
+#guard_msgs in
+#print axioms XWingApi.from_seed_panic_free
+
+/-- info: 'rind.aarch64.XWingApi.encapsulation_key_new_panic_free' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound,
+ sha3_keccak2_f1600_spec,
+ sha3_keccak4_f1600_alt_spec,
+ sha3_keccak4_f1600_spec,
+ sha3_keccak_f1600_alt2_spec,
+ sha3_keccak_f1600_alt_spec,
+ sha3_keccak_f1600_spec,
+ vg_mlkem768_check_ek_spec,
+ MlKemRoutines.mlkem_reduce_axiom,
+ MlKemRoutines.mlkem_rej_uniform_vartime_axiom,
+ MlKemRoutines.mlkem_tobytes_axiom] -/
+#guard_msgs in
+#print axioms XWingApi.encapsulation_key_new_panic_free
+
+/-- info: 'rind.aarch64.XWingApi.decapsulate_panic_free' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound,
+ ct_compare_16_spec_generated,
+ ct_compare_bytes_spec_generated,
+ curve25519_x25519_spec_generated,
+ sha3_keccak2_f1600_spec,
+ sha3_keccak4_f1600_alt_spec,
+ sha3_keccak4_f1600_spec,
+ sha3_keccak_f1600_alt2_spec,
+ sha3_keccak_f1600_alt_spec,
+ sha3_keccak_f1600_spec,
+ MlKemRoutines.mlkem_basemul_k2_axiom,
+ MlKemRoutines.mlkem_basemul_k3_axiom,
+ MlKemRoutines.mlkem_basemul_k4_axiom,
+ MlKemRoutines.mlkem_compress_d10_axiom,
+ MlKemRoutines.mlkem_compress_d11_axiom,
+ MlKemRoutines.mlkem_compress_d4_axiom,
+ MlKemRoutines.mlkem_compress_d5_axiom,
+ MlKemRoutines.mlkem_intt_axiom,
+ MlKemRoutines.mlkem_mulcache_compute_axiom,
+ MlKemRoutines.mlkem_ntt_axiom,
+ MlKemRoutines.mlkem_reduce_axiom,
+ MlKemRoutines.mlkem_rej_uniform_vartime_axiom] -/
+#guard_msgs in
+#print axioms XWingApi.decapsulate_panic_free
+
+/-- info: 'rind.aarch64.XWingApi.vgKeyPairChecks' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms XWingApi.vgKeyPairChecks
+
+/-- info: 'rind.aarch64.XWingApi.vgEncapsChecks' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms XWingApi.vgEncapsChecks
+
+/-! Panic freedom: each hostile-input entry point's `PanicFree` corollary,
+which rests on its total-correctness theorem's axioms and nothing more. -/
+
+/-- info: 'rind.aarch64.p256_from_pkcs8_panic_free' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound,
+ bignum_add_p256_spec_generated,
+ bignum_demont_p256_spec_generated,
+ bignum_eq_spec_generated,
+ bignum_mod_n256_spec_generated,
+ bignum_montmul_p256_spec_generated,
+ bignum_montsqr_p256_spec_generated,
+ bignum_tomont_p256_spec_generated,
+ p256_scalarmulbase_spec,
+ vg_p256_public_key_spec] -/
+#guard_msgs in
+#print axioms p256_from_pkcs8_panic_free
+
+/-- info: 'rind.aarch64.p256_from_sec1_panic_free' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound,
+ bignum_add_p256_spec_generated,
+ bignum_demont_p256_spec_generated,
+ bignum_eq_spec_generated,
+ bignum_mod_n256_spec_generated,
+ bignum_montmul_p256_spec_generated,
+ bignum_montsqr_p256_spec_generated,
+ bignum_tomont_p256_spec_generated,
+ p256_scalarmulbase_spec,
+ vg_p256_public_key_spec] -/
+#guard_msgs in
+#print axioms p256_from_sec1_panic_free
+
+/-- info: 'rind.aarch64.p384_from_pkcs8_panic_free' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound,
+ bignum_add_p384_spec_generated,
+ bignum_demont_p384_spec_generated,
+ bignum_eq_spec_generated,
+ bignum_inv_p384_spec_generated,
+ bignum_mod_n384_spec_generated,
+ bignum_montmul_p384_spec_generated,
+ bignum_montsqr_p384_spec_generated,
+ bignum_mux_unchecked_spec_generated,
+ bignum_neg_p384_spec_generated,
+ bignum_tomont_p384_spec_generated,
+ p384_montjdouble_spec_generated,
+ p384_montjmixadd_same_x_spec_generated,
+ p384_montjmixadd_unequal_spec_generated,
+ vg_p384_public_key_spec] -/
+#guard_msgs in
+#print axioms p384_from_pkcs8_panic_free
+
+/-- info: 'rind.aarch64.p384_from_sec1_panic_free' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound,
+ bignum_add_p384_spec_generated,
+ bignum_demont_p384_spec_generated,
+ bignum_eq_spec_generated,
+ bignum_inv_p384_spec_generated,
+ bignum_mod_n384_spec_generated,
+ bignum_montmul_p384_spec_generated,
+ bignum_montsqr_p384_spec_generated,
+ bignum_mux_unchecked_spec_generated,
+ bignum_neg_p384_spec_generated,
+ bignum_tomont_p384_spec_generated,
+ p384_montjdouble_spec_generated,
+ p384_montjmixadd_same_x_spec_generated,
+ p384_montjmixadd_unequal_spec_generated,
+ vg_p384_public_key_spec] -/
+#guard_msgs in
+#print axioms p384_from_sec1_panic_free
+
+/-- info: 'rind.aarch64.p521_from_pkcs8_panic_free' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound,
+ bignum_add_p521_spec_generated,
+ bignum_eq_spec_generated,
+ bignum_inv_p521_spec_generated,
+ bignum_mod_n521_spec_generated,
+ bignum_mul_p521_spec_generated,
+ bignum_mux_unchecked_spec_generated,
+ bignum_neg_p521_spec_generated,
+ bignum_sqr_p521_spec_generated,
+ p521_jdouble_spec_generated,
+ p521_jmixadd_spec_generated] -/
+#guard_msgs in
+#print axioms p521_from_pkcs8_panic_free
+
+/-- info: 'rind.aarch64.p521_from_sec1_panic_free' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound,
+ bignum_add_p521_spec_generated,
+ bignum_eq_spec_generated,
+ bignum_inv_p521_spec_generated,
+ bignum_mod_n521_spec_generated,
+ bignum_mul_p521_spec_generated,
+ bignum_mux_unchecked_spec_generated,
+ bignum_neg_p521_spec_generated,
+ bignum_sqr_p521_spec_generated,
+ p521_jdouble_spec_generated,
+ p521_jmixadd_spec_generated] -/
+#guard_msgs in
+#print axioms p521_from_sec1_panic_free
+
+/-- info: 'rind.aarch64.p256_ecdsa_from_pkcs8_panic_free' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound,
+ bignum_add_p256_spec_generated,
+ bignum_demont_p256_spec_generated,
+ bignum_eq_spec_generated,
+ bignum_mod_n256_spec_generated,
+ bignum_montmul_p256_spec_generated,
+ bignum_montsqr_p256_spec_generated,
+ bignum_tomont_p256_spec_generated,
+ p256_scalarmulbase_spec,
+ vg_p256_public_key_spec] -/
+#guard_msgs in
+#print axioms p256_ecdsa_from_pkcs8_panic_free
+
+/-- info: 'rind.aarch64.p256_ecdsa_from_sec1_panic_free' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound,
+ bignum_add_p256_spec_generated,
+ bignum_demont_p256_spec_generated,
+ bignum_eq_spec_generated,
+ bignum_mod_n256_spec_generated,
+ bignum_montmul_p256_spec_generated,
+ bignum_montsqr_p256_spec_generated,
+ bignum_tomont_p256_spec_generated,
+ p256_scalarmulbase_spec,
+ vg_p256_public_key_spec] -/
+#guard_msgs in
+#print axioms p256_ecdsa_from_sec1_panic_free
+
+/-- info: 'rind.aarch64.p384_ecdsa_from_pkcs8_panic_free' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound,
+ bignum_add_p384_spec_generated,
+ bignum_demont_p384_spec_generated,
+ bignum_eq_spec_generated,
+ bignum_inv_p384_spec_generated,
+ bignum_mod_n384_spec_generated,
+ bignum_montmul_p384_spec_generated,
+ bignum_montsqr_p384_spec_generated,
+ bignum_mux_unchecked_spec_generated,
+ bignum_neg_p384_spec_generated,
+ bignum_tomont_p384_spec_generated,
+ p384_montjdouble_spec_generated,
+ p384_montjmixadd_same_x_spec_generated,
+ p384_montjmixadd_unequal_spec_generated,
+ vg_p384_public_key_spec] -/
+#guard_msgs in
+#print axioms p384_ecdsa_from_pkcs8_panic_free
+
+/-- info: 'rind.aarch64.p384_ecdsa_from_sec1_panic_free' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound,
+ bignum_add_p384_spec_generated,
+ bignum_demont_p384_spec_generated,
+ bignum_eq_spec_generated,
+ bignum_inv_p384_spec_generated,
+ bignum_mod_n384_spec_generated,
+ bignum_montmul_p384_spec_generated,
+ bignum_montsqr_p384_spec_generated,
+ bignum_mux_unchecked_spec_generated,
+ bignum_neg_p384_spec_generated,
+ bignum_tomont_p384_spec_generated,
+ p384_montjdouble_spec_generated,
+ p384_montjmixadd_same_x_spec_generated,
+ p384_montjmixadd_unequal_spec_generated,
+ vg_p384_public_key_spec] -/
+#guard_msgs in
+#print axioms p384_ecdsa_from_sec1_panic_free
+
+/-- info: 'rind.aarch64.p521_ecdsa_from_pkcs8_panic_free' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound,
+ bignum_add_p521_spec_generated,
+ bignum_eq_spec_generated,
+ bignum_inv_p521_spec_generated,
+ bignum_mod_n521_spec_generated,
+ bignum_mul_p521_spec_generated,
+ bignum_mux_unchecked_spec_generated,
+ bignum_neg_p521_spec_generated,
+ bignum_sqr_p521_spec_generated,
+ p521_jdouble_spec_generated,
+ p521_jmixadd_spec_generated] -/
+#guard_msgs in
+#print axioms p521_ecdsa_from_pkcs8_panic_free
+
+/-- info: 'rind.aarch64.p521_ecdsa_from_sec1_panic_free' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound,
+ bignum_add_p521_spec_generated,
+ bignum_eq_spec_generated,
+ bignum_inv_p521_spec_generated,
+ bignum_mod_n521_spec_generated,
+ bignum_mul_p521_spec_generated,
+ bignum_mux_unchecked_spec_generated,
+ bignum_neg_p521_spec_generated,
+ bignum_sqr_p521_spec_generated,
+ p521_jdouble_spec_generated,
+ p521_jmixadd_spec_generated] -/
+#guard_msgs in
+#print axioms p521_ecdsa_from_sec1_panic_free
+
+/-- info: 'rind.aarch64.p256_ecdsa_verify_panic_free' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound,
+ bignum_add_p256_spec_generated,
+ bignum_cmp_lt_spec_generated,
+ bignum_demont_p256_spec_generated,
+ bignum_demont_unchecked_spec_generated,
+ bignum_eq_spec_generated,
+ bignum_inv_p256_spec_generated,
+ bignum_mod_n256_spec_generated,
+ bignum_modinv_unchecked_spec_generated,
+ bignum_montmul_p256_spec_generated,
+ bignum_montmul_unchecked_spec_generated,
+ bignum_montsqr_p256_spec_generated,
+ bignum_mux_unchecked_spec_generated,
+ bignum_neg_p256_spec_generated,
+ bignum_tomont_p256_spec_generated,
+ p256_montjadd_spec_generated,
+ p256_montjdouble_spec_generated,
+ p256_montjmixadd_same_x_spec_generated,
+ p256_montjmixadd_unequal_spec_generated,
+ sha256_block_data_order_hw_spec_generated,
+ vg_p256_verify_spec] -/
+#guard_msgs in
+#print axioms p256_ecdsa_verify_panic_free
+
+/-- info: 'rind.aarch64.p256_ecdsa_verify_asn1_panic_free' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound,
+ bignum_add_p256_spec_generated,
+ bignum_cmp_lt_spec_generated,
+ bignum_demont_p256_spec_generated,
+ bignum_demont_unchecked_spec_generated,
+ bignum_eq_spec_generated,
+ bignum_inv_p256_spec_generated,
+ bignum_mod_n256_spec_generated,
+ bignum_modinv_unchecked_spec_generated,
+ bignum_montmul_p256_spec_generated,
+ bignum_montmul_unchecked_spec_generated,
+ bignum_montsqr_p256_spec_generated,
+ bignum_mux_unchecked_spec_generated,
+ bignum_neg_p256_spec_generated,
+ bignum_tomont_p256_spec_generated,
+ p256_montjadd_spec_generated,
+ p256_montjdouble_spec_generated,
+ p256_montjmixadd_same_x_spec_generated,
+ p256_montjmixadd_unequal_spec_generated,
+ sha256_block_data_order_hw_spec_generated,
+ vg_p256_verify_spec] -/
+#guard_msgs in
+#print axioms p256_ecdsa_verify_asn1_panic_free
+
+/-- info: 'rind.aarch64.p384_ecdsa_verify_panic_free' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound,
+ bignum_add_p384_spec_generated,
+ bignum_demont_p384_spec_generated,
+ bignum_demont_unchecked_spec_generated,
+ bignum_eq_spec_generated,
+ bignum_inv_p384_spec_generated,
+ bignum_mod_n384_spec_generated,
+ bignum_modinv_unchecked_spec_generated,
+ bignum_montmul_p384_spec_generated,
+ bignum_montmul_unchecked_spec_generated,
+ bignum_montsqr_p384_spec_generated,
+ bignum_mux_unchecked_spec_generated,
+ bignum_neg_p384_spec_generated,
+ bignum_tomont_p384_spec_generated,
+ compress_aligned_spec,
+ p384_montjadd_spec_generated,
+ p384_montjdouble_spec_generated,
+ p384_montjmixadd_same_x_spec_generated,
+ p384_montjmixadd_unequal_spec_generated,
+ vg_p384_verify_spec,
+ vg_sha512_compress_sha512_spec] -/
+#guard_msgs in
+#print axioms p384_ecdsa_verify_panic_free
+
+/-- info: 'rind.aarch64.p384_ecdsa_verify_asn1_panic_free' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound,
+ bignum_add_p384_spec_generated,
+ bignum_demont_p384_spec_generated,
+ bignum_demont_unchecked_spec_generated,
+ bignum_eq_spec_generated,
+ bignum_inv_p384_spec_generated,
+ bignum_mod_n384_spec_generated,
+ bignum_modinv_unchecked_spec_generated,
+ bignum_montmul_p384_spec_generated,
+ bignum_montmul_unchecked_spec_generated,
+ bignum_montsqr_p384_spec_generated,
+ bignum_mux_unchecked_spec_generated,
+ bignum_neg_p384_spec_generated,
+ bignum_tomont_p384_spec_generated,
+ compress_aligned_spec,
+ p384_montjadd_spec_generated,
+ p384_montjdouble_spec_generated,
+ p384_montjmixadd_same_x_spec_generated,
+ p384_montjmixadd_unequal_spec_generated,
+ vg_p384_verify_spec,
+ vg_sha512_compress_sha512_spec] -/
+#guard_msgs in
+#print axioms p384_ecdsa_verify_asn1_panic_free
+
+/-- info: 'rind.aarch64.p521_ecdsa_verify_panic_free' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound,
+ bignum_add_p521_spec_generated,
+ bignum_demont_unchecked_spec_generated,
+ bignum_eq_spec_generated,
+ bignum_inv_p521_spec_generated,
+ bignum_mod_n521_spec_generated,
+ bignum_modinv_unchecked_spec_generated,
+ bignum_montmul_unchecked_spec_generated,
+ bignum_mul_p521_spec_generated,
+ bignum_mux_unchecked_spec_generated,
+ bignum_neg_p521_spec_generated,
+ bignum_sqr_p521_spec_generated,
+ compress_aligned_spec,
+ p521_jadd_spec_generated,
+ p521_jdouble_spec_generated,
+ p521_jmixadd_spec_generated,
+ vg_sha512_compress_sha512_spec] -/
+#guard_msgs in
+#print axioms p521_ecdsa_verify_panic_free
+
+/-- info: 'rind.aarch64.p521_ecdsa_verify_asn1_panic_free' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound,
+ bignum_add_p521_spec_generated,
+ bignum_demont_unchecked_spec_generated,
+ bignum_eq_spec_generated,
+ bignum_inv_p521_spec_generated,
+ bignum_mod_n521_spec_generated,
+ bignum_modinv_unchecked_spec_generated,
+ bignum_montmul_unchecked_spec_generated,
+ bignum_mul_p521_spec_generated,
+ bignum_mux_unchecked_spec_generated,
+ bignum_neg_p521_spec_generated,
+ bignum_sqr_p521_spec_generated,
+ compress_aligned_spec,
+ p521_jadd_spec_generated,
+ p521_jdouble_spec_generated,
+ p521_jmixadd_spec_generated,
+ vg_sha512_compress_sha512_spec] -/
+#guard_msgs in
+#print axioms p521_ecdsa_verify_asn1_panic_free
+
+/-- info: 'rind.aarch64.ed25519_verify_panic_free' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound,
+ bignum_cmp_lt_spec_generated,
+ bignum_eq_spec_generated,
+ bignum_madd_n25519_spec_generated,
+ bignum_mod_n25519_spec_generated,
+ bignum_mul_p25519_spec_generated,
+ bignum_neg_p25519_spec_generated,
+ compress_aligned_spec,
+ edwards25519_decode_spec_generated,
+ edwards25519_epadd_spec_generated,
+ edwards25519_epdouble_spec_generated,
+ edwards25519_pdouble_spec_generated,
+ vg_sha512_compress_sha512_spec] -/
+#guard_msgs in
+#print axioms ed25519_verify_panic_free
+
+/-- info: 'rind.aarch64.x25519_agree_panic_free' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound,
+ bignum_eq_spec_generated,
+ curve25519_x25519_spec_generated] -/
+#guard_msgs in
+#print axioms x25519_agree_panic_free
+
+/-- info: 'rind.aarch64.p256_agree_panic_free' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound,
+ bignum_add_p256_spec_generated,
+ bignum_demont_p256_spec_generated,
+ bignum_eq_spec_generated,
+ bignum_montmul_p256_spec_generated,
+ bignum_montsqr_p256_spec_generated,
+ bignum_tomont_p256_spec_generated,
+ p256_scalarmul_spec_generated,
+ vg_p256_ecdh_spec] -/
+#guard_msgs in
+#print axioms p256_agree_panic_free
+
+/-- info: 'rind.aarch64.p384_agree_panic_free' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound,
+ bignum_add_p384_spec_generated,
+ bignum_demont_p384_spec_generated,
+ bignum_eq_spec_generated,
+ bignum_inv_p384_spec_generated,
+ bignum_montmul_p384_spec_generated,
+ bignum_montsqr_p384_spec_generated,
+ bignum_tomont_p384_spec_generated,
+ p384_montjscalarmul_spec_generated] -/
+#guard_msgs in
+#print axioms p384_agree_panic_free
+
+/-- info: 'rind.aarch64.p521_agree_panic_free' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound,
+ bignum_add_p521_spec_generated,
+ bignum_eq_spec_generated,
+ bignum_inv_p521_spec_generated,
+ bignum_mul_p521_spec_generated,
+ bignum_sqr_p521_spec_generated,
+ p521_jscalarmul_spec] -/
+#guard_msgs in
+#print axioms p521_agree_panic_free
+
+/-- info: 'rind.aarch64.aes_gcm_open_panic_free' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound,
+ aes128_gcm_dec_alt_spec,
+ aes128_gcm_dec_spec,
+ aes128_gcm_enc_alt_spec,
+ aes128_gcm_enc_spec,
+ aes256_gcm_dec_alt_spec,
+ aes256_gcm_dec_spec,
+ aes256_gcm_enc_alt_spec,
+ aes256_gcm_enc_spec,
+ ct_compare_16_spec_generated,
+ ct_compare_bytes_spec_generated,
+ vg_aes_gcm_open_with_powers_aes_spec,
+ vg_aes_gcm_store_powers_aes_spec] -/
+#guard_msgs in
+#print axioms aes_gcm_open_panic_free
+
+/-- info: 'rind.aarch64.aes_gcm_open_separate_tag_panic_free' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound,
+ aes128_gcm_dec_alt_spec,
+ aes128_gcm_dec_spec,
+ aes128_gcm_enc_alt_spec,
+ aes128_gcm_enc_spec,
+ aes256_gcm_dec_alt_spec,
+ aes256_gcm_dec_spec,
+ aes256_gcm_enc_alt_spec,
+ aes256_gcm_enc_spec,
+ ct_compare_16_spec_generated,
+ ct_compare_bytes_spec_generated,
+ vg_aes_gcm_open_with_powers_aes_spec,
+ vg_aes_gcm_store_powers_aes_spec] -/
+#guard_msgs in
+#print axioms aes_gcm_open_separate_tag_panic_free
+
+/-- info: 'rind.aarch64.gcm_key_open_panic_free' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound,
+ aes128_gcm_dec_alt_spec,
+ aes128_gcm_dec_spec,
+ aes128_gcm_enc_alt_spec,
+ aes128_gcm_enc_spec,
+ aes256_gcm_dec_alt_spec,
+ aes256_gcm_dec_spec,
+ aes256_gcm_enc_alt_spec,
+ aes256_gcm_enc_spec,
+ ct_compare_16_spec_generated,
+ ct_compare_bytes_spec_generated,
+ vg_aes_gcm_open_with_powers_aes_spec,
+ vg_aes_gcm_store_powers_aes_spec] -/
+#guard_msgs in
+#print axioms gcm_key_open_panic_free
+
+/-- info: 'rind.aarch64.gcm_key_open_separate_tag_panic_free' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound,
+ aes128_gcm_dec_alt_spec,
+ aes128_gcm_dec_spec,
+ aes128_gcm_enc_alt_spec,
+ aes128_gcm_enc_spec,
+ aes256_gcm_dec_alt_spec,
+ aes256_gcm_dec_spec,
+ aes256_gcm_enc_alt_spec,
+ aes256_gcm_enc_spec,
+ ct_compare_16_spec_generated,
+ ct_compare_bytes_spec_generated,
+ vg_aes_gcm_open_with_powers_aes_spec,
+ vg_aes_gcm_store_powers_aes_spec] -/
+#guard_msgs in
+#print axioms gcm_key_open_separate_tag_panic_free
+
+/-- info: 'rind.aarch64.chacha20_poly1305_open_panic_free' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms chacha20_poly1305_open_panic_free
+
+/-- info: 'rind.aarch64.chacha20_poly1305_open_separate_tag_panic_free' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms chacha20_poly1305_open_separate_tag_panic_free
+
+/-- info: 'rind.aarch64.randomized_nonce_key_open_panic_free' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms randomized_nonce_key_open_panic_free
+
+/-- info: 'rind.aarch64.kek_unwrap_panic_free' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound,
+ ct_compare_16_spec_generated,
+ ct_compare_bytes_spec_generated] -/
+#guard_msgs in
+#print axioms kek_unwrap_panic_free
+
+/-- info: 'rind.aarch64.mlkem_ciphertext_new_panic_free' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms mlkem_ciphertext_new_panic_free
+
+/-- info: 'rind.aarch64.mlkem_encapsulation_key_new_panic_free' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound,
+ sha3_keccak2_f1600_spec,
+ sha3_keccak4_f1600_alt_spec,
+ sha3_keccak4_f1600_spec,
+ sha3_keccak_f1600_alt2_spec,
+ sha3_keccak_f1600_alt_spec,
+ sha3_keccak_f1600_spec,
+ vg_mlkem768_check_ek_spec,
+ MlKemRoutines.mlkem_reduce_axiom,
+ MlKemRoutines.mlkem_rej_uniform_vartime_axiom,
+ MlKemRoutines.mlkem_tobytes_axiom] -/
+#guard_msgs in
+#print axioms mlkem_encapsulation_key_new_panic_free
+
+/-- info: 'rind.aarch64.mlkem_decapsulation_key_new_panic_free' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound,
+ ct_compare_16_spec_generated,
+ ct_compare_bytes_spec_generated,
  sha3_keccak2_f1600_spec,
  sha3_keccak4_f1600_alt_spec,
  sha3_keccak4_f1600_spec,
@@ -6119,4 +6963,280 @@ A change here is a change to the trust base.
  MlKemRoutines.mlkem_rej_uniform_vartime_axiom,
  MlKemRoutines.mlkem_tobytes_axiom] -/
 #guard_msgs in
-#print axioms XWingNoSha3.parse_encapsulation_key
+#print axioms mlkem_decapsulation_key_new_panic_free
+
+/-- info: 'rind.aarch64.mlkem_decapsulate_panic_free' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound,
+ ct_compare_16_spec_generated,
+ ct_compare_bytes_spec_generated,
+ sha3_keccak2_f1600_spec,
+ sha3_keccak4_f1600_alt_spec,
+ sha3_keccak4_f1600_spec,
+ sha3_keccak_f1600_alt2_spec,
+ sha3_keccak_f1600_alt_spec,
+ sha3_keccak_f1600_spec,
+ MlKemRoutines.mlkem_basemul_k2_axiom,
+ MlKemRoutines.mlkem_basemul_k3_axiom,
+ MlKemRoutines.mlkem_basemul_k4_axiom,
+ MlKemRoutines.mlkem_compress_d10_axiom,
+ MlKemRoutines.mlkem_compress_d11_axiom,
+ MlKemRoutines.mlkem_compress_d4_axiom,
+ MlKemRoutines.mlkem_compress_d5_axiom,
+ MlKemRoutines.mlkem_intt_axiom,
+ MlKemRoutines.mlkem_mulcache_compute_axiom,
+ MlKemRoutines.mlkem_ntt_axiom,
+ MlKemRoutines.mlkem_reduce_axiom,
+ MlKemRoutines.mlkem_rej_uniform_vartime_axiom] -/
+#guard_msgs in
+#print axioms mlkem_decapsulate_panic_free
+
+/-- info: 'rind.aarch64.xwing_ciphertext_new_panic_free' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms xwing_ciphertext_new_panic_free
+
+/-- info: 'rind.aarch64.xwing_encapsulation_key_new_panic_free' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms xwing_encapsulation_key_new_panic_free
+
+/-- info: 'rind.aarch64.xwing_decapsulate_panic_free' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound,
+ curve25519_x25519_spec_generated,
+ sha3_keccak_f1600_alt2_spec,
+ sha3_keccak_f1600_alt_spec,
+ sha3_keccak_f1600_spec] -/
+#guard_msgs in
+#print axioms xwing_decapsulate_panic_free
+
+/-- info: 'rind.aarch64.mldsa_public_key_new_panic_free' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound,
+ sha3_keccak_f1600_alt2_spec,
+ sha3_keccak_f1600_alt_spec,
+ sha3_keccak_f1600_spec] -/
+#guard_msgs in
+#print axioms mldsa_public_key_new_panic_free
+
+/-- info: 'rind.aarch64.mldsa_public_key_from_spki_panic_free' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound,
+ sha3_keccak_f1600_alt2_spec,
+ sha3_keccak_f1600_alt_spec,
+ sha3_keccak_f1600_spec] -/
+#guard_msgs in
+#print axioms mldsa_public_key_from_spki_panic_free
+
+/-- info: 'rind.aarch64.mldsa44_verify_panic_free' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound,
+ ct_compare_16_spec_generated,
+ ct_compare_bytes_spec_generated,
+ sha3_keccak2_f1600_spec,
+ sha3_keccak4_f1600_alt_spec,
+ sha3_keccak4_f1600_spec,
+ sha3_keccak_f1600_alt2_spec,
+ sha3_keccak_f1600_alt_spec,
+ sha3_keccak_f1600_spec,
+ MlDsaRoutines.caddq_axiom,
+ MlDsaRoutines.chknorm_axiom,
+ MlDsaRoutines.intt_axiom,
+ MlDsaRoutines.ntt_axiom,
+ MlDsaRoutines.pointwiseAccL4_axiom,
+ MlDsaRoutines.pointwiseAccL5_axiom,
+ MlDsaRoutines.pointwiseAccL7_axiom,
+ MlDsaRoutines.pointwise_axiom,
+ MlDsaRoutines.polyzUnpack17_axiom,
+ MlDsaRoutines.polyzUnpack19_axiom,
+ MlDsaRoutines.rejUniform_unchecked_axiom,
+ MlDsaRoutines.useHint32_axiom,
+ MlDsaRoutines.useHint88_axiom] -/
+#guard_msgs in
+#print axioms mldsa44_verify_panic_free
+
+/-- info: 'rind.aarch64.mldsa65_verify_panic_free' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound,
+ ct_compare_16_spec_generated,
+ ct_compare_bytes_spec_generated,
+ sha3_keccak2_f1600_spec,
+ sha3_keccak4_f1600_alt_spec,
+ sha3_keccak4_f1600_spec,
+ sha3_keccak_f1600_alt2_spec,
+ sha3_keccak_f1600_alt_spec,
+ sha3_keccak_f1600_spec,
+ MlDsaRoutines.caddq_axiom,
+ MlDsaRoutines.chknorm_axiom,
+ MlDsaRoutines.intt_axiom,
+ MlDsaRoutines.ntt_axiom,
+ MlDsaRoutines.pointwiseAccL4_axiom,
+ MlDsaRoutines.pointwiseAccL5_axiom,
+ MlDsaRoutines.pointwiseAccL7_axiom,
+ MlDsaRoutines.pointwise_axiom,
+ MlDsaRoutines.polyzUnpack17_axiom,
+ MlDsaRoutines.polyzUnpack19_axiom,
+ MlDsaRoutines.rejUniform_unchecked_axiom,
+ MlDsaRoutines.useHint32_axiom,
+ MlDsaRoutines.useHint88_axiom] -/
+#guard_msgs in
+#print axioms mldsa65_verify_panic_free
+
+/-- info: 'rind.aarch64.mldsa87_verify_panic_free' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound,
+ ct_compare_16_spec_generated,
+ ct_compare_bytes_spec_generated,
+ sha3_keccak2_f1600_spec,
+ sha3_keccak4_f1600_alt_spec,
+ sha3_keccak4_f1600_spec,
+ sha3_keccak_f1600_alt2_spec,
+ sha3_keccak_f1600_alt_spec,
+ sha3_keccak_f1600_spec,
+ MlDsaRoutines.caddq_axiom,
+ MlDsaRoutines.chknorm_axiom,
+ MlDsaRoutines.intt_axiom,
+ MlDsaRoutines.ntt_axiom,
+ MlDsaRoutines.pointwiseAccL4_axiom,
+ MlDsaRoutines.pointwiseAccL5_axiom,
+ MlDsaRoutines.pointwiseAccL7_axiom,
+ MlDsaRoutines.pointwise_axiom,
+ MlDsaRoutines.polyzUnpack17_axiom,
+ MlDsaRoutines.polyzUnpack19_axiom,
+ MlDsaRoutines.rejUniform_unchecked_axiom,
+ MlDsaRoutines.useHint32_axiom,
+ MlDsaRoutines.useHint88_axiom] -/
+#guard_msgs in
+#print axioms mldsa87_verify_panic_free
+
+/-- info: 'rind.aarch64.mldsa44_from_secret_key_panic_free' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound,
+ ct_compare_16_spec_generated,
+ ct_compare_bytes_spec_generated,
+ sha3_keccak2_f1600_spec,
+ sha3_keccak4_f1600_alt_spec,
+ sha3_keccak4_f1600_spec,
+ sha3_keccak_f1600_alt2_spec,
+ sha3_keccak_f1600_alt_spec,
+ sha3_keccak_f1600_spec,
+ MlDsaRoutines.caddq_axiom,
+ MlDsaRoutines.chknorm_axiom,
+ MlDsaRoutines.intt_axiom,
+ MlDsaRoutines.ntt_axiom,
+ MlDsaRoutines.pointwiseAccL4_axiom,
+ MlDsaRoutines.pointwiseAccL5_axiom,
+ MlDsaRoutines.pointwiseAccL7_axiom,
+ MlDsaRoutines.rejUniform_unchecked_axiom] -/
+#guard_msgs in
+#print axioms mldsa44_from_secret_key_panic_free
+
+/-- info: 'rind.aarch64.mldsa65_from_secret_key_panic_free' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound,
+ ct_compare_16_spec_generated,
+ ct_compare_bytes_spec_generated,
+ sha3_keccak2_f1600_spec,
+ sha3_keccak4_f1600_alt_spec,
+ sha3_keccak4_f1600_spec,
+ sha3_keccak_f1600_alt2_spec,
+ sha3_keccak_f1600_alt_spec,
+ sha3_keccak_f1600_spec,
+ MlDsaRoutines.caddq_axiom,
+ MlDsaRoutines.chknorm_axiom,
+ MlDsaRoutines.intt_axiom,
+ MlDsaRoutines.ntt_axiom,
+ MlDsaRoutines.pointwiseAccL4_axiom,
+ MlDsaRoutines.pointwiseAccL5_axiom,
+ MlDsaRoutines.pointwiseAccL7_axiom,
+ MlDsaRoutines.rejUniform_unchecked_axiom] -/
+#guard_msgs in
+#print axioms mldsa65_from_secret_key_panic_free
+
+/-- info: 'rind.aarch64.mldsa87_from_secret_key_panic_free' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound,
+ ct_compare_16_spec_generated,
+ ct_compare_bytes_spec_generated,
+ sha3_keccak2_f1600_spec,
+ sha3_keccak4_f1600_alt_spec,
+ sha3_keccak4_f1600_spec,
+ sha3_keccak_f1600_alt2_spec,
+ sha3_keccak_f1600_alt_spec,
+ sha3_keccak_f1600_spec,
+ MlDsaRoutines.caddq_axiom,
+ MlDsaRoutines.chknorm_axiom,
+ MlDsaRoutines.intt_axiom,
+ MlDsaRoutines.ntt_axiom,
+ MlDsaRoutines.pointwiseAccL4_axiom,
+ MlDsaRoutines.pointwiseAccL5_axiom,
+ MlDsaRoutines.pointwiseAccL7_axiom,
+ MlDsaRoutines.rejUniform_unchecked_axiom] -/
+#guard_msgs in
+#print axioms mldsa87_from_secret_key_panic_free
+
+/-- info: 'rind.aarch64.slhdsa_verify_panic_free' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound,
+ compress_aligned_spec,
+ sha256_block_data_order_hw_spec_generated,
+ sha3_keccak2_f1600_spec,
+ sha3_keccak4_f1600_alt_spec,
+ sha3_keccak4_f1600_spec,
+ sha3_keccak_f1600_alt2_spec,
+ sha3_keccak_f1600_alt_spec,
+ sha3_keccak_f1600_spec,
+ vg_sha512_compress_sha512_spec] -/
+#guard_msgs in
+#print axioms slhdsa_verify_panic_free
+
+/-- info: 'rind.der.ecdsa_sig_from_bytes_panic_free' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms rind.der.ecdsa_sig_from_bytes_panic_free
+
+/-- info: 'rind.der.der_to_fixed_panic_free' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms rind.der.der_to_fixed_panic_free
+
+/-- info: 'rind.der.decode_rsa_public_key_panic_free' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms rind.der.decode_rsa_public_key_panic_free
+
+/-- info: 'rind.der.pkcs8_decode_panic_free' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms rind.der.pkcs8_decode_panic_free
+
+/-- info: 'rind.der.sec1_decode_panic_free' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms rind.der.sec1_decode_panic_free
+
+/-- info: 'rind.der.sec1_decode_pkcs8_panic_free' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms rind.der.sec1_decode_pkcs8_panic_free
+
+/-- info: 'rind.der.spki_decode_panic_free' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms rind.der.spki_decode_panic_free
+
+/-- info: 'rind.der.pkcs1_components_panic_free' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms rind.der.pkcs1_components_panic_free
+
+/-- info: 'rind.der.spki_components_panic_free' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms rind.der.spki_components_panic_free
+
+/-- info: 'rind.der.private_components_panic_free' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms rind.der.private_components_panic_free
+
+/-- info: 'rind.der.pkcs8_private_components_panic_free' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms rind.der.pkcs8_private_components_panic_free
+
+/-- info: 'rind.aarch64.md5_digest_api_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms md5_digest_api_spec
+
+/-- info: 'rind.aarch64.md5_context_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms md5_context_spec

@@ -131,6 +131,10 @@ def routines():
         sys.exit("admin/apple-bytes: proofs/verified-garbage/RindIsa/Proven.lean names no function")
     for path, arch in paths:
         found.setdefault((arch, path), (arch, "naked", path, path.rsplit("::", 1)[1]))
+    # Inline rewrites must already be in prove-bytes' s2n block inventory.
+    for path, arch in re.findall(r'\bblockPath := "(rind::low::(\w+)::[\w:]+)"', proven):
+        if (arch, path) not in found or found[arch, path][1] != "block":
+            sys.exit(f"admin/apple-bytes: {path} missing from the asm! block inventory")
     statics += [(path.split("::")[2], path) for path in re.findall(r'\(\w+\.\w+, "(rind::low::\w+::[\w:]+)"', proven)]
     for arch, path in statics:
         if arch in ARCHES:

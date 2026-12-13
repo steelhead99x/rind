@@ -2,8 +2,7 @@
 
 //! A public value built on its first use and kept, which every use borrows.
 //!
-//! Outside the FIPS module, whose DRBG lock also waits, this is rind's one
-//! wait. `ReuseCache` never waits, as a use that finds
+//! This is rind's one wait. `ReuseCache` never waits, as a use that finds
 //! the value missing does without it or builds its own copy. A use that must
 //! return a borrow of the kept value, such as `rsa::PublicKey`'s
 //! `AsRef<[u8]>` of its PKCS#1 encoding, can do neither, so a use that finds
@@ -14,9 +13,7 @@
 //! set by build.rs): Unix and Windows threads. Targets without
 //! compare-and-swap have no way to elect the one builder; on bare metal an
 //! interrupt handler would wait on the code it interrupted, and under a
-//! real-time OS a higher-priority task on a lower one; and the FIPS module
-//! promises its child after `fork` no lock that only a missing thread would
-//! release. Those build the value up front instead and do not compile this.
+//! real-time OS a higher-priority task on a lower one. Those build the value up front instead and do not compile this.
 //! A hosted program that forks while another thread is building the value
 //! and then uses it in the child waits forever, as with `std`'s `OnceLock`,
 //! and a real-time thread spinning on a lower-priority builder pinned to the

@@ -1533,7 +1533,7 @@ fn limbs_to_bytes(limbs: [u64; 4]) -> [u8; 32] {
 
 // The override is process-wide, so each schedule is a child. Disable wins
 // over force, and the mux calls the schedule the flag names.
-#[cfg(all(any(debug_assertions, rind_cpu_disable), not(rind_fips)))]
+#[cfg(any(debug_assertions, rind_cpu_disable))]
 #[test]
 fn mux_follows_the_override() {
     const CHILD: &str = "RIND_TEST_MUX_SCHEDULE";

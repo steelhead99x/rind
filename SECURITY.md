@@ -31,9 +31,8 @@ vulnerability on every target, wasm included:
 
 Out of scope:
 
-- The workspace's unpublished crates: rind-bench, rind-cpuid, rind-fips,
-  rind-timing, and the fuzz targets. A flaw in rind's own code that rind-fips
-  builds is a flaw in rind.
+- The workspace's unpublished crates: rind-bench, rind-cpuid, rind-timing,
+  and the fuzz targets.
 - What a wasm engine's compiler does to rind's constant-time code, which
   [PLATFORMS.md](PLATFORMS.md) says is unchecked. A secret-dependent branch or
   index in rind's own source is in scope.
@@ -57,7 +56,7 @@ C5.1.3.3 and B1.5.6), which we have not tested on hardware.
 A confirmed vulnerability is fixed in the private GitHub security advisory
 its report opened, and rind requests its CVE through that advisory, from
 GitHub as the CVE Numbering Authority, before publishing it with the fixed
-releases. [security.txt](https://rind.kixel.ai/.well-known/security.txt)
+releases. [security.txt](https://rind.kixel.me/.well-known/security.txt)
 points scanners here.
 
 ## Supply chain

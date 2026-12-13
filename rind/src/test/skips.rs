@@ -295,12 +295,7 @@ fn every_skip_is_shown() {
     let mut found = 0;
     // An integration test's file is its crate's root; its directories hold
     // modules no skip is in.
-    for (dir, crate_root) in [
-        ("rind/src", false),
-        ("rind/tests", true),
-        ("rind-fips/tests", true),
-        ("rind-acvp/tests", true),
-    ] {
+    for (dir, crate_root) in [("rind/src", false), ("rind/tests", true)] {
         let mut files = Vec::new();
         rust_files(&root.join(dir), !crate_root, &mut files);
         for file in files {

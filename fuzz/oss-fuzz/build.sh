@@ -13,20 +13,12 @@ if [ "$SANITIZER" = "coverage" ]; then
     export CFLAGS=""
 fi
 
-# OSS-Fuzz's runners lack the CPython the python target embeds. The fips
-# target loads the FIPS module from beside itself.
-export RUSTFLAGS="$RUSTFLAGS -Clink-arg=-Wl,-rpath,\$ORIGIN"
+# OSS-Fuzz's runners lack the CPython the python target embeds.
 targets=$(cargo fuzz list | grep -vx python)
 for target in $targets; do
     cargo fuzz build -O "$target"
 done
 sh/fuzz-seed.sh
-modules=$(find target/x86_64-unknown-linux-gnu/release/build -path '*/rind-fips*/out/lib/librind_fips_module.so')
-if [ "$(printf '%s\n' "$modules" | wc -l)" -ne 1 ] || [ -z "$modules" ]; then
-    echo "error: expected one FIPS module, found: $modules" >&2
-    exit 1
-fi
-cp "$modules" "$OUT/"
 
 for target in $targets; do
     cp "target/x86_64-unknown-linux-gnu/release/$target" "$OUT/"

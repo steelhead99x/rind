@@ -39,8 +39,7 @@ jobs:
     env:
       BASE: ${{ github.event.merge_group.base_sha }}
       # Run quest.toml's pr tier: the host's tests and quick lints, plus the
-      # FIPS crates' and the wasm fixture's own checks when a diff touches
-      # them. It stops at the first failure, which ejects the group whatever
+      # wasm fixture's own checks when a diff touches it. It stops at the first failure, which ejects the group whatever
       # else fails, and reuses no pass from the runner's disk. The rest of
       # `rs` and the slower tasks run in check.yml's nightly run, since every
       # group waits on this build.
@@ -69,8 +68,8 @@ jobs:
       # on PATH (dotfiles' nix/mbx.nix, which dotfiles' `bin/repo-settings
       # check` keeps workflows from pinning), so a bump there needs no PR here.
       # 1.31.0 is the floor: older versions mishandle build-script outputs and
-      # nested target directories, such as target/fips-module
-      # (jdx/mr-boxington#896, jdx/mr-boxington#993).
+      # nested target directories (jdx/mr-boxington#896,
+      # jdx/mr-boxington#993).
       - uses: jdx/mr-boxington-action@03efec5a4a796908e6d590288858f9781069173b # v1.8.1
         id: mbx
         with:
@@ -112,8 +111,8 @@ jobs:
 
   # The x86_64 build above runs the tests only on x86_64, so this runs them
   # natively on aarch64, where rind runs its own assembly and dispatch, which
-  # two PRs can break together. Of the affected tasks it runs only `rs` and
-  # `fips`, whose results depend on the host; the lints and other targets'
+  # two PRs can break together. Of the affected tasks it runs only `rs`,
+  # whose results depend on the host; the lints and other targets'
   # builds do not. It reports
   # its own context, which main's ruleset requires, as it does `Build`'s. A
   # macOS-only break two PRs make together shows first in the nightly `build`.
@@ -126,7 +125,7 @@ jobs:
     timeout-minutes: 60
     env:
       BASE: ${{ github.event.merge_group.base_sha }}
-      CHECK_MODULES: rs fips
+      CHECK_MODULES: rs
       # The tests alone, as the build above runs them. The rest of `rs`
       # reaches aarch64 Linux only in the nightly `build`.
       CHECK_QUEUE: 1

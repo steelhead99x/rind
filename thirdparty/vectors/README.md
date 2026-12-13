@@ -12,12 +12,18 @@ naming the commit it was copied from, and its license: aws-lc's, BoringSSL's,
 and Wycheproof's `LICENSE` (Apache 2.0 for Wycheproof); CAVP's `README.md`,
 which names NIST's sources, whose sample files are U.S. government works;
 CCTV's `ed25519/LICENSE` for its Ed25519 vectors, and `ML-KEM/README.md`,
-which puts its ML-KEM vectors under CC0 1.0.
+which puts its ML-KEM vectors under CC0 1.0. CCTV's `RFC6979/README.md` holds
+one P-256 vector, in RFC 6979's format, whose first candidate is rejected;
+it states no license.
 To update, bump a revision in `admin/sync-vectors` and rerun it.
 
 The tests read the aws-lc and BoringSSL files through
 `rind/src/test/file_test.rs`, which parses the FileTest format both projects
 share.
+
+`rfc6979/rfc6979.txt` is [RFC 6979]'s text, whose Appendix A.2.5 to A.2.7
+give the nonces for P-256, P-384, and P-521. It is an IETF contribution,
+under [BCP 78].
 
 `rfc9180/test-vectors.json` holds [RFC 9180]'s HPKE vectors, from the
 CFRG draft's repository at the revision `admin/sync-vectors` pins: the base
@@ -79,6 +85,7 @@ curve25519's, which rind does not offer. They are IETF contributions, under
 [ctz/cavp]: https://github.com/ctz/cavp
 [CCTV]: https://github.com/C2SP/CCTV
 [BoringSSL]: https://boringssl.googlesource.com/boringssl
+[RFC 6979]: https://www.rfc-editor.org/rfc/rfc6979.html
 [RFC 9180]: https://www.rfc-editor.org/rfc/rfc9180.html
 [RFC 9380]: https://www.rfc-editor.org/rfc/rfc9380.html
 [RFC 9909]: https://www.rfc-editor.org/rfc/rfc9909.html

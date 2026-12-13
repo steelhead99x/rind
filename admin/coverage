@@ -131,8 +131,7 @@ rerun() {
 # on a runner without AVX-512 nothing else checks the eight-lane path against
 # signatures rind did not make. The second pass hashes the four lanes the
 # AVX-512 denial above already checked, so it skips them too.
-# `sign_verify_round_trip` signs on both. rind-fips is absent throughout: its
-# module refuses a CPU masked below its baseline.
+# `sign_verify_round_trip` signs on both.
 x86_reruns() {
     local rind_all=(-p rind)
     local rind_lib=(-p rind --lib)

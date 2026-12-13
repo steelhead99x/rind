@@ -457,13 +457,13 @@ theorem aes_gcm_new (alg : Algorithm) (h : RunsAesGcm alg) (algorithm : aead.Alg
   · have hne : ¬ key.len ≠ algorithm.key_len := by
       intro hne; apply hne; scalar_tac
     rw [ite_eq_right hne]
-    have hexp : algorithm.expand = aead.Sealer.expand mid.aes_gcm.AesGcm.Insts.RindAeadCipher := by
+    have hexp : algorithm.expand = aead.Expanded.expand mid.aes_gcm.AesGcm.Insts.RindAeadCipher := by
       rcases halg with ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ <;> rfl
     have hkl : KeyLen alg key.length := by
       rcases halg with ⟨-, rfl⟩ | ⟨-, rfl⟩ | ⟨-, rfl⟩ <;> simp_all [nk, KeyLen]
-    have hx : aead.Sealer.expand mid.aes_gcm.AesGcm.Insts.RindAeadCipher key ⦃ i =>
+    have hx : aead.Expanded.expand mid.aes_gcm.AesGcm.Insts.RindAeadCipher key ⦃ i =>
         ∃ g, i = .AesGcm g ∧ GcmReady alg (seqNat8ToSeqNat32LE (bvs key.val)) g ⦄ := by
-      unfold aead.Sealer.expand
+      unfold aead.Expanded.expand
       apply WP.spec_bind (aes_gcm_new_spec alg h key hkl)
       intro g hg
       exact (WP.spec_ok _).2 ⟨g, rfl, hg⟩
@@ -494,7 +494,7 @@ theorem aes_gcm_seal (he : ∃ e, low.entry.Entry.new_secret = ok e) (alg : Algo
           (bvs r.2.val, bvs tag.bytes.val) =
             gcmEncrypt alg key (bvs nonce.bytes.val) (bvs in_out.val) (bvs aad.val) ⦄ := by
   obtain ⟨hkl, g, rfl, hg⟩ := hk
-  unfold aead.Key.seal_in_place_separate_tag aead.Sealer.seal
+  unfold aead.Key.seal_in_place_separate_tag aead.Expanded.seal
   simp only [mid.aes_gcm.AesGcm.Insts.RindAeadCipher.seal]
   apply WP.spec_bind (aes_gcm_encrypt_spec he alg _ g hg nonce.bytes aad in_out _)
   rintro ⟨r, out, tag⟩ hr
@@ -598,7 +598,7 @@ theorem aes_gcm_open_separate_tag (he : ∃ e, low.entry.Entry.new_secret = ok e
         if out.2 then r.1 = .Ok r.2 ∧ bvs r.2.val = out.1
         else r.1 = .Err .DecryptFailed ∧ r.2.val = List.replicate in_out.length 0#u8 ⦄ := by
   obtain ⟨hkl, g, rfl, hg⟩ := hk
-  unfold aead.Key.open_in_place_separate_tag aead.Sealer.open
+  unfold aead.Key.open_in_place_separate_tag aead.Expanded.open
   simp only [mid.aes_gcm.AesGcm.Insts.RindAeadCipher.open]
   apply WP.spec_bind (aes_gcm_decrypt_spec he hheld alg _ g hg nonce.bytes aad in_out tag.bytes)
   rintro ⟨r, out⟩ hr

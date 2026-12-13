@@ -11,7 +11,6 @@ use std::num::NonZeroU32;
 use crabgrind::memcheck::{self, MemState};
 use crabgrind::valgrind::{self, RunningMode};
 use rind_aws_lc_rs::aead::{self, quic};
-#[cfg(not(feature = "fips"))]
 use rind_aws_lc_rs::kem;
 use rind_aws_lc_rs::{cipher, hkdf, hmac, iv, key_wrap, pbkdf2, tls_prf};
 
@@ -128,8 +127,6 @@ fn tls_prf() {
 }
 
 /// A decapsulation key loaded from secret bytes, and saved again.
-// With `fips` the module saves and loads no decapsulation key.
-#[cfg(not(feature = "fips"))]
 #[test]
 fn kem_key_bytes() {
     let key = kem::DecapsulationKey::generate(&kem::ML_KEM_768).unwrap();

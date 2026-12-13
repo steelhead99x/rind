@@ -3,7 +3,7 @@ name = "rind-rcgen"
 version = "0.14.6"
 edition = "2024"
 repository = "https://github.com/kixel-ai/rind"
-homepage = "https://rind.kixel.ai"
+homepage = "https://rind.kixel.me"
 license = "Apache-2.0 OR ISC OR MIT-0"
 description = "rcgen KeyPair backed by rind"
 categories = ["cryptography"]
@@ -47,6 +47,6 @@ rind-rcgen = { path = ".", features = ["zeroize"] }
 crabgrind = { version = "0.4", default-features = false }
 # Its `crypto` feature, which the tests then share, gives rcgen's own key
 # identifiers to compare against.
-rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs"] }
+rcgen = { version = "0.14.11", default-features = false, features = ["aws_lc_rs"] }
 rind-rustls = { path = "../rind-rustls" }
 rustls = { version = "0.23.23", default-features = false, features = ["aws-lc-rs", "std"] }

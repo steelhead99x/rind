@@ -19,8 +19,8 @@ don't ask again (✅ is the chosen option):
 - Targets: rind-str0m, Python, and Dart (all landed), plus rustls 0.24 (moved
   to [m3](/quest/m4/rind-rustls-0.24.md) while waiting on rustls 0.24.0) and
   Curve448, incremental AEAD, and randomness docs. Node, React Native, Go,
-  Java, .NET, Swift, Zig, C libraries, and FIPS (archived off `main` by
-  [retire-fips](/quest/m0/slim-down/retire-fips.md)) stay out.
+  Java, .NET, Swift, Zig, C libraries, and FIPS (archived off `main` at the
+  `archive/fips` tag) stay out.
 - opendal needs no quest: it already ships
   `http-transport-reqwest-rustls-no-provider`
   ([apache/opendal#7582](https://github.com/apache/opendal/pull/7582)), which

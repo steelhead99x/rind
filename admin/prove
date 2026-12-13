@@ -705,62 +705,7 @@ artifact_cache() {
     fi
 }
 
-# Runs the command after `$1`, a key, and `$2`, the directory it writes,
-# which this empties first, or takes what an earlier run under that key wrote
-# there from the cache. Each step's status is checked by hand, since a
-# caller's `||` turns off `set -e` in here.
-cached() {
-    local key=$1 dest=$2 entry object tmp archive code
-    shift 2
-    entry=$translations/$key.tar.gz
-    object=$store/rind/translations/$key.tar.gz
-    tmp=$entry.$$
-    rm -rf "$dest" && mkdir -p "$dest" || return
-    archive=
-    if [[ -f $entry ]]; then
-        archive=$entry
-    elif [[ -n $store ]]; then
-        # The store refuses objects over 1 GiB, so a longer body is not one.
-        code=$(curl "${store_curl[@]}" -sS --max-filesize 1G -o "$tmp" -w '%{http_code}' "$object") || code=
-        case $code in
-        200) archive=$tmp ;;
-        404) rm -f "$tmp" || return ;;
-        *)
-            rm -f "$tmp"
-            echo "admin/prove: cannot read $object${code:+, HTTP $code}" >&2
-            return 1
-            ;;
-        esac
-    fi
-    if [[ -n $archive ]]; then
-        if tar -xzf "$archive" -C "$dest"; then
-            if [[ $archive == "$tmp" ]]; then
-                mv "$tmp" "$entry" || { rm -f "$tmp"; return 1; }
-            else
-                touch "$entry"
-            fi
-            return
-        fi
-        echo "admin/prove: rebuilding translation $key after a failed unpack" >&2
-        rm -f "$archive" && rm -rf "$dest" && mkdir -p "$dest" || return
-    fi
-    "$@" || return
-    if ! tar -czf "$tmp" -C "$dest" . || ! mv "$tmp" "$entry"; then
-        rm -f "$tmp"
-        return 1
-    fi
-    if [[ -n $store_token ]]; then
-        # A file, not a pipe, since the store wants a Content-Length; the
-        # header through a file descriptor keeps the token out of `ps`.
-        # A 3xx passes `curl -f` without storing anything, so only a 2xx does.
-        code=$(curl "${store_curl[@]}" -sS -o /dev/null -w '%{http_code}' -T "$entry" \
-            -H @<(printf 'Authorization: Bearer %s\n' "$store_token") "$object") || code=
-        if [[ $code != 2?? ]]; then
-            echo "admin/prove: cannot write $object${code:+, HTTP $code}" >&2
-            return 1
-        fi
-    fi
-}
+source admin/translation-cache.sh
 
 # Runs Aeneas, `$1`, on the `.llbc` file `$2` with the options after them,
 # into `$3`, through the cache. The key is the `.llbc`, hashed as
@@ -786,7 +731,8 @@ aeneas_cached() {
 # `result_hash` computes it. The workflow saves it once the check passes on
 # main; main's nightly and dispatched runs read no cached result. A push to
 # main skips a check whose key main saved, and a release publishes only once
-# that push's run passed (sh/release-proved.sh).
+# that push's run passed (sh/release-proved.sh). No job checks `lean` until a
+# self-hosted runner can, so nothing reads its key yet.
 result_key() {
     local name=$1
     shift
@@ -1299,11 +1245,13 @@ hol_light_inline() {
 }
 
 # Compiles `dir/name-inlined.ml`, which `hol_light_inline` writes, into
-# `dir/name.native`, as s2n-bignum's `tools/build-proof.sh` compiles each of
-# its proofs.
+# `dir/name.native`, as s2n-bignum's `tools/proof_batch/compiler.py` compiles
+# each of its proofs: the native compiler with linear-scan allocation takes a
+# seventh of `tools/build-proof.sh`'s `ocamlopt.byte`'s time on a file's one
+# huge initialization function, within the default stack.
 hol_light_compile() {
     local dir=$1 name=$2
-    OCAMLRUNPARAM=l=2000000000 ocamlopt.byte -pp "$("$HOLLIGHT_DIR/hol.sh" -pp)" \
+    ocamlopt.opt -linscan -pp "$("$HOLLIGHT_DIR/hol.sh" -pp)" \
         -I "$HOLLIGHT_DIR" -I +unix -c hol_lib.cmxa "$dir/$name-inlined.ml" -o "$dir/$name.cmx" -w -a || return
     ocamlfind ocamlopt -package zarith,unix -linkpkg hol_lib.cmxa -I "$HOLLIGHT_DIR" \
         "$dir/$name.cmx" -o "$dir/$name.native"
@@ -1319,8 +1267,13 @@ hol_light_compile() {
 # s2n-bignum's own instructions is empty, so the one case of s2n-bignum's own
 # campaign that loading it runs is one of those it adds by hand. The SHA
 # extensions' instructions run only where the CPU has them.
+#
+# Each campaign's process is single-threaded, so each campaign is split into
+# `shards` processes, all eight sharing the runner's four CPUs: the AArch32
+# campaign's cases, with the directed ones in its first shard alone, and the
+# x86 campaign's rounds, each process with its own random state.
 cosim() {
-    local dir=$out/cosim root=$PWD sha=0 zmm=0 expect=${COSIM_EXPECT_FEATURES:-} cases=1500
+    local dir=$out/cosim root=$PWD sha=0 zmm=0 expect=${COSIM_EXPECT_FEATURES:-} cases=1500 shards=4
     local aarch32=thirdparty/s2n-bignum/aarch32/proofs
     hold cosim
     rm -rf "$dir"
@@ -1355,14 +1308,81 @@ cosim() {
         -fomit-frame-pointer -nostdlib -static -Wall -Wextra -Werror -Wl,--no-warn-rwx-segments \
         -o "$dir/aarch32-runner" "$aarch32/cosim_runner.c" "$aarch32/cosim_start.S" -lgcc
     hol_light_compile "$dir" aarch32
-    (cd "$dir" && S2N_BIGNUM_SEMATEST_CASES=$cases S2N_BIGNUM_SEMATEST_SECONDS=1200 \
-        RIND_AARCH32_EXECUTOR="qemu-arm -cpu max $root/$dir/aarch32-runner" \
-        ./aarch32.native) | grep -v -e '^OK: ' -e '^Stepping to state' -e '^CPU time'
     hol_light_compile "$dir" cosim
-    (cd "$dir" && TMPDIR="$root/$dir/tmp" S2N_BIGNUM_SEMATEST_CASES=1 RIND_COSIM_SHA=$sha \
-        COSIM_EXPECT_FEATURES=$expect \
-        S2N_BIGNUM_X86_64_EXECUTOR="$root/thirdparty/s2n-bignum/tools/simulate-persistent x86" \
-        ./cosim.native)
+    local shard
+    cosim_running=()
+    trap cosim_stop EXIT
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
+    for ((shard = 0; shard < shards; shard++)); do
+        # Each shard execs, so its PID is the process `cosim_stop` stops.
+        (
+            cd "$dir"
+            [[ $shard -eq 0 ]] || export RIND_AARCH32_DIRECTED=0
+            S2N_BIGNUM_SEMATEST_CASES=$(cosim_split "$cases" "$shard") S2N_BIGNUM_SEMATEST_SECONDS=1800 \
+                RIND_AARCH32_EXECUTOR="qemu-arm -cpu max $root/$dir/aarch32-runner" \
+                exec ./aarch32.native >"aarch32.$shard.log"
+        ) &
+        cosim_running[$!]="aarch32 $shard"
+        mkdir -p "$dir/tmp/$shard"
+        (
+            cd "$dir"
+            TMPDIR="$root/$dir/tmp/$shard" S2N_BIGNUM_SEMATEST_CASES=1 RIND_COSIM_SHA=$sha \
+                RIND_COSIM_ROUNDS=$(cosim_split 20 "$shard") COSIM_EXPECT_FEATURES=$expect \
+                S2N_BIGNUM_X86_64_EXECUTOR="$root/thirdparty/s2n-bignum/tools/simulate-persistent x86" \
+                exec ./cosim.native >"x86.$shard.log"
+        ) &
+        cosim_running[$!]="x86 $shard"
+    done
+    local pid status failed=() start=$SECONDS
+    while [[ ${#cosim_running[@]} -gt 0 ]]; do
+        status=0
+        wait -n -p pid || status=$?
+        [[ $status -eq 0 ]] || failed+=("${cosim_running[$pid]}")
+        echo "cosim: ${cosim_running[$pid]} exited $status after $((SECONDS - start)) s" >>"$dir/times"
+        unset "cosim_running[$pid]"
+    done
+    # A campaign stops early at its time limit, so a shard that checked fewer
+    # cases than it was given fails.
+    for ((shard = 0; shard < shards; shard++)); do
+        grep -qx "Finished AArch32 cosimulation testing: $(cosim_split "$cases" "$shard") cases" \
+            "$dir/aarch32.$shard.log" || failed+=("aarch32 $shard checked too few cases")
+    done
+    trap - EXIT INT TERM
+    cosim_stop
+    if [[ ${#failed[@]} -gt 0 ]]; then
+        echo "admin/prove: cosim failed: ${failed[*]}" >&2
+        return 1
+    fi
+}
+
+# Prints shard `shard`'s share of `total`: the first shards take what does not
+# divide evenly.
+cosim_split() {
+    echo $(($1 / shards + ($2 < $1 % shards)))
+}
+
+# Stops the shards still running, then prints every shard's log, so a run
+# that failed or ran out of time shows each shard's seed and progress.
+declare -A cosim_running=()
+cosim_stop() {
+    local pid
+    for pid in "${!cosim_running[@]}"; do
+        kill -TERM "$pid" 2>/dev/null || true
+    done
+    for pid in "${!cosim_running[@]}"; do
+        wait "$pid" 2>/dev/null || true
+    done
+    local dir=$out/cosim log
+    for log in "$dir"/aarch32.*.log; do
+        [[ -e $log ]] || continue
+        grep -v -e '^OK: ' -e '^Stepping to state' -e '^CPU time' "$log" || true
+    done
+    for log in "$dir"/x86.*.log; do
+        [[ -e $log ]] || continue
+        cat "$log"
+    done
+    [[ ! -e $dir/times ]] || cat "$dir/times"
 }
 
 # Checks pyca/verified-garbage's (VG's) code for this CPU's target against
@@ -1375,8 +1395,8 @@ cosim() {
 # that VG's machine code, and each routine rind vendors, is the text VG's
 # proofs are about; and the cosimulation, which runs each distinct
 # instruction of VG's code, for `VG_COSIM_CASES` random states each from the
-# seed `VG_COSIM_SEED`, on this CPU, or where it lacks a feature the
-# instruction needs, under Intel SDE or qemu-aarch64, and fails unless every
+# seed `VG_COSIM_SEED` plus directed x86_64 cases, on this CPU, or where it
+# lacks a required feature, under Intel SDE or qemu-aarch64. It checks every
 # end state is the one VG's model gives; also each instruction of the
 # functions rind proves in its own extension of that model
 # (`proofs/verified-garbage/RindIsa/`). The groups split into a fixed number
@@ -1384,7 +1404,7 @@ cosim() {
 # every machine.
 vg() {
     local dir=$out/vg upstream=.tmp/upstream/verified-garbage arch emu
-    local cases=${VG_COSIM_CASES:-4} seed=${VG_COSIM_SEED:-1} parts=16 cpu emulated part failed=0
+    local cases=${VG_COSIM_CASES:-4} seed=${VG_COSIM_SEED:-1} parts=16 cpu emulated part vg_status=0
     local cosim=proofs/verified-garbage/.lake/build/bin/vg-cosim
     arch=$(uname -m)
     case $arch in
@@ -1449,26 +1469,40 @@ vg() {
             return 1
         fi
     done
+    if [[ $arch == x86_64 ]]; then
+        admin/test-vg-cosim "$cosim"
+    fi
     cpu=$("$dir/runner" --features)
     emulated=$("${emu[@]}" "$dir/runner" --features)
     split -n l/$parts -d -a 2 "$dir/groups.tsv" "$dir/part."
     local pids=() pid
     for part in $(seq -f %02g 0 $((parts - 1))); do
-        "$cosim" "$arch" "$dir/part.$part" "$cases" $((seed * parts + 10#$part)) \
-            "$cpu" "$dir/part.$part.cpu" "$emulated" "$dir/part.$part.emu" &
+        vg_part "$dir/part.$part" $((seed * parts + 10#$part)) &
         pids+=($!)
     done
-    # The instructions of the functions rind proves in its own extension of
-    # VG's model of this target too, as one more part.
-    "$cosim" "$arch" --rind "$cases" $((seed * parts + parts)) \
-        "$cpu" "$dir/part.rind.cpu" "$emulated" "$dir/part.rind.emu" &
+    vg_part --rind $((seed * parts + parts)) &
     pids+=($!)
     for pid in "${pids[@]}"; do
-        wait "$pid" || failed=1
+        wait "$pid" || vg_status=1
     done
-    "$dir/runner" "$dir"/part.*.cpu || failed=1
-    "${emu[@]}" "$dir/runner" "$dir"/part.*.emu || failed=1
-    return $failed
+    return $vg_status
+}
+
+# Stream each part straight to its runners. Directed images alone take
+# 12.5 MB per x86_64 instruction. Wait for both readers even on failure so
+# a mismatch or a CPU fault fails the job as surely as a generator error.
+vg_part() {
+    local cpu_fd emu_fd cpu_pid emu_pid vg_status=0
+    exec {cpu_fd}> >("$dir/runner")
+    cpu_pid=$!
+    exec {emu_fd}> >("${emu[@]}" "$dir/runner")
+    emu_pid=$!
+    "$cosim" "$arch" "$1" "$cases" "$2" \
+        "$cpu" "/dev/fd/$cpu_fd" "$emulated" "/dev/fd/$emu_fd" || vg_status=1
+    exec {cpu_fd}>&- {emu_fd}>&-
+    wait "$cpu_pid" || vg_status=1
+    wait "$emu_pid" || vg_status=1
+    return $vg_status
 }
 
 # The functions of curve25519-dalek whose theorems in Beneficial AI
@@ -1860,6 +1894,11 @@ rind_isa() {
     (cd proofs/verified-garbage && lake build -q rind-asm RindIsa)
     proofs/verified-garbage/.lake/build/bin/rind-asm aarch64 >"$dir/want"
     proofs/verified-garbage/.lake/build/bin/rind-asm x86_64 >>"$dir/want"
+    # Match every marked block to its HOL object, including the final RET.
+    # The replacement is checked below like any other inline block.
+    python3 admin/prove-bytes peepholes >"$dir/original"
+    proofs/verified-garbage/.lake/build/bin/rind-asm originals | LC_ALL=C sort >"$dir/modeled"
+    diff -u "$dir/original" "$dir/modeled"
     build_asm aarch64
     build_asm x86_64
     # Each static's Rust symbol, to the program's name for it, in the build
@@ -2147,6 +2186,46 @@ routine_layout() {
     rm "$dest.section" "$dest.o"
 }
 
+# Stops process `pid` and everything it started.
+stop_tree() {
+    local pid=$1 child
+    # Stop the parent before looking for children so it cannot start another
+    # command. Resume a stopped process after giving it a pending TERM.
+    kill -STOP "$pid" 2>/dev/null || return 0
+    while read -r child; do
+        stop_tree "$child"
+    done < <(ps -Ao pid=,ppid= | awk -v parent="$pid" '$2 == parent { print $1 }')
+    kill -TERM "$pid" 2>/dev/null || true
+    kill -CONT "$pid" 2>/dev/null || true
+}
+# Stops every background job and its descendants, and waits for them, so none
+# outlives this script holding a lock it inherited.
+cancel_jobs() {
+    local pid
+    local -a pids
+    # A second signal during cleanup must not exit between a worker's STOP
+    # and CONT, which would leave it stopped and holding its lock.
+    trap '' HUP INT QUIT TERM
+    # Only live workers: a finished one bash has reaped may have a recycled PID.
+    mapfile -t pids < <(jobs -rp; jobs -sp)
+    for pid in "${pids[@]}"; do
+        stop_tree "$pid"
+    done
+    for pid in "${pids[@]}"; do
+        wait "$pid" || true
+    done
+}
+# Until `trap - EXIT HUP INT QUIT TERM`, cancels the background jobs when this
+# script exits. A non-interactive shell's background jobs ignore INT and
+# QUIT, so a Ctrl-C reaches only this script.
+cancel_on_exit() {
+    trap cancel_jobs EXIT
+    trap 'exit 129' HUP
+    trap 'exit 130' INT
+    trap 'exit 131' QUIT
+    trap 'exit 143' TERM
+}
+
 # The Lean axioms `admin/hol-axioms` generates from the statements of the HOL
 # Light theorems `admin/hol-axioms.toml` cites, checked against the committed
 # files on every run. The statements are cached under a key that hashes the
@@ -2158,7 +2237,8 @@ routine_layout() {
 # the prove workflow's `bytes` job reads to save the entries on hosted
 # runners, which have no artifact cache.
 hol_axioms() {
-    local dir=$out/hol-axioms root=$PWD system key source name stmt
+    local dir=$out/hol-axioms root=$PWD system common source name stmt i pid slots status start begin=$SECONDS
+    local names=() keys=() pids=() failed=0
     # The generator cites upstream's proof files, and the fork's where its
     # RIND.md lists them, which `hol_light_fork` checks, so the fork may
     # change only those.
@@ -2166,41 +2246,97 @@ hol_axioms() {
     rm -rf "$dir"
     mkdir -p "$dir/generated"
     cp admin/hol-axioms{,-x86}.ml "$dir/generated/"
+    ln -s "$root/thirdparty/s2n-bignum" "$dir/generated/s2n_bignum"
+    ln -s "$root/.tmp/upstream/mlkem-native/proofs/hol_light" "$dir/generated/mlkem_native"
     admin/hol-axioms program "$dir"
     : >"$dir/all-statements.json"
     for stmt in proofs/hol-light/*/statements.json; do
         [[ ! -f $stmt ]] || cat "$stmt" >>"$dir/all-statements.json"
     done
     system=$(nix eval --impure --raw --expr builtins.currentSystem)
-    mkdir -p "$out/keys"
-    : >"$out/keys/hol-axioms"
-    for source in "$dir"/axioms*.ml; do
+    common=$({
+        nix eval --raw ".#devShells.$system.hol-light.drvPath"
+        declare -f hol_axioms_print hol_light_compile
+        files_hash thirdparty/s2n-bignum
+    })
+    for source in "$dir"/axioms_*.ml; do
         name=${source##*/}
         name=${name%.ml}
-        (cd "$dir" && HOLLIGHT_LOAD_PATH="$root/$dir/generated:$root/thirdparty/s2n-bignum"             ocaml "$HOLLIGHT_DIR/inline_load.ml" "$name.ml" "$name-inlined.ml" >&2)
-        key=hol-axioms-$({
-            nix eval --raw ".#devShells.$system.hol-light.drvPath"
-            declare -f hol_axioms_print hol_light_compile
-            files_hash thirdparty/s2n-bignum
-            rooted_hash "$dir/$name-inlined.ml"
-        } | sha256sum | cut -d' ' -f1)
-        cached "$key" "$dir/$name-statements" hol_axioms_print "$dir" "$name" || return
-        echo "$key" >>"$out/keys/hol-axioms"
-        cat "$dir/$name-statements/statements.json" >>"$dir/all-statements.json"
+        mkdir -p "$dir/$name"
+        (cd "$dir" && HOLLIGHT_LOAD_PATH="$root/$dir/generated:$root/thirdparty/s2n-bignum" \
+            ocaml "$HOLLIGHT_DIR/inline_load.ml" "$name.ml" "$name/$name-inlined.ml" >&2)
+        names+=("$name")
+        keys+=("hol-axioms-$({
+            echo "$common"
+            if [[ $name == *_mlkem_native ]]; then
+                files_hash admin/import-mlkem-native .tmp/upstream/mlkem-native/proofs/hol_light
+            fi
+            rooted_hash "$dir/$name/$name-inlined.ml"
+        } | sha256sum | cut -d' ' -f1)")
     done
+    # Each printer works in its own directory, since each writes
+    # `statements.json` to its working directory, and holds one of the
+    # tokens in the pipe `slots` while it compiles and runs. A compile peaks
+    # near 4 GiB and a run near 2 GiB, so a token takes 4 GiB of the run's
+    # memory budget: three on a hosted runner's 16 GiB.
+    mkfifo "$dir/slots"
+    exec {slots}<>"$dir/slots"
+    rm "$dir/slots"
+    for ((i = $(jobs_fitting 4 0); i > 0; i--)); do
+        echo >&"$slots"
+    done
+    cancel_on_exit
+    for i in "${!names[@]}"; do
+        {
+            read -r -u "$slots" || exit
+            status=0
+            cached "${keys[i]}" "$dir/${names[i]}/statements" hol_axioms_print "$dir/${names[i]}" "${names[i]}" || status=$?
+            echo >&"$slots"
+            exit "$status"
+        } &
+        pids+=($!)
+    done
+    for pid in "${pids[@]}"; do
+        wait "$pid" || failed=1
+    done
+    trap - EXIT HUP INT QUIT TERM
+    exec {slots}>&-
+    # In the programs' order, so the comparison reads the same file
+    # whichever finished first; a key only for a printer that passed, whose
+    # entry the workflow saves even when another failed.
+    mkdir -p "$out/keys"
+    : >"$out/keys/hol-axioms"
+    for i in "${!names[@]}"; do
+        if [[ -f $translations/${keys[i]}.tar.gz ]]; then
+            echo "${keys[i]}" >>"$out/keys/hol-axioms"
+            cat "$dir/${names[i]}/statements/statements.json" >>"$dir/all-statements.json"
+        fi
+    done
+    if ((failed)); then
+        echo "admin/prove: a HOL Light statement printer failed" >&2
+        return 1
+    fi
+    start=$SECONDS
     admin/hol-axioms check "$dir/all-statements.json" "$dir/lean"
     admin/test-hol-axioms "$dir/all-statements.json"
+    echo "admin/prove: HOL Light statements printed in $((start - begin)) s, checked in $((SECONDS - start)) s" >&2
 }
 
-# Assembles each s2n-bignum object `$1/axioms-inlined.ml` reads from its
-# source, as s2n-bignum's Makefile does, `.obj` with Windows's ABI, so
+# Assembles each s2n-bignum object `$1/$2-inlined.ml` reads from its source,
+# as s2n-bignum's Makefile does, `.obj` with Windows's ABI, so
 # `define_assert_from_elf` checks the bytes its proof lists, then compiles and
-# runs the program and puts its `statements.json` in its cache directory.
+# runs the program `$2` in `$1` and puts its `statements.json` in its cache
+# directory.
 hol_axioms_print() {
-    local dir=$1 name=$2 obj abi
-    for obj in $(grep -oE '"(x86|arm)/[A-Za-z0-9_/]+\.(o|obj)"' "$dir/$name-inlined.ml" | tr -d '"' | sort -u); do
+    local dir=$1 name=$2 obj abi arch='x86|arm' start compiled
+    # Some proof comments quote another project's object paths.
+    [[ $name != *_mlkem_native ]] || arch=x86_64
+    for obj in $(grep -oE '"('"$arch"')/[A-Za-z0-9_/]+\.(o|obj)"' "$dir/$name-inlined.ml" | tr -d '"' | sort -u); do
         mkdir -p "$dir/$(dirname "$obj")"
-        if [[ $obj == arm/* ]]; then
+        if [[ $obj == x86_64/* ]]; then
+            x86_64-linux-gnu-cpp ".tmp/upstream/mlkem-native/proofs/hol_light/${obj%.*}.S" |
+                x86_64-linux-gnu-as -o "$dir/$obj" || return
+        elif [[ $obj == arm/* ]]; then
             aarch64-linux-gnu-cpp -I thirdparty/s2n-bignum/include "thirdparty/s2n-bignum/${obj%.*}.S" |
                 aarch64-linux-gnu-as -march=armv8.2-a+sha3 -o "$dir/$obj" || return
         else
@@ -2210,11 +2346,14 @@ hol_axioms_print() {
                 x86_64-linux-gnu-as -o "$dir/$obj" || return
         fi
     done
+    start=$SECONDS
     hol_light_compile "$dir" "$name" || return
+    compiled=$SECONDS
     (cd "$dir" && "./$name.native" >"$name.log" 2>&1) || { tail -40 "$dir/$name.log" >&2; return 1; }
-    mv "$dir/statements.json" "$dir/$name-statements/"
+    echo "admin/prove: $name compiled in $((compiled - start)) s, printed in $((SECONDS - compiled)) s" >&2
+    mv "$dir/statements.json" "$dir/statements/" || return
     # Tells the prove workflow this run printed them, so it saves them.
-    touch "$dir/printed"
+    touch "$out/hol-axioms/printed"
 }
 
 # Each routine rind imports with a published proof, against the object code
@@ -2485,6 +2624,8 @@ mldsa_params_items() {
     items rind/src/mid/util.rs 'impl<const LEN: usize> ByteArray for [u8; LEN] {'
 }
 check_quote X86_64/MlDsaApi mldsa_params_items
+check_quote X86_64/MlDsaPkcs8 items rind/src/high/signature/ml_dsa.rs \
+    'impl ParameterSet for MlDsa44 {' 'impl ParameterSet for MlDsa65 {' 'impl ParameterSet for MlDsa87 {'
 check_quote X86_64/Sha256x8Model items rind/src/low/x86_64/sha256x8.rs \
     'fn compress(' 'fn transpose(' 'const K:'
 # SLH-DSA's `Params` trait and impls, which `Rind/X86_64/SlhDsaApi.lean`'s
@@ -2585,7 +2726,7 @@ check_quote Aarch64/PointSelectModel items rind/src/low/aarch64/bignum_point_sel
     'pub(crate) fn bignum_aff_point_select_p384(' 'pub(crate) fn bignum_aff_point_select_p521(' 'fn select<' '#[target_feature(enable = "neon")]'
 check_quote X86_64/AeadDispatch items rind/src/aead.rs 'pub struct Algorithm ' 'impl Algorithm {' \
     'pub static AES_128_GCM:' 'pub static AES_192_GCM:' 'pub static AES_256_GCM:' 'pub static CHACHA20_POLY1305:' 'impl Key {' \
-    'struct Sealer<' 'type Seal<' 'type Open<' 'struct Ops<' 'impl<C: Cipher> Sealer<C> {' \
+    'struct Expanded<' 'type Seal<' 'type Open<' 'struct Ops<' 'impl<C: Cipher> Expanded<C> {' \
     'pub struct Nonce(' 'impl Nonce {' 'pub struct Tag(' 'impl AsRef<[u8]> for Tag {' \
     'pub struct RandomizedNonceKey(' 'impl RandomizedNonceKey {' 'pub struct RandomNonce(' \
     'impl AsRef<[u8]> for RandomNonce {' 'impl From<[u8; 24]> for RandomNonce {'
@@ -2611,7 +2752,7 @@ argon2_items() {
     items rind/src/mid/argon2.rs 'pub(crate) fn argon2id('
     items rind/src/low/generic/argon2.rs 'impl Argon2Kernel {' 'pub(crate) struct Argon2Memory {' \
         '    pub(crate) fn new(lanes:' '    pub(crate) fn push(' '    pub(crate) fn block(' \
-        '    pub(crate) fn compress('
+        '    pub(crate) fn prefetch(' '    pub(crate) fn compress('
     items rind/src/mid/argon2.rs 'fn seed_block('
 }
 check_quote Argon2/FunsExternal argon2_items
@@ -2629,6 +2770,8 @@ check_quote FrostSort items rind/src/high/frost.rs 'enum SuiteId {' 'fn compare<
     '    fn split(&self)' 'impl<const N: usize> AsRef<[u8]> for Bytes<N> {' 'fn sorted('
 check_quote Portable/Compare items rind/src/low/portable/cpu.rs 'pub(in crate::low) fn ct_compare_bytes(' \
     'pub(in crate::low) fn ct_compare_16('
+check_quote Hide items rind/src/low/generic/hide.rs 'pub(crate) fn hide(mut v:' 'pub(crate) fn hide(v:'
+check_quote Mcu/Poly1305Model items rind/src/low/generic/poly1305_32_words.rs 'pub(super) fn aligned('
 check_quote Mcu/Sha256IramModel items rind/src/low/portable/sha256_iram.rs 'struct RoundConstants(' \
     'impl RoundConstants {' 'struct Window(' 'impl Window {' 'struct Blocks<' "impl<'a> Blocks<'a> {"
 check_quote X86_64/SignatureBuffer items rind/src/high/signature.rs 'impl<const N: usize> Buffer<N> {'
@@ -2660,7 +2803,7 @@ check_quote X86_64/RsaDispatch rsa_items
 # which `parse` and `load` alone build, and each read of their `ops`. RSA's
 # four statics are built wholly by quoted code, so its model needs no such
 # check.
-# An AEAD `Sealer<C>` is its key, since the quoted `Sealer::expand` builds
+# An AEAD `Expanded<C>` is its key, since the quoted `Expanded::expand` builds
 # every `Ops`, of `C`'s own functions, while the quote has each mention of
 # `Ops` in `aead.rs` and each `Algorithm` it builds.
 only_quoted() {
@@ -2733,7 +2876,9 @@ only_quoted rind/src/aead.rs "$out/AeadDispatch.rs" '= Algorithm \{'
 # padding is translated down to their block functions, which are opaque.
 # SHA-3's sponge is translated down to its Keccak-f routines, which are
 # opaque, from what the digest API, ML-KEM, and ML-DSA call.
-# MD5, which no proof covers, is opaque.
+# MD5's padding and block function, `low::generic::md5`, are translated: its
+# steps' optimiser barrier, `low::generic::hide`, an empty `asm!`, is opaque,
+# and each target's hand model is the identity.
 # P-256's key generation draws through a `dyn RandomSource`, so it is opaque
 # too, and `proofs/Rind/X86_64/P256Dispatch.lean` models it above the
 # translated `PrivateKey::from_bytes`, as `EcdsaDispatch.lean` does for ECDSA,
@@ -2780,7 +2925,9 @@ only_quoted rind/src/aead.rs "$out/AeadDispatch.rs" '= Algorithm \{'
 # encapsulation, and decapsulation, generic over the parameter set, down to
 # its polynomial wrappers in `low`, over the SHA-3 sponge, which the target's
 # translation keeps. The assembly routines are opaque. The x86_64 pass
-# translates the portable reduction and Montgomery conversion routines. The
+# translates the portable reduction and Montgomery conversion routines, and
+# the `low::ct::opaque` barrier on the reduction's sign mask down to the
+# target's `opaque_u32`. The
 # translation takes a set's `Params` impl as a
 # parameter: see UPSTREAM.md, "Aeneas cannot translate an auto trait's
 # built-in impl"; `KemModel.lean` models the impls, with `high::kem` above
@@ -2845,9 +2992,11 @@ hashes=(
     --opaque crate::high::digest::SHA3_256
     --opaque crate::high::digest::SHA3_384
     --opaque crate::high::digest::SHA3_512
-    --opaque crate::mid::md5
     --opaque crate::low
+    --include crate::low::generic::md5
     --include crate::low::ct
+    --opaque crate::low::ct::opaque_u32
+    --opaque crate::low::ct::opaque_u64
     --include crate::low::generic::blockwise
     --include crate::low::generic::ct_equal
     --include crate::low::generic::chacha20
@@ -3022,8 +3171,9 @@ mlkem=(
 )
 # ML-DSA's key generation, public key derivation, signing, and verification,
 # the verification API above them, from a public key's parsing, which hashes
-# it into `tr`, to `mu`, and the key pair API's generation, signing, and
-# loading of an expanded private key, each generic over the parameter set as
+# it into `tr`, alone or from SPKI, to `mu`, the streaming signer and verifier, and the key pair
+# API's generation, signing, and expanded and PKCS#8 private key loading.
+# These are generic over the parameter set as
 # ML-KEM's are, down to each target's
 # dispatch in `low::<arch>::mldsa`, whose s2n-bignum routines are opaque, and
 # the portable code it reaches: the rejection samplers' fallbacks for the
@@ -3036,10 +3186,25 @@ mldsa=(
     --start-from crate::mid::mldsa::sign_internal
     --start-from crate::mid::mldsa::verify_internal
     --start-from crate::high::signature::ml_dsa::PublicKey::new
+    --start-from crate::high::signature::ml_dsa::PublicKey::from_spki
+    --opaque crate::high::signature::ml_dsa::decode_spki
     --start-from crate::high::signature::ml_dsa::PublicKey::verify
     --start-from crate::high::signature::ml_dsa::KeyPair::from_seed
     --start-from crate::high::signature::ml_dsa::KeyPair::generate
     --start-from crate::high::signature::ml_dsa::KeyPair::sign
+    --start-from crate::high::signature::ml_dsa::KeyPair::from_pkcs8
+    --opaque crate::high::signature::ml_dsa::decode_pkcs8
+    --start-from crate::high::signature::ml_dsa::KeyPair::signer
+    --start-from crate::high::signature::ml_dsa::Signer::update
+    --start-from crate::high::signature::ml_dsa::Signer::sign
+    --start-from crate::high::signature::ml_dsa::PublicKey::verifier
+    --start-from crate::high::signature::ml_dsa::Verifier::update
+    --start-from crate::high::signature::ml_dsa::Verifier::verify
+    --start-from crate::mid::mldsa::MuHasher::update
+    --start-from crate::mid::mldsa::PublicKey::hasher
+    --start-from crate::mid::mldsa::PublicKey::verify_hashed
+    --start-from crate::mid::mldsa::VerifyingKey::verify_hashed
+    --start-from crate::mid::mldsa::KeyPair::sign_hashed
     --start-from crate::mid::mldsa::KeyPair::from_secret_key
     --start-from crate::mid::mldsa::Polys::polys
     --start-from crate::mid::mldsa::Polys::polys_mut
@@ -3233,8 +3398,7 @@ EOF
 # Aeneas, which takes most of a translation's time, runs for several targets
 # at once. Charon's builds that share a target directory still take turns, on
 # Cargo's lock. At most `RIND_PROVE_TRANSLATIONS` run at once, by default one
-# per 4 GiB of the memory budget, so a 16 GB host runs three; `prove.yml`'s
-# lean job sets two. The heaviest Aeneas run peaked at 5.5 GiB, and fifteen
+# per 4 GiB of the memory budget, so a 16 GB host runs three. The heaviest Aeneas run peaked at 5.5 GiB, and fifteen
 # slots together at 8.2 GiB, since most translations are small. `translated`
 # waits for them all and fails if any did; after a failure is reaped,
 # `translating` starts no more.
@@ -3242,39 +3406,9 @@ translations_running=()
 translations_failed=()
 declare -A translations_reaped=()
 translation_slots=${RIND_PROVE_TRANSLATIONS:-$(jobs_fitting 4 0)}
-stop_translation() {
-    local pid=$1 child
-    # Stop the parent before looking for children so it cannot start another
-    # command. Resume a stopped process after giving it a pending TERM.
-    kill -STOP "$pid" 2>/dev/null || return 0
-    while read -r child; do
-        stop_translation "$child"
-    done < <(ps -Ao pid=,ppid= | awk -v parent="$pid" '$2 == parent { print $1 }')
-    kill -TERM "$pid" 2>/dev/null || true
-    kill -CONT "$pid" 2>/dev/null || true
-}
-cancel_translations() {
-    local pid
-    local -a pids
-    # A second signal during cleanup must not exit between a worker's STOP
-    # and CONT, which would leave it stopped and holding the `lean` lock.
-    trap '' HUP INT QUIT TERM
-    # Only live workers: a finished one bash has reaped may have a recycled PID.
-    mapfile -t pids < <(jobs -rp; jobs -sp)
-    for pid in "${pids[@]}"; do
-        stop_translation "$pid"
-    done
-    for pid in "${pids[@]}"; do
-        wait "$pid" || true
-    done
-}
 # Keep workers in the caller's process group so a group kill also reaches
 # every translation. The traps cover signals sent to this script alone.
-trap 'cancel_translations' EXIT
-trap 'exit 129' HUP
-trap 'exit 130' INT
-trap 'exit 131' QUIT
-trap 'exit 143' TERM
+cancel_on_exit
 # Waits for any one running translation, and records it if it failed.
 reap_translation() {
     local pid= status=0 job
@@ -3328,8 +3462,9 @@ translated() {
 # CPU with neither NEON nor the crypto extension runs and the wrappers around
 # aws-lc's crypto-extension AES and GHASH routines, which
 # `Rind/Armv7/AesHw.lean` and `GhashV8.lean` state, and NEON's
-# `NeonKey::ctr32`, down to the wrappers around aws-lc's bsaes and vpaes
-# CTR routines, which `Rind/Armv7/AesNeon.lean` states, and ChaCha20-Poly1305,
+# `NeonKey::ctr32` and `cbc_encrypt`, down to the wrappers around aws-lc's
+# bsaes and vpaes CTR and block routines, which `Rind/Armv7/AesNeon.lean`
+# states, and ChaCha20-Poly1305,
 # from its cipher impl, and XChaCha20-Poly1305, from `mid::xchacha20poly1305`
 # and HACL*'s HChaCha20, through `low::generic::chacha20poly1305` to the same
 # ChaCha20 wrappers, the NEON Poly1305 wrappers around the assembly calls
@@ -3348,7 +3483,9 @@ translated() {
 # The SHA-1 and SHA-256 digest APIs start at their `Variant` and `Hash` impls,
 # below the function-pointer dispatch. They reach their streaming contexts,
 # padding, and dispatch down to the wrappers `Rind/Armv7/Sha1Entry.lean` and
-# `Sha256Entry.lean` give contracts. HMAC starts at `HmacKey` and `Hmac`,
+# `Sha256Entry.lean` give contracts. MD5's digest API starts at its `Variant`
+# impl and the one-shot `finish_with` and reaches the portable Rust, as on
+# every target. HMAC starts at `HmacKey` and `Hmac`,
 # below its own function-pointer dispatch, as every target's does, and with
 # `Digest::ct_equal`, which `verify` compares tags with.
 # Operations such as the NIST curves use assembly or Rust that this
@@ -3389,7 +3526,7 @@ extract_armv7() {
         --start-from crate::aead::Key \
         --start-from crate::aead::AlgorithmId \
         --opaque crate::aead::Algorithm \
-        --opaque crate::aead::Sealer \
+        --opaque crate::aead::Expanded \
         --opaque crate::aead::Ops \
         --start-from '{impl crate::high::agreement::Agree for crate::high::agreement::X25519Curve}' \
         --start-from '{impl crate::high::agreement::Agree for crate::high::curve::P256}' \
@@ -3405,6 +3542,8 @@ extract_armv7() {
         --start-from '{impl crate::high::hash::Hash for crate::high::hash::Sha256}' \
         --start-from '{impl crate::high::digest::Variant for crate::high::hash::Sha1Context}' \
         --start-from '{impl crate::high::hash::Hash for crate::high::hash::LegacySha1}' \
+        --start-from '{impl crate::high::digest::Variant for crate::high::digest::Md5Context}' \
+        --start-from crate::mid::md5::Md5State::finish_with \
         --start-from 'crate::high::hmac::HmacKey::_' \
         --start-from 'crate::high::hmac::Hmac::_' \
         --start-from '{impl core::clone::Clone for crate::high::hmac::Hmac<_>}' \
@@ -3412,6 +3551,7 @@ extract_armv7() {
         --opaque crate::high::digest::Ops \
         --opaque crate::high::digest::Algorithm \
         --opaque crate::high::digest::Digest \
+        --opaque crate::high::digest::MD5 \
         --opaque crate::high::digest::SHA1 \
         --opaque crate::high::digest::SHA256 \
         --opaque 'crate::high::digest::_::zeroed' \
@@ -3444,9 +3584,12 @@ extract_armv7() {
         --include crate::mid::aes::check_counter \
         --opaque crate::low \
         --include crate::low::ct \
+        --opaque crate::low::ct::opaque_u32 \
+        --opaque crate::low::ct::opaque_u64 \
         --include crate::low::generic::chacha20 \
         --include crate::low::generic::ct_equal \
         --include crate::low::generic::blockwise \
+        --include crate::low::generic::md5 \
         --include crate::low::generic::ctr \
         --include crate::low::arm::aes \
         --include crate::low::arm::aes_ctr \
@@ -3472,6 +3615,8 @@ extract_armv7() {
         --include 'crate::low::arm::vpaes_armv7::_::ctr32' \
         --include crate::low::arm::vpaes_armv7::bsaes_blocks \
         --include crate::low::arm::vpaes_armv7::add32 \
+        --include 'crate::low::arm::vpaes_armv7::_::cbc_encrypt' \
+        --include crate::low::arm::vpaes_armv7::xor16 \
         --start-from crate::low::arm::poly1305_arm::Poly1305Neon::new \
         --start-from crate::low::arm::poly1305_arm::Poly1305Neon::add_bytes \
         --start-from crate::low::arm::poly1305_arm::Poly1305Neon::finish \
@@ -3482,8 +3627,6 @@ extract_armv7() {
         --include crate::low::portable::mac_poly1305 \
         --include libcrux_hacl_rs::lowstar::endianness::load64_le \
         --include libcrux_hacl_rs::lowstar::endianness::store64_le \
-        --include libcrux_hacl_rs::fstar::uint64::eq_mask \
-        --include libcrux_hacl_rs::fstar::uint64::gte_mask \
         --include libcrux_hacl_rs::streaming_types::error_code \
         --opaque crate::low::arm::poly1305_arm::square \
         --opaque crate::low::arm::poly1305_arm::addmulmod \
@@ -3550,8 +3693,9 @@ extract_kdf() {
 # SEC 1's (`sec1::decode`, `decode_pkcs8`), SPKI's (`spki::decode`), RSA's
 # public key's (`rsa::spki_components`, `pkcs1_components`), and RSA's private
 # key's (`rsa::private_components`, `pkcs8_private_components`), with the
-# `pkcs8::Key::decode` they call; the ASN.1 parsing all of them call; and the
-# OIDs of the curves rind's targets prove, which `C::oid()` returns. Each is
+# ML-DSA private and public keys' (`ml_dsa::decode_pkcs8`, `decode_spki`), the `pkcs8::Key::decode` they
+# call, the ASN.1 parsing all of them call, and the OIDs of the curves and
+# ML-DSA parameter sets rind's targets prove. Each is
 # the same Rust on every target, generic over no curve, and returns only
 # slices of its input, a `bool`, and errors, which mean the same in every
 # namespace, so one proof under `proofs/Rind/Der/` covers them all. Aeneas's
@@ -3572,6 +3716,11 @@ extract_der() {
         --start-from crate::high::rsa::pkcs1_components \
         --start-from crate::high::rsa::private_components \
         --start-from crate::high::rsa::pkcs8_private_components \
+        --start-from crate::high::signature::ml_dsa::decode_pkcs8 \
+        --start-from crate::high::signature::ml_dsa::decode_spki \
+        --start-from crate::high::asn1::oid::id_ml_dsa_44 \
+        --start-from crate::high::asn1::oid::id_ml_dsa_65 \
+        --start-from crate::high::asn1::oid::id_ml_dsa_87 \
         --start-from crate::high::asn1::oid::id_prime256v1 \
         --start-from crate::high::asn1::oid::secp384r1 \
         --start-from crate::high::asn1::oid::secp521r1 \
@@ -3647,6 +3796,7 @@ extract_argon2() {
             --opaque 'crate::low::generic::argon2::_::new' \
             --opaque 'crate::low::generic::argon2::_::push' \
             --opaque 'crate::low::generic::argon2::_::block' \
+            --opaque 'crate::low::generic::argon2::_::prefetch' \
             --opaque 'crate::low::generic::argon2::_::compress' \
             --opaque 'crate::low::generic::argon2::_::g' \
             --opaque crate::mid::argon2::seed_block \
@@ -3694,7 +3844,7 @@ export CARGO_TARGET_DIR=$prove_target
 
 # Every family in translation order; a scoped run keeps those
 # `admin/lean-translations` selects.
-families=(Sha256x8Ops X86_64 Aarch64 X86_64.MlKem Aarch64.MlKem Der Argon2 Armv7 Portable Mcu)
+families=(Sha256x8Ops X86_64 Aarch64 X86_64.MlKem Aarch64.MlKem Der Argon2 Armv7 Portable Portable.MlKem Mcu)
 if [[ ${#modules[@]} -gt 0 ]]; then
     for module in "${modules[@]}"; do
         case "$module" in
@@ -3895,7 +4045,7 @@ translating extract x86_64 X86_64 "${hashes[@]}" "${assembly[@]}" "${x86_64_chec
     --start-from crate::aead::Key \
     --start-from crate::aead::AlgorithmId \
     --opaque crate::aead::Algorithm \
-    --opaque crate::aead::Sealer \
+    --opaque crate::aead::Expanded \
     --opaque crate::aead::Ops \
     --start-from '{impl crate::aead::Cipher for crate::mid::chacha20poly1305::ChaCha20Poly1305}' \
     --start-from crate::mid::xchacha20poly1305::XChaCha20Poly1305::new \
@@ -4103,7 +4253,7 @@ translating extract aarch64 Aarch64 "${hashes[@]}" "${assembly[@]}" "${mldsa[@]}
     --start-from crate::aead::Key \
     --start-from crate::aead::AlgorithmId \
     --opaque crate::aead::Algorithm \
-    --opaque crate::aead::Sealer \
+    --opaque crate::aead::Expanded \
     --opaque crate::aead::Ops \
     --start-from '{impl crate::aead::Cipher for crate::mid::chacha20poly1305::ChaCha20Poly1305}' \
     --start-from crate::mid::xchacha20poly1305::XChaCha20Poly1305::new \
@@ -4147,6 +4297,9 @@ translating extract_family x86_64 X86_64 MlKem "${mlkem[@]}" "${x86_64_checking[
     --start-from crate::low::generic::mlkem::mlkem_compress_d10 \
     --start-from crate::low::generic::mlkem::mlkem_compress_d11 \
     --include crate::low::generic::mlkem_poly \
+    --include crate::low::ct \
+    --opaque crate::low::ct::opaque_u32 \
+    --opaque crate::low::ct::opaque_u64 \
     --include crate::low::x86_64::mlkem \
     --opaque crate::low::x86_64::mlkem::MLKEM_REJ_UNIFORM_TABLE \
     --include crate::low::x86_64::mlkem_sample_poly_ntt_8x \
@@ -4169,8 +4322,23 @@ translating extract_argon2
 # The AEAD key's conversion from HKDF's output, which the portable backend,
 # having no AEAD model, leaves out.
 aead_key_from=(--start-from '{impl core::convert::From for crate::aead::Key}')
-translating extract_kdf x86_64 X86_64 "${aead_key_from[@]}"
-translating extract_kdf aarch64 Aarch64 "${aead_key_from[@]}" --include crate::mid::pbkdf2_vg \
+# HPKE's key schedule above HKDF, which the portable backend, having no AEAD
+# model, leaves out too: RFC 9180's `LabeledExtract` and `LabeledExpand`, a
+# DHKEM's `ExtractAndExpand`, and base mode's `KeySchedule` and `Export`,
+# which `proofs/Rind/X86_64/Hpke.lean` proves. The schedule starts with
+# the shared secret, so it needs no agreement or SHAKE256 translation.
+hpke=(
+    --start-from crate::high::hpke::SharedSecret::dh
+    --start-from crate::high::hpke::SharedSecret::kem
+    --start-from crate::high::hpke::KeySchedule::new
+    --start-from crate::high::hpke::KeySchedule::exporter
+    --start-from crate::high::hpke::schedule
+    --start-from crate::high::hpke::Exporter::schedule
+    --start-from crate::high::hpke::Exporter::export
+    --opaque crate::high::agreement
+)
+translating extract_kdf x86_64 X86_64 "${aead_key_from[@]}" "${hpke[@]}"
+translating extract_kdf aarch64 Aarch64 "${aead_key_from[@]}" "${hpke[@]}" --include crate::mid::pbkdf2_vg \
     --include 'crate::mid::sha1::_::BLOCK_SZ' --include 'crate::mid::sha1::_::OUTPUT_SZ' \
     --include 'crate::mid::sha2::_::BLOCK_SZ' --include 'crate::mid::sha2::_::OUTPUT_SZ'
 translating extract_armv7
@@ -4204,6 +4372,17 @@ CARGO_TARGET_DIR=$portable_target RUSTFLAGS=$portable_cfg translating extract x8
     --include crate::low::generic::limb64::limbs \
     --include crate::low::generic::limb64::mont
 CARGO_TARGET_DIR=$portable_target RUSTFLAGS=$portable_cfg translating extract_kdf x86_64 Portable
+# Both VG probes return None here. Translate the empty tokens and their
+# methods with the polynomial arithmetic, without an assembly boundary.
+CARGO_TARGET_DIR=$portable_target RUSTFLAGS=$portable_cfg translating extract_family x86_64 Portable MlKem "${mlkem[@]}" \
+    --include crate::low::generic::mlkem \
+    --include crate::low::generic::mlkem_poly \
+    --include crate::low::generic::mlkem768_vg \
+    --include crate::low::ct \
+    --opaque crate::low::ct::opaque_u32 \
+    --opaque crate::low::ct::opaque_u64 \
+    --include crate::mid::rng \
+    --start-from '{impl crate::mid::rng::RandomSource for crate::mid::rng::SystemRandom}::fill'
 
 # The portable backend on 32-bit microcontrollers, `target_os = "espidf"` or
 # `"none"`, whose SHA-2 differs from the other targets': SHA-384/512 is the
@@ -4215,10 +4394,22 @@ CARGO_TARGET_DIR=$portable_target RUSTFLAGS=$portable_cfg translating extract_kd
 # `low::generic::sum64` resolves to its `Wide` sum here, not the `Split`
 # Xtensa runs, which the host tests check against `Wide`.
 # `proofs/Rind/Mcu/Sha256IramModel.lean` models the window and the two raw
-# pointer cursors it leaves opaque. The hashes alone: no other operation
-# differs here.
-mcu_cfg='--cfg rind_portable --cfg rind_sha256_iram --cfg getrandom_backend="custom"'
+# pointer cursors it leaves opaque. Force the 26-bit Poly1305 and translate
+# the 32-bit portable ChaCha20 and rolled HChaCha20 with their AEAD callers.
+mcu_cfg='--cfg rind_poly1305_split --cfg rind_poly1305_32 --cfg rind_portable --cfg rind_sha256_iram --cfg getrandom_backend="custom"'
 CARGO_TARGET_DIR=$prove_target-mcu RUSTFLAGS=$mcu_cfg translating extract armv7a-none-eabi Mcu "${hashes[@]}" \
+    --start-from '{impl crate::mid::rng::RandomSource for crate::mid::rng::SystemRandom}' \
+    --start-from '{impl crate::aead::Cipher for crate::mid::chacha20poly1305::ChaCha20Poly1305}' \
+    --start-from crate::mid::xchacha20poly1305::XChaCha20Poly1305::new \
+    --start-from crate::mid::xchacha20poly1305::XChaCha20Poly1305::encrypt \
+    --start-from crate::mid::xchacha20poly1305::XChaCha20Poly1305::decrypt \
+    --start-from crate::aead::Key --start-from crate::aead::AlgorithmId \
+    --opaque crate::aead::Algorithm --opaque crate::aead::Expanded --opaque crate::aead::Ops \
+    --opaque crate::mid::aes_gcm \
+    --include crate::low::portable::chacha20 \
+    --include crate::low::generic::chacha20poly1305 \
+    --include crate::low::generic::poly1305_32 \
+    --opaque crate::low::generic::poly1305_32::words::aligned \
     --include crate::low::portable::sha \
     --opaque crate::low::portable::sha::iram::RoundConstants \
     --opaque crate::low::portable::sha::iram::Window \
@@ -4238,8 +4429,9 @@ CARGO_TARGET_DIR=$prove_target-mcu RUSTFLAGS=$mcu_cfg translating extract armv7a
 translated
 family_lean X86_64 MlKem
 family_lean Aarch64 MlKem
+family_lean Portable MlKem
 
-mkdir -p proofs/Rind/Aarch64/Kdf proofs/Rind/Aarch64/MlKem
+mkdir -p proofs/Rind/{Aarch64,Portable}/{Kdf,MlKem}
 # P-256's generator multiplication and its table differ per target, so each
 # target has its own `P256Base` stating it, and `P256KeyCheck` for the key
 # check x86_64 shortcuts; key generation and ECDSA above them are shared.
@@ -4298,19 +4490,20 @@ sed 's/P-256/P-384/g; s/P256/P384/g; s/p256/p384/g; s/257/385/g; s/ 256 / 384 /
 for file in Dispatch QuicDispatch P256Dispatch P256Agree P384Dispatch P521Dispatch X25519Bytes X25519 P384 P384Table P384Keygen \
     P521 P521Table P521Keygen P521KeyLoad DigestAlgorithm \
     DigestDispatch Sha512Context Sha512 ChaCha20 SignatureBuffer Ed25519 HalfSize \
-    Blockwise Sha Hmac HkdfExpand Xmd Kdf/TypesExternal Kdf/FunsExternal \
+    Blockwise Sha Md5 Hmac HkdfExpand Xmd Kdf/TypesExternal Kdf/FunsExternal \
     HmacApi DigestApi Hkdf Pbkdf2 Sha3 AesCipher HkdfAes AesModesApi AesKw P256 EcdsaDispatch Naf P256Ecdsa P256Signature \
     P256Sum P384Ecdsa P384Signature P384Sum P521Ecdsa P521Signature KeyLoad EcdsaPublicKey MlKemCoding MlKemCbd MlKemTail MlKem/TypesExternal MlKem/FunsExternal AeadDispatch AeadVec ChaCha20Poly1305Api XWingModel XWing KemModel HashToCurve NistBytes NistHash NistScalars NistSuites NistKeys NistPoints Field25519 Ristretto255 RistrettoHash RistrettoRadix RistrettoMul Vrf OprfGroup OprfP384 OprfP256 VrfP256 FrostGroup FrostApi FrostP256; do
     sed 's/X86_64/Aarch64/g; s/x86_64/aarch64/g' "proofs/Rind/X86_64/$file.lean" >"proofs/Rind/Aarch64/$file.lean"
 done
 # AArch64 derives the assembly contracts from its own theorems and shares
-# the proof of `ct_equal` that applies them.
+# the proofs of `low::ct::is_zero` and of `ct_equal`, which applies them.
 {
     printf '%s\n' 'module' 'public import Rind.Aarch64.CtEqualBindings' \
         '@[expose] public section' 'open Aeneas Aeneas.Std Result' '' 'namespace rind.aarch64' ''
-    sed -n '/^theorem ct_equal_diff/,$p' proofs/Rind/X86_64/CtEqual.lean | sed 's/x86_64/aarch64/g'
+    sed -n '/^\/-- The flag `low::ct::is_zero` folds/,$p' proofs/Rind/X86_64/CtEqual.lean | sed 's/x86_64/aarch64/g'
 } >proofs/Rind/Aarch64/CtEqual.lean
-if ! grep -q '^theorem ct_equal_spec ' proofs/Rind/Aarch64/CtEqual.lean; then
+if ! grep -q '^theorem is_zero_spec ' proofs/Rind/Aarch64/CtEqual.lean ||
+    ! grep -q '^theorem ct_equal_spec ' proofs/Rind/Aarch64/CtEqual.lean; then
     echo "admin/prove: x86_64's shared ct_equal proof was not found" >&2
     exit 1
 fi
@@ -4327,32 +4520,40 @@ vg_hmac_none Aarch64
 sed 's/X86_64/Aarch64/g; s/x86_64/aarch64/g
     s/bignum_\(mul\|sqr\)_p521_mux_spec _hr /bignum_\1_p521_spec /' \
     proofs/Rind/X86_64/P521Msm.lean >proofs/Rind/Aarch64/P521Msm.lean
-# ML-KEM's construction is proven once for every parameter set, over the
-# names each target's own `MlKemLayout.lean` gives its routines and their
-# NTT-domain layout; aarch64's copies drop what only x86_64's translation
-# needs, between `-- BEGIN x86_64` and `-- END x86_64`, and the hypothesis
-# that x86_64's AVX-512 probe answers for a rank-4 matrix, `Probes8x`, since
-# aarch64 samples every rank four ways.
+# Both targets use the four-way sampler at every rank. Only x86_64 has
+# Probes8x, interleaved keygen or VG key pairs. Portable also has no VG
+# encapsulation, and its RunsSha3 has no CPU checks after the entry guard.
+# X-Wing's API proof has no portable copy.
 mlkem_copies=(MlKemPoly MlKemPke MlKemEncrypt MlKemSample MlKemKeygen MlKemKem MlKemDecapKey MlKemApi)
-for file in "${mlkem_copies[@]}"; do
-    sed '/-- BEGIN x86_64/,/-- END x86_64/d; s/X86_64/Aarch64/g; s/x86_64/aarch64/g
-        s/ (h8x : Probes8x (k ps))//g
-        s/ (h8x : Probes8x k)//g
-        s/ h8x\b//g' \
-        "proofs/Rind/X86_64/$file.lean" >"proofs/Rind/Aarch64/$file.lean"
+for dir in Aarch64 Portable; do
+    files=("${mlkem_copies[@]}")
+    [[ $dir == Portable ]] || files+=(XWingApi)
+    edits=()
+    if [[ $dir == Portable ]]; then
+        edits+=(-e '/-- BEGIN vg_encaps/,/-- END vg_encaps/d; s/^\( *\)-- portable: /\1/
+            s/low\.x86_64\.mlkem768_vg/low.generic.mlkem768_vg/g
+            s/\(ct_equal_word_spec\|reduced_spec hv ps P hP\) h\.2\.1/\1 h.2/g')
+    fi
+    for file in "${files[@]}"; do
+        sed "${edits[@]}" -e '/-- BEGIN x86_64/,/-- END x86_64/d
+            s/ (h8x : Probes8x (k ps))//g
+            s/ (h8x : Probes8x k)//g
+            s/ h8x\b//g' -e "s/X86_64/$dir/g; s/x86_64/${dir,,}/g" \
+            "proofs/Rind/X86_64/$file.lean" >"proofs/Rind/$dir/$file.lean"
+    done
+    copies=("${files[@]/#/proofs/Rind/$dir/}")
+    if translates "$dir" && grep -n 'h8x\|Probes8x\|Sample8x' "${copies[@]/%/.lean}" >&2; then
+        echo "admin/prove: $dir's ML-KEM copies still name x86_64's eight-way sampler" >&2
+        exit 1
+    fi
 done
-mlkem_copies=("${mlkem_copies[@]/#/proofs/Rind/Aarch64/}")
-if translates Aarch64 && grep -n 'h8x\|Probes8x\|Sample8x' "${mlkem_copies[@]/%/.lean}" >&2; then
-    echo "admin/prove: aarch64's ML-KEM copies still name x86_64's eight-way sampler" >&2
-    exit 1
-fi
 # ML-DSA's operations are proven once, over the names each target's own
 # `MlDsaRoutines.lean` gives its routines' specs and their NTT-domain order.
 # x86_64's wrappers run s2n-bignum's AVX2 routines where `HasAvx2` holds, a
 # hypothesis aarch64's copies drop, since aarch64 calls its routines directly.
 for file in MlDsaPack MlDsaHints MlDsaBall MlDsaW1 MlDsaExpand MlDsaExpandS MlDsaMask MlDsaVerify \
     MlDsaVerifyFips MlDsaApi MlDsaPackZ MlDsaKeyPack MlDsaComputeT MlDsaKeygen MlDsaKeyPair MlDsaLoad \
-    MlDsaSign MlDsaSignFips MlDsaSignApi; do
+    MlDsaSign MlDsaSignFips MlDsaSignApi MlDsaStream MlDsaPkcs8 MlDsaSpki; do
     sed 's/X86_64/Aarch64/g; s/x86_64/aarch64/g
         s/ (havx : MlDsaRoutines\.HasAvx2)//g
         s/ havx\b//g' "proofs/Rind/X86_64/$file.lean" >"proofs/Rind/Aarch64/$file.lean"
@@ -4411,12 +4612,14 @@ if translates Aarch64; then
         exit 1
     fi
 fi
-# So does `HkdfAead`, whose AES-GCM proofs are over aarch64's `AesGcmAead`.
-sed 's/X86_64/Aarch64/g; s/x86_64/aarch64/g
-    s/^public import Rind\.Aarch64\.AesGcmApi$/public import Rind.Aarch64.AesGcmAead/
-    s/(h : RunsAesGcm)/(h : RunsAesGcm alg)/
-    s/(rind\.aarch64\.aes_gcm_new h alg /(rind.aarch64.aes_gcm_new alg h /' \
-    proofs/Rind/X86_64/HkdfAead.lean >proofs/Rind/Aarch64/HkdfAead.lean
+# Both key schedules use aarch64's algorithm-specific AES-GCM precondition.
+for file in HkdfAead Hpke; do
+    sed 's/X86_64/Aarch64/g; s/x86_64/aarch64/g
+        s/^public import Rind\.Aarch64\.AesGcmApi$/public import Rind.Aarch64.AesGcmAead/
+        s/(h : RunsAesGcm)/(h : RunsAesGcm alg)/
+        s/(rind\.aarch64\.aes_gcm_new h alg /(rind.aarch64.aes_gcm_new alg h /' \
+        "proofs/Rind/X86_64/$file.lean" >"proofs/Rind/Aarch64/$file.lean"
+done
 if translates Aarch64; then
     if [[ $(grep -cF '(h : RunsAesGcm alg)' proofs/Rind/Aarch64/HkdfAead.lean) != 2 ]] ||
         ! grep -qx 'public import Rind.Aarch64.AesGcmAead' proofs/Rind/Aarch64/HkdfAead.lean ||
@@ -4425,26 +4628,59 @@ if translates Aarch64; then
         exit 1
     fi
 fi
+# Hostile-input panic freedom is x86_64's corollaries with the target renamed,
+# without the sections marked as x86_64's alone, RSA's and the AVX-512 IFMA
+# Ed25519 verifiers', which aarch64 does not prove, with the lines marked as
+# aarch64's in their place, and without the hypotheses aarch64's theorems drop.
+sed -e '/-- BEGIN x86_64/,/-- END x86_64/d' -e 's/^\( *\)-- aarch64: /\1/' -e 's/X86_64/Aarch64/g; s/x86_64/aarch64/g' \
+    -e 's/ (hmsm : Msm\.MsmRuns)//; s/ hmsm / /' -e 's/ (h8x : Probes8x (k ps))//g; s/ h8x\b//g' \
+    -e 's/ (havx : MlDsaRoutines\.HasAvx2)//g; s/ havx\b//g' \
+    proofs/Rind/X86_64/PanicFree.lean >proofs/Rind/Aarch64/PanicFree.lean
+if grep -n 'MsmRuns\|Ed25519MsmDispatch\|HasAvx2\|Probes8x\|-- aarch64: ' proofs/Rind/Aarch64/PanicFree.lean >&2; then
+    echo "admin/prove: aarch64's PanicFree.lean still names x86_64's dispatch or an unstripped aarch64 line" >&2
+    exit 1
+fi
 # The portable backend's hash, HMAC, KDF, and header-protection proofs are the
 # x86_64 ones with the target renamed, over its own block functions' contracts
 # in `Sha512Entry.lean` and `ShaBlocks.lean`, and its compares' proof in
 # `CtEqual.lean`.
-mkdir -p proofs/Rind/Portable/Kdf
-for file in QuicDispatch DigestAlgorithm DigestDispatch Sha512Context Sha512 ChaCha20 Blockwise Sha Hmac \
+for file in QuicDispatch DigestAlgorithm DigestDispatch Sha512Context Sha512 ChaCha20 Blockwise Sha Md5 Hmac \
     HkdfExpand Kdf/TypesExternal Kdf/FunsExternal HmacApi DigestApi Hkdf Pbkdf2 Sha3; do
     sed 's/X86_64/Portable/g; s/x86_64/portable/g; s/Rind\.Portable\.AwsLc/Rind.Portable.Sha512Entry/' \
         "proofs/Rind/X86_64/$file.lean" >"proofs/Rind/Portable/$file.lean"
 done
 vg_hmac_none Portable
+# Portable calls the same generic arithmetic as x86_64 without AVX2,
+# directly. The portable family needs no assembly models.
+for file in KemModel MlKemCoding MlKemCbd MlKemTail MlKemGeneric \
+    MlKemPortable MlKemPortableNtt MlKemPortableMul MlKemPortableBytes; do
+    sed '/-- BEGIN x86_64/,/-- END x86_64/d; s/X86_64/Portable/g; s/x86_64/portable/g' \
+        "proofs/Rind/X86_64/$file.lean" >"proofs/Rind/Portable/$file.lean"
+done
 sed -i '/Rind.Portable.AeadDispatch/d' proofs/Rind/Portable/Kdf/TypesExternal.lean
 sed -i '/-- BEGIN aead/,/-- END aead/d' proofs/Rind/Portable/Kdf/FunsExternal.lean
 # 32-bit microcontrollers' hash, HMAC, and header-protection proofs and
 # compares' models are the portable backend's with the namespace renamed, over
 # `Rind/Mcu/`'s own block functions' proofs: the Rust paths are the same.
-for file in QuicDispatch DigestAlgorithm DigestDispatch Sha512Context Sha512 ChaCha20 Blockwise Sha Hmac HmacDispatch VgHmac \
+for file in QuicDispatch DigestAlgorithm DigestDispatch Sha512Context Sha512 ChaCha20 Blockwise Sha Md5 Hmac HmacDispatch VgHmac \
     HmacApi DigestApi Compare CtEqual; do
     sed 's/Rind\.Portable/Rind.Mcu/g; s/rind\.portable/rind.mcu/g' "proofs/Rind/Portable/$file.lean" >"proofs/Rind/Mcu/$file.lean"
 done
+# The portable cipher uses the same single-block loop as scalar x86_64.
+sed 's/X86_64/Mcu/g; s/x86_64/mcu/g' \
+    proofs/Rind/X86_64/ChaCha20Generic.lean >proofs/Rind/Mcu/ChaCha20Generic.lean
+# Share the quote-checked AEAD dispatch and buffer model. The Mcu
+# translation includes only ChaCha20-Poly1305, so reject AES keys.
+sed -e 's/X86_64/Mcu/g; s/x86_64/mcu/g' \
+    -e '/^The model departs from the Rust in four ways/c\
+The MCU model covers only ChaCha20-Poly1305 and XChaCha20-Poly1305. It omits\
+the AES statics and fails on an AES key. The shared dispatch model also\
+makes the following simplifications and adds no axiom.' \
+    -e '/^\/-- The `AES_[0-9]*_GCM` static/,/^$/d' \
+    -e 's/^    | \.AesGcm key => aead\.Expanded\..*/    | .AesGcm _ => fail .panic/' \
+    proofs/Rind/X86_64/AeadDispatch.lean >proofs/Rind/Mcu/AeadDispatch.lean
+sed 's/X86_64/Mcu/g; s/x86_64/mcu/g' \
+    proofs/Rind/X86_64/AeadVec.lean >proofs/Rind/Mcu/AeadVec.lean
 # RSA verification's portable proofs, which admin/prove wrote from x86_64's
 # over `RsaMont.lean`, are parked in `proofs/parked/`, outside the `Rind`
 # library's glob, until quest/m1/rsa-verify-portable-four-product.md
@@ -4463,10 +4699,13 @@ for file in QuicDispatch Dispatch P256Dispatch P384Dispatch P521Dispatch ChaCha2
     sed 's/X86_64/Armv7/g; s/x86_64/armv7/g; s/low\.armv7\.cpu/low.arm.cpu/g; s/Rind\.Armv7\.S2nBignum/Rind.Armv7.Curve25519/; s/low\.armv7\.curve25519_ifma\.Curve25519Ifma/low.arm.cpu.HaveNeon/g; s/CurveIfmaLadder/NeonCheck/g; s/CurveIfma/NeonCheck/g; s/Rind\.Armv7\.AwsLc/Rind.Armv7.Sha512Entry/' \
         "proofs/Rind/X86_64/$file.lean" >"proofs/Rind/Armv7/$file.lean"
 done
-# armv7 translates the SHA-1 and SHA-256 Hash impls and their contexts.
-sed 's/X86_64/Armv7/g; s/x86_64/armv7/g' \
-    proofs/Rind/X86_64/Sha.lean >proofs/Rind/Armv7/Sha.lean
-# Keep the shared digest dispatch model's SHA-1 and SHA-256 paths and fail outside them.
+# armv7 translates the SHA-1 and SHA-256 Hash impls and their contexts, and
+# MD5, whose proof is every target's.
+for file in Sha Md5; do
+    sed 's/X86_64/Armv7/g; s/x86_64/armv7/g' \
+        "proofs/Rind/X86_64/$file.lean" >"proofs/Rind/Armv7/$file.lean"
+done
+# Keep the shared digest dispatch model's SHA-1, SHA-256, and MD5 paths and fail outside them.
 sed '/^-- BEGIN other digests$/,/^-- END other digests$/d; s/^  -- armv7: /  /; s/X86_64/Armv7/g; s/x86_64/armv7/g' \
     proofs/Rind/X86_64/DigestDispatch.lean >proofs/Rind/Armv7/DigestDispatch.lean
 # HMAC over SHA-1 and SHA-256 is x86_64's proof with the target renamed, over
@@ -4583,6 +4822,7 @@ fi
     for row in \
         "x86/proofs/mldsa_ntt mldsa_complete_qdata completeQdata Int" \
         "common/mlkem_mldsa mldsa_pointwise_consts pointwiseConsts Int" \
+        "common/mlkem_mldsa mldsa_pointwise_acc_consts pointwiseAccConsts Int" \
         "x86/proofs/mldsa_rej_uniform_table mldsa_rej_uniform_table rejUniformTable Nat"; do
         read -r file name lean type <<<"$row"
         echo "/-- \`$name\`, from \`$file.ml\`. -/"
@@ -4647,7 +4887,7 @@ fi
 # column to the next, so a blank line inside one cannot hide its body. The
 # family's translation must take one; the target's, which `KemModel.lean` also
 # imports, is checked alike but may take none.
-for funs in proofs/Rind/{X86_64,Aarch64}/{MlKem/,}Funs.lean; do
+for funs in proofs/Rind/{X86_64,Aarch64,Portable}/{MlKem/,}Funs.lean; do
     # Check the translation made by this run before using it in a proof.
     family=${funs#proofs/Rind/}
     family=${family%/Funs.lean}

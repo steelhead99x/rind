@@ -762,6 +762,15 @@ theorem prefix_eq_step (prev blk : List U8) (c' : Nat) (hoff : c' * n < prev.len
 
 end
 
+/-- The AND of two words, each 1 when its condition holds and 0 when not. -/
+theorem and_val_ite {a b : U64} {p q : Prop} [Decidable p] [Decidable q]
+    (ha : a.val = if p then 1 else 0) (hb : b.val = if q then 1 else 0) :
+    (a &&& b).val = if p ∧ q then 1 else 0 := by
+  have hA : a = if p then 1#u64 else 0#u64 := UScalar.eq_of_val_eq (by rw [ha]; split <;> rfl)
+  have hB : b = if q then 1#u64 else 0#u64 := UScalar.eq_of_val_eq (by rw [hb]; split <;> rfl)
+  subst hA hB
+  by_cases hp : p <;> by_cases hq : q <;> simp [hp, hq]
+
 theorem verify_loop_spec (a : high.hmac.Algorithm) (hr : RunsHmac a)
     (P : List Byte) (k : high.hmac.Key) (hk : KeyOf a P k) (salt : List U8)
     (salted : high.hmac.Streaming) (hs : StreamOf a P salt salted)
@@ -769,12 +778,12 @@ theorem verify_loop_spec (a : high.hmac.Algorithm) (hr : RunsHmac a)
     (iterations : core.num.nonzero.NonZero U32 core.num.niche_types.NonZeroU32Inner)
     (hash_len : Usize) (hhl : hash_len.val = tagLen a) (prev : Slice U8)
     (hK : (prev.length + tagLen a - 1) / tagLen a ≤ U32.max) (it : BlockIter) (i' : Nat)
-    (equal : Bool) (hz : ZipAt (tagLen a) prev.length i' it)
-    (heq : equal = true ↔ (bv prev.val).take (i' * tagLen a) =
-      (blocksOut (pbT (hmacOf a) P (bv salt) iterations.val) i').take prev.length) :
+    (equal : U64) (hz : ZipAt (tagLen a) prev.length i' it)
+    (heq : equal.val = if (bv prev.val).take (i' * tagLen a) =
+      (blocksOut (pbT (hmacOf a) P (bv salt) iterations.val) i').take prev.length then 1 else 0) :
     high.pbkdf2.Rind.verify_loop it k iterations prev salted hash_len equal ⦃ r =>
-      r = true ↔ bv prev.val = (blocksOut (pbT (hmacOf a) P (bv salt) iterations.val)
-        ((prev.length + tagLen a - 1) / tagLen a)).take prev.length ⦄ := by
+      r.val = if bv prev.val = (blocksOut (pbT (hmacOf a) P (bv salt) iterations.val)
+        ((prev.length + tagLen a - 1) / tagLen a)).take prev.length then 1 else 0 ⦄ := by
   have hn := tagLen_pos a
   have hT : ∀ i, (pbT (hmacOf a) P (bv salt) iterations.val (i + 1)).length = tagLen a :=
     fun i => pbT_length _ _ _ _ (fun x => hmacOf_length a P x hr) _ _
@@ -782,8 +791,8 @@ theorem verify_loop_spec (a : high.hmac.Algorithm) (hr : RunsHmac a)
   unfold high.pbkdf2.Rind.verify_loop
   apply loop.spec_decr_nat (fun x => prev.length - x.1.snd.iter.start.val)
     (fun x => ∃ i', ZipAt (tagLen a) prev.length i' x.1 ∧
-      (x.2 = true ↔ (bv prev.val).take (i' * tagLen a) =
-        (blocksOut (pbT (hmacOf a) P (bv salt) iterations.val) i').take prev.length))
+      (x.2.val = if (bv prev.val).take (i' * tagLen a) =
+        (blocksOut (pbT (hmacOf a) P (bv salt) iterations.val) i').take prev.length then 1 else 0))
   · rintro ⟨it, equal⟩ ⟨i', hz, heq⟩
     simp only at hz heq ⊢
     unfold high.pbkdf2.Rind.verify_loop.body
@@ -792,9 +801,10 @@ theorem verify_loop_spec (a : high.hmac.Algorithm) (hr : RunsHmac a)
     rcases o with _ | ⟨idx, off⟩
     · simp only [WP.uncurry'] at ho
       refine (WP.spec_ok _).mpr ?_
-      show equal = true ↔ _
-      rw [heq, List.take_of_length_le (by rw [bv_length]; exact ho),
-        blocksOut_take_ceil _ _ hT hn _ _ ho]
+      show equal.val = _
+      rw [heq]
+      exact if_congr (by rw [List.take_of_length_le (by rw [bv_length]; exact ho),
+        blocksOut_take_ceil _ _ hT hn _ _ ho]) rfl rfl
     · simp only [WP.uncurry'] at ho
       obtain ⟨hidx, hoff, hlt, hz'⟩ := ho
       dsimp only
@@ -807,8 +817,9 @@ theorem verify_loop_spec (a : high.hmac.Algorithm) (hr : RunsHmac a)
       step as ⟨s1, hs1v, hs1l⟩
       step as ⟨i2, hi2⟩
       step as ⟨s2, hs2v, hs2l⟩
-      apply WP.spec_bind (ct_equal_spec hr.held _ _)
-      rintro _ rfl
+      apply WP.spec_bind (ct_equal_word_spec hr.held _ _)
+      rintro w hw
+      simp only [lift, bind_ok]
       have hlenv : len.val = min (tagLen a) (prev.length - i' * tagLen a) := by
         rw [hlen, core.cmp.impls.OrdUsize.min_val, hhl, hi1, hol, hoff]
       have hT1 : bv s.val = pbT (hmacOf a) P (bv salt) iterations.val (i' + 1) := by
@@ -822,7 +833,8 @@ theorem verify_loop_spec (a : high.hmac.Algorithm) (hr : RunsHmac a)
       refine ⟨⟨i' + 1, hz', ?_⟩, zipAt_measure _ _ _ _ _ hz hz' hn hlt⟩
       have := prefix_eq_step _ _ hT prev.val s.val i' (by rw [hpl]; exact hlt) hT1
       rw [hpl] at this
-      rw [this, Bool.and_eq_true, heq, hs1, hs2, decide_eq_true_iff]
+      rw [and_val_ite heq hw]
+      exact if_congr (by rw [this, hs1, hs2]) rfl rfl
   · exact ⟨i', hz, heq⟩
 
 theorem rind_verify_spec (a : high.hmac.Algorithm) (hr : RunsHmac a)
@@ -866,14 +878,23 @@ theorem rind_verify_spec (a : high.hmac.Algorithm) (hr : RunsHmac a)
     have hz := zipAt_start prev.length n (Slice.len prev) hlv
     rw [hnv] at hz
     apply WP.spec_bind (verify_loop_spec a hr P k hk salt.val salted hsd hm iterations n hnv
-      prev hc _ 0 true hz (by simp [blocksOut]))
+      prev hc _ 0 1#u64 hz (by simp [blocksOut]))
     intro eq heq
     simp only [low.ct.into_public, bind_ok, ← pbkdf2_eq] at heq ⊢
-    by_cases hb : eq = true
-    · simp only [hb, ↓reduceIte, (heq.mp hb), not_true_eq_false, WP.spec_ok]
-    · have : ¬ bv prev.val = pbkdf2 (hmacOf a) (tagLen a) P (bv salt.val) iterations.val
-          prev.length := fun h => hb (heq.mpr h)
-      simp only [hb, this, Bool.false_eq_true, not_true_eq_false, ↓reduceIte, WP.spec_ok]
+    by_cases hb : bv prev.val = pbkdf2 (hmacOf a) (tagLen a) P (bv salt.val) iterations.val
+        prev.length
+    · simp only [hb, ↓reduceIte] at heq ⊢
+      have : eq = 1#u64 := UScalar.eq_of_val_eq (by rw [heq]; rfl)
+      subst this
+      split
+      · simp
+      · contradiction
+    · simp only [hb, ↓reduceIte] at heq ⊢
+      have : eq = 0#u64 := UScalar.eq_of_val_eq (by rw [heq]; rfl)
+      subst this
+      split
+      · contradiction
+      · simp
   · simp only [hc, not_false_eq_true, ↓reduceIte,
       core.result.Result.Insts.CoreOpsTry.branch, bind_ok,
       core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,

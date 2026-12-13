@@ -1,5 +1,6 @@
 module
 public import Aeneas
+public import Rind.Hide
 public import Rind.Portable.Types
 public import Rind.Portable.Compare
 @[expose] public section
@@ -19,6 +20,18 @@ a hypothesis. -/
 
 opaque low.generic.sha1.sha1_compress_blocks
   : Array Std.U32 5#usize → Slice Std.U8 → Result (Array Std.U32 5#usize)
+
+/-- `low::ct::opaque_u64`, the value barrier `low::ct::opaque` runs: an empty
+inline assembly block, or `core::hint::black_box` where rind has none, that
+hides its operand from the compiler and returns it unchanged, so the identity
+here. -/
+def low.ct.opaque_u64 (x : Std.U64) : Result Std.U64 :=
+  ok x
+
+/-- `low::ct::opaque_u32`, `opaque_u64`'s barrier on a 32-bit word, which the
+ML-KEM reduction's sign mask runs: the identity. -/
+def low.ct.opaque_u32 (x : Std.U32) : Result Std.U32 :=
+  ok x
 
 /-! The entry guard, which reads no input. -/
 
@@ -40,20 +53,9 @@ opaque mid.aes.Aes.encrypt_block
 opaque mid.aes.Aes.header_protection_mask
   : mid.aes.Aes → Array Std.U8 16#usize → Result (Array Std.U8 5#usize)
 
-/-! MD5, which no proof covers. -/
-
-opaque mid.md5.Md5State.new : Result mid.md5.Md5State
-
-opaque mid.md5.Md5State.finish_with
-  : mid.md5.Md5State → Slice Std.U8 → Result (Array Std.U8 16#usize)
-
-opaque mid.md5.Md5Context.new : Result mid.md5.Md5Context
-
-opaque mid.md5.Md5Context.update : mid.md5.Md5Context → Slice Std.U8 → Result mid.md5.Md5Context
-
-opaque mid.md5.Md5Context.finish : mid.md5.Md5Context → Result (Array Std.U8 16#usize)
-
-opaque mid.md5.Md5Context.Insts.CoreCloneClone.clone : mid.md5.Md5Context → Result mid.md5.Md5Context
+/-- `low::generic::hide::hide`, the barrier MD5's steps run, which
+`Rind.Hide` models. -/
+abbrev low.generic.hide.hide := rind.hide
 
 /-! RSA's DER key decoding, which every target runs as the same Rust and so
 translates once, in `Rind.Der`, where `Rind.Der.Keys` proves it. Its errors

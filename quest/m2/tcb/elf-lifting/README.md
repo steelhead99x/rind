@@ -10,4 +10,4 @@ Decided 2026-12-07 (maintainer, `/quest-plan`): ✅ share one automated symbolic
 
 - Always target `core::ptr::drop_in_place::<T>` (the concrete drop glue executing both user `Drop::drop` and all compiler-generated field destructors), not `<T as Drop>::drop` alone, because types such as `ed25519::KeyPair`, `aead::Key`, and `kem::DecapsulationKey` split whole-value wiping across field drops.
 - Keep the ELF-to-`RindIsa` lifter and symbolic/`bv_decide` checker automated so routine `rustc` bumps re-check without manual proof rewrites, failing loudly only on unwiped bytes, LLVM-inserted secret branches, semantic divergence, or newly emitted unmodeled instructions.
-- If `rind-fips` is ever revived from `archive/fips` ([retire-fips](/quest/m0/slim-down/retire-fips.md)), its service-epilogue stack-frame wiping can reuse the same lifter and zeroization postcondition checker.
+- If `rind-fips` is ever revived from the `archive/fips` tag, its service-epilogue stack-frame wiping can reuse the same lifter and zeroization postcondition checker.

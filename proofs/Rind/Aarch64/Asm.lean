@@ -387,7 +387,8 @@ macro_rules
       read_setV, c_setV, mem_setV, sp_setV, rd_setV, wr_setV, syms_setV, gpr_setMem, v_setMem, mem_setMem,
       sp_setMem, c_setMem, rd_setMem, wr_setMem, setV_setMem, decide_carry, decide_carry', mulHi_def,
       mulHi_def', adcV_def, VG.AArch64.Size.bits, Nat.reduceLT, Nat.reduceAdd, Nat.reduceMul, Nat.reduceMod,
-      Nat.reduceDiv, Nat.reducePow, Nat.lt_irrefl, Nat.ofNat_pos, and_self, and_true, true_and,
+      Nat.reduceDiv, Nat.reducePow, Int.reduceMod, Int.reduceAdd, Int.reduceNeg, Int.reduceLE,
+      Int.reduceLT, BitVec.ofInt_ofNat, Nat.lt_irrefl, Nat.ofNat_pos, and_self, and_true, true_and,
       reduceCtorEq, ↓reduceIte, ne_eq, not_false_eq_true, List.map_nil, List.map_cons, List.append_nil,
       List.nil_append, List.cons_append])
 

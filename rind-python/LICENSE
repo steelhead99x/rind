@@ -315,6 +315,17 @@ curve25519-dalek <https://github.com/dalek-cryptography/curve25519-dalek>
   Copyright (c) 2025-2026 The Beneficial AI Foundation. All rights reserved.
   License: BSD-3-Clause.
 
+fiat-crypto <https://github.com/mit-plv/fiat-crypto>
+
+  What: the files under rind/src/low/generic/fiat, which admin/import-fiat
+  takes from fiat-crypto's generated Rust at commit
+  67316f05d771f7f2db62beede59e9b56406a9efd, its fiat-crypto crate's 0.3.0
+  release: the P-256, P-384, and P-521 field arithmetic and the P-256 and
+  P-384 scalar arithmetic, on 64-bit and 32-bit words.
+  Copyright (c) 2015-2020 the fiat-crypto authors.
+  License: MIT OR Apache-2.0 OR BSD-1-Clause, which the files keep, taken
+  under Apache-2.0. fiat-crypto has no NOTICE file.
+
 ref-impl-simulation <https://github.com/Beneficial-AI-Foundation/ref-impl-simulation>
 
   What: proofs/Rind/Edwards.lean, the twisted Edwards group law from its

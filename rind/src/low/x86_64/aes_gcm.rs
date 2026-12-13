@@ -184,14 +184,15 @@ fn cipher<const ENC: bool>(
             return vaes.cipher::<ENC>(hw_key, initial_counter, ghash, cipher_inout);
         }
         GhashTable::Clmul(table) | GhashTable::Avx(table, _) => table.clmul(),
-        GhashTable::VaesAvx2(vaes, _) => Clmul(vaes.low_powers()),
-        GhashTable::Avx512(GhashTableAvx512 { vaes, .. }) => Clmul(vaes.low_powers()),
+        GhashTable::VaesAvx2(vaes, _) | GhashTable::Avx512(GhashTableAvx512 { vaes, .. }) => {
+            vaes.low_powers()
+        }
         GhashTable::Ssse3(_) | GhashTable::Nohw(_) => {
             return composed::<ENC>(key, ghash, initial_counter, aad, cipher_inout);
         }
     };
-    // SAFETY: only a `HaveAesHardware` token builds `hw_key`, and each table
-    // `table` views proves it, which proves AES-NI, PCLMULQDQ, and SSSE3.
+    // SAFETY: only a `HaveAesHardware` token builds `hw_key` or a `Clmul`
+    // such as `table`, which proves AES-NI, PCLMULQDQ, and SSSE3.
     unsafe { by8::<ENC>(hw_key, table, ghash, initial_counter, aad, cipher_inout) }
 }
 

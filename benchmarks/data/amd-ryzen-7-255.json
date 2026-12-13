@@ -2,6 +2,7 @@
   "schema": 1,
   "host": "amd-ryzen-7-255",
   "commit": "6ce8630f69429cc7c548d235dd681b01488d1f6d",
+  "main": "6ce8630f69429cc7c548d235dd681b01488d1f6d",
   "started": "2026-12-06T18:44:16+00:00",
   "cpu": {
     "model": "AMD Ryzen 7 255 w/ Radeon 780M Graphics",

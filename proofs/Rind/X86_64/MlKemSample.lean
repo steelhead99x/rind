@@ -822,14 +822,15 @@ theorem unpack_loop_spec (hv : Simd) (n : ℕ) (F : ℕ → Polynomial) (polys :
 each `F p` is what SHAKE128's first 256 candidates below `q` on its input
 hold. -/
 theorem coeffs_sample_spec (hv : Simd) (h : RunsSha3) (ps : ParameterSet) (h8x : Probes8x (k ps))
-    (inst : mid.mlkem.FixedArray (Mat ps) Poly) (hi : IsArray inst)
+    (inst : mid.mlkem.FixedArray (Mat ps) Poly) (hi : IsArray inst) (self : Mat ps × core.marker.PhantomData mid.mlkem.Ntt)
     (rho : Std.Array U8 32#usize) (transposed : Bool) (F : ℕ → Polynomial)
     (hF : ∀ p < (k ps : ℕ) * k ps, ∀ out : List I16, Sampled (matMsg (bv rho.val) transposed (k ps) p) out →
       Holds 0 3328 256 out (F p))
     (hH : ∀ p < (k ps : ℕ) * k ps, Halts (matMsg (bv rho.val) transposed (k ps) p)) :
-    mid.mlkem.CoeffsMNtt.sample inst rho transposed ⦃ r => NVHolds 0 3328 ((k ps : ℕ) * k ps) r.1.val F ⦄ := by
+    mid.mlkem.CoeffsMNtt.sample inst self rho transposed ⦃ r => NVHolds 0 3328 ((k ps : ℕ) * k ps) r.1.val F ⦄ := by
+  obtain ⟨t, pd⟩ := self
   unfold mid.mlkem.CoeffsMNtt.sample
-  simp only [hi.filled, hi.as_mut, bind_ok]
+  simp only [hi.as_mut]
   step as ⟨polys, back, hpv, hpl, hback⟩
   have hpl' : polys.length = (k ps : ℕ) * k ps := by rw [hpl, kkU_val]
   step with sample_ntt_spec hv h rho transposed (k ps) h8x polys hpl' (rank_k ps) hH as ⟨polys1, hl1, hs1⟩
@@ -852,23 +853,24 @@ theorem sampled_holds (B : 𝔹 34) (hH : Halts B.toList) (out : List I16) (hs :
 /-- `Coeffs::sample` without a termination hypothesis: it never fails, and if
 it returns, `SampleNTT` finishes on every matrix input. -/
 theorem coeffs_sample_dspec (hv : Simd) (h : RunsSha3) (ps : ParameterSet) (h8x : Probes8x (k ps))
-    (inst : mid.mlkem.FixedArray (Mat ps) Poly) (hi : IsArray inst)
+    (inst : mid.mlkem.FixedArray (Mat ps) Poly) (hi : IsArray inst) (self : Mat ps × core.marker.PhantomData mid.mlkem.Ntt)
     (rho : Std.Array U8 32#usize) (transposed : Bool) :
-    mid.mlkem.CoeffsMNtt.sample inst rho transposed ⦃ _ =>
+    mid.mlkem.CoeffsMNtt.sample inst self rho transposed ⦃ _ =>
       ∀ p < (k ps : ℕ) * k ps, Halts (matMsg (bv rho.val) transposed (k ps) p) ⦄div := by
   by_cases hH : ∀ p < (k ps : ℕ) * k ps, Halts (matMsg (bv rho.val) transposed (k ps) p)
   · have hlen (p : ℕ) : (matMsg (bv rho.val) transposed (k ps) p).length = 34 := by
       rw [matMsg_length, bv_length, rho.property]; rfl
     refine WP.dspec_mono (WP.spec_dspec _ _ _
-      (coeffs_sample_spec hv h ps h8x inst hi rho transposed
+      (coeffs_sample_spec hv h ps h8x inst hi self rho transposed
         (fun p => SampleNTT ((toB (matMsg (bv rho.val) transposed (k ps) p)).cast (hlen p)))
         (fun p hp out hs => by
           have hL : ((toB (matMsg (bv rho.val) transposed (k ps) p)).cast (hlen p)).toList =
               matMsg (bv rho.val) transposed (k ps) p := by simp [toB]
           exact sampled_holds _ (by rw [hL]; exact hH p hp) out (by rw [hL]; exact hs))
         hH)) (fun _ _ => hH)
-  · unfold mid.mlkem.CoeffsMNtt.sample
-    simp only [hi.filled, hi.as_mut, bind_ok]
+  · obtain ⟨t, pd⟩ := self
+    unfold mid.mlkem.CoeffsMNtt.sample
+    simp only [hi.as_mut]
     step as ⟨polys, back, _, hpl, _⟩
     have hpl' : polys.length = (k ps : ℕ) * k ps := by rw [hpl, kkU_val]
     step with sample_ntt_dspec hv h rho transposed (k ps) h8x polys hpl' (rank_k ps) as ⟨polys1, _, hs1⟩
@@ -894,10 +896,10 @@ open scoped Spec.Notations in
 FIPS 203's `SampleNTT(ρ ‖ i ‖ j)`, the matrix's entry in row `j` and column
 `i`, given that `SampleNTT` finishes on each. -/
 theorem sample_transposed_spec (hv : Simd) (h : RunsSha3) (ps : ParameterSet) (h8x : Probes8x (k ps))
-    (inst : mid.mlkem.FixedArray (Mat ps) Poly) (hi : IsArray inst)
+    (inst : mid.mlkem.FixedArray (Mat ps) Poly) (hi : IsArray inst) (self : Mat ps × core.marker.PhantomData mid.mlkem.Ntt)
     (rho : Std.Array U8 32#usize) (ρ : 𝔹 32) (hρ : bv rho.val = ρ.toList)
     (hH : ∀ i : ℕ, i < k ps → ∀ j : ℕ, j < k ps → Halts (ρ ‖ #v[(i : Byte)] ‖ #v[(j : Byte)]).toList) :
-    mid.mlkem.CoeffsMNtt.sample inst rho true ⦃ r =>
+    mid.mlkem.CoeffsMNtt.sample inst self rho true ⦃ r =>
       ∀ i : ℕ, i < k ps → ∀ j : ℕ, j < k ps →
         NHolds 0 3328 (r.1.val[(k ps : ℕ) * i + j]!).val (SampleNTT (ρ ‖ #v[(i : Byte)] ‖ #v[(j : Byte)])) ⦄ := by
   have hk := k_bounds ps
@@ -912,7 +914,7 @@ theorem sample_transposed_spec (hv : Simd) (h : RunsSha3) (ps : ParameterSet) (h
     rfl
   have hdiv (p : ℕ) (hp : p < (k ps : ℕ) * k ps) : p / k ps < k ps := by
     rw [Nat.div_lt_iff_lt_mul hK]; exact hp
-  apply WP.spec_mono (coeffs_sample_spec hv h ps h8x inst hi rho true
+  apply WP.spec_mono (coeffs_sample_spec hv h ps h8x inst hi self rho true
     (fun p => SampleNTT (ρ ‖ #v[((p / k ps : ℕ) : Byte)] ‖ #v[((p % k ps : ℕ) : Byte)]))
     (fun p hp out hs => sampled_holds _ (hH _ (hdiv p hp) _ (Nat.mod_lt _ hK)) out (by rw [← hmsg]; exact hs))
     (fun p hp => by rw [hmsg]; exact hH _ (hdiv p hp) _ (Nat.mod_lt _ hK)))
@@ -931,13 +933,13 @@ open scoped Spec.Notations in
 hypothesis: it never fails, and if it returns, `SampleNTT` finishes on every
 input. -/
 theorem sample_transposed_dspec (hv : Simd) (h : RunsSha3) (ps : ParameterSet) (h8x : Probes8x (k ps))
-    (inst : mid.mlkem.FixedArray (Mat ps) Poly) (hi : IsArray inst)
+    (inst : mid.mlkem.FixedArray (Mat ps) Poly) (hi : IsArray inst) (self : Mat ps × core.marker.PhantomData mid.mlkem.Ntt)
     (rho : Std.Array U8 32#usize) (ρ : 𝔹 32) (hρ : bv rho.val = ρ.toList) :
-    mid.mlkem.CoeffsMNtt.sample inst rho true ⦃ _ =>
+    mid.mlkem.CoeffsMNtt.sample inst self rho true ⦃ _ =>
       ∀ i : ℕ, i < k ps → ∀ j : ℕ, j < k ps → Halts (ρ ‖ #v[(i : Byte)] ‖ #v[(j : Byte)]).toList ⦄div := by
   have hk := k_bounds ps
   have hK : 0 < (k ps : ℕ) := by omega
-  refine WP.dspec_mono (coeffs_sample_dspec hv h ps h8x inst hi rho true) ?_
+  refine WP.dspec_mono (coeffs_sample_dspec hv h ps h8x inst hi self rho true) ?_
   intro _ hr i hi' j hj'
   have hij := mul_succ_le (k ps) i (k ps) hi'
   have := hr ((k ps : ℕ) * i + j) (by omega)
@@ -1038,6 +1040,15 @@ theorem decode_t_hat (ps : ParameterSet) (ek : EkBytes ps) (b : Std.Array U8 384
   apply toVec_congr
   rw [hb, sub_sub0 _ _ _ _ (by omega)]
 
+/-- `Decoded::boxed`: both fields zero, for their owner to fill in place. -/
+theorem boxed_eq {ps : ParameterSet} {X : Type} (P : Params ps X) (hP : IsSet ps P) :
+    mid.mlkem.Decoded.boxed P = ok {
+      t_hat_coeffs := (Std.Array.repeat (kU ps) (Std.Array.repeat 256#usize 0#i16), ()),
+      transpose_a_hat := (Std.Array.repeat (kkU ps) (Std.Array.repeat 256#usize 0#i16), ()) } := by
+  unfold mid.mlkem.Decoded.boxed
+  rw [zero_eq _ hP.vec, zero_eq _ hP.mat]
+  simp only [bind_ok, mid.mlkem.Coeffs]
+
 open scoped Spec.Notations in
 /-- `Decoded::new` of an encapsulation key decodes `t̂` and samples the
 transposed matrix, as `K-PKE.Encrypt` reads them from `ek`, exactly when
@@ -1067,6 +1078,7 @@ theorem decoded_new_spec (hv : Simd) (h : RunsSha3) (ps : ParameterSet) (h8x : P
     have hi1v : i1.val = 384 * k ps := by rw [hi1, hkU, Nat.mul_comm]
     step as ⟨t_hat, rho, htl, hrl, htv, hrv⟩
     have htl' : t_hat.length = 384 * k ps := by rw [htl, hi1v]
+    rw [boxed_eq P hP, bind_ok]
     step with decode_t_hat_spec hv ps P hP t_hat htl' as ⟨c, hc⟩
     obtain ⟨a1, ha1, ha1v⟩ := try_from32 rho (by rw [hrl, hi1v]; simp [Slice.length, hs, hek])
     rw [ha1]
@@ -1074,7 +1086,7 @@ theorem decoded_new_spec (hv : Simd) (h : RunsSha3) (ps : ParameterSet) (h8x : P
     have hρ : bv a1.val = (slice (toVec _ ek.val hek) (384 * k ps) 32).toList := by
       rw [ha1v, hrv, hs, hi1v, slice_toVec, MlKemCbd.toVec_toList, sub,
         List.take_of_length_le (by simp [hek])]
-    step with sample_transposed_spec hv h ps h8x P.FixedArraySelf_MatrixMlkemPolyInst hP.mat a1 _ hρ hH
+    step with sample_transposed_spec hv h ps h8x P.FixedArraySelf_MatrixMlkemPolyInst hP.mat (Std.Array.repeat (kkU ps) (Std.Array.repeat 256#usize 0#i16), ()) a1 _ hρ hH
       as ⟨c1, hc1⟩
     refine ⟨fun j hj => ?_, hc1⟩
     have htv' : toVec _ t_hat.val htl' = slice (toVec _ ek.val hek) 0 (384 * k ps) := by
@@ -1091,6 +1103,7 @@ theorem decoded_new_spec (hv : Simd) (h : RunsSha3) (ps : ParameterSet) (h8x : P
     have hi1v : i1.val = 384 * k ps := by rw [hi1, hkU, Nat.mul_comm]
     step as ⟨t_hat, rho, htl, hrl, htv, hrv⟩
     have htl' : t_hat.length = 384 * k ps := by rw [htl, hi1v]
+    rw [boxed_eq P hP, bind_ok]
     step with decode_t_hat_spec hv ps P hP t_hat htl' as ⟨c, _⟩
     obtain ⟨a1, ha1, ha1v⟩ := try_from32 rho (by rw [hrl, hi1v]; simp [Slice.length, hs, hek])
     rw [ha1]
@@ -1098,7 +1111,7 @@ theorem decoded_new_spec (hv : Simd) (h : RunsSha3) (ps : ParameterSet) (h8x : P
     have hρ : bv a1.val = (slice (toVec _ ek.val hek) (384 * k ps) 32).toList := by
       rw [ha1v, hrv, hs, hi1v, slice_toVec, MlKemCbd.toVec_toList, sub,
         List.take_of_length_le (by simp [hek])]
-    step with sample_transposed_dspec hv h ps h8x P.FixedArraySelf_MatrixMlkemPolyInst hP.mat a1 _ hρ as ⟨_, hH⟩
+    step with sample_transposed_dspec hv h ps h8x P.FixedArraySelf_MatrixMlkemPolyInst hP.mat (Std.Array.repeat (kkU ps) (Std.Array.repeat 256#usize 0#i16), ()) a1 _ hρ as ⟨_, hH⟩
     exact (WP.dspec_ok _).2 hH
 
 end MlKemSample

@@ -8,3 +8,9 @@ mod hpke;
 mod pair;
 mod quic;
 mod surfaces;
+
+#[cfg(not(target_family = "wasm"))]
+#[expect(deprecated, reason = "ring is a classical interoperability baseline")]
+fn ring_provider() -> rustls::crypto::CryptoProvider {
+    rustls::crypto::ring::default_provider()
+}
