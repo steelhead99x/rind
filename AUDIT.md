@@ -394,8 +394,8 @@ rustls without `std`, which no test builds; and the ignored test helpers
 
 ## `unsafe`
 
-`unsafe` appears only in `low`, rind-aws-lc-rs's KEM keys, the Python
-bindings, and test code. Every block in `rind` carries a `SAFETY:` comment,
+`unsafe` appears in `low`, the FIPS build's DRBG handle, rind-aws-lc-rs's
+KEM keys, the Python bindings, and test code. Every block in `rind` carries a `SAFETY:` comment,
 which clippy's `undocumented_unsafe_blocks` lint enforces in CI.
 CI's `admin/audit check` fails when `unsafe` (outside comments and literals)
 appears in an area the table does not name, or an area it names holds none.

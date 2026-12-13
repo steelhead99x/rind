@@ -863,7 +863,7 @@ fn schedule_keys(schedule: Schedule, transcript_hash: &[u8; 32]) -> Result<Keys,
 }
 
 /// The tag stays secret. A tag this side sends is declassified by [`sent`];
-/// one it only compares against the peer's stays secret through `ct_equal`.
+/// one it only compares against the peer's stays secret through `ct_equal_word`.
 fn mac<S>(key: &[u8], message: &[u8]) -> Confirm<S> {
     let tag = hmac::sign(&hmac::Key::new(&hmac::HMAC_SHA256, key), message);
     let mut bytes = [0u8; 32];

@@ -1364,7 +1364,7 @@ a fresh key's `hmac-sha384/32B` took 580.6 ns against VG's 593.8 (it took 1.17x
 VG's before, on the runner of the run before), `hmac-sha512/32B` 572.0 against
 606.5, and `hkdf-sha384/extract-expand` 1217 against 1196. Signing with a
 reused key uses its saved pad states. HMAC-DRBG uses the same key setup for
-ECDSA nonces.
+ECDSA nonces and the FIPS module's random generator.
 CPUs without FP16, including AMD's Zen 4 and 5, compress the pads separately.
 Zen 5 showed no gap.
 
