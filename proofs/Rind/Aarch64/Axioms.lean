@@ -5220,6 +5220,7 @@ A change here is a change to the trust base.
 /-- info: 'rind.aarch64.MlDsaStream.wrong_length' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
+ sha3_keccak_f1600_alt2_spec,
  sha3_keccak_f1600_alt_spec,
  sha3_keccak_f1600_spec] -/
 #guard_msgs in
@@ -5228,6 +5229,7 @@ A change here is a change to the trust base.
 /-- info: 'rind.aarch64.MlDsaStream.sign_mu' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
+ sha3_keccak_f1600_alt2_spec,
  sha3_keccak_f1600_alt_spec,
  sha3_keccak_f1600_spec] -/
 #guard_msgs in
@@ -5236,6 +5238,7 @@ A change here is a change to the trust base.
 /-- info: 'rind.aarch64.MlDsaStream.verify_mu' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
+ sha3_keccak_f1600_alt2_spec,
  sha3_keccak_f1600_alt_spec,
  sha3_keccak_f1600_spec] -/
 #guard_msgs in
@@ -5244,6 +5247,7 @@ A change here is a change to the trust base.
 /-- info: 'rind.aarch64.MlDsaStream.sign_eq' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
+ sha3_keccak_f1600_alt2_spec,
  sha3_keccak_f1600_alt_spec,
  sha3_keccak_f1600_spec] -/
 #guard_msgs in
@@ -5252,6 +5256,7 @@ A change here is a change to the trust base.
 /-- info: 'rind.aarch64.MlDsaStream.verify_eq' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
+ sha3_keccak_f1600_alt2_spec,
  sha3_keccak_f1600_alt_spec,
  sha3_keccak_f1600_spec] -/
 #guard_msgs in
@@ -5265,6 +5270,7 @@ A change here is a change to the trust base.
  sha3_keccak2_f1600_spec,
  sha3_keccak4_f1600_alt_spec,
  sha3_keccak4_f1600_spec,
+ sha3_keccak_f1600_alt2_spec,
  sha3_keccak_f1600_alt_spec,
  sha3_keccak_f1600_spec,
  MlDsaRoutines.caddq_axiom,
@@ -5288,6 +5294,7 @@ A change here is a change to the trust base.
  sha3_keccak2_f1600_spec,
  sha3_keccak4_f1600_alt_spec,
  sha3_keccak4_f1600_spec,
+ sha3_keccak_f1600_alt2_spec,
  sha3_keccak_f1600_alt_spec,
  sha3_keccak_f1600_spec,
  MlDsaRoutines.caddq_axiom,
@@ -5311,6 +5318,7 @@ A change here is a change to the trust base.
  sha3_keccak2_f1600_spec,
  sha3_keccak4_f1600_alt_spec,
  sha3_keccak4_f1600_spec,
+ sha3_keccak_f1600_alt2_spec,
  sha3_keccak_f1600_alt_spec,
  sha3_keccak_f1600_spec,
  MlDsaRoutines.caddq_axiom,
@@ -5337,6 +5345,7 @@ A change here is a change to the trust base.
 /-- info: 'rind.aarch64.MlDsaSpki.from_spki_44' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
+ sha3_keccak_f1600_alt2_spec,
  sha3_keccak_f1600_alt_spec,
  sha3_keccak_f1600_spec] -/
 #guard_msgs in
@@ -5345,6 +5354,7 @@ A change here is a change to the trust base.
 /-- info: 'rind.aarch64.MlDsaSpki.from_spki_65' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
+ sha3_keccak_f1600_alt2_spec,
  sha3_keccak_f1600_alt_spec,
  sha3_keccak_f1600_spec] -/
 #guard_msgs in
@@ -5353,6 +5363,7 @@ A change here is a change to the trust base.
 /-- info: 'rind.aarch64.MlDsaSpki.from_spki_87' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
+ sha3_keccak_f1600_alt2_spec,
  sha3_keccak_f1600_alt_spec,
  sha3_keccak_f1600_spec] -/
 #guard_msgs in
@@ -6338,6 +6349,7 @@ A change here is a change to the trust base.
  sha3_keccak2_f1600_spec,
  sha3_keccak4_f1600_alt_spec,
  sha3_keccak4_f1600_spec,
+ sha3_keccak_f1600_alt2_spec,
  sha3_keccak_f1600_alt_spec,
  sha3_keccak_f1600_spec,
  MlKemRoutines.mlkem_basemul_k2_axiom,
@@ -6358,6 +6370,7 @@ A change here is a change to the trust base.
  sha3_keccak2_f1600_spec,
  sha3_keccak4_f1600_alt_spec,
  sha3_keccak4_f1600_spec,
+ sha3_keccak_f1600_alt2_spec,
  sha3_keccak_f1600_alt_spec,
  sha3_keccak_f1600_spec,
  vg_mlkem768_check_ek_spec,
@@ -6376,6 +6389,7 @@ A change here is a change to the trust base.
  sha3_keccak2_f1600_spec,
  sha3_keccak4_f1600_alt_spec,
  sha3_keccak4_f1600_spec,
+ sha3_keccak_f1600_alt2_spec,
  sha3_keccak_f1600_alt_spec,
  sha3_keccak_f1600_spec,
  MlKemRoutines.mlkem_basemul_k2_axiom,
@@ -6612,6 +6626,7 @@ which rests on its total-correctness theorem's axioms and nothing more. -/
  Classical.choice,
  Quot.sound,
  bignum_add_p256_spec_generated,
+ bignum_cmp_lt_spec_generated,
  bignum_demont_p256_spec_generated,
  bignum_demont_unchecked_spec_generated,
  bignum_eq_spec_generated,
@@ -6637,6 +6652,7 @@ which rests on its total-correctness theorem's axioms and nothing more. -/
  Classical.choice,
  Quot.sound,
  bignum_add_p256_spec_generated,
+ bignum_cmp_lt_spec_generated,
  bignum_demont_p256_spec_generated,
  bignum_demont_unchecked_spec_generated,
  bignum_eq_spec_generated,
@@ -6922,6 +6938,7 @@ which rests on its total-correctness theorem's axioms and nothing more. -/
  sha3_keccak2_f1600_spec,
  sha3_keccak4_f1600_alt_spec,
  sha3_keccak4_f1600_spec,
+ sha3_keccak_f1600_alt2_spec,
  sha3_keccak_f1600_alt_spec,
  sha3_keccak_f1600_spec,
  vg_mlkem768_check_ek_spec,
@@ -6939,6 +6956,7 @@ which rests on its total-correctness theorem's axioms and nothing more. -/
  sha3_keccak2_f1600_spec,
  sha3_keccak4_f1600_alt_spec,
  sha3_keccak4_f1600_spec,
+ sha3_keccak_f1600_alt2_spec,
  sha3_keccak_f1600_alt_spec,
  sha3_keccak_f1600_spec,
  MlKemRoutines.mlkem_reduce_axiom,
@@ -6955,6 +6973,7 @@ which rests on its total-correctness theorem's axioms and nothing more. -/
  sha3_keccak2_f1600_spec,
  sha3_keccak4_f1600_alt_spec,
  sha3_keccak4_f1600_spec,
+ sha3_keccak_f1600_alt2_spec,
  sha3_keccak_f1600_alt_spec,
  sha3_keccak_f1600_spec,
  MlKemRoutines.mlkem_basemul_k2_axiom,
@@ -6984,6 +7003,7 @@ which rests on its total-correctness theorem's axioms and nothing more. -/
  Classical.choice,
  Quot.sound,
  curve25519_x25519_spec_generated,
+ sha3_keccak_f1600_alt2_spec,
  sha3_keccak_f1600_alt_spec,
  sha3_keccak_f1600_spec] -/
 #guard_msgs in
@@ -6992,6 +7012,7 @@ which rests on its total-correctness theorem's axioms and nothing more. -/
 /-- info: 'rind.aarch64.mldsa_public_key_new_panic_free' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
+ sha3_keccak_f1600_alt2_spec,
  sha3_keccak_f1600_alt_spec,
  sha3_keccak_f1600_spec] -/
 #guard_msgs in
@@ -7000,6 +7021,7 @@ which rests on its total-correctness theorem's axioms and nothing more. -/
 /-- info: 'rind.aarch64.mldsa_public_key_from_spki_panic_free' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
+ sha3_keccak_f1600_alt2_spec,
  sha3_keccak_f1600_alt_spec,
  sha3_keccak_f1600_spec] -/
 #guard_msgs in
@@ -7013,6 +7035,7 @@ which rests on its total-correctness theorem's axioms and nothing more. -/
  sha3_keccak2_f1600_spec,
  sha3_keccak4_f1600_alt_spec,
  sha3_keccak4_f1600_spec,
+ sha3_keccak_f1600_alt2_spec,
  sha3_keccak_f1600_alt_spec,
  sha3_keccak_f1600_spec,
  MlDsaRoutines.caddq_axiom,
@@ -7039,6 +7062,7 @@ which rests on its total-correctness theorem's axioms and nothing more. -/
  sha3_keccak2_f1600_spec,
  sha3_keccak4_f1600_alt_spec,
  sha3_keccak4_f1600_spec,
+ sha3_keccak_f1600_alt2_spec,
  sha3_keccak_f1600_alt_spec,
  sha3_keccak_f1600_spec,
  MlDsaRoutines.caddq_axiom,
@@ -7065,6 +7089,7 @@ which rests on its total-correctness theorem's axioms and nothing more. -/
  sha3_keccak2_f1600_spec,
  sha3_keccak4_f1600_alt_spec,
  sha3_keccak4_f1600_spec,
+ sha3_keccak_f1600_alt2_spec,
  sha3_keccak_f1600_alt_spec,
  sha3_keccak_f1600_spec,
  MlDsaRoutines.caddq_axiom,
@@ -7091,6 +7116,7 @@ which rests on its total-correctness theorem's axioms and nothing more. -/
  sha3_keccak2_f1600_spec,
  sha3_keccak4_f1600_alt_spec,
  sha3_keccak4_f1600_spec,
+ sha3_keccak_f1600_alt2_spec,
  sha3_keccak_f1600_alt_spec,
  sha3_keccak_f1600_spec,
  MlDsaRoutines.caddq_axiom,
@@ -7112,6 +7138,7 @@ which rests on its total-correctness theorem's axioms and nothing more. -/
  sha3_keccak2_f1600_spec,
  sha3_keccak4_f1600_alt_spec,
  sha3_keccak4_f1600_spec,
+ sha3_keccak_f1600_alt2_spec,
  sha3_keccak_f1600_alt_spec,
  sha3_keccak_f1600_spec,
  MlDsaRoutines.caddq_axiom,
@@ -7133,6 +7160,7 @@ which rests on its total-correctness theorem's axioms and nothing more. -/
  sha3_keccak2_f1600_spec,
  sha3_keccak4_f1600_alt_spec,
  sha3_keccak4_f1600_spec,
+ sha3_keccak_f1600_alt2_spec,
  sha3_keccak_f1600_alt_spec,
  sha3_keccak_f1600_spec,
  MlDsaRoutines.caddq_axiom,
@@ -7154,6 +7182,7 @@ which rests on its total-correctness theorem's axioms and nothing more. -/
  sha3_keccak2_f1600_spec,
  sha3_keccak4_f1600_alt_spec,
  sha3_keccak4_f1600_spec,
+ sha3_keccak_f1600_alt2_spec,
  sha3_keccak_f1600_alt_spec,
  sha3_keccak_f1600_spec,
  vg_sha512_compress_sha512_spec] -/
