@@ -24,7 +24,9 @@ use super::oprf::{
 };
 use super::{digest, hkdf, hmac};
 use crate::error::{Error, KeyFormatError};
-use crate::low::{Entry, Zeroable, ZeroableRef, ct, ct_copy, ct_equal, zeroise_value};
+use crate::low::{
+    Entry, Zeroable, ZeroableRef, ct, ct_copy, ct_equal, ct_equal_word, zeroise_value,
+};
 use crate::mid::argon2::{Cost, argon2id};
 use crate::mid::hash_to_curve::Xmd;
 use crate::mid::rng::{RandomSource, SystemRandom};
@@ -1439,8 +1441,8 @@ impl ServerLogin {
         }
         // Only the verdict is public: a KE3 that verifies for an unknown
         // account fails as a wrong one does.
-        let mac_ok = ct_equal(ke3.as_ref(), self.expected_client_mac.as_ref());
-        match ct::into_public(u8::from(mac_ok) & self.registered) {
+        let mac_ok = ct_equal_word(ke3.as_ref(), self.expected_client_mac.as_ref());
+        match ct::into_public(mac_ok & u64::from(self.registered)) {
             1 => Ok(SessionKey(self.session_key.clone())),
             _ => Err(Error::BadSignature),
         }

@@ -132,7 +132,8 @@ fn main() {
     // for it, which is safe only where the builder always runs again: a
     // general-purpose OS's threads. Bare metal, whose interrupt handler
     // would wait on the code it interrupted, ESP-IDF, QNX and the other real-time
-    // OSes, whose higher-priority task would wait on a lower one forever,
+    // OSes, whose higher-priority task would wait on a lower one forever, and
+    // the FIPS module, whose forked child must not wait on a vanished thread,
     // encode at load instead.
     let family = env::var("CARGO_CFG_TARGET_FAMILY").unwrap_or_default();
     let general_os = family.split(',').any(|f| f == "unix" || f == "windows")
@@ -140,7 +141,7 @@ fn main() {
             os.as_str(),
             "espidf" | "nuttx" | "nto" | "vxworks" | "rtems" | "horizon" | "vita"
         );
-    if has_std && general_os && target_has_cas() {
+    if has_std && general_os && target_has_cas() && env::var_os("CARGO_CFG_RIND_FIPS").is_none() {
         println!("cargo::rustc-cfg=rind_lazy_der");
     }
 

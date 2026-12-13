@@ -270,7 +270,7 @@ establishes, and what it does not:
   big-endian s390x, and 32-bit i686, failing on undefined behavior. It runs
   no assembly, and skips the slow tests `sh/miri.sh` lists.
 - **Sanitizers**, nightly in `sanitizers`: AddressSanitizer and
-  ThreadSanitizer run the native backends' tests,
+  ThreadSanitizer run the native backends' tests and rind-fips's module,
   failing on an out-of-bounds or freed access or a data race in Rust code.
 - **Coverage** (`admin/coverage`, nightly on x86_64 and aarch64 Linux,
   macOS, the portable backend, and armv7) fails on a published function no

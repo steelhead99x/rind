@@ -76,10 +76,14 @@ fn the_default_provider_offers_only_the_module_under_fips() {
         );
         assert!(provider.kx_groups.iter().all(|kx| kx.fips()));
         assert!(!suites.iter().any(|s| format!("{s:?}").contains("CHACHA20")));
-        assert!(!groups.contains(&NamedGroup::X25519));
-        assert!(groups.contains(&NamedGroup::X25519MLKEM768));
-        assert!(groups.contains(&NamedGroup::secp256r1));
-        assert!(groups.contains(&NamedGroup::secp384r1));
+        assert_eq!(
+            groups,
+            [
+                NamedGroup::X25519MLKEM768,
+                NamedGroup::secp384r1,
+                NamedGroup::secp256r1,
+            ]
+        );
     } else {
         assert!(groups.contains(&NamedGroup::X25519));
         assert!(suites.iter().any(|s| format!("{s:?}").contains("CHACHA20")));

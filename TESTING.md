@@ -251,22 +251,33 @@ target; safegcd's tests record only 64-bit limbs, so i686 draws its own.
 
 The nightly `sanitizers` workflow runs the native backends' tests under
 the sanitizers Rust offers, for the Rust code Miri cannot run: the x86_64
-and aarch64 backends' glue. Neither sees inside assembly. rind compiles no C,
+and aarch64 backends' glue and rind-fips's module, whose build script
+passes the sanitizer on. Neither sees inside assembly. rind compiles no C,
 so UndefinedBehaviorSanitizer, a C compiler's, has nothing to check;
 Miri and debug builds' overflow checks find Rust's undefined behavior.
 
 - **AddressSanitizer**, on the x86_64 and arm64 runners, fails an
   out-of-bounds or freed access in the workspace's tests, then in rind's
   unit tests on each denied tier (`sh/cpu-tiers.sh`), whose fallbacks
-  include Rust ones. It leaves out leaks, since tests leak on purpose, and
-  the doctests, since a cross build's doctests lose build scripts' library
-  directories ([rust-lang/cargo#8531]). It links Rust's own runtime, which,
-  unlike Ubuntu's, locks its allocator across fork, so a forked test child
-  does not deadlock in it.
-- **ThreadSanitizer**, on x86_64, fails a data race in rind's unit tests,
-  among them those that share keys across threads
-  (`high::signature::keys_shared_across_threads`). rind's fork tests, whose
-  children start no thread, run.
+  include Rust ones. It leaves out the module's globals, since the
+  integrity test reads the module's whole image, and leaks, since tests
+  leak on purpose; the doctests, since a cross build's doctests cannot load
+  the module ([rust-lang/cargo#8531]). It links Rust's own runtime, which,
+  unlike Ubuntu's, locks its allocator across fork, so rind-fips's fork
+  tests' children do not deadlock in it.
+- **ThreadSanitizer**, on x86_64, fails a data race in rind's unit tests and
+  rind-fips's tests, among them those that share keys across threads
+  (`high::signature::keys_shared_across_threads`, rind-fips's
+  `keys_shared_across_threads`, which also frees a handle on a thread
+  other than its own), and the DRBG's threads that come and go
+  (`fips_rng::threads_come_and_go`). It leaves out rind-fips's fork tests,
+  whose children start threads after a multi-threaded fork or fork with a
+  raw system call; rind's own, whose children start no thread, run.
+
+rind-fips's `tests/raw_fork.rs` forks with a raw `clone`, which runs none of
+the module's fork handlers, and checks the child's draw differs from its
+parent's: every draw reseeds from the OS first, so a child needs no fork
+detection to diverge.
 
 ## Primitives
 
@@ -362,10 +373,19 @@ accesses and LeakSanitizer for leaks.
   conversion. It builds only under cargo fuzz, on 64-bit glibc Linux, and
   needs CPython 3.11 or later with its shared library: `LD_LIBRARY_PATH`
   and `PYTHONHOME` find one outside the loader's path.
+- `fuzz::fips` calls rind-fips's services, whose every call crosses the
+  module's C ABI. Under cargo fuzz, rind-fips's build script gives the module
+  the fuzzer's coverage and sanitizer flags, so libFuzzer and
+  AddressSanitizer see inside it. The module must refuse at least what rind
+  refuses, and give rind's bytes and verdicts where both accept. The module
+  loads from beside the target, or from the build's output.
 
-`cargo fuzz run python` runs it locally. `fuzz.yml` fuzzes it weekly with
-the rest. It skips `python` under SDE, on armv7, where it compiles to a stub,
-and on the portable backend, which rind's own targets already cover.
+Run `cargo fuzz run python` or `cargo fuzz run fips` locally. `fuzz.yml`
+fuzzes both weekly. It replays `fips` only on tiers that keep the module's
+required CPU features and skips `python` under SDE. On armv7 it skips both
+targets because they compile to stubs. The portable run skips `python`
+because rind's own targets cover the same backend, and `fips` because the
+module ignores the portable cfg.
 
 Binding fuzz targets: `fuzz::python`, `fuzz::fips`.
 

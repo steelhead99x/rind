@@ -180,8 +180,8 @@ pub static DEFAULT_KX_GROUPS: &[&dyn SupportedKxGroup] = &[
 #[cfg(feature = "fips")]
 pub static DEFAULT_KX_GROUPS: &[&dyn SupportedKxGroup] = &[
     kx_group::X25519MLKEM768,
-    kx_group::SECP256R1,
     kx_group::SECP384R1,
+    kx_group::SECP256R1,
 ];
 
 /// Every key exchange group this crate supports, in preference order.

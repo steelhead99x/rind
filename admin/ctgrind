@@ -1,8 +1,10 @@
 #!/bin/sh
 set -e
 
-# Usage: admin/ctgrind [unit|adapters] [cargo nextest run args...]
-# Runs every suite unless one is named, so CI can run them in parallel.
+# Usage: admin/ctgrind [unit|adapters|fips] [cargo nextest run args...]
+# Runs every suite but fips unless one is named, so CI can run them in
+# parallel. fips checks the FIPS module, which refuses a CPU below its
+# baseline, so the CPU-masked runs leave it out.
 # Run it in `nix develop .#ctgrind`, which has the libclang and valgrind
 # headers crabgrind builds with.
 #
@@ -64,7 +66,7 @@ fi
 
 suite=all
 case "$1" in
-    unit | adapters)
+    unit | adapters | fips)
         suite=$1
         shift
         ;;
@@ -162,7 +164,7 @@ run_suites() {
 # leaves out the binary's other modules. Python's tests run through its
 # extension, not a Rust lib test binary, which would need libpython.
 if [ "$suite" = all ] || [ "$suite" = adapters ]; then
-    cargo nextest run --workspace --exclude rind --exclude rind-python --lib --test it --features rind/__ctgrind \
+    cargo nextest run --workspace --exclude rind --exclude rind-python --exclude rind-fips --lib --test it --features rind/__ctgrind \
         -E 'kind(lib) | (binary(=it) & test(/^ctgrind::/))' "$@"
 fi
 

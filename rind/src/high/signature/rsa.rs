@@ -340,6 +340,9 @@ pub struct PublicKey {
 #[derive(Clone)]
 struct RsaPublicKeyDer(Pkcs1Der, [u64; 0]);
 
+#[cfg(all(rind_fips, rind_lazy_der))]
+compile_error!("the FIPS module requires eager RSA public-key encoding");
+
 /// The PKCS#1 DER, encoded on its first use rather than at load, so loading
 /// a key runs no ASN.1 encoder. A use racing another thread's encoding waits
 /// for it: see `WaitOnce`. Only targets where that thread always runs again
