@@ -23,7 +23,7 @@
     unused_mut,
     reason = "fiat-crypto's generated code, as admin/import-fiat prints it: it indexes fixed-size arrays at constant offsets below their lengths"
 )]
-mod fiat_p256;
+pub(crate) mod fiat_p256;
 #[path = "fiat/p256_scalar_32.rs"]
 #[rustfmt::skip]
 #[allow(
