@@ -14,7 +14,7 @@ binary patches it throughout its tree on aws-lc-rs 1.x.
 | aws-lc-rs | rind |
 |---|---|
 | A `&'static` algorithm, or an `hmac::Algorithm` or `hkdf::Algorithm` by value | always `&'static` |
-| A `&dyn SecureRandom` argument | none: rind draws from the system's random source itself |
+| A `&dyn SecureRandom` argument | none: rind draws through getrandom, from the system's random source by default (see [rand](#rand)) |
 | A `_FOR_LEGACY_USE_ONLY` suffix | a `legacy` submodule, such as `digest::legacy::SHA1` |
 | An allocated `Document`, `Vec`, or `Box` output | an owned value of fixed capacity, such as `encoding::Pkcs8` |
 | `error::Unspecified`, `error::KeyRejected` | `rind::Error`, by kind of call (see [error](#error)) |
@@ -30,7 +30,7 @@ binary patches it throughout its tree on aws-lc-rs 1.x.
 | `SHA256`, `SHA384`, `SHA512`, `SHA512_256` | the same |
 | `SHA1_FOR_LEGACY_USE_ONLY` | `legacy::SHA1` |
 | MD5 (in neither) | `legacy::MD5`, for hashing only: no HMAC, key derivation, or signature takes it |
-| `SHA224` (not in ring) | none; [aws-lc-rs extras](quest/m3/parity/aws-lc-extras.md) |
+| `SHA224` (not in ring) | none; open an issue if needed |
 | `SHA3_256`, `SHA3_384`, `SHA3_512` (not in ring) | the same |
 | `Algorithm::output_len()` | the same |
 | `Algorithm::block_len()`, `chaining_len()`, `MAX_BLOCK_LEN`, `MAX_CHAINING_LEN`, `MAX_OUTPUT_LEN`, `SHA*_OUTPUT_LEN` | none; `output_len()` gives each length |
@@ -49,7 +49,7 @@ binary patches it throughout its tree on aws-lc-rs 1.x.
 | `verify(key, data, tag)` | the same, failing with `Error::BadSignature` |
 | `HMAC_SHA256`, `HMAC_SHA384`, `HMAC_SHA512` | the same |
 | `HMAC_SHA1_FOR_LEGACY_USE_ONLY` | `legacy::HMAC_SHA1` |
-| `HMAC_SHA224` | none; [aws-lc-rs extras](quest/m3/parity/aws-lc-extras.md) |
+| `HMAC_SHA224` | none; open an issue if needed |
 | `Algorithm::digest_algorithm()` | none; `Algorithm::tag_len()` gives the output length |
 | `Signature`, `SigningContext`, `SigningKey`, `VerificationKey` (deprecated) | `Tag`, `Context`, `Key` |
 
@@ -57,13 +57,13 @@ binary patches it throughout its tree on aws-lc-rs 1.x.
 
 | aws-lc-rs | rind |
 |---|---|
-| `Salt::new(HKDF_SHA256, salt)`, `extract(secret)` | `Salt::new(&HKDF_SHA256, salt)`, `extract(secret)?`, which never fails in rind; rind-fips refuses an empty salt |
+| `Salt::new(HKDF_SHA256, salt)`, `extract(secret)` | `Salt::new(&HKDF_SHA256, salt)`, `extract(secret)?`, which never fails |
 | `Salt::none(alg)` | `Salt::new(&alg, &[])`, which extracts the same key as RFC 5869's absent salt |
 | `HKDF_SHA256`, `HKDF_SHA384`, `HKDF_SHA512` | the same |
 | `HKDF_SHA1_FOR_LEGACY_USE_ONLY` | `legacy::HKDF_SHA1` |
 | `Prk::new_less_safe(HKDF_SHA256, prk)` | `Prk::new(&HKDF_SHA256, prk)` |
-| `prk.expand(info, alg)?`, for a key | the same, which never fails in rind; rind-fips refuses an empty `info`, where rind-aws-lc-rs's `fips` build follows aws-lc-rs and derives it |
-| `prk.expand(info, len)?.fill(out)?`, with your own `KeyType` for `len` | `prk.fill(info, out)?`, failing with `Error::WrongLength` beyond 255 hash outputs; rind-fips also refuses an empty `info`, where rind-aws-lc-rs's `fips` build follows aws-lc-rs and derives it |
+| `prk.expand(info, alg)?`, for a key | the same, which never fails |
+| `prk.expand(info, len)?.fill(out)?`, with your own `KeyType` for `len` | `prk.fill(info, out)?`, failing with `Error::WrongLength` beyond 255 hash outputs |
 | your own `KeyType` | none: it is sealed, for an `aead`, `aead::quic`, `hmac`, or `hkdf` algorithm |
 | `UnboundKey::from(okm)`, `HeaderProtectionKey::from(okm)`, `hmac::Key::from(okm)`, `Prk::from(okm)` | `aead::Key::from(okm)`, `HeaderProtectionKey::from(okm)`, `hmac::Key::from(okm)`, `Prk::from(okm)` with `&HKDF_SHA256` |
 | `Salt::from(okm)` | none |
@@ -100,12 +100,13 @@ reuses it. `verify` refuses a stored value shorter than the HMAC output with
 | `Algorithm::{key_len, tag_len, nonce_len}` | the same |
 | `NONCE_LEN`, `MAX_TAG_LEN`, `algorithm()` on each key | none; the `Algorithm` methods give each length |
 | `AES_128_GCM`, `AES_192_GCM`, `AES_256_GCM`, `CHACHA20_POLY1305` | the same |
-| `AES_128_GCM_SIV`, `AES_256_GCM_SIV` | none; [aws-lc-rs extras](quest/m3/parity/aws-lc-extras.md) |
+| `AES_128_GCM_SIV`, `AES_256_GCM_SIV` | none; open an issue if needed |
+| none | `Sealer::new(&key, nonce, aad)?`, then `update(piece)?` on each piece of the plaintext in order and `finish()` for the tag, for a message too large to buffer: the output is the one-shot seal's, however the message is split. Nothing opens in pieces, since that would release plaintext before the tag is checked |
 | none | `gcm::Key::new(&cipher::AES_128, key, TagLength::Full)?`, for AES-GCM under an IV of any length, or with a tag cut to one of `TagLength`'s, as WebCrypto takes; its methods are `Key`'s, with an `Iv` for the nonce: `Iv::assume_unique_for_key(iv)?`, which refuses an empty IV |
-| `RandomizedNonceKey::new(&AES_256_GCM, key)`, with 96-bit random nonces | `RandomizedNonceKey::new(&key)`, XChaCha20-Poly1305 with 192-bit random nonces, which never collide in practice; rind-fips's keeps aws-lc-rs's AES-GCM, sealing at most 2^32 messages |
+| `RandomizedNonceKey::new(&AES_256_GCM, key)`, with 96-bit random nonces | `RandomizedNonceKey::new(&key)`, XChaCha20-Poly1305 with 192-bit random nonces, which never collide in practice |
 | `RandomizedNonceKey::{seal_in_place_append_tag, open_in_place}` | the same, with the nonce a `RandomNonce` |
-| `RandomizedNonceKey::seal_in_place_separate_tag` | none; rind-fips's has it |
-| `TlsRecordSealingKey`, `TlsRecordOpeningKey`, `TlsProtocolId` | `Key`, since rind checks no nonce rules; rind-fips's `TlsRecordSealingKey` and `TlsProtocolId` seal TLS 1.3 records, which its `Key` opens; it has no `TlsRecordOpeningKey`, since opening a TLS 1.3 record checks nothing that opening any AES-GCM message doesn't |
+| `RandomizedNonceKey::seal_in_place_separate_tag` | none |
+| `TlsRecordSealingKey`, `TlsRecordOpeningKey`, `TlsProtocolId` | `Key`, since rind checks no nonce rules |
 | `open_separate_gather`, `seal_in_place_scatter`, `seal_out_of_place_scatter`, `prepare_nonce`, `SealingKeyPreparedNonce`, `OpeningKeyPreparedNonce`, `seal_in_place` (deprecated) | none |
 | `chacha20_poly1305_openssh::{SealingKey, OpeningKey, KEY_LEN, TAG_LEN}` | none: only SSH transports use it, and rind has no SSH consumer |
 
@@ -133,7 +134,7 @@ protocols with their own integrity protection need. ring has none.
 | `EncryptingKey::cbc`, `DecryptingKey::cbc`, unpadded | `encrypt_blocks(CbcIv::assume_unpredictable(iv), in_out)?` and `decrypt_blocks(&iv, in_out)?` on the keys above |
 | `AES_128`, `AES_192`, `AES_256` | the same |
 | `EncryptingKey::encrypt` and `PaddedBlockEncryptingKey::encrypt`, which pick a random IV | for CBC, `CbcIv::random()?`, read with `as_bytes` before encrypting; for CTR, pick the counter block with `rand::fill` |
-| `DES_EDE3_FOR_LEGACY_USE_ONLY` and the other DES, the ECB, CFB, and OFB modes, `StreamingEncryptingKey`, `StreamingDecryptingKey` | none; [aws-lc-rs extras](quest/m3/parity/aws-lc-extras.md) |
+| `DES_EDE3_FOR_LEGACY_USE_ONLY` and the other DES, the ECB, CFB, and OFB modes, `StreamingEncryptingKey`, `StreamingDecryptingKey` | none; open an issue if needed |
 | none | `Aes::new(&alg, key)?.encrypt_block(block)`, one AES block |
 | none | `ChaCha20::new(&key).apply_keystream(nonce, counter, in_out)?` |
 
@@ -234,7 +235,7 @@ for ECDSA and RSA, and version 2 only with its public key for Ed25519.
 | `ECDSA_P256_SHA256_ASN1` and the other verification constants | `ecdsa::verify::P256_SHA256_ASN1` and so on, which `ecdsa::PublicKey::new` takes |
 | `UnparsedPublicKey::verify_digest`, `ParsedPublicKey::verify_digest_sig`, `EcdsaKeyPair::sign_digest` | `ecdsa::PublicKey::verify_digest`, `ecdsa::KeyPair::sign_digest`, with SHA-256, SHA-384, or SHA-512; the digest's hash replaces the algorithm's, where aws-lc-rs refuses a mismatch |
 | ECDSA signing, or `_FIXED`, with another SHA-2 hash than the curve's own | `sign_digest(&digest::digest(&SHA384, m))` and `verify_digest`, with the curve's own constant for the encoding |
-| ECDSA with SHA-1, SHA-224, or SHA-3, or on secp256k1 (`P256K1`) | none; [aws-lc-rs extras](quest/m3/parity/aws-lc-extras.md) |
+| ECDSA with SHA-1, SHA-224, or SHA-3, or on secp256k1 (`P256K1`) | none; open an issue if needed |
 | `EcdsaKeyPair::from_pkcs8(alg, der)`, ring's `(alg, der, rng)` | `ecdsa::KeyPair::from_pkcs8(&alg, der)` |
 | `EcdsaKeyPair::from_private_key_and_public_key`, ring's with an `rng` | `from_scalar_and_public_key(&alg, scalar, public_key)`, with no random source |
 | `EcdsaKeyPair::from_private_key_der` | `from_sec1`, which refuses PKCS#8 |
@@ -242,17 +243,18 @@ for ECDSA and RSA, and version 2 only with its public key for Ed25519.
 | `EcdsaKeyPair::private_key().as_be_bytes()` (not in ring) | `to_scalar()`, an `ecdsa::Scalar` wiped on drop |
 | `EcdsaKeyPair::sign(rng, m)` | `sign(m)`, which takes no random source and returns an `ecdsa::Signature` |
 
-`ecdsa::PublicKey::new` refuses a compressed or hybrid point and a
-`SubjectPublicKeyInfo`, which aws-lc-rs takes. `from_spki` takes the latter,
-with its point compressed, hybrid, or neither, though not bytes after it or
-curve parameters written out, and `agreement::PublicKey::new` decompresses a
-bare compressed point and rewrites a hybrid one.
+`ecdsa::PublicKey::new` takes a point uncompressed, compressed, or hybrid,
+as aws-lc-rs does, but refuses a `SubjectPublicKeyInfo`, which aws-lc-rs
+takes. `from_spki` takes a `SubjectPublicKeyInfo`, with its point in any of
+those forms, though not bytes after it or curve parameters written out. ring
+takes only the uncompressed point, as rind-ring does; check for the `0x04`
+prefix to keep that.
 
-A key pair's loaders take its public key uncompressed or compressed, as
-aws-lc-rs does, but refuse a hybrid point, which aws-lc-rs takes; ring, and
-so rind-ring, takes only the uncompressed one. `from_scalar_and_public_key`
-refuses a scalar that is not exactly the curve's length, as ring does, where
-aws-lc-rs takes leading zeros added or stripped.
+A key pair's loaders take its public key uncompressed, compressed, or hybrid,
+as aws-lc-rs does; ring, and so rind-ring, takes only the uncompressed one.
+`from_scalar_and_public_key` refuses a scalar that is not exactly the
+curve's length, as ring does, where aws-lc-rs takes leading zeros added or
+stripped.
 
 ## ed25519
 
@@ -329,7 +331,7 @@ encryption.
 | `RsaKeyPair::sign(alg, rng, m, &mut sig)` | `sign(&alg, m)`, which takes no random source and returns an `rsa::Signature` |
 | `verify_digest` and `sign_digest` for RSA | none |
 | `rsa::KeySize`, `RsaKeyPair::generate(size)` | the same; `KeySize` adds `Rsa6144` |
-| `RsaKeyPair::generate_fips(size)` | `generate(size)`, which follows FIPS 186-5 A.1.3; rind-fips's also runs the pairwise consistency test |
+| `RsaKeyPair::generate_fips(size)` | `generate(size)`, which follows FIPS 186-5 A.1.3 |
 | `public_modulus_len()` | `public_key().modulus_len()` |
 | `rsa::PublicKey::modulus_len` | the same |
 | `rsa::PublicKey::{modulus, exponent}`, `PublicKeyComponents::from(&key)` | none |
@@ -367,7 +369,10 @@ aws-lc-rs's is `Unspecified`. Both refuse keys below 2048 bits.
 
 ## rand
 
-No rind call takes a random source, so there is nothing to pass one to.
+No rind call takes a random source, so there is nothing to pass one to. An
+application supplies its own source through getrandom's backends instead,
+as the README's [Supplying randomness](README.md#supplying-randomness)
+shows.
 
 | aws-lc-rs | rind |
 |---|---|
@@ -430,14 +435,13 @@ AES-KWP, which each call names.
 
 | aws-lc-rs | rind |
 |---|---|
-| `cmac`, `kdf` (KBKDF and SSKDF) | none; [aws-lc-rs extras](quest/m3/parity/aws-lc-extras.md) |
+| `cmac`, `kdf` (KBKDF and SSKDF) | none; open an issue if needed |
 | `tls_prf` | the same API in the [rind-aws-lc-rs](#rind-aws-lc-rs) checkout, pending release |
 | `pkcs8::Document` | `encoding::Pkcs8`, `encoding::Spki` |
 | `encoding`'s `AsDer`, `AsBigEndian`, and `AsRawBytes` | a key pair's `to_pkcs8()` and a public key's `to_spki()`; an ECDSA key pair's `to_sec1()` and `to_scalar()`, and an Ed25519 key pair's `to_pkcs8v1()` and `to_seed()`; other raw keys none |
 | `io::Positive`, `io::der`, `iv::FixedLength`, `test`, `test_file!`, `unstable`, and ring's `deprecated_test` | none |
-| The `fips` feature, `try_fips_mode`, `fips_mode` | [rind-fips](rind-fips/README.md), rind's API less what FIPS 140-3 does not approve: `use rind_fips as rind`; every call it offers is approved |
-| `try_fips_self_test`, `fips_version` | rind-fips's `self_test()`, which aborts on a failure, and `version()` |
-| `init`, `try_fips_cpu_jitter_entropy`, `fips_cpu_jitter_entropy`, `awslc_version` | none: rind has no C library to initialize, and its FIPS module takes entropy from the OS |
+| The `fips` feature, `try_fips_mode`, `fips_mode`, `try_fips_self_test`, `fips_version` | none: rind has no FIPS 140-3 module |
+| `init`, `try_fips_cpu_jitter_entropy`, `fips_cpu_jitter_entropy`, `awslc_version` | none: rind has no C library to initialize, and takes entropy from the OS |
 
 ## Adapter crates
 
@@ -483,10 +487,9 @@ rustls-webpki's `aws-lc-rs` feature, and rcgen's `aws_lc_rs` feature build
 on the patch. Rustls's default `tls12` feature requires `tls_prf`, which the
 published rind-aws-lc-rs 1.0.3 lacks. The patch fixture exercises TLS 1.2
 with the adapter from this checkout ([`sh/patch.sh`](sh/patch.sh)). The
-adapter accepts every aws-lc-rs feature, `fips` included on glibc Linux
-x86_64 and aarch64, where it runs what rind-fips approves in its module,
-and wipes keys as aws-lc-rs does. The patch has no `fips` feature: in a tree
-that enables it, Cargo keeps crates.io's aws-lc-rs and warns that the patch
+adapter accepts every aws-lc-rs feature but `fips`, since rind has no
+validated FIPS 140-3 module, and wipes keys as aws-lc-rs does. In a tree that
+enables `fips`, Cargo keeps crates.io's aws-lc-rs and warns that the patch
 was not used. Its
 [README](rind-aws-lc-rs/README.md) lists the items it leaves out, such as
 SHA-224 and the PKCS#1 v1.5 encryption keys, and where it behaves
@@ -544,7 +547,7 @@ release of one trait crate bumps only its
 own adapter. Each module keeps the path, names, and re-exports of the RustCrypto
 crate it stands in for, so a `use sha2::{Digest, Sha256}` becomes `use
 rind_digest::sha2::{Digest, Sha256}` and the rest of the code is unchanged;
-each crate's `tests/upstream.rs` builds its upstreams' examples that way. Each
+each crate's `tests/it/upstream.rs` builds its upstreams' examples that way. Each
 README lists what rind cannot back. A project on the previous trait majors
 (`digest` 0.10, `aead` 0.5, `signature` 2) takes `rind-digest` 0.10, `rind-aead` 0.5, and
 `rind-signature` 2, ports of these on the
@@ -648,8 +651,8 @@ install ring's if nothing is installed first.
 | Crate | What ties it | On rind |
 |---|---|---|
 | quinn 0.11, quinn-proto 0.11, h3-quinn | `rustls` is an alias for `rustls-ring`; the Retry tag, reset key, and token key call ring or aws-lc-rs | **Patch**: the default `rustls-ring`, or noq on rind-rustls |
-| noq 1.4 | default `ring` | **rind-rustls**: `rustls` without `ring`, plus the caller's `HmacKey` and `HandshakeTokenKey` on rind's HMAC, HKDF, and AES-256-GCM. With `rind-rustls/fips`, whose module seals QUIC packets only on path 0, leave multipath off, as noq's `TransportConfig` defaults: no `max_concurrent_multipath_paths` above 0, and no `max_remote_nat_traversal_addresses`, which turns it on. noq unwraps the seal, so a FIPS build with multipath panics on its second path |
-| iroh 1.4 | default `tls-ring` picks the provider | **rind-rustls**, without `fips`: `default-features = false`, `Endpoint::builder().crypto_provider(..)` with AES-256-GCM moved to the front: `let mut p = rind_rustls::default_provider(); p.cipher_suites.sort_by_key(\|s\| s.suite() != CipherSuite::TLS13_AES_256_GCM_SHA384);`. iroh seals Retry tokens with the first TLS 1.3 suite and a 32-byte key, and where rind has AES hardware its default order starts with AES-128-GCM, so issuing a Retry panics. Keep AES-128-GCM in the list, since noq needs it for QUIC Initial packets. iroh-relay's `server` enables ring. Unsupported with `rind-rustls/fips`: iroh always turns on noq's multipath, and its `max_concurrent_multipath_paths` ignores a value below 9, so a FIPS build panics once it opens a second path |
+| noq 1.4 | default `ring` | **rind-rustls**: `rustls` without `ring`, plus the caller's `HmacKey` and `HandshakeTokenKey` on rind's HMAC, HKDF, and AES-256-GCM |
+| iroh 1.4 | default `tls-ring` picks the provider | **rind-rustls**: `default-features = false`, `Endpoint::builder().crypto_provider(..)` with AES-256-GCM moved to the front: `let mut p = rind_rustls::default_provider(); p.cipher_suites.sort_by_key(\|s\| s.suite() != CipherSuite::TLS13_AES_256_GCM_SHA384);`. iroh seals Retry tokens with the first TLS 1.3 suite and a 32-byte key, and where rind has AES hardware its default order starts with AES-128-GCM, so issuing a Retry panics. Keep AES-128-GCM in the list, since noq needs it for QUIC Initial packets. iroh-relay's `server` enables ring |
 | wtransport 0.7 | needs `ring` or `aws-lc-rs`, and quinn's defaults | **Patch**: the default `ring` |
 | s2n-quic 1 | s2n-quic-crypto always links aws-lc-rs | **Patch**: `default-features = false` with `provider-tls-rustls` and `provider-address-token-default`, which built on 2026-12-01 with no aws-lc-sys. With rustls's `tls12` enabled, see the [release limit](#rind-aws-lc-rs). The default s2n-tls is C. |
 | quiche 0.30 | BoringSSL | Unsupported: C |

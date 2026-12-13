@@ -21,4 +21,4 @@ Allow: /
 User-agent: *
 Allow: /
 
-Sitemap: https://rind.kixel.ai/sitemap.xml
+Sitemap: https://rind.kixel.me/sitemap.xml

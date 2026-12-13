@@ -1,3 +1,6 @@
+-- Copyright 2024 The BoringSSL Authors
+-- SPDX-License-Identifier: Apache-2.0
+
 module
 public import RindIsa.X86_64
 @[expose] public section

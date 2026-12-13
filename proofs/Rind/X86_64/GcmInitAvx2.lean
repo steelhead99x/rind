@@ -1,6 +1,6 @@
 module
 public import Rind.X86_64.Asm
-public import Rind.GhashSpec
+public import Rind.X86_64.VaesPowers
 public import RindIsa.X86_64.GcmInitAvx2
 public import VerifiedGarbage.TCB.X86_64.Target
 @[expose] public section
@@ -133,14 +133,6 @@ theorem square_eq (h : BitVec 128) :
       mulModel h h := by
   rw [← lane_mul, cross_zero, BitVec.zero_xor,
     BitVec.xor_comm (swap (rind.simd.clmul (lo h) (lo h)))]
-
-/-- The routine's powers of the key `h`: H^1, `h` times `x`; H^2, its square; and from H^3 each the one two below
-times H^2. -/
-def pw (h : BitVec 128) : Nat → BitVec 128
-  | 0 => 0
-  | 1 => skBV h
-  | 2 => mulModel (skBV h) (skBV h)
-  | n + 3 => mulModel (pw h (n + 1)) (mulModel (skBV h) (skBV h))
 
 theorem pw_spec (h : BitVec 128) : ∀ n, 1 ≤ n →
     toPoly (pw h n) = shiftKey1 128 gf128ModulusLowTerms (gPower (toPoly h) n)
@@ -407,9 +399,6 @@ theorem mul_run (s : S) {a b d : XReg}
     · intro r hd h0 h1 h2 i
       lanes [hd, h0, h1, h2]
 
-/-- A Karatsuba word pair: `x`'s halves XORed, then `y`'s. -/
-def kv (x y : BitVec 128) : BitVec 128 := (lo y ++ lo x) ^^^ (hi y ++ hi x)
-
 theorem lo_kv (x y : BitVec 128) : lo (kv x y) = lo x ^^^ hi x := by rw [kv, lo_xor, lo_append, lo_append]
 theorem hi_kv (x y : BitVec 128) : hi (kv x y) = lo y ^^^ hi y := by rw [kv, hi_xor, hi_append, hi_append]
 
@@ -556,11 +545,6 @@ structure Pre (s : S) : Prop where
   rd : ⟨s.vg.gpr .rsi, 16⟩ ∈ s.vg.rd
   wr : ⟨s.vg.gpr .rdi, 256⟩ ∈ s.vg.wr
   ret : ∀ c < 8, 256 ≤ (s.vg.gpr .rsp + BitVec.ofNat 64 c - s.vg.gpr .rdi).toNat
-
-/-- The block whose halves XORed the table's word `j` past its 128 bytes of powers holds: BoringSSL's order for
-its 256-bit Karatsuba multiplies. -/
-def karaBlock : Nat → Nat
-  | 0 => 0 | 1 => 2 | 2 => 1 | 3 => 3 | 4 => 4 | 5 => 6 | 6 => 5 | _ => 7
 
 /-- What the routine ensures: the table's block `i` is H^(8-i), each shifted, for the key `H` at `rsi`; its next
 64 bytes are each block's halves XORed, in `karaBlock`'s order; memory from the table's byte 192 on is unchanged;

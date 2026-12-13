@@ -169,9 +169,13 @@ impl<const N: usize> PosInt<N> {
         Ok(r)
     }
 
-    /// Sets the width to `words`, returning whether the value fits in it,
-    /// without branching on the value. A value that does not fit loses its
-    /// words above `words`.
+    /// Sets the width to `words`, returning 1 if the value fits in it and 0
+    /// if not, without branching on the value. A value that does not fit
+    /// loses its words above `words`.
+    ///
+    /// This and the other predicates on a possibly secret value return a
+    /// word, 0 or 1, rather than a bool: PowerPC keeps a bool in a condition
+    /// register bit, and without `isel` makes it a value with a branch.
     #[must_use]
     // Indexes rather than skipping and taking `iter_mut`, which Aeneas
     // cannot translate, so `proofs/` can prove RSA's private key loading.
@@ -179,7 +183,7 @@ impl<const N: usize> PosInt<N> {
         clippy::indexing_slicing,
         reason = "i < used <= N, the type's invariant"
     )]
-    pub(crate) fn fit(&mut self, words: usize) -> bool {
+    pub(crate) fn fit(&mut self, words: usize) -> u64 {
         assert!(words <= N);
         let mut high = 0;
         for i in words..self.used {
@@ -187,7 +191,7 @@ impl<const N: usize> PosInt<N> {
             self.words[i] = 0;
         }
         self.used = words;
-        high == 0
+        low::ct::is_zero(high)
     }
 
     // Indexes rather than zipping reversed `as_chunks_mut`, which Aeneas
@@ -269,17 +273,18 @@ impl<const N: usize> PosInt<N> {
         low::bignum_ctz(self.as_words())
     }
 
-    pub(crate) fn is_even(&self) -> bool {
-        self.words[0] & 1 == 0
+    /// 1 if `self` is even, else 0.
+    pub(crate) fn is_even(&self) -> u64 {
+        low::ct::opaque((self.words[0] & 1) ^ 1)
     }
 
-    /// Return true if `gcd(self, other)` is one
+    /// 1 if `gcd(self, other)` is one, else 0.
     #[expect(
         clippy::indexing_slicing,
         clippy::arithmetic_side_effects,
         reason = "N <= MAX_SCRATCH_WORDS, asserted at compile time, so N + N fits tmp"
     )]
-    pub(crate) fn is_coprime(&self, other: &Self) -> bool {
+    pub(crate) fn is_coprime(&self, other: &Self) -> u64 {
         const { assert!(N <= MAX_SCRATCH_WORDS) };
         // On the stack, so nothing derived from a key outlives the call.
         let mut tmp = [0u64; 2 * MAX_SCRATCH_WORDS];
@@ -303,9 +308,9 @@ impl<const N: usize> PosInt<N> {
         &self.words[..len.used]
     }
 
-    /// Constant-time equality
-    pub(crate) fn equals(&self, other: &Self) -> bool {
-        low::bignum_eq(self.as_words(), other.as_words())
+    /// 1 if `self` equals `other`, else 0, in constant time.
+    pub(crate) fn equals(&self, other: &Self) -> u64 {
+        u64::from(low::bignum_eq(self.as_words(), other.as_words()))
     }
 
     #[cfg(test)]
@@ -333,9 +338,9 @@ impl<const N: usize> PosInt<N> {
         self.words[..s_used] == other.words[..o_used]
     }
 
-    /// Returns `self` < `other`.
-    pub(crate) fn less_than(&self, other: &Self) -> bool {
-        low::bignum_cmp_lt(self.as_words(), other.as_words()) > 0
+    /// 1 if `self` < `other`, else 0.
+    pub(crate) fn less_than(&self, other: &Self) -> u64 {
+        low::ct::opaque(low::bignum_cmp_lt(self.as_words(), other.as_words()))
     }
 
     /// Returns the "montifier" for arithmetic mod `self`: M^2 mod self.
@@ -772,7 +777,17 @@ impl<const N: usize> PosInt<N> {
         // Knuth's algorithm D divides by `m` shifted so its top bit is set,
         // and `self` shifted alike, then shifts the remainder back. RSA
         // reveals its primes' lengths, and so `m`'s.
-        let shift = low::ct::into_public(m.words[k - 1].leading_zeros());
+        // The portable backend's targets may count leading zeros with
+        // branches, as riscv64 without Zbb and 32-bit PowerPC do, so it takes
+        // the bit length from `bignum_bitsize`, which branches on nothing.
+        // A word's length is at most 64, but the subtraction wraps anyway,
+        // since a debug build's overflow check would branch on it before it
+        // is public.
+        #[cfg(not(rind_backend = "portable"))]
+        let zeros = m.words[k - 1].leading_zeros();
+        #[cfg(rind_backend = "portable")]
+        let zeros = 64u32.wrapping_sub(low::bignum_bitsize(&m.words[k - 1..k]) as u32);
+        let shift = low::ct::into_public(zeros);
         let mut d = PosInt::<M>::zero();
         d.used = k;
         for i in 0..k {
@@ -1069,8 +1084,7 @@ fn shift_in_word_mod(u: &mut [u64], w: u64, d: &[u64], v: u64) {
     let mut q = u2.wrapping_add((u128::from(u2).wrapping_mul(u128::from(v)) >> 64) as u64);
     let mut rem = num.wrapping_sub(u128::from(q).wrapping_mul(u128::from(d1)));
     for _ in 0..3 {
-        let (_, below) = rem.overflowing_sub(u128::from(d1));
-        let up = u64::from(!below) & nonzero(!q);
+        let up = (borrow_u128(rem, u128::from(d1)) ^ 1) & nonzero(!q);
         q = q.wrapping_add(up);
         rem = rem.wrapping_sub(u128::from(d1 & mask(up)));
     }
@@ -1080,9 +1094,11 @@ fn shift_in_word_mod(u: &mut [u64], w: u64, d: &[u64], v: u64) {
     // too large: a failing one bounds it by the quotient of the top three
     // words by d's top two, and a passing one shows it above that. D3
     // repeats the test only to skip adding back, which this always does.
-    let (_, over) =
-        ((rem << 64) | u128::from(u0)).overflowing_sub(u128::from(q).wrapping_mul(u128::from(d0)));
-    q = q.wrapping_sub(u64::from(over) & u64::from(rem >> 64 == 0));
+    let over = borrow_u128(
+        (rem << 64) | u128::from(u0),
+        u128::from(q).wrapping_mul(u128::from(d0)),
+    );
+    q = q.wrapping_sub(over & low::ct::is_zero((rem >> 64) as u64));
 
     // (u2, u) -= q * d, then add d back if that went negative.
     let mut carry = 0u64;
@@ -1092,32 +1108,77 @@ fn shift_in_word_mod(u: &mut [u64], w: u64, d: &[u64], v: u64) {
             .wrapping_mul(u128::from(d[i]))
             .wrapping_add(u128::from(carry));
         carry = (product >> 64) as u64;
-        let (diff, b1) = u[i].overflowing_sub(product as u64);
-        let (diff, b2) = diff.overflowing_sub(borrow);
+        let (diff, b) = sub_borrow(u[i], product as u64, borrow);
         u[i] = diff;
-        borrow = u64::from(b1 | b2);
+        borrow = b;
     }
-    let (top, b1) = u2.overflowing_sub(carry);
-    let (_, b2) = top.overflowing_sub(borrow);
-    let keep = mask(u64::from(b1 | b2));
+    let (_, negative) = sub_borrow(u2, carry, borrow);
+    let keep = mask(negative);
     let mut carry = 0u64;
     for i in 0..k {
-        let (sum, c1) = u[i].overflowing_add(d[i] & keep);
-        let (sum, c2) = sum.overflowing_add(carry);
+        let (sum, c) = add_carry(u[i], d[i] & keep, carry);
         u[i] = sum;
-        carry = u64::from(c1 | c2);
+        carry = c;
     }
 }
 
-/// One if `x` is nonzero, zero if not.
+/// One if `x` is nonzero, zero if not, hidden so the compiler cannot read it
+/// as a comparison.
 fn nonzero(x: u64) -> u64 {
-    (x | x.wrapping_neg()) >> 63
+    low::ct::opaque((x | low::ct::opaque(x.wrapping_neg())) >> 63)
 }
 
-/// All ones for one and zero for zero, through `black_box` so the compiler
-/// cannot turn the select it feeds into a branch.
+/// All ones for one and zero for zero, hidden so the compiler cannot turn
+/// the select it feeds into a branch.
 fn mask(bit: u64) -> u64 {
-    core::hint::black_box(0u64.wrapping_sub(bit))
+    low::ct::opaque(0u64.wrapping_sub(bit))
+}
+
+/// 1 if `x < y`, else 0, hidden, as the borrow of a two-word subtraction:
+/// a `u128` comparison spans two registers, which LLVM lowers with a branch
+/// where the CPU has no conditional move, as on riscv64, s390x, and
+/// powerpc64.
+fn borrow_u128(x: u128, y: u128) -> u64 {
+    let (_, borrow) = sub_borrow(x as u64, y as u64, 0);
+    let (_, borrow) = sub_borrow((x >> 64) as u64, (y >> 64) as u64, borrow);
+    borrow
+}
+
+/// `x - y - borrow`, where `borrow` is 0 or 1, and its borrow out, 0 or 1,
+/// hidden. A 64-bit target takes it from `overflowing_sub`'s flags, hidden
+/// at each step, since LLVM can rebuild a chain of flags as a comparison and
+/// branch on it where the CPU has no conditional move. A 32-bit one takes
+/// it from the top bits of the operands and the difference (Hacker's Delight
+/// 2-13): there a flag is a comparison across registers, which 32-bit
+/// PowerPC branches on.
+#[cfg(target_pointer_width = "64")]
+fn sub_borrow(x: u64, y: u64, borrow: u64) -> (u64, u64) {
+    let (diff, b1) = x.overflowing_sub(y);
+    let (diff, b2) = diff.overflowing_sub(borrow);
+    (diff, low::ct::opaque(u64::from(b1 | b2)))
+}
+
+/// `x - y - borrow`, where `borrow` is 0 or 1, and its borrow out, hidden.
+#[cfg(not(target_pointer_width = "64"))]
+fn sub_borrow(x: u64, y: u64, borrow: u64) -> (u64, u64) {
+    let diff = x.wrapping_sub(y).wrapping_sub(borrow);
+    (diff, low::ct::opaque(((!x & y) | (!(x ^ y) & diff)) >> 63))
+}
+
+/// `x + y + carry`, where `carry` is 0 or 1, and its carry out, 0 or 1, as
+/// `sub_borrow` takes its borrow.
+#[cfg(target_pointer_width = "64")]
+fn add_carry(x: u64, y: u64, carry: u64) -> (u64, u64) {
+    let (sum, c1) = x.overflowing_add(y);
+    let (sum, c2) = sum.overflowing_add(carry);
+    (sum, low::ct::opaque(u64::from(c1 | c2)))
+}
+
+/// `x + y + carry`, where `carry` is 0 or 1, and its carry out, hidden.
+#[cfg(not(target_pointer_width = "64"))]
+fn add_carry(x: u64, y: u64, carry: u64) -> (u64, u64) {
+    let sum = x.wrapping_add(y).wrapping_add(carry);
+    (sum, low::ct::opaque(((x & y) | ((x | y) & !sum)) >> 63))
 }
 
 #[cfg(test)]
@@ -1229,8 +1290,9 @@ mod tests {
                         }
                     }
                     let got = x.mont_exp(one_mont.clone(), &e, &n, n_0);
-                    assert!(
+                    assert_eq!(
                         got.equals(&want),
+                        1,
                         "{k} words, case {case}, {len}-word exponent"
                     );
                 }
@@ -1523,14 +1585,14 @@ mod tests {
                 assert_eq!(got.used, len.min(16).div_ceil(8));
                 for words in 0..=2 {
                     let mut fitted = got.clone();
-                    let fits = low::ct::into_public(fitted.fit(words));
+                    let fits = low::ct::into_public(fitted.fit(words)) == 1;
                     assert_eq!(fits, want.used <= words, "{len} bytes, {zeroes} zeroes");
                     assert_eq!(fitted.used, words);
                     if fits {
                         assert!(low::ct::into_public(fitted).pub_equals(&want));
                     }
                 }
-                assert!(low::ct::into_public(got.fit(2)));
+                assert_eq!(low::ct::into_public(got.fit(2)), 1);
                 assert!(low::ct::into_public(got).pub_equals(&want));
             }
         }
@@ -1655,32 +1717,32 @@ mod tests {
         let max_one_word = PosInt::<1>::word(u64::MAX);
 
         assert_eq!(zero.len_bits(), 0);
-        assert!(zero.is_even());
-        assert!(zero.equals(&zero));
+        assert_eq!(zero.is_even(), 1);
+        assert_eq!(zero.equals(&zero), 1);
         assert_eq!(zero.count_trailing_zeroes(), 0);
-        assert!(zero.less_than(&one));
-        assert!(!one.less_than(&zero));
+        assert_eq!(zero.less_than(&one), 1);
+        assert_eq!(one.less_than(&zero), 0);
 
         assert_eq!(one.len_bits(), 1);
-        assert!(!one.is_even());
+        assert_eq!(one.is_even(), 0);
         assert_eq!(one.count_trailing_zeroes(), 0);
-        assert!(one.equals(&one));
+        assert_eq!(one.equals(&one), 1);
 
         assert_eq!(two.len_bits(), 2);
-        assert!(two.is_even());
+        assert_eq!(two.is_even(), 1);
         assert_eq!(two.count_trailing_zeroes(), 1);
-        assert!(two.equals(&two));
+        assert_eq!(two.equals(&two), 1);
 
         assert_eq!(max_one_word.len_bits(), 64);
-        assert!(!max_one_word.is_even());
-        assert!(max_one_word.equals(&max_one_word));
-        assert!(one.less_than(&max_one_word));
+        assert_eq!(max_one_word.is_even(), 0);
+        assert_eq!(max_one_word.equals(&max_one_word), 1);
+        assert_eq!(one.less_than(&max_one_word), 1);
 
         let two_words = PosInt::<2>::from_bytes(&[0xff; 16]).unwrap();
         assert_eq!(two_words.len_bits(), 128);
-        assert!(!two_words.is_even());
-        assert!(two_words.equals(&two_words));
-        assert!(two_words.fixed_one().less_than(&two_words));
+        assert_eq!(two_words.is_even(), 0);
+        assert_eq!(two_words.equals(&two_words), 1);
+        assert_eq!(two_words.fixed_one().less_than(&two_words), 1);
 
         let mut two_words = PosInt::<2>::zero();
         const LOW_ORDER_WORD: u64 = 0xfedcba9876543210;
@@ -1712,8 +1774,8 @@ mod tests {
     #[test]
     fn is_coprime() {
         let (four, six, nine) = (PosInt::<1>::word(4), PosInt::word(6), PosInt::word(9));
-        assert!(four.is_coprime(&nine));
-        assert!(!four.is_coprime(&six));
+        assert_eq!(four.is_coprime(&nine), 1);
+        assert_eq!(four.is_coprime(&six), 0);
     }
 
     // A one-word modulus: algorithm D at k = 1, whose divisor has no second

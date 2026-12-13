@@ -33,16 +33,16 @@ model has only for `zmm0`–`zmm15` (`ZVOp`), XOR in 64 bytes of memory
 bytes (`vpaddd`) and broadcast one to `zmm16`–`zmm31`; and they mask their
 last partial vector through the opmask registers, which VG's model leaves
 out: `bzhi` computes a mask, `kmovq` moves it to `k1` or `k2`, and `vmovdqu8`
-loads, stores, and moves under it.
-This model is VG's with
-those added: its state is VG's with the
-lowest address the stack may reach and the opmask registers, its
-instructions are VG's, run by VG's
-semantics, and those below, each transcribing the pseudocode of the Intel
-SDM Vol. 2 the docs cite, in VG's style, so that the leakage model of
-`TCB/Code.lean` applies unchanged: every memory access faults outside the
-state's regions, and leaks its address, and a masked one its mask too, as
-VG's `kLoad8` does.
+loads, stores, and moves under it. mlkem-native's AVX2 compression uses
+`vmovd`, `vpextrw`, `vpackuswb`, `vpmaddubsw`, and `vpblendvb`.
+ML-DSA adds ENDBR64, MOVD, the AVX2 integer products VPMULDQ and VPMULLD,
+VMOVSHDUP and VMOVSLDUP, and the memory forms of VPBROADCASTD and VPERMQ.
+This model adds those instructions to VG's. Its state extends VG's with the
+lowest address the stack may reach and the opmask registers. It uses VG's
+semantics for VG's instructions. The additions below transcribe the
+pseudocode in Intel SDM Vol. 2 using VG's leakage model in `TCB/Code.lean`.
+Every memory access faults outside the state's regions and leaks its
+address. A masked access also leaks its mask, as VG's `kLoad8` does.
 
 The opmask registers: VG's model treats each masked move as one instruction
 with the `kmovq` before it, but these kernels set `k1` and `k2` once, far
@@ -240,15 +240,74 @@ enables byte `j`. -/
 def byteMask (k : BitVec 64) : BitVec 512 :=
   (List.range 64).foldl (fun m j => if k.getLsbD j then m ||| (0xFF : BitVec 512) <<< (8 * j) else m) 0
 
+/-- VEX vector loads used by s2n-bignum. The memory operand is always
+one quadword or one full YMM register (Intel SDM Vol. 2). -/
+inductive VLoad
+  | vmovq
+  | vpinsrq (src : XReg) (sel : BitVec 8)
+  | vpbroadcastq
+  | vpermd (idx : XReg)
+  deriving DecidableEq, Repr
+
+/-- The destination after the load, including zeroes above bit 127 for
+VEX.128. VPINSRQ selects the replaced quadword by bit zero of the immediate.
+VPERMD permutes the loaded vector as in the register form. -/
+def VLoad.read (g : VG.X86_64.State) (a : Addr) : VLoad → Option (BitVec 256)
+  | .vmovq => (g.load64 a).map (·.setWidth 256)
+  | .vpinsrq r n => (g.load64 a).map fun v =>
+    (if n.getLsbD 0 then v ++ qword (g.xmm r) 0 else qword (g.xmm r) 1 ++ v).setWidth 256
+  | .vpbroadcastq => (g.load64 a).map fun v => v ++ v ++ v ++ v
+  | .vpermd i => (g.load256 a).map (permDwords (g.ymm i))
+
+/-- SDM Vol. 2, VPMULDQ (even signed doublewords to quadwords)
+and VPMULLD (low halves of all four products), per 128-bit lane. -/
+inductive MulD | vpmuldq | vpmulld
+  deriving DecidableEq, Repr
+
+def MulD.eval (op : MulD) (x y : BitVec 128) : BitVec 128 :=
+  match op with
+  | .vpmuldq =>
+    let p := fun i => (dword x i).signExtend 64 * (dword y i).signExtend 64
+    p 2 ++ p 0
+  | .vpmulld =>
+    let p := fun i => dword x i * dword y i
+    ofDwords (p 0) (p 1) (p 2) (p 3)
+
 inductive Instr
+  /-- ENDBR64 affects only the CET tracker, outside the model. -/
+  | endbr64
+  /-- Legacy SSE2 MOVD from a 32-bit register. -/
+  | movd (d : XReg) (r : Reg)
+  | mulD (op : MulD) (d a b : XReg)
+  /-- VMOVSHDUP (high) or VMOVSLDUP (low) of a YMM register. -/
+  | vmovsdup (high : Bool) (d r : XReg)
+  | vpbroadcastdLoad (d : XReg) (m : MemOp)
+  | vpermqLoad (d : XReg) (m : MemOp) (order : BitVec 8)
+  /-- MOV to the stack pointer, restoring the unaligned stack. -/
+  | movRsp (r : Reg)
+  /-- NOT of a non-stack register or a writable quadword. -/
+  | notReg (d : Reg)
+  | notMem (m : MemOp)
+  /-- XCHG of two 64-bit registers other than `rsp`. -/
+  | xchg (a b : Reg)
+  /-- ROL of a register other than `rsp` by an immediate from 1 through 63. -/
+  | rol (d : Reg) (n : Nat)
+  /-- VMOVDQU between YMM registers. -/
+  | vmovdqu (d r : XReg)
+  /-- A vector operation with a memory source. -/
+  | vload (op : VLoad) (d : XReg) (m : MemOp)
+  /-- VMOVQ (low) or VMOVHPD (high) from XMM to memory. -/
+  | vstoreQ (high : Bool) (m : MemOp) (r : XReg)
   /-- An instruction of VG's model, with VG's semantics. -/
   | vg (i : VG.X86_64.Instr)
+  /-- Set or complement the carry flag. -/
+  | stc
+  | cmc
   /-- `push r64` (`50+rd`), `r` not `rsp` -/
   | push (r : Reg)
   /-- `pop r64` (`58+rd`), `r` not `rsp` -/
   | pop (r : Reg)
-  /-- `add` or `sub rsp, imm` (`REX.W 83 /0` or `/5 ib`, `81 /0` or `/5
-  id`): moves the stack pointer -/
+  /-- ADD, SUB or AND of an immediate into the stack pointer. -/
   | aluRsp (op : AluOp) (v : BitVec 32)
   /-- `lea r64, m` (`REX.W 8D /r`), `d` not `rsp` -/
   | lea (d : Reg) (m : MemOp)
@@ -285,6 +344,18 @@ inductive Instr
   | vmovdqaLoad (l : VLen) (d : XReg) (m : Mem)
   /-- `vmovdqa m, xmm/ymm` (`VEX.128/256.66.0F.WIG 7F /r`) -/
   | vmovdqaStore (l : VLen) (m : MemOp) (s : XReg)
+  /-- `vmovd xmm, r32` (VEX.128.66.0F.W0 6E /r). -/
+  | vmovd (d : XReg) (r : Reg)
+  /-- `vmovd m32, xmm` (VEX.128.66.0F.W0 7E /r). -/
+  | vmovdStore (m : MemOp) (r : XReg)
+  /-- `vpextrw m16, xmm, imm8` (VEX.128.66.0F3A.W0 15 /r ib). -/
+  | vpextrw (m : MemOp) (r : XReg) (i : Fin 8)
+  /-- `vpackuswb ymm, ymm, ymm` (VEX.256.66.0F.WIG 67 /r). -/
+  | vpackuswb (d a b : XReg)
+  /-- `vpmaddubsw ymm, ymm, ymm` (VEX.256.66.0F38.WIG 04 /r). -/
+  | vpmaddubsw (d a b : XReg)
+  /-- `vpblendvb xmm, xmm, xmm, xmm` (VEX.128.66.0F3A.W0 4C /r /is4). -/
+  | vpblendvb (d a b mask : XReg)
   /-- `pinsrb xmm, BYTE PTR m, imm8` (`66 0F 3A 20 /r ib`) -/
   | pinsrb (d : XReg) (m : MemOp) (i : Nat)
   /-- `pextrb BYTE PTR m, xmm, imm8` (`66 0F 3A 14 /r ib`) -/
@@ -345,6 +416,19 @@ inductive Instr
   | jmpAlign (n : Nat)
   deriving DecidableEq, Repr
 
+/-- SDM Vol. 2, PACKUSWB. In each 128-bit lane, narrow the signed
+words of `a` then `b`, saturating to unsigned bytes. -/
+def packuswb (a b : BitVec 128) : BitVec 128 :=
+  ofBytes fun i =>
+    let x := (if i < 8 then word a i else word b (i - 8)).toInt
+    BitVec.ofInt 8 (max 0 (min 255 x))
+
+/-- SDM Vol. 2, PMADDUBSW. Adjacent unsigned-by-signed byte products
+sum in 32 bits before signed word saturation. -/
+def maddubsw (a b : BitVec 128) : BitVec 128 :=
+  let mul := fun i => (byte a i).setWidth 32 * (byte b i).signExtend 32
+  ofWords fun i => satSignedWord (mul (2 * i) + mul (2 * i + 1))
+
 /-- The stack's claimed region, at the head of `wr`: its length, if it
 starts at `rsp`. -/
 def claimed (g : VG.X86_64.State) : Option Nat :=
@@ -399,7 +483,16 @@ def zbinWith (g : VG.X86_64.State) (op : ZBinOp) (d a : XReg) (v : BitVec 512) :
 * "POP" (`58+rd`): `DEST := SS:RSP; RSP := RSP + 8`; no flags are affected.
   The load, which faults outside the readable regions, then the stack
   shrinks to the new `rsp` (`moveSp`).
-* "ADD" and "SUB" of an immediate into `rsp`: VG's `alu`'s result and
+* "ENDBR64": the model has no indirect branch tracking. "MOV" to
+  `rsp` moves the stack through `moveSp`. "NOT" complements all bits and
+  "XCHG" swaps the registers, both preserving flags. "ROL" rotates left,
+  setting CF to bit zero of the result and OF to its XOR with the sign
+  bit for a count of one, leaving SF and ZF unchanged.
+* "VMOVD" zero-extends the low doubleword. "VMOVSLDUP" copies each even
+  doubleword to the next (VPSHUFD with selectors 0, 0, 2, 2). "VMOVDQU"
+  copies both lanes as VMOVDQA does. "VMOVQ" and "VMOVHPD" store the low
+  and high quadwords respectively. For loads see `VLoad.read`.
+* "ADD", "SUB" and "AND" of an immediate into `rsp`: VG's `alu`'s result and
   flags, the stack pointer moved through `moveSp`.
 * "LEA" (`REX.W 8D /r`): `DEST := EffectiveAddress(SRC)`, modulo 2⁶⁴; no
   flags are affected and no memory is accessed. Into `rsp`, through
@@ -534,7 +627,49 @@ def zbinWith (g : VG.X86_64.State) (op : ZBinOp) (d a : XReg) (v : BitVec 512) :
   operation” as one instruction"), and the jump's target is the end of the
   padding. -/
 def exec : Instr → State → Option State
+  | .endbr64, s => some s
+  | .movRsp r, s => moveSp s (s.vg.gpr r)
+  | .notReg d, s => if d ≠ .rsp then some { s with vg := s.vg.setReg d (~~~s.vg.gpr d) } else none
+  | .notMem m, s =>
+    let a := s.vg.ea m
+    (s.vg.store64 a (~~~s.vg.mem.readW a 64)).map fun g => { s with vg := g }
+  | .xchg a b, s =>
+    if a ≠ .rsp ∧ b ≠ .rsp then
+      some { s with vg := (s.vg.setReg a (s.vg.gpr b)).setReg b (s.vg.gpr a) }
+    else none
+  | .rol d n, s =>
+    if d ≠ .rsp ∧ 1 ≤ n ∧ n ≤ 63 then
+      let v := (s.vg.gpr d).rotateLeft n
+      let c := v.getLsbD 0
+      some { s with vg := (s.vg.setFlags (some c) (if n = 1 then some (v.msb != c) else none)
+        s.vg.zf s.vg.sf).setReg d v }
+    else none
+  | .vmovdqu d r, s => some { s with vg := (VOp.vmovdqa .l256 d r).exec s.vg }
+  | .vload op d m, s => (op.read s.vg (s.vg.ea m)).map fun v =>
+    { s with vg := s.vg.setV .l256 d (v.extractLsb' 0 128) (v.extractLsb' 128 128) }
+  | .vstoreQ high m r, s =>
+    (s.vg.store64 (s.vg.ea m) (qword (s.vg.xmm r) (if high then 1 else 0))).map fun g => { s with vg := g }
+  -- SDM Vol. 2, MOVD/MOVQ. Bits 127:32 clear, bits above 127 stay.
+  | .movd d r, s => some { s with vg := s.vg.setXmm d (((s.vg.gpr r).setWidth 32).setWidth 128) }
+  | .mulD op d a b, s =>
+    let lane := fun i => op.eval (s.vg.lane a i) (s.vg.lane b i)
+    some { s with vg := s.vg.setV .l256 d (lane 0) (lane 1) }
+  -- SDM Vol. 2, MOVSHDUP and MOVSLDUP. Select words 1,1,3,3 or 0,0,2,2.
+  | .vmovsdup high d r, s =>
+    let lane := fun i => shufDwords (s.vg.lane r i) (if high then 0xf5 else 0xa0)
+    some { s with vg := s.vg.setV .l256 d (lane 0) (lane 1) }
+  -- SDM Vol. 2, VPBROADCASTD and VPERMQ, with a memory source.
+  | .vpbroadcastdLoad d m, s =>
+    (s.vg.load32 (s.vg.ea m)).map fun w =>
+      let v := ofDwords w w w w
+      { s with vg := s.vg.setV .l256 d v v }
+  | .vpermqLoad d m order, s =>
+    (s.vg.load256 (s.vg.ea m)).map fun x =>
+      let v := permQwords x order
+      { s with vg := s.vg.setV .l256 d (v.extractLsb' 0 128) (v.extractLsb' 128 128) }
   | .vg i, s => (VG.X86_64.exec i s.vg).map fun g => { s with vg := g }
+  | .stc, s => some { s with vg := { s.vg with cf := some true } }
+  | .cmc, s => s.vg.cf.map fun c => { s with vg := { s.vg with cf := some (!c) } }
   | .push r, s =>
     if r = .rsp then none
     else (moveSp s (s.vg.gpr .rsp - 8)).bind fun s' =>
@@ -544,7 +679,7 @@ def exec : Instr → State → Option State
     else (s.vg.load64 (s.vg.gpr .rsp)).bind fun v =>
       (moveSp s (s.vg.gpr .rsp + 8)).map fun s' => { s' with vg := s'.vg.setReg r v }
   | .aluRsp op v, s =>
-    if op = .add ∨ op = .sub then
+    if op = .add ∨ op = .sub ∨ op = .and then
       (VG.X86_64.exec (.alu op .rsp (.imm v)) s.vg).bind fun g =>
         moveSp { s with vg := s.vg.setFlags g.cf g.of g.zf g.sf } (g.gpr .rsp)
     else none
@@ -607,6 +742,22 @@ def exec : Instr → State → Option State
   | .vmovdqaStore .l256 m r, s =>
     let a := s.vg.ea m
     if a.toNat % 32 = 0 then (s.vg.store256 a (s.vg.ymm r)).map fun g => { s with vg := g } else none
+  | .vmovd d r, s =>
+    some { s with vg := s.vg.setV .l128 d ((s.vg.gpr r).setWidth 32 |>.setWidth 128) 0 }
+  | .vmovdStore m r, s =>
+    (s.vg.store32 (s.vg.ea m) (dword (s.vg.xmm r) 0)).map fun g => { s with vg := g }
+  | .vpextrw m r i, s =>
+    (s.vg.store16 (s.vg.ea m) (word (s.vg.xmm r) i.val)).map fun g => { s with vg := g }
+  | .vpackuswb d a b, s =>
+    let lane := fun i => packuswb (s.vg.lane a i) (s.vg.lane b i)
+    some { s with vg := s.vg.setV .l256 d (lane 0) (lane 1) }
+  | .vpmaddubsw d a b, s =>
+    let lane := fun i => maddubsw (s.vg.lane a i) (s.vg.lane b i)
+    some { s with vg := s.vg.setV .l256 d (lane 0) (lane 1) }
+  | .vpblendvb d a b mask, s =>
+    -- SDM Vol. 2, VPBLENDVB selects the second byte iff the mask byte's MSB is set.
+    let x := ofBytes fun i => byte (s.vg.xmm (if (byte (s.vg.xmm mask) i).msb then b else a)) i
+    some { s with vg := s.vg.setV .l128 d x 0 }
   | .pinsrb d m i, s =>
     if i < 16 then (s.vg.load8 (s.vg.ea m)).map fun b =>
       let mask : BitVec 128 := BitVec.shiftLeft 0xFF (8 * i)
@@ -667,16 +818,24 @@ def exec : Instr → State → Option State
   | .vpxordX d a b, s => (VG.X86_64.exec (.vop (.vbin .vpxor .l128 d a b)) s.vg).map fun g => { s with vg := g }
 
 /-- The addresses an instruction accesses: VG's for its own, and for the
-others the quadword a push stores or a pop loads, the bytes a `movdqa`,
-`vmovdqa`, `vmovdqu8`, `vpshufd`, `pinsrb`, or `pextrb` moves, the memory operand an
+others the quadword a push stores, a pop loads or a `not` complements,
+the bytes a `movdqa`, `vmovdqa`, `vmovdqu8`, `vmovq`, `vmovhpd`, `vpshufd`,
+`pinsrb`, or `pextrb` moves, the memory operand an
 `imul`, a `mulx`, or an SSE, AVX, or AVX-512 instruction reads, or the byte a
 `prefetcht0` names, each at its start, as
 VG's, and with a masked access its mask, as VG's `kLoad8` leaks; and a `rip` static's offset, 0, as VG's table instructions leak: the
 static's address does not depend on the data. -/
 def addrs : Instr → State → List Addr
+  | .notMem m, s | .vload _ _ m, s | .vstoreQ _ m _, s => [s.vg.ea m]
+  | .movRsp _, _ | .notReg _, _ | .xchg .., _ | .rol .., _
+  | .vmovdqu .., _ => []
   | .vg i, s => VG.X86_64.addrs i s.vg
+  | .endbr64, _ | .movd .., _ | .mulD .., _ | .vmovsdup .., _ => []
+  | .vpbroadcastdLoad _ m, s | .vpermqLoad _ m _, s => [s.vg.ea m]
   | .push _, s => [s.vg.gpr .rsp - 8]
   | .pop _, s => [s.vg.gpr .rsp]
+  | .vmovdStore m _, s | .vpextrw m _ _, s => [s.vg.ea m]
+  | .vmovd .., _ | .vpackuswb .., _ | .vpmaddubsw .., _ | .vpblendvb .., _ => []
   | .movdqaLoad _ m, s | .movdqaStore m _, s | .vpshufdLoad _ m _, s | .imulMem _ m, s
   | .mulxD32 _ _ m, s | .vmovdqaStore _ m _, s | .pinsrb _ m _, s | .pextrb m _ _, s
   | .vmovdqu8Store m _, s | .prefetcht0 m, s | .zbinLoad _ _ _ m, s | .vmovdqu8Load _ m, s => [s.vg.ea m]
@@ -684,6 +843,7 @@ def addrs : Instr → State → List Addr
   | .xload _ _ m, s | .vmovdqaLoad _ _ m, s => [m.ea s.vg]
   | .vbinSym _ _ _ _ m, s => [(Mem.sym m).ea s.vg]
   | .rip .., _ => [0]
+  | .stc, _ | .cmc, _
   | .aluRsp .., _ | .lea .., _ | .leaSym .., _ | .leaRsp _, _ | .neg _, _ | .dec _, _ | .inc _, _
   | .cmov .., _ | .sar .., _ | .shrd .., _ | .movPad .., _ | .pextrq .., _ | .align _, _ | .jmpAlign _, _
   | .vpxordY .., _ | .vshufi64x2 .., _ | .dec32 _, _ | .zv _, _ | .vmovdqu8MovZ .., _ | .kmovq .., _
@@ -691,7 +851,10 @@ def addrs : Instr → State → List Addr
 
 /-- The CPU features beyond the baseline: VG's for its own and for the
 forms of VG's instructions here and those `rip` reads a static by, SSE4.1
-for `pinsrb`, `pextrb`, and `pextrq`, AVX for `vmovdqa` and `vpshufd`,
+for `pinsrb`, `pextrb`, and `pextrq`, AVX for `vmovdqa`, `vpshufd`, `vmovd`,
+`vpextrw`, `vpblendvb`, `vmovshdup`, `vmovsldup`, `vmovdqu`, `vmovq`, `vmovhpd`,
+and `vpinsrq`, AVX2 for 256-bit `vpackuswb`, `vpmaddubsw`, `mulD` and the
+`vpbroadcastd`, `vpbroadcastq`, `vpermd` and `vpermq` loads,
 `mulx`'s for `mulxD32`, AVX-512 F and VL for `vpxord` of `ymm` or `xmm`
 registers, F for `vshufi64x2`, BW for `vmovdqu8` to memory, `ZOp.zbin`'s for
 `zbinLoad` and its `rip` form, `ZOp`'s for `ZVOp`'s forms, F and BW for the
@@ -701,7 +864,10 @@ model says), BMI2 for `bzhi`, and none for the others, which are
 x86-64 and SSE baseline instructions. -/
 def Instr.requires : Instr → List String
   | .vg i => i.requires
-  | .vpshufdLoad .. => ["avx"]
+  | .vload .vpbroadcastq .. | .vload (.vpermd _) .. => ["avx2"]
+  | .vmovdqu .. | .vload .. | .vstoreQ .. => ["avx"]
+  | .vpshufdLoad .. | .vmovsdup .. | .vmovd .. | .vmovdStore .. | .vpextrw .. | .vpblendvb .. => ["avx"]
+  | .vpackuswb .. | .vpmaddubsw .. | .mulD .. | .vpbroadcastdLoad .. | .vpermqLoad .. => ["avx2"]
   | .mulxD32 .. => ["bmi2"]
   | .xload op d _ => (VG.X86_64.Instr.xop (.bin op d d)).requires
   | .vbinSym op l d a _ => (VG.X86_64.Instr.vop (.vbin op l d a a)).requires
@@ -767,7 +933,7 @@ abbrev isa : ISA where
   ret := ret
   retAddrs s := [s.vg.gpr .rsp]
   writesSp
-    | .push _ | .pop _ | .aluRsp .. | .leaRsp _ => true
+    | .push _ | .pop _ | .aluRsp .. | .leaRsp _ | .movRsp _ => true
     | _ => false
   push _ _ := none
   pop _ _ _ := none
@@ -894,9 +1060,35 @@ with a RIP-relative operand; and the
 padding, `none` unless `n` is a power of two up to 64 and the jump's reach
 (`EB cb`, at most 127) covers it. -/
 def Instr.encode (o : Nat) : Instr → Option (List Nat)
+  | .movRsp r => Enc.legacy [] true [0x89] (Enc.reg r) (.reg (Enc.reg .rsp))
+  | .notReg d => if d ≠ .rsp then Enc.legacy [] true [0xf7] 2 (.reg (Enc.reg d)) else none
+  | .notMem m => Enc.legacy [] true [0xf7] 2 (.mem m)
+  | .xchg a b =>
+    if a ≠ .rsp ∧ b ≠ .rsp then Enc.legacy [] true [0x87] (Enc.reg a) (.reg (Enc.reg b)) else none
+  | .rol d n =>
+    if d = .rsp then none
+    else if n = 1 then Enc.legacy [] true [0xd1] 0 (.reg (Enc.reg d))
+    else if 1 < n ∧ n ≤ 63 then Enc.legacy [] true [0xc1] 0 (.reg (Enc.reg d)) [n] else none
+  | .vmovdqu d r => Enc.vex 2 1 false 1 0 0x6f (Enc.xreg d) (.reg (Enc.xreg r))
+  | .vload .vmovq d m => Enc.vex 2 1 false 0 0 0x7e (Enc.xreg d) (.mem m)
+  | .vload (.vpinsrq r n) d m => Enc.vex 1 3 true 0 (Enc.xreg r) 0x22 (Enc.xreg d) (.mem m) [n.toNat]
+  | .vload .vpbroadcastq d m => Enc.vex 1 2 false 1 0 0x59 (Enc.xreg d) (.mem m)
+  | .vload (.vpermd i) d m => Enc.vex 1 2 false 1 (Enc.xreg i) 0x36 (Enc.xreg d) (.mem m)
+  | .vstoreQ high m r => Enc.vex 1 1 false 0 0 (if high then 0x17 else 0xd6) (Enc.xreg r) (.mem m)
   | .vg i => i.encode.map List.flatten
+  | .stc => some [0xf9]
+  | .cmc => some [0xf5]
   | .push r => some (Enc.plusReg false [] 0x50 (Enc.reg r))
   | .pop r => some (Enc.plusReg false [] 0x58 (Enc.reg r))
+  | .endbr64 => some [0xf3, 0x0f, 0x1e, 0xfa]
+  | .movd d r => Enc.sse 1 1 0x6e (Enc.xreg d) (.reg (Enc.reg r))
+  | .mulD op d a b =>
+    let opcode := match op with | .vpmuldq => 0x28 | .vpmulld => 0x40
+    Enc.vex 1 2 false 1 (Enc.xreg a) opcode (Enc.xreg d) (.reg (Enc.xreg b))
+  | .vmovsdup high d r =>
+    Enc.vex 2 1 false 1 0 (if high then 0x16 else 0x12) (Enc.xreg d) (.reg (Enc.xreg r))
+  | .vpbroadcastdLoad d m => Enc.vex 1 2 false 1 0 0x58 (Enc.xreg d) (.mem m)
+  | .vpermqLoad d m order => Enc.vex 1 3 true 1 0 0x00 (Enc.xreg d) (.mem m) [order.toNat]
   | .aluRsp op v => Enc.alu true op .rsp (.imm v)
   | .cmov (.rcxz) .. | .cmov (.rcxnz) .. => none
   | .cmov c d r => Enc.legacy [] true [0x0F, 0x40 + c.cc] (Enc.reg d) (Enc.RM.reg (Enc.reg r))
@@ -907,6 +1099,13 @@ def Instr.encode (o : Nat) : Instr → Option (List Nat)
   | .vmovdqaLoad l d (.op m) => Enc.vex 1 1 false (Enc.len l) 0 0x6F (Enc.xreg d) (.mem m)
   | .vmovdqaLoad l d (.sym _) => some (ripVex 1 1 (Enc.len l) 0 0x6F (Enc.xreg d))
   | .vmovdqaStore l m r => Enc.vex 1 1 false (Enc.len l) 0 0x7F (Enc.xreg r) (.mem m)
+  | .vmovd d r => Enc.vex 1 1 false 0 0 0x6E (Enc.xreg d) (.reg (Enc.reg r))
+  | .vmovdStore m r => Enc.vex 1 1 false 0 0 0x7E (Enc.xreg r) (.mem m)
+  | .vpextrw m r i => Enc.vex 1 3 false 0 0 0x15 (Enc.xreg r) (.mem m) [i.val]
+  | .vpackuswb d a b => Enc.vex 1 1 false 1 (Enc.xreg a) 0x67 (Enc.xreg d) (.reg (Enc.xreg b))
+  | .vpmaddubsw d a b => Enc.vex 1 2 false 1 (Enc.xreg a) 0x04 (Enc.xreg d) (.reg (Enc.xreg b))
+  | .vpblendvb d a b mask =>
+    Enc.vex 1 3 false 0 (Enc.xreg a) 0x4C (Enc.xreg d) (.reg (Enc.xreg b)) [Enc.xreg mask <<< 4]
   | .pinsrb d m i => (Enc.ib i).bind fun b => Enc.sse 1 3 0x20 (Enc.xreg d) (.mem m) b
   | .pextrb m r i => (Enc.ib i).bind fun b => Enc.sse 1 3 0x14 (Enc.xreg r) (.mem m) b
   | .pextrq d r i => (Enc.ib i).bind fun b => Enc.sse 1 3 0x16 (Enc.xreg r) (.reg (Enc.reg d)) b (w := true)

@@ -17,14 +17,10 @@ opaque low.entry.Entry : Type
 /-- A hash context's own functions, called directly by `DigestDispatch`. -/
 @[reducible] def high.digest.Ops (_C : Type) : Type := Unit
 
-/-- An AES key, whose header protection no proof covers. -/
-opaque mid.aes.Aes : Type
-
 /-! The CPU feature tokens, and the keys and GHASH tables of the assembly they
-gate: `Rind.Armv7.AesGcm`'s theorems are about a CPU with the crypto
-extension or with neither feature. `Rind.Armv7.AesHw` and `Rind.Armv7.GhashV8`
-restate the proofs of the crypto extension's key and table, and
-`Rind.Armv7.GhashNeon` those of NEON's GHASH table. -/
+gate. `Rind.Armv7.AesHw` and `Rind.Armv7.GhashV8` restate the proofs of the
+crypto extension's key and table, and `Rind.Armv7.AesNeon` and
+`Rind.Armv7.GhashNeon` those of NEON's. -/
 
 /-- The token that the CPU has the crypto extension. -/
 opaque low.arm.cpu.HaveCryptoExt : Type
@@ -35,11 +31,17 @@ opaque low.arm.cpu.HaveNeon : Type
 /-- The crypto extension's AES key. -/
 opaque low.arm.aesv8_armx.AesHwKey : Type
 
+/-- The crypto extension's AES decryption key. -/
+opaque low.arm.aesv8_armx.AesHwDecKey : Type
+
 /-- The crypto extension's GHASH table. -/
 opaque low.arm.ghashv8_armx.GhashTable : Type
 
 /-- NEON's AES key. -/
 opaque low.arm.vpaes_armv7.NeonKey : Type
+
+/-- NEON's AES decryption key. -/
+opaque low.arm.vpaes_armv7.NeonDecKey : Type
 
 /-- NEON's GHASH table. -/
 opaque low.arm.ghash_armv4.NeonTable : Type
@@ -82,9 +84,9 @@ marker `K`'s own `Agree` functions, which the model calls directly. -/
 @[reducible] def high.agreement.Ops (_Key : Type) : Type := Unit
 
 /-- An expanded AEAD key with its cipher's functions, as `Rind.Armv7.AeadDispatch`
-models it: the key, since `Sealer::expand` builds every one with `C`'s own
+models it: the key, since `Expanded::expand` builds every one with `C`'s own
 `seal` and `open`, which the model calls directly. -/
-@[reducible] def aead.Sealer (C : Type) : Type := C
+@[reducible] def aead.Expanded (C : Type) : Type := C
 
 /-- A header-protection key with its cipher's mask, as `Rind.Armv7.QuicDispatch` models it:
 the key, since `Masker::new` builds every one with `C`'s own `mask`, which the

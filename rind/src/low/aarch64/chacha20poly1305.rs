@@ -9,8 +9,9 @@
 //! and lays each routine's control flow out as the `ite` and `loop` of rind's
 //! Lean model of AArch64, where `RindIsa/AArch64/ChaCha20Poly1305.lean` holds
 //! each routine as one program; `admin/prove lean` checks that rind's Linux
-//! build emits that program's bytes. The `.apple.s` bodies, which it does not
-//! check, hold the same instructions in Apple's syntax.
+//! build emits that program's bytes. The `.apple.s` bodies hold the same
+//! instructions in Apple's syntax, which `admin/apple-bytes` checks Apple's
+//! build assembles to the same bytes.
 //!
 //! VG proves in Lean that its routines meet RFC 8439 and take the same
 //! branches and memory addresses whatever the key, nonce, and data, but for
@@ -32,8 +33,9 @@
 //! VG's routines zero their stack scratch before returning, which AGENTS.md
 //! allows an imported proven routine: VG defines each routine with that
 //! wipe, offers none without it, and its proofs are of the instructions as
-//! emitted. The lengths where they run are those where they outrun aws-lc's
-//! code with that cost included.
+//! emitted. The NEON routines run at the lengths where they outrun aws-lc's
+//! code with that cost included; the SVE2 ones at every length, as aws-lc's
+//! leads there are within 3% at scattered lengths.
 
 use super::cpu::HaveSve2;
 use super::vg::vg_chacha20_poly1305_open_neon::vg_chacha20_poly1305_open_neon;
@@ -225,9 +227,18 @@ static CHACHA20_CONSTS: Consts = Consts(include!(
 
 /// Defines a naked function running rind's structured copy of an aws-lc
 /// routine, `chacha20poly1305/<file>.<os>.s`, which reads `CHACHA20_CONSTS`.
+///
+/// The routine aligns its entry to 64 bytes and its loops to 32, so its
+/// bytes, which the proofs are of, hold only if its entry lands 64-byte
+/// aligned. On Linux each function has a section of its own, which the
+/// routine's alignment aligns. Mach-O puts every function in one `__text`
+/// and aligns an entry only to 4 bytes, so on Apple targets the routine
+/// takes a section of its own, `$section`, which its `.align 6` aligns as
+/// the linker places it, and `admin/apple-bytes` checks the bytes match.
 macro_rules! routine {
-    ($name:ident, $file:literal) => {
+    ($name:ident, $file:literal, $section:literal) => {
         #[unsafe(naked)]
+        #[cfg_attr(target_vendor = "apple", unsafe(link_section = $section))]
         unsafe extern "C" fn $name(
             out: *mut u8,
             input: *const u8,
@@ -250,8 +261,8 @@ macro_rules! routine {
     };
 }
 
-routine!(chacha20_poly1305_seal, "seal");
-routine!(chacha20_poly1305_open, "open");
+routine!(chacha20_poly1305_seal, "seal", "__TEXT,__text_cc20_seal");
+routine!(chacha20_poly1305_open, "open", "__TEXT,__text_cc20_open");
 
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
@@ -355,7 +366,11 @@ mod tests {
     // routines branch as the SVE2 ones do, but for one kernel the NEON open
     // lacks, and call VG's NEON ChaCha20 where those call its SVE2 one. The
     // NEON open takes one more route for a message of 192 bytes with 64 of
-    // AAD, and (63, 192) is its control.
+    // AAD, and (63, 192) is its control. The last five lengths add the
+    // basic blocks of the NEON routines at VG's `7768cb5e` that the others
+    // miss: of the 704 that qemu's exec log saw in 3,717 sampled pairs
+    // (messages to 8 KiB, AAD to 600 bytes), 72 in `open_core_neon`,
+    // `xor_neon`, and `seal_neon`.
     #[test]
     #[ignore = "admin/ct-qemu runs it under qemu"]
     fn ct_qemu_chacha20poly1305() {
@@ -383,6 +398,11 @@ mod tests {
             (13, 1088),
             (13, 1090),
             (3, 1351),
+            (179, 578),
+            (58, 66),
+            (16, 961),
+            (550, 386),
+            (586, 1282),
         ] {
             let aad = bytes(aad_len);
             let mut msg = bytes(msg_len);

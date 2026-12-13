@@ -56,7 +56,7 @@ pub static X25519: Algorithm = Algorithm {
 
 /// ECDH on P-256, with X9.62 uncompressed public keys.
 ///
-/// [`PublicKey::new`] also takes compressed ones.
+/// [`PublicKey::new`] also takes compressed and hybrid ones.
 ///
 /// P-256 is also known as "NISTP256", "prime256v1", or "secp256r1".
 pub static ECDH_P256: Algorithm = Algorithm {
@@ -68,7 +68,7 @@ pub static ECDH_P256: Algorithm = Algorithm {
 
 /// ECDH on P-384, with X9.62 uncompressed public keys.
 ///
-/// [`PublicKey::new`] also takes compressed ones.
+/// [`PublicKey::new`] also takes compressed and hybrid ones.
 ///
 /// P-384 is also known as "NISTP384", or "secp384r1".
 pub static ECDH_P384: Algorithm = Algorithm {
@@ -80,7 +80,7 @@ pub static ECDH_P384: Algorithm = Algorithm {
 
 /// ECDH on P-521, with X9.62 uncompressed public keys.
 ///
-/// [`PublicKey::new`] also takes compressed ones.
+/// [`PublicKey::new`] also takes compressed and hybrid ones.
 ///
 /// P-521 is also known as "NISTP521", or "secp521r1".
 pub static ECDH_P521: Algorithm = Algorithm {

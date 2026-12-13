@@ -168,6 +168,7 @@ pub(crate) fn mlkem_unpack(a: &mut crate::low::generic::mlkem::MlkemPoly) {
 
         Q!("    vzeroupper      " ),
         inout("rdi") a.0.as_mut_ptr() => _,
+        out("rax") _,
         // clobbers
         out("zmm0") _,
         out("zmm1") _,

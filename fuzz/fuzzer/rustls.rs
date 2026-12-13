@@ -24,7 +24,7 @@ use rustls::quic::{Keys, PacketKey, Version};
 use rustls::server::WebPkiClientVerifier;
 use rustls::{
     ClientConfig, ClientConnection, Connection, ContentType, Error, ProtocolVersion, RootCertStore,
-    ServerConfig, ServerConnection, Side, SupportedCipherSuite, Tls13CipherSuite,
+    ServerConfig, ServerConnection, Side, SupportedCipherSuite,
 };
 
 mod edit;
@@ -239,8 +239,8 @@ fn record(suite: u8, key: [u8; 32], iv: [u8; 12], seq: u64, typ: u8, plain: &[u8
     }
 }
 
-/// The QUIC suite `suite` picks, in rind-rustls and in aws-lc-rs's provider.
-fn quic_suites(suite: u8) -> [&'static Tls13CipherSuite; 2] {
+/// The QUIC suites, and each one's initial keys for `dcid` in both providers.
+fn quic_keys(suite: u8, version: Version, dcid: &[u8]) -> [Keys; 2] {
     let suites = rind_rustls::ALL_CIPHER_SUITES
         .iter()
         .filter_map(|suite| suite.tls13())
@@ -249,12 +249,7 @@ fn quic_suites(suite: u8) -> [&'static Tls13CipherSuite; 2] {
     let theirs = baseline_suite(SupportedCipherSuite::Tls13(ours))
         .tls13()
         .unwrap();
-    [ours, theirs]
-}
-
-/// The QUIC suites, and each one's initial keys for `dcid` in both providers.
-fn quic_keys(suite: u8, version: Version, dcid: &[u8]) -> [Keys; 2] {
-    quic_suites(suite).map(|s| s.quic_suite().unwrap().keys(dcid, Side::Client, version))
+    [ours, theirs].map(|s| s.quic_suite().unwrap().keys(dcid, Side::Client, version))
 }
 
 /// A QUIC packet under the initial keys for `dcid`, then edited.
@@ -281,7 +276,6 @@ impl Packet {
         } else {
             Version::V1
         };
-        let [our_suite, _] = quic_suites(self.suite);
         let [ours, theirs] = quic_keys(self.suite, version, &self.dcid);
         let packet_number = self.packet_number;
         let header = &self.header[..];
@@ -298,24 +292,7 @@ impl Packet {
             Ok::<_, Error>(sealed)
         };
         let mut sealed = seal(&*theirs.local.packet).unwrap();
-        match seal(&*ours.local.packet) {
-            Ok(ours) => assert_eq!(ours, sealed),
-            // Reached only by a fuzz build with `rind-rustls/fips`; this crate
-            // builds without it. Under `fips`, the module seals multipath
-            // packets only on path 0.
-            // It also keys a FIPS AES-GCM suite with the nonce of packet
-            // number 2^63 already spent, so it may refuse numbers of 2^62 and
-            // up, which no QUIC sender uses (RFC 9000, section 17.1).
-            Err(error) => {
-                assert_eq!(error, Error::EncryptError);
-                assert!(
-                    our_suite.quic.unwrap().fips()
-                        && (self.path_id.is_some_and(|id| id != 0) || packet_number >= 1 << 62),
-                    "rind refused to seal packet {packet_number} on path {:?}",
-                    self.path_id
-                );
-            }
-        }
+        assert_eq!(seal(&*ours.local.packet).unwrap(), sealed);
         let edited = self.edit.apply(&mut sealed);
 
         let open = |keys: &Keys| {

@@ -3,6 +3,8 @@
 // request to a third party (the Content-Security-Policy in astro.config.ts
 // refuses one), a link to the page's Markdown twin, and the card a pasted link
 // shows.
+import "@fontsource-variable/geist";
+import Navigation from "../components/Navigation.astro";
 import { card } from "../lib/card";
 import { favicon } from "../lib/favicon";
 import { type Page, origin, twinPath } from "../lib/pages";
@@ -38,47 +40,62 @@ const { page, title = page.title } = Astro.props;
 		<link rel="icon" href={favicon} type="image/svg+xml" />
 	</head>
 	<body>
+		<Navigation here={page.path} />
 		<slot />
 	</body>
 </html>
 
 <style is:global>
 	:root {
-		--bg: #fffdf6;
-		--fg: #1f2410;
-		--muted: #5b6148;
-		--border: #e2dcc4;
-		--surface: #f6f1df;
-		--accent: #4f6a00;
-		font-family:
-			system-ui,
-			-apple-system,
-			"Segoe UI",
-			Roboto,
-			sans-serif;
+		--page: min(74rem, 89%);
+		--bg: #f9faf4;
+		--fg: #122619;
+		--muted: #4d5f53;
+		--border: #d2dbce;
+		--surface: #eef2e8;
+		--accent: #367429;
+		--lime: #c0ee60;
+		--mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+		font-family: "Geist Variable", system-ui, sans-serif;
 		line-height: 1.6;
 		color: var(--fg);
 		background: var(--bg);
+		accent-color: var(--accent);
+		scroll-padding-top: 1.5rem;
 	}
 	@media (prefers-color-scheme: dark) {
 		:root {
-			--bg: #12140d;
-			--fg: #ece8d8;
-			--muted: #a9ab95;
-			--border: #33372a;
-			--surface: #1b1e14;
-			--accent: #add500;
+			--bg: #0c1710;
+			--fg: #f1f5ea;
+			--muted: #b2c1b4;
+			--border: #324539;
+			--surface: #17281d;
+			--accent: var(--lime);
 		}
+	}
+	@media (max-width: 37rem) {
+		:root { --page: calc(100% - 2.25rem); }
 	}
 	body {
 		margin: 0;
 	}
+	h1, h2, h3 {
+		font-weight: 600;
+		line-height: 1.15;
+		letter-spacing: -0.04em;
+	}
 	a {
 		color: var(--accent);
+		text-underline-offset: 0.18em;
+		text-decoration-thickness: 1px;
 	}
-	code,
-	pre {
-		font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+	a:hover { text-decoration-thickness: 2px; }
+	:focus-visible {
+		outline: 2px solid var(--accent);
+		outline-offset: 4px;
+	}
+	code, pre {
+		font-family: var(--mono);
 		font-size: 0.9em;
 	}
 	:not(pre) > code {

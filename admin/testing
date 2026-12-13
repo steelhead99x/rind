@@ -24,7 +24,7 @@
 #   full module path, where `*` matches any run of characters, as a macro's
 #   per-curve or per-suite modules need;
 # - `zeroing::FN`, a test in `rind/tests/zeroing.rs`;
-# - `aws_lc::FN` or `cctv::FN`, a test in `rind/tests/NAME.rs`;
+# - `aws_lc::FN` or `cctv::FN`, a test in `rind/tests/it/NAME.rs`;
 # - `a::b::FN`, a function in `rind/src/a/b.rs` (or `a/b/mod.rs`);
 # - `STEM_test`, a Wycheproof file, where `*` matches any run of characters;
 # - `cavp/DIR` or `cavp-sha1`, a CAVP directory.
@@ -60,7 +60,7 @@ def strip_literals(text):
 
 def exports(path, prefix):
     """The public paths of the items `path` exports, following `pub mod`."""
-    text = strip_literals(path.read_text())
+    text = strip_literals(path.read_text(encoding="utf-8"))
     token = re.compile(
         r"pub mod (\w+)\s*\{|pub mod (\w+)\s*;|pub use ([^;]+);"
         r"|pub (?:static|struct|fn|enum|const|trait|type) (\w+)|(\{)|(\})"
@@ -106,7 +106,7 @@ def expand(token):
 def table():
     """The primitives table's rows, as dicts by column, and the exports the
     page lists as not primitives."""
-    lines = PAGE.read_text().splitlines()
+    lines = PAGE.read_text(encoding="utf-8").splitlines()
     header = "| " + " | ".join(COLUMNS) + " |"
     if header not in lines:
         sys.exit(f"admin/testing: TESTING.md has no table headed: {header}")
@@ -126,12 +126,12 @@ def table():
 
 
 def functions(path):
-    return set(re.findall(r"\bfn ([a-z0-9_]+)", path.read_text()))
+    return set(re.findall(r"\bfn ([a-z0-9_]+)", path.read_text(encoding="utf-8")))
 
 
 def tests(path):
     """The names of the `#[test]` functions in `path`."""
-    return set(re.findall(r"#\[test\]\s*(?:#\[[^\]]*\]\s*)*fn ([a-z0-9_]+)", path.read_text()))
+    return set(re.findall(r"#\[test\]\s*(?:#\[[^\]]*\]\s*)*fn ([a-z0-9_]+)", path.read_text(encoding="utf-8")))
 
 
 def test_paths(text):
@@ -234,13 +234,13 @@ for name in sorted(exported - named):
 for name in sorted(named - exported):
     errors.append(f"`{name}` is not exported")
 
-fuzz_targets = set(re.findall(r'^name = "([a-z0-9_]+)"', (ROOT / "fuzz/Cargo.toml").read_text(), re.M))
+fuzz_targets = set(re.findall(r'^name = "([a-z0-9_]+)"', (ROOT / "fuzz/Cargo.toml").read_text(encoding="utf-8"), re.M))
 fuzz_targets.discard("rind-fuzz")
-crosschecks = {p.stem: test_paths(p.read_text()) for p in (ROOT / "rind/tests").glob("crosschecks_*.rs")}
+crosschecks = {p.stem: test_paths(p.read_text(encoding="utf-8")) for p in (ROOT / "rind/tests").glob("crosschecks_*.rs")}
 zeroing_path = ROOT / "rind/tests/zeroing.rs"
 
 # What the code loads, read from string literals across the tests.
-code = "\n".join(p.read_text() for d in ["rind/src", "rind/tests"] for p in (ROOT / d).rglob("*.rs"))
+code = "\n".join(p.read_text(encoding="utf-8") for d in ["rind/src", "rind/tests"] for p in (ROOT / d).rglob("*.rs"))
 wycheproof = set(re.findall(r'"([a-z0-9_]+_test)\.json"', code))
 cavp = set(re.findall(r"\b(cavp-sha1|cavp/[a-z0-9]+)/", code))
 ct_tests = {
@@ -252,7 +252,7 @@ ct_tests = {
 # Imported-vector and CCTV unit tests use these suite prefixes, as the
 # constant-time tests use ct_sde_, ct_qemu_, and ct_binsec_. Integration
 # suites include every test.
-vector_suites = {name: tests(ROOT / f"rind/tests/{name}.rs") for name in ["aws_lc", "cctv"]}
+vector_suites = {name: tests(ROOT / f"rind/tests/it/{name}.rs") for name in ["aws_lc", "cctv"]}
 vector_tests = {
     "::".join([*(p.parent if p.name == "mod.rs" else p.with_suffix("")).relative_to(SRC).parts, name])
     for p in SRC.rglob("*.rs")
@@ -260,7 +260,7 @@ vector_tests = {
     if re.match(r"(aws_lc|boringssl|cctv)(_|$)", name)
 }
 
-manifest = tomllib.loads((ROOT / "rind/Cargo.toml").read_text())
+manifest = tomllib.loads((ROOT / "rind/Cargo.toml").read_text(encoding="utf-8"))
 dev_dependencies = set(manifest.get("dev-dependencies", {}))
 for target in manifest.get("target", {}).values():
     dev_dependencies |= set(target.get("dev-dependencies", {}))
@@ -300,7 +300,7 @@ for row in rows:
                 seen["zeroing"].add(segments[1])
             elif segments[0] in vector_suites and len(segments) == 2:
                 if segments[1] not in vector_suites[segments[0]]:
-                    errors.append(f"{where}: no such test in rind/tests/{segments[0]}.rs")
+                    errors.append(f"{where}: no such test in rind/tests/it/{segments[0]}.rs")
                 if column != "Vectors":
                     errors.append(f"{where}: vector suite test belongs in Vectors")
                 seen[segments[0]].add(segments[1])
@@ -322,7 +322,7 @@ for row in rows:
                 errors.append(f"{where} is not a name admin/testing knows")
 
 for label in [ADAPTERS, BINDINGS]:
-    lines = [line for line in PAGE.read_text().splitlines() if line.startswith(label)]
+    lines = [line for line in PAGE.read_text(encoding="utf-8").splitlines() if line.startswith(label)]
     if len(lines) != 1:
         sys.exit(f"admin/testing: TESTING.md needs one line starting {label!r}")
     for token in re.findall(r"`([^`]+)`", lines[0]):

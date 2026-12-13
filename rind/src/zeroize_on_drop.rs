@@ -20,6 +20,7 @@ wipes!(
     crate::KeyPair,
     crate::aead::Key,
     crate::aead::RandomizedNonceKey,
+    crate::aead::Sealer<'_>,
     crate::aead::gcm::Key,
     crate::aead::quic::HeaderProtectionKey,
     crate::agreement::PrivateKey,

@@ -1283,35 +1283,6 @@ theorem sum_spec (h : Runs) (terms : Slice (Std.Array U64 16#usize × Std.Array 
   rw [← hsum, ← hd]
   exact hr
 
--- BEGIN mux
-/-! ## x86_64's dispatch
-
-`admin/prove` writes the aarch64 proof from this file by renaming the target,
-the point routines included, and dropping this section, since aarch64 runs
-the loop on every CPU. -/
-
-/-- Ed25519 verification's multi-scalar multiplication runs rind's Straus loop
-over s2n-bignum's point routines where `HaveAvx2::check_ed25519_verify`
-finds none. The check reads no input. -/
-def MsmS2n : Prop :=
-  low.x86_64.cpu.HaveAvx2.check_ed25519_verify = ok none
-
-/-- `low::x86_64::adx_mux::edwards25519_msm` writes what `msm_point_spec`
-says, where the CPU runs the Straus loop. -/
-theorem msm_spec (h : Runs) (hm : MsmS2n) (res : Std.Array U64 12#usize) (base : Std.Array U64 4#usize)
-    (scalars : Std.Array (Std.Array U64 4#usize) 2#usize) (points : Std.Array (Std.Array U64 16#usize) 2#usize)
-    (P₀ P₁ : EdPoint) (hP₀ : edOnCurve P₀) (hP₁ : edOnCurve P₁)
-    (h₀ : ExProjective P₀ (points.val[0]!).val) (h₁ : ExProjective P₁ (points.val[1]!).val) :
-    low.x86_64.adx_mux.edwards25519_msm res base scalars points ⦃ r =>
-      Projective (edMul (edMul (edPow edB (wordsNat base.val)) (edPow P₀ (wordsNat (scalars.val[0]!).val)))
-        (edPow P₁ (wordsNat (scalars.val[1]!).val))) r.val ⦄ := by
-  have hg := msm_point_spec h res base scalars points P₀ P₁ hP₀ hP₁ h₀ h₁
-  unfold low.x86_64.adx_mux.edwards25519_msm
-  rw [hm]
-  simp only [bind_ok]
-  exact hg
--- END mux
-
 end Msm
 
 end rind.x86_64

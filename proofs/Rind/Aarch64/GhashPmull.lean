@@ -177,19 +177,19 @@ def pmullTableOf (h : BitVec 128) (o : Option low.aarch64.cpu.HaveSha3)
   vg := vg
 
 theorem closure_eq (a b : V) :
-    low.aarch64.ghash.PmullTable.new.closure.Insts.CoreOpsFunctionFnPairuint64x2_tuint64x2_tuint64x2_t.call
+    low.aarch64.ghash.htable.closure.Insts.CoreOpsFunctionFnPairuint64x2_tuint64x2_tuint64x2_t.call
       () (a, b) = ok (zipm a b) := by
-  simp [low.aarch64.ghash.PmullTable.new.closure.Insts.CoreOpsFunctionFnPairuint64x2_tuint64x2_tuint64x2_t.call,
+  simp [low.aarch64.ghash.htable.closure.Insts.CoreOpsFunctionFnPairuint64x2_tuint64x2_tuint64x2_t.call,
     xor_halves_eq, vzip1q_u64, zipm, lane64_0]
 
 theorem pmull_new_spec (h : Std.U128) (tok : low.aarch64.cpu.HaveCryptoExt)
     (o : Option low.aarch64.cpu.HaveSha3) (ho : low.aarch64.cpu.HaveSha3.check = ok o)
-    (hvg : ∃ c, low.aarch64.aes_gcm_vg.LazyVgKey.new tok = ok c) :
-    ∃ t, low.aarch64.ghash.PmullTable.new h tok = ok t ∧ TableFor (toPoly h.bv) t ∧ t.eight_way = o := by
-  obtain ⟨c, hc⟩ := hvg
-  refine ⟨pmullTableOf h.bv o c, ?_, ⟨ghashPowers h.bv, ghashPowers_spec h.bv, rfl⟩, rfl⟩
-  simp only [low.aarch64.ghash.PmullTable.new, low.aarch64.ghash.from_u128, big_endian_eq,
-    low.aarch64.ghash.mul, mul_eq, ext1_eq, closure_eq, bind_ok, ho, hc]
+    (c : low.aarch64.aes_gcm_vg.LazyVgKey) (hc : low.aarch64.aes_gcm_vg.LazyVgKey.new tok = ok c) :
+    ∃ t, low.aarch64.ghash.PmullTable.new h tok = ok t ∧ TableFor (toPoly h.bv) t ∧ t.eight_way = o ∧
+      t.vg = c := by
+  refine ⟨pmullTableOf h.bv o c, ?_, ⟨ghashPowers h.bv, ghashPowers_spec h.bv, rfl⟩, rfl, rfl⟩
+  simp only [low.aarch64.ghash.PmullTable.new, low.aarch64.ghash.from_u128, low.aarch64.ghash.htable,
+    big_endian_eq, mul_eq, ext1_eq, closure_eq, bind_ok, ho, hc]
   rfl
 
 /-! ## `mul!` against the table -/
@@ -340,14 +340,16 @@ theorem ghash_add_spec (H : P) (hH : Small H) (t : low.aarch64.ghash.PmullTable)
   exact ⟨y, by simp [low.aarch64.ghash.Ghash.add, hy], hyp⟩
 
 /-- `GhashTable::new` on a CPU with the crypto extension builds a PMULL table
-of the key's powers, with `eight_way` what the SHA3 check found. -/
+of the key's powers, with `eight_way` what the SHA3 check found and the cell
+`LazyVgKey::new` makes. -/
 theorem ghash_table_new_spec (h : Std.U128) (tok : low.aarch64.cpu.HaveCryptoExt)
     (htok : low.aarch64.cpu.HaveCryptoExt.check = ok (some tok))
     (o : Option low.aarch64.cpu.HaveSha3) (ho : low.aarch64.cpu.HaveSha3.check = ok o)
-    (hvg : ∃ c, low.aarch64.aes_gcm_vg.LazyVgKey.new tok = ok c) :
-    ∃ t, low.aarch64.ghash.GhashTable.new h = ok (.Pmull t) ∧ TableFor (toPoly h.bv) t ∧ t.eight_way = o := by
-  obtain ⟨t, ht, hf, he⟩ := pmull_new_spec h tok o ho hvg
-  exact ⟨t, by simp [low.aarch64.ghash.GhashTable.new, htok, ht], hf, he⟩
+    (c : low.aarch64.aes_gcm_vg.LazyVgKey) (hc : low.aarch64.aes_gcm_vg.LazyVgKey.new tok = ok c) :
+    ∃ t, low.aarch64.ghash.GhashTable.new h = ok (.Pmull t) ∧ TableFor (toPoly h.bv) t ∧ t.eight_way = o ∧
+      t.vg = c := by
+  obtain ⟨t, ht, hf, he, hc⟩ := pmull_new_spec h tok o ho c hc
+  exact ⟨t, by simp [low.aarch64.ghash.GhashTable.new, htok, ht], hf, he, hc⟩
 
 end rind.aarch64.pmull
 

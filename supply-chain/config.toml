@@ -24,10 +24,6 @@ audit-as-crates-io = false
 criteria = "safe-to-deploy"
 dev-criteria = []
 
-[policy.rind-acvp]
-criteria = []
-dev-criteria = []
-
 [policy.rind-aead]
 criteria = []
 dev-criteria = []
@@ -45,24 +41,12 @@ dev-criteria = []
 criteria = []
 dev-criteria = []
 
-[policy.rind-dart]
-criteria = []
-dev-criteria = []
-
 [policy.rind-digest]
 criteria = []
 dev-criteria = []
 
 [policy.rind-dimpl]
 audit-as-crates-io = false
-criteria = []
-dev-criteria = []
-
-[policy.rind-fips]
-criteria = []
-dev-criteria = []
-
-[policy.rind-fips-module]
 criteria = []
 dev-criteria = []
 
@@ -86,10 +70,6 @@ dev-criteria = []
 
 [policy.rind-openmls]
 audit-as-crates-io = false
-criteria = []
-dev-criteria = []
-
-[policy.rind-openssl]
 criteria = []
 dev-criteria = []
 

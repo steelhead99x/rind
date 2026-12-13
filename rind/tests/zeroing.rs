@@ -107,6 +107,8 @@ fn check_heap_wiped(f: impl FnOnce()) {
 fn rsa() {
     use rind::rsa::KeyPair;
     let rsa = KeyPair::from_pkcs1(include_bytes!("../src/high/rsa/rsa8192.der")).unwrap();
+    // Encode the public key, which some targets do only on first use.
+    rsa.public_key().as_ref();
     check_zeroed_on_drop(Box::pin(rsa.to_pkcs8()));
     check_zeroed_on_drop(Box::pin(rsa));
 }
@@ -254,7 +256,10 @@ fn key_pair() {
         let (at, len) = match &*key {
             KeyPair::EcdsaP256(k) | KeyPair::EcdsaP384(k) | KeyPair::EcdsaP521(k) => span(k),
             KeyPair::Ed25519(k) => span(k),
-            KeyPair::Rsa(k) => span(k),
+            KeyPair::Rsa(k) => {
+                k.public_key().as_ref();
+                span(k)
+            }
             KeyPair::MlDsa44(k) => span(k),
             KeyPair::MlDsa87(k) => span(k),
             KeyPair::SlhDsaShake128f(k) => span(k),
@@ -586,6 +591,7 @@ fn argon2() {
 fn aead() {
     use rind::aead::{
         AES_128_GCM, AES_192_GCM, AES_256_GCM, CHACHA20_POLY1305, Key, Nonce, RandomizedNonceKey,
+        Sealer,
     };
 
     for algorithm in [&AES_128_GCM, &AES_192_GCM, &AES_256_GCM, &CHACHA20_POLY1305] {
@@ -605,6 +611,15 @@ fn aead() {
         });
     }
     check_zeroed_on_drop(Box::pin(RandomizedNonceKey::new(&[0xffu8; 32])));
+
+    // A sealer mid-block, holding unused keystream and a partial block.
+    for algorithm in [&AES_128_GCM, &CHACHA20_POLY1305] {
+        let key = Key::new(algorithm, &[0xffu8; 32][..algorithm.key_len()]).unwrap();
+        let nonce = Nonce::assume_unique_for_key([0xff; 12]);
+        let mut sealer = Sealer::new(&key, nonce, &[0xff; 3]).unwrap();
+        sealer.update(&mut [0xff; 21]).unwrap();
+        check_zeroed_on_drop(Box::pin(sealer));
+    }
 
     use rind::aead::gcm::{self, TagLength};
     use rind::cipher;

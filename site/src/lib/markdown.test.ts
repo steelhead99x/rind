@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { blocks, cell, definitions, hrefs, html, lex, rebase, section, segments, spans } from "./markdown";
+import { blocks, cell, definitions, hrefs, html, lex, rebase, section, segments } from "./markdown";
 
 // A section quoted with its definitions renders as it does inside its document.
 test.each([
@@ -33,11 +33,6 @@ test.each([
 	const quoted = section(doc, "S");
 	const twin = `${definitions(quoted, doc)}\n\n${blocks(quoted)}`;
 	expect(html(lex(twin))).toBe(html(quoted));
-});
-
-test("spans quote inline source as written", () => {
-	const [paragraph] = lex("a _b*c_ [d][r]\n\n[r]: /r");
-	expect(spans((paragraph as { tokens: never[] }).tokens)).toBe("a _b*c_ [d][r]");
 });
 
 // Links in table cells, header and body, are found like any other.

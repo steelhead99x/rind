@@ -7,7 +7,7 @@ open Aeneas Aeneas.Std Result
 # The AEAD API's dispatch, modelled by hand
 
 `Key` reaches each cipher's `Cipher` impl through function pointers, which
-Aeneas cannot translate: `Algorithm`'s `expand`, and `Sealer`'s `Ops`. The
+Aeneas cannot translate: `Algorithm`'s `expand`, and `Expanded`'s `Ops`. The
 translation starts below them, at the `Cipher` impls, and this file models
 the Rust above them. `admin/prove` fails unless these quotes are still that
 Rust, so a change to it is a change to this model:
@@ -43,22 +43,22 @@ impl Algorithm {
 
 pub static AES_128_GCM: Algorithm = Algorithm {
     id: AlgorithmId::Aes128Gcm,
-    expand: Sealer::<AesGcm>::expand,
+    expand: Expanded::<AesGcm>::expand,
 };
 
 pub static AES_192_GCM: Algorithm = Algorithm {
     id: AlgorithmId::Aes192Gcm,
-    expand: Sealer::<AesGcm>::expand,
+    expand: Expanded::<AesGcm>::expand,
 };
 
 pub static AES_256_GCM: Algorithm = Algorithm {
     id: AlgorithmId::Aes256Gcm,
-    expand: Sealer::<AesGcm>::expand,
+    expand: Expanded::<AesGcm>::expand,
 };
 
 pub static CHACHA20_POLY1305: Algorithm = Algorithm {
     id: AlgorithmId::ChaCha20Poly1305,
-    expand: Sealer::<ChaCha20Poly1305>::expand,
+    expand: Expanded::<ChaCha20Poly1305>::expand,
 };
 
 impl Key {
@@ -145,7 +145,7 @@ impl Key {
     }
 }
 
-struct Sealer<C: Cipher> {
+struct Expanded<C: Cipher> {
     key: ManuallyDrop<C>,
     ops: ZeroableRef<Ops<C>>,
 }
@@ -159,7 +159,7 @@ struct Ops<C> {
     open: Open<C>,
 }
 
-impl<C: Cipher> Sealer<C> {
+impl<C: Cipher> Expanded<C> {
     /// Expands `key` into an [`Inner`].
     ///
     /// Not inlined, so each function wraps a value in one layer, and LLVM
@@ -296,9 +296,9 @@ impl From<[u8; 24]> for RandomNonce {
 
 The model departs from the Rust in four ways, and adds no axiom:
 
-- `Sealer<C>` is its key, and `Sealer`'s `seal` and `open` call `C`'s
-  directly: `Sealer` and `Ops` are private to `aead`, where only
-  `Sealer::expand` builds one, of `C::seal` and `C::open`. `admin/prove`
+- `Expanded<C>` is its key, and `Expanded`'s `seal` and `open` call `C`'s
+  directly: `Expanded` and `Ops` are private to `aead`, where only
+  `Expanded::expand` builds one, of `C::seal` and `C::open`. `admin/prove`
   checks that the quote holds every mention of `Ops` there, and every
   `Algorithm` it builds.
 - `ManuallyDrop<C>` and `ZeroableRef<T>` are their `T`: drops are not
@@ -343,19 +343,19 @@ def aead.Algorithm.key_len (self : aead.Algorithm) : Usize :=
   | .Aes192Gcm => 24#usize
   | .Aes256Gcm | .ChaCha20Poly1305 => 32#usize
 
-/-- `Sealer::<C>::expand`, whose `ops` are `C::seal` and `C::open`. -/
-def aead.Sealer.expand {C : Type} (CipherInst : aead.Cipher C) (key : Slice U8) : Result aead.Inner := do
+/-- `Expanded::<C>::expand`, whose `ops` are `C::seal` and `C::open`. -/
+def aead.Expanded.expand {C : Type} (CipherInst : aead.Cipher C) (key : Slice U8) : Result aead.Inner := do
   let k ← CipherInst.new key
   CipherInst.inner k
 
-/-- `Sealer::<C>::seal`, whose `ops.seal` is `C::seal`. -/
-def aead.Sealer.seal {C : Type} (CipherInst : aead.Cipher C) (self : aead.Sealer C)
+/-- `Expanded::<C>::seal`, whose `ops.seal` is `C::seal`. -/
+def aead.Expanded.seal {C : Type} (CipherInst : aead.Cipher C) (self : aead.Expanded C)
     (nonce : Std.Array U8 12#usize) (aad in_out : Slice U8) (tag : Std.Array U8 16#usize) :
     Result ((core.result.Result Unit error.Error) × Slice U8 × Std.Array U8 16#usize) :=
   CipherInst.seal self nonce aad in_out tag
 
-/-- `Sealer::<C>::open`, whose `ops.open` is `C::open`. -/
-def aead.Sealer.open {C : Type} (CipherInst : aead.Cipher C) (self : aead.Sealer C)
+/-- `Expanded::<C>::open`, whose `ops.open` is `C::open`. -/
+def aead.Expanded.open {C : Type} (CipherInst : aead.Cipher C) (self : aead.Expanded C)
     (nonce : Std.Array U8 12#usize) (aad in_out : Slice U8) (tag : Std.Array U8 16#usize) :
     Result ((core.result.Result Unit error.Error) × Slice U8) :=
   CipherInst.open self nonce aad in_out tag
@@ -363,22 +363,22 @@ def aead.Sealer.open {C : Type} (CipherInst : aead.Cipher C) (self : aead.Sealer
 /-- The `AES_128_GCM` static. -/
 def aead.AES_128_GCM : aead.Algorithm where
   id := .Aes128Gcm
-  expand := aead.Sealer.expand mid.aes_gcm.AesGcm.Insts.RindAeadCipher
+  expand := aead.Expanded.expand mid.aes_gcm.AesGcm.Insts.RindAeadCipher
 
 /-- The `AES_192_GCM` static. -/
 def aead.AES_192_GCM : aead.Algorithm where
   id := .Aes192Gcm
-  expand := aead.Sealer.expand mid.aes_gcm.AesGcm.Insts.RindAeadCipher
+  expand := aead.Expanded.expand mid.aes_gcm.AesGcm.Insts.RindAeadCipher
 
 /-- The `AES_256_GCM` static. -/
 def aead.AES_256_GCM : aead.Algorithm where
   id := .Aes256Gcm
-  expand := aead.Sealer.expand mid.aes_gcm.AesGcm.Insts.RindAeadCipher
+  expand := aead.Expanded.expand mid.aes_gcm.AesGcm.Insts.RindAeadCipher
 
 /-- The `CHACHA20_POLY1305` static. -/
 def aead.CHACHA20_POLY1305 : aead.Algorithm where
   id := .ChaCha20Poly1305
-  expand := aead.Sealer.expand mid.chacha20poly1305.ChaCha20Poly1305.Insts.RindAeadCipher
+  expand := aead.Expanded.expand mid.chacha20poly1305.ChaCha20Poly1305.Insts.RindAeadCipher
 /-- `Key::new`. -/
 def aead.Key.new (algorithm : aead.Algorithm) (key : Slice U8) :
     Result (core.result.Result aead.Key error.Error) :=
@@ -392,9 +392,9 @@ def aead.Key.seal_in_place_separate_tag (self : aead.Key) (nonce : aead.Nonce) (
     Result ((core.result.Result aead.Tag error.Error) × Slice U8) := do
   let tag := Std.Array.repeat 16#usize 0#u8
   let (r, in_out, tag) ← match self with
-    | .AesGcm key => aead.Sealer.seal mid.aes_gcm.AesGcm.Insts.RindAeadCipher key nonce.bytes aad in_out tag
+    | .AesGcm key => aead.Expanded.seal mid.aes_gcm.AesGcm.Insts.RindAeadCipher key nonce.bytes aad in_out tag
     | .ChaCha20Poly1305 key =>
-      aead.Sealer.seal mid.chacha20poly1305.ChaCha20Poly1305.Insts.RindAeadCipher key nonce.bytes aad in_out tag
+      aead.Expanded.seal mid.chacha20poly1305.ChaCha20Poly1305.Insts.RindAeadCipher key nonce.bytes aad in_out tag
   match r with
   | .Ok () => ok (.Ok ⟨tag⟩, in_out)
   | .Err e => ok (.Err e, in_out)
@@ -418,9 +418,9 @@ def aead.Key.seal_in_place_append_tag {InOut : Type} (AsMutInst : core.convert.A
 def aead.Key.open_in_place_separate_tag (self : aead.Key) (nonce : aead.Nonce) (aad : Slice U8)
     (tag : aead.Tag) (in_out : Slice U8) : Result ((core.result.Result (Slice U8) error.Error) × Slice U8) := do
   let (r, in_out) ← match self with
-    | .AesGcm key => aead.Sealer.open mid.aes_gcm.AesGcm.Insts.RindAeadCipher key nonce.bytes aad in_out tag.bytes
+    | .AesGcm key => aead.Expanded.open mid.aes_gcm.AesGcm.Insts.RindAeadCipher key nonce.bytes aad in_out tag.bytes
     | .ChaCha20Poly1305 key =>
-      aead.Sealer.open mid.chacha20poly1305.ChaCha20Poly1305.Insts.RindAeadCipher key nonce.bytes aad in_out
+      aead.Expanded.open mid.chacha20poly1305.ChaCha20Poly1305.Insts.RindAeadCipher key nonce.bytes aad in_out
         tag.bytes
   match r with
   | .Ok () => ok (.Ok in_out, in_out)

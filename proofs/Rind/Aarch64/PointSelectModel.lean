@@ -10,7 +10,7 @@ set_option linter.dupNamespace false
 /-!
 # rind's aarch64 point select, modelled by hand
 
-P-384's comb table's row select loads through raw pointers and splits the
+P-384's and P-521's comb tables' row select loads through raw pointers and splits the
 table with `as_chunks`, which Aeneas cannot translate, so the translation
 leaves it opaque and this file models it over `Rind.Aarch64.Neon`'s
 intrinsics. `admin/prove` fails unless these quotes are still that Rust, so
@@ -19,6 +19,10 @@ a change to it is a change to this model:
 ```rust
 pub(crate) fn bignum_aff_point_select_p384(z: &mut [u64; 12], table: &[u64], index: u8) {
     select::<12, 6>(z, table, index)
+}
+
+pub(crate) fn bignum_aff_point_select_p521(z: &mut [u64; 18], table: &[u64], index: u8) {
+    select::<18, 9>(z, table, index)
 }
 
 fn select<const N: usize, const V: usize>(z: &mut [u64; N], table: &[u64], index: u8) {
@@ -109,5 +113,10 @@ def low.aarch64.bignum_point_select.select (N : Std.Usize) (V : Nat)
 def low.aarch64.bignum_point_select.bignum_aff_point_select_p384 (z : Std.Array U64 12#usize)
     (table : Slice U64) (index : U8) : Result (Std.Array U64 12#usize) :=
   low.aarch64.bignum_point_select.select 12#usize 6 z table index
+
+/-- `bignum_aff_point_select_p521`. -/
+def low.aarch64.bignum_point_select.bignum_aff_point_select_p521 (z : Std.Array U64 18#usize)
+    (table : Slice U64) (index : U8) : Result (Std.Array U64 18#usize) :=
+  low.aarch64.bignum_point_select.select 18#usize 9 z table index
 
 end rind.aarch64

@@ -19,7 +19,8 @@
 pub(super) use super::fiat_p384::fiat_p384_montgomery_domain_field_element as Fe;
 pub(super) use super::fiat_p384_scalar::fiat_p384_scalar_montgomery_domain_field_element as Fs;
 use super::p384_mul::{fe_mul, fe_sqr, fs_mul, fs_sqr};
-use super::{Limb, Wide, fiat_p384 as fp, fiat_p384_scalar as fs};
+use super::{Limb, fiat_p384 as fp, fiat_p384_scalar as fs, mont::sub_borrow};
+use crate::low::ct::opaque;
 
 /// Limbs in a field element.
 const LIMBS: usize = (384 / Limb::BITS) as usize;
@@ -380,22 +381,20 @@ pub(super) fn subtract_if_above(x: &[Limb; LIMBS], top: Limb, m: &[Limb; LIMBS])
 /// `x - y` and its borrow out.
 fn sub(x: &[Limb; LIMBS], y: &[Limb; LIMBS]) -> ([Limb; LIMBS], u8) {
     let mut diff = [0; LIMBS];
-    let mut borrow = 0;
-    for ((d, x), y) in diff.iter_mut().zip(x).zip(y) {
-        let t = Wide::from(*x)
-            .wrapping_sub(Wide::from(*y))
-            .wrapping_sub(borrow);
-        *d = t as Limb;
-        borrow = t >> (Wide::BITS - 1);
+    let mut borrow: Limb = 0;
+    for ((d, &x), &y) in diff.iter_mut().zip(x).zip(y) {
+        // Not a double-width subtraction's top bit, which LLVM lowers with a
+        // branch on s390x before z196 and on PowerPC without `isel`.
+        (*d, borrow) = sub_borrow(x, y, borrow);
     }
-    (diff, borrow as u8)
+    (diff, opaque(borrow) as u8)
 }
 
 /// 1 if `x` is nonzero, else 0.
 fn nonzero(x: &Fe) -> u8 {
     let mut any = 0;
     fp::fiat_p384_nonzero(&mut any, &x.0);
-    opaque(((any | any.wrapping_neg()) >> (Limb::BITS - 1)) as u8)
+    opaque(((any | opaque(any.wrapping_neg())) >> (Limb::BITS - 1)) as u8)
 }
 
 /// `if_nonzero` if `flag` is 1, else `if_zero`.
@@ -407,13 +406,7 @@ fn select(flag: u8, if_zero: &Fe, if_nonzero: &Fe) -> Fe {
 
 /// All ones if `x` is nonzero, else zero.
 fn mask_nonzero(x: u64) -> u64 {
-    opaque(((x | x.wrapping_neg()) >> 63).wrapping_neg())
-}
-
-/// Hides that `x` is a flag or mask, so the optimiser cannot turn the
-/// arithmetic selecting with it into a secret-dependent branch or cmov.
-fn opaque<T>(x: T) -> T {
-    core::hint::black_box(x)
+    opaque(((x | opaque(x.wrapping_neg())) >> 63).wrapping_neg())
 }
 
 fn coords(p: &[u64; 18]) -> [Fe; 3] {

@@ -9,6 +9,9 @@ if (!existsSync(path.join(root, "site", "package.json"))) {
 	throw new Error(`run the site's build from site/, not ${process.cwd()}`);
 }
 
+// Canonical origin for Astro and every generated absolute URL.
+export const origin = "https://rind.kixel.me";
+
 // Where the repository's files are on GitHub, as the README links them.
 export const repoUrl = "https://github.com/kixel-ai/rind";
 

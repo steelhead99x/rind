@@ -500,7 +500,7 @@ impl VerifyingKey {
         let s_len = salt.len(em.len(), hash.len());
         pkcs1::encode_pss_sig::<H>(em, em_bits, rng, hash, s_len)?;
         let m = secret_int(em);
-        if !ct::into_public(m.is_coprime(n)) {
+        if ct::into_public(m.is_coprime(n)) != 1 {
             return Err(KeyFormatError::RsaModulus.into());
         }
 
@@ -522,11 +522,11 @@ impl VerifyingKey {
             rng.fill(candidate)?;
             candidate[0] &= 0xff >> (k * 8 - self.0.modulus_len_bits());
             let r = secret_int(candidate);
-            if !ct::into_public(r.less_than(n)) {
+            if ct::into_public(r.less_than(n)) != 1 {
                 continue;
             }
             let inverse = r.mod_inverse(n);
-            if ct::into_public(self.0.mul(&r, &inverse).equals(&n.fixed_one())) {
+            if ct::into_public(self.0.mul(&r, &inverse).equals(&n.fixed_one())) == 1 {
                 break (r, inverse);
             }
         };
@@ -562,14 +562,14 @@ impl VerifyingKey {
             return Err(Error::BadSignature);
         }
         let z = RsaInt::from_bytes(blind_signature).map_err(|_| Error::BadSignature)?;
-        if !z.less_than(&self.0.modulus()) {
+        if z.less_than(&self.0.modulus()) != 1 {
             return Err(Error::BadSignature);
         }
 
         // `z` and the inverse are below `n`, and so is their product.
         let s = self.0.mul(&z, &unblinder.inverse);
         let m = self.0.public_op(s.clone())?;
-        if !ct::into_public(m.equals(&unblinder.m)) {
+        if ct::into_public(m.equals(&unblinder.m)) != 1 {
             return Err(Error::BadSignature);
         }
         // The signature is the client's to reveal, once it is checked.
@@ -646,8 +646,9 @@ fn private_components(bytes: &[u8]) -> Result<Components<'_>, Error> {
         return Err(KeyFormatError::RsaExponent.into());
     }
     // The private integers are secret: only whether one is negative, as
-    // aws-lc refuses, is revealed.
-    if ct::into_public(sign_bit(&decoded.prime1) | sign_bit(&decoded.prime2) != 0) {
+    // aws-lc refuses, is revealed, as a word rather than a compared bool.
+    let primes = sign_bit(&decoded.prime1) | sign_bit(&decoded.prime2);
+    if ct::into_public(u64::from(primes)) != 0 {
         return Err(KeyFormatError::RsaPrimes.into());
     }
     // One that is negative cannot agree with the others.
@@ -655,7 +656,7 @@ fn private_components(bytes: &[u8]) -> Result<Components<'_>, Error> {
         | sign_bit(&decoded.exponent1)
         | sign_bit(&decoded.exponent2)
         | sign_bit(&decoded.coefficient);
-    if ct::into_public(others != 0) {
+    if ct::into_public(u64::from(others)) != 0 {
         return Err(KeyFormatError::MismatchedRsaComponents.into());
     }
     Ok(Components {
@@ -1099,9 +1100,9 @@ impl SigningKey {
         c: &PosInt<N>,
         signature: &'a mut [u8],
     ) -> Result<&'a [u8], Error> {
-        let signature = signature
-            .get_mut(..self.0.modulus_len_bytes())
-            .ok_or(Error::WrongLength)?;
+        let Some(signature) = signature.get_mut(..self.0.modulus_len_bytes()) else {
+            return Err(Error::WrongLength);
+        };
         i2osp(c, signature)?;
         Ok(signature)
     }
@@ -1261,7 +1262,7 @@ mod tests {
             SigningKey::from_pkcs1_der(include_bytes!("rsa/rsa8192.der")),
         ];
         let mut drbg = HmacDrbg::<hash::Sha256>::new(b"ifma_matches_rind", b"", b"");
-        let (mut public_ran, mut crt_ran, mut crt_3072) = (0, 0, false);
+        let (mut public_ran, mut crt_ran) = (0, 0);
         let mut cpu = false;
         for key in keys {
             let key = key.unwrap();
@@ -1296,16 +1297,14 @@ mod tests {
                 };
                 assert!(got.pub_equals(&want), "{k}-byte modulus");
                 crt_ran += 1;
-                crt_3072 |= k == 384;
             }
         }
         if cpu {
             // The 2048-, 3072-, and 4096-bit keys, and the 2048-bit one whose
             // q is above p, each with e = 65537 alone, for the public
-            // operation; for the CRT too, but for the 3072-bit key on CPUs
-            // without AVX512_FP16.
+            // operation; for the CRT too.
             assert_eq!(public_ran, 4 * 11);
-            assert_eq!(crt_ran, (3 + usize::from(crt_3072)) * 11);
+            assert_eq!(crt_ran, 4 * 11);
         }
     }
 

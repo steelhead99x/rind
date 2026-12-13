@@ -1,5 +1,5 @@
 rind is a fast, formally verified cryptography library for [MoQ](https://github.com/moq-dev/moq), derived from [graviola](https://github.com/ctz/graviola), which it no longer tracks.
-This one Rust workspace holds the `rind` library, its `rind-<consumer>` adapter crates, and unpublished support crates such as the `rind-fips` module.
+This one Rust workspace holds the `rind` library, its `rind-<consumer>` adapter crates, and unpublished support crates such as `rind-bench`.
 [ARCHITECTURE.md](ARCHITECTURE.md) covers the `low`/`mid`/`high` layering, [PLATFORMS.md](PLATFORMS.md) the CPU requirements, and [CONTRIBUTING.md](CONTRIBUTING.md) how to run the tests.
 
 # Required
@@ -16,13 +16,15 @@ This one Rust workspace holds the `rind` library, its `rind-<consumer>` adapter 
 - When in doubt about behavior (what to accept, refuse, or wipe), follow aws-lc-rs.
 - A key type wipes its whole value on drop, public parts included (FIPS 140-3 zeroises public parameters too; `rind/tests/zeroing.rs` checks every byte). An enum of only such key types, such as `rind::KeyPair`, has no `Drop` of its own, so callers can move keys out.
   Wipe keyed state and private-key-derived heap scratch before freeing, through `low::zeroise` or `low::zeroise_value`. Wipe nothing else (digest contexts, plaintexts, stack temporaries, other scratch, copies inside a call): safe Rust cannot read them, so it costs speed for nothing. Keep a wipe an imported proven routine builds in, since editing it would void the proof.
-- `rind-fips` also wipes the SSPs that live only inside a call, by zeroing each service's stack and every heap block it frees.
 - Benchmark performance-sensitive changes against aws-lc-rs. A dispatched `bench`, `ctgrind`, or `prove` run names only the targets, jobs, and matrix rows the change reaches in its `benches` or `jobs` input (see `sh/select-jobs.sh`); without one it runs everything.
 - When designing or reviewing a third-party adapter, follow the [adapter rules](.claude/rules/adapters.md).
 
 # Development
 
 PRs target `main`.
+
+- **Org tooling**: `kixel-ai/swole` (benchmarks) and `kixel-ai/quest` (third-party upstreams are tracked in [UPSTREAM.md](UPSTREAM.md)).
+- **Downstreams**: `moq-dev/moq`, `moq-dev/web-transport`, `moq-dev/kodecs`, and `kixel-ai/kixel.ai` (private) — and transitively `moq-dev/moq.pro` (private) and `moq-dev/studio`.
 
 Agents may post in the kixel-ai, kixelated, and moq-dev orgs; anywhere else, ask the maintainer first, with no standing approval.
 

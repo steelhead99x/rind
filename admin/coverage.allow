@@ -5,16 +5,6 @@
 # defines a function, and also allows the closures inside it. An entry that
 # allows no unrun function fails the gate, so this list stays current.
 
-# The unpublished crates, rind-fips and rind-openssl, and rind's FIPS code,
-# which its unit tests compile but only rind-fips runs, and what only that
-# code calls.
-rind-fips/
-rind-openssl/
-rind/src/fips.rs
-rind/src/fips/
-rind/src/fips_rng.rs
-rind/src/mid/mldsa.rs VerifyingKey::verify_mu
-
 # The decryption keys' wipes but the first variant's: only `AesDecKey` holds
 # one, and its drop wipes the whole enum, tag included, so the drop glue after
 # it reaches only the first variant. Each key keeps its own wipe, as every key

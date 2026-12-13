@@ -14,14 +14,14 @@ XChaCha20-Poly1305 from `Seals` and `Opens`, that the one pass computes RFC
 which `RunsSeal` and `RunsOpen` state. CPUs that pass
 `HaveVgChaCha20Poly1305`'s `check_seal` or `check_open` for the
 message's length run pyca/verified-garbage's IFMA or AVX2 one pass, whose
-theorems `Rind.X86_64.VgChaCha20Poly1305` imports as axioms, so on them the
-theorems here earn the ✓: with AVX-512 IFMA every length, but on Zen 4 a
-seal of fewer than 800 bytes and an open of fewer than 512, and on Arrow Lake
-from the lengths `cpu::INTEL_AVX2_SEAL_FROM` and `INTEL_AVX2_OPEN_FROM` name.
-CPUs that fail the check and pass `HaveSse41`'s run rind's structured copies
-of aws-lc's one-pass seal and open, its AVX2 half or its SSE4.1 one, which
-the theorems take as the hypothesis `OnePass`: that they compute RFC 8439's
-ciphertext and tag.
+theorems `Rind.X86_64.VgChaCha20Poly1305` imports as axioms, so on those
+lengths the theorems here earn the ✓. The checks select IFMA by CPU family
+and public message length when the CPU can also run the AVX2 one pass, and
+VG's AVX2 routines on Arrow Lake from the lengths `cpu::INTEL_AVX2_SEAL_FROM`
+and `INTEL_AVX2_OPEN_FROM` name. CPUs that fail the check for that length and
+pass `HaveSse41`'s run rind's structured copies of aws-lc's one-pass seal and
+open, its AVX2 half or its SSE4.1 one, which the theorems take as the
+hypothesis `OnePass`: that they compute RFC 8439's ciphertext and tag.
 `Rind.X86_64.ChaCha20Poly1305Asm` proves the copies constant-time, and
 `Rind.X86_64.ChaCha20Poly1305Poly` proves their Poly1305 block step. The
 one-pass composition still takes `OnePass`. CPUs that fail both feature
@@ -55,12 +55,12 @@ def OnePass : Prop :=
 
 /-- rind runs a one pass a theorem covers when it seals a message of `len`
 bytes on this CPU: its entry guard passes and holds, and of its CPU-feature
-checks, either `HaveVgChaCha20Poly1305`'s `check_seal` passes and
-`HaveSse41`'s, which the dispatch reads first, returns, so it runs
-pyca/verified-garbage's one pass, or the first fails and `HaveSse41`'s passes,
-so it runs rind's copy of aws-lc's AVX2 seal, or of its SSE4.1 one without
-AVX2, and `OnePass` holds. None reads an input but the length,
-which each takes as any `Usize` of value `len`. -/
+checks, either `HaveVgChaCha20Poly1305.check_seal` selects VG for
+this CPU and length and `HaveSse41.check` returns, or the VG check
+returns none and `HaveSse41.check` passes. The latter includes short seals
+on Intel, Zen 4, and Zen 5 with IFMA and AVX2. It needs `OnePass` for the
+AVX2 or SSE4.1 routine that `HaveAvx2.check` selects. The hypothesis uses
+the result of the Rust check for any `Usize` of value `len`. -/
 def RunsSeal (len : Nat) : Prop :=
   (∃ e, low.entry.Entry.new_secret = ok e) ∧ low.entry.Entry.assert_held = ok () ∧
   ((∃ t, ∀ l : Usize, l.val = len →
@@ -71,8 +71,7 @@ def RunsSeal (len : Nat) : Prop :=
       (∃ s, low.x86_64.cpu.HaveSse41.check = ok (some s)) ∧
       (∃ a, low.x86_64.cpu.HaveAvx2.check = ok a) ∧ OnePass)
 
-/-- As `RunsSeal`, for an open of `len` bytes, whose dispatch reads
-`check_open`. -/
+/-- As `RunsSeal`, using `check_open` for the CPU family's open cutoff. -/
 def RunsOpen (len : Nat) : Prop :=
   (∃ e, low.entry.Entry.new_secret = ok e) ∧ low.entry.Entry.assert_held = ok () ∧
   ((∃ t, ∀ l : Usize, l.val = len →

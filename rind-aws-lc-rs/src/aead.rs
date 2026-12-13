@@ -12,10 +12,6 @@ use crate::{error, hkdf};
 
 pub mod nonce_sequence;
 pub mod quic;
-#[cfg(not(feature = "fips"))]
-mod tls;
-#[cfg(feature = "fips")]
-#[path = "aead/tls_fips.rs"]
 mod tls;
 
 pub use tls::{TlsRecordOpeningKey, TlsRecordSealingKey};
@@ -750,14 +746,9 @@ impl<N: NonceSequence> fmt::Debug for OpeningKeyPreparedNonce<'_, N> {
 /// An AES-GCM key that picks a random nonce for each seal and returns it.
 ///
 /// Its nonces are 96 random bits, as aws-lc-rs picks them, so seal fewer
-/// than 2^32 messages under one key. With `fips`, the key lives in
-/// rind-fips's module, which draws the nonce from its DRBG, and refuses the
-/// 2^32nd message.
+/// than 2^32 messages under one key.
 pub struct RandomizedNonceKey {
-    #[cfg(not(feature = "fips"))]
     key: LessSafeKey,
-    #[cfg(feature = "fips")]
-    key: rind_fips::aead::RandomizedNonceKey,
     algorithm: &'static Algorithm,
 }
 
@@ -770,17 +761,7 @@ impl RandomizedNonceKey {
         if !algorithm.is_aes_gcm_128_or_256() {
             return Err(error::Unspecified);
         }
-        #[cfg(not(feature = "fips"))]
         let key = LessSafeKey::new(UnboundKey::new(algorithm, key_bytes)?);
-        #[cfg(feature = "fips")]
-        let key = rind_fips::aead::RandomizedNonceKey::new(
-            match algorithm.id {
-                AlgorithmId::AES_128_GCM => &rind_fips::aead::AES_128_GCM,
-                _ => &rind_fips::aead::AES_256_GCM,
-            },
-            key_bytes,
-        )
-        .map_err(error::unspecified)?;
         Ok(Self { key, algorithm })
     }
 
@@ -794,12 +775,7 @@ impl RandomizedNonceKey {
     where
         A: AsRef<[u8]>,
     {
-        #[cfg(not(feature = "fips"))]
-        return self.key.open_in_place(nonce, aad, in_out);
-        #[cfg(feature = "fips")]
-        self.key
-            .open_in_place(nonce.0.into(), aad.as_ref(), in_out)
-            .map_err(error::unspecified)
+        self.key.open_in_place(nonce, aad, in_out)
     }
 
     /// Seals `in_out` in place under a random nonce, appends the tag, and returns the nonce.
@@ -817,22 +793,10 @@ impl RandomizedNonceKey {
         A: AsRef<[u8]>,
         InOut: AsMut<[u8]> + for<'in_out> Extend<&'in_out u8>,
     {
-        #[cfg(not(feature = "fips"))]
-        {
-            let nonce = random_nonce()?;
-            self.key
-                .seal_in_place_append_tag(Nonce(nonce), aad, in_out)?;
-            Ok(Nonce(nonce))
-        }
-        #[cfg(feature = "fips")]
-        {
-            // A buffer that does not grow by exactly a tag fails with the
-            // plaintext as it was, before the module seals.
-            let (plaintext, tag_out) = append_tag_room(in_out)?;
-            let (nonce, tag) = self.seal(aad.as_ref(), plaintext)?;
-            tag_out.copy_from_slice(tag.as_ref());
-            Ok(nonce)
-        }
+        let nonce = random_nonce()?;
+        self.key
+            .seal_in_place_append_tag(Nonce(nonce), aad, in_out)?;
+        Ok(Nonce(nonce))
     }
 
     /// Seals `in_out` in place under a random nonce, and returns the nonce and tag.
@@ -844,29 +808,11 @@ impl RandomizedNonceKey {
     where
         A: AsRef<[u8]>,
     {
-        #[cfg(not(feature = "fips"))]
-        {
-            let nonce = random_nonce()?;
-            let tag = self
-                .key
-                .seal_in_place_separate_tag(Nonce(nonce), aad, in_out)?;
-            Ok((Nonce(nonce), tag))
-        }
-        #[cfg(feature = "fips")]
-        self.seal(aad.as_ref(), in_out)
-    }
-
-    /// Seals in the module, which picks the nonce.
-    #[cfg(feature = "fips")]
-    fn seal(&self, aad: &[u8], in_out: &mut [u8]) -> Result<(Nonce, Tag), error::Unspecified> {
-        let (nonce, tag) = self
+        let nonce = random_nonce()?;
+        let tag = self
             .key
-            .seal_in_place_separate_tag(aad, in_out)
-            .map_err(error::unspecified)?;
-        Ok((
-            Nonce(nonce.as_ref().try_into()?),
-            Tag(tag.as_ref().try_into()?),
-        ))
+            .seal_in_place_separate_tag(Nonce(nonce), aad, in_out)?;
+        Ok((Nonce(nonce), tag))
     }
 
     /// The algorithm this key was made for.
@@ -883,7 +829,6 @@ impl fmt::Debug for RandomizedNonceKey {
     }
 }
 
-#[cfg(not(feature = "fips"))]
 fn random_nonce() -> Result<[u8; NONCE_LEN], error::Unspecified> {
     let mut nonce = [0; NONCE_LEN];
     crate::rand::fill(&mut nonce)?;
@@ -921,28 +866,5 @@ pub(crate) fn check_scatter(
     {
         true => Ok(()),
         false => Err(error::Unspecified),
-    }
-}
-
-/// With `fips`, the randomized-nonce key is the module's, which picks the nonce.
-#[cfg(all(test, feature = "fips"))]
-mod fips_tests {
-    use super::*;
-
-    #[test]
-    fn randomized_nonce_key_is_the_modules_and_round_trips() {
-        let key = RandomizedNonceKey::new(&AES_256_GCM, &[7; 32]).unwrap();
-        let _: &rind_fips::aead::RandomizedNonceKey = &key.key;
-        let mut message = b"hello".to_vec();
-        let nonce = key
-            .seal_in_place_append_tag(Aad::from(b"aad"), &mut message)
-            .unwrap();
-        assert_eq!(message.len(), 5 + TAG_LEN);
-        let opened = key
-            .open_in_place(nonce, Aad::from(b"aad"), &mut message)
-            .unwrap();
-        assert_eq!(opened, b"hello");
-        // The module takes AES-GCM only.
-        assert!(RandomizedNonceKey::new(&CHACHA20_POLY1305, &[7; 32]).is_err());
     }
 }

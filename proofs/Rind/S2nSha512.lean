@@ -85,6 +85,12 @@ def hashBlocks (m : Nat → List (BitVec 64)) (hsh : List (BitVec 64)) : Nat →
   | 0 => hsh
   | n + 1 => block (m n) (hashBlocks m hsh n)
 
+theorem length_hashBlocks (m : Nat → List (BitVec 64)) (H : List (BitVec 64)) (hH : H.length = 8)
+    (n : Nat) : (hashBlocks m H n).length = 8 := by
+  cases n with
+  | zero => exact hH
+  | succ n => rfl
+
 /-! The bridge to `Rind.Sha2`. -/
 
 theorem constants_eq : constants = fips512.K := rfl

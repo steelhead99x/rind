@@ -140,7 +140,7 @@ impl RsaPublicKey {
     /// private operation, apart from whether it is below `n`.
     pub(crate) fn public_op(&self, mut c: RsaPosInt) -> Result<RsaPosInt, Error> {
         let n = self.modulus();
-        if !low::ct::into_public(c.less_than(&n)) {
+        if low::ct::into_public(c.less_than(&n)) != 1 {
             return Err(Error::WrongLength);
         }
         c.expand(&n);

@@ -1,5 +1,6 @@
 module
 public import Rind.Portable.Bignum
+public import Rind.Portable.Entry
 @[expose] public section
 open Aeneas Aeneas.Std Result rind.spec rind.spec.rsa
 
@@ -192,21 +193,6 @@ theorem rsa2048_mont_products (N : Nat) (hN : N.size = 2048) : MontProducts ((N.
   exact mont_products (by norm_num)
 
 /-! ## What the RSA proofs assume of the code below them -/
-
-/-- rind runs: its entry guards pass. The portable backend has no CPU
-dispatch on RSA's path, and neither guard reads an input. -/
-def Runs : Prop :=
-  (∃ e, low.entry.Entry.new_secret = ok e) ∧ (∃ e, low.entry.Entry.new_public = ok e)
-
-@[step]
-theorem new_secret_spec (h : Runs) : low.entry.Entry.new_secret ⦃ _ => True ⦄ := by
-  obtain ⟨⟨e, he⟩, -⟩ := h
-  simp [he]
-
-@[step]
-theorem new_public_spec (h : Runs) : low.entry.Entry.new_public ⦃ _ => True ⦄ := by
-  obtain ⟨-, ⟨e, he⟩⟩ := h
-  simp [he]
 
 /-- `Precompute::check` never gives a token here: pyca/verified-garbage's
 routine needs x86_64 or aarch64. -/

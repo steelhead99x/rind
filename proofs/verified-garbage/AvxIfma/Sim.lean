@@ -52,10 +52,13 @@ variable {F : Region}
 /-- Knowing less keeps the relation. -/
 theorem Rel.weaken {A B : Abs} {s t : State} (h : Rel F A s t) (hle : A.le B = true) : Rel F B s t := by
   simp only [Abs.le, Bool.and_eq_true, beq_iff_eq] at hle
-  obtain ⟨⟨⟨⟨hm, hr⟩, hsl⟩, hra⟩, hsa⟩ := hle
-  obtain ⟨srel, mx, sy, floc, fmem, unk, unkP, rl, sl, vr, vs⟩ := h
-  rw [hm] at srel floc fmem unk unkP sl
-  exact ⟨srel, mx, sy, floc, fmem, unk, unkP, by rw [← hr]; exact rl, by rw [← hsl]; exact sl,
+  obtain ⟨⟨⟨⟨⟨⟨hm, hd⟩, htp⟩, hr⟩, hsl⟩, hra⟩, hsa⟩ := hle
+  have hF : Fof F A = Fof F B := by simp only [Fof, hm, hd]
+  obtain ⟨srel, mx, sy, floc, stk, unk, unkP, rl, sl, vr, vs⟩ := h
+  rw [hF, hm] at srel
+  rw [hm] at floc unk unkP sl
+  rw [hm, hd, htp] at stk
+  exact ⟨srel, mx, sy, floc, stk, unk, unkP, by rw [← hr]; exact rl, by rw [← hsl]; exact sl,
     fun p v hv => vr p v (le_getD hr hra _ v hv), fun k v hv => vs k v (le_getD hsl hsa _ v hv)⟩
 
 theorem Rel.eval_eq {A : Abs} {s t : State} (h : Rel F A s t) (c : Cond) :
@@ -80,13 +83,12 @@ def TR (σ : Addr) : Prog isa → Abs → Prog isa → List Leak → List Leak �
     l = la ++ lb ∧ l' = la' ++ lb' ∧ TR σ a A a' la la' ∧ TR σ b A₁ b' lb lb'
   | .loop b _, A, .loop b' _, l, l' =>
     ∃ I, loopFix (fun I => chkCode b I b') 4 A = some I ∧ Iter (TR σ b I b') l l'
-  | .loop b _, A, .frame _ body _, l, l' => ∃ b' x w I O l'', body = .seq (.loop b' x) (.block w) ∧
-    loopFix (fun I => chkCode b I b') 4 A.enter = some I ∧ chkCode b I b' = some O ∧
-    Iter (TR σ b I b') l l'' ∧ l' = l'' ++ txBlock σ w.length O [] w []
+  | .loop b _, A, .frame _ body _, l, l' => ∃ b' x I, body = .loop b' x ∧
+    loopFix (fun I => chkCode b I b') 4 A.enter = some I ∧ Iter (TR σ b I b') l l'
   | .call _ b, A, .call _ b', l, l' =>
-    ∃ a r m m', l = a :: (m ++ [r]) ∧ l' = a :: (m' ++ [r]) ∧ TR σ b A b' m m'
+    ∃ a r m m', l = a :: (m ++ [r]) ∧ l' = a :: (m' ++ [r]) ∧ TR σ b A.callee b' m m'
   | .frame i b j, A, .frame _ b' _, l, l' => ∃ p q m m', l = p ++ m ++ q ∧ l' = p ++ m' ++ q ∧
-    p.length = nAddrs i ∧ q.length = nAddrs j ∧ TR σ b A b' m m'
+    p.length = nAddrs i ∧ q.length = nAddrs j ∧ TR σ b (A.down (allocLen i)) b' m m'
   | _, _, _, _, _ => False
 
 theorem Iter.det {P : List Leak → List Leak → Prop}
@@ -152,13 +154,11 @@ theorem TR.det (σ : Addr) : ∀ (c : Prog isa) (A : Abs) (c' : Prog isa) {l₁ 
       obtain ⟨I', hI', i₂⟩ := h₂
       rw [hI] at hI'; cases hI'
       exact Iter.det (fun p₁ p₂ he => ihb I _ p₁ p₂ he) i₁ i₂ he
-    · obtain ⟨b', x', w, I, O, l₁'', hbody, hI, hO, i₁, rfl⟩ := h₁
-      obtain ⟨b₂, x₂, w₂, I₂, O₂, l₂'', hbody₂, hI₂, hO₂, i₂, rfl⟩ := h₂
+    · obtain ⟨b', x', I, hbody, hI, i₁⟩ := h₁
+      obtain ⟨b₂, x₂, I₂, hbody₂, hI₂, i₂⟩ := h₂
       subst hbody; cases hbody₂
       rw [hI] at hI₂; cases hI₂
-      rw [hO] at hO₂; cases hO₂
-      obtain ⟨rfl, rfl⟩ := Iter.det (fun p₁ p₂ he => ihb I _ p₁ p₂ he) i₁ i₂ he
-      exact ⟨rfl, rfl⟩
+      exact Iter.det (fun p₁ p₂ he => ihb I _ p₁ p₂ he) i₁ i₂ he
   | call n b ihb =>
     intro A c' l₁ l₁' l₂ l₂' r₁ r₂ h₁ h₂ he
     cases c' <;> simp only [TR] at h₁ h₂
@@ -166,7 +166,7 @@ theorem TR.det (σ : Addr) : ∀ (c : Prog isa) (A : Abs) (c' : Prog isa) {l₁ 
     obtain ⟨a₂, q₂, m₂, m₂', rfl, rfl, t₂⟩ := h₂
     simp only [List.cons_append, List.cons.injEq, List.append_assoc, List.singleton_append] at he
     obtain ⟨rfl, he⟩ := he
-    obtain ⟨rfl, rfl⟩ := ihb A _ t₁ t₂ he
+    obtain ⟨rfl, rfl⟩ := ihb A.callee _ t₁ t₂ he
     simp only [List.append_cancel_left_eq, List.cons.injEq] at he
     obtain ⟨rfl, -⟩ := he
     exact ⟨rfl, rfl⟩
@@ -177,7 +177,7 @@ theorem TR.det (σ : Addr) : ∀ (c : Prog isa) (A : Abs) (c' : Prog isa) {l₁ 
     obtain ⟨p₂, q₂, m₂, m₂', rfl, rfl, hp₂, hq₂, t₂⟩ := h₂
     simp only [List.append_assoc] at he
     obtain ⟨rfl, he₁⟩ := List.append_inj he (hp₁.trans hp₂.symm)
-    obtain ⟨rfl, rfl⟩ := ihb A _ t₁ t₂ he₁
+    obtain ⟨rfl, rfl⟩ := ihb _ _ t₁ t₂ he₁
     simp only [List.append_cancel_left_eq] at he₁
     obtain ⟨rfl, -⟩ := List.append_inj he₁ (hq₁.trans hq₂.symm)
     exact ⟨rfl, rfl⟩
@@ -187,22 +187,14 @@ theorem TR.det (σ : Addr) : ∀ (c : Prog isa) (A : Abs) (c' : Prog isa) {l₁ 
 
 /-! ## The frame -/
 
-theorem lose_congr {m m' : Mem} {a x : Addr} {n : Nat} {u : Nat → BitVec 64} (h : m x = m' x) :
-    lose m a n u x = lose m' a n u x := by
-  unfold lose; simp only [h]
-
-theorem lose_out {m : Mem} {a x : Addr} {n : Nat} {u : Nat → BitVec 64} (h : ¬ (x - a).toNat < n) :
-    lose m a n u x = m x := by
-  unfold lose; dsimp only; rw [if_neg h]
-
 theorem Rel.enter {A : Abs} {s t : State} (h : Rel F A s t) (hm : A.mode = .pre) :
     ∃ t₀, push (.alloc planFrame) t = some t₀ ∧ Rel F A.enter s t₀ ∧
       t₀.gpr .rsp = t.gpr .rsp - BitVec.ofNat 64 planFrame ∧ t₀.wr = F :: t.wr := by
   have hnp : A.mode ≠ .post := by rw [hm]; decide
   obtain ⟨hF, hle⟩ := h.floc hnp
-  obtain ⟨sr, mx, sy, floc, fmem, unk, -, rl, -, vr, -⟩ := h
-  rw [hm] at sr floc fmem unk
-  simp only [Fof, δof, Wof, List.nil_append] at sr
+  obtain ⟨sr, mx, sy, floc, -, unk, -, rl, -, vr, -⟩ := h
+  rw [hm] at floc unk
+  simp only [Fof, hm, δof, Wof, List.nil_append] at sr
   have hrsp : t.gpr .rsp = s.gpr .rsp := by rw [sr.rsp]; simp
   refine ⟨{ t.setReg .rsp (t.gpr .rsp - BitVec.ofNat 64 planFrame) with
     wr := ⟨t.gpr .rsp - BitVec.ofNat 64 planFrame, planFrame⟩ :: t.wr }, ?_, ?_, ?_, ?_⟩
@@ -211,7 +203,7 @@ theorem Rel.enter {A : Abs} {s t : State} (h : Rel F A s t) (hm : A.mode = .pre)
     · rfl
     · next hn => exact (hn ⟨by decide, by decide, by decide, hrsp ▸ hle⟩).elim
   · refine ⟨⟨fun r hr => ?_, ?_, sr.cf, sr.zf, sr.sf, sr.of, sr.rd, ?_, sr.mem, sr.sep⟩, mx, sy,
-      fun _ => ⟨hF, hle⟩, fun _ => fmem (by decide), fun _ => unk (by decide),
+      fun _ => ⟨hF, hle⟩, fun e => by simp [Abs.enter] at e, fun _ => unk (by decide),
       fun e => by simp [Abs.enter] at e,
       rl, by simp [Abs.enter], fun p v hv => vr p v hv, fun k v hv => ?_⟩
     · simp only [State.setReg, if_neg hr]; exact sr.gpr r hr
@@ -224,36 +216,18 @@ theorem Rel.enter {A : Abs} {s t : State} (h : Rel F A s t) (hm : A.mode = .pre)
   · simp [State.setReg]
   · simp only [sr.wr, hF, hrsp]
 
-theorem Rel.wiped_zero {W : Abs} {s t : State} (h : Rel F W s t) (hm : W.mode = .frame)
-    (hw : wiped W = true) {x : Addr} (hx : F.Contains x 1) : t.mem x = 0 := by
-  have hF := h.base hm
-  have hsl := h.slotsLen
-  simp only [hm, ite_true] at hsl
-  rw [hF] at hx
-  simp only [Region.Contains] at hx
-  generalize hd : (x - t.gpr .rsp).toNat = d at hx
-  have hk : d / 32 < W.slots.length := by rw [hsl]; simp [planFrame] at hx ⊢; omega
-  have hz : W.slot (d / 32) = some .zero := by
-    unfold Abs.slot
-    rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hk]
-    have := List.all_eq_true.1 hw _ (List.getElem_mem hk)
-    simpa using this
-  have hv := h.vslot (d / 32) .zero hz (d % 32) (Nat.mod_lt _ (by omega))
-  have e : t.gpr .rsp + BitVec.ofNat 64 (32 * (d / 32) + d % 32) = x := by
-    rw [Nat.div_add_mod, ← hd]; bv_omega
-  rw [e] at hv
-  rw [hv]; simp [Val.get, BitVec.extractLsb']
-
-theorem Rel.leave {W : Abs} {s t t₀ : State} (h : Rel F W s t) (hm : W.mode = .frame) (hw : wiped W = true)
+/-- The frame's release: what the re-encoded code saved in it stays there,
+the bytes the machines may disagree on from then on. -/
+theorem Rel.leave {W : Abs} {s t t₀ : State} (h : Rel F W s t) (hm : W.mode = .frame)
     (hr : t.gpr .rsp = t₀.gpr .rsp) (hwr : t.wr = t₀.wr)
     (hh : t₀.wr.head? = some ⟨t₀.gpr .rsp, planFrame⟩) :
     ∃ t₁, pop (.free planFrame) t₀ t = some t₁ ∧ Rel F W.leave s t₁ := by
   have hnp : W.mode ≠ .post := by rw [hm]; decide
   have hF := h.base hm
-  have hz := @Rel.wiped_zero F W s t h hm hw
-  obtain ⟨sr, mx, sy, floc, fmem, unk, -, rl, -, vr, -⟩ := h
-  rw [hm] at sr unk fmem
-  simp only [Fof, δof, Wof] at sr
+  obtain ⟨hFl, hle⟩ := h.floc hnp
+  obtain ⟨sr, mx, sy, -, -, unk, -, rl, -, vr, -⟩ := h
+  rw [hm] at unk
+  simp only [Fof, hm, δof, Wof] at sr
   refine ⟨{ t.setReg .rsp (t.gpr .rsp + BitVec.ofNat 64 planFrame) with
     wr := t.wr.tail, mem := lose t.mem (t.gpr .rsp) planFrame t.unknowns,
     unknowns := fun n => t.unknowns (n + planFrame / 4) }, ?_, ?_⟩
@@ -261,18 +235,21 @@ theorem Rel.leave {W : Abs} {s t t₀ : State} (h : Rel F W s t) (hm : W.mode = 
     split
     · rfl
     · next hn => exact (hn ⟨by decide, by decide, by decide, hr, hwr, hh⟩).elim
-  · refine ⟨⟨fun r hr' => ?_, ?_, sr.cf, sr.zf, sr.sf, sr.of, sr.rd, ?_, fun x _ => ?_,
-      fun _ _ _ _ => by simp [Fof, Abs.leave, Region.Contains]⟩, mx, sy,
-      fun e => absurd rfl e, fun e => absurd rfl e, fun e => absurd rfl e, fun _ => ?_,
+  · have hD : Fof F W.leave = F := by rw [hFl]; rfl
+    refine ⟨⟨fun r hr' => ?_, ?_, sr.cf, sr.zf, sr.sf, sr.of, sr.rd, ?_, fun x hx => ?_,
+      fun r hr' x hx => ?_⟩, mx, sy,
+      fun e => absurd rfl e, fun _ => ⟨?_, ?_⟩, fun e => absurd rfl e, fun _ => ?_,
       rl, by simp [Abs.leave], fun p v hv => vr p v hv, fun k v hv => ?_⟩
     · simp only [State.setReg, if_neg hr']; exact sr.gpr r hr'
     · simp [State.setReg, sr.rsp, δof, Abs.leave]; bv_omega
     · simp only [sr.wr, Wof, Abs.leave, List.cons_append, List.nil_append, List.tail_cons]
-    · show lose t.mem (t.gpr .rsp) planFrame t.unknowns x = s.mem x
-      by_cases hx : F.Contains x 1
-      · rw [fmem (by decide) x hx, lose_congr (m' := fun _ => 0) (hz hx), hF]
-      · rw [lose_out, sr.mem x hx]
-        rw [hF] at hx; simp only [Region.Contains, planFrame] at hx ⊢; omega
+    · rw [hD] at hx
+      show lose t.mem (t.gpr .rsp) planFrame t.unknowns x = s.mem x
+      rw [lose_out, sr.mem x hx]
+      rw [hF] at hx; simp only [Region.Contains, planFrame] at hx ⊢; omega
+    · rw [hD]; exact sr.sep r hr' x hx
+    · rw [hFl]; simp only [Abs.leave, planFrame] at hle ⊢; bv_omega
+    · simp [Abs.leave]
     · funext n; exact (unk (by decide) n).symm
     · simp [Abs.slot, Abs.leave] at hv
 
@@ -344,7 +321,7 @@ theorem sim : ∀ (c : Prog isa) (A : Abs) (c' : Prog isa) (A' : Abs) (s t s₁ 
       · cases hc
     · rename_i i body j
       split at hc
-      · rename_i b' x' w
+      · rename_i b' x'
         split at hc
         · next hcond =>
           obtain ⟨hm, rfl, rfl, rfl⟩ := hcond
@@ -352,36 +329,30 @@ theorem sim : ∀ (c : Prog isa) (A : Abs) (c' : Prog isa) (A' : Abs) (s t s₁ 
           split at hc
           · next hle =>
             obtain ⟨O, hO, hc⟩ := Option.bind_eq_some_iff.1 hc
-            obtain ⟨W, hW, hc⟩ := Option.bind_eq_some_iff.1 hc
             split at hc
-            · next hw =>
+            · next hOm =>
               cases hc
               obtain ⟨O', hO', hOI⟩ := loopFix_spec hI
               have hOO := Option.some.inj (hO.symm.trans hO'); subst hOO
               obtain ⟨t₀, hpush, hR₀, hr₀, hw₀⟩ := h.enter hm
               obtain ⟨t₂, l'', e', hR₂, it, hw₂⟩ :=
                 loop_sim (fun s t s₁ l h e => ihb I b' O s t s₁ l hO h e) hOI (hR₀.weaken hle) he
-              obtain ⟨t₃, lw, ew, hR₃, hlw, -⟩ :=
-                block_sim w.length O W [] w s₁ t₂ s₁ [] hW hR₂ rfl
               have hF := (h.floc (by rw [hm]; decide)).1
-              have hF₃ := (hR₃.floc (by rw [hw.2]; decide)).1
+              have hF₂ := (hR₂.floc (by rw [hOm]; decide)).1
               have hsr := h.srel
-              rw [hm] at hsr
-              simp only [Fof, δof, Wof, List.nil_append] at hsr
-              have hsr₃ := hR₃.srel
-              rw [hw.2] at hsr₃
-              simp only [Fof, δof, Wof] at hsr₃
+              simp only [Fof, hm, δof, Wof, List.nil_append] at hsr
+              have hsr₂ := hR₂.srel
+              simp only [Fof, hOm, δof, Wof] at hsr₂
               have hs₁ : s₁.gpr .rsp = s.gpr .rsp := by
-                rw [hF] at hF₃
-                simp only [Region.mk.injEq, and_true] at hF₃
+                rw [hF] at hF₂
+                simp only [Region.mk.injEq, and_true] at hF₂
                 bv_omega
-              obtain ⟨t₄, hpop, hR₄⟩ := hR₃.leave hw.2 hw.1 (t₀ := t₀)
-                (by rw [hsr₃.rsp, hr₀, hsr.rsp, hs₁]; simp)
-                (by rw [hsr₃.wr, hw₀, hsr.wr, hw₂]; rfl)
+              obtain ⟨t₄, hpop, hR₄⟩ := hR₂.leave hOm (t₀ := t₀)
+                (by rw [hsr₂.rsp, hr₀, hsr.rsp, hs₁]; simp)
+                (by rw [hsr₂.wr, hw₀, hsr.wr, hw₂]; rfl)
                 (by rw [hw₀, hr₀, hsr.rsp, hF]; simp)
-              refine ⟨t₄, _, .frame hpush (.seq e' (.block ew)) hpop, hR₄,
-                ⟨b', x, w, I, O, l'', rfl, hI, hO, it, ?_⟩, hw₂⟩
-              simp [addrs, hlw]
+              refine ⟨t₄, _, .frame hpush e' hpop, hR₄, ⟨b', x, I, rfl, hI, ?_⟩, hw₂⟩
+              simpa [addrs] using it
             · cases hc
           · cases hc
         · cases hc
@@ -392,48 +363,49 @@ theorem sim : ∀ (c : Prog isa) (A : Abs) (c' : Prog isa) (A' : Abs) (s t s₁ 
     rename_i n' b'
     split at hc
     · next hcond =>
-      obtain ⟨hm, rfl⟩ := hcond
+      obtain ⟨hm, h8, rfl⟩ := hcond
       obtain ⟨A₁, hA₁, hc⟩ := Option.bind_eq_some_iff.1 hc
       split at hc
       · next hm₁ =>
+        obtain ⟨hm₁, htop₁⟩ := hm₁
         cases hc
         cases he with
         | @call _ _ _ sc s₂ _ m hcall e hret =>
-          have ht := h.post_eq hm
-          have hcall' : call t = some (withVec sc t) := by
-            have := call_withVec s t
-            rw [← ht] at this
-            rw [this, show call s = some sc from hcall]; rfl
-          have hvc : withVec sc s = sc := by
-            have := call_withVec s s
-            rw [withVec_self, show call s = some sc from hcall] at this
-            exact (Option.some.inj this).symm
-          have hRc := h.post_step hm sc hvc
-          obtain ⟨t₂, m', e', hR₂, tr, hw⟩ := ihb A b' A' _ _ _ _ hA₁ hRc e
-          have ht₂ := hR₂.post_eq hm₁
-          have hret' : ret (withVec sc t) t₂ = some (withVec s₁ t₂) := by
-            have := ret_withVec sc s₂ t t₂
-            rw [← ht₂] at this
-            rw [this, show ret sc s₂ = some s₁ from hret]; rfl
-          have hvr : withVec s₁ s₂ = s₁ := by
-            have := ret_withVec sc s₂ sc s₂
-            rw [withVec_self, withVec_self, show ret sc s₂ = some s₁ from hret] at this
-            exact (Option.some.inj this).symm
-          refine ⟨withVec s₁ t₂, _, .call hcall' e' hret', hR₂.post_step hm₁ s₁ hvr, ?_, ?_⟩
+          have hcall₀ : X86_64.call s = some sc := hcall
+          have hret₀ : X86_64.ret sc s₂ = some s₁ := hret
+          obtain ⟨tc, hcall', hRc, hrc, hac⟩ := h.callPost hm h8 hcall₀
+          obtain ⟨t₂, m', e', hR₂, tr, hw⟩ := ihb A.callee b' A₁ _ _ _ _ hA₁ hRc e
+          have hst := (h.stack hm).1
+          have hsc : sc.gpr .rsp = s.gpr .rsp - 8 := by
+            unfold X86_64.call at hcall₀; cases hcall₀; simp [State.setReg]
+          have hs₁ : s₁.gpr .rsp = s.gpr .rsp := by
+            have hr2 := hret₀
+            unfold X86_64.ret at hr2
+            split at hr2
+            · next hc2 =>
+              cases hr2
+              simp only [State.setReg, ↓reduceIte]
+              rw [hc2.1, hsc]; bv_omega
+            · cases hr2
+          have hm₁' : A.callee.mode = .post := hm
+          have hmA₁ : A₁.mode = .post := hm₁
+          obtain ⟨t₁, hret', hR₁⟩ := hR₂.retPost hmA₁ hrc hac hret₀ (T := A.top)
+            (by rw [hs₁]; exact hst) (by rw [htop₁]; omega)
+          refine ⟨t₁, _, .call hcall' e' hret', hR₁, ?_, ?_⟩
           · refine ⟨.addr (s.gpr .rsp - 8), .addr (s₂.gpr .rsp), _, _, by simp, ?_, tr⟩
             have hg := (h.post_srel hm).1
-            have hg₂ := (hR₂.post_srel hm₁).1
+            have hg₂ := (hR₂.post_srel hmA₁).1
             show List.map Leak.addr [t.gpr .rsp - 8] ++ m' ++ List.map Leak.addr [t₂.gpr .rsp] = _
             rw [hg, hg₂]; simp
           · have h1 : s₁.wr = s₂.wr := by
-              have hr2 : ret sc s₂ = some s₁ := hret
-              unfold ret at hr2
+              have hr2 := hret₀
+              unfold X86_64.ret at hr2
               split at hr2
               · cases hr2; rfl
               · cases hr2
             have h2 : sc.wr = s.wr := by
-              have hc2 : call s = some sc := hcall
-              unfold call at hc2; cases hc2; rfl
+              have hc2 := hcall₀
+              unfold X86_64.call at hc2; cases hc2; rfl
             rw [h1, hw, h2]
       · cases hc
     · cases hc
@@ -442,40 +414,31 @@ theorem sim : ∀ (c : Prog isa) (A : Abs) (c' : Prog isa) (A' : Abs) (s t s₁ 
     cases c' <;> simp only [chkCode, reduceCtorEq] at hc
     rename_i i' b' j'
     split at hc
-    · next hcond =>
-      obtain ⟨hm, rfl, rfl⟩ := hcond
-      obtain ⟨A₁, hA₁, hc⟩ := Option.bind_eq_some_iff.1 hc
+    · rename_i n m
       split at hc
-      · next hm₁ =>
-        cases hc
-        cases he with
-        | @frame _ _ _ _ sp s₂ _ m hpush e hpop =>
-          have ht := h.post_eq hm
-          have hpush' : push i t = some (withVec sp t) := by
-            have := push_withVec i s t
-            rw [← ht] at this
-            rw [this, show push i s = some sp from hpush]; rfl
-          have hvp : withVec sp s = sp := by
-            have := push_withVec i s s
-            rw [withVec_self, show push i s = some sp from hpush] at this
-            exact (Option.some.inj this).symm
-          have hRp := h.post_step hm sp hvp
-          obtain ⟨t₂, m', e', hR₂, tr, hw⟩ := ihb A b' A' _ _ _ _ hA₁ hRp e
-          have ht₂ := hR₂.post_eq hm₁
-          have hpop' : pop j (withVec sp t) t₂ = some (withVec s₁ t₂) := by
-            have := pop_withVec j sp s₂ t t₂
-            rw [← ht₂] at this
-            rw [this, show pop j sp s₂ = some s₁ from hpop]; rfl
-          have hvq : withVec s₁ s₂ = s₁ := by
-            have := pop_withVec j sp s₂ sp s₂
-            rw [withVec_self, withVec_self, show pop j sp s₂ = some s₁ from hpop] at this
-            exact (Option.some.inj this).symm
-          refine ⟨withVec s₁ t₂, _, .frame hpush' e' hpop', hR₂.post_step hm₁ s₁ hvq, ?_, ?_⟩
-          · refine ⟨_, _, _, _, rfl, ?_, by simp [addrs_length], by simp [addrs_length], tr⟩
-            show List.map Leak.addr (addrs i t) ++ m' ++ List.map Leak.addr (addrs j t₂) = _
-            rw [ht, ht₂, addrs_withVec, addrs_withVec]
-          · rw [pop_wr (show pop j sp s₂ = some s₁ from hpop), hw,
-              push_wr (show push i s = some sp from hpush)]
+      · next hcond =>
+        obtain ⟨hm, rfl, rfl, hn⟩ := hcond
+        obtain ⟨A₁, hA₁, hc⟩ := Option.bind_eq_some_iff.1 hc
+        split at hc
+        · next hm₁ =>
+          obtain ⟨hmA₁, htop₁⟩ := hm₁
+          cases hc
+          cases he with
+          | @frame _ _ _ _ sp s₂ _ lm hpush e hpop =>
+            have hpush₀ : push (.alloc n) s = some sp := hpush
+            have hpop₀ : pop (.free m) sp s₂ = some s₁ := hpop
+            obtain ⟨tp, hpush', hRp, hrp, hwp⟩ := h.allocPost hm hpush₀ hn
+            obtain ⟨t₂, m', e', hR₂, tr, hw⟩ := ihb (A.down n) b' A₁ _ _ _ _ hA₁ hRp e
+            have hst := (h.stack hm).1
+            have hs₁ := alloc_free_rsp hpush₀ hpop₀
+            obtain ⟨t₁, hpop', hR₁⟩ := hR₂.freePost hmA₁ hrp hwp hpop₀ (T := A.top)
+              (by rw [hs₁]; exact hst) (by rw [htop₁]; exact Nat.sub_le _ _)
+            have hg := (h.post_srel hm).1
+            have hg₂ := (hR₂.post_srel hmA₁).1
+            refine ⟨t₁, _, .frame hpush' e' hpop', hR₁, ?_, ?_⟩
+            · refine ⟨_, _, _, _, rfl, rfl, by simp [addrs, nAddrs], by simp [addrs, nAddrs], tr⟩
+            · rw [pop_wr hpop₀, hw, push_wr hpush₀]
+        · cases hc
       · cases hc
     · cases hc
   | icall _ _ _ _ _ _ =>

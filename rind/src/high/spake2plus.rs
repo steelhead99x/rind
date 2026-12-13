@@ -7,7 +7,7 @@ use core::marker::PhantomData;
 
 use super::{digest, hkdf, hmac};
 use crate::error::{Error, KeyFormatError};
-use crate::low::{Entry, Zeroable, ct, ct_equal, zeroise_value};
+use crate::low::{Entry, Zeroable, ct, ct_equal, ct_equal_word, zeroise_value};
 use crate::mid::p256::spake2plus::{M, N};
 use crate::mid::p256::{Affine, Scalar};
 use crate::mid::rng::{RandomSource, SystemRandom};
@@ -556,9 +556,10 @@ impl<S> ProverAwaiting<S> {
         // `identity` is 1 exactly when Y = w0*N. A zero password scalar is
         // rejected here too, so the result is the same error as a bad tag.
         // Each factor is 0 or 1. The product is 1 only when every check passes.
-        let ok = u64::from(ct_equal(expect.as_ref(), confirm.as_ref()))
-            & (identity ^ 1)
-            & ((self.w0_zero | self.w1_zero) ^ 1);
+        // Each is hidden, as in `encode_maybe_identity`.
+        let ok = ct_equal_word(expect.as_ref(), confirm.as_ref())
+            & (ct::opaque(identity) ^ 1)
+            & (ct::opaque(self.w0_zero | self.w1_zero) ^ 1);
         Ok((confirm_p, key, ok))
     }
 }
@@ -599,10 +600,11 @@ impl<S> VerifierAwaiting<S> {
             reason = "shared_len is a schedule's shared key length, 16 or 32"
         )]
         let key = SharedKey::new(&self.shared[..usize::from(self.shared_len)]);
-        let ok = ct_equal(&self.confirm_p, confirm.as_ref()) & (self.rejected == 0);
+        // Each factor is 0 or 1, hidden, as `compute` combines its checks.
+        let ok = ct_equal_word(&self.confirm_p, confirm.as_ref()) & (ct::opaque(self.rejected) ^ 1);
         match ct::into_public(ok) {
-            true => Ok(key),
-            false => Err(Error::BadSignature),
+            1 => Ok(key),
+            _ => Err(Error::BadSignature),
         }
     }
 }
@@ -745,8 +747,10 @@ fn mul_or_identity(point: Affine, scalar: &Scalar, zero: u64) -> Affine {
 /// rejecting an unexpected off-curve point does not reveal a zero residue.
 fn encode_maybe_identity(point: Affine, identity_ok: u64) -> Result<[u8; Affine::BYTES], Error> {
     let bytes = point.to_uncompressed();
-    let on_curve = u64::from(point.on_curve());
-    let fault = (on_curve ^ 1) & (identity_ok ^ 1);
+    // Each flag is hidden, so the compiler cannot split their product into
+    // a branch on each, as it does where the CPU has no conditional move.
+    let on_curve = ct::opaque(u64::from(point.on_curve()));
+    let fault = (on_curve ^ 1) & (ct::opaque(identity_ok) ^ 1);
     if ct::into_public(fault) == 1 {
         return Err(Error::Fault);
     }

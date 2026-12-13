@@ -1,0 +1,205 @@
+#!/usr/bin/env bash
+# Runs the command after it with what the flake's `prove` dev shell provides
+# on Linux and macOS, on a native Windows x86_64 host, in Git for Windows'
+# bash, where nix does not run: `admin/windows-shell admin/prove lean`, as
+# `nix develop .#prove --command admin/prove lean` there. `admin/prove` runs
+# itself through it on Windows. CONTRIBUTING.md's Windows setup lists what it
+# needs of the host: Git for Windows, rustup, elan, and Python 3.11 or later.
+#
+# Charon and Aeneas come from kixel-ai/aeneas's release `rind-<tag>`, for each
+# `tag` flake.nix's `aeneas-release` and `aeneas-dalek-release` name: upstream's
+# release of that tag, built for Windows with rind's patches that make it
+# write the same translation as on Linux, which UPSTREAM.md's "Charon and
+# Aeneas" lists. It checks each against the hash flake.nix's
+# `aeneas-windows-hash` and `aeneas-dalek-windows-hash` pin, installs it in
+# `~/.cache/rind/aeneas/<tag>-<hash>/` with a `charon` that sets what flake.nix's
+# wrapper does, and installs with rustup the nightly its `rust-toolchain`
+# names and the stable Rust flake.nix's `rust-stable` does. The standard
+# library with full MIR that Charon reads, which flake.nix's
+# `charon-sysroots` builds, it builds once per nightly in
+# `~/.cache/rind/charon-sysroots/<nightly>/`.
+#
+# `admin/windows/` holds the rest: a `python3` for the Microsoft Store stub
+# Windows names so, a `flock`, which Git for Windows lacks, a `sha256sum`
+# that prints Linux's lines, and a `sitecustomize` that makes Python write
+# `\n` where Windows' writes `\r\n`. RIND_WINDOWS_SHELL tells `admin/prove`
+# that it runs here.
+set -euo pipefail
+# So a failure inside `$(...)`, such as an install's, stops this too.
+shopt -s inherit_errexit
+
+if [[ $# -eq 0 ]]; then
+    echo "usage: admin/windows-shell <command> [<arg>...]" >&2
+    exit 2
+fi
+case $(uname -s) in
+MINGW* | MSYS*) ;;
+*)
+    echo "admin/windows-shell: for Git for Windows' bash; elsewhere run nix develop .#prove" >&2
+    exit 2
+    ;;
+esac
+# A Windows program that starts bash may hand it a `D:/...` working
+# directory, whose `:` would split every PATH entry built from it.
+cd "$(cygpath -u "$PWD")"
+root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+cache=${XDG_CACHE_HOME:-$HOME/.cache}/rind
+mkdir -p "$cache/aeneas" "$cache/charon-sysroots"
+export PATH=$root/admin/windows:${ELAN_HOME:-$HOME/.elan}/bin:$PATH
+# Windows paths, which native Python reads, `;` between them.
+PYTHONPATH=$(cygpath -w "$root/admin/windows")${PYTHONPATH:+;$PYTHONPATH}
+export PYTHONPATH PYTHONUTF8=1
+
+# The Python rind's scripts run with: the first of `python3` and `python`
+# that is Python 3.11 or later, which tomllib needs, rather than the
+# Microsoft Store's stub, which fails. Run inside another `admin/windows-shell`,
+# it first tries the Python that one chose, since the `python3` found on PATH
+# may be that one's shim, which runs RIND_PYTHON, cleared here.
+inherited=${RIND_PYTHON:-}
+RIND_PYTHON=
+for python in ${inherited:+"$inherited"} python3 python; do
+    if candidate=$(PATH=${PATH#"$root/admin/windows:"} command -v "$python") &&
+        "$candidate" -c 'import sys; sys.exit(sys.version_info < (3, 11))' 2>/dev/null; then
+        RIND_PYTHON=$candidate
+        break
+    fi
+done
+if [[ -z $RIND_PYTHON ]]; then
+    echo "admin/windows-shell: no Python 3.11 or later on PATH; see CONTRIBUTING.md's Windows setup" >&2
+    exit 1
+fi
+export RIND_PYTHON
+for tool in rustup elan perl curl; do
+    if ! command -v "$tool" >/dev/null; then
+        echo "admin/windows-shell: no $tool on PATH; see CONTRIBUTING.md's Windows setup" >&2
+        exit 1
+    fi
+done
+
+# The one string flake.nix binds `$1` to, as `<name> = "<value>";`.
+flake_string() {
+    local found
+    found=$(sed -n "s/^ *$1 = \"\\([^\"]*\\)\";\$/\\1/p" "$root/flake.nix")
+    if [[ -z $found || $found == *$'\n'* ]]; then
+        echo "admin/windows-shell: flake.nix binds $1 to no one string" >&2
+        return 1
+    fi
+    echo "$found"
+}
+
+# Installs with rustup the toolchain `$1` with the components `$2` and
+# targets `$3`, comma-separated, unless rustup, asked offline, lists them all.
+toolchain() {
+    local installed item
+    installed=$(rustup component list --installed --toolchain "$1" 2>/dev/null) || installed=
+    for item in ${2//,/ } ${3//,/ }; do
+        if ! grep -qxE "(rust-std-)?$item(-x86_64-pc-windows-msvc)?" <<<"$installed"; then
+            rustup toolchain install "$1" --profile minimal --component "$2" --target "$3" >&2
+            return
+        fi
+    done
+}
+
+# Installs the nightly `$1` with what flake.nix's `mk-rust-charon` gives it,
+# and prints its `bin`.
+nightly() {
+    toolchain "$1" rustc-dev,rust-src,llvm-tools,miri \
+        x86_64-unknown-linux-gnu,aarch64-unknown-linux-gnu,armv7-unknown-linux-gnueabihf,armv7a-none-eabi
+    dirname "$(cygpath -u "$(rustup which --toolchain "$1" rustc)")"
+}
+
+# Installs kixel-ai/aeneas's release `rind-<$1>`, whose SRI hash is `$2`, in
+# a directory of `$cache/aeneas` named for both, so a release rebuilt under its
+# tag and pinned anew installs afresh, and prints that directory. The
+# directory appears only once the release is verified and unpacked.
+release() {
+    local hex dir tmp=$cache/aeneas/$1.$$
+    hex=$(base64 -d <<<"${2#sha256-}" | xxd -p -c 32)
+    dir=$cache/aeneas/$1-${hex:0:16}
+    if [[ ! -d $dir ]]; then
+        rm -rf "$tmp"
+        mkdir -p "$tmp"
+        curl -fsSL -o "$tmp.tar.gz" "https://github.com/kixel-ai/aeneas/releases/download/rind-$1/aeneas-windows-x86_64.tar.gz"
+        if [[ "sha256-$(sha256sum "$tmp.tar.gz" | cut -c1-64 | xxd -r -p | base64)" != "$2" ]]; then
+            rm -rf "$tmp" "$tmp.tar.gz"
+            echo "admin/windows-shell: kixel-ai/aeneas's rind-$1 is not the release flake.nix pins" >&2
+            return 1
+        fi
+        tar -xzf "$tmp.tar.gz" -C "$tmp"
+        rm "$tmp.tar.gz"
+        mv "$tmp" "$dir"
+    fi
+    echo "$dir"
+}
+
+# Writes `$1/bin/charon`, which runs `$1/charon.exe` with the nightly whose
+# `bin` is `$2` first on PATH and the environment after `$2`, as flake.nix's
+# wrapper does, and `$1/bin/aeneas`, so `$1/bin` holds the pair as a nix
+# package's `bin` does. The wrappers live apart from the `.exe`s since
+# Git for Windows' bash, asked to write `charon`, writes over `charon.exe`.
+# `aeneas` runs `-sequential`: on Windows its default pool of OCaml domains
+# runs a translation hundreds of times slower than one domain does, for the
+# same output. The flag is the wrapper's, so `aeneas_cached`'s key, which
+# hashes the options `admin/prove` passes, stays the one Linux computes.
+wrap() {
+    local dir=$1 bin=$2 charon
+    shift 2
+    mkdir -p "$dir/bin"
+    charon=$(
+        echo '#!/usr/bin/env bash'
+        # shellcheck disable=SC2016 # `$PATH` is the wrapper's, as it runs.
+        printf 'export CHARON_TOOLCHAIN_IS_IN_PATH=1 PATH=%q:"$PATH"' "$bin"
+        printf ' %q' "$@"
+        echo
+        printf 'exec %q "$@"' "$dir/charon.exe"
+    )
+    put "$dir/bin/charon" "$charon"
+    put "$dir/bin/aeneas" "$(printf '#!/usr/bin/env bash\nexec %q -sequential "$@"' "$dir/aeneas.exe")"
+}
+
+# Makes `$1` hold `$2` and a final `\n`, unless it already does, through a
+# rename, so a run in another worktree executing `$1` never reads it half
+# written.
+put() {
+    printf '%s\n' "$2" >"$1.$$"
+    if cmp -s "$1.$$" "$1"; then
+        rm "$1.$$"
+    else
+        mv -f "$1.$$" "$1"
+    fi
+}
+
+# The nightly `$1/rust-toolchain` names, which the release's Charon links.
+# The release's copy ends its lines in `\r\n`.
+channel() {
+    sed -n 's/^channel = "\([^"]*\)".*$/\1/p' "$1/rust-toolchain"
+}
+
+# One provisioning at a time on this host, since runs in several worktrees
+# share the cache. `admin/windows/flock` locks as flock(1) does.
+exec {lock}>"$cache/windows-shell.lock"
+flock "$lock"
+stable=$(sed -n 's/^ *rust-stable = pkgs\.rust-bin\.stable\."\([0-9.]*\)";$/\1/p' "$root/flake.nix")
+toolchain "$stable" llvm-tools x86_64-unknown-linux-gnu,aarch64-unknown-linux-gnu,armv7-unknown-linux-gnueabihf
+main=$(flake_string aeneas-release)
+main_hash=$(flake_string aeneas-windows-hash)
+dalek=$(flake_string aeneas-dalek-release)
+dalek_hash=$(flake_string aeneas-dalek-windows-hash)
+main_dir=$(release "$main" "$main_hash")
+main_channel=$(channel "$main_dir")
+main_bin=$(nightly "$main_channel")
+sysroots=$cache/charon-sysroots/$main_channel
+for target in x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu armv7-unknown-linux-gnueabihf armv7a-none-eabi; do
+    if [[ ! -d $sysroots/lib/rustlib/$target ]]; then
+        RUSTUP_TOOLCHAIN=$main_channel MIRI_SYSROOT=$(cygpath -w "$sysroots") "$main_bin/cargo" miri setup --target="$target" >&2
+    fi
+done
+wrap "$main_dir" "$main_bin" RUSTUP_TOOLCHAIN="$main_channel" CHARON_MIRI_SYSROOTS="$(cygpath -w "$sysroots")"
+dalek_dir=$(release "$dalek" "$dalek_hash")
+dalek_channel=$(channel "$dalek_dir")
+# BAIF's specs need no sysroot of rind's.
+wrap "$dalek_dir" "$(nightly "$dalek_channel")" RUSTUP_TOOLCHAIN="$dalek_channel"
+flock -u "$lock"
+# Rust run outside Charon is flake.nix's `rust-stable`, as in its dev shells.
+export PATH=$main_dir/bin:$PATH DALEK_AENEAS=$dalek_dir/bin RUSTUP_TOOLCHAIN=$stable RIND_WINDOWS_SHELL=1
+exec "$@"

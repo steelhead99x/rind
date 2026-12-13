@@ -24,7 +24,7 @@ pub(crate) mod curve25519;
 pub(crate) mod ghash_nohw;
 #[cfg(rind_backend = "portable")]
 pub(crate) mod keccak;
-#[cfg(any(rind_backend = "arm", test))]
+#[cfg(any(all(target_pointer_width = "32", not(rind_poly1305_32)), test))]
 mod mac_poly1305;
 pub(crate) mod poly1305;
 #[cfg(rind_backend = "portable")]

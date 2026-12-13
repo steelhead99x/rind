@@ -24,7 +24,7 @@ class PublicKey:
     """An ECDSA public key, which verifies with one algorithm, and whose `bytes` are its uncompressed SEC1 point."""
 
     def __new__(cls, algorithm: VerificationAlgorithm, point: Buffer) -> PublicKey:
-        """Parses an uncompressed SEC1 point for `algorithm`."""
+        """Parses a SEC1 point for `algorithm`, uncompressed, compressed, or hybrid."""
     @staticmethod
     def from_spki(algorithm: VerificationAlgorithm, der: Buffer) -> PublicKey:
         """Parses `SubjectPublicKeyInfo` DER for `algorithm`, refusing one that names another curve."""

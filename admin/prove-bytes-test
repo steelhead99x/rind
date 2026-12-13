@@ -1,0 +1,121 @@
+#!/usr/bin/env python3
+"""Check admin/prove-bytes on a synthetic block and on admin/prove's live artifacts."""
+
+from contextlib import redirect_stderr, redirect_stdout
+import importlib.machinery
+import importlib.util
+import io
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+ROOT = Path(__file__).resolve().parent.parent
+CHECK = ROOT / "admin/prove-bytes"
+sys.dont_write_bytecode = True
+loader = importlib.machinery.SourceFileLoader("prove_bytes", str(CHECK))
+pb = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
+loader.exec_module(pb)
+
+
+class BlockTests(unittest.TestCase):
+    def setUp(self):
+        scratch = ROOT / ".tmp"
+        scratch.mkdir(exist_ok=True)
+        root = Path(self.enterContext(tempfile.TemporaryDirectory(dir=scratch)))
+        self.enterContext(patch.multiple(pb, ROOT=root, S2N=root, NAKED=[], MLKEM_COMPRESS=[]))
+        self.enterContext(patch.object(sys, "argv", [str(CHECK), "check", str(root)]))
+        self.enterContext(redirect_stdout(io.StringIO()))
+        self.rust = root / "rind/src/low/aarch64/load.rs"
+        self.rust.parent.mkdir(parents=True)
+        self.rust.write_text("""// Transliterated from s2n-bignum's arm/load.S.
+#[inline(never)]
+pub(crate) fn load() {
+    asm!("adrp x0, {table}", table = sym TABLE, out("x0") _);
+}
+""")
+        (root / "arm/proofs").mkdir(parents=True)
+        (root / "arm/proofs/load.ml").write_text("""let load_mc = define_assert_relocs_from_elf "load_mc" "arm/load.o"
+  [ADRP (mk_var("table",`:num`),0,0,0); 0xd65f03c0];;
+let LOAD_CORRECT = prove `MAYCHANGE [PC; X0]`;;
+let LOAD_SUBROUTINE_SAFE = prove `T`;;
+""")
+        (root / "arm/load.S").write_text(""".size S2N_BN_SYMBOL(load_constant), 8
+S2N_BN_SYMBOL(load_constant):
+    .quad 1
+""")
+        self.code = root / "aarch64/load.bin"
+        self.code.parent.mkdir()
+        self.code.write_bytes(bytes.fromhex("00000090"))
+        self.insns = self.code.with_suffix(".bin.insns")
+        self.insns.write_text("0\n")
+        self.relocs = self.code.with_suffix(".bin.relocs")
+        self.relocs.write_text("0 R_AARCH64_ADR_PREL_PG_HI21 TABLE\n")
+        data = self.code.with_suffix(".bin.data")
+        data.mkdir()
+        (data / "TABLE").write_bytes((1).to_bytes(8, "little"))
+        (data / "OTHER").write_bytes(bytes(8))
+        inventory = pb.inventory(root)
+        self.assertIn("LOAD_SUBROUTINE_SAFE", inventory)
+        (root / "ALGORITHMS.md").write_text(pb.INVENTORY[0] + inventory + pb.INVENTORY[1])
+
+    def reject(self, message):
+        with redirect_stderr(io.StringIO()) as errors, self.assertRaises(SystemExit) as failure:
+            pb.main()
+        self.assertTrue(failure.exception.code)
+        self.assertIn(message, errors.getvalue() + str(failure.exception))
+
+    def test_matching_block(self):
+        pb.main()
+
+    def test_flipped_register_bit(self):
+        self.code.write_bytes(bytes.fromhex("01000090"))
+        self.reject("instruction 0:")
+
+    def test_extra_instruction(self):
+        self.code.write_bytes(self.code.read_bytes() + bytes.fromhex("1f2003d5"))
+        self.insns.write_text("0 4\n")
+        self.reject("instruction 1:")
+
+    def test_missing_relocation(self):
+        self.relocs.write_text("")
+        self.reject("a relocation on one side only")
+
+    def test_wrong_target(self):
+        self.relocs.write_text(self.relocs.read_text().replace("TABLE", "OTHER"))
+        self.reject("OTHER differs from arm/load.S")
+
+    def test_wrong_addend(self):
+        self.relocs.write_text(self.relocs.read_text().replace("TABLE", "TABLE+0x8"))
+        self.reject("addend 8, proven 0")
+
+    def test_unexpected_absence(self):
+        self.code.rename(self.code.with_suffix(".absent"))
+        self.reject("inventory is stale")
+
+    def test_undeclared_clobber(self):
+        self.rust.write_text(self.rust.read_text().replace(', out("x0") _', ""))
+        self.reject("change X0, which its block does not declare")
+
+
+def smoke(out):
+    """Replay the driver's check with one changed byte, leaving its inputs intact."""
+    with tempfile.TemporaryDirectory(dir=out.parent) as work:
+        copy = shutil.copytree(out, Path(work) / "bytes")
+        code = copy / "x86_64/compute_iv_stdcall.bin"
+        data = bytearray(code.read_bytes())
+        data[0] ^= 1
+        code.write_bytes(data)
+        result = subprocess.run([sys.executable, CHECK, "check", copy], capture_output=True, text=True)
+        if result.returncode != 1 or "compute_iv_stdcall: instruction 0:" not in result.stderr:
+            sys.exit(f"admin/prove-bytes-test: expected a rejection of the flipped byte, got {result.returncode}: {result.stderr}")
+
+
+if __name__ == "__main__":
+    if len(sys.argv) == 3 and sys.argv[1] == "--smoke":
+        smoke(Path(sys.argv[2]))
+    else:
+        unittest.main()

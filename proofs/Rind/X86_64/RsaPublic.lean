@@ -288,17 +288,14 @@ theorem public_op_loop_spec (n : RsaInt) (e n0 : U64) (c cm : RsaInt)
 
 theorem less_than_spec {N : Usize} (x y : low.posint.PosInt N) (hx : x.used.val ≤ N.val) (hy : y.used.val ≤ N.val) :
     low.posint.PosInt.less_than x y ⦃ b =>
-      b = decide (wordsNat (lowWords x x.used) < wordsNat (lowWords y y.used)) ⦄ := by
+      b.val = if wordsNat (lowWords x x.used) < wordsNat (lowWords y y.used) then 1 else 0 ⦄ := by
   unfold low.posint.PosInt.less_than low.posint.PosInt.as_words
+  simp only [low.ct.opaque, U64.Insts.RindLowCtOpaque.opaque, low.ct.opaque_u64]
   step*
   have hs : s.val = lowWords x x.used := by simp [lowWords, s_post]
   have hs1 : s1.val = lowWords y y.used := by simp [lowWords, s1_post]
   rw [hs, hs1] at i_post
-  by_cases h : wordsNat (lowWords x x.used) < wordsNat (lowWords y y.used)
-  · simp only [h, ↓reduceIte] at i_post
-    simp only [h, decide_true, decide_eq_true_eq]; scalar_tac
-  · simp only [h, ↓reduceIte] at i_post
-    simp only [h, decide_false, decide_eq_false_iff_not]; scalar_tac
+  exact i_post
 
 @[step]
 theorem clone_spec {N : Usize} (x : low.posint.PosInt N) :

@@ -173,6 +173,8 @@ pub(crate) fn bignum_demont_p384(z: &mut [u64; 6], x: &[u64; 6]) {
         // clobbers
         out("v6") _,
         out("x10") _,
+        out("x11") _,
+        out("x12") _,
         out("x2") _,
         out("x3") _,
         out("x4") _,

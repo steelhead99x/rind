@@ -53,16 +53,27 @@ macro_rules! a {
     };
 }
 
-// Transliterated from s2n-bignum's arm/generic/bignum_mux.S.
 /// Multiplex/select z := x (if p nonzero) or z := y (if p zero)
 ///
 /// Inputs p, x[k], y[k]; output z[k]
 ///
 /// It is assumed that all numbers x, y and z have the same size k digits.
-#[inline(never)]
 pub(crate) fn bignum_mux(p: u64, z: &mut [u64], x_if_p: &[u64], y_if_not_p: &[u64]) {
     assert!(z.len() == x_if_p.len());
     assert!(z.len() == y_if_not_p.len());
+    // SAFETY: the arguments passed the assertions `bignum_mux_unchecked` needs.
+    unsafe { bignum_mux_unchecked(p, z, x_if_p, y_if_not_p) }
+}
+
+// Transliterated from s2n-bignum's arm/generic/bignum_mux.S.
+/// `bignum_mux` without its assertions: the `asm!` block alone, which
+/// `admin/prove` leaves opaque while it translates the checks.
+///
+/// # Safety
+///
+/// The arguments pass `bignum_mux`'s assertions.
+#[inline(never)]
+unsafe fn bignum_mux_unchecked(p: u64, z: &mut [u64], x_if_p: &[u64], y_if_not_p: &[u64]) {
     // SAFETY: inline assembly. see [crate::low::inline_assembly_safety] for safety info.
     unsafe {
         core::arch::asm!(
@@ -96,5 +107,8 @@ pub(crate) fn bignum_mux(p: u64, z: &mut [u64], x_if_p: &[u64], y_if_not_p: &[u6
 #[cfg_attr(coverage_nightly, coverage(off))]
 #[test]
 fn abi() {
-    crate::low::abi::call!(bignum_mux, 1, &mut [0; 4], &[1; 4], &[2; 4]);
+    // SAFETY: the arguments pass `bignum_mux`'s assertions.
+    unsafe {
+        crate::low::abi::call!(unsafe bignum_mux_unchecked, 1, &mut [0; 4], &[1; 4], &[2; 4]);
+    }
 }

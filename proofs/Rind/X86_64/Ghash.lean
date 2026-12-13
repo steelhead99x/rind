@@ -94,63 +94,40 @@ theorem mul_eq (a b : BitVec 128) : low.x86_64.ghash._mul a b = ok (mulModel a b
 
 /-! ## The GHASH key powers, `ClmulTable` and `AvxKernel::new` -/
 
-theorem powers_eq (h : Std.U128) :
-    low.x86_64.ghash.ClmulTable.impl.powers h = ok (Std.Array.make 8#usize (ghashPowers h.bv) (by simp [ghashPowers])) := by
-  simp only [low.x86_64.ghash.ClmulTable.impl.powers, u128_to_m128i_eq, big_endian_eq,
-    mul_eq, bind_ok, ghashPowers]
+/-- The key `h`'s powers, H^8 down to H, as `ClmulTable::powers` returns them. -/
+def clmulPowers (h : BitVec 128) : low.x86_64.ghash.Clmul :=
+  Std.Array.make 8#usize (ghashPowers h).reverse (by simp [ghashPowers])
 
-/-- `<[T; N]>::map` returns, for a closure that always does. -/
-theorem map_ok {T F U : Type} {N : Std.Usize} (inst : core.ops.function.FnMut F T U)
-    (hf : ∀ f x, ∃ y, inst.call_mut f x = ok (y, f)) (a : Std.Array T N) (f : F) :
-    ∃ r, core.array.Array.map inst a f = ok r := by
-  have key : ∀ (l : List T) (acc : List U),
-      ∃ r : List U, l.foldlM (fun (p : List U × F) x => do
-        let (y, f) ← inst.call_mut p.2 x
-        ok (p.1 ++ [y], f)) (acc, f) = ok (r, f) ∧ r.length = acc.length + l.length := by
-    intro l
-    induction l with
-    | nil => intro acc; exact ⟨acc, rfl, by simp⟩
-    | cons x l ih =>
-      intro acc
-      obtain ⟨y, hy⟩ := hf f x
-      obtain ⟨r, hr, hl⟩ := ih (acc ++ [y])
-      refine ⟨r, ?_, by simp only [List.length_append, List.length_cons, List.length_nil] at hl ⊢; omega⟩
-      simp only [List.foldlM_cons, hy, bind_ok]
-      simpa using hr
-  obtain ⟨r, hr, hl⟩ := key a.val []
-  unfold core.array.Array.map
-  simp only [hr, bind_ok]
-  have hlen : r.length = N.val := by simp only [List.length_nil, zero_add] at hl; rw [hl, Std.Array.property]
-  show ∃ r', (if h : r.length = N.val then ok (Std.Array.from r h) else fail .panic) = ok r'
-  rw [dite_eq_left hlen]
-  exact ⟨_, rfl⟩
+theorem powers_eq (h : Std.U128) : low.x86_64.ghash.ClmulTable.impl.powers h = ok (clmulPowers h.bv) := by
+  simp only [low.x86_64.ghash.ClmulTable.impl.powers, u128_to_m128i_eq, big_endian_eq,
+    mul_eq, bind_ok, clmulPowers, ghashPowers, List.reverse_cons, List.reverse_nil, List.nil_append,
+    List.cons_append]
 
 theorem clmul_new_eq (h : Std.U128) (hw : low.x86_64.cpu.HaveAesHardware) :
-    ∃ px, low.x86_64.ghash.ClmulTable.new h hw =
-      ok { powers := Std.Array.make 8#usize (ghashPowers h.bv) (by simp [ghashPowers]), powers_xor := px } := by
-  obtain ⟨px, hpx⟩ := map_ok
-    low.x86_64.ghash.ClmulTable.with_powers.closure.Insts.CoreOpsFunctionFnMutTuple__m128i__m128i
-    (fun f x => ⟨_, by simp only [
-      low.x86_64.ghash.ClmulTable.with_powers.closure.Insts.CoreOpsFunctionFnMutTuple__m128i__m128i.call_mut,
-      low.x86_64.ghash.xor_halves, core.core_arch.x86.sse2._mm_shuffle_epi32,
-      core.core_arch.x86.sse2._mm_xor_si128, bind_ok]; rfl⟩) (Std.Array.make 8#usize (ghashPowers h.bv) (by simp [ghashPowers])) ()
-  exact ⟨px, by simp only [low.x86_64.ghash.ClmulTable.new, powers_eq, bind_ok,
-    low.x86_64.ghash.ClmulTable.with_powers, hpx]⟩
+    low.x86_64.ghash.ClmulTable.new h hw = ok { powers := clmulPowers h.bv } := by
+  simp only [low.x86_64.ghash.ClmulTable.new, powers_eq, bind_ok]
 
 /-- The GHASH key powers in the layout Vale reads, from the key `h` and its
-powers `p`. -/
+powers `p`, H first. -/
 def valeHkeys (h : BitVec 128) (p : List (BitVec 128)) : List (BitVec 128) :=
   [p[0]!, p[1]!, h, p[2]!, p[3]!, 0, p[4]!, p[5]!]
 
 theorem kernel_new_eq (h : Std.U128) (p : List (BitVec 128)) (hp : p.length = 8)
-    (px : Std.Array core.core_arch.x86.__m128i 8#usize) (tok : low.x86_64.cpu.HaveAvxMovbeForAesGcm) :
-    low.x86_64.aes_gcm_avx.AvxKernel.new { powers := Std.Array.make 8#usize p hp, powers_xor := px } h tok =
+    (tok : low.x86_64.cpu.HaveAvxMovbeForAesGcm) :
+    low.x86_64.aes_gcm_avx.AvxKernel.new (Std.Array.make 8#usize p.reverse (by simp [hp])) h tok =
       ok { hkeys := Std.Array.make 8#usize (valeHkeys h.bv p) (by simp [valeHkeys]), token := tok } := by
-  unfold low.x86_64.aes_gcm_avx.AvxKernel.new low.x86_64.ghash.ClmulTable.vale_hkeys
+  unfold low.x86_64.aes_gcm_avx.AvxKernel.new low.x86_64.ghash.Clmul.vale_hkeys
   match p, hp with
   | [p0, p1, p2, p3, p4, p5, p6, p7], _ =>
   simp [Std.Array.index_usize, u128_to_m128i_eq, low.x86_64.ghash.zero,
     core.core_arch.x86.sse2._mm_setzero_si128, valeHkeys]
+
+/-- `AvxKernel::new` lays `h`'s powers out as Vale reads them. -/
+theorem kernel_new_clmulPowers (h : Std.U128) (tok : low.x86_64.cpu.HaveAvxMovbeForAesGcm) :
+    low.x86_64.aes_gcm_avx.AvxKernel.new (clmulPowers h.bv) h tok =
+      ok { hkeys := Std.Array.make 8#usize (valeHkeys h.bv (ghashPowers h.bv)) (by simp [valeHkeys]),
+           token := tok } :=
+  kernel_new_eq h (ghashPowers h.bv) (by simp [ghashPowers]) tok
 
 /-- rind's GHASH key powers are those `hkeys_reqs_pub` requires of the key `h`. -/
 theorem valeHkeys_spec (h : BitVec 128) : hkeysReqsPub (valeHkeys h (ghashPowers h)) h := by

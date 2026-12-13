@@ -16,26 +16,6 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  # rind-fips's module answers ACVP's sets through rind-acvp on each of the
-  # runner's paths, with the large-data hash tests, 15 GiB a hash, which run
-  # only with SLOW_TESTS. x86-cpu.yml covers the AVX-512 paths under SDE.
-  acvp:
-    strategy:
-      matrix:
-        os: [ubuntu-24.04, ubuntu-24.04-arm]
-    runs-on: ${{ matrix.os }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - uses: ./.github/actions/nix
-
-      - name: Answer ACVP's sets
-        run: nix develop .#acvp --command cargo nextest run --release -p rind-acvp --features module --locked
-        env:
-          SLOW_TESTS: 1
-
   build:
     strategy:
       # Every row reports, so one platform's failure hides no other's.
@@ -62,11 +42,11 @@ jobs:
           persist-credentials: false
 
       - name: Install ${{ matrix.rustc }} toolchain
-        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
         with:
           toolchain: ${{ matrix.rustc }}
 
-      - uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
+      - uses: taiki-e/install-action@b581dad4aab2de49d9f6c9a8dfadeeef765c8960 # v2.90.13
         with:
           tool: cargo-nextest@0.9.152
 
@@ -87,12 +67,6 @@ jobs:
         run: cargo build -p rind --release
       - name: Run tests (release)
         run: env SLOW_TESTS=1 cargo nextest run --release -E 'not test(=high::kem::tests::cctv_accumulated)'
-      # Each self-test's failure, and on every call, that each service's
-      # stack stays within what it zeroes.
-      - name: Run FIPS break tests
-        if: runner.os == 'Linux'
-        run: cargo nextest run -p rind-fips --features __break_tests
-
       # Every tier checks the CPU dispatch and the short ML-KEM vector.
       # Each distinct ML-KEM-768 implementation runs the million cases once.
       - name: Artificial CPU feature tests
@@ -120,7 +94,7 @@ jobs:
           persist-credentials: false
 
       - name: Install stable toolchain
-        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
         with:
           toolchain: stable
           targets: ${{ matrix.target }}
@@ -132,7 +106,7 @@ jobs:
           sudo apt-get install --yes musl-tools
           echo "CC_${CARGO_BUILD_TARGET//-/_}=musl-gcc" >> "$GITHUB_ENV"
 
-      - uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
+      - uses: taiki-e/install-action@b581dad4aab2de49d9f6c9a8dfadeeef765c8960 # v2.90.13
         with:
           tool: cargo-nextest@0.9.152
 
@@ -148,7 +122,7 @@ jobs:
         run: env SLOW_TESTS=1 cargo nextest run -p rind -p rind-rustls -p rind-jsonwebtoken -p rind-object-store -p rind-rcgen -p rind-rand-core -p rind-ring -p rind-digest -p rind-aead -p rind-kem -p rind-signature -p rind-aws-lc-rs -p rind-dimpl -p rind-openmls -p rind-str0m --release
 
   # 32-bit x86 Windows on the portable backend, which the x86_64 runner runs
-  # natively. The qemu job tests Linux's, and the android job Android's.
+  # natively. The android job tests Android's.
   i686-windows:
     runs-on: windows-latest
     env:
@@ -159,12 +133,12 @@ jobs:
           persist-credentials: false
 
       - name: Install stable toolchain
-        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
         with:
           toolchain: stable
           targets: i686-pc-windows-msvc
 
-      - uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
+      - uses: taiki-e/install-action@b581dad4aab2de49d9f6c9a8dfadeeef765c8960 # v2.90.13
         with:
           tool: cargo-nextest@0.9.152
 
@@ -209,16 +183,16 @@ jobs:
       - name: Build and test
         run: nix develop .#wasm --command sh/wasm.sh
 
-  # Targets with no rind assembly, on the portable backend, under qemu-user
-  # where the runner cannot run them natively. Each entry names the flake dev
-  # shell that holds its target's toolchain. s390x, powerpc64, and powerpc are
-  # big-endian, the armv6 shells run on qemu's ARM1176, and the runner runs
-  # i686 natively.
+  # Targets with no rind assembly, on the portable backend, under qemu-user.
+  # Each entry names the flake dev shell that holds its target's toolchain:
+  # s390x for 64-bit big-endian, powerpc for 32-bit big-endian, and riscv64
+  # for 64-bit little-endian. 32-bit little-endian runs in the i686-windows
+  # and android jobs.
   qemu:
     strategy:
       fail-fast: false
       matrix:
-        shell: [s390x, riscv64, riscv64-musl, loongarch64, armv6, armv6-softfloat, powerpc64le, powerpc64, powerpc, i686]
+        shell: [s390x, powerpc, riscv64]
 
     runs-on: ubuntu-latest
     steps:
@@ -230,139 +204,6 @@ jobs:
 
       - name: Build, lint, and test
         run: nix develop .#${{ matrix.shell }} --command sh/qemu.sh
-
-  # rind-dart's Dart package on each host Dart and Flutter build on. Its tests
-  # run natively, and its build hook cross-builds the mobile targets, whose
-  # libraries the hook's test checks are for the right architecture.
-  dart:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: ubuntu-latest
-            targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
-            cross: android-arm64,android-arm,android-x64
-          - os: ubuntu-24.04-arm
-          - os: macos-latest
-            targets: aarch64-apple-ios,aarch64-apple-ios-sim,x86_64-apple-ios
-            cross: ios-arm64-iphoneos,ios-arm64-iphonesimulator,ios-x64-iphonesimulator
-          - os: windows-latest
-          - os: windows-11-arm
-
-    runs-on: ${{ matrix.os }}
-    defaults:
-      run:
-        working-directory: rind-dart
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Install stable toolchain
-        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
-        with:
-          toolchain: stable
-          targets: ${{ matrix.targets }}
-
-      - uses: dart-lang/setup-dart@2286a0c042b44434fe26d292bbce8d34f7ec662b # v1.8.2
-
-      - run: dart pub get
-
-      # The Android builds link with the runner's NDK, at ANDROID_NDK_HOME.
-      - name: Run tests
-        env:
-          RIND_DART_CROSS_TARGETS: ${{ matrix.cross }}
-        run: dart test
-
-      # rind_cryptography is Dart over the rind package, whose FFI the steps
-      # above test on every host, so one host runs its tests and the
-      # cryptography package's own.
-      - name: Run rind_cryptography's tests
-        if: matrix.os == 'ubuntu-latest'
-        working-directory: rind-dart/cryptography
-        run: |
-          dart pub get
-          dart test
-          dart run tool/upstream_test.dart
-
-  # rind-dart's tests on an Android emulator, through the Flutter app in
-  # rind-dart/integration. The x86_64 image runs x86_64 natively, and armv7,
-  # for its 32-bit pointers, under its ARM translation.
-  dart-android:
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    defaults:
-      run:
-        working-directory: rind-dart/integration
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Install stable toolchain
-        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
-        with:
-          toolchain: stable
-          targets: x86_64-linux-android,armv7-linux-androideabi
-
-      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
-        with:
-          channel: stable
-
-      - name: Enable KVM
-        run: |
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
-          sudo udevadm control --reload-rules
-          sudo udevadm trigger --name-match=kvm
-
-      - name: Create the Android project
-        run: flutter create --platforms android .
-
-      - name: Run tests
-        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
-        with:
-          api-level: 30
-          target: google_apis
-          arch: x86_64
-          working-directory: rind-dart/integration
-          script: |
-            flutter test integration_test -d emulator-5554
-            ./android-arm.sh
-
-  # rind-dart's tests on the iOS simulator, through the same Flutter app.
-  dart-ios:
-    runs-on: macos-latest
-    timeout-minutes: 30
-    defaults:
-      run:
-        working-directory: rind-dart/integration
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Install stable toolchain
-        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
-        with:
-          toolchain: stable
-          targets: aarch64-apple-ios-sim
-
-      # Beta, not stable: stable 3.50.0's `flutter test` sometimes misses the
-      # app's VM service URL and hangs. See UPSTREAM.md, "Flutter's iOS
-      # simulator test run hangs when its log stream attaches late".
-      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
-        with:
-          channel: beta
-
-      - name: Create the iOS project
-        run: flutter create --platforms ios .
-
-      - name: Run tests
-        run: |
-          udid=$(xcrun simctl list devices available --json | jq -r '[.devices[][] | select(.name | startswith("iPhone"))][0].udid')
-          xcrun simctl boot "$udid"
-          xcrun simctl bootstatus "$udid"
-          flutter test integration_test -d "$udid"
 
   # The portable backend, which every architecture without rind assembly
   # runs, forced on x86_64 so it runs without emulation. The recipe lints and
@@ -403,7 +244,7 @@ jobs:
           persist-credentials: false
 
       - name: Install stable toolchain
-        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
         with:
           toolchain: stable
           targets: aarch64-apple-ios,aarch64-apple-ios-sim
@@ -465,7 +306,7 @@ jobs:
           persist-credentials: false
 
       - name: Install stable toolchain
-        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
         with:
           toolchain: stable
           targets: ${{ matrix.target }}

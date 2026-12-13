@@ -10,8 +10,15 @@
 // where libcrux indexes it again for each field, and the key's locals are
 // `k_` where libcrux writes `k·`, which Lean cannot parse: see "Aeneas
 // cannot translate repeated borrows through an indexed state" in
-// UPSTREAM.md. `proofs/` translates this module and proves it against
-// RFC 8439.
+// UPSTREAM.md. `poly1305_finish` takes its masks from the copies of
+// krmllib's `FStar.UInt64` `eq_mask` and `gte_mask` at the end of this file,
+// which hide their intermediate and result behind `low::ct::opaque`. Without
+// that, LLVM reads each as a comparison and turns it, or the subtraction its
+// mask selects, into a branch on the tag where the CPU has no conditional
+// move, as s390x and 32-bit PowerPC have none: libcrux-hacl-rs 0.0.7 keeps
+// its copies out of line, which still branches on 32-bit PowerPC. See
+// UPSTREAM.md, "HACL\*'s Poly1305 finish selects with no value barrier".
+// `proofs/` translates this module and proves it against RFC 8439.
 
 #![allow(
     non_snake_case,
@@ -397,11 +404,11 @@ fn poly1305_finish(tag: &mut [u8], key: &[u8], ctx: &mut [u64]) {
     let f42: u64 = tmp40;
     let mh: u64 = 0x3ffffffu64;
     let ml: u64 = 0x3fffffbu64;
-    let mask: u64 = fstar::uint64::eq_mask(f42, mh);
-    let mask1: u64 = mask & fstar::uint64::eq_mask(f32, mh);
-    let mask2: u64 = mask1 & fstar::uint64::eq_mask(f22, mh);
-    let mask3: u64 = mask2 & fstar::uint64::eq_mask(f12, mh);
-    let mask4: u64 = mask3 & !!fstar::uint64::gte_mask(f02, ml);
+    let mask: u64 = eq_mask(f42, mh);
+    let mask1: u64 = mask & eq_mask(f32, mh);
+    let mask2: u64 = mask1 & eq_mask(f22, mh);
+    let mask3: u64 = mask2 & eq_mask(f12, mh);
+    let mask4: u64 = mask3 & !!gte_mask(f02, ml);
     let ph: u64 = mask4 & mh;
     let pl: u64 = mask4 & ml;
     let o0: u64 = f02.wrapping_sub(pl);
@@ -631,4 +638,30 @@ pub(crate) fn digest(state: &[state_t], output: &mut [u8]) {
     let mut tmp: [u64; 25] = [0u64; 25usize];
     ((&mut tmp)[0usize..25usize]).copy_from_slice(&tmp_block_state[0usize..25usize]);
     poly1305_finish(output, k_, &mut tmp)
+}
+
+/// krmllib's `FStar.UInt64.eq_mask`, as libcrux-hacl-rs 0.0.7 ships it: all
+/// ones if `a == b`, else zero, with `-x` and the mask hidden so LLVM cannot
+/// read `x | -x` as a comparison or the mask as a select.
+fn eq_mask(a: u64, b: u64) -> u64 {
+    let x = a ^ b;
+    let minus_x = crate::low::ct::opaque((!x).wrapping_add(1u64));
+    let x_or_minus_x = x | minus_x;
+    let xnx = x_or_minus_x.wrapping_shr(63);
+    crate::low::ct::opaque(xnx.wrapping_sub(1u64))
+}
+
+/// krmllib's `FStar.UInt64.gte_mask`, as libcrux-hacl-rs 0.0.7 ships it: all
+/// ones if `a >= b`, else zero, with `a - b` and the mask hidden, as in
+/// `eq_mask`.
+fn gte_mask(a: u64, b: u64) -> u64 {
+    let x = a;
+    let y = b;
+    let x_xor_y = x ^ y;
+    let x_sub_y = crate::low::ct::opaque(x.wrapping_sub(y));
+    let x_sub_y_xor_y = x_sub_y ^ y;
+    let q = x_xor_y | x_sub_y_xor_y;
+    let x_xor_q = x ^ q;
+    let x_xor_q_ = x_xor_q.wrapping_shr(63);
+    crate::low::ct::opaque(x_xor_q_.wrapping_sub(1u64))
 }

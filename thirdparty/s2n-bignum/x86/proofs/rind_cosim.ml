@@ -232,7 +232,15 @@ let rind_cosim_check (decoded,result) =
 let rind_cosim memop add_assum form =
   rind_cosim_check (cosimulate_instructions memop add_assum [form ()]);;
 
-let rind_cosim_rounds = 20;;
+(* RIND_COSIM_ROUNDS sets the number of rounds, so processes that each draw
+   their own cases can split them. *)
+let rind_cosim_rounds =
+  match Sys.getenv_opt "RIND_COSIM_ROUNDS" with
+  | None -> 20
+  | Some s ->
+      let n = int_of_string s in
+      if n < 1 then failwith "RIND_COSIM_ROUNDS must be positive";
+      n;;
 
 let rind_cosim_push () =
   rind_cosim_check (cosimulate_instructions (Some 1) 0 (push_form ()));;

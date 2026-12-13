@@ -13,11 +13,11 @@
 //! wrote for OpenSSL. aws-lc runs it for the CRT of RSA-2048, 3072, and 4096
 //! on CPUs with AVX-512 IFMA, where it signed 1.85, 3.09, and 3.56 times as
 //! fast as rind's exponentiations one at a time. rind runs it for the keys
-//! pyca/verified-garbage's CRT (`rsa_ifma.rs`) does not take: RSA-3072 on
-//! CPUs without AVX512_FP16, where VG's measured slower on Zen 5, and keys
-//! whose modulus is a word narrower than its two primes, such as a 4000-bit
-//! key's 63 words of 32-word primes. rind's 2048-bit floor leaves no such
-//! key of 16-word primes, so aws-lc's 2048-bit routines are not imported. It
+//! pyca/verified-garbage's CRT (`rsa_ifma.rs`) does not take: those whose
+//! modulus is a word narrower than its two primes, such as a 3000-bit key's
+//! 47 words of 24-word primes or a 4000-bit key's 63 words of 32-word
+//! primes. rind's 2048-bit floor leaves no such key of 16-word primes, so
+//! aws-lc's 2048-bit routines are not imported. It
 //! takes `rr` to its own `R` by the dual product, not aws-lc's single one,
 //! which rind then has no use for.
 //!

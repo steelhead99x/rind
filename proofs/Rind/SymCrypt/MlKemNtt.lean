@@ -1,7 +1,9 @@
 module
 -- Vendored from SymCrypt (https://github.com/microsoft/SymCrypt), `SymCRust/lean/Symcrust/Properties/MLKEM/Ntt/NttSpecAux.lean` at
 -- c2e575ace0ea4b6b7a4184c1f19b81d1d5b2b5be.
--- Copyright (c) Microsoft Corporation. MIT License:
+-- Copyright (c) Microsoft Corporation. All rights reserved.
+-- SPDX-License-Identifier: MIT
+-- MIT License:
 -- https://github.com/microsoft/SymCrypt/blob/c2e575ace0ea4b6b7a4184c1f19b81d1d5b2b5be/LICENSE.txt
 -- Changed: module header, the import paths, `Prod` for `MProd`, as Lean now elaborates `do`'s mutable
 -- state, two `simp only [pure_bind]` that no longer make progress removed, and

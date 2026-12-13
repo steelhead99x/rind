@@ -1,3 +1,6 @@
+-- Copyright 2010-2016 The OpenSSL Project Authors. All Rights Reserved.
+-- SPDX-License-Identifier: Apache-2.0
+
 module
 public import RindIsa.AArch64
 @[expose] public section

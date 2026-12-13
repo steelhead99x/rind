@@ -1,10 +1,13 @@
-// SPDX-License-Identifier: Apache-2.0 OR ISC OR MIT-0
+// Copyright (c) The mlkem-native project authors
+// SPDX-License-Identifier: Apache-2.0 OR ISC OR MIT
 
 //! ML-KEM's ciphertext compression with mlkem-native's AVX2 routines, which
 //! `admin/import-aws-lc` takes from aws-lc's copy. mlkem-native's HOL Light
 //! proofs cover them, at the revision `admin/import-mlkem-native` pins, which
 //! ends them with the same `vzeroupper`; `admin/prove bytes` checks this
-//! build's code and the table statics below are the ones those proofs list,
+//! build's code and the table statics below, from mlkem-native's
+//! `mlkem/native/x86_64/src/compress_consts.c` in the same aws-lc checkout,
+//! are the ones those proofs list,
 //! and `admin/prove lean` that ML-KEM-768's wrappers, which
 //! `proofs/Rind/X86_64/MlKemRoutines.lean` quotes, pass their own.
 

@@ -28,6 +28,10 @@ It signs and verifies HS256/384/512, ES256/384, RS256/384/512, PS256/384/512, an
 
 Nothing: it backs every algorithm jsonwebtoken names.
 
+## Behaves differently
+
+- An ES256 or ES384 public key given as a `SubjectPublicKeyInfo` is read strictly: one with bytes after it, or whose curve is written out as domain parameters rather than named, is refused, which jsonwebtoken's `aws_lc` provider takes. A bare point, uncompressed, compressed, or X9.62 hybrid, is taken as it takes one.
+
 ## WebAssembly
 
 It builds for `wasm32-wasip2` and `wasm32-unknown-unknown`, the browser, where

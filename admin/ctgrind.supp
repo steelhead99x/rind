@@ -16,99 +16,17 @@
    fun:rind_*_sha512_block_data_order_nohw
 }
 
-# rustls-pki-types parses PEM a line at a time: it finds each line's end and
-# tests each line for a `-----BEGIN`/`-----END` boundary, comparing secret
-# base64 characters with public delimiters. Whether a byte is a delimiter is
-# public by that crate's design. Frames are v0-mangled, or short names where a
-# release build inlined them; each entry ends in a rustls-pki-types PEM frame.
+# rind-object-store reads PEM keys as rustls-pki-types does, a line at a
+# time: `next_section` finds each line's end, its boundaries, its whitespace,
+# and its padding, comparing secret base64 characters with public delimiters.
+# Where those sit is public by that grammar's design. It is `#[inline(never)]`
+# so fat LTO still leaves it to name, and decodes no base64 itself: base64ct
+# does that, below.
 {
-   rustls-pki-types-pem-line-scan
-   Memcheck:Cond
-   fun:*16rustls_pki_types3pem*
-}
-{
-   rustls-pki-types-pem-line-compare
-   Memcheck:Cond
-   fun:bcmp
-   ...
-   fun:*16rustls_pki_types3pem*
-}
-{
-   rustls-pki-types-pem-line-slice
-   Memcheck:Cond
-   fun:*4core5slice*
-   ...
-   fun:*16rustls_pki_types3pem*
-}
-{
-   rustls-pki-types-pem-line-scan-inlined
-   Memcheck:Cond
-   fun:position<u8, rustls_pki_types::pem::*
-   ...
-   fun:*16rustls_pki_types3pem*
-}
-{
-   rustls-pki-types-pem-line-scan-inlined-from-pem-slice
-   Memcheck:Cond
-   fun:position<u8, rustls_pki_types::pem::*
-   ...
-   fun:*16rustls_pki_types*3pem9PemObject14from_pem_slice*
-}
-{
-   rustls-pki-types-pem-read-until-newline-inlined
-   Memcheck:Cond
-   fun:{closure#0}<u8, rustls_pki_types::pem::read_until_newline::*
-   ...
-   fun:*16rustls_pki_types3pem*
-}
-{
-   rustls-pki-types-pem-line-end-inlined
-   Memcheck:Cond
-   fun:{closure#0}
-   fun:read_section<*
-   ...
-   fun:*16rustls_pki_types3pem*
-}
-{
-   rustls-pki-types-pem-boundary-prefix-inlined
-   Memcheck:Cond
-   fun:strip_prefix<u8, *
-   fun:is_end
-   ...
-   fun:*16rustls_pki_types3pem*
-}
-{
-   rustls-pki-types-pem-boundary-inlined
-   Memcheck:Cond
-   fun:is_end
-   ...
-   fun:*16rustls_pki_types3pem*
-}
-
-# Its secret base64 decoder branches on each character's class (whitespace,
-# padding, invalid, or data), which PEM framing makes public, then maps data
-# characters to values without branching or indexing on them. Only those
-# branches are suppressed; a secret-dependent address there still reports.
-{
-   rustls-pki-types-base64-character-class
-   Memcheck:Cond
-   fun:*16rustls_pki_types6base646decode*13decode_secret*
-}
-{
-   rustls-pki-types-base64-character-class-inlined
-   Memcheck:Cond
-   fun:decode<fn(u8) -> rustls_pki_types::base64::CodePoint>
-   fun:*16rustls_pki_types6base6413decode_secret
-}
-
-# rind-dimpl reads PEM keys through `parse_pem`, which is `#[inline(never)]`
-# so that fat LTO, which inlines every rustls-pki-types frame above, still
-# leaves one to name. It holds nothing but that crate's PEM parser.
-{
-   rind-dimpl-parse-pem
+   rind-object-store-pem-framing
    Memcheck:Cond
    ...
-   fun:*10rind_dimpl4sign9parse_pem*
+   fun:*17rind_object_store3pem12next_section*
 }
 
 # rind-rcgen's PEM codec (`rind-rcgen/src/pem.rs`) frames base64ct's, whose
@@ -127,6 +45,36 @@
    base64ct-decode-validity-inlined
    Memcheck:Cond
    fun:decode<base64ct::*
+}
+# base64ct checks that each decode's last block re-encodes to the input,
+# folding the comparison branch-free, then branches on its result: whether
+# the base64 was canonical, which is public. Re-encoding passes the block
+# through `str::from_utf8`, whose ASCII checks always pass. pem-rfc7468, as
+# rind-dimpl decodes with it, decodes a line at a time, so every line's last
+# block reaches this, as does rind-object-store's last.
+{
+   base64ct-last-block-validity
+   Memcheck:Cond
+   fun:*8base64ct8encoding19validate_last_block*
+}
+{
+   base64ct-last-block-validity-inlined
+   Memcheck:Cond
+   fun:validate_last_block<*
+}
+{
+   base64ct-last-block-ascii
+   Memcheck:Cond
+   fun:*utf8*
+   ...
+   fun:*8base64ct8encoding19validate_last_block*
+}
+{
+   base64ct-last-block-ascii-inlined
+   Memcheck:Cond
+   fun:*utf8*
+   ...
+   fun:validate_last_block<*
 }
 {
    rind-rcgen-pem-framing
@@ -214,85 +162,18 @@
    fun:*10rind_rcgen3pem6decode*
 }
 
-# nixpkgs' OpenSSL 3.5.9 on aarch64 tests the bytes past a NUL in its own
-# uninitialised stack buffers while it sets up a library context: loading the
-# config, and building the name map, whose `get_legacy_*_names` copy each
-# legacy object's name out of `OBJ_obj2txt`. The undefined bytes then hash into
-# the name map's buckets, so each later lookup branches on them too. None of it
-# touches a key: rind's secrets are heap and test-binary memory, and every
-# frame here is libcrypto's own setup, never the provider's code.
-# See UPSTREAM.md, "Memcheck flags OpenSSL's name map on aarch64".
-{
-   openssl-config-strlcpy
-   Memcheck:Cond
-   fun:OPENSSL_strlcpy
-   fun:OPENSSL_strlcat
-   fun:provider_conf_params_internal
-}
-{
-   openssl-legacy-names-strlcpy
-   Memcheck:Cond
-   fun:OPENSSL_strlcpy
-   fun:OBJ_obj2txt
-   fun:get_legacy_*_names
-}
-{
-   openssl-legacy-names-add
-   Memcheck:Cond
-   fun:namemap_add_name
-   fun:ossl_namemap_add_name
-   fun:get_legacy_*_names
-}
-{
-   openssl-legacy-names-lookup
-   Memcheck:Cond
-   fun:ossl_namemap_name2num
-   fun:namemap_add_name
-   ...
-   fun:get_legacy_*_names
-}
-{
-   openssl-method-names-add
-   Memcheck:Cond
-   fun:namemap_add_name
-   fun:ossl_namemap_add_names
-   fun:construct_evp_method
-}
-{
-   openssl-method-names-lookup
-   Memcheck:Cond
-   fun:ossl_namemap_name2num
-   fun:namemap_add_name
-   fun:ossl_namemap_add_names
-   fun:construct_evp_method
-}
-{
-   openssl-method-names-add-lookup
-   Memcheck:Cond
-   fun:ossl_namemap_name2num
-   fun:ossl_namemap_add_names
-   fun:construct_evp_method
-}
-{
-   openssl-fetch-lookup
-   Memcheck:Cond
-   fun:ossl_namemap_name2num
-   fun:evp_generic_fetch
-}
-{
-   openssl-fetch-from-prov-lookup
-   Memcheck:Cond
-   fun:ossl_namemap_name2num
-   fun:evp_generic_fetch_from_prov
-}
-
 # pyca/verified-garbage's AES-GCM open, which decrypts only once the tag
 # matches, so it branches on whether it did. Its contract
 # (`VG.Spec.Gcm.openContract`, "constant time but for the result") allows
 # exactly that and nothing else of the key context, nonce, AAD, data, or tag
 # to affect timing, and whether an open authenticated is public as an AEAD
 # API's result: `mid::aes_gcm` declassifies it and branches on it too. The
-# routine's timing is its Lean contract's to prove, not memcheck's to check.
+# routine's timing is its Lean contract's to prove
+# (proofs/Rind/Aarch64/VgAesGcmCt.lean restates it), not memcheck's to check,
+# and `ct_qemu_aes_gcm_vg` compares its traces under different secrets for
+# each outcome. A caller frame cannot narrow this: the routine is a naked
+# function without unwind information, so memcheck's stack holds its frame
+# alone.
 {
    vg-aes-gcm-open-result
    Memcheck:Cond

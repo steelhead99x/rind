@@ -70,7 +70,8 @@ theorem into_range_check_spec (sc : mid.p256.Scalar) :
       else r = .Err (.KeyRejected .ScalarOutOfRange) ⦄ := by
   unfold mid.p256.Scalar.into_range_check mid.p256.Scalar.is_zero
     mid.p256.Scalar.Insts.CoreDefaultDefault.default core.default.DefaultArray.default low.ct.into_public
-  simp only [core.convert.IntoFrom.into, error.Error.Insts.CoreConvertFromKeyFormatError.from]
+  simp only [core.convert.IntoFrom.into, error.Error.Insts.CoreConvertFromKeyFormatError.from, lift,
+    bind_ok, low.ct.opaque, U64.Insts.RindLowCtOpaque.opaque, low.ct.opaque_u64]
   step as ⟨red, hred⟩
   step as ⟨b, hb⟩
   step as ⟨b1, hb1⟩
@@ -79,15 +80,28 @@ theorem into_range_check_spec (sc : mid.p256.Scalar) :
     rw [hb, hred]; exact decide_eq_decide.mpr (Nat.mod_eq_iff_lt (by omega))
   have hb1v : b1 = decide (wordsNat sc.val = 0) := by
     rw [hb1]; congr 2
+  -- The verdict is a word, 1 exactly when `b` holds and `b1` does not.
+  have hword : core.convert.num.FromU64Bool.from b &&& (core.convert.num.FromU64Bool.from b1 ^^^ 1#u64) =
+      if b && !b1 then 1#u64 else 0#u64 := by
+    cases b <;> cases b1 <;> decide
+  rw [hword]
   subst hbv hb1v
   by_cases hr : 0 < wordsNat sc.val ∧ wordsNat sc.val < n256
   · have h0 : wordsNat sc.val ≠ 0 := by omega
-    simp [hr, h0]
+    simp only [hr, h0, decide_true, decide_false, Bool.not_false, Bool.and_self, ↓reduceIte]
+    split
+    · simp
+    · contradiction
   · simp only [hr, ↓reduceIte]
-    by_cases h0 : wordsNat sc.val = 0
-    · simp [h0]
-    · have : ¬ wordsNat sc.val < n256 := fun h => hr ⟨by omega, h⟩
-      simp [this, h0]
+    have hv : (decide (wordsNat sc.val < n256) && !decide (wordsNat sc.val = 0)) = false := by
+      by_cases h0 : wordsNat sc.val = 0
+      · simp [h0]
+      · have : ¬ wordsNat sc.val < n256 := fun h => hr ⟨by omega, h⟩
+        simp [this]
+    simp only [hv, Bool.false_eq_true, ↓reduceIte]
+    split
+    · contradiction
+    · simp
 
 /-- `Scalar::from_bytes_checked` of big-endian bytes of any length: their
 value, if it is in [1, n). -/

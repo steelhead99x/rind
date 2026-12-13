@@ -1,4 +1,10 @@
-quest/** merge=quest
+# Every checkout gets `\n` line ends, whatever core.autocrlf says, since
+# rind's scripts and the proofs' byte-compared excerpts need them; NIST's CAVP
+# vectors keep the `\r\n` they ship with.
+* text=auto eol=lf
+thirdparty/cavp-sha1/** -text
+thirdparty/vectors/cavp/** -text
+quest/**/*.md merge=quest
 # The CCTV verdicts parser expects LF; a CRLF checkout would leave `accept\r`.
 rind/tests/cctv/*.txt text eol=lf
 benchmarks/report.json linguist-generated

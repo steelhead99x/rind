@@ -186,7 +186,7 @@ pub mod pkcs1v15 {
 
     impl<D: Hash> MultipartVerifier<Signature> for VerifyingKey<D> {
         fn multipart_verify(&self, msg: &[&[u8]], signature: &Signature) -> Result<(), Error> {
-            self.verify(&crate::joined(msg)?, signature)
+            self.verify(&crate::concat(msg)?, signature)
         }
     }
 
@@ -261,7 +261,7 @@ pub mod pkcs1v15 {
 
     impl<D: Hash> MultipartSigner<Signature> for SigningKey<D> {
         fn try_multipart_sign(&self, msg: &[&[u8]]) -> Result<Signature, Error> {
-            self.try_sign(&crate::joined(msg)?)
+            self.try_sign(&crate::concat(msg)?)
         }
     }
 }
@@ -370,7 +370,7 @@ pub mod pss {
 
     impl<D: Hash> MultipartVerifier<Signature> for VerifyingKey<D> {
         fn multipart_verify(&self, msg: &[&[u8]], signature: &Signature) -> Result<(), Error> {
-            self.verify(&crate::joined(msg)?, signature)
+            self.verify(&crate::concat(msg)?, signature)
         }
     }
 
@@ -469,7 +469,7 @@ pub mod pss {
 
     impl<D: Hash> MultipartSigner<Signature> for SigningKey<D> {
         fn try_multipart_sign(&self, msg: &[&[u8]]) -> Result<Signature, Error> {
-            self.try_sign(&crate::joined(msg)?)
+            self.try_sign(&crate::concat(msg)?)
         }
     }
 }

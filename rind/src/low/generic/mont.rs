@@ -428,11 +428,9 @@ fn abs_diff(z: &mut [Limb], x: &[Limb], y: &[Limb]) -> Limb {
     for i in 0..z.len() {
         let x = x.get(i).copied().unwrap_or(0);
         let y = y.get(i).copied().unwrap_or(0);
-        let (diff, b1) = x.overflowing_sub(y);
-        let (diff, b2) = diff.overflowing_sub(borrow);
-        z[i] = diff;
-        borrow = Limb::from(b1 | b2);
+        (z[i], borrow) = sub_borrow(x, y, borrow);
     }
+    let borrow = ct::opaque(borrow);
     // x - y wrapped to 2^bk + x - y where x < y; its complement plus one
     // is y - x.
     let flip = Limb::wrapping_sub(0, borrow);
@@ -667,11 +665,9 @@ fn cmp_lt_limbs(x: &[Limb], y: &[Limb]) -> Limb {
     let y = &y[..x.len()];
     let mut borrow = 0;
     for i in 0..x.len() {
-        let (diff, b1) = x[i].overflowing_sub(y[i]);
-        let (_, b2) = diff.overflowing_sub(borrow);
-        borrow = Limb::from(b1 | b2);
+        (_, borrow) = sub_borrow(x[i], y[i], borrow);
     }
-    borrow
+    ct::opaque(borrow)
 }
 
 /// `x := x - y` where `keep` is all ones.
@@ -683,11 +679,38 @@ fn sub_limbs_masked(x: &mut [Limb], y: &[Limb], keep: Limb) {
     let y = &y[..x.len()];
     let mut borrow = 0;
     for i in 0..x.len() {
-        let (diff, b1) = x[i].overflowing_sub(y[i] & keep);
-        let (diff, b2) = diff.overflowing_sub(borrow);
-        x[i] = diff;
-        borrow = Limb::from(b1 | b2);
+        (x[i], borrow) = sub_borrow(x[i], y[i] & keep, borrow);
     }
+}
+
+/// `x - y - borrow`, where `borrow` is 0 or 1, and its borrow out, 0 or 1,
+/// hidden.
+///
+/// On a 64-bit target the borrow comes from `overflowing_sub`'s flags, hidden
+/// at each step: where LLVM sees a whole chain of flags, it can rebuild it as
+/// a comparison of the limbs and branch on that where the CPU has no
+/// conditional move, as it does on powerpc64 and s390x once P-256's `reduce`
+/// is inlined into hash-to-curve. The barrier costs no instruction.
+#[cfg(target_pointer_width = "64")]
+#[inline(always)]
+pub(super) fn sub_borrow(x: Limb, y: Limb, borrow: Limb) -> (Limb, Limb) {
+    let (diff, b1) = x.overflowing_sub(y);
+    let (diff, b2) = diff.overflowing_sub(borrow);
+    (diff, ct::opaque(Limb::from(b1 | b2)))
+}
+
+/// `x - y - borrow`, where `borrow` is 0 or 1, and its borrow out, from the
+/// top bits of the operands and the difference (Hacker's Delight 2-13),
+/// hidden. On a 32-bit target, 32-bit PowerPC computes a chain of flags in
+/// condition register bits and branches to turn the last into a value.
+#[cfg(not(target_pointer_width = "64"))]
+#[inline(always)]
+pub(super) fn sub_borrow(x: Limb, y: Limb, borrow: Limb) -> (Limb, Limb) {
+    let diff = x.wrapping_sub(y).wrapping_sub(borrow);
+    (
+        diff,
+        ct::opaque(((!x & y) | (!(x ^ y) & diff)) >> (Limb::BITS - 1)),
+    )
 }
 
 /// `mul_add2` against a plain sum of its rows and an all-ones closed form,

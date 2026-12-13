@@ -10,10 +10,10 @@ decryption from the standard itself (FIPS 197 Upd1, May 2023): the inverses of
 the round functions (sections 5.3.1 to 5.3.3), the equivalent inverse cipher
 `EqInvCipher`, and its key schedule `KeyExpansionEIC` (section 5.3.5), on the
 state laid out as `Rind.Vale` lays it out: row `r` of column `c` is byte
-`r + 4c` of a `quad32`, least significant first. The inverse S-box and
-`InvMixColumns` are opaque, so they are the functions the AES instructions compute in `Rind.X86_64.Simd` and
-`Rind.Aarch64.Neon`; `rind.vale.aesDecrypt`'s known answers in `Rind.Aes` run
-the definitions below.
+`r + 4c` of a `quad32`, least significant first. The instruction models
+use the irreducible inverse S-box and `InvMixColumns` definitions. The
+equations below relate them to their FIPS 197 definitions, which the known
+answers for `rind.vale.aesDecrypt` in `Rind.Aes` evaluate.
 -/
 
 namespace rind.vale
@@ -40,14 +40,22 @@ theorem invSboxFast_eq : invSboxFast = fips197InvSbox := by
   funext b
   simp [invSboxFast, invSboxTable, b.isLt]
 
-/-- FIPS 197's inverse S-box, opaque. `fips197InvSbox` is what
+/-- FIPS 197's inverse S-box, irreducible. `fips197InvSbox` is what
 Lean runs, through `invSboxFast`, which `invSboxFast_eq` proves equal to it. -/
 @[implemented_by invSboxFast]
-opaque invSbox : BitVec 8 → BitVec 8 := fips197InvSbox
+def invSbox : BitVec 8 → BitVec 8 := fips197InvSbox
 
-/-- FIPS 197's `InvMixColumns`, opaque. `fips197InvMixColumns`
+theorem invSbox_eq : invSbox = fips197InvSbox := rfl
+
+attribute [irreducible] invSbox
+
+/-- FIPS 197's `InvMixColumns`, irreducible. `fips197InvMixColumns`
 is what Lean runs. -/
-opaque invMixColumns : Quad32 → Quad32 := fips197InvMixColumns
+def invMixColumns : Quad32 → Quad32 := fips197InvMixColumns
+
+theorem invMixColumns_eq : invMixColumns = fips197InvMixColumns := rfl
+
+attribute [irreducible] invMixColumns
 
 /-- FIPS 197's `InvSubBytes` (section 5.3.2): the inverse S-box on each byte. -/
 def invSubBytes (q : Quad32) : Quad32 := ofBytes fun i => invSbox (byte q i)

@@ -109,10 +109,10 @@ fn gcm_mul64_wide(a: u64, b: u64) -> (u64, u64) {
     let c3 = m(a0, b3) ^ m(a1, b2) ^ m(a2, b1) ^ m(a3, b0);
 
     // Multiply the bottom four bits of `a` with `b`.
-    let a0_mask = 0u64.wrapping_sub(a & 1);
-    let a1_mask = 0u64.wrapping_sub((a >> 1) & 1);
-    let a2_mask = 0u64.wrapping_sub((a >> 2) & 1);
-    let a3_mask = 0u64.wrapping_sub((a >> 3) & 1);
+    let a0_mask = low::ct::opaque(0u64.wrapping_sub(a & 1));
+    let a1_mask = low::ct::opaque(0u64.wrapping_sub((a >> 1) & 1));
+    let a2_mask = low::ct::opaque(0u64.wrapping_sub((a >> 2) & 1));
+    let a3_mask = low::ct::opaque(0u64.wrapping_sub((a >> 3) & 1));
     let extra = u128::from(a0_mask & b)
         ^ (u128::from(a1_mask & b) << 1)
         ^ (u128::from(a2_mask & b) << 2)

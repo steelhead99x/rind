@@ -6,79 +6,74 @@
 //! boolean function, one add, the rotate, and another add: everything else
 //! sums off that critical path.
 
-/// `v`, which the optimiser can no longer see is a sum.
-///
-/// Each step's `a + X[k] + T` would otherwise be reassociated to add its
-/// constant after the boolean function, putting a sixth operation on the
-/// critical path. `black_box` also hides it, but through memory, and measured
-/// 9% slower on an i7-8700.
+// Each step's `a + X[k] + T` passes through `hide`, which the optimiser
+// cannot see is a sum, since it would otherwise be reassociated to add its
+// constant after the boolean function, putting a sixth operation on the
+// critical path.
+use super::hide::hide as opaque;
+
+// Each round's step, `a = b + ROTL(a + f(b, c, d) + X[k] + T, s)`, for its
+// boolean function `f`. A function per round rather than one taking `f`, so
+// Aeneas, which cannot translate function pointers, can.
+
+// `F(x, y, z) = (x & y) | (!x & z)`: `y` or `z`, chosen by `x`.
 #[inline(always)]
-#[cfg(all(rind_reg_asm, not(miri)))]
-// The operand appears only in a comment, so no register width is printed.
-#[allow(
-    asm_sub_register,
-    reason = "the operand appears only in a comment, so its register width never matters"
+fn f(a: u32, b: u32, c: u32, d: u32, x: u32, t: u32, s: u32) -> u32 {
+    let sum = opaque(a.wrapping_add(x).wrapping_add(t));
+    sum.wrapping_add(d ^ (b & (c ^ d)))
+        .rotate_left(s)
+        .wrapping_add(b)
+}
+
+// `G(x, y, z) = (x & z) | (y & !z)`, whose halves share no bits, so each
+// adds on its own and `x` joins last.
+#[inline(always)]
+fn g(a: u32, b: u32, c: u32, d: u32, x: u32, t: u32, s: u32) -> u32 {
+    let sum = opaque(a.wrapping_add(x).wrapping_add(t));
+    sum.wrapping_add(c & !d)
+        .wrapping_add(b & d)
+        .rotate_left(s)
+        .wrapping_add(b)
+}
+
+#[inline(always)]
+fn h(a: u32, b: u32, c: u32, d: u32, x: u32, t: u32, s: u32) -> u32 {
+    let sum = opaque(a.wrapping_add(x).wrapping_add(t));
+    sum.wrapping_add(b ^ (c ^ d)).rotate_left(s).wrapping_add(b)
+}
+
+#[inline(always)]
+fn i(a: u32, b: u32, c: u32, d: u32, x: u32, t: u32, s: u32) -> u32 {
+    let sum = opaque(a.wrapping_add(x).wrapping_add(t));
+    sum.wrapping_add(c ^ (b | !d))
+        .rotate_left(s)
+        .wrapping_add(b)
+}
+
+#[expect(
+    clippy::indexing_slicing,
+    clippy::arithmetic_side_effects,
+    reason = "j < 16 gives 4 * j + 3 < 64"
 )]
-fn opaque(mut v: u32) -> u32 {
-    // SAFETY: the assembly is empty, so it reads, writes, and clobbers
-    // nothing but returns `v` in the register it took it in.
-    unsafe {
-        core::arch::asm!("/* {0} */", inout(reg) v, options(pure, nomem, nostack, preserves_flags));
-    }
-    v
-}
-
-// build.rs sets `rind_reg_asm` only on the architectures whose inline
-// assembly and general-purpose register class are stable. Elsewhere, such as
-// WebAssembly, Xtensa, MIPS, or SPARC, and under Miri, which runs no
-// assembly, this keeps the reassociation barrier without changing MD5's
-// arithmetic.
-#[inline(always)]
-#[cfg(not(all(rind_reg_asm, not(miri))))]
-fn opaque(v: u32) -> u32 {
-    core::hint::black_box(v)
-}
-
 fn md5_compress_block(state: &mut [u32; 4], block: &[u8; 64]) {
+    // Indexes rather than zipping chunks, which Aeneas cannot translate.
     let mut x = [0u32; 16];
-    let (words, _) = block.as_chunks::<4>();
-    for (x, word) in x.iter_mut().zip(words) {
-        *x = u32::from_le_bytes(*word);
+    for j in 0..16 {
+        x[j] = u32::from_le_bytes([
+            block[4 * j],
+            block[4 * j + 1],
+            block[4 * j + 2],
+            block[4 * j + 3],
+        ]);
     }
 
     let [mut a, mut b, mut c, mut d] = *state;
 
-    // One step: `$a = $b + ROTL($a + f($b, $c, $d) + X[k] + T, s)`, where
-    // `T` is `floor(abs(sin(i + 1)) * 2^32)` for step `i`.
+    // A step with message word `k`, shift `s`, and `T`, which for step `n`,
+    // from 0, is `floor(abs(sin(n + 1)) * 2^32)`.
     macro_rules! step {
         ($f:ident, $a:ident, $b:ident, $c:ident, $d:ident, $k:literal, $s:literal, $t:literal) => {
-            $a = $f!(opaque($a.wrapping_add(x[$k]).wrapping_add($t)), $b, $c, $d)
-                .rotate_left($s)
-                .wrapping_add($b);
-        };
-    }
-
-    // `F(x, y, z) = (x & y) | (!x & z)`: `y` or `z`, chosen by `x`.
-    macro_rules! f {
-        ($sum:expr, $b:ident, $c:ident, $d:ident) => {
-            $sum.wrapping_add($d ^ ($b & ($c ^ $d)))
-        };
-    }
-    // `G(x, y, z) = (x & z) | (y & !z)`, whose halves share no bits, so each
-    // adds on its own and `x` joins last.
-    macro_rules! g {
-        ($sum:expr, $b:ident, $c:ident, $d:ident) => {
-            $sum.wrapping_add($c & !$d).wrapping_add($b & $d)
-        };
-    }
-    macro_rules! h {
-        ($sum:expr, $b:ident, $c:ident, $d:ident) => {
-            $sum.wrapping_add($b ^ ($c ^ $d))
-        };
-    }
-    macro_rules! i {
-        ($sum:expr, $b:ident, $c:ident, $d:ident) => {
-            $sum.wrapping_add($c ^ ($b | !$d))
+            $a = $f($a, $b, $c, $d, x[$k], $t, $s);
         };
     }
 
@@ -159,8 +154,13 @@ fn md5_compress_block(state: &mut [u32; 4], block: &[u8; 64]) {
 /// Compresses `blocks`, a whole number of 64-byte blocks, into `state`.
 pub(crate) fn md5_compress_blocks(state: &mut [u32; 4], blocks: &[u8]) {
     assert!(blocks.len().is_multiple_of(64));
+    md5_compress_chunks(state, blocks.as_chunks::<64>().0);
+}
 
-    let (chunks, _) = blocks.as_chunks::<64>();
+// A function of its own, since Aeneas cannot translate a loop over the chunks
+// `as_chunks` borrows in the same body, so `proofs/` can prove it.
+#[inline(always)]
+fn md5_compress_chunks(state: &mut [u32; 4], chunks: &[[u8; 64]]) {
     for block in chunks {
         md5_compress_block(state, block);
     }

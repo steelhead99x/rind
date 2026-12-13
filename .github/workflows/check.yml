@@ -4,8 +4,8 @@ permissions:
   contents: read
 
 # The unscoped backstop for the local `just ci`'s and the queue's diff-scoped
-# gate, and the one run of the modules that gate leaves out: every module on
-# main's head once a day, rather than on each push, which the next push
+# gate, and the one run of the tasks that gate leaves out: every quest.toml
+# task, reusing no pass, on main's head once a day, rather than on each push, which the next push
 # cancelled a quarter of the time.
 on:
   schedule:

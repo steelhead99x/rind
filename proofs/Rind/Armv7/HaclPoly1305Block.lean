@@ -4,6 +4,7 @@ public import Rind.Armv7.Poly1305Asm
 public import Rind.Armv7.Poly1305Bytes
 public import Rind.Armv7.HaclPoly1305Buffer
 public import Rind.VgChaCha20Glue
+public import Rind.Poly1305Limbs
 @[expose] public section
 open Aeneas Aeneas.Std Result
 
@@ -708,24 +709,6 @@ theorem slice_set5 {α : Type} (s : Slice α) (h : s.length = 5) (x0 x1 x2 x3 x4
   match s.val, h' with
   | [_, _, _, _, _], _ => rfl
 
-/-- The masks in `poly1305_init` clamp `r` as RFC 8439 does. -/
-theorem clamp_words (lo hi : U64) :
-    (lo &&& 1152921487695413247#u64).val + 2^64 * (hi &&& 1152921487695413244#u64).val =
-      rind.spec.poly1305.clamp (lo.val + 2^64 * hi.val) := by
-  have hlo := lo.hBounds
-  simp only [UScalarTy.numBits] at hlo
-  unfold rind.spec.poly1305.clamp
-  generalize hz : (lo.val + 2^64 * hi.val) &&& 0x0ffffffc0ffffffc0ffffffc0fffffff = z
-  have hm : z % 2^64 = (lo &&& 1152921487695413247#u64).val := by
-    rw [← hz, Nat.and_mod_two_pow, UScalar.val_and]
-    congr 1
-    · omega
-  have hd : z / 2^64 = (hi &&& 1152921487695413244#u64).val := by
-    rw [← hz, Nat.and_div_two_pow, UScalar.val_and]
-    congr 1
-    · omega
-  omega
-
 set_option maxHeartbeats 1000000 in
 set_option maxRecDepth 4000 in
 /-- `poly1305_init` zeroes the accumulator and stores clamped `r` with its
@@ -790,7 +773,7 @@ theorem poly1305_init_spec (ctx : Slice U64) (key : Slice U8) (hctx : ctx.length
     rw [leNum_words _ (by simp; omega)]
   refine ⟨rfl, ⟨d0, d1, d2, d3, by simp only [limbs]; simp; omega⟩, ?_, ?_, ?_, ?_, ?_⟩
   · simp only [limbs, Limbs.value]; simp only [List.getElem!_cons_zero, List.getElem!_cons_succ]
-    rw [dv, clamp_words, hkv]
+    rw [dv, rind.spec.poly1305.clamp_words, hkv]
   · simp only [List.getElem!_cons_zero, List.getElem!_cons_succ]; rw [e21]; exact five _ d1
   · simp only [List.getElem!_cons_zero, List.getElem!_cons_succ]; rw [e22]; exact five _ d2
   · simp only [List.getElem!_cons_zero, List.getElem!_cons_succ]; rw [e23]; exact five _ d3
@@ -1040,14 +1023,14 @@ theorem store64_le_spec (s : Slice U8) (x : U64) (h : 8 ≤ s.length) :
     rw [hl]; exact h), hl]
 
 
-/-- HACL*'s `eq_mask` on bit vectors. -/
+/-- krmllib's `eq_mask`, which `mac_poly1305` copies, on bit vectors. -/
 theorem eq_mask_bv (x y : BitVec 64) :
     (x ^^^ y ||| ~~~(x ^^^ y) + 1#64).ushiftRight 63 - 1#64 = if x = y then BitVec.allOnes 64 else 0 := by
   by_cases h : x = y
   · subst h; simp only [ite_true]; bv_decide
   · simp only [h, ite_false]; bv_decide
 
-/-- HACL*'s `gte_mask` on bit vectors. -/
+/-- krmllib's `gte_mask`, which `mac_poly1305` copies, on bit vectors. -/
 theorem gte_mask_bv (x y : BitVec 64) :
     (x ^^^ (x ^^^ y ||| (x - y) ^^^ y)).ushiftRight 63 - 1#64 = if y ≤ x then BitVec.allOnes 64 else 0 := by
   by_cases h : y ≤ x
@@ -1056,9 +1039,9 @@ theorem gte_mask_bv (x y : BitVec 64) :
 
 /-- `eq_mask` is all ones exactly when its arguments are equal. -/
 theorem eq_mask_spec (a b : U64) :
-    libcrux_hacl_rs.fstar.uint64.eq_mask a b ⦃ m => m.val = if a.val = b.val then 2^64 - 1 else 0 ⦄ := by
-  unfold libcrux_hacl_rs.fstar.uint64.eq_mask
-  simp only [lift, bind_ok, WP.spec_ok]
+    low.portable.mac_poly1305.eq_mask a b ⦃ m => m.val = if a.val = b.val then 2^64 - 1 else 0 ⦄ := by
+  unfold low.portable.mac_poly1305.eq_mask
+  simp only [lift, bind_ok, WP.spec_ok, low.ct.opaque, U64.Insts.RindLowCtOpaque.opaque, low.ct.opaque_u64]
   rw [← UScalar.bv_toNat]
   simp only [core.num.U64.wrapping_sub_bv_eq, core.num.U64.wrapping_shr_bv_eq, core.num.U64.wrapping_add_bv_eq,
     UScalar.bv_xor, UScalar.bv_or, UScalar.bv_not]
@@ -1073,9 +1056,9 @@ theorem eq_mask_spec (a b : U64) :
 
 /-- `gte_mask a b` is all ones exactly when `b ≤ a`. -/
 theorem gte_mask_spec (a b : U64) :
-    libcrux_hacl_rs.fstar.uint64.gte_mask a b ⦃ m => m.val = if b.val ≤ a.val then 2^64 - 1 else 0 ⦄ := by
-  unfold libcrux_hacl_rs.fstar.uint64.gte_mask
-  simp only [lift, bind_ok, WP.spec_ok]
+    low.portable.mac_poly1305.gte_mask a b ⦃ m => m.val = if b.val ≤ a.val then 2^64 - 1 else 0 ⦄ := by
+  unfold low.portable.mac_poly1305.gte_mask
+  simp only [lift, bind_ok, WP.spec_ok, low.ct.opaque, U64.Insts.RindLowCtOpaque.opaque, low.ct.opaque_u64]
   rw [← UScalar.bv_toNat]
   simp only [core.num.U64.wrapping_sub_bv_eq, core.num.U64.wrapping_shr_bv_eq,
     UScalar.bv_xor, UScalar.bv_or]

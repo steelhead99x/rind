@@ -68,7 +68,7 @@ jobs:
           persist-credentials: false
 
       - name: Install nightly toolchain
-        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
         with:
           toolchain: nightly
           targets: ${{ matrix.target }}
@@ -91,21 +91,13 @@ jobs:
           sudo apt-get install -y gcc-arm-linux-gnueabihf g++-arm-linux-gnueabihf
 
       # The cfg lets sh/fuzz-replay.sh deny CPU features.
-      # The fips target loads the FIPS module from beside itself.
       - name: Build fuzz targets
         run: |
-          RUSTFLAGS="$RUSTFLAGS -Clink-arg=-Wl,-rpath,\$ORIGIN" cargo fuzz build --target "$TARGET" --sanitizer "$SANITIZER"
+          cargo fuzz build --target "$TARGET" --sanitizer "$SANITIZER"
           mkdir bin
           for target in $(cargo fuzz list); do
             cp "target/$TARGET/release/$target" bin/
           done
-          # One module, or none where it does not build: two would mean a
-          # stale build whose flags the fips target was not built with.
-          modules=$(find "target/$TARGET/release/build" -path '*/rind-fips*/out/lib/librind_fips_module.so')
-          case $modules in
-            *$'\n'*) echo "::error::more than one FIPS module: $modules"; exit 1 ;;
-            ?*) cp "$modules" bin/ ;;
-          esac
         env:
           TARGET: ${{ matrix.target }}
           SANITIZER: ${{ matrix.sanitizer || 'address' }}
@@ -362,9 +354,8 @@ jobs:
       fail-fast: false
       matrix:
         target: ${{ fromJSON(needs.build.outputs.targets) }}
-        # Neither the FIPS module nor CPython builds for armv7.
+        # CPython does not build for armv7.
         exclude:
-          - target: fips
           - target: python
     env:
       TARGET: ${{ matrix.target }}
@@ -425,11 +416,8 @@ jobs:
       fail-fast: false
       matrix:
         target: ${{ fromJSON(needs.build.outputs.targets) }}
-        # The bindings run rind's backend as their twins do, and the FIPS module
-        # ignores the portable cfg.
+        # Python exercises the same backend as rind's own targets.
         exclude:
-          - target: dart
-          - target: fips
           - target: python
     env:
       TARGET: ${{ matrix.target }}

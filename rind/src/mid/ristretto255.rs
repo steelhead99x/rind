@@ -120,6 +120,14 @@ impl Element {
             .then(|| Self(Point::from_coordinates(&x, &y, &Fe::ONE, &t)))
     }
 
+    /// 1 if `self` is the identity, else 0, in constant time: RFC 9496
+    /// 4.3.3's equality against `(0, 1, 1, 0)` is `X = 0` or `Y = 0`.
+    pub(crate) fn is_identity(&self) -> u64 {
+        low::Entry::assert_held();
+        let [x, y, _, _] = self.0.coordinates();
+        x.ct_eq(&Fe::ZERO) | y.ct_eq(&Fe::ZERO)
+    }
+
     /// RFC 9496 4.3.2's encoding.
     pub(crate) fn to_bytes(self) -> [u8; 32] {
         low::Entry::assert_held();

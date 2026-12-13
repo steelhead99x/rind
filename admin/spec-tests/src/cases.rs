@@ -12,139 +12,142 @@ use crate::{Run, SAMPLE, hex, trim, unhex};
 /// A section's name, the group of specs it runs, and its tests.
 pub type Section = (&'static str, &'static str, fn(&mut Run));
 
-/// The sections, each run on its own thread, the slowest of each group first.
-/// The unsampled run's slowest sections are split, so that none takes more
-/// than about 15 minutes and a runner's four cores stay busy: ML-KEM into
-/// parts of each file's cases, ML-DSA the same way, SHA-2 by hash, and
-/// PBKDF2 by hash.
+/// The sections, each run with its own server, SLH-DSA's first, then the rest,
+/// and the slowest of each group first. The unsampled run's slowest sections
+/// are split, so that none takes more than about 20 minutes and a runner's
+/// four cores stay busy: ML-KEM into parts of each file's cases, ML-DSA the
+/// same way, SHA-2 by hash, and PBKDF2 by hash.
 pub const SECTIONS: &[Section] = &[
-    ("mlkem1024.0", "mlkem.a", |run| {
-        mlkem::<rind::kem::MlKem1024>(run, "1024", 0, 8)
-    }),
-    ("mlkem1024.1", "mlkem.a", |run| {
-        mlkem::<rind::kem::MlKem1024>(run, "1024", 1, 8)
-    }),
-    ("mlkem1024.2", "mlkem.a", |run| {
-        mlkem::<rind::kem::MlKem1024>(run, "1024", 2, 8)
-    }),
-    ("mlkem1024.3", "mlkem.a", |run| {
-        mlkem::<rind::kem::MlKem1024>(run, "1024", 3, 8)
-    }),
-    ("mlkem1024.4", "mlkem.b", |run| {
-        mlkem::<rind::kem::MlKem1024>(run, "1024", 4, 8)
-    }),
-    ("mlkem1024.5", "mlkem.b", |run| {
-        mlkem::<rind::kem::MlKem1024>(run, "1024", 5, 8)
-    }),
-    ("mlkem1024.6", "mlkem.b", |run| {
-        mlkem::<rind::kem::MlKem1024>(run, "1024", 6, 8)
-    }),
-    ("mlkem1024.7", "mlkem.b", |run| {
-        mlkem::<rind::kem::MlKem1024>(run, "1024", 7, 8)
-    }),
-    ("mlkem768.0", "mlkem.c", |run| {
-        mlkem::<rind::kem::MlKem768>(run, "768", 0, 4)
-    }),
-    ("mlkem768.1", "mlkem.c", |run| {
-        mlkem::<rind::kem::MlKem768>(run, "768", 1, 4)
-    }),
-    ("mlkem768.2", "mlkem.c", |run| {
-        mlkem::<rind::kem::MlKem768>(run, "768", 2, 4)
-    }),
-    ("mlkem768.3", "mlkem.c", |run| {
-        mlkem::<rind::kem::MlKem768>(run, "768", 3, 4)
-    }),
-    ("mlkem512.0", "mlkem.c", |run| {
-        mlkem::<rind::kem::MlKem512>(run, "512", 0, 2)
-    }),
-    ("mlkem512.1", "mlkem.c", |run| {
-        mlkem::<rind::kem::MlKem512>(run, "512", 1, 2)
-    }),
-    ("xwing", "mlkem.c", xwing),
-    ("mldsa87.0", "mldsa.a", |run| {
-        mldsa::<rind::ml_dsa::MlDsa87>(run, "87", 0, 4)
-    }),
-    ("mldsa87.1", "mldsa.a", |run| {
-        mldsa::<rind::ml_dsa::MlDsa87>(run, "87", 1, 4)
-    }),
-    ("mldsa87.2", "mldsa.a", |run| {
-        mldsa::<rind::ml_dsa::MlDsa87>(run, "87", 2, 4)
-    }),
-    ("mldsa87.3", "mldsa.a", |run| {
-        mldsa::<rind::ml_dsa::MlDsa87>(run, "87", 3, 4)
-    }),
-    ("mldsa65.0", "mldsa.b", |run| {
-        mldsa::<rind::ml_dsa::MlDsa65>(run, "65", 0, 3)
-    }),
-    ("mldsa65.1", "mldsa.b", |run| {
-        mldsa::<rind::ml_dsa::MlDsa65>(run, "65", 1, 3)
-    }),
-    ("mldsa65.2", "mldsa.b", |run| {
-        mldsa::<rind::ml_dsa::MlDsa65>(run, "65", 2, 3)
-    }),
-    ("mldsa44.0", "mldsa.b", |run| {
-        mldsa::<rind::ml_dsa::MlDsa44>(run, "44", 0, 2)
-    }),
-    ("mldsa44.1", "mldsa.b", |run| {
-        mldsa::<rind::ml_dsa::MlDsa44>(run, "44", 1, 2)
-    }),
-    ("slhdsa-shake-256f", "slhdsa.a", |run| {
+    ("slhdsa-shake-256f", "slhdsa", |run| {
         slhdsa::<rind::slh_dsa::SlhDsaShake256f>(run, "SLH-DSA-SHAKE-256f")
     }),
-    ("slhdsa-sha2-192f", "slhdsa.a", |run| {
-        slhdsa::<rind::slh_dsa::SlhDsaSha2_192f>(run, "SLH-DSA-SHA2-192f")
-    }),
-    ("slhdsa-shake-128f", "slhdsa.a", |run| {
-        slhdsa::<rind::slh_dsa::SlhDsaShake128f>(run, "SLH-DSA-SHAKE-128f")
-    }),
-    ("slhdsa-sha2-256s", "slhdsa.a", |run| {
-        slhdsa::<rind::slh_dsa::SlhDsaSha2_256s>(run, "SLH-DSA-SHA2-256s")
-    }),
-    ("slhdsa-shake-192s", "slhdsa.a", |run| {
+    ("slhdsa-shake-192s", "slhdsa", |run| {
         slhdsa::<rind::slh_dsa::SlhDsaShake192s>(run, "SLH-DSA-SHAKE-192s")
     }),
-    ("slhdsa-sha2-128s", "slhdsa.a", |run| {
-        slhdsa::<rind::slh_dsa::SlhDsaSha2_128s>(run, "SLH-DSA-SHA2-128s")
-    }),
-    ("slhdsa-sha2-256f", "slhdsa.b", |run| {
-        slhdsa::<rind::slh_dsa::SlhDsaSha2_256f>(run, "SLH-DSA-SHA2-256f")
-    }),
-    ("slhdsa-shake-192f", "slhdsa.b", |run| {
-        slhdsa::<rind::slh_dsa::SlhDsaShake192f>(run, "SLH-DSA-SHAKE-192f")
-    }),
-    ("slhdsa-sha2-128f", "slhdsa.b", |run| {
-        slhdsa::<rind::slh_dsa::SlhDsaSha2_128f>(run, "SLH-DSA-SHA2-128f")
-    }),
-    ("slhdsa-shake-256s", "slhdsa.b", |run| {
+    ("slhdsa-shake-256s", "slhdsa", |run| {
         slhdsa::<rind::slh_dsa::SlhDsaShake256s>(run, "SLH-DSA-SHAKE-256s")
     }),
-    ("slhdsa-sha2-192s", "slhdsa.b", |run| {
-        slhdsa::<rind::slh_dsa::SlhDsaSha2_192s>(run, "SLH-DSA-SHA2-192s")
+    ("slhdsa-shake-192f", "slhdsa", |run| {
+        slhdsa::<rind::slh_dsa::SlhDsaShake192f>(run, "SLH-DSA-SHAKE-192f")
     }),
-    ("slhdsa-shake-128s", "slhdsa.b", |run| {
+    ("slhdsa-sha2-256f", "slhdsa", |run| {
+        slhdsa::<rind::slh_dsa::SlhDsaSha2_256f>(run, "SLH-DSA-SHA2-256f")
+    }),
+    ("slhdsa-shake-128f", "slhdsa", |run| {
+        slhdsa::<rind::slh_dsa::SlhDsaShake128f>(run, "SLH-DSA-SHAKE-128f")
+    }),
+    ("slhdsa-shake-128s", "slhdsa", |run| {
         slhdsa::<rind::slh_dsa::SlhDsaShake128s>(run, "SLH-DSA-SHAKE-128s")
     }),
-    ("sha2-sha384", "digests", |run| sha2(run, "sha384")),
-    ("sha2-sha512", "digests", |run| sha2(run, "sha512")),
-    ("sha2-sha512_256", "digests", |run| sha2(run, "sha512_256")),
-    ("sha2-sha256", "digests", |run| sha2(run, "sha256")),
-    ("sha3", "digests", sha3),
-    ("pbkdf2-sha1", "rest", |run| pbkdf2(run, "sha1")),
-    ("pbkdf2-sha256", "rest", |run| pbkdf2(run, "sha256")),
-    ("pbkdf2-sha384", "rest", |run| pbkdf2(run, "sha384")),
-    ("pbkdf2-sha512", "rest", |run| pbkdf2(run, "sha512")),
+    ("slhdsa-sha2-192s", "slhdsa", |run| {
+        slhdsa::<rind::slh_dsa::SlhDsaSha2_192s>(run, "SLH-DSA-SHA2-192s")
+    }),
+    ("slhdsa-sha2-256s", "slhdsa", |run| {
+        slhdsa::<rind::slh_dsa::SlhDsaSha2_256s>(run, "SLH-DSA-SHA2-256s")
+    }),
+    ("slhdsa-sha2-192f", "slhdsa", |run| {
+        slhdsa::<rind::slh_dsa::SlhDsaSha2_192f>(run, "SLH-DSA-SHA2-192f")
+    }),
+    ("slhdsa-sha2-128s", "slhdsa", |run| {
+        slhdsa::<rind::slh_dsa::SlhDsaSha2_128s>(run, "SLH-DSA-SHA2-128s")
+    }),
+    ("slhdsa-sha2-128f", "slhdsa", |run| {
+        slhdsa::<rind::slh_dsa::SlhDsaSha2_128f>(run, "SLH-DSA-SHA2-128f")
+    }),
     ("ed25519", "rest", ed25519),
-    ("kdfs", "rest", kdfs),
-    ("xmd", "rest", xmd),
+    ("pbkdf2-sha1", "rest", |run| pbkdf2(run, "sha1")),
     ("ecdsa", "rest", ecdsa),
+    ("rfc6979", "rest", rfc6979),
     ("nist", "rest", nist),
+    ("mldsa87.0", "rest", |run| {
+        mldsa::<rind::ml_dsa::MlDsa87>(run, "87", 0, 4)
+    }),
+    ("mldsa87.1", "rest", |run| {
+        mldsa::<rind::ml_dsa::MlDsa87>(run, "87", 1, 4)
+    }),
+    ("mldsa87.2", "rest", |run| {
+        mldsa::<rind::ml_dsa::MlDsa87>(run, "87", 2, 4)
+    }),
+    ("mldsa87.3", "rest", |run| {
+        mldsa::<rind::ml_dsa::MlDsa87>(run, "87", 3, 4)
+    }),
     ("aes_modes", "rest", aes_modes),
-    ("rsa", "rest", rsa),
+    ("mldsa65.0", "rest", |run| {
+        mldsa::<rind::ml_dsa::MlDsa65>(run, "65", 0, 3)
+    }),
+    ("mldsa65.1", "rest", |run| {
+        mldsa::<rind::ml_dsa::MlDsa65>(run, "65", 1, 3)
+    }),
+    ("mldsa65.2", "rest", |run| {
+        mldsa::<rind::ml_dsa::MlDsa65>(run, "65", 2, 3)
+    }),
+    ("mldsa44.0", "rest", |run| {
+        mldsa::<rind::ml_dsa::MlDsa44>(run, "44", 0, 2)
+    }),
+    ("mldsa44.1", "rest", |run| {
+        mldsa::<rind::ml_dsa::MlDsa44>(run, "44", 1, 2)
+    }),
     ("gcm", "rest", gcm),
+    ("pbkdf2-sha256", "rest", |run| pbkdf2(run, "sha256")),
+    ("pbkdf2-sha512", "rest", |run| pbkdf2(run, "sha512")),
+    ("pbkdf2-sha384", "rest", |run| pbkdf2(run, "sha384")),
+    ("xwing", "rest", xwing),
+    ("sha3", "rest", sha3),
+    ("mlkem768.0", "rest", |run| {
+        mlkem::<rind::kem::MlKem768>(run, "768", 0, 4)
+    }),
+    ("mlkem768.1", "rest", |run| {
+        mlkem::<rind::kem::MlKem768>(run, "768", 1, 4)
+    }),
+    ("mlkem768.2", "rest", |run| {
+        mlkem::<rind::kem::MlKem768>(run, "768", 2, 4)
+    }),
+    ("mlkem768.3", "rest", |run| {
+        mlkem::<rind::kem::MlKem768>(run, "768", 3, 4)
+    }),
+    ("mlkem512.0", "rest", |run| {
+        mlkem::<rind::kem::MlKem512>(run, "512", 0, 2)
+    }),
+    ("mlkem512.1", "rest", |run| {
+        mlkem::<rind::kem::MlKem512>(run, "512", 1, 2)
+    }),
+    ("mlkem1024.0", "rest", |run| {
+        mlkem::<rind::kem::MlKem1024>(run, "1024", 0, 8)
+    }),
+    ("mlkem1024.1", "rest", |run| {
+        mlkem::<rind::kem::MlKem1024>(run, "1024", 1, 8)
+    }),
+    ("mlkem1024.2", "rest", |run| {
+        mlkem::<rind::kem::MlKem1024>(run, "1024", 2, 8)
+    }),
+    ("mlkem1024.3", "rest", |run| {
+        mlkem::<rind::kem::MlKem1024>(run, "1024", 3, 8)
+    }),
+    ("mlkem1024.4", "rest", |run| {
+        mlkem::<rind::kem::MlKem1024>(run, "1024", 4, 8)
+    }),
+    ("mlkem1024.5", "rest", |run| {
+        mlkem::<rind::kem::MlKem1024>(run, "1024", 5, 8)
+    }),
+    ("mlkem1024.6", "rest", |run| {
+        mlkem::<rind::kem::MlKem1024>(run, "1024", 6, 8)
+    }),
+    ("mlkem1024.7", "rest", |run| {
+        mlkem::<rind::kem::MlKem1024>(run, "1024", 7, 8)
+    }),
+    ("rsa", "rest", rsa),
+    ("sha2-sha256", "rest", |run| sha2(run, "sha256")),
+    ("sha2-sha512", "rest", |run| sha2(run, "sha512")),
+    ("sha2-sha512_256", "rest", |run| sha2(run, "sha512_256")),
+    ("sha2-sha384", "rest", |run| sha2(run, "sha384")),
+    ("md5", "rest", md5),
     ("aes", "rest", aes),
-    ("macs", "rest", macs),
     ("chacha", "rest", chacha),
+    ("kdfs", "rest", kdfs),
     ("x25519", "rest", x25519),
+    ("macs", "rest", macs),
+    ("core", "rest", crate::core_models::run),
+    ("xmd", "rest", xmd),
 ];
 
 /// The lowercase hex of a hex or quoted string, as the server reads it.
@@ -527,6 +530,32 @@ fn sha2(run: &mut Run, only: &str) {
         algs.push(("sha1", &rind::digest::legacy::SHA1));
     }
     random_digests(run, &algs);
+}
+
+/// MD5 on RFC 1321's test suite, then random inputs.
+fn md5(run: &mut Run) {
+    run.source("RFC 1321");
+    for (m, md) in [
+        ("", "d41d8cd98f00b204e9800998ecf8427e"),
+        ("a", "0cc175b9c0f1b6a831c399e269772661"),
+        ("abc", "900150983cd24fb0d6963f7d28e17f72"),
+        ("message digest", "f96b697d7cb7938d525a2f31aaf161d0"),
+        (
+            "abcdefghijklmnopqrstuvwxyz",
+            "c3fcd3d76192e4007dfb496cca67e13b",
+        ),
+        (
+            "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789",
+            "d174ab98d277d9f5a5611c2c9f419d9f",
+        ),
+        (
+            "12345678901234567890123456789012345678901234567890123456789012345678901234567890",
+            "57edf4a22be3c955ac49da2e2107b67a",
+        ),
+    ] {
+        run.check(Vector, "RFC 1321", &["md5", &hex(m.as_bytes())], md);
+    }
+    random_digests(run, &[("md5", &rind::digest::legacy::MD5)]);
 }
 
 fn sha3(run: &mut Run) {
@@ -1946,9 +1975,246 @@ fn ecdsa(run: &mut Run) {
     }
 }
 
+/// RFC 6979's Appendix A.2.5 to A.2.7 cases, and CCTV's, in the RFC's
+/// format: the curve, then the key `x`, then each hash and message's `k`,
+/// numbers running on to indented lines of hex, past the RFC's page breaks.
+fn rfc6979_cases(text: &str) -> Vec<(&'static Curve, String, String, String, String)> {
+    let mut cases = Vec::new();
+    let (mut c, mut x, mut hm) = (None, String::new(), None::<(String, String)>);
+    // The number being read, and where it goes.
+    let mut open: Option<(&str, String)> = None;
+    let mut close = |open: &mut Option<(&str, String)>,
+                     c: Option<&'static Curve>,
+                     x: &mut String,
+                     hm: &Option<(String, String)>| {
+        match open.take() {
+            Some(("x", v)) => *x = v,
+            Some(("k", v)) => {
+                if let (Some(c), Some((h, m))) = (c, hm) {
+                    cases.push((c, x.clone(), h.clone(), m.clone(), v));
+                }
+            }
+            _ => {}
+        }
+    };
+    for line in text.lines() {
+        let t = line.trim();
+        if t.is_empty() || line.starts_with("Pornin ") || line.starts_with("RFC 6979 ") {
+            continue;
+        }
+        if let Some((_, v)) = &mut open
+            && line.starts_with("     ")
+            && t.bytes().all(|b| b.is_ascii_hexdigit())
+        {
+            v.push_str(t);
+            continue;
+        }
+        close(&mut open, c, &mut x, &hm);
+        if let Some(name) = t.strip_prefix("curve: NIST ") {
+            c = CURVES.iter().find(|c| c.cavp == name);
+            hm = None;
+        } else if t.starts_with("A.") {
+            c = None;
+        } else if let Some(rest) = t.strip_prefix("With SHA-") {
+            let (bits, m) = rest.split_once(", message = \"").unwrap();
+            let m = m.strip_suffix("\":").unwrap();
+            hm = Some((format!("sha{bits}"), hex(m.as_bytes())));
+        } else if let Some(v) = t.strip_prefix("x = ") {
+            open = Some(("x", v.to_owned()));
+        } else if let Some(v) = t.strip_prefix("k = ") {
+            open = Some(("k", v.to_owned()));
+        }
+    }
+    close(&mut open, c, &mut x, &hm);
+    cases
+}
+
+/// RFC 6979's `k` on `c` under the hash `h` for the key `x` and message `m`,
+/// from RustCrypto's `rfc6979`, which shares no code with rind or the spec.
+fn rfc6979_oracle(c: &Curve, h: &str, x: &[u8], m: &[u8]) -> Vec<u8> {
+    use rfc6979::bigint::{Encoding, U256, U384, U576, Unsigned};
+    use sha2::{Digest, Sha256, Sha384, Sha512};
+
+    fn k<D, U>(order: &str, x: &[u8], m: &[u8]) -> Vec<u8>
+    where
+        D: Digest + rfc6979::hmac::digest::block_api::BlockSizeUser,
+        U: Unsigned + Encoding,
+    {
+        let order = unhex(order);
+        let mut q = vec![0; size_of::<U::Repr>() - order.len()];
+        q.extend_from_slice(&order);
+        let q = U::from_be_bytes(U::Repr::try_from(&q).unwrap());
+        let mut k = vec![0; x.len()];
+        rfc6979::KGenerator::<D, U>::new(x, &D::digest(m), &[], &q).fill_next_k(&mut k);
+        k
+    }
+    fn by_hash<U: Unsigned + Encoding>(h: &str, order: &str, x: &[u8], m: &[u8]) -> Vec<u8> {
+        match h {
+            "sha256" => k::<Sha256, U>(order, x, m),
+            "sha384" => k::<Sha384, U>(order, x, m),
+            "sha512" => k::<Sha512, U>(order, x, m),
+            _ => unreachable!("spec-tests: no RFC 6979 oracle for {h}"),
+        }
+    }
+    match c.name {
+        "p256" => by_hash::<U256>(h, c.order, x, m),
+        "p384" => by_hash::<U384>(h, c.order, x, m),
+        _ => by_hash::<U576>(h, c.order, x, m),
+    }
+}
+
+fn rfc6979(run: &mut Run) {
+    // Every NIST prime curve and hash the spec has, short of SHA-224.
+    for (rel, want) in [("rfc6979/rfc6979.txt", 24), ("cctv/RFC6979/README.md", 1)] {
+        run.source(rel);
+        let path = run.path(rel);
+        let text = std::fs::read_to_string(&path)
+            .unwrap_or_else(|e| panic!("spec-tests: {}: {e}", path.display()));
+        let cases: Vec<_> = rfc6979_cases(&text)
+            .into_iter()
+            .filter(|(_, _, h, _, _)| h != "sha224")
+            .collect();
+        assert_eq!(cases.len(), want, "spec-tests: {rel}'s RFC 6979 cases");
+        for (c, x, h, m, k) in cases {
+            run.check(
+                Vector,
+                rel,
+                &["rfc6979", c.name, &h, &fixed(&x, c.len), &m],
+                &fixed(&k, c.len),
+            );
+        }
+    }
+
+    // Every curve under every hash rind signs with, so that a candidate
+    // takes one to three PRF blocks.
+    for c in CURVES {
+        for h in ["sha256", "sha384", "sha512"] {
+            for _ in 0..run.random {
+                let x = nist_key(run, c).to_scalar();
+                let x = x.as_ref();
+                let m = run.rng.message(200);
+                run.check(
+                    Rind,
+                    "random",
+                    &["rfc6979", c.name, h, &hex(x), &hex(&m)],
+                    &hex(&rfc6979_oracle(c, h, x, &m)),
+                );
+            }
+        }
+    }
+}
+
 // ## Curve25519
 
+fn x25519_acvp(run: &mut Run, base: &str) {
+    for (file, private, public) in [
+        ("XECDH-keyGen-RFC7748", "privateKey", "publicKey"),
+        ("XECDH-SSC-RFC7748", "privateIut", "publicIut"),
+    ] {
+        run.source(&format!("acvp/{file}"));
+        let path = run.path(&format!("../acvp/{file}.json"));
+        let text = std::fs::read_to_string(&path)
+            .unwrap_or_else(|e| panic!("spec-tests: {}: {e}", path.display()));
+        let json: Value = serde_json::from_str(&text).unwrap();
+        for group in json["testGroups"].as_array().unwrap() {
+            assert_eq!(js(group, "curve"), "Curve25519");
+            for t in group["tests"].as_array().unwrap() {
+                let label = label(file, t);
+                let k = jh(t, private);
+                run.check(Vector, &label, &["x25519", &k, base], &jh(t, public));
+                if file == "XECDH-SSC-RFC7748" {
+                    assert_eq!(t["testPassed"].as_bool(), Some(true));
+                    run.check(
+                        Vector,
+                        &label,
+                        &["x25519", &k, &jh(t, "publicServer")],
+                        &jh(t, "z"),
+                    );
+                }
+            }
+        }
+    }
+}
+
+fn x25519_edges(run: &mut Run, base: &[u8; 32]) {
+    run.source("X25519 encoding edges");
+    let key = |k: &[u8; 32]| {
+        rind::agreement::PrivateKey::from_scalar(&rind::agreement::X25519, k).unwrap()
+    };
+    // These scalar pairs differ in all five bits changed by clamping.
+    for raw in [[0; 32], [0xff; 32]] {
+        let mut clamped = raw;
+        clamped[0] &= 248;
+        clamped[31] = (clamped[31] & 127) | 64;
+        let mut flipped = clamped;
+        flipped[0] ^= 7;
+        flipped[31] ^= 192;
+        let want = hex(key(&raw).public_key().as_ref());
+        for k in [clamped, flipped] {
+            run.check(
+                Rind,
+                "scalar clamp",
+                &["x25519", &hex(&k), &hex(base)],
+                &want,
+            );
+        }
+    }
+
+    // Check all 19 non-canonical representatives in the masked domain,
+    // with bit 255 both clear and set. Residues 0 and 1 have small order.
+    let k = [0xff; 32];
+    let key = key(&k);
+    // rind runs on the same non-canonical bytes the spec does, and both must
+    // also give rind's answer for the canonical residue.
+    let agree = |u: &[u8; 32]| match key.agree(u) {
+        Ok(shared) => hex(shared.as_ref()),
+        Err(_) => hex(&[0; 32]),
+    };
+    for residue in 0..19 {
+        let mut canonical = [0; 32];
+        canonical[0] = residue;
+        let reduced = agree(&canonical);
+        for high_bit in [0, 128] {
+            let mut u = [0xff; 32];
+            u[0] = 0xed + residue;
+            u[31] = 0x7f | high_bit;
+            let label = format!("u = p + {residue}, high bit {}", high_bit != 0);
+            let request = ["x25519", &hex(&k), &hex(&u)];
+            run.check(Rind, &label, &request, &agree(&u));
+            run.check(Rind, &format!("{label}, canonical"), &request, &reduced);
+            if residue <= 1 {
+                run.check(Vector, &label, &request, &hex(&[0; 32]));
+            }
+        }
+    }
+}
+
 fn x25519(run: &mut Run) {
+    let mut base = [0; 32];
+    base[0] = 9;
+    let base_hex = hex(&base);
+    run.source("RFC 7748 §5.2");
+    for (k, u, want) in [
+        (
+            "a546e36bf0527c9d3b16154b82465edd62144c0ac1fc5a18506a2244ba449ac4",
+            "e6db6867583030db3594c1a424b15f7c726624ec26b3353b10a903a6d0ab1c4c",
+            "c3da55379de9c6908e94ea4df28d084f32eccf03491c71f754b4075577a28552",
+        ),
+        (
+            "4b66e9d4d1b4673c5ad22691957d6af5c11b6421e0ea01d42ca4169e7918ba0d",
+            "e5210f12786811d3f4b7959d0538ae2c31dbe7106fc03c3efc4cd549c715a493",
+            "95cbde9476e8907d7aade45cb4b873f88b595a68799fa152e6f8f7647aac7957",
+        ),
+        (
+            &base_hex,
+            &base_hex,
+            "422c8e7a6227d7bca1350b3e2bb7279f7897b87bb6854b783c60e80311ae3079",
+        ),
+    ] {
+        run.check(Vector, "RFC 7748 §5.2", &["x25519", k, u], want);
+    }
+    x25519_acvp(run, &base_hex);
+    x25519_edges(run, &base);
     let file = "x25519_test";
     for (_, t) in wycheproof(run, file) {
         if unhex(js(&t, "public")).len() != 32 || unhex(js(&t, "private")).len() != 32 {
@@ -1963,7 +2229,6 @@ fn x25519(run: &mut Run) {
             &jh(&t, "shared"),
         );
     }
-    let base = hex(&[[9u8].as_slice(), &[0; 31]].concat());
     for _ in 0..run.random {
         let k = run.rng.bytes(32);
         let u = run.rng.bytes(32);
@@ -1971,7 +2236,7 @@ fn x25519(run: &mut Run) {
         run.check(
             Rind,
             "random",
-            &["x25519", &hex(&k), &base],
+            &["x25519", &hex(&k), &base_hex],
             &hex(key.public_key().as_ref()),
         );
         // rind refuses exactly a peer of small order, whose shared secret
@@ -2108,6 +2373,40 @@ fn rsa_components(der: &[u8]) -> (Vec<u8>, Vec<u8>) {
     (ints.remove(0), ints.remove(0))
 }
 
+/// The modulus, private exponent, and primes of PKCS#8 RSA private key DER.
+fn rsa_private(pkcs8: &[u8]) -> [Vec<u8>; 4] {
+    // OneAsymmetricKey: the version and algorithm, then the RSAPrivateKey in
+    // an octet string.
+    assert_eq!(pkcs8[0], 0x30);
+    let (_, mut rest) = der_len(&pkcs8[1..]);
+    for tag in [0x02, 0x30] {
+        assert_eq!(rest[0], tag);
+        let (len, tail) = der_len(&rest[1..]);
+        rest = &tail[len..];
+    }
+    assert_eq!(rest[0], 0x04);
+    let (len, tail) = der_len(&rest[1..]);
+    let key = &tail[..len];
+    // RSAPrivateKey: version, n, e, d, p, q, and the CRT values.
+    assert_eq!(key[0], 0x30);
+    let (_, mut rest) = der_len(&key[1..]);
+    let mut ints = Vec::new();
+    for _ in 0..6 {
+        assert_eq!(rest[0], 0x02);
+        let (len, tail) = der_len(&rest[1..]);
+        ints.push(tail[..len].to_vec());
+        rest = &tail[len..];
+    }
+    let [_, n, _, d, p, q] = <[Vec<u8>; 6]>::try_from(ints).unwrap();
+    [n, d, p, q]
+}
+
+/// A number's hex as RFC 9474's vectors write it, `0x` first, as the server
+/// reads it.
+fn num(s: &str) -> String {
+    h(s.strip_prefix("0x").unwrap_or(s))
+}
+
 fn rsa(run: &mut Run) {
     let mut files: Vec<(String, &str)> = Vec::new();
     for bits in [2048, 3072, 4096, 8192] {
@@ -2154,6 +2453,18 @@ fn rsa(run: &mut Run) {
                     js(&t, "result"),
                     &[],
                 );
+                // A signature generation vector's signature is the one
+                // RSASSA-PKCS1-V1_5-SIGN makes, from the key's primes.
+                if file.contains("_sig_gen_") && js(&t, "result") != "invalid" {
+                    let [n, d, p, q] =
+                        rsa_private(&unhex(&jh(&g, "privateKeyPkcs8"))).map(|x| hex(&x));
+                    run.check(
+                        Vector,
+                        &label,
+                        &["rsa-pkcs1-sign", op, &n, &d, &p, &q, &m],
+                        &s,
+                    );
+                }
             } else {
                 // The spec's MGF1 hashes with the message's hash.
                 if g["mgf"] != "MGF1" || hash_name(js(&g, "mgfSha")) != Some(op) {
@@ -2173,7 +2484,30 @@ fn rsa(run: &mut Run) {
         }
     }
 
-    use rind::rsa::{sign, verify};
+    // RFC 9474's vectors sign with RSASSA-PSS, SHA-384, and a salt of 48
+    // octets or none, from the key's primes.
+    run.source("rfc9474/test-vectors.json");
+    let file = run.path("rfc9474/test-vectors.json");
+    let vectors: Value = serde_json::from_str(&std::fs::read_to_string(file).unwrap()).unwrap();
+    for v in vectors.as_array().unwrap() {
+        run.check(
+            Vector,
+            &format!("rfc9474 {}", js(v, "name")),
+            &[
+                "rsa-pss-sign",
+                "sha384",
+                &num(js(v, "n")),
+                &num(js(v, "d")),
+                &num(js(v, "p")),
+                &num(js(v, "q")),
+                &h(js(v, "input_msg")),
+                &h(js(v, "salt")),
+            ],
+            &h(js(v, "sig")),
+        );
+    }
+
+    use rind::rsa::{PssSaltLength, SigningAlgorithm, sign, verify};
     let schemes: [(
         &str,
         &str,
@@ -2214,6 +2548,9 @@ fn rsa(run: &mut Run) {
         rind::rsa::KeyPair::generate(rind::rsa::KeySize::Rsa2048).unwrap(),
         rind::rsa::KeyPair::generate(rind::rsa::KeySize::Rsa3072).unwrap(),
     ];
+    let private = keys
+        .each_ref()
+        .map(|key| rsa_private(key.to_pkcs8().as_ref()).map(|x| hex(&x)));
     for (scheme, op, sign, verify, hlen) in schemes {
         for i in 0..run.random {
             let key = &keys[i % 2];
@@ -2221,6 +2558,30 @@ fn rsa(run: &mut Run) {
             let (n, e) = (hex(&n), hex(&e));
             let m = run.rng.message(300);
             let sig = key.sign(sign, &m).unwrap();
+            // The spec signs as rind does: PKCS#1 v1.5 deterministically, and
+            // PSS with the salt rind drew, which only an empty one fixes.
+            let [_, d, p, q] = &private[i % 2];
+            if scheme == "pkcs1" {
+                run.check(
+                    Rind,
+                    "random",
+                    &["rsa-pkcs1-sign", op, &n, d, p, q, &hex(&m)],
+                    &hex(sig.as_ref()),
+                );
+            } else {
+                let unsalted = match op {
+                    "sha256" => SigningAlgorithm::pss_sha256(PssSaltLength::Custom(0)),
+                    "sha384" => SigningAlgorithm::pss_sha384(PssSaltLength::Custom(0)),
+                    _ => SigningAlgorithm::pss_sha512(PssSaltLength::Custom(0)),
+                };
+                let unsalted = key.sign(&unsalted, &m).unwrap();
+                run.check(
+                    Rind,
+                    "random",
+                    &["rsa-pss-sign", op, &n, d, p, q, &hex(&m), "-"],
+                    &hex(unsalted.as_ref()),
+                );
+            }
             let mut bad = sig.as_ref().to_vec();
             let at = run.rng.below(bad.len());
             bad[at] ^= 1 << run.rng.below(8);
@@ -2904,19 +3265,19 @@ fn slhdsa_context(interface: &str, t: &Value) -> String {
 /// inputs. The spec hashes 1,000 to 2,000 times a second, so an `f` set's
 /// signature, of 100,000 to 330,000 hashes, takes one to six minutes, an `s`
 /// set's key, about 300,000, three to six minutes, and its signature, over
-/// 2,000,000, more than a run can spend. The sets are two groups, each a
-/// runner's work in the nightly run, of three `f` sets and three `s` sets, so
-/// that each runs every spec. Without `full`, an `f` set runs one vector of
-/// each of key generation and signing, but for the 256-bit sets, which sign
-/// none, and an `s` set none, and every set two of verification under each
-/// interface, one passing and one failing; with it, an `f` set runs every key
-/// generation vector and one signature, the 128-bit sets one under each
-/// interface, and an `s` set one key generation vector, and every set every
-/// verification vector. Each set signs at random only where it signed a vector,
-/// and makes a key at random only where it ran a key generation vector: one of
-/// each, whatever the random count, since one costs as much as a vector. The
-/// `s` sets' signing runs the algorithms the `f` sets' runs, with their
-/// parameters, which their key generation and verification vectors check.
+/// 2,000,000, more than a run can spend. The twelve sets are one group, a
+/// runner's work in the nightly run. Without `full`, an `f` set runs one
+/// vector of each of key generation and signing, but for the 256-bit sets,
+/// which sign none, and an `s` set none, and every set two of verification
+/// under each interface, one passing and one failing; with it, an `f` set runs
+/// every key generation vector and one signature, the 128-bit sets one under
+/// each interface, and an `s` set one key generation vector, and every set
+/// every verification vector. Each set signs at random only where it signed a
+/// vector, and makes a key at random only where it ran a key generation
+/// vector: one of each, whatever the random count, since one costs as much as
+/// a vector. The `s` sets' signing runs the algorithms the `f` sets' runs,
+/// with their parameters, which their key generation and verification vectors
+/// check.
 fn slhdsa<P: rind::slh_dsa::ParameterSet>(run: &mut Run, set: &str) {
     use rind::slh_dsa::{KeyPair, PublicKey};
     let fast = set.ends_with('f');

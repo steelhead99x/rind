@@ -41,7 +41,11 @@ impl PublicKey {
     pub(crate) fn decompress<'a>(bytes: &[u8], output: &'a mut [u8]) -> Result<&'a [u8], Error> {
         let _entry = low::Entry::new_public();
         let point = AffineMontPoint::from_x962_compressed(bytes)?;
-        let output = output.get_mut(..Self::BYTES).ok_or(Error::WrongLength)?;
+        // A `let`-`else` rather than `ok_or` and `?`, which Aeneas cannot
+        // translate for a mutable borrow, so `proofs/` can prove it.
+        let Some(output) = output.get_mut(..Self::BYTES) else {
+            return Err(Error::WrongLength);
+        };
         output.copy_from_slice(&point.as_bytes_uncompressed());
         Ok(output)
     }
@@ -1268,9 +1272,15 @@ impl Scalar {
 
         // Whether a scalar is in range is public: a key or signature is refused
         // on it, and a rejected nonce candidate says nothing of the one accepted.
-        match low::ct::into_public(reduced.private_eq(&self) & !self.is_zero()) {
-            true => Ok(self),
-            false => Err(KeyFormatError::ScalarOutOfRange.into()),
+        // In words, 0 or 1, each hidden as it is widened: two bools merged
+        // become a condition register bit on PowerPC, which without `isel`
+        // it turns back into a word with a branch.
+        let equal = low::ct::opaque(u64::from(reduced.private_eq(&self)));
+        let zero = low::ct::opaque(u64::from(self.is_zero()));
+        let in_range = equal & (zero ^ 1);
+        match low::ct::into_public(in_range) {
+            1 => Ok(self),
+            _ => Err(KeyFormatError::ScalarOutOfRange.into()),
         }
     }
 
@@ -1397,7 +1407,9 @@ impl Scalar {
 /// The signed digit and sign of a 6-bit Booth window, as the comment above
 /// BoringSSL's `ec_GFp_nistp_recode_scalar_bits` describes.
 fn booth_recode_w5(v: u8) -> (u8, u8) {
-    let sign = !((v >> 5).wrapping_sub(1));
+    // Hidden, so the compiler cannot turn the select below into a branch on
+    // the window, as it does where the CPU has no conditional move.
+    let sign = core::hint::black_box(!((v >> 5).wrapping_sub(1)));
 
     let d = (1u16 << 6).wrapping_sub(v as u16).wrapping_sub(1) as u8;
     let d = (d & sign) | (v & !sign);
