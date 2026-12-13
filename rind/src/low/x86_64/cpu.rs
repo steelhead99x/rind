@@ -1321,30 +1321,31 @@ mod tests {
         };
     }
 
-    /// VG's IFMA ChaCha20-Poly1305 runs wherever the CPU has IFMA, its AVX2
-    /// one only on Arrow Lake from its lengths, and
-    /// aws-lc's everywhere else: on this host, and denied down to the tier
-    /// below.
+    /// VG's IFMA ChaCha20-Poly1305 runs wherever the CPU has IFMA, from
+    /// [`runs_vg`]'s crossovers, its AVX2 one only on Arrow Lake from its
+    /// lengths, and aws-lc's everywhere else: on this host, and denied down to
+    /// the tier below.
     #[test]
     fn vg_chacha20poly1305_runs_by_cpu_and_length() {
         let ifma = available!("avx", "avx2") && available!("avx512f", "avx512vl", "avx512ifma");
         let intel_avx2 =
             !ifma && has(ARROW_LAKE) && available!("avx", "avx2") && !available!("avx512f");
-        let family_19h = has(FAMILY_19H);
-        let lens = [0, 1, 511, 512, 799, 800, 1200, 16384];
+        // Each side of `runs_vg`'s crossovers, which
+        // `chacha20poly1305_dispatch_cutoffs` pins.
+        let lens = [
+            0, 1, 320, 321, 448, 449, 576, 577, 704, 705, 864, 865, 1200, 16384,
+        ];
         let near =
             [INTEL_AVX2_SEAL_FROM, INTEL_AVX2_OPEN_FROM].map(|from| [from.saturating_sub(1), from]);
         for len in lens.into_iter().chain(near.into_iter().flatten()) {
-            let expect = |family_19h_from, intel_from| match () {
-                _ if ifma && (!family_19h || len >= family_19h_from) => {
-                    Some(VgChaCha20Poly1305::Ifma)
-                }
+            let expect = |seal, intel_from| match () {
+                _ if ifma && runs_vg(features(), len, seal) => Some(VgChaCha20Poly1305::Ifma),
                 _ if intel_avx2 && len >= intel_from => Some(VgChaCha20Poly1305::Avx2),
                 _ => None,
             };
             let seal = HaveVgChaCha20Poly1305::check_seal(len).map(HaveVgChaCha20Poly1305::routine);
             let open = HaveVgChaCha20Poly1305::check_open(len).map(HaveVgChaCha20Poly1305::routine);
-            assert_eq!(seal, expect(800, INTEL_AVX2_SEAL_FROM), "seal {len}");
+            assert_eq!(seal, expect(true, INTEL_AVX2_SEAL_FROM), "seal {len}");
             // Written out rather than read from `intel_avx2_open_from`, so a
             // mutant of it changes only the dispatch.
             let open_from = if cfg!(feature = "__ctgrind") {
@@ -1352,7 +1353,7 @@ mod tests {
             } else {
                 INTEL_AVX2_OPEN_FROM
             };
-            assert_eq!(open, expect(512, open_from), "open {len}");
+            assert_eq!(open, expect(false, open_from), "open {len}");
         }
     }
 
