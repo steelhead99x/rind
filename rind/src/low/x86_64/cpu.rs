@@ -1332,7 +1332,9 @@ mod tests {
             !ifma && has(ARROW_LAKE) && available!("avx", "avx2") && !available!("avx512f");
         // Each side of `runs_vg`'s crossovers, which
         // `chacha20poly1305_dispatch_cutoffs` pins.
-        let lens = [0, 1, 320, 321, 448, 449, 576, 577, 704, 705, 864, 865, 1200, 16384];
+        let lens = [
+            0, 1, 320, 321, 448, 449, 576, 577, 704, 705, 864, 865, 1200, 16384,
+        ];
         let near =
             [INTEL_AVX2_SEAL_FROM, INTEL_AVX2_OPEN_FROM].map(|from| [from.saturating_sub(1), from]);
         for len in lens.into_iter().chain(near.into_iter().flatten()) {
