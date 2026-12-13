@@ -1460,7 +1460,8 @@ AVX-512 seal and open instead, which took 0.91-0.99x the 512-bit kernel's
 time there from 9 to 16 KB, but 0.98-1.05x at 6 to 8 KB and 1.06-1.33x at 2 to 5 KB. Their key context
 holds 48 powers of the hash key, whose preparation doubled key setup's time
 (75-95 to 160-190 ns), so a key makes it on its first message that long, and
-a key that never sees one never does. On Granite Rapids
+a key that never sees one never does. If allocation fails, the key uses
+BoringSSL's kernel for its remaining lifetime. On Granite Rapids
 ([#955](https://github.com/kixel-ai/rind/pull/955)) they lost below 12 KB
 and won above only with AES-128 and AES-192, so other CPUs keep the 512-bit kernel.
 Below 256 bytes, Vale's AES-GCM opens on VAES cores without AVX-512, where it
