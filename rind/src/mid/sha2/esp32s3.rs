@@ -10,6 +10,7 @@ use super::{Blockwise, Sha512Context, UpdateBlocks, pad, split_tail};
 use crate::low::esp32s3_sha512;
 
 const BLOCK: usize = Sha512Context::BLOCK_SZ;
+const BATCH_BLOCKS: usize = 128;
 
 #[derive(Clone, Copy)]
 struct State {
@@ -37,7 +38,7 @@ impl State {
 
 impl UpdateBlocks for State {
     fn update_blocks(&mut self, blocks: &[u8]) {
-        for batch in blocks.as_chunks::<BLOCK>().0.chunks(32) {
+        for batch in blocks.as_chunks::<BLOCK>().0.chunks(BATCH_BLOCKS) {
             esp32s3_sha512::compress(&mut self.words, batch, self.blocks == 0);
             self.blocks = self.blocks.saturating_add(batch.len() as u64);
         }
@@ -83,21 +84,21 @@ impl Context {
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
     use super::super::Sha512Context;
-    use super::{BLOCK, Context};
+    use super::{BATCH_BLOCKS, BLOCK, Context};
 
     /// The driver's contract, in software: it starts from SHA-512's initial
-    /// value on the first batch, else from `words`, takes at most 32 blocks,
+    /// value on the first batch, else from `words`, takes a bounded batch,
     /// and leaves the digest bytes in little-endian bus words.
     pub(super) mod esp32s3_sha512 {
         use super::super::super::Sha512State;
-        use super::super::BLOCK;
+        use super::super::{BATCH_BLOCKS, BLOCK};
 
         #[expect(
             clippy::arithmetic_side_effects,
             reason = "i < 8 indexes 2 * i + 1 < 16 words"
         )]
         pub(crate) fn compress(words: &mut [u32; 16], blocks: &[[u8; BLOCK]], first: bool) {
-            assert!(!blocks.is_empty() && blocks.len() <= 32);
+            assert!(!blocks.is_empty() && blocks.len() <= BATCH_BLOCKS);
             let mut h = Sha512State::new().h;
             if !first {
                 for (i, h) in h.iter_mut().enumerate() {
@@ -139,17 +140,28 @@ mod tests {
     }
 
     // Padding at 111 and 112 bytes, compression at 127 and 128, and the
-    // 32-block batch edge at 4,096 bytes.
+    // acquisition boundary, including a message that takes multiple batches.
     #[test]
     fn one_shot_and_split_updates_match_software() {
-        let lengths = (0..=3 * BLOCK).chain([4095, 4096, 4097, 33 * BLOCK + 5, 70 * BLOCK]);
+        let batch = BATCH_BLOCKS * BLOCK;
+        let lengths = (0..=3 * BLOCK).chain([
+            4095,
+            4096,
+            4097,
+            33 * BLOCK + 5,
+            70 * BLOCK,
+            batch - 1,
+            batch,
+            batch + 1,
+            2 * batch + 5,
+        ]);
         for len in lengths {
             let m = message(len);
             let expected = software(&m);
             let mut ctx = Context::new();
             ctx.update(&m);
             assert_eq!(ctx.finish(), expected, "len {len}");
-            for split in [1, 111, 112, 127, 128, 129, 4096] {
+            for split in [1, 111, 112, 127, 128, 129, 4096, batch] {
                 if split > len {
                     continue;
                 }
