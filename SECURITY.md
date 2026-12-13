@@ -56,7 +56,7 @@ C5.1.3.3 and B1.5.6), which we have not tested on hardware.
 A confirmed vulnerability is fixed in the private GitHub security advisory
 its report opened, and rind requests its CVE through that advisory, from
 GitHub as the CVE Numbering Authority, before publishing it with the fixed
-releases. [security.txt](https://rind.kixel.ai/.well-known/security.txt)
+releases. [security.txt](https://rind.kixel.me/.well-known/security.txt)
 points scanners here.
 
 ## Supply chain

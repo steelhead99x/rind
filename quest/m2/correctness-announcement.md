@@ -1,8 +1,8 @@
-# [XS] The correctness post and rind.kixel.ai are announced
+# [XS] The correctness post and rind.kixel.me are announced
 
 ## Goal
 
-The maintainer's second blog post, about how rind is verified, is published, and it and `rind.kixel.ai` are announced together.
+The maintainer's second blog post, about how rind is verified, is published, and it and `rind.kixel.me` are announced together.
 
 ## Plan
 

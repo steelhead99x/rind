@@ -71,8 +71,7 @@ Outside the model:
   Apple asks, so no instruction after it runs speculatively without DIT. On
   other aarch64 cores, where rind sets DIT too, it adds none and relies on
   the Arm architecture (Arm ARM DDI 0487 M.d, C5.1.3.3 and B1.5.6),
-  untested on hardware. The FIPS module's code keeps Apple's barrier on
-  every target, its glibc Linux cores included. `admin/dit-disasm` checks
+  untested on hardware. `admin/dit-disasm` checks
   the emitted sequence per target; benchmarks/apple-dit-barrier.md collects
   the sources.
 - A compromised toolchain, build machine, or dependency. `cargo deny`

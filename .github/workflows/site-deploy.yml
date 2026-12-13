@@ -1,6 +1,6 @@
 name: Site deploy
 
-# Builds site/ from main and deploys it to rind.kixel.ai, the Worker
+# Builds site/ from main and deploys it to rind.kixel.me, the Worker
 # site/deploy/wrangler.jsonc describes. Every merge deploys, since the site
 # reads and links files across the repository. A release deploys again once it
 # finishes, because its version bump merges before the crates publish, so the
@@ -40,7 +40,7 @@ jobs:
     # that names it.
     environment:
       name: site
-      url: https://rind.kixel.ai
+      url: https://rind.kixel.me
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         timeout-minutes: 1

@@ -174,8 +174,8 @@ them. Builds for `x86_64` macOS are untested.
   more stack; ML-DSA still rebuilds its expansion on each use. Neither path
   needs a critical section. An RSA public key encodes its PKCS#1 DER at load
   there, and on every bare-metal target, ESP-IDF and the other real-time
-  OSes, and in the FIPS module. On Unix and Windows it encodes it on first
-  use into a `WaitOnce`, rind's one wait outside the FIPS module's DRBG lock:
+  OSes. On Unix and Windows it encodes it on first use into a `WaitOnce`,
+  rind's one wait:
   a use racing another thread's encoding spins until it is done.
 
 - An RSA public key encodes its PKCS#1 DER on first use, into a `WaitOnce`,
@@ -272,8 +272,7 @@ them. Builds for `x86_64` macOS are untested.
   digest API from a task that can block on the SDK lock, outside critical
   sections and interrupt handlers.
   Active digests save their state between calls so they can share the
-  engine with mbedTLS. rind's HMAC and HKDF and the FIPS module keep their
-  software paths. Every SHA-512 hash through `rind::digest`, or through an
+  engine with mbedTLS. rind's HMAC and HKDF keep their software paths. Every SHA-512 hash through `rind::digest`, or through an
   adapter built on it, uses the peripheral with the same task-only
   restriction: that includes OPAQUE's Ristretto255 transcript, P-521
   signing in `rind-aws-lc-rs` and multipart P-521 signing in
