@@ -646,6 +646,22 @@ class Verified(unittest.TestCase):
                     self.assertEqual(br.proof_for(table, "rind", row, h) is not None, proven)
                 self.assertIsNotNone(br.proof_for(table, "rind", "p256-ecdsa-verify", h))
 
+    def test_aarch64_vrf_p256_needs_the_wide_schedules(self):
+        # The proof of proving and verifying composes s2n-bignum's _alt scalar multiplications; a
+        # narrow-multiplier core runs the _narrow ones, which it does not cover.
+        table = br.load_verified()
+        base = {"aes": 1, "pmull": 1, "sha2": 1}
+        for cpuid, proven in [(base | {"wide_mul": 1}, True), (base | {"wide_mul": 0}, False), (base, False)]:
+            h = {"cpu": {"arch": "aarch64"}, "os": "Linux", "rind_cpu": {"cpuid": cpuid}, "main": "HEAD"}
+            for row in ("vrf-p256-prove", "vrf-p256-verify"):
+                with self.subTest(cpuid=cpuid, row=row):
+                    self.assertEqual(br.proof_for(table, "rind", row, h) is not None, proven)
+        # A macOS probe from before `wide_mul` still ran the wide schedules:
+        # off Linux rind always selects them.
+        h = {"cpu": {"arch": "aarch64"}, "os": "macOS 15.1", "rind_cpu": {"cpuid": base}, "main": "HEAD"}
+        for row in ("vrf-p256-prove", "vrf-p256-verify"):
+            self.assertIsNotNone(br.proof_for(table, "rind", row, h))
+
     def test_aarch64_p256_results_before_the_selection_ran_vg(self):
         table = br.load_verified()
         h = {"cpu": {"arch": "aarch64"}, "os": "Linux", "rind_cpu": {"cpuid": {"wide_mul": 0}}, "main": br.P256_VG_ONLY}
