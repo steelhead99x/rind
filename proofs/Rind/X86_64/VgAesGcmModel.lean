@@ -10,16 +10,22 @@ open Aeneas Aeneas.Std Result rind.vale
 
 On Zen 5, `GhashTableAvx512::new` gives each key a `LazyVgKey`, a cell that
 the key's first long message fills with the context `VgKey::new` makes and
-later messages reuse. A filled cell's `get` returns the context it holds
-without reading its key argument, so `get` is opaque (`FunsExternal`) and
-`Rind.X86_64.VgAesGcm`'s prepare axiom states what it returns only on a cell
-`VgCellFor` its key: empty, or holding the context `VgKey::new` made for that
-key (`VgCtxOf`, quoting the Rust). `Rind.X86_64.AesGcmVaes` carries the
-invariant from `AesGcm::new`, where the table's cell is made beside its key,
-taking that `LazyVgKey::with` makes an empty cell (`RunsVaesAesGcm`) as a
-hypothesis, as the Rust it quotes is opaque to Aeneas. `get` takes `&self`,
-so the Lean model cannot see it fill the cell; the invariant still holds
-after it, as what it stores is the context of the key the invariant names.
+later messages reuse. The context is only a speedup, so the cell allocates it
+fallibly: if the allocator refuses, the cell stores a `FAILED` marker instead,
+and that key's long messages take BoringSSL's kernel from then on without
+trying again. So a cell is in one of three states: empty, made, or failed. A
+filled cell's `get` returns the context it holds, or `None` for a failed
+one, without reading its key argument, so `get` is opaque (`FunsExternal`)
+and `Rind.X86_64.VgAesGcm`'s prepare axiom states what it returns only on a
+cell `VgCellFor` its key: empty, holding the context `VgKey::new` made for
+that key (`VgCtxOf`, quoting the Rust), or failed. On an empty cell `get`
+returns a context for the key or `None`, on a made one that context, and on a
+failed one `None`. `Rind.X86_64.AesGcmVaes` carries the invariant from
+`AesGcm::new`, where the table's cell is made beside its key, taking that
+`LazyVgKey::with` makes an empty cell (`RunsVaesAesGcm`) as a hypothesis, as
+the Rust it quotes is opaque to Aeneas. `get` takes `&self`, so the Lean model
+cannot see it fill the cell; the invariant still holds after it, as what it
+stores is the context of the key the invariant names or the marker.
 -/
 
 namespace rind.x86_64
@@ -43,49 +49,91 @@ pub(crate) struct LazyVgKey {
 -/
 opaque VgCellEmpty (c : low.x86_64.aes_gcm_vg.LazyVgKey) : Prop
 
-/-- The cell holds the `VgKey` that `VgKey::new` made for a key with `key`'s
-round keys, as `init` stores it and `get` then returns it:
+/-- The cell holds the marker `init` stores when the allocator refused the
+context, so `get` returns `None`, and the dispatcher runs BoringSSL's kernel,
+from then on. `place` makes the one allocation of a context, and `ready`
+reads a filled cell:
 
 ```rust
-    pub(crate) fn get(&self, key: &HwKey) -> &VgKey {
+const FAILED: *mut VgKey = ptr::without_provenance_mut(usize::MAX);
+
+    fn ready(&self, ctx: *mut VgKey) -> Option<&VgKey> {
+        if ptr::eq(ctx, FAILED) {
+            None
+        } else {
+            // SAFETY: a pointer other than null and `FAILED` is a block from
+            // `place` this cell owns, freed only by `wipe`, which takes
+            // `&mut self`.
+            Some(unsafe { &*ctx })
+        }
+    }
+
+fn place(make: impl FnOnce() -> VgKey) -> *mut VgKey {
+    let layout = Layout::new::<VgKey>();
+    // SAFETY: `VgKey` is not zero-sized, so `layout`'s size is not zero.
+    // A null return is failure; this does not abort.
+    let ptr = unsafe { alloc::alloc::alloc(layout).cast::<VgKey>() };
+    if ptr.is_null() {
+        return FAILED;
+    }
+    // SAFETY: `ptr` is a unique block of `layout`'s size, aligned for
+    // `VgKey`, and `VgKey` has no destructor.
+    unsafe { ptr.write(make()) };
+    ptr
+}
+
+```
+-/
+opaque VgCellFailed (c : low.x86_64.aes_gcm_vg.LazyVgKey) : Prop
+
+/-- The cell holds the `VgKey` that `VgKey::new` made for a key with `key`'s
+round keys, as `init` stores it when `allocate` succeeds and `get` then
+returns it:
+
+```rust
+    pub(crate) fn get(&self, key: &HwKey) -> Option<&VgKey> {
         let ctx = self.ctx.load(Ordering::Acquire);
         if !ctx.is_null() {
-            // SAFETY: a non-null pointer is a leaked `Box` this cell owns,
-            // freed only by `wipe`, which takes `&mut self`.
-            return unsafe { &*ctx };
+            return self.ready(ctx);
         }
         self.init(key)
     }
 
-    fn init(&self, key: &HwKey) -> &VgKey {
-        let new = Box::into_raw(Box::new(VgKey::new(key, self.token)));
+    fn init(&self, key: &HwKey) -> Option<&VgKey> {
+        // One failure decides the key: a later record does not pay for
+        // another attempt.
+        let new = self.allocate(key);
         // Two threads may race to make it: the first one stored wins, and
-        // the other wipes and frees its own.
+        // the other wipes and frees its own. A failure stored first stands,
+        // and a context the loser allocated is freed.
         match self
             .ctx
             .compare_exchange(ptr::null_mut(), new, Ordering::AcqRel, Ordering::Acquire)
         {
-            // SAFETY: `new` is now this cell's, as above.
-            Ok(_) => unsafe { &*new },
+            Ok(_) => self.ready(new),
             Err(won) => {
-                // SAFETY: `new` came from `Box::into_raw` and was never
-                // shared; `won` is this cell's, as above.
-                unsafe {
-                    free(new);
-                    &*won
+                if !ptr::eq(new, FAILED) {
+                    // SAFETY: `new` came from `allocate` and was never shared.
+                    unsafe { free(new) };
                 }
+                self.ready(won)
             }
         }
+    }
+
+    fn allocate(&self, key: &HwKey) -> *mut VgKey {
+        place(|| VgKey::new(key, self.token))
     }
 
 ```
 -/
 opaque VgCellHolds (c : low.x86_64.aes_gcm_vg.LazyVgKey) (key : low.x86_64.aes.HwKey) : Prop
 
-/-- The cell's invariant for the key it belongs to: empty, or holding that
-key's context, so `get` with that key returns that key's context. -/
+/-- The cell's invariant for the key it belongs to: empty, holding that key's
+context, or failed, so `get` with that key returns that key's context or
+`None`. -/
 def VgCellFor (c : low.x86_64.aes_gcm_vg.LazyVgKey) (key : low.x86_64.aes.HwKey) : Prop :=
-  VgCellEmpty c ∨ VgCellHolds c key
+  VgCellEmpty c ∨ VgCellHolds c key ∨ VgCellFailed c
 
 /-- The context bytes before VG computes the powers. x86 stores each round
 key and the hash subkey least significant byte first. -/
