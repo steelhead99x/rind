@@ -11,6 +11,9 @@
 //! digests, then prints `DONE` and idles. admin/hw/esp32s3-sha512-hw.sh reads
 //! every line; each starts with a fixed keyword.
 
+#[cfg(feature = "lock-probe")]
+mod lock_probe;
+
 use std::ffi::{c_int, c_void};
 use std::hint::black_box;
 use std::sync::Arc;
@@ -633,6 +636,8 @@ fn main() {
         "SHA512-HW v1 label={label} hw={} mhz={mhz} psram={psram} phase={phase} rounds={rounds} window_ms={ms}",
         u8::from(HW)
     );
+    #[cfg(feature = "lock-probe")]
+    lock_probe::run(mhz);
     if phase == 1 {
         let mut totals = (0, 0);
         kats(&mut totals);

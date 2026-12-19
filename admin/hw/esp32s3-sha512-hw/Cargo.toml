@@ -19,6 +19,7 @@ publish = false
 
 [features]
 hw = ["rind/esp32s3-sha512-hardware"]
+lock-probe = ["hw"]
 
 [dependencies]
 rind = { path = "../../../rind", default-features = false }
