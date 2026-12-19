@@ -791,7 +791,7 @@ Setting DIT around each call, as rind does for a caller holding no `rind::cpu::D
 | ChaCha20-Poly1305 seal, 32 B | 151 ns ✓ | 176 ns | 213 ns | 152 ns | 195 ns | 365 ns | 170 ns ✓ |
 | ChaCha20-Poly1305 seal, 1350 B | 729 ns ✓ | 767 ns | 828 ns | 749 ns | 1.31 µs | 1.75 µs | 1.96 µs ✓ |
 | ChaCha20-Poly1305 seal, 16 KB | 5.44 µs ✓ | 7.66 µs | 7.37 µs | 7.56 µs | 13.75 µs | 14.58 µs | 21.89 µs ✓ |
-| X25519 | 16.39 µs | 17.66 µs ◐ | 36.00 µs | 24.28 µs | 16.47 µs ◐ | 28.21 µs | 36.99 µs ✓ |
+| X25519 | 16.39 µs ✓ | 17.66 µs ◐ | 36.00 µs | 24.28 µs | 16.47 µs ◐ | 28.21 µs | 36.99 µs ✓ |
 | P-256 ECDH | 25.23 µs ✓ | 28.44 µs | 49.70 µs | 32.08 µs | 30.95 µs | 186.15 µs | 182.64 µs ✓ |
 | P-384 ECDH | 85.62 µs ✓ | 103.81 µs | 278.20 µs | 409.05 µs | 153.19 µs | 502.49 µs | - |
 | P-521 ECDH | 129.54 µs | 141.46 µs | 245.06 µs | - | - | 367.90 µs | - |
@@ -804,8 +804,8 @@ Setting DIT around each call, as rind does for a caller holding no `rind::cpu::D
 | ML-KEM-512 key generation | 4.10 µs ✓ | 5.08 µs | - | - | - | - | 6.45 µs |
 | ML-KEM-512 encapsulate | 4.27 µs ? | 5.66 µs | - | - | - | - | 5.38 µs |
 | ML-KEM-512 decapsulate | 3.21 µs ✓ | 5.03 µs | - | - | - | - | 5.47 µs |
-| Ed25519 sign | 3.86 µs | 4.12 µs ◐ | 16.57 µs | 7.00 µs | 4.13 µs ◐ | 8.54 µs | 21.94 µs ✓ |
-| Ed25519 verify | 13.44 µs | 18.39 µs ◐ | 40.24 µs | 19.92 µs | 16.53 µs ◐ | 17.05 µs | 29.22 µs ✓ |
+| Ed25519 sign | 3.86 µs ✓ | 4.12 µs ◐ | 16.57 µs | 7.00 µs | 4.13 µs ◐ | 8.54 µs | 21.94 µs ✓ |
+| Ed25519 verify | 13.44 µs ✓ | 18.39 µs ◐ | 40.24 µs | 19.92 µs | 16.53 µs ◐ | 17.05 µs | 29.22 µs ✓ |
 | P-256 ECDSA sign | 6.80 µs ✓ | 11.23 µs | 12.40 µs | 10.99 µs | 8.60 µs | 45.47 µs | 111.20 µs ✓ |
 | P-256 ECDSA verify | 21.00 µs ✓ | 27.54 µs | - | 29.00 µs | 28.21 µs | 154.26 µs | 271.91 µs ✓ |
 | P-256 ECDSA verify, DER signature | 21.00 µs ✓ | 26.76 µs | 41.67 µs | 29.00 µs | - | 153.34 µs | - |
@@ -930,9 +930,9 @@ Setting DIT around each call, as rind does for a caller holding no `rind::cpu::D
 | AES-128-GCM seal, 1350 B, DIT set per call | 198 ns ✓ | - | - | - | - | - | - |
 | ChaCha20-Poly1305 seal, 32 B, DIT set per call | 190 ns ✓ | - | - | - | - | - | - |
 | ChaCha20-Poly1305 seal, 1350 B, DIT set per call | 750 ns ✓ | - | - | - | - | - | - |
-| X25519, DIT set per call | 16.52 µs | - | - | - | - | - | - |
-| Ed25519 sign, DIT set per call | 3.95 µs | - | - | - | - | - | - |
-| Ed25519 verify, DIT set per call | 13.57 µs | - | - | - | - | - | - |
+| X25519, DIT set per call | 16.52 µs ✓ | - | - | - | - | - | - |
+| Ed25519 sign, DIT set per call | 3.95 µs ✓ | - | - | - | - | - | - |
+| Ed25519 verify, DIT set per call | 13.57 µs ✓ | - | - | - | - | - | - |
 | P-256 ECDSA sign, DIT set per call | 6.84 µs ✓ | - | - | - | - | - | - |
 | P-256 ECDSA verify, DIT set per call | 20.88 µs ✓ | - | - | - | - | - | - |
 | one record, AES-128-GCM, 64 B, DIT set per call | 243 ns | - | - | - | - | - | - |
@@ -971,7 +971,7 @@ Setting DIT around each call, as rind does for a caller holding no `rind::cpu::D
 | ChaCha20-Poly1305 seal, 32 B | 151 ns ✓ | 160 ns | 207 ns | 130 ns | 186 ns | 369 ns | 167 ns ✓ |
 | ChaCha20-Poly1305 seal, 1350 B | 680 ns ✓ | 729 ns | 782 ns | 716 ns | 1.23 µs | 1.72 µs | 1.89 µs ✓ |
 | ChaCha20-Poly1305 seal, 16 KB | 5.13 µs ✓ | 7.23 µs | 6.96 µs | 7.22 µs | 12.74 µs | 14.04 µs | 20.89 µs ✓ |
-| X25519 | 15.67 µs | 17.02 µs ◐ | 28.87 µs | 23.38 µs | 15.62 µs ◐ | 26.71 µs | 33.64 µs ✓ |
+| X25519 | 15.67 µs ✓ | 17.02 µs ◐ | 28.87 µs | 23.38 µs | 15.62 µs ◐ | 26.71 µs | 33.64 µs ✓ |
 | P-256 ECDH | 23.61 µs ✓ | 26.92 µs | 45.88 µs | 29.99 µs | 27.41 µs | 129.15 µs | 165.68 µs ✓ |
 | P-384 ECDH | 80.25 µs ✓ | 96.85 µs | 743.75 µs | 350.69 µs | 139.68 µs | 420.67 µs | - |
 | P-521 ECDH | 124.53 µs | 135.14 µs | 1.64 ms | - | - | 368.22 µs | - |
@@ -984,8 +984,8 @@ Setting DIT around each call, as rind does for a caller holding no `rind::cpu::D
 | ML-KEM-512 key generation | 4.12 µs ✓ | 5.36 µs | - | - | - | - | 6.34 µs |
 | ML-KEM-512 encapsulate | 4.22 µs ? | 5.87 µs | - | - | - | - | 5.31 µs |
 | ML-KEM-512 decapsulate | 2.95 µs ✓ | 4.63 µs | - | - | - | - | 4.99 µs |
-| Ed25519 sign | 3.61 µs | 3.83 µs ◐ | 13.26 µs | 6.51 µs | 3.85 µs ◐ | 7.70 µs | 19.95 µs ✓ |
-| Ed25519 verify | 11.99 µs | 16.61 µs ◐ | 33.64 µs | 18.61 µs | 14.88 µs ◐ | 15.79 µs | 27.09 µs ✓ |
+| Ed25519 sign | 3.61 µs ✓ | 3.83 µs ◐ | 13.26 µs | 6.51 µs | 3.85 µs ◐ | 7.70 µs | 19.95 µs ✓ |
+| Ed25519 verify | 11.99 µs ✓ | 16.61 µs ◐ | 33.64 µs | 18.61 µs | 14.88 µs ◐ | 15.79 µs | 27.09 µs ✓ |
 | P-256 ECDSA sign | 6.31 µs ✓ | 10.85 µs | 11.29 µs | 10.31 µs | 7.98 µs | 33.63 µs | 106.18 µs ✓ |
 | P-256 ECDSA verify | 19.55 µs ✓ | 25.22 µs | - | 26.95 µs | 24.78 µs | 100.56 µs | 258.66 µs ✓ |
 | P-256 ECDSA verify, DER signature | 19.55 µs ✓ | 24.92 µs | 38.44 µs | 26.95 µs | - | 100.98 µs | - |
@@ -1110,9 +1110,9 @@ Setting DIT around each call, as rind does for a caller holding no `rind::cpu::D
 | AES-128-GCM seal, 1350 B, DIT set per call | 187 ns ✓ | - | - | - | - | - | - |
 | ChaCha20-Poly1305 seal, 32 B, DIT set per call | 192 ns ✓ | - | - | - | - | - | - |
 | ChaCha20-Poly1305 seal, 1350 B, DIT set per call | 704 ns ✓ | - | - | - | - | - | - |
-| X25519, DIT set per call | 15.65 µs | - | - | - | - | - | - |
-| Ed25519 sign, DIT set per call | 3.64 µs | - | - | - | - | - | - |
-| Ed25519 verify, DIT set per call | 11.90 µs | - | - | - | - | - | - |
+| X25519, DIT set per call | 15.65 µs ✓ | - | - | - | - | - | - |
+| Ed25519 sign, DIT set per call | 3.64 µs ✓ | - | - | - | - | - | - |
+| Ed25519 verify, DIT set per call | 11.90 µs ✓ | - | - | - | - | - | - |
 | P-256 ECDSA sign, DIT set per call | 6.39 µs ✓ | - | - | - | - | - | - |
 | P-256 ECDSA verify, DIT set per call | 19.48 µs ✓ | - | - | - | - | - | - |
 | one record, AES-128-GCM, 64 B, DIT set per call | 234 ns | - | - | - | - | - | - |
@@ -1313,7 +1313,7 @@ rind-rustls on all 6 logical CPUs runs full handshakes at 3.9 times and resumed 
 | ChaCha20-Poly1305 seal, 32 B | 534 ns ✓ | 558 ns | 857 ns | 540 ns | 574 ns | 1.24 µs | 726 ns ✓ |
 | ChaCha20-Poly1305 seal, 1350 B | 3.18 µs ✓ | 3.27 µs | 4.00 µs | 3.24 µs | 4.65 µs | 7.51 µs | 7.44 µs ✓ |
 | ChaCha20-Poly1305 seal, 16 KB | 29.27 µs ✓ | 32.18 µs | 37.54 µs | 32.16 µs | 48.92 µs | 61.43 µs | 80.16 µs ✓ |
-| X25519 | 75.94 µs | 96.10 µs ◐ | 145.48 µs | 116.72 µs | 75.74 µs ◐ | 131.96 µs | 176.41 µs ✓ |
+| X25519 | 75.94 µs ✓ | 96.10 µs ◐ | 145.48 µs | 116.72 µs | 75.74 µs ◐ | 131.96 µs | 176.41 µs ✓ |
 | P-256 ECDH | 122.42 µs ✓ | 164.13 µs | 222.14 µs | 135.52 µs | 139.25 µs | 671.54 µs | 680.94 µs ✓ |
 | P-384 ECDH | 416.58 µs ✓ | 563.58 µs | 3.41 ms | 1.62 ms | 709.98 µs | 2.15 ms | - |
 | P-521 ECDH | 707.44 µs | 1.09 ms | 8.36 ms | - | - | 1.75 ms | - |
@@ -1326,8 +1326,8 @@ rind-rustls on all 6 logical CPUs runs full handshakes at 3.9 times and resumed 
 | ML-KEM-512 key generation | 19.52 µs ✓ | 22.67 µs | - | - | - | - | 44.68 µs |
 | ML-KEM-512 encapsulate | 20.26 µs ? | 25.24 µs | - | - | - | - | 41.90 µs |
 | ML-KEM-512 decapsulate | 16.47 µs ✓ | 29.32 µs | - | - | - | - | 45.50 µs |
-| Ed25519 sign | 17.54 µs | 24.10 µs ◐ | 55.95 µs | 38.76 µs | 18.03 µs ◐ | 35.26 µs | 118.09 µs ✓ |
-| Ed25519 verify | 59.61 µs | 124.00 µs ◐ | 173.26 µs | 98.10 µs | 81.61 µs ◐ | 89.57 µs | 148.20 µs ✓ |
+| Ed25519 sign | 17.54 µs ✓ | 24.10 µs ◐ | 55.95 µs | 38.76 µs | 18.03 µs ◐ | 35.26 µs | 118.09 µs ✓ |
+| Ed25519 verify | 59.61 µs ✓ | 124.00 µs ◐ | 173.26 µs | 98.10 µs | 81.61 µs ◐ | 89.57 µs | 148.20 µs ✓ |
 | P-256 ECDSA sign | 28.55 µs ✓ | 37.44 µs | 55.18 µs | 39.50 µs | 36.52 µs | 155.02 µs | 245.10 µs ✓ |
 | P-256 ECDSA verify | 103.36 µs ✓ | 120.70 µs | 184.77 µs | 124.85 µs | 126.90 µs | 586.33 µs | 573.54 µs ✓ |
 | P-256 ECDSA verify, DER signature | - | - | - | - | - | - | - |
@@ -2065,7 +2065,7 @@ A ✓ means a published, machine-checked proof shows that all the code computing
 | ✓ | rind | `vrf-edwards25519-prove`, `vrf-edwards25519-verify` | aarch64 without sha3 on Linux | [Source](https://github.com/kixel-ai/rind/blob/main/proofs/Rind/X86_64/VrfEdwards.lean) · [Coverage](https://rind.kixel.me/verified#proof-101) |
 | ✓ | rind | `vrf-p256-prove`, `vrf-p256-verify` | x86_64 with sha, ssse3, sse4.1 | [Source](https://github.com/kixel-ai/rind/blob/main/proofs/Rind/X86_64/VrfP256.lean) · [Coverage](https://rind.kixel.me/verified#proof-102) |
 | ✓ | rind | `vrf-p256-prove`, `vrf-p256-verify` | x86_64 with avx, avx2, bmi1, bmi2, popcnt, ssse3 without sha | [Source](https://github.com/kixel-ai/rind/blob/main/proofs/Rind/X86_64/VrfP256.lean) · [Coverage](https://rind.kixel.me/verified#proof-103) |
-| ✓ | rind | `vrf-p256-prove`, `vrf-p256-verify` | aarch64 with aes, pmull, sha2 | [Source](https://github.com/kixel-ai/rind/blob/main/proofs/Rind/X86_64/VrfP256.lean) · [Coverage](https://rind.kixel.me/verified#proof-104) |
+| ✓ | rind | `vrf-p256-prove`, `vrf-p256-verify` | aarch64 with aes, pmull, sha2, wide_mul | [Source](https://github.com/kixel-ai/rind/blob/main/proofs/Rind/X86_64/VrfP256.lean) · [Coverage](https://rind.kixel.me/verified#proof-104) |
 | ✓ | rind | `oprf-ristretto255-blind`, `oprf-ristretto255-evaluate`, `oprf-ristretto255-finalize` | x86_64 with intel, avx, ssse3 without avx2 | [Source](https://github.com/kixel-ai/rind/blob/main/proofs/Rind/X86_64/OprfRistretto.lean) · [Coverage](https://rind.kixel.me/verified#proof-105) |
 | ✓ | rind | `oprf-ristretto255-blind`, `oprf-ristretto255-evaluate`, `oprf-ristretto255-finalize` | x86_64 with avx, avx2, bmi1, bmi2, popcnt, ssse3, adx without zen3, coffee_lake_u0 | [Source](https://github.com/kixel-ai/rind/blob/main/proofs/Rind/X86_64/OprfRistretto.lean) · [Coverage](https://rind.kixel.me/verified#proof-106) |
 | ✓ | rind | `oprf-ristretto255-blind`, `oprf-ristretto255-evaluate`, `oprf-ristretto255-finalize` | x86_64 with avx, avx2, bmi1, bmi2, popcnt, ssse3, adx, coffee_lake_u0 | [Source](https://github.com/kixel-ai/rind/blob/main/proofs/Rind/X86_64/OprfRistretto.lean) · [Coverage](https://rind.kixel.me/verified#proof-107) |
