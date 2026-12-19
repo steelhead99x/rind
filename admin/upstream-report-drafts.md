@@ -163,7 +163,7 @@ Offers of fork changes to kixel-ai/rind (three when written; the Zen 5 cache off
 
 ##### Zen 5 AES-GCM cache (withdrawn)
 
-Withdrawn: the fork no longer has this change. The sync with kixel-ai/rind 308677eb ([steelhead99x/rind#481](https://github.com/steelhead99x/rind/pull/481)) dropped it in favor of upstream's `LazyVgKey`. That `LazyVgKey` is infallible, and upstream's `proofs/Rind/X86_64/VgAesGcmModel.lean` quotes it and proves it: the fallible form changes `get` to return an `Option`, which that proof does not cover. Like upstream, the fork now aborts if this allocation fails. The draft below is kept as a record of what was offered.
+Withdrawn: the fork no longer has this change. The sync with kixel-ai/rind 308677eb ([steelhead99x/rind#481](https://github.com/steelhead99x/rind/pull/481)) dropped it in favor of upstream's `LazyVgKey`. That `LazyVgKey` is infallible, and upstream's `proofs/Rind/X86_64/VgAesGcmModel.lean` quotes it and proves it: the fallible form changes `get` to return an `Option`, which that proof does not cover. Like upstream, the fork now aborts if this allocation fails. The draft below is kept as a record of what was offered. [steelhead99x/rind#487](https://github.com/steelhead99x/rind/pull/487) restored it, and extended `VgAesGcmModel.lean` to the failed cell, with an `Option` from `get`. The offer stays withdrawn until the maintainer decides to make it again.
 
 Title: aes-gcm: the Zen 5 key cache aborts when it cannot allocate; the fork falls back to BoringSSL's kernel
 
