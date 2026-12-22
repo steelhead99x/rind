@@ -7,7 +7,9 @@
 //! blocks into 128-bit SSE2 words wherever the target enables SSE2 at compile
 //! time: on x86_64 CPUs without SSSE3, and in the portable backend on x86 and
 //! x86_64, since AGENTS.md lets a backend require the CPU features its target
-//! enables at compile time. Elsewhere in the portable backend, which armv7
+//! enables at compile time. Where little-endian aarch64 runs the portable
+//! backend with NEON enabled at compile time, it bitslices eight into NEON
+//! words the same way. Elsewhere in the portable backend, which armv7
 //! without the crypto extension runs, it bitslices four blocks into 64-bit
 //! words on 64-bit targets and two into 32-bit words otherwise, as aws-lc's
 //! configurations do.
@@ -152,9 +154,139 @@ mod word {
     }
 }
 
+// `rind_neon_words` is set only where the target enables NEON at compile time,
+// so its intrinsics need no run-time check. The masks and lane shifts assume a
+// little-endian target, which the cfg requires too.
+#[cfg(rind_neon_words)]
+mod word {
+    use core::arch::aarch64::*;
+
+    pub(super) type Word = uint8x16_t;
+    pub(super) const BATCH_SIZE: usize = 8;
+    pub(super) const BLOCK_WORDS: usize = 1;
+
+    #[cfg_attr(coverage_nightly, coverage(off))] // const-evaluated only
+    const fn splat(mask: [u32; 4]) -> Word {
+        // SAFETY: `uint8x16_t` is 16 bytes, any bits of which are valid.
+        unsafe { core::mem::transmute(mask) }
+    }
+
+    pub(super) const ZERO: Word = splat([0; 4]);
+    pub(super) const ROW0: Word = splat([0x000000ff; 4]);
+    pub(super) const ROW1: Word = splat([0x0000ff00; 4]);
+    pub(super) const ROW2: Word = splat([0x00ff0000; 4]);
+    pub(super) const ROW3: Word = splat([0xff000000; 4]);
+    pub(super) const COL01: Word = splat([!0, !0, 0, 0]);
+    pub(super) const COL2: Word = splat([0, 0, !0, 0]);
+    pub(super) const COL3: Word = splat([0, 0, 0, !0]);
+
+    #[inline(always)]
+    pub(super) fn and(a: Word, b: Word) -> Word {
+        // SAFETY: the target enables NEON.
+        unsafe { vandq_u8(a, b) }
+    }
+
+    #[inline(always)]
+    pub(super) fn or(a: Word, b: Word) -> Word {
+        // SAFETY: the target enables NEON.
+        unsafe { vorrq_u8(a, b) }
+    }
+
+    #[inline(always)]
+    pub(super) fn xor(a: Word, b: Word) -> Word {
+        // SAFETY: the target enables NEON.
+        unsafe { veorq_u8(a, b) }
+    }
+
+    #[inline(always)]
+    pub(super) fn not(a: Word) -> Word {
+        // SAFETY: the target enables NEON.
+        unsafe { vmvnq_u8(a) }
+    }
+
+    /// Shifts left by `N` logical bytes: 4, 8, or 12, since `vextq_u8` takes
+    /// `16 - N`, which stable Rust cannot compute from a const parameter.
+    #[inline(always)]
+    pub(super) fn shift_left<const N: i32>(a: Word) -> Word {
+        const { assert!(N == 4 || N == 8 || N == 12) };
+        // SAFETY: the target enables NEON.
+        unsafe {
+            match N {
+                4 => vextq_u8::<12>(ZERO, a),
+                8 => vextq_u8::<8>(ZERO, a),
+                _ => vextq_u8::<4>(ZERO, a),
+            }
+        }
+    }
+
+    /// Shifts right by `N` logical bytes.
+    #[inline(always)]
+    pub(super) fn shift_right<const N: i32>(a: Word) -> Word {
+        // SAFETY: the target enables NEON.
+        unsafe { vextq_u8::<N>(a, ZERO) }
+    }
+
+    /// Rotates the rows in each column down by one.
+    #[inline(always)]
+    pub(super) fn rotate_rows_down(v: Word) -> Word {
+        // SAFETY: the target enables NEON.
+        unsafe {
+            let v = vreinterpretq_u32_u8(v);
+            vreinterpretq_u8_u32(vorrq_u32(vshrq_n_u32::<8>(v), vshlq_n_u32::<24>(v)))
+        }
+    }
+
+    /// Rotates the rows in each column by two.
+    #[inline(always)]
+    pub(super) fn rotate_rows_twice(v: Word) -> Word {
+        // SAFETY: the target enables NEON.
+        unsafe {
+            let v = vreinterpretq_u32_u8(v);
+            vreinterpretq_u8_u32(vorrq_u32(vshrq_n_u32::<16>(v), vshlq_n_u32::<16>(v)))
+        }
+    }
+
+    /// Swaps the bits in `a & (mask << SHIFT)` with those in `b & mask`,
+    /// `mask` repeated in every 32-bit lane. `mask` and `mask << SHIFT` must
+    /// not overlap.
+    #[inline(always)]
+    pub(super) fn swap_bits<const SHIFT: i32>(a: Word, b: Word, mask: u32) -> (Word, Word) {
+        // SAFETY: the target enables NEON.
+        unsafe {
+            let (a, b) = (vreinterpretq_u32_u8(a), vreinterpretq_u32_u8(b));
+            let swap = vandq_u32(veorq_u32(vshrq_n_u32::<SHIFT>(a), b), vdupq_n_u32(mask));
+            (
+                vreinterpretq_u8_u32(veorq_u32(a, vshlq_n_u32::<SHIFT>(swap))),
+                vreinterpretq_u8_u32(veorq_u32(b, swap)),
+            )
+        }
+    }
+
+    /// The `i`th group of `BATCH_SIZE` bits of `rcon`: with 128-bit words,
+    /// all of it, in the first logical byte.
+    #[inline(always)]
+    pub(super) fn rcon_slice(rcon: u8, _i: usize) -> Word {
+        // SAFETY: the target enables NEON.
+        unsafe { vsetq_lane_u8::<0>(rcon, ZERO) }
+    }
+
+    /// A block in compact form, which with 128-bit words is its bytes.
+    #[inline(always)]
+    pub(super) fn compact_block(input: &[u8; 16]) -> [Word; 1] {
+        // SAFETY: `input` is 16 readable bytes, and the target enables NEON.
+        [unsafe { vld1q_u8(input.as_ptr()) }]
+    }
+
+    #[inline(always)]
+    pub(super) fn uncompact_block(out: &mut [u8; 16], input: &[Word; 1]) {
+        // SAFETY: `out` is 16 writable bytes, and the target enables NEON.
+        unsafe { vst1q_u8(out.as_mut_ptr(), input[0]) }
+    }
+}
+
 /// Plain integer words, whose operations are Rust's own; the masks and
 /// shifts then differ by width.
-#[cfg(not(rind_sse2))]
+#[cfg(not(any(rind_sse2, rind_neon_words)))]
 macro_rules! integer_word_ops {
     () => {
         pub(super) const ZERO: Word = 0;
@@ -234,7 +366,10 @@ macro_rules! integer_word_ops {
     };
 }
 
-#[cfg(all(not(rind_sse2), target_pointer_width = "64"))]
+#[cfg(all(
+    not(any(rind_sse2, rind_neon_words)),
+    target_pointer_width = "64"
+))]
 mod word {
     pub(super) type Word = u64;
     pub(super) const BATCH_SIZE: usize = 4;
@@ -304,7 +439,10 @@ mod word {
     }
 }
 
-#[cfg(all(not(rind_sse2), not(target_pointer_width = "64")))]
+#[cfg(all(
+    not(any(rind_sse2, rind_neon_words)),
+    not(target_pointer_width = "64")
+))]
 mod word {
     pub(super) type Word = u32;
     pub(super) const BATCH_SIZE: usize = 2;
@@ -1397,7 +1535,7 @@ mod tests {
         }
     }
 
-    // Every word configuration, SSE2's eight blocks, 64-bit words' four, and
+    // Every word configuration, SSE2's and NEON's eight blocks, 64-bit words' four, and
     // 32-bit words' two, must give these outputs, so each target's run of
     // this test checks its configuration against the others': CTR for
     // every key size from counters whose 32-bit wrap lands at each block of

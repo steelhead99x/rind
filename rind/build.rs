@@ -176,6 +176,17 @@ fn main() {
         println!("cargo::rustc-cfg=rind_sse2");
     }
 
+    // `rind_neon_words`: the same AES in NEON words, where little-endian
+    // aarch64 runs the portable backend with NEON enabled at compile time.
+    // The aarch64 backend has vpaes instead. `--cfg rind_no_neon_words` keeps
+    // the 64-bit words, to test and time the two on one host.
+    println!("cargo::rustc-check-cfg=cfg(rind_neon_words)");
+    println!("cargo::rustc-check-cfg=cfg(rind_no_neon_words)");
+    let no_neon_words = env::var_os("CARGO_CFG_RIND_NO_NEON_WORDS").is_some();
+    if backend == "portable" && arch == "aarch64" && little && enabled("neon") && !no_neon_words {
+        println!("cargo::rustc-cfg=rind_neon_words");
+    }
+
     // `rind_dit`: an aarch64 target with an OS, where `rind::cpu::Dit`
     // counts guards per thread and a debug build checks PSTATE.DIT under
     // every secret computation (`src/low/entry.rs`). Every aarch64 call that
