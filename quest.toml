@@ -310,7 +310,7 @@ paths = [
   "admin/aes-gcm-x86/",
   "admin/chacha20poly1305-x86/",
 ]
-inputs = ["admin/check-upstream-license", "admin/scan-license", "admin/upstream-licenses.toml"]
+inputs = ["admin/check-upstream-license", "admin/scan-license", "admin/upstream-licenses.toml", "sh/crates.sh"]
 run = "sh/dispatch.sh task license"
 
 # The rest of `rs` for the same crates, which `just ci` runs before a PR: the
@@ -396,7 +396,7 @@ run = "sh/dispatch.sh task site"
 # build skips, and which a toolchain bump can break.
 [tests.cross]
 tier = "nightly"
-paths = ["rind/src/", "rind/README.md", "rind-tests/", "rind/Cargo.toml", "rind/build.rs", "Cargo.toml", "Cargo.lock", "flake.nix", "flake.lock", "thirdparty/", "clippy.toml", "sh/subshell.sh"]
+paths = ["rind/src/", "rind/README.md", "rind-tests/", "rind/Cargo.toml", "rind/build.rs", "Cargo.toml", "Cargo.lock", "flake.nix", "flake.lock", "thirdparty/", "clippy.toml", "sh/subshell.sh", "sh/portable-rustflags"]
 cache = true
 run = "sh/dispatch.sh task cross"
 
@@ -406,7 +406,7 @@ run = "sh/dispatch.sh task cross"
 [tests.kani]
 tier = "pr"
 os = ["linux"]
-paths = ["rind/src/high/", "rind/build.rs", "rind/Cargo.toml", "sh/kani.sh", "flake.nix", "flake.lock"]
+paths = ["rind/src/high/", "rind/build.rs", "rind/Cargo.toml", "sh/kani.sh", "sh/portable-rustflags", "flake.nix", "flake.lock"]
 cache = false
 run = "sh/dispatch.sh task kani"
 
@@ -433,6 +433,7 @@ run = "sh/dispatch.sh task wasm"
 [tests.nostd]
 tier = "nightly"
 paths = [
+  "sh/crates.sh",
   "rind/Cargo.toml",
   "rind-ring/src/",
   "rind-rustls/src/",
@@ -470,6 +471,8 @@ paths = [
   "admin/ct-vartime",
   "admin/ct-vartime-test",
   "admin/ct-vartime.toml",
+  "admin/ct-vartime-targets.txt",
+  "sh/portable-rustflags",
   "admin/esp32s3-poly1305",
   "thirdparty/",
   "clippy.toml",

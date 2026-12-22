@@ -86,7 +86,9 @@ jobs:
       # The portable backend's flags, from the one file that defines them.
       - name: Read the portable flags
         if: matrix.arch == 'portable'
-        run: echo "PORTABLE_RUSTFLAGS=$(grep -v '^#' sh/portable-rustflags)" >>"$GITHUB_ENV"
+        run: |
+          portable=$(grep -v '^#' sh/portable-rustflags)
+          echo "PORTABLE_RUSTFLAGS=$portable" >>"$GITHUB_ENV"
 
       - name: Build fuzz targets
         run: |

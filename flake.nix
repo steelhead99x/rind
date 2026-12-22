@@ -1150,6 +1150,8 @@
                   pkgs."wasm-bindgen-cli_${builtins.replaceStrings [ "." ] [ "_" ] wasm-bindgen.version}"
                   pkgs.nodejs
                   pkgs.cargo-nextest
+                  # sh/wasm.sh reads the wasm adapters from sh/crates.sh, which uses jq.
+                  pkgs.jq
                 ];
               };
 

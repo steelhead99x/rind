@@ -153,7 +153,9 @@ jobs:
       # are words for `env`.
       # The row's denials, from sh/cpu-tier-table.
       - name: Read the row's CPU tier
-        run: echo "DENY=$(sh/cpu-tier.sh get ctgrind-portable "$CPU")" >>"$GITHUB_ENV"
+        run: |
+          deny=$(sh/cpu-tier.sh get ctgrind-portable "$CPU")
+          echo "DENY=$deny" >>"$GITHUB_ENV"
         env:
           CPU: ${{ matrix.cpu }}
 
@@ -197,7 +199,9 @@ jobs:
 
       # The portable backend's flags, from the one file that defines them.
       - name: Read the portable flags
-        run: echo "PORTABLE_RUSTFLAGS=$(grep -v '^#' sh/portable-rustflags)" >>"$GITHUB_ENV"
+        run: |
+          portable=$(grep -v '^#' sh/portable-rustflags)
+          echo "PORTABLE_RUSTFLAGS=$portable" >>"$GITHUB_ENV"
 
       - name: ctgrind tests
         run: nix develop .#ctgrind --command admin/ctgrind ${{ matrix.build == 'release' && '--release' || '' }}
@@ -496,7 +500,9 @@ jobs:
 
       # The portable backend's flags, from the one file that defines them.
       - name: Read the portable flags
-        run: echo "PORTABLE_RUSTFLAGS=$(grep -v '^#' sh/portable-rustflags)" >>"$GITHUB_ENV"
+        run: |
+          portable=$(grep -v '^#' sh/portable-rustflags)
+          echo "PORTABLE_RUSTFLAGS=$portable" >>"$GITHUB_ENV"
 
       - name: ct-binsec
         run: nix develop .#binsec --command admin/ct-binsec --timeout 480

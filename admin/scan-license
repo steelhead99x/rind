@@ -16,12 +16,18 @@ root=$(git rev-parse --show-toplevel)
 cd "$root"
 files=(rind*/LICENSE)
 published=$("$root/sh/crates.sh" --names)
-for crate in $published; do
-  manifest=$(cargo metadata --format-version 1 --no-deps --locked --manifest-path "$root/Cargo.toml" |
-    jq -r --arg name "$crate" '.packages[] | select(.name == $name) | .manifest_path')
+metadata=$(cargo metadata --format-version 1 --no-deps --locked --manifest-path "$root/Cargo.toml")
+while IFS= read -r crate; do
+  [[ -n $crate ]] || continue
+  manifest=$(jq -r --arg name "$crate" '.packages[] | select(.name == $name) | .manifest_path' <<<"$metadata")
+  [[ -n $manifest ]] || { echo "sh/crates.sh names $crate, which cargo metadata does not list" >&2; exit 1; }
   files+=("$(dirname "$manifest")/LICENSE")
-done
-for f in $(printf '%s\n' "${files[@]}" | sort -u); do
+done <<<"$published"
+licenses=()
+while IFS= read -r -d '' f; do
+  licenses+=("$f")
+done < <(printf '%s\0' "${files[@]}" | sort -zu)
+for f in "${licenses[@]}"; do
   cmp -s LICENSE "$f" && continue
   if [[ ${1-} == fix ]]; then
     ln -sfn ../LICENSE "$f"
