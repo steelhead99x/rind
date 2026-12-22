@@ -139,13 +139,14 @@
 # theorems for its kernels, and on armv7 on every tier, whose Rust `proofs/`
 # proves against Vale's specs and rind's HOL Light theorems for its
 # crypto-extension and NEON routines, with no constant-time proof of the
-# Rust AES and GHASH it runs without NEON, and ML-DSA's key generation, signing, public key
-# loading, and verification on aarch64 and on x86_64 with AVX2, whose Rust
-# `proofs/` proves against rind's FIPS 204 spec and
-# s2n-bignum's theorems for its NEON and AVX2 routines, below. On the portable
-# backend, SHA-256 and the SHA-512 family, with HMAC and HKDF over them, whose
-# Rust `proofs/` proves against FIPS 180-4, block functions included, SHA-3,
-# Ed25519 over both dalek limb widths, ChaCha20 header protection, and
+# Rust AES and GHASH it runs without NEON, and ML-DSA's key generation,
+# signing, public key loading, and verification on aarch64 and on every x86_64
+# CPU, whose Rust `proofs/` proves against rind's FIPS 204 spec, s2n-bignum's
+# theorems for its NEON and AVX2 routines, and without AVX2 rind's proof of
+# the portable arithmetic, below. On the portable backend, ML-DSA over that
+# arithmetic, SHA-256 and the SHA-512 family, with HMAC and HKDF over them,
+# whose Rust `proofs/` proves against FIPS 180-4, block functions included,
+# SHA-3, Ed25519 over both dalek limb widths, ChaCha20 header protection, and
 # ML-KEM key generation, encapsulation and
 # decapsulation over the portable polynomial routines and sponge. CPUs with the
 # SHA512 instructions run the proven AVX2 routine when they have its whole
@@ -1376,10 +1377,9 @@ operations = [
     "mldsa87-verify", "mldsa87-load-verify",
 ]
 arch = "x86_64"
-cpu = ["avx", "avx2", "bmi1", "bmi2", "popcnt", "ssse3"]
 status = "assumed"
-note = "the compiled proof of rind.x86_64.MlDsaApi.new_spec reaches an unaudited declaration in Rind.MlDsaSpec"
-proof = "rind's Lean proof, through Aeneas and a hand model of the parameter sets' Params impls, which Aeneas cannot translate, quote-checked against the macro that writes them, and of the key's expansion cache, whose atomics Aeneas cannot translate, quote-checked against its source, of its signature API's ML-DSA-44, ML-DSA-65, and ML-DSA-87 public key loading and verification, context formatting and the reused expansion included, down to s2n-bignum's AVX2 ML-DSA routines, which rind runs on CPUs with AVX2, and its Keccak-f routines, or on CPUs with AVX-512 F and VL rind's eight-way Keccak-f, whose Lean proof is over its models of the AVX-512 intrinsics, which rind tests against the CPU, against rind's FIPS 204 spec, giving its result where its ExpandA and SampleInBall finish and running forever where they do not, except that it refuses before sampling a signature of the wrong length or with z out of range, composed with s2n-bignum's HOL Light proofs of mldsa_ntt, mldsa_intt, mldsa_nttunpack, mldsa_reduce, mldsa_caddq, mldsa_chknorm, mldsa_polyz_unpack_17, mldsa_polyz_unpack_19, mldsa_rej_uniform, mldsa_poly_use_hint_32, mldsa_poly_use_hint_88, sha3_keccak_f1600, and sha3_keccak4_f1600_alt, of s2n-bignum's own object code, which rind transliterates, and rind's Lean proofs of mldsa_pointwise, mldsa_pointwise_acc_l4, mldsa_pointwise_acc_l5, mldsa_pointwise_acc_l7, ct_compare_16 and ct_compare_bytes in the object code rind's build emits, on pyca/verified-garbage's x86_64 model, which rind cosimulates against the CPU"
+note = "the proof reaches Rind.MlDsaSpec, rind's own FIPS 204 spec, which no audited spec yet grounds, and its assembly proofs reach rind's unaudited ABI rules and pyca/verified-garbage's x86_64 instruction model"
+proof = "rind's Lean proof, through Aeneas and a hand model of the parameter sets' Params impls, which Aeneas cannot translate, quote-checked against the macro that writes them, and of the key's expansion cache, whose atomics Aeneas cannot translate, quote-checked against its source, of its signature API's ML-DSA-44, ML-DSA-65, and ML-DSA-87 public key loading and verification, context formatting and the reused expansion included, down to s2n-bignum's AVX2 ML-DSA routines, which rind runs on CPUs with AVX2, or elsewhere its Rust port of mldsa-native's portable C, and s2n-bignum's Keccak-f routines, or on CPUs with AVX-512 F and VL rind's eight-way Keccak-f, whose Lean proof is over its models of the AVX-512 intrinsics, which rind tests against the CPU, against rind's FIPS 204 spec, giving its result where its ExpandA and SampleInBall finish and running forever where they do not, except that it refuses before sampling a signature of the wrong length or with z out of range, composed with s2n-bignum's HOL Light proofs of mldsa_ntt, mldsa_intt, mldsa_nttunpack, mldsa_reduce, mldsa_caddq, mldsa_chknorm, mldsa_polyz_unpack_17, mldsa_polyz_unpack_19, mldsa_rej_uniform, mldsa_poly_use_hint_32, mldsa_poly_use_hint_88, sha3_keccak_f1600, and sha3_keccak4_f1600_alt, of s2n-bignum's own object code, which rind transliterates, and rind's Lean proofs of mldsa_pointwise, mldsa_pointwise_acc_l4, mldsa_pointwise_acc_l5, mldsa_pointwise_acc_l7, ct_compare_16 and ct_compare_bytes in the object code rind's build emits, on pyca/verified-garbage's x86_64 model, which rind cosimulates against the CPU"
 link = "https://github.com/kixel-ai/rind/blob/main/proofs/Rind/X86_64/MlDsaApi.lean"
 
 [[verified]]
@@ -1400,10 +1400,9 @@ theorems = [
 ]
 operations = ["mldsa44-keygen", "mldsa65-keygen", "mldsa87-keygen"]
 arch = "x86_64"
-cpu = ["avx", "avx2", "bmi1", "bmi2", "popcnt", "ssse3"]
 status = "assumed"
-note = "the compiled proof of rind.x86_64.MlDsaKeyPair.generate_44 reaches an unaudited declaration in Rind.MlDsaSpec"
-proof = "rind's Lean proof, through Aeneas and a hand model of the parameter sets' Params impls, which Aeneas cannot translate, quote-checked against the macro that writes them, and of the key's expansion cache, whose atomics Aeneas cannot translate, quote-checked against its source, of its signature API's ML-DSA-44, ML-DSA-65, and ML-DSA-87 key generation from a seed, the private key's encoding and the public key's tr included, down to s2n-bignum's AVX2 ML-DSA routines, which rind runs on CPUs with AVX2, and its Keccak-f routines, or on CPUs with AVX-512 F and VL rind's eight-way Keccak-f, whose Lean proof is over its models of the AVX-512 intrinsics, which rind tests against the CPU, against rind's FIPS 204 spec, giving its key pair where its ExpandA and ExpandS finish and running forever where they do not, composed with s2n-bignum's HOL Light proofs of mldsa_ntt, mldsa_intt, mldsa_nttunpack, mldsa_reduce, mldsa_caddq, mldsa_rej_uniform, mldsa_rej_uniform_eta2, mldsa_rej_uniform_eta4, sha3_keccak_f1600, and sha3_keccak4_f1600_alt, of s2n-bignum's own object code, which rind transliterates, and rind's Lean proofs of mldsa_pointwise_acc_l4, mldsa_pointwise_acc_l5, and mldsa_pointwise_acc_l7, of the object code rind's build emits"
+note = "the proof reaches Rind.MlDsaSpec, rind's own FIPS 204 spec, which no audited spec yet grounds, and its assembly proofs reach rind's unaudited ABI rules and pyca/verified-garbage's x86_64 instruction model"
+proof = "rind's Lean proof, through Aeneas and a hand model of the parameter sets' Params impls, which Aeneas cannot translate, quote-checked against the macro that writes them, and of the key's expansion cache, whose atomics Aeneas cannot translate, quote-checked against its source, of its signature API's ML-DSA-44, ML-DSA-65, and ML-DSA-87 key generation from a seed, the private key's encoding and the public key's tr included, down to s2n-bignum's AVX2 ML-DSA routines, which rind runs on CPUs with AVX2, or elsewhere its Rust port of mldsa-native's portable C, and s2n-bignum's Keccak-f routines, or on CPUs with AVX-512 F and VL rind's eight-way Keccak-f, whose Lean proof is over its models of the AVX-512 intrinsics, which rind tests against the CPU, against rind's FIPS 204 spec, giving its key pair where its ExpandA and ExpandS finish and running forever where they do not, composed with s2n-bignum's HOL Light proofs of mldsa_ntt, mldsa_intt, mldsa_nttunpack, mldsa_reduce, mldsa_caddq, mldsa_rej_uniform, mldsa_rej_uniform_eta2, mldsa_rej_uniform_eta4, sha3_keccak_f1600, and sha3_keccak4_f1600_alt, of s2n-bignum's own object code, which rind transliterates, and rind's Lean proofs of mldsa_pointwise_acc_l4, mldsa_pointwise_acc_l5, and mldsa_pointwise_acc_l7, of the object code rind's build emits"
 link = "https://github.com/kixel-ai/rind/blob/main/proofs/Rind/X86_64/MlDsaKeyPair.lean"
 
 [[verified]]
@@ -1418,10 +1417,70 @@ theorems = [
 ]
 operations = ["mldsa44-sign", "mldsa65-sign", "mldsa87-sign"]
 arch = "x86_64"
-cpu = ["avx", "avx2", "bmi1", "bmi2", "popcnt", "ssse3"]
 status = "assumed"
-note = "the compiled proof of rind.x86_64.MlDsaSignApi.sign_44 reaches an unaudited declaration in Rind.MlDsaSpec"
-proof = "rind's Lean proof, through Aeneas and a hand model of the parameter sets' Params impls, which Aeneas cannot translate, quote-checked against the macro that writes them, and of the key's expansion cache, whose atomics Aeneas cannot translate, quote-checked against its source, of its signature API's ML-DSA-44, ML-DSA-65, and ML-DSA-87 hedged signing, of a key pair from a seed or the system random source, context formatting and μ included, of the 32 bytes the system random source draws, down to s2n-bignum's AVX2 ML-DSA routines, which rind runs on CPUs with AVX2, and its Keccak-f routines, or on CPUs with AVX-512 F and VL rind's eight-way Keccak-f, whose Lean proof is over its models of the AVX-512 intrinsics, which rind tests against the CPU, against rind's FIPS 204 spec, giving its signature where its ExpandA, SampleInBall, and rejection loop finish, the last within rind's limit of 65535/ℓ attempts, a fault only where every attempt rejects, and running forever where SampleInBall does not finish, for a key pair whose ExpandA finished when it was generated or loaded, composed with s2n-bignum's HOL Light proofs of mldsa_ntt, mldsa_intt, mldsa_reduce, mldsa_caddq, mldsa_chknorm, mldsa_decompose_32, mldsa_decompose_88, mldsa_polyz_unpack_17, mldsa_polyz_unpack_19, sha3_keccak_f1600, and sha3_keccak4_f1600_alt, of s2n-bignum's own object code, which rind transliterates, and rind's Lean proofs of mldsa_pointwise, mldsa_pointwise_acc_l4, mldsa_pointwise_acc_l5, and mldsa_pointwise_acc_l7, of the object code rind's build emits"
+note = "the proof reaches Rind.MlDsaSpec, rind's own FIPS 204 spec, which no audited spec yet grounds, and its assembly proofs reach rind's unaudited ABI rules and pyca/verified-garbage's x86_64 instruction model"
+proof = "rind's Lean proof, through Aeneas and a hand model of the parameter sets' Params impls, which Aeneas cannot translate, quote-checked against the macro that writes them, and of the key's expansion cache, whose atomics Aeneas cannot translate, quote-checked against its source, of its signature API's ML-DSA-44, ML-DSA-65, and ML-DSA-87 hedged signing, of a key pair from a seed or the system random source, context formatting and μ included, of the 32 bytes the system random source draws, down to s2n-bignum's AVX2 ML-DSA routines, which rind runs on CPUs with AVX2, or elsewhere its Rust port of mldsa-native's portable C, and s2n-bignum's Keccak-f routines, or on CPUs with AVX-512 F and VL rind's eight-way Keccak-f, whose Lean proof is over its models of the AVX-512 intrinsics, which rind tests against the CPU, against rind's FIPS 204 spec, giving its signature where its ExpandA, SampleInBall, and rejection loop finish, the last within rind's limit of 65535/ℓ attempts, a fault only where every attempt rejects, and running forever where SampleInBall does not finish, for a key pair whose ExpandA finished when it was generated or loaded, composed with s2n-bignum's HOL Light proofs of mldsa_ntt, mldsa_intt, mldsa_reduce, mldsa_caddq, mldsa_chknorm, mldsa_decompose_32, mldsa_decompose_88, mldsa_polyz_unpack_17, mldsa_polyz_unpack_19, sha3_keccak_f1600, and sha3_keccak4_f1600_alt, of s2n-bignum's own object code, which rind transliterates, and rind's Lean proofs of mldsa_pointwise, mldsa_pointwise_acc_l4, mldsa_pointwise_acc_l5, and mldsa_pointwise_acc_l7, of the object code rind's build emits"
+link = "https://github.com/kixel-ai/rind/blob/main/proofs/Rind/X86_64/MlDsaSignApi.lean"
+
+[[verified]]
+library = "rind"
+theorems = [
+    "rind.portable.MlDsaApi.new_spec",
+    "rind.portable.MlDsaApi.verify_44",
+    "rind.portable.MlDsaApi.verify_44_returns",
+    "rind.portable.MlDsaApi.verify_65",
+    "rind.portable.MlDsaApi.verify_65_returns",
+    "rind.portable.MlDsaApi.verify_87",
+    "rind.portable.MlDsaApi.verify_87_returns",
+]
+operations = [
+    "mldsa44-verify", "mldsa44-load-verify", "mldsa65-verify", "mldsa65-load-verify",
+    "mldsa87-verify", "mldsa87-load-verify",
+]
+arch = "portable"
+status = "assumed"
+note = "the proof reaches Rind.MlDsaSpec, rind's own FIPS 204 spec, and no audited, human-written FIPS 204 spec covers key generation, signing or verification to prove it equal to; it reaches no assembly or instruction model"
+proof = "rind's Lean proof, through Aeneas and quote-checked hand models of the parameter sets' Params impls and of the key's expansion cache, which Aeneas cannot translate, of its signature API's ML-DSA-44, ML-DSA-65, and ML-DSA-87 public key loading and verification, context formatting and the reused expansion included, down to the portable backend's Rust port of mldsa-native's C and its Keccak-f, against rind's FIPS 204 spec, giving its result where its ExpandA and SampleInBall finish and running forever where they do not, except that it refuses before sampling a signature of the wrong length or with z out of range"
+link = "https://github.com/kixel-ai/rind/blob/main/proofs/Rind/X86_64/MlDsaApi.lean"
+
+[[verified]]
+library = "rind"
+theorems = [
+    "rind.portable.MlDsaKeyPair.generate_44",
+    "rind.portable.MlDsaKeyPair.generate_44_returns",
+    "rind.portable.MlDsaKeyPair.from_seed_44",
+    "rind.portable.MlDsaKeyPair.from_seed_44_returns",
+    "rind.portable.MlDsaKeyPair.generate_65",
+    "rind.portable.MlDsaKeyPair.generate_65_returns",
+    "rind.portable.MlDsaKeyPair.from_seed_65",
+    "rind.portable.MlDsaKeyPair.from_seed_65_returns",
+    "rind.portable.MlDsaKeyPair.generate_87",
+    "rind.portable.MlDsaKeyPair.generate_87_returns",
+    "rind.portable.MlDsaKeyPair.from_seed_87",
+    "rind.portable.MlDsaKeyPair.from_seed_87_returns",
+]
+operations = ["mldsa44-keygen", "mldsa65-keygen", "mldsa87-keygen"]
+arch = "portable"
+status = "assumed"
+note = "the proof reaches Rind.MlDsaSpec, rind's own FIPS 204 spec, and no audited, human-written FIPS 204 spec covers key generation, signing or verification to prove it equal to; it reaches no assembly or instruction model"
+proof = "rind's Lean proof, through Aeneas and quote-checked hand models of the parameter sets' Params impls and of the key's expansion cache, which Aeneas cannot translate, of its signature API's ML-DSA-44, ML-DSA-65, and ML-DSA-87 key generation from a seed, the private key's encoding and the public key's tr included, down to the portable backend's Rust port of mldsa-native's C and its Keccak-f, against rind's FIPS 204 spec, giving its key pair where its ExpandA and ExpandS finish and running forever where they do not"
+link = "https://github.com/kixel-ai/rind/blob/main/proofs/Rind/X86_64/MlDsaKeyPair.lean"
+
+[[verified]]
+library = "rind"
+theorems = [
+    "rind.portable.MlDsaSignApi.sign_44",
+    "rind.portable.MlDsaSignApi.sign_44_returns",
+    "rind.portable.MlDsaSignApi.sign_65",
+    "rind.portable.MlDsaSignApi.sign_65_returns",
+    "rind.portable.MlDsaSignApi.sign_87",
+    "rind.portable.MlDsaSignApi.sign_87_returns",
+]
+operations = ["mldsa44-sign", "mldsa65-sign", "mldsa87-sign"]
+arch = "portable"
+status = "assumed"
+note = "the proof reaches Rind.MlDsaSpec, rind's own FIPS 204 spec, and no audited, human-written FIPS 204 spec covers key generation, signing or verification to prove it equal to; it reaches no assembly or instruction model"
+proof = "rind's Lean proof, through Aeneas and quote-checked hand models of the parameter sets' Params impls and of the key's expansion cache, which Aeneas cannot translate, of its signature API's ML-DSA-44, ML-DSA-65, and ML-DSA-87 hedged signing, of a key pair from a seed or the system random source, context formatting and μ included, of the 32 bytes the system random source draws, down to the portable backend's Rust port of mldsa-native's C and its Keccak-f, against rind's FIPS 204 spec, giving its signature where its ExpandA, SampleInBall, and rejection loop finish, the last within rind's limit of 65535/ℓ attempts, a fault only where every attempt rejects, and running forever where SampleInBall does not finish, for a key pair whose ExpandA finished when it was generated or loaded"
 link = "https://github.com/kixel-ai/rind/blob/main/proofs/Rind/X86_64/MlDsaSignApi.lean"
 
 [[verified]]

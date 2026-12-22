@@ -1,25 +1,26 @@
-# [L] ML-DSA is proven on x86_64 without AVX2 and the portable backend
+# [M] ML-DSA's FIPS 204 spec is grounded in an audited one
 
 ## Goal
 
-ML-DSA-44, ML-DSA-65, and ML-DSA-87 earn `benchmarks/verified.toml`'s strict `✓` on x86_64 without AVX2 and the portable backend (`--cfg rind_portable`), proving rind's Rust port of `mldsa-native`'s portable polynomial arithmetic (`rind/src/low/generic/mldsa_poly.rs`) in Lean via Aeneas against FIPS 204 and composing it with `MlDsaApi` and `MlDsaSignApi`. (ARMv7 ML-DSA is split into [verified-armv7/mldsa](/quest/m3/verified-armv7/mldsa.md) so these tiers are not blocked behind armv7's Keccak proof.)
+`Rind.MlDsaSpec`, the FIPS 204 spec every ML-DSA proof is stated against, is proven equal in Lean to an audited, human-written FIPS 204 spec, so it no longer holds ML-DSA's rows at `?`. A row turns `✓` only once [the other unaudited foundations](/proofs/docs/mldsa.md#foundations) it reaches are grounded too, which other quests own.
 
 ## Plan
 
-Decided 2026-12-11 (maintainer, `/quest-plan`): ✅ add explicit cold-tier PQ proof quests under `m3/verified/` so post-quantum verification covers every shipped backend, not only hot x86_64/aarch64 tiers (rejected: deferring cold-tier PQ proofs indefinitely).
+The proofs this quest was opened for have landed. ML-DSA-44, ML-DSA-65 and ML-DSA-87 key generation, signing and verification are proven through the API on every x86_64 CPU, with or without AVX2, and on the portable backend, and `benchmarks/verified.toml` registers them as `assumed`.
 
-### Progress
+- ✅ Decided 2026-12-20 ([maintainer](https://github.com/kixel-ai/rind/pull/2375#issuecomment-7898367314)): strict, external only. A Rind-authored spec is a foundation only when it is audited upstream or proven equal to one, so ML-DSA stays `?` until an audited FIPS 204 spec exists (rejected: accepting `Rind.MlDsaSpec` on its ACVP and Wycheproof vectors; a Rind-authored Lean port of Galois's Cryptol spec, which would itself be unaudited).
+- `Rind.S2nMlDsa` and `Rind.MlDsaRounding` already prove the spec's NTTs, decompose and use_hint equal to s2n-bignum's HOL Light specs. The parameters, the encodings, the samplers, Power2Round, MakeHint, KeyGen, Sign and Verify have no audited counterpart.
+- Once one exists, vendor it with its provenance, prove each remaining definition equal to it, review the lemma modules `Rind.MlDsa{Coding,Ntt,Rounding,Sample,SeedWitnesses}` for `admin/lean-reviewed`, and add it to the foundations in `AGENTS.md`. Then replay, and rerun `admin/lean_dependencies.py --reach` to see what still blocks each row.
 
-- [Portable arithmetic](https://github.com/kixel-ai/rind/pull/1850) proved Montgomery reduction, pointwise product and multiply-accumulate, reduction, `caddq`, `chknorm`, `nttunpack`, `decompose`, `use_hint`, and `polyz_unpack` on x86_64 in `Rind/X86_64/MlDsaPortable.lean`.
-- [Portable transforms](https://github.com/kixel-ai/rind/pull/2313) translated the counted `mldsa_ntt` and `mldsa_intt` loops on x86_64. `Rind/X86_64/MlDsaPortableNtt.lean` proves FIPS 204 Algorithms 41 and 42 in natural order, with the inverse Montgomery factor and the AVX2 wrapper bounds. Its `natural` reading is definitionally the wrappers' `toPoly`.
-- Conditional x86_64 routine compositions for AVX2 and the portable backend are in [PR #2327](https://github.com/kixel-ai/rind/pull/2327) for NTT, inverse NTT, NTT unpack, pointwise multiplication, reduction, canonicalization, norm checks, and signature coefficient unpacking.
-- [API composition](https://github.com/kixel-ai/rind/pull/2337) covers rejection sampling and multiply-accumulate, key generation, expanded private key loading, signing and verification for all three parameter sets. On x86_64, `RunsSha3` supplies the AVX2 probe result and `MlDsaRoutines.layout` selects the coefficient order. The Portable proof uses the `--cfg rind_portable` translation and portable Keccak. Both targets pin API witnesses and axiom dependencies in `Axioms.lean`.
+## Waiting
 
-### Remaining work
-
-- Ground the transitive foundations in audited sources before claiming a strict ✓. The current ML-DSA rows identify `Rind.MlDsaSpec` as unaudited. Check the full dependency graph for each new row, including the parameter and expansion cache models.
-- Register the Portable theorem roots and update the x86_64 coverage in `benchmarks/verified.toml` before running a full Lean replay. Review the resulting `benchmarks/lean-proofs.json` evidence, then run `admin/bench-report render`. Scoped module replays alone do not publish new marks.
+- microsoft/SymCrypt: it, or another foundation `AGENTS.md` lists, publishes an audited, human-written FIPS 204 spec of KeyGen, Sign and Verify in Lean or HOL Light, to ground `Rind.MlDsaSpec`. None existed on 2026-12-20:
+  - SymCrypt's Lean specs (`feature/verifiedcrypto` at c2e575a) stop at SHA-3, ML-KEM, AES and CLMUL. Check that branch and `main` for an ML-DSA spec first.
+  - mldsa-native's and s2n-bignum's HOL Light specs cover only the routines. Check mldsa-native's `proofs/hol_light` for more.
+  - libcrux's F* spec covers only arithmetic and the NTT. HACL* and aws-lc-verification have none.
+  - Galois's `cryptol-specs` has a complete one in Cryptol, but SAW exports Cryptol only to Rocq. Check for a Lean backend.
 
 ## Related
 
-- [ARMv7 ML-DSA is proven](/quest/m3/verified-armv7/mldsa.md) - reuses these portable `mldsa_poly` proofs on armv7 once armv7 Keccak-f[1600] lands
+- [ARMv7 ML-DSA is proven](/quest/m3/verified-armv7/mldsa.md) - reuses the portable proofs, and stays at `?` until this lands
+- [Ground Rind-authored specs in audited upstream specs](/quest/m2/tcb/spec-grounding/README.md) - does the same for the specs that have an audited counterpart

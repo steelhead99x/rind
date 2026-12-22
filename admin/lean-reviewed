@@ -100,7 +100,12 @@ Rind.Mcu DigestDispatch Entry Funs FunsExternal Hmac HmacApi HmacDispatch Md5 Qu
 Rind.Mcu Sha512 Sha512Context Sha512Entry Sha512Rolled ShaBlocks Types TypesExternal VgHmac
 Rind.Portable BignumEq Blockwise ChaCha20 ChaChaQuic Compare CtEqual DerLink DigestAlgorithm DigestApi
 Rind.Portable DigestDispatch Dispatch Entry Funs FunsExternal Hkdf HkdfExpand Hmac HmacApi HmacDispatch Keccak
-Rind.Portable KeccakDispatch Md5 MlKemApi MlKemCbd MlKemCoding MlKemDecapKey MlKemEncrypt MlKemGeneric
+Rind.Portable KeccakDispatch Md5
+Rind.Portable MlDsaApi MlDsaBall MlDsaComputeT MlDsaExpand MlDsaExpandS MlDsaHints MlDsaKeyPack
+Rind.Portable MlDsaKeyPair MlDsaKeygen MlDsaMask MlDsaNatural MlDsaPack MlDsaPackZ MlDsaPortable
+Rind.Portable MlDsaPortableNtt MlDsaRoutines MlDsaSign MlDsaSignApi MlDsaSignFips MlDsaVerify
+Rind.Portable MlDsaVerifyFips MlDsaW1
+Rind.Portable MlKemApi MlKemCbd MlKemCoding MlKemDecapKey MlKemEncrypt MlKemGeneric
 Rind.Portable MlKemKem MlKemKeygen MlKemLayout MlKemPke MlKemPoly MlKemPortable MlKemPortableBytes
 Rind.Portable MlKemPortableMul MlKemPortableNtt MlKemRoutines MlKemSample MlKemTail QuicDispatch RsaPublic Sha
 Rind.Portable Sha1Compress Sha256Compress Sha3 Sha512 Sha512Compress Sha512Context Sha512Entry ShaBlocks SlhDsaAddress
@@ -108,6 +113,7 @@ Rind.Portable SlhDsaApi SlhDsaChains SlhDsaDigits SlhDsaFors SlhDsaGlueSpec SlhD
 Rind.Portable SlhDsaLanes SlhDsaMessage SlhDsaSign SlhDsaTreehash SlhDsaVerify SlhDsaXmss Types
 Rind.Portable TypesExternal VgHmac X25519 X25519Agreement X25519Bytes XWing XWingApi
 Rind.Portable.Kdf Funs Types
+Rind.Portable.MlDsa AssemblyExternal Funs FunsExternal Types TypesExternal
 Rind.Portable.MlKem Funs FunsExternal Types
 Rind.Portable.SlhDsa AssemblyExternal Funs FunsExternal Kernels Types
 Rind.SymCrypt Defs MlKem MlKemNtt MlKemPolynomials NatBit Round Sha3 Xof
@@ -126,9 +132,9 @@ Rind.X86_64 GhashClmul GhashFold GhashNohw GhashSsse3Reduce GhashWide HalfSize H
 Rind.X86_64 HmacApi HmacDispatch HolBindings Hpke HpkeConstructors HpkeSetup Keccak4xAvx2 Keccak8Avx512
 Rind.X86_64 KeccakDispatch KeyLoad Lanes512 LinuxBuild Md5 MixAddCore MixAddMemory MixAddRun MixAddSameX
 Rind.X86_64 MixAddStep MixAddValues MlDsaApi MlDsaBall MlDsaComputeT MlDsaExpand MlDsaExpandS MlDsaHints
-Rind.X86_64 MlDsaKeyPack MlDsaKeyPair MlDsaKeygen MlDsaMask MlDsaPack MlDsaPackZ
-Rind.X86_64 MlDsaPointBlocks MlDsaPointMemory MlDsaRoutines MlDsaSign MlDsaSignApi MlDsaSignFips MlDsaTables
-Rind.X86_64 MlDsaVerify MlDsaVerifyFips MlDsaW1 MlKemApi MlKemCbd MlKemCoding MlKemDecapKey MlKemEncrypt
+Rind.X86_64 MlDsaKeyPack MlDsaKeyPair MlDsaKeygen MlDsaMask MlDsaNatural MlDsaPack MlDsaPackZ
+Rind.X86_64 MlDsaPointBlocks MlDsaPointMemory MlDsaPortable MlDsaPortableNtt MlDsaRoutines MlDsaSign MlDsaSignApi
+Rind.X86_64 MlDsaSignFips MlDsaTables MlDsaVerify MlDsaVerifyFips MlDsaW1 MlKemApi MlKemCbd MlKemCoding MlKemDecapKey MlKemEncrypt
 Rind.X86_64 MlKemGeneric MlKemKem MlKemKeygen MlKemKeygenRow MlKemLayout MlKemPke MlKemPoly MlKemPortable
 Rind.X86_64 MlKemPortableBytes MlKemPortableMul MlKemPortableNtt MlKemRoutines MlKemSample MlKemSample8x
 Rind.X86_64 MlKemTables MlKemTail Mul4xFinal Naf NistBytes NistField P256 P256Affine P256Agree P256Agreement
