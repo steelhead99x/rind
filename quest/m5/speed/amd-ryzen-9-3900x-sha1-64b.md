@@ -18,7 +18,7 @@ Profiled 2026-12-06 on the Ryzen 7 255 (Zen 4) at fork main `882df6e2`. rind's S
 
 ## Hosts
 
-- linux - the diagnostic run was on Oracle Linux Ryzen 9 3900X (the official `amd-ryzen-7-255` Zen 4 host had the same gap until pull request 448)
+- linux - the remaining timing needs the Ryzen 9 3900X (Oracle Linux)
 
 ## Related
 
