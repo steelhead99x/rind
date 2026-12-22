@@ -157,7 +157,7 @@ A MacBook Pro (MacBookPro18,1, macOS 14.0) at fork main 96eafe266. It reports `h
 | ChaCha20-Poly1305 seal, 64 B | 259.9 | 264.2 | 258.4 | 252.5 |
 | SHA-256, 1350 B | 615.6 | 619.9 | 614.3 | 606.8 |
 
-- `sb` adds about 9 to 10 ns to a bare toggle, and 5 to 9 ns to the calls above. `dsb nsh; isb sy` costs about 4 to 5 ns more than `sb`. `isb sy` alone saves at most 2 ns over `sb`, so there is no speed case for it.
+- `sb` adds about 9 to 10 ns to a bare toggle, and 4 to 9 ns to the calls above. `dsb nsh; isb sy` costs about 4 to 6 ns more than `sb`. `isb sy` alone saves at most 2 ns over `sb`, so there is no speed case for it.
 - Most of a toggle is not the barrier: with none, a hold and drop still takes 36.6 ns. Holding one guard over a batch avoids both.
 - AES-GCM is left out. Its 16-byte seal under a held guard, which runs no barrier, took 31.8 ns in the `sb` build and 17.2 ns with no barrier. That is the inlining difference kixel-ai/rind#1913 fixed, not the barrier: on this Mac that commit took the row from 32.0 to 14.5 ns, and this tree does not have it.
 
