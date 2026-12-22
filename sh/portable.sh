@@ -21,7 +21,8 @@ read -ra packages <<<"$list"
 # The explicit target keeps these builds apart from the host's, whose flags
 # differ.
 target=x86_64-unknown-linux-gnu
-export CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS='--cfg rind_portable --cfg curve25519_dalek_backend="serial"'
+CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS=$(grep -v '^#' sh/portable-rustflags)
+export CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS
 cargo clippy -p rind-tests "${packages[@]}" --locked --target "$target" --all-targets -- --deny warnings
 
 # Optimised, as the armv7 run is, but keeping the checks a debug build has.

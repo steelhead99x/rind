@@ -41,7 +41,7 @@ unset CHECK_QUEUE CHECK_MODULES
 fixture=$(mktemp -d)
 trap 'rm -rf "$fixture"' EXIT
 mkdir "$fixture/sh" "$fixture/bin"
-cp sh/{ci,changed,dispatch,doctest-env}.sh sh/affected.py "$fixture/sh/"
+cp sh/{ci,changed,dispatch,doctest-env}.sh sh/portable-rustflags sh/affected.py "$fixture/sh/"
 cd "$fixture"
 while IFS= read -r variable; do
     unset "$variable"
@@ -232,6 +232,58 @@ jq '.packages[1].metadata.rind.role = "internal"' metadata.json >changed.json
 mv changed.json metadata.json
 if out=$("$root/sh/crates.sh" 2>&1) || [[ "$out" != *wrapper* ]]; then
     printf 'expected an invalid role error naming wrapper, got:\n%s\n' "$out" >&2
+    exit 1
+fi
+
+
+# Capability flags select crates within their roles, and `--names` prints
+# bare names.
+cat >metadata.json <<'JSON'
+{"packages":[
+  {"name":"core","publish":null,"metadata":{"rind":{"role":"core"}}},
+  {"name":"rind-wrapper","publish":["crates-io"],"metadata":{"rind":{"role":"adapter","nostd":true,"api":{"crate":"wrapper"}}}},
+  {"name":"rind-plain","publish":null,"metadata":{"rind":{"role":"adapter","wasm":true}}}
+]}
+JSON
+if ! out=$("$root/sh/crates.sh" --with nostd adapter) || [[ "$out" != "-p rind-wrapper" ]]; then
+    printf 'expected the no_std adapter, got:\n%s\n' "$out" >&2
+    exit 1
+fi
+if ! out=$("$root/sh/crates.sh" --names --with wasm adapter) || [[ "$out" != "rind-plain" ]]; then
+    printf 'expected the wasm adapter by name, got:\n%s\n' "$out" >&2
+    exit 1
+fi
+if ! out=$("$root/sh/crates.sh" --names --with adapter-api adapter) || [[ "$out" != "rind-wrapper" ]]; then
+    printf 'expected the adapter with API metadata, got:\n%s\n' "$out" >&2
+    exit 1
+fi
+if ! out=$("$root/sh/crates.sh" --with nostd --with adapter-api adapter --names) || [[ "$out" != "rind-wrapper" ]]; then
+    printf 'expected the adapter with both capabilities, got:\n%s\n' "$out" >&2
+    exit 1
+fi
+if out=$("$root/sh/crates.sh" --with nostd --with wasm adapter 2>&1) || [[ "$out" != *"with nostd and wasm"* ]]; then
+    printf 'expected no crate with both nostd and wasm, got:\n%s\n' "$out" >&2
+    exit 1
+fi
+if out=$("$root/sh/crates.sh" --with std adapter 2>&1) || [[ "$out" != *"unknown capability"* ]]; then
+    printf 'expected an unknown capability to stop the command, got:\n%s\n' "$out" >&2
+    exit 1
+fi
+# A capability set to anything but true must not silently drop the crate.
+jq '.packages[2].metadata.rind.wasm = "yes"' metadata.json >changed.json
+mv changed.json metadata.json
+if out=$("$root/sh/crates.sh" --with wasm adapter 2>&1) || [[ "$out" != *"other than true: rind-plain (wasm)"* ]]; then
+    printf 'expected a capability value error naming rind-plain, got:\n%s\n' "$out" >&2
+    exit 1
+fi
+
+
+# admin/prove keeps its own copy of the portable flags, which its proof cache
+# keys hash, so it must match sh/portable-rustflags.
+shared=$(grep -v '^#' "$root/sh/portable-rustflags")
+proved=$(sed -n "s/^portable_cfg='\\(.*\\)'$/\\1/p" "$root/admin/prove")
+if [[ -z "$shared" || "$proved" != "$shared" ]]; then
+    printf 'admin/prove portable_cfg (%s) differs from sh/portable-rustflags (%s)\n' "$proved" "$shared" >&2
     exit 1
 fi
 

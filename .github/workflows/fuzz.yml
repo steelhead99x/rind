@@ -56,7 +56,6 @@ jobs:
           - arch: portable
             os: ubuntu-latest
             target: x86_64-unknown-linux-gnu
-            rustflags: --cfg rind_portable --cfg curve25519_dalek_backend="serial"
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     outputs:
@@ -84,6 +83,11 @@ jobs:
           sudo apt-get install -y gcc-arm-linux-gnueabihf g++-arm-linux-gnueabihf
 
       # The cfg lets sh/fuzz-replay.sh deny CPU features.
+      # The portable backend's flags, from the one file that defines them.
+      - name: Read the portable flags
+        if: matrix.arch == 'portable'
+        run: echo "PORTABLE_RUSTFLAGS=$(grep -v '^#' sh/portable-rustflags)" >>"$GITHUB_ENV"
+
       - name: Build fuzz targets
         run: |
           cargo fuzz build --target "$TARGET" --sanitizer "$SANITIZER"
@@ -94,7 +98,7 @@ jobs:
         env:
           TARGET: ${{ matrix.target }}
           SANITIZER: ${{ matrix.sanitizer || 'address' }}
-          RUSTFLAGS: ${{ matrix.rustflags || '--cfg rind_cpu_disable' }}
+          RUSTFLAGS: ${{ matrix.arch == 'portable' && env.PORTABLE_RUSTFLAGS || '--cfg rind_cpu_disable' }}
           CARGO_TARGET_ARMV7_UNKNOWN_LINUX_GNUEABIHF_LINKER: arm-linux-gnueabihf-gcc
           CC_armv7_unknown_linux_gnueabihf: arm-linux-gnueabihf-gcc
           CXX_armv7_unknown_linux_gnueabihf: arm-linux-gnueabihf-g++
@@ -267,7 +271,7 @@ jobs:
       # As in x86-cpu.yml, for the dev shell's SDE sandbox.
       - name: Allow user namespaces
         if: runner.environment != 'self-hosted'
-        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+        uses: ./.github/actions/sde-apparmor
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -330,11 +334,9 @@ jobs:
       # tier where the CPU lacks AArch32, the crypto extension's where its
       # AArch32 lacks that.
       - name: Install the armhf C and C++ runtimes and qemu-user
-        run: |
-          sudo dpkg --add-architecture armhf
-          sudo apt-get update
-          sudo apt-get install -y libc6:armhf libstdc++6:armhf qemu-user
-
+        uses: ./.github/actions/armhf-apt
+        with:
+          packages: libc6:armhf libstdc++6:armhf qemu-user
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: fuzz-targets-armv7

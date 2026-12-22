@@ -46,7 +46,7 @@ jobs:
       # SDE's bubblewrap sandbox needs unprivileged user namespaces.
       - name: Allow user namespaces
         if: runner.environment != 'self-hosted'
-        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+        uses: ./.github/actions/sde-apparmor
 
       - name: Scan CPU models
         run: |
@@ -95,7 +95,7 @@ jobs:
       # See UPSTREAM.md, "Ubuntu's AppArmor denies Intel SDE's sandbox".
       - name: Allow user namespaces
         if: runner.environment != 'self-hosted'
-        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+        uses: ./.github/actions/sde-apparmor
 
       # SDE's speed depends on the host CPU, so this names it.
       - name: Host CPU

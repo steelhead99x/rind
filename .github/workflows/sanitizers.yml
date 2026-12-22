@@ -53,9 +53,7 @@ jobs:
         with:
           toolchain: nightly
 
-      - uses: taiki-e/install-action@ba5e746c23a7afe3397118297613968c6e2d46e6 # v2.90.16
-        with:
-          tool: cargo-nextest@0.9.149
+      - uses: ./.github/actions/nextest
 
       # The explicit target keeps the -Zsanitizer setting out of build
       # scripts and proc macros. It also keeps build scripts' library
@@ -92,9 +90,7 @@ jobs:
           toolchain: nightly
           components: rust-src
 
-      - uses: taiki-e/install-action@ba5e746c23a7afe3397118297613968c6e2d46e6 # v2.90.16
-        with:
-          tool: cargo-nextest@0.9.149
+      - uses: ./.github/actions/nextest
 
       - name: Tests
         run: cargo nextest run --release --target="$(rustc --print host-tuple)" -p rind -p rind-tests --lib --test it -E 'kind(lib) | test(/^unit::/)'

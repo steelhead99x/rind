@@ -193,7 +193,7 @@ done
 
 # The portable backend, forced on a target; an explicit target keeps its
 # builds apart from the host's, and its build scripts unflagged.
-portable='--cfg rind_portable --cfg curve25519_dalek_backend="serial"'
+portable=$(grep -v '^#' "$(dirname "${BASH_SOURCE[0]}")/portable-rustflags")
 
 # A trapped shell defers its trap while a foreground command runs, and a TERM
 # that lands just before the fork never reaches the command, so a cancel would
@@ -570,13 +570,32 @@ step() {
             run cargo clippy -p wasm-fixture "${adapters[@]}" --lib --locked --target wasm32-unknown-unknown -- --deny warnings
             [[ "$2" != wasm-fixture ]] || return 0
             run cargo clippy "${adapters[@]}" --lib --locked --target wasm32-wasip2 -- --deny warnings
-            # The tests `just wasm` runs, without the differential ones.
-            run cargo clippy -p rind-rustls -p rind-ring --lib --tests --locked --target wasm32-wasip2 -- --deny warnings
-            # rind-ring's tests also take ring's browser feature.
-            run cargo clippy -p rind-ring --lib --test ring --locked --target wasm32-unknown-unknown \
-                --features wasm32_unknown_unknown_js -- --deny warnings
-            # And the tests `just wasm` runs there.
-            run cargo clippy -p rind-rustls --lib --tests --locked --target wasm32-unknown-unknown -- --deny warnings
+            # The tests `just wasm` runs, without the differential ones, for the
+            # adapters whose tests run on wasm (`[package.metadata.rind] wasm = true`).
+            local wasm_names crate
+            wasm_names=$(sh/crates.sh --names --with wasm adapter)
+            local -a wasm_crates=() wasm_packages=()
+            while IFS= read -r crate; do
+                wasm_crates+=("$crate")
+                wasm_packages+=(-p "$crate")
+            done <<<"$wasm_names"
+            run cargo clippy "${wasm_packages[@]}" --lib --tests --locked --target wasm32-wasip2 -- --deny warnings
+            for crate in "${wasm_crates[@]}"; do
+                case $crate in
+                    # rind-ring's tests also take ring's browser feature.
+                    rind-ring)
+                        run cargo clippy -p rind-ring --lib --test ring --locked --target wasm32-unknown-unknown \
+                            --features wasm32_unknown_unknown_js -- --deny warnings
+                        ;;
+                    rind-rustls)
+                        run cargo clippy -p rind-rustls --lib --tests --locked --target wasm32-unknown-unknown -- --deny warnings
+                        ;;
+                    *)
+                        echo "check:wasm: no browser test command for $crate, which sets wasm = true" >&2
+                        exit 1
+                        ;;
+                esac
+            done
             ;;
         check:nostd)
             # rind-ring with and without `alloc`, which gates RSA, and
@@ -584,16 +603,41 @@ step() {
             # with and without `tls12`; rind-aws-lc-rs has no `std` to turn
             # off. Build and lint x86_64-unknown-none for the same reasons
             # as check:cross.
-            local nostd='--cfg getrandom_backend="custom" --cfg curve25519_dalek_backend="serial"' args
-            for args in 'rind-ring --no-default-features' 'rind-ring --features=alloc' \
-                'rind-rustls --no-default-features' 'rind-rustls --no-default-features --features=tls12' \
-                rind-aws-lc-rs; do
-                # shellcheck disable=SC2086 # each row is a package and its flags
-                RUSTFLAGS="$nostd" run cargo clippy --lib --locked --target x86_64-unknown-none -p $args -- --deny warnings
+            local nostd='--cfg getrandom_backend="custom" --cfg curve25519_dalek_backend="serial"' args crate names
+            # The adapters that build without `std`, from `[package.metadata.rind] nostd = true`.
+            names=$(sh/crates.sh --names --with nostd adapter)
+            local -a nostd_crates=() packages=() features=()
+            while IFS= read -r crate; do nostd_crates+=("$crate"); done <<<"$names"
+            for crate in "${nostd_crates[@]}"; do
+                # Each adapter's feature rows, as clippy arguments after `-p`.
+                local -a rows
+                case $crate in
+                    rind-ring) rows=('--no-default-features' '--features=alloc') ;;
+                    rind-rustls) rows=('--no-default-features' '--no-default-features --features=tls12') ;;
+                    rind-aws-lc-rs) rows=('') ;;
+                    *)
+                        echo "check:nostd: no feature rows for $crate, which sets nostd = true" >&2
+                        exit 1
+                        ;;
+                esac
+                for args in "${rows[@]}"; do
+                    # shellcheck disable=SC2086 # each row is its flags
+                    RUSTFLAGS="$nostd" run cargo clippy --lib --locked --target x86_64-unknown-none -p "$crate" $args -- --deny warnings
+                done
+                packages+=(-p "$crate")
             done
+            # The features the combined no_std build turns on, for the adapters it holds.
+            for crate in "${nostd_crates[@]}"; do
+                case $crate in
+                    rind-ring) features+=(rind-ring/alloc) ;;
+                    rind-rustls) features+=(rind-rustls/tls12) ;;
+                    rind-aws-lc-rs) features+=(rind-aws-lc-rs/ring-io rind-aws-lc-rs/ring-sig-verify) ;;
+                esac
+            done
+            local feature_list
+            feature_list=$(IFS=,; echo "${features[*]}")
             RUSTFLAGS="$nostd --deny warnings" run cargo build --lib --locked --target x86_64-unknown-none \
-                -p rind-ring -p rind-rustls -p rind-aws-lc-rs --no-default-features \
-                --features=rind-ring/alloc,rind-rustls/tls12,rind-aws-lc-rs/ring-io,rind-aws-lc-rs/ring-sig-verify
+                "${packages[@]}" --no-default-features --features="$feature_list"
             ;;
         check:vartime)
             run sh/subshell.sh ct-vartime -- admin/ct-vartime-test

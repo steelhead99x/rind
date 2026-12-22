@@ -47,9 +47,7 @@ jobs:
         with:
           toolchain: ${{ matrix.rustc }}
 
-      - uses: taiki-e/install-action@ba5e746c23a7afe3397118297613968c6e2d46e6 # v2.90.16
-        with:
-          tool: cargo-nextest@0.9.149
+      - uses: ./.github/actions/nextest
 
       - name: Build (debug)
         run: cargo build -p rind
@@ -113,9 +111,7 @@ jobs:
           sudo apt-get install --yes musl-tools
           echo "CC_${CARGO_BUILD_TARGET//-/_}=musl-gcc" >> "$GITHUB_ENV"
 
-      - uses: taiki-e/install-action@ba5e746c23a7afe3397118297613968c6e2d46e6 # v2.90.16
-        with:
-          tool: cargo-nextest@0.9.149
+      - uses: ./.github/actions/nextest
 
       - name: Run tests (debug)
         run: sh/crates.sh -- cargo nextest run --cargo-profile test-fast -p rind-tests
@@ -143,9 +139,7 @@ jobs:
           toolchain: stable
           targets: i686-pc-windows-msvc
 
-      - uses: taiki-e/install-action@ba5e746c23a7afe3397118297613968c6e2d46e6 # v2.90.16
-        with:
-          tool: cargo-nextest@0.9.149
+      - uses: ./.github/actions/nextest
 
       - name: Run tests (debug)
         shell: bash

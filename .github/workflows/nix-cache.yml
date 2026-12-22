@@ -9,6 +9,7 @@ on:
       - Cargo.toml
       - "*/Cargo.toml"
       - "admin/*/Cargo.toml"
+      - admin/ct-vartime-targets.txt
       - quest.toml
       - proofs/lean-toolchain
       - .github/workflows/nix-cache.yml

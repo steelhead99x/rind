@@ -136,15 +136,10 @@ jobs:
       matrix:
         include:
           - cpu: no-adx
-            deny: RIND_CPU_DISABLE_vaes=1 RIND_TEST_X86_AVX2=1 RIND_TEST_X86_VAES_AES_GCM=0 RIND_TEST_X86_AVX_MOVBE_AES_GCM=1
           - cpu: no-avx2
-            deny: RIND_CPU_DISABLE_avx2=1 RIND_CPU_DISABLE_movbe=1 RIND_TEST_X86_AVX2=0 RIND_TEST_X86_AVX=1 RIND_TEST_X86_AVX_MOVBE_AES_GCM=0 RIND_TEST_X86_AES_HARDWARE=1 RIND_TEST_X86_SSE41=1
           - cpu: no-avx
-            deny: RIND_CPU_DISABLE_avx=1 RIND_CPU_DISABLE_intel=1 RIND_CPU_DISABLE_sha=1 RIND_TEST_X86_AVX=0 RIND_TEST_X86_AVX2=0 RIND_TEST_X86_AES_HARDWARE=1 RIND_TEST_X86_SSE41=1
           - cpu: no-aes
-            deny: RIND_CPU_DISABLE_avx=1 RIND_CPU_DISABLE_intel=1 RIND_CPU_DISABLE_sha=1 RIND_CPU_DISABLE_aes=1 RIND_CPU_DISABLE_pclmulqdq=1 RIND_CPU_DISABLE_sse41=1 RIND_TEST_X86_AVX=0 RIND_TEST_X86_AVX2=0 RIND_TEST_X86_AES_HARDWARE=0 RIND_TEST_X86_SSE41=0
           - cpu: no-ssse3
-            deny: RIND_CPU_DISABLE_ssse3=1 RIND_TEST_X86_SSSE3=0 RIND_TEST_X86_SSE41=0 RIND_TEST_X86_AVX=0 RIND_TEST_X86_AVX2=0 RIND_TEST_X86_AES_HARDWARE=0
     runs-on: ubuntu-latest
     timeout-minutes: 100
     steps:
@@ -156,13 +151,18 @@ jobs:
 
       # A denial set to any value takes effect, so a row's extra variables
       # are words for `env`.
+      # The row's denials, from sh/cpu-tier-table.
+      - name: Read the row's CPU tier
+        run: echo "DENY=$(sh/cpu-tier.sh get ctgrind-portable "$CPU")" >>"$GITHUB_ENV"
+        env:
+          CPU: ${{ matrix.cpu }}
+
       - name: ctgrind tests
         run: |
           read -ra deny <<< "$DENY"
           nix develop .#ctgrind --command env "${deny[@]}" admin/ctgrind --release
         env:
           RUSTFLAGS: --cfg rind_cpu_disable
-          DENY: ${{ matrix.deny }}
           RIND_CPU_DISABLE_adx: 1
           RIND_TEST_X86_BMI2_ADX: 0
 
@@ -195,10 +195,14 @@ jobs:
 
       - uses: ./.github/actions/nix
 
+      # The portable backend's flags, from the one file that defines them.
+      - name: Read the portable flags
+        run: echo "PORTABLE_RUSTFLAGS=$(grep -v '^#' sh/portable-rustflags)" >>"$GITHUB_ENV"
+
       - name: ctgrind tests
         run: nix develop .#ctgrind --command admin/ctgrind ${{ matrix.build == 'release' && '--release' || '' }}
         env:
-          RUSTFLAGS: --cfg rind_portable --cfg curve25519_dalek_backend="serial" --cfg rind_limb="${{ matrix.limb }}"
+          RUSTFLAGS: ${{ env.PORTABLE_RUSTFLAGS }} --cfg rind_limb="${{ matrix.limb }}"
 
   # The portable backend built for each target that runs nothing else and
   # valgrind runs, since a compiler can turn a mask select into a branch
@@ -263,7 +267,7 @@ jobs:
 
       # As in x86-cpu.yml, for the dev shell's SDE sandbox.
       - name: Allow user namespaces
-        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+        uses: ./.github/actions/sde-apparmor
 
       - name: ct-sde
         run: nix develop .#sde --command admin/ct-sde ${{ matrix.test }}
@@ -344,15 +348,11 @@ jobs:
           targets: armv7-unknown-linux-gnueabihf
 
       - name: Install armhf toolchain and valgrind
-        run: |
-          sudo dpkg --add-architecture armhf
-          sudo apt-get update
-          sudo apt-get install -y gcc-arm-linux-gnueabihf g++-arm-linux-gnueabihf libc6:armhf valgrind:armhf
-
-      # The dev shell's version, as a checksum-verified prebuilt.
-      - uses: taiki-e/install-action@ba5e746c23a7afe3397118297613968c6e2d46e6 # v2.90.16
+        uses: ./.github/actions/armhf-apt
         with:
-          tool: cargo-nextest@0.9.149
+          packages: gcc-arm-linux-gnueabihf g++-arm-linux-gnueabihf libc6:armhf valgrind:armhf
+      # The dev shell's version, as a checksum-verified prebuilt.
+      - uses: ./.github/actions/nextest
 
       # A denial set to any value takes effect, so only the `no-neon` rows set
       # one.
@@ -400,11 +400,9 @@ jobs:
       # Nix's armhf loader faults in __tunables_init under memcheck. Keep
       # the patched Valgrind but link the tests against Ubuntu's glibc.
       - name: Install the armhf linker and runtime
-        run: |
-          sudo dpkg --add-architecture armhf
-          sudo apt-get update
-          sudo apt-get install -y gcc-arm-linux-gnueabihf g++-arm-linux-gnueabihf libc6:armhf libc6-dbg:armhf
-
+        uses: ./.github/actions/armhf-apt
+        with:
+          packages: gcc-arm-linux-gnueabihf g++-arm-linux-gnueabihf libc6:armhf libc6-dbg:armhf
       - name: ctgrind tests
         run: |
           nix develop .#ctgrind-armv6 --command env \
@@ -496,10 +494,14 @@ jobs:
 
       - uses: ./.github/actions/nix
 
+      # The portable backend's flags, from the one file that defines them.
+      - name: Read the portable flags
+        run: echo "PORTABLE_RUSTFLAGS=$(grep -v '^#' sh/portable-rustflags)" >>"$GITHUB_ENV"
+
       - name: ct-binsec
         run: nix develop .#binsec --command admin/ct-binsec --timeout 480
         env:
-          RUSTFLAGS: ${{ matrix.backend == 'portable' && '--cfg rind_portable --cfg curve25519_dalek_backend="serial"' || '' }}
+          RUSTFLAGS: ${{ matrix.backend == 'portable' && env.PORTABLE_RUSTFLAGS || '' }}
 
   # Consumers often build rind with LTO, which inlines it into their code and
   # reoptimizes it, or for size, where LLVM may pick a branch over a select

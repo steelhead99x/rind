@@ -53,7 +53,7 @@ jobs:
       # See UPSTREAM.md, "Ubuntu's AppArmor denies Intel SDE's sandbox".
       - name: Allow user namespaces
         if: runner.environment != 'self-hosted' && runner.os == 'Linux' && runner.arch == 'X64' && matrix.tier == 'native'
-        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+        uses: ./.github/actions/sde-apparmor
 
       # The summary table in the log is this tier's report.
       - name: Measure coverage

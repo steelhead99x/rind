@@ -39,7 +39,7 @@ expect() {
 }
 
 expect with "$(printf '%s\n' dev-shell-exec --watch Cargo.toml --watch Cargo.lock --watch site/package.json \
-    --watch admin/ct-qemu-plugin.c ct-vartime -- cargo check 'a b' -- 'wrapper=')" ct-vartime -- cargo check 'a b' --
+    --watch admin/ct-qemu-plugin.c --watch admin/ct-vartime-targets.txt ct-vartime -- cargo check 'a b' -- 'wrapper=')" ct-vartime -- cargo check 'a b' --
 expect without "$(printf '%s\n' nix develop .#msrv-1_91 --command cargo check 'a b' -- 'wrapper=')" \
     msrv-1_91 -- cargo check 'a b' --
 
@@ -72,7 +72,7 @@ for _ in 1 2; do
     expected=$(printf '%s\n' systemd-run --user --quiet --scope "--unit=$unit" --slice=background.slice \
         -p MemoryHigh=32G -p MemoryMax=40G -p MemorySwapMax=8G -- \
         dev-shell-exec --watch Cargo.toml --watch Cargo.lock --watch site/package.json \
-        --watch admin/ct-qemu-plugin.c prove -- admin/prove lean)
+        --watch admin/ct-qemu-plugin.c --watch admin/ct-vartime-targets.txt prove -- admin/prove lean)
     [ "$actual" = "$expected" ] || {
         printf 'sh/subshell.sh prove (capped) printed:\n%s\nexpected:\n%s\n' "$actual" "$expected" >&2
         exit 1
@@ -86,7 +86,7 @@ done
 actual=$(GITHUB_ACTIONS=true RIND_SYSTEMD_BUS="$stubs/fake-bus" RUSTC_WORKSPACE_WRAPPER='' \
     PATH="$stubs/capped" "$bash" "$root/sh/subshell.sh" prove -- admin/prove lean)
 expected=$(printf '%s\n' dev-shell-exec --watch Cargo.toml --watch Cargo.lock --watch site/package.json \
-    --watch admin/ct-qemu-plugin.c prove -- admin/prove lean 'wrapper=')
+    --watch admin/ct-qemu-plugin.c --watch admin/ct-vartime-targets.txt prove -- admin/prove lean 'wrapper=')
 [ "$actual" = "$expected" ] || {
     printf 'sh/subshell.sh prove (CI) printed:\n%s\nexpected:\n%s\n' "$actual" "$expected" >&2
     exit 1

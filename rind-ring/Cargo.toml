@@ -21,6 +21,8 @@ all-features = true
 [package.metadata.rind]
 upstream = "0.17"
 role = "adapter"
+nostd = true
+wasm = true
 
 # The provider admin/adapter-api diffs this crate's API against.
 [package.metadata.rind.api]

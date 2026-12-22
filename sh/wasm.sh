@@ -26,12 +26,24 @@ export CARGO_PROFILE_RELEASE_OVERFLOW_CHECKS=true
 export NEXTEST_PROFILE=emulated
 SLOW_TESTS=1 cargo nextest run -p rind -p rind-tests --locked --release --target wasm32-wasip2
 # Without the examples, whose tokio needs the threads and sockets wasm lacks.
-cargo nextest run -p rind-rustls -p rind-ring --lib --tests --locked --release --target wasm32-wasip2
+wasm_packages=()
+wasm_names=$(sh/crates.sh --names --with wasm adapter)
+while IFS= read -r crate; do wasm_packages+=(-p "$crate"); done <<<"$wasm_names"
+cargo nextest run "${wasm_packages[@]}" --lib --tests --locked --release --target wasm32-wasip2
 
 # The browser's target runs the same code but for what it takes from
 # JavaScript: rind's random source and rustls's clock. rind's own tests read
 # their vectors from files, which it has no way to open, so only the adapters'
 # run there, with their vectors and keys compiled in.
 export CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUNNER=wasm-bindgen-test-runner
-cargo nextest run -p rind-ring --test ring --features wasm32_unknown_unknown_js --locked --release --target wasm32-unknown-unknown
-cargo nextest run -p rind-rustls --lib --tests --locked --release --target wasm32-unknown-unknown
+for crate in "${wasm_packages[@]}"; do
+    [[ $crate != -p ]] || continue
+    case $crate in
+        rind-ring) cargo nextest run -p rind-ring --test ring --features wasm32_unknown_unknown_js --locked --release --target wasm32-unknown-unknown ;;
+        rind-rustls) cargo nextest run -p rind-rustls --lib --tests --locked --release --target wasm32-unknown-unknown ;;
+        *)
+            echo "wasm.sh: no browser test command for $crate, which sets wasm = true" >&2
+            exit 1
+            ;;
+    esac
+done

@@ -11,9 +11,15 @@ for f in $(find rind/src/ -name *.rs -exec grep -L "SPDX-License-Identifier:" {}
 done
 
 # Name each published crate's license so a missing symlink fails the check.
+# The published crates are those sh/crates.sh lists by role (core and adapter).
+root=$(git rev-parse --show-toplevel)
+cd "$root"
 files=(rind*/LICENSE)
-for manifest in rind*/Cargo.toml; do
-  grep -Eq '^publish *= *(false|\[\])' "$manifest" || files+=("${manifest%Cargo.toml}LICENSE")
+published=$("$root/sh/crates.sh" --names)
+for crate in $published; do
+  manifest=$(cargo metadata --format-version 1 --no-deps --locked --manifest-path "$root/Cargo.toml" |
+    jq -r --arg name "$crate" '.packages[] | select(.name == $name) | .manifest_path')
+  files+=("$(dirname "$manifest")/LICENSE")
 done
 for f in $(printf '%s\n' "${files[@]}" | sort -u); do
   cmp -s LICENSE "$f" && continue

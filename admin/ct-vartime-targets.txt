@@ -1,0 +1,33 @@
+# The targets admin/ct-vartime scans: one per line, a target triple with an
+# optional `+backend` suffix, as admin/ct-vartime documents. Lines starting
+# with `#` are comments. flake.nix gives devShells.ct-vartime the standard
+# library of each triple named here, so a new target needs its entry only here.
+x86_64-unknown-linux-gnu
+aarch64-unknown-linux-gnu
+armv7-unknown-linux-gnueabihf
+# The portable backend every other architecture runs, forced as
+# `sh/dispatch.sh` forces it, at 64 and 32 bits.
+x86_64-unknown-linux-gnu+portable
+armv7-unknown-linux-gnueabihf+portable
+# The 26-bit Poly1305's products from 16-bit halves: the cores that set
+# `rind_mul16`, and armv7's portable build with that cfg forced.
+armv7-unknown-linux-gnueabihf+mul16
+armv5te-unknown-linux-gnueabi+mul16
+# RV32I's shift-and-add, forced on `riscv32imac`: rind does not build
+# for `riscv32i`, which has no compare-and-swap.
+riscv32imac-unknown-none-elf+soft
+# The 32-bit RISC-V cores with a multiplier run the same limbs on plain
+# products. RISC-V has no conditional move, so a select in them could
+# become a branch: this row runs only the secret-branch proof.
+riscv32imac-unknown-none-elf+branch
+# The architectures whose only backend is the portable one. ARMv6 is
+# 32-bit ARM before ARMv7, and big-endian powerpc64 the ELFv1 ABI, whose
+# calls reach a function through its descriptor in `.opd`.
+i686-unknown-linux-gnu
+arm-unknown-linux-gnueabihf
+loongarch64-unknown-linux-gnu
+powerpc-unknown-linux-gnu
+powerpc64-unknown-linux-gnu
+powerpc64le-unknown-linux-gnu
+riscv64gc-unknown-linux-gnu
+s390x-unknown-linux-gnu

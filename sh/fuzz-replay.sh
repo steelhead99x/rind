@@ -22,6 +22,8 @@
 # tier so that fuzz.yml gives each its own job.
 set -euo pipefail
 
+here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+
 usage="usage: sh/fuzz-replay.sh ARCH TARGET CORPUS [ARGS...]"
 arch=${1:?$usage}
 target=${2:?$usage}
@@ -39,15 +41,12 @@ case "$arch" in
     # without AVX2 or MOVBE, which reaches rind's VEX-encoded AES-GCM rather
     # than Vale's; AES-NI without AVX; SSSE3 without AES-NI; and SSE2.
     x86_64)
-        tiers=(
-            "avx512f avx512bw"
-            "vaes sha sha512 intel"
-            "adx"
-            "avx2 movbe"
-            "avx"
-            "aes pclmulqdq sse41"
-            "ssse3"
-        )
+        listed=$("$here/cpu-tier.sh" list fuzz-replay-x86_64)
+        tiers=()
+        while IFS= read -r tier; do
+            [[ $tier != - ]] || tier=''
+            tiers+=("$tier")
+        done <<<"$listed"
         ;;
     # A runner has AVX-512, VAES, and the SHA extensions or lacks them from run
     # to run, so Diamond Rapids, which selects every path, runs them all, and
@@ -56,18 +55,29 @@ case "$arch" in
     # "LeakSanitizer deadlocks under Intel SDE".
     x86_64-sde)
         runner=(env ASAN_OPTIONS=detect_leaks=0 sde -dmr --)
-        tiers=("")
+        listed=$("$here/cpu-tier.sh" list fuzz-replay-x86_64-sde)
+        tiers=()
+        while IFS= read -r tier; do
+            [[ $tier != - ]] || tier=''
+            tiers+=("$tier")
+        done <<<"$listed"
         ;;
     x86_64-sde-vaes)
         runner=(env ASAN_OPTIONS=detect_leaks=0 sde -dmr --)
-        tiers=("avx512f avx512bw")
+        listed=$("$here/cpu-tier.sh" list fuzz-replay-x86_64-sde-vaes)
+        tiers=()
+        while IFS= read -r tier; do
+            [[ $tier != - ]] || tier=''
+            tiers+=("$tier")
+        done <<<"$listed"
         ;;
     aarch64)
-        tiers=(
-            ""
-            "sha3"
-            "aes pmull sha2"
-        )
+        listed=$("$here/cpu-tier.sh" list fuzz-replay-aarch64)
+        tiers=()
+        while IFS= read -r tier; do
+            [[ $tier != - ]] || tier=''
+            tiers+=("$tier")
+        done <<<"$listed"
         ;;
     # The crypto extension, NEON alone, and neither. A 32-bit ARM host, or an
     # aarch64 host whose CPU has AArch32, runs each tier natively whose
@@ -77,11 +87,12 @@ case "$arch" in
     # explains; there every tier runs under qemu. See UPSTREAM.md, "Some
     # GitHub arm64 runners lack AArch32".
     armv7)
-        tiers=(
-            ""
-            "aes pmull sha1 sha2"
-            "neon"
-        )
+        listed=$("$here/cpu-tier.sh" list fuzz-replay-armv7)
+        tiers=()
+        while IFS= read -r tier; do
+            [[ $tier != - ]] || tier=''
+            tiers+=("$tier")
+        done <<<"$listed"
         needs=("neon aes pmull sha1 sha2" "neon" "")
         features=
         case $(uname -m) in

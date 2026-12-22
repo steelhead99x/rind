@@ -160,7 +160,8 @@ fi
 # dropped value on purpose, and `tests/it/wycheproof.rs` and
 # `tests/it/aws_lc.rs` are vector sets too slow for Miri, so only the unit
 # tests and `tests/it`'s CPU and Debug tests run.
-export RUSTFLAGS='--cfg rind_portable --cfg curve25519_dalek_backend="serial"'
+RUSTFLAGS=$(grep -v '^#' sh/portable-rustflags)
+export RUSTFLAGS
 export MIRIFLAGS=-Zmiri-disable-isolation
 # Where the replayed tests below record their cases: a path fixed for the
 # target, since cargo-miri runs a test with the environment it was built in,

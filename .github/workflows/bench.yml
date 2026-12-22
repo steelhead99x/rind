@@ -312,11 +312,9 @@ jobs:
 
       - name: Install armhf toolchain and OpenSSL
         if: steps.select.outputs.skip != 'true' && matrix.target == 'armv7-unknown-linux-gnueabihf'
-        run: |
-          sudo dpkg --add-architecture armhf
-          sudo apt-get update
-          sudo apt-get install -y gcc-arm-linux-gnueabihf g++-arm-linux-gnueabihf libc6:armhf libssl-dev:armhf
-
+        uses: ./.github/actions/armhf-apt
+        with:
+          packages: gcc-arm-linux-gnueabihf g++-arm-linux-gnueabihf libc6:armhf libssl-dev:armhf
       # Only rind, the libraries it is measured against, and
       # pyca/verified-garbage, whose code rind takes where it is faster:
       # listed and timed by swole.
@@ -330,6 +328,13 @@ jobs:
         if: steps.select.outputs.skip != 'true'
         shell: bash
         run: |
+          # Each portable row's rind denials, from sh/cpu-tier-table.
+          bench_tier() {
+            local assignments
+            assignments=$(sh/cpu-tier.sh get bench "$1") || exit 1
+            read -ra assignments <<<"$assignments"
+            export "${assignments[@]}"
+          }
           vg_deny() {
             local flags name flag names allowed=()
             flags=" $(grep -m1 -E '^(Features|flags)' /proc/cpuinfo | cut -d: -f2) "
@@ -355,25 +360,25 @@ jobs:
             case "${{ matrix.target }}/${{ matrix.cpu }}" in
               # aws-lc's SHA512 and SHA3 bits. aws-lc has no SVE2 code to deny.
               aarch64-*/no-sha3)
-                export RIND_CPU_DISABLE_sha3=1 RIND_CPU_DISABLE_sve2=1
+                bench_tier aarch64/no-sha3
                 export OPENSSL_armcap='~0x840'
                 vg_deny sha3 sve2
                 ;;
               aarch64-*)
-                export RIND_CPU_DISABLE_aes=1 RIND_CPU_DISABLE_pmull=1 RIND_CPU_DISABLE_sha2=1 RIND_CPU_DISABLE_sha3=1 RIND_CPU_DISABLE_sve2=1
+                bench_tier aarch64/default
                 # aws-lc's AES, SHA1, SHA256, PMULL, SHA512, and SHA3 bits.
                 export OPENSSL_armcap='~0x87c'
                 vg_deny aes sha2 sha3 sve2
                 ;;
               armv7-*/no-crypto)
-                export RIND_CPU_DISABLE_aes=1 RIND_CPU_DISABLE_pmull=1 RIND_CPU_DISABLE_sha1=1 RIND_CPU_DISABLE_sha2=1
+                bench_tier armv7/no-crypto
                 # See UPSTREAM.md, "aws-lc cannot deny 32-bit ARM features at run time".
                 export CFLAGS_armv7_unknown_linux_gnueabihf='-DOPENSSL_STATIC_ARMCAP -DOPENSSL_STATIC_ARMCAP_NEON'
                 ;;
               # AVX-512 F, DQ, IFMA, CD, BW, and VL in CPUID leaf 7's EBX, and
               # VBMI, VBMI2, VNNI, BITALG, and VPOPCNTDQ in its ECX.
               x86_64-*/no-avx512)
-                export RIND_CPU_DISABLE_avx512f=1 RIND_CPU_DISABLE_avx512dq=1 RIND_CPU_DISABLE_avx512ifma=1 RIND_CPU_DISABLE_avx512bw=1 RIND_CPU_DISABLE_avx512vl=1 RIND_CPU_DISABLE_avx512vbmi=1 RIND_CPU_DISABLE_avx512vbmi2=1
+                bench_tier x86_64/no-avx512
                 export OPENSSL_ia32cap='~0x0:~0x5842d0230000'
                 vg_deny avx512f avx512ifma avx512vl avx512bw avx512fp16
                 ;;
@@ -381,7 +386,7 @@ jobs:
               # ChaCha20-Poly1305 over VG's IFMA path need. Rind's narrow-key
               # dual RSAZ path is retired on this branch.
               x86_64-*/no-ifma)
-                export RIND_CPU_DISABLE_avx512ifma=1
+                bench_tier x86_64/no-ifma
                 export OPENSSL_ia32cap='~0x0:~0x200000'
                 vg_deny avx512ifma
                 ;;
@@ -390,20 +395,21 @@ jobs:
               # CPUID leaf 7's EBX, so both run RSAZ for RSA-2048, and
               # neither the dual AVX-512 RSAZ.
               x86_64-*/generic)
-                export RUSTFLAGS='--cfg rind_portable --cfg curve25519_dalek_backend="serial"'
+                RUSTFLAGS=$(grep -v '^#' sh/portable-rustflags)
+                export RUSTFLAGS
                 export AWS_LC_SYS_NO_ASM=1 AWS_LC_SYS_CMAKE_BUILDER=0
                 config=(--config profile.bench.package.aws-lc-sys.opt-level=2)
                 # verified-garbage has no portable code: its baseline assembly.
                 export VG_CPU_FEATURES=none
                 ;;
               x86_64-*/no-adx)
-                export RIND_CPU_DISABLE_adx=1 RIND_CPU_DISABLE_avx512ifma=1
+                bench_tier x86_64/no-adx
                 export OPENSSL_ia32cap='~0x0:~0xd02b0100'
                 vg_deny adx avx512ifma
                 ;;
               x86_64-*)
                 # rind's AVX-512 and VAES paths also need AVX2.
-                export RIND_CPU_DISABLE_adx=1 RIND_CPU_DISABLE_avx2=1 RIND_CPU_DISABLE_bmi2=1 RIND_CPU_DISABLE_sha=1
+                bench_tier x86_64/no-avx2
                 # aws-lc's bits for those, in CPUID leaf 7's EBX (BMI1, AVX2,
                 # BMI2, AVX-512 F, DQ, IFMA, CD, BW, and VL, ADX, and SHA) and
                 # ECX (AVX-512 VBMI, VBMI2, VNNI, BITALG, and VPOPCNTDQ, VAES,
@@ -415,17 +421,17 @@ jobs:
                 # ChaCha20-Poly1305 needs, then SSSE3.
                 case "${{ matrix.cpu }}" in
                   no-avx)
-                    export RIND_CPU_DISABLE_avx=1
+                    bench_tier x86_64/no-avx
                     export OPENSSL_ia32cap='~0x1000000000000000:~0x5e42f02b0128'
                     vg+=(avx)
                     ;;
                   no-aes)
-                    export RIND_CPU_DISABLE_avx=1 RIND_CPU_DISABLE_aes=1 RIND_CPU_DISABLE_pclmulqdq=1 RIND_CPU_DISABLE_sse41=1
+                    bench_tier x86_64/no-aes
                     export OPENSSL_ia32cap='~0x1208000200000000:~0x5e42f02b0128'
                     vg+=(avx aes pclmulqdq)
                     ;;
                   no-ssse3)
-                    export RIND_CPU_DISABLE_ssse3=1
+                    bench_tier x86_64/no-ssse3
                     export OPENSSL_ia32cap='~0x1208020200000000:~0x5e42f02b0128'
                     vg+=(avx aes pclmulqdq ssse3)
                     ;;

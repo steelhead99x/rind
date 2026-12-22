@@ -54,7 +54,8 @@ cross=()
 if [[ $tier == portable ]]; then
     # dalek's serial backend is the one the architectures that need the
     # portable backend run, rather than the AVX2 one dalek picks here.
-    export RUSTFLAGS='--cfg rind_portable --cfg curve25519_dalek_backend="serial"'
+    RUSTFLAGS=$(grep -v '^#' sh/portable-rustflags)
+    export RUSTFLAGS
 elif [[ $tier == armv7 ]]; then
     cross=(--target armv7-unknown-linux-gnueabihf)
 fi

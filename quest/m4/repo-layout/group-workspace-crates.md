@@ -34,4 +34,3 @@ Implementation guidance:
 ## Required
 
 - [Cut local development and merge-queue CPU and memory 10x](/quest/m0/dev-speed/README.md) - finishes adding `rind-tests` and `rind-low` before relocating crates once cleanly
-- [Derive crate/target/tier lists from metadata and deduplicate CI workflows](/quest/m4/repo-layout/metadata-and-ci-dedup.md) - replaces hardcoded crate regexes with metadata queries before changing crate paths

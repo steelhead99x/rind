@@ -18,7 +18,7 @@ invalidate_all = ["sh/dispatch.sh", "sh/doctest-env.sh"]
 # The files flake.nix reads to evaluate the dev shells: the workspace's
 # Cargo.toml and each member's, for msrv-shells' names, which the default
 # shell's attribute set merges in.
-shell = ["Cargo.toml", "*/Cargo.toml", "admin/*/Cargo.toml"]
+shell = ["Cargo.toml", "*/Cargo.toml", "admin/*/Cargo.toml", "admin/ct-vartime-targets.txt"]
 
 [tests.format]
 tier = "pr"

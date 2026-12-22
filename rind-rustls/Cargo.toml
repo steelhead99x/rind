@@ -12,6 +12,8 @@ readme = "README.md"
 
 [package.metadata.rind]
 role = "adapter"
+nostd = true
+wasm = true
 
 # The provider admin/adapter-api diffs this crate's API against.
 [package.metadata.rind.api]

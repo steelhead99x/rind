@@ -1061,21 +1061,16 @@
               packages = [
                 (rust-stable.minimal.override {
                   extensions = [ "llvm-tools" ];
-                  targets = [
-                    "x86_64-unknown-linux-gnu"
-                    "aarch64-unknown-linux-gnu"
-                    "armv7-unknown-linux-gnueabihf"
-                    "arm-unknown-linux-gnueabihf"
-                    "armv5te-unknown-linux-gnueabi"
-                    "riscv32imac-unknown-none-elf"
-                    "i686-unknown-linux-gnu"
-                    "loongarch64-unknown-linux-gnu"
-                    "powerpc-unknown-linux-gnu"
-                    "powerpc64-unknown-linux-gnu"
-                    "powerpc64le-unknown-linux-gnu"
-                    "riscv64gc-unknown-linux-gnu"
-                    "s390x-unknown-linux-gnu"
-                  ];
+                  # The triple of each target admin/ct-vartime-targets.txt lists,
+                  # without its `+backend` suffix, each once.
+                  targets =
+                    let
+                      lines = pkgs.lib.splitString "\n" (builtins.readFile ./admin/ct-vartime-targets.txt);
+                      entries = map pkgs.lib.trim (
+                        builtins.filter (line: line != "" && !(pkgs.lib.hasPrefix "#" line)) (map pkgs.lib.trim lines)
+                      );
+                    in
+                    pkgs.lib.unique (map (entry: builtins.head (pkgs.lib.splitString "+" entry)) entries);
                 })
                 pkgs.python3
               ];

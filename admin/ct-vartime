@@ -88,44 +88,23 @@
 # llvm-objdump and each target's standard library.
 
 import bisect, collections, concurrent.futures, json, multiprocessing, os, re, subprocess, sys, tomllib
+from pathlib import Path
 
 TARGETS = [
-    "x86_64-unknown-linux-gnu",
-    "aarch64-unknown-linux-gnu",
-    "armv7-unknown-linux-gnueabihf",
-    # The portable backend every other architecture runs, forced as
-    # `sh/dispatch.sh` forces it, at 64 and 32 bits.
-    "x86_64-unknown-linux-gnu+portable",
-    "armv7-unknown-linux-gnueabihf+portable",
-    # The 26-bit Poly1305's products from 16-bit halves: the cores that set
-    # `rind_mul16`, and armv7's portable build with that cfg forced.
-    "armv7-unknown-linux-gnueabihf+mul16",
-    "armv5te-unknown-linux-gnueabi+mul16",
-    # RV32I's shift-and-add, forced on `riscv32imac`: rind does not build
-    # for `riscv32i`, which has no compare-and-swap.
-    "riscv32imac-unknown-none-elf+soft",
-    # The 32-bit RISC-V cores with a multiplier run the same limbs on plain
-    # products. RISC-V has no conditional move, so a select in them could
-    # become a branch: this row runs only the secret-branch proof.
-    "riscv32imac-unknown-none-elf+branch",
-    # The architectures whose only backend is the portable one. ARMv6 is
-    # 32-bit ARM before ARMv7, and big-endian powerpc64 the ELFv1 ABI, whose
-    # calls reach a function through its descriptor in `.opd`.
-    "i686-unknown-linux-gnu",
-    "arm-unknown-linux-gnueabihf",
-    "loongarch64-unknown-linux-gnu",
-    "powerpc-unknown-linux-gnu",
-    "powerpc64-unknown-linux-gnu",
-    "powerpc64le-unknown-linux-gnu",
-    "riscv64gc-unknown-linux-gnu",
-    "s390x-unknown-linux-gnu",
+    line.strip()
+    for line in (Path(__file__).resolve().parent / "ct-vartime-targets.txt").read_text().splitlines()
+    if line.strip() and not line.lstrip().startswith("#")
 ]
 # Each target's VARTIME pattern, by the first part of its triple.
 ARCH = {
     "x86_64": "x86", "i686": "x86", "armv7": "arm", "powerpc64": "powerpc",
     "powerpc64le": "powerpc", "riscv64gc": "riscv64",
 }
-PORTABLE = '--cfg rind_portable --cfg curve25519_dalek_backend="serial"'
+PORTABLE = next(
+    line.strip()
+    for line in (Path(__file__).resolve().parent.parent / "sh" / "portable-rustflags").read_text().splitlines()
+    if line.strip() and not line.startswith("#")
+)
 # The flags of each backend a target's `+` suffix names.
 POLY1305_32 = "--cfg rind_poly1305_32"
 BACKENDS = {

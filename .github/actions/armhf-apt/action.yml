@@ -1,0 +1,22 @@
+name: Install armhf packages
+description: >-
+  Add the armhf architecture and install the named armhf cross toolchain,
+  runtime, or valgrind packages from Ubuntu.
+
+inputs:
+  packages:
+    description: The packages to install, separated by spaces.
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        PACKAGES: ${{ inputs.packages }}
+      run: |
+        sudo dpkg --add-architecture armhf
+        sudo apt-get update
+        # Package names are words on purpose.
+        read -ra packages <<<"$PACKAGES"
+        sudo apt-get install -y "${packages[@]}"
