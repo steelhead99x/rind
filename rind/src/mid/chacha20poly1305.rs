@@ -96,6 +96,14 @@ impl Drop for ChaCha20Poly1305 {
 /// runs from 1, after the block that keys Poly1305.
 const MAX_LEN: u64 = (1 << 38) - 64;
 
+/// The bytes of keystream the backend's vector ChaCha20 computes at once, so
+/// that the partial block a piece ends in costs no call of its own.
+#[cfg(any(rind_backend = "x86_64", rind_backend = "aarch64"))]
+const GROUP: usize = 512;
+/// As above: the 32-bit and portable backends gain nothing from groups.
+#[cfg(not(any(rind_backend = "x86_64", rind_backend = "aarch64")))]
+const GROUP: usize = 64;
+
 /// A ChaCha20-Poly1305 seal under way, from separate ChaCha20 and Poly1305
 /// passes: the one-pass kernels finish the tag in the same call. The message
 /// so far is encrypted and fed to Poly1305, which holds a partial block.
@@ -107,7 +115,7 @@ pub(crate) struct ChaCha20Poly1305Sealer<'a> {
     counter: u32,
     poly: Poly1305,
     /// The keystream of the block the message so far ends in, when it is not
-    /// whole blocks; its first `len % 64` bytes are used.
+    /// whole blocks, after `len % 64` bytes that are not read again.
     block: [u8; 64],
     aad_len: u64,
     len: u64,
@@ -165,15 +173,22 @@ impl<'a> ChaCha20Poly1305Sealer<'a> {
         if !rest.is_empty() {
             let mut chacha = chacha20(self.key.get(), &self.nonce, self.counter);
             let (blocks, tail) = rest.split_at_mut(rest.len() / 64 * 64);
-            chacha.cipher(blocks);
-            // A partial block keeps the rest of its keystream for the next
-            // piece.
-            if !tail.is_empty() {
-                self.block = [0; 64];
-                chacha.cipher(&mut self.block);
-                for (byte, stream) in tail.iter_mut().zip(&self.block) {
-                    *byte ^= *stream;
+            let groups = blocks.len() / GROUP * GROUP;
+            if tail.is_empty() || groups == blocks.len() {
+                chacha.cipher(blocks);
+                // A partial block keeps the rest of its keystream for the next
+                // piece.
+                if !tail.is_empty() {
+                    self.block = [0; 64];
+                    chacha.cipher(&mut self.block);
+                    for (byte, stream) in tail.iter_mut().zip(&self.block) {
+                        *byte ^= *stream;
+                    }
                 }
+            } else {
+                let (groups, last) = rest.split_at_mut(groups);
+                chacha.cipher(groups);
+                self.block = cipher_last(&mut chacha, last);
             }
             self.counter = self.counter.wrapping_add(rest.len().div_ceil(64) as u32);
         }
@@ -206,6 +221,27 @@ fn chacha20(key: &ChaCha20Poly1305, nonce: &[u8; 12], counter: u32) -> ChaCha20 
     c.copy_from_slice(&counter.to_le_bytes());
     n.copy_from_slice(nonce);
     ChaCha20::new(&key.key, &counter_nonce)
+}
+
+/// Encrypts `last`, the blocks of a piece after its last whole group and the
+/// partial block that follows them, and returns that partial block, which the
+/// keystream it leaves unused follows.
+// Out of line, so that `update` keeps its small frame for short pieces.
+#[inline(never)]
+#[expect(
+    clippy::arithmetic_side_effects,
+    clippy::indexing_slicing,
+    reason = "GROUP is a multiple of 64 and 0 < last.len() < GROUP, so 64 <= end <= GROUP"
+)]
+fn cipher_last(chacha: &mut ChaCha20, last: &mut [u8]) -> [u8; 64] {
+    let end = last.len().div_ceil(64) * 64;
+    let mut group = [0u8; GROUP];
+    group[..last.len()].copy_from_slice(last);
+    chacha.cipher(&mut group[..end]);
+    last.copy_from_slice(&group[..last.len()]);
+    let mut block = [0; 64];
+    block.copy_from_slice(&group[end - 64..end]);
+    block
 }
 
 /// The zeroes that pad `len` bytes to a whole Poly1305 block.

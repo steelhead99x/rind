@@ -13,6 +13,8 @@ zero key is dead after the consuming public finish.
 ```rust
 const MAX_LEN: u64 = (1 << 38) - 64;
 
+const GROUP: usize = 512;
+
 pub(crate) struct ChaCha20Poly1305Sealer<'a> {
     key: ZeroableBorrow<'a, ChaCha20Poly1305>,
     nonce: [u8; 12],
@@ -21,7 +23,7 @@ pub(crate) struct ChaCha20Poly1305Sealer<'a> {
     counter: u32,
     poly: Poly1305,
     /// The keystream of the block the message so far ends in, when it is not
-    /// whole blocks; its first `len % 64` bytes are used.
+    /// whole blocks, after `len % 64` bytes that are not read again.
     block: [u8; 64],
     aad_len: u64,
     len: u64,
@@ -75,15 +77,22 @@ impl<'a> ChaCha20Poly1305Sealer<'a> {
         if !rest.is_empty() {
             let mut chacha = chacha20(self.key.get(), &self.nonce, self.counter);
             let (blocks, tail) = rest.split_at_mut(rest.len() / 64 * 64);
-            chacha.cipher(blocks);
-            // A partial block keeps the rest of its keystream for the next
-            // piece.
-            if !tail.is_empty() {
-                self.block = [0; 64];
-                chacha.cipher(&mut self.block);
-                for (byte, stream) in tail.iter_mut().zip(&self.block) {
-                    *byte ^= *stream;
+            let groups = blocks.len() / GROUP * GROUP;
+            if tail.is_empty() || groups == blocks.len() {
+                chacha.cipher(blocks);
+                // A partial block keeps the rest of its keystream for the next
+                // piece.
+                if !tail.is_empty() {
+                    self.block = [0; 64];
+                    chacha.cipher(&mut self.block);
+                    for (byte, stream) in tail.iter_mut().zip(&self.block) {
+                        *byte ^= *stream;
+                    }
                 }
+            } else {
+                let (groups, last) = rest.split_at_mut(groups);
+                chacha.cipher(groups);
+                self.block = cipher_last(&mut chacha, last);
             }
             self.counter = self.counter.wrapping_add(rest.len().div_ceil(64) as u32);
         }
@@ -115,6 +124,17 @@ fn chacha20(key: &ChaCha20Poly1305, nonce: &[u8; 12], counter: u32) -> ChaCha20 
     c.copy_from_slice(&counter.to_le_bytes());
     n.copy_from_slice(nonce);
     ChaCha20::new(&key.key, &counter_nonce)
+}
+
+fn cipher_last(chacha: &mut ChaCha20, last: &mut [u8]) -> [u8; 64] {
+    let end = last.len().div_ceil(64) * 64;
+    let mut group = [0u8; GROUP];
+    group[..last.len()].copy_from_slice(last);
+    chacha.cipher(&mut group[..end]);
+    last.copy_from_slice(&group[..last.len()]);
+    let mut block = [0; 64];
+    block.copy_from_slice(&group[end - 64..end]);
+    block
 }
 
 fn padding(len: u64) -> &'static [u8] {
@@ -156,7 +176,7 @@ namespace rind.chacha_sealer
 abbrev Cipher := BitVec 32 → Bytes → Result Bytes
 
 /-- Whole blocks in place, then a single block of zeros for any tail. -/
-def fresh (cipher : Cipher) (c : BitVec 32) (r : Bytes) : Result (Cursor × Bytes) := do
+def blockwise (cipher : Cipher) (c : BitVec 32) (r : Bytes) : Result (Cursor × Bytes) := do
   let i := r.length / 64 * 64
   let t := r.drop i
   let out ← cipher c (r.take i)
@@ -165,6 +185,22 @@ def fresh (cipher : Cipher) (c : BitVec 32) (r : Bytes) : Result (Cursor × Byte
   else
     let stream ← cipher (c + BitVec.ofNat 32 (r.length/64)) (List.replicate 64 0)
     ok (⟨counter,stream.drop t.length⟩,out ++ xorBytes t stream)
+
+/-- The first `g` bytes in place, then the rest padded with zeros to whole
+blocks, so its last block's unused keystream follows it. -/
+def grouped (cipher : Cipher) (c : BitVec 32) (r : Bytes) (g : Nat) : Result (Cursor × Bytes) := do
+  let t := r.drop g
+  let out ← cipher c (r.take g)
+  let group ← cipher (c + BitVec.ofNat 32 (g/64))
+    (t ++ List.replicate ((t.length+63)/64*64 - t.length) 0)
+  ok (⟨c + BitVec.ofNat 32 ((r.length+63)/64),group.drop t.length⟩,out ++ group.take t.length)
+
+/-- Block by block, unless whole blocks and a partial one follow the last whole
+group of 512 bytes, which is `GROUP` on the two backends this models. -/
+def fresh (cipher : Cipher) (c : BitVec 32) (r : Bytes) : Result (Cursor × Bytes) :=
+  let blocks := r.length / 64 * 64
+  let groups := blocks / 512 * 512
+  if r.length = blocks ∨ groups = blocks then blockwise cipher c r else grouped cipher c r groups
 
 def piece (cipher : Cipher) (s : Cursor) (x : Bytes) : Result (Cursor × Bytes) := do
   if x.length ≤ s.unused.length then
@@ -191,17 +227,17 @@ def Correct (k n : Bytes) (cipher : Cipher) : Prop :=
   ∀ c x, x.length ≤ Usize.max → c.toNat + (x.length+63)/64 ≤ 2^32 →
     cipher c x ⦃ out => out = chacha20.encrypt k c n x ⦄
 
-theorem fresh_spec {k n cipher} (h : Correct k n cipher) (hk : k.length = 32) (hn : n.length = 12)
+theorem blockwise_spec {k n cipher} (h : Correct k n cipher) (hk : k.length = 32) (hn : n.length = 12)
     (c : BitVec 32) (r : Bytes) (hu : r.length ≤ Usize.max)
     (hc : c.toNat + (r.length+63)/64 ≤ 2^32) :
-    fresh cipher c r ⦃ s out => s = next k n c r ∧ out = chacha20.encrypt k c n r ⦄ := by
+    blockwise cipher c r ⦃ s out => s = next k n c r ∧ out = chacha20.encrypt k c n r ⦄ := by
   let i := r.length/64*64
   let t := r.drop i
   let d := c + BitVec.ofNat 32 (r.length/64)
   have he := vg.encrypt_append k c n (r.take i) t (r.length/64) (by simp only [List.length_take,i]; omega)
   rw [show r.take i ++ t = r from List.take_append_drop _ _] at he
   have ht : t.length = r.length - i := List.length_drop
-  unfold fresh
+  unfold blockwise
   simp only
   apply WP.spec_bind (h c (r.take i) (by simp; omega) (by simp only [List.length_take]; omega))
   rintro _ rfl
@@ -227,6 +263,76 @@ theorem fresh_spec {k n cipher} (h : Correct k n cipher) (hk : k.length = 32) (h
     rw [short k n t d (by unfold i at ht; omega)]
     simp only [WP.spec_ok,next,hne]
     exact ⟨rfl,rfl⟩
+
+/-- Encrypting zeros after `t`, to the end of its last block, encrypts `t` and
+gives the keystream `next` keeps. -/
+theorem padded (k n : Bytes) (c : BitVec 32) (t : Bytes) (hk : k.length = 32) (hn : n.length = 12) :
+    chacha20.encrypt k c n (t ++ List.replicate ((t.length+63)/64*64 - t.length) 0) =
+      chacha20.encrypt k c n t ++ (next k n c t).unused := by
+  have h := resume k n t (List.replicate ((t.length+63)/64*64 - t.length) 0) c hk hn
+  have hu : (next k n c t).unused.length = (t.length+63)/64*64 - t.length := by
+    simp only [next]
+    split
+    · rename_i hz
+      simp only [List.isEmpty_iff,List.drop_eq_nil_iff] at hz
+      simp only [List.length_nil]; omega
+    · rename_i hz
+      simp only [List.isEmpty_iff,List.drop_eq_nil_iff] at hz
+      rw [List.length_drop,s2n.length_block _ _ _ hk hn,List.length_drop]
+      omega
+  rw [h,future,zeros,List.take_of_length_le hu.le,
+    List.drop_eq_nil_of_le (by rw [List.length_replicate]; exact hu.ge)]
+  exact congrArg (chacha20.encrypt k c n t ++ ·) (List.append_nil _)
+
+theorem grouped_spec {k n cipher} (h : Correct k n cipher) (hk : k.length = 32) (hn : n.length = 12)
+    (c : BitVec 32) (r : Bytes) (g : Nat) (hg : g < r.length) (ha : g % 64 = 0)
+    (hb : r.length - g ≤ 512) (hu : r.length ≤ Usize.max)
+    (hc : c.toNat + (r.length+63)/64 ≤ 2^32) :
+    grouped cipher c r g ⦃ s out => s = next k n c r ∧ out = chacha20.encrypt k c n r ⦄ := by
+  have ht : (r.drop g).length = r.length - g := List.length_drop
+  have hi : (r.take g).length = 64 * (g/64) := by rw [List.length_take]; omega
+  have he := vg.encrypt_append k c n (r.take g) (r.drop g) (g/64) hi
+  rw [List.take_append_drop] at he
+  -- The rest, from its own counter, leaves the keystream the whole piece does.
+  have hnext : next k n (c + BitVec.ofNat 32 (g/64)) (r.drop g) = next k n c r := by
+    have hdrop : r.drop (r.length/64*64) = (r.drop g).drop ((r.drop g).length/64*64) := by
+      rw [List.drop_drop,ht]
+      exact congrArg (r.drop ·) (by omega)
+    have h1 : (r.length+63)/64 = g/64 + ((r.drop g).length+63)/64 := by omega
+    have h2 : r.length/64 = g/64 + (r.drop g).length/64 := by omega
+    simp only [next]
+    rw [hdrop,h1,h2]
+    simp only [BitVec.ofNat_add,BitVec.add_assoc]
+  have hlen : (r.drop g ++ List.replicate (((r.drop g).length+63)/64*64 - (r.drop g).length)
+      (0 : BitVec 8)).length = ((r.drop g).length+63)/64*64 := by
+    rw [List.length_append,List.length_replicate]; omega
+  have hd : (c + BitVec.ofNat 32 (g/64)).toNat + ((r.drop g).length+63)/64 ≤ 2^32 := by
+    simp only [BitVec.toNat_add,BitVec.toNat_ofNat]; omega
+  have hmax : 512 ≤ Usize.max := by scalar_tac
+  unfold grouped
+  simp only
+  apply WP.spec_bind (h c (r.take g) (by rw [hi]; omega) (by rw [hi]; omega))
+  rintro _ rfl
+  apply WP.spec_bind (h (c + BitVec.ofNat 32 (g/64)) (r.drop g ++ List.replicate
+    (((r.drop g).length+63)/64*64 - (r.drop g).length) 0) (by rw [hlen]; omega) (by rw [hlen]; omega))
+  intro group hgroup
+  rw [padded _ _ _ _ hk hn,hnext] at hgroup
+  subst group
+  have hel : (chacha20.encrypt k (c + BitVec.ofNat 32 (g/64)) n (r.drop g)).length =
+    (r.drop g).length := vg.length_encrypt _ _ _ _ hk hn
+  simp only [WP.spec_ok]
+  rw [List.drop_left' hel,List.take_left' hel]
+  exact ⟨rfl,he.symm⟩
+
+theorem fresh_spec {k n cipher} (h : Correct k n cipher) (hk : k.length = 32) (hn : n.length = 12)
+    (c : BitVec 32) (r : Bytes) (hu : r.length ≤ Usize.max)
+    (hc : c.toNat + (r.length+63)/64 ≤ 2^32) :
+    fresh cipher c r ⦃ s out => s = next k n c r ∧ out = chacha20.encrypt k c n r ⦄ := by
+  unfold fresh
+  simp only
+  split
+  · exact blockwise_spec h hk hn c r hu hc
+  · exact grouped_spec h hk hn c r _ (by omega) (by omega) (by omega) hu hc
 
 theorem piece_spec {k n cipher} (h : Correct k n cipher) (hk : k.length = 32) (hn : n.length = 12)
     {msg ct s} (hs : Valid k n msg ct s) (x : Bytes) (hu : x.length ≤ Usize.max)

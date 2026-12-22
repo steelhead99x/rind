@@ -6,9 +6,9 @@ use super::*;
 use crate::low::ct;
 
 // A secret message sealed in pieces of each size, against the one-shot seal:
-// pieces under, at, and past a ChaCha20 block and a Poly1305 block. Under
-// `admin/ctgrind`, which keeps the key and message secret, it also checks
-// sealing in pieces is constant time in both.
+// pieces under, at, and past a ChaCha20 block, a group of them, and a Poly1305
+// block. Under `admin/ctgrind`, which keeps the key and message secret, it also
+// checks sealing in pieces is constant time in both.
 #[test]
 fn pieces_match_one_shot() {
     let msg: Vec<u8> = (0..1100u32)
@@ -21,7 +21,7 @@ fn pieces_match_one_shot() {
         let mut want_tag = [0; 16];
         key.encrypt(&nonce, aad, &mut want, &mut want_tag).unwrap();
 
-        for piece in [1, 7, 16, 33, 64, 100, 1050] {
+        for piece in [1, 7, 16, 33, 64, 100, 700, 1050] {
             let mut got = msg[..len].to_vec();
             ct::secret_slice(&mut got);
             let mut sealer = ChaCha20Poly1305Sealer::new(&key, &nonce, aad);

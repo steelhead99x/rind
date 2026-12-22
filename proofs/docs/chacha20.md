@@ -52,8 +52,10 @@ For incremental sealing, `chacha20_poly1305_sealer` in x86_64's
 from key expansion through any list of updates and finish against RFC 8439.
 A piece that would exceed 2^38 − 64 bytes leaves the state and input unchanged.
 Later pieces can still succeed. `ChaChaCursor` proves how the unused suffix of
-a keystream block joins the next piece. The quoted model in `ChaChaSealerModel`
-uses the translated `apply_keystream` at the corresponding counter for each
+a keystream block joins the next piece. `ChaChaSealerModel` proves that a piece's
+last whole blocks and partial block, padded with zeros and encrypted in one call,
+give the same ciphertext and unused suffix as encrypting them block by block. The
+quoted model there uses the translated `apply_keystream` at the corresponding counter for each
 cipher call, including block zero. It models the counter advance between calls
 from the quoted backend code. The proof uses the same `RunsCipher` assumptions
 as ChaCha20, including the Linux build for the SSSE3-only dispatch. Reachable

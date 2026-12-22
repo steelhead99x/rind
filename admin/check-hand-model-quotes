@@ -330,8 +330,9 @@ aead_dispatch_items() {
 }
 check_quote X86_64/AeadDispatch aead_dispatch_items
 chacha_sealer_items() {
-    items rind/src/mid/chacha20poly1305.rs 'const MAX_LEN:' 'pub(crate) struct ChaCha20Poly1305Sealer<' \
-        "impl<'a> ChaCha20Poly1305Sealer<" 'fn chacha20(' 'fn padding('
+    items rind/src/mid/chacha20poly1305.rs 'const MAX_LEN:' 'const GROUP:' \
+        'pub(crate) struct ChaCha20Poly1305Sealer<' "impl<'a> ChaCha20Poly1305Sealer<" 'fn chacha20(' \
+        'fn cipher_last(' 'fn padding('
     items rind/src/low/x86_64/chacha20.rs '    pub(crate) fn cipher('
     items rind/src/low/aarch64/chacha20.rs '    pub(crate) fn cipher('
 }

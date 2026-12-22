@@ -132,14 +132,19 @@ verified-garbage's routines re-encoded for it ?.
   sealer uses Graviola's scalar Poly1305. On x86_64 with AVX-512 IFMA or AVX2,
   each update of 512 bytes or more hands its whole blocks, after any buffered
   bytes, to verified-garbage's scrubbing streaming routine, chosen per call
-  over the one scalar state, which buffers the rest and finishes. Against the
-  4-way 26-bit AVX2 kernel it replaced (`rind-bench`'s `aead_sealer`, one
-  piece of 16 B to 16 KiB), 16 KiB pieces took 18% less time on Zen 5 and 25%
-  less on a Xeon 6973P-C, and no other row slowed by more than 2% except
-  1350-byte pieces on an AVX2-only Core Ultra 7 270K, 4.7%; Graviola's scalar
-  code alone took 17–38% longer at 1350 B and 16 KiB. On 32-bit targets the
-  sealer uses aws-lc's NEON implementation on armv7 with NEON and rind's
-  26-bit one elsewhere, since HACL* refuses more than 2^32 - 1 bytes in all.
+  over the one scalar state, which buffers the rest and finishes. The whole
+  blocks after a piece's last group of eight, and the partial block that
+  follows them, are padded and encrypted in one vector ChaCha20 call, since a
+  call for the partial block alone cost about 7% of a 1350-byte piece. Against
+  the 4-way 26-bit AVX2 kernel this replaced (`rind-bench`'s `aead_sealer`,
+  one piece of 16 B to 16 KiB), 16 KiB pieces took 13–18% less time on Zen 4
+  and 5 and 18–27% less on Xeons with IFMA. On AVX2-only CPUs they took 4.6%
+  longer on a Zen 3 EPYC 7763, whose 1350-byte pieces took 2.3% longer, and
+  the same on a Core Ultra 7 270K. No other ChaCha20-Poly1305 row slowed by
+  more than 3%; Graviola's scalar code alone took 17–38% longer at 1350 B and
+  16 KiB. On 32-bit targets the sealer uses aws-lc's NEON implementation on
+  armv7 with NEON and rind's 26-bit one elsewhere, since HACL* refuses more
+  than 2^32 - 1 bytes in all.
   We did not port RustCrypto's `poly1305` AVX2/NEON backends verbatim because
   their eager SIMD setup and 12-round AVX2 finalize regressed standalone
   Poly1305 on short buffers (`0–512` B by 1.2–5.9× on Xeon 6973P-C AVX2,
