@@ -352,8 +352,8 @@ fn detect() -> u8 {
         | (if sha3 { SHA3 } else { 0 })
         | (if sve2 { SVE2 } else { 0 })
         | (if dit { DIT } else { 0 });
-    // Apple's barrier after setting DIT, and a `rind_dit_barrier="apple"`
-    // build anywhere, use `sb` where the core has it.
+    // Apple's barrier after setting DIT (on Apple's targets, aarch64 Linux,
+    // and a `rind_dit_barrier="apple"` build) uses `sb` where the core has it.
     features
         | if test_toggle("sb", detected!("sb")) {
             SB
@@ -518,16 +518,15 @@ fn homogeneous_p256_host(midr: u64) -> bool {
     found
 }
 
-/// `RIND_TEST_MIDR=a72|narrow|wide|apple|none` stands in for `MIDR_EL1`: a
-/// Cortex-A72 r0p3, a Cortex-A76 r4p1, a Neoverse V1 r1p1, an Apple M1
-/// Firestorm r1p0, or a kernel without `HWCAP_CPUID`.
+/// `RIND_TEST_MIDR=a72|narrow|wide|none` stands in for `MIDR_EL1`: a
+/// Cortex-A72 r0p3, a Cortex-A76 r4p1, a Neoverse V1 r1p1, or a kernel
+/// without `HWCAP_CPUID`.
 #[cfg(all(rind_std, target_os = "linux", any(debug_assertions, rind_cpu_disable)))]
 fn midr_fixture() -> Option<Option<u64>> {
     let midr = match std::env::var("RIND_TEST_MIDR").ok().as_deref() {
         Some("a72") => Some(0x410f_d083),
         Some("narrow") => Some(0x414f_d0b1),
         Some("wide") => Some(0x411f_d401),
-        Some("apple") => Some(0x611f_0230),
         Some("none") => None,
         _ => return None,
     };
@@ -658,10 +657,13 @@ mod dit {
     /// `aarch64-unknown-linux-gnu` is still the core Apple's advice is for.
     /// Choosing by `MIDR_EL1` would put a branch between the `msr` and the
     /// barrier, and a mispredicted branch would run the caller's code
-    /// speculatively with no barrier, so Linux does not branch: every DIT set
-    /// there is followed by the barrier. Whether DIT is set at all still
+    /// speculatively with no barrier, so Linux does not branch after the
+    /// `msr`: every path that sets DIT there is followed by the barrier
+    /// (`maybe_enable`'s feature and already-on checks remain ordinary
+    /// branches, as on Apple's targets). Whether DIT is set at all still
     /// depends on the kernel reporting it. Elsewhere no barrier runs: of the
-    /// other targets, rind finds DIT only on Android (PLATFORMS.md).
+    /// other targets, rind finds DIT only on Android or when compiled with
+    /// `+dit` (PLATFORMS.md).
     ///
     /// The Arm architecture needs none. "Writes to PSTATE occur in program
     /// order without the need for additional synchronization" (Arm ARM DDI
@@ -1235,12 +1237,6 @@ mod tests {
     #[cfg(target_os = "linux")]
     #[test]
     fn detected_value_matches_midr() {
-        // A `RIND_TEST_MIDR` fixture stands in for the register, so with one
-        // set for the whole binary the picks follow it, not this host.
-        #[cfg(any(debug_assertions, rind_cpu_disable))]
-        let fixture = midr_fixture().is_some();
-        #[cfg(not(any(debug_assertions, rind_cpu_disable)))]
-        let fixture = false;
         // On a big.LITTLE host the thread can move between cores, and each
         // core reads its own MIDR_EL1. Compare only when both reads around
         // the detection agree.
@@ -1251,7 +1247,7 @@ mod tests {
         let midr = read_midr();
         let detected = detect_wide_multiplier();
         let alt2 = detect_keccak_alt2();
-        if !fixture && read_midr() == midr {
+        if std::env::var_os("RIND_TEST_MIDR").is_none() && read_midr() == midr {
             assert_eq!(detected, midr.is_none_or(wide_from_midr));
             assert_eq!(alt2, midr.is_some_and(cortex_a72));
         }
@@ -1274,8 +1270,7 @@ mod tests {
     }
 
     /// `a72` is Cortex-A72, `narrow` is Cortex-A76, `wide` is Neoverse V1,
-    /// `apple` is an M1 core, `none` has no `HWCAP_CPUID`. Only `a72` runs
-    /// `_alt2`.
+    /// `none` has no `HWCAP_CPUID`. Only `a72` runs `_alt2`.
     #[cfg(all(target_os = "linux", any(debug_assertions, rind_cpu_disable)))]
     #[test]
     fn midr_fixture_selects_the_schedule() {
@@ -1289,7 +1284,7 @@ mod tests {
             println!("{CHILD} {mode}");
             return;
         }
-        for mode in ["a72", "narrow", "wide", "apple", "none"] {
+        for mode in ["a72", "narrow", "wide", "none"] {
             let stdout = run_child(
                 concat!(module_path!(), "::midr_fixture_selects_the_schedule"),
                 &[(CHILD, "1"), ("RIND_TEST_MIDR", mode)],

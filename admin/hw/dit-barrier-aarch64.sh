@@ -5,8 +5,8 @@
 #   1. Record the host's MIDR_EL1, DIT and SB flags. Linux uses sb when
 #      available and dsb nsh; isb otherwise, independent of implementer.
 #   2. rind's aarch64 cpu and entry unit tests at the PR's head, debug:
-#      `midr_fixture_selects_the_schedule` (every RIND_TEST_MIDR fixture,
-#      `apple` included), `detected_value_matches_midr` (the cached picks
+#      `midr_fixture_selects_the_schedule` (every RIND_TEST_MIDR fixture),
+#      `detected_value_matches_midr` (the cached picks
 #      against this host's register), `abi`, and the DIT entry checks.
 #   3. With HW_FULL=1, the whole `cargo test -p rind --lib` as well.
 #   4. admin/dit-disasm, where the host has llvm-objdump (rustup's
@@ -56,8 +56,14 @@ dit=$(has dit)
 sb=$(has sb)
 # Linux always runs Apple's barrier. A branch on the implementer can be
 # mispredicted on Apple silicon.
+failed=0
+dit_req=0
 if [[ $dit == yes ]]; then
     expect=$([[ $sb == yes ]] && echo sb || echo 'dsb nsh; isb sy')
+    dit_req=1
+elif [[ $implementer == 0x61 ]]; then
+    expect='DIT hidden on an Apple core (FAIL: the VM or kernel hides FEAT_DIT, so the barrier cannot run here)'
+    failed=1
 else
     expect='DIT unavailable (the runtime leaves DIT untouched)'
 fi
@@ -66,9 +72,8 @@ hw_say "MIDR_EL1 $midr: implementer $implementer, part $part; DIT $dit, SB $sb; 
 # Step 2, and 3 with HW_FULL=1.
 filter=(low::aarch64::cpu low::entry)
 [[ -z ${HW_FULL:-} ]] || filter=()
-failed=0
 tests=pass
-(cd "$wt" && CARGO_TARGET_DIR=$target hw_gate cargo test -p rind --lib -- "${filter[@]}") \
+(cd "$wt" && RIND_TEST_DIT=$dit_req CARGO_TARGET_DIR=$target hw_gate cargo test -p rind --lib -- "${filter[@]}") \
     >"$HW_RUN/tests.log" 2>&1 || {
     tests="FAIL (tests.log)"
     failed=1
@@ -97,9 +102,12 @@ fi
     echo "- MIDR_EL1 \`$midr\`: implementer \`$implementer\`, part \`$part\`; kernel reports DIT $dit, SB $sb. Expected pick: $expect."
     echo "- \`cargo test -p rind --lib${filter[*]:+ -- ${filter[*]}}\` (debug): $tests. $results"
     echo "- \`admin/dit-disasm\`: $disasm"
-    if [[ $implementer == 0x61 ]]; then
+    if [[ $implementer == 0x61 && $dit == yes && $tests == pass ]]; then
         echo
-        echo "This is an Apple core: with DIT reported, the DIT entry tests ran Apple's barrier here. The barrier does not branch on the part."
+        echo "This is an Apple core with DIT reported: \`RIND_TEST_DIT=1\` required the DIT entry tests to set DIT and run Apple's barrier here. The barrier does not branch on the part."
+    elif [[ $implementer == 0x61 && $dit != yes ]]; then
+        echo
+        echo "FAIL: this is an Apple core, so #325's merge gate requires \`FEAT_DIT\`, but the kernel or VM hid DIT and the barrier did not run."
     fi
 } >"$HW_RUN/summary.md"
 cat "$HW_RUN/summary.md"

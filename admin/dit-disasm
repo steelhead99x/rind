@@ -18,8 +18,6 @@
 #   on every path. A branch on the part can be mispredicted on Apple silicon
 #   running Linux, so no path may skip the barrier. `--cfg
 #   rind_dit_barrier="none"` is the build that has none.
-# - `--cfg rind_dit_barrier="apple"` on Linux: Apple's sequence only, with no
-#   path that skips it.
 # - `--cfg rind_dit_barrier="none"` on Linux: no barrier on any path.
 #
 # Each build must hold at least one `msr DIT, #1`, so a build that sets DIT
@@ -43,12 +41,6 @@ SB_CALL = "a call to speculation_barrier"
 BUILDS = [
     ("apple", "aarch64-apple-darwin", "", {SB, DSB_ISB}),
     ("linux", "aarch64-unknown-linux-gnu", "", {SB, DSB_ISB}),
-    (
-        "linux-apple-barrier",
-        "aarch64-unknown-linux-gnu",
-        '--cfg rind_dit_barrier="apple"',
-        {SB, DSB_ISB},
-    ),
     # The measuring build that drops the barrier: none on any path.
     (
         "linux-no-barrier",

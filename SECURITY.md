@@ -46,7 +46,7 @@ model, where its code came from, what each check establishes, and where the
 checks are thinnest.
 
 DIT (data-independent timing) is a second layer beside the constant-time
-promise. [Data-independent timing](README.md#data-independent-timing) says
+promise. [Threat model](AUDIT.md#threat-model) says
 what it rests on: Apple's documented barrier on Apple's platforms and
 after every DIT set on aarch64 Linux, whatever the core, and on other
 aarch64 systems only the Arm architecture's rule (Arm ARM DDI 0487 M.d,

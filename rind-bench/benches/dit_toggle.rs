@@ -36,8 +36,9 @@ use std::hint::black_box;
 use common::{Dit, dit};
 
 /// Says on stderr whether this CPU reports `dit` and `sb`, which pick what the
-/// guard runs (on Apple's cores, `sb` after setting DIT where there is one,
-/// `dsb nsh; isb sy` where not), and whether a fresh guard turned DIT on.
+/// guard runs (on Apple's targets and aarch64 Linux, `sb` after setting DIT
+/// where there is one, `dsb nsh; isb sy` where not), and whether a fresh guard
+/// turned DIT on.
 #[cfg(not(target_arch = "xtensa"))]
 fn report_features() {
     #[cfg(target_arch = "aarch64")]
