@@ -13,8 +13,6 @@ namespace rind.aarch64.vpaes
 set_option maxRecDepth 8000
 set_option maxHeartbeats 1000000
 
-def rowAddr (a : Addr) (j : Nat) := a + BitVec.ofNat 64 (16*j)
-
 theorem row_next (a : Addr) (j : Nat) : rowAddr a j + 16 = rowAddr a (j+1) := by
   simp only [rowAddr, Nat.mul_add, Nat.mul_one, BitVec.ofNat_add, BitVec.add_assoc]
   rfl
@@ -45,8 +43,6 @@ theorem nextRow_eq (j : Nat) :
   generalize j%4 = r at *
   interval_cases r <;> decide +kernel
 
-def sizeOk (n : Nat) := n = 9 ∨ n = 11 ∨ n = 13
-
 theorem dec_end (s : S) (n : Nat) (hn : sizeOk n) (hc : s.vg.gpr .x8 = BitVec.ofNat 64 n) :
     endAddress s = rowAddr (s.vg.syms consts) (8 + (n+1)%4) := by
   rw [endAddress, hc, BitVec.add_comm, rowAddr, BitVec.add_assoc]
@@ -71,12 +67,6 @@ theorem Preserves.tables {dec pair : Bool} {s u : S} (h : Preserves pair s u)
   all_goals
     cases ht
     constructor <;> rw [h.frame.v _ (by cases pair <;> decide)] <;> assumption
-
-structure Schedule (s : S) (n : Nat) (keys : Nat → Quad32) : Prop where
-  size : sizeOk n
-  region : InRegions (s.vg.rd ++ s.vg.wr) (s.vg.gpr .x2) 244
-  rounds : s.vg.mem.read (s.vg.gpr .x2 + 240) 4 = BitVec.ofNat 32 n
-  key : ∀ j ≤ n+1, s.vg.mem.read (rowAddr (s.vg.gpr .x2) j) 16 = keys j
 
 structure CorePre (dec : Bool) (s : S) (n : Nat) (keys : Nat → Quad32) : Prop where
   constants : Constants s
@@ -315,10 +305,6 @@ theorem core_run (pair : Bool) (h : CorePre dec s n keys) :
   rw [code_eq, core, coreRounds]
   exact ⟨_, v, .seq e₁ (.seq e₂ (.seq (.seq f (.iteT
     (by simpa only [more, decide_eq_true hn] using test b h.schedule.size) g)) last)), out⟩
-
-/-- FIPS 197 with the key layout used by the corresponding direction. -/
-def expanded (dec : Bool) (alg : Algorithm) (ks : List Quad32) :=
-  if dec then decKey (nr alg - 1) (eqInvRoundKeys alg ks) else encKey (nr alg - 1) ks
 
 def aes (dec : Bool) (alg : Algorithm) (ks : List Quad32) (x : Quad32) :=
   if dec then eqInvCipher alg x (eqInvRoundKeys alg ks) else evalCipher alg x ks

@@ -1,6 +1,7 @@
 module
 public import Rind.Aarch64.Asm
 public import Rind.Aarch64.GhashNeonCt
+public import Rind.Aarch64.GhashNeonLayout
 public import Rind.S2nGcm
 @[expose] public section
 
@@ -40,10 +41,6 @@ private theorem twist (x : BitVec 128) :
       BitVec.getLsbD_append, BitVec.getLsbD_sshiftRight, BitVec.getLsbD_ushiftRight,
       BitVec.getLsbD_extractLsb', BitVec.msb_eq_getLsbD_last] <;>
     interval_cases i <;> simp (config := { decide := true }) [hb, -BitVec.getLsbD_eq_getElem]
-
-/-- The only accesses are the load of H and the store of the table entry. -/
-def InitPre (s : S) : Prop :=
-  InRegions (s.vg.rd ++ s.vg.wr) (s.vg.gpr .x1) 16 ∧ InRegions s.vg.wr (s.vg.gpr .x0) 16
 
 /-- The setup writes exactly one twisted key and clobbers only scratch vectors. -/
 def InitPost (s s' : S) : Prop :=

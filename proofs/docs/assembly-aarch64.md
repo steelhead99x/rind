@@ -34,7 +34,8 @@
   paired Sail runs through RET. Every graph label is checked against
   `BnMulMont.code`. Equal model traces determine the same fetched PCs and
   data addresses. The square also retains its weaker trace precondition.
-  `SailRun` and `SailCT` restate a graph run and its leakage over the
+  `SailRun` and `SailCT` in
+  [BnMontSailLayout.lean](../Rind/Aarch64/BnMontSailLayout.lean) restate a graph run and its leakage over the
   machine's own runs from every related, loaded entry.
 - [BignumSail.lean](../Rind/Aarch64/BignumSail.lean) combines termination
   and taint proofs for the eight inline bignum blocks. Each run needs

@@ -8,7 +8,8 @@
 
   inputs = {
     # quest's nixpkgs, so every repository's dev shell gets the same C compiler and mbx
-    # shares build scripts, proc-macros, and the crates built on them across repositories.
+    # shares build scripts, proc-macros, and the crates built on them across repositories
+    # whose shells also set the RUSTUP_TOOLCHAIN mbx-shim does.
     nixpkgs.follows = "quest/nixpkgs";
     flake-utils.url = "github:numtide/flake-utils";
     rust-overlay = {
@@ -689,6 +690,11 @@
           # outer shell put it. `setup --status` names the shim on its first
           # line even when it is missing, and its exit code also fails over
           # unrelated setup, so only the shim existing decides.
+          #
+          # RUSTUP_TOOLCHAIN, which mbx keys every compilation on and a Nix
+          # toolchain ignores, says whether this shell's has rust-src, which
+          # changes the crate hashes rustc writes. See UPSTREAM.md, "mbx
+          # shares proc macros between toolchains with and without rust-src".
           mbx-shim = ''
             if command -v mbx >/dev/null; then
               shim=$(mbx setup --status 2>/dev/null | sed -n '1s/.*: //p' || true)
@@ -701,6 +707,15 @@
                 unset shim_dir
               fi
               unset shim
+              case $(command -v rustc) in
+                /nix/store/*)
+                  if [ -d "$(rustc --print sysroot)/lib/rustlib/src/rust/library" ]; then
+                    export RUSTUP_TOOLCHAIN=nix-with-rust-src
+                  else
+                    export RUSTUP_TOOLCHAIN=nix-without-rust-src
+                  fi
+                  ;;
+              esac
             fi
           '';
 

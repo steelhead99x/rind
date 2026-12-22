@@ -13,12 +13,6 @@ namespace rind.aarch64.vpaes
 
 set_option maxRecDepth 16000
 
-def dBasis (x : BitVec 8) : BitVec 8 :=
-  (bif x.getLsbD 0 then 0x5f else 0) ^^^ (bif x.getLsbD 1 then 0x54 else 0) ^^^
-  (bif x.getLsbD 2 then 0x04 else 0) ^^^ (bif x.getLsbD 3 then 0x1a else 0) ^^^
-  (bif x.getLsbD 4 then 0x65 else 0) ^^^ (bif x.getLsbD 5 then 0x05 else 0) ^^^
-  (bif x.getLsbD 6 then 0xe6 else 0) ^^^ (bif x.getLsbD 7 then 0x94 else 0)
-
 theorem dBasis_xor (x y : BitVec 8) : dBasis (x ^^^ y) = dBasis x ^^^ dBasis y := by
   have h (a b : Bool) (c : BitVec 8) :
       (bif a ^^ b then c else 0) = (bif a then c else 0) ^^^ (bif b then c else 0) := by
@@ -75,8 +69,6 @@ theorem key_byte (x : BitVec 8) :
   simpa only [testKeys, BitVec.ofNat_toNat, BitVec.setWidth_eq, Bool.and_eq_true, beq_iff_eq,
     and_assoc] using h
 
-def dEncode (x : Quad32) := ofVBytes fun i => dBasis (byte x i)
-def dMap (x : Quad32) := dEncode (x ^^^ splat 0x63)
 def product (b : BitVec 8) (x : Quad32) := ofVBytes fun i => gfMul (byte x i) b
 
 theorem dEncode_xor (x y : Quad32) : dEncode (x ^^^ y) = dEncode x ^^^ dEncode y := by
@@ -155,10 +147,6 @@ theorem mangleDec_correct (x : Quad32) :
   simp only [mangleDec, d, b, e, n, dMap, ← inv_mix, rot_xor, rot_dEncode, rot4, rot_splat, dEncode_xor]
   ac_rfl
 
-def revOrder (n : Nat) := (4 - n % 4) % 4
-def dPhase (n : Nat) := phase (revOrder n)
-def dState (n : Nat) (x : Quad32) := dPhase n (dMap x)
-
 theorem dPhase_eq (n : Nat) : dPhase n = perm (8 + n%4) := by
   have h : order (revOrder n) = 8 + n%4 := by unfold order revOrder; omega
   rw [dPhase, phase, h]
@@ -232,11 +220,6 @@ theorem decFirst_correct (x k : Quad32) : decFirst x (dMap k) = dState 0 (x ^^^ 
     exact (inverse_byte _).1
   rw [decFirst, h, dState, dPhase, show revOrder 0 = 0 by decide, phase_zero, dMap, dMap,
     BitVec.xor_assoc, dEncode_xor x]
-
-/-- The equivalent inverse cipher traverses its keys in reverse. The
-three column rotations put the middle keys one row ahead of the state. -/
-def decKey (n : Nat) (dw : List Quad32) (j : Nat) : Quad32 :=
-  if j = 0 then dMap dw[n+1]! else if j ≤ n then dState j (rot dw[n+1-j]!) else dPhase j dw[0]!
 
 def decRounds (keys : Nat → Quad32) (x : Quad32) : Nat → Quad32
   | 0 => decFirst x (keys 0)

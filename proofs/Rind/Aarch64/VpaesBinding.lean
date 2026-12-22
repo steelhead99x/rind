@@ -3,9 +3,9 @@ public import Rind.Abi
 public import Rind.BytesLayout
 public import Rind.GcmSpec
 public import Rind.Aarch64.Aes.AssemblyExternal
-public import Rind.Aarch64.VpaesModes
-public import Rind.Aarch64.VpaesSetKey
-public import Rind.Aarch64.GhashNeon
+public import Rind.Aarch64.GhashNeonLayout
+public import Rind.Aarch64.VpaesLayout
+public import VerifiedGarbage.TCB.AArch64.Target
 @[expose] public section
 
 /-!

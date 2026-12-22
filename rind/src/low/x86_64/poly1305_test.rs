@@ -167,3 +167,36 @@ fn ct_sde_poly1305() {
         stream.finish()
     });
 }
+
+// The Rust around both VG updates, each stubbed by its contract
+// (`proofs/Rind/X86_64/VgPoly1305Ct.lean`), under a secret key and message:
+// a buffered prefix, then a long piece of every length over two blocks,
+// whose tail `finish` hashes. The dispatch, forced, picks the IFMA update;
+// `test::binsec::ct_binsec_chacha20_poly1305_sealer` reaches the AVX2 one
+// through it, unstubbed.
+#[test]
+#[ignore = "admin/ct-binsec runs it under BINSEC"]
+fn ct_binsec_poly1305_vg() {
+    use crate::low::ct_binsec::{checked, length};
+
+    crate::low::force_vg_contracts();
+    let avx2 = HaveAvx2::check().unwrap();
+    checked(|| {
+        let key = ct::into_secret([1; 32]);
+        let msg = ct::into_secret([2; 3 + VG_FROM + 31]);
+        let (prefix, piece) = msg.split_at(3);
+        let piece = &piece[..VG_FROM + length(31)];
+
+        let mut stream = Unbounded::new(&key);
+        stream.add_bytes(prefix);
+        stream.add_bytes(piece);
+        core::hint::black_box(stream.finish());
+
+        let mut stream = Unbounded::new(&key);
+        stream.add_bytes(prefix);
+        stream
+            .poly
+            .add_bytes_by(piece, |h, r, blocks| update_avx2(avx2, h, r, 16, blocks));
+        core::hint::black_box(stream.finish());
+    });
+}

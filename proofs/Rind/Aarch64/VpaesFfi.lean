@@ -1,6 +1,9 @@
 module
 public import Rind.Aarch64.Abi
 public import Rind.Aarch64.Aes.Funs
+public import Rind.Aarch64.GhashNeon
+public import Rind.Aarch64.VpaesModes
+public import Rind.Aarch64.VpaesSetKey
 public import Rind.ValeBytes
 @[expose] public section
 

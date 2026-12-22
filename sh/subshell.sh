@@ -50,7 +50,9 @@ prove | hol-light | vg)
             if [[ -z ${DBUS_SESSION_BUS_ADDRESS:-} && -z ${XDG_RUNTIME_DIR:-} ]]; then
                 export DBUS_SESSION_BUS_ADDRESS="unix:path=$bus"
             fi
-            scope=(systemd-run --user --quiet --scope --slice=background.slice)
+            # Name the unit so host reports and OOM logs attribute it to rind. systemd
+            # refuses a name still loaded, which a reused PID alone could repeat.
+            scope=(systemd-run --user --quiet --scope --unit="rind-$subshell-$$-$RANDOM" --slice=background.slice)
             [[ $mem_high == 0 ]] || scope+=(-p "MemoryHigh=$mem_high")
             scope+=(-p "MemoryMax=$mem_max")
             [[ $swap_max == 0 ]] || scope+=(-p "MemorySwapMax=$swap_max")

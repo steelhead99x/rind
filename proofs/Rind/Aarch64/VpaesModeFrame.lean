@@ -20,28 +20,6 @@ def branchState (m : Mode) (s : S) : S :=
 def Job.entry (j : Job) := branchState j.mode j.start
 def Job.inside (j : Job) : Job := { j with start := saved j.mode j.entry }
 
-structure ModePre (j : Job) : Prop extends Valid j where
-  pos : 0 < j.n
-  src : j.start.vg.gpr .x0 = j.data
-  dst : j.start.vg.gpr .x1 = j.data
-  len : j.start.vg.gpr .x2 = j.left 0
-  schedule : j.start.vg.gpr .x3 = j.key
-  iv : j.start.vg.gpr .x4 = j.iv
-  dir : j.mode ≠ .ctr → j.start.vg.read .w .x5 = (if j.mode = .enc then 1 else 0)
-  syms : j.start.vg.syms consts = j.table
-  sp : bottom j.mode j.start = j.sp
-  stack : j.start.vg.sp.toNat % 16 = 0
-  writable : InRegions j.start.vg.wr j.sp j.mode.depth
-  read : InRegions (j.start.vg.rd ++ j.start.vg.wr) j.iv 16
-  update : j.mode ≠ .ctr → InRegions j.start.vg.wr j.iv 16
-  ivSafe : Mem.Sep j.iv 16 j.data (16*j.n)
-  ivKey : j.mode ≠ .ctr → Mem.Sep j.iv 16 j.key 244
-  ivTable : j.mode ≠ .ctr → Mem.Sep j.iv 16 j.table 752
-  dataStack : Mem.Sep j.data (16*j.n) j.sp j.mode.depth
-  ivStack : Mem.Sep j.iv 16 j.sp j.mode.depth
-  keyStack : Mem.Sep j.key 244 j.sp j.mode.depth
-  tableStack : Mem.Sep j.table 752 j.sp j.mode.depth
-
 structure ModePost (j : Job) (u : S) : Prop where
   result : ∀ i < j.n, u.vg.mem.read (j.ptr i) 16 = j.out i
   iv : u.vg.mem.read j.iv 16 = if j.mode = .ctr then j.iv0 else j.chain j.n

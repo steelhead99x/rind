@@ -1367,9 +1367,11 @@ s2n-bignum's code: VG's measured slower than rind's on every tier.
 proves rind's key generation, signing, and verification around them.
 
 For the NIST curves, x86_64 and aarch64 select points from tables with
-AVX2, SSE2, or NEON intrinsics. Lean proves the selection over models of
-those intrinsics tested against the CPU. On aarch64, P-256 base point
-multiplication selects inside s2n-bignum's verified `p256_scalarmulbase`.
+s2n-bignum's `bignum_copy_row_from_table`, except P-521, which runs rind's
+AVX2 assembly on x86_64 with AVX2 and its NEON assembly on aarch64. Lean
+proves the selection over s2n-bignum's contract and rind's assembly. On
+aarch64, P-256 base point multiplication selects inside s2n-bignum's
+verified `p256_scalarmulbase`.
 The armv7 and portable backends scan the tables in Rust. Lean proves the
 armv7 scans for P-256, P-384 and P-521. The portable backend's scans
 remain unverified.

@@ -13,9 +13,8 @@ slice of borrowed slices
 ([#1186](https://github.com/AeneasVerif/aeneas/issues/1186));
 `SignatureBuffer` on a closure that returns a borrow of its argument, which no
 issue reports; `X86_64`'s `AesGcmModel` and `AesNohwModel`, `Portable`'s `Compare`, and `X86_64`'s
-`FunsExternal`'s Keccak and ML-KEM sampler loads and stores, `zeroise`, and
-Ed25519's AVX2 `v` and `lanes` on raw pointers, whose model is merged only
-into a side branch
+`FunsExternal`'s Keccak and ML-KEM sampler loads and stores, and `zeroise`
+on raw pointers, whose model is merged only into a side branch
 ([#1428](https://github.com/AeneasVerif/aeneas/pull/1428)), `ptr::eq`,
 `transmute`, and zipped iterators
 ([#1053](https://github.com/AeneasVerif/aeneas/issues/1053)).

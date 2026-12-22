@@ -1,5 +1,6 @@
 module
 public import Rind.Aarch64.AesGcm8x192Ops
+public import Rind.Aarch64.GhashNeonLayout
 @[expose] public section
 
 open VG VG.AArch64 rind.simd rind.vale Polynomial
@@ -77,10 +78,6 @@ def rot (x : BitVec 128) (n : Nat) : BitVec 128 :=
 /-- PMULL of the low eight bytes. -/
 def pmull (x y : BitVec 128) :=
   ofVHalves fun e => polyMul8 (vbyte x e) (vbyte y e)
-
-/-- The two masks which split off products of wrapped byte indices. -/
-def mask12 : BitVec 128 := 0x00000000ffffffff0000ffffffffffff
-def mask34 : BitVec 128 := 0x0000000000000000000000000000ffff
 
 /-- Moving the products from wrapped indices down eight bytes corrects
 their offset. The final EXT moves every product up by the rotation. -/

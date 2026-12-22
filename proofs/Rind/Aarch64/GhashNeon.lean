@@ -7,14 +7,6 @@ open VG VG.AArch64 Rind.AArch64.GhashNeon rind.aarch64.asm rind.vale rind.s2n
 
 namespace rind.aarch64.ghashNeon
 
-/-- The accumulator and each input block are in network order in memory. -/
-def readBE (m : Mem) (a : Addr) := reverseBytesQuad32 (m.read a 16)
-
-/-- The blocks starting at a are readable and have values xs in GHASH order. -/
-def Input (rs : List Region) (m : Mem) : Addr → List (BitVec 128) → Prop
-  | _, [] => True
-  | a, x :: xs => InRegions rs a 16 ∧ readBE m a = x ∧ Input rs m (a + 16) xs
-
 /-- A table containing the twisted key and the two masks in the static. -/
 structure Setup (s : S) (H : BitVec 128) : Prop where
   wr : InRegions s.vg.wr (s.vg.gpr .x0) 16

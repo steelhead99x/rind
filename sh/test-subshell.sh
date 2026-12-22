@@ -53,16 +53,33 @@ chmod +x "$stubs/capped/systemd-run"
 ln -s "$(command -v uname)" "$stubs/capped/uname"
 ln -s "$(command -v id)" "$stubs/capped/id"
 : >"$stubs/fake-bus"
-actual=$(GITHUB_ACTIONS='' RIND_SUBSHELL_SCOPED='' \
-    RIND_SUBSHELL_MEMORY_MAX='' RIND_SUBSHELL_MEMORY_HIGH='' RIND_SUBSHELL_SWAP_MAX='' \
-    RIND_SYSTEMD_BUS="$stubs/fake-bus" RUSTC_WORKSPACE_WRAPPER='' \
-    PATH="$stubs/capped" "$bash" "$root/sh/subshell.sh" prove -- admin/prove lean)
-expected=$(printf '%s\n' systemd-run --user --quiet --scope --slice=background.slice \
-    -p MemoryHigh=32G -p MemoryMax=40G -p MemorySwapMax=8G -- \
-    dev-shell-exec --watch Cargo.toml --watch Cargo.lock --watch site/package.json \
-    --watch admin/ct-qemu-plugin.c prove -- admin/prove lean)
-[ "$actual" = "$expected" ] || {
-    printf 'sh/subshell.sh prove (capped) printed:\n%s\nexpected:\n%s\n' "$actual" "$expected" >&2
+capped() {
+    GITHUB_ACTIONS='' RIND_SUBSHELL_SCOPED='' \
+        RIND_SUBSHELL_MEMORY_MAX='' RIND_SUBSHELL_MEMORY_HIGH='' RIND_SUBSHELL_SWAP_MAX='' \
+        RIND_SYSTEMD_BUS="$stubs/fake-bus" RUSTC_WORKSPACE_WRAPPER='' \
+        PATH="$stubs/capped" "$bash" "$root/sh/subshell.sh" prove -- admin/prove lean
+}
+# Each run names its own unit, so match the varying suffix and then compare the rest exactly.
+units=()
+for _ in 1 2; do
+    actual=$(capped)
+    [[ $actual =~ --unit=(rind-prove-[0-9]+-[0-9]+)$'\n' ]] || {
+        printf 'sh/subshell.sh prove (capped) named no rind-prove-<pid>-<random> unit:\n%s\n' "$actual" >&2
+        exit 1
+    }
+    unit=${BASH_REMATCH[1]}
+    units+=("$unit")
+    expected=$(printf '%s\n' systemd-run --user --quiet --scope "--unit=$unit" --slice=background.slice \
+        -p MemoryHigh=32G -p MemoryMax=40G -p MemorySwapMax=8G -- \
+        dev-shell-exec --watch Cargo.toml --watch Cargo.lock --watch site/package.json \
+        --watch admin/ct-qemu-plugin.c prove -- admin/prove lean)
+    [ "$actual" = "$expected" ] || {
+        printf 'sh/subshell.sh prove (capped) printed:\n%s\nexpected:\n%s\n' "$actual" "$expected" >&2
+        exit 1
+    }
+done
+[ "${units[0]}" != "${units[1]}" ] || {
+    echo "sh/subshell.sh prove reused the unit name ${units[0]}" >&2
     exit 1
 }
 # Disabling the scope cap or running under CI passes through directly.

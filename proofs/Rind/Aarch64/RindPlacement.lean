@@ -7,11 +7,6 @@ public import Rind.Aarch64.SailImage
 namespace ArmPilot.Routine
 open VG Rind.AArch64
 
-/-- Word offsets relative to the function entry, with wrapping PC arithmetic. -/
-def wordPc (p : Addr) : Nat → Addr
-  | 0 => p
-  | i+1 => wordPc p i + 4
-
 theorem pc_eq (p : Addr) (i : Nat) : wordPc p i = p + BitVec.ofNat 64 (4*i) := by
   induction i with
   | zero => simp [wordPc]
@@ -23,34 +18,9 @@ theorem wordPc_dest (p : Addr) (i j : Nat) :
     show ((4 * i : Nat) : Int) + 4 * ((j : Int) - i) = ((4 * j : Nat) : Int) by omega,
     BitVec.ofInt_natCast]
 
-/-- The printer appends RET to functions only. Inline blocks stop at the
-first word of their continuation, which the caller owns. -/
-structure Object where
-  emitted : Option (List Nat × List Reloc)
-
 instance : Coe (Prog isa) Object := ⟨fun c => ⟨function c⟩⟩
 
 def inlineObject (c : Prog isa) : Object := ⟨layout c 0⟩
-
-/-- The object word and relocation at the corresponding byte offset. -/
-def site (c : Object) (i : Nat) : Option (Nat × Option Reloc) := do
-  let (ws, rs) ← c.emitted
-  return (← ws[i]?, rs.find? (·.off == 4*i))
-
-/-- Both halves of the address refer to the same symbol and addend. -/
-abbrev AddressAt (c : Object) (i : Nat) (d : AArch64.Reg) (name : String) (off : Nat) : Prop :=
-    site c i = some (0x90000000 ||| d.index, some ⟨4*i, "R_AARCH64_ADR_PREL_PG_HI21", name, off⟩) ∧
-    site c (i+1) = some (0x91000000 ||| d.index <<< 5 ||| d.index,
-      some ⟨4*i+4, "R_AARCH64_ADD_ABS_LO12_NC", name, off⟩)
-
-/-- Image obligations for plain code and static addresses, independent of
-calls. Each address pair may be linked as relocated or relaxed. -/
-structure LoadedCode (im : Image) (c : Object) (p : Addr) : Prop where
-  plain : ∀ i w, site c i = some (w, none) → im.fetch (wordPc p i) = some (.ofNat 32 w)
-  address : ∀ i (d : AArch64.Reg) name off,
-    AddressAt c i d name off →
-    ∃ w w', AddressWords d (wordPc p i) (im.symbols name + BitVec.ofNat 64 off) w w' ∧
-      im.fetch (wordPc p i) = some w ∧ im.fetch (wordPc p (i+1)) = some w'
 
 variable {im : Image} {c : Object} {p r : Addr}
 

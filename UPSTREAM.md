@@ -103,6 +103,14 @@ Each upstream rind changes, with where its fork is vendored or pinned and where 
 - **Reported:** [rust-lang/cargo#11020](https://github.com/rust-lang/cargo/issues/11020), closed by [#11023](https://github.com/rust-lang/cargo/pull/11023), which skips `$CARGO_HOME/bin` when it is on `PATH`, the mechanism this workaround uses; [#6507](https://github.com/rust-lang/cargo/issues/6507), to search it last, was closed as not planned.
 - **Goes when:** Cargo prefers `PATH`'s subcommands, which it declined in #6507.
 
+### mbx shares proc macros between toolchains with and without rust-src
+
+- **Breaks:** rustc writes a different crate hash for a proc macro when its toolchain has the `rust-src` component, whose sources it reads for the standard library's macros. mbx (2.4.0 through 2.5.1) gives both toolchains one key and, since [jdx/mr-boxington#1157](https://github.com/jdx/mr-boxington/pull/1157), keys a proc macro's dependents by that key instead of the library's bytes. A store both kinds of dev shell write to can then restore a crate beside a proc macro it was not built against, which rustc refuses as `E0463`, "can't find crate".
+- **Reproduce:** `sh/test-mbx-toolchain.sh` without the workaround. In the wild, `sh/subshell.sh ctgrind -- admin/ctgrind adapters` failed on `time`, whose `time_macros` came from the other kind ([kixel-ai/rind#2437](https://github.com/kixel-ai/rind/issues/2437)).
+- **Workaround:** every dev shell's hook in `flake.nix` sets `RUSTUP_TOOLCHAIN`, which mbx keys on and a Nix toolchain ignores, to say whether its toolchain has `rust-src`. rind then shares no Rust compilation with repositories that set no such name.
+- **Reported:** [jdx/mr-boxington#1317](https://github.com/jdx/mr-boxington/issues/1317).
+- **Goes when:** the mbx our hosts and CI run passes `sh/test-mbx-toolchain.sh` without the workaround.
+
 ## Constant-time analysis
 
 ### Valgrind hides ADX from `cpuid`
@@ -302,7 +310,6 @@ Each upstream rind changes, with where its fork is vendored or pinned and where 
 
 ### Aeneas cannot translate several kinds of Rust
 
-- **Streaming Poly1305.** In the ChaCha20 pass, using `array.map(u64::from)` in `mul26` fails in `SymbolicToPureTypes.ml:411` and matching the result of `rem.split_first_chunk::<64>()` fails in `InterpAbs.ml:985`. A mutable first argument to the kernel closure gives `FnOnce` a unit result while its caller expects the updated lanes too. Explicit widening, `as_chunks` on the remainder and passing the lanes by value keep the generic driver translatable. The SIMD intrinsics stay in the quoted model. No upstream report for these three translation failures.
 - **x86_64 AES:** The SSE2 mask transmute and unaligned loads and stores use the quote-checked `Rind/X86_64/AesNohwModel.lean`. Aeneas lacks a library model of `RangeToInclusive` slice indexing, so `decrypt_batch` uses the same exclusive end as the key schedule.
 - **Reproduce the loop failures:** In `admin/prove`'s x86_64 `Aes` pass, remove the `aes_nohw::_::cbc_decrypt_blocks` exclusion and run `admin/prove lean Rind.X86_64.AesNohwCbc`. The mutable chunk loop stops in `InterpBorrows.ml`. Removing the `aes_gcm::composed` exclusion separately generates `chunks_mut_back back` in both result branches. The template expects a `ChunksMut`, but the loop returns a function from `ChunksMut` to `ChunksMut`. The CBC loops also need [zipped iterators](https://github.com/AeneasVerif/aeneas/issues/1053).
 - **x86_64 workaround:** The indexed CBC loops and a single-stride GCM loop translate but regress at some sizes (see [the measurements](https://github.com/kixel-ai/rind/pull/1911)). `AesNohwCbcModel.lean` and `AesGcmModel.lean` quote the retained loops and call translated AES and CTR. In the indexed decryption experiment, reading bytes in a nested loop after a mutable slice write also reached the [known join failure](https://github.com/AeneasVerif/aeneas/issues/1513) at `InterpMatchCtxs.ml:420`. Passing whole blocks by value avoided that join.

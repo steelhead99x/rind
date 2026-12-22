@@ -689,6 +689,49 @@ def check_interface_imports(root, imports):
             require(name != prefix and not name.startswith(prefix + "."), f"proof import via {root}: {name}")
 
 
+def interface_roots():
+    roots = [f"Rind.{target}.{module}" for target in ARCH.values()
+             for module in ("Abi", "Generated.VgChaCha20Poly1305", "Generated.VgChaCha20")]
+    return [*roots, "Rind.Aarch64.Generated.VgRsa", "Rind.Aarch64.Generated.VgPbkdf2",
+            "Rind.X86_64.Generated.VgPoly1305", "Rind.X86_64.Generated.VgHmac"]
+
+
+def source_imports(root, proofs=ROOT / "proofs"):
+    """The modules a root reaches by the sources' import lines, without Lake.
+    A checkout that has not generated the ignored translations and copies
+    misses only their imports beyond the external models named here, which
+    `--check` reads from the build."""
+    header = runpy.run_path(str(ROOT / "admin/lean-modules"))["imports"]
+    trees = [proofs, *(proofs / name for name in ("verified-garbage", "elliptic-curve", "curve25519-dalek"))]
+    seen, pending, absent = {root}, [root], []
+    while pending:
+        name = pending.pop()
+        parts = name.split(".")
+        homes = [tree for tree in trees if (tree / parts[0]).is_dir()]
+        if not homes:
+            require(name != root, f"no interface root {root}")
+            continue
+        path = next((p for tree in homes if (p := tree.joinpath(*parts).with_suffix(".lean")).is_file()), None)
+        if path:
+            found = header(path.read_text(encoding="utf-8"))
+        else:
+            absent.append(str(homes[0].joinpath(*parts).with_suffix(".lean")))
+            family = name.rpartition(".")[0]
+            found = {"Types": [f"{family}.TypesExternal"],
+                     "Funs": [f"{family}.Types", f"{family}.FunsExternal"]}.get(parts[-1], [])
+            found = [m for m in found if any(tree.joinpath(*m.split(".")).with_suffix(".lean").is_file() for tree in homes)]
+        for module in found:
+            if module not in seen:
+                seen.add(module)
+                pending.append(module)
+    if absent:
+        ignored = subprocess.run(["git", "check-ignore", "-z", "--stdin"], cwd=ROOT, text=True,
+                                 input="\0".join(absent), stdout=subprocess.PIPE).stdout.split("\0")
+        missing = sorted(set(absent) - set(ignored))
+        require(not missing, f"missing imports via {root}: {missing}")
+    return sorted(seen - {root})
+
+
 def poly1305(rows, arch):
     x86 = arch == "x86_64"
     isa = "X86_64" if x86 else "AArch64"
@@ -2013,8 +2056,12 @@ def check_output(committed, generated):
 
 
 if __name__ == "__main__":
+    if sys.argv[1:] == ["--imports"]:
+        for root in interface_roots():
+            check_interface_imports(root, source_imports(root))
+        sys.exit()
     if len(sys.argv) < 2 or sys.argv[2:] not in ([], ["--check"]):
-        sys.exit("usage: admin/vg-bridges <output-directory> [--check]")
+        sys.exit("usage: admin/vg-bridges --imports | <output-directory> [--check]")
     rows = contracts(sys.stdin)
     dest = pathlib.Path(sys.argv[1])
     for arch, target in ARCH.items():
@@ -2071,12 +2118,7 @@ if __name__ == "__main__":
         if sys.argv[2:] == ["--check"]:
             check_output(ROOT / "proofs/Rind" / target / "Generated", out)
     if sys.argv[2:] == ["--check"]:
-        roots = [f"Rind.{target}.{module}" for target in ARCH.values()
-                 for module in ("Abi", "Generated.VgChaCha20Poly1305", "Generated.VgChaCha20")]
-        roots.append("Rind.Aarch64.Generated.VgRsa")
-        roots.append("Rind.Aarch64.Generated.VgPbkdf2")
-        roots.append("Rind.X86_64.Generated.VgPoly1305")
-        roots.append("Rind.X86_64.Generated.VgHmac")
+        roots = interface_roots()
         imports = subprocess.check_output(
             ["lake", "query", "--json", *(f"+{root}:transImports" for root in roots)], cwd=ROOT / "proofs")
         for root, line in zip(roots, imports.splitlines(), strict=True):

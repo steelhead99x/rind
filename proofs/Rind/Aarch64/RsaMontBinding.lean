@@ -2,7 +2,7 @@ module
 public import Rind.AssemblyAxiom
 public import Rind.Aarch64.FunsExternal
 public import Rind.Aarch64.BnMontLayout
-public import Rind.Aarch64.BnMontSail
+public import Rind.Aarch64.BnMontSailLayout
 public import Rind.Spec
 @[expose] public section
 

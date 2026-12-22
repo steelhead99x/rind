@@ -60,8 +60,7 @@
   The AWS and Vale docstrings quote [pinned upstream excerpts](../upstream-statements/README.md).
 - `Rind/X86_64/Simd.lean`: models of the x86_64 intrinsics rind's AES,
   AES-GCM setup, partial blocks, by-8 and by-16 kernels,
-  multi-way Keccak kernels, eight-way ML-KEM
-  sampler, and Ed25519 AVX2 multiplication call;
+  multi-way Keccak kernels, and eight-way ML-KEM sampler call;
   `Rind/X86_64/AesGcmModel.lean`: a hand model, over those intrinsics, of its
   PCLMULQDQ GHASH, by-8 AES-GCM, and AVX-512 by-16 AES-GCM, whose raw
   pointers, `transmute` constants, `as_chunks`, and zipped iterators Aeneas

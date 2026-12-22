@@ -13,8 +13,6 @@ namespace rind.aarch64.vpaes
 
 set_option maxRecDepth 12000
 
-def perm (j : Nat) (x : Quad32) := tbl x rows[j]!
-
 def ix (j i : Nat) := (byte rows[j]! i).toNat
 
 private theorem bounds : ∀ j : Fin 12, ∀ i : Fin 16, ix j i < 16 := by decide +kernel
@@ -42,10 +40,6 @@ theorem perm_encode {j : Nat} (hj : j < 12) (x : Quad32) : perm j (encode x) = e
   apply eq_of_byte_eq
   intro i hi
   rw [byte_perm _ hj hi, encode, byte_ofVBytes _ (ix_lt hj hi), encode, byte_ofVBytes _ hi, byte_perm _ hj hi]
-
-def rot (x : Quad32) := perm 0 x
-def order (n : Nat) := 8 + (4 - n % 4) % 4
-def phase (n : Nat) := perm (order n)
 
 theorem order_lt (n : Nat) : order n < 12 := by unfold order; omega
 
@@ -107,8 +101,6 @@ theorem rot_xor (x y : Quad32) : rot (x ^^^ y) = rot x ^^^ rot y := perm_xor _ _
 theorem phase_xor (n : Nat) (x y : Quad32) : phase n (x ^^^ y) = phase n x ^^^ phase n y :=
   perm_xor _ _ _
 
-def mix3 (x : Quad32) := rot (rot (rot x)) ^^^ (rot x ^^^ rot (rot x))
-
 theorem mix3_xor (x y : Quad32) : mix3 (x ^^^ y) = mix3 x ^^^ mix3 y := by
   simp only [mix3, rot_xor]
   ac_rfl
@@ -143,8 +135,6 @@ theorem mix_columns (x : Quad32) :
   ac_rfl
 
 def state (n : Nat) (x : Quad32) := phase n (encode x)
-def middleKey (n : Nat) (k : Quad32) := phase n (encode (mix3 k) ^^^ splat 0x5b)
-def finalKey (n : Nat) (k : Quad32) := perm (8 + n % 4) (k ^^^ splat 0x63)
 
 private def checkOutputs (i : Nat) : Bool :=
   let x := BitVec.ofNat 8 i
@@ -279,10 +269,6 @@ theorem encFirst_correct (x k : Quad32) : encFirst x (encode k) = state 0 (x ^^^
   intro i hi
   simp only [tbl, upper, splat, encode, byte_xor, byte_and, byte_ofVBytes _ hi]
   exact (byte_correct _).1
-
-/-- Each entry of the schedule as consumed by both encryption cores. -/
-def encKey (n : Nat) (ks : List Quad32) (j : Nat) : Quad32 :=
-  if j = 0 then encode ks[0]! else if j ≤ n then middleKey j ks[j]! else finalKey j ks[j]!
 
 def encRounds (keys : Nat → Quad32) (x : Quad32) : Nat → Quad32
   | 0 => encFirst x (keys 0)

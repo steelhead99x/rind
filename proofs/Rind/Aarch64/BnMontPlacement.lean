@@ -7,10 +7,6 @@ open VG Rind.AArch64 Rind.AArch64.BnMulMont
 
 variable {im : Image} {p : Addr}
 
-def location (p : Addr) (s : State) : Option Label → Addr
-  | some l => wordPc p l.pc
-  | none => s.vg.gpr .x30
-
 def exitPcs (p : Addr) (n : Nat) : Exit → List Addr
   | .go l => if l.pc = n then [] else [wordPc p n]
   | _ => [wordPc p n]

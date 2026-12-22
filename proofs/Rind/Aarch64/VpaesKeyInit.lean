@@ -13,7 +13,6 @@ set_option maxHeartbeats 1500000
 
 variable {k : Setup} {s : S}
 
-def keyBits (alg : Algorithm) := BitVec.ofNat 32 (32 * nk alg)
 def initialOffset (d : Bool) (alg : Algorithm) : Addr :=
   if d then BitVec.ofNat 64 (16 * (nr alg % 4)) else 48
 

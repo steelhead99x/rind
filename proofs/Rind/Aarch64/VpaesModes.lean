@@ -14,8 +14,6 @@ set_option maxHeartbeats 1400000
 
 variable {j : Job} {s u a b : S} {x y z : List Leak}
 
-def modeCode (m : Mode) := if m = .ctr then ctr else cbc
-
 def Layout.stackTop (l : Layout) := l.sp + BitVec.ofNat 64 l.mode.depth
 
 noncomputable def Layout.trace (l : Layout) : List Leak :=
@@ -90,9 +88,6 @@ theorem mode_constant_time (l : Layout) :
   obtain ⟨_,k,_⟩ := q.run
   exact (e.det g).1.trans (f.det k).1.symm
 
-
-def EmptyPre (m : Mode) (s : S) : Prop :=
-  s.vg.gpr .x2 = 0 ∧ (m = .ctr → s.vg.sp.toNat % 16 = 0 ∧ InRegions s.vg.wr (bottom .ctr s) 80)
 
 def emptyTrace (m : Mode) (sp : Addr) :=
   if m = .ctr then pushTrace .ctr sp ++ [.branch true] ++ popTrace .ctr sp else [.branch true]

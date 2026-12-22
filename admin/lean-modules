@@ -216,16 +216,16 @@ def affected(base, families):
     return sorted(seeds & (sources.keys() | generated))
 
 
-if sys.argv[1:2] == ["--changed"]:
-    for name in affected(sys.argv[2], sys.argv[3:]):
-        print(name)
-    sys.exit(0)
+if __name__ == "__main__":
+    if sys.argv[1:2] == ["--changed"]:
+        for name in affected(sys.argv[2], sys.argv[3:]):
+            print(name)
+        sys.exit(0)
 
-
-failed = False
-for tree in PROOF_TREES:
-    for path in sorted((ROOT / tree).rglob("*.lean")):
-        if path.is_file() and not starts_with_module(path.read_text(encoding="utf-8")):
-            print(f"{path.relative_to(ROOT).as_posix()}: expected a leading `module` header", file=sys.stderr)
-            failed = True
-sys.exit(failed)
+    failed = False
+    for tree in PROOF_TREES:
+        for path in sorted((ROOT / tree).rglob("*.lean")):
+            if path.is_file() and not starts_with_module(path.read_text(encoding="utf-8")):
+                print(f"{path.relative_to(ROOT).as_posix()}: expected a leading `module` header", file=sys.stderr)
+                failed = True
+    sys.exit(failed)

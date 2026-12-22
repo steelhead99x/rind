@@ -20,17 +20,6 @@ open VG Rind.AArch64
 each BL's encoded target to be the callee's symbol. -/
 def Image.direct (im : Image) : Image := { im with veneerAt := fun _ => none }
 
-/-- `n` steps of the Sail machine from `a`, each executing the word the image
-holds at the current PC, with the PCs it fetched. -/
-def Image.run (im : Image) : Nat → Machine → Option (List Addr × Machine)
-  | 0, a => some ([], a)
-  | n+1, a => (im.fetch a.pc).bind fun w => (step execute w a).bind fun b =>
-      (im.run n b).map fun (pcs, z) => (a.pc :: pcs, z)
-
-/-- The machine's own run from `a` fetches exactly `pcs` and stops at `z`. -/
-def Image.Runs (im : Image) (a : Machine) (pcs : List Addr) (z : Machine) : Prop :=
-  im.run pcs.length a = some (pcs, z)
-
 variable {im : Image} {a b c z : Machine} {pcs : List Addr}
 
 theorem Image.run_append {m n : Nat} {xs ys : List Addr}

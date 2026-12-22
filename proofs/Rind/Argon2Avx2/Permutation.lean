@@ -4,7 +4,7 @@ public import Rind.Argon2Avx2.Mixing
 public import Rind.Argon2Avx2.Rounds
 public import Rind.Argon2.Permutation
 @[expose] public section
-open Aeneas Aeneas.Std Result rind.Loop rind.simd rind.x86_64.Avx2Vec
+open Aeneas Aeneas.Std Result rind.Loop rind.simd
 
 namespace Rind.Argon2.Avx2
 local notation "V" => BitVec 256

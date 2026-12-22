@@ -1,6 +1,6 @@
 module
+public import Rind.Aarch64.BnMontSailLayout
 public import Rind.Aarch64.RindPlacement
-public import RindIsa.AArch64.BnMulMont
 import all ArmPilot.Scope
 
 /-! Placement of the entire aws-lc graph, including the shared loop entries.
@@ -9,11 +9,6 @@ Offsets are word indices in the same flat image checked against assembly. -/
 @[expose] public section
 namespace ArmPilot.Routine.Mont
 open VG Rind.AArch64 Rind.AArch64.BnMulMont
-
-/-- The graph printer emits a single relocation-free list, including RETs. -/
-@[irreducible] def object : Object := ⟨code.map (·, [])⟩
-
-abbrev Loaded (im : Image) (p : Addr) := LoadedCode im object p
 
 def exitAt (n : Nat) : Exit → Bool
   | .ret => decide (site object n = some (AArch64.retWord, none))

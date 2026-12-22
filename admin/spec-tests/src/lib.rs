@@ -69,7 +69,6 @@ const MODELS: &[&str] = &[
     "pshufb",
     "vpshufb256",
     "vpshufb512",
-    "tbl",
     "pclmulqdq",
     "pmull",
 ];

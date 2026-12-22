@@ -336,7 +336,8 @@ secret names a zeroing test, or says why it has none.
   `low::x86_64::chacha20poly1305::ct_sde_chacha20poly1305`; qemu, VG's SVE2 and NEON seal and open:
   `low::aarch64::chacha20poly1305::ct_qemu_chacha20poly1305`; aws-lc's NEON routines are covered in [ChaCha20Poly1305Asm](proofs/Rind/Aarch64/ChaCha20Poly1305Asm.lean).
   The IFMA and NEON wrappers run in `low::x86_64::chacha20poly1305::ct_binsec_chacha20poly1305_ifma`
-  and `test::binsec::ct_binsec_chacha20_poly1305_neon`.
+  and `test::binsec::ct_binsec_chacha20_poly1305_neon`, and both Poly1305 updates' in
+  `low::x86_64::poly1305::test::ct_binsec_poly1305_vg`.
   BINSEC: `test::binsec::ct_binsec_chacha20_poly1305`, incremental sealing with 1024- and
   1089-byte pieces on x86_64 (AVX2 where available) and aarch64 (scalar) in
   `test::binsec::ct_binsec_chacha20_poly1305_sealer`, and on aarch64 the Rust around VG's SVE2
@@ -1227,7 +1228,8 @@ that runs only with SHA3; `sh/subshell.sh ct-qemu-loongarch64 --
 admin/ct-qemu --target loongarch64-unknown-linux-gnu` those of the portable
 backend on loongarch64, which valgrind has no port for; and `sh/subshell.sh binsec -- admin/ct-binsec
 [--exact] [test]` has BINSEC prove the region of each `ct_binsec_...` test
-constant time for every secret, symbolically. None of them but BINSEC, which
+constant time for every secret, symbolically. Its `--check`, which `just ci` runs,
+only checks that each imported verified-garbage routine has a contract and a region. None of them but BINSEC, which
 sees divisions, can see an instruction whose timing depends on its
 operands, so `admin/ct-vartime`, which runs nightly,
 scans its release builds for every architecture it builds for, and its

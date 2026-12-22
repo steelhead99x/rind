@@ -3,6 +3,7 @@ public import Rind.Aarch64.AesGcm8x192Ops
 public import Rind.Aes
 public import Rind.Aarch64.Asm
 public import Rind.Aarch64.Taint
+public import Rind.Aarch64.VpaesLayout
 public import RindIsa.AArch64.Vpaes
 @[expose] public section
 
@@ -16,18 +17,6 @@ open rind.aarch64.gcm8x192 (byte_ofVBytes vbyte_eq)
 namespace rind.aarch64.vpaes
 
 set_option maxRecDepth 10000
-
-/-- A TBL index outside the register, including the inversion tables'
-0x80 marker, selects zero. -/
-def lookupByte (t : BitVec 128) (x : BitVec 8) : BitVec 8 :=
-  if x.toNat < 16 then byte t x.toNat else 0
-
-/-- A linear change of basis given by its eight columns. -/
-def basis (x : BitVec 8) : BitVec 8 :=
-  (bif x.getLsbD 0 then 0x70 else 0) ^^^ (bif x.getLsbD 1 then 0x2a else 0) ^^^
-  (bif x.getLsbD 2 then 0x98 else 0) ^^^ (bif x.getLsbD 3 then 0x08 else 0) ^^^
-  (bif x.getLsbD 4 then 0x4d else 0) ^^^ (bif x.getLsbD 5 then 0x7c else 0) ^^^
-  (bif x.getLsbD 6 then 0x7d else 0) ^^^ (bif x.getLsbD 7 then 0x81 else 0)
 
 theorem basis_xor (x y : BitVec 8) : basis (x ^^^ y) = basis x ^^^ basis y := by
   have h (a b : Bool) (c : BitVec 8) :
@@ -74,9 +63,6 @@ theorem byte_correct (x : BitVec 8) :
   simpa only [agrees, BitVec.ofNat_toNat, BitVec.setWidth_eq, Bool.and_eq_true, beq_iff_eq, and_assoc,
     sbox_eq_tree] using h
 
-/-- The representation of a key vector between schedule rounds. -/
-def encode (x : BitVec 128) := ofVBytes fun i => basis (byte x i)
-
 theorem encode_xor (x y : BitVec 128) : encode (x ^^^ y) = encode x ^^^ encode y := by
   apply eq_of_byte_eq
   intro i hi
@@ -85,10 +71,6 @@ theorem encode_xor (x y : BitVec 128) : encode (x ^^^ y) = encode x ^^^ encode y
 theorem byte_and (x y : BitVec 128) (i : Nat) :
     byte (x &&& y) i = byte x i &&& byte y i := by
   apply BitVec.eq_of_getLsbD_eq; intro j hj; simp [byte, hj]
-
-def splat (x : BitVec 8) := ofVBytes fun _ => x
-
-def tbl (t x : BitVec 128) := ofVBytes fun i => lookupByte t (byte x i)
 
 -- Keep each TBL folded during symbolic execution. Unfolding the sixteen
 -- byte indices at every lookup duplicates the entire inversion circuit.

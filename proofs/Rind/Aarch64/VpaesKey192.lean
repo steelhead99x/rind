@@ -41,8 +41,6 @@ theorem enc_xor (x y : BitVec 32) : encWord (x ^^^ y) = encWord x ^^^ encWord y 
 
 theorem enc_zero : encWord 0 = 0 := by decide +kernel
 
-abbrev Words := List (BitVec 32)
-
 def carry192 (kw : Words) (j : Nat) := mkfour 0 0 (keyWord .AES_192 kw (6*j+4)) (keyWord .AES_192 kw (6*j+5))
 
 def lastFour (kw : Words) (j : Nat) :=

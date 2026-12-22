@@ -12,23 +12,6 @@ namespace rind.aarch64.vpaes
 set_option maxRecDepth 8000
 set_option maxHeartbeats 1000000
 
-def frame (s : S) := s.vg.sp - 16
-def src (s : S) := s.vg.gpr .x0
-def dst (s : S) := s.vg.gpr .x1
-
-structure BlockPre (dec : Bool) (alg : Algorithm) (ks : List Quad32) (s : S) : Prop where
-  constants : Constants s
-  aligned : (s.vg.syms consts).toNat % 128 = 0
-  schedule : Schedule s (nr alg - 1) (expanded dec alg ks)
-  stack : s.vg.sp.toNat % 16 = 0
-  writable : InRegions s.vg.wr (frame s) 16
-  read : InRegions (s.vg.rd ++ s.vg.wr) (src s) 16
-  write : InRegions s.vg.wr (dst s) 16
-  inputSafe : Mem.Sep (src s) 16 (frame s) 16
-  outputSafe : Mem.Sep (dst s) 16 (frame s) 16
-  tablesSafe : Mem.Sep (s.vg.syms consts) 752 (frame s) 16
-  keySafe : Mem.Sep (s.vg.gpr .x2) 244 (frame s) 16
-
 structure BlockPost (dec : Bool) (alg : Algorithm) (ks : List Quad32) (s u : S) : Prop where
   result : u.vg.mem.read (dst s) 16 = aes dec alg ks (s.vg.mem.read (src s) 16)
   mem : ∀ x, ¬(x - dst s).toNat < 16 → ¬(x - frame s).toNat < 16 → u.vg.mem x = s.vg.mem x
@@ -158,8 +141,6 @@ theorem return_post (h : BlockPre dec alg ks s) (f : CallFrame (entered s) u)
     rw [v r hr]
     have ne : r ≠ .v7 := by cases r <;> first | decide | contradiction
     simp [entered, ne]
-
-def blockCode (dec : Bool) := if dec then decrypt else encrypt
 
 theorem block_run (h : BlockPre dec alg ks s) :
     ∃ t v, Exec I (blockCode dec) s t v ∧ BlockPost dec alg ks s v := by

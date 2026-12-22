@@ -96,12 +96,14 @@ paths = ["admin/wasm-fixture/", "sh/crates.sh"]
 cache = false
 run = "sh/dispatch.sh task wasm-fixture"
 
-# TESTING.md's table names every export, test, and vector file.
+# TESTING.md's table names every export, test, and vector file, and
+# admin/ct-binsec has a contract and a region for every VG routine.
 [tests.testing]
 tier = "pr"
 paths = [
   ".github/workflows/ctgrind.yml",
   "TESTING.md",
+  "admin/ct-binsec",
   "admin/import-vg",
   "admin/testing",
   "benchmarks/lean-proofs.json",
@@ -218,7 +220,7 @@ tier = "pr"
 # Cargo.toml's members, which sh/test-dispatch.sh checks the Cargo tasks'
 # paths against, and the workflows and scripts sh/test_affected.py compares.
 paths = ["sh/", "justfile", "quest.toml", "site/inputs.txt", ".github/workflows/", ".shellcheckrc", "Cargo.toml", "flake.nix"]
-inputs = [".gitignore", "**/.gitignore", "admin/"]
+inputs = [".gitignore", "**/.gitignore", "admin/", "flake.lock"]
 run = "sh/dispatch.sh task shell"
 
 [tests.nix]
@@ -288,6 +290,8 @@ inputs = [
   "admin/translation-cache-test",
   "admin/translation-cache.sh",
   "admin/upstream",
+  "admin/vg-bridges",
+  "admin/vg-bridges-test",
   "admin/vg-bytes",
 ]
 run = "sh/dispatch.sh task ledger"

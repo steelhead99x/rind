@@ -426,6 +426,8 @@ step() {
                 # on Linux, which has no clippy. macOS has Xcode's libclang.
                 if [[ $(uname -s) == Linux ]]; then
                     RUSTC_WORKSPACE_WRAPPER='' run sh/subshell.sh ctgrind -- cargo check -p rind -p rind-tests --features __ctgrind --lib --tests --locked
+                    # The adapters as `admin/ctgrind adapters` builds them.
+                    RUSTC_WORKSPACE_WRAPPER='' run sh/subshell.sh ctgrind -- cargo check --workspace --exclude rind --exclude rind-tests --features rind/__ctgrind --lib --test it --locked
                 else
                     run cargo clippy -p rind -p rind-tests --features __ctgrind --lib --tests --locked --profile test-fast -- --deny warnings
                 fi
@@ -648,7 +650,10 @@ step() {
             run python3 admin/check-upstream-license
             ;;
         fix:license) run bash admin/scan-license fix ;;
-        check:testing) run python3 admin/testing ;;
+        check:testing)
+            run python3 admin/testing
+            run python3 admin/ct-binsec --check
+            ;;
         check:audit)
             run python3 admin/audit check
             run python3 admin/audit-test
@@ -656,6 +661,7 @@ step() {
         fix:audit) run python3 admin/audit fix ;;
         check:ledger)
             run python3 admin/lean-modules
+            run python3 admin/vg-bridges --imports
             run python3 admin/ledger check
             # It compares two scans of every Lean file, which takes seconds and
             # which only a change to the scan can fail.
@@ -675,12 +681,13 @@ step() {
             # otherwise only proof-quotes-test and prove.yml reach.
             run python3 admin/prove-bytes list >/dev/null
             # Each script's self-test on a change to what it reads: the first
-            # four build their fixtures from scratch, dalek-test stubs what
+            # five build their fixtures from scratch, dalek-test stubs what
             # admin/prove dalek calls, proof-quotes-test copies
             # an x86_64 wrapper and the Lean module quoting it, and
             # prove-fork-dependents-test reads the s2n-bignum fork.
             if [[ -n "$all" ]] || grep -q '^admin/' "$changed"; then
                 run python3 admin/lean-modules-test
+                run python3 admin/vg-bridges-test
                 run python3 admin/lean-translations-test
                 run python3 admin/memory-budget-test
                 run python3 admin/external-kernels-test
@@ -737,6 +744,7 @@ step() {
             run bash sh/test-dispatch.sh
             run bash sh/test-doctest.sh
             run bash sh/test-subshell.sh
+            run bash sh/test-mbx-toolchain.sh
             run bash sh/test-alert.sh
             ;;
         check:nix)

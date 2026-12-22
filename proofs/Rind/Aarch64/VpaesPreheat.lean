@@ -11,11 +11,6 @@ namespace rind.aarch64.vpaes
 
 set_option maxRecDepth 8000
 
-/-- The 47 rows checked against the release object in address order. -/
-structure Constants (s : S) : Prop where
-  readable : InRegions (s.vg.rd ++ s.vg.wr) (s.vg.syms consts) 752
-  row : ∀ i < 47, s.vg.mem.read (s.vg.syms consts + BitVec.ofNat 64 (16 * i)) 16 = rows[i]!
-
 private theorem Constants.read {s : S} (h : Constants s) (off : Addr) (ho : off.toNat ≤ 736) :
     InRegions (s.vg.rd ++ s.vg.wr) (s.vg.syms consts + off) 16 := by
   simpa using InRegions.sub h.readable off.toNat 16 (by omega)

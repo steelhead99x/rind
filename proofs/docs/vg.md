@@ -54,7 +54,10 @@ The generated interface binds the opaque Rust call
 to the program, register and stack arguments, Rind memory layout, frame
 and result reads. Each conditional theorem needs an execution of that
 program satisfying the checked contract. The family rules remain
-unaudited. Their types pass `#check_spec_boundary`.
+unaudited. Their types pass `#check_spec_boundary`. The closed tables
+import programs, layouts and contract definitions (`*Layout.lean`), never
+execution proofs. `just ci` checks that from the import lines
+(`admin/vg-bridges --imports`), and the full proof run from Lake's graph.
 
 The ordinary proofs take this execution evidence as `AeadRuns` only as far
 as `Seals` and `Opens`, and as `StreamRuns` only as far as each target's

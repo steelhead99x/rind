@@ -4,7 +4,7 @@
 //! lanes, and random inputs from a fixed seed. Its output is committed as
 //! `proofs/Rind/Aarch64/NeonVectors.lean`, which `admin/prove` checks on any
 //! host, and the `prove` workflow's `neon` job reruns this on an aarch64 CPU
-//! and fails if the output differs. Regeneration requires AES and SHA2.
+//! and fails if the output differs. Regeneration requires AES.
 //!
 //! Usage: rustc --edition 2024 -O admin/neon-vectors.rs && ./neon-vectors
 
@@ -41,17 +41,6 @@ fn q(x: uint8x16_t) -> String {
 
 type Unary = unsafe fn(uint8x16_t) -> uint8x16_t;
 type Binary = unsafe fn(uint8x16_t, uint8x16_t) -> uint8x16_t;
-type Ternary = unsafe fn(uint8x16_t, uint8x16_t, uint8x16_t) -> uint8x16_t;
-
-#[target_feature(enable = "neon")]
-fn ext<const N: i32>(a: uint8x16_t, b: uint8x16_t) -> uint8x16_t {
-    vextq_u8::<N>(a, b)
-}
-
-#[target_feature(enable = "neon")]
-fn dup_lane<const N: i32>(a: uint8x16_t) -> uint8x16_t {
-    vreinterpretq_u8_u32(vdupq_laneq_u32::<N>(vreinterpretq_u32_u8(a)))
-}
 
 #[target_feature(enable = "neon")]
 fn set_lane<const N: i32>(w: u32, a: uint8x16_t) -> uint8x16_t {
@@ -78,19 +67,6 @@ fn shr_s32<const N: i32>(a: uint8x16_t) -> uint8x16_t {
     vreinterpretq_u8_s32(vshrq_n_s32::<N>(vreinterpretq_s32_u8(a)))
 }
 
-#[target_feature(enable = "neon")]
-fn shr_u32<const N: i32>(a: uint8x16_t) -> uint8x16_t {
-    vreinterpretq_u8_u32(vshrq_n_u32::<N>(vreinterpretq_u32_u8(a)))
-}
-
-/// A binary intrinsic on 32-bit lanes, reinterpreting its operands and
-/// result.
-macro_rules! u32_lanes {
-    ($f:ident) => {
-        |a, b| unsafe { vreinterpretq_u8_u32($f(vreinterpretq_u32_u8(a), vreinterpretq_u32_u8(b))) }
-    };
-}
-
 const ARM: &str = "core.core_arch.arm_shared.neon.generated";
 const AARCH64: &str = "core.core_arch.aarch64.neon.generated";
 const RANDOM: usize = 16;
@@ -98,10 +74,6 @@ const RANDOM: usize = 16;
 fn main() {
     if !std::arch::is_aarch64_feature_detected!("aes") {
         eprintln!("admin/neon-vectors: this CPU lacks aes");
-        std::process::exit(1);
-    }
-    if !std::arch::is_aarch64_feature_detected!("sha2") {
-        eprintln!("admin/neon-vectors: this CPU lacks sha2");
         std::process::exit(1);
     }
     let mut rng = Rng(0x7269_6e64);
@@ -118,14 +90,8 @@ fn main() {
         writeln!(out, "#guard reducesTo (R := BitVec _) ( {call} ) {result}").unwrap()
     };
 
-    // `TBL`'s indices past 15 select zero: each pair's random second vector
-    // has some, and these some at and around the edge.
-    let tbl_edges = [0x0f10_1f20_7f80_ff00_0102_0304_0506_0708, 0x1011_1213_0f0e_0d0c_8000_7fff_4020_1008];
-    let binary: [(String, Binary); 10] = [
+    let binary: [(String, Binary); 3] = [
         (format!("{ARM}.veorq_u8"), |a, b| unsafe { veorq_u8(a, b) }),
-        (format!("{AARCH64}.vqtbl1q_u8"), |a, b| unsafe {
-            vqtbl1q_u8(a, b)
-        }),
         (format!("{AARCH64}.vzip1q_u64"), |a, b| unsafe {
             vreinterpretq_u8_u64(vzip1q_u64(
                 vreinterpretq_u64_u8(a),
@@ -133,26 +99,16 @@ fn main() {
             ))
         }),
         (format!("{ARM}.vaeseq_u8"), |a, b| unsafe { vaeseq_u8(a, b) }),
-        (format!("{ARM}.vaesdq_u8"), |a, b| unsafe { vaesdq_u8(a, b) }),
-        (format!("{ARM}.vceqq_u32"), u32_lanes!(vceqq_u32)),
-        (format!("{ARM}.vaddq_u32"), u32_lanes!(vaddq_u32)),
-        (format!("{ARM}.vandq_u32"), u32_lanes!(vandq_u32)),
-        (format!("{ARM}.vorrq_u32"), u32_lanes!(vorrq_u32)),
-        (format!("{ARM}.veorq_u32"), u32_lanes!(veorq_u32)),
     ];
-    // `CMEQ` on vectors equal in some 32-bit lanes and not the others.
-    let lane_edges = [(inputs[3], inputs[3] ^ 1), (inputs[3], inputs[3] ^ (1 << 64))];
     for (name, f) in binary {
-        let edges = tbl_edges.iter().map(|&b| (inputs[3], b)).chain(lane_edges);
-        for (a, b) in pairs.iter().copied().chain(edges) {
+        for &(a, b) in &pairs {
             let r = unsafe { f(v(a), v(b)) };
             guard(format!("{name} {} {}", q(v(a)), q(v(b))), q(r));
         }
     }
 
-    let unary: [(&str, Unary); 6] = [
+    let unary: [(&str, Unary); 5] = [
         ("vaesmcq_u8", |a| unsafe { vaesmcq_u8(a) }),
-        ("vaesimcq_u8", |a| unsafe { vaesimcq_u8(a) }),
         ("vreinterpretq_u32_u8", |a| unsafe {
             transmute(vreinterpretq_u32_u8(a))
         }),
@@ -173,38 +129,9 @@ fn main() {
         }
     }
 
-    let exts: [Binary; 16] = [
-        ext::<0>, ext::<1>, ext::<2>, ext::<3>, ext::<4>, ext::<5>, ext::<6>, ext::<7>,
-        ext::<8>, ext::<9>, ext::<10>, ext::<11>, ext::<12>, ext::<13>, ext::<14>, ext::<15>,
-    ];
-    for (imm, f) in exts.iter().enumerate() {
-        for (a, b) in [(inputs[1], 0), (rng.u128(), rng.u128())] {
-            let r = unsafe { f(v(a), v(b)) };
-            guard(
-                format!("{ARM}.vextq_u8 ⟨{imm}#32⟩ {} {}", q(v(a)), q(v(b))),
-                q(r),
-            );
-        }
-    }
-    let lanes: [Unary; 4] = [dup_lane::<0>, dup_lane::<1>, dup_lane::<2>, dup_lane::<3>];
-    for (imm, f) in lanes.iter().enumerate() {
-        let a = rng.u128();
-        let r = unsafe { f(v(a)) };
-        guard(format!("{ARM}.vdupq_laneq_u32 ⟨{imm}#32⟩ {}", q(v(a))), q(r));
-    }
-
     for &a in &inputs {
-        let (b, w) = (a as u8, a as u32);
-        guard(format!("{ARM}.vdupq_n_u8 ⟨{b}#8⟩"), q(unsafe { vdupq_n_u8(b) }));
-        let r = unsafe { vreinterpretq_u8_u32(vdupq_n_u32(w)) };
-        guard(format!("{ARM}.vdupq_n_u32 ⟨{w}#32⟩"), q(r));
         let r = unsafe { vreinterpretq_u8_p128(a) };
         guard(format!("{ARM}.vreinterpretq_u8_p128 ⟨{a:#x}#128⟩"), q(r));
-        let r = unsafe { vreinterpretq_p128_u8(v(a)) };
-        guard(
-            format!("((·.bv) <$> {ARM}.vreinterpretq_p128_u8 {})", q(v(a))),
-            format!("{r:#x}#128"),
-        );
     }
 
     type SetLane = unsafe fn(u32, uint8x16_t) -> uint8x16_t;
@@ -315,78 +242,6 @@ fn main() {
         for a in [inputs[2], rng.u128()] {
             let r = unsafe { f(v(a)) };
             guard(format!("{ARM}.vshrq_n_s32 ⟨{}#32⟩ {}", i + 1, q(v(a))), q(r));
-        }
-    }
-    let reinterpret: [(&str, Unary); 2] = [
-        ("vreinterpretq_u64_u32", |a| unsafe {
-            transmute(vreinterpretq_u64_u32(transmute(a)))
-        }),
-        ("vreinterpretq_u32_u64", |a| unsafe {
-            transmute(vreinterpretq_u32_u64(transmute(a)))
-        }),
-    ];
-    for (name, f) in reinterpret {
-        for &a in &inputs {
-            let r = unsafe { f(v(a)) };
-            guard(format!("{ARM}.{name} {}", q(v(a))), q(r));
-        }
-    }
-    let shrs_u: [Unary; 32] = [
-        shr_u32::<1>, shr_u32::<2>, shr_u32::<3>, shr_u32::<4>, shr_u32::<5>, shr_u32::<6>,
-        shr_u32::<7>, shr_u32::<8>, shr_u32::<9>, shr_u32::<10>, shr_u32::<11>, shr_u32::<12>,
-        shr_u32::<13>, shr_u32::<14>, shr_u32::<15>, shr_u32::<16>, shr_u32::<17>, shr_u32::<18>,
-        shr_u32::<19>, shr_u32::<20>, shr_u32::<21>, shr_u32::<22>, shr_u32::<23>, shr_u32::<24>,
-        shr_u32::<25>, shr_u32::<26>, shr_u32::<27>, shr_u32::<28>, shr_u32::<29>, shr_u32::<30>,
-        shr_u32::<31>, shr_u32::<32>,
-    ];
-    for (i, f) in shrs_u.iter().enumerate() {
-        for a in [inputs[0], inputs[1], rng.u128()] {
-            let r = unsafe { f(v(a)) };
-            guard(format!("{ARM}.vshrq_n_u32 ⟨{}#32⟩ {}", i + 1, q(v(a))), q(r));
-        }
-    }
-    for &a in &inputs {
-        let r = unsafe { vrev32q_u8(v(a)) };
-        guard(format!("{ARM}.vrev32q_u8 {}", q(v(a))), q(r));
-    }
-    for &(a, b) in &pairs {
-        let r = u32_lanes!(vsha256su0q_u32)(v(a), v(b));
-        guard(
-            format!("{ARM}.vsha256su0q_u32 {} {}", q(v(a)), q(v(b))),
-            q(r),
-        );
-    }
-    let sha: [(&str, Ternary); 3] = [
-        ("vsha256hq_u32", |a, b, c| unsafe {
-            vreinterpretq_u8_u32(vsha256hq_u32(
-                vreinterpretq_u32_u8(a),
-                vreinterpretq_u32_u8(b),
-                vreinterpretq_u32_u8(c),
-            ))
-        }),
-        ("vsha256h2q_u32", |a, b, c| unsafe {
-            vreinterpretq_u8_u32(vsha256h2q_u32(
-                vreinterpretq_u32_u8(a),
-                vreinterpretq_u32_u8(b),
-                vreinterpretq_u32_u8(c),
-            ))
-        }),
-        ("vsha256su1q_u32", |a, b, c| unsafe {
-            vreinterpretq_u8_u32(vsha256su1q_u32(
-                vreinterpretq_u32_u8(a),
-                vreinterpretq_u32_u8(b),
-                vreinterpretq_u32_u8(c),
-            ))
-        }),
-    ];
-    for (name, f) in sha {
-        for &(a, b) in &pairs {
-            let c = rng.u128();
-            let r = unsafe { f(v(a), v(b), v(c)) };
-            guard(
-                format!("{ARM}.{name} {} {} {}", q(v(a)), q(v(b)), q(v(c))),
-                q(r),
-            );
         }
     }
     print!("{out}");

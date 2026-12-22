@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 
 # Usage: admin/ct-binsec [--target TARGET] [--timeout SECONDS] [--exact] [filter...]
+#        admin/ct-binsec --check
 #
 # The symbolic constant-time check (see `rind/src/low/ct_binsec.rs`). For
 # each rind test named `ct_binsec...` whose name contains a `filter`, or with
@@ -24,9 +25,12 @@
 # around it on a CPU without that routine's features, though not without
 # those of the code the region runs natively, such as P-256's ADX.
 #
-# Run it as `sh/subshell.sh binsec -- admin/ct-binsec`.
+# Run it as `sh/subshell.sh binsec -- admin/ct-binsec`. `--check`, which
+# `just ci` runs, builds and explores nothing: it runs the self-tests and
+# compares `CONTRACTS` with the routines `admin/import-vg` imports and the
+# wrapper tests in rind's source.
 
-import argparse, functools, json, os, re, runpy, struct, subprocess, sys, tempfile, textwrap, time
+import argparse, functools, json, os, pathlib, re, runpy, struct, subprocess, sys, tempfile, textwrap, time
 
 # What gdb runs in the test: stop at the region, make the thread's stack
 # readable, dump the process, record each value the region declassifies,
@@ -213,6 +217,10 @@ MLKEM_AVX512 = {
     "vg_mlkem768_decaps_avx512": ([PTR] * 4, [(2, 32)], [(0, 2304, 32)]),
 }
 INIT = ([PTR] * 3, [(0, 768)], [])
+# The streaming state, whose accumulator and working space it rewrites, the
+# byte count so far, which its contract leaks as it does a length, and the
+# blocks. It returns nothing, and its wrappers read no result.
+POLY1305 = ([PTR, LEN, 3, LEN], [(0, 128)], [])
 CONTRACTS = {
     "x86_64": {
         "ct_binsec_chacha20_vg": {
@@ -223,6 +231,10 @@ CONTRACTS = {
         "ct_binsec_chacha20poly1305_ifma": {
             "vg_chacha20_poly1305_seal_ifma": SEAL,
             "vg_chacha20_poly1305_open_ifma": OPEN,
+        },
+        "ct_binsec_poly1305_vg": {
+            "vg_poly1305_update_avx2": POLY1305,
+            "vg_poly1305_update_ifma": POLY1305,
         },
         "ct_binsec_aes_gcm_prepared": {
             "vg_aes_gcm_prepare_vpclmul_avx512": PREPARE48,
@@ -858,6 +870,25 @@ def build(target):
     sys.exit("ct-binsec: no rind test binary")
 
 
+def check_contracts():
+    """Fails unless every routine rind imports has a contract, every contract
+    a routine, and every region a wrapper test in rind's source."""
+    admin = pathlib.Path(__file__).resolve().parent
+    roots = runpy.run_path(str(admin / "import-vg"))["ROOTS"]
+    source = "".join(p.read_text(encoding="utf-8") for p in sorted((admin.parent / "rind/src").rglob("*.rs")))
+    written = set(re.findall(r"\bfn (ct_binsec\w*)\(\)", source))
+    errors = []
+    for backend in sorted(roots.keys() | CONTRACTS.keys()):
+        regions = CONTRACTS.get(backend, {})
+        covered = {fn for region in regions.values() for fn in region}
+        imported = set(roots.get(backend, []))
+        errors += [f"{backend}'s {fn} has no contract in CONTRACTS" for fn in sorted(imported - covered)]
+        errors += [f"{backend}'s {fn} has a contract, but admin/import-vg does not import it" for fn in sorted(covered - imported)]
+        errors += [f"{backend}'s {name} is no test in rind/src" for name in sorted(regions.keys() - written)]
+    if errors:
+        sys.exit("\n".join("ct-binsec: " + e for e in errors))
+
+
 def tests(exe, backend, filters, exact):
     out = subprocess.run(
         [exe, "--list", "--ignored", "--format", "terse"],
@@ -867,13 +898,9 @@ def tests(exe, backend, filters, exact):
     ).stdout
     names = [line.removesuffix(": test") for line in out.splitlines()]
     names = [n for n in names if n.split("::")[-1].startswith("ct_binsec")]
-    # A renamed test or a new import must not silently lose wrapper coverage.
-    regions = CONTRACTS.get(backend, {})
-    roots = runpy.run_path(os.path.join(os.path.dirname(__file__), "import-vg"))["ROOTS"]
-    covered = {fn for region in regions.values() for fn in region}
-    if diff := covered.symmetric_difference(roots.get(backend, [])):
-        sys.exit(f"ct-binsec: VG contracts disagree with import-vg on {sorted(diff)}")
-    if missing := regions.keys() - {n.split("::")[-1] for n in names}:
+    # `check_contracts` finds each region's test in the source, but not whether
+    # this backend compiles it.
+    if missing := CONTRACTS.get(backend, {}).keys() - {n.split("::")[-1] for n in names}:
         sys.exit(f"ct-binsec: missing wrapper tests {sorted(missing)}")
     planted = [n for n in names if is_planted(n)]
     chosen = [n for n in names if any(n.split("::")[-1] == f if exact else f in n for f in filters)]
@@ -1134,8 +1161,14 @@ def main():
     # A search cut short at this many seconds is incomplete, so it fails.
     parser.add_argument("--timeout", type=int, default=None)
     parser.add_argument("--exact", action="store_true")
+    parser.add_argument("--check", action="store_true")
     parser.add_argument("filter", nargs="*", default=[""])
     args = parser.parse_args()
+    test_umaxp()
+    test_rip_relative_stubs()
+    check_contracts()
+    if args.check:
+        return
     target = args.target or host()
     if target != host():
         sys.exit("ct-binsec: gdb runs the test natively, so the target must be the host's")
@@ -1167,6 +1200,4 @@ def main():
     sys.exit(failed)
 
 
-test_umaxp()
-test_rip_relative_stubs()
 main()

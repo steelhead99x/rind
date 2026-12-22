@@ -16,8 +16,6 @@ set_option maxHeartbeats 1200000
 
 variable {s u : S} {m : Mode} {n : Nat}
 
-def Mode.depth (m : Mode) := if m = .enc then 16 else 80
-def bottom (m : Mode) (s : S) := s.vg.sp - BitVec.ofNat 64 m.depth
 def pushAll (s : S) := pushD (pushD (pushD (pushD (pushFrame s) .v8 .v9) .v10 .v11) .v12 .v13) .v14 .v15
 def saved (m : Mode) (s : S) := if m = .enc then pushFrame s else pushAll s
 def pushCode (m : Mode) : List Ins := if m = .enc then [.stpFrame,.movFp] else savePairs

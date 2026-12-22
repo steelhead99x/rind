@@ -17,36 +17,8 @@ namespace rind.aarch64.vpaes
 set_option maxRecDepth 10000
 set_option maxHeartbeats 1200000
 
-inductive Mode where
-  | ctr | enc | dec
-  deriving DecidableEq
-
-def Mode.inverse (m : Mode) := decide (m = .dec)
-def Mode.scale (m : Mode) := if m = .ctr then 1 else 16
-
-/-- All public information used by a loop, including the stack
-pointer after saving the callee-saved registers. -/
-structure Layout where
-  mode : Mode
-  alg : Algorithm
-  n : Nat
-  data : Addr
-  key : Addr
-  iv : Addr
-  table : Addr
-  sp : Addr
-
-def Layout.ptr (l : Layout) (i : Nat) := rowAddr l.data i
-def Layout.left (l : Layout) (i : Nat) := BitVec.ofNat 64 (l.mode.scale * (l.n-i))
-
-structure Job extends Layout where
-  ks : List Quad32
-  start : S
-
 namespace Job
 
-def iv0 (j : Job) := j.start.vg.mem.read j.iv 16
-def block (j : Job) (i : Nat) := j.start.vg.mem.read (j.ptr i) 16
 def cipher (j : Job) := aes j.mode.inverse j.alg j.ks
 def chain (j : Job) : Nat → Quad32
   | 0 => j.iv0
@@ -59,22 +31,8 @@ def out (j : Job) (i : Nat) :=
   | .dec => j.cipher (j.block i) ^^^ j.chain i
 
 def mem (j : Job) := storeBlocks j.start.vg.mem j.data j.out
-def keys (j : Job) := expanded j.mode.inverse j.alg j.ks
-def count (j : Job) := nr j.alg - 1
 
 end Job
-
-structure Valid (j : Job) : Prop where
-  bound : 16*j.n < 2^64
-  write : InRegions j.start.vg.wr j.data (16*j.n)
-  safeKey : Mem.Sep j.key 244 j.data (16*j.n)
-  safeTable : Mem.Sep j.table 752 j.data (16*j.n)
-  aligned : j.table.toNat % 128 = 0
-  table : InRegions (j.start.vg.rd ++ j.start.vg.wr) j.table 752
-  row : ∀ i < 47, j.start.vg.mem.read (rowAddr j.table i) 16 = rows[i]!
-  key : InRegions (j.start.vg.rd ++ j.start.vg.wr) j.key 244
-  rounds : j.start.vg.mem.read (j.key+240) 4 = BitVec.ofNat 32 j.count
-  word : ∀ i ≤ nr j.alg, j.start.vg.mem.read (rowAddr j.key i) 16 = j.keys i
 
 /-- Registers that survive each load, core call, and store. Only
 CBC encryption uses the small frame and must keep v8 through v15. -/

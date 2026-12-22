@@ -4207,17 +4207,6 @@ fn shuffle_case(run: &mut Run, from: crate::From, table: [u8; 64], indices: [u8;
             &hex(&shuffled[..n]),
         );
     }
-    // TBL instead zeroes every out-of-range index.
-    let tbl = indices[..16]
-        .iter()
-        .map(|&i| table[..16].get(usize::from(i)).copied().unwrap_or_default())
-        .collect::<Vec<_>>();
-    run.check(
-        from,
-        "shuffle",
-        &["tbl", &hex(&table[..16]), &hex(&indices[..16])],
-        &hex(&tbl),
-    );
 }
 
 /// Exercise the same polynomial product through both intrinsic interfaces.

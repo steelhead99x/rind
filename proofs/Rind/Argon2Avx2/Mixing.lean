@@ -1,13 +1,50 @@
 module
 -- SPDX-License-Identifier: Apache-2.0 OR ISC OR MIT-0
 public import Rind.Argon2.MixingSpec
-public import Rind.X86_64.Avx2Vec
+public import Rind.X86_64.Simd
 public import Rind.X86_64.Argon2Avx2Binding
 @[expose] public section
-open Aeneas Aeneas.Std Result rind.simd rind.x86_64.Avx2Vec VG.X86_64
+open Aeneas Aeneas.Std Result rind.simd VG.X86_64
 namespace Rind.Argon2.Avx2
 
 local notation "V" => BitVec 256
+
+/-- A 256-bit vector's 32-bit lane `i`. -/
+def lane32x8 (x : V) (i : Nat) : BitVec 32 := x.extractLsb' (32 * i) 32
+
+theorem toNat_append' {m n : Nat} (x : BitVec m) (y : BitVec n) :
+    (x ++ y).toNat = x.toNat * 2 ^ n + y.toNat := by
+  rw [BitVec.toNat_append, ← Nat.shiftLeft_add_eq_or_of_lt y.isLt, Nat.shiftLeft_eq]
+
+theorem lane64x4_ofLanes64x4 (f : Nat → BitVec 64) {k : Nat} (hk : k < 4) :
+    lane64x4 (ofLanes64x4 f) k = f k := by
+  have := (f 0).isLt; have := (f 1).isLt; have := (f 2).isLt; have := (f 3).isLt
+  apply BitVec.eq_of_toNat_eq
+  rcases (by omega : k = 0 ∨ k = 1 ∨ k = 2 ∨ k = 3) with rfl | rfl | rfl | rfl <;>
+    simp only [lane64x4, ofLanes64x4, BitVec.extractLsb'_toNat, toNat_append',
+      Nat.shiftRight_eq_div_pow] <;> omega
+
+/-- A 64-bit lane's value is its two 32-bit lanes'. -/
+theorem toNat_lane64x4 (x : BitVec 256) {k : Nat} (hk : k < 4) :
+    (lane64x4 x k).toNat = (lane32x8 x (2 * k)).toNat + (lane32x8 x (2 * k + 1)).toNat * 2 ^ 32 := by
+  have := x.isLt
+  rcases (by omega : k = 0 ∨ k = 1 ∨ k = 2 ∨ k = 3) with rfl | rfl | rfl | rfl <;>
+    simp only [lane64x4, lane32x8, BitVec.extractLsb'_toNat, Nat.shiftRight_eq_div_pow] <;> omega
+
+theorem lane32_half (x : BitVec 256) {j i : Nat} (hj : j < 2) (hi : i < 4) :
+    lane32 (half x j) i = lane32x8 x (4 * j + i) := by
+  have := x.isLt
+  apply BitVec.eq_of_toNat_eq
+  rcases (by omega : j = 0 ∨ j = 1) with rfl | rfl <;>
+  rcases (by omega : i = 0 ∨ i = 1 ∨ i = 2 ∨ i = 3) with rfl | rfl | rfl | rfl <;>
+    simp only [lane32, half, lane32x8, BitVec.extractLsb'_toNat, Nat.shiftRight_eq_div_pow] <;> omega
+
+/-- Each 64-bit lane's sum, wrapping. -/
+def add64 (a b : BitVec 256) : BitVec 256 := ofLanes64x4 fun i => lane64x4 a i + lane64x4 b i
+
+/-- The product of each 64-bit lane's low 32 bits, unsigned. -/
+def mulu (a b : BitVec 256) : BitVec 256 :=
+  ofLanes64x4 fun i => (lane32x8 a (2 * i)).setWidth 64 * (lane32x8 b (2 * i)).setWidth 64
 
 def plus (x y : V) := ofLanes64x4 fun i => blaMka (lane64x4 x i) (lane64x4 y i)
 def rot (x : V) (n : Nat) := ofLanes64x4 fun i => (lane64x4 x i).rotateRight n

@@ -535,6 +535,10 @@ pub(crate) struct HaveIfmaForVgPoly1305(());
 
 impl HaveIfmaForVgPoly1305 {
     pub(crate) fn check() -> Option<Self> {
+        #[cfg(test)]
+        if FORCE_VG_CONTRACTS.get() {
+            return Some(Self(()));
+        }
         has(AVX | AVX2 | AVX512F | AVX512IFMA).then_some(Self(()))
     }
 }

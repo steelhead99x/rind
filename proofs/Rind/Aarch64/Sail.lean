@@ -1,4 +1,5 @@
 module
+public import Rind.Aarch64.SailLayout
 public import Rind.Aarch64.SailTrace
 public import ArmPilot.Inputs
 public import ArmPilot.Pilot
@@ -7,15 +8,6 @@ public import VerifiedGarbage.Proof.Framework.Semantics
 @[expose] public section
 namespace ArmPilot.Routine
 open VG Rind.AArch64
-
-/-- Executable words and the ABI clobbers at each linker veneer. -/
-structure Image where
-  symbols : String → Addr
-  fetch : Addr → Option (BitVec 32)
-  veneerAt : Addr → Option Addr
-  ip0 : Machine → Addr
-  ip1 : Machine → Addr
-  nzcv : Machine → BitVec 4
 
 /-- An ordinary BL bypasses the veneer and keeps both scratch registers and flags. -/
 def arrive (im : Image) (a : Machine) : Machine :=

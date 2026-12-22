@@ -15,8 +15,6 @@ set_option maxHeartbeats 1200000
 
 variable {d : Bool} {a : Algorithm} {kw : Words} {s u : S}
 
-def groupWords (kw : Words) (i : Nat) := mkfour kw[i]! kw[i+1]! kw[i+2]! kw[i+3]!
-
 theorem input_first (a : Algorithm) (kw : Words) : groupWords kw 0 = roundKey a kw 0 := by
   have hn : 4 ≤ nk a := by cases a <;> decide
   simp only [roundKey, groupWords, keyWord_key a kw (show 4*0 < nk a by omega),
@@ -37,25 +35,6 @@ theorem input_long (kw : Words) : groupWords kw 4 = roundKey .AES_256 kw 1 := by
     keyWord_key .AES_256 kw (show 4*1+2 < nk .AES_256 by decide),
     keyWord_key .AES_256 kw (show 4*1+3 < nk .AES_256 by decide)]
   rfl
-
-def baseKey (s : S) := s.vg.gpr .x2
-def stackKey (s : S) := s.vg.sp - 48
-
-structure KeyPre (a : Algorithm) (kw : Words) (s : S) : Prop where
-  constants : Constants s
-  aligned : (s.vg.syms consts).toNat % 128 = 0
-  stack : s.vg.sp.toNat % 16 = 0
-  writable : InRegions s.vg.wr (stackKey s) 48
-  bits : s.vg.read .w .x1 = keyBits a
-  read : InRegions (s.vg.rd ++ s.vg.wr) (src s) (4 * nk a)
-  data : ∀ i, i + 4 ≤ nk a →
-    s.vg.mem.read (src s + BitVec.ofNat 64 (4*i)) 16 = groupWords kw i
-  write : InRegions s.vg.wr (baseKey s) 244
-  inputSafe : Mem.Sep (src s) (4 * nk a) (stackKey s) 48
-  inputKey : Mem.Sep (src s) (4 * nk a) (baseKey s) 244
-  tablesSafe : Mem.Sep (s.vg.syms consts) 752 (stackKey s) 48
-  tablesKey : Mem.Sep (s.vg.syms consts) 752 (baseKey s) 244
-  keySafe : Mem.Sep (baseKey s) 244 (stackKey s) 48
 
 def saveKey (s : S) := pushD (pushFrame s) .v8 .v9
 def counted (a : Algorithm) (s : S) := s.vg.mem.write (baseKey s + 240) 4 (BitVec.ofNat 32 (nr a - 1))

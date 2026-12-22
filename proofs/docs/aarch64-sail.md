@@ -101,7 +101,8 @@ the unsupported functions and VPAES callers. A function lift through RET
 also requires a checked model x30-preservation theorem under its precondition.
 
 [RindPlacement.lean](../Rind/Aarch64/RindPlacement.lean) separates plain word
-and static address loading (`LoadedCode`) from call resolution. Its
+and static address loading (`LoadedCode` in
+[SailLayout.lean](../Rind/Aarch64/SailLayout.lean)) from call resolution. Its
 `placed` check follows a call-free program through the emitted function in
 the generic layout: blocks with their address loads and alignment NOPs,
 loops tested at their tail, rounds sharing their entry, branches skipping
@@ -187,7 +188,7 @@ witness for general images.
 [SailRun.lean](../Rind/Aarch64/SailRun.lean) reads the image without veneers
 (`Image.direct`), so a loading contract over it requires each BL's encoded
 target to be the callee's symbol. `SailExec.run` shows that every Sail
-execution there is the machine's own run (`Image.run`): each step executes
+execution there is the machine's own run (`Image.run` in `SailLayout.lean`): each step executes
 the word fetched at the current PC, and the run is a function of its start
 and the loaded words. `Paired im.Runs` states a paired lift for those runs.
 `sha256ScalarSail` concludes it from `LoadedCode` alone, since a call-free
@@ -258,7 +259,7 @@ Executing BL at address zero and then RET in Sail leaves x30 equal to four.
 A caller proof must account for the choice of unknowns at each call.
 
 [Symbol.lean](../verified-garbage/ArmPilot/Symbol.lean) checks the ADRP
-and ADD placeholders in a single-instruction block at any starting offset.
+and ADD placeholders of `ArmPilot/Address.lean` in a single-instruction block at any starting offset.
 The object check verifies relocation sites in complete routines. The
 execution proofs check the register and PC after each linked word.
 The linker must resolve the same symbol plus addend at both sites. It may

@@ -1,0 +1,50 @@
+#!/usr/bin/env python3
+"""Self-test of admin/vg-bridges' import guard over sources, without Lean."""
+
+import runpy
+import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+ROOT = Path(__file__).resolve().parents[1]
+BRIDGES = runpy.run_path(str(ROOT / "admin/vg-bridges"))
+ABI = "Rind.Aarch64.Abi"
+SOURCES = {
+    ABI: "import Lean\npublic import Rind.Aarch64.FooBinding\n",
+    "Rind.Aarch64.FooBinding": "public import Rind.Aarch64.Funs\npublic import Rind.Aarch64.FooLayout\n",
+    # Funs is generated, so a clean checkout reaches only its external model.
+    "Rind.Aarch64.FunsExternal": "public import Aeneas\n",
+    "Rind.Aarch64.FooLayout": "-- import Rind.VgAudit\npublic import VerifiedGarbage.TCB.Mem\n",
+    "VerifiedGarbage.TCB.Mem": "",
+}
+
+
+class TestInterfaceImports(unittest.TestCase):
+    def check(self, **extra):
+        with TemporaryDirectory(dir=ROOT / ".tmp") as tmp:
+            for name, imports in SOURCES.items():
+                imports += extra.get(name.rpartition(".")[2], "")
+                tree = "verified-garbage/" if name.startswith("VerifiedGarbage") else ""
+                path = Path(tmp, tree + name.replace(".", "/") + ".lean")
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(f"module\n{imports}\n/-! import Rind.VgAudit -/\n")
+            BRIDGES["check_interface_imports"](ABI, BRIDGES["source_imports"](ABI, Path(tmp)))
+
+    def test_layouts_pass(self):
+        self.check()
+
+    def test_forbidden_imports(self):
+        for module in ("Abi", "FooBinding", "FooLayout", "FunsExternal", "Mem"):
+            for proof in ("Rind.Aarch64.Asm", "Rind.VgAudit", "VerifiedGarbage.Proof.Framework.Mem"):
+                with self.subTest(module=module, proof=proof), self.assertRaisesRegex(SystemExit, f"proof import via {ABI}: {proof}"):
+                    self.check(**{module: f"import {proof}\n"})
+
+    def test_missing_root(self):
+        for root in ("Rind.Aarch64.NoSuchRoot", "NoSuchTree.Abi"):
+            with self.assertRaisesRegex(SystemExit, f"missing imports via {root}|no interface root {root}"):
+                BRIDGES["source_imports"](root)
+
+
+if __name__ == "__main__":
+    (ROOT / ".tmp").mkdir(exist_ok=True)
+    unittest.main()

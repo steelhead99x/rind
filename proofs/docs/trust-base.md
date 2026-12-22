@@ -142,8 +142,8 @@ vectors the spec passes.
   by inspection. `Rind/Aarch64/GhashPmull.lean` proves agreement with
   ArmPilot's `PolynomialMult`. This still trusts `admin/import-sail`'s
   replacement of the ASL loop by a fold and leaves decoding unchecked.
-  The vector and fuzz drivers compare PSHUFB at all three widths and Arm
-  TBL against Rust byte indexing. They also observe the SSE2 AES register
+  The vector and fuzz drivers compare PSHUFB at all three widths against
+  Rust byte indexing. They also observe the SSE2 AES register
   load, mask packing and store separately so two reversed operations cannot
   cancel. These comparisons check memory order, not instruction decoding.
   `admin/simd-vectors.rs` runs each x86_64 instruction on the checking
