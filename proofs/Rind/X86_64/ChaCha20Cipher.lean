@@ -92,10 +92,6 @@ theorem cipher_all_spec (runs : StreamRuns) (hu : ∃ s, VgState.uninit = ok s)
     · apply WP.spec_mono (cipher_vg_spec runs hu v c.key c.counter_nonce buffer hl)
       intro _ h
       exact h.2
-    split
-    · apply WP.spec_mono (cipher_vg_spec runs hu v c.key c.counter_nonce buffer hl)
-      intro _ h
-      exact h.2
     · exact generic.cipher_spec _ _ _
 
 /-- Below the 65-byte accelerated-path threshold, every arm runs HACL*'s rounds.
@@ -150,8 +146,6 @@ theorem cipher_short_spec (c : low.x86_64.chacha20.ChaCha20) (buffer : Slice U8)
       · exfalso; scalar_tac
       · exact generic.cipher_spec _ _ _
   · simp only
-    split
-    · exfalso; scalar_tac
     split
     · exfalso; scalar_tac
     · exact generic.cipher_spec _ _ _
