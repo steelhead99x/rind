@@ -139,11 +139,27 @@ The paper does not discuss barriers or the timing of enabling DIT. The claim "DI
 ## Measurements still wanted (the decision above is made; these inform any later change on Apple)
 
 The Apple default (`sb` when FEAT_SB, else `dsb nsh; isb sy`) is unchanged by the decision. Measurements of the barrier variants (`sb`, `dsb nsh; isb sy`, `isb sy`, none) would still inform the owner, on:
-- M1 (no FEAT_SB, per the task brief; I did not verify M1's FEAT_SB status from a primary source)
 - iPad with M4
 - iPad (or device) with A17 Pro
 
 Measure both raw cost per enable and end-to-end cost for rind's real call sites.
+
+### M1 Pro, measured 2026-12-22
+
+A MacBook Pro (MacBookPro18,1, macOS 14.0) at fork main 96eafe266. It reports `hw.optional.arm.FEAT_SB: 1`, so an M1 Pro runs `sb` by default, not the fallback this page assumed. Nanoseconds per call, median of 10 interleaved rounds, each the fastest of 200 batches; a second run of the `sb` build differed by at most 0.2 ns on these rows. Every build had `--cfg rind_cpu_disable`, and the `dsb nsh; isb sy` column is the `sb` binary with `RIND_CPU_DISABLE_sb=1`. The host was in use, not idle.
+
+| One toggle per call | `sb` | `dsb nsh; isb sy` | `isb sy` | none |
+|---|---|---|---|---|
+| `Dit::hold` then drop | 46.2 | 50.5 | 45.2 | 36.6 |
+| `constant_time::verify`, empty | 40.3 | 45.2 | 40.0 | 31.6 |
+| SHA-256, 64 B | 102.5 | 106.6 | 100.7 | 95.8 |
+| HMAC-SHA256, 64 B | 139.1 | 144.6 | 139.4 | 134.6 |
+| ChaCha20-Poly1305 seal, 64 B | 259.9 | 264.2 | 258.4 | 252.5 |
+| SHA-256, 1350 B | 615.6 | 619.9 | 614.3 | 606.8 |
+
+- `sb` adds about 9 to 10 ns to a bare toggle, and 5 to 9 ns to the calls above. `dsb nsh; isb sy` costs about 4 to 5 ns more than `sb`. `isb sy` alone saves at most 2 ns over `sb`, so there is no speed case for it.
+- Most of a toggle is not the barrier: with none, a hold and drop still takes 36.6 ns. Holding one guard over a batch avoids both.
+- AES-GCM is left out. Its 16-byte seal under a held guard, which runs no barrier, took 31.8 ns in the `sb` build and 17.2 ns with no barrier. That is the inlining difference kixel-ai/rind#1913 fixed, not the barrier: on this Mac that commit took the row from 32.0 to 14.5 ns, and this tree does not have it.
 
 ## Verification summary
 
@@ -161,7 +177,7 @@ Measure both raw cost per enable and end-to-end cost for rind's real call sites.
 - Adequacy of `isb` alone on Apple cores
 - Whether `dsb nsh` versus `dsb sy` matters
 - DMP behaviour under DIT on M4 / A17 Pro
-- M1 lacking FEAT_SB
+- FEAT_SB on the base M1 (an M1 Pro reports it)
 - OpenSSL having no DIT support
 - No later Linux DIT series
 - XNU signal DIT inheritance (source reading only)
