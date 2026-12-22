@@ -1,9 +1,11 @@
 ## The portable backend
 
+The separate `Portable.MlDsa` translation covers ML-DSA key generation, signing
+and verification for all three parameter sets, as [ML-DSA](mldsa.md) describes.
 The separate `Portable.SlhDsa` translation covers all twelve FIPS 205
 parameter sets over this backend's SHA-256, SHA-512 and Keccak-f proofs.
-Its coverage is limited to 64-bit portable builds. The MCU translation
-does not include SLH-DSA.
+SLH-DSA's coverage is limited to 64-bit portable builds. The MCU translation
+includes neither.
 
 `admin/prove` translates the portable backend too, under `--cfg
 rind_portable`, the cfg CI's portable jobs build with, on x86_64, into

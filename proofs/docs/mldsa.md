@@ -292,3 +292,22 @@ naming the parameter set's OID with absent parameters around them
 (`loads_der`, over `Rind/Der/Keys.lean`'s `decodeSpki_der`). Its `tr` and
 expansion cache meet the key hypotheses of `MlDsaApi`'s `verify_*`
 (`holds_verifies`).
+
+## Foundations
+
+`benchmarks/verified.toml` registers key generation, signing and verification
+as `assumed` on aarch64, on x86_64 with and without AVX2, and on the portable
+backend. What holds them short of a ✓:
+
+- Every backend: `Rind.MlDsaSpec`, rind's own FIPS 204 spec. No audited,
+  human-written FIPS 204 spec covers key generation, signing or verification,
+  so [its quest](/quest/m3/verified/mldsa-cold-tiers.md) waits for one.
+  `Rind/S2nMlDsa.lean` and `Rind/MlDsaRounding.lean` already prove its NTTs
+  and rounding equal to s2n-bignum's HOL Light specs. The lemma modules over
+  the spec, `Rind/MlDsa{Coding,Ntt,Rounding,Sample,SeedWitnesses}.lean`, also await review
+  for `admin/lean-reviewed`, which the same quest owns.
+- aarch64 and x86_64 only: the ABI rules and instruction models under the
+  assembly proofs. x86_64's theorems cover both AVX2 probe results at once, so
+  a CPU without AVX2 shares them.
+
+The portable proofs reach no assembly or instruction model.

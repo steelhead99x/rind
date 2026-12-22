@@ -128,7 +128,8 @@ private theorem words_bytes (b : Bytes) (n : Nat) (h : 4 * n ≤ b.length) :
     unfold s2n.chacha20Words at *
     rw [List.range_succ, List.map_append, List.flatMap_append, ih (by omega),
       List.map_singleton, List.flatMap_singleton, Nat.mul_succ, List.take_add,
-      s2n.take_four (by omega), s2n.le32_eq, chacha20.le32, rind.vale.toLEBytes_fromLEBytes]
+      s2n.take_four (by omega), s2n.le32_eq, chacha20.le32, exec.packLE_eq,
+      rind.vale.toLEBytes_fromLEBytes]
 
 private theorem xor_bytes (x y : State) :
     (List.zipWith (· ^^^ ·) x y).flatMap BitVec.toLEBytes =
@@ -217,12 +218,13 @@ private theorem encodeR_eq (b : Bytes) (hb : b.length = 16) :
   have bound (l : Bytes) (hl : l.length = 8) : poly1305.leNum l < 2 ^ 64 := by
     have h := Nat.ofDigits_lt_base_pow_length (b := 256) (by norm_num) (s2n.digits_lt l)
     rw [List.length_map, hl] at h
+    rw [poly1305.leNum, exec.digits_eq]
     exact h
   have hlo := bound (b.take 8) (by simp [hb])
   have hhi := bound (b.drop 8) (by simp [hb])
   have split : poly1305.leNum b = lo + 2 ^ 64 * hi := by
     conv_lhs => rw [← List.take_append_drop 8 b]
-    simp only [lo, hi, poly1305.leNum, List.map_append, Nat.ofDigits_append, List.length_map,
+    simp only [lo, hi, poly1305.leNum, exec.digits_eq, List.map_append, Nat.ofDigits_append, List.length_map,
       List.length_take, hb]
     rfl
   simp only [encodeR, s2n.numOfBytelist_eq, List.take_of_length_le (by simp [hb] :
@@ -281,7 +283,7 @@ private theorem update_eq (text : Bytes) (acc r : Nat) :
 /-- The two masked halves and optional final block give the RFC MAC. -/
 theorem mac_eq (msg k : Bytes) (hk : k.length = 32) : mac msg k = poly1305.mac k msg := by
   simp only [mac, finish, encodeR_eq _ (by simp [hk] : (k.take 16).length = 16),
-    update_eq, fold, update1_eq, s2n.numOfBytelist_eq, s2n.bytelistOfNum_eq, poly1305.mac,
+    update_eq, fold, update1_eq, s2n.numOfBytelist_eq, s2n.bytelistOfNum_eq, poly1305.mac, exec.bytesLE_eq,
     List.take_of_length_le (by simp [hk] : (k.drop 16).length ≤ 16)]
   congr 1
   apply BitVec.eq_of_toNat_eq

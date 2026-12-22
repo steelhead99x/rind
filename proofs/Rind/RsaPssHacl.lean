@@ -125,7 +125,8 @@ theorem hacl_mgfHash (hash : HashAlg → List Byte → List Byte) (a : HashAlg)
     simp [hacl_updateSub, hacl.create, List.drop_replicate]
   obtain ⟨t', -, h⟩ := hacl_generateBlocks_mgf hash a mgfseed (List.replicate 4 (hacl.u8 0)) (by simp)
     (hacl.blocks maskLen (hacl.hashLength a))
-  simp only [h0, h, hacl.sub, hacl.slice, List.drop_zero, Nat.zero_add, Nat.sub_zero, mgf1]
+  simp only [h0, h, hacl.sub, hacl.slice, List.drop_zero, Nat.zero_add, Nat.sub_zero, mgf1,
+    exec.bytesBE_eq]
   rcases Nat.eq_zero_or_pos maskLen with rfl | hm
   · simp
   · congr 3
