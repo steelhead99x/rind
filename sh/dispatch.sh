@@ -114,7 +114,7 @@ module ledger \
     tools='python3 git flock' check fix
 module versions tools='cargo jq' check
 module license \
-    tools='cmp find grep python3' check fix
+    tools='cargo cmp find grep jq python3' check fix
 module testing tools='python3' check
 module audit \
     tools='python3 git' check fix
@@ -609,12 +609,22 @@ step() {
             local -a nostd_crates=() packages=() features=()
             while IFS= read -r crate; do nostd_crates+=("$crate"); done <<<"$names"
             for crate in "${nostd_crates[@]}"; do
-                # Each adapter's feature rows, as clippy arguments after `-p`.
+                # Each adapter's clippy feature rows and its features in the
+                # combined no_std build below.
                 local -a rows
                 case $crate in
-                    rind-ring) rows=('--no-default-features' '--features=alloc') ;;
-                    rind-rustls) rows=('--no-default-features' '--no-default-features --features=tls12') ;;
-                    rind-aws-lc-rs) rows=('') ;;
+                    rind-ring)
+                        rows=('--no-default-features' '--features=alloc')
+                        features+=(rind-ring/alloc)
+                        ;;
+                    rind-rustls)
+                        rows=('--no-default-features' '--no-default-features --features=tls12')
+                        features+=(rind-rustls/tls12)
+                        ;;
+                    rind-aws-lc-rs)
+                        rows=('')
+                        features+=(rind-aws-lc-rs/ring-io rind-aws-lc-rs/ring-sig-verify)
+                        ;;
                     *)
                         echo "check:nostd: no feature rows for $crate, which sets nostd = true" >&2
                         exit 1
@@ -625,14 +635,6 @@ step() {
                     RUSTFLAGS="$nostd" run cargo clippy --lib --locked --target x86_64-unknown-none -p "$crate" $args -- --deny warnings
                 done
                 packages+=(-p "$crate")
-            done
-            # The features the combined no_std build turns on, for the adapters it holds.
-            for crate in "${nostd_crates[@]}"; do
-                case $crate in
-                    rind-ring) features+=(rind-ring/alloc) ;;
-                    rind-rustls) features+=(rind-rustls/tls12) ;;
-                    rind-aws-lc-rs) features+=(rind-aws-lc-rs/ring-io rind-aws-lc-rs/ring-sig-verify) ;;
-                esac
             done
             local feature_list
             feature_list=$(IFS=,; echo "${features[*]}")

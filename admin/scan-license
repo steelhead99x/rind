@@ -21,7 +21,8 @@ while IFS= read -r crate; do
   [[ -n $crate ]] || continue
   manifest=$(jq -r --arg name "$crate" '.packages[] | select(.name == $name) | .manifest_path' <<<"$metadata")
   [[ -n $manifest ]] || { echo "sh/crates.sh names $crate, which cargo metadata does not list" >&2; exit 1; }
-  files+=("$(dirname "$manifest")/LICENSE")
+  rel=${manifest#"$root/"}
+  files+=("$(dirname "$rel")/LICENSE")
 done <<<"$published"
 licenses=()
 while IFS= read -r -d '' f; do
